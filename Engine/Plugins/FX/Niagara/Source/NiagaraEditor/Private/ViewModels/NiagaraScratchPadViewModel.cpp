@@ -897,18 +897,60 @@ void UNiagaraScratchPadViewModel::ScriptViewModelRequestDiscardChanges(TWeakPtr<
 		int32 ViewModelIndex = ScriptViewModels.IndexOfByKey(ScriptViewModel.ToSharedRef());
 		if (ensureMsgf(ViewModelIndex != INDEX_NONE, TEXT("Active script view model wasn't in script view model collection!")))
 		{
-			TSharedRef<FNiagaraScratchPadScriptViewModel> NewScriptViewModel = CreateAndSetupScriptviewModel(ScriptViewModel->GetOriginalScript(), nullptr);
-			ScriptViewModels[ViewModelIndex] = NewScriptViewModel;
-
-			int32 PinnedViewModelIndex = PinnedScriptViewModels.IndexOfByKey(ScriptViewModel.ToSharedRef());
-			if (PinnedViewModelIndex != INDEX_NONE)
+			const TSharedRef<FNiagaraScratchPadScriptViewModel> NewScriptViewModel = ReplaceScriptViewModel(ViewModelIndex);
+			if (ActiveScriptViewModel != NewScriptViewModel)
 			{
-				PinnedScriptViewModels[PinnedViewModelIndex] = NewScriptViewModel;
+				SetActiveScriptViewModel(NewScriptViewModel);
 			}
-
-			OnScriptViewModelsChangedDelegate.Broadcast();
-			SetActiveScriptViewModel(NewScriptViewModel);
 		}
+	}
+}
+
+TSharedRef<FNiagaraScratchPadScriptViewModel> UNiagaraScratchPadViewModel::ReplaceScriptViewModel(int32 ViewModelIndex)
+{
+	const TSharedRef<FNiagaraScratchPadScriptViewModel> OldScriptViewModel = ScriptViewModels[ViewModelIndex];
+	const bool bWasActive = ActiveScriptViewModel == OldScriptViewModel;
+	// Before the old view model leaves the list, which is where the active document's view model is looked up.
+	UNiagaraSystemEditorDocumentsViewModel* DocumentViewModel = GetSystemViewModel()->GetDocumentViewModel();
+	const bool bWasActiveDocument = DocumentViewModel && DocumentViewModel->GetActiveScratchPadViewModelIfSet() == OldScriptViewModel;
+	TSharedRef<FNiagaraScratchPadScriptViewModel> NewScriptViewModel = CreateAndSetupScriptviewModel(OldScriptViewModel->GetOriginalScript(), nullptr);
+	ScriptViewModels[ViewModelIndex] = NewScriptViewModel;
+
+	int32 PinnedViewModelIndex = PinnedScriptViewModels.IndexOfByKey(OldScriptViewModel);
+	if (PinnedViewModelIndex != INDEX_NONE)
+	{
+		PinnedScriptViewModels[PinnedViewModelIndex] = NewScriptViewModel;
+	}
+
+	// The new view model edits a new copy, so tabs on the old copy's graph are closed rather than left editing it; the one in front is reopened on the new graph.
+	if (DocumentViewModel != nullptr)
+	{
+		DocumentViewModel->CloseChildScript(OldScriptViewModel->GetGraphViewModel()->GetGraph());
+		if (bWasActiveDocument)
+		{
+			DocumentViewModel->OpenChildScript(NewScriptViewModel->GetGraphViewModel()->GetGraph());
+		}
+	}
+
+	OnScriptViewModelsChangedDelegate.Broadcast();
+	if (bWasActive)
+	{
+		SetActiveScriptViewModel(NewScriptViewModel);
+	}
+	else if (PinnedViewModelIndex != INDEX_NONE)
+	{
+		RefreshEditScriptViewModels();
+	}
+	TearDownScriptViewModel(OldScriptViewModel);
+	return NewScriptViewModel;
+}
+
+void UNiagaraScratchPadViewModel::ResetScriptViewModel(UNiagaraScript& OriginalScript)
+{
+	const int32 ViewModelIndex = ScriptViewModels.IndexOfByPredicate([&OriginalScript](const TSharedRef<FNiagaraScratchPadScriptViewModel>& Candidate) { return Candidate->GetOriginalScript() == &OriginalScript; });
+	if (ViewModelIndex != INDEX_NONE)
+	{
+		ReplaceScriptViewModel(ViewModelIndex);
 	}
 }
 

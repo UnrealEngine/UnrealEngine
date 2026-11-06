@@ -74,6 +74,9 @@ public:
 
 	NIAGARAEDITOR_API bool HasUnappliedChanges() const;
 
+	/** Rebuilds the edit copy of a script changed outside the scratch pad, dropping any unapplied edits to it. */
+	void ResetScriptViewModel(UNiagaraScript& OriginalScript);
+
 	NIAGARAEDITOR_API FOnScriptViewModelsChanged& OnScriptViewModelsChanged();
 
 	NIAGARAEDITOR_API FOnScriptViewModelsChanged& OnEditScriptViewModelsChanged();
@@ -90,6 +93,9 @@ private:
 	TSharedRef<FNiagaraSystemViewModel> GetSystemViewModel();
 
 	TSharedRef<FNiagaraScratchPadScriptViewModel> CreateAndSetupScriptviewModel(UNiagaraScript* ScratchPadScript, UNiagaraScript* ScratchPadEditScript);
+
+	/** Swaps the view model at the index for a new one on its original script, which stays active if it was and takes over its open graph tabs. */
+	TSharedRef<FNiagaraScratchPadScriptViewModel> ReplaceScriptViewModel(int32 ViewModelIndex);
 
 	void TearDownScriptViewModel(TSharedRef<FNiagaraScratchPadScriptViewModel> InScriptViewModel);
 

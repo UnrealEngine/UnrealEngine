@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "DiffUtils.h"
 #include "Internationalization/Text.h"
 #include "Misc/Guid.h"
 #include "NiagaraCommon.h"
@@ -40,6 +41,20 @@ enum class ENiagaraDiffCategory : uint8
 	GraphPin,
 };
 
+/** Changes to settings that aren't a reflected property on the compared object, so applying them needs their own setter. */
+enum class ENiagaraDiffSetting : uint8
+{
+	None,
+	EmitterName,
+	EmitterEnabled,
+	EmitterMode,
+	EventSourceEmitter,
+	ModuleEnabled,
+	ModuleName,
+	ModuleScript,
+	ModuleVersion,
+};
+
 /** Stable address of the object a diff entry refers to, used to navigate to it in the UI. */
 struct FNiagaraDiffLocator
 {
@@ -47,9 +62,16 @@ struct FNiagaraDiffLocator
 	ENiagaraScriptUsage Usage = ENiagaraScriptUsage::Function;
 	FGuid UsageId;
 	FGuid ModuleNodeGuid;
+	/** Set Parameters modules, whose inputs are their targets rather than script inputs. */
+	bool bIsAssignmentModule = false;
 	FString InputPath;
 	FGuid RendererMergeId;
-	FString PropertyPath;
+	FGuid StatelessModuleMergeId;
+	/** The old side's handle id, node guid, merge id or usage id for an emitter, module, renderer, lightweight module, simulation stage or event handler paired by name or class, which has a different id on each side. */
+	FGuid OldItemId;
+	/** From the struct or object the property differ compared, e.g. FVersionedNiagaraEmitterData or a renderer. */
+	FPropertySoftPath PropertyPath;
+	ENiagaraDiffSetting Setting = ENiagaraDiffSetting::None;
 	FGuid ScriptVersionGuid;
 	FGuid ScriptParameterGuid;
 	/** A node matched by name rather than id has a different guid on each side; added and removed nodes only have one. */

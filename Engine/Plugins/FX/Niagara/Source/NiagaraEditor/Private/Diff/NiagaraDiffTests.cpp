@@ -6,6 +6,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetToolsModule.h"
+#include "Diff/NiagaraDiffApply.h"
 #include "Diff/NiagaraDiffAssetLoading.h"
 #include "Diff/NiagaraDiffLibrary.h"
 #include "Diff/NiagaraDiffStackFocus.h"
@@ -23,6 +24,8 @@
 #include "EdGraph/EdGraphSchema.h"
 #include "EdGraphNode_Comment.h"
 #include "EdGraphSchema_Niagara.h"
+#include "Editor.h"
+#include "Editor/Transactor.h"
 #include "FileHelpers.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Interfaces/ISlateNullRendererModule.h"
@@ -54,6 +57,8 @@
 #include "NiagaraSimulationStageBase.h"
 #include "NiagaraSystem.h"
 #include "NiagaraUserRedirectionParameterStore.h"
+#include "NiagaraValidationRules.h"
+#include "ScopedTransaction.h"
 #include "Stateless/NiagaraStatelessDistribution.h"
 #include "Stateless/NiagaraStatelessEmitter.h"
 #include "Stateless/NiagaraStatelessModule.h"
@@ -270,7 +275,13 @@ namespace NiagaraDiffTestsPrivate
 	// Prepared content is created separately in both copies, so it shares the ids a real revision of one asset would have.
 	const FGuid BoolSetParametersNodeGuid(0x4E494147, 0x41524144, 0x49464654, 0x45535434);
 	const FName DataInterfaceUserParameterName("User.DiffGroup.DiffCurve");
+	const FGuid EventHandlerModuleGuid(0x4E494147, 0x41524144, 0x49464654, 0x45535438);
+	const FGuid EventHandlerUsageId(0x4E494147, 0x41524144, 0x49464654, 0x45535439);
 	const FGuid PreparedRendererMergeId(0x4E494147, 0x41524144, 0x49464654, 0x45535435);
+	const FGuid PreparedShapeLocationGuid(0x4E494147, 0x41524144, 0x49464654, 0x45535436);
+	const FGuid ReguidedModuleNodeGuid(0x4E494147, 0x41524144, 0x49464654, 0x45535441);
+	const FGuid ReguidedRendererMergeId(0x4E494147, 0x41524144, 0x49464654, 0x45535442);
+	const FGuid SecondPreparedRendererMergeId(0x4E494147, 0x41524144, 0x49464654, 0x45535437);
 	const FGuid SetParametersNodeGuid(0x4E494147, 0x41524144, 0x49464654, 0x45535431);
 	const FGuid SimulationStageNodeGuid(0x4E494147, 0x41524144, 0x49464654, 0x45535432);
 	const FGuid SimulationStageUsageId(0x4E494147, 0x41524144, 0x49464654, 0x45535433);
@@ -353,7 +364,14 @@ namespace NiagaraDiffTestsPrivate
 		int32& NumFailed;
 	};
 
-	void AddPreparedRenderer(UNiagaraSystem& System, UClass* RendererClass)
+	/** The merge id has no setter, and the stack panes find renderers by it. */
+	void SetRendererMergeId(UNiagaraRendererProperties& Renderer, const FGuid& MergeId)
+	{
+		static const FStructProperty* MergeIdProperty = FindFProperty<FStructProperty>(UNiagaraMergeable::StaticClass(), FName("MergeId"));
+		*MergeIdProperty->ContainerPtrToValuePtr<FGuid>(&Renderer) = MergeId;
+	}
+
+	void AddPreparedRenderer(UNiagaraSystem& System, UClass* RendererClass, const FGuid& MergeId = PreparedRendererMergeId)
 	{
 		FNiagaraEmitterHandle* Handle = FindStandardEmitterHandle(System);
 		if (Handle == nullptr)
@@ -362,10 +380,7 @@ namespace NiagaraDiffTestsPrivate
 		}
 		const FVersionedNiagaraEmitter Emitter = Handle->GetInstance();
 		UNiagaraRendererProperties* Renderer = NewObject<UNiagaraRendererProperties>(Emitter.Emitter, RendererClass, NAME_None, RF_Transactional);
-
-		// The merge id has no setter, and the stack panes find renderers by it.
-		static const FStructProperty* MergeIdProperty = FindFProperty<FStructProperty>(UNiagaraMergeable::StaticClass(), FName("MergeId"));
-		*MergeIdProperty->ContainerPtrToValuePtr<FGuid>(Renderer) = PreparedRendererMergeId;
+		SetRendererMergeId(*Renderer, MergeId);
 
 		if (UNiagaraMeshRendererProperties* MeshRenderer = Cast<UNiagaraMeshRendererProperties>(Renderer))
 		{
@@ -1164,10 +1179,15 @@ namespace NiagaraDiffTestsPrivate
 
 	void MutateSystemProperty(FMutationContext& Context)
 	{
-		const FFloatProperty* WarmupProperty = FindFProperty<FFloatProperty>(UNiagaraSystem::StaticClass(), FName("WarmupTime"));
-		float* WarmupTime = WarmupProperty->ContainerPtrToValuePtr<float>(&Context.System);
-		*WarmupTime += 1.0f;
+		// Edited as the details panel would, which also updates the derived tick count.
+		FFloatProperty* WarmupProperty = FindFProperty<FFloatProperty>(UNiagaraSystem::StaticClass(), FName("WarmupTime"));
+		const FProperty* TickCountProperty = FindFProperty<FProperty>(UNiagaraSystem::StaticClass(), FName("WarmupTickCount"));
+		Context.System.PreEditChange(WarmupProperty);
+		*WarmupProperty->ContainerPtrToValuePtr<float>(&Context.System) += 1.0f;
+		FPropertyChangedEvent ChangedEvent(WarmupProperty, EPropertyChangeType::ValueSet);
+		Context.System.PostEditChangeProperty(ChangedEvent);
 		Context.ExpectedPatterns.Add(FString::Printf(TEXT("Changed | * > System Properties > %s"), *WarmupProperty->GetDisplayNameText().ToString()));
+		Context.ExpectedPatterns.Add(FString::Printf(TEXT("Changed | * > System Properties > %s"), *TickCountProperty->GetDisplayNameText().ToString()));
 	}
 
 	void MutateScratchPadGraph(FMutationContext& Context)
@@ -1219,6 +1239,418 @@ namespace NiagaraDiffTestsPrivate
 		{ TEXT("DataInterfaceUserParameterChanged"), &MutateDataInterfaceUserParameter, &PrepareDataInterfaceUserParameter },
 		{ TEXT("SystemProperty"), &MutateSystemProperty },
 		{ TEXT("ScratchPadGraphChanged"), &MutateScratchPadGraph, &PrepareScratchPad },
+	};
+
+	void MutateRenderersReordered(FMutationContext& Context)
+	{
+		FNiagaraEmitterHandle* Handle = nullptr;
+		if (!RequireStandardEmitter(Context, Handle))
+		{
+			return;
+		}
+		const TArray<UNiagaraRendererProperties*> Renderers(Handle->GetEmitterData()->GetRenderers());
+		if (Renderers.Num() < 2)
+		{
+			Context.SkipReason = TEXT("fewer than two renderers");
+			return;
+		}
+		Handle->GetInstance().Emitter->MoveRenderer(Renderers.Last(), 0, Handle->GetInstance().Version);
+	}
+
+	void MutateRendererRemoved(FMutationContext& Context)
+	{
+		FNiagaraEmitterHandle* Handle = nullptr;
+		if (!RequireStandardEmitter(Context, Handle))
+		{
+			return;
+		}
+		const TArray<UNiagaraRendererProperties*> Renderers(Handle->GetEmitterData()->GetRenderers());
+		if (Renderers.IsEmpty())
+		{
+			Context.SkipReason = TEXT("no renderers");
+			return;
+		}
+		Handle->GetInstance().Emitter->RemoveRenderer(Renderers[0], Handle->GetInstance().Version);
+	}
+
+	void MutateSimulationStageAdded(FMutationContext& Context)
+	{
+		FNiagaraEmitterHandle* Handle = nullptr;
+		if (RequireStandardEmitter(Context, Handle))
+		{
+			PrepareSimulationStageModule(Context.System);
+		}
+	}
+
+	/** Fixed ids, so adding it to both sides gives the same handler on each. */
+	void AddDiffTestEventHandler(FNiagaraEmitterHandle& Handle, const FGuid& SourceEmitterId)
+	{
+		const FVersionedNiagaraEmitter Emitter = Handle.GetInstance();
+		UNiagaraScriptSource* Source = Cast<UNiagaraScriptSource>(Handle.GetEmitterData()->GraphSource);
+		const FGuid& UsageId = EventHandlerUsageId;
+		FNiagaraEventScriptProperties EventHandler;
+		EventHandler.SourceEmitterID = SourceEmitterId;
+		EventHandler.Script = NewObject<UNiagaraScript>(Emitter.Emitter, MakeUniqueObjectName(Emitter.Emitter, UNiagaraScript::StaticClass(), "EventScript"), RF_Transactional);
+		EventHandler.Script->SetUsage(ENiagaraScriptUsage::ParticleEventScript);
+		EventHandler.Script->SetUsageId(UsageId);
+		EventHandler.Script->SetLatestSource(Source);
+		EventHandler.SourceEventName = FName("DiffTestEvent");
+		Emitter.Emitter->AddEventHandler(EventHandler, Emitter.Version);
+		FNiagaraStackGraphUtilities::ResetGraphForOutput(*Source->NodeGraph, ENiagaraScriptUsage::ParticleEventScript, UsageId);
+		if (UNiagaraNodeOutput* OutputNode = Source->NodeGraph->FindEquivalentOutputNode(ENiagaraScriptUsage::ParticleEventScript, UsageId))
+		{
+			AddSetParametersModule(*OutputNode, *EventHandler.Script, Emitter, ENiagaraScriptUsage::ParticleEventScript, EventHandlerModuleGuid);
+		}
+	}
+
+	void MutateEventHandlerAdded(FMutationContext& Context)
+	{
+		FNiagaraEmitterHandle* Handle = nullptr;
+		if (RequireStandardEmitter(Context, Handle))
+		{
+			AddDiffTestEventHandler(*Handle, FGuid());
+		}
+	}
+
+	/** Taking it back copies the module's dynamic input and data interface across too. */
+	void MutateModuleWithDynamicInputRemoved(FMutationContext& Context)
+	{
+		FNiagaraEmitterHandle* Handle = nullptr;
+		if (!RequireStandardEmitter(Context, Handle))
+		{
+			return;
+		}
+		FStackModules Stack = GetStackModules(*Handle, ENiagaraScriptUsage::ParticleUpdateScript);
+		UNiagaraNodeFunctionCall* const* ScaleColor = Stack.Modules.FindByPredicate([](const UNiagaraNodeFunctionCall* Module) { return GetModuleLabel(*Module) == TEXT("Scale Color"); });
+		if (ScaleColor == nullptr)
+		{
+			Context.SkipReason = TEXT("no Scale Color module");
+			return;
+		}
+		FNiagaraStackGraphUtilities::RemoveModuleFromStack(*Stack.Script, **ScaleColor);
+	}
+
+	UNiagaraScript* FindDiffTestScratchPad(UNiagaraSystem& System)
+	{
+		TObjectPtr<UNiagaraScript>* ScratchPad = System.ScratchPadScripts.FindByPredicate([](const TObjectPtr<UNiagaraScript>& Script) { return Script != nullptr && Script->GetFName() == FName("DiffTestScratchPad"); });
+		return ScratchPad ? ScratchPad->Get() : nullptr;
+	}
+
+	void AddScratchPadModule(FMutationContext& Context)
+	{
+		UNiagaraScript* ScratchPad = FindDiffTestScratchPad(Context.System);
+		FNiagaraEmitterHandle* Handle = nullptr;
+		if (ScratchPad == nullptr || !RequireStandardEmitter(Context, Handle))
+		{
+			Context.SkipReason = TEXT("no scratch pad or standard emitter");
+			return;
+		}
+		UNiagaraScriptSource* Source = Cast<UNiagaraScriptSource>(Handle->GetEmitterData()->GraphSource);
+		UNiagaraNodeOutput* OutputNode = Source ? Source->NodeGraph->FindEquivalentOutputNode(ENiagaraScriptUsage::ParticleUpdateScript, FGuid()) : nullptr;
+		if (OutputNode != nullptr)
+		{
+			FNiagaraStackGraphUtilities::AddScriptModuleToStack(ScratchPad, *OutputNode);
+		}
+	}
+
+	/** Both sides have the scratch pad; only the new side calls it. */
+	void MutateScratchPadModuleAdded(FMutationContext& Context)
+	{
+		AddScratchPadModule(Context);
+	}
+
+	/** Taking the new side has to bring the scratch pad across with the module calling it. */
+	void MutateNewScratchPadAndModuleAdded(FMutationContext& Context)
+	{
+		PrepareScratchPad(Context.System);
+		AddScratchPadModule(Context);
+	}
+
+	void MutateStatelessModuleRemoved(FMutationContext& Context)
+	{
+		FNiagaraEmitterHandle* Handle = nullptr;
+		if (!RequireStatelessEmitter(Context, Handle))
+		{
+			return;
+		}
+		UNiagaraStatelessEmitter* Emitter = Handle->GetStatelessEmitter();
+		FArrayProperty* ModulesProperty = FindFProperty<FArrayProperty>(UNiagaraStatelessEmitter::StaticClass(), FName("Modules"));
+		TArray<TObjectPtr<UNiagaraStatelessModule>>& Modules = *ModulesProperty->ContainerPtrToValuePtr<TArray<TObjectPtr<UNiagaraStatelessModule>>>(Emitter);
+		if (Modules.Num() < 2)
+		{
+			Context.SkipReason = TEXT("fewer than two lightweight modules");
+			return;
+		}
+		Modules.RemoveAt(1);
+		FPropertyChangedEvent ChangedEvent(ModulesProperty, EPropertyChangeType::ArrayRemove);
+		Emitter->PostEditChangeProperty(ChangedEvent);
+	}
+
+	/** Taken back in one go, each module lands after a neighbour that may itself still be moving. */
+	void MutateModulesReversed(FMutationContext& Context)
+	{
+		FNiagaraEmitterHandle* Handle = nullptr;
+		if (!RequireStandardEmitter(Context, Handle))
+		{
+			return;
+		}
+		FStackModules Stack = GetStackModules(*Handle, ENiagaraScriptUsage::ParticleUpdateScript);
+		if (Stack.Modules.Num() < 3)
+		{
+			Context.SkipReason = TEXT("fewer than three particle update modules");
+			return;
+		}
+		for (int32 Index = 1; Index < Stack.Modules.Num(); ++Index)
+		{
+			UNiagaraNodeFunctionCall* MovedModule = nullptr;
+			FNiagaraStackGraphUtilities::MoveModule(*Stack.Script, *Stack.Modules[Index], Context.System, Handle->GetId(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), 0, false, MovedModule);
+		}
+	}
+
+	void PrepareTwoRenderers(UNiagaraSystem& System)
+	{
+		AddPreparedRenderer(System, UNiagaraRibbonRendererProperties::StaticClass());
+		AddPreparedRenderer(System, UNiagaraComponentRendererProperties::StaticClass(), SecondPreparedRendererMergeId);
+	}
+
+	void MutateRenderersReversed(FMutationContext& Context)
+	{
+		FNiagaraEmitterHandle* Handle = nullptr;
+		if (!RequireStandardEmitter(Context, Handle))
+		{
+			return;
+		}
+		const TArray<UNiagaraRendererProperties*> Renderers(Handle->GetEmitterData()->GetRenderers());
+		if (Renderers.Num() < 3)
+		{
+			Context.SkipReason = TEXT("fewer than three renderers");
+			return;
+		}
+		for (int32 Index = 1; Index < Renderers.Num(); ++Index)
+		{
+			Handle->GetInstance().Emitter->MoveRenderer(Renderers[Index], 0, Handle->GetInstance().Version);
+		}
+	}
+
+	/** The copy calls a system scratch pad, which taking it has to point at the target's own. */
+	void MutateEmitterCallingScratchPadAdded(FMutationContext& Context)
+	{
+		UNiagaraScript* ScratchPad = FindDiffTestScratchPad(Context.System);
+		FNiagaraEmitterHandle* Handle = nullptr;
+		if (ScratchPad == nullptr || !RequireStandardEmitter(Context, Handle))
+		{
+			Context.SkipReason = TEXT("no scratch pad or standard emitter");
+			return;
+		}
+		const FNiagaraEmitterHandle SourceHandle = *Handle;
+		const FGuid AddedId = Context.System.DuplicateEmitterHandle(SourceHandle, FName(GetEmitterName(SourceHandle) + TEXT("Copy"))).GetId();
+		FNiagaraEmitterHandle* AddedHandle = Context.System.GetEmitterHandles().FindByPredicate([&AddedId](const FNiagaraEmitterHandle& Candidate) { return Candidate.GetId() == AddedId; });
+		UNiagaraScriptSource* Source = AddedHandle ? Cast<UNiagaraScriptSource>(AddedHandle->GetEmitterData()->GraphSource) : nullptr;
+		UNiagaraNodeOutput* OutputNode = Source ? Source->NodeGraph->FindEquivalentOutputNode(ENiagaraScriptUsage::ParticleUpdateScript, FGuid()) : nullptr;
+		if (OutputNode != nullptr)
+		{
+			FNiagaraStackGraphUtilities::AddScriptModuleToStack(ScratchPad, *OutputNode);
+		}
+	}
+
+	FNiagaraEmitterHandle* FindEmitterHandleById(UNiagaraSystem& System, const FGuid& Id)
+	{
+		return System.GetEmitterHandles().FindByPredicate([&Id](const FNiagaraEmitterHandle& Candidate) { return Candidate.GetId() == Id; });
+	}
+
+	/** The handler reads an emitter added alongside it, which has to exist before the handler can point at it. */
+	void MutateEventHandlerReadsAddedEmitter(FMutationContext& Context)
+	{
+		FNiagaraEmitterHandle* Handle = nullptr;
+		if (!RequireStandardEmitter(Context, Handle))
+		{
+			return;
+		}
+		const FGuid ReceiverId = Handle->GetId();
+		const FNiagaraEmitterHandle ReceiverHandle = *Handle;
+		const FGuid GeneratorId = Context.System.DuplicateEmitterHandle(ReceiverHandle, FName(GetEmitterName(ReceiverHandle) + TEXT("Generator"))).GetId();
+		if (FNiagaraEmitterHandle* Receiver = FindEmitterHandleById(Context.System, ReceiverId))
+		{
+			AddDiffTestEventHandler(*Receiver, GeneratorId);
+		}
+	}
+
+	/** Prepared on both sides: the receiver reads a generator, which one side then renames. */
+	void PrepareEventGenerator(UNiagaraSystem& System)
+	{
+		FMutationContext Context{ System };
+		MutateEventHandlerReadsAddedEmitter(Context);
+	}
+
+	/** The handler's source emitter differs by name until the rename is taken, so the rename goes first. */
+	void MutateEventGeneratorRenamed(FMutationContext& Context)
+	{
+		TArray<FNiagaraEmitterHandle>& Handles = Context.System.GetEmitterHandles();
+		FNiagaraEmitterHandle* Generator = Handles.FindByPredicate([](const FNiagaraEmitterHandle& Candidate) { return Candidate.GetName().ToString().EndsWith(TEXT("Generator")); });
+		if (Generator == nullptr)
+		{
+			Context.SkipReason = TEXT("no generator emitter");
+			return;
+		}
+		Generator->SetName(FName(Generator->GetName().ToString() + TEXT("Renamed")), Context.System);
+	}
+
+	/** Both copies are added, the receiver before the generator it reads, whose copy gets a new handle id. */
+	void MutateEventReceiverAndGeneratorAdded(FMutationContext& Context)
+	{
+		FNiagaraEmitterHandle* Handle = nullptr;
+		if (!RequireStandardEmitter(Context, Handle))
+		{
+			return;
+		}
+		const FNiagaraEmitterHandle SourceHandle = *Handle;
+		const FGuid ReceiverId = Context.System.DuplicateEmitterHandle(SourceHandle, FName(GetEmitterName(SourceHandle) + TEXT("Receiver"))).GetId();
+		const FGuid GeneratorId = Context.System.DuplicateEmitterHandle(SourceHandle, FName(GetEmitterName(SourceHandle) + TEXT("Generator"))).GetId();
+		if (FNiagaraEmitterHandle* Receiver = FindEmitterHandleById(Context.System, ReceiverId))
+		{
+			AddDiffTestEventHandler(*Receiver, GeneratorId);
+		}
+	}
+
+	/** A script-level setting the whole-scratch take has to carry, with an instanced rule the target must own. */
+	void MutateScratchPadValidationRuleAdded(FMutationContext& Context)
+	{
+		UNiagaraScript* ScratchPad = FindDiffTestScratchPad(Context.System);
+		if (ScratchPad == nullptr)
+		{
+			Context.SkipReason = TEXT("no scratch pad");
+			return;
+		}
+		ScratchPad->ValidationRules.Add(NewObject<UNiagaraValidationRule_NoWarmupTime>(ScratchPad));
+	}
+
+	/** Deleting leaves the script in its outer for undo, under the name taking it back has to use. */
+	void MutateScratchPadDeleted(FMutationContext& Context)
+	{
+		UNiagaraScript* ScratchPad = FindDiffTestScratchPad(Context.System);
+		if (ScratchPad == nullptr)
+		{
+			Context.SkipReason = TEXT("no scratch pad");
+			return;
+		}
+		Context.System.ScratchPadScripts.Remove(ScratchPad);
+	}
+
+	const FSoftObjectPath ShapeLocationPath(TEXT("/Niagara/Modules/Spawn/Location/V2/ShapeLocation.ShapeLocation"));
+
+	void PrepareShapeLocationModule(UNiagaraSystem& System)
+	{
+		FNiagaraEmitterHandle* Handle = FindStandardEmitterHandle(System);
+		UNiagaraScript* ShapeLocation = Cast<UNiagaraScript>(ShapeLocationPath.TryLoad());
+		UNiagaraScriptSource* Source = Handle ? Cast<UNiagaraScriptSource>(Handle->GetEmitterData()->GraphSource) : nullptr;
+		UNiagaraNodeOutput* OutputNode = Source ? Source->NodeGraph->FindEquivalentOutputNode(ENiagaraScriptUsage::ParticleSpawnScript, FGuid()) : nullptr;
+		if (ShapeLocation != nullptr && OutputNode != nullptr)
+		{
+			FNiagaraStackGraphUtilities::AddScriptModuleToStack(ShapeLocation, *OutputNode)->NodeGuid = PreparedShapeLocationGuid;
+		}
+	}
+
+	/** Shape Location has several versions; the new side runs a different one. */
+	void MutateModuleVersionChanged(FMutationContext& Context)
+	{
+		FNiagaraEmitterHandle* Handle = nullptr;
+		if (!RequireStandardEmitter(Context, Handle))
+		{
+			return;
+		}
+		FStackModules Stack = GetStackModules(*Handle, ENiagaraScriptUsage::ParticleSpawnScript);
+		UNiagaraNodeFunctionCall* const* ModulePtr = Stack.Modules.FindByPredicate([](const UNiagaraNodeFunctionCall* Candidate) { return Candidate->NodeGuid == PreparedShapeLocationGuid; });
+		UNiagaraNodeFunctionCall* Module = ModulePtr ? *ModulePtr : nullptr;
+		if (Module == nullptr || Module->FunctionScript == nullptr)
+		{
+			Context.SkipReason = TEXT("no Shape Location module with another version");
+			return;
+		}
+		const TArray<FNiagaraAssetVersion> Versions = Module->FunctionScript->GetAllAvailableVersions();
+		const FGuid SelectedVersion = Module->SelectedScriptVersion;
+		const FNiagaraAssetVersion* OtherVersion = Versions.FindByPredicate([&SelectedVersion](const FNiagaraAssetVersion& Version) { return Version.VersionGuid != SelectedVersion; });
+		if (OtherVersion == nullptr)
+		{
+			Context.SkipReason = TEXT("no Shape Location module with another version");
+			return;
+		}
+		Module->ChangeScriptVersion(OtherVersion->VersionGuid, FNiagaraScriptVersionUpgradeContext());
+	}
+
+	/** The module is paired by name, as it has a different node guid on each side, so taking its enabled state has to find it by each side's own guid. */
+	void MutateReguidedModuleDisabled(FMutationContext& Context)
+	{
+		FNiagaraEmitterHandle* Handle = nullptr;
+		if (!RequireStandardEmitter(Context, Handle))
+		{
+			return;
+		}
+		FStackModules Stack = GetStackModules(*Handle, ENiagaraScriptUsage::ParticleUpdateScript);
+		if (Stack.Modules.IsEmpty())
+		{
+			Context.SkipReason = TEXT("no particle update modules");
+			return;
+		}
+		UNiagaraNodeFunctionCall& Module = *Stack.Modules[0];
+		Module.Modify();
+		Module.NodeGuid = ReguidedModuleNodeGuid;
+		FNiagaraStackGraphUtilities::SetModuleIsEnabled(Module, !FNiagaraStackGraphUtilities::GetModuleIsEnabled(Module).Get(true));
+	}
+
+	/** The ribbon is paired by class, as it has a different merge id on each side, and the renderer removed after it has to go back after it. */
+	void MutateRendererAfterReguidedRemoved(FMutationContext& Context)
+	{
+		FNiagaraEmitterHandle* Handle = nullptr;
+		if (!RequireStandardEmitter(Context, Handle))
+		{
+			return;
+		}
+		const FVersionedNiagaraEmitter Emitter = Handle->GetInstance();
+		UNiagaraRendererProperties* Ribbon = nullptr;
+		UNiagaraRendererProperties* Component = nullptr;
+		for (UNiagaraRendererProperties* Renderer : Handle->GetEmitterData()->GetRenderers())
+		{
+			if (Renderer != nullptr && Renderer->GetMergeId() == PreparedRendererMergeId)
+			{
+				Ribbon = Renderer;
+			}
+			else if (Renderer != nullptr && Renderer->GetMergeId() == SecondPreparedRendererMergeId)
+			{
+				Component = Renderer;
+			}
+		}
+		if (Ribbon == nullptr || Component == nullptr)
+		{
+			Context.SkipReason = TEXT("no prepared renderers");
+			return;
+		}
+		Ribbon->Modify();
+		SetRendererMergeId(*Ribbon, ReguidedRendererMergeId);
+		Emitter.Emitter->RemoveRenderer(Component, Emitter.Version);
+	}
+
+	/** Merge test only: what these report isn't checked, only that every change can be taken back in either direction. */
+	const FMutationCase MergeOnlyCases[] =
+	{
+		{ TEXT("RenderersReordered"), &MutateRenderersReordered, &PrepareRibbonRenderer },
+		{ TEXT("RendererRemoved"), &MutateRendererRemoved },
+		{ TEXT("SimulationStageAdded"), &MutateSimulationStageAdded },
+		{ TEXT("EventHandlerAdded"), &MutateEventHandlerAdded },
+		{ TEXT("ModuleWithDynamicInputRemoved"), &MutateModuleWithDynamicInputRemoved },
+		{ TEXT("ScratchPadModuleAdded"), &MutateScratchPadModuleAdded, &PrepareScratchPad },
+		{ TEXT("NewScratchPadAndModuleAdded"), &MutateNewScratchPadAndModuleAdded },
+		{ TEXT("StatelessModuleRemoved"), &MutateStatelessModuleRemoved },
+		{ TEXT("ModuleVersionChanged"), &MutateModuleVersionChanged, &PrepareShapeLocationModule },
+		{ TEXT("ModulesReversed"), &MutateModulesReversed },
+		{ TEXT("RenderersReversed"), &MutateRenderersReversed, &PrepareTwoRenderers },
+		{ TEXT("EmitterCallingScratchPadAdded"), &MutateEmitterCallingScratchPadAdded, &PrepareScratchPad },
+		{ TEXT("EventHandlerReadsAddedEmitter"), &MutateEventHandlerReadsAddedEmitter },
+		{ TEXT("ScratchPadDeleted"), &MutateScratchPadDeleted, &PrepareScratchPad },
+		{ TEXT("EventGeneratorRenamed"), &MutateEventGeneratorRenamed, &PrepareEventGenerator },
+		{ TEXT("EventReceiverAndGeneratorAdded"), &MutateEventReceiverAndGeneratorAdded },
+		{ TEXT("ScratchPadValidationRuleAdded"), &MutateScratchPadValidationRuleAdded, &PrepareScratchPad },
+		{ TEXT("ReguidedModuleDisabled"), &MutateReguidedModuleDisabled },
+		{ TEXT("RendererAfterReguidedRemoved"), &MutateRendererAfterReguidedRemoved, &PrepareTwoRenderers },
 	};
 
 	struct FTestContentPair
@@ -1955,6 +2387,223 @@ namespace NiagaraDiffTestsPrivate
 		Check(TEXT("ScriptDiffHighlightsOnlyChanges"), Results.Num() == 2, FString::Printf(TEXT("expected 2 results, got %d"), Results.Num()));
 	}
 
+	/** Transactions that can be undone; one recording nothing is dropped, so it doesn't count. */
+	int32 GetNumActiveTransactions()
+	{
+		return GEditor != nullptr && GEditor->Trans != nullptr ? GEditor->Trans->GetQueueLength() - GEditor->Trans->GetUndoCount() : 0;
+	}
+
+	/** A module removed and added again elsewhere is paired by name though its id differs, so taking the move must refuse rather than remove or duplicate it. */
+	void CheckPairedByNameMoveRefused(const FUnitTestReporter& Check)
+	{
+		EnsureHeadlessSlate();
+
+		const FSoftObjectPath SystemPath(TEXT("/Niagara/DefaultAssets/Templates/Systems/SimpleExplosion.SimpleExplosion"));
+		for (const bool bApplyToNew : { true, false })
+		{
+			UNiagaraSystem* OldSystem = LoadSystemCopy(SystemPath);
+			UNiagaraSystem* NewSystem = LoadSystemCopy(SystemPath);
+			FNiagaraEmitterHandle* Handle = NewSystem ? FindStandardEmitterHandle(*NewSystem) : nullptr;
+			const FStackModules Stack = Handle ? GetStackModules(*Handle, ENiagaraScriptUsage::ParticleUpdateScript) : FStackModules();
+			UNiagaraScriptSource* Source = Handle ? Cast<UNiagaraScriptSource>(Handle->GetEmitterData()->GraphSource) : nullptr;
+			UNiagaraNodeOutput* OutputNode = Source ? Source->NodeGraph->FindEquivalentOutputNode(ENiagaraScriptUsage::ParticleUpdateScript, FGuid()) : nullptr;
+			if (OldSystem == nullptr || OutputNode == nullptr || Stack.Modules.Num() < 2)
+			{
+				Check(TEXT("PairedByNameSetup"), false, TEXT("could not load the system"));
+				return;
+			}
+			UNiagaraScript* ReaddedScript = Stack.Modules.Last()->FunctionScript;
+			FNiagaraStackGraphUtilities::RemoveModuleFromStack(*Stack.Script, *Stack.Modules.Last());
+			FNiagaraStackGraphUtilities::AddScriptModuleToStack(ReaddedScript, *OutputNode, 0);
+
+			const TSharedRef<FNiagaraDiffEntry> Root = DiffSystems(*OldSystem, *NewSystem);
+			TArray<TArray<const FNiagaraDiffEntry*>> Chains;
+			TArray<const FNiagaraDiffEntry*> Chain;
+			for (const TSharedRef<FNiagaraDiffEntry>& Child : Root->Children)
+			{
+				GatherLeafChains(*Child, Chain, Chains);
+			}
+			const TArray<const FNiagaraDiffEntry*>* MovedChain = Chains.FindByPredicate([](const TArray<const FNiagaraDiffEntry*>& Candidate) { return Candidate.Last()->Category == ENiagaraDiffCategory::Module && Candidate.Last()->Kind == ENiagaraDiffKind::Moved; });
+			if (MovedChain == nullptr)
+			{
+				Check(TEXT("PairedByNameSetup"), false, TEXT("the re-added module wasn't paired with the removed one"));
+				return;
+			}
+
+			UNiagaraSystem& Target = bApplyToNew ? *NewSystem : *OldSystem;
+			FNiagaraEmitterHandle* TargetHandle = FindStandardEmitterHandle(Target);
+			const int32 NumModulesBefore = GetStackModules(*TargetHandle, ENiagaraScriptUsage::ParticleUpdateScript).Modules.Num();
+			TArray<FText> Errors;
+			{
+				FDiffApplyContext ApplyContext;
+				ApplyContext.OldSystem = OldSystem;
+				ApplyContext.NewSystem = NewSystem;
+				ApplyContext.bApplyToNew = bApplyToNew;
+				const TArray<const FNiagaraDiffEntry*> Moved[] = { *MovedChain };
+				ApplyChanges(Moved, ApplyContext, Errors);
+			}
+			const int32 NumModulesAfter = GetStackModules(*TargetHandle, ENiagaraScriptUsage::ParticleUpdateScript).Modules.Num();
+			const TCHAR* TestName = bApplyToNew ? TEXT("PairedByNameMoveRefusedTakingOld") : TEXT("PairedByNameMoveRefusedTakingNew");
+			Check(TestName, NumModulesAfter == NumModulesBefore && !Errors.IsEmpty(), FString::Printf(TEXT("%d module(s) before, %d after, %d error(s)"), NumModulesBefore, NumModulesAfter, Errors.Num()));
+		}
+	}
+
+	/** The new side renames A to B and adds another A; taking only the added A away must delete it, not mistake the renamed one for it by name. */
+	void CheckAddedEmitterNamedLikeRenamedOne(const FUnitTestReporter& Check)
+	{
+		EnsureHeadlessSlate();
+
+		const FSoftObjectPath SystemPath(TEXT("/Niagara/DefaultAssets/Templates/Systems/SimpleExplosion.SimpleExplosion"));
+		UNiagaraSystem* OldSystem = LoadSystemCopy(SystemPath);
+		UNiagaraSystem* NewSystem = LoadSystemCopy(SystemPath);
+		FNiagaraEmitterHandle* Handle = NewSystem ? FindStandardEmitterHandle(*NewSystem) : nullptr;
+		if (OldSystem == nullptr || Handle == nullptr)
+		{
+			Check(TEXT("AddedEmitterNamedLikeRenamedSetup"), false, TEXT("could not load the system"));
+			return;
+		}
+		const FGuid RenamedId = Handle->GetId();
+		const FName OriginalName = Handle->GetName();
+		const FNiagaraEmitterHandle Original = *Handle;
+		Handle->SetName(FName(OriginalName.ToString() + TEXT("Renamed")), *NewSystem);
+		const FGuid AddedId = NewSystem->DuplicateEmitterHandle(Original, OriginalName).GetId();
+		FNiagaraEmitterHandle* Added = FindEmitterHandleById(*NewSystem, AddedId);
+		if (Added == nullptr || Added->GetName() != OriginalName)
+		{
+			Check(TEXT("AddedEmitterNamedLikeRenamedSetup"), false, TEXT("the added emitter didn't get the original name"));
+			return;
+		}
+
+		const TSharedRef<FNiagaraDiffEntry> Root = DiffSystems(*OldSystem, *NewSystem);
+		TArray<TArray<const FNiagaraDiffEntry*>> Taken;
+		for (const TSharedRef<FNiagaraDiffEntry>& Child : Root->Children)
+		{
+			if (Child->Category == ENiagaraDiffCategory::Emitter && Child->Kind == ENiagaraDiffKind::Added)
+			{
+				Taken.Add({ &Child.Get() });
+			}
+		}
+		TArray<FText> Errors;
+		{
+			FDiffApplyContext ApplyContext;
+			ApplyContext.OldSystem = OldSystem;
+			ApplyContext.NewSystem = NewSystem;
+			ApplyContext.bApplyToNew = true;
+			ApplyChanges(Taken, ApplyContext, Errors);
+		}
+		const bool bAddedRemoved = FindEmitterHandleById(*NewSystem, AddedId) == nullptr;
+		const bool bRenamedKept = FindEmitterHandleById(*NewSystem, RenamedId) != nullptr;
+		Check(TEXT("AddedEmitterNamedLikeRenamedRemoved"), Taken.Num() == 1 && bAddedRemoved && bRenamedKept && Errors.IsEmpty(), FString::Printf(TEXT("%d taken, added removed %d, renamed kept %d, %d error(s)"), Taken.Num(), bAddedRemoved, bRenamedKept, Errors.Num()));
+	}
+
+	/** Taking an emitter whose event handler reads from an emitter the target lacks reports it, unless that emitter is taken with it. */
+	void CheckMissingEventGeneratorReported(const FUnitTestReporter& Check)
+	{
+		EnsureHeadlessSlate();
+
+		const FSoftObjectPath SystemPath(TEXT("/Niagara/DefaultAssets/Templates/Systems/SimpleExplosion.SimpleExplosion"));
+		for (const bool bTakeGenerator : { false, true })
+		{
+			UNiagaraSystem* OldSystem = LoadSystemCopy(SystemPath);
+			UNiagaraSystem* NewSystem = LoadSystemCopy(SystemPath);
+			FNiagaraEmitterHandle* Handle = NewSystem ? FindStandardEmitterHandle(*NewSystem) : nullptr;
+			if (OldSystem == nullptr || Handle == nullptr)
+			{
+				Check(TEXT("MissingEventGeneratorSetup"), false, TEXT("could not load the system"));
+				return;
+			}
+			const FNiagaraEmitterHandle SourceHandle = *Handle;
+			const FName ReceiverName(GetEmitterName(SourceHandle) + TEXT("Receiver"));
+			const FName GeneratorName(GetEmitterName(SourceHandle) + TEXT("Generator"));
+			const FGuid ReceiverId = NewSystem->DuplicateEmitterHandle(SourceHandle, ReceiverName).GetId();
+			const FGuid GeneratorId = NewSystem->DuplicateEmitterHandle(SourceHandle, GeneratorName).GetId();
+			FNiagaraEmitterHandle* Receiver = FindEmitterHandleById(*NewSystem, ReceiverId);
+			if (Receiver == nullptr)
+			{
+				Check(TEXT("MissingEventGeneratorSetup"), false, TEXT("could not add the receiver"));
+				return;
+			}
+			AddDiffTestEventHandler(*Receiver, GeneratorId);
+
+			const TSharedRef<FNiagaraDiffEntry> Root = DiffSystems(*OldSystem, *NewSystem);
+			TArray<TArray<const FNiagaraDiffEntry*>> Taken;
+			for (const TSharedRef<FNiagaraDiffEntry>& Child : Root->Children)
+			{
+				const FName Label(*Child->Label.ToString());
+				if (Child->Category == ENiagaraDiffCategory::Emitter && Child->Kind == ENiagaraDiffKind::Added && (Label == ReceiverName || (bTakeGenerator && Label == GeneratorName)))
+				{
+					Taken.Add({ &Child.Get() });
+				}
+			}
+			TArray<FText> Errors;
+			{
+				FDiffApplyContext ApplyContext;
+				ApplyContext.OldSystem = OldSystem;
+				ApplyContext.NewSystem = NewSystem;
+				ApplyContext.bApplyToNew = false;
+				ApplyChanges(Taken, ApplyContext, Errors);
+			}
+			const int32 ExpectedTaken = bTakeGenerator ? 2 : 1;
+			const bool bReported = !Errors.IsEmpty();
+			const TCHAR* TestName = bTakeGenerator ? TEXT("EventGeneratorTakenWithReceiver") : TEXT("MissingEventGeneratorReported");
+			Check(TestName, Taken.Num() == ExpectedTaken && bReported != bTakeGenerator, FString::Printf(TEXT("%d emitter(s) taken, %d error(s)"), Taken.Num(), Errors.Num()));
+		}
+	}
+
+	/** Takes a selected difference through the system diff window, and where the editor's undo is available, checks undoing it refreshes the window. */
+	void CheckTakeInWindow(const FUnitTestReporter& Check)
+	{
+		EnsureHeadlessSlate();
+
+		const FSoftObjectPath SystemPath(TEXT("/Niagara/DefaultAssets/Templates/Systems/SimpleExplosion.SimpleExplosion"));
+		UNiagaraSystem* SavedSystem = LoadSystemCopy(SystemPath);
+		UNiagaraSystem* LoadedCopy = LoadSystemCopy(SystemPath);
+		// Outside /Temp, so the window treats it as the asset being edited and takes changes into it.
+		UPackage* AssetPackage = CreatePackage(TEXT("/Game/NiagaraDiffTests/TakeInWindow"));
+		UNiagaraSystem* EditedSystem = LoadedCopy ? DuplicateObject<UNiagaraSystem>(LoadedCopy, AssetPackage, LoadedCopy->GetFName()) : nullptr;
+		if (SavedSystem == nullptr || EditedSystem == nullptr)
+		{
+			Check(TEXT("TakeInWindowSetup"), false, TEXT("could not load the system"));
+			return;
+		}
+		EditedSystem->ClearFlags(RF_Standalone);
+		FMutationContext Context{ *EditedSystem };
+		MutateModuleEnabled(Context);
+
+		const TSharedRef<SNiagaraSystemDiff> Window = SNew(SNiagaraSystemDiff).OldSystem(SavedSystem).NewSystem(EditedSystem);
+		TArray<TArray<const FNiagaraDiffEntry*>> Chains;
+		TArray<const FNiagaraDiffEntry*> Chain;
+		for (const TSharedRef<FNiagaraDiffEntry>& Child : Window->GetRoot()->Children)
+		{
+			GatherLeafChains(*Child, Chain, Chains);
+		}
+		if (!Context.SkipReason.IsEmpty() || Chains.Num() != 1)
+		{
+			Check(TEXT("TakeInWindowSetup"), false, FString::Printf(TEXT("expected one difference, got %d (%s)"), Chains.Num(), *Context.SkipReason));
+			return;
+		}
+
+		Window->SelectChain(Chains[0]);
+		const int32 NumActiveBefore = GetNumActiveTransactions();
+		Window->TakeSelected();
+		const int32 NumAfterTake = Window->GetRoot()->CountDifferences(false);
+		Check(TEXT("TakeInWindowTakesSelected"), NumAfterTake == 0, FString::Printf(TEXT("%d difference(s) left after taking"), NumAfterTake));
+
+		if (GEditor != nullptr && GEditor->Trans != nullptr)
+		{
+			const bool bRecorded = GetNumActiveTransactions() > NumActiveBefore;
+			Check(TEXT("TakeInWindowRecordsTransaction"), bRecorded, TEXT("the take left nothing to undo"));
+			if (bRecorded)
+			{
+				GEditor->UndoTransaction();
+				const int32 NumAfterUndo = Window->GetRoot()->CountDifferences(false);
+				Check(TEXT("TakeInWindowUndoRefreshes"), NumAfterUndo == 1, FString::Printf(TEXT("%d difference(s) after undoing, expected 1"), NumAfterUndo));
+			}
+		}
+		// The take dirtied it, and it isn't meant to be saved.
+		AssetPackage->SetDirtyFlag(false);
+	}
+
 	/** A changed parameter highlights every Map Get pin that reads it, on both sides. */
 	void CheckScriptDiffParameterPins(const FUnitTestReporter& Check)
 	{
@@ -2285,6 +2934,68 @@ namespace NiagaraDiffTestsPrivate
 		const bool bAllAdded = AddedGraphs.IsValid() && !AddedGraphs->GetDiffResults().IsEmpty() && Algo::AllOf(AddedGraphs->GetDiffResults(), [](const FDiffSingleResult& Result) { return Result.Category == EDiffType::ADDITION && Result.Node1 == nullptr && Result.Node2 != nullptr; });
 		Check(TEXT("ScratchPadDiffWindowShowsAddedGraph"), bAllAdded, FString::Printf(TEXT("added scratch pad entry %s, graphs %s"), AddedScratchPadChain ? TEXT("found") : TEXT("missing"), AddedGraphs.IsValid() ? TEXT("shown") : TEXT("not shown")));
 	}
+
+	FString DescribeChain(TConstArrayView<const FNiagaraDiffEntry*> Chain)
+	{
+		TArray<FString> Labels;
+		for (const FNiagaraDiffEntry* Link : Chain)
+		{
+			Labels.Add(Link->Label.ToString());
+		}
+		return FString::Printf(TEXT("%s | %s: '%s' -> '%s'"), LexToString(Chain.Last()->Kind), *FString::Join(Labels, TEXT(" > ")), *Chain.Last()->OldValue.ToString(), *Chain.Last()->NewValue.ToString());
+	}
+
+	/** Each change by its own label and values; parent labels are left out since some, like a Set Parameters title, are cached and can lag behind an undo. */
+	TArray<FString> GatherLeafChanges(const FNiagaraDiffEntry& Root)
+	{
+		TArray<TArray<const FNiagaraDiffEntry*>> Chains;
+		TArray<const FNiagaraDiffEntry*> Chain;
+		for (const TSharedRef<FNiagaraDiffEntry>& Child : Root.Children)
+		{
+			GatherLeafChains(*Child, Chain, Chains);
+		}
+		TArray<FString> Changes;
+		for (const TArray<const FNiagaraDiffEntry*>& LeafChain : Chains)
+		{
+			const FNiagaraDiffEntry& Leaf = *LeafChain.Last();
+			Changes.Add(FString::Printf(TEXT("%s | %s: '%s' -> '%s'"), LexToString(Leaf.Kind), *Leaf.Label.ToString(), *Leaf.OldValue.ToString(), *Leaf.NewValue.ToString()));
+		}
+		return Changes;
+	}
+
+	/** Takes the whole diff as the window's Take All does; returns the errors. */
+	TArray<FString> TakeAllChanges(const FNiagaraDiffEntry& Root, FDiffApplyContext& Context)
+	{
+		TArray<TArray<const FNiagaraDiffEntry*>> Chains;
+		for (const TSharedRef<FNiagaraDiffEntry>& Child : Root.Children)
+		{
+			Chains.Add({ &Child.Get() });
+		}
+		TArray<FText> Errors;
+		ApplyChanges(Chains, Context, Errors);
+		TArray<FString> ErrorStrings;
+		for (const FText& Error : Errors)
+		{
+			ErrorStrings.Add(Error.ToString());
+		}
+		return ErrorStrings;
+	}
+
+	/** Calls in the target's graphs to scripts in the source's package, which the target can't be saved with. */
+	TArray<FString> FindSourceScriptCalls(const UNiagaraSystem& Target, const UNiagaraSystem& Source)
+	{
+		TArray<FString> Calls;
+		for (TObjectIterator<UNiagaraNodeFunctionCall> NodeIt; NodeIt; ++NodeIt)
+		{
+			const UEdGraph* Graph = NodeIt->GetGraph();
+			const bool bIsInTargetGraph = NodeIt->GetPackage() == Target.GetPackage() && Graph != nullptr && Graph->Nodes.Contains(*NodeIt);
+			if (bIsInTargetGraph && NodeIt->FunctionScript != nullptr && NodeIt->FunctionScript->GetPackage() == Source.GetPackage())
+			{
+				Calls.Add(FString::Printf(TEXT("%s calls %s in the source"), *NodeIt->GetFunctionName(), *NodeIt->FunctionScript->GetName()));
+			}
+		}
+		return Calls;
+	}
 }
 
 namespace UE::Niagara::Diff::Tests
@@ -2489,6 +3200,140 @@ namespace UE::Niagara::Diff::Tests
 			UE_LOGF(LogNiagaraEditor, Error, "[FAIL] %ls: every mutation case was skipped", *SystemPath.ToString());
 			++NumFailed;
 		}
+		return NumFailed;
+	}
+
+	int32 RunMergeTests(const FSoftObjectPath& SystemPath)
+	{
+		using namespace NiagaraDiffTestsPrivate;
+
+		EnsureHeadlessSlate();
+
+		int32 NumFailed = 0;
+		int32 NumFullyTaken = 0;
+		TMap<FString, int32> UnsupportedReasons;
+		TArray<FMutationCase> Cases(MutationCases, UE_ARRAY_COUNT(MutationCases));
+		Cases.Append(MergeOnlyCases, UE_ARRAY_COUNT(MergeOnlyCases));
+		for (const FMutationCase& Case : Cases)
+		{
+			for (const bool bApplyToNew : { true, false })
+			{
+				const TCHAR* Direction = bApplyToNew ? TEXT("take old") : TEXT("take new");
+				UNiagaraSystem* OldSystem = LoadSystemCopy(SystemPath);
+				UNiagaraSystem* NewSystem = LoadSystemCopy(SystemPath);
+				if (OldSystem == nullptr || NewSystem == nullptr)
+				{
+					UE_LOGF(LogNiagaraEditor, Error, "[FAIL] %ls (%ls): could not load '%ls'", Case.Name, Direction, *SystemPath.ToString());
+					++NumFailed;
+					continue;
+				}
+				if (Case.Prepare != nullptr)
+				{
+					Case.Prepare(*OldSystem);
+					Case.Prepare(*NewSystem);
+				}
+				FMutationContext Context{ *NewSystem };
+				Case.Mutate(Context);
+				if (!Context.SkipReason.IsEmpty())
+				{
+					continue;
+				}
+
+				const TSharedRef<FNiagaraDiffEntry> Root = DiffSystems(*OldSystem, *NewSystem);
+				TArray<FString> BeforePaths = GatherLeafChanges(*Root);
+				const int32 NumActiveBefore = GetNumActiveTransactions();
+				UPackage* SourcePackage = (bApplyToNew ? OldSystem : NewSystem)->GetPackage();
+				SourcePackage->SetDirtyFlag(false);
+				TArray<FString> Errors;
+				{
+					const FScopedTransaction Transaction(FText::FromString(TEXT("Take all changes")));
+					FDiffApplyContext ApplyContext;
+					ApplyContext.OldSystem = OldSystem;
+					ApplyContext.NewSystem = NewSystem;
+					ApplyContext.bApplyToNew = bApplyToNew;
+					Errors = TakeAllChanges(*Root, ApplyContext);
+				}
+				const TSharedRef<FNiagaraDiffEntry> After = DiffSystems(*OldSystem, *NewSystem);
+				Errors.Append(FindSourceScriptCalls(bApplyToNew ? *NewSystem : *OldSystem, bApplyToNew ? *OldSystem : *NewSystem));
+				if (SourcePackage->IsDirty())
+				{
+					Errors.Add(TEXT("the take modified the source"));
+				}
+
+				TArray<FString> NotTaken;
+				int32 NumUnsupported = 0;
+				TArray<TArray<const FNiagaraDiffEntry*>> Chains;
+				TArray<const FNiagaraDiffEntry*> Chain;
+				for (const TSharedRef<FNiagaraDiffEntry>& Child : After->Children)
+				{
+					GatherLeafChains(*Child, Chain, Chains);
+				}
+				for (const TArray<const FNiagaraDiffEntry*>& Remaining : Chains)
+				{
+					FText Reason;
+					if (FindApplyEntry(Remaining, Reason) == INDEX_NONE)
+					{
+						++NumUnsupported;
+						++UnsupportedReasons.FindOrAdd(Reason.ToString());
+					}
+					else
+					{
+						NotTaken.Add(DescribeChain(Remaining));
+					}
+				}
+
+				// Undoing the one transaction must bring back exactly what was reported before taking; a take that recorded nothing left none to undo, and mustn't have changed anything.
+				BeforePaths.Sort();
+				if (GetNumActiveTransactions() > NumActiveBefore)
+				{
+					GEditor->UndoTransaction();
+					TArray<FString> UndonePaths = GatherLeafChanges(*DiffSystems(*OldSystem, *NewSystem));
+					UndonePaths.Sort();
+					if (UndonePaths != BeforePaths)
+					{
+						Errors.Add(FString::Printf(TEXT("undo brought back %d of %d difference(s): '%s', before: '%s'"), UndonePaths.Num(), BeforePaths.Num(), *FString::Join(UndonePaths, TEXT("; ")).Left(400), *FString::Join(BeforePaths, TEXT("; ")).Left(400)));
+					}
+				}
+				else if (GEditor != nullptr && GEditor->Trans != nullptr)
+				{
+					TArray<FString> AfterPaths = GatherLeafChanges(*After);
+					AfterPaths.Sort();
+					if (AfterPaths != BeforePaths)
+					{
+						Errors.Add(TEXT("the take changed the asset without recording an undoable transaction"));
+					}
+				}
+
+				if (!Errors.IsEmpty() || !NotTaken.IsEmpty())
+				{
+					++NumFailed;
+					UE_LOGF(LogNiagaraEditor, Error, "[FAIL] %ls (%ls): %d apply error(s), %d supported change(s) still differ", Case.Name, Direction, Errors.Num(), NotTaken.Num());
+					for (const FString& Error : Errors)
+					{
+						UE_LOGF(LogNiagaraEditor, Error, "    error: %ls", *Error);
+					}
+					for (const FString& Remaining : NotTaken)
+					{
+						UE_LOGF(LogNiagaraEditor, Error, "    still differs: %ls", *Remaining);
+					}
+				}
+				else if (NumUnsupported > 0)
+				{
+					UE_LOGF(LogNiagaraEditor, Display, "[PARTIAL] %ls (%ls): %d unsupported change(s) left", Case.Name, Direction, NumUnsupported);
+				}
+				else
+				{
+					++NumFullyTaken;
+					UE_LOGF(LogNiagaraEditor, Display, "[PASS] %ls (%ls)", Case.Name, Direction);
+				}
+			}
+		}
+
+		for (const TPair<FString, int32>& Reason : UnsupportedReasons)
+		{
+			UE_LOGF(LogNiagaraEditor, Display, "    unsupported x%d: %ls", Reason.Value, *Reason.Key);
+		}
+		UE_LOGF(LogNiagaraEditor, Display, "Merge test on %ls: %d failed, %d fully taken, undo %ls", *SystemPath.ToString(), NumFailed, NumFullyTaken, GEditor && GEditor->Trans ? TEXT("checked") : TEXT("not available"));
 		return NumFailed;
 	}
 
@@ -2750,7 +3595,11 @@ namespace UE::Niagara::Diff::Tests
 		CheckReadOnlyContextMenus(Check);
 		CheckEmitterDiffWindow(Check);
 		CheckScratchPadDiffWindow(Check);
+		CheckPairedByNameMoveRefused(Check);
+		CheckMissingEventGeneratorReported(Check);
+		CheckAddedEmitterNamedLikeRenamedOne(Check);
 		CheckScriptDiffParameterPins(Check);
+		CheckTakeInWindow(Check);
 		CheckUnboundBindingNoise(Check);
 
 		UE_LOGF(LogNiagaraEditor, Display, "Unit tests: %d failed", NumFailed);

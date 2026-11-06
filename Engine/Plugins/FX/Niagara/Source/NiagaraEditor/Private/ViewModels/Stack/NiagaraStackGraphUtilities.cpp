@@ -3216,9 +3216,13 @@ void FNiagaraStackGraphUtilities::MoveModule(UNiagaraScript& SourceScript, UNiag
 			UNiagaraNodeInput* InputSourceGroupNode = Cast<UNiagaraNodeInput>(SourceGroupNode);
 			if (InputSourceGroupNode != nullptr && InputSourceGroupNode->GetDataInterface() != nullptr)
 			{
-				NodeIdToOriginalName.Add(InputSourceGroupNode->NodeGuid, InputSourceGroupNode->GetDataInterface()->GetName());
 				FString NewSanitizedName = InputSourceGroupNode->GetDataInterface()->GetName().Replace(TEXT("."), TEXT("_"));
-				InputSourceGroupNode->GetDataInterface()->Rename(*NewSanitizedName);
+				if (NewSanitizedName != InputSourceGroupNode->GetDataInterface()->GetName())
+				{
+					// Renamed back after the export below, so neither rename is recorded or dirties the source.
+					NodeIdToOriginalName.Add(InputSourceGroupNode->NodeGuid, InputSourceGroupNode->GetDataInterface()->GetName());
+					InputSourceGroupNode->GetDataInterface()->Rename(*NewSanitizedName, nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+				}
 			}
 		}
 		// HACK end
@@ -3232,6 +3236,16 @@ void FNiagaraStackGraphUtilities::MoveModule(UNiagaraScript& SourceScript, UNiag
 
 		FString ExportedText;
 		FEdGraphUtilities::ExportNodesToText(NodesToCopy, ExportedText);
+
+		for (UNiagaraNode* SourceGroupNode : SourceGroupNodes)
+		{
+			UNiagaraNodeInput* InputSourceGroupNode = Cast<UNiagaraNodeInput>(SourceGroupNode);
+			const FString* OriginalName = InputSourceGroupNode ? NodeIdToOriginalName.Find(InputSourceGroupNode->NodeGuid) : nullptr;
+			if (OriginalName != nullptr && InputSourceGroupNode->GetDataInterface() != nullptr)
+			{
+				InputSourceGroupNode->GetDataInterface()->Rename(**OriginalName, nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+			}
+		}
 
 		TSet<UEdGraphNode*> CopiedNodesSet;
 		FEdGraphUtilities::ImportNodesFromText(TargetGraph, ExportedText, CopiedNodesSet);
@@ -3303,7 +3317,10 @@ void FNiagaraStackGraphUtilities::MoveModule(UNiagaraScript& SourceScript, UNiag
 	// Copy any rapid iteration parameters cached earlier into the target script.
 	if (SourceFunctionIdToRapidIterationParametersMap.Num() != 0)
 	{
-		SourceScript.Modify();
+		if (bForceCopy == false)
+		{
+			SourceScript.Modify();
+		}
 		TargetScript->Modify();
 		if (SourceGraph == TargetGraph && bForceCopy == false)
 		{

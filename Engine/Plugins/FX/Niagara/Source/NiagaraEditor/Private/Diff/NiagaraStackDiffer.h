@@ -7,6 +7,7 @@
 #include "NiagaraEmitter.h"
 #include "Templates/Tuple.h"
 
+class UNiagaraNodeFunctionCall;
 class UNiagaraNodeOutput;
 class UNiagaraScript;
 class UNiagaraSystem;
@@ -41,6 +42,9 @@ namespace UE::Niagara::Diff
 
 	/** Diffs the modules of every stack; removed modules are keyed by their old stack, everything else by the new one. */
 	FModuleEntriesByStack DiffStacks(const FStackOwner& OldOwner, const FStackOwner& NewOwner);
+
+	/** What DiffStacks pairs modules by when their node guids differ. */
+	FString GetModulePairingKey(const UNiagaraNodeFunctionCall& Node);
 
 	FText GetStackDisplayName(ENiagaraScriptUsage Usage);
 }

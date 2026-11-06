@@ -23,10 +23,14 @@ class UNiagaraSystem;
 class SNiagaraSystemDiffStackPane : public SCompoundWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SNiagaraSystemDiffStackPane) {}
+	SLATE_BEGIN_ARGS(SNiagaraSystemDiffStackPane)
+		: _IsCopyOfEditedAsset(false)
+	{}
 		SLATE_ARGUMENT(UNiagaraSystem*, System)
 		SLATE_ARGUMENT(FText, Title)
 		SLATE_ARGUMENT(FText, TitleToolTip)
+		/** A copy of an asset being edited can hold out of date compiled scripts while claiming to be ready, so the preview always compiles it; anything else, e.g. a loaded revision, is only compiled when it can't run. */
+		SLATE_ARGUMENT(bool, IsCopyOfEditedAsset)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -74,6 +78,7 @@ private:
 	/** Invalid when only the other side has the emitter. */
 	FGuid FocusedEmitterHandleId;
 	bool bFocusTargetsEmitter = false;
+	bool bIsCopyOfEditedAsset = false;
 	bool bPreviewIsolatesFocus = false;
 	TSharedPtr<IDetailsView> UserParametersDetailsView;
 	FName HighlightedUserParameter;

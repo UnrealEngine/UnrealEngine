@@ -3,6 +3,7 @@
 #include "Diff/SNiagaraSystemDiff.h"
 
 #include "AssetRegistry/PackageReader.h"
+#include "Diff/NiagaraDiffApply.h"
 #include "Diff/NiagaraDiffAssetLoading.h"
 #include "Diff/NiagaraDiffWindowUtilities.h"
 #include "Diff/NiagaraSystemDiffer.h"
@@ -10,6 +11,8 @@
 #include "Diff/SNiagaraScriptDiff.h"
 #include "Diff/SNiagaraSystemDiffStackPane.h"
 #include "EditorViewportClient.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/PackageName.h"
@@ -19,6 +22,7 @@
 #include "NiagaraScratchPadContainer.h"
 #include "NiagaraScript.h"
 #include "NiagaraSystem.h"
+#include "ScopedTransaction.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
@@ -26,11 +30,13 @@
 #include "UObject/ObjectResource.h"
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
@@ -40,6 +46,35 @@
 namespace SNiagaraSystemDiffPrivate
 {
 	constexpr const TCHAR* ConfigSection = TEXT("NiagaraSystemDiff");
+
+	struct FPreviewCamera
+	{
+		FVector Location = FVector::ZeroVector;
+		FRotator Rotation = FRotator::ZeroRotator;
+		FVector LookAt = FVector::ZeroVector;
+	};
+
+	TOptional<FPreviewCamera> GetPreviewCamera(const SNiagaraSystemDiffStackPane& Pane)
+	{
+		const TSharedPtr<FEditorViewportClient> Client = Pane.GetPreviewViewportClient();
+		if (!Client.IsValid())
+		{
+			return TOptional<FPreviewCamera>();
+		}
+		return FPreviewCamera{ Client->GetViewLocation(), Client->GetViewRotation(), Client->GetLookAtLocation() };
+	}
+
+	void SetPreviewCamera(const SNiagaraSystemDiffStackPane& Pane, const TOptional<FPreviewCamera>& Camera)
+	{
+		const TSharedPtr<FEditorViewportClient> Client = Pane.GetPreviewViewportClient();
+		if (Client.IsValid() && Camera.IsSet())
+		{
+			Client->SetViewLocation(Camera->Location);
+			Client->SetViewRotation(Camera->Rotation);
+			Client->SetLookAtLocation(Camera->LookAt);
+			Client->Invalidate();
+		}
+	}
 
 	/** Live assets are skipped since their saved file may be out of date. */
 	void GatherMissingReferencedPackages(const UPackage& Package, TSet<FString>& OutMissingPackages)
@@ -110,6 +145,14 @@ void SNiagaraSystemDiff::Construct(const FArguments& InArgs)
 	OldDescription = InArgs._OldLabel.IsEmpty() ? FText::Format(LOCTEXT("DescriptionFormat", "{0} ({1})"), GetAssetDisplayText(*OldSystem), GetRevisionText(InArgs._OldRevision)).ToString() : InArgs._OldLabel.ToString();
 	NewDescription = InArgs._NewLabel.IsEmpty() ? FText::Format(LOCTEXT("DescriptionFormat", "{0} ({1})"), GetAssetDisplayText(*NewSystem), GetRevisionText(InArgs._NewRevision)).ToString() : InArgs._NewLabel.ToString();
 	AssetKind = InArgs._AssetKind;
+	OldLabel = InArgs._OldLabel;
+	NewLabel = InArgs._NewLabel;
+
+	// Loaded revisions live in temp packages and can't be written to; a precomputed diff, as the emitter window passes, can't be redone after a take.
+	const bool bNewIsAsset = !FPackageName::IsTempPackage(NewSystem->GetPackage()->GetName());
+	const bool bOldIsAsset = !FPackageName::IsTempPackage(OldSystem->GetPackage()->GetName());
+	bCanTake = !InArgs._Root.IsValid() && (bNewIsAsset || bOldIsAsset);
+	bTakeIntoNew = bNewIsAsset;
 
 	OldViewSystem = MakeIsolatedCopy(*OldSystem);
 	NewViewSystem = MakeIsolatedCopy(*NewSystem);
@@ -118,7 +161,15 @@ void SNiagaraSystemDiff::Construct(const FArguments& InArgs)
 	GConfig->GetBool(ConfigSection, TEXT("bLinkPreviewCameras"), bLinkPreviewCameras, GEditorPerProjectIni);
 	GConfig->GetBool(ConfigSection, TEXT("bIsolatePreviewSelection"), bIsolatePreviewSelection, GEditorPerProjectIni);
 	// The toolbar holds the tree's and graphs' toggles, so both are made first.
-	SAssignNew(DiffTree, SNiagaraDiffTree).OnSelectionChanged(this, &SNiagaraSystemDiff::OnDiffSelectionChanged);
+	const FCanTakeNiagaraDiffEntry CanTakeEntry = bCanTake ? FCanTakeNiagaraDiffEntry::CreateStatic(&UE::Niagara::Diff::CanApplyChanges) : FCanTakeNiagaraDiffEntry();
+	const FText RowTakeToolTip = FText::Format(LOCTEXT("TakeRowTooltip", "Make {0} match {1} for this difference, or every difference inside it. Undo reverts it."), FText::FromString(bTakeIntoNew ? NewDescription : OldDescription), FText::FromString(bTakeIntoNew ? OldDescription : NewDescription));
+	SAssignNew(DiffTree, SNiagaraDiffTree)
+		.OnSelectionChanged(this, &SNiagaraSystemDiff::OnDiffSelectionChanged)
+		.OnContextMenuOpening(this, &SNiagaraSystemDiff::MakeTreeContextMenu)
+		.CanTake(CanTakeEntry)
+		.OnTake(this, &SNiagaraSystemDiff::TakeChain)
+		.TakeIntoNew(bTakeIntoNew)
+		.TakeToolTip(RowTakeToolTip);
 	SAssignNew(ScratchPadGraphs, SNiagaraScriptDiffGraphs).AllowVersionChange(false);
 
 	ChildSlot
@@ -150,17 +201,17 @@ void SNiagaraSystemDiff::Construct(const FArguments& InArgs)
 					SNew(SSplitter).Orientation(Orient_Horizontal)
 					+ SSplitter::Slot().Value(0.5f)
 					[
-						SAssignNew(OldPane, SNiagaraSystemDiffStackPane)
-						.System(OldViewSystem)
-						.Title(FText::Format(LOCTEXT("OldPaneTitle", "Old: {0}"), FText::FromString(OldDescription)))
-						.TitleToolTip(InArgs._OldLabel.IsEmpty() ? FText::FromString(OldSystem->GetPathName()) : InArgs._OldLabel)
+						SAssignNew(OldPaneBox, SBox)
+						[
+							MakePane(true)
+						]
 					]
 					+ SSplitter::Slot().Value(0.5f)
 					[
-						SAssignNew(NewPane, SNiagaraSystemDiffStackPane)
-						.System(NewViewSystem)
-						.Title(FText::Format(LOCTEXT("NewPaneTitle", "New: {0}"), FText::FromString(NewDescription)))
-						.TitleToolTip(InArgs._NewLabel.IsEmpty() ? FText::FromString(NewSystem->GetPathName()) : InArgs._NewLabel)
+						SAssignNew(NewPaneBox, SBox)
+						[
+							MakePane(false)
+						]
 					]
 				]
 				+ SWidgetSwitcher::Slot()
@@ -218,8 +269,205 @@ void SNiagaraSystemDiff::AddReferencedObjects(FReferenceCollector& Collector)
 	Collector.AddReferencedObject(NewViewSystem);
 }
 
+TSharedRef<SNiagaraSystemDiffStackPane> SNiagaraSystemDiff::MakePane(bool bIsOldSide)
+{
+	const FText& Label = bIsOldSide ? OldLabel : NewLabel;
+	const UNiagaraSystem* System = bIsOldSide ? OldSystem : NewSystem;
+	UNiagaraSystem* ViewSystem = bIsOldSide ? OldViewSystem : NewViewSystem;
+	const FText TitleFormat = bIsOldSide ? LOCTEXT("OldPaneTitle", "Old: {0}") : LOCTEXT("NewPaneTitle", "New: {0}");
+	TSharedRef<SNiagaraSystemDiffStackPane> Pane = SNew(SNiagaraSystemDiffStackPane)
+		.System(ViewSystem)
+		.IsCopyOfEditedAsset(ViewSystem != System)
+		.Title(FText::Format(TitleFormat, FText::FromString(bIsOldSide ? OldDescription : NewDescription)))
+		.TitleToolTip(Label.IsEmpty() ? FText::FromString(System->GetPathName()) : Label);
+	(bIsOldSide ? OldPane : NewPane) = Pane;
+	return Pane;
+}
+
+void SNiagaraSystemDiff::RefreshAfterEdit()
+{
+	using namespace SNiagaraSystemDiffPrivate;
+	using namespace UE::Niagara::Diff;
+
+	Root = DiffSystems(*OldSystem, *NewSystem);
+	SelectedChain.Reset();
+	// The graphs show the view copies' scratch pads, and those copies are about to be replaced.
+	ScratchPadGraphs->SetScripts(nullptr, nullptr, FText::GetEmpty(), FText::GetEmpty(), FGuid(), FGuid());
+	ScratchPadGraphsEntry = nullptr;
+	PaneSwitcher->SetActiveWidgetIndex(0);
+
+	// Taken before the panes are rebuilt, as a rebuilt preview starts from the default camera.
+	const TOptional<FPreviewCamera> OldCamera = GetPreviewCamera(*OldPane);
+	const TOptional<FPreviewCamera> NewCamera = GetPreviewCamera(*NewPane);
+	RebuildPaneFromAsset(true);
+	RebuildPaneFromAsset(false);
+
+	OldPane->MarkChanges(*Root, true);
+	NewPane->MarkChanges(*Root, false);
+	OldPane->SetPreviewIsolatesFocus(bIsolatePreviewSelection);
+	NewPane->SetPreviewIsolatesFocus(bIsolatePreviewSelection);
+	DiffTree->SetRoot(Root.ToSharedRef());
+	if (bPreviewEnabled)
+	{
+		ApplyPreviewEnabled();
+		SetPreviewCamera(*OldPane, OldCamera);
+		SetPreviewCamera(*NewPane, NewCamera);
+		// A rebuilt preview starts from the beginning, so both restart to stay in step, unpaused.
+		RestartPreview();
+	}
+}
+
+void SNiagaraSystemDiff::RebuildPaneFromAsset(bool bIsOldSide)
+{
+	UNiagaraSystem& System = bIsOldSide ? *OldSystem : *NewSystem;
+	TObjectPtr<UNiagaraSystem>& ViewSystem = bIsOldSide ? OldViewSystem : NewViewSystem;
+	// A loaded revision is shown directly and can't change.
+	if (ViewSystem == &System)
+	{
+		return;
+	}
+	ViewSystem = UE::Niagara::Diff::MakeIsolatedCopy(System);
+	(bIsOldSide ? OldPaneBox : NewPaneBox)->SetContent(MakePane(bIsOldSide));
+}
+
+void SNiagaraSystemDiff::TakeChains(TConstArrayView<TArray<const FNiagaraDiffEntry*>> Chains)
+{
+	using namespace UE::Niagara::Diff;
+
+	// Reading a project asset through a view model would change its compile state under any editor open on it, so a source that is one is read from a copy, which keeps every id the diff found.
+	const TStrongObjectPtr<UNiagaraSystem> Source(MakeIsolatedCopy(bTakeIntoNew ? *OldSystem : *NewSystem));
+	TArray<FText> Errors;
+	{
+		const FScopedTransaction Transaction(LOCTEXT("TakeTransaction", "Take Changes from Diff"));
+		FDiffApplyContext Context;
+		Context.OldSystem = bTakeIntoNew ? Source.Get() : OldSystem.Get();
+		Context.NewSystem = bTakeIntoNew ? NewSystem.Get() : Source.Get();
+		Context.bApplyToNew = bTakeIntoNew;
+		ApplyChanges(Chains, Context, Errors);
+		for (const TWeakObjectPtr<UNiagaraScript>& ScratchPad : Context.ReplacedScratchPads)
+		{
+			ReplacedScratchPads.AddUnique(ScratchPad);
+		}
+	}
+	if (!Errors.IsEmpty())
+	{
+		const TArray<FText> Shown(Errors.GetData(), FMath::Min(Errors.Num(), 4));
+		FNotificationInfo Info(FText::Format(LOCTEXT("TakeErrors", "{0} {0}|plural(one=change,other=changes) couldn't be taken:\n{1}"), Errors.Num(), FText::Join(FText::FromString(TEXT("\n")), Shown)));
+		Info.ExpireDuration = 8.0f;
+		Info.bUseLargeFont = false;
+		if (TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info))
+		{
+			Notification->SetCompletionState(SNotificationItem::CS_Fail);
+		}
+	}
+	RefreshAfterEdit();
+}
+
+FReply SNiagaraSystemDiff::TakeSelected()
+{
+	if (CanTakeSelected())
+	{
+		const TArray<const FNiagaraDiffEntry*> Chain = SelectedChain;
+		TakeChains(MakeArrayView(&Chain, 1));
+	}
+	return FReply::Handled();
+}
+
+void SNiagaraSystemDiff::TakeChain(TConstArrayView<const FNiagaraDiffEntry*> Chain)
+{
+	// Copied, as taking replaces the diff the chain points into.
+	const TArray<const FNiagaraDiffEntry*> ChainCopy(Chain);
+	TakeChains(MakeArrayView(&ChainCopy, 1));
+}
+
+FReply SNiagaraSystemDiff::TakeAll()
+{
+	TArray<TArray<const FNiagaraDiffEntry*>> Chains;
+	for (const TSharedRef<FNiagaraDiffEntry>& Child : Root->Children)
+	{
+		Chains.Add({ &Child.Get() });
+	}
+	TakeChains(Chains);
+	return FReply::Handled();
+}
+
+bool SNiagaraSystemDiff::CanTakeAll() const
+{
+	return Root.IsValid() && Root->CountDifferences(false) > 0;
+}
+
+FText SNiagaraSystemDiff::GetTakeAllToolTip() const
+{
+	return FText::Format(LOCTEXT("TakeAllTooltip", "Make {0} match {1} for every difference that can be taken. Undo reverts it."), FText::FromString(bTakeIntoNew ? NewDescription : OldDescription), FText::FromString(bTakeIntoNew ? OldDescription : NewDescription));
+}
+
+bool SNiagaraSystemDiff::CanTakeSelected() const
+{
+	FText Reason;
+	return bCanTake && UE::Niagara::Diff::CanApplyChanges(SelectedChain, Reason);
+}
+
+FText SNiagaraSystemDiff::GetTakeSelectedText() const
+{
+	return bTakeIntoNew ? LOCTEXT("TakeOld", "Take Old") : LOCTEXT("TakeNew", "Take New");
+}
+
+FText SNiagaraSystemDiff::GetTakeSelectedToolTip() const
+{
+	FText Reason;
+	if (!UE::Niagara::Diff::CanApplyChanges(SelectedChain, Reason))
+	{
+		return Reason;
+	}
+	return FText::Format(LOCTEXT("TakeSelectedTooltip", "Make {0} match {1} for the selected difference, or every difference inside it. Undo reverts it."), FText::FromString(bTakeIntoNew ? NewDescription : OldDescription), FText::FromString(bTakeIntoNew ? OldDescription : NewDescription));
+}
+
+EVisibility SNiagaraSystemDiff::GetTakeVisibility() const
+{
+	return bCanTake ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+TSharedPtr<SWidget> SNiagaraSystemDiff::MakeTreeContextMenu()
+{
+	if (!bCanTake)
+	{
+		return nullptr;
+	}
+	FMenuBuilder MenuBuilder(true, nullptr);
+	MenuBuilder.AddMenuEntry(
+		GetTakeSelectedText(),
+		GetTakeSelectedToolTip(),
+		FSlateIcon(),
+		FUIAction(FExecuteAction::CreateSP(this, &SNiagaraSystemDiff::OnTakeSelectedFromMenu), FCanExecuteAction::CreateSP(this, &SNiagaraSystemDiff::CanTakeSelected))
+	);
+	return MenuBuilder.MakeWidget();
+}
+
+bool SNiagaraSystemDiff::MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const
+{
+	// Rebuilding takes a moment, so only undos that touched a side that's a project asset refresh it; loaded revisions can't change.
+	const UPackage* OldPackage = OldViewSystem != OldSystem ? OldSystem->GetPackage() : nullptr;
+	const UPackage* NewPackage = NewViewSystem != NewSystem ? NewSystem->GetPackage() : nullptr;
+	return bCanTake && TransactionObjectContexts.ContainsByPredicate([OldPackage, NewPackage](const TPair<UObject*, FTransactionObjectEvent>& Context) { return Context.Key && (Context.Key->GetPackage() == OldPackage || Context.Key->GetPackage() == NewPackage); });
+}
+
+void SNiagaraSystemDiff::PostUndo(bool bSuccess)
+{
+	if (bCanTake)
+	{
+		UE::Niagara::Diff::ResetOpenScratchPads(bTakeIntoNew ? *NewSystem : *OldSystem, ReplacedScratchPads);
+		RefreshAfterEdit();
+	}
+}
+
+void SNiagaraSystemDiff::PostRedo(bool bSuccess)
+{
+	PostUndo(bSuccess);
+}
+
 void SNiagaraSystemDiff::OnDiffSelectionChanged(TConstArrayView<const FNiagaraDiffEntry*> Chain)
 {
+	SelectedChain = TArray<const FNiagaraDiffEntry*>(Chain);
 	// Chain is the owner, the scratch pads container, then a scratch pad.
 	const int32 ScratchPadsIndex = Chain.IndexOfByPredicate([](const FNiagaraDiffEntry* Link) { return Link->Category == ENiagaraDiffCategory::ScratchPad; });
 	const FNiagaraDiffEntry* ScratchPadEntry = ScratchPadsIndex > 0 && Chain.IsValidIndex(ScratchPadsIndex + 1) ? Chain[ScratchPadsIndex + 1] : nullptr;
@@ -297,6 +545,24 @@ TSharedRef<SWidget> SNiagaraSystemDiff::MakeToolbar()
 			.Text(LOCTEXT("CopyAsText", "Copy as Text"))
 			.ToolTipText(LOCTEXT("CopyAsTextTooltip", "Copy the visible differences to the clipboard as an indented text list."))
 			.OnClicked(this, &SNiagaraSystemDiff::CopyAsText)
+		]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(12.0f, 0.0f, 0.0f, 0.0f)
+		[
+			SNew(SButton)
+			.Text(this, &SNiagaraSystemDiff::GetTakeSelectedText)
+			.ToolTipText(this, &SNiagaraSystemDiff::GetTakeSelectedToolTip)
+			.IsEnabled(this, &SNiagaraSystemDiff::CanTakeSelected)
+			.Visibility(this, &SNiagaraSystemDiff::GetTakeVisibility)
+			.OnClicked(this, &SNiagaraSystemDiff::TakeSelected)
+		]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(4.0f, 0.0f, 0.0f, 0.0f)
+		[
+			SNew(SButton)
+			.Text(LOCTEXT("TakeAll", "Take All"))
+			.ToolTipText(this, &SNiagaraSystemDiff::GetTakeAllToolTip)
+			.IsEnabled(this, &SNiagaraSystemDiff::CanTakeAll)
+			.Visibility(this, &SNiagaraSystemDiff::GetTakeVisibility)
+			.OnClicked(this, &SNiagaraSystemDiff::TakeAll)
 		]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12.0f, 0.0f, 0.0f, 0.0f)
 		[

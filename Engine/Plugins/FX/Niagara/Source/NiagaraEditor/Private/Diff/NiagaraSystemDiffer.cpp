@@ -30,6 +30,13 @@ namespace NiagaraSystemDifferPrivate
 		return IgnoredProperties;
 	}
 
+	/** The source emitter is compared by name, as handle ids differ between systems. */
+	const TSet<FName>& GetIgnoredEventHandlerProperties()
+	{
+		static const TSet<FName> IgnoredProperties = { GET_MEMBER_NAME_CHECKED(FNiagaraEventScriptProperties, SourceEmitterID) };
+		return IgnoredProperties;
+	}
+
 	const TSet<FName>& GetIgnoredStatelessEmitterProperties()
 	{
 		static const TSet<FName> IgnoredProperties = { FName("Modules"), FName("RendererProperties") };
@@ -119,6 +126,7 @@ namespace NiagaraSystemDifferPrivate
 			}
 			FNiagaraDiffEntry& RendererEntry = RenderersEntry.AddChild(ENiagaraDiffKind::Container, ENiagaraDiffCategory::Renderer, GetRendererLabel(*NewRenderer));
 			RendererEntry.Locator.RendererMergeId = NewRenderer->GetMergeId();
+			RendererEntry.Locator.OldItemId = OldRenderer->GetMergeId() != NewRenderer->GetMergeId() ? OldRenderer->GetMergeId() : FGuid();
 			if (Match.MovedNew.Contains(Pair.Value))
 			{
 				AddMovedValues(RendererEntry, Pair.Key, Pair.Value);
@@ -186,7 +194,17 @@ namespace NiagaraSystemDifferPrivate
 		return FText::Format(LOCTEXT("EventHandlerFormat", "Event Handler: {0}"), FText::FromName(EventHandler.SourceEventName));
 	}
 
-	void DiffEventHandlers(const FVersionedNiagaraEmitter& OldEmitter, const FVersionedNiagaraEmitter& NewEmitter, FStackEntryMap& StackEntries, FNiagaraDiffEntry& Parent)
+	FText GetEventSourceEmitterText(const UNiagaraSystem& System, const FNiagaraEventScriptProperties& EventHandler)
+	{
+		const FNiagaraEmitterHandle* Handle = System.GetEmitterHandles().FindByPredicate([&EventHandler](const FNiagaraEmitterHandle& Candidate) { return Candidate.GetId() == EventHandler.SourceEmitterID; });
+		if (Handle != nullptr)
+		{
+			return FText::FromName(Handle->GetName());
+		}
+		return EventHandler.SourceEmitterID.IsValid() ? FText::Format(LOCTEXT("EventSourceMissing", "Missing emitter {0}"), FText::FromString(EventHandler.SourceEmitterID.ToString(EGuidFormats::Short))) : LOCTEXT("EventSourceSelf", "None");
+	}
+
+	void DiffEventHandlers(const UNiagaraSystem& OldSystem, const FVersionedNiagaraEmitter& OldEmitter, const UNiagaraSystem& NewSystem, const FVersionedNiagaraEmitter& NewEmitter, FStackEntryMap& StackEntries, FNiagaraDiffEntry& Parent)
 	{
 		TConstArrayView<FNiagaraEventScriptProperties> OldHandlers = OldEmitter.GetEmitterData()->GetEventHandlers();
 		TConstArrayView<FNiagaraEventScriptProperties> NewHandlers = NewEmitter.GetEmitterData()->GetEventHandlers();
@@ -214,7 +232,14 @@ namespace NiagaraSystemDifferPrivate
 			FNiagaraDiffEntry& HandlerEntry = Parent.AddChild(ENiagaraDiffKind::Container, ENiagaraDiffCategory::EventHandler, GetEventHandlerLabel(NewHandler));
 			HandlerEntry.Locator.Usage = ENiagaraScriptUsage::ParticleEventScript;
 			HandlerEntry.Locator.UsageId = NewIds[Pair.Value];
-			DiffProperties(FNiagaraEventScriptProperties::StaticStruct(), &OldHandler, OldEmitter.Emitter, &NewHandler, NewEmitter.Emitter, {}, HandlerEntry);
+			HandlerEntry.Locator.OldItemId = OldIds[Pair.Key] != NewIds[Pair.Value] ? OldIds[Pair.Key] : FGuid();
+			DiffProperties(FNiagaraEventScriptProperties::StaticStruct(), &OldHandler, OldEmitter.Emitter, &NewHandler, NewEmitter.Emitter, GetIgnoredEventHandlerProperties(), HandlerEntry);
+			const FText OldSourceText = GetEventSourceEmitterText(OldSystem, OldHandler);
+			const FText NewSourceText = GetEventSourceEmitterText(NewSystem, NewHandler);
+			if (!OldSourceText.EqualTo(NewSourceText))
+			{
+				HandlerEntry.AddChange(ENiagaraDiffCategory::Property, LOCTEXT("EventSourceEmitterLabel", "Source Emitter"), OldSourceText, NewSourceText).Locator.Setting = ENiagaraDiffSetting::EventSourceEmitter;
+			}
 			StackEntries.Add(FStackKey(ENiagaraScriptUsage::ParticleEventScript, NewIds[Pair.Value]), &HandlerEntry);
 		}
 		for (const int32 NewIndex : Match.Added)
@@ -271,6 +296,7 @@ namespace NiagaraSystemDifferPrivate
 			FNiagaraDiffEntry& StageEntry = Parent.AddChild(ENiagaraDiffKind::Container, ENiagaraDiffCategory::SimulationStage, GetSimulationStageLabel(*NewStage));
 			StageEntry.Locator.Usage = ENiagaraScriptUsage::ParticleSimulationStageScript;
 			StageEntry.Locator.UsageId = NewIds[Pair.Value];
+			StageEntry.Locator.OldItemId = OldIds[Pair.Key] != NewIds[Pair.Value] ? OldIds[Pair.Key] : FGuid();
 			if (Match.MovedNew.Contains(Pair.Value))
 			{
 				AddMovedValues(StageEntry, Pair.Key, Pair.Value);
@@ -340,7 +366,7 @@ namespace NiagaraSystemDifferPrivate
 		{
 			FindOrAddStackEntry(StackEntries, EmitterEntry, Usage, FGuid());
 		}
-		DiffEventHandlers(OldEmitter, NewEmitter, StackEntries, EmitterEntry);
+		DiffEventHandlers(OldSystem, OldEmitter, NewSystem, NewEmitter, StackEntries, EmitterEntry);
 		DiffSimulationStages(OldEmitter, NewEmitter, StackEntries, EmitterEntry);
 
 		AddStackDiffs(FStackOwner::FromEmitter(&OldSystem, OldEmitter), FStackOwner::FromEmitter(&NewSystem, NewEmitter), NewHandle.GetId(), StackEntries, EmitterEntry);
@@ -390,6 +416,8 @@ namespace NiagaraSystemDifferPrivate
 				continue;
 			}
 			FNiagaraDiffEntry& ModuleEntry = ModulesEntry.AddChild(ENiagaraDiffKind::Container, ENiagaraDiffCategory::StatelessModule, NewModule->GetClass()->GetDisplayNameText());
+			ModuleEntry.Locator.StatelessModuleMergeId = NewIds[Pair.Value];
+			ModuleEntry.Locator.OldItemId = OldIds[Pair.Key] != NewIds[Pair.Value] ? OldIds[Pair.Key] : FGuid();
 			if (Match.MovedNew.Contains(Pair.Value))
 			{
 				AddMovedValues(ModuleEntry, Pair.Key, Pair.Value);
@@ -400,14 +428,14 @@ namespace NiagaraSystemDifferPrivate
 		{
 			if (NewModules[NewIndex] != nullptr)
 			{
-				ModulesEntry.AddChild(ENiagaraDiffKind::Added, ENiagaraDiffCategory::StatelessModule, NewModules[NewIndex]->GetClass()->GetDisplayNameText());
+				ModulesEntry.AddChild(ENiagaraDiffKind::Added, ENiagaraDiffCategory::StatelessModule, NewModules[NewIndex]->GetClass()->GetDisplayNameText()).Locator.StatelessModuleMergeId = NewIds[NewIndex];
 			}
 		}
 		for (const int32 OldIndex : Match.Removed)
 		{
 			if (OldModules[OldIndex] != nullptr)
 			{
-				ModulesEntry.AddChild(ENiagaraDiffKind::Removed, ENiagaraDiffCategory::StatelessModule, OldModules[OldIndex]->GetClass()->GetDisplayNameText());
+				ModulesEntry.AddChild(ENiagaraDiffKind::Removed, ENiagaraDiffCategory::StatelessModule, OldModules[OldIndex]->GetClass()->GetDisplayNameText()).Locator.StatelessModuleMergeId = OldIds[OldIndex];
 			}
 		}
 
@@ -443,6 +471,7 @@ namespace NiagaraSystemDifferPrivate
 
 			FNiagaraDiffEntry& EmitterEntry = Parent.AddChild(ENiagaraDiffKind::Container, ENiagaraDiffCategory::Emitter, FText::FromName(NewHandle.GetName()));
 			EmitterEntry.Locator.EmitterHandleId = NewHandle.GetId();
+			EmitterEntry.Locator.OldItemId = OldHandle.GetId() != NewHandle.GetId() ? OldHandle.GetId() : FGuid();
 			if (Match.MovedNew.Contains(Pair.Value))
 			{
 				AddMovedValues(EmitterEntry, Pair.Key, Pair.Value);
@@ -450,15 +479,15 @@ namespace NiagaraSystemDifferPrivate
 
 			if (OldHandle.GetName() != NewHandle.GetName())
 			{
-				EmitterEntry.AddChange(ENiagaraDiffCategory::Property, LOCTEXT("EmitterNameLabel", "Name"), FText::FromName(OldHandle.GetName()), FText::FromName(NewHandle.GetName()));
+				EmitterEntry.AddChange(ENiagaraDiffCategory::Property, LOCTEXT("EmitterNameLabel", "Name"), FText::FromName(OldHandle.GetName()), FText::FromName(NewHandle.GetName())).Locator.Setting = ENiagaraDiffSetting::EmitterName;
 			}
 			if (OldHandle.GetIsEnabled() != NewHandle.GetIsEnabled())
 			{
-				EmitterEntry.AddChange(ENiagaraDiffCategory::Property, LOCTEXT("EmitterEnabledLabel", "Enabled"), BoolToText(OldHandle.GetIsEnabled()), BoolToText(NewHandle.GetIsEnabled()));
+				EmitterEntry.AddChange(ENiagaraDiffCategory::Property, LOCTEXT("EmitterEnabledLabel", "Enabled"), BoolToText(OldHandle.GetIsEnabled()), BoolToText(NewHandle.GetIsEnabled())).Locator.Setting = ENiagaraDiffSetting::EmitterEnabled;
 			}
 			if (OldHandle.GetEmitterMode() != NewHandle.GetEmitterMode())
 			{
-				EmitterEntry.AddChange(ENiagaraDiffCategory::Property, LOCTEXT("EmitterModeLabel", "Emitter Mode"), UEnum::GetDisplayValueAsText(OldHandle.GetEmitterMode()), UEnum::GetDisplayValueAsText(NewHandle.GetEmitterMode()));
+				EmitterEntry.AddChange(ENiagaraDiffCategory::Property, LOCTEXT("EmitterModeLabel", "Emitter Mode"), UEnum::GetDisplayValueAsText(OldHandle.GetEmitterMode()), UEnum::GetDisplayValueAsText(NewHandle.GetEmitterMode())).Locator.Setting = ENiagaraDiffSetting::EmitterMode;
 				continue;
 			}
 
@@ -478,7 +507,7 @@ namespace NiagaraSystemDifferPrivate
 		}
 		for (const int32 OldIndex : Match.Removed)
 		{
-			Parent.AddChild(ENiagaraDiffKind::Removed, ENiagaraDiffCategory::Emitter, FText::FromName(OldHandles[OldIndex].GetName()));
+			Parent.AddChild(ENiagaraDiffKind::Removed, ENiagaraDiffCategory::Emitter, FText::FromName(OldHandles[OldIndex].GetName())).Locator.EmitterHandleId = OldHandles[OldIndex].GetId();
 		}
 	}
 

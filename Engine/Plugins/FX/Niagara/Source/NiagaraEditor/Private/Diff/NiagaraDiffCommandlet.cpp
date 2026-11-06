@@ -107,6 +107,18 @@ int32 UNiagaraDiffCommandlet::Main(const FString& Params)
 		return NumFailed == 0 ? 0 : 1;
 	}
 
+	if (FParse::Param(*Params, TEXT("MergeTest")))
+	{
+		FString SystemPath;
+		if (FParse::Value(*Params, TEXT("System="), SystemPath))
+		{
+			return Tests::RunMergeTests(FSoftObjectPath(SystemPath)) == 0 ? 0 : 1;
+		}
+		int32 NumFailed = Tests::RunMergeTests(FSoftObjectPath(TEXT("/Niagara/DefaultAssets/Templates/Systems/SimpleExplosion.SimpleExplosion")));
+		NumFailed += Tests::RunMergeTests(FSoftObjectPath(TEXT("/Niagara/DefaultAssets/Templates/Systems/FountainLightweight.FountainLightweight")));
+		return NumFailed == 0 ? 0 : 1;
+	}
+
 	if (FParse::Param(*Params, TEXT("MutationTest")))
 	{
 		FString SystemPath;
@@ -143,7 +155,7 @@ int32 UNiagaraDiffCommandlet::Main(const FString& Params)
 	const bool bHasNewPath = FParse::Value(*Params, TEXT("New="), NewPath);
 	if (!FParse::Value(*Params, TEXT("Old="), OldPath) || (!bHasNewPath && !bHasVersions))
 	{
-		UE_LOGF(LogNiagaraEditor, Error, "Usage: -run=NiagaraDiff -Old=<ObjectPath|File> [-New=<ObjectPath|File>] [-OldVersion=1.0] [-NewVersion=1.1] [-Cosmetic] [-Out=<File>] | -SelfTest [-Path=] [-Max=] [-WithViewModel] | -ScriptSelfTest [-Path=] [-Max=] | -EmitterSelfTest [-Path=] [-Max=] | -MutationTest [-System=] [-Script=] [-Emitter=] | -CreateTestContent [-Path=]");
+		UE_LOGF(LogNiagaraEditor, Error, "Usage: -run=NiagaraDiff -Old=<ObjectPath|File> [-New=<ObjectPath|File>] [-OldVersion=1.0] [-NewVersion=1.1] [-Cosmetic] [-Out=<File>] | -SelfTest [-Path=] [-Max=] [-WithViewModel] | -ScriptSelfTest [-Path=] [-Max=] | -EmitterSelfTest [-Path=] [-Max=] | -MutationTest [-System=] [-Script=] [-Emitter=] | -MergeTest [-System=] | -CreateTestContent [-Path=]");
 		return 1;
 	}
 

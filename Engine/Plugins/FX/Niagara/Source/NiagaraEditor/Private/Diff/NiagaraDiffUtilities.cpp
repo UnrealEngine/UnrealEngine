@@ -107,6 +107,8 @@ namespace NiagaraDiffUtilitiesPrivate
 		AttributeBinding,
 		/** Compared by name and type; an unnamed variable is unset, and its leftover type doesn't survive saving. */
 		Variable,
+		/** Variables carrying a value are compared field by field, unless both are unset. */
+		UnnamedVariable,
 	};
 
 	ESummaryMode GetSummaryMode(const UScriptStruct* Struct)
@@ -119,6 +121,10 @@ namespace NiagaraDiffUtilitiesPrivate
 		if (Struct == FNiagaraVariableBase::StaticStruct())
 		{
 			return ESummaryMode::Variable;
+		}
+		if (Struct->IsChildOf(FNiagaraVariableBase::StaticStruct()))
+		{
+			return ESummaryMode::UnnamedVariable;
 		}
 		const bool bIsCollapsed = Struct->IsChildOf(FNiagaraDistributionBase::StaticStruct())
 			|| Struct->IsChildOf(FRichCurve::StaticStruct())
@@ -308,11 +314,25 @@ namespace NiagaraDiffUtilitiesPrivate
 	}
 
 	/** Min, Max and the lookup tables on derived distributions are rebuilt from these, so only the base members are authored. */
+	/** An unnamed variable is unset, whatever type it carries; that type doesn't survive saving. */
+	bool AreVariablesSame(const FNiagaraVariableBase& Old, const FNiagaraVariableBase& New)
+	{
+		return (Old.GetName().IsNone() && New.GetName().IsNone()) || (Old.GetName() == New.GetName() && Old.GetType() == New.GetType());
+	}
+
 	bool AreDistributionsAuthoredEqual(const FNiagaraDistributionBase& Old, const FNiagaraDistributionBase& New)
 	{
 		for (TFieldIterator<FProperty> PropertyIt(FNiagaraDistributionBase::StaticStruct()); PropertyIt; ++PropertyIt)
 		{
-			if (!PropertyIt->Identical_InContainer(&Old, &New))
+			const FStructProperty* StructProperty = CastField<FStructProperty>(*PropertyIt);
+			if (StructProperty && StructProperty->Struct == FNiagaraVariableBase::StaticStruct())
+			{
+				if (!AreVariablesSame(*StructProperty->ContainerPtrToValuePtr<FNiagaraVariableBase>(&Old), *StructProperty->ContainerPtrToValuePtr<FNiagaraVariableBase>(&New)))
+				{
+					return false;
+				}
+			}
+			else if (!PropertyIt->Identical_InContainer(&Old, &New))
 			{
 				return false;
 			}
@@ -416,6 +436,13 @@ namespace NiagaraDiffUtilitiesPrivate
 		return RootNameProperty->Identical_InContainer(OldBinding, NewBinding) && bSameSourceMode;
 	}
 
+	bool AreBothUnnamed(const FResolvedProperty& Old, const FResolvedProperty& New)
+	{
+		const FNiagaraVariableBase* OldVariable = Old.Property && Old.Object ? Old.Property->ContainerPtrToValuePtr<FNiagaraVariableBase>(Old.Object) : nullptr;
+		const FNiagaraVariableBase* NewVariable = New.Property && New.Object ? New.Property->ContainerPtrToValuePtr<FNiagaraVariableBase>(New.Object) : nullptr;
+		return OldVariable && NewVariable && OldVariable->GetName().IsNone() && NewVariable->GetName().IsNone();
+	}
+
 	FText GetVariableText(const FNiagaraVariableBase& Variable)
 	{
 		if (Variable.GetName().IsNone())
@@ -435,11 +462,7 @@ namespace NiagaraDiffUtilitiesPrivate
 		{
 			return false;
 		}
-		if (OldVariable->GetName().IsNone() && NewVariable->GetName().IsNone())
-		{
-			return true;
-		}
-		if (OldVariable->GetName() == NewVariable->GetName() && OldVariable->GetType() == NewVariable->GetType())
+		if (AreVariablesSame(*OldVariable, *NewVariable))
 		{
 			return true;
 		}
@@ -607,7 +630,16 @@ namespace UE::Niagara::Diff
 			for (const FPropertySoftPath& DifferingPath : DifferingPaths)
 			{
 				ESummaryMode SummaryMode = ESummaryMode::None;
-				const FPropertySoftPath ReportedPath = SummarizePath(DifferingPath, Struct, NewData, SummaryMode);
+				FPropertySoftPath ReportedPath = SummarizePath(DifferingPath, Struct, NewData, SummaryMode);
+				if (SummaryMode == ESummaryMode::UnnamedVariable)
+				{
+					if (AreBothUnnamed(ReportedPath.Resolve(Struct, OldData), ReportedPath.Resolve(Struct, NewData)))
+					{
+						continue;
+					}
+					ReportedPath = DifferingPath;
+					SummaryMode = ESummaryMode::None;
+				}
 				if (ReportedPaths.Contains(ReportedPath))
 				{
 					continue;
@@ -661,7 +693,7 @@ namespace UE::Niagara::Diff
 				}
 
 				FNiagaraDiffEntry& Entry = OutParent.AddChild(ENiagaraDiffKind::Changed, ENiagaraDiffCategory::Property, FText::FromString(BuildPropertyLabel(ReportedPath, Struct, OldData, NewData)));
-				Entry.Locator.PropertyPath = ReportedPath.ToDisplayName();
+				Entry.Locator.PropertyPath = ReportedPath;
 				Entry.OldValue = OldText;
 				Entry.NewValue = NewText;
 			}

@@ -120,6 +120,7 @@ void SNiagaraSystemDiffStackPane::Construct(const FArguments& InArgs)
 {
 	check(InArgs._System);
 
+	bIsCopyOfEditedAsset = InArgs._IsCopyOfEditedAsset;
 	SystemViewModel = UE::Niagara::Diff::CreateDiffSystemViewModel(*InArgs._System);
 
 	UNiagaraStackViewModel* SelectionStackViewModel = SystemViewModel->GetSelectionViewModel()->GetSelectionStackViewModel();
@@ -301,8 +302,9 @@ void SNiagaraSystemDiffStackPane::SetPreviewEnabled(bool bEnabled)
 	}
 
 	// Simulates the pane's isolated copy, never the diffed asset, with the same component setup as the system editor's preview.
+	// Compiling can rewrite a loaded revision's rapid iteration parameters, and it's diffed directly rather than through a copy, so it's left alone if it can run.
 	UNiagaraSystem& System = SystemViewModel->GetSystem();
-	if (!System.IsReadyToRun())
+	if (bIsCopyOfEditedAsset || !System.IsReadyToRun())
 	{
 		System.RequestCompile(false);
 	}

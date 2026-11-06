@@ -7,6 +7,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SNullWidget.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SExpanderArrow.h"
@@ -18,8 +19,9 @@
 namespace SNiagaraDiffTreePrivate
 {
 	const FName ColumnChange("Change");
-	const FName ColumnOld("Old");
 	const FName ColumnNew("New");
+	const FName ColumnOld("Old");
+	const FName ColumnTake("Take");
 
 	FSlateColor GetKindColor(const FNiagaraDiffEntry& Entry)
 	{
@@ -52,17 +54,49 @@ namespace SNiagaraDiffTreePrivate
 	class SDiffEntryRow : public SMultiColumnTableRow<TSharedRef<FNiagaraDiffEntry>>
 	{
 	public:
-		SLATE_BEGIN_ARGS(SDiffEntryRow) {}
+		SLATE_BEGIN_ARGS(SDiffEntryRow)
+			: _TakeIntoNew(true)
+		{}
+			SLATE_ARGUMENT(TArray<const FNiagaraDiffEntry*>, Chain)
+			SLATE_EVENT(FCanTakeNiagaraDiffEntry, CanTake)
+			SLATE_EVENT(FOnTakeNiagaraDiffEntry, OnTake)
+			SLATE_ARGUMENT(bool, TakeIntoNew)
+			SLATE_ARGUMENT(FText, TakeToolTip)
 		SLATE_END_ARGS()
 
 		void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, const TSharedRef<FNiagaraDiffEntry>& InEntry)
 		{
 			Entry = InEntry;
+			Chain = InArgs._Chain;
+			OnTake = InArgs._OnTake;
+			bTakeIntoNew = InArgs._TakeIntoNew;
+			TakeToolTip = InArgs._TakeToolTip;
+			bCanTake = InArgs._CanTake.IsBound() && InArgs._CanTake.Execute(Chain, CannotTakeReason);
 			SMultiColumnTableRow::Construct(FSuperRowType::FArguments(), OwnerTable);
 		}
 
 		virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
 		{
+			if (ColumnName == ColumnTake)
+			{
+				// Groups with nothing takeable stay blank; a change that can't be taken shows why.
+				if (!bCanTake && Entry->Kind == ENiagaraDiffKind::Container)
+				{
+					return SNullWidget::NullWidget;
+				}
+				return SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+					.ContentPadding(FMargin(2.0f, 0.0f))
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					.IsEnabled(bCanTake)
+					.ToolTipText(bCanTake ? TakeToolTip : CannotTakeReason)
+					.OnClicked(this, &SDiffEntryRow::OnTakeClicked)
+					[
+						SNew(SImage).Image(FAppStyle::GetBrush(bTakeIntoNew ? "Icons.ArrowRight" : "Icons.ArrowLeft")).ColorAndOpacity(FSlateColor::UseForeground())
+					];
+			}
+
 			if (ColumnName == ColumnChange)
 			{
 				return SNew(SHorizontalBox)
@@ -86,7 +120,19 @@ namespace SNiagaraDiffTreePrivate
 		}
 
 	private:
+		FReply OnTakeClicked()
+		{
+			OnTake.ExecuteIfBound(Chain);
+			return FReply::Handled();
+		}
+
 		TSharedPtr<FNiagaraDiffEntry> Entry;
+		TArray<const FNiagaraDiffEntry*> Chain;
+		FOnTakeNiagaraDiffEntry OnTake;
+		FText TakeToolTip;
+		FText CannotTakeReason;
+		bool bCanTake = false;
+		bool bTakeIntoNew = true;
 	};
 }
 
@@ -95,6 +141,19 @@ void SNiagaraDiffTree::Construct(const FArguments& InArgs)
 	using namespace SNiagaraDiffTreePrivate;
 
 	OnSelectionChanged = InArgs._OnSelectionChanged;
+	CanTake = InArgs._CanTake;
+	OnTake = InArgs._OnTake;
+	TakeToolTip = InArgs._TakeToolTip;
+	bTakeIntoNew = InArgs._TakeIntoNew;
+
+	TSharedRef<SHeaderRow> HeaderRow = SNew(SHeaderRow);
+	HeaderRow->AddColumn(SHeaderRow::Column(ColumnChange).DefaultLabel(LOCTEXT("ChangeColumn", "Change")).FillWidth(0.5f));
+	HeaderRow->AddColumn(SHeaderRow::Column(ColumnOld).DefaultLabel(LOCTEXT("OldColumn", "Old")).FillWidth(0.25f));
+	if (CanTake.IsBound())
+	{
+		HeaderRow->AddColumn(SHeaderRow::Column(ColumnTake).DefaultLabel(FText()).DefaultTooltip(TakeToolTip).FixedWidth(24.0f).HAlignCell(HAlign_Center));
+	}
+	HeaderRow->AddColumn(SHeaderRow::Column(ColumnNew).DefaultLabel(LOCTEXT("NewColumn", "New")).FillWidth(0.25f));
 
 	ChildSlot
 	[
@@ -106,14 +165,9 @@ void SNiagaraDiffTree::Construct(const FArguments& InArgs)
 			.OnGenerateRow(this, &SNiagaraDiffTree::GenerateRow)
 			.OnGetChildren(this, &SNiagaraDiffTree::GetEntryChildren)
 			.OnSelectionChanged(this, &SNiagaraDiffTree::OnTreeSelectionChanged)
+			.OnContextMenuOpening(InArgs._OnContextMenuOpening)
 			.SelectionMode(ESelectionMode::Single)
-			.HeaderRow
-			(
-				SNew(SHeaderRow)
-				+ SHeaderRow::Column(ColumnChange).DefaultLabel(LOCTEXT("ChangeColumn", "Change")).FillWidth(0.5f)
-				+ SHeaderRow::Column(ColumnOld).DefaultLabel(LOCTEXT("OldColumn", "Old")).FillWidth(0.25f)
-				+ SHeaderRow::Column(ColumnNew).DefaultLabel(LOCTEXT("NewColumn", "New")).FillWidth(0.25f)
-			)
+			.HeaderRow(HeaderRow)
 		]
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
 		[
@@ -204,17 +258,27 @@ FText SNiagaraDiffTree::GetSummaryText() const
 
 TSharedRef<ITableRow> SNiagaraDiffTree::GenerateRow(FEntryRef Entry, const TSharedRef<STableViewBase>& OwnerTable)
 {
-	return SNew(SNiagaraDiffTreePrivate::SDiffEntryRow, OwnerTable, Entry);
+	return SNew(SNiagaraDiffTreePrivate::SDiffEntryRow, OwnerTable, Entry)
+		.Chain(CanTake.IsBound() ? GetChain(&Entry.Get()) : TArray<const FNiagaraDiffEntry*>())
+		.CanTake(CanTake)
+		.OnTake(OnTake)
+		.TakeIntoNew(bTakeIntoNew)
+		.TakeToolTip(TakeToolTip);
+}
+
+TArray<const FNiagaraDiffEntry*> SNiagaraDiffTree::GetChain(const FNiagaraDiffEntry* Entry) const
+{
+	TArray<const FNiagaraDiffEntry*> Chain;
+	for (const FNiagaraDiffEntry* Current = Entry; Current != nullptr && Current != Root.Get(); Current = ParentByEntry.FindRef(Current).Get())
+	{
+		Chain.Insert(Current, 0);
+	}
+	return Chain;
 }
 
 void SNiagaraDiffTree::OnTreeSelectionChanged(TSharedPtr<FNiagaraDiffEntry> SelectedEntry, ESelectInfo::Type SelectInfo)
 {
-	TArray<const FNiagaraDiffEntry*> Chain;
-	for (const FNiagaraDiffEntry* Current = SelectedEntry.Get(); Current != nullptr && Current != Root.Get(); Current = ParentByEntry.FindRef(Current).Get())
-	{
-		Chain.Insert(Current, 0);
-	}
-	OnSelectionChanged.ExecuteIfBound(Chain);
+	OnSelectionChanged.ExecuteIfBound(GetChain(SelectedEntry.Get()));
 }
 
 void SNiagaraDiffTree::GetEntryChildren(FEntryRef Entry, TArray<FEntryRef>& OutChildren) const

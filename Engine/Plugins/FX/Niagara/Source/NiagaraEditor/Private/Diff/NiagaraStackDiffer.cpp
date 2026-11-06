@@ -373,11 +373,11 @@ namespace NiagaraStackDifferPrivate
 		const FString NewScriptIdentity = GetScriptIdentity(NewNode.FunctionScript);
 		if (!bIsGenerated && OldScriptIdentity != NewScriptIdentity)
 		{
-			OutEntry.AddChange(ENiagaraDiffCategory::Property, LOCTEXT("ScriptLabel", "Script"), FText::FromString(OldScriptIdentity), FText::FromString(NewScriptIdentity));
+			OutEntry.AddChange(ENiagaraDiffCategory::Property, LOCTEXT("ScriptLabel", "Script"), FText::FromString(OldScriptIdentity), FText::FromString(NewScriptIdentity)).Locator.Setting = ENiagaraDiffSetting::ModuleScript;
 		}
 		else if (!bIsGenerated && OldNode.SelectedScriptVersion != NewNode.SelectedScriptVersion)
 		{
-			OutEntry.AddChange(ENiagaraDiffCategory::Property, LOCTEXT("VersionLabel", "Version"), GetScriptVersionText(OldNode.FunctionScript, OldNode.SelectedScriptVersion), GetScriptVersionText(NewNode.FunctionScript, NewNode.SelectedScriptVersion));
+			OutEntry.AddChange(ENiagaraDiffCategory::Property, LOCTEXT("VersionLabel", "Version"), GetScriptVersionText(OldNode.FunctionScript, OldNode.SelectedScriptVersion), GetScriptVersionText(NewNode.FunctionScript, NewNode.SelectedScriptVersion)).Locator.Setting = ENiagaraDiffSetting::ModuleVersion;
 		}
 
 		const TMap<FName, FSwitchValue> OldSwitches = ReadStaticSwitches(OldContext, OldNode);
@@ -443,11 +443,11 @@ namespace NiagaraStackDifferPrivate
 		const bool bNewEnabled = FNiagaraStackGraphUtilities::GetModuleIsEnabled(NewNode).Get(true);
 		if (bOldEnabled != bNewEnabled)
 		{
-			OutEntry.AddChange(ENiagaraDiffCategory::Property, LOCTEXT("EnabledLabel", "Enabled"), BoolToText(bOldEnabled), BoolToText(bNewEnabled));
+			OutEntry.AddChange(ENiagaraDiffCategory::Property, LOCTEXT("EnabledLabel", "Enabled"), BoolToText(bOldEnabled), BoolToText(bNewEnabled)).Locator.Setting = ENiagaraDiffSetting::ModuleEnabled;
 		}
 		if (OldNode.GetFunctionName() != NewNode.GetFunctionName() && !IsGeneratedFunction(OldNode, NewNode))
 		{
-			OutEntry.AddChange(ENiagaraDiffCategory::Property, LOCTEXT("NameLabel", "Name"), FText::FromString(OldNode.GetFunctionName()), FText::FromString(NewNode.GetFunctionName()));
+			OutEntry.AddChange(ENiagaraDiffCategory::Property, LOCTEXT("NameLabel", "Name"), FText::FromString(OldNode.GetFunctionName()), FText::FromString(NewNode.GetFunctionName())).Locator.Setting = ENiagaraDiffSetting::ModuleName;
 		}
 		DiffFunction(OldContext, OldNode, NewContext, NewNode, OutEntry);
 	}
@@ -493,6 +493,7 @@ namespace NiagaraStackDifferPrivate
 		ModuleEntry->Locator.Usage = Stack.Usage;
 		ModuleEntry->Locator.UsageId = Stack.UsageId;
 		ModuleEntry->Locator.ModuleNodeGuid = Node.NodeGuid;
+		ModuleEntry->Locator.bIsAssignmentModule = Node.IsA<UNiagaraNodeAssignment>();
 		ModuleEntries.FindOrAdd(FStackKey(Stack.Usage, Stack.UsageId)).Add(ModuleEntry);
 		return *ModuleEntry;
 	}
@@ -614,6 +615,7 @@ namespace UE::Niagara::Diff
 			const FStackSource& NewStack = NewOwner.Stacks[NewModule.StackIndex];
 
 			FNiagaraDiffEntry& ModuleEntry = AddModuleEntry(ModuleEntries, NewStack, ENiagaraDiffKind::Container, *NewModule.Node);
+			ModuleEntry.Locator.OldItemId = OldModule.Node->NodeGuid != NewModule.Node->NodeGuid ? OldModule.Node->NodeGuid : FGuid();
 			if (!IsSameStack(OldStack, NewStack) || MovedWithinStack.Contains(Pair.Value))
 			{
 				ModuleEntry.Kind = ENiagaraDiffKind::Moved;
@@ -640,6 +642,11 @@ namespace UE::Niagara::Diff
 			AddModuleEntry(ModuleEntries, OldStack, ENiagaraDiffKind::Removed, *OldModule.Node).OldValue = GetModulePositionText(OldStack, OldModule.PositionInStack);
 		}
 		return ModuleEntries;
+	}
+
+	FString GetModulePairingKey(const UNiagaraNodeFunctionCall& Node)
+	{
+		return NiagaraStackDifferPrivate::GetModuleMatchKey(Node);
 	}
 
 	FText GetStackDisplayName(ENiagaraScriptUsage Usage)

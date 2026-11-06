@@ -5,19 +5,23 @@
 #include "AssetDefinition.h"
 #include "Containers/ArrayView.h"
 #include "Diff/NiagaraDiffTypes.h"
+#include "EditorUndoClient.h"
 #include "Misc/Optional.h"
 #include "UObject/GCObject.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "Widgets/SCompoundWidget.h"
 
 class FEditorViewportClient;
+class SBox;
 class SNiagaraDiffTree;
 class SNiagaraScriptDiffGraphs;
 class SNiagaraSystemDiffStackPane;
 class SWidgetSwitcher;
+class UNiagaraScript;
 class UNiagaraSystem;
 
-/** Tree of the differences between two revisions of a Niagara system, beside the two stacks, or a scratch pad's two graphs when one is selected. */
-class SNiagaraSystemDiff : public SCompoundWidget, public FGCObject
+/** Tree of the differences between two revisions of a Niagara system, beside the two stacks or a scratch pad's graphs; differences can be taken into a side that's a project asset. */
+class SNiagaraSystemDiff : public SCompoundWidget, public FGCObject, public FSelfRegisteringEditorUndoClient
 {
 public:
 	SLATE_BEGIN_ARGS(SNiagaraSystemDiff)
@@ -55,13 +59,37 @@ public:
 	/** Opens a diff of the system's unsaved changes, comparing its package on disk with the system in memory. */
 	static void OpenDiffAgainstSaved(UNiagaraSystem& System);
 
+	/** Takes the selected difference, or every difference inside it, into the side that's a project asset; for tests. */
+	FReply TakeSelected();
+
 	//~ Begin FGCObject Interface
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override;
 	//~ End FGCObject Interface
 
+	//~ Begin FEditorUndoClient Interface
+	virtual bool MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const override;
+	virtual void PostUndo(bool bSuccess) override;
+	virtual void PostRedo(bool bSuccess) override;
+	//~ End FEditorUndoClient Interface
+
 private:
 	TSharedRef<SWidget> MakeToolbar();
+	TSharedRef<SNiagaraSystemDiffStackPane> MakePane(bool bIsOldSide);
+	/** Re-diffs after a side changed and rebuilds the panes of the sides that are project assets on fresh copies of them. */
+	void RefreshAfterEdit();
+	void RebuildPaneFromAsset(bool bIsOldSide);
+	void TakeChain(TConstArrayView<const FNiagaraDiffEntry*> Chain);
+	FReply TakeAll();
+	bool CanTakeAll() const;
+	FText GetTakeAllToolTip() const;
+	void TakeChains(TConstArrayView<TArray<const FNiagaraDiffEntry*>> Chains);
+	bool CanTakeSelected() const;
+	FText GetTakeSelectedText() const;
+	FText GetTakeSelectedToolTip() const;
+	EVisibility GetTakeVisibility() const;
+	TSharedPtr<SWidget> MakeTreeContextMenu();
+	void OnTakeSelectedFromMenu() { TakeSelected(); }
 	FReply CopyAsText() const;
 	void OnDiffSelectionChanged(TConstArrayView<const FNiagaraDiffEntry*> Chain);
 	/** Returns false, leaving the stacks showing, when a side the entry should have a scratch pad on doesn't. */
@@ -97,6 +125,17 @@ private:
 
 	TSharedPtr<SNiagaraSystemDiffStackPane> OldPane;
 	TSharedPtr<SNiagaraSystemDiffStackPane> NewPane;
+	TSharedPtr<SBox> OldPaneBox;
+	TSharedPtr<SBox> NewPaneBox;
+	FText OldLabel;
+	FText NewLabel;
+	/** Into the new side, the usual case of taking a saved or older revision into the asset being edited. */
+	bool bTakeIntoNew = true;
+	bool bCanTake = false;
+	/** Into Root, so reset whenever Root is replaced. */
+	TArray<const FNiagaraDiffEntry*> SelectedChain;
+	/** Taken scratch pads, whose open editor copies are rebuilt again after an undo or redo. */
+	TArray<TWeakObjectPtr<UNiagaraScript>> ReplacedScratchPads;
 	TSharedPtr<SWidgetSwitcher> PaneSwitcher;
 	TSharedPtr<SNiagaraScriptDiffGraphs> ScratchPadGraphs;
 	/** The scratch pad entry ScratchPadGraphs was last set up for. */
