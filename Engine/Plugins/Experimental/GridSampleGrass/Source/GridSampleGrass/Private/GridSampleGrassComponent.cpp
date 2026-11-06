@@ -49,10 +49,7 @@
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
 #include "Subsystems/AssetEditorSubsystem.h"
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "Editor.h"
-#include "Misc/PackageName.h"
-#include "ObjectTools.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 #include "Editor/IEditorViewportProvider.h"
@@ -451,6 +448,8 @@ struct FCollisionOutline
 		TArray<FVector4> Spheres;
 	};
 	TArray<FPiece> Pieces;
+	FBox MeshBounds = FBox(ForceInit);
+	FGuid CollisionGuid;
 
 	bool IsEmpty() const
 	{
@@ -491,11 +490,13 @@ double GetOutlineArea(TConstArrayView<FVector> Points, TConstArrayView<FVector4>
 FCollisionOutline GatherSimpleCollision(const UStaticMesh& StaticMesh)
 {
 	FCollisionOutline Outline;
+	Outline.MeshBounds = StaticMesh.GetBoundingBox();
 	const UBodySetup* BodySetup = StaticMesh.GetBodySetup();
 	if (!BodySetup)
 	{
 		return Outline;
 	}
+	Outline.CollisionGuid = BodySetup->BodySetupGuid;
 	const FKAggregateGeom& Geom = BodySetup->AggGeom;
 	if (!Geom.LevelSetElems.IsEmpty() || !Geom.SkinnedLevelSetElems.IsEmpty() || !Geom.MLLevelSetElems.IsEmpty() || !Geom.SkinnedTriangleMeshElems.IsEmpty())
 	{
@@ -564,54 +565,31 @@ FCollisionOutline GatherSimpleCollision(const UStaticMesh& StaticMesh)
 	return Outline;
 }
 
-/** Exclusion footprints of one world, kept between updates so a change only rebuilds its own actor. */
+/** Exclusion footprints of one world, kept between updates so only changed sources rebuild. */
 struct FWorldExclusionCache
 {
-	GridSampleGrassExclusion::FFootprintsByActor FootprintsByActor;
-	/** Simple collision read once per mesh, until a full rebuild picks up asset edits. */
+	GridSampleGrassExclusion::FFootprintsBySource FootprintsBySource;
+	/** Simple collision reused until mesh bounds change or a full rebuild picks up asset edits. */
 	TMap<TWeakObjectPtr<const UStaticMesh>, FCollisionOutline> CollisionByMesh;
 	bool bFootprintsValid = false;
 };
 
 TMap<TWeakObjectPtr<const UWorld>, FWorldExclusionCache> WorldExclusionCaches;
 
-/** Rebuild one actor's footprints from its meshes, or forget the actor when no enabled exclusion is left on it. */
-void BuildActorFootprints(FWorldExclusionCache& Cache, const TWeakObjectPtr<const AActor>& WeakActor, TSet<TWeakObjectPtr<UStaticMesh>>* InOutStaticMeshes)
+struct FMeshExclusionSource
 {
-	/** Keep each component's padding and ground rules together when an actor has multiple exclusion components. */
-	struct FExclusionSettings
-	{
-		float EdgeOffsetCm = 0.0f;
-		float MaxGroundGapCm = TNumericLimits<float>::Max();
-		bool bTightFootprint = true;
+	TWeakObjectPtr<const UWorld> World;
+	GridSampleGrassExclusion::FSettings Settings;
+	TArray<GridSampleGrassExclusion::FMeshInstance> Meshes;
+	bool bDirty = true;
+};
 
-		bool operator==(const FExclusionSettings&) const = default;
-	};
-	const AActor* Actor = WeakActor.Get();
-	TArray<FExclusionSettings, TInlineAllocator<1>> SettingsList;
-	if (IsValid(Actor) && !Actor->IsActorBeingDestroyed())
-	{
-		TInlineComponentArray<UGridSampleGrassExclusionComponent*> Exclusions(Actor);
-		for (const UGridSampleGrassExclusionComponent* Exclusion : Exclusions)
-		{
-			if (Exclusion->IsRegistered() && !Exclusion->IsEditorOnly() && Exclusion->bEnabled)
-			{
-				const float MaxGroundGapCm = Exclusion->bOnlyNearGround ? Exclusion->MaxGroundGapCm : TNumericLimits<float>::Max();
-				SettingsList.AddUnique(FExclusionSettings{ Exclusion->EdgeOffsetCm, MaxGroundGapCm, Exclusion->bTightFootprint });
-			}
-		}
-	}
-	if (SettingsList.IsEmpty())
-	{
-		Cache.FootprintsByActor.Remove(WeakActor);
-		return;
-	}
-	TArray<GridSampleGrassExclusion::FFootprint>& Footprints = Cache.FootprintsByActor.FindOrAdd(WeakActor);
-	Footprints.Reset();
-	TArray<FVector2D> Projected;
-	TArray<int32> Hull;
+TMap<TWeakObjectPtr<const UObject>, FMeshExclusionSource> MeshExclusionSources;
+
+void AppendMeshFootprints(FWorldExclusionCache& Cache, UStaticMesh* StaticMesh, const FBox& LocalBounds, const FTransform& Transform, const GridSampleGrassExclusion::FSettings& Settings, TArray<GridSampleGrassExclusion::FFootprint>& Footprints, TArray<FVector2D>& Projected, TArray<int32>& Hull)
+{
 	// Transform the 3D points before flattening them to XY, so tilt and scale are applied correctly.
-	const auto AddHullFootprint = [&Footprints, &Projected, &Hull](TConstArrayView<FVector> LocalPoints, TConstArrayView<FVector4> LocalSpheres, const FTransform& Transform, const FExclusionSettings& Settings)
+	const auto AddHullFootprint = [&Footprints, &Projected, &Hull, &Transform, &Settings](TConstArrayView<FVector> LocalPoints, TConstArrayView<FVector4> LocalSpheres)
 	{
 		Projected.Reset(LocalPoints.Num());
 		double MinZCm = TNumericLimits<double>::Max();
@@ -665,6 +643,57 @@ void BuildActorFootprints(FWorldExclusionCache& Cache, const TWeakObjectPtr<cons
 			}
 		}
 	};
+	const FCollisionOutline* Collision = nullptr;
+	if (StaticMesh && Settings.bTightFootprint)
+	{
+		const FCollisionOutline* Cached = Cache.CollisionByMesh.Find(StaticMesh);
+		const UBodySetup* BodySetup = StaticMesh->GetBodySetup();
+		const FGuid CollisionGuid = BodySetup ? BodySetup->BodySetupGuid : FGuid();
+		// Physics invalidation changes this revision even when the render bounds stay the same.
+		Collision = Cached && Cached->CollisionGuid == CollisionGuid && Cached->MeshBounds == StaticMesh->GetBoundingBox() ? Cached : &Cache.CollisionByMesh.Add(StaticMesh, GatherSimpleCollision(*StaticMesh));
+		Collision = Collision->IsEmpty() ? nullptr : Collision;
+	}
+	if (Collision)
+	{
+		for (const FCollisionOutline::FPiece& Piece : Collision->Pieces)
+		{
+			AddHullFootprint(Piece.Points, Piece.Spheres);
+		}
+	}
+	else if (LocalBounds.IsValid)
+	{
+		FVector Corners[8];
+		LocalBounds.GetVertices(Corners);
+		AddHullFootprint(Corners, {});
+	}
+}
+
+/** Rebuild one actor's footprints from its meshes, or forget the actor when no enabled exclusion is left on it. */
+void BuildActorFootprints(FWorldExclusionCache& Cache, const TWeakObjectPtr<const AActor>& WeakActor, TSet<TWeakObjectPtr<UStaticMesh>>* InOutStaticMeshes)
+{
+	const AActor* Actor = WeakActor.Get();
+	TArray<GridSampleGrassExclusion::FSettings, TInlineAllocator<1>> SettingsList;
+	if (IsValid(Actor) && !Actor->IsActorBeingDestroyed())
+	{
+		TInlineComponentArray<UGridSampleGrassExclusionComponent*> Exclusions(Actor);
+		for (const UGridSampleGrassExclusionComponent* Exclusion : Exclusions)
+		{
+			if (Exclusion->IsRegistered() && !Exclusion->IsEditorOnly() && Exclusion->bEnabled)
+			{
+				const float MaxGroundGapCm = Exclusion->bOnlyNearGround ? Exclusion->MaxGroundGapCm : TNumericLimits<float>::Max();
+				SettingsList.AddUnique(GridSampleGrassExclusion::FSettings{ Exclusion->EdgeOffsetCm, MaxGroundGapCm, Exclusion->bTightFootprint });
+			}
+		}
+	}
+	if (SettingsList.IsEmpty())
+	{
+		Cache.FootprintsBySource.Remove(WeakActor);
+		return;
+	}
+	TArray<GridSampleGrassExclusion::FFootprint>& Footprints = Cache.FootprintsBySource.FindOrAdd(WeakActor);
+	Footprints.Reset();
+	TArray<FVector2D> Projected;
+	TArray<int32> Hull;
 	TInlineComponentArray<UMeshComponent*> Meshes(Actor);
 	for (UMeshComponent* Mesh : Meshes)
 	{
@@ -679,31 +708,11 @@ void BuildActorFootprints(FWorldExclusionCache& Cache, const TWeakObjectPtr<cons
 		{
 			InOutStaticMeshes->Add(StaticMesh);
 		}
-		// Read collision once per shared mesh. Spline meshes and meshes without simple collision use their bounds, which include spline bending.
-		const FCollisionOutline* Collision = nullptr;
-		if (StaticMesh && !Mesh->IsA<USplineMeshComponent>() && SettingsList.ContainsByPredicate([](const FExclusionSettings& Settings) { return Settings.bTightFootprint; }))
+		for (const GridSampleGrassExclusion::FSettings& Settings : SettingsList)
 		{
-			const FCollisionOutline* Cached = Cache.CollisionByMesh.Find(StaticMesh);
-			Collision = Cached ? Cached : &Cache.CollisionByMesh.Add(StaticMesh, GatherSimpleCollision(*StaticMesh));
-			Collision = Collision->IsEmpty() ? nullptr : Collision;
-		}
-		for (const FExclusionSettings& Settings : SettingsList)
-		{
-			const auto AddFootprint = [&AddHullFootprint, &Settings, Collision](const FBox& LocalBounds, const FTransform& Transform)
+			const auto AddFootprint = [&Cache, &Footprints, &Projected, &Hull, &Settings, StaticMesh, Mesh](const FBox& LocalBounds, const FTransform& Transform)
 			{
-				if (Settings.bTightFootprint && Collision)
-				{
-					for (const FCollisionOutline::FPiece& Piece : Collision->Pieces)
-					{
-						AddHullFootprint(Piece.Points, Piece.Spheres, Transform, Settings);
-					}
-				}
-				else if (LocalBounds.IsValid)
-				{
-					FVector Corners[8];
-					LocalBounds.GetVertices(Corners);
-					AddHullFootprint(Corners, {}, Transform, Settings);
-				}
+				AppendMeshFootprints(Cache, Mesh->IsA<USplineMeshComponent>() ? nullptr : StaticMesh, LocalBounds, Transform, Settings, Footprints, Projected, Hull);
 			};
 			if (const UInstancedStaticMeshComponent* Instances = Cast<UInstancedStaticMeshComponent>(Mesh))
 			{
@@ -729,13 +738,62 @@ void BuildActorFootprints(FWorldExclusionCache& Cache, const TWeakObjectPtr<cons
 
 } // namespace
 
-const GridSampleGrassExclusion::FFootprintsByActor& GridSampleGrassExclusion::UpdateFootprints(const UWorld* World, bool bAll, TConstArrayView<TWeakObjectPtr<const AActor>> Actors, TSet<TWeakObjectPtr<UStaticMesh>>* InOutStaticMeshes)
+GridSampleGrassExclusion::FMeshInstance::FMeshInstance(UStaticMesh* Mesh, const FBox& Bounds, const FTransform& WorldTransform)
+	: StaticMesh(Mesh), LocalBounds(Bounds), Transform(WorldTransform)
+{
+	if (const UBodySetup* BodySetup = Mesh ? Mesh->GetBodySetup() : nullptr)
+	{
+		CollisionGuid = BodySetup->BodySetupGuid;
+	}
+}
+
+void GridSampleGrassExclusion::SetMeshSource(const UObject* Source, const FSettings& Settings, const TArray<FMeshInstance>& Meshes)
+{
+	check(IsInGameThread());
+	const UWorld* World = Source ? Source->GetWorld() : nullptr;
+	if (!World || !FApp::CanEverRender() || World->GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	FMeshExclusionSource* Existing = MeshExclusionSources.Find(Source);
+	if (Existing && Existing->World == World && Existing->Settings == Settings && Existing->Meshes == Meshes)
+	{
+		return;
+	}
+	if (Existing && Existing->World != World)
+	{
+		RemoveMeshSource(Source);
+	}
+	FMeshExclusionSource& Entry = MeshExclusionSources.FindOrAdd(Source);
+	Entry.World = World;
+	Entry.Settings = Settings;
+	Entry.Meshes = Meshes;
+	Entry.bDirty = true;
+	RequestMovementRebuild(World);
+}
+
+void GridSampleGrassExclusion::RemoveMeshSource(const UObject* Source)
+{
+	check(IsInGameThread());
+	FMeshExclusionSource Removed;
+	if (MeshExclusionSources.RemoveAndCopyValue(Source, Removed))
+	{
+		if (FWorldExclusionCache* Cache = WorldExclusionCaches.Find(Removed.World))
+		{
+			Cache->FootprintsBySource.Remove(Source);
+		}
+		RequestMovementRebuild(Removed.World.Get());
+	}
+}
+
+const GridSampleGrassExclusion::FFootprintsBySource& GridSampleGrassExclusion::UpdateFootprints(const UWorld* World, bool bAll, TConstArrayView<TWeakObjectPtr<const AActor>> Actors, TSet<TWeakObjectPtr<UStaticMesh>>* InOutStaticMeshes)
 {
 	check(IsInGameThread());
 	FWorldExclusionCache& Cache = WorldExclusionCaches.FindOrAdd(World);
-	if (bAll || !Cache.bFootprintsValid)
+	const bool bRebuildAll = bAll || !Cache.bFootprintsValid;
+	if (bRebuildAll)
 	{
-		Cache.FootprintsByActor.Reset();
+		Cache.FootprintsBySource.Reset();
 		Cache.CollisionByMesh.Reset();
 		if (InOutStaticMeshes)
 		{
@@ -755,21 +813,49 @@ const GridSampleGrassExclusion::FFootprintsByActor& GridSampleGrassExclusion::Up
 			BuildActorFootprints(Cache, Owner, InOutStaticMeshes);
 		}
 		Cache.bFootprintsValid = true;
-		return Cache.FootprintsByActor;
 	}
-	for (const TWeakObjectPtr<const AActor>& Actor : Actors)
+	else
 	{
-		BuildActorFootprints(Cache, Actor, InOutStaticMeshes);
+		for (const TWeakObjectPtr<const AActor>& Actor : Actors)
+		{
+			BuildActorFootprints(Cache, Actor, InOutStaticMeshes);
+		}
 	}
-	// Actors destroyed without a final update would otherwise keep their footprints.
-	for (auto It = Cache.FootprintsByActor.CreateIterator(); It; ++It)
+	for (auto It = MeshExclusionSources.CreateIterator(); It; ++It)
+	{
+		FMeshExclusionSource& Source = It.Value();
+		if (!It.Key().IsValid() || !Source.World.IsValid())
+		{
+			It.RemoveCurrent();
+			continue;
+		}
+		if (Source.World == World && (bRebuildAll || Source.bDirty))
+		{
+			TArray<FFootprint>& Footprints = Cache.FootprintsBySource.FindOrAdd(It.Key());
+			Footprints.Reset();
+			TArray<FVector2D> Projected;
+			TArray<int32> Hull;
+			for (const FMeshInstance& Mesh : Source.Meshes)
+			{
+				UStaticMesh* StaticMesh = Mesh.StaticMesh.Get();
+				if (InOutStaticMeshes && StaticMesh)
+				{
+					InOutStaticMeshes->Add(StaticMesh);
+				}
+				AppendMeshFootprints(Cache, StaticMesh, Mesh.LocalBounds, Mesh.Transform, Source.Settings, Footprints, Projected, Hull);
+			}
+			Source.bDirty = false;
+		}
+	}
+	// Sources destroyed without a final update would otherwise keep their footprints.
+	for (auto It = Cache.FootprintsBySource.CreateIterator(); It; ++It)
 	{
 		if (!It.Key().IsValid())
 		{
 			It.RemoveCurrent();
 		}
 	}
-	return Cache.FootprintsByActor;
+	return Cache.FootprintsBySource;
 }
 
 void GridSampleGrassExclusion::ForgetWorld(const UWorld* World)
@@ -781,6 +867,7 @@ void GridSampleGrassExclusion::ForgetWorld(const UWorld* World)
 	else
 	{
 		WorldExclusionCaches.Reset();
+		MeshExclusionSources.Reset();
 	}
 }
 
@@ -1188,30 +1275,6 @@ namespace
 		UGridSampleGrassFieldSubsystem* Fields = UWorld::GetSubsystem<UGridSampleGrassFieldSubsystem>(Component.GetWorld());
 		return Fields ? Fields->FindMemberField(Component) : nullptr;
 	}
-
-	// True when two non-adjacent edges cross, which makes inside and outside ambiguous.
-	bool IsSelfIntersecting(TConstArrayView<FVector2D> PolygonCm)
-	{
-		const int32 Num = PolygonCm.Num();
-		FVector HitCm;
-		for (int32 First = 0; First < Num; ++First)
-		{
-			const FVector StartA(PolygonCm[First], 0.0);
-			const FVector EndA(PolygonCm[(First + 1) % Num], 0.0);
-			for (int32 Second = First + 2; Second < Num; ++Second)
-			{
-				if (First == 0 && Second == Num - 1)
-				{
-					continue;
-				}
-				if (FMath::SegmentIntersection2D(StartA, EndA, FVector(PolygonCm[Second], 0.0), FVector(PolygonCm[(Second + 1) % Num], 0.0), HitCm))
-				{
-					return true;
-				}
-			}
-		}
-		return false;
-	}
 }
 
 FPrimitiveSceneProxy* UGridSampleGrassComponent::CreateSceneProxy()
@@ -1327,6 +1390,21 @@ void UGridSampleGrassComponent::OnUpdateTransform(EUpdateTransformFlags UpdateTr
 	}
 	// Moving the field changes its spline positions and which props can affect it. Members' exclusion splines feed the shared field too.
 	GridSampleGrassExclusion::RequestMovementRebuild(GetWorld());
+}
+
+void UGridSampleGrassComponent::GatherFieldMember(FGridSampleGrassMemberData& Data) const
+{
+	Data.Preset = Preset;
+	Data.bEnabled = IsRegistered() && IsPresetMember() && ShouldRender();
+	Data.bLandscape = IsLandscapeHeightEnabled();
+	for (USplineComponent* Spline : ExclusionSplines)
+	{
+		Data.ExclusionSplines.Add(Spline);
+	}
+	if (Data.bEnabled)
+	{
+		Data.Issue = BuildMemberOutline(Data.Outline);
+	}
 }
 
 void UGridSampleGrassComponent::MarkPresetFieldDirty()
@@ -2080,7 +2158,7 @@ void UGridSampleGrassComponent::OnRegister()
 		// Preset and extent edits re-register the component, so this is where it joins or leaves.
 		if (UGridSampleGrassFieldSubsystem* Fields = UWorld::GetSubsystem<UGridSampleGrassFieldSubsystem>(GetWorld()))
 		{
-			Fields->AddMember(this);
+			Fields->AddMember(this, FGridSampleGrassGatherMember::CreateUObject(this, &ThisClass::GatherFieldMember), FGridSampleGrassReportIssue::CreateUObject(this, &ThisClass::SetMemberIssue));
 		}
 		return;
 	}
@@ -2465,24 +2543,7 @@ void UGridSampleGrassComponent::MakePresetUnique()
 UGridSampleGrassPreset* UGridSampleGrassComponent::CreatePresetAsset(const FGridSampleGrassTuning& SourceTuning)
 {
 	const AActor* Owner = GetOwner();
-	if (!Owner || !Owner->GetLevel())
-	{
-		return nullptr;
-	}
-	// Use the level's folder. With World Partition the actor has a package of its own.
-	const FString Folder = FPackageName::GetLongPackagePath(Owner->GetLevel()->GetPackage()->GetName());
-	const FString BaseName = ObjectTools::SanitizeObjectName(Owner->GetActorLabel() + TEXT("_GrassPreset"));
-	FString AssetName = BaseName;
-	for (int32 Suffix = 1; FPackageName::DoesPackageExist(Folder / AssetName) || FindPackage(nullptr, *(Folder / AssetName)); ++Suffix)
-	{
-		AssetName = FString::Printf(TEXT("%s_%d"), *BaseName, Suffix);
-	}
-	UPackage* Package = CreatePackage(*(Folder / AssetName));
-	UGridSampleGrassPreset* NewPreset = NewObject<UGridSampleGrassPreset>(Package, *AssetName, RF_Public | RF_Standalone | RF_Transactional);
-	NewPreset->Tuning = SourceTuning;
-	FAssetRegistryModule::AssetCreated(NewPreset);
-	NewPreset->MarkPackageDirty();
-	return NewPreset;
+	return Owner ? GridSampleGrassEditing::CreatePresetAsset(*this, Owner->GetActorLabel(), SourceTuning) : nullptr;
 }
 
 FText UGridSampleGrassComponent::GetPlacementIssue() const
@@ -2491,21 +2552,7 @@ FText UGridSampleGrassComponent::GetPlacementIssue() const
 	{
 		return FText::GetEmpty();
 	}
-	switch (MemberIssue)
-	{
-	case EGridSampleGrassMemberIssue::NoGrassTypes:
-		return NSLOCTEXT("GridSampleGrass", "MemberNoGrassTypes", "The preset has no grass types, so this grass grows nothing.");
-	case EGridSampleGrassMemberIssue::TooSteep:
-		return NSLOCTEXT("GridSampleGrass", "MemberTooSteep", "This grass is tilted more than about 84 degrees, so it grows nothing.");
-	case EGridSampleGrassMemberIssue::TooSmall:
-		return NSLOCTEXT("GridSampleGrass", "MemberTooSmall", "The outline encloses almost no area seen from above, or lies outside Plane Half Extent Cm, so this grass grows nothing.");
-	case EGridSampleGrassMemberIssue::SelfIntersecting:
-		return NSLOCTEXT("GridSampleGrass", "MemberSelfIntersecting", "The coverage spline crosses itself, so this grass grows nothing. Move its points apart.");
-	case EGridSampleGrassMemberIssue::NoLandscape:
-		return NSLOCTEXT("GridSampleGrass", "MemberNoLandscape", "Enable Heightmap is on but no Landscape is loaded, so this grass grows nothing.");
-	default:
-		return FText::GetEmpty();
-	}
+	return GridSampleGrassEditing::GetMemberIssueText(MemberIssue);
 }
 
 void UGridSampleGrassComponent::PreSave(FObjectPreSaveContext ObjectSaveContext)
@@ -2767,7 +2814,7 @@ FBox2f UGridSampleGrassComponent::GetExclusionReachAreaXY() const
 	return FBox2f(FVector2f(Area.Min), FVector2f(Area.Max));
 }
 
-void UGridSampleGrassComponent::RefreshExclusionsFromFootprints(const GridSampleGrassExclusion::FFootprintsByActor& FootprintsByActor)
+void UGridSampleGrassComponent::RefreshExclusionsFromFootprints(const GridSampleGrassExclusion::FFootprintsBySource& FootprintsBySource)
 {
 	check(IsInGameThread());
 	if (!FApp::CanEverRender() || IsPresetMember())
@@ -2790,7 +2837,7 @@ void UGridSampleGrassComponent::RefreshExclusionsFromFootprints(const GridSample
 			ReachingFootprints.Add(MoveTemp(Footprint));
 		}
 	}
-	for (const TPair<TWeakObjectPtr<const AActor>, TArray<GridSampleGrassExclusion::FFootprint>>& Entry : FootprintsByActor)
+	for (const TPair<TWeakObjectPtr<const UObject>, TArray<GridSampleGrassExclusion::FFootprint>>& Entry : FootprintsBySource)
 	{
 		for (const GridSampleGrassExclusion::FFootprint& Footprint : Entry.Value)
 		{
@@ -3170,46 +3217,9 @@ void UGridSampleGrassComponent::GetMemberOutlineLocal(TArray<FVector2D>& OutOutl
 
 EGridSampleGrassMemberIssue UGridSampleGrassComponent::BuildMemberOutline(FGridSampleGrassMemberOutline& OutOutline) const
 {
-	OutOutline = FGridSampleGrassMemberOutline();
-	const FTransform& Frame = GetComponentTransform();
-	const FVector Normal = Frame.GetUnitAxis(EAxis::Z);
-	// Blades always grow straight up, so a near-vertical patch would just show tips poking out sideways.
-	constexpr double MinNormalZ = 0.1;
-	if (FMath::Abs(Normal.Z) < MinNormalZ)
-	{
-		return EGridSampleGrassMemberIssue::TooSteep;
-	}
-	// Crossings are checked on the spline as drawn, cropping can leave edges that touch along the rectangle.
-	TArray<FVector2D> OutlineCm;
-	GetMemberOutlineLocal(OutlineCm, false);
-	if (OutlineCm.Num() < 3)
-	{
-		return EGridSampleGrassMemberIssue::TooSmall;
-	}
-	// Check this before the area, a symmetric figure-eight has no area at all. The cost grows with the square of the point count.
-	constexpr int32 MaxCrossingTestPoints = 1024;
-	if (OutlineCm.Num() <= MaxCrossingTestPoints && IsSelfIntersecting(OutlineCm))
-	{
-		return EGridSampleGrassMemberIssue::SelfIntersecting;
-	}
-	UE::Geometry::CurveUtil::ClipConvexToBounds<double, FVector2D>(OutlineCm, -PlaneHalfExtentCm, PlaneHalfExtentCm);
-	// Measured in the actor's plane, so it stays precise far from the world origin.
-	if (FMath::Abs(UE::Geometry::CurveUtil::SignedArea2<double, FVector2D>(OutlineCm) * Normal.Z) < 1.0)
-	{
-		return EGridSampleGrassMemberIssue::TooSmall;
-	}
-	OutOutline.PolygonCm.Reserve(OutlineCm.Num());
-	for (const FVector2D& PointCm : OutlineCm)
-	{
-		const FVector WorldCm = Frame.TransformPositionNoScale(FVector(PointCm, 0.0));
-		OutOutline.PolygonCm.Emplace((float)WorldCm.X, (float)WorldCm.Y);
-		OutOutline.BoundsCm += WorldCm;
-	}
-	const FVector OriginCm = Frame.GetLocation();
-	OutOutline.Plane.OriginCm = FVector2f(FVector2D(OriginCm));
-	OutOutline.Plane.OriginZCm = (float)OriginCm.Z;
-	OutOutline.Plane.SlopeZ = FVector2f((float)(-Normal.X / Normal.Z), (float)(-Normal.Y / Normal.Z));
-	return EGridSampleGrassMemberIssue::None;
+	TArray<FVector2D> LocalOutlineCm;
+	GetMemberOutlineLocal(LocalOutlineCm, false);
+	return OutOutline.Build(GetComponentTransform(), PlaneHalfExtentCm, MoveTemp(LocalOutlineCm));
 }
 
 void UGridSampleGrassComponent::AddExclusionShape()

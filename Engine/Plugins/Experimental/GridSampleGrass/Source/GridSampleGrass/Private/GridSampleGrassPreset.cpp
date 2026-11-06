@@ -4,20 +4,77 @@
 
 #include "Algo/Sort.h"
 #include "Components/SplineComponent.h"
+#include "Curve/CurveUtil.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GridSampleGrassComponent.h"
 #include "LandscapeProxy.h"
+#include "Math/GenericOctree.h"
 #include "Misc/App.h"
 #include "Polygon2.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/UObjectIterator.h"
+#if WITH_EDITOR
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "EditChangeInfoUtil.h"
+#include "Engine/Level.h"
+#include "Misc/PackageName.h"
+#include "ObjectTools.h"
+#include "UObject/Package.h"
+#endif
+
+#if WITH_EDITOR
+FText GridSampleGrassEditing::GetMemberIssueText(EGridSampleGrassMemberIssue Issue)
+{
+	switch (Issue)
+	{
+	case EGridSampleGrassMemberIssue::NoGrassTypes:
+		return NSLOCTEXT("GridSampleGrass", "MemberNoGrassTypes", "The grass settings have no grass types, so this patch grows nothing.");
+	case EGridSampleGrassMemberIssue::TooSteep:
+		return NSLOCTEXT("GridSampleGrass", "MemberTooSteep", "This grass is tilted more than about 84 degrees, so it grows nothing.");
+	case EGridSampleGrassMemberIssue::TooSmall:
+		return NSLOCTEXT("GridSampleGrass", "MemberTooSmall", "The grass outline has too little usable area seen from above. Check its points and dimensions.");
+	case EGridSampleGrassMemberIssue::SelfIntersecting:
+		return NSLOCTEXT("GridSampleGrass", "MemberSelfIntersecting", "The grass outline crosses itself, so this patch grows nothing. Move its points apart.");
+	case EGridSampleGrassMemberIssue::NoLandscape:
+		return NSLOCTEXT("GridSampleGrass", "MemberNoLandscape", "Enable Heightmap is on but no Landscape is loaded, so this grass grows nothing.");
+	case EGridSampleGrassMemberIssue::PresetUnavailable:
+		return NSLOCTEXT("GridSampleGrass", "MemberPresetUnavailable", "The selected preset is unavailable. Assign a valid grass preset.");
+	default:
+		return FText::GetEmpty();
+	}
+}
+#endif
 
 namespace
 {
+	// True when two non-adjacent edges cross, which makes inside and outside ambiguous.
+	bool IsSelfIntersecting(TConstArrayView<FVector2D> PolygonCm)
+	{
+		const int32 Num = PolygonCm.Num();
+		FVector HitCm;
+		for (int32 First = 0; First < Num; ++First)
+		{
+			const FVector StartA(PolygonCm[First], 0.0);
+			const FVector EndA(PolygonCm[(First + 1) % Num], 0.0);
+			for (int32 Second = First + 2; Second < Num; ++Second)
+			{
+				if (First == 0 && Second == Num - 1)
+				{
+					continue;
+				}
+				if (FMath::SegmentIntersection2D(StartA, EndA, FVector(PolygonCm[Second], 0.0), FVector(PolygonCm[(Second + 1) % Num], 0.0), HitCm))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	/** How long an empty field waits before going away, in case an actor streams back in. */
 	constexpr double FieldKeepAliveSeconds = 10.0;
-	/** How often grass actors waiting for a Landscape look for one again. */
+	/** How often grass patches waiting for a Landscape look for one again. */
 	constexpr double LandscapeRecheckSeconds = 1.0;
 
 	/** True when two outlines overlap and one sits more than a blade above the other, so sharing a field would leave the lower one bare. */
@@ -45,13 +102,112 @@ namespace
 	}
 }
 
+EGridSampleGrassMemberIssue FGridSampleGrassMemberOutline::Build(const FTransform& Frame, const FVector2D& HalfExtentCm, TArray<FVector2D> OutlineCm)
+{
+	*this = FGridSampleGrassMemberOutline();
+	if (Frame.ContainsNaN() || !FMath::IsFinite(HalfExtentCm.X) || !FMath::IsFinite(HalfExtentCm.Y) || HalfExtentCm.X <= 0.0 || HalfExtentCm.Y <= 0.0 || OutlineCm.ContainsByPredicate([](const FVector2D& Point) { return Point.ContainsNaN(); }))
+	{
+		return EGridSampleGrassMemberIssue::TooSmall;
+	}
+	const FVector Normal = Frame.GetUnitAxis(EAxis::Z);
+	// Blades always grow straight up, so a near-vertical patch would just show tips poking out sideways.
+	constexpr double MinNormalZ = 0.1;
+	if (FMath::Abs(Normal.Z) < MinNormalZ)
+	{
+		return EGridSampleGrassMemberIssue::TooSteep;
+	}
+	// Crossings are checked on the spline as drawn, cropping can leave edges that touch along the rectangle.
+	if (OutlineCm.Num() < 3)
+	{
+		return EGridSampleGrassMemberIssue::TooSmall;
+	}
+	// Check this before the area, a symmetric figure-eight has no area at all. The cost grows with the square of the point count.
+	constexpr int32 MaxCrossingTestPoints = 1024;
+	if (OutlineCm.Num() <= MaxCrossingTestPoints && IsSelfIntersecting(OutlineCm))
+	{
+		return EGridSampleGrassMemberIssue::SelfIntersecting;
+	}
+	UE::Geometry::CurveUtil::ClipConvexToBounds<double, FVector2D>(OutlineCm, -HalfExtentCm, HalfExtentCm);
+	// Measured in the patch's plane, so it stays precise far from the world origin.
+	if (FMath::Abs(UE::Geometry::CurveUtil::SignedArea2<double, FVector2D>(OutlineCm) * Normal.Z) < 1.0)
+	{
+		return EGridSampleGrassMemberIssue::TooSmall;
+	}
+	PolygonCm.Reserve(OutlineCm.Num());
+	for (const FVector2D& PointCm : OutlineCm)
+	{
+		const FVector WorldCm = Frame.TransformPositionNoScale(FVector(PointCm, 0.0));
+		PolygonCm.Emplace((float)WorldCm.X, (float)WorldCm.Y);
+		BoundsCm += WorldCm;
+	}
+	const FVector OriginCm = Frame.GetLocation();
+	Plane.OriginCm = FVector2f(FVector2D(OriginCm));
+	Plane.OriginZCm = (float)OriginCm.Z;
+	Plane.SlopeZ = FVector2f((float)(-Normal.X / Normal.Z), (float)(-Normal.Y / Normal.Z));
+	return EGridSampleGrassMemberIssue::None;
+}
+
 UGridSampleGrassPreset::UGridSampleGrassPreset()
 {
-	// Same defaults as a new grass actor, materials included.
+	// Same defaults as a new grass patch, materials included.
 	Tuning = GetDefault<UGridSampleGrassComponent>()->Tuning;
 }
 
 #if WITH_EDITOR
+void GridSampleGrassEditing::EditProperty(UObject& Object, FName PropertyName, TFunctionRef<void()> Apply, EPropertyChangeType::Type ChangeType)
+{
+	FProperty* Property = Object.GetClass()->FindPropertyByName(PropertyName);
+	check(Property);
+	FEditPropertyChain Chain;
+	Chain.AddHead(Property);
+	Object.Modify();
+	{
+		// Scene Graph needs the change type before editing, so dragging does not rebuild the entity each step.
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		UE::Editor::EditChangeInfoUtil::FScopedChangeRow ChangeRow((ChangeType & EPropertyChangeType::Interactive) ? &Object : nullptr);
+		UE::Editor::EditChangeInfoUtil::SetChangeType(ChangeRow, ChangeType);
+		Object.PreEditChange(Chain);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+	}
+	Apply();
+	FPropertyChangedEvent Event(Property, ChangeType);
+	FPropertyChangedChainEvent ChainEvent(Chain, Event);
+	Object.PostEditChangeChainProperty(ChainEvent);
+}
+
+FString GridSampleGrassEditing::GetPresetFolder(const UObject& Source)
+{
+	const ULevel* Level = Source.GetTypedOuter<ULevel>();
+	const UPackage* SourcePackage = Level ? Level->GetPackage() : Source.GetPackage();
+	if (!SourcePackage || SourcePackage == GetTransientPackage() || SourcePackage->HasAnyFlags(RF_Transient) || SourcePackage->HasAnyPackageFlags(PKG_PlayInEditor) || !FPackageName::IsValidLongPackageName(SourcePackage->GetName()))
+	{
+		return FString();
+	}
+	// External actor and entity packages still create presets beside their level.
+	return FPackageName::GetLongPackagePath(SourcePackage->GetName());
+}
+
+UGridSampleGrassPreset* GridSampleGrassEditing::CreatePresetAsset(const UObject& Source, const FString& Label, const FGridSampleGrassTuning& Tuning)
+{
+	const FString Folder = GetPresetFolder(Source);
+	if (Folder.IsEmpty())
+	{
+		return nullptr;
+	}
+	const FString BaseName = ObjectTools::SanitizeObjectName(Label + TEXT("_GrassPreset"));
+	FString AssetName = BaseName;
+	for (int32 Suffix = 1; FPackageName::DoesPackageExist(Folder / AssetName) || FindPackage(nullptr, *(Folder / AssetName)); ++Suffix)
+	{
+		AssetName = FString::Printf(TEXT("%s_%d"), *BaseName, Suffix);
+	}
+	UPackage* Package = CreatePackage(*(Folder / AssetName));
+	UGridSampleGrassPreset* Preset = NewObject<UGridSampleGrassPreset>(Package, *AssetName, RF_Public | RF_Standalone | RF_Transactional);
+	Preset->Tuning = Tuning;
+	FAssetRegistryModule::AssetCreated(Preset);
+	Preset->MarkPackageDirty();
+	return Preset;
+}
+
 void UGridSampleGrassPreset::PostInitProperties()
 {
 	Super::PostInitProperties();
@@ -84,13 +240,17 @@ void UGridSampleGrassPreset::PostEditChangeProperty(FPropertyChangedEvent& Prope
 }
 #endif
 
-void UGridSampleGrassFieldSubsystem::AddMember(UGridSampleGrassComponent* Member)
+void UGridSampleGrassFieldSubsystem::AddMember(UObject* Source, FGridSampleGrassGatherMember Gather, FGridSampleGrassReportIssue ReportIssue)
 {
-	Members.FindOrAdd(Member);
-	DirtyMembers.Add(Member);
+	check(Source && Source->GetWorld() == GetWorld());
+	FMember& Member = Members.FindOrAdd(Source);
+	Member.Registration = ++NextRegistration;
+	Member.Gather = MoveTemp(Gather);
+	Member.ReportIssue = MoveTemp(ReportIssue);
+	DirtyMembers.Add(Source);
 }
 
-void UGridSampleGrassFieldSubsystem::RemoveMember(UGridSampleGrassComponent* Member)
+void UGridSampleGrassFieldSubsystem::RemoveMember(UObject* Member)
 {
 	// Every grass component calls this, but only members affect a field.
 	FMember Removed;
@@ -105,7 +265,7 @@ void UGridSampleGrassFieldSubsystem::RemoveMember(UGridSampleGrassComponent* Mem
 	}
 }
 
-void UGridSampleGrassFieldSubsystem::MarkMemberDirty(UGridSampleGrassComponent* Member)
+void UGridSampleGrassFieldSubsystem::MarkMemberDirty(UObject* Member)
 {
 	if (Members.Contains(Member))
 	{
@@ -113,7 +273,7 @@ void UGridSampleGrassFieldSubsystem::MarkMemberDirty(UGridSampleGrassComponent* 
 	}
 }
 
-UGridSampleGrassComponent* UGridSampleGrassFieldSubsystem::FindMemberField(const UGridSampleGrassComponent& Member)
+UGridSampleGrassComponent* UGridSampleGrassFieldSubsystem::FindMemberField(const UObject& Member)
 {
 	// Fields are built on the next tick, so without this BeginPlay would find none.
 	if (!bUpdatingFields && (!DirtyMembers.IsEmpty() || !DirtyFields.IsEmpty()))
@@ -121,7 +281,7 @@ UGridSampleGrassComponent* UGridSampleGrassFieldSubsystem::FindMemberField(const
 		UpdateFields();
 	}
 	// Safe, the lookup only reads. The map keys just aren't const.
-	const FMember* Entry = Members.Find(const_cast<UGridSampleGrassComponent*>(&Member));
+	const FMember* Entry = Members.Find(const_cast<UObject*>(&Member));
 	return Entry ? FindField(Entry->Key) : nullptr;
 }
 
@@ -142,12 +302,11 @@ void UGridSampleGrassFieldSubsystem::NotifyPresetChanged(UGridSampleGrassPreset*
 {
 	for (UGridSampleGrassFieldSubsystem* Subsystem : TObjectRange<UGridSampleGrassFieldSubsystem>())
 	{
-		// Recreated fields pick up every setting, materials included, and members resample their splines.
-		Subsystem->DestroyFieldsWhere([Preset](const UGridSampleGrassComponent& Field) { return Field.Preset == Preset; });
-		for (const TPair<TWeakObjectPtr<UGridSampleGrassComponent>, FMember>& Pair : Subsystem->Members)
+		// Only this asset's patches move groups. Other assets keep their previous settings and field.
+		Subsystem->PresetGroups.Remove(Preset);
+		for (const TPair<TWeakObjectPtr<UObject>, FMember>& Pair : Subsystem->Members)
 		{
-			const UGridSampleGrassComponent* Member = Pair.Key.Get();
-			if (Member && Member->Preset == Preset)
+			if (Pair.Key.IsValid() && Pair.Value.Data.Preset == Preset)
 			{
 				Subsystem->DirtyMembers.Add(Pair.Key);
 			}
@@ -162,6 +321,53 @@ void UGridSampleGrassFieldSubsystem::NotifyPresetChanged(UGridSampleGrassPreset*
 			Component->ReregisterComponent();
 		}
 	}
+}
+
+UGridSampleGrassPreset* UGridSampleGrassFieldSubsystem::FindOrAddSharedPreset(UGridSampleGrassPreset& Source)
+{
+	if (const TWeakObjectPtr<UGridSampleGrassPreset>* Existing = PresetGroups.Find(&Source); Existing && Existing->IsValid())
+	{
+		return Existing->Get();
+	}
+
+	FGridSampleGrassTuning Settings = Source.Tuning;
+#if WITH_EDITORONLY_DATA
+	// Preview summaries describe settings, they do not change the grass.
+	Settings.ResolvedBladeSummary.Reset();
+	Settings.ResolvedGridSummary.Reset();
+	const auto ClearRingSummaries = [](FGridSampleGrassRingSet& RingSet)
+	{
+		for (FGridSampleGrassRing& Ring : RingSet.Rings)
+		{
+			Ring.ResolvedSummary.Reset();
+		}
+	};
+	ClearRingSummaries(Settings.Lod.Rings.Default);
+	for (TPair<FName, FGridSampleGrassRingSet>& Override : Settings.Lod.Rings.PerPlatform)
+	{
+		ClearRingSummaries(Override.Value);
+	}
+#endif
+	// Hash common differences first. The full comparison also checks nested settings and platform overrides.
+	uint32 SettingsHash = HashCombineFast(GetTypeHash(Settings.BladeMaterial), GetTypeHash(Settings.ImpostorMaterial));
+	SettingsHash = HashCombineFast(SettingsHash, GetTypeHash(Settings.GridResolution));
+	SettingsHash = HashCombineFast(SettingsHash, GetTypeHash(Settings.MaxSlotsPerCell));
+	SettingsHash = HashCombineFast(SettingsHash, GetTypeHash(Settings.PlacementSeed));
+	// Identical presets intentionally share the renderer and its runtime material instances.
+	for (const TPair<TObjectPtr<UGridSampleGrassPreset>, uint32>& Candidate : SharedPresets)
+	{
+		if (Candidate.Value == SettingsHash && FGridSampleGrassTuning::StaticStruct()->CompareScriptStruct(&Candidate.Key->Tuning, &Settings, PPF_None))
+		{
+			PresetGroups.Add(&Source, Candidate.Key);
+			return Candidate.Key;
+		}
+	}
+
+	UGridSampleGrassPreset* Shared = NewObject<UGridSampleGrassPreset>(this, MakeUniqueObjectName(this, UGridSampleGrassPreset::StaticClass(), Source.GetFName()), RF_Transient);
+	Shared->Tuning = MoveTemp(Settings);
+	SharedPresets.Add(Shared, SettingsHash);
+	PresetGroups.Add(&Source, Shared);
+	return Shared;
 }
 
 void UGridSampleGrassFieldSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -197,7 +403,7 @@ bool UGridSampleGrassFieldSubsystem::DoesSupportWorldType(const EWorldType::Type
 void UGridSampleGrassFieldSubsystem::UpdateFields()
 {
 	UWorld* World = GetWorld();
-	if (!World || World->IsCleanedUp())
+	if (bUpdatingFields || !World || World->IsCleanedUp())
 	{
 		return;
 	}
@@ -228,29 +434,41 @@ void UGridSampleGrassFieldSubsystem::UpdateFields()
 			WaitingForLandscape.Reset();
 		}
 	}
-	for (const TWeakObjectPtr<UGridSampleGrassComponent>& WeakMember : DirtyMembers)
+	// Gathering can load assets and register more patches. Leave newly queued work for the next update.
+	TSet<TWeakObjectPtr<UObject>> MembersToUpdate = MoveTemp(DirtyMembers);
+	DirtyMembers.Reset();
+	for (const TWeakObjectPtr<UObject>& WeakMember : MembersToUpdate)
 	{
-		UGridSampleGrassComponent* Member = WeakMember.Get();
+		UObject* Member = WeakMember.Get();
 		FMember* Entry = Member ? Members.Find(WeakMember) : nullptr;
 		if (!Entry)
 		{
 			continue;
 		}
+		const uint64 Registration = Entry->Registration;
+		const FGridSampleGrassGatherMember Gather = Entry->Gather;
+		FGridSampleGrassMemberData Data;
+		Gather.ExecuteIfBound(Data);
+		Entry = WeakMember.IsValid() ? Members.Find(WeakMember) : nullptr;
+		if (!Entry || Entry->Registration != Registration)
+		{
+			continue;
+		}
+		// Keep the last accepted patch while a replacement registration waits for its next gather.
 		if (Entry->Key.Preset.IsValid())
 		{
 			DirtyFields.Add(Entry->Key);
 		}
 		Entry->Key = FFieldKey();
-		// Added back below if it still has no Landscape, so actors that stop needing one stop the scan.
 		WaitingForLandscape.Remove(WeakMember);
-		// A hidden grass actor's grass hides too.
-		if (!bCanRender || !Member->IsRegistered() || !Member->IsPresetMember() || !Member->ShouldRender())
+		Entry->Data = MoveTemp(Data);
+		UGridSampleGrassPreset* Preset = Entry->Data.Preset.Get();
+		if (!bCanRender || !Entry->Data.bEnabled || !Preset)
 		{
 			continue;
 		}
-		UGridSampleGrassPreset* Preset = Member->Preset;
-		const bool bLandscape = Member->IsLandscapeHeightEnabled();
-		EGridSampleGrassMemberIssue Issue = Preset->Tuning.GrassTypes.IsEmpty() ? EGridSampleGrassMemberIssue::NoGrassTypes : Member->BuildMemberOutline(Entry->Outline);
+		const bool bLandscape = Entry->Data.bLandscape;
+		EGridSampleGrassMemberIssue Issue = Preset->Tuning.GrassTypes.IsEmpty() ? EGridSampleGrassMemberIssue::NoGrassTypes : Entry->Data.Issue;
 		if (Issue == EGridSampleGrassMemberIssue::None && bLandscape)
 		{
 			if (!bWorldHasLandscape.IsSet())
@@ -264,34 +482,34 @@ void UGridSampleGrassFieldSubsystem::UpdateFields()
 				WaitingForLandscape.Add(WeakMember);
 			}
 		}
-		Member->SetMemberIssue(Issue);
 		if (Issue == EGridSampleGrassMemberIssue::None || Issue == EGridSampleGrassMemberIssue::NoLandscape)
 		{
-			Entry->Key = FFieldKey{ Preset, bLandscape };
+			Entry->Key = FFieldKey{ FindOrAddSharedPreset(*Preset), bLandscape };
 			DirtyFields.Add(Entry->Key);
 		}
+		const FGridSampleGrassReportIssue ReportIssue = Entry->ReportIssue;
+		ReportIssue.ExecuteIfBound(Issue);
 	}
-	DirtyMembers.Reset();
 
-	// Landscape actors all follow the terrain, so only plane actors can stack.
-	TSet<const UGridSampleGrassPreset*> RestackPresets;
+	TSet<FFieldKey> GroupsToAssign;
 	for (const FFieldKey& Key : DirtyFields)
 	{
-		if (!Key.bLandscape && Key.Preset.IsValid())
+		if (Key.Preset.IsValid())
 		{
-			RestackPresets.Add(Key.Preset.Get());
+			GroupsToAssign.Add(FFieldKey{Key.Preset, Key.bLandscape});
 		}
 	}
-	for (const UGridSampleGrassPreset* Preset : RestackPresets)
+	for (const FFieldKey& Group : GroupsToAssign)
 	{
-		AssignLayers(*Preset);
+		AssignLayers(*Group.Preset, Group.bLandscape);
 	}
 
-	for (const FFieldKey& Key : DirtyFields)
+	TSet<FFieldKey> FieldsToUpdate = MoveTemp(DirtyFields);
+	DirtyFields.Reset();
+	for (const FFieldKey& Key : FieldsToUpdate)
 	{
 		RebuildField(Key, NowSeconds);
 	}
-	DirtyFields.Reset();
 
 	for (auto It = EmptySinceSeconds.CreateIterator(); It; ++It)
 	{
@@ -306,47 +524,194 @@ void UGridSampleGrassFieldSubsystem::UpdateFields()
 		}
 		It.RemoveCurrent();
 	}
+
+	TSet<const UGridSampleGrassPreset*> UsedSettings;
+	for (const TPair<TWeakObjectPtr<UObject>, FMember>& Member : Members)
+	{
+		UsedSettings.Add(Member.Value.Key.Preset.Get());
+	}
+	for (const TPair<TObjectPtr<UGridSampleGrassComponent>, int32>& Field : Fields)
+	{
+		UsedSettings.Add(Field.Key->Preset.Get());
+	}
+	for (auto It = SharedPresets.CreateIterator(); It; ++It)
+	{
+		if (!UsedSettings.Contains(It.Key()))
+		{
+			It.RemoveCurrent();
+		}
+	}
+	for (auto It = PresetGroups.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid() || !It.Value().IsValid() || !UsedSettings.Contains(It.Value().Get()))
+		{
+			It.RemoveCurrent();
+		}
+	}
 }
 
-void UGridSampleGrassFieldSubsystem::AssignLayers(const UGridSampleGrassPreset& Preset)
+void UGridSampleGrassFieldSubsystem::AssignLayers(const UGridSampleGrassPreset& Preset, bool bLandscape)
 {
 	float MaxBladeHeightCm = 0.0f;
 	for (const FGridSampleGrassTypeDesc& Type : Preset.Tuning.GrassTypes)
 	{
 		MaxBladeHeightCm = FMath::Max3(MaxBladeHeightCm, Type.BladeHeightCm.X, Type.BladeHeightCm.Y);
 	}
-	TArray<FMember*> Stack;
-	for (TPair<TWeakObjectPtr<UGridSampleGrassComponent>, FMember>& Pair : Members)
+	TArray<FMember*> Patches;
+	int64 NumVertices = 0;
+	for (TPair<TWeakObjectPtr<UObject>, FMember>& Pair : Members)
 	{
-		if (Pair.Value.Key.Preset == &Preset && !Pair.Value.Key.bLandscape)
+		if (Pair.Value.Key.Preset == &Preset && Pair.Value.Key.bLandscape == bLandscape)
 		{
-			Stack.Add(&Pair.Value);
+			Patches.Add(&Pair.Value);
+			NumVertices += Pair.Value.Data.Outline.PolygonCm.Num();
 		}
 	}
-	// Lowest bottom first, so the higher of two stacked actors moves up, even when one is a long ramp.
-	Algo::Sort(Stack, [](const FMember* A, const FMember* B) { return A->Outline.BoundsCm.Min.Z != B->Outline.BoundsCm.Min.Z ? A->Outline.BoundsCm.Min.Z < B->Outline.BoundsCm.Min.Z : A->Outline.BoundsCm.Max.Z < B->Outline.BoundsCm.Max.Z; });
-	for (int32 Index = 0; Index < Stack.Num(); ++Index)
+	const auto SetLayer = [this](FMember& Member, int32 Layer)
 	{
-		FMember& Member = *Stack[Index];
-		TArray<int32, TInlineAllocator<4>> LayersBelow;
-		for (int32 Below = 0; Below < Index; ++Below)
-		{
-			if (AreStacked(Stack[Below]->Outline, Member.Outline, MaxBladeHeightCm))
-			{
-				LayersBelow.AddUnique(Stack[Below]->Key.Layer);
-			}
-		}
-		int32 Layer = 0;
-		while (LayersBelow.Contains(Layer))
-		{
-			++Layer;
-		}
 		if (Member.Key.Layer != Layer)
 		{
 			DirtyFields.Add(Member.Key);
 			Member.Key.Layer = Layer;
 			DirtyFields.Add(Member.Key);
 		}
+	};
+	const auto AssignStack = [bLandscape, MaxBladeHeightCm, &SetLayer](TArrayView<FMember*> Stack, int32 FirstLayer)
+	{
+		FBox Bounds(ForceInit);
+		bool bHorizontal = true;
+		for (const FMember* Member : Stack)
+		{
+			Bounds += Member->Data.Outline.BoundsCm;
+			bHorizontal &= Member->Data.Outline.Plane.SlopeZ == FVector2f::ZeroVector;
+		}
+		// Flat patches within one blade height cannot hide one another, even with identical XY bounds.
+		if (bLandscape || (bHorizontal && Bounds.Max.Z - Bounds.Min.Z <= MaxBladeHeightCm))
+		{
+			for (FMember* Member : Stack)
+			{
+				SetLayer(*Member, FirstLayer);
+			}
+			return FirstLayer + 1;
+		}
+		// Lowest bottom first, so the higher of two stacked actors moves up, even when one is a long ramp.
+		Algo::Sort(Stack, [](const FMember* A, const FMember* B) { return A->Data.Outline.BoundsCm.Min.Z != B->Data.Outline.BoundsCm.Min.Z ? A->Data.Outline.BoundsCm.Min.Z < B->Data.Outline.BoundsCm.Min.Z : A->Data.Outline.BoundsCm.Max.Z < B->Data.Outline.BoundsCm.Max.Z; });
+		struct FStackSemantics
+		{
+			enum { MaxElementsPerLeaf = 16, MinInclusiveElementsPerNode = 7, MaxNodeDepth = 12 };
+			using ElementAllocator = TInlineAllocator<MaxElementsPerLeaf>;
+			static FBoxCenterAndExtent GetBoundingBox(const FMember* Member)
+			{
+				const FBox& Bounds = Member->Data.Outline.BoundsCm;
+				return FBoxCenterAndExtent(FVector(FVector2D(Bounds.GetCenter()), 0.0), FVector(FVector2D(Bounds.GetExtent()), 0.0));
+			}
+			static bool AreElementsEqual(const FMember* A, const FMember* B)
+			{
+				return A == B;
+			}
+			static void SetElementId(FMember* Member, FOctreeElementId2 Id)
+			{
+			}
+		};
+		struct FLayer
+		{
+			TArray<FMember*, TInlineAllocator<16>> Members;
+			TUniquePtr<TOctree2<FMember*, FStackSemantics>> NearbyPatches;
+			FBox Bounds = FBox(ForceInit);
+			bool bHorizontal = true;
+		};
+		TArray<FLayer> Layers;
+		for (FMember* Member : Stack)
+		{
+			const FGridSampleGrassMemberOutline& Outline = Member->Data.Outline;
+			const bool bMemberHorizontal = Outline.Plane.SlopeZ == FVector2f::ZeroVector;
+			const auto Overlaps = [Member, MaxBladeHeightCm](const FMember* Below) { return AreStacked(Below->Data.Outline, Member->Data.Outline, MaxBladeHeightCm); };
+			int32 LayerIndex = 0;
+			for (; LayerIndex < Layers.Num(); ++LayerIndex)
+			{
+				const FLayer& Layer = Layers[LayerIndex];
+				const double HeightRange = FMath::Max(Layer.Bounds.Max.Z, Outline.BoundsCm.Max.Z) - FMath::Min(Layer.Bounds.Min.Z, Outline.BoundsCm.Min.Z);
+				if (Layer.bHorizontal && bMemberHorizontal && HeightRange <= MaxBladeHeightCm)
+				{
+					break;
+				}
+				// One overlapping patch is enough to rule out a layer. Do not visit the rest of it.
+				const bool bBlocked = Layer.NearbyPatches
+					? Layer.NearbyPatches->FindFirstElementWithBoundsTest(FStackSemantics::GetBoundingBox(Member), [&Overlaps](const FMember* Below) { return !Overlaps(Below); }).IsValidId()
+					: Layer.Members.ContainsByPredicate(Overlaps);
+				if (!bBlocked)
+				{
+					break;
+				}
+			}
+			if (LayerIndex == Layers.Num())
+			{
+				Layers.AddDefaulted();
+			}
+			FLayer& Layer = Layers[LayerIndex];
+			Layer.Bounds += Outline.BoundsCm;
+			Layer.bHorizontal &= bMemberHorizontal;
+			// Small layers avoid a tree allocation. Larger ones keep only the spatial index.
+			if (!Layer.NearbyPatches && Layer.Members.Num() == FStackSemantics::MaxElementsPerLeaf)
+			{
+				Layer.NearbyPatches = MakeUnique<TOctree2<FMember*, FStackSemantics>>(FVector(FVector2D(Bounds.GetCenter()), 0.0), FMath::Max3(Bounds.GetExtent().X, Bounds.GetExtent().Y, 1.0));
+				for (FMember* Existing : Layer.Members)
+				{
+					Layer.NearbyPatches->AddElement(Existing);
+				}
+				Layer.Members.Reset();
+			}
+			if (Layer.NearbyPatches)
+			{
+				Layer.NearbyPatches->AddElement(Member);
+			}
+			else
+			{
+				Layer.Members.Add(Member);
+			}
+			SetLayer(*Member, FirstLayer + LayerIndex);
+		}
+		return FirstLayer + Layers.Num();
+	};
+
+	using namespace GridSampleGrassExclusion;
+	constexpr int32 ShapeBudget = MaxCoverageShapes - ReservedExclusionShapes;
+	constexpr int32 VertexBudget = MaxCoverageVertices - ReservedExclusionVertices;
+	if (Patches.Num() <= ShapeBudget && NumVertices <= VertexBudget)
+	{
+		AssignStack(Patches, 0);
+		return;
+	}
+	// Keep each source preset together. Merging must not drop coverage that its separate fields kept.
+	Algo::Sort(Patches, [](const FMember* A, const FMember* B)
+	{
+		const UGridSampleGrassPreset* SourceA = A->Data.Preset.Get();
+		const UGridSampleGrassPreset* SourceB = B->Data.Preset.Get();
+		return (SourceA ? SourceA->GetUniqueID() : 0u) < (SourceB ? SourceB->GetUniqueID() : 0u);
+	});
+	int32 FirstPatch = 0;
+	int32 NextLayer = 0;
+	int64 BatchVertices = 0;
+	for (int32 FirstSource = 0; FirstSource < Patches.Num();)
+	{
+		int32 EndSource = FirstSource;
+		int64 SourceVertices = 0;
+		while (EndSource < Patches.Num() && Patches[EndSource]->Data.Preset == Patches[FirstSource]->Data.Preset)
+		{
+			SourceVertices += Patches[EndSource++]->Data.Outline.PolygonCm.Num();
+		}
+		if (FirstSource > FirstPatch && (EndSource - FirstPatch > ShapeBudget || BatchVertices + SourceVertices > VertexBudget))
+		{
+			NextLayer = AssignStack(MakeArrayView(Patches).Slice(FirstPatch, FirstSource - FirstPatch), NextLayer);
+			FirstPatch = FirstSource;
+			BatchVertices = 0;
+		}
+		BatchVertices += SourceVertices;
+		FirstSource = EndSource;
+	}
+	if (FirstPatch < Patches.Num())
+	{
+		AssignStack(MakeArrayView(Patches).Slice(FirstPatch, Patches.Num() - FirstPatch), NextLayer);
 	}
 }
 
@@ -362,21 +727,26 @@ void UGridSampleGrassFieldSubsystem::RebuildField(const FFieldKey& Key, double N
 	FGridSampleGrassChunkShapes Shapes;
 	// Members' exclusion splines cut the shared field, like props do.
 	TArray<TObjectPtr<USplineComponent>> ExclusionSplines;
-	for (const TPair<TWeakObjectPtr<UGridSampleGrassComponent>, FMember>& Pair : Members)
+	for (const TPair<TWeakObjectPtr<UObject>, FMember>& Pair : Members)
 	{
-		const UGridSampleGrassComponent* Member = Pair.Key.Get();
-		if (!Member || Pair.Value.Key != Key)
+		if (!Pair.Key.IsValid() || Pair.Value.Key != Key)
 		{
 			continue;
 		}
 		if (Shapes.Planes.Num() >= (int32)FGridSampleGrassChunkShapes::NoChunk)
 		{
-			UE_CLOGF(!bWarnedChunkLimit, LogGridSampleGrass, Warning, "Grass preset '%ls' has more than %u grass actors in one world, the rest grow no grass.", *Preset->GetPathName(), FGridSampleGrassChunkShapes::NoChunk);
+			UE_CLOGF(!bWarnedChunkLimit, LogGridSampleGrass, Warning, "Grass preset '%ls' has more than %u grass patches in one world, the rest grow no grass.", *Preset->GetPathName(), FGridSampleGrassChunkShapes::NoChunk);
 			bWarnedChunkLimit = true;
 			break;
 		}
-		Pair.Value.Outline.AppendTo(Shapes);
-		ExclusionSplines.Append(Member->ExclusionSplines);
+		Pair.Value.Data.Outline.AppendTo(Shapes);
+		for (const TWeakObjectPtr<USplineComponent>& WeakSpline : Pair.Value.Data.ExclusionSplines)
+		{
+			if (USplineComponent* Spline = WeakSpline.Get())
+			{
+				ExclusionSplines.Add(Spline);
+			}
+		}
 	}
 
 	if (UGridSampleGrassComponent* Field = FindField(Key))
@@ -428,6 +798,8 @@ void UGridSampleGrassFieldSubsystem::Clear()
 {
 	DestroyFieldsWhere([](const UGridSampleGrassComponent&) { return true; });
 	Fields.Reset();
+	PresetGroups.Reset();
+	SharedPresets.Reset();
 	EmptySinceSeconds.Reset();
 	WaitingForLandscape.Reset();
 	Members.Reset();

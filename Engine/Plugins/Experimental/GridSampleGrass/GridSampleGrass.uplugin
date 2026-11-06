@@ -9,12 +9,23 @@
 	"CreatedByURL": "https://epicgames.com",
 	"EnabledByDefault": false,
 	"CanContainContent": true,
+	"CanContainVerse": true,
+	"VersePath": "/UnrealEngine.com",
+	"VerseScope": "InternalAPI",
 	"Installed": false,
+	"Plugins": [
+		{ "Name": "EntityFramework", "Enabled": true }
+	],
 	"Modules": [
 		{
 			"Name": "GridSampleGrass",
 			"Type": "Runtime",
 			"LoadingPhase": "PostConfigInit"
+		},
+		{
+			"Name": "GridSampleGrassSceneGraph",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
 		}
 	]
 }

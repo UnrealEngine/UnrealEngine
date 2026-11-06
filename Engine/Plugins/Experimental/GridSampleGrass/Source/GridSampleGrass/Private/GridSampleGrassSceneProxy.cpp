@@ -1682,7 +1682,7 @@ namespace GridSampleGrassGridmap
 {
 
 // Cap the shapes per window. One tile's list can hold all of them, so this also bounds the work per cell on mobile.
-static constexpr int32 MaxCoverageShapes = 256;
+using GridSampleGrassExclusion::MaxCoverageShapes;
 using GridSampleGrassExclusion::MaxCoverageVertices;
 
 FUpdateOutputs AddUpdatePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassGridmapState& State, const FUpdateArgs& Args)
@@ -1789,8 +1789,8 @@ FUpdateOutputs AddUpdatePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassGridma
 		{
 			// Keep a quarter of the budget for exclusions, so props still clear grass in crowded areas.
 			const bool bReserveForExclusions = Args.Exclusions && !Args.Exclusions->Shapes.IsEmpty();
-			const int32 ReservedShapes = bReserveForExclusions ? MaxCoverageShapes / 4 : 0;
-			const int32 ReservedVertices = bReserveForExclusions ? MaxCoverageVertices / 4 : 0;
+			const int32 ReservedShapes = bReserveForExclusions ? GridSampleGrassExclusion::ReservedExclusionShapes : 0;
+			const int32 ReservedVertices = bReserveForExclusions ? GridSampleGrassExclusion::ReservedExclusionVertices : 0;
 			BudgetShapes -= ReservedShapes;
 			BudgetVertices -= ReservedVertices;
 			SelectShapes(Args.Chunks->Outlines, true, InclusionIndices);

@@ -11,11 +11,15 @@
 #include "Math/Box2D.h"
 #include "Math/NumericLimits.h"
 #include "Math/Vector2D.h"
+#include "Math/Transform.h"
+#include "Misc/Guid.h"
+#include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class AActor;
 class UWorld;
 class UStaticMesh;
+class UObject;
 
 namespace GridSampleGrassExclusion
 {
@@ -32,13 +36,49 @@ namespace GridSampleGrassExclusion
 		float MaxGroundGapCm = TNumericLimits<float>::Max();
 	};
 
-	/** Footprints of every actor with exclusion components in one world, kept between updates and rebuilt per actor. */
-	using FFootprintsByActor = TMap<TWeakObjectPtr<const AActor>, TArray<FFootprint>>;
+	/** Footprints of actors and other exclusion sources in one world, kept between updates. */
+	using FFootprintsBySource = TMap<TWeakObjectPtr<const UObject>, TArray<FFootprint>>;
+
+	/** Shared padding, collision and ground rules for actor and entity meshes. */
+	struct FSettings
+	{
+		float EdgeOffsetCm = 0.0f;
+		float MaxGroundGapCm = TNumericLimits<float>::Max();
+		bool bTightFootprint = true;
+
+		bool operator==(const FSettings&) const = default;
+	};
+
+	/** One mesh in world space. Missing simple collision falls back to its local bounds. */
+	struct FMeshInstance
+	{
+		FMeshInstance() = default;
+		GRIDSAMPLEGRASS_API FMeshInstance(UStaticMesh* Mesh, const FBox& Bounds, const FTransform& WorldTransform);
+
+		TWeakObjectPtr<UStaticMesh> StaticMesh;
+		FBox LocalBounds = FBox(ForceInit);
+		FTransform Transform = FTransform::Identity;
+		/** Collision edits can leave the mesh and its render bounds unchanged. */
+		FGuid CollisionGuid;
+
+		bool operator==(const FMeshInstance& Other) const
+		{
+			return StaticMesh == Other.StaticMesh && CollisionGuid == Other.CollisionGuid && LocalBounds == Other.LocalBounds && Transform.Equals(Other.Transform, UE_DOUBLE_SMALL_NUMBER);
+		}
+	};
+
+	/** Update a non-actor source on the game thread. Unchanged meshes do not rebuild coverage. */
+	GRIDSAMPLEGRASS_API void SetMeshSource(const UObject* Source, const FSettings& Settings, const TArray<FMeshInstance>& Meshes);
+	GRIDSAMPLEGRASS_API void RemoveMeshSource(const UObject* Source);
 
 	/** Coverage edge width in cells. CPU and shader checks must use the same width. */
 	inline constexpr float CoverageRangeCells = 2.0f;
 	/** Maximum vertices uploaded per coverage window. Each spline is sampled to fit it alone, and shapes past the shared budget are skipped with a once-per-field warning. */
 	inline constexpr int32 MaxCoverageVertices = 8192;
+	inline constexpr int32 MaxCoverageShapes = 256;
+	/** Leave room for exclusions when deciding whether separate presets can share coverage. */
+	inline constexpr int32 ReservedExclusionShapes = MaxCoverageShapes / 4;
+	inline constexpr int32 ReservedExclusionVertices = MaxCoverageVertices / 4;
 
 	/** GPU layout of one exclusion shape, matches FGridSampleGrassExclusionShape in GridSampleGrassGridmap.usf. */
 	struct FPackedShape
@@ -87,10 +127,10 @@ namespace GridSampleGrassExclusion
 	void RemoveExclusionOwner(const AActor* Owner);
 
 	/** Rebuild the footprints of the given actors, or of every registered exclusion when bAll is set or nothing is cached yet. */
-	const FFootprintsByActor& UpdateFootprints(const UWorld* World, bool bAll, TConstArrayView<TWeakObjectPtr<const AActor>> Actors, TSet<TWeakObjectPtr<UStaticMesh>>* InOutStaticMeshes = nullptr);
+	GRIDSAMPLEGRASS_API const FFootprintsBySource& UpdateFootprints(const UWorld* World, bool bAll, TConstArrayView<TWeakObjectPtr<const AActor>> Actors, TSet<TWeakObjectPtr<UStaticMesh>>* InOutStaticMeshes = nullptr);
 
 	/** Drop the footprints kept for a world, or for every world when World is null. The next update rebuilds them all. */
-	void ForgetWorld(const UWorld* World);
+	GRIDSAMPLEGRASS_API void ForgetWorld(const UWorld* World);
 }
 
 /** The plane a grass actor's blades stand on. Must match FGridSampleGrassChunkPlane in GridSampleGrassCommon.ush. */

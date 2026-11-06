@@ -737,8 +737,8 @@ struct FGridSampleGrassTuning
 namespace GridSampleGrassEditing
 {
 	/** Fixes invalid ring lists and triangle budgets after an edit, so the panel shows what will render. */
-	void SanitizeTuning(FGridSampleGrassTuning& Tuning);
+	GRIDSAMPLEGRASS_API void SanitizeTuning(FGridSampleGrassTuning& Tuning);
 	/** Fills the read-only Resolved* display strings inside Tuning, one per ring set entry. */
-	void RefreshResolvedSummaries(FGridSampleGrassTuning& Tuning);
+	GRIDSAMPLEGRASS_API void RefreshResolvedSummaries(FGridSampleGrassTuning& Tuning);
 }
 #endif

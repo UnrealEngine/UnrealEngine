@@ -18,6 +18,7 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
 #include "GridSampleGrassComponent.h"
+#include "CoreGlobals.h"
 #include "GridSampleGrassExclusionComponent.h"
 #include "GridSampleGrassPreset.h"
 #include "GridSampleGrassRenderer.h"
@@ -32,6 +33,8 @@
 #include "IDetailCustomization.h"
 #include "PropertyEditorModule.h"
 #include "PropertyHandle.h"
+#include "PropertyCustomizationHelpers.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "ScopedTransaction.h"
 #include "TimerManager.h"
 #include "Widgets/Input/SButton.h"
@@ -161,7 +164,7 @@ static FAutoConsoleCommand CmdGridSampleGrassListFields(
 				continue;
 			}
 			const UGridSampleGrassPreset* Preset = Component->Preset;
-			const FString Kind = Component->IsChunkField() ? FString::Printf(TEXT("preset %s, grass actors: %d"), *GetNameSafe(Preset), Component->GetChunkShapes().Planes.Num()) : Preset ? FString::Printf(TEXT("preset %s, unbounded"), *Preset->GetName()) : Component->DrawsOwnOutline() ? FString(TEXT("no preset, rotated")) : FString(TEXT("no preset"));
+			const FString Kind = Component->IsChunkField() ? FString::Printf(TEXT("shared settings %s, patches: %d"), *GetNameSafe(Preset), Component->GetChunkShapes().Planes.Num()) : Preset ? FString::Printf(TEXT("preset %s, unbounded"), *Preset->GetName()) : Component->DrawsOwnOutline() ? FString(TEXT("no preset, rotated")) : FString(TEXT("no preset"));
 			UE_LOGF(LogGridSampleGrass, Display, "  %ls  (%ls %ls, %ls, %ls%ls)", *Component->GetDebugFieldName(), World->IsPlayInEditor() ? TEXT("PIE") : World->IsGameWorld() ? TEXT("game") : TEXT("editor"), *World->GetMapName(), *Kind, Component->IsLandscapeHeightEnabled() ? TEXT("Landscape") : TEXT("plane"), Component->SceneProxy ? TEXT("") : TEXT(", draws nothing"));
 			++NumFields;
 		}
@@ -385,94 +388,331 @@ void RemoveExclusionOwner(const AActor* Owner)
 #if WITH_EDITOR
 namespace
 {
-	/** Preset buttons that grey out when they have nothing to do, which plain CallInEditor buttons can't. Also hides the settings a preset takes over. */
 	class FGridSampleGrassComponentDetails final : public IDetailCustomization
 	{
 	public:
+		explicit FGridSampleGrassComponentDetails(TFunction<GridSampleGrassEditing::FPresetTarget(UObject*)> InBindTarget) : BindTarget(MoveTemp(InBindTarget)) {}
+
+		virtual ~FGridSampleGrassComponentDetails() override
+		{
+			FEditorDelegates::PostUndoRedo.RemoveAll(this);
+		}
+
 		static TSharedRef<IDetailCustomization> MakeInstance()
 		{
-			return MakeShared<FGridSampleGrassComponentDetails>();
+			return GridSampleGrassEditing::MakePresetDetails([](UObject* Object)
+			{
+				GridSampleGrassEditing::FPresetTarget Target;
+				if (UGridSampleGrassComponent* Grass = Cast<UGridSampleGrassComponent>(Object))
+				{
+					Target.Object = Grass;
+					Target.PresetProperty = GET_MEMBER_NAME_CHECKED(UGridSampleGrassComponent, Preset);
+					Target.TuningProperty = GET_MEMBER_NAME_CHECKED(UGridSampleGrassComponent, Tuning);
+					Target.AssetName = Grass->GetOwner() ? Grass->GetOwner()->GetActorLabel() : Grass->GetName();
+					Target.HasPresetReference = [Grass]() { return Grass->Preset != nullptr; };
+					Target.GetPreset = [Grass]() { return Grass->Preset.Get(); };
+					Target.SetPreset = [Grass](UGridSampleGrassPreset* Preset) { Grass->Preset = Preset; };
+					Target.GetTuning = [Grass]() { return Grass->Tuning; };
+				}
+				return Target;
+			});
 		}
 
 		virtual void CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder) override
 		{
 			LayoutBuilder = DetailBuilder;
+			// Undo and redo can switch between local tuning and preset rows without using our controls.
+			FEditorDelegates::PostUndoRedo.RemoveAll(this);
+			FEditorDelegates::PostUndoRedo.AddSP(this, &FGridSampleGrassComponentDetails::RefreshLater);
 			CustomizeDetails(*DetailBuilder);
 		}
 
 		virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override
 		{
-			// A refresh can customize this instance again, and the buttons act once per listed component.
-			Components.Reset();
+			SelectionFrame = MAX_uint64;
+			Targets.Reset();
+			ActorPresetHandle.Reset();
+			TArray<FAssetData> OwnerAssets;
 			TArray<TWeakObjectPtr<UObject>> Objects;
 			DetailBuilder.GetObjectsBeingCustomized(Objects);
 			for (const TWeakObjectPtr<UObject>& Object : Objects)
 			{
-				// Templates have no level to put a preset next to.
-				UGridSampleGrassComponent* Component = Cast<UGridSampleGrassComponent>(Object.Get());
-				if (Component && !Component->HasAnyFlags(RF_ArchetypeObject | RF_ClassDefaultObject))
+				if (Object.IsValid() && !Object->HasAnyFlags(RF_ClassDefaultObject))
 				{
-					Components.Add(Component);
+					GridSampleGrassEditing::FPresetTarget Target = BindTarget(Object.Get());
+					if (Target.Object.IsValid())
+					{
+						OwnerAssets.Emplace(Object.Get());
+						Targets.Add(MoveTemp(Target));
+					}
 				}
 			}
-			if (Components.IsEmpty())
+			if (Targets.IsEmpty())
 			{
 				return;
 			}
-			const TSharedRef<IPropertyHandle> PresetHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UGridSampleGrassComponent, Preset));
-			// Picking or clearing a preset changes which settings show.
+			// Both source types use the native asset picker, including newly created unsaved presets.
+			TSharedRef<IPropertyHandle> PresetHandle = DetailBuilder.GetProperty(Targets[0].PresetProperty);
+			DetailBuilder.HideProperty(PresetHandle);
 			PresetHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FGridSampleGrassComponentDetails::RefreshLater));
-			// The preset decides most of the look, so it goes at the very top.
-			IDetailCategoryBuilder& PresetCategory = DetailBuilder.EditCategory(TEXT("Preset"), NSLOCTEXT("GridSampleGrass", "PresetCategory", "Preset"), ECategoryPriority::Variable);
-			PresetCategory.AddProperty(PresetHandle);
-			PresetCategory.AddCustomRow(NSLOCTEXT("GridSampleGrass", "PresetButtonsFilter", "Preset"))
+			if (Cast<UGridSampleGrassComponent>(Targets[0].Object.Get()))
+			{
+				ActorPresetHandle = PresetHandle;
+			}
+			IDetailCategoryBuilder& Category = DetailBuilder.EditCategory(TEXT("Preset"), NSLOCTEXT("GridSampleGrass", "PresetCategory", "Preset"), ECategoryPriority::Variable);
+			Category.AddCustomRow(NSLOCTEXT("GridSampleGrass", "PresetFilter", "Preset"))
+			.PropertyHandleList({PresetHandle})
+			.NameContent()[SNew(STextBlock).Text(NSLOCTEXT("GridSampleGrass", "PresetLabel", "Preset")).Font(IDetailLayoutBuilder::GetDetailFont())]
+			.ValueContent().MinDesiredWidth(250.0f)
+			[
+				SNew(SObjectPropertyEntryBox)
+				.AllowedClass(UGridSampleGrassPreset::StaticClass())
+				.OwnerAssetDataArray(OwnerAssets)
+				.ObjectPath(this, &FGridSampleGrassComponentDetails::GetPresetPath)
+				.OnObjectChanged(this, &FGridSampleGrassComponentDetails::OnPresetChanged)
+				.CustomContentSlot()
+				[
+					SNew(STextBlock)
+					.Text(this, &FGridSampleGrassComponentDetails::GetPresetStatus)
+					.Visibility(this, &FGridSampleGrassComponentDetails::GetPresetStatusVisibility)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+				]
+			];
+			Category.AddCustomRow(NSLOCTEXT("GridSampleGrass", "PresetButtonsFilter", "Preset"))
 			.WholeRowContent()
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 2.0f, 4.0f, 2.0f)
-				[
-					MakeButton(NSLOCTEXT("GridSampleGrass", "CreatePreset", "Create Preset"), NSLOCTEXT("GridSampleGrass", "CreatePresetTip", "Makes a preset asset from these settings next to the level and switches this grass to it."), false, &UGridSampleGrassComponent::CreatePreset)
-				]
+				[MakeButton(NSLOCTEXT("GridSampleGrass", "CreatePreset", "Create Preset"), NSLOCTEXT("GridSampleGrass", "CreatePresetTip", "Creates a preset from this grass's local settings and switches to it."), EAction::Create)]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 2.0f, 4.0f, 2.0f)
-				[
-					MakeButton(NSLOCTEXT("GridSampleGrass", "EditPreset", "Edit Preset"), NSLOCTEXT("GridSampleGrass", "EditPresetTip", "Opens the preset asset. Its settings apply to every grass actor using it."), true, &UGridSampleGrassComponent::EditPreset)
-				]
+				[MakeButton(NSLOCTEXT("GridSampleGrass", "EditPreset", "Edit Preset"), NSLOCTEXT("GridSampleGrass", "EditPresetTip", "Opens the preset shared by the actors and entities using it."), EAction::Edit)]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 2.0f, 4.0f, 2.0f)
-				[
-					MakeButton(NSLOCTEXT("GridSampleGrass", "MakePresetUnique", "Make Preset Unique"), NSLOCTEXT("GridSampleGrass", "MakePresetUniqueTip", "Copies the preset to a new asset for this grass alone, so its settings can change without touching other actors."), true, &UGridSampleGrassComponent::MakePresetUnique)
-				]
+				[MakeButton(NSLOCTEXT("GridSampleGrass", "MakePresetUnique", "Make Preset Unique"), NSLOCTEXT("GridSampleGrass", "MakePresetUniqueTip", "Copies the selected preset so this grass can be tuned independently."), EAction::Copy)]
 			];
-			if (Components.ContainsByPredicate([](const TWeakObjectPtr<UGridSampleGrassComponent>& Component) { return !Component.IsValid() || !Component->Preset; }))
+			Category.AddCustomRow(NSLOCTEXT("GridSampleGrass", "SettingsSource", "Settings Source"))
+			.WholeRowContent()
+			[
+				SNew(STextBlock).Text(this, &FGridSampleGrassComponentDetails::GetSettingsSource).AutoWrapText(true).Font(IDetailLayoutBuilder::GetDetailFont())
+			];
+			if (GetSelection().bHasLocalTuning)
 			{
 				return;
 			}
-			// The preset owns these settings, so only its summary shows here.
-			HideWithInnerProperties(DetailBuilder, DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UGridSampleGrassComponent, Tuning)));
-			const FText SummaryLabel = NSLOCTEXT("GridSampleGrass", "ResolvedBladeSummary", "Resolved Blade Summary");
-			PresetCategory.AddCustomRow(SummaryLabel)
-			.NameContent()
-			[
-				SNew(STextBlock).Text(SummaryLabel).ToolTipText(NSLOCTEXT("GridSampleGrass", "ResolvedBladeSummaryTip", "The preset's final blade height range once the per-clump size and height variation multiply the authored heights. Read-only.")).Font(IDetailLayoutBuilder::GetDetailFont())
-			]
-			.ValueContent()
-			[
-				SNew(STextBlock).Text_Raw(this, &FGridSampleGrassComponentDetails::GetPresetBladeSummary).Font(IDetailLayoutBuilder::GetDetailFont())
-			];
+			HideWithInnerProperties(DetailBuilder, DetailBuilder.GetProperty(Targets[0].TuningProperty));
+			const FText Summary = NSLOCTEXT("GridSampleGrass", "ResolvedBladeSummary", "Resolved Blade Summary");
+			Category.AddCustomRow(Summary)
+			.NameContent()[SNew(STextBlock).Text(Summary).Font(IDetailLayoutBuilder::GetDetailFont())]
+			.ValueContent()[SNew(STextBlock).Text(this, &FGridSampleGrassComponentDetails::GetPresetSummary).Font(IDetailLayoutBuilder::GetDetailFont())];
 		}
 
 	private:
-		using FAction = void (UGridSampleGrassComponent::*)();
+		enum class EAction { Create, Edit, Copy };
 
-		TSharedRef<SWidget> MakeButton(const FText& Label, const FText& ToolTip, bool bNeedsPreset, FAction Action)
+		struct FSelection
 		{
-			return SNew(SButton)
-				.Text(Label)
-				.ToolTipText(ToolTip)
-				.IsEnabled_Raw(this, &FGridSampleGrassComponentDetails::HasTarget, bNeedsPreset)
-				.OnClicked_Raw(this, &FGridSampleGrassComponentDetails::Run, Label, bNeedsPreset, Action);
+			TWeakObjectPtr<UGridSampleGrassPreset> CommonPreset;
+			bool bMixed = false;
+			bool bHasLocalTuning = false;
+			bool bHasPreset = false;
+			bool bHasUnavailablePreset = false;
+			bool bCanCreate = false;
+			bool bCanCopy = false;
+			bool bHasUnsavableLocalTuning = false;
+			bool bHasUnsavablePreset = false;
+		};
+
+		const FSelection& GetSelection() const
+		{
+			if (SelectionFrame != GFrameCounter)
+			{
+				SelectionFrame = GFrameCounter;
+				Selection = FSelection();
+				bool bFirst = true;
+				bool bFirstHasReference = false;
+				for (const GridSampleGrassEditing::FPresetTarget& Target : Targets)
+				{
+					if (!Target.Object.IsValid())
+					{
+						continue;
+					}
+					UGridSampleGrassPreset* Preset = Target.GetPreset();
+					const bool bHasReference = Target.HasPresetReference();
+					if (bFirst)
+					{
+						Selection.CommonPreset = Preset;
+						bFirstHasReference = bHasReference;
+						bFirst = false;
+					}
+					else
+					{
+						Selection.bMixed |= Selection.CommonPreset != Preset || bFirstHasReference != bHasReference;
+					}
+					const bool bCanSave = !GridSampleGrassEditing::GetPresetFolder(*Target.Object).IsEmpty();
+					Selection.bHasLocalTuning |= !bHasReference;
+					Selection.bHasUnavailablePreset |= bHasReference && !Preset;
+					Selection.bHasPreset |= Preset != nullptr;
+					Selection.bCanCreate |= !bHasReference && bCanSave;
+					Selection.bCanCopy |= Preset && bCanSave;
+					Selection.bHasUnsavableLocalTuning |= !bHasReference && !bCanSave;
+					Selection.bHasUnsavablePreset |= Preset && !bCanSave;
+				}
+				if (Selection.bMixed)
+				{
+					Selection.CommonPreset.Reset();
+				}
+			}
+			return Selection;
 		}
 
-		/** Inner properties pushed out to their own rows stay visible when only their struct is hidden. */
+		FString GetPresetPath() const
+		{
+			const UGridSampleGrassPreset* Preset = GetSelection().CommonPreset.Get();
+			return Preset ? Preset->GetPathName() : FString();
+		}
+
+		FText GetSettingsSource() const
+		{
+			const FSelection& Current = GetSelection();
+			if (Current.bHasUnavailablePreset)
+			{
+				return NSLOCTEXT("GridSampleGrass", "UnavailableSettingsSource", "One or more assigned presets are unavailable. These patches do not use local settings. Clear or replace their preset reference to choose different settings.");
+			}
+			if (Current.bMixed)
+			{
+				return NSLOCTEXT("GridSampleGrass", "MixedSettingsSource", "The selection uses different settings sources. Compatible patches with matching settings share a field, including copies of the same preset.");
+			}
+			if (Current.bHasLocalTuning)
+			{
+				return NSLOCTEXT("GridSampleGrass", "LocalSettingsSource", "Local settings belong to this patch. Create or assign a preset to edit settings together. Entity patches with matching local settings can also share a field.");
+			}
+			return NSLOCTEXT("GridSampleGrass", "SharedSettingsSource", "Editing this preset changes every patch using this asset. Matching presets can share a rendering field, while different ground modes and stacked surfaces need separate fields.");
+		}
+
+		FText GetPresetSummary() const
+		{
+			const UGridSampleGrassPreset* Preset = GetSelection().CommonPreset.Get();
+			return Preset ? FText::FromString(Preset->Tuning.ResolvedBladeSummary) : GetPresetStatus();
+		}
+
+		FText GetPresetStatus() const
+		{
+			return GetSelection().bMixed ? NSLOCTEXT("GridSampleGrass", "MultipleValues", "Multiple Values") : NSLOCTEXT("GridSampleGrass", "UnavailablePreset", "Preset unavailable");
+		}
+
+		EVisibility GetPresetStatusVisibility() const
+		{
+			const FSelection& Current = GetSelection();
+			return Current.bMixed || Current.bHasUnavailablePreset ? EVisibility::Visible : EVisibility::Collapsed;
+		}
+
+		void OnPresetChanged(const FAssetData& Asset)
+		{
+			UGridSampleGrassPreset* Preset = Cast<UGridSampleGrassPreset>(Asset.GetAsset());
+			if (Asset.IsValid() && !Preset)
+			{
+				return;
+			}
+			const FScopedTransaction Transaction(NSLOCTEXT("GridSampleGrass", "SetPreset", "Set grass preset"));
+			TMap<UObject*, UGridSampleGrassPreset*> Changes;
+			for (const GridSampleGrassEditing::FPresetTarget& Target : Targets)
+			{
+				if (UObject* Object = Target.Object.Get())
+				{
+					Changes.Add(Object, Preset);
+				}
+			}
+			AssignPresets(Changes);
+			RefreshLater();
+		}
+
+		void AssignPresets(const TMap<UObject*, UGridSampleGrassPreset*>& Changes)
+		{
+			if (Changes.IsEmpty())
+			{
+				return;
+			}
+			if (ActorPresetHandle.IsValid() && ActorPresetHandle->IsValidHandle())
+			{
+				TArray<UObject*> Objects;
+				TArray<FString> Values;
+				ActorPresetHandle->GetOuterObjects(Objects);
+				if (ActorPresetHandle->GetPerObjectValues(Values) == FPropertyAccess::Success && Values.Num() == Objects.Num())
+				{
+					for (int32 Index = 0; Index < Objects.Num(); ++Index)
+					{
+						if (UGridSampleGrassPreset* const* Preset = Changes.Find(Objects[Index]))
+						{
+							Values[Index] = *Preset ? (*Preset)->GetPathName() : TEXT("None");
+						}
+					}
+					// PropertyEditor propagates template edits and writes every value before reconstructing actors.
+					ActorPresetHandle->SetPerObjectValues(Values);
+				}
+				return;
+			}
+			for (const GridSampleGrassEditing::FPresetTarget& Target : Targets)
+			{
+				if (UObject* Object = Target.Object.Get())
+				{
+					if (UGridSampleGrassPreset* const* Preset = Changes.Find(Object))
+					{
+						GridSampleGrassEditing::EditProperty(*Object, Target.PresetProperty, [&Target, Preset]() { Target.SetPreset(*Preset); });
+					}
+				}
+			}
+		}
+
+		TSharedRef<SWidget> MakeButton(const FText& Label, const FText& ToolTip, EAction Action)
+		{
+			return SNew(SButton).Text(Label)
+				.ToolTipText(this, &FGridSampleGrassComponentDetails::GetActionToolTip, ToolTip, Action)
+				.IsEnabled(this, &FGridSampleGrassComponentDetails::HasTarget, Action)
+				.OnClicked(this, &FGridSampleGrassComponentDetails::OnAction, Label, Action);
+		}
+
+		FText GetActionToolTip(FText ToolTip, EAction Action) const
+		{
+			const FSelection& Current = GetSelection();
+			if ((Action == EAction::Create && Current.bHasLocalTuning && !Current.bCanCreate) || (Action == EAction::Copy && Current.bHasPreset && !Current.bCanCopy))
+			{
+				ToolTip = NSLOCTEXT("GridSampleGrass", "PresetNeedsPackage", "Save the owning level or asset outside a temporary or play session before creating a preset.");
+			}
+			else if ((Action == EAction::Create && Current.bHasUnsavableLocalTuning) || (Action == EAction::Copy && Current.bHasUnsavablePreset))
+			{
+				ToolTip = FText::Format(NSLOCTEXT("GridSampleGrass", "PresetPartialSelection", "{0}\nUnsaved or temporary targets in this selection will be skipped."), ToolTip);
+			}
+			return Current.bHasUnavailablePreset ? FText::Format(NSLOCTEXT("GridSampleGrass", "PresetUnavailableSelection", "{0}\nUnavailable preset references are left unchanged. Clear or replace them using the picker."), ToolTip) : ToolTip;
+		}
+
+		FReply OnAction(FText Label, EAction Action)
+		{
+			const FScopedTransaction Transaction(Label);
+			TMap<UObject*, UGridSampleGrassPreset*> Changes;
+			for (const GridSampleGrassEditing::FPresetTarget& Target : Targets)
+			{
+				if (!Target.Object.IsValid())
+				{
+					continue;
+				}
+				UGridSampleGrassPreset* SelectedPreset = Target.GetPreset();
+				if (Action == EAction::Create ? Target.HasPresetReference() : SelectedPreset == nullptr)
+				{
+					continue;
+				}
+				if (Action == EAction::Edit)
+				{
+					GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(SelectedPreset);
+				}
+				else if (UGridSampleGrassPreset* Preset = GridSampleGrassEditing::CreatePresetAsset(*Target.Object, Target.AssetName, Action == EAction::Create ? Target.GetTuning() : SelectedPreset->Tuning))
+				{
+					Changes.Add(Target.Object.Get(), Preset);
+				}
+			}
+			AssignPresets(Changes);
+			RefreshLater();
+			return FReply::Handled();
+		}
+
 		static void HideWithInnerProperties(IDetailLayoutBuilder& DetailBuilder, const TSharedRef<IPropertyHandle>& Handle)
 		{
 			DetailBuilder.HideProperty(Handle);
@@ -489,24 +729,15 @@ namespace
 			}
 		}
 
-		FText GetPresetBladeSummary() const
+		bool HasTarget(EAction Action) const
 		{
-			const UGridSampleGrassPreset* Shown = nullptr;
-			for (const TWeakObjectPtr<UGridSampleGrassComponent>& Component : Components)
-			{
-				const UGridSampleGrassPreset* ComponentPreset = Component.IsValid() ? Component->Preset.Get() : nullptr;
-				if (Shown && ComponentPreset != Shown)
-				{
-					return NSLOCTEXT("GridSampleGrass", "MultipleValues", "Multiple Values");
-				}
-				Shown = ComponentPreset;
-			}
-			return Shown ? FText::FromString(Shown->Tuning.ResolvedBladeSummary) : FText::GetEmpty();
+			const FSelection& Current = GetSelection();
+			return Action == EAction::Create ? Current.bCanCreate : Action == EAction::Copy ? Current.bCanCopy : Current.bHasPreset;
 		}
 
-		/** Rebuilds the panel next tick. Doing it inside a click or edit callback would delete the widget that is running. */
 		void RefreshLater()
 		{
+			SelectionFrame = MAX_uint64;
 			if (GEditor)
 			{
 				GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateLambda([WeakBuilder = LayoutBuilder]()
@@ -519,33 +750,18 @@ namespace
 			}
 		}
 
-		/** Create Preset needs a component without a preset, the other buttons one with a preset. */
-		bool HasTarget(bool bNeedsPreset) const
-		{
-			return Components.ContainsByPredicate([bNeedsPreset](const TWeakObjectPtr<UGridSampleGrassComponent>& Component) { return Component.IsValid() && (Component->Preset != nullptr) == bNeedsPreset; });
-		}
-
-		FReply Run(FText Label, bool bNeedsPreset, FAction Action)
-		{
-			const FScopedTransaction Transaction(Label);
-			for (const TWeakObjectPtr<UGridSampleGrassComponent>& Component : Components)
-			{
-				if (Component.IsValid() && (Component->Preset != nullptr) == bNeedsPreset)
-				{
-					(Component.Get()->*Action)();
-				}
-			}
-			// Create Preset sets a preset from code, so the panel has to swap to the preset view itself.
-			if (!bNeedsPreset)
-			{
-				RefreshLater();
-			}
-			return FReply::Handled();
-		}
-
-		TArray<TWeakObjectPtr<UGridSampleGrassComponent>> Components;
+		mutable uint64 SelectionFrame = MAX_uint64;
+		mutable FSelection Selection;
+		TFunction<GridSampleGrassEditing::FPresetTarget(UObject*)> BindTarget;
+		TArray<GridSampleGrassEditing::FPresetTarget> Targets;
 		TWeakPtr<IDetailLayoutBuilder> LayoutBuilder;
+		TSharedPtr<IPropertyHandle> ActorPresetHandle;
 	};
+}
+
+TSharedRef<IDetailCustomization> GridSampleGrassEditing::MakePresetDetails(TFunction<FPresetTarget(UObject*)> BindTarget)
+{
+	return MakeShared<FGridSampleGrassComponentDetails>(MoveTemp(BindTarget));
 }
 #endif
 
@@ -918,9 +1134,9 @@ private:
 				continue;
 			}
 #if WITH_EDITOR
-			const GridSampleGrassExclusion::FFootprintsByActor& Footprints = GridSampleGrassExclusion::UpdateFootprints(World, FullWorlds.Contains(World), ChangedActors, &ExclusionMeshesByWorld.FindOrAdd(World));
+			const GridSampleGrassExclusion::FFootprintsBySource& Footprints = GridSampleGrassExclusion::UpdateFootprints(World, FullWorlds.Contains(World), ChangedActors, &ExclusionMeshesByWorld.FindOrAdd(World));
 #else
-			const GridSampleGrassExclusion::FFootprintsByActor& Footprints = GridSampleGrassExclusion::UpdateFootprints(World, FullWorlds.Contains(World), ChangedActors);
+			const GridSampleGrassExclusion::FFootprintsBySource& Footprints = GridSampleGrassExclusion::UpdateFootprints(World, FullWorlds.Contains(World), ChangedActors);
 #endif
 			for (UGridSampleGrassComponent* Component : *Fields)
 			{

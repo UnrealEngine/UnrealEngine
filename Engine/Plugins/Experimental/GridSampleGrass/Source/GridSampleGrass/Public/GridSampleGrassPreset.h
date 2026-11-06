@@ -9,11 +9,25 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "Templates/Function.h"
 #include "UObject/WeakObjectPtrTemplates.h"
+#include "UObject/UnrealType.h"
 #include "GridSampleGrassPreset.generated.h"
 
 class UGridSampleGrassComponent;
+class USplineComponent;
 
-/** Grass settings shared by grass actors. Actors with the same preset draw as one field, so extra actors cost almost nothing. */
+/** Why a grass patch grows nothing. Shared by actor and entity authoring. */
+enum class EGridSampleGrassMemberIssue : uint8
+{
+	None,
+	NoGrassTypes,
+	TooSteep,
+	TooSmall,
+	SelfIntersecting,
+	NoLandscape,
+	PresetUnavailable,
+};
+
+/** Shared grass settings. Compatible actor and entity patches draw as one field. */
 UCLASS(MinimalAPI, BlueprintType)
 class UGridSampleGrassPreset : public UDataAsset
 {
@@ -34,12 +48,43 @@ public:
 #endif
 };
 
-/** A grass actor's world-space outline, cached so moving one actor doesn't rebuild the others. */
+#if WITH_EDITOR
+class IDetailCustomization;
+
+namespace GridSampleGrassEditing
+{
+	GRIDSAMPLEGRASS_API FText GetMemberIssueText(EGridSampleGrassMemberIssue Issue);
+
+	struct FPresetTarget
+	{
+		TWeakObjectPtr<UObject> Object;
+		FName PresetProperty;
+		FName TuningProperty;
+		FString AssetName;
+		// An assigned reference can exist before its asset is available.
+		TFunction<bool()> HasPresetReference;
+		TFunction<UGridSampleGrassPreset*()> GetPreset;
+		TFunction<void(UGridSampleGrassPreset*)> SetPreset;
+		TFunction<FGridSampleGrassTuning()> GetTuning;
+	};
+
+	GRIDSAMPLEGRASS_API TSharedRef<IDetailCustomization> MakePresetDetails(TFunction<FPresetTarget(UObject*)> BindTarget);
+	GRIDSAMPLEGRASS_API FString GetPresetFolder(const UObject& Source);
+	GRIDSAMPLEGRASS_API UGridSampleGrassPreset* CreatePresetAsset(const UObject& Source, const FString& Label, const FGridSampleGrassTuning& Tuning);
+	/** Notify actor and entity editors when a custom control changes an authored property. */
+	GRIDSAMPLEGRASS_API void EditProperty(UObject& Object, FName PropertyName, TFunctionRef<void()> Apply, EPropertyChangeType::Type ChangeType = EPropertyChangeType::ValueSet);
+}
+#endif
+
+/** A grass patch in world space, shared by actor and entity members. */
 struct FGridSampleGrassMemberOutline
 {
 	TArray<FVector2f> PolygonCm;
 	FGridSampleGrassChunkPlane Plane;
 	FBox BoundsCm = FBox(ForceInit);
+
+	/** Validate and project a local outline onto the grass plane. Dimensions are in cm. */
+	GRIDSAMPLEGRASS_API EGridSampleGrassMemberIssue Build(const FTransform& Frame, const FVector2D& HalfExtentCm, TArray<FVector2D> LocalOutlineCm);
 
 	void AppendTo(FGridSampleGrassChunkShapes& Shapes) const
 	{
@@ -49,22 +94,36 @@ struct FGridSampleGrassMemberOutline
 	}
 };
 
-/** Keeps one hidden grass field per preset, ground and layer, built from the outlines of the grass actors using it. */
-UCLASS()
+/** Authored inputs for one patch, independent of the object that supplies them. */
+struct FGridSampleGrassMemberData
+{
+	TWeakObjectPtr<UGridSampleGrassPreset> Preset;
+	FGridSampleGrassMemberOutline Outline;
+	TArray<TWeakObjectPtr<USplineComponent>> ExclusionSplines;
+	EGridSampleGrassMemberIssue Issue = EGridSampleGrassMemberIssue::None;
+	bool bEnabled = false;
+	bool bLandscape = false;
+};
+
+DECLARE_DELEGATE_OneParam(FGridSampleGrassGatherMember, FGridSampleGrassMemberData&);
+DECLARE_DELEGATE_OneParam(FGridSampleGrassReportIssue, EGridSampleGrassMemberIssue);
+
+/** Keeps one hidden grass field per matching settings, ground and layer, shared by all patch sources. */
+UCLASS(MinimalAPI)
 class UGridSampleGrassFieldSubsystem : public UTickableWorldSubsystem
 {
 	GENERATED_BODY()
 
 public:
-	/** Grass components with a preset join its field. */
-	void AddMember(UGridSampleGrassComponent* Member);
-	void RemoveMember(UGridSampleGrassComponent* Member);
-	/** Rebuilds this actor's outline next tick, so moving or streaming many actors costs one update. */
-	void MarkMemberDirty(UGridSampleGrassComponent* Member);
-	/** The field this actor's grass is drawn in, or null. Runs pending updates first, so it works right after the actor registers. */
-	UGridSampleGrassComponent* FindMemberField(const UGridSampleGrassComponent& Member);
+	/** Source identifies a patch and owns its data. Delegates must use weak object bindings. */
+	GRIDSAMPLEGRASS_API void AddMember(UObject* Source, FGridSampleGrassGatherMember Gather, FGridSampleGrassReportIssue ReportIssue = {});
+	GRIDSAMPLEGRASS_API void RemoveMember(UObject* Source);
+	/** Gather changed patches next tick, so moving or streaming many patches costs one update. */
+	GRIDSAMPLEGRASS_API void MarkMemberDirty(UObject* Source);
+	/** Runs pending updates first, so material access works as soon as a patch registers. */
+	GRIDSAMPLEGRASS_API UGridSampleGrassComponent* FindMemberField(const UObject& Source);
 	/** Rebuilds the fields of an edited preset in every world. */
-	static void NotifyPresetChanged(UGridSampleGrassPreset* Preset);
+	GRIDSAMPLEGRASS_API static void NotifyPresetChanged(UGridSampleGrassPreset* Preset);
 
 	//~ Begin UWorldSubsystem Interface
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
@@ -83,12 +142,12 @@ protected:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 
 private:
-	/** Preset, ground and layer. Grass actors on the Landscape get their own field since they take heights from the terrain. */
+	/** Immutable settings, ground and layer. Landscape patches follow terrain in a separate field. */
 	struct FFieldKey
 	{
 		TWeakObjectPtr<UGridSampleGrassPreset> Preset;
 		bool bLandscape = false;
-		/** A field only grows grass on its top outline, so an actor stacked over another moves up into a field of its own. */
+		/** Separate fields for stacked surfaces and for preset groups that cannot share the coverage budget. */
 		int32 Layer = 0;
 
 		bool operator==(const FFieldKey&) const = default;
@@ -102,12 +161,16 @@ private:
 	{
 		/** The field this outline feeds, unset when it grows nothing. */
 		FFieldKey Key;
-		FGridSampleGrassMemberOutline Outline;
+		FGridSampleGrassMemberData Data;
+		uint64 Registration = 0;
+		FGridSampleGrassGatherMember Gather;
+		FGridSampleGrassReportIssue ReportIssue;
 	};
 
+	UGridSampleGrassPreset* FindOrAddSharedPreset(UGridSampleGrassPreset& Source);
 	void UpdateFields();
-	/** Puts each actor of a preset on the lowest layer with nothing stacked under it. */
-	void AssignLayers(const UGridSampleGrassPreset& Preset);
+	/** Shares compatible patches without adding coverage overflow or hiding stacked surfaces. */
+	void AssignLayers(const UGridSampleGrassPreset& Preset, bool bLandscape);
 	void RebuildField(const FFieldKey& Key, double NowSeconds);
 	UGridSampleGrassComponent* FindField(const FFieldKey& Key) const;
 	void DestroyFieldsWhere(TFunctionRef<bool(const UGridSampleGrassComponent&)> Predicate);
@@ -116,17 +179,22 @@ private:
 	/** Fields belong to no level, so remove them here before the world tears down. */
 	void OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
 
-	TMap<TWeakObjectPtr<UGridSampleGrassComponent>, FMember> Members;
-	TSet<TWeakObjectPtr<UGridSampleGrassComponent>> DirtyMembers;
+	uint64 NextRegistration = 0;
+	TMap<TWeakObjectPtr<UObject>, FMember> Members;
+	TSet<TWeakObjectPtr<UObject>> DirtyMembers;
 	TSet<FFieldKey> DirtyFields;
+	// Source assets stay independent, while fields read immutable copies of their matching settings.
+	TMap<TWeakObjectPtr<UGridSampleGrassPreset>, TWeakObjectPtr<UGridSampleGrassPreset>> PresetGroups;
+	UPROPERTY(Transient)
+	TMap<TObjectPtr<UGridSampleGrassPreset>, uint32> SharedPresets;
 	/** Empty fields stay around a while, so streaming back and forth doesn't recapture the atlas. */
 	TMap<TWeakObjectPtr<UGridSampleGrassComponent>, double> EmptySinceSeconds;
 	/** Actors flagged for a missing Landscape, rechecked once one loads so the warning clears. */
-	TSet<TWeakObjectPtr<UGridSampleGrassComponent>> WaitingForLandscape;
+	TSet<TWeakObjectPtr<UObject>> WaitingForLandscape;
 	/** A level that never gets a Landscape would otherwise be searched every frame. */
 	double NextLandscapeCheckSeconds = 0.0;
 
-	/** Keeps the fields alive since nothing else owns them. A field is found by its Preset, Enable Heightmap and the layer stored here. */
+	/** Owns the fields. Their preset is an immutable settings copy, and the value records their stacking layer. */
 	UPROPERTY(Transient)
 	TMap<TObjectPtr<UGridSampleGrassComponent>, int32> Fields;
 
