@@ -7,6 +7,12 @@
 #include "WebGPUDebugDump.h"
 #include "HAL/IConsoleManager.h"
 #include "Hash/CityHash.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+
+#if PLATFORM_WASM
+#include <emscripten/em_asm.h>
+#endif
 
 namespace UE::WebGPU
 {
@@ -17,7 +23,9 @@ namespace UE::WebGPU
 			TEXT("1: draw sequences of a render pass that repeat from frame to frame are recorded once into render bundles and")
 			TEXT(" replayed with executeBundles (the implementation validates a bundle once instead of every command). Needs stable")
 			TEXT(" uniform offsets to repeat (r.WebGPU.StableUniformSlots). Read at each render pass's begin. 0: off. -1 (default): on")
-			TEXT(" for the mobile feature level (forward and deferred), off on the desktop tier, where it measured no gain yet"),
+			TEXT(" for the mobile feature level (forward and deferred), off on the desktop tier, where it measured no gain yet, and")
+			TEXT(" off on WebKit (Safari and every iOS browser), where bundles corrupt the frame. -WebGPURenderBundles=0|1 on the")
+			TEXT(" command line wins over this"),
 			ECVF_Default);
 
 		TAutoConsoleVariable<int32> CVarRenderBundleMinDraws(
@@ -579,10 +587,57 @@ namespace UE::WebGPU
 		}
 	}
 
+	namespace
+	{
+		/**
+		 * WebKit: the user agent has AppleWebKit but neither Chrome/ nor Chromium/ (Chromium browsers keep AppleWebKit in
+		 * theirs), which is Safari and every iOS browser. Read once from the navigator; the engine runs on a Worker, whose
+		 * WorkerNavigator has userAgent too (as in WebGPUDevice.cpp)
+		 */
+		bool IsWebKit()
+		{
+#if PLATFORM_WASM
+			static const bool bWebKit = EM_ASM_INT({
+				var Agent = (typeof navigator !== "undefined" && navigator.userAgent) ? navigator.userAgent : "";
+				return (Agent.indexOf("AppleWebKit") >= 0 && Agent.indexOf("Chrome/") < 0 && Agent.indexOf("Chromium/") < 0) ? 1 : 0;
+			}) != 0;
+			return bWebKit;
+#else
+			return false;
+#endif
+		}
+
+		/** -WebGPURenderBundles=0|1 (honoured in Shipping too), which wins over r.WebGPU.RenderBundles; -1 when not given */
+		int32 RenderBundlesCommandLine()
+		{
+			static const int32 Override = []()
+			{
+				int32 Value = 0;
+				return FParse::Value(FCommandLine::Get(), TEXT("WebGPURenderBundles="), Value) ? (Value != 0 ? 1 : 0) : -1;
+			}();
+			return Override;
+		}
+	}
+
 	bool RenderBundlesEnabled()
 	{
 		const int32 Value = CVarRenderBundles.GetValueOnAnyThread();
-		return Value > 0 || (Value < 0 && GMaxRHIFeatureLevel < ERHIFeatureLevel::SM5);
+		const int32 CommandLine = RenderBundlesCommandLine();
+		const bool bWebKit = IsWebKit();
+		// The default (-1) is off on WebKit: there render bundles still corrupt the frame (black floor, black geometry,
+		// missing shadows) even with vertex-only pipelines given an empty fragment stage, while r.WebGPU.RenderBundles=0
+		// renders correctly (UE-411296). Chromium keeps them (+11% on mobile forward)
+		const bool bEnabled = CommandLine >= 0
+			? CommandLine > 0
+			: Value > 0 || (Value < 0 && GMaxRHIFeatureLevel < ERHIFeatureLevel::SM5 && !bWebKit);
+		static const bool bLogged = [&]()
+		{
+			UE_LOGF(LogWebGPU, Display, "WebGPU render bundles: %ls (r.WebGPU.RenderBundles %d, -WebGPURenderBundles %d, WebKit %ls)",
+				bEnabled ? TEXT("on") : TEXT("off"), Value, CommandLine, bWebKit ? TEXT("yes") : TEXT("no"));
+			return true;
+		}();
+		(void)bLogged;
+		return bEnabled;
 	}
 
 	void BundlePassBegan(bool bEligible, bool bDepthReadOnly, bool bStencilReadOnly, const FString& PassName)
