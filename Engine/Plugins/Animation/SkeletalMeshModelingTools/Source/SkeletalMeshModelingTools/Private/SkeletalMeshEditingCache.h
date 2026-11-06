@@ -279,6 +279,10 @@ protected:
 
 	void RebuildPreviewMesh();
 
+	// Builds IsolationSubmesh from IsolatedTrianglesFromFullMesh and the current editing mesh. The submesh keeps a
+	// pointer to the editing mesh and a copy of its data, so it has to be rebuilt whenever that mesh changes.
+	void RebuildIsolationSubmesh();
+
 	// Pure computation: given an operation and current selection, computes the new isolation
 	// triangle set (in full mesh space)
 	enum class EIsolationOperation

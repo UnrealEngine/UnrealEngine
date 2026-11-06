@@ -282,6 +282,11 @@ EMeshLODIdentifier USkeletalMeshBackedDynamicMeshComponent::Init(USkeletalMesh* 
 	Converter.bVIDsFromNonManifoldMeshDescriptionAttr = true;
 	Converter.Convert(MeshDescription, LODMesh, bWantTangents);
 
+	if (!MeshObjectChangedHandleForCaches.IsValid())
+	{
+		MeshObjectChangedHandleForCaches = GetDynamicMesh()->OnMeshChanged().AddUObject(this, &USkeletalMeshBackedDynamicMeshComponent::HandleMeshObjectChanged);
+	}
+
 	SetMesh(MoveTemp(LODMesh));
 
 	ApplySkinnedVertexColorParity(*this, *InSkeletalMesh);
@@ -607,10 +612,6 @@ bool USkeletalMeshBackedDynamicMeshComponent::HandleGeometryUpdate(
 	{
 		Trackers.MorphTargetChangeTracker.HandleEditMorphTarget(EditingMorphTargetName);
 	}
-	else
-	{
-		MarkBaseGeometryDirtyDirect();
-	}
 	
 	MarkDirtyDirect();
 	return true;
@@ -634,7 +635,8 @@ FName USkeletalMeshBackedDynamicMeshComponent::AddMorphTarget(FName InName)
 {
 	FChangeScope ChangeScope(this);
 	FName Result = NAME_None;
-	EditMesh([&](FDynamicMesh3& Mesh) { Result = AddMorphTargetDirect(Mesh, InName); });
+	EditMesh([&](FDynamicMesh3& Mesh) { Result = AddMorphTargetDirect(Mesh, InName); },
+		EDynamicMeshComponentRenderUpdateMode::FullUpdate, EDynamicMeshChangeType::AttributeEdit);
 	MarkDirtyDirect();
 	return Result;
 }
@@ -667,7 +669,7 @@ TArray<FName> USkeletalMeshBackedDynamicMeshComponent::AddMorphTargetsIfMissing(
 		{
 			Created.Add(AddMorphTargetDirect(Mesh, Name));
 		}
-	});
+	}, EDynamicMeshComponentRenderUpdateMode::FullUpdate, EDynamicMeshChangeType::AttributeEdit);
 	MarkDirtyDirect();
 
 	return Created;
@@ -722,7 +724,8 @@ FName USkeletalMeshBackedDynamicMeshComponent::RenameMorphTarget(FName InOldName
 {
 	FChangeScope ChangeScope(this);
 	FName Result = NAME_None;
-	EditMesh([&](FDynamicMesh3& Mesh) { Result = RenameMorphTargetDirect(Mesh, InOldName, InNewName); });
+	EditMesh([&](FDynamicMesh3& Mesh) { Result = RenameMorphTargetDirect(Mesh, InOldName, InNewName); },
+		EDynamicMeshComponentRenderUpdateMode::FullUpdate, EDynamicMeshChangeType::AttributeEdit);
 	// No-op or failed renames leave the mesh untouched; don't bump ChangeCount, which would trigger a full preview rebuild.
 	if (!Result.IsNone() && Result != InOldName)
 	{
@@ -763,7 +766,8 @@ void USkeletalMeshBackedDynamicMeshComponent::RemoveMorphTargetsDirect(FDynamicM
 void USkeletalMeshBackedDynamicMeshComponent::RemoveMorphTargets(const TArray<FName>& InNames)
 {
 	FChangeScope ChangeScope(this);
-	EditMesh([&](FDynamicMesh3& Mesh) { RemoveMorphTargetsDirect(Mesh, InNames); });
+	EditMesh([&](FDynamicMesh3& Mesh) { RemoveMorphTargetsDirect(Mesh, InNames); },
+		EDynamicMeshComponentRenderUpdateMode::FullUpdate, EDynamicMeshChangeType::AttributeEdit);
 	MarkDirtyDirect();
 }
 
@@ -815,7 +819,8 @@ TArray<FName> USkeletalMeshBackedDynamicMeshComponent::DuplicateMorphTargets(con
 {
 	FChangeScope ChangeScope(this);
 	TArray<FName> NewMorphs;
-	EditMesh([&](FDynamicMesh3& Mesh) { NewMorphs = DuplicateMorphTargetsDirect(Mesh, InNames); });
+	EditMesh([&](FDynamicMesh3& Mesh) { NewMorphs = DuplicateMorphTargetsDirect(Mesh, InNames); },
+		EDynamicMeshComponentRenderUpdateMode::FullUpdate, EDynamicMeshChangeType::AttributeEdit);
 	MarkDirtyDirect();
 	return NewMorphs;
 }
@@ -855,7 +860,8 @@ void USkeletalMeshBackedDynamicMeshComponent::MirrorMorphTargets(const TArray<FN
 {
 	UpdateSymmetryIfNeeded();
 	FChangeScope ChangeScope(this);
-	EditMesh([&](FDynamicMesh3& Mesh) { MirrorMorphTargetsDirect(Mesh, InNames); });
+	EditMesh([&](FDynamicMesh3& Mesh) { MirrorMorphTargetsDirect(Mesh, InNames); },
+		EDynamicMeshComponentRenderUpdateMode::FullUpdate, EDynamicMeshChangeType::AttributeEdit);
 	MarkDirtyDirect();
 }
 
@@ -953,7 +959,8 @@ void USkeletalMeshBackedDynamicMeshComponent::FlipMorphTargets(const TArray<FNam
 {
 	UpdateSymmetryIfNeeded();
 	FChangeScope ChangeScope(this);
-	EditMesh([&](FDynamicMesh3& Mesh) { FlipMorphTargetsDirect(Mesh, InNames); });
+	EditMesh([&](FDynamicMesh3& Mesh) { FlipMorphTargetsDirect(Mesh, InNames); },
+		EDynamicMeshComponentRenderUpdateMode::FullUpdate, EDynamicMeshChangeType::AttributeEdit);
 	MarkDirtyDirect();
 }
 
@@ -1003,7 +1010,7 @@ void USkeletalMeshBackedDynamicMeshComponent::GenerateFlippedMorphTargets(const 
 
 		// 2. Flip the destinations in place.
 		FlipMorphTargetsDirect(Mesh, DestNames);
-	});
+	}, EDynamicMeshComponentRenderUpdateMode::FullUpdate, EDynamicMeshChangeType::AttributeEdit);
 
 	MarkDirtyDirect();
 }
@@ -1074,7 +1081,8 @@ FName USkeletalMeshBackedDynamicMeshComponent::MergeMorphTargets(const TArray<FN
 {
 	FChangeScope ChangeScope(this);
 	FName Result = NAME_None;
-	EditMesh([&](FDynamicMesh3& Mesh) { Result = MergeMorphTargetsDirect(Mesh, InNames); });
+	EditMesh([&](FDynamicMesh3& Mesh) { Result = MergeMorphTargetsDirect(Mesh, InNames); },
+		EDynamicMeshComponentRenderUpdateMode::FullUpdate, EDynamicMeshChangeType::AttributeEdit);
 	MarkDirtyDirect();
 	return Result;
 }
@@ -1116,7 +1124,8 @@ void USkeletalMeshBackedDynamicMeshComponent::ApplyWeightToMorphTargetDirect(FDy
 void USkeletalMeshBackedDynamicMeshComponent::ApplyWeightToMorphTarget(FName InName, float InWeight)
 {
 	FChangeScope ChangeScope(this);
-	EditMesh([&](FDynamicMesh3& Mesh) { ApplyWeightToMorphTargetDirect(Mesh, InName, InWeight); });
+	EditMesh([&](FDynamicMesh3& Mesh) { ApplyWeightToMorphTargetDirect(Mesh, InName, InWeight); },
+		EDynamicMeshComponentRenderUpdateMode::FullUpdate, EDynamicMeshChangeType::AttributeEdit);
 	MarkDirtyDirect();
 }
 
@@ -1179,6 +1188,15 @@ void USkeletalMeshBackedDynamicMeshComponent::BeginDestroy()
 		TransactionStateChangedHandle.Reset();
 	}
 
+	if (MeshObjectChangedHandleForCaches.IsValid())
+	{
+		if (UDynamicMesh* DynamicMesh = GetDynamicMesh())
+		{
+			DynamicMesh->OnMeshChanged().Remove(MeshObjectChangedHandleForCaches);
+		}
+		MeshObjectChangedHandleForCaches.Reset();
+	}
+
 	Super::BeginDestroy();
 }
 
@@ -1211,7 +1229,6 @@ void USkeletalMeshBackedDynamicMeshComponent::ResetTrackersDirect()
 	Trackers.InitialAssetMesh = GetMeshCopy();
 
 	Trackers.ChangeCount = 0;
-	Trackers.BaseGeometryChangeCount = 0;
 	
 	Trackers.RefSkeleton = WeakSkeletalMesh->GetRefSkeleton();
 	Trackers.RefSkeleton.GetBoneAbsoluteTransforms(Trackers.ComponentSpaceBoneTransformsRefPose);
@@ -1264,23 +1281,11 @@ void USkeletalMeshBackedDynamicMeshComponent::MarkDirtyDirect()
 	Trackers.ChangeCount++;
 }
 
-void USkeletalMeshBackedDynamicMeshComponent::MarkBaseGeometryDirtyDirect()
-{
-	Trackers.BaseGeometryChangeCount++;
-}
-
 void USkeletalMeshBackedDynamicMeshComponent::MarkDirty()
 {
 	FTrackerChangeScope ChangeScope(this);
 
 	MarkDirtyDirect();
-}
-
-void USkeletalMeshBackedDynamicMeshComponent::MarkBaseGeometryDirty()
-{
-	FTrackerChangeScope ChangeScope(this);
-
-	MarkBaseGeometryDirtyDirect();	
 }
 
 
@@ -1467,12 +1472,10 @@ const UE::Geometry::FGroupTopology& USkeletalMeshBackedDynamicMeshComponent::Get
 
 void USkeletalMeshBackedDynamicMeshComponent::UpdateGroupTopologyIfNeeded()
 {
-	if (BaseGeometryVersionForCurrentGroupTopology == Trackers.BaseGeometryChangeCount)
+	if (CachedGroupTopology && ensure(CachedGroupTopology->GetMesh() == GetMesh()))
 	{
 		return;
 	}
-
-	BaseGeometryVersionForCurrentGroupTopology = Trackers.BaseGeometryChangeCount;
 
 	GetDynamicMesh()->ProcessMesh([this](const FDynamicMesh3& Mesh)
 	{
@@ -1503,13 +1506,11 @@ void USkeletalMeshBackedDynamicMeshComponent::UpdateSymmetryIfNeeded()
 {
 	using namespace UE::Geometry;
 
-	if (BaseGeometryVersionForCurrentSymmetry == Trackers.BaseGeometryChangeCount)
+	if (ReadOnlySymmetry)
 	{
 		return;
 	}
 
-	BaseGeometryVersionForCurrentSymmetry = Trackers.BaseGeometryChangeCount;
-	
 	GetDynamicMesh()->ProcessMesh([this](const FDynamicMesh3& Mesh)
 	{
 		FAxisAlignedBox3d Bounds = Mesh.GetBounds(true);
@@ -1529,6 +1530,19 @@ const UE::Geometry::FMeshPlanarSymmetry* USkeletalMeshBackedDynamicMeshComponent
 {
 	UpdateSymmetryIfNeeded();
 	return ReadOnlySymmetry.Get();
+}
+
+void USkeletalMeshBackedDynamicMeshComponent::HandleMeshObjectChanged(UDynamicMesh* ChangedMeshObject, FDynamicMeshChangeInfo ChangeInfo)
+{
+	// Morph target edits are tagged AttributeEdit. Anything else, including undo/redo and tool commits, may have
+	// moved vertices or changed topology.
+	if (ChangeInfo.Type == EDynamicMeshChangeType::AttributeEdit)
+	{
+		return;
+	}
+
+	CachedGroupTopology.Reset();
+	ReadOnlySymmetry.Reset();
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -41,9 +41,6 @@ void USkeletalMeshBackedDynamicMeshComponentToolTarget::CommitDynamicMeshChange(
 	}
 	
 	Super::CommitDynamicMeshChange(MoveTemp(Change), ChangeMessage);
-	// we don't yet have a way of knowing if the tool changes the base geometry or not (either topo or just vert positions)
-	// so we have to assume that it is dirty such that symmetry tracker is always up to date.
-	GetComponent()->MarkBaseGeometryDirty();
 	GetComponent()->MarkDirty();
 }
 
