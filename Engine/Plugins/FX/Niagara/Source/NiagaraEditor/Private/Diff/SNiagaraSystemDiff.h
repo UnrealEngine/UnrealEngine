@@ -8,7 +8,6 @@
 #include "EditorUndoClient.h"
 #include "Misc/Optional.h"
 #include "UObject/GCObject.h"
-#include "UObject/WeakObjectPtrTemplates.h"
 #include "Widgets/SCompoundWidget.h"
 
 class FEditorViewportClient;
@@ -17,7 +16,6 @@ class SNiagaraDiffTree;
 class SNiagaraScriptDiffGraphs;
 class SNiagaraSystemDiffStackPane;
 class SWidgetSwitcher;
-class UNiagaraScript;
 class UNiagaraSystem;
 
 /** Tree of the differences between two revisions of a Niagara system, beside the two stacks or a scratch pad's graphs; differences can be taken into a side that's a project asset. */
@@ -134,8 +132,6 @@ private:
 	bool bCanTake = false;
 	/** Into Root, so reset whenever Root is replaced. */
 	TArray<const FNiagaraDiffEntry*> SelectedChain;
-	/** Taken scratch pads, whose open editor copies are rebuilt again after an undo or redo. */
-	TArray<TWeakObjectPtr<UNiagaraScript>> ReplacedScratchPads;
 	TSharedPtr<SWidgetSwitcher> PaneSwitcher;
 	TSharedPtr<SNiagaraScriptDiffGraphs> ScratchPadGraphs;
 	/** The scratch pad entry ScratchPadGraphs was last set up for. */

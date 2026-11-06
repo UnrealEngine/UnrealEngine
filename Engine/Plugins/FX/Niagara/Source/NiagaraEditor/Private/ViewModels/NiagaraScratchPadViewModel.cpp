@@ -29,6 +29,9 @@
 #include "NiagaraScriptFactoryNew.h"
 
 #include "ScopedTransaction.h"
+#include "Editor.h"
+#include "Misc/ITransaction.h"
+#include "Misc/TransactionObjectEvent.h"
 #include "Modules/ModuleManager.h"
 #include "AssetToolsModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -54,12 +57,17 @@ void UNiagaraScratchPadViewModel::Initialize(TSharedRef<FNiagaraSystemViewModel>
 		SetActiveScriptViewModel(ScriptViewModels[0]);
 	}
 	AvailableUsages = { ENiagaraScriptUsage::DynamicInput, ENiagaraScriptUsage::Module };
+	FCoreUObjectDelegates::OnObjectTransacted.AddUObject(this, &UNiagaraScratchPadViewModel::ObjectTransacted);
+	FEditorDelegates::PostUndoRedo.AddUObject(this, &UNiagaraScratchPadViewModel::ResetUndoneScriptViewModels);
 }
 
 void UNiagaraScratchPadViewModel::Finalize()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraScratchPadViewModel::Finalize, NiagaraChannel);
 
+	FCoreUObjectDelegates::OnObjectTransacted.RemoveAll(this);
+	FEditorDelegates::PostUndoRedo.RemoveAll(this);
+	UndoneScripts.Empty();
 	for (TSharedRef<FNiagaraScratchPadScriptViewModel> ScriptViewModel : ScriptViewModels)
 	{
 		TearDownScriptViewModel(ScriptViewModel);
@@ -950,7 +958,46 @@ void UNiagaraScratchPadViewModel::ResetScriptViewModel(UNiagaraScript& OriginalS
 	const int32 ViewModelIndex = ScriptViewModels.IndexOfByPredicate([&OriginalScript](const TSharedRef<FNiagaraScratchPadScriptViewModel>& Candidate) { return Candidate->GetOriginalScript() == &OriginalScript; });
 	if (ViewModelIndex != INDEX_NONE)
 	{
+		// Recorded in a caller's transaction, undoing it would empty the new edit copy rather than restore anything.
+		TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
 		ReplaceScriptViewModel(ViewModelIndex);
+	}
+}
+
+void UNiagaraScratchPadViewModel::ObjectTransacted(UObject* Object, const FTransactionObjectEvent& TransactionEvent)
+{
+	if (TransactionEvent.GetEventType() != ETransactionObjectEventType::UndoRedo)
+	{
+		return;
+	}
+	for (const UObject* Outer = Object; Outer != nullptr; Outer = Outer->GetOuter())
+	{
+		const TSharedRef<FNiagaraScratchPadScriptViewModel>* ScriptViewModel = ScriptViewModels.FindByPredicate([Outer](const TSharedRef<FNiagaraScratchPadScriptViewModel>& Candidate) { return Candidate->GetOriginalScript() == Outer; });
+		if (ScriptViewModel != nullptr)
+		{
+			UndoneScripts.AddUnique((*ScriptViewModel)->GetOriginalScript());
+			return;
+		}
+	}
+}
+
+void UNiagaraScratchPadViewModel::ResetUndoneScriptViewModels()
+{
+	const TArray<TWeakObjectPtr<UNiagaraScript>> Scripts = MoveTemp(UndoneScripts);
+	UndoneScripts.Reset();
+	for (const TWeakObjectPtr<UNiagaraScript>& ScriptWeak : Scripts)
+	{
+		UNiagaraScript* Script = ScriptWeak.Get();
+		if (Script == nullptr)
+		{
+			continue;
+		}
+		const TSharedPtr<FNiagaraScratchPadScriptViewModel> ScriptViewModel = GetViewModelForScript(Script);
+		// Unapplied edits are kept, as the scratch pad's own discard is how those are dropped.
+		if (ScriptViewModel.IsValid() && !ScriptViewModel->HasUnappliedChanges())
+		{
+			ResetScriptViewModel(*Script);
+		}
 	}
 }
 

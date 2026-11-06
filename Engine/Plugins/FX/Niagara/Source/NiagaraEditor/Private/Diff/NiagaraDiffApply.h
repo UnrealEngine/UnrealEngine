@@ -7,10 +7,8 @@
 #include "Internationalization/Text.h"
 #include "Misc/Guid.h"
 #include "Templates/SharedPointer.h"
-#include "UObject/WeakObjectPtrTemplates.h"
 
 class FNiagaraSystemViewModel;
-class UNiagaraScript;
 class UNiagaraSystem;
 struct FNiagaraDiffEntry;
 
@@ -24,9 +22,6 @@ namespace UE::Niagara::Diff
 
 		/** True when the new side takes the old side's values, e.g. reverting unsaved changes. */
 		bool bApplyToNew = true;
-
-		/** Target scratch pads whose contents were replaced, which an open editor's copies have to be rebuilt from again when the take is undone or redone. */
-		TArray<TWeakObjectPtr<UNiagaraScript>> ReplacedScratchPads;
 
 		/** Emitters copied into the target, whose event sources are checked once every change has been taken, as a generator may be copied after its receiver. */
 		TArray<FGuid> CopiedEmitterHandleIds;
@@ -61,7 +56,4 @@ namespace UE::Niagara::Diff
 
 	/** Whether ApplyChanges would take anything, with the reason when it wouldn't. */
 	bool CanApplyChanges(TConstArrayView<const FNiagaraDiffEntry*> RootFirstChain, FText& OutReason);
-
-	/** Rebuilds the open editor's edit copies of the system's scratch pads, which don't follow changes made outside the editor; copies with unapplied edits are kept. */
-	void ResetOpenScratchPads(UNiagaraSystem& System, TConstArrayView<TWeakObjectPtr<UNiagaraScript>> ScratchPads);
 }

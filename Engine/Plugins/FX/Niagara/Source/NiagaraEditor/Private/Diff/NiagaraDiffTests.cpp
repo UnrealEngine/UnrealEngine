@@ -66,6 +66,8 @@
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UObjectGlobals.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
+#include "ViewModels/NiagaraScratchPadScriptViewModel.h"
+#include "ViewModels/NiagaraScratchPadViewModel.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "ViewModels/Stack/NiagaraParameterHandle.h"
 #include "ViewModels/Stack/NiagaraStackClipboardUtilities.h"
@@ -2388,9 +2390,10 @@ namespace NiagaraDiffTestsPrivate
 	}
 
 	/** Transactions that can be undone; one recording nothing is dropped, so it doesn't count. */
-	int32 GetNumActiveTransactions()
+	/** Changes when a transaction is recorded, unlike the queue length, which the undo buffer can trim as one begins. */
+	FGuid GetUndoTransactionId()
 	{
-		return GEditor != nullptr && GEditor->Trans != nullptr ? GEditor->Trans->GetQueueLength() - GEditor->Trans->GetUndoCount() : 0;
+		return GEditor != nullptr && GEditor->Trans != nullptr ? GEditor->Trans->GetUndoContext(false).TransactionId : FGuid();
 	}
 
 	/** A module removed and added again elsewhere is paired by name though its id differs, so taking the move must refuse rather than remove or duplicate it. */
@@ -2496,6 +2499,53 @@ namespace NiagaraDiffTestsPrivate
 		Check(TEXT("AddedEmitterNamedLikeRenamedRemoved"), Taken.Num() == 1 && bAddedRemoved && bRenamedKept && Errors.IsEmpty(), FString::Printf(TEXT("%d taken, added removed %d, renamed kept %d, %d error(s)"), Taken.Num(), bAddedRemoved, bRenamedKept, Errors.Num()));
 	}
 
+	/** Two emitters that swapped names can't take either rename while the other still has the name, and mustn't be given a made-up unique one instead. */
+	void CheckEmitterNameSwapRefused(const FUnitTestReporter& Check)
+	{
+		EnsureHeadlessSlate();
+
+		const FSoftObjectPath SystemPath(TEXT("/Niagara/DefaultAssets/Templates/Systems/SimpleExplosion.SimpleExplosion"));
+		UNiagaraSystem* OldSystem = LoadSystemCopy(SystemPath);
+		UNiagaraSystem* NewSystem = LoadSystemCopy(SystemPath);
+		if (OldSystem == nullptr || NewSystem == nullptr || NewSystem->GetEmitterHandles().Num() < 2)
+		{
+			Check(TEXT("EmitterNameSwapSetup"), false, TEXT("could not load a system with two emitters"));
+			return;
+		}
+		const FGuid FirstId = NewSystem->GetEmitterHandle(0).GetId();
+		const FGuid SecondId = NewSystem->GetEmitterHandle(1).GetId();
+		const FName FirstName = NewSystem->GetEmitterHandle(0).GetName();
+		const FName SecondName = NewSystem->GetEmitterHandle(1).GetName();
+		NewSystem->GetEmitterHandle(0).SetName(FName(TEXT("DiffTestSwapTemp")), *NewSystem);
+		NewSystem->GetEmitterHandle(1).SetName(FirstName, *NewSystem);
+		NewSystem->GetEmitterHandle(0).SetName(SecondName, *NewSystem);
+		if (NewSystem->GetEmitterHandle(0).GetName() != SecondName || NewSystem->GetEmitterHandle(1).GetName() != FirstName)
+		{
+			Check(TEXT("EmitterNameSwapSetup"), false, TEXT("could not swap the emitter names"));
+			return;
+		}
+
+		const TSharedRef<FNiagaraDiffEntry> Root = DiffSystems(*OldSystem, *NewSystem);
+		TArray<TArray<const FNiagaraDiffEntry*>> Chains;
+		TArray<const FNiagaraDiffEntry*> Chain;
+		for (const TSharedRef<FNiagaraDiffEntry>& Child : Root->Children)
+		{
+			GatherLeafChains(*Child, Chain, Chains);
+		}
+		Chains.RemoveAll([](const TArray<const FNiagaraDiffEntry*>& Candidate) { return Candidate.Last()->Locator.Setting != ENiagaraDiffSetting::EmitterName; });
+		TArray<FText> Errors;
+		{
+			FDiffApplyContext ApplyContext;
+			ApplyContext.OldSystem = OldSystem;
+			ApplyContext.NewSystem = NewSystem;
+			ApplyChanges(Chains, ApplyContext, Errors);
+		}
+		const FNiagaraEmitterHandle* First = FindEmitterHandleById(*NewSystem, FirstId);
+		const FNiagaraEmitterHandle* Second = FindEmitterHandleById(*NewSystem, SecondId);
+		const bool bNamesKept = First && Second && First->GetName() == SecondName && Second->GetName() == FirstName;
+		Check(TEXT("EmitterNameSwapRefused"), Chains.Num() == 2 && Errors.Num() == 2 && bNamesKept, FString::Printf(TEXT("%d rename(s), %d error(s), names kept %d"), Chains.Num(), Errors.Num(), bNamesKept));
+	}
+
 	/** Taking an emitter whose event handler reads from an emitter the target lacks reports it, unless that emitter is taken with it. */
 	void CheckMissingEventGeneratorReported(const FUnitTestReporter& Check)
 	{
@@ -2584,14 +2634,14 @@ namespace NiagaraDiffTestsPrivate
 		}
 
 		Window->SelectChain(Chains[0]);
-		const int32 NumActiveBefore = GetNumActiveTransactions();
+		const FGuid UndoIdBefore = GetUndoTransactionId();
 		Window->TakeSelected();
 		const int32 NumAfterTake = Window->GetRoot()->CountDifferences(false);
 		Check(TEXT("TakeInWindowTakesSelected"), NumAfterTake == 0, FString::Printf(TEXT("%d difference(s) left after taking"), NumAfterTake));
 
 		if (GEditor != nullptr && GEditor->Trans != nullptr)
 		{
-			const bool bRecorded = GetNumActiveTransactions() > NumActiveBefore;
+			const bool bRecorded = GetUndoTransactionId() != UndoIdBefore;
 			Check(TEXT("TakeInWindowRecordsTransaction"), bRecorded, TEXT("the take left nothing to undo"));
 			if (bRecorded)
 			{
@@ -2602,6 +2652,99 @@ namespace NiagaraDiffTestsPrivate
 		}
 		// The take dirtied it, and it isn't meant to be saved.
 		AssetPackage->SetDirtyFlag(false);
+	}
+
+	int32 GetNumEditCopyNodes(UNiagaraScratchPadViewModel& ScratchPads, UNiagaraScript& OriginalScript)
+	{
+		const TSharedPtr<FNiagaraScratchPadScriptViewModel> ScriptViewModel = ScratchPads.GetViewModelForScript(&OriginalScript);
+		UNiagaraScript* EditScript = ScriptViewModel.IsValid() ? ScriptViewModel->GetEditScript().Script.Get() : nullptr;
+		const UNiagaraScriptSource* Source = EditScript ? Cast<UNiagaraScriptSource>(EditScript->GetSource(EditScript->GetExposedVersion().VersionGuid)) : nullptr;
+		return Source && Source->NodeGraph ? Source->NodeGraph->Nodes.Num() : INDEX_NONE;
+	}
+
+	/** Undoing and redoing a scratch pad take with no diff window open rebuilds the open editor's edit copy from the restored script. */
+	void CheckScratchPadUndoResetsEditCopy(const FUnitTestReporter& Check)
+	{
+		if (GEditor == nullptr || GEditor->Trans == nullptr)
+		{
+			return;
+		}
+
+		const FSoftObjectPath SystemPath(TEXT("/Niagara/DefaultAssets/Templates/Systems/SimpleExplosion.SimpleExplosion"));
+		UNiagaraSystem* SourceSystem = LoadSystemCopy(SystemPath);
+		UNiagaraSystem* EditedSystem = LoadSystemCopy(SystemPath);
+		if (SourceSystem == nullptr || EditedSystem == nullptr)
+		{
+			Check(TEXT("ScratchPadUndoSetup"), false, TEXT("could not load the system"));
+			return;
+		}
+		PrepareScratchPad(*SourceSystem);
+		PrepareScratchPad(*EditedSystem);
+		FMutationContext Context{ *SourceSystem };
+		MutateScratchPadGraph(Context);
+		UNiagaraScript* ScratchPad = FindDiffTestScratchPad(*EditedSystem);
+		if (!Context.SkipReason.IsEmpty() || ScratchPad == nullptr)
+		{
+			Check(TEXT("ScratchPadUndoSetup"), false, FString::Printf(TEXT("could not prepare the scratch pad (%s)"), *Context.SkipReason));
+			return;
+		}
+
+		const TSharedRef<FNiagaraSystemViewModel> EditorViewModel = CreateDiffSystemViewModel(*EditedSystem, false);
+		UNiagaraScratchPadViewModel& ScratchPads = *EditorViewModel->GetScriptScratchPadViewModel();
+		const int32 NumNodesBefore = GetNumEditCopyNodes(ScratchPads, *ScratchPad);
+
+		const TSharedRef<FNiagaraDiffEntry> Root = DiffSystems(*SourceSystem, *EditedSystem);
+		TArray<TArray<const FNiagaraDiffEntry*>> Chains;
+		TArray<const FNiagaraDiffEntry*> Chain;
+		for (const TSharedRef<FNiagaraDiffEntry>& Child : Root->Children)
+		{
+			GatherLeafChains(*Child, Chain, Chains);
+		}
+		const FGuid UndoIdBefore = GetUndoTransactionId();
+		TArray<FText> Errors;
+		{
+			const FScopedTransaction Transaction(FText::FromString(TEXT("Take scratch pad")));
+			FDiffApplyContext ApplyContext;
+			ApplyContext.OldSystem = SourceSystem;
+			ApplyContext.NewSystem = EditedSystem;
+			ApplyChanges(Chains, ApplyContext, Errors);
+		}
+		const int32 NumNodesTaken = GetNumEditCopyNodes(ScratchPads, *ScratchPad);
+		Check(TEXT("ScratchPadTakeResetsEditCopy"), Errors.IsEmpty() && NumNodesBefore != INDEX_NONE && NumNodesTaken == NumNodesBefore + 1, FString::Printf(TEXT("%d error(s), %d node(s) before, %d after taking"), Errors.Num(), NumNodesBefore, NumNodesTaken));
+
+		const bool bRecorded = GetUndoTransactionId() != UndoIdBefore;
+		Check(TEXT("ScratchPadTakeRecordsTransaction"), bRecorded, TEXT("the take left nothing to undo"));
+		if (bRecorded)
+		{
+			GEditor->UndoTransaction();
+			const int32 NumNodesUndone = GetNumEditCopyNodes(ScratchPads, *ScratchPad);
+			Check(TEXT("ScratchPadUndoResetsEditCopy"), NumNodesUndone == NumNodesBefore, FString::Printf(TEXT("%d node(s) after undoing, expected %d"), NumNodesUndone, NumNodesBefore));
+			GEditor->RedoTransaction();
+			const int32 NumNodesRedone = GetNumEditCopyNodes(ScratchPads, *ScratchPad);
+			Check(TEXT("ScratchPadRedoResetsEditCopy"), NumNodesRedone == NumNodesTaken, FString::Printf(TEXT("%d node(s) after redoing, expected %d"), NumNodesRedone, NumNodesTaken));
+
+			// Rebuilding the view model closes its graph tabs, so undo that leaves the script alone mustn't.
+			const TSharedPtr<FNiagaraScratchPadScriptViewModel> ViewModelBefore = ScratchPads.GetViewModelForScript(ScratchPad);
+			{
+				const FScopedTransaction Transaction(FText::FromString(TEXT("Unrelated edit")));
+				EditedSystem->Modify();
+				EditedSystem->bFixedBounds = !EditedSystem->bFixedBounds;
+			}
+			GEditor->UndoTransaction();
+			Check(TEXT("ScratchPadKeptOnUnrelatedUndo"), ScratchPads.GetViewModelForScript(ScratchPad) == ViewModelBefore, TEXT("undoing a system edit rebuilt the scratch pad's view model"));
+
+			const TSharedPtr<FNiagaraScratchPadScriptViewModel> EditedViewModel = ScratchPads.GetViewModelForScript(ScratchPad);
+			UNiagaraScript* EditScript = EditedViewModel.IsValid() ? EditedViewModel->GetEditScript().Script.Get() : nullptr;
+			if (EditScript != nullptr)
+			{
+				AddRerouteNode(GetExposedGraph(*EditScript));
+			}
+			const bool bHasUnappliedEdits = EditedViewModel.IsValid() && EditedViewModel->HasUnappliedChanges();
+			GEditor->UndoTransaction();
+			const int32 NumNodesKept = GetNumEditCopyNodes(ScratchPads, *ScratchPad);
+			Check(TEXT("ScratchPadUndoKeepsUnappliedEdits"), bHasUnappliedEdits && NumNodesKept == NumNodesTaken + 1, FString::Printf(TEXT("unapplied edits %d, %d node(s) after undoing, expected %d"), bHasUnappliedEdits, NumNodesKept, NumNodesTaken + 1));
+		}
+		EditorViewModel->Cleanup();
 	}
 
 	/** A changed parameter highlights every Map Get pin that reads it, on both sides. */
@@ -3241,7 +3384,7 @@ namespace UE::Niagara::Diff::Tests
 
 				const TSharedRef<FNiagaraDiffEntry> Root = DiffSystems(*OldSystem, *NewSystem);
 				TArray<FString> BeforePaths = GatherLeafChanges(*Root);
-				const int32 NumActiveBefore = GetNumActiveTransactions();
+				const FGuid UndoIdBefore = GetUndoTransactionId();
 				UPackage* SourcePackage = (bApplyToNew ? OldSystem : NewSystem)->GetPackage();
 				SourcePackage->SetDirtyFlag(false);
 				TArray<FString> Errors;
@@ -3284,7 +3427,7 @@ namespace UE::Niagara::Diff::Tests
 
 				// Undoing the one transaction must bring back exactly what was reported before taking; a take that recorded nothing left none to undo, and mustn't have changed anything.
 				BeforePaths.Sort();
-				if (GetNumActiveTransactions() > NumActiveBefore)
+				if (GetUndoTransactionId() != UndoIdBefore)
 				{
 					GEditor->UndoTransaction();
 					TArray<FString> UndonePaths = GatherLeafChanges(*DiffSystems(*OldSystem, *NewSystem));
@@ -3598,8 +3741,10 @@ namespace UE::Niagara::Diff::Tests
 		CheckPairedByNameMoveRefused(Check);
 		CheckMissingEventGeneratorReported(Check);
 		CheckAddedEmitterNamedLikeRenamedOne(Check);
+		CheckEmitterNameSwapRefused(Check);
 		CheckScriptDiffParameterPins(Check);
 		CheckTakeInWindow(Check);
+		CheckScratchPadUndoResetsEditCopy(Check);
 		CheckUnboundBindingNoise(Check);
 
 		UE_LOGF(LogNiagaraEditor, Display, "Unit tests: %d failed", NumFailed);

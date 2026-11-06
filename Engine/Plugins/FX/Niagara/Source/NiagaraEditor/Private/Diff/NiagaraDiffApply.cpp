@@ -849,9 +849,11 @@ namespace NiagaraDiffApplyPrivate
 				OutError = LOCTEXT("ScratchPadDataNotFound", "The scratch pad's graph or settings couldn't be found on both sides.");
 				return false;
 			}
-			const TWeakObjectPtr<UNiagaraScript> ReplacedScratchPad = TargetScript;
-			Context.ReplacedScratchPads.AddUnique(ReplacedScratchPad);
-			ResetOpenScratchPads(Context.GetTarget(), MakeArrayView(&ReplacedScratchPad, 1));
+			// The scratch pad view model rebuilds it again on undo and redo.
+			if (OpenScratchPad.IsValid())
+			{
+				OpenScratchPads->ResetScriptViewModel(*TargetScript);
+			}
 		}
 		Context.MarkTargetStacksChanged();
 		return true;
@@ -1144,7 +1146,7 @@ namespace NiagaraDiffApplyPrivate
 		}
 		if (SourceModule.Node == nullptr)
 		{
-			if (!UE::Niagara::AssetOperations::RemoveModule(TargetSystem, TargetHandleId, *TargetModule.Node, false))
+			if (!UE::Niagara::AssetOperations::RemoveModule(TargetSystem, TargetHandleId, *TargetModule.Node, false)) //-V595
 			{
 				OutError = LOCTEXT("ModuleRemoveFailed", "The module couldn't be removed, e.g. because it's inherited from a parent emitter.");
 				return false;
@@ -1173,15 +1175,15 @@ namespace NiagaraDiffApplyPrivate
 				return false;
 			}
 			FNiagaraStackGraphUtilities::MoveModule(*SourceModule.Stack.Script, *SourceModule.Node, TargetSystem, TargetHandleId, TargetStack->Usage, TargetStack->UsageId, InsertIndex, true, MovedModule);
-			// Copies get new ids; the module keeps its own so later diffs pair it with the source again.
-			UNiagaraGraph* TargetGraph = MovedModule ? MovedModule->GetNiagaraGraph() : nullptr;
-			const bool bIdIsFree = TargetGraph && !TargetGraph->Nodes.ContainsByPredicate([&SourceModule](const UEdGraphNode* Node) { return Node && Node->NodeGuid == SourceModule.Node->NodeGuid; });
-			if (bIdIsFree)
-			{
-				MovedModule->NodeGuid = SourceModule.Node->NodeGuid;
-			}
 			if (MovedModule != nullptr)
 			{
+				// Copies get new ids; the module keeps its own so later diffs pair it with the source again.
+				UNiagaraGraph* TargetGraph = MovedModule->GetNiagaraGraph();
+				const bool bIdIsFree = TargetGraph && !TargetGraph->Nodes.ContainsByPredicate([&SourceModule](const UEdGraphNode* Node) { return Node && Node->NodeGuid == SourceModule.Node->NodeGuid; });
+				if (bIdIsFree)
+				{
+					MovedModule->NodeGuid = SourceModule.Node->NodeGuid;
+				}
 				RetargetScratchPadCall(*MovedModule, Chain, Context);
 			}
 		}
@@ -1691,7 +1693,7 @@ namespace NiagaraDiffApplyPrivate
 		}
 		if (SourceHandle == nullptr)
 		{
-			UE::Niagara::AssetOperations::DeleteEmitters(TargetSystem, { TargetHandle->GetId() }, false);
+			UE::Niagara::AssetOperations::DeleteEmitters(TargetSystem, { TargetHandle->GetId() }, false); //-V595
 			Context.MarkTargetStacksChanged();
 			return true;
 		}
@@ -2145,29 +2147,6 @@ namespace UE::Niagara::Diff
 			}
 		}
 		return false;
-	}
-
-	void ResetOpenScratchPads(UNiagaraSystem& System, TConstArrayView<TWeakObjectPtr<UNiagaraScript>> ScratchPads)
-	{
-		const TSharedPtr<FNiagaraSystemViewModel> OpenViewModel = FNiagaraEditorModule::Get().GetExistingViewModelForSystem(&System);
-		UNiagaraScratchPadViewModel* OpenScratchPads = OpenViewModel.IsValid() ? OpenViewModel->GetScriptScratchPadViewModel() : nullptr;
-		if (OpenScratchPads == nullptr)
-		{
-			return;
-		}
-		for (const TWeakObjectPtr<UNiagaraScript>& ScratchPadWeak : ScratchPads)
-		{
-			UNiagaraScript* ScratchPad = ScratchPadWeak.Get();
-			if (ScratchPad == nullptr)
-			{
-				continue;
-			}
-			const TSharedPtr<FNiagaraScratchPadScriptViewModel> OpenScratchPad = OpenScratchPads->GetViewModelForScript(ScratchPad);
-			if (OpenScratchPad.IsValid() && !OpenScratchPad->HasUnappliedChanges())
-			{
-				OpenScratchPads->ResetScriptViewModel(*ScratchPad);
-			}
-		}
 	}
 
 	bool ApplyChange(TConstArrayView<const FNiagaraDiffEntry*> RootFirstChain, FDiffApplyContext& Context, FText& OutError)

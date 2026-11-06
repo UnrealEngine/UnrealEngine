@@ -9,6 +9,7 @@
 class FNiagaraSystemViewModel;
 class FNiagaraScratchPadScriptViewModel;
 class FNiagaraObjectSelection;
+class FTransactionObjectEvent;
 class UNiagaraScript;
 
 UCLASS(MinimalAPI)
@@ -103,6 +104,11 @@ private:
 
 	void RefreshEditScriptViewModels();
 
+	/** Edit copies don't follow their original script, so undo/redo inside one is noted here and the copy rebuilt once every undo client has run. */
+	void ObjectTransacted(UObject* Object, const FTransactionObjectEvent& TransactionEvent);
+
+	void ResetUndoneScriptViewModels();
+
 	void ScriptGraphNodeSelectionChanged(TWeakPtr<FNiagaraScratchPadScriptViewModel> InScriptViewModelWeak);
 
 	void ScriptViewModelScriptRenamed(TWeakPtr<FNiagaraScratchPadScriptViewModel> ScriptViewModelWeak);
@@ -134,6 +140,8 @@ private:
 	TArray<TSharedRef<FNiagaraScratchPadScriptViewModel>> EditScriptViewModels;
 
 	TArray<ENiagaraScriptUsage> AvailableUsages;
+
+	TArray<TWeakObjectPtr<UNiagaraScript>> UndoneScripts;
 
 	mutable TOptional<bool> bHasUnappliedChangesCache;
 

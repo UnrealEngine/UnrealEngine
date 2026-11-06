@@ -344,10 +344,6 @@ void SNiagaraSystemDiff::TakeChains(TConstArrayView<TArray<const FNiagaraDiffEnt
 		Context.NewSystem = bTakeIntoNew ? NewSystem.Get() : Source.Get();
 		Context.bApplyToNew = bTakeIntoNew;
 		ApplyChanges(Chains, Context, Errors);
-		for (const TWeakObjectPtr<UNiagaraScript>& ScratchPad : Context.ReplacedScratchPads)
-		{
-			ReplacedScratchPads.AddUnique(ScratchPad);
-		}
 	}
 	if (!Errors.IsEmpty())
 	{
@@ -455,7 +451,6 @@ void SNiagaraSystemDiff::PostUndo(bool bSuccess)
 {
 	if (bCanTake)
 	{
-		UE::Niagara::Diff::ResetOpenScratchPads(bTakeIntoNew ? *NewSystem : *OldSystem, ReplacedScratchPads);
 		RefreshAfterEdit();
 	}
 }
