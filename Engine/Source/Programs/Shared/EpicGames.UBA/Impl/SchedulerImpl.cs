@@ -69,35 +69,16 @@ namespace EpicGames.UBA.Impl
 	{
 		#region DllImport
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern nint ProcessStartInfo_Create3(nint config, string configTable);
-
-		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern void ProcessStartInfo_SetExitedCallback(nint info, ExitCallback? exitedFunc, nint exitedUserData);
+		static extern nint ProcessStartInfo_Create2(string application, string arguments, string workingDir, string description, uint priorityClass, ulong rootsHandle, byte trackInputs, string logFile, ExitCallback? exit);
 		#endregion
 
 		public SchedulerProcess(SchedulerImpl scheduler, ProcessStartInfo info, object userData)
 		{
 			_scheduler = scheduler;
 			_userData = userData;
-			_exitCallbackDelegate = RaiseExited;
-
-			// Hand native a GCHandle to this object as the process userData, so the scheduler-wide predicted-memory
-			// callback (which is invoked with that userData) can recover the owning SchedulerProcess. The handle is
-			// only needed when a predicted-memory callback is registered; otherwise pass zero.
-			if (scheduler._processPredictedMemoryCallback != null)
-			{
-				_selfHandle = GCHandle.Alloc(this);
-			}
-			nint nativeThis = _selfHandle.IsAllocated ? GCHandle.ToIntPtr(_selfHandle) : IntPtr.Zero;
-
-			// Build the native start info from a per-process config table, then attach the exit callback and our native
-			// this handle as user data (*not* the client-provided user data) in one call.
-			string configTable = scheduler.InitProcessConfigTable(info);
-			_startInfoHandle = ProcessStartInfo_Create3(scheduler.ConfigHandle, configTable);
-			ProcessStartInfo_SetExitedCallback(_startInfoHandle, _exitCallbackDelegate, nativeThis);
+			ExitCallbackDelegate = RaiseExited;
+			_startInfoHandle = ProcessStartInfo_Create2(info.Application, info.Arguments, info.WorkingDirectory, info.Description, (uint)info.Priority, info.RootsHandle, (byte)(info.TrackInputs ? 1 : 0), info.LogFile ?? String.Empty, ExitCallbackDelegate);
 		}
-
-		public object UserData => _userData;
 
 		void RaiseExited(nint userData, nint processHandle, ref byte exitedResponse)
 		{
@@ -113,19 +94,10 @@ namespace EpicGames.UBA.Impl
 			exitedResponse = (byte)_scheduler._processFinishedCallback!.Invoke(info);
 		}
 
-		public void FreeHandle()
-		{
-			if (_selfHandle.IsAllocated)
-			{
-				_selfHandle.Free();
-			}
-		}
-
 		public delegate void ExitCallback(nint userData, nint processHandle, ref byte exitedResponse);
 		readonly SchedulerImpl _scheduler;
 		readonly object _userData;
-		readonly ExitCallback _exitCallbackDelegate;
-		GCHandle _selfHandle;
+		event ExitCallback ExitCallbackDelegate;
 		public nint _startInfoHandle;
 		public uint _index = UInt32.MaxValue;
 	}
@@ -149,46 +121,21 @@ namespace EpicGames.UBA.Impl
 		static extern byte Scheduler_IsEmpty(nint scheduler);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern uint Scheduler_EnqueueProcess5(nint scheduler, nint info, float weight, byte canDetour, byte canExecuteRemotely, byte canCrossArchitecture, byte canCrossPlatform, int[]? dependencies, int dependencyCount, byte[]? knownInputs, int knownInputsBytes, uint knownInputsCount, uint cacheBucket, ulong memoryGroup, ulong predictedMemoryUsage);
+		static extern uint Scheduler_EnqueueProcess4(nint scheduler, nint info, float weight, byte canDetour, byte canExecuteRemotely, byte canCrossArchitecture, byte canCrossPlatform, int[]? dependencies, int dependencyCount, byte[]? knownInputs, int knownInputsBytes, uint knownInputsCount, uint cacheBucket, uint memoryGroup, ulong predictedMemoryUsage);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern float Scheduler_GetProcessWeightThatCanRunRemotelyNow2(nint scheduler, out float totalWeight, out float crossArchitecture, out float crossPlatform);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern float Scheduler_SetAllowDisableRemoteExecution(nint scheduler, byte allow);
-
-		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern void Scheduler_SetPredictedMemoryCallback(nint scheduler, PredictedMemoryCallback predictedMemory);
 		#endregion
 
-		delegate ulong PredictedMemoryCallback(nint userData);
-		private PredictedMemoryCallback? _predictedMemoryCallbackDelegate;
-
-		// Config table keys for a process start info. These must match the keys read by ProcessStartInfoHolder::Apply
-		// on the native side (UbaProcessStartInfoHolder.cpp).
-		const string ConfigKeyApplication = "Application";
-		const string ConfigKeyArguments = "Arguments";
-		const string ConfigKeyWorkingDir = "WorkingDir";
-		const string ConfigKeyDescription = "Description";
-		const string ConfigKeyLogFile = "LogFile";
-		const string ConfigKeyPriorityClass = "PriorityClass";
-		const string ConfigKeyTrackInputs = "TrackInputs";
-		const string ConfigKeyRootsHandle = "RootsHandle";
-
 		nint _schedulerHandle = IntPtr.Zero;
-		readonly IConfig _config;
-		readonly Lock _processConfigLock = new();
 		internal Func<IProcessFinishedInfo, ProcessFinishedResponse>? _processFinishedCallback;
-		internal Func<object, ulong>? _processPredictedMemoryCallback;
 		readonly List<SchedulerProcess> _processes = [];
-
-		// Native handle of the config that per-process tables are added to (see InitProcessConfigTable).
-		internal nint ConfigHandle => _config.GetHandle();
 
 		internal SchedulerImpl(ISessionServer server, IEnumerable<ICacheClient> cacheClients, IConfig config, int maxLocalProcessors, bool forceRemote)
 		{
-			_config = config;
-
 			nint[] cc = new nint[cacheClients.Count()];
 			uint cacheClientCount = 0;
 			foreach (ICacheClient client in cacheClients)
@@ -204,38 +151,18 @@ namespace EpicGames.UBA.Impl
 			_schedulerHandle = Scheduler_Create3(server.GetHandle(), cc, cacheClientCount, config.GetHandle());
 		}
 
-		// Prepares a config table holding the start info for a single process and returns its unique key. The key is a
-		// dash-less GUID so entries never collide in the shared config and stay as small as possible. Guarded by a lock
-		// because the native Config/ConfigTable are not thread-safe.
-		internal string InitProcessConfigTable(ProcessStartInfo info)
-		{
-			string table = Guid.NewGuid().ToString("N");
-			lock (_processConfigLock)
-			{
-				_config.AddValue(table, ConfigKeyApplication, info.Application);
-				_config.AddValue(table, ConfigKeyArguments, info.Arguments);
-				_config.AddValue(table, ConfigKeyWorkingDir, info.WorkingDirectory);
-				_config.AddValue(table, ConfigKeyDescription, info.Description);
-				_config.AddValue(table, ConfigKeyLogFile, info.LogFile ?? String.Empty);
-				_config.AddValue(table, ConfigKeyPriorityClass, ((uint)info.Priority).ToString());
-				_config.AddValue(table, ConfigKeyTrackInputs, info.TrackInputs ? "true" : "false");
-				_config.AddValue(table, ConfigKeyRootsHandle, info.RootsHandle.ToString());
-			}
-			return table;
-		}
-
 		public void Start()
 		{
 			Scheduler_Start(_schedulerHandle);
 		}
 
-		public uint EnqueueProcess(ProcessStartInfo info, double weight, bool canDetour, bool canExecuteRemotely, bool canCrossArchitecture, bool canCrossPlatform, int[]? dependencies, byte[]? knownInputs, uint knownInputsCount, uint cacheBucket, ulong memoryGroup, ulong predictedMemoryUsage, object userData)
+		public uint EnqueueProcess(ProcessStartInfo info, double weight, bool canDetour, bool canExecuteRemotely, bool canCrossArchitecture, bool canCrossPlatform, int[]? dependencies, byte[]? knownInputs, uint knownInputsCount, uint cacheBucket, uint memoryGroup, ulong predictedMemoryUsage, object userData)
 		{
 			byte canExecuteRemotely_ = (byte)(canExecuteRemotely ? 1 : 0);
 			byte canCrossArchitecture_ = (byte)(canCrossArchitecture ? 1 : 0);
 			byte canCrossPlatform_ = (byte)(canCrossPlatform ? 1 : 0);
 			SchedulerProcess process = new(this, info, userData);
-			uint index = Scheduler_EnqueueProcess5(_schedulerHandle, process._startInfoHandle, (float)weight, (byte)(canDetour ? 1 : 0), canExecuteRemotely_, canCrossArchitecture_, canCrossPlatform_, dependencies, dependencies != null ? dependencies.Length : 0, knownInputs, knownInputs != null ? knownInputs.Length : 0, knownInputsCount, cacheBucket, memoryGroup, predictedMemoryUsage);
+			uint index = Scheduler_EnqueueProcess4(_schedulerHandle, process._startInfoHandle, (float)weight, (byte)(canDetour ? 1 : 0), canExecuteRemotely_, canCrossArchitecture_, canCrossPlatform_, dependencies, dependencies != null ? dependencies.Length : 0, knownInputs, knownInputs != null ? knownInputs.Length : 0, knownInputsCount, cacheBucket, memoryGroup, predictedMemoryUsage);
 			process._index = index;
 			_processes.Add(process);
 			return index;
@@ -249,32 +176,6 @@ namespace EpicGames.UBA.Impl
 		public void SetProcessFinishedCallback(Func<IProcessFinishedInfo, ProcessFinishedResponse> processFinished)
 		{
 			_processFinishedCallback = processFinished;
-		}
-
-		public void SetProcessPredictedMemoryCallback(Func<object, ulong> predictedMemory)
-		{
-			_processPredictedMemoryCallback = predictedMemory;
-
-			// Register a single native callback for all processes. It is invoked with the per-process userData, which is
-			// a GCHandle to the owning SchedulerProcess (set in its constructor when a callback is present). Keep the
-			// delegate referenced so it isn't collected while native holds it.
-			_predictedMemoryCallbackDelegate = RaisePredictedMemory;
-			Scheduler_SetPredictedMemoryCallback(_schedulerHandle, _predictedMemoryCallbackDelegate);
-		}
-
-		private ulong RaisePredictedMemory(nint schedulerProcessPtr)
-		{
-			if (schedulerProcessPtr == IntPtr.Zero)
-			{
-				return 0;
-			}
-			SchedulerProcess? process = GCHandle.FromIntPtr(schedulerProcessPtr).Target as SchedulerProcess;
-			if (process is null)
-			{
-				return 0;
-			}
-
-			return _processPredictedMemoryCallback!.Invoke(process.UserData);
 		}
 
 		public void SetAllowDisableRemoteExecution()
@@ -316,13 +217,6 @@ namespace EpicGames.UBA.Impl
 			{
 				Scheduler_Destroy(_schedulerHandle);
 				_schedulerHandle = IntPtr.Zero;
-			}
-
-			// Free the GCHandles handed to native as per-process userData. Done after Scheduler_Destroy so native can no
-			// longer invoke the predicted-memory callback.
-			foreach (SchedulerProcess process in _processes)
-			{
-				process.FreeHandle();
 			}
 		}
 		#endregion

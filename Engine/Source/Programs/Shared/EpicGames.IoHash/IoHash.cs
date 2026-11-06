@@ -52,11 +52,6 @@ namespace EpicGames.Core
 		readonly uint _c = c;
 
 		/// <summary>
-		/// The eight-byte prefix of the hash, for truncating hash values to 64 bits.
-		/// </summary>
-		public ulong LongPrefix => _a;
-
-		/// <summary>
 		/// Hash consisting of zeroes
 		/// </summary>
 		public static IoHash Zero { get; } = new(0, 0, 0);

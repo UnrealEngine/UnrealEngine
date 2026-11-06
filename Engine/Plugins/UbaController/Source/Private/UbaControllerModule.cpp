@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaControllerModule.h"
-#include "UbaCloudHelpers.h"
 #include "HttpModule.h"
 #include "Misc/ConfigCacheIni.h"
 #include "UbaJobProcessor.h"
@@ -97,8 +96,7 @@ static bool IsUbaControllerEnabled()
 	}
 
 	// Check if UbaController is enabled via INI configuration in [UbaController] section.
-	// UE 5.9: a UBA Cloud provider enables UbaController too
-	return FUbaHordeConfig::Get().bIsProviderEnabled || FUbaCloudHelpers::IsConfigured();
+	return FUbaHordeConfig::Get().bIsProviderEnabled;
 }
 
 bool FUbaControllerModule::IsSupported()
