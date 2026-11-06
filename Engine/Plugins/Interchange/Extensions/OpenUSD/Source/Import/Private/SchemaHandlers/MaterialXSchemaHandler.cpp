@@ -111,8 +111,11 @@ namespace UE::MaterialXSchemaHandler::Private
 		// OriginalUid comes in as e.g. "\Texture\51AC1CF6246D6E79878C54B79C5A02619B4C43C7\king_white_base_color.jpg"
 
 		// e.g. "\Texture\<King_29a14e47d62d>/King/Materials/M_King_W_656803929"
-		// Note that this is the "remapped path", so it's the path *within the asset's own layer*
-		FString NewUid = UsdContext.MakeAssetNodeUid(MaterialPrim, TexturePrefix);
+		// Note that this is the "remapped path", so it's the path *within the asset's own layer*.
+		// If the material has Pregen scene-authored opinions this also ends with a "_mi<hash>" marker after that trailing hash,
+		// but the marker only describes the material: The textures are the same for all of its variants, and need the
+		// same uids in all of them to be found again as products of our target
+		FString NewUid = UsdUtils::RemoveMaterialInstanceHash(UsdContext.MakeAssetNodeUid(MaterialPrim, TexturePrefix));
 
 		// e.g. "/ChessSet/White/King/Materials/M_King_W"
 		const FString MaterialPrimPathStr = MaterialPrim.GetPrimPath().GetString();
