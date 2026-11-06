@@ -20,3 +20,145 @@ ArrayOfIntFunction(A:[]int, B:[]int):void={}
 assert:
     ArrayOfIntFunction(LogEventAndReturnArrayOfOne("a"), LogEventAndReturnArrayOfOne("b"))
     CoroUtils.GetEventLogString() = "ab"
+
+
+int_box := class:
+    Value:int
+
+mutable_state := class:
+    var Number:int = 1
+    var Box:int_box = int_box{Value := 1}
+    var Count:int = 0
+    var Received:[]int = array{}
+
+    ChangeNumber()<transacts>:int =
+        set Number = 2
+        0
+
+    ChangeBox()<transacts>:int =
+        set Box = int_box{Value := 2}
+        0
+
+    NextCount()<transacts>:int =
+        set Count += 1
+        Count
+
+CaptureArguments(First:int, Second:int)<computes>:[]int =
+    array{First, Second}
+
+
+# Test that a mutable field argument is read before a later argument changes it.
+assert:
+    State := mutable_state{}
+    Result := CaptureArguments(State.Number, State.ChangeNumber())
+    Result = array{1, 0}
+    State.Number = 2
+
+
+# Test that a field argument's receiver is read before a later argument replaces it.
+assert:
+    State := mutable_state{}
+    Result := CaptureArguments(State.Box.Value, State.ChangeBox())
+    Result = array{1, 0}
+
+
+# Test that order of evaluation is correct for arguments of a <decides> function.
+CaptureIncreasingArguments(First:int, Second:int)<decides><computes>:[]int =
+    First < Second
+    array{First, Second}
+
+assert:
+    State := mutable_state{}
+    Result := CaptureIncreasingArguments[State.NextCount(), State.NextCount()]
+    Result = array{1, 2}
+
+
+# Test that a call nested in another call's arguments is evaluated in order with its siblings.
+AppendArgument(Arguments:[]int, Last:int)<computes>:[]int =
+    Arguments + array{Last}
+
+assert:
+    State := mutable_state{}
+    Result := AppendArgument(CaptureArguments(State.NextCount(), State.NextCount()), State.NextCount())
+    Result = array{1, 2, 3}
+
+
+# Test that order of evaluation is correct for the arguments of a (super:) call.
+capturer := class:
+    Capture(State:mutable_state, First:int, Second:int)<transacts>:[]int = CaptureArguments(First, Second)
+
+forwarding_capturer := class(capturer):
+    Capture<override>(State:mutable_state, First:int, Second:int)<transacts>:[]int =
+        (super:)Capture(State, State.NextCount(), State.NextCount())
+
+assert:
+    State := mutable_state{}
+    Result := forwarding_capturer{}.Capture(State, 0, 0)
+    Result = array{1, 2}
+
+
+# Test that named arguments are evaluated in the order written.
+CaptureNamedArguments(First:int, ?Second:int = 0, ?Third:int = 0)<computes>:[]int =
+    array{First, Second, Third}
+
+assert:
+    State := mutable_state{}
+    Result := CaptureNamedArguments(State.NextCount(), ?Third := State.NextCount(), ?Second := State.NextCount())
+    Result = array{1, 3, 2}
+
+
+# Test that order of evaluation is correct for a native function in another package.
+assert:
+    State := mutable_state{}
+    Result := test_vni.TupleThrough((State.NextCount(), 2.5), State.NextCount())
+    Result(0) = 1
+
+
+# Test that order of evaluation is correct for coroutine arguments.
+StoreArguments(State:mutable_state, First:int, Second:int)<suspends>:void =
+    set State.Received = array{First, Second}
+
+TestCoroutineArguments()<suspends>:void =
+    State := mutable_state{}
+    StoreArguments(State, State.NextCount(), State.NextCount())
+    State.Received = array{1, 2} or Err("expected the arguments in call order")
+
+assert:
+    spawn{TestCoroutineArguments()}
+
+
+# Test that order of evaluation is correct for native coroutine arguments.
+TestNativeCoroutineArguments()<suspends>:void =
+    State := mutable_state{}
+    Result := test_vni.ParamAlignment(1.0 * State.NextCount(), logic{State.NextCount() = 2})
+    Result = true or Err("expected the logic argument to be evaluated second")
+
+assert:
+    spawn{TestNativeCoroutineArguments()}
+
+
+# Test that order of evaluation is correct for constructor arguments.
+int_pair := class:
+    First:int
+    Second:int
+
+MakeIntPair<constructor>(FirstValue:int, SecondValue:int)<transacts> := int_pair:
+    First := FirstValue
+    Second := SecondValue
+
+assert:
+    State := mutable_state{}
+    Pair := MakeIntPair(State.NextCount(), State.NextCount())
+    Pair.First = 1
+    Pair.Second = 2
+
+
+# Test that order of evaluation is correct for fallible and delegating constructor arguments.
+MakeIncreasingIntPair<constructor>(FirstValue:int, SecondValue:int)<transacts><decides> := int_pair:
+    MakeIntPair<constructor>(FirstValue < SecondValue, SecondValue)
+
+assert:
+    State := mutable_state{}
+    Pair := MakeIncreasingIntPair[State.NextCount(), State.NextCount()]
+    Pair.First = 1
+    Pair.Second = 2

@@ -1222,6 +1222,7 @@ private:
 	EEmitResult EmitInvocationIntrinsic(const uLang::CExprInvocation* Expr, const uLang::CExpressionBase* ContextExpr, const uLang::CFunction* FunctionToInvoke);
 	/** Emits a sure invocation without testing for failure */
 	EEmitResult EmitInvocationFunctionSure(const uLang::CExprInvocation* Expr, FProperty* ResultDestination);
+	EEmitResult EmitInvocationArguments(const uLang::CExprInvocation* Expr);
 
 	// Calls to reflected (`/Script/`-imported) UFunctions: standard UE calling convention (one expression per parameter,
 	// by-reference parameters as addressable locals), invoked directly via EX_FinalFunction / EX_VirtualFunction (instance)

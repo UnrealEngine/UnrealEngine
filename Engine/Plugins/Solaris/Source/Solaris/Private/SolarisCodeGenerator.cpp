@@ -2384,7 +2384,7 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationCoroutine(const uLang:
 	EmitCoroutineCallerArguments(CallSite);
 
 	// Emit the user arguments
-	if (EmitExpression_Internal(Expr->GetArgument().Get(), (FProperty*)EResultDestination::Stack) == EEmitResult::HasError)
+	if (EmitInvocationArguments(Expr) == EEmitResult::HasError)
 	{
 		return EEmitResult::HasError;
 	}
@@ -3747,6 +3747,55 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitAssignment(const uLang::CExprAss
 	return EEmitResult::HasNoReturn;
 }
 
+FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationArguments(const uLang::CExprInvocation* Expr)
+{
+	const uLang::CExpressionBase* Argument = Expr->GetArgument().Get();
+	const uLang::CExpressionBase* Callee = Expr->GetCallee().Get();
+	if (Argument->GetNodeType() != uLang::EAstNodeType::Invoke_MakeTuple ||
+		Callee->GetNodeType() != uLang::EAstNodeType::Identifier_Function)
+	{
+		return EmitExpression_Internal(Argument, (FProperty*)EResultDestination::Stack);
+	}
+
+	const uLang::CExprMakeTuple& ArgumentTuple = static_cast<const uLang::CExprMakeTuple&>(*Argument);
+	const uLang::CFunction& CalleeFunction = static_cast<const uLang::CExprIdentifierFunction&>(*Callee)._Function;
+	const bool bIsModuleFunction = CalleeFunction._EnclosingScope.GetLogicalScope().GetKind() == uLang::CScope::EKind::Module;
+	if (ArgumentTuple.SubExprNum() < 2 || (!bIsModuleFunction && !GetExplicitSelfFunction(Expr->GetCallee())))
+	{
+		return EmitExpression_Internal(Argument, (FProperty*)EResultDestination::Stack);
+	}
+
+	// UHT-generated code unpacks the tuple for UHT-imported natives; only VNI natives are known to read it by value.
+	if (CalleeFunction.IsNative())
+	{
+		const FSolarisScopeBindingData* OwnerBinding = ClassDatabase.FindBindingDataForScope(CalleeFunction.GetParentScope());
+		ULANG_ASSERTF(OwnerBinding, "Attempted to emit function call without associated binding data.");
+		if (OwnerBinding->ImportType == ESolarisImportType::UHT)
+		{
+			return EmitExpression_Internal(Argument, (FProperty*)EResultDestination::Stack);
+		}
+	}
+
+	const uLang::CTupleType& TupleType = ArgumentTuple.GetResultType(*Program)->GetNormalType().AsChecked<uLang::CTupleType>();
+	const FSolarisScopeBindingDataSimple* TupleBinding = ClassDatabase.FindBindingDataForTuple(TargetFunction.Function->GetOutermost(), &TupleType);
+	ULANG_ASSERTF(TupleBinding && TupleBinding->UEObject, "Corresponding tuple UStruct should have been mapped during reflection!");
+	UScriptStruct* ArgumentStruct = CastChecked<UScriptStruct>(TupleBinding->UEObject);
+
+	ScriptWriter << EX_StructConst;
+	ScriptWriter << static_cast<UObject*>(ArgumentStruct);
+	ScriptWriter << ArgumentStruct->GetStructureSize();
+	for (uLang::CExpressionBase* ElementExpr : ArgumentTuple.GetSubExprs())
+	{
+		if (EmitExpression_Internal(ElementExpr, (FProperty*)EResultDestination::Stack) == EEmitResult::HasError)
+		{
+			return EEmitResult::HasError;
+		}
+	}
+	ScriptWriter << EX_EndStructConst;
+
+	return EEmitResult::HasNoReturn;
+}
+
 FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationFunctionSure(
 	const uLang::CExprInvocation* Expr,
 	FProperty* ResultDestination)
@@ -3854,7 +3903,7 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationFunctionSure(
 	}
 
 	// Emit the argument.
-	EEmitResult ArgumentResult = EmitExpression_Internal(Expr->GetArgument().Get(), (FProperty*)EResultDestination::Stack);
+	EEmitResult ArgumentResult = EmitInvocationArguments(Expr);
 	if (ArgumentResult == EEmitResult::HasError)
 	{
 		return EEmitResult::HasError;
@@ -5676,7 +5725,7 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitConstructorInvocationConstructor
 	}
 
 	// Emit the argument.
-	switch (EmitExpression_Internal(Expr->GetArgument().Get(), (FProperty*)EResultDestination::Stack))
+	switch (EmitInvocationArguments(Expr))
 	{
 	case EEmitResult::HasError: return EEmitResult::HasError;
 	case EEmitResult::HasReturn: bHasReturn = true; break;
@@ -5737,7 +5786,7 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationConstructorSure(const 
 	}
 
 	// Emit the argument.
-	switch (EmitExpression_Internal(Expr->GetArgument().Get(), (FProperty*)EResultDestination::Stack))
+	switch (EmitInvocationArguments(Expr))
 	{
 	case EEmitResult::HasError: return EEmitResult::HasError;
 	case EEmitResult::HasReturn: bHasReturn = true; break;
@@ -5837,7 +5886,7 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationConstructorFallible(co
 		}
 
 		// Emit the argument.
-		switch (EmitExpression_Internal(Expr->GetArgument().Get(), (FProperty*)EResultDestination::Stack))
+		switch (EmitInvocationArguments(Expr))
 		{
 		case EEmitResult::HasError: return EEmitResult::HasError;
 		case EEmitResult::HasReturn: bHasReturn = true; break;
