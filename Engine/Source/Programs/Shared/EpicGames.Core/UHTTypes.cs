@@ -151,6 +151,7 @@ namespace EpicGames.Core
 			ValidateModuleDependencies = reader.ReadBool();
 			TypeDenyListFile = reader.ReadString();
 			FunctionKeepListFile = reader.ReadString();
+			TypeDenyListModules = reader.ReadString();
 		}
 
 		public readonly void Write(BinaryArchiveWriter writer)
@@ -160,6 +161,7 @@ namespace EpicGames.Core
 			writer.WriteBool(ValidateModuleDependencies);
 			writer.WriteString(TypeDenyListFile);
 			writer.WriteString(FunctionKeepListFile);
+			writer.WriteString(TypeDenyListModules);
 		}
 
 		public readonly void Write(IMemoryWriter writer)
@@ -188,8 +190,9 @@ namespace EpicGames.Core
 		public bool ValidateModuleDependencies { get; set; } = false;
 
 		/// <summary>
-		/// Full path of a file of UCLASS, USTRUCT and UENUM source names that get no compiled-in registration (one per line, '#'
-		/// starts a comment), or null. From the target's UHTTypeDenyListFile.
+		/// Full path of a file of UCLASS, USTRUCT and UENUM source names (one per line, '#' starts a comment) that UHT leaves
+		/// unregistered unless registered reflection data reaches them (UhtTypeDenyListResolver), or null. From the target's
+		/// UHTTypeDenyListFile.
 		/// </summary>
 		public string? TypeDenyListFile { get; set; } = null;
 
@@ -199,6 +202,12 @@ namespace EpicGames.Core
 		/// target's UHTFunctionKeepListFile.
 		/// </summary>
 		public string? FunctionKeepListFile { get; set; } = null;
+
+		/// <summary>
+		/// With a type deny list, the names of the target's UObject modules (sorted, separated by ';'). UHT resolves the list against
+		/// every parsed module, so a configuration with another module set must run UHT again; null without a type deny list
+		/// </summary>
+		public string? TypeDenyListModules { get; set; } = null;
 
 		/// <summary>
 		/// If true, enable the input cache read

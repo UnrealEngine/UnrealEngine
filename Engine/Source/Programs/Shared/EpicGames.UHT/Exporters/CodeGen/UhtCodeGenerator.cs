@@ -10,6 +10,7 @@ using EpicGames.Core;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
+using Microsoft.Extensions.Logging;
 
 namespace EpicGames.UHT.Exporters.CodeGen
 {
@@ -73,7 +74,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		public UhtSession Session => Factory.Session;
 
 		/// <summary>
-		/// UCLASS, USTRUCT and UENUM source names that get no compiled-in registration (UHTTargetSettings.TypeDenyListFile), or null
+		/// UCLASS, USTRUCT and UENUM source names that get no compiled-in registration: the target's list
+		/// (UHTTargetSettings.TypeDenyListFile) less the types registered reflection data reaches (UhtTypeDenyListResolver), or null
 		/// </summary>
 		public IReadOnlySet<string>? TypeDenyList { get; }
 
@@ -96,8 +98,53 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			ObjectInfos = new ObjectInfo[Factory.Session.ObjectTypeCount];
 			PackageInfos = new PackageInfo[Factory.Session.PackageTypeCount];
 			ModuleInfos = new ModuleInfo[Factory.Session.Manifest!.Modules.Count];
-			TypeDenyList = ReadNameList(Factory, Factory.Session.TargetSettings?.TypeDenyListFile);
 			FunctionKeepList = ReadNameList(Factory, Factory.Session.TargetSettings?.FunctionKeepListFile);
+			TypeDenyList = ResolveTypeDenyList(ReadNameList(Factory, Factory.Session.TargetSettings?.TypeDenyListFile));
+		}
+
+		/// <summary>
+		/// Whether a class function keeps its reflection data (its UFunction, parameter properties and native function table
+		/// entry). With the target's keep list (UHTTargetSettings.FunctionKeepListFile), a native function that is not an event,
+		/// RPC, exec, delegate or Verse function and is not in the list has none, because nothing can call it through reflection
+		/// in that target.
+		/// </summary>
+		/// <param name="function">The class function</param>
+		/// <returns>True when the function keeps its reflection data</returns>
+		public bool KeepsReflectionData(UhtFunction function)
+		{
+			if (FunctionKeepList == null || !function.FunctionFlags.HasAnyFlags(EFunctionFlags.Native))
+			{
+				return true;
+			}
+			if (function.FunctionFlags.HasAnyFlags(EFunctionFlags.Event | EFunctionFlags.BlueprintEvent | EFunctionFlags.Net | EFunctionFlags.NetResponse | EFunctionFlags.Exec | EFunctionFlags.Delegate) || function.IsVerseField)
+			{
+				return true;
+			}
+			return FunctionKeepList.Contains(function.EngineName);
+		}
+
+		/// <summary>
+		/// The target's deny list less every listed type that registered code still reaches (UhtTypeDenyListResolver, which states
+		/// the rules). Each kept type is logged with the field that keeps it, so the list can be corrected.
+		/// </summary>
+		/// <param name="denyList">The names read from the target's list, or null when it names none</param>
+		/// <returns>The names that get no registration, or null when the target names no list</returns>
+		private HashSet<string>? ResolveTypeDenyList(HashSet<string>? denyList)
+		{
+			if (denyList == null || denyList.Count == 0)
+			{
+				return denyList;
+			}
+			UhtTypeDenyListResolution resolution = UhtTypeDenyListResolver.Resolve(Session, denyList, KeepsReflectionData);
+			if (resolution.Kept.Count > 0)
+			{
+				foreach ((string type, string field) in resolution.Kept)
+				{
+					Session.Logger.LogInformation("UHT type deny list: {Type} stays registered because {Field} references it", type, field);
+				}
+				Session.Logger.LogInformation("UHT type deny list: {Kept} of {Denied} listed types stay registered (referenced by registered types)", resolution.Kept.Count, denyList.Count);
+			}
+			return new HashSet<string>(resolution.Denied, StringComparer.Ordinal);
 		}
 
 		/// <summary>
