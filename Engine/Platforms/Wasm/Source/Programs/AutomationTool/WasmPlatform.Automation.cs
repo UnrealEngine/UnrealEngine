@@ -1469,7 +1469,8 @@ public class WasmPlatform : Platform
 	/// cooked for: a tier is listed when the project targets it, [/Script/WasmTargetPlatform.WasmTargetSettings]
 	/// bTargetMobileDeferredTier (the mobile deferred tier, SP_WEBGPU_ES3_1_DEFERRED) or bTargetDesktopTier (the desktop tier's
 	/// opt-in, SP_WEBGPU_SM5), both false by default (forward only), and the stage has its shaders. A cook that skipped a tier
-	/// (-WebGPUNoSM5, a cook from before the setting was turned on) stages none of its shader files, so the page must not pick it:
+	/// (a cook with the tier's off option, -WebGPUNoMobileDeferred or -WebGPUNoSM5, or from before the setting was turned on)
+	/// stages none of its shader files, so the page must not pick it:
 	/// the setting alone would claim "sm5": true for a stage the desktop renderer cannot run on. The page's compat check
 	/// (wasm-compat.js tiers()) reads "sm5", "deferred" and "shaderPlatforms"; a stage without the file is forward only.
 	/// Format v1: {"version": 1, "sm5": bool, "deferred": bool, "shaderPlatforms": ["ES3_1", ("ES3_1_DEFERRED",) ("SM5")]}</summary>
@@ -1494,12 +1495,12 @@ public class WasmPlatform : Platform
 			&& !x.StartsWith("PipelinePrewarm-", StringComparison.OrdinalIgnoreCase) && !x.StartsWith("WebGPUPrewarm-", StringComparison.OrdinalIgnoreCase));
 		bool bDeferredTier = false;
 		bool bDesktopTier = false;
-		foreach ((string Name, string Setting, bool bOn, System.Text.RegularExpressions.Regex Pattern) in new[] { ("deferred", "bTargetMobileDeferredTier", bDeferredSetting, DeferredTierFile), ("desktop", "bTargetDesktopTier", bDesktopSetting, DesktopTierFile) })
+		foreach ((string Name, string Setting, string CookSwitch, bool bOn, System.Text.RegularExpressions.Regex Pattern) in new[] { ("deferred", "bTargetMobileDeferredTier", "-WebGPUNoMobileDeferred", bDeferredSetting, DeferredTierFile), ("desktop", "bTargetDesktopTier", "-WebGPUNoSM5", bDesktopSetting, DesktopTierFile) })
 		{
 			bool bFiles = Cooked(Pattern);
 			if (bOn && !bFiles)
 			{
-				Logger.LogWarning("Wasm: {Setting} is set but the stage has no {Name}-tier shaders (a cook with -WebGPUNoSM5 or before the setting): wasm-tiers.json leaves the {Name} tier out; recook for it", Setting, Name);
+				Logger.LogWarning("Wasm: {Setting} is set but this cook made no {Name}-tier shaders (a cook with {CookSwitch} or before the setting): wasm-tiers.json leaves the {TierName} tier out; recook for it", Setting, Name, CookSwitch, Name);
 			}
 			else if (!bOn && bFiles)
 			{
