@@ -1348,28 +1348,35 @@ public class WasmPlatform : Platform
 			("EndLinkText", "ue-end-link-text", x => x),
 			("IntroShellScript", "ue-shell", x => x),
 			("CrashReportUrl", "ue-crash-url", x => x),
-			("bCrashReportAsksFirst", "ue-crash-consent", x => x.Equals("False", StringComparison.OrdinalIgnoreCase) ? "always" : "ask"),
+			("bCrashReportAsksFirst", "ue-crash-consent", x => x.Trim().Equals("False", StringComparison.OrdinalIgnoreCase) || x.Trim() == "0" ? "always" : "ask"),
 			("MinLogicalCpus", "ue-min-cpus", x => x),
 			("MinDeviceMemoryGB", "ue-min-memory-gb", x => x),
 			("RequiredTextureFeatures", "ue-texture-formats", x => x),
 			("MobileDevices", "ue-mobile", x => x.ToLowerInvariant()),
 			("OtherBrowserAdvice", "ue-browser-advice", x => x),
 			("NativeBuildUrl", "ue-native-build", x => x),
-			("bGpuCheckPicksResolution", "ue-gpucheck", x => x.Equals("True", StringComparison.OrdinalIgnoreCase) ? "1" : "0"),
+			("bGpuCheckPicksResolution", "ue-gpucheck", BoolMeta),
 			("PersistentStorage", "ue-persist", x => x.ToLowerInvariant()),
-			("bInjectIsolationHeaders", "ue-sw-isolation", x => x.Equals("True", StringComparison.OrdinalIgnoreCase) ? "1" : "0"),
+			("bInjectIsolationHeaders", "ue-sw-isolation", BoolMeta),
 			// threading and sound per device class (wasm-compat.js threading(); the template's defaults: iOS single without sound)
 			("IOSThreadingMode", "ue-threads-ios", ThreadingMeta),
 			("AndroidThreadingMode", "ue-threads-android", ThreadingMeta),
 			("DesktopThreadingMode", "ue-threads-desktop", ThreadingMeta),
-			("bIOSEnableSound", "ue-sound-ios", x => x.Equals("True", StringComparison.OrdinalIgnoreCase) ? "1" : "0"),
-			("bAndroidEnableSound", "ue-sound-android", x => x.Equals("True", StringComparison.OrdinalIgnoreCase) ? "1" : "0"),
-			("bDesktopEnableSound", "ue-sound-desktop", x => x.Equals("True", StringComparison.OrdinalIgnoreCase) ? "1" : "0"),
-			("bSingleThreadedAudioThread", "ue-audio-thread", x => x.Equals("True", StringComparison.OrdinalIgnoreCase) ? "1" : "0"),
+			("bIOSEnableSound", "ue-sound-ios", BoolMeta),
+			("bAndroidEnableSound", "ue-sound-android", BoolMeta),
+			("bDesktopEnableSound", "ue-sound-desktop", BoolMeta),
+			("bSingleThreadedAudioThread", "ue-audio-thread", BoolMeta),
 			("IOSPthreadPoolSize", "ue-pool-ios", PoolMeta),
 			("AndroidPthreadPoolSize", "ue-pool-android", PoolMeta),
 			("DesktopPthreadPoolSize", "ue-pool-desktop", PoolMeta),
 		};
+
+		/// <summary>A bool setting as the page reads it: 1 or 0. The ini accepts True and 1 (ConfigHierarchy's bool parse)</summary>
+		static string BoolMeta(string Value)
+		{
+			string Trimmed = Value.Trim();
+			return Trimmed.Equals("True", StringComparison.OrdinalIgnoreCase) || Trimmed == "1" ? "1" : "0";
+		}
 
 		/// <summary>EWasmThreadingMode as the page reads it: single or threaded</summary>
 		static string ThreadingMeta(string Value)
@@ -2009,14 +2016,21 @@ public class WasmPlatform : Platform
 				byte Section = Data[Pos++];
 				ulong Size = 0;
 				int Shift = 0;
-				byte Byte;
-				do
+				byte Byte = 0x80;
+				// A section size is a LEB128 u32 (at most 5 bytes); one cut off by the end of the file is as malformed as one too large
+				while (Byte >= 0x80 && Pos < Data.Length && Shift < 35)
 				{
 					Byte = Data[Pos++];
 					Size |= (ulong)(Byte & 0x7F) << Shift;
 					Shift += 7;
 				}
-				while (Byte >= 0x80);
+				if (Byte >= 0x80 || Size > (ulong)(Data.Length - Pos))
+				{
+					// Seen when the link ran inside UBA on a build before the link left it: the rewritten wasm kept its old length,
+					// so its last section is followed by the tail of the larger file it replaced
+					throw new AutomationException("Wasm: {0} is not a valid WebAssembly binary: section {1} at byte {2} is {3} bytes, past the end of the file ({4} bytes). Delete it and link again.",
+						Path, Section, Pos, Size, Data.Length);
+				}
 				if (Section != 0 && Section != 11)
 				{
 					Hash.TransformBlock(new byte[] { Section }, 0, 1, null, 0);
