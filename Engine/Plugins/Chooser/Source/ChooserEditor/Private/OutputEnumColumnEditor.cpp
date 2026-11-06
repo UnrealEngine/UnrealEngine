@@ -45,7 +45,7 @@ public:
 				if (const UEnum* Enum = OutputEnumColumnPointer->InputValue.template Get<FChooserParameterEnumBase>().GetEnum())
 				{
 					return SNew(SEnumComboBox, Enum)
-						.bForceBitFlags(Enum->HasAnyEnumFlags(EEnumFlags::Flags) || Enum->HasMetaData(TEXT("Bitflags")))
+						.bForceBitFlags(FOutputEnumColumn::IsBitflagsEnum(Enum))
 						.IsEnabled_Lambda([this](){ return IsEnabled(); } )
 						.CurrentValue(EnumValue)
 						.OnEnumSelectionChanged_Lambda([this](int32 InEnumValue, ESelectInfo::Type)
@@ -153,7 +153,7 @@ TSharedRef<SWidget> CreateOutputEnumColumnWidget(UChooserTable* Chooser, FChoose
 									{
 										if (const UEnum* Enum = OutputEnumColumn->GetEnum())
 										{
-											if (!Enum->HasAnyEnumFlags(EEnumFlags::Flags) && !Enum->HasMetaData(TEXT("Bitflags")))
+											if (!FOutputEnumColumn::IsBitflagsEnum(Enum))
 											{
 												return Enum->GetDisplayNameTextByValue(OutputEnumColumn->TestValue);
 											}
@@ -176,7 +176,7 @@ TSharedRef<SWidget> CreateOutputEnumColumnWidget(UChooserTable* Chooser, FChoose
 		return SNew(SOutputEnumCell).TransactionObject(Chooser).OutputEnumColumn(OutputEnumColumn)
        			.OnValueSet_Lambda([OutputEnumColumn](int Value)
        			{
-       				OutputEnumColumn->FallbackValue.Value = static_cast<uint32>(Value);
+       				OutputEnumColumn->SetValue(static_cast<uint8>(Value), ChooserColumn_SpecialIndex_Fallback);
        			})
        			.EnumValue_Lambda([OutputEnumColumn, Row]()
        			{
@@ -191,7 +191,7 @@ TSharedRef<SWidget> CreateOutputEnumColumnWidget(UChooserTable* Chooser, FChoose
 			{
 				if (OutputEnumColumn->RowValues.IsValidIndex(Row))
 				{
-					OutputEnumColumn->RowValues[Row].Value = static_cast<uint32>(Value);
+					OutputEnumColumn->SetValue(static_cast<uint8>(Value), Row);
 				}
 			})
 			.EnumValue_Lambda([OutputEnumColumn, Row]()
