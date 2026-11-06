@@ -3,7 +3,7 @@
 	"MinVersion": "r27c",
 	"MaxVersion": "r30",
 
-	"AutoSDKDirectory": "-28",
+	"AutoSDKDirectory": "-29",
 
 	"platforms": "android-36",
 	"build-tools": "36.0.0",
