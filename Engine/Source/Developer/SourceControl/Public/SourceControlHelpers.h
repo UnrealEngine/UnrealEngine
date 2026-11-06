@@ -21,6 +21,7 @@
 
 #include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "AsyncFunctionResult/AsyncFunctionResultString.h"
+#include "AsyncFunctionResult/AsyncFunctionResultStringArray.h"
 #include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
 
 #include "SourceControlHelpers.generated.h"
@@ -344,23 +345,6 @@ public:
 	TArray<FSourceControlRevisionInfo> Value;
 
 	bool SetValue(TArray<FSourceControlRevisionInfo> InValue)
-	{
-		return MaybeBroadcastSuccessfulCompletion(MoveTemp(InValue), Value);
-	}
-};
-
-/** Async result that completes with a list of strings. */
-UCLASS(MinimalAPI)
-class UAsyncFunctionResultSourceControlStrings : public UAsyncFunctionResult
-{
-	GENERATED_BODY()
-
-public:
-	/** The strings. Valid once the result completes without an error. */
-	UPROPERTY(BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers")
-	TArray<FString> Value;
-
-	bool SetValue(TArray<FString> InValue)
 	{
 		return MaybeBroadcastSuccessfulCompletion(MoveTemp(InValue), Value);
 	}
@@ -987,7 +971,7 @@ public:
 	 * @return Awaits the identifiers of the submitted changelists: revision ids for Lore, changelist numbers for Perforce. Fails when source control is unavailable, the repository does not exist or the provider fails the operation.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
-	static UE_API UAsyncFunctionResultSourceControlStrings* ListSubmittedChangelists(const FString& Revision = TEXT(""), int32 Length = 100, const FString& Repository = TEXT(""));
+	static UE_API UAsyncFunctionResultStringArray* ListSubmittedChangelists(const FString& Revision = TEXT(""), int32 Length = 100, const FString& Repository = TEXT(""));
 
 	/**
 	 * Gets the details of a submitted changelist, such as its description, author and date. Async: await the result.

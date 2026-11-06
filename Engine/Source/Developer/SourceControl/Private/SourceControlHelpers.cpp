@@ -2679,36 +2679,36 @@ namespace
 	}
 }
 
-UAsyncFunctionResultSourceControlStrings* USourceControlHelpers::ListSubmittedChangelists(const FString& Revision, int32 Length, const FString& Repository)
+UAsyncFunctionResultStringArray* USourceControlHelpers::ListSubmittedChangelists(const FString& Revision, int32 Length, const FString& Repository)
 {
 	using namespace UE::AsyncFunctionResult;
 
 	if (Length <= 0)
 	{
-		return MakeErrorResult<UAsyncFunctionResultSourceControlStrings>(TEXT("length must be positive"));
+		return MakeErrorResult<UAsyncFunctionResultStringArray>(TEXT("length must be positive"));
 	}
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
 	if (!Provider.IsEnabled() || !Provider.IsAvailable())
 	{
-		return MakeErrorResult<UAsyncFunctionResultSourceControlStrings>(TEXT("source control is not enabled or available"));
+		return MakeErrorResult<UAsyncFunctionResultStringArray>(TEXT("source control is not enabled or available"));
 	}
 
 	const TValueOrError<TArray<FString>, FString> RepositoryFilesOrError = ToRepositoryFiles(Repository);
 	if (RepositoryFilesOrError.HasError())
 	{
-		return MakeErrorResult<UAsyncFunctionResultSourceControlStrings>(RepositoryFilesOrError.GetError());
+		return MakeErrorResult<UAsyncFunctionResultStringArray>(RepositoryFilesOrError.GetError());
 	}
 	const TArray<FString>& RepositoryFiles = RepositoryFilesOrError.GetValue();
 
-	UAsyncFunctionResultSourceControlStrings* AsyncResult = NewObject<UAsyncFunctionResultSourceControlStrings>();
+	UAsyncFunctionResultStringArray* AsyncResult = NewObject<UAsyncFunctionResultStringArray>();
 
 	TSharedRef<FGetSubmittedChangelists, ESPMode::ThreadSafe> ListOp = ISourceControlOperation::Create<FGetSubmittedChangelists>();
 	ListOp->SetPaginationRevisionOffset(Revision);
 	ListOp->SetPaginationLimit(Length);
 
 	ExecuteAsync(*AsyncResult, Provider, ListOp, nullptr, RepositoryFiles, TEXT("failed to list the submitted changelists"),
-		[](UAsyncFunctionResultSourceControlStrings& Result, const TSharedRef<FGetSubmittedChangelists, ESPMode::ThreadSafe>& CompletedListOp)
+		[](UAsyncFunctionResultStringArray& Result, const TSharedRef<FGetSubmittedChangelists, ESPMode::ThreadSafe>& CompletedListOp)
 		{
 			TArray<FString> Identifiers;
 			Identifiers.Reserve(CompletedListOp->GetSubmittedChangelists().Num());

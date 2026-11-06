@@ -945,7 +945,7 @@ void FSourceControlHelpersSpec::Define()
 		It(TEXT("Errors when the length is not positive"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
-			TStrongObjectPtr<UAsyncFunctionResultSourceControlStrings> Result(USourceControlHelpers::ListSubmittedChangelists(TEXT(""), 0));
+			TStrongObjectPtr<UAsyncFunctionResultStringArray> Result(USourceControlHelpers::ListSubmittedChangelists(TEXT(""), 0));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
 			TestTrue(TEXT("Error mentions the length"), Result->Error.Contains(TEXT("length must be positive")));
 		});
@@ -954,7 +954,7 @@ void FSourceControlHelpersSpec::Define()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
-			TStrongObjectPtr<UAsyncFunctionResultSourceControlStrings> Result(USourceControlHelpers::ListSubmittedChangelists());
+			TStrongObjectPtr<UAsyncFunctionResultStringArray> Result(USourceControlHelpers::ListSubmittedChangelists());
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
 			TestTrue(TEXT("Error mentions source control"),
 				Result->Error.Contains(TEXT("source control is not enabled or available")));
@@ -964,7 +964,7 @@ void FSourceControlHelpersSpec::Define()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().SubmittedChangelistIds = { TEXT("300"), TEXT("200"), TEXT("100") };
-			TStrongObjectPtr<UAsyncFunctionResultSourceControlStrings> Result(USourceControlHelpers::ListSubmittedChangelists());
+			TStrongObjectPtr<UAsyncFunctionResultStringArray> Result(USourceControlHelpers::ListSubmittedChangelists());
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
 			TestEqual(TEXT("No error"), Result->Error, FString());
 			TestEqual(TEXT("Returns the identifiers"), Result->Value, Scoped.GetFake().SubmittedChangelistIds);
@@ -977,7 +977,7 @@ void FSourceControlHelpersSpec::Define()
 		{
 			FScopedFakeSourceControl Scoped;
 			const FString Repository = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
-			TStrongObjectPtr<UAsyncFunctionResultSourceControlStrings> Result(USourceControlHelpers::ListSubmittedChangelists(TEXT(""), 100, FPaths::ProjectDir()));
+			TStrongObjectPtr<UAsyncFunctionResultStringArray> Result(USourceControlHelpers::ListSubmittedChangelists(TEXT(""), 100, FPaths::ProjectDir()));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
 			TestEqual(TEXT("No error"), Result->Error, FString());
 			TestEqual(TEXT("Listed the repository"), Scoped.GetFake().LastSubmittedChangelistsFiles, TArray<FString>{ Repository });
@@ -986,7 +986,7 @@ void FSourceControlHelpersSpec::Define()
 		It(TEXT("Errors when the repository directory does not exist"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
-			TStrongObjectPtr<UAsyncFunctionResultSourceControlStrings> Result(
+			TStrongObjectPtr<UAsyncFunctionResultStringArray> Result(
 				USourceControlHelpers::ListSubmittedChangelists(TEXT(""), 100, FPaths::ProjectSavedDir() / TEXT("NoSuchSubmittedRepository")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
 			TestTrue(TEXT("Error mentions the repository"), Result->Error.Contains(TEXT("repository directory does not exist")));
@@ -995,7 +995,7 @@ void FSourceControlHelpersSpec::Define()
 		It(TEXT("Passes the revision and length to the provider"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
-			TStrongObjectPtr<UAsyncFunctionResultSourceControlStrings> Result(USourceControlHelpers::ListSubmittedChangelists(TEXT("200"), 10));
+			TStrongObjectPtr<UAsyncFunctionResultStringArray> Result(USourceControlHelpers::ListSubmittedChangelists(TEXT("200"), 10));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
 			TestEqual(TEXT("No error"), Result->Error, FString());
 			TestEqual(TEXT("Started from the revision"), Scoped.GetFake().LastSubmittedPaginationRevision, FString(TEXT("200")));
@@ -1007,7 +1007,7 @@ void FSourceControlHelpersSpec::Define()
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().OperationsToFail = { FName("GetSubmittedChangelists") };
 			Scoped.GetFake().FailureErrorMessages = { FText::FromString(TEXT("server unreachable")) };
-			TStrongObjectPtr<UAsyncFunctionResultSourceControlStrings> Result(USourceControlHelpers::ListSubmittedChangelists());
+			TStrongObjectPtr<UAsyncFunctionResultStringArray> Result(USourceControlHelpers::ListSubmittedChangelists());
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
 			TestTrue(TEXT("Error mentions the operation"), Result->Error.Contains(TEXT("failed to list the submitted changelists")));
 			TestTrue(TEXT("Error has the provider's reason"), Result->Error.Contains(TEXT("server unreachable")));
