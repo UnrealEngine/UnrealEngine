@@ -185,7 +185,8 @@ BEGIN_DEFINE_SPEC(FCustomizableObjectScriptingSubsystemSpec, "System.Plugins.Mut
 				return true;
 			}
 
-			TestTrue(TEXT("The editor ticked while compiling"), Ticks > 1);
+			// Ticks is kept between calls: the ticker calls the same mutable lambda every tick
+			TestTrue(TEXT("The editor ticked while compiling"), Ticks > 1); //-V547
 			TestTrue(TEXT("No error"), StrongResult->Error.IsEmpty());
 			Then(*StrongResult);
 			Done.Execute();
