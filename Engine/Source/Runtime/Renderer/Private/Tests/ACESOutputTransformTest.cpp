@@ -187,8 +187,10 @@ bool FACESOutputTransformTest::RunTest(const FString& Parameters)
 			// Input buffer (created + uploaded in one call).
 			FRDGBufferRef InputBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("ACES2Test.Input"), InputColors);
 
-			// Output buffers.
-			const FRDGBufferDesc OutputDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FVector4f), NumColors);
+			// Output buffers. These are read back via AddEnqueueCopyPass, which requires
+			// SourceCopy usage - without it RHI validation logs an error and fails the test.
+			FRDGBufferDesc OutputDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FVector4f), NumColors);
+			OutputDesc.Usage |= EBufferUsageFlags::SourceCopy;
 			FRDGBufferRef ForwardBuffer = GraphBuilder.CreateBuffer(OutputDesc, TEXT("ACES2Test.OutForward"));
 			FRDGBufferRef RoundTripBuffer = GraphBuilder.CreateBuffer(OutputDesc, TEXT("ACES2Test.OutRoundTrip"));
 
@@ -218,7 +220,8 @@ bool FACESOutputTransformTest::RunTest(const FString& Parameters)
 
 			// --- Display-side round-trip pass: display -> scene -> display (DISPLAY_SIDE_ROUNDTRIP permutation). ---
 			FRDGBufferRef DisplayInputBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("ACES2Test.DisplayInput"), DisplayColors);
-			const FRDGBufferDesc DisplayBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FVector4f), NumDisplayColors);
+			FRDGBufferDesc DisplayBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FVector4f), NumDisplayColors);
+			DisplayBufferDesc.Usage |= EBufferUsageFlags::SourceCopy; // DisplayRoundTrip is read back below
 			FRDGBufferRef DisplayInterBuffer = GraphBuilder.CreateBuffer(DisplayBufferDesc, TEXT("ACES2Test.DisplayInter"));
 			FRDGBufferRef DisplayRoundTripBuffer = GraphBuilder.CreateBuffer(DisplayBufferDesc, TEXT("ACES2Test.DisplayRoundTrip"));
 
