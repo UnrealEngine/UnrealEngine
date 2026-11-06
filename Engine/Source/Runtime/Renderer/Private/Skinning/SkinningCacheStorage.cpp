@@ -6,6 +6,7 @@
 #include "RenderGraphResources.h"
 #include "RenderGraphUtils.h"
 #include "RHICommandList.h"
+#include "SkinningCacheDefinitions.h"
 
 namespace UE::SkinningCache
 {
@@ -21,17 +22,50 @@ namespace UE::SkinningCache
 	}
 
 	template <typename BufferTraits>
+	int32 TStorage<BufferTraits>::AllocateUnits(int32 NumUnits, uint64 MaxEndBytes)
+	{
+		const int32 FirstUnit = Allocator.Allocate(NumUnits);
+
+		if ((uint64(FirstUnit) + uint64(NumUnits)) * Alignment <= MaxEndBytes)
+		{
+			return FirstUnit;
+		}
+
+		// Consolidated so the freed tail span does not count as a hole for compaction.
+		Allocator.Free(FirstUnit, NumUnits);
+		Allocator.Consolidate();
+		return INDEX_NONE;
+	}
+
+	template <typename BufferTraits>
 	FBlock TStorage<BufferTraits>::AllocateBlock(uint32 Size)
 	{
 		const int32 NumUnits = int32(FMath::DivideAndRoundUp(FMath::Max(Size, 1u), Alignment));
-		const int32 FirstUnit = Allocator.Allocate(NumUnits);
+		const int32 FirstUnit = AllocateUnits(NumUnits, ReservedBytes);
 
-		if ((uint64(FirstUnit) + uint64(NumUnits)) * Alignment > ReservedBytes)
+		if (FirstUnit == INDEX_NONE)
 		{
-			// Consolidated so the freed tail span does not count as a hole for compaction.
-			Allocator.Free(FirstUnit, NumUnits);
-			Allocator.Consolidate();
 			bHasAllocationFailure = true;
+			return {};
+		}
+
+		return { .Offset = uint32(FirstUnit) * Alignment, .Size = uint32(NumUnits) * Alignment };
+	}
+
+	template <typename BufferTraits>
+	FBlock TStorage<BufferTraits>::AllocateCommittedBlock(uint32 Size, uint64 MaxEndBytes)
+	{
+		const int32 NumUnits = int32(FMath::DivideAndRoundUp(FMath::Max(Size, 1u), Alignment));
+		const uint64 NumBytes = uint64(NumUnits) * Alignment;
+		const uint64 MaxCommittedEndBytes = FMath::Min(MaxEndBytes, ReservedBytes);
+		const int32 FirstUnit = (NumBytes <= MaxCommittedEndBytes) ? AllocateUnits(NumUnits, MaxCommittedEndBytes) : INDEX_NONE;
+
+		if (FirstUnit == INDEX_NONE)
+		{
+			// Growing can't fit a block past the reservation, so it doesn't count toward the next required size.
+			const bool bExceedsReservation = GetAllocatedBytesEnd() + NumBytes > ReservedBytes;
+			NumOverflowBytes += bExceedsReservation ? 0 : NumBytes;
+			bHasAllocationFailure |= bExceedsReservation;
 			return {};
 		}
 
@@ -54,6 +88,7 @@ namespace UE::SkinningCache
 		constexpr uint64 MinCommittedBytes = uint64(8) << 20;
 		constexpr uint32 CompactionIntervalPlans = 60;
 
+		NumOverflowBytes = 0;
 		Allocator.Consolidate();
 
 		const uint64 CommittedBytes = uint64(Allocator.GetMaxSize()) * Alignment;
@@ -109,7 +144,7 @@ namespace UE::SkinningCache
 		ensureMsgf(!PooledBuffer || GetAllocatedBytesEnd() <= GetCommittedBytes(),
 			TEXT("Skinning cache: %llu bytes are allocated in a %llu byte storage buffer."), GetAllocatedBytesEnd(), GetCommittedBytes());
 
-		return FRequiredSize(GetAllocatedBytesEnd());
+		return FRequiredSize(GetAllocatedBytesEnd() + NumOverflowBytes);
 	}
 
 	template <typename BufferTraits>
@@ -118,7 +153,10 @@ namespace UE::SkinningCache
 		constexpr uint32 CommitGranularity = 1u << 20;
 		constexpr uint64 ShrinkSlackBytes = uint64(4) << 20;
 
-		uint64 NeededBytes = Align(FMath::Max(NumAllocatedBytes, uint64(CommitGranularity)), uint64(CommitGranularity));
+		// Vertex views of the last entry may read less than one vertex past its end.
+		constexpr uint64 TailBytes = SKINNING_CACHE_NUM_POSITION_BYTES;
+
+		uint64 NeededBytes = Align(FMath::Max(NumAllocatedBytes + TailBytes, uint64(CommitGranularity)), uint64(CommitGranularity));
 		const uint64 CommittedBytes = GetCommittedBytes();
 		if (NeededBytes < CommittedBytes && CommittedBytes - NeededBytes < ShrinkSlackBytes)
 		{

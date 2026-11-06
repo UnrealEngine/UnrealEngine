@@ -387,6 +387,7 @@ void FSkinningCache::Plan(
 	FRasterStats& RasterStats = Stats.Raster;
 
 	bool bCompactsStorage = false;
+	uint64 MaxCommittedEndBytes = MAX_uint64;
 
 #if RHI_RAYTRACING
 	FRayTracingStats& RayTracingStats = Stats.RayTracing;
@@ -421,6 +422,13 @@ void FSkinningCache::Plan(
 
 			// Free immediately: reallocated entries will be populated before any render pass executes.
 			Compacted.ReleaseBlocks();
+		}
+
+		// Committed blocks end within the buffer the required size commits. It counts the raster entries compaction freed in place,
+		// so blocks that don't grow the storage wait for the next plan.
+		if (Packet.Capacities.RequiredStorageSize.IsSet())
+		{
+			MaxCommittedEndBytes = bCompactsStorage ? 0 : Packet.Capacities.RequiredStorageSize->GetNumBaseBytes();
 		}
 	}
 
@@ -631,7 +639,7 @@ void FSkinningCache::Plan(
 				// Ray traced entries animate: a BLAS reads them every frame.
 				LODDemand.AnimatedSlots.CombineWithBitwiseOR(LODDemand.RayTraceSlots, EBitwiseOperatorFlags::MaintainSize);
 
-				const FSlotEntries::FResizeResult Resize = LOD.Entries.ResizeEntries(LODDemand.RasterSlots, LODDemand.RayTraceSlots, *Storage, DeferredReleases);
+				const FSlotEntries::FResizeResult Resize = LOD.Entries.ResizeEntries(LODDemand.RasterSlots, LODDemand.RayTraceSlots, *Storage, DeferredReleases, MaxCommittedEndBytes);
 
 				bIsMissingRasterEntries |= Resize.bHasMissingRasterEntries;
 				bAnyMissing |= Resize.bHasMissingAllocations;
@@ -698,7 +706,7 @@ void FSkinningCache::Plan(
 #if RHI_RAYTRACING
 			if (Primitive.IsSkinnedForRayTracing())
 			{
-				bAnyMissing |= RayTracingUpdates.UpdateSlots(RHICmdList, Primitive, LODs, Demand, BuildCandidates);
+				RayTracingUpdates.UpdateSlots(Primitive, LODs, Demand, BuildCandidates, Packet.UnbuiltRayTracingSlots);
 			}
 #endif
 
@@ -730,10 +738,9 @@ void FSkinningCache::Plan(
 
 		CSV_CUSTOM_STAT(SkinningRasterCache, RasterModeChanges, VertexFactoryChanges.Num() - NumPendingVertexFactoryChanges, ECsvCustomStatOp::Accumulate);
 
-		if (bAnyMissing && !bHasReportedAllocationFailure)
+		if (bAnyMissing)
 		{
-			bHasReportedAllocationFailure = true;
-			UE_LOGF(LogRenderer, Warning, "Skinning cache: failed to allocate vertex storage or a BLAS; affected instances draw inline or the reference pose and trace static geometry. Storage is retried with a backoff of up to %u plans, BLASes next plan.", FSlotEntries::MaxNumBackoffPlans);
+			ReportAllocationFailure();
 		}
 	}
 
@@ -782,6 +789,15 @@ void FSkinningCache::Plan(
 		Audit();
 	}
 #endif
+}
+
+void FSkinningCache::ReportAllocationFailure()
+{
+	if (!bHasReportedAllocationFailure)
+	{
+		bHasReportedAllocationFailure = true;
+		UE_LOGF(LogRenderer, Warning, "Skinning cache: failed to allocate vertex storage or a BLAS; affected instances draw inline or the reference pose and trace static geometry. Storage is retried with a backoff of up to %u plans, BLASes next plan.", FSlotEntries::MaxNumBackoffPlans);
+	}
 }
 
 void FSkinningCache::AdmitRasterPrimitives(TConstArrayView<FPrimitive*> BudgetOrder, UE::SkinningCache::FPlanDemand& Demand, FRasterStats& Stats)

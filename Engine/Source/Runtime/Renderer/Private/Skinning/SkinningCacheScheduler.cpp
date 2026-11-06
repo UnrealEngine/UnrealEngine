@@ -156,10 +156,11 @@ void FSkinningCacheScheduler::LaunchPlan(
 	}
 
 	Cache->ApplyVisibilityFeedback();
-	Cache->PrepareStorage(GraphBuilder);
 
 	UE::SkinningCache::FUpdatePacket& Packet = *GraphBuilder.AllocObject<UE::SkinningCache::FUpdatePacket>();
 	GraphBuilder.Blackboard.Create<FSkinningCacheUpdate>(FSkinningCacheUpdate{ .Packet = &Packet });
+
+	Cache->PrepareStorage(GraphBuilder, Packet);
 
 	Packet.bIsFirstPlanOfFrame = (LastPlanFrame != GFrameCounterRenderThread);
 	LastPlanFrame = GFrameCounterRenderThread;
@@ -328,6 +329,7 @@ void FSkinningCacheScheduler::Dispatch(FRDGBuilder& GraphBuilder, const UE::Skin
 		const TArray<FRDGBufferRef, SceneRenderingAllocator> BuiltAdjacencies = Adjacencies.AddBuildPasses(GraphBuilder);
 
 		Cache->Dispatch(GraphBuilder, SceneInputs, BuiltAdjacencies, *Packet);
+		Cache->CreateRayTracingGeometries(GraphBuilder, *Packet);
 	}
 }
 

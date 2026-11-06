@@ -52,6 +52,13 @@ namespace UE::SkinningCache
 
 		/** Returns an invalid block when no storage is available. */
 		virtual FBlock AllocateBlock(uint32 Size) = 0;
+
+		/**
+		 * Allocates without growing the source: returns an invalid block when it does not end within MaxEndBytes,
+		 * and a later required size has room for it.
+		 */
+		virtual FBlock AllocateCommittedBlock(uint32 Size, uint64 MaxEndBytes) = 0;
+
 		virtual void FreeBlock(const FBlock& Block) = 0;
 	};
 
@@ -81,8 +88,7 @@ namespace UE::SkinningCache
 
 	/**
 	 * Blocks in one persistent buffer. Where reserved resources are supported it reserves its address space and commits memory as it grows,
-	 * so its RHI buffer never changes and ray tracing geometry can point into it; elsewhere growing reallocates it (block offsets stay valid,
-	 * the RHI buffer does not).
+	 * so its RHI buffer never changes; elsewhere growing reallocates it (block offsets stay valid, the RHI buffer does not).
 	 */
 	template <typename BufferTraits>
 	class TStorage final : public IBlockSource
@@ -96,6 +102,7 @@ namespace UE::SkinningCache
 
 		//~ Begin IBlockSource Interface
 		RENDERER_API virtual FBlock AllocateBlock(uint32 Size) override;
+		RENDERER_API virtual FBlock AllocateCommittedBlock(uint32 Size, uint64 MaxEndBytes) override;
 		RENDERER_API virtual void FreeBlock(const FBlock& Block) override;
 		//~ End IBlockSource Interface
 
@@ -105,6 +112,7 @@ namespace UE::SkinningCache
 		public:
 			explicit FRequiredSize(uint64 InNumBytes)
 				: NumBytes(InNumBytes)
+				, NumBaseBytes(InNumBytes)
 			{
 			}
 
@@ -118,24 +126,33 @@ namespace UE::SkinningCache
 				return NumBytes;
 			}
 
+			/** The size without the added blocks. */
+			uint64 GetNumBaseBytes() const
+			{
+				return NumBaseBytes;
+			}
+
 		private:
 			uint64 NumBytes = 0;
+			uint64 NumBaseBytes = 0;
 		};
 
-		/** The size the current blocks need; unset for reserved buffers, which commit memory as blocks are allocated. */
+		/**
+		 * The size the current blocks need, plus the committed blocks that did not fit since the last ShouldCompact.
+		 * Unset for reserved buffers, which commit memory as blocks are allocated.
+		 */
 		TOptional<FRequiredSize> GetRequiredSize() const;
+
+		bool IsReserved() const
+		{
+			return Buffer.IsReserved();
+		}
 
 		/**
 		 * [Scene update] Allocates the buffer on first use (before blocks are handed to consumers) and commits memory for every block.
 		 * Sized from RequiredSize when set, instead of the allocator.
 		 */
 		void Update(FRDGBuilder& GraphBuilder, const TOptional<FRequiredSize>& RequiredSize = {});
-
-		/** The RHI buffer never changes (ray tracing geometry may point into it). */
-		bool HasStableBuffer() const
-		{
-			return Buffer.IsReserved();
-		}
 
 		/** Null before the first Update. */
 		FRHIBuffer* GetBuffer() const;
@@ -160,18 +177,23 @@ namespace UE::SkinningCache
 		}
 
 		/**
-		 * Once per plan: consolidates the free spans, advances the compaction interval and returns whether the plan compacts the storage
-		 * (mostly holes, or an allocation failed while holes were free). Clears the allocation failure at each decision point.
+		 * Once per plan, before it allocates: consolidates the free spans, advances the compaction interval and returns whether the plan
+		 * compacts the storage (mostly holes, or an allocation failed while holes were free). Clears the allocation failure at each
+		 * decision point, and the committed blocks that did not fit.
 		 */
 		bool ShouldCompact();
 
 	private:
+		/** Returns INDEX_NONE when the units don't end within MaxEndBytes. */
+		int32 AllocateUnits(int32 NumUnits, uint64 MaxEndBytes);
+
 		int32 GetNumNeededWords(uint64 NumAllocatedBytes) const;
 
 		UE::RendererPrivateUtils::Implementation::TPersistentBuffer<uint32, BufferTraits> Buffer;
 		FRDGPooledBuffer* PooledBuffer = nullptr;
 		FSpanAllocator Allocator;
 		uint64 ReservedBytes = 0;
+		uint64 NumOverflowBytes = 0;
 		uint32 NumPlansSinceCompaction = 0;
 		bool bHasAllocationFailure = false;
 	};
@@ -327,13 +349,17 @@ namespace UE::SkinningCache
 
 		void ReleaseEntries(IBlockSource& Source, FReleaseList& OutReleases);
 
-		/** Each slot gets an entry of Layout::SelectNumPoseHalves halves; a failed allocation keeps the slot's old entry. */
+		/**
+		 * Each slot gets an entry of Layout::SelectNumPoseHalves halves; a failed allocation keeps the slot's old entry.
+		 * Entries without a raster slot end within MaxCommittedEndBytes.
+		 */
 		template <typename BitAllocatorType>
 		FResizeResult ResizeEntries(
 			const TBitArray<BitAllocatorType>& RasterSlots,
 			const TBitArray<BitAllocatorType>& RayTraceSlots,
 			IBlockSource& Source,
-			FReleaseList& OutReleases);
+			FReleaseList& OutReleases,
+			uint64 MaxCommittedEndBytes = MAX_uint64);
 
 		bool Validate(TArray<FString>& OutErrors) const;
 
@@ -353,7 +379,8 @@ namespace UE::SkinningCache
 		const TBitArray<BitAllocatorType>& RasterSlots,
 		const TBitArray<BitAllocatorType>& RayTraceSlots,
 		IBlockSource& Source,
-		FReleaseList& OutReleases)
+		FReleaseList& OutReleases,
+		uint64 MaxCommittedEndBytes)
 	{
 		// After a failed allocation, nothing allocates until the backoff has passed. Released blocks free only next plan,
 		// so releasing and allocating in one pass allocates the same blocks as releasing first.
@@ -383,10 +410,20 @@ namespace UE::SkinningCache
 				continue;
 			}
 
+			// Entries without a raster slot don't grow the storage, so they can't take the space sized for raster entries;
+			// a later plan has room for them.
+			const bool bIsRayTraceOnly = !bIsRasterSlot;
+			const uint32 NumEntryBytes = Layout::GetNumEntryBytes(NumPoseBytes, NumPoseHalves);
+
 			FBlock Block;
 			if (!bIsDelayed && !Result.bHasMissingAllocations)
 			{
-				Block = Source.AllocateBlock(Layout::GetNumEntryBytes(NumPoseBytes, NumPoseHalves));
+				Block = bIsRayTraceOnly ? Source.AllocateCommittedBlock(NumEntryBytes, MaxCommittedEndBytes) : Source.AllocateBlock(NumEntryBytes);
+			}
+
+			if (!Block.IsValid() && bIsRayTraceOnly)
+			{
+				continue;
 			}
 
 			if (!Block.IsValid())

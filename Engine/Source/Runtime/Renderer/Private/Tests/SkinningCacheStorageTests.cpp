@@ -43,7 +43,8 @@ bool FSkinningCacheStorageAllocationTest::RunTest(const FString& Parameters)
 		UE::SkinningCache::FStorage FullStorage;
 		const uint32 MaxBlockBytes = MAX_uint32 & ~(Alignment - 1);
 		const UE::SkinningCache::FBlock LastPageBlock = FullStorage.AllocateBlock(MaxBlockBytes);
-		TestEqual(TEXT("A stable buffer only allocates within its whole reserved pages"), LastPageBlock.IsValid(), !FullStorage.HasStableBuffer());
+		const bool bIsReserved = !FullStorage.GetRequiredSize().IsSet();
+		TestEqual(TEXT("A reserved buffer only allocates within its whole reserved pages"), LastPageBlock.IsValid(), !bIsReserved);
 
 		FullStorage.FreeBlock(LastPageBlock);
 		const uint32 WholePagesBytes = uint32((uint64(1) << 32) - (64 << 10));
@@ -63,11 +64,22 @@ bool FSkinningCacheStorageRequiredSizeTest::RunTest(const FString& Parameters)
 	TArray<UE::SkinningCache::FBlock> LiveBlocks;
 	FRandomStream Random(1234);
 	bool bEndHolds = true;
+	bool bCommittedBlocksHold = true;
+	bool bRequiredSizeCountsOverflow = true;
+	uint64 NumOverflowBytes = 0;
+	int32 NumCommittedFailures = 0;
+	int32 NumCommittedBlocks = 0;
 
 	for (int32 Round = 0; Round < 200; ++Round)
 	{
-		// Selection: the allocator end before the plan releases, compacts and allocates.
-		UE::SkinningCache::FStorage::FRequiredSize RequiredSize(Storage.GetAllocatedBytesEnd());
+		// Selection: the allocator end, plus the committed blocks that did not fit, before the plan releases, compacts and allocates.
+		UE::SkinningCache::FStorage::FRequiredSize RequiredSize(Storage.GetAllocatedBytesEnd() + NumOverflowBytes);
+
+		const TOptional<UE::SkinningCache::FStorage::FRequiredSize> StorageRequiredSize = Storage.GetRequiredSize();
+		bRequiredSizeCountsOverflow &= !StorageRequiredSize.IsSet() || (StorageRequiredSize->GetNumBaseBytes() == RequiredSize.GetNumBaseBytes());
+
+		Storage.ShouldCompact();
+		NumOverflowBytes = 0;
 
 		for (int32 BlockIndex = LiveBlocks.Num() - 1; BlockIndex >= 0; --BlockIndex)
 		{
@@ -95,6 +107,7 @@ bool FSkinningCacheStorageRequiredSizeTest::RunTest(const FString& Parameters)
 			}
 		}
 
+		// Blocks with room in the required size, interleaved with committed blocks that never grow it.
 		const int32 NumNewBlocks = Random.RandRange(0, 8);
 
 		for (int32 NewIndex = 0; NewIndex < NumNewBlocks; ++NewIndex)
@@ -102,12 +115,65 @@ bool FSkinningCacheStorageRequiredSizeTest::RunTest(const FString& Parameters)
 			const uint32 Size = uint32(Random.RandRange(1, 64 << 10));
 			LiveBlocks.Add(Storage.AllocateBlock(Size));
 			RequiredSize.AddBlocks(1, Size);
+
+			const uint32 CommittedSize = uint32(Random.RandRange(1, 64 << 10));
+			const UE::SkinningCache::FBlock CommittedBlock = Storage.AllocateCommittedBlock(CommittedSize, RequiredSize.GetNumBaseBytes());
+
+			if (CommittedBlock.IsValid())
+			{
+				bCommittedBlocksHold &= (uint64(CommittedBlock.Offset) + CommittedBlock.Size <= RequiredSize.GetNumBaseBytes());
+				LiveBlocks.Add(CommittedBlock);
+				++NumCommittedBlocks;
+			}
+			else
+			{
+				NumOverflowBytes += Align(CommittedSize, UE::SkinningCache::FStorage::Alignment);
+				++NumCommittedFailures;
+			}
 		}
 
 		bEndHolds &= (Storage.GetAllocatedBytesEnd() <= RequiredSize.GetNumBytes());
 	}
 
 	TestTrue(TEXT("The allocator end never passes the end before the plan plus the new blocks"), bEndHolds);
+	TestTrue(TEXT("Committed blocks end within the base size"), bCommittedBlocksHold);
+	TestTrue(TEXT("The storage's required size counts the committed blocks that did not fit"), bRequiredSizeCountsOverflow);
+	TestTrue(TEXT("Some committed blocks wait for a later plan"), NumCommittedFailures > 0);
+	TestTrue(TEXT("Some committed blocks fit"), NumCommittedBlocks > 0);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheStorageCommittedOverflowTest,
+	"System.Renderer.SkinningCache.StorageCommittedOverflow",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FSkinningCacheStorageCommittedOverflowTest::RunTest(const FString& Parameters)
+{
+	UE::SkinningCache::FStorage Storage(64 << 20);
+	if (Storage.IsReserved())
+	{
+		AddInfo(TEXT("Reserved storage commits memory as blocks are allocated; nothing to test."));
+		return true;
+	}
+
+	constexpr uint32 BlockSize = 4096;
+	const UE::SkinningCache::FBlock RasterBlock = Storage.AllocateBlock(BlockSize);
+
+	Storage.ShouldCompact();
+	const uint64 FirstPlanEndBytes = Storage.GetRequiredSize()->GetNumBaseBytes();
+	const UE::SkinningCache::FBlock Rejected = Storage.AllocateCommittedBlock(BlockSize, FirstPlanEndBytes);
+	TestTrue(TEXT("A committed block past the required size fails"), RasterBlock.IsValid() && !Rejected.IsValid());
+
+	const uint64 SecondPlanEndBytes = Storage.GetRequiredSize()->GetNumBaseBytes();
+	TestEqual(TEXT("The next required size counts the failed block"), SecondPlanEndBytes, FirstPlanEndBytes + BlockSize);
+
+	Storage.ShouldCompact();
+	const UE::SkinningCache::FBlock Accepted = Storage.AllocateCommittedBlock(BlockSize, SecondPlanEndBytes);
+	TestTrue(TEXT("The failed block fits the next plan"), Accepted.IsValid());
+
+	const UE::SkinningCache::FBlock Compacting = Storage.AllocateCommittedBlock(BlockSize, 0);
+	TestFalse(TEXT("A compacting plan commits no blocks"), Compacting.IsValid());
 
 	return true;
 }
@@ -133,6 +199,11 @@ namespace UE::SkinningCacheStorageTests
 			}
 			++NumBlocks;
 			return Storage.AllocateBlock(Size);
+		}
+
+		virtual UE::SkinningCache::FBlock AllocateCommittedBlock(uint32 Size, uint64 MaxEndBytes) override
+		{
+			return AllocateBlock(Size);
 		}
 
 		virtual void FreeBlock(const UE::SkinningCache::FBlock& Block) override
@@ -305,23 +376,32 @@ bool FSkinningCacheEntryHalvesTest::RunTest(const FString& Parameters)
 	Releases.ReleaseBlocks();
 	TestEqual(TEXT("Everything returned"), Source.NumBlocks, 0);
 
-	// A failed ray traced slot leaves the raster entries complete; a raster slot skipped after a failure is missing.
+	// A failed slot that is only ray traced waits for a later plan: nothing is missing and later slots still allocate.
 	{
 		FFakeBlockSource OneBlock(1);
 		FSlotEntries RayTraceFails(64);
 		RayTraceFails.SetNumSlots(2, OneBlock, Releases);
 		const FSlotEntries::FResizeResult RayTraceResize = RayTraceFails.ResizeEntries(MakeRequested(2, { 0 }), MakeRequested(2, { 1 }), OneBlock, Releases);
-		TestTrue(TEXT("Failed ray traced slot: allocation missing"), RayTraceResize.bHasMissingAllocations);
+		TestFalse(TEXT("Failed ray traced slot: no missing allocation"), RayTraceResize.bHasMissingAllocations);
 		TestFalse(TEXT("Failed ray traced slot: raster entries complete"), RayTraceResize.bHasMissingRasterEntries);
+		TestTrue(TEXT("Failed ray traced slot: raster entry allocated"), RayTraceFails[0].HasPreviousPose() && !RayTraceFails[1].IsAllocated());
 		RayTraceFails.SetNumSlots(0, OneBlock, Releases);
 		Releases.ReleaseBlocks();
 
 		FFakeBlockSource NoBlocks(0);
+		FSlotEntries RasterAfterRayTrace(64);
+		RasterAfterRayTrace.SetNumSlots(2, NoBlocks, Releases);
+		const FSlotEntries::FResizeResult RasterResize = RasterAfterRayTrace.ResizeEntries(MakeRequested(2, { 1 }), MakeRequested(2, { 0, 1 }), NoBlocks, Releases);
+		TestEqual(TEXT("Raster slot after a failed ray traced slot: attempted"), NoBlocks.NumAllocateCalls, 2);
+		TestTrue(TEXT("Raster slot after a failed ray traced slot: raster entry missing"), RasterResize.bHasMissingRasterEntries);
+		RasterAfterRayTrace.SetNumSlots(0, NoBlocks, Releases);
+
+		FFakeBlockSource NoRasterBlocks(0);
 		FSlotEntries RasterSkipped(64);
-		RasterSkipped.SetNumSlots(2, NoBlocks, Releases);
-		const FSlotEntries::FResizeResult RasterResize = RasterSkipped.ResizeEntries(MakeRequested(2, { 1 }), MakeRequested(2, { 0, 1 }), NoBlocks, Releases);
-		TestEqual(TEXT("Raster slot after a failure: not attempted"), NoBlocks.NumAllocateCalls, 1);
-		TestTrue(TEXT("Raster slot after a failure: raster entry missing"), RasterResize.bHasMissingRasterEntries);
+		RasterSkipped.SetNumSlots(2, NoRasterBlocks, Releases);
+		const FSlotEntries::FResizeResult SkippedResize = RasterSkipped.ResizeEntries(MakeRequested(2, { 0, 1 }), MakeRequested(2, {}), NoRasterBlocks, Releases);
+		TestEqual(TEXT("Raster slot after a failed raster slot: not attempted"), NoRasterBlocks.NumAllocateCalls, 1);
+		TestTrue(TEXT("Raster slot after a failed raster slot: raster entry missing"), SkippedResize.bHasMissingRasterEntries);
 	}
 
 	return true;

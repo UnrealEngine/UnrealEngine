@@ -462,9 +462,36 @@ const UE::SkinningCache::FPrimitiveLOD* UE::SkinningCache::FindLOD(const FPrimit
 	return (LODHandle != INDEX_NONE) ? LODs[LODHandle].Get() : nullptr;
 }
 
-void FSkinningCache::PrepareStorage(FRDGBuilder& GraphBuilder)
+void FSkinningCache::PrepareStorage(FRDGBuilder& GraphBuilder, FUpdatePacket& Packet)
 {
-	Storage->Update(GraphBuilder);
+	// A regular buffer is sized once per plan, from the plan's required size.
+	if (Storage->IsReserved())
+	{
+		Storage->Update(GraphBuilder);
+	}
+
+	Packet.StorageBuffer = Storage->GetBuffer();
+}
+
+void FSkinningCache::CreateRayTracingGeometries(FRDGBuilder& GraphBuilder, FUpdatePacket& Packet)
+{
+#if RHI_RAYTRACING
+	FRHIBuffer* StorageBuffer = Storage->GetBuffer();
+	if (!StorageBuffer)
+	{
+		return;
+	}
+
+	const bool bIsStorageReplaced = (StorageBuffer != Packet.StorageBuffer);
+
+	Packet.PlanTask = GraphBuilder.AddCommandListSetupTask([this, &Packet, StorageBuffer, bIsStorageReplaced](FRHICommandList& RHICmdList)
+	{
+		if (!RayTracingUpdates.CreateGeometries(RHICmdList, Packet.UnbuiltRayTracingSlots, LODs, StorageBuffer, bIsStorageReplaced))
+		{
+			ReportAllocationFailure();
+		}
+	}, TArray<UE::Tasks::FTask>{ Packet.PlanTask });
+#endif
 }
 
 bool FSkinningCache::IsRasterFromCache(int32 PrimitiveIndex) const
@@ -476,7 +503,7 @@ bool FSkinningCache::IsRasterFromCache(int32 PrimitiveIndex) const
 bool FSkinningCache::SupportsRayTracing() const
 {
 #if RHI_RAYTRACING
-	return Storage->HasStableBuffer();
+	return true;
 #else
 	return false;
 #endif

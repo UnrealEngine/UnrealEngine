@@ -33,6 +33,10 @@ struct FRayTracingExternalUpdateRequest
 	TOptional<uint32> VertexBufferOffset;
 
 	float Priority = 0.0f;
+
+	/** Granted even when the budget is exhausted; it still counts toward the budget. */
+	bool bIgnoresBudget = false;
+
 	uint64 UserData = 0;
 };
 

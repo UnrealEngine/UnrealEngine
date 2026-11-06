@@ -127,15 +127,22 @@ namespace UE::SkinningCache::RayTracing
 		void Reclaim();
 
 		/**
-		 * Releases, creates and rebuilds the primitive's BLASes at their admitted LODs (after its entries were resized).
-		 * Built BLASes refit, unbuilt ones become initial build candidates. Returns whether a geometry could not be created.
+		 * Releases and rebuilds the primitive's BLASes at their admitted LODs (after its entries were resized), and moves slots to
+		 * other LODs. Built BLASes refit; unbuilt slots, with or without a geometry, become initial build candidates.
 		 */
-		bool UpdateSlots(
-			FRHICommandListBase& RHICmdList,
+		void UpdateSlots(
 			FPrimitive& Primitive,
 			const FLODs& LODs,
 			FPlanDemand& Demand,
-			TArray<Budget::FRayTracingBuildCandidate, SceneRenderingAllocator>& OutBuildCandidates);
+			TArray<Budget::FRayTracingBuildCandidate, SceneRenderingAllocator>& OutBuildCandidates,
+			TArray<FSlotRef, SceneRenderingAllocator>& OutUnbuiltSlots);
+
+		/**
+		 * Once the plan's storage buffer is committed: creates the geometries of unbuilt slots without one, and of all unbuilt slots
+		 * when the buffer was replaced, then publishes their primitives' views. Refits of the next render point at the replaced buffer.
+		 * Returns whether every geometry was created; a slot whose creation failed has none until a later plan creates it.
+		 */
+		bool CreateGeometries(FRHICommandListBase& RHICmdList, TConstArrayView<FSlotRef> UnbuiltSlots, const FLODs& LODs, FRHIBuffer* StorageBuffer, bool bIsStorageReplaced);
 
 		void SelectInitialBuilds(TArrayView<Budget::FRayTracingBuildCandidate> BuildCandidates, bool bCompactsStorage);
 
@@ -169,6 +176,8 @@ namespace UE::SkinningCache::RayTracing
 		/** By scene primitive index. */
 		TBitArray<> GatheredPrimitives;
 		uint64 NumBLASBytes = 0;
+		/** Built geometries read a replaced storage buffer until their next refit, which the next render requests regardless of the budget. */
+		bool bHasReplacedStorageBuffer = false;
 	};
 
 	// Per primitive (no queued work)

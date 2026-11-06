@@ -933,7 +933,7 @@ void FRayTracingDynamicGeometryUpdateManager::ClassifyRequests(bool bUseTracingF
 	{
 		const uint32 TotalPrimitiveCount = Refit.Geometry->GetInitializer().TotalPrimitiveCount;
 
-		if (bBudgetExhausted)
+		if (bBudgetExhausted && !Refit.bIgnoresBudget)
 		{
 			INC_DWORD_STAT_BY(STAT_RayTracingDynamicSkippedPrimitives, TotalPrimitiveCount);
 			return;

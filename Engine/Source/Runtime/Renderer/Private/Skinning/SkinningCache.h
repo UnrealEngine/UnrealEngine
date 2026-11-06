@@ -145,6 +145,9 @@ namespace UE::SkinningCache
 		const RecomputeTangents::FAdjacencyRegistry* Adjacencies = nullptr;
 		FPlanCapacities Capacities;
 
+		/** The storage buffer before the plan; committing the plan can replace it. */
+		FBufferRHIRef StorageBuffer;
+
 		TArray<UE::SkinningCache::EPoseUpdate, SceneRenderingAllocator> PoseUpdates;
 		TArray<FLODRange, SceneRenderingAllocator> SelectableLODs;
 
@@ -158,6 +161,9 @@ namespace UE::SkinningCache
 
 		TArray<FVertexStreamUpdate, SceneRenderingAllocator> VertexStreamUpdates;
 		TArray<int32> RemovedMeshViewLODs;
+
+		/** Ray tracing slots awaiting a build, with or without a geometry. */
+		TArray<FSlotRef, SceneRenderingAllocator> UnbuiltRayTracingSlots;
 
 		bool bIsFirstPlanOfFrame = false;
 		bool bIsCommitted = false;
@@ -450,11 +456,14 @@ public:
 		FSkinningCacheInstances::FGetSceneInstances GetSceneInstances,
 		UE::SkinningCache::FQueryActiveSlots QueryActiveSlots);
 
-	/** Before the plan: the storage buffer exists (ray tracing geometry points at it). */
-	void PrepareStorage(FRDGBuilder& GraphBuilder);
+	/** Before the plan: the packet holds the storage buffer the plan runs over. */
+	void PrepareStorage(FRDGBuilder& GraphBuilder, FUpdatePacket& Packet);
 
 	/** The frame's first scene update commits the plan: the instance state upload takes the plan's results when the graph compiles. */
 	void CommitPlan(FRDGBuilder& GraphBuilder, FUpdatePacket& Packet);
+
+	/** After the committed plan's passes: the packet's plan task also creates the plan's ray tracing geometries over the committed storage buffer. */
+	void CreateRayTracingGeometries(FRDGBuilder& GraphBuilder, FUpdatePacket& Packet);
 
 	/** The plan can still run while CommitPlan and Dispatch add their passes: no validation of plan results. */
 	bool IsAsyncPlanSupported() const;
@@ -576,6 +585,7 @@ private:
 	void PublishInstanceStates(const FPrimitive& Primitive, FSkinningCacheInstances::FGetSceneInstances GetSceneInstances);
 	void ReportFrameStats(const FStats& Stats);
 	void ReportStats(const FStats& Stats);
+	void ReportAllocationFailure();
 
 #if !UE_BUILD_SHIPPING
 	struct FEntryLocation

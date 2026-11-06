@@ -208,6 +208,55 @@ namespace UE::SkinningCache::RayTracing
 		Slot = FRayTracingSlot();
 	}
 
+	bool FGeometryUpdates::CreateGeometries(FRHICommandListBase& RHICmdList, TConstArrayView<FSlotRef> UnbuiltSlots, const FLODs& LODs, FRHIBuffer* StorageBuffer, bool bIsStorageReplaced)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::CreateGeometries);
+
+		bHasReplacedStorageBuffer |= bIsStorageReplaced;
+
+		// A geometry keeps its buffer alive until it is built. A primitive's slots are contiguous.
+		TArray<FPrimitive*, SceneRenderingAllocator> ChangedPrimitives;
+		bool bCreatedAll = true;
+
+		for (const FSlotRef& Ref : UnbuiltSlots)
+		{
+			FRayTracingSlot& Slot = *FindSlot(Ref);
+			if (Slot.Geometry && !bIsStorageReplaced)
+			{
+				continue;
+			}
+
+			if (Slot.Geometry)
+			{
+				ReleasedGeometries.Add(MoveTemp(Slot.Geometry));
+			}
+
+			if (ChangedPrimitives.IsEmpty() || ChangedPrimitives.Last() != Ref.Primitive)
+			{
+				ChangedPrimitives.Add(Ref.Primitive);
+			}
+
+			const FPrimitiveLOD* LOD = FindLOD(*Ref.Primitive, LODs, Slot.LODIndex);
+			Slot.Geometry = CreateSkinnedRayTracingGeometry(RHICmdList, LOD->RayTracing->GeometryTemplate, StorageBuffer, Slot.VertexOffset, Slot.LODIndex, Ref.Slot);
+
+			if (!Slot.Geometry)
+			{
+				bCreatedAll = false;
+				continue;
+			}
+
+			NumBLASBytes += Slot.Geometry->GetSizeInfo().ResultSize;
+		}
+
+		// The plan published the views before the geometries existed. A slot that failed creation falls back to the static pose.
+		for (FPrimitive* Primitive : ChangedPrimitives)
+		{
+			PublishView(*Primitive, LODs);
+		}
+
+		return bCreatedAll;
+	}
+
 	void FGeometryUpdates::ResizePrimitive(FPrimitive& Primitive, uint32 NumSlots)
 	{
 		TArray<FRayTracingSlot>& Slots = Primitive.RayTracing.Slots;
@@ -477,16 +526,14 @@ namespace UE::SkinningCache::RayTracing
 		}
 	}
 
-	bool FGeometryUpdates::UpdateSlots(
-		FRHICommandListBase& RHICmdList,
+	void FGeometryUpdates::UpdateSlots(
 		FPrimitive& Primitive,
 		const FLODs& LODs,
 		FPlanDemand& Demand,
-		TArray<Budget::FRayTracingBuildCandidate, SceneRenderingAllocator>& OutBuildCandidates)
+		TArray<Budget::FRayTracingBuildCandidate, SceneRenderingAllocator>& OutBuildCandidates,
+		TArray<FSlotRef, SceneRenderingAllocator>& OutUnbuiltSlots)
 	{
 		const FRayTracingSlotDemand SlotDemand = Demand.GetRayTracingSlots(Primitive);
-		FRHIBuffer* StorageBuffer = Storage->GetBuffer();
-		bool bAnyMissing = false;
 
 		for (uint32 SlotIndex = 0; SlotIndex < Primitive.NumSlots; ++SlotIndex)
 		{
@@ -502,37 +549,22 @@ namespace UE::SkinningCache::RayTracing
 				ReleaseSlot(Slot);
 			}
 
-			if (!Entry)
+			// Slots without an allocated entry aren't ray traced from the cache.
+			if (!Entry || !Entry->IsAllocated())
 			{
 				continue;
 			}
 
+			// Geometries are created over the storage buffer once the plan commits it.
 			if (Action == EBLASAction::Create || Action == EBLASAction::Recreate)
 			{
-				Slot.EntryOffset = Entry->Block.Offset;
-				Slot.VertexOffset = Layout::GetCurrentPoseOffset(*Entry, LOD->NumPoseBytes);
 				Slot.LODIndex = int8(AdmittedLOD);
-				Slot.Geometry = CreateSkinnedRayTracingGeometry(RHICmdList, Setup->GeometryTemplate, StorageBuffer, Slot.VertexOffset, AdmittedLOD, SlotIndex);
-
-				if (!Slot.Geometry)
-				{
-					Slot = FRayTracingSlot();
-					bAnyMissing = true;
-					continue;
-				}
-
-				NumBLASBytes += Slot.Geometry->GetSizeInfo().ResultSize;
 			}
 
-			if (Action == EBLASAction::Rebuild)
+			if (Action == EBLASAction::Create || Action == EBLASAction::Recreate || Action == EBLASAction::Rebuild)
 			{
 				Slot.EntryOffset = Entry->Block.Offset;
 				Slot.State = EBLASState::Unbuilt;
-			}
-
-			if (!Slot.Geometry)
-			{
-				continue;
 			}
 
 			// Built BLASes refit at the entry's new pose, unless a topology/deformation change requires a rebuild.
@@ -552,15 +584,17 @@ namespace UE::SkinningCache::RayTracing
 				continue;
 			}
 
+			const FSlotRef Ref = { .Primitive = &Primitive, .Slot = SlotIndex };
+
 			OutBuildCandidates.Add(
 			{
-				  .Ref = { .Primitive = &Primitive, .Slot = SlotIndex }
+				  .Ref = Ref
 				, .Priority = SlotDemand.Priorities[SlotIndex]
 				, .NumTriangles = Setup->NumTrianglesPerSlot
 			});
-		}
 
-		return bAnyMissing;
+			OutUnbuiltSlots.Add(Ref);
+		}
 	}
 
 	void FGeometryUpdates::SelectInitialBuilds(TArrayView<Budget::FRayTracingBuildCandidate> BuildCandidates, bool bCompactsStorage)
@@ -682,13 +716,18 @@ namespace UE::SkinningCache::RayTracing
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::GetRequests);
 
-		// A slot shared across the scene has no view distance.
-		const auto AddRequest = [](const FRayTracingSlot& Slot, TArray<FRayTracingExternalUpdateRequest>& OutRequests)
+		// A slot shared across the scene has no view distance. Builds and refits read the segments of the geometry's initializer.
+		FRHIBuffer* StorageBuffer = Storage->GetBuffer();
+		const bool bIsStorageReplaced = bHasReplacedStorageBuffer;
+		bHasReplacedStorageBuffer = false;
+
+		const auto AddRequest = [](const FRayTracingSlot& Slot, TArray<FRayTracingExternalUpdateRequest>& OutRequests) -> FRayTracingExternalUpdateRequest&
 		{
 			FRayTracingExternalUpdateRequest& Request = OutRequests.AddDefaulted_GetRef();
 			Request.Geometry = Slot.Geometry.Get();
 			Request.VertexBufferOffset = Slot.VertexOffset;
 			Request.Priority = 0.5f;
+			return Request;
 		};
 
 		OutBuilds.Reserve(OutBuilds.Num() + InitialBuilds.Num());
@@ -705,24 +744,39 @@ namespace UE::SkinningCache::RayTracing
 			}
 		}
 
-		// Refits: the plan's marked slots of gathered primitives, while still built and marked (an update clears the mark, so later
-		// renders of the frame skip them). Primitives handed off since the plan have no handle.
+		// Refits: the plan's marked slots of gathered primitives, or of all primitives over a replaced buffer, while still built and marked
+		// (an update clears the mark, so later renders of the frame skip them). Primitives handed off since the plan have no handle.
 		int32 NumRefitRequests = 0;
 
 		for (const FSlotRef& Ref : RefitSlots)
 		{
 			const FPrimitive& Primitive = *Ref.Primitive;
-			const bool bIsGathered = (Primitive.Handle != INDEX_NONE)
-				&& GatheredPrimitives.IsValidIndex(Primitive.PrimitiveIndex)
-				&& GatheredPrimitives[Primitive.PrimitiveIndex];
-			const FRayTracingSlot* Slot = bIsGathered ? FindSlot(Ref) : nullptr;
+			const FRayTracingSlot* Slot = (Primitive.Handle != INDEX_NONE) ? FindSlot(Ref) : nullptr;
 
 			if (!Slot || !Slot->Geometry || Slot->State != EBLASState::Built || !Slot->Geometry->GetRequiresUpdate())
 			{
 				continue;
 			}
 
-			AddRequest(*Slot, OutRefits);
+			const bool bIsGathered = GatheredPrimitives.IsValidIndex(Primitive.PrimitiveIndex) && GatheredPrimitives[Primitive.PrimitiveIndex];
+			if (!bIsGathered && !bIsStorageReplaced)
+			{
+				continue;
+			}
+
+			if (bIsStorageReplaced)
+			{
+				FRayTracingGeometryInitializer Initializer = Slot->Geometry->GetInitializer();
+
+				for (FRayTracingGeometrySegment& Segment : Initializer.Segments)
+				{
+					Segment.VertexBuffer = StorageBuffer;
+				}
+
+				Slot->Geometry->SetInitializer(MoveTemp(Initializer));
+			}
+
+			AddRequest(*Slot, OutRefits).bIgnoresBudget = bIsStorageReplaced;
 			++NumRefitRequests;
 		}
 
