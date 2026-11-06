@@ -957,11 +957,11 @@ private:
 			return Op;
 		}
 
-		static FAsyncSetupOp MoveProducersToAsyncCompute(FRDGPass* Pass, int32 NumBuffers, int32 NumTextures)
+		static FAsyncSetupOp MoveProducersToAsyncCompute(FRDGPass* Pass, int32 InNumBuffers, int32 InNumTextures)
 		{
-			check(uint32(NumBuffers) < (1u << 24u) && uint32(NumTextures) < (1u << 24u));
+			check(uint32(InNumBuffers) < (1u << 24u) && uint32(InNumTextures) < (1u << 24u));
 
-			FAsyncSetupOp Op(EType::MoveProducersToAsyncCompute, uint64(NumBuffers) | (uint64(NumTextures) << 24ull));
+			FAsyncSetupOp Op(EType::MoveProducersToAsyncCompute, uint64(InNumBuffers) | (uint64(InNumTextures) << 24ull));
 			Op.Pass = Pass;
 			return Op;
 		}
