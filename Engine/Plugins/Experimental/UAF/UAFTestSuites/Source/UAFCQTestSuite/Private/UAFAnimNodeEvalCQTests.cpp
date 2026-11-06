@@ -392,7 +392,7 @@ TEST_CLASS(FUAFAnimNodeEvalCQTests, "Animation.UAF.AnimNode")
 
 		UUAFSystem* System = nullptr;
 		ASSERT_THAT(AreEqual(FString(), BuildAnimNodeTestSystem(Tree, System)));
-		ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFTestBlueprintLibrary::GetCompilationState(System),
+		ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFRigVMAssetLibrary::GetCompilationState(System),
 			TEXT("Run Anim Node with Blend Layer compiles with no warnings or errors")));
 	}
 };
