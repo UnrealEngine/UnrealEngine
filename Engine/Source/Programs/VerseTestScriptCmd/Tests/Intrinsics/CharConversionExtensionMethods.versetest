@@ -141,3 +141,24 @@ assert:
 
     0uFFFE.ToChars() = "{0oEF}{0oBF}{0oBE}"
     0uFFFF.ToChars() = "{0oEF}{0oBF}{0oBF}"
+
+# @available: first available at FN 45.00 (MinUploadedAtFNVersion 4500)
+assert_valid:
+    vpackage(P0, /APath, ?Scope:=InternalUser, ?UploadedAtFNVersion:=4500):
+        snippet:
+            A:int = 'A'.ToCodeUnit()
+            B:int = 0u0041.ToCodePoint()
+            C:[]char = 0u00E9.ToChars()
+            D()<decides>:char32 = 'A'.ToAsciiChar32[]
+            E()<decides>:char = 65.ToChar[]
+            F()<decides>:char32 = 65.ToChar32[]
+
+assert_semantic_error(3506, 3506, 3506, 3506, 3506, 3506):
+    vpackage(P0, /APath, ?Scope:=InternalUser, ?UploadedAtFNVersion:=4499):
+        snippet:
+            A:int = 'A'.ToCodeUnit()
+            B:int = 0u0041.ToCodePoint()
+            C:[]char = 0u00E9.ToChars()
+            D()<decides>:char32 = 'A'.ToAsciiChar32[]
+            E()<decides>:char = 65.ToChar[]
+            F()<decides>:char32 = 65.ToChar32[]

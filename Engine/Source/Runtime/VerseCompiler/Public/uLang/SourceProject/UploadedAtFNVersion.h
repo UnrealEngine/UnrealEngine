@@ -15,6 +15,7 @@ namespace VerseFN
         static constexpr uint32_t Latest = UINT32_MAX - 0xFF;
         static constexpr uint32_t Primordial = 0;
         static constexpr uint32_t FixSubtypingIgnoringInheritedFieldsVersion = 4210;
+        static constexpr uint32_t CharConversionIntrinsicsVersion = 4500;
         inline bool CheckSuperQualifiers(const uint32_t CurrentVersion)                    { return CurrentVersion >= 2810; }
         inline bool EnforceDontMixCommaAndSemicolonInBlocks(const uint32_t CurrentVersion) { return CurrentVersion == 2820; }
         inline bool EnableGenerators(const uint32_t CurrentVersion)                        { return CurrentVersion >= 2930; }

@@ -1990,6 +1990,14 @@ void CSemanticProgram::PopulateCoreAPI()
         _ToChar32FromInt->_ExtensionFieldAccessorKind = EExtensionFieldAccessorKind::ExtensionMethod;
     }
 
+    constexpr uint64_t CharConversionAvailableVersion = VerseFN::UploadedAtFNVersion::CharConversionIntrinsicsVersion;
+    AddAvailableAttribute(*this, _ToCodeUnitFromChar,    _IntrinsicSymbols._MinUploadedAtFNVersion, CharConversionAvailableVersion);
+    AddAvailableAttribute(*this, _ToCodePointFromChar32, _IntrinsicSymbols._MinUploadedAtFNVersion, CharConversionAvailableVersion);
+    AddAvailableAttribute(*this, _ToAsciiChar32FromChar, _IntrinsicSymbols._MinUploadedAtFNVersion, CharConversionAvailableVersion);
+    AddAvailableAttribute(*this, _ToCharsFromChar32,     _IntrinsicSymbols._MinUploadedAtFNVersion, CharConversionAvailableVersion);
+    AddAvailableAttribute(*this, _ToCharFromInt,         _IntrinsicSymbols._MinUploadedAtFNVersion, CharConversionAvailableVersion);
+    AddAvailableAttribute(*this, _ToChar32FromInt,       _IntrinsicSymbols._MinUploadedAtFNVersion, CharConversionAvailableVersion);
+
     //
     // getter/setter (for use in attributes)
     //
