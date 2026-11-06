@@ -721,7 +721,8 @@ namespace
 		const int64 DeviceMB = DeviceGB > 0.0 ? int64(DeviceGB * 1024.0 / (bDesktopTier ? 10.0 : 16.0)) : 400;
 		int64 PoolMB = DeviceMB;
 #if PLATFORM_WASM
-		// An eighth of the wasm heap's ceiling (emscripten_get_heap_max; 512 MB for 4 GB): streamed mips pass through the heap on
+		// An eighth of the engine's heap ceiling (TotalPhysical: emscripten_get_heap_max, or a device profile's fixed memory; 512 MB
+		// for 4 GB; the 128 MB floor below still applies to a ceiling under 1 GB): streamed mips pass through the heap on
 		// their way to the GPU, and the pool keeps mips it no longer needs cached up to its size, memory a browser on a
 		// unified-memory device takes from the same RAM as the heap
 		const int64 HeapCapMB = int64(Memory.TotalPhysical / (1024 * 1024)) / 8;

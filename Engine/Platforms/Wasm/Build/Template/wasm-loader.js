@@ -224,14 +224,33 @@ async function swKilled() {
   // ue-pool-* metas, ?threads= and ?sound=; the class is the device profile's). The defaults keep iOS single-threaded without
   // sound, Android and desktop threaded. The pool size goes to the game script's PTHREAD_POOL_SIZE expression
   // (window.ueProfile.poolSize, read before the pool is made); a device profile's pool=N, or a page script that set
-  // ueProfile.poolSize itself, keeps it
+  // ueProfile.poolSize itself, keeps it when it is a whole number from 1 to 128 (the expression's own test, WasmTargetRules.cs
+  // PthreadPoolSize); any other value is dropped, so the threading settings' pool applies (a PAGE THREADS line names the refused
+  // value). The choice is made once, here; no template script that runs later writes the pool, and a value a project's later
+  // script writes is checked only by the expression, which falls back to the link's own rule
   const threading = window.ueCompat && window.ueCompat.threading ? window.ueCompat.threading() : null;
   if (threading) {
     defaults.push(...threading.args);
-    window.ueProfile = window.ueProfile || {};
-    if (window.ueProfile.poolSize) threading.why.pool = 'profile';
-    else if (threading.pool) window.ueProfile.poolSize = threading.pool;
-    console.log('WEB_THREADS ' + JSON.stringify({ ...threading, pool: window.ueProfile.poolSize || null }));
+    // (the page's object is read and written inside try: a value that cannot be read or converted counts as none)
+    try {
+      window.ueProfile = window.ueProfile || {};
+      const pagePool = window.ueProfile.poolSize;
+      let n = NaN;
+      try { n = Number(pagePool); } catch (e) { n = NaN; }   // (Number throws on a Symbol)
+      const validPool = Number.isInteger(n) && n >= 1 && n <= 128 ? n : 0;
+      if (pagePool != null && pagePool !== '' && !validPool) {
+        let shown = '';
+        try { shown = String(pagePool); } catch (e) { shown = typeof pagePool; }
+        console.log('PAGE THREADS pool ' + shown + ' refused: not a whole number from 1 to 128');
+      }
+      if (validPool) threading.why.pool = 'profile';
+      window.ueProfile.poolSize = validPool || threading.pool || null;
+    } catch (e) {
+      console.log("PAGE THREADS the page's pool could not be read, the link's rule applies: " + e);
+    }
+    let pool = null;
+    try { pool = window.ueProfile.poolSize || null; } catch (e) { pool = null; }
+    console.log('WEB_THREADS ' + JSON.stringify({ ...threading, pool }));
   }
   // Cache priming: a game that can start from a pre-baked file instead of building that data on its first start (a cache it
   // writes later, data that takes many pipelines to make) names it here. On a priming load the page passes the game its switches
@@ -617,12 +636,15 @@ async function swKilled() {
     // A device profile's fixed memory (wasm-profile.js), only for a game script the page read that takes it: a glue linked with
     // wasmMemory in INCOMING_MODULE_JS_API reads it (wasmMemory = Module["wasmMemory"]); one linked without it ignores it (with
     // ASSERTIONS it aborts), so any other glue gets none and makes its own memory, as before
-    if (profile && profile.memoryPages.length) {
+    // (only wasm-profile.js's own profile has these members; a profile object a page script made has neither)
+    if (profile && Array.isArray(profile.memoryPages) && profile.memoryPages.length && typeof profile.applyMemory === 'function') {
       const takes = scriptText !== null && /\bwasmMemory\s*=\s*Module\s*(?:\[\s*["']wasmMemory["']\s*\]|\.wasmMemory\b)/.test(scriptText);
       if (!takes) console.log('PAGE PROFILE memory not applied: ' + (scriptText === null ? 'the page did not read the game script (?blob=0)' : 'this build does not take a page memory'));
       else profile.applyMemory(window.Module, { lowered: pageMeta('ue-memory64') === 'lowered' });
     }
-    if (profile && (profile.configured || profile.forced)) console.log(profile.describe());
+    if (profile && (profile.configured || profile.forced) && typeof profile.describe === 'function') {
+      try { console.log(profile.describe()); } catch (e) { console.log('PAGE PROFILE ' + profile.name + ': its settings could not be printed: ' + e); }
+    }
     try { createUEModule(window.Module).catch(e => fail(String(e))); } catch (e) { fail(String(e)); }
   };
   script.onerror = () => fail('The game script could not be loaded: ' + script.src);
