@@ -1853,11 +1853,6 @@ namespace UnrealBuildTool
 		public List<UEBuildPlugin>? EnabledPlugins;
 
 		/// <summary>
-		/// The plugins whose descriptors are staged as runtime dependencies of this target
-		/// </summary>
-		public List<UEBuildPlugin>? RuntimeDependencyPlugins => Rules.bRuntimeDependenciesComeFromBuildPlugins ? BuildPlugins : EnabledPlugins;
-
-		/// <summary>
 		/// Specifies the path to a specific plugin to compile.
 		/// </summary>
 		public FileReference? ForeignPlugin;
@@ -2800,7 +2795,8 @@ namespace UnrealBuildTool
 			}
 
 			// Add the descriptors for all enabled plugins
-			foreach (UEBuildPlugin enabledPlugin in RuntimeDependencyPlugins!)
+			List<UEBuildPlugin>? runtimeDependencyPluginsList = Rules.bRuntimeDependenciesComeFromBuildPlugins ? BuildPlugins : EnabledPlugins;
+			foreach (UEBuildPlugin enabledPlugin in runtimeDependencyPluginsList!)
 			{
 				if (enabledPlugin.DescriptorNeededAtRuntime || enabledPlugin.DescriptorReferencedExplicitly)
 				{
@@ -5532,12 +5528,6 @@ namespace UnrealBuildTool
 			// Describe what's being built.
 			logger.LogDebug("Building {AppName} - {TargetName} - {Platform} - {Configuration}", AppName, TargetName, Platform, Configuration);
 
-			// The embedded manifest is per-target data compiled into Projects, so it needs a per-target Projects module
-			if (Rules.bEmbedPluginManifest && (Rules.Type == TargetType.Editor || (UseSharedBuildEnvironment && !CompileMonolithic)))
-			{
-				throw new BuildLogEventException("bEmbedPluginManifest is set on target '{TargetName}', which is an editor or a modular target in a shared build environment. It requires a non-editor target that is monolithic or uses a unique build environment.", TargetName);
-			}
-
 			// Setup the target's binaries.
 			SetupBinaries(logger);
 
@@ -6953,13 +6943,6 @@ namespace UnrealBuildTool
 				{
 					moduleRules.PrivateDefinitions.Add($"UE_ENGINE_DIRECTORY=\"{enginePath}\"");
 				}
-			}
-
-			if (moduleName == "Projects" && Rules.bEmbedPluginManifest)
-			{
-				moduleRules.PrivateDefinitions.Add("WITH_EMBEDDED_PLUGIN_MANIFEST=1");
-				IEnumerable<UEBuildPlugin> pluginsWithCode = (RuntimeDependencyPlugins ?? []).Where(x => x.Modules.Count > 0);
-				moduleRules.FilesToGenerate.Add("EmbeddedPluginManifest.gen.cpp", EmbeddedPluginManifest.Generate(pluginsWithCode, Unreal.EngineDirectory, ProjectFile?.Directory, TargetName));
 			}
 			// BuildSettings exposes this as GetRelativeBaseDirectory().
 			if (moduleName == "BuildSettings" && Binaries.Count > 0)

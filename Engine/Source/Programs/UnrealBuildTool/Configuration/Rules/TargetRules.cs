@@ -918,13 +918,6 @@ namespace UnrealBuildTool
 		/// </summary>
 		public bool bRuntimeDependenciesComeFromBuildPlugins { get; set; }
 
-		/// <summary>
-		/// Whether to compile the descriptors of plugins with code in this target, and their dependencies, into the executable. The plugin manager uses them in
-		/// cooked builds to discover plugins missing from the staged .upluginmanifest, for projects that ship executables alongside a manifest staged from another
-		/// configuration or an older build. Only applies to non-editor targets that are monolithic or use a unique build environment.
-		/// </summary>
-		public bool bEmbedPluginManifest { get; set; }
-
 #pragma warning disable CA2227 // Collection properties should be read only - preserve user-facing API
 		/// <summary>
 		/// A list of additional plugins which need to be included in this target. This allows referencing non-optional plugin modules
