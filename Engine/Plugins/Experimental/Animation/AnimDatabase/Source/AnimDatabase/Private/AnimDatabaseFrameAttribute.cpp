@@ -5175,7 +5175,7 @@ void UAnimDatabaseFrameAttributeLibrary::FrameAttributeRotationsAtRangeStartsAsQ
 			RangeStartValues[RangeIdx][0],
 			RangeStartValues[RangeIdx][1],
 			RangeStartValues[RangeIdx][2],
-			RangeStartValues[RangeIdx][3]);
+			RangeStartValues[RangeIdx][3]).GetNormalized();
 	}
 }
 

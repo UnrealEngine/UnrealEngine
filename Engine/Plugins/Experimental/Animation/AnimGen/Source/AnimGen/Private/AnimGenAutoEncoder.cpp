@@ -724,6 +724,13 @@ void UAnimGenAutoEncoderLibrary::MakeEncodedPosesFromArrayView(
 
 	const int32 PoseEncodingSize = AutoEncoder->GetEncodingSize();
 
+	// The network can have been updated without a model if the runtime failed to create one
+	if (AutoEncoder->EncoderNetwork->IsEmpty())
+	{
+		UE_LOGFMT(LogAnimGen, Warning, "MakeEncodedPoses: Encoder network of AutoEncoder '{AutoEncoder}' has no model.", *AutoEncoder->GetName());
+		return;
+	}
+
 	TSharedPtr<UE::Learning::FNeuralNetworkInference> BatchInference = AutoEncoder->EncoderNetwork->GetNetwork()->CreateInferenceObject(TotalFrameNum);
 
 	if (BatchInference->GetInputSize() != PoseVectorSize ||
@@ -776,6 +783,13 @@ void UAnimGenAutoEncoderLibrary::DrawDebugEncodedPose(
 	{
 		UE_LOGFMT(LogAnimGen, Warning, "DrawDebugEncodedPose: Encoded pose has {Num} entries but AutoEncoder '{AutoEncoder}' has an encoding "
 			"size of {Size}.", EncodedPose.Encoding.Num(), *AutoEncoder->GetName(), PoseEncodingSize);
+		return;
+	}
+
+	// The network can have been updated without a model if the runtime failed to create one
+	if (AutoEncoder->DecoderNetwork->IsEmpty())
+	{
+		UE_LOGFMT(LogAnimGen, Warning, "DrawDebugEncodedPose: Decoder network of AutoEncoder '{AutoEncoder}' has no model.", *AutoEncoder->GetName());
 		return;
 	}
 
