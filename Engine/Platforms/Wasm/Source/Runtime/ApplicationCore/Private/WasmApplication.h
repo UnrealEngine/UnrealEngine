@@ -43,16 +43,22 @@ class FWasmCursor : public ICursor
 public:
 	virtual FVector2D GetPosition() const override { return Position; }
 	virtual void SetPosition(const int32 X, const int32 Y) override { Position = FVector2D(X, Y); }
-	virtual void SetType(const EMouseCursor::Type InNewCursor) override { Type = InNewCursor; }
+	/** The canvas's CSS cursor follows the type: none for EMouseCursor::None (Slate hides it, or the game draws a software one) */
+	virtual void SetType(const EMouseCursor::Type InNewCursor) override { Type = InNewCursor; Apply(); }
 	virtual EMouseCursor::Type GetType() const override { return Type; }
 	virtual void GetSize(int32& Width, int32& Height) const override { Width = 16; Height = 16; }
-	virtual void Show(bool bShow) override {}
+	virtual void Show(bool bShow) override { bShown = bShow; Apply(); }
 	virtual void Lock(const RECT* const Bounds) override {}
 	virtual void SetTypeShape(EMouseCursor::Type InCursorType, void* CursorHandle) override {}
 
 private:
+	/** Sets the canvas's CSS cursor on the browser main thread when it changes */
+	void Apply();
+
 	FVector2D Position = FVector2D::ZeroVector;
 	EMouseCursor::Type Type = EMouseCursor::Default;
+	bool bShown = true;
+	const char* AppliedCss = nullptr;
 };
 
 class FWasmApplication : public GenericApplication
@@ -65,6 +71,9 @@ public:
 		const TSharedPtr<FGenericWindow>& InParent, const bool bShowImmediately) override;
 	virtual void PumpMessages(const float TimeDelta) override;
 	virtual bool IsCursorDirectlyOverSlateWindow() const override { return true; }
+	/** A device with a fine pointer (matchMedia any-pointer: fine), or one a mouse event has come from: a phone or tablet
+	 *  without a mouse reports none, so games that draw a mouse cursor (Lyra's software cursor) leave it off there */
+	virtual bool IsMouseAttached() const override;
 	/** Pointer lock follows Slate: on for high-precision (captured, hidden-cursor) input, off when a cursor is shown */
 	virtual void SetHighPrecisionMouseMode(const bool Enable, const TSharedPtr<FGenericWindow>& InWindow) override;
 	virtual bool IsUsingHighPrecisionMouseMode() const override { return bHighPrecisionMouse; }
@@ -101,4 +110,6 @@ private:
 	TArray<TSharedPtr<class IInputDevice>> ExternalInputDevices;
 	bool bHasLoadedInputPlugins = false;
 	bool bHighPrecisionMouse = false;
+	/** A mouse event has arrived (touches don't send them here: the canvas keeps its touches), so a mouse is attached */
+	bool bMouseSeen = false;
 };

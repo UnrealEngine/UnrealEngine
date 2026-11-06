@@ -73,7 +73,8 @@ namespace
 	{
 		static std::string Name;
 		Name = TCHAR_TO_UTF8(*FPaths::GetCleanFilename(Path));
-		MAIN_THREAD_ASYNC_EM_ASM({ globalThis["ueLogFile"] = UTF8ToString($0); }, Name.c_str());
+		// wasm64: EM_ASM passes the pointer as a BigInt (UTF8ToString asserts on one)
+		MAIN_THREAD_ASYNC_EM_ASM({ globalThis["ueLogFile"] = UTF8ToString(Number($0)); }, Name.c_str());
 	}
 
 	/**
