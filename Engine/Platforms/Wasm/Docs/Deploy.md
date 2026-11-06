@@ -87,7 +87,8 @@ python Engine\Platforms\Wasm\Build\Tools\deploy\deploy.py --stage <out>\Wasm --h
    absolute source paths, debug files. Any finding blocks the plan (UAT fails). Package with `-clientconfig=Shipping` for a
    public build: Development builds carry source paths and are blocked on purpose.
 2. **Objects:** every public file under `<prefix>/` with its content type and cache rule, the `.br` objects where the host
-   serves them; symbols, UAT manifests and build stamps never go up (they are in `<out>\Wasm-Debug`).
+   serves them; what never goes up (symbols, UAT manifests, `.tps` records) is in `<out>\Wasm-Debug`
+   ([Shipping.md](Shipping.md)).
 3. **Host limits:** bytes per file and file count.
 4. **Switch, rollback, cleanup** steps for this host.
 5. **The host configuration snippet**, copied next to the plan.
