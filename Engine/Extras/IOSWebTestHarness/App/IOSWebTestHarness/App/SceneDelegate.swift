@@ -14,11 +14,17 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func sceneDidBecomeActive(_ scene: UIScene) {
+        Harness.keepAwake()
+        Harness.configureAudio()
         emit("app.state", ["state": "active"])
     }
 
     func sceneWillResignActive(_ scene: UIScene) {
         emit("app.state", ["state": "inactive"])
+    }
+
+    func sceneWillEnterForeground(_ scene: UIScene) {
+        Harness.keepAwake()
     }
 
     func sceneDidEnterBackground(_ scene: UIScene) {

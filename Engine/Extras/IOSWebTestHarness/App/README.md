@@ -114,7 +114,15 @@ from the Mac. A QAGame Wasm/WebGPU build loaded from a LAN dev server (`trustAll
   must be valid base64, and paths may not pass through symbolic links. `timeoutMs` is capped at 24 hours.
 - `screenshot` clips `rect` to the view and refuses output over 16384 pixels per side or 64 megapixels. Unnamed
   screenshots get a counter suffix, and the result has `complete` (false if UIKit could not draw the whole window).
-- Extra commands: `commands.list`. Extra events: `app.launched`, `app.warning`, `app.autoload`, `client.hello`,
+- The screen never dims or locks while the app is in the foreground (re-asserted on every activation, since iOS resets
+  it in the background); `device.info` reports `keepAwake`. In the background, or with the screen locked by hand, iOS
+  suspends the app as for any other.
+- Audio plays with no tap (media and Web Audio need no user gesture) and regardless of the Ring/Silent switch: the
+  app's audio session uses the `playback` category. `device.info` reports `audio` (category, output volume).
+- `webview.memory` reports the page's memory: the WebKit content process footprint (read with `proc_pid_rusage` on the
+  process id from WebKit SPI; on a device iOS may refuse, and the result then says so) and the page's WebAssembly memories
+  (tracked by the bridge). `webview.terminated` includes the last footprint sample. `webview.describe` has `processId`.
+- Extra commands: `commands.list`, `webview.memory`. Extra events: `app.launched`, `app.warning`, `app.autoload`, `client.hello`,
   `page.dialog`, `server.error`, `static.error`, `device.lowPowerMode`. Some results carry extra fields (for example
   `device.info` has `isSimulator`, `idiom`, `app`, `appUptime`). Clients should ignore unknown fields, as Protocol.md
   says.

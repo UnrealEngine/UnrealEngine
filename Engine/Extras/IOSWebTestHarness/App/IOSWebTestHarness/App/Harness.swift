@@ -1,4 +1,5 @@
 import UIKit
+import AVFoundation
 
 /// App-wide startup (NativeApp.md, "Lifecycle").
 @MainActor
@@ -50,7 +51,8 @@ final class Harness {
             staticStarted = true
         }
 
-        UIApplication.shared.isIdleTimerDisabled = true
+        Harness.keepAwake()
+        Harness.configureAudio()
         UIDevice.current.isBatteryMonitoringEnabled = true
 
         let nc = NotificationCenter.default
@@ -66,6 +68,26 @@ final class Harness {
 
         // Warm the user-agent cache so device.info is quick.
         DeviceInfo.userAgent { _ in }
+    }
+
+    /// Keeps the screen from dimming and locking while the app is in the foreground (a run must not be interrupted by
+    /// auto-lock). iOS resets the flag when the app goes to the background, so this is called on every activation and
+    /// re-checked each second by the status timer.
+    static func keepAwake() {
+        if !UIApplication.shared.isIdleTimerDisabled { UIApplication.shared.isIdleTimerDisabled = true }
+    }
+
+    /// Pages play audio through the app's audio session. The default category is silenced by the Ring/Silent switch;
+    /// `playback` is not, so audio tests work whatever the switch says. Re-applied on every activation (another app
+    /// or an interruption may have changed or deactivated it).
+    static func configureAudio() {
+        let session = AVAudioSession.sharedInstance()
+        do {
+            if session.category != .playback { try session.setCategory(.playback, mode: .default) }
+            try session.setActive(true)
+        } catch {
+            emit("app.warning", ["message": "audio session: \(error.localizedDescription)"])
+        }
     }
 
     /// Called once the window and root view controller exist.

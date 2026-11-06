@@ -168,6 +168,17 @@ Result: the `webview.describe` result.
 height}`, `devicePixelRatio`, `options` (as created), `processAlive` (false after a termination until the next load), `lastNavigation`
 `{url, finishedAt, ms}`, `terminations` (count this session).
 
+**`webview.memory`**: memory of the page. Result:
+
+- `webContent`: the page's WebKit process: `pid`, `physFootprint` (what iOS's per-process memory limit counts),
+  `residentSize`, `lifetimeMaxPhysFootprint`, in bytes; or `error` if the system does not let the app read that process.
+- `page.wasm`: the page's WebAssembly memories, tracked by the harness bridge from document start: `count`, `bytes` (total
+  current size), `largest`, `shared`. For a wasm application this is most of its memory. null while the process is dead.
+- `app`: the harness app's own process, as in `device.info` `memory`.
+
+While a web view exists the app samples `webContent` every 2 s; `webview.terminated` carries the last sample as
+`webContentMemory`, which usually shows how close the page was to its limit when iOS killed it.
+
 **`webview.destroy`**: removes the web view. Result `{}`.
 
 **`webview.load`**: navigates.
@@ -290,7 +301,7 @@ Each dispatches pointer and touch events (or key events) to the element under th
 | `client.connected` / `client.disconnected` | `client`, `count` |
 | `webview.created` / `webview.destroyed` | `options` |
 | `webview.resized` | `cssSize`, `devicePixelRatio` |
-| `webview.terminated` | `url`, `secondsSinceLoad`, `lastConsole` (last 50 entries), `memory` |
+| `webview.terminated` | `url`, `secondsSinceLoad`, `lastConsole` (last 50 entries), `memory` (the app's), `webContentMemory` (the page's process, last 2 s sample) |
 | `nav.started` / `nav.committed` / `nav.finished` | `url`, `ms` (since started) for `finished` |
 | `nav.failed` | `url`, `domain`, `code`, `description`, `provisional` (failed before commit) |
 | `console` | `level` (`log`, `info`, `warn`, `error`, `debug`), `text`, `stack`?, `pageTime`, `frame` (`main` or URL) |

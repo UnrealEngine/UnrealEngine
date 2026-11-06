@@ -64,6 +64,7 @@ final class RootViewController: UIViewController {
                     t.invalidate()  // the controller is gone (scene replaced): stop the timer too
                     return
                 }
+                if UIApplication.shared.applicationState == .active { Harness.keepAwake() }
                 self.refresh()
             }
         }
@@ -101,7 +102,7 @@ final class RootViewController: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        statusView.frame = view.bounds.inset(by: view.safeAreaInsets)
+        statusView.frame = view.bounds.inset(by: view.safeAreaInsets).offsetBy(dx: drift.x, dy: drift.y)
         if let wv = webView {
             let area = webArea
             let w = min(customWidth ?? area.width, area.width)
@@ -169,6 +170,36 @@ final class RootViewController: UIViewController {
         }
         guard webView == nil, !statusView.isHidden else { return }
         statusView.text = statusText()
+        updateIdleLook()
+    }
+
+    // MARK: Idle (screen saving)
+
+    /// After this long without a command, the status screen goes black with dark gray text and drifts slowly, so an
+    /// always-on OLED screen does not burn in. The next command brings the normal look back.
+    static let idleAfter: TimeInterval = 30
+    private var idle = false
+    private var drift = CGPoint.zero
+    private var lastDrift = Date.distantPast
+
+    private func updateIdleLook() {
+        let nowIdle = Router.shared.secondsSinceLastCommand >= Self.idleAfter
+        if nowIdle != idle {
+            idle = nowIdle
+            UIView.animate(withDuration: 0.4) {
+                self.statusView.backgroundColor = nowIdle ? .black : UIColor(white: 0.08, alpha: 1)
+                self.statusView.textColor = nowIdle ? UIColor(white: 0.28, alpha: 1) : UIColor(white: 0.92, alpha: 1)
+                self.view.backgroundColor = .black
+            }
+            if !nowIdle { drift = .zero }
+            view.setNeedsLayout()
+        }
+        // While idle, move the text a few points once a minute so no pixel stays lit in the same place.
+        if idle && Date().timeIntervalSince(lastDrift) >= 60 {
+            lastDrift = Date()
+            drift = CGPoint(x: CGFloat(Int.random(in: -6...6)), y: CGFloat(Int.random(in: -6...6)))
+            view.setNeedsLayout()
+        }
     }
 
     private func statusText() -> String {

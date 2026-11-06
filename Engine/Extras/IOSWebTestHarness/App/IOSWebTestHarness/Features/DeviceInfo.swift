@@ -1,4 +1,5 @@
 import UIKit
+import AVFoundation
 import WebKit
 import os
 
@@ -130,6 +131,10 @@ enum DeviceInfo {
                     "bundleId": Bundle.main.bundleIdentifier ?? ""],
             "thermalState": thermal(),
             "lowPowerMode": ProcessInfo.processInfo.isLowPowerModeEnabled,
+            "keepAwake": UIApplication.shared.isIdleTimerDisabled,
+            "audio": ["category": AVAudioSession.sharedInstance().category.rawValue,
+                      "ignoresSilentSwitch": AVAudioSession.sharedInstance().category == .playback,
+                      "outputVolume": AVAudioSession.sharedInstance().outputVolume],
             "battery": ["level": device.batteryLevel, "state": batteryState],
             "memory": memory(),
             "uptime": ProcessInfo.processInfo.systemUptime,

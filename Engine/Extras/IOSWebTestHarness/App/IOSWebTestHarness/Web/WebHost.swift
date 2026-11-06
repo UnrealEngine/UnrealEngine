@@ -1,5 +1,6 @@
 import UIKit
 import WebKit
+import Darwin
 
 /// Owns the single WKWebView and everything about it: creation, navigation and its waiters, the bridge's
 /// messages, termination. Main thread only.
@@ -90,6 +91,8 @@ final class WebHost: NSObject {
         lastNavigation = nil
         lastFinish = nil
         viewController?.install(webView: wv, fullscreen: o.layout == "fullscreen")
+        lastWebContentMemory = nil
+        startMemorySampling()
         emit("webview.created", ["options": o.dict])
     }
 
@@ -174,6 +177,48 @@ final class WebHost: NSObject {
             if finished { return }
             finished = true
             completion(fallbackSize, fallbackScale)
+        }
+    }
+
+    // MARK: Web content process memory
+
+    private typealias ProcPidRusage = @convention(c) (Int32, Int32, UnsafeMutableRawPointer) -> Int32
+    /// proc_pid_rusage from libsystem (in the iOS runtime, not declared in the iOS SDK headers).
+    private static let procPidRusage: ProcPidRusage? = {
+        guard let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "proc_pid_rusage") else { return nil }  // RTLD_DEFAULT
+        return unsafeBitCast(sym, to: ProcPidRusage.self)
+    }()
+
+    /// Memory of a process from proc_pid_rusage: the physical footprint (what iOS's memory limit counts), resident
+    /// size and the peak footprint. Values in bytes; `error` if the system does not allow reading that process.
+    static func processMemory(pid: Int) -> [String: Any] {
+        guard let call = procPidRusage else { return ["pid": pid, "error": "proc_pid_rusage is not available"] }
+        var info = rusage_info_v4()
+        let r = withUnsafeMutableBytes(of: &info) { call(Int32(pid), RUSAGE_INFO_V4, $0.baseAddress!) }
+        guard r == 0 else { return ["pid": pid, "error": String(cString: strerror(errno))] }
+        return ["pid": pid, "physFootprint": info.ri_phys_footprint, "residentSize": info.ri_resident_size,
+                "lifetimeMaxPhysFootprint": info.ri_lifetime_max_phys_footprint]
+    }
+
+    /// The web content process's memory now (nil without a web view or a known process id).
+    func webContentMemory() -> [String: Any]? {
+        guard let wv = webView, let pid = WebHost.processId(wv) else { return nil }
+        return WebHost.processMemory(pid: pid)
+    }
+
+    /// Sampled every 2 s while a web view exists, so a termination report can say how large the page was just before.
+    private(set) var lastWebContentMemory: [String: Any]?
+    private var memoryTimer: Timer?
+
+    func startMemorySampling() {
+        memoryTimer?.invalidate()
+        memoryTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                let host = WebHost.shared
+                guard host.processAlive, var m = host.webContentMemory(), m["error"] == nil else { return }
+                m["sampledAt"] = Date().timeIntervalSince1970
+                host.lastWebContentMemory = m
+            }
         }
     }
 
@@ -722,6 +767,8 @@ extension WebHost: WKNavigationDelegate {
             "secondsSinceLoad": lastFinish.map { now.timeIntervalSince($0) } as Any,
             "lastConsole": lastConsole,
             "memory": DeviceInfo.memory(),
+            // The page's own process, as last sampled (it is gone now): usually the reason it was killed.
+            "webContentMemory": lastWebContentMemory as Any,
             "terminations": terminations,
             "autoReload": reload,
         ], flushNow: true)

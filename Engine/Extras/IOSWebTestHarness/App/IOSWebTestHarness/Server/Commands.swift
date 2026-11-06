@@ -115,6 +115,25 @@ enum Commands {
             }, start: start)
         }
 
+        r.main("webview.memory") { ctx in
+            let host = WebHost.shared
+            _ = try host.requireWebView()
+            var result: [String: Any] = [
+                "app": DeviceInfo.memory(),  // this app's process (not the page)
+                "webContent": host.webContentMemory() as Any,  // the page's process; may carry "error"
+            ]
+            guard host.processAlive else {
+                result["page"] = NSNull()
+                ctx.reply.ok(result)
+                return
+            }
+            // What the page itself can see: its WebAssembly memories (tracked by the bridge).
+            try host.callBridge("memory()", arguments: [:], reply: ctx.reply) { d in
+                result["page"] = ["wasm": d["wasm"] ?? NSNull()]
+                ctx.reply.ok(result)
+            }
+        }
+
         r.main("webview.describe") { ctx in
             _ = try WebHost.shared.requireWebView()
             WebHost.shared.describe { ctx.reply.ok($0 as Any) }

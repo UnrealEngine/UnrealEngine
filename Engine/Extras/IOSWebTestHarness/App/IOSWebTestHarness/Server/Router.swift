@@ -103,7 +103,14 @@ final class Router: @unchecked Sendable {
         }
     }
 
+    /// When the last command arrived (systemUptime): the status screen dims after a while without any.
+    private var _lastCommand = ProcessInfo.processInfo.systemUptime
+    var secondsSinceLastCommand: TimeInterval {
+        ProcessInfo.processInfo.systemUptime - lock.withLock { _lastCommand }
+    }
+
     func dispatch(cmd: String, args: Args, reply: Reply, client: Client, bytes: Int = 0) {
+        lock.withLock { _lastCommand = ProcessInfo.processInfo.systemUptime }
         guard let handler = lock.withLock({ handlers[cmd] }) else {
             reply.fail("unknown_command", "no such command '\(cmd)'")
             return

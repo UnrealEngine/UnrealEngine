@@ -223,6 +223,77 @@
   window.addEventListener('pagehide', flush);
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') flush(); });
 
+  // ---- memory ----
+  // Safari has no performance.memory, but the bridge runs before the page: it notes every WebAssembly.Memory the page
+  // creates or a module exports, so webview.memory can report the wasm heaps (most of an Unreal page's memory).
+  const wasmMemories = [];  // WeakRefs where available, so tracking never keeps a memory alive
+  const WA = window.WebAssembly;
+  const WAMemory = WA && WA.Memory;
+  function trackMemory(m) {
+    try {
+      if (!(m instanceof WAMemory)) return;
+      for (const r of wasmMemories) { if ((r.deref ? r.deref() : r) === m) return; }
+      wasmMemories.push(typeof WeakRef === 'function' ? new WeakRef(m) : m);
+    } catch (e) {}
+  }
+  function trackInstance(inst) {
+    try {
+      const ex = inst && inst.exports;
+      if (ex) for (const k of Object.keys(ex)) trackMemory(ex[k]);
+    } catch (e) {}
+  }
+  if (WAMemory) {
+    try {
+      const Memory = function Memory(desc) {
+        const m = new WAMemory(desc);
+        trackMemory(m);
+        return m;
+      };
+      Memory.prototype = WAMemory.prototype;  // instanceof WebAssembly.Memory still holds
+      Object.setPrototypeOf(Memory, WAMemory);
+      WA.Memory = Memory;
+      const wrap = function (name, pick) {
+        const orig = WA[name];
+        if (typeof orig !== 'function') return;
+        WA[name] = function () {
+          const r = orig.apply(this, arguments);
+          if (r && typeof r.then === 'function') r.then(function (v) { trackInstance(pick(v)); }, function () {});
+          else trackInstance(pick(r));
+          return r;
+        };
+      };
+      wrap('instantiate', function (v) { return v && v.instance ? v.instance : v; });
+      wrap('instantiateStreaming', function (v) { return v && v.instance; });
+      const Instance = WA.Instance;
+      if (typeof Instance === 'function') {
+        const I = function Instance(mod, imports) {
+          const inst = new Instance(mod, imports);
+          trackInstance(inst);
+          if (imports) for (const ns of Object.keys(imports)) {
+            const o = imports[ns];
+            if (o) for (const k of Object.keys(o)) trackMemory(o[k]);
+          }
+          return inst;
+        };
+        I.prototype = Instance.prototype;
+        Object.setPrototypeOf(I, Instance);
+        WA.Instance = I;
+      }
+    } catch (e) {}
+  }
+  function memoryInfo() {
+    let bytes = 0, largest = 0, count = 0, shared = 0;
+    for (let i = wasmMemories.length - 1; i >= 0; i--) {
+      const m = wasmMemories[i].deref ? wasmMemories[i].deref() : wasmMemories[i];
+      if (!m) { wasmMemories.splice(i, 1); continue; }
+      let n = 0;
+      try { n = m.buffer.byteLength; } catch (e) {}
+      count++; bytes += n; if (n > largest) largest = n;
+      try { if (typeof SharedArrayBuffer !== 'undefined' && m.buffer instanceof SharedArrayBuffer) shared++; } catch (e) {}
+    }
+    return { ok: true, wasm: { count: count, bytes: bytes, largest: largest, shared: shared } };
+  }
+
   // ---- harness.post ----
   const MAX_MESSAGE = 256 * 1024;
   function post(obj) {
@@ -826,6 +897,7 @@
     value: Object.freeze({
       version: VERSION,
       flush: flush,
+      memory: wrap(memoryInfo),
       listFiles: wrap(listFiles),
       readFile: wrap(readFile),
       pullFile: wrap(pullFile),
