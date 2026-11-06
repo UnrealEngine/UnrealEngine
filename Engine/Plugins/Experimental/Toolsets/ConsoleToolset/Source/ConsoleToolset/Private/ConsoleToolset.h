@@ -55,7 +55,9 @@ public:
 	static void SetCVarValue(const FString& Name, const FString& Value);
 
 	/*
-	 * Executes an arbitrary UE exec command. Output is written to the session log
+	 * Executes an arbitrary UE exec command. Output is written to the session log.
+	 * Python is refused: any command containing "py" as a whole word (the py command, including when wrapped by
+	 * defer, redirecttofile, etc.) is rejected. Run Python with the Python scripting tool instead.
 	 * @param Command The exec command line (as if typed at the console).
 	 * @return Log category names that received output. An empty string in the list represents uncategorized output.
 	 */
