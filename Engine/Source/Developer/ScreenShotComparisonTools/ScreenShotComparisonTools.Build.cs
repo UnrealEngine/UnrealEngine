@@ -21,7 +21,8 @@ public class ScreenShotComparisonTools : ModuleRules
 				"Json",
 				"JsonUtilities",
 				"DesktopPlatform",
-				"RenderCore"
+				"RenderCore",
+				"RHI"
 			}
 		);
 
