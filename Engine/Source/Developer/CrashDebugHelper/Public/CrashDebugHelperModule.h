@@ -10,8 +10,8 @@ class ICrashDebugHelper;
 class FCrashDebugHelperModule : public IModuleInterface
 {
 public:
-	virtual void StartupModule();
-	virtual void ShutdownModule();
+	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
 
 	/** Gets the crash debug helper singleton or returns NULL */
 	CRASHDEBUGHELPER_API ICrashDebugHelper* Get();

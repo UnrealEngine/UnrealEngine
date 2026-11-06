@@ -129,7 +129,7 @@ struct FUnixCrashContext : public FGenericCrashContext
 
 	CORE_API virtual void GetPortableCallStack(const uint64* StackFrames, int32 NumStackFrames, TArray<FCrashStackFrame>& OutCallStack) const override;
 
-	CORE_API void AddPlatformSpecificProperties() const;
+	CORE_API virtual void AddPlatformSpecificProperties() const override;
 
 	/**
 	 * Captures callstacks from all threads for inclusion in crash reports.

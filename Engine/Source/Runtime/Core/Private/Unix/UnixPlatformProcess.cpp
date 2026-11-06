@@ -828,7 +828,7 @@ struct FChildWaiterThread : public FRunnable
 		ChildWaiterThreadsArrayGuard.Unlock();
 	}
 
-	virtual uint32 Run()
+	virtual uint32 Run() override
 	{
 		for(;;)	// infinite loop in case we get EINTR and have to repeat
 		{
@@ -853,7 +853,7 @@ struct FChildWaiterThread : public FRunnable
 		return 0;
 	}
 
-	virtual void Exit()
+	virtual void Exit() override
 	{
 		// unregister from the array
 		delete this;
@@ -2604,7 +2604,7 @@ FUnixPlatformProcess::FProcEnumerator::FProcEnumerator()
 			: PIDsToCollect(InPIDsToCollect)
 		{ }
 
-		bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory)
+		bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory) override
 		{
 			FString StrPID = FPaths::GetBaseFilename(FilenameOrDirectory);
 			

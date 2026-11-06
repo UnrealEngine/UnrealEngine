@@ -7,5 +7,5 @@
 class FSlateFontDialogModule : public ISlateFontDialogModule
 {
 public:
-	bool OpenFontDialog(FString& OutFontName, float& OutHeight, EFontImportFlags& OutFlags);
+	virtual bool OpenFontDialog(FString& OutFontName, float& OutHeight, EFontImportFlags& OutFlags) override;
 };
