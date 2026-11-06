@@ -448,6 +448,129 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 			TestTrue(TEXT("unknown toolset error keeps its name"), Answer->GetObjectField(TEXT("errors"))->HasField(TEXT("unknown")));
 		});
 
+		It(TEXT("describes every listed toolset in one response with an object input schema on each tool"), [this]
+		{
+			// The standalone Epic Developer Assistant sends this request with every toolset list_toolsets lists. When the call fails,
+			// it falls back to the tool search tools. It leaves out a toolset without a tools array and a tool whose inputSchema is not
+			// a JSON object. Its chat service rejects the whole request when any input schema's type is not "object".
+			using namespace UE::ModelContextProtocol;
+			UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+			const bool bPrevious = Settings->bEnableToolSearch;
+			Settings->bEnableToolSearch = true;
+			OnToolSearchEnabledChanged().Broadcast();
+			ON_SCOPE_EXIT { Settings->bEnableToolSearch = bPrevious; OnToolSearchEnabledChanged().Broadcast(); };
+			UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+			const TSharedPtr<IModelContextProtocolTool> Tool = IModelContextProtocolModule::GetChecked().FindTool(DescribeToolsetsName);
+			if (!TestNotNull(TEXT("registry exists"), Registry) || !TestTrue(TEXT("describe_toolsets exists"), Tool.IsValid()))
+			{
+				return;
+			}
+			const TSharedRef<FOutputContractTestToolset> Toolset = MakeShared<FOutputContractTestToolset>();
+			if (!TestTrue(TEXT("toolset registers"), Registry->RegisterToolset(Toolset)))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT { Registry->UnregisterToolset(Toolset); };
+			TArray<TSharedPtr<FJsonValue>> Names;
+			Registry->ForEachToolset([&Names](const FString& Name, const UE::ToolsetRegistry::FToolset& Listed)
+			{
+				// list_toolsets lists exactly these toolsets.
+				if (Listed.AnswersUnattributedCalls())
+				{
+					Names.Add(MakeShared<FJsonValueString>(Name));
+				}
+			});
+			const TSharedRef<FJsonObject> Arguments = MakeShared<FJsonObject>();
+			Arguments->SetArrayField(TEXT("toolset_names"), Names);
+			Arguments->SetBoolField(TEXT("include_schemas"), true);
+			const TSharedPtr<FJsonObject> Result = Tool->Run(Arguments).JsonObject;
+			const TArray<TSharedPtr<FJsonObject>> Blocks = ContentBlocksOfType(Result, TEXT("text"));
+			bool bIsError = false;
+			Result->TryGetBoolField(TEXT("isError"), bIsError);
+			if (!TestFalse(TEXT("the whole catalog is described in one response"), bIsError) || !TestEqual(TEXT("one text response"), Blocks.Num(), 1))
+			{
+				AddInfo(Blocks.IsEmpty() ? FString() : Blocks[0]->GetStringField(TEXT("text")));
+				return;
+			}
+			const FString Text = Blocks[0]->GetStringField(TEXT("text"));
+			const TSharedPtr<FJsonObject> Answer = ParseObject(Text);
+			const TSharedPtr<FJsonObject>* Described = nullptr;
+			const TSharedPtr<FJsonObject>* Errors = nullptr;
+			if (!TestTrue(TEXT("the response has toolsets and errors"), Answer.IsValid() && Answer->TryGetObjectField(TEXT("toolsets"), Described) && Described && Answer->TryGetObjectField(TEXT("errors"), Errors) && Errors))
+			{
+				return;
+			}
+			for (const TPair<FString, TSharedPtr<FJsonValue>>& Error : (*Errors)->Values)
+			{
+				AddError(FString::Printf(TEXT("describe_toolsets could not describe the listed toolset '%s': %s"), *Error.Key, *Error.Value->AsString()));
+			}
+			TestEqual(TEXT("every listed toolset is described"), (*Described)->Values.Num(), Names.Num());
+			TestTrue(TEXT("the test toolset is described"), (*Described)->HasField(Toolset->Name));
+			int32 ToolCount = 0;
+			for (const TPair<FString, TSharedPtr<FJsonValue>>& DescribedToolset : (*Described)->Values)
+			{
+				const TSharedPtr<FJsonObject>* ToolsetObject = nullptr;
+				const TArray<TSharedPtr<FJsonValue>>* Tools = nullptr;
+				if (!DescribedToolset.Value->TryGetObject(ToolsetObject) || !ToolsetObject || !(*ToolsetObject)->TryGetArrayField(TEXT("tools"), Tools) || !Tools)
+				{
+					AddError(FString::Printf(TEXT("Toolset '%s' is described without a tools array."), *DescribedToolset.Key));
+					continue;
+				}
+				TArray<FString> ToolsWithoutInputSchema;
+				for (const TSharedPtr<FJsonValue>& ToolValue : *Tools)
+				{
+					++ToolCount;
+					const TSharedPtr<FJsonObject>* ToolObject = nullptr;
+					const TSharedPtr<FJsonObject>* InputSchema = nullptr;
+					if (!ToolValue->TryGetObject(ToolObject) || !ToolObject)
+					{
+						ToolsWithoutInputSchema.Add(TEXT("(a tool entry that is not an object)"));
+					}
+					else if (FString SchemaType; !(*ToolObject)->TryGetObjectField(TEXT("inputSchema"), InputSchema) || !InputSchema || !(*InputSchema)->TryGetStringField(TEXT("type"), SchemaType) || SchemaType != TEXT("object"))
+					{
+						FString ToolName;
+						(*ToolObject)->TryGetStringField(TEXT("name"), ToolName);
+						ToolsWithoutInputSchema.Add(ToolName);
+					}
+				}
+				if (!ToolsWithoutInputSchema.IsEmpty())
+				{
+					constexpr int32 MaximumListedTools = 10;
+					const int32 ToolsWithoutInputSchemaCount = ToolsWithoutInputSchema.Num();
+					ToolsWithoutInputSchema.SetNum(FMath::Min(ToolsWithoutInputSchemaCount, MaximumListedTools));
+					AddError(FString::Printf(TEXT("Toolset '%s' describes %d tools without an object input schema: %s%s"), *DescribedToolset.Key, ToolsWithoutInputSchemaCount, *FString::Join(ToolsWithoutInputSchema, TEXT(", ")), ToolsWithoutInputSchemaCount > MaximumListedTools ? TEXT(", ...") : TEXT("")));
+				}
+			}
+			// IsJsonObjectSerializable charges each value in a container against this budget and rejects the response once it runs out.
+			constexpr int64 JsonValueBudget = 1048576 - 1;
+			int64 JsonValueCount = 0;
+			TArray<TSharedPtr<FJsonValue>> Pending = {MakeShared<FJsonValueObject>(Answer)};
+			while (!Pending.IsEmpty())
+			{
+				const TSharedPtr<FJsonValue> Value = Pending.Pop();
+				const TSharedPtr<FJsonObject>* Object = nullptr;
+				const TArray<TSharedPtr<FJsonValue>>* Array = nullptr;
+				if (Value->TryGetObject(Object) && Object)
+				{
+					JsonValueCount += (*Object)->Values.Num();
+					for (const TPair<FString, TSharedPtr<FJsonValue>>& Field : (*Object)->Values)
+					{
+						Pending.Add(Field.Value);
+					}
+				}
+				else if (Value->TryGetArray(Array) && Array)
+				{
+					JsonValueCount += Array->Num();
+					Pending.Append(*Array);
+				}
+			}
+			AddInfo(FString::Printf(TEXT("Described %d tools in %d toolsets with %lld of the %lld JSON values the response may contain, in %d characters."), ToolCount, (*Described)->Values.Num(), JsonValueCount, JsonValueBudget, Text.Len()));
+			if (JsonValueCount > JsonValueBudget / 2)
+			{
+				AddWarning(TEXT("Describing every listed toolset uses over half of the JSON values describe_toolsets may return in one response."));
+			}
+		});
+
 		It(TEXT("describes qualified and top-level tools without collisions"), [this]
 		{
 			using namespace UE::ModelContextProtocol;
