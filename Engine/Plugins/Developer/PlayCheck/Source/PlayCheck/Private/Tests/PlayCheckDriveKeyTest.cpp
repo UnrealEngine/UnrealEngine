@@ -798,7 +798,11 @@ bool FPlayCheckDriveLegacyMappingsTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("an action is never inverted"), LookAction->bInverted);
 	}
 	const FPlayCheckLegacyMapping* const Use = FindMapping(UseName, false, false);
-	if (TestNotNull(TEXT("the chorded action is listed"), Use) && TestEqual(TEXT("with its one key"), Use->Keys.Num(), 1))
+	if (!TestNotNull(TEXT("the chorded action is listed"), Use))
+	{
+		return false;
+	}
+	if (TestEqual(TEXT("with its one key"), Use->Keys.Num(), 1))
 	{
 		TestTrue(TEXT("its key is E"), Use->Keys[0].Key == EKeys::E);
 		TestTrue(TEXT("it needs LeftShift held"), Use->Keys[0].Modifiers == TArray<FKey>({ EKeys::LeftShift }));
@@ -816,7 +820,7 @@ bool FPlayCheckDriveLegacyMappingsTest::RunTest(const FString& Parameters)
 
 	// A binding only a component pushed onto the controller's input stack carries, as an actor or widget that enabled input
 	// pushes one, binds the action too.
-	TestTrue(TEXT("the chorded action is not bound by the controller or pawn"), Use != nullptr && !Use->bBound);
+	TestFalse(TEXT("the chorded action is not bound by the controller or pawn"), Use->bBound);
 	// Owned by no actor, so only the input stack can make it the player's.
 	UInputComponent* const PushedComponent = NewObject<UInputComponent>(GetTransientPackage());
 	PushedComponent->AddActionBinding(FInputActionBinding(UseName, IE_Pressed));
