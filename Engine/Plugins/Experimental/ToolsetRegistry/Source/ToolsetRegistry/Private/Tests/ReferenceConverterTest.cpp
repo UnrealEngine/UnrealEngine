@@ -403,6 +403,22 @@ void FToolsetReferenceConverterSpec::Define()
 		TestTrue("Error message", Result.GetError().Contains(TEXT("None is not valid value for property")));
 	});
 
+	It("Rejects a value that is neither a path nor a refPath object, naming it", [this]()
+	{
+		TObjectPtr<UReferenceConverterTestObject> TestObject = NewObject<UReferenceConverterTestObject>();
+		UE::ToolsetRegistry::FJsonValueOrError Result =
+			UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
+				TestObject, TEXT("TestObjectParam"), TEXT(R"({"testObject": 42})"));
+
+		if (!TestTrue("Should have error", Result.HasError()))
+		{
+			return;
+		}
+		TestTrue("Error names the value passed", Result.GetError().Contains(TEXT("42 is not valid value for property")));
+		TestTrue("And what was expected", Result.GetError().Contains(TEXT("expected an object path or {\"refPath\": path}")));
+		TestFalse("Rather than reporting None", Result.GetError().Contains(TEXT("None")));
+	});
+
 	It("Rejects invalid object path in object properties", [this]()
 	{
 		TObjectPtr<UReferenceConverterTestObject> TestObject = NewObject<UReferenceConverterTestObject>();

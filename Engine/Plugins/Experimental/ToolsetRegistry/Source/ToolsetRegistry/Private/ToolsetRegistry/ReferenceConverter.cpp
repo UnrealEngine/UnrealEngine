@@ -31,6 +31,17 @@ namespace
 		return String.IsEmpty() || String.Equals("None", ESearchCase::IgnoreCase) || String.Equals("null", ESearchCase::IgnoreCase);
 	}
 
+	// A JSON value that cannot be a reference, as an error message shows it.
+	FString DescribeNonReferenceJson(const FJsonValue& Value)
+	{
+		FString Text;
+		if (Value.TryGetString(Text))
+		{
+			return Text;
+		}
+		return Value.Type == EJson::Array ? TEXT("An array") : TEXT("The value");
+	}
+
 	// Property may itself be the FOptionalProperty, or the transient inner value property it
 	// wraps (see GetPropertyDisplayName); check both for the owning param.
 	bool IsRequiredNonNullableParam(const FProperty* Property)
@@ -328,6 +339,13 @@ namespace UE::ToolsetRegistry
 		else if (JsonValue->Type == EJson::String)
 		{
 			RefPath = JsonValue->AsString();
+		}
+		else if (JsonValue->Type != EJson::Null)
+		{
+			// Otherwise it would read as an empty path, and be reported as None.
+			return FToolsetJsonImportResult::Rejected(FString::Printf(
+				TEXT("%s is not valid value for property '%s': expected an object path or {\"refPath\": path}"),
+				*DescribeNonReferenceJson(*JsonValue), *GetPropertyDisplayName(Property)));
 		}
 
 		bool IsNull = false;

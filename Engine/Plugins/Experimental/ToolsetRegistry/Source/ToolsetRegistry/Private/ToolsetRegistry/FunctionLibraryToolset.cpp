@@ -52,7 +52,8 @@ namespace UE::ToolsetRegistry::Private
 		}
 
 		const Internal::FStringSimilaritySummarizer Summarizer(ToolName);
-		const FString HowToList = FString::Printf(TEXT("call describe_toolset %s for all of them"), *ToolsetName);
+		// Hosts expose discovery under different tool names, so name the action rather than a tool.
+		const FString HowToList = FString::Printf(TEXT("describe toolset %s to see them all"), *ToolsetName);
 		const FString Closest = Summarizer.Summarize(Names, HowToList, 3, 3);
 
 		return FString::Printf(TEXT("Unknown tool %s in toolset %s. Closest tools: %s"), *ToolName, *ToolsetName, *Closest);
