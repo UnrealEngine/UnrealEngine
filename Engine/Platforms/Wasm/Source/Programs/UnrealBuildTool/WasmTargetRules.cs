@@ -56,9 +56,11 @@ namespace UnrealBuildTool
 		/// first, window.ueProfile.poolSize: a device profile's (Build/Template/wasm-profile.js, the page's ue-profile-[class] meta,
 		/// content "pool=N"), else the threading settings' (wasm-compat.js threading(): the class's ue-pool-[class] override, 1 on a
 		/// class set single-threaded off iOS, 3 on an iOS set threaded); without one the rules above apply (bracket names: the
-		/// closure pass keeps them)</summary>
+		/// closure pass keeps them). The page's value is used only when it is a whole number from 1 to 128 (the pool is made by
+		/// counting it down, so a negative or fractional size would make Workers until the tab dies), and a value that cannot be
+		/// read or converted counts as none; otherwise the rules apply</summary>
 		[CommandLine("-WasmPthreadPoolSize=")]
-		public string PthreadPoolSize = "((globalThis['ueProfile']||{})['poolSize']||((/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1))?(/[?&]threads=1(?![^&])/.test(location.search)?3:1):/Android/.test(navigator.userAgent)?26:Math.max(2,Math.min(navigator.hardwareConcurrency-4,12))+27))";
+		public string PthreadPoolSize = "((()=>{try{return((n)=>Number.isInteger(n)&&n>=1&&n<=128?n:0)(Number((globalThis['ueProfile']||{})['poolSize']))}catch(e){return 0}})()||((/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1))?(/[?&]threads=1(?![^&])/.test(location.search)?3:1):/Android/.test(navigator.userAgent)?26:Math.max(2,Math.min(navigator.hardwareConcurrency-4,12))+27))";
 
 		/// <summary>Emscripten's allocator (-sMALLOC=): mimalloc, or dlmalloc (mimalloc grew wasm memory from
 		/// 1.07 to 2.89 GB during the load and kept it, dlmalloc stayed at 1 GiB at equal speed; emmalloc by default
