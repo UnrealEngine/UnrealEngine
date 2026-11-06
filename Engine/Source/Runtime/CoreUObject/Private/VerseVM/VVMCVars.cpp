@@ -49,6 +49,7 @@ static const bool bUObjectLeniencyMirrorInitialized = [] {
 }();
 TAutoConsoleVariable<bool> CVarEnableFastArrayAppend(TEXT("verse.EnableFastArrayAppend"), true, TEXT("When true, we enable an optimization to make appending to a mutable array faster."), ECVF_Default);
 TAutoConsoleVariable<bool> CVarEnableVerseUnions(TEXT("verse.EnableUnions"), false, TEXT("When true, the union macro is available to every Verse program compiled in this process, bypassing the epic-internal access check. VerseVM only."), ECVF_Default);
+TAutoConsoleVariable<bool> CVarEnableFunctionReport(TEXT("verse.EnableFunctionReport"), true, TEXT("When false, codegen doesn't add functions to the Verse function report. Only affects code compiled afterwards."), ECVF_Default);
 
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)
 

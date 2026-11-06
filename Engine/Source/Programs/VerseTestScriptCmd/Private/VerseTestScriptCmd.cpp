@@ -9543,7 +9543,7 @@ AUTORTFM_DISABLE INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
             {
                 AlwaysLog("%s",
                           FULangConversionUtils::FStringToULangStr(
-                              IVerseNativeModule::Get().RuntimeFunctionReport.GetReadableFunctionReport())
+                              FVerseFunctionReport::GetRuntime().GetReadableFunctionReport())
                               .AsCString());
             }
         }

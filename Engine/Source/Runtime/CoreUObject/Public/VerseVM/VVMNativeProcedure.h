@@ -11,6 +11,7 @@
 #include "VVMGlobalTrivialEmergentTypePtr.h"
 #include "VVMScope.h"
 #include "VVMType.h"
+#include "VerseVM/VVMFunctionReport.h"
 #include "VVMVersePathData.h"
 #include "VerseVM/VVMNames.h"
 
@@ -44,6 +45,20 @@ struct AUTORTFM_DISABLE VNativeProcedure : VCell
 
 	// This object's Verse path and associated UVersePathRegistryPayload maintaining the path's lifetime
 	FVersePathData VersePathData;
+
+	// Owned by FReportedFunctions, which heap-allocates each entry and never removes it, so the address stays valid
+	// for the life of the process. It is not a GC object, so it needs no write barrier.
+	FReportedFunction* ReportedFunction = nullptr;
+
+	// Every native call goes through here.
+	FORCEINLINE FNativeCallResult CallThunk(FRunningContext Context, VValue Self, Args Arguments)
+	{
+		if (ReportedFunction)
+		{
+			ReportedFunction->CountCall();
+		}
+		return Thunk(Context, Self, Arguments);
+	}
 
 	static VNativeProcedure& New(FAllocationContext Context, uint32 NumPositionalParameters, FThunkFn Thunk, VUniqueString& InName)
 	{

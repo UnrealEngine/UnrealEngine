@@ -8,6 +8,7 @@
 #include "Templates/TypeCompatibleBytes.h"
 #include "Verse/VersePathRegistry.h"
 #include "VVMBytecode.h"
+#include "VVMFunctionReport.h"
 #include "VVMGlobalTrivialEmergentTypePtr.h"
 #include "VVMRegisterName.h"
 #include "VVMType.h"
@@ -67,6 +68,10 @@ struct AUTORTFM_DISABLE VProcedure : VCell
 	// TODO: Replace this with 'VersePath' and implement 'can Verse path A access Verse path B'
 	bool bCanAccessEpicInternal = false;
 	bool CanAccessEpicInternal() const { return bCanAccessEpicInternal; }
+
+	// Owned by FReportedFunctions, which heap-allocates each entry and never removes it, so the address stays valid
+	// for the life of the process. It is not a GC object, so it needs no write barrier.
+	FReportedFunction* ReportedFunction = nullptr;
 
 	uint32 NumRegisters;
 	uint32 NumPositionalParameters;

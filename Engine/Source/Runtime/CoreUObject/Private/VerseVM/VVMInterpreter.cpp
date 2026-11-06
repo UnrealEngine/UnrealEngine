@@ -385,6 +385,11 @@ AUTORTFM_DISABLE V_FORCEINLINE static VFrame& MakeFrameForCallee(
 	VScope* Scope)
 {
 	VFrame& Frame = VFrame::New(Context, CallerPC, CallerFrame, ReturnSlot, Procedure);
+	// Function report: every call into a Verse procedure comes through here. Native calls are counted in VNativeProcedure::CallThunk.
+	if (Procedure.ReportedFunction)
+	{
+		Procedure.ReportedFunction->CountCall();
+	}
 
 	check(FRegisterIndex::PARAMETER_START + Procedure.NumPositionalParameters + Procedure.NumNamedParameters <= Procedure.NumRegisters);
 
@@ -2708,7 +2713,7 @@ class AUTORTFM_DISABLE FInterpreter
 						}
 					}
 				});
-				return (*NativeProcedure->Thunk)(Context, Self, Args);
+				return NativeProcedure->CallThunk(Context, Self, Args);
 			});
 
 		// We do not currently support arbitrary native functions consuming the effect token.
@@ -6634,7 +6639,7 @@ public:
 				[&](uint32 Param, VValue Value) { new (Args.GetData() + Param) VValue(Value); });
 
 			VVM_PROFILE_NATIVE_CALL(*NativeProcedure);
-			return NativeProcedure->Thunk(Context, Self, Args);
+			return NativeProcedure->CallThunk(Context, Self, Args);
 		}
 
 		VProcedure& Procedure = Function.Procedure.Get().StaticCast<VProcedure>();
@@ -6756,7 +6761,7 @@ public:
 				NativeCallee,
 				CallerSpec.PC,
 				CallerSpec.Frame,
-				[&] { Result = NativeCallee->Thunk(Context, Function.Self.Get(), Args).Kind; });
+				[&] { Result = NativeCallee->CallThunk(Context, Function.Self.Get(), Args).Kind; });
 		}
 
 		if (ShouldTrace())

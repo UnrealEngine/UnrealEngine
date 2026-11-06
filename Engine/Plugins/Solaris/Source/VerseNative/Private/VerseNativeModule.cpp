@@ -209,6 +209,7 @@ void FVerseNativeModule::ShutdownModule()
 	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
 	FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.RemoveAll(this);
 	FModuleManager::Get().OnModulesChanged().RemoveAll(this);
+
 }
 
 TArray<const FVniPackageDesc*> FVerseNativeModule::GetAllVniPackages() const

@@ -10,6 +10,16 @@
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonWriter.h"
 #include "VerseNativeCVars.h"
+#if WITH_VERSE_VM
+#include "VerseVM/VVMFunctionReport.h"
+#endif
+
+static FVerseFunctionReport GRuntimeFunctionReport;
+
+FVerseFunctionReport& FVerseFunctionReport::GetRuntime()
+{
+	return GRuntimeFunctionReport;
+}
 
 bool FVerseFunctionReport::CheckFunctionReportCVar()
 {
@@ -25,6 +35,34 @@ void FVerseFunctionReport::ReportFunction(const FName FunctionName, const FName 
 	++(FunctionReportMap.FindOrAdd(FFunctionReportData{.Name = FunctionName, .Qualifier = FunctionQualifier}));
 	bFunctionReportMapUpdated = true;
 }
+
+#if WITH_VERSE_VM
+void FVerseFunctionReport::HarvestVerseVMCalls()
+{
+	// The VerseVM counts unconditionally, so the cvar is applied here instead of per call.
+	if (!CheckFunctionReportCVar())
+	{
+		UE_AUTORTFM_OPEN
+		{
+			Verse::FReportedFunctions::ResetNumCalls();
+		};
+		return;
+	}
+	// The interpreter counts in the open, so harvest there too.
+	TArray<TTuple<FName, FName, uint64>> Harvested;
+	UE_AUTORTFM_OPEN
+	{
+		Verse::FReportedFunctions::Harvest([&Harvested](FName Name, FName Qualifier, uint64 NumCalls) {
+			Harvested.Emplace(Name, Qualifier, NumCalls);
+		});
+	};
+	for (const TTuple<FName, FName, uint64>& Function : Harvested)
+	{
+		FunctionReportMap.FindOrAdd(FFunctionReportData{.Name = Function.Get<0>(), .Qualifier = Function.Get<1>()}) += Function.Get<2>();
+		bFunctionReportMapUpdated = true;
+	}
+}
+#endif
 
 FString FVerseFunctionReport::GetEpicAPIReportJsonString()
 {
@@ -59,6 +97,13 @@ FString FVerseFunctionReport::GetEpicAPIReportJsonString()
 void FVerseFunctionReport::EmptyFunctionReport()
 {
 	checkf(IsInGameThread(), TEXT("FVerseFunctionReport::EmptyFunctionReport attempting running outside GameThread which is not supported"));
+#if WITH_VERSE_VM
+	// The interpreter counts in the open, so reset the counts there too.
+	UE_AUTORTFM_OPEN
+	{
+		Verse::FReportedFunctions::ResetNumCalls();
+	};
+#endif
 	FunctionReportMap.Empty();
 	bFunctionReportMapUpdated = true;
 }
@@ -81,6 +126,9 @@ FString FVerseFunctionReport::GetReadableFunctionReport()
 VERSENATIVE_API const TArray<FFunctionReport> FVerseFunctionReport::GetFunctionReport(const EFunctionReportSortMode FunctionReportSortMode)
 {
 	checkf(IsInGameThread(), TEXT("FVerseFunctionReport::GetFunctionReport attempting running outside GameThread which is not supported"));
+#if WITH_VERSE_VM
+	HarvestVerseVMCalls();
+#endif
 	TArray<FFunctionReport> NewReportInfo;
 
 	for (const auto& FunctionData : FunctionReportMap)

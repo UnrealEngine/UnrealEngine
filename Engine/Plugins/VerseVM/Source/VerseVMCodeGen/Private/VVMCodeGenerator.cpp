@@ -38,6 +38,7 @@
 #include "VerseVM/VVMMutableArray.h"
 #include "VerseVM/VVMNativeProcedure.h"
 #include "VerseVM/VVMPackageName.h"
+#include "VerseVM/VVMFunctionReport.h"
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMProgram.h"
 #include "VerseVM/VVMTupleType.h"
@@ -94,6 +95,13 @@ AUTORTFM_DISABLE static VUniqueString& ToUniqueString(FAllocationContext Context
 static bool CanAccessEpicInternal(const uLang::CScope* Scope)
 {
 	return Scope != nullptr && Scope->CanAccessEpicInternal();
+}
+
+static bool ShouldIncludeInFunctionReport(const uLang::CFunction& Function)
+{
+	return CVarEnableFunctionReport.GetValueOnAnyThread()
+		&& CanAccessEpicInternal(Function.DefinitionAsLogicalScopeNullable())
+		&& !Function.IsBuiltIn();
 }
 
 AUTORTFM_DISABLE static uLang::CUTF8String DecoratedName(const uLang::CDefinition& Definition)
@@ -942,10 +950,22 @@ public:
 		EmitReturn(Location, FValueOperand(Result));
 	}
 
+	// Same Name/Qualifier keys as FCodeGenerator::EmitFunctionBody in the BPVM.
+	static FReportedFunction& FindOrAddReportedFunction(const uLang::CFunction& Function)
+	{
+		return FReportedFunctions::FindOrAdd(
+			FName(UTF8_TO_TCHAR(Function.GetDecoratedName(static_cast<uint16_t>(uLang::EFunctionStringFlag::Simple)).AsCString())),
+			FName(UTF8_TO_TCHAR(Function.GetQualifier().AsCString())));
+	}
+
 	void CompileFunctionBody(const uLang::CFunction& Function)
 	{
 		TGuardValue<bool> GuardReturnTrailed(bMustTrailReturn, Function._Signature.GetEffects()[uLang::EEffect::suspends]);
 		TGuardValue<const uLang::CCaptureScope*> GuardCaptureScope{CaptureScope, &Function};
+		if (ShouldIncludeInFunctionReport(Function))
+		{
+			Emitter.SetReportedFunction(FindOrAddReportedFunction(Function));
+		}
 		const uLang::CExpressionBase* BodyIrNode = Function.GetBodyIr();
 		CCodeResult Result = CompileExpression(*BodyIrNode);
 		EmitReturn(GetLocation(Function), AsValueOperand(Result));
@@ -6088,6 +6108,10 @@ public:
 				nullptr,
 				FunctionName);
 			Package.AddDefinition(Config.Context, FunctionPath, NativeProcedure);
+			if (ShouldIncludeInFunctionReport(Function))
+			{
+				NativeProcedure.ReportedFunction = &FindOrAddReportedFunction(Function);
+			}
 
 			// Store reference to VersePathPayload so that we may tie the payload lifetime to this object, as well as lookup this object's registry data at runtime
 			FName UPackageName(Verse::Names::GetUPackagePath(Package.GetName().AsStringView()));
@@ -6244,6 +6268,10 @@ public:
 				nullptr,
 				FunctionName);
 			Package.AddDefinition(Config.Context, FunctionPath, NativeProcedure);
+			if (ShouldIncludeInFunctionReport(Function))
+			{
+				NativeProcedure.ReportedFunction = &FindOrAddReportedFunction(Function);
+			}
 
 			// Store reference to VersePathPayload so that we may tie the payload lifetime to this object, as well as lookup this object's registry data at runtime
 			FName UPackageName(Verse::Names::GetUPackagePath(Package.GetName().AsStringView()));
@@ -6399,6 +6427,11 @@ public:
 				GlobalInitializers,
 				bIsCurrentlyCompilingConstructorBody);
 			CodeGenerator.CompileParameters(Function, NumConstructorParams);
+			// Constructor bodies don't go through CompileFunctionBody, so report them here.
+			if (ShouldIncludeInFunctionReport(Function))
+			{
+				CodeGenerator.Emitter.SetReportedFunction(FindOrAddReportedFunction(Function));
+			}
 
 			ConstructorFunctionArchetype = &CodeGenerator.CompileArchetype(ArchetypeInstantiation, ArchetypeClass, CodeGenerator.Emitter.Self(), CodeGenerator.Emitter.Argument(CreateFieldTokenParam));
 			ConstructorFunctionArchetype->Class.Set(Config.Context, ArchetypeClass.AsValue());

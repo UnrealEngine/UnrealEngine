@@ -66,6 +66,7 @@ public:
 	VERSENATIVE_API FString GetReadableFunctionReport(); 
 	uint8 GetFunctionReportVersion() { return FunctionReportVersion; }
 	VERSENATIVE_API static bool CheckFunctionReportCVar();
+	VERSENATIVE_API static FVerseFunctionReport& GetRuntime();
 	VERSENATIVE_API void ReportFunction(const FName FunctionName, const FName FunctionQualifier);
 	// Human readable function report sorted by most calls (descending)
 	// Used for analytics
@@ -88,6 +89,10 @@ public:
 		}
 	};
 private:
+#if WITH_VERSE_VM
+	// Folds the VerseVM's call counts into FunctionReportMap.
+	void HarvestVerseVMCalls();
+#endif
 	TMap<FFunctionReportData, int64> FunctionReportMap;
 	TArray<FFunctionReport> SortedFunctionReport;
 	bool bFunctionReportMapUpdated;

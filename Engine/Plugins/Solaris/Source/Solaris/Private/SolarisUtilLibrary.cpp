@@ -1287,7 +1287,7 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execDebugReportFunction)
 	P_GET_PROPERTY(FNameProperty, FuncName);
 	P_GET_PROPERTY(FNameProperty, FuncQualifier);
 	P_FINISH;
-	IVerseNativeModule::Get().RuntimeFunctionReport.ReportFunction(FuncName, FuncQualifier);
+	FVerseFunctionReport::GetRuntime().ReportFunction(FuncName, FuncQualifier);
 }
 
 DEFINE_FUNCTION(USolarisUtilLibrary::execCheckFunctionReportCVar)

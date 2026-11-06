@@ -39,8 +39,6 @@ struct VPackage;
 class IVerseNativeModule : public IModuleInterface
 {
 public:
-	FVerseFunctionReport RuntimeFunctionReport;
-
 	inline static const FName NAME_VerseNative = FName("VerseNative");
 
 	VERSENATIVE_API static IVerseNativeModule* GetPtr();

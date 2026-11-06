@@ -39,6 +39,7 @@ extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarUObjectLeniency;
 extern COREUOBJECT_API bool GUObjectLeniency;
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarEnableFastArrayAppend;
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarEnableVerseUnions;
+extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarEnableFunctionReport;
 #endif // WITH_VERSE_VM
 
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarUseDynamicSubobjectInstancing;

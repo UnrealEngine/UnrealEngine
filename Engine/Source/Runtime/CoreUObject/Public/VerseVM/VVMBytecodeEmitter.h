@@ -11,6 +11,7 @@
 #include "VerseVM/VVMBytecodeOps.h"
 #include "VerseVM/VVMBytecodesAndCaptures.h"
 #include "VerseVM/VVMFalse.h"
+#include "VerseVM/VVMFunctionReport.h"
 #include "VerseVM/VVMLog.h"
 #include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMValue.h"
@@ -60,6 +61,8 @@ struct AUTORTFM_DISABLE FOpEmitter
 	{
 		return Package.Get();
 	}
+
+	void SetReportedFunction(FReportedFunction& InReportedFunction) { ReportedFunction = &InReportedFunction; }
 
 	bool CanAccessEpicInternal() const
 	{
@@ -252,6 +255,7 @@ private:
 	// The package being compiled, or null for internal helpers.
 	TWriteBarrier<VPackage> Package;
 	bool bCanAccessEpicInternal{false};
+	FReportedFunction* ReportedFunction{nullptr};
 	uint32 NumRegisters;
 	uint32 NumPositionalParameters;
 	uint32 NumNamedParameters;

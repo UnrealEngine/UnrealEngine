@@ -51,6 +51,7 @@ void VNativeProcedure::SerializeImpl(FAllocationContext Context, FStructuredArch
 	Visitor.Visit(NumPositionalParameters, TEXT("NumPositionalParameters"));
 	Visitor.Visit(Name, TEXT("Name"));
 	VersePathData.Serialize(Visitor);
+	FReportedFunctions::Serialize(Visitor, ReportedFunction);
 }
 
 void VNativeProcedure::SetThunk(Verse::VPackage* Package, FUtf8StringView VerseScopePath, FUtf8StringView DecoratedName, FThunkFn NativeThunkPtr)

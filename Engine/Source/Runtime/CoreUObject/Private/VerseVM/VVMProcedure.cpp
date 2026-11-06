@@ -193,6 +193,7 @@ void VProcedure::SerializeImpl(FAllocationContext Context, FStructuredArchiveVis
 	Visitor.Visit(NumRegisters, TEXT("NumRegisters"));
 	Visitor.Visit(NumPositionalParameters, TEXT("NumPositionalParameters"));
 	Visitor.Visit(bCanAccessEpicInternal, TEXT("bCanAccessEpicInternal"));
+	FReportedFunctions::Serialize(Visitor, ReportedFunction);
 	Visitor.Visit(GetNamedParamsBegin(), GetNamedParamsEnd(), TEXT("NamedParameters"));
 	Visitor.Visit(GetConstantsBegin(), GetConstantsEnd(), TEXT("Constants"));
 

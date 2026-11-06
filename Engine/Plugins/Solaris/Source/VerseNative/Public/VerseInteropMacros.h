@@ -472,7 +472,7 @@
     { \
         static FName FuncName = TEXT(FuncNameString); \
         static FName FuncQualifier = TEXT(FuncQualifierString); \
-        IVerseNativeModule::Get().RuntimeFunctionReport.ReportFunction(FuncName, FuncQualifier); \
+        FVerseFunctionReport::GetRuntime().ReportFunction(FuncName, FuncQualifier); \
     }
 
 // *****************************************************************************
