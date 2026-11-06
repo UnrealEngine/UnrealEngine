@@ -891,7 +891,9 @@ namespace UE::AIAssistant
 			if (const TSharedPtr<SNotificationItem> Item = AgentSelectionNotification.Pin())
 			{
 				Item->SetCompletionState(SNotificationItem::CS_None);
-				Item->ExpireAndFadeout();
+				// Fades out at once, without the fade-in time ExpireAndFadeout waits first, because the
+				// page can ask again as soon as one closes.
+				Item->Fadeout();
 			}
 			AgentSelectionNotification.Reset();
 		};
@@ -909,7 +911,7 @@ namespace UE::AIAssistant
 				LastReportedRunningAgent)
 			&& !IsSelectedAgent(*GetDefault<UAIAssistantContextUser>(), AgentId))
 		{
-			AgentSelectionConfirmations.HandleWithdrawn();
+			AgentSelectionConfirmations.HandleWithdrawn(FPlatformTime::Seconds());
 			CloseNotification();
 			SelectExternalAgent(AgentId);
 			return;
@@ -917,14 +919,14 @@ namespace UE::AIAssistant
 		if (IsSelectedAgent(*GetDefault<UAIAssistantContextUser>(), AgentId))
 		{
 			// Nothing changes, but the page asked, so tell it again what runs.
-			AgentSelectionConfirmations.HandleWithdrawn();
+			AgentSelectionConfirmations.HandleWithdrawn(FPlatformTime::Seconds());
 			CloseNotification();
 			ExternalAgentSelectionDeclined.Broadcast();
 			return;
 		}
 		if (!NeedsAgentSelectionConfirmation(AgentId))
 		{
-			AgentSelectionConfirmations.HandleWithdrawn();
+			AgentSelectionConfirmations.HandleWithdrawn(FPlatformTime::Seconds());
 			CloseNotification();
 			SelectExternalAgent(AgentId);
 			return;
@@ -956,7 +958,7 @@ namespace UE::AIAssistant
 		CloseNotification();
 		if (!Serial.IsSet())
 		{
-			UE_LOGF(LogAIAssistant, Display, "Ignored the assistant page's agent selection, shortly after the user declined one");
+			UE_LOGF(LogAIAssistant, Display, "Ignored the assistant page's agent selection, shortly after the page withdrew one");
 			ExternalAgentSelectionDeclined.Broadcast();
 			return;
 		}
@@ -969,6 +971,7 @@ namespace UE::AIAssistant
 		FNotificationInfo Info(Text->Title);
 		Info.SubText = Text->Detail;
 		Info.bFireAndForget = false;
+		Info.FadeOutDuration = 0.25f;
 		const auto VisibleWhilePending = FNotificationButtonInfo::FVisibilityDelegate::CreateLambda(
 			[](SNotificationItem::ECompletionState State) -> EVisibility
 			{
@@ -1007,7 +1010,7 @@ namespace UE::AIAssistant
 			LOCTEXT("DeclineAgentSelectionTooltip", "Keep what the assistant panel runs now."),
 			FSimpleDelegate::CreateLambda([ConfirmationSerial, CloseNotification]() -> void
 			{
-				if (!AgentSelectionConfirmations.HandleDeclined(ConfirmationSerial, FPlatformTime::Seconds()))
+				if (!AgentSelectionConfirmations.HandleDeclined(ConfirmationSerial))
 				{
 					return;
 				}
@@ -1022,14 +1025,16 @@ namespace UE::AIAssistant
 		}
 		else
 		{
-			(void)AgentSelectionConfirmations.HandleDeclined(ConfirmationSerial, FPlatformTime::Seconds());
+			(void)AgentSelectionConfirmations.HandleDeclined(ConfirmationSerial);
 			ExternalAgentSelectionDeclined.Broadcast();
 		}
 	}
 
 	TOptional<uint32> FAgentSelectionConfirmations::HandleRequested(const FString& AgentId, double NowSeconds)
 	{
-		if (DeclinedSeconds.IsSet() && NowSeconds < *DeclinedSeconds + DeclineCooldownSeconds)
+		// A request right after a withdrawal waits, which limits how often a new confirmation can
+		// appear, so the page cannot stack them up.
+		if (!Pending.IsSet() && WithdrawnSeconds.IsSet() && NowSeconds < *WithdrawnSeconds + ConfirmDelaySeconds)
 		{
 			return {};
 		}
@@ -1058,19 +1063,22 @@ namespace UE::AIAssistant
 		return AgentId;
 	}
 
-	bool FAgentSelectionConfirmations::HandleDeclined(uint32 Serial, double NowSeconds)
+	bool FAgentSelectionConfirmations::HandleDeclined(uint32 Serial)
 	{
 		if (!Pending.IsSet() || Pending->Serial != Serial)
 		{
 			return false;
 		}
 		Pending.Reset();
-		DeclinedSeconds = NowSeconds;
 		return true;
 	}
 
-	void FAgentSelectionConfirmations::HandleWithdrawn()
+	void FAgentSelectionConfirmations::HandleWithdrawn(double NowSeconds)
 	{
+		if (Pending.IsSet())
+		{
+			WithdrawnSeconds = NowSeconds;
+		}
 		Pending.Reset();
 	}
 

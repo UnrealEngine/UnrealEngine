@@ -1218,7 +1218,6 @@ void FAIAssistantExternalAgentTest::Define()
 	Describe(TEXT("FAgentSelectionConfirmations"), [this]() -> void
 	{
 		constexpr double Delay = FAgentSelectionConfirmations::ConfirmDelaySeconds;
-		constexpr double Cooldown = FAgentSelectionConfirmations::DeclineCooldownSeconds;
 
 		It(TEXT("Knows which selection the confirmation showing is for"), [this]() -> void
 		{
@@ -1227,7 +1226,7 @@ void FAIAssistantExternalAgentTest::Define()
 			(void)Confirmations.HandleRequested(TEXT("codex"), 0.0);
 			TestTrue(TEXT("Shown"), Confirmations.IsPendingFor(TEXT("codex")));
 			TestFalse(TEXT("Other"), Confirmations.IsPendingFor(TEXT("cursor")));
-			Confirmations.HandleWithdrawn();
+			Confirmations.HandleWithdrawn(0.0);
 			TestFalse(TEXT("Withdrawn"), Confirmations.IsPendingFor(TEXT("codex")));
 		});
 
@@ -1258,12 +1257,12 @@ void FAIAssistantExternalAgentTest::Define()
 			}
 
 			TestFalse(TEXT("The replaced one applies"), Confirmations.HandleConfirmed(*First, 10.0).IsSet());
-			TestFalse(TEXT("The replaced one declines"), Confirmations.HandleDeclined(*First, 10.0));
+			TestFalse(TEXT("The replaced one declines"), Confirmations.HandleDeclined(*First));
 			TestFalse(TEXT("The newer one responds before its own delay"), Confirmations.IsConfirmEnabled(*Second, 0.5 + Delay - 0.01));
 			TestEqual(TEXT("The newer one applies"), Confirmations.HandleConfirmed(*Second, 0.5 + Delay).Get(FString()), FString(TEXT("cursor")));
 		});
 
-		It(TEXT("Ignores the page's selections for a while after the user declines"), [this, Cooldown]() -> void
+		It(TEXT("Shows the page's next selection at once after the user declines"), [this]() -> void
 		{
 			FAgentSelectionConfirmations Confirmations;
 			const TOptional<uint32> Serial = Confirmations.HandleRequested(TEXT("codex"), 0.0);
@@ -1272,13 +1271,12 @@ void FAIAssistantExternalAgentTest::Define()
 				return;
 			}
 
-			TestTrue(TEXT("Declines"), Confirmations.HandleDeclined(*Serial, 2.0));
+			TestTrue(TEXT("Declines"), Confirmations.HandleDeclined(*Serial));
 			TestFalse(TEXT("Applies after declining"), Confirmations.HandleConfirmed(*Serial, 10.0).IsSet());
-			TestFalse(TEXT("Shows during the cooldown"), Confirmations.HandleRequested(TEXT("codex"), 2.0 + Cooldown - 0.01).IsSet());
-			TestTrue(TEXT("Shows after the cooldown"), Confirmations.HandleRequested(TEXT("codex"), 2.0 + Cooldown).IsSet());
+			TestTrue(TEXT("Shows the next selection"), Confirmations.HandleRequested(TEXT("codex"), 2.0).IsSet());
 		});
 
-		It(TEXT("Forgets the one showing without a cooldown when the page selects the service"), [this]() -> void
+		It(TEXT("Waits for a withdrawn confirmation to close before showing the next"), [this, Delay]() -> void
 		{
 			FAgentSelectionConfirmations Confirmations;
 			const TOptional<uint32> Serial = Confirmations.HandleRequested(TEXT("codex"), 0.0);
@@ -1287,9 +1285,11 @@ void FAIAssistantExternalAgentTest::Define()
 				return;
 			}
 
-			Confirmations.HandleWithdrawn();
+			// Withdrawn after it was open for a while, so the wait counts from the withdrawal.
+			Confirmations.HandleWithdrawn(2.0);
 			TestFalse(TEXT("Applies after the withdrawal"), Confirmations.HandleConfirmed(*Serial, 10.0).IsSet());
-			TestTrue(TEXT("Shows the next selection at once"), Confirmations.HandleRequested(TEXT("codex"), 0.1).IsSet());
+			TestFalse(TEXT("Shows the next selection at once"), Confirmations.HandleRequested(TEXT("codex"), 2.0 + Delay - 0.01).IsSet());
+			TestTrue(TEXT("Shows the next selection after the delay"), Confirmations.HandleRequested(TEXT("codex"), 2.0 + Delay).IsSet());
 		});
 	});
 }

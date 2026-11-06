@@ -145,18 +145,18 @@ namespace UE::AIAssistant
 	FSimpleMulticastDelegate& OnExternalAgentSelectionDeclined();
 
 	// Paces the confirmations of the page's agent selections. One shows at a time and a newer
-	// selection replaces it, so a button on a replaced confirmation does nothing. After the user
-	// declines, the page cannot ask again for a while, so repeated requests cannot wear the user down.
+	// selection replaces it, so a button on a replaced confirmation does nothing. After the page
+	// withdraws a confirmation, its next request waits ConfirmDelaySeconds, so it cannot stack up
+	// prompts by asking and withdrawing.
 	class FAgentSelectionConfirmations
 	{
 	public:
 		// Seconds before Switch responds, so a click aimed at the page cannot land on it.
 		static constexpr double ConfirmDelaySeconds = 1.0;
-		// Seconds after a decline during which the page's selections are ignored.
-		static constexpr double DeclineCooldownSeconds = 5.0;
 
 		// Returns the serial of a new confirmation to show for AgentId, replacing any shown one, or
-		// unset while the decline cooldown lasts.
+		// unset within ConfirmDelaySeconds of a withdrawal, so a page cannot stack up prompts by
+		// asking and withdrawing.
 		TOptional<uint32> HandleRequested(const FString& AgentId, double NowSeconds);
 
 		// Returns whether Switch on the confirmation with this serial responds at NowSeconds.
@@ -172,13 +172,12 @@ namespace UE::AIAssistant
 		// Switch responds.
 		TOptional<FString> HandleConfirmed(uint32 Serial, double NowSeconds);
 
-		// Returns whether the confirmation with this serial was the one showing, and starts the
-		// decline cooldown if it was.
-		bool HandleDeclined(uint32 Serial, double NowSeconds);
+		// Returns whether the confirmation with this serial was the one showing.
+		bool HandleDeclined(uint32 Serial);
 
-		// Forgets the confirmation showing, without a cooldown, because the page moved on: it selected
-		// the service or what already runs.
-		void HandleWithdrawn();
+		// Forgets the confirmation showing because the page moved on: it selected the service or what
+		// already runs.
+		void HandleWithdrawn(double NowSeconds);
 
 	private:
 		struct FPending
@@ -189,7 +188,7 @@ namespace UE::AIAssistant
 		};
 		TOptional<FPending> Pending;
 		uint32 LastSerial = 0;
-		TOptional<double> DeclinedSeconds;
+		TOptional<double> WithdrawnSeconds;
 	};
 
 	// Turns external-agent mode off when the settings still resolve to the command line the user

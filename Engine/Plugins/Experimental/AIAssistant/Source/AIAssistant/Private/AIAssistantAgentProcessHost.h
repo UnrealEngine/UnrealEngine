@@ -111,6 +111,14 @@ namespace UE::AIAssistant
 		// Cap bytes per agent per flush to bound encoding and marshaling work on the game thread.
 		static const int32 MaxOutputBytesPerFlush;
 
+		// Cap the output sent when all channels end, across all of them, so agents that keep writing
+		// cannot hold the editor.
+		static const int32 MaxOutputBytesWhenEndingChannels;
+
+		// Reported for a channel the editor ended because the user switched agents, including an agent
+		// that exited while output past MaxOutputBytesWhenEndingChannels was still unread.
+		static const int32 SwitchedAwayExitCode;
+
 		// Any frame can call Open, but only the main frame learns the channel IDs it needs to
 		// close agents. Bound the agents another frame can leave running.
 		static const int32 MaxOpenChannels;
