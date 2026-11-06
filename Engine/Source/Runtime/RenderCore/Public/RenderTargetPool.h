@@ -165,7 +165,7 @@ public:
 private:
 	void FreeElementAtIndex(int32 Index);
 
-	FPooledRenderTarget* CreateRenderTarget(FRHICommandListBase& RHICmdList, const FRHITextureCreateInfo& Desc, uint32 DescHash, const TCHAR* Name);
+	FPooledRenderTarget* CreateRenderTarget(FRHICommandListBase& RHICmdList, const FRHITextureCreateInfo& Desc, uint32 DescHash, const TCHAR* Name, ERDGEarlyAsyncComputePoolFlags PoolFlags);
 
 	template <typename T>
 	FPooledRenderTarget* TryFindRenderTarget(const FRHITextureCreateInfo& Desc, uint32 DescHash, T&& Predicate) const;
@@ -175,6 +175,12 @@ private:
 		return TryFindRenderTarget(Desc, DescHash, [](FPooledRenderTarget*) { return true; });
 	}
 
+	template <typename T>
+	TRefCountPtr<IPooledRenderTarget> FindOrCreateElement(FRHICommandListBase& RHICmdList, FRHITextureCreateInfo Desc, const TCHAR* Name, T&& Predicate, ERDGEarlyAsyncComputePoolFlags NewElementPoolFlags);
+
+	/** Graphs may reuse handed off textures. With bOverlapsPreviousGraph, only reuses those, so work overlapping earlier graphs may write them. */
+	TRefCountPtr<IPooledRenderTarget> FindFreeElement(FRHICommandListBase& RHICmdList, FRHITextureCreateInfo Desc, const TCHAR* Name, bool bOverlapsPreviousGraph);
+
 	//////////////////////////////////////////////////////////////////////////
 	// Methods for scheduling allocations for RDG
 
@@ -182,7 +188,8 @@ private:
 		FRHICommandListBase& RHICmdList,
 		FRHITextureCreateInfo Desc,
 		const TCHAR* Name,
-		const FRHITransientAllocationFences& Fences);
+		const FRHITransientAllocationFences& Fences,
+		bool bOverlapsPreviousGraph);
 
 	void ScheduleDeallocation(FPooledRenderTarget* RenderTarget, const FRHITransientAllocationFences& Fences);
 

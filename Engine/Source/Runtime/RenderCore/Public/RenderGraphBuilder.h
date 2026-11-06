@@ -248,6 +248,33 @@ public:
 	/** A hint to the builder to flush work to the RHI thread after the last queued pass on the execution timeline. */
 	void AddDispatchHint();
 
+	/**
+	 * Declares that no undeclared access to resources of early async compute work occurs after this point, so early async compute
+	 * work of later graphs may start here. Resources that early async compute work of earlier graphs accessed leave external access mode
+	 * here, so raw RHI access to them after this point is invalid. Declared accesses after the point delay the handoff of the resources
+	 * they access. Optional; a later call moves the point.
+	 *
+	 * Early async compute work is the leading async compute passes of a graph created with ERDGBuilderFlags::EarlyAsyncCompute. They start
+	 * before the graph's graphics work unless they depend on a graphics pass of the graph, access a resource that a graphics pass of the
+	 * graph accessed before them or that an earlier graph uses after its fork point, or access a texture that can be bound as a render
+	 * target. Later async compute passes follow the first waiting pass in queue order. Early async compute passes only follow commands
+	 * of command list setup tasks that record on async compute, so graphics commands recorded since the previous graph must not write
+	 * resources registered with SkipTracking.
+	 */
+	RENDERCORE_API void SetEarlyAsyncComputeForkPoint();
+
+	/** Whether leading async compute passes of the graph may overlap earlier graphs. */
+	bool IsEarlyAsyncComputeEnabled() const
+	{
+		return EarlyAsyncCompute.bOverlapsPreviousGraph;
+	}
+
+	/** Returns the pipe for commands recorded outside of passes: async compute while early async compute is enabled, so early passes follow them. */
+	ERHIPipeline GetSetupPipeline(ERHIPipeline CallerPipeline) const
+	{
+		return IsEarlyAsyncComputeEnabled() ? ERHIPipeline::AsyncCompute : CallerPipeline;
+	}
+
 	/** Launches a task that is synced prior to graph execution. If parallel execution is not enabled, the lambda is run immediately. */
 	template <typename TaskLambda>
 	UE::Tasks::FTask AddSetupTask(TaskLambda&& Task, bool bCondition = true, ERDGSetupTaskWaitPoint WaitPoint = ERDGSetupTaskWaitPoint::Compile);
@@ -264,7 +291,12 @@ public:
 	template <typename TaskLambda, typename PrerequisitesCollectionType>
 	UE::Tasks::FTask AddSetupTask(TaskLambda&& Task, UE::Tasks::FPipe* Pipe, PrerequisitesCollectionType&& Prerequisites, UE::Tasks::ETaskPriority Priority = UE::Tasks::ETaskPriority::Normal, bool bCondition = true, ERDGSetupTaskWaitPoint WaitPoint = ERDGSetupTaskWaitPoint::Compile);
 
-	/** Launches a task that is synced prior to graph execution. If parallel execution is not enabled, the lambda is run immediately. */
+	/**
+	 * Launches a task that is synced prior to graph execution. If parallel execution is not enabled, the lambda is run immediately.
+	 * While early async compute is enabled, a lambda that accepts an FRHIComputeCommandList records on async compute; the graph's
+	 * passes run after its commands. Such a lambda may overlap earlier graphs and graphics commands of other setup tasks, so it may only
+	 * access resources allocated by this graph or handed off by earlier graphs, and none that graphics commands of the graph write.
+	 */
 	template <typename TaskLambda>
 	UE::Tasks::FTask AddCommandListSetupTask(TaskLambda&& Task, bool bCondition = true, ERDGSetupTaskWaitPoint WaitPoint = ERDGSetupTaskWaitPoint::Compile);
 
@@ -357,9 +389,11 @@ public:
 	/** For graph-created resources, this forces immediate allocation of the underlying pooled resource, effectively promoting it
 	 *  to an external resource. This will increase memory pressure, but allows for querying the pooled resource with GetPooled{Texture, Buffer}.
 	 *  This is primarily used as an aid for porting code incrementally to RDG.
+	 *  While early async compute is enabled, async compute passes may access a resource before the graph's graphics work,
+	 *  so outside of passes, commands that write a resource async compute passes access must record on the async compute pipe.
 	 */
 	RENDERCORE_API const TRefCountPtr<IPooledRenderTarget>& ConvertToExternalTexture(FRDGTextureRef Texture);
-	RENDERCORE_API const TRefCountPtr<FRDGPooledBuffer>& ConvertToExternalBuffer(FRDGBufferRef Buffer);
+	RENDERCORE_API const TRefCountPtr<FRDGPooledBuffer>& ConvertToExternalBuffer(FRDGBufferRef Buffer, ERDGPooledBufferAlignment Alignment = ERDGPooledBufferAlignment::Page);
 	/** For a graph-created uniform buffer, this forces immediate allocation of the underlying resource, effectively promoting it
 	 *  to an external resource. This will increase memory pressure, but allows access to the RHI resource.
 	 *  Graph resources that are referenced in the buffer will be converted to external.
@@ -692,9 +726,11 @@ private:
 	void CreateViews(FRHICommandListBase& RHICmdList, TConstArrayView<FRDGViewHandle> ViewsToCreate);
 	void CreateUniformBuffers(TConstArrayView<FRDGUniformBufferHandle> UniformBuffersToCreate);
 
-	/** Allocates and returns a pooled resource for the RDG resource. Does not assign it. */
-	TRefCountPtr<IPooledRenderTarget> AllocatePooledRenderTargetRHI(FRHICommandListBase& RHICmdList, FRDGTextureRef Texture);
-	TRefCountPtr<FRDGPooledBuffer> AllocatePooledBufferRHI(FRHICommandListBase& RHICmdList, FRDGBufferRef Buffer);
+	/** Allocates and returns a pooled resource for the RDG resource. Does not assign it.
+	 *  With bOverlapsPreviousGraph, the allocation may be accessed by work overlapping earlier graphs.
+     */
+	TRefCountPtr<IPooledRenderTarget> AllocatePooledRenderTargetRHI(FRHICommandListBase& RHICmdList, FRDGTextureRef Texture, bool bOverlapsPreviousGraph);
+	TRefCountPtr<FRDGPooledBuffer> AllocatePooledBufferRHI(FRHICommandListBase& RHICmdList, FRDGBufferRef Buffer, ERDGPooledBufferAlignment Alignment, bool bOverlapsPreviousGraph);
 
 	/** Assigns an underlying RHI resource to an RDG resource. */
 	void SetExternalPooledRenderTargetRHI(FRDGTexture* Texture, IPooledRenderTarget* RenderTarget);
@@ -743,8 +779,8 @@ private:
 	void AddFirstTextureTransition(FRDGTextureRef Texture);
 	void AddFirstBufferTransition(FRDGBufferRef Buffer);
 
-	void AddLastTextureTransition(FRDGTextureRef Texture);
-	void AddLastBufferTransition(FRDGBufferRef Buffer);
+	bool AddLastTextureTransition(FRDGTextureRef Texture);
+	bool AddLastBufferTransition(FRDGBufferRef Buffer);
 
 	void AddCulledReservedCommitTransition(FRDGBufferRef Buffer);
 
@@ -852,6 +888,7 @@ private:
 
 	// Returns fences representing an allocation event, which can only happen on one pipeline at a time.
 	FRHITransientAllocationFences GetAllocateFences(FRDGViewableResource* Resource) const;
+	FRHITransientAllocationFences GetTransientAllocateFences(FRDGViewableResource* Resource) const;
 
 	// Returns fences representing a deallocation event, which can happen on multiple pipes.
 	FRHITransientAllocationFences GetDeallocateFences(FRDGViewableResource* Resource) const;
@@ -875,7 +912,8 @@ private:
 			CullRootBuffer,
 			CullRootTexture,
 			ReservedBufferCommit,
-			PassDependency
+			PassDependency,
+			MoveProducersToAsyncCompute
 		};
 
 		struct FPassDependency
@@ -917,6 +955,25 @@ private:
 			FAsyncSetupOp Op(EType::PassDependency);
 			Op.Dependency = Dependency;
 			return Op;
+		}
+
+		static FAsyncSetupOp MoveProducersToAsyncCompute(FRDGPass* Pass, int32 NumBuffers, int32 NumTextures)
+		{
+			check(uint32(NumBuffers) < (1u << 24u) && uint32(NumTextures) < (1u << 24u));
+
+			FAsyncSetupOp Op(EType::MoveProducersToAsyncCompute, uint64(NumBuffers) | (uint64(NumTextures) << 24ull));
+			Op.Pass = Pass;
+			return Op;
+		}
+
+		int32 GetNumBuffers() const
+		{
+			return int32(Payload & 0xFFFFFF);
+		}
+
+		int32 GetNumTextures() const
+		{
+			return int32(Payload >> 24ull);
 		}
 
 		EType GetType() const
@@ -994,6 +1051,9 @@ private:
 	{
 		FRDGBuffer* Buffer = nullptr;
 		FRDGBufferCommitSizeCallback CommitSizeCallback;
+
+		/** Position among the buffer's reserved commits queued in the graph, fixed and deferred. */
+		uint16 BufferCommitIndex = 0;
 	};
 
 	TArray<uint64, FRDGArrayAllocator> ReservedBufferCommitSizes;
@@ -1004,7 +1064,13 @@ private:
 
 	TArray<FRDGPass*, FRDGArrayAllocator> CullPassStack;
 
+	/** Dependencies added with AddPassDependency, whose consumers may not access the producer's resources. */
+	TArray<FAsyncSetupOp::FPassDependency, FRDGArrayAllocator> UserPassDependencies;
+
+	void SetupAllPassDependencies(bool bCullPasses);
+
 	void AddPassDependencyInternal(FRDGPass* Producer, FRDGPass* Consumer);
+	void AddCrossPipelineDependency(FRDGPass* Producer, FRDGPass* Consumer);
 	void SetupUserPassDependency(FRDGPass* Producer, FRDGPass* Consumer);
 	bool AddCullingDependency(FRDGProducerStatesByPipeline& LastProducers, const FRDGProducerState& NextState, ERHIPipeline NextPipeline);
 	void AddCullRootBuffer(FRDGBuffer* Buffer);
@@ -1115,7 +1181,158 @@ private:
 
 	TArray<FUploadedBuffer, FRDGArrayAllocator> UploadedBuffers;
 
-	void SubmitBufferUploads(FRHICommandList& InRHICmdList, UE::Tasks::FTaskEvent* AllocateUploadBuffersTask = nullptr);
+	/** Uploads the first NumGraphicsUploads buffers on graphics and the rest on async compute. */
+	void SubmitBufferUploads(FRHICommandList& InRHICmdList, int32 NumGraphicsUploads, UE::Tasks::FTaskEvent* AllocateUploadBuffersTask = nullptr);
+	static void UploadBuffers(FRHICommandList& RHICmdListUpload, TArrayView<FUploadedBuffer> Uploads);
+
+	/////////////////////////////////////////////////////////////////////////////
+	// Async Compute With Producers
+
+	/** The last pass tagged with ERDGPassFlags::AsyncComputeWithProducers. */
+	FRDGPassHandle LastAsyncComputeWithProducersPass;
+
+	/** State of dependency setup, which may run on another thread while passes are added. */
+	struct FAsyncComputeWithProducers
+	{
+		/** Passes with dependencies set up, by handle. */
+		TArray<FRDGPass*, FRDGArrayAllocator> SetupPasses;
+
+		uint32 MovedPassCount = 0;
+
+		void AddSetupPass(FRDGPass* Pass)
+		{
+			const int32 PassIndex = Pass->Handle.GetIndex();
+
+			if (PassIndex >= SetupPasses.Num())
+			{
+				SetupPasses.SetNumZeroed(PassIndex + 1);
+			}
+
+			SetupPasses[PassIndex] = Pass;
+		}
+	} AsyncComputeWithProducers;
+
+	/** Whether the pass type can record on the async compute pipe. Reads only state fixed when the pass is created. */
+	static bool IsAsyncComputePass(const FRDGPass* Pass);
+
+	/** Moves the tagged pass, and producers whose outputs only moved passes access, to async compute once its dependencies are set up. */
+	void MoveProducersToAsyncCompute(FRDGPass* TaggedPass, int32 NumBuffers, int32 NumTextures);
+
+	/////////////////////////////////////////////////////////////////////////////
+	// Early Async Compute
+
+	struct FEarlyAsyncCompute
+	{
+		struct FPass
+		{
+			FRDGPassHandle Handle;
+			FRDGPassHandle BlockingPass;
+			FRDGBufferHandle BlockingBuffer;
+			FRDGTextureHandle BlockingTexture;
+			ERDGEarlyAsyncComputeStatus Status = ERDGEarlyAsyncComputeStatus::None;
+		};
+
+		/** Leading async compute passes, in recording order. */
+		TArray<FPass, FRDGArrayAllocator> Passes;
+		TArray<FRDGBuffer*, FRDGArrayAllocator> Buffers;
+		TArray<FRDGTexture*, FRDGArrayAllocator> Textures;
+
+		struct FCommitBlock
+		{
+			FRDGBuffer* Buffer = nullptr;
+			FRDGBufferReservedCommitHandle CommitHandle;
+		};
+
+		/** Reserved commits early passes would issue on async compute, which the RHI doesn't support. */
+		TArray<FCommitBlock, FRDGArrayAllocator> CommitBlocks;
+
+		/** Hands resources off to early async compute work of later graphs. */
+		struct FHandoff
+		{
+			bool IsActive() const
+			{
+				return Fence != nullptr;
+			}
+
+			TArray<FRDGBuffer*, FRDGArrayAllocator> ExtendedBuffers;
+			TArray<FRDGTexture*, FRDGArrayAllocator> ExtendedTextures;
+
+			struct FPoolStateUpdate
+			{
+				FRDGEarlyAsyncComputePoolState* PoolState = nullptr;
+				FRDGEarlyAsyncComputePoolState NewState;
+			};
+
+			/** Changed states of pooled resources, applied on the rendering thread once the graph has executed. */
+			TArray<FPoolStateUpdate, FRDGArrayAllocator> PoolStateUpdates;
+
+			/** Tracked access of handed-off resources, set on the async compute pipe at the fence, where early passes of later graphs are ordered. */
+			TArray<FRHITrackedAccessInfo, FRDGArrayAllocator> ResourceAccesses;
+			FRDGPass* ForkPoint = nullptr;
+			FRDGPass* End = nullptr;
+			FRDGPass* Fence = nullptr;
+
+			/** The graphics pass where handed-off resources become readable on all pipes. */
+			FRDGPassHandle Pass;
+			FRDGPassHandle LastResourceAccess;
+			FRDGPassHandle LastAsyncAccess;
+
+			/** Whether buffers were allocated by conversion to external, which are handed off even when no pass accesses them. */
+			bool bHasAllocations = false;
+
+			bool bRegisteredHandedOffResource = false;
+
+		} Handoff;
+
+		bool bEnabled = false;
+
+		/** Whether leading async compute passes may start before the graph's graphics work. */
+		bool bOverlapsPreviousGraph = false;
+
+		FRDGPassHandle LastHoistedPass;
+
+		/** Resources accessed by early passes may be transient, since the reserved memory covers all work they overlap. */
+		bool bTransientEarlyAccess = false;
+
+	} EarlyAsyncCompute;
+
+	void CreateEarlyAsyncComputeHandoffPasses();
+	void CollectEarlyAsyncComputePasses();
+	void SetupEarlyAsyncCompute();
+	void AddEarlyAsyncComputeDependencies();
+	void FinishEarlyAsyncCompute();
+	void SetEarlyAsyncComputeHandoffState(FRHIViewableResource* ResourceRHI, FRDGSubresourceState& State);
+	void AddUnusedBufferHandoffTransition(FRDGBufferRef Buffer);
+
+	/** Render targets can carry compression and layouts that async compute can't access, so early passes don't run on them. */
+	static bool IsEarlyAsyncComputeRenderTarget(const FRDGTexture* Texture)
+	{
+		const ETextureCreateFlags RenderTargetFlags = ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ResolveTargetable | ETextureCreateFlags::DepthStencilTargetable | ETextureCreateFlags::DepthStencilResolveTarget;
+		return EnumHasAnyFlags(Texture->Desc.Flags, RenderTargetFlags);
+	}
+
+	/** Returns the cross-graph state of a resource allocated from the buffer pool or render target pool, or null. */
+	static FRDGEarlyAsyncComputePoolState* GetEarlyAsyncComputePoolState(const FRDGViewableResource* Resource);
+
+	/** Keeps a handed-off resource registered while recording handed off at the graph's end. */
+	void TrackRegisteredHandoff(const FRDGViewableResource* Resource)
+	{
+		EarlyAsyncCompute.Handoff.bRegisteredHandedOffResource |= EnumHasAnyFlags(Resource->EarlyAsyncCompute.PoolFlags, ERDGEarlyAsyncComputePoolFlags::HandedOff);
+	}
+
+	/** Whether early async compute work accessed the resource's allocation in this graph or since it was acquired. */
+	static bool IsAccessedByEarlyAsyncCompute(const FRDGViewableResource* Resource)
+	{
+		return EnumHasAnyFlags(Resource->EarlyAsyncCompute.PoolFlags, ERDGEarlyAsyncComputePoolFlags::AccessedEarly) || Resource->EarlyAsyncCompute.bAccessed;
+	}
+
+	/** Returns Early if early async compute passes may access the resource before the graph's graphics work, otherwise why they wait. */
+	static ERDGEarlyAsyncComputeStatus GetEarlyAsyncComputeStatus(const FRDGViewableResource* Resource);
+
+	/** Whether an upload to the buffer can record on async compute ahead of the graph, whether or not its early passes hoist. */
+	static bool IsEarlyAsyncComputeUpload(const FRDGBuffer* Buffer);
+
+	FRDGPassHandle GetLastDiscardPass(const FRDGViewableResource* Resource) const;
 
 	/////////////////////////////////////////////////////////////////////////////
 	// External Access Queue

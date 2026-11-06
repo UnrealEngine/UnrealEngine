@@ -445,8 +445,8 @@ FRDGPass::FRDGPass(
 	ERDGPassTaskMode InTaskMode)
 	: Name(Forward<FRDGEventName&&>(InName))
 	, ParameterStruct(InParameterStruct)
-	, Flags(InFlags)
 	, TaskMode(InTaskMode)
+	, Flags(InFlags)
 	, Pipeline(EnumHasAnyFlags(Flags, ERDGPassFlags::AsyncCompute) ? ERHIPipeline::AsyncCompute : ERHIPipeline::Graphics)
 {}
 

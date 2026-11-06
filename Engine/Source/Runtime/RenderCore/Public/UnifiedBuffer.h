@@ -345,6 +345,8 @@ private:
 	}
 
 	FRDGViewableResource* DstResource = nullptr;
+	FRDGBuffer* ScatterGraphBuffer = nullptr;
+	FRDGBuffer* UploadGraphBuffer = nullptr;
 	FRHIBuffer* ScatterBuffer = nullptr;
 	FRHIBuffer* UploadBuffer = nullptr;
 	uint32 ScatterBytes = 0;
@@ -388,7 +390,7 @@ public:
 	/** Init with presized num scatters, expecting each to be set at a later point. Requires the user to keep track of the offsets to use. */
 	RENDERCORE_API FRDGScatterUploader* BeginPreSized(FRDGBuilder& GraphBuilder, FRDGViewableResource* DstResource, uint32 NumElements, uint32 NumBytesPerElement, const TCHAR* Name);
 
-	RENDERCORE_API void End(FRDGBuilder& GraphBuilder, FRDGScatterUploader* Uploader);
+	RENDERCORE_API void End(FRDGBuilder& GraphBuilder, FRDGScatterUploader* Uploader, ERDGPassFlags PassFlags = ERDGPassFlags::Compute);
 
 	RENDERCORE_API void Release();
 

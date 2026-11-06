@@ -134,8 +134,12 @@ public:
 	FRDGPassHandle Handle;
 	FRDGPassHandle GraphicsForkPass;
 	FRDGPassHandle GraphicsJoinPass;
+	FRDGPassHandle EarlyAsyncComputeBlockingPass;
+	FRDGBufferHandle EarlyAsyncComputeBlockingBuffer;
+	FRDGTextureHandle EarlyAsyncComputeBlockingTexture;
 	ERDGPassFlags Flags{};
 	ERHIPipeline Pipeline{};
+	ERDGEarlyAsyncComputeStatus EarlyAsyncComputeStatus{};
 	bool bCulled{};
 	bool bAsyncComputeBegin{};
 	bool bAsyncComputeEnd{};

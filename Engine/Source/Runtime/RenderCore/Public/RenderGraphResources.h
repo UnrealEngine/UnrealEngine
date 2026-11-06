@@ -285,6 +285,29 @@ private:
 	friend FRDGAllocator;
 };
 
+/** Early async compute state of a pooled allocation, as seen by the graph that registered it. */
+enum class ERDGEarlyAsyncComputePoolFlags : uint8
+{
+	None = 0,
+
+	/** The last use left the allocation in a fenced, all-pipeline readable state. */
+	HandedOff = 1 << 0,
+
+	/** Early async compute work has accessed the allocation. */
+	AccessedEarly = 1 << 1
+};
+ENUM_CLASS_FLAGS(ERDGEarlyAsyncComputePoolFlags);
+
+/** Early async compute state a pooled allocation carries across graphs. */
+struct FRDGEarlyAsyncComputePoolState
+{
+	/** Handoff serial current when the last use left a fenced, all-pipeline readable state, or 0. Stale serials don't count as handed off. */
+	uint32 HandoffSerial : 31 = 0;
+
+	/** Whether early async compute work has accessed the allocation. */
+	uint32 bAccessedEarly : 1 = false;
+};
+
 /** A render graph resource with an allocation lifetime tracked by the graph. May have child resources which reference it (e.g. views). */
 class FRDGViewableResource
 	: public FRDGResource
@@ -410,6 +433,26 @@ protected:
 	/** Whether this resource is allowed to be both transient and extracted. */
 	ETransientExtractionHint TransientExtractionHint;
 
+	struct FEarlyAsyncCompute
+	{
+		/** Whether early async compute pass collection found an access to the resource. */
+		bool bAccessed = false;
+
+		/** Whether the resource was allocated free for early async compute work by conversion to external. */
+		bool bAllocation = false;
+
+		/** Whether the first access to the resource is an early async compute pass that runs before the graph's graphics work. */
+		bool bFirstAccessHoisted = false;
+
+		/** Whether the graph hands this resource off to early async compute work of later graphs. */
+		bool bHandoff = false;
+
+		/** The pooled resource's early async compute state when it was assigned. */
+		ERDGEarlyAsyncComputePoolFlags PoolFlags = ERDGEarlyAsyncComputePoolFlags::None;
+	};
+
+	FEarlyAsyncCompute EarlyAsyncCompute;
+
 	struct FAccessModeState
 	{
 		bool IsExternalAccess() const { return ActiveMode == EAccessMode::External; }
@@ -419,7 +462,16 @@ protected:
 			, Mode(EAccessMode::Internal)
 			, bLocked(0)
 			, bQueued(0)
+			, ActiveMode(EAccessMode::Internal)
+			, bActiveLocked(0)
+			, bActiveExcludesAsyncCompute(0)
 		{}
+
+		void SetActiveMode(EAccessMode InMode, ERHIPipeline InPipelines)
+		{
+			ActiveMode = InMode;
+			bActiveExcludesAsyncCompute = !EnumHasAnyFlags(InPipelines, ERHIPipeline::AsyncCompute);
+		}
 
 		ERHIAccess			Access = ERHIAccess::None;
 		ERHIPipeline		Pipelines : 2;
@@ -427,8 +479,11 @@ protected:
 		uint8				bLocked : 1;
 		uint8				bQueued : 1;
 
-		/** The actual access mode replayed on the setup pass timeline. */
-		EAccessMode ActiveMode = EAccessMode::Internal;
+		// The access mode replayed on the setup pass timeline, kept in separate storage from the recording state above.
+		uint8 : 0;
+		EAccessMode			ActiveMode : 1;
+		uint8				bActiveLocked : 1;
+		uint8				bActiveExcludesAsyncCompute : 1;
 
 	} AccessModeState;
 
@@ -554,6 +609,7 @@ public:
 
 private:
 	TRefCountPtr<FRHITexture> Texture;
+	FRDGEarlyAsyncComputePoolState EarlyAsyncCompute;
 	FRHITextureViewCache ViewCache;
 	TOptional<FRHITransientAllocationFences> Fences;
 
@@ -1252,6 +1308,7 @@ public:
 
 private:
 	TRefCountPtr<FRHIBuffer> Buffer;
+	FRDGEarlyAsyncComputePoolState EarlyAsyncCompute;
 	FRHIShaderResourceView* CachedSRV = nullptr;
 	FRHIBufferViewCache ViewCache;
 
@@ -1363,6 +1420,22 @@ private:
 
 	/** Finalizes any pending field of the buffer descriptor. */
 	RENDERCORE_API void FinalizeDesc();
+
+	/** Counts a reserved commit queued in the graph and returns its position among the buffer's commits. */
+	uint16 AddQueuedCommit()
+	{
+		check(NumQueuedCommits < MAX_uint16);
+		const uint16 BufferCommitIndex = NumQueuedCommits;
+		NumQueuedCommits++;
+		return BufferCommitIndex;
+	}
+
+	// Declared after Flags to fill its padding.
+	/** Whether a pass acquired a reserved commit of the buffer. */
+	bool bReservedCommitAcquired = false;
+
+	/** Number of reserved commits of the buffer queued in the graph. */
+	uint16 NumQueuedCommits = 0;
 
 	/** Registered handle set by the builder. */
 	FRDGBufferHandle Handle;

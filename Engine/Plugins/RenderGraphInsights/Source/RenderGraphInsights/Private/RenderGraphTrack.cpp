@@ -2337,6 +2337,30 @@ void FRenderGraphTrack::InitTooltip(FTooltipDrawState& Tooltip, const ITimingEve
 			{
 				Tooltip.AddNameValueTextLine(TEXT("GraphicsJoinPass:"), FString::Printf(TEXT("%d"), Pass.GraphicsJoinPass.GetIndex()));
 			}
+
+			if (Pass.EarlyAsyncComputeStatus != ERDGEarlyAsyncComputeStatus::None)
+			{
+				const bool bHoisted = Pass.EarlyAsyncComputeStatus == ERDGEarlyAsyncComputeStatus::Early;
+				const FLinearColor StatusColor = bHoisted ? FLinearColor::Green : FLinearColor::Red;
+				Tooltip.AddTextLine(FString::Printf(TEXT("Early Async Compute: %s"), LexToString(Pass.EarlyAsyncComputeStatus)), StatusColor);
+
+				const FGraphPacket& Graph = *Pass.Graph;
+
+				if (Pass.EarlyAsyncComputeBlockingPass.IsValid() && Pass.EarlyAsyncComputeBlockingPass.GetIndex() < Graph.Passes.Num())
+				{
+					Tooltip.AddNameValueTextLine(TEXT("Blocking Pass:"), GetSanitizedName(Graph.GetPass(Pass.EarlyAsyncComputeBlockingPass)->Name));
+				}
+
+				if (Pass.EarlyAsyncComputeBlockingBuffer.IsValid() && Pass.EarlyAsyncComputeBlockingBuffer.GetIndex() < Graph.Buffers.Num())
+				{
+					Tooltip.AddNameValueTextLine(TEXT("Blocking Buffer:"), GetSanitizedName(Graph.GetBuffer(Pass.EarlyAsyncComputeBlockingBuffer)->Name));
+				}
+
+				if (Pass.EarlyAsyncComputeBlockingTexture.IsValid() && Pass.EarlyAsyncComputeBlockingTexture.GetIndex() < Graph.Textures.Num())
+				{
+					Tooltip.AddNameValueTextLine(TEXT("Blocking Texture:"), GetSanitizedName(Graph.GetTexture(Pass.EarlyAsyncComputeBlockingTexture)->Name));
+				}
+			}
 		}
 		else if (InTooltipEvent.Is<FVisibleTextureEvent>())
 		{

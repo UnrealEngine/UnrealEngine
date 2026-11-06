@@ -125,6 +125,10 @@ public:
 
 	RENDERCORE_API void ValidateExternalAccess(FRDGViewableResource* Resource, ERHIAccess Access, const FRDGPass* Pass);
 
+	/** Reports why an early async compute pass waits, or why a graph hands off at its end instead of its fork point. Each distinct report is logged once. */
+	void ValidateEarlyAsyncComputeWait(const FRDGEventName& GraphName, const FRDGPass* Pass, ERDGEarlyAsyncComputeStatus Status, const TCHAR* BlockingResourceName, const FRDGPass* BlockingPass);
+	void ValidateEarlyAsyncComputeHandoffAtGraphEnd(const FRDGEventName& GraphName, const FRDGPass* LastResourceAccessPass);
+
 	/** Traverses all resources in the pass and marks whether they are externally accessible by user pass implementations. */
 	static RENDERCORE_API void SetAllowRHIAccess(const FRDGPass* Pass, bool bAllowAccess);
 

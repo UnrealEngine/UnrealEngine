@@ -21,6 +21,29 @@ const ERHIAccess AccessMaskComputeOrRaster = ERHIAccess::IndirectArgs;
 /** Validates that only one builder instance exists at any time. This is currently a requirement for state tracking and allocation lifetimes. */
 bool GRDGBuilderActive = false;
 
+/** Hashes of warnings already emitted. Capped, since messages with per-frame names would otherwise grow it without limit. */
+TSet<uint32> GRDGEmittedWarnings;
+constexpr int32 GRDGMaxEmittedWarnings = 4096;
+
+/** Returns whether a warning with this hash hasn't been emitted yet, and records it. */
+bool IsFirstRDGWarning(uint32 WarningHash)
+{
+	if (GRDGEmittedWarnings.Num() >= GRDGMaxEmittedWarnings)
+	{
+		return false;
+	}
+
+	bool bAlreadyEmitted = false;
+	GRDGEmittedWarnings.Add(WarningHash, &bAlreadyEmitted);
+
+	if (GRDGEmittedWarnings.Num() == GRDGMaxEmittedWarnings)
+	{
+		UE_LOGF(LogRDG, Warning, "RDG emitted %d distinct warnings; further warnings are suppressed.", GRDGMaxEmittedWarnings);
+	}
+
+	return !bAlreadyEmitted;
+}
+
 } //! namespace
 
 void FRDGResource::MarkResourceAsUsed()
@@ -568,6 +591,52 @@ void FRDGUserValidation::ValidateExternalAccess(FRDGViewableResource* Resource, 
 	ensureMsgf(EnumHasAnyFlags(AccessModeState.Pipelines, Pass->GetPipeline()),
 		TEXT("Resource %s is in external access mode and is valid for access on the following pipelines: %s, but is being used on the %s pipe in pass %s."),
 		Resource->Name, *GetRHIPipelineName(AccessModeState.Pipelines), *GetRHIPipelineName(Pass->GetPipeline()), Pass->GetName());
+}
+
+void FRDGUserValidation::ValidateEarlyAsyncComputeWait(const FRDGEventName& GraphName, const FRDGPass* Pass, ERDGEarlyAsyncComputeStatus Status, const TCHAR* BlockingResourceName, const FRDGPass* BlockingPass)
+{
+	if (!GRDGValidation)
+	{
+		return;
+	}
+
+	const TCHAR* BlockingPassName = BlockingPass ? BlockingPass->GetName() : TEXT("");
+
+	uint32 ReportHash = HashCombineFast(FCrc::StrCrc32(GraphName.GetTCHAR()), FCrc::StrCrc32(Pass->GetName()));
+	ReportHash = HashCombineFast(ReportHash, FCrc::StrCrc32(BlockingResourceName));
+	ReportHash = HashCombineFast(ReportHash, FCrc::StrCrc32(BlockingPassName));
+	ReportHash = HashCombineFast(ReportHash, uint32(Status));
+
+	if (!IsFirstRDGWarning(ReportHash))
+	{
+		return;
+	}
+
+	UE_LOGF(LogRDG, Warning, "RDG graph '%ls': early async compute pass '%ls' waits: %ls (resource '%ls', pass '%ls').",
+		GraphName.GetTCHAR(),
+		Pass->GetName(),
+		LexToString(Status),
+		BlockingResourceName,
+		BlockingPassName);
+}
+
+void FRDGUserValidation::ValidateEarlyAsyncComputeHandoffAtGraphEnd(const FRDGEventName& GraphName, const FRDGPass* LastResourceAccessPass)
+{
+	if (!GRDGValidation)
+	{
+		return;
+	}
+
+	const uint32 ReportHash = HashCombineFast(FCrc::StrCrc32(GraphName.GetTCHAR()), FCrc::StrCrc32(LastResourceAccessPass->GetName()));
+
+	if (!IsFirstRDGWarning(ReportHash))
+	{
+		return;
+	}
+
+	UE_LOGF(LogRDG, Warning, "RDG graph '%ls' hands off early async compute resources at the end of the graph: '%ls' accesses them after the handoff point.",
+		GraphName.GetTCHAR(),
+		LastResourceAccessPass->GetName());
 }
 
 void FRDGUserValidation::ValidateAddSubresourceAccess(FRDGViewableResource* Resource, const FRDGSubresourceState& Subresource, ERHIAccess Access)

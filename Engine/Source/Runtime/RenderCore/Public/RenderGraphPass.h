@@ -401,9 +401,9 @@ protected:
 
 	const FRDGEventName Name;
 	const FRDGParameterStruct ParameterStruct;
-	const ERDGPassFlags Flags;
 	const ERDGPassTaskMode TaskMode;
-	const ERHIPipeline Pipeline;
+	ERDGPassFlags Flags;
+	ERHIPipeline Pipeline;
 	FRDGPassHandle Handle;
 	uint32 Workload = 1;
 
@@ -434,6 +434,12 @@ protected:
 
 			/** If set, the pass was added in an RDG_LOW_LATENCY_HINT_SCOPE. */
 			uint16 bLowLatencyHint : 1;
+
+			/** If set, the pass lambda takes a compute command list. */
+			uint16 bComputeCommandList : 1;
+
+			/** If set, the early async compute pass runs before the graph's graphics work. */
+			uint16 bEarlyAsyncComputeHoisted : 1;
 		};
 		uint16 PackedBits = 0;
 	};
@@ -457,6 +463,12 @@ protected:
 
 			/** Whether the pass only writes to resources in its render pass. */
 			uint8 bRenderPassOnlyWrites : 1;
+
+			/** Whether the pass accesses a resource in external access mode that isn't locked. */
+			uint8 bAccessesExternalAccessMode : 1;
+
+			/** Whether the pass accesses a resource in external access mode that async compute may not access. */
+			uint8 bExternalAccessExcludesAsyncCompute : 1;
 		};
 		uint8 PacketBits_AsyncSetupQueue = 0;
 	};
@@ -500,6 +512,7 @@ protected:
 
 		FTextureState(FRDGTextureRef InTexture)
 			: Texture(InTexture)
+			, TextureHandle(InTexture->GetHandle())
 		{
 			const uint32 SubresourceCount = Texture->GetSubresourceCount();
 			State.SetNum(SubresourceCount);
@@ -510,6 +523,7 @@ protected:
 		FRDGTextureSubresourceState State;
 		FRDGTextureSubresourceState MergeState;
 		uint32 ReferenceCount = 0;
+		FRDGTextureHandle TextureHandle;
 	};
 
 	struct FBufferState
@@ -518,12 +532,14 @@ protected:
 
 		FBufferState(FRDGBufferRef InBuffer)
 			: Buffer(InBuffer)
+			, BufferHandle(InBuffer->GetHandle())
 		{}
 
 		FRDGBufferRef Buffer = nullptr;
 		FRDGSubresourceState State;
 		FRDGSubresourceState* MergeState = nullptr;
 		uint32 ReferenceCount = 0;
+		FRDGBufferHandle BufferHandle;
 	};
 
 	/** Maps textures / buffers to information on how they are used in the pass. */
@@ -536,13 +552,15 @@ protected:
 	{
 		FExternalAccessOp() = default;
 
-		FExternalAccessOp(FRDGViewableResource* InResource, FRDGViewableResource::EAccessMode InMode)
+		FExternalAccessOp(FRDGViewableResource* InResource, FRDGViewableResource::EAccessMode InMode, ERHIPipeline InPipelines)
 			: Resource(InResource)
 			, Mode(InMode)
+			, Pipelines(InPipelines)
 		{}
 
 		FRDGViewableResource* Resource;
 		FRDGViewableResource::EAccessMode Mode;
+		ERHIPipeline Pipelines;
 	};
 
 	TArray<FExternalAccessOp, FRDGArrayAllocator> ExternalAccessOps;

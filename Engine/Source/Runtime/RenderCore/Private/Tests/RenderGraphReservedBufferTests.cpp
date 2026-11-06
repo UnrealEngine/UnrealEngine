@@ -28,6 +28,9 @@ namespace
 		bool bExternalAccess = false;
 		uint32 Value = 0;
 		bool bCulledPassExecuted = false;
+		bool bFixedCommitAfterRead = false;
+		bool bFixedCommitBeforeCommit = false;
+		bool bCommitTwice = false;
 	};
 
 	void ExecuteReservedBufferCommitCase(FRHICommandListImmediate& RHICmdList, FReservedBufferCommitTestCase& TestCase, int32 ExtraBufferCount, bool bDeferredSize)
@@ -81,6 +84,17 @@ namespace
 					[](FRHICommandList&) {});
 				GraphBuilder.SetBufferAccessFinal(Buffer, ERHIAccess::SRVCompute);
 			}
+			// Commits queued back to back supersede each other, so the surviving one still has to land.
+			if (TestCase.bFixedCommitBeforeCommit)
+			{
+				GraphBuilder.QueueCommitReservedBuffer(Buffer, BufferSize);
+			}
+
+			if (TestCase.bCommitTwice)
+			{
+				QueueCommit(Buffer, BufferSize);
+			}
+
 			QueueCommit(Buffer, BufferSize);
 			FReservedBufferReadParameters* PassParameters = GraphBuilder.AllocParameters<FReservedBufferReadParameters>();
 			PassParameters->Buffer = Buffer;
@@ -103,6 +117,13 @@ namespace
 			{
 				AddReadback(GraphBuilder, Buffer);
 			}
+
+			if (TestCase.bFixedCommitAfterRead)
+			{
+				// The earlier commit still has to land before the read, although the committed size already matches it.
+				GraphBuilder.QueueCommitReservedBuffer(Buffer, CommitSize);
+			}
+
 			bRecorded = true;
 			GraphBuilder.Execute();
 		}
@@ -170,6 +191,9 @@ bool FRenderGraphReservedBufferCommitTest::RunTest(const FString& Parameters)
 		{ TEXT("CommitSurvivesCulledLastRead"), true, false, true },
 		{ TEXT("NewerPendingCommitAfterLastReadWins"), true, true, true },
 		{ TEXT("CommitSurvivesExternalAccessBoundary"), true, false, false, true },
+		{ .Name = TEXT("CommitBeforeLaterFixedCommitOfSameSize"), .bReadInNextGraph = false, .bQueueNewerCommit = false, .bFixedCommitAfterRead = true },
+		{ .Name = TEXT("CommitAfterFixedCommitOfSameSize"), .bReadInNextGraph = false, .bQueueNewerCommit = false, .bFixedCommitBeforeCommit = true },
+		{ .Name = TEXT("SameSizeCommittedTwice"), .bReadInNextGraph = false, .bQueueNewerCommit = false, .bCommitTwice = true },
 	};
 	// Cross the resource-count threshold in Execute without allocating unrelated GPU backing.
 	for (const bool bDeferredSize : { false, true })

@@ -648,7 +648,8 @@ namespace FComputeShaderUtils
 		uint32 IndirectArgsOffset,
 		FRDGDispatchLateParamCallback&& DispatchLateParamCallback = FRDGDispatchLateParamCallback())
 	{
-		checkf(PassFlags == ERDGPassFlags::Compute || PassFlags == ERDGPassFlags::AsyncCompute, TEXT("AddPass only supports 'Compute' or 'AsyncCompute'."));
+		const ERDGPassFlags PipelineFlags = PassFlags & ~ERDGPassFlags::AsyncComputeWithProducers;
+		checkf(PipelineFlags == ERDGPassFlags::Compute || PipelineFlags == ERDGPassFlags::AsyncCompute, TEXT("AddPass only supports 'Compute' or 'AsyncCompute'."));
 		checkf(IndirectArgsBuffer->Desc.Usage & BUF_DrawIndirect, TEXT("The buffer %s was not flagged for indirect draw parameters"), IndirectArgsBuffer->Name);
 
 		ValidateIndirectArgsBuffer(IndirectArgsBuffer, IndirectArgsOffset);
@@ -1399,6 +1400,17 @@ RENDERCORE_API TRefCountPtr<FRDGPooledBuffer> AllocatePooledBuffer(
 	const FRDGBufferDesc& Desc,
 	const TCHAR* Name,
 	ERDGPooledBufferAlignment Alignment = ERDGPooledBufferAlignment::Page);
+
+/** Allocates a pooled buffer as a graph buffer converted to external, so the graph chooses its memory. */
+inline TRefCountPtr<FRDGPooledBuffer> AllocatePooledBuffer(
+	FRDGBuilder& GraphBuilder,
+	const FRDGBufferDesc& Desc,
+	const TCHAR* Name,
+	ERDGPooledBufferAlignment Alignment = ERDGPooledBufferAlignment::Page)
+{
+	FRDGBufferRef Buffer = GraphBuilder.CreateBuffer(Desc, Name);
+	return GraphBuilder.ConvertToExternalBuffer(Buffer, Alignment);
+}
 
 // Same as AllocatePooledBuffer but will rebase the allocated buffer under the current LLM tag.
 #if ENABLE_LOW_LEVEL_MEM_TRACKER || UE_MEMORY_TRACE_ENABLED

@@ -9,6 +9,9 @@
 #include "ProfilingDebugging/CountersTrace.h"
 #include "RenderCore.h"
 
+uint32 UE::RenderCore::Private::GEarlyAsyncComputeHandoffSerial = 1;
+bool UE::RenderCore::Private::GEarlyAsyncComputeHandoffsEnabled = false;
+
 TRACE_DECLARE_INT_COUNTER(BufferPoolCount, TEXT("BufferPool/BufferCount"));
 TRACE_DECLARE_INT_COUNTER(BufferPoolCreateCount, TEXT("BufferPool/BufferCreateCount"));
 TRACE_DECLARE_INT_COUNTER(BufferPoolReleaseCount, TEXT("BufferPool/BufferReleaseCount"));
@@ -113,19 +116,20 @@ FRDGPooledBuffer* FRDGBufferPool::ScheduleAllocation(
 	const FRDGBufferDesc& Desc,
 	const TCHAR* Name,
 	ERDGPooledBufferAlignment Alignment,
-	const FRHITransientAllocationFences& Fences)
+	const FRHITransientAllocationFences& Fences,
+	bool bOverlapsPreviousGraph)
 {
 	const FRDGBufferDesc AlignedDesc = GetAlignedBufferDesc(Desc, Name, Alignment);
 	const uint32 DescHash = GetTypeHash(AlignedDesc);
 
-	FRDGPooledBuffer* PooledBuffer = TryFindPooledBuffer(AlignedDesc, DescHash, [&](FRDGPooledBuffer* PooledBuffer)
+	FRDGPooledBuffer* PooledBuffer = TryFindPooledBuffer(AlignedDesc, DescHash, [&](const FRDGPooledBuffer* Candidate)
 	{
-		return PooledBuffer->Fences && !FRHITransientAllocationFences::Contains(*PooledBuffer->Fences, Fences);
+		return UE::RenderCore::Private::IsPooledResourceFree(Candidate->Fences, Candidate->EarlyAsyncCompute, Fences, bOverlapsPreviousGraph);
 	});
 
 	if (!PooledBuffer)
 	{
-		PooledBuffer = CreateBuffer(RHICmdList, AlignedDesc, DescHash, Name);
+		PooledBuffer = CreateBuffer(RHICmdList, AlignedDesc, DescHash, Name, ERDGEarlyAsyncComputePoolFlags::HandedOff);
 	}
 
 	// We need the external-facing desc to match what the user requested.
@@ -146,18 +150,19 @@ void FRDGBufferPool::FinishSchedule(FRHICommandListBase& RHICmdList, FRDGPooledB
 	PooledBuffer->SetDebugLabelName(RHICmdList, PooledBuffer->Name);
 }
 
-TRefCountPtr<FRDGPooledBuffer> FRDGBufferPool::FindFreeBuffer(FRHICommandListBase& RHICmdList, const FRDGBufferDesc& Desc, const TCHAR* InDebugName, ERDGPooledBufferAlignment Alignment)
+template <typename T>
+TRefCountPtr<FRDGPooledBuffer> FRDGBufferPool::FindOrCreateBuffer(FRHICommandListBase& RHICmdList, const FRDGBufferDesc& Desc, const TCHAR* InDebugName, ERDGPooledBufferAlignment Alignment, T&& Predicate, ERDGEarlyAsyncComputePoolFlags NewBufferPoolFlags)
 {
 	const FRDGBufferDesc AlignedDesc = GetAlignedBufferDesc(Desc, InDebugName, Alignment);
 	const uint32 DescHash = GetTypeHash(AlignedDesc);
 
 	UE::TScopeLock Lock(Mutex);
 
-	FRDGPooledBuffer* PooledBuffer = TryFindPooledBuffer(AlignedDesc, DescHash);
+	FRDGPooledBuffer* PooledBuffer = TryFindPooledBuffer(AlignedDesc, DescHash, Predicate);
 
 	if (!PooledBuffer)
 	{
-		PooledBuffer = CreateBuffer(RHICmdList, AlignedDesc, DescHash, InDebugName);
+		PooledBuffer = CreateBuffer(RHICmdList, AlignedDesc, DescHash, InDebugName, NewBufferPoolFlags);
 	}
 
 	// We need the external-facing desc to match what the user requested.
@@ -167,7 +172,29 @@ TRefCountPtr<FRDGPooledBuffer> FRDGBufferPool::FindFreeBuffer(FRHICommandListBas
 	return PooledBuffer;
 }
 
-FRDGPooledBuffer* FRDGBufferPool::CreateBuffer(FRHICommandListBase& RHICmdList, const FRDGBufferDesc& Desc, uint32 DescHash, const TCHAR* InDebugName)
+TRefCountPtr<FRDGPooledBuffer> FRDGBufferPool::FindFreeBuffer(FRHICommandListBase& RHICmdList, const FRDGBufferDesc& Desc, const TCHAR* InDebugName, ERDGPooledBufferAlignment Alignment, bool bOverlapsPreviousGraph)
+{
+	const auto IsFree = [bOverlapsPreviousGraph](const FRDGPooledBuffer* Candidate)
+	{
+		return !bOverlapsPreviousGraph || UE::RenderCore::Private::IsHandedOff(Candidate->EarlyAsyncCompute);
+	};
+
+	// No graph has accessed a new buffer, so work overlapping the previous graph can use it.
+	return FindOrCreateBuffer(RHICmdList, Desc, InDebugName, Alignment, IsFree, ERDGEarlyAsyncComputePoolFlags::HandedOff);
+}
+
+TRefCountPtr<FRDGPooledBuffer> FRDGBufferPool::FindFreeBuffer(FRHICommandListBase& RHICmdList, const FRDGBufferDesc& Desc, const TCHAR* InDebugName, ERDGPooledBufferAlignment Alignment)
+{
+	// Handed off buffers are reserved for graphs: accesses outside of them would race with work overlapping the previous graph.
+	const auto IsFree = [](const FRDGPooledBuffer* Candidate)
+	{
+		return !UE::RenderCore::Private::IsHandedOff(Candidate->EarlyAsyncCompute);
+	};
+
+	return FindOrCreateBuffer(RHICmdList, Desc, InDebugName, Alignment, IsFree, ERDGEarlyAsyncComputePoolFlags::None);
+}
+
+FRDGPooledBuffer* FRDGBufferPool::CreateBuffer(FRHICommandListBase& RHICmdList, const FRDGBufferDesc& Desc, uint32 DescHash, const TCHAR* InDebugName, ERDGEarlyAsyncComputePoolFlags PoolFlags)
 {
 	const uint32 NumBytes = Desc.GetSize();
 
@@ -200,6 +227,9 @@ FRDGPooledBuffer* FRDGBufferPool::CreateBuffer(FRHICommandListBase& RHICmdList, 
 	}
 
 	FRDGPooledBuffer* PooledBuffer = new FRDGPooledBuffer(RHICmdList, MoveTemp(BufferRHI), Desc, Desc.NumElements, InDebugName);
+
+	PooledBuffer->EarlyAsyncCompute = UE::RenderCore::Private::MakeEarlyAsyncComputePoolState(PoolFlags);
+
 	AllocatedBuffers.Add(PooledBuffer);
 	AllocatedBufferHashes.Add(DescHash);
 

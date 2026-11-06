@@ -11,6 +11,79 @@
 #include "RenderGraphResources.h"
 #include "Async/RecursiveMutex.h"
 
+namespace UE::RenderCore::Private
+{
+	/** Pooled allocations count as handed off only while their serial matches. Written only on the rendering thread when a graph is created. */
+	extern uint32 GEarlyAsyncComputeHandoffSerial;
+
+	/** Whether graphs track handoffs, so new allocations can be stamped as handed off. Written with the serial. */
+	extern bool GEarlyAsyncComputeHandoffsEnabled;
+
+	inline bool IsHandedOff(const FRDGEarlyAsyncComputePoolState& PoolState)
+	{
+		return PoolState.HandoffSerial == GEarlyAsyncComputeHandoffSerial;
+	}
+
+	inline FRDGEarlyAsyncComputePoolState MakeEarlyAsyncComputePoolState(ERDGEarlyAsyncComputePoolFlags Flags)
+	{
+		return
+		{
+			.HandoffSerial = GEarlyAsyncComputeHandoffsEnabled && EnumHasAnyFlags(Flags, ERDGEarlyAsyncComputePoolFlags::HandedOff) ? GEarlyAsyncComputeHandoffSerial : 0u,
+			.bAccessedEarly = EnumHasAnyFlags(Flags, ERDGEarlyAsyncComputePoolFlags::AccessedEarly)
+		};
+	}
+
+	inline ERDGEarlyAsyncComputePoolFlags ReadEarlyAsyncComputePoolFlags(const FRDGEarlyAsyncComputePoolState& PoolState)
+	{
+		ERDGEarlyAsyncComputePoolFlags Flags = ERDGEarlyAsyncComputePoolFlags::None;
+
+		if (IsHandedOff(PoolState))
+		{
+			Flags |= ERDGEarlyAsyncComputePoolFlags::HandedOff;
+		}
+
+		if (PoolState.bAccessedEarly)
+		{
+			Flags |= ERDGEarlyAsyncComputePoolFlags::AccessedEarly;
+		}
+
+		return Flags;
+	}
+
+	/**
+	 * Called when a graph is created. Graphs that don't track handoffs may access handed off allocations, so disabling invalidates them.
+	 * Pool calls on other threads read the state, so it's only written when it changes.
+	 */
+	inline void SetEarlyAsyncComputeHandoffsEnabled(bool bEnabled)
+	{
+		if (GEarlyAsyncComputeHandoffsEnabled == bEnabled)
+		{
+			return;
+		}
+
+		if (!bEnabled)
+		{
+			constexpr uint32 MaxHandoffSerial = (1u << 31) - 1;
+			GEarlyAsyncComputeHandoffSerial = GEarlyAsyncComputeHandoffSerial % MaxHandoffSerial + 1;
+		}
+
+		GEarlyAsyncComputeHandoffsEnabled = bEnabled;
+	}
+
+	/** Whether a pooled resource released with ReleaseFences can be acquired with AcquireFences. */
+	inline bool IsPooledResourceFree(const TOptional<FRHITransientAllocationFences>& ReleaseFences, const FRDGEarlyAsyncComputePoolState& PoolState, const FRHITransientAllocationFences& AcquireFences, bool bOverlapsPreviousGraph)
+	{
+		if (!ReleaseFences || FRHITransientAllocationFences::Contains(*ReleaseFences, AcquireFences))
+		{
+			return false;
+		}
+
+		// A resource released by an earlier graph keeps its last state, which work overlapping the previous graph can only rely on after a handoff.
+		const bool bReleasedInGraph = ReleaseFences->GetPipelines() != ERHIPipeline::None;
+		return !bOverlapsPreviousGraph || bReleasedInGraph || IsHandedOff(PoolState);
+	}
+}
+
 class FRDGBufferPool : public FRenderResource
 {
 public:
@@ -31,14 +104,21 @@ public:
 private:
 	RENDERCORE_API void ReleaseRHI() override;
 
-	FRDGPooledBuffer* CreateBuffer(FRHICommandListBase& RHICmdList, const FRDGBufferDesc& Desc, uint32 DescHash, const TCHAR* InDebugName);
+	FRDGPooledBuffer* CreateBuffer(FRHICommandListBase& RHICmdList, const FRDGBufferDesc& Desc, uint32 DescHash, const TCHAR* InDebugName, ERDGEarlyAsyncComputePoolFlags PoolFlags);
+
+	template <typename T>
+	TRefCountPtr<FRDGPooledBuffer> FindOrCreateBuffer(FRHICommandListBase& RHICmdList, const FRDGBufferDesc& Desc, const TCHAR* InDebugName, ERDGPooledBufferAlignment Alignment, T&& Predicate, ERDGEarlyAsyncComputePoolFlags NewBufferPoolFlags);
+
+	/** Graphs may reuse handed off buffers. With bOverlapsPreviousGraph, only reuses those, so work overlapping earlier graphs may write them. */
+	TRefCountPtr<FRDGPooledBuffer> FindFreeBuffer(FRHICommandListBase& RHICmdList, const FRDGBufferDesc& Desc, const TCHAR* InDebugName, ERDGPooledBufferAlignment Alignment, bool bOverlapsPreviousGraph);
 
 	FRDGPooledBuffer* ScheduleAllocation(
 		FRHICommandListBase& RHICmdList,
 		const FRDGBufferDesc& Desc,
 		const TCHAR* Name,
 		ERDGPooledBufferAlignment Alignment,
-		const FRHITransientAllocationFences& Fences);
+		const FRHITransientAllocationFences& Fences,
+		bool bOverlapsPreviousGraph);
 
 	void ScheduleDeallocation(FRDGPooledBuffer* PooledBuffer, const FRHITransientAllocationFences& Fences);
 

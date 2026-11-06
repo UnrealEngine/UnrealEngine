@@ -124,6 +124,12 @@ enum class ERDGBuilderFlags
 	ParallelExecute = 1 << 2,
 
 	Parallel = ParallelSetup | ParallelCompile | ParallelExecute,
+
+	/**
+	 * Leading async compute passes of the graph may start before its graphics work, overlapping earlier graphs after their fork point.
+	 * Ignored when early async compute is disabled. See FRDGBuilder::SetEarlyAsyncComputeForkPoint.
+	 */
+	EarlyAsyncCompute = 1 << 3,
 };
 ENUM_CLASS_FLAGS(ERDGBuilderFlags);
 
@@ -157,10 +163,48 @@ enum class ERDGPassFlags : uint16
 	/** Pass will never run off the render thread. */
 	NeverParallel = 1 << 7,
 
+	/**
+	 * Pass runs on async compute, together with the passes producing its inputs whose outputs only this work accesses.
+	 * A pass stays on its pipe when it rasterizes or its lambda takes a graphics command list. Ignored without async compute.
+	 */
+	AsyncComputeWithProducers = 1 << 8,
+
 	/** Pass uses copy commands but writes to a staging resource. */
 	Readback = Copy | NeverCull
 };
 ENUM_CLASS_FLAGS(ERDGPassFlags);
+
+/** Whether a leading async compute pass of a graph created with ERDGBuilderFlags::EarlyAsyncCompute starts before the graph's graphics work, or why it waits. */
+enum class ERDGEarlyAsyncComputeStatus : uint8
+{
+	/** The pass isn't a leading async compute pass. */
+	None,
+
+	/** The pass starts before the graph's graphics work. */
+	Early,
+
+	/** The pass accesses a texture that can be bound as a render target, depth-stencil or resolve target. */
+	RenderTargetTexture,
+
+	/** The pass accesses a resource in external access mode. */
+	ExternalAccessMode,
+
+	/** The pass accesses a buffer with a reserved commit that the async compute pipe can't perform. */
+	UnsupportedReservedCommit,
+
+	/** A graphics pass of the graph accessed the resource before this pass. */
+	GraphicsAccess,
+
+	/** The previous graph didn't hand the resource off to early async compute work. */
+	NotHandedOff,
+
+	/** An earlier async compute pass waits, and this pass follows it in queue order. */
+	AsyncQueueOrder,
+
+	Num
+};
+
+RENDERCORE_API const TCHAR* LexToString(ERDGEarlyAsyncComputeStatus Status);
 
 /** Flags to annotate a render graph buffer. */
 enum class ERDGBufferFlags : uint8
@@ -173,7 +217,8 @@ enum class ERDGBufferFlags : uint8
 	/** The buffer is ignored by RDG tracking and will never be transitioned. Use the flag when registering a buffer with no writable GPU flags.
 	 *  Write access is not allowed for the duration of the graph. This flag is intended as an optimization to cull out tracking of read-only
 	 *  buffers that are used frequently throughout the graph. Note that it's the user's responsibility to ensure the resource is in the correct
-	 *  readable state for use with RDG passes, as RDG does not know the exact state of the resource.
+	 *  readable state for use with RDG passes, as RDG does not know the exact state of the resource. With ERDGBuilderFlags::EarlyAsyncCompute,
+	 *  async compute passes may read the resource before earlier graphs finish executing, so earlier graphs that may still execute must not write it.
 	 */
 	SkipTracking = 1 << 1,
 
@@ -195,7 +240,8 @@ enum class ERDGTextureFlags : uint8
 	/** The buffer is ignored by RDG tracking and will never be transitioned. Use the flag when registering a buffer with no writable GPU flags.
 	 *  Write access is not allowed for the duration of the graph. This flag is intended as an optimization to cull out tracking of read-only
 	 *  buffers that are used frequently throughout the graph. Note that it's the user's responsibility to ensure the resource is in the correct
-	 *  readable state for use with RDG passes, as RDG does not know the exact state of the resource.
+	 *  readable state for use with RDG passes, as RDG does not know the exact state of the resource. With ERDGBuilderFlags::EarlyAsyncCompute,
+	 *  async compute passes may read the resource before earlier graphs finish executing, so earlier graphs that may still execute must not write it.
 	 */
 	SkipTracking = 1 << 1,
 	

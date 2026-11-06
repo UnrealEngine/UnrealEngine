@@ -62,7 +62,8 @@ FRDGViewableResource::FRDGViewableResource(const TCHAR* InName, const ERDGViewab
 	{
 		SetExternalAccessMode(ERHIAccess::Mask, ERHIPipeline::All);
 		AccessModeState.bLocked = 1;
-		AccessModeState.ActiveMode = AccessModeState.Mode;
+		AccessModeState.bActiveLocked = 1;
+		AccessModeState.SetActiveMode(AccessModeState.Mode, AccessModeState.Pipelines);
 	}
 }
 

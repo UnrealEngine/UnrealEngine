@@ -282,6 +282,45 @@ FAutoConsoleVariableRef CVarRDGAsyncComputeTransientAliasing(
 	TEXT(" 1: enables transient async compute aliasing (default);"),
 	ECVF_RenderThreadSafe);
 
+int32 GRDGEarlyAsyncCompute = 0;
+FAutoConsoleVariableRef CVarRDGEarlyAsyncCompute(
+	TEXT("r.RDG.EarlyAsyncCompute"), GRDGEarlyAsyncCompute,
+	TEXT("RDG will run leading async compute passes of graphs created with early async compute before the graph's graphics work, overlapping earlier graphs.")
+	TEXT(" 0: disabled; async compute passes fork from the graph's graphics work (default);")
+	TEXT(" 1: enabled;"),
+	ECVF_RenderThreadSafe);
+
+uint32 GRDGEarlyAsyncComputeLastHandoffFrame = 0;
+
+#if WITH_DEV_AUTOMATION_TESTS
+int32 GRDGEarlyAsyncComputeStatusCounts[(int32)ERDGEarlyAsyncComputeStatus::Num] = {};
+#endif
+
+const TCHAR* LexToString(ERDGEarlyAsyncComputeStatus Status)
+{
+	switch (Status)
+	{
+	case ERDGEarlyAsyncComputeStatus::None:
+		return TEXT("None");
+	case ERDGEarlyAsyncComputeStatus::Early:
+		return TEXT("Early");
+	case ERDGEarlyAsyncComputeStatus::RenderTargetTexture:
+		return TEXT("Render target texture");
+	case ERDGEarlyAsyncComputeStatus::ExternalAccessMode:
+		return TEXT("Resource in external access mode");
+	case ERDGEarlyAsyncComputeStatus::UnsupportedReservedCommit:
+		return TEXT("Reserved commit unsupported on async compute");
+	case ERDGEarlyAsyncComputeStatus::GraphicsAccess:
+		return TEXT("Resource accessed by an earlier graphics pass");
+	case ERDGEarlyAsyncComputeStatus::NotHandedOff:
+		return TEXT("Resource not handed off by the previous graph");
+	case ERDGEarlyAsyncComputeStatus::AsyncQueueOrder:
+		return TEXT("Follows a waiting async compute pass");
+	default:
+		return TEXT("");
+	}
+}
+
 #if RDG_EVENTS
 TAutoConsoleVariable<int32> CVarRDGEvents(
 	TEXT("r.RDG.Events"),

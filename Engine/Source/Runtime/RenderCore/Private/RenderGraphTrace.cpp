@@ -44,6 +44,10 @@ UE_TRACE_EVENT_BEGIN(RDGTrace, PassMessage)
 	UE_TRACE_EVENT_FIELD(bool, IsParallelExecuteAllowed)
 	UE_TRACE_EVENT_FIELD(bool, IsParallelExecuteAsyncAllowed)
 	UE_TRACE_EVENT_FIELD(bool, IsHandleType32Bits)
+	UE_TRACE_EVENT_FIELD(uint32, EarlyAsyncComputeBlockingPass)
+	UE_TRACE_EVENT_FIELD(uint32, EarlyAsyncComputeBlockingBuffer)
+	UE_TRACE_EVENT_FIELD(uint32, EarlyAsyncComputeBlockingTexture)
+	UE_TRACE_EVENT_FIELD(uint8, EarlyAsyncComputeStatus)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(RDGTrace, BufferMessage)
@@ -177,10 +181,21 @@ void FRDGTrace::OutputGraphEnd(const FRDGBuilder& GraphBuilder)
 			<< GraphMessage.TransientMemoryFlags(TransientMemoryFlags.GetData(), (uint16)TransientMemoryFlags.Num());
 	}
 
+	const TConstArrayView<FRDGBuilder::FEarlyAsyncCompute::FPass> EarlyPasses = GraphBuilder.EarlyAsyncCompute.Passes;
+	int32 EarlyPassIndex = 0;
+
 	for (FRDGPassHandle Handle = Passes.Begin(); Handle != Passes.End(); ++Handle)
 	{
 		const FRDGPass* Pass = Passes[Handle];
 		const TCHAR* Name = Pass->GetEventName().GetTCHAR();
+
+		FRDGBuilder::FEarlyAsyncCompute::FPass EarlyPass;
+
+		if (EarlyPasses.IsValidIndex(EarlyPassIndex) && EarlyPasses[EarlyPassIndex].Handle == Handle)
+		{
+			EarlyPass = EarlyPasses[EarlyPassIndex];
+			++EarlyPassIndex;
+		}
 
 		UE_TRACE_LOG(RDGTrace, PassMessage, RDGChannel)
 			<< PassMessage.Name(Name, uint16(FCString::Strlen(Name)))
@@ -201,7 +216,11 @@ void FRDGTrace::OutputGraphEnd(const FRDGBuilder& GraphBuilder)
 			<< PassMessage.IsParallelExecute(Pass->bParallelExecute != 0)
 			<< PassMessage.IsParallelExecuteAllowed(Pass->TaskMode != ERDGPassTaskMode::Inline)
 			<< PassMessage.IsParallelExecuteAsyncAllowed(Pass->TaskMode == ERDGPassTaskMode::Async)
-			<< PassMessage.IsHandleType32Bits(true);
+			<< PassMessage.IsHandleType32Bits(true)
+			<< PassMessage.EarlyAsyncComputeBlockingPass(EarlyPass.BlockingPass.GetIndexUnchecked())
+			<< PassMessage.EarlyAsyncComputeBlockingBuffer(EarlyPass.BlockingBuffer.GetIndexUnchecked())
+			<< PassMessage.EarlyAsyncComputeBlockingTexture(EarlyPass.BlockingTexture.GetIndexUnchecked())
+			<< PassMessage.EarlyAsyncComputeStatus(uint8(EarlyPass.Status));
 	}
 
 #if RDG_EVENTS

@@ -89,9 +89,18 @@ extern int32 GRDGCullPasses;
 extern int32 GRDGMergeRenderPasses;
 extern int32 GRDGTransientAllocator;
 extern int32 GRDGAsyncComputeTransientAliasing;
+extern int32 GRDGEarlyAsyncCompute;
 extern int32 GRDGTransientExtractedResources;
 extern int32 GRDGTransientIndirectArgBuffers;
 extern int32 GRDGCoalesceWholeResourceTransitions;
+
+/** Render thread frame of the last graph that handed resources off to early async compute work. */
+extern uint32 GRDGEarlyAsyncComputeLastHandoffFrame;
+
+#if WITH_DEV_AUTOMATION_TESTS
+/** Number of early async compute passes decided with each status. */
+extern int32 GRDGEarlyAsyncComputeStatusCounts[(int32)ERDGEarlyAsyncComputeStatus::Num];
+#endif
 
 #if RDG_ENABLE_PARALLEL_TASKS
 
@@ -244,6 +253,13 @@ FORCEINLINE bool IsAsyncComputeSupported(EShaderPlatform ShaderPlatform)
 extern bool IsParallelExecuteEnabled(EShaderPlatform ShaderPlatform);
 extern bool IsParallelSetupEnabled(EShaderPlatform ShaderPlatform);
 extern bool IsExtendedLifetimeResource(FRDGViewableResource* Resource);
+
+/** Whether leading async compute passes of a graph may run before the graph's graphics work. */
+inline bool IsEarlyAsyncComputeEnabled(EShaderPlatform ShaderPlatform)
+{
+	// Early work reads buffers before the graph's graphics work and fills them through locks recorded on async compute.
+	return GRDGEarlyAsyncCompute != 0 && GRHIGlobals.SupportsAsyncComputeBufferUploads && IsAsyncComputeSupported(ShaderPlatform);
+}
 
 inline bool IsAsyncComputeTransientAliasingEnabled()
 {

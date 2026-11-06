@@ -264,6 +264,8 @@ FRDGPass* FRDGBuilder::AddPassInternal(
 		OverridePassFlags(NameString, Flags, LambdaPassType::bGraphicsCommandList),
 		Forward<ExecuteLambdaType&&>(ExecuteLambda));
 
+	Pass->bComputeCommandList = !LambdaPassType::bGraphicsCommandList;
+
 	IF_RDG_ENABLE_DEBUG(ClobberPassOutputs(Pass));
 	Passes.Insert(Pass);
 	SetupParameterPass(Pass);
@@ -436,6 +438,7 @@ inline void FRDGBuilder::QueueCommitReservedBuffer(FRDGBufferRef Buffer, uint64 
 		AsyncSetupQueue.Push(FAsyncSetupOp::ReservedBufferCommit(Buffer, CommitSizeInBytes));
 	}
 	Buffer->PooledBuffer->SetCommittedSize(CommitSizeInBytes);
+	Buffer->AddQueuedCommit();
 }
 
 inline void FRDGBuilder::QueueCommitReservedBuffer(FRDGBufferRef Buffer, FRDGBufferCommitSizeCallback&& CommitSizeCallback)
@@ -448,7 +451,8 @@ inline void FRDGBuilder::QueueCommitReservedBuffer(FRDGBufferRef Buffer, FRDGBuf
 
 	// The placeholder travels through the same queue, pass setup and culling as a fixed size; Compile replaces it first.
 	const uint64 Placeholder = DeferredCommitSizeFlag | uint64(DeferredReservedBufferCommits.Num());
-	DeferredReservedBufferCommits.Add({ .Buffer = Buffer, .CommitSizeCallback = MoveTemp(CommitSizeCallback) });
+	const uint16 BufferCommitIndex = Buffer->AddQueuedCommit();
+	DeferredReservedBufferCommits.Add({ .Buffer = Buffer, .CommitSizeCallback = MoveTemp(CommitSizeCallback), .BufferCommitIndex = BufferCommitIndex });
 
 	IF_RDG_ENABLE_DEBUG(UserValidation.ValidateCommitBuffer(Buffer, Placeholder));
 	if (!AsyncSetupQueue.bEnabled)
@@ -582,6 +586,10 @@ namespace UE::RDG
 		return true;
 	}
 
+	/** Setup task lambdas that record into a compute command list. Generic lambdas don't qualify: probing them would instantiate their bodies. */
+	template<typename TaskLambdaType>
+	concept CComputeSetupTask = requires { &TaskLambdaType::operator(); } && std::is_invocable_v<TaskLambdaType&, FRHIComputeCommandList&>;
+
 	template<typename TaskType, decltype(std::declval<TaskType>().IsCompleted())* = nullptr>
 	inline bool IsCompleted(const TaskType& Task)
 	{
@@ -706,6 +714,10 @@ UE::Tasks::FTask FRDGBuilder::AddCommandListSetupTask(
 	// Need a separate command list with inline tasks when prerequisites are not complete yet.
 	const bool bAllocateCommandListForTask = bCondition && (bParallelEnabled || !UE::RDG::IsCompleted(Prerequisites));
 
+	constexpr bool bComputeTask = UE::RDG::CComputeSetupTask<std::decay_t<TaskLambdaType>>;
+	const ERHIPipeline TaskPipeline = bComputeTask && !bCompiling ? GetSetupPipeline(ERHIPipeline::Graphics) : ERHIPipeline::Graphics;
+	const bool bRecordOnAsyncCompute = TaskPipeline == ERHIPipeline::AsyncCompute;
+
 	FRHICommandList* RHICmdListTask = &RHICmdList;
 
 	if (bAllocateCommandListForTask)
@@ -715,20 +727,24 @@ UE::Tasks::FTask FRDGBuilder::AddCommandListSetupTask(
 		RHICmdList.QueueAsyncCommandListSubmit(RHICmdListTask);
 	}
 
-	auto OuterLambda = [this, TaskLambda = MoveTemp(TaskLambda), RHICmdListTask, bAllocateCommandListForTask]() mutable
+	auto OuterLambda = [this, TaskLambda = MoveTemp(TaskLambda), RHICmdListTask, bAllocateCommandListForTask, TaskPipeline, bRecordOnAsyncCompute]() mutable
 	{
 		FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 
 		if (bAllocateCommandListForTask)
 		{
-			RHICmdListTask->SwitchPipeline(ERHIPipeline::Graphics);
-		}
-
-		TaskLambda(*RHICmdListTask);
-
-		if (bAllocateCommandListForTask)
-		{
+			RHICmdListTask->SwitchPipeline(TaskPipeline);
+			TaskLambda(*RHICmdListTask);
 			RHICmdListTask->FinishRecording();
+		}
+		else if (bRecordOnAsyncCompute)
+		{
+			FRHICommandListScopedPipeline ScopedPipeline(*RHICmdListTask, ERHIPipeline::AsyncCompute);
+			TaskLambda(*RHICmdListTask);
+		}
+		else
+		{
+			TaskLambda(*RHICmdListTask);
 		}
 	};
 

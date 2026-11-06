@@ -8,6 +8,7 @@
 #include "RHI.h"
 #include "RenderCore.h"
 #include "RHICommandList.h"
+#include "RenderGraphResourcePool.h"
 
 /** The global render targets pool. */
 TGlobalResource<FRenderTargetPool> GRenderTargetPool;
@@ -132,7 +133,7 @@ static uint32 ComputeSizeInKB(FPooledRenderTarget& Element)
 	return (Element.ComputeMemorySize() + 1023) / 1024;
 }
 
-FPooledRenderTarget* FRenderTargetPool::CreateRenderTarget(FRHICommandListBase& RHICmdList, const FRHITextureCreateInfo& Desc, uint32 DescHash, const TCHAR* Name)
+FPooledRenderTarget* FRenderTargetPool::CreateRenderTarget(FRHICommandListBase& RHICmdList, const FRHITextureCreateInfo& Desc, uint32 DescHash, const TCHAR* Name, ERDGEarlyAsyncComputePoolFlags PoolFlags)
 {
 #if CPUPROFILERTRACE_ENABLED
 	UE_TRACE_LOG_SCOPED_T(Cpu, FRenderTargetPool_CreateTexture, CpuChannel)
@@ -151,6 +152,8 @@ FPooledRenderTarget* FRenderTargetPool::CreateRenderTarget(FRHICommandListBase& 
 		RHICmdList.CreateTexture(CreateDesc),
 		Translate(CreateDesc),
 		this);
+
+	Result->PooledTexture.EarlyAsyncCompute = UE::RenderCore::Private::MakeEarlyAsyncComputePoolState(PoolFlags);
 
 	PooledRenderTargets.Add(Result);
 	PooledRenderTargetHashes.Add(DescHash);
@@ -208,7 +211,7 @@ FPooledRenderTarget* FRenderTargetPool::TryFindRenderTarget(const FRHITextureCre
 	return nullptr;
 }
 
-FPooledRenderTarget* FRenderTargetPool::ScheduleAllocation(FRHICommandListBase& RHICmdList, FRHITextureCreateInfo Desc, const TCHAR* Name, const FRHITransientAllocationFences& Fences)
+FPooledRenderTarget* FRenderTargetPool::ScheduleAllocation(FRHICommandListBase& RHICmdList, FRHITextureCreateInfo Desc, const TCHAR* Name, const FRHITransientAllocationFences& Fences, bool bOverlapsPreviousGraph)
 {
 	// FastVRAM is no longer supported by the render target pool.
 	EnumRemoveFlags(Desc.Flags, ETextureCreateFlags::FastVRAM | ETextureCreateFlags::FastVRAMPartialAlloc);
@@ -218,14 +221,15 @@ FPooledRenderTarget* FRenderTargetPool::ScheduleAllocation(FRHICommandListBase& 
 
 	const uint32 DescHash = GetTypeHash(Desc);
 	
-	FPooledRenderTarget* Found = TryFindRenderTarget(Desc, DescHash, [&](FPooledRenderTarget* Element)
+	FPooledRenderTarget* Found = TryFindRenderTarget(Desc, DescHash, [&](const FPooledRenderTarget* Element)
 	{
-		return Element->PooledTexture.Fences && !FRHITransientAllocationFences::Contains(*Element->PooledTexture.Fences, Fences);
+		const FRDGPooledTexture& Candidate = Element->PooledTexture;
+		return UE::RenderCore::Private::IsPooledResourceFree(Candidate.Fences, Candidate.EarlyAsyncCompute, Fences, bOverlapsPreviousGraph);
 	});
 
 	if (!Found)
 	{
-		Found = CreateRenderTarget(RHICmdList, Desc, DescHash, Name);
+		Found = CreateRenderTarget(RHICmdList, Desc, DescHash, Name, ERDGEarlyAsyncComputePoolFlags::HandedOff);
 	}
 
 	Found->PooledTexture.Fences.Reset();
@@ -244,7 +248,8 @@ void FRenderTargetPool::FinishSchedule(FRHICommandListBase& RHICmdList, FPooledR
 	RenderTarget->SetDebugLabelName(RHICmdList, Name);
 }
 
-TRefCountPtr<IPooledRenderTarget> FRenderTargetPool::FindFreeElement(FRHICommandListBase& RHICmdList, FRHITextureCreateInfo Desc, const TCHAR* Name)
+template <typename T>
+TRefCountPtr<IPooledRenderTarget> FRenderTargetPool::FindOrCreateElement(FRHICommandListBase& RHICmdList, FRHITextureCreateInfo Desc, const TCHAR* Name, T&& Predicate, ERDGEarlyAsyncComputePoolFlags NewElementPoolFlags)
 {
 	// FastVRAM is no longer supported by the render target pool.
 	EnumRemoveFlags(Desc.Flags, ETextureCreateFlags::FastVRAM | ETextureCreateFlags::FastVRAMPartialAlloc);
@@ -256,17 +261,39 @@ TRefCountPtr<IPooledRenderTarget> FRenderTargetPool::FindFreeElement(FRHICommand
 
 	UE::TScopeLock Lock(Mutex);
 
-	FPooledRenderTarget* Found = TryFindRenderTarget(Desc, DescHash);
+	FPooledRenderTarget* Found = TryFindRenderTarget(Desc, DescHash, Predicate);
 
 	if (!Found)
 	{
-		Found = CreateRenderTarget(RHICmdList, Desc, DescHash, Name);
+		Found = CreateRenderTarget(RHICmdList, Desc, DescHash, Name, NewElementPoolFlags);
 	}
 
 	Found->SetDebugLabelName(RHICmdList, Name);
 	Found->UnusedForNFrames = 0;
 
 	return TRefCountPtr<IPooledRenderTarget>(MoveTemp(Found));
+}
+
+TRefCountPtr<IPooledRenderTarget> FRenderTargetPool::FindFreeElement(FRHICommandListBase& RHICmdList, FRHITextureCreateInfo Desc, const TCHAR* Name, bool bOverlapsPreviousGraph)
+{
+	const auto IsFree = [bOverlapsPreviousGraph](const FPooledRenderTarget* Element)
+	{
+		return !bOverlapsPreviousGraph || UE::RenderCore::Private::IsHandedOff(Element->PooledTexture.EarlyAsyncCompute);
+	};
+
+	// No graph has accessed a new texture, so work overlapping the previous graph can use it.
+	return FindOrCreateElement(RHICmdList, Desc, Name, IsFree, ERDGEarlyAsyncComputePoolFlags::HandedOff);
+}
+
+TRefCountPtr<IPooledRenderTarget> FRenderTargetPool::FindFreeElement(FRHICommandListBase& RHICmdList, FRHITextureCreateInfo Desc, const TCHAR* Name)
+{
+	// Handed off textures are reserved for graphs: accesses outside of them would race with work overlapping the previous graph.
+	const auto IsFree = [](const FPooledRenderTarget* Element)
+	{
+		return !UE::RenderCore::Private::IsHandedOff(Element->PooledTexture.EarlyAsyncCompute);
+	};
+
+	return FindOrCreateElement(RHICmdList, Desc, Name, IsFree, ERDGEarlyAsyncComputePoolFlags::None);
 }
 
 bool FRenderTargetPool::FindFreeElement(FRHICommandListBase& RHICmdList, const FRHITextureCreateInfo& Desc, TRefCountPtr<IPooledRenderTarget>& Out, const TCHAR* Name)

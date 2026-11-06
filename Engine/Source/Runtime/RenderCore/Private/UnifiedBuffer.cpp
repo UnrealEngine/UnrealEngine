@@ -938,8 +938,9 @@ void FRDGScatterUploadBuffer::Init(FRDGBuilder& GraphBuilder, uint32 NumElements
 	const uint32 UploadBufferSize = (uint32)FMath::Min(FMath::RoundUpToPowerOfTwo64((uint64)UploadBytes), GetMaxUploadBufferElements() * TypeSize);
 	check(UploadBufferSize >= UploadBytes);
 
-	// Recreate buffers is they are already queued into RDG from a previous call.
-	if (IsRegistered(GraphBuilder, ScatterBuffer))
+	// Recreate buffers if they are already queued into RDG from a previous call. Early async compute work may write and read them
+	// before earlier graphs finish, so the pool then provides buffers those graphs are done with.
+	if (IsRegistered(GraphBuilder, ScatterBuffer) || GraphBuilder.IsEarlyAsyncComputeEnabled())
 	{
 		ScatterBuffer = nullptr;
 		UploadBuffer = nullptr;
@@ -950,7 +951,7 @@ void FRDGScatterUploadBuffer::Init(FRDGBuilder& GraphBuilder, uint32 NumElements
 		FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredUploadDesc(ScatterNumBytesPerElement, ScatterBufferSize / ScatterNumBytesPerElement);
 		Desc.Usage |= Usage;
 
-		AllocatePooledBuffer(Desc, ScatterBuffer, Name, ERDGPooledBufferAlignment::None);
+		ScatterBuffer = AllocatePooledBuffer(GraphBuilder, Desc, Name, ERDGPooledBufferAlignment::None);
 	}
 
 	const bool bUploadDescriptorMismatch = UploadBuffer
@@ -960,7 +961,7 @@ void FRDGScatterUploadBuffer::Init(FRDGBuilder& GraphBuilder, uint32 NumElements
 		FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredUploadDesc(TypeSize, UploadBufferSize / UploadNumBytesPerElement);
 		Desc.Usage |= Usage;
 
-		AllocatePooledBuffer(Desc, UploadBuffer, Name, ERDGPooledBufferAlignment::None);
+		UploadBuffer = AllocatePooledBuffer(GraphBuilder, Desc, Name, ERDGPooledBufferAlignment::None);
 	}
 
 	ScatterData = (uint32*)RHICmdList.LockBuffer(ScatterBuffer->GetRHI(), 0, ScatterBytes, RLM_WriteOnly);
@@ -972,11 +973,19 @@ void FRDGScatterUploadBuffer::ResourceUploadToInternal(FRDGBuilder& GraphBuilder
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRDGScatterUploadBuffer::ResourceUploadTo);
 	FRHICommandListBase& RHICmdList = GraphBuilder.RHICmdList;
 
-	RHICmdList.UnlockBuffer(ScatterBuffer->GetRHI());
-	RHICmdList.UnlockBuffer(UploadBuffer->GetRHI());
+	{
+		FRHICommandListScopedPipeline ScopedPipeline(RHICmdList, GraphBuilder.GetSetupPipeline(RHICmdList.GetPipeline()));
+
+		RHICmdList.UnlockBuffer(ScatterBuffer->GetRHI());
+		RHICmdList.UnlockBuffer(UploadBuffer->GetRHI());
+	}
 
 	ScatterData = nullptr;
 	UploadData = nullptr;
+
+	// Registered even without scatters: the unlocks wrote the buffers, so the graph hands them off after those writes.
+	FRDGBufferRef ScatterGraphBuffer = GraphBuilder.RegisterExternalBuffer(ScatterBuffer);
+	FRDGBufferRef UploadGraphBuffer = GraphBuilder.RegisterExternalBuffer(UploadBuffer);
 
 	if (NumScatters == 0)
 	{
@@ -986,8 +995,8 @@ void FRDGScatterUploadBuffer::ResourceUploadToInternal(FRDGBuilder& GraphBuilder
 	const EResourceType DstResourceType = GetResourceType(DstResource);
 	check(bFloat4Buffer != (DstResourceType == EResourceType::BYTEBUFFER));
 
-	FRDGBufferSRV* ScatterBufferSRV = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(ScatterBuffer));
-	FRDGBufferSRV* UploadBufferSRV  = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(UploadBuffer));
+	FRDGBufferSRV* ScatterBufferSRV = GraphBuilder.CreateSRV(ScatterGraphBuffer);
+	FRDGBufferSRV* UploadBufferSRV  = GraphBuilder.CreateSRV(UploadGraphBuffer);
 	
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ScatterCopyResource(GraphBuilder, DstResource, ScatterBufferSRV, UploadBufferSRV, FScatterCopyParams { NumScatters, NumBytesPerElement, INDEX_NONE});
@@ -1045,8 +1054,9 @@ FRDGScatterUploader* FRDGAsyncScatterUploadBuffer::Begin(FRDGBuilder& GraphBuild
 	const uint32 UploadBufferSize = (uint32)FMath::Min((uint64)FMath::RoundUpToPowerOfTwo(UploadBytes), GetMaxUploadBufferElements() * TypeSize);
 	check(UploadBufferSize >= UploadBytes);
 
-	// Recreate buffers is they are already queued into RDG from a previous call.
-	if (IsRegistered(GraphBuilder, ScatterBuffer))
+	// Recreate buffers if they are already queued into RDG from a previous call. Early async compute work may write and read them
+	// before earlier graphs finish, so the pool then provides buffers those graphs are done with.
+	if (IsRegistered(GraphBuilder, ScatterBuffer) || GraphBuilder.IsEarlyAsyncComputeEnabled())
 	{
 		ScatterBuffer = nullptr;
 		UploadBuffer = nullptr;
@@ -1057,7 +1067,7 @@ FRDGScatterUploader* FRDGAsyncScatterUploadBuffer::Begin(FRDGBuilder& GraphBuild
 		FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredUploadDesc(ScatterNumBytesPerElement, ScatterBufferSize / ScatterNumBytesPerElement);
 		Desc.Usage |= Usage;
 
-		AllocatePooledBuffer(Desc, ScatterBuffer, Name, ERDGPooledBufferAlignment::None);
+		ScatterBuffer = AllocatePooledBuffer(GraphBuilder, Desc, Name, ERDGPooledBufferAlignment::None);
 	}
 
 	const bool bUploadDescriptorMismatch = UploadBuffer
@@ -1067,13 +1077,15 @@ FRDGScatterUploader* FRDGAsyncScatterUploadBuffer::Begin(FRDGBuilder& GraphBuild
 		FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredUploadDesc(TypeSize, UploadBufferSize / UploadNumBytesPerElement);
 		Desc.Usage |= Usage;
 
-		AllocatePooledBuffer(Desc, UploadBuffer, Name, ERDGPooledBufferAlignment::None);
+		UploadBuffer = AllocatePooledBuffer(GraphBuilder, Desc, Name, ERDGPooledBufferAlignment::None);
 	}
 
 	FRDGScatterUploader* Uploader = GraphBuilder.AllocObject<FRDGScatterUploader>();
 	Uploader->MaxScatters = NumElements;
 	Uploader->NumBytesPerElement = NumBytesPerElement;
 	Uploader->DstResource = DstResource;
+	Uploader->ScatterGraphBuffer = GraphBuilder.RegisterExternalBuffer(ScatterBuffer);
+	Uploader->UploadGraphBuffer = GraphBuilder.RegisterExternalBuffer(UploadBuffer);
 	Uploader->ScatterBuffer = ScatterBuffer->GetRHI();
 	Uploader->UploadBuffer = UploadBuffer->GetRHI();
 	Uploader->ScatterBytes = ScatterBytes;
@@ -1089,7 +1101,7 @@ FRDGScatterUploader* FRDGAsyncScatterUploadBuffer::BeginPreSized(FRDGBuilder& Gr
 	return Uploader;
 }
 
-void FRDGAsyncScatterUploadBuffer::End(FRDGBuilder& GraphBuilder, FRDGScatterUploader* Uploader)
+void FRDGAsyncScatterUploadBuffer::End(FRDGBuilder& GraphBuilder, FRDGScatterUploader* Uploader, ERDGPassFlags PassFlags)
 {
 	check(Uploader);
 	checkf(!FRDGBuilder::IsImmediateMode() || Uploader->State == FRDGScatterUploader::EState::Unlocked, TEXT("In immediate mode, you must fill the uploader prior to calling End."));
@@ -1100,8 +1112,8 @@ void FRDGAsyncScatterUploadBuffer::End(FRDGBuilder& GraphBuilder, FRDGScatterUpl
 
 	FRDGViewableResource* DstResource = Uploader->DstResource;
 
-	FRDGBufferSRV* ScatterBufferSRV = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(ScatterBuffer));
-	FRDGBufferSRV* UploadBufferSRV = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(UploadBuffer));
+	FRDGBufferSRV* ScatterBufferSRV = GraphBuilder.CreateSRV(Uploader->ScatterGraphBuffer);
+	FRDGBufferSRV* UploadBufferSRV = GraphBuilder.CreateSRV(Uploader->UploadGraphBuffer);
 
 	// NumScatters is filled inside the dispatch group lambda.
 	FRDGScatterCopyCS::FParameters Parameters;
@@ -1116,7 +1128,9 @@ void FRDGAsyncScatterUploadBuffer::End(FRDGBuilder& GraphBuilder, FRDGScatterUpl
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
 			RDG_EVENT_NAME("ScatterUpload (Resource: %s)", DstResource->Name),
+			PassFlags,
 			ComputeShader,
+			FRDGScatterCopyCS::FParameters::FTypeInfo::GetStructMetadata(),
 			PassParameters,
 			[PassParameters, Config, Uploader]
 		{
