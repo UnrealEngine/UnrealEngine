@@ -1698,12 +1698,12 @@ var LibraryWebGPU = {
       {{{ runtimeKeepalivePop() }}} // createComputePipelineAsync rejected
       callUserCallback(() => {
         var sp = stackSave();
-        var messagePtr = stringToUTF8OnStack(pipelineError.message);
+        // UE 5.9 change: any rejection is a failed pipeline. A reason other than validation (WebKit rejects with none, and
+        // not always with a GPUPipelineError) is an internal error; it was 0, which failed an assertion and aborted the game
+        var messagePtr = stringToUTF8OnStack(String((pipelineError && pipelineError.message) || pipelineError));
         var status =
-          pipelineError.reason === 'validation' ? {{{ gpu.CreatePipelineAsyncStatus.ValidationError }}} :
-          pipelineError.reason === 'internal' ? {{{ gpu.CreatePipelineAsyncStatus.InternalError }}} :
-          0;
-        {{{ gpu.makeCheck('status') }}}
+          (pipelineError && pipelineError.reason === 'validation') ? {{{ gpu.CreatePipelineAsyncStatus.ValidationError }}} :
+          {{{ gpu.CreatePipelineAsyncStatus.InternalError }}};
         _emwgpuOnCreateComputePipelineCompleted(futureId, status,
           {{{ gpu.passAsPointer('pipelinePtr') }}}, {{{ gpu.passAsPointer('messagePtr') }}});
         stackRestore(sp);
@@ -1812,12 +1812,12 @@ var LibraryWebGPU = {
       {{{ runtimeKeepalivePop() }}} // createRenderPipelineAsync rejected
       callUserCallback(() => {
         var sp = stackSave();
-        var messagePtr = stringToUTF8OnStack(pipelineError.message);
+        // UE 5.9 change: any rejection is a failed pipeline. A reason other than validation (WebKit rejects with none, and
+        // not always with a GPUPipelineError) is an internal error; it was 0, which failed an assertion and aborted the game
+        var messagePtr = stringToUTF8OnStack(String((pipelineError && pipelineError.message) || pipelineError));
         var status =
-          pipelineError.reason === 'validation' ? {{{ gpu.CreatePipelineAsyncStatus.ValidationError }}} :
-          pipelineError.reason === 'internal' ? {{{ gpu.CreatePipelineAsyncStatus.InternalError }}} :
-          0;
-        {{{ gpu.makeCheck('status') }}}
+          (pipelineError && pipelineError.reason === 'validation') ? {{{ gpu.CreatePipelineAsyncStatus.ValidationError }}} :
+          {{{ gpu.CreatePipelineAsyncStatus.InternalError }}};
         _emwgpuOnCreateRenderPipelineCompleted(futureId, status,
           {{{ gpu.passAsPointer('pipelinePtr') }}}, {{{ gpu.passAsPointer('messagePtr') }}});
         stackRestore(sp);
