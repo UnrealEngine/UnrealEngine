@@ -147,14 +147,14 @@ namespace UnrealGameSyncCmd.Commands
 				options |= WorkspaceUpdateOptions.SyncBaseContent;
 			}
 
-			string[] syncFilter = SyncFilterUtils.ReadSyncFilter(settings, projectSettings, userSettings, projectConfig, state.Current.ProjectIdentifier);
-
 			using WorkspaceLock? workspaceLock = CreateWorkspaceLock(settings.RootDir);
 			if (workspaceLock != null && !await workspaceLock.TryAcquireAsync())
 			{
 				logger.LogError("Another process is already syncing this workspace.");
 				return;
 			}
+
+			string[] syncFilter = SyncFilterUtils.ReadSyncFilter(settings, projectSettings, userSettings, projectConfig, state.Current.ProjectIdentifier, logger);
 
 			WorkspaceUpdateContext updateContext = new WorkspaceUpdateContext(context.ServiceProvider, globalSettings, settings, projectSettings, change, options, BuildConfig.Development, syncFilter, projectSettings.BuildSteps, null);
 			updateContext.PerforceSyncOptions = userSettings.Global.Perforce;

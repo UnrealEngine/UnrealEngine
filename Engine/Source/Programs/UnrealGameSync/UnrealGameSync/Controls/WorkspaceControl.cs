@@ -221,7 +221,10 @@ namespace UnrealGameSync
 		EventMonitor _eventMonitor;
 #pragma warning disable CA2213 // warning CA2213: 'WorkspaceControl' contains field '_updateTimer' that is of IDisposable type 'Timer', but it is never disposed. Change the Dispose method on 'WorkspaceControl' to call Close or Dispose on this field.
 		readonly System.Windows.Forms.Timer _updateTimer;
+		readonly System.Windows.Forms.Timer _syncFilterFileTimer;
+		FileSystemWatcher? _syncFilterFileWatcher;
 #pragma warning restore CA2213
+		ConfigFile? _syncFilterProjectConfigFile;
 		HashSet<int> _promotedChangeNumbers = new HashSet<int>();
 		List<int> _listIndexToChangeIndex = new List<int>();
 		List<int> _sortedChangeNumbers = new List<int>();
@@ -479,6 +482,11 @@ namespace UnrealGameSync
 			_updateTimer.Tick += TimerCallback;
 			components!.Add(_updateTimer);
 
+			_syncFilterFileTimer = new System.Windows.Forms.Timer();
+			_syncFilterFileTimer.Interval = SyncFilterFileCheckInterval;
+			_syncFilterFileTimer.Tick += SyncFilterFileTimer_Tick;
+			components!.Add(_syncFilterFileTimer);
+
 			UpdateCheckedBuildConfig();
 			
 			UpdateSyncActionCheckboxes();
@@ -596,6 +604,8 @@ namespace UnrealGameSync
 
 			_perforceMonitor.Start();
 			_eventMonitor.Start();
+
+			StartSyncFilterFileUpdates();
 
 			_startupTimer = new System.Threading.Timer(x => _mainThreadSynchronizationContext.Post((o) =>
 			{
@@ -1212,13 +1222,7 @@ namespace UnrealGameSync
 					options |= WorkspaceUpdateOptions.SyncBaseContent;
 				}
 
-				string[] combinedSyncFilter = UserSettings.GetCombinedSyncFilter(
-					GetSyncCategories(),
-					_projectSettings.Preset,
-					GetPresets(),
-					_settings.Global.Filter,
-					_workspaceSettings.Filter,
-					_perforceMonitor.LatestPerforceConfigSection());
+				string[] combinedSyncFilter = GetCombinedSyncFilter();
 
 				WorkspaceUpdateContext context = new WorkspaceUpdateContext(
 					_serviceProvider,
@@ -1991,6 +1995,7 @@ namespace UnrealGameSync
 					_updateBuildMetadataPosted = false;
 					if (!_isDisposing)
 					{
+						UpdateSyncFilterFileIfProjectConfigChanged();
 						UpdateBuildMetadata();
 					}
 				}, null);
@@ -2186,6 +2191,88 @@ namespace UnrealGameSync
 		IDictionary<string, Preset> GetPresets()
 		{
 			return ConfigUtils.GetPresets(_perforceMonitor.LatestProjectConfigFile, SelectedProjectIdentifier);
+		}
+
+		string[] GetCombinedSyncFilter()
+		{
+			_syncFilterProjectConfigFile = _perforceMonitor.LatestProjectConfigFile;
+
+			List<SyncFilterLine> lines = UserSettings.GetCombinedSyncFilterLines(
+				GetSyncCategories(),
+				_projectSettings.Preset,
+				GetPresets(),
+				_settings.Global.Filter,
+				_workspaceSettings.Filter,
+				_perforceMonitor.LatestPerforceConfigSection());
+
+			UserSettings.SaveSyncFilterFile(_workspaceSettings.RootDir, lines, _logger);
+
+			return lines.Select(x => x.Line).ToArray();
+		}
+
+		// The sync filter file is updated immediately when the filter is edited and when the monitor reloads the project config,
+		// and is restored when it is deleted. The periodic check is only a fallback for a missing file that the watcher missed.
+		// An existing file is not rewritten in the background because it may have been written by the CLI from settings that
+		// are newer than the ones loaded by the GUI.
+		const int SyncFilterFileCheckInterval = 15 * 60 * 1000;
+		const int SyncFilterFileChangeDelay = 1000;
+
+		void StartSyncFilterFileUpdates()
+		{
+			UpdateSyncFilterFile();
+
+			try
+			{
+				FileReference file = UserSettings.GetSyncFilterFile(_workspaceSettings.RootDir);
+				UserSettings.CreateConfigDir(file.Directory);
+
+				_syncFilterFileWatcher = new FileSystemWatcher(file.Directory.FullName, file.GetFileName());
+				components!.Add(_syncFilterFileWatcher);
+				_syncFilterFileWatcher.NotifyFilter = NotifyFilters.FileName;
+				_syncFilterFileWatcher.SynchronizingObject = this;
+				_syncFilterFileWatcher.Deleted += SyncFilterFileWatcher_Changed;
+				_syncFilterFileWatcher.Renamed += SyncFilterFileWatcher_Changed;
+				_syncFilterFileWatcher.EnableRaisingEvents = true;
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Unable to watch the sync filter file for changes: {Message}", ex.Message);
+			}
+
+			_syncFilterFileTimer.Start();
+		}
+
+		public void UpdateSyncFilterFile()
+		{
+			if (!_isDisposing)
+			{
+				GetCombinedSyncFilter();
+			}
+		}
+
+		void UpdateSyncFilterFileIfProjectConfigChanged()
+		{
+			if (!ReferenceEquals(_perforceMonitor.LatestProjectConfigFile, _syncFilterProjectConfigFile))
+			{
+				UpdateSyncFilterFile();
+			}
+		}
+
+		private void SyncFilterFileWatcher_Changed(object sender, FileSystemEventArgs e)
+		{
+			// Wait for the changes to settle because a save replaces the file by renaming a temporary file over it.
+			_syncFilterFileTimer.Stop();
+			_syncFilterFileTimer.Interval = SyncFilterFileChangeDelay;
+			_syncFilterFileTimer.Start();
+		}
+
+		private void SyncFilterFileTimer_Tick(object? sender, EventArgs e)
+		{
+			_syncFilterFileTimer.Interval = SyncFilterFileCheckInterval;
+			if (!FileReference.Exists(UserSettings.GetSyncFilterFile(_workspaceSettings.RootDir)))
+			{
+				UpdateSyncFilterFile();
+			}
 		}
 
 		string GetDefaultPreset()
@@ -6915,7 +7002,7 @@ namespace UnrealGameSync
 				extraSafeToDeleteExtensions = "";
 			}
 
-			string[] combinedSyncFilter = UserSettings.GetCombinedSyncFilter(GetSyncCategories(), _projectSettings.Preset, GetPresets(), _settings.Global.Filter, _workspaceSettings.Filter, _perforceMonitor.LatestPerforceConfigSection());
+			string[] combinedSyncFilter = GetCombinedSyncFilter();
 			ISet<string> baseContentPaths = GetBaseContentPaths();
 			ISet<string> additionalPathsTosync = GetAdditionalPathsToSync();
 			WorkspaceUpdateOptions options = WorkspaceUpdateContext.GetOptionsFromConfig(_settings.Global, _workspaceSettings);
@@ -7409,6 +7496,8 @@ namespace UnrealGameSync
 				_workspaceSettings.Save(_logger);
 
 				_projectSettings.Save(_logger);
+
+				_owner.UpdateSyncFilterFiles();
 			}
 		}
 
@@ -8495,6 +8584,7 @@ namespace UnrealGameSync
 		void UpdateAlertWindows();
 		void UpdateTintColors();
 		void UpdateTabState();
+		void UpdateSyncFilterFiles();
 
 		IssueMonitor CreateIssueMonitor(string? apiUrl, string userName);
 		void ReleaseIssueMonitor(IssueMonitor issueMonitor);

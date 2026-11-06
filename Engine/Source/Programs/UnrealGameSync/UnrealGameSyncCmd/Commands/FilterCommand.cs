@@ -196,7 +196,7 @@ namespace UnrealGameSyncCmd.Commands
 				}
 			}
 			
-			string[] filter = SyncFilterUtils.ReadSyncFilter(workspaceSettings, context.UserProjectSettings!, context.UserSettings, projectConfig, workspaceState.Current.ProjectIdentifier);
+			string[] filter = SyncFilterUtils.ReadSyncFilter(workspaceSettings, context.UserProjectSettings!, context.UserSettings, projectConfig, workspaceState.Current.ProjectIdentifier, logger);
 
 			logger.LogInformation("");
 			logger.LogInformation("Combined view:");

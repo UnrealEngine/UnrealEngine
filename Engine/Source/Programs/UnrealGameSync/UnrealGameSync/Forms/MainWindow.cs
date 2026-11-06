@@ -1854,6 +1854,14 @@ namespace UnrealGameSync
 			}
 		}
 
+		public void UpdateSyncFilterFiles()
+		{
+			for (int idx = 0; idx < TabControl.GetTabCount(); idx++)
+			{
+				(TabControl.GetTabData(idx) as WorkspaceControl)?.UpdateSyncFilterFile();
+			}
+		}
+
 		public void UpdateTintColors()
 		{
 			for (int idx = 0; idx < TabControl.GetTabCount(); idx++)

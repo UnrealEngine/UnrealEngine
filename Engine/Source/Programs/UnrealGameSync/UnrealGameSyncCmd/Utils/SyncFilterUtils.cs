@@ -2,6 +2,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using Microsoft.Extensions.Logging;
 using UnrealGameSync;
 
 namespace UnrealGameSyncCmd.Utils
@@ -13,7 +15,8 @@ namespace UnrealGameSyncCmd.Utils
 			UserProjectSettings contextUserProjectSettings,
 			GlobalSettingsFile userSettings,
 			ConfigFile projectConfig,
-			string projectIdentifier)
+			string projectIdentifier,
+			ILogger logger)
 		{
 			Dictionary<Guid, WorkspaceSyncCategory> syncCategories = ConfigUtils.GetSyncCategories(projectConfig);
 			
@@ -32,9 +35,9 @@ namespace UnrealGameSyncCmd.Utils
 
 			ConfigSection? perforceSection = projectConfig.FindSection("Perforce");
 
-			string[] combinedSyncFilter = GlobalSettingsFile.GetCombinedSyncFilter(syncCategories, contextUserProjectSettings.Preset, roles, userSettings.Global.Filter, workspaceSettings.Filter, perforceSection);
-
-			return combinedSyncFilter;
+			List<SyncFilterLine> combinedSyncFilter = GlobalSettingsFile.GetCombinedSyncFilterLines(syncCategories, contextUserProjectSettings.Preset, roles, userSettings.Global.Filter, workspaceSettings.Filter, perforceSection);
+			GlobalSettingsFile.SaveSyncFilterFile(workspaceSettings.RootDir, combinedSyncFilter, logger);
+			return combinedSyncFilter.Select(x => x.Line).ToArray();
 		}
 	}
 }
