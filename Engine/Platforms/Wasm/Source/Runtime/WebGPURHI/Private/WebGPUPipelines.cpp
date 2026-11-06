@@ -1155,10 +1155,11 @@ namespace UE::WebGPU
 				Fragment.targets = Targets.GetData();
 				Desc.fragment = &Fragment;
 			}
-			else if (Targets.Num() > 0)
+			else if (Targets.Num() > 0 || GWebGPU.bFragmentStageAlways)
 			{
 				// A depth-only draw inside a pass with color targets (UE's mobile depth prepass in the base pass): WebGPU wants the
-				// pipeline's targets to match the pass, so an empty fragment stage that writes none of them
+				// pipeline's targets to match the pass, so an empty fragment stage that writes none of them. Also with no targets on
+				// WebKit, where a render bundle drawing with no fragment stage breaks the passes after it (GWebGPU.bFragmentStageAlways)
 				static WGPUShaderModule NullFragment = nullptr;
 				if (!NullFragment)
 				{

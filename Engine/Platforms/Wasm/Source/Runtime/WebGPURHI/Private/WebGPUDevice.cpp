@@ -946,10 +946,16 @@ void FWebGPUDynamicRHI::Init()
 			// from the page: Firefox runs wgpu, which rejects sampling one aspect of a texture the pass writes the other aspect of
 			// ("conflicting usages RESOURCE and DEPTH_STENCIL_WRITE", Firefox 157); Chrome, Edge and native run Dawn
 			GWebGPU.bPerAspectUsage = EM_ASM_INT({ return navigator.userAgent.indexOf('Firefox') < 0 ? 1 : 0; }) != 0;
+			// WebKit: Safari, and every iOS browser (Chrome on iOS reports CriOS, not Chrome)
+			GWebGPU.bFragmentStageAlways = EM_ASM_INT({ var U = navigator.userAgent; return U.indexOf('AppleWebKit') >= 0 && U.indexOf('Chrome') < 0 ? 1 : 0; }) != 0;
 			// The device's memory for the texture streaming pool (WebGPUChooseTexturePool); 0 in browsers that do not report it
 			GWebGPUDeviceMemoryGB = EM_ASM_DOUBLE({ return (typeof navigator !== 'undefined' && navigator.deviceMemory) ? navigator.deviceMemory : 0; });
 #endif
 			UE_LOGF(LogWebGPU, Display, "WebGPU: texture usage tracked per aspect %ls (a stencil-only pass may sample its depth)", GWebGPU.bPerAspectUsage ? TEXT("yes") : TEXT("no: Firefox"));
+			if (GWebGPU.bFragmentStageAlways)
+			{
+				UE_LOGF(LogWebGPU, Display, "WebGPU: pipelines without a pixel shader get an empty fragment stage (WebKit)");
+			}
 			GWebGPU.SubgroupMinSize = Info.subgroupMinSize;
 			GWebGPU.SubgroupMaxSize = Info.subgroupMaxSize;
 			wgpuAdapterInfoFreeMembers(Info);
