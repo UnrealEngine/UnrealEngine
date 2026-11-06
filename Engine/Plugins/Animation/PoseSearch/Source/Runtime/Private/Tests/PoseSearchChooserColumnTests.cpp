@@ -6,7 +6,9 @@
 
 #include "Chooser.h"
 #include "Editor.h"
+#include "Misc/Guid.h"
 #include "ObjectChooser_Asset.h"
+#include "ObjectTools.h"
 #include "PoseSearch/Chooser/PoseSearchChooserColumn.h"
 #include "PoseSearch/Chooser/PoseSearchChooserColumnMapping.h"
 #include "PoseSearch/PoseSearchDatabase.h"
@@ -14,6 +16,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #define LOCTEXT_NAMESPACE "PoseSearchChooserColumnTests"
 
@@ -87,19 +90,26 @@ namespace UE::PoseSearch::Private
 		return PoseSearchColumn ? PoseSearchColumn->GetMapping().FindIndexInDatabase(RowIndex, PoseSearchColumn, &Database) : INDEX_NONE;
 	}
 
-	// transient root chooser with a nested database and one pose search column of NumRows rows, all referencing the database
+	// root chooser (transient unless told otherwise) with a nested database and one pose search column of NumRows rows, all referencing the database
 	struct FPoseSearchColumnTestChooser
 	{
 		TStrongObjectPtr<UChooserTable> RootChooser;
 		TStrongObjectPtr<UPoseSearchDatabase> Database;
 
-		explicit FPoseSearchColumnTestChooser(int32 NumRows)
+		explicit FPoseSearchColumnTestChooser(int32 NumRows, UObject* RootOuter = GetTransientPackage(), EObjectFlags RootFlags = RF_Transactional)
 		{
-			RootChooser.Reset(NewObject<UChooserTable>(GetTransientPackage(), NAME_None, RF_Transactional));
+			RootChooser.Reset(NewObject<UChooserTable>(RootOuter, NAME_None, RootFlags));
 			Database.Reset(NewObject<UPoseSearchDatabase>(RootChooser.Get(), NAME_None, RF_Transactional));
 			RootChooser->AddNestedObject(Database.Get());
 
 			AddPoseSearchColumn(*RootChooser, NumRows, *Database);
+		}
+
+		// for the tests destroying the tree: the strong references would keep it alive and count as referencers of it
+		void ReleaseStrongReferences()
+		{
+			RootChooser.Reset();
+			Database.Reset();
 		}
 
 		UChooserTable* AddNestedChooser(int32 NumRows) const
@@ -269,6 +279,56 @@ bool FPoseSearchChooserColumnMappingSurvivesCookStripOfDisabledColumnTest::RunTe
 	TestNull(TEXT("Root column after the cook strip"), GetPoseSearchColumn(*TestChooser.RootChooser));
 	TestTrue(TEXT("Nested mapping matches the chooser after the cook strip"), IsMappingUpToDate(*NestedChooser));
 	TestEqual(TEXT("Nested mapping after the cook strip"), GetNumMappedRows(*NestedChooser, *TestChooser.Database), 2);
+
+	return true;
+}
+
+// a force delete of the root asset nulls every reference to it before destroying it, the RootChooser of its nested tables included, and notifies
+// each nested table of the redirect with a PostEditChangeProperty: the databases are still outered to the old root, and a nested table that
+// now believes it is a root must not regenerate the mapping from what is left of the tree
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPoseSearchChooserColumnMappingIgnoresRootReferenceRemovalTest, "Animation.PoseSearch.ChooserColumn.Mapping.IgnoresRootReferenceRemoval", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FPoseSearchChooserColumnMappingIgnoresRootReferenceRemovalTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::PoseSearch;
+	using namespace UE::PoseSearch::Private;
+
+	FPoseSearchColumnTestChooser TestChooser(2);
+	UChooserTable* NestedChooser = TestChooser.AddNestedChooser(2);
+	TestChooser.RootChooser->PostEditChange();
+	TestEqual(TEXT("Nested mapping before the root references are removed"), GetNumMappedRows(*NestedChooser, *TestChooser.Database), 4);
+
+	// what ObjectTools::ForceDeleteObjects runs on the root before destroying it
+	TArray<UObject*> ObjectsToReplace = { TestChooser.RootChooser.Get() };
+	ObjectTools::ForceReplaceReferences(nullptr, ObjectsToReplace);
+
+	TestNull(TEXT("Nested table root after the root references are removed"), NestedChooser->RootChooser.Get());
+	TestEqual(TEXT("Nested mapping after the root references are removed"), GetNumMappedRows(*NestedChooser, *TestChooser.Database), 4);
+
+	return true;
+}
+
+// the whole editor delete of the root asset, which must also actually destroy the tree
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPoseSearchChooserColumnSurvivesRootForceDeleteTest, "Animation.PoseSearch.ChooserColumn.Mapping.SurvivesRootForceDelete", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FPoseSearchChooserColumnSurvivesRootForceDeleteTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::PoseSearch;
+	using namespace UE::PoseSearch::Private;
+
+	// an asset in a package of its own, which the delete can unload
+	UPackage* Package = CreatePackage(*FString::Printf(TEXT("/Temp/PoseSearchChooserColumnForceDelete_%s"), *FGuid::NewGuid().ToString()));
+	FPoseSearchColumnTestChooser TestChooser(2, Package, RF_Public | RF_Standalone | RF_Transactional);
+	const TWeakObjectPtr<UChooserTable> WeakRootChooser = TestChooser.RootChooser.Get();
+	const TWeakObjectPtr<UChooserTable> WeakNestedChooser = TestChooser.AddNestedChooser(2);
+	const TWeakObjectPtr<UPoseSearchDatabase> WeakDatabase = TestChooser.Database.Get();
+	TestChooser.RootChooser->PostEditChange();
+	TestEqual(TEXT("Nested mapping before the delete"), GetNumMappedRows(*WeakNestedChooser.Get(), *WeakDatabase.Get()), 4);
+	TestChooser.ReleaseStrongReferences();
+
+	TArray<UObject*> ObjectsToDelete = { WeakRootChooser.Get() };
+	TestEqual(TEXT("Deleted assets"), ObjectTools::ForceDeleteObjects(ObjectsToDelete, false), 1);
+	TestFalse(TEXT("Root chooser after the delete"), WeakRootChooser.IsValid());
+	TestFalse(TEXT("Nested chooser after the delete"), WeakNestedChooser.IsValid());
+	TestFalse(TEXT("Database after the delete"), WeakDatabase.IsValid());
 
 	return true;
 }

@@ -22,6 +22,13 @@
 namespace UE::PoseSearch::Private
 {
 	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	// a force delete of the root asset (ObjectTools::ForceReplaceReferences) nulls the RootChooser of every table nested in it before destroying
+	// them with it, notifying each of the redirect: the databases are still outered to the old root, and nothing of the tree is left to map
+	static bool HasLostRootChooser(const UChooserTable* Chooser, const FPropertyChangedEvent& PropertyChangedEvent)
+	{
+		return PropertyChangedEvent.ChangeType == EPropertyChangeType::Redirected && !Chooser->RootChooser && Chooser->GetOuter()->IsA<UChooserTable>();
+	}
+
 	// every FPoseSearchColumn of a chooser tree holds a copy of the whole tree FMapping, that must be regenerated whenever any UChooserTable
 	// of the tree changes. Subscribing once here, rather than once per column, keeps the column constructors and destructor (which can run on
 	// loading worker threads) away from this non thread safe delegate, and covers undo / redo as well, since UObject::PostEditUndo calls PostEditChange
@@ -29,6 +36,11 @@ namespace UE::PoseSearch::Private
 	{
 		if (UChooserTable* Chooser = Cast<UChooserTable>(Object))
 		{
+			if (HasLostRootChooser(Chooser, PropertyChangedEvent))
+			{
+				return;
+			}
+
 			ensure(CheckConsistency(Chooser));
 			FMapping::ApplyMappingToAllColumns(Chooser);
 		}
