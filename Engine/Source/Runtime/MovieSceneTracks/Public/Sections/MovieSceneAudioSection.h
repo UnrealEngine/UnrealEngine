@@ -49,8 +49,15 @@ public:
 	MOVIESCENETRACKS_API USoundBase* GetPlaybackSound() const;
 
 	/** Set the offset into the beginning of the audio clip */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
-	void SetStartOffset(FFrameNumber InStartOffset) {StartFrameOffset = InStartOffset;}
+	MOVIESCENETRACKS_API void SetStartOffset(FFrameNumber InStartOffset);
+
+	/**
+	 * Set the offset into the beginning of the audio clip, in ticks of the movie scene's tick resolution. Raises a script
+	 * error and leaves the offset unchanged if it is negative, or if it is at or past the end of a non-repeating one-shot
+	 * sound, since the section would then play nothing.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (DisplayName = "Set Start Offset", ScriptName = "SetStartOffset"))
+	MOVIESCENETRACKS_API void K2_SetStartOffset(FFrameNumber InStartOffset);
 
 	/** Get the offset into the beginning of the audio clip */
 	UFUNCTION(BlueprintPure, Category = "Sequencer|Section")
@@ -132,8 +139,16 @@ public:
 	MOVIESCENETRACKS_API bool IsPlayUntilFinishedActive() const;
 
 	/** Sets whether the section should play through the sound's full duration past its visual end. */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
 	MOVIESCENETRACKS_API void SetPlayUntilFinished(bool bInPlayUntilFinished);
+
+	/**
+	 * Sets whether the section should play through the sound's full duration past its visual end. Raises a script error and
+	 * leaves the setting unchanged when turning it on for a sound that can't play to a known end: a looping sound, or a Sound
+	 * Cue with Random or Branch nodes. With no sound it is accepted, and while Sequencer.Audio.UsePlayUntilFinished is on,
+	 * assigning an incompatible sound later turns it off.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (DisplayName = "Set Play Until Finished", ScriptName = "SetPlayUntilFinished"))
+	MOVIESCENETRACKS_API void K2_SetPlayUntilFinished(bool bInPlayUntilFinished);
 
 	/** Seconds to fade out over when the owning sequence finishes or is stopped. 0 means stop immediately. */
 	UFUNCTION(BlueprintPure, Category = "Sequencer|Section")
@@ -158,7 +173,7 @@ public:
 
 	/** Set whether subtitles should be suppressed */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
-	void SetSuppressSubtitles(bool bInSuppressSubtitles) { bSuppressSubtitles = bInSuppressSubtitles; }
+	MOVIESCENETRACKS_API void SetSuppressSubtitles(bool bInSuppressSubtitles);
 
 	/**
 	 * @return Whether override settings on this section should be used
@@ -168,7 +183,7 @@ public:
 
 	/** Set whether the attentuation should be overriden */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
-	void SetOverrideAttenuation(bool bInOverrideAttenuation) { bOverrideAttenuation = bInOverrideAttenuation; }
+	MOVIESCENETRACKS_API void SetOverrideAttenuation(bool bInOverrideAttenuation);
 
 	/**
 	 * @return The attenuation settings
@@ -178,7 +193,7 @@ public:
 
 	/** Set the attenuation settings for this audio section */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
-	void SetAttenuationSettings(USoundAttenuation* InAttenuationSettings) { AttenuationSettings = InAttenuationSettings; }
+	MOVIESCENETRACKS_API void SetAttenuationSettings(USoundAttenuation* InAttenuationSettings);
 
 	/*
 	 * @return The attach actor data

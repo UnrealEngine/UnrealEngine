@@ -5,6 +5,8 @@
 #include "Decorations/MovieSceneSectionAnchorsDecoration.h"
 #include "Tracks/MovieSceneAudioTrack.h"
 #include "Async/Async.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "UObject/Stack.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundCue.h"
 #include "Sound/SoundNode.h"
@@ -209,6 +211,19 @@ namespace MovieSceneAudioSectionPrivate
 		return true;
 	}
 
+	// Raises Message as a script error when a script or Blueprint called in, as SequencerScripting does; otherwise logs it.
+	static void RaiseScriptError(const FString& Message)
+	{
+#if !(UE_BUILD_TEST || UE_BUILD_SHIPPING) || WITH_EDITOR
+		if (FFrame::GetThreadLocalTopStackFrame())
+		{
+			UKismetSystemLibrary::RaiseScriptError(Message);
+			return;
+		}
+#endif
+		FFrame::KismetExecutionMessage(*Message, ELogVerbosity::Error);
+	}
+
 	template<typename ChannelType, typename ValueType>
 	void AddInputChannels(UMovieSceneAudioSection* InSection, FMovieSceneChannelProxyData& InChannelProxyData)
 	{
@@ -408,14 +423,30 @@ void UMovieSceneAudioSection::SetupSoundInputParameters(USoundBase* InSoundBase)
 
 void UMovieSceneAudioSection::SetLooping(bool bInLooping)
 {
+	if (bLooping == bInLooping)
+	{
+		UpdateCompletionMode();
+		return;
+	}
+
+	Modify();
 	bLooping = bInLooping;
 	UpdateCompletionMode();
+	MarkAsChanged();
 }
 
 void UMovieSceneAudioSection::SetRepeating(bool bInRepeating)
 {
+	if (bRepeating == bInRepeating)
+	{
+		UpdateCompletionMode();
+		return;
+	}
+
+	Modify();
 	bRepeating = bInRepeating;
 	UpdateCompletionMode();
+	MarkAsChanged();
 }
 
 bool UMovieSceneAudioSection::IsRepeating() const
@@ -465,6 +496,23 @@ void UMovieSceneAudioSection::SetPlayUntilFinished(bool bInPlayUntilFinished)
 	MarkAsChanged();
 }
 
+void UMovieSceneAudioSection::K2_SetPlayUntilFinished(bool bInPlayUntilFinished)
+{
+	// The Details panel greys the checkbox out for these sounds, and evaluation ignores the setting for them
+	if (bInPlayUntilFinished && Sound && !bSoundIsPlayUntilFinishedCompatible)
+	{
+		const TCHAR* Reason = Sound->IsOneShot()
+			? TEXT("its Sound Cue has a Random or Branch node, so it has no known end")
+			: TEXT("it is a looping sound, so it has no end");
+		MovieSceneAudioSectionPrivate::RaiseScriptError(FString::Printf(
+			TEXT("SetPlayUntilFinished: section '%s' can't play '%s' until finished: %s"),
+			*GetPathName(), *Sound->GetPathName(), Reason));
+		return;
+	}
+
+	SetPlayUntilFinished(bInPlayUntilFinished);
+}
+
 void UMovieSceneAudioSection::SetEarlyExitFadeOutDuration(float InEarlyExitFadeOutDuration)
 {
 	const float ClampedDuration = FMath::Max(0.f, InEarlyExitFadeOutDuration);
@@ -475,6 +523,83 @@ void UMovieSceneAudioSection::SetEarlyExitFadeOutDuration(float InEarlyExitFadeO
 
 	Modify();
 	EarlyExitFadeOutDuration = ClampedDuration;
+	MarkAsChanged();
+}
+
+void UMovieSceneAudioSection::SetStartOffset(FFrameNumber InStartOffset)
+{
+	if (StartFrameOffset == InStartOffset)
+	{
+		return;
+	}
+
+	Modify();
+	StartFrameOffset = InStartOffset;
+	MarkAsChanged();
+}
+
+void UMovieSceneAudioSection::K2_SetStartOffset(FFrameNumber InStartOffset)
+{
+	// Editing the section by hand never goes below 0 or past the sound's length. Script is stricter at the end itself,
+	// since an offset there plays silence however long the section is
+	if (InStartOffset.Value < 0)
+	{
+		MovieSceneAudioSectionPrivate::RaiseScriptError(FString::Printf(
+			TEXT("SetStartOffset: section '%s': start offset %d must be 0 or more"), *GetPathName(), InStartOffset.Value));
+		return;
+	}
+
+	const UMovieScene* MovieScene = GetTypedOuter<UMovieScene>();
+	if (Sound && MovieScene && !IsRepeating() && !Sound->IsProcedurallyGenerated() && Sound->IsOneShot())
+	{
+		const float SoundDuration = MovieSceneHelpers::GetSoundDuration(Sound);
+		const FFrameNumber SoundEnd = (SoundDuration * MovieScene->GetTickResolution()).FloorToFrame();
+		// A sound that reports no length, such as a cue with no wave, has no end to check against
+		if (SoundEnd > 0 && InStartOffset >= SoundEnd)
+		{
+			MovieSceneAudioSectionPrivate::RaiseScriptError(FString::Printf(
+				TEXT("SetStartOffset: section '%s': start offset %d must be less than %d, the length of '%s' in ticks"),
+				*GetPathName(), InStartOffset.Value, SoundEnd.Value, *Sound->GetPathName()));
+			return;
+		}
+	}
+
+	SetStartOffset(InStartOffset);
+}
+
+void UMovieSceneAudioSection::SetSuppressSubtitles(bool bInSuppressSubtitles)
+{
+	if (bSuppressSubtitles == bInSuppressSubtitles)
+	{
+		return;
+	}
+
+	Modify();
+	bSuppressSubtitles = bInSuppressSubtitles;
+	MarkAsChanged();
+}
+
+void UMovieSceneAudioSection::SetOverrideAttenuation(bool bInOverrideAttenuation)
+{
+	if (bOverrideAttenuation == bInOverrideAttenuation)
+	{
+		return;
+	}
+
+	Modify();
+	bOverrideAttenuation = bInOverrideAttenuation;
+	MarkAsChanged();
+}
+
+void UMovieSceneAudioSection::SetAttenuationSettings(USoundAttenuation* InAttenuationSettings)
+{
+	if (AttenuationSettings == InAttenuationSettings)
+	{
+		return;
+	}
+
+	Modify();
+	AttenuationSettings = InAttenuationSettings;
 	MarkAsChanged();
 }
 
@@ -905,7 +1030,9 @@ UMovieSceneSection* UMovieSceneAudioSection::SplitSection(FQualifiedFrameTime Sp
 
 void UMovieSceneAudioSection::SetSound(USoundBase* InSound)
 {
+	Modify();
 	SetSoundInternal(InSound, true, true); // For new sections, it's called from UMovieSceneAudioTrack::AddNewSoundOnRow().
+	MarkAsChanged();
 }
 
 void UMovieSceneAudioSection::SetSoundInternal(USoundBase* InSound, const bool bInvalidateChannelProxy, const bool bSoundChanged)
