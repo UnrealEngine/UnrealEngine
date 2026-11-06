@@ -30,7 +30,7 @@ public class UnrealInsightsMCP : ModuleRules
 		// Until then, internal TraceServices refactors can silently break TraceQuery with no
 		// signal to the Insights team.
 		// (Carried over from TraceQuery.Build.cs; anchored on EngineDirectory rather than TraceQuery's
-		// ModuleDirectory-relative literal since this module lives under Restricted/NotForLicensees.)
+		// ModuleDirectory-relative literal, so it does not depend on where this module lives.)
 		PrivateIncludePaths.Add(System.IO.Path.Combine(EngineDirectory, "Source/Developer/TraceServices/Private"));
 
 		// Role-based folder taxonomy. Includes are bare filenames

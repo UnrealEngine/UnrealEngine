@@ -10,7 +10,7 @@ that covers it, register it in `run_tests.py`, and update the tables below in th
 ## Quick start
 
 ```
-cd Engine/Restricted/NotForLicensees/Source/Programs/UnrealInsightsMCP/Private/Tests
+cd Engine/Source/Programs/UnrealInsightsMCP/Tests
 python run_tests.py                      # tier "quick": no trace files needed, about 2 minutes
 python run_tests.py --tier standard      # quick + standard: needs UIMCP_TEST_TRACE; UIMCP_TEST_GPU_TRACE is optional
 python run_tests.py --tier full          # everything: also needs UIMCP_TEST_MEMORY_TRACE
@@ -28,7 +28,7 @@ A script can also run on its own: `python -B test_auth.py` (`-B` keeps `__pycach
 - **The executable**, built from the same source:
   - Windows: `Engine\Build\BatchFiles\Build.bat UnrealInsightsMCP Win64 Development`
   - Linux (cross-compiled from Windows, or natively): `... Build.bat UnrealInsightsMCP Linux Development`
-  - The tests use `Engine/Restricted/NotForLicensees/Binaries/<Win64|Linux|Mac>/UnrealInsightsMCP[.exe]`, found from
+  - The tests use `Engine/Binaries/<Win64|Linux|Mac>/UnrealInsightsMCP[.exe]`, found from
     this folder. `UIMCP_TEST_EXE` overrides it.
 - **Python 3.9 or later**, standard library only. On Windows the scripts also call `tasklist` and `powershell`.
 - **Trace files** (optional; the tests or sections that need them are skipped without them):
@@ -157,7 +157,7 @@ titles name the behaviour.
 The Linux build can be tested on Windows with WSL (for example the `Ubuntu` distribution), from this same folder:
 
 ```
-wsl.exe -d Ubuntu -- bash -c 'cd /mnt/<drive>/<workspace>/Engine/Restricted/NotForLicensees/Source/Programs/UnrealInsightsMCP/Private/Tests && UIMCP_TEST_TRACE=/mnt/c/path/small.utrace UIMCP_TEST_MEMORY_TRACE=/mnt/e/path/memory.utrace python3 run_tests.py --tier full'
+wsl.exe -d Ubuntu -- bash -c 'cd /mnt/<drive>/<workspace>/Engine/Source/Programs/UnrealInsightsMCP/Tests && UIMCP_TEST_TRACE=/mnt/c/path/small.utrace UIMCP_TEST_MEMORY_TRACE=/mnt/e/path/memory.utrace python3 run_tests.py --tier full'
 ```
 
 - WSL may clear `/tmp` between `wsl.exe` calls; set `UIMCP_TEST_STATE_ROOT=$HOME/uimcp_tests` to keep the logs.
