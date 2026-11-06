@@ -2,17 +2,100 @@
 
 #include "MetaHumanPluginResourceLoader.h"
 #include "MetaHumanCoreTechLibGlobals.h"
+#include "MetaHumanResourceArchive.h"
 
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
+#include "Misc/ScopeRWLock.h"
 #include "HAL/FileManager.h"
 #include "Interfaces/IPluginManager.h"
 #include "Logging/StructuredLog.h"
 
+namespace UE::MetaHuman::Private
+{
+	FString NormalizeMountPath(const FString& InPath)
+	{
+		FString Path = FPaths::ConvertRelativePathToFull(InPath);
+		FPaths::NormalizeFilename(Path);
+		FPaths::RemoveDuplicateSlashes(Path);
+
+		while (Path.EndsWith(TEXT("/")))
+		{
+			Path.LeftChopInline(1);
+		}
+
+		return Path;
+	}
+
+	/** Resolves InPath inside its MetaHuman plugin's Content folder; empty if it is not in one or escapes it. */
+	FString GetResolvedMetaHumanPluginContentPath(const FString& InPath)
+	{
+		const FString Anchor = TEXT("/Plugins/MetaHuman/");
+		FString Path = InPath;
+		FPaths::NormalizeFilename(Path);
+
+		// Find the plugin first, so we can check that resolving ".." doesn't leave its Content folder.
+		const int32 AnchorIdx = Path.Find(Anchor);
+		if (AnchorIdx == INDEX_NONE)
+		{
+			return FString();
+		}
+
+		FString PluginName;
+		FString AfterPlugin;
+		const FString After = Path.Mid(AnchorIdx + Anchor.Len());
+		const FString ContentPrefix = TEXT("Content/");
+
+		if (!After.Split(TEXT("/"), &PluginName, &AfterPlugin) || !AfterPlugin.StartsWith(ContentPrefix))
+		{
+			return FString();
+		}
+
+		const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName);
+
+		if (!Plugin.IsValid())
+		{
+			return FString();
+		}
+
+		const FString Remainder = AfterPlugin.Mid(ContentPrefix.Len());
+
+		if (!FPaths::IsRelative(Remainder))
+		{
+			return FString();
+		}
+
+		// An absolute root lets valid leading ../../../ plugin paths resolve without
+		// treating their unresolved parents as a normalization failure.
+		FString ContentDir = FPaths::ConvertRelativePathToFull(Plugin->GetContentDir());
+		FPaths::NormalizeFilename(ContentDir);
+
+		if (!FPaths::CollapseRelativeDirectories(ContentDir))
+		{
+			return FString();
+		}
+
+		FString ResolvedPath = FPaths::Combine(ContentDir, Remainder);
+		FPaths::NormalizeFilename(ResolvedPath);
+
+		if (!FPaths::CollapseRelativeDirectories(ResolvedPath) || !FPaths::IsUnderDirectory(ResolvedPath, ContentDir))
+		{
+			return FString();
+		}
+
+		return ResolvedPath;
+	}
+}
 
 bool FMetaHumanPluginResourceLoader::Exists(const char* InPathUtf8) const
 {
-	const FString Path = StringCast<TCHAR>(InPathUtf8).Get();
+	FString RelativePath;
+	if (const TSharedPtr<IMetaHumanResourceArchive> Archive = FindArchiveForPath(InPathUtf8, RelativePath))
+	{
+		return Archive->GetFileSize(RelativePath) >= 0;
+	}
+
+	const FString Path = StringCast<TCHAR>(reinterpret_cast<const UTF8CHAR*>(InPathUtf8)).Get();
 	return IFileManager::Get().FileExists(*Path);
 }
 
@@ -21,7 +104,27 @@ bool FMetaHumanPluginResourceLoader::ReadAllText(const char* InPathUtf8, char*& 
 	OutData = nullptr;
 	OutSize = 0;
 	FString Text;
-	if (!FFileHelper::LoadFileToString(Text, *FString(StringCast<TCHAR>(InPathUtf8))))
+	FString RelativePath;
+
+	if (const TSharedPtr<IMetaHumanResourceArchive> Archive = FindArchiveForPath(InPathUtf8, RelativePath))
+	{
+		const int64 Size = Archive->GetFileSize(RelativePath);
+		if (Size < 0 || Size > MAX_int32)
+		{
+			return false;
+		}
+
+		TArray<uint8> Bytes;
+		Bytes.SetNumUninitialized(static_cast<int32>(Size));
+		if (!Archive->ReadFile(RelativePath, TArrayView64<uint8>(Bytes.GetData(), Bytes.Num())))
+		{
+			return false;
+		}
+
+		// Same decoding as LoadFileToString below, so a file reads identically from an archive or loose.
+		FFileHelper::BufferToString(Text, Bytes.GetData(), Bytes.Num());
+	}
+	else if (!FFileHelper::LoadFileToString(Text, *FString(StringCast<TCHAR>(reinterpret_cast<const UTF8CHAR*>(InPathUtf8)))))
 	{
 		return false;
 	}
@@ -45,8 +148,36 @@ bool FMetaHumanPluginResourceLoader::ReadAllBytes(const char* InPathUtf8, void*&
 {
 	OutData = nullptr;
 	OutSize = 0;
+
+	FString RelativePath;
+	if (const TSharedPtr<IMetaHumanResourceArchive> Archive = FindArchiveForPath(InPathUtf8, RelativePath))
+	{
+		const int64 Size = Archive->GetFileSize(RelativePath);
+		if (Size < 0)
+		{
+			return false;
+		}
+
+		// Read straight into the buffer handed to the core tech, which releases it through Free().
+		uint8* Buf = static_cast<uint8*>(FMemory::Malloc(static_cast<SIZE_T>(Size)));
+		if (!Buf)
+		{
+			return false;
+		}
+
+		if (!Archive->ReadFile(RelativePath, TArrayView64<uint8>(Buf, Size)))
+		{
+			FMemory::Free(Buf);
+			return false;
+		}
+
+		OutData = Buf;
+		OutSize = static_cast<std::size_t>(Size);
+		return true;
+	}
+
 	TArray<uint8> Bytes;
-	if (!FFileHelper::LoadFileToArray(Bytes, *FString(StringCast<TCHAR>(InPathUtf8))))
+	if (!FFileHelper::LoadFileToArray(Bytes, *FString(StringCast<TCHAR>(reinterpret_cast<const UTF8CHAR*>(InPathUtf8)))))
 	{
 		return false;
 	}
@@ -115,7 +246,18 @@ bool FMetaHumanPluginResourceLoader::ResolveDataLoadingPath(const char* InBasePa
 		ResolvedPath = FPaths::Combine(BasePath, AppendPath);
 	}
 
-	ResolvedPath = GetResolvedMetaHumanPluginContentPath(ResolvedPath);
+	// Mounts are added by engine code, so a path under one is accepted wherever the archive asset lives. The path
+	// is fully collapsed before the check, so ".." cannot step outside the mount directory.
+	const FString NormalizedPath = UE::MetaHuman::Private::NormalizeMountPath(ResolvedPath);
+	bool bIsUnderMount = false;
+	{
+		FReadScopeLock Lock(MountsLock);
+		bIsUnderMount = FindMountForNormalizedPath(NormalizedPath) != nullptr;
+	}
+
+	ResolvedPath = bIsUnderMount
+		? NormalizedPath
+		: UE::MetaHuman::Private::GetResolvedMetaHumanPluginContentPath(ResolvedPath);
 
 	if (ResolvedPath.IsEmpty())
 	{
@@ -138,65 +280,91 @@ bool FMetaHumanPluginResourceLoader::ResolveDataLoadingPath(const char* InBasePa
 	return true;
 }
 
-FString FMetaHumanPluginResourceLoader::GetResolvedMetaHumanPluginContentPath(const FString& InPath) const
-{
-	const FString Anchor = TEXT("/Plugins/MetaHuman/");
-	FString Path = InPath;
-	FPaths::NormalizeFilename(Path);
-
-	// Find the plugin first, so we can check that resolving ".." doesn't leave its Content folder.
-	const int32 AnchorIdx = Path.Find(Anchor);
-	if (AnchorIdx == INDEX_NONE)
-	{
-		return FString();
-	}
-
-	FString PluginName;
-	FString AfterPlugin;
-	const FString After = Path.Mid(AnchorIdx + Anchor.Len());
-	const FString ContentPrefix = TEXT("Content/");
-
-	if (!After.Split(TEXT("/"), &PluginName, &AfterPlugin) || !AfterPlugin.StartsWith(ContentPrefix))
-	{
-		return FString();
-	}
-
-	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName);
-
-	if (!Plugin.IsValid())
-	{
-		return FString();
-	}
-
-	const FString Remainder = AfterPlugin.Mid(ContentPrefix.Len());
-
-	if (!FPaths::IsRelative(Remainder))
-	{
-		return FString();
-	}
-
-	// An absolute root lets valid leading ../../../ plugin paths resolve without
-	// treating their unresolved parents as a normalization failure.
-	FString ContentDir = FPaths::ConvertRelativePathToFull(Plugin->GetContentDir());
-	FPaths::NormalizeFilename(ContentDir);
-
-	if (!FPaths::CollapseRelativeDirectories(ContentDir))
-	{
-		return FString();
-	}
-
-	FString ResolvedPath = FPaths::Combine(ContentDir, Remainder);
-	FPaths::NormalizeFilename(ResolvedPath);
-
-	if (!FPaths::CollapseRelativeDirectories(ResolvedPath) || !FPaths::IsUnderDirectory(ResolvedPath, ContentDir))
-	{
-		return FString();
-	}
-
-	return ResolvedPath;
-}
-
 void FMetaHumanPluginResourceLoader::Free(const void* InPtr) const
 {
 	FMemory::Free(const_cast<void*>(InPtr));
+}
+
+bool FMetaHumanPluginResourceLoader::MountArchive(const FString& InMountDir, TSharedRef<IMetaHumanResourceArchive> InArchive)
+{
+	const FString MountDir = UE::MetaHuman::Private::NormalizeMountPath(InMountDir);
+	if (InMountDir.IsEmpty() || MountDir.IsEmpty())
+	{
+		UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "Unable to mount a resource archive at an empty directory");
+		return false;
+	}
+
+	FWriteScopeLock Lock(MountsLock);
+	Mounts.Add({ MountDir, MoveTemp(InArchive) });
+	return true;
+}
+
+bool FMetaHumanPluginResourceLoader::UnmountArchive(const FString& InMountDir, const TSharedRef<IMetaHumanResourceArchive>& InArchive)
+{
+	const FString MountDir = UE::MetaHuman::Private::NormalizeMountPath(InMountDir);
+
+	// Removes only the newest match, so an archive mounted twice at one directory needs two unmounts.
+	FWriteScopeLock Lock(MountsLock);
+	const int32 MountIndex = Mounts.FindLastByPredicate([&MountDir, &InArchive](const FArchiveMount& Mount)
+		{
+			return Mount.Archive == InArchive && Mount.MountDir.Equals(MountDir, ESearchCase::IgnoreCase);
+		});
+
+	if (MountIndex == INDEX_NONE)
+	{
+		return false;
+	}
+
+	Mounts.RemoveAt(MountIndex);
+	return true;
+}
+
+TSharedPtr<IMetaHumanResourceArchive> FMetaHumanPluginResourceLoader::FindArchiveForPath(const char* InPathUtf8, FString& OutRelativePath) const
+{
+	OutRelativePath.Reset();
+
+	if (!InPathUtf8)
+	{
+		return nullptr;
+	}
+
+	FReadScopeLock Lock(MountsLock);
+
+	if (Mounts.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	const FString Path = UE::MetaHuman::Private::NormalizeMountPath(
+		FString(StringCast<TCHAR>(reinterpret_cast<const UTF8CHAR*>(InPathUtf8)).Get()));
+
+	// A mount owns its whole directory: a file missing from the archive is reported missing rather than
+	// read from loose files, so a local run cannot hide entries the shipped archive lacks.
+	const FArchiveMount* Mount = FindMountForNormalizedPath(Path);
+	if (!Mount)
+	{
+		return nullptr;
+	}
+
+	OutRelativePath = Path.RightChop(Mount->MountDir.Len() + 1);
+	return Mount->Archive;
+}
+
+const FMetaHumanPluginResourceLoader::FArchiveMount* FMetaHumanPluginResourceLoader::FindMountForNormalizedPath(const FString& InNormalizedPath) const
+{
+	// Newest first, so a later mount overrides an earlier one on the same directory.
+	for (int32 MountIndex = Mounts.Num() - 1; MountIndex >= 0; --MountIndex)
+	{
+		const FArchiveMount& Mount = Mounts[MountIndex];
+		const int32 MountDirLen = Mount.MountDir.Len();
+
+		// The mount directory itself counts as mounted (it holds no file, so reads of it report missing).
+		if (InNormalizedPath.StartsWith(Mount.MountDir, ESearchCase::IgnoreCase)
+			&& (InNormalizedPath.Len() == MountDirLen || InNormalizedPath[MountDirLen] == TEXT('/')))
+		{
+			return &Mount;
+		}
+	}
+
+	return nullptr;
 }

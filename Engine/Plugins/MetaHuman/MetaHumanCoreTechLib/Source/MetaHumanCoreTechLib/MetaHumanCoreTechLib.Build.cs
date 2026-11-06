@@ -33,7 +33,11 @@ public class MetaHumanCoreTechLib : ModuleRules
 
 		if (Target.Type == TargetType.Editor)
 		{
-			PrivateDependencyModuleNames.Add("UnrealEd");
+			PrivateDependencyModuleNames.AddRange(new string[] {
+				"UnrealEd",
+				"DesktopPlatform",
+				"Slate",
+			});
 		}
 
 		// Uncomment if you are using online features

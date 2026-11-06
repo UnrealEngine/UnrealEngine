@@ -3,8 +3,11 @@
 #include "MetaHumanSkeletalMeshEditToolConfig.h"
 
 #include "Algo/Find.h"
+#include "IMetaHumanCoreTechLib.h"
 #include "MetaHumanCharacterIdentity.h"
 #include "MetaHumanCharacterBodyIdentity.h"
+#include "MetaHumanResourceArchive.h"
+#include "MetaHumanResourceArchiveData.h"
 #include "MetaHumanTechEditToolsLog.h"
 #include "SkeletalMeshTool/SkeletalMeshToolInternal.h"
 
@@ -16,6 +19,8 @@
 #include "Engine/SkeletalMesh.h"
 #include "Misc/DataValidation.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanSkeletalMeshEditToolConfig)
 
@@ -172,6 +177,71 @@ FString UMetaHumanSkeletalMeshEditToolConfig::ResolveDirectory(const FDirectoryP
 	return ContentPath;
 }
 
+void UMetaHumanSkeletalMeshEditToolConfig::BeginDestroy()
+{
+	UnmountFaceIdentityModel();
+
+	Super::BeginDestroy();
+}
+
+FString UMetaHumanSkeletalMeshEditToolConfig::MountFaceIdentityModel() const
+{
+	UnmountFaceIdentityModel();
+
+	if (!FaceIdentityModel)
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Error, "Identity config '%ls': FaceIdentityModel is unset", *GetName());
+		return FString();
+	}
+
+	// The asset's own file system location: unique per asset, so configs sharing one asset share one directory.
+	// Nothing needs to exist there on disk.
+	FString MountDir;
+	if (!FPackageName::TryConvertLongPackageNameToFilename(FaceIdentityModel->GetPackage()->GetName(), MountDir))
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Error,
+			"Identity config '%ls': face model '%ls' is not in a mounted content path", *GetName(), *FaceIdentityModel->GetPathName());
+		return FString();
+	}
+
+	const TSharedRef<IMetaHumanResourceArchive> Archive = FaceIdentityModel->CreateArchive();
+	const int32 NumFiles = Archive->GetFileNames().Num();
+	if (NumFiles == 0)
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Error,
+			"Identity config '%ls': face model '%ls' holds no files; ingest its source directory", *GetName(), *FaceIdentityModel->GetPathName());
+		return FString();
+	}
+
+	if (!IMetaHumanCoreTechLib::Get().MountResourceArchive(MountDir, Archive))
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Error,
+			"Identity config '%ls': failed to mount face model '%ls' at '%ls'", *GetName(), *FaceIdentityModel->GetPathName(), *MountDir);
+		return FString();
+	}
+
+	UE_LOGF(LogMetaHumanTechEditTools, Log,
+		"Identity config '%ls': mounted face model '%ls' (%i files) at '%ls'",
+		*GetName(), *FaceIdentityModel->GetPathName(), NumFiles, *MountDir);
+
+	MountedFaceModelArchive = Archive;
+	MountedFaceModelDir = MountDir;
+	return MountDir;
+}
+
+void UMetaHumanSkeletalMeshEditToolConfig::UnmountFaceIdentityModel() const
+{
+	if (MountedFaceModelArchive.IsValid() && IMetaHumanCoreTechLib::IsAvailable()
+		&& !IMetaHumanCoreTechLib::Get().UnmountResourceArchive(MountedFaceModelDir, MountedFaceModelArchive.ToSharedRef()))
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Warning,
+			"Identity config '%ls': face model mount at '%ls' was already removed", *GetName(), *MountedFaceModelDir);
+	}
+
+	MountedFaceModelArchive.Reset();
+	MountedFaceModelDir.Reset();
+}
+
 TSharedPtr<UMetaHumanSkeletalMeshEditTool::FIdentityModels> UMetaHumanSkeletalMeshEditToolConfig::GetOrBuildIdentityModels() const
 {
 	// Shares cached models while the asset is loaded; later calls retry failed builds.
@@ -217,7 +287,11 @@ void UMetaHumanSkeletalMeshEditToolConfig::BuildIdentityModels() const
 		return;
 	}
 
-	const FString FaceModelPath = ResolveDirectory(FaceIdentityModelDir);
+	const FString FaceModelPath = MountFaceIdentityModel();
+	if (FaceModelPath.IsEmpty())
+	{
+		return;
+	}
 
 	const EMetaHumanCharacterOrientation Orientation = GetCharacterOrientation();
 
@@ -242,7 +316,7 @@ void UMetaHumanSkeletalMeshEditToolConfig::BuildIdentityModels() const
 	{
 		UE_LOGF(LogMetaHumanTechEditTools, Error,
 			"Identity config '%ls': failed to build identity - the face solver failed to initialize "
-			"(face model dir '%ls')",
+			"(face model mounted at '%ls')",
 			*GetName(), *FaceModelPath);
 		return;
 	}
@@ -384,6 +458,13 @@ void UMetaHumanSkeletalMeshEditToolConfig::ValidateHeadFitPartMeshIndices(TArray
 EDataValidationResult UMetaHumanSkeletalMeshEditToolConfig::IsDataValid(FDataValidationContext& Context) const
 {
 	EDataValidationResult Result = Super::IsDataValid(Context);
+
+	if (!FaceIdentityModel)
+	{
+		Context.AddError(NSLOCTEXT("MetaHumanSkeletalMeshEditToolConfig", "FaceIdentityModelUnset",
+			"FaceIdentityModel is unset. The face identity solver cannot be built without it."));
+		Result = EDataValidationResult::Invalid;
+	}
 
 	TArray<FText> PartErrors;
 	ValidateHeadFitPartMeshIndices(PartErrors);

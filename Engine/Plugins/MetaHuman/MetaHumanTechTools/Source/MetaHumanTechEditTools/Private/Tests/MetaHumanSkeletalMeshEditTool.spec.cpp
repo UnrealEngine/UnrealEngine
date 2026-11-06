@@ -232,7 +232,7 @@ BEGIN_DEFINE_SPEC(FMetaHumanSkeletalMeshEditToolSpec,
 	{
 		// Preserve the owning mount and raw paths so the plugin content prefix is applied only once.
 		TStrongObjectPtr<UMetaHumanSkeletalMeshEditToolConfig> Config(NewObject<UMetaHumanSkeletalMeshEditToolConfig>(InSource.GetOutermost(), NAME_None, RF_Transient));
-		Config->FaceIdentityModelDir = InSource.FaceIdentityModelDir;
+		Config->FaceIdentityModel = InSource.FaceIdentityModel;
 		Config->FaceArchetypeDna = InSource.FaceArchetypeDna;
 		Config->CombinedBodyDna = InSource.CombinedBodyDna;
 		Config->HeadOrientation = InSource.HeadOrientation;

@@ -6,6 +6,7 @@
 
 #include "MetaHumanSkeletalMeshEditTool.h"
 #include "MetaHumanSkeletalMeshEditToolConfig.h"
+#include "MetaHumanResourceArchiveData.h"
 #include "SkeletalMeshTool/SkeletalMeshToolInternal.h"
 #include "SkeletalMeshEditToolTestUtils.h"
 
@@ -3831,6 +3832,9 @@ void FMetaHumanSkeletalMeshEditToolStateOpsSpec::Define()
 			Config->HeadFitPartMeshIndices.Add(SkelMeshToolTest::HeadPartName, 0);
 			Config->HeadFitPartMeshIndices.Add(SkelMeshToolTest::TeethPartName, 1);
 			Config->HeadFitPartMeshIndices.Add(FName(TEXT("Eyes")), 2);
+
+			// Only checked for being set, so an empty one will do.
+			Config->FaceIdentityModel = NewObject<UMetaHumanResourceArchiveData>(GetTransientPackage());
 
 			FDataValidationContext Context;
 			TestTrue(TEXT("A non-standard layout is valid"), Config->IsDataValid(Context) != EDataValidationResult::Invalid);

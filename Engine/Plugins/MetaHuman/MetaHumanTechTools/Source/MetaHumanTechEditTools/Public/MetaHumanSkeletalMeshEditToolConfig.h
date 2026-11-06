@@ -23,7 +23,9 @@
 #define UE_API METAHUMANTECHEDITTOOLS_API
 
 class IDNAReader;
+class IMetaHumanResourceArchive;
 class UDNA;
+class UMetaHumanResourceArchiveData;
 class USkeletalMesh;
 class USkeleton;
 class UTexture2D;
@@ -97,9 +99,12 @@ public:
 
 	// ============================== FACE IDENTITY (parametric — every character class) ==============================
 
-	/** ML template model directory used to build the face identity solver. */
-	UPROPERTY(EditAnywhere, Category = "Face Identity", meta = (ContentDir))
-	FDirectoryPath FaceIdentityModelDir;
+	/**
+	 * ML template model files used to build the face identity solver, packed into one asset. Required.
+	 * A hard reference: loading it reads only the file table, and keeps it alive while it is mounted.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Face Identity")
+	TObjectPtr<UMetaHumanResourceArchiveData> FaceIdentityModel;
 
 	/** Face archetype DNA — the base head shape the solver starts from. Required. */
 	UPROPERTY(EditAnywhere, Category = "Face Identity")
@@ -207,6 +212,8 @@ public:
 	/** Returns the filesystem path for a mounted content directory, or empty on invalid input. */
 	FString ResolveDirectory(const FDirectoryPath& InDirectory) const;
 
+	UE_API virtual void BeginDestroy() override;
+
 #if WITH_EDITOR
 	/**
 	 * Reports config faults through the Data Validation framework. Only the rules needing no archetype
@@ -219,6 +226,15 @@ private:
 
 	/** Builds CachedIdentityModels from this config's data; leaves it null (and logs) on any failure. */
 	void BuildIdentityModels() const;
+
+	/**
+	 * Mounts FaceIdentityModel, replacing any earlier mount, and returns the directory the face solver should
+	 * read it from. Returns empty (and logs) on failure.
+	 */
+	FString MountFaceIdentityModel() const;
+
+	/** Removes the mount made by MountFaceIdentityModel, if any. Safe to call when nothing is mounted. */
+	void UnmountFaceIdentityModel() const;
 
 	/**
 	 * HeadFitPartMeshIndices with every index checked against InFace's geometry. Invalid entries are dropped,
@@ -234,6 +250,10 @@ private:
 
 	/** Lazily-built shared solver models. Transient, not serialized; mutable for the const lazy accessor. */
 	mutable TSharedPtr<UMetaHumanSkeletalMeshEditTool::FIdentityModels> CachedIdentityModels;
+
+	/** Kept mounted for this config's lifetime rather than just around Init, so any later model reads still resolve. */
+	mutable TSharedPtr<IMetaHumanResourceArchive> MountedFaceModelArchive;
+	mutable FString MountedFaceModelDir;
 };
 
 #undef UE_API

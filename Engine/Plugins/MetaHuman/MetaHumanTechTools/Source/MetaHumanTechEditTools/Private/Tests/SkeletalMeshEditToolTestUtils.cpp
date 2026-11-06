@@ -6,6 +6,7 @@
 
 #include "MetaHumanCommonDataUtils.h"
 #include "MetaHumanMeshMerge.h"
+#include "MetaHumanResourceArchiveData.h"
 #include "MetaHumanRigEvaluatedState.h"
 #include "MetaHumanSkeletalMeshEditToolConfig.h"
 #include "MetaHumanTechEditToolsLog.h"
@@ -619,13 +620,41 @@ namespace UE::MetaHuman::SkelMeshToolTest
 	// before publishing, and rooted for the process lifetime.
 	// ------------------------------------------------------------------------
 
-	static TStrongObjectPtr<UMetaHumanSkeletalMeshEditToolConfig> MakeTestIdentityConfig()
+	static UPackage* MakeTestPackage()
 	{
 		// The plugin mount supplies path context without creating a saved asset.
 		const FString PackageName = TEXT("/MetaHumanCharacter/__SkeletalMeshEditToolTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
 		UPackage* Package = CreatePackage(*PackageName);
 		Package->SetFlags(RF_Transient);
-		return TStrongObjectPtr<UMetaHumanSkeletalMeshEditToolConfig>(NewObject<UMetaHumanSkeletalMeshEditToolConfig>(Package, NAME_None, RF_Transient));
+		return Package;
+	}
+
+	static TStrongObjectPtr<UMetaHumanSkeletalMeshEditToolConfig> MakeTestIdentityConfig()
+	{
+		return TStrongObjectPtr<UMetaHumanSkeletalMeshEditToolConfig>(NewObject<UMetaHumanSkeletalMeshEditToolConfig>(MakeTestPackage(), NAME_None, RF_Transient));
+	}
+
+	/**
+	 * The loose face model directory ingested into a transient archive asset, once per process: ingest reads the
+	 * whole directory, and every test config can share the result. Null if the ingest failed.
+	 */
+	static UMetaHumanResourceArchiveData* GetSharedTestFaceModel(const FString& InFaceModelPath)
+	{
+		static bool bIngestAttempted = false;
+		static TStrongObjectPtr<UMetaHumanResourceArchiveData> FaceModel;
+
+		if (!bIngestAttempted)
+		{
+			bIngestAttempted = true;
+
+			UMetaHumanResourceArchiveData* NewFaceModel = NewObject<UMetaHumanResourceArchiveData>(MakeTestPackage(), NAME_None, RF_Transient);
+			if (NewFaceModel->IngestDirectory(InFaceModelPath))
+			{
+				FaceModel.Reset(NewFaceModel);
+			}
+		}
+
+		return FaceModel.Get();
 	}
 
 	static bool ValidateTestConfigDirectory(
@@ -662,10 +691,6 @@ namespace UE::MetaHuman::SkelMeshToolTest
 		const UMetaHumanSkeletalMeshEditToolConfig& InConfig,
 		const UMetaHumanSkeletalMeshEditTool::FIdentityModelInitParams& InModelParams)
 	{
-		if (!ValidateTestConfigDirectory(InConfig, InConfig.FaceIdentityModelDir, InModelParams.FaceModelPath))
-		{
-			return false;
-		}
 		if (InConfig.BodyMode == EMetaHumanIdentityBodyMode::ParametricModel)
 		{
 			return ValidateTestConfigDirectory(InConfig, InConfig.BodyIdentityModelDir, InModelParams.BodyModelPath)
@@ -701,12 +726,13 @@ namespace UE::MetaHuman::SkelMeshToolTest
 	{
 		OutFaceArchetypeDna = MakeTransientDna(InModelParams.FaceArchetypeDnaPath);
 		OutCombinedBodyDna = MakeTransientDna(InModelParams.CombinedBodyDnaPath);
-		if (!OutFaceArchetypeDna || !OutCombinedBodyDna)
+		UMetaHumanResourceArchiveData* FaceModel = GetSharedTestFaceModel(InModelParams.FaceModelPath);
+		if (!OutFaceArchetypeDna || !OutCombinedBodyDna || !FaceModel)
 		{
 			return false;
 		}
 
-		InConfig->FaceIdentityModelDir.Path = Private::FaceModelSubPath;
+		InConfig->FaceIdentityModel = FaceModel;
 		InConfig->FaceArchetypeDna = OutFaceArchetypeDna;
 		InConfig->CombinedBodyDna = OutCombinedBodyDna;
 

@@ -70,6 +70,16 @@ class FMetaHumanCoreTechLib : public IMetaHumanCoreTechLib
 		MemoryResource.Reset();
 	}
 
+	virtual bool MountResourceArchive(const FString& InMountDir, TSharedRef<IMetaHumanResourceArchive> InArchive) override
+	{
+		return PluginResourceLoader.IsValid() && PluginResourceLoader->MountArchive(InMountDir, MoveTemp(InArchive));
+	}
+
+	virtual bool UnmountResourceArchive(const FString& InMountDir, const TSharedRef<IMetaHumanResourceArchive>& InArchive) override
+	{
+		return PluginResourceLoader.IsValid() && PluginResourceLoader->UnmountArchive(InMountDir, InArchive);
+	}
+
 private:
 	TUniquePtr<class FMemoryResource> MemoryResource = nullptr;
 	TUniquePtr<FMetaHumanPluginResourceLoader> PluginResourceLoader = nullptr;
