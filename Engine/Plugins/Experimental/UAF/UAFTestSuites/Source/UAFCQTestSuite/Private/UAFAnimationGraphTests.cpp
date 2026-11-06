@@ -14,7 +14,6 @@
 #include "RigVMFunctions/Simulation/RigVMFunction_Accumulate.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "Math/Vector2D.h"
-#include "UncookedOnlyUtils.h"
 
 TEST_CLASS(FAnimNextAnimationGraphTests, "Animation.UAF.Functional")
 {
@@ -30,20 +29,10 @@ TEST_CLASS(FAnimNextAnimationGraphTests, "Animation.UAF.Functional")
 	const FString GetVariableNodeName = "VariableNode";
 	const FString SetVariableNodeName = "VariableNode_1";
 
-	// These tests create trait-based content.
-	// a.UAF.AnimGraph.HideTraitNodes blocks trait-based content by default.
-	TOptional<UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride> AllowTraitNodes;
-
 	BEFORE_EACH()
 	{
-		AllowTraitNodes.Emplace(false);
 		AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 		ASSERT_THAT(IsNotNull(AssetEditorSubsystem));
-	}
-
-	AFTER_EACH()
-	{
-		AllowTraitNodes.Reset();
 	}
 
 	// QMetry Test Case:  UE-TC-10707

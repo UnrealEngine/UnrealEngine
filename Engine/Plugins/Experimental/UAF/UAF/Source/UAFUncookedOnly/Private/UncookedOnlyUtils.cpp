@@ -76,57 +76,11 @@ TAutoConsoleVariable<bool> CVarDumpProgrammaticGraphs(
 	TEXT("UAF.DumpProgrammaticGraphs"),
 	false,
 	TEXT("When true the transient programmatic graphs will be automatically opened for any that are generated."));
-
-TAutoConsoleVariable<bool> CVarHideTraitNodes(
-	TEXT("a.UAF.AnimGraph.HideTraitNodes"),
-	true,
-	TEXT("Block creating the UAF Animation Graph asset and the Run Graph node, from menus and from scripting. ")
-	TEXT("Hide the Run Asset and Trait Stack menu entries. ")
-	TEXT("Use the UAF node API instead. Existing assets still load, compile and run."));
 	
 TAutoConsoleVariable<bool> CVarValidatePropertyBagAgainstExternalVariables(
 	TEXT("UAF.ValidatePropertyBagAgainstExternalVariables"),
 	true,
 	TEXT("When true generated (compiled) property bag its properties will be validated against result of calling GetExternalVariables to enforce variable order."));
-
-bool IsRunGraphStruct(const UStruct* InStruct)
-{
-	// Matched by name and package because this module does not link UAFAnimGraph.
-	// Name matching also works off the game thread, before UAFAnimGraph loads, and after Live Coding reinstances the struct.
-	static const FLazyName RunGraphV1StructName(TEXT("RigUnit_AnimNextRunAnimationGraph_v1"));
-	static const FLazyName RunGraphV2StructName(TEXT("RigUnit_AnimNextRunAnimationGraph_v2"));
-	static const FLazyName AnimGraphPackageName(TEXT("/Script/UAFAnimGraph"));
-
-	for (const UStruct* Struct = InStruct; Struct != nullptr; Struct = Struct->GetSuperStruct())
-	{
-		const FName StructName = Struct->GetFName();
-		if ((StructName == RunGraphV1StructName || StructName == RunGraphV2StructName) && Struct->GetPackage()->GetFName() == AnimGraphPackageName)
-		{
-			return true;
-		}
-	}
-
-	return false;
-}
-
-FName PushHideTraitNodesOverride(bool bInHideTraitNodes)
-{
-	// Each override gets its own tag, so popping one override leaves any other active override in place.
-	static int32 NextOverrideNumber = 0;
-	const FName OverrideTag(TEXT("UAFHideTraitNodesOverride"), ++NextOverrideNumber);
-
-	CVarHideTraitNodes->Set(bInHideTraitNodes, IConsoleVariable::FSetContext(ECVF_SetByTemp, OverrideTag));
-	ensureMsgf(CVarHideTraitNodes.GetValueOnGameThread() == bInHideTraitNodes,
-		TEXT("a.UAF.AnimGraph.HideTraitNodes override to %d did not take effect. A higher priority setter, such as the console, holds the value."),
-		bInHideTraitNodes);
-
-	return OverrideTag;
-}
-
-void PopHideTraitNodesOverride(FName InOverrideTag)
-{
-	CVarHideTraitNodes->Unset(ECVF_SetByTemp, InOverrideTag);
-}
 
 void FUtils::RecreateVM(UUAFRigVMAsset* InAsset)
 {

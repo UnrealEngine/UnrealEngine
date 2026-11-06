@@ -29,7 +29,6 @@
 #include "TraitInterfaces/IUpdate.h"
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Graph/AnimNextAnimationGraphFactory.h"
-#include "UncookedOnlyUtils.h"
 
 //****************************************************************************
 // AnimNext Runtime TraitInterfaces Tests
@@ -422,8 +421,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_IHierarchy, "Anim
 
 bool FAnimationAnimNextRuntimeTest_IHierarchy::RunTest(const FString& InParameters)
 {
-	const UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride AllowTraitNodes(false);
-
 	using namespace UE::UAF;
 
 	{
@@ -640,8 +637,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_IUpdate, "Animati
 
 bool FAnimationAnimNextRuntimeTest_IUpdate::RunTest(const FString& InParameters)
 {
-	const UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride AllowTraitNodes(false);
-
 	using namespace UE::UAF;
 	{
 		AUTO_REGISTER_ANIM_TRAIT(FTraitWithNoChildren)
@@ -778,8 +773,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_IEvaluate, "Anima
 
 bool FAnimationAnimNextRuntimeTest_IEvaluate::RunTest(const FString& InParameters)
 {
-	const UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride AllowTraitNodes(false);
-
 	using namespace UE::UAF;
 	{
 		AUTO_REGISTER_ANIM_TRAIT(FTraitWithNoChildren)
@@ -915,8 +908,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_IScopedInterface,
 
 bool FAnimationAnimNextRuntimeTest_IScopedInterface::RunTest(const FString& InParameters)
 {
-	const UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride AllowTraitNodes(false);
-
 	using namespace UE::UAF;
 	{
 		AUTO_REGISTER_ANIM_TRAIT(FTraitWithOneChild)

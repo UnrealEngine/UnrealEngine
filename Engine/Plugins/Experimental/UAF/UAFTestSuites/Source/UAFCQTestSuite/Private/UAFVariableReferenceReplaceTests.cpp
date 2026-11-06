@@ -67,20 +67,10 @@ TEST_CLASS(FVariableReferenceReplaceTests, "Animation.UAF.Functional")
 	const FString GetVariableNodeName = TEXT("VariableNode");
 	const FString SetVariableNodeName = TEXT("VariableNode_1");
 
-	// These tests create trait-based content.
-	// a.UAF.AnimGraph.HideTraitNodes blocks trait-based content by default.
-	TOptional<UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride> AllowTraitNodes;
-
 	BEFORE_EACH()
 	{
-		AllowTraitNodes.Emplace(false);
 		AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 		ASSERT_THAT(IsNotNull(AssetEditorSubsystem));
-	}
-
-	AFTER_EACH()
-	{
-		AllowTraitNodes.Reset();
 	}
 
 	// Replacing an internal variable reference with None removes the variable nodes that reference it.

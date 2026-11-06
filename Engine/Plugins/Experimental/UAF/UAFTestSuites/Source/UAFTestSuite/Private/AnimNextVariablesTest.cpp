@@ -815,8 +815,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFunctions_UndoRedoFunctionOpenInWorkspace, "An
 // own graph, not the asset's root graph document.
 bool FFunctions_UndoRedoFunctionOpenInWorkspace::RunTest(const FString& InParameters)
 {
-	const UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride AllowTraitNodes(false);
-
 	ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
 
 	// The workspace editor resolves assets through the asset registry, so the asset needs an

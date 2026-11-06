@@ -30,7 +30,6 @@
 #include "Common/AssetPreview/UAFAssetPreviewFactorySubsystem.h"
 #include "Graph/RigUnit_AnimNextTraitStack.h"
 #include "AnimNextTraitStackUnitNode.h"
-#include "UncookedOnlyUtils.h"
 #include "RigVMCore/RigVMFunction.h"
 #include "EditorUtils.h"
 #include "Graph/AnimNextAnimGraph.h"
@@ -220,27 +219,15 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 		{
 			if (RigVMEdGraph->GetModel()->GetSchemaClass() == UAnimNextAnimationGraphSchema::StaticClass())
 			{
-				// Every node template creates a trait stack, so the CVar hides the templates along with the Trait Stack entry below.
-				if (!UE::UAF::UncookedOnly::CVarHideTraitNodes.GetValueOnGameThread())
+				for (const TPair<FTopLevelAssetPath, UE::UAF::FGraphNodeTemplateInfo>& TemplatePair : UE::UAF::FGraphNodeTemplateRegistry::GetAllTemplates())
 				{
-					for (const TPair<FTopLevelAssetPath, UE::UAF::FGraphNodeTemplateInfo>& TemplatePair :
-						UE::UAF::FGraphNodeTemplateRegistry::GetAllTemplates())
-					{
-						InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_AddTemplateNode>(TemplatePair.Value));
-					}
+					InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_AddTemplateNode>(TemplatePair.Value));
 				}
 			}
 			else if (RigVMEdGraph->GetModel()->GetSchemaClass() == UAnimNextEventGraphSchema::StaticClass())
 			{
 				InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_NotifyEvent>());
 			}
-		}
-
-		// The CVar hides trait stacks in favor of the UAF node API.
-		// This check also covers graphs in other assets, such as StateTree graphs.
-		if (UE::UAF::UncookedOnly::CVarHideTraitNodes.GetValueOnGameThread())
-		{
-			return;
 		}
 
 		// Add trait stack using a custom RigUnit node class

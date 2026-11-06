@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "HAL/IConsoleManager.h"
 #include "AnimNextAssetWorkspaceAssetUserData.h"
 #include "IAnimNextRigVMGraphInterface.h"
 #include "AssetRegistry/AssetData.h"
@@ -64,46 +63,6 @@ namespace UE::UAF::UncookedOnly
 {
 
 extern UAFUNCOOKEDONLY_API TAutoConsoleVariable<bool> CVarDumpProgrammaticGraphs;
-
-// Blocks creating the UAF Animation Graph asset and the Run Graph node, from menus and from scripting.
-// Hides the Run Asset and Trait Stack nodes from menus. Existing assets still load, compile and run.
-extern UAFUNCOOKEDONLY_API TAutoConsoleVariable<bool> CVarHideTraitNodes;
-
-/** Returns true when InStruct is a Run Graph node struct (any version) or derives from one. */
-UAFUNCOOKEDONLY_API bool IsRunGraphStruct(const UStruct* InStruct);
-
-/**
- * Overrides CVarHideTraitNodes at ECVF_SetByTemp priority.
- * Returns the tag that identifies the override, for PopHideTraitNodesOverride.
- * Ensures when a higher priority setter, such as the console, keeps the override from taking effect.
- */
-UAFUNCOOKEDONLY_API FName PushHideTraitNodesOverride(bool bInHideTraitNodes);
-
-/** Removes an override that PushHideTraitNodesOverride returned, restoring the previous value and priority. */
-UAFUNCOOKEDONLY_API void PopHideTraitNodesOverride(FName InOverrideTag);
-
-/**
- * Overrides CVarHideTraitNodes until destroyed, then restores the previous value and priority.
- * Tests use it to create trait-based content, or to check that creation is blocked.
- */
-class FScopedHideTraitNodesOverride
-{
-public:
-	explicit FScopedHideTraitNodesOverride(bool bInHideTraitNodes)
-		: OverrideTag(PushHideTraitNodesOverride(bInHideTraitNodes))
-	{
-	}
-
-	~FScopedHideTraitNodesOverride()
-	{
-		PopHideTraitNodesOverride(OverrideTag);
-	}
-
-	UE_NONCOPYABLE(FScopedHideTraitNodesOverride);
-
-private:
-	FName OverrideTag;
-};
 
 struct FUAFVariableReferenceSite;
 

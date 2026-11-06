@@ -15,7 +15,6 @@
 #include "AnimNextStateTreeFactory.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "RigVMModel/Nodes/RigVMLibraryNode.h"
-#include "UncookedOnlyUtils.h"
 
 TEST_CLASS(FAssetFunctionNodeTests, "Animation.UAF.Functional")
 {
@@ -25,20 +24,10 @@ TEST_CLASS(FAssetFunctionNodeTests, "Animation.UAF.Functional")
 	URigVMLibraryNode* LibraryNode;
 	const FString FunctionName = "NewFunction";
 
-	// These tests create trait-based content.
-	// a.UAF.AnimGraph.HideTraitNodes blocks trait-based content by default.
-	TOptional<UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride> AllowTraitNodes;
-
 	BEFORE_EACH()
 	{
-		AllowTraitNodes.Emplace(false);
 		AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 		ASSERT_THAT(IsNotNull(AssetEditorSubsystem));
-	}
-
-	AFTER_EACH()
-	{
-		AllowTraitNodes.Reset();
 	}
 
 	// QMetry Test Case:  UE-TC-18834
