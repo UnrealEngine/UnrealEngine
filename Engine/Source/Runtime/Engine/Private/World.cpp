@@ -9879,7 +9879,7 @@ void UWorld::GetLightMapsAndShadowMaps(ULevel* Level, TArray<UTexture2D*>& OutLi
 			}
 		}
 
-		FArchive& operator<<(class UObject*& Obj)
+		FArchive& operator<<(class UObject*& Obj) override
 		{
 			// Don't check null references or objects already visited. Also, skip UWorlds as they will pull in more levels than desired
 			// Also skip StaticMesh as it will cause stalls during async compilation and they do not contain any lightmaps anyway.
@@ -9903,7 +9903,7 @@ void UWorld::GetLightMapsAndShadowMaps(ULevel* Level, TArray<UTexture2D*>& OutLi
 			return *this;
 		}
 
-		FArchive& operator<<(FObjectPtr& Obj)
+		FArchive& operator<<(FObjectPtr& Obj) override
 		{
 			// @TODO: OBJPTR: Could some or all of this behavior be generalized for use in other reference collectors?
 			//			Could add another Ar* flag to control whether lazy loads get resolved.  Could add a derivative

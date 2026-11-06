@@ -185,7 +185,7 @@ struct FBlueprintCompilationManagerImpl : public FGCObject
 	virtual ~FBlueprintCompilationManagerImpl();
 
 	// FGCObject:
-	virtual void AddReferencedObjects(FReferenceCollector& Collector);
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override;
 
 	void RegisterCompilerExtension(TSubclassOf<UBlueprint> BlueprintType, UBlueprintCompilerExtension* Extension);

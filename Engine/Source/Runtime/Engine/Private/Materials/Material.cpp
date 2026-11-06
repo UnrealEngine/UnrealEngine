@@ -566,7 +566,7 @@ public:
 	}
 
 	// FRenderResource interface.
-	virtual FString GetFriendlyName() const { return Material->GetName(); }
+	virtual FString GetFriendlyName() const override { return Material->GetName(); }
 
 	// Constructor.
 	FDefaultMaterialInstance(UMaterial* InMaterial)

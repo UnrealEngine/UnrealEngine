@@ -96,7 +96,7 @@ public:
 		// Unregister any modular features here
 	}
 
-	virtual const FString& GetVersionString() const;
+	virtual const FString& GetVersionString() const override;
 
 	virtual FAssemblyPartResourceRef BuildAssemblyPart(
 		FInputMeshData& InputMeshData,
