@@ -24,6 +24,8 @@ namespace UE::AIAssistant
 		const FString ExitedKind(TEXT("exited"));
 		// Reported for a channel the editor ended because the user switched agents.
 		const int32 SwitchedAwayExitCode = -1;
+		// Reads of MaxOutputBytesPerFlush each when a channel ends, about 4 MiB.
+		const int32 MaxReadsWhenEndingChannel = 16;
 		const FString ErrorKind(TEXT("error"));
 		const FString EnvironmentKind(TEXT("environment"));
 		const FString NoMcpServers(TEXT("[]"));
@@ -113,25 +115,58 @@ namespace UE::AIAssistant
 		ChannelsById.Empty();
 	}
 
-	void FAgentProcessHost::SetConfig(FConfig InConfig)
+	void FAgentProcessHost::EndAllChannels()
 	{
-		// The page's channels run the previous agent, which the user has switched away from. The page
-		// stays, so tell it each channel ended, or it would keep writing to channels that are gone.
+		// Output goes to whatever page the browser shows, so a page that is no longer allowed gets
+		// nothing, as in FlushOutput.
+		const UAIAssistantAgentProcessDelegate* Delegate = AgentProcessDelegate.Get();
+		if (!Delegate || !Delegate->IsAttached(AgentProcessDelegateAttachment)
+			|| !Delegate->IsShowingAllowedPage())
+		{
+			CloseAllChannels();
+			return;
+		}
+		// The page's channels run an agent the user has switched away from. The page stays, so tell
+		// it each channel ended, or it would keep writing to channels that are gone.
 		for (TPair<FString, TSharedRef<IAgentProcess>>& Channel : ChannelsById)
 		{
-			// Send what the agent already wrote. An agent that has exited reports that itself.
-			if (FlushChannel(Channel.Key, *Channel.Value))
+			// Send what the agent already wrote, which can take more than one read. An agent that has
+			// exited reports its exit code only once its output is read. The reads are limited, so an
+			// agent that keeps writing cannot hold the editor.
+			TOptional<int32> ExitCode;
+			for (int32 NumReads = 0; NumReads < MaxReadsWhenEndingChannel; ++NumReads)
 			{
-				continue;
+				TArray<uint8> Bytes;
+				ExitCode = Channel.Value->ReadOutput(MaxOutputBytesPerFlush, Bytes);
+				if (!Bytes.IsEmpty())
+				{
+					FAgentProcessEvent Event;
+					Event.Kind = OutputKind;
+					Event.ChannelId = Channel.Key;
+					Event.Base64 = FBase64::Encode(Bytes);
+					PushEvent(Event);
+				}
+				if (ExitCode.IsSet() || Bytes.Num() < MaxOutputBytesPerFlush)
+				{
+					break;
+				}
 			}
-			Channel.Value->Close();
+			if (!ExitCode.IsSet())
+			{
+				Channel.Value->Close();
+			}
 			FAgentProcessEvent Event;
 			Event.Kind = ExitedKind;
 			Event.ChannelId = Channel.Key;
-			Event.Code = SwitchedAwayExitCode;
+			Event.Code = ExitCode.Get(SwitchedAwayExitCode);
 			PushEvent(Event);
 		}
 		ChannelsById.Empty();
+	}
+
+	void FAgentProcessHost::SetConfig(FConfig InConfig)
+	{
+		EndAllChannels();
 		Config = MoveTemp(InConfig);
 		bLoggedMcpServers = false;
 	}

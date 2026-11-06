@@ -97,6 +97,10 @@ namespace UE::AIAssistant
 		// in-memory channel IDs will be lost.
 		void CloseAllChannels();
 
+		// End all channels, telling the page each one exited. Use when the page stays but its channels'
+		// agent no longer runs.
+		void EndAllChannels();
+
 		// End all channels, telling the page each one exited, and run the agent that InConfig names
 		// from the next Open. Environment then reports that agent's key, so the page does not resume
 		// a session of the previous one.

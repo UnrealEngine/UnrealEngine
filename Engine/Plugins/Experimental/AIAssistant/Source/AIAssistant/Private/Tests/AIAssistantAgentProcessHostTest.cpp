@@ -1172,6 +1172,41 @@ void FAIAssistantAgentProcessHostTest::Define()
 					FString(TEXT("run-other-agent")));
 			}
 		});
+
+		It(TEXT("Sends all output of an agent that has exited and its exit code"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Open(TEXT("8"));
+			FFakeAgentProcess& PreviousAgent = Harness.ProcessFactory.LastLaunched();
+			TArray<uint8> Output;
+			Output.Init('x', FAgentProcessHost::MaxOutputBytesPerFlush + 1);
+			PreviousAgent.PushOutput(Output);
+			PreviousAgent.PushExit(3);
+
+			FConfig Config;
+			Config.Agent.Emplace().Command = TEXT("run-other-agent");
+			Harness.Host->SetConfig(MoveTemp(Config));
+			int32 NumOutputBytes = 0;
+			for (const FAgentProcessEvent& Event : Harness.EventsOfKind(TEXT("output")))
+			{
+				TArray<uint8> Bytes;
+				if (TestTrue(TEXT("Decodes"), FBase64::Decode(Event.Base64.Get(FString()), Bytes)))
+				{
+					TestFalse(TEXT("OnlyAgentOutput"), Bytes.ContainsByPredicate([](uint8 Byte) { return Byte != 'x'; }));
+					NumOutputBytes += Bytes.Num();
+				}
+			}
+			TestEqual(TEXT("NumOutputBytes"), NumOutputBytes, Output.Num());
+			const TArray<FAgentProcessEvent> Exits = Harness.EventsOfKind(TEXT("exited"));
+			if (TestEqual(TEXT("NumExited"), Exits.Num(), 1))
+			{
+				TestEqual(TEXT("ExitCode"), Exits[0].Code.Get(0), 3);
+			}
+		});
 	});
 }
 

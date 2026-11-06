@@ -1016,6 +1016,29 @@ void FAIAssistantExternalAgentTest::Define()
 			TestEqual(TEXT("SelectedId"), GetAvailableAgents(*Settings, Fake.Make(), FString(), Codex).SelectedId, FString(TEXT("codex")));
 		});
 
+		It(TEXT("Finds that a preset starts the agent the panel runs"), [this]() -> void
+		{
+			FFakeEnvironment Fake;
+			const FExternalAgentLaunch Codex{FakeProgram(TEXT("codex-acp.cmd")), {}};
+			Fake.Programs.Add(TEXT("codex-acp"), Codex.Command);
+
+			TestTrue(TEXT("Codex"), DoesPresetRunAgent(*Settings, Fake.Make(), TEXT("codex"), Codex));
+			TestFalse(TEXT("ClaudeCode"), DoesPresetRunAgent(*Settings, Fake.Make(), TEXT("claude-code"), Codex));
+			TestFalse(TEXT("Service"), DoesPresetRunAgent(*Settings, Fake.Make(), TEXT("eda"), Codex));
+			TestFalse(TEXT("NothingRuns"), DoesPresetRunAgent(*Settings, Fake.Make(), TEXT("codex"), {}));
+		});
+
+		It(TEXT("Finds that Custom no longer starts the agent the panel runs once its command changes"), [this]() -> void
+		{
+			FFakeEnvironment Fake;
+			const FExternalAgentLaunch Foo{TEXT("foo"), {}};
+			Settings->CustomAgentCommand = TEXT("foo");
+			TestTrue(TEXT("Unchanged"), DoesPresetRunAgent(*Settings, Fake.Make(), TEXT("custom"), Foo));
+
+			Settings->CustomAgentCommand = TEXT("bar");
+			TestFalse(TEXT("Changed"), DoesPresetRunAgent(*Settings, Fake.Make(), TEXT("custom"), Foo));
+		});
+
 		It(TEXT("Prefers the selected preset when several run the same program"), [this]() -> void
 		{
 			FFakeEnvironment Fake;
@@ -1123,6 +1146,150 @@ void FAIAssistantExternalAgentTest::Define()
 			TestTrue(TEXT("Uses an external agent"), Settings->bUseExternalAgent);
 			TestEqual(TEXT("Agent"), Settings->ExternalAgent, EAIAssistantExternalAgent::ClaudeCode);
 			TestEqual(TEXT("NumChanges"), NumChanges, 0);
+		});
+	});
+
+	Describe(TEXT("NeedsAgentSelectionConfirmation"), [this]() -> void
+	{
+		It(TEXT("Applies the service at once"), [this]() -> void
+		{
+			TestFalse(TEXT("Needs confirmation"), NeedsAgentSelectionConfirmation(TEXT("eda")));
+		});
+
+		It(TEXT("Confirms every external agent"), [this]() -> void
+		{
+			for (const TCHAR* AgentId : {TEXT("claude-code"), TEXT("codex"), TEXT("cursor"), TEXT("opencode"), TEXT("custom")})
+			{
+				TestTrue(FString::Printf(TEXT("Needs confirmation for %s"), AgentId), NeedsAgentSelectionConfirmation(AgentId));
+			}
+		});
+	});
+
+	Describe(TEXT("IsSelectedAgent"), [this]() -> void
+	{
+		It(TEXT("Names the service while external-agent mode is off"), [this]() -> void
+		{
+			Settings->bUseExternalAgent = false;
+			TestTrue(TEXT("Service"), IsSelectedAgent(*Settings, TEXT("eda")));
+			TestFalse(TEXT("Chosen agent"), IsSelectedAgent(*Settings, TEXT("claude-code")));
+		});
+
+		It(TEXT("Names the chosen preset while external-agent mode is on"), [this]() -> void
+		{
+			TestTrue(TEXT("Chosen agent"), IsSelectedAgent(*Settings, TEXT("claude-code")));
+			TestFalse(TEXT("Other agent"), IsSelectedAgent(*Settings, TEXT("codex")));
+			TestFalse(TEXT("Service"), IsSelectedAgent(*Settings, TEXT("eda")));
+			TestFalse(TEXT("Unknown"), IsSelectedAgent(*Settings, TEXT("gemini")));
+		});
+	});
+
+	Describe(TEXT("GetAgentSelectionConfirmationText"), [this]() -> void
+	{
+		It(TEXT("Names the agent and shows its command and project"), [this]() -> void
+		{
+			const TOptional<FAgentSelectionConfirmationText> Text =
+				GetAgentSelectionConfirmationText(*Settings, TEXT("codex"), TEXT("C:/Projects/Game"));
+			if (TestTrue(TEXT("Known"), Text.IsSet()))
+			{
+				TestTrue(TEXT("Title names the agent"), Text->Title.ToString().Contains(TEXT("Codex")));
+				TestTrue(TEXT("Detail shows the command"), Text->Detail.ToString().Contains(TEXT("codex-acp")));
+				TestTrue(TEXT("Detail shows the project"), Text->Detail.ToString().Contains(TEXT("C:/Projects/Game")));
+			}
+		});
+
+		It(TEXT("Names a Custom agent by its program and escapes its command"), [this]() -> void
+		{
+			Settings->CustomAgentCommand = TEXT("C:/Tools/<my>agent.exe");
+			const TOptional<FAgentSelectionConfirmationText> Text =
+				GetAgentSelectionConfirmationText(*Settings, TEXT("custom"), TEXT("C:/Projects/Game"));
+			if (TestTrue(TEXT("Known"), Text.IsSet()))
+			{
+				TestTrue(TEXT("Title names the program"), Text->Title.ToString().Contains(TEXT("<my>agent.exe")));
+				TestFalse(TEXT("Detail holds raw markup"), Text->Detail.ToString().Contains(TEXT("<my>")));
+			}
+		});
+
+		It(TEXT("Returns unset for an unknown agent"), [this]() -> void
+		{
+			TestFalse(TEXT("Known"), GetAgentSelectionConfirmationText(*Settings, TEXT("gemini"), TEXT("C:/Projects/Game")).IsSet());
+		});
+	});
+
+	Describe(TEXT("FAgentSelectionConfirmations"), [this]() -> void
+	{
+		constexpr double Delay = FAgentSelectionConfirmations::ConfirmDelaySeconds;
+		constexpr double Cooldown = FAgentSelectionConfirmations::DeclineCooldownSeconds;
+
+		It(TEXT("Knows which selection the confirmation showing is for"), [this]() -> void
+		{
+			FAgentSelectionConfirmations Confirmations;
+			TestFalse(TEXT("Before"), Confirmations.IsPendingFor(TEXT("codex")));
+			(void)Confirmations.HandleRequested(TEXT("codex"), 0.0);
+			TestTrue(TEXT("Shown"), Confirmations.IsPendingFor(TEXT("codex")));
+			TestFalse(TEXT("Other"), Confirmations.IsPendingFor(TEXT("cursor")));
+			Confirmations.HandleWithdrawn();
+			TestFalse(TEXT("Withdrawn"), Confirmations.IsPendingFor(TEXT("codex")));
+		});
+
+		It(TEXT("Applies the selection once Switch responds"), [this, Delay]() -> void
+		{
+			FAgentSelectionConfirmations Confirmations;
+			const TOptional<uint32> Serial = Confirmations.HandleRequested(TEXT("codex"), 10.0);
+			if (!TestTrue(TEXT("Shows"), Serial.IsSet()))
+			{
+				return;
+			}
+
+			TestFalse(TEXT("Responds before the delay"), Confirmations.IsConfirmEnabled(*Serial, 10.0 + Delay - 0.01));
+			TestFalse(TEXT("Applies before the delay"), Confirmations.HandleConfirmed(*Serial, 10.0 + Delay - 0.01).IsSet());
+			TestTrue(TEXT("Responds after the delay"), Confirmations.IsConfirmEnabled(*Serial, 10.0 + Delay));
+			TestEqual(TEXT("Applies"), Confirmations.HandleConfirmed(*Serial, 10.0 + Delay).Get(FString()), FString(TEXT("codex")));
+			TestFalse(TEXT("Applies twice"), Confirmations.HandleConfirmed(*Serial, 10.0 + Delay).IsSet());
+		});
+
+		It(TEXT("Lets a newer selection replace the one showing"), [this, Delay]() -> void
+		{
+			FAgentSelectionConfirmations Confirmations;
+			const TOptional<uint32> First = Confirmations.HandleRequested(TEXT("codex"), 0.0);
+			const TOptional<uint32> Second = Confirmations.HandleRequested(TEXT("cursor"), 0.5);
+			if (!TestTrue(TEXT("Shows both"), First.IsSet() && Second.IsSet()))
+			{
+				return;
+			}
+
+			TestFalse(TEXT("The replaced one applies"), Confirmations.HandleConfirmed(*First, 10.0).IsSet());
+			TestFalse(TEXT("The replaced one declines"), Confirmations.HandleDeclined(*First, 10.0));
+			TestFalse(TEXT("The newer one responds before its own delay"), Confirmations.IsConfirmEnabled(*Second, 0.5 + Delay - 0.01));
+			TestEqual(TEXT("The newer one applies"), Confirmations.HandleConfirmed(*Second, 0.5 + Delay).Get(FString()), FString(TEXT("cursor")));
+		});
+
+		It(TEXT("Ignores the page's selections for a while after the user declines"), [this, Cooldown]() -> void
+		{
+			FAgentSelectionConfirmations Confirmations;
+			const TOptional<uint32> Serial = Confirmations.HandleRequested(TEXT("codex"), 0.0);
+			if (!TestTrue(TEXT("Shows"), Serial.IsSet()))
+			{
+				return;
+			}
+
+			TestTrue(TEXT("Declines"), Confirmations.HandleDeclined(*Serial, 2.0));
+			TestFalse(TEXT("Applies after declining"), Confirmations.HandleConfirmed(*Serial, 10.0).IsSet());
+			TestFalse(TEXT("Shows during the cooldown"), Confirmations.HandleRequested(TEXT("codex"), 2.0 + Cooldown - 0.01).IsSet());
+			TestTrue(TEXT("Shows after the cooldown"), Confirmations.HandleRequested(TEXT("codex"), 2.0 + Cooldown).IsSet());
+		});
+
+		It(TEXT("Forgets the one showing without a cooldown when the page selects the service"), [this]() -> void
+		{
+			FAgentSelectionConfirmations Confirmations;
+			const TOptional<uint32> Serial = Confirmations.HandleRequested(TEXT("codex"), 0.0);
+			if (!TestTrue(TEXT("Shows"), Serial.IsSet()))
+			{
+				return;
+			}
+
+			Confirmations.HandleWithdrawn();
+			TestFalse(TEXT("Applies after the withdrawal"), Confirmations.HandleConfirmed(*Serial, 10.0).IsSet());
+			TestTrue(TEXT("Shows the next selection at once"), Confirmations.HandleRequested(TEXT("codex"), 0.1).IsSet());
 		});
 	});
 }

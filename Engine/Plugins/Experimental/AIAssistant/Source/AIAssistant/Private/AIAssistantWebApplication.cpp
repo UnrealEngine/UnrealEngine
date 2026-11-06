@@ -1400,7 +1400,11 @@ namespace UE::AIAssistant
 			: TFunction<TUniquePtr<FAgentProcessHost>()>();
 		if (!BridgeConfig.IsValid())
 		{
-			// Destroying the host closes its channels. The page object stays bound and answers nothing.
+			// The page object stays bound and answers nothing, so the page must learn its channels ended.
+			if (AgentProcessHost.IsValid())
+			{
+				AgentProcessHost->EndAllChannels();
+			}
 			AgentProcessHost.Reset();
 			return;
 		}

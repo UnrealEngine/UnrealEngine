@@ -255,6 +255,7 @@ namespace
 	SelectedExternalAgent = UE::AIAssistant::GetSelectedExternalAgent(*UserSettings);
 	UserSettings->OnSettingChanged().AddRaw(this, &FAIAssistantModule::HandleExternalAgentSettingChanged);
 	UE::AIAssistant::OnExternalAgentApproved().AddRaw(this, &FAIAssistantModule::HandleExternalAgentApproved);
+	UE::AIAssistant::OnExternalAgentSelectionDeclined().AddRaw(this, &FAIAssistantModule::HandleExternalAgentSelectionDeclined);
 
 
 	InputProcessor = MakeShared<FAIAssistantInputProcessor>(PluginCommands);
@@ -313,6 +314,7 @@ namespace
 	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(AIAssistantTabName);
 
 	UE::AIAssistant::OnExternalAgentApproved().RemoveAll(this);
+	UE::AIAssistant::OnExternalAgentSelectionDeclined().RemoveAll(this);
 	if (UObjectInitialized())
 	{
 		GetMutableDefault<UAIAssistantContextUser>()->OnSettingChanged().RemoveAll(this);
@@ -645,6 +647,15 @@ void FAIAssistantModule::HandleExternalAgentSettingChanged(UObject* Settings, FP
 void FAIAssistantModule::HandleExternalAgentApproved()
 {
 	ScheduleExternalAgentRefresh(/*bOpenPanel*/ true);
+}
+
+void FAIAssistantModule::HandleExternalAgentSelectionDeclined()
+{
+	// Nothing switched, so tell the page again what runs; its selector stops waiting.
+	if (AIAssistantWebBrowserWidget.IsValid())
+	{
+		AIAssistantWebBrowserWidget->UpdateAvailableAgents();
+	}
 }
 
 void FAIAssistantModule::ScheduleExternalAgentRefresh(bool bOpenPanel)

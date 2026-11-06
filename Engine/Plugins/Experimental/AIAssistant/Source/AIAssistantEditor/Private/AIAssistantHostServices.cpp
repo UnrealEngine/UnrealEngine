@@ -287,6 +287,11 @@ namespace UE::AIAssistant
 		{
 			return GetAvailableAgents(RunningAgent);
 		};
+		// The page can only ask: an external agent starts once the user confirms it in the editor.
+		HostServices.SelectAgent = [](const FString& AgentId)
+		{
+			RequestAgentSelection(AgentId);
+		};
 		return HostServices;
 	}
 

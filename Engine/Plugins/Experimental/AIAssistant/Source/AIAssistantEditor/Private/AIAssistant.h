@@ -121,6 +121,8 @@ private:
 	// agent selector switches in place; any other page gets a new browser.
 	void HandleExternalAgentSettingChanged(UObject* Settings, FPropertyChangedEvent& PropertyChangedEvent);
 	void HandleExternalAgentApproved();
+	// The user declined the page's agent selection, or the editor ignored it.
+	void HandleExternalAgentSelectionDeclined();
 	void ScheduleExternalAgentRefresh(bool bOpenPanel);
 	void RefreshExternalAgent();
 

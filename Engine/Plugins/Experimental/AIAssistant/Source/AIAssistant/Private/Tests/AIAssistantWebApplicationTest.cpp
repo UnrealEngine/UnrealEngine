@@ -1092,8 +1092,14 @@ namespace UE::AIAssistant
 			return false;
 		}
 
+		const TArray<FString>& Events = AgentProcessHostEnvironment.JavaScriptExecutor.ExecutedJavaScriptText;
+		const int32 NumEventsBeforeService = Events.Num();
 		WebApplication->SwitchAgentProcessHost(nullptr, {});
 		TestEqual(TEXT("NumCloseCallsForService"), Agent->NumCloseCalls, 1);
+		if (TestEqual(TEXT("NumEventsForService"), Events.Num(), NumEventsBeforeService + 1))
+		{
+			TestTrue(TEXT("ReportsExitForService"), Events.Last().Contains(TEXT("exited")));
+		}
 		TestNull(TEXT("AgentForService"), AgentProcessHostEnvironment.Open());
 
 		FConfig Config;
