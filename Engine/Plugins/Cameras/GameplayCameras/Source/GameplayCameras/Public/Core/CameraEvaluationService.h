@@ -102,7 +102,7 @@ public:
 	// Internal API.
 
 	ECameraEvaluationServiceFlags GetEvaluationServiceFlags() const { return PrivateFlags; }
-	bool HasAllEvaluationServiceFlags(ECameraEvaluationServiceFlags InFlags) const;
+	GAMEPLAYCAMERAS_API bool HasAllEvaluationServiceFlags(ECameraEvaluationServiceFlags InFlags) const;
 
 protected:
 
@@ -138,7 +138,7 @@ protected:
 	 * Sets the flags on this service.
 	 * Can be called from the constructor, or during OnInitialize().
 	 */
-	void SetEvaluationServiceFlags(ECameraEvaluationServiceFlags InFlags);
+	GAMEPLAYCAMERAS_API void SetEvaluationServiceFlags(ECameraEvaluationServiceFlags InFlags);
 
 private:
 
