@@ -5237,6 +5237,20 @@ void UMaterialExpressionDeriveNormalZ::Build(MIR::FEmitter& Em)
 	
 void UMaterialExpressionDistanceFieldApproxAO::Build(MIR::FEmitter& Em)
 {
+	// The web fallback (UsesWebDistanceFieldFallback, as the HLSL translator): unoccluded
+	if (UsesWebDistanceFieldFallback(Em.GetShaderPlatform()))
+	{
+		Em.Output(0, Em.ConstantFloat(WebDistanceFieldFallback::ApproxAO));
+		return;
+	}
+
+	// The inputs on demand (MIR_OnDemandInputRequest): all of them, as the builder would, once the fallback above is ruled out
+	Em.TryInput(&Position);
+	Em.TryInput(&Normal);
+	Em.TryInput(&BaseDistance);
+	Em.TryInput(&Radius);
+	UE_MIR_CHECKPOINT(Em);
+
 	FValueRef PositionValue = MaterialToMIR::EmitWorldPositionOrDefault(Em, Em.TryInput(&Position), WorldPositionOriginType);
 
 	FValueRef NormalValue = Em.TryInput(&Normal);
@@ -5348,6 +5362,19 @@ static void EmitDistanceFieldExpression(MIR::FEmitter& Em, FExpressionInput& Pos
 			Printer << FunctionName << TEXT('(') << Printer.Arg(0) << TEXT(')');
 		}
 	};
+
+	// The web fallback (UsesWebDistanceFieldFallback, as the HLSL translator)
+	if (UsesWebDistanceFieldFallback(Em.GetShaderPlatform()))
+	{
+		Em.Output(0, Type == MCT_Float3
+			? Em.ConstantFloat3({ WebDistanceFieldFallback::GradientX, WebDistanceFieldFallback::GradientY, WebDistanceFieldFallback::GradientZ })
+			: Em.ConstantFloat(WebDistanceFieldFallback::DistanceToNearestSurface));
+		return;
+	}
+
+	// The input on demand (MIR_OnDemandInputRequest), once the fallback above is ruled out
+	Em.TryInput(&Position);
+	UE_MIR_CHECKPOINT(Em);
 
 	FValueRef PositionValue = MaterialToMIR::EmitWorldPositionOrDefault(Em, Em.TryInput(&Position), WorldPositionOriginType);
 	FValueRef Extern = Em.Extern<FDistanceFieldHelper>({ Type, FunctionName }, PositionValue);

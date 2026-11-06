@@ -578,15 +578,21 @@ void FHLSLMaterialTranslator::AppendVersion(FShaderKeyGenerator& KeyGen, EShader
 		KeyGen.Append(WebMaterialTranslationVersion);
 		KeyGen.AppendSeparator();
 
-		// The web's mobile deferred tier alone: the distance-field nodes take the web fallback there (DistanceToNearestSurface,
-		// DistanceFieldGradient), where they were a compile error, so its material keys change and the other tiers' do not
-		static const FName MobileDeferredName(TEXT("SP_WEBGPU_ES3_1_DEFERRED")), MobileDeferredNameBare(TEXT("WEBGPU_ES3_1_DEFERRED"));
-		const FName PlatformName = FDataDrivenShaderPlatformInfo::GetName(Platform);
-		if (PlatformName == MobileDeferredName || PlatformName == MobileDeferredNameBare)
+		// The web platforms without distance fields: the distance-field nodes take the web fallback there
+		// (UsesWebDistanceFieldFallback) in all three nodes, so their material keys change and the desktop web tier's do not
+		if (UsesWebDistanceFieldFallback(Platform))
 		{
-			static const FGuid WebMobileDeferredTranslationVersion(0x8C21F5A7, 0x4E6B4D93, 0xB07A2E15, 0x6D93C4A8);
-			KeyGen.AppendDebugText(TEXTVIEW("_WebMobileDeferredMatTransl_"));
-			KeyGen.Append(WebMobileDeferredTranslationVersion);
+			static const FGuid WebDistanceFieldFallbackVersion(0x5B7E2D91, 0xC4A84F06, 0x9E31B7D2, 0x0F6A85C3);
+			KeyGen.AppendDebugText(TEXTVIEW("_WebDFFallback_"));
+			KeyGen.Append(WebDistanceFieldFallbackVersion);
+			// and the fallback values themselves (RenderUtils.h WebDistanceFieldFallback), so a change of one re-keys by itself
+			for (const float Value : { WebDistanceFieldFallback::DistanceToNearestSurface, WebDistanceFieldFallback::GradientX,
+				WebDistanceFieldFallback::GradientY, WebDistanceFieldFallback::GradientZ, WebDistanceFieldFallback::ApproxAO })
+			{
+				uint32 Bits = 0;
+				FMemory::Memcpy(&Bits, &Value, sizeof(Bits));
+				KeyGen.AppendHex(Bits);
+			}
 			KeyGen.AppendSeparator();
 		}
 	}
@@ -12215,11 +12221,10 @@ int32 FHLSLMaterialTranslator::GetHairColorFromMelanin(int32 Melanin, int32 Redn
 
 int32 FHLSLMaterialTranslator::DistanceToNearestSurface(int32 PositionArg, EPositionOrigin PositionOrigin)
 {
-	// The web's mobile tiers have no distance fields (the desktop web tier has them and takes the real lookup): there the node
-	// reads as far from every surface (no gradient), so materials that use it for contact effects still compile
-	if (!FDataDrivenShaderPlatformInfo::GetSupportsDistanceFields(Platform) && IsWebGPUShaderPlatform(Platform))
+	// The web fallback (UsesWebDistanceFieldFallback): materials that use the node for contact effects still compile there
+	if (UsesWebDistanceFieldFallback(Platform))
 	{
-		return Constant(1.0e6f);
+		return Constant(WebDistanceFieldFallback::DistanceToNearestSurface);
 	}
 	if (ErrorUnlessPlatformSupports(FDataDrivenShaderPlatformInfo::GetSupportsDistanceFields, TEXT("DistanceField")) == INDEX_NONE)
 	{
@@ -12238,11 +12243,10 @@ int32 FHLSLMaterialTranslator::DistanceToNearestSurface(int32 PositionArg, EPosi
 
 int32 FHLSLMaterialTranslator::DistanceFieldGradient(int32 PositionArg, EPositionOrigin PositionOrigin)
 {
-	// The web's mobile tiers have no distance fields (the desktop web tier has them and takes the real lookup): there the node
-	// reads as far from every surface (no gradient), so materials that use it for contact effects still compile
-	if (!FDataDrivenShaderPlatformInfo::GetSupportsDistanceFields(Platform) && IsWebGPUShaderPlatform(Platform))
+	// The web fallback (UsesWebDistanceFieldFallback): materials that use the node for contact effects still compile there
+	if (UsesWebDistanceFieldFallback(Platform))
 	{
-		return Constant3(0.0f, 0.0f, 0.0f);
+		return Constant3(WebDistanceFieldFallback::GradientX, WebDistanceFieldFallback::GradientY, WebDistanceFieldFallback::GradientZ);
 	}
 	if (ErrorUnlessPlatformSupports(FDataDrivenShaderPlatformInfo::GetSupportsDistanceFields, TEXT("DistanceField")) == INDEX_NONE)
 	{
@@ -12261,6 +12265,11 @@ int32 FHLSLMaterialTranslator::DistanceFieldGradient(int32 PositionArg, EPositio
 
 int32 FHLSLMaterialTranslator::DistanceFieldApproxAO(int32 PositionArg, EPositionOrigin PositionOrigin, int32 NormalArg, int32 BaseDistanceArg, int32 RadiusArg, uint32 NumSteps, float StepScale)
 {
+	// The web fallback (UsesWebDistanceFieldFallback): unoccluded
+	if (UsesWebDistanceFieldFallback(Platform))
+	{
+		return Constant(WebDistanceFieldFallback::ApproxAO);
+	}
 	if (ErrorUnlessPlatformSupports(FDataDrivenShaderPlatformInfo::GetSupportsDistanceFields, TEXT("DistanceField")) == INDEX_NONE)
 	{
 		return INDEX_NONE;

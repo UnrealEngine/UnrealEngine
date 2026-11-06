@@ -9,7 +9,9 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionDistanceFieldApproxAO.generated.h"
 
-UCLASS()
+// MIR_OnDemandInputRequest: the new material translator builds the inputs only when the node asks for them, so its web
+// distance-field fallback (UsesWebDistanceFieldFallback) builds none
+UCLASS(meta=(MIR_OnDemandInputRequest))
 class UMaterialExpressionDistanceFieldApproxAO : public UMaterialExpression
 {
 	GENERATED_BODY()
