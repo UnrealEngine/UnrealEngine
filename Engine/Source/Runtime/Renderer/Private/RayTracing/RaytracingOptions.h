@@ -86,6 +86,7 @@ extern bool ShouldRenderRayTracingEffect(bool bEffectEnabled, ERayTracingPipelin
 extern bool AnyInlineRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View);
 extern FRayTracingPrimaryRaysOptions GetRayTracingTranslucencyOptions(const FViewInfo& View);
 
+extern bool ShouldRenderRayTracingAmbientOcclusion(const FViewInfo& View);
 extern bool ShouldRenderRayTracingTranslucency(const FViewInfo& View);
 extern bool ShouldRenderRayTracingShadows(const FSceneViewFamily& ViewFamily);
 extern bool ShouldRenderRayTracingShadowsForLight(const FSceneViewFamily& ViewFamily, const FLightSceneProxy& LightProxy);
@@ -122,6 +123,11 @@ FORCEINLINE bool ShouldRenderRayTracingEffect(bool bEffectEnabled, ERayTracingPi
 }
 
 FORCEINLINE bool ShouldRenderRayTracingEffect(bool bEffectEnabled, ERayTracingPipelineCompatibilityFlags CompatibilityFlags, const FSceneViewFamily& ViewFamily)
+{
+	return false;
+}
+
+FORCEINLINE bool ShouldRenderRayTracingAmbientOcclusion(const FViewInfo& View)
 {
 	return false;
 }

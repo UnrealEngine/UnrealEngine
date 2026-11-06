@@ -259,6 +259,10 @@ void FPostProcessSettingsDebugBlock::OnDebugDraw(const FCameraDebugBlockDrawPara
 		UE_DRAW_PP(LumenMaxRefractionBounces);
 		UE_DRAW_PP(ReflectionMethod);
 		UE_DRAW_PP(LumenReflectionQuality);
+		UE_DRAW_PP(RayTracingAO);
+		UE_DRAW_PP(RayTracingAOSamplesPerPixel);
+		UE_DRAW_PP(RayTracingAOIntensity);
+		UE_DRAW_PP(RayTracingAORadius);
 
 		UE_DRAW_PP(PathTracingMaxBounces);
 		UE_DRAW_PP(PathTracingSamplesPerPixel);
@@ -575,6 +579,10 @@ void FPostProcessSettingsDebugBlock::OnDebugSlateIMDraw(const FCameraDebugDrawSl
 		UE_DRAW_PP(LumenMaxRefractionBounces);
 		UE_DRAW_PP(ReflectionMethod);
 		UE_DRAW_PP(LumenReflectionQuality);
+		UE_DRAW_PP(RayTracingAO);
+		UE_DRAW_PP(RayTracingAOSamplesPerPixel);
+		UE_DRAW_PP(RayTracingAOIntensity);
+		UE_DRAW_PP(RayTracingAORadius);
 
 		UE_DRAW_PP(PathTracingMaxBounces);
 		UE_DRAW_PP(PathTracingSamplesPerPixel);

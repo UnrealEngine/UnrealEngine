@@ -241,6 +241,7 @@ uint64 FPreviousViewInfo::GetGPUSizeBytes(bool bLogSizes) const
 		CustomSSRInput.GetGPUSizeBytes(bLogSizes) +
 		ReflectionsHistory.GetGPUSizeBytes(bLogSizes) +
 		WaterReflectionsHistory.GetGPUSizeBytes(bLogSizes) +
+		AmbientOcclusionHistory.GetGPUSizeBytes(bLogSizes) +
 		GetRenderTargetGPUSizeBytes(GTAOHistory.RT, bLogSizes) +
 		DiffuseIndirectHistory.GetGPUSizeBytes(bLogSizes) +
 		SkyLightHistory.GetGPUSizeBytes(bLogSizes) +

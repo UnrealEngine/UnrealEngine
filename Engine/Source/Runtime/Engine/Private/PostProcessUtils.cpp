@@ -225,6 +225,10 @@ bool FPostProcessUtils::OverridePostProcessSettings(FPostProcessSettings& ThisFr
 		UE_SET_PP(LumenMaxRefractionBounces);
 		UE_SET_PP(ReflectionMethod);
 		UE_SET_PP(LumenReflectionQuality);
+		UE_SET_PP(RayTracingAO);
+		UE_SET_PP(RayTracingAOSamplesPerPixel);
+		UE_SET_PP(RayTracingAOIntensity);
+		UE_SET_PP(RayTracingAORadius);
 
 		UE_SET_PP(bMegaLights);
 		UE_SET_PP(MegaLightsFrontLayerTranslucency);
@@ -546,6 +550,10 @@ bool FPostProcessUtils::BlendPostProcessSettings(FPostProcessSettings& ThisFrom,
 		UE_SET_PP(LumenMaxRefractionBounces);
 		UE_SET_PP(ReflectionMethod);
 		UE_SET_PP(LumenReflectionQuality);
+		UE_SET_PP(RayTracingAO);
+		UE_SET_PP(RayTracingAOSamplesPerPixel);
+		UE_SET_PP(RayTracingAOIntensity);
+		UE_SET_PP(RayTracingAORadius);
 
 		UE_SET_PP(bMegaLights);
 		UE_SET_PP(MegaLightsFrontLayerTranslucency);
