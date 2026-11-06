@@ -10,6 +10,8 @@
 #include "Editor.h"
 #include "EditorValidatorSubsystem.h"
 #include "Interfaces/IPluginManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetReferencingPolicySubsystem)
@@ -45,6 +47,13 @@ namespace AssetReferencingPolicySubsystem::Private
 		bFixupRedirectedRefs,
 		TEXT("Fixup redirected dependencies before resolving them.")
 	);
+
+	bool bUseEditorOnlyHardReferenceAllowList = true;
+	static FAutoConsoleVariableRef CVarUseEditorOnlyHardReferenceAllowList(
+		TEXT("AssetReferencingPolicy.UseEditorOnlyHardReferenceAllowList"),
+		bUseEditorOnlyHardReferenceAllowList,
+		TEXT("Skip the editor-only hard references listed in EditorOnlyHardReferenceAllowListFile. Disable to see every violation.")
+	);
 }
 
 bool UAssetReferencingPolicySubsystem::ShouldCreateSubsystem(UObject* Outer) const
@@ -61,6 +70,8 @@ void UAssetReferencingPolicySubsystem::Initialize(FSubsystemCollectionBase& Coll
 	DomainDB->Init();
 
 	FEditorDelegates::OnPreAssetValidation.AddUObject(this, &UAssetReferencingPolicySubsystem::UpdateDBIfNecessary);
+
+	ReloadEditorOnlyHardReferenceAllowList();
 }
 
 void UAssetReferencingPolicySubsystem::Deinitialize()
@@ -68,6 +79,54 @@ void UAssetReferencingPolicySubsystem::Deinitialize()
 	check(GEditor);
 	GEditor->OnMakeAssetReferenceFilter().Unbind();
 	DomainDB.Reset();
+	EditorOnlyHardReferenceAllowList.Empty();
+}
+
+void UAssetReferencingPolicySubsystem::ReloadEditorOnlyHardReferenceAllowList()
+{
+	EditorOnlyHardReferenceAllowList.Empty();
+
+	const UAssetReferencingPolicySettings* Settings = GetDefault<UAssetReferencingPolicySettings>();
+	if (Settings->ClassesToValidateEditorOnlyHardReferences.IsEmpty() || Settings->EditorOnlyHardReferenceAllowListFile.IsEmpty())
+	{
+		return;
+	}
+
+	const FString FilePath = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), Settings->EditorOnlyHardReferenceAllowListFile);
+	TArray<FString> Lines;
+	if (!FFileHelper::LoadFileToStringArray(Lines, *FilePath))
+	{
+		UE_LOGF(LogAssetReferenceRestrictions, Warning, "Could not read editor-only hard reference allow list %ls, every violation will be reported.", *FilePath);
+		return;
+	}
+
+	int32 NumEntries = 0;
+	for (int32 LineIndex = 0; LineIndex < Lines.Num(); ++LineIndex)
+	{
+		const FStringView Line = FStringView(Lines[LineIndex]).TrimStartAndEnd();
+		if (Line.IsEmpty() || Line.StartsWith(TEXT(';')))
+		{
+			continue;
+		}
+
+		const int32 SeparatorIndex = Line.Find(TEXT("->"));
+		const FStringView Referencer = SeparatorIndex != INDEX_NONE ? Line.Left(SeparatorIndex).TrimEnd() : FStringView();
+		const FStringView Referenced = SeparatorIndex != INDEX_NONE ? Line.RightChop(SeparatorIndex + 2).TrimStart() : FStringView();
+		if (Referencer.IsEmpty() || Referenced.IsEmpty())
+		{
+			UE_LOGF(LogAssetReferenceRestrictions, Warning, "%ls(%d): expected 'Referencer -> Referenced', ignoring.", *FilePath, LineIndex + 1);
+			continue;
+		}
+
+		EditorOnlyHardReferenceAllowList.FindOrAdd(FName(Referencer)).Add(FName(Referenced));
+		++NumEntries;
+	}
+	UE_LOGF(LogAssetReferenceRestrictions, Log, "Loaded %d editor-only hard reference allow list entries from %ls", NumEntries, *FilePath);
+}
+
+const TSet<FName>* UAssetReferencingPolicySubsystem::FindAllowedEditorOnlyHardReferences(const FName ReferencerPackageName) const
+{
+	return EditorOnlyHardReferenceAllowList.Find(ReferencerPackageName);
 }
 
 bool UAssetReferencingPolicySubsystem::ShouldValidateAssetReferences(const FAssetData& Asset) const
@@ -206,16 +265,23 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 		[FixupRedirectedRefs, PackageFName, &ShouldSkipError, &AssetRegistry, &AllDependencyAssets, &Errors](const UE::AssetRegistry::EDependencyQuery DependenciesQueryFlags,
 			const FText& MissingRefMsg, const FText& MissingRefSuffix, 
 			const FText& UnsavedRefMsg, const FText& UnsavedRefSuffix, 
-			const bool bReportErrors = true)
+			const bool bReportErrors = true,
+			const bool bIncludeScriptPackages = true,
+			const TSet<FName>* AllowedPackageDependencies = nullptr)
 		{
 			TArray<FName> PackageDependencies;
 			AssetRegistry.GetDependencies(PackageFName, PackageDependencies, UE::AssetRegistry::EDependencyCategory::Package, DependenciesQueryFlags);
 			for (FName PackageDependency : PackageDependencies)
 			{
+				if (AllowedPackageDependencies && AllowedPackageDependencies->Contains(PackageDependency))
+				{
+					continue;
+				}
+
 				FNameBuilder PackageDependencyStr(PackageDependency);
 				if (FPackageName::IsScriptPackage(PackageDependencyStr))
 				{
-					if (AssetReferencingPolicySubsystem::Private::bCheckForIllegalCppRefs)
+					if (bIncludeScriptPackages && AssetReferencingPolicySubsystem::Private::bCheckForIllegalCppRefs)
 					{
 						AllDependencyAssets.Add(FAssetData(PackageDependencyStr, PackageDependencyStr, UPackage::StaticClass()->GetClassPathName()));
 					}
@@ -271,6 +337,21 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 		LOCTEXT("IllegalReference_UnsavedHardRef", "hard references an unsaved package:"), FText(), 
 		AssetReferencingPolicySubsystem::Private::bCheckForMissingHardRefs
 		);
+
+	if (Settings->ShouldValidateEditorOnlyHardReferences(InAssetData))
+	{
+		// Editor-only script imports come from import metadata (e.g. Interchange asset import data) and never reach the cook
+		constexpr bool bIncludeScriptPackages = false;
+		const TSet<FName>* AllowedPackageDependencies = AssetReferencingPolicySubsystem::Private::bUseEditorOnlyHardReferenceAllowList ? FindAllowedEditorOnlyHardReferences(PackageFName) : nullptr;
+		ValidateDependencies(
+			UE::AssetRegistry::EDependencyQuery::Hard | UE::AssetRegistry::EDependencyQuery::EditorOnly,
+			LOCTEXT("IllegalReference_MissingHardRef", "hard references a missing package:"), LOCTEXT("IllegalReference_MissingHardRefSuffix", "(resave to clear this reference)"),
+			LOCTEXT("IllegalReference_UnsavedHardRef", "hard references an unsaved package:"), FText(),
+			AssetReferencingPolicySubsystem::Private::bCheckForMissingHardRefs,
+			bIncludeScriptPackages,
+			AllowedPackageDependencies
+			);
+	}
 
 	// Check for missing external actor references which can manifest as LoadErrors and show as either Hard/Soft/Game/EditorOnly.
 	if (AssetReferencingPolicySubsystem::Private::bCheckForMissingRefsToExternalActors)

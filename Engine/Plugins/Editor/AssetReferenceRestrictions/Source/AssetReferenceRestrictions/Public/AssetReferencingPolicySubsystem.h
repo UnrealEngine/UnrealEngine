@@ -52,12 +52,21 @@ public:
 	UE_API TValueOrError<void, TArray<FAssetReferenceError>> ValidateAssetReferences(const FAssetData& Asset, const EAssetReferenceFilterRole Role) const;
 
 	UE_API TSharedPtr<FDomainDatabase> GetDomainDB() const;
+
+	// Re-reads UAssetReferencingPolicySettings::EditorOnlyHardReferenceAllowListFile
+	UE_API void ReloadEditorOnlyHardReferenceAllowList();
+
+	// Returns the referenced packages exempt from the editor-only hard reference validation of the given referencer, or nullptr if none
+	UE_API const TSet<FName>* FindAllowedEditorOnlyHardReferences(const FName ReferencerPackageName) const;
+
 private:
 	UE_API void UpdateDBIfNecessary() const;
 
 	UE_API TSharedPtr<IAssetReferenceFilter> HandleMakeAssetReferenceFilter(const FAssetReferenceFilterContext& Context);
 
 	TSharedPtr<FDomainDatabase> DomainDB;
+
+	TMap<FName, TSet<FName>> EditorOnlyHardReferenceAllowList;
 };
 
 #undef UE_API

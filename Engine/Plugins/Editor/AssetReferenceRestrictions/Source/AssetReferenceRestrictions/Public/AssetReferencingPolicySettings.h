@@ -8,6 +8,7 @@
 
 #define UE_API ASSETREFERENCERESTRICTIONS_API
 
+struct FAssetData;
 struct FDirectoryPath;
 struct FPropertyChangedEvent;
 
@@ -206,6 +207,16 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = Settings)
 	bool bIgnoreEditorOnlyReferences = true;
 
+	// Assets of these classes still have their editor-only hard references validated when bIgnoreEditorOnlyReferences = true,
+	// for classes whose editor-only graph feeds the cook (e.g. material expressions). Soft ones (previews, stale streaming data) stay ignored.
+	UPROPERTY(config, EditAnywhere, Category = Settings, meta = (EditCondition = "bIgnoreEditorOnlyReferences", AllowAbstract))
+	TArray<TSoftClassPtr<UObject>> ClassesToValidateEditorOnlyHardReferences;
+
+	// Project-relative text file of "Referencer -> Referenced" package pairs exempt from the editor-only hard reference validation, ';' starts a comment.
+	// For grandfathering existing violations, so entries should only ever be removed.
+	UPROPERTY(config, EditAnywhere, Category = Settings, meta = (EditCondition = "bIgnoreEditorOnlyReferences"))
+	FString EditorOnlyHardReferenceAllowListFile;
+
 	// The names of the project, special system mount, and game domains
 	static UE_API const FString EngineDomainName;
 	static UE_API const FString ScriptDomainName;
@@ -221,6 +232,9 @@ public:
 	//~End of UObject interface
 
 	UE_API UAssetReferencingPolicySettings(const FObjectInitializer& ObjectInitializer);
+
+	// Returns true if the editor-only hard references of the given asset should be validated despite bIgnoreEditorOnlyReferences
+	UE_API bool ShouldValidateEditorOnlyHardReferences(const FAssetData& Asset) const;
 
 private:
 	UE_API TArray<FString> GetListOfDomains(bool bAllowPlugins, bool bAllowEngine, bool bAllowGame) const;

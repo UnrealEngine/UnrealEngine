@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AssetReferencingPolicySettings.h"
+#include "AssetRegistry/AssetData.h"
 #include "AssetReferencingDomains.h"
 #include "AssetReferencingPolicySubsystem.h"
 #include "Editor.h"
@@ -34,11 +35,31 @@ void UAssetReferencingPolicySettings::PostEditChangeProperty(FPropertyChangedEve
 	if (UAssetReferencingPolicySubsystem* Subsystem = GEditor->GetEditorSubsystem<UAssetReferencingPolicySubsystem>())
 	{
 		Subsystem->GetDomainDB()->MarkDirty();
+		Subsystem->ReloadEditorOnlyHardReferenceAllowList();
 	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 #endif
+
+bool UAssetReferencingPolicySettings::ShouldValidateEditorOnlyHardReferences(const FAssetData& Asset) const
+{
+	if (!bIgnoreEditorOnlyReferences)
+	{
+		return false;
+	}
+
+	const UClass* AssetClass = Asset.GetClass();
+	for (TSoftClassPtr<UObject> const& ValidatedClassPtr : ClassesToValidateEditorOnlyHardReferences)
+	{
+		const UClass* ValidatedClass = ValidatedClassPtr.Get();
+		if (AssetClass && ValidatedClass && AssetClass->IsChildOf(ValidatedClass))
+		{
+			return true;
+		}
+	}
+	return false;
+}
 
 TArray<FString> UAssetReferencingPolicySettings::GetListOfDomains(bool bAllowPlugins, bool bAllowEngine, bool bAllowGame) const
 {
