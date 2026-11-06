@@ -708,19 +708,17 @@ window.ueCompat = (() => {
   // Every browser but Chrome gets a line that says to try Chrome (no other browser is named); Firefox also hears why (it
   // compiles one WebGPU pipeline at a time). The game's name is the page title. The text is a project setting, shown as
   // before. The built-in line is not shown on Apple devices: on iOS and iPadOS every browser is WebKit (Chrome there
-  // reports CriOS and runs like Safari), and on a Mac Chrome runs the mobile tier, so it says so instead
+  // reports CriOS and runs like Safari), and on a Mac every browser plays the mobile tiers
   function advice() {
     const b = browser();
     const name = b.name;
     // (no other browser on iOS, where every browser runs on WebKit: not even a project's own advice)
     if (b.os === 'iOS' || policy.browserAdvice === 'none') return null;
     const game = document.title && !document.title.includes('%') ? document.title : 'This game';
-    // Chrome on a Mac (and Edge, the same engine) gets 10 storage buffers per stage, short of the desktop tier's 16, so the
-    // RHI runs the mobile tier there for now. Safari is named only when it can run this build (a lowered Memory64 link)
+    // Chromium browsers on a Mac: no built-in line. The RHI runs the mobile tiers there (10 storage buffers per stage, short of
+    // the desktop tier's 16), which is the tier Safari plays too, so no other browser on a Mac plays better
     if (b.os === 'macOS' && (name === 'Chrome' || name === 'Chromium' || name === 'Edge')) {
-      if (policy.browserAdvice) return name === 'Chrome' ? null : policy.browserAdvice;   // a project's own advice, as before
-      return game + ' runs at mobile quality in this browser on a Mac for now'
-        + (setting('ue-memory64', '') === 'lowered' ? ': Safari gives the full quality.' : '.');
+      return name === 'Chrome' ? null : (policy.browserAdvice || null);   // a project's own advice, as before
     }
     if (name === 'Chrome') return null;
     if (policy.browserAdvice) return policy.browserAdvice;
