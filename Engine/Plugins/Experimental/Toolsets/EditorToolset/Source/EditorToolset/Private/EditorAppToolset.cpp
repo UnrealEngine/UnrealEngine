@@ -1844,7 +1844,7 @@ namespace
 	}
 }
 
-UAsyncFunctionResultVoid* UEditorAppToolset::StartPIE(const FPIESessionOptions& Options)
+UAsyncFunctionResultVoid* UEditorAppToolset::StartPIE(TOptional<FPIESessionOptions> Options)
 {
 	using namespace UE::AsyncFunctionResult;
 
@@ -1859,7 +1859,7 @@ UAsyncFunctionResultVoid* UEditorAppToolset::StartPIE(const FPIESessionOptions& 
 	}
 
 	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
-	StartPlaySession(Result, Options);
+	StartPlaySession(Result, Options.Get(FPIESessionOptions()));
 	return Result;
 }
 
