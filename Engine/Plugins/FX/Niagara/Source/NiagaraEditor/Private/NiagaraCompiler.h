@@ -88,6 +88,7 @@ public:
 	{
 		FNiagaraShaderMapRef ShaderMap;
 		TArray<FShaderCompilerError> CompilationErrors;
+		EShaderPlatform ShaderPlatform = SP_NumPlatforms;
 	};
 
 	TConstArrayView<FCompletedCompilation> ReadCompletedCompilations() const
@@ -95,7 +96,9 @@ public:
 		return CompletedCompilations;
 	}
 
-	bool GetShaderMap(const FNiagaraShaderMapId& ShaderMapId, FNiagaraShaderMapRef& OutShaderMap, TArray<FShaderCompilerError>& OutCompilationErrors) const;
+	// The shader map of ShaderMapId compiled for ShaderPlatform. The id has no shader platform: two shader platforms at one feature
+	// level (for example a target platform's mobile forward and mobile deferred shader platforms) have equal ids
+	bool GetShaderMap(const FNiagaraShaderMapId& ShaderMapId, EShaderPlatform ShaderPlatform, FNiagaraShaderMapRef& OutShaderMap, TArray<FShaderCompilerError>& OutCompilationErrors) const;
 
 	TSharedPtr<FNiagaraVMExecutableData> ReadScriptMetaData() const
 	{
