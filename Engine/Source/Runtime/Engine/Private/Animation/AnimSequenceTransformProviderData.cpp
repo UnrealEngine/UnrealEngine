@@ -23,6 +23,8 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "RHIGlobals.h"
 #include "Misc/DataValidation.h"
 #include "Misc/MessageDialog.h"
 
@@ -568,6 +570,26 @@ void UE::AnimSequenceTransformProvider::GetRegisteredLODRange(
 	OutEndLODIndex = bIsNaniteMesh ? 1 : RenderData.LODRenderData.Num();
 }
 
+int32 UE::AnimSequenceTransformProvider::GetMaxBonesPerGroup(EShaderPlatform ShaderPlatform, bool bMeshSpaceLayers)
+{
+	const int32 MaxBones = bMeshSpaceLayers ? ASTP_MAX_BONES_PER_GROUP_MESHSPACE : ASTP_MAX_BONES_PER_GROUP;
+	// A 1024-bone group takes all 32 KB of workgroup storage and 1024 invocations, the upper end of what web adapters offer
+	return IsWebGPUShaderPlatform(ShaderPlatform) ? FMath::Min(MaxBones, 512) : MaxBones;
+}
+
+int32 UE::AnimSequenceTransformProvider::GetRuntimeMaxBonesPerGroup(bool bMeshSpaceLayers)
+{
+	int32 MaxBones = GetMaxBonesPerGroup(GMaxRHIShaderPlatform, bMeshSpaceLayers);
+	if (IsWebGPUShaderPlatform(GMaxRHIShaderPlatform) && GMaxWorkGroupInvocations > 0)
+	{
+		// The WebGPU RHI sets GMaxWorkGroupInvocations from the device's maxComputeInvocationsPerWorkgroup at RHI init, before
+		// any proxy is created. A group is a power of two of at least the LOD's bone count, so round the limit down
+		// (a device under 512 keeps the 256-bone groups and rejects larger LODs)
+		MaxBones = FMath::Min(MaxBones, int32(1u << FMath::FloorLog2(uint32(GMaxWorkGroupInvocations))));
+	}
+	return MaxBones;
+}
+
 FAnimSequenceTransformProviderProxy::FAnimSequenceTransformProviderProxy(TConstArrayView<FAnimSequenceTransformProviderRenderSequence> InSequences, FInstancedSkinningSceneExtensionProxy* InSceneExtensionProxy, FAnimSequenceMirrorSnapshot&& InMirrorSnapshot, bool bInEnablePoseMirroring, EAnimSequenceBoundsQuality InBoundsQuality, UAnimSequenceTransformProviderDataInstance* InBoundsOwner)
 	: Sequences(InSequences)
 	, RenderData(new FAnimSequenceTransformProviderRenderData())
@@ -906,7 +928,7 @@ bool UAnimSequenceTransformProviderData::IsValidFor(FInstancedSkinningSceneExten
 	}
 
 	const bool bHasMeshSpaceLayer = Layers.ContainsByPredicate([](const FAnimSequenceTransformProviderLayer& Layer) { return Layer.bMeshSpaceRotation; });
-	const int32 MaxBonesPerGroup = bHasMeshSpaceLayer ? ASTP_MAX_BONES_PER_GROUP_MESHSPACE : ASTP_MAX_BONES_PER_GROUP;
+	const int32 MaxBonesPerGroup = UE::AnimSequenceTransformProvider::GetRuntimeMaxBonesPerGroup(bHasMeshSpaceLayer);
 	// Checks the LOD range the renderer registers, with the same bone set it evaluates.
 	const bool bIsNaniteMesh = MeshObject && MeshObject->IsNaniteMesh();
 	int32 MinLODIndex = 0;
