@@ -15,6 +15,11 @@
      playing, none by default), ue-gpucheck (1: the first-visit GPU check picks a starting resolution), ue-native-build (a link
      for players whose browser cannot run the game). -->
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><title>%UE_TITLE%</title><meta name="ue-project" content="%UE_PROJECT%"><meta name="ue-game" content="%UE_GAME%"><link rel="icon" href="data:,">
+<!-- The name under a home-screen icon on iOS. Installing the game (a progressive web app: Add to Home Screen, Install in
+     Chrome and Edge, then it opens without the browser's bars) is opt-in: with bInstallable UAT stages manifest.webmanifest
+     (name, display mode, orientation, colours, icons, filled from the Install settings) and the icons, and adds the manifest
+     link (rel manifest) and the home-screen icon iOS takes from the page (rel apple-touch-icon) after this tag -->
+<meta name="apple-mobile-web-app-title" content="%UE_TITLE%">
 <!-- UE switches every load gets (wasm-loader.js puts them after ?args=). Threads: Chrome stops at about 76 Workers, so the
      task graph creates its workers on demand and oversubscribes by a quarter (at least one standby worker per queue, so a
      worker task that waits on another task cannot deadlock its queue; at most 4 more threads, inside the pthread pool);
@@ -251,6 +256,10 @@ html.android #error pre,html.android .card{-webkit-user-select:text;user-select:
   background:var(--cover-bottom);color:var(--title);font-size:18px;text-align:center;padding:24px;box-sizing:border-box}
 #rotate svg{width:72px;height:72px;fill:none;stroke:var(--accent);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 @media (orientation: portrait) and (pointer: coarse) and (max-width: 600px){html:not(.any-orientation) #rotate{display:flex}}
+/* An installed game (display-mode standalone or fullscreen) draws under the status bar and the display's cut-outs
+   (viewport-fit=cover, black-translucent): the steps and the key hint (and the toast under it) clear them, as on Android */
+@media (display-mode: standalone),(display-mode: fullscreen){#steps,#hint{left:calc(16px + env(safe-area-inset-left));top:calc(16px + env(safe-area-inset-top))}
+  #toast{left:calc(16px + env(safe-area-inset-left))}}
 td{padding:3px 6px;border-bottom:1px solid #262626;vertical-align:top}
 td:first-child{white-space:nowrap;color:var(--accent);width:1%}
 </style></head>

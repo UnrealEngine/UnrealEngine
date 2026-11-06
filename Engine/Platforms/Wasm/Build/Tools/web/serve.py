@@ -70,6 +70,7 @@ MIME = {
     ".js": "text/javascript",
     ".mjs": "text/javascript",
     ".json": "application/json",
+    ".webmanifest": "application/manifest+json",
     ".html": "text/html; charset=utf-8",
     ".css": "text/css",
     ".png": "image/png",
