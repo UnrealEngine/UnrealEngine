@@ -86,7 +86,9 @@ namespace AssetSearchCachePrivate
 
 	TUniquePtr<FArchive> OpenReader(const FString& Path)
 	{
-		if (!RestoreBackup(Path))
+		// Some platforms can open a directory for reading. Treat a directory at the cache path as a missing cache,
+		// so a failed save does not keep a reader on it whose size breaks record reads and later saves.
+		if (!RestoreBackup(Path) || !IFileManager::Get().FileExists(*Path))
 		{
 			return nullptr;
 		}
