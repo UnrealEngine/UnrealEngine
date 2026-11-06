@@ -94,11 +94,13 @@ static FAutoConsoleVariableRef CVarWarnAllWidgetsDeactivated(
 	bWarnAllWidgetsDeactivated,
 	TEXT("Warn when all widgets are deactivated. A valid event, but may have leftover input configs."));
 
-static bool bCheckGameViewportClientValid = true;
+// Off by default: CommonUI is loaded through plugin dependencies (SlateDebugger, CommonUIToolset) in projects that never use it,
+// and the error is logged as soon as the action router is created, whether or not CommonUI widgets are used.
+static bool bCheckGameViewportClientValid = false;
 static FAutoConsoleVariableRef CVarCheckGameViewportClientValid(
 	TEXT("CommonUI.Debug.CheckGameViewportClientValid"),
 	bCheckGameViewportClientValid,
-	TEXT("Log error when CommonUI is used without the current game viewport deriving from CommonGameViewportClient."));
+	TEXT("Log error when CommonUI is used without the current game viewport deriving from CommonGameViewportClient. Off by default."));
 
 //////////////////////////////////////////////////////////////////////////
 
