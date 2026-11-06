@@ -9,6 +9,7 @@
 #include "Misc/OutputDevice.h"
 #include "Misc/Parse.h"
 #include "Serialization/Archive.h"
+#include "Serialization/ArchiveUObjectFromStructuredArchive.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
@@ -73,6 +74,8 @@ namespace verse
 			UE_LOGF(LogPackedMesh, Warning, "'%ls': its archetype holds an inlined packed mesh, which an instance created from an archetype does not carry; the wrapper has no packed mesh to load", *GetPathName());
 		}
 	}
+
+	IMPLEMENT_FSTRUCTUREDARCHIVE_SERIALIZER(packed_mesh)
 
 	void packed_mesh::Serialize(FArchive& Ar)
 	{

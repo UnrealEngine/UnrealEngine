@@ -46,6 +46,7 @@ public:
 	UE_API virtual TSharedPtr<FStreamableHandle> AsyncLoad(FStreamableDelegate DelegateToCall = FStreamableDelegate()) override;
 
 	UE_API virtual void Serialize(FArchive& Ar) override;
+	DECLARE_FSTRUCTUREDARCHIVE_SERIALIZER(packed_mesh, UE_API)
 
 	/** An inlined packed mesh never carries a soft path; clears any path found alongside it so the wrapper matches the state SetInlinedPackedMesh produces. */
 	UE_API virtual void PostLoad() override;
