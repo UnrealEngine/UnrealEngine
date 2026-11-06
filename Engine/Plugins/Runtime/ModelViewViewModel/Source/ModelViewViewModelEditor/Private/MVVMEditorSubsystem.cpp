@@ -1039,7 +1039,8 @@ void UMVVMEditorSubsystem::GenerateBindToDestinationPathsForBinding(UWidgetBluep
 				{
 					for (const FMVVMBlueprintPin& Pin : Binding.Conversion.SourceToDestinationConversion->GetPins())
 					{
-						if (Pin.GetId().GetNames().Contains(InParamName))
+						// A split struct pin is hidden and its sub-pins carry the values: a path can't be linked to it.
+						if (!Pin.IsSplit() && Pin.GetId().GetNames().Contains(InParamName))
 						{
 							return Pin.GetId();
 						}

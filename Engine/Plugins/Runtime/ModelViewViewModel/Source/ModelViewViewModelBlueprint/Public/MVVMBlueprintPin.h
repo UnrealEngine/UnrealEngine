@@ -174,6 +174,10 @@ public:
 	UE_API void PostSerialize(const FArchive& Ar);
 
 public:
+	/**
+	 * Whether the pin is saved and restored with the binding: the arguments, plus a split struct pin so its split state survives a regenerated graph.
+	 * Use ConversionFunctionHelper::IsInputPin to know whether a pin is an argument.
+	 */
 	static UE_API bool IsInputPin(const UEdGraphPin* Pin);
 	static UE_API TArray<FMVVMBlueprintPin> CopyAndReturnMissingPins(UBlueprint* Blueprint, UEdGraphNode* GraphNode, const TArray<FMVVMBlueprintPin>& Pins);
 	static UE_API TArray<FMVVMBlueprintPin> CreateFromNode(UBlueprint* Blueprint, UEdGraphNode* GraphNode);

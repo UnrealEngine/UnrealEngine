@@ -176,7 +176,9 @@ FString FMVVMBlueprintPin::GetValueAsString(const UClass* SelfContext) const
 
 bool FMVVMBlueprintPin::IsInputPin(const UEdGraphPin* Pin)
 {
-	return UE::MVVM::ConversionFunctionHelper::IsInputPin(Pin);
+	// A split struct pin is not an argument, but it must be saved and restored with the other pins,
+	// or its split state is lost when the graph is regenerated (see bSplit).
+	return UE::MVVM::ConversionFunctionHelper::IsInputPin(Pin) || UE::MVVM::ConversionFunctionHelper::IsSplitInputPin(Pin);
 }
 
 TArray<FMVVMBlueprintPin> FMVVMBlueprintPin::CopyAndReturnMissingPins(UBlueprint* Blueprint, UEdGraphNode* GraphNode, const TArray<FMVVMBlueprintPin>& Pins)
@@ -239,6 +241,12 @@ void FMVVMBlueprintPin::CopyTo(const UBlueprint* Blueprint, UEdGraphNode* Node) 
 			if (bSplit && GraphPin->SubPins.Num() == 0 && GetDefault<UEdGraphSchema_K2>()->CanSplitStructPin(*GraphPin))
 			{
 				GetDefault<UEdGraphSchema_K2>()->SplitPin(GraphPin, false);
+			}
+
+			if (!GraphPin->SubPins.IsEmpty())
+			{
+				// A split pin has no value of its own; the sub-pins carry the values and have their own saved entries.
+				return;
 			}
 
 			if (Path.IsValid())

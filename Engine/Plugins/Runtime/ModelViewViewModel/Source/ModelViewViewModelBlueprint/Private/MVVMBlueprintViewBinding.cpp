@@ -164,6 +164,12 @@ namespace UE::MVVM::Private
 				bool bFirst = true;
 				for (const FMVVMBlueprintPin& Pin : ViewConversionFunction->GetPins())
 				{
+					if (Pin.IsSplit())
+					{
+						// The sub-pins carry the values of a split struct pin.
+						continue;
+					}
+
 					if (!bFirst)
 					{
 						NameBuilder << TEXT(", ");

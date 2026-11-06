@@ -29,7 +29,13 @@ namespace UE::MVVM::ConversionFunctionHelper
 
 	/** The pin is valid to use with a PropertyPath. */
 	MODELVIEWVIEWMODELBLUEPRINT_API bool IsInputPin(const UEdGraphPin* Pin);
-	
+
+	/**
+	 * The pin is an input struct pin that was split: it is hidden and its sub-pins carry the values.
+	 * It is not an argument (IsInputPin rejects it), but it is saved with the binding so the split survives a regenerated graph.
+	 */
+	MODELVIEWVIEWMODELBLUEPRINT_API bool IsSplitInputPin(const UEdGraphPin* Pin);
+
 	/** Find the property path of a given argument in the conversion function. */
 	MODELVIEWVIEWMODELBLUEPRINT_API FMVVMBlueprintPropertyPath GetPropertyPathForPin(const UBlueprint* WidgetBlueprint, const UEdGraphPin* Pin, bool bSkipResolve);
 	

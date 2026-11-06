@@ -59,9 +59,15 @@ namespace NamedNodes
 		return nullptr;
 	}
 
+	// Shared by IsSystemInputPin and ConversionFunctionHelper::IsSplitInputPin, so the two stay in sync.
+	bool IsSystemInputPinIgnoringHidden(const UEdGraphPin* Pin)
+	{
+		return Pin && Pin->PinName != UEdGraphSchema_K2::PN_Execute && Pin->Direction == EGPD_Input && (!Pin->bOrphanedPin || Pin->ShouldSavePinIfOrphaned());
+	}
+
 	bool IsSystemInputPin(const UEdGraphPin* Pin)
 	{
-		return Pin && Pin->PinName != UEdGraphSchema_K2::PN_Execute && Pin->Direction == EGPD_Input && (!Pin->bOrphanedPin || Pin->ShouldSavePinIfOrphaned()) && !Pin->bHidden;
+		return IsSystemInputPinIgnoringHidden(Pin) && !Pin->bHidden;
 	}
 
 	void MarkAsConversionFunction(const UK2Node* FunctionNode, const UEdGraph* Graph)
@@ -1243,6 +1249,12 @@ bool RequiresWrapper(const UFunction* ConversionFunction)
 bool IsInputPin(const UEdGraphPin* Pin)
 {
 	return Private::IsSystemInputPin(Pin) && Pin->PinName != UEdGraphSchema_K2::PN_Self;
+}
+
+bool IsSplitInputPin(const UEdGraphPin* Pin)
+{
+	// UEdGraphSchema_K2::SplitPin hides the split struct pin. A split pin is a struct pin, so it is never the self pin.
+	return Private::IsSystemInputPinIgnoringHidden(Pin) && Pin->bHidden && !Pin->SubPins.IsEmpty();
 }
 
 FName CreateWrapperName(const FMVVMBlueprintViewBinding& Binding, bool bSourceToDestination)

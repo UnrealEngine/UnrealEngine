@@ -450,6 +450,12 @@ FString UMVVMBlueprintViewCondition::GetSearchableString() const
 	bool bFirst = true;
 	for (const FMVVMBlueprintPin& Pin : GetPins())
 	{
+		if (Pin.IsSplit())
+		{
+			// The sub-pins carry the values of a split struct pin.
+			continue;
+		}
+
 		if (!bFirst)
 		{
 			Builder << TEXT(", ");

@@ -113,6 +113,12 @@ void FConversionPathCustomization::AddRowForProperty(IDetailChildrenBuilder& Chi
 		const TArrayView<const FMVVMBlueprintPin>& Pins = ConversionFunction->GetPins();
 		for (const FMVVMBlueprintPin& Pin : Pins)
 		{
+			if (Pin.IsSplit())
+			{
+				// The sub-pins carry the values of a split struct pin and have their own rows.
+				continue;
+			}
+
 			const FText& ArgumentName = FText::FromString(Pin.GetId().ToString());
 			ChildBuilder.AddCustomRow(ArgumentName)
 				.NameContent()
