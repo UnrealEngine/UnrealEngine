@@ -13268,7 +13268,15 @@ float DrawMapWarnings(UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanv
 			}
 
 			Canvas->DrawItem(SmallTextItem, FVector2D(MessageX, MessageY));
-			MessageY += FontSizeY;
+
+			// A message may hold line breaks, so advance by its line count to keep the next message clear of it.
+			int32 LineCount = 1;
+			for (const TCHAR Char : SmallTextItem.Text.ToString())
+			{
+				LineCount += Char == TEXT('\n') ? 1 : 0;
+			}
+
+			MessageY += FontSizeY * LineCount;
 		}
 	}
 

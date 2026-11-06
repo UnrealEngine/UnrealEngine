@@ -252,6 +252,10 @@ protected:
 	/** Carried over from the last gather; makes the periodic timer ask for another one. */
 	uint32 bTileStateGridHeightsPending : 1;
 	FTimerHandle TimerHandle;
+#if !UE_BUILD_SHIPPING
+	/** Holds the dirty-navigation message from the last timer tick on which the labels could show; a different text asks for a regather. */
+	FString LastDirtyNavigationMessage;
+#endif // !UE_BUILD_SHIPPING
 	// Timer manager the periodic timer was set on in OnRegister; cleared from the same one in OnUnregister
 	// (provider availability can differ between the two, e.g. during editor shutdown).
 	class FTimerManager* RegisteredTimerManager = nullptr;

@@ -1559,6 +1559,10 @@ public:
 
 #if !UE_BUILD_SHIPPING
 	NAVIGATIONSYSTEM_API void GetOnScreenMessages(TMultiMap<FCoreDelegates::EOnScreenMessageSeverity, FText>& OutMessages);
+
+	/** Returns the text telling the user why dirty navigation will not rebuild on its own. Returns an empty text when
+	 *  navigation is clean, when it will rebuild on its own, or in a partitioned world. */
+	NAVIGATIONSYSTEM_API FText GetDirtyNavigationMessage() const;
 #endif // !UE_BUILD_SHIPPING
 
 	//----------------------------------------------------------------------//

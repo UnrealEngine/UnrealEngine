@@ -6571,22 +6571,47 @@ void UNavigationSystemV1::VerifyNavigationRenderingComponents(const bool bShow)
 #if !UE_BUILD_SHIPPING
 void UNavigationSystemV1::GetOnScreenMessages(TMultiMap<FCoreDelegates::EOnScreenMessageSeverity, FText>& OutMessages)
 {
-	// check navmesh
+	const FText Message = GetDirtyNavigationMessage();
+	if (!Message.IsEmpty())
+	{
+		OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Error, Message);
+	}
+}
+
+FText UNavigationSystemV1::GetDirtyNavigationMessage() const
+{
 #if WITH_EDITOR
 	const bool bIsNavigationAutoUpdateEnabled = GetIsAutoUpdateEnabled();
 #else
 	const bool bIsNavigationAutoUpdateEnabled = true;
 #endif
 
-	// Don't display "navmesh needs to be rebuilt" on-screen editor message in partitioned world. 
-	// It's not meaningful since loading and unloading parts of the world triggers it.
-	if (!UWorld::IsPartitionedWorld(GetWorld())
-		&& IsNavigationDirty()
-		&& ((FNavigationSystem::IsEditorRunMode(OperationMode) && !bIsNavigationAutoUpdateEnabled) || !SupportsNavigationGeneration() || !CanRebuildDirtyNavigation()))
+	// A partitioned world gets no message because loading and unloading cells dirties navigation.
+	if (UWorld::IsPartitionedWorld(GetWorld()) || !IsNavigationDirty())
 	{
-		OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Error
-			, LOCTEXT("NAVMESHERROR", "NAVMESH NEEDS TO BE REBUILT"));
+		return FText::GetEmpty();
 	}
+
+	// Reports the first matching cause. The last two texts give the same remedy, so their order does not change what the user does.
+	if (FNavigationSystem::IsEditorRunMode(OperationMode) && !bIsNavigationAutoUpdateEnabled)
+	{
+		return LOCTEXT("NavigationAutoUpdateOff"
+			, "Navigation is out of date and auto-update is off.\nBuild Paths or turn on Update Navigation Automatically in Editor Preferences.");
+	}
+
+	if (!SupportsNavigationGeneration())
+	{
+		return LOCTEXT("NavigationGenerationUnsupported"
+			, "Navigation is out of date and cannot rebuild at runtime.\nBuild Paths in the editor or set Runtime Generation to Dynamic.");
+	}
+
+	if (!CanRebuildDirtyNavigation())
+	{
+		return LOCTEXT("NavigationCannotRebuildAtRuntime"
+			, "Navigation data with Runtime Generation set to Static needs a build.\nBuild Paths in the editor or set it to Dynamic.");
+	}
+
+	return FText::GetEmpty();
 }
 #endif // !UE_BUILD_SHIPPING
 

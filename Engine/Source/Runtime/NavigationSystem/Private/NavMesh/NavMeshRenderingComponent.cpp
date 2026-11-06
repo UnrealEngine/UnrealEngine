@@ -1259,10 +1259,21 @@ void FNavMeshSceneProxyData::GatherData(const ARecastNavMesh* NavMesh, int32 InN
 			const TCHAR* WorldPartitionedPrefix = NavMesh->bIsWorldPartitioned ? TEXT("WP ") : TEXT("");
 			const TCHAR* AdaptiveSuffix = (WorldConfig && WorldConfig->bEnableAdaptiveNavigation) ? TEXT(", Adaptive") : TEXT("");
 			
-			if (NavMesh->NeedsRebuild())
+			const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(NavMesh->GetWorld());
+
+#if !UE_BUILD_SHIPPING
+			// Repeats the on-screen "navigation is out of date" message here, for a viewport that does not draw the stats HUD.
+			if (NavSys)
 			{
-				DebugLabels.Add(FDebugText(FString::Printf(TEXT("%s"), TEXT("*** NAVMESH NEEDS TO BE REBUILT ***"))));	
+				TArray<FString> MessageLines;
+				NavSys->GetDirtyNavigationMessage().ToString().ParseIntoArrayLines(MessageLines);
+				for (const FString& MessageLine : MessageLines)
+				{
+					DebugLabels.Add(FDebugText(FString::Printf(TEXT("*** %s ***"), *MessageLine)));
+				}
 			}
+#endif // !UE_BUILD_SHIPPING
+
 			DebugLabels.Add(FDebugText(FString::Printf(TEXT("%s (%s%s%s)")
 				, *NavMesh->GetName(), WorldPartitionedPrefix, *GenerationMode, AdaptiveSuffix)));
 			DebugLabels.Add(FDebugText(FString::Printf(TEXT("AgentRadius %0.1f, AgentHeight %0.1f"), NavMesh->AgentRadius, NavMesh->AgentHeight)));
@@ -1293,7 +1304,7 @@ void FNavMeshSceneProxyData::GatherData(const ARecastNavMesh* NavMesh, int32 InN
 			}	
 			
 			// Navigation system
-			if (const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(NavMesh->GetWorld()))
+			if (NavSys)
 			{
 				DebugLabels.Add(FDebugText(FString::Printf(TEXT("NavData count: %i"), NavSys->NavDataSet.Num())));
 				DebugLabels.Add(FDebugText(FString::Printf(TEXT("MainNavData: %s"), NavSys->MainNavData ? *NavSys->MainNavData->GetName() : TEXT("none"))));
@@ -2582,16 +2593,44 @@ void UNavMeshRenderingComponent::TimerFunction()
 
 	const bool bShowNavigation = bForceUpdate || IsNavigationShowFlagSet(World);
 
+#if !UE_BUILD_SHIPPING
+	// Flags the labels for a regather when the dirty-navigation text changes: they repeat UNavigationSystemV1::GetDirtyNavigationMessage,
+	// and no tile landing follows that change. Comparing only while the labels can show catches a change made while they could not.
+	bool bDirtyNavigationMessageChanged = false;
+	const ARecastNavMesh* NavMesh = Cast<ARecastNavMesh>(GetOwner());
+	if (bShowNavigation && NavMesh && NavMesh->bDrawOnScreenInformation)
+	{
+		const UNavigationSystemV1* NavigationSystem = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+		FString DirtyNavigationMessage = NavigationSystem ? NavigationSystem->GetDirtyNavigationMessage().ToString() : FString();
+		bDirtyNavigationMessageChanged = DirtyNavigationMessage != LastDirtyNavigationMessage;
+		LastDirtyNavigationMessage = MoveTemp(DirtyNavigationMessage);
+	}
+#else
+	const bool bDirtyNavigationMessageChanged = false;
+#endif // !UE_BUILD_SHIPPING
+
 	if (bShowNavigation != !!bCollectNavigationData && bShowNavigation == true)
 	{
 		bForceUpdate = false;
 		bCollectNavigationData = bShowNavigation;
 		MarkRenderStateDirty();
 	}
-	else if (bShowNavigation && bTileStateGridHeightsPending)
+	else if (bShowNavigation && (bTileStateGridHeightsPending || bDirtyNavigationMessageChanged))
 	{
-		// The last gather stopped at its ground-sample budget; this picks the rest up a batch at a time.
+		// Picks up the rest of the ground samples a batch at a time when the last gather stopped at its budget.
+		// Regathers the labels when the dirty-navigation text changed, since the change left them stale.
 		MarkRenderStateDirty();
+
+#if WITH_EDITOR
+		// Asks the editor viewports to redraw, since a viewport that is not realtime would otherwise show the old labels until its next redraw.
+		if (bDirtyNavigationMessageChanged)
+		{
+			if (INavigationSystemEditorProvider* Provider = GetNavigationSystemEditorProvider())
+			{
+				Provider->RedrawAllEditorViewports();
+			}
+		}
+#endif // WITH_EDITOR
 	}
 }
 
