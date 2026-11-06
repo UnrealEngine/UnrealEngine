@@ -26,6 +26,7 @@
 
 
 #if WITH_EDITOR
+#include "Cooker/CookEvents.h"
 #include "Engine/Blueprint.h"
 #endif
 
@@ -438,6 +439,28 @@ bool UWidgetBlueprintGeneratedClass::NeedsLoadForServer() const
 	const UUserInterfaceSettings* UISettings = GetDefault<UUserInterfaceSettings>();
 	return UISettings->bLoadWidgetsOnDedicatedServer;
 }
+
+#if WITH_EDITOR
+void UWidgetBlueprintGeneratedClass::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	using namespace UE::Cook;
+	if (CookEvent == ECookEvent::NeedsCook)
+	{
+		// We decide without consulting subclasses that NeedsLoadForServer does not need instance data, but a subclass
+		// can still change the class-wide answer of NeedsLoadForServer. If there is a subclass that changes
+		// NeedsLoadForServer to require instance data, that subclass will need to override OnCookEvent as well and
+		// call SetNeedsCookOnServer(ENeedsCook::NeedsInstanceData).
+		// Note that by the cooker's contract for the NeedsCook event, the this pointer of this function is the
+		// CDO of UWidgetBPGC (or of a native subclass of it).
+		if (CookContext.GetNeedsCookOnServer() == ENeedsCook::Unspecified)
+		{
+			const bool bClassNeedsLoadForServer = this->NeedsLoadForServer();
+			CookContext.SetNeedsCookOnServer(bClassNeedsLoadForServer ? ENeedsCook::Yes : ENeedsCook::No);
+		}
+	}
+	Super::OnCookEvent(CookEvent, CookContext);
+}
+#endif
 
 void UWidgetBlueprintGeneratedClass::SetWidgetTreeArchetype(UWidgetTree* InWidgetTree)
 {

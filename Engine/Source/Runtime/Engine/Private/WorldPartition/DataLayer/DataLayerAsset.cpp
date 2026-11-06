@@ -6,6 +6,9 @@
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
 #include "GameFramework/Actor.h"
 #include "Engine/Level.h"
+#if WITH_EDITOR
+#include "Cooker/CookEvents.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataLayerAsset)
 
@@ -34,6 +37,18 @@ bool UDataLayerAsset::IsEditorOnly() const
 }
 
 #if WITH_EDITOR
+void UDataLayerAsset::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	using namespace UE::Cook;
+	// IsEditorOnly reads DataLayerType and the outer.
+	if (CookEvent == ECookEvent::NeedsCook && !CookContext.GetTargetObject()
+		&& CookContext.GetNeedsCookInGame() == ENeedsCook::Unspecified)
+	{
+		CookContext.SetNeedsCookInGame(ENeedsCook::NeedsInstanceData);
+	}
+	Super::OnCookEvent(CookEvent, CookContext);
+}
+
 bool UDataLayerAsset::CanBeReferencedByActor(const TSoftObjectPtr<UDataLayerAsset>& InDataLayerAsset, AActor* InActor)
 {
 	if (UDataLayerAsset* DataLayerAsset = InDataLayerAsset.Get())

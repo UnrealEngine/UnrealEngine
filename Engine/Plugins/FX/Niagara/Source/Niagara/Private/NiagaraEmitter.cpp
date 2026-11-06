@@ -1361,32 +1361,53 @@ void UNiagaraEmitter::PreSave(FObjectPreSaveContext ObjectSaveContext)
 
 void UNiagaraEmitter::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
 {
-	Super::OnCookEvent(CookEvent, CookContext);
+	using namespace UE::Cook;
 
-	if (CookEvent != UE::Cook::ECookEvent::PlatformCookDependencies || !CookContext.IsCooking())
+	switch (CookEvent)
 	{
-		return;
-	}
-
-	// The emitter graph is synchronized with its subscribed parameter definitions on load, which makes them compile
-	// inputs. Parameter collections are declared by the emitter's scripts.
-	AddParameterDefinitionsCookDependencies(CookContext, *this, ParameterDefinitionsSubscriptions);
-
-	// The compile's collection cache does not record its asset registry query; declare what the scripts can resolve.
-	TArray<FName> CollectionVariableNames;
-	TArray<UNiagaraScript*> Scripts;
-	ForEachVersionData([&Scripts](const FVersionedNiagaraEmitterData& EmitterData)
+	case ECookEvent::NeedsCook:
+		if (CookContext.GetNeedsCook() == ENeedsCook::Unspecified && !CookContext.GetTargetObject())
 		{
-			EmitterData.GetScripts(Scripts, /*bCompilableOnly*/ false, /*bEnabledOnly*/ false);
-		});
-	for (const UNiagaraScript* Script : Scripts)
-	{
-		if (Script)
-		{
-			UE::Niagara::AppendParameterCollectionVariableNames(Script->GetVMExecutableData().Parameters, CollectionVariableNames);
+			// IsEditorOnly and NeedsLoadForTargetPlatform read the emitter handles of the owning system.
+			CookContext.SetNeedsCook(ENeedsCook::NeedsInstanceData);
+			return;
 		}
+		Super::OnCookEvent(CookEvent, CookContext);
+		break;
+
+	case ECookEvent::PlatformCookDependencies:
+	{
+		Super::OnCookEvent(CookEvent, CookContext);
+		if (!CookContext.IsCooking())
+		{
+			return;
+		}
+		// The emitter graph is synchronized with its subscribed parameter definitions on load, which makes them compile
+		// inputs. Parameter collections are declared by the emitter's scripts.
+		AddParameterDefinitionsCookDependencies(CookContext, *this, ParameterDefinitionsSubscriptions);
+
+		// The compile's collection cache does not record its asset registry query; declare what the scripts can resolve.
+		TArray<FName> CollectionVariableNames;
+		TArray<UNiagaraScript*> Scripts;
+		ForEachVersionData([&Scripts](const FVersionedNiagaraEmitterData& EmitterData)
+			{
+				EmitterData.GetScripts(Scripts, /*bCompilableOnly*/ false, /*bEnabledOnly*/ false);
+			});
+		for (const UNiagaraScript* Script : Scripts)
+		{
+			if (Script)
+			{
+				UE::Niagara::AppendParameterCollectionVariableNames(Script->GetVMExecutableData().Parameters, CollectionVariableNames);
+			}
+		}
+		UE::Niagara::AddParameterCollectionResolutionCookDependency(CookContext, MoveTemp(CollectionVariableNames));
+		break;
 	}
-	UE::Niagara::AddParameterCollectionResolutionCookDependency(CookContext, MoveTemp(CollectionVariableNames));
+
+	default:
+		Super::OnCookEvent(CookEvent, CookContext);
+		break;
+	}
 }
 
 

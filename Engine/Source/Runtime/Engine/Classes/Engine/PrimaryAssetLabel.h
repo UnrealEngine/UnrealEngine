@@ -8,7 +8,7 @@
 #include "PrimaryAssetLabel.generated.h"
 
 /** A seed file that is created to mark referenced assets as part of this primary asset */
-UCLASS(MinimalAPI, NeedsCookRequiresInstanceData)
+UCLASS(MinimalAPI)
 class UPrimaryAssetLabel : public UPrimaryDataAsset
 {
 	GENERATED_BODY()
@@ -56,6 +56,10 @@ public:
 	{
 		return !bIsRuntimeLabel && !IsTemplate();
 	}
+
+#if WITH_EDITOR
+	ENGINE_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
+#endif
 
 #if WITH_EDITORONLY_DATA
 	/** This scans the class for AssetBundles metadata on asset properties and initializes the AssetBundleData with InitializeAssetBundlesFromMetadata */

@@ -25,7 +25,7 @@ enum class EDataLayerLoadFilter : uint8
 	ServerOnly
 };
 
-UCLASS(BlueprintType, editinlinenew, NeedsCookRequiresInstanceData, MinimalAPI)
+UCLASS(BlueprintType, editinlinenew, MinimalAPI)
 class UDataLayerAsset : public UDataAsset
 {
 	GENERATED_UCLASS_BODY()
@@ -56,6 +56,9 @@ public:
 	ENGINE_API bool IsPrivate() const;
 
 	ENGINE_API virtual bool IsEditorOnly() const override;
+#if WITH_EDITOR
+	ENGINE_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
+#endif
 
 	UFUNCTION(Category = "Data Layer", BlueprintCallable)
 	virtual EDataLayerType GetType() const { return DataLayerType; }

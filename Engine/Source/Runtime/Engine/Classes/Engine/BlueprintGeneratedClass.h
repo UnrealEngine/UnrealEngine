@@ -425,7 +425,7 @@ struct FBPComponentClassOverride
 	}
 };
 
-UCLASS(NeedsDeferredDependencyLoading, NeedsCookRequiresInstanceData, MinimalAPI)
+UCLASS(NeedsDeferredDependencyLoading, MinimalAPI)
 class UBlueprintGeneratedClass : public UClass, public IBlueprintPropertyGuidProvider
 {
 	GENERATED_UCLASS_BODY()
@@ -610,6 +610,7 @@ public:
 	ENGINE_API virtual bool NeedsLoadForEditorGame() const override;
 	ENGINE_API virtual bool CanBeClusterRoot() const override;
 #if WITH_EDITOR
+	ENGINE_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
 	ENGINE_API virtual UClass* RegenerateClass(UClass* ClassToRegenerate, UObject* PreviousCDO) override;
 	ENGINE_API virtual void PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext) override;
 	ENGINE_API virtual void PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext) override;

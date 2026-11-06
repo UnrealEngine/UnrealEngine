@@ -16,6 +16,7 @@
 #endif
 
 #if WITH_EDITOR
+#include "Cooker/CookEvents.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
 #include "UObject/UnrealType.h"
@@ -173,6 +174,22 @@ bool UVerseFunction::HasScriptInCook(const ITargetPlatform* TargetPlatform) cons
 	return NeedsLoadForTargetPlatform(TargetPlatform)
 		&& !(EnumHasAnyFlags(VerseFunctionFlags, EVerseFunctionFlags::CannotRunOnClient)
 			 && IsStrippedClientCook(TargetPlatform, GStripServerOnlyBytecodeFromClientCooks));
+}
+
+void UVerseFunction::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	using namespace UE::Cook;
+	if (CookEvent == ECookEvent::NeedsCook)
+	{
+		// NeedsLoadForTargetPlatform depends on the function's name if the platform strips $InitCDO.
+		if (CookContext.GetNeedsCook() == ENeedsCook::Unspecified && !CookContext.GetTargetObject()
+			&& IsStrippedClientCook(CookContext.GetTargetPlatform(), GStripInitCDOFromClientCooks))
+		{
+			CookContext.SetNeedsCook(ENeedsCook::NeedsInstanceData);
+			return;
+		}
+	}
+	Super::OnCookEvent(CookEvent, CookContext);
 }
 #endif
 

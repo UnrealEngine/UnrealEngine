@@ -43,6 +43,7 @@
 
 #if WITH_EDITOR
 #include "AssetRegistry/AssetData.h"
+#include "Cooker/CookEvents.h"
 #include "CookerSettings.h"
 #include "Editor/IEditorBlueprintCompilationProvider.h"
 #include "Editor/IEditorBlueprintUtilsProvider.h"
@@ -2230,6 +2231,26 @@ bool UBlueprintGeneratedClass::CanBeClusterRoot() const
 }
 
 #if WITH_EDITOR
+void UBlueprintGeneratedClass::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	using namespace UE::Cook;
+	if (CookEvent == ECookEvent::NeedsCook && !CookContext.GetTargetObject()
+		&& CookContext.GetNeedsCook() == ENeedsCook::Unspecified)
+	{
+		// NeedsLoadForServer and NeedsLoadForClient read the superclass and class default object of the
+		// blueprintgeneratedclass, unless a subclass has already decided those values.
+		if (CookContext.GetNeedsCookOnServer() == ENeedsCook::Unspecified)
+		{
+			CookContext.SetNeedsCookOnServer(ENeedsCook::NeedsInstanceData);
+		}
+		if (CookContext.GetNeedsCookOnClient() == ENeedsCook::Unspecified)
+		{
+			CookContext.SetNeedsCookOnClient(ENeedsCook::NeedsInstanceData);
+		}
+	}
+	Super::OnCookEvent(CookEvent, CookContext);
+}
+
 UClass* UBlueprintGeneratedClass::RegenerateClass(UClass* ClassToRegenerate, UObject* PreviousCDO)
 {
 	if (HasAnyFlags(RF_BeingRegenerated))

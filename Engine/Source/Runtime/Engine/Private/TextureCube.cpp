@@ -21,6 +21,9 @@
 #include "UObject/StrongObjectPtr.h"
 #include "ImageUtils.h"
 #include "UObject/ReleaseObjectVersion.h"
+#if WITH_EDITOR
+#include "Cooker/CookEvents.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TextureCube)
 
@@ -671,22 +674,46 @@ void UTextureCube::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 	}
 }
 
+/** Returns whether the TargetPlatform loads TC_EncodedReflectionCapture textures. */
+static bool AllowsEncodedReflectionCaptures(const ITargetPlatform* TargetPlatform)
+{
+	const static FName EncodedHDR("EncodedHDR");
+	TArray<FName> Formats;
+
+	TargetPlatform->GetReflectionCaptureFormats(Formats);
+
+	return Formats.Contains(EncodedHDR);
+}
+
 bool UTextureCube::NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform) const
 {
 	// TC_EncodedReflectionCapture is no longer used and could be deleted
 	if (CompressionSettings == TC_EncodedReflectionCapture)
 	{
-		const static FName EncodedHDR("EncodedHDR");
-		TArray<FName> Formats;
-
-		TargetPlatform->GetReflectionCaptureFormats(Formats);
-
-		return Formats.Contains(EncodedHDR);
+		return AllowsEncodedReflectionCaptures(TargetPlatform);
 	}
 	return true;
 }
 
 #if WITH_EDITOR
+void UTextureCube::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	using namespace UE::Cook;
+	if (CookEvent == ECookEvent::NeedsCook)
+	{
+		// NeedsLoadForTargetPlatform return value depends on CompressionSettings if the platform does not load encoded
+		// reflection captures.
+		if (CookContext.GetNeedsCook() == ENeedsCook::Unspecified
+			&& !CookContext.GetTargetObject()
+			&& !AllowsEncodedReflectionCaptures(CookContext.GetTargetPlatform()))
+		{
+			CookContext.SetNeedsCook(ENeedsCook::NeedsInstanceData);
+			return;
+		}
+	}
+	Super::OnCookEvent(CookEvent, CookContext);
+}
+
 bool UTextureCube::IsDefaultTexture() const
 {
 	return (PrivatePlatformData && !PrivatePlatformData->IsAsyncWorkComplete()) || (GetResource() && GetResource()->IsProxy());

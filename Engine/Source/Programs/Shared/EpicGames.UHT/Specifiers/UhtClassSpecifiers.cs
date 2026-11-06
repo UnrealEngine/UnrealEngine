@@ -329,15 +329,6 @@ namespace EpicGames.UHT.Parsers
 		}
 
 		[UhtSpecifier(Extends = UhtTableNames.Class, ValueType = UhtSpecifierValueType.None)]
-		private static void NeedsCookRequiresInstanceDataSpecifier(UhtSpecifierContext specifierContext)
-		{
-			// One or more of the class' NeedsCook predicates (IsEditorOnly, NeedsLoadForClient, NeedsLoadForServer,
-			// NeedsLoadForTargetPlatform) reads per-instance data, so the cook can not answer them from the class default object.
-			UhtClass classObj = (UhtClass)specifierContext.Type;
-			classObj.MetaData.Add(UhtNames.NeedsCookRequiresInstanceData, "true");
-		}
-
-		[UhtSpecifier(Extends = UhtTableNames.Class, ValueType = UhtSpecifierValueType.None)]
 		private static void NeedsDeferredDependencyLoadingSpecifier(UhtSpecifierContext specifierContext)
 		{
 			UhtClass classObj = (UhtClass)specifierContext.Type;

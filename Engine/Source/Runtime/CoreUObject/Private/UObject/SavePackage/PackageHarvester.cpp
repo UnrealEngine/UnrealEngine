@@ -1245,8 +1245,8 @@ void FPackageHarvester::HarvestSoftObjectPathForCook(const FSoftObjectPath& Valu
 	// 
 	// We only partially support detection of objects that are not needed for cook on the target platform, because we
 	// require that we can calculate NeedsCookForTargetPlatform et al per object class rather than per object, so that
-	// we do not have to load the object. And classes can opt out of that requirement, by declaring
-	// UCLASS(NeedsCookRequiresInstanceData).
+	// we do not have to load the object. And classes can opt out of that requirement, by reporting
+	// ENeedsCook::NeedsInstanceData from ECookEvent::NeedsCook when no target object is provided.
 	// 
 	// For the classes that opt out, we conservatively keep the path non-nulled and added to the cook.
 	// 
@@ -1326,8 +1326,9 @@ void FPackageHarvester::HarvestSoftObjectPathForCook(const FSoftObjectPath& Valu
 
 			if (!bIncludeInRealm)
 			{
-				UE_LOGF(LogSavePackage, Display, "ReferencesOfUncooked: Package %ls is removing its reference to %ls.",
-					*SaveContext.GetPackage()->GetName(), *Value.ToString());
+				UE_LOGF(LogSavePackage, Display, "ReferencesOfUncooked: Package %ls is removing its reference to %ls'%ls'.",
+					*SaveContext.GetPackage()->GetName(), *TargetStatus->ClosestNativeClassOfTarget->GetPathName(),
+					*Value.ToString());
 			}
 		}
 		TargetStatus->bCookInclusionDataIsSet = true;

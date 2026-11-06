@@ -72,6 +72,7 @@
 #endif
 
 #if WITH_EDITOR
+#include "Cooker/CookEvents.h"
 #include "Features/IModularFeatures.h"
 #include "FoliageHelper.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
@@ -712,6 +713,22 @@ bool AActor::NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform) c
 	}
 
 	return true;
+}
+
+void AActor::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	using namespace UE::Cook;
+	if (CookEvent == ECookEvent::NeedsCook)
+	{
+		if (!CookContext.GetTargetObject() && CookContext.GetNeedsCook() == ENeedsCook::Unspecified)
+		{
+			// IsEditorOnly reads bIsEditorOnlyActor, NeedsLoadForTargetPlatform reads detail mode,
+			// and subclasses might have other functions that need instance data.
+			CookContext.SetNeedsCook(ENeedsCook::NeedsInstanceData);
+			return;
+		}
+	}
+	Super::OnCookEvent(CookEvent, CookContext);
 }
 
 void AActor::SetBrowseToAssetOverride(const FString& PackageName)

@@ -159,7 +159,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FActorComponentGlobalDestroyPhysicsSignature
  * @see USceneComponent
  * @see UPrimitiveComponent
  */
-UCLASS(DefaultToInstanced, BlueprintType, abstract, NeedsCookRequiresInstanceData,
+UCLASS(DefaultToInstanced, BlueprintType, abstract,
 	meta=(ShortTooltip="An ActorComponent is a reusable component that can be added to any actor."), config=Engine, MinimalAPI)
 class UActorComponent : public UObject, public IInterface_AssetUserData, public IAsyncPhysicsStateProcessor
 {
@@ -1271,6 +1271,7 @@ public:
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 	static ENGINE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 #if WITH_EDITOR
+	ENGINE_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
 	ENGINE_API virtual bool Modify( bool bAlwaysMarkDirty = true ) override;
 	ENGINE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 	ENGINE_API virtual void PreEditChange(FProperty* PropertyThatWillChange) override;

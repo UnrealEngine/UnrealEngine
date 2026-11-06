@@ -17,6 +17,9 @@
 #include "DataTableJSON.h"
 #include "EditorFramework/AssetImportData.h"
 #include "StructUtils/UserDefinedStruct.h"
+#if WITH_EDITOR
+#include "Cooker/CookEvents.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataTable)
 
@@ -103,6 +106,18 @@ UDataTable::UDataTable(const FObjectInitializer& ObjectInitializer)
 }
 
 #if WITH_EDITOR
+void UDataTable::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	using namespace UE::Cook;
+	// NeedsLoadForClient reads bStripFromClientBuilds.
+	if (CookEvent == ECookEvent::NeedsCook && !CookContext.GetTargetObject()
+		&& CookContext.GetNeedsCookOnClient() == ENeedsCook::Unspecified)
+	{
+		CookContext.SetNeedsCookOnClient(ENeedsCook::NeedsInstanceData);
+	}
+	Super::OnCookEvent(CookEvent, CookContext);
+}
+
 void UDataTable::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);

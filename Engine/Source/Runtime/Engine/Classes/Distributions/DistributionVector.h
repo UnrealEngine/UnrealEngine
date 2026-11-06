@@ -143,7 +143,7 @@ public:
 };
 
 
-UCLASS(abstract, customconstructor, NeedsCookRequiresInstanceData, MinimalAPI)
+UCLASS(abstract, customconstructor, MinimalAPI)
 class UDistributionVector : public UDistribution
 {
 	GENERATED_UCLASS_BODY()
@@ -221,6 +221,7 @@ public:
 	/** Begin UObject interface */
 #if	WITH_EDITOR
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	ENGINE_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
 #endif // WITH_EDITOR
 	ENGINE_API virtual bool NeedsLoadForClient() const override;
 	ENGINE_API virtual bool NeedsLoadForServer() const override;

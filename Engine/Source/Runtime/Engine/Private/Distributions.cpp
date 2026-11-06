@@ -23,6 +23,9 @@
 #include "Distributions/DistributionFloatUniformCurve.h"
 #include "Distributions/DistributionFloatConstantCurve.h"
 #include "Distributions/DistributionFloatParameterBase.h"
+#if WITH_EDITOR
+#include "Cooker/CookEvents.h"
+#endif
 
 // Moving UDistributions to PostInitProps to not be default sub-objects:
 // Small enough value to be rounded to 0.0 in the editor 
@@ -1111,10 +1114,34 @@ bool UDistributionFloat::NeedsLoadForEditorGame() const
 }
 
 #if	WITH_EDITOR
+/** ECookEvent::NeedsCook handler shared by UDistributionFloat and UDistributionVector. */
+static void SetDistributionNeedsCookWithoutInstance(UE::Cook::FCookEventContext& CookContext)
+{
+	using namespace UE::Cook;
+	// NeedsLoadForClient and NeedsLoadForServer read whether the distribution was baked.
+	if (CookContext.GetNeedsCookOnServer() == ENeedsCook::Unspecified)
+	{
+		CookContext.SetNeedsCookOnServer(ENeedsCook::NeedsInstanceData);
+	}
+	if (CookContext.GetNeedsCookOnClient() == ENeedsCook::Unspecified)
+	{
+		CookContext.SetNeedsCookOnClient(ENeedsCook::NeedsInstanceData);
+	}
+}
+
 void UDistributionFloat::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 	bIsDirty = true;
+}
+
+void UDistributionFloat::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	if (CookEvent == UE::Cook::ECookEvent::NeedsCook && !CookContext.GetTargetObject())
+	{
+		SetDistributionNeedsCookWithoutInstance(CookContext);
+	}
+	Super::OnCookEvent(CookEvent, CookContext);
 }
 #endif	// WITH_EDITOR
 
@@ -1323,6 +1350,15 @@ void UDistributionVector::PostEditChangeProperty(FPropertyChangedEvent& Property
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 	bIsDirty = true;
+}
+
+void UDistributionVector::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	if (CookEvent == UE::Cook::ECookEvent::NeedsCook && !CookContext.GetTargetObject())
+	{
+		SetDistributionNeedsCookWithoutInstance(CookContext);
+	}
+	Super::OnCookEvent(CookEvent, CookContext);
 }
 #endif // WITH_EDITOR
 

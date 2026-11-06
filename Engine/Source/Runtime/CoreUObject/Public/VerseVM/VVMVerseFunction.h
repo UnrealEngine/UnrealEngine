@@ -31,7 +31,7 @@ enum class EVerseFunctionFlags : uint32
 ENUM_CLASS_FLAGS(EVerseFunctionFlags)
 
 // A UFunction wrapper for a VerseVM callee
-UCLASS(MinimalAPI, NeedsCookRequiresInstanceData)
+UCLASS(MinimalAPI)
 class UVerseFunction : public UFunction
 {
 	GENERATED_BODY()
@@ -70,6 +70,9 @@ public:
 
 	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
 	COREUOBJECT_API virtual bool NeedsLoadForTargetPlatform(const class ITargetPlatform* TargetPlatform) const override;
+#if WITH_EDITOR
+	COREUOBJECT_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
+#endif
 
 #if WITH_EDITOR
 	// False when a cook for TargetPlatform excludes this function or drops its bytecode, so it never runs there.

@@ -936,10 +936,28 @@ void UBlueprint::ForceLoadGraph(UObject* Object)
 void UBlueprint::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
 {
 	using namespace UE::Cook;
-	Super::OnCookEvent(CookEvent, CookContext);
-
-	if (CookEvent == UE::Cook::ECookEvent::PlatformCookDependencies && CookContext.IsCooking())
+	switch (CookEvent)
 	{
+	case ECookEvent::NeedsCook:
+		if (CookContext.GetNeedsCook() == ENeedsCook::Unspecified && !CookContext.GetTargetObject())
+		{
+			// The blueprint is always excluded, but the blueprintgeneratedclass is in the same package and might or
+			// might not be excluded, and references to blueprints are often used to pull the blueprint's package into
+			// the cook. So SoftObjectPaths to Blueprint objects should not be universally stripped from cooked
+			// referencer packages.
+			CookContext.SetNeedsCook(ENeedsCook::NeedsInstanceData);
+			return;
+		}
+		Super::OnCookEvent(CookEvent, CookContext);
+		break;
+
+	case ECookEvent::PlatformCookDependencies:
+	{
+		Super::OnCookEvent(CookEvent, CookContext);
+		if (!CookContext.IsCooking())
+		{
+			return;
+		}
 		static bool bIgnoreBlueprintCookDependencies = FParse::Param(FCommandLine::Get(), TEXT("IgnoreBlueprintCookDependencies"));
 		if (bIgnoreBlueprintCookDependencies)
 		{
@@ -948,6 +966,12 @@ void UBlueprint::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEven
 
 		CookContext.AddLoadBuildDependency(
 			GEditorBlueprintCompilationProvider->RecordBlueprintCookDependencies(this));
+		break;
+	}
+
+	default:
+		Super::OnCookEvent(CookEvent, CookContext);
+		break;
 	}
 }
 #endif

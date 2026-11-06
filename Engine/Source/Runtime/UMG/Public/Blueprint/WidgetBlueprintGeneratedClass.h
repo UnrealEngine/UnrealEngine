@@ -187,6 +187,7 @@ public:
 	UMG_API virtual void PostLoad() override;
 	UMG_API virtual bool NeedsLoadForServer() const override;
 #if WITH_EDITOR
+	UMG_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
 	UMG_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	UMG_API virtual void CollectSaveOverrides(FObjectCollectSaveOverridesContext SaveContext) override;
 #endif

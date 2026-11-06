@@ -48,6 +48,7 @@
 #include "AutoRTFM.h"
 
 #if WITH_EDITOR
+#include "Cooker/CookEvents.h"
 #include "Editor/IEditorComponentUtilsProvider.h"
 #include "ObjectCacheEventSink.h"
 #include "StaticMeshCompiler.h"
@@ -1288,6 +1289,36 @@ bool UActorComponent::NeedsLoadForEditorGame() const
 {
 	return !IsEditorOnly() && Super::NeedsLoadForEditorGame();
 }
+
+#if WITH_EDITOR
+void UActorComponent::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	using namespace UE::Cook;
+	if (CookEvent == ECookEvent::NeedsCook && !CookContext.GetTargetObject())
+	{
+		// IsEditorOnly reads bIsEditorOnly, and NeedsLoadForClient and NeedsLoadForServer also read the outer.
+		if (CookContext.GetNeedsCookInGame() == ENeedsCook::Unspecified)
+		{
+			CookContext.SetNeedsCookInGame(ENeedsCook::NeedsInstanceData);
+		}
+		if (CookContext.GetNeedsCookOnServer() == ENeedsCook::Unspecified)
+		{
+			CookContext.SetNeedsCookOnServer(ENeedsCook::NeedsInstanceData);
+		}
+		if (CookContext.GetNeedsCookOnClient() == ENeedsCook::Unspecified)
+		{
+			CookContext.SetNeedsCookOnClient(ENeedsCook::NeedsInstanceData);
+		}
+		// To be conservative, unless a subclass explicitly allows it, we set the entire NeedsCook function to be
+		// NeedsInstanceData. Some classes have instance-specific NeedsLoadForTargetPlatform.
+		if (CookContext.GetNeedsCook() == ENeedsCook::Unspecified)
+		{
+			CookContext.SetNeedsCook(ENeedsCook::NeedsInstanceData);
+		}
+	}
+	Super::OnCookEvent(CookEvent, CookContext);
+}
+#endif
 
 int32 UActorComponent::GetFunctionCallspace( UFunction* Function, FFrame* Stack )
 {

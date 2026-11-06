@@ -72,7 +72,7 @@ struct FTableRowBase
 /**
  * Imported spreadsheet table.
  */
-UCLASS(MinimalAPI, BlueprintType, NeedsCookRequiresInstanceData, AutoExpandCategories = "DataTable,ImportOptions",
+UCLASS(MinimalAPI, BlueprintType, AutoExpandCategories = "DataTable,ImportOptions",
 	Meta = (LoadBehavior = "LazyOnDemand"))
 class UDataTable
 	: public UObject
@@ -137,6 +137,7 @@ public:
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	ENGINE_API virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 	ENGINE_API virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
+	ENGINE_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
 #endif // WITH_EDITOR
 
 	//~ Begin UObject Interface.

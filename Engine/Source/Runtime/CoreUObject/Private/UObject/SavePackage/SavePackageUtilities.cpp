@@ -21,6 +21,7 @@
 #include "Misc/AssetRegistryInterface.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/PackageAccessTracking.h"
 #include "Misc/PackageName.h"
 #include "Misc/PackagePath.h"
 #include "Misc/PathViews.h"
@@ -427,7 +428,12 @@ static UE::Cook::ENeedsCook ComputeNeedsCookFromCookEvent(UClass* Class, UObject
 	SaveContextData.SetTargetCapabilities(TargetCapabilities);
 	SaveContextData.Object = Object;
 	FCookEventContext CookContext(SaveContextData);
-	NativeClass->GetDefaultObject()->OnCookEvent(ECookEvent::NeedsCook, CookContext);
+	UObject* DefaultObject = nullptr;
+	{
+		UE_COOK_RESULTPROJECTION_SCOPED(UE::Cook::ResultProjection::PackageAndClass);
+		DefaultObject = NativeClass->GetDefaultObject();
+	}
+	DefaultObject->OnCookEvent(ECookEvent::NeedsCook, CookContext);
 
 	return SaveContextData.CalculateNeedsCookFromCurrentValues(bCanStripEditorOnlyImportsAndExports);
 }
@@ -438,104 +444,10 @@ UE::Cook::ENeedsCook ComputeNeedsCook_BaseCase(UClass* Class, UObject* Object,
 	bool bLogDisallowedObjects)
 {
 	using namespace UE::Cook;
-	constexpr bool bUseNewOnCookEvent = false;
-
+#if WITH_EDITOR
 	check(Class);
 	check(TargetPlatform);
 
-	if constexpr (!bUseNewOnCookEvent)
-	{
-	// Temporarily submitted with unindented body to prevent whitespace diffs.
-#if WITH_EDITOR
-	if (!Object && Class->GetBoolMetaDataHierarchical(MD_NeedsCookRequiresInstanceData))
-	{
-		return ENeedsCook::NeedsInstanceData;
-	}
-#endif
-	if (!Object)
-	{
-		Object = Class->GetDefaultObject();
-	}
-
-	// For better performance, avoid calling virtual functions on the Object that we don't need.
-	// If we do need to call them, cache them in local variables.
-	bool bNeedsLoadForClient = true;
-	bool bNeedsLoadForServer = true;
-
-	// Check Client-Only
-	if (TargetCapabilities.bClientOnly || !TargetCapabilities.bAllowsEditorObjects)
-	{
-		bNeedsLoadForClient = Object->NeedsLoadForClient();
-		if (TargetCapabilities.bClientOnly && !bNeedsLoadForClient)
-		{
-			return ENeedsCook::No;
-		}
-	}
-	// Check Server-Only
-	if (TargetCapabilities.bServerOnly || !TargetCapabilities.bAllowsEditorObjects)
-	{
-		bNeedsLoadForServer = Object->NeedsLoadForServer();
-		if (TargetCapabilities.bServerOnly && !bNeedsLoadForServer)
-		{
-			return ENeedsCook::No;
-		}
-	}
-
-	// Check EditorOnly
-	if (!TargetCapabilities.bAllowsEditorObjects)
-	{
-		if (!bNeedsLoadForClient && !bNeedsLoadForServer)
-		{
-			// If NotForClient and NotForServer, it is implicitly editor only
-			// Note that this check, unlike the explicit IsEditorOnly flag, is NOT suppressed by
-			// !bCanStripEditorOnlyImportsAndExports; we strip these types even when
-			// bCanStripEditorOnlyImportsAndExports is false.
-			return ENeedsCook::No;
-		}
-
-#if WITH_EDITORONLY_DATA
-		bool bCanStripEditorOnlyImportsAndExports = UE::SavePackageUtilities::CanStripEditorOnlyImportsAndExports();
-		// Check for explicit IsEditorOnly()
-		if (Object->IsEditorOnly() && bCanStripEditorOnlyImportsAndExports)
-		{
-			return ENeedsCook::No;
-		}
-
-		// If this is a package with PKG_EditorOnly, then it is editoronly.
-		const UPackage* Package = Cast<UPackage>(Object);
-		if (Package && Package->HasAnyPackageFlags(PKG_EditorOnly) && bCanStripEditorOnlyImportsAndExports)
-		{
-			return ENeedsCook::No;
-		}
-#endif
-	}
-
-#if WITH_ENGINE
-	// Check Platform-specific
-	if (!Object->NeedsLoadForTargetPlatform(TargetPlatform))
-	{
-		return ENeedsCook::No;
-	}
-
-	if (const UClass* DisallowedClass = FindClassDisallowedByITargetPlatform(Class, Object, TargetPlatform))
-	{
-		if (bLogDisallowedObjects)
-		{
-			UE_LOGF(LogSavePackage, Log, "Object: %ls will not cook due to disallowed class: %ls",
-				*Object->GetFName().ToString(), *DisallowedClass->GetClassPathName().ToString());
-		}
-		return ENeedsCook::No;
-	}
-#endif // WITH_ENGINE
-
-	// Do not check class, archetype, or outer; our caller will check those itself.
-
-	return ENeedsCook::Yes;
-	}
-	else
-	{
-	// Temporarily submitted with unindented body to prevent whitespace diffs.
-#if WITH_EDITOR
 	// Do not check archetype or outer; our caller will check those itself.
 
 #if WITH_ENGINE
@@ -556,7 +468,6 @@ UE::Cook::ENeedsCook ComputeNeedsCook_BaseCase(UClass* Class, UObject* Object,
 	// Cooking requires the editor.
 	return ENeedsCook::Yes;
 #endif // WITH_EDITOR
-	}
 }
 
 #if WITH_EDITOR
@@ -1669,13 +1580,6 @@ void TryFindNativeClassOfSoftPath(FSaveContext& SaveContext, const FSoftObjectPa
 }
 
 } // namespace UE::SavePackageUtilities
-
-namespace UE::Cook
-{
-
-const FName MD_NeedsCookRequiresInstanceData(TEXT("NeedsCookRequiresInstanceData"));
-
-} // namespace UE::Cook
 
 namespace UE::Cook::Private
 {

@@ -10,6 +10,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PrimaryAssetLabel)
 
 #if WITH_EDITOR
+#include "Cooker/CookEvents.h"
 #include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "CollectionManagerModule.h"
@@ -28,6 +29,20 @@ UPrimaryAssetLabel::UPrimaryAssetLabel()
 	Rules.bApplyRecursively = false;
 	Rules.Priority = 0;
 }
+
+#if WITH_EDITOR
+void UPrimaryAssetLabel::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	using namespace UE::Cook;
+	// IsEditorOnly reads bIsRuntimeLabel.
+	if (CookEvent == ECookEvent::NeedsCook && !CookContext.GetTargetObject()
+		&& CookContext.GetNeedsCookInGame() == ENeedsCook::Unspecified)
+	{
+		CookContext.SetNeedsCookInGame(ENeedsCook::NeedsInstanceData);
+	}
+	Super::OnCookEvent(CookEvent, CookContext);
+}
+#endif
 
 #if WITH_EDITORONLY_DATA
 void UPrimaryAssetLabel::UpdateAssetBundleData()

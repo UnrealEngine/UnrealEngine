@@ -10,7 +10,7 @@
 
 class FTextureResource;
 
-UCLASS(hidecategories=Object, NeedsCookRequiresInstanceData, MinimalAPI)
+UCLASS(hidecategories=Object, MinimalAPI)
 class UTextureCube : public UTexture
 {
 	GENERATED_UCLASS_BODY()
@@ -45,6 +45,9 @@ public:
 	ENGINE_API virtual FString GetDesc() override;
 	ENGINE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	ENGINE_API virtual bool NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform) const override;
+#if WITH_EDITOR
+	ENGINE_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
+#endif
 	//~ End UObject Interface.
 
 	ENGINE_API int32 GetSizeX() const;

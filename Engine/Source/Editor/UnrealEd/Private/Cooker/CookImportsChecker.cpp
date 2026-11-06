@@ -1207,11 +1207,10 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* 
 						{
 							continue;
 						}
-						// If the class claims its cook-need is uniform across instances (it does not declare
-						// UCLASS(NeedsCookRequiresInstanceData)) but the verdict actually differs between this instance
-						// and the class default object, a soft reference to an unloaded instance of it is misclassified.
-						if (!ClosestNativeClass->GetBoolMetaDataHierarchical(UE::Cook::MD_NeedsCookRequiresInstanceData)
-							&& UE::Cook::Private::DoesNeedsCookVaryForInstance(ClosestNativeClass, Object, TargetPlatform))
+						// If the class claims its cook-need is uniform across instances (it does not report
+						// ENeedsCook::NeedsInstanceData without a target object) but the verdict actually differs between
+						// this instance and the class, a soft reference to an unloaded instance of it is misclassified.
+						if (UE::Cook::Private::DoesNeedsCookVaryForInstance(ClosestNativeClass, Object, TargetPlatform))
 						{
 							NeedsCookReportedClasses.Add(ClassPath);
 							UE::FLogRecord Record;
@@ -1220,8 +1219,9 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* 
 							Record.SetTime(UE::FLogTime::Now());
 							Record.SetFormat(
 								UTF8TEXT("Class '{ClassPath}' has instance-specific NeedsCook functions (IsEditorOnly, NeedsLoadForTargetPlatform, others) ")
-								UTF8TEXT("but it does not declare the NeedsCookRequiresInstanceData class specifier. Add NeedsCookRequiresInstanceData to ")
-								UTF8TEXT("this class's UCLASS(...) specifier list. See MD_NeedsCookRequiresInstanceData in CookEvents.h. ")
+								UTF8TEXT("but it does not report that from OnCookEvent. Override OnCookEvent in this class to call ")
+								UTF8TEXT("SetNeedsCook(ENeedsCook::NeedsInstanceData) for ECookEvent::NeedsCook when GetTargetObject() is null. ")
+								UTF8TEXT("See ECookEvent::NeedsCook in CookEvents.h. ")
 								UTF8TEXT("Object that differs: {ObjectPath}"));
 							{
 								FCbWriter Writer;
