@@ -119,7 +119,7 @@ namespace EpicGames.UBA
 		/// <summary>
 		/// Queue process.
 		/// </summary>
-		uint EnqueueProcess(ProcessStartInfo info, double weight, bool canDetour, bool canExecuteRemotely, bool canCrossArchitecture, bool canCrossPlatform, int[]? dependencies, byte[]? knownInputs, uint knownInputsCount, uint cacheBucket, ulong memoryGroup, ulong predictedMemoryUsage, object userData);
+		uint EnqueueProcess(ProcessStartInfo info, double weight, bool canDetour, bool canExecuteRemotely, bool canCrossArchitecture, bool canCrossPlatform, int[]? dependencies, byte[]? knownInputs, uint knownInputsCount, uint cacheBucket, uint memoryGroup, ulong predictedMemoryUsage, object userData);
 
 		/// <summary>
 		/// Cancel all active processes and skip queued ones
@@ -140,15 +140,6 @@ namespace EpicGames.UBA
 		/// Set callback for when process has finished
 		/// </summary>
 		void SetProcessFinishedCallback(Func<IProcessFinishedInfo, ProcessFinishedResponse> processFinished);
-
-		/// <summary>
-		/// Set callback used to obtain an up-to-date predicted memory usage (in bytes) for a process just before it
-		/// is considered for running locally. Return 0 if unknown, in which case the scheduler falls back to the
-		/// predictedMemoryUsage supplied to EnqueueProcess. The argument is the UserData provided in EnqueueProcess.
-		/// Must be set before enqueuing processes, and the callback must return quickly as it is invoked on the
-		/// scheduler thread while it holds internal locks.
-		/// </summary>
-		void SetProcessPredictedMemoryCallback(Func<object, ulong> predictedMemory);
 
 		/// <summary>
 		/// Allows uba to disable remote execution if running out of processes that can execute remotely

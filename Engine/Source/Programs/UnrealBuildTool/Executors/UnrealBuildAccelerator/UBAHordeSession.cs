@@ -554,7 +554,7 @@ namespace UnrealBuildTool
 
 		async Task RunWorkerAsync(Worker self, IComputeLease lease, ILogger logger, string agentName, string desc, CancellationToken cancellationToken)
 		{
-			logger.LogDebug("Running worker task...");
+			logger.LogDebug("Running worker task..");
 			try
 			{
 				await using (_ = lease)
@@ -636,10 +636,7 @@ namespace UnrealBuildTool
 						arguments.Add("-MaxCpu=%UE_HORDE_CPU_COUNT%");
 						arguments.Add("-MulCpu=%UE_HORDE_CPU_MULTIPLIER%");
 						arguments.Add("-MaxCon=8");
-						if (_hordeConfig.HordeMaxWorkers > 0)
-						{
-							arguments.Add($"-MaxWorkers={_hordeConfig.HordeMaxWorkers}");
-						}
+						arguments.Add($"-MaxWorkers={_hordeConfig.HordeMaxWorkers}");
 						arguments.Add($"-MaxIdle={_hordeConfig.HordeMaxIdle}");
 						arguments.Add("-UseCrawler");
 						// arguments.Add("-ProxyUseLocalStorage"); // If set then agent's cas storage will be used by proxy. [honk] This is disabled because we suspect a hang in this feature

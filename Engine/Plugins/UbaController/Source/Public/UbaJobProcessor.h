@@ -10,7 +10,6 @@
 
 class FUbaControllerModule;
 class FUbaHordeAgentManager;
-class FUbaCloudHelpers;
 struct FDistributedBuildTask;
 
 class FUbaJobProcessor : public FRunnable, public TSharedFromThis<FUbaJobProcessor>
@@ -76,7 +75,6 @@ private:
 	uba::SessionServer* UbaSessionServer = nullptr;
 	uba::Scheduler* UbaScheduler = nullptr;
 	TUniquePtr<FUbaHordeAgentManager> HordeAgentManager;
-	TUniquePtr<FUbaCloudHelpers> CloudHelpers; // UE 5.9: helpers in the user's own cloud (null unless configured)
 
 	uint32 KnownInputsCount = 0;
 	TArray<uba::tchar> KnownInputsBuffer;

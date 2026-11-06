@@ -67,14 +67,9 @@ FUbaHordeAgentManager::~FUbaHordeAgentManager()
 
 void FUbaHordeAgentManager::SetTargetCoreCount(uint32 Count)
 {
-	if (!bAskForAgents)
-	{
-		return;
-	}
-	const FUbaHordeConfig& Config = FUbaHordeConfig::Get();
-	TargetCoreCount = FMath::Min((uint32)Config.HordeMaxCores, Count);
+	TargetCoreCount = FMath::Min((uint32)FUbaHordeConfig::Get().HordeMaxCores, Count);
 
-	while (EstimatedCoreCount < TargetCoreCount && GetAgentCount() < Config.HordeMaxWorkers)
+	while (EstimatedCoreCount < TargetCoreCount)
 	{
 		if (!bAskForAgents)
 		{
@@ -594,6 +589,7 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 		UbaAgentArgs.AddRaw("-MaxCpu=%UE_HORDE_CPU_COUNT%");
 		UbaAgentArgs.AddRaw("-MulCpu=%UE_HORDE_CPU_MULTIPLIER%");
 		UbaAgentArgs.AddRaw("-MaxCon=8");
+		UbaAgentArgs.Add(FAnsiString::Printf("-MaxWorkers=%d", Config.HordeMaxWorkers));
 
 		UbaAgentArgs.Finalize();
 
