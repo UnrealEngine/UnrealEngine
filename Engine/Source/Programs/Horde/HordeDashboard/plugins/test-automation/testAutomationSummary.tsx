@@ -12,7 +12,8 @@ import { getHordeStyling } from "horde/styles/Styles";
 import { projectStore } from 'horde/backend/ProjectStore';
 import { SessionStatusBar, SessionValues, StatusBar, StatusBarStack, MultiOptionChooser, getTestSessionStatusColor, getStatusColors, statusTexts, SameNameMetaMask, StreamSelector, styles, TestViewType, testViewIcons, PhaseViewLink } from "./testAutomationCommon";
 import { getSessionHref, handleLinkClick } from "./testAutomationLinks";
-import { firstFailurePhase, sortKnownOnlyLast, type FailureLink } from "./failureChips";
+import { firstFailurePhase, sortFailingChips, type FailureLink } from "./failureChips";
+import { isFromToday, outcomeRank, worstSession } from "./resultFreshness";
 import { TestHistoryGraph } from "./testHistoryGraph";
 import { StoreKey, userStorage } from "./testAutomationUserStorage";
 import { issueStyles } from "./testAutomationIssueContext";
@@ -348,6 +349,8 @@ const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Test
         const time = (handler.commitIdDates.get(session.commitId) ?? session.start)?.getTime();
         return time > 0 ? time : undefined;
     };
+    const todaySessions = sessions.filter(([, s]) => isFromToday(getCommitTime(s))).map(([, s]) => s);
+    const bFromToday = todaySessions.length > 0;
     const latestTime = sessions.filter(([, s]) => s.commitOrder === latestCommit.order).map(([, s]) => getCommitTime(s)).find(t => !!t);
 
     // prefer the Platform value as row label when unique among all the test's metadata
@@ -419,7 +422,7 @@ const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Test
                                 </Stack>
                                 <Stack horizontal style={{ width: 50, paddingLeft: 3 }} verticalFill verticalAlign="center" tokens={{ childrenGap: 4 }}>
                                     <Text variant="xSmall" style={{ fontWeight: fontWeight }}>{session.commitId}</Text>
-                                    {session.commitId === latestCommit.id && <FontIcon style={{ fontSize: 11, color: color }} iconName="FlameSolid" title="Latest commit" />}
+                                    {isFromToday(time) && <FontIcon style={{ fontSize: 11, color: color }} iconName="FlameSolid" title="Results from today" />}
                                     {bShowWarning && <FontIcon style={{ fontSize: 11, color: outOfSyncColor }} iconName="Warning" title={`${daysBehind}d behind latest commit ${latestCommit.id}`} />}
                                 </Stack>
                                 <Stack style={{ width: 60 }} horizontalAlign="end">
@@ -466,15 +469,16 @@ const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Test
             <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 600, color: count > 0 ? (dashboard.darktheme ? "#ffffffe0" : "#ffffff") : undefined, opacity: count > 0 ? 1 : 0.5 }}>{count}</Text>
         </Stack>;
 
-    // chips link to the first new failure, known-only chips sink
+    // chips link to the first new failure
     const unacknowledgedSet = new Set<string>(unacknowledgedFingerprints);
-    const sortedFailingMetas = sortKnownOnlyLast(
-        failingMetas.map(m => ({ ...m, link: firstFailurePhase(m.session.errorFingerprints, unacknowledgedSet, m.session.phasesFailedCount + m.session.phasesUnspecifiedCount) })),
-        m => m.link.knownOnly);
+    const mappedFailingMetas = failingMetas.map(m => ({
+        ...m,
+        link: firstFailurePhase(m.session.errorFingerprints, unacknowledgedSet, m.session.phasesFailedCount + m.session.phasesUnspecifiedCount)
+    }));
 
     // prefer the Platform value as chip label when unique among failing metadata
     const platformCounts = new Map<string, number>();
-    sortedFailingMetas.forEach(m => {
+    mappedFailingMetas.forEach(m => {
         const platform = m.meta.getValue("Platform");
         if (platform) platformCounts.set(platform, (platformCounts.get(platform) ?? 0) + 1);
     });
@@ -482,6 +486,14 @@ const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Test
         const platform = m.meta.getValue("Platform");
         return platform && platformCounts.get(platform) === 1 ? platform : m.name;
     };
+
+    // new failures first, then newest results, worst outcome, label
+    const sortedFailingMetas = sortFailingChips(mappedFailingMetas, {
+        knownOnly: m => m.link.knownOnly,
+        time: m => getCommitTime(m.session),
+        outcomeRank: m => outcomeRank(m.session.outcome),
+        label: m => getChipLabel(m)
+    });
 
     const failingChips = sortedFailingMetas.slice(0, MAX_FAILING_CHIPS);
     const failingOverflow = sortedFailingMetas.slice(MAX_FAILING_CHIPS);
@@ -517,7 +529,8 @@ const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Test
                     <Stack className="horde-no-darktheme" style={{ paddingTop: 1, paddingRight: 4 }}>
                         <FontIcon style={{ fontSize: 13 }} iconName={expanded ? "ChevronDown" : "ChevronRight"} />
                     </Stack>
-                    <Text style={{ maxWidth: 270, fontWeight: 600, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }} title={`${test.name} - ${commonMetaString}`}>{test.name}{maskMetaString && <span style={{ fontSize: 11 }}> - {maskMetaString}</span>}</Text>
+                    <Text style={{ maxWidth: bFromToday ? 252 : 270, fontWeight: 600, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }} title={`${test.name} - ${commonMetaString}`}>{test.name}{maskMetaString && <span style={{ fontSize: 11 }}> - {maskMetaString}</span>}</Text>
+                    {bFromToday && <FontIcon style={{ fontSize: 11, flexShrink: 0, marginLeft: 'auto', color: getTestSessionStatusColor(worstSession(todaySessions)!) }} iconName="FlameSolid" title="Results from today" />}
                 </Stack>
 
                 <Stack style={{ width: SUMMARY_BAR_WIDTH }}>

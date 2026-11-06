@@ -28,6 +28,22 @@ export function firstFailurePhase(
     return { phaseKey, knownOnly: hasEntry && !hasNew && phaseKeys.size >= failingPhaseCount, target, newCount };
 }
 
-export function sortKnownOnlyLast<T>(items: readonly T[], knownOnly: (item: T) => boolean): T[] {
-    return [...items].sort((a, b) => Number(knownOnly(a)) - Number(knownOnly(b)));
+export function sortFailingChips<T>(items: readonly T[], keys: {
+    knownOnly: (item: T) => boolean,
+    time: (item: T) => number | undefined,
+    outcomeRank: (item: T) => number,
+    label: (item: T) => string
+}): T[] {
+    return [...items].sort((a, b) => {
+        const known = Number(keys.knownOnly(a)) - Number(keys.knownOnly(b));
+        if (known) return known;
+        const ta = keys.time(a);
+        const tb = keys.time(b);
+        if (ta !== tb) {
+            if (ta === undefined) return 1;
+            if (tb === undefined) return -1;
+            return tb - ta;
+        }
+        return keys.outcomeRank(b) - keys.outcomeRank(a) || keys.label(a).localeCompare(keys.label(b), undefined, { sensitivity: 'base' });
+    });
 }
