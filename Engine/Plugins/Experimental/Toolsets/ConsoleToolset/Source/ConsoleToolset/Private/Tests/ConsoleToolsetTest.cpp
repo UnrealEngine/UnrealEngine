@@ -380,8 +380,53 @@ void FConsoleToolsetSpec::Define()
 		FCVarTestFixture<FString> Fixture(TEXT(""));
 		const FString Values[] = {
 			TEXT("copy"),
-			TEXT("happy_py"),
 			TEXT("py2"),
+		};
+		for (const FString& Value : Values)
+		{
+			UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+			Handler.CaptureErrorsIn([&Fixture, &Value]
+			{
+				UConsoleToolset::RunConsoleCommand(FString::Printf(TEXT("%s %s"), *Fixture.CVarName, *Value));
+			});
+			TestTrue(*FString::Printf(TEXT("No script error: %s"), *Value), Handler.GetException().IsEmpty());
+			TestEqual(*FString::Printf(TEXT("Value set: %s"), *Value), Fixture.CVar->AsVariable()->GetString(), Value);
+		}
+	});
+
+	It(TEXT("RunConsoleCommand refuses EXEC, in any command of the line"), [this]()
+	{
+		FCVarTestFixture<int> Fixture(1);
+		const FString SetCVar = FString::Printf(TEXT("%s 7"), *Fixture.CVarName);
+		const FString Commands[] = {
+			TEXT("exec script.txt"),
+			TEXT("EXEC script.txt"),
+			TEXT("  exec script.txt"),
+			TEXT("exec"),
+			SetCVar + TEXT(" | exec script.txt"),
+			SetCVar + TEXT("\nexec script.txt"),
+			TEXT("defer exec script.txt"),
+			TEXT("redirecttofile out.txt exec script.txt"),
+		};
+		for (const FString& Command : Commands)
+		{
+			UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+			Handler.CaptureErrorsIn([&Command]
+			{
+				UConsoleToolset::RunConsoleCommand(Command);
+			});
+			TestTrue(*FString::Printf(TEXT("Refused: %s"), *Command), Handler.GetException().Contains(TEXT("EXEC isn't supported")));
+		}
+		// A refused line runs none of its commands.
+		TestEqual("Value", Fixture.CVar->AsVariable()->GetInt(), 1);
+	});
+
+	It(TEXT("RunConsoleCommand doesn't refuse a command that only contains exec as part of another word"), [this]()
+	{
+		FCVarTestFixture<FString> Fixture(TEXT(""));
+		const FString Values[] = {
+			TEXT("executor"),
+			TEXT("exec2"),
 		};
 		for (const FString& Value : Values)
 		{
