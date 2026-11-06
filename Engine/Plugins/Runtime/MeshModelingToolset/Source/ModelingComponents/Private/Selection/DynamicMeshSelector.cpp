@@ -622,7 +622,9 @@ void FBaseDynamicMeshSelector::UpdateSelectionViaLoop(
 
 	if (bFoundLoop)
 	{
-		ResultOut.bSelectionModified = SelectionEditor.Select(LoopSelection.Selection, ResultOut.SelectionDelta);
+		// Not FGeometrySelectionEditor::Select, which with topology ID filtering scans the selection for every ID
+		ResultOut.bSelectionModified = UpdateSelectionWithNewElements(
+			&SelectionEditor, EGeometrySelectionChangeType::Add, LoopSelection.Selection.Array(), &ResultOut.SelectionDelta);
 		ResultOut.bSelectionMissed = false;
 	}
 }
