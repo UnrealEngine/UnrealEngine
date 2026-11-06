@@ -78,8 +78,8 @@ WEBGPURHI_API int32 WebGPUPendingComputePipelines();
 WEBGPURHI_API int32 WebGPUWantedRenderPipelines();
 /** Draws skipped so far because their pipeline was still compiling (the game counts those after the cover's lift) */
 WEBGPURHI_API int32 WebGPUDrawsSkippedPending();
-/** The RHI's blocking waits since the last summary (counts and ms by kind: andwait, gpuidle, bufferlock, staginglock,
- *  readsurface, inflight; executor busy and yield time), as the viewport's "end drawing viewport" lines print them; taking it
+/** The RHI's blocking waits since the last summary (a count and ms for each EWebGPUWait kind, then the executor, lag and
+ *  drain fields, as FWebGPUWaitStats::TakeSummary prints them), as the viewport's "end drawing viewport" lines print them; taking it
  *  resets them. For the game's start-up diagnostics (the cold gap before the loading movie finishes) */
 #define WEBGPU_HAS_WAIT_SUMMARY 1
 WEBGPURHI_API FString WebGPUTakeWaitSummary();

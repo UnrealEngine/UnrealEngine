@@ -434,7 +434,8 @@ FString WebGPUTakeWaitSummary()
 FString FWebGPUWaitStats::TakeSummary()
 {
 	static const TCHAR* Names[] = { TEXT("andwait"), TEXT("gpuidle"), TEXT("bufferlock"), TEXT("staginglock"), TEXT("readsurface"), TEXT("inflight"),
-		TEXT("inflight_gpu"), TEXT("inflight_present") };
+		TEXT("inflight_gpu"), TEXT("inflight_present"), TEXT("fencewait") };
+	static_assert(UE_ARRAY_COUNT(Names) == uint8(EWebGPUWait::Num), "a name for every wait kind");
 	FString Out;
 	for (int32 Index = 0; Index < int32(EWebGPUWait::Num); ++Index)
 	{
