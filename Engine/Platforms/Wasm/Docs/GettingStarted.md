@@ -519,6 +519,12 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
   (LogNavigation warning 'Recreating dtNavMesh instance ... mismatch in number of bytes required to store serialized
   maxTiles'), after which navigation queries fail; workaround: on the RecastNavMesh, enable Fixed Tile Pool Size, set Tile
   Pool Size large enough for the level (for example 4096), then rebuild paths and save.
+- A cook with both mobile tiers (`bTargetMobileDeferredTier=True`) can store a Niagara GPU script's shader map for one
+  tier under the other tier's key in the derived data cache (DDC), in every writable layer: local, and shared or cloud if
+  the project has one. A later forward-only cook that reads such an entry stops with `EditorShaderCodeArchive for
+  (EShaderPlatform)34 is null!` after compiling Niagara systems. After a two-tier cook, clear the local DDC or cook with
+  `-ddc=Cold` before a forward-only cook, and run two-tier cooks with `-ddc=NoShared` if the project uses a shared or cloud
+  DDC. A fix is in progress.
 
 ## 10. Troubleshooting
 
