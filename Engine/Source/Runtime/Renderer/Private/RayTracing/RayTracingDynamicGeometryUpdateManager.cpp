@@ -15,6 +15,7 @@
 #include "RayTracing/RaytracingOptions.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Algo/StableSort.h"
+#include "RHIRayTracing.h"
 
 namespace UE::RayTracing::DynamicGeometry
 {
@@ -1247,7 +1248,7 @@ void FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates(FRDGBuilder& Graph
 	}
 
 	// Vertex buffers only need to be kept alive after BLAS build when the SBT references them.
-	const bool bVertexBufferRequired = GRHIGlobals.RayTracing.SupportsShaders || GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT;
+	const bool bVertexBufferRequired = UE::RHI::RayTracing::AreGeometryBuffersRequiredAfterBuild();
 
 	if (bVertexBufferRequired)
 	{

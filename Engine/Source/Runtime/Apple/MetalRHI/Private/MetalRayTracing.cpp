@@ -24,6 +24,7 @@
 #include "Shaders/Types/MetalRayShader.h"
 #include "BuiltInRayTracingShaders.h"
 #include "RayTracingValidationShaders.h"
+#include "RHIRayTracing.h"
 #include "Containers/DynamicRHIResourceArray.h"
 #include "Async/ParallelFor.h"
 #include "Apple/ScopeAutoreleasePool.h"
@@ -3033,7 +3034,7 @@ void TMetalRHICommandContext<TEnc>::RHICopyAccelerationStructures(TConstArrayVie
 		FMetalRayTracingGeometry* const Dst = ResourceCast(P.Dst);
 		FMetalRayTracingGeometry* const Src = ResourceCast(P.Src);
 
-		checkf(P.Mode == ERHIRayTracingAccelerationStructureCopyMode::Clone ? RHIIsRayTracingGeometryTopologyEquivalent(Dst->Initializer, Src->Initializer) : RHIIsRayTracingGeometryBindingEquivalent(Dst->Initializer, Src->Initializer),
+		checkf(UE::RHI::RayTracing::IsValidAccelerationStructureCopyDst(P.Mode, Dst->Initializer, Src->Initializer),
 			TEXT("RHICopyAccelerationStructures: Dst geometry '%s' must be topology-equivalent (Clone) or binding-equivalent (Compact) to Src geometry '%s'."), *Dst->Initializer.DebugName.ToString(), *Src->Initializer.DebugName.ToString());
 		checkf(Src->GetAccelerationStructure(), TEXT("RHICopyAccelerationStructures: Src geometry '%s' must be a built geometry."), *Src->Initializer.DebugName.ToString());
 		checkf(Dst->GetAccelerationStructure(), TEXT("RHICopyAccelerationStructures: Dst geometry '%s' must own an acceleration structure."), *Dst->Initializer.DebugName.ToString());

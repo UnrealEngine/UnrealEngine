@@ -10,6 +10,7 @@
 #include "Async/ParallelFor.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "RHIRayTracing.h"
 #include "ShaderParameterMacros.h"
 
 static int32 GVulkanRayTracingAllowCompaction = 1;
@@ -607,6 +608,12 @@ void FVulkanRayTracingGeometry::CompactAccelerationStructure(FVulkanCommandBuffe
 
 void FVulkanRayTracingGeometry::SetupHitGroupSystemParameters()
 {
+	// Nothing reads the parameters and the buffers may already be streamed out. Builds don't depend on them either.
+	if (!UE::RHI::RayTracing::AreGeometryBuffersRequiredAfterBuild())
+	{
+		return;
+	}
+
 	const bool bIsTriangles = (Initializer.GeometryType == RTGT_Triangles);
 
 	FVulkanBindlessDescriptorManager* BindlessDescriptorManager = Device->GetBindlessDescriptorManager();
@@ -1443,7 +1450,7 @@ void FVulkanCommandListContext::RHICopyAccelerationStructures(TConstArrayView<FR
 		FVulkanRayTracingGeometry* const Dst = ResourceCast(P.Dst);
 		FVulkanRayTracingGeometry* const Src = ResourceCast(P.Src);
 
-		checkf(P.Mode == ERHIRayTracingAccelerationStructureCopyMode::Clone ? RHIIsRayTracingGeometryTopologyEquivalent(Dst->Initializer, Src->Initializer) : RHIIsRayTracingGeometryBindingEquivalent(Dst->Initializer, Src->Initializer),
+		checkf(UE::RHI::RayTracing::IsValidAccelerationStructureCopyDst(P.Mode, Dst->Initializer, Src->Initializer),
 			TEXT("RHICopyAccelerationStructures: Dst geometry '%s' must be topology-equivalent (Clone) or binding-equivalent (Compact) to Src geometry '%s'."), *Dst->DebugName.ToString(), *Src->DebugName.ToString());
 		checkf(Src->Handle != VK_NULL_HANDLE, TEXT("RHICopyAccelerationStructures: Src geometry '%s' must be a built geometry."), *Src->DebugName.ToString());
 		checkf(Dst->Handle != VK_NULL_HANDLE, TEXT("RHICopyAccelerationStructures: Dst geometry '%s' must own an acceleration structure."), *Dst->DebugName.ToString());
@@ -2319,6 +2326,9 @@ static void SetRayTracingHitGroup(
 		{
 			const FVulkanRayTracingShader* Shader = Pipeline->GetVulkanShader(SF_RayHitGroup, HitGroupIndex);
 
+			checkf(Geometry->HitGroupSystemParameters.IsValidIndex(GeometrySegmentIndex),
+				TEXT("Hit group parameters of segment %u of geometry '%s' aren't set up (see UE::RHI::RayTracing::AreGeometryBuffersRequiredAfterBuild)."),
+				GeometrySegmentIndex, *Geometry->DebugName.ToString());
 			FVulkanHitGroupSystemParameters SystemParameters = Geometry->HitGroupSystemParameters[GeometrySegmentIndex];
 			SystemParameters.RootConstants.UserData = UserData;
 			SetSystemParametersUB(SystemParameters, ShaderTable, NumUniformBuffers, UniformBuffers, Shader);
