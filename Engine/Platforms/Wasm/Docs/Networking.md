@@ -8,6 +8,12 @@
   engine's UDP net driver, sessions and travel work unchanged against an ordinary listen or dedicated server (setup:
   [GettingStarted.md](GettingStarted.md), multiplayer). There is no TCP and no listening socket. Online subsystems, Steam
   and EOS sockets do not run.
+- **`?listen` (hosting):** a browser cannot host a listen server, so the web build drops the listen option from travel and
+  open URLs (`open <map>?listen`, `ServerTravel <map>?listen`, OpenLevel with `listen` in its options, a `?listen` start-up
+  URL) and loads the map standalone, with one `LogNet: Warning: Listen servers are not supported on Wasm: ignoring ?listen in
+  '<URL>'; loading the map standalone`. Without that the bind failed (NetDriverListenFailure) and the engine travelled to
+  `?closed`, back to the default map. `BaseWasmEngine.ini` sets `net.SupportsListenServers=0` for this (UEngine::Browse reads
+  it). Host on a native listen or dedicated server and connect to it through the relay.
 - **Voice:** libOpus ships prebuilt for wasm32 and wasm64 (`Build/ThirdParty/libOpus`, linked by
   `libOpus_Wasm.Build.cs`), so Voice (through OnlineSubsystemUtils) no longer misses `opus_*` at link. Voice chat needs an
   online subsystem, which the browser does not have (above). The Opus audio decoder is on: a wave set to
