@@ -786,7 +786,6 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 				for (const FViewInfo& View : Views)
 				{
 					PrepareRayTracingShadows(View, *Scene, RayGenShaders);
-					PrepareRayTracingAmbientOcclusion(View, RayGenShaders);
 					PrepareRayTracingGlobalIlluminationPlugin(View, RayGenShaders);
 					PrepareRayTracingTranslucency(View, RayGenShaders);
 					PrepareRayTracingVolumetricFogShadows(View, *Scene, RayGenShaders);
@@ -4383,7 +4382,6 @@ static bool AnyRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View,
 	}
 
 	return bSceneHasRayTracedShadows
-		|| ShouldRenderRayTracingAmbientOcclusion(View)
 		|| ShouldRenderRayTracingTranslucency(View)
 		|| ShouldRenderRayTracingShadows(*View.Family)
 		|| ShouldRenderPluginRayTracingGlobalIllumination(View)

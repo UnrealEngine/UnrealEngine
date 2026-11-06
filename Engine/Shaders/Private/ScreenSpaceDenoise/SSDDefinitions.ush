@@ -171,17 +171,14 @@
 	/** Reflection denoising. */
 	#define SIGNAL_PROCESSING_REFLECTIONS 2
 
-	/** Ambient occlusion denoising. */
-	#define SIGNAL_PROCESSING_AO 3
-
 	/** Diffuse indirect and ambient occlusion. */
-	#define SIGNAL_PROCESSING_DIFFUSE_INDIRECT_AND_AO 4
+	#define SIGNAL_PROCESSING_DIFFUSE_INDIRECT_AND_AO 3
 
 	/** Diffuse indirect using spherical harmonic. */
-	#define SIGNAL_PROCESSING_DIFFUSE_SPHERICAL_HARMONIC 5
+	#define SIGNAL_PROCESSING_DIFFUSE_SPHERICAL_HARMONIC 4
 
 	/** Diffuse indirect probe hierarchy. */
-	#define SIGNAL_PROCESSING_DIFFUSE_PROBE_HIERARCHY 6
+	#define SIGNAL_PROCESSING_DIFFUSE_PROBE_HIERARCHY 5
 
 
 

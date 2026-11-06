@@ -1015,9 +1015,6 @@ struct FPreviousViewInfo
 	FScreenSpaceDenoiserHistory ReflectionsHistory;
 	FScreenSpaceDenoiserHistory WaterReflectionsHistory;
 	
-	// History for the ambient occlusion
-	FScreenSpaceDenoiserHistory AmbientOcclusionHistory;
-
 	// History for GTAO
 	FGTAOTAAHistory				 GTAOHistory;
 

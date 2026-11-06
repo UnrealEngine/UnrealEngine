@@ -1053,13 +1053,7 @@ private:
 		FRDGTextureUAV* OutShadowMaskUAV,
 		FRDGTextureUAV* OutRayHitDistanceUAV,
 		FRDGTextureUAV* SubPixelRayTracingShadowMaskUAV);
-	
-	void RenderRayTracingAmbientOcclusion(
-		FRDGBuilder& GraphBuilder,
-		FViewInfo& View,
-		const FSceneTextureParameters& SceneTextures,
-		FRDGTextureRef* OutAmbientOcclusionTexture);
-	
+		
 #if RHI_RAYTRACING
 	template <int TextureImportanceSampling>
 	void RenderRayTracingRectLightInternal(
@@ -1114,7 +1108,6 @@ private:
 	
 	// #dxr_todo: UE-72565: refactor ray tracing effects to not be member functions of DeferredShadingRenderer. Register each effect at startup and just loop over them automatically
 	static void PrepareRayTracingShadows(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
-	static void PrepareRayTracingAmbientOcclusion(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
 	static void PrepareRayTracingGlobalIlluminationPlugin(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
 	static void PrepareRayTracingTranslucency(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
 	static void PrepareRayTracingVolumetricFogShadows(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders);

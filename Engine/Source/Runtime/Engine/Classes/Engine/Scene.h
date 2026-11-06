@@ -1124,17 +1124,17 @@ struct FPostProcessSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_AmbientOcclusionTemporalBlendWeight : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
-	uint32 bOverride_RayTracingAO : 1;
+	UPROPERTY()
+	uint32 bOverride_RayTracingAO_DEPRECATED : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
-	uint32 bOverride_RayTracingAOSamplesPerPixel : 1;
+	UPROPERTY()
+	uint32 bOverride_RayTracingAOSamplesPerPixel_DEPRECATED : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
-	uint32 bOverride_RayTracingAOIntensity : 1;
+	UPROPERTY()
+	uint32 bOverride_RayTracingAOIntensity_DEPRECATED : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
-	uint32 bOverride_RayTracingAORadius : 1;
+	UPROPERTY()
+	uint32 bOverride_RayTracingAORadius_DEPRECATED : 1;
 
 	UPROPERTY()
 	uint8 bOverride_LPVIntensity_DEPRECATED:1;
@@ -2285,21 +2285,17 @@ struct FPostProcessSettings
 	UPROPERTY(interp, BlueprintReadWrite, Category = "Rendering Features|Ambient Occlusion", AdvancedDisplay, meta = (ClampMin = "0.0", UIMax = "0.5", editcondition = "bOverride_AmbientOcclusionTemporalBlendWeight", DisplayName = "Temporal Blend Weight"))
 	float AmbientOcclusionTemporalBlendWeight;
 
-	/** Enables ray tracing ambient occlusion (Deprecated, requires r.RayTracing.AmbientOcclusion.Supported=1 to enable). */
-	UPROPERTY(interp, EditAnywhere, BlueprintReadWrite, Category = "Rendering Features|Ray Tracing Ambient Occlusion", meta = (editcondition = "bOverride_RayTracingAO", DisplayName = "Enabled"))
-	uint32 RayTracingAO : 1;
+	UPROPERTY()
+	uint32 RayTracingAO_DEPRECATED : 1;
 
-	/** Sets the samples per pixel for ray tracing ambient occlusion. */
-	UPROPERTY(interp, EditAnywhere, BlueprintReadWrite, Category = "Rendering Features|Ray Tracing Ambient Occlusion", meta = (ClampMin = "1", ClampMax = "65536", editcondition = "bOverride_RayTracingAOSamplesPerPixel", DisplayName = "Samples Per Pixel"))
-	int32 RayTracingAOSamplesPerPixel;
+	UPROPERTY()
+	int32 RayTracingAOSamplesPerPixel_DEPRECATED;
 
-	/** Scalar factor on the ray-tracing ambient occlusion score. */
-	UPROPERTY(interp, EditAnywhere, BlueprintReadWrite, Category = "Rendering Features|Ray Tracing Ambient Occlusion", meta = (ClampMin = "0.0", ClampMax = "1.0", editcondition = "bOverride_RayTracingAOIntensity", DisplayName = "Intensity"))
-	float RayTracingAOIntensity;
+	UPROPERTY()
+	float RayTracingAOIntensity_DEPRECATED;
 
-	/** Defines the world-space search radius for occlusion rays. */
-	UPROPERTY(interp, EditAnywhere, BlueprintReadWrite, Category = "Rendering Features|Ray Tracing Ambient Occlusion", meta = (ClampMin = "0.0", ClampMax = "10000.0", editcondition = "bOverride_RayTracingAORadius", DisplayName = "Radius"))
-	float RayTracingAORadius;
+	UPROPERTY()
+	float RayTracingAORadius_DEPRECATED;
 
 	/** Color grading lookup table intensity. 0 = no intensity, 1=full intensity */
 	UPROPERTY(interp, BlueprintReadWrite, Category="Color Grading|Misc", meta=(ClampMin = "0", ClampMax = "1.0", editcondition = "bOverride_ColorGradingIntensity", DisplayName = "Color Grading LUT Intensity"))

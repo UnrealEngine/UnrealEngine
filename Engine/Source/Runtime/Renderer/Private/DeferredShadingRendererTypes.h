@@ -14,7 +14,6 @@ enum class EAmbientOcclusionMethod
 {
 	Disabled,
 	SSAO,
-	RTAO,
 };
 
 enum class EReflectionsMethod
