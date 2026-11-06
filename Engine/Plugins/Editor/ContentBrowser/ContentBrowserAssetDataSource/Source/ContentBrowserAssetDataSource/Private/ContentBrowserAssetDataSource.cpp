@@ -11,7 +11,6 @@
 #include "AssetViewUtils.h"
 #include "CollectionManagerModule.h"
 #include "ContentBrowserAssetDataPayload.h"
-#include "ContentBrowserUtils.h"
 #include "ICollectionContainer.h"
 #include "AssetViewUtils.h"
 #include "ContentBrowserItemPath.h"
@@ -40,17 +39,13 @@
 #include "EditorDirectories.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Misc/Paths.h"
-#include "Widgets/Input/SButton.h"
 #include "SActionButton.h"
 #include "Subsystems/ImportSubsystem.h"
-#include "Widgets/Images/SImage.h"
 #include "Tasks/Task.h"
 #include "ToolMenu.h"
 #include "ToolMenuEntry.h"
 #include "ToolMenuSection.h"
 #include "Widgets/Notifications/SNotificationList.h"
-#include "Widgets/SBoxPanel.h"
-#include "Widgets/Text/STextBlock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ContentBrowserAssetDataSource)
 
@@ -3902,47 +3897,12 @@ void UContentBrowserAssetDataSource::PopulateContentBrowserToolBar(UToolMenu* In
 	const UContentBrowserToolbarMenuContext* ContextObject = InMenu->FindContext<UContentBrowserToolbarMenuContext>();
 	checkf(ContextObject, TEXT("Required context UContentBrowserToolbarMenuContext was missing!"));
 
-	TSharedPtr<SWidget> ImportButton = nullptr;
-
-	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
-	{
-		SAssignNew(ImportButton, SActionButton)
-			.ToolTipText(LOCTEXT("ImportTooltip", "Import assets from files to the currently selected folder"))
-			.OnClicked_UObject(this, &UContentBrowserAssetDataSource::OnImportClicked, ContextObject)
-			.IsEnabled_UObject(this, &UContentBrowserAssetDataSource::IsImportEnabled, ContextObject)
-			.Icon(FAppStyle::Get().GetBrush("Icons.Import"))
-			.Text(LOCTEXT("Import", "Import"));
-	}
-	else
-	{
-		SAssignNew(ImportButton, SButton)
-			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-			.ToolTipText(LOCTEXT("ImportTooltip", "Import assets from files to the currently selected folder"))
-			.ContentPadding(2)
-			.OnClicked_UObject(this, &UContentBrowserAssetDataSource::OnImportClicked, ContextObject)
-			.IsEnabled_UObject(this, &UContentBrowserAssetDataSource::IsImportEnabled, ContextObject)
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				[
-					SNew(SImage)
-					.Image(FAppStyle::Get().GetBrush("Icons.Import"))
-					.ColorAndOpacity(FSlateColor::UseForeground())
-				]
-				+ SHorizontalBox::Slot()
-				.Padding(FMargin(3, 0, 0, 0))
-				.VAlign(VAlign_Center)
-				.AutoWidth()
-				[
-					SNew(STextBlock)
-					.TextStyle(FAppStyle::Get(), "NormalText")
-					.Text(LOCTEXT("Import", "Import"))
-				]
-			];
-	}
+	const TSharedRef<SWidget> ImportButton = SNew(SActionButton)
+		.ToolTipText(LOCTEXT("ImportTooltip", "Import assets from files to the currently selected folder"))
+		.OnClicked_UObject(this, &UContentBrowserAssetDataSource::OnImportClicked, ContextObject)
+		.IsEnabled_UObject(this, &UContentBrowserAssetDataSource::IsImportEnabled, ContextObject)
+		.Icon(FAppStyle::Get().GetBrush("Icons.Import"))
+		.Text(LOCTEXT("Import", "Import"));
 
 	FToolMenuSection& Section = InMenu->FindOrAddSection("New");
 
@@ -3951,7 +3911,7 @@ void UContentBrowserAssetDataSource::PopulateContentBrowserToolBar(UToolMenu* In
 	FToolMenuEntry& ImportEntry = Section.AddEntry(
 		FToolMenuEntry::InitWidget(
 			"Import",
-			ImportButton.ToSharedRef(),
+			ImportButton,
 			FText::GetEmpty(),
 			true,
 			false

@@ -54,7 +54,6 @@ private:
 	void OnAssetsDragged(const TArray<FAssetData>& Assets);
 	
 	TSharedRef<SToolTip> CreateCustomAssetToolTip(FAssetData& AssetData);
-	TSharedRef<SToolTip> CreateCustomAssetToolTipNewStyle(FAssetData& AssetData);
 
 	/** Asset Registry event handlers */
 	FTimerHandle DeferredRefreshHandle;

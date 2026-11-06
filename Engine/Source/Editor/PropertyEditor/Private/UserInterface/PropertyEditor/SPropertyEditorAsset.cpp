@@ -681,35 +681,12 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 			? GetPropertyEditorHooks().CreateAssetThumbnail.Execute( Value.AssetData, InArgs._ThumbnailSize.X, InArgs._ThumbnailSize.Y, InArgs._ThumbnailPool )
 			: nullptr;
 
-		float ThumbnailPadding = 1.f;
 		FPropertyEditorThumbnailConfig AssetThumbnailConfig;
-		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
-		{
-			ThumbnailPadding = 0.f;
-			AssetThumbnailConfig.BorderPadding = FMargin(1.f);
-			AssetThumbnailConfig.AssetBorderImageOverride = TAttribute<const FSlateBrush*>::CreateSP(this, &SPropertyEditorAsset::GetThumbnailBorder);
-		}
-		else
-		{
-			//Only override the color if we have a meaningful type specified.
-			//=> When override is done, it will internally prevent to switch the color strip to the current asset type color, when updated the asset.
-			if (ObjectClass != nullptr && ObjectClass != UObject::StaticClass())
-			{
-				FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
-				TSharedPtr<IAssetTypeActions> AssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass(ObjectClass).Pin();
-
-				if (AssetTypeActions.IsValid())
-				{
-					AssetThumbnailConfig.AssetTypeColorOverride = AssetTypeActions->GetTypeColor();
-				}
-			}
-		}
+		AssetThumbnailConfig.BorderPadding = FMargin(1.f);
+		AssetThumbnailConfig.AssetBorderImageOverride = TAttribute<const FSlateBrush*>::CreateSP(this, &SPropertyEditorAsset::GetThumbnailBorder);
 
 		TSharedRef<SWidget> ThumbnailWidget = AssetThumbnail.IsValid() ? AssetThumbnail->MakeThumbnailWidget(AssetThumbnailConfig) : SNullWidget::NullWidget;
-		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
-		{
-			ThumbnailWidget->SetToolTip(TSharedPtr<IToolTip>());
-		}
+		ThumbnailWidget->SetToolTip(TSharedPtr<IToolTip>());
 
 		ValueContentBox->AddSlot()
 		.Padding(0.0f,3.0f,5.0f,0.0f)
@@ -723,7 +700,7 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 			[
 				SNew(SOverlay)
 				+SOverlay::Slot()
-				.Padding(ThumbnailPadding)
+				.Padding(0.f)
 				[
 					SAssignNew(ThumbnailBorder, SBorder)
 					.Padding(0)
@@ -738,12 +715,6 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 							ThumbnailWidget
 						]
 					]
-				]
-				+ SOverlay::Slot()
-				[
-					SNew(SImage)
-					.Image(this, &SPropertyEditorAsset::GetThumbnailBorder)
-					.Visibility(UE::Editor::ContentBrowser::IsNewStyleEnabled() ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible)
 				]
 			]
 		];

@@ -126,11 +126,7 @@ public:
 		ThumbnailPadding = InArgs._ThumbnailPadding;
 		CurrentThumbnailSize = InArgs._CurrentThumbnailSize;
 
-		static const IConsoleVariable* CVarEnableContentBrowserNewStyle = IConsoleManager::Get().FindConsoleVariable(TEXT("ContentBrowser.EnableNewStyle"));
-		const bool bEnableContentBrowserNewStyle = CVarEnableContentBrowserNewStyle && CVarEnableContentBrowserNewStyle->GetBool();
-
-		if (bEnableContentBrowserNewStyle
-			&& CurrentThumbnailSize.IsSet() && CurrentThumbnailSize.Get() == EThumbnailSize::XLarge)
+		if (CurrentThumbnailSize.IsSet() && CurrentThumbnailSize.Get() == EThumbnailSize::XLarge)
 		{
 			CurrentThumbnailSize = EThumbnailSize::Huge;
 		}
@@ -614,18 +610,8 @@ private:
 				AssetNameHeights[(int32)EThumbnailSize::Medium] = RegularFontHeight * MediumSizeMultiplier;
 				AssetNameHeights[(int32)EThumbnailSize::Large] = RegularFontHeight * LargeSizeMultiplier;
 
-				static const IConsoleVariable* CVarEnableContentBrowserNewStyle = IConsoleManager::Get().FindConsoleVariable(TEXT("ContentBrowser.EnableNewStyle"));
-				const bool bEnableContentBrowserNewStyle = CVarEnableContentBrowserNewStyle && CVarEnableContentBrowserNewStyle->GetBool();
-
-				if (bEnableContentBrowserNewStyle)
-				{
-					AssetNameHeights[(int32)EThumbnailSize::XLarge] = RegularFontHeight * XLargeSizeMultiplier;
-					AssetNameHeights[(int32)EThumbnailSize::Huge] = RegularFontHeight * HugeSizeMultiplier;
-				}
-				else
-				{
-					AssetNameHeights[(int32)EThumbnailSize::Huge] = RegularFontHeight * XLargeSizeMultiplier;
-				}
+				AssetNameHeights[(int32)EThumbnailSize::XLarge] = RegularFontHeight * XLargeSizeMultiplier;
+				AssetNameHeights[(int32)EThumbnailSize::Huge] = RegularFontHeight * HugeSizeMultiplier;
 			}
 
 			bInitializedHeights = true;

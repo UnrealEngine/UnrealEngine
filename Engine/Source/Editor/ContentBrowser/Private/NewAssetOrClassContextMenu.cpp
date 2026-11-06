@@ -43,10 +43,7 @@ void FNewAssetOrClassContextMenu::MakeContextMenu(
 
 	// Get Content
 
-	const FText GetContentSectionLabel =
-		UE::Editor::ContentBrowser::IsNewStyleEnabled()
-		? LOCTEXT("GetContentMenuHeading_NewStyle", "Get")
-		: LOCTEXT("GetContentMenuHeading", "Get Content");
+	const FText GetContentSectionLabel = LOCTEXT("GetContentMenuHeading_NewStyle", "Get");
 
 	FToolMenuSection& GetContentSection = Menu->AddSection("ContentBrowserGetContent", GetContentSectionLabel);
 	UContentBrowserDataMenuContext_AddNewMenu* AddNewMenuContext = Menu->FindContext<UContentBrowserDataMenuContext_AddNewMenu>();
@@ -82,17 +79,7 @@ void FNewAssetOrClassContextMenu::MakeContextMenu(
 	if(InOnNewFolderRequested.IsBound() && bDisplayFolders)
 	{
 		{
-			FToolMenuSection* Section = nullptr;
-			if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
-			{
-				Section = &Menu->FindOrAddSection("ContentBrowserNewAsset");
-			}
-			else
-			{
-				Section = &Menu->AddSection("ContentBrowserNewFolder", LOCTEXT("FolderMenuHeading", "Folder") );
-			}
-
-			check(Section);
+			FToolMenuSection* Section = &Menu->FindOrAddSection("ContentBrowserNewAsset");
 
 			FText NewFolderToolTip;
 			if(bHasSinglePathSelected)

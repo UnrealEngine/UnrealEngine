@@ -16,7 +16,6 @@
 #include "ContentBrowserModule.h"
 #include "Widgets/SToolTip.h"
 #include "IDocumentation.h"
-#include "ContentBrowserUtils.h"
 #include "Internationalization/TextPackageNamespaceUtil.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/SAssetMenuIcon.h"
@@ -205,17 +204,15 @@ public:
 		const TSharedPtr<SWidget> IconContainer =
 			SNew(SAssetMenuIcon,
 				Factory->GetSupportedClass(),
-				UE::Editor::ContentBrowser::IsNewStyleEnabled() ? Factory->GetNewAssetIconOverride() : Factory->GetNewAssetThumbnailOverride())
+				Factory->GetNewAssetIconOverride())
 			.IconContainerSize(InArgs._IconContainerSize)
 			.IconSize(InArgs._IconSize);
 
-		static const FMargin IconSlotPadding = UE::Editor::ContentBrowser::IsNewStyleEnabled()
-			? FMargin(2, 0, 3, 0)	// Consistent with SMenuEntryBlock::BuildMenuEntryWidget, but accounts for icon size that is larger than the default
-			: FMargin(0, 0, 0, 1);
+		// Consistent with SMenuEntryBlock::BuildMenuEntryWidget, but accounts for icon size that is larger than the default
+		static const FMargin IconSlotPadding = FMargin(2, 0, 3, 0);
 
-		static const FMargin LabelSlotPadding = UE::Editor::ContentBrowser::IsNewStyleEnabled()
-			? FMargin(4, 0, 6, 0)	// Consistent with SMenuEntryBlock::BuildMenuEntryWidget
-			: FMargin(4, 0, 4, 0);
+		// Consistent with SMenuEntryBlock::BuildMenuEntryWidget
+		static const FMargin LabelSlotPadding = FMargin(4, 0, 6, 0);
 
 		// The vertical padding between each menu entry
 		static constexpr float VerticalEntryPadding = 4.0f;
@@ -226,9 +223,8 @@ public:
 		// Adjust the vertical padding to match the default menu entry spacing as much as possible, while keeping a desired padding minimum of 1px
 		static const float VerticalPaddingAdjustment = ((InArgs._IconContainerSize.Y - DefaultMenuIconSize) / 2.0f) - VerticalEntryPadding;
 
-		static const FMargin ChildSlotPadding = UE::Editor::ContentBrowser::IsNewStyleEnabled()
-			? FMargin(0, -VerticalPaddingAdjustment, 0, -VerticalPaddingAdjustment) // Offset to align with regular menu entries
-			: FMargin(0);
+		// Offset to align with regular menu entries
+		static const FMargin ChildSlotPadding = FMargin(0, -VerticalPaddingAdjustment, 0, -VerticalPaddingAdjustment);
 
 		ChildSlot
 		.Padding(ChildSlotPadding)
@@ -250,7 +246,6 @@ public:
 				SNew(SVerticalBox)
 
 				+ SVerticalBox::Slot()
-				.Padding(UE::Editor::ContentBrowser::IsNewStyleEnabled() ? FMargin(0) : FMargin(0, 0, 0, 1))
 				.AutoHeight()
 				[
 					SNew(STextBlock)
@@ -327,27 +322,16 @@ void FNewAssetContextMenu::MakeContextMenu(
 	if (InOnNewAssetRequested.IsBound())
 	{
 		// Add Create Section
-		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
-		{
-			FToolMenuSection& Section = Menu->AddSection("ContentBrowserNewAsset", LOCTEXT("CreateAssetsMenuHeading", "Create"));
-		}
+		Menu->AddSection("ContentBrowserNewAsset", LOCTEXT("CreateAssetsMenuHeading", "Create"));
 
 		// Add Basic Asset
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_ContentBrowser_BasicSection);
 
-			const FText CreateBasicAssetSectionLabel =
-				UE::Editor::ContentBrowser::IsNewStyleEnabled()
-				? FText::GetEmpty()
-				: LOCTEXT("CreateBasicAssetsMenuHeading", "Create Basic Asset");
+			FToolMenuSection& Section = Menu->AddSection("ContentBrowserNewBasicAsset", FText::GetEmpty());
 
-			FToolMenuSection& Section = Menu->AddSection("ContentBrowserNewBasicAsset", CreateBasicAssetSectionLabel);
-
-			if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
-			{
-				// When a section label is empty, it has no visual representation, so manually insert a separator
-				Section.AddSeparator(NAME_None);
-			}
+			// When a section label is empty, it has no visual representation, so manually insert a separator
+			Section.AddSeparator(NAME_None);
 
 			CreateNewAssetMenuCategory(
 				Menu,
@@ -365,18 +349,10 @@ void FNewAssetContextMenu::MakeContextMenu(
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_ContentBrowser_AdvancedSection);
 
-			const FText CreateAdvancedAssetSectionLabel =
-				UE::Editor::ContentBrowser::IsNewStyleEnabled()
-				? FText::GetEmpty()
-				: LOCTEXT("CreateAdvancedAssetsMenuHeading", "Create Advanced Asset");
+			FToolMenuSection& Section = Menu->AddSection("ContentBrowserNewAdvancedAsset", FText::GetEmpty());
 
-			FToolMenuSection& Section = Menu->AddSection("ContentBrowserNewAdvancedAsset", CreateAdvancedAssetSectionLabel);
-
-			if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
-			{
-				// When a section label is empty, it has no visual representation, so manually insert a separator
-				Section.AddSeparator(NAME_None);
-			}
+			// When a section label is empty, it has no visual representation, so manually insert a separator
+			Section.AddSeparator(NAME_None);
 
 			TArray<FAdvancedAssetCategory> AdvancedAssetCategories;
 			AssetToolsModule.Get().GetAllAdvancedAssetCategories(AdvancedAssetCategories);
@@ -635,39 +611,23 @@ void FNewAssetContextMenu::CreateNewAssetMenus(UToolMenu* Menu, FName SectionNam
 			AssetTypeName = SupportedClass->GetFName();
 		}
 
-		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
-		{
-			static constexpr uint32 IconContainerSize = 24;
-			static constexpr uint32 IconSize = 16;
+		static constexpr uint32 IconContainerSize = 24;
+		static constexpr uint32 IconSize = 16;
 
-			FToolMenuEntry& Entry = SectionToUse->AddEntry(
-				FToolMenuEntry::InitMenuEntry(
-				NAME_None,
-				FUIAction(
-					FExecuteAction::CreateStatic(&FNewAssetContextMenu::ExecuteNewAsset, InOnNewAssetRequested, InPath, WeakFactoryClass),
-					InCanExecuteAction
-				),
-			SNew(SFactoryMenuEntry, &FactoryItem.Factory)
-				.IconContainerSize(FVector2D(IconContainerSize, IconContainerSize))
-				.IconSize(FVector2D(IconSize, IconSize))
-				.AddMetaData<FTagMetaData>(FTagMetaData(AssetTypeName)))
-			);
+		FToolMenuEntry& Entry = SectionToUse->AddEntry(
+			FToolMenuEntry::InitMenuEntry(
+			NAME_None,
+			FUIAction(
+				FExecuteAction::CreateStatic(&FNewAssetContextMenu::ExecuteNewAsset, InOnNewAssetRequested, InPath, WeakFactoryClass),
+				InCanExecuteAction
+			),
+		SNew(SFactoryMenuEntry, &FactoryItem.Factory)
+			.IconContainerSize(FVector2D(IconContainerSize, IconContainerSize))
+			.IconSize(FVector2D(IconSize, IconSize))
+			.AddMetaData<FTagMetaData>(FTagMetaData(AssetTypeName)))
+		);
 
-			Entry.SubMenuData.Style.StyleName = "ContentBrowser.AddNewMenu";
-		}
-		else
-		{
-			SectionToUse->AddEntry(
-				FToolMenuEntry::InitMenuEntry(
-				NAME_None,
-				FUIAction(
-					FExecuteAction::CreateStatic(&FNewAssetContextMenu::ExecuteNewAsset, InOnNewAssetRequested, InPath, WeakFactoryClass),
-					InCanExecuteAction
-				),
-			SNew(SFactoryMenuEntry, &FactoryItem.Factory)
-				.AddMetaData<FTagMetaData>(FTagMetaData(AssetTypeName)))
-			);
-		}
+		Entry.SubMenuData.Style.StyleName = "ContentBrowser.AddNewMenu";
 	}
 
 	if (SubMenuData->Children.Num() == 0)
@@ -747,10 +707,7 @@ void FNewAssetContextMenu::CreateNewAssetMenus(UToolMenu* Menu, FName SectionNam
 				EUserInterfaceActionType::Button
 			);
 
-			if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
-			{
-				Entry.SubMenuData.Style.StyleName = "ContentBrowser.AddNewMenu";
-			}
+			Entry.SubMenuData.Style.StyleName = "ContentBrowser.AddNewMenu";
 		}
 	}
 }

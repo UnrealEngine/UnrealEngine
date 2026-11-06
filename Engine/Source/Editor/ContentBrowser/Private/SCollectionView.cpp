@@ -1492,29 +1492,8 @@ FReply SCollectionView::HandleDragDropOnCollectionItem(TSharedRef<FCollectionIte
 		if (CollectionItem->CollectionContainer->AddToCollection(
 				CollectionItem->CollectionName, CollectionItem->CollectionType, ObjectPaths, &NumAdded, &Message))
 		{
-			if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
-			{
-				Message = FText::Format(LOCTEXT("AddingToCollection", "{0} {0}|plural(one=item,other=items) added to '{1}'"), NumAdded, FText::FromName(CollectionItem->CollectionName));
-				MessageType = ContentBrowserUtils::EDisplayMessageType::Successful;
-			}
-			else
-			{
-				if (DroppedAssets.Num() == 1)
-				{
-					FFormatNamedArguments Args;
-					Args.Add(TEXT("AssetName"), FText::FromName(DroppedAssets[0].AssetName));
-					Args.Add(TEXT("CollectionName"), FText::FromName(CollectionItem->CollectionName));
-					Message = FText::Format(LOCTEXT("CollectionAssetAdded", "Added {AssetName} to {CollectionName}"), Args);
-				}
-				else
-				{
-					FFormatNamedArguments Args;
-					Args.Add(TEXT("Number"), NumAdded);
-					Args.Add(TEXT("CollectionName"), FText::FromName(CollectionItem->CollectionName));
-					Message = FText::Format(LOCTEXT("CollectionAssetsAdded", "Added {Number} asset(s) to {CollectionName}"), Args);
-				}
-				MessageType = ContentBrowserUtils::EDisplayMessageType::Info;
-			}
+			Message = FText::Format(LOCTEXT("AddingToCollection", "{0} {0}|plural(one=item,other=items) added to '{1}'"), NumAdded, FText::FromName(CollectionItem->CollectionName));
+			MessageType = ContentBrowserUtils::EDisplayMessageType::Successful;
 
 			const double DurationSec = FPlatformTime::Seconds() - BeginTimeSec;
 

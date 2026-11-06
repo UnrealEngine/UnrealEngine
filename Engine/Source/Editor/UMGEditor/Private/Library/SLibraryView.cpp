@@ -35,24 +35,6 @@
 
 #define LOCTEXT_NAMESPACE "UMG"
 
-namespace UE::Editor::ContentBrowser
-{
-	static bool IsNewStyleEnabled()
-	{
-		static bool bIsNewStyleEnabled = false;
-		UE_CALL_ONCE([&]()
-		{
-			if (const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("ContentBrowser.EnableNewStyle")))
-			{
-				ensureAlwaysMsgf(!EnumHasAnyFlags(CVar->GetFlags(), ECVF_Default), TEXT("The CVar should have already been set from commandline, @see: UnrealEdGlobals.cpp, UE::Editor::ContentBrowser::EnableContentBrowserNewStyleCVarRegistration."));
-				bIsNewStyleEnabled = CVar->GetBool();
-			}
-		});
-
-		return bIsNewStyleEnabled;
-	}
-}
-
 FText SLibraryViewItem::GetFavoriteToggleToolTipText() const
 {
 	if (GetFavoritedState() == ECheckBoxState::Checked)
@@ -174,12 +156,9 @@ TSharedRef<SWidget> SLibraryView::ConstructViewOptions()
 		{
 			for (int32 EnumValue = (int32)EThumbnailSize::Tiny; EnumValue < (int32)EThumbnailSize::MAX; ++EnumValue)
 			{
-				if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+				if ((EThumbnailSize)EnumValue == EThumbnailSize::XLarge)
 				{
-					if ((EThumbnailSize)EnumValue == EThumbnailSize::XLarge)
-					{
-						continue;
-					}
+					continue;
 				}
 
 				SubMenu.AddMenuEntry(

@@ -623,9 +623,6 @@ private:
 	/** Gets the visibility of the favorites view */
 	EVisibility GetFavoriteFolderVisibility() const;
 
-	/** Get the visibility of the lock button */
-	EVisibility GetLockButtonVisibility() const;
-
 	/** Updates favorite status of an array of folders */
 	void UpdateFolderFavorite(const TArray<FString>& FolderPaths, const FString& InFolder, EItemDropZone InPosition);
 
@@ -649,7 +646,6 @@ private:
 
 	TSharedRef<SWidget> CreateNavigationToolBar(const FContentBrowserConfig* Config);
 
-	TSharedRef<SWidget> CreateLockButton(const FContentBrowserConfig* Config);
 	TSharedRef<SWidget> CreateAssetView(const FContentBrowserConfig* Config);
 	TSharedRef<SWidget> CreateFavoritesView(const FContentBrowserConfig* Config);
 	TSharedRef<SWidget> CreatePathView(const FContentBrowserConfig* Config);
@@ -665,10 +661,6 @@ private:
 	/** Adds menu options to the view menu */
 	void ExtendViewOptionsMenu(const FContentBrowserConfig* Config);
 
-	/** Gets the size rule for various areas. When areas are a collapsed the splitter slot becomes auto sized, otherwise it is user sized */
-	SSplitter::ESizeRule GetFavoritesAreaSizeRule() const;
-	SSplitter::ESizeRule GetPathAreaSizeRule() const;
-
 	/** Called when the Splitter containing the PathView Box gets resized */
 	void OnPathViewBoxColumnResized(float InSize);
 
@@ -680,9 +672,6 @@ private:
 
 	/** Returns the filters Box width */
 	FOptionalSize GetFilterViewBoxWidthOverride() const;
-
-	/** Gets the min size for various areas. When areas are not visible the min size is 0, otherwise there is a minimum size to prevent overlap */
-	float GetFavoritesAreaMinSize() const;
 
 	/** Called when the layout of the SFilterList is changing */
 	void OnFilterBarLayoutChanging(EFilterBarLayout NewLayout);
@@ -755,9 +744,6 @@ private:
 		
 		/** The splitter between the path & asset view */
 		TSharedPtr<SSplitter> PathAssetSplitterPtr;
-
-		/** The splitter between the path, favorite and collection views */
-		TSharedPtr<SSplitter> PathFavoriteSplitterPtr;
 
 		/** The number of fixed slots in the splitter, slots after this number are collection view slots */
 		int32 SourceTreeSplitterNumFixedSlots = 0;

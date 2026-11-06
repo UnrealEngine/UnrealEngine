@@ -51,10 +51,7 @@ namespace UE::Editor::ContentBrowser::Private
 		}
 		else
 		{
-			HeaderHeight =
-				IsNewStyleEnabled()
-				? 36.0f
-				: 26.0f + 3.0f;
+			HeaderHeight = 36.0f;
 		}
 
 		SlotSize = InitialSlotSize = InArgs._Size.Get(0.5f);
@@ -322,20 +319,11 @@ namespace UE::Editor::ContentBrowser::Private
 		OnExpansionChanged = InArgs._OnExpansionChanged;
 		BodyScrollableWidget = InBody;
 
-		const float HorizontalPadding =
-			UE::Editor::ContentBrowser::IsNewStyleEnabled()
-			? 10.0f
-			: 4.0f;
+		const float HorizontalPadding = 10.0f;
 
-		const float VerticalHeaderPadding =
-			UE::Editor::ContentBrowser::IsNewStyleEnabled()
-			? HorizontalPadding - 6.0f
-			: 0.0f;
+		const float VerticalHeaderPadding = HorizontalPadding - 6.0f;
 
-		const float SearchButtonRightPadding =
-			UE::Editor::ContentBrowser::IsNewStyleEnabled()
-			? 0.0f
-			: 4.0f;
+		const float SearchButtonRightPadding = 0.0f;
 
 		constexpr float EmptyBodyLabelPadding = 8.0f;
 
@@ -353,8 +341,7 @@ namespace UE::Editor::ContentBrowser::Private
 		}
 
 		TAttribute<int32> BodyContentIndexAttribute;
-		if (UE::Editor::ContentBrowser::IsNewStyleEnabled()
-			&& (InArgs._IsEmpty.IsSet() || InArgs._IsEmpty.IsBound()))
+		if (InArgs._IsEmpty.IsSet() || InArgs._IsEmpty.IsBound())
 		{
 			BodyContentIndexAttribute = MakeAttributeSPLambda(
 				this,

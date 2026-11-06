@@ -74,26 +74,10 @@ namespace UE::ContentBrowser::Private
 
 		Set("ContentBrowser.DefaultFolderColor", FStyleColors::AccentFolder);
 
-		FSlateBrush* AssetTreeHeaderBrush = nullptr; 
-		FSlateBrush* VerticalFilterViewHeaderBrush = nullptr;
-		FSlateBrush* VerticalFilterViewBodyBrush = nullptr;
-
-		FSlateBrush* AssetTreeBodyBrush = nullptr; 
-
-		if (Editor::ContentBrowser::IsNewStyleEnabled())
-		{
-			AssetTreeHeaderBrush = new FSlateColorBrush(FStyleColors::Panel);
-			VerticalFilterViewHeaderBrush = new FSlateColorBrush(FStyleColors::Panel);
-			VerticalFilterViewBodyBrush = new FSlateColorBrush(FStyleColors::Panel);
-			AssetTreeBodyBrush = new FSlateColorBrush(FStyleColors::Recessed);
-		}
-		else
-		{
-			AssetTreeHeaderBrush = new FSlateColorBrush(FStyleColors::Header);
-			VerticalFilterViewHeaderBrush = new FSlateColorBrush(FStyleColors::Header);
-			VerticalFilterViewBodyBrush = new FSlateColorBrush(FStyleColors::Header);
-			AssetTreeBodyBrush = new FSlateColorBrush(FStyleColors::Recessed);
-		}
+		FSlateBrush* AssetTreeHeaderBrush = new FSlateColorBrush(FStyleColors::Panel);
+		FSlateBrush* VerticalFilterViewHeaderBrush = new FSlateColorBrush(FStyleColors::Panel);
+		FSlateBrush* VerticalFilterViewBodyBrush = new FSlateColorBrush(FStyleColors::Panel);
+		FSlateBrush* AssetTreeBodyBrush = new FSlateColorBrush(FStyleColors::Recessed);
 
 		Set("ContentBrowser.AssetTreeHeaderBrush", AssetTreeHeaderBrush);
 		Set("ContentBrowser.AssetTreeBodyBrush", AssetTreeBodyBrush);
@@ -348,29 +332,20 @@ namespace UE::ContentBrowser::Private
 		FToolBarStyle ContentBrowserToolBarStyle = FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("SlimToolBar");
 
 		ContentBrowserToolBarStyle.SetSeparatorBrush(FSlateNoResource());
-		ContentBrowserToolBarStyle.SetSeparatorPadding(FMargin(4.0f, 0.0f));
 
-		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
-		{
-			// Hide separators
-			ContentBrowserToolBarStyle.SetSeparatorThickness(0.0f);
-			ContentBrowserToolBarStyle.SetSeparatorPadding(FMargin(0.0f, 0.0f));
+		// Hide separators
+		ContentBrowserToolBarStyle.SetSeparatorThickness(0.0f);
+		ContentBrowserToolBarStyle.SetSeparatorPadding(FMargin(0.0f, 0.0f));
 
-			ContentBrowserToolBarStyle.SetBlockPadding(FMargin(2.0f, 0.0f)); // Effectively makes custom widgets look like buttons
+		ContentBrowserToolBarStyle.SetBlockPadding(FMargin(2.0f, 0.0f)); // Effectively makes custom widgets look like buttons
 
-			ContentBrowserToolBarStyle.SetAllowWrapButton(false); // Never show the wrap button, just clip
-			ContentBrowserToolBarStyle.SetIconSize(FVector2D(16.0f, 16.0f));
-			ContentBrowserToolBarStyle.SetBackgroundPadding(FMargin(4.0f, 2.0f, 4.0f, 2.0f));
-			ContentBrowserToolBarStyle.SetAllowWrappingDefault(false);
-		}
-		else
-		{
-			ContentBrowserToolBarStyle.SetBackgroundPadding(FMargin(4.0f, 2.0f, 0.0f, 2.0f));
-		}
+		ContentBrowserToolBarStyle.SetAllowWrapButton(false); // Never show the wrap button, just clip
+		ContentBrowserToolBarStyle.SetIconSize(FVector2D(16.0f, 16.0f));
+		ContentBrowserToolBarStyle.SetBackgroundPadding(FMargin(4.0f, 2.0f, 4.0f, 2.0f));
+		ContentBrowserToolBarStyle.SetAllowWrappingDefault(false);
 
 		Set("ContentBrowser.ToolBar", ContentBrowserToolBarStyle);
 
-		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
 			FButtonStyle ButtonStyle = FAppStyle::Get().GetWidgetStyle<FButtonStyle>("Button");
 
@@ -404,11 +379,8 @@ namespace UE::ContentBrowser::Private
 		FMargin MenuBlockPadding = FAppStyle::Get().GetMargin("Menu.Block.Padding");
 		FMargin IndentedMenuBlockPadding = FAppStyle::Get().GetMargin("Menu.Block.IndentedPadding");
 
-		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
-		{
-			MenuBlockPadding.Left = 0.0f;
-			IndentedMenuBlockPadding.Left = 0.0f;
-		}
+		MenuBlockPadding.Left = 0.0f;
+		IndentedMenuBlockPadding.Left = 0.0f;
 
 		Set("ContentBrowser.AddNewMenu.Block.Padding", MenuBlockPadding);
 		Set("ContentBrowser.AddNewMenu.Block.IndentedPadding", IndentedMenuBlockPadding);

@@ -29,7 +29,6 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "HAL/IConsoleManager.h"
 #include "Input/Events.h"
 #include "Input/Reply.h"
 #include "InputCoreTypes.h"
@@ -83,7 +82,6 @@
 #include "Widgets/Pickers/VerseTypePicker/SVerseTypePickerContext.h"
 #include "Widgets/Pickers/VerseTypePicker/VerseAssetSelectionUtils.h"
 #include "Widgets/SBoxPanel.h"
-#include "Widgets/SOverlay.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SEverythingPicker.h"
 #include "Widgets/SNullWidget.h"
@@ -1164,34 +1162,18 @@ namespace UE::Editor::DataStorage::Private
 			NoneThumbnail = MakeShared<FAssetThumbnail>(FAssetData(), ThumbnailSize, ThumbnailSize, UThumbnailManager::Get().GetSharedThumbnailPool());
 		}
 
-		static const IConsoleVariable* NewStyleCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("ContentBrowser.EnableNewStyle"));
-		const bool bNewStyle = NewStyleCVar && NewStyleCVar->GetBool();
-
 		FAssetThumbnailConfig ThumbnailConfig;
-		if (bNewStyle)
-		{
-			ThumbnailConfig.BorderPadding = FMargin(1.0f);
-			ThumbnailConfig.AssetBorderImageOverride = TAttribute<const FSlateBrush*>::CreateSP(this, &SVerseAssetPropertyWidget::GetThumbnailBorderBrush);
-		}
+		ThumbnailConfig.BorderPadding = FMargin(1.0f);
+		ThumbnailConfig.AssetBorderImageOverride = TAttribute<const FSlateBrush*>::CreateSP(this, &SVerseAssetPropertyWidget::GetThumbnailBorderBrush);
 		const TSharedRef<SWidget> ThumbnailWidget = NoneThumbnail->MakeThumbnailWidget(ThumbnailConfig);
 
 		ThumbnailWidget->SetToolTip(TSharedPtr<IToolTip>());
 
-		return SNew(SOverlay)
-			+ SOverlay::Slot()
+		return SNew(SBox)
+			.WidthOverride(static_cast<float>(ThumbnailSize))
+			.HeightOverride(static_cast<float>(ThumbnailSize))
 			[
-				SNew(SBox)
-				.WidthOverride(static_cast<float>(ThumbnailSize))
-				.HeightOverride(static_cast<float>(ThumbnailSize))
-				[
-					ThumbnailWidget
-				]
-			]
-			+ SOverlay::Slot()
-			[
-				SNew(SImage)
-				.Image(this, &SVerseAssetPropertyWidget::GetThumbnailBorderBrush)
-				.Visibility(bNewStyle ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible)
+				ThumbnailWidget
 			];
 	}
 

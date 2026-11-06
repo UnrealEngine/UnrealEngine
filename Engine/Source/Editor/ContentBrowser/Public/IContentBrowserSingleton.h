@@ -383,7 +383,7 @@ struct FAssetPickerConfig
 		, ListHiddenColumnNames( { TEXT("Class") } )
 		, ThumbnailLabel( EThumbnailLabel::ClassName )
 		, ThumbnailScale(0.1f)
-		, InitialThumbnailSize(EThumbnailSize::Medium)
+		, InitialThumbnailSize(EThumbnailSize::Large)
 		, InitialAssetViewType(EAssetViewType::Tile)
 		, bFocusSearchBoxWhenOpened(true)
 		, bAllowNullSelection(false)
@@ -405,11 +405,6 @@ struct FAssetPickerConfig
 		, DefaultFilterMenuExpansion(EAssetTypeCategories::Basic)
 		, bUseSectionsForCustomFilterCategories(false)
 	{
-		if (IsNewStyleEnabled())
-		{
-			// Default size in the new style AssetPicker will be Large
-			InitialThumbnailSize = EThumbnailSize::Large;
-		}
 	}
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -421,22 +416,6 @@ struct FAssetPickerConfig
 	FAssetPickerConfig& operator=(FAssetPickerConfig&&) = default;
 
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-private:
-	static bool IsNewStyleEnabled()
-	{
-		static bool bIsNewStyleEnabled = [&]()
-		{
-			if (const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("ContentBrowser.EnableNewStyle")))
-			{
-				ensureAlwaysMsgf(!EnumHasAnyFlags(CVar->GetFlags(), ECVF_Default), TEXT("The CVar should have already been set from commandline, @see: UnrealEdGlobals.cpp, UE::Editor::ContentBrowser::EnableContentBrowserNewStyleCVarRegistration."));
-				return CVar->GetBool();
-			}
-			return false;
-		}();
-
-		return bIsNewStyleEnabled;
-	}
 };
 
 /** A struct containing details about how the path picker should behave */

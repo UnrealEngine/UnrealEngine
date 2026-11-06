@@ -129,17 +129,14 @@ void SUAFBrowser::Construct(const FArguments& InArgs, const TSharedPtr<UE::Works
 						TEXT("UAFBrowserPrioritized"), LOCTEXT("SuggestedTypes", "Suggested Types"));
 
 					// Mirror the SFactoryMenuEntry layout from NewAssetContextMenu.cpp.
-					// Read the same CVar that ContentBrowserStyle.h uses for IsNewStyleEnabled().
-					const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("ContentBrowser.EnableNewStyle"));
-					const bool bNewStyle = CVar && CVar->GetBool();
 					static constexpr float DefaultMenuIconSize = 14.0f;
 					static constexpr float VerticalEntryPadding = 4.0f;
-					const FVector2D IconContainerSize = bNewStyle ? FVector2D(24, 24) : FVector2D(32, 32);
-					const FVector2D IconSize = bNewStyle ? FVector2D(16, 16) : FVector2D(28, 28);
-					const FMargin IconSlotPadding = bNewStyle ? FMargin(2, 0, 3, 0) : FMargin(0, 0, 0, 1);
-					const FMargin LabelSlotPadding = bNewStyle ? FMargin(4, 0, 6, 0) : FMargin(4, 0, 4, 0);
+					const FVector2D IconContainerSize = FVector2D(24, 24);
+					const FVector2D IconSize = FVector2D(16, 16);
+					const FMargin IconSlotPadding = FMargin(2, 0, 3, 0);
+					const FMargin LabelSlotPadding = FMargin(4, 0, 6, 0);
 					const float VPadAdj = ((IconContainerSize.Y - DefaultMenuIconSize) / 2.0f) - VerticalEntryPadding;
-					const FMargin ChildSlotPadding = bNewStyle ? FMargin(0, -VPadAdj, 0, -VPadAdj) : FMargin(0);
+					const FMargin ChildSlotPadding = FMargin(0, -VPadAdj, 0, -VPadAdj);
 
 					// Weak pointer extracted at section-build time, captured by click-time lambdas below.
 					TWeakPtr<SUAFBrowser> WeakBrowser = Ctx->WeakOwningBrowser;
@@ -212,7 +209,7 @@ void SUAFBrowser::Construct(const FArguments& InArgs, const TSharedPtr<UE::Works
 							{
 								UClass* IconClass = Factory->GetSupportedClass();
 								const FText DisplayName = Factory->GetDisplayName();
-								const FName IconOverride = bNewStyle ? Factory->GetNewAssetIconOverride() : Factory->GetNewAssetThumbnailOverride();
+								const FName IconOverride = Factory->GetNewAssetIconOverride();
 								TWeakObjectPtr<UClass> WeakFactoryClass(Factory->GetClass());
 
 								AddSectionEntry(IconClass, IconOverride, DisplayName,

@@ -14,7 +14,6 @@
 #include "ContentBrowserItemData.h"
 #include "ContentBrowserMenuContexts.h"
 #include "ContentBrowserModule.h"
-#include "ContentBrowserStyle.h"
 #include "ContentBrowserUtils.h"
 #include "Filters.h"
 #include "Filters/FilterBarConfig.h"
@@ -240,10 +239,7 @@ FARFilter SFilterList::GetCombinedBackendFilter(TArray<TSharedRef<const FPathPer
 
 	FARFilter CombinedFilter = Super::GetCombinedBackendFilter();
 
-	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
-	{
-		CombinedFilter.bRecursivePaths = this->bFilterPathsRecursively;
-	}
+	CombinedFilter.bRecursivePaths = this->bFilterPathsRecursively;
 
 	return CombinedFilter;
 }
@@ -437,12 +433,6 @@ UAssetFilterBarContext* SFilterList::CreateAssetFilterBarContext()
 
 void SFilterList::PopulateAddFilterMenu(UToolMenu* Menu, TSharedPtr<FFilterCategory> MenuExpansion, FOnFilterAssetType OnFilterAssetType)
 {
-	if (!UE::Editor::ContentBrowser::IsNewStyleEnabled())
-	{
-		Super::PopulateAddFilterMenu(Menu, MenuExpansion, OnFilterAssetType);
-		return;
-	}
-
 	using namespace UE::Editor::Widgets;
 
 	TMap<TSharedPtr<FFilterCategory>, FFilterCategoryMenu> CategoryToMenuMap = BuildCategoryToMenuMap(AssetFilterCategories, CustomClassFilters, OnFilterAssetType);
@@ -937,10 +927,7 @@ void SFilterList::SaveSettingsInternal(FFilterBarSettings* InSettingsToSave)
 		{
 			InSettingsToSave->FilterBarLayout = this->FilterBarLayout;
 
-			if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
-			{
-				InSettingsToSave->bFilterRecursively = this->bFilterPathsRecursively;
-			}
+			InSettingsToSave->bFilterRecursively = this->bFilterPathsRecursively;
 		}
 		InSettingsToSave->bSortFiltersAlphabetically = this->bSortFiltersAlphabetically;
 
@@ -1069,10 +1056,7 @@ void SFilterList::LoadSettings(const FName& InInstanceName)
 		if(FilterBarConfig->bIsLayoutSaved)
 		{
 			this->SetFilterLayout(FilterBarConfig->FilterBarLayout);
-			if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
-			{
-				this->SetFilterPathsRecursively(FilterBarConfig->bFilterRecursively);
-			}
+			this->SetFilterPathsRecursively(FilterBarConfig->bFilterRecursively);
 			this->SetSortFiltersAlphabetically(FilterBarConfig->bSortFiltersAlphabetically);
 		}
 

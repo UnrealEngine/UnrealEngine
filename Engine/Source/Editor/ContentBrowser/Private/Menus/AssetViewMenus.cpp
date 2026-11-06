@@ -3,12 +3,10 @@
 #include "ContentBrowserCommands.h"
 #include "ContentBrowserMenuContexts.h"
 #include "ContentBrowserMenuUtils.h"
-#include "ContentBrowserStyle.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "SAssetView.h"
 #include "SContentBrowser.h"
 #include "SDocumentationToolTip.h"
-#include "SFilterList.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 #include "UObject/NameTypes.h"
@@ -83,19 +81,14 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 				{
 					auto SetEntryOrder = [](FToolMenuEntry& InEntry)
 					{
-						// New Style, >5.6: (entry name, entry to place after) map. If the named entry isn't found, the entry will not have an explicit order.
-						static const TMap<FName, FName> NewEntryOrder = {
+						// (entry name, entry to place after) map. If the named entry isn't found, the entry will not have an explicit order.
+						static const TMap<FName, FName> EntryOrder = {
 							{ "ShowFolders", "ShowFavorite" },
 							{ "ShowEmptyFolders", "ShowFolders" },
 							{ "OrganizeFolders", "ShowEmptyFolders" }
 						};
 
-						// <5.6 Style: (entry name, entry to place after) map. If the named entry isn't found, the entry will not have an explicit order.
-						static const TMap<FName, FName> EntryOrder = {
-							{ "ShowAllFolder", "FilterRecursively" }
-						};
-
-						if (const FName* InsertAfterEntry = IsNewStyleEnabled() ? NewEntryOrder.Find(InEntry.Name) : EntryOrder.Find(InEntry.Name))
+						if (const FName* InsertAfterEntry = EntryOrder.Find(InEntry.Name))
 						{
 							InEntry.InsertPosition = FToolMenuInsert(*InsertAfterEntry, EToolMenuInsertType::After);
 						}
@@ -109,57 +102,9 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 							"AssetViewType",
 							LOCTEXT("ViewTypeHeading", "View Type"));
 
-						// Use commands in the new CB
-						if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
-						{
-							ViewTypeSection.AddMenuEntryWithCommandList(FContentBrowserCommands::Get().GridViewShortcut, AssetView->Commands);
-							ViewTypeSection.AddMenuEntryWithCommandList(FContentBrowserCommands::Get().ListViewShortcut, AssetView->Commands);
-							ViewTypeSection.AddMenuEntryWithCommandList(FContentBrowserCommands::Get().ColumnViewShortcut, AssetView->Commands);
-						}
-						else
-						{
-							ViewTypeSection.AddMenuEntry(
-								"TileView",
-								LOCTEXT("TileViewOption", "Grid"),
-								LOCTEXT("TileViewOptionToolTip", "View assets as tiles in a grid."),
-								FSlateIcon(),
-								FUIAction(
-									FExecuteAction::CreateSP(AssetView, &SAssetView::SetCurrentViewTypeFromMenu, EAssetViewType::Tile),
-									FCanExecuteAction(),
-									FIsActionChecked::CreateSP(AssetView, &SAssetView::IsCurrentViewType, EAssetViewType::Tile)
-								),
-								EUserInterfaceActionType::RadioButton
-							);
-
-							ViewTypeSection.AddMenuEntry(
-								"ListView",
-								LOCTEXT("ListViewOption", "List"),
-								LOCTEXT("ListViewOptionToolTip", "View assets in a list with thumbnails."),
-								FSlateIcon(),
-								FUIAction(
-									FExecuteAction::CreateSP(AssetView, &SAssetView::SetCurrentViewTypeFromMenu, EAssetViewType::List),
-									FCanExecuteAction(),
-									FIsActionChecked::CreateSP(AssetView, &SAssetView::IsCurrentViewType, EAssetViewType::List)
-								),
-								EUserInterfaceActionType::RadioButton
-							);
-						}
-
-						if (!UE::Editor::ContentBrowser::IsNewStyleEnabled())
-						{
-							ViewTypeSection.AddMenuEntry(
-								"ColumnView",
-								LOCTEXT("ColumnViewOption", "Columns"),
-								LOCTEXT("ColumnViewOptionToolTip", "View assets in a list with columns of details."),
-								FSlateIcon(),
-								FUIAction(
-									FExecuteAction::CreateSP(AssetView, &SAssetView::SetCurrentViewTypeFromMenu, EAssetViewType::Column),
-									FCanExecuteAction(),
-									FIsActionChecked::CreateSP(AssetView, &SAssetView::IsCurrentViewType, EAssetViewType::Column)
-								),
-								EUserInterfaceActionType::RadioButton
-							);
-						}
+						ViewTypeSection.AddMenuEntryWithCommandList(FContentBrowserCommands::Get().GridViewShortcut, AssetView->Commands);
+						ViewTypeSection.AddMenuEntryWithCommandList(FContentBrowserCommands::Get().ListViewShortcut, AssetView->Commands);
+						ViewTypeSection.AddMenuEntryWithCommandList(FContentBrowserCommands::Get().ColumnViewShortcut, AssetView->Commands);
 
 						const FText CustomViewLabel = AssetView->ViewExtender
 							? AssetView->ViewExtender->GetViewDisplayName()
@@ -184,60 +129,6 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 						);
 					}
 
-					if (!IsNewStyleEnabled())
-					{
-						// Filter Bar Section
-						if (TSharedPtr<SFilterList> FilterBarPinned = AssetView->FilterBar.Pin())
-						{
-							FToolMenuSection& Section = InMenu->FindOrAddSection(
-								"FilterBar",
-								LOCTEXT("FilterBarHeading", "Filter Display"),
-								FToolMenuInsert("AssetViewType", EToolMenuInsertType::After));;
-
-							Section.AddMenuEntry(
-								"VerticalLayout",
-								LOCTEXT("FilterListVerticalLayout", "Vertical"),
-								LOCTEXT("FilterListVerticalLayoutToolTip", "Swap to a vertical layout for the filter bar"),
-								FSlateIcon(),
-								FUIAction(
-									FExecuteAction::CreateLambda([FilterBarPinned]()
-									{
-										if (FilterBarPinned->GetFilterLayout() != EFilterBarLayout::Vertical)
-										{
-											FilterBarPinned->SetFilterLayout(EFilterBarLayout::Vertical);
-										}
-									}),
-									FCanExecuteAction(),
-									FIsActionChecked::CreateLambda([FilterBarPinned]()
-									{
-										return FilterBarPinned->GetFilterLayout() == EFilterBarLayout::Vertical;
-									})),
-								EUserInterfaceActionType::RadioButton
-							);
-
-							Section.AddMenuEntry(
-								"HorizontalLayout",
-								LOCTEXT("FilterListHorizontalLayout", "Horizontal"),
-								LOCTEXT("FilterListHorizontalLayoutToolTip", "Swap to a Horizontal layout for the filter bar"),
-								FSlateIcon(),
-								FUIAction(
-									FExecuteAction::CreateLambda([FilterBarPinned]()
-									{
-										if (FilterBarPinned->GetFilterLayout() != EFilterBarLayout::Horizontal)
-										{
-											FilterBarPinned->SetFilterLayout(EFilterBarLayout::Horizontal);
-										}
-									}),
-									FCanExecuteAction(),
-									FIsActionChecked::CreateLambda([FilterBarPinned]()
-									{
-										return FilterBarPinned->GetFilterLayout() == EFilterBarLayout::Horizontal;
-									})),
-								EUserInterfaceActionType::RadioButton
-							);
-						}
-					}
-
 					// Thumbnails Section
 					{
 						const FToolMenuInsert ThumbnailSectionInsert("Search", EToolMenuInsertType::After);
@@ -252,14 +143,6 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 
 							for (int32 EnumValue = static_cast<int32>(EThumbnailSize::Tiny); EnumValue < static_cast<int32>(EThumbnailSize::MAX); ++EnumValue)
 							{
-								if (!IsNewStyleEnabled())
-								{
-									if ((EThumbnailSize)EnumValue == EThumbnailSize::XLarge)
-									{
-										continue;
-									}
-								}
-
 								SizeSection.AddMenuEntry(
 									FName(FString::Printf(TEXT("ThumbnailSizeValue_%d"), EnumValue)),
 									SAssetView::ThumbnailSizeToDisplayName((EThumbnailSize)EnumValue),
@@ -311,7 +194,6 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 					}
 
 					// AssetDetails Section
-					if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 					{
 						const FToolMenuInsert AssetDetailsSectionInsert("Search", EToolMenuInsertType::After);
 						FToolMenuSection& AssetDetailsSection = InMenu->FindOrAddSection(
@@ -335,10 +217,10 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 					// Show/View Section
 					{
 						FToolMenuSection& ShowSection = InMenu->FindOrAddSection(
-							IsNewStyleEnabled() ? "Show" : "View",
-							IsNewStyleEnabled() ? LOCTEXT("ShowHeading", "Show") : LOCTEXT("ViewHeading", "View"));
+							"Show",
+							LOCTEXT("ShowHeading", "Show"));
 
-						const FText ShowFoldersLabel = IsNewStyleEnabled() ? LOCTEXT("ShowFoldersOption_NewStyle", "Folders") :LOCTEXT("ShowFoldersOption", "Show Folders");
+						const FText ShowFoldersLabel = LOCTEXT("ShowFoldersOption_NewStyle", "Folders");
 						SetEntryOrder(
 							ShowSection.AddMenuEntry(
 								"ShowFolders",
@@ -354,7 +236,7 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 							)
 						);
 
-						const FText ShowEmptyFoldersLabel = IsNewStyleEnabled() ? LOCTEXT("ShowEmptyFoldersOption_NewStyle", "Empty Folders") :LOCTEXT("ShowEmptyFoldersOption", "Show Empty Folders");
+						const FText ShowEmptyFoldersLabel = LOCTEXT("ShowEmptyFoldersOption_NewStyle", "Empty Folders");
 						SetEntryOrder(
 							ShowSection.AddMenuEntry(
 								"ShowEmptyFolders",
@@ -370,7 +252,7 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 							)
 						);
 
-						const FText ShowFavoriteLabel = IsNewStyleEnabled() ?  LOCTEXT("ShowFavoriteOptions_NewStyle", "Favorites") : LOCTEXT("ShowFavoriteOptions", "Show Favorites");
+						const FText ShowFavoriteLabel = LOCTEXT("ShowFavoriteOptions_NewStyle", "Favorites");
 						ShowSection.AddMenuEntry(
 							"ShowFavorite",
 							ShowFavoriteLabel,
@@ -383,22 +265,6 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 							),
 							EUserInterfaceActionType::ToggleButton
 						);
-
-						if (!IsNewStyleEnabled())
-						{
-							ShowSection.AddMenuEntry(
-								"FilterRecursively",
-								LOCTEXT("FilterRecursivelyOption", "Filter Recursively"),
-								LOCTEXT("FilterRecursivelyOptionToolTip", "Should filters apply recursively in the view?"),
-								FSlateIcon(),
-								FUIAction(
-									FExecuteAction::CreateSP(AssetView, &SAssetView::ToggleFilteringRecursively),
-									FCanExecuteAction::CreateSP(AssetView, &SAssetView::IsToggleFilteringRecursivelyAllowed),
-									FIsActionChecked::CreateSP(AssetView, &SAssetView::IsFilteringRecursively)
-								),
-								EUserInterfaceActionType::ToggleButton
-							);
-						}
 
 						SetEntryOrder(
 							ShowSection.AddMenuEntry(
@@ -429,18 +295,14 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 					{
 						FToolMenuSection& ContentSection = InMenu->FindOrAddSection(
 							"Content",
-							IsNewStyleEnabled() ? FText::GetEmpty() : LOCTEXT("ContentHeading", "Content"),
-							FToolMenuInsert(IsNewStyleEnabled() ? "Show" : "View", EToolMenuInsertType::After));
+							FText::GetEmpty(),
+							FToolMenuInsert("Show", EToolMenuInsertType::After));
 
-						if (IsNewStyleEnabled())
-						{
-							ContentSection.AddSeparator("ContentSeparator");
-						}
+						ContentSection.AddSeparator("ContentSeparator");
 
-						const FText ShowAllFolderLabel = IsNewStyleEnabled() ?  LOCTEXT("ShowAllFolderOption_NewStyle", "All Folder") : LOCTEXT("ShowAllFolderOption", "Show All Folder");
-						FToolMenuSection& ShowAllFolderSection = IsNewStyleEnabled() ? ContentSection : *InMenu->FindSection("View");
+						const FText ShowAllFolderLabel = LOCTEXT("ShowAllFolderOption_NewStyle", "All Folder");
 						SetEntryOrder(
-							ShowAllFolderSection.AddMenuEntry(
+							ContentSection.AddMenuEntry(
 								"ShowAllFolder",
 								ShowAllFolderLabel,
 								LOCTEXT("ShowAllFolderOptionToolTip", "Show the all folder in the view?"),
@@ -502,17 +364,14 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 						);
 					}
 
-					if (IsNewStyleEnabled())
+					// Manage Section
 					{
-						// Manage Section
-						{
-							// @note: This section is used elsewhere - @see: SContentBrowser::ExtendViewOptionsMenu
-							FToolMenuSection& Section = InMenu->FindOrAddSection("Manage", LOCTEXT("ManageHeading", "Manage"), FToolMenuInsert("Search", EToolMenuInsertType::After));
-						}
+						// @note: This section is used elsewhere - @see: SContentBrowser::ExtendViewOptionsMenu
+						FToolMenuSection& Section = InMenu->FindOrAddSection("Manage", LOCTEXT("ManageHeading", "Manage"), FToolMenuInsert("Search", EToolMenuInsertType::After));
 					}
 
 					// Asset Columns/List Section
-					if (AssetView->GetColumnViewVisibility() == EVisibility::Visible || (IsNewStyleEnabled() && AssetView->GetListViewVisibility() == EVisibility::Visible))
+					if (AssetView->GetColumnViewVisibility() == EVisibility::Visible || AssetView->GetListViewVisibility() == EVisibility::Visible)
 					{
 						{
 							FToolMenuSection& Section = InMenu->FindOrAddSection("AssetColumns", LOCTEXT("ToggleColumnsHeading", "Columns"), FToolMenuInsert("Search", EToolMenuInsertType::After));
@@ -562,14 +421,6 @@ FDelayedAutoRegisterHelper SAssetView::ToolBarMenuExtensionRegistration(
 	EDelayedRegisterRunPhase::EndOfEngineInit,
 	[]
 	{
-		using namespace UE::Editor::ContentBrowser;
-
-		// @todo: Remove when old style is removed, all extensions are for the new style so early-out if it's not enabled
-		if (!IsNewStyleEnabled())
-		{
-			return;
-		}
-
 		static const FName ToolBarName("ContentBrowser.ToolBar");
 		if (UToolMenu* ToolBarMenu = UToolMenus::Get()->ExtendMenu(ToolBarName))
 		{
@@ -638,56 +489,51 @@ FDelayedAutoRegisterHelper SAssetView::NavigationBarMenuExtensionRegistration(
 		static const FName NavigationBarName("ContentBrowser.NavigationBar");
 		if (UToolMenu* NavigationBarMenu = UToolMenus::Get()->ExtendMenu(NavigationBarName))
 		{
-			static bool bIsNewStyleEnabled = UE::Editor::ContentBrowser::IsNewStyleEnabled();
+			FToolMenuSection& AssetViewInfoSection = NavigationBarMenu->FindOrAddSection("AssetViewInfo", { }, FToolMenuInsert("History", EToolMenuInsertType::Last));
+			AssetViewInfoSection.Alignment = EToolMenuSectionAlign::Last;
 
-			if (bIsNewStyleEnabled)
-			{
-				FToolMenuSection& AssetViewInfoSection = NavigationBarMenu->FindOrAddSection("AssetViewInfo", { }, FToolMenuInsert("History", EToolMenuInsertType::Last));
-				AssetViewInfoSection.Alignment = EToolMenuSectionAlign::Last;
-
-				AssetViewInfoSection.AddDynamicEntry(
-					"AssetViewInfo",
-					FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+			AssetViewInfoSection.AddDynamicEntry(
+				"AssetViewInfo",
+				FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+				{
+					if (const UContentBrowserToolbarMenuContext* Context = InSection.FindContext<UContentBrowserToolbarMenuContext>())
 					{
-						if (const UContentBrowserToolbarMenuContext* Context = InSection.FindContext<UContentBrowserToolbarMenuContext>())
+						if (Context->AssetView.IsValid())
 						{
-							if (Context->AssetView.IsValid())
-							{
-								const TSharedRef<SAssetView> AssetView = Context->AssetView.Pin().ToSharedRef();
+							const TSharedRef<SAssetView> AssetView = Context->AssetView.Pin().ToSharedRef();
 
-								FToolMenuEntry& AssetViewInfoEntry = InSection.AddEntry(
-									FToolMenuEntry::InitWidget(
-										"AssetViewInfo",
-										SNew(SBox)
-										.Padding(FMargin(4, 0, 4, 0))
+							FToolMenuEntry& AssetViewInfoEntry = InSection.AddEntry(
+								FToolMenuEntry::InitWidget(
+									"AssetViewInfo",
+									SNew(SBox)
+									.Padding(FMargin(4, 0, 4, 0))
+									[
+										SNew(SHorizontalBox)
+										+ SHorizontalBox::Slot()
+										.HAlign(HAlign_Left)
+										.FillWidth(1.0f)
 										[
-											SNew(SHorizontalBox)
-											+ SHorizontalBox::Slot()
-											.HAlign(HAlign_Left)
-											.FillWidth(1.0f)
-											[
-												SNew(STextBlock)
-												.Text(AssetView, &SAssetView::GetAssetCountText)
-											]
-											+ SHorizontalBox::Slot()
-											.HAlign(HAlign_Right)
-											.FillWidth(1.0f)
-											[
-												SNew(STextBlock)
-												.Text(AssetView, &SAssetView::GetMajorityAssetTypeText)
-												.Visibility(AssetView, &SAssetView::GetMajorityAssetTypeTextVisibility)
-												.ToolTipText(AssetView, &SAssetView::GetMajorityAssetTypeToolTipText)
-											]
-										],
-										FText::GetEmpty()));
-								AssetViewInfoEntry.WidgetData.StyleParams.VerticalAlignment = VAlign_Center;
-								AssetViewInfoEntry.WidgetData.StyleParams.HorizontalAlignment = HAlign_Fill;
-								AssetViewInfoEntry.WidgetData.StyleParams.FillSize = 1.0f;
-								AssetViewInfoEntry.WidgetData.StyleParams.SizeRule = FSizeParam::SizeRule_Stretch;
-							}
+											SNew(STextBlock)
+											.Text(AssetView, &SAssetView::GetAssetCountText)
+										]
+										+ SHorizontalBox::Slot()
+										.HAlign(HAlign_Right)
+										.FillWidth(1.0f)
+										[
+											SNew(STextBlock)
+											.Text(AssetView, &SAssetView::GetMajorityAssetTypeText)
+											.Visibility(AssetView, &SAssetView::GetMajorityAssetTypeTextVisibility)
+											.ToolTipText(AssetView, &SAssetView::GetMajorityAssetTypeToolTipText)
+										]
+									],
+									FText::GetEmpty()));
+							AssetViewInfoEntry.WidgetData.StyleParams.VerticalAlignment = VAlign_Center;
+							AssetViewInfoEntry.WidgetData.StyleParams.HorizontalAlignment = HAlign_Fill;
+							AssetViewInfoEntry.WidgetData.StyleParams.FillSize = 1.0f;
+							AssetViewInfoEntry.WidgetData.StyleParams.SizeRule = FSizeParam::SizeRule_Stretch;
 						}
-					}));
-			}
+					}
+				}));
 		}
 	});
 

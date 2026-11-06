@@ -3,7 +3,6 @@
 #include "ContentBrowserMenuUtils.h"
 #include "ContentBrowserConfig.h"
 #include "ContentBrowserMenuContexts.h"
-#include "ContentBrowserStyle.h"
 #include "Settings/ContentBrowserSettings.h"
 #include "ToolMenu.h"
 
@@ -213,12 +212,11 @@ void ContentBrowserMenuUtils::AddFiltersToMenu(UToolMenu* InMenu, const FName& I
 
 	FToolMenuSection& Section = InMenu->FindOrAddSection("Content", LOCTEXT("ContentHeading", "Content"), ContentMenuInsert);
 
-	// New style omits the "Show" prefix
-	const FText ShowCppLabel = UE::Editor::ContentBrowser::IsNewStyleEnabled() ?  LOCTEXT("ShowCppClassesOption_NewStyle", "C++ Classes") : LOCTEXT("ShowCppClassesOption", "Show C++ Classes");
-	const FText ShowDevelopersContentLabel = UE::Editor::ContentBrowser::IsNewStyleEnabled() ? LOCTEXT("ShowDevelopersContentOption_NewStyle", "Developers Content") : LOCTEXT("ShowDevelopersContentOption", "Show Developers Content");
-	const FText ShowEngineContentLabel = UE::Editor::ContentBrowser::IsNewStyleEnabled() ? LOCTEXT("ShowEngineFolderOption_NewStyle", "Engine Content") : LOCTEXT("ShowEngineFolderOption", "Show Engine Content");
-	const FText ShowPluginContentLabel = UE::Editor::ContentBrowser::IsNewStyleEnabled() ? LOCTEXT("ShowPluginFolderOption_NewStyle", "Plugin Content") : LOCTEXT("ShowPluginFolderOption", "Show Plugin Content");
-	const FText ShowLocalizedContentLabel = UE::Editor::ContentBrowser::IsNewStyleEnabled() ? LOCTEXT("ShowLocalizedContentOption_NewStyle", "Localized Content") : LOCTEXT("ShowLocalizedContentOption", "Show Localized Content");
+	const FText ShowCppLabel = LOCTEXT("ShowCppClassesOption_NewStyle", "C++ Classes");
+	const FText ShowDevelopersContentLabel = LOCTEXT("ShowDevelopersContentOption_NewStyle", "Developers Content");
+	const FText ShowEngineContentLabel = LOCTEXT("ShowEngineFolderOption_NewStyle", "Engine Content");
+	const FText ShowPluginContentLabel = LOCTEXT("ShowPluginFolderOption_NewStyle", "Plugin Content");
+	const FText ShowLocalizedContentLabel = LOCTEXT("ShowLocalizedContentOption_NewStyle", "Localized Content");
 
 	Section.AddMenuEntry(
 		"ShowCppClasses",

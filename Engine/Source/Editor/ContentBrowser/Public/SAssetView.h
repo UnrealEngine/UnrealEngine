@@ -609,9 +609,6 @@ private:
 	/** @return the view type setting path to use when looking up the setting in an ini. */
 	UE_API FString GetCurrentViewTypeSettingPath(const FString& SettingsString) const;
 
-	/** Calculates a new filler scale used to adjust the thumbnails to fill empty space. */
-	UE_API void CalculateFillScale( const FGeometry& AllottedGeometry );
-
 	/** Calculates the latest color and opacity for the hint on thumbnails */
 	UE_API void CalculateThumbnailHintColorAndOpacity();
 
@@ -624,8 +621,6 @@ private:
 	/** Creates a new list view */
 	UE_API TSharedRef<SAssetListView> CreateListView();
 
-	/** Creates a new column view */
-	UE_API TSharedRef<SAssetColumnView> CreateColumnView();
 	
 	/** Creates a custom view (if specified to the content browser module) */
 	UE_API TSharedRef<SWidget> CreateCustomView();
@@ -825,9 +820,6 @@ private:
 	/** Handler for tile view widget creation */
 	UE_API TSharedRef<ITableRow> MakeTileViewWidget(TSharedPtr<FAssetViewItem> AssetItem, const TSharedRef<STableViewBase>& OwnerTable);
 
-	/** Handler for column view widget creation */
-	UE_API TSharedRef<ITableRow> MakeColumnViewWidget(TSharedPtr<FAssetViewItem> AssetItem, const TSharedRef<STableViewBase>& OwnerTable);
-
 	/** Handler for when any asset item widget gets destroyed */
 	UE_API void AssetItemWidgetDestroyed(const TSharedPtr<FAssetViewItem>& Item);
 	
@@ -903,9 +895,6 @@ private:
 	/** Are thumbnails allowed to be scaled by the user */
 	UE_API bool IsThumbnailScalingAllowed() const;
 
-	/** Gets the current thumbnail scale */
-	UE_API float GetThumbnailScale() const;
-
 	/** Gets the current thumbnail size */
 	UE_API float GetThumbnailSizeValue() const;
 
@@ -918,9 +907,6 @@ private:
 	/** Gets the spacing dedicated to support type names */
 	UE_API float GetTileViewTypeNameHeight() const;
 
-	/** Gets the spacing needed to support source control icons. No scaling is required for this since the icon itself is not scaled by the thumbnail size. */
-	UE_API float GetSourceControlIconHeight() const;
-
 	/** Gets the scaled item height for the list view */
 	UE_API float GetListViewItemHeight() const;
 
@@ -932,9 +918,6 @@ private:
 
 	/** Get the TileView Thumbnail dimension height and width are the same for the thumbnail itself */
 	UE_API float GetTileViewThumbnailDimension() const;
-
-	/** Gets the scaled item height for the tile view before the filler scale is applied */
-	UE_API float GetTileViewItemBaseHeight() const;
 
 	/** Gets the final scaled item width for the tile view */
 	UE_API float GetTileViewItemWidth() const;
@@ -1233,18 +1216,10 @@ private:
 	int32 TileViewThumbnailResolution;
 	int32 TileViewThumbnailSize;
 	int32 TileViewThumbnailPadding;
-	int32 TileViewNameHeight;
-
-	/** The max and min thumbnail scales as a fraction of the rendered size */
-	float MinThumbnailScale;
-	float MaxThumbnailScale;
 
 	/** The max and min thumbnail sizes */
 	float MinThumbnailSize;
 	float MaxThumbnailSize;
-
-	/** Scalar applied to thumbnail sizes so that users thumbnails are scaled based on users display area size*/
-	float ThumbnailScaleRangeScalar;
 
 	/** Current thumbnail sizes */
 	TMap<EAssetViewType::Type, EThumbnailSize> ThumbnailSizes;
@@ -1255,9 +1230,6 @@ private:
 	const FString ColumnViewSpecifier = TEXT("Column");
 	const FString CustomViewSpecifier = TEXT("Custom");
 
-	/** The amount to scale each thumbnail so that the empty space is filled. */
-	float FillScale;
-
 	/** When in columns view, this is the name of the asset type which is most commonly found in the recent results */
 	FName MajorityAssetType;
 
@@ -1266,9 +1238,6 @@ private:
 
 	/** The manager responsible for sorting assets in the view */
 	TSharedPtr<FAssetViewSortManager> SortManager;
-
-	/** Flag indicating if we will be filling the empty space in the tile view. */
-	bool bFillEmptySpaceInTileView;
 
 	/** When true, selection change notifications will not be sent */
 	bool bBulkSelecting;
