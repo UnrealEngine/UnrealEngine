@@ -2,6 +2,7 @@
 
 #include "OnDemandInstallCache.h"
 #include "DiskCacheGovernor.h"
+#include "OnDemandConfig.h"
 #include "OnDemandHttpClient.h"
 #include "OnDemandIoStore.h"
 #include "OnDemandMisc.h"
@@ -176,6 +177,64 @@ namespace CVars
 		};
 
 		static const TStaticArray<int32, EOnDemandInstallCasType::Count> Values = GetFromCVar();
+		return Values;
+	}
+
+	static TAutoConsoleVariable<FString> CVar_IoStoreOnDemandInstallCacheDiskQuota(
+		TEXT("iostore.InstallCacheDiskQuota"),
+		FString(),
+		TEXT("Overrides [OnDemandInstall] <Prefix>.DiskQuota per install cache CAS type. Format: 'CasType1=Size;CasType2=Size;...', e.g. 'General=3264MB;MMap=1344MB'. ")
+		TEXT("Sizes without a suffix are bytes. Read once when the install cache is created, and the -Iad.<Prefix>.DiskQuota= command line argument takes precedence. ")
+		TEXT("A quota too small for the CAS's eager defrag blocks is ignored. ")
+		TEXT("Keep each quota within the persistent storage category budget for its directory, or the category reports over budget. ")
+		TEXT("Not for platforms using IndexedCacheStorage, which is sized from the ini quotas. On Windows, config rules that depend on the RHI apply too late to set it.")
+	);
+
+	static TStaticArray<int64, EOnDemandInstallCasType::Count> ParseInstallCacheDiskQuotas(FStringView Value)
+	{
+		using namespace UE::String;
+
+		TStaticArray<int64, EOnDemandInstallCasType::Count> DiskQuotas(InPlace, int64(-1));
+
+		ParseTokens(Value, TEXT(';'),
+			[&DiskQuotas](FStringView Token)
+			{
+				FStringView CasTypeName;
+				FStringView SizeValue;
+				if (!SplitFirstChar(Token, TEXT('='), CasTypeName, SizeValue))
+				{
+					UE_LOGF(LogIoStoreOnDemand, Error, "CVar iostore.InstallCacheDiskQuota contains bad token '%.*ls', skipping", Token.Len(), Token.GetData());
+					return;
+				}
+
+				EOnDemandInstallCasType CasType = EOnDemandInstallCasType::None;
+				LexFromString(CasType, CasTypeName);
+				if (CasType == EOnDemandInstallCasType::None)
+				{
+					UE_LOGF(LogIoStoreOnDemand, Error, "CVar iostore.InstallCacheDiskQuota contains unknown CAS type '%.*ls', skipping", CasTypeName.Len(), CasTypeName.GetData());
+					return;
+				}
+
+				SizeValue = SizeValue.TrimStartAndEnd();
+				const int64 DiskQuota = Config::ParseSizeParam(SizeValue);
+				if (DiskQuota <= 0)
+				{
+					UE_LOGF(LogIoStoreOnDemand, Error, "CVar iostore.InstallCacheDiskQuota contains invalid size '%.*ls' for CAS type '%.*ls', skipping",
+						SizeValue.Len(), SizeValue.GetData(), CasTypeName.Len(), CasTypeName.GetData());
+					return;
+				}
+
+				DiskQuotas[CasType] = DiskQuota;
+			},
+			EParseTokensOptions::SkipEmpty | EParseTokensOptions::Trim
+		);
+
+		return DiskQuotas;
+	}
+
+	static const TStaticArray<int64, EOnDemandInstallCasType::Count>& InstallCacheDiskQuota()
+	{
+		static const TStaticArray<int64, EOnDemandInstallCasType::Count> Values = ParseInstallCacheDiskQuotas(CVar_IoStoreOnDemandInstallCacheDiskQuota.GetValueOnAnyThread());
 		return Values;
 	}
 
@@ -3385,6 +3444,7 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 	using namespace UE::IoStore::OnDemand;
 
 	const TStaticArray<int32, EOnDemandInstallCasType::Count>& CVarEagerDefragBlockCountByType = CVars::EagerDefragBlockCount();
+	const TStaticArray<int64, EOnDemandInstallCasType::Count>& CVarDiskQuotaByType = CVars::InstallCacheDiskQuota();
 
 	FResult InitResult = MakeValue();
 
@@ -3410,12 +3470,37 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 
 		CacheState.PendingChunks.Configure(Config.MemoryQuota, CacheState.Cas.IsChunkCreationTimeEnabled());
 
-		UE_LOGF(LogIoStoreOnDemand, Log, "Initializing install cache CAS %ls, MaxMemoryCacheSize=%.2lf MiB, DiskQuota=%.2lf MiB, MaxJournalSize=%.2lf KiB, MaxBlockSize=%.2lf MiB, MinBlockSize=%.2lf MiB",
-			LexToString(CasConfig.Type), ToMiB(CacheState.PendingChunks.MaxSize), ToMiB(CasConfig.DiskQuota), ToKiB(MaxJournalSize), ToMiB(CacheState.Cas.GetMaxBlockSize()), ToMiB(CacheState.Cas.GetMinBlockSize()));
+		const int32 CVarEagerDefragBlockCount = CVarEagerDefragBlockCountByType[CasConfig.Type];
+		auto GetMaxBlockCount = [&CacheState, &CasConfig](uint64 InDiskQuota) -> uint64
+		{
+			return (InDiskQuota - CacheState.Cas.GetMaxBlockSize()) / CasConfig.MaxBlockSize;
+		};
 
 		// One block of the quota is reserved for defragmentation overhead
 		const uint64 SmallestDiskQuota = 2 * CacheState.Cas.GetMaxBlockSize();
-		if (CasConfig.DiskQuota < SmallestDiskQuota)
+
+		uint64 DiskQuota = CasConfig.DiskQuota;
+		if (const int64 CVarDiskQuota = CVarDiskQuotaByType[CasConfig.Type]; CVarDiskQuota > 0 && !CasConfig.bDiskQuotaFromCommandLine)
+		{
+			// The CVar can come from a remote config rule, so a quota too small for the cache is ignored rather than fatal below
+			const uint64 SmallestEagerDefragBlockCount = CVarEagerDefragBlockCount >= 0
+				? FMath::Min<uint64>(CVarEagerDefragBlockCount, CasConfig.EagerDefragBlockCount)
+				: CasConfig.EagerDefragBlockCount;
+			if (uint64(CVarDiskQuota) < SmallestDiskQuota || GetMaxBlockCount(uint64(CVarDiskQuota)) <= SmallestEagerDefragBlockCount)
+			{
+				UE_LOGF(LogIoStoreOnDemand, Error, "Ignoring CVar iostore.InstallCacheDiskQuota of %.2lf MiB for CAS %ls, it can't hold %" UINT64_FMT " eager defrag blocks",
+					ToMiB(uint64(CVarDiskQuota)), LexToString(CasConfig.Type), SmallestEagerDefragBlockCount);
+			}
+			else
+			{
+				DiskQuota = uint64(CVarDiskQuota);
+			}
+		}
+
+		UE_LOGF(LogIoStoreOnDemand, Log, "Initializing install cache CAS %ls, MaxMemoryCacheSize=%.2lf MiB, DiskQuota=%.2lf MiB, MaxJournalSize=%.2lf KiB, MaxBlockSize=%.2lf MiB, MinBlockSize=%.2lf MiB",
+			LexToString(CasConfig.Type), ToMiB(CacheState.PendingChunks.MaxSize), ToMiB(DiskQuota), ToKiB(MaxJournalSize), ToMiB(CacheState.Cas.GetMaxBlockSize()), ToMiB(CacheState.Cas.GetMinBlockSize()));
+
+		if (DiskQuota < SmallestDiskQuota)
 		{
 			UE_LOGF(LogIoStoreOnDemand, Fatal, "Failed to initialize install cache CAS %ls - disk quota must be at least %.2lf MiB", LexToString(CasConfig.Type), ToMiB(SmallestDiskQuota));
 			return;
@@ -3426,9 +3511,8 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 
 		CacheState.EagerDefragBlockCount = CasConfig.EagerDefragBlockCount;
 		CacheState.PruneMinStaleRatio = CasConfig.PruneMinStaleRatio;
-		const int32 CVarEagerDefragBlockCount = CVarEagerDefragBlockCountByType[CasConfig.Type];
 
-		const uint64 MaxBlockCount = (CasConfig.DiskQuota - CacheState.Cas.GetMaxBlockSize()) / CasConfig.MaxBlockSize;
+		const uint64 MaxBlockCount = GetMaxBlockCount(DiskQuota);
 		if (CVarEagerDefragBlockCount >= 0)
 		{
 			if (MaxBlockCount <= CVarEagerDefragBlockCount)
@@ -3448,7 +3532,7 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 		}
 
 		// Runtime quotas can only grow from here, so the checks above hold for all of them
-		CacheState.MinDiskQuota = CasConfig.DiskQuota;
+		CacheState.MinDiskQuota = DiskQuota;
 		CacheState.StorageCategory = CasConfig.StorageCategory;
 		ApplyDiskQuota(CacheState, CacheState.MinDiskQuota);
 
@@ -9113,6 +9197,35 @@ struct FOnDemandInstallCacheTestAccess
 
 	static constexpr uint64 TestChunkSize = 256 << 10;
 };
+
+TEST_CASE("IoStore::OnDemand::InstallCache::ParseInstallCacheDiskQuotas", "[IoStoreOnDemand][InstallCache]")
+{
+	SECTION("Empty")
+	{
+		const TStaticArray<int64, EOnDemandInstallCasType::Count> DiskQuotas = CVars::ParseInstallCacheDiskQuotas(TEXTVIEW(""));
+		for (int64 DiskQuota : DiskQuotas)
+		{
+			CHECK(DiskQuota == -1);
+		}
+	}
+
+	SECTION("PerCasType")
+	{
+		const TStaticArray<int64, EOnDemandInstallCasType::Count> DiskQuotas = CVars::ParseInstallCacheDiskQuotas(TEXTVIEW(" General=3264MB ; MMap=1344MB ;"));
+		CHECK(DiskQuotas[EOnDemandInstallCasType::General] == (3264ll << 20));
+		CHECK(DiskQuotas[EOnDemandInstallCasType::MMap] == (1344ll << 20));
+		CHECK(DiskQuotas[EOnDemandInstallCasType::GfpCache] == -1);
+	}
+
+	SECTION("InvalidTokensAreSkipped")
+	{
+		const TStaticArray<int64, EOnDemandInstallCasType::Count> DiskQuotas = CVars::ParseInstallCacheDiskQuotas(TEXTVIEW("General;Unknown=1GB;MMap=NotASize;GfpSharedCache=1.5GB;GfpCache=2GB"));
+		CHECK(DiskQuotas[EOnDemandInstallCasType::General] == -1);
+		CHECK(DiskQuotas[EOnDemandInstallCasType::MMap] == -1);
+		CHECK(DiskQuotas[EOnDemandInstallCasType::GfpSharedCache] == -1);
+		CHECK(DiskQuotas[EOnDemandInstallCasType::GfpCache] == (2ll << 30));
+	}
+}
 
 TEST_CASE("IoStore::OnDemand::InstallCache::DiskQuota", "[IoStoreOnDemand][InstallCache]")
 {

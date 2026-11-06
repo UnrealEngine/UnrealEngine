@@ -2,6 +2,7 @@
 
 #include "OnDemandConfig.h"
 
+#include "Algo/AllOf.h"
 #include "Algo/Find.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
@@ -11,6 +12,7 @@
 #include "IO/Serialization/OnDemandContainerToc.h"
 #include "IasCache.h"
 #include "Misc/Base64.h"
+#include "Misc/Char.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/CoreMisc.h"
@@ -93,31 +95,40 @@ static bool ApplyEncryptionKeyFromString(const FString& GuidKeyPair)
 ////////////////////////////////////////////////////////////////////////////////
 int64 ParseSizeParam(FStringView Value)
 {
+	struct FSizeSuffix
+	{
+		FStringView Text;
+		int32 Shift;
+	};
+	static const FSizeSuffix SizeSuffixes[] =
+	{
+		{ TEXTVIEW("GiB"), 30 }, { TEXTVIEW("GB"), 30 },
+		{ TEXTVIEW("MiB"), 20 }, { TEXTVIEW("MB"), 20 },
+		{ TEXTVIEW("KiB"), 10 }, { TEXTVIEW("KB"), 10 },
+	};
+
 	Value = Value.TrimStartAndEnd();
+
+	int32 Shift = 0;
+	for (const FSizeSuffix& SizeSuffix : SizeSuffixes)
+	{
+		if (Value.EndsWith(SizeSuffix.Text))
+		{
+			Value = Value.LeftChop(SizeSuffix.Text.Len()).TrimEnd();
+			Shift = SizeSuffix.Shift;
+			break;
+		}
+	}
+
+	// LexFromString stops at the first non-digit, which would read '1.5GB' as 1 GiB
+	if (Value.IsEmpty() || !Algo::AllOf(Value, [](TCHAR Char) { return FChar::IsDigit(Char); }))
+	{
+		return -1;
+	}
 
 	int64 Size = 0;
 	LexFromString(Size, Value);
-
-	if (Size > 0)
-	{
-		// Now we have a valid integer value we should check to see if any size extension was in the string
-
-		if (Value.EndsWith(TEXT("GB")) || Value.EndsWith(TEXT("GiB")))
-		{
-			return Size << 30;
-		}
-
-		if (Value.EndsWith(TEXT("MB")) || Value.EndsWith(TEXT("MiB")))
-		{
-			return Size << 20;
-		}
-
-		if (Value.EndsWith(TEXT("KB")) || Value.EndsWith(TEXT("KiB")))
-		{
-			return Size << 10;
-		}
-	}
-	return Size;
+	return Size << Shift;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -459,13 +470,14 @@ TIoStatusOr<FOnDemandInstallCacheConfig> TryParseInstallCacheConfig(const TCHAR*
 	{
 		const TCHAR* ConfigPrefix = ConfigPrefixByType[CasType];
 
-		const int64 DiskQuota = [ConfigPrefix, CommandLine]
+		const int64 DiskQuota = [ConfigPrefix, CommandLine, &OutConfig]
 		{
 			const FString Param = FString::Printf(TEXT("-Iad.%s.DiskQuota="), ConfigPrefix);
 			const FString ConfigKey = FString::Printf(TEXT("%s.DiskQuota"), ConfigPrefix);
 
 			if (FString ParamValue; FParse::Value(CommandLine, *Param, ParamValue))
 			{
+				OutConfig.bDiskQuotaFromCommandLine = true;
 				return Config::ParseSizeParam(ParamValue);
 			}
 			else if (FString ValueStr; GConfig->GetString(TEXT("OnDemandInstall"), *ConfigKey, ValueStr, GEngineIni))
@@ -706,7 +718,12 @@ TEST_CASE("IoStore::OnDemand::ParseSizeParam", "[IoStoreOnDemand][Ias]")
 		CHECK(ParseSizeParam(TEXT("2GB")) != 1073741824);
 		CHECK(ParseSizeParam(TEXT("2GiB")) != 1073741824);
 
-		CHECK(ParseSizeParam(TEXT("Invalid")) == 0);
+		CHECK(ParseSizeParam(TEXT("512 MB")) == (512ll << 20));
+		CHECK(ParseSizeParam(TEXT("1.5GB")) == -1);
+		CHECK(ParseSizeParam(TEXT("-1")) == -1);
+		CHECK(ParseSizeParam(TEXT("-1GB")) == -1);
+		CHECK(ParseSizeParam(TEXT("GB")) == -1);
+		CHECK(ParseSizeParam(TEXT("Invalid")) == -1);
 	}
 
 	SECTION("ParseFromCommandLine")

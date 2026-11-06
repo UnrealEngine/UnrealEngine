@@ -44,7 +44,7 @@ namespace Config
  * 
  * @param	Value	The string to parse the integer from.
  * 
- * @return	The integer in the string, 0 if no valid integer was found.
+ * @return	The integer in the string, -1 if the string is not a non-negative whole number with an optional unit.
  */
 int64 ParseSizeParam(FStringView Value);
 
@@ -62,7 +62,7 @@ int64 ParseSizeParam(FStringView Value);
  * @param	Param		The parameter on the commandline to parse.
  * 
  * @return	The parameter value as an integer, -1 if the parameter could not be found on the commandline
- *			and 0 if the parameter was not a valid integer.
+ *			or its value could not be parsed.
  */
 int64 ParseSizeParam(const TCHAR* CommandLine, const TCHAR* Param);
 

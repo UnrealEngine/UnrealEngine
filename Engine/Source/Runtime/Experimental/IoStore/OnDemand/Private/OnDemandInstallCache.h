@@ -112,6 +112,8 @@ struct FOnDemandInstallCasConfig
 	FString CasSubdirectory;
 	// Starting disk quota, and the smallest that can be set at runtime
 	uint64	DiskQuota = 1ull << 30;
+	// The command line quota takes precedence over iostore.InstallCacheDiskQuota
+	bool	bDiskQuotaFromCommandLine = false;
 	// Persistent storage category whose optional quota follows the disk quotas of the CAS that name it. The General CAS's
 	// category also counts the journal, which is in the cache root.
 	FString	StorageCategory;
