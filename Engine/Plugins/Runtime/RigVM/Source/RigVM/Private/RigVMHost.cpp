@@ -231,7 +231,11 @@ void URigVMHost::PreSave(FObjectPreSaveContext SaveContext)
 			{
 				UserDefinedEnumToPathName = MoveTemp(Enums);
 			}
-			TArray<FString> Plugins = ComputeRequiredPlugins(true /* filter self references */);
+			// The required plugin list is read from assets and class defaults, never from an instance, and regenerating it here
+			// made the saved list depend on whether the instance's VM had initialized. The archetype was finalized above, so
+			// taking its list delta-serializes to nothing whatever the instance's state.
+			const URigVMHost* Archetype = Cast<URigVMHost>(GetArchetype());
+			TArray<FString> Plugins = Archetype ? Archetype->RequiredPlugins : ComputeRequiredPlugins(true /* filter self references */);
 			if (Plugins != RequiredPlugins)
 			{
 				RequiredPlugins = MoveTemp(Plugins);
