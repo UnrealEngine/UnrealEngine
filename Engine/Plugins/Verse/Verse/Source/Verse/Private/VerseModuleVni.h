@@ -176,7 +176,7 @@ private:
 	UE_VERSE_FIELD(TVal<double>, __VerseOnly_PiFloat, {});
 
 	UPROPERTY()
-	UE_VERSE_FIELD(TInterfaceInstance<verse::clock>, SecondsSinceEpochClock, { EDefaultConstructNonNullPtr::UnsafeDoNotUse });
+	UE_VERSE_FIELD(TVal<TInterfaceInstance<verse::clock>>, __VerseOnly_SecondsSinceEpochClock, { EDefaultConstructNonNullPtr::UnsafeDoNotUse });
 };
 
 } // namespace verse
