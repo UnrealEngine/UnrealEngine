@@ -6,6 +6,7 @@
 #include "MetaHumanPerformanceViewportSettings.h"
 #include "MetaHumanIdentity.h"
 #include "MetaHumanIdentityParts.h"
+#include "MetaHumanJawSolverType.h"
 #include "MetaHumanIdentityPose.h"
 #include "MetaHumanConformer.h"
 #include "MetaHumanFaceContourTrackerAsset.h"
@@ -1823,16 +1824,47 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				Solver->BrowJSONData = Face->GetBrowsBuffer();
 				Solver->PCARigMemoryBuffer = Face->GetPCARig();
 
-				if ((!Face->HasPredictiveSolvers() && !Solver->bSkipPredictiveSolver) || !Face->HasPredictiveWithoutTeethSolver())
+				// The Identity's single stored global teeth solver is authoritative: the runtime solve uses the jaw solver type
+				// the Identity was trained with (the mh.Identity.JawSolverTrainingType CVar only selects the type at train time).
+				const EJawSolverType TrainedJawSolverType = Face->GetTrainedJawSolverType();
+				const TCHAR* JawSolverTypeName = TrainedJawSolverType == EJawSolverType::DirectPredictor ? TEXT("DirectJawPredictor") : TEXT("PredictiveSolver");
+				UE_LOGF(LogMetaHumanPerformance, Display, "Jaw solver type (trained): %ls (global teeth solver available: %ls)",
+					JawSolverTypeName,
+					Face->HasGlobalTeethSolver() ? TEXT("yes") : TEXT("no"));
+
+				// Direct-predictor Identities never train the preview solvers (see FPredictiveSolverProvider), so whether the
+				// predictive solve can be skipped follows from the Identity's stored jaw type rather than the bSkipPreview
+				// setting. Otherwise the default (bSkipPreview == false) would reject a correctly trained direct Identity as untrained.
+				// A Preview-type solve still needs the preview solvers, which a direct-predictor Identity does not have, so it fails (below).
+				if (TrainedJawSolverType == EJawSolverType::DirectPredictor && SolveType != ESolveType::Preview)
 				{
-					UE_LOGF(LogMetaHumanPerformance, Warning, "Predictive solvers are not trained");
+					Solver->bSkipPredictiveSolver = true;
+				}
+
+				// Require the global teeth solver to be present (preserves the existing fail-if-untrained behavior).
+				const bool bTeethSolverReady = Face->HasGlobalTeethSolver();
+
+				// This only changes which error is reported, not when a solve is rejected: a Preview solve already failed here for a
+				// direct-predictor Identity without preview solvers. The Identity is correctly trained in that case, so say that Preview
+				// is unavailable rather than the misleading "not trained". An Identity that does hold preview solvers (for example one
+				// whose jaw model was swapped through SetGlobalTeethSolver) still runs Preview, matching the PerformanceReady gate.
+				const bool bPreviewUnsupportedByJawSolver = bTeethSolverReady && SolveType == ESolveType::Preview && TrainedJawSolverType == EJawSolverType::DirectPredictor && !Face->HasPredictiveSolvers();
+
+				if (bPreviewUnsupportedByJawSolver || (!Face->HasPredictiveSolvers() && !Solver->bSkipPredictiveSolver) || !bTeethSolverReady)
+				{
+					const char* FailureMessage = bPreviewUnsupportedByJawSolver ? "Preview solve is not supported by the Direct Predictor jaw solver" : "Predictive solvers are not trained";
+					const UE::MetaHuman::Pipeline::FFaceTrackerIPhoneManagedNode::ErrorCode FailureCode = bPreviewUnsupportedByJawSolver
+						? UE::MetaHuman::Pipeline::FFaceTrackerIPhoneManagedNode::ErrorCode::PreviewNotSupportedByJawSolver
+						: UE::MetaHuman::Pipeline::FFaceTrackerIPhoneManagedNode::ErrorCode::UntrainedSolvers;
+
+					UE_LOGF(LogMetaHumanPerformance, Warning, "%hs", FailureMessage);
 
 					// Ensure registered listeners (toolkit) is notified and gracefully handles any cancellation by the solver dialog
 					TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> FailPipelineData = MakeShared<UE::MetaHuman::Pipeline::FPipelineData>();
 					FailPipelineData->SetExitStatus(UE::MetaHuman::Pipeline::EPipelineExitStatus::ProcessError);
-					FailPipelineData->SetErrorMessage("Predictive solvers are not trained");
+					FailPipelineData->SetErrorMessage(FailureMessage);
 					FailPipelineData->SetErrorNodeName(Solver->Name);
-					FailPipelineData->SetErrorNodeCode(UE::MetaHuman::Pipeline::FFaceTrackerIPhoneManagedNode::ErrorCode::UntrainedSolvers);
+					FailPipelineData->SetErrorNodeCode(FailureCode);
 					CurrentlyProcessedPerformance.Reset();
 					OnProcessingFinishedDelegate.Broadcast(FailPipelineData);
 
@@ -1844,7 +1876,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				// Predictive solvers are already trained in the Identity parts (if enabled).
 				Solver->PredictiveSolvers = Face->GetPredictiveSolvers();
-				Solver->PredictiveWithoutTeethSolver = Face->GetPredictiveWithoutTeethSolver();
+				// Hand the single global teeth solver and its type to the pipeline node; the node sets and enables it in Start().
+				Solver->GlobalTeethSolver = Face->GetGlobalTeethSolverModel();
+				Solver->JawSolverType = Face->GetTrainedJawSolverType();
 			}
 		}
 
@@ -2018,7 +2052,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					PostProcessing->DNAReader = USkelMeshDNAUtils::GetDNAReader(Face->RigComponent->GetSkeletalMeshAsset());
 				}
 
-				PostProcessing->PredictiveWithoutTeethSolver = Face->GetPredictiveWithoutTeethSolver();
+				// The Identity's single stored global teeth solver is authoritative; use the type it was trained with.
+				PostProcessing->GlobalTeethSolver = Face->GetGlobalTeethSolverModel();
+				PostProcessing->JawSolverType = Face->GetTrainedJawSolverType();
 
 				for (int32 Frame = PipelineFrameRanges[PipelineFrameRangesIndex].StartFrame; Frame < PipelineFrameRanges[PipelineFrameRangesIndex].EndFrame; ++Frame)
 				{

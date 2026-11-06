@@ -16,6 +16,7 @@ public class MetaHumanIdentity : ModuleRules
 			"MetaHumanCaptureData",
 			"MetaHumanPipelineCore",
 			"MetaHumanCoreTechLib",
+			"MeshTrackerInterface",
 			"Json",
 		});
 

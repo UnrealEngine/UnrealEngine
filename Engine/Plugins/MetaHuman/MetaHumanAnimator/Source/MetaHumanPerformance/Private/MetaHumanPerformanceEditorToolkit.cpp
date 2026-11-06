@@ -1734,6 +1734,11 @@ void FMetaHumanPerformanceEditorToolkit::HandleProcessingFinished(TSharedPtr<con
 			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("PipelineUntrainedSolversError", "The Performance Pipeline cannot be processed because the MetaHuman Identity has not been prepared to process performances.\n\nUse the \"Prepare for Performance\" button in the MetaHuman Identity editor to prepare the MetaHuman Identity."));
 		}
 		else if (!InPipelineData->GetErrorNodeName().IsEmpty() && InPipelineData->GetErrorNodeName().Equals("Solver", ESearchCase::IgnoreCase) &&
+			InPipelineData->GetErrorNodeCode() == UE::MetaHuman::Pipeline::FFaceTrackerIPhoneManagedNode::ErrorCode::PreviewNotSupportedByJawSolver)
+		{
+			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("PipelinePreviewNotSupportedByJawSolverError", "The Performance Pipeline cannot run a Preview solve because the MetaHuman Identity was prepared with the Direct Predictor jaw solver, which does not train the preview solvers.\n\nUse a different solve type, or prepare the MetaHuman Identity again with the Pose-Based jaw solver."));
+		}
+		else if (!InPipelineData->GetErrorNodeName().IsEmpty() && InPipelineData->GetErrorNodeName().Equals("Solver", ESearchCase::IgnoreCase) &&
 			InPipelineData->GetErrorNodeCode() == UE::MetaHuman::Pipeline::FFaceTrackerIPhoneManagedNode::ErrorCode::NoContourData)
 		{
 			FMessageDialog::Open(EAppMsgType::Ok,

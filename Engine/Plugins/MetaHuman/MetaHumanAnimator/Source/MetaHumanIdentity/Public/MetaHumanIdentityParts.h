@@ -328,9 +328,48 @@ public:
 	UE_API TArray<uint8> GetPredictiveSolvers() const;
 	UE_API void ClearPredictiveSolvers();
 
+	/**
+	 * Stores the global teeth/jaw solver model in the single bulk-data slot. PoseBased models are stored raw;
+	 * DirectPredictor models are stored behind a small type envelope so the type can be derived on load.
+	 */
+	UE_API void SetGlobalTeethSolver(EJawSolverType Type, TConstArrayView<uint8> Model);
+	/** Returns the raw model bytes (envelope stripped) of the stored global teeth/jaw solver. */
+	UE_API TArray<uint8> GetGlobalTeethSolverModel() const;
+	/** True only if a non-empty model is stored; a typed envelope around an empty DirectPredictor model does not count. */
+	UE_API bool HasGlobalTeethSolver() const;
+	UE_API void ClearGlobalTeethSolver();
+
+	/**
+	 * The jaw/teeth solver type this Identity was trained with, derived from the type envelope of the single
+	 * stored global teeth solver blob (PoseBased when the blob is empty or carries no envelope).
+	 */
+	UE_API EJawSolverType GetTrainedJawSolverType() const;
+
+	/**
+	 * Stores the result of a successful solver training pass: the preview solvers, and the global teeth/jaw solver
+	 * tagged with the jaw solver type it was trained as (InResult.JawSolverType). This is the single place trained
+	 * results are applied, so the editor, scripting and Face::TrainSolvers paths cannot drift apart.
+	 */
+	UE_API void SetTrainedSolvers(const FPredictiveSolversResult& InResult);
+
+	/** The jaw solver type currently selected for training by the mh.Identity.JawSolverTrainingType console variable. */
+	UE_API static EJawSolverType GetConfiguredJawSolverType();
+
+	/** Localized display name of a jaw solver type, for editor panels. */
+	UE_API static FText GetJawSolverTypeDisplayText(EJawSolverType InType);
+
+	UE_DEPRECATED(6.0, "Use SetGlobalTeethSolver, which also takes the jaw solver type.")
 	UE_API void SetPredictiveWithoutTeethSolver(TConstArrayView<uint8> InPredictiveWithoutTeethSolver);
+
+	/** Returns the stored model only if it is a pose-based one, which is all this function ever held. */
+	UE_DEPRECATED(6.0, "Use GetGlobalTeethSolverModel, which also covers the direct predictor.")
 	UE_API TArray<uint8> GetPredictiveWithoutTeethSolver() const;
+
+	/** True only for a stored pose-based model, which is all this function ever reported. */
+	UE_DEPRECATED(6.0, "Use HasGlobalTeethSolver, which also covers the direct predictor.")
 	UE_API bool HasPredictiveWithoutTeethSolver() const;
+
+	UE_DEPRECATED(6.0, "Use ClearGlobalTeethSolver.")
 	UE_API void ClearPredictiveWithoutTeethSolver();
 
 	/** Get the camera calibrations associated with the provided pose and frame index, and also return the full camera name for that pose and frame*/
@@ -426,10 +465,27 @@ private:
 	/** Holds the trained predictive solvers, which are used for the preview solve */
 	UE::Serialization::FEditorBulkData PredictiveSolversBulkData;
 
-	/** Holds the trained predictive solver without teeth,which is used for the global teeth solve */
+	/** Holds the trained global teeth/jaw solver (pose-based or direct predictor) used for the global teeth solve.
+	 *  PoseBased models are stored raw; other types are wrapped in a small envelope (see MetaHumanIdentityParts.cpp). */
 	UE::Serialization::FEditorBulkData PredictiveWithoutTeethSolverBulkData;
 
 private:
+
+	/**
+	 * What the stored global teeth solver blob contains. Working this out means reading the whole (several MB) bulk
+	 * data payload, and the details panels ask on every redraw, so it is derived once and cached.
+	 */
+	struct FGlobalTeethSolverInfo
+	{
+		EJawSolverType Type = EJawSolverType::PoseBased;
+		bool bHasModel = false;
+	};
+
+	/** Reads the cached info, deriving it from the stored blob on first use. */
+	const FGlobalTeethSolverInfo& GetGlobalTeethSolverInfo() const;
+
+	/** Not serialized. Reset whenever the blob can change: Set/Clear and Serialize (load, undo/redo). */
+	mutable TOptional<FGlobalTeethSolverInfo> CachedGlobalTeethSolverInfo;
 
 	UPROPERTY(NonTransactional)
 	TArray<uint8> RawDNABuffer_DEPRECATED;

@@ -101,6 +101,18 @@ namespace
 		ECVF_Default
 	};
 
+	// This CVar is a TRAIN-TIME selector only: it chooses which jaw/teeth solver type to train at Prepare for
+	// Performance. It does NOT affect the runtime solve, which is stored-type-wins -- the Performance pipeline uses
+	// whichever type the Identity was actually trained with. Accepted values: pose-based | direct-predictor.
+	TAutoConsoleVariable<FString> CVarJawSolverTrainingType{
+		TEXT("mh.Identity.JawSolverTrainingType"),
+		TEXT("pose-based"),
+		TEXT("Selects the jaw/teeth solver type to TRAIN at Prepare for Performance: pose-based | direct-predictor. "
+			 "The runtime solve uses whichever type the Identity was actually trained with; this CVar does not affect "
+			 "runtime. pose-based also trains the preview solvers; direct-predictor does not. Default pose-based."),
+		ECVF_Default
+	};
+
 	static constexpr TCHAR DepthSuffix[] = TEXT("Depth");
 
 	// Code copied from the Engine\Plugins\MetaHuman\MetaHumanCharacter\Source\MetaHumanCharacterEditor\Private\MetaHumanCharacterSkelMeshUtils.cpp
@@ -178,7 +190,6 @@ namespace
 		InSkelMesh->CalculateInvRefMatrices(); // Needs to be called after RefSkelModifier is destroyed
 	}
 }
-
 
 //////////////////////////////////////////////////////////////////////////
 // UMetaHumanIdentityFace
@@ -457,6 +468,9 @@ void UMetaHumanIdentityFace::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 
+	// Loading or undo/redo can replace the stored global teeth solver blob, so whatever was derived from it is stale.
+	CachedGlobalTeethSolverInfo.Reset();
+
 	Ar.UsingCustomVersion(FMetaHumanIdentityCustomVersion::GUID);
 
 	const int32 IdentityVersion = Ar.CustomVer(FMetaHumanIdentityCustomVersion::GUID);
@@ -473,7 +487,7 @@ void UMetaHumanIdentityFace::Serialize(FArchive& Ar)
 		SetPCARig(PCARig_DEPRECATED);
 		SetBrowsBuffer(BrowsBuffer_DEPRECATED);
 		SetPredictiveSolvers(PredictiveSolvers_DEPRECATED);
-		SetPredictiveWithoutTeethSolver(PredictiveWithoutTeethSolver_DEPRECATED);
+		SetGlobalTeethSolver(EJawSolverType::PoseBased, PredictiveWithoutTeethSolver_DEPRECATED);
 	}
 	else
 	{
@@ -747,7 +761,7 @@ void UMetaHumanIdentityFace::ResetRigComponent(bool bInCreateNewRigComponent)
 
 	ClearPCARig();
 	ClearPredictiveSolvers();
-	ClearPredictiveWithoutTeethSolver();
+	ClearGlobalTeethSolver();
 
 	ClearBrowsBuffer();
 
@@ -1043,7 +1057,7 @@ EIdentityErrorCode UMetaHumanIdentityFace::Finalize()
 {
 	ClearPCARig();
 	ClearPredictiveSolvers();
-	ClearPredictiveWithoutTeethSolver();
+	ClearGlobalTeethSolver();
 
 	FScopedSlowTask FinalizingProgress(2, LOCTEXT("FinalizingIdentity", "Finalizing current operation..."));
 	FinalizingProgress.MakeDialog();
@@ -1275,24 +1289,162 @@ void UMetaHumanIdentityFace::ClearPredictiveSolvers()
 	PredictiveSolversBulkData.Reset();
 }
 
+// The single global teeth solver slot stores either a raw pose-based model (no header, byte-identical to the
+// historical format) or, for DirectPredictor, [0x00 'M' 'H' 'J' 'S'][uint8(EJawSolverType)][payload].
+// The raw pose-based payload is a dlib-serialized std::map<string, RigPredictiveSolver> (not JSON): dlib writes a
+// non-empty map's size prefix as a signed varint whose first byte encodes the byte-count, so it cannot be the exact
+// 5-byte sequence {0x00 'M' 'H' 'J' 'S'}. The sniff therefore distinguishes the two formats unambiguously.
+static constexpr uint8 GJawMagic[5] = { 0x00, 'M', 'H', 'J', 'S' };
+static constexpr int32 GJawHeaderSize = 6;
+
+static bool HasJawMagic(TConstArrayView<uint8> InPayload)
+{
+	return InPayload.Num() >= GJawHeaderSize && FMemory::Memcmp(InPayload.GetData(), GJawMagic, sizeof(GJawMagic)) == 0;
+}
+
+void UMetaHumanIdentityFace::SetGlobalTeethSolver(EJawSolverType Type, TConstArrayView<uint8> Model)
+{
+	CachedGlobalTeethSolverInfo.Reset();
+
+	if (Type == EJawSolverType::PoseBased)
+	{
+		SetBulkDataPayload(PredictiveWithoutTeethSolverBulkData, Model);
+	}
+	else
+	{
+		TArray<uint8> Enveloped;
+		Enveloped.Reserve(GJawHeaderSize + Model.Num());
+		Enveloped.Append(GJawMagic, sizeof(GJawMagic));
+		Enveloped.Add(static_cast<uint8>(Type));
+		Enveloped.Append(Model.GetData(), Model.Num());
+		SetBulkDataPayload(PredictiveWithoutTeethSolverBulkData, Enveloped);
+	}
+}
+
+TArray<uint8> UMetaHumanIdentityFace::GetGlobalTeethSolverModel() const
+{
+	TArray<uint8> Payload = GetBulkDataPayload(PredictiveWithoutTeethSolverBulkData);
+	if (HasJawMagic(Payload))
+	{
+		Payload.RemoveAt(0, GJawHeaderSize);
+	}
+	return Payload;
+}
+
+const UMetaHumanIdentityFace::FGlobalTeethSolverInfo& UMetaHumanIdentityFace::GetGlobalTeethSolverInfo() const
+{
+	if (!CachedGlobalTeethSolverInfo.IsSet())
+	{
+		FGlobalTeethSolverInfo Info;
+
+		if (PredictiveWithoutTeethSolverBulkData.HasPayloadData())
+		{
+			const TArray<uint8> Payload = GetBulkDataPayload(PredictiveWithoutTeethSolverBulkData);
+
+			if (HasJawMagic(Payload))
+			{
+				// A tag byte this build does not recognize is treated as pose-based, as it always has been
+				if (Payload[GJawHeaderSize - 1] == static_cast<uint8>(EJawSolverType::DirectPredictor))
+				{
+					Info.Type = EJawSolverType::DirectPredictor;
+				}
+
+				// A typed envelope around an empty model is still stored as a non-empty blob, so only bytes beyond
+				// the header mean a model exists. This keeps the readiness gate and the Performance preflight from
+				// treating a typed-but-empty model as trained.
+				Info.bHasModel = Payload.Num() > GJawHeaderSize;
+			}
+			else
+			{
+				Info.bHasModel = !Payload.IsEmpty();
+			}
+		}
+
+		CachedGlobalTeethSolverInfo = Info;
+	}
+
+	return CachedGlobalTeethSolverInfo.GetValue();
+}
+
+bool UMetaHumanIdentityFace::HasGlobalTeethSolver() const
+{
+	return GetGlobalTeethSolverInfo().bHasModel;
+}
+
+void UMetaHumanIdentityFace::ClearGlobalTeethSolver()
+{
+	CachedGlobalTeethSolverInfo.Reset();
+	PredictiveWithoutTeethSolverBulkData.Reset();
+}
+
+EJawSolverType UMetaHumanIdentityFace::GetTrainedJawSolverType() const
+{
+	return GetGlobalTeethSolverInfo().Type;
+}
+
+void UMetaHumanIdentityFace::SetTrainedSolvers(const FPredictiveSolversResult& InResult)
+{
+	SetPredictiveSolvers(InResult.PredictiveSolvers);
+
+	// Training only succeeds once the jaw model has been retrieved, so an empty model is not expected here. If one
+	// ever turns up, clear the slot instead of storing a typed-but-empty model or keeping a stale one from an
+	// earlier training pass.
+	if (ensureMsgf(!InResult.GlobalTeethSolver.IsEmpty(), TEXT("Trained solvers were reported as successful without a global teeth solver model")))
+	{
+		SetGlobalTeethSolver(InResult.JawSolverType, InResult.GlobalTeethSolver);
+	}
+	else
+	{
+		ClearGlobalTeethSolver();
+	}
+}
+
+EJawSolverType UMetaHumanIdentityFace::GetConfiguredJawSolverType()
+{
+	const FString Value = CVarJawSolverTrainingType.GetValueOnAnyThread().TrimStartAndEnd().ToLower();
+	if (Value == TEXT("direct-predictor"))
+	{
+		return EJawSolverType::DirectPredictor;
+	}
+
+	return EJawSolverType::PoseBased;
+}
+
+FText UMetaHumanIdentityFace::GetJawSolverTypeDisplayText(EJawSolverType InType)
+{
+	switch (InType)
+	{
+		case EJawSolverType::DirectPredictor:
+			return LOCTEXT("JawSolverTypeDirectPredictor", "Direct Predictor");
+		case EJawSolverType::PoseBased:
+		default:
+			return LOCTEXT("JawSolverTypePoseBased", "Pose-Based");
+	}
+}
+
 void UMetaHumanIdentityFace::SetPredictiveWithoutTeethSolver(TConstArrayView<uint8> InPredictiveWithoutTeethSolver)
 {
-	SetBulkDataPayload(PredictiveWithoutTeethSolverBulkData, InPredictiveWithoutTeethSolver);
+	SetGlobalTeethSolver(EJawSolverType::PoseBased, InPredictiveWithoutTeethSolver);
 }
 
 TArray<uint8> UMetaHumanIdentityFace::GetPredictiveWithoutTeethSolver() const
 {
-	return GetBulkDataPayload(PredictiveWithoutTeethSolverBulkData);
+	if (GetTrainedJawSolverType() == EJawSolverType::PoseBased)
+	{
+		return GetGlobalTeethSolverModel();
+	}
+
+	return TArray<uint8>();
 }
 
 bool UMetaHumanIdentityFace::HasPredictiveWithoutTeethSolver() const
 {
-	return PredictiveWithoutTeethSolverBulkData.HasPayloadData();
+	return GetTrainedJawSolverType() == EJawSolverType::PoseBased && HasGlobalTeethSolver();
 }
 
 void UMetaHumanIdentityFace::ClearPredictiveWithoutTeethSolver()
 {
-	PredictiveWithoutTeethSolverBulkData.Reset();
+	ClearGlobalTeethSolver();
 }
 
 #if WITH_EDITOR
@@ -1581,7 +1733,12 @@ bool UMetaHumanIdentityFace::GetPredictiveSolversTaskConfig(FPredictiveSolversTa
 	OutConfig.TemplateDescriptionJson = TemplateDescriptionJson;
 	OutConfig.ConfigurationJson = ConfigurationJson;
 	OutConfig.DNAReader = DNAReader;
-	OutConfig.bTrainPreviewSolvers = CVarTrainPreviewSolvers.GetValueOnAnyThread();
+
+	// A single CVar governs the jaw/teeth solver type used for training. Only the pose-based type trains
+	// the preview solvers; direct-predictor skips them. The legacy mh.Identity.TrainPreviewSolvers
+	// CVar is retained as an additional override that can suppress preview training even for the pose-based type.
+	OutConfig.JawSolverType = GetConfiguredJawSolverType();
+	OutConfig.bTrainPreviewSolvers = (OutConfig.JawSolverType == EJawSolverType::PoseBased) && CVarTrainPreviewSolvers.GetValueOnAnyThread();
 
 	if (DefaultSolver->PredictiveSolver)
 	{
@@ -1614,8 +1771,7 @@ bool UMetaHumanIdentityFace::RunPredictiveSolverTraining()
 
 		if (Result.bSuccess)
 		{
-			SetPredictiveSolvers(Result.PredictiveSolvers);
-			SetPredictiveWithoutTeethSolver(Result.PredictiveWithoutTeethSolver);
+			SetTrainedSolvers(Result);
 
 			return true;
 		}

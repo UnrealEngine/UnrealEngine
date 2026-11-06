@@ -1576,7 +1576,7 @@ void FMetaHumanIdentityAssetEditorToolkit::HandlePredictiveSolverTraining()
 							{
 								bSuccess = true;
 								FaceInner->SetPredictiveSolvers(InResult.PredictiveSolvers);
-								FaceInner->SetPredictiveWithoutTeethSolver(InResult.PredictiveWithoutTeethSolver);
+								FaceInner->SetTrainedSolvers(InResult);
 
 								Identity->MarkPackageDirty();
 							}

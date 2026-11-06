@@ -83,6 +83,16 @@ struct FMetaHumanIdentityGate
 	/** True when satisfying this stage consumes an external cloud service or quota rather than local compute only. */
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Identity")
 	bool bExternallyCosted = false;
+
+	/**
+	 * Empty on an unqualified gate. When bSatisfied is true and this is set, the stage is complete enough to proceed but
+	 * carries a non-fatal caveat the caller should surface: a satisfied-with-warning result, not a block. Report it and
+	 * continue the pipeline; never treat it as a failure. (Example: a direct-predictor Identity is performance-ready but
+	 * has no preview solvers, so live Preview is unavailable even though Performance processing can proceed.) It is only
+	 * ever paired with bSatisfied true; a blocked gate carries its text in BlockingReason instead.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Identity")
+	FString Warning;
 };
 
 /**

@@ -26,6 +26,7 @@ public class MetaHumanCoreEditor : ModuleRules
 			"PropertyEditor",
 			"Slate",
 			"SlateCore",
+			"ToolWidgets",
 			"InputCore",
 			"MetaHumanCore",
 			"CaptureDataCore",

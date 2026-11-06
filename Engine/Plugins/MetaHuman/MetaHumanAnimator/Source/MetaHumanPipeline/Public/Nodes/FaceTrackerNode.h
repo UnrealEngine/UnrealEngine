@@ -7,6 +7,7 @@
 #include "CameraCalibration.h"
 #include "TrackerOpticalFlowConfiguration.h"
 #include "UObject/ObjectPtr.h"
+#include "MetaHumanJawSolverType.h"
 
 #define UE_API METAHUMANPIPELINE_API
 
@@ -38,7 +39,8 @@ public:
 	TSharedPtr<IDNAReader> DNAReader;
 	TArray<FCameraCalibration> Calibrations;
 	FString Camera;
-	TArray<uint8> PredictiveWithoutTeethSolver; // use for the global teeth solve
+	TArray<uint8> GlobalTeethSolver;            // model for the global teeth (base-jaw) solve, of type JawSolverType
+	EJawSolverType JawSolverType = EJawSolverType::PoseBased; // which global teeth (base-jaw) solver GlobalTeethSolver holds / is used
 	TArray<uint8> PredictiveSolvers;
 	bool bIsFirstPass = true;
 	bool bTrackingFailureIsError = true;
@@ -54,7 +56,8 @@ public:
 		UntrainedSolvers,
 		FailedToCalculatePCA,
 		NoContourData,
-		FailedToFindCalibration
+		FailedToFindCalibration,
+		PreviewNotSupportedByJawSolver
 	};
 
 protected:

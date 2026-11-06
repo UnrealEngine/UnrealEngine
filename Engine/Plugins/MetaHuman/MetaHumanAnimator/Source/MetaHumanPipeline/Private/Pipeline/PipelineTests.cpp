@@ -1633,7 +1633,8 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 					PostProcessing->HierarchicalDefinitionsData = DeviceConfig->GetSolverHierarchicalDefinitionsData();
 					PostProcessing->HierarchicalDefinitionsPlusChinCompressData = DeviceConfig->GetSolverHierarchicalDefinitionsPlusChinCompressData();
 
-					PostProcessing->PredictiveWithoutTeethSolver = PredictiveWithoutTeethSolver;
+					PostProcessing->GlobalTeethSolver = PredictiveWithoutTeethSolver;
+					PostProcessing->JawSolverType = EJawSolverType::PoseBased;
 					PostProcessing->TrackingData = TrackingData;
 					PostProcessing->FrameData = FrameData;
 
@@ -2176,7 +2177,7 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 						}
 					}
 
-					PredictiveWithoutTeethSolver = TestHelper->NLS->PredictiveWithoutTeethSolver;
+					PredictiveWithoutTeethSolver = TestHelper->NLS->GlobalTeethSolver;
 					TestHelper->NLS = nullptr;
 				}
 				else if (Test == "FaceTrackerMonoPass2")

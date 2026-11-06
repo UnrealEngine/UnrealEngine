@@ -106,11 +106,35 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return false;
 	}
 
-	if (!Tracker->SetGlobalTeethPredictiveSolver(PredictiveWithoutTeethSolver))
+	// The pose-based global teeth predictive solver is the base-jaw source for the pose-based path only. When
+	// the direct jaw predictor is selected it is unused, so don't set it or require it to be present —
+	// the selected solver (set below) supplies the base jaw instead.
+	if (JawSolverType == EJawSolverType::PoseBased)
 	{
-		InPipelineData->SetErrorNodeCode(ErrorCode::FailedToInitialize);
-		InPipelineData->SetErrorNodeMessage("Failed to set global teeth predictive solver");
-		return false;
+		if (!Tracker->SetGlobalTeethSolver(EJawSolverType::PoseBased, GlobalTeethSolver))
+		{
+			InPipelineData->SetErrorNodeCode(ErrorCode::FailedToInitialize);
+			InPipelineData->SetErrorNodeMessage("Failed to set global teeth predictive solver");
+			return false;
+		}
+	}
+	else
+	{
+		// Without a model the tracker would have no global teeth solver of any type set, and nothing here guarantees it
+		// would fall back to pose-based, so fail rather than continue with an unknown jaw source.
+		if (GlobalTeethSolver.IsEmpty())
+		{
+			InPipelineData->SetErrorNodeCode(ErrorCode::FailedToInitialize);
+			InPipelineData->SetErrorNodeMessage("A non-pose-based jaw solver is selected but its model is empty");
+			return false;
+		}
+
+		if (!Tracker->SetGlobalTeethSolver(JawSolverType, GlobalTeethSolver))
+		{
+			InPipelineData->SetErrorNodeCode(ErrorCode::FailedToInitialize);
+			InPipelineData->SetErrorNodeMessage("Failed to set global teeth solver on post-processing tracker");
+			return false;
+		}
 	}
 
 	Tracker->SetDisableGlobalSolves(bDisableGlobalSolves);

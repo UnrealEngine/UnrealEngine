@@ -5,6 +5,7 @@
 #include "MetaHumanAnimatorScriptingIdentityInternal.h"
 #include "MetaHumanIdentity.h"
 #include "MetaHumanIdentityParts.h"
+#include "MetaHumanJawSolverType.h"
 #include "MetaHumanPredictiveSolversTask.h"
 #include "MetaHumanConfig.h"
 #include "MetaHumanFaceAnimationSolver.h"
@@ -355,8 +356,7 @@ void UMetaHumanIdentityPreparationAsyncResult::ReceiveTrainingResult(const FPred
 	const bool bCaptureStarted = BeginCaptureStep();
 	Op.Identity->Modify();
 	Op.Face->Modify();
-	Op.Face->SetPredictiveSolvers(Trained.PredictiveSolvers);
-	Op.Face->SetPredictiveWithoutTeethSolver(Trained.PredictiveWithoutTeethSolver);
+	Op.Face->SetTrainedSolvers(Trained);
 	Op.Identity->MarkPackageDirty();
 	if (bCaptureStarted)
 	{

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Async/AsyncWork.h"
 #include "UObject/WeakObjectPtr.h"
+#include "MetaHumanJawSolverType.h"
 
 #define UE_API METAHUMANIDENTITY_API
 
@@ -22,6 +23,8 @@ struct FPredictiveSolversTaskConfig
 	TArray<uint8> PredictiveSolverGlobalTeethTrainingData;
 	TArray<uint8> PredictiveSolverTrainingData;
 	bool bTrainPreviewSolvers = true;
+	/** Which jaw/teeth solver type to train with; selected by the mh.Identity.JawSolverTrainingType console variable. */
+	EJawSolverType JawSolverType = EJawSolverType::PoseBased;
 };
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 /**
@@ -29,8 +32,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
  */
 struct FPredictiveSolversResult
 {
-	TArray<uint8> PredictiveWithoutTeethSolver;
 	TArray<uint8> PredictiveSolvers;
+	/** Trained global teeth/jaw solver model for FPredictiveSolversTaskConfig::JawSolverType. Always non-empty when bSuccess is true: training fails if the model cannot be retrieved. */
+	TArray<uint8> GlobalTeethSolver;
+	/** The jaw/teeth solver type that GlobalTeethSolver was trained as (copied from the train-time config). The apply site
+	 *  uses this to tag the stored envelope, so the stored tag reflects the trained type regardless of any later CVar change. */
+	EJawSolverType JawSolverType = EJawSolverType::PoseBased;
 	bool bSuccess = false;
 };
 
