@@ -595,6 +595,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Python|Internal")
 	static void EmitScriptWarning();
 
+	/** Emit a script warning and then a script error from a single call */
+	UFUNCTION(BlueprintCallable, Category = "Python|Internal")
+	static void EmitScriptWarningThenError();
+
 	UFUNCTION(BlueprintPure, Category = "Python|Internal", meta=(ScriptConstant="ConstantValue"))
 	static int32 GetConstantValue();
 
