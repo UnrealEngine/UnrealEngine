@@ -420,6 +420,9 @@ def main(argv=None) -> int:
                         "values are in the UE_RUN CONFIG line (cvars_changed)), "
                         "pad=b<n>:<value>, pad=a<n>:<value>, pad=cycle:<seconds> or pad=off with --pad-id, "
                         "touch=<id>:start:<x>,<y>, touch=<id>:move:<x>,<y> or touch=<id>:end with --touch")
+    parser.add_argument("--disable-cache", action="store_true", help="disable the browser's cache through CDP before the "
+                        "navigation (Network.enable + Network.setCacheDisabled, as Playwright's HAR recording and cold-load "
+                        "tests do); the service worker and its Cache Storage stay on")
     parser.add_argument("--touch", action="store_true", help="emulate a touch screen (a phone or tablet: maxTouchPoints, "
                         "a coarse pointer, touch events) and log what the page sees; drive it with --input touch= steps")
     args = parser.parse_args(argv)
@@ -619,9 +622,29 @@ def main(argv=None) -> int:
                 state["abort"] = f"wasm trap: {str(error).splitlines()[0][:200]}"
 
         page.on("pageerror", on_page_error)
+
+        def on_crash(_page):
+            # the renderer died (Chrome's "Aw, Snap"): the run ends now as an abort, with its result, instead of an exception
+            # from the next page call
+            state["crashed"] = True
+            console_lines.append(f"[{time.monotonic() - started:9.3f}] [harness] HARNESS ABORT the page's renderer crashed")
+            if state["abort"] is None:
+                state["abort"] = "the page's renderer crashed"
+
+        page.on("crash", on_crash)
+        if args.disable_cache:
+            # the session stays attached for the run: the override ends with the session that set it
+            cache_cdp = context.new_cdp_session(page)
+            cache_cdp.send("Network.enable")
+            cache_cdp.send("Network.setCacheDisabled", {"cacheDisabled": True})
+            console_lines.append("[harness] the browser's cache is disabled (CDP Network.setCacheDisabled)")
         timed_out = False
         try:
-            page.goto(url, wait_until="load", timeout=60000)
+            try:
+                page.goto(url, wait_until="load", timeout=60000)
+            except Exception:
+                if not state.get("crashed"):  # a renderer that crashed before the load event: the run's result says so
+                    raise
             deadline = started + args.timeout
             loaded = time.monotonic()
             steps = []
@@ -645,80 +668,87 @@ def main(argv=None) -> int:
             ready_sampled = False
             while state["exit"] is None and state["abort"] is None:
                 origin = anchor["t"] if args.input_anchor else loaded
-                while steps and origin is not None and time.monotonic() - origin >= steps[0][0]:
-                    kind, _, value = steps.pop(0)[1].partition("=")
-                    if kind == "key":
-                        page.keyboard.press(value)
-                    elif kind == "down":
-                        page.keyboard.down(value)
-                    elif kind == "up":
-                        page.keyboard.up(value)
-                    elif kind in ("move", "click"):
-                        x, y = (float(v) for v in value.split(","))
-                        page.mouse.move(x, y) if kind == "move" else page.mouse.click(x, y)
-                    elif kind == "wheel":
-                        page.mouse.wheel(0, float(value))
-                    elif kind == "pad":
-                        control, _, level = value.partition(":")
-                        budget = max(0.5, min(EXEC_TIMEOUT_S, deadline - time.monotonic()))
-                        try:
-                            seen = bounded_evaluate(page, "([k, i, v]) => { if (!window.__harnessPad) return 'no fake pad'; window.__harnessPad.set(k, i, v);"
-                                                 " const p = navigator.getGamepads()[0]; return p ? 'axes ' + p.axes.join(',') + ' pressed '"
-                                                 " + p.buttons.map((b, n) => b.value ? n + '=' + b.value : '').filter(Boolean).join(' ') : 'none'; }",
-                                                 ["off", 0, 0] if control == "off" else ["cycle", 0, float(level)] if control == "cycle"
-                                                 else [control[0], int(control[1:]), float(level)],
-                                                 budget)
-                        except Exception as error:  # a busy or gone page: the step is logged as not applied
-                            seen = f"not set within {budget:.1f} s: {str(error).splitlines()[0][:160]}"
-                        value = f"{value} (getGamepads()[0]: {seen})"
-                    elif kind == "touch":
-                        # One bounded page call (TOUCH_SEND_JS), never past the run's deadline: a busy page skips the step,
-                        # logged, and the run goes on. The step is parsed in full first and the page alone keeps the fingers,
-                        # so a bad or lost step leaves no harness state behind: a start for a finger id the page still holds
-                        # ends that earlier contact first, and the end of the run lifts every finger still down. A call that
-                        # timed out may still have reached the page, so it is logged as not confirmed.
-                        until = min(time.monotonic() + EXEC_TIMEOUT_S, deadline)
-                        step = None
-                        try:
-                            if not touch["on"]:
-                                raise ValueError("needs --touch")
-                            if until - time.monotonic() < 0.5:  # bounded_evaluate's shortest wait would pass the deadline
-                                raise ValueError("too close to the run's deadline")
-                            step = parse_touch(value)
-                            value = f"{value} ({send_touch(step, until - time.monotonic())})"
-                        except Exception as error:  # a busy or gone page, or a bad step
-                            unsure = step is not None and type(error).__name__ == "TimeoutError"
-                            value = f"{value} ({'not confirmed' if unsure else 'not sent'}: {str(error).splitlines()[0][:160]})"
-                    elif kind == "exec":
-                        # A console command through the page's command channel (WasmPageBridge.cpp: the engine's deferred
-                        # commands), so a run does not depend on typing into the console while the game takes input.
-                        # Bounded: Playwright's driver enforces wait_for_function's timeout, so a page whose main thread
-                        # is busy (a streaming hold, a GC) or has no window.ueExec yet cannot hang the step loop; the
-                        # step logs that the command did not go out, and the run goes on.
-                        budget = max(0.5, min(EXEC_TIMEOUT_S, deadline - time.monotonic()))
-                        try:
-                            page.wait_for_function(EXEC_JS, arg={"command": value, "until": time.time() * 1000 + budget * 1000 - 250},
-                                                   timeout=budget * 1000, polling=100)
-                            value = f"{value} (queued)"
-                        except Exception as error:
-                            value = f"{value} (not sent within {budget:.1f} s: {str(error).splitlines()[0][:160]})"
-                    elif kind == "shot":
-                        pending_shots.append(value)
-                    elif kind == "stop":
-                        state["stopped"] = True
-                    elif kind == "reload":
-                        # reload=hard: a shift-reload (CDP Page.reload ignoreCache), so the new load is not controlled by the
-                        # active service worker; reload=soft: a plain reload. The run's READY and DONE start
-                        # again: a fixture then waits for the reloaded page's READY (result.json markers_s.after_reload)
-                        state.update(exit=None, ready_at=None, stop_at=None, reloads=state.get("reloads", 0) + 1)
-                        console_lines.append(f"[{time.monotonic() - started:9.3f}] [harness] HARNESS RELOAD {value or 'hard'}")
-                        if (value or "hard") == "hard":
-                            reload_cdp = context.new_cdp_session(page)
-                            reload_cdp.send("Page.reload", {"ignoreCache": True})
-                            reload_cdp.detach()
-                        else:
-                            page.reload(wait_until="commit", timeout=60000)
-                    console_lines.append(f"[{time.monotonic() - started:9.3f}] harness input: {kind} {value}")
+                try:
+                    while steps and origin is not None and time.monotonic() - origin >= steps[0][0]:
+                        kind, _, value = steps.pop(0)[1].partition("=")
+                        if kind == "key":
+                            page.keyboard.press(value)
+                        elif kind == "down":
+                            page.keyboard.down(value)
+                        elif kind == "up":
+                            page.keyboard.up(value)
+                        elif kind in ("move", "click"):
+                            x, y = (float(v) for v in value.split(","))
+                            page.mouse.move(x, y) if kind == "move" else page.mouse.click(x, y)
+                        elif kind == "wheel":
+                            page.mouse.wheel(0, float(value))
+                        elif kind == "pad":
+                            control, _, level = value.partition(":")
+                            budget = max(0.5, min(EXEC_TIMEOUT_S, deadline - time.monotonic()))
+                            try:
+                                seen = bounded_evaluate(page, "([k, i, v]) => { if (!window.__harnessPad) return 'no fake pad'; window.__harnessPad.set(k, i, v);"
+                                                     " const p = navigator.getGamepads()[0]; return p ? 'axes ' + p.axes.join(',') + ' pressed '"
+                                                     " + p.buttons.map((b, n) => b.value ? n + '=' + b.value : '').filter(Boolean).join(' ') : 'none'; }",
+                                                     ["off", 0, 0] if control == "off" else ["cycle", 0, float(level)] if control == "cycle"
+                                                     else [control[0], int(control[1:]), float(level)],
+                                                     budget)
+                            except Exception as error:  # a busy or gone page: the step is logged as not applied
+                                seen = f"not set within {budget:.1f} s: {str(error).splitlines()[0][:160]}"
+                            value = f"{value} (getGamepads()[0]: {seen})"
+                        elif kind == "touch":
+                            # One bounded page call (TOUCH_SEND_JS), never past the run's deadline: a busy page skips the step,
+                            # logged, and the run goes on. The step is parsed in full first and the page alone keeps the fingers,
+                            # so a bad or lost step leaves no harness state behind: a start for a finger id the page still holds
+                            # ends that earlier contact first, and the end of the run lifts every finger still down. A call that
+                            # timed out may still have reached the page, so it is logged as not confirmed.
+                            until = min(time.monotonic() + EXEC_TIMEOUT_S, deadline)
+                            step = None
+                            try:
+                                if not touch["on"]:
+                                    raise ValueError("needs --touch")
+                                if until - time.monotonic() < 0.5:  # bounded_evaluate's shortest wait would pass the deadline
+                                    raise ValueError("too close to the run's deadline")
+                                step = parse_touch(value)
+                                value = f"{value} ({send_touch(step, until - time.monotonic())})"
+                            except Exception as error:  # a busy or gone page, or a bad step
+                                unsure = step is not None and type(error).__name__ == "TimeoutError"
+                                value = f"{value} ({'not confirmed' if unsure else 'not sent'}: {str(error).splitlines()[0][:160]})"
+                        elif kind == "exec":
+                            # A console command through the page's command channel (WasmPageBridge.cpp: the engine's deferred
+                            # commands), so a run does not depend on typing into the console while the game takes input.
+                            # Bounded: Playwright's driver enforces wait_for_function's timeout, so a page whose main thread
+                            # is busy (a streaming hold, a GC) or has no window.ueExec yet cannot hang the step loop; the
+                            # step logs that the command did not go out, and the run goes on.
+                            budget = max(0.5, min(EXEC_TIMEOUT_S, deadline - time.monotonic()))
+                            try:
+                                page.wait_for_function(EXEC_JS, arg={"command": value, "until": time.time() * 1000 + budget * 1000 - 250},
+                                                       timeout=budget * 1000, polling=100)
+                                value = f"{value} (queued)"
+                            except Exception as error:
+                                value = f"{value} (not sent within {budget:.1f} s: {str(error).splitlines()[0][:160]})"
+                        elif kind == "shot":
+                            pending_shots.append(value)
+                        elif kind == "stop":
+                            state["stopped"] = True
+                        elif kind == "reload":
+                            # reload=hard: a shift-reload (CDP Page.reload ignoreCache), so the new load is not controlled by the
+                            # active service worker; reload=soft: a plain reload. The run's READY and DONE start
+                            # again: a fixture then waits for the reloaded page's READY (result.json markers_s.after_reload)
+                            state.update(exit=None, ready_at=None, stop_at=None, reloads=state.get("reloads", 0) + 1)
+                            console_lines.append(f"[{time.monotonic() - started:9.3f}] [harness] HARNESS RELOAD {value or 'hard'}")
+                            if (value or "hard") == "hard":
+                                reload_cdp = context.new_cdp_session(page)
+                                reload_cdp.send("Page.reload", {"ignoreCache": True})
+                                reload_cdp.detach()
+                            else:
+                                page.reload(wait_until="commit", timeout=60000)
+                        console_lines.append(f"[{time.monotonic() - started:9.3f}] harness input: {kind} {value}")
+                except Exception:
+                    # a step that drives the page (a key, the mouse, a reload) raises once the page has crashed: the crash is the
+                    # run's result (HARNESS ABORT, exit 3), as for the idle wait below
+                    if not state.get("crashed"):
+                        raise
+                    break
                 while pending_shots:
                     name = re.sub(r"[^A-Za-z0-9_.-]", "_", pending_shots.pop(0))
                     try:
@@ -749,7 +779,12 @@ def main(argv=None) -> int:
                     (out / "trace.json").write_text(json.dumps({"traceEvents": trace["events"]}), encoding="utf-8")
                     console_lines.append(f"[harness] trace: {len(trace['events'])} events")
                     trace["cdp"] = None
-                page.wait_for_timeout(100)
+                try:
+                    page.wait_for_timeout(100)
+                except Exception:
+                    if not state.get("crashed"):
+                        raise
+                    break  # a crashed page: Playwright raises once its crash event has been handled
             if touch["on"]:  # lift every finger the page still holds, then record what the page saw (one bounded call each)
                 try:
                     lifted = bounded_evaluate(page, TOUCH_RELEASE_ALL_JS, None, EXEC_TIMEOUT_S)
@@ -763,7 +798,7 @@ def main(argv=None) -> int:
             # (the init script holds the memory objects). Timed-out runs too: the call is bounded on the driver side, so a
             # hung page costs at most EXEC_TIMEOUT_S and the sample records the error (result.json marks the peak partial)
             mem_sample("end", EXEC_TIMEOUT_S)
-            if args.settle_log and not timed_out:
+            if args.settle_log and not timed_out and not state.get("crashed"):
                 # Keep the browser open until the server has sent nothing for --settle-s (at most --settle-max s), so the
                 # service worker finishes caching the late packs before a warm visit reuses this profile (T1a, a measured run:
                 # a cold visit cut short left the warm visit fetching 18-24 MB again)
@@ -781,7 +816,12 @@ def main(argv=None) -> int:
                 stamp = lambda: (log_path.stat().st_size, log_path.stat().st_mtime_ns) if log_path.is_file() else (0, 0)
                 last_size = stamp()
                 while time.monotonic() - settle_start < args.settle_max:
-                    page.wait_for_timeout(500)
+                    try:
+                        page.wait_for_timeout(500)
+                    except Exception:
+                        if not state.get("crashed"):
+                            raise
+                        break  # the page crashed while settling: the crash is the run's result, as in the run loop above
                     size = stamp()
                     if size != last_size:
                         last_size, quiet_since = size, time.monotonic()
@@ -802,7 +842,8 @@ def main(argv=None) -> int:
                 write_raw(True, "timed out; reading OPFS from a fresh browser")
             # A stopped or timed-out page is usually still busy: page.evaluate has no timeout and would hang on it, so
             # both read OPFS and the adapter from a fresh browser on the same profile
-            if state.get("stopped") or timed_out:
+            if state.get("stopped") or timed_out or state.get("crashed"):
+                # (a crashed page answers no call: the same fresh browser reads OPFS and the adapter)
                 # A running game (Shipping ignores -seconds) blocks its renderer, so evaluate (no timeout) and even a new
                 # page of the same origin hang: end this browser and read OPFS from a new one on the same profile
                 kill_profile_processes(profile)  # context.close() itself can hang on the blocked renderer
