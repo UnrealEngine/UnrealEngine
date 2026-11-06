@@ -7,7 +7,9 @@
 #include "Entity.h"
 #include "EntityTestUtils.h"
 #include "EntityVerseEngineSubsystem.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "ReplicationEntityComponent.h"
 #include "Runtime/Engine/Classes/Engine/CoreSettings.h"
 #include "SimulationEntity.h"
@@ -1428,67 +1430,162 @@ namespace FEntityTest
 				ENTITY_TEST_FALSE(TEXT("Original entity should not own the duplicated component"), Entity->ContainsComponent(DuplicatedComponent));
 			});
 
-			// the following AddComponents tests should be gated by Entity.ComponentReparentingBehavior skip the tests
-			// unless we are treating it as an error.
-			auto ShouldSkipTest = [this](FAutomationTestBase* CurrentTest) -> bool
+			It("AddWhileStillInAnotherEntityFollowsCVar", [this]()
 			{
-				const TConsoleVariableData<int32>* CVarComponentReparentingBehavior =
-					IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("Entity.ComponentReparentingBehavior"));
-				const int32 ReparentingBehavior = CVarComponentReparentingBehavior
-					? CVarComponentReparentingBehavior->GetValueOnAnyThread()
-					: INDEX_NONE;
+				// Unlike the move test below, the component is still listed by its first entity, so an allowed add leaves it in both.
+				// The editor-only owner check may warn whenever the add goes through.
+				AddExpectedMessagePlain(TEXT("Entity owner should already point to the correct parent"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
 
-				// if we're dealing with ignoring/warning (< EComponentReparentingBehavior::Error) skip the test and generate a warning
-				if (ReparentingBehavior < 2)
+				for (const int32 Behavior : {2, 1, 0})
 				{
-					FString SkipTestInfoMessage = FString::Printf(TEXT("%s test skipped because of Entity.ComponentReparentingBehavior value (%d)"), *CurrentTest->GetTestFullName(), ReparentingBehavior);
-					CurrentTest->AddInfo(*SkipTestInfoMessage);
-					
-					return true;
+					TGuardConsoleVariable<int32> BehaviorGuard(TEXT("Entity.ComponentReparentingBehavior"), Behavior, ECVF_SetByConsole);
+					const bool bRejects = Behavior == 2;
+					if (Behavior == 2)
+					{
+						AddExpectedMessagePlain(TEXT("cannot be moved to entity"), ELogVerbosity::Error);
+					}
+					else if (Behavior == 1)
+					{
+						AddExpectedMessagePlain(TEXT("should not be moved to entity"), ELogVerbosity::Warning);
+					}
+
+					verse::entity* FirstEntity = NewObject<verse::entity>(World);
+					verse::entity* SecondEntity = NewObject<verse::entity>(World);
+					verse::component* Component = NewObject<verse::test_component>(FirstEntity);
+					ENTITY_TEST_TRUE(TEXT("Component should be added to its first entity"), FirstEntity->AddComponentsNative({Component}));
+
+					ENTITY_TEST_EQUAL(TEXT("Adding the component to a second entity should fail only when the cvar rejects it"), SecondEntity->AddComponentsNative({Component}), !bRejects);
+					ENTITY_TEST_TRUE(TEXT("First entity should still list the component"), FirstEntity->ContainsComponent(Component));
+					ENTITY_TEST_EQUAL(TEXT("Second entity should list the component only when the add was allowed"), SecondEntity->ContainsComponent(Component), !bRejects);
+					ENTITY_TEST_EQUAL(TEXT("Component should report the entity that last took it"), Component->GetEntity(), bRejects ? FirstEntity : SecondEntity);
+					ENTITY_TEST_EQUAL(TEXT("Component should be outered to the entity that last took it"), Component->GetOuter(), bRejects ? FirstEntity : SecondEntity);
 				}
-
-				return false;
-			};
-
-			It("RejectsReparentToAnotherEntity", [this, ShouldSkipTest]()
-			{
-				if (ShouldSkipTest(this))
-				{
-					return;
-				}
-
-				AddExpectedMessagePlain(TEXT("cannot be moved to entity"), ELogVerbosity::Error);
-
-				verse::component* Component = NewObject<verse::test_component>(Entity);
-				ENTITY_TEST_TRUE(TEXT("Component should be added to its first entity"),
-					Entity->AddComponentsNative({Component}));
-
-				ENTITY_TEST_FALSE(TEXT("Component should not be add-able to a second entity"),
-					Entity2->AddComponentsNative({Component}));
-				ENTITY_TEST_EQUAL(TEXT("Component should still report its original entity"),
-					Component->GetEntity(), Entity);
-				ENTITY_TEST_TRUE(TEXT("Original entity should still own the component"),
-					Entity->ContainsComponent(Component));
-				ENTITY_TEST_FALSE(TEXT("Second entity should not own the component"),
-					Entity2->ContainsComponent(Component));
 			});
 
-			It("RejectsReparentAfterRemoveFromEntity", [this, ShouldSkipTest]()
+			It("RejectsInitializedComponentOfAnotherEntity", [this]()
 			{
-				if (ShouldSkipTest(this))
+				AddExpectedMessagePlain(TEXT("is not in a state to be added"), ELogVerbosity::Error);
+
+				verse::component* Component = NewObject<verse::test_component>(Entity);
+				ENTITY_TEST_TRUE(TEXT("Component should be added to its first entity"), Entity->AddComponentsNative({Component}));
+				FEntityAutomationAccess::NotifyInitialize(Entity, World);
+				ENTITY_TEST_TRUE(TEXT("Component should be initialized with its entity"), Component->IsInitialized().IsSet());
+
+				ENTITY_TEST_FALSE(TEXT("Initialized component should not be add-able to a second entity"), Entity2->AddComponentsNative({Component}));
+				ENTITY_TEST_TRUE(TEXT("Original entity should still own the component"), Entity->ContainsComponent(Component));
+				ENTITY_TEST_FALSE(TEXT("Second entity should not own the component"), Entity2->ContainsComponent(Component));
+
+				FEntityAutomationAccess::NotifyUninitialize(Entity, World);
+			});
+
+			It("RejectsAddWhileOwnerIsInitializing", [this]()
+			{
+				TGuardConsoleVariable<int32> ReparentingGuard(TEXT("Entity.ComponentReparentingBehavior"), 2, ECVF_SetByConsole);
+				// The component is not initialized yet when an earlier sibling's OnInitialized runs, so only the reparenting check stops the add.
+				AddExpectedMessagePlain(TEXT("cannot be moved to entity"), ELogVerbosity::Error);
+
+				CompLambda = NewObject<verse::lambda_test_component>(Entity);
+				verse::component* Component = NewObject<verse::test_component>(Entity);
+				ENTITY_TEST_TRUE(TEXT("Both components should be added to the entity"), Entity->AddComponentsNative({CompLambda, Component}));
+
+				bOperationSucceeded = true;
+				CompLambda->OnInitializedFunc = [this, Component]()
 				{
-					return;
-				}
+					bOperationSucceeded = Entity2->AddComponentsNative({Component});
+				};
+
+				FEntityAutomationAccess::NotifyInitialize(Entity, World);
+				CompLambda->OnInitializedFunc = nullptr;
+
+				ENTITY_TEST_FALSE(TEXT("Component should not be add-able to a second entity while its entity initializes"), bOperationSucceeded);
+				ENTITY_TEST_TRUE(TEXT("Component should be initialized with its original entity"), Component->IsInitialized().IsSet());
+				ENTITY_TEST_EQUAL(TEXT("Component should still report its original entity"), Component->GetEntity(), Entity);
+				ENTITY_TEST_TRUE(TEXT("Original entity should still own the component"), Entity->ContainsComponent(Component));
+				ENTITY_TEST_FALSE(TEXT("Second entity should not own the component"), Entity2->ContainsComponent(Component));
+
+				FEntityAutomationAccess::NotifyUninitialize(Entity, World);
+			});
+
+			It("RejectsAddWhileOwnerHasRemovalQueued", [this]()
+			{
+				TGuardConsoleVariable<int32> ReparentingGuard(TEXT("Entity.ComponentReparentingBehavior"), 2, ECVF_SetByConsole);
+				// A removal requested while the entity uninitializes is queued, so the component stays listed there until the queue runs.
 				AddExpectedMessagePlain(TEXT("cannot be moved to entity"), ELogVerbosity::Error);
 
 				verse::component* Component = NewObject<verse::test_component>(Entity);
-				ENTITY_TEST_TRUE(TEXT("Component should be added to its first entity"),
-					Entity->AddComponentsNative({ Component }));
-				Component->RemoveFromEntity();
-				ENTITY_TEST_FALSE(TEXT("Removed component should not be in an entity"), Component->IsInEntity());
+				CompLambda = NewObject<verse::lambda_test_component>(Entity);
+				ENTITY_TEST_TRUE(TEXT("Both components should be added to the entity"), Entity->AddComponentsNative({Component, CompLambda}));
+				FEntityAutomationAccess::NotifyInitialize(Entity, World);
 
-				ENTITY_TEST_FALSE(TEXT("Removed component should not be add-able to a different entity"),
-					Entity2->AddComponentsNative({Component}));
+				bOperationSucceeded = true;
+				bool bWasStillInEntity = false;
+				CompLambda->OnUninitializingFunc = [this, Component, &bWasStillInEntity]()
+				{
+					Component->RemoveFromEntity();
+					bWasStillInEntity = Entity->ContainsComponent(Component);
+					bOperationSucceeded = Entity2->AddComponentsNative({Component});
+				};
+
+				FEntityAutomationAccess::NotifyUninitialize(Entity, World);
+				CompLambda->OnUninitializingFunc = nullptr;
+
+				ENTITY_TEST_TRUE(TEXT("Component should stay in its entity while its removal is queued"), bWasStillInEntity);
+				ENTITY_TEST_FALSE(TEXT("Component should not be add-able to a second entity while its removal is queued"), bOperationSucceeded);
+				ENTITY_TEST_FALSE(TEXT("Original entity should no longer own the component once the queued removal ran"), Entity->ContainsComponent(Component));
+				ENTITY_TEST_FALSE(TEXT("Second entity should not own the component"), Entity2->ContainsComponent(Component));
+			});
+
+#if WITH_EDITOR
+			It("AuthoringAddRefusesComponentStillInAnotherEntity", [this]()
+			{
+				TGuardConsoleVariable<int32> ReparentingGuard(TEXT("Entity.ComponentReparentingBehavior"), 2, ECVF_SetByConsole);
+				// Entities outside a game world take the authoring path of UE::SceneGraphAPI::AddComponent once the runtime flow flag is off.
+				UE::SceneGraphUtil::SetIsTestingRuntimeFlow(false);
+				ON_SCOPE_EXIT { UE::SceneGraphUtil::SetIsTestingRuntimeFlow(true); };
+
+				verse::entity* AuthoringEntity = NewObject<verse::entity>(GetTransientPackage());
+				verse::entity* AuthoringEntity2 = NewObject<verse::entity>(GetTransientPackage());
+				verse::component* Component = NewObject<verse::test_component>(AuthoringEntity);
+				ENTITY_TEST_TRUE(TEXT("Component should be added to its first entity"), UE::SceneGraphAPI::AddComponent(AuthoringEntity, Component));
+
+				ENTITY_TEST_EQUAL(TEXT("Second entity should refuse the component because it still belongs to another entity"), AuthoringEntity2->CanAddComponent(Component), verse::entity::EAddComponentResult::Reparenting);
+				ENTITY_TEST_FALSE(TEXT("Component should not be add-able to a second entity"), UE::SceneGraphAPI::AddComponent(AuthoringEntity2, Component));
+				ENTITY_TEST_TRUE(TEXT("Original entity should still own the component"), AuthoringEntity->ContainsComponent(Component));
+				ENTITY_TEST_FALSE(TEXT("Second entity should not own the component"), AuthoringEntity2->ContainsComponent(Component));
+			});
+#endif // WITH_EDITOR
+
+			It("MoveAfterRemoveFromEntityFollowsCVar", [this]()
+			{
+				// The editor-only owner check may warn whenever the move goes through.
+				AddExpectedMessagePlain(TEXT("Entity owner should already point to the correct parent"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+
+				for (const int32 Behavior : {2, 1, 0})
+				{
+					TGuardConsoleVariable<int32> BehaviorGuard(TEXT("Entity.ComponentReparentingBehavior"), Behavior, ECVF_SetByConsole);
+					const bool bRejects = Behavior == 2;
+					if (Behavior == 2)
+					{
+						AddExpectedMessagePlain(TEXT("cannot be moved to entity"), ELogVerbosity::Error);
+					}
+					else if (Behavior == 1)
+					{
+						AddExpectedMessagePlain(TEXT("should not be moved to entity"), ELogVerbosity::Warning);
+					}
+
+					verse::entity* FirstEntity = NewObject<verse::entity>(World);
+					verse::entity* SecondEntity = NewObject<verse::entity>(World);
+					verse::component* Component = NewObject<verse::test_component>(FirstEntity);
+					ENTITY_TEST_TRUE(TEXT("Component should be added to its first entity"), FirstEntity->AddComponentsNative({Component}));
+					Component->RemoveFromEntity();
+					ENTITY_TEST_FALSE(TEXT("Removed component should not be in an entity"), Component->IsInEntity());
+
+					ENTITY_TEST_EQUAL(TEXT("Moving the removed component to a second entity should fail only when the cvar rejects it"), SecondEntity->AddComponentsNative({Component}), !bRejects);
+					ENTITY_TEST_FALSE(TEXT("First entity should no longer list the component"), FirstEntity->ContainsComponent(Component));
+					ENTITY_TEST_EQUAL(TEXT("Second entity should list the component only when the move was allowed"), SecondEntity->ContainsComponent(Component), !bRejects);
+					ENTITY_TEST_EQUAL(TEXT("Component should report the entity that last took it"), Component->GetEntity(), bRejects ? FirstEntity : SecondEntity);
+					ENTITY_TEST_EQUAL(TEXT("Component should be outered to the entity that last took it"), Component->GetOuter(), bRejects ? FirstEntity : SecondEntity);
+				}
 			});
 		});
 

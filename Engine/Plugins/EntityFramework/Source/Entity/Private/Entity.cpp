@@ -544,18 +544,18 @@ namespace UE::Entity::Private
 		Error
 	};
 
-	static TAutoConsoleVariable<int32> CVarComponentReparentingBehavior(
-		TEXT("Entity.ComponentReparentingBehavior"),
-		1,
-		TEXT("Controls what happens when a component is added to an entity while it is already owned by a different	one.\n")
+	static int32 ComponentReparentingBehavior = 2;
+	static FAutoConsoleVariableRef CVarComponentReparentingBehavior(
+		TEXT("Entity.ComponentReparentingBehavior"), ComponentReparentingBehavior,
+		TEXT("Controls what happens when a component is added to an entity while it still points at a different one.\n")
 			TEXT("  0: allow, no logging\n")
-			TEXT("  1: allow, log a warning (default)\n")
-			TEXT("  2: reject and log an error"),
-			ECVF_Default);
+			TEXT("  1: allow, log a warning\n")
+			TEXT("  2: reject and log an error (default)"),
+		ECVF_Default);
 
 	static EComponentReparentingBehavior GetComponentReparentingBehavior()
 	{
-		return static_cast<EComponentReparentingBehavior>(FMath::Clamp(CVarComponentReparentingBehavior.GetValueOnAnyThread(),
+		return static_cast<EComponentReparentingBehavior>(FMath::Clamp(ComponentReparentingBehavior,
 			static_cast<int32>(EComponentReparentingBehavior::Ignore),
 			static_cast<int32>(EComponentReparentingBehavior::Error)));
 	}
@@ -3129,6 +3129,34 @@ component* entity::CreateComponentNative(TSubclassOf<component> Type)
 	return Component;
 }
 
+entity::EAddComponentResult entity::CanAddComponent(TNotNull<const component*> NewComponent, TArrayView<const TNotNull<component*>> OtherComponentsToAdd) const
+{
+	if (NewComponent->NotificationState != EEntityNotificationState::Created && NewComponent->NotificationState != EEntityNotificationState::Uninitialized)
+	{
+		return EAddComponentResult::Initialized;
+	}
+
+	const entity* ExistingEntity = NewComponent->GetEntity();
+	if (UE::Entity::Private::WouldReparentComponent(NewComponent, ExistingEntity, this)
+		&& UE::Entity::Private::GetComponentReparentingBehavior() == UE::Entity::Private::EComponentReparentingBehavior::Error)
+	{
+		return EAddComponentResult::Reparenting;
+	}
+
+	// For now, we only support one component per type or derived type
+	if (HasComponentOfType(NewComponent->GetComponentKeyType()))
+	{
+		return EAddComponentResult::TypeAlreadyPresent;
+	}
+
+	if (ComponentArrayHasComponentOfType(OtherComponentsToAdd, NewComponent->GetComponentKeyType()))
+	{
+		return EAddComponentResult::TypeAlreadyInList;
+	}
+
+	return EAddComponentResult::Ok;
+}
+
 bool entity::AddComponentsNative(TArrayView<const TNotNull<component*>> NewComponents)
 {
 	// All components that are valid to be added will be added. Other components are rejected.
@@ -3136,45 +3164,37 @@ bool entity::AddComponentsNative(TArrayView<const TNotNull<component*>> NewCompo
 	ValidComponentsToAdd.Reserve(NewComponents.Num());
 	for (TNotNull<component*> NewComponent : NewComponents)
 	{
-		// Check if the component is in a state to be added
-		if (NewComponent->NotificationState != EEntityNotificationState::Created && NewComponent->NotificationState != EEntityNotificationState::Uninitialized)
+		const entity* ExistingEntity = NewComponent->GetEntity();
+		switch (CanAddComponent(NewComponent, ValidComponentsToAdd))
 		{
-			// Check if the component is in a state to be added
+		case EAddComponentResult::Initialized:
 			UE_LOGF(LogEntity, Error, "The component(%ls) is not in a state to be added to the entity(%ls)", *NewComponent->GetName(), *GetName());
+			continue;
+		case EAddComponentResult::Reparenting:
+			UE_LOGF(LogEntity, Error, "The component(%ls) belongs to entity(%ls) and cannot be moved to entity(%ls). Components cannot be reparented.",
+				*NewComponent->GetName(), *GetNameSafe(ExistingEntity), *GetName());
+			continue;
+		case EAddComponentResult::TypeAlreadyPresent:
+			UE_LOGF(LogEntity, Warning, "A component of type(%ls) already exist on this entity(%ls)", *NewComponent->GetClass()->GetName(), *GetName());
+			continue;
+		case EAddComponentResult::TypeAlreadyInList:
+			UE_LOGF(LogEntity, Warning, "A component of type(%ls) already exist on NewComponents array passed to entity(%ls)", *NewComponent->GetClass()->GetName(), *GetName());
+			continue;
+		case EAddComponentResult::Ok:
+			break;
+		default:
+			UE_LOGF(LogEntity, Error, "The component(%ls) cannot be added to the entity(%ls)", *NewComponent->GetName(), *GetName());
 			continue;
 		}
 
-		if (entity* ExistingEntity = NewComponent->GetEntity(); UE::Entity::Private::WouldReparentComponent(NewComponent, ExistingEntity, this))
+		if (UE::Entity::Private::WouldReparentComponent(NewComponent, ExistingEntity, this)
+			&& UE::Entity::Private::GetComponentReparentingBehavior() == UE::Entity::Private::EComponentReparentingBehavior::Warn)
 		{
-			UE::Entity::Private::EComponentReparentingBehavior ReportBehavior = UE::Entity::Private::GetComponentReparentingBehavior();
-
-			if (ReportBehavior == UE::Entity::Private::EComponentReparentingBehavior::Error)
-			{
-				UE_LOGF(LogEntity, Error, "The component(%ls) belongs to entity(%ls) and cannot be moved to entity(%ls). Components cannot be reparented.",
-					*NewComponent->GetName(), *GetNameSafe(ExistingEntity), *GetName());
-				continue;
-			}
-
-			if (ReportBehavior == UE::Entity::Private::EComponentReparentingBehavior::Warn)
-			{
-				UE_LOGF(LogEntity, Warning, "The component(%ls) belongs to entity(%ls) and should not be moved to entity(%ls). Please update the calling code.",
-					*NewComponent->GetName(), *GetNameSafe(ExistingEntity), *GetName());
-			}
+			UE_LOGF(LogEntity, Warning, "The component(%ls) belongs to entity(%ls) and should not be moved to entity(%ls). Please update the calling code.",
+				*NewComponent->GetName(), *GetNameSafe(ExistingEntity), *GetName());
 		}
 
-		// For now, we only support one component per type or derived type
-		if (HasComponentOfType(NewComponent->GetComponentKeyType()))
-		{
-			UE_LOGF(LogEntity, Warning, "A component of type(%ls) already exist on this entity(%ls)", *NewComponent->GetClass()->GetName(), *GetName());
-		}
-		else if (ComponentArrayHasComponentOfType(ValidComponentsToAdd, NewComponent->GetComponentKeyType()))
-		{
-			UE_LOGF(LogEntity, Warning, "A component of type(%ls) already exist on NewComponents array passed to entity(%ls)", *NewComponent->GetClass()->GetName(), *GetName());
-		}
-		else
-		{
-			ValidComponentsToAdd.Emplace(NewComponent);
-		}
+		ValidComponentsToAdd.Emplace(NewComponent);
 	}
 	AddComponentsInternal(ValidComponentsToAdd);
 
@@ -4883,7 +4903,8 @@ bool UE::SceneGraphAPI::AddComponent(TNotNull<verse::entity*> Entity, TNotNull<v
 #if WITH_EDITOR
 	if (SceneGraphUtil::IsAuthoringEntityData(Entity))
 	{
-		if (Entity->HasComponentOfType(ComponentToAdd->GetComponentKeyType()))
+		// Refuse up front what AddComponentsNative would reject, so the entity is not torn down and re-added for nothing.
+		if (Entity->CanAddComponent(ComponentToAdd) != verse::entity::EAddComponentResult::Ok)
 		{
 			return false;
 		}
@@ -4899,10 +4920,21 @@ bool UE::SceneGraphAPI::AddComponent(TNotNull<verse::entity*> Entity, TNotNull<v
 			bRanImmediately ? Entity->PreEditChange(Chain) : Entity->UBaseEntity::PreEditChange(Chain);
 		});
 
-		verifyf(Entity->AddComponentsNative({ComponentToAdd}), TEXT("Expecting the component to be added here."));
+		const bool bAdded = Entity->AddComponentsNative({ComponentToAdd});
+		ensureMsgf(bAdded, TEXT("Expecting the component(%s) to be added to the entity(%s) here."), *ComponentToAdd->GetName(), *Entity->GetName());
 
-		Entity->RunOrPendOperation([ComponentsProperty, ComponentToAdd](TNotNull<verse::entity*> Entity, const bool bRanImmediately)
+		Entity->RunOrPendOperation([ComponentsProperty, ComponentToAdd, bAdded](TNotNull<verse::entity*> Entity, const bool bRanImmediately)
 		{
+			// A refused add changed nothing, so no property change is reported. Only the teardown done in PreEditChange is undone.
+			if (!bAdded)
+			{
+				if (bRanImmediately)
+				{
+					Entity->OnPostEditChange(verse::entity::FChangeInfo());
+				}
+				return;
+			}
+
 			FScriptArrayHelper ArrayHelper(ComponentsProperty, ComponentsProperty->ContainerPtrToValuePtr<uint8>(Entity));
 
 			FEditPropertyChain Chain;
@@ -4931,7 +4963,7 @@ bool UE::SceneGraphAPI::AddComponent(TNotNull<verse::entity*> Entity, TNotNull<v
 			bRanImmediately ? Entity->PostEditChangeChainProperty(ChangedChainEvent) : Entity->UBaseEntity::PostEditChangeChainProperty(ChangedChainEvent);
 		});
 
-		return true;
+		return bAdded;
 	}
 	else
 #endif // WITH_EDITOR

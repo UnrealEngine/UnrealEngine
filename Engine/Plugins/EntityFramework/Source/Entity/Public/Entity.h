@@ -365,13 +365,35 @@ public:
 	ENTITY_API bool RemoveFromParentNative();
 
 	/**
-	 * Adds a list of components to this entity, it will skip components if a component of that type already exists.
+	 * Adds a list of components to this entity, skipping the components CanAddComponent rejects.
 	 * @note When called during the Initialize, AddedToScene or BeginSimulation phase, it will make sure the added component has achieved the corresponding phase.
 	 * @param NewComponents List of all the components to add
 	 * @return true if all components were successfully added, false otherwise
 	 */
 	ENTITY_API virtual void AddComponents(TArray<TNonNullPtr<component>> const& NewComponents);
 	ENTITY_API bool AddComponentsNative(TArrayView<const TNotNull<component*>> NewComponents);
+
+	/** Result of CanAddComponent. */
+	enum class EAddComponentResult : uint8
+	{
+		Ok,
+		/** Failure. The component is initialized, it can only be added while created or uninitialized. */
+		Initialized,
+		/** Failure. The component still points at another entity and Entity.ComponentReparentingBehavior rejects moving it. */
+		Reparenting,
+		/** Failure. This entity already has a component of the same key type. */
+		TypeAlreadyPresent,
+		/** Failure. A component of the same key type is already in the list being added alongside it. */
+		TypeAlreadyInList
+	};
+
+	/**
+	 * Tests if AddComponentsNative would accept the component right now.
+	 * @param NewComponent The component that would be added
+	 * @param OtherComponentsToAdd Components added in the same call ahead of this one, they count as present for the one component per key type rule
+	 * @return Ok, or the reason the component would be rejected
+	 */
+	ENTITY_API EAddComponentResult CanAddComponent(TNotNull<const component*> NewComponent, TArrayView<const TNotNull<component*>> OtherComponentsToAdd = {}) const;
 
 	/** Removes the provided components from the entity.
 	  * Components are removed following these rules:
@@ -1244,7 +1266,7 @@ namespace UE::SceneGraphAPI
 	}
 
 	/**
-	 * Adds a given component to the specified entity, it will fail if a component of that type already exists.
+	 * Adds a given component to the specified entity, it will fail if the entity cannot take it, see verse::entity::CanAddComponent.
 	 * (handles all the changed events needed for the engine to recognize this change)
 	 *
 	 * @param Entity The entity to add the component to
