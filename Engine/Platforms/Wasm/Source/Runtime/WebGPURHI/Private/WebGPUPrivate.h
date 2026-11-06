@@ -442,10 +442,16 @@ public:
 
 struct FWebGPUShaderData
 {
+	// What r.WebGPU.ShaderText keeps: 2 (default) the one container this device uses (a compute shader's low-limit variant
+	// or its own) without its WGSL text, which stays Oodle-packed in PackedWgsl; 1, or text that did not pack, that container
+	// with its text; 0 all the code received. Wgsl() gives the text to each reader (the module, storage-format and
+	// interpolation variants, the bind-time reads below), any of which can come at any time in the shader's life
 	TArray<uint8> Code;
 	FWebGPUShaderCodeView View;
+	TArray<uint8> PackedWgsl;   // empty: the text is plain in Code and View.Code (r.WebGPU.ShaderText 0 or 1, or it did not pack)
+	int32 WgslLength = 0;
 	WGPUShaderModule Module = nullptr; // executor
-	TMap<uint32, WGPUShaderModule> Variants; // executor: storage-format variants (WebGPUCommands.cpp ModuleFor)
+	TMap<uint32, WGPUShaderModule> Variants; // executor: storage-format (WebGPUBindGroups.cpp ModuleFor) and interpolation variants
 	FAnsiString EntryPoint;
 	FRHIShader* RHIShader = nullptr; // the owning shader (its resource table and static slots)
 	// The resource table's bindings, decoded once (executor; WebGPUBindGroups.cpp)
@@ -470,7 +476,10 @@ struct FWebGPUShaderData
 	 *  creates them at the shader's creation as before) */
 	WGPUShaderModule ModuleNow();
 	/** The shader has WGSL to make modules from (ModuleNow or a storage-format variant); no module is created by asking */
-	bool HasCode() const { return View.Code.Len() > 0; }
+	bool HasCode() const { return WgslLength > 0; }
+	/** The WGSL text: View.Code when it is kept plain, else unpacked into Scratch. A failed unpack is fatal (the bytes are this
+	 *  process's own). Reader names the caller in the -WebGPUPipelineTimes line of each unpack */
+	FAnsiStringView Wgsl(TArray<ANSICHAR>& Scratch, const TCHAR* Reader) const;
 	/** A module's label (its entry point, so a Dawn trace names it) and, with -WebGPUPipelineTimes, one line per module
 	 *  created: which, how big, when (33 creates landed in the first frames; which ones?) */
 	WGPUShaderModule CreateModule(FAnsiStringView Wgsl, const TCHAR* Kind);
