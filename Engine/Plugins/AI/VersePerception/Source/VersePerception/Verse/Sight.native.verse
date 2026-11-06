@@ -20,21 +20,6 @@ sight_data<public> := class<castable>:
     @doc("Global position of the detector when the event was delivered.")
     DetectorPosition<public>:vector3 = vector3{}
 
-@doc("Perception event for Sight.")
-@experimental
-@available{MinUploadedAtFNVersion := 4310}
-sight_detection_event<public> := class(sense_detection_event):
-    @doc("The `sight_emitter_component` that produced this detection.")
-    Emitter<public>:sight_emitter_component
-    @doc("The `sight_detector_component` that observed this detection.")
-    Detector<public>:sight_detector_component
-    @doc("The entity this perception attributes to.")
-    DetectedEntity<override>:entity
-    @doc("The detection state at event time.")
-    DetectionState<override>:sense_detection_state
-    @doc("Snapshot of the sight_data at event time.")
-    SightData<public>:sight_data
-
 @doc("Predicate invoked per sight_detection_event. The event is delivered to the subscriber only when the filter succeeds.")
 @experimental
 @available{MinUploadedAtFNVersion := 4310}
@@ -120,13 +105,13 @@ sight_emitter_component<native><public> := class<final_super>(component):
     @doc("Returns the entity this emitter attributes perceptions to.\n{
         }Override for dynamic attribution, e.g. a held weapon attributing to its wielder.\n{
         }Defaults to the entity this emitter is attached to.")
-    GetRepresentedEntity<public>()<transacts>:entity = Entity
+    GetRepresentedEntity<public>()<transacts>:entity_handle = MakeEntityHandle(Entity)
 
     @doc("Returns this emitter's current sight_data, evaluated from the given detector position.")
     GetSightData<public>(DetectorPosition:vector3)<transacts>:sight_data =
         sight_data:
             Clarity          := 1.0
-            Position         := GetRepresentedEntity().GetGlobalTransform().Translation
+            Position         := (if (Represented := GetRepresentedEntity().GetEntity[]) then Represented else Entity).GetGlobalTransform().Translation
             DetectorPosition := DetectorPosition
 
     # Returns VisibilityPoints, or the documented default (one point at the entity's transform) when it is empty.
@@ -179,7 +164,7 @@ actor_sight_emitter_component<epic_internal><native> := class<final_super>(sight
 @available{MinUploadedAtFNVersion := 4310}
 sight_detector_component<native><public> := class<final_super>(component, sense_subscription_host):
 
-    @doc("Cone half-angle in radians. Clamped between `0.0` and `pi/2`.")
+    @doc("Cone half-angle in radians. Clamped between `0.0` and `pi`.")
     @editable
     var HalfAngle<public><native>:float
 
@@ -278,9 +263,8 @@ sight_detector_component<native><public> := class<final_super>(component, sense_
             set Registered = false
             set CurrentSightings = map{}
 
-    @doc("Returns the current sight_data for the given emitter as seen by this detector.\n{
-        }Fails if the detector is not currently detecting the given emitter.")
-    GetCurrentSightData<public>(Emitter:sight_emitter_component)<decides><transacts>:sight_data =
+    # Reached publicly through sight_detector_handle.GetCurrentSightData.
+    GetCurrentSightData<internal>(Emitter:sight_emitter_component)<decides><transacts>:sight_data =
         CurrentSightings[Emitter]
 
     # Called from native code. Returns whether any subscriber's filter currently accepts Emitter.
@@ -347,8 +331,8 @@ sight_detector_component<native><public> := class<final_super>(component, sense_
     # Both delivery and the filter check use this, so they always see the same event.
     BuildEvent<private>(SightEmitter:sight_emitter_component, State:sense_detection_state, Data:sight_data)<transacts>:sight_detection_event =
         sight_detection_event:
-            Emitter        := SightEmitter
-            Detector       := Self
+            Emitter        := component_handle(sight_emitter_component){Entity := option{SightEmitter.Entity}, Component := option{SightEmitter}}
+            Detector       := sight_detector_handle{Entity := option{Entity}, Component := option{Self}}
             DetectedEntity := SightEmitter.GetRepresentedEntity()
             DetectionState := State
             SightData      := Data
@@ -410,6 +394,29 @@ sight_detector_component<native><public> := class<final_super>(component, sense_
         else:
             false
 
+@doc("Handle to a `sight_detector_component`. Use to read the current sight_data for an emitter during an active detection.")
+@experimental
+@available{MinUploadedAtFNVersion := 4310}
+sight_detector_handle<public> := class<computes><final><epic_internal>(component_handle(sight_detector_component)):
+    @doc("Returns the current sight_data for the given emitter as seen by this detector.\n{
+        }Fails if the detector is not currently detecting the given emitter.")
+    GetCurrentSightData<public>(Emitter:component_handle(sight_emitter_component))<decides><transacts>:sight_data =
+        GetComponent[].GetCurrentSightData[Emitter.GetComponent[]]
+
+@doc("Perception event for Sight.")
+@experimental
+@available{MinUploadedAtFNVersion := 4310}
+sight_detection_event<public> := class(sense_detection_event):
+    @doc("The `sight_emitter_component` that produced this detection.")
+    Emitter<public>:component_handle(sight_emitter_component)
+    @doc("The `sight_detector_component` that observed this detection.")
+    Detector<public>:sight_detector_handle
+    @doc("The entity this perception attributes to.")
+    DetectedEntity<override>:entity_handle
+    @doc("The detection state at event time.")
+    DetectionState<override>:sense_detection_state
+    @doc("Snapshot of the sight_data at event time.")
+    SightData<public>:sight_data
 
 # Handle returned from `sight_emitter_component.RegisterEmitter`. Cancelling unregisters the emitter.
 @experimental

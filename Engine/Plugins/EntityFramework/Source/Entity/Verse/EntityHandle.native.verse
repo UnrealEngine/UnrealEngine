@@ -16,3 +16,9 @@ entity_handle<public> := class<computes><epic_internal>:
 
     # Unset when it refers to no object at all
     Entity<epic_internal>:?entity = false
+
+@experimental
+@doc("Returns a handle that refers to the `Target` entity.")
+@available{MinUploadedAtFNVersion := 4400}
+MakeEntityHandle<constructor><public>(Target:entity)<computes> := entity_handle:
+    Entity := option{Target}

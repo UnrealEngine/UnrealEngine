@@ -17,20 +17,6 @@ hearing_data<public> := class<castable>:
     @doc("Tags classifying this sound.")
     SoundTags<public>:[]tag = array{}
 
-@doc("Perception event for Hearing.")
-@experimental
-@available{MinUploadedAtFNVersion := 4310}
-hearing_detection_event<public> := class(sense_detection_event):
-    @doc("The `hearing_emitter_component` that produced this detection.")
-    Emitter<public>:hearing_emitter_component
-    @doc("The `hearing_detector_component` that observed this detection.")
-    Detector<public>:hearing_detector_component
-    @doc("Active or Inactive for passive audible sources.\n{
-        }Instant for one-shot pulses fired via Emit.")
-    DetectionState<override>:sense_detection_state
-    @doc("Snapshot of the hearing_data at event time.")
-    HearingData<public>:hearing_data
-
 @doc("Predicate invoked per `hearing_detection_event`.\n{
     }The event is delivered to the subscriber only when the filter succeeds.")
 @experimental
@@ -98,7 +84,7 @@ hearing_emitter_component<native><public> := class<final_super>(component, spati
 
     # Whether this emitter registers with the broadphase so detectors can discover it.
     # Emitters that only exist to attribute a pulse override this to return false.
-    ParticipatesInBroadphase<protected>()<transacts>:logic = true
+    ParticipatesInBroadphase<internal>()<transacts>:logic = true
 
     OnBeginSimulation<override>():void =
         (super:)OnBeginSimulation()
@@ -127,14 +113,14 @@ hearing_emitter_component<native><public> := class<final_super>(component, spati
     @doc("Returns the entity this emitter attributes perceptions to.\n{
         }Override for dynamic attribution.\n{
         }Defaults to the emitter's own entity.")
-    GetRepresentedEntity<public>()<transacts>:entity = Entity
+    GetRepresentedEntity<public>()<transacts>:entity_handle = MakeEntityHandle(Entity)
 
     @doc("Returns this emitter's passive hearing_data.")
     GetPassiveHearingData<public>()<transacts>:hearing_data =
         hearing_data:
             Loudness  := PassiveEmissionLoudness
             # An entity without its own transform_component takes its parent's transform, because this walks up the scene hierarchy.
-            Position  := GetRepresentedEntity().GetGlobalTransform().Translation
+            Position  := (if (Represented := GetRepresentedEntity().GetEntity[]) then Represented else Entity).GetGlobalTransform().Translation
             SoundTags := PassiveEmissionSoundTags
 
     @doc("Fires a one-shot hearing_detection_event with DetectionState = Instant to overlapping detectors, carrying the given SenseData.\n{
@@ -206,6 +192,8 @@ hearing_detector_component<native><public> := class<final_super>(component, spat
     # The component instance is reused if its entity re-enters the scene, so clear all registration state and queued work here.
     OnEndSimulation<override>():void =
         set Simulating = false
+        if (Registered?):
+            StopListeningForEngineNoises(Self)
         if (Reg := Registration?):
             Reg.Cancel()
         set Registration = false
@@ -251,10 +239,13 @@ hearing_detector_component<native><public> := class<final_super>(component, spat
         if (not Registered?, Reg := RegisterDetector[]):
             set Registration = option{Reg}
             set Registered = true
+            ListenForEngineNoises(Self)
 
     # Unregisters from the broadphase once the last subscription is gone, and discards the cached detections.
     ReleaseRegistrationIfUnused<private>()<transacts>:void =
         if (Subscriptions.Length = 0):
+            if (Registered?):
+                StopListeningForEngineNoises(Self)
             if (Reg := Registration?):
                 Reg.Cancel()
             set Registration = false
@@ -325,9 +316,8 @@ hearing_detector_component<native><public> := class<final_super>(component, spat
     OnNoiseHeard<epic_internal><native_callable>(Emitter:hearing_emitter_component)<transacts>:void =
         EnqueueEvent(Emitter, sense_detection_state.Instant, Emitter.GetPassiveHearingData())
 
-    @doc("Returns the current hearing_data for the given emitter as heard by this detector.\n{
-        }Fails if the detector is not currently detecting the given emitter.")
-    GetCurrentHearingData<public>(Emitter:hearing_emitter_component)<decides><transacts>:hearing_data =
+    # Reached publicly through hearing_detector_handle.GetCurrentHearingData.
+    GetCurrentHearingData<internal>(Emitter:hearing_emitter_component)<decides><transacts>:hearing_data =
         CurrentHeard[Emitter]
 
     @doc("Drop the subscription with this id.\n{
@@ -357,8 +347,8 @@ hearing_detector_component<native><public> := class<final_super>(component, spat
     # Creates the event that is delivered to a subscriber.
     BuildEvent<private>(HearingEmitter:hearing_emitter_component, State:sense_detection_state, Data:hearing_data)<transacts>:hearing_detection_event =
         hearing_detection_event:
-            Emitter        := HearingEmitter
-            Detector       := Self
+            Emitter        := component_handle(hearing_emitter_component){Entity := option{HearingEmitter.Entity}, Component := option{HearingEmitter}}
+            Detector       := hearing_detector_handle{Entity := option{Entity}, Component := option{Self}}
             DetectedEntity := HearingEmitter.GetRepresentedEntity()
             DetectionState := State
             HearingData    := Data
@@ -393,3 +383,38 @@ hearing_detector_component<native><public> := class<final_super>(component, spat
                     Queue.Enqueue(Sub.Receiver, Event)
             # Ignore any other state.
             _ => {}
+
+@doc("Handle to a `hearing_detector_component`. Use to read the current `hearing_data` for an emitter during an active detection.")
+@experimental
+@available{MinUploadedAtFNVersion := 4310}
+hearing_detector_handle<public> := class<computes><final><epic_internal>(component_handle(hearing_detector_component)):
+    @doc("Returns the current hearing_data for the given emitter as heard by this detector.\n{
+        }Fails if the detector is not currently detecting the given emitter.")
+    GetCurrentHearingData<public>(Emitter:component_handle(hearing_emitter_component))<decides><transacts>:hearing_data =
+        GetComponent[].GetCurrentHearingData[Emitter.GetComponent[]]
+
+@doc("Perception event for Hearing.")
+@experimental
+@available{MinUploadedAtFNVersion := 4310}
+hearing_detection_event<public> := class(sense_detection_event):
+    @doc("The `hearing_emitter_component` that produced this detection.")
+    Emitter<public>:component_handle(hearing_emitter_component)
+    @doc("The `hearing_detector_component` that observed this detection.")
+    Detector<public>:hearing_detector_handle
+    @doc("Active or Inactive for passive audible sources.\n{
+        }Instant for one-shot pulses fired via Emit.")
+    DetectionState<override>:sense_detection_state
+    @doc("Snapshot of the hearing_data at event time.")
+    HearingData<public>:hearing_data
+
+# Native seam: the engine noise bridge listens to the process-global noise broadcast only while a hearing detector is enrolled.
+
+@doc("Tell the engine noise bridge this enrolled detector can receive engine noises. Called by hearing_detector_component when it enrolls.")
+@experimental
+@available{MinUploadedAtFNVersion := 4400}
+ListenForEngineNoises<native><internal>(Detector:hearing_detector_component)<transacts>:void
+
+@doc("Tell the engine noise bridge this detector no longer receives engine noises. Called by hearing_detector_component when it leaves the broadphase.")
+@experimental
+@available{MinUploadedAtFNVersion := 4400}
+StopListeningForEngineNoises<native><internal>(Detector:hearing_detector_component)<transacts>:void

@@ -4043,6 +4043,16 @@ TestPhysicsHook<epic_internal> := module:
             if (Empty.GetEntity[]) then return Fail("entity_handle.GetEntity succeeded for a handle with no entity")
             return Succeed()
 
+        @experimental
+        @available{MinUploadedAtFNVersion := 4400}
+        Test_Handles_MakeEntityHandle<epic_internal><native_callable>()<suspends>:test_physics_result =
+            Handle:entity_handle = MakeEntityHandle(Entity)
+            if (Got := Handle.GetEntity[]):
+                if (Got <> Entity) then return Fail("MakeEntityHandle built a handle that returned a different entity")
+            else:
+                return Fail("entity_handle.GetEntity failed for a handle built by MakeEntityHandle")
+            return Succeed()
+
         @available{MinUploadedAtFNVersion := 4300}
         Test_Handles_ComponentHandle<epic_internal><native_callable>()<suspends>:test_physics_result =
             Handle:component_handle(test_physics_component) = component_handle(test_physics_component){Entity := option{Entity}, Component := option{Self}}

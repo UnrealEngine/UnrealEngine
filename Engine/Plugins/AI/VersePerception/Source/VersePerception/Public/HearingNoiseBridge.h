@@ -5,6 +5,7 @@
 #include "Containers/Set.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #include "HearingNoiseBridge.generated.h"
 
@@ -13,6 +14,7 @@ struct FAINoiseEvent;
 namespace verse
 {
 	class entity;
+	class hearing_detector_component;
 }
 
 /**
@@ -28,20 +30,43 @@ class UHearingNoiseBridge : public UWorldSubsystem
 
 public:
 	//~ Begin USubsystem interface
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 	//~ End USubsystem interface
 
+	/** Resolve the bridge owning this detector's world, or nullptr. */
+	static VERSEPERCEPTION_API UHearingNoiseBridge* Get(verse::hearing_detector_component* Detector);
+
+	/** Start delivering engine noises to Detector, binding the noise broadcast if it is the first listener. */
+	VERSEPERCEPTION_API void AddListener(TWeakObjectPtr<verse::hearing_detector_component> Detector);
+
+	/** Stop delivering engine noises to Detector, unbinding the noise broadcast once no listener remains. */
+	VERSEPERCEPTION_API void RemoveListener(TWeakObjectPtr<verse::hearing_detector_component> Detector);
+
 private:
+	/**
+	 * Listen to the noise broadcast only while a hearing detector is listening. The broadcast is process-global,
+	 * so every bound bridge pays for every world's noises.
+	 */
+	void RefreshNoiseBinding();
+
+	/** Drop listeners whose detector was destroyed without leaving. */
+	void PruneDeadListeners();
+
+	/** Hearing detectors enrolled in this world: the only components a bridged noise can reach. */
+	TSet<TWeakObjectPtr<verse::hearing_detector_component>> Listeners;
+
 	/**
 	 * Observe one noise and offer it to every hearing detector in reach. Does nothing when the instigator
 	 * has no interop entity, since Verse names a perceived subject by entity.
 	 */
 	void HandleNoiseEvent(const FAINoiseEvent& Event, UWorld* NoiseWorld);
 
-	/** Registration with UAISense_Hearing's static broadcast; released on Deinitialize. */
+	/** Registration with UAISense_Hearing's static broadcast. Valid only while the world has a hearing detector. */
 	FDelegateHandle NoiseEventHandle;
+
+	/** Set by Deinitialize, so a refresh arriving during teardown leaves the broadcast unbound. */
+	bool bDeinitialized = false;
 
 	/**
 	 * Entities with a noise delivery in progress. Keyed on the entity because the stand-in emitter a nested

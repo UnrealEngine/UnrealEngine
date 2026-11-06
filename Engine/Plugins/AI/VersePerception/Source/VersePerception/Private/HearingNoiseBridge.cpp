@@ -19,6 +19,8 @@
 #include "SpatialSenseProxy.h"
 #include "Templates/NonNullPointer.h"
 #include "Utils/ContentScopeRepository.h"
+#include "VersePerception.gen.h"
+#include "VerseStm.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogHearingNoiseBridge, Log, All);
 
@@ -68,17 +70,74 @@ namespace
 	}
 }
 
-void UHearingNoiseBridge::Initialize(FSubsystemCollectionBase& Collection)
+/* static */ UHearingNoiseBridge* UHearingNoiseBridge::Get(verse::hearing_detector_component* Detector)
 {
-	Super::Initialize(Collection);
+	const UWorld* World = Detector ? Detector->GetWorld() : nullptr;
+	return World ? World->GetSubsystem<UHearingNoiseBridge>() : nullptr;
+}
 
-	NoiseEventHandle = UAISense_Hearing::OnNoiseEventRegistered().AddUObject(this, &UHearingNoiseBridge::HandleNoiseEvent);
+void UHearingNoiseBridge::AddListener(TWeakObjectPtr<verse::hearing_detector_component> Detector)
+{
+	// A detector can enrol during teardown after this subsystem has gone; it must not bind again.
+	if (bDeinitialized)
+	{
+		return;
+	}
+
+	Listeners.Add(Detector);
+	PruneDeadListeners();
+	RefreshNoiseBinding();
+}
+
+void UHearingNoiseBridge::RemoveListener(TWeakObjectPtr<verse::hearing_detector_component> Detector)
+{
+	if (bDeinitialized)
+	{
+		return;
+	}
+
+	Listeners.Remove(Detector);
+	PruneDeadListeners();
+	RefreshNoiseBinding();
+}
+
+void UHearingNoiseBridge::PruneDeadListeners()
+{
+	// A detector destroyed without leaving never calls RemoveListener; swept on membership changes, not per noise.
+	for (auto It = Listeners.CreateIterator(); It; ++It)
+	{
+		if (!It->IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
+
+void UHearingNoiseBridge::RefreshNoiseBinding()
+{
+	const bool bWantBound = !Listeners.IsEmpty();
+	if (bWantBound == NoiseEventHandle.IsValid())
+	{
+		return;
+	}
+
+	if (bWantBound)
+	{
+		NoiseEventHandle = UAISense_Hearing::OnNoiseEventRegistered().AddUObject(this, &UHearingNoiseBridge::HandleNoiseEvent);
+	}
+	else
+	{
+		UAISense_Hearing::OnNoiseEventRegistered().Remove(NoiseEventHandle);
+		NoiseEventHandle.Reset();
+	}
 }
 
 void UHearingNoiseBridge::Deinitialize()
 {
+	bDeinitialized = true;
 	UAISense_Hearing::OnNoiseEventRegistered().Remove(NoiseEventHandle);
 	NoiseEventHandle.Reset();
+	Listeners.Empty();
 
 	Super::Deinitialize();
 }
@@ -92,6 +151,11 @@ bool UHearingNoiseBridge::DoesSupportWorldType(const EWorldType::Type WorldType)
 void UHearingNoiseBridge::HandleNoiseEvent(const FAINoiseEvent& Event, UWorld* NoiseWorld)
 {
 	SCOPE_CYCLE_COUNTER(STAT_HNB_Bridge);
+
+	if (Listeners.IsEmpty())
+	{
+		return;
+	}
 
 	UWorld* World = GetWorld();
 
@@ -114,13 +178,6 @@ void UHearingNoiseBridge::HandleNoiseEvent(const FAINoiseEvent& Event, UWorld* N
 	USpatialSenseProxyRegistry* Registry = World->GetSubsystem<USpatialSenseProxyRegistry>();
 	UActorEntitySubsystem* ActorEntities = UActorEntitySubsystem::Get(World);
 	if (!Registry || !ActorEntities)
-	{
-		return;
-	}
-
-	// O(1), and the answer for every noise in a match whose content uses no Verse detectors.
-	const UAIPerceptionSpatialRegistry* Spatial = World->GetSubsystem<UAIPerceptionSpatialRegistry>();
-	if (!Spatial || Spatial->GetDetectorCount() == 0)
 	{
 		return;
 	}
@@ -257,4 +314,37 @@ void UHearingNoiseBridge::HandleNoiseEvent(const FAINoiseEvent& Event, UWorld* N
 		INC_DWORD_STAT(STAT_HNB_NoisesReachingVerse);
 		INC_DWORD_STAT_BY(STAT_HNB_Deliveries, Delivered);
 	}
+}
+
+namespace verse
+{
+namespace Perception
+{
+	void ListenForEngineNoises(TNonNullPtr<hearing_detector_component> Detector)
+	{
+		// On commit: enrolment runs inside the Verse caller's transaction, and the broadcast the bridge may bind
+		// is process-global, so an aborted enrolment must leave it untouched.
+		::Verse::Stm::OnCommit([WeakBridge = TWeakObjectPtr<UHearingNoiseBridge>(UHearingNoiseBridge::Get(Detector)),
+			WeakDetector = TWeakObjectPtr<hearing_detector_component>(Detector.Get())]()
+		{
+			if (UHearingNoiseBridge* Bridge = WeakBridge.Get())
+			{
+				Bridge->AddListener(WeakDetector);
+			}
+		});
+	}
+
+	void StopListeningForEngineNoises(TNonNullPtr<hearing_detector_component> Detector)
+	{
+		// Resolved now: by commit the detector may be gone, and it still has to leave the set.
+		::Verse::Stm::OnCommit([WeakBridge = TWeakObjectPtr<UHearingNoiseBridge>(UHearingNoiseBridge::Get(Detector)),
+			WeakDetector = TWeakObjectPtr<hearing_detector_component>(Detector.Get())]()
+		{
+			if (UHearingNoiseBridge* Bridge = WeakBridge.Get())
+			{
+				Bridge->RemoveListener(WeakDetector);
+			}
+		});
+	}
+}
 }

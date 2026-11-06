@@ -29,8 +29,8 @@ bool USightDetectorConfig::ReadDetectorCone(FDetectorCone& OutCone) const
 		return false;
 	}
 
-	// sight_detector_component documents HalfAngle as clamped to 0..pi/2, and nothing enforces it on write.
-	const double HalfAngleRadians = FMath::Clamp(DetectorComp->HalfAngle.Get(), 0.0, UE_DOUBLE_HALF_PI);
+	// sight_detector_component documents HalfAngle as clamped to 0..pi, and nothing enforces it on write.
+	const double HalfAngleRadians = FMath::Clamp(DetectorComp->HalfAngle.Get(), 0.0, UE_DOUBLE_PI);
 	const float HalfAngleDegrees = FMath::RadiansToDegrees(static_cast<float>(HalfAngleRadians));
 	// Clamped at zero: the lose threshold sits outside the acquire threshold.
 	const double HysteresisAngleRadians = FMath::Max(DetectorComp->HysteresisAngle.Get(), 0.0);

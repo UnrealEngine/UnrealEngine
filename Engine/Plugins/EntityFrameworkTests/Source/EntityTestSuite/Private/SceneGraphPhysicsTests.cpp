@@ -2189,6 +2189,14 @@ namespace FEntityTest
 						TEST_PHYS_TASK(Task, 3.0f);
 					});
 
+				It("MakeEntityHandle", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->Test_Handles_MakeEntityHandle(verse::FExecutionContext::GetActiveContext());
+						TEST_PHYS_TASK(Task, 3.0f);
+					});
+
 				It("ComponentHandle", [this]()
 					{
 						SERVER_SCOPE();

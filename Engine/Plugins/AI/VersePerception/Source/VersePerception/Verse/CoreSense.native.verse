@@ -9,7 +9,7 @@ using { /Verse.org/Simulation }
 @available{MinUploadedAtFNVersion := 4300}
 sense_detection_event<public> := class(scene_event):
     @doc("The entity this perception attributes to.")
-    DetectedEntity<public>:entity
+    DetectedEntity<public>:entity_handle
 
     @doc("Whether this event begins, ends, or is a single instant detection.")
     DetectionState<public>:sense_detection_state
