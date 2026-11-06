@@ -116,6 +116,7 @@ void FMovieSceneVerseEventScriptingSpec::Define()
 		TestNull(TEXT("Unknown endpoint key"), Channel->AddKey(FFrameNumber(30), TEXT("NotAnEndpoint")));
 		Key->SetEndpoint(TEXT("NotAnEndpoint"));
 		TestEqual(TEXT("Rejected calls add no keys"), Channel->GetKeys().Num(), 1);
+		TestEqual(TEXT("GetNumKeys counts the key"), Channel->GetNumKeys(), 1);
 
 		Channel->RemoveKey(Key);
 		TestEqual(TEXT("Removed key"), Channel->GetKeys().Num(), 0);
