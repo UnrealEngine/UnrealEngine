@@ -24,14 +24,26 @@
   const android = !appleTouch && (/Android/.test(ua) || !!(navigator.userAgentData && navigator.userAgentData.platform === 'Android'));
   const asked = query.get('profile');
   const forced = asked === 'ios' || asked === 'android' || asked === 'desktop' ? (appleTouch && asked !== 'ios' ? null : asked) : null;
-  if (appleTouch && asked && asked !== 'ios') {
-    console.log('PAGE PROFILE ?profile=' + asked + ' refused: an iPhone or iPad keeps the ios profile (single-threaded engine, small pthread pool)');
-  }
+  // Refusals are logged now, for the page's own log (the error card's download), and named again in describe(), which the
+  // loader prints once the page's log reaches a UAT or Launch On session
+  const askRefused = appleTouch && asked && asked !== 'ios'
+    ? ` (?profile=${asked} refused: an iPhone or iPad keeps the ios profile, single-threaded engine and small pthread pool)` : '';
+  if (askRefused) console.log('PAGE PROFILE' + askRefused);
   const name = forced || (appleTouch ? 'ios' : android ? 'android' : 'desktop');
   const meta = document.querySelector('meta[name=ue-profile-' + name + ']');
   const text = meta && meta.content && !meta.content.includes('%') ? meta.content : '';
   const settings = new Map(text.split(/\s+/).filter(Boolean).map((pair) => pair.split('=')).filter((p) => p.length === 2).map(([k, v]) => [k.toLowerCase(), v]));
   const whole = (v) => { const n = Number(v); return Number.isInteger(n) && n > 0 ? n : null; };
+  // the pool's size: a whole number from 1 to 128, the test the link's expression applies (WasmTargetRules.cs PthreadPoolSize)
+  let poolRefused = null;
+  const pool = (v) => {
+    const n = whole(v);
+    if (v !== undefined && !(n && n <= 128)) {
+      poolRefused = v;
+      console.log('PAGE PROFILE (pool=' + v + ' refused: not a whole number from 1 to 128)');
+    }
+    return n && n <= 128 ? n : null;
+  };
   // MB to 64 KiB pages; applyMemory caps a size at 4 GiB for a build whose Memory64 was lowered (the most 32-bit addresses map),
   // a 64-bit memory takes larger sizes up to what the browser reserves
   const memoryPages = (settings.get('memory') || '').split('/').map(whole).filter(Boolean).map((mb) => mb * 16);
@@ -39,13 +51,14 @@
     name,
     forced: !!forced,
     memoryPages,
-    poolSize: whole(settings.get('pool')),
+    poolSize: pool(settings.get('pool')),
     fps: whole(settings.get('fps')),
     reserved: 0,   // the pages applyMemory reserved (0: the link's own memory)
   };
-  profile.configured = memoryPages.length > 0 || !!profile.poolSize || !!profile.fps;
+  profile.configured = memoryPages.length > 0 || !!profile.poolSize || !!profile.fps || poolRefused !== null || !!askRefused;
   profile.describe = () => `PAGE PROFILE ${name}${profile.forced ? ' (forced)' : ''} memory=${profile.reserved ? (profile.reserved / 16) + ' MB fixed' : 'link default'}`
-    + ` pool=${profile.poolSize || 'link default'} fps=${profile.fps || 'display rate'}`;
+    + ` pool=${profile.poolSize || 'link default'}${poolRefused !== null ? ` (pool=${poolRefused} refused: not a whole number from 1 to 128)` : ''}`
+    + ` fps=${profile.fps || 'display rate'}${askRefused}`;
   // Module.wasmMemory, shared (the build has threads), 64-bit addressed unless the build's Memory64 was lowered at link
   profile.applyMemory = (Module, options) => {
     if (!memoryPages.length) return false;
@@ -57,6 +70,9 @@
           ? { initial: BigInt(pages), maximum: BigInt(pages), shared: true, address: 'i64' }
           : { initial: pages, maximum: pages, shared: true });
         profile.reserved = pages;
+        // Recorded with the memory, for the engine's heap ceiling (WasmPlatformMemory.cpp uses it only while this memory is the
+        // one the module runs in). A property of the page's own: an ASSERTIONS glue makes Module.wasmMemory a getter that aborts
+        Module.ueFixedMemory = { memory: Module.wasmMemory, pages };
         return true;
       } catch (e) {
         console.log('PAGE PROFILE memory ' + (pages / 16) + ' MB refused: ' + e);

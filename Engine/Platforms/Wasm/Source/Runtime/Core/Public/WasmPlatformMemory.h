@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// Memory on Wasm. FMallocAnsi over Emscripten's mimalloc; stats from the wasm heap
-// size; no virtual memory (BinnedAllocFromOS is an aligned malloc, so the binned allocators are not used).
+// Memory on Wasm. FMallocAnsi over the link's malloc (emmalloc by default); stats from the wasm heap: its ceiling (the link's
+// maximum, or a smaller page-fixed memory) and what the module has claimed (the heap's size, or sbrk's top in a page-fixed
+// memory); no virtual memory (BinnedAllocFromOS is an aligned malloc, so the binned allocators are not used).
 
 #pragma once
 
