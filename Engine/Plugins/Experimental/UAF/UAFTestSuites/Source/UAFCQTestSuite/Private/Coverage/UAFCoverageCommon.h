@@ -29,7 +29,6 @@
 //                                                                                                       (FUAFMeshTransformComponent::GetWorldTransformDataSource)
 //   UAFEditorTests            CopyPaste_NodesWithMissingVariableRefs_KnownBug                   whole  G1-179 pasting variable nodes into a System without the variables fails
 //   UAFEditorTests            CopyPaste_NodesWithMissingVariableRefs_RejectedCleanly            whole  G1-179 rejected paste leaves the RigVM "Import Nodes." undo bracket open
-//   UAFMotionMatchingTests    MixedSchemaRoles_LogErrorAndSearchContinues                       whole  G3-144 suspected TMap check on mixed schema roles (not run: would crash)
 //   UAFVerseTests             VersePanelsRegisteredInSystemEditorPerCVar                        whole  G4-182 ensure in VerseClassTypeAdapterDetails with EnablePanels=1
 //   UAFCompileTests           UserDefinedEnumEdit_RecompilesDependents_KeepsValueByName         part   G1-127 enum reorder keeps the variable default by index, not name
 //   UAFMotionMatchingTests    FutureTrajectorySamples_WithoutTrajectory_SearchStillRuns         part   no warning for future samples without a trajectory (DOC-409/404)

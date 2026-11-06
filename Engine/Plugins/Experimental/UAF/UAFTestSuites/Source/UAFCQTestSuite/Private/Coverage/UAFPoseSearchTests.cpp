@@ -11,17 +11,23 @@
 #include "UAFPoseSearchTestTypes.h"
 
 #include "AnimNode/MotionMatchingNode.h"
+#include "IObjectChooser.h"
+#include "PoseSearch/PoseSearchContext.h"
 #include "PoseSearch/PoseSearchDerivedDataKey.h"
 #include "PoseSearch/PoseSearchFeatureChannel_Heading.h"
 #include "PoseSearch/PoseSearchFeatureChannel_Trajectory.h"
 #include "PoseSearch/PoseSearchFeatureChannel_Velocity.h"
+#include "PoseSearch/PoseSearchHistory.h"
 #include "PoseSearch/PoseSearchIndex.h"
+#include "PoseSearch/PoseSearchInteractionAsset.h"
 #include "PoseSearch/PoseSearchLibrary.h"
 #include "PoseSearch/PoseSearchNormalizationSet.h"
 #include "PoseSearch/PoseSearchRole.h"
 #include "UAFAnimNodeDescFactory.h"
+#include "Animation/AnimTypes.h"
 #include "Animation/MirrorDataTable.h"
 #include "Interfaces/IPluginManager.h"
+#include "Misc/MemStack.h"
 
 namespace UE::UAF::Coverage::PoseSearch
 {
@@ -273,6 +279,69 @@ TEST_CLASS(FUAFPoseSearchIndexTests, "Animation.UAF.Coverage.PoseSearch.Index")
 		// Consistent roles stay silent
 		const TArray<TObjectPtr<const UPoseSearchDatabase>> SameRole = { DefaultDatabase, DefaultDatabase };
 		ASSERT_THAT(IsTrue(UE::PoseSearch::GetCommonDefaultRole(SameRole) == UE::PoseSearch::DefaultRole));
+	}
+
+	// CovID: G3-144 - Searching databases with different schema default roles logs an error, skips the database whose role the
+	// search context does not provide and still returns a result from the first database (UE-406461)
+	TEST_METHOD(MixedSchemaRoles_LogErrorAndSearchContinues)
+	{
+		using namespace UE::UAF::Coverage::PoseSearch;
+		using namespace UE::PoseSearch;
+
+		const FRole IdleRole(TEXT("Idle"));
+
+		UAnimSequence* DefaultLoop = MakeSequence(Skeleton, TEXT("Cov_RoleDefault"), 30, true, SwingOffset);
+		UPoseSearchSchema* DefaultSchema = MakeSchema(Skeleton);
+		AddPositionChannel(DefaultSchema, ChildBone, 1.f);
+		FinalizeSchema(DefaultSchema);
+		UPoseSearchDatabase* DefaultDatabase = MakeDatabase(DefaultSchema, { DefaultLoop });
+		ASSERT_THAT(AreEqual(int32(EAsyncBuildIndexResult::Success), int32(BuildIndex(DefaultDatabase))));
+
+		// A plain sequence always reports the default role, so a schema on another role only indexes multi-role assets
+		UAnimSequence* IdleLoop = MakeSequence(Skeleton, TEXT("Cov_RoleIdle"), 30, true, SwingOffset);
+		UPoseSearchInteractionAsset* IdleInteraction = NewObject<UPoseSearchInteractionAsset>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UPoseSearchInteractionAsset::StaticClass(), TEXT("PSIA_Cov_Idle")));
+		FPoseSearchInteractionAssetItem& IdleItem = IdleInteraction->Items.AddDefaulted_GetRef();
+		IdleItem.Animation = IdleLoop;
+		IdleItem.Role = IdleRole;
+		UPoseSearchSchema* IdleSchema = NewObject<UPoseSearchSchema>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UPoseSearchSchema::StaticClass(), TEXT("PSS_Cov_Idle")));
+		IdleSchema->AddSkeleton(Skeleton, nullptr, IdleRole);
+		UPoseSearchFeatureChannel_Position* IdlePosition = AddPositionChannel(IdleSchema, ChildBone, 1.f);
+		IdlePosition->SampleRole = IdleRole;
+		IdlePosition->OriginRole = IdleRole;
+		FinalizeSchema(IdleSchema);
+		UPoseSearchDatabase* IdleDatabase = MakeDatabase(IdleSchema, { IdleInteraction });
+		ASSERT_THAT(AreEqual(int32(EAsyncBuildIndexResult::Success), int32(BuildIndex(IdleDatabase))));
+
+		// Same setup as the Motion Matching nodes: one role for the whole search, taken from the first database
+		const TArray<TObjectPtr<const UPoseSearchDatabase>> Databases = { DefaultDatabase, IdleDatabase };
+#if WITH_EDITOR && ENABLE_ANIM_DEBUG
+		TestRunner->AddExpectedErrorPlain(TEXT("GetCommonDefaultRole - inconsistent Role between provided Databases!"), EAutomationExpectedErrorFlags::Contains, 1);
+#endif
+		const FRole CommonRole = GetCommonDefaultRole(Databases);
+		ASSERT_THAT(IsTrue(CommonRole == DefaultRole));
+
+		FPoseHistory PoseHistory;
+		PoseHistory.Initialize_AnyThread(2, 1.f / 30.f);
+		FChooserEvaluationContext ChooserContext(Skeleton);
+		// FSearchContext allocates its queries from the thread's FMemStack, which the anim nodes mark per update
+		FMemMark MemMark(FMemStack::Get());
+		FSearchContext SearchContext(0.f, FFloatInterval(0.f, 0.f), FPoseSearchEvent());
+		SearchContext.AddRole(CommonRole, &ChooserContext, &PoseHistory);
+
+		// The same check also keeps the trace recording of a throttled frame from building a query for the skipped database
+		FRole UnregisteredRole;
+		ASSERT_THAT(IsTrue(SearchContext.AreSchemaRolesRegistered(DefaultSchema)));
+		ASSERT_THAT(IsFalse(SearchContext.AreSchemaRolesRegistered(IdleSchema, &UnregisteredRole)));
+		ASSERT_THAT(IsTrue(UnregisteredRole == IdleRole));
+
+		TestRunner->AddExpectedErrorPlain(TEXT("is not provided by the search context"), EAutomationExpectedErrorFlags::Contains, 1);
+		TArray<const UObject*> AssetsToSearch = { DefaultDatabase, IdleDatabase };
+		FSearchResults_Single SearchResults;
+		UPoseSearchLibrary::MotionMatch(SearchContext, AssetsToSearch, FPoseSearchContinuingProperties(), SearchResults);
+
+		const FSearchResult& Best = SearchResults.GetBestResult();
+		ASSERT_THAT(IsTrue(Best.PoseIdx != INDEX_NONE));
+		ASSERT_THAT(IsTrue(Best.Database.Get() == DefaultDatabase));
 	}
 
 	// CovID: G3-161 - Schema used only at index build: editing it changes every referencing database's DDC key and index
