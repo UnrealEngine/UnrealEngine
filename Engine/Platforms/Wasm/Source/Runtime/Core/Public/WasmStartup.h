@@ -27,6 +27,9 @@ struct FWasmStartup
 	/** True when running under Node (the Core smoke tests), false in a browser */
 	static CORE_API bool IsNode();
 
+	/** True when MountFileSystems put /<Project>/Saved on OPFS, which the page's other instances (a reload, a second tab) share */
+	static CORE_API bool IsSavedOnOpfs();
+
 	/**
 	 * The absolute URL of a fetch-backed file of the manifest, by its path (case-insensitive); false for any other file.
 	 * The IoStore reader fetches container ranges itself (GenericPlatformIoDispatcher.cpp)
