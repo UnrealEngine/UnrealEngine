@@ -12,13 +12,13 @@ fails gets a message, not a broken page.
 | Chrome (Linux) | works with Vulkan WebGPU | stock Chrome on Linux gives no WebGPU adapter unless started with `--enable-features=Vulkan --use-angle=vulkan` (Linux cloud test hosts run it that way, NVIDIA L4/L40S) |
 | Chrome (macOS) | supported and tested | |
 | Firefox (Windows, 141 and later) | runs, slower start | WebGPU on Windows only; the forward tier; shaders compile one at a time, so the first start takes longer; the page advises Chrome |
-| Safari (macOS) | supported and tested | |
-| Safari (iOS) | a phone browser | see Phones and tablets |
+| Safari (macOS) | supported and tested | under investigation: Safari 26.6 does not load a large project's Test build (the JavaScript engine's memory passes about 5 GB and the tab is closed) |
+| Safari (iOS) | a phone browser | see Phones and tablets; use a Test or Shipping build (a Development build's code alone holds about 913 MiB and the tab is closed); under investigation: the 3D scene draws black with no WebGPU errors |
 | Phones and tablets | `warn` by default | the forward tier; the setting `MobileDevices` (`ue-mobile`) can `block` before the download or `allow` |
 
 | GPU class | Tier the page picks |
 |---|---|
-| Desktop-class GPUs that pass the GPU check (both tiers are cooked by default) | mobile deferred (`SP_WEBGPU_ES3_1_DEFERRED`) |
+| Desktop-class GPUs that pass the GPU check, on a stage cooked with `bTargetMobileDeferredTier=True` | mobile deferred (`SP_WEBGPU_ES3_1_DEFERRED`) |
 | Phones, low-end GPUs, and any GPU on a stage cooked without the deferred tier | mobile forward (`SP_WEBGPU_ES3_1`) |
 
 `?tier=forward|deferred` (`mobile` is an alias of `forward`) overrides the pick for a test; the deferred tier still needs
