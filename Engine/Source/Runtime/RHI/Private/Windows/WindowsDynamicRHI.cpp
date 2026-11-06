@@ -127,6 +127,13 @@ static TAutoConsoleVariable<bool> CVarIgnorePerformanceModeCheck(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarD3D11Allow(
+	TEXT("r.D3D11.Allow"),
+	true,
+	TEXT("Allow D3D11 as the default RHI and as the D3D12 fallback. Cooked builds also reject -d3d11; uncooked builds still honor it. Startup only."),
+	ECVF_ReadOnly
+);
+
 static bool IsPreferredRHIAllowed()
 {
 	bool bAllowPreferredRHI = GIsEditor;
@@ -614,7 +621,15 @@ FParsedWindowsDynamicRHIConfig ParseWindowsDynamicRHIConfig()
 
 	Config.DefaultRHI = ParseDefaultWindowsRHI();
 
-	Config.RHIConfigs[(int32)EWindowsRHI::D3D11]  = ParseWindowsRHIConfig(TEXT("D3D11TargetedShaderFormats"));
+	const bool bAllowD3D11 = CVarD3D11Allow.GetValueOnGameThread();
+	if (bAllowD3D11)
+	{
+		Config.RHIConfigs[(int32)EWindowsRHI::D3D11] = ParseWindowsRHIConfig(TEXT("D3D11TargetedShaderFormats"));
+	}
+	else if (Config.DefaultRHI.IsSet() && Config.DefaultRHI.GetValue() == EWindowsRHI::D3D11)
+	{
+		Config.DefaultRHI.Reset();
+	}
 	Config.RHIConfigs[(int32)EWindowsRHI::D3D12]  = ParseWindowsRHIConfig(TEXT("D3D12TargetedShaderFormats"));
 	Config.RHIConfigs[(int32)EWindowsRHI::Vulkan] = ParseWindowsRHIConfig(TEXT("VulkanTargetedShaderFormats"));
 
@@ -628,7 +643,10 @@ FParsedWindowsDynamicRHIConfig ParseWindowsDynamicRHIConfig()
 	if (FWindowsRHIConfig DeprecatedConfig = ParseWindowsRHIConfig(TEXT("TargetedRHIs")); !DeprecatedConfig.ShaderPlatforms.IsEmpty())
 	{
 		// Since we don't have context here, we have to add this old config setting to every potential RHI.
-		Config.MergeConfig(EWindowsRHI::D3D11,  DeprecatedConfig);
+		if (bAllowD3D11)
+		{
+			Config.MergeConfig(EWindowsRHI::D3D11, DeprecatedConfig);
+		}
 		Config.MergeConfig(EWindowsRHI::D3D12,  DeprecatedConfig);
 		Config.MergeConfig(EWindowsRHI::Vulkan, DeprecatedConfig);
 		Config.MergeConfig(EWindowsRHI::OpenGL, DeprecatedConfig);
@@ -852,6 +870,12 @@ static TOptional<ERHIFeatureLevel::Type> GetPreferredFeatureLevel(EWindowsRHI Ch
 					PreferredFeatureLevel = ERHIFeatureLevel::ES3_1;
 				}
 			}
+		}
+
+		if (bOutForceD3D11 && !Config.IsFeatureLevelTargeted(EWindowsRHI::D3D11, ERHIFeatureLevel::ES3_1))
+		{
+			UE_LOGF(LogRHI, Log, "Ignoring device RHI D3D11");
+			bOutForceD3D11 = false;
 		}
 
 		if (bSetD3D11_ES31)
@@ -1153,8 +1177,9 @@ static ERHIFeatureLevel::Type ChooseFeatureLevel(EWindowsRHI ChosenRHI, const TO
 
 			if (FPlatformProperties::RequiresCookedData())
 			{
+				UE_LOGF(LogRHI, Log, "Unable to launch with RHI '%ls' since the project is not configured to support it.", GetLogName(ChosenRHI));
 				FMessageDialog::Open(EAppMsgType::Ok, FText::Format(LOCTEXT("MissingTargetedShaderFormats", "Unable to launch with RHI '{0}' since the project is not configured to support it."), GetTextName(ChosenRHI)));
-				UE_LOGF(LogRHI, Fatal, "Unable to launch with RHI '%ls' since the project is not configured to support it.", GetLogName(ChosenRHI));
+				FPlatformMisc::RequestExit(true, TEXT("ChooseFeatureLevel"));
 			}
 			else
 			{
