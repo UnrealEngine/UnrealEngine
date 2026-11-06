@@ -7,6 +7,7 @@
 #include "Components/ExternalMorphSet.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "GlobalShader.h"
+#include "Misc/MemStack.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RenderUtils.h"
@@ -182,12 +183,20 @@ namespace UE::DeformationInputs
 		const TMap<const UMorphTarget*, int32>& ActiveMorphTargets,
 		TConstArrayView<float> Weights,
 		int32 LODIndex,
-		TConstArrayView<FSkelMeshRenderSection> Sections,
 		TArrayView<float> OutDeltas)
 	{
 		FMemory::Memzero(OutDeltas.GetData(), OutDeltas.NumBytes());
 
+		if (ActiveMorphTargets.IsEmpty())
+		{
+			return;
+		}
+
 		const uint32 NumVertices = uint32(OutDeltas.Num()) / NumMorphDeltaFloats;
+
+		FMemMark Mark(FMemStack::Get());
+		TArray<float, TMemStackAllocator<>> AccumulatedAbsWeights;
+		AccumulatedAbsWeights.SetNumZeroed(NumVertices);
 
 		for (const TPair<const UMorphTarget*, int32>& ActiveMorphTarget : ActiveMorphTargets)
 		{
@@ -212,24 +221,22 @@ namespace UE::DeformationInputs
 				Delta[3] += Weight * DeltaIt->TangentZDelta.X;
 				Delta[4] += Weight * DeltaIt->TangentZDelta.Y;
 				Delta[5] += Weight * DeltaIt->TangentZDelta.Z;
+				AccumulatedAbsWeights[DeltaIt->SourceIdx] += FMath::Abs(Weight);
 			}
 		}
 
-		for (const FSkelMeshRenderSection& Section : Sections)
+		for (uint32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
 		{
-			if (FMorphTargetVertexInfoBuffers::NeedsTangents(Section.bRecomputeTangent))
+			const float AccumulatedAbsWeight = AccumulatedAbsWeights[VertexIndex];
+			if (AccumulatedAbsWeight <= 1.0f)
 			{
 				continue;
 			}
 
-			const uint32 EndVertex = FMath::Min(Section.BaseVertexIndex + Section.NumVertices, NumVertices);
-			for (uint32 VertexIndex = Section.BaseVertexIndex; VertexIndex < EndVertex; ++VertexIndex)
-			{
-				float* TangentZDelta = &OutDeltas[VertexIndex * NumMorphDeltaFloats + 3];
-				TangentZDelta[0] = 0.0f;
-				TangentZDelta[1] = 0.0f;
-				TangentZDelta[2] = 0.0f;
-			}
+			float* TangentZDelta = &OutDeltas[VertexIndex * NumMorphDeltaFloats + 3];
+			TangentZDelta[0] /= AccumulatedAbsWeight;
+			TangentZDelta[1] /= AccumulatedAbsWeight;
+			TangentZDelta[2] /= AccumulatedAbsWeight;
 		}
 	}
 
@@ -274,11 +281,6 @@ public:
 		SHADER_PARAMETER(uint32, NumScatterGroups)
 	END_SHADER_PARAMETER_STRUCT()
 
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return UE::SkinningCache::IsEnabled(Parameters.Platform);
-	}
-
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
@@ -304,7 +306,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return FScatterUploadsCS::ShouldCompilePermutation(Parameters) && FMorphTargetVertexInfoBuffers::IsPlatformShaderSupported(Parameters.Platform);
+		return FMorphTargetVertexInfoBuffers::IsPlatformShaderSupported(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -371,9 +373,9 @@ BEGIN_SHADER_PARAMETER_STRUCT(FInitializeDeformationInputsPassParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, RangeGroups)
 END_SHADER_PARAMETER_STRUCT()
 
-FSkinningDeformationInputs::FSkinningDeformationInputs(EShaderPlatform ShaderPlatform)
+FSkinningDeformationInputs::FSkinningDeformationInputs(EShaderPlatform InShaderPlatform)
 	: Storage(FMath::Min(uint64(FMath::Max(GSkinningDeformationInputsReservedMB, 1)) << 20, UE::SkinningCache::GetMaxTypedViewElements() * sizeof(float)), TEXT("Skinning.DeformationInputs"))
-	, NumRasterMorphHalves(IsMobilePlatform(ShaderPlatform) ? 1 : 2)
+	, ShaderPlatform(InShaderPlatform)
 {
 }
 
@@ -391,10 +393,10 @@ void FSkinningDeformationInputs::ReleaseRange(FMorphDeltaRange& Range)
 
 void FSkinningDeformationInputs::ReleasePrimitive(TUniquePtr<FPrimitive>& Primitive)
 {
-	ReleaseRange(Primitive->RasterMorphDeltas);
-	ReleaseRange(Primitive->RayTracingMorphDeltas);
+	ReleaseRange(Primitive->Morphs.RasterDeltas);
+	ReleaseRange(Primitive->Morphs.RayTracingDeltas);
 
-	for (const FClothPoseRange& Pose : Primitive->ClothPoses)
+	for (const FClothPoseRange& Pose : Primitive->Cloth.Poses)
 	{
 		DeferredReleases.AddBlock(Storage, Pose.Block);
 	}
@@ -458,8 +460,8 @@ void FSkinningDeformationInputs::AddUpdate(UE::DeformationInputs::FUpdatePacket&
 
 	const FPrimitive* Primitive = Primitives.IsValidIndex(PrimitiveIndex) ? Primitives[PrimitiveIndex].Get() : nullptr;
 	const FPrimitive* KeptPrimitive = (Primitive && Primitive->RenderData == &RenderData) ? Primitive : nullptr;
-	const bool bHasRasterRange = KeptPrimitive && IsAllocatedForLOD(KeptPrimitive->RasterMorphDeltas, LODIndex);
-	const bool bHasRayTracingRange = KeptPrimitive && IsAllocatedForLOD(KeptPrimitive->RayTracingMorphDeltas, RayTracingLODIndex);
+	const bool bHasRasterRange = KeptPrimitive && IsAllocatedForLOD(KeptPrimitive->Morphs.RasterDeltas, LODIndex);
+	const bool bHasRayTracingRange = KeptPrimitive && IsAllocatedForLOD(KeptPrimitive->Morphs.RayTracingDeltas, RayTracingLODIndex);
 
 	// GPU accumulations keep a range while the LOD has morphs. CPU blends start one when morph targets get weighted
 	// and keep it for the LOD, so unweighting writes zero deltas like the GPU path.
@@ -663,11 +665,11 @@ void FSkinningDeformationInputs::Gather(UE::DeformationInputs::FUpdatePacket& Pa
 
 		const TMap<const UMorphTarget*, int32> NoMorphTargets;
 		const TMap<const UMorphTarget*, int32>& ActiveMorphTargets = Inputs.ActiveMorphTargets ? *Inputs.ActiveMorphTargets : NoMorphTargets;
-		const FSkeletalMeshLODRenderData& LODData = Update.RenderData->LODRenderData[Range.LODIndex];
 		const TArrayView<float> Deltas = AddUpload(GetCurrentByteOffset(Range) / sizeof(float), Range.NumVertices * NumMorphDeltaFloats);
-		BlendMorphTargetDeltas(ActiveMorphTargets, Inputs.MorphTargetWeights, Range.LODIndex, LODData.RenderSections, Deltas);
+		BlendMorphTargetDeltas(ActiveMorphTargets, Inputs.MorphTargetWeights, Range.LODIndex, Deltas);
 	};
 
+	const uint32 NumRasterMorphHalves = IsMobilePlatform(ShaderPlatform) ? 1 : 2;
 	for (const FMeshObjectUpdate& Update : Packet.Updates)
 	{
 		const FSkeletalMeshObject::FDeformationInputs& Inputs = Update.Inputs;
@@ -705,22 +707,22 @@ void FSkinningDeformationInputs::Gather(UE::DeformationInputs::FUpdatePacket& Pa
 
 		if (!bHasRasterMorphs)
 		{
-			ReleaseRange(Primitive.RasterMorphDeltas);
+			ReleaseRange(Primitive.Morphs.RasterDeltas);
 		}
 
 		if (!bHasRayTracingMorphs)
 		{
-			ReleaseRange(Primitive.RayTracingMorphDeltas);
+			ReleaseRange(Primitive.Morphs.RayTracingDeltas);
 		}
 
-		if (bHasMorphs && (Inputs.bHasChangedMorphTargets || Primitive.MorphTargetWeights.IsEmpty()))
+		if (bHasMorphs && (Inputs.bHasChangedMorphTargets || Primitive.Morphs.TargetWeights.IsEmpty()))
 		{
-			Primitive.MorphTargetWeights = TArray<float>(Inputs.MorphTargetWeights.GetData(), Inputs.MorphTargetWeights.Num());
-			Primitive.ExternalMorphs.Reset();
+			Primitive.Morphs.TargetWeights = TArray<float>(Inputs.MorphTargetWeights.GetData(), Inputs.MorphTargetWeights.Num());
+			Primitive.Morphs.ExternalMorphs.Reset();
 
 			for (const FSkeletalMeshObject::FDeformationInputs::FExternalMorphs& External : Inputs.ExternalMorphs)
 			{
-				Primitive.ExternalMorphs.Add(
+				Primitive.Morphs.ExternalMorphs.Add(
 				{
 					  .MorphSet = External.MorphSet
 					, .Weights = TArray<float>(External.Weights.GetData(), External.Weights.Num())
@@ -733,7 +735,7 @@ void FSkinningDeformationInputs::Gather(UE::DeformationInputs::FUpdatePacket& Pa
 		if (bHasRasterMorphs)
 		{
 			const bool bWritesRange = EnumHasAnyFlags(Update.Writes, EDeformation::RasterMorphs);
-			FMorphDeltaRange& Range = Primitive.RasterMorphDeltas;
+			FMorphDeltaRange& Range = Primitive.Morphs.RasterDeltas;
 			const uint32 NumVertices = LODData.GetNumVertices();
 			AllocateRange(Range, Inputs.LODIndex, NumVertices, NumRasterMorphHalves);
 
@@ -744,9 +746,9 @@ void FSkinningDeformationInputs::Gather(UE::DeformationInputs::FUpdatePacket& Pa
 				if (bWritesRange)
 				{
 					TArray<FMorphContribution, TInlineAllocator<4>> Contributions;
-					Contributions.Add({ .MorphBuffers = &LODData.MorphTargetVertexInfoBuffers, .Weights = Primitive.MorphTargetWeights });
+					Contributions.Add({ .MorphBuffers = &LODData.MorphTargetVertexInfoBuffers, .Weights = Primitive.Morphs.TargetWeights });
 
-					for (const FExternalMorphs& External : Primitive.ExternalMorphs)
+					for (const FExternalMorphs& External : Primitive.Morphs.ExternalMorphs)
 					{
 						Contributions.Add({ .MorphBuffers = &External.MorphSet->MorphBuffers, .Weights = External.Weights, .bIsActive = External.bIsActive });
 					}
@@ -761,7 +763,7 @@ void FSkinningDeformationInputs::Gather(UE::DeformationInputs::FUpdatePacket& Pa
 		{
 			const bool bWritesRange = EnumHasAnyFlags(Update.Writes, EDeformation::RayTracingMorphs);
 			const FSkeletalMeshLODRenderData& RayTracingLODData = RenderData.LODRenderData[RayTracingLODIndex];
-			FMorphDeltaRange& Range = Primitive.RayTracingMorphDeltas;
+			FMorphDeltaRange& Range = Primitive.Morphs.RayTracingDeltas;
 			const uint32 NumVertices = RayTracingLODData.GetNumVertices();
 			const uint32 NumRayTracingHalves = 1;
 			AllocateRange(Range, RayTracingLODIndex, NumVertices, NumRayTracingHalves);
@@ -770,18 +772,18 @@ void FSkinningDeformationInputs::Gather(UE::DeformationInputs::FUpdatePacket& Pa
 			{
 				Range.History.bHasContent = true;
 
-				const FMorphContribution Contributions[] = { { .MorphBuffers = &RayTracingLODData.MorphTargetVertexInfoBuffers, .Weights = Primitive.MorphTargetWeights } };
+				const FMorphContribution Contributions[] = { { .MorphBuffers = &RayTracingLODData.MorphTargetVertexInfoBuffers, .Weights = Primitive.Morphs.TargetWeights } };
 				WriteMorphDeltas(Range, Update, Contributions);
 			}
 		}
 
 		// Cloth: one pose range per simulated cloth asset (sections and LODs share it), uploaded on every update that simulated.
 		{
-			Primitive.SectionClothPoses.Init(INDEX_NONE, LODData.RenderSections.Num());
-			Primitive.ClothWorldScale = Inputs.ClothWorldScale;
-			Primitive.ClothBlendWeight = Inputs.ClothBlendWeight;
+			Primitive.Cloth.SectionPoses.Init(INDEX_NONE, LODData.RenderSections.Num());
+			Primitive.Cloth.WorldScale = Inputs.ClothWorldScale;
+			Primitive.Cloth.BlendWeight = Inputs.ClothBlendWeight;
 
-			TBitArray<SceneRenderingBitArrayAllocator> UsedPoses(false, Primitive.ClothPoses.Num());
+			TBitArray<SceneRenderingBitArrayAllocator> UsedPoses(false, Primitive.Cloth.Poses.Num());
 
 			TArray<int32, TInlineAllocator<2>> ClothLODIndices = { Inputs.LODIndex };
 			if (bHasRayTracingLOD)
@@ -811,7 +813,7 @@ void FSkinningDeformationInputs::Gather(UE::DeformationInputs::FUpdatePacket& Pa
 						continue;
 					}
 
-					int32 PoseIndex = Primitive.ClothPoses.IndexOfByPredicate([&Section](const FClothPoseRange& Pose)
+					int32 PoseIndex = Primitive.Cloth.Poses.IndexOfByPredicate([&Section](const FClothPoseRange& Pose)
 					{
 						return Pose.ClothAssetIndex == Section.CorrespondClothAssetIndex;
 					});
@@ -819,18 +821,18 @@ void FSkinningDeformationInputs::Gather(UE::DeformationInputs::FUpdatePacket& Pa
 					{
 						if (bIsRasterLOD)
 						{
-							Primitive.SectionClothPoses[SectionIndex] = PoseIndex;
+							Primitive.Cloth.SectionPoses[SectionIndex] = PoseIndex;
 						}
 						continue;
 					}
 
 					if (PoseIndex == INDEX_NONE)
 					{
-						PoseIndex = Primitive.ClothPoses.Add({ .ClothAssetIndex = Section.CorrespondClothAssetIndex });
+						PoseIndex = Primitive.Cloth.Poses.Add({ .ClothAssetIndex = Section.CorrespondClothAssetIndex });
 						UsedPoses.Add(false);
 					}
 
-					FClothPoseRange& Pose = Primitive.ClothPoses[PoseIndex];
+					FClothPoseRange& Pose = Primitive.Cloth.Poses[PoseIndex];
 					const uint32 NumSimulatedVertices = uint32(SimulData->Positions.Num());
 
 					if (!Pose.Block.IsValid() || Pose.NumSimulatedVertices != NumSimulatedVertices)
@@ -875,23 +877,23 @@ void FSkinningDeformationInputs::Gather(UE::DeformationInputs::FUpdatePacket& Pa
 
 					if (bIsRasterLOD)
 					{
-						Primitive.SectionClothPoses[SectionIndex] = PoseIndex;
+						Primitive.Cloth.SectionPoses[SectionIndex] = PoseIndex;
 					}
 				}
 			}
 
 			// Poses of assets that did not simulate this update are released; their sections skin without cloth.
-			for (int32 PoseIndex = Primitive.ClothPoses.Num() - 1; PoseIndex >= 0; --PoseIndex)
+			for (int32 PoseIndex = Primitive.Cloth.Poses.Num() - 1; PoseIndex >= 0; --PoseIndex)
 			{
 				if (UsedPoses[PoseIndex])
 				{
 					continue;
 				}
 
-				DeferredReleases.AddBlock(Storage, Primitive.ClothPoses[PoseIndex].Block);
-				Primitive.ClothPoses.RemoveAt(PoseIndex);
+				DeferredReleases.AddBlock(Storage, Primitive.Cloth.Poses[PoseIndex].Block);
+				Primitive.Cloth.Poses.RemoveAt(PoseIndex);
 
-				for (int32& SectionPose : Primitive.SectionClothPoses)
+				for (int32& SectionPose : Primitive.Cloth.SectionPoses)
 				{
 					SectionPose = (SectionPose > PoseIndex) ? SectionPose - 1 : SectionPose;
 				}
@@ -968,17 +970,17 @@ FGPUSkinSceneDeformationInputs FSkinningDeformationInputs::GetVertexFactoryInput
 	const FPrimitive* Primitive = Primitives.IsValidIndex(PrimitiveIndex) ? Primitives[PrimitiveIndex].Get() : nullptr;
 	if (Primitive && ClothPoseView)
 	{
-		OutClothPoses.SetNum(Primitive->SectionClothPoses.Num());
+		OutClothPoses.SetNum(Primitive->Cloth.SectionPoses.Num());
 
-		for (int32 SectionIndex = 0; SectionIndex < Primitive->SectionClothPoses.Num(); ++SectionIndex)
+		for (int32 SectionIndex = 0; SectionIndex < Primitive->Cloth.SectionPoses.Num(); ++SectionIndex)
 		{
-			const int32 PoseIndex = Primitive->SectionClothPoses[SectionIndex];
+			const int32 PoseIndex = Primitive->Cloth.SectionPoses[SectionIndex];
 			if (PoseIndex == INDEX_NONE)
 			{
 				continue;
 			}
 
-			const FClothPoseRange& Pose = Primitive->ClothPoses[PoseIndex];
+			const FClothPoseRange& Pose = Primitive->Cloth.Poses[PoseIndex];
 			constexpr uint32 BytesPerFloat2 = 2 * sizeof(float);
 
 			OutClothPoses[SectionIndex] =
@@ -986,8 +988,8 @@ FGPUSkinSceneDeformationInputs FSkinningDeformationInputs::GetVertexFactoryInput
 				  .View = ClothPoseView
 				, .ClothToLocal = Pose.ClothToLocal
 				, .PreviousClothToLocal = Pose.PreviousClothToLocal
-				, .WorldScale = Primitive->ClothWorldScale
-				, .BlendWeight = Primitive->ClothBlendWeight
+				, .WorldScale = Primitive->Cloth.WorldScale
+				, .BlendWeight = Primitive->Cloth.BlendWeight
 				, .CurrentOffset = GetCurrentByteOffset(Pose) / BytesPerFloat2
 				, .PreviousOffset = GetPreviousByteOffset(Pose) / BytesPerFloat2
 			};
@@ -1002,12 +1004,12 @@ FGPUSkinSceneMorphDeltas FSkinningDeformationInputs::GetMorphDeltas(int32 Primit
 	using namespace UE::DeformationInputs;
 
 	const FPrimitive* Primitive = Primitives.IsValidIndex(PrimitiveIndex) ? Primitives[PrimitiveIndex].Get() : nullptr;
-	if (!MorphDeltaView || !Primitive || !HasContent(Primitive->RasterMorphDeltas))
+	if (!MorphDeltaView || !Primitive || !HasContent(Primitive->Morphs.RasterDeltas))
 	{
 		return {};
 	}
 
-	const FMorphDeltaRange& Range = Primitive->RasterMorphDeltas;
+	const FMorphDeltaRange& Range = Primitive->Morphs.RasterDeltas;
 
 	return
 	{
@@ -1028,7 +1030,7 @@ UE::DeformationInputs::FMorphDeltaOffsets FSkinningDeformationInputs::FindMorphD
 		return {};
 	}
 
-	for (const FMorphDeltaRange* Range : { &Primitive->RasterMorphDeltas, &Primitive->RayTracingMorphDeltas })
+	for (const FMorphDeltaRange* Range : { &Primitive->Morphs.RasterDeltas, &Primitive->Morphs.RayTracingDeltas })
 	{
 		if (HasContent(*Range) && Range->LODIndex == LODIndex)
 		{
@@ -1048,7 +1050,7 @@ uint32 FSkinningDeformationInputs::AppendClothSections(int32 PrimitiveIndex, int
 	using namespace UE::DeformationInputs;
 
 	const FPrimitive* Primitive = Primitives.IsValidIndex(PrimitiveIndex) ? Primitives[PrimitiveIndex].Get() : nullptr;
-	if (!Primitive || !Primitive->RenderData->LODRenderData.IsValidIndex(LODIndex))
+	if (!Primitive || !UE::SkeletalRender::Settings::IsClothEnabled(ShaderPlatform) || !Primitive->RenderData->LODRenderData.IsValidIndex(LODIndex))
 	{
 		return 0;
 	}
@@ -1068,7 +1070,7 @@ uint32 FSkinningDeformationInputs::AppendClothSections(int32 PrimitiveIndex, int
 		Header.FirstVertex = Section.BaseVertexIndex;
 		Header.NumVertices = Section.NumVertices;
 
-		const FClothPoseRange* Pose = Primitive->ClothPoses.FindByPredicate([&Section](const FClothPoseRange& Candidate)
+		const FClothPoseRange* Pose = Primitive->Cloth.Poses.FindByPredicate([&Section](const FClothPoseRange& Candidate)
 		{
 			return Candidate.ClothAssetIndex == Section.CorrespondClothAssetIndex;
 		});
@@ -1091,8 +1093,8 @@ uint32 FSkinningDeformationInputs::AppendClothSections(int32 PrimitiveIndex, int
 		constexpr uint32 BytesPerFloat2 = 2 * sizeof(float);
 		Header.ClothToLocal = Pose->ClothToLocal;
 		Header.PreviousClothToLocal = Pose->PreviousClothToLocal;
-		Header.WorldScale = Primitive->ClothWorldScale;
-		Header.BlendWeight = Primitive->ClothBlendWeight;
+		Header.WorldScale = Primitive->Cloth.WorldScale;
+		Header.BlendWeight = Primitive->Cloth.BlendWeight;
 		Header.MappingOffset = IndexMapping->MappingOffset + IndexMapping->LODBiasStride * uint32(ClothLODBias);
 		Header.PoseOffset = GetCurrentByteOffset(*Pose) / BytesPerFloat2;
 		Header.PreviousPoseOffset = GetPreviousByteOffset(*Pose) / BytesPerFloat2;
@@ -1125,6 +1127,19 @@ bool FSkinningDeformationInputs::AddPasses(FRDGBuilder& GraphBuilder)
 #endif
 
 	Packet.GatherTask.Wait();
+
+	const bool bHasStorage = Storage.GetBuffer() != nullptr || Storage.GetAllocatedBytesEnd() != 0;
+	if (!bHasStorage)
+	{
+#if !UE_BUILD_SHIPPING
+		if (!ReadbackRequests.IsEmpty())
+		{
+			ReadBackInputs(GraphBuilder, nullptr);
+		}
+#endif
+		return false;
+	}
+
 	Storage.Update(GraphBuilder);
 
 	// Stats
@@ -1139,10 +1154,7 @@ bool FSkinningDeformationInputs::AddPasses(FRDGBuilder& GraphBuilder)
 	}
 
 	FRDGBufferRef StorageBuffer = Storage.Register(GraphBuilder);
-	if (!StorageBuffer)
-	{
-		return false;
-	}
+	check(StorageBuffer);
 
 	const bool bViewChanged = ViewBuffer != Storage.GetBuffer();
 	if (bViewChanged)
@@ -1331,14 +1343,14 @@ void FSkinningDeformationInputs::ReadBackInputs(FRDGBuilder& GraphBuilder, FRDGB
 		FPendingReadback& Pending = PendingReadbacks.AddDefaulted_GetRef();
 		Pending.OnReadback = MoveTemp(Request.OnReadback);
 		Pending.Readback = MakeUnique<FRHIGPUBufferReadback>(TEXT("Skinning.DeformationInputReadback"));
-		Pending.Result.ClothWorldScale = Primitive->ClothWorldScale;
-		Pending.Result.ClothBlendWeight = Primitive->ClothBlendWeight;
+		Pending.Result.ClothWorldScale = Primitive->Cloth.WorldScale;
+		Pending.Result.ClothBlendWeight = Primitive->Cloth.BlendWeight;
 
 		{
-			const bool bReadsRayTracingRange = Request.bRayTracing && HasContent(Primitive->RayTracingMorphDeltas);
-			const FMorphDeltaRange& Range = bReadsRayTracingRange ? Primitive->RayTracingMorphDeltas : Primitive->RasterMorphDeltas;
+			const bool bReadsRayTracingRange = Request.bRayTracing && HasContent(Primitive->Morphs.RayTracingDeltas);
+			const FMorphDeltaRange& Range = bReadsRayTracingRange ? Primitive->Morphs.RayTracingDeltas : Primitive->Morphs.RasterDeltas;
 
-			if (MorphDeltaView && HasContent(Range))
+			if (HasContent(Range))
 			{
 				const uint32 NumFloats = Range.NumVertices * NumMorphDeltaFloats;
 
@@ -1349,7 +1361,7 @@ void FSkinningDeformationInputs::ReadBackInputs(FRDGBuilder& GraphBuilder, FRDGB
 			}
 		}
 
-		for (const FClothPoseRange& Pose : Primitive->ClothPoses)
+		for (const FClothPoseRange& Pose : Primitive->Cloth.Poses)
 		{
 			if (!HasContent(Pose))
 			{
@@ -1382,6 +1394,8 @@ void FSkinningDeformationInputs::ReadBackInputs(FRDGBuilder& GraphBuilder, FRDGB
 		{
 			continue;
 		}
+
+		check(StorageBuffer);
 
 		FRDGBufferRef CopyBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(NumCopyFloats * sizeof(float)), TEXT("Skinning.DeformationInputReadbackCopy"));
 		uint32 DestinationFloat = 0;

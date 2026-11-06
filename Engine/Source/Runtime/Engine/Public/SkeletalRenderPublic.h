@@ -56,6 +56,9 @@ namespace UE::SkeletalRender::Settings
 {
 	// Returns the maximum value allowed for morph targets blend weights, configured at RenderSettings
 	ENGINE_API float GetMorphTargetMaxBlendWeight();
+
+	// Returns whether cloth renders: r.Cloth.Enable and the platform's cloth support (r.Mobile.EnableCloth on mobile)
+	ENGINE_API bool IsClothEnabled(EShaderPlatform ShaderPlatform);
 }
 
 /** data for a single skinned skeletal mesh vertex */

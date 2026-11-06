@@ -12,7 +12,6 @@
 #include "RenderingThread.h"
 #include "RHIGPUReadback.h"
 #include "Rendering/MorphTargetVertexInfoBuffers.h"
-#include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Skinning/SkinningCacheStorage.h"
 #include "Skinning/SkinningDeformationInputs.h"
 #include "UObject/Package.h"
@@ -212,40 +211,26 @@ bool FSkinningDeformationInputsBlendMorphTargetDeltasTest::RunTest(const FString
 	ActiveMorphTargets.Add(Unweighted, 2);
 	const float Weights[] = { 0.5f, -2.0f, 0.0f };
 
-	FSkelMeshRenderSection Sections[2];
-	FSkelMeshRenderSection& FirstSection = Sections[0];
-	FirstSection.BaseVertexIndex = 0;
-	FirstSection.NumVertices = 2;
-	FirstSection.bRecomputeTangent = false;
-
-	FSkelMeshRenderSection& SecondSection = Sections[1];
-	SecondSection.BaseVertexIndex = 2;
-	SecondSection.NumVertices = 2;
-	SecondSection.bRecomputeTangent = true;
-
-	const float FirstTangentScale = FMorphTargetVertexInfoBuffers::NeedsTangents(FirstSection.bRecomputeTangent) ? 1.0f : 0.0f;
-	const float SecondTangentScale = FMorphTargetVertexInfoBuffers::NeedsTangents(SecondSection.bRecomputeTangent) ? 1.0f : 0.0f;
-
 	TArray<float> Deltas;
 	Deltas.Init(123.0f, NumFloats);
-	BlendMorphTargetDeltas(ActiveMorphTargets, Weights, LODIndex, Sections, Deltas);
+	BlendMorphTargetDeltas(ActiveMorphTargets, Weights, LODIndex, Deltas);
 
 	const float Expected[NumFloats] =
 	{
-		0.5f - 20.0f, 1.0f, 1.5f, 0.05f * FirstTangentScale, 0.1f * FirstTangentScale, (0.15f - 2.0f) * FirstTangentScale,
+		0.5f - 20.0f, 1.0f, 1.5f, 0.05f / 2.5f, 0.1f / 2.5f, (0.15f - 2.0f) / 2.5f,
 		0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-		-0.5f, 0.0f, 0.5f, 0.25f * SecondTangentScale, 0.0f, 0.0f,
-		0.0f, -8.0f, 0.0f, 0.0f, -2.0f * SecondTangentScale, 0.0f,
+		-0.5f, 0.0f, 0.5f, 0.25f, 0.0f, 0.0f,
+		0.0f, -8.0f, 0.0f, 0.0f, -1.0f, 0.0f,
 	};
 
 	for (uint32 FloatIndex = 0; FloatIndex < NumFloats; ++FloatIndex)
 	{
-		TestEqual(*FString::Printf(TEXT("Blended delta float %u (weighted sum, unweighted and out of range deltas skipped, earlier content cleared)"), FloatIndex), Deltas[FloatIndex], Expected[FloatIndex], 1e-5f);
+		TestEqual(*FString::Printf(TEXT("Blended delta float %u (weighted sum; tangents divided by summed |weight| above 1; zero-weight and out of range deltas contribute nothing; earlier content cleared)"), FloatIndex), Deltas[FloatIndex], Expected[FloatIndex], 1e-5f);
 	}
 
 	{
 		const TMap<const UMorphTarget*, int32> NoMorphTargets;
-		BlendMorphTargetDeltas(NoMorphTargets, Weights, LODIndex, Sections, Deltas);
+		BlendMorphTargetDeltas(NoMorphTargets, Weights, LODIndex, Deltas);
 
 		const bool bIsCleared = Algo::AllOf(Deltas, [](float Delta) { return Delta == 0.0f; });
 		TestTrue(TEXT("Without active morph targets every delta is zero"), bIsCleared);
@@ -253,7 +238,7 @@ bool FSkinningDeformationInputsBlendMorphTargetDeltasTest::RunTest(const FString
 
 	{
 		const float ShortWeights[] = { 1.0f };
-		BlendMorphTargetDeltas(ActiveMorphTargets, ShortWeights, LODIndex, Sections, Deltas);
+		BlendMorphTargetDeltas(ActiveMorphTargets, ShortWeights, LODIndex, Deltas);
 		TestEqual(TEXT("Morph targets without a weight are skipped"), Deltas[0], 1.0f, 1e-5f);
 	}
 

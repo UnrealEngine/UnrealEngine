@@ -18,7 +18,6 @@ class FSkeletalMeshObject;
 class FSkeletalMeshRenderData;
 class UMorphTarget;
 struct FExternalMorphSet;
-struct FSkelMeshRenderSection;
 
 namespace UE::DeformationInputs
 {
@@ -40,13 +39,12 @@ namespace UE::DeformationInputs
 
 	/**
 	 * Writes the weighted sum of the active morph targets' deltas of LODIndex to OutDeltas, SKINNING_CACHE_NUM_MORPH_DELTA_FLOATS per vertex.
-	 * Sections that recompute their tangents get no tangent Z deltas.
+	 * Tangent Z deltas are divided by the vertex's summed absolute weight when it exceeds 1.
 	 */
 	void BlendMorphTargetDeltas(
 		const TMap<const UMorphTarget*, int32>& ActiveMorphTargets,
 		TConstArrayView<float> Weights,
 		int32 LODIndex,
-		TConstArrayView<FSkelMeshRenderSection> Sections,
 		TArrayView<float> OutDeltas);
 
 	/** Morph deltas in floats from the start of the view; previous equals current without history. */
@@ -80,7 +78,7 @@ namespace UE::DeformationInputs
 class FSkinningDeformationInputs
 {
 public:
-	explicit FSkinningDeformationInputs(EShaderPlatform ShaderPlatform);
+	explicit FSkinningDeformationInputs(EShaderPlatform InShaderPlatform);
 	~FSkinningDeformationInputs();
 
 	void RemovePrimitive(int32 PrimitiveIndex);
@@ -115,10 +113,13 @@ public:
 	/** The morph deltas of the primitive's LOD, SKINNING_CACHE_NO_MORPH_DELTAS without any. */
 	UE::DeformationInputs::FMorphDeltaOffsets FindMorphDeltaOffsets(int32 PrimitiveIndex, int32 LODIndex) const;
 
-	/** Appends the cloth sections of the primitive's LOD; returns them as a slot write word (first << 8 | count), 0 without cloth. */
+	/**
+	 * Appends the cloth sections of the primitive's LOD; returns them as a slot write word (first << 8 | count),
+	 * 0 when the LOD has no cloth sections or cloth rendering is disabled.
+	 */
 	uint32 AppendClothSections(int32 PrimitiveIndex, int32 LODIndex, TArray<UE::HLSL::FClothSectionHeader, SceneRenderingAllocator>& OutSections) const;
 
-	/** Null until the first AddPasses. */
+	/** Null until an AddPasses has morph delta or cloth pose ranges to store. */
 	FRDGBufferRef RegisterStorage(FRDGBuilder& GraphBuilder) const
 	{
 		return Storage.Register(GraphBuilder);
@@ -163,18 +164,28 @@ private:
 		int32 SimulationLODIndex = INDEX_NONE;
 	};
 
+	struct FMorphs
+	{
+		TArray<float> TargetWeights;
+		TArray<FExternalMorphs, TInlineAllocator<2>> ExternalMorphs;
+		FMorphDeltaRange RasterDeltas;
+		FMorphDeltaRange RayTracingDeltas;
+	};
+
+	struct FCloth
+	{
+		TArray<FClothPoseRange, TInlineAllocator<1>> Poses;
+		/** By section of the raster LOD: the cloth pose range it reads, or INDEX_NONE (skinned only). */
+		TArray<int32, TInlineAllocator<4>> SectionPoses;
+		FVector3f WorldScale = FVector3f::OneVector;
+		float BlendWeight = 0.0f;
+	};
+
 	struct FPrimitive
 	{
 		const FSkeletalMeshRenderData* RenderData = nullptr;
-		TArray<float> MorphTargetWeights;
-		TArray<FExternalMorphs, TInlineAllocator<2>> ExternalMorphs;
-		FMorphDeltaRange RasterMorphDeltas;
-		FMorphDeltaRange RayTracingMorphDeltas;
-		TArray<FClothPoseRange, TInlineAllocator<1>> ClothPoses;
-		/** By section of the raster LOD: the cloth pose range it reads, or INDEX_NONE (skinned only). */
-		TArray<int32, TInlineAllocator<4>> SectionClothPoses;
-		FVector3f ClothWorldScale = FVector3f::OneVector;
-		float ClothBlendWeight = 0.0f;
+		FMorphs Morphs;
+		FCloth Cloth;
 	};
 
 	void ReleaseRange(FMorphDeltaRange& Range);
@@ -189,7 +200,7 @@ private:
 	uint64 ReportedUsedBytes = 0;
 	uint64 ReportedCommittedBytes = 0;
 
-	const uint32 NumRasterMorphHalves;
+	const EShaderPlatform ShaderPlatform;
 
 #if !UE_BUILD_SHIPPING
 	struct FReadbackRequest

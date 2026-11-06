@@ -535,13 +535,13 @@ void FSkinningSceneExtension::PerformSkinning(
 
 				ForEachVertexFactoryHeader(bFullUpload, TaskVertexFactoryUpdateList, [this, &RHICmdList, &ClothPoses](FHeaderData& Data)
 				{
-					const bool bReadsSceneDeformationInputs = DeformationInputs
-						&& !Data.bIsInstanced
+					const bool bReadsSceneDeformationInputs = !Data.bIsInstanced
 						&& Data.MeshObject->SkinningSceneExtensionPrivateData.HasSceneDeformationInputs();
 
 					FGPUSkinSceneDeformationInputs SceneDeformationInputs;
 					if (bReadsSceneDeformationInputs)
 					{
+						check(DeformationInputs);
 						SceneDeformationInputs = DeformationInputs->GetVertexFactoryInputs(Data.PrimitiveSceneInfo->GetSceneDataId().Index, ClothPoses);
 					}
 
@@ -1272,8 +1272,6 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 			SceneData->SkinningCacheScheduler->InvalidateInstances(PrimitiveIndex);
 		});
 
-	const bool bIsSkinningCacheAvailable = UE::SkinningCache::IsEnabled(SceneData->Scene.GetShaderPlatform());
-
 	for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : ChangeSet.AddedPrimitiveSceneInfos)
 	{
 		if (!PrimitiveSceneInfo->Proxy->IsSkinnedMesh())
@@ -1297,7 +1295,7 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 			MeshObject->SkinningSceneExtensionPrivateData.FirstDynamicMeshBoundsIndex = DynamicMeshBoundsIndex;
 		}
 
-		if (SceneData->DeformationInputs || !bIsSkinningCacheAvailable)
+		if (SceneData->DeformationInputs)
 		{
 			continue;
 		}
@@ -2770,7 +2768,7 @@ bool FSkinningSceneExtension::GetSceneDeformationInputs(const FSkeletalMeshObjec
 {
 	check(IsInParallelRenderingThread());
 
-	if (!DeformationInputs || !MeshObject.SkinningSceneExtensionPrivateData.HasSceneDeformationInputs())
+	if (!MeshObject.SkinningSceneExtensionPrivateData.HasSceneDeformationInputs())
 	{
 		return false;
 	}
@@ -2782,6 +2780,7 @@ bool FSkinningSceneExtension::GetSceneDeformationInputs(const FSkeletalMeshObjec
 		return false;
 	}
 
+	check(DeformationInputs);
 	OutInputs = DeformationInputs->GetVertexFactoryInputs(PrimitiveIndex, OutClothPoses);
 	return true;
 }

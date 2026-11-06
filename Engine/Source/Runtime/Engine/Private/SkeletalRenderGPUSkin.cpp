@@ -68,8 +68,17 @@ static FAutoConsoleVariableRef CVarClothEnable(
 	TEXT("Enables cloth rendering.\n")
 	TEXT(" 0: Disable\n")
 	TEXT(" 1: Enable (default)\n"),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+	{
+		FGlobalComponentRecreateRenderStateContext Context;
+	}),
 	ECVF_RenderThreadSafe
 	);
+
+bool UE::SkeletalRender::Settings::IsClothEnabled(EShaderPlatform ShaderPlatform)
+{
+	return GEnableCloth && FGPUBaseSkinAPEXClothVertexFactory::IsClothEnabled(ShaderPlatform);
+}
 
 static int32 GUseGPUMorphTargets = 1;
 static FAutoConsoleVariableRef CVarUseGPUMorphTargets(
@@ -656,7 +665,7 @@ FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectGPUSkin(const FSkinnedMeshScenePr
 	}
 
 	SkinningSceneExtensionPrivateData.bHasSceneDeformationInputs = BoneTransformAllocationMode == EBoneTransformAllocationMode::Scene
-		&& UE::SkinningCache::HasSceneDeformationInputs(InMeshDesc, *SkeletalMeshRenderData, InFeatureLevel, SkinningSceneExtensionPrivateData.SkinningCacheEligibility);
+		&& UE::SkinningCache::IsDeformationInputsSupported();
 
 	InitResources(InMeshDesc);
 }
@@ -1139,6 +1148,7 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 		}
 	}
 
+	const bool bIsClothEnabled = UE::SkeletalRender::Settings::IsClothEnabled(ShaderPlatform);
 	for (int32 SectionIdx = 0; SectionIdx < Sections.Num(); SectionIdx++)
 	{
 		const FSkelMeshRenderSection& Section = Sections[SectionIdx];
@@ -1185,7 +1195,7 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 		FGPUBaseSkinAPEXClothVertexFactory* ClothVertexFactory = VertexFactory->GetClothVertexFactory();
 		FGPUBaseSkinAPEXClothVertexFactory::ClothShaderType* ClothShaderData = nullptr;
 
-		const bool bSectionUsingCloth = GEnableCloth && ClothVertexFactory != nullptr && !bHasSceneDeformationInputs;
+		const bool bSectionUsingCloth = ClothVertexFactory != nullptr && bIsClothEnabled && !bHasSceneDeformationInputs;
 		const bool bSectionUsingMorph = Mode == EGPUSkinCacheEntryMode::Raster && MorphVertexBuffer && !bSectionUsingCloth && (bHasExternalMorphs || (bHasWeightedActiveMorphs && DynamicData->SectionIdsUseByActiveMorphTargets.Contains(SectionIdx)));
 
 		VertexFactory->UpdateMorphState(RHICmdList, bSectionUsingMorph);
@@ -2209,6 +2219,7 @@ void FSkeletalMeshObjectGPUSkin::UpdateSceneExtensionUniformBuffers(FRHICommandL
 
 	const FGPUSkinSceneMorphDeltas* MorphDeltas = DeformationInputs ? &DeformationInputs->MorphDeltas : nullptr;
 	const TConstArrayView<FGPUSkinSceneClothPose> ClothPoses = DeformationInputs ? DeformationInputs->ClothPoses : TConstArrayView<FGPUSkinSceneClothPose>();
+	const bool bIsClothEnabled = UE::SkeletalRender::Settings::IsClothEnabled(GetFeatureLevelShaderPlatform(FeatureLevel));
 
 	for (int32 SectionIndex = 0; SectionIndex < LOD.GPUSkinVertexFactories.VertexFactories.Num(); ++SectionIndex)
 	{
@@ -2218,7 +2229,8 @@ void FSkeletalMeshObjectGPUSkin::UpdateSceneExtensionUniformBuffers(FRHICommandL
 			continue;
 		}
 
-		const bool bHasClothPose = DeformationInputs && VertexFactory->GetClothVertexFactory();
+		const bool bIsClothSection = VertexFactory->GetClothVertexFactory() != nullptr;
+		const bool bHasClothPose = DeformationInputs && bIsClothSection;
 		const FGPUSkinSceneClothPose NoClothPose;
 		const FGPUSkinSceneClothPose* ClothPose = nullptr;
 		if (bHasClothPose)
@@ -2226,7 +2238,8 @@ void FSkeletalMeshObjectGPUSkin::UpdateSceneExtensionUniformBuffers(FRHICommandL
 			ClothPose = ClothPoses.IsValidIndex(SectionIndex) ? &ClothPoses[SectionIndex] : &NoClothPose;
 		}
 
-		const FGPUSkinSceneMorphDeltas* SectionMorphDeltas = bHasClothPose ? nullptr : MorphDeltas;
+		const bool bSectionUsingCloth = bIsClothSection && bIsClothEnabled;
+		const FGPUSkinSceneMorphDeltas* SectionMorphDeltas = bSectionUsingCloth ? nullptr : MorphDeltas;
 		VertexFactory->UpdateUniformBuffer(RHICmdList, &SkinningHeader, TransformDataBufferSRV, SectionMorphDeltas, ClothPose);
 	}
 }
@@ -2269,7 +2282,8 @@ void FSkeletalMeshObjectGPUSkin::GetDeformationInputs(FDeformationInputs& OutInp
 		}
 	}
 
-	const bool bHasCloth = GEnableCloth && !DynamicData->ClothingSimData.IsEmpty();
+	const bool bIsClothEnabled = UE::SkeletalRender::Settings::IsClothEnabled(GetFeatureLevelShaderPlatform(FeatureLevel));
+	const bool bHasCloth = bIsClothEnabled && !DynamicData->ClothingSimData.IsEmpty();
 	OutInputs.ClothSimulData = bHasCloth ? &DynamicData->ClothingSimData : nullptr;
 	OutInputs.ClothWorldScale = FVector3f(WorldScale);
 	OutInputs.ClothBlendWeight = DynamicData->ClothBlendWeight;
