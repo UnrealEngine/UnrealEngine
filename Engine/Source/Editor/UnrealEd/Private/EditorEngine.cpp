@@ -276,9 +276,6 @@
 #include "Engine/TextureCube.h"
 #include "Misc/PackageAccessTracking.h"
 #include "Misc/PackageAccessTrackingOps.h"
-#include "DerivedDataBuildLocalExecutor.h"
-#include "DerivedDataBuildRemoteExecutor.h"
-#include "DerivedDataBuildWorkers.h"
 #include "AssetCompilingManager.h"
 #include "ChaosSolversModule.h"
 
@@ -1029,18 +1026,6 @@ void UEditorEngine::InitEditor(IEngineLoop* InEngineLoop)
 	// Commandlets (e.g. the cook commandlet) enter through InitEditor rather than Init, so the
 	// editor-provider registration must also run here. Idempotent.
 	RegisterUnrealEdEditorProviders();
-
-	// Allow remote execution of derived data builds from this point
-	// TODO: This needs to be enabled earlier to allow early data builds to be remote executed.
-	if (FParse::Param(FCommandLine::Get(), TEXT("ExecuteBuildsLocally")))
-	{
-		InitDerivedDataBuildLocalExecutor();
-	}
-	else
-	{
-		InitDerivedDataBuildRemoteExecutor();
-	}
-	InitDerivedDataBuildWorkers();
 
 	// Startup UnrealEdMisc
 	FUnrealEdMisc::Get();
@@ -1861,8 +1846,6 @@ void UEditorEngine::FinishDestroy()
 			GEditor = nullptr;
 		}
 	}
-
-	ShutdownDerivedDataBuildWorkers();
 
 	Super::FinishDestroy();
 }

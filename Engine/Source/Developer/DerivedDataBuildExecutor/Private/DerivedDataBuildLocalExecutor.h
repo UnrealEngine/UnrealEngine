@@ -3,4 +3,5 @@
 #pragma once
 
 void InitDerivedDataBuildLocalExecutor();
+void ShutdownDerivedDataBuildLocalExecutor();
 void DumpDerivedDataBuildLocalExecutorStats();

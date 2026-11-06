@@ -121,6 +121,7 @@ public class UnrealEd : ModuleRules
 				"CinematicCamera",
 				"CookMetadata",
 				"CurveEditor",
+				"DerivedDataBuildExecutor",
 				"DerivedDataCache",
 				"Zen",
 				"DesktopPlatform",

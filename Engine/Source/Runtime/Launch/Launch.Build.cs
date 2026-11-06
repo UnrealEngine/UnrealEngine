@@ -226,6 +226,7 @@ public class Launch : ModuleRules
 			// ExtraModules that are loaded when WITH_EDITOR=1 is true
 			DynamicallyLoadedModuleNames.AddRange(new string[] {
 					"AutomationWindow",
+					"DerivedDataBuildExecutor",
 					"OutputLog",
 					"TextureCompressor",
 					"MeshUtilities",

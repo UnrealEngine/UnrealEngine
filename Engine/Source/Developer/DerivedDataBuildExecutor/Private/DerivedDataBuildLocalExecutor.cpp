@@ -490,6 +490,11 @@ void InitDerivedDataBuildLocalExecutor()
 	}
 }
 
+void ShutdownDerivedDataBuildLocalExecutor()
+{
+	GLocalBuildWorkerExecutor.Reset();
+}
+
 void DumpDerivedDataBuildLocalExecutorStats()
 {
 	static bool bHasRun = false;

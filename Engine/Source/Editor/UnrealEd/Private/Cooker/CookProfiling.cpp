@@ -13,7 +13,7 @@
 #include "Containers/UnrealString.h"
 #include "CookOnTheSide/CookLog.h"
 #include "CoreGlobals.h"
-#include "DerivedDataBuildRemoteExecutor.h"
+#include "DerivedDataBuildExecutor.h"
 #include "HAL/FileManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/OutputDevice.h"
@@ -581,7 +581,7 @@ namespace DetailedCookStats
 			}
 		}
 
-		DumpDerivedDataBuildRemoteExecutorStats();
+		UE::DerivedData::DumpBuildExecutorStats();
 
 		if (!DDCResourceUsageStats.IsEmpty())
 		{
