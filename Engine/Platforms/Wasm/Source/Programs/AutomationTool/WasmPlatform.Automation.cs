@@ -2053,7 +2053,11 @@ public class WasmPlatform : Platform
 	}
 
 	/// <summary>A <name>.br sibling of each staged file that Brotli shrinks below 90 %, served with
-	/// Content-Encoding: br to requests without a Range (the page's whole-file loads; Build/Tools/web/serve.py)</summary>
+	/// Content-Encoding: br to requests without a Range (the page's whole-file loads; Build/Tools/web/serve.py).
+	/// IoStore containers (.ucas, and their pieces) get no sibling: their chunks are Oodle-compressed (the web default), and Brotli
+	/// takes 2-3 % more off them (Lyra Shipping: 243 MB of .ucas to 239 MB of .br), which nearly doubles what a host stores and
+	/// uploads for almost no transfer saved; a host keeps the plain container anyway, for the engine's Range reads. A project that
+	/// stages its containers uncompressed (bCompressContainers=False) serves them uncompressed too</summary>
 	static void WriteBrotliSiblings(DirectoryReference StageDirectory, bool bRelease, int Quality, HashSet<string> Pieced)
 	{
 		DateTime Started = DateTime.UtcNow;
@@ -2064,14 +2068,14 @@ public class WasmPlatform : Platform
 		{
 			string Relative = File.MakeRelativeTo(StageDirectory).Replace('\\', '/');
 			FileInfo Info = new FileInfo(File.FullName);
-			// Containers too: Oodle data gains nothing and keeps no sibling (the threshold below), but a container
-			// whose chunks are stored raw does (a global.ucas with uncompressed shader groups: 10.4 MB raw against 3.8 MB .br)
 			if (Relative.EndsWith(".br") || Relative.EndsWith(".tmp") || Relative.EndsWith(".symbols") || Relative.StartsWith("Manifest_") || Info.Length < 1024)
 			{
 				continue;
 			}
-			// a container staged in pieces loads as its pieces, which get their own siblings
-			if (Pieced.Contains(Relative))
+			// No IoStore container (.ucas or one of its pieces) gets a sibling (see the summary); a container staged in pieces loads as
+			// its pieces. An old sibling of either goes
+			bool bContainer = Relative.EndsWith(".ucas") || Relative.EndsWith(".ucas.body") || Relative.EndsWith(".ucas.tail");
+			if (bContainer || Pieced.Contains(Relative))
 			{
 				string Stale = Info.FullName + ".br";
 				if (System.IO.File.Exists(Stale))
