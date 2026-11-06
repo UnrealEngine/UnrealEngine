@@ -26,6 +26,7 @@
 #include "UAFAnimNodeDescFactory.h"
 #include "Animation/AnimTypes.h"
 #include "Animation/MirrorDataTable.h"
+#include "Animation/TrajectoryTypes.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/MemStack.h"
 
@@ -555,6 +556,85 @@ TEST_CLASS(FUAFPoseSearchIndexTests, "Animation.UAF.Coverage.PoseSearch.Index")
 			bAnyDifferent |= !FMath::IsNearlyEqual(OriginalCopy[Dim], MirroredValues[Dim], 1e-2f);
 		}
 		ASSERT_THAT(IsTrue(bAnyDifferent));
+	}
+};
+
+TEST_CLASS(FUAFPoseSearchMotionMatchingTests, "Animation.UAF.Coverage.PoseSearch.MotionMatching")
+{
+	USkeletalMesh* Mesh = nullptr;
+	USkeleton* Skeleton = nullptr;
+	FName ChildBone;
+
+	BEFORE_EACH()
+	{
+		using namespace UE::UAF::Coverage::PoseSearchHarness;
+		Mesh = LoadCubeMesh();
+		ASSERT_THAT(IsNotNull(Mesh));
+		Skeleton = Mesh->GetSkeleton();
+		ASSERT_THAT(IsNotNull(Skeleton));
+		ChildBone = ChildBoneName(Skeleton);
+		ASSERT_THAT(IsTrue(ChildBone != NAME_None));
+	}
+
+	AFTER_EACH()
+	{
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	}
+
+	// CovID: G3-162 - A schema with future trajectory samples searched through a pose history without a trajectory still returns
+	// a pose, and the search says why its quality will suffer (UE-406463)
+	TEST_METHOD(FutureTrajectorySamples_WithoutTrajectory_SearchStillRuns)
+	{
+		using namespace UE::UAF::Coverage::PoseSearch;
+		using namespace UE::PoseSearch;
+
+		UAnimSequence* Loop = MakeSequence(Skeleton, TEXT("Cov_FutureTrajectory"), 30, true, SwingOffset);
+		UPoseSearchSchema* Schema = MakeSchema(Skeleton);
+		UPoseSearchFeatureChannel_Trajectory* Trajectory = NewObject<UPoseSearchFeatureChannel_Trajectory>(Schema);
+		// The channel constructs with a default sample set (-0.4, 0, 0.35, 0.7 s); keep only the two future samples under test
+		Trajectory->Samples.Reset();
+		for (float Offset : { 0.5f, 1.f })
+		{
+			FPoseSearchTrajectorySample& Future = Trajectory->Samples.AddDefaulted_GetRef();
+			Future.Offset = Offset;
+			Future.Flags = int32(EPoseSearchTrajectoryFlags::Position);
+		}
+		Schema->AddChannel(Trajectory);
+		AddPositionChannel(Schema, ChildBone, 1.f);
+		FinalizeSchema(Schema);
+		UPoseSearchDatabase* Database = MakeDatabase(Schema, { Loop });
+		ASSERT_THAT(AreEqual(int32(EAsyncBuildIndexResult::Success), int32(BuildIndex(Database))));
+
+		FPoseHistory PoseHistory;
+		PoseHistory.Initialize_AnyThread(2, 1.f / 30.f);
+		FChooserEvaluationContext ChooserContext(Skeleton);
+		TArray<const UObject*> AssetsToSearch = { Database };
+
+		auto RunSearch = [&PoseHistory, &ChooserContext, &AssetsToSearch]() -> int32
+		{
+			// FSearchContext allocates its queries from the thread's FMemStack, which the anim nodes mark per update
+			FMemMark MemMark(FMemStack::Get());
+			FSearchContext SearchContext(0.f, FFloatInterval(0.f, 0.f), FPoseSearchEvent());
+			SearchContext.AddRole(DefaultRole, &ChooserContext, &PoseHistory);
+			FSearchResults_Single SearchResults;
+			UPoseSearchLibrary::MotionMatch(SearchContext, AssetsToSearch, FPoseSearchContinuingProperties(), SearchResults);
+			return SearchResults.GetBestResult().PoseIdx;
+		};
+
+		// Two future samples, one report: the warning is per role per search, not per sample
+		TestRunner->AddExpectedMessagePlain(TEXT("but the input IPoseHistory has no trajectory"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		ASSERT_THAT(IsTrue(RunSearch() != INDEX_NONE));
+
+		// With a trajectory the same search stays quiet: the expected count above is exact
+		FTransformTrajectory TransformTrajectory;
+		for (float Time : { -0.5f, 0.f, 1.f })
+		{
+			FTransformTrajectorySample& Sample = TransformTrajectory.Samples.AddDefaulted_GetRef();
+			Sample.TimeInSeconds = Time;
+			Sample.Position = FVector(Time * 100.0, 0.0, 0.0);
+		}
+		PoseHistory.SetTrajectory(TransformTrajectory);
+		ASSERT_THAT(IsTrue(RunSearch() != INDEX_NONE));
 	}
 };
 

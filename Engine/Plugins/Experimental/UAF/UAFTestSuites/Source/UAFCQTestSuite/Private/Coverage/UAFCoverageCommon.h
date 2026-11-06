@@ -31,7 +31,6 @@
 //   UAFEditorTests            CopyPaste_NodesWithMissingVariableRefs_RejectedCleanly            whole  G1-179 rejected paste leaves the RigVM "Import Nodes." undo bracket open
 //   UAFVerseTests             VersePanelsRegisteredInSystemEditorPerCVar                        whole  G4-182 ensure in VerseClassTypeAdapterDetails with EnablePanels=1
 //   UAFCompileTests           UserDefinedEnumEdit_RecompilesDependents_KeepsValueByName         part   G1-127 enum reorder keeps the variable default by index, not name
-//   UAFMotionMatchingTests    FutureTrajectorySamples_WithoutTrajectory_SearchStillRuns         part   no warning for future samples without a trajectory (DOC-409/404)
 //   UAFOutputTriageTests      MisconfiguredOutputComponent_LeavesALogEntry                      part   misconfigured Output Component replaced silently (DOC-013/346)
 //   UAFStateTreeCoverageTests SharedVariables_ImportResolution                                  part   G3-036 no unresolved-binding report when nothing imports the SV
 //   UAFVariablesTests         CreateSharedVariablesFromSelection_MovesAndRewires_UndoRestores   part   undo of Create Shared Variables crashes the editor

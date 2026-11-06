@@ -428,6 +428,11 @@ private:
 	// transforms cached in world space
 	TMap<uint32, FTransform, TInlineSetAllocator<64, TMemStackSetAllocator<>>> CachedTransforms;
 
+#if !NO_LOGGING
+	// bit per role index: set once GetWorldBoneTransformAtTime has reported that role's pose history lacks the trajectory a future sample needs
+	uint32 MissingTrajectoryWarnedRoles = 0;
+#endif // !NO_LOGGING
+
 	TArray<FCachedQuery, TInlineAllocator<PreallocatedCachedQueriesNum, TMemStackAllocator<>>> CachedQueries;
 	TArray<FCachedPCAQuery, TInlineAllocator<PreallocatedCachedQueriesNum, TMemStackAllocator<>>> CachedPCAQueries;
 
