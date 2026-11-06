@@ -12,6 +12,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Provenance/Store/ManifestStoreSourceC2PA.h"
+#include "ProvenanceC2PAModule.h"
 #include "Provenance/Store/WorkingStoreUtils.h"
 
 namespace UE::ProvenanceC2PA::ValidationTestDetail
@@ -147,6 +148,11 @@ namespace UE::ProvenanceC2PA::TestInterface
 TOptional<FProvenanceValidationResult> ValidateProvenanceData(FStringView InFilePath)
 {
 #if WITH_C2PA
+	if (!FProvenanceC2PAModule::IsLibraryAvailable())
+	{
+		return {};
+	}
+
 	const FString FilePath(InFilePath);
 	TArray<uint8> Content;
 	if (!FFileHelper::LoadFileToArray(Content, *FilePath))
