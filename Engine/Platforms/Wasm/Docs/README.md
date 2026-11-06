@@ -65,8 +65,9 @@ gives a content-only project, which needs one C++ class first:
 python Engine\Platforms\Wasm\Skills\web-deploy\scripts\new_template_project.py --template TP_ThirdPerson --out D:\Work\MyWebGame --web-ready
 ```
 
-The project it makes cooks both Preview 1 tiers (the script's default; see GettingStarted.md section 9 for the current
-Niagara issue with that); `--forward-only` sets `bTargetMobileDeferredTier=False`,
+The project it makes cooks the forward tier only (the script's default, as the engine's); `--mobile-deferred` sets
+`bTargetMobileDeferredTier=True` to cook the deferred tier too (see GettingStarted.md section 9 for the current Niagara
+issue with that),
 and `--desktop-tier` adds the experimental desktop tier. `--web-ready` denies `OnlineSubsystemUtils` and
 `OnlineSubsystemNull` on Wasm: online subsystems do not run in the browser ([Networking.md](Networking.md)). libOpus
 ships prebuilt for wasm32 and wasm64, and the Opus audio decoder is on.
