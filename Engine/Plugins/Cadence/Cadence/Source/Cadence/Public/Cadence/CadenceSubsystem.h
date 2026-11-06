@@ -74,6 +74,67 @@ enum class ECadenceFrameModel : uint8
 	VariableFrame = 1,
 };
 
+
+/**
+ * One world's Cadence counters since the world was created, for an analytics event sent once per session (UCadenceSubsystem::GetAnalyticsSnapshot).
+ * Counters are plain increments on paths that already compute the value; nothing here is sampled or gated.
+ * The compare, resim and tick-offset counters describe the client: a server compares nothing.
+ */
+struct FCadenceAnalyticsSnapshot
+{
+	bool bEverEngaged = false;
+	/** A client that refused the server's config (protocol or frame model mismatch) runs the stock tick with cadence.Enable on. */
+	bool bServerConfigRefused = false;
+	/** The engaged ECadenceFrameModel (0 FixedSubTick, 1 VariableFrame) and the physics-config verdict (0 Unknown, 1 Disabled, 2 Invalid, 3 Valid). */
+	uint8 FrameModel = 0;
+	uint8 ValidityVerdict = 0;
+
+	/** Server: the most per-connection managers alive at once. */
+	int32 PeakClientManagers = 0;
+
+	/** The engaged fixed step in seconds (0 before an engagement); frames whose sub-tick backlog hit cadence.MaxSubsteps, and the simulated seconds they discarded. */
+	double FixedDeltaTime = 0.0;
+	uint64 NumClampedFrames = 0;
+	double DiscardedSeconds = 0.0;
+	/** The most bodies declared for full physics resim at once. */
+	int32 PeakFullResimObjects = 0;
+
+	/** Transform compares against received server state, and how many were past the mispredict thresholds; with cadence.VariableFrame.ResimAlways every compare resims, so NumAboveThreshold is the misprediction signal, not NumGameThreadResims. */
+	uint64 NumCompares = 0;
+	uint64 NumAboveThreshold = 0;
+	/** Position error over the compares whose source declares position meaningful (mean = Sum / NumPositionCompares). */
+	uint64 NumPositionCompares = 0;
+	double MaxPosErrCm = 0.0;
+	double SumPosErrCm = 0.0;
+
+	/** Opaque-state compares (Verse <predicts> vars and other source-owned state) and their mismatches. */
+	uint64 NumOpaqueCompares = 0;
+	uint64 NumOpaqueMismatches = 0;
+
+	/** Resims by driver: a physics resim replays game-thread frames between its physics steps, a game-thread resim replays them alone. */
+	uint64 NumPhysicsResims = 0;
+	uint64 NumGameThreadResims = 0;
+	uint64 NumHeadGameThreadResims = 0;
+	uint64 NumSkippedGameThreadResims = 0;
+	uint64 NumAbortedGameThreadResims = 0;
+	/** Corrections dropped because their frame left the state rings, one per target. */
+	uint64 NumAgedOutCorrections = 0;
+	uint64 NumReplayedFrames = 0;
+	/** Frames rewound by a resim of either kind: the deepest, and the sum over NumPhysicsResims + NumGameThreadResims for the mean. */
+	int32 MaxResimSpanFrames = 0;
+	uint64 SumResimSpanFrames = 0;
+
+	/** Changes of an assigned client tick offset published by ACadenceClientManager, and the largest change in frames. */
+	uint64 NumTickOffsetChanges = 0;
+	int32 MaxTickOffsetChangeFrames = 0;
+
+	/** Render smoothing corrections too large to fade: a visible snap. */
+	uint64 NumVisualSnaps = 0;
+
+	/** Folds another world's snapshot into this one: flags OR, peaks and maxima max, counters sum, frame model and verdict from Other (the later world). */
+	CADENCE_API void Accumulate(const FCadenceAnalyticsSnapshot& Other);
+};
+
 namespace UE::Cadence
 {
 	/** Cadence-owned per-world tick offset (LocalFrame + Offset == ServerFrame); 0 on the server, unset on a client until the handshake completes, which callers must not treat as 0; game thread only. */
@@ -180,6 +241,9 @@ public:
 
 		/** Kept across frames, like the totals below: frames replayed by the most recent resim of either kind; 0 until one runs. */
 		int32 LastResimSpanFrames = 0;
+		/** The deepest resim of either kind, and the sum over both totals. */
+		int32 MaxResimSpanFrames = 0;
+		uint64 SumResimSpanFrames = 0;
 		uint64 TotalPhysicsResims = 0;
 		uint64 TotalGameThreadResims = 0;
 		uint64 TotalGTReplayFrames = 0;
@@ -192,6 +256,10 @@ public:
 		 */
 		uint64 TotalHeadGameThreadResims = 0;
 
+		/** Game-thread resims that replayed nothing: the aligned server state matched the prediction (skipped; a head restore that skips is in both this and TotalHeadGameThreadResims), or the rewind restored no object (aborted). Neither is in TotalGameThreadResims. */
+		uint64 TotalSkippedGameThreadResims = 0;
+		uint64 TotalAbortedGameThreadResims = 0;
+
 		/** Rolling one-second window for resims/second RATE (average hides burst behavior); uses FPlatformTime not FApp (which resim rewrites every sub-tick). */
 		double RateWindowStartTime = 0.0;
 		uint64 RateWindowResims = 0;
@@ -202,6 +270,9 @@ public:
 	{
 		return DriverStats;
 	}
+
+	/** This world's counters for a once-per-session analytics event, merged from the driver and the state cache; allocates nothing. Game thread. */
+	CADENCE_API FCadenceAnalyticsSnapshot GetAnalyticsSnapshot() const;
 
 	/** Cycles and calls per phase of this world's Cadence frames (UE::Cadence::EPerfPhase); the frame's part restarts at the top of RunFixedTicks and RunVariableFrame. */
 	const UE::Cadence::FCadencePerfCounters& GetPerfCounters() const
@@ -432,6 +503,23 @@ private:
 	/** This world's last config verdict: re-evaluated live, logged only when it changes. */
 	enum class ECadenceValidity : uint8 { Unknown, Disabled, Invalid, Valid };
 	ECadenceValidity ValidityVerdict = ECadenceValidity::Unknown;
+
+	/** Engagement history for the analytics snapshot. */
+	bool bEverEngaged = false;
+	bool bServerConfigRefused = false;
+	int32 PeakClientManagers = 0;
+	int32 PeakDeclaredFullResimObjects = 0;
+	uint64 NumTickOffsetChanges = 0;
+	int32 MaxTickOffsetChangeFrames = 0;
+
+	/**
+	 * Server: this world's "Cadence.ServerStats" data holder, owned by the game NetDriver's net analytics aggregator. Registered once the aggregator exists (one attempt per world);
+	 * a later world of the same NetDriver finds the same holder, into which this world folded its snapshot at cleanup. The weak pointer's mode is the aggregator's.
+	 */
+	TWeakPtr<struct FCadenceServerAnalyticsData, ESPMode::ThreadSafe> ServerNetAnalyticsData;
+	bool bServerNetAnalyticsAttempted = false;
+	void TryRegisterServerNetAnalytics();
+	void FoldServerNetAnalytics();
 
 	/** When this world last warned that the sub-tick clamp discarded time (throttled to once a second). */
 	double LastClampLogTime = 0.0;

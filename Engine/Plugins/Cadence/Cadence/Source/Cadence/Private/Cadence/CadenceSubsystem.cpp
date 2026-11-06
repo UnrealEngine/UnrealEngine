@@ -11,6 +11,7 @@
 #include "Cadence/CadenceInputSubsystem.h"
 #include "Cadence/CadenceSubStepInput.h"
 #include "Cadence/CadenceInputWeigh.h"
+#include "Cadence/CadenceNetAnalytics.h"
 #include "Cadence/CadenceStateCacheSubsystem.h"
 #include "Cadence/CadenceVisualDebugger.h"
 #include "Cadence/CadenceVisualDebuggerPrivate.h"
@@ -24,6 +25,7 @@
 #include "Engine/World.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/NetConnection.h"
+#include "Engine/NetDriver.h"
 #include "Engine/ChildConnection.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/GameStateBase.h"
@@ -2715,6 +2717,8 @@ void UCadenceSubsystem::DrivePhysicsResim(UWorld* World)
 	++DriverStats.PhysicsResims;
 	++DriverStats.TotalPhysicsResims;
 	DriverStats.LastResimSpanFrames = (LastStep - ResimStep) + 1;
+	DriverStats.MaxResimSpanFrames = FMath::Max(DriverStats.MaxResimSpanFrames, DriverStats.LastResimSpanFrames);
+	DriverStats.SumResimSpanFrames += DriverStats.LastResimSpanFrames;
 
 	if (bLog)
 	{
@@ -3070,6 +3074,7 @@ void UCadenceSubsystem::DeclareGameThreadDrivenBodies(UWorld* World, Chaos::FPhy
 
 	DeclaredFullResimSolver = Solver;
 	DeclaredFullResimObjects = MoveTemp(PhysicsObjects);
+	PeakDeclaredFullResimObjects = FMath::Max(PeakDeclaredFullResimObjects, DeclaredFullResimObjects.Num());
 }
 
 void UCadenceSubsystem::DetachTrackedProxiesFromForwardProducer(Chaos::FPhysicsSolver* Solver, const UCadenceStateCacheSubsystem* StateCache, const TArray<UObject*>& ReplayObjects)
@@ -3866,6 +3871,7 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 				/** The server agrees with the prediction within tolerance: the prediction stays. */
 				StateCache->RestorePredictedAtFrame(RewindFrame, Restored);
 				bSkipped = true;
+				++DriverStats.TotalSkippedGameThreadResims;
 			}
 			if (PartialStepTrackFrame.IsSet())
 			{
@@ -3890,6 +3896,7 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 	if (!BeginGameThreadReplay(World, RewindFrame, /*bPhysicsRewound*/ false, Targets, ReplayContext))
 	{
 		/** Empty set dropped (not re-queued): no ring holds this frame, so retrying cannot succeed. */
+		++DriverStats.TotalAbortedGameThreadResims;
 		UE_CADENCE_LOG(Warning, "CadenceFrame=%llu GT resim ABORTED at lf=%llu: the rewind restored 0 of %d tracked actor(s) (no cached state at that frame). %d correction(s) dropped.",
 			(unsigned long long)LiveHeadFrame, (unsigned long long)RewindFrame, ReplayContext.NumSkipped, Targets.Num());
 		return;
@@ -3930,6 +3937,7 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 
 	if (bSkipped)
 	{
+		++DriverStats.TotalSkippedGameThreadResims;
 		CadenceFrameNumber = ReplayContext.LiveHeadFrame;
 		EndGameThreadReplay(ReplayContext);
 		ReportResim(World, RewindFrame, LiveHeadFrame, 0, NumTargets, ResimStartCycles, StateCache, HeadStatesBefore, bSkipped, RewindErrorCm);
@@ -3948,6 +3956,8 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 	++DriverStats.GameThreadResims;
 	++DriverStats.TotalGameThreadResims;
 	DriverStats.LastResimSpanFrames = (int32)(NextFrame - RewindFrame);
+	DriverStats.MaxResimSpanFrames = FMath::Max(DriverStats.MaxResimSpanFrames, DriverStats.LastResimSpanFrames);
+	DriverStats.SumResimSpanFrames += DriverStats.LastResimSpanFrames;
 
 	if (bLog)
 	{
@@ -4027,6 +4037,10 @@ void UCadenceSubsystem::SweepExistingPlayerControllers()
 	}
 
 	/** Not backstop: covers 4 cases including seamless travel (only thing recreating managers) and runtime cadence.Enable. */
+	if (GCadenceEnable != 0)
+	{
+		TryRegisterServerNetAnalytics();
+	}
 	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
 	{
 		EnsureManagerForController(It->Get());
@@ -4052,6 +4066,7 @@ void UCadenceSubsystem::Deinitialize()
 	bInputDispatchCaptureOpen = false;
 
 	UnsubscribeGameModeEvents();
+	FoldServerNetAnalytics();
 	SpawnedManagers.Reset();
 	LocalPlayerManager.Reset();
 	LocalManager.Reset();
@@ -4114,6 +4129,12 @@ void UCadenceSubsystem::OnGameModePostLogin(AGameModeBase* GameMode, APlayerCont
 	if (GameMode == nullptr || GameMode->GetWorld() != GetWorld())
 	{
 		return;
+	}
+
+	/** Logins follow the game's attach of the NetDriver's analytics; a refused physics config reports from here too, with cadence.Enable on and nothing engaged. */
+	if (GCadenceEnable != 0)
+	{
+		TryRegisterServerNetAnalytics();
 	}
 
 	EnsureManagerForController(NewPlayer);
@@ -4301,6 +4322,7 @@ void UCadenceSubsystem::EnsureManagerForController(APlayerController* PC)
 	if (Parent != nullptr)
 	{
 		SpawnedManagers.Add(Parent, Manager);
+		PeakClientManagers = FMath::Max(PeakClientManagers, SpawnedManagers.Num());
 	}
 	else
 	{
@@ -4645,6 +4667,7 @@ void UCadenceSubsystem::ReceiveServerConfig(int32 InProtocolVersion, double InFi
 
 	if (InProtocolVersion != UE::Cadence::ProtocolVersion)
 	{
+		bServerConfigRefused = true;
 		if (!bLoggedProtocolMismatch)
 		{
 			bLoggedProtocolMismatch = true;
@@ -4666,6 +4689,7 @@ void UCadenceSubsystem::ReceiveServerConfig(int32 InProtocolVersion, double InFi
 	const bool bClientVariableFrame = (GCadenceFrameModel != 0);
 	if (bServerVariableFrame != bClientVariableFrame)
 	{
+		bServerConfigRefused = true;
 		if (!bLoggedFrameModelMismatch)
 		{
 			bLoggedFrameModelMismatch = true;
@@ -5075,6 +5099,7 @@ bool UCadenceSubsystem::TryEngage()
 	if (!bWasRunning)
 	{
 		++GCadenceRunningWorlds;
+		bEverEngaged = true;
 		/** The counters describe one engagement; the track's CVD solver id lives as long as the world. */
 		if (World != nullptr)
 		{
@@ -5127,8 +5152,129 @@ bool UCadenceSubsystem::TryEngage()
 	return true;
 }
 
+FCadenceAnalyticsSnapshot UCadenceSubsystem::GetAnalyticsSnapshot() const
+{
+	FCadenceAnalyticsSnapshot Snapshot;
+	Snapshot.bEverEngaged = bEverEngaged;
+	Snapshot.bServerConfigRefused = bServerConfigRefused;
+	Snapshot.FrameModel = static_cast<uint8>(EngagedFrameModel);
+	Snapshot.ValidityVerdict = static_cast<uint8>(ValidityVerdict);
+	Snapshot.PeakClientManagers = PeakClientManagers;
+	Snapshot.FixedDeltaTime = bEverEngaged ? GetDesiredFixedDeltaTime() : 0.0;
+	Snapshot.NumClampedFrames = DriverStats.TotalClampedFrames;
+	Snapshot.DiscardedSeconds = DriverStats.TotalDiscardedSeconds;
+	Snapshot.PeakFullResimObjects = PeakDeclaredFullResimObjects;
+	Snapshot.NumTickOffsetChanges = NumTickOffsetChanges;
+	Snapshot.MaxTickOffsetChangeFrames = MaxTickOffsetChangeFrames;
+
+	Snapshot.NumPhysicsResims = DriverStats.TotalPhysicsResims;
+	Snapshot.NumGameThreadResims = DriverStats.TotalGameThreadResims;
+	Snapshot.NumHeadGameThreadResims = DriverStats.TotalHeadGameThreadResims;
+	Snapshot.NumSkippedGameThreadResims = DriverStats.TotalSkippedGameThreadResims;
+	Snapshot.NumAbortedGameThreadResims = DriverStats.TotalAbortedGameThreadResims;
+	Snapshot.NumReplayedFrames = DriverStats.TotalGTReplayFrames;
+	Snapshot.MaxResimSpanFrames = DriverStats.MaxResimSpanFrames;
+	Snapshot.SumResimSpanFrames = DriverStats.SumResimSpanFrames;
+
+	const UWorld* World = GetWorld();
+	if (const UCadenceStateCacheSubsystem* StateCache = World ? World->GetSubsystem<UCadenceStateCacheSubsystem>() : nullptr)
+	{
+		const FCadenceStateCacheCounters& Counters = StateCache->GetCounters();
+		Snapshot.NumCompares = Counters.NumCompares;
+		Snapshot.NumAboveThreshold = Counters.NumAboveThreshold;
+		Snapshot.NumPositionCompares = Counters.NumPositionCompares;
+		Snapshot.MaxPosErrCm = Counters.MaxPosErrCm;
+		Snapshot.SumPosErrCm = Counters.SumPosErrCm;
+		Snapshot.NumOpaqueCompares = Counters.NumOpaqueCompares;
+		Snapshot.NumOpaqueMismatches = Counters.NumOpaqueMismatches;
+		Snapshot.NumAgedOutCorrections = Counters.NumAgedOutCorrections;
+		Snapshot.NumVisualSnaps = Counters.NumVisualSnaps;
+	}
+	return Snapshot;
+}
+
+void FCadenceAnalyticsSnapshot::Accumulate(const FCadenceAnalyticsSnapshot& Other)
+{
+	bEverEngaged |= Other.bEverEngaged;
+	bServerConfigRefused |= Other.bServerConfigRefused;
+	if (Other.bEverEngaged)
+	{
+		FrameModel = Other.FrameModel;
+		FixedDeltaTime = Other.FixedDeltaTime;
+	}
+	ValidityVerdict = Other.ValidityVerdict;
+	PeakClientManagers = FMath::Max(PeakClientManagers, Other.PeakClientManagers);
+	NumClampedFrames += Other.NumClampedFrames;
+	DiscardedSeconds += Other.DiscardedSeconds;
+	PeakFullResimObjects = FMath::Max(PeakFullResimObjects, Other.PeakFullResimObjects);
+
+	NumCompares += Other.NumCompares;
+	NumAboveThreshold += Other.NumAboveThreshold;
+	NumPositionCompares += Other.NumPositionCompares;
+	MaxPosErrCm = FMath::Max(MaxPosErrCm, Other.MaxPosErrCm);
+	SumPosErrCm += Other.SumPosErrCm;
+	NumOpaqueCompares += Other.NumOpaqueCompares;
+	NumOpaqueMismatches += Other.NumOpaqueMismatches;
+
+	NumPhysicsResims += Other.NumPhysicsResims;
+	NumGameThreadResims += Other.NumGameThreadResims;
+	NumHeadGameThreadResims += Other.NumHeadGameThreadResims;
+	NumSkippedGameThreadResims += Other.NumSkippedGameThreadResims;
+	NumAbortedGameThreadResims += Other.NumAbortedGameThreadResims;
+	NumAgedOutCorrections += Other.NumAgedOutCorrections;
+	NumReplayedFrames += Other.NumReplayedFrames;
+	MaxResimSpanFrames = FMath::Max(MaxResimSpanFrames, Other.MaxResimSpanFrames);
+	SumResimSpanFrames += Other.SumResimSpanFrames;
+
+	NumTickOffsetChanges += Other.NumTickOffsetChanges;
+	MaxTickOffsetChangeFrames = FMath::Max(MaxTickOffsetChangeFrames, Other.MaxTickOffsetChangeFrames);
+	NumVisualSnaps += Other.NumVisualSnaps;
+}
+
+void UCadenceSubsystem::TryRegisterServerNetAnalytics()
+{
+	if (bServerNetAnalyticsAttempted)
+	{
+		return;
+	}
+
+	const UWorld* World = GetWorld();
+	const UNetDriver* NetDriver = World ? World->GetNetDriver() : nullptr;
+	if (NetDriver == nullptr || !NetDriver->AnalyticsAggregator.IsValid())
+	{
+		return;
+	}
+
+	bServerNetAnalyticsAttempted = true;
+	if (TNetAnalyticsDataPtr<FCadenceServerAnalyticsData> AnalyticsData = REGISTER_NET_ANALYTICS(NetDriver->AnalyticsAggregator, FCadenceServerAnalyticsData, "Cadence.ServerStats"); AnalyticsData.IsValid())
+	{
+		AnalyticsData->Subsystem = this;
+		ServerNetAnalyticsData = AnalyticsData;
+	}
+}
+
+void UCadenceSubsystem::FoldServerNetAnalytics()
+{
+	/** Expired in the common case: the NetDriver shut down, and sent, before the world was cleaned up. */
+	if (TNetAnalyticsDataPtr<FCadenceServerAnalyticsData> AnalyticsData = ServerNetAnalyticsData.Pin())
+	{
+		AnalyticsData->Accumulated.Accumulate(GetAnalyticsSnapshot());
+		if (AnalyticsData->Subsystem == this)
+		{
+			AnalyticsData->Subsystem.Reset();
+		}
+	}
+	ServerNetAnalyticsData.Reset();
+}
+
 void UCadenceSubsystem::SetClientTickOffset(int32 InOffset, bool bInAssigned, double InAssignedTime)
 {
+	if (bInAssigned && bTickOffsetAssigned && InOffset != CurrentTickOffset)
+	{
+		++NumTickOffsetChanges;
+		MaxTickOffsetChangeFrames = FMath::Max(MaxTickOffsetChangeFrames, FMath::Abs(InOffset - CurrentTickOffset));
+	}
+
 	/** These three members ARE the storage GetTickOffset reads (single write point). */
 	CurrentTickOffset = InOffset;
 	bTickOffsetAssigned = bInAssigned;

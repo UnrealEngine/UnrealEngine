@@ -1113,9 +1113,23 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeState(const UObject* Ob
 		|| (LinearVelocity != nullptr && EnumHasAnyFlags(ComparedFields, ECadenceStateFields::LinearVelocity) && LinVelErr > GCadenceStateLinVelThreshold)
 		|| (AngularVelocity != nullptr && EnumHasAnyFlags(ComparedFields, ECadenceStateFields::AngularVelocity) && AngVelErrDeg > GCadenceStateAngVelThreshold);
 
+	const bool bPastThreshold = bDiverged;
 	/** An assumption this state clears had moved the object onto the baseline; the replay from here puts it back on the restored prediction. */
 	bDiverged |= bClearedAssumed;
 	const bool bPlayedBack = IsPlayedBack(*Reg);
+
+	/** A slot already holding real state compares the server with itself, not with a prediction. */
+	if (!bPlayedBack && !PredictedSlot->bAuthoritative)
+	{
+		++Counters.NumCompares;
+		Counters.NumAboveThreshold += bPastThreshold ? 1 : 0;
+		if (EnumHasAnyFlags(ComparedFields, ECadenceStateFields::Position))
+		{
+			++Counters.NumPositionCompares;
+			Counters.SumPosErrCm += PosErr;
+			Counters.MaxPosErrCm = FMath::Max(Counters.MaxPosErrCm, PosErr);
+		}
+	}
 
 	/**
 	 * Broadcast once this function is done with Reg and TrackedObject, so a listener may change the registry.
@@ -1316,6 +1330,7 @@ int32 UCadenceStateCacheSubsystem::AgeOutPendingGTResims(uint64 OldestRestorable
 	{
 		return 0;
 	}
+	Counters.NumAgedOutCorrections += TooOld.Num();
 
 	/** A state too old to rewind to still disagreed with the prediction: the source's last real state is a better head than that prediction. */
 	int32 NumStomped = 0;
@@ -1803,6 +1818,12 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeOpaqueState(const UObje
 	}
 
 	const bool bMatches = Reg->Source->OpaqueStatesMatch_GameThread(Slot->State.Opaque, Bytes);
+	/** A repeat of real bytes compares the server with itself, not with the prediction they replaced. */
+	if (!Slot->bOpaqueAuthoritative)
+	{
+		++Counters.NumOpaqueCompares;
+		Counters.NumOpaqueMismatches += bMatches ? 0 : 1;
+	}
 	const bool bClearedAssumed = NoteRealArrival(*Reg, LocalFrame, /*bOpaque*/ true) != TNumericLimits<uint64>::Max();
 	if (Reg->LastRealOpaqueFrame == TNumericLimits<uint64>::Max() || LocalFrame >= Reg->LastRealOpaqueFrame)
 	{
@@ -2419,6 +2440,7 @@ void UCadenceStateCacheSubsystem::EndVisualCorrection()
 
 		const bool bNegligible = Distance < MinErrorCm && AngleDeg < MinErrorDeg;
 		const bool bSnap = MaxErrorCm > 0.0 && Distance > MaxErrorCm;
+		Counters.NumVisualSnaps += bSnap ? 1 : 0;
 		if (bNegligible || bSnap)
 		{
 			if (Reg.bVisualErrorActive)

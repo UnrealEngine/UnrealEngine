@@ -326,6 +326,25 @@ public:
 	}
 };
 
+/** Lifetime counters of the compares and corrections a world's state cache made, read into FCadenceAnalyticsSnapshot. */
+struct FCadenceStateCacheCounters
+{
+	/** Transform compares of a predicted source (a played-back source is no prediction to judge) and those past the mispredict thresholds, before any forced-resim override. */
+	uint64 NumCompares = 0;
+	uint64 NumAboveThreshold = 0;
+	/** Position error over the compares whose source declares position meaningful. */
+	uint64 NumPositionCompares = 0;
+	double MaxPosErrCm = 0.0;
+	double SumPosErrCm = 0.0;
+
+	uint64 NumOpaqueCompares = 0;
+	uint64 NumOpaqueMismatches = 0;
+
+	/** Corrections dropped because their frame left the state rings, one per target. */
+	uint64 NumAgedOutCorrections = 0;
+	uint64 NumVisualSnaps = 0;
+};
+
 /** Per-world GT frame-indexed cache of tracked objects' predicted state, state-side counterpart to the input ledger (UCadenceInputSubsystem); per-source ring keyed by Cadence sim frame, captured once per fixed sub-tick (post World->Tick); on authoritative state compares the cached prediction at the matching frame and queues a GT resim on divergence; bodies Chaos simulates are not sources (the physics resim rewinds them); only while Cadence runs. */
 UCLASS(MinimalAPI)
 class UCadenceStateCacheSubsystem : public UWorldSubsystem
@@ -528,6 +547,11 @@ public:
 
 	/** Bring each given tracked object's overlap state up to date with its current pose (see ICadenceStateSource::RefreshOverlaps_GameThread). */
 	CADENCE_API void RefreshOverlaps(TConstArrayView<UObject*> Objects);
+
+	const FCadenceStateCacheCounters& GetCounters() const
+	{
+		return Counters;
+	}
 
 protected:
 	//~ Begin USubsystem / UWorldSubsystem interface
@@ -774,4 +798,6 @@ private:
 	TWeakObjectPtr<UCadenceSubsystem> EngagementSource;
 	FDelegateHandle EngagementChangedHandle;
 	FDelegateHandle HistoryBudgetChangedHandle;
+
+	FCadenceStateCacheCounters Counters;
 };

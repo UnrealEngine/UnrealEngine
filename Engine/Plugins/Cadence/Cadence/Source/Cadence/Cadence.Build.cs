@@ -26,6 +26,7 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"Analytics",
 					"NetCore",
 					/** The visual debugger's input records listen to UVerseReplicatedInputDataComponent::OnServerInputRaised and OnClientInputExecuted (and UCadenceInputSubsystem::OnClientRemoteInputFired). */
 					"VerseInput",
