@@ -383,6 +383,53 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 			});
 	}
 
+	TEST_METHOD(HitTestAndClick_HiddenTargetRefused)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				const FString Snapshot = SnapshotTestWindow();
+				const FString ButtonRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Test Button"));
+				ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
+
+				// Hidden keeps the slot, so its center hits an ancestor, which the not-hit-test-visible rule alone would accept.
+				TestPanel->GetTestButton()->SetVisibility(EVisibility::Hidden);
+				FSlateApplication::Get().Tick();
+
+				const FString HitTestResult = USlateInspectorToolset::HitTest(ButtonRef);
+				ASSERT_THAT(IsTrue(HitTestResult.Contains(TEXT("\"reached\":false"))));
+				ASSERT_THAT(IsTrue(HitTestResult.Contains(TEXT("Hidden"))));
+
+				const bool bClicked = USlateInspectorToolset::Click(ButtonRef);
+				ASSERT_THAT(IsTrue(!bClicked));
+				ASSERT_THAT(IsTrue(TestPanel->ButtonClickCount == 0));
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::LastRefusal().Contains(TEXT("Hidden"))));
+			});
+	}
+
+	TEST_METHOD(Click_CollapsedAncestorRefused)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				const FString Snapshot = SnapshotTestWindow();
+				const FString ButtonRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Test Button"));
+				ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
+
+				const TSharedPtr<SWidget> ButtonParent = TestPanel->GetTestButton()->GetParentWidget();
+				ASSERT_THAT(IsTrue(ButtonParent.IsValid()));
+				ButtonParent->SetVisibility(EVisibility::Collapsed);
+				FSlateApplication::Get().Tick();
+
+				const bool bClicked = USlateInspectorToolset::Click(ButtonRef);
+				ASSERT_THAT(IsTrue(!bClicked));
+				ASSERT_THAT(IsTrue(TestPanel->ButtonClickCount == 0));
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::LastRefusal().Contains(TEXT("Collapsed"))));
+			});
+	}
+
 	TEST_METHOD(LastRefusal_UnchangedByReadOnlyTools)
 	{
 		const FString Before = USlateInspectorToolset::LastRefusal();
