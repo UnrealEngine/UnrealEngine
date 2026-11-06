@@ -121,7 +121,7 @@ struct FObservedTarget
 UE_API TArray<FObservedTarget> FindObservedTargets(ICoreProvider* DataStorage, TFunctionRef<bool(RowHandle ContextRow)> ContextFilter, TFunctionRef<bool(RowHandle TargetRow)> TargetFilter);
 
 /** Gets the row representing the relationship between the context and the target, or creates one if it doesn't exist. */
-RowHandle GetViewRelationshipRowForTarget(ICoreProvider* DataStorage, RowHandle ContextRow, RowHandle TargetRow);
+UE_API RowHandle GetViewRelationshipRowForTarget(ICoreProvider* DataStorage, RowHandle ContextRow, RowHandle TargetRow);
 
 /** The parameters relating to a navigation request */
 struct FNavigateArgs
