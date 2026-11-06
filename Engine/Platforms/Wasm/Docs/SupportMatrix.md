@@ -29,6 +29,12 @@ The desktop tier (`SP_WEBGPU_SM5`, with Lumen) is experimental and not part of P
 `?tier=desktop` runs it only on a stage cooked with `bTargetDesktopTier=True` and a GPU with subgroups, clip distances
 and texture-formats-tier2.
 
+| Rendering feature | Web (every tier) |
+|---|---|
+| Nanite | not supported (`bSupportsNanite=false`); meshes render their fallback |
+| Virtual shadow maps | not supported: they need Nanite, so shadows render with cascaded shadow maps whatever `r.Shadow.Virtual.Enable` says |
+| Hardware ray tracing | not supported |
+
 Preview 1's web needs a C++ project and an engine that has the web libraries: the installed (Launcher) build from this
 preview on (it ships the Wasm prebuilt libraries and headers), or a source build. A content-only (Blueprint-only)
 project is not supported for the web in this preview and needs one C++ class added. An agent does the work through the
