@@ -105,6 +105,28 @@ public:
 		return Pipelines != ERHIPipeline::All;
 	}
 
+	/** The acquiring resource's GPU work may run concurrently with work of previous allocator cycles, so it avoids their reserved memory. */
+	void SetOverlapsPreviousCycles()
+	{
+		bOverlapsPreviousCycles = true;
+	}
+
+	bool GetOverlapsPreviousCycles() const
+	{
+		return bOverlapsPreviousCycles;
+	}
+
+	/** Allocations of later cycles that overlap previous cycles may run concurrently with the acquiring resource's GPU work, so its memory is reserved from them. */
+	void SetOverlappedByLaterCycles()
+	{
+		bOverlappedByLaterCycles = true;
+	}
+
+	bool IsOverlappedByLaterCycles() const
+	{
+		return bOverlappedByLaterCycles;
+	}
+
 private:
 	static bool Contains(TInterval<uint32> Interval, uint32 Element)
 	{
@@ -116,6 +138,8 @@ private:
 	uint32 AsyncCompute = Invalid;
 	TInterval<uint32> GraphicsForkJoin;
 	ERHIPipeline Pipelines = ERHIPipeline::None;
+	uint8 bOverlapsPreviousCycles : 1 = false;
+	uint8 bOverlappedByLaterCycles : 1 = false;
 };
 
 struct FRHITransientPageSpan
@@ -523,6 +547,19 @@ public:
 
 ENUM_CLASS_FLAGS(FRHITransientAllocationStats::EMemoryRangeFlags);
 
+/** How allocations of later cycles may overlap GPU work of the flushed cycle. */
+enum class ERHITransientCycleOverlapMode : uint8
+{
+	/** Later cycles don't overlap the flushed cycle. */
+	None,
+
+	/** Later cycles may overlap only the flushed cycle, so its memory replaces the memory kept for earlier cycles. */
+	Replace,
+
+	/** Later cycles may still overlap earlier cycles too, so the flushed cycle's memory adds to the memory kept for them. */
+	Accumulate
+};
+
 enum class ERHITransientResourceCreateMode
 {
 	// Transient resources are always created inline inside of the Create call.
@@ -551,8 +588,15 @@ public:
 	virtual void DeallocateMemory(FRHITransientTexture* Texture, const FRHITransientAllocationFences& Fences) = 0;
 	virtual void DeallocateMemory(FRHITransientBuffer* Buffer, const FRHITransientAllocationFences& Fences) = 0;
 
-	// Flushes any pending allocations prior to rendering. Optionally emits stats if OutStats is valid.
-	virtual void Flush(FRHICommandListImmediate& RHICmdList, FRHITransientAllocationStats* OutStats = nullptr) = 0;
+	// Whether allocations can overlap GPU work of previous cycles (see FRHITransientAllocationFences::SetOverlapsPreviousCycles):
+	// the memory reserved since the last flush without reservation covers that work.
+	virtual bool CanOverlapPreviousCycles() const
+	{
+		return false;
+	}
+
+	// Flushes any pending allocations prior to rendering, ending the current cycle. Optionally emits stats if OutStats is valid.
+	virtual void Flush(FRHICommandListImmediate& RHICmdList, FRHITransientAllocationStats* OutStats = nullptr, ERHITransientCycleOverlapMode OverlapMode = ERHITransientCycleOverlapMode::None) = 0;
 
 	// Releases this instance of the transient allocator. Invalidates any outstanding transient resources.
 	virtual void Release(FRHICommandListImmediate& RHICmdList) { delete this; }

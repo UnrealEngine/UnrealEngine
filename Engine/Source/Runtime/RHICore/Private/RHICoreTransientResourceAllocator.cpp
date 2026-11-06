@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RHICoreTransientResourceAllocator.h"
+#include "Algo/Sort.h"
 #include "HAL/IConsoleManager.h"
 #include <atomic>
 #include "HAL/LowLevelMemTracker.h"
@@ -132,6 +133,31 @@ void FRHITransientMemoryStats::Submit(uint64 UsedSize)
 // Transient Resource Heap Allocator
 //////////////////////////////////////////////////////////////////////////
 
+namespace UE::RHICore::Private
+{
+	static void SortAndMergeRanges(TArray<TInterval<uint64>>& Ranges)
+	{
+		Algo::SortBy(Ranges, &TInterval<uint64>::Min);
+
+		int32 NumMergedRanges = 0;
+
+		for (const TInterval<uint64> Range : Ranges)
+		{
+			if (NumMergedRanges > 0 && Range.Min <= Ranges[NumMergedRanges - 1].Max)
+			{
+				TInterval<uint64>& MergedRange = Ranges[NumMergedRanges - 1];
+				MergedRange.Max = FMath::Max(MergedRange.Max, Range.Max);
+				continue;
+			}
+
+			Ranges[NumMergedRanges] = Range;
+			NumMergedRanges++;
+		}
+
+		Ranges.SetNum(NumMergedRanges, EAllowShrinking::No);
+	}
+}
+
 FRHITransientHeapAllocator::FRHITransientHeapAllocator(uint64 InCapacity, uint32 InAlignment)
 	: Capacity(InCapacity)
 	, AlignmentMin(InAlignment)
@@ -150,6 +176,8 @@ FRHITransientHeapAllocation FRHITransientHeapAllocator::Allocate(const FRHITrans
 	}
 
 	TArray<FRangeHandle, TInlineAllocator<64>> RangeCandidates;
+
+	const bool bSkipReservedRanges = Fences.GetOverlapsPreviousCycles() && !ReservedRanges.IsEmpty();
 
 	FRangeHandle Handle = GetFirstFreeRangeHandle();
 	FRangeHandle FirstPreviousHandle = HeadHandle;
@@ -175,7 +203,8 @@ FRHITransientHeapAllocation FRHITransientHeapAllocator::Allocate(const FRHITrans
 		// Specify the initial min / max bounds based off the current candidate range.
 		if (RangeCandidates.IsEmpty())
 		{
-			const uint64 AlignedOffset = Align(GpuVirtualAddress + Range.Offset, Alignment) - GpuVirtualAddress;
+			const uint64 RegionMin = bSkipReservedRanges ? SkipReservedRanges(Range.Offset, Size, Alignment) : Range.Offset;
+			const uint64 AlignedOffset = AlignOffset(RegionMin, Alignment);
 
 			// Skip regions smaller than the alignment padding.
 			if (AlignedOffset >= RangeMax)
@@ -185,7 +214,8 @@ FRHITransientHeapAllocation FRHITransientHeapAllocator::Allocate(const FRHITrans
 				continue;
 			}
 
-			FirstAllocationRegionMin = NextRangeMin = Range.Offset;
+			FirstAllocationRegionMin = RegionMin;
+			NextRangeMin = Range.Offset;
 			AllocationMin = AlignedOffset;
 			AllocationMax = AlignedOffset + Size;
 		}
@@ -226,6 +256,15 @@ FRHITransientHeapAllocation FRHITransientHeapAllocator::Allocate(const FRHITrans
 	if (bAllocationComplete)
 	{
 		check(!RangeCandidates.IsEmpty())
+
+		// Memory skipped before a reserved range stays free.
+		const FRange FirstRange = Ranges[RangeCandidates[0]];
+
+		if (FirstAllocationRegionMin > FirstRange.Offset)
+		{
+			FirstPreviousHandle = InsertRange(FirstPreviousHandle, FirstRange.Resource, FirstRange.Fences, FirstRange.Offset, FirstAllocationRegionMin - FirstRange.Offset);
+		}
+
 		const uint64 AlignedSize  = AllocationMax - FirstAllocationRegionMin;
 		const uint64 AlignmentPad = AlignedSize - Size;
 
@@ -263,13 +302,40 @@ FRHITransientHeapAllocation FRHITransientHeapAllocator::Allocate(const FRHITrans
 		Allocation.Size   = Size;
 		Allocation.Offset = AllocationMin;
 		Allocation.AlignmentPad = AlignmentPad;
+
+		if (Fences.IsOverlappedByLaterCycles())
+		{
+			NextReservedRanges.Emplace(AllocationMin, AllocationMax);
+		}
 	}
 
 	Validate();
 	return Allocation;
 }
 
-void FRHITransientHeapAllocator::Deallocate(FRHITransientResource* Resource, const FRHITransientAllocationFences& Fences)
+uint64 FRHITransientHeapAllocator::SkipReservedRanges(uint64 Offset, uint64 Size, uint32 Alignment) const
+{
+	for (const TInterval<uint64>& ReservedRange : ReservedRanges)
+	{
+		const uint64 AlignedOffset = AlignOffset(Offset, Alignment);
+
+		if (ReservedRange.Max <= AlignedOffset)
+		{
+			continue;
+		}
+
+		if (ReservedRange.Min >= AlignedOffset + Size)
+		{
+			break;
+		}
+
+		Offset = ReservedRange.Max;
+	}
+
+	return Offset;
+}
+
+void FRHITransientHeapAllocator::Deallocate(FRHITransientResource* Resource, const FRHITransientAllocationFences& Fences, uint64 CurrentAllocatorCycle)
 {
 	check(Resource);
 	const FRHITransientHeapAllocation& Allocation = Resource->GetHeapAllocation();
@@ -303,11 +369,37 @@ void FRHITransientHeapAllocator::Deallocate(FRHITransientResource* Resource, con
 	AlignmentWaste -= Allocation.AlignmentPad;
 	AllocationCount--;
 
+	// GPU work of the cycle that acquired the resource may still use its memory, and the discard may follow the point later cycles wait for.
+	if (Resource->GetAcquireCycle() != CurrentAllocatorCycle)
+	{
+		const TInterval<uint64> Range(Allocation.Offset, Allocation.Offset + Allocation.Size);
+		ReservedRanges.Emplace(Range);
+		NextReservedRanges.Emplace(Range);
+		UE::RHICore::Private::SortAndMergeRanges(ReservedRanges);
+	}
+
 	Validate();
 }
 
-void FRHITransientHeapAllocator::Flush()
+void FRHITransientHeapAllocator::Flush(ERHITransientCycleOverlapMode OverlapMode)
 {
+	if (OverlapMode != ERHITransientCycleOverlapMode::Accumulate)
+	{
+		ReservedRanges.Reset();
+	}
+
+	// Without overlap, the next cycle's work starts after this one's.
+	if (OverlapMode == ERHITransientCycleOverlapMode::None)
+	{
+		NextReservedRanges.Reset();
+	}
+	else if (!NextReservedRanges.IsEmpty())
+	{
+		ReservedRanges.Append(NextReservedRanges);
+		NextReservedRanges.Reset();
+		UE::RHICore::Private::SortAndMergeRanges(ReservedRanges);
+	}
+
 	FRangeHandle Handle = GetFirstFreeRangeHandle();
 	FRangeHandle PreviousHandle = InvalidRangeHandle;
 
@@ -396,9 +488,9 @@ FRHITransientTexture* FRHITransientHeap::CreateTexture(
 	return Texture;
 }
 
-void FRHITransientHeap::DeallocateMemory(FRHITransientTexture* Texture, const FRHITransientAllocationFences& Fences)
+void FRHITransientHeap::DeallocateMemory(FRHITransientTexture* Texture, const FRHITransientAllocationFences& Fences, uint64 CurrentAllocatorCycle)
 {
-	DeallocateMemoryInternal(Texture, Fences);
+	DeallocateMemoryInternal(Texture, Fences, CurrentAllocatorCycle);
 	Stats.DeallocateTexture(Texture->GetSize());
 }
 
@@ -432,9 +524,9 @@ FRHITransientBuffer* FRHITransientHeap::CreateBuffer(
 	return Buffer;
 }
 
-void FRHITransientHeap::DeallocateMemory(FRHITransientBuffer* Buffer, const FRHITransientAllocationFences& Fences)
+void FRHITransientHeap::DeallocateMemory(FRHITransientBuffer* Buffer, const FRHITransientAllocationFences& Fences, uint64 CurrentAllocatorCycle)
 {
-	DeallocateMemoryInternal(Buffer, Fences);
+	DeallocateMemoryInternal(Buffer, Fences, CurrentAllocatorCycle);
 	Stats.DeallocateBuffer(Buffer->GetSize());
 }
 
@@ -451,19 +543,19 @@ void FRHITransientHeap::AllocateMemoryInternal(FRHITransientResource* Resource, 
 	CommitSize = FMath::Max(CommitSize, Allocation.Offset + Allocation.Size);
 }
 
-void FRHITransientHeap::DeallocateMemoryInternal(FRHITransientResource* Resource, const FRHITransientAllocationFences& Fences)
+void FRHITransientHeap::DeallocateMemoryInternal(FRHITransientResource* Resource, const FRHITransientAllocationFences& Fences, uint64 CurrentAllocatorCycle)
 {
 	Resource->Discard(Fences);
-	Allocator.Deallocate(Resource, Fences);
+	Allocator.Deallocate(Resource, Fences, CurrentAllocatorCycle);
 }
 
-void FRHITransientHeap::Flush(uint64 AllocatorCycle, FRHITransientMemoryStats& OutMemoryStats, FRHITransientAllocationStats* OutAllocationStats)
+void FRHITransientHeap::Flush(uint64 AllocatorCycle, FRHITransientMemoryStats& OutMemoryStats, FRHITransientAllocationStats* OutAllocationStats, ERHITransientCycleOverlapMode OverlapMode)
 {
 	const bool bHasDeallocations = Stats.HasDeallocations();
 	OutMemoryStats.Accumulate(Stats);
 	Stats.Reset();
 
-	Allocator.Flush();
+	Allocator.Flush(OverlapMode);
 
 	if (OutAllocationStats)
 	{
@@ -794,7 +886,7 @@ void FRHITransientResourceHeapAllocator::DeallocateMemory(FRHITransientTexture* 
 	check(Heap);
 	check(Heaps.Contains(Heap));
 
-	Heap->DeallocateMemory(Texture, Fences);
+	Heap->DeallocateMemory(Texture, Fences, CurrentCycle);
 	DeallocationCount++;
 
 	IF_RHICORE_TRANSIENT_ALLOCATOR_DEBUG(ActiveResources.Remove(Texture));
@@ -809,7 +901,7 @@ void FRHITransientResourceHeapAllocator::DeallocateMemory(FRHITransientBuffer* B
 	check(Heap);
 	check(Heaps.Contains(Heap));
 
-	Heap->DeallocateMemory(Buffer, Fences);
+	Heap->DeallocateMemory(Buffer, Fences, CurrentCycle);
 	DeallocationCount++;
 
 	IF_RHICORE_TRANSIENT_ALLOCATOR_DEBUG(ActiveResources.Remove(Buffer));
@@ -827,7 +919,7 @@ void FRHITransientResourceHeapAllocator::SetCreateMode(ERHITransientResourceCrea
 	CreateMode = bSupportsParallelResourceCreation ? InCreateMode : ERHITransientResourceCreateMode::Inline;
 }
 
-void FRHITransientResourceHeapAllocator::Flush(FRHICommandListImmediate& RHICmdList, FRHITransientAllocationStats* OutAllocationStats)
+void FRHITransientResourceHeapAllocator::Flush(FRHICommandListImmediate& RHICmdList, FRHITransientAllocationStats* OutAllocationStats, ERHITransientCycleOverlapMode OverlapMode)
 {
 	FRHITransientMemoryStats Stats;
 
@@ -836,7 +928,7 @@ void FRHITransientResourceHeapAllocator::Flush(FRHICommandListImmediate& RHICmdL
 
 	for (FRHITransientHeap* Heap : Heaps)
 	{
-		Heap->Flush(CurrentCycle, Stats, OutAllocationStats);
+		Heap->Flush(CurrentCycle, Stats, OutAllocationStats, OverlapMode);
 
 		NumBuffers += Heap->Buffers.GetSize();
 		NumTextures += Heap->Textures.GetSize();
@@ -844,6 +936,11 @@ void FRHITransientResourceHeapAllocator::Flush(FRHICommandListImmediate& RHICmdL
 
 	TRACE_COUNTER_SET(TransientBufferCacheSize, NumBuffers);
 	TRACE_COUNTER_SET(TransientTextureCacheSize, NumTextures);
+
+	if (OverlapMode != ERHITransientCycleOverlapMode::Accumulate)
+	{
+		bReservedMemoryCoversPreviousCycles = OverlapMode == ERHITransientCycleOverlapMode::Replace;
+	}
 
 	if (DeallocationCount > 0)
 	{
@@ -856,7 +953,8 @@ void FRHITransientResourceHeapAllocator::Flush(FRHICommandListImmediate& RHICmdL
 
 		for (FRHITransientHeap* Heap : Heaps)
 		{
-			if (Heap->IsEmpty())
+			// Reserved memory may still be accessed by work of later cycles, so the heap stays live instead of returning to the cache.
+			if (Heap->IsEmpty() && !Heap->HasReservedRanges())
 			{
 				EmptyHeaps.Emplace(Heap);
 			}
@@ -1550,7 +1648,7 @@ void FRHITransientResourcePageAllocator::DeallocateMemory(FRHITransientBuffer* B
 	Stats.DeallocateBuffer(Buffer->GetSize());
 }
 
-void FRHITransientResourcePageAllocator::Flush(FRHICommandListImmediate& RHICmdList, FRHITransientAllocationStats* OutAllocationStats)
+void FRHITransientResourcePageAllocator::Flush(FRHICommandListImmediate& RHICmdList, FRHITransientAllocationStats* OutAllocationStats, ERHITransientCycleOverlapMode OverlapMode)
 {
 	if (OutAllocationStats)
 	{

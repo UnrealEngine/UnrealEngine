@@ -332,9 +332,9 @@ public:
 
 	RHICORE_API FRHITransientHeapAllocation Allocate(const FRHITransientAllocationFences& Fences, uint64 Size, uint32 Alignment, TArray<FAliasingOverlap>& OutAliasingOverlaps);
 
-	RHICORE_API void Deallocate(FRHITransientResource* Resource, const FRHITransientAllocationFences& Fences);
+	RHICORE_API void Deallocate(FRHITransientResource* Resource, const FRHITransientAllocationFences& Fences, uint64 CurrentAllocatorCycle);
 
-	RHICORE_API void Flush();
+	RHICORE_API void Flush(ERHITransientCycleOverlapMode OverlapMode);
 
 	void SetGpuVirtualAddress(uint64 InGpuVirtualAddress)
 	{
@@ -350,6 +350,7 @@ public:
 
 	bool IsFull() const { return UsedSize == Capacity; }
 	bool IsEmpty() const { return UsedSize == 0; }
+	bool HasReservedRanges() const { return !ReservedRanges.IsEmpty(); }
 
 private:
 	using FRangeHandle = uint16;
@@ -424,6 +425,20 @@ private:
 	};
 
 	RHICORE_API void Validate();
+
+	uint64 AlignOffset(uint64 Offset, uint32 Alignment) const
+	{
+		return Align(GpuVirtualAddress + Offset, Alignment) - GpuVirtualAddress;
+	}
+
+	/** Returns the first offset at or after Offset whose aligned allocation of Size bytes avoids the reserved ranges. */
+	uint64 SkipReservedRanges(uint64 Offset, uint64 Size, uint32 Alignment) const;
+
+	/** Memory that allocations overlapping previous cycles avoid; sorted and disjoint. */
+	TArray<TInterval<uint64>> ReservedRanges;
+
+	/** Memory of the current cycle's allocations overlapped by later cycles. */
+	TArray<TInterval<uint64>> NextReservedRanges;
 
 	uint64 GpuVirtualAddress = 0;
 	uint64 Capacity = 0;
@@ -526,7 +541,7 @@ public:
 		uint32 TextureAlignment,
 		FCreateTextureFunction CreateTextureFunction);
 
-	RHICORE_API void DeallocateMemory(FRHITransientTexture* Texture, const FRHITransientAllocationFences& Fences);
+	RHICORE_API void DeallocateMemory(FRHITransientTexture* Texture, const FRHITransientAllocationFences& Fences, uint64 CurrentAllocatorCycle);
 
 	RHICORE_API FRHITransientBuffer* CreateBuffer(
 		const FRHIBufferCreateInfo& CreateInfo,
@@ -537,9 +552,9 @@ public:
 		uint32 BufferAlignment,
 		FCreateBufferFunction CreateBufferFunction);
 
-	RHICORE_API void DeallocateMemory(FRHITransientBuffer* Buffer, const FRHITransientAllocationFences& Fences);
+	RHICORE_API void DeallocateMemory(FRHITransientBuffer* Buffer, const FRHITransientAllocationFences& Fences, uint64 CurrentAllocatorCycle);
 
-	RHICORE_API void Flush(uint64 CurrentAllocatorCycle, FRHITransientMemoryStats& OutMemoryStats, FRHITransientAllocationStats* OutAllocationStats);
+	RHICORE_API void Flush(uint64 CurrentAllocatorCycle, FRHITransientMemoryStats& OutMemoryStats, FRHITransientAllocationStats* OutAllocationStats, ERHITransientCycleOverlapMode OverlapMode);
 
 	const FInitializer& GetInitializer() const { return Initializer; }
 
@@ -552,6 +567,8 @@ public:
 	uint64 GetCommitSize() const { return CommitSize; }
 
 	bool IsEmpty() const { return Allocator.IsEmpty(); }
+
+	bool HasReservedRanges() const { return Allocator.HasReservedRanges(); }
 
 	bool IsFull() const { return Allocator.IsFull(); }
 
@@ -570,7 +587,7 @@ protected:
 
 private:
 	RHICORE_API void AllocateMemoryInternal(FRHITransientResource* Resource, const FRHITransientHeapAllocation& Allocation);
-	RHICORE_API void DeallocateMemoryInternal(FRHITransientResource* Resource, const FRHITransientAllocationFences& Fences);
+	RHICORE_API void DeallocateMemoryInternal(FRHITransientResource* Resource, const FRHITransientAllocationFences& Fences, uint64 CurrentAllocatorCycle);
 
 	FInitializer Initializer;
 	FRHITransientHeapAllocator Allocator;
@@ -696,8 +713,13 @@ public:
 	// Deallocates a buffer from its parent heap. Provide the current platform fence value used to update the heap.
 	RHICORE_API void DeallocateMemory(FRHITransientBuffer* Buffer, const FRHITransientAllocationFences& Fences) override;
 
+	bool CanOverlapPreviousCycles() const override
+	{
+		return bReservedMemoryCoversPreviousCycles;
+	}
+
 	// Called to flush any active allocations prior to rendering.
-	RHICORE_API void Flush(FRHICommandListImmediate& RHICmdList, FRHITransientAllocationStats* OutAllocationStats) override;
+	RHICORE_API void Flush(FRHICommandListImmediate& RHICmdList, FRHITransientAllocationStats* OutAllocationStats, ERHITransientCycleOverlapMode OverlapMode) override;
 
 	// Returns the array of heaps used by this allocator, including the required commit size for each.
 	inline TConstArrayView<FRHITransientHeap*> GetHeaps() const { return Heaps; }
@@ -752,6 +774,7 @@ private:
 	uint64 CurrentCycle = 0;
 	uint32 DeallocationCount = 0;
 	ERHITransientResourceCreateMode CreateMode = ERHITransientResourceCreateMode::Inline;
+	bool bReservedMemoryCoversPreviousCycles = false;
 
 	IF_RHICORE_TRANSIENT_ALLOCATOR_DEBUG(TSet<FRHITransientResource*> ActiveResources);
 };
@@ -1106,7 +1129,7 @@ public:
 	RHICORE_API FRHITransientBuffer* CreateBuffer(const FRHIBufferCreateInfo& CreateInfo, const TCHAR* DebugName, const FRHITransientAllocationFences& Fences) override;
 	RHICORE_API void DeallocateMemory(FRHITransientTexture* Texture, const FRHITransientAllocationFences& Fences) override;
 	RHICORE_API void DeallocateMemory(FRHITransientBuffer* Buffer, const FRHITransientAllocationFences& Fences) override;
-	RHICORE_API void Flush(FRHICommandListImmediate& RHICmdList, FRHITransientAllocationStats* OutAllocationStats) override;
+	RHICORE_API void Flush(FRHICommandListImmediate& RHICmdList, FRHITransientAllocationStats* OutAllocationStats, ERHITransientCycleOverlapMode OverlapMode) override;
 
 	uint32 GetPageSize() const { return PageSize; }
 

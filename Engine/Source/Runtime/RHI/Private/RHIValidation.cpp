@@ -3883,6 +3883,15 @@ void FValidationTransientResourceAllocator::SetCreateMode(ERHITransientResourceC
 	// Validation intentionally doesn't pass through the create mode. It's always inline.
 }
 
+namespace RHIValidation
+{
+	// Work that overlaps previous cycles acquires before this cycle's graphics work begins, so it initializes on its own pipeline.
+	static ERHIPipeline GetInitTransientPipeline(const FRHITransientAllocationFences& Fences)
+	{
+		return Fences.GetOverlapsPreviousCycles() ? Fences.GetPipelines() : ERHIPipeline::Graphics;
+	}
+}
+
 FRHITransientTexture* FValidationTransientResourceAllocator::CreateTexture(const FRHITextureCreateInfo& InCreateInfo, const TCHAR* InDebugName, const FRHITransientAllocationFences& Fences)
 {
 	check(FRHITextureCreateInfo::CheckValidity(InCreateInfo, InDebugName));
@@ -3913,7 +3922,7 @@ FRHITransientTexture* FValidationTransientResourceAllocator::CreateTexture(const
 
 		// @todo dev-pr debug names are global properties of resources. It seems wrong to require the graphics pipe here. Decouple this.
 		// @todo we should validate the resource was in the Discard state rather than forcing it
-		PendingPipelineOps[ERHIPipeline::Graphics].Emplace(RHIValidation::FOperation::InitTransient(Resource, InDebugName));
+		PendingPipelineOps[RHIValidation::GetInitTransientPipeline(Fences)].Emplace(RHIValidation::FOperation::InitTransient(Resource, InDebugName));
 	}
 
 	return TransientTexture;
@@ -3945,7 +3954,7 @@ FRHITransientBuffer* FValidationTransientResourceAllocator::CreateBuffer(const F
 	{
 		// @todo dev-pr debug names are global properties of resources. It seems wrong to require the graphics pipe here. Decouple this.
 		// @todo we should validate the resource was in the Discard state rather than forcing it
-		PendingPipelineOps[ERHIPipeline::Graphics].Emplace(RHIValidation::FOperation::InitTransient(RHIBuffer, InDebugName));
+		PendingPipelineOps[RHIValidation::GetInitTransientPipeline(Fences)].Emplace(RHIValidation::FOperation::InitTransient(RHIBuffer, InDebugName));
 	}
 
 	return TransientBuffer;
@@ -3971,7 +3980,7 @@ void FValidationTransientResourceAllocator::DeallocateMemory(FRHITransientBuffer
 	AllocatedResourceMap.Remove(InTransientBuffer->GetRHI());
 }
 
-void FValidationTransientResourceAllocator::Flush(FRHICommandListImmediate& RHICmdList, FRHITransientAllocationStats* OutHeapStats)
+void FValidationTransientResourceAllocator::Flush(FRHICommandListImmediate& RHICmdList, FRHITransientAllocationStats* OutHeapStats, ERHITransientCycleOverlapMode OverlapMode)
 {
 	// Insert pending ops into context trackers
 	for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
@@ -3987,7 +3996,7 @@ void FValidationTransientResourceAllocator::Flush(FRHICommandListImmediate& RHIC
 		}
 	}
 
-	RHIAllocator->Flush(RHICmdList, OutHeapStats);
+	RHIAllocator->Flush(RHICmdList, OutHeapStats, OverlapMode);
 }
 
 void FValidationTransientResourceAllocator::Release(FRHICommandListImmediate& RHICmdList)

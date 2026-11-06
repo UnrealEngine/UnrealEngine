@@ -22,7 +22,8 @@ public:
 	virtual FRHITransientBuffer* CreateBuffer(const FRHIBufferCreateInfo& InCreateInfo, const TCHAR* InDebugName, const FRHITransientAllocationFences& Fences) override final;
 	virtual void DeallocateMemory(FRHITransientTexture* InTexture, const FRHITransientAllocationFences& Fences) override final;
 	virtual void DeallocateMemory(FRHITransientBuffer* InBuffer, const FRHITransientAllocationFences& Fences) override final;
-	virtual void Flush(FRHICommandListImmediate&, FRHITransientAllocationStats*) override final;
+	virtual bool CanOverlapPreviousCycles() const override final { return RHIAllocator->CanOverlapPreviousCycles(); }
+	virtual void Flush(FRHICommandListImmediate&, FRHITransientAllocationStats*, ERHITransientCycleOverlapMode) override final;
 	virtual void Release(FRHICommandListImmediate&) override final;
 
 private:
