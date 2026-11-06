@@ -1062,8 +1062,9 @@ void FSceneRenderer::RenderLocalLightsForVolumetricFog(
 				PassParameters->VirtualShadowMapId = VirtualShadowMapId;
 
 				const FProjectedShadowInfo* ProjectedShadowInfo = GetShadowForInjectionIntoVolumetricFog(VisibleLightInfo);
-				// UE59 web: per-face shadows (no cube shadow) are sampled face by face instead of as a cube
-				const bool bHasCubeFaceShadows = SetupVolumetricFogCubeFaceShadowParameters(GraphBuilder, View, VisibleLightInfo, PassParameters->CubeFaceShadowParameters);
+				// UE59 web: per-face shadows (no cube shadow) are sampled face by face instead of as a cube; other platforms skip the setup
+				// and leave the parameters zero (their shaders never read them)
+				const bool bHasCubeFaceShadows = IsWebGPUShaderPlatform(View.GetShaderPlatform()) && SetupVolumetricFogCubeFaceShadowParameters(GraphBuilder, View, VisibleLightInfo, PassParameters->CubeFaceShadowParameters);
 				const bool bCubeFaceShadows = bIsShadowed && !bUseVSM && bHasCubeFaceShadows;
 				if (bCubeFaceShadows)
 				{
