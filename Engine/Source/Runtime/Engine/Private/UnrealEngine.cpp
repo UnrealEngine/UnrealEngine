@@ -15032,6 +15032,13 @@ void UEngine::SetClientTravelFromPendingGameNetDriver( UNetDriver *PendingGameNe
 	check(false);
 }
 
+// A platform without listening sockets (Wasm: a browser can connect out over WebSockets but cannot accept connections) sets
+// this to 0 in its engine ini, and UEngine::Browse drops ?listen so the map loads standalone (UE-411118)
+static TAutoConsoleVariable<bool> CVarSupportsListenServers(
+	TEXT("net.SupportsListenServers"),
+	true,
+	TEXT("If false, travel and open URLs drop the listen option with a warning and load the map standalone, instead of failing to listen and returning to the default map (platforms that cannot open a listening socket)."));
+
 EBrowseReturnVal::Type UEngine::Browse( FWorldContext& WorldContext, FURL URL, FString& Error )
 {
 	Error = TEXT("");
@@ -15070,6 +15077,28 @@ EBrowseReturnVal::Type UEngine::Browse( FWorldContext& WorldContext, FURL URL, F
 
 	// Crack the URL.
 	UE_LOGF(LogNet, Log, "Browse: %ls", *URL.ToString() );
+
+	// Drop ?listen before it is honored (the cheat check below, LoadMap's Listen) where the platform cannot host. A failed
+	// listen is a NetDriverListenFailure, and HandleNetworkFailure then travels to ?closed, back to the default map.
+	// Options match case-insensitively, as FURL::GetOption reads them (?listen and ?Listen both listen). Filtered here, not with
+	// FURL::RemoveOption: that also removes the key from the game's DefaultPlayer config section and flushes the ini.
+	auto DropListenIfUnsupported = [](FURL& InOutURL)
+	{
+		if (CVarSupportsListenServers.GetValueOnGameThread())
+		{
+			return;
+		}
+		const FString Before = InOutURL.ToString();
+		const int32 Removed = InOutURL.Op.RemoveAll([](const FString& Option)
+		{
+			return Option.Equals(TEXT("Listen"), ESearchCase::IgnoreCase) || Option.StartsWith(TEXT("Listen="), ESearchCase::IgnoreCase);
+		});
+		if (Removed > 0)
+		{
+			UE_LOGF(LogNet, Warning, "Listen servers are not supported on %s: ignoring ?listen in '%ls'; loading the map standalone", FPlatformProperties::IniPlatformName(), *Before);
+		}
+	};
+	DropListenIfUnsupported(URL);
 
 	// Handle it.
 	if( !URL.Valid )
@@ -15152,6 +15181,8 @@ EBrowseReturnVal::Type UEngine::Browse( FWorldContext& WorldContext, FURL URL, F
 	{
 		// Handle restarting.
 		URL = WorldContext.LastURL;
+		// the restored URL is filtered again (a LastURL from before the cvar was set can still carry ?listen)
+		DropListenIfUnsupported(URL);
 	}
 
 	// Handle normal URL's.
