@@ -233,17 +233,8 @@ void UMassSimulationSubsystem::RebuildTickPipeline()
 	UMassEntitySettings* Settings = GetMutableDefault<UMassEntitySettings>();
 	check(Settings);
 	TConstArrayView<FMassProcessingPhaseConfig> ProcessingPhasesConfig = Settings->GetProcessingPhasesConfig();
-	FString DependencyGraphFileName;
 
-#if WITH_EDITOR
-	const UWorld* World = GetWorld();
-	if (World != nullptr && !Settings->DumpDependencyGraphFileName.IsEmpty())
-	{
-		DependencyGraphFileName = FString::Printf(TEXT("%s_%s"), *Settings->DumpDependencyGraphFileName, *ToString(World->GetNetMode()));
-	}
-#endif // WITH_EDITOR
-
-	PhaseManager->Initialize(*this, ProcessingPhasesConfig, DependencyGraphFileName);
+	PhaseManager->Initialize(*this, ProcessingPhasesConfig);
 }
 
 void UMassSimulationSubsystem::StartSimulation(UWorld& InWorld)

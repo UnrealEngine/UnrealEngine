@@ -129,12 +129,8 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = Mass, config, AdvancedDisplay)
 	uint32 ChunkMemorySize = 128 * 1024;
 
-	/**
-	 * The name of the file to dump the processor dependency graph. T
-	 * The dot file will be put in the project log folder.
-	 * To generate a svg out of that file, simply run dot executable with following parameters: -Tsvg -O filename.dot
-	 */
-	UPROPERTY(EditDefaultsOnly, Category = Mass, Transient)
+	UE_DEPRECATED(6.0, "DumpDependencyGraphFileName is unused: nothing writes the processor dependency graph file.")
+	UPROPERTY(Transient)
 	FString DumpDependencyGraphFileName;
 
 	/** Lets users configure processing phases including the composite processor class to be used as a container for the phases' processors. */
