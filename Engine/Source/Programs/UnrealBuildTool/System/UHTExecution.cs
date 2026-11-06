@@ -688,10 +688,11 @@ namespace UnrealBuildTool
 				info.PublicDefines.AddRange(module.PublicDefinitions);
 
 				// Do not consider the presence of native verse files until VNI is fully disabled
-				bool hasUObjects = info.PublicUObjectClassesHeaders.Count > 0 || info.PrivateUObjectHeaders.Count > 0 || info.PublicUObjectHeaders.Count > 0 || info.InternalUObjectHeaders.Count > 0/* || Info.NativeVerseFiles.Count > 0*/;
-				if (hasUObjects || (module.HasVerse && !module.Rules.VerseEnableVNI))
+				bool hasUObjects = info.PublicUObjectClassesHeaders.Count > 0 || info.PrivateUObjectHeaders.Count > 0 || info.PublicUObjectHeaders.Count > 0 || info.InternalUObjectHeaders.Count > 0;
+				if (hasUObjects || info.VerseFiles.Count > 0)
 				{
 					module.HasUObjects = hasUObjects;
+					// We don't need to force module.HasVerse on since we only populate VerseFiles if HasVerse is set.
 
 					// If we've got this far and there are no source files then it's likely we're installed and ignoring
 					// engine files, so we don't need a .gen.cpp either
@@ -1092,8 +1093,8 @@ namespace UnrealBuildTool
 					return;
 				}
 
-				// Iterate over our UObjects headers and figure out if any of them have changed
-				List <FileItem> allUObjectHeaders =
+				// Iterate over our source files and figure out if any of them have changed
+				List <FileItem> allSourceFiles =
 				[
 					.. module.PublicUObjectClassesHeaders,
 					.. module.PublicUObjectHeaders,
@@ -1102,7 +1103,7 @@ namespace UnrealBuildTool
 					.. module.VerseFiles,
 				];
 
-				foreach (FileItem headerFile in allUObjectHeaders)
+				foreach (FileItem headerFile in allSourceFiles)
 				{
 					DateTime headerFileTimestampUtc = headerFile.LastWriteTimeUtc;
 
