@@ -195,6 +195,7 @@ namespace Metasound
 							InState.StartingEnvelopeValue = 0.0f;
 							InState.CurrentEnvelopeValue = InState.AttackSampleCount? 0.f : 1.f;
 							InState.CurrentSampleIndex = 0;
+							OutEnvPtr[i] = InState.EnvEase.PeekCurrentValue();
 							OutFinishedFrames.Add(i);
 						}
 						else
