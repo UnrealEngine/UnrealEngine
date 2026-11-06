@@ -5,7 +5,7 @@
 #include "Containers/StringFwd.h"
 #include "Containers/StringView.h"
 #include "Experimental/UnifiedError/UnifiedError.h"
-#include "Internationalization/Internationalization.h"
+#include "Internationalization/Text.h"
 #include "Logging/StructuredLog.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinarySerialization.h"
@@ -43,24 +43,6 @@ FCbWriter& operator<<(FCbWriter& Writer, const FErrorVector3& Value)
 	Writer.EndObject();
 	return Writer;
 }
-
-// Text formatting is culture dependent (e.g. sv-SE formats negative numbers with U+2212)
-struct FScopedEnglishCulture
-{
-	FScopedEnglishCulture()
-	{
-		FInternationalization& I18N = FInternationalization::Get();
-		I18N.BackupCultureState(OriginalCultureState);
-		I18N.SetCurrentCulture(TEXT("en"));
-	}
-
-	~FScopedEnglishCulture()
-	{
-		FInternationalization::Get().RestoreCultureState(OriginalCultureState);
-	}
-
-	FInternationalization::FCultureStateSnapshot OriginalCultureState;
-};
 
 }
 
@@ -498,16 +480,16 @@ TEST_CASE_NAMED(FUnifiedErrorTest_CbObject, "System::Core::Experimental::Unified
 TEST_CASE_NAMED(FUnifiedErrorTest_CreateErrorMessage, "System::Core::Experimental::UnifiedError::CreateErrorMessage", "[Core][SmokeFilter]")
 {
 	using UE::UnifiedError::FError;
-	UE::UnifiedErrorTest::FScopedEnglishCulture EnglishCulture;
 
+	// Numeric fields are formatted for the current culture, so expected messages containing negative or decimal numbers are built with FText.
 	FError Empty = UE::UnifiedErrorTest::Empty();
 	FText EmptyText = Empty.CreateErrorMessage(false);
 	CHECK(EmptyText.ToString() == TEXTVIEW("UE::UnifiedErrorTest::Empty: Empty error"));
 
 	FError WithInt = UE::UnifiedErrorTest::WithInt(-7);
 	FText WithIntText = WithInt.CreateErrorMessage(false);
-	CHECK(WithIntText.ToString() == TEXTVIEW("UE::UnifiedErrorTest::WithInt: Error with int -7"));
-	
+	CHECK(WithIntText.ToString() == FText::Format(INVTEXT("UE::UnifiedErrorTest::WithInt: Error with int {0}"), -7).ToString());
+
 	FError WithUint = UE::UnifiedErrorTest::WithUint(18);
 	FText WithUintText = WithUint.CreateErrorMessage(false);
 	CHECK(WithUintText.ToString() == TEXTVIEW("UE::UnifiedErrorTest::WithUint: Error with uint 18"));
@@ -518,7 +500,7 @@ TEST_CASE_NAMED(FUnifiedErrorTest_CreateErrorMessage, "System::Core::Experimenta
 
 	FError WithIntStringFloat = UE::UnifiedErrorTest::WithIntStringFloat(138, TEXT("abcdef"), 99.0f);
 	FText WithIntStringFloatText = WithIntStringFloat.CreateErrorMessage(false);
-	CHECK(WithIntStringFloatText.ToString() == TEXTVIEW("UE::UnifiedErrorTest::WithIntStringFloat: Error with int 138 and string abcdef and float 99"));
+	CHECK(WithIntStringFloatText.ToString() == FText::Format(INVTEXT("UE::UnifiedErrorTest::WithIntStringFloat: Error with int 138 and string abcdef and float {0}"), 99.0f).ToString());
 
 	FError WithArray = UE::UnifiedErrorTest::WithArray({1, 2, 3});
 	FText WithArrayText = WithArray.CreateErrorMessage(false);
@@ -532,7 +514,6 @@ TEST_CASE_NAMED(FUnifiedErrorTest_CreateErrorMessage, "System::Core::Experimenta
 TEST_CASE_NAMED(FUnifiedErrorTest_CreateErrorMessageWithContext, "System::Core::Experimental::UnifiedError::CreateErrorMessageWithContext", "[Core][SmokeFilter]")
 {
 	using UE::UnifiedError::FError;
-	UE::UnifiedErrorTest::FScopedEnglishCulture EnglishCulture;
 
 	// Without context — should not include pushed context details
 	{
@@ -540,8 +521,8 @@ TEST_CASE_NAMED(FUnifiedErrorTest_CreateErrorMessageWithContext, "System::Core::
 		Err.PushErrorContext(UE::UnifiedErrorTest::FStringContext{ .StringParam = TEXT("extra_info") });
 		FText WithoutContext = Err.CreateErrorMessage(false);
 		FText WithContext = Err.CreateErrorMessage(true);
-		CHECK(WithoutContext.ToString() == TEXTVIEW("UE::UnifiedErrorTest::WithInt: Error with int -7"));
-		CHECK(WithContext.ToString() == TEXTVIEW("UE::UnifiedErrorTest::WithInt: [Error with int -7, Unified error string context extra_info]"));
+		CHECK(WithoutContext.ToString() == FText::Format(INVTEXT("UE::UnifiedErrorTest::WithInt: Error with int {0}"), -7).ToString());
+		CHECK(WithContext.ToString() == FText::Format(INVTEXT("UE::UnifiedErrorTest::WithInt: [Error with int {0}, Unified error string context extra_info]"), -7).ToString());
 	}
 
 	// Empty error with context appended
