@@ -122,8 +122,13 @@ namespace UE::WidgetFinder::Private
 		{
 			/** Invalid marks an ignored widget, which owns no row. */
 			FWidgetId Id;
-			/** Last extracted, so ReconcileDetachedState spots a flip without a store read. */
+			/** Last extracted, so ReconcileSilentState spots a flip without a store read. */
 			bool bDetached = false;
+			/**
+			 * Last extracted. SetEnabled sends no invalidation (EnabledState uses EInvalidateWidgetReason::None),
+			 * so the paint hook and ReconcileSilentState compare against this.
+			 */
+			bool bEnabled = false;
 			/** Liveness witness: the map's raw-pointer keys dangle, and the allocator reuses addresses. */
 			TWeakPtr<const SWidget> Widget;
 		};
@@ -146,13 +151,12 @@ namespace UE::WidgetFinder::Private
 		bool PruneDead();
 
 		/**
-		 * Keep each row's stored `detached` state current. A widget leaving the visible tree (its dock tab
-		 * going inactive, a dismissed tooltip parked in a hidden window) fires no event for the departing
-		 * subtree, and a same-id reattach does not cascade, so neither direction self-corrects. This sweep
-		 * compares live reachability against the last-extracted value and re-enqueues whatever flipped.
+		 * Keep each row's stored `detached` and `enabled` state current. No event reports a widget leaving the
+		 * visible tree (an inactive dock tab, a tooltip parked in a hidden window), a same-id reattach, or
+		 * SetEnabled on a widget that does not paint, so this sweep re-enqueues whatever flipped since extraction.
 		 * Enqueue-only, since ProcessDirty owns the writes, so the result must not feed the flush broadcast.
 		 */
-		bool ReconcileDetachedState();
+		bool ReconcileSilentState();
 
 		/**
 		 * Delete store rows no longer tracked in LiveById, enforcing that every stored id is a LiveById key.
@@ -178,7 +182,7 @@ namespace UE::WidgetFinder::Private
 		 *
 		 * The single source of truth for tree position: `detached` is that root not being a visible window,
 		 * and WindowTitle is read off the same root, so one walk answers both and they cannot disagree.
-		 * ExtractRecord stores the state and ReconcileDetachedState detects flips from it, so a disagreement
+		 * ExtractRecord stores the state and ReconcileSilentState detects flips from it, so a disagreement
 		 * would re-enqueue every widget forever.
 		 */
 		static const SWidget* FindRoot(const SWidget& Widget, TMap<const SWidget*, const SWidget*>& Memo);
