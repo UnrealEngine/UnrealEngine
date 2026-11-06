@@ -13,8 +13,8 @@ works) except the browser harness, which needs Playwright.
 project and an engine with the web libraries: the installed (Launcher) build from this preview on, or a source build. A
 content-only (Blueprint-only) project is not supported for the web in this preview and needs one C++ class added: say so
 first, then add it with the user's OK. The tiers are mobile forward (`SP_WEBGPU_ES3_1`; phones and low-end GPUs) and
-mobile deferred (`SP_WEBGPU_ES3_1_DEFERRED`; desktop-class GPUs), both cooked by default;
-`bTargetMobileDeferredTier=False` cooks forward only. The desktop tier (`SP_WEBGPU_SM5`, Lumen) is experimental and not
+mobile deferred (`SP_WEBGPU_ES3_1_DEFERRED`; desktop-class GPUs). The forward tier is cooked by default;
+`bTargetMobileDeferredTier=True` cooks the deferred tier too. The desktop tier (`SP_WEBGPU_SM5`, Lumen) is experimental and not
 part of Preview 1: do not turn it on unless the user asks for it by name.
 
 **Rules.** Never upload or publish anything: the tools only plan, and a person publishes with their own credentials after
@@ -34,7 +34,8 @@ reading the plan. Never handle credentials. Run editor and commandlet steps head
    python Engine\Platforms\Wasm\Skills\web-deploy\scripts\new_template_project.py --template TP_ThirdPerson --out <dir>\<Name> --web-ready
    ```
 
-   The new project cooks both Preview 1 tiers (the default); `--forward-only` sets `bTargetMobileDeferredTier=False`.
+   The new project cooks the forward tier only (the default); `--mobile-deferred` sets `bTargetMobileDeferredTier=True`
+   and adds the deferred tier.
    `--desktop-tier` (the experimental desktop tier) only when the user asks for it.
    UE 5.9 Preview 1 builds web games from C++ projects only, with an engine built with the web libraries. A content-only
    (Blueprint-only) project, such as one from a Blueprint template (TP_ThirdPersonBP), needs one C++ class first (Tools > New
@@ -60,7 +61,7 @@ Project Settings > Platforms > Wasm, or `Config/DefaultEngine.ini`:
 [/Script/WasmTargetPlatform.WasmTargetSettings]
 PageTitle=My Game
 StartMode=Click            ; the click is the gesture browsers need for sound and pointer lock
-; both mobile tiers are cooked by default; bTargetMobileDeferredTier=False cooks mobile forward only
+; the forward tier is cooked by default; bTargetMobileDeferredTier=True cooks the mobile deferred tier too
 MobileDevices=Warn
 ```
 
