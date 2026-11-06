@@ -272,7 +272,7 @@ namespace UnrealBuildTool
 		{
 			if (AllowRadLinker)
 			{
-				return FileReference.Combine(Unreal.EngineDirectory, "Extras", "rad", "Binaries", "Win64", "radlink.exe");
+				return FileReference.Combine(Unreal.EngineDirectory, "Binaries", "Win64", "RadDebugger", architecture.ToString(), "radlink.exe");
 			}
 			else if (compiler == WindowsCompiler.Clang || compiler == WindowsCompiler.EpicClang || compiler == WindowsCompiler.ClangCustom)
 			{
@@ -332,6 +332,7 @@ namespace UnrealBuildTool
 		{
 			IEnumerable<DirectoryReference> toolPaths = [
 				 DirectoryReference.Combine(windowsSdkDir, "bin", windowsSdkVersion.ToString()),
+				 DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "Win64", "RadDebugger"),
 				 DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "Win64", "UnrealBuildAccelerator")
 			];
 

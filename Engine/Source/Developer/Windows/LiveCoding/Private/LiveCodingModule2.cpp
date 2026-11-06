@@ -1438,7 +1438,7 @@ bool FLiveCodingModule::CreateAgent()
 	// Unreal Windows targets use RAD Linker. Unlike link.exe, RAD Linker's PDB does not contain
 	// the synthetic "* Linker *" module from which Live++ normally recovers the linker path.
 	// Supply the same linker explicitly so both the main module and generated patches use it.
-	FString RadLinkerPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Extras/rad/Binaries/Win64/radlink.exe"));
+	FString RadLinkerPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Binaries/Win64/RadDebugger/x64/radlink.exe"));
 	FString RadLinkerWorkingDirectory = FPaths::ConvertRelativePathToFull(FPaths::RootDir());
 	FString RadLinkerCommandLine = BuildRadLinkerCommandLine(VfsEntries);
 	FTCHARToUTF8 RadLinkerCommandLineUtf8(*RadLinkerCommandLine);

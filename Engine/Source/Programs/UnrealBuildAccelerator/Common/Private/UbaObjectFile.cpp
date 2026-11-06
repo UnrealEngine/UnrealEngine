@@ -17,6 +17,33 @@ namespace uba
 {
 	namespace
 	{
+		struct RadObjHeaderForDiagnostics
+		{
+			u64 magic;
+			u32 version;
+			u32 headerSize;
+			u64 rawSize;
+			u32 segmentSize;
+			u32 segmentCount;
+			u64 directoryOffset;
+			u64 dataOffset;
+			u32 compressor;
+			u32 flags;
+			u64 reserved;
+		};
+
+		struct RadObjSegmentForDiagnostics
+		{
+			u64 fileOffset;
+			u32 storedSize;
+			u32 rawSize;
+			u32 flags;
+			u32 reserved;
+		};
+
+		static_assert(sizeof(RadObjHeaderForDiagnostics) == 64);
+		static_assert(sizeof(RadObjSegmentForDiagnostics) == 24);
+
 		template<typename Type>
 		Type ReadUnaligned(const u8* data)
 		{
@@ -101,28 +128,29 @@ namespace uba
 
 		void AppendRadObjDiagnostics(StringBufferBase& out, const u8* data, u64 dataSize)
 		{
-			if (dataSize < sizeof(RADCOBJ_Header))
+			if (dataSize < sizeof(RadObjHeaderForDiagnostics))
 			{
 				out.Appendf(TC("radObjContainerSize=%llu, truncatedHeader"), dataSize);
 				return;
 			}
 
-			RADCOBJ_Header header = ReadUnaligned<RADCOBJ_Header>(data);
-			const RADCOBJ_CompressorInfo& info = header.compressor;
-			out.Appendf(TC("radObjContainerSize=%llu version=%llu rawSize=%llu segmentSize=%u segments=%llu sdk=%u"),
-				dataSize, header.version, info.raw_size, info.segment_size, info.segment_count, info.sdk_type);
+			RadObjHeaderForDiagnostics header = ReadUnaligned<RadObjHeaderForDiagnostics>(data);
+			out.Appendf(TC("radObjContainerSize=%llu rawSize=%llu segmentSize=%u segments=%u flags=0x%08x compressor=%u dir=%llu data=%llu reserved=%llu"),
+				dataSize, header.rawSize, header.segmentSize, header.segmentCount, header.flags, header.compressor,
+				header.directoryOffset, header.dataOffset, header.reserved);
 
-			u32 segmentCount = u32(Min<u64>(info.segment_count, 3));
+			u32 segmentCount = Min<u32>(header.segmentCount, 3);
 			for (u32 segmentIndex = 0; segmentIndex != segmentCount; ++segmentIndex)
 			{
-				u64 segmentOffset = sizeof(header) + u64(segmentIndex) * sizeof(RADCOBJ_Segment);
-				if (segmentOffset + sizeof(RADCOBJ_Segment) > dataSize)
+				u64 segmentOffset = header.directoryOffset + u64(segmentIndex) * sizeof(RadObjSegmentForDiagnostics);
+				if (segmentOffset + sizeof(RadObjSegmentForDiagnostics) > dataSize)
 				{
 					out.Appendf(TC(" segment%u=<out-of-bounds>"), segmentIndex);
 					continue;
 				}
-				RADCOBJ_Segment segment = ReadUnaligned<RADCOBJ_Segment>(data + segmentOffset);
-				out.Appendf(TC(" segment%u={fileOffset=%u stored=%u}"), segmentIndex, segment.offset, segment.size);
+				RadObjSegmentForDiagnostics segment = ReadUnaligned<RadObjSegmentForDiagnostics>(data + segmentOffset);
+				out.Appendf(TC(" segment%u={fileOffset=%llu stored=%u raw=%u flags=0x%08x reserved=%u}"),
+					segmentIndex, segment.fileOffset, segment.storedSize, segment.rawSize, segment.flags, segment.reserved);
 			}
 		}
 	}

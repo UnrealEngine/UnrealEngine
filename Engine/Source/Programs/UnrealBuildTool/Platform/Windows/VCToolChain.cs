@@ -2513,7 +2513,6 @@ namespace UnrealBuildTool
 				if (Target.WindowsPlatform.bAllowRadObj)
 				{
 					compileAction.Arguments.Add("/radobj");
-					compileAction.Arguments.Add($"/D{RadObjVersionDefine}");
 				}
 
 				// Must be added after response file is created just to make sure it ends up on the command line and not in the response file
@@ -3336,16 +3335,16 @@ namespace UnrealBuildTool
 			// Rad linker should not be used for import libs
 			if (Target.WindowsPlatform.bAllowRadLinker && !buildImportLibraryOnly)
 			{
-				// Linker runs in a child process. Once the outputs are ready, the child wakes the parent
-				// and exits. The build system can continue while kernel reclaims child's memory.
-				// Linker inputs must stay immutable between actions!
-				arguments.Add("/RAD_FAST_EXIT");
-
 				// Saves space in type table in pdb
 				arguments.Add("/RAD_PDB_HASH_TYPE_NAMES:lenient");
 
 				// Make radlinkers aware of each other to not over saturate with threads
 				arguments.Add("/RAD_SHARED_THREAD_POOL");
+
+				if (Target.WindowsPlatform.bAllowRadObj)
+				{
+					arguments.Add("/RAD_COBJ_ONE_SHOT:NO"); // This often actually makes it take longer to shutdown because of kernel releasing mappings etc
+				}
 
 				// Speeds up linking. We don't want this enabled on shipping since it will affect security
 				if (!linkEnvironment.IsBuildingDLL && !linkEnvironment.IsBuildingLibrary && linkEnvironment.Configuration != CppConfiguration.Shipping)

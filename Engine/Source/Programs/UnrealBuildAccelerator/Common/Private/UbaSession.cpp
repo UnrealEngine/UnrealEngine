@@ -4680,7 +4680,7 @@ namespace uba
 
 		// Action-cache hits and replayed outputs can already contain the result of the
 		// extract-then-convert pipeline. Their exports were captured before conversion,
-		// and RADCOBJ is intentionally not a COFF file, so do not parse it again.
+		// and RLOBJ001 is intentionally not a COFF file, so do not parse it again.
 		if (IsRadObj(mem, fileSize))
 			return true;
 
