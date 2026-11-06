@@ -11,6 +11,7 @@ extern std::atomic<int32> GDrawsSkippedPending;
 #include "WebGPUQueries.h"
 #include "WebGPUDebugDump.h"
 #include "WebGPUDepthAspectCopy.h"
+#include "WebGPURenderBundles.h"
 #include "RHICommandList.h"
 #include "RHIStaticStates.h"
 #include "PipelineStateCache.h"
@@ -208,6 +209,7 @@ namespace UE::WebGPU
 		GPassEndPending = false;
 		if (S.Pass)
 		{
+			BundlePassEnding();   // the open segment is encoded before the pass ends
 			OnRenderPassEnded();   // occlusion
 			FSubmitStats::EndScope();   // The render pass's usage scope
 			FSubmitStats::EndIndirectPass();
@@ -336,6 +338,7 @@ namespace
 	struct FBoundState
 	{
 		WGPUBindGroup Groups[2] = {};
+		bool bGroupCacheable[2] = { true, true };   // the group outlives the submission (render bundles, WebGPURenderBundles.h)
 		TArray<uint32, TInlineAllocator<8>> Offsets[2];
 		struct FVertex { WGPUBuffer Buffer = nullptr; uint64 Offset = 0; } Vertex[MaxStreams + 1];
 		WGPUBuffer Index = nullptr;
@@ -345,6 +348,30 @@ namespace
 		void Reset() { *this = FBoundState(); }
 	};
 	FBoundState GBound;
+}
+
+void UE::WebGPU::ResetPassBindingState()
+{
+	GBound.Reset();
+	Exec().BoundPipeline = nullptr;
+}
+
+void UE::WebGPU::GetPassBindingState(FPassBindingState& Out)
+{
+	Out.Pipeline = Exec().BoundPipeline;
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		Out.Groups[Index] = GBound.Groups[Index];
+		Out.bGroupCacheable[Index] = GBound.bGroupCacheable[Index];
+		Out.Offsets[Index] = GBound.Offsets[Index];
+	}
+	for (int32 Slot = 0; Slot < MaxStreams + 1; ++Slot)
+	{
+		Out.Vertex[Slot] = { GBound.Vertex[Slot].Buffer, GBound.Vertex[Slot].Offset };
+	}
+	Out.Index = GBound.Index;
+	Out.IndexFormat = GBound.IndexFormat;
+	Out.IndexOffset = GBound.IndexOffset;
 }
 
 namespace
@@ -411,17 +438,18 @@ void UE::WebGPU::ForgetBoundHandle(const void* Handle)
 namespace
 {
 
-	void SetRenderBindGroup(uint32 GroupIndex, WGPUBindGroup BindGroup, const TArray<uint32, TInlineAllocator<8>>& Offsets)
+	/** bCacheable: the group comes from the bind-group cache and outlives the submission (a render bundle may keep it) */
+	void SetRenderBindGroup(uint32 GroupIndex, WGPUBindGroup BindGroup, const TArray<uint32, TInlineAllocator<8>>& Offsets, bool bCacheable)
 	{
-		FExecState& S = Exec();
 		if (SubmitLevers().bStateFilter && GBound.Groups[GroupIndex] == BindGroup && GBound.Offsets[GroupIndex] == Offsets)
 		{
 			FSubmitStats::Add(EStat::BindGroupSetsSkipped);
 			return;
 		}
-		wgpuRenderPassEncoderSetBindGroup(S.Pass, GroupIndex, BindGroup, Offsets.Num(), Offsets.GetData());
+		PassSetBindGroup(GroupIndex, BindGroup, Offsets.Num(), Offsets.GetData(), bCacheable);
 		FSubmitStats::Add(EStat::BindGroupSets);
 		GBound.Groups[GroupIndex] = BindGroup;
+		GBound.bGroupCacheable[GroupIndex] = bCacheable;
 		GBound.Offsets[GroupIndex] = Offsets;
 	}
 
@@ -442,20 +470,18 @@ namespace
 	void SetVertexBuffer(int32 Slot, WGPUBuffer Buffer, uint64 Offset, uint64 Size)
 	{
 		FSubmitStats::NoteResource(Buffer);
-		FExecState& S = Exec();
 		if (SubmitLevers().bStateFilter && Size == WGPU_WHOLE_SIZE && GBound.Vertex[Slot].Buffer == Buffer && GBound.Vertex[Slot].Offset == Offset)
 		{
 			FSubmitStats::Add(EStat::VertexBufferSetsSkipped);
 			return;
 		}
-		wgpuRenderPassEncoderSetVertexBuffer(S.Pass, Slot, Buffer, Offset, Size);
+		PassSetVertexBuffer(Slot, Buffer, Offset, Size);
 		FSubmitStats::Add(EStat::VertexBufferSets);
 		GBound.Vertex[Slot] = { Size == WGPU_WHOLE_SIZE ? Buffer : nullptr, Offset };
 	}
 
 	void SetIndexBuffer(FWebGPUBuffer* Buffer)
 	{
-		FExecState& S = Exec();
 		const WGPUIndexFormat Format = Buffer->GetStride() == 2 ? WGPUIndexFormat_Uint16 : WGPUIndexFormat_Uint32;
 		FSubmitStats::NoteResource(Buffer->Buffer);
 		if (SubmitLevers().bStateFilter && GBound.Index == Buffer->Buffer && GBound.IndexFormat == Format && GBound.IndexOffset == Buffer->ArenaOffset)
@@ -463,7 +489,7 @@ namespace
 			FSubmitStats::Add(EStat::IndexBufferSetsSkipped);
 			return;
 		}
-		wgpuRenderPassEncoderSetIndexBuffer(S.Pass, Buffer->Buffer, Format, Buffer->ArenaOffset, WGPU_WHOLE_SIZE);
+		PassSetIndexBuffer(Buffer->Buffer, Format, Buffer->ArenaOffset, WGPU_WHOLE_SIZE);
 		FSubmitStats::Add(EStat::IndexBufferSets);
 		GBound.Index = Buffer->Buffer;
 		GBound.IndexFormat = Format;
@@ -509,6 +535,7 @@ namespace
 			bLogged |= !S.Pass;
 			return false;
 		}
+		BundleDrawBegin();   // render bundles: the draw's stencil reference and blend constant
 		++GSegmentDraws;
 		const FGraphicsPipelineStateInitializer& Init = S.GraphicsInit;
 		FWebGPUShaderData* VS = WebGPUGetShaderData(Init.BoundShaderState.VertexShaderRHI);
@@ -637,10 +664,13 @@ namespace
 
 		if (S.BoundPipeline != Cached->Render)
 		{
-			wgpuRenderPassEncoderSetPipeline(S.Pass, Cached->Render);
-			wgpuRenderPassEncoderSetStencilReference(S.Pass, S.StencilRef);
-			const WGPUColor Constant = { S.BlendFactor.R, S.BlendFactor.G, S.BlendFactor.B, S.BlendFactor.A };
-			wgpuRenderPassEncoderSetBlendConstant(S.Pass, &Constant);
+			PassSetPipeline(Cached->Render);
+			if (!BundlePassRecording())   // a recording pass applies them in BundleDrawBegin, only when they change
+			{
+				wgpuRenderPassEncoderSetStencilReference(S.Pass, S.StencilRef);
+				const WGPUColor Constant = { S.BlendFactor.R, S.BlendFactor.G, S.BlendFactor.B, S.BlendFactor.A };
+				wgpuRenderPassEncoderSetBlendConstant(S.Pass, &Constant);
+			}
 			S.BoundPipeline = Cached->Render;
 			FSubmitStats::Add(EStat::PipelineSets);
 		}
@@ -655,7 +685,7 @@ namespace
 				BindGroup = MakeBindGroup(Groups[GroupIndex]);
 				RecordStageMemo(GroupIndex == 0 ? VS : PS, GroupIndex, Groups[GroupIndex], BindGroup);
 			}
-			SetRenderBindGroup(GroupIndex, BindGroup, Offsets);
+			SetRenderBindGroup(GroupIndex, BindGroup, Offsets, SubmitLevers().bBindGroupCache && !Groups[GroupIndex].bNoCache);
 		}
 
 		int32 LastStream = -1;
@@ -772,6 +802,7 @@ namespace
 		{
 			return;
 		}
+		BundleBreak();   // pass-level state: the open segment is encoded first
 		if (S.bViewportSet)
 		{
 			const float X = FMath::Clamp(S.Viewport[0], 0.0f, float(S.PassWidth));
@@ -963,6 +994,10 @@ namespace
 		GBound.Reset();
 		FSubmitStats::Add(EStat::Passes);
 		S.BoundPipeline = nullptr;
+		// Render bundles record this pass's draws when its attachments are those the pipelines are made for (a volume pass
+		// draws per slice into passes of its own and stays direct)
+		BundlePassBegan(RenderBundlesEnabled() && !GVolumePass.bActive && !GVolumePass.bLayersOnDemand && S.ColorFormats.Num() == Lazy.Colors.Num()
+			&& Lazy.bDepth == (S.DepthFormat != WGPUTextureFormat_Undefined), Lazy.bDepth && Lazy.Depth.depthReadOnly, Lazy.bDepth && Lazy.Depth.stencilReadOnly, Lazy.Name);
 		// Set once this pass is open; EndOpenPass, which ended the previous pass and the pending clears' passes
 		// above, cleared it. The first draw's bind groups are built after this (PrepareDraw)
 		if (S.PassDepthWritten != Lazy.DepthWritten || S.PassStencilWritten != Lazy.StencilWritten) { BumpBindings(); }   // R-2
@@ -1287,6 +1322,7 @@ void FWebGPUCommandContext::SubmitPending()
 		RecordBufferDumps(S.Encoder);
 		WGPUCommandBuffer Commands = wgpuCommandEncoderFinish(S.Encoder, nullptr);
 		wgpuQueueSubmit(GWebGPU.Queue, 1, &Commands);
+		BundlesAfterSubmit();   // render bundles dropped before this submit
 		++GSubmitSerial;
 		FSubmitStats::OnSubmitted();
 		OnTimestampsSubmitted();
@@ -1542,6 +1578,7 @@ void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo,
 			if (S.PassDepthWritten != DepthWritten || S.PassStencilWritten != StencilWritten) { BumpBindings(); }   // R-2
 			S.PassDepthWritten = DepthWritten;
 			S.PassStencilWritten = StencilWritten;
+			BundleBreak();
 			wgpuRenderPassEncoderSetViewport(S.Pass, 0, 0, float(S.PassWidth), float(S.PassHeight), 0.0f, 1.0f);
 			wgpuRenderPassEncoderSetScissorRect(S.Pass, 0, 0, S.PassWidth, S.PassHeight);
 			return;
@@ -1619,6 +1656,7 @@ void FWebGPUCommandContext::RHIEndRenderPass()
 	ReleaseDeferred();
 	GWebGPUExecutor.Enqueue([]()
 	{
+		BundleBreak();   // segments end with the engine's pass, also when the next pass continues this one
 		GVolumePass.bActive = false;
 		GVolumePass.bLayersOnDemand = false;
 		GResumePass.bInRhiPass = false;
@@ -1683,7 +1721,7 @@ void FWebGPUCommandContext::RHISetGraphicsPipelineState(FRHIGraphicsPipelineStat
 		S.GraphicsInit = Init;
 		S.bHasGraphicsInit = true;
 		S.StencilRef = StencilRef;
-		if (S.Pass)
+		if (S.Pass && !BundlePassRecording())   // a recording pass applies it at the next draw
 		{
 			wgpuRenderPassEncoderSetStencilReference(S.Pass, StencilRef);
 		}
@@ -1958,7 +1996,7 @@ void FWebGPUCommandContext::RHISetStencilRef(uint32 StencilRef)
 	{
 		FExecState& S = Exec();
 		S.StencilRef = StencilRef;
-		if (S.Pass) { wgpuRenderPassEncoderSetStencilReference(S.Pass, StencilRef); }
+		if (S.Pass && !BundlePassRecording()) { wgpuRenderPassEncoderSetStencilReference(S.Pass, StencilRef); }   // recording: at the next draw
 	});
 }
 
@@ -1968,7 +2006,7 @@ void FWebGPUCommandContext::RHISetBlendFactor(const FLinearColor& BlendFactor)
 	{
 		FExecState& S = Exec();
 		S.BlendFactor = BlendFactor;
-		if (S.Pass)
+		if (S.Pass && !BundlePassRecording())   // recording: at the next draw
 		{
 			const WGPUColor Constant = { BlendFactor.R, BlendFactor.G, BlendFactor.B, BlendFactor.A };
 			wgpuRenderPassEncoderSetBlendConstant(S.Pass, &Constant);
@@ -1991,7 +2029,7 @@ void FWebGPUCommandContext::RHIDrawPrimitive(uint32 BaseVertexIndex, uint32 NumP
 		else if (PrepareDraw())
 		{
 			FSubmitStats::Add(EStat::Draws);
-			wgpuRenderPassEncoderDraw(S.Pass, VertexCount(S.GraphicsInit.PrimitiveType, NumPrimitives), FMath::Max(NumInstances, 1u), BaseVertexIndex, 0);
+			PassDraw(VertexCount(S.GraphicsInit.PrimitiveType, NumPrimitives), FMath::Max(NumInstances, 1u), BaseVertexIndex, 0);
 		}
 	});
 }
@@ -2003,6 +2041,7 @@ void FWebGPUCommandContext::RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBuffer,
 	{
 		Pending.Apply();   // folded state
 		FScopedStatMicros Timed(EStat::DrawMicros);
+		FBundleDirectScope Direct;   // indirect draws stay outside render bundles
 		FExecState& S = Exec();
 		if (PrepareDraw(true))
 		{
@@ -2033,7 +2072,7 @@ void FWebGPUCommandContext::RHIDrawIndexedPrimitive(FRHIBuffer* IndexBuffer, int
 			{
 				UE_LOGF(LogWebGPU, Display, "TRACE   drawindexed first instance %u instances %u base vertex %d start index %u primitives %u", FirstInstance, NumInstances, BaseVertexIndex, StartIndex, NumPrimitives);
 			}
-			wgpuRenderPassEncoderDrawIndexed(S.Pass, VertexCount(S.GraphicsInit.PrimitiveType, NumPrimitives), FMath::Max(NumInstances, 1u), StartIndex, BaseVertexIndex, FirstInstance);
+			PassDrawIndexed(VertexCount(S.GraphicsInit.PrimitiveType, NumPrimitives), FMath::Max(NumInstances, 1u), StartIndex, BaseVertexIndex, FirstInstance);
 		}
 		DeferRelease(Index);
 	});
@@ -2046,6 +2085,7 @@ void FWebGPUCommandContext::RHIDrawIndexedPrimitiveIndirect(FRHIBuffer* IndexBuf
 	{
 		Pending.Apply();   // folded state
 		FScopedStatMicros Timed(EStat::DrawMicros);
+		FBundleDirectScope Direct;   // indirect draws stay outside render bundles
 		FExecState& S = Exec();
 		FWebGPUBuffer* ArgsBuffer = static_cast<FWebGPUBuffer*>(Args.GetReference());
 		if (Tracing())
