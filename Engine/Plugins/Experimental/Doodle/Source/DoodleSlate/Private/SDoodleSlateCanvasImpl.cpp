@@ -415,6 +415,7 @@ void SSlateCanvasImpl::Construct(const FArguments& InArgs)
 	ViewBoxAttribute     = InArgs._ViewBox;
 	ViewRect             = InArgs._ViewRect;
 	SelectionColor       = InArgs._SelectionColor;
+	bCacheScene          = InArgs._CacheScene;
 
 	ResetDrawOrder();
 
@@ -1056,6 +1057,7 @@ FSlateSceneDrawParams SSlateCanvasImpl::MakeDrawParams(const FGeometry& InGeomet
 	DrawParams.SelectionOutlineColor = SelectionColor.Get(FStyleColors::Select.GetSpecifiedColor());
 	DrawParams.SelectionOutlineThickness = 1;
 	DrawParams.bDrawSelectionOutline = !bCinematicMode;
+	DrawParams.bCacheScene = bCacheScene;
 	return DrawParams;
 }
 

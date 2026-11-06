@@ -94,7 +94,7 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 	const bool bSoftEraseMask = EraseMask.IsValid() && EraseMask->IsSoft_RenderThread();
 
 	// Wireframe lines don't write alpha, so they can't be composited from the cache
-	const bool bUseSceneCache = Private::bSlateCacheScene && !bDebugWireframe && !bSoftEraseMask;
+	const bool bUseSceneCache = Private::bSlateCacheScene && DrawParams.bCacheScene && !bDebugWireframe && !bSoftEraseMask;
 
 	FRDGTexture* SceneTexture = InInputs.OutputTexture;
 	bool bDrawScene = true;

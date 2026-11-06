@@ -207,6 +207,9 @@ private:
 	/** Color of the selection outline */
 	TAttribute<FLinearColor> SelectionColor;
 
+	/** True if the canvas keeps a cached copy of its drawings between paints */
+	bool bCacheScene = true;
+
 	/** The latest tool that was set */
 	FSlateTool CurrentTool;
 
