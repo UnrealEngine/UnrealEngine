@@ -59,8 +59,26 @@ window.__harness.ueArgs = ['-UERunTimeOrigin=' + performance.timeOrigin.toFixed(
 // ?ue-session=1 (UAT's BuildCookRun -run, which the editor's Launch On runs): one request held open to the engine's web server
 // for the page's lifetime; the server stops a few seconds after the last one closes (serve.py --exit-after-session), so the
 // run ends with the tab. An EventSource needs no page timers, which browsers throttle in background tabs.
+// The stream's first event names the server. Once the stream drops, the page reconnects naming that server
+// (__ue/session?server=<id>), so a tab left open after its run ended is refused by the next run's server on the same port
+// (204 ends an EventSource for good) instead of keeping that run alive after its own page closed.
 if (query.get('ue-session') === '1' && window.EventSource) {
-  try { window.__harness.session = new EventSource('__ue/session'); } catch (e) {}
+  let serverId = '';
+  const open = (url) => {
+    let source;
+    try { source = new EventSource(url); } catch (e) { return; }
+    window.__harness.session = source;
+    source.addEventListener('ue-server', (event) => { if (!serverId) serverId = String(event.data || ''); });
+    // The first stream reconnects without the id; once the server named itself, swap it for one that names it and let
+    // that one reconnect on its own. A server that never names itself keeps the plain reconnect
+    source.onerror = () => {
+      if (serverId && source.readyState !== EventSource.CLOSED && !source.url.includes('?server=')) {
+        source.close();
+        open('__ue/session?server=' + encodeURIComponent(serverId));
+      }
+    };
+  };
+  open('__ue/session');
 }
 // The page's console lines go to the same server too (POST __ue/log, in order: every 250 ms, and at once on the game's end
 // marker), which prints them as the run's client output (serve.py --game-run): UAT reads its -unattended test-exit line there,
