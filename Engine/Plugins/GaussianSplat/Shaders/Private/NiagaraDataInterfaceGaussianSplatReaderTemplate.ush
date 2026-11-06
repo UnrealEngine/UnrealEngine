@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "/Plugin/GaussianSplat/Shared/GaussianSplatShared.h"
+#include "/Plugin/GaussianSplat/Private/GaussianSplatCommon.ush"
 
 #define GaussianViewData PrimaryView
 #include "/Plugin/GaussianSplat/Public/SphericalGaussianCommon.ush"
@@ -16,9 +17,9 @@ int					{ParameterName}_SHCoordinateSpace;
 uint				{ParameterName}_SplatFormat;
 uint				{ParameterName}_SplatDataStride;
 ByteAddressBuffer	{ParameterName}_SplatData;
+StructuredBuffer<FGaussianSplatCluster>	{ParameterName}_ClusterBuffer;
+uint				{ParameterName}_SplatsPerCluster;
 
-float3				{ParameterName}_PositionScale;
-float3				{ParameterName}_PositionBias;
 float3				{ParameterName}_ScaleScale;
 float3				{ParameterName}_ScaleBias;
 float4				{ParameterName}_ColorScale;
@@ -39,6 +40,14 @@ void GetBounds_{ParameterName}(out float3 BoundsMin, out float3 BoundsMax)
 
 void GetBaseData_{ParameterName}(in int Index, out float3 OutPosition, out float4 OutRotation, out float3 OutScale, out float OutOpacity)
 {
+	if ({ParameterName}_NumSplats == 0)
+	{
+		OutPosition = 0.0f;
+		OutRotation = float4(0, 0, 0, 1);
+		OutScale = 0.0f;
+		OutOpacity = 0.0f;
+		return;
+	}
 	Index = clamp(Index, 0, {ParameterName}_IndexClamp);
 
 	const uint ReadOffset = Index * {ParameterName}_SplatDataStride;
@@ -53,7 +62,10 @@ void GetBaseData_{ParameterName}(in int Index, out float3 OutPosition, out float
 	{
 		const uint4 QuantizedData = {ParameterName}_SplatData.Load4(ReadOffset);
 		const uint  QuantizedColor = {ParameterName}_SplatData.Load(ReadOffset + FGaussianSplatShared::EQuantized_ColorOpacityOffset);
-		OutPosition	= FGaussianSplatShared::Unpack_21_21_21(QuantizedData.xy, {ParameterName}_PositionScale, {ParameterName}_PositionBias);
+		const uint ClusterIndex = uint(Index) / {ParameterName}_SplatsPerCluster;
+		const FGaussianSplatCluster Cluster = {ParameterName}_ClusterBuffer[ClusterIndex];
+		const float3 PositionScale = FGaussianSplatShared::GetQuantizedPositionScale(Cluster.BoundsMin, Cluster.BoundsMax);
+		OutPosition	= FGaussianSplatShared::Unpack_21_21_21(QuantizedData.xy, PositionScale, Cluster.BoundsMin);
 		OutScale	= FGaussianSplatShared::Unpack_11_11_10_Exp(QuantizedData.z, {ParameterName}_ScaleScale, {ParameterName}_ScaleBias);
 		OutRotation	= FGaussianSplatShared::UnpackQuat(QuantizedData.w);
 		OutOpacity	= FGaussianSplatShared::Unpack_8_8_8_8(QuantizedColor, {ParameterName}_ColorScale, {ParameterName}_ColorBias).w;
@@ -70,7 +82,7 @@ void GetSHCoefficient_{ParameterName}(in int Index, in int Coefficient, out floa
 	Index = clamp(Index, 0, {ParameterName}_IndexClamp);
 	const int SHDimension = ({ParameterName}_SHDegree + 1) * ({ParameterName}_SHDegree + 1);
 	OutCoefficient = 0.0f;
-	if (Coefficient < 0 || Coefficient >= SHDimension)
+	if ({ParameterName}_NumSplats == 0 || Coefficient < 0 || Coefficient >= SHDimension)
 	{
 		return;
 	}
@@ -94,6 +106,11 @@ void GetSHCoefficient_{ParameterName}(in int Index, in int Coefficient, out floa
 // Linear color with sRGB is currently expected
 void CalculateColor_{ParameterName}(in int Index, in float3 Direction, out float3 OutColor)
 {
+	if ({ParameterName}_NumSplats == 0)
+	{
+		OutColor = 0.0f;
+		return;
+	}
 	Index = clamp(Index, 0, {ParameterName}_IndexClamp);
 	if ({ParameterName}_SHCoordinateSpace == COORDINATE_SPACE_RH_RUB)
 	{

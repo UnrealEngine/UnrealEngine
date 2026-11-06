@@ -37,6 +37,7 @@ struct FGaussianSplatFormat
 		uint32 ClusterCount = 0;
 		uint32 SplatOffset = 0;
 		uint32 SplatCount = 0;
+		uint32 SplatsPerCluster = 0;
 	};
 	bool BuildLevelTable(TArray<FLevelData>& LevelTable) const;
 

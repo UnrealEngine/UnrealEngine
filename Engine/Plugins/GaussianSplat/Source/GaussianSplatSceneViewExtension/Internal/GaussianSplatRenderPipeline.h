@@ -30,12 +30,9 @@ public:
 	uint32 GpuDataStride = 0;
 	uint32 BufferFormat = 0;
 
-	// Cluster table, null with a count of zero when the asset was built without clustering
 	TRefCountPtr<FRDGPooledBuffer> ClusterBuffer; // set on render thread in RegisterComponent
 	uint32 NumClusters = 0;
 
-	FVector3f PositionScale = FVector3f::One();
-	FVector3f PositionBias  = FVector3f::Zero();
 	FVector3f ScaleScale	= FVector3f::One();
 	FVector3f ScaleBias		= FVector3f::Zero();
 	FVector3f SHScale		= FVector3f::One();

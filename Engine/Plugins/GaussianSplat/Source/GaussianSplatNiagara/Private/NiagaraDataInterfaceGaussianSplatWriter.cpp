@@ -3,6 +3,7 @@
 #include "NiagaraDataInterfaceGaussianSplatWriter.h"
 
 #include "GaussianSplat.h"
+#include "GaussianSplatCluster.h"
 #include "GaussianSplatCommon.h"
 #include "GaussianSplatDefinitions.h"
 #include "GaussianSplatRenderPipeline.h"
@@ -13,6 +14,7 @@
 #include "NiagaraCompileHashVisitor.h"
 #include "NiagaraComponent.h"
 #include "NiagaraDataInterfaceGaussianSplatReader.h"
+#include "NiagaraGaussianSplatBuildSplats.h"
 #include "NiagaraDataInterfaceUtilities.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraEmitterInstance.h"
@@ -28,16 +30,14 @@
 #include "Engine/World.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceGaussianSplatWriter)
 
 #define LOCTEXT_NAMESPACE "NiagaraDataInterfaceGaussianSplatWriter"
 
 DEFINE_LOG_CATEGORY_STATIC(LogNiagaraGaussianSplatWriter, Log, All);
-
-// Unwritten splats are all zero in both formats: a float scale of zero, or the quantized scale floor a zero code decodes to, is
-// rejected by the shading pass only while the covariance dilation keeps the projected radius under its sqrt(0.1) floor.
-static_assert(GAUSSIAN_SPLAT_COVARIANCE_DILATION < 0.31622776f, "Zero scale splats are no longer rejected by the shading pass; the Gaussian Splat Writer can no longer clear its splats to zero.");
+DECLARE_GPU_STAT(NiagaraSplatWriterBuildClusters);
 
 namespace NDIGaussianSplatWriterLocal
 {
@@ -48,9 +48,7 @@ namespace NDIGaussianSplatWriterLocal
 		SHADER_PARAMETER(uint32,								SHDimension)
 
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer,	SplatData)
-
-		SHADER_PARAMETER(FVector3f,								PositionScale)
-		SHADER_PARAMETER(FVector3f,								PositionBias)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, PositionData)
 		SHADER_PARAMETER(FVector3f,								ScaleScale)
 		SHADER_PARAMETER(FVector3f,								ScaleBias)
 		SHADER_PARAMETER(FVector4f,								ColorScale)
@@ -100,8 +98,6 @@ namespace NDIGaussianSplatWriterLocal
 		uint32 SHDimension = 1;
 		uint32 Stride = FGaussianSplatShared::EFloat_Stride;
 
-		FVector3f PositionScale = FVector3f::One();
-		FVector3f PositionBias = FVector3f::Zero();
 		FVector3f ScaleScale = FVector3f::One();
 		FVector3f ScaleBias = FVector3f::Zero();
 		FVector4f ColorScale = FVector4f::One();
@@ -125,11 +121,8 @@ namespace NDIGaussianSplatWriterLocal
 			Stride = uint32(FGaussianSplatRenderResource::GetSplatStrideForFormat(int32(SHDimension), bQuantized));
 		}
 
-		void SetQuantizationRanges(const FVector3f& BoundsMin, const FVector3f& BoundsMax, float MaxScale, float MaxSHCoefficient)
+		void SetQuantizationRanges(float MaxScale, float MaxSHCoefficient)
 		{
-			PositionBias = BoundsMin;
-			PositionScale = (BoundsMax - BoundsMin).ComponentMax(FVector3f::ZeroVector) / float((1 << 21) - 1);
-
 			const float LogMin = FMath::Loge(FGaussianSplatShared::EQuantized_MinLinearScale);
 			const float LogMax = FMath::Max(FMath::Loge(FMath::Max(MaxScale, FGaussianSplatShared::EQuantized_MinLinearScale)), LogMin);
 			ScaleBias = FVector3f(LogMin);
@@ -144,6 +137,14 @@ namespace NDIGaussianSplatWriterLocal
 		}
 
 		uint64 GetSplatBufferBytes() const { return uint64(FMath::Max(NumSplats, 1)) * uint64(Stride); }
+
+		uint32 GetNumClusters() const
+		{
+			return FMath::DivideAndRoundUp(uint32(FMath::Max(NumSplats, 0)), NiagaraGaussianSplat::SplatsPerCluster);
+		}
+
+		uint64 GetClusterBufferBytes() const { return uint64(FMath::Max(GetNumClusters(), 1u)) * sizeof(FGaussianSplatCluster); }
+		uint64 GetPositionBufferBytes() const { return uint64(Format != 0u ? FMath::Max(NumSplats, 1) : 1) * sizeof(FVector3f); }
 	};
 
 	struct FInstanceData_GameThread
@@ -169,7 +170,10 @@ namespace NDIGaussianSplatWriterLocal
 		TSharedPtr<FRegistration> Registration;
 
 		TRefCountPtr<FRDGPooledBuffer> SplatBuffer;
+		TRefCountPtr<FRDGPooledBuffer> PositionBuffer;
+		TRefCountPtr<FRDGPooledBuffer> ClusterBuffer;
 		bool bNeedsClear = true;
+		bool bClustersDirty = true;
 
 		FMatrix44f LocalToWorld = FMatrix44f::Identity;
 		FBox3f LocalBounds = FBox3f(ForceInit);
@@ -192,29 +196,67 @@ namespace NDIGaussianSplatWriterLocal
 			}
 		}
 
-		static FRDGBufferRef RegisterSplatBuffer(FRDGBuilder& GraphBuilder, FInstanceData_RenderThread& InstanceData, bool bAllowClear)
+		static void RegisterBuffers(FRDGBuilder& GraphBuilder, FInstanceData_RenderThread& InstanceData, bool bAllowClear)
 		{
 			if (!InstanceData.SplatBuffer.IsValid())
 			{
-				InstanceData.SplatBuffer = AllocatePooledBuffer(FRDGBufferDesc::CreateByteAddressDesc(uint32(InstanceData.Config.GetSplatBufferBytes())), TEXT("NiagaraGaussianSplatWriter.Splats"));
+				const FInstanceConfig& Config = InstanceData.Config;
+				InstanceData.SplatBuffer = AllocatePooledBuffer(
+					FRDGBufferDesc::CreateByteAddressDesc(uint32(Config.GetSplatBufferBytes())), TEXT("NiagaraGaussianSplatWriter.Splats")
+				);
+				InstanceData.PositionBuffer = AllocatePooledBuffer(
+					FRDGBufferDesc::CreateByteAddressDesc(uint32(Config.GetPositionBufferBytes())), TEXT("NiagaraGaussianSplatWriter.Positions")
+				);
+				InstanceData.ClusterBuffer = AllocatePooledBuffer(
+					FRDGBufferDesc::CreateStructuredDesc(sizeof(FGaussianSplatCluster), FMath::Max(Config.GetNumClusters(), 1u)),
+					TEXT("NiagaraGaussianSplatWriter.Clusters")
+				);
 				InstanceData.bNeedsClear = true;
 			}
 
-			FRDGBufferRef Splats = GraphBuilder.RegisterExternalBuffer(InstanceData.SplatBuffer);
 			if (bAllowClear && InstanceData.bNeedsClear)
 			{
-				AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Splats), 0u);
+				AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalBuffer(InstanceData.SplatBuffer)), 0u);
+				// TODO: Currently NaN positions represent invalid entries. Replace with clearer sentinel value.
+				AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalBuffer(InstanceData.PositionBuffer)), 0x7fc00000u);
 				InstanceData.bNeedsClear = false;
+				InstanceData.bClustersDirty = true;
 			}
-			return Splats;
 		}
 
 		virtual void PreStage(const FNDIGpuComputePreStageContext& Context) override
 		{
 			if (FInstanceData_RenderThread* InstanceData = PerInstanceData_RenderThread.Find(Context.GetSystemInstanceID()))
 			{
-				RegisterSplatBuffer(Context.GetGraphBuilder(), *InstanceData, Context.GetSimStageData().bFirstStage);
+				RegisterBuffers(Context.GetGraphBuilder(), *InstanceData, true);
 			}
+		}
+
+		// Returns false when the cluster table could not be built and the proxy must not render
+		static bool BuildClusters(FRDGBuilder& GraphBuilder, FInstanceData_RenderThread& InstanceData)
+		{
+			RegisterBuffers(GraphBuilder, InstanceData, true);
+			const FInstanceConfig& Config = InstanceData.Config;
+			if (!InstanceData.bClustersDirty)
+			{
+				return true;
+			}
+
+			RDG_EVENT_SCOPE_STAT(GraphBuilder, NiagaraSplatWriterBuildClusters, "NiagaraSplatWriter.BuildClusters");
+			const bool bBuilt = NiagaraGaussianSplat::AddBuildClustersPass(
+				GraphBuilder,
+				uint32(Config.NumSplats),
+				Config.Format,
+				Config.Stride,
+				GaussianSplatCommon::SplatBoundsScale,
+				Config.ScaleScale,
+				Config.ScaleBias,
+				GraphBuilder.RegisterExternalBuffer(InstanceData.PositionBuffer),
+				GraphBuilder.RegisterExternalBuffer(InstanceData.SplatBuffer),
+				GraphBuilder.RegisterExternalBuffer(InstanceData.ClusterBuffer)
+			);
+			InstanceData.bClustersDirty = !bBuilt;
+			return bBuilt;
 		}
 
 		// Converts InstanceData to render as FGaussianSplatRenderProxy
@@ -226,7 +268,10 @@ namespace NDIGaussianSplatWriterLocal
 				return;
 			}
 
-			RegisterSplatBuffer(GraphBuilder, *InstanceData, true);
+			if (!BuildClusters(GraphBuilder, *InstanceData))
+			{
+				return;
+			}
 
 			const FInstanceConfig& Config = InstanceData->Config;
 			FGaussianSplatRenderProxy& Proxy = InstanceData->Proxy;
@@ -236,10 +281,9 @@ namespace NDIGaussianSplatWriterLocal
 			Proxy.GpuBuffer = InstanceData->SplatBuffer;
 			Proxy.GpuDataStride = Config.Stride;
 			Proxy.BufferFormat = Config.Format;
-			Proxy.ClusterBuffer = nullptr;
-			Proxy.NumClusters = 0;
-			Proxy.PositionScale = Config.PositionScale;
-			Proxy.PositionBias = Config.PositionBias;
+			Proxy.NumLOD0Splats = Proxy.NumSplats;
+			Proxy.ClusterBuffer = InstanceData->ClusterBuffer;
+			Proxy.NumClusters = Config.GetNumClusters();
 			Proxy.ScaleScale = Config.ScaleScale;
 			Proxy.ScaleBias = Config.ScaleBias;
 			Proxy.ColorScale = Config.ColorScale;
@@ -327,7 +371,6 @@ bool UNiagaraDataInterfaceGaussianSplatWriter::Equals(const UNiagaraDataInterfac
 		OtherTyped->NumSplats == NumSplats &&
 		OtherTyped->SHDegree == SHDegree &&
 		OtherTyped->SHCoordinateSpace == SHCoordinateSpace &&
-		OtherTyped->PositionBounds == PositionBounds &&
 		OtherTyped->MaxScale == MaxScale &&
 		OtherTyped->MaxSHCoefficient == MaxSHCoefficient &&
 		OtherTyped->SplatScale == SplatScale &&
@@ -348,7 +391,6 @@ bool UNiagaraDataInterfaceGaussianSplatWriter::CopyToInternal(UNiagaraDataInterf
 	DestinationTyped->NumSplats = NumSplats;
 	DestinationTyped->SHDegree = SHDegree;
 	DestinationTyped->SHCoordinateSpace = SHCoordinateSpace;
-	DestinationTyped->PositionBounds = PositionBounds;
 	DestinationTyped->MaxScale = MaxScale;
 	DestinationTyped->MaxSHCoefficient = MaxSHCoefficient;
 	DestinationTyped->SplatScale = SplatScale;
@@ -451,11 +493,9 @@ static void InitInstanceConfig(const UNiagaraDataInterfaceGaussianSplatWriter& W
 
 	if (bQuantized)
 	{
-		const bool bQuantizedBoundsIsSet = Writer.PositionBounds.IsSet() || Writer.MaxScale.IsSet() || Writer.MaxSHCoefficient.IsSet();
-		if (FormatQuantized && !bQuantizedBoundsIsSet)
+		const bool bQuantizationOverrideIsSet = Writer.MaxScale.IsSet() || Writer.MaxSHCoefficient.IsSet();
+		if (FormatQuantized && !bQuantizationOverrideIsSet)
 		{
-			Config.PositionScale = FormatQuantized->PositionScaleBias[0];
-			Config.PositionBias = FormatQuantized->PositionScaleBias[1];
 			Config.ScaleScale = FormatQuantized->ScaleScaleBias[0];
 			Config.ScaleBias = FormatQuantized->ScaleScaleBias[1];
 			Config.ColorScale = FormatQuantized->ColorScaleBias[0];
@@ -465,17 +505,11 @@ static void InitInstanceConfig(const UNiagaraDataInterfaceGaussianSplatWriter& W
 			return;
 		}
 
-		FNiagaraGaussianSplatWriterBounds Bounds;
 		float MaxScale = 100.0f;
 		float MaxSHCoefficient = 2.0f;
 		if (FormatQuantized)
 		{
 			// Inverts FInstanceConfig::SetQuantizationRanges.
-			const FVector3f BoundsMin = FormatQuantized->PositionScaleBias[1];
-			const FVector3f BoundsMax = BoundsMin + FormatQuantized->PositionScaleBias[0] * float((1 << 21) - 1);
-			Bounds.Min = FVector(BoundsMin);
-			Bounds.Max = FVector(BoundsMax);
-
 			const FVector3f LogMax = FormatQuantized->ScaleScaleBias[1] + FormatQuantized->ScaleScaleBias[0] * FVector3f(2047.0f, 2047.0f, 1023.0f);
 			MaxScale = FMath::Exp(LogMax.GetMax());
 
@@ -483,8 +517,7 @@ static void InitInstanceConfig(const UNiagaraDataInterfaceGaussianSplatWriter& W
 			const FVector3f SHMax = SHMin + FormatQuantized->SHScaleBias[0] * 255.0f;
 			MaxSHCoefficient = FMath::Max(SHMin.GetAbsMax(), SHMax.GetAbsMax());
 		}
-		Bounds = Writer.PositionBounds.Get(Bounds);
-		Config.SetQuantizationRanges(FVector3f(Bounds.Min), FVector3f(Bounds.Max), Writer.MaxScale.Get(MaxScale), Writer.MaxSHCoefficient.Get(MaxSHCoefficient));
+		Config.SetQuantizationRanges(Writer.MaxScale.Get(MaxScale), Writer.MaxSHCoefficient.Get(MaxSHCoefficient));
 	}
 }
 
@@ -506,7 +539,9 @@ bool UNiagaraDataInterfaceGaussianSplatWriter::InitPerInstanceData(void* PerInst
 	Config.bInvertExpandGamut = bInvertExpandGamut;
 	Config.WorkingColorSpaceToSRGB = FMatrix44f(UE::Color::FColorSpaceTransform::GetWorkingColorSpaceToSRGB());
 
-	if (Config.GetSplatBufferBytes() > FGaussianSplatRenderResource::GetResourceSizeLimitInBytes())
+	const uint64 ResourceSizeLimit = FGaussianSplatRenderResource::GetResourceSizeLimitInBytes();
+	if (Config.GetSplatBufferBytes() > ResourceSizeLimit || Config.GetPositionBufferBytes() > ResourceSizeLimit
+		|| Config.GetClusterBufferBytes() > ResourceSizeLimit)
 	{
 		UE_LOGF(LogNiagaraGaussianSplatWriter, Error, "%ls: %d splats (%u bytes) exceed the splat resource size limit", *Config.DebugName, Config.NumSplats, Config.Stride);
 		Config.NumSplats = 0;
@@ -785,9 +820,10 @@ void UNiagaraDataInterfaceGaussianSplatWriter::SetShaderParameters(const FNiagar
 	ShaderParameters->OutputFormat			= Config.Format;
 	ShaderParameters->OutputStride			= Config.Stride;
 	ShaderParameters->SHDimension			= Config.SHDimension;
-	ShaderParameters->SplatData				= GraphBuilder.CreateUAV(FNDIProxy::RegisterSplatBuffer(GraphBuilder, InstanceData, false));
-	ShaderParameters->PositionScale			= Config.PositionScale;
-	ShaderParameters->PositionBias			= Config.PositionBias;
+	FNDIProxy::RegisterBuffers(GraphBuilder, InstanceData, false);
+	ShaderParameters->SplatData = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalBuffer(InstanceData.SplatBuffer));
+	ShaderParameters->PositionData = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalBuffer(InstanceData.PositionBuffer));
+	InstanceData.bClustersDirty |= Context.IsResourceBound(&ShaderParameters->PositionData) || (Config.Format == 0u && Context.IsResourceBound(&ShaderParameters->SplatData));
 	ShaderParameters->ScaleScale			= Config.ScaleScale;
 	ShaderParameters->ScaleBias				= Config.ScaleBias;
 	ShaderParameters->ColorScale			= Config.ColorScale;

@@ -25,7 +25,7 @@
 #endif
 
 // Key for the gaussian derived data
-#define GAUSSIANSPLAT_DERIVED_DATA_VERSION TEXT("990C7264D4584354B847B42CA3BB4ACA")
+#define GAUSSIANSPLAT_DERIVED_DATA_VERSION TEXT("CF859B5EB3EE48519B2F76FD2640A29A")
 
 namespace GaussianSplatPrivate
 {
@@ -519,6 +519,15 @@ void UGaussianSplat::BuildDerivedData()
 
 void UGaussianSplat::CacheDerivedData()
 {
+	// Normalize legacy settings before selecting the derived-data key.
+	const int32 ClusterSize = FMath::Clamp(MaxSplatsPerCluster, GaussianSplatCommon::MinSplatsPerCluster, GaussianSplatCommon::MaxSplatsPerCluster);
+	if (ClusterGrouping == EGaussianSplatClusterGrouping::None || MaxSplatsPerCluster != ClusterSize)
+	{
+		ClusterGrouping = EGaussianSplatClusterGrouping::Sequential;
+		MaxSplatsPerCluster = ClusterSize;
+		bUpgradedOnLoad = true;
+	}
+
 	if (!bUseQuantizedFormat || IsRunningCookCommandlet())
 	{
 		BuildDerivedData();

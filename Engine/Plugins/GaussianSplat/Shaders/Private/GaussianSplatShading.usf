@@ -22,18 +22,15 @@
 #if SHADER_DEBUG
 	// Pipeline debug configurations are enabled with shader constants
 	uint DebugGpuDrivenPipeline;
-	uint DebugClustering;
 	uint DebugFrustumCull;
 	uint DebugWriteSortKeys;
 
 	#define GAUSSIAN_SPLAT_GPU_DRIVEN_PIPELINE (DebugGpuDrivenPipeline != 0u)
-	#define GAUSSIAN_SPLAT_CLUSTERING (DebugClustering != 0u)
 	#define FRUSTUM_CULL (DebugFrustumCull != 0u)
 	#define GAUSSIAN_SPLAT_WRITE_SORT_KEYS (DebugWriteSortKeys != 0u)
 #else
 	// Production environment forces preferred execution
 	#define GAUSSIAN_SPLAT_GPU_DRIVEN_PIPELINE 1
-	#define GAUSSIAN_SPLAT_CLUSTERING 1
 	#define FRUSTUM_CULL 1
 	#define GAUSSIAN_SPLAT_WRITE_SORT_KEYS 1
 #endif
@@ -57,8 +54,6 @@ ByteAddressBuffer GaussianSplatBuffer;
 // Compression
 int BufferFormat;
 int BufferStride;
-float3 PositionScale;
-float3 PositionBias;
 float3 ScaleScale;
 float3 ScaleBias;
 float3 SHScale;
@@ -137,21 +132,28 @@ FGaussianSplatData UnpackFloatBufferData(int BufferIndex)
 	return SplatData;
 }
 
-FGaussianSplatData UnpackQuantizedBufferData(int BufferIndex)
+FGaussianSplatData UnpackQuantizedBufferData(int BufferIndex, float3 SplatPositionScale, float3 SplatPositionBias)
 {
 	FGaussianSplatData SplatData;
 
 	const uint ReadOffset = BufferIndex * BufferStride;
 	const uint4 QuantizedData = GaussianSplatBuffer.Load4(ReadOffset);
 	const uint QuantizedColor = GaussianSplatBuffer.Load(ReadOffset + FGaussianSplatShared::EQuantized_ColorOpacityOffset);
-	SplatData.Position = FGaussianSplatShared::Unpack_21_21_21(QuantizedData.xy, PositionScale, PositionBias);
+	SplatData.Position = FGaussianSplatShared::Unpack_21_21_21(QuantizedData.xy, SplatPositionScale, SplatPositionBias);
 	SplatData.Scale = FGaussianSplatShared::Unpack_11_11_10_Exp(QuantizedData.z, ScaleScale, ScaleBias);
 	SplatData.Rotation = FGaussianSplatShared::UnpackQuat(QuantizedData.w);
 	SplatData.Opacity = FGaussianSplatShared::Unpack_8_8_8_8(QuantizedColor, ColorScale, ColorBias).w;
+	// TODO: Investigate guaranteeing an exact zero-opacity encoding so writer finalization can suppress inactive splats
+	// without this validity check in shared shading. Keep the check until that encoding contract is enforced.
+	if ((QuantizedData.y & FGaussianSplatShared::EQuantized_InvalidPositionMask) != 0u)
+	{
+		SplatData.Scale = 0.0f;
+		SplatData.Opacity = 0.0f;
+	}
 	return SplatData;
 }
 
-FGaussianSplatData UnpackGaussianSplatData(int BufferIndex)
+FGaussianSplatData UnpackGaussianSplatData(int BufferIndex, FGaussianSplatCluster Cluster)
 {
 	FGaussianSplatData SplatData;
 	if (BufferFormat == 0)
@@ -160,7 +162,8 @@ FGaussianSplatData UnpackGaussianSplatData(int BufferIndex)
 	}
 	else
 	{
-		SplatData = UnpackQuantizedBufferData(BufferIndex);
+		const float3 SplatPositionScale = FGaussianSplatShared::GetQuantizedPositionScale(Cluster.BoundsMin, Cluster.BoundsMax);
+		SplatData = UnpackQuantizedBufferData(BufferIndex, SplatPositionScale, Cluster.BoundsMin);
 	}
 	return SplatData;
 }
@@ -323,36 +326,19 @@ void MainCS(
 	uint GroupThreadIndex : SV_GroupIndex
 )
 {
-	// Clustering
-	uint LocalClusterCount = 1;
-	FGaussianSplatCluster Cluster = (FGaussianSplatCluster) 0;
-	if (GAUSSIAN_SPLAT_CLUSTERING)
+	const uint ClusterIndex = GetUnWrappedDispatchGroupId(GroupId);
+	if (ClusterIndex >= ClusterCountBuffer[0])
 	{
-		const uint ClusterIndex = GetUnWrappedDispatchGroupId(GroupId);
-		if (ClusterIndex >= ClusterCountBuffer[0])
-		{
-			return;
-		}
-
-		Cluster = ClusterBuffer[ClusterIndexBuffer[ClusterIndex]];
-		LocalClusterCount = DivideAndRoundUp(Cluster.SplatCount, (uint) THREADGROUP_SIZE_1D);
+		return;
 	}
+	const FGaussianSplatCluster Cluster = ClusterBuffer[ClusterIndexBuffer[ClusterIndex]];
+	const uint NumSplatBatches = DivideAndRoundUp(Cluster.SplatCount, (uint) THREADGROUP_SIZE_1D);
 
-	for (uint LocalClusterIndex = 0; LocalClusterIndex < LocalClusterCount; ++LocalClusterIndex)
+	for (uint SplatBatchIndex = 0; SplatBatchIndex < NumSplatBatches; ++SplatBatchIndex)
 	{
-		uint SplatDataIndex = 0;
-		bool bInBounds = false;
-		if (GAUSSIAN_SPLAT_CLUSTERING)
-		{
-			const uint LocalSplatIndex = LocalClusterIndex * THREADGROUP_SIZE_1D + GroupThreadIndex;
-			SplatDataIndex = Cluster.SplatOffset + LocalSplatIndex;
-			bInBounds = LocalSplatIndex < Cluster.SplatCount;
-		}
-		else
-		{
-			SplatDataIndex = GetUnWrappedDispatchThreadId(GroupId, GroupThreadIndex, THREADGROUP_SIZE_1D);
-			bInBounds = SplatDataIndex < (uint) NumSplats;
-		}
+		const uint LocalSplatIndex = SplatBatchIndex * THREADGROUP_SIZE_1D + GroupThreadIndex;
+		const uint SplatDataIndex = Cluster.SplatOffset + LocalSplatIndex;
+		const bool bInBounds = LocalSplatIndex < Cluster.SplatCount && SplatDataIndex < (uint) NumSplats;
 
 		ResolvedView = ResolveView();
 
@@ -366,9 +352,13 @@ void MainCS(
 		bool bVisible = false;
 		if (bInBounds)
 		{
-			FGaussianSplatData SplatData = UnpackGaussianSplatData(SplatDataIndex);
+			FGaussianSplatData SplatData = UnpackGaussianSplatData(SplatDataIndex, Cluster);
 			float Opacity = saturate(SplatData.Opacity * OpacityScale);
 			bVisible = Opacity >= OpacityThreshold;
+			if (BufferFormat == 0)
+			{
+				bVisible &= any(SplatData.Scale != 0.0f);
+			}
 			if (bVisible)
 			{
 				SplatData.Scale *= PointScaleFactor;

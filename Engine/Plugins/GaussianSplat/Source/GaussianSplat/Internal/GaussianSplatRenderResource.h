@@ -33,8 +33,11 @@ public:
 
 	uint32 GetSplatStride() const { return SplatStride; }
 
-	// Zero when the asset was built without clustering
 	uint32 GetNumClusters() const { return NumClusters; }
+	uint32 GetLOD0SplatsPerCluster() const { return LOD0SplatsPerCluster; }
+
+	uint32 GetSourceSplatOffset() const { return SourceSplatOffset; }
+	uint32 GetSourceClusterOffset() const { return SourceClusterOffset; }
 
 	static UE_API uint64 GetSplatStrideForFormat(int32 SHDimension, bool bQuantizedFormat);
 
@@ -45,8 +48,6 @@ public:
 
 	// Gpu accessible data, only valid on the render thread(s)
 	const TRefCountPtr<FRDGPooledBuffer>& GetSplatBuffer() { check(IsInRenderingThread() || IsInParallelRenderingThread()); return SplatBuffer; }
-
-	// Null when the asset was built without clustering
 	const TRefCountPtr<FRDGPooledBuffer>& GetClusterBuffer() { check(IsInRenderingThread() || IsInParallelRenderingThread()); return ClusterBuffer; }
 
 	// Returns a pointer to an empty resource
@@ -83,6 +84,9 @@ private:
 
 	uint32							SplatStride = 0;
 	uint32							NumClusters = 0;
+	uint32							LOD0SplatsPerCluster = 0;
+	uint32							SourceSplatOffset = 0;
+	uint32							SourceClusterOffset = 0;
 	TRefCountPtr<FRDGPooledBuffer>	SplatBuffer;
 	TRefCountPtr<FRDGPooledBuffer>	ClusterBuffer;
 };

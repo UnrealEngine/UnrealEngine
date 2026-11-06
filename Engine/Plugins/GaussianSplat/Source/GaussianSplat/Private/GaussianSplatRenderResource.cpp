@@ -106,6 +106,10 @@ void FGaussianSplatRenderResource::InitNullBuffer(FRHICommandListBase& RHICmdLis
 	NumLOD0Splats = 0;
 	SplatStride = 0;
 	NumClusters = 0;
+	LOD0SplatsPerCluster = 0;
+	SourceSplatOffset = 0;
+	SourceClusterOffset = 0;
+	ClusterBuffer = nullptr;
 
 	const uint64 BufferSize = FGaussianSplatShared::EFloat_Stride;
 	SplatBuffer = AllocatePooledBuffer(FRDGBufferDesc::CreateByteAddressDesc(BufferSize), TEXT("GaussianSplatRenderResource_Null"));
@@ -119,7 +123,7 @@ void FGaussianSplatRenderResource::InitRHI(FRHICommandListBase& RHICmdList)
 	Super::InitRHI(RHICmdList);
 
 	const FGaussianSplatFormat* Format = ResourceData.GetPtr<FGaussianSplatFormat>();
-	if (Format == nullptr)
+	if (Format == nullptr || NumSplats == 0)
 	{
 		InitNullBuffer(RHICmdList);
 		return;
@@ -132,9 +136,9 @@ void FGaussianSplatRenderResource::InitRHI(FRHICommandListBase& RHICmdList)
 	TArray<FGaussianSplatFormat::FLevelData> LevelTable;
 	if (!Format->BuildLevelTable(LevelTable))
 	{
-		LevelTable.AddDefaulted();
-		LevelTable[0].SplatCount = uint32(NumSplats);
-		LevelTable[0].ClusterCount = uint32(Format->Clusters.Num());
+		UE_LOGF(LogTemp, Warning, "Invalid cluster table for GaussianSplat '%ls'", *AssetName.ToString());
+		InitNullBuffer(RHICmdList);
+		return;
 	}
 
 	// If the complete hierarchy can't load within the active RHI's limits, truncate it
@@ -152,6 +156,9 @@ void FGaussianSplatRenderResource::InitRHI(FRHICommandListBase& RHICmdList)
 	if (InitSplatBuffer(RHICmdList, LevelData.SplatOffset))
 	{
 		NumLOD0Splats = LevelData.SplatCount;
+		LOD0SplatsPerCluster = LevelData.SplatsPerCluster;
+		SourceSplatOffset = LevelData.SplatOffset;
+		SourceClusterOffset = LevelData.ClusterOffset;
 		InitClusterBuffer(RHICmdList, LevelData.ClusterOffset, LevelData.SplatOffset, uint32(Level));
 	}
 }
@@ -266,7 +273,7 @@ void FGaussianSplatRenderResource::InitClusterBuffer(FRHICommandListBase& RHICmd
 			UE_LOGF(LogTemp, Error, "Corrupted cluster table for GaussianSplat: %ls", *AssetName.ToString());
 			ensureMsgf(false, TEXT("Corrupted cluster table for GaussianSplat: %s"), *AssetName.ToString());
 
-			NumClusters = 0;
+			InitNullBuffer(RHICmdList);
 			return;
 		}
 	}
@@ -288,6 +295,9 @@ void FGaussianSplatRenderResource::ReleaseRHI()
 	SplatBuffer = nullptr;
 	ClusterBuffer = nullptr;
 	NumClusters = 0;
+	LOD0SplatsPerCluster = 0;
+	SourceSplatOffset = 0;
+	SourceClusterOffset = 0;
 	ResourceData = FSharedStruct();
 }
 

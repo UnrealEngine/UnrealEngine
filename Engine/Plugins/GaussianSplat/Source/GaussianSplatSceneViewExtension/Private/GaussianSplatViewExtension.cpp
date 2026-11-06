@@ -67,8 +67,6 @@ FGaussianSplatRenderProxy* CreateRenderProxy(const UGaussianSplatComponent* Comp
 	Proxy->BufferFormat = QuantizedFormat != nullptr ? 1u : 0u;
 	if (QuantizedFormat)
 	{
-		Proxy->PositionScale = QuantizedFormat->PositionScaleBias[0];
-		Proxy->PositionBias  = QuantizedFormat->PositionScaleBias[1];
 		Proxy->ScaleScale    = QuantizedFormat->ScaleScaleBias[0];
 		Proxy->ScaleBias     = QuantizedFormat->ScaleScaleBias[1];
 		Proxy->ColorScale    = QuantizedFormat->ColorScaleBias[0];
@@ -337,20 +335,16 @@ void FGaussianSplatViewExtension::RegisterComponent(const UGaussianSplatComponen
 				RenderProxy->NumLOD0Splats = uint32(Resource->GetNumLOD0Splats());
 				RenderProxy->LocalBounds = Resource->GetBounds();
 
-				bool bDebugDisableClustering = false;
 				if (NumSplatsCVar > 0 && uint32(NumSplatsCVar) < RenderProxy->NumSplats)
 				{
-					RenderProxy->NumSplats = uint32(NumSplatsCVar);
-					bDebugDisableClustering = true;
+					RenderProxy->NumSplats = FMath::Min(uint32(NumSplatsCVar), RenderProxy->NumLOD0Splats);
+					RenderProxy->NumLOD0Splats = RenderProxy->NumSplats;
 				}
 
 				RenderProxy->GpuBuffer = Resource->GetSplatBuffer();
 				RenderProxy->GpuDataStride = Resource->GetSplatStride();
-				if (!bDebugDisableClustering)
-				{
-					RenderProxy->ClusterBuffer = Resource->GetClusterBuffer();
-					RenderProxy->NumClusters = Resource->GetNumClusters();
-				}
+				RenderProxy->ClusterBuffer = Resource->GetClusterBuffer();
+				RenderProxy->NumClusters = Resource->GetNumClusters();
 
 				TSharedPtr<FGaussianSplatViewExtension> This = StaticCastWeakPtr<FGaussianSplatViewExtension>(WeakThis).Pin();
 				if (This.IsValid())

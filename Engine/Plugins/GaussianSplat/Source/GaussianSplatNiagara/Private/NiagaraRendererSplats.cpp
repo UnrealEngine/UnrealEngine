@@ -3,6 +3,7 @@
 #include "NiagaraRendererSplats.h"
 
 #include "GaussianSplatCommon.h"
+#include "GaussianSplatCluster.h"
 #include "GaussianSplatShared.h"
 #include "GaussianSplatViewExtension.h"
 #include "NiagaraGaussianSplatBuildSplats.h"
@@ -143,6 +144,7 @@ void FNiagaraRendererSplats::ReleaseRenderThreadResources()
 {
 	FNiagaraRenderer::ReleaseRenderThreadResources();
 	SplatBuffer = nullptr;
+	ClusterBuffer = nullptr;
 	SplatBufferCapacity = 0;
 }
 
@@ -205,6 +207,9 @@ void FNiagaraRendererSplats::AddBuildSplatsPass(FRDGBuilder& GraphBuilder, const
 	if (!SplatBuffer.IsValid() || SplatBufferCapacity < RequiredCapacity)
 	{
 		SplatBuffer = AllocatePooledBuffer(FRDGBufferDesc::CreateByteAddressDesc(RequiredCapacity * SplatStride), TEXT("NiagaraSplatRenderer.Splats"));
+		const uint32 ClusterCapacity = FMath::DivideAndRoundUp(RequiredCapacity, NiagaraGaussianSplat::SplatsPerCluster);
+		ClusterBuffer = AllocatePooledBuffer(
+			FRDGBufferDesc::CreateStructuredDesc(sizeof(FGaussianSplatCluster), ClusterCapacity), TEXT("NiagaraSplatRenderer.Clusters"));
 		SplatBufferCapacity = RequiredCapacity;
 	}
 
@@ -248,6 +253,8 @@ void FNiagaraRendererSplats::AddBuildSplatsPass(FRDGBuilder& GraphBuilder, const
 
 	Parameters->MaxSplats = NumSplats;
 	Parameters->SplatStride = SplatStride;
+	Parameters->BoundsScale = GaussianSplatCommon::SplatBoundsScale;
+	Parameters->RWClusterBuffer = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalBuffer(ClusterBuffer));
 	Parameters->WorkingColorSpaceToSRGB = FMatrix44f(UE::Color::FColorSpaceTransform::GetWorkingColorSpaceToSRGB());
 	Parameters->RWSplatBuffer = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalBuffer(SplatBuffer));
 
@@ -290,6 +297,9 @@ void FNiagaraRendererSplats::CollectSplatProxies_RenderThread(FRDGBuilder& Graph
 
 	FGaussianSplatRenderProxy& SplatProxy = DynamicData->Proxy;
 	SplatProxy.NumSplats = NumSplats;
+	SplatProxy.NumLOD0Splats = NumSplats;
+	SplatProxy.NumClusters = FMath::DivideAndRoundUp(NumSplats, NiagaraGaussianSplat::SplatsPerCluster);
+	SplatProxy.ClusterBuffer = ClusterBuffer;
 	SplatProxy.GpuBuffer = SplatBuffer;
 	SplatProxy.GpuDataStride = SplatStride;
 	OutProxies.Add(&SplatProxy);

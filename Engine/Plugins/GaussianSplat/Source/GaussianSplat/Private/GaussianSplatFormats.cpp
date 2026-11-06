@@ -165,9 +165,25 @@ bool FGaussianSplatFormat::BuildLevelTable(TArray<FLevelData>& LevelTable) const
 {
 	LevelTable.Reset();
 
+	uint64 SplatEnd = 0;
+	uint32 Level = 0;
 	for (int32 ClusterIndex = 0; ClusterIndex < Clusters.Num(); ++ClusterIndex)
 	{
 		const FGaussianSplatCluster& Cluster = Clusters[ClusterIndex];
+		const bool bValidLevel = Cluster.Level == Level || (ClusterIndex > 0 && Cluster.Level == Level + 1u);
+		const bool bValidParent = Cluster.ParentIndex == ~0u
+			|| (Cluster.ParentIndex < uint32(Clusters.Num()) && Clusters[Cluster.ParentIndex].Level == Cluster.Level + 1u);
+		if (Cluster.SplatOffset != SplatEnd || Cluster.SplatCount == 0 || Cluster.SplatCount > uint32(GaussianSplatCommon::MaxSplatsPerCluster)
+			|| !bValidLevel || !bValidParent || Cluster.BoundsMin.ContainsNaN() || Cluster.BoundsMax.ContainsNaN()
+			|| (Cluster.BoundsMax - Cluster.BoundsMin).ContainsNaN()
+			|| Cluster.BoundsMin.X > Cluster.BoundsMax.X || Cluster.BoundsMin.Y > Cluster.BoundsMax.Y || Cluster.BoundsMin.Z > Cluster.BoundsMax.Z
+			|| !FMath::IsFinite(Cluster.Error) || Cluster.Error < 0.0f)
+		{
+			LevelTable.Reset();
+			return false;
+		}
+		SplatEnd += Cluster.SplatCount;
+		Level = Cluster.Level;
 
 		// Encountered new level
 		if (Cluster.Level == uint32(LevelTable.Num()))
@@ -186,20 +202,27 @@ bool FGaussianSplatFormat::BuildLevelTable(TArray<FLevelData>& LevelTable) const
 			LevelData.ClusterCount = 1;
 			LevelData.SplatOffset = SplatOffset;
 			LevelData.SplatCount = Cluster.SplatCount;
+			LevelData.SplatsPerCluster = Cluster.SplatCount;
 		}
 		// Encountered cluster at same level
 		else
 		{
-			if (!ensureMsgf(Cluster.Level + 1 == uint32(LevelTable.Num()), TEXT("Gaussian Splat: corrupt cluster table")))
+			FLevelData& LevelData = LevelTable.Last();
+			// Validate that every cluster has same number of splats
+			if (Clusters[ClusterIndex - 1].SplatCount != LevelData.SplatsPerCluster || Cluster.SplatCount > LevelData.SplatsPerCluster)
 			{
 				LevelTable.Reset();
 				return false;
 			}
-
-			FLevelData& LevelData = LevelTable.Last();
 			LevelData.ClusterCount++;
 			LevelData.SplatCount += Cluster.SplatCount;
 		}
+	}
+
+	if (NumSplats < 0 || SplatEnd != uint64(NumSplats))
+	{
+		LevelTable.Reset();
+		return false;
 	}
 
 	return !LevelTable.IsEmpty();
@@ -369,9 +392,19 @@ void FGaussianSplatFormatQuantized::DerivedDataRead(FMemoryReader& Reader)
 
 void FGaussianSplatFormatQuantized::Build(const FGaussianSplatFormatFloat& FloatData, int32 InNumSplats, int32 SHDimension)
 {
+	// The asset builders establish complete cluster coverage before compression.
+	if (InNumSplats != FloatData.NumSplats)
+	{
+		ensureMsgf(false, TEXT("Gaussian Splat compression requires the complete source splat count."));
+		NumSplats = 0;
+		Data.Reset();
+		Clusters.Reset();
+		return;
+	}
 	NumSplats = InNumSplats;
 	const uint32 ElementSize = CalculateDataElements(1, SHDimension);
-	Data.SetNumUninitialized(NumSplats * ElementSize);
+	// Zeroed so any range the cluster loop misses still hashes and cooks deterministically
+	Data.SetNumZeroed(NumSplats * ElementSize);
 
 	auto LogScale =
 		[](const FVector3f& LinearScale) -> FVector3f
@@ -394,15 +427,21 @@ void FGaussianSplatFormatQuantized::Build(const FGaussianSplatFormatFloat& Float
 		FVector3f SHMin = FVector3f(TNumericLimits<float>::Max());
 		FVector3f SHMax = FVector3f(-TNumericLimits<float>::Max());
 
+		bool bValid = false;
 		for (int32 iSplat = 0; iSplat < NumSplats; ++iSplat)
 		{
 			const FGaussianSplatFormatFloat::FBaseData& BaseData = FloatData.BaseData[iSplat];
-			const uint32 SHDataOffset = iSplat * SHDimension;
-			const FVector4f Color = FVector4f(FloatData.SHData[SHDataOffset], BaseData.Opacity);
+			if (BaseData.Position.ContainsNaN() || BaseData.Scale.ContainsNaN())
+			{
+				continue;
+			}
+			bValid = true;
 
 			PositionMin = PositionMin.ComponentMin(BaseData.Position);
 			PositionMax = PositionMax.ComponentMax(BaseData.Position);
+			const uint32 SHDataOffset = iSplat * SHDimension;
 			const FVector3f BaseDataScale = LogScale(BaseData.Scale);
+			const FVector4f Color = FVector4f(FloatData.SHData[SHDataOffset], BaseData.Opacity);
 			ScaleMin = ScaleMin.ComponentMin(BaseDataScale);
 			ScaleMax = ScaleMax.ComponentMax(BaseDataScale);
 			ColorMin = ColorMin.ComponentMin(Color);
@@ -415,6 +454,14 @@ void FGaussianSplatFormatQuantized::Build(const FGaussianSplatFormatFloat& Float
 				SHMin = SHMin.ComponentMin(SHCoef);
 				SHMax = SHMax.ComponentMax(SHCoef);
 			}
+		}
+
+		if (!bValid)
+		{
+			PositionMin = PositionMax = FVector3f::ZeroVector;
+			ScaleMin = ScaleMax = FVector3f::ZeroVector;
+			ColorMin = ColorMax = FVector4f::Zero();
+			SHMin = SHMax = FVector3f::ZeroVector;
 		}
 
 		PositionScaleBias[0] = PositionMax - PositionMin;
@@ -505,26 +552,41 @@ void FGaussianSplatFormatQuantized::Build(const FGaussianSplatFormatFloat& Float
 	float RotationError = 0.0f;
 	float SHError = 0.0f;
 
-	for (int32 iSplat = 0; iSplat < NumSplats; ++iSplat)
+	for (const FGaussianSplatCluster& Cluster : FloatData.Clusters)
 	{
-		const FGaussianSplatFormatFloat::FBaseData& BaseData = FloatData.BaseData[iSplat];
-		const uint32 SHDataOffset = iSplat * SHDimension;
-		const FVector4f Color = FVector4f(FloatData.SHData[SHDataOffset], BaseData.Opacity);
+		const int32 SplatBegin = int32(Cluster.SplatOffset);
+		const int32 SplatEnd = SplatBegin + int32(Cluster.SplatCount);
+		const FVector3f PositionScale = Cluster.BoundsMax - Cluster.BoundsMin;
+		const FVector3f PositionBias = Cluster.BoundsMin;
 
-		uint32 OutputOffset = iSplat * ElementSize;
-		QuantizePosition(BaseData.Position, PositionScaleBias[0], PositionScaleBias[1], PositionError, Data[OutputOffset + 0], Data[OutputOffset + 1]);
-		Data[OutputOffset + 2] = QuantizeScaleLog(LogScale(BaseData.Scale), ScaleScaleBias[0], ScaleScaleBias[1], ScaleError);
-		Data[OutputOffset + 3] = QuantizeQuat(BaseData.Rotation, RotationError);
-		Data[OutputOffset + 4] = QuantizeVec4(8, Color, ColorScaleBias[0], ColorScaleBias[1], ColorError);
-
-		// Note: not efficient we waste a byte per coef
-		for (int32 iSHCoef = 1; iSHCoef < SHDimension; ++iSHCoef)
+		for (int32 iSplat = SplatBegin; iSplat < SplatEnd; ++iSplat)
 		{
-			Data[(OutputOffset + 4) + iSHCoef] = QuantizeVec4(8, FloatData.SHData[SHDataOffset + iSHCoef], SHScaleBias[0], SHScaleBias[1], SHError);
+			const FGaussianSplatFormatFloat::FBaseData& BaseData = FloatData.BaseData[iSplat];
+			const uint32 SHDataOffset = iSplat * SHDimension;
+			const FVector4f Color = FVector4f(FloatData.SHData[SHDataOffset], BaseData.Opacity);
+
+			uint32 OutputOffset = iSplat * ElementSize;
+			QuantizePosition(
+				BaseData.Position,
+				PositionScale,
+				PositionBias,
+				PositionError,
+				Data[OutputOffset + 0],
+				Data[OutputOffset + 1]
+			);
+			Data[OutputOffset + 2] = QuantizeScaleLog(LogScale(BaseData.Scale), ScaleScaleBias[0], ScaleScaleBias[1], ScaleError);
+			Data[OutputOffset + 3] = QuantizeQuat(BaseData.Rotation, RotationError);
+			Data[OutputOffset + 4] = QuantizeVec4(8, Color, ColorScaleBias[0], ColorScaleBias[1], ColorError);
+
+			// Note: not efficient we waste a byte per coef
+			for (int32 iSHCoef = 1; iSHCoef < SHDimension; ++iSHCoef)
+			{
+				Data[(OutputOffset + 4) + iSHCoef] = QuantizeVec4(8, FloatData.SHData[SHDataOffset + iSHCoef], SHScaleBias[0], SHScaleBias[1], SHError);
+			}
 		}
 	}
 
-	PositionScaleBias[0] = PositionScaleBias[0] / float((1 << 21) - 1);
+	PositionScaleBias[0] = PositionScaleBias[0] / float(FGaussianSplatShared::EQuantized_PositionMax);
 	ScaleScaleBias[0].X = ScaleScaleBias[0].X / float((1 << 11) - 1);
 	ScaleScaleBias[0].Y = ScaleScaleBias[0].Y / float((1 << 11) - 1);
 	ScaleScaleBias[0].Z = ScaleScaleBias[0].Z / float((1 << 10) - 1);

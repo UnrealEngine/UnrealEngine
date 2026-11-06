@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraDataInterfaceGaussianSplatReader.h"
+#include "GaussianSplatCluster.h"
 #include "GaussianSplatCommon.h"
 #include "GaussianSplat.h"
 #include "GaussianSplatRenderResource.h"
@@ -13,8 +14,10 @@
 
 #include "Engine/World.h"
 #include "UObject/UObjectIterator.h"
+#include "RenderCommandFence.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
+#include "SystemTextures.h"
 #include "UnifiedBuffer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceGaussianSplatReader)
@@ -36,9 +39,9 @@ namespace NDIGaussianSplatLocal
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer,	SplatData)
 		SHADER_PARAMETER(uint32,							SplatDataStride)
 		SHADER_PARAMETER(uint32,							SplatFormat)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGaussianSplatCluster>, ClusterBuffer)
+		SHADER_PARAMETER(uint32,							SplatsPerCluster)
 
-		SHADER_PARAMETER(FVector3f,							PositionScale)
-		SHADER_PARAMETER(FVector3f,							PositionBias)
 		SHADER_PARAMETER(FVector3f,							ScaleScale)
 		SHADER_PARAMETER(FVector3f,							ScaleBias)
 		SHADER_PARAMETER(FVector4f,							ColorScale)
@@ -141,32 +144,38 @@ namespace NDIGaussianSplatLocal
 		const int32 IndexClamp = FMath::Max(NumSplats - 1, 0);
 
 		const FSharedStruct& CpuSplatData = InstanceData->Resource->GetRuntimeData();
-		if (const FGaussianSplatFormatFloat* FloatFormat = CpuSplatData.GetPtr<FGaussianSplatFormatFloat>())
+		if (const FGaussianSplatFormatFloat* FloatFormat = CpuSplatData.GetPtr<FGaussianSplatFormatFloat>(); NumSplats > 0 && FloatFormat)
 		{
 			for (int32 i = 0; i < Context.GetNumInstances(); ++i)
 			{
 				const int32 RawIndex = InIndex.GetAndAdvance();
 				const int32 Index = FMath::Clamp(RawIndex, 0, IndexClamp);
 
-				const FGaussianSplatFormatFloat::FBaseData& SplatData = FloatFormat->BaseData[Index];
+				const FGaussianSplatFormatFloat::FBaseData& SplatData = FloatFormat->BaseData[InstanceData->Resource->GetSourceSplatOffset() + Index];
 				OutPosition.SetAndAdvance(SplatData.Position);
 				OutRotation.SetAndAdvance(SplatData.Rotation);
 				OutScale.SetAndAdvance(SplatData.Scale);
 				OutOpacity.SetAndAdvance(SplatData.Opacity);
 			}
 		}
-		else if (const FGaussianSplatFormatQuantized* QuantizedFormat = CpuSplatData.GetPtr<FGaussianSplatFormatQuantized>())
+		else if (const FGaussianSplatFormatQuantized* QuantizedFormat = CpuSplatData.GetPtr<FGaussianSplatFormatQuantized>(); NumSplats > 0 && QuantizedFormat)
 		{
 			const uint32 SplatDataStride = InstanceData->Resource->GetSplatStride();
+			const TArray<FGaussianSplatCluster>& Clusters = QuantizedFormat->Clusters;
 			for (int32 i = 0; i < Context.GetNumInstances(); ++i)
 			{
 				const int32 RawIndex = InIndex.GetAndAdvance();
 				const int32 Index = FMath::Clamp(RawIndex, 0, IndexClamp);
-				const uint32 ReadOffset = (Index * SplatDataStride) / sizeof(uint32);
+				const SIZE_T ReadOffset = (SIZE_T(InstanceData->Resource->GetSourceSplatOffset() + Index) * SplatDataStride) / sizeof(uint32);
 
 				const uint32* QuantizedData = &QuantizedFormat->Data[ReadOffset];
 
-				const FVector3f Position	= FGaussianSplatShared::Unpack_21_21_21(QuantizedData[0], QuantizedData[1], QuantizedFormat->PositionScaleBias[0], QuantizedFormat->PositionScaleBias[1]);
+				const uint32 ClusterIndex = InstanceData->Resource->GetSourceClusterOffset() + uint32(Index) / InstanceData->Resource->GetLOD0SplatsPerCluster();
+				const FGaussianSplatCluster& Cluster = Clusters[ClusterIndex];
+				const FVector3f PositionScale = FGaussianSplatShared::GetQuantizedPositionScale(Cluster.BoundsMin, Cluster.BoundsMax);
+				const FVector3f PositionBias = Cluster.BoundsMin;
+
+				const FVector3f Position	= FGaussianSplatShared::Unpack_21_21_21(QuantizedData[0], QuantizedData[1], PositionScale, PositionBias);
 				const FVector3f Scale		= FGaussianSplatShared::Unpack_11_11_10_Exp(QuantizedData[2], QuantizedFormat->ScaleScaleBias[0], QuantizedFormat->ScaleScaleBias[1]);
 				const FQuat4f   Rotation	= FGaussianSplatShared::UnpackQuat(QuantizedData[3]);
 				const float     Opacity		= FGaussianSplatShared::Unpack_8_8_8_8(QuantizedData[4], QuantizedFormat->ColorScaleBias[0], QuantizedFormat->ColorScaleBias[1]).W;
@@ -222,16 +231,16 @@ namespace NDIGaussianSplatLocal
 			const int32 Index = FMath::Clamp(InIndex.GetAndAdvance(), 0, IndexClamp);
 			const int32 Coefficient = InCoefficient.GetAndAdvance();
 			FVector3f Value = FVector3f::ZeroVector;
-			if (Coefficient >= 0 && Coefficient < SHDimension)
+			if (InstanceData->Resource->GetNumLOD0Splats() > 0 && Coefficient >= 0 && Coefficient < SHDimension)
 			{
 				if (FloatFormat)
 				{
-					Value = FloatFormat->SHData[SIZE_T(Index) * SHSourceDimension + Coefficient];
+					Value = FloatFormat->SHData[SIZE_T(InstanceData->Resource->GetSourceSplatOffset() + Index) * SHSourceDimension + Coefficient];
 				}
 				else if (QuantizedFormat)
 				{
 					// The color word is word 4 of a record, the higher coefficients follow it one word each
-					const uint32 Packed = QuantizedFormat->Data[(SIZE_T(Index) * SplatStride) / sizeof(uint32) + 4 + Coefficient];
+					const uint32 Packed = QuantizedFormat->Data[(SIZE_T(InstanceData->Resource->GetSourceSplatOffset() + Index) * SplatStride) / sizeof(uint32) + 4 + Coefficient];
 					Value = Coefficient == 0
 						? FVector3f(FGaussianSplatShared::Unpack_8_8_8_8(Packed, QuantizedFormat->ColorScaleBias[0], QuantizedFormat->ColorScaleBias[1]))
 						: FVector3f(FGaussianSplatShared::Unpack_8_8_8_8(Packed, FVector4f(QuantizedFormat->SHScaleBias[0], 0.0f), FVector4f(QuantizedFormat->SHScaleBias[1], 0.0f)));
@@ -275,12 +284,18 @@ namespace NDIGaussianSplatLocal
 				Direction = FVector3f(Direction.Y, -Direction.Z, Direction.X);
 			}
 
+			if (NumSplats == 0)
+			{
+				OutColor.SetAndAdvance(FVector3f::ZeroVector);
+				continue;
+			}
+
 			// Read SH coefficients into Coefs[0..SHDimension-1]
 			FVector3f Coefs[16];
 
 			if (FloatFormat)
 			{
-				const uint32 SHDataOffset = SHSourceDimension * Index;
+				const SIZE_T SHDataOffset = SIZE_T(SHSourceDimension) * (InstanceData->Resource->GetSourceSplatOffset() + Index);
 				for (int32 iCoef = 0; iCoef < SHDimension; ++iCoef)
 				{
 					Coefs[iCoef] = FloatFormat->SHData[SHDataOffset + iCoef];
@@ -288,14 +303,14 @@ namespace NDIGaussianSplatLocal
 			}
 			else if (QuantizedFormat)
 			{
-				const uint32 ReadOffset = Index * InstanceData->Resource->GetSplatStride();
+				const SIZE_T ReadOffset = SIZE_T(InstanceData->Resource->GetSourceSplatOffset() + Index) * InstanceData->Resource->GetSplatStride();
 
 				uint32 PackedColor;
 				FMemory::Memcpy(&PackedColor, &QuantizedFormat->Data[(ReadOffset + FGaussianSplatShared::EQuantized_ColorOpacityOffset) / sizeof(uint32)], sizeof(uint32));
 				const FVector4f UnpackedColor = FGaussianSplatShared::Unpack_8_8_8_8(PackedColor, QuantizedFormat->ColorScaleBias[0], QuantizedFormat->ColorScaleBias[1]);
 				Coefs[0] = FVector3f(UnpackedColor.X, UnpackedColor.Y, UnpackedColor.Z);
 
-				uint32 SHOffset = ReadOffset + FGaussianSplatShared::EQuantized_Stride;
+				SIZE_T SHOffset = ReadOffset + FGaussianSplatShared::EQuantized_Stride;
 				for (int32 iCoef = 1; iCoef < SHDimension; ++iCoef)
 				{
 					uint32 PackedSH;
@@ -455,6 +470,13 @@ bool UNiagaraDataInterfaceGaussianSplatReader::InitPerInstanceData(void* PerInst
 
 	FInstanceData_GameThread* InstanceData_GT = new(PerInstanceData) FInstanceData_GameThread();
 	InstanceData_GT->Resource = GaussianSplat ? GaussianSplat->GetResource() : FGaussianSplatRenderResource::GetEmptyResource();
+	// CPU simulation needs the resident layout selected during resource initialization.
+	if (IsUsedWithCPUScript() && !InstanceData_GT->Resource->IsInitialized())
+	{
+		FRenderCommandFence InitFence;
+		InitFence.BeginFence();
+		InitFence.Wait();
+	}
 	InstanceData_GT->MaxSHDegree = FMath::Clamp(MaxSHDegree.Get(MaxSupportedSHDegree), 0, MaxSupportedSHDegree);
 
 	if ( IsUsedWithGPUScript() )
@@ -607,6 +629,7 @@ bool UNiagaraDataInterfaceGaussianSplatReader::AppendCompileHash(FNiagaraCompile
 
 	bool bSuccess = Super::AppendCompileHash(InVisitor);
 	InVisitor->UpdateShaderFile(TemplateShaderFilePath);
+	InVisitor->UpdateShaderFile(TEXT("/Plugin/GaussianSplat/Private/GaussianSplatCommon.ush"));
 	InVisitor->UpdateShaderParameters<FShaderParameters>();
 	return bSuccess;
 }
@@ -641,11 +664,15 @@ void UNiagaraDataInterfaceGaussianSplatReader::SetShaderParameters(const FNiagar
 	ShaderParameters->SplatDataStride	= InstanceData.Resource->GetSplatStride();
 	ShaderParameters->SplatData			= RDGBufferSRV;
 
+	// The resident level has a uniform cluster span, with an optional shorter final cluster.
+	const TRefCountPtr<FRDGPooledBuffer>& ClusterBuffer = InstanceData.Resource->GetClusterBuffer();
+	const bool bHasClusters = ClusterBuffer.IsValid() && InstanceData.Resource->GetNumClusters() > 0;
+	ShaderParameters->ClusterBuffer		= GraphBuilder.CreateSRV(bHasClusters ? GraphBuilder.RegisterExternalBuffer(ClusterBuffer) : GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FGaussianSplatCluster)));
+	ShaderParameters->SplatsPerCluster = InstanceData.Resource->GetLOD0SplatsPerCluster();
+
 	if (const FGaussianSplatFormatQuantized* QuantizedFormat = InstanceData.Resource->GetRuntimeData().GetPtr<FGaussianSplatFormatQuantized>())
 	{
 		ShaderParameters->SplatFormat		= 1;
-		ShaderParameters->PositionScale		= QuantizedFormat->PositionScaleBias[0];
-		ShaderParameters->PositionBias		= QuantizedFormat->PositionScaleBias[1];
 		ShaderParameters->ScaleScale		= QuantizedFormat->ScaleScaleBias[0];
 		ShaderParameters->ScaleBias			= QuantizedFormat->ScaleScaleBias[1];
 		ShaderParameters->ColorScale		= QuantizedFormat->ColorScaleBias[0];
@@ -656,8 +683,6 @@ void UNiagaraDataInterfaceGaussianSplatReader::SetShaderParameters(const FNiagar
 	else
 	{
 		ShaderParameters->SplatFormat		= 0;
-		ShaderParameters->PositionScale		= FVector3f::Zero();
-		ShaderParameters->PositionBias		= FVector3f::Zero();
 		ShaderParameters->ScaleScale		= FVector3f::Zero();
 		ShaderParameters->ScaleBias			= FVector3f::Zero();
 		ShaderParameters->ColorScale		= FVector4f::Zero();

@@ -4,7 +4,29 @@
 
 #include "CoreMinimal.h"
 #include "GlobalShader.h"
+#include "RenderGraphFwd.h"
 #include "ShaderParameterStruct.h"
+
+namespace NiagaraGaussianSplat
+{
+	// One thread group builds one cluster, so the cluster size is also the build shaders' group size
+	static constexpr uint32 SplatsPerCluster = 64;
+	static_assert(FMath::IsPowerOfTwo(SplatsPerCluster), "Cluster bounds reductions require a power-of-two group size");
+
+	// Returns false without adding a pass when the cluster shader is not available on the current platform
+	GAUSSIANSPLATNIAGARASHADER_API bool AddBuildClustersPass(
+		FRDGBuilder& GraphBuilder,
+		uint32 NumSplats,
+		uint32 BufferFormat,
+		uint32 BufferStride,
+		float BoundsScale,
+		const FVector3f& ScaleScale,
+		const FVector3f& ScaleBias,
+		FRDGBufferRef PositionBuffer,
+		FRDGBufferRef SplatBuffer,
+		FRDGBufferRef ClusterBuffer
+	);
+}
 
 class FNiagaraBuildGaussianSplatsCS : public FGlobalShader
 {
@@ -36,11 +58,13 @@ class FNiagaraBuildGaussianSplatsCS : public FGlobalShader
 
 		SHADER_PARAMETER(uint32, MaxSplats)
 		SHADER_PARAMETER(uint32, SplatStride)
+		SHADER_PARAMETER(float, BoundsScale)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FGaussianSplatCluster>, RWClusterBuffer)
 		SHADER_PARAMETER(FMatrix44f, WorkingColorSpaceToSRGB)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWSplatBuffer)
 	END_SHADER_PARAMETER_STRUCT()
 
-	static constexpr int32 ThreadGroupSize = 64;
+	static constexpr int32 ThreadGroupSize = int32(NiagaraGaussianSplat::SplatsPerCluster);
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);

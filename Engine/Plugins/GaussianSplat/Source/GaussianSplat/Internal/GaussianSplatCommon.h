@@ -26,8 +26,8 @@ enum class EGaussianSplatCoordinateSpace : uint8
 UENUM()
 enum class EGaussianSplatClusterGrouping : uint8
 {
-	// Disabled
-	None UMETA(DisplayName = "None"),
+	// Upgraded to Sequential when building runtime data
+	None UMETA(Hidden),
 
 	// Sequential grouping
 	Sequential UMETA(DisplayName = "Sequential"),
@@ -48,6 +48,7 @@ namespace GaussianSplatCommon
 	static constexpr int32 MaxSupportedSHDegree = 3;
 	static constexpr float SplatBoundsScale = UE_SQRT_2 * GAUSSIAN_SPLAT_RADIUS;
 	static constexpr int32 MinSplatsPerCluster = 16;
+	static constexpr int32 MaxSplatsPerCluster = 1024;
 
 	inline int32 GetSHDimension(int32 SHDegree)
 	{
