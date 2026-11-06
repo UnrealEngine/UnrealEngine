@@ -262,6 +262,11 @@ namespace EpicGames.MCP.Automation
 		public static MCPPlatform WindowsLuna = FindOrAddByName("WindowsLuna");
 		
 		/// <summary>
+		/// WindowsJioCloud Platform.
+		/// </summary>
+		public static MCPPlatform WindowsJioCloud = FindOrAddByName("WindowsJioCloud");
+		
+		/// <summary>
 		/// WindowsMSG Platform.
 		/// </summary>
 		public static MCPPlatform WindowsMSG = FindOrAddByName("WindowsMSG");
