@@ -1298,31 +1298,62 @@ void UCustomizableObjectSystemPrivate::DiscardInstance(UCustomizableObjectInstan
 }
 
 
-void TryAutomaticCompilation(UCustomizableObjectInstance* Instance)
+/** Compiles the Customizable Object of the Instance if it is not compiled and the automatic compilation is enabled.
+ * The compilation is always asynchronous, regardless of IsAutoCompilationSync.
+ * @return True if the Customizable Object is being compiled asynchronously (either by this call or by a previous request). */
+bool TryAutomaticCompilation(UCustomizableObjectInstance* Instance)
 {
 #if WITH_EDITOR
 	if (!IsValid(Instance))
 	{
-		return;
+		return false;
 	}
 
 	UCustomizableObject* Object = Instance->GetCustomizableObject();
-	if (!IsValid(Object) || Object->GetPrivate()->IsCookedForEditor())
+	if (!IsValid(Object))
 	{
-		return;
+		return false;
 	}
 
-	if (!Object->IsCompiled() &&
-		Object->GetPrivate()->CompilationResult != ECompilationResultPrivate::Errors) // Avoid constantly retry failed compilations.
+	ICustomizableObjectEditorModule* EditorModule = ICustomizableObjectEditorModule::Get();
+	if (!EditorModule)
 	{
-		if (ICustomizableObjectEditorModule* EditorModule = ICustomizableObjectEditorModule::Get())
-		{
-			FCompileParams CompileParams;
-			CompileParams.bSkipIfCompiled = true;
-
-			EditorModule->CompileCustomizableObject(*Object, &CompileParams, true, false);
-		}
+		return false;
 	}
+
+	if (EditorModule->IsCompiling(*Object))
+	{
+		return true;
+	}
+
+	if (Object->IsCompiled() ||
+		Object->GetPrivate()->IsCookedForEditor() ||
+		Object->GetPrivate()->CompilationResult == ECompilationResultPrivate::Errors) // Avoid constantly retry failed compilations.
+	{
+		return false;
+	}
+
+	const UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
+	if (!System || !System->IsAutoCompileEnabled())
+	{
+		return false;
+	}
+
+	// The cook is also a commandlet. Do not warn, otherwise we could end up invalidating the cook for no reason.
+	if (IsRunningCookCommandlet() || (IsRunningCommandlet() && !System->IsAutoCompileCommandletEnabled()))
+	{
+		return false;
+	}
+
+	FCompileParams CompileParams;
+	CompileParams.bSkipIfCompiled = true;
+	CompileParams.bAsync = true; // Always async. Synchronous compilations tick the system (BlockTillAllRequestsFinished), which can not be re-entered from here (MainTick or a Game Thread pipe task). Updates wait until the compilation finishes.
+
+	EditorModule->CompileCustomizableObject(*Object, &CompileParams, true, false);
+
+	return EditorModule->IsCompiling(*Object);
+#else
+	return false;
 #endif
 }
 
@@ -1334,9 +1365,10 @@ void UCustomizableObjectSystemPrivate::EnqueueUpdateSkeletalMesh(const TSharedRe
 	
 	UCustomizableObjectInstance* Instance = Context->Instance.Get();
 
-	TryAutomaticCompilation(Instance);
+	// Updates are not started while there are compilations pending (see UpdateTick). Once started, TryStartUpdate checks again if the Instance can be updated.
+	const bool bCompiling = TryAutomaticCompilation(Instance);
 
-	if (!CanUpdate(Instance))
+	if (!bCompiling && !CanUpdate(Instance))
 	{
 		Context->UpdateResult = EUpdateResult::Error;
 		FinishUpdateGlobal(Context);
@@ -1372,7 +1404,8 @@ void UCustomizableObjectSystemPrivate::EnqueueUpdateSkeletalMesh(const TSharedRe
 			return; // The requested update is equal to the running update.
 		}
 
-		if (Context->GetCapturedDescriptorHash() == InstancePrivate->CommittedDescriptorHash &&
+		if (!bCompiling && // The committed descriptor will be invalidated once compiled.
+			Context->GetCapturedDescriptorHash() == InstancePrivate->CommittedDescriptorHash &&
 			!(CurrentMutableOperation &&
 				Instance == CurrentMutableOperation->Instance)) // This condition is necessary because even if the descriptor is a subset, it will be replaced by the CurrentMutableOperation
 		{
