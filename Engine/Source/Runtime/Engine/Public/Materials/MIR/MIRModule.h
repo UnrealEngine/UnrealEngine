@@ -114,8 +114,8 @@ public:
 		// Whether this output is evaluated per-vertex or per-pixel.
 		MIR::EMaterialOutputFrequency Frequency;
 
-		// The output's own entry point evaluated by its getter, or INDEX_NONE when evaluated in the stage entry point.
-		int32 EntryPointIndex = INDEX_NONE;
+		// When non-null, the getter fully evaluates this subgraph rather than using a cached Parameters field.
+		MIR::FValue* ExpressionGetterArg = nullptr;
 	};
 
 	// Specific Substrate data that needs to be handled in a specific way today when emitting back shader code from IR.

@@ -268,22 +268,19 @@ struct MIR::Internal::FModuleBuilder
 		Module->BlendMode = Params.MaterialSettings.BlendMode;
 		Module->MaterialDomain = Params.MaterialSettings.MaterialDomain;
 
-		// Declare the material entry points, see MIR::FMaterialEntryPoints.
-		const int32 NumProperties = MaterialAttributesAggregate::GetMaterialProperties().Num();
-		const MIR::FMaterialEntryPoints* EntryPoints = Module->UserData().SetNew<MIR::FMaterialEntryPoints>(MIR::FMaterialEntryPoints{
-			.VertexStage = Module->AddEntryPoint(TEXTVIEW("VertexStage"), MIR::Stage_Vertex, 1),
-			.PixelStage = Module->AddEntryPoint(TEXTVIEW("PixelStage"), MIR::Stage_Pixel, NumProperties),
-			.ComputeStage = Module->AddEntryPoint(TEXTVIEW("ComputeStage"), MIR::Stage_Compute, NumProperties),
-			.WorldPositionOffset = Module->AddEntryPoint(TEXTVIEW("WorldPositionOffset"), MIR::Stage_Vertex, 1),
-			.VertexInterpolators = Module->AddEntryPoint(TEXTVIEW("VertexInterpolators"), MIR::Stage_Vertex),
-		});
+		// Declare a entry point to evaluate the vertex stage.
+		Module->AddEntryPoint(TEXTVIEW("VertexStage"), MIR::Stage_Vertex, 1);
+
+		// Declare the entry points to evaluate both the pixel and compute stages.
+		int32 Num = MaterialAttributesAggregate::GetMaterialProperties().Num();
+		Module->AddEntryPoint(TEXTVIEW("PixelStage"), MIR::Stage_Pixel, Num);
+		Module->AddEntryPoint(TEXTVIEW("ComputeStage"), MIR::Stage_Compute, Num);
 
 		// Setup the emitter
 		Emitter.ModuleBuilder = this;
 		Emitter.bIsPreviewMaterial = Params.bIsPreviewMaterial;
 		Emitter.bValidationMode = Params.bValidationMode;
 		Emitter.Profile = Params.Profile;
-		Emitter.VertexInterpolatorsEntryPointIndex = EntryPoints->VertexInterpolators;
 		Emitter.MaterialInterface = Params.MaterialInterface;
 		Emitter.BaseMaterial = Params.MaterialInterface->GetBaseMaterial();
 		Emitter.BuildUserDataPtr = Params.UserData;

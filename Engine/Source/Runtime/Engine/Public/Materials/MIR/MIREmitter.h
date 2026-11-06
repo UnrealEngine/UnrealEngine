@@ -812,7 +812,7 @@ public:
 	// MIR_TODO: see Private_SetMaterialOutput
 	UE_API void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency);
 	UE_API void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TFunctionRef<void(MIR::FModule&)> Func);
-	UE_API void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TConstArrayView<bool> DedicatedEntryPointFlags);
+	UE_API void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TConstArrayView<bool> InlineGetterFlags);
 	UE_API void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, ECustomOutputEvaluation Evaluation);
 	
 	// Emits a 2D column vector from X and Y scalars.
@@ -1234,9 +1234,6 @@ private:
 
 	// The behavioral profile the translator follows for this material.
 	EMaterialTranslatorProfile Profile = EMaterialTranslatorProfile::Compatibility;
-
-	// The vertex stage entry point evaluating the vertex interpolator writes, see VertexInterpolator().
-	int32 VertexInterpolatorsEntryPointIndex = INDEX_NONE;
 
 	// The material interface being translated.
 	UMaterialInterface* MaterialInterface{};

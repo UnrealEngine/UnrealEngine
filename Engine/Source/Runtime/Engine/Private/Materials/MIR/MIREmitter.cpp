@@ -4,7 +4,6 @@
 
 #include "Algo/AnyOf.h"
 #include "Algo/Count.h"
-#include "Algo/Find.h"
 #include "Algo/Unique.h"
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
@@ -182,7 +181,7 @@ struct FEmitter::FPrivate
 	}
 
 	// Shared implementation of the FEmitter::SetCustomOutputs overloads.
-	static void SetCustomOutputs(FEmitter& Emitter, FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TConstArrayView<bool> DedicatedEntryPointFlags, ECustomOutputEvaluation Evaluation);
+	static void SetCustomOutputs(FEmitter& Emitter, FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TConstArrayView<bool> InlineGetterFlags, ECustomOutputEvaluation Evaluation);
 
 	// Wraps the deprecated FEmitter::MakeParameterInfo.
 	static FMaterialParameterInfo MakeParameterInfo(FEmitter& Emitter, FName ParameterName)
@@ -1813,7 +1812,7 @@ static TOptional<FValueRef> TryHoistStageSwitch(FEmitter& Em, EmitFn&& EmitPerSt
 }
 
 // Emits one SetMaterialOutput instruction bound to a specific stage, with Arg peeled to its stage-pure value.
-// The instruction is added to the given entry point, which defaults to the one evaluating the stage material attributes.
+// The instruction is added to the given entry point, which defaults to the stage's own.
 static FSetMaterialOutput* EmitSetMaterialOutputForStage(FEmitter& Em, MIR::FModule* Module, FStringView Name, EMaterialProperty Property, EMaterialOutputFrequency Frequency, FValueRef Arg, MIR::EStage Stage, int32 EntryPointIndex = INDEX_NONE)
 {
 	if (Arg.IsValid())
@@ -1864,8 +1863,7 @@ static FSetMaterialOutput* EmitSetMaterialOutputForStage(FEmitter& Em, MIR::FMod
                     : 1; 							// All other attributes (BaseColor, Emissive, etc)
 
 	// Push the instruction to the appropriate entry point outputs in the module.
-	const int32 TargetEntryPointIndex = EntryPointIndex != INDEX_NONE ? EntryPointIndex : Module->UserData().Get<MIR::FMaterialEntryPoints>()->GetStageEntryPoint(Stage);
-	Module->GetEntryPoint(TargetEntryPointIndex).Outputs.Push(Instr);
+	Module->GetEntryPoint(EntryPointIndex != INDEX_NONE ? EntryPointIndex : Stage).Outputs.Push(Instr);
 	
 	return Instr;
 }
@@ -1882,8 +1880,7 @@ static TStaticArray<FSetMaterialOutput*, 2> CreateSetMaterialOutputs(FEmitter& E
 	TStaticArray<FSetMaterialOutput*, 2> Instrs{ InPlace, nullptr };
 	if (Frequency == EMaterialOutputFrequency::PerVertex)
 	{
-		const int32 EntryPointIndex = Property == MP_WorldPositionOffset ? Module->UserData().Get<MIR::FMaterialEntryPoints>()->WorldPositionOffset : INDEX_NONE;
-		Instrs[0] = EmitSetMaterialOutputForStage(Em, Module, Name, Property, Frequency, Arg, MIR::Stage_Vertex, EntryPointIndex);
+		Instrs[0] = EmitSetMaterialOutputForStage(Em, Module, Name, Property, Frequency, Arg, MIR::Stage_Vertex);
 		return Instrs;
 	}
 	Instrs[0] = EmitSetMaterialOutputForStage(Em, Module, Name, Property, Frequency, Arg, MIR::Stage_Pixel);
@@ -1921,9 +1918,9 @@ void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Arg
 	Func(*Module);
 }
 
-void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TConstArrayView<bool> DedicatedEntryPointFlags)
+void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TConstArrayView<bool> InlineGetterFlags)
 {
-	FPrivate::SetCustomOutputs(*this, Name, Args, Frequency, DedicatedEntryPointFlags, ECustomOutputEvaluation::Shared);
+	FPrivate::SetCustomOutputs(*this, Name, Args, Frequency, InlineGetterFlags, ECustomOutputEvaluation::Shared);
 }
 
 void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, ECustomOutputEvaluation Evaluation)
@@ -1931,7 +1928,7 @@ void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Arg
 	FPrivate::SetCustomOutputs(*this, Name, Args, Frequency, TConstArrayView<bool>{}, Evaluation);
 }
 
-void FEmitter::FPrivate::SetCustomOutputs(FEmitter& Emitter, FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TConstArrayView<bool> DedicatedEntryPointFlags, ECustomOutputEvaluation Evaluation)
+void FEmitter::FPrivate::SetCustomOutputs(FEmitter& Emitter, FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TConstArrayView<bool> InlineGetterFlags, ECustomOutputEvaluation Evaluation)
 {
 	MIR::FModule* Module = Emitter.Module;
 
@@ -1956,7 +1953,7 @@ void FEmitter::FPrivate::SetCustomOutputs(FEmitter& Emitter, FStringView Name, T
 
 	// Vertex attribute evaluation also produces the previous-frame values, which a dedicated entry point would lose.
 	const bool bDedicatedEntryPoint = Evaluation == ECustomOutputEvaluation::DedicatedEntryPoint;
-	if ((bDedicatedEntryPoint || Algo::Find(DedicatedEntryPointFlags, true)) && Frequency != EMaterialOutputFrequency::PerPixel)
+	if (bDedicatedEntryPoint && Frequency != EMaterialOutputFrequency::PerPixel)
 	{
 		ReportStructuralError(FString::Printf(TEXT("Custom output '%.*s' can only use a dedicated entry point when evaluated per-pixel."), Name.Len(), Name.GetData()));
 		return;
@@ -2006,20 +2003,15 @@ void FEmitter::FPrivate::SetCustomOutputs(FEmitter& Emitter, FStringView Name, T
 			continue;
 		}
 
-		// An output with its own entry point is evaluated only there, by its getter.
-		if (DedicatedEntryPointFlags.IsValidIndex(i) && DedicatedEntryPointFlags[i])
-		{
-			const int32 OutputEntryPointIndex = Module->AddEntryPoint(OutputName, MIR::Stage_Pixel, 1);
-			FSetMaterialOutput* Instr = EmitSetMaterialOutputForStage(Emitter, Module, OutputName, MP_CustomOutput, Frequency, Args[i], MIR::Stage_Pixel, OutputEntryPointIndex);
-			Module->AddCustomOutput({ Instr->Name, Args[i]->Type, Frequency, OutputEntryPointIndex });
-			continue;
-		}
-
 		// Create the custom output SetMaterialOutput instructions.
 		TStaticArray<FSetMaterialOutput*, 2> Instrs = CreateSetMaterialOutputs(Emitter, Module, OutputName, MP_CustomOutput, Frequency, Args[i]);
 
+		// Determine whether this output needs an expression getter (re-evaluates subgraph instead of reading cached field).
+		const bool bExpressionGetter = InlineGetterFlags.IsValidIndex(i) && InlineGetterFlags[i];
+		MIR::FValue* Arg = bExpressionGetter ? Instrs[0]->Arg : nullptr;
+
 		// Declare the custom output descriptor onto the module.
-		Module->AddCustomOutput({ Instrs[0]->Name, Args[i]->Type, Frequency });
+		Module->AddCustomOutput({ Instrs[0]->Name, Args[i]->Type, Frequency, Arg });
 	}
 }
 
@@ -6029,8 +6021,6 @@ FValueRef FEmitter::VertexInterpolator(FValueRef VertexValue)
 	// Create the paired vertex write and interpolated read.
 	FSetVertexInterpolator SetInstrProto = MakePrototype<FSetVertexInterpolator>(FType::MakeVoid());
 	SetInstrProto.Arg = VertexValue;
-	checkf(VertexInterpolatorsEntryPointIndex != INDEX_NONE && Module->GetEntryPoint(VertexInterpolatorsEntryPointIndex).Stage == MIR::Stage_Vertex, TEXT("Vertex interpolators require a vertex stage entry point to be evaluated in."));
-	SetInstrProto.EntryPointIndex = VertexInterpolatorsEntryPointIndex;
 
 	FGetVertexInterpolator GetInstrProto = MakePrototype<FGetVertexInterpolator>(VertexValue->Type);
 	GetInstrProto.SetInstr = EmitPrototype(*this, SetInstrProto)->As<FSetVertexInterpolator>();

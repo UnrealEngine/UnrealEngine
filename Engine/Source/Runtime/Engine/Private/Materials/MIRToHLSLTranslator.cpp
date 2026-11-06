@@ -386,7 +386,11 @@ static void PrintMaterialPropertyName(FPrinter& Printer, EMaterialProperty Prope
 	}
 }
 
-// Number of float2 entries occupied by the user vertex interpolator block.
+// Name of the FMaterialVertexParameters member holding the user vertex interpolator block, declared via
+// the material_vertex_parameter_decls template parameter.
+static constexpr FStringView UserVertexInterpolatorsMemberName = TEXTVIEW("UserVertexInterpolators");
+
+// Number of float2 entries occupied by the user vertex interpolator block. 
 // Interpolators are packed two float scalars per entry.
 static int32 GetNumUserVertexInterpolatorEntries(MIR::FModule const* Module)
 {
@@ -449,8 +453,9 @@ struct FEntryPointCodeGen
 	// full precision and the cast is applied on the result instead.
 	bool bCurrentConsumerHasHalfOperand{};
 
-	// When set, this entry point output is lowered as the return statement of the generated function.
-	const MIR::FInstruction* ReturnedOutput = nullptr;
+	// When non-null, LowerBlock skips any instruction not present in this set.
+	// Used to emit only the subgraph reachable from a selected set of output values.
+	TSet<MIR::FValue const*> const* ReachableFilter = nullptr;
 
 	// When non-null, every emitted LWC helper (WS*) call is tallied here for the editor's material stats grid.
 	FMaterialCompilationOutput* LWCUsageOutput = nullptr;
@@ -503,31 +508,52 @@ struct FEntryPointCodeGen
 		}
 	}
 
-	// Generates the HLSL evaluating the outputs of the given entry point.
-	FResult GenerateEntryPoint(int32 ModuleEntryPointIndex, bool bPreviousFrame = false)
+	// Generates the HLSL reachable through ReachableValues, or the full entry point when null.
+	FResult GenerateEntryPoint(int32 ModuleEntryPointIndex, bool bPreviousFrame = false, TSet<MIR::FValue const*> const* ReachableValues = nullptr)
 	{
 		const MIR::FModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(ModuleEntryPointIndex);
 
 		CurrentEntryPointIndex = ModuleEntryPointIndex;
 		CurrentStage = EntryPoint.Stage;
 		bCompilingPreviousFrame = bPreviousFrame;
+		ReachableFilter = ReachableValues;
 		InstrToLocalIndex.Empty(InstrToLocalIndex.Num());
 
 		LowerBlock(EntryPoint.RootBlock);
+		ReachableFilter = nullptr;
 
 		return { MoveTemp(OutputNormalAttributeCode), MoveTemp(Printer.Buffer) };
 	}
 
-	// Generates the body of a function returning the single output of the given entry point.
-	FString GenerateGetterBody(int32 ModuleEntryPointIndex, bool bPreviousFrame = false)
+	// Generates an expression getter function body.
+	// Emits locals for the subgraph rooted at Arg, then a return statement. 
+	// Must be called on a fresh FEntryPointCodeGen instance.
+	// After the call, Printer.Buffer holds the body content ready to embed in a function.
+	void GenerateGetterBody(MIR::FValue const* Arg, MIR::EStage Stage, bool bPreviousFrame = false)
 	{
-		const MIR::FModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(ModuleEntryPointIndex);
-		check(EntryPoint.Outputs.Num() == 1);
+		// Backward DFS from Arg to collect all values it transitively depends on.
+		TSet<MIR::FValue const*> Reachable;
+		TArray<MIR::FValue const*> WorkList;
+		WorkList.Add(Arg);
+		CollectReachableValues(WorkList, Stage, Reachable);
 
-		ReturnedOutput = EntryPoint.Outputs[0];
-		FString Body = GenerateEntryPoint(ModuleEntryPointIndex, bPreviousFrame).NonNormalHLSL;
-		ReturnedOutput = nullptr;
-		return Body;
+		// Configure this instance to emit only the reachable subgraph.
+		// Note: CurrentEntryPointIndex is used as an EStage here. This relies on the convention
+		// that stage entry points are added in stage-enum order (Stage_Vertex=0, Stage_Pixel=1,
+		// Stage_Compute=2), so the enum value equals the MIR::FModule::EntryPoints array index.
+		ReachableFilter = &Reachable;
+		CurrentEntryPointIndex = Stage;
+		CurrentStage = Stage;
+		bCompilingPreviousFrame = bPreviousFrame;
+		InstrToLocalIndex.Empty();
+
+		// Emit local variable declarations for the subgraph.
+		const MIR::FModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(Stage);
+		LowerBlock(EntryPoint.RootBlock);
+		ReachableFilter = nullptr;
+
+		// Emit the return statement.
+		Printer << TEXTVIEW("return ") << LowerValue(Arg) << EndOfStatement;
 	}
 
 	// Lowers each instruction in the block to HLSL, declaring a local for each result that needs one.
@@ -1487,12 +1513,6 @@ struct FEntryPointCodeGen
 
 	void LowerSetMaterialOutput(const MIR::FSetMaterialOutput* SetMaterialOutput)
 	{
-		if (SetMaterialOutput == ReturnedOutput)
-		{
-			Printer << TEXTVIEW("return ") << LowerValue(SetMaterialOutput->Arg);
-			return;
-		}
-
 		if (SetMaterialOutput->Property >= MP_CustomizedUVs0 && SetMaterialOutput->Property <= MP_LastCustomizedUVs)
 		{
 			Printer << TEXTVIEW("Parameters.CustomizedUVs[") << (int)(SetMaterialOutput->Property - MP_CustomizedUVs0) << TEXT(']');
@@ -2265,7 +2285,6 @@ struct FEntryPointCodeGen
 		}
 	}
 
-	// Only lowered into the body of GetCustomInterpolators, see GenerateCustomInterpolatorsBody.
 	void LowerSetVertexInterpolator(const MIR::FSetVertexInterpolator* SetVertexInterpolator)
 	{
 		// If the argument is foldable, first assign it to a HLSL local variable to avoid getting it evaluated more than once should
@@ -2284,12 +2303,22 @@ struct FEntryPointCodeGen
 			{
 				Printer << EndOfStatement;
 			}
-			Printer << TEXTVIEW("OutTexCoords[") << RegisterIndex << TEXTVIEW("].") << RegisterSwizzle << TEXTVIEW(" = _") << Local;
+			const int32 StoragePageIndex = GetVertexInterpolatorStoragePageIndex(RegisterIndex);
+			Printer << TEXTVIEW("Parameters.") << UserVertexInterpolatorsMemberName << TEXT('[') << StoragePageIndex << TEXTVIEW("].") << RegisterSwizzle << TEXTVIEW(" = _") << Local;
 			if (!ArgumentSwizzle.IsEmpty())
 			{
 				Printer << TEXTVIEW(".") << ArgumentSwizzle;
 			}
 		});
+	}
+
+	// Maps an interpolator page to its compact index in the dedicated vertex-stage storage.
+	int32 GetVertexInterpolatorStoragePageIndex(int32 InterpolatorPageIndex) const
+	{
+		// Remove TexCoord pages that appear before this interpolator page.
+		const uint32 EarlierPageMask = (1u << InterpolatorPageIndex) - 1u;
+		const int32 NumEarlierTexCoordPages = FMath::CountBits(Module->GetStatistics().InterpolatedTexCoordsMask & EarlierPageMask);
+		return InterpolatorPageIndex - NumEarlierTexCoordPages;
 	}
 
 	void LowerCall(const MIR::FCall* Call)
@@ -2654,41 +2683,38 @@ struct FEntryPointCodeGen
 
 	/* helpers */
 
-	// Matches legacy by keeping WPO out of the shared vertex attribute evaluation.
-	static FString GenerateWorldPositionOffsetGetterBody(const MIR::FModule* Module, FAggregatesRequiringDeclaration& MaterialAggregatesRequiringDeclaration, bool bPreviousFrame, FMaterialCompilationOutput* LWCUsageOutput)
+	// Drains WorkList while collecting its transitive dependencies.
+	static void CollectReachableValues(TArray<MIR::FValue const*>& WorkList, MIR::EStage Stage, TSet<MIR::FValue const*>& OutReachable)
 	{
-		const int32 EntryPointIndex = Module->UserData().Get<MIR::FMaterialEntryPoints>()->WorldPositionOffset;
-		if (Module->GetEntryPoint(EntryPointIndex).Outputs.IsEmpty())
+		while (WorkList.Num() > 0)
+		{
+			MIR::FValue const* Value = WorkList.Pop();
+			if (OutReachable.Contains(Value))
+			{
+				continue;
+			}
+			OutReachable.Add(Value);
+			for (MIR::FValue const* Use : Value->GetUsesInStage(Stage))
+			{
+				if (Use)
+				{
+					WorkList.Add(Use);
+				}
+			}
+		}
+	}
+
+	// Matches legacy by keeping WPO out of the shared vertex attribute evaluation.
+	static FString GenerateWorldPositionOffsetGetterBody(const MIR::FModule* Module, FAggregatesRequiringDeclaration& MaterialAggregatesRequiringDeclaration, MIR::FValue const* WorldPositionOffset, bool bPreviousFrame, FMaterialCompilationOutput* LWCUsageOutput)
+	{
+		if (!WorldPositionOffset)
 		{
 			return FString(TEXT("return float3(0, 0, 0)"));
 		}
 
 		FEntryPointCodeGen CodeGen { Module, MaterialAggregatesRequiringDeclaration, LWCUsageOutput };
-		return CodeGen.GenerateGetterBody(EntryPointIndex, bPreviousFrame);
-	}
-
-	// Matches legacy by evaluating custom vertex interpolators where GetCustomInterpolators is called, which vertex factories
-	// do after world position offset, rather than in the shared vertex attribute evaluation that runs before it.
-	static FString GenerateCustomInterpolatorsBody(const MIR::FModule* Module, FAggregatesRequiringDeclaration& MaterialAggregatesRequiringDeclaration, FMaterialCompilationOutput* LWCUsageOutput)
-	{
-		const int32 EntryPointIndex = Module->UserData().Get<MIR::FMaterialEntryPoints>()->VertexInterpolators;
-		FEntryPointCodeGen CodeGen { Module, MaterialAggregatesRequiringDeclaration, LWCUsageOutput };
-
-		// Zero the pages first, like legacy, so a slot no interpolator writes holds a defined value.
-		uint32 WrittenPagesMask = 0;
-		for (MIR::FInstruction const* Output : Module->GetEntryPoint(EntryPointIndex).Outputs)
-		{
-			CodeGen.ComputeUserVertexInterpolatorAllocation(MIR::As<MIR::FSetVertexInterpolator>(Output), [&WrittenPagesMask](int32 Index, int32 RegisterIndex, FStringView RegisterSwizzle, FStringView ArgumentSwizzle)
-			{
-				WrittenPagesMask |= 1u << RegisterIndex;
-			});
-		}
-		for (uint32 PagesMask = WrittenPagesMask; PagesMask != 0; PagesMask &= PagesMask - 1)
-		{
-			CodeGen.Printer << TEXTVIEW("OutTexCoords[") << (int32)FMath::CountTrailingZeros(PagesMask) << TEXTVIEW("] = 0.0f") << EndOfStatement;
-		}
-
-		return CodeGen.GenerateEntryPoint(EntryPointIndex).NonNormalHLSL;
+		CodeGen.GenerateGetterBody(WorldPositionOffset, MIR::Stage_Vertex, bPreviousFrame);
+		return MoveTemp(CodeGen.Printer.Buffer);
 	}
 
 	bool InstructionShouldBeInlined(const MIR::FInstruction* Instr) const
@@ -2720,6 +2746,12 @@ struct FEntryPointCodeGen
 	// Returns whether the instruction is linked into a block but not lowered into the HLSL being generated.
 	bool InstructionShouldBeSkipped(const MIR::FInstruction* Instr) const
 	{
+		// When generating an inline getter subgraph, skip any instruction not in the reachable set.
+		if (ReachableFilter && !ReachableFilter->Contains(Instr))
+		{
+			return true;
+		}
+
 		// @massimo.tristano This works but it isn't ideal. We should instead omit linking instruction
 		// in the Step_LinkInstructions (skip them) that do not satisfy this condition. Only instructions that truly need
 		// evaluation in the various stages should be linked so that here we never skip any.
@@ -2824,32 +2856,54 @@ struct FEntryPointCodeGen
 
 static void GenerateStageEntryPoints(const MIR::FModule* Module, TMap<FString, FString>& OutParameters, FAggregatesRequiringDeclaration& MaterialAggregatesRequiringDeclaration, FMaterialCompilationOutput* LWCUsageOutput)
 {
-	const MIR::FMaterialEntryPoints& EntryPoints = *Module->UserData().Get<MIR::FMaterialEntryPoints>();
 	FEntryPointCodeGen CodeGen { Module, MaterialAggregatesRequiringDeclaration, LWCUsageOutput };
 	FEntryPointCodeGen::FResult Result;
 
 	// World position offset gets its own function body rather than riding along in the vertex attribute blob, so that
 	// it is only instantiated where GetMaterialWorldPositionOffset is actually called.
-	OutParameters.Add(TEXT("get_material_world_position_offset_raw"), FEntryPointCodeGen::GenerateWorldPositionOffsetGetterBody(Module, MaterialAggregatesRequiringDeclaration, false, LWCUsageOutput));
-	OutParameters.Add(TEXT("get_material_previous_world_position_offset_raw"), FEntryPointCodeGen::GenerateWorldPositionOffsetGetterBody(Module, MaterialAggregatesRequiringDeclaration, true, LWCUsageOutput));
-	OutParameters.Add(TEXT("get_custom_interpolators"), FEntryPointCodeGen::GenerateCustomInterpolatorsBody(Module, MaterialAggregatesRequiringDeclaration, LWCUsageOutput));
+	MIR::FSetMaterialOutput const* WorldPositionOffsetOutput = nullptr;
+	TArray<MIR::FValue const*> NonWorldPositionOffsetOutputs;
+	for (MIR::FInstruction const* Output : Module->GetEntryPoint(MIR::Stage_Vertex).Outputs)
+	{
+		MIR::FSetMaterialOutput const* SetMaterialOutput = MIR::As<MIR::FSetMaterialOutput>(Output);
+		if (SetMaterialOutput && SetMaterialOutput->Property == MP_WorldPositionOffset)
+		{
+			WorldPositionOffsetOutput = SetMaterialOutput;
+		}
+		else
+		{
+			NonWorldPositionOffsetOutputs.Add(Output);
+		}
+	}
+
+	MIR::FValue const* WorldPositionOffset = WorldPositionOffsetOutput ? WorldPositionOffsetOutput->Arg : nullptr;
+	OutParameters.Add(TEXT("get_material_world_position_offset_raw"), FEntryPointCodeGen::GenerateWorldPositionOffsetGetterBody(Module, MaterialAggregatesRequiringDeclaration, WorldPositionOffset, false, LWCUsageOutput));
+	OutParameters.Add(TEXT("get_material_previous_world_position_offset_raw"), FEntryPointCodeGen::GenerateWorldPositionOffsetGetterBody(Module, MaterialAggregatesRequiringDeclaration, WorldPositionOffset, true, LWCUsageOutput));
+
+	TSet<MIR::FValue const*> ReachableVertexValues;
+	TSet<MIR::FValue const*> const* ReachableVertexFilter = nullptr;
+	if (WorldPositionOffsetOutput)
+	{
+		FEntryPointCodeGen::CollectReachableValues(NonWorldPositionOffsetOutputs, MIR::Stage_Vertex, ReachableVertexValues);
+		ReachableVertexFilter = &ReachableVertexValues;
+	}
 
 	// Generate current frame vertex stage HLSL
-	Result = CodeGen.GenerateEntryPoint(EntryPoints.VertexStage, false);
+	Result = CodeGen.GenerateEntryPoint(MIR::Stage_Vertex, false, ReachableVertexFilter);
 	OutParameters.Add(TEXT("evaluate_vertex_material_attributes"), MoveTemp(Result.NonNormalHLSL));
 
 	// Generate previous frame vertex stage HLSL
-	Result = CodeGen.GenerateEntryPoint(EntryPoints.VertexStage, true);
+	Result = CodeGen.GenerateEntryPoint(MIR::Stage_Vertex, true, ReachableVertexFilter);
 	OutParameters.Add(TEXT("evaluate_vertex_material_attributes_prev"), MoveTemp(Result.NonNormalHLSL));
 
 	// Generate pixel stage HLSL
-	Result = CodeGen.GenerateEntryPoint(EntryPoints.PixelStage);
+	Result = CodeGen.GenerateEntryPoint(MIR::Stage_Pixel);
 	Result.NonNormalHLSL += CodeGen.Module->GetSubstrateData().PixelInputInitializerValuesHLSL;
 	OutParameters.Add(TEXT("calc_pixel_material_inputs_normal"), MoveTemp(Result.NormalAttributeHLSL));
 	OutParameters.Add(TEXT("calc_pixel_material_inputs_other_inputs"), MoveTemp(Result.NonNormalHLSL));
 
 	// Generate compute stage HLSL
-	Result = CodeGen.GenerateEntryPoint(EntryPoints.ComputeStage);
+	Result = CodeGen.GenerateEntryPoint(MIR::Stage_Compute);
 	Result.NonNormalHLSL += CodeGen.Module->GetSubstrateData().PixelInputInitializerValuesHLSL;
 	OutParameters.Add(TEXT("calc_pixel_material_inputs_analytic_derivatives_normal"), MoveTemp(Result.NormalAttributeHLSL));
 	OutParameters.Add(TEXT("calc_pixel_material_inputs_analytic_derivatives_other_inputs"), MoveTemp(Result.NonNormalHLSL));
@@ -2888,6 +2942,16 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const MI
 		VertexPrinter << TEXTVIEW("MaterialFloat2 CustomizedUVs[") << NumCustomizedUVs << TEXT(']') << EndOfStatement;
 	}
 
+	// Dedicated storage for the user vertex interpolator block, float2 to match the interpolant array it feeds.
+	// Interpolators pack densely across the whole block, so an odd total register count leaves the second half of
+	// the last entry unwritten. get_custom_interpolators copies whole entries out, and the zero-initialization in
+	// MakeInitializedMaterialVertexParameters is what keeps that half a defined value.
+	const int32 NumUserVertexInterpolatorEntries = GetNumUserVertexInterpolatorEntries(Module);
+	if (NumUserVertexInterpolatorEntries > 0)
+	{
+		VertexPrinter << TEXTVIEW("float2 ") << UserVertexInterpolatorsMemberName << TEXT('[') << NumUserVertexInterpolatorEntries << TEXT(']') << EndOfStatement;
+	}
+
 	// Groups with their own entry point return their outputs in a dedicated struct instead, see below.
 	for (const MIR::FModule::FCustomOutputGroup& Group : Module->GetCustomOutputGroups())
 	{
@@ -2899,11 +2963,6 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const MI
 		for (int32 i = 0; i < Group.NumEmittedOutputs; ++i)
 		{
 			const MIR::FModule::FCustomOutput& Output = Module->GetCustomOutputs()[i + Group.CustomOutputInstructionsBegin];
-			if (Output.EntryPointIndex != INDEX_NONE)
-			{
-				continue;
-			}
-
 			FPrinter& ThePrinter = Output.Frequency == MIR::EMaterialOutputFrequency::PerVertex ? VertexPrinter : PixelPrinter;
 			ThePrinter << Output.Type << TEXT(' ') << Output.Name << EndOfStatement;
 		}
@@ -2974,12 +3033,16 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const MI
 
 			// Keep the implementation at native precision and convert only in the wrapper.
 			Printer << Output.Type << TEXTVIEW(" Get") << Output.Name << NativeSuffix << Signature << OpenBlock;
-			if (Output.EntryPointIndex != INDEX_NONE)
+			if (Output.ExpressionGetterArg)
 			{
+				// Expression getter: re-evaluate the subgraph rather than reading the cached Parameters field.
+				const MIR::EStage Stage = (Output.Frequency == MIR::EMaterialOutputFrequency::PerVertex) ? MIR::Stage_Vertex : MIR::Stage_Pixel;
+
 				Printer.Buffer.LeftChopInline(1); // GetterCG body has its own indentation; undo the tab OpenBlock added
 
 				FEntryPointCodeGen GetterCG(Module, MaterialAggregatesRequiringDeclaration, LWCUsageOutput);
-				Printer.Buffer.Append(GetterCG.GenerateGetterBody(Output.EntryPointIndex));
+				GetterCG.GenerateGetterBody(Output.ExpressionGetterArg, Stage);
+				Printer.Buffer.Append(GetterCG.Printer.Buffer);
 			}
 			else if (bDedicatedEntryPoint)
 			{
@@ -3188,7 +3251,7 @@ static void GenerateOtherTemplateStringParameters(const FMaterial* Material, con
 	const int32 NumUnusedPagesWithinTexCoordSpan = NumInterpolatedTexCoords - FMath::CountBits(ModuleStatistics.InterpolatedTexCoordsMask);
 	const int32 NumTexCoordInterpolators = NumInterpolatedTexCoords + FMath::Max(NumUserVertexInterpolators - NumUnusedPagesWithinTexCoordSpan, 0);
 	// Mesh UV-attribute count drives the vertex factory's TexCoord input declaration and fetch loop. It must
-	// cover every UV channel either stage reads without including user interpolators, which are not mesh UV channels.
+	// cover every UV channel either stage reads without including user interpolators, which use separate storage.
 	const int32 NumVertexTexCoords = FMath::Max(ModuleStatistics.NumVertexTexCoords, NumInterpolatedTexCoords);
 
 	// get_material_customized_u_vs
@@ -3202,6 +3265,22 @@ static void GenerateOtherTemplateStringParameters(const FMaterial* Material, con
 			Printer << i << TEXT(']') << EndOfStatement;
 		}
 		OutParameters.Add(TEXT("get_material_customized_u_vs"), MoveTemp(Printer.Buffer));
+	}
+
+	// get_custom_interpolators
+	{
+		FPrinter Printer { MaterialAggregatesRequiringDeclaration, 1 };
+		int32 StoragePageIndex = 0;
+		for (int32 InterpolatorPageIndex = 0; InterpolatorPageIndex < NumTexCoordInterpolators && StoragePageIndex < NumUserVertexInterpolators; ++InterpolatorPageIndex)
+		{
+			if ((ModuleStatistics.InterpolatedTexCoordsMask & (1u << InterpolatorPageIndex)) != 0)
+			{
+				continue;
+			}
+			Printer << TEXTVIEW("OutTexCoords[") << InterpolatorPageIndex << TEXTVIEW("] = Parameters.");
+			Printer << UserVertexInterpolatorsMemberName << TEXT('[') << StoragePageIndex++ << TEXT(']') << EndOfStatement;
+		}
+		OutParameters.Add(TEXT("get_custom_interpolators"), MoveTemp(Printer.Buffer));
 	}
 
 	// texcoords parameters
