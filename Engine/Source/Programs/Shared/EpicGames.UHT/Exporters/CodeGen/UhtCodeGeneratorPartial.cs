@@ -30,9 +30,12 @@ static class UhtCodeGeneratorPartial
 					// Members of an exported struct can't be exported themselves (C2487)
 					builder.Append('\t').Append(partial.IsRequiredApi ? "" : module.Api).Append("static int32 PartialOffset; \\\r\n");
 				}
-				builder.Append('\t').Append(partial.OwnerClassName).Append("& GetOwner() {");
+				// CA_ASSUME keeps the static analyzer from reporting the offset arithmetic as core.NullPointerArithm on paths where it
+				// failed to prove the caller's pointer valid. Calling a member on null is undefined anyway. The local avoids clang's
+				// -Wundefined-bool-conversion on a direct test of this.
+				builder.Append('\t').Append(partial.OwnerClassName).Append("& GetOwner() { const void* UhtThis = this; CA_ASSUME(UhtThis);");
 				builder.Append(" return *reinterpret_cast<").Append(partial.OwnerClassName).Append("*>((uint8*)this - PartialOffset); } \\\r\n");
-				builder.Append("\tconst ").Append(partial.OwnerClassName).Append("& GetOwner() const {");
+				builder.Append("\tconst ").Append(partial.OwnerClassName).Append("& GetOwner() const { const void* UhtThis = this; CA_ASSUME(UhtThis);");
 				builder.Append(" return *reinterpret_cast<const ").Append(partial.OwnerClassName).Append("*>((const uint8*)this - PartialOffset); } \\\r\n");
 				// Hook wrappers are members of the partial declaring the hook, so they can call it when it's private and overriding partials
 				// inherit them. The partial overriding this one starts at the same address, since it has no interfaces or data of its own.
