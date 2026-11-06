@@ -111,6 +111,18 @@ namespace verse
 		UE_API void SetIsQueryable(bool bInEnabled);
 		UE_API void SetIsStrictlyStatic(bool bInStrictlyStatic);
 		UE_API void SetCollisionProfile(ECollisionChannel InChannel, const FCollisionResponseContainer& InResponses);
+
+		/**
+		 * Re-applies this body's interact-trace response from the current state of its entity.
+		 *
+		 * Whether the body blocks the interact trace is decided when the body is created, so an interactable component
+		 * attached to the entity afterwards would leave the body ignoring the trace. Call this when that decision may
+		 * have changed.
+		 *
+		 * Does nothing for a body that is not in a scene or has collision off: it has no physics body, and it gets the
+		 * response when one is created.
+		 */
+		UE_API void RefreshInteractionTraceResponse();
 		UE_API double GetMassInKg() const;
 		UE_API void SetMassInKg(const double NewValue);
 		UE_API FVector GetGlobalMassTranslation() const;

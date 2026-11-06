@@ -641,6 +641,22 @@ namespace verse
 		UpdateCollisionSettingsFragment(*this);
 	}
 
+	void FVerseRigidBody::RefreshInteractionTraceResponse()
+	{
+		// A body outside a scene, or with collision off, has no physics body; InitBodyInstance applies the response when it
+		// gets one. Refreshing it here would only give a collision settings fragment to an entity that UpdateBodyInstance
+		// leaves without one, and signal a collision change nothing needs.
+		if (!IsInScene() || GetCollisionEnabled() == ECollisionEnabled::NoCollision)
+		{
+			return;
+		}
+
+		ApplyInteractionTraceResponse();
+
+		// The collision settings fragment mirrors the body's responses, so keep it in step.
+		UpdateCollisionSettingsFragment(*this);
+	}
+
 	void FVerseRigidBody::SetCanAffectNavigation(bool bInCanAffectNavigation)
 	{
 		if (bCanAffectNavigation == bInCanAffectNavigation)
