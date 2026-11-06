@@ -26,6 +26,11 @@ enum class EJsonStringifyFlags : uint8
 	 * output of two separate processes, which would otherwise always see a difference.
 	 */
 	FilterUnstableMemberInitialization = 1 << 3,
+	/**
+	 * Writes each object's flags as a hex value followed by the names of the set bits, for example
+	 * 0x00000029(Public | Transactional | ArchetypeObject), instead of a bare decimal number.
+	 */
+	WriteObjectFlagsWithNames = 1 << 4,
 };
 ENUM_CLASS_FLAGS(EJsonStringifyFlags);
 

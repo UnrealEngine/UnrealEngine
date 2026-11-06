@@ -486,7 +486,8 @@ UE::Private::EReturnCodes UE::Private::LoadAndStringifyAsset(FStringView Filenam
 	OutPackageName = Package->GetPathName();
 
 	OutJson = UE::JsonObjectGraph::Stringify(
-		{Package}
+		{Package},
+		FJsonStringifyOptions(EJsonStringifyFlags::WriteObjectFlagsWithNames)
 	);
 	if(OutJson.IsEmpty())
 	{

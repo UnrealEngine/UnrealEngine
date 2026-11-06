@@ -6,6 +6,8 @@
 #include "Algo/ForEach.h"
 #include "Algo/RemoveIf.h"
 #include "Misc/App.h"
+#include "Misc/EnumRange.h"
+#include "Misc/StringBuilder.h"
 #include "JsonObjectGraphConventions.h"
 #include "JsonStringifyArchive.h"
 #include "JsonStringifyStructuredArchive.h"
@@ -411,6 +413,12 @@ void FJsonStringifyImpl::WriteObjectToJson(const UObject* Object)
 	CurrentObject = CurrentObject->GetOuter();
 }
 
+// LexToString(EObjectFlags) names the set bits without their RF_ prefix and prints None when nothing is set.
+static FString ObjectFlagsToHexAndNames(EObjectFlags ObjectFlags)
+{
+	return FString::Printf(TEXT("0x%08X(%ls)"), static_cast<uint32>(ObjectFlags), *LexToString(ObjectFlags));
+}
+
 void FJsonStringifyImpl::WriteNativeObjectData()
 {
 	const UObject* Object = CurrentObject;
@@ -421,7 +429,15 @@ void FJsonStringifyImpl::WriteNativeObjectData()
 	Writer->WriteObjectStartInline();
 	Writer->WriteValue(UE_JSON_OBJECT_NAME_KEY_TCHAR, Object->GetName());
 	Writer->WriteUtf8Value(UE_JSON_OBJECT_CLASS_KEY_TCHAR, WriteObjectReference(Object->GetClass()));
-	Writer->WriteValue(UE_JSON_OBJECT_FLAGS_KEY_TCHAR, Object->GetFlags() & RF_Load);
+	const EObjectFlags PersistentObjectFlags = Object->GetFlags() & RF_Load;
+	if (!!(WriteOptions.Flags & EJsonStringifyFlags::WriteObjectFlagsWithNames))
+	{
+		Writer->WriteValue(UE_JSON_OBJECT_FLAGS_KEY_TCHAR, ObjectFlagsToHexAndNames(PersistentObjectFlags));
+	}
+	else
+	{
+		Writer->WriteValue(UE_JSON_OBJECT_FLAGS_KEY_TCHAR, PersistentObjectFlags);
+	}
 	Writer->WriteObjectEnd();
 
 	// Native serializers may produce huge amounts of data that add a size and performance overhead.
