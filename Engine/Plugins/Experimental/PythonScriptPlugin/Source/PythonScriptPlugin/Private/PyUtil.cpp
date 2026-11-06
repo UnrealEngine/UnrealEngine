@@ -1187,6 +1187,16 @@ bool InvokeFunctionCall(UObject* InObj, const UFunction* InFunc, void* InBasePar
 		return false;
 	}
 
+	// Without an editor (an uncooked -game run), functions of editor-only modules dereference GEditor and crash;
+	// raise a Python error naming the function instead.
+	if (!GIsEditor && InFunc->GetOutermost()->HasAnyPackageFlags(PKG_EditorOnly))
+	{
+		FPyScopedGIL GIL;
+		SetPythonError(PyExc_RuntimeError, InErrorCtxt, *FString::Printf(TEXT("'%s.%s' is editor-only and cannot run without the editor (this is a -game run)"),
+			*GetNameSafe(FuncOwnerClass), *InFunc->GetName()));
+		return false;
+	}
+
 	bool bThrewException = false;
 	FScopedScriptExceptionHandler ExceptionHandler([InErrorCtxt, &bThrewException](ELogVerbosity::Type Verbosity, const TCHAR* ExceptionMessage, const TCHAR* StackMessage)
 	{
