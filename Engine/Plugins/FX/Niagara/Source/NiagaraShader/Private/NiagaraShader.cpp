@@ -1170,6 +1170,13 @@ FNiagaraShader::FNiagaraShader(const FNiagaraShaderType::CompiledShaderInitializ
 	}
 }
 
+const FGuid& GetNiagaraGpuScriptPlatformMatchVersion()
+{
+	// 1: the shader platform is matched as well as the id (before, a second shader platform of a feature level could get the first's map)
+	static const FGuid Version(0x3D7A5C21, 0x9B4E4F16, 0x8C2D1A07, 0xE5B69F43);
+	return Version;
+}
+
 #if WITH_EDITORONLY_DATA
 void FNiagaraShader::BuildClassSchema(FAppendToClassSchemaContext& Context)
 {
@@ -1186,6 +1193,10 @@ void FNiagaraShader::BuildClassSchema(FAppendToClassSchemaContext& Context)
 
 	const FSHAHash ShaderLayoutHash = GetShaderTypeLayoutHash(StaticGetTypeLayoutDesc<FNiagaraShader>(), DefaultLayoutParams);
 	Context.Update(&ShaderLayoutHash, sizeof(ShaderLayoutHash));
+
+	// Niagara packages cooked under an older per-shader-platform matching recook (their shader maps can sit in the wrong library)
+	const FGuid& PlatformMatchVersion = GetNiagaraGpuScriptPlatformMatchVersion();
+	Context.Update(&PlatformMatchVersion, sizeof(PlatformMatchVersion));
 
 	const uint32 ShaderParamStructHash = TShaderParameterStructTypeInfo<FNiagaraShader::FParameters>::GetStructMetadata()->GetLayoutHash();
 	Context.Update(&ShaderParamStructHash, sizeof(ShaderParamStructHash));

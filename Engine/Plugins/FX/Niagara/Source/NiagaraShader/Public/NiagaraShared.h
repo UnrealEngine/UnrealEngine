@@ -311,7 +311,12 @@ public:
 	LAYOUT_FIELD_WITH_WRITER(TMemoryImagePtr<FNiagaraDataInterfaceParametersCS>, Parameters, WriteFrozenParameters);
 };
 
-/** Contains all the information needed to uniquely identify a FNiagaraShaderMapID. */
+/** The version of how a cook matches GPU script shader maps to shader platforms (FNiagaraShaderMapCompiler::GetShaderMap). Part of
+ *  the GPU script DDC key and of FNiagaraShader's class schema, so a change re-keys the DDC entries and recooks Niagara packages */
+NIAGARASHADER_API const FGuid& GetNiagaraGpuScriptPlatformMatchVersion();
+
+/** Contains all the information needed to uniquely identify a FNiagaraShaderMapID on one shader platform. It holds the feature level
+ *  but not the shader platform: two shader platforms of one feature level have equal ids, so lookups also match the platform. */
 class FNiagaraShaderMapId
 {
 	DECLARE_TYPE_LAYOUT(FNiagaraShaderMapId, NonVirtual);
