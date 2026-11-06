@@ -122,11 +122,11 @@ struct FCompileCallbackParams
 
 	/** The compiler's error messages. Empty if the request has failed or has been skipped. */
 	UPROPERTY(BlueprintReadOnly, Category = Compile)
-	TArray<FText> Errors;
+	TArray<FText> ErrorMessages;
 
 	/** The compiler's warning messages. Empty if the request has failed or has been skipped. */
 	UPROPERTY(BlueprintReadOnly, Category = Compile)
-	TArray<FText> Warnings;
+	TArray<FText> WarningMessages;
 };
 
 

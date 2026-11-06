@@ -2475,12 +2475,12 @@ UCustomizableObjectScriptingCompileAsyncResult* UCustomizableObjectScriptingSubs
 		FCustomizableObjectScriptingCompileResult Result;
 		Result.Result = CallbackParams.bErrors ? TEXT("Errors") : CallbackParams.bWarnings ? TEXT("Warnings") : TEXT("Success");
 		Result.bIsCompiled = CallbackParams.bCompiled;
-		for (const FText& Message : CallbackParams.Errors)
+		for (const FText& Message : CallbackParams.ErrorMessages)
 		{
 			Result.Errors.Add(Message.ToString());
 		}
 
-		for (const FText& Message : CallbackParams.Warnings)
+		for (const FText& Message : CallbackParams.WarningMessages)
 		{
 			Result.Warnings.Add(Message.ToString());
 		}
