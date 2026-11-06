@@ -402,3 +402,31 @@ public:
 	UPROPERTY()
 	FJsonObjectConverterDefaultsInner TestInner;
 };
+
+/** Declares the bounds that EJsonObjectImportFlags::EnforceDeclaredBounds checks. */
+USTRUCT()
+struct FJsonObjectConverterBounds
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (ClampMin = "0", ClampMax = "10"))
+	int32 Count = 5;
+
+	UPROPERTY(meta = (ClampMin = "0.5"))
+	float Scale = 1.0f;
+
+	UPROPERTY(meta = (MaxLength = "4"))
+	FString Label;
+
+	UPROPERTY(meta = (ClampMin = "0", ClampMax = "10"))
+	TArray<int32> Counts;
+
+	UPROPERTY(meta = (MaxLength = "4"))
+	TSet<FString> Labels;
+
+	UPROPERTY(meta = (ClampMax = "200"))
+	uint8 Small = 0;
+
+	UPROPERTY()
+	int32 Unbounded = 0;
+};

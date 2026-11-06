@@ -383,6 +383,9 @@ public:
 	UPROPERTY(EditAnywhere, Category="ToolsetTest", meta=(MaxLength="8"))
 	FText BoundedText;
 
+	UPROPERTY(EditAnywhere, Category="ToolsetTest", meta=(ClampMin="0", ClampMax="10"))
+	TArray<int32> BoundedInts;
+
 	UPROPERTY(EditAnywhere, Category="ToolsetTest")
 	int32 UnboundedInt = 0;
 };
