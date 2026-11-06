@@ -52,6 +52,15 @@ namespace UE::Editor::DataStorage::Widgets
 			RegisterTedsWidget(InArgs._Content.Widget);
 		}
 
+		// Link this container to the row, regardless of whether the row was registered here or externally
+		if (ICoreProvider* Storage = GetStorageIfAvailable())
+		{
+			if (FTedsWidgetDataColumn* TedsWidgetDataColumn = Storage->GetColumn<FTedsWidgetDataColumn>(UiRowHandle))
+			{
+				TedsWidgetDataColumn->TedsWidget = SharedThis(this);
+			}
+		}
+
 		if (TedsWidget::Private::bUseDefaultAttributeBindings)
 		{
 			FAttributeBinder Binder(UiRowHandle, GetStorageIfAvailable());
@@ -103,14 +112,14 @@ namespace UE::Editor::DataStorage::Widgets
 		{
 			WidgetReferenceColumn->Widget = InContentWidget;
 		}
-		
-		if (FTedsWidgetDataColumn* TedsWidgetDataColumn = Storage->GetColumn<FTedsWidgetDataColumn>(UiRowHandle))
-		{
-			TedsWidgetDataColumn->TedsWidget = SharedThis(this);
-		}
 	}
 
 	void STedsWidget::SetContent(const TSharedRef< SWidget >& InContent)
+	{
+		SetDecoratedContent(InContent, InContent);
+	}
+
+	void STedsWidget::SetDecoratedContent(const TSharedRef< SWidget >& InWidget, const TSharedRef< SWidget >& InDecoratedWidget)
 	{
 		if (ICoreProvider* Storage = GetStorageIfAvailable())
 		{
@@ -119,8 +128,8 @@ namespace UE::Editor::DataStorage::Widgets
 
 			if (WidgetReferenceColumn && TedsWidgetDataColumn)
 			{
-				// First we set the widget reference on the column
-				WidgetReferenceColumn->Widget = InContent;
+				// First we set the widget reference on the column. This is the undecorated widget so decorators can be re-created around it.
+				WidgetReferenceColumn->Widget = InWidget;
 
 				if (IUiProvider::FWidgetConstructorPtr Constructor = TedsWidgetDataColumn->WidgetConstructor.Pin())
 				{
@@ -128,7 +137,7 @@ namespace UE::Editor::DataStorage::Widgets
 					
 					// When we are setting valid content, we want to add the additional columns to the widget row so it gets picked up by any queries
 					// the widget constructor requires.
-					if (InContent != SNullWidget::NullWidget)
+					if (InWidget != SNullWidget::NullWidget)
 					{
 						Storage->AddColumns(UiRowHandle, AdditionalColumns);
 					}
@@ -148,7 +157,7 @@ namespace UE::Editor::DataStorage::Widgets
 		
 		ChildSlot
 		[
-			InContent
+			InDecoratedWidget
 		];
 	}
 

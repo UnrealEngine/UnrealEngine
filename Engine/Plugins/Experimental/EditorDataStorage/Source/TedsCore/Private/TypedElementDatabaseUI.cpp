@@ -784,28 +784,38 @@ void UEditorDataStorageUi::ConstructWidgets(
 TSharedPtr<SWidget> UEditorDataStorageUi::ConstructWidget(UE::Editor::DataStorage::RowHandle Row, FTypedElementWidgetConstructor& Constructor,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
-	TSharedPtr<SWidget> InternalWidget = ConstructInternalWidget(Row, Constructor, Arguments);
+	TSharedPtr<SWidget> InternalWidget = Constructor.ConstructFinalWidget(Row, Storage, this, Arguments);
+	TSharedPtr<SWidget> DecoratedWidget = InternalWidget ? CreateDecoratorWidgets(Row, InternalWidget, Constructor, Arguments) : nullptr;
 
 	// Create a container widget to hold the content
 	if (TSharedPtr<UE::Editor::DataStorage::ITedsWidget> ContainerWidget = CreateContainerTedsWidget(Row))
 	{
-		ContainerWidget->SetContent(InternalWidget.ToSharedRef());
-		Storage->GetColumn<FTedsWidgetDataColumn>(Row)->TedsWidget = ContainerWidget;
+		if (InternalWidget)
+		{
+			ContainerWidget->SetDecoratedContent(InternalWidget.ToSharedRef(), DecoratedWidget ? DecoratedWidget.ToSharedRef() : InternalWidget.ToSharedRef());
+		}
+		// The container is still returned if the widget failed to construct so the content can be set later
+		else
+		{
+			ContainerWidget->SetContent(SNullWidget::NullWidget);
+		}
 		return ContainerWidget->AsWidget();
 	}
 
-	return InternalWidget;
+	return DecoratedWidget;
 }
 
 TSharedPtr<SWidget> UEditorDataStorageUi::ConstructInternalWidget(UE::Editor::DataStorage::RowHandle Row, FTypedElementWidgetConstructor& Constructor,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
 	TSharedPtr<SWidget> InternalWidget = Constructor.ConstructFinalWidget(Row, Storage, this, Arguments);
+	if (!InternalWidget)
+	{
+		return nullptr;
+	}
 
 	// Create any decorator widgets
-	InternalWidget = CreateDecoratorWidgets(Row, InternalWidget, Constructor, Arguments);
-
-	return InternalWidget;
+	return CreateDecoratorWidgets(Row, InternalWidget, Constructor, Arguments);
 }
 
 void UEditorDataStorageUi::ListWidgetPurposes(const WidgetPurposeCallback& Callback) const
@@ -1027,16 +1037,18 @@ void UEditorDataStorageUi::PostDataStorageUpdate()
 
 		if (WidgetReferenceColumn && TedsWidgetDataColumn)
 		{
-			if (TedsWidgetDataColumn->WidgetConstructor.IsValid())
-			{
-				if (TSharedPtr<UE::Editor::DataStorage::ITedsWidget> ContainerWidget = TedsWidgetDataColumn->TedsWidget.Pin())
-				{
-					TSharedPtr<SWidget> InternalWidget = CreateDecoratorWidgets(WidgetRow, WidgetReferenceColumn->Widget.Pin(),
-						*TedsWidgetDataColumn->WidgetConstructor.Pin(), UE::Editor::DataStorage::FMetaDataView());
+			TSharedPtr<FTypedElementWidgetConstructor> WidgetConstructor = TedsWidgetDataColumn->WidgetConstructor.Pin();
+			TSharedPtr<UE::Editor::DataStorage::ITedsWidget> ContainerWidget = TedsWidgetDataColumn->TedsWidget.Pin();
+			// The widget reference points at the undecorated widget, so any previously created decorators are replaced rather than stacked
+			TSharedPtr<SWidget> InternalWidget = WidgetReferenceColumn->Widget.Pin();
 
-					// Add the final composite widget that contains all the decorators and the actual widget to the container ITedsWidget
-					ContainerWidget->SetContent(InternalWidget.ToSharedRef());
-				}
+			if (WidgetConstructor && ContainerWidget && InternalWidget)
+			{
+				TSharedPtr<SWidget> DecoratedWidget = CreateDecoratorWidgets(WidgetRow, InternalWidget, *WidgetConstructor,
+					UE::Editor::DataStorage::FMetaDataView());
+
+				// Add the final composite widget that contains all the decorators and the actual widget to the container ITedsWidget
+				ContainerWidget->SetDecoratedContent(InternalWidget.ToSharedRef(), DecoratedWidget ? DecoratedWidget.ToSharedRef() : InternalWidget.ToSharedRef());
 			}
 		}
 	}

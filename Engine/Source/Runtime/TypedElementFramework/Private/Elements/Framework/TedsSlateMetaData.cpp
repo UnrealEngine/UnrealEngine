@@ -55,8 +55,9 @@ namespace UE::Editor::DataStorage
 			else
 			{
 				Storage->RemoveColumns<FTypedElementSlateWidgetReferenceColumn>(WidgetRow);
+				Storage->RemoveColumns<FTedsWidgetDataColumn>(WidgetRow);
 			}
-			
+
 		}
 	}
 	

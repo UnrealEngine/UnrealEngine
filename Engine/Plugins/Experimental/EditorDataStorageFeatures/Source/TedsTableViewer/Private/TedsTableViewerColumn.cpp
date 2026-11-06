@@ -712,7 +712,11 @@ namespace UE::Editor::DataStorage
 			{
 				if(const TSharedPtr<SWidget> RowWidget = StorageUi->ConstructInternalWidget(Row, *CellWidgetConstructor, GetMetaData()))
 				{
-					TedsWidget->SetContent(RowWidget.ToSharedRef());
+					// The widget constructor stores the undecorated widget on the widget row while RowWidget may be wrapped in decorators.
+					// The column is fetched again since constructing the widget can add columns to the row.
+					const FTypedElementSlateWidgetReferenceColumn* UpdatedWidgetColumn = Storage->GetColumn<FTypedElementSlateWidgetReferenceColumn>(Row);
+					const TSharedPtr<SWidget> InternalWidget = UpdatedWidgetColumn ? UpdatedWidgetColumn->Widget.Pin() : nullptr;
+					TedsWidget->SetDecoratedContent(InternalWidget ? InternalWidget.ToSharedRef() : RowWidget.ToSharedRef(), RowWidget.ToSharedRef());
 				}
 			}
 			// If a column was removed (and we don't match anymore) delete the internal widget

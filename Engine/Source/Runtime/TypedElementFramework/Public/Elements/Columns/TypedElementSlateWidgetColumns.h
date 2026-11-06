@@ -17,10 +17,8 @@ namespace UE::Editor::DataStorage
 }
 
 /**
- * Stores a widget reference in the data storage. At the start of processing any
- * columns that are not pointing to a valid widget will be removed. If the
- * FTypedElementSlateWidgetDeletesRowTag is found then the entire row will
- * be deleted.
+ * Stores a widget reference in the data storage. When the widget that owns the row is destroyed, this column is removed or the entire row is 
+ * deleted if FTypedElementSlateWidgetReferenceDeletesRowTag is found.
  */
 USTRUCT(meta = (DisplayName = "Slate widget reference"))
 struct FTypedElementSlateWidgetReferenceColumn final : public FEditorDataStorageColumn
@@ -62,9 +60,8 @@ struct FTedsWidgetDataColumn final : public FEditorDataStorageColumn
 };
 
 /**
- * Tag to indicate that the entire row needs to be deleted when the widget in
- * FTypedElementSlateWidgetReferenceColumn is no longer valid, otherwise only
- * the column will be removed.
+ * Tag to indicate that the entire row needs to be deleted when the widget that owns
+ * the row is destroyed, otherwise only the widget reference columns will be removed.
  */
 USTRUCT(meta = (DisplayName = "Slate widget reference deletes row"))
 struct FTypedElementSlateWidgetReferenceDeletesRowTag final : public FEditorDataStorageTag

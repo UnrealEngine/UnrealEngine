@@ -16,6 +16,12 @@ namespace UE::Editor::DataStorage
 
 		virtual void SetContent(const TSharedRef< SWidget >& InContent) = 0;
 
+		/**
+		 * Sets the content to a widget that has been wrapped in decorators. 
+		 * InDecoratedWidget is what gets displayed, while InWidget (which InDecoratedWidget contains) is the actual widget and is what the widget row references.
+		 */
+		virtual void SetDecoratedContent(const TSharedRef< SWidget >& InWidget, const TSharedRef< SWidget >& InDecoratedWidget) = 0;
+
 		virtual TSharedRef<SWidget> AsWidget() = 0;
 	};
 }

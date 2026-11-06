@@ -59,6 +59,8 @@ namespace UE::Editor::DataStorage::Widgets
 	
 		virtual void SetContent(const TSharedRef< SWidget >& InContent) override;
 
+		virtual void SetDecoratedContent(const TSharedRef< SWidget >& InWidget, const TSharedRef< SWidget >& InDecoratedWidget) override;
+
 		virtual UE::Editor::DataStorage::RowHandle GetRowHandle() const override;
 	
 		virtual TSharedRef<SWidget> AsWidget() override;

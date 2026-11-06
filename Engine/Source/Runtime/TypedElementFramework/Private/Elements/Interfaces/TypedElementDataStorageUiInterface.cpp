@@ -428,9 +428,13 @@ TSharedPtr<SWidget> FSimpleWidgetConstructor::Construct(UE::Editor::DataStorage:
 	// Create the actual widget
 	TSharedPtr<SWidget> Widget = CreateWidget(DataStorage, DataStorageUi, TargetRow, WidgetRow, Arguments);
 
-	// If the widget was created, add the default columns we want all widget rows to have (e.g Label)
+	// If the widget was created, store a reference to it and add the default columns we want all widget rows to have (e.g Label)
 	if (Widget)
 	{
+		if (FTypedElementSlateWidgetReferenceColumn* WidgetReferenceColumn = DataStorage->GetColumn<FTypedElementSlateWidgetReferenceColumn>(WidgetRow))
+		{
+			WidgetReferenceColumn->Widget = Widget;
+		}
 		AddDefaultWidgetColumns(WidgetRow, DataStorage);
 	}
 	
