@@ -311,8 +311,9 @@ RENDERCORE_API bool IsWebMobileReducedGlobalShaderPlatform(const FStaticShaderPl
 /**
  * Whether the distance-field material nodes (DistanceToNearestSurface, DistanceFieldGradient, DistanceFieldApproxAO) take the
  * web fallback on Platform instead of failing the material: a web shader platform without distance fields (the web's mobile
- * forward and mobile deferred tiers; the desktop web tier has them and compiles the real lookups). The nodes then read the
- * values below in both material translators. False on every other shader platform.
+ * forward and mobile deferred tiers; the desktop web tier has them and compiles the real lookups), and the editor's previews of
+ * those tiers (Preview Platform), so these nodes read in a preview as they do on the tier. The nodes then read the values below in
+ * both material translators. False on every other shader platform.
  */
 RENDERCORE_API bool UsesWebDistanceFieldFallback(const FStaticShaderPlatform Platform);
 
