@@ -606,6 +606,7 @@ public:
 	/**
 	 * Finds node types that can be created in a particular graph matching the search criteria. To
 	 * list all nodes within a category, use a trailing pipe (e.g. "Utilities|FlowControl|").
+	 * The results are palette type ids (Category|Name), not Graph DSL references.
 	 * @param Graph The graph to make the search for.
 	 * @param TypeIdFilter Substring to match against the node type_id (case-insensitive).
 	 * @param ContextPins If set, only returns nodes whose pin types match those specified here.
@@ -617,7 +618,7 @@ public:
 	/**
 	 * Returns the pin names and types for a node type.
 	 * @param Graph The graph context used to resolve the node type.
-	 * @param TypeId A node type_id as returned by FindNodeTypes.
+	 * @param TypeId A palette type id (Category|Name) as returned by FindNodeTypes, not a Graph DSL reference.
 	 * @return NodeInfo with input and output pins listing each pin's name and type.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", PythonCallable), Category = "BlueprintToolset")
@@ -661,7 +662,8 @@ public:
 	/**
 	 * Adds a new node to the graph.
 	 * @param Graph The graph to add a node to.
-	 * @param TypeId The type of the node to add, e.g. "Development|PrintString",
+	 * @param TypeId A palette type id (Category|Name, from FindNodeTypes), not a Graph DSL reference,
+	 *        e.g. "Development|PrintString",
 	 *        "Utilities|Operators|Add", a macro like "Utilities|FlowControl|ForLoop", a dispatcher
 	 *        event handler like "Default|EventDispatcherOnDamaged", an event like
 	 *        "AddEvent|EventBeginPlay", a named custom event with "AddEvent|Custom|MyEventName",

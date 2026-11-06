@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
@@ -16,6 +17,7 @@ class UBlueprintNodeSpawner;
 class UClass;
 class UEdGraph;
 class UEdGraphNode;
+class UEdGraphPin;
 class UFunction;
 class UK2Node;
 class UObject;
@@ -48,10 +50,17 @@ namespace UE::BlueprintReferences
 
 		/**
 		 * Visits every live registry action with the filter for Graph. Own-action registration mutates the
-		 * registry, so it happens before iteration. A true return from Visit stops the walk.
+		 * registry, so it happens before iteration. A true return from Visit stops the walk. ContextPins, when given, restrict
+		 * the filter to actions that can connect to them.
 		 */
-		void ForEachRegistryAction(UEdGraph& Graph, UBlueprint& Blueprint,
+		void ForEachRegistryAction(UEdGraph& Graph, UBlueprint& Blueprint, TConstArrayView<UEdGraphPin*> ContextPins,
 			TFunctionRef<bool(FBlueprintActionFilter& Filter, UObject* ActionObject, UBlueprintNodeSpawner* NodeSpawner)> Visit);
+
+		inline void ForEachRegistryAction(UEdGraph& Graph, UBlueprint& Blueprint,
+			TFunctionRef<bool(FBlueprintActionFilter& Filter, UObject* ActionObject, UBlueprintNodeSpawner* NodeSpawner)> Visit)
+		{
+			ForEachRegistryAction(Graph, Blueprint, TConstArrayView<UEdGraphPin*>(), Visit);
+		}
 
 		// The non-call spawners bound to a factory function, so an async node's identity can be checked against them.
 		UBlueprintNodeSpawner* FindFactorySpawner(const UFunction* Function, const UClass* NodeClass);

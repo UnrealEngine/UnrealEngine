@@ -13,6 +13,14 @@ namespace UE::GraphDsl::BlueprintDsl
 Blueprint graphs combine statement exec flow with data expressions. Preserve graph-owned names
 exactly as Read returns them.
 
+NODE NAMES
+
+Function and variable call heads are references (`Owner.Member`, or `self.Member` for this
+Blueprint's class chain). A few built-in forms use `|` (`|MakeArray`, `Timeline|Name`,
+`AddComponent|Name`, and entry families such as `Key|F5`). BlueprintToolset's palette type ids
+(`Category|Name`, for example `Development|PrintString`) are not DSL call heads. Use
+FindNodeReferences to look a reference up, and Schema to see its pins.
+
 ENTRIES
 
     (event `EventName` [(params ...)] stmt ...)
@@ -309,8 +317,8 @@ forms cannot carry notes.
 			TEXT(R"BPDSL(
 COLLAPSED GRAPHS
 
-If Read expands a collapsed graph, writing that DSL permanently replaces the collapsed node with
-flat nodes.
+If Read expands a collapsed graph, a write that changes its entry permanently replaces the
+collapsed node with flat nodes.
 
 GOTO AND LABELS
 

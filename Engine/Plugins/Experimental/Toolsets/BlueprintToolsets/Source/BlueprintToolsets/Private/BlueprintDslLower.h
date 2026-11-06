@@ -430,6 +430,9 @@ namespace UE::GraphDsl::BlueprintDsl
 		FLowerDiagnostics Diags{ FirstError, Warnings };
 		// The node head the first error refused to create, for AppendRefusalHint.
 		FString RefusedHead;
+		// True while a call head the agent wrote is being created, as opposed to a node the lowerer picked itself.
+		bool bCreatingWrittenHead = false;
+		bool bRefusedHeadWasWritten = false;
 		TArray<TPair<UEdGraphNode*, FString>> DeferredCreateDelegate;
 		TArray<FDeferredLiteral> DeferredLiterals;
 		bool bDraining = false;

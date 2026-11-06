@@ -38,6 +38,11 @@ namespace UE::GraphDsl
 		Sessions.Add(MoveTemp(Key), MoveTemp(Session));
 	}
 
+	void FGraphDslSessionManager::Remove(const FString& AssetPath, const FString& Scope)
+	{
+		Sessions.Remove(MakeKey(AssetPath, Scope));
+	}
+
 	const FGraphDslSession* FGraphDslSessionManager::Find(const FString& AssetPath, const FString& Scope) const
 	{
 		return Sessions.Find(MakeKey(AssetPath, Scope));

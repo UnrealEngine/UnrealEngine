@@ -40,6 +40,9 @@ namespace UE::GraphDsl
 		// Returns the matching session, or null when none has been recorded.
 		GRAPHDSL_API const FGraphDslSession* Find(const FString& AssetPath, const FString& Scope) const;
 
+		// Removes the session for one asset and scope, if any.
+		GRAPHDSL_API void Remove(const FString& AssetPath, const FString& Scope);
+
 		// Invalidates every scope of the asset.
 		GRAPHDSL_API void InvalidateAsset(const FString& AssetPath);
 

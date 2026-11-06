@@ -3,12 +3,14 @@
 #pragma once
 
 #include "AsyncFunctionResult/AsyncFunctionResult.h"
+#include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Templates/Function.h"
 #include "UObject/Object.h"
 
 #include "AssetHelpers.generated.h"
 
+class AActor;
 class UEditorAssetSubsystem;
 class UFactory;
 enum class EInterchangeTranslatorAssetType : uint8;
@@ -187,6 +189,12 @@ namespace UE::ToolsetRegistry
 	 * changes.
 	 */
 	UE_API TSharedRef<FJsonObject> CanonicalProperties(UObject* Object);
+
+	/**
+	 * Returns a JSON-safe canonical form of an actor (or a Blueprint's CDO) with its class,
+	 * properties, and components, for diffing. Actor must not be null.
+	 */
+	UE_API TSharedRef<FJsonObject> CanonicalActorStateJson(AActor* Actor);
 
 	/**
 	 * Serializes Value to text with every JSON object's keys sorted alphabetically at every
