@@ -4,6 +4,7 @@
 
 #if WITH_EDITOR
 
+#include "Algo/Reverse.h"
 #include "Algo/StableSort.h"
 #include "Engine/Font.h"
 #include "Engine/Texture.h"
@@ -1180,8 +1181,8 @@ struct MIR::Internal::FModuleAnalyzer
 		Module->GetCompilationOutput().bUsesVertexInterpolator = true;
 
 		// Since this value is being analyzed it means it is actually used by the material to compute some output.
-		// Push its paired set instruction to the list of vertex stage entry points to make it enabled and visible, so that it gets analyzed too.
-		Module->GetEntryPoint(MIR::EStage::Stage_Vertex).Outputs.AddUnique(GetVertexInterpolator->SetInstr);
+		// Push its paired set instruction to the outputs of its entry point to make it enabled and visible, so that it gets analyzed too.
+		Module->GetEntryPoint(GetVertexInterpolator->SetInstr->EntryPointIndex).Outputs.AddUnique(GetVertexInterpolator->SetInstr);
 	}
 
 	void SetVertexInterpolator_Analyze(MIR::FSetVertexInterpolator* SetVertexInterpolator)
@@ -2292,62 +2293,76 @@ struct MIR::Internal::FModuleAnalyzer
 		return Module->IsValid();
 	}
 
-	// Counts Linkage[EntryPoint].NumUsers for every instruction reachable from the entry point outputs, walking the graph exactly as 
-	// Step_LinkInstructions does: Used in the entry point stage, filtered by the consumer's live components, never through a Nop. 
-	// The link step places an instruction once NumProcessedUsers reaches NumUsers, so both must see the same edges.
-	void CountLiveInstructionUsers(int32 InEntryPointIndex)
+	// Calls InFunc(UseIndex, UseInstr) for every use of InInstr that linking places: used in the entry point stage and read by the
+	// instruction's live components. NOP instructions uses are only analyzed but not evaluated, so they have none.
+	template <typename TFunc>
+	static void ForEachLinkedUse(MIR::FInstruction* InInstr, int32 InEntryPointIndex, MIR::EStage InStage, TFunc&& InFunc)
+	{
+		if (InInstr->As<MIR::FNop>())
+		{
+			return;
+		}
+
+		const MIR::FComponentMask LiveMask = InInstr->Linkage[InEntryPointIndex].LiveComponentMask;
+		TConstArrayView<MIR::FValue*> Uses = InInstr->GetUsesInStage(InStage);
+		for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
+		{
+			MIR::FInstruction* UseInstr = MIR::AsInstruction(Uses[UseIndex]);
+			if (UseInstr && InInstr->GetMaskReadFromUse(UseIndex, LiveMask) != 0)
+			{
+				InFunc(UseIndex, UseInstr);
+			}
+		}
+	}
+
+	// Collects every instruction reachable from the entry point outputs through linked uses in depth-first post-order, and counts
+	// Linkage[EntryPoint].NumUsers over those same uses.
+	void CollectLiveInstructionsInPostOrder(int32 InEntryPointIndex, TArray<MIR::FInstruction*>& OutPostOrder)
 	{
 		MIR::FModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(InEntryPointIndex);
 
-		TArray<MIR::FInstruction*> InstructionStack;
-		TSet<MIR::FInstruction*> Visited;
-
-		// Resets the counters of an instruction the first time it is reached and schedules it for walking.
-		auto Visit = [&](MIR::FInstruction* Instr)
+		struct FPendingInstruction
 		{
-			bool bAlreadyVisited = false;
-			Visited.Add(Instr, &bAlreadyVisited);
-			if (!bAlreadyVisited)
-			{
-				Instr->Linkage[InEntryPointIndex].NumUsers = 0;
-				Instr->Linkage[InEntryPointIndex].NumProcessedUsers = 0;
-				InstructionStack.Push(Instr);
-			}
+			MIR::FInstruction* Instr;
+			bool bUsesPushed;
 		};
+		TArray<FPendingInstruction> InstructionStack;
 
+		OutPostOrder.Reset();
 		for (MIR::FValue* Output : EntryPoint.Outputs)
 		{
-			if (Output->Kind != MIR::EValueKind::VK_Nop)
+			if (MIR::FInstruction* OutputInstr = Output->Kind != MIR::EValueKind::VK_Nop ? MIR::AsInstruction(Output) : nullptr)
 			{
-				if (MIR::FInstruction* Instr = MIR::AsInstruction(Output))
+				InstructionStack.Push({ OutputInstr, false });
+			}
+
+			while (!InstructionStack.IsEmpty())
+			{
+				FPendingInstruction Pending = InstructionStack.Pop();
+				MIR::FInstructionLinkage& Linkage = Pending.Instr->Linkage[InEntryPointIndex];
+				if (Pending.bUsesPushed)
 				{
-					Visit(Instr);
+					OutPostOrder.Add(Pending.Instr);
+					continue;
 				}
-			}
-		}
-
-		while (!InstructionStack.IsEmpty())
-		{
-			MIR::FInstruction* Instr = InstructionStack.Pop();
-
-			// NOP instructions uses are only analyzed but not evaluated, and are not linked. Don't count them.
-			if (Instr->As<MIR::FNop>())
-			{
-				continue;
-			}
-
-			const MIR::FComponentMask LiveMask = Instr->Linkage[InEntryPointIndex].LiveComponentMask;
-			TConstArrayView<MIR::FValue*> Uses = Instr->GetUsesInStage(EntryPoint.Stage);
-			for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
-			{
-				MIR::FInstruction* UseInstr = MIR::AsInstruction(Uses[UseIndex]);
-				if (!UseInstr || Instr->GetMaskReadFromUse(UseIndex, LiveMask) == 0)
+				if (Linkage.bLinkVisited)
 				{
 					continue;
 				}
+				Linkage.bLinkVisited = true;
 
-				Visit(UseInstr);
-				++UseInstr->Linkage[InEntryPointIndex].NumUsers;
+				// Uses are pushed in reverse so they are walked in use order, matching a recursive walk.
+				InstructionStack.Push({ Pending.Instr, true });
+				const int32 FirstUseSlot = InstructionStack.Num();
+				ForEachLinkedUse(Pending.Instr, InEntryPointIndex, EntryPoint.Stage, [&InstructionStack, InEntryPointIndex](int32 UseIndex, MIR::FInstruction* UseInstr)
+				{
+					++UseInstr->Linkage[InEntryPointIndex].NumUsers;
+					if (!UseInstr->Linkage[InEntryPointIndex].bLinkVisited)
+					{
+						InstructionStack.Push({ UseInstr, false });
+					}
+				});
+				Algo::Reverse(MakeArrayView(InstructionStack).RightChop(FirstUseSlot));
 			}
 		}
 	}
@@ -2360,21 +2375,16 @@ struct MIR::Internal::FModuleAnalyzer
 	// Linearizes the IR graph into ordered instruction lists, one per entry point.
 	void Step_LinkInstructions()
 	{
-		TArray<MIR::FInstruction*> InstructionStack{};
+		TArray<MIR::FInstruction*> PostOrder{};
 
 		for (int32 EntryPointIndex = 0; EntryPointIndex < Module->GetNumEntryPoints(); ++EntryPointIndex)
 		{
 			FMemMark MemMark { FMemStack::Get() };
 
-			CountLiveInstructionUsers(EntryPointIndex);
-
-			// This function walks the instruction graph and puts each instruction into the inner most possible block.
-			InstructionStack.Reset();
+			CollectLiveInstructionsInPostOrder(EntryPointIndex, PostOrder);
 
 			MIR::FModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(EntryPointIndex);
 
-			// Push all entry point final outputs onto the instruction stack to begin.
-			// Note: the first output on the stack will be the first to be evaluated in the entry point root block.
 			for (MIR::FValue* Output : EntryPoint.Outputs)
 			{
 				if (Output->Kind != MIR::EValueKind::VK_Nop)
@@ -2382,38 +2392,22 @@ struct MIR::Internal::FModuleAnalyzer
 					if (MIR::FInstruction* Instr = MIR::AsInstruction(Output))
 					{
 						Instr->Linkage[EntryPointIndex].Block = &EntryPoint.RootBlock;
-						InstructionStack.Push(Instr);
 					}
 				}
 			}
 
-			while (!InstructionStack.IsEmpty())
+			// Reverse post-order reaches every user of an instruction before the instruction itself, so its block is final by then.
+			// Linking in depth-first post-order evaluates the dependencies of each value together right before it, keeping fewer
+			// values live at once than evaluating each value right before its first user. Push front in reverse to keep the order.
+			for (int32 Index = PostOrder.Num() - 1; Index >= 0; --Index)
 			{
-				MIR::FInstruction* Instr = InstructionStack.Pop();
+				MIR::FInstruction* Instr = PostOrder[Index];
 				MIR::FBlock* InstrBlock = Instr->Linkage[EntryPointIndex].Block;
-
-				// Push the instruction to its block in reverse order (push front)
 				Instr->Linkage[EntryPointIndex].Next = InstrBlock->Instructions;
 				InstrBlock->Instructions = Instr;
 
-				// NOP instructions uses are only analyzed but not evaluated. Ignore them.
-				if (Instr->As<MIR::FNop>())
+				ForEachLinkedUse(Instr, EntryPointIndex, EntryPoint.Stage, [Instr, InstrBlock, EntryPointIndex](int32 UseIndex, MIR::FInstruction* UseInstr)
 				{
-					continue;
-				}
-
-				// Walk the actual uses for this instruction's live components. CountLiveInstructionUsers counted NumUsers
-				// with the same walk, so NumProcessedUsers reaches NumUsers exactly when the dep is fully consumed.
-				const MIR::FComponentMask LiveMask = Instr->Linkage[EntryPointIndex].LiveComponentMask;
-				TConstArrayView<MIR::FValue*> Uses = Instr->GetUsesInStage(EntryPoint.Stage);
-				for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
-				{
-					MIR::FInstruction* UseInstr = MIR::AsInstruction(Uses[UseIndex]);
-					if (!UseInstr || Instr->GetMaskReadFromUse(UseIndex, LiveMask) == 0)
-					{
-						continue;
-					}
-
 					MIR::FBlock* TargetBlock = Instr->GetTargetBlockForUse(EntryPointIndex, UseIndex);
 
 					// Update dependency's block to be a child of current instruction's block.
@@ -2425,21 +2419,10 @@ struct MIR::Internal::FModuleAnalyzer
 
 					// Set the dependency's block to the common block between its current block and this one.
 					MIR::FInstructionLinkage& UseLinkage = UseInstr->Linkage[EntryPointIndex];
-
 					UseLinkage.Block = UseLinkage.Block
 						? UseLinkage.Block->FindCommonParentWith(TargetBlock)
 						: TargetBlock;
-
-					// Increase the number of times this dependency instruction has been considered.
-					++UseLinkage.NumProcessedUsers;
-					check(UseLinkage.NumProcessedUsers <= UseLinkage.NumUsers);
-
-					// If all dependants have been processed, we can carry the processing from this dependency.
-					if (UseLinkage.NumProcessedUsers == UseLinkage.NumUsers)
-					{
-						InstructionStack.Push(UseInstr);
-					}
-				}
+				});
 			}
 		}
 	}

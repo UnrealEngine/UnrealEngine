@@ -8035,9 +8035,9 @@ void UMaterialExpressionVolumetricAdvancedMaterialOutput::Build(MIR::FEmitter& E
 		Em.CastToFloat(Em.InputDefaultFloat4(&ConservativeDensity, FVector4f{ 1.0f, 1.0f, 1.0f, 0.0f }), 4),
 	};
 
-	// ConservativeDensity (index 6) is read in the cloud ray march loop, so its getter must be inline rather than reading a cached field.
-	const bool InlineGetterFlags[] = { false, false, false, false, false, false, true };
-	Em.SetCustomOutputs(TEXTVIEW("VolumetricAdvancedMaterialOutput"), OutputValues, MIR::EMaterialOutputFrequency::PerPixel, InlineGetterFlags);
+	// ConservativeDensity (index 6) is read in the cloud ray march loop, so its getter must evaluate it in its own entry point rather than reading a cached field.
+	const bool DedicatedEntryPointFlags[] = { false, false, false, false, false, false, true };
+	Em.SetCustomOutputs(TEXTVIEW("VolumetricAdvancedMaterialOutput"), OutputValues, MIR::EMaterialOutputFrequency::PerPixel, DedicatedEntryPointFlags);
 }
 
 void UMaterialExpressionAbsorptionMediumMaterialOutput::Build(MIR::FEmitter& Em)

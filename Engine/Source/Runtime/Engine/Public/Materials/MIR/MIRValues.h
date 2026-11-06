@@ -630,10 +630,8 @@ struct FInstructionLinkage
 	// How many users (i.e., dependencies) this instruction has.
 	uint32 NumUsers;
 
-	// The number of users processed during instruction graph linking in each entry point.
-	// Note: This information combined with NumUsers is used by the builder to push instructions
-	//      in the appropriate block automatically.
-	uint32 NumProcessedUsers;
+	// Whether instruction linking has reached this instruction in this entry point.
+	bool bLinkVisited;
 
 	// Bitmask of the components of this instruction that some downstream consumer requested in this entry point.
 	// Populated by the component-aware analysis pass; consumed by code generation and instruction linking to skip
@@ -1193,6 +1191,9 @@ struct FSetVertexInterpolator : TInstruction<VK_SetVertexInterpolator, 1>
 
 	// The value being set to the interpolator.
 	FValue* Arg;
+
+	// The vertex stage entry point this instruction is added to as an output when its paired FGetVertexInterpolator is used.
+	int32 EntryPointIndex;
 
 	// Backend-neutral allocation computed during analysis for each value component.
 	FComponentAllocation Analysis_ComponentAllocations[MaxNumComponents];
