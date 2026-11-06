@@ -14,6 +14,7 @@ import { PollBase } from "horde/backend/PollBase";
 import { getHordeTheme } from "horde/styles/theme";
 import { getHordeStyling } from "horde/styles/Styles";
 import { ISSUE_PARAM, ISSUES_PARAM, focusSeedIds, isFocusedMeta, metaLabelOf, savedFilterValues, TrackerFocus } from "./testAutomationTracker";
+import { planPinSync } from "./issuePins";
 
 export const issueListHeaderHeight = 42;
 const maxNumberOfErrorEvents = 5;
@@ -862,10 +863,19 @@ export class TestIssueContext extends PollBase {
 
     // stale known issues are only loaded with Show resolved
     isIssueLoadable(issue: TestIssueType): boolean {
-        return this._showResolved || !issue.isProxy || this.getPhaseCount(issue) > 0 || this._pinnedKeys.has(issue.key);
+        return !this.isStaleHidden(issue) || this._pinnedKeys.has(issue.key);
     }
 
-    // pinned stale issues stay listed while selected, returns true if any was newly pinned
+    private isStaleHidden(issue: TestIssueType): boolean {
+        return !this._showResolved && issue.isProxy && this.getPhaseCount(issue) === 0;
+    }
+
+    // true when the current filters would drop the issue if it were not pinned
+    isIssueHidden(issue: TestIssueType): boolean {
+        return !this.inSidebarScope(issue) || !this.passesIssueFilters(issue);
+    }
+
+    // pinned issues stay listed while selected, even when filtered out, returns true if any was newly pinned
     pinIssues(issues: TestIssueType[]): boolean {
         const added = issues.filter(i => !this._pinnedKeys.has(i.key));
         if (!added.length) return false;
@@ -873,22 +883,32 @@ export class TestIssueContext extends PollBase {
         this.setUpdated();
         return true;
     }
-    prunePinnedIssues(selectedKeys: Set<string>) {
-        const dropped = Array.from(this._pinnedKeys).filter(key => !selectedKeys.has(key));
-        if (!dropped.length) return;
-        dropped.forEach(key => this._pinnedKeys.delete(key));
-        this.setUpdated();
+    // pinned becomes exactly the selection, the list only refilters when a hidden issue enters or leaves
+    syncPinnedIssues(selected: TestIssueType[]) {
+        let all: TestIssueType[] | undefined;
+        const isHidden = (key: string) => {
+            const issue = selected.find(i => i.key === key) ?? (all ??= this.allIssues).find(i => i.key === key);
+            return !!issue && this.isIssueHidden(issue);
+        };
+        const plan = planPinSync(this._pinnedKeys, selected.map(i => i.key), isHidden);
+        plan.added.forEach(key => this._pinnedKeys.add(key));
+        plan.dropped.forEach(key => this._pinnedKeys.delete(key));
+        if (plan.listChanged) this.setUpdated();
     }
     get resolvedIssueCount() { return this.knownIssues?.filter(issue => this.getPhaseCount(issue) === 0).length ?? 0 }
     get loadableIssues(): TestIssueType[] { return this.allIssues.filter(issue => this.isIssueLoadable(issue)) }
 
     // known issues aren't session-derived, so the sidebar platform filter is applied here
     get sidebarScopedIssues(): TestIssueType[] {
+        return this.allIssues.filter(i => this._pinnedKeys.has(i.key) || this.inSidebarScope(i));
+    }
+
+    private inSidebarScope(issue: TestIssueType): boolean {
         const sidebarMeta = this._dataHandler.filterState.metadata;
-        if (!sidebarMeta || sidebarMeta.size === 0) return this.allIssues;
+        if (!sidebarMeta || sidebarMeta.size === 0) return true;
         // platform unknown until outcomes are in
-        if (this.outcomesPending) return this.allIssues;
-        return this.allIssues.filter(i => this._pinnedKeys.has(i.key) || this.getIssueMetadata(i).some(m => m.isMatch(sidebarMeta)));
+        if (this.outcomesPending) return true;
+        return this.getIssueMetadata(issue).some(m => m.isMatch(sidebarMeta));
     }
 
     // stale known issue whose related phases all latest-succeeded (Skipped doesn't count)
@@ -919,8 +939,13 @@ export class TestIssueContext extends PollBase {
     }
 
     get filteredIssues(): TestIssueType[] {
+        return this.allIssues.filter(i => this._pinnedKeys.has(i.key) || !this.isIssueHidden(i));
+    }
+
+    private passesIssueFilters(issue: TestIssueType): boolean {
         const pending = this.outcomesPending;
-        return this.sidebarScopedIssues.filter(issue => this._pinnedKeys.has(issue.key) || this.isIssueLoadable(issue) && (pending || this._showResolved || !this.isIssueResolved(issue)) && issueFilterDefs.every(def => {
+        if (this.isStaleHidden(issue) || !(pending || this._showResolved || !this.isIssueResolved(issue))) return false;
+        return issueFilterDefs.every(def => {
             if (pending && def.needsOutcomes) return true;
             const values = def.getValues(issue, this);
             if (def.kind === 'text') {
@@ -931,7 +956,7 @@ export class TestIssueContext extends PollBase {
             const selected = this._filterValues.get(def.id);
             if (!selected || selected.size === 0) return true;
             return values.some(v => selected.has(v));
-        }));
+        });
     }
 
     // proxies keep their summary only in the fetch cache

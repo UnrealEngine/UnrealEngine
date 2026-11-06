@@ -19,6 +19,7 @@ import { getHordeTheme } from "horde/styles/theme";
 import { getHordeStyling } from "horde/styles/Styles";
 import { msecToElapsed } from "horde/base/utilities/timeUtils";
 import { TestIssueContext, issueStyles, getCustomClasses, issueListHeaderHeight, maxDays, testIssueRefreshTime, issueFilterDefs, IssueFilterDef } from "./testAutomationIssueContext";
+import { settlePending } from "./issuePins";
 
 const onRenderDetailsHeader: IRenderFunction<IDetailsHeaderProps> = (props, defaultRender) => {
     if (!props || !defaultRender) {
@@ -351,7 +352,7 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
             }
             // Row isn't paged in yet: use scrollToIndex to force the list to load the page containing it.
             // Once it renders, onPagesUpdated re-invokes this and we position it precisely below.
-            const index = statusContext.allIssues.findIndex(i => i.key === key);
+            const index = statusContext.filteredIssues.findIndex(i => i.key === key);
             if (index !== -1) listRef.current?.scrollToIndex(index, undefined, ScrollToMode.top);
             return;
         }
@@ -460,9 +461,10 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
                 // restore the rest of the selection first, the focused issue anchors it below
                 selection.setChangeEvents(false);
                 const restored = (issueNavInfo?.selectedKeys ?? []).map(findIssue).filter((i): i is TestIssueType => !!i);
-                // hidden stale issues need their row pinned first, the pending effect selects them
-                const hidden = restored.filter(i => !statusContext.isIssueLoadable(i));
-                if (statusContext.pinIssues(hidden)) pendingSelectRef.current = hidden;
+                // pin the whole selection, the pending effect selects the filtered-out rows once rendered
+                const hidden = restored.filter(i => statusContext.isIssueHidden(i));
+                statusContext.pinIssues(restored);
+                if (hidden.length) pendingSelectRef.current = hidden;
                 restored.forEach(i => { if (!hidden.includes(i)) selection.setKeySelected(i.key, true, false) });
                 selection.setChangeEvents(true);
                 const initialKey = initialIssueKey !== consumedInitialKeyRef.current ? initialIssueKey : undefined;
@@ -470,6 +472,11 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
                 const issue = findIssue(focusKey);
                 // skip hidden stale issues
                 if (!!issue && statusContext.isIssueLoadable(issue)) {
+                    // a filtered-out focus has no row yet, select and scroll once it renders
+                    const newlyPinned = statusContext.isIssueHidden(issue) && statusContext.pinIssues([issue]);
+                    if (newlyPinned || pendingSelectRef.current?.includes(issue)) {
+                        pendingSelectRef.current = [issue, ...(pendingSelectRef.current ?? []).filter(i => i !== issue)];
+                    }
                     onSelect?.(issue, statusContext, true);
                     scrollToIssue(issue);
                     selection.setKeySelected(focusKey!, true, true);
@@ -600,7 +607,7 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
 
     const selection = useMemo(() => new Selection({
         onSelectionChanged: () => {
-            if (!pendingSelectRef.current) statusContext.prunePinnedIssues(new Set(selection.getSelection().map(i => i.key)));
+            if (!pendingSelectRef.current) statusContext.syncPinnedIssues(selection.getSelection());
             const count = selection.getSelectedCount();
             setSelectedCount(count);
             // only acknowledged issues have a server side link to drop
@@ -668,7 +675,7 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
         const toggleSelection = selection.getSelection().some(item => issues.some(i => i === item));
         if (toggleSelection) {
            issues.forEach(issue => selection.setKeySelected(issue.key, false, false));
-        } else if (statusContext.pinIssues(issues.filter(i => !statusContext.isIssueLoadable(i)))) {
+        } else if (statusContext.pinIssues(issues.filter(i => statusContext.isIssueHidden(i)))) {
             pendingSelectRef.current = issues;
             onSelect?.(issues.at(0)!, context ?? statusContext, force ?? true);
             return;
@@ -682,12 +689,29 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
 
     useEffect(() => {
         const pending = pendingSelectRef.current;
+        if (!pending) return;
         // match by key, a refresh may have replaced the issue objects
-        if (!pending || !pending.every(p => issues.some(i => i.key === p.key))) return;
+        const renderedKeys = new Set(issues.map(i => i.key));
+        const knownKeys = statusContext.isKnownIssuesLoaded ? new Set(statusContext.allIssues.map(i => i.key)) : new Set(pending.map(p => p.key));
+        const { waiting, ready } = settlePending(pending, renderedKeys, knownKeys);
+        if (!waiting.length) {
+            pendingSelectRef.current = undefined;
+            statusContext.syncPinnedIssues(selection.getSelection());
+            return;
+        }
+        if (!ready) {
+            if (waiting.length < pending.length) pendingSelectRef.current = waiting;
+            return;
+        }
+        // one change event after the ref is clear, so the pin sync sees the full selection
+        selection.setChangeEvents(false);
         pendingSelectRef.current = undefined;
-        pending.forEach(issue => selection.setKeySelected(issue.key, true, true));
-        scrollToIssue(pending[0]);
-    }, [issues, selection, scrollToIssue]);
+        waiting.forEach(issue => selection.setKeySelected(issue.key, true, true));
+        selection.setChangeEvents(true);
+        // no change event fires when every waiting key was already selected
+        statusContext.syncPinnedIssues(selection.getSelection());
+        scrollToIssue(waiting[0]);
+    }, [issues, selection, scrollToIssue, statusContext]);
 
     // expose navigate to the sibling detail panel
     useEffect(() => {
