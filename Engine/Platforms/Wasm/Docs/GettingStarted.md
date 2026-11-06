@@ -349,7 +349,9 @@ previous build online for a while, because open tabs still read its files. To tu
 deploy plan for you but never uploads anything. See [Deploy.md](Deploy.md).
 
 **Embedding in another site:** the embedding page must also be cross-origin isolated, and the iframe needs
-`allow="cross-origin-isolated"`.
+`allow="cross-origin-isolated"`. On a portal that shows the game in its own iframe (itch.io), turn on the portal's option
+(itch.io: Edit game > Embed options > SharedArrayBuffer support): see
+[Cross-origin isolation by host](Deploy.md#cross-origin-isolation-by-host).
 
 ## 7. Multiplayer
 

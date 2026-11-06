@@ -7,7 +7,7 @@ Each row is a known trap of the web platform, by what you see.
 | Symptom | Cause | Fix |
 |---|---|---|
 | A blank page or "SharedArrayBuffer is not defined" from `file://` | the game needs a cross-origin isolated page | serve it: `Build/Tools/web/serve.py --root <stage>\Wasm`, or UAT `-run` |
-| `crossOriginIsolated` is `false` on a host | COOP/COEP headers missing | the host rules in [Deploy.md](Deploy.md), or the isolation fallback (`bInjectIsolationHeaders`) |
+| "The page is not cross-origin isolated" or `crossOriginIsolated` is `false` on a host | COOP/COEP headers missing, or the game runs in an iframe of a page that is not isolated (a portal) | the host's row in [Cross-origin isolation by host](Deploy.md#cross-origin-isolation-by-host): headers, the host's option (itch.io: Embed options > SharedArrayBuffer support), or the isolation fallback (`bInjectIsolationHeaders`, top-level pages only) |
 | "This browser has no WebGPU" in Chrome on Linux | stock Chrome on Linux has no WebGPU adapter | start Chrome with `--enable-features=Vulkan --use-angle=vulkan` |
 | Safari: the page says it cannot run | no Memory64 in Safari | Chrome or Edge on a desktop |
 | A message about texture formats | the GPU lacks `texture-compression-bc` (Apple GPUs, phones) | the cook's texture formats decide it; `RequiredTextureFeatures` in the settings must name what the cook needs |
