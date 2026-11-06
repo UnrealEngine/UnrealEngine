@@ -3058,7 +3058,7 @@ namespace FVerseAccessProviderTests
 			const RowHandle PrivateRow = AddPathRow(VersePathFieldTableName, ValueType.Path + TEXT("/PrivateMember"), ValueType.VerseRow);
 			SetPathReadAccess(EditorIgnoreAccessSpecifiersRow, EVerseAccessLevel::Private);
 			SetPathReadAccess(PrivateRow, EVerseAccessLevel::Private);
-			Storage->AddColumn<FVersePathEditorIgnoreAccessSpecifiersTag>(EditorIgnoreAccessSpecifiersRow);
+			Storage->AddColumn<FVersePathIgnoreAccessSpecifiersTag>(EditorIgnoreAccessSpecifiersRow);
 
 			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers private member is readable from its declaring module"), Base.VerseRow, EditorIgnoreAccessSpecifiersRow, EExpectedAccess::Allowed);
 			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers private member is readable from a sibling module"), Derived.VerseRow, EditorIgnoreAccessSpecifiersRow, EExpectedAccess::Allowed);
@@ -3079,7 +3079,7 @@ namespace FVerseAccessProviderTests
 			SetClassAccess(ClassRow, EVerseAccessLevel::Public, EVerseAccessLevel::Public);
 			const RowHandle MemberRow = AddPathRow(VersePathFieldTableName, MakeSyntheticPath(TEXT("module_a/hidden/HiddenClass/EditorIgnoreAccessSpecifiersMember")), ClassRow);
 			SetPathReadAccess(MemberRow, EVerseAccessLevel::Private);
-			Storage->AddColumn<FVersePathEditorIgnoreAccessSpecifiersTag>(MemberRow);
+			Storage->AddColumn<FVersePathIgnoreAccessSpecifiersTag>(MemberRow);
 
 			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers member behind an internal module is hidden from outside it"), ModuleBRow, MemberRow, EExpectedAccess::NotAllowed);
 			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers member behind an internal module is readable where the module is"), ModuleARow, MemberRow, EExpectedAccess::Allowed);
@@ -3104,7 +3104,7 @@ namespace FVerseAccessProviderTests
 			const RowHandle EpicInternalRow = AddPathRow(VersePathFieldTableName, ValueType.Path + TEXT("/EpicInternalMember"), ValueType.VerseRow);
 			SetPathReadAccess(MemberRow, EVerseAccessLevel::EpicInternal);
 			SetPathReadAccess(EpicInternalRow, EVerseAccessLevel::EpicInternal);
-			Storage->AddColumn<FVersePathEditorIgnoreAccessSpecifiersTag>(MemberRow);
+			Storage->AddColumn<FVersePathIgnoreAccessSpecifiersTag>(MemberRow);
 
 			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers epic_internal member is readable outside Epic domains"), Derived.VerseRow, MemberRow, EExpectedAccess::Allowed);
 			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers epic_internal member is readable from an Epic domain"), EpicModuleRow, MemberRow, EExpectedAccess::Allowed);

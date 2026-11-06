@@ -116,11 +116,12 @@ struct FVersePathEpicInternalTag : public FEditorDataStorageTag
 	GENERATED_BODY()
 };
 
-// A field declared with @editable{EditorIgnoreAccessSpecifiers := true}. The access provider ignores the field's own read
+// A field whose own access specifier is waived: declared with @editable{EditorIgnoreAccessSpecifiers := true}, or with
+// @validator_ignore_access_specifiers on a field without @editable. The access provider ignores the field's own read
 // specifier, epic_internal included; its enclosing definitions must still be readable, and Verse code
 // access is unchanged.
-USTRUCT(meta = (DisplayName = "Verse path: editor ignores field access specifiers", Hidden))
-struct FVersePathEditorIgnoreAccessSpecifiersTag : public FEditorDataStorageTag
+USTRUCT(meta = (DisplayName = "Verse path: field access specifiers waived", Hidden))
+struct FVersePathIgnoreAccessSpecifiersTag : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 };

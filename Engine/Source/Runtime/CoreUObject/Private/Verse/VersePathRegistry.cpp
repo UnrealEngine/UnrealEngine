@@ -195,7 +195,7 @@ const TCHAR* LexToString(EFlags Flags)
 		case EFlags::Abstract: return TEXT("Abstract");
 		case EFlags::Final: return TEXT("Final");
 		case EFlags::EpicInternalScope: return TEXT("EpicInternalScope");
-		case EFlags::EditorIgnoreAccessSpecifiers: return TEXT("EditorIgnoreAccessSpecifiers");
+		case EFlags::IgnoreAccessSpecifiers: return TEXT("IgnoreAccessSpecifiers");
 		case EFlags::IgnoreConstructorAccessSpecifier: return TEXT("IgnoreConstructorAccessSpecifier");
 	}
 	return TEXT("<Invalid>");

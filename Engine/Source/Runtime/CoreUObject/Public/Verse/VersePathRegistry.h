@@ -58,15 +58,16 @@ enum class EFlags : uint8
 	Final		= 1 << 2,
 	// Set on paths at or under a root declared with DeclareEpicInternalCapableRoot
 	EpicInternalScope = 1 << 3,
-	// Set on data paths declared with @editable{EditorIgnoreAccessSpecifiers := true}. Registry access queries, the compiler
-	// and the VM always use the declared access; editor access providers and data validation read this flag and decide
-	// whether to waive the field's own specifier, epic_internal included. Kept in cooked payloads, which cooked editors load.
-	EditorIgnoreAccessSpecifiers = 1 << 4,
+	// Set on data paths whose own access specifier is waived for the editor and data validation: an @editable field declared with
+	// EditorIgnoreAccessSpecifiers := true, or a field without @editable declared @validator_ignore_access_specifiers. Registry access
+	// queries, the compiler and the VM always use the declared access; editor access providers and data validation read this flag and
+	// decide whether to waive the field's own specifier, epic_internal included. Kept in cooked payloads, which cooked editors load.
+	IgnoreAccessSpecifiers = 1 << 4,
 	// Set on class paths declared with @ignore_constructor_access_specifier: instances come from an editor factory (e.g., asset,
 	// text and price pickers) rather than from an authored archetype instantiation. The Verse path injector also sets it on every
 	// subclass path, so CanConstruct treats the constructor access specifier of the whole family as public without walking the
 	// class chain, and data validation does not treat the members the factory fills as the author's own edits. Kept in cooked
-	// payloads like EditorIgnoreAccessSpecifiers.
+	// payloads like IgnoreAccessSpecifiers.
 	IgnoreConstructorAccessSpecifier = 1 << 5,
 
 	Count = 7
@@ -126,7 +127,7 @@ struct FPathData
 	[[nodiscard]] bool IsAbstract() const;
 	[[nodiscard]] bool IsFinal() const;
 	[[nodiscard]] bool IsEpicInternalScope() const;
-	[[nodiscard]] bool IsEditorIgnoreAccessSpecifiers() const;
+	[[nodiscard]] bool IsIgnoreAccessSpecifiers() const;
 	[[nodiscard]] bool IsIgnoreConstructorAccessSpecifier() const;
 private:
 	friend class FVersePathRegistry;
@@ -935,9 +936,9 @@ inline bool FPathData::IsEpicInternalScope() const
 	return EnumHasAnyFlags(Flags, EFlags::EpicInternalScope);
 }
 
-inline bool FPathData::IsEditorIgnoreAccessSpecifiers() const
+inline bool FPathData::IsIgnoreAccessSpecifiers() const
 {
-	return EnumHasAnyFlags(Flags, EFlags::EditorIgnoreAccessSpecifiers);
+	return EnumHasAnyFlags(Flags, EFlags::IgnoreAccessSpecifiers);
 }
 
 inline bool FPathData::IsIgnoreConstructorAccessSpecifier() const

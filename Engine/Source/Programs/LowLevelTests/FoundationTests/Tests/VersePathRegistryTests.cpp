@@ -39,7 +39,7 @@ public:
 	void RunSharedModuleReferenceCountingTests();
 	void RunPathKindChangeOnReRegistrationTests();
 	void RunRegisterUnregisterTests();
-	void RunEditorIgnoreAccessSpecifiersTests();
+	void RunIgnoreAccessSpecifiersTests();
 	void RunIgnoreConstructorAccessSpecifierTests();
 	void RunSerializedPathIndexTests();
 	void RunSerializedPathStabilityTests();
@@ -2764,41 +2764,53 @@ void FVersePathRegistryTestsBase::RunRegisterUnregisterTests()
 	}
 }
 
-void FVersePathRegistryTestsBase::RunEditorIgnoreAccessSpecifiersTests()
+void FVersePathRegistryTestsBase::RunIgnoreAccessSpecifiersTests()
 {
 	using namespace UE::VersePathRegistry;
 	using namespace UE::Core;
 
 	const FStrongVersePath OwnerModulePath("/example.com/Owner");
 	const FStrongVersePath OwnerClassPath("/example.com/Owner/OwnerClass");
-	const FStrongVersePath EditorIgnoreAccessSpecifiersFieldPath("/example.com/Owner/OwnerClass/EditorIgnoreAccessSpecifiersField");
+	const FStrongVersePath EditableFieldPath("/example.com/Owner/OwnerClass/EditableField");
+	const FStrongVersePath EngineWrittenFieldPath("/example.com/Owner/OwnerClass/EngineWrittenField");
 	const FStrongVersePath PrivateFieldPath("/example.com/Owner/OwnerClass/PrivateField");
 	const FStrongVersePath ForeignModulePath("/example.com/Foreign");
 
+	// One flag serves both declarations: @editable{EditorIgnoreAccessSpecifiers := true} on a private editable, and
+	// @validator_ignore_access_specifiers on an epic_internal field without @editable
 	FRegistryBuilder Builder(TEXT("Owner"));
 	Builder.RegisterPath({ .Path = OwnerModulePath, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
 	Builder.RegisterPath({ .Path = OwnerClassPath, .Parent = OwnerModulePath, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public });
-	Builder.RegisterPath({ .Path = EditorIgnoreAccessSpecifiersFieldPath, .Parent = OwnerClassPath, .Kind = EPathKind::Data, .ReadAccess = EAccess::Private, .Flags = EFlags::EditorIgnoreAccessSpecifiers });
+	Builder.RegisterPath({ .Path = EditableFieldPath, .Parent = OwnerClassPath, .Kind = EPathKind::Data, .ReadAccess = EAccess::Private, .Flags = EFlags::IgnoreAccessSpecifiers });
+	Builder.RegisterPath({ .Path = EngineWrittenFieldPath, .Parent = OwnerClassPath, .Kind = EPathKind::Data, .ReadAccess = EAccess::EpicInternal, .Flags = EFlags::IgnoreAccessSpecifiers });
 	Builder.RegisterPath({ .Path = PrivateFieldPath, .Parent = OwnerClassPath, .Kind = EPathKind::Data, .ReadAccess = EAccess::Private });
 	Builder.RegisterPath({ .Path = ForeignModulePath, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
 
-	auto HasEditorIgnoreAccessSpecifiersFlag = [](const FVersePathRegistry& Registry, const FWeakVersePath Path)
+	auto HasIgnoreAccessSpecifiersFlag = [](const FVersePathRegistry& Registry, const FWeakVersePath Path)
 		{
 			FPathData PathData;
-			return Registry.TryGetPathData(Path, PathData) && PathData.IsEditorIgnoreAccessSpecifiers();
+			return Registry.TryGetPathData(Path, PathData) && PathData.IsIgnoreAccessSpecifiers();
 		};
 
 	{
 		FVersePathRegistry Registry;
+		// An epic_internal field is only readable from a row inside an EpicInternal-capable root, which must be declared
+		// before the paths are appended so the owner class picks up EpicInternalScope at registration
+		Registry.DeclareEpicInternalCapableRoot(OwnerModulePath);
 		Registry.RegisterPackagePaths(Builder);
 
-		TestTrue(TEXT("EditorIgnoreAccessSpecifiers flag survives registration"), HasEditorIgnoreAccessSpecifiersFlag(Registry, EditorIgnoreAccessSpecifiersFieldPath));
-		TestFalse(TEXT("Untagged sibling has no EditorIgnoreAccessSpecifiers flag"), HasEditorIgnoreAccessSpecifiersFlag(Registry, PrivateFieldPath));
+		TestTrue(TEXT("IgnoreAccessSpecifiers flag survives registration on the editable field"), HasIgnoreAccessSpecifiersFlag(Registry, EditableFieldPath));
+		TestTrue(TEXT("IgnoreAccessSpecifiers flag survives registration on the engine-written field"), HasIgnoreAccessSpecifiersFlag(Registry, EngineWrittenFieldPath));
+		TestFalse(TEXT("Untagged sibling has no IgnoreAccessSpecifiers flag"), HasIgnoreAccessSpecifiersFlag(Registry, PrivateFieldPath));
 
-		TestTrue(TEXT("EditorIgnoreAccessSpecifiers private field readable from its own class"), Registry.CanRead(OwnerClassPath, EditorIgnoreAccessSpecifiersFieldPath));
+		FPathData OwnerClassData;
+		TestTrue(TEXT("Owner class is in EpicInternal scope"), Registry.TryGetPathData(OwnerClassPath, OwnerClassData) && EnumHasAnyFlags(OwnerClassData.Flags, EFlags::EpicInternalScope));
+		TestTrue(TEXT("Flagged private field readable from its own class"), Registry.CanRead(OwnerClassPath, EditableFieldPath));
+		TestTrue(TEXT("Flagged epic_internal field readable from its own class"), Registry.CanRead(OwnerClassPath, EngineWrittenFieldPath));
 		TestFalse(TEXT("Untagged private field unreadable from a foreign module"), Registry.CanRead(ForeignModulePath, PrivateFieldPath));
 		// The flag is for editor access providers and data validation to act on; registry access keeps the declared specifier
-		TestFalse(TEXT("EditorIgnoreAccessSpecifiers private field still unreadable from a foreign module"), Registry.CanRead(ForeignModulePath, EditorIgnoreAccessSpecifiersFieldPath));
+		TestFalse(TEXT("Flagged private field still unreadable from a foreign module"), Registry.CanRead(ForeignModulePath, EditableFieldPath));
+		TestFalse(TEXT("Flagged epic_internal field still unreadable from a foreign module"), Registry.CanRead(ForeignModulePath, EngineWrittenFieldPath));
 	}
 
 	auto RoundTrip = [&Builder](bool bFilterEditorOnly)
@@ -2819,15 +2831,17 @@ void FVersePathRegistryTestsBase::RunEditorIgnoreAccessSpecifiersTests()
 			return Loaded;
 		};
 
-	auto LoadedHasEditorIgnoreAccessSpecifiersFlag = [&EditorIgnoreAccessSpecifiersFieldPath](const FRegistryBuilder& Loaded)
+	auto LoadedHasIgnoreAccessSpecifiersFlag = [&EditableFieldPath, &EngineWrittenFieldPath](const FRegistryBuilder& Loaded)
 		{
-			FRegistryBuilder::FPathDesc PathDesc;
-			return Loaded.Find(EditorIgnoreAccessSpecifiersFieldPath, PathDesc) && EnumHasAnyFlags(PathDesc.Flags, EFlags::EditorIgnoreAccessSpecifiers);
+			FRegistryBuilder::FPathDesc EditableDesc;
+			FRegistryBuilder::FPathDesc EngineWrittenDesc;
+			return Loaded.Find(EditableFieldPath, EditableDesc) && EnumHasAnyFlags(EditableDesc.Flags, EFlags::IgnoreAccessSpecifiers)
+				&& Loaded.Find(EngineWrittenFieldPath, EngineWrittenDesc) && EnumHasAnyFlags(EngineWrittenDesc.Flags, EFlags::IgnoreAccessSpecifiers);
 		};
 
-	TestTrue(TEXT("EditorIgnoreAccessSpecifiers flag kept when editor-only data is kept"), LoadedHasEditorIgnoreAccessSpecifiersFlag(RoundTrip(false)));
+	TestTrue(TEXT("IgnoreAccessSpecifiers flag kept when editor-only data is kept"), LoadedHasIgnoreAccessSpecifiersFlag(RoundTrip(false)));
 	// Cooked editors load payloads saved with editor-only data filtered
-	TestTrue(TEXT("EditorIgnoreAccessSpecifiers flag kept when editor-only data is filtered"), LoadedHasEditorIgnoreAccessSpecifiersFlag(RoundTrip(true)));
+	TestTrue(TEXT("IgnoreAccessSpecifiers flag kept when editor-only data is filtered"), LoadedHasIgnoreAccessSpecifiersFlag(RoundTrip(true)));
 }
 
 void FVersePathRegistryTestsBase::RunIgnoreConstructorAccessSpecifierTests()
@@ -3474,10 +3488,10 @@ TEST_CASE("VersePathRegistry::RegisterUnregister", "[VersePathRegistry]")
 	Tests.RunRegisterUnregisterTests();
 }
 
-TEST_CASE("VersePathRegistry::EditorIgnoreAccessSpecifiers", "[VersePathRegistry]")
+TEST_CASE("VersePathRegistry::IgnoreAccessSpecifiers", "[VersePathRegistry]")
 {
 	FVersePathRegistryTestsBase Tests;
-	Tests.RunEditorIgnoreAccessSpecifiersTests();
+	Tests.RunIgnoreAccessSpecifiersTests();
 }
 
 TEST_CASE("VersePathRegistry::IgnoreConstructorAccessSpecifier", "[VersePathRegistry]")

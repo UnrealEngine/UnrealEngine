@@ -617,9 +617,11 @@ TOptional<UE::Editor::DataStorage::FVerseAccessDenial> UTedsVersePathRegistryFac
 	{
 	case EAccessVerb::Read:
 		Level = GetReadAccessLevel(Storage, VersePathChildOfRelation, TargetRow);
-		// EditorIgnoreAccessSpecifiers waives the field's own specifier, epic_internal included, matching the editor before
-		// access specifiers were enforced. The enclosing definitions were checked above.
-		if (Storage.HasColumns<FVersePathEditorIgnoreAccessSpecifiersTag>(TargetRow))
+		// IgnoreAccessSpecifiers waives the field's own specifier, epic_internal included, matching the editor before
+		// access specifiers were enforced. Field rows reach this check from the details panel, which only asks about the
+		// properties it shows, so on a field without @editable the waiver is never consulted. The enclosing definitions
+		// were checked above.
+		if (Storage.HasColumns<FVersePathIgnoreAccessSpecifiersTag>(TargetRow))
 		{
 			Level = EVerseAccessLevel::Public;
 		}

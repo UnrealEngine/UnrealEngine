@@ -34,6 +34,7 @@ class CDigestGeneratorImpl
     static constexpr int32_t NumNewLinesForSpacing = 2;
     static constexpr char LocalHostString[] = "/localhost";
     static constexpr char ExportMetadataAttributePath[] = "(/Verse.org/Diagnostics:)export_metadata";
+    static constexpr char IgnoreConstructorAccessSpecifierAttributePath[] = "(/Verse.org/Native:)ignore_constructor_access_specifier";
 public:
 
     CDigestGeneratorImpl(
@@ -1520,9 +1521,10 @@ private:
             return false;
         }
 
-        // Keep @export_metadata uses. Without this the class declaration digests but every
-        // @export_metadata{...} on an annotated definition is stripped.
-        if (GetQualifiedNameString(AttributeClass) == ExportMetadataAttributePath)
+        // Keep @export_metadata and @ignore_constructor_access_specifier uses. Without this the class declaration digests
+        // but every use of the attribute on an annotated definition is stripped.
+        const CUTF8String AttributeClassPath = GetQualifiedNameString(AttributeClass);
+        if (AttributeClassPath == ExportMetadataAttributePath || AttributeClassPath == IgnoreConstructorAccessSpecifierAttributePath)
         {
             return false;
         }
@@ -2741,6 +2743,11 @@ private:
             // Tooling reads this attribute off annotated definitions in packages that are compiled from their
             // public-only digest, so the class and its uses must survive the epic_internal cull.
             Result |= Path == ExportMetadataAttributePath;
+        }
+
+        // @ignore_constructor_access_specifier
+        {
+            Result |= Path == IgnoreConstructorAccessSpecifierAttributePath;
         }
 
         return Result;

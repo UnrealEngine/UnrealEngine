@@ -134,7 +134,8 @@ AUTORTFM_DISABLE static bool IsEditorIgnoreAccessSpecifiers(const uLang::CSemant
 }
 
 // True when the class, or one of its super classes, declares @ignore_constructor_access_specifier. Walking the chain here bakes the
-// inherited answer into every subclass path, so the registry never has to follow ClassSuper at runtime.
+// inherited answer into every subclass path, so the registry never has to follow ClassSuper at runtime. Digest generation keeps the
+// attribute in every variant, so the walk also sees it on a super class that was compiled from its digest.
 AUTORTFM_DISABLE static bool HasIgnoreConstructorAccessSpecifier(const uLang::CSemanticProgram& SemanticProgram, const uLang::CClass& ClassDefinition)
 {
 	const uLang::CClass* AttributeClass = SemanticProgram.FindDefinitionByVersePath<uLang::CClass>("/Verse.org/Native/ignore_constructor_access_specifier");
@@ -150,6 +151,13 @@ AUTORTFM_DISABLE static bool HasIgnoreConstructorAccessSpecifier(const uLang::CS
 		}
 	}
 	return false;
+}
+
+// True when the field declares @validator_ignore_access_specifiers.
+AUTORTFM_DISABLE static bool HasValidatorIgnoreAccessSpecifiers(const uLang::CSemanticProgram& SemanticProgram, const uLang::CDataDefinition& DataDefinition)
+{
+	const uLang::CClass* AttributeClass = SemanticProgram.FindDefinitionByVersePath<uLang::CClass>("/Verse.org/Native/validator_ignore_access_specifiers");
+	return AttributeClass && DataDefinition.GetPrototypeDefinition()->GetAttributes().HasAttributeClass(AttributeClass, SemanticProgram);
 }
 
 FVersePathVisitor::FVersePathVisitor(const uLang::TSRef<uLang::CSemanticProgram>& InSemanticProgram,
@@ -452,9 +460,11 @@ UE::Core::FStrongVersePath FVersePathVisitor::ProcessData(const uLang::CDataDefi
 		PathDesc.Flags |= EFlags::Var;
 		SetAccessLevel(DataDefinition->DerivedVarAccessLevel(), PathDesc.WriteAccess, PathDesc.WriteScopeAccessPaths);
 	}
-	if (IsEditorIgnoreAccessSpecifiers(*SemanticProgram, *DataDefinition))
+	// One flag for both declarations: a field is either editable or not, and the editor and data validation waive its specifier the
+	// same way whichever attribute asked for it
+	if (IsEditorIgnoreAccessSpecifiers(*SemanticProgram, *DataDefinition) || HasValidatorIgnoreAccessSpecifiers(*SemanticProgram, *DataDefinition))
 	{
-		PathDesc.Flags |= EFlags::EditorIgnoreAccessSpecifiers;
+		PathDesc.Flags |= EFlags::IgnoreAccessSpecifiers;
 	}
 	PathDesc.Parent = UE::Core::FStrongVersePath(GetEnclosingDefinitionPath(DataDefinition));
 	check(PathDesc.Parent.IsValidHandle());
