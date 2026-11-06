@@ -85,9 +85,6 @@ namespace UnrealBuildTool
 				Target.bEnableTrace = false;                        // UBT's default for programs (ResetTarget runs before Type is set)
 			}
 			Target.bCompileISPC = false;
-			// objects uncompressed (SupportsUbaObjectFileCompression), so WasmToolChain's link runs outside UBA and the compile
-			// actions' version matches what the session stores
-			Target.bAllowUbaCompression = false;
 			Target.bCompileICU = false;
 			Target.bCompileCEF3 = false;
 			Target.bWithLiveCoding = false;
@@ -115,10 +112,6 @@ namespace UnrealBuildTool
 		}
 
 		public override bool CanUseXGE() => false;
-
-		/// <summary>The link runs outside UBA (WasmToolChain: under UBA em++'s in-place Binaryen passes came back with a corrupt .wasm
-		/// for a large output), and wasm-ld can read only uncompressed objects there</summary>
-		public override bool SupportsUbaObjectFileCompression() => false;
 		public override bool CanUseFASTBuild() => false;
 
 		public override bool IsBuildProduct(string FileName, string[] NamePrefixes, string[] NameSuffixes)
