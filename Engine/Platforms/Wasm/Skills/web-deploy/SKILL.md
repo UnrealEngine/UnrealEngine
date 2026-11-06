@@ -1,6 +1,6 @@
 ---
 name: web-deploy
-description: Ship an Unreal Engine 5.9 project to the web (Wasm: WebAssembly + WebGPU). Use when asked to build, package, run, test, measure or deploy a project for the browser, to make a template project web-ready, to choose the mobile or desktop renderer tier, or to plan hosting (headers, Brotli, COOP/COEP, service worker). Covers the editor and the command line, and plans deploys without uploading.
+description: Ship an Unreal Engine 5.9 project to the web (Wasm: WebAssembly + WebGPU). Use when asked to build, package, run, test, measure or deploy a project for the browser, to make a template project web-ready, to choose the mobile forward or mobile deferred renderer tier, or to plan hosting (headers, Brotli, COOP/COEP, service worker). Covers the editor and the command line, and plans deploys without uploading.
 ---
 
 # web-deploy: an Unreal project on the web
@@ -8,6 +8,14 @@ description: Ship an Unreal Engine 5.9 project to the web (Wasm: WebAssembly + W
 Read `Engine/Platforms/Wasm/Docs/README.md` once; this skill is its steps. Paths are relative to the engine root (the folder
 holding `Engine/`). Every tool here is stdlib Python 3 (the engine's own `Engine/Binaries/ThirdParty/Python3/Win64/python.exe`
 works) except the browser harness, which needs Playwright.
+
+**Preview 1 scope.** This skill is how a project ships on the web in Preview 1: an agent runs it. The web needs a C++
+project and an engine with the web libraries: the installed (Launcher) build from this preview on, or a source build. A
+content-only (Blueprint-only) project is not supported for the web in this preview and needs one C++ class added: say so
+first, then add it with the user's OK. The tiers are mobile forward (`SP_WEBGPU_ES3_1`; phones and low-end GPUs) and
+mobile deferred (`SP_WEBGPU_ES3_1_DEFERRED`; desktop-class GPUs), both cooked by default;
+`bTargetMobileDeferredTier=False` cooks forward only. The desktop tier (`SP_WEBGPU_SM5`, Lumen) is experimental and not
+part of Preview 1: do not turn it on unless the user asks for it by name.
 
 **Rules.** Never upload or publish anything: the tools only plan, and a person publishes with their own credentials after
 reading the plan. Never handle credentials. Run editor and commandlet steps headless (`-unattended -nopause -nosplash`, plus
@@ -21,9 +29,11 @@ reading the plan. Never handle credentials. Run editor and commandlet steps head
    headless; C++ templates need the editor):
 
    ```bat
-   python Engine\Platforms\Wasm\Skills\web-deploy\scripts\new_template_project.py --template TP_ThirdPersonBP --out <dir>\<Name> --web-ready [--desktop-tier]
+   python Engine\Platforms\Wasm\Skills\web-deploy\scripts\new_template_project.py --template TP_ThirdPersonBP --out <dir>\<Name> --web-ready
    ```
 
+   The new project cooks both Preview 1 tiers (the default); `--forward-only` sets `bTargetMobileDeferredTier=False`.
+   `--desktop-tier` (the experimental desktop tier) only when the user asks for it.
    UE 5.9 Preview 1 builds web games from C++ projects only, with an engine built with the web libraries. A content-only
    (Blueprint-only) project, such as one from a Blueprint template, needs one C++ class first (Tools > New C++ Class in the
    editor). Until then UAT stops `BuildCookRun -platform=Wasm` at the start (exit code 19, `Wasm: <Name> is a content-only
@@ -47,7 +57,7 @@ Project Settings > Platforms > Wasm, or `Config/DefaultEngine.ini`:
 [/Script/WasmTargetPlatform.WasmTargetSettings]
 PageTitle=My Game
 StartMode=Click            ; the click is the gesture browsers need for sound and pointer lock
-bTargetDesktopTier=True    ; also cook the deferred renderer (Lumen, TSR) for fast GPUs; the mobile tier is always cooked
+; both mobile tiers are cooked by default; bTargetMobileDeferredTier=False cooks mobile forward only
 MobileDevices=Warn
 ```
 
@@ -91,8 +101,10 @@ measured with `--url`), errors = `counters.webgpu_errors`. The tier that ran is 
 A Shipping or Test page drops UE arguments from the link (console: `PAGE ARGS dropped ...`): `boot` still measures READY and
 bytes, but frame numbers (`idle`, `perf`) need a Development stage (or the `QueryArgs=all` setting). A project fixture adds input steps
 (`"page": ["--input-anchor", "READY", "--input", "1:click=960,540;2.5:down=KeyW;5:up=KeyW;5.6:key=Space;6:shot=jump"]`).
-Ask for a tier with `--query tier=desktop` or `tier=mobile` (`tier=desktop` still runs the mobile tier on a GPU without
-`subgroups`, `clip-distances` and `texture-formats-tier2`: confirm the tier in the console as above). Problems: `Docs/Troubleshooting.md`, then `Docs/Debugging.md`.
+Ask for a tier with `--query tier=forward` or `tier=deferred` (`mobile` is an alias of `forward`; `tier=deferred` still
+runs forward on a stage cooked without the deferred tier or a device that cannot run it). Run both tiers before you
+report a project with the deferred tier on. `tier=desktop` is the experimental desktop tier, only for a user who asked
+for it. Problems: `Docs/Troubleshooting.md`, then `Docs/Debugging.md`.
 
 ## 5. Make it small (when size matters)
 
