@@ -9353,7 +9353,30 @@ bool UStaticMesh::BuildFromMeshDescriptions(const TArray<const FMeshDescription*
 	check(Params.bCommitMeshDescription || Params.bFastBuild);
 
 	TOptional<FStaticMeshComponentRecreateRenderStateContext> RecreateRenderStateContext;
-	
+
+#if WITH_EDITOR
+	// RenderData is released and replaced below, but async distance field and card representation tasks reference
+	// it from worker threads, so they must be canceled first.  Finish any in-flight compile before canceling, as
+	// its PostCompile can launch these tasks.  Same FinishCompilation/CancelBuild ordering as UStaticMesh::BatchBuild.
+	if (IsInGameThread())
+	{
+		if (IsCompiling())
+		{
+			FStaticMeshCompilingManager::Get().FinishCompilation({ this });
+		}
+
+		if (GDistanceFieldAsyncQueue)
+		{
+			GDistanceFieldAsyncQueue->CancelBuild(this);
+		}
+
+		if (GCardRepresentationAsyncQueue)
+		{
+			GCardRepresentationAsyncQueue->CancelBuild(this);
+		}
+	}
+#endif
+
 	bool bNewMesh = true;
 	if (AreRenderingResourcesInitialized())
 	{
