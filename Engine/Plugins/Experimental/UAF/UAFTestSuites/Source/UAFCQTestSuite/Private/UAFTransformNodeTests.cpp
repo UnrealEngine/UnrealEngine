@@ -191,7 +191,7 @@ TEST_CLASS(FUAFTransformNodeTests, "Animation.UAF.System")
 		}
 
 		Host->RecompileVM();
-		const EAnimNextRigVMAssetState State = UUAFTestBlueprintLibrary::GetCompilationState(System);
+		const EAnimNextRigVMAssetState State = UUAFRigVMAssetLibrary::GetCompilationState(System);
 		if (State != EAnimNextRigVMAssetState::CompiledWithSuccess)
 		{
 			AddError(FString::Printf(TEXT("System compiled with state %d"), static_cast<int32>(State)));

@@ -10,7 +10,6 @@
 #include "AutomationTestModule.h"
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "Templates/NonNullPointer.h"
-#include "UAFCompilationScope.h"
 #include "UncookedOnlyUtils.h"
 #include "Component/AnimNextComponent.h"
 #include "Factories/Factory.h"
@@ -25,7 +24,6 @@ class UUAFTestBlueprintLibrary : public UBlueprintFunctionLibrary
 	GENERATED_BODY()
 	
 public:
-		
 	// Overrides a.UAF.AnimGraph.HideTraitNodes and returns the tag to pass to PopHideTraitNodesOverride.
 	// Python tests pop the override when done, which restores the previous value and priority.
 	UFUNCTION(BlueprintCallable, Category = "UAF|Test")
@@ -41,169 +39,7 @@ public:
 		UE::UAF::UncookedOnly::PopHideTraitNodesOverride(InOverrideTag);
 	}
 
-	UFUNCTION(BlueprintCallable, Category = "UAF|Test", meta=(ScriptMethod))
-	static void RecompileVM(UUAFRigVMAsset* InAsset) 
-	{	
-		if (InAsset)
-		{
-			UE::UAF::UncookedOnly::Compilation::RequestAssetCompilation(InAsset);
-		}
-		else
-		{
-			UE_LOGF(LogAnimation, Warning, "Invalid Asset in UUAFTestBlueprintLibrary::RecompileVM")
-		}
-	}
-
-	UFUNCTION(BlueprintCallable, Category = "UAF|Test", meta=(ScriptMethod))
-	static URigVMGraph* GetModel(UUAFRigVMAsset* InAsset, const UEdGraph* InEdGraph = nullptr) 
-	{
-		if (InAsset)
-		{
-			return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->GetModel(); 
-		}
-		else
-		{
-			UE_LOGF(LogAnimation, Warning, "Invalid Asset in UUAFTestBlueprintLibrary::GetModel")
-		}
 		
-		return nullptr;
-	}
-
-	UFUNCTION(BlueprintCallable, Category = "UAF|Test", meta=(ScriptMethod))
-	static URigVMGraph* GetDefaultModel(UUAFRigVMAsset* InAsset)
-	{
-		if (InAsset)
-		{
-			return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->GetDefaultModel(); 
-		}
-		else
-		{
-			UE_LOGF(LogAnimation, Warning, "Invalid Asset in UUAFTestBlueprintLibrary::GetDefaultModel")
-		}
-		
-		return nullptr;
-	}
-
-	UFUNCTION(BlueprintCallable, Category = "UAF|Test", meta=(ScriptMethod))
-	static TArray<URigVMGraph*> GetAllModels(UUAFRigVMAsset* InAsset)
-	{
-		if (InAsset)
-		{
-			return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->GetAllModels(); 
-		}
-		else
-		{
-			UE_LOGF(LogAnimation, Warning, "Invalid Asset in UUAFTestBlueprintLibrary::GetAllModels")
-		}
-
-		return TArray<URigVMGraph*>();
-	}
-
-	UFUNCTION(BlueprintCallable, Category = "UAF|Test", meta=(ScriptMethod))
-	static URigVMFunctionLibrary* GetLocalFunctionLibrary(UUAFRigVMAsset* InAsset)
-	{
-		if (InAsset)
-		{
-			return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->GetLocalFunctionLibrary(); 
-		}
-		else
-		{
-			UE_LOGF(LogAnimation, Warning, "Invalid Asset in UUAFTestBlueprintLibrary::GetLocalFunctionLibrary")
-		}
-
-		return nullptr;
-	}
-
-	UFUNCTION(BlueprintCallable, Category = "UAF|Test", meta=(ScriptMethod))
-	static URigVMFunctionLibrary* GetOrCreateLocalFunctionLibrary(UUAFRigVMAsset* InAsset, bool bSetupUndoRedo = true)
-	{
-		if (InAsset)
-		{
-			return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->GetOrCreateLocalFunctionLibrary(bSetupUndoRedo); 
-		}
-		else
-		{
-			UE_LOGF(LogAnimation, Warning, "Invalid Asset in UUAFTestBlueprintLibrary::GetOrCreateLocalFunctionLibrary")
-		}
-
-		return nullptr;
-	}
-
-	UFUNCTION(BlueprintCallable, Category = "UAF|Test", meta=(ScriptMethod))
-	static URigVMGraph* AddModel(UUAFRigVMAsset* InAsset, FString InName = TEXT("Rig Graph"), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true)
-	{
-		if (InAsset)
-		{
-			return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->AddModel(InName, bSetupUndoRedo, bPrintPythonCommand); 
-		}
-		else
-		{
-			UE_LOGF(LogAnimation, Warning, "Invalid Asset in UUAFTestBlueprintLibrary::AddModel")
-		}
-
-		return nullptr;
-	}
-
-	UFUNCTION(BlueprintCallable, Category = "UAF|Test", meta=(ScriptMethod))
-	static bool RemoveModel(UUAFRigVMAsset* InAsset, FString InName = TEXT("Rig Graph"), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true)
-	{
-		if (InAsset)
-		{
-			return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->RemoveModel(InName, bSetupUndoRedo, bPrintPythonCommand); 
-		}
-		else
-		{
-			UE_LOGF(LogAnimation, Warning, "Invalid Asset in UUAFTestBlueprintLibrary::RemoveModel")
-		}
-
-		return false;
-	}
-
-	UFUNCTION(BlueprintCallable, Category = "UAF|Test", meta=(ScriptMethod))
-	static URigVMController* GetController(UUAFRigVMAsset* InAsset, const URigVMGraph* InGraph = nullptr)
-	{
-		if (InAsset)
-		{
-			return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->GetController(InGraph); 
-		}
-		else
-		{
-			UE_LOGF(LogAnimation, Warning, "Invalid Asset in UUAFTestBlueprintLibrary::GetController")
-		}
-
-		return nullptr;
-	}
-
-	UFUNCTION(BlueprintCallable, Category = "UAF|Test", meta=(ScriptMethod))
-	static URigVMController* GetControllerByName(UUAFRigVMAsset* InAsset, const FString InGraphName = TEXT(""))
-	{
-		if (InAsset)
-		{
-			return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->GetControllerByName(InGraphName); 
-		}
-		else
-		{
-			UE_LOGF(LogAnimation, Warning, "Invalid Asset in UUAFTestBlueprintLibrary::GetControllerByName")
-		}
-
-		return nullptr;
-	}
-
-	UFUNCTION(BlueprintCallable, Category = "UAF|Test", meta=(ScriptMethod))
-	static URigVMController* GetOrCreateController(UUAFRigVMAsset* InAsset, URigVMGraph* InGraph = nullptr)
-	{
-		if (InAsset)
-		{
-			return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->GetController(InGraph); 
-		}
-		else
-		{
-			UE_LOGF(LogAnimation, Warning, "Invalid Asset in UUAFTestBlueprintLibrary::GetOrCreateController")
-		}
-
-		return nullptr;
-	}
-	
 	UFUNCTION(BlueprintCallable, Category="UAFTest", meta=(ScriptMethod))
 	static void ExecuteVM(UUAFSystem* InModule, const FName& InEventName, bool& bExecutionResult, TArray<FString>& OutMessages)
 	{
@@ -391,18 +227,6 @@ public:
 		return nullptr;
 	}
 
-	UFUNCTION(BlueprintPure, Category="UAFTest", meta=(ScriptMethod))
-	static EAnimNextRigVMAssetState GetCompilationState(const UUAFRigVMAsset* InAsset)
-	{
-#if WITH_EDITORONLY_DATA
-		if (InAsset)
-		{
-			return InAsset->CompilationState;
-		}
-#endif // WITH_EDITORONLY_DATA
-		
-		return EAnimNextRigVMAssetState::Invalid;
-	}
 	// Simulates an entry whose graph creation was undone, for graphless-entry regression tests.
 	UFUNCTION(BlueprintCallable, Category = "UAF|Test")
 	static bool RemoveGraphKeepingEntry(UUAFRigVMAsset* InAsset, URigVMGraph* InGraph)

@@ -288,7 +288,7 @@ TEST_CLASS(FUAFComponentVariableAccessTests, "Animation.UAF.System")
 			.Then(TEXT("Writing an Internal variable compiles clean (green tick)"), [&]()
 			{
 				SetSystemVariableScope(TEXT("V"), EUAFVariableScope::Internal);
-				ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFTestBlueprintLibrary::GetCompilationState(System)));
+				ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFRigVMAssetLibrary::GetCompilationState(System)));
 			})
 			.Then(TEXT("Flipping the written variable to Input makes the Set forbidden: compile fails"), [&]()
 			{
@@ -297,7 +297,7 @@ TEST_CLASS(FUAFComponentVariableAccessTests, "Animation.UAF.System")
 				TestRunner->AddExpectedError(TEXT("which has Input scope"), EAutomationExpectedErrorFlags::Contains, 0);
 
 				SetSystemVariableScope(TEXT("V"), EUAFVariableScope::Input);
-				ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFTestBlueprintLibrary::GetCompilationState(System)));
+				ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFRigVMAssetLibrary::GetCompilationState(System)));
 			});
 	}
 
@@ -766,7 +766,7 @@ TEST_CLASS(FUAFComponentVariableAccessTests, "Animation.UAF.System")
 		LinkToPrePhysics(Controller, SetNode);
 
 		GetSystemHost()->RecompileVM();
-		ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFTestBlueprintLibrary::GetCompilationState(System)));
+		ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFRigVMAssetLibrary::GetCompilationState(System)));
 	}
 
 	static void RunFrame(const FSystemReference& InSystem)
@@ -799,7 +799,7 @@ TEST_CLASS(FUAFComponentVariableAccessTests, "Animation.UAF.System")
 		{
 			CreateSystemReferencingStruct(TEXT("Sys_NativeInputCompile"));
 			GetSystemHost()->RecompileVM();
-			ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFTestBlueprintLibrary::GetCompilationState(System)));
+			ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFRigVMAssetLibrary::GetCompilationState(System)));
 
 			const FInstancedPropertyBag& ReferencedInputs = System->GetReferencedInputVariableDefaults();
 			ASSERT_THAT(IsTrue(ReferencedInputs.FindPropertyDescByName(NativeInputName) != nullptr, TEXT("The Input member must be in the referenced Input bag")));
@@ -942,7 +942,7 @@ TEST_CLASS(FUAFComponentVariableAccessTests, "Animation.UAF.System")
 			LinkToPrePhysics(Controller, SetNode);
 
 			GetSystemHost()->RecompileVM();
-			ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFTestBlueprintLibrary::GetCompilationState(System)));
+			ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFRigVMAssetLibrary::GetCompilationState(System)));
 		});
 	}
 
@@ -954,7 +954,7 @@ TEST_CLASS(FUAFComponentVariableAccessTests, "Animation.UAF.System")
 			CreateSystemReferencingStruct(TEXT("Sys_NativeInputOverlap"));
 			ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddVariable(System, FAnimNextParamType::GetType<float>(), NativeInputName, TEXT("0.0"))));
 			GetSystemHost()->RecompileVM();
-			ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFTestBlueprintLibrary::GetCompilationState(System)));
+			ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFRigVMAssetLibrary::GetCompilationState(System)));
 		});
 	}
 
@@ -964,7 +964,7 @@ TEST_CLASS(FUAFComponentVariableAccessTests, "Animation.UAF.System")
 		{
 			CreateSystemReferencingStruct(TEXT("Sys_NativeInputStructAccess"));
 			GetSystemHost()->RecompileVM();
-			ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFTestBlueprintLibrary::GetCompilationState(System)));
+			ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFRigVMAssetLibrary::GetCompilationState(System)));
 
 			FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), GEditor->GetEditorWorldContext().World(),
 				EAnimNextModuleInitMethod::None, FUAFInputVariableContext::Create());
@@ -1046,7 +1046,7 @@ TEST_CLASS(FUAFComponentVariableAccessTests, "Animation.UAF.System")
 			}
 		}
 		GetSystemHost()->RecompileVM();
-		return UUAFTestBlueprintLibrary::GetCompilationState(System) == EAnimNextRigVMAssetState::CompiledWithSuccess;
+		return UUAFRigVMAssetLibrary::GetCompilationState(System) == EAnimNextRigVMAssetState::CompiledWithSuccess;
 	}
 
 	// Instances System with the bind counter reset.

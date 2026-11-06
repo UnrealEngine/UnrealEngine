@@ -160,7 +160,7 @@ TEST_CLASS(FUAFComponentOutputAccessTests, "Animation.UAF.System")
 		ASSERT_THAT(IsNotNull(Set));
 		LinkToPrePhysics(Controller, Set);
 		Host->RecompileVM();
-		ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFTestBlueprintLibrary::GetCompilationState(System)));
+		ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFRigVMAssetLibrary::GetCompilationState(System)));
 	}
 
 	// Output publishes at the end of the last user event.
@@ -368,7 +368,7 @@ TEST_CLASS(FUAFComponentOutputAccessTests, "Animation.UAF.System")
 			ASSERT_THAT(IsTrue(Controller->SetPinDefaultValue(SetValuePin->GetPinPath(), TEXT("9.0"), true)));
 			LinkToPrePhysics(Controller, SetNode);
 			Host->RecompileVM();
-			ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFTestBlueprintLibrary::GetCompilationState(System)));
+			ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFRigVMAssetLibrary::GetCompilationState(System)));
 
 			FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), GEditor->GetEditorWorldContext().World(),
 				EAnimNextModuleInitMethod::None, FUAFInputVariableContext::Create());

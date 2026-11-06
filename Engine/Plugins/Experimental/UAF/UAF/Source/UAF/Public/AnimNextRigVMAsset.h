@@ -88,6 +88,7 @@ protected:
 	friend UE::UAF::Tests::FRigVMComponentScriptEventsTestFixture;
 	friend FUAFAssetInstance;
 	friend class UUAFTestBlueprintLibrary;
+	friend class UUAFRigVMAssetLibrary;
 	friend struct FAnimNextModuleInstance;
 
 	UE_API UUAFRigVMAsset(const FObjectInitializer& ObjectInitializer);
