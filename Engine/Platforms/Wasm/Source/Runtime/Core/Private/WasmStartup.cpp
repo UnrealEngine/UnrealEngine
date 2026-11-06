@@ -34,7 +34,11 @@ EM_JS(void, WasmStartup_ExitNode, (int Code), {
 // exitRuntime there, which runs every C++ static destructor while the engine's other threads still run (use-after-free:
 // table index out of bounds in the log thread, unaligned accesses in WebGPU releases, emmalloc asserts, "Re-entrant call
 // to exitRuntime()"). Stop every pthread first, then tell the page (onExit), as proc_exit does, and leave the runtime up.
+// The exit line is printed here, on the main thread, before ABORT: printed on a pthread it reaches this thread as a
+// message, and once ABORT is set the runtime drops it ("user callback triggered after runtime exited"), so the page
+// never saw HARNESS EXIT
 EM_JS(void, WasmStartup_ExitWeb, (int Code), {
+	out("HARNESS EXIT " + Code);
 	if (typeof EXITSTATUS !== "undefined") EXITSTATUS = Code;
 	if (typeof PThread !== "undefined") PThread.terminateAllThreads();
 	ABORT = true;
@@ -416,11 +420,12 @@ bool FWasmStartup::MountFileSystems(const ANSICHAR* ProjectName)
 
 void FWasmStartup::ExitProcess(int32 ExitCode)
 {
-	printf("HARNESS EXIT %d\n", ExitCode);
 	fflush(stdout);
 	fflush(stderr);
 	if (IsNode())
 	{
+		printf("HARNESS EXIT %d\n", ExitCode);
+		fflush(stdout);
 		// _Exit on a worker ends only that worker in Node: end the process from the main thread
 		static int32 Code;
 		Code = ExitCode;
