@@ -68,8 +68,9 @@ static const FName NAME_SF_WEBGPU_ES3_1_DEFERRED(TEXT("SF_WEBGPU_ES3_1_DEFERRED"
 // so a new Tint recompiles these shaders; ...0B: fragment inputs' interpolation decorations are normalized (none on
 // built-ins, Flat on integers); ...0C: no -2147483648 literal outside a private variable's initialiser (the iOS browser's Metal
 // translation); ...0D: Tint writes a struct's leading padding as one sized member and gives internal declarations short
-// names (--short-internal-names)
-static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A00000000D");
+// names (--short-internal-names); ...10 (...0E and ...0F were only ever in shelves): a stub's first line names the compile
+// input's source file and entry point, not the job's shader name, so cached stubs drop the name that varied between cooks
+static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A000000010");
 // Change to recompile every SF_WEBGPU_ES3_1 shader (and only those); ...01: the mobile tier's compute shaders over 8 or 10
 // storage buffers carry a gathered variant for devices with fewer than 16 per stage (Chrome on Apple GPUs has 10); ...03:
 // no dual-source blending slots in this tier again (...02 had them); ...05: stencil reads use the .x component
@@ -3356,12 +3357,14 @@ static void FinishWGSLStub(const FShaderCompilerInput& Input, FShaderCompilerOut
 	{
 		Output.Errors[Index].StrippedErrorMessage = FString::Printf(TEXT("warning: WGSL stub (%s): %s"), Why, *Output.Errors[Index].StrippedErrorMessage);
 	}
-	// The first line names the shader and the first error, for the RHI's log (and the sweep)
+	// The first line names the shader's source file and entry point and the first error, for the RHI's log (and the sweep).
+	// Only what the compile input decides: jobs with the same input share one result, so the shader's name (its permutation
+	// or material) made the stub's bytes depend on which of them was compiled first
 	// No absolute path goes into the cooked module (WGSL::ScrubPaths)
 	FString FirstError = WGSL::ScrubPaths(Output.Errors.IsValidIndex(FirstError0) ? Output.Errors[FirstError0].StrippedErrorMessage : FString(Why));
 	FirstError.ReplaceInline(TEXT("\r"), TEXT(" "));
 	FirstError.ReplaceInline(TEXT("\n"), TEXT(" "));
-	const FString Wgsl = FString::Printf(TEXT("// stub %s: %s\n"), *Input.GenerateShaderName(), *FirstError.Left(300)) + WGSL::StubSource(Frequency, Input.EntryPointName);
+	const FString Wgsl = FString::Printf(TEXT("// stub %s|%s: %s\n"), *Input.VirtualSourceFilePath, *Input.EntryPointName, *FirstError.Left(300)) + WGSL::StubSource(Frequency, Input.EntryPointName);
 	if (Input.DumpDebugInfoEnabled())
 	{
 		// The debug dump names each stub (Stub.wgsl beside the .usf), so a sweep of r.DumpShaderDebugInfo lists
