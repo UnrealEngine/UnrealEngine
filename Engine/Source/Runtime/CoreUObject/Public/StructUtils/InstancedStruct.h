@@ -240,6 +240,12 @@ public:
 		return !Identical(&Other, PPF_None);
 	}
 
+	friend FArchive& operator<<(FArchive& Ar, FInstancedStruct& Struct)
+	{
+		Struct.Serialize(Ar);
+		return Ar;
+	}
+
 #if WITH_EDITOR
 	/** Internal method used to replace the script struct during user defined struct instantiation. */
 	void ReplaceScriptStructInternal(const UScriptStruct* NewStruct);
