@@ -463,6 +463,10 @@
 		Engine/Source/ThirdParty/Catch2/Catch2.tps
 		Engine/Source/ThirdParty/Catch2/Catch2Extras.Build.cs
 
+		<!-- Lore SDK: the universal editor build leaves Lore out (arm64 only), but an arm64 project build links and stages it -->
+		Engine/Source/ThirdParty/Lore/SDK/Bin/Mac/...
+		Engine/Source/ThirdParty/Lore/SDK/Include/...
+
 		<!-- debug tools -->
 		Engine/Source/ThirdParty/Breakpad/src/tools/mac/binaries/dump_syms
 
