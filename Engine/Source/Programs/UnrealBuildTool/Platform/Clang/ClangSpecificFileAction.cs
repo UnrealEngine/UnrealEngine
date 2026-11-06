@@ -14,12 +14,16 @@ namespace UnrealBuildTool
 		readonly DirectoryReference _sourceDir;
 		readonly DirectoryReference _outputDir;
 
-		internal ClangSpecificFileAction(DirectoryReference source, DirectoryReference output, Action action) : base(action)
+		// The toolchain's command line spelling of _sourceDir, which a regular compile action would extend to spell a file under it
+		readonly string _sourceDirSpelling;
+
+		internal ClangSpecificFileAction(DirectoryReference source, string sourceSpelling, DirectoryReference output, Action action) : base(action)
 		{
 			ProducedItems.Clear();
 			DependencyListFile = null;
 
 			_sourceDir = source;
+			_sourceDirSpelling = sourceSpelling;
 			_outputDir = output;
 			ArtifactMode = ArtifactMode.None;
 		}
@@ -27,6 +31,7 @@ namespace UnrealBuildTool
 		public ClangSpecificFileAction(BinaryArchiveReader reader) : base(reader)
 		{
 			_sourceDir = reader.ReadCompactDirectoryReference();
+			_sourceDirSpelling = reader.ReadString()!;
 			_outputDir = reader.ReadCompactDirectoryReference();
 		}
 
@@ -34,6 +39,7 @@ namespace UnrealBuildTool
 		{
 			base.Write(writer);
 			writer.WriteCompactDirectoryReference(_sourceDir);
+			writer.WriteString(_sourceDirSpelling);
 			writer.WriteCompactDirectoryReference(_outputDir);
 		}
 
@@ -55,10 +61,18 @@ namespace UnrealBuildTool
 
 			List<string> newRspLines = [];
 
+			// Spelled as a regular compile action spells it, because the AutoRTFM module defaults (.adm) file
+			// only matches directories by the toolchain's spelling, such as the virtual path under UBA
+			string sourcePath;
 			if (sourceFile.HasExtension(".h"))
 			{
 				ClangWarnings.GetHeaderDisabledWarnings(newRspLines);
-				sourceFile = ISpecificFileAction.WriteHeaderCpp(sourceFile, FileReference.Combine(_outputDir, $"{uniqueDummyName}.cpp"));
+				sourceFile = ISpecificFileAction.WriteHeaderCpp(sourceFile, RootPaths, FileReference.Combine(_outputDir, $"{uniqueDummyName}.cpp"));
+				sourcePath = string.Concat(dummyPath.AsSpan(0, dummyPath.Length - dummyName.Length), uniqueDummyName, ".cpp");
+			}
+			else
+			{
+				sourcePath = $"{_sourceDirSpelling}/{sourceFile.Location.MakeRelativeTo(_sourceDir).Replace('\\', '/')}";
 			}
 
 			foreach (string l in ResponseFileContents)
@@ -74,7 +88,7 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					line = line.Replace(dummyPath, sourceFile.FullName.Replace('\\', '/'), System.StringComparison.Ordinal);
+					line = line.Replace(dummyPath, sourcePath, System.StringComparison.Ordinal);
 				}
 				newRspLines.Add(line);
 			}
@@ -85,7 +99,7 @@ namespace UnrealBuildTool
 				// The response file name extends the source name, while the source file argument ends with its closing quote
 				commandArguments = CommandArguments
 					.Replace($"{dummyName}.", $"{uniqueDummyName}.", System.StringComparison.Ordinal)
-					.Replace($"{dummyPath}\"", $"{sourceFile.FullName.Replace('\\', '/')}\"", System.StringComparison.Ordinal);
+					.Replace($"{dummyPath}\"", $"{sourcePath}\"", System.StringComparison.Ordinal);
 			}
 			else
 			{

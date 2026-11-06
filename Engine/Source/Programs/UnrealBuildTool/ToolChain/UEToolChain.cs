@@ -72,7 +72,17 @@ namespace UnrealBuildTool
 		/// <param name="reference">The FileSystemReference to normalize</param>
 		/// <param name="rootPaths">The root paths to use for normalization</param>
 		/// <returns>Normalized path as a string</returns>
-		public virtual string NormalizeCommandLinePath(FileSystemReference reference, CppRootPaths rootPaths) => 
+		public virtual string NormalizeCommandLinePath(FileSystemReference reference, CppRootPaths rootPaths) =>
+			NormalizeDefaultCommandLinePath(reference, rootPaths);
+
+		/// <summary>
+		/// The default implementation of <see cref="NormalizeCommandLinePath(FileSystemReference, CppRootPaths)"/>, for callers
+		/// with no toolchain instance at hand.
+		/// </summary>
+		/// <param name="reference">The FileSystemReference to normalize</param>
+		/// <param name="rootPaths">The root paths to use for normalization</param>
+		/// <returns>Normalized path as a string</returns>
+		internal static string NormalizeDefaultCommandLinePath(FileSystemReference reference, CppRootPaths rootPaths) =>
 			rootPaths.GetVfsOverlayPath(reference, out string? vfsPath) ? vfsPath : NormalizeCommandLinePath(reference);
 
 		/// <summary>

@@ -66,7 +66,7 @@ namespace UnrealBuildTool
 					ClangWarnings.GetHeaderDisabledWarnings(action.Arguments);
 				}
 
-				action.SourceFile = ISpecificFileAction.WriteHeaderCpp(sourceFile, FileReference.Combine(intermediateDirectory, $"{filename}.cpp"));
+				action.SourceFile = ISpecificFileAction.WriteHeaderCpp(sourceFile, _baseAction.RootPaths, FileReference.Combine(intermediateDirectory, $"{filename}.cpp"));
 			}
 			
 			if (_preprocessOnly)

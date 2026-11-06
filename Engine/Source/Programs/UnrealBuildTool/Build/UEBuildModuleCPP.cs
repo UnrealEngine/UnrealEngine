@@ -1263,17 +1263,7 @@ namespace UnrealBuildTool
 						List<FileItem> headersToCompile = [];
 						foreach (FileItem header in headerFileItems.Where(x => x.Directory == parentDir))
 						{
-							string includeFileString = header.AbsolutePath;
-							if (headerCompileEnvironment.RootPaths.GetVfsOverlayPath(header.Location, out string? vfsPath))
-							{
-								includeFileString = vfsPath;
-							}
-							else if (header.Location.IsUnderDirectory(Unreal.RootDirectory))
-							{
-								includeFileString = header.Location.MakeRelativeTo(Unreal.EngineSourceDirectory);
-							}
-
-							List<string> generatedHeaderCppContents = UEBuildModuleCPP.GenerateHeaderCpp(header.Name, includeFileString);
+							List<string> generatedHeaderCppContents = UEBuildModuleCPP.GenerateHeaderCpp(header.Name, UEToolChain.NormalizeDefaultCommandLinePath(header.Location, headerCompileEnvironment.RootPaths));
 							FileItem generatedHeaderCpp = FileItem.GetItemByFileReference(FileReference.Combine(headerSubIntermediateDirectory, $"{header.Name}.cpp"));
 							graph.CreateIntermediateTextFile(generatedHeaderCpp, generatedHeaderCppContents);
 							headersToCompile.Add(generatedHeaderCpp);

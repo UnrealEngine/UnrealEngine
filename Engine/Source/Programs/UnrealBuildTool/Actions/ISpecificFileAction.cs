@@ -36,17 +36,12 @@ internal interface ISpecificFileAction
 	/// Writes a .cpp file that includes the header
 	/// </summary>
 	/// <param name="header">Header to include</param>
+	/// <param name="rootPaths">Root paths to spell the include with</param>
 	/// <param name="location">Path to write</param>
 	/// <returns>The written file</returns>
-	static FileItem WriteHeaderCpp(FileItem header, FileReference location)
+	static FileItem WriteHeaderCpp(FileItem header, CppRootPaths rootPaths, FileReference location)
 	{
-		string includeFileString = header.AbsolutePath;
-		if (header.Location.IsUnderDirectory(Unreal.RootDirectory))
-		{
-			includeFileString = header.Location.MakeRelativeTo(Unreal.EngineSourceDirectory);
-		}
-
-		List<string> generatedHeaderCppContents = UEBuildModuleCPP.GenerateHeaderCpp(header.Name, includeFileString);
+		List<string> generatedHeaderCppContents = UEBuildModuleCPP.GenerateHeaderCpp(header.Name, UEToolChain.NormalizeDefaultCommandLinePath(header.Location, rootPaths));
 		FileItem headerCpp = FileItem.GetItemByFileReference(location);
 		File.WriteAllLines(headerCpp.FullName, generatedHeaderCppContents);
 		return headerCpp;
