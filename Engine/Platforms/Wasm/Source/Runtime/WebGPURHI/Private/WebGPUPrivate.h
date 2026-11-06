@@ -195,7 +195,7 @@ extern FWebGPUExecutor GWebGPUExecutor;
 
 /** Where render-side threads block on the executor or the GPU */
 // InFlightGpu and InFlightPresent split FramesInFlight by the bound that held it (GPU-complete or presented)
-enum class EWebGPUWait : uint8 { AndWait, GpuIdle, BufferLock, StagingLock, ReadSurface, FramesInFlight, InFlightGpu, InFlightPresent, Num };
+enum class EWebGPUWait : uint8 { AndWait, GpuIdle, BufferLock, StagingLock, ReadSurface, FramesInFlight, InFlightGpu, InFlightPresent, FenceWait, Num };
 struct FWebGPUWaitStats
 {
 	std::atomic<uint64> Count[uint8(EWebGPUWait::Num)] = {};
@@ -566,10 +566,16 @@ class FWebGPUGPUFence : public FRHIGPUFence
 {
 public:
 	FWebGPUGPUFence(FName Name) : FRHIGPUFence(Name) {}
-	virtual void Clear() override { bSignaled = false; }
-	virtual bool Poll() const override { return bSignaled.load(); }
+	virtual void Clear() override { ++Issued; }
+	virtual bool Poll() const override { return Done.load() >= Issued.load(); }
 	virtual void Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const override;
-	std::atomic<bool> bSignaled{false};
+	/** Each write (and Clear) takes the next serial; a write's work-done callback raises Done to its own serial, so an older write's
+	 *  callback cannot signal a newer write */
+	std::atomic<uint64> Issued{1};
+	std::atomic<uint64> Done{0};
+	/** The serial of the latest translated write: below Issued, only Clears came since it. Read once no write is pending
+	 *  (Wait flushes recorded writes first) */
+	std::atomic<uint64> Written{0};
 };
 
 class FWebGPURenderQuery : public FRHIRenderQuery
