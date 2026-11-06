@@ -342,6 +342,18 @@ public:
 	UPROPERTY(EditAnywhere, Category="ToolsetTest")
 	int32 AlwaysEditable = 0;
 
+	UPROPERTY(EditAnywhere, Category="ToolsetTest", meta=(EditCondition="bGateEnabled"))
+	TArray<int32> GatedArray;
+
+	UPROPERTY(EditAnywhere, Category="ToolsetTest", meta=(EditCondition="bGateEnabled"))
+	TObjectPtr<UObject> GatedObject;
+
+	UPROPERTY(EditAnywhere, Category="ToolsetTest", meta=(EditCondition="bGateEnabled"))
+	FString GatedString;
+
+	UPROPERTY(EditAnywhere, Category="ToolsetTest", meta=(EditCondition="bGateEnabled"))
+	double GatedDouble = 0.0;
+
 #if WITH_EDITOR
 	virtual bool CanEditChange(const FProperty* InProperty) const override;
 #endif
@@ -443,6 +455,19 @@ public:
 
 	UPROPERTY(EditAnywhere, Category="ToolsetTest")
 	TArray<FToolsetInstancedHolderTestStruct> HolderArray;
+
+	UPROPERTY(EditAnywhere, Category="ToolsetTest")
+	bool bGatedHolderEnabled = false;
+
+	/** Its instanced sub-object is out of reach of the property flags, as the struct it holds is chosen at runtime. */
+	UPROPERTY(EditAnywhere, Category="ToolsetTest", meta=(EditCondition="bGatedHolderEnabled"))
+	FInstancedStruct GatedInstancedHolder;
+
+	UPROPERTY(EditAnywhere, Instanced, Category="ToolsetTest", meta=(EditCondition="bGatedHolderEnabled"))
+	TObjectPtr<UToolsetInstancedTestObject> GatedInstancedObject;
+
+	UPROPERTY(EditAnywhere, Category="ToolsetTest", meta=(EditCondition="bGatedHolderEnabled"))
+	FToolsetLibraryTestStruct GatedStruct;
 
 	TArray<FRecordedChangeEvent> RecordedNotifications;
 	/** Member property name of each PreEditChange received, one per entry expected in RecordedNotifications. */

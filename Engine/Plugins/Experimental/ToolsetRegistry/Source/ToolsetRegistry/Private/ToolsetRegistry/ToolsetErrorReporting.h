@@ -10,6 +10,11 @@ class UObject;
 class UStruct;
 class FJsonValue;
 
+namespace UE::PropertyEditor
+{
+	struct FPropertyAccessResult;
+}
+
 namespace UE::ToolsetRegistry::Internal
 {
 	/**
@@ -101,4 +106,9 @@ namespace UE::ToolsetRegistry::Internal
 	 * reason in that shape.
 	 */
 	TOOLSETREGISTRY_API TValueOrError<void, FString> CheckCanSetProperty(const UObject* Object, const FProperty* Property);
+
+#if WITH_EDITOR
+	/** CheckCanSetProperty's reason fragment for a result denied by UE::PropertyEditor::CheckCanSetProperty. */
+	TOOLSETREGISTRY_API FString DescribeSetDenial(const UE::PropertyEditor::FPropertyAccessResult& Result);
+#endif
 }

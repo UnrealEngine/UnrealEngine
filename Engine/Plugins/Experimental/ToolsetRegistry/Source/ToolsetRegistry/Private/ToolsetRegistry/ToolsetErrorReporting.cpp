@@ -248,10 +248,10 @@ namespace UE::ToolsetRegistry::Internal
 		return Line;
 	}
 
-	TValueOrError<void, FString> CheckCanSetProperty(const UObject* Object, const FProperty* Property)
+	namespace ToolsetErrorReportingPrivate
 	{
 		// Shared verb-leading fragments for the property-flags denials (both build configs).
-		auto FlagsReason = [](EPropertyAccessResultFlags Access) -> FString
+		FString DescribeFlagsDenial(EPropertyAccessResultFlags Access)
 		{
 			if (EnumHasAnyFlags(Access, EPropertyAccessResultFlags::ReadOnly))
 			{
@@ -270,25 +270,40 @@ namespace UE::ToolsetRegistry::Internal
 				return TEXT("is not marked for Blueprint or editor access");
 			}
 			return TEXT("is not editable from script");
-		};
+		}
+	} // namespace ToolsetErrorReportingPrivate
 
 #if WITH_EDITOR
+	FString DescribeSetDenial(const UE::PropertyEditor::FPropertyAccessResult& Result)
+	{
 		using namespace UE::PropertyEditor;
-		const FPropertyAccessResult Result = UE::PropertyEditor::CheckCanSetProperty(Object, Property);
+		using namespace ToolsetErrorReportingPrivate;
 		switch (Result.Denial)
 		{
-		case EPropertyAccessDenial::Allowed:
-			return MakeValue();
 		case EPropertyAccessDenial::CannotEditChange:
-			return MakeError(TEXT("is not editable via the property editor (CanEditChange)"));
+			return TEXT("is not editable in the object's current state (CanEditChange); set the values it depends on in an earlier call");
 		case EPropertyAccessDenial::DisabledByEditCondition:
-			return MakeError(FString::Printf(TEXT("is disabled by its EditCondition (%s)"), *Result.Detail));
+			return FString::Printf(TEXT("is disabled by its EditCondition (%s); set the values it depends on in an earlier call"), *Result.Detail);
 		case EPropertyAccessDenial::PermissionListFiltered:
-			return MakeError(TEXT("is not permitted by the active property allow-list"));
+			return TEXT("is not permitted by the active property allow-list");
 		default:
 			// Everything else came from the property-flags gate, which shares one message shape.
-			return MakeError(FlagsReason(Result.AccessFlags));
+			return DescribeFlagsDenial(Result.AccessFlags);
 		}
+	}
+#endif // WITH_EDITOR
+
+	TValueOrError<void, FString> CheckCanSetProperty(const UObject* Object, const FProperty* Property)
+	{
+		using namespace ToolsetErrorReportingPrivate;
+
+#if WITH_EDITOR
+		const UE::PropertyEditor::FPropertyAccessResult Result = UE::PropertyEditor::CheckCanSetProperty(Object, Property);
+		if (Result.IsAllowed())
+		{
+			return MakeValue();
+		}
+		return MakeError(DescribeSetDenial(Result));
 #else
 		if (!Property)
 		{
@@ -300,7 +315,7 @@ namespace UE::ToolsetRegistry::Internal
 			Property, PropertyAccessUtil::EditorReadOnlyFlags, bOwnerIsTemplate);
 		if (EnumHasAnyFlags(Access, EPropertyAccessResultFlags::PermissionDenied))
 		{
-			return MakeError(FlagsReason(Access));
+			return MakeError(DescribeFlagsDenial(Access));
 		}
 		return MakeValue();
 #endif // WITH_EDITOR
