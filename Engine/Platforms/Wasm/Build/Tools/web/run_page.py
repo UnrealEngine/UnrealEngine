@@ -43,9 +43,11 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(_core()))
 import markers as M  # noqa: E402
 
-# PROBE_CHROME names Chrome for a run off Windows (cloud runners set it)
-CHROME = os.environ.get("PROBE_CHROME") or (r"C:\Program Files\Google\Chrome\Application\chrome.exe" if os.name == "nt"
-                                            else "/usr/bin/google-chrome")
+# PROBE_CHROME names Chrome for a run off Windows (cloud runners set it); otherwise the platform's usual install
+CHROME = os.environ.get("PROBE_CHROME") or (
+    r"C:\Program Files\Google\Chrome\Application\chrome.exe" if os.name == "nt"
+    else "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" if sys.platform == "darwin"
+    else "/usr/bin/google-chrome")
 STATUS_MAX_BYTES = 4096  # serve.py's /__ue/inflight answer is about 80 bytes
 
 
@@ -692,6 +694,7 @@ def main(argv=None) -> int:
             cache_cdp.send("Network.setCacheDisabled", {"cacheDisabled": True})
             console_lines.append("[harness] the browser's cache is disabled (CDP Network.setCacheDisabled)")
         timed_out = False
+        harness, opfs, opfs_listing = {}, {}, []  # what the result reads, also when the run ends early below
         try:
             try:
                 page.goto(url, wait_until="load", timeout=60000)
@@ -1010,6 +1013,27 @@ def main(argv=None) -> int:
                     harness = bounded_evaluate(page, "() => window.__harness ? JSON.parse(JSON.stringify(window.__harness)) : {}", None, 10) or {}
             except Exception:
                 pass
+        except KeyboardInterrupt:
+            # Ctrl+C: keep what the run collected, then exit 130 as an interrupted process does
+            console_lines.append(f"[{time.monotonic() - started:9.3f}] [harness] interrupted")
+            try:
+                (out / "console.log").write_text("\n".join(console_lines) + "\n", encoding="utf-8")
+            except Exception:
+                pass
+            write_raw(timed_out, "interrupted (Ctrl+C)")
+            guard.cancel()
+            raise SystemExit(130)
+        except Exception as error:
+            # Anything that ends the run outside a step's own guard, most often the browser or its page going away (Chrome
+            # closed, crashed or was killed: Playwright's TargetClosedError from the next page call): the run ends as an
+            # abort (exit 3) with its result.json and the console collected so far, instead of a traceback and an empty
+            # output folder
+            closed = type(error).__name__ == "TargetClosedError" or "has been closed" in str(error)
+            reason = (f"browser closed: {type(error).__name__}: " if closed else f"harness error: {type(error).__name__}: ") \
+                + (str(error).splitlines() or [""])[0][:200]
+            console_lines.append(f"[{time.monotonic() - started:9.3f}] [harness] HARNESS ABORT {reason}")
+            if state["abort"] is None:
+                state["abort"] = reason
         finally:
             if not timed_out:
                 finish_trace()  # a run that ended early through an exception (the stop path ended it already)
