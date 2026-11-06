@@ -1248,7 +1248,29 @@ public class WasmPlatform : Platform
 			("bGpuCheckPicksResolution", "ue-gpucheck", x => x.Equals("True", StringComparison.OrdinalIgnoreCase) ? "1" : "0"),
 			("PersistentStorage", "ue-persist", x => x.ToLowerInvariant()),
 			("bInjectIsolationHeaders", "ue-sw-isolation", x => x.Equals("True", StringComparison.OrdinalIgnoreCase) ? "1" : "0"),
+			// threading and sound per device class (wasm-compat.js threading(); the template's defaults: iOS single without sound)
+			("IOSThreadingMode", "ue-threads-ios", ThreadingMeta),
+			("AndroidThreadingMode", "ue-threads-android", ThreadingMeta),
+			("DesktopThreadingMode", "ue-threads-desktop", ThreadingMeta),
+			("bIOSEnableSound", "ue-sound-ios", x => x.Equals("True", StringComparison.OrdinalIgnoreCase) ? "1" : "0"),
+			("bAndroidEnableSound", "ue-sound-android", x => x.Equals("True", StringComparison.OrdinalIgnoreCase) ? "1" : "0"),
+			("bDesktopEnableSound", "ue-sound-desktop", x => x.Equals("True", StringComparison.OrdinalIgnoreCase) ? "1" : "0"),
+			("IOSPthreadPoolSize", "ue-pool-ios", PoolMeta),
+			("AndroidPthreadPoolSize", "ue-pool-android", PoolMeta),
+			("DesktopPthreadPoolSize", "ue-pool-desktop", PoolMeta),
 		};
+
+		/// <summary>EWasmThreadingMode as the page reads it: single or threaded</summary>
+		static string ThreadingMeta(string Value)
+		{
+			return Value.Equals("SingleThreaded", StringComparison.OrdinalIgnoreCase) ? "single" : "threaded";
+		}
+
+		/// <summary>A pthread pool override: 0 (automatic) to 128</summary>
+		static string PoolMeta(string Value)
+		{
+			return Int32.TryParse(Value, out int Size) ? Math.Clamp(Size, 0, 128).ToString() : "0";
+		}
 
 		/// <summary>Each set key replaces its <meta name="..." content="..."> value (added to the head when the template has no
 		/// such tag, e.g. ue-native-build)</summary>

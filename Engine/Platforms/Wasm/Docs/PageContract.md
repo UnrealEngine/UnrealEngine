@@ -24,6 +24,9 @@ change the other settings in its own copy of the template.
 | `ue-args-<browser>` | empty | arguments for one browser only (`firefox`, `chrome`, `safari`, `edge`) |
 | `ue-query-args` | `safe` (UAT: `all` in Debug/Development, `safe` in Test/Shipping) | what a link's `?args=` may pass (setting `QueryArgs`): `all`; `safe` (a `/Game/` map, `-culture=`, `-WebQualityPreset=`, `-WebScreenPercentage=`; the rest dropped with a `PAGE ARGS` line); `off` |
 | `ue-persist` | `load` | when to ask for persistent storage: `load`, `ready` (after `ue-ready`) or `never` |
+| `ue-threads-ios`, `-android`, `-desktop` | `single`, `threaded`, `threaded` | the engine's threading on that class of device (settings `IOSThreadingMode`, `AndroidThreadingMode`, `DesktopThreadingMode`): `single` passes `-nothreading`; the class is the device profile's (`wasm-profile.js`: iOS includes iPadOS's desktop-class Safari; `?profile=` forces one) |
+| `ue-sound-ios`, `-android`, `-desktop` | `0`, `1`, `1` | sound on that class (`bIOSEnableSound`, ...): `0` passes `-nosound`. Single-threaded, the mixer runs on the game thread and can stutter on shader compiles and long frames |
+| `ue-pool-ios`, `-android`, `-desktop` | `0` | the pthread pool size on that class (`IOSPthreadPoolSize`, ...); `0`: automatic (the build's `PthreadPoolSize` expression: iOS 1, or 3 with `?threads=1`; Android 26; desktop W+27; the page passes 1 on a class set single-threaded off iOS and 3 on an iOS set threaded); a device profile's `pool=N` wins over it. The page hands it to the expression as `window.ueProfile.poolSize` and logs its choice as `WEB_THREADS {json}` |
 | `ue-pool-first`, `ue-pool-batch` | `16`, `8` | the thread pool's start-up load: the game starts once the first `ue-pool-first` pool Workers have the module; the rest load `ue-pool-batch` at a time after them (`0`: all before the start, Emscripten's own behaviour) |
 
 **The data cache (sw.js)** keeps one cache per page scope (`ue-data-v2:<path>`), skips storing a file that would not fit the
@@ -54,7 +57,7 @@ filtered by `ue-query-args`; split as a shell splits: double quotes group words 
 `-ExecCmds="a b"` are the same argument, which the engine's main quotes again for UE's parser; the same for `ue-args` and
 `UECommandLine.txt`),
 `?harness=1` (no cover, no hint), `?sw=0` (no service worker; removes a registered one), `?swranges=wait|net` (how the
-worker answers range reads before a file is in), `?blob=0` (load the game script by URL), `?poolfirst=N` (overrides `ue-pool-first`; `0` turns the staged pool load off), `?gpucheck=1`, `?compat=1` (a
+worker answers range reads before a file is in), `?blob=0` (load the game script by URL), `?poolfirst=N` (overrides `ue-pool-first`; `0` turns the staged pool load off), `?threads=1|0` (threaded or single-threaded over `ue-threads-*`; `?threads=1` on a single-threaded class turns sound on too unless `?sound=0`), `?sound=1|0` (over `ue-sound-*`), `?gpucheck=1`, `?compat=1` (a
 compatibility report instead of the game), `?tier=desktop|mobile`, `?sp=NN`, `?tab=browser` (Tab moves the focus as usual),
 `?bench=<kind>` (loads a project-staged `wasm-bench.js`), `?prewarm=0` (the page makes no GPU device of its own: see
 the `ue-webgpu-device` event), `?prewarm=device` (the device without the prewarm pack), `?prewarm_return=full|urgent|none` (how much of the pack a return visit

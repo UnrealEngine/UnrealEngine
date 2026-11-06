@@ -214,12 +214,19 @@ async function swKilled() {
   const profileArgs = profile ? splitArgs(pageMeta('ue-args-' + profile.name)) : [];
   const profileIni = profileArgs.filter((a) => /^-ini:/i.test(a));
   defaults.unshift(...profileArgs.filter((a) => !/^-ini:/i.test(a)));
-  // iOS (iPadOS asks for desktop pages as a Mac with touch): WebKit copies the module's data and table into every pthread and the
-  // tab's memory limit allows few, so the engine runs single-threaded; the WebAudio feeder needs a thread, so no sound.
-  // ?threads=1 keeps threading there. The profile's name follows the same rule (and ?profile=ios tries it on a desktop)
-  const ios = profile ? profile.name === 'ios'
-    : /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-  if (ios && query.get('threads') !== '1') defaults.push('-nothreading', '-nosound');
+  // Threading and sound for this device class (wasm-compat.js threading(): the project settings' ue-threads-*, ue-sound-* and
+  // ue-pool-* metas, ?threads= and ?sound=; the class is the device profile's). The defaults keep iOS single-threaded without
+  // sound, Android and desktop threaded. The pool size goes to the game script's PTHREAD_POOL_SIZE expression
+  // (window.ueProfile.poolSize, read before the pool is made); a device profile's pool=N, or a page script that set
+  // ueProfile.poolSize itself, keeps it
+  const threading = window.ueCompat && window.ueCompat.threading ? window.ueCompat.threading() : null;
+  if (threading) {
+    defaults.push(...threading.args);
+    window.ueProfile = window.ueProfile || {};
+    if (window.ueProfile.poolSize) threading.why.pool = 'profile';
+    else if (threading.pool) window.ueProfile.poolSize = threading.pool;
+    console.log('WEB_THREADS ' + JSON.stringify({ ...threading, pool: window.ueProfile.poolSize || null }));
+  }
   // Cache priming: a game that can start from a pre-baked file instead of building that data on its first start (a cache it
   // writes later, data that takes many pipelines to make) names it here. On a priming load the page passes the game its switches
   // (<meta name="ue-prime-args">) and asks the data cache to load the file with the start-up files (<meta name="ue-prime-file">,
