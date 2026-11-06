@@ -51,7 +51,10 @@ FArchive& FArchiveUObject::SerializeLazyObjectPtr(FArchive& Ar, FLazyObjectPtr& 
 
 			Ar << Object;
 
-			if (Ar.IsLoading() || (Object && Ar.IsModifyingWeakAndStrongReferences()))
+			// Only commit the value when actually modifying references (e.g. reference-replacement archives,
+			// which are neither loading nor saving). Saving reference collectors can crawl objects from worker
+			// threads (e.g. FReferencerFinderArchive):
+			if (Ar.IsLoading() || (Object && Ar.IsModifyingWeakAndStrongReferences() && !Ar.IsSaving()))
 			{
 				Value = Object;
 			}
@@ -64,6 +67,12 @@ FArchive& FArchiveUObject::SerializeLazyObjectPtr(FArchive& Ar, FLazyObjectPtr& 
 FArchive& FArchiveUObject::SerializeObjectPtr(FArchive& Ar, FObjectPtr& Value)
 {
 	if (Ar.IsCountingMemory() && !(Ar.IsLoading() || Ar.IsSaving()) && !Value.IsResolved())
+	{
+		return Ar;
+	}
+
+	// Avoid mutating the pointer for saving reference collectors - they could be multithreaded:
+	if (Ar.IsObjectReferenceCollector() && Ar.IsSaving() && !Value.IsResolved())
 	{
 		return Ar;
 	}
