@@ -87,10 +87,10 @@ namespace EpicGames.UBA.Impl
 	{
 		#region DllImport
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern nint ProcessStartInfo_Create3(nint config, string configTable);
+		static extern void ProcessStartInfo_SetExitedCallback(nint info, ExitCallback? exitedFunc, nint exitedUserData);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern void ProcessStartInfo_SetExitedCallback(nint info, ExitCallback? exitedFunc, nint exitedUserData);
+		static extern void ProcessStartInfo_Destroy(nint info);
 		#endregion
 
 		public SchedulerProcess(SchedulerImpl scheduler, ProcessStartInfo info, object userData)
@@ -108,14 +108,22 @@ namespace EpicGames.UBA.Impl
 			}
 			nint nativeThis = _selfHandle.IsAllocated ? GCHandle.ToIntPtr(_selfHandle) : IntPtr.Zero;
 
-			// Build the native start info from a per-process config table, then attach the exit callback and our native
-			// this handle as user data (*not* the client-provided user data) in one call.
-			string configTable = scheduler.InitProcessConfigTable(info);
-			StartInfoHandle = ProcessStartInfo_Create3(scheduler.ConfigHandle, configTable);
+			// Build the native start info, then attach the exit callback and our native this handle as user data (*not* the
+			// client-provided user data) in one call.
+			StartInfoHandle = scheduler.CreateProcessStartInfo(info);
 			ProcessStartInfo_SetExitedCallback(StartInfoHandle, _exitCallbackDelegate, nativeThis);
 		}
 
 		public object UserData => _userData;
+
+		/// <summary>
+		/// Frees the native start info. Scheduler_EnqueueProcess keeps its own copy.
+		/// </summary>
+		public void DestroyStartInfo()
+		{
+			ProcessStartInfo_Destroy(StartInfoHandle);
+			StartInfoHandle = IntPtr.Zero;
+		}
 
 		void RaiseExited(nint userData, nint processHandle, ref byte exitedResponse)
 		{
@@ -180,6 +188,15 @@ namespace EpicGames.UBA.Impl
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern void Scheduler_SetPredictedMemoryCallback(nint scheduler, PredictedMemoryCallback predictedMemory);
+
+		[DllImport("UbaHost", CharSet = CharSet.Auto)]
+		static extern nint Config_AddTable(nint config, string name);
+
+		[DllImport("UbaHost", CharSet = CharSet.Auto)]
+		static extern void ConfigTable_AddValueString(nint table, string name, string value);
+
+		[DllImport("UbaHost", CharSet = CharSet.Auto)]
+		static extern nint ProcessStartInfo_Create3(nint config, string configTable);
 		#endregion
 
 		delegate ulong PredictedMemoryCallback(nint userData);
@@ -198,13 +215,28 @@ namespace EpicGames.UBA.Impl
 
 		nint _schedulerHandle = IntPtr.Zero;
 		readonly IConfig _config;
-		readonly Lock _processConfigLock = new();
+		/// <summary>
+		/// Guards the process config table (native config is not thread-safe) and _processes.
+		/// </summary>
+		readonly Lock _enqueueLock = new();
 		internal Func<IProcessFinishedInfo, ProcessFinishedResponse>? _processFinishedCallback;
 		internal Func<object, ulong>? _processPredictedMemoryCallback;
 		readonly List<SchedulerProcess> _processes = [];
 
-		// Native handle of the config that per-process tables are added to (see InitProcessConfigTable).
-		internal nint ConfigHandle => _config.GetHandle();
+		/// <summary>
+		/// Config table reused for every enqueued process, since the native config cannot remove tables.
+		/// </summary>
+		readonly string _processConfigTableName = Guid.NewGuid().ToString("N");
+
+		/// <summary>
+		/// Native handle of the process config table.
+		/// </summary>
+		readonly nint _processConfigTable;
+
+		/// <summary>
+		/// Native handle of the config that the process config table is added to.
+		/// </summary>
+		nint ConfigHandle => _config.GetHandle();
 
 		internal SchedulerImpl(ISessionServer server, IEnumerable<ICacheClient> cacheClients, IConfig config, int maxLocalProcessors, bool forceRemote)
 		{
@@ -222,27 +254,30 @@ namespace EpicGames.UBA.Impl
 			{
 				config.AddValue("Scheduler", "ForceRemote", "True");
 			}
+			_processConfigTable = Config_AddTable(config.GetHandle(), _processConfigTableName);
 			_schedulerHandle = Scheduler_Create3(server.GetHandle(), cc, cacheClientCount, config.GetHandle());
 		}
 
-		// Prepares a config table holding the start info for a single process and returns its unique key. The key is a
-		// dash-less GUID so entries never collide in the shared config and stay as small as possible. Guarded by a lock
-		// because the native Config/ConfigTable are not thread-safe.
-		internal string InitProcessConfigTable(ProcessStartInfo info)
+		/// <summary>
+		/// Creates the native start info for a process through the process config table. Unwritten keys fall back to the root config table.
+		/// </summary>
+		/// <param name="info">Start info of the process</param>
+		/// <returns>Native start info handle, to be freed with ProcessStartInfo_Destroy</returns>
+		internal nint CreateProcessStartInfo(ProcessStartInfo info)
 		{
-			string table = Guid.NewGuid().ToString("N");
-			lock (_processConfigLock)
+			lock (_enqueueLock)
 			{
-				_config.AddValue(table, ConfigKeyApplication, info.Application);
-				_config.AddValue(table, ConfigKeyArguments, info.Arguments);
-				_config.AddValue(table, ConfigKeyWorkingDir, info.WorkingDirectory);
-				_config.AddValue(table, ConfigKeyDescription, info.Description);
-				_config.AddValue(table, ConfigKeyLogFile, info.LogFile ?? String.Empty);
-				_config.AddValue(table, ConfigKeyPriorityClass, ((uint)info.Priority).ToString());
-				_config.AddValue(table, ConfigKeyTrackInputs, info.TrackInputs ? "true" : "false");
-				_config.AddValue(table, ConfigKeyRootsHandle, info.RootsHandle.ToString());
+				// Every key is written each time so no value from the previous process carries over
+				ConfigTable_AddValueString(_processConfigTable, ConfigKeyApplication, info.Application);
+				ConfigTable_AddValueString(_processConfigTable, ConfigKeyArguments, info.Arguments);
+				ConfigTable_AddValueString(_processConfigTable, ConfigKeyWorkingDir, info.WorkingDirectory);
+				ConfigTable_AddValueString(_processConfigTable, ConfigKeyDescription, info.Description);
+				ConfigTable_AddValueString(_processConfigTable, ConfigKeyLogFile, info.LogFile ?? String.Empty);
+				ConfigTable_AddValueString(_processConfigTable, ConfigKeyPriorityClass, ((uint)info.Priority).ToString());
+				ConfigTable_AddValueString(_processConfigTable, ConfigKeyTrackInputs, info.TrackInputs ? "true" : "false");
+				ConfigTable_AddValueString(_processConfigTable, ConfigKeyRootsHandle, info.RootsHandle.ToString());
+				return ProcessStartInfo_Create3(ConfigHandle, _processConfigTableName);
 			}
-			return table;
 		}
 
 		public void Start()
@@ -253,9 +288,20 @@ namespace EpicGames.UBA.Impl
 		public uint EnqueueProcess(ProcessStartInfo info, double weight, bool canDetour, bool canExecuteRemotely, byte crossCapabilities, int[]? dependencies, byte[]? knownInputs, uint knownInputsCount, uint cacheBucket, ulong memoryGroup, ulong predictedMemoryUsage, object userData)
 		{
 			SchedulerProcess process = new(this, info, userData);
-			uint index = Scheduler_EnqueueProcess6(_schedulerHandle, process.StartInfoHandle, (float)weight, (byte)(canDetour ? 1 : 0), (byte)(canExecuteRemotely ? 1 : 0), crossCapabilities, dependencies, dependencies != null ? dependencies.Length : 0, knownInputs, knownInputs != null ? knownInputs.Length : 0, knownInputsCount, cacheBucket, memoryGroup, predictedMemoryUsage);
+			uint index;
+			try
+			{
+				index = Scheduler_EnqueueProcess6(_schedulerHandle, process.StartInfoHandle, (float)weight, (byte)(canDetour ? 1 : 0), (byte)(canExecuteRemotely ? 1 : 0), crossCapabilities, dependencies, dependencies != null ? dependencies.Length : 0, knownInputs, knownInputs != null ? knownInputs.Length : 0, knownInputsCount, cacheBucket, memoryGroup, predictedMemoryUsage);
+			}
+			finally
+			{
+				process.DestroyStartInfo();
+			}
 			process.Index = index;
-			_processes.Add(process);
+			lock (_enqueueLock)
+			{
+				_processes.Add(process);
+			}
 			return index;
 		}
 
