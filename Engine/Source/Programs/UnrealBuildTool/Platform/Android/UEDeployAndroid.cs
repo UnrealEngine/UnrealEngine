@@ -4544,6 +4544,23 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 			{"x86_64", "x64"}
 		};
 
+		private static string GetIntermediateAndroidPath(string projectDirectory)
+		{
+			return Path.Combine(projectDirectory, "Intermediate", "Android");
+		}
+
+		private static string GetBuildTypeFilePath(string intermediateAndroidPath)
+		{
+			return Path.Combine(intermediateAndroidPath, "BuildType.txt");
+		}
+
+		public static void InvalidatePackaging(DirectoryReference projectDirectory)
+		{
+			string intermediateAndroidPath = GetIntermediateAndroidPath(projectDirectory.FullName);
+			Directory.CreateDirectory(intermediateAndroidPath);
+			File.WriteAllText(GetBuildTypeFilePath(intermediateAndroidPath), String.Empty);
+		}
+
 		[SuppressMessage("Maintainability", "CA1505:Avoid unmaintainable code", Justification = "@TODO Refactor into smaller methods")]
 		private void MakeApk(AndroidToolChain toolChain, string projectName, TargetType inTargetType, string projectDirectory, string outputPath, string engineDirectory, bool forDistribution, string cookFlavor,
 			UnrealTargetConfiguration configuration, bool makeSeparateApks, bool disallowPackagingDataInApk, bool disallowExternalFilesDir, bool skipGradleBuild, bool isArchive, bool isFromUAT)
@@ -4649,7 +4666,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 			//bool HasNDKPath = File.Exists(NDKBuildPath);
 
 			// set up some directory info
-			string intermediateAndroidPath = Path.Combine(projectDirectory, "Intermediate", "Android");
+			string intermediateAndroidPath = GetIntermediateAndroidPath(projectDirectory);
 			string unrealJavaFilePath = Path.Combine(projectDirectory, "Build", "Android", GetUnrealJavaSrcPath());
 			string unrealBuildFilesPath = GetUnrealBuildFilePath(engineDirectory);
 			string unrealPreBuiltFilesPath = GetUnrealPreBuiltFilePath(engineDirectory);
@@ -4670,7 +4687,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 			AndroidToolChain.ClangSanitizer sanitizer = toolChain.BuildWithSanitizer();
 
 			// see if last time matches the skipGradle setting
-			string buildTypeFilename = Path.Combine(intermediateAndroidPath, "BuildType.txt");
+			string buildTypeFilename = GetBuildTypeFilePath(intermediateAndroidPath);
 			string buildTypeID = skipGradleBuild ? "Embedded" : "Standalone";
 
 			// hwasan on NDK r26b+ requires wrap.sh that needs to be unpacked

@@ -115,6 +115,16 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Requests a clean Android packaging pass on the next package/deploy.
+		/// Call after changing inputs that timestamp checks cannot detect.
+		/// </summary>
+		/// <param name="projectDirectory">Directory containing the project's .uproject file.</param>
+		public static void InvalidatePackaging(DirectoryReference projectDirectory)
+		{
+			UEDeployAndroid.InvalidatePackaging(projectDirectory);
+		}
+
+		/// <summary>
 		///
 		/// </summary>
 		/// <returns></returns>
