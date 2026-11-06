@@ -1325,6 +1325,7 @@ void FMVVMTest_WorkingPath::Define()
 				UMVVMTestBindableFieldsViewModel::StaticClass(), TEXT("NotifyText"));
 		});
 		TestTrue(TEXT("List raised no error"), Handler->GetException().IsEmpty());
+		TestTrue(TEXT("Both paths resolved, so ErrorMessage is empty"), Result.ErrorMessage.IsEmpty());
 
 		TestTrue(TEXT("At least one allowlisted float-to-FText conversion option found"), Result.ConversionOptions.Num() > 0);
 		bool bFoundAtLeastOneFunctionBackedOption = false;
@@ -1391,7 +1392,7 @@ void FMVVMTest_WorkingPath::Define()
 		TestTrue(TEXT("ConversionOptions is still independently computed, not skipped, when directly compatible"), Result.AvailableConversionOptionCount > 0);
 	});
 
-	It("ListBindingConversionOptions returns a default-constructed, non-error result for a function-backed leaf", [this]()
+	It("ListBindingConversionOptions explains a function-backed leaf without raising an error", [this]()
 	{
 		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
 		TestNotNull(TEXT("ViewModel valid"), ViewModel);
@@ -1421,6 +1422,54 @@ void FMVVMTest_WorkingPath::Define()
 		TestTrue(TEXT("Function-backed leaf raises no error -- this is a normal unresolvable outcome, not a caller mistake"), Handler->GetException().IsEmpty());
 		TestFalse(TEXT("bDirectlyCompatible defaults to false"), Result.bDirectlyCompatible);
 		TestEqual(TEXT("No conversion options for a function-backed leaf"), Result.ConversionOptions.Num(), 0);
+		TestTrue(TEXT("ErrorMessage explains the function-backed destination"), Result.ErrorMessage.Contains(TEXT("DestinationPropertyPath 'SetVisibility' is a function-backed field")));
+		TestFalse(TEXT("ErrorMessage doesn't blame the valid source"), Result.ErrorMessage.Contains(TEXT("SourcePropertyPath")));
+	});
+
+	It("ListBindingConversionOptions names only the mistyped path and passes on the resolver's reason", [this]()
+	{
+		if (!TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint))
+		{
+			return;
+		}
+		UMVVMToolset::AddViewModelToWidget(WidgetBlueprint, UMVVMTestBindableFieldsViewModel::StaticClass());
+
+		FMVVMBindingConversionResult Result;
+		Handler->CaptureErrorsIn([&]()
+		{
+			Result = UMVVMToolset::ListBindingConversionOptions(
+				WidgetBlueprint,
+				UMVVMTestBindableFieldsViewModel::StaticClass(), TEXT("PlainFloat"),
+				UMVVMTestBindableFieldsViewModel::StaticClass(), TEXT("NotifyTxt"));
+		});
+		TestTrue(TEXT("Mistyped path raises no error"), Handler->GetException().IsEmpty());
+		TestEqual(TEXT("No conversion options"), Result.ConversionOptions.Num(), 0);
+		TestTrue(TEXT("ErrorMessage names the mistyped destination"), Result.ErrorMessage.Contains(TEXT("DestinationPropertyPath 'NotifyTxt' can't be resolved")));
+		TestTrue(TEXT("ErrorMessage includes the resolver's reason"), Result.ErrorMessage.Contains(TEXT("Cannot find field 'NotifyTxt'")));
+		TestFalse(TEXT("ErrorMessage doesn't blame the valid source"), Result.ErrorMessage.Contains(TEXT("SourcePropertyPath")));
+	});
+
+	It("ListBindingConversionOptions leaves ErrorMessage empty for valid fields that can't be bridged", [this]()
+	{
+		if (!TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint))
+		{
+			return;
+		}
+		UMVVMToolset::AddViewModelToWidget(WidgetBlueprint, UMVVMTestBindableFieldsViewModel::StaticClass());
+
+		// FText -> float doesn't bind directly. Whether a conversion function exists depends on the project's allowlist,
+		// so only the direct compatibility and the empty ErrorMessage are checked.
+		FMVVMBindingConversionResult Result;
+		Handler->CaptureErrorsIn([&]()
+		{
+			Result = UMVVMToolset::ListBindingConversionOptions(
+				WidgetBlueprint,
+				UMVVMTestBindableFieldsViewModel::StaticClass(), TEXT("NotifyText"),
+				UMVVMTestBindableFieldsViewModel::StaticClass(), TEXT("PlainFloat"));
+		});
+		TestTrue(TEXT("List raised no error"), Handler->GetException().IsEmpty());
+		TestFalse(TEXT("FText-to-float is not directly compatible"), Result.bDirectlyCompatible);
+		TestTrue(TEXT("Both paths resolved, so ErrorMessage is empty"), Result.ErrorMessage.IsEmpty());
 	});
 
 	// ---- Mutation safety (NFR1) ----
@@ -2044,7 +2093,7 @@ void FMVVMTest_Errors::Define()
 		TestEqual(TEXT("No conversion options on null widget blueprint"), Result.ConversionOptions.Num(), 0);
 	});
 
-	It("ListBindingConversionOptions with an unresolvable property path returns a default-constructed result and raises no error", [this]()
+	It("ListBindingConversionOptions with unresolvable property paths explains both without raising an error", [this]()
 	{
 		FString WidgetBlueprintName = FString::Printf(TEXT("WWidgetBlueprint_ConversionBadPath_%d"), TestCounter++);
 		UWidgetBlueprint* LocalWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), WidgetBlueprintName);
@@ -2065,6 +2114,8 @@ void FMVVMTest_Errors::Define()
 		TestTrue(TEXT("Unresolvable path raises no error -- this is the fact the tool exists to report"), Handler->GetException().IsEmpty());
 		TestFalse(TEXT("bDirectlyCompatible defaults to false"), Result.bDirectlyCompatible);
 		TestEqual(TEXT("No conversion options for unresolvable path"), Result.ConversionOptions.Num(), 0);
+		TestTrue(TEXT("ErrorMessage names the source path"), Result.ErrorMessage.Contains(TEXT("SourcePropertyPath '__NoSuchProperty' can't be resolved")));
+		TestTrue(TEXT("ErrorMessage names the destination path"), Result.ErrorMessage.Contains(TEXT("DestinationPropertyPath '__NoSuchProperty' can't be resolved")));
 	});
 
 	// ---- GetWidgetViewConfig / SetWidgetViewConfig errors ----

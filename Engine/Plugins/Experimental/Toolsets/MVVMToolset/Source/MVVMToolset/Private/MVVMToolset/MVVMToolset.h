@@ -342,6 +342,11 @@ struct FMVVMBindingConversionResult
 
 	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
 	TArray<FMVVMConversionOptionDescription> ConversionOptions;
+
+	/* Why the two fields couldn't be compared, if they couldn't. Empty when both paths resolved, including when the
+	   fields can't be bridged (bDirectlyCompatible false and no ConversionOptions). */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FString ErrorMessage;
 };
 
 /*
@@ -591,7 +596,8 @@ public:
 	/*
 	Reports whether SourcePropertyPath and DestinationPropertyPath bind directly, and/or which conversion
 	functions bridge them. Parameters mirror CreateViewBinding's Source-/Destination-prefixed parameters.
-	A function-backed leaf field on either side resolves as unbridgeable.
+	Only property-backed fields can be compared. For a function-backed leaf field (e.g. a setter such as
+	CheckBox.SetIsChecked), ErrorMessage says so; check it with ListPropertyPathBindableFields and call CreateViewBinding directly.
 
 	@param WidgetBlueprint - WidgetBlueprint to use
 	@param SourceContext - Object containing the candidate source property. Same contract as CreateViewBinding's SourceContext.
@@ -600,6 +606,8 @@ public:
 	@param DestinationPropertyPath - Property path to the candidate destination field.
 	@return whether the two fields bind directly, and/or which conversion functions (if any) bridge them.
 		Use each option's Name, not DisplayName, as CreateViewBinding's ConversionName.
+		If either path can't be used, ErrorMessage says which one and why; this is not raised as a script error.
+		An empty ErrorMessage with bDirectlyCompatible false and no options means the two fields can't be bound.
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Read"), Category = "MVVM")
 	static FMVVMBindingConversionResult ListBindingConversionOptions(UWidgetBlueprint* WidgetBlueprint, UObject* SourceContext, const FString& SourcePropertyPath, UObject* DestinationContext, const FString& DestinationPropertyPath);
