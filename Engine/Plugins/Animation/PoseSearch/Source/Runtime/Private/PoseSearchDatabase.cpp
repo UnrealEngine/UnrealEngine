@@ -7,6 +7,8 @@
 #include "Animation/BlendSpace.h"
 #include "Animation/BlendSpace1D.h"
 #include "Chooser.h"
+#include "HAL/CriticalSection.h"
+#include "Misc/ScopeLock.h"
 #include "PoseSearch/Chooser/PoseSearchChooserColumn.h"
 #include "PoseSearch/MultiAnimAsset.h"
 #include "PoseSearch/PoseSearchAnimNotifies.h"
@@ -19,6 +21,7 @@
 #include "PoseSearch/PoseSearchSchema.h"
 #include "PoseSearchIndex.inl"
 #include "Serialization/ArchiveCountMem.h"
+#include "UObject/ObjectKey.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UnrealType.h"
 
@@ -157,6 +160,28 @@ static bool IsPoseCostFinite(const FPoseSearchCost& PoseCost)
 {
 	const float TotalCost = static_cast<float>(PoseCost);
 	return ensureMsgf(FMath::IsFinite(TotalCost), TEXT("UPoseSearchDatabase search produced a non finite pose cost (%f): check for NaN or infinite values in the search index (source animations) or in the cost biases"), TotalCost);
+}
+
+// Motion Matching nodes register a single role (GetCommonDefaultRole), so a database whose schema uses a different role has to be reported
+// and skipped rather than searched: building its query would index the FSearchContext role map unchecked. The mismatch is a content error
+// that every character using the database would hit on every update, so each database is reported once
+static bool AreSchemaRolesInSearchContext(const UPoseSearchDatabase& Database, const FSearchContext& SearchContext)
+{
+	FRole UnregisteredRole;
+	if (Database.Schema && !SearchContext.AreSchemaRolesRegistered(Database.Schema, &UnregisteredRole))
+	{
+		static FCriticalSection ReportedDatabasesLock;
+		static TSet<FObjectKey> ReportedDatabases;
+
+		bool bAlreadyReported = false;
+		{
+			FScopeLock Lock(&ReportedDatabasesLock);
+			ReportedDatabases.Add(FObjectKey(&Database), &bAlreadyReported);
+		}
+		UE_CLOGF(!bAlreadyReported, LogPoseSearch, Error, "UPoseSearchDatabase::Search - Database '%ls' cannot be searched: its Schema '%ls' uses Role '%ls' that is not provided by the search context. Databases searched together must share the same Roles", *Database.GetName(), *Database.Schema->GetName(), *UnregisteredRole.ToString());
+		return false;
+	}
+	return true;
 }
 
 template<bool bReconstructPoseValues, bool bAlignedAndPadded>
@@ -1570,6 +1595,15 @@ void UPoseSearchDatabase::Search(UE::PoseSearch::FSearchContext& SearchContext, 
 	}
 #endif // WITH_EDITOR
 
+	if (!AreSchemaRolesInSearchContext(*this, SearchContext))
+	{
+#if UE_POSE_SEARCH_TRACE_ENABLED
+		// throttled frames track every requested database, so the rejected one is tracked here too to keep the traced SearchId stable across frames
+		SearchContext.Track(this);
+#endif // UE_POSE_SEARCH_TRACE_ENABLED
+		return;
+	}
+
 	if (SearchContext.GetEventToSearch().IsValid())
 	{
 		SearchEvent(SearchContext, SearchResults);
@@ -1971,6 +2005,15 @@ void UPoseSearchDatabase::SearchContinuingPose(UE::PoseSearch::FSearchContext& S
 		return;
 	}
 #endif // WITH_EDITOR
+
+	if (!AreSchemaRolesInSearchContext(*this, SearchContext))
+	{
+#if UE_POSE_SEARCH_TRACE_ENABLED
+		// throttled frames track every requested database, so the rejected one is tracked here too to keep the traced SearchId stable across frames
+		SearchContext.Track(this);
+#endif // UE_POSE_SEARCH_TRACE_ENABLED
+		return;
+	}
 
 	float ContinuingPoseCostAddend = 0.f, ContinuingInteractionCostAddend = 0.f, ContinuingContextInteractionCostAddend = 0.f;
 	ExtractCostAddends(SearchContext, true, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, ContinuingContextInteractionCostAddend);
