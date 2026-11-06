@@ -176,20 +176,20 @@ namespace Metasound::Test::AutoFormat
 	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FNodeOutputFormat_SourceNoEnvFallsThrough,
-		"Audio.Metasound.AutoFormat.ComputeNodeOutputFormat.SourceNoEnvFallsThrough",
+		FNodeOutputFormat_SourceNoEnvUsesDefault,
+		"Audio.Metasound.AutoFormat.ComputeNodeOutputFormat.SourceNoEnvUsesDefault",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-	bool FNodeOutputFormat_SourceNoEnvFallsThrough::RunTest(const FString&)
+	bool FNodeOutputFormat_SourceNoEnvUsesDefault::RunTest(const FString&)
 	{
 		SKIP_WITHOUT_EXPERIMENTAL_PLUGIN();
-		// Source with no SourceFormatName in env falls through to Auto.
-		// Auto with no content returns the default format.
+		// Source with no SourceFormatName in the environment (any source whose output isn't Channel Agnostic)
+		// takes the default format, not the content's layout.
 		const FMetasoundEnvironment Env;
 		const FName Result = FChannelAgnosticAutoFormatHelper::ComputeNodeOutputFormat(
 			EMetasoundChannelAgnosticNodeFormatChooser::Source,
 			NAME_None, nullptr, Env);
 		const FName DefaultFormat = FDiscreteChannelAgnosticType::GetDefaultCatFormat();
-		TestEqual(TEXT("Source with no env falls through to default"), Result, DefaultFormat);
+		TestEqual(TEXT("Source with no env uses the default"), Result, DefaultFormat);
 		return true;
 	}
 

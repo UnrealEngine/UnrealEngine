@@ -403,14 +403,15 @@ namespace Metasound::WaveCollectionPlayer
 				UE_LOGF(LogWaveCollectionPlayer, Verbose, "Source format '%ls' from the MetaSound environment", *InSourceFormatName.ToString());
 				return InSourceFormatName;
 			}
-			UE_LOGF(LogWaveCollectionPlayer, Error, "No source format set in the MetaSound environment");
-			// Fallthrough to default case.
+			// The environment only carries a format when the source's output is Channel Agnostic, so this is
+			// the normal case in any other source. Take the default format, as the CAT Wave Player does.
+			[[fallthrough]];
 		}
 		default:
 		{
-			// No source format captured, so fallback to mono.
-			UE_LOGF(LogWaveCollectionPlayer, Verbose, "No format resolved; using Cat:Mono1Dot0");
-			return FName("Cat:Mono1Dot0");
+			const FName DefaultFormat = FDiscreteChannelAgnosticType::GetDefaultCatFormat();
+			UE_LOGF(LogWaveCollectionPlayer, Verbose, "No source format set; using the default '%ls'", *DefaultFormat.ToString());
+			return DefaultFormat;
 		}
 		}
 	}

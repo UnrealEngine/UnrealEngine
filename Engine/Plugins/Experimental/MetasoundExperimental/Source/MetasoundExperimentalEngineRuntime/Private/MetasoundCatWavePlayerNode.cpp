@@ -91,6 +91,13 @@ namespace Metasound::CatWavePlayer
 
 	static const FName FormatNotSupportedErrorType = "CatWavePlayerFormatNotSupported";
 
+	// Taken from the node configuration so a bare node and a configured one agree on the custom format.
+	static FName GetDefaultCustomFormat()
+	{
+		static const FName DefaultCustomFormat = FMetasoundCatWavePlayerNodeConfiguration().CustomFormat;
+		return DefaultCustomFormat;
+	}
+
 	class FCatWavePlayerOperatorData final : public TOperatorData<FCatWavePlayerOperatorData>
 	{
 	public:
@@ -99,7 +106,7 @@ namespace Metasound::CatWavePlayer
 		FCatWavePlayerOperatorData() = default;
 
 		EMetasoundChannelAgnosticNodeFormatChooser Format = EMetasoundChannelAgnosticNodeFormatChooser::Source;
-		FName CustomFormat = FDiscreteChannelAgnosticType::GetDefaultCatFormat();
+		FName CustomFormat = GetDefaultCustomFormat();
 	};
 	const FLazyName FCatWavePlayerOperatorData::OperatorDataTypeName = "FCatWavePlayerOperatorData";
 

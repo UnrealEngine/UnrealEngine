@@ -59,13 +59,15 @@ namespace Metasound
 			}
 			case EMetasoundChannelAgnosticNodeFormatChooser::Source:
 			{
+				// Only a Channel Agnostic source publishes a format. In any other source this takes the default, as
+				// the CAT Wave Player and Wave Collection Player do, rather than the content's layout.
 				static const FName SourceFormatName = TEXT("SourceFormatName");
 				if (InEnvironment.Contains<FName>(SourceFormatName))
 				{
 					return InEnvironment.GetValue<FName>(SourceFormatName);
 				}
+				break;
 			}
-			// Fall-through.
 			case EMetasoundChannelAgnosticNodeFormatChooser::Auto:
 			{
 				if (const TSharedPtr<const Audio::FChannelTypeFamily> Format = ComputeAutoFormatFromWaveContainer(InContent); Format.IsValid())

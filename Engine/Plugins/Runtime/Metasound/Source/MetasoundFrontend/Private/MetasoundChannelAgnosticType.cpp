@@ -55,7 +55,7 @@ namespace Metasound
 
 	FName FSoundfieldChannelAgnosticType::GetDefaultCatFormat()
 	{
-		static const FName DefaultFormat(TEXT("Cat:AmbisonicsOrder2"));
+		static const FName DefaultFormat(TEXT("Cat:AmbisonicsOrder1"));
 		return DefaultFormat;
 	}
 
@@ -220,7 +220,7 @@ namespace Metasound
 							{
 								FDiscreteChannelTypeFamily::FSpeaker
 								{
-									.ID =TEXT("FL"),		// Note use of FL (but azimuth of center).
+									.ID = TEXT("FC"),
 									.AzimuthDegrees = 0,
 									.ElevationDegrees = 0,
 									.bIsSpatialized = true

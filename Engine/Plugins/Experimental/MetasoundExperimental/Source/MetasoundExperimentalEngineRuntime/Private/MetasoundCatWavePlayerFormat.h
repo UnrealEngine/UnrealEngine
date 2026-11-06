@@ -17,8 +17,8 @@ namespace Metasound::CatWavePlayer
 	 *
 	 * Deliberately does no validation - the caller validates, so an unusable name falls back with
 	 * a build error instead of asserting. A Source choice with no environment format resolves to
-	 * the default, which is what the automated node sweep hits when it builds this node outside a
-	 * Source.
+	 * the default. The environment only carries a format when the source's output is Channel Agnostic,
+	 * so that's the normal case in any other source.
 	 *
 	 * Non-static, and declared here rather than kept local to the node, so the format decisions
 	 * can be unit tested without an asset. See Private/Tests/CatWavePlayerFormatTests.cpp.

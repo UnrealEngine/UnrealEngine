@@ -47,8 +47,9 @@ namespace Metasound::CatWavePlayer::Tests
 		return true;
 	}
 
-	// Source inherits the environment format, and falls back when there is none. The fallback
-	// is the path the automated node sweep takes, since it builds nodes outside a Source.
+	// Source inherits the environment format, and falls back to the default when there is none. The
+	// environment only carries a format when the source's output is Channel Agnostic, so the fallback is
+	// the normal case in any other source, whatever the bound wave's layout.
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FCatWavePlayerSelectSource,
 		"Audio.Metasound.CatWavePlayer.SelectFormat.Source",
@@ -59,6 +60,9 @@ namespace Metasound::CatWavePlayer::Tests
 			SelectFormatName(EChooser::Source, StereoFormat, 0, SurroundFormat), SurroundFormat);
 		TestEqual(TEXT("Source with no environment format falls back to the default"),
 			SelectFormatName(EChooser::Source, StereoFormat, 0, NAME_None),
+			FChannelAgnosticType::GetCatDefaultCatFormat());
+		TestEqual(TEXT("Source with no environment format ignores the bound wave's layout"),
+			SelectFormatName(EChooser::Source, StereoFormat, 6, NAME_None),
 			FChannelAgnosticType::GetCatDefaultCatFormat());
 		return true;
 	}
