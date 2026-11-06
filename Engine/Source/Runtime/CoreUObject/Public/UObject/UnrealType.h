@@ -2226,7 +2226,7 @@ class FByteProperty : public TProperty_Numeric<uint8>
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	UE_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 #if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
-	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker) override;
 #endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
@@ -2791,7 +2791,7 @@ public:
 	UE_API virtual void Serialize( FArchive& Ar ) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 #if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
-	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker) override;
 #endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
@@ -3469,7 +3469,7 @@ public:
 	UE_API virtual void Serialize( FArchive& Ar ) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 #if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
-	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker) override;
 #endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
@@ -3560,7 +3560,7 @@ public:
 	UE_API virtual void Serialize( FArchive& Ar ) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 #if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
-	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker) override;
 #endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
@@ -3656,7 +3656,7 @@ public:
 	UE_API virtual void EmitReferenceInfo(UE::GC::FSchemaBuilder& Schema, int32 BaseOffset, TArray<const FStructProperty*>& EncounteredStructProps, UE::GC::FPropertyStack& DebugPath) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 #if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
-	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker) override;
 #endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
@@ -3777,7 +3777,7 @@ public:
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	UE_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 #if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
-	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker) override;
 #endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
@@ -3904,7 +3904,7 @@ public:
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	UE_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 #if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
-	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker) override;
 #endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
@@ -4059,7 +4059,7 @@ public:
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	UE_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 #if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
-	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker) override;
 #endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
@@ -6215,7 +6215,7 @@ public:
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	UE_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 #if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
-	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker) override;
 #endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
@@ -6312,7 +6312,7 @@ public:
 	UE_API virtual void Serialize( FArchive& Ar ) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 #if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
-	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker) override;
 #endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
@@ -6379,7 +6379,7 @@ public:
 	UE_API virtual void Serialize( FArchive& Ar ) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 #if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
-	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker) override;
 #endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 

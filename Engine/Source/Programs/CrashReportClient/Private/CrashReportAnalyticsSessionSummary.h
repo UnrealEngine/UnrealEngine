@@ -94,7 +94,7 @@ private:
 	void AppendLog(const TCHAR* Event);
 
 	/** Flush CRC analytics summary file to disk. */
-	void Flush();
+	void Flush() override;
 
 	/** Invoked by the core when the application is about to terminate. */
 	void OnApplicationWillTerminate();

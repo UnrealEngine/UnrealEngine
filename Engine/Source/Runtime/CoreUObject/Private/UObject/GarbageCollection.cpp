@@ -3843,7 +3843,7 @@ public:
 	}
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-	virtual void HandleVCellReference(Verse::VCell* Cell, const UObject* ReferencingObject, const FProperty* ReferencingProperty)
+	virtual void HandleVCellReference(Verse::VCell* Cell, const UObject* ReferencingObject, const FProperty* ReferencingProperty) override
 	{
 		Processor.HandleTokenStreamVerseCellReference(Context, const_cast<UObject*>(ReferencingObject), Cell, EMemberlessId::Collector, CurrentOrigin);
 		Context.Stats.AddVerseCells(1);

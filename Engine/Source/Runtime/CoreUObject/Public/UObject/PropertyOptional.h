@@ -211,7 +211,7 @@ public:
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 #if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
-	COREUOBJECT_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+	COREUOBJECT_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker) override;
 #endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 

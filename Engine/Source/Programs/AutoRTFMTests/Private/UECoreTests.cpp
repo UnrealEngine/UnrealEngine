@@ -1942,7 +1942,7 @@ TEST_CASE("FDynamicallyTypedValue")
 		void SerializeValue(FStructuredArchive::FSlot Slot, void* Data, const void* DefaultData) const override {}
 		uint32 GetValueHash(const void* Data) const override { return 0; }
 		bool AreIdentical(const void* DataA, const void* DataB) const override { return false; }
-		void ForEachSubobject(const void* Data, TFunctionRef<void(const UObject*)> ObjectFunc) const {};
+		void ForEachSubobject(const void* Data, TFunctionRef<void(const UObject*)> ObjectFunc) const override {};
 	} Type;
 
 	auto GetValue = [] AUTORTFM_ENABLE (UE::FDynamicallyTypedValue& Value)

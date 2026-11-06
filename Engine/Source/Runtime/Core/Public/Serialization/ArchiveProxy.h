@@ -87,7 +87,7 @@ public:
 	}
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-	virtual FArchive& operator<<(Verse::VCell*& Value)
+	virtual FArchive& operator<<(Verse::VCell*& Value) override
 	{
 		InnerArchive << Value;
 		return *this;
