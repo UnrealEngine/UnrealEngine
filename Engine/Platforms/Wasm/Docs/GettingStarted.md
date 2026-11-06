@@ -521,10 +521,15 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
   scene black with no WebGPU errors, while the same build draws it in Chrome on macOS.
 - Projects that use the GeoReferencing plugin need emscripten's exception-enabled libc++
   (`Build/BuildThirdParty.py --arch wasm64 libcxx-eh`) until the shared SDK caches include it.
-- Web (Wasm): in a World Partition level, a RecastNavMesh with Runtime Generation set to Dynamic can be discarded at load
-  (LogNavigation warning 'Recreating dtNavMesh instance ... mismatch in number of bytes required to store serialized
-  maxTiles'), after which navigation queries fail; workaround: on the RecastNavMesh, enable Fixed Tile Pool Size, set Tile
-  Pool Size large enough for the level (for example 4096), then rebuild paths and save.
+- Web (Wasm): in a World Partition level, a RecastNavMesh without Fixed Tile Pool Size uses the tile pool saved with the
+  RecastNavMesh actor, sized from the bounds the editor registered when the level was last saved (the editor clips them to
+  the loaded regions); a large level can save hundreds of thousands of tiles (50 MiB of heap at 303,960 tiles). With
+  Runtime Generation set to Dynamic, a pool smaller than the bounds registered at load is recreated bigger before any
+  navigation data streams in (LogNavigation warning 'Recreating dtNavMesh instance ... the registered bounds need N
+  tiles'); when bounds that stream in later need more tiles than the pool holds, it is rebuilt bigger, which drops the
+  navigation data streamed in so far (at Log verbosity, 'Navigation bounds changed, rebuilding navmesh'). For web
+  projects, on the RecastNavMesh enable Fixed Tile Pool Size, set Tile Pool Size to what the level needs (for example
+  4096), then rebuild paths and save; the fixed pool applies from the next load ([Troubleshooting.md](Troubleshooting.md)).
 
 ## 10. Troubleshooting
 

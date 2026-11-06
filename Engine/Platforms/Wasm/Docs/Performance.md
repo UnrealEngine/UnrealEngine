@@ -42,6 +42,13 @@ isolated page ([Deploy.md](Deploy.md)).
 wasm64 (Memory64) with a 1 GB initial and a 4 GB maximum heap (`WasmTargetRules`), the `emmalloc` allocator by default
 (smaller peaks than mimalloc in long runs). The page reports memory with the harness's `--mem-every`.
 
+A navmesh's tile pool is allocated whole when the level loads: 168 bytes per tile plus a lookup table, about 0.7 MiB for
+4096 tiles. Without **Fixed Tile Pool Size** the pool is the one saved with the RecastNavMesh actor, sized from the bounds
+the editor registered when the level was last saved (the editor clips them to the loaded regions), and a large World
+Partition level can save hundreds of thousands of tiles (303,960 tiles: 50 MiB of heap before any tile is loaded). For web
+projects, turn on **Fixed Tile Pool Size** on the RecastNavMesh and set **Tile Pool Size** to what the level needs (for
+example 4096), then rebuild paths and save; the fixed pool applies from the next load.
+
 ## Start-up
 
 The boot phases are in the markers (`UE_RUN BOOT ...`). What moves them: the bytes before READY (trim, relayout, Brotli on
