@@ -20,6 +20,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <utility>
 #include <vector>
 
 namespace JOULE
@@ -219,8 +220,7 @@ namespace JOULE
 		}
 	}
 
-	void GenusTriFineCells(const FMesh& Mesh, int32 Tri, const Vec3& PMin, double Scale, int32 Res,
-	                       int32 CellsPerAxis, std::set<uint64>& Out)
+	void GenusTriFineBox(const FMesh& Mesh, int32 Tri, const Vec3& PMin, double Scale, int32 Res, int32 CellsPerAxis, int32 OutLo[3], int32 OutHi[3])
 	{
 		auto FineCell = [&](const Vec3& P, int32 k) -> int32
 		{
@@ -231,45 +231,23 @@ namespace JOULE
 		const Vec3 P0 = Mesh.VRest.row(Mesh.F(Tri, 0)).transpose();
 		const Vec3 P1 = Mesh.VRest.row(Mesh.F(Tri, 1)).transpose();
 		const Vec3 P2 = Mesh.VRest.row(Mesh.F(Tri, 2)).transpose();
-		int32 Lo[3];
-		int32 Hi[3];
 
 		for (int32 k = 0; k < 3; ++k)
 		{
 			const int32 A = FineCell(P0, k), B = FineCell(P1, k), C = FineCell(P2, k);
-			Lo[k] = std::min({A, B, C});
-			Hi[k] = std::max({A, B, C});
-		}
-
-		for (int32 x = Lo[0]; x <= Hi[0]; ++x)
-		{
-			for (int32 y = Lo[1]; y <= Hi[1]; ++y)
-			{
-				for (int32 z = Lo[2]; z <= Hi[2]; ++z)
-				{
-					Out.insert(FineCellKey(x, y, z));
-				}
-			}
+			OutLo[k] = std::min({A, B, C});
+			OutHi[k] = std::max({A, B, C});
 		}
 	}
 
-	FLeafGraph BuildUniformCellGraph(const std::set<uint64>& Cells, int32 LatDepth)
+	FLeafGraph BuildUniformCellGraph(std::vector<uint64>&& SortedCells, int32 LatDepth)
 	{
-		std::vector<uint64> Keys(Cells.begin(), Cells.end());
-		const int32 NumLeaves = static_cast<int32>(Keys.size());
+		// Callers only locate cells: a sorted key list is the whole locator
+		FLeafGraph Graph;
+		Graph.NumLeaves = static_cast<int32>(SortedCells.size());
+		Graph.LatticeDepth = LatDepth;
+		Graph.UniformKeys = std::move(SortedCells);
 
-		MatXi LeafI(NumLeaves, 3);
-		VecXi LeafDepth(NumLeaves);
-		const uint64 Mask = (1ULL << GFineCellKeyBits) - 1;
-
-		for (int32 i = 0; i < NumLeaves; ++i)
-		{
-			LeafI(i, 0) = static_cast<int32>((Keys[i] >> (2 * GFineCellKeyBits)) & Mask);
-			LeafI(i, 1) = static_cast<int32>((Keys[i] >> GFineCellKeyBits) & Mask);
-			LeafI(i, 2) = static_cast<int32>(Keys[i] & Mask);
-			LeafDepth(i) = LatDepth;
-		}
-
-		return BuildLeafGraph(LeafI, LeafDepth, LatDepth);
+		return Graph;
 	}
 }

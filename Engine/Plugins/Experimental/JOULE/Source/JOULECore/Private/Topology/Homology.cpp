@@ -2,9 +2,11 @@
 
 #include "JOULECore/Internal/JOULE/Topology/Homology.h"
 #include "JOULECore/Internal/JOULE/Core/EdgeKey.h"
+#include "JOULECore/Internal/JOULE/Core/ParallelSort.h"
 #include "JOULECore/Internal/JOULE/Mesh/Mesh.h"
 #include "JOULECore/Internal/JOULE/Mesh/MeshQueries.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Async/ParallelFor.h"
 #include "HAL/Platform.h"
 
 #include <algorithm>
@@ -16,54 +18,146 @@
 
 namespace JOULE
 {
+	static int32 FindCapRoot(std::unordered_map<int32, int32>& Parent, int32 Vert)
+	{
+		while (Parent[Vert] != Vert)
+		{
+			Parent[Vert] = Parent[Parent[Vert]];
+			Vert = Parent[Vert];
+		}
+
+		return Vert;
+	}
+
+	int32 FHomologyBasis::EdgeIndex(uint64 Edge) const
+	{
+		const auto It = std::lower_bound(Edges.begin(), Edges.end(), Edge);
+
+		return It != Edges.end() && *It == Edge ? static_cast<int32>(It - Edges.begin()) : -1;
+	}
+
 	void FHomologyBasis::BuildAdjacency(const FMesh& Mesh, const std::vector<int32>* Faces, int32 NumLocal)
 	{
+		const int32 NumV = Mesh.NumVerts();
+
+		// Undirected edge and local face per corner, grouped by edge in face order
+		std::vector<FEdgeFaceSlot> Slots(3 * static_cast<size_t>(NumLocal));
 		for (int32 LocalFace = 0; LocalFace < NumLocal; ++LocalFace)
 		{
 			for (int32 Corner = 0; Corner < 3; ++Corner)
 			{
 				const int32 A = FaceVert(Mesh, Faces, LocalFace, Corner);
 				const int32 B = FaceVert(Mesh, Faces, LocalFace, (Corner + 1) % 3);
-
-				// Add edge
-				const uint64 E = PackUndirectedEdge(A, B);
-				AllEdges.insert(E);
-
-				// Add all incidents
-				std::vector<int32>& Incident = EdgeToFace[E];
-				if (std::find(Incident.begin(), Incident.end(), LocalFace) == Incident.end())
-				{
-					Incident.push_back(LocalFace);
-				}
-
-				VertAdj[A].insert(B);
-				VertAdj[B].insert(A);
+				Slots[3 * LocalFace + Corner] = {PackUndirectedEdge(A, B), LocalFace};
 			}
+		}
+
+		ParallelSort(Slots);
+		Slots.erase(std::unique(Slots.begin(), Slots.end()), Slots.end());
+
+		Edges.clear();
+		EdgeFaceStart.clear();
+		EdgeFaces.resize(Slots.size());
+		for (size_t i = 0; i < Slots.size(); ++i)
+		{
+			if (i == 0 || Slots[i].Edge != Slots[i - 1].Edge)
+			{
+				Edges.push_back(Slots[i].Edge);
+				EdgeFaceStart.push_back(static_cast<int32>(i));
+			}
+
+			EdgeFaces[i] = Slots[i].Face;
+		}
+
+		EdgeFaceStart.push_back(static_cast<int32>(Slots.size()));
+
+		// Neighbours per vertex, sorted
+		AdjStart.assign(NumV + 1, 0);
+		for (const uint64 Edge : Edges)
+		{
+			++AdjStart[UnpackEdgeLo(Edge) + 1];
+			++AdjStart[UnpackEdgeHi(Edge) + 1];
+		}
+
+		for (int32 Vert = 0; Vert < NumV; ++Vert)
+		{
+			AdjStart[Vert + 1] += AdjStart[Vert];
+		}
+
+		Adj.resize(AdjStart[NumV]);
+		std::vector<int32> Cursor(AdjStart.begin(), AdjStart.end() - 1);
+		for (const uint64 Edge : Edges)
+		{
+			Adj[Cursor[UnpackEdgeLo(Edge)]++] = UnpackEdgeHi(Edge);
+			Adj[Cursor[UnpackEdgeHi(Edge)]++] = UnpackEdgeLo(Edge);
+		}
+
+		for (int32 Vert = 0; Vert < NumV; ++Vert)
+		{
+			std::sort(Adj.begin() + AdjStart[Vert], Adj.begin() + AdjStart[Vert + 1]);
 		}
 	}
 
 	void FHomologyBasis::BuildTreesAndGenerators(const FMesh& Mesh, const std::vector<int32>* Faces, int32 NumLocal)
 	{
-		std::vector<std::vector<FDualArc>> FaceAdj(NumLocal);
+		const int32 EdgeCount = static_cast<int32>(Edges.size());
 
-		// Collect all 2-manifold edges
-		for (const auto& [Edge, IncidentFaces] : EdgeToFace)
+		// Each boundary loop is capped by a virtual dual node, so the leftover edges are the 2g handle generators of
+		// the closed surface; without caps the boundary takes b - 1 of them and drops handles at random
+		std::unordered_map<int32, int32> CapParent;
+		for (int32 Index = 0; Index < EdgeCount; ++Index)
 		{
-			if (IncidentFaces.size() == 2)
+			if (EdgeFaceStart[Index + 1] - EdgeFaceStart[Index] == 1)
 			{
-				FaceAdj[IncidentFaces[0]].push_back({IncidentFaces[1], Edge});
-				FaceAdj[IncidentFaces[1]].push_back({IncidentFaces[0], Edge});
+				CapParent.emplace(UnpackEdgeLo(Edges[Index]), UnpackEdgeLo(Edges[Index]));
+				CapParent.emplace(UnpackEdgeHi(Edges[Index]), UnpackEdgeHi(Edges[Index]));
 			}
 		}
 
-		std::vector<int32> FaceDepth(NumLocal, -1);
+		for (int32 Index = 0; Index < EdgeCount; ++Index)
+		{
+			if (EdgeFaceStart[Index + 1] - EdgeFaceStart[Index] == 1)
+			{
+				const int32 RootA = FindCapRoot(CapParent, UnpackEdgeLo(Edges[Index]));
+				const int32 RootB = FindCapRoot(CapParent, UnpackEdgeHi(Edges[Index]));
+				CapParent[RootA] = RootB;
+			}
+		}
+
+		std::unordered_map<int32, int32> CapOfRoot;
+		for (const auto& Entry : CapParent)
+		{
+			CapOfRoot.emplace(FindCapRoot(CapParent, Entry.first), NumLocal + static_cast<int32>(CapOfRoot.size()));
+		}
+
+		const int32 NumNodes = NumLocal + static_cast<int32>(CapOfRoot.size());
+		std::vector<std::vector<FDualArc>> FaceAdj(NumNodes);
+		for (int32 Index = 0; Index < EdgeCount; ++Index)
+		{
+			if (EdgeFaceStart[Index + 1] - EdgeFaceStart[Index] == 2)
+			{
+				const int32 FaceA = EdgeFaces[EdgeFaceStart[Index]];
+				const int32 FaceB = EdgeFaces[EdgeFaceStart[Index] + 1];
+				FaceAdj[FaceA].push_back({FaceB, Edges[Index]});
+				FaceAdj[FaceB].push_back({FaceA, Edges[Index]});
+			}
+			else if (EdgeFaceStart[Index + 1] - EdgeFaceStart[Index] == 1)
+			{
+				const int32 Face = EdgeFaces[EdgeFaceStart[Index]];
+				const int32 Cap = CapOfRoot[FindCapRoot(CapParent, UnpackEdgeLo(Edges[Index]))];
+				FaceAdj[Face].push_back({Cap, Edges[Index]});
+				FaceAdj[Cap].push_back({Face, Edges[Index]});
+			}
+		}
+
+		std::vector<int32> FaceDepth(NumNodes, -1);
 		FaceDepth[0] = 0;
 
 		std::vector<int32> FaceQueue{0};
 		size_t FaceHead = 0;
 
 		// Build the co-tree
-		std::unordered_set<uint64> Cotree;
+		std::vector<char> bCotree(EdgeCount, 0);
 		while (FaceHead < FaceQueue.size())
 		{
 			const int32 Face = FaceQueue[FaceHead++];
@@ -75,17 +169,18 @@ namespace JOULE
 				{
 					FaceDepth[Arc.Face] = FaceDepth[Face] + 1;
 
-					Cotree.insert(Arc.Edge);
+					bCotree[EdgeIndex(Arc.Edge)] = 1;
 					FaceQueue.push_back(Arc.Face);
 				}
 			}
 		}
 
-		std::unordered_set<uint64> Primal;
+		std::vector<char> bPrimal(EdgeCount, 0);
 
 		// Root vertex
 		const int32 Start = FaceVert(Mesh, Faces, 0, 0);
-		VParent[Start] = -1;
+		VParent.assign(Mesh.NumVerts(), -1);
+		VDepth.assign(Mesh.NumVerts(), -1);
 		VDepth[Start] = 0;
 
 		std::vector<int32> VertQueue{Start};
@@ -96,24 +191,20 @@ namespace JOULE
 		{
 			const int32 Vert = VertQueue[VertHead++];
 
-			const auto AdjIt = VertAdj.find(Vert);
-			if (AdjIt == VertAdj.end())
-			{
-				continue;
-			}
-
 			// Traverse to all adj vertices
-			for (int32 Neighbor : AdjIt->second)
+			for (int32 Slot = AdjStart[Vert]; Slot < AdjStart[Vert + 1]; ++Slot)
 			{
+				const int32 Neighbor = Adj[Slot];
+
 				// Already visited?
-				if (VDepth.find(Neighbor) != VDepth.end())
+				if (VDepth[Neighbor] >= 0)
 				{
 					continue;
 				}
 
 				// No co-tree traversal
-				const uint64 E = PackUndirectedEdge(Vert, Neighbor);
-				if (Cotree.find(E) != Cotree.end())
+				const int32 Index = EdgeIndex(PackUndirectedEdge(Vert, Neighbor));
+				if (bCotree[Index])
 				{
 					continue;
 				}
@@ -122,30 +213,29 @@ namespace JOULE
 				VDepth[Neighbor] = VDepth[Vert] + 1;
 				VParent[Neighbor] = Vert;
 
-				Primal.insert(E);
+				bPrimal[Index] = 1;
 				VertQueue.push_back(Neighbor);
 			}
 		}
 
 		// Finally, discover the generators
-		for (uint64 E : AllEdges)
+		for (int32 Index = 0; Index < EdgeCount; ++Index)
 		{
 			// Must not be tracked in either
-			if (Primal.find(E) != Primal.end() || Cotree.find(E) != Cotree.end())
+			if (bPrimal[Index] || bCotree[Index])
 			{
 				continue;
 			}
 
-			// If not 2-manifold, ignore (no boundary!)
-			const auto FaceIt = EdgeToFace.find(E);
-			if (FaceIt == EdgeToFace.end() || FaceIt->second.size() != 2)
+			// Non-manifold edges carry no cycle; a boundary edge may close a handle loop when the tree skips several of its loop's edges
+			if (EdgeFaceStart[Index + 1] - EdgeFaceStart[Index] > 2)
 			{
 				continue;
 			}
 
 			// Must be reachable
-			if (VDepth.find(UnpackEdgeLo(E)) == VDepth.end() ||
-				VDepth.find(UnpackEdgeHi(E)) == VDepth.end())
+			const uint64 E = Edges[Index];
+			if (VDepth[UnpackEdgeLo(E)] < 0 || VDepth[UnpackEdgeHi(E)] < 0)
 			{
 				continue;
 			}
@@ -200,15 +290,82 @@ namespace JOULE
 		const int32 Size = static_cast<int32>(Cycle.size());
 
 		// To edge collection
-		std::unordered_set<uint64> CycleEdges;
+		std::vector<char> bCycleEdge(Edges.size(), 0);
 		for (int32 i = 0; i < Size; ++i)
 		{
-			CycleEdges.insert(PackUndirectedEdge(Cycle[i], Cycle[(i + 1) % Size]));
+			const int32 Index = EdgeIndex(PackUndirectedEdge(Cycle[i], Cycle[(i + 1) % Size]));
+			if (Index >= 0)
+			{
+				bCycleEdge[Index] = 1;
+			}
 		}
 
 		// TODO: Terrible packing
 		// For each face we have a given side, no matter what
 		std::vector<int32> Side(NumLocal, -1);
+
+		// Seed the fan at each cycle vertex: outgoing to incoming cycle edge sweeps the left wedge, the rest is right;
+		// a flood from both sides alone wraps around a small handle and hands the other side's faces over
+		std::unordered_map<uint64, int32> FaceOfDirected;
+		std::unordered_map<int32, std::vector<int32>> FacesAt;
+		std::unordered_set<int32> OnCycle(Cycle.begin(), Cycle.end());
+		for (int32 Face = 0; Face < NumLocal; ++Face)
+		{
+			for (int32 Corner = 0; Corner < 3; ++Corner)
+			{
+				const int32 A = FaceVert(Mesh, Faces, Face, Corner);
+				const int32 B = FaceVert(Mesh, Faces, Face, (Corner + 1) % 3);
+				FaceOfDirected[PackDirectedEdge(A, B)] = Face;
+				if (OnCycle.count(A))
+				{
+					FacesAt[A].push_back(Face);
+				}
+			}
+		}
+
+		std::unordered_set<int32> Left;
+		for (int32 CycleIdx = 0; CycleIdx < Size; ++CycleIdx)
+		{
+			const int32 Prev = Cycle[(CycleIdx + Size - 1) % Size];
+			const int32 Vert = Cycle[CycleIdx];
+			const int32 Next = Cycle[(CycleIdx + 1) % Size];
+			const std::vector<int32>& Fan = FacesAt[Vert];
+
+			Left.clear();
+			auto Found = FaceOfDirected.find(PackDirectedEdge(Vert, Next));
+			for (size_t Step = 0; Found != FaceOfDirected.end() && Step <= Fan.size(); ++Step)
+			{
+				const int32 Face = Found->second;
+				if (!Left.insert(Face).second)
+				{
+					break;
+				}
+
+				int32 Across = -1;
+				for (int32 Corner = 0; Corner < 3; ++Corner)
+				{
+					if (FaceVert(Mesh, Faces, Face, Corner) == Vert)
+					{
+						Across = FaceVert(Mesh, Faces, Face, (Corner + 2) % 3);
+					}
+				}
+
+				if (Across < 0 || Across == Prev)
+				{
+					break;
+				}
+
+				Found = FaceOfDirected.find(PackDirectedEdge(Vert, Across));
+			}
+
+			for (const int32 Face : Fan)
+			{
+				if (Side[Face] == -1)
+				{
+					Side[Face] = Left.count(Face) ? 0 : 1;
+				}
+			}
+		}
 
 		// Walk the cycle
 		for (int32 CycleIdx = 0; CycleIdx < Size; ++CycleIdx)
@@ -217,18 +374,18 @@ namespace JOULE
 			const int32 CycleB = Cycle[(CycleIdx + 1) % Size];
 
 			// Get face adj
-			const uint64 E = PackUndirectedEdge(CycleA, CycleB);
-			const auto FaceIt = EdgeToFace.find(E);
+			const int32 Index = EdgeIndex(PackUndirectedEdge(CycleA, CycleB));
 
 			// Ignore non-2-manifold
-			if (FaceIt == EdgeToFace.end() || FaceIt->second.size() != 2)
+			if (Index < 0 || EdgeFaceStart[Index + 1] - EdgeFaceStart[Index] != 2)
 			{
 				continue;
 			}
 
 			// Allocate sides
-			for (int32 Face : FaceIt->second)
+			for (int32 Slot = EdgeFaceStart[Index]; Slot < EdgeFaceStart[Index + 1]; ++Slot)
 			{
+				const int32 Face = EdgeFaces[Slot];
 				if (Side[Face] != -1)
 				{
 					continue;
@@ -266,18 +423,17 @@ namespace JOULE
 		std::vector<std::vector<int32>> FaceAdj(NumLocal);
 
 		// Build non-cycle face adj
-		for (const auto& [Edge, IncidentFaces] : EdgeToFace)
+		for (int32 Index = 0; Index < static_cast<int32>(Edges.size()); ++Index)
 		{
-			if (CycleEdges.find(Edge) != CycleEdges.end())
+			if (bCycleEdge[Index] || EdgeFaceStart[Index + 1] - EdgeFaceStart[Index] != 2)
 			{
 				continue;
 			}
 
-			if (IncidentFaces.size() == 2)
-			{
-				FaceAdj[IncidentFaces[0]].push_back(IncidentFaces[1]);
-				FaceAdj[IncidentFaces[1]].push_back(IncidentFaces[0]);
-			}
+			const int32 FaceA = EdgeFaces[EdgeFaceStart[Index]];
+			const int32 FaceB = EdgeFaces[EdgeFaceStart[Index] + 1];
+			FaceAdj[FaceA].push_back(FaceB);
+			FaceAdj[FaceB].push_back(FaceA);
 		}
 
 		// Build cycle edge queue
@@ -407,16 +563,33 @@ namespace JOULE
 
 		FirstDupId++;
 
-		for (uint64 HomologyEdge : Basis.Homology)
+		const int32 CycleCount = static_cast<int32>(Basis.Homology.size());
+		std::vector<std::vector<int32>> Cycles(CycleCount);
+		for (int32 i = 0; i < CycleCount; ++i)
 		{
-			std::vector<int32> Cycle = Basis.ExtractTreeCycle(HomologyEdge);
+			Cycles[i] = Basis.ExtractTreeCycle(Basis.Homology[i]);
+		}
 
-			const std::vector<int32> Sides = Basis.ClassifyCycleSides(Mesh, nullptr, NumFaces, Cycle);
-
-			// Will this actually reduce genus?
-			if (GenusWithStencil(Mesh, nullptr, NumFaces, Cycle, Sides, FirstDupId) < Genus)
+		// Will this actually reduce genus? Each cycle is tested on its own; with one boundary loop every generator does
+		std::vector<char> bReduces(CycleCount, 0);
+		const bool bSingleLoop = BoundaryLoopCount(Mesh) == 1;
+		ParallelFor(CycleCount, [&](int32 i)
+		{
+			if (bSingleLoop)
 			{
-				Out.push_back({std::move(Cycle)});
+				bReduces[i] = 1;
+				return;
+			}
+
+			const std::vector<int32> Sides = Basis.ClassifyCycleSides(Mesh, nullptr, NumFaces, Cycles[i]);
+			bReduces[i] = GenusWithStencil(Mesh, nullptr, NumFaces, Cycles[i], Sides, FirstDupId) < Genus ? 1 : 0;
+		});
+
+		for (int32 i = 0; i < CycleCount; ++i)
+		{
+			if (bReduces[i])
+			{
+				Out.push_back({std::move(Cycles[i])});
 			}
 		}
 

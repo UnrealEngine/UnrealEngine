@@ -21,6 +21,25 @@ namespace JOULE
 		uint64 Edge;
 	};
 
+	struct FEdgeFaceSlot
+	{
+		friend bool operator<(const FEdgeFaceSlot& X, const FEdgeFaceSlot& Y)
+		{
+			return X.Edge != Y.Edge ? X.Edge < Y.Edge : X.Face < Y.Face;
+		}
+
+		friend bool operator==(const FEdgeFaceSlot& X, const FEdgeFaceSlot& Y)
+		{
+			return X.Edge == Y.Edge && X.Face == Y.Face;
+		}
+
+		/** Packed undirected edge */
+		uint64 Edge = 0;
+
+		/** Local face on the edge */
+		int32 Face = -1;
+	};
+
 	struct FHomologyBasis
 	{
 		/** Build all immediate adjacency */
@@ -38,20 +57,29 @@ namespace JOULE
 		    const std::vector<int32>& Cycle
 		) const;
 
-		/** Every undirected edge seen while building adjacency */
-		std::unordered_set<uint64> AllEdges;
+		/** Index into Edges, -1 when absent */
+		int32 EdgeIndex(uint64 Edge) const;
+
+		/** Sorted packed undirected edges */
+		std::vector<uint64> Edges;
+
+		/** First incident face per edge */
+		std::vector<int32> EdgeFaceStart;
+
+		/** Local faces incident on each edge, back to back */
+		std::vector<int32> EdgeFaces;
+
+		/** First neighbour per vertex */
+		std::vector<int32> AdjStart;
+
+		/** Sorted neighbours of each vertex, back to back */
+		std::vector<int32> Adj;
 
 		/** Primal-tree parent of each vertex */
-		std::unordered_map<int32, int32> VParent;
+		std::vector<int32> VParent;
 
 		/** Primal-tree depth of each vertex */
-		std::unordered_map<int32, int32> VDepth;
-
-		/** Association from an undirected edge to the local faces incident on it */
-		std::unordered_map<uint64, std::vector<int32>>       EdgeToFace;
-
-		/** Association from a vertex to its adjacent vertices */
-		std::unordered_map<int32, std::unordered_set<int32>> VertAdj;
+		std::vector<int32> VDepth;
 
 		/** Generators, edges which don't exist in any tree */
 		std::vector<uint64> Homology;

@@ -41,11 +41,24 @@ namespace JOULE
 		// Shortest incident edge per vertex
 		VecX MinEdge = VecX::Constant(VertCount, std::numeric_limits<double>::infinity());
 
+		// Only the lips are moved, so only they need their neighbourhood
+		std::vector<char> bLip(VertCount, 0);
+		for (const auto& [Orig, Copy] : CopyOf)
+		{
+			bLip[Orig] = 1;
+			bLip[Copy] = 1;
+		}
+
 		for (int32 Tri = 0; Tri < Mesh.NumFaces(); ++Tri)
 		{
 			for (int32 Corner = 0; Corner < 3; ++Corner)
 			{
 				const int32 VertA = Mesh.F(Tri, Corner);
+				if (!bLip[VertA])
+				{
+					continue;
+				}
+
 				const int32 VertB = Mesh.F(Tri, (Corner + 1) % 3);
 				const int32 VertC = Mesh.F(Tri, (Corner + 2) % 3);
 				NeighborSum.row(VertA) += Mesh.V.row(VertB) + Mesh.V.row(VertC);
@@ -515,12 +528,23 @@ namespace JOULE
 
 		const std::map<int32, std::set<int32>> Keep = KeepSide(Mesh, Cut);
 
+		// Faces around the cut's vertices, the only ones asked for
+		std::vector<char> bOnCut(Mesh.NumVerts(), 0);
+		for (const FUEdge& Edge : Cut)
+		{
+			bOnCut[Edge.U] = 1;
+			bOnCut[Edge.V] = 1;
+		}
+
 		std::map<int32, std::vector<int32>> VertTris;
 		for (int32 Tri = 0; Tri < Faces.rows(); ++Tri)
 		{
 			for (int32 k = 0; k < 3; ++k)
 			{
-				VertTris[Faces(Tri, k)].push_back(Tri);
+				if (bOnCut[Faces(Tri, k)])
+				{
+					VertTris[Faces(Tri, k)].push_back(Tri);
+				}
 			}
 		}
 

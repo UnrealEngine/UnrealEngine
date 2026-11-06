@@ -21,7 +21,11 @@
 #include "JOULECore/Internal/JOULE/Reduce/Reduce.h"
 #include "JOULECore/Internal/JOULE/Solve/Hoist.h"
 #include "JOULECore/Internal/JOULE/Solve/ScopeIds.h"
+#include "JOULECore/Internal/JOULE/Topology/Dijkstra.h"
+#include "JOULECore/Internal/JOULE/Topology/Membrane.h"
+#include "JOULECore/Internal/JOULE/Topology/Tear.h"
 #include "JOULECore/Internal/JOULE/Topology/Tutte.h"
+#include "JOULECore/Internal/JOULE/Topology/TutteConditioning.h"
 #include "JOULECore/Internal/JOULE/Viz/VizEvents.h"
 #include "JOULE/Core/JouleConfig.h"
 #include "JOULE/Optimizer.h"
@@ -33,13 +37,20 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstddef>
+#include <limits>
 #include <numeric>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
 static constexpr int32 GMainScopeId = 0;
+static constexpr double GTutteCollapsedRel = 1e-12;
+static constexpr int32 GTutteReliefSlits = 64;
+static constexpr double GTutteRestAreaFloor = 1e-300;
 
 static void EmitFlatAtlas(JOULE::FVizSink* Rec, const JOULE::MatX& V, const JOULE::MatX& Rest, const JOULE::MatXi& F, const JOULE::VecXi& Chart)
 {
@@ -153,6 +164,104 @@ void JOULE::RepairAndReduce(const FBuildContext& Ctx, FMesh& Mesh)
 	ValidatePinches(Mesh, "pipeline: after reduce");
 }
 
+/** Faces Tutte squeezed flat below double precision, and the one squeezed most against its rest area */
+static int32 CollapsedTutteFaces(const JOULE::FMesh& Mesh, int32& OutWorst)
+{
+	const int32 NumFaces = Mesh.NumFaces();
+	std::vector<double> UvArea(NumFaces);
+	double UvSum = 0.0;
+	for (int32 Tri = 0; Tri < NumFaces; ++Tri)
+	{
+		const JOULE::Vec2 A = Mesh.V.row(Mesh.F(Tri, 0)).transpose();
+		const JOULE::Vec2 E1 = JOULE::Vec2(Mesh.V.row(Mesh.F(Tri, 1)).transpose()) - A;
+		const JOULE::Vec2 E2 = JOULE::Vec2(Mesh.V.row(Mesh.F(Tri, 2)).transpose()) - A;
+		UvArea[Tri] = 0.5 * (E1.x() * E2.y() - E1.y() * E2.x());
+		UvSum += std::abs(UvArea[Tri]);
+	}
+
+	const double Floor = GTutteCollapsedRel * UvSum / std::max(1, NumFaces);
+	int32 Collapsed = 0;
+	double WorstRatio = std::numeric_limits<double>::max();
+	OutWorst = INDEX_NONE;
+	for (int32 Tri = 0; Tri < NumFaces; ++Tri)
+	{
+		if (!(UvArea[Tri] > Floor))
+		{
+			++Collapsed;
+		}
+
+		const double Ratio = UvArea[Tri] / std::max(Mesh.TriArea(Tri), GTutteRestAreaFloor);
+		if (Ratio < WorstRatio)
+		{
+			WorstRatio = Ratio;
+			OutWorst = Tri;
+		}
+	}
+
+	return Collapsed;
+}
+
+/** Slit from the boundary to the face so its protrusion unrolls; kept only while the chart stays planar */
+static bool ReliefSlit(const JOULE::FBuildContext& Ctx, JOULE::FChart& Chart, int32 Face)
+{
+	const JOULE::FMesh& Mesh = Chart.Mesh;
+	std::set<int32> Boundary;
+	for (int32 Vert = 0; Vert < Mesh.NumVerts(); ++Vert)
+	{
+		if (Mesh.BoundaryVert[Vert])
+		{
+			Boundary.insert(Vert);
+		}
+	}
+
+	int32 Tip = INDEX_NONE;
+	for (int32 Corner = 0; Corner < 3 && Tip == INDEX_NONE; ++Corner)
+	{
+		Tip = Mesh.BoundaryVert[Mesh.F(Face, Corner)] ? INDEX_NONE : Mesh.F(Face, Corner);
+	}
+
+	if (Tip == INDEX_NONE || Boundary.empty())
+	{
+		return false;
+	}
+
+	const std::vector<int32> Path = JOULE::DijkstraPath(Mesh, {Tip}, Boundary, {});
+	if (Path.size() < 2)
+	{
+		return false;
+	}
+
+	std::set<JOULE::FUEdge> Arc;
+	for (size_t i = 0; i + 1 < Path.size(); ++i)
+	{
+		Arc.insert(JOULE::MakeUEdge(Path[i], Path[i + 1]));
+	}
+
+	const JOULE::FVoxelGrid Frame = JOULE::GridFrameOf(Ctx, Chart);
+	JOULE::FChart Trial = Chart.Copy();
+	JOULE::GenusTearAlongArc(Trial, Arc, JOULE::SampleVoxels(Trial.Mesh, Frame.PMin, Frame.Scale, Frame.Res));
+	if (!JOULE::IsPlanarChart(Trial.Mesh) || JOULE::BoundaryLoops(Trial.Mesh).size() > JOULE::BoundaryLoops(Mesh).size())
+	{
+		return false;
+	}
+
+	std::vector<std::array<JOULE::Vec3, 2>> Segments;
+	for (const JOULE::FUEdge& Edge : Arc)
+	{
+		Segments.push_back({Mesh.VRest.row(Edge.U).transpose(), Mesh.VRest.row(Edge.V).transpose()});
+	}
+
+	Chart.Replace(std::move(Trial));
+	for (const std::array<JOULE::Vec3, 2>& Segment : Segments)
+	{
+		Chart.Topology.AddOffGridSegment(Segment);
+	}
+
+	Chart.Field.Invalidate(JOULE::EFieldInvalidate::CutsWithRefine);
+
+	return true;
+}
+
 // The single-chart solve: Tutte init, conditioning, cut loop + hoist, and the sever recursion over the pieces
 static JOULE::FChartOutcome RunChart(const JOULE::FBuildContext& Ctx, JOULE::FSolvedChartSet&& Set, const JOULE::FCutPipelineParams& Params,
                                      int32 SeverDepth, JOULE::FVizSink* Rec, const JOULE::FSolveScope& Scope)
@@ -169,6 +278,29 @@ static JOULE::FChartOutcome RunChart(const JOULE::FBuildContext& Ctx, JOULE::FSo
 	if (Init == JOULE::EInitTutte::Ok && JOULE::ConformTutteConditioning(Chart) > 0)
 	{
 		Init = JOULE::InitTutte(Chart.Mesh);
+	}
+
+	// Squeezed past double precision the solve cannot start: relief slits until Tutte holds every face
+	int32 Worst = INDEX_NONE;
+	int32 Slits = 0;
+	while (Init == JOULE::EInitTutte::Ok && Slits < GTutteReliefSlits && CollapsedTutteFaces(Chart.Mesh, Worst) > 0 && ReliefSlit(Ctx, Chart, Worst))
+	{
+		++Slits;
+		Init = JOULE::InitTutte(Chart.Mesh);
+	}
+
+	if (Slits > 0)
+	{
+		JOULE_LOG(Display, Init, "Relief slits: %d", Slits);
+	}
+
+	// Solve entry: re-grade badly shaped faces before the first relax; the ops keep the Tutte embedding valid
+	if (Init == JOULE::EInitTutte::Ok)
+	{
+		const JOULE::FSolveEntryFrame Frame = JOULE::SolveEntryFrameOf(Ctx, Chart);
+		const JOULE::FSolveEntryStats Stats = JOULE::ConditionSolveEntry(Chart, Frame);
+		JOULE_LOG(Display, Init, "Solve-entry conditioning: %d flips, %d collapses over %d bad face(s), worst q %.3g",
+		          Stats.Flips, Stats.Collapses, Stats.BadBefore, Stats.MinQBefore);
 	}
 
 	switch (Init)
@@ -500,7 +632,8 @@ JOULE::FChartOutcome JOULE::RunCutPipeline(const FBuildContext& Ctx, FChart&& Ch
 		return Out;
 	}
 
-	if (SurfaceVerdict(Set.Main.Mesh).IsDiskWeak())
+	// Planar already: genus zero over a manifold boundary, holes allowed
+	if (IsPlanarChart(Set.Main.Mesh))
 	{
 		return RunChart(Ctx, std::move(Set), Params, 0, Rec, MainScope);
 	}

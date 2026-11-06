@@ -16,6 +16,33 @@
 
 namespace JOULE
 {
+	static bool CopiesDiffer(const FSeamEdgeCopy& A, const FSeamEdgeCopy& B)
+	{
+		return (A.UvA - B.UvA).norm() > GSeamUvDifferTol || (A.UvB - B.UvB).norm() > GSeamUvDifferTol;
+	}
+
+	/** Two copies with different uvs on one fine piece, where the fine mesh must be torn */
+	static bool CopiesTearOnePiece(const std::vector<FSeamEdgeCopy>& List, const std::vector<int32>* FinePieceOfVert, int32& OutPiece)
+	{
+		OutPiece = -1;
+		for (int32 i = 0; i < static_cast<int32>(List.size()); ++i)
+		{
+			for (int32 j = i + 1; j < static_cast<int32>(List.size()); ++j)
+			{
+				const int32 PieceI = FinePieceOfVert != nullptr ? (*FinePieceOfVert)[List[i].VertA] : -1;
+				const int32 PieceJ = FinePieceOfVert != nullptr ? (*FinePieceOfVert)[List[j].VertA] : -1;
+				const bool bOnePiece = PieceI < 0 || PieceJ < 0 || PieceI == PieceJ;
+				if (bOnePiece && CopiesDiffer(List[i], List[j]))
+				{
+					OutPiece = PieceI >= 0 ? PieceI : PieceJ;
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
 	int32 FCoarseSeamGraph::AddExtension(int32 TipPos, const Vec3& BoundaryPoint)
 	{
 		if (!IsOpenTip(TipPos))
@@ -37,6 +64,7 @@ namespace JOULE
 		Extension.PosB = NewPos;
 		Extension.FaceLeft = bIntoTip ? Incident.FaceLeft : Incident.FaceRight;
 		Extension.FaceRight = bIntoTip ? Incident.FaceRight : Incident.FaceLeft;
+		Extension.FinePiece = Incident.FinePiece;
 
 		const int32 Seg = static_cast<int32>(Segments.size());
 		Segments.push_back(Extension);
@@ -61,12 +89,27 @@ namespace JOULE
 		return -1;
 	}
 
-	void FCoarseSeamGraph::Build(const MatX& Rest, const MatXi& F, const MatX& Uv, const std::vector<std::array<Vec3, 2>>* SourceBoundary)
+	void FCoarseSeamGraph::Build(
+		const MatX& Rest,
+		const MatXi& F,
+		const MatX& Uv,
+		const std::vector<std::array<Vec3, 2>>* SourceBoundary,
+		const std::vector<int32>* FinePieceOfVert)
 	{
 		const int32 NumVerts = static_cast<int32>(Rest.rows());
 		const int32 NumFaces = static_cast<int32>(F.rows());
 
 		PositionOf.assign(NumVerts, -1);
+		FinePieceOfFace.clear();
+		if (FinePieceOfVert != nullptr)
+		{
+			FinePieceOfFace.resize(NumFaces);
+			for (int32 Face = 0; Face < NumFaces; ++Face)
+			{
+				FinePieceOfFace[Face] = (*FinePieceOfVert)[F(Face, 0)];
+			}
+		}
+
 		Positions.clear();
 		VertsAt.clear();
 
@@ -243,28 +286,19 @@ namespace JOULE
 			}
 		}
 
-		const auto UvDiffers = [](const std::vector<FSeamEdgeCopy>& List)
-		{
-			for (int32 i = 0; i < static_cast<int32>(List.size()); ++i)
-			{
-				for (int32 j = i + 1; j < static_cast<int32>(List.size()); ++j)
-				{
-					if ((List[i].UvA - List[j].UvA).norm() > GSeamUvDifferTol
-						|| (List[i].UvB - List[j].UvB).norm() > GSeamUvDifferTol)
-					{
-						return true;
-					}
-				}
-			}
-			return false;
-		};
-
 		Segments.clear();
 		SegmentOfPositions.clear();
 		for (const std::pair<const FUEdge, std::vector<FSeamEdgeCopy>>& Entry : Copies)
 		{
 			const std::vector<FSeamEdgeCopy>& List = Entry.second;
-			if (List.size() < 2 || !UvDiffers(List))
+			int32 Piece = -1;
+			if (List.size() < 2 || !CopiesTearOnePiece(List, nullptr, Piece))
+			{
+				continue;
+			}
+
+			// Coincident pieces the fine mesh already keeps apart
+			if (!CopiesTearOnePiece(List, FinePieceOfVert, Piece))
 			{
 				continue;
 			}
@@ -272,6 +306,7 @@ namespace JOULE
 			FSeamSegment Segment;
 			Segment.PosA = Entry.first.U;
 			Segment.PosB = Entry.first.V;
+			Segment.FinePiece = Piece;
 			SegmentOfPositions.emplace(Entry.first, static_cast<int32>(Segments.size()));
 			Segments.push_back(Segment);
 		}
@@ -338,6 +373,14 @@ namespace JOULE
 				}
 
 				FSeamSegment& Segment = Segments[Found->second];
+
+				// A coincident face of another piece is no side of this tear
+				if (FinePieceOfVert != nullptr && Segment.FinePiece >= 0 && (*FinePieceOfVert)[F(Face, Corner)] >= 0
+					&& (*FinePieceOfVert)[F(Face, Corner)] != Segment.FinePiece)
+				{
+					continue;
+				}
+
 				if (PosA == Segment.PosA)
 				{
 					Segment.FaceLeft = Face;
@@ -507,6 +550,14 @@ namespace JOULE
 					continue;
 				}
 
+				// Lips of separate pieces only touch, the fine mesh has nothing to tear
+				if (!FacesShareAPiece(Segment.FaceLeft, Segment.FaceRight))
+				{
+					continue;
+				}
+
+				Segment.FinePiece = PieceOfFace(Segment.FaceLeft);
+
 				SegmentOfPositions.emplace(Key, static_cast<int32>(Segments.size()));
 				Segments.push_back(Segment);
 				++NumTJunctionSegments;
@@ -669,6 +720,12 @@ namespace JOULE
 
 			const FChain& C0 = Entry.second[0];
 			const FChain& C1 = Entry.second[1];
+
+			if (!FacesShareAPiece(C0.EdgeFaces[0], C1.EdgeFaces[0]))
+			{
+				continue;
+			}
+
 			const double Tol = GSeamChainPairRelTol * std::min(C0.Length, C1.Length);
 			bool bClose = true;
 			for (int32 Pos : C0.Path)
@@ -725,6 +782,7 @@ namespace JOULE
 				FSeamSegment Sub;
 				Sub.PosA = SubKey.U;
 				Sub.PosB = SubKey.V;
+				Sub.FinePiece = PieceOfFace(Fine.EdgeFaces[i]);
 				((Fine.bLeftOfTraversal[i] != 0) == bAlongAB ? Sub.FaceLeft : Sub.FaceRight) = Fine.EdgeFaces[i];
 				((Other.bLeftOfTraversal[Nearest] != 0) == bAlongAB ? Sub.FaceLeft : Sub.FaceRight) = Other.EdgeFaces[Nearest];
 				bAllSided = bAllSided && Sub.FaceLeft >= 0 && Sub.FaceRight >= 0;

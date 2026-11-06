@@ -49,6 +49,9 @@ namespace JOULE
 
 	int32 BoundaryLoopCount(const FMesh& Mesh);
 
+	/** Boundary vertex -> loop label, loops numbered by lowest vertex; returns the loop count */
+	int32 BoundaryLoopLabels(const FMesh& Mesh, std::map<int32, int32>& OutLabel);
+
 	double RestBoundaryLen(const FMesh& Mesh);
 
 	int32 NumComponents(const FMesh& Mesh);
@@ -58,6 +61,9 @@ namespace JOULE
 
 	/** Every vertex has at most one outgoing boundary half-edge */
 	bool IsManifoldBoundary(const FMesh& Mesh);
+
+	/** One component with a manifold boundary of at least one loop and genus zero */
+	bool IsPlanarChart(const FMesh& Mesh);
 
 	/** Rest-space endpoints of every edge with a single incident face */
 	std::vector<std::array<Vec3, 2>> BoundaryEdgePositions(const FMesh& Mesh);
@@ -71,6 +77,26 @@ namespace JOULE
 	FSurfaceCensus BuildSurfaceCensus(const FMesh& Mesh);
 
 	FSurfaceCensus BuildSurfaceCensus(const FMesh& Mesh, const std::vector<int32>* Faces, int32 NumLocal);
+
+	struct FUndirectedCounts
+	{
+		/** Vertices referenced by a face */
+		int32 UsedVerts = 0;
+
+		/** Distinct undirected edges */
+		int32 Edges = 0;
+
+		/** Boundary loops */
+		int32 Loops = 0;
+
+		/** Connected components over every vertex */
+		int32 Components = 0;
+
+		/** No edge has more than two faces */
+		bool bManifold = true;
+	};
+
+	FUndirectedCounts CountUndirected(const FMesh& Mesh);
 
 	/** Genus from the counts of a single connected surface */
 	inline int32 GenusOf(int32 NumVerts, int32 NumEdges, int32 NumFaces, int32 BoundaryLoops)

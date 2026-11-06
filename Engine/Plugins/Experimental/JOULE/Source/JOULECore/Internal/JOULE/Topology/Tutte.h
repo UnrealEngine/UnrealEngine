@@ -6,7 +6,6 @@
 
 namespace JOULE
 {
-	struct FChart;
 	struct FMesh;
 
 	enum class EInitTutte : uint8
@@ -21,10 +20,4 @@ namespace JOULE
 	 * Writes V and pins the first boundary vertex on success.
 	 */
 	EInitTutte InitTutte(FMesh& Mesh);
-
-	/**
-	 * Collapse ill-conditioned triangles so the Tutte system stays solvable; invalidates the chart's field state
-	 * when it changes the mesh. Returns the collapses.
-	 */
-	int32 ConformTutteConditioning(FChart& Chart);
 }

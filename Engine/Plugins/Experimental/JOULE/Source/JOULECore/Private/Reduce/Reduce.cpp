@@ -255,7 +255,9 @@ static void WeldVertices(JOULE::FWorkMesh& Mesh, int32& OutMerged, int32& OutDro
 	// Rebuild faces through the merge map, dropping index-degenerate then duplicate faces
 	const int32 NumInFaces = Mesh.NumFaceSlots();
 	std::vector<std::array<int32, 3>> Kept;
+	std::vector<int32> KeptFace;
 	Kept.reserve(NumInFaces);
+	KeptFace.reserve(NumInFaces);
 
 	for (int32 Face = 0; Face < NumInFaces; Face++)
 	{
@@ -269,6 +271,7 @@ static void WeldVertices(JOULE::FWorkMesh& Mesh, int32& OutMerged, int32& OutDro
 		}
 
 		Kept.push_back({A, B, C});
+		KeptFace.push_back(Face);
 	}
 
 	std::vector<int32> Order(Kept.size());
@@ -302,8 +305,11 @@ static void WeldVertices(JOULE::FWorkMesh& Mesh, int32& OutMerged, int32& OutDro
 	// Compact to the vertices that survive in at least one kept face
 	std::vector<JOULE::Vec3> NewPos;
 	std::vector<int32> NewTri;
+	std::vector<int32> NewFaceSource;
+	std::vector<int32> NewTriSource;
 	std::vector<int32> Remap(NumIn, -1);
 	NewTri.reserve(Kept.size() * 3);
+	const bool bSourced = !Mesh.FaceSource.empty();
 
 	for (size_t i = 0; i < Kept.size(); i++)
 	{
@@ -322,11 +328,22 @@ static void WeldVertices(JOULE::FWorkMesh& Mesh, int32& OutMerged, int32& OutDro
 			}
 
 			NewTri.push_back(Remap[Vert]);
+			if (bSourced)
+			{
+				NewTriSource.push_back(Mesh.TriSource[3 * KeptFace[i] + k]);
+			}
+		}
+
+		if (bSourced)
+		{
+			NewFaceSource.push_back(Mesh.FaceSource[KeptFace[i]]);
 		}
 	}
 
 	Mesh.Pos.swap(NewPos);
 	Mesh.Tri.swap(NewTri);
+	Mesh.FaceSource.swap(NewFaceSource);
+	Mesh.TriSource.swap(NewTriSource);
 	Mesh.FDead.assign(Mesh.Tri.size() / 3, 0);
 	Mesh.InvalidateEdgePartners();
 }
@@ -532,6 +549,11 @@ static void OrientFaces(JOULE::FWorkMesh& Mesh, int32& OutFlipped)
 		}
 
 		std::swap(Mesh.Tri[3 * Face + 1], Mesh.Tri[3 * Face + 2]);
+		if (!Mesh.TriSource.empty())
+		{
+			std::swap(Mesh.TriSource[3 * Face + 1], Mesh.TriSource[3 * Face + 2]);
+		}
+
 		Mesh.SwapPartnersForFlip(Face);
 		OutFlipped++;
 	}
@@ -593,7 +615,10 @@ static int32 CloseHairlineCracks(JOULE::FWorkMesh& Mesh, double Tol)
 	}
 
 	std::vector<int32> NewTri;
+	std::vector<int32> NewFaceSource;
+	std::vector<int32> NewTriSource;
 	NewTri.reserve(Mesh.Tri.size());
+	const bool bSourced = !Mesh.FaceSource.empty();
 	for (int32 Face = 0; Face < NumFaces; Face++)
 	{
 		const int32 A = Find(Mesh.Corner(Face, 0));
@@ -607,13 +632,172 @@ static int32 CloseHairlineCracks(JOULE::FWorkMesh& Mesh, double Tol)
 		NewTri.push_back(A);
 		NewTri.push_back(B);
 		NewTri.push_back(C);
+		if (bSourced)
+		{
+			NewFaceSource.push_back(Mesh.FaceSource[Face]);
+			NewTriSource.insert(NewTriSource.end(), Mesh.TriSource.begin() + 3 * Face, Mesh.TriSource.begin() + 3 * Face + 3);
+		}
 	}
 
 	Mesh.Tri.swap(NewTri);
+	Mesh.FaceSource.swap(NewFaceSource);
+	Mesh.TriSource.swap(NewTriSource);
 	Mesh.FDead.assign(Mesh.Tri.size() / 3, 0);
 	Mesh.InvalidateEdgePartners();
 
 	return NumMerged;
+}
+
+/** Faces folded onto all three corners of another keep one, unless it is a flap off an edge two others close */
+static int32 DropFoldedTwins(JOULE::FWorkMesh& Mesh)
+{
+	const int32 NumFaces = Mesh.NumFaceSlots();
+	std::vector<std::array<int32, 3>> SortedTri(NumFaces);
+	std::vector<int32> Order(NumFaces);
+	for (int32 Face = 0; Face < NumFaces; Face++)
+	{
+		SortedTri[Face] = {Mesh.Corner(Face, 0), Mesh.Corner(Face, 1), Mesh.Corner(Face, 2)};
+		std::sort(SortedTri[Face].begin(), SortedTri[Face].end());
+		Order[Face] = Face;
+	}
+
+	std::sort(Order.begin(), Order.end(), [&SortedTri](int32 Lhs, int32 Rhs)
+	{
+		return SortedTri[Lhs] < SortedTri[Rhs] || (SortedTri[Lhs] == SortedTri[Rhs] && Lhs < Rhs);
+	});
+
+	// Directed edge -> faces winding it that way
+	std::map<uint64, int32> Directed;
+	for (int32 Face = 0; Face < NumFaces; Face++)
+	{
+		for (int32 k = 0; k < 3; k++)
+		{
+			Directed[JOULE::PackDirectedEdge(Mesh.Corner(Face, k), Mesh.Corner(Face, (k + 1) % 3))]++;
+		}
+	}
+
+	std::vector<uint8> Drop(NumFaces, 0);
+	std::vector<int32> Survivors;
+	int32 NumDropped = 0;
+	for (size_t Run = 0; Run < Order.size();)
+	{
+		size_t End = Run + 1;
+		while (End < Order.size() && SortedTri[Order[End]] == SortedTri[Order[Run]])
+		{
+			End++;
+		}
+
+		if (End - Run > 1)
+		{
+			// The twin wound like its neighbours stays: across each edge they run the other way
+			size_t Keep = Run;
+			int32 KeepAgree = -1;
+			for (size_t i = Run; i < End; i++)
+			{
+				const int32 Face = Order[i];
+				int32 Agree = 0;
+				for (int32 k = 0; k < 3; k++)
+				{
+					const int32 A = Mesh.Corner(Face, k);
+					const int32 B = Mesh.Corner(Face, (k + 1) % 3);
+					const auto Reverse = Directed.find(JOULE::PackDirectedEdge(B, A));
+					const auto Along = Directed.find(JOULE::PackDirectedEdge(A, B));
+					Agree += (Reverse != Directed.end() ? Reverse->second : 0) - (Along != Directed.end() ? Along->second - 1 : 0);
+				}
+
+				if (Agree > KeepAgree)
+				{
+					KeepAgree = Agree;
+					Keep = i;
+				}
+			}
+
+			Survivors.push_back(Order[Keep]);
+			for (size_t i = Run; i < End; i++)
+			{
+				if (i != Keep)
+				{
+					Drop[Order[i]] = 1;
+					NumDropped++;
+				}
+			}
+		}
+
+		Run = End;
+	}
+
+	if (NumDropped == 0)
+	{
+		return 0;
+	}
+
+	// A survivor glued onto an edge two other faces close would split off as a closed pillow
+	std::map<uint64, int32> EdgeFaces;
+	for (int32 Face : Survivors)
+	{
+		for (int32 k = 0; k < 3; k++)
+		{
+			EdgeFaces[JOULE::PackDirectedEdge(SortedTri[Face][k], SortedTri[Face][(k + 1) % 3])] = 0;
+		}
+	}
+
+	for (int32 Face = 0; Face < NumFaces; Face++)
+	{
+		for (int32 k = 0; k < 3 && !Drop[Face]; k++)
+		{
+			const int32 A = Mesh.Corner(Face, k);
+			const int32 B = Mesh.Corner(Face, (k + 1) % 3);
+			const auto Found = EdgeFaces.find(JOULE::PackDirectedEdge(std::min(A, B), std::max(A, B)));
+			if (Found != EdgeFaces.end())
+			{
+				Found->second++;
+			}
+		}
+	}
+
+	for (int32 Face : Survivors)
+	{
+		for (int32 k = 0; k < 3 && !Drop[Face]; k++)
+		{
+			if (EdgeFaces[JOULE::PackDirectedEdge(SortedTri[Face][k], SortedTri[Face][(k + 1) % 3])] > 2)
+			{
+				Drop[Face] = 1;
+				NumDropped++;
+			}
+		}
+	}
+
+	std::vector<int32> NewTri;
+	std::vector<int32> NewFaceSource;
+	std::vector<int32> NewTriSource;
+	NewTri.reserve(Mesh.Tri.size());
+	const bool bSourced = !Mesh.FaceSource.empty();
+	for (int32 Face = 0; Face < NumFaces; Face++)
+	{
+		if (Drop[Face])
+		{
+			continue;
+		}
+
+		for (int32 k = 0; k < 3; k++)
+		{
+			NewTri.push_back(Mesh.Corner(Face, k));
+		}
+
+		if (bSourced)
+		{
+			NewFaceSource.push_back(Mesh.FaceSource[Face]);
+			NewTriSource.insert(NewTriSource.end(), Mesh.TriSource.begin() + 3 * Face, Mesh.TriSource.begin() + 3 * Face + 3);
+		}
+	}
+
+	Mesh.Tri.swap(NewTri);
+	Mesh.FaceSource.swap(NewFaceSource);
+	Mesh.TriSource.swap(NewTriSource);
+	Mesh.FDead.assign(Mesh.Tri.size() / 3, 0);
+	Mesh.InvalidateEdgePartners();
+
+	return NumDropped;
 }
 
 static int32 SplitTJunctions(JOULE::FWorkMesh& Mesh, double Tol, int32& OutNewFaces)
@@ -1451,29 +1635,35 @@ static int32 ConditionSlivers(JOULE::FCollapseEngine& Engine)
 	return NumOps;
 }
 
-/** The feature path: repair and condition the fine mesh, normalise, partition by features and decimate; false when nothing is left */
-static bool RepairAndFeatureReduce(JOULE::FWorkMesh& Work, const JOULE::FReduceOptions& Options, const JOULE::Vec3& Center, double Diag, int32& OutConditioned, int32& OutCollapses)
+void JOULE::RepairInputTopology(FWorkMesh& Work, double Diag, FInputRepairStats& OutStats)
 {
-	// Repair in the order each stage's input is ready: fuse what is coincident (manifold-gated),
-	// separate what the source fused, agree on a winding, close the sub-tolerance cracks, split the
-	// zero-area slits
-	int32 Welded = 0;
-	int32 FacesDropped = 0;
-	int32 WeldRefused = 0;
-	int32 FanSplits = 0;
-	int32 Flipped = 0;
-	WeldVertices(Work, Welded, FacesDropped, WeldRefused);
-	SplitNonManifoldFans(Work, FanSplits);
-	OrientFaces(Work, Flipped);
+	// Each stage runs once its input is ready
+	WeldVertices(Work, OutStats.Welded, OutStats.WeldDropped, OutStats.WeldRefused);
+	SplitNonManifoldFans(Work, OutStats.FanSplits);
+	OrientFaces(Work, OutStats.Flipped);
 
 	for (int32 Pass = 0; Pass < GCrackPasses; Pass++)
 	{
 		const int32 Merged = CloseHairlineCracks(Work, GCrackTolRel * Diag);
+		OutStats.CrackMerged += Merged;
 		if (Merged == 0)
 		{
 			break;
 		}
 	}
+
+	OutStats.TwinsDropped += DropFoldedTwins(Work);
+
+	// A crack merged across a thin neck pinches the piece beyond it off at one vertex; it is a piece of its own
+	SplitNonManifoldFans(Work, OutStats.FanSplits);
+}
+
+/** The feature path: repair and condition the fine mesh, normalise, partition by features and decimate; false when nothing is left */
+static bool RepairAndFeatureReduce(JOULE::FWorkMesh& Work, const JOULE::FReduceOptions& Options, const JOULE::Vec3& Center, double Diag, int32& OutConditioned, int32& OutCollapses)
+{
+	JOULE::FInputRepairStats Repair;
+	JOULE::RepairInputTopology(Work, Diag, Repair);
+	int32 TwinsDropped = Repair.TwinsDropped;
 
 	int32 FillFaces = 0;
 	for (int32 Round = 0; Round < GTJuncRounds; Round++)
@@ -1485,6 +1675,16 @@ static bool RepairAndFeatureReduce(JOULE::FWorkMesh& Work, const JOULE::FReduceO
 		{
 			break;
 		}
+	}
+
+	TwinsDropped += DropFoldedTwins(Work);
+
+	// The crack and fill passes glue pieces oriented on their own; agree on a winding again across the seams
+	int32 Reoriented = 0;
+	OrientFaces(Work, Reoriented);
+	if (TwinsDropped > 0 || Reoriented > 0)
+	{
+		JOULE_LOG(Display, Reduce, "Repair: %d folded twin face(s) dropped, %d face(s) re-oriented across glued seams", TwinsDropped, Reoriented);
 	}
 
 	Work.BuildIncidence();

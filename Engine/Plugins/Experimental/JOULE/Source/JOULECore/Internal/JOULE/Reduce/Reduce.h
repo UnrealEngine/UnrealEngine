@@ -8,6 +8,31 @@
 namespace JOULE
 {
 	struct FMesh;
+	struct FWorkMesh;
+
+	struct FInputRepairStats
+	{
+		/** Coincident vertices fused */
+		int32 Welded = 0;
+
+		/** Coincident fusions refused */
+		int32 WeldRefused = 0;
+
+		/** Faces the weld collapsed or duplicated */
+		int32 WeldDropped = 0;
+
+		/** Vertices split into one copy per fan */
+		int32 FanSplits = 0;
+
+		/** Faces flipped into their component's winding */
+		int32 Flipped = 0;
+
+		/** Vertices merged across hairline cracks */
+		int32 CrackMerged = 0;
+
+		/** Folded twin faces dropped */
+		int32 TwinsDropped = 0;
+	};
 
 	struct FReduceOptions
 	{
@@ -32,6 +57,9 @@ namespace JOULE
 		/** Coarse components with fewer faces are dropped by the cluster reduce */
 		int32 ClusterMinComponentFaces = 20;
 	};
+
+	/** Shared with the transfer so both see the same pieces */
+	void RepairInputTopology(FWorkMesh& Work, double Diag, FInputRepairStats& OutStats);
 
 	void ReduceMesh(FMesh& Mesh, const FReduceOptions& Options);
 }

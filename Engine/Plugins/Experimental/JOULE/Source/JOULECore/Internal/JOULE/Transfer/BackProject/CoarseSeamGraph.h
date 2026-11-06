@@ -45,6 +45,9 @@ namespace JOULE
 
 		/** Face whose winding traverses PosB -> PosA */
 		int32 FaceRight = -1;
+
+		/** Fine piece the tear lies on */
+		int32 FinePiece = -1;
 	};
 
 	struct FSeamEdgeCopy
@@ -74,6 +77,16 @@ namespace JOULE
 			return !SegmentsAt[Pos].empty();
 		}
 
+		int32 PieceOfFace(int32 Face) const
+		{
+			return FinePieceOfFace.empty() || Face < 0 ? -1 : FinePieceOfFace[Face];
+		}
+
+		bool FacesShareAPiece(int32 FaceA, int32 FaceB) const
+		{
+			return PieceOfFace(FaceA) < 0 || PieceOfFace(FaceB) < 0 || PieceOfFace(FaceA) == PieceOfFace(FaceB);
+		}
+
 		bool IsOpenTip(int32 Pos) const
 		{
 			return Degree(Pos) == 1 && VertsAt[Pos].size() >= 2 && PositionUvSpread[Pos] > GSeamUvDifferTol;
@@ -83,13 +96,21 @@ namespace JOULE
 
 		static int32 VertexAtPosition(const MatXi& F, const std::vector<int32>& PositionOf, int32 Face, int32 Pos);
 
-		void Build(const MatX& Rest, const MatXi& F, const MatX& Uv, const std::vector<std::array<Vec3, 2>>* SourceBoundary = nullptr);
+		void Build(
+			const MatX& Rest,
+			const MatXi& F,
+			const MatX& Uv,
+			const std::vector<std::array<Vec3, 2>>* SourceBoundary = nullptr,
+			const std::vector<int32>* FinePieceOfVert = nullptr);
 
 		void PairTJunctions(const std::map<FUEdge, std::vector<FSeamEdgeCopy>>& Copies,
 		                    const std::map<FUEdge, int32>& FacesOnVidEdge,
 		                    const std::map<FUEdge, FSeamBoundaryEdge>& DirectedVidEdge);
 
 		void PairChains(const std::vector<FSeamBoundaryEdge>& Unmatched, std::vector<char>& OutConsumed);
+
+		/** Coarse face -> fine piece */
+		std::vector<int32> FinePieceOfFace;
 
 		/** Coarse vertex -> position id (dense, every coarse vertex) */
 		std::vector<int32> PositionOf;

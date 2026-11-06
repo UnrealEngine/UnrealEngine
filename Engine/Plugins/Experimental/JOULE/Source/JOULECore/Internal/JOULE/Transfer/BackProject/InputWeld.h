@@ -3,30 +3,13 @@
 #pragma once
 
 #include "JOULECore/Internal/JOULE/Core/MathTypes.h"
+#include "JOULECore/Internal/JOULE/Reduce/Reduce.h"
 #include "HAL/Platform.h"
 
-#include <array>
 #include <vector>
 
 namespace JOULE
 {
-	inline constexpr double GInputWeldQuant = 1e9;
-	inline constexpr double GInputWeldCrackTolRel = 2e-5;
-
-	struct FQuantizedVertex
-	{
-		bool operator<(const FQuantizedVertex& Other) const
-		{
-			return Key != Other.Key ? Key < Other.Key : Vert < Other.Vert;
-		}
-
-		/** Quantized rest position */
-		std::array<int64, 3> Key = {0, 0, 0};
-
-		/** Input vertex */
-		int32 Vert = 0;
-	};
-
 	struct FInputWeld
 	{
 		void Build(const MatX& InRest, const MatXi& InF);
@@ -46,13 +29,13 @@ namespace JOULE
 		/** Compacted face -> original input face */
 		std::vector<int32> FaceOf;
 
-		/** Vertices fused by exact coincidence */
-		int32 NumExactWelds = 0;
+		/** Input face corner -> compacted vertex it landed on */
+		std::vector<int32> CornerOf;
 
-		/** Boundary vertices fused across a hairline crack */
-		int32 NumCrackWelds = 0;
+		/** Reduce repair counts over the input */
+		FInputRepairStats Repair;
 
-		/** Faces the weld made degenerate */
-		int32 NumDroppedFaces = 0;
+		/** Whether the repair changed the input's topology */
+		bool bChanged = false;
 	};
 }

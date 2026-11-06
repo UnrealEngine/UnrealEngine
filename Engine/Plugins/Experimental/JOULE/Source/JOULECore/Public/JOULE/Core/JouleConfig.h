@@ -145,6 +145,14 @@ struct FJOULEPartitionConfig
 	 */
 	UPROPERTY(EditAnywhere, Category = "Partition")
 	double ArrTangencyCutoff = 0.8;
+
+	/** Longest handle loop cut in mesh space, in finest lattice cells */
+	UPROPERTY(EditAnywhere, Category = "Partition")
+	double MeshHandleMaxCells = 2.0;
+
+	/** Seam interior boundary loops out to the outer one */
+	UPROPERTY(EditAnywhere, Category = "Partition")
+	bool bSeamHolesToBoundary = false;
 };
 
 USTRUCT()

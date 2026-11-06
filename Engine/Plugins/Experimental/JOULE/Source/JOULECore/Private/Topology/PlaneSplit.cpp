@@ -4,6 +4,7 @@
 #include "JOULECore/Internal/JOULE/Core/EdgeKey.h"
 #include "JOULECore/Internal/JOULE/Core/MathTypes.h"
 #include "JOULECore/Internal/JOULE/Field/Chart.h"
+#include "JOULECore/Internal/JOULE/Mesh/FieldTopology.h"
 #include "JOULECore/Internal/JOULE/Mesh/Mesh.h"
 #include "HAL/Platform.h"
 
@@ -32,26 +33,24 @@ namespace JOULE
 			return Found->second;
 		}
 
-		const FMesh& Mesh = Split.Mesh;
+		const FPlaneSplitMesh& Mesh = Split.Mesh;
 		const int32 TransverseU = Split.TransverseU;
 		const int32 TransverseV = Split.TransverseV;
 
 		const double T = SignedDist(U) / (SignedDist(U) - SignedDist(W));
-		const double CrossU = Mesh.VRest(U, TransverseU) + T * (Mesh.VRest(W, TransverseU) - Mesh.VRest(U, TransverseU));
-		const double CrossV = Mesh.VRest(U, TransverseV) + T * (Mesh.VRest(W, TransverseV) - Mesh.VRest(U, TransverseV));
+		const double CrossU = Mesh.RestAt(U, TransverseU) + T * (Mesh.RestAt(W, TransverseU) - Mesh.RestAt(U, TransverseU));
+		const double CrossV = Mesh.RestAt(U, TransverseV) + T * (Mesh.RestAt(W, TransverseV) - Mesh.RestAt(U, TransverseV));
 
 		int32 PointId = -1;
-		if (Split.ForcedEdges.count(Key) > 0
-		    || (CrossU >= Split.BoxLo(TransverseU) - Split.Eps && CrossU <= Split.BoxHi(TransverseU) + Split.Eps
-		        && CrossV >= Split.BoxLo(TransverseV) - Split.Eps && CrossV <= Split.BoxHi(TransverseV) + Split.Eps))
+		if (Split.ForcedEdges.count(Key) > 0 || Split.Overlaps(CrossU, CrossU, CrossV, CrossV))
 		{
 			PointId = Split.BaseVertCount + static_cast<int32>(Split.NewRest.size());
-			Split.NewRest.push_back({Mesh.VRest(U, 0) + T * (Mesh.VRest(W, 0) - Mesh.VRest(U, 0)),
-			                         Mesh.VRest(U, 1) + T * (Mesh.VRest(W, 1) - Mesh.VRest(U, 1)),
-			                         Mesh.VRest(U, 2) + T * (Mesh.VRest(W, 2) - Mesh.VRest(U, 2))});
-			Split.NewUv.push_back({Mesh.V(U, 0) + T * (Mesh.V(W, 0) - Mesh.V(U, 0)),
-			                       Mesh.V(U, 1) + T * (Mesh.V(W, 1) - Mesh.V(U, 1))});
-			Split.NewOrigin.push_back(Mesh.Origin(U));
+			Split.NewRest.push_back({Mesh.RestAt(U, 0) + T * (Mesh.RestAt(W, 0) - Mesh.RestAt(U, 0)),
+			                         Mesh.RestAt(U, 1) + T * (Mesh.RestAt(W, 1) - Mesh.RestAt(U, 1)),
+			                         Mesh.RestAt(U, 2) + T * (Mesh.RestAt(W, 2) - Mesh.RestAt(U, 2))});
+			Split.NewUv.push_back({Mesh.UvAt(U, 0) + T * (Mesh.UvAt(W, 0) - Mesh.UvAt(U, 0)),
+			                       Mesh.UvAt(U, 1) + T * (Mesh.UvAt(W, 1) - Mesh.UvAt(U, 1))});
+			Split.NewOrigin.push_back(Mesh.Origin[U]);
 		}
 
 		Split.EdgePoint[Key] = PointId;
@@ -59,27 +58,106 @@ namespace JOULE
 		return PointId;
 	}
 
-	void SplitTrianglesAlongPlanePatch(FChart& Chart, int32 Axis, double PlaneVal,
-	                                   const Vec3& BoxLo, const Vec3& BoxHi, double Eps, double SnapEps,
+	FPlaneSplitMesh ToSplitMesh(const FMesh& Mesh)
+	{
+		FPlaneSplitMesh Work;
+		const int32 NumV = Mesh.NumVerts();
+		const int32 NumF = Mesh.NumFaces();
+		Work.Rest.resize(3 * static_cast<size_t>(NumV));
+		Work.Uv.resize(2 * static_cast<size_t>(NumV));
+		Work.Origin.resize(NumV);
+		Work.Corners.resize(3 * static_cast<size_t>(NumF));
+
+		for (int32 Vert = 0; Vert < NumV; ++Vert)
+		{
+			for (int32 k = 0; k < 3; ++k)
+			{
+				Work.Rest[3 * static_cast<size_t>(Vert) + k] = Mesh.VRest(Vert, k);
+			}
+
+			for (int32 k = 0; k < 2; ++k)
+			{
+				Work.Uv[2 * static_cast<size_t>(Vert) + k] = Mesh.V(Vert, k);
+			}
+
+			Work.Origin[Vert] = Mesh.Origin(Vert);
+		}
+
+		for (int32 Tri = 0; Tri < NumF; ++Tri)
+		{
+			for (int32 k = 0; k < 3; ++k)
+			{
+				Work.Corners[3 * static_cast<size_t>(Tri) + k] = Mesh.F(Tri, k);
+			}
+		}
+
+		return Work;
+	}
+
+	void FromSplitMesh(const FPlaneSplitMesh& Work, FMesh& Mesh)
+	{
+		const int32 NumV = Work.NumVerts();
+		const int32 NumF = Work.NumFaces();
+		Mesh.VRest.resize(NumV, 3);
+		Mesh.V.resize(NumV, 2);
+		Mesh.Origin.resize(NumV);
+		Mesh.F.resize(NumF, 3);
+
+		for (int32 Vert = 0; Vert < NumV; ++Vert)
+		{
+			for (int32 k = 0; k < 3; ++k)
+			{
+				Mesh.VRest(Vert, k) = Work.RestAt(Vert, k);
+			}
+
+			for (int32 k = 0; k < 2; ++k)
+			{
+				Mesh.V(Vert, k) = Work.UvAt(Vert, k);
+			}
+
+			Mesh.Origin(Vert) = Work.Origin[Vert];
+		}
+
+		for (int32 Tri = 0; Tri < NumF; ++Tri)
+		{
+			for (int32 k = 0; k < 3; ++k)
+			{
+				Mesh.F(Tri, k) = Work.CornerAt(Tri, k);
+			}
+		}
+	}
+
+	FPatchRect PatchRectOf(int32 Axis, const Vec3& BoxLo, const Vec3& BoxHi)
+	{
+		FPatchRect Rect;
+		for (int32 k = 0; k < 2; ++k)
+		{
+			Rect.Lo[k] = BoxLo((Axis + 1 + k) % 3);
+			Rect.Hi[k] = BoxHi((Axis + 1 + k) % 3);
+		}
+
+		return Rect;
+	}
+
+	void SplitTrianglesAlongPlanePatch(FPlaneSplitMesh& Work, FFieldTopology& Topology, int32 Axis, double PlaneVal,
+	                                   const std::vector<FPatchRect>& Rects, double Eps, double SnapEps,
 	                                   std::set<int32>* OutOnPlaneVerts,
 	                                   const std::set<int32>* HandoverVerts,
-	                                   double HandoverSnapEps)
+	                                   double HandoverSnapEps, bool bSnapOntoPlane)
 	{
-		FMesh& Mesh = Chart.Mesh;
-		const int32 OldVertCount = Mesh.NumVerts();
+		const int32 OldVertCount = Work.NumVerts();
 
-		FPlanePatchSplit Split{Mesh};
+		FPlanePatchSplit Split{Work};
 		Split.TransverseU = (Axis + 1) % 3;
 		Split.TransverseV = (Axis + 2) % 3;
-		Split.BoxLo = BoxLo;
-		Split.BoxHi = BoxHi;
+		Split.Rects = Rects;
 		Split.Eps = Eps;
 		Split.BaseVertCount = OldVertCount;
 
 		Split.SignedDist.resize(OldVertCount);
 		for (int32 Vert = 0; Vert < OldVertCount; ++Vert)
 		{
-			const double Dist = Mesh.VRest(Vert, Axis) - PlaneVal;
+			const double Dist = Work.RestAt(Vert, Axis) - PlaneVal;
 			Split.SignedDist(Vert) = (std::abs(Dist) < SnapEps) ? 0.0 : Dist;
 		}
 
@@ -90,20 +168,34 @@ namespace JOULE
 			{
 				if (Vert >= 0 && Vert < OldVertCount)
 				{
-					const double Dist = Mesh.VRest(Vert, Axis) - PlaneVal;
+					const double Dist = Work.RestAt(Vert, Axis) - PlaneVal;
 					Split.SignedDist(Vert) = (std::abs(Dist) < HandoverSnapEps) ? 0.0 : Dist;
 				}
 			}
 		}
 
+		// Snapped vertices inside the patch land exactly on the plane, so their edges read as on-face
+		if (bSnapOntoPlane)
+		{
+			for (int32 Vert = 0; Vert < OldVertCount; ++Vert)
+			{
+				const double CoordU = Work.RestAt(Vert, Split.TransverseU);
+				const double CoordV = Work.RestAt(Vert, Split.TransverseV);
+				if (Split.SignedDist(Vert) == 0.0 && Split.Overlaps(CoordU, CoordU, CoordV, CoordV))
+				{
+					Work.Rest[3 * static_cast<size_t>(Vert) + Axis] = PlaneVal;
+				}
+			}
+		}
+
 		// Only a triangle with corners strictly on both sides has an edge the plane crosses
-		const int32 NumFaces = Mesh.NumFaces();
+		const int32 NumFaces = Work.NumFaces();
 		std::vector<int32> Crossing;
 		for (int32 Tri = 0; Tri < NumFaces; ++Tri)
 		{
-			const double D0 = Split.SignedDist(Mesh.F(Tri, 0));
-			const double D1 = Split.SignedDist(Mesh.F(Tri, 1));
-			const double D2 = Split.SignedDist(Mesh.F(Tri, 2));
+			const double D0 = Split.SignedDist(Work.CornerAt(Tri, 0));
+			const double D1 = Split.SignedDist(Work.CornerAt(Tri, 1));
+			const double D2 = Split.SignedDist(Work.CornerAt(Tri, 2));
 			const bool bNegative = D0 < 0.0 || D1 < 0.0 || D2 < 0.0;
 			const bool bPositive = D0 > 0.0 || D1 > 0.0 || D2 > 0.0;
 			if (bNegative && bPositive)
@@ -114,7 +206,7 @@ namespace JOULE
 
 		for (int32 Tri : Crossing)
 		{
-			const int32 Corner[3] = {Mesh.F(Tri, 0), Mesh.F(Tri, 1), Mesh.F(Tri, 2)};
+			const int32 Corner[3] = {Work.CornerAt(Tri, 0), Work.CornerAt(Tri, 1), Work.CornerAt(Tri, 2)};
 			double ChordU[2];
 			double ChordV[2];
 			uint64 CrossEdge[2];
@@ -131,8 +223,8 @@ namespace JOULE
 				if ((Du < 0.0 && Dw > 0.0) || (Du > 0.0 && Dw < 0.0))
 				{
 					const double T = Du / (Du - Dw);
-					ChordU[NumPts] = Mesh.VRest(U, Split.TransverseU) + T * (Mesh.VRest(W, Split.TransverseU) - Mesh.VRest(U, Split.TransverseU));
-					ChordV[NumPts] = Mesh.VRest(U, Split.TransverseV) + T * (Mesh.VRest(W, Split.TransverseV) - Mesh.VRest(U, Split.TransverseV));
+					ChordU[NumPts] = Work.RestAt(U, Split.TransverseU) + T * (Work.RestAt(W, Split.TransverseU) - Work.RestAt(U, Split.TransverseU));
+					ChordV[NumPts] = Work.RestAt(U, Split.TransverseV) + T * (Work.RestAt(W, Split.TransverseV) - Work.RestAt(U, Split.TransverseV));
 
 					CrossEdge[NumCrossEdges] = PackUndirectedEdge(U, W);
 					++NumCrossEdges;
@@ -147,8 +239,8 @@ namespace JOULE
 				{
 					if (Split.SignedDist(Corner[i]) == 0.0)
 					{
-						ChordU[NumPts] = Mesh.VRest(Corner[i], Split.TransverseU);
-						ChordV[NumPts] = Mesh.VRest(Corner[i], Split.TransverseV);
+						ChordU[NumPts] = Work.RestAt(Corner[i], Split.TransverseU);
+						ChordV[NumPts] = Work.RestAt(Corner[i], Split.TransverseV);
 						++NumPts;
 						break;
 					}
@@ -165,8 +257,7 @@ namespace JOULE
 			const double LoV = std::min(ChordV[0], ChordV[1]);
 			const double HiV = std::max(ChordV[0], ChordV[1]);
 
-			if (HiU >= Split.BoxLo(Split.TransverseU) - Split.Eps && LoU <= Split.BoxHi(Split.TransverseU) + Split.Eps
-			    && HiV >= Split.BoxLo(Split.TransverseV) - Split.Eps && LoV <= Split.BoxHi(Split.TransverseV) + Split.Eps)
+			if (Split.Overlaps(LoU, HiU, LoV, HiV))
 			{
 				for (int32 e = 0; e < NumCrossEdges; ++e)
 				{
@@ -178,7 +269,7 @@ namespace JOULE
 		std::vector<FPlaneSplitFace> SplitFaces;
 		for (int32 Tri : Crossing)
 		{
-			const int32 Corner[3] = {Mesh.F(Tri, 0), Mesh.F(Tri, 1), Mesh.F(Tri, 2)};
+			const int32 Corner[3] = {Work.CornerAt(Tri, 0), Work.CornerAt(Tri, 1), Work.CornerAt(Tri, 2)};
 
 			FPlaneSplitFace Face;
 			Face.Tri = Tri;
@@ -200,42 +291,34 @@ namespace JOULE
 
 		if (!SplitFaces.empty())
 		{
-			const int32 NumNew = static_cast<int32>(Split.NewRest.size());
-			const int32 NewVertCount = OldVertCount + NumNew;
-			Mesh.VRest.conservativeResize(NewVertCount, 3);
-			Mesh.V.conservativeResize(NewVertCount, 2);
-			Mesh.Origin.conservativeResize(NewVertCount);
-
-			for (int32 i = 0; i < NumNew; ++i)
+			for (size_t i = 0; i < Split.NewRest.size(); ++i)
 			{
-				Mesh.VRest.row(OldVertCount + i) << Split.NewRest[i][0], Split.NewRest[i][1], Split.NewRest[i][2];
-				Mesh.V.row(OldVertCount + i) << Split.NewUv[i][0], Split.NewUv[i][1];
-				Mesh.Origin(OldVertCount + i) = Split.NewOrigin[i];
+				Work.Rest.insert(Work.Rest.end(), Split.NewRest[i].begin(), Split.NewRest[i].end());
+				Work.Uv.insert(Work.Uv.end(), Split.NewUv[i].begin(), Split.NewUv[i].end());
+				Work.Origin.push_back(Split.NewOrigin[i]);
 			}
 
 			// Each split triangle expands in place: two faces for one Steiner point, three for two
-			int32 NewFaceCount = NumFaces;
+			size_t NewCornerCount = Work.Corners.size();
 			for (const FPlaneSplitFace& Face : SplitFaces)
 			{
-				NewFaceCount += Face.SplitCount;
+				NewCornerCount += 3 * static_cast<size_t>(Face.SplitCount);
 			}
 
-			MatXi NewF(NewFaceCount, 3);
-			int32 Out = 0;
-			size_t Next = 0;
-			for (int32 Tri = 0; Tri < NumFaces; ++Tri)
+			std::vector<int32> NewCorners;
+			NewCorners.reserve(NewCornerCount);
+			int32 Copied = 0;
+			for (const FPlaneSplitFace& Face : SplitFaces)
 			{
-				if (Next >= SplitFaces.size() || SplitFaces[Next].Tri != Tri)
-				{
-					NewF(Out, 0) = Mesh.F(Tri, 0);
-					NewF(Out, 1) = Mesh.F(Tri, 1);
-					NewF(Out, 2) = Mesh.F(Tri, 2);
-					++Out;
-					continue;
-				}
+				const int32 Tri = Face.Tri;
+				NewCorners.insert(
+					NewCorners.end(),
+					Work.Corners.begin() + 3 * static_cast<size_t>(Copied),
+					Work.Corners.begin() + 3 * static_cast<size_t>(Tri)
+				);
+				Copied = Tri + 1;
 
-				const FPlaneSplitFace& Face = SplitFaces[Next++];
-				const int32 Corner[3] = {Mesh.F(Tri, 0), Mesh.F(Tri, 1), Mesh.F(Tri, 2)};
+				const int32 Corner[3] = {Work.CornerAt(Tri, 0), Work.CornerAt(Tri, 1), Work.CornerAt(Tri, 2)};
 				const int32* Point = Face.Point;
 
 				if (Face.SplitCount == 1)
@@ -247,8 +330,7 @@ namespace JOULE
 					const int32 B = Corner[(Edge + 1) % 3];
 					const int32 Opposite = Corner[(Edge + 2) % 3];
 
-					NewF.row(Out++) << A, Point[Edge], Opposite;
-					NewF.row(Out++) << Point[Edge], B, Opposite;
+					NewCorners.insert(NewCorners.end(), {A, Point[Edge], Opposite, Point[Edge], B, Opposite});
 				}
 				else
 				{
@@ -262,16 +344,16 @@ namespace JOULE
 					const int32 PointAB = Point[Isolated];
 					const int32 PointAD = Point[(Isolated + 2) % 3];
 
-					NewF.row(Out++) << A, PointAB, PointAD;
-					NewF.row(Out++) << PointAB, B, D;
-					NewF.row(Out++) << PointAB, D, PointAD;
+					NewCorners.insert(NewCorners.end(), {A, PointAB, PointAD, PointAB, B, D, PointAB, D, PointAD});
 				}
 			}
 
-			Mesh.F.swap(NewF);
+			NewCorners.insert(NewCorners.end(), Work.Corners.begin() + 3 * static_cast<size_t>(Copied), Work.Corners.end());
+
+			Work.Corners.swap(NewCorners);
 		}
 
-		if (!Chart.Topology.VoxOverrides().empty())
+		if (!Topology.VoxOverrides().empty())
 		{
 			for (const auto& [Edge, Point] : Split.EdgePoint)
 			{
@@ -280,13 +362,13 @@ namespace JOULE
 					continue;
 				}
 
-				const auto EndU = Chart.Topology.VoxOverrides().find(UnpackEdgeLo(Edge));
-				const auto EndW = Chart.Topology.VoxOverrides().find(UnpackEdgeHi(Edge));
-				if (EndU != Chart.Topology.VoxOverrides().end() && EndW != Chart.Topology.VoxOverrides().end())
+				const auto EndU = Topology.VoxOverrides().find(UnpackEdgeLo(Edge));
+				const auto EndW = Topology.VoxOverrides().find(UnpackEdgeHi(Edge));
+				if (EndU != Topology.VoxOverrides().end() && EndW != Topology.VoxOverrides().end())
 				{
 					// Both endpoints are same-side lips
 					const std::array<int32, 3> Cell = EndU->second;
-					Chart.Topology.SetVoxOverride(Point, Cell);
+					Topology.SetVoxOverride(Point, Cell);
 				}
 			}
 		}
@@ -309,5 +391,68 @@ namespace JOULE
 				}
 			}
 		}
+	}
+
+	void SplitTrianglesAlongPlanePatch(FPlaneSplitMesh& Work, FFieldTopology& Topology, int32 Axis, double PlaneVal,
+	                                   const Vec3& BoxLo, const Vec3& BoxHi, double Eps, double SnapEps,
+	                                   std::set<int32>* OutOnPlaneVerts,
+	                                   const std::set<int32>* HandoverVerts,
+	                                   double HandoverSnapEps)
+	{
+		SplitTrianglesAlongPlanePatch(
+			Work,
+			Topology,
+			Axis,
+			PlaneVal,
+			{PatchRectOf(Axis, BoxLo, BoxHi)},
+			Eps,
+			SnapEps,
+			OutOnPlaneVerts,
+			HandoverVerts,
+			HandoverSnapEps
+		);
+	}
+
+	void SplitTrianglesAlongPlanePatch(FChart& Chart, int32 Axis, double PlaneVal,
+	                                   const std::vector<FPatchRect>& Rects, double Eps, double SnapEps, bool bSnapOntoPlane)
+	{
+		FPlaneSplitMesh Work = ToSplitMesh(Chart.Mesh);
+		SplitTrianglesAlongPlanePatch(
+			Work,
+			Chart.Topology,
+			Axis,
+			PlaneVal,
+			Rects,
+			Eps,
+			SnapEps,
+			nullptr,
+			nullptr,
+			0.0,
+			bSnapOntoPlane
+		);
+		FromSplitMesh(Work, Chart.Mesh);
+	}
+
+	void SplitTrianglesAlongPlanePatch(FChart& Chart, int32 Axis, double PlaneVal,
+	                                   const Vec3& BoxLo, const Vec3& BoxHi, double Eps, double SnapEps,
+	                                   std::set<int32>* OutOnPlaneVerts,
+	                                   const std::set<int32>* HandoverVerts,
+	                                   double HandoverSnapEps)
+	{
+		FPlaneSplitMesh Work = ToSplitMesh(Chart.Mesh);
+		SplitTrianglesAlongPlanePatch(
+			Work,
+			Chart.Topology,
+			Axis,
+			PlaneVal,
+			BoxLo,
+			BoxHi,
+			Eps,
+			SnapEps,
+			OutOnPlaneVerts,
+			HandoverVerts,
+			HandoverSnapEps
+		);
+		FromSplitMesh(Work, Chart.Mesh);
 	}
 }

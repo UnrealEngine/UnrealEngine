@@ -6,6 +6,7 @@
 #include "JOULECore/Internal/JOULE/Core/Grid.h"
 #include "JOULECore/Internal/JOULE/Core/JOULE.h"
 #include "JOULECore/Internal/JOULE/Core/MathTypes.h"
+#include "JOULECore/Internal/JOULE/Core/ParallelSort.h"
 #include "JOULECore/Internal/JOULE/Cuts/CutDump.h"
 #include "JOULECore/Internal/JOULE/Cuts/Slit.h"
 #include "JOULECore/Internal/JOULE/Energy/SymmetricDirichlet.h"
@@ -23,6 +24,7 @@
 #include "JOULECore/Internal/JOULE/Viz/VizEvents.h"
 #include "JOULE/Core/JouleConfig.h"
 #include "HAL/Platform.h"
+#include "Async/ParallelFor.h"
 
 #include <algorithm>
 #include <deque>
@@ -35,16 +37,59 @@
 #include <utility>
 #include <vector>
 
+static constexpr int32 GFineCellTriChunk = 256;
+
 namespace JOULE
 {
-	std::set<uint64> CollectMeshFineCells(const FMesh& Mesh, const Vec3& PMin, double Scale, int32 Res, int32 LatDepth)
+	std::vector<uint64> CollectMeshFineCells(const FMesh& Mesh, const Vec3& PMin, double Scale, int32 Res, int32 LatDepth)
 	{
-		std::set<uint64> FineCells;
 		const int32 CPA = 1 << LatDepth;
-		for (int32 Tri = 0; Tri < Mesh.NumFaces(); ++Tri)
+		const int32 FaceCount = Mesh.NumFaces();
+		const int32 ChunkCount = (FaceCount + GFineCellTriChunk - 1) / GFineCellTriChunk;
+
+		// Every triangle's bounding-box cells, a chunk of triangles per task
+		std::vector<std::vector<uint64>> ChunkCells(ChunkCount);
+		ParallelFor(ChunkCount, [&Mesh, &PMin, Scale, Res, CPA, FaceCount, &ChunkCells](int32 Chunk)
 		{
-			GenusTriFineCells(Mesh, Tri, PMin, Scale, Res, CPA, FineCells);
+			std::vector<uint64>& Cells = ChunkCells[Chunk];
+			const int32 End = std::min(FaceCount, (Chunk + 1) * GFineCellTriChunk);
+			for (int32 Tri = Chunk * GFineCellTriChunk; Tri < End; ++Tri)
+			{
+				int32 Lo[3];
+				int32 Hi[3];
+				GenusTriFineBox(Mesh, Tri, PMin, Scale, Res, CPA, Lo, Hi);
+
+				for (int32 X = Lo[0]; X <= Hi[0]; ++X)
+				{
+					for (int32 Y = Lo[1]; Y <= Hi[1]; ++Y)
+					{
+						for (int32 Z = Lo[2]; Z <= Hi[2]; ++Z)
+						{
+							Cells.push_back(FineCellKey(X, Y, Z));
+						}
+					}
+				}
+			}
+
+			std::sort(Cells.begin(), Cells.end());
+			Cells.erase(std::unique(Cells.begin(), Cells.end()), Cells.end());
+		});
+
+		size_t Total = 0;
+		for (const std::vector<uint64>& Cells : ChunkCells)
+		{
+			Total += Cells.size();
 		}
+
+		std::vector<uint64> FineCells;
+		FineCells.reserve(Total);
+		for (const std::vector<uint64>& Cells : ChunkCells)
+		{
+			FineCells.insert(FineCells.end(), Cells.begin(), Cells.end());
+		}
+
+		ParallelSort(FineCells);
+		FineCells.erase(std::unique(FineCells.begin(), FineCells.end()), FineCells.end());
 
 		return FineCells;
 	}
@@ -112,7 +157,7 @@ namespace JOULE
 				break;
 			}
 
-			for (const int32 Ei : Arr.Incident[U].Edges)
+			for (const int32 Ei : Arr.EdgesOf(U))
 			{
 				const FArrEdge& E = Arr.Edges[Ei];
 				if (Cuts.IsCut(E.Face.Depth, E.Face.Axis, E.Face.I))
@@ -358,8 +403,7 @@ namespace JOULE
 		const double FineToVox = static_cast<double>(1 << LatDepth) / Res;
 
 		// Build leaf graph
-		const std::set<uint64> FineCells = CollectMeshFineCells(Mesh, PMin, Scale, Res, LatDepth);
-		const FLeafGraph SolveLeafG = BuildUniformCellGraph(FineCells, LatDepth);
+		const FLeafGraph SolveLeafG = BuildUniformCellGraph(CollectMeshFineCells(Mesh, PMin, Scale, Res, LatDepth), LatDepth);
 
 		// Build the surface face arrangement
 		const FSurfaceFaceGraph Arr = BuildSurfaceFaceArrangement(Ctx, Mesh, PMin, Scale, Res, LatDepth);

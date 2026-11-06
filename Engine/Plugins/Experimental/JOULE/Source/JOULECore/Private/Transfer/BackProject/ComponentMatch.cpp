@@ -6,10 +6,15 @@
 #include "HAL/Platform.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <map>
 #include <utility>
 #include <vector>
+
+static constexpr double GMatchTieRel = 1e-6;
+static constexpr int32 GMatchMaxTies = 4;
+static constexpr double GMatchAreaFloor = 1e-30;
 
 namespace JOULE
 {
@@ -196,7 +201,21 @@ namespace JOULE
 		Coarse.Build(NumCoarseVerts, CoarseF);
 	}
 
-	void FComponentMatch::Build(const MatX& CoarseRest, const MatXi& CoarseF, const FTriBVH* FineAllBvh)
+	static std::vector<double> ComponentAreas(const FMeshComponents& Components, const MatX& Rest, const MatXi& F)
+	{
+		std::vector<double> Areas(Components.Num, 0.0);
+		for (int32 Tri = 0; Tri < static_cast<int32>(F.rows()); ++Tri)
+		{
+			const Vec3 A = Rest.row(F(Tri, 0)).transpose();
+			const Vec3 B = Rest.row(F(Tri, 1)).transpose();
+			const Vec3 C = Rest.row(F(Tri, 2)).transpose();
+			Areas[Components.OfTri[Tri]] += 0.5 * (B - A).cross(C - A).norm();
+		}
+
+		return Areas;
+	}
+
+	void FComponentMatch::Build(const MatX& CoarseRest, const MatXi& CoarseF, const MatX& FineRest, const MatXi& FineF, const FTriBVH* FineAllBvh)
 	{
 		if (Fine.Num == 1)
 		{
@@ -205,27 +224,61 @@ namespace JOULE
 			return;
 		}
 
+		// A coarse vertex votes for every fine piece as close as the closest: pieces lying on one another share
+		// positions, and the first triangle the tree returns would hand a floater to the surface under it
+		const double TieDist = GMatchTieRel * (CoarseRest.colwise().maxCoeff() - CoarseRest.colwise().minCoeff()).norm();
 		std::vector<std::map<int32, int32>> Votes(Coarse.Num);
 		for (int32 Vert = 0; Vert < static_cast<int32>(CoarseRest.rows()); ++Vert)
 		{
+			const Vec3 P = CoarseRest.row(Vert).transpose();
 			int32 Tri = -1;
 			Vec3 Bary;
 			double DistSq = 0.0;
-			if (FineAllBvh != nullptr && FineAllBvh->ClosestNear(CoarseRest.row(Vert).transpose(), Tri, Bary, DistSq))
+			if (FineAllBvh == nullptr || !FineAllBvh->ClosestNear(P, Tri, Bary, DistSq))
 			{
-				++Votes[Coarse.OfVert[Vert]][Fine.OfTri[Tri]];
+				continue;
+			}
+
+			const double Limit = std::sqrt(DistSq) + TieDist;
+			std::vector<int32> Tied = {Fine.OfTri[Tri]};
+			for (int32 Round = 0; Round < GMatchMaxTies; ++Round)
+			{
+				int32 Other = -1;
+				double OtherDistSq = 0.0;
+				const auto NotTied = [this, &Tied](int32 Face)
+				{
+					return std::find(Tied.begin(), Tied.end(), Fine.OfTri[Face]) == Tied.end();
+				};
+
+				if (!FineAllBvh->ClosestWhere(P, NotTied, Other, Bary, OtherDistSq, Limit * Limit))
+				{
+					break;
+				}
+
+				Tied.push_back(Fine.OfTri[Other]);
+			}
+
+			for (const int32 Piece : Tied)
+			{
+				++Votes[Coarse.OfVert[Vert]][Piece];
 			}
 		}
 
+		// Most votes wins; among tied pieces the one whose area the coarse piece approximates
+		const std::vector<double> FineAreas = ComponentAreas(Fine, FineRest, FineF);
+		const std::vector<double> CoarseAreas = ComponentAreas(Coarse, CoarseRest, CoarseF);
 		FineOfCoarse.assign(Coarse.Num, -1);
 		for (int32 CoarseComponent = 0; CoarseComponent < Coarse.Num; ++CoarseComponent)
 		{
 			int32 Best = -1;
+			double BestMismatch = 0.0;
 			for (const std::pair<const int32, int32>& Entry : Votes[CoarseComponent])
 			{
-				if (Best < 0 || Entry.second > Votes[CoarseComponent][Best])
+				const double Mismatch = std::abs(std::log(std::max(FineAreas[Entry.first], GMatchAreaFloor) / std::max(CoarseAreas[CoarseComponent], GMatchAreaFloor)));
+				if (Best < 0 || Entry.second > Votes[CoarseComponent][Best] || (Entry.second == Votes[CoarseComponent][Best] && Mismatch < BestMismatch))
 				{
 					Best = Entry.first;
+					BestMismatch = Mismatch;
 				}
 			}
 			FineOfCoarse[CoarseComponent] = Best;

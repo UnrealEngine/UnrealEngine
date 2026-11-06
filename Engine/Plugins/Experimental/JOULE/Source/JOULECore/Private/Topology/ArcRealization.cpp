@@ -31,6 +31,27 @@ namespace JOULE
 		return Found->second;
 	}
 
+	template <typename FDropEdge>
+	static void ErodeLeaves(std::map<int32, std::set<int32>>& Nbr, std::vector<int32>& Leaves, const FDropEdge& Drop)
+	{
+		while (!Leaves.empty())
+		{
+			const int32 Leaf = Leaves.back();
+			Leaves.pop_back();
+			if (Nbr[Leaf].size() != 1)
+			{
+				continue;
+			}
+
+			const int32 Other = *Nbr[Leaf].begin();
+			Drop(Leaf, Other);
+			if (Nbr[Other].size() == 1)
+			{
+				Leaves.push_back(Other);
+			}
+		}
+	}
+
 	bool PruneArcToRegular(std::set<FUEdge>& Arc)
 	{
 		std::map<int32, std::set<int32>> Nbr;
@@ -47,34 +68,31 @@ namespace JOULE
 			Nbr[B].erase(A);
 		};
 
-		bool bChanged = true;
-		while (bChanged)
+		// Spurs hang off the cycles, so erode them fully before touching any branch
+		std::vector<int32> Leaves;
+		for (const auto& [Vert, Neighbors] : Nbr)
 		{
-			bChanged = false;
-
-			std::vector<int32> Verts;
-			Verts.reserve(Nbr.size());
-			for (const auto& [Vert, Neighbors] : Nbr)
+			if (Neighbors.size() == 1)
 			{
-				Verts.push_back(Vert);
+				Leaves.push_back(Vert);
 			}
+		}
 
-			for (int32 V : Verts)
-			{
-				if (Nbr[V].size() == 1)
-				{
-					Drop(V, *Nbr[V].begin());
-					bChanged = true;
-				}
-			}
+		ErodeLeaves(Nbr, Leaves, Drop);
 
-			for (int32 V : Verts)
+		// Branches left are cycles meeting; trim one edge at a time and erode what it frees
+		for (auto& [Vert, Neighbors] : Nbr)
+		{
+			while (Neighbors.size() > 2)
 			{
-				while (Nbr[V].size() > 2)
+				const int32 Other = *Neighbors.begin();
+				Drop(Vert, Other);
+				if (Nbr[Other].size() == 1)
 				{
-					Drop(V, *Nbr[V].begin());
-					bChanged = true;
+					Leaves.push_back(Other);
 				}
+
+				ErodeLeaves(Nbr, Leaves, Drop);
 			}
 		}
 
@@ -352,6 +370,9 @@ namespace JOULE
 		
 		const double HandoverEps = GHandoverEpsFrac * FineWidth;
 		std::set<std::array<int32, 8>> Done;
+
+		// Every patch splits the same contiguous work mesh; the chart's mesh is rewritten once after the last
+		FPlaneSplitMesh Work = ToSplitMesh(Mesh);
 		
 		for (const FCutFace& Face : Faces)
 		{
@@ -397,11 +418,13 @@ namespace JOULE
 
 			std::set<int32>& OnPlane = PlaneVerts[{Axis, Plane}];
 			SplitTrianglesAlongPlanePatch(
-				Chart, Axis, PMin(Axis) + Plane * FineWidth, BoxLo, BoxHi,
+				Work, Chart.Topology, Axis, PMin(Axis) + Plane * FineWidth, BoxLo, BoxHi,
 				GPatchBoxEpsFrac * Extent, SnapEps, &OnPlane, &ConformVerts, HandoverEps);
 			
 			ConformVerts.insert(OnPlane.begin(), OnPlane.end());
 		}
+
+		FromSplitMesh(Work, Mesh);
 
 		for (auto& [AxisPlane, OnPlane] : PlaneVerts)
 		{
@@ -437,14 +460,20 @@ namespace JOULE
 			}
 		}
 
+		std::vector<char> bOnSomePlane(Mesh.NumVerts(), 0);
+		for (const auto& [Vert, Planes] : VertPlanes)
+		{
+			bOnSomePlane[Vert] = 1;
+		}
+
 		for (const auto& [DirEdge, TriIdx] : Mesh.Edge2Tri)
 		{
 			const int32 A = DirEdge.U;
 			const int32 B = DirEdge.V;
 
-			if (A >= B)
+			// Each undirected edge once, and only one between two plane vertices can be a crossing
+			if (A >= B || !bOnSomePlane[A] || !bOnSomePlane[B])
 			{
-				// each undirected edge once
 				continue;
 			}
 

@@ -12,6 +12,9 @@
 
 namespace JOULE
 {
+	inline constexpr int32 GFineCellKeyBits = 20;
+	inline constexpr uint64 GFineCellKeyMask = (1ULL << GFineCellKeyBits) - 1;
+
 	inline uint64 FineCellKey(int32 X, int32 Y, int32 Z)
 	{
 		return (static_cast<uint64>(X) << 40) ^ (static_cast<uint64>(Y) << 20) ^ static_cast<uint64>(Z);
@@ -54,6 +57,24 @@ namespace JOULE
 		/** Half-open finest-lattice cell range of a leaf. */
 		void LeafRange(int32 Leaf, int32 OutLo[3], int32 OutHi[3]) const
 		{
+			// Uniform graph? Leaf is its fine cell
+			if (!UniformKeys.empty())
+			{
+				const uint64 Key = UniformKeys[Leaf];
+				const int32 Cell[3] = {
+					static_cast<int32>(Key >> (2 * GFineCellKeyBits)),
+					static_cast<int32>((Key >> GFineCellKeyBits) & GFineCellKeyMask),
+					static_cast<int32>(Key & GFineCellKeyMask)
+				};
+				for (int32 k = 0; k < 3; ++k)
+				{
+					OutLo[k] = Cell[k];
+					OutHi[k] = Cell[k] + 1;
+				}
+
+				return;
+			}
+
 			const int32 Shift = LatticeDepth - Depth(Leaf);
 
 			for (int32 k = 0; k < 3; ++k)
@@ -71,6 +92,9 @@ namespace JOULE
 
 		/** NumLeaves. */
 		VecXi Depth;
+
+		/** Sorted fine-cell keys of a uniform graph */
+		std::vector<uint64> UniformKeys;
 	};
 
 	FLeafGraph BuildLeafGraph(const MatXi& LeafI, const VecXi& LeafDepth, int32 LatticeDepth);

@@ -17,17 +17,68 @@
 #include "JOULE/Core/JouleConfig.h"
 #include "JOULE/Viz/JouleVizCapture.h"
 #include "Containers/UnrealString.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/DateTime.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Templates/SharedPointer.h"
 
+#include <atomic>
 #include <utility>
+
+static bool GJouleDumpInput = false;
+static FAutoConsoleVariableRef CVarJouleDumpInput(
+	TEXT("JOULE.DumpInput"),
+	GJouleDumpInput,
+	TEXT("Dump every optimize input to Saved/JOULE/Input as .obj + .cfg"));
+
+static void DumpInput(const JOULE::FJOULEMesh& InputMesh, const FJOULEConfig& Config)
+{
+	static std::atomic<int32> GDumpSequence{ 0 };
+
+	const FString Stem = FPaths::Combine(
+		FPaths::ProjectSavedDir(),
+		TEXT("JOULE"),
+		TEXT("Input"),
+		FString::Printf(TEXT("JOULE_%s_%d_%dv"), *FDateTime::Now().ToString(), GDumpSequence++, InputMesh.Vertices.Num()));
+
+	// Positions at full double precision so the replay is exact
+	FString Obj;
+	for (const FVector3d& P : InputMesh.Vertices)
+	{
+		Obj.Appendf(TEXT("v %.17g %.17g %.17g\n"), P.X, P.Y, P.Z);
+	}
+
+	for (int32 i = 0; i + 2 < InputMesh.Indices.Num(); i += 3)
+	{
+		Obj.Appendf(TEXT("f %d %d %d\n"), InputMesh.Indices[i] + 1, InputMesh.Indices[i + 1] + 1, InputMesh.Indices[i + 2] + 1);
+	}
+
+	const bool bObj = FFileHelper::SaveStringToFile(Obj, *(Stem + TEXT(".obj")));
+	const bool bCfg = FFileHelper::SaveStringToFile(JOULE::ConfigToText(Config), *(Stem + TEXT(".cfg")));
+	if (bObj && bCfg)
+	{
+		JOULE_LOG(Display, Dump, "Input dumped to %ls.obj/.cfg", *Stem);
+	}
+
+	else
+	{
+		JOULE_LOG(Warning, Dump, "Failed to dump input to %ls", *Stem);
+	}
+}
 
 JOULE::FJOULEOutcome JOULE::JOULEOptimize(const FJOULEMesh& InputMesh, const FJOULEConfig& Config, FVizSink* Viz, const FJOULECancel* Cancel)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(JOULE::Optimize);
 
 	FJOULEOutcome Outcome;
+
+	if (GJouleDumpInput)
+	{
+		DumpInput(InputMesh, Config);
+	}
 
 	if (InputMesh.Vertices.Num() == 0 || InputMesh.Indices.Num() < 3)
 	{
@@ -42,12 +93,11 @@ JOULE::FJOULEOutcome JOULE::JOULEOptimize(const FJOULEMesh& InputMesh, const FJO
 	FJOULEMesh NormalizedMesh = InputMesh;
 	const FRunFrame Frame = FRunFrame::Normalize(NormalizedMesh);
 
+	// Degenerate input triangles are left to the reduce, whose repair conditions them away
 	FChart Chart;
 	if (ToInternalMesh(NormalizedMesh, Chart.Mesh) != EMeshFeatures::Ok)
 	{
-		Outcome.Status = EOptimizeStatus::DegenerateInput;
-		Outcome.Error = TEXT("optimize: degenerate rest triangle in the input");
-		return Outcome;
+		JOULE_LOG(Display, Optimize, "Degenerate rest triangle(s) in the input -> left to the reduce repair");
 	}
 
 	// A recording the caller did not provide a sink for is made here and handed back with the outcome

@@ -39,11 +39,13 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "HAL/IConsoleManager.h"
 
 #define LOCTEXT_NAMESPACE "JOULEEditor"
 
 static constexpr const TCHAR* GConfigDialogDir = TEXT("JOULE/Input");
 static constexpr const TCHAR* GConfigFileFilter = TEXT("JOULE config (*.cfg)|*.cfg");
+static constexpr const TCHAR* GRebuildMeshPartitionsCommand = TEXT("MeshPartition.RebuildAllSections");
 
 static JOULE::FJouleVizHistory& History()
 {
@@ -77,8 +79,16 @@ void SJOULEDebugPanel::Construct(const FArguments&)
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 4, 0)
 			[ SNew(SButton).Text(LOCTEXT("LoadConfig", "Load config...")).OnClicked(this, &SJOULEDebugPanel::OnLoadConfigClicked) ]
-			+ SHorizontalBox::Slot().AutoWidth()
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 4, 0)
 			[ SNew(SButton).Text(LOCTEXT("SaveConfig", "Save config...")).OnClicked(this, &SJOULEDebugPanel::OnSaveConfigClicked) ]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[
+				SNew(SButton)
+				.Text(LOCTEXT("RebuildMeshPartitions", "Rebuild mesh partitions"))
+				.ToolTipText(LOCTEXT("RebuildMeshPartitionsTip", "Rebuild every mesh partition in the editor world under the current settings"))
+				.IsEnabled(this, &SJOULEDebugPanel::CanRebuildMeshPartitions)
+				.OnClicked(this, &SJOULEDebugPanel::OnRebuildMeshPartitionsClicked)
+			]
 		]
 
 		+ SVerticalBox::Slot().FillHeight(1.0f)
@@ -397,6 +407,24 @@ FReply SJOULEDebugPanel::OnLoadConfigClicked()
 	JOULE_LOG(Display, Panel, "Loaded config <- %ls", *Path);
 
 	return FReply::Handled();
+}
+
+FReply SJOULEDebugPanel::OnRebuildMeshPartitionsClicked()
+{
+	IConsoleObject* Object = IConsoleManager::Get().FindConsoleObject(GRebuildMeshPartitionsCommand);
+	if (IConsoleCommand* Command = Object != nullptr ? Object->AsCommand() : nullptr)
+	{
+		Command->Execute({}, nullptr, *GLog);
+	}
+
+	return FReply::Handled();
+}
+
+bool SJOULEDebugPanel::CanRebuildMeshPartitions() const
+{
+	IConsoleObject* Object = IConsoleManager::Get().FindConsoleObject(GRebuildMeshPartitionsCommand);
+
+	return Object != nullptr && Object->AsCommand() != nullptr;
 }
 
 FReply SJOULEDebugPanel::OnSaveConfigClicked()

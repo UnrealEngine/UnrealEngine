@@ -303,20 +303,33 @@ static JOULE::FAirMesh AssembleAirMesh(
 	return Out;
 }
 
-static const std::vector<int32>* GetLargestBoundaryLoop(const std::vector<JOULE::FBoundaryLoop>& Loops)
+static double LoopArea(const JOULE::FMesh& Mesh, const std::vector<int32>& Loop)
 {
-	const std::vector<int32>* Largest = &Loops[0].Verts;
+	std::vector<JOULE::FPoint> Points(Loop.size());
+	for (size_t i = 0; i < Loop.size(); ++i)
+	{
+		Points[i] = {Mesh.V(Loop[i], 0), Mesh.V(Loop[i], 1)};
+	}
 
-	// Just find the largest one
+	return std::abs(SignedArea(Points));
+}
+
+/** The outer loop encloses every hole, so it spans the most uv area */
+static const std::vector<int32>* GetOuterBoundaryLoop(const JOULE::FMesh& Mesh, const std::vector<JOULE::FBoundaryLoop>& Loops)
+{
+	const std::vector<int32>* Outer = &Loops[0].Verts;
+	double OuterArea = LoopArea(Mesh, *Outer);
 	for (const JOULE::FBoundaryLoop& Loop : Loops)
 	{
-		if (Loop.Verts.size() > Largest->size())
+		const double Area = LoopArea(Mesh, Loop.Verts);
+		if (Area > OuterArea)
 		{
-			Largest = &Loop.Verts;
+			Outer = &Loop.Verts;
+			OuterArea = Area;
 		}
 	}
 
-	return Largest;
+	return Outer;
 }
 
 std::optional<JOULE::FAirMesh> JOULE::BuildAirMesh(const FBuildContext& Ctx, const FMesh& Mesh)
@@ -330,11 +343,9 @@ std::optional<JOULE::FAirMesh> JOULE::BuildAirMesh(const FBuildContext& Ctx, con
 		return std::nullopt;
 	}
 
-	// Right now we get the largest one
-	// TODO: This isn't always the "best" one, or rather, the "outer most one",
-	//       an inner boundary loop might exceed the outer mosts length.
-	const std::vector<int32>* Largest = GetLargestBoundaryLoop(Loops);
-	std::vector<int32> Boundary = *Largest;
+	// A hole picked as the outer loop leaves the real boundary unguarded and the chart free to fold over itself
+	const std::vector<int32>* OuterLoop = GetOuterBoundaryLoop(Mesh, Loops);
+	std::vector<int32> Boundary = *OuterLoop;
 	const int32 BoundaryCount = static_cast<int32>(Boundary.size());
 
 	// Build the pinned outer box boundary, the scaffold will build against this
@@ -460,6 +471,71 @@ std::optional<JOULE::FAirMesh> JOULE::BuildAirMesh(const FBuildContext& Ctx, con
 	for (int32 i = 0; i < SteinerCount; ++i)
 	{
 		LocalToGlobal[BoxCount + BoundaryCount + i] = Mesh.NumVerts() + BoxCount + i;
+	}
+
+	// Every other loop is a hole of the chart, filled with air of its own
+	int32 NextGlobal = Mesh.NumVerts() + BoxCount + SteinerCount;
+	for (const FBoundaryLoop& Loop : Loops)
+	{
+		if (&Loop.Verts == OuterLoop)
+		{
+			continue;
+		}
+
+		std::vector<int32> Hole = Loop.Verts;
+		const int32 HoleCount = static_cast<int32>(Hole.size());
+		std::vector<FPoint> HoleVerts(HoleCount);
+		for (int32 i = 0; i < HoleCount; ++i)
+		{
+			HoleVerts[i] = {Mesh.V(Hole[i], 0), Mesh.V(Hole[i], 1)};
+		}
+
+		if (SignedArea(HoleVerts) < 0)
+		{
+			std::reverse(Hole.begin(), Hole.end());
+			std::reverse(HoleVerts.begin(), HoleVerts.end());
+		}
+
+		const std::vector<std::vector<FPoint>> HolePolygon = {HoleVerts};
+		const std::vector<uint32> HoleIndices = mapbox::earcut<uint32>(HolePolygon);
+		if (HoleIndices.empty())
+		{
+			return std::nullopt;
+		}
+
+		std::vector<std::array<int32, 3>> HoleFaces;
+		for (size_t Tri = 0; Tri + 2 < HoleIndices.size(); Tri += 3)
+		{
+			HoleFaces.push_back({static_cast<int32>(HoleIndices[Tri]), static_cast<int32>(HoleIndices[Tri + 1]), static_cast<int32>(HoleIndices[Tri + 2])});
+		}
+
+		OrientFacesCcw(HoleVerts, HoleFaces);
+
+		std::unordered_set<int64> HoleConstrained;
+		for (int32 i = 0; i < HoleCount; ++i)
+		{
+			HoleConstrained.insert(UndirEdgeKey(i, (i + 1) % HoleCount));
+		}
+
+		CdtRefine(HoleVerts, HoleFaces, HoleConstrained, MinEdgeLen, Ctx.Config.AirMesh.MinAngle, Ctx.Config.AirMesh.MaxPts);
+		if (HoleFaces.empty())
+		{
+			return std::nullopt;
+		}
+
+		OrientFacesCcw(HoleVerts, HoleFaces);
+
+		const int32 Offset = static_cast<int32>(Verts.size());
+		for (int32 i = 0; i < static_cast<int32>(HoleVerts.size()); ++i)
+		{
+			Verts.push_back(HoleVerts[i]);
+			LocalToGlobal.push_back(i < HoleCount ? Hole[i] : NextGlobal++);
+		}
+
+		for (const std::array<int32, 3>& Face : HoleFaces)
+		{
+			Faces.push_back({Face[0] + Offset, Face[1] + Offset, Face[2] + Offset});
+		}
 	}
 
 	return AssembleAirMesh(Verts, Faces, LocalToGlobal, BoxCount, Eps);

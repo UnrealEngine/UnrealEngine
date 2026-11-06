@@ -45,6 +45,12 @@ static constexpr bool GRecordCandidateIters = false;
 
 static void ColdReinit(JOULE::FMesh& Mesh)
 {
+	// A chart with holes keeps its solved map: a fan-filled embedding starts it far from any good one
+	if (JOULE::BoundaryLoops(Mesh).size() > 1)
+	{
+		return;
+	}
+
 	if (JOULE::InitTutte(Mesh) == JOULE::EInitTutte::SolveFailed)
 	{
 		JOULE_LOG(Display, ColdCut, "InitTutte failed -> warm start kept");
@@ -342,7 +348,7 @@ static std::optional<FProbeScore> ScoreSlit(const JOULE::FBuildContext& Ctx, con
 
 		for (const JOULE::FChart& Sub : Subs)
 		{
-			if (NumComponents(Sub.Mesh) != 1 || BoundaryLoops(Sub.Mesh).size() != 1 || !JOULE::IsManifoldBoundary(Sub.Mesh))
+			if (!JOULE::IsPlanarChart(Sub.Mesh))
 			{
 				Probe.BufferSnapshot();
 				Probe.EmitCandidate(Infinity, false, "sever: sub-chart not a disk");
@@ -401,7 +407,7 @@ static std::optional<FProbeScore> ScoreSlit(const JOULE::FBuildContext& Ctx, con
 		return std::nullopt;
 	}
 
-	if (BoundaryLoops(TrialMesh).size() != 1)
+	if (!JOULE::IsPlanarChart(TrialMesh) || BoundaryLoops(TrialMesh).size() > BoundaryLoops(Mesh).size())
 	{
 		Probe.BufferSnapshot();
 		Probe.EmitCandidate(Infinity, false, "non-disk (interior loop)");
@@ -712,9 +718,10 @@ JOULE::FStepResult JOULE::GreedySlitCut(
 	JOULE_LOG(Display, Solve, "Committing (bijective solve)...");
 
 	FChart Snapshot = Chart.Snapshot();
+	const size_t LoopsBefore = BoundaryLoops(Mesh).size();
 	RegionSlitCut(Ctx, Chart, BestSlit);
 
-	if (!IsManifoldBoundary(Mesh) || BoundaryLoops(Mesh).size() != 1)
+	if (!IsPlanarChart(Mesh) || BoundaryLoops(Mesh).size() > LoopsBefore)
 	{
 		JOULE_LOG(Display, Solve, "Crossing/interior slit (non-disk boundary) -> reverted");
 		EmitVerdict(Rec, Step, false, "reverted: non-disk boundary", V0, V0);

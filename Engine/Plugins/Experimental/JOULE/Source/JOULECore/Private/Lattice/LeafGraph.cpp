@@ -22,6 +22,15 @@ int32 JOULE::FLeafGraph::LeafAtCell(int32 X, int32 Y, int32 Z) const
 		return -1;
 	}
 
+	// Uniform graph?
+	if (!UniformKeys.empty())
+	{
+		const uint64 Key = FineCellKey(X, Y, Z);
+		const auto Found = std::lower_bound(UniformKeys.begin(), UniformKeys.end(), Key);
+
+		return (Found != UniformKeys.end() && *Found == Key) ? static_cast<int32>(Found - UniformKeys.begin()) : -1;
+	}
+
 	for (int32 WalkDepth = LatticeDepth; WalkDepth >= 0; --WalkDepth)
 	{
 		const int32 Shift = LatticeDepth - WalkDepth;

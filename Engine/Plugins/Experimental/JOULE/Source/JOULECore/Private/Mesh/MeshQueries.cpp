@@ -3,6 +3,7 @@
 #include "JOULECore/Internal/JOULE/Mesh/MeshQueries.h"
 #include "JOULECore/Internal/JOULE/Core/EdgeKey.h"
 #include "JOULECore/Internal/JOULE/Core/MathTypes.h"
+#include "JOULECore/Internal/JOULE/Core/ParallelSort.h"
 #include "JOULECore/Internal/JOULE/Core/UnionFind.h"
 #include "JOULECore/Internal/JOULE/Mesh/Mesh.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -123,9 +124,84 @@ int32 JOULE::BoundaryLoopCount(const std::unordered_map<uint64, int32>& EdgeFace
 	return Loops;
 }
 
+static int32 BoundaryUnion(const JOULE::FMesh& Mesh, JOULE::FUnionFind& Loops, std::vector<char>& OnBoundary)
+{
+	const int32 NumF = Mesh.NumFaces();
+	std::vector<uint64> Edges(3 * static_cast<size_t>(NumF));
+	for (int32 Tri = 0; Tri < NumF; ++Tri)
+	{
+		for (int32 Corner = 0; Corner < 3; ++Corner)
+		{
+			Edges[3 * Tri + Corner] = JOULE::PackUndirectedEdge(Mesh.F(Tri, Corner), Mesh.F(Tri, (Corner + 1) % 3));
+		}
+	}
+
+	JOULE::ParallelSort(Edges);
+
+	for (size_t Begin = 0; Begin < Edges.size();)
+	{
+		size_t End = Begin + 1;
+		while (End < Edges.size() && Edges[End] == Edges[Begin])
+		{
+			++End;
+		}
+
+		if (End - Begin == 1)
+		{
+			const int32 Lo = JOULE::UnpackEdgeLo(Edges[Begin]);
+			const int32 Hi = JOULE::UnpackEdgeHi(Edges[Begin]);
+			Loops.Union(Lo, Hi);
+			OnBoundary[Lo] = 1;
+			OnBoundary[Hi] = 1;
+		}
+
+		Begin = End;
+	}
+
+	int32 LoopCount = 0;
+	for (int32 Vert = 0; Vert < Mesh.NumVerts(); ++Vert)
+	{
+		LoopCount += OnBoundary[Vert] && Loops.Find(Vert) == Vert ? 1 : 0;
+	}
+
+	return LoopCount;
+}
+
 int32 JOULE::BoundaryLoopCount(const FMesh& Mesh)
 {
-	return BoundaryLoopCount(UndirectedEdgeCounts(Mesh));
+	FUnionFind Loops(Mesh.NumVerts());
+	std::vector<char> OnBoundary(Mesh.NumVerts(), 0);
+
+	return BoundaryUnion(Mesh, Loops, OnBoundary);
+}
+
+int32 JOULE::BoundaryLoopLabels(const FMesh& Mesh, std::map<int32, int32>& OutLabel)
+{
+	FUnionFind Loops(Mesh.NumVerts());
+	std::vector<char> OnBoundary(Mesh.NumVerts(), 0);
+	const int32 LoopCount = BoundaryUnion(Mesh, Loops, OnBoundary);
+
+	// A component takes the next label at its lowest vertex
+	OutLabel.clear();
+	std::vector<int32> LabelOfRoot(Mesh.NumVerts(), -1);
+	int32 NextLabel = 0;
+	for (int32 Vert = 0; Vert < Mesh.NumVerts(); ++Vert)
+	{
+		if (!OnBoundary[Vert])
+		{
+			continue;
+		}
+
+		int32& Label = LabelOfRoot[Loops.Find(Vert)];
+		if (Label < 0)
+		{
+			Label = NextLabel++;
+		}
+
+		OutLabel.emplace_hint(OutLabel.end(), Vert, Label);
+	}
+
+	return LoopCount;
 }
 
 double JOULE::RestBoundaryLen(const FMesh& Mesh)
@@ -161,13 +237,13 @@ int32 JOULE::NumComponents(const FMesh& Mesh)
 		Sets.Union(Mesh.F(Tri, 1), Mesh.F(Tri, 2));
 	}
 
-	std::set<int32> Roots;
+	int32 RootCount = 0;
 	for (int32 i = 0; i < Mesh.NumVerts(); ++i)
 	{
-		Roots.insert(Sets.Find(i));
+		RootCount += Sets.Find(i) == i ? 1 : 0;
 	}
 
-	return static_cast<int32>(Roots.size());
+	return RootCount;
 }
 
 std::vector<JOULE::FBoundaryLoop> JOULE::BoundaryLoops(const FMesh& Mesh)
@@ -180,8 +256,8 @@ std::vector<JOULE::FBoundaryLoop> JOULE::BoundaryLoops(const FMesh& Mesh)
 		Directed.push_back(PackDirectedEdge(Edge.U, Edge.V));
 	}
 
-	std::map<int32, int32> NextVert;
-
+	// Boundary successor per vertex; the last boundary edge out of a vertex wins
+	std::vector<int32> NextVert(Mesh.NumVerts(), -1);
 	for (const auto& [Edge, Tri] : Mesh.Edge2Tri)
 	{
 		const int32 VertU = Edge.U;
@@ -194,23 +270,23 @@ std::vector<JOULE::FBoundaryLoop> JOULE::BoundaryLoops(const FMesh& Mesh)
 	}
 
 	std::vector<FBoundaryLoop> Loops;
-	std::set<int32> Visited;
+	std::vector<char> Visited(Mesh.NumVerts(), 0);
 
-	for (const auto& [Start, Next] : NextVert)
+	for (int32 Start = 0; Start < Mesh.NumVerts(); ++Start)
 	{
-		if (Visited.count(Start))
+		if (NextVert[Start] < 0 || Visited[Start])
 		{
 			continue;
 		}
 
 		std::vector<int32> Loop{Start};
-		Visited.insert(Start);
+		Visited[Start] = 1;
 
 		int32 Cur = NextVert[Start];
-		while (Cur != Start && NextVert.count(Cur) && !Visited.count(Cur))
+		while (Cur != Start && NextVert[Cur] >= 0 && !Visited[Cur])
 		{
 			Loop.push_back(Cur);
-			Visited.insert(Cur);
+			Visited[Cur] = 1;
 			Cur = NextVert[Cur];
 		}
 
@@ -222,25 +298,73 @@ std::vector<JOULE::FBoundaryLoop> JOULE::BoundaryLoops(const FMesh& Mesh)
 
 bool JOULE::IsManifoldBoundary(const FMesh& Mesh)
 {
-	std::map<int32, int32> OutgoingCount;
-
+	// A boundary edge leaves a boundary vertex; any other vertex skips the reverse lookup
+	std::vector<int32> OutgoingCount(Mesh.NumVerts(), 0);
+	const bool bFlags = static_cast<int32>(Mesh.BoundaryVert.size()) == Mesh.NumVerts();
 	for (const auto& [Edge, Tri] : Mesh.Edge2Tri)
 	{
-		if (!Mesh.Edge2Tri.count({Edge.V, Edge.U}))
+		if (bFlags && !Mesh.BoundaryVert[Edge.U])
 		{
-			++OutgoingCount[Edge.U];
+			continue;
 		}
-	}
 
-	for (const auto& [Vert, Outgoing] : OutgoingCount)
-	{
-		if (Outgoing > 1)
+		if (!Mesh.Edge2Tri.count({Edge.V, Edge.U}) && ++OutgoingCount[Edge.U] > 1)
 		{
 			return false;
 		}
 	}
 
 	return true;
+}
+
+bool JOULE::IsPlanarChart(const FMesh& Mesh)
+{
+	if (Mesh.NumFaces() == 0 || !IsManifoldBoundary(Mesh))
+	{
+		return false;
+	}
+
+	const int32 Loops = static_cast<int32>(BoundaryLoops(Mesh).size());
+	if (Loops == 0)
+	{
+		return false;
+	}
+
+	// One component over the vertices the faces use
+	FUnionFind Sets(Mesh.NumVerts());
+	std::vector<char> Used(Mesh.NumVerts(), 0);
+	for (int32 Tri = 0; Tri < Mesh.NumFaces(); ++Tri)
+	{
+		Sets.Union(Mesh.F(Tri, 0), Mesh.F(Tri, 1));
+		Sets.Union(Mesh.F(Tri, 1), Mesh.F(Tri, 2));
+		for (int32 Corner = 0; Corner < 3; ++Corner)
+		{
+			Used[Mesh.F(Tri, Corner)] = 1;
+		}
+	}
+
+	int32 Roots = 0;
+	for (int32 Vert = 0; Vert < Mesh.NumVerts(); ++Vert)
+	{
+		Roots += Used[Vert] && Sets.Find(Vert) == Vert ? 1 : 0;
+	}
+
+	if (Roots != 1)
+	{
+		return false;
+	}
+
+	// Euler characteristic of a genus zero surface with Loops holes is 2 - Loops
+	int64 BoundaryHalfEdges = 0;
+	for (const auto& [Edge, Tri] : Mesh.Edge2Tri)
+	{
+		BoundaryHalfEdges += Mesh.Edge2Tri.count({Edge.V, Edge.U}) ? 0 : 1;
+	}
+
+	const int64 Edges = (static_cast<int64>(Mesh.Edge2Tri.size()) + BoundaryHalfEdges) / 2;
+	const int64 Chi = std::count(Used.begin(), Used.end(), 1) - Edges + Mesh.NumFaces();
+
+	return Chi + Loops == 2;
 }
 
 std::vector<std::array<JOULE::Vec3, 2>> JOULE::BoundaryEdgePositions(const FMesh& Mesh)
@@ -328,27 +452,82 @@ int32 JOULE::GenusOf(const FSurfaceCensus& Census)
 int32 JOULE::GenusOf(const FMesh& Mesh)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(GenusOf);
-	return GenusOf(BuildSurfaceCensus(Mesh));
+
+	const FUndirectedCounts Counts = CountUndirected(Mesh);
+
+	return GenusOf(Counts.UsedVerts, Counts.Edges, Mesh.NumFaces(), Counts.Loops);
+}
+
+JOULE::FUndirectedCounts JOULE::CountUndirected(const FMesh& Mesh)
+{
+	const int32 NumF = Mesh.NumFaces();
+	const int32 NumV = Mesh.NumVerts();
+
+	std::vector<uint64> Edges(3 * static_cast<size_t>(NumF));
+	std::vector<char> Used(NumV, 0);
+	FUnionFind Comps(NumV);
+	for (int32 Tri = 0; Tri < NumF; ++Tri)
+	{
+		for (int32 Corner = 0; Corner < 3; ++Corner)
+		{
+			Edges[3 * Tri + Corner] = PackUndirectedEdge(Mesh.F(Tri, Corner), Mesh.F(Tri, (Corner + 1) % 3));
+			Used[Mesh.F(Tri, Corner)] = 1;
+		}
+
+		Comps.Union(Mesh.F(Tri, 0), Mesh.F(Tri, 1));
+		Comps.Union(Mesh.F(Tri, 1), Mesh.F(Tri, 2));
+	}
+
+	// Face count per undirected edge; boundary edges chain into loops
+	JOULE::ParallelSort(Edges);
+	FUnionFind Loops(NumV);
+	std::vector<char> OnBoundary(NumV, 0);
+	int32 EdgeCount = 0;
+	bool bManifold = true;
+	for (size_t Begin = 0; Begin < Edges.size();)
+	{
+		size_t End = Begin + 1;
+		while (End < Edges.size() && Edges[End] == Edges[Begin])
+		{
+			++End;
+		}
+
+		++EdgeCount;
+		bManifold = bManifold && End - Begin <= 2;
+		if (End - Begin == 1)
+		{
+			const int32 Lo = UnpackEdgeLo(Edges[Begin]);
+			const int32 Hi = UnpackEdgeHi(Edges[Begin]);
+			Loops.Union(Lo, Hi);
+			OnBoundary[Lo] = 1;
+			OnBoundary[Hi] = 1;
+		}
+
+		Begin = End;
+	}
+
+	FUndirectedCounts Counts;
+	Counts.Edges = EdgeCount;
+	Counts.bManifold = bManifold;
+	for (int32 Vert = 0; Vert < NumV; ++Vert)
+	{
+		Counts.Components += Comps.Find(Vert) == Vert ? 1 : 0;
+		Counts.Loops += OnBoundary[Vert] && Loops.Find(Vert) == Vert ? 1 : 0;
+		Counts.UsedVerts += Used[Vert];
+	}
+
+	return Counts;
 }
 
 int32 JOULE::UndirectedGenusOf(const FMesh& Mesh, bool* bOutManifold)
 {
-	const FSurfaceCensus Census = BuildSurfaceCensus(Mesh);
-
+	const FUndirectedCounts Counts = CountUndirected(Mesh);
 	if (bOutManifold)
 	{
-		*bOutManifold = true;
-
-		// Validate it's 2-manifold
-		for (const auto& [Edge, FaceCount] : Census.EdgeFaceCount)
-		{
-			if (FaceCount > 2)
-			{
-				*bOutManifold = false;
-				break;
-			}
-		}
+		*bOutManifold = Counts.bManifold;
 	}
 
-	return (2 * NumComponents(Mesh) - Census.Chi() - BoundaryLoopCount(Census.EdgeFaceCount)) / 2;
+	const int32 Chi = Counts.UsedVerts - Counts.Edges + Mesh.NumFaces();
+
+	return (2 * Counts.Components - Chi - Counts.Loops) / 2;
 }

@@ -42,14 +42,15 @@ namespace JOULE
 		bool Closest(const Vec3& P, int32& OutFace, Vec3& OutBary, double& OutDistSq) const;
 
 		template <typename FAccept>
-		bool ClosestWhere(const Vec3& P, const FAccept& Accept, int32& OutFace, Vec3& OutBary, double& OutDistSq) const
+		bool ClosestWhere(const Vec3& P, const FAccept& Accept, int32& OutFace, Vec3& OutBary, double& OutDistSq,
+		                  double MaxDistSq = std::numeric_limits<double>::max()) const
 		{
 			if (Nodes.empty())
 			{
 				return false;
 			}
 
-			double BestDistSq = std::numeric_limits<double>::max();
+			double BestDistSq = MaxDistSq;
 			int32 BestFace = -1;
 			Vec3 BestBary(0, 0, 0);
 

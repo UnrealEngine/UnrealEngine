@@ -29,7 +29,7 @@ namespace JOULE
 		FCutVizData Viz;
 	};
 
-	std::set<uint64> CollectMeshFineCells(const FMesh& Mesh, const Vec3& PMin, double Scale, int32 Res, int32 LatDepth);
+	std::vector<uint64> CollectMeshFineCells(const FMesh& Mesh, const Vec3& PMin, double Scale, int32 Res, int32 LatDepth);
 
 	MatX FineVertexCoords(const FMesh& Mesh, const Vec3& PMin, double Scale, double FineToVox);
 

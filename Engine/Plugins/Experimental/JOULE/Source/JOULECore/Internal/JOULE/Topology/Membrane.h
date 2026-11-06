@@ -10,6 +10,7 @@
 
 #include <map>
 #include <set>
+#include <vector>
 
 namespace JOULE
 {
@@ -17,8 +18,6 @@ namespace JOULE
 	struct FChart;
 	struct FMesh;
 
-	inline constexpr int32 GFineCellKeyBits = 20;
-	
 	inline const int32 GLocalCornerOffsets[8][3] = {
 		{0, 0, 0}, {0, 0, 1}, {0, 1, 0}, {0, 1, 1}, {1, 0, 0}, {1, 0, 1}, {1, 1, 0}, {1, 1, 1}
 	};
@@ -35,8 +34,8 @@ namespace JOULE
 	void ConformToLeaves(FChart& Chart, const FLeafGraph& G, int32 LatDepth, const Vec3& PMin,
 	                     double Scale, int32 Res, const std::set<int32>& Leaves, double Eps);
 
-	void GenusTriFineCells(const FMesh& Mesh, int32 Tri, const Vec3& PMin, double Scale, int32 Res,
-	                       int32 CellsPerAxis, std::set<uint64>& Out);
+	/** Inclusive fine-cell bounding box of a triangle */
+	void GenusTriFineBox(const FMesh& Mesh, int32 Tri, const Vec3& PMin, double Scale, int32 Res, int32 CellsPerAxis, int32 OutLo[3], int32 OutHi[3]);
 
-	FLeafGraph BuildUniformCellGraph(const std::set<uint64>& Cells, int32 LatDepth);
+	FLeafGraph BuildUniformCellGraph(std::vector<uint64>&& SortedCells, int32 LatDepth);
 }

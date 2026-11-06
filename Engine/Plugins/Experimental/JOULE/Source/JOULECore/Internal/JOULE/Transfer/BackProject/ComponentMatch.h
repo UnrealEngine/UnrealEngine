@@ -77,17 +77,6 @@ namespace JOULE
 
 		bool Traverses(int32 Tri, int32 A, int32 B) const;
 
-		int32 EdgeCount(int32 A, int32 B) const
-		{
-			int32 Count = 0;
-			for (int32 Tri : TrisOf(A))
-			{
-				Count += EdgeCorners(Tri, A, B);
-			}
-
-			return Count;
-		}
-
 		/** Three vertex ids per triangle */
 		std::vector<int32> Corners;
 
@@ -104,7 +93,7 @@ namespace JOULE
 	{
 		void BuildComponents(int32 NumFineVerts, const MatXi& FineF, int32 NumCoarseVerts, const MatXi& CoarseF);
 
-		void Build(const MatX& CoarseRest, const MatXi& CoarseF, const FTriBVH* FineAllBvh);
+		void Build(const MatX& CoarseRest, const MatXi& CoarseF, const MatX& FineRest, const MatXi& FineF, const FTriBVH* FineAllBvh);
 
 		int32 FineComponentOfCoarseVert(int32 CoarseVert) const
 		{

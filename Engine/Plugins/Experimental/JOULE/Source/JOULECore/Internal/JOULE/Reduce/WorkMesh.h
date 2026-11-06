@@ -326,6 +326,12 @@ namespace JOULE
 		/** Face slot no longer part of the surface */
 		std::vector<uint8> FDead;
 
+		/** Input face per face slot */
+		std::vector<int32> FaceSource;
+
+		/** Input vertex per face corner */
+		std::vector<int32> TriSource;
+
 		/** Vertex still carries at least one live face */
 		std::vector<uint8> VAlive;
 

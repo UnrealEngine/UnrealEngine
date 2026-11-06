@@ -20,6 +20,15 @@ namespace JOULE
 
 	inline constexpr int32 GSeamGuard = 500;
 
+	struct FLegPort
+	{
+		/** Arrangement node on a committed leg */
+		int32 Node = -1;
+
+		/** Mesh vertex on the leg's tear */
+		int32 Vert = -1;
+	};
+
 	int32 BoundaryComponentLabels(const FMesh& Mesh, std::map<int32, int32>& OutLabel);
 
 	int32 RouteOnArrangement(const FSurfaceFaceGraph& Arr, const FMesh& Mesh, const FCutSet& Cuts,
@@ -30,7 +39,7 @@ namespace JOULE
 
 	bool RouteSeamLoopConnect(const FSurfaceFaceGraph& Arr, const FMesh& Mesh, const FCutSet& Cuts,
 	                          const std::map<int32, int32>& CompOf, int32 CompCount,
-	                          std::vector<int32>& EdgePath);
+	                          const std::vector<FLegPort>& LegPorts, std::vector<int32>& EdgePath);
 
 	std::set<FUEdge> RouteSeamLegOnMesh(const FMesh& Mesh, const std::map<int32, int32>& CompOf, int32 CompCount);
 

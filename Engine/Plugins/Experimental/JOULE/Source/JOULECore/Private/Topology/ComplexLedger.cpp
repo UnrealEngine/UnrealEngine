@@ -5,6 +5,7 @@
 #include "JOULECore/Internal/JOULE/Core/EdgeKey.h"
 #include "JOULECore/Internal/JOULE/Core/JOULE.h"
 #include "JOULECore/Internal/JOULE/Core/MathTypes.h"
+#include "JOULECore/Internal/JOULE/Core/ParallelSort.h"
 #include "JOULECore/Internal/JOULE/Mesh/Mesh.h"
 #include "JOULECore/Internal/JOULE/Mesh/MeshQueries.h"
 #include "JOULECore/Internal/JOULE/Topology/Dijkstra.h"
@@ -100,6 +101,11 @@ namespace JOULE
 		Snk->Emit(Ev.str());
 	}
 
+	static const FArrSplit& SplitOfEnd(const std::vector<const FArrLocalSeg*>& SegOf, int64 Seq)
+	{
+		return (Seq & 1) ? SegOf[Seq >> 1]->SplitB : SegOf[Seq >> 1]->SplitA;
+	}
+
 	FSurfaceFaceGraph BuildSurfaceFaceArrangement(
 	const FBuildContext& Ctx, const FMesh& Mesh,
 	const Vec3& PMin, double Scale, int32 Res,
@@ -146,46 +152,11 @@ namespace JOULE
 		
 		using FNodeKey = std::array<int64, 4>;
 		
-		std::unordered_map<FNodeKey, int32, FArrNodeKeyHash> NodeOfKey;
 		std::vector<int8> NodeKind;
 		std::vector<FNodeKey> RawKeys;
-		std::vector<std::vector<int64>> NodeCtx;
 
-		auto NodeByKey = [&](const FNodeKey& Key, const Vec3& P, bool bBoundary, const FUEdge& MeshEdge,
-		                     int64 CtxA, int64 CtxB) -> int32
-		{
-			const auto Found = NodeOfKey.find(Key);
-			int32 Id;
-			if (Found != NodeOfKey.end())
-			{
-				Id = Found->second;
-				if (bBoundary) { G.NodeOnBoundary[Id] = 1; }
-				if (MeshEdge.U >= 0 && G.NodeMeshEdge[Id].U < 0)
-				{
-					G.NodeMeshEdge[Id] = MeshEdge;
-				}
-			}
-			else
-			{
-				Id = static_cast<int32>(G.NodePos.size());
-				NodeOfKey.emplace(Key, Id);
-				G.NodePos.push_back(P);
-				G.NodeOnBoundary.push_back(bBoundary ? 1 : 0);
-				G.NodeMeshEdge.push_back(MeshEdge);
-				NodeKind.push_back(static_cast<int8>(Key[0]));
-				RawKeys.push_back(Key);
-				NodeCtx.emplace_back();
-			}
-			std::vector<int64>& Ctx = NodeCtx[Id];
-			for (int64 Token : {CtxA, CtxB})
-			{
-				if (Token != 0 && std::find(Ctx.begin(), Ctx.end(), Token) == Ctx.end())
-				{
-					Ctx.push_back(Token);
-				}
-			}
-			return Id;
-		};
+		std::vector<int64> CtxTokens;
+		std::vector<int64> CtxStart;
 		
 		const auto EdgeToken = [](const FUEdge& E)
 		{
@@ -208,10 +179,12 @@ namespace JOULE
 		std::vector<FPendingEdge> Pending;
 
 		const double TangencyCutoff = Ctx.Config.Partition.ArrTangencyCutoff;
-		std::vector<FArrSplit> Splits;
+		std::vector<std::vector<FArrLocalSeg>> SegsOfTri(Mesh.NumFaces());
 
-		for (int32 Tri = 0; Tri < Mesh.NumFaces(); ++Tri)
+		ParallelFor(Mesh.NumFaces(), [&](int32 Tri)
 		{
+			std::vector<FArrSplit> Splits;
+			std::vector<FArrLocalSeg>& LocalSegs = SegsOfTri[Tri];
 			const int32 Vi[3] = {Mesh.F(Tri, 0), Mesh.F(Tri, 1), Mesh.F(Tri, 2)};
 			const Vec3 P[3] = {Q[Vi[0]], Q[Vi[1]], Q[Vi[2]]};
 			
@@ -351,26 +324,133 @@ namespace JOULE
 							continue;
 						}
 
-						const Vec3 Y0 = Cross[0] + S0 * D;
-						const Vec3 Y1 = Cross[0] + S1 * D;
 						const Vec3 Mid = Cross[0] + (0.5 * (S0 + S1)) * D;
 
-						FCutFace Face;
-						Face.Depth = LatDepth;
-						Face.Axis = Ax;
-						Face.I[Ax] = K;
-						Face.I[B1] = std::max(0, std::min(MaxCell, static_cast<int32>(std::floor(Mid(B1)))));
-						Face.I[B2] = std::max(0, std::min(MaxCell, static_cast<int32>(std::floor(Mid(B2)))));
-
-						const int32 NA = NodeByKey(Splits[i].Key, Y0, Splits[i].bBoundary, Splits[i].MeshEdge, Splits[i].CtxEdge, TriToken(Tri));
-						const int32 NB = NodeByKey(Splits[i + 1].Key, Y1, Splits[i + 1].bBoundary, Splits[i + 1].MeshEdge, Splits[i + 1].CtxEdge, TriToken(Tri));
-
-						if (NA != NB)
-						{
-							Pending.push_back({NA, NB, Tri, Face});
-						}
+						FArrLocalSeg Seg;
+						Seg.SplitA = Splits[i];
+						Seg.SplitB = Splits[i + 1];
+						Seg.Y0 = Cross[0] + S0 * D;
+						Seg.Y1 = Cross[0] + S1 * D;
+						Seg.Face.Depth = LatDepth;
+						Seg.Face.Axis = Ax;
+						Seg.Face.I[Ax] = K;
+						Seg.Face.I[B1] = std::max(0, std::min(MaxCell, static_cast<int32>(std::floor(Mid(B1)))));
+						Seg.Face.I[B2] = std::max(0, std::min(MaxCell, static_cast<int32>(std::floor(Mid(B2)))));
+						LocalSegs.push_back(Seg);
 					}
 				}
+			}
+		});
+
+		// Segment ends in registration order: triangle, then segment, then start before end
+		std::vector<int64> SegBase(Mesh.NumFaces() + 1, 0);
+		for (int32 Tri = 0; Tri < Mesh.NumFaces(); ++Tri)
+		{
+			SegBase[Tri + 1] = SegBase[Tri] + static_cast<int64>(SegsOfTri[Tri].size());
+		}
+
+		const int64 SegCount = SegBase[Mesh.NumFaces()];
+		std::vector<const FArrLocalSeg*> SegOf(SegCount);
+		std::vector<int32> SegTri(SegCount);
+		std::vector<FArrOccurrence> Occurrences(2 * SegCount);
+
+		ParallelFor(Mesh.NumFaces(), [&](int32 Tri)
+		{
+			for (size_t i = 0; i < SegsOfTri[Tri].size(); ++i)
+			{
+				const int64 Seg = SegBase[Tri] + static_cast<int64>(i);
+				SegOf[Seg] = &SegsOfTri[Tri][i];
+				SegTri[Seg] = Tri;
+				Occurrences[2 * Seg] = {SegsOfTri[Tri][i].SplitA.Key, 2 * Seg};
+				Occurrences[2 * Seg + 1] = {SegsOfTri[Tri][i].SplitB.Key, 2 * Seg + 1};
+			}
+		});
+		ParallelSort(Occurrences);
+
+		// One node per key, numbered by its first occurrence as a serial registration would
+		std::vector<FArrKeyRun> Runs;
+		for (int64 Begin = 0; Begin < static_cast<int64>(Occurrences.size());)
+		{
+			int64 End = Begin + 1;
+			while (End < static_cast<int64>(Occurrences.size()) && Occurrences[End].Key == Occurrences[Begin].Key)
+			{
+				++End;
+			}
+
+			Runs.push_back({Occurrences[Begin].Seq, Begin, End});
+			Begin = End;
+		}
+		ParallelSort(Runs);
+
+		const int32 NodeTotal = static_cast<int32>(Runs.size());
+		G.NodePos.resize(NodeTotal);
+		G.NodeOnBoundary.resize(NodeTotal);
+		G.NodeMeshEdge.resize(NodeTotal);
+		NodeKind.resize(NodeTotal);
+		RawKeys.resize(NodeTotal);
+		CtxStart.assign(NodeTotal + 1, 0);
+		std::vector<int32> NodeOfEnd(2 * SegCount);
+
+		ParallelFor(NodeTotal, [&](int32 Node)
+		{
+			const FArrKeyRun& Run = Runs[Node];
+			const int64 First = Occurrences[Run.Begin].Seq;
+			const FArrSplit& FirstSplit = SplitOfEnd(SegOf, First);
+
+			G.NodePos[Node] = (First & 1) ? SegOf[First >> 1]->Y1 : SegOf[First >> 1]->Y0;
+			G.NodeMeshEdge[Node] = FirstSplit.MeshEdge;
+			NodeKind[Node] = static_cast<int8>(Occurrences[Run.Begin].Key[0]);
+			RawKeys[Node] = Occurrences[Run.Begin].Key;
+
+			bool bBoundary = false;
+			int64 TokenCount = 0;
+			for (int64 i = Run.Begin; i < Run.End; ++i)
+			{
+				const FArrSplit& Split = SplitOfEnd(SegOf, Occurrences[i].Seq);
+				bBoundary = bBoundary || Split.bBoundary;
+				if (G.NodeMeshEdge[Node].U < 0 && Split.MeshEdge.U >= 0)
+				{
+					G.NodeMeshEdge[Node] = Split.MeshEdge;
+				}
+
+				NodeOfEnd[Occurrences[i].Seq] = Node;
+				TokenCount += (Split.CtxEdge != 0 ? 1 : 0) + 1;
+			}
+
+			G.NodeOnBoundary[Node] = bBoundary ? 1 : 0;
+			CtxStart[Node + 1] = TokenCount;
+		});
+
+		for (int32 Node = 0; Node < NodeTotal; ++Node)
+		{
+			CtxStart[Node + 1] += CtxStart[Node];
+		}
+
+		CtxTokens.resize(CtxStart[NodeTotal]);
+		ParallelFor(NodeTotal, [&](int32 Node)
+		{
+			int64 Out = CtxStart[Node];
+			for (int64 i = Runs[Node].Begin; i < Runs[Node].End; ++i)
+			{
+				const int64 Seq = Occurrences[i].Seq;
+				const FArrSplit& Split = SplitOfEnd(SegOf, Seq);
+				if (Split.CtxEdge != 0)
+				{
+					CtxTokens[Out++] = Split.CtxEdge;
+				}
+				CtxTokens[Out++] = TriToken(SegTri[Seq >> 1]);
+			}
+		});
+
+		Pending.reserve(SegCount);
+		for (int64 Seg = 0; Seg < SegCount; ++Seg)
+		{
+			const int32 NA = NodeOfEnd[2 * Seg];
+			const int32 NB = NodeOfEnd[2 * Seg + 1];
+
+			if (NA != NB)
+			{
+				Pending.push_back({NA, NB, SegTri[Seg], SegOf[Seg]->Face});
 			}
 		}
 
@@ -388,22 +468,22 @@ namespace JOULE
 
 		// Write parents
 		{
-			std::map<std::array<int64, 3>, std::vector<int32>> Buckets;
-			
-			for (int32 i = 0; i < RawCount; ++i)
+			std::vector<FMergeBucketEntry> Buckets(RawCount);
+			ParallelFor(RawCount, [&Buckets, &G](int32 i)
 			{
-				Buckets[{std::llround(G.NodePos[i](0) * GArrMergeBucketScale),
-				         std::llround(G.NodePos[i](1) * GArrMergeBucketScale),
-				         std::llround(G.NodePos[i](2) * GArrMergeBucketScale)}].push_back(i);
-			}
+				Buckets[i] = {{std::llround(G.NodePos[i](0) * GArrMergeBucketScale),
+				               std::llround(G.NodePos[i](1) * GArrMergeBucketScale),
+				               std::llround(G.NodePos[i](2) * GArrMergeBucketScale)}, i};
+			});
+			ParallelSort(Buckets);
 
 			auto SharesCtx = [&](int32 A, int32 B)
 			{
-				for (int64 TokenA : NodeCtx[A])
+				for (int64 i = CtxStart[A]; i < CtxStart[A + 1]; ++i)
 				{
-					for (int64 TokenB : NodeCtx[B])
+					for (int64 j = CtxStart[B]; j < CtxStart[B + 1]; ++j)
 					{
-						if (TokenA == TokenB)
+						if (CtxTokens[i] == CtxTokens[j])
 						{
 							return true;
 						}
@@ -413,16 +493,22 @@ namespace JOULE
 				return false;
 			};
 
-			for (const auto& [BucketKey, Ids] : Buckets)
+			for (size_t Begin = 0; Begin < Buckets.size();)
 			{
-				for (size_t i = 0; i < Ids.size(); ++i)
+				size_t End = Begin + 1;
+				while (End < Buckets.size() && Buckets[End].Key == Buckets[Begin].Key)
 				{
-					for (size_t j = i + 1; j < Ids.size(); ++j)
+					++End;
+				}
+
+				for (size_t i = Begin; i < End; ++i)
+				{
+					for (size_t j = i + 1; j < End; ++j)
 					{
-						if (SharesCtx(Ids[i], Ids[j]))
+						if (SharesCtx(Buckets[i].Node, Buckets[j].Node))
 						{
-							const int32 Ra = FindRoot(Ids[i]);
-							const int32 Rb = FindRoot(Ids[j]);
+							const int32 Ra = FindRoot(Buckets[i].Node);
+							const int32 Rb = FindRoot(Buckets[j].Node);
 							if (Ra != Rb)
 							{
 								Parent[Ra] = Rb;
@@ -430,13 +516,21 @@ namespace JOULE
 						}
 					}
 				}
+
+				Begin = End;
 			}
+		}
+
+		std::vector<int32> RootOfRaw(RawCount);
+		for (int32 i = 0; i < RawCount; ++i)
+		{
+			RootOfRaw[i] = FindRoot(i);
 		}
 
 		std::vector<int32> RootRep(RawCount, -1);
 		for (int32 i = 0; i < RawCount; ++i)
 		{
-			const int32 Root = FindRoot(i);
+			const int32 Root = RootOfRaw[i];
 			if (RootRep[Root] < 0 || NodeKind[i] < NodeKind[RootRep[Root]] || (NodeKind[i] == NodeKind[RootRep[Root]] && i < RootRep[Root]))
 			{
 				RootRep[Root] = i;
@@ -445,7 +539,7 @@ namespace JOULE
 
 		for (int32 i = 0; i < RawCount; ++i)
 		{
-			const int32 Rep = RootRep[FindRoot(i)];
+			const int32 Rep = RootRep[RootOfRaw[i]];
 			if (i == Rep)
 			{
 				continue;
@@ -464,9 +558,12 @@ namespace JOULE
 		std::vector<uint8> NewBoundary;
 		std::vector<FUEdge> NewMeshEdge;
 
+		NewPos.reserve(RawCount);
+		NewBoundary.reserve(RawCount);
+		NewMeshEdge.reserve(RawCount);
 		for (int32 i = 0; i < RawCount; ++i)
 		{
-			const int32 Rep = RootRep[FindRoot(i)];
+			const int32 Rep = RootRep[RootOfRaw[i]];
 			if (NewId[Rep] < 0)
 			{
 				NewId[Rep] = static_cast<int32>(NewPos.size());
@@ -480,29 +577,40 @@ namespace JOULE
 		G.NodePos = std::move(NewPos);
 		G.NodeOnBoundary.assign(NewBoundary.begin(), NewBoundary.end());
 		G.NodeMeshEdge = std::move(NewMeshEdge);
-		G.Incident.assign(G.NodePos.size(), FNodeIncidence());
 
-		std::set<FUEdge> EdgeSeen;
-		for (const FPendingEdge& PendingEdge : Pending)
+		// The first pending edge per canonical node pair wins
+		constexpr uint64 NoPair = ~0ull;
+		const int32 PendingCount = static_cast<int32>(Pending.size());
+		std::vector<FEdgeSlot> PairSlots(PendingCount);
+		ParallelFor(PendingCount, [&](int32 i)
 		{
+			const int32 A = NewId[Pending[i].A];
+			const int32 B = NewId[Pending[i].B];
+			const bool bValid = A != B && (G.NodePos[A] - G.NodePos[B]).norm() > GArrParamEps;
+			PairSlots[i] = {bValid ? PackUndirectedEdge(A, B) : NoPair, i};
+		});
+		ParallelSort(PairSlots);
+
+		std::vector<char> bFirst(PendingCount, 0);
+		for (int32 i = 0; i < PendingCount; ++i)
+		{
+			if (PairSlots[i].Edge != NoPair && (i == 0 || PairSlots[i].Edge != PairSlots[i - 1].Edge))
+			{
+				bFirst[PairSlots[i].Slot] = 1;
+			}
+		}
+
+		for (int32 i = 0; i < PendingCount; ++i)
+		{
+			if (!bFirst[i])
+			{
+				continue;
+			}
+
+			const FPendingEdge& PendingEdge = Pending[i];
 			const int32 A = NewId[PendingEdge.A];
 			const int32 B = NewId[PendingEdge.B];
-
-			if (A == B)
-			{
-				continue;
-			}
-
 			const double Length = (G.NodePos[A] - G.NodePos[B]).norm();
-			if (Length <= GArrParamEps)
-			{
-				continue;
-			}
-
-			if (!EdgeSeen.insert(MakeUEdge(A, B)).second)
-			{
-				continue;
-			}
 
 			const int32 Ei = static_cast<int32>(G.Edges.size());
 			FArrEdge E;
@@ -513,8 +621,27 @@ namespace JOULE
 			E.Length = Length;
 
 			G.Edges.push_back(E);
-			G.Incident[A].Edges.push_back(Ei);
-			G.Incident[B].Edges.push_back(Ei);
+		}
+
+		// Incident edges per node in edge order
+		const int32 CanonNodes = static_cast<int32>(G.NodePos.size());
+		G.IncidentStart.assign(CanonNodes + 1, 0);
+		for (const FArrEdge& E : G.Edges)
+		{
+			++G.IncidentStart[E.A + 1];
+			++G.IncidentStart[E.B + 1];
+		}
+		for (int32 Node = 0; Node < CanonNodes; ++Node)
+		{
+			G.IncidentStart[Node + 1] += G.IncidentStart[Node];
+		}
+
+		G.IncidentEdges.resize(G.IncidentStart[CanonNodes]);
+		std::vector<int32> IncidentCursor(G.IncidentStart.begin(), G.IncidentStart.end() - 1);
+		for (int32 Ei = 0; Ei < static_cast<int32>(G.Edges.size()); ++Ei)
+		{
+			G.IncidentEdges[IncidentCursor[G.Edges[Ei].A]++] = Ei;
+			G.IncidentEdges[IncidentCursor[G.Edges[Ei].B]++] = Ei;
 		}
 
 		if (OutShadow)
@@ -526,7 +653,7 @@ namespace JOULE
 
 			for (int32 i = 0; i < RawCount; ++i)
 			{
-				if (RootRep[FindRoot(i)] != i)
+				if (RootRep[RootOfRaw[i]] != i)
 				{
 					continue;
 				}
@@ -545,18 +672,41 @@ namespace JOULE
 				}
 			}
 
-			for (const auto& [NodeKey, RawNode] : NodeOfKey)
+			// A crossing merged into another node still lies on its own mesh edge
+			for (int32 i = 0; i < RawCount; ++i)
 			{
-				if (NodeKey[0] == 0)
+				if (NodeKind[i] != 1 || RootRep[RootOfRaw[i]] == i)
 				{
-					OutShadow->VertNode[static_cast<int32>(NodeKey[1])] =
-					    NewId[RootRep[FindRoot(RawNode)]];
+					continue;
+				}
+
+				const int32 Id = NewId[i];
+				const uint64 EdgeKey = static_cast<uint64>(RawKeys[i][1]);
+				const FUEdge Edge = {UnpackEdgeLo(EdgeKey), UnpackEdgeHi(EdgeKey)};
+				std::vector<FUEdge>& Merged = OutShadow->NodeMergedEdges[Id];
+				if (!(Edge == OutShadow->NodeEdgeKey[Id]) && std::find(Merged.begin(), Merged.end(), Edge) == Merged.end())
+				{
+					Merged.push_back(Edge);
 				}
 			}
 
-			std::set<std::array<int32, 3>> TriSegSeen;
+			OutShadow->VertNode.assign(Mesh.NumVerts(), -1);
+			for (int32 RawNode = 0; RawNode < RawCount; ++RawNode)
+			{
+				if (RawKeys[RawNode][0] == 0)
+				{
+					OutShadow->VertNode[static_cast<int32>(RawKeys[RawNode][1])] = NewId[RootRep[RootOfRaw[RawNode]]];
+				}
+			}
+
+			size_t TriBegin = 0;
 			for (const FPendingEdge& PendingEdge : Pending)
 			{
+				if (OutShadow->TriSegs.size() > TriBegin && OutShadow->TriSegs[TriBegin][0] != PendingEdge.Tri)
+				{
+					TriBegin = OutShadow->TriSegs.size();
+				}
+
 				const int32 A = NewId[PendingEdge.A];
 				const int32 B = NewId[PendingEdge.B];
 
@@ -566,9 +716,10 @@ namespace JOULE
 				}
 
 				const FUEdge Pair = MakeUEdge(A, B);
-				if (TriSegSeen.insert({PendingEdge.Tri, Pair.U, Pair.V}).second)
+				const std::array<int32, 3> TriSeg = {PendingEdge.Tri, Pair.U, Pair.V};
+				if (std::find(OutShadow->TriSegs.begin() + TriBegin, OutShadow->TriSegs.end(), TriSeg) == OutShadow->TriSegs.end())
 				{
-					OutShadow->TriSegs.push_back({PendingEdge.Tri, Pair.U, Pair.V});
+					OutShadow->TriSegs.push_back(TriSeg);
 				}
 			}
 		}
@@ -593,22 +744,35 @@ namespace JOULE
 
 	void BuildMeshReference(const FMesh& Mesh, int32 NV, int32 NF, FComplexBuildScratch& S)
 	{
-		std::set<int32> UsedVerts;
+		// Faces per undirected edge, the first two in face order
+		std::vector<char> Used(NV, 0);
+		std::vector<FEdgeSlot> Slots(3 * static_cast<size_t>(NF));
 		for (int32 Tri = 0; Tri < NF; ++Tri)
 		{
 			for (int32 TriEdge = 0; TriEdge < 3; ++TriEdge)
 			{
 				const int32 A = Mesh.F(Tri, TriEdge);
 				const int32 B = Mesh.F(Tri, (TriEdge + 1) % 3);
-				UsedVerts.insert(A);
-
-				std::array<int32, 3>& Use = S.EdgeTris.try_emplace(MakeUEdge(A, B), std::array<int32, 3>{-1, -1, 0}).first->second;
-				if (Use[2] < 2)
-				{
-					Use[Use[2]] = Tri;
-				}
-				++Use[2];
+				Used[A] = 1;
+				Slots[3 * Tri + TriEdge] = {PackUndirectedEdge(A, B), 3 * Tri + TriEdge};
 			}
+		}
+		ParallelSort(Slots);
+
+		S.EdgeTris.clear();
+		for (size_t i = 0; i < Slots.size(); ++i)
+		{
+			if (i == 0 || Slots[i].Edge != Slots[i - 1].Edge)
+			{
+				S.EdgeTris.push_back({{UnpackEdgeLo(Slots[i].Edge), UnpackEdgeHi(Slots[i].Edge)}, {-1, -1, 0}});
+			}
+
+			std::array<int32, 3>& Use = S.EdgeTris.back().Use;
+			if (Use[2] < 2)
+			{
+				Use[Use[2]] = Slots[i].Slot / 3;
+			}
+			++Use[2];
 		}
 
 		std::vector<int32> VParent(NV);
@@ -618,38 +782,82 @@ namespace JOULE
 		}
 		auto FindV = [&VParent](int32 X) { return FindRootOf(VParent, X); };
 
-		for (const auto& [MeshEdge, TriUse] : S.EdgeTris)
+		for (const FEdgeTriUse& Entry : S.EdgeTris)
 		{
-			const int32 Ra = FindV(MeshEdge.U);
-			const int32 Rb = FindV(MeshEdge.V);
+			const int32 Ra = FindV(Entry.Edge.U);
+			const int32 Rb = FindV(Entry.Edge.V);
 			if (Ra != Rb)
 			{
 				VParent[Ra] = Rb;
 			}
 		}
 
-		std::set<int32> CompRoots;
+		std::vector<char> bCompRoot(NV, 0);
 		for (int32 Tri = 0; Tri < NF; ++Tri)
 		{
-			CompRoots.insert(FindV(Mesh.F(Tri, 0)));
+			bCompRoot[FindV(Mesh.F(Tri, 0))] = 1;
 		}
 
 		S.Loops = BoundaryLoops(Mesh);
-		S.MeshComps = static_cast<int32>(CompRoots.size());
+		S.MeshComps = static_cast<int32>(std::count(bCompRoot.begin(), bCompRoot.end(), 1));
 		S.MeshB = static_cast<int32>(S.Loops.size());
-		S.MeshChi = static_cast<int32>(UsedVerts.size()) - static_cast<int32>(S.EdgeTris.size()) + NF;
+		S.MeshChi = static_cast<int32>(std::count(Used.begin(), Used.end(), 1)) - static_cast<int32>(S.EdgeTris.size()) + NF;
 		S.MeshGenus = (2 * S.MeshComps - S.MeshChi - S.MeshB) / 2;
+	}
+
+	static FEdgeNodeSpan NodesOnEdge(const FComplexBuildScratch& S, const FUEdge& E)
+	{
+		const uint64 Key = PackUndirectedEdge(E.U, E.V);
+		const auto It = std::lower_bound(S.NodeEdgeKeys.begin(), S.NodeEdgeKeys.end(), Key);
+		if (It == S.NodeEdgeKeys.end() || *It != Key)
+		{
+			return {};
+		}
+
+		const size_t Index = static_cast<size_t>(It - S.NodeEdgeKeys.begin());
+
+		return {S.NodeEdgeItems.data() + S.NodeEdgeStart[Index], S.NodeEdgeItems.data() + S.NodeEdgeStart[Index + 1]};
+	}
+
+	static const FSegPrRecord* FindSegPr(const FComplexBuildScratch& S, const FPlanarEdge& Pr)
+	{
+		const auto It = std::lower_bound(
+			S.SegPrOf.begin(),
+			S.SegPrOf.end(),
+			Pr,
+			[](const FSegPrRecord& R, const FPlanarEdge& K) { return R.Sub < K; }
+		);
+
+		return It != S.SegPrOf.end() && It->Sub == Pr ? &*It : nullptr;
+	}
+
+	static void SortSegPrOf(std::vector<FSegPrRecord>& Records)
+	{
+		ParallelSort(Records);
+
+		// First registration per sub-edge wins
+		const auto Last = std::unique(
+			Records.begin(),
+			Records.end(),
+			[](const FSegPrRecord& X, const FSegPrRecord& Y) { return X.Sub == Y.Sub; }
+		);
+		Records.erase(Last, Records.end());
 	}
 
 	void BuildNodeRegistry(const FMesh& Mesh, const FSurfaceFaceGraph& G,
 	                       const FComplexShadowData& Shadow, const std::vector<Vec3>& Q,
 	                       FComplexBuildScratch& S)
 	{
-		for (int32 Node = 0; Node < static_cast<int32>(G.NodePos.size()); ++Node)
+		const int32 NodeCount = static_cast<int32>(G.NodePos.size());
+
+		// Crossings on their own mesh edge, and on the edges of crossings merged into them
+		std::vector<FEdgeNodeEntry> OwnEdge(NodeCount);
+		std::vector<char> bOwnEdge(NodeCount, 0);
+		ParallelFor(NodeCount, [&](int32 Node)
 		{
 			if (Shadow.NodeKind[Node] != 1 || Shadow.NodeEdgeKey[Node].U < 0)
 			{
-				continue;
+				return;
 			}
 
 			const FUEdge E = Shadow.NodeEdgeKey[Node];
@@ -657,365 +865,575 @@ namespace JOULE
 			const double L2 = D.squaredNorm();
 			const double T = L2 > 0.0 ? (G.NodePos[Node] - Q[E.U]).dot(D) / L2 : 0.0;
 
-			S.NodeOnEdge[E].push_back({T, Node});
+			OwnEdge[Node] = {PackUndirectedEdge(E.U, E.V), {T, Node}};
+			bOwnEdge[Node] = 1;
+		});
+
+		std::vector<FEdgeNodeEntry> Entries;
+		Entries.reserve(NodeCount);
+		for (int32 Node = 0; Node < NodeCount; ++Node)
+		{
+			if (bOwnEdge[Node])
+			{
+				Entries.push_back(OwnEdge[Node]);
+			}
 		}
 
-		for (auto& [MeshEdge, EdgeNodes] : S.NodeOnEdge)
+		for (const auto& [Node, Edges] : Shadow.NodeMergedEdges)
 		{
-			std::sort(EdgeNodes.begin(), EdgeNodes.end());
+			for (const FUEdge& E : Edges)
+			{
+				const Vec3 D = Q[E.V] - Q[E.U];
+				const double L2 = D.squaredNorm();
+				const double T = L2 > 0.0 ? (G.NodePos[Node] - Q[E.U]).dot(D) / L2 : 0.0;
+
+				Entries.push_back({PackUndirectedEdge(E.U, E.V), {T, Node}});
+			}
 		}
+
+		std::vector<FEdgeNodeKey> Registered(Entries.size());
+		for (size_t i = 0; i < Entries.size(); ++i)
+		{
+			Registered[i] = {Entries[i].Edge, Entries[i].Item.Node, -1};
+		}
+		ParallelSort(Registered);
 
 		const auto PKeyOf = [&Shadow](int32 Node)
 		{
 			return Shadow.NodeKind[Node] == 0 ? VKey(Shadow.NodeVert[Node]) : NKey(Node);
 		};
 
-		for (const FArrEdge& ArrEdge : G.Edges)
+		const int32 EdgeCount = static_cast<int32>(G.Edges.size());
+		S.SegSeenKeys.resize(EdgeCount);
+		S.SegPrOf.clear();
+		S.SegPrOf.reserve(EdgeCount);
+		for (int32 Ei = 0; Ei < EdgeCount; ++Ei)
 		{
-			S.SegSeen.insert(MakeUEdge(ArrEdge.A, ArrEdge.B));
+			const FArrEdge& ArrEdge = G.Edges[Ei];
+			S.SegSeenKeys[Ei] = PackUndirectedEdge(ArrEdge.A, ArrEdge.B);
 
 			const int64 Ka = PKeyOf(ArrEdge.A);
 			const int64 Kb = PKeyOf(ArrEdge.B);
 			if (Ka != Kb)
 			{
-				S.SegPrOf.emplace(SortedPEdge(Ka, Kb), MakeUEdge(ArrEdge.A, ArrEdge.B));
+				S.SegPrOf.push_back({SortedPEdge(Ka, Kb), MakeUEdge(ArrEdge.A, ArrEdge.B), -1, Ei});
 			}
 		}
+		ParallelSort(S.SegSeenKeys);
+		S.SegSeenKeys.erase(std::unique(S.SegSeenKeys.begin(), S.SegSeenKeys.end()), S.SegSeenKeys.end());
 
+		S.TriSegsOf.assign(Mesh.NumFaces(), {});
 		for (const std::array<int32, 3>& TriSeg : Shadow.TriSegs)
 		{
 			S.TriSegsOf[TriSeg[0]].push_back({TriSeg[1], TriSeg[2]});
 		}
 
+		// Segment nodes found lying on a side of their triangle, unless already registered there
+		std::vector<std::vector<FEdgeNodeEntry>> FoundOfTri(Mesh.NumFaces());
+		ParallelFor(Mesh.NumFaces(), [&](int32 Tri)
 		{
-			std::set<FEdgeNodeReg> Registered;
-			for (const auto& [MeshEdge, EdgeNodes] : S.NodeOnEdge)
+			for (const FTriSeg& Seg : S.TriSegsOf[Tri])
 			{
-				for (const FEdgeNode& TN : EdgeNodes)
+				for (const int32 Node : {Seg.NodeA, Seg.NodeB})
 				{
-					Registered.insert({MeshEdge, TN.Node});
-				}
-			}
-
-			for (const auto& [Tri, Segs] : S.TriSegsOf)
-			{
-				for (const FTriSeg& Seg : Segs)
-				{
-					for (const int32 Node : {Seg.NodeA, Seg.NodeB})
+					// Corner-keyed: already a chain endpoint
+					if (Shadow.NodeKind[Node] == 0)
 					{
-						if (Shadow.NodeKind[Node] == 0)
+						continue;
+					}
+
+					const Vec3& P = G.NodePos[Node];
+
+					for (int32 TriEdge = 0; TriEdge < 3; ++TriEdge)
+					{
+						const FUEdge Me = MakeUEdge(Mesh.F(Tri, TriEdge), Mesh.F(Tri, (TriEdge + 1) % 3));
+						const FEdgeNodeKey Probe = {PackUndirectedEdge(Me.U, Me.V), Node, -1};
+						const auto Reg = std::lower_bound(Registered.begin(), Registered.end(), Probe);
+						if (Reg != Registered.end() && Reg->Edge == Probe.Edge && Reg->Node == Node)
 						{
-							// corner-keyed: already a chain endpoint
 							continue;
 						}
 
-						const Vec3& P = G.NodePos[Node];
-
-						for (int32 TriEdge = 0; TriEdge < 3; ++TriEdge)
+						const Vec3 D = Q[Me.V] - Q[Me.U];
+						const double L2 = D.squaredNorm();
+						if (L2 <= 0.0)
 						{
-							const FUEdge Me = MakeUEdge(Mesh.F(Tri, TriEdge),
-							                            Mesh.F(Tri, (TriEdge + 1) % 3));
-							if (Registered.count({Me, Node}))
-							{
-								continue;
-							}
-
-							const Vec3 D = Q[Me.V] - Q[Me.U];
-							const double L2 = D.squaredNorm();
-							if (L2 <= 0.0)
-							{
-								continue;
-							}
-
-							const double T = (P - Q[Me.U]).dot(D) / L2;
-							if (T < -GArrParamEps || T > 1.0 + GArrParamEps)
-							{
-								continue;
-							}
-
-							const Vec3 Perp = (P - Q[Me.U]) - T * D;
-							if (Perp.squaredNorm() > GArrOnEdgeRelTol2 * L2)
-							{
-								continue;
-							}
-
-							S.NodeOnEdge[Me].push_back({T, Node});
-							Registered.insert({Me, Node});
+							continue;
 						}
+
+						const double T = (P - Q[Me.U]).dot(D) / L2;
+						if (T < -GArrParamEps || T > 1.0 + GArrParamEps)
+						{
+							continue;
+						}
+
+						const Vec3 Perp = (P - Q[Me.U]) - T * D;
+						if (Perp.squaredNorm() > GArrOnEdgeRelTol2 * L2)
+						{
+							continue;
+						}
+
+						FoundOfTri[Tri].push_back({Probe.Edge, {T, Node}});
+					}
+				}
+			}
+		});
+
+		// The first triangle to find a node on an edge registers it
+		std::vector<FEdgeNodeKey> Found;
+		std::vector<FEdgeNodeEntry> FoundEntries;
+		for (int32 Tri = 0; Tri < Mesh.NumFaces(); ++Tri)
+		{
+			for (const FEdgeNodeEntry& Entry : FoundOfTri[Tri])
+			{
+				Found.push_back({Entry.Edge, Entry.Item.Node, static_cast<int32>(FoundEntries.size())});
+				FoundEntries.push_back(Entry);
+			}
+		}
+		ParallelSort(Found);
+		for (size_t i = 0; i < Found.size(); ++i)
+		{
+			if (i == 0 || Found[i].Edge != Found[i - 1].Edge || Found[i].Node != Found[i - 1].Node)
+			{
+				Entries.push_back(FoundEntries[Found[i].Tri]);
+			}
+		}
+
+		// Nodes per carrying edge by parameter
+		ParallelSort(Entries);
+		S.NodeEdgeKeys.clear();
+		S.NodeEdgeStart.clear();
+		S.NodeEdgeItems.resize(Entries.size());
+		for (size_t i = 0; i < Entries.size(); ++i)
+		{
+			if (i == 0 || Entries[i].Edge != Entries[i - 1].Edge)
+			{
+				S.NodeEdgeKeys.push_back(Entries[i].Edge);
+				S.NodeEdgeStart.push_back(static_cast<int32>(i));
+			}
+			S.NodeEdgeItems[i] = Entries[i].Item;
+		}
+		S.NodeEdgeStart.push_back(static_cast<int32>(Entries.size()));
+	}
+
+	struct FKeyPos
+	{
+		/** Planar key of the point */
+		int64 Key = 0;
+
+		/** In-plane position */
+		std::array<double, 2> P = {0.0, 0.0};
+	};
+
+	struct FKeyAngle
+	{
+		/** Neighbor key */
+		int64 Key = 0;
+
+		/** Direction from the center */
+		double Angle = 0.0;
+	};
+
+	struct FHalfEdgeNext
+	{
+		/** Arriving half-edge */
+		FPlanarEdge From;
+
+		/** Half-edge leaving the head of From */
+		FPlanarEdge To;
+	};
+
+	static std::array<double, 2>* FindPos(std::vector<FKeyPos>& Pos2, int64 Key)
+	{
+		const auto It = std::lower_bound(Pos2.begin(), Pos2.end(), Key, [](const FKeyPos& E, int64 K) { return E.Key < K; });
+
+		return It != Pos2.end() && It->Key == Key ? &It->P : nullptr;
+	}
+
+	static void SetPos(std::vector<FKeyPos>& Pos2, int64 Key, const std::array<double, 2>& P)
+	{
+		const auto It = std::lower_bound(Pos2.begin(), Pos2.end(), Key, [](const FKeyPos& E, int64 K) { return E.Key < K; });
+		if (It != Pos2.end() && It->Key == Key)
+		{
+			It->P = P;
+			return;
+		}
+
+		Pos2.insert(It, {Key, P});
+	}
+
+	static std::array<double, 2> ToPlane(const Vec3& P0, const Vec3& U, const Vec3& W, const Vec3& P)
+	{
+		const Vec3 D = P - P0;
+
+		return std::array<double, 2>{D.dot(U), D.dot(W)};
+	}
+
+	static void TraceTriSubfaces(const FMesh& Mesh, const FSurfaceFaceGraph& G, const FComplexShadowData& Shadow,
+	                             const std::vector<Vec3>& Q, const FComplexBuildScratch& S, int32 Tri, FTriSubfaces& Out)
+	{
+		const auto PKeyOf = [&Shadow](int32 Node)
+		{
+			return Shadow.NodeKind[Node] == 0 ? VKey(Shadow.NodeVert[Node]) : NKey(Node);
+		};
+
+		const int32 Vi[3] = {Mesh.F(Tri, 0), Mesh.F(Tri, 1), Mesh.F(Tri, 2)};
+		const Vec3 P0 = Q[Vi[0]];
+		const Vec3 E1 = Q[Vi[1]] - P0;
+		const Vec3 E2 = Q[Vi[2]] - P0;
+		const Vec3 Nrm = E1.cross(E2);
+
+		if (Nrm.norm() < GComplexDegenerateNormal)
+		{
+			Out.bDegenerate = true;
+			return;
+		}
+
+		const Vec3 U = E1 / E1.norm();
+		Vec3 W = Nrm.cross(U);
+		W /= W.norm();
+
+		std::vector<FKeyPos> Pos2;
+		for (int32 Corner = 0; Corner < 3; ++Corner)
+		{
+			SetPos(Pos2, VKey(Vi[Corner]), ToPlane(P0, U, W, Q[Vi[Corner]]));
+		}
+
+		std::vector<FPlanarEdge> Pedges;
+		std::array<std::vector<int64>, 3> SideChains;
+		for (int32 TriEdge = 0; TriEdge < 3; ++TriEdge)
+		{
+			const int32 A = Vi[TriEdge];
+			const int32 B = Vi[(TriEdge + 1) % 3];
+			const FUEdge Me = MakeUEdge(A, B);
+
+			std::vector<int64>& Keys = SideChains[TriEdge];
+			Keys.push_back(VKey(A));
+
+			const FEdgeNodeSpan Lst = NodesOnEdge(S, Me);
+			if (!Lst.empty())
+			{
+				if (A == Me.U)
+				{
+					for (const FEdgeNode& TN : Lst)
+					{
+						Keys.push_back(PKeyOf(TN.Node));
+						SetPos(Pos2, PKeyOf(TN.Node), ToPlane(P0, U, W, G.NodePos[TN.Node]));
+					}
+				}
+				else
+				{
+					for (auto It = Lst.rbegin(); It != Lst.rend(); ++It)
+					{
+						Keys.push_back(PKeyOf(It->Node));
+						SetPos(Pos2, PKeyOf(It->Node), ToPlane(P0, U, W, G.NodePos[It->Node]));
 					}
 				}
 			}
 
-			for (auto& [MeshEdge, EdgeNodes] : S.NodeOnEdge)
+			Keys.push_back(VKey(B));
+
+			for (size_t i = 0; i + 1 < Keys.size(); ++i)
 			{
-				std::sort(EdgeNodes.begin(), EdgeNodes.end());
+				if (Keys[i] != Keys[i + 1])
+				{
+					Pedges.push_back(SortedPEdge(Keys[i], Keys[i + 1]));
+				}
 			}
 		}
+
+		for (const FTriSeg& Seg : S.TriSegsOf[Tri])
+		{
+			const int64 Ka = PKeyOf(Seg.NodeA);
+			const int64 Kb = PKeyOf(Seg.NodeB);
+			if (Ka == Kb)
+			{
+				continue;
+			}
+
+			if (!FindPos(Pos2, Ka))
+			{
+				SetPos(Pos2, Ka, ToPlane(P0, U, W, G.NodePos[Seg.NodeA]));
+			}
+
+			if (!FindPos(Pos2, Kb))
+			{
+				SetPos(Pos2, Kb, ToPlane(P0, U, W, G.NodePos[Seg.NodeB]));
+			}
+
+			bool bPlaced = false;
+			for (const std::vector<int64>& Chain : SideChains)
+			{
+				const auto ItA = std::find(Chain.begin(), Chain.end(), Ka);
+				const auto ItB = std::find(Chain.begin(), Chain.end(), Kb);
+				if (ItA == Chain.end() || ItB == Chain.end())
+				{
+					continue;
+				}
+
+				int32 Ia = static_cast<int32>(ItA - Chain.begin());
+				int32 Ib = static_cast<int32>(ItB - Chain.begin());
+				if (Ia > Ib)
+				{
+					std::swap(Ia, Ib);
+				}
+
+				for (int32 i = Ia; i < Ib; ++i)
+				{
+					if (Chain[i] == Chain[i + 1])
+					{
+						continue;
+					}
+
+					const FPlanarEdge Sub = SortedPEdge(Chain[i], Chain[i + 1]);
+					Pedges.push_back(Sub);
+					Out.SegPr.push_back({Sub, MakeUEdge(Seg.NodeA, Seg.NodeB)});
+				}
+
+				bPlaced = true;
+				break;
+			}
+
+			if (!bPlaced)
+			{
+				Pedges.push_back(SortedPEdge(Ka, Kb));
+			}
+		}
+
+		std::sort(Pedges.begin(), Pedges.end());
+		Pedges.erase(std::unique(Pedges.begin(), Pedges.end()), Pedges.end());
+
+		const std::array<double, 2> A2 = *FindPos(Pos2, VKey(Vi[0]));
+		const std::array<double, 2> B2 = *FindPos(Pos2, VKey(Vi[1]));
+		const std::array<double, 2> C2 = *FindPos(Pos2, VKey(Vi[2]));
+		if ((B2[0] - A2[0]) * (C2[1] - A2[1]) - (B2[1] - A2[1]) * (C2[0] - A2[0]) < 0.0)
+		{
+			for (FKeyPos& Point : Pos2)
+			{
+				Point.P[1] = -Point.P[1];
+			}
+		}
+
+		// Center -> neighbors, grouped by center in key order, each group in insertion order
+		std::vector<FPlanarEdge> Adj;
+		Adj.reserve(2 * Pedges.size());
+		for (const FPlanarEdge& Pedge : Pedges)
+		{
+			Adj.push_back({Pedge.A, Pedge.B});
+			Adj.push_back({Pedge.B, Pedge.A});
+		}
+		std::stable_sort(Adj.begin(), Adj.end(), [](const FPlanarEdge& X, const FPlanarEdge& Y) { return X.A < Y.A; });
+
+		std::vector<FHalfEdgeNext> NextHE;
+		NextHE.reserve(Adj.size());
+		std::vector<FKeyAngle> Neighbors;
+		int32 CenterCount = 0;
+		for (size_t Begin = 0; Begin < Adj.size();)
+		{
+			const int64 CenterKey = Adj[Begin].A;
+			size_t End = Begin;
+			while (End < Adj.size() && Adj[End].A == CenterKey)
+			{
+				++End;
+			}
+
+			const std::array<double, 2> C = *FindPos(Pos2, CenterKey);
+			Neighbors.clear();
+			for (size_t i = Begin; i < End; ++i)
+			{
+				const std::array<double, 2>& Pn = *FindPos(Pos2, Adj[i].B);
+				Neighbors.push_back({Adj[i].B, std::atan2(Pn[1] - C[1], Pn[0] - C[0])});
+			}
+
+			std::sort(Neighbors.begin(), Neighbors.end(), [](const FKeyAngle& Ma, const FKeyAngle& Mb) { return Ma.Angle < Mb.Angle; });
+
+			const int32 Deg = static_cast<int32>(Neighbors.size());
+			for (int32 i = 0; i < Deg; ++i)
+			{
+				// Next half-edge after arriving m->k: leave along the CW-previous neighbor of m
+				NextHE.push_back({{Neighbors[i].Key, CenterKey}, {CenterKey, Neighbors[(i - 1 + Deg) % Deg].Key}});
+			}
+
+			++CenterCount;
+			Begin = End;
+		}
+
+		std::sort(NextHE.begin(), NextHE.end(), [](const FHalfEdgeNext& X, const FHalfEdgeNext& Y) { return X.From < Y.From; });
+
+		std::vector<char> Visited(NextHE.size(), 0);
+		std::vector<FPlanarEdge> Orbit;
+		int32 NOrbits = 0;
+		for (size_t Start = 0; Start < NextHE.size(); ++Start)
+		{
+			if (Visited[Start])
+			{
+				continue;
+			}
+
+			Orbit.clear();
+			size_t H = Start;
+			while (!Visited[H])
+			{
+				Visited[H] = 1;
+				Orbit.push_back(NextHE[H].From);
+				const FPlanarEdge& To = NextHE[H].To;
+				H = static_cast<size_t>(std::lower_bound(NextHE.begin(), NextHE.end(), To,
+				                                         [](const FHalfEdgeNext& E, const FPlanarEdge& K) { return E.From < K; }) - NextHE.begin());
+			}
+
+			++NOrbits;
+
+			double Sa = 0.0;
+			for (size_t i = 0; i < Orbit.size(); ++i)
+			{
+				const std::array<double, 2>& Pa = *FindPos(Pos2, Orbit[i].A);
+				const std::array<double, 2>& Pb = *FindPos(Pos2, Orbit[(i + 1) % Orbit.size()].A);
+				Sa += Pa[0] * Pb[1] - Pb[0] * Pa[1];
+			}
+
+			// Outer face?
+			if (Sa <= 0.0)
+			{
+				continue;
+			}
+
+			for (const FPlanarEdge& He : Orbit)
+			{
+				Out.OrbitEdges.push_back(SortedPEdge(He.A, He.B));
+			}
+			Out.OrbitEnds.push_back(static_cast<int32>(Out.OrbitEdges.size()));
+		}
+
+		Out.bBadEuler = CenterCount - static_cast<int32>(Pedges.size()) + NOrbits != 2;
 	}
 
 	void TracePlanarSubfaces(const FMesh& Mesh, const FSurfaceFaceGraph& G,
 	                         const FComplexShadowData& Shadow, const std::vector<Vec3>& Q,
 	                         int32 NF, FComplexBuildScratch& S)
 	{
-		const auto PKeyOf = [&Shadow](int32 Node)
+		std::vector<FTriSubfaces> PerTri(NF);
+		ParallelFor(NF, [&](int32 Tri)
 		{
-			return Shadow.NodeKind[Node] == 0 ? VKey(Shadow.NodeVert[Node]) : NKey(Node);
-		};
+			TraceTriSubfaces(Mesh, G, Shadow, Q, S, Tri, PerTri[Tri]);
+		});
 
-		auto FindR = [&RParent = S.RParent](int32 X) { return FindRootOf(RParent, X); };
-
+		// Subface ids and fine-edge slots in triangle order, as a serial trace hands them out
+		std::vector<int32> FidBase(NF + 1, 0);
+		std::vector<int32> UseBase(NF + 1, 0);
 		for (int32 Tri = 0; Tri < NF; ++Tri)
 		{
-			const int32 Vi[3] = {Mesh.F(Tri, 0), Mesh.F(Tri, 1), Mesh.F(Tri, 2)};
-			const Vec3 P0 = Q[Vi[0]];
-			const Vec3 E1 = Q[Vi[1]] - P0;
-			const Vec3 E2 = Q[Vi[2]] - P0;
-			const Vec3 Nrm = E1.cross(E2);
+			const FTriSubfaces& Local = PerTri[Tri];
+			S.DegenTris += Local.bDegenerate ? 1 : 0;
+			S.BadEulerTris += Local.bBadEuler ? 1 : 0;
+			FidBase[Tri + 1] = FidBase[Tri] + static_cast<int32>(Local.OrbitEnds.size());
+			UseBase[Tri + 1] = UseBase[Tri] + static_cast<int32>(Local.OrbitEdges.size());
 
-			if (Nrm.norm() < GComplexDegenerateNormal)
+			// A triangle sees the registrations of every triangle up to itself
+			for (const FSegPrEntry& Entry : Local.SegPr)
 			{
-				++S.DegenTris;
-				continue;
-			}
-
-			const Vec3 U = E1 / E1.norm();
-			Vec3 W = Nrm.cross(U);
-			W /= W.norm();
-			auto To2 = [&P0, &U, &W](const Vec3& P)
-			{
-				const Vec3 D = P - P0;
-				return std::array<double, 2>{D.dot(U), D.dot(W)};
-			};
-
-			std::map<int64, std::array<double, 2>> Pos2;
-			for (int32 Corner = 0; Corner < 3; ++Corner)
-			{
-				Pos2[VKey(Vi[Corner])] = To2(Q[Vi[Corner]]);
-			}
-
-			std::set<FPlanarEdge> Pedges;
-			std::array<std::vector<int64>, 3> SideChains;
-			for (int32 TriEdge = 0; TriEdge < 3; ++TriEdge)
-			{
-				const int32 A = Vi[TriEdge];
-				const int32 B = Vi[(TriEdge + 1) % 3];
-				const FUEdge Me = MakeUEdge(A, B);
-
-				std::vector<int64>& Keys = SideChains[TriEdge];
-				Keys.push_back(VKey(A));
-
-				const auto OnEdge = S.NodeOnEdge.find(Me);
-				if (OnEdge != S.NodeOnEdge.end())
-				{
-					const std::vector<FEdgeNode>& Lst = OnEdge->second;
-					if (A == Me.U)
-					{
-						for (const FEdgeNode& TN : Lst)
-						{
-							Keys.push_back(NKey(TN.Node));
-							Pos2[NKey(TN.Node)] = To2(G.NodePos[TN.Node]);
-						}
-					}
-					else
-					{
-						for (auto It = Lst.rbegin(); It != Lst.rend(); ++It)
-						{
-							Keys.push_back(NKey(It->Node));
-							Pos2[NKey(It->Node)] = To2(G.NodePos[It->Node]);
-						}
-					}
-				}
-
-				Keys.push_back(VKey(B));
-
-				for (size_t i = 0; i + 1 < Keys.size(); ++i)
-				{
-					if (Keys[i] != Keys[i + 1])
-					{
-						Pedges.insert(SortedPEdge(Keys[i], Keys[i + 1]));
-					}
-				}
-			}
-
-			const auto TriSegList = S.TriSegsOf.find(Tri);
-			if (TriSegList != S.TriSegsOf.end())
-			{
-				for (const FTriSeg& Seg : TriSegList->second)
-				{
-					const int64 Ka = PKeyOf(Seg.NodeA);
-					const int64 Kb = PKeyOf(Seg.NodeB);
-					if (Ka == Kb)
-					{
-						continue;
-					}
-
-					if (!Pos2.count(Ka))
-					{
-						Pos2[Ka] = To2(G.NodePos[Seg.NodeA]);
-					}
-					if (!Pos2.count(Kb))
-					{
-						Pos2[Kb] = To2(G.NodePos[Seg.NodeB]);
-					}
-
-					bool bPlaced = false;
-					for (const std::vector<int64>& Chain : SideChains)
-					{
-						const auto ItA = std::find(Chain.begin(), Chain.end(), Ka);
-						const auto ItB = std::find(Chain.begin(), Chain.end(), Kb);
-						if (ItA == Chain.end() || ItB == Chain.end())
-						{
-							continue;
-						}
-
-						int32 Ia = static_cast<int32>(ItA - Chain.begin());
-						int32 Ib = static_cast<int32>(ItB - Chain.begin());
-						if (Ia > Ib)
-						{
-							std::swap(Ia, Ib);
-						}
-
-						for (int32 i = Ia; i < Ib; ++i)
-						{
-							if (Chain[i] == Chain[i + 1])
-							{
-								continue;
-							}
-							const FPlanarEdge Sub = SortedPEdge(Chain[i], Chain[i + 1]);
-							Pedges.insert(Sub);
-							S.SegPrOf.emplace(Sub, MakeUEdge(Seg.NodeA, Seg.NodeB));
-						}
-
-						bPlaced = true;
-						break;
-					}
-
-					if (!bPlaced)
-					{
-						Pedges.insert(SortedPEdge(Ka, Kb));
-					}
-				}
-			}
-
-			const std::array<double, 2> A2 = Pos2[VKey(Vi[0])];
-			const std::array<double, 2> B2 = Pos2[VKey(Vi[1])];
-			const std::array<double, 2> C2 = Pos2[VKey(Vi[2])];
-			if ((B2[0] - A2[0]) * (C2[1] - A2[1]) - (B2[1] - A2[1]) * (C2[0] - A2[0]) < 0.0)
-			{
-				for (auto& [PKey, Point] : Pos2)
-				{
-					Point[1] = -Point[1];
-				}
-			}
-
-			std::map<int64, std::vector<int64>> Adj;
-			for (const FPlanarEdge& Pedge : Pedges)
-			{
-				Adj[Pedge.A].push_back(Pedge.B);
-				Adj[Pedge.B].push_back(Pedge.A);
-			}
-
-			std::map<FPlanarEdge, FPlanarEdge> NextHE;
-			for (auto& [CenterKey, Neighbors] : Adj)
-			{
-				const std::array<double, 2> C = Pos2[CenterKey];
-				std::sort(Neighbors.begin(), Neighbors.end(),
-				          [&Pos2, &C](int64 Ma, int64 Mb)
-				          {
-				          	const std::array<double, 2>& Pa = Pos2[Ma];
-				          	const std::array<double, 2>& Pb = Pos2[Mb];
-				          	return std::atan2(Pa[1] - C[1], Pa[0] - C[0]) < std::atan2(Pb[1] - C[1], Pb[0] - C[0]);
-				          });
-
-				const int32 Deg = static_cast<int32>(Neighbors.size());
-				for (int32 i = 0; i < Deg; ++i)
-				{
-					// Next half-edge after arriving m->k: leave along the CW-previous neighbor of m.
-					NextHE[{Neighbors[i], CenterKey}] = {CenterKey, Neighbors[(i - 1 + Deg) % Deg]};
-				}
-			}
-
-			std::set<FPlanarEdge> Visited;
-			int32 NOrbits = 0;
-			for (const auto& [StartHE, NextOfStart] : NextHE)
-			{
-				if (Visited.count(StartHE))
-				{
-					continue;
-				}
-
-				std::vector<FPlanarEdge> Orbit;
-				FPlanarEdge H = StartHE;
-
-				while (!Visited.count(H))
-				{
-					Visited.insert(H);
-					Orbit.push_back(H);
-					H = NextHE[H];
-				}
-
-				++NOrbits;
-
-				double Sa = 0.0;
-				for (size_t i = 0; i < Orbit.size(); ++i)
-				{
-					const std::array<double, 2>& Pa = Pos2[Orbit[i].A];
-					const std::array<double, 2>& Pb = Pos2[Orbit[(i + 1) % Orbit.size()].A];
-					Sa += Pa[0] * Pb[1] - Pb[0] * Pa[1];
-				}
-
-				if (Sa <= 0.0)
-				{
-					// outer face
-					continue;
-				}
-
-				const int32 Fid = S.SubfaceCount++;
-				S.RParent.push_back(Fid);
-
-				for (const FPlanarEdge& He : Orbit)
-				{
-					const FPlanarEdge Pr = SortedPEdge(He.A, He.B);
-					S.FaceUse.push_back({Pr, Fid});
-					S.IntervalFace[{Tri, Pr.A, Pr.B}] = Fid;
-
-					const auto SegPr = S.SegPrOf.find(Pr);
-					if (SegPr != S.SegPrOf.end())
-					{
-						S.SegFlank[SegPr->second].push_back(Fid);
-					}
-				}
-			}
-
-			if (static_cast<int32>(Adj.size()) - static_cast<int32>(Pedges.size()) + NOrbits != 2)
-			{
-				++S.BadEulerTris;
+				S.SegPrOf.push_back({Entry.Sub, Entry.Seg, Tri, static_cast<int32>(&Entry - Local.SegPr.data())});
 			}
 		}
+
+		SortSegPrOf(S.SegPrOf);
+
+		S.SubfaceCount = FidBase[NF];
+		S.RParent.resize(S.SubfaceCount);
+		for (int32 Subface = 0; Subface < S.SubfaceCount; ++Subface)
+		{
+			S.RParent[Subface] = Subface;
+		}
+
+		S.FaceUse.resize(UseBase[NF]);
+		S.Intervals.resize(UseBase[NF]);
+		S.IntervalStart.assign(UseBase.begin(), UseBase.end() - 1);
+		S.IntervalEnd.assign(NF, 0);
+		std::vector<std::vector<FFlankEntry>> FlanksOfTri(NF);
+
+		ParallelFor(NF, [&](int32 Tri)
+		{
+			const FTriSubfaces& Local = PerTri[Tri];
+			int32 Fid = FidBase[Tri];
+			int32 Use = UseBase[Tri];
+			int32 Begin = 0;
+			for (const int32 End : Local.OrbitEnds)
+			{
+				for (int32 i = Begin; i < End; ++i, ++Use)
+				{
+					const FPlanarEdge& Pr = Local.OrbitEdges[i];
+					S.FaceUse[Use] = {Pr, Fid};
+					S.Intervals[Use] = {Pr, Fid};
+
+					const FSegPrRecord* SegPr = FindSegPr(S, Pr);
+					if (SegPr && SegPr->Tri <= Tri)
+					{
+						FlanksOfTri[Tri].push_back({SegPr->Seg, Fid});
+					}
+				}
+
+				++Fid;
+				Begin = End;
+			}
+
+			// A fine edge shared by two subfaces keeps the later one
+			const auto First = S.Intervals.begin() + UseBase[Tri];
+			const auto Last = S.Intervals.begin() + UseBase[Tri + 1];
+			std::stable_sort(First, Last, [](const FIntervalEntry& X, const FIntervalEntry& Y) { return X.PEdge < Y.PEdge; });
+
+			auto Out = First;
+			for (auto It = First; It != Last; ++It)
+			{
+				if (std::next(It) != Last && std::next(It)->PEdge == It->PEdge)
+				{
+					continue;
+				}
+
+				*Out++ = *It;
+			}
+			S.IntervalEnd[Tri] = static_cast<int32>(Out - S.Intervals.begin());
+		});
+
+		for (const std::vector<FFlankEntry>& Flanks : FlanksOfTri)
+		{
+			S.SegFlanks.insert(S.SegFlanks.end(), Flanks.begin(), Flanks.end());
+		}
+		ParallelSort(S.SegFlanks);
+	}
+
+	static int32 IntervalSubface(const FComplexBuildScratch& S, int32 Tri, const FPlanarEdge& Pr)
+	{
+		const auto First = S.Intervals.begin() + S.IntervalStart[Tri];
+		const auto Last = S.Intervals.begin() + S.IntervalEnd[Tri];
+		const auto It = std::lower_bound(First, Last, Pr, [](const FIntervalEntry& E, const FPlanarEdge& K) { return E.PEdge < K; });
+
+		return It != Last && It->PEdge == Pr ? It->Subface : -1;
 	}
 
 	void GlueRegions(FComplexBuildScratch& S)
 	{
 		auto FindR = [&RParent = S.RParent](int32 X) { return FindRootOf(RParent, X); };
 
-		for (const auto& [MeshEdge, TriUse] : S.EdgeTris)
+		// Subface pairs to glue per mesh edge, found in parallel and joined in edge order
+		const int32 EntryCount = static_cast<int32>(S.EdgeTris.size());
+		std::vector<std::vector<FGluePair>> PairsOfEntry(EntryCount);
+		std::vector<int32> FailsOfEntry(EntryCount, 0);
+		ParallelFor(EntryCount, [&](int32 EntryIndex)
 		{
+			const FEdgeTriUse& Entry = S.EdgeTris[EntryIndex];
+			const FUEdge& MeshEdge = Entry.Edge;
+			const std::array<int32, 3>& TriUse = Entry.Use;
 			if (TriUse[2] != 2)
 			{
-				continue;
+				return;
 			}
 
 			const FUEdge Me = MeshEdge;
 			std::vector<int64> Keys;
 			Keys.push_back(VKey(Me.U));
 
-			const auto OnEdge = S.NodeOnEdge.find(Me);
-			if (OnEdge != S.NodeOnEdge.end())
+			for (const FEdgeNode& TN : NodesOnEdge(S, Me))
 			{
-				for (const FEdgeNode& TN : OnEdge->second)
-				{
-					Keys.push_back(NKey(TN.Node));
-				}
+				Keys.push_back(NKey(TN.Node));
 			}
 
 			Keys.push_back(VKey(Me.V));
@@ -1028,23 +1446,32 @@ namespace JOULE
 				}
 
 				const FPlanarEdge Pr = SortedPEdge(Keys[i], Keys[i + 1]);
-				if (S.SegPrOf.count(Pr))
+				if (FindSegPr(S, Pr))
 				{
 					continue;
 				}
 
-				const auto F1 = S.IntervalFace.find({TriUse[0], Pr.A, Pr.B});
-				const auto F2 = S.IntervalFace.find({TriUse[1], Pr.A, Pr.B});
-				if (F1 == S.IntervalFace.end() || F2 == S.IntervalFace.end())
+				const int32 F1 = IntervalSubface(S, TriUse[0], Pr);
+				const int32 F2 = IntervalSubface(S, TriUse[1], Pr);
+				if (F1 < 0 || F2 < 0)
 				{
-					++S.LookupFail;
+					++FailsOfEntry[EntryIndex];
 					continue;
 				}
 
+				PairsOfEntry[EntryIndex].push_back({F1, F2});
+			}
+		});
+
+		for (int32 EntryIndex = 0; EntryIndex < EntryCount; ++EntryIndex)
+		{
+			S.LookupFail += FailsOfEntry[EntryIndex];
+			for (const FGluePair& Pair : PairsOfEntry[EntryIndex])
+			{
 				++S.GlueCount;
 
-				const int32 R1 = FindR(F1->second);
-				const int32 R2 = FindR(F2->second);
+				const int32 R1 = FindR(Pair.A);
+				const int32 R2 = FindR(Pair.B);
 
 				if (R1 != R2)
 				{
@@ -1071,30 +1498,33 @@ namespace JOULE
 				const int32 A = Loop.Verts[i];
 				const int32 B = Loop.Verts[(i + 1) % N];
 
-				const auto AtVert = Shadow.VertNode.find(A);
-				if (AtVert != Shadow.VertNode.end())
+				if (A < static_cast<int32>(Shadow.VertNode.size()) && Shadow.VertNode[A] >= 0)
 				{
-					Events.push_back({'n', AtVert->second});
+					Events.push_back({'n', Shadow.VertNode[A]});
 				}
 
 				const FUEdge Me = MakeUEdge(A, B);
-				const auto EdgeUse = S.EdgeTris.find(Me);
-				if (EdgeUse == S.EdgeTris.end())
+				const auto EdgeUse = std::lower_bound(
+					S.EdgeTris.begin(),
+					S.EdgeTris.end(),
+					Me,
+					[](const FEdgeTriUse& E, const FUEdge& K) { return E.Edge < K; }
+				);
+				if (EdgeUse == S.EdgeTris.end() || !(EdgeUse->Edge == Me))
 				{
 					continue;
 				}
 
-				const int32 Tri = EdgeUse->second[0];
+				const int32 Tri = EdgeUse->Use[0];
 
 				std::vector<int64> Keys;
 				std::vector<int32> Ids;
 				Keys.push_back(VKey(A));
 				Ids.push_back(-1);
 
-				const auto OnEdge = S.NodeOnEdge.find(Me);
-				if (OnEdge != S.NodeOnEdge.end())
+				const FEdgeNodeSpan Lst = NodesOnEdge(S, Me);
+				if (!Lst.empty())
 				{
-					const std::vector<FEdgeNode>& Lst = OnEdge->second;
 					if (A == Me.U)
 					{
 						for (const FEdgeNode& TN : Lst)
@@ -1121,10 +1551,10 @@ namespace JOULE
 					if (Keys[k] != Keys[k + 1])
 					{
 						const FPlanarEdge Pr = SortedPEdge(Keys[k], Keys[k + 1]);
-						const auto Fid = S.IntervalFace.find({Tri, Pr.A, Pr.B});
-						if (Fid != S.IntervalFace.end())
+						const int32 Fid = IntervalSubface(S, Tri, Pr);
+						if (Fid >= 0)
 						{
-							Events.push_back({'r', FindR(Fid->second)});
+							Events.push_back({'r', FindR(Fid)});
 						}
 					}
 
@@ -1177,7 +1607,7 @@ namespace JOULE
 
 				const FUEdge Pr = MakeUEdge(A, B);
 
-				if (S.SegSeen.count(Pr))
+				if (std::binary_search(S.SegSeenKeys.begin(), S.SegSeenKeys.end(), PackUndirectedEdge(Pr.U, Pr.V)))
 				{
 					S.LipHole.emplace(Pr, Li);
 					continue;
@@ -1204,63 +1634,112 @@ namespace JOULE
 	                  const Vec3& PMin, double Scale, int32 Res, int32 LatDepth,
 	                  const char* Tag, FVizSink* Sink)
 	{
-		auto FindR = [&RParent = S.RParent](int32 X) { return FindRootOf(RParent, X); };
+		std::vector<int32> RootOf(S.SubfaceCount);
+		for (int32 Subface = 0; Subface < S.SubfaceCount; ++Subface)
+		{
+			RootOf[Subface] = FindRootOf(S.RParent, Subface);
+		}
 
-		std::set<FPlanarEdge> FineEdges;
-		std::set<int64> FineVerts;
-		std::map<int32, std::set<FPlanarEdge>> RegionEdges;
-		std::map<int32, std::set<int64>> RegionVerts;
+		// Distinct fine edges and verts, overall and per region, by sort and count
+		std::vector<FPlanarEdge> FineEdges;
+		std::vector<int64> FineVerts;
+		std::vector<FRegionEdge> RegionEdges;
+		std::vector<FRegionVert> RegionVerts;
+		FineEdges.reserve(S.FaceUse.size());
+		FineVerts.reserve(2 * S.FaceUse.size());
+		RegionEdges.reserve(S.FaceUse.size());
+		RegionVerts.reserve(2 * S.FaceUse.size());
 
 		for (const FFaceUse& Use : S.FaceUse)
 		{
-			FineEdges.insert(Use.PEdge);
-			FineVerts.insert(Use.PEdge.A);
-			FineVerts.insert(Use.PEdge.B);
-
-			const int32 R = FindR(Use.Subface);
-			RegionEdges[R].insert(Use.PEdge);
-			RegionVerts[R].insert(Use.PEdge.A);
-			RegionVerts[R].insert(Use.PEdge.B);
+			const int32 R = RootOf[Use.Subface];
+			FineEdges.push_back(Use.PEdge);
+			FineVerts.push_back(Use.PEdge.A);
+			FineVerts.push_back(Use.PEdge.B);
+			RegionEdges.push_back({R, Use.PEdge});
+			RegionVerts.push_back({R, Use.PEdge.A});
+			RegionVerts.push_back({R, Use.PEdge.B});
 		}
 
+		constexpr int32 SortCount = 4;
+		ParallelFor(SortCount, [&](int32 Which)
+		{
+			switch (Which)
+			{
+			case 0:
+				ParallelSort(FineEdges);
+				break;
+			case 1:
+				ParallelSort(FineVerts);
+				break;
+			case 2:
+				ParallelSort(RegionEdges);
+				break;
+			default:
+				ParallelSort(RegionVerts);
+				break;
+			}
+		});
+
+		const int32 FineEdgeCount = static_cast<int32>(std::unique(FineEdges.begin(), FineEdges.end()) - FineEdges.begin());
+		const int32 FineVertCount = static_cast<int32>(std::unique(FineVerts.begin(), FineVerts.end()) - FineVerts.begin());
+		RegionEdges.erase(std::unique(RegionEdges.begin(), RegionEdges.end()), RegionEdges.end());
+		RegionVerts.erase(std::unique(RegionVerts.begin(), RegionVerts.end()), RegionVerts.end());
+
+		std::vector<int32> FacesOfRoot(S.SubfaceCount, 0);
+		std::vector<int32> ChiOfRoot(S.SubfaceCount, 0);
 		for (int32 Subface = 0; Subface < S.SubfaceCount; ++Subface)
 		{
-			++S.RegionFaces[FindR(Subface)];
+			++FacesOfRoot[RootOf[Subface]];
+			++ChiOfRoot[RootOf[Subface]];
 		}
-
-		S.RCount = static_cast<int32>(S.RegionFaces.size());
+		for (const FRegionEdge& Entry : RegionEdges)
+		{
+			--ChiOfRoot[Entry.Region];
+		}
+		for (const FRegionVert& Entry : RegionVerts)
+		{
+			++ChiOfRoot[Entry.Region];
+		}
 
 		int32 NonDisk     = 0;
 		int32 TotalDefect = 0;
-		for (const auto& [RegionRoot, FaceCount] : S.RegionFaces)
+		for (int32 Root = 0; Root < S.SubfaceCount; ++Root)
 		{
-			const int32 RegionChi = static_cast<int32>(RegionVerts[RegionRoot].size())
-			    - static_cast<int32>(RegionEdges[RegionRoot].size()) + FaceCount;
+			if (FacesOfRoot[Root] == 0)
+			{
+				continue;
+			}
 
-			if (RegionChi != 1)
+			S.RegionRoots.push_back(Root);
+
+			if (ChiOfRoot[Root] != 1)
 			{
 				++NonDisk;
-				TotalDefect += 1 - RegionChi;
+				TotalDefect += 1 - ChiOfRoot[Root];
 			}
 		}
 
-		S.ChiFine = static_cast<int32>(FineVerts.size()) - static_cast<int32>(FineEdges.size()) + S.SubfaceCount;
+		S.RCount = static_cast<int32>(S.RegionRoots.size());
+		S.ChiFine = FineVertCount - FineEdgeCount + S.SubfaceCount;
+		S.RootOf = std::move(RootOf);
 
-		std::set<int32> UsedNodes;
+		std::vector<char> UsedNodes(G.NodePos.size(), 0);
 		for (const FArrEdge& ArrEdge : G.Edges)
 		{
-			UsedNodes.insert(ArrEdge.A);
-			UsedNodes.insert(ArrEdge.B);
+			UsedNodes[ArrEdge.A] = 1;
+			UsedNodes[ArrEdge.B] = 1;
 		}
 
 		for (const FUEdge& Arc : S.Arcs)
 		{
-			UsedNodes.insert(Arc.U);
-			UsedNodes.insert(Arc.V);
+			UsedNodes[Arc.U] = 1;
+			UsedNodes[Arc.V] = 1;
 		}
 
+		const int32 UsedNodeCount = static_cast<int32>(std::count(UsedNodes.begin(), UsedNodes.end(), 1));
 		const int32 Ec = static_cast<int32>(G.Edges.size()) + static_cast<int32>(S.Arcs.size());
-		const int32 ChiCoarse = static_cast<int32>(UsedNodes.size()) - Ec + S.RCount;
+		const int32 ChiCoarse = UsedNodeCount - Ec + S.RCount;
 
 		JOULE_LOG(Display, Cuts, "%hs shadow-complex: mesh chi %d g %d B %d C %d | %d subfaces -> %d regions (%d glue, %d fail) | %d arcs on %d/%d loops (%d invisible, %d lip-stretch) | %d degen, %d bad-euler tris",
 		          Tag, S.MeshChi, S.MeshGenus, S.MeshB, S.MeshComps, S.SubfaceCount, S.RCount, S.GlueCount, S.LookupFail,
@@ -1268,7 +1747,7 @@ namespace JOULE
 		          static_cast<int32>(S.LipHole.size()), S.DegenTris, S.BadEulerTris);
 		JOULE_LOG(Display, Cuts, "%hs AUDIT-1 fine chi %d vs mesh %d -> %hs | AUDIT-2 coarse V %d E %d R %d chi %d | non-disk regions %d (defect %d)",
 		          Tag, S.ChiFine, S.MeshChi, S.ChiFine == S.MeshChi ? "OK" : "CONSTRUCTION DEFECT",
-		          static_cast<int32>(UsedNodes.size()), Ec, S.RCount, ChiCoarse, NonDisk, TotalDefect);
+		          UsedNodeCount, Ec, S.RCount, ChiCoarse, NonDisk, TotalDefect);
 
 		S.Audit = FComplexAuditCounts{S.ChiFine, S.MeshChi, NonDisk, TotalDefect, S.MeshGenus};
 
@@ -1284,43 +1763,44 @@ namespace JOULE
 		return true;
 	}
 
-	static int32 RegionIndexOf(const std::map<int32, int32>& RegIx, int32 Root)
+	static int32 RegionIndexOf(const FComplexBuildScratch& S, int32 Root)
 	{
-		const std::map<int32, int32>::const_iterator Found = RegIx.find(Root);
-		JOULE_CHECK(Found != RegIx.end());
-		return Found->second;
+		JOULE_CHECK(S.RegIxOfRoot[Root] >= 0);
+
+		return S.RegIxOfRoot[Root];
 	}
 
-	bool DualSides(const FSurfaceFaceGraph& G, FComplexBuildScratch& S, int32 Ei, int32& OutA,
+	bool DualSides(const FSurfaceFaceGraph& G, const FComplexBuildScratch& S, int32 Ei, int32& OutA,
 	               int32& OutB)
 	{
-		auto FindR = [&RParent = S.RParent](int32 X) { return FindRootOf(RParent, X); };
-
 		if (Ei >= S.SegCount)
 		{
 			const int32 Ai = Ei - S.SegCount;
-			OutA = RegionIndexOf(S.RegIx, S.ArcRegion[Ai]);
+			OutA = RegionIndexOf(S, S.ArcRegion[Ai]);
 			OutB = S.RCount + S.ArcLoop[Ai];
 			return true;
 		}
 
 		const FUEdge Pr = MakeUEdge(G.Edges[Ei].A, G.Edges[Ei].B);
-		const auto Flank = S.SegFlank.find(Pr);
-		if (Flank == S.SegFlank.end())
+		const auto First = std::lower_bound(S.SegFlanks.begin(), S.SegFlanks.end(), FFlankEntry{Pr, std::numeric_limits<int32>::min()});
+		if (First == S.SegFlanks.end() || !(First->Seg == Pr))
 		{
 			return false;
 		}
 
-		std::set<int32> Roots;
-		for (int32 F : Flank->second)
+		std::vector<int32> Roots;
+		for (auto It = First; It != S.SegFlanks.end() && It->Seg == Pr; ++It)
 		{
-			Roots.insert(FindR(F));
+			Roots.push_back(S.RootOf[It->Subface]);
 		}
+
+		std::sort(Roots.begin(), Roots.end());
+		Roots.erase(std::unique(Roots.begin(), Roots.end()), Roots.end());
 
 		if (Roots.size() == 2)
 		{
-			OutA = RegionIndexOf(S.RegIx, *Roots.begin());
-			OutB = RegionIndexOf(S.RegIx, *std::next(Roots.begin()));
+			OutA = RegionIndexOf(S, *Roots.begin());
+			OutB = RegionIndexOf(S, *std::next(Roots.begin()));
 			return true;
 		}
 
@@ -1329,7 +1809,7 @@ namespace JOULE
 			const auto Hole = S.LipHole.find(Pr);
 			if (Hole != S.LipHole.end())
 			{
-				OutA = RegionIndexOf(S.RegIx, *Roots.begin());
+				OutA = RegionIndexOf(S, *Roots.begin());
 				OutB = S.RCount + Hole->second;
 				return true;
 			}
@@ -1359,10 +1839,20 @@ namespace JOULE
 			S.CEdgeLen[Ei] = (G.NodePos[E.A] - G.NodePos[E.B]).norm();
 		}
 
-		for (const auto& [RegionRoot, FaceCount] : S.RegionFaces)
+		S.RegIxOfRoot.assign(S.SubfaceCount, -1);
+		int32 RegionCount = 0;
+		for (const int32 RegionRoot : S.RegionRoots)
 		{
-			S.RegIx.emplace(RegionRoot, static_cast<int32>(S.RegIx.size()));
+			S.RegIxOfRoot[RegionRoot] = RegionCount++;
 		}
+
+		S.DualA.assign(S.CEdgeCount, -1);
+		S.DualB.assign(S.CEdgeCount, -1);
+		S.bDual.assign(S.CEdgeCount, 0);
+		ParallelFor(S.CEdgeCount, [&G, &S](int32 Ei)
+		{
+			S.bDual[Ei] = DualSides(G, S, Ei, S.DualA[Ei], S.DualB[Ei]) ? 1 : 0;
+		});
 
 		std::vector<int32> NParent(S.NodeCount);
 		for (int32 i = 0; i < S.NodeCount; ++i)
@@ -1371,7 +1861,6 @@ namespace JOULE
 		}
 		auto FindN = [&NParent](int32 X) { return FindRootOf(NParent, X); };
 
-		std::vector<std::vector<FNodeStep>> TreeAdj(S.NodeCount);
 		std::vector<int32> Rest;
 
 		for (int32 Ei = 0; Ei < S.CEdgeCount; ++Ei)
@@ -1382,8 +1871,6 @@ namespace JOULE
 			if (Ra != Rb)
 			{
 				NParent[Ra] = Rb;
-				TreeAdj[E.A].push_back({E.B, Ei});
-				TreeAdj[E.B].push_back({E.A, Ei});
 			}
 			else
 			{
@@ -1401,13 +1888,10 @@ namespace JOULE
 
 		for (int32 Ei : Rest)
 		{
-			int32 Da = -1;
-			int32 Db = -1;
-
-			if (DualSides(G, S, Ei, Da, Db))
+			if (S.bDual[Ei])
 			{
-				const int32 Ra = FindD(Da);
-				const int32 Rb = FindD(Db);
+				const int32 Ra = FindD(S.DualA[Ei]);
+				const int32 Rb = FindD(S.DualB[Ei]);
 				if (Ra != Rb)
 				{
 					DualParent[Ra] = Rb;
@@ -1448,7 +1932,7 @@ namespace JOULE
 		                       : FCEdgeEnds{S.Arcs[Ei - S.SegCount].U, S.Arcs[Ei - S.SegCount].V};
 	}
 
-	void BuildTightenTree(const std::vector<std::vector<FNodeStep>>& NodeAdj, const std::vector<double>& CEdgeLen,
+	void BuildTightenTree(const FNodeAdjacency& NodeAdj, const std::vector<double>& CEdgeLen,
 	                      const std::vector<uint64>& Ann, int32 NodeCount, int32 Root, FTightenTree& Tree)
 	{
 		Tree.Dist.assign(NodeCount, std::numeric_limits<double>::infinity());
@@ -1471,8 +1955,9 @@ namespace JOULE
 				continue;
 			}
 
-			for (const FNodeStep& Step : NodeAdj[U])
+			for (int32 Slot = NodeAdj.Start[U]; Slot < NodeAdj.Start[U + 1]; ++Slot)
 			{
+				const FNodeStep& Step = NodeAdj.Steps[Slot];
 				const double Nd = D + CEdgeLen[Step.Edge];
 				if (Nd < Tree.Dist[Step.Node])
 				{
@@ -1487,13 +1972,16 @@ namespace JOULE
 	}
 
 	std::map<uint64, FTightenClassBest> TightenBestFromSource(const FSurfaceFaceGraph& G, const FComplexBuildScratch& S,
-	                                                           const std::vector<std::vector<FNodeStep>>& NodeAdj,
+	                                                           const FNodeAdjacency& NodeAdj,
 	                                                           const std::vector<uint64>& Ann, int32 Root)
 	{
 		FTightenTree Tree;
 		BuildTightenTree(NodeAdj, S.CEdgeLen, Ann, S.NodeCount, Root, Tree);
 
-		std::map<uint64, FTightenClassBest> Best;
+		// Best per class in a flat table; the ordered map is built once at the end
+		std::unordered_map<uint64, int32> SlotOfClass;
+		std::vector<uint64> Classes;
+		std::vector<FTightenClassBest> Bests;
 		for (int32 Ei = 0; Ei < S.CEdgeCount; ++Ei)
 		{
 			const FCEdgeEnds E = TightenCEdgeEnds(G, S, Ei);
@@ -1514,11 +2002,80 @@ namespace JOULE
 			}
 
 			const double L = Tree.Dist[E.A] + Tree.Dist[E.B] + S.CEdgeLen[Ei];
-			const auto Cur = Best.find(Cls);
-			if (Cur == Best.end() || L < Cur->second.Len)
+			const auto Slot = SlotOfClass.try_emplace(Cls, static_cast<int32>(Bests.size()));
+			if (Slot.second)
 			{
-				Best[Cls] = {L, Root, Ei};
+				Classes.push_back(Cls);
+				Bests.push_back({L, Root, Ei});
 			}
+			else if (L < Bests[Slot.first->second].Len)
+			{
+				Bests[Slot.first->second] = {L, Root, Ei};
+			}
+		}
+
+		// Each class's loop through this tree, while it is at hand
+		for (FTightenClassBest& Entry : Bests)
+		{
+			const FCEdgeEnds E = TightenCEdgeEnds(G, S, Entry.Edge);
+
+			std::vector<int32> Pa;
+			std::vector<int32> Pb;
+			bool bBroken = false;
+
+			for (int32 X = E.A; X != Root;)
+			{
+				if (Tree.PrevNode[X] < 0)
+				{
+					bBroken = true;
+					break;
+				}
+				Pa.push_back(Tree.PrevEdge[X]);
+				X = Tree.PrevNode[X];
+			}
+
+			for (int32 X = E.B; !bBroken && X != Root;)
+			{
+				if (Tree.PrevNode[X] < 0)
+				{
+					bBroken = true;
+					break;
+				}
+				Pb.push_back(Tree.PrevEdge[X]);
+				X = Tree.PrevNode[X];
+			}
+
+			if (bBroken)
+			{
+				continue;
+			}
+
+			const std::set<int32> PaSet(Pa.begin(), Pa.end());
+			bool bShared = false;
+			for (int32 Ei : Pb)
+			{
+				if (PaSet.count(Ei))
+				{
+					bShared = true;
+					break;
+				}
+			}
+
+			// Non-simple loop? Another class representative will cover it
+			if (bShared)
+			{
+				continue;
+			}
+
+			Entry.Loop.assign(Pa.rbegin(), Pa.rend());
+			Entry.Loop.push_back(Entry.Edge);
+			Entry.Loop.insert(Entry.Loop.end(), Pb.begin(), Pb.end());
+		}
+
+		std::map<uint64, FTightenClassBest> Best;
+		for (size_t i = 0; i < Classes.size(); ++i)
+		{
+			Best.emplace(Classes[i], std::move(Bests[i]));
 		}
 
 		return Best;
@@ -1544,14 +2101,14 @@ namespace JOULE
 
 		{
 			std::vector<std::vector<int32>> FaceEdges(S.NDual);
+			std::vector<std::array<int32, 2>> EdgeFaces(S.CEdgeCount, {-1, -1});
 			for (int32 Ei = 0; Ei < S.CEdgeCount; ++Ei)
 			{
-				int32 Da = -1;
-				int32 Db = -1;
-				if (DualSides(G, S, Ei, Da, Db))
+				if (S.bDual[Ei])
 				{
-					FaceEdges[Da].push_back(Ei);
-					FaceEdges[Db].push_back(Ei);
+					FaceEdges[S.DualA[Ei]].push_back(Ei);
+					FaceEdges[S.DualB[Ei]].push_back(Ei);
+					EdgeFaces[Ei] = {S.DualA[Ei], S.DualB[Ei]};
 				}
 			}
 
@@ -1566,61 +2123,107 @@ namespace JOULE
 				}
 			}
 
-			bool bChanged = true;
-
-			while (bChanged && UnknownCount > 0)
+			std::vector<int32> UnkCount(S.NDual, 0);
+			for (int32 DualFace = 0; DualFace < S.NDual; ++DualFace)
 			{
-				bChanged = false;
-
-				for (int32 DualFace = 0; DualFace < S.NDual; ++DualFace)
+				for (int32 Ei : FaceEdges[DualFace])
 				{
-					int32 UnkEdge  = -1;
-					int32 UnkCount = 0;
+					UnkCount[DualFace] += Unknown[Ei];
+				}
+			}
 
+			// A face that drops to one unknown is peeled later in the same pass when it comes after the current face
+			std::priority_queue<int32, std::vector<int32>, std::greater<int32>> ThisPass;
+			std::priority_queue<int32, std::vector<int32>, std::greater<int32>> NextPass;
+			for (int32 DualFace = 0; DualFace < S.NDual; ++DualFace)
+			{
+				if (UnkCount[DualFace] == 1)
+				{
+					ThisPass.push(DualFace);
+				}
+			}
+
+			while (UnknownCount > 0 && !ThisPass.empty())
+			{
+				while (!ThisPass.empty())
+				{
+					const int32 DualFace = ThisPass.top();
+					ThisPass.pop();
+					if (UnkCount[DualFace] != 1)
+					{
+						continue;
+					}
+
+					int32 UnkEdge = -1;
 					for (int32 Ei : FaceEdges[DualFace])
 					{
 						if (Unknown[Ei])
 						{
 							UnkEdge = Ei;
-							if (++UnkCount > 1)
-							{
-								break;
-							}
+							break;
 						}
 					}
 
-					if (UnkCount == 1)
+					uint64 X = 0;
+					for (int32 Ei : FaceEdges[DualFace])
 					{
-						uint64 X = 0;
-						for (int32 Ei : FaceEdges[DualFace])
+						if (Ei != UnkEdge)
 						{
-							if (Ei != UnkEdge)
+							X ^= Ann[Ei];
+						}
+					}
+
+					Ann[UnkEdge] = X;
+					Unknown[UnkEdge] = 0;
+					--UnknownCount;
+
+					for (const int32 Other : EdgeFaces[UnkEdge])
+					{
+						if (--UnkCount[Other] == 1)
+						{
+							if (Other > DualFace)
 							{
-								X ^= Ann[Ei];
+								ThisPass.push(Other);
+							}
+							else
+							{
+								NextPass.push(Other);
 							}
 						}
-
-						Ann[UnkEdge] = X;
-						Unknown[UnkEdge] = 0;
-						--UnknownCount;
-						bChanged = true;
 					}
 				}
+
+				std::swap(ThisPass, NextPass);
 			}
 		}
 
-		std::vector<std::vector<FNodeStep>> NodeAdj(S.NodeCount);
+		// Steps per node in c-edge order, as the per-node lists held them
+		FNodeAdjacency NodeAdj;
+		NodeAdj.Start.assign(S.NodeCount + 1, 0);
 		for (int32 Ei = 0; Ei < S.CEdgeCount; ++Ei)
 		{
 			const FCEdgeEnds E = CEdgeEnds(Ei);
-			NodeAdj[E.A].push_back({E.B, Ei});
-			NodeAdj[E.B].push_back({E.A, Ei});
+			++NodeAdj.Start[E.A + 1];
+			++NodeAdj.Start[E.B + 1];
+		}
+		for (int32 n = 0; n < S.NodeCount; ++n)
+		{
+			NodeAdj.Start[n + 1] += NodeAdj.Start[n];
+		}
+
+		NodeAdj.Steps.resize(NodeAdj.Start[S.NodeCount]);
+		std::vector<int32> Cursor(NodeAdj.Start.begin(), NodeAdj.Start.end() - 1);
+		for (int32 Ei = 0; Ei < S.CEdgeCount; ++Ei)
+		{
+			const FCEdgeEnds E = CEdgeEnds(Ei);
+			NodeAdj.Steps[Cursor[E.A]++] = {E.B, Ei};
+			NodeAdj.Steps[Cursor[E.B]++] = {E.A, Ei};
 		}
 
 		std::vector<int32> LiveNodes;
 		for (int32 n = 0; n < S.NodeCount; ++n)
 		{
-			if (!NodeAdj[n].empty())
+			if (NodeAdj.Start[n + 1] > NodeAdj.Start[n])
 			{
 				LiveNodes.push_back(n);
 			}
@@ -1670,75 +2273,20 @@ namespace JOULE
 			uint64 Cls = 0;
 			std::vector<int32> Edges;
 		};
-		std::vector<FTightCand> Cands;
-		FTightenTree Tree;
-		int32 LastRoot = -1;
 
+		// The winning source already traced each class's loop
+		std::vector<FTightCand> Cands;
 		for (const auto& [ClassBits, Best] : BestByClass)
 		{
-			if (Best.Source != LastRoot)
+			if (Best.Loop.empty())
 			{
-				BuildTightenTree(NodeAdj, S.CEdgeLen, Ann, S.NodeCount, Best.Source, Tree);
-				LastRoot = Best.Source;
-			}
-
-			const FCEdgeEnds E = CEdgeEnds(Best.Edge);
-
-			std::vector<int32> Pa;
-			std::vector<int32> Pb;
-			bool bBroken = false;
-
-			for (int32 X = E.A; X != Best.Source;)
-			{
-				if (Tree.PrevNode[X] < 0)
-				{
-					bBroken = true;
-					break;
-				}
-				Pa.push_back(Tree.PrevEdge[X]);
-				X = Tree.PrevNode[X];
-			}
-
-			for (int32 X = E.B; !bBroken && X != Best.Source;)
-			{
-				if (Tree.PrevNode[X] < 0)
-				{
-					bBroken = true;
-					break;
-				}
-				Pb.push_back(Tree.PrevEdge[X]);
-				X = Tree.PrevNode[X];
-			}
-
-			if (bBroken)
-			{
-				continue;
-			}
-
-			const std::set<int32> PaSet(Pa.begin(), Pa.end());
-			bool bShared = false;
-			for (int32 Ei : Pb)
-			{
-				if (PaSet.count(Ei))
-				{
-					bShared = true;
-					break;
-				}
-			}
-
-			if (bShared)
-			{
-				// non-simple loop; another class representative will cover it
 				continue;
 			}
 
 			FTightCand Cand;
 			Cand.Len = Best.Len;
 			Cand.Cls = ClassBits;
-			Cand.Edges.assign(Pa.rbegin(), Pa.rend());
-			Cand.Edges.push_back(Best.Edge);
-			Cand.Edges.insert(Cand.Edges.end(), Pb.begin(), Pb.end());
-
+			Cand.Edges = Best.Loop;
 			Cands.push_back(std::move(Cand));
 		}
 
@@ -1928,7 +2476,7 @@ namespace JOULE
 		TracePlanarSubfaces(Mesh, G, Shadow, Q, NF, S);
 		GlueRegions(S);
 		WalkBoundaryArcs(Shadow, S);
-	
+
 		if (!AuditComplex(G, S, Ledger, PMin, Scale, Res, LatDepth, Tag, Sink))
 		{
 			return Ledger;

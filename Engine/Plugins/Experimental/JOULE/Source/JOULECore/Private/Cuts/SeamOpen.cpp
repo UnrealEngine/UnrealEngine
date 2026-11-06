@@ -11,6 +11,7 @@
 #include "JOULECore/Internal/JOULE/Field/ChartField.h"
 #include "JOULECore/Internal/JOULE/Mesh/Mesh.h"
 #include "JOULECore/Internal/JOULE/Mesh/MeshQueries.h"
+#include "JOULECore/Internal/JOULE/Mesh/Repair.h"
 #include "JOULECore/Internal/JOULE/Topology/ArcRealization.h"
 #include "JOULECore/Internal/JOULE/Topology/ComplexLedger.h"
 #include "JOULECore/Internal/JOULE/Topology/Dijkstra.h"
@@ -19,8 +20,11 @@
 #include "JOULECore/Internal/JOULE/Viz/VizEvents.h"
 #include "JOULE/Core/JouleConfig.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Async/ParallelFor.h"
 #include "HAL/Platform.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <limits>
 #include <map>
@@ -29,11 +33,13 @@
 #include <utility>
 #include <vector>
 
+static constexpr int32 GBulkLoopsAbove = 16;
+
 namespace JOULE
 {
 	int32 BoundaryComponentLabels(const FMesh& Mesh, std::map<int32, int32>& OutLabel)
 	{
-		return BoundaryLoopCount(UndirectedEdgeCounts(Mesh), &OutLabel);
+		return BoundaryLoopLabels(Mesh, OutLabel);
 	}
 
 	int32 RouteOnArrangement(const FSurfaceFaceGraph& Arr, const FMesh& Mesh, const FCutSet& Cuts,
@@ -46,9 +52,27 @@ namespace JOULE
 		std::vector<int32> PrevNode(NodeCount, -1);
 		std::priority_queue<FDistNode> Queue;
 
+		// Cut faces block their segments for the whole route; lengths on a dyadic grid make equal paths tie exactly
+		constexpr double LengthQuantum = 1073741824.0;
+		std::vector<char> bBlocked(Arr.Edges.size(), 0);
+		std::vector<double> Length(Arr.Edges.size(), 0.0);
+		ParallelFor(static_cast<int32>(Arr.Edges.size()), [&Arr, &Cuts, &bBlocked, &Length, LengthQuantum](int32 EdgeIdx)
+		{
+			bBlocked[EdgeIdx] = Cuts.IsCut(Arr.Edges[EdgeIdx].Face) ? 1 : 0;
+			Length[EdgeIdx] = std::round(Arr.Edges[EdgeIdx].Length * LengthQuantum) / LengthQuantum;
+		});
+
+		std::vector<char> bSource(NodeCount, 0);
+		std::vector<char> bTarget(NodeCount, 0);
+		for (int32 Node : TargetSet)
+		{
+			bTarget[Node] = 1;
+		}
+
 		// Mark starting points
 		for (int32 Node : Sources)
 		{
+			bSource[Node] = 1;
 			Dist[Node] = 0.0;
 			Queue.push({0.0, Node});
 		}
@@ -68,7 +92,7 @@ namespace JOULE
 				continue;
 			}
 
-			if (!bFarthest && TargetSet.find(U) != TargetSet.end() && Sources.find(U) == Sources.end())
+			if (!bFarthest && bTarget[U] && !bSource[U])
 			{
 				Hit = U;
 				break;
@@ -80,18 +104,18 @@ namespace JOULE
 				Hit = U;
 			}
 
-			for (int32 EdgeIdx : Arr.Incident[U].Edges)
+			for (int32 EdgeIdx : Arr.EdgesOf(U))
 			{
 				const FArrEdge& ArrEdge = Arr.Edges[EdgeIdx];
-				if (Cuts.IsCut(ArrEdge.Face))
+				if (bBlocked[EdgeIdx])
 				{
 					continue;
 				}
 
 				const int32 W = (ArrEdge.A == U) ? ArrEdge.B : ArrEdge.A;
-				if (Dist[U] + ArrEdge.Length < Dist[W])
+				if (Dist[U] + Length[EdgeIdx] < Dist[W])
 				{
-					Dist[W] = Dist[U] + ArrEdge.Length;
+					Dist[W] = Dist[U] + Length[EdgeIdx];
 					PrevEdge[W] = EdgeIdx;
 					PrevNode[W] = U;
 					Queue.push({-Dist[W], W});
@@ -133,7 +157,7 @@ namespace JOULE
 
 	bool RouteSeamLoopConnect(const FSurfaceFaceGraph& Arr, const FMesh& Mesh, const FCutSet& Cuts,
 	                          const std::map<int32, int32>& CompOf, int32 CompCount,
-	                          std::vector<int32>& EdgePath)
+	                          const std::vector<FLegPort>& LegPorts, std::vector<int32>& EdgePath)
 	{
 		std::vector<std::set<int32>> CompNodes(CompCount);
 
@@ -141,6 +165,12 @@ namespace JOULE
 		{
 			const FUEdge& OnEdge = Arr.NodeMeshEdge[Node];
 			if (OnEdge.U < 0)
+			{
+				continue;
+			}
+
+			// A boundary edge has both ends on the boundary
+			if (OnEdge.U >= Mesh.NumVerts() || OnEdge.V >= Mesh.NumVerts() || !Mesh.BoundaryVert[OnEdge.U] || !Mesh.BoundaryVert[OnEdge.V])
 			{
 				continue;
 			}
@@ -157,6 +187,16 @@ namespace JOULE
 			if (Found != CompOf.end())
 			{
 				CompNodes[Found->second].insert(Node);
+			}
+		}
+
+		// A stale arrangement knows nothing of the lips torn since: their leg paths stand in
+		for (const FLegPort& Port : LegPorts)
+		{
+			const auto Found = CompOf.find(Port.Vert);
+			if (Found != CompOf.end())
+			{
+				CompNodes[Found->second].insert(Port.Node);
 			}
 		}
 
@@ -241,6 +281,187 @@ namespace JOULE
 		return Arc;
 	}
 
+	struct FLoopBridge
+	{
+		/** Path cost between the two loops */
+		double Cost = 0.0;
+
+		/** First end of the mesh edge the two loop regions meet across */
+		int32 U = INDEX_NONE;
+
+		/** Second end of the mesh edge the two loop regions meet across */
+		int32 V = INDEX_NONE;
+	};
+
+	struct FQueuedVert
+	{
+		bool operator>(const FQueuedVert& Other) const
+		{
+			return Dist > Other.Dist || (Dist == Other.Dist && Vert > Other.Vert);
+		}
+
+		/** Path length from the nearest loop */
+		double Dist = 0.0;
+
+		/** Mesh vertex */
+		int32 Vert = INDEX_NONE;
+	};
+
+	/** Joins every loop at once along a spanning tree of shortest paths between the loops' regions */
+	static bool BulkSeamMerge(const FBuildContext& Ctx, FChart& Chart)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(BulkSeamMerge);
+
+		const FMesh& Mesh = Chart.Mesh;
+		std::map<int32, int32> CompOf;
+		const int32 CompCount = BoundaryComponentLabels(Mesh, CompOf);
+		if (CompCount < 2)
+		{
+			return false;
+		}
+
+		const int32 NumVerts = Mesh.NumVerts();
+		std::vector<std::vector<int32>> Adjacent(NumVerts);
+		for (int32 Tri = 0; Tri < Mesh.NumFaces(); ++Tri)
+		{
+			for (int32 k = 0; k < 3; ++k)
+			{
+				Adjacent[Mesh.F(Tri, k)].push_back(Mesh.F(Tri, (k + 1) % 3));
+				Adjacent[Mesh.F(Tri, (k + 1) % 3)].push_back(Mesh.F(Tri, k));
+			}
+		}
+
+		// Shortest-path regions of the loops
+		std::vector<double> Dist(NumVerts, std::numeric_limits<double>::max());
+		std::vector<int32> Label(NumVerts, INDEX_NONE);
+		std::vector<int32> Parent(NumVerts, INDEX_NONE);
+		std::priority_queue<FQueuedVert, std::vector<FQueuedVert>, std::greater<FQueuedVert>> Queue;
+		for (const auto& [Vert, Comp] : CompOf)
+		{
+			Dist[Vert] = 0.0;
+			Label[Vert] = Comp;
+			Queue.push({0.0, Vert});
+		}
+
+		while (!Queue.empty())
+		{
+			const auto [D, Vert] = Queue.top();
+			Queue.pop();
+			if (D > Dist[Vert])
+			{
+				continue;
+			}
+
+			for (const int32 Next : Adjacent[Vert])
+			{
+				const double Step = D + (Mesh.VRest.row(Vert) - Mesh.VRest.row(Next)).norm();
+				if (Step < Dist[Next] && !CompOf.count(Next))
+				{
+					Dist[Next] = Step;
+					Label[Next] = Label[Vert];
+					Parent[Next] = Vert;
+					Queue.push({Step, Next});
+				}
+			}
+		}
+
+		// Cheapest bridge per pair of loops
+		std::map<uint64, FLoopBridge> Bridges;
+		for (int32 Vert = 0; Vert < NumVerts; ++Vert)
+		{
+			for (const int32 Next : Adjacent[Vert])
+			{
+				if (Label[Vert] == INDEX_NONE || Label[Next] == INDEX_NONE || Label[Vert] >= Label[Next])
+				{
+					continue;
+				}
+
+				const double Cost = Dist[Vert] + Dist[Next] + (Mesh.VRest.row(Vert) - Mesh.VRest.row(Next)).norm();
+				FLoopBridge& Best = Bridges.try_emplace(
+					PackDirectedEdge(Label[Vert], Label[Next]),
+					FLoopBridge{std::numeric_limits<double>::max(), INDEX_NONE, INDEX_NONE}
+				).first->second;
+				if (Cost < Best.Cost)
+				{
+					Best = {Cost, Vert, Next};
+				}
+			}
+		}
+
+		std::vector<FLoopBridge> Sorted;
+		for (const auto& [Key, Bridge] : Bridges)
+		{
+			Sorted.push_back(Bridge);
+		}
+
+		std::sort(Sorted.begin(), Sorted.end(), [](const FLoopBridge& A, const FLoopBridge& B) { return A.Cost < B.Cost; });
+
+		// Spanning tree over the loops, so the tear leaves one loop and one piece
+		std::vector<int32> Root(CompCount);
+		for (int32 Comp = 0; Comp < CompCount; ++Comp)
+		{
+			Root[Comp] = Comp;
+		}
+
+		std::set<FUEdge> Arc;
+		int32 Joined = 0;
+		for (const FLoopBridge& Bridge : Sorted)
+		{
+			const int32 A = FindRoot(Root, Label[Bridge.U]);
+			const int32 B = FindRoot(Root, Label[Bridge.V]);
+			if (A == B)
+			{
+				continue;
+			}
+
+			Root[A] = B;
+			++Joined;
+			Arc.insert(MakeUEdge(Bridge.U, Bridge.V));
+			for (const int32 End : {Bridge.U, Bridge.V})
+			{
+				for (int32 Vert = End; Parent[Vert] != INDEX_NONE; Vert = Parent[Vert])
+				{
+					Arc.insert(MakeUEdge(Vert, Parent[Vert]));
+				}
+			}
+		}
+
+		// Loops on pieces the mesh does not join stay apart, one per piece
+		if (Joined == 0)
+		{
+			return false;
+		}
+
+		const int32 GenusBefore = UndirectedGenusOf(Mesh, nullptr);
+		const FVoxelGrid Frame = GridFrameOf(Ctx, Chart);
+		FChart Trial = Chart.Copy();
+		GenusTearAlongArc(Trial, Arc, SampleVoxels(Trial.Mesh, Frame.PMin, Frame.Scale, Frame.Res));
+		MakeManifold(Trial.Mesh, Trial.Topology);
+		if (BoundaryLoopCount(Trial.Mesh) != CompCount - Joined || NumComponents(Trial.Mesh) != NumComponents(Mesh) || UndirectedGenusOf(Trial.Mesh, nullptr) != GenusBefore)
+		{
+			JOULE_LOG(Display, SeamArr, "Bulk merge rejected: %d loops -> %d, comps %d -> %d", CompCount, BoundaryLoopCount(Trial.Mesh),
+			          NumComponents(Mesh), NumComponents(Trial.Mesh));
+			return false;
+		}
+
+		std::vector<std::array<Vec3, 2>> Segments;
+		for (const FUEdge& Edge : Arc)
+		{
+			Segments.push_back({Mesh.VRest.row(Edge.U).transpose(), Mesh.VRest.row(Edge.V).transpose()});
+		}
+
+		Chart.Replace(std::move(Trial));
+		for (const std::array<Vec3, 2>& Segment : Segments)
+		{
+			Chart.Topology.AddOffGridSegment(Segment);
+		}
+
+		Chart.Field.Invalidate(EFieldInvalidate::CutsWithRefine);
+		JOULE_LOG(Display, SeamArr, "Bulk merge: %d loops -> %d over %d tear edges", CompCount, CompCount - Joined, static_cast<int32>(Arc.size()));
+
+		return true;
+	}
+
 	bool GridSeamOpenArrangement(const FBuildContext& Ctx, FChart& Chart, FVizSink* Sink)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(GridSeamOpenArrangement);
@@ -260,6 +481,12 @@ namespace JOULE
 			return true;
 		}
 
+		// Many loops: one spanning tree of mesh paths, a leg each would re-route and re-check the whole chart per loop
+		if (LoopsAtEntry > GBulkLoopsAbove && BulkSeamMerge(Ctx, Chart) && BoundaryLoopCount(Mesh) == 1)
+		{
+			return true;
+		}
+
 		const int32 GenusAtEntry = UndirectedGenusOf(Mesh, nullptr);
 
 		std::vector<FCutFace> SeamFaces;
@@ -268,37 +495,68 @@ namespace JOULE
 		bool bEntryAudit = false;
 		int32 Guard = 0;
 
+		FSurfaceFaceGraph Arr;
+		int32 Res = 0;
+		double Scale = 0.0;
+		Vec3 PMin = Vec3::Zero();
+		int32 LatDepth = 0;
+		bool bHaveArr = false;
+		bool bArrFresh = false;
+		std::vector<FLegPort> LegPorts;
+
+		// Charts replaced by accepted legs, torn down off the main thread at the end
+		std::vector<FChart> Retired;
+
+		// The accepted trial mesh becomes the chart's: its labels, genus and component count carry over to the next leg
+		bool bMeshFacts = false;
+		std::map<int32, int32> MeshCompOf;
+		int32 MeshLoops = 0;
+		int32 MeshGenus = 0;
+		bool bMeshManifold = true;
+		int32 MeshComps = 0;
+
+		// An arrangement leg that cannot be realized hands the pair to a mesh-edge leg
+		bool bForceMesh = false;
+
 		// Keep opening until we have a single boundary loop
-		while (BoundaryLoopCount(Mesh) != 1 && Guard++ < GSeamGuard)
+		while ((bMeshFacts ? MeshLoops : BoundaryLoopCount(Mesh)) != 1 && Guard++ < GSeamGuard)
 		{
-			const FVoxelGrid Frame = GridFrameOf(Ctx, Chart);
-			const int32 Res = Frame.Res;
-			const double Scale = Frame.Scale;
-			const Vec3 PMin = Frame.PMin;
-			const int32 LatDepth = Chart.LatticeDepth(Ctx);
-
-			FComplexShadowData ArrShadow;
-
-			// Rebuild 1-complex graph
-			const FSurfaceFaceGraph Arr = BuildSurfaceFaceArrangement(Ctx, Mesh, PMin, Scale, Res, LatDepth, &ArrShadow);
-
-			// TODO: Remove
-			if (!bEntryAudit)
+			// One arrangement routes every leg; a leg that fails on a stale one retries on a fresh one
+			if (!bHaveArr)
 			{
-				// Shadow audit once per seam call
-				FComplexLedger::Build(Ctx, Mesh, Arr, ArrShadow, PMin, Scale, Res, LatDepth, "[seam-arr]", Sink);
-				bEntryAudit = true;
+				const FVoxelGrid Frame = GridFrameOf(Ctx, Chart);
+				Res = Frame.Res;
+				Scale = Frame.Scale;
+				PMin = Frame.PMin;
+				LatDepth = Chart.LatticeDepth(Ctx);
+
+				FComplexShadowData ArrShadow;
+				Arr = BuildSurfaceFaceArrangement(Ctx, Mesh, PMin, Scale, Res, LatDepth, &ArrShadow);
+				bHaveArr = true;
+				bArrFresh = true;
+				LegPorts.clear();
+
+				// Shadow audit once per seam call, nothing reads it beyond the viewer
+				if (!bEntryAudit && Sink)
+				{
+					FComplexLedger::Build(Ctx, Mesh, Arr, ArrShadow, PMin, Scale, Res, LatDepth, "[seam-arr]", Sink);
+					bEntryAudit = true;
+				}
 			}
 
-			// Not possible to route on this shape
-			if (Arr.Edges.empty())
+			std::map<int32, int32> CompOf;
+			const int32 CompCount = bMeshFacts ? MeshLoops : BoundaryComponentLabels(Mesh, CompOf);
+			if (bMeshFacts)
+			{
+				CompOf = MeshCompOf;
+			}
+
+			// Below grid resolution? Only mesh-space legs can join loops
+			if (Arr.Edges.empty() && CompCount < 2)
 			{
 				JOULE_LOG(Display, SeamArr, "REJECT: empty arrangement (component below grid resolution)");
 				break;
 			}
-
-			std::map<int32, int32> CompOf;
-			const int32 CompCount = BoundaryComponentLabels(Mesh, CompOf);
 
 			std::vector<int32> EdgePath;
 			std::set<FUEdge> MeshLegArc;
@@ -309,6 +567,12 @@ namespace JOULE
 				// No boundary, open it up
 				if (!RouteSeamOpener(Arr, Mesh, Chart.Topology.Cuts(), EdgePath))
 				{
+					if (!bArrFresh)
+					{
+						bHaveArr = false;
+						continue;
+					}
+
 					break;
 				}
 			}
@@ -320,8 +584,15 @@ namespace JOULE
 			else
 			{
 				// Try on arrangement
-				if (!RouteSeamLoopConnect(Arr, Mesh, Chart.Topology.Cuts(), CompOf, CompCount, EdgePath))
+				if (bForceMesh || Arr.Edges.empty() || !RouteSeamLoopConnect(Arr, Mesh, Chart.Topology.Cuts(), CompOf, CompCount, LegPorts, EdgePath))
 				{
+					// Stale arrangement? Route again on a fresh one first
+					if (!bArrFresh && !bForceMesh && !Arr.Edges.empty())
+					{
+						bHaveArr = false;
+						continue;
+					}
+
 					// Failed, try in mesh space
 					MeshLegArc = RouteSeamLegOnMesh(Mesh, CompOf, CompCount);
 					if (MeshLegArc.empty())
@@ -344,7 +615,19 @@ namespace JOULE
 			std::set<FUEdge> Arc = MeshLegArc.empty() ? RealizeCutFaces(Trial, PathFaces, PMin, Scale, Res, LatDepth, &Misses) : MeshLegArc;
 			if (Arc.empty())
 			{
+				if (!bArrFresh)
+				{
+					bHaveArr = false;
+					continue;
+				}
+
 				JOULE_LOG(Display, SeamArr, "REJECT: realize collected no edge (%d path faces) -> leg not realized", static_cast<int32>(PathFaces.size()));
+				if (CompCount >= 2 && !bForceMesh)
+				{
+					bForceMesh = true;
+					continue;
+				}
+
 				break;
 			}
 
@@ -356,14 +639,32 @@ namespace JOULE
 
 			// Get the new arc
 			Arc = ExtractSeamLegPath(Collected, TrialCompOf, /*bOpener*/ CompCount == 0);
+			if (Arc.empty() && !bArrFresh)
+			{
+				bHaveArr = false;
+				continue;
+			}
+
 			if (Arc.empty())
 			{
 				JOULE_LOG(Display, SeamArr, "REJECT: no leg path across the realized arc (%d path faces, %d collected)", static_cast<int32>(PathFaces.size()), static_cast<int32>(Collected.size()));
+				if (CompCount >= 2 && !bForceMesh)
+				{
+					bForceMesh = true;
+					continue;
+				}
+
 				break;
 			}
 
 			bool bManifoldBefore = true;
-			const int32 GenusBefore = UndirectedGenusOf(Mesh, &bManifoldBefore);
+			const int32 GenusBefore = bMeshFacts ? MeshGenus : UndirectedGenusOf(Mesh, &bManifoldBefore);
+			if (bMeshFacts)
+			{
+				bManifoldBefore = bMeshManifold;
+			}
+
+			const int32 CompsBefore = bMeshFacts ? MeshComps : NumComponents(Mesh);
 			
 			const MatXi Vc = SampleVoxels(Trial.Mesh, PMin, Scale, Res);
 			
@@ -376,20 +677,54 @@ namespace JOULE
 			
 			std::map<int32, int32> CompAfterMap;
 			const int32 CompsAfter = BoundaryComponentLabels(Trial.Mesh, CompAfterMap);
+			const int32 TrialComps = NumComponents(Trial.Mesh);
 			const int32 CompsExpected = (CompCount == 0) ? 1 : CompCount - 1;
 
 			// TODO: This is bad, improve
-			if ((!bManifoldAfter && bManifoldBefore) || GenusAfter != GenusBefore || NumComponents(Trial.Mesh) != NumComponents(Mesh)
-				|| CompsAfter != CompsExpected)
+			const bool bGatesOk = !(!bManifoldAfter && bManifoldBefore) && GenusAfter == GenusBefore && TrialComps == CompsBefore
+				&& CompsAfter == CompsExpected;
+			if (!bGatesOk && !bArrFresh)
+			{
+				bHaveArr = false;
+				continue;
+			}
+
+			if (!bGatesOk)
 			{
 				JOULE_LOG(Display, SeamArr, "REJECT: leg gates failed (manifold %d -> %d, genus %d -> %d, comps %d -> %d, boundary comps %d -> %d wanted %d)",
-				         bManifoldBefore ? 1 : 0, bManifoldAfter ? 1 : 0, GenusBefore, GenusAfter, NumComponents(Mesh), NumComponents(Trial.Mesh),
+				         bManifoldBefore ? 1 : 0, bManifoldAfter ? 1 : 0, GenusBefore, GenusAfter, CompsBefore, TrialComps,
 				         CompCount, CompsAfter, CompsExpected);
+				if (CompCount >= 2 && !bForceMesh)
+				{
+					bForceMesh = true;
+					continue;
+				}
+
 				break;
 			}
 
 			// Accept the trial chart
-			Chart.Replace(std::move(Trial));
+			bForceMesh = false;
+			std::swap(Chart, Trial);
+			Retired.push_back(std::move(Trial));
+			bArrFresh = false;
+
+			bMeshFacts = true;
+			MeshCompOf = std::move(CompAfterMap);
+			MeshLoops = CompsAfter;
+			MeshGenus = GenusAfter;
+			bMeshManifold = bManifoldAfter;
+			MeshComps = TrialComps;
+
+			// The leg's path nodes are ports of the merged boundary for the next legs
+			if (!EdgePath.empty() && !Arc.empty())
+			{
+				for (const int32 EdgeIndex : EdgePath)
+				{
+					LegPorts.push_back({Arr.Edges[EdgeIndex].A, Arc.begin()->U});
+					LegPorts.push_back({Arr.Edges[EdgeIndex].B, Arc.begin()->U});
+				}
+			}
 
 			// Keep track of the realized voxel cuts
 			for (const FCutFace& Face : PathFaces)
@@ -424,6 +759,11 @@ namespace JOULE
 			         static_cast<int32>(CopyOf.size()), CompCount, CompsAfter);
 			DumpGenusPostCut(Ctx, Chart, PathFaces, Arc, "seam", GenusBefore, GenusAfter, Sink);
 		}
+
+		ParallelFor(static_cast<int32>(Retired.size()), [&Retired](int32 i)
+		{
+			FChart Dropped = std::move(Retired[i]);
+		});
 
 		// Validate it's actually open
 		const bool bOpen = BoundaryLoopCount(Mesh) == 1;

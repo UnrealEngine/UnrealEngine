@@ -38,6 +38,7 @@
 static constexpr float GFieldUvSlack = 1e-4f;
 static constexpr double GFieldTinyUvArea = 1e-12;
 static constexpr double GFieldCarryInset = 0.01;
+static constexpr double GFieldCarryUntouchedRank = -0.5;
 static constexpr int32 GFieldMomentMaxSide = 64;
 
 static void AccumulateMoments(JOULE::FJOULEFieldMoments& InOut, const JOULE::Vec3& P, double Weight)
@@ -528,6 +529,22 @@ static JOULE::FChart BuildFieldSurface(const JOULE::FBuildContext& Ctx, JOULE::F
 	return SurfaceChart;
 }
 
+/** Surface area of the piece reaching each of its slots */
+static std::vector<double> PieceSlotReach(const JOULE::FJouleCache& Cache)
+{
+	std::vector<double> Reach(Cache.Coupling.Prolong.NumSlots, 0.0);
+	const int32 SurfaceElems = std::min(Cache.Binding.SurfaceElemCount, Cache.Binding.NumElems);
+	for (int32 Elem = 0; Elem < SurfaceElems; ++Elem)
+	{
+		for (int32 Corner = 0; Corner < 8; ++Corner)
+		{
+			Reach[Cache.Binding.CornerIdx(Elem, Corner)] += Cache.Binding.Area(Elem);
+		}
+	}
+
+	return Reach;
+}
+
 static JOULE::MatX CarryFieldState(const JOULE::FBuildContext& Ctx, JOULE::FChart& SurfaceChart, const std::vector<JOULE::FChart*>& Pieces,
                                    std::vector<char>& OutDetermined)
 {
@@ -573,6 +590,11 @@ static JOULE::MatX CarryFieldState(const JOULE::FBuildContext& Ctx, JOULE::FChar
 	std::vector<char> Determined(NumMasters, 0);
 	std::vector<int32> LeafMatched(LeafCount, 0);
 
+	// Pieces overlapping in space share a slot; the one with the most surface on it owns the value
+	std::vector<double> SlotOwnerReach(Prolong.NumSlots, -1.0);
+	std::vector<double> MasterOwnerReach(NumMasters, -1.0);
+	std::vector<std::vector<double>> CarriedReach;
+
 	// Every surface slot's value as the piece holds it, hanging ones included; a slot still at the solver's initial
 	// value was never written and is undetermined
 	JOULE::MatX Carried = JOULE::MatX::Constant(Prolong.NumSlots, 2, std::numeric_limits<double>::quiet_NaN());
@@ -616,6 +638,8 @@ static JOULE::MatX CarryFieldState(const JOULE::FBuildContext& Ctx, JOULE::FChar
 			}
 		}
 
+		std::vector<double> Reach = PieceSlotReach(PieceCache);
+
 		const JOULE::VecXi& PieceDepth = PieceCache.Coupling.LeafDepth;
 		const JOULE::MatXi& PieceI = PieceCache.Coupling.LeafI;
 		const JOULE::MatXi& PieceCorner = PieceCache.Coupling.LeafCorner;
@@ -647,14 +671,16 @@ static JOULE::MatX CarryFieldState(const JOULE::FBuildContext& Ctx, JOULE::FChar
 				}
 
 				const bool bTouched = Touched[PieceSlot] != 0;
+				const double Rank = bTouched ? Reach[PieceSlot] : GFieldCarryUntouchedRank;
 				const JOULE::Vec2 Placed = Placement.Scale * PieceSlots.row(PieceSlot).transpose() + Placement.Offset;
-				if (std::isnan(Carried(Slot, 0)) || bTouched)
+				if (Rank > SlotOwnerReach[Slot])
 				{
 					Carried.row(Slot) = Placed.transpose();
 					OutDetermined[Slot] = PieceSlots.row(PieceSlot).squaredNorm() > 0.0 ? 1 : 0;
+					SlotOwnerReach[Slot] = Rank;
 				}
 
-				if (Master == INDEX_NONE || (Filled[Master] && (Determined[Master] || !bTouched)))
+				if (Master == INDEX_NONE || Rank <= MasterOwnerReach[Master])
 				{
 					continue;
 				}
@@ -662,6 +688,7 @@ static JOULE::MatX CarryFieldState(const JOULE::FBuildContext& Ctx, JOULE::FChar
 				UState.row(Master) = Placed.transpose();
 				Filled[Master] = 1;
 				Determined[Master] = bTouched ? 1 : 0;
+				MasterOwnerReach[Master] = Rank;
 			}
 		}
 
@@ -671,6 +698,7 @@ static JOULE::MatX CarryFieldState(const JOULE::FBuildContext& Ctx, JOULE::FChar
 		Kept.Slots = PieceSlots;
 		Kept.Leaves = std::move(PieceLeaf);
 		CarriedPieces.push_back(std::move(Kept));
+		CarriedReach.push_back(std::move(Reach));
 	}
 
 	// A surface leaf no piece holds at the same depth and cell still lies inside some piece's lattice when the
@@ -693,10 +721,15 @@ static JOULE::MatX CarryFieldState(const JOULE::FBuildContext& Ctx, JOULE::FChar
 				continue;
 			}
 
+			// The piece with the most surface in the leaf found is read
 			const JOULE::Vec3 P = SlotPos.row(Slot).transpose();
 			const JOULE::Vec3 Inside = P + (Center - P) * GFieldCarryInset;
-			for (const JOULE::FCarriedPiece& Piece : CarriedPieces)
+			double BestReach = -1.0;
+			JOULE::Vec2 BestUv = JOULE::Vec2::Zero();
+			bool bBestDetermined = false;
+			for (size_t PieceIndex = 0; PieceIndex < CarriedPieces.size(); ++PieceIndex)
 			{
+				const JOULE::FCarriedPiece& Piece = CarriedPieces[PieceIndex];
 				const int32 PieceLeaf = JOULE::LocatePieceLeaf(Piece, Inside);
 				JOULE::Vec2 Uv;
 				bool bDetermined = false;
@@ -705,16 +738,35 @@ static JOULE::MatX CarryFieldState(const JOULE::FBuildContext& Ctx, JOULE::FChar
 					continue;
 				}
 
-				Carried.row(Slot) = Uv.transpose();
-				OutDetermined[Slot] = bDetermined ? 1 : 0;
-				const int32 Master = SlotMaster[Slot];
-				if (Master != INDEX_NONE && !Filled[Master])
+				double LeafReach = 0.0;
+				for (int32 PieceCornerIndex = 0; PieceCornerIndex < 8; ++PieceCornerIndex)
 				{
-					UState.row(Master) = Uv.transpose();
-					Filled[Master] = 1;
-					Determined[Master] = bDetermined ? 1 : 0;
+					const int32 PieceSlot = Piece.Cache->Coupling.LeafCorner(PieceLeaf, PieceCornerIndex);
+					LeafReach += PieceSlot != INDEX_NONE ? CarriedReach[PieceIndex][PieceSlot] : 0.0;
 				}
-				break;
+
+				if (LeafReach > BestReach)
+				{
+					BestReach = LeafReach;
+					BestUv = Uv;
+					bBestDetermined = bDetermined;
+				}
+			}
+
+			if (BestReach < 0.0)
+			{
+				continue;
+			}
+
+			Carried.row(Slot) = BestUv.transpose();
+			OutDetermined[Slot] = bBestDetermined ? 1 : 0;
+
+			const int32 Master = SlotMaster[Slot];
+			if (Master != INDEX_NONE && !Filled[Master])
+			{
+				UState.row(Master) = BestUv.transpose();
+				Filled[Master] = 1;
+				Determined[Master] = bBestDetermined ? 1 : 0;
 			}
 		}
 	}

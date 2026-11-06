@@ -69,6 +69,10 @@ private:
 	/** Prompt for a .cfg destination and write the current editor config to it */
 	FReply OnSaveConfigClicked();
 
+	FReply OnRebuildMeshPartitionsClicked();
+
+	bool CanRebuildMeshPartitions() const;
+
 	/** Saved/JOULE/Input if it exists, else empty */
 	FString GetConfigDialogDefaultPath() const;
 

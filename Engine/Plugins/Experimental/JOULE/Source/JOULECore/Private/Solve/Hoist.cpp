@@ -20,6 +20,7 @@
 #include "JOULECore/Internal/JOULE/Solve/ScopeIds.h"
 #include "JOULECore/Internal/JOULE/Solve/Selection.h"
 #include "JOULECore/Internal/JOULE/Topology/Tutte.h"
+#include "JOULECore/Internal/JOULE/Topology/TutteConditioning.h"
 #include "JOULECore/Internal/JOULE/Viz/VizEvents.h"
 #include "JOULE/Core/JouleConfig.h"
 #include "HAL/Platform.h"

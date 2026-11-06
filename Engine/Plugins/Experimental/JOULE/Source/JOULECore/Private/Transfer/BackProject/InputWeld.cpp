@@ -2,14 +2,10 @@
 
 #include "JOULECore/Internal/JOULE/Transfer/BackProject/InputWeld.h"
 #include "JOULECore/Internal/JOULE/Core/MathTypes.h"
-#include "JOULECore/Internal/JOULE/Transfer/BackProject/ComponentMatch.h"
+#include "JOULECore/Internal/JOULE/Reduce/Reduce.h"
+#include "JOULECore/Internal/JOULE/Reduce/WorkMesh.h"
 #include "HAL/Platform.h"
 
-#include <algorithm>
-#include <array>
-#include <cmath>
-#include <cstddef>
-#include <map>
 #include <vector>
 
 namespace JOULE
@@ -19,168 +15,80 @@ namespace JOULE
 		const int32 NumVerts = static_cast<int32>(InRest.rows());
 		const int32 NumFaces = static_cast<int32>(InF.rows());
 
-		// Exact coincidence by sorted quantized key; the lowest vertex of each group is its representative
-		std::vector<FQuantizedVertex> Keyed(NumVerts);
+		// The reduce's own repair over the same input, so the fine pieces are the pieces the coarse charts came from
+		FWorkMesh Work;
+		Work.Pos.resize(NumVerts);
 		for (int32 Vert = 0; Vert < NumVerts; ++Vert)
 		{
-			Keyed[Vert].Key = {std::llround(InRest(Vert, 0) * GInputWeldQuant),
-			                   std::llround(InRest(Vert, 1) * GInputWeldQuant),
-			                   std::llround(InRest(Vert, 2) * GInputWeldQuant)};
-			Keyed[Vert].Vert = Vert;
-		}
-		std::sort(Keyed.begin(), Keyed.end());
-
-		std::vector<int32> Remap(NumVerts);
-		for (size_t i = 0; i < Keyed.size();)
-		{
-			size_t j = i + 1;
-			while (j < Keyed.size() && Keyed[j].Key == Keyed[i].Key)
-			{
-				++j;
-			}
-			for (size_t k = i; k < j; ++k)
-			{
-				Remap[Keyed[k].Vert] = Keyed[i].Vert;
-			}
-			NumExactWelds += static_cast<int32>(j - i) - 1;
-			i = j;
+			Work.Pos[Vert] = InRest.row(Vert).transpose();
 		}
 
-		std::vector<int32> Faces(static_cast<size_t>(NumFaces) * 3);
+		Work.Tri.resize(static_cast<size_t>(NumFaces) * 3);
+		Work.FaceSource.resize(NumFaces);
 		for (int32 Face = 0; Face < NumFaces; ++Face)
 		{
 			for (int32 Corner = 0; Corner < 3; ++Corner)
 			{
-				Faces[3 * Face + Corner] = Remap[InF(Face, Corner)];
+				Work.Tri[3 * Face + Corner] = InF(Face, Corner);
 			}
+			Work.FaceSource[Face] = Face;
 		}
 
-		// Final representative per input vertex: the exact weld, then the crack weld on top of it
-		std::vector<int32> Rep = Remap;
+		Work.TriSource = Work.Tri;
+		Work.FDead.assign(NumFaces, 0);
 
-		Vec3 BoxLo = InRest.colwise().minCoeff().transpose();
-		Vec3 BoxHi = InRest.colwise().maxCoeff().transpose();
-		const double CrackTol = GInputWeldCrackTolRel * (BoxHi - BoxLo).norm();
-		if (CrackTol > 0.0)
-		{
-			// Boundary = edge used by exactly one face
-			const FVertexTriangles Incident(Faces);
-			std::vector<char> IsBoundary(NumVerts, 0);
-			for (int32 Face = 0; Face < NumFaces; ++Face)
-			{
-				for (int32 Corner = 0; Corner < 3; ++Corner)
-				{
-					const int32 A = Faces[3 * Face + Corner];
-					const int32 B = Faces[3 * Face + (Corner + 1) % 3];
-					if (Incident.EdgeCount(A, B) == 1)
-					{
-						IsBoundary[A] = 1;
-						IsBoundary[B] = 1;
-					}
-				}
-			}
+		const double Diag = NumVerts > 0 ? (InRest.colwise().maxCoeff() - InRest.colwise().minCoeff()).norm() : 0.0;
+		RepairInputTopology(Work, Diag, Repair);
 
-			// A boundary vertex fuses to the first boundary vertex within CrackTol in the 27 cells around it
-			const double InvCell = 1.0 / CrackTol;
-			std::map<std::array<int64, 3>, std::vector<int32>> Grid;
-			std::vector<int32> CrackRemap(NumVerts);
-			for (int32 Vert = 0; Vert < NumVerts; ++Vert)
-			{
-				CrackRemap[Vert] = Vert;
-				if (!IsBoundary[Vert] || Remap[Vert] != Vert)
-				{
-					continue;
-				}
-
-				const Vec3 P = InRest.row(Vert).transpose();
-				const std::array<int64, 3> Cell = {std::llround(std::floor(P(0) * InvCell)),
-				                                   std::llround(std::floor(P(1) * InvCell)),
-				                                   std::llround(std::floor(P(2) * InvCell))};
-				int32 Target = -1;
-				for (int64 Dx = -1; Dx <= 1 && Target < 0; ++Dx)
-				{
-					for (int64 Dy = -1; Dy <= 1 && Target < 0; ++Dy)
-					{
-						for (int64 Dz = -1; Dz <= 1 && Target < 0; ++Dz)
-						{
-							const auto Found = Grid.find({Cell[0] + Dx, Cell[1] + Dy, Cell[2] + Dz});
-							if (Found == Grid.end())
-							{
-								continue;
-							}
-
-							for (int32 Other : Found->second)
-							{
-								if ((InRest.row(Other).transpose() - P).norm() <= CrackTol)
-								{
-									Target = Other;
-									break;
-								}
-							}
-						}
-					}
-				}
-
-				if (Target >= 0)
-				{
-					CrackRemap[Vert] = Target;
-					++NumCrackWelds;
-				}
-				else
-				{
-					Grid[Cell].push_back(Vert);
-				}
-			}
-
-			for (int32& Index : Faces)
-			{
-				Index = CrackRemap[Index];
-			}
-			for (int32& Vert : Rep)
-			{
-				Vert = CrackRemap[Vert];
-			}
-		}
-
-		// Compact to the referenced representatives, dropping faces the weld collapsed
-		std::vector<int32> Compact(NumVerts, -1);
+		// Compact to the referenced vertices; an input vertex maps onto the vertex its first corner landed on
+		std::vector<int32> Compact(Work.NumVertSlots(), -1);
 		OriginalOf.clear();
 		FaceOf.clear();
+		WeldedOf.assign(NumVerts, -1);
+		CornerOf.assign(static_cast<size_t>(NumFaces) * 3, -1);
 		std::vector<int32> Kept;
-		Kept.reserve(Faces.size());
-		for (int32 Face = 0; Face < NumFaces; ++Face)
+		Kept.reserve(Work.Tri.size());
+		for (int32 Face = 0; Face < Work.NumFaceSlots(); ++Face)
 		{
-			const int32 A = Faces[3 * Face];
-			const int32 B = Faces[3 * Face + 1];
-			const int32 C = Faces[3 * Face + 2];
-			if (A == B || B == C || C == A)
+			if (!Work.Alive(Face))
 			{
-				++NumDroppedFaces;
 				continue;
 			}
 
-			for (int32 Vert : { A, B, C })
+			for (int32 Corner = 0; Corner < 3; ++Corner)
 			{
+				const int32 Vert = Work.Corner(Face, Corner);
+				const int32 Source = Work.TriSource[3 * Face + Corner];
 				if (Compact[Vert] < 0)
 				{
 					Compact[Vert] = static_cast<int32>(OriginalOf.size());
-					OriginalOf.push_back(Vert);
+					OriginalOf.push_back(Source);
 				}
-				Kept.push_back(Compact[Vert]);
-			}
-			FaceOf.push_back(Face);
-		}
 
-		WeldedOf.assign(NumVerts, -1);
-		for (int32 Vert = 0; Vert < NumVerts; ++Vert)
-		{
-			WeldedOf[Vert] = Compact[Rep[Vert]];
+				WeldedOf[Source] = WeldedOf[Source] < 0 ? Compact[Vert] : WeldedOf[Source];
+				Kept.push_back(Compact[Vert]);
+
+				// The input corner this one came from
+				const int32 InputFace = Work.FaceSource[Face];
+				for (int32 InputCorner = 0; InputCorner < 3; ++InputCorner)
+				{
+					if (InF(InputFace, InputCorner) == Source)
+					{
+						CornerOf[3 * InputFace + InputCorner] = Compact[Vert];
+					}
+				}
+			}
+
+			FaceOf.push_back(Work.FaceSource[Face]);
 		}
 
 		Rest.resize(OriginalOf.size(), 3);
-		for (int32 Vert = 0; Vert < static_cast<int32>(OriginalOf.size()); ++Vert)
+		for (int32 Vert = 0; Vert < Work.NumVertSlots(); ++Vert)
 		{
-			Rest.row(Vert) = InRest.row(OriginalOf[Vert]);
+			if (Compact[Vert] >= 0)
+			{
+				Rest.row(Compact[Vert]) = Work.Pos[Vert].transpose();
+			}
 		}
 
 		F.resize(Kept.size() / 3, 3);
@@ -188,5 +96,8 @@ namespace JOULE
 		{
 			F.row(Face) << Kept[3 * Face], Kept[3 * Face + 1], Kept[3 * Face + 2];
 		}
+
+		bChanged = static_cast<int32>(OriginalOf.size()) != NumVerts || static_cast<int32>(FaceOf.size()) != NumFaces
+			|| Repair.Welded + Repair.CrackMerged + Repair.FanSplits + Repair.Flipped > 0;
 	}
 }

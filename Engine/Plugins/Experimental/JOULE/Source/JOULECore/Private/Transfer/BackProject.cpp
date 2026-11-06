@@ -342,6 +342,15 @@ static int32 FineComponentForPosition(const JOULE::FCoarseSeamGraph& Seams, cons
 		return -1;
 	}
 
+	// The piece the tear lies on, not whichever coincident copy is listed first
+	for (const int32 Seg : Seams.SegmentsAt[Pos])
+	{
+		if (Seams.Segments[Seg].FinePiece >= 0)
+		{
+			return Seams.Segments[Seg].FinePiece;
+		}
+	}
+
 	return Match.FineComponentOfCoarseVert(Seams.VertsAt[Pos][0]);
 }
 
@@ -1213,6 +1222,210 @@ static int32 CountInvertedFaces(const JOULE::FSeamCutMesh& Cut, const std::vecto
 	return NumInverted;
 }
 
+struct FEdgeCorners
+{
+	/** Output vertex at the edge's first input vertex */
+	int32 First = INDEX_NONE;
+
+	/** Output vertex at the edge's second input vertex */
+	int32 Second = INDEX_NONE;
+};
+
+/** Input vertex an output vertex stands for */
+static int32 InputVertexOf(const JOULE::FJOULEResult& Out, int32 Vert)
+{
+	const JOULE::FVertexSource& Source = Out.Transfer.VertexSources[Vert];
+
+	return Source.Vertices[1] == INDEX_NONE ? Source.Vertices[0] : INDEX_NONE;
+}
+
+static uint64 InputEdgeKey(int32 From, int32 To)
+{
+	return (static_cast<uint64>(static_cast<uint32>(From)) << 32) | static_cast<uint32>(To);
+}
+
+static void RegisterOutputEdges(const JOULE::FJOULEResult& Out, int32 Face, std::unordered_map<uint64, FEdgeCorners>& CornersOfEdge)
+{
+	for (int32 Corner = 0; Corner < 3; ++Corner)
+	{
+		const int32 A = Out.Transfer.Indices[3 * Face + Corner];
+		const int32 B = Out.Transfer.Indices[3 * Face + (Corner + 1) % 3];
+		const int32 InputA = InputVertexOf(Out, A);
+		const int32 InputB = InputVertexOf(Out, B);
+
+		if (InputA != INDEX_NONE && InputB != INDEX_NONE)
+		{
+			CornersOfEdge[InputEdgeKey(InputA, InputB)] = FEdgeCorners{A, B};
+		}
+	}
+}
+
+/** Corners of a dropped face from the faces across its edges, longest shared edge first */
+static bool ResolveFromNeighbours(
+	const JOULE::MatXi& InputF,
+	const JOULE::MatX& InputRest,
+	int32 InputFace,
+	const std::unordered_map<uint64, FEdgeCorners>& CornersOfEdge,
+	int32* OutCorners)
+{
+	int32 Order[3] = {0, 1, 2};
+	double Length[3];
+	for (int32 Corner = 0; Corner < 3; ++Corner)
+	{
+		Length[Corner] = (InputRest.row(InputF(InputFace, Corner)) - InputRest.row(InputF(InputFace, (Corner + 1) % 3))).norm();
+	}
+
+	std::sort(Order, Order + 3, [&Length](int32 X, int32 Y) { return Length[X] > Length[Y]; });
+
+	bool bAny = false;
+	for (const int32 Corner : Order)
+	{
+		const int32 From = InputF(InputFace, Corner);
+		const int32 To = InputF(InputFace, (Corner + 1) % 3);
+		const auto Found = CornersOfEdge.find(InputEdgeKey(To, From));
+		if (Found == CornersOfEdge.end())
+		{
+			continue;
+		}
+
+		// Only a neighbour that agrees with the corners taken so far
+		const int32 NextCorner = (Corner + 1) % 3;
+		if ((OutCorners[Corner] != INDEX_NONE && OutCorners[Corner] != Found->second.Second)
+			|| (OutCorners[NextCorner] != INDEX_NONE && OutCorners[NextCorner] != Found->second.First))
+		{
+			continue;
+		}
+
+		OutCorners[Corner] = Found->second.Second;
+		OutCorners[NextCorner] = Found->second.First;
+		bAny = true;
+	}
+
+	return bAny;
+}
+
+struct FTransferOutput
+{
+	int32 CornerVertex(int32 InputVert, int32 CutVert)
+	{
+		if (CutVert == Weld.WeldedOf[InputVert])
+		{
+			return InputVert;
+		}
+
+		const uint64 Key = (static_cast<uint64>(InputVert) << 32) | static_cast<uint32>(CutVert);
+		const auto Found = CopyOf.find(Key);
+		if (Found != CopyOf.end())
+		{
+			return Found->second;
+		}
+
+		const FVector2f Uv(static_cast<float>(Assigner.Uv[CutVert](0)), static_cast<float>(Assigner.Uv[CutVert](1)));
+		const int32 Copy = CopyWithUv(InputVert, Uv);
+		CopyOf.emplace(Key, Copy);
+
+		return Copy;
+	}
+
+	int32 CopyWithUv(int32 InputVert, FVector2f Uv)
+	{
+		const int32 Copy = Out.Transfer.Positions.Num();
+		Out.Transfer.Positions.Add(FVector3d(InputRest(InputVert, 0), InputRest(InputVert, 1), InputRest(InputVert, 2)));
+		Out.Transfer.VertexUVs.Add(Uv);
+		JOULE::FVertexSource Source;
+		Source.Vertices[0] = InputVert;
+		Out.Transfer.VertexSources.Add(Source);
+		++NumCopies;
+
+		return Copy;
+	}
+
+	int32 InsertedVertex(int32 CutVert)
+	{
+		const auto Found = InsertedOf.find(CutVert);
+		if (Found != InsertedOf.end())
+		{
+			return Found->second;
+		}
+
+		JOULE::FVertexSource Source = Cut.Sources[CutVert];
+		for (int32 i = 0; i < 3; ++i)
+		{
+			Source.Vertices[i] = Source.Vertices[i] >= 0 ? Weld.OriginalOf[Source.Vertices[i]] : Source.Vertices[i];
+		}
+
+		const int32 Vert = Out.Transfer.Positions.Num();
+		Out.Transfer.Positions.Add(FVector3d(Cut.Pos[CutVert](0), Cut.Pos[CutVert](1), Cut.Pos[CutVert](2)));
+		Out.Transfer.VertexUVs.Add(FVector2f(static_cast<float>(Assigner.Uv[CutVert](0)), static_cast<float>(Assigner.Uv[CutVert](1))));
+		Out.Transfer.VertexSources.Add(Source);
+		InsertedOf.emplace(CutVert, Vert);
+		++NumInserted;
+
+		return Vert;
+	}
+
+	int32 ChartOf(const std::array<int32, 3>& CutFace, const JOULE::FNppCoarseAssembly& Coarse) const
+	{
+		int32 Chart = 0;
+		for (const int32 CutVert : CutFace)
+		{
+			const int32 Host = Assigner.Host[CutVert];
+			Chart = Host >= 0 ? Coarse.Chart(Coarse.F(Host, 0)) : Chart;
+		}
+
+		return Chart;
+	}
+
+	/** Result being written */
+	JOULE::FJOULEResult& Out;
+
+	/** The projection's repaired copy of the input */
+	const JOULE::FInputWeld& Weld;
+
+	/** The repaired copy with the seams cut in */
+	const JOULE::FSeamCutMesh& Cut;
+
+	/** Uv and host per cut vertex */
+	const JOULE::FSeamUvAssigner& Assigner;
+
+	/** Input rest positions */
+	const JOULE::MatX& InputRest;
+
+	/** (input vertex, cut vertex) -> its seam copy */
+	std::unordered_map<uint64, int32> CopyOf;
+
+	/** Cut-inserted vertex -> output vertex */
+	std::unordered_map<int32, int32> InsertedOf;
+
+	/** Seam copies of input vertices */
+	int32 NumCopies = 0;
+
+	/** Vertices the cut inserted */
+	int32 NumInserted = 0;
+};
+
+/** Fine vertex a cut vertex is, or a seam copy of */
+static int32 CopiedFineVertex(const JOULE::FSeamCutMesh& Cut, int32 CutVert)
+{
+	const JOULE::FVertexSource& Source = Cut.Sources[CutVert];
+
+	return Source.Vertices[1] == INDEX_NONE ? Source.Vertices[0] : INDEX_NONE;
+}
+
+/** Whether the repaired face runs its corners in the input face's order */
+static bool SameWinding(const JOULE::MatXi& FineF, int32 FineFace, const int32* InputCornerFine)
+{
+	for (int32 Shift = 0; Shift < 3; ++Shift)
+	{
+		if (FineF(FineFace, 0) == InputCornerFine[Shift])
+		{
+			return FineF(FineFace, 1) == InputCornerFine[(Shift + 1) % 3];
+		}
+	}
+
+	return true;
+}
+
 void JOULE::BackProject(const FBuildContext& Ctx, const FJOULEMesh& Orig, FSolvedChartSet& Set, FJOULEResult& Out, const FRunFrame& Frame)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(JOULE::BackProject);
@@ -1241,15 +1454,16 @@ void JOULE::BackProject(const FBuildContext& Ctx, const FJOULEMesh& Orig, FSolve
 	Weld.Build(InputRest, InputF);
 	const double SecWeld = FPlatformTime::Seconds() - PhaseMark;
 	PhaseMark = FPlatformTime::Seconds();
-	const bool bWelded = Weld.NumExactWelds + Weld.NumCrackWelds + Weld.NumDroppedFaces > 0;
-	if (bWelded)
+
+	// The repaired copy is what the projection reads; the output stays the input
+	if (Weld.bChanged)
 	{
-		JOULE_LOG(Display, Transfer, "Input weld: %d exact + %d crack welds, %d degenerate faces dropped: %d -> %d verts, %d -> %d tris",
-			Weld.NumExactWelds, Weld.NumCrackWelds, Weld.NumDroppedFaces, NumInputVerts, static_cast<int32>(Weld.Rest.rows()),
-			NumInputTris, static_cast<int32>(Weld.F.rows()));
+		JOULE_LOG(Display, Transfer, "Input repair (the reduce's, projection only): %d welded (%d refused), %d fan split(s), %d crack merge(s), %d folded twin(s), %d re-wound: %d -> %d verts, %d -> %d tris",
+			Weld.Repair.Welded, Weld.Repair.WeldRefused, Weld.Repair.FanSplits, Weld.Repair.CrackMerged, Weld.Repair.TwinsDropped, Weld.Repair.Flipped,
+			NumInputVerts, static_cast<int32>(Weld.Rest.rows()), NumInputTris, static_cast<int32>(Weld.F.rows()));
 	}
-	const MatX& FineRest = bWelded ? Weld.Rest : InputRest;
-	const MatXi& FineF = bWelded ? Weld.F : InputF;
+	const MatX& FineRest = Weld.Rest;
+	const MatXi& FineF = Weld.F;
 	const int32 NumFineVerts = static_cast<int32>(FineRest.rows());
 	const int32 NumFineTris = static_cast<int32>(FineF.rows());
 
@@ -1271,8 +1485,31 @@ void JOULE::BackProject(const FBuildContext& Ctx, const FJOULEMesh& Orig, FSolve
 
 	const std::vector<std::array<Vec3, 2>>& SourceBoundary = Set.SourceBoundary.Edges;
 
+	// Pieces first: a seam is a tear inside one fine piece, coincident copies on separate pieces are not one
+	FComponentMatch Match;
+	Match.BuildComponents(NumFineVerts, FineF, static_cast<int32>(Coarse.Rest.rows()), Coarse.F);
+	FTriBVH FineBvh;
+	bool bFineBvh = false;
+	if (Match.Fine.Num > 1)
+	{
+		FineBvh.Build(FineRest, FineF);
+		bFineBvh = true;
+	}
+	const double SecBvhPieces = FPlatformTime::Seconds() - PhaseMark;
+	PhaseMark = FPlatformTime::Seconds();
+
+	Match.Build(Coarse.Rest, Coarse.F, FineRest, FineF, bFineBvh ? &FineBvh : nullptr);
+	const double SecMatch = FPlatformTime::Seconds() - PhaseMark;
+	PhaseMark = FPlatformTime::Seconds();
+
+	std::vector<int32> FinePieceOfCoarseVert(Coarse.Rest.rows());
+	for (int32 Vert = 0; Vert < static_cast<int32>(Coarse.Rest.rows()); ++Vert)
+	{
+		FinePieceOfCoarseVert[Vert] = Match.FineComponentOfCoarseVert(Vert);
+	}
+
 	FCoarseSeamGraph Seams;
-	Seams.Build(Coarse.Rest, Coarse.F, Coarse.Uv, &SourceBoundary);
+	Seams.Build(Coarse.Rest, Coarse.F, Coarse.Uv, &SourceBoundary, &FinePieceOfCoarseVert);
 	JOULE_LOG(Display, Transfer, "SEAM DELTA: source boundary %zu edge(s) before any cut; %d detected lip pair(s) were source seams (not realized), %zu seams are the pipeline's own",
 		SourceBoundary.size(), Seams.NumSourceBoundarySegments, Seams.Segments.size());
 	const double SecSeams = FPlatformTime::Seconds() - PhaseMark;
@@ -1293,19 +1530,13 @@ void JOULE::BackProject(const FBuildContext& Ctx, const FJOULEMesh& Orig, FSolve
 	FTriBVH CoarseBvh;
 	CoarseBvh.Build(Coarse.Rest, Coarse.F);
 
-	FComponentMatch Match;
-	Match.BuildComponents(NumFineVerts, FineF, static_cast<int32>(Coarse.Rest.rows()), Coarse.F);
-	const bool bNeedFineBvh = NumCoarseSegments > 0 || Match.Fine.Num > 1;
-	FTriBVH FineBvh;
-	if (bNeedFineBvh)
+	if (NumCoarseSegments > 0 && !bFineBvh)
 	{
 		FineBvh.Build(FineRest, FineF);
+		bFineBvh = true;
 	}
-	const double SecBvh = FPlatformTime::Seconds() - PhaseMark;
-	PhaseMark = FPlatformTime::Seconds();
 
-	Match.Build(Coarse.Rest, Coarse.F, bNeedFineBvh ? &FineBvh : nullptr);
-	const double SecMatch = FPlatformTime::Seconds() - PhaseMark;
+	const double SecBvh = SecBvhPieces + FPlatformTime::Seconds() - PhaseMark;
 	PhaseMark = FPlatformTime::Seconds();
 	int32 NumUnmatchedCoarseComponents = 0;
 	for (int32 FineComponent : Match.FineOfCoarse)
@@ -1393,89 +1624,217 @@ void JOULE::BackProject(const FBuildContext& Ctx, const FJOULEMesh& Orig, FSolve
 
 	const double TimeUv = FPlatformTime::Seconds();
 	const FSeamCutMesh& Cut = Build.Cut;
-	const int32 NumCutVerts = static_cast<int32>(Cut.Pos.size());
-	const int32 NumOutFaces = static_cast<int32>(Cut.Faces.size());
 
-	const int32 NumExtra = NumCutVerts - NumFineVerts;
-	const int32 NumOutVerts = NumInputVerts + NumExtra;
-	const auto OutVertex = [&Weld, &InputF, bWelded, NumFineVerts, NumInputVerts](int32 CutVert, int32 InputFace)
-	{
-		if (CutVert >= NumFineVerts)
-		{
-			return NumInputVerts + (CutVert - NumFineVerts);
-		}
-		if (!bWelded)
-		{
-			return CutVert;
-		}
-		for (int32 Corner = 0; Corner < 3; ++Corner)
-		{
-			if (Weld.WeldedOf[InputF(InputFace, Corner)] == CutVert)
-			{
-				return InputF(InputFace, Corner);
-			}
-		}
-		return Weld.OriginalOf[CutVert];
-	};
-	const auto InputSource = [&Weld, bWelded](const FVertexSource& Source)
-	{
-		FVertexSource Mapped = Source;
-		if (bWelded)
-		{
-			for (int32 i = 0; i < 3; ++i)
-			{
-				if (Mapped.Vertices[i] >= 0)
-				{
-					Mapped.Vertices[i] = Weld.OriginalOf[Mapped.Vertices[i]];
-				}
-			}
-		}
-		return Mapped;
-	};
-
-	Out.Transfer.Positions.SetNumUninitialized(NumOutVerts);
-	Out.Transfer.VertexUVs.SetNumUninitialized(NumOutVerts);
-	Out.Transfer.VertexSources.SetNumUninitialized(NumOutVerts);
-	for (int32 Vert = 0; Vert < NumInputVerts; ++Vert)
-	{
-		const int32 CutVert = bWelded ? Weld.WeldedOf[Vert] : Vert;
-		Out.Transfer.Positions[Vert] = FVector3d(InputRest(Vert, 0), InputRest(Vert, 1), InputRest(Vert, 2));
-		Out.Transfer.VertexUVs[Vert] = CutVert >= 0 ? FVector2f(static_cast<float>(Assigner.Uv[CutVert](0)), static_cast<float>(Assigner.Uv[CutVert](1))) : FVector2f::ZeroVector;
-		Out.Transfer.VertexSources[Vert] = FVertexSource{};
-		Out.Transfer.VertexSources[Vert].Vertices[0] = Vert;
-	}
-	for (int32 Extra = 0; Extra < NumExtra; ++Extra)
-	{
-		const int32 CutVert = NumFineVerts + Extra;
-		const int32 Vert = NumInputVerts + Extra;
-		Out.Transfer.Positions[Vert] = FVector3d(Cut.Pos[CutVert](0), Cut.Pos[CutVert](1), Cut.Pos[CutVert](2));
-		Out.Transfer.VertexUVs[Vert] = FVector2f(static_cast<float>(Assigner.Uv[CutVert](0)), static_cast<float>(Assigner.Uv[CutVert](1)));
-		Out.Transfer.VertexSources[Vert] = InputSource(Cut.Sources[CutVert]);
-	}
-
-	Out.Transfer.Indices.SetNumUninitialized(NumOutFaces * 3);
-	Out.Transfer.FaceChartIndices.SetNumUninitialized(NumOutFaces);
 	int32 NumCharts = 1;
 	for (int32 Vert = 0; Vert < static_cast<int32>(Coarse.Chart.size()); ++Vert)
 	{
 		NumCharts = std::max(NumCharts, Coarse.Chart(Vert) + 1);
 	}
-	for (int32 Face = 0; Face < NumOutFaces; ++Face)
+
+	// The output is a copy of the input: its vertices, its faces and their winding; seams are the only change
+	FTransferOutput Output{Out, Weld, Cut, Assigner, InputRest};
+	Out.Transfer.Positions.SetNumUninitialized(NumInputVerts);
+	Out.Transfer.VertexUVs.SetNumUninitialized(NumInputVerts);
+	Out.Transfer.VertexSources.SetNumUninitialized(NumInputVerts);
+	for (int32 Vert = 0; Vert < NumInputVerts; ++Vert)
 	{
-		const int32 InputFace = bWelded ? Weld.FaceOf[Cut.FaceOrigin[Face]] : Cut.FaceOrigin[Face];
-		int32 Chart = 0;
-		for (int32 Corner = 0; Corner < 3; ++Corner)
+		const int32 CutVert = Weld.WeldedOf[Vert];
+		Out.Transfer.Positions[Vert] = FVector3d(InputRest(Vert, 0), InputRest(Vert, 1), InputRest(Vert, 2));
+		Out.Transfer.VertexUVs[Vert] = CutVert >= 0 ? FVector2f(static_cast<float>(Assigner.Uv[CutVert](0)), static_cast<float>(Assigner.Uv[CutVert](1))) : FVector2f::ZeroVector;
+		Out.Transfer.VertexSources[Vert] = FVertexSource{};
+		Out.Transfer.VertexSources[Vert].Vertices[0] = Vert;
+	}
+
+	std::vector<std::vector<int32>> CutFacesOf(FineF.rows());
+	for (int32 Face = 0; Face < static_cast<int32>(Cut.Faces.size()); ++Face)
+	{
+		CutFacesOf[Cut.FaceOrigin[Face]].push_back(Face);
+	}
+
+	std::vector<int32> FineFaceOf(NumInputTris, -1);
+	for (int32 FineFace = 0; FineFace < static_cast<int32>(Weld.FaceOf.size()); ++FineFace)
+	{
+		FineFaceOf[Weld.FaceOf[FineFace]] = FineFace;
+	}
+
+	Out.Transfer.Indices.Reset(NumInputTris * 3);
+	Out.Transfer.FaceChartIndices.Reset(NumInputTris);
+	int32 NumSplitFaces = 0;
+	std::vector<int32> Dropped;
+	for (int32 InputFace = 0; InputFace < NumInputTris; ++InputFace)
+	{
+		const int32 FineFace = FineFaceOf[InputFace];
+		if (FineFace < 0)
 		{
-			const int32 Vert = Cut.Faces[Face][Corner];
-			Out.Transfer.Indices[3 * Face + Corner] = OutVertex(Vert, InputFace);
-			const int32 Host = Assigner.Host[Vert];
-			if (Host >= 0)
+			Dropped.push_back(InputFace);
+			continue;
+		}
+
+		const std::vector<int32>& Pieces = CutFacesOf[FineFace];
+		bool bWhole = Pieces.size() == 1;
+		for (int32 Corner = 0; Corner < 3 && bWhole; ++Corner)
+		{
+			bWhole = CopiedFineVertex(Cut, Cut.Faces[Pieces[0]][Corner]) >= 0;
+		}
+
+		// Untouched by the cut: the input face itself, a seam copy where its corner sits on one
+		if (bWhole)
+		{
+			for (int32 Corner = 0; Corner < 3; ++Corner)
 			{
-				Chart = Coarse.Chart(Coarse.F(Host, 0));
+				const int32 FineVert = Weld.CornerOf[3 * InputFace + Corner];
+				int32 CutVert = FineVert;
+				for (int32 PieceCorner = 0; PieceCorner < 3; ++PieceCorner)
+				{
+					CutVert = CopiedFineVertex(Cut, Cut.Faces[Pieces[0]][PieceCorner]) == FineVert ? Cut.Faces[Pieces[0]][PieceCorner] : CutVert;
+				}
+				Out.Transfer.Indices.Add(Output.CornerVertex(InputF(InputFace, Corner), CutVert));
+			}
+
+			Out.Transfer.FaceChartIndices.Add(Output.ChartOf(Cut.Faces[Pieces[0]], Coarse));
+			continue;
+		}
+
+		// Torn by a seam: its pieces, wound like the input face
+		++NumSplitFaces;
+		const bool bFlip = !SameWinding(FineF, FineFace, &Weld.CornerOf[3 * InputFace]);
+		for (const int32 Piece : Pieces)
+		{
+			int32 Corners[3];
+			for (int32 Corner = 0; Corner < 3; ++Corner)
+			{
+				const int32 CutVert = Cut.Faces[Piece][Corner];
+				const int32 FineVert = CopiedFineVertex(Cut, CutVert);
+				int32 InputVert = INDEX_NONE;
+				for (int32 InputCorner = 0; InputCorner < 3 && FineVert >= 0; ++InputCorner)
+				{
+					InputVert = Weld.CornerOf[3 * InputFace + InputCorner] == FineVert ? InputF(InputFace, InputCorner) : InputVert;
+				}
+				Corners[Corner] = InputVert >= 0 ? Output.CornerVertex(InputVert, CutVert) : Output.InsertedVertex(CutVert);
+			}
+
+			Out.Transfer.Indices.Add(Corners[0]);
+			Out.Transfer.Indices.Add(Corners[bFlip ? 2 : 1]);
+			Out.Transfer.Indices.Add(Corners[bFlip ? 1 : 2]);
+			Out.Transfer.FaceChartIndices.Add(Output.ChartOf(Cut.Faces[Piece], Coarse));
+		}
+	}
+
+	// Faces the repair dropped, emitted as they are; corners follow the neighbour across a shared edge so a seam sliver
+	// stays on its neighbour's side
+	{
+		// A vertex only dropped faces use reads the uv of a corner it shares one with
+		std::vector<char> HasUv(NumInputVerts, 0);
+		for (int32 Vert = 0; Vert < NumInputVerts; ++Vert)
+		{
+			HasUv[Vert] = Weld.WeldedOf[Vert] >= 0 ? 1 : 0;
+		}
+
+		for (bool bSpread = true; bSpread;)
+		{
+			bSpread = false;
+			for (const int32 InputFace : Dropped)
+			{
+				int32 Known = -1;
+				for (int32 Corner = 0; Corner < 3 && Known < 0; ++Corner)
+				{
+					Known = HasUv[InputF(InputFace, Corner)] ? InputF(InputFace, Corner) : -1;
+				}
+
+				for (int32 Corner = 0; Corner < 3 && Known >= 0; ++Corner)
+				{
+					const int32 Vert = InputF(InputFace, Corner);
+					if (!HasUv[Vert])
+					{
+						Out.Transfer.VertexUVs[Vert] = Out.Transfer.VertexUVs[Known];
+						HasUv[Vert] = 1;
+						bSpread = true;
+					}
+				}
 			}
 		}
-		Out.Transfer.FaceChartIndices[Face] = Chart;
+
+		std::vector<char> Claimed(NumInputVerts, 0);
+		for (int32 Vert = 0; Vert < NumInputVerts; ++Vert)
+		{
+			Claimed[Vert] = Weld.WeldedOf[Vert] >= 0 ? 1 : 0;
+		}
+
+		std::unordered_map<uint64, FEdgeCorners> CornersOfEdge;
+		for (int32 Face = 0; Face < Out.Transfer.Indices.Num() / 3; ++Face)
+		{
+			RegisterOutputEdges(Out, Face, CornersOfEdge);
+		}
+
+		std::vector<int32> Pending = Dropped;
+		std::vector<int32> Deferred;
+		bool bFallback = false;
+		while (!Pending.empty())
+		{
+			Deferred.clear();
+			for (const int32 InputFace : Pending)
+			{
+				int32 Corners[3] = {INDEX_NONE, INDEX_NONE, INDEX_NONE};
+				if (!ResolveFromNeighbours(InputF, InputRest, InputFace, CornersOfEdge, Corners) && !bFallback)
+				{
+					Deferred.push_back(InputFace);
+					continue;
+				}
+
+				// A corner no neighbour shares reads the uv of the nearest resolved corner, its collapsed partner
+				for (int32 Corner = 0; Corner < 3; ++Corner)
+				{
+					if (Corners[Corner] != INDEX_NONE)
+					{
+						continue;
+					}
+
+					const int32 Vert = InputF(InputFace, Corner);
+					int32 Partner = INDEX_NONE;
+					double PartnerDist = std::numeric_limits<double>::max();
+					for (int32 Other = 0; Other < 3; ++Other)
+					{
+						const double Dist = (InputRest.row(Vert) - InputRest.row(InputF(InputFace, Other))).norm();
+						if (Corners[Other] != INDEX_NONE && Dist < PartnerDist)
+						{
+							Partner = Corners[Other];
+							PartnerDist = Dist;
+						}
+					}
+
+					// The input vertex itself, given the partner's uv if no face has claimed it yet
+					if (Partner != INDEX_NONE && !Claimed[Vert])
+					{
+						Out.Transfer.VertexUVs[Vert] = Out.Transfer.VertexUVs[Partner];
+					}
+
+					Claimed[Vert] = 1;
+					const bool bOwnUv = Partner == INDEX_NONE || Out.Transfer.VertexUVs[Vert] == Out.Transfer.VertexUVs[Partner];
+					Corners[Corner] = bOwnUv ? Vert : Output.CopyWithUv(Vert, Out.Transfer.VertexUVs[Partner]);
+				}
+
+				for (int32 Corner = 0; Corner < 3; ++Corner)
+				{
+					Out.Transfer.Indices.Add(Corners[Corner]);
+					Claimed[InputF(InputFace, Corner)] = Corners[Corner] == InputF(InputFace, Corner) ? 1 : Claimed[InputF(InputFace, Corner)];
+				}
+
+				const int32 Vert0 = InputF(InputFace, 0);
+				const int32 Host = Weld.WeldedOf[Vert0] >= 0 ? Assigner.Host[Weld.WeldedOf[Vert0]] : -1;
+				Out.Transfer.FaceChartIndices.Add(Host >= 0 ? Coarse.Chart(Coarse.F(Host, 0)) : 0);
+				RegisterOutputEdges(Out, Out.Transfer.Indices.Num() / 3 - 1, CornersOfEdge);
+			}
+
+			// No neighbour anywhere for what is left: those go on their own vertices
+			bFallback = Deferred.size() == Pending.size();
+			Pending.swap(Deferred);
+		}
 	}
+
+	const int32 NumOutVerts = Out.Transfer.Positions.Num();
+	JOULE_LOG(Display, Transfer, "Output: the input's %d faces, %d torn by seams into %d piece(s), %d the projection's repair dropped kept as they were; %d seam vertex copies, %d inserted",
+		NumInputTris, NumSplitFaces, Out.Transfer.Indices.Num() / 3 - NumInputTris + NumSplitFaces, static_cast<int32>(Dropped.size()),
+		Output.NumCopies, Output.NumInserted);
 
 	{
 		constexpr float FloatMax = std::numeric_limits<float>::max();
@@ -1504,7 +1863,7 @@ void JOULE::BackProject(const FBuildContext& Ctx, const FJOULEMesh& Orig, FSolve
 		}
 	}
 
-	JOULE_LOG(Display, Transfer, "%d verts, %d tris, %d chart(s), field gap %.1f / %.1f / %.1f cm: %.2fs", NumOutVerts, NumOutFaces, NumCharts,
+	JOULE_LOG(Display, Transfer, "%d verts, %d tris, %d chart(s), field gap %.1f / %.1f / %.1f cm: %.2fs", NumOutVerts, Out.Transfer.Indices.Num() / 3, NumCharts,
 		Out.Summary.TransferFieldGapCm[0], Out.Summary.TransferFieldGapCm[1], Out.Summary.TransferFieldGapCm[2], FPlatformTime::Seconds() - TimeStart);
 	JOULE_LOG(Display, Transfer, "Timing: weld %.3f | seam graph %.3f | bvh %.3f | components %.3f | senses %.3f | cut %.3f (work init %.3f, insert %.3f, walk %.3f, retriangulate %.3f, sectors %.3f) | uv %.3f | output %.3f",
 		SecWeld, SecSeams, SecBvh, SecMatch, SecSenses, TimeCut - TimeStart - SecWeld - SecSeams - SecBvh - SecMatch - SecSenses,
