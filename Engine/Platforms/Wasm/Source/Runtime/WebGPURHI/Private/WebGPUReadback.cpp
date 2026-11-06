@@ -5,9 +5,20 @@
 #include "RHICommandList.h"
 #include "RHITextureUtils.h"
 #include "WebGPUStats.h"
+#include "HAL/IConsoleManager.h"
 
 #include "Math/PackedVector.h"
 using namespace UE::WebGPU;
+
+namespace
+{
+	TAutoConsoleVariable<int32> CVarFenceWaitDrain(
+		TEXT("r.WebGPU.FenceWaitDrain"), 0,
+		TEXT("0 (default): a GPU fence wait waits for the work submitted up to that fence (its own work-done callback).\n")
+		TEXT("1: the wait drains the queue (RHIBlockUntilGPUIdle) instead, submitting and waiting for everything recorded since, as\n")
+		TEXT("before. In both modes a recorded write is flushed first and a fence with nothing outstanding returns at once."),
+		ECVF_Default);
+}
 
 void FWebGPUCommandContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBuffer, FRHIStagingBuffer* DestinationStagingBuffer, uint32 Offset, uint32 NumBytes)
 {
@@ -83,18 +94,25 @@ void FWebGPUCommandContext::RHIWriteGPUFence(FRHIGPUFence* FenceRHI)
 {
 	// Signalled when the queue has finished everything submitted up to this point (the recorded commands are submitted here)
 	FWebGPUGPUFence* Fence = static_cast<FWebGPUGPUFence*>(FenceRHI);
-	Fence->bSignaled = false;
-	GWebGPUExecutor.Enqueue([this, Keep = TRefCountPtr<FRHIGPUFence>(FenceRHI)]()
+	const uint64 Serial = ++Fence->Issued;   // unsignalled until this write's own callback (an earlier write's cannot signal it)
+	Fence->Written = Serial;
+	GWebGPUExecutor.Enqueue([this, Keep = TRefCountPtr<FRHIGPUFence>(FenceRHI), Serial]()
 	{
 		SubmitPending();
+		// FWebGPUGPUFence::Wait polls for this callback: native Dawn delivers it only while the executor pumps events
+		GWebGPUExecutor.BeginAsync();
+		struct FFenceWrite { TRefCountPtr<FRHIGPUFence> Fence; uint64 Serial; };
 		WGPUQueueWorkDoneCallbackInfo Callback = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
 		Callback.mode = WGPUCallbackMode_AllowSpontaneous;
-		Callback.userdata1 = new TRefCountPtr<FRHIGPUFence>(Keep);
+		Callback.userdata1 = new FFenceWrite{ Keep, Serial };
 		Callback.callback = [](WGPUQueueWorkDoneStatus, WGPUStringView, void* User1, void*)
 		{
-			TRefCountPtr<FRHIGPUFence>* Held = static_cast<TRefCountPtr<FRHIGPUFence>*>(User1);
-			static_cast<FWebGPUGPUFence*>(Held->GetReference())->bSignaled = true;
+			FFenceWrite* Held = static_cast<FFenceWrite*>(User1);
+			std::atomic<uint64>& Done = static_cast<FWebGPUGPUFence*>(Held->Fence.GetReference())->Done;
+			uint64 Seen = Done.load();
+			while (Seen < Held->Serial && !Done.compare_exchange_weak(Seen, Held->Serial)) {}
 			delete Held;
+			GWebGPUExecutor.EndAsync();
 		};
 		wgpuQueueOnSubmittedWorkDone(GWebGPU.Queue, Callback);
 	});
@@ -330,7 +348,33 @@ void FWebGPUDynamicRHI::RHIReadSurfaceFloatData(FRHITexture* TextureRHI, FIntRec
 
 void FWebGPUGPUFence::Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const
 {
-	while (!Poll())
+	// a write still recorded in the command list has no serial or work-done callback yet: execute it first
+	if (NumPendingWriteCommands.GetValue() != 0)
+	{
+		RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
+	}
+	// The write to wait for is the latest one when the wait starts (this RHI translates on the render thread, so after the flush
+	// every recorded write has its serial); later Clears or writes do not move it. Below Issued, only Clears came since it and
+	// nothing outstanding can signal the fence.
+	const uint64 Target = Written.load();
+	if (Target < Issued.load() || Done.load() >= Target)
+	{
+		return;
+	}
+	if (CVarFenceWaitDrain.GetValueOnAnyThread() == 0)
+	{
+		// The fence's work-done callback covers the work submitted up to the fence (RHIWriteGPUFence submits it), so wait for that
+		// alone; the executor runs the callback while this thread waits. A queue drain (RHIBlockUntilGPUIdle) also submitted and
+		// waited for everything recorded since: the mobile renderer's occlusion feedback, reading a frame three back, then waited
+		// for the frame being recorded too, about 90 ms every third frame.
+		FWebGPUScopedWait Timed(EWebGPUWait::FenceWait);
+		const double Deadline = FPlatformTime::Seconds() + 10.0;
+		while (Done.load() < Target && FPlatformTime::Seconds() < Deadline)
+		{
+			FPlatformProcess::SleepNoStats(0.001f);   // 1 ms: shorter sleeps spin on some platforms
+		}
+	}
+	while (Done.load() < Target)
 	{
 		GWebGPURHI->RHIBlockUntilGPUIdle();
 	}
