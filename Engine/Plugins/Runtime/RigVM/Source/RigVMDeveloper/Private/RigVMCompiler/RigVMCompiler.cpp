@@ -7882,7 +7882,24 @@ const FRigVMCompilerWorkData::FRigVMASTProxyArray& URigVMCompiler::FindProxiesWi
 	PinProxiesToProcess.Add(InProxy);
 
 	const FString CPPType = InProxy.GetSubjectChecked<URigVMPin>()->GetCPPType();
-	const bool bEnableCallables = CVarRigVMCompileFunctionsToCallables->GetBool(); 
+	const bool bEnableCallables = CVarRigVMCompileFunctionsToCallables->GetBool();
+
+	// The compiled function's return pins are interface operands and must own their memory. Sharing with a getter of
+	// a variable in external memory would resolve them to that variable, leaving the output unwritten.
+	const URigVMFunctionReturnNode* CompilingFunctionReturnNode = CurrentlyCompilingFunctionNode ? CurrentlyCompilingFunctionNode->GetReturnNode() : nullptr;
+	auto IsReturnFedByExternalVariable = [CompilingFunctionReturnNode](const FRigVMASTProxy& InSourceProxy, const FRigVMASTProxy& InTargetProxy) -> bool
+	{
+		if (CompilingFunctionReturnNode == nullptr)
+		{
+			return false;
+		}
+		const URigVMPin* TargetPin = Cast<URigVMPin>(InTargetProxy.GetSubject());
+		if (TargetPin == nullptr || TargetPin->GetNode() != CompilingFunctionReturnNode)
+		{
+			return false;
+		}
+		return FRigVMParserAST::IsExternalVariableGetterSource(Cast<URigVMPin>(InSourceProxy.GetSubject()));
+	};
 
 	for(int32 ProxyIndex = 0; ProxyIndex < PinProxiesToProcess.Num(); ProxyIndex++)
 	{
@@ -7925,8 +7942,8 @@ const FRigVMCompilerWorkData::FRigVMASTProxyArray& URigVMCompiler::FindProxiesWi
 			{
 				if (!PinProxies.Contains(*SourceProxy) && !PinProxiesToProcess.Contains(*SourceProxy))
 				{
-					bool bValidSourceProxy = true;
-					if (bEnableCallables && PinProxiesToProcess[ProxyIndex].IsValid())
+					bool bValidSourceProxy = !IsReturnFedByExternalVariable(*SourceProxy, PinProxiesToProcess[ProxyIndex]);
+					if (bValidSourceProxy && bEnableCallables && PinProxiesToProcess[ProxyIndex].IsValid())
 					{
 						if (URigVMPin* TargetPin = Cast<URigVMPin>(PinProxiesToProcess[ProxyIndex].GetSubject()))
 						{
@@ -7959,8 +7976,8 @@ const FRigVMCompilerWorkData::FRigVMASTProxyArray& URigVMCompiler::FindProxiesWi
 				{
 					if (!PinProxies.Contains(TargetProxy) && !PinProxiesToProcess.Contains(TargetProxy))
 					{
-						bool bValidTargetProxy = true;
-						if (bEnableCallables && PinProxiesToProcess[ProxyIndex].IsValid())
+						bool bValidTargetProxy = !IsReturnFedByExternalVariable(PinProxiesToProcess[ProxyIndex], TargetProxy);
+						if (bValidTargetProxy && bEnableCallables && PinProxiesToProcess[ProxyIndex].IsValid())
 						{
 							if (URigVMPin* SourcePin = Cast<URigVMPin>(PinProxiesToProcess[ProxyIndex].GetSubject()))
 							{
