@@ -2569,8 +2569,6 @@ public:
 	virtual float GetTranslucentShadowStartOffset() const { return 0.0f; }
 	virtual float GetRefractionDepthBiasValue() const { return 0.0f; }
 	virtual bool ShouldApplyFogging() const { return false; }
-	/** Whether ShouldApplyFogging also holds on the web's mobile shader platform (SP_WEBGPU_ES3_1). Only read for that platform. */
-	virtual bool ShouldApplyFoggingOnWebMobile() const { return true; }
 	virtual bool ShouldApplyCloudFogging() const { return false; }
 	virtual bool ShouldAlwaysEvaluateWorldPositionOffset() const { return false; }
 	virtual bool ComputeFogPerPixel() const { return false; }
@@ -3442,7 +3440,6 @@ public:
 	ENGINE_API virtual uint32 GetStencilCompare() const override;
 	ENGINE_API virtual float GetRefractionDepthBiasValue() const override;
 	ENGINE_API virtual bool ShouldApplyFogging() const override;
-	ENGINE_API virtual bool ShouldApplyFoggingOnWebMobile() const override;
 	ENGINE_API virtual bool ShouldApplyCloudFogging() const override;
 	ENGINE_API virtual bool ShouldAlwaysEvaluateWorldPositionOffset() const override;
 	ENGINE_API virtual bool IsSky() const override;

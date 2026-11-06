@@ -270,6 +270,13 @@ void RecordOrEmitMaterialShaderMapKey(FMaterialKeyGeneratorContext& Context,
 		KeyGen.AppendSeparator();
 		KeyGen.Append(GetTargetPlatformManagerRef().ShaderFormatVersion(Format));
 		KeyGen.AppendSeparator();
+		// UE 5.9: web shader platforms take a new key for material translation and shader map entries, so none cached while the
+		// removed per-material web mobile fog setting existed is reused (that setting was not part of any key)
+		if (IsWebGPUShaderPlatform(Platform))
+		{
+			KeyGen.Append(TEXTVIEW("WebMobileFogRemoved"));
+			KeyGen.AppendSeparator();
+		}
 
 		if (Context.HasAllFlags(EMaterialKeyInclude::Globals))
 		{
