@@ -182,6 +182,49 @@ true on the deferred and desktop renderers, where a compute or frame-critical fa
   the same name and may add new ones (the shell's script, images).
 - `window.uePage.gesture()`: what a player's click does, for scripted checks.
 
+## Installing the game (progressive web app)
+
+Opt-in: set `bInstallable=True` in the project's `[/Script/WasmTargetPlatform.WasmTargetSettings]` (Project Settings >
+Platforms > Wasm > Install > Installable) and package as usual; nothing else about the build changes. Then Safari on iPhone and
+iPad offers **Add to Home Screen** (Share menu) and Chrome and Edge offer **Install** (address bar, or the menu on Android). The
+installed game opens from its own icon without the browser's bars, which on iPhone is the only way to play without Safari's
+toolbars (iPhone has no element fullscreen). UAT then stages from the template, and links from the page:
+
+| File or tag | What | Setting |
+|---|---|---|
+| `manifest.webmanifest`, linked by `<link rel="manifest">` (UAT adds it) | name, `short_name`, `display`, `orientation`, `theme_color`, `background_color`, `icons`; `id`, `start_url` and `scope` are `./`, so a stage works under any path | `AppShortName`, `AppDisplayMode` (`Fullscreen` default, `Standalone`, `MinimalUi`), `AppOrientation` (`Any` default, `Landscape`, `Portrait`), `ThemeColor`, `CoverBackgroundColor` (the colour Android's splash screen shows before the cover) |
+| `app-icon-192.png`, `app-icon-512.png` | the manifest's icons (the Unreal Engine logo) | `AppIcon`: one square png, 512x512 or larger, staged as `app-icon.png` in their place and listed at its own size (browsers scale it) |
+| `<link rel="apple-touch-icon">` (UAT adds it), `apple-touch-icon.png` (180x180) | the home-screen icon iOS takes from the page, not the manifest | `AppIcon` points it at `app-icon.png` |
+| `<meta name="apple-mobile-web-app-title">` (in the template, installable or not) | the name under the home-screen icon on iOS (`%UE_TITLE%` by default) | `AppShortName` |
+| `apple-mobile-web-app-capable`, `mobile-web-app-capable`, `apple-mobile-web-app-status-bar-style` (`black-translucent`) | open standalone, the game under the status bar (in the template, installable or not) | none |
+
+`AppMaskableIcon` adds Android's adaptive icon (`purpose: maskable`, staged as `app-icon-maskable.png`: the art inside the middle
+80%, which the launcher cuts to its shape). Without `bInstallable` (the default) UAT stages neither the manifest nor the icons,
+and removes the two links from a project page that has its own. UAT adds the links after the `apple-mobile-web-app-title` meta,
+or at the end of the head when a project page has none; a project's own `manifest.webmanifest` in
+`Build/Wasm/Template/` replaces the template's, and UAT still fills `%UE_TITLE%` and writes each set setting over its field
+(the file must be JSON). An installed game shows the steps and the key hint inside the display's safe area
+(`display-mode: standalone` or `fullscreen`). `check_stage.py` checks that the manifest parses and that every icon it names is
+staged. Hosts must serve `.webmanifest` (`application/manifest+json`: serve.py, deploy.py, worker.js and the nginx and IIS
+templates do; IIS answers 404 for an extension it has no type for).
+
+Notes:
+- Installing needs a certificate the device trusts. A self-signed one, accepted at the browser's warning, still loads the page,
+  but Chrome reports `not-from-secure-origin` (no Install, only a plain home-screen shortcut on Android), the service worker
+  does not register, and an iOS home-screen app does not carry Safari's exception. For phone tests on a LAN, sign the
+  certificate with a CA of your own that the phones trust (iOS: install the profile, then turn on full trust in Settings >
+  General > About > Certificate Trust Settings; Android: Settings > Encryption & credentials > Install a certificate > CA
+  certificate), or on Android forward the port over USB (`adb reverse tcp:<port> tcp:<port>`) and open
+  `http://localhost:<port>`, which browsers trust. `http://127.0.0.1` on the host itself is trusted too.
+- The page itself (index.html and its scripts) still comes from the network on every start: the service worker keeps the
+  game's data, not the page, so an installed game does not start offline.
+- iOS keeps a home-screen app's storage apart from Safari's: its first start downloads the data again, and from then on it
+  has a data cache of its own.
+- Installing is one of the signals on which Chrome grants persistent storage (`ue-persist`).
+- `orientation` is held on Android; Safari on iPhone and iPad ignores it. iOS opens `fullscreen` as `standalone`.
+- iOS keeps a home-screen app's name and icon until it is added again; Chrome updates an installed app's from the manifest on
+  its own schedule.
+
 ## Setting up the SDK
 
 Wasm builds use emscripten 6.0.10 (emsdk). The editor (Platforms menu, Launch On) and UBT look for it in the same order:

@@ -7,6 +7,7 @@
 // carries cross-origin isolation (COOP and COEP, CORP on every file) and no-cache (sw.js versions the files).
 
 const TYPES = { wasm: 'application/wasm', js: 'text/javascript', mjs: 'text/javascript', json: 'application/json',
+  webmanifest: 'application/manifest+json',
   html: 'text/html; charset=utf-8', css: 'text/css', png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp',
   txt: 'text/plain; charset=utf-8' };
 

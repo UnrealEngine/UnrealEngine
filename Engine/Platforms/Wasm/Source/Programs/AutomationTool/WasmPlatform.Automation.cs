@@ -396,6 +396,12 @@ public class WasmPlatform : Platform
 			Logger.LogInformation("Wasm: the project's Build/Wasm/Template overrides the engine template ({Count} files)", DirectoryReference.EnumerateFiles(ProjectTemplate, "*", SearchOption.AllDirectories).Count());
 		}
 		PageSettings Settings = PageSettings.Read(Params, SC);
+		string Title = String.IsNullOrWhiteSpace(Settings.Get("PageTitle")) ? Params.ShortProjectName : Settings.Get("PageTitle");
+		// Installing the game (a progressive web app, opt-in): the web app manifest and the template's icons, staged only with
+		// bInstallable; AppIcon replaces the template's icons
+		bool bInstallable = Settings.IsInstallable();
+		PageSettings.AppIconFile AppIcon = bInstallable ? Settings.GetAppIcon("AppIcon", "app-icon.png", SC) : null;
+		PageSettings.AppIconFile AppMaskableIcon = bInstallable ? Settings.GetAppIcon("AppMaskableIcon", "app-icon-maskable.png", SC) : null;
 		foreach (KeyValuePair<string, FileReference> Pair in PageFiles)
 		{
 			FileReference File = Pair.Value;
@@ -404,7 +410,6 @@ public class WasmPlatform : Platform
 			// (%UE_TITLE%, PageTitle); the project settings fill the page settings and the branding
 			if (Pair.Key.Equals("index.html", StringComparison.OrdinalIgnoreCase))
 			{
-				string Title = String.IsNullOrWhiteSpace(Settings.Get("PageTitle")) ? Params.ShortProjectName : Settings.Get("PageTitle");
 				// %UE_GAME%: the game target whose script the page loads (LyraGame for project Lyra); the project's name when
 				// nothing was staged from a receipt
 				string GameName = SC.StageTargets.Select(x => x.Receipt.TargetName).FirstOrDefault(x => !String.IsNullOrEmpty(x)) ?? Params.ShortProjectName;
@@ -413,6 +418,7 @@ public class WasmPlatform : Platform
 				Page = ApplyCookedTextureFeatures(Page);
 				Page = Settings.ApplyQueryArgs(Page, Params.ClientConfigsToBuild.Contains(UnrealTargetConfiguration.Shipping) || Params.ClientConfigsToBuild.Contains(UnrealTargetConfiguration.Test));
 				Page = Settings.ApplyBranding(Page, SC);
+				Page = Settings.ApplyInstall(Page, bInstallable, AppIcon);
 				// A -WasmLowerMemory64 link needs no Memory64 in the browser; wasm-compat.js reads this to skip that check
 				FileReference GameWasm = SC.StageTargets.SelectMany(x => x.Receipt.BuildProducts).Where(x => x.Path.HasExtension(".js"))
 					.Select(x => x.Path.ChangeExtension(".wasm")).FirstOrDefault(FileReference.Exists);
@@ -427,7 +433,27 @@ public class WasmPlatform : Platform
 				SC.StageFile(StagedFileType.NonUFS, Generated, Staged);
 				continue;
 			}
+			if (Pair.Key.Equals(AppManifestName, StringComparison.OrdinalIgnoreCase))
+			{
+				if (bInstallable)
+				{
+					string Manifest = Settings.ApplyToManifest(System.IO.File.ReadAllText(File.FullName), File, Title, AppIcon, AppMaskableIcon);
+					FileReference GeneratedManifest = FileReference.Combine(SC.ProjectRoot, "Intermediate", "Wasm", AppManifestName);
+					DirectoryReference.CreateDirectory(GeneratedManifest.Directory);
+					System.IO.File.WriteAllText(GeneratedManifest.FullName, Manifest, new UTF8Encoding(false));
+					SC.StageFile(StagedFileType.NonUFS, GeneratedManifest, Staged);
+				}
+				continue;
+			}
+			if (TemplateAppIcons.Contains(Pair.Key) && (!bInstallable || AppIcon != null))
+			{
+				continue;
+			}
 			SC.StageFile(StagedFileType.NonUFS, File, Staged);
+		}
+		foreach (PageSettings.AppIconFile Icon in new[] { AppIcon, AppMaskableIcon }.Where(x => x != null))
+		{
+			SC.StageFile(StagedFileType.NonUFS, Icon.File, new StagedFileReference(Icon.StagedName));
 		}
 
 		// Per-tier delivery
@@ -1289,6 +1315,14 @@ public class WasmPlatform : Platform
 		}
 	}
 
+	/// <summary>The page's web app manifest (Build/Template, filled by PageSettings.ApplyToManifest): what lets players install
+	/// the game</summary>
+	const string AppManifestName = "manifest.webmanifest";
+
+	/// <summary>The template's icons for an installed game (the manifest's 192 and 512 pixel icons, the 180 pixel home-screen icon
+	/// iOS reads from the page), not staged when AppIcon replaces them or bInstallable is off</summary>
+	static readonly HashSet<string> TemplateAppIcons = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "app-icon-192.png", "app-icon-512.png", "apple-touch-icon.png" };
+
 	/// <summary>The project's [/Script/WasmTargetPlatform.WasmTargetSettings] (UWasmTargetSettings in
 	/// WasmTargetPlatform), read from the Engine config hierarchy of the project and platform. A key that is not set keeps the
 	/// template's default, so the template and the class agree without UAT repeating the defaults</summary>
@@ -1470,6 +1504,183 @@ public class WasmPlatform : Platform
 				Logger.LogInformation("Wasm: page branding: {Count} rules", Css.Count);
 			}
 			return Page;
+		}
+
+		/// <summary>An installed game's icon from an Install setting, staged at the page root as StagedName</summary>
+		public sealed class AppIconFile
+		{
+			public FileReference File;
+			public string StagedName;
+			public int Width;
+			public int Height;
+		}
+
+		/// <summary>bInstallable: opt-in, off unless set True (the template's page links no manifest)</summary>
+		public bool IsInstallable()
+		{
+			string Value = Get("bInstallable");
+			// the spellings the engine's config reader takes as true
+			return Value != null && new[] { "True", "Yes", "On", "1" }.Contains(Value.Trim(), StringComparer.OrdinalIgnoreCase);
+		}
+
+		static readonly byte[] PngSignature = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+
+		/// <summary>An Install icon setting (AppIcon, AppMaskableIcon): the png it names and its size from the png header; null, with
+		/// a warning, for a file that is not a png. The one file serves every size: browsers scale it (Chrome installs with an icon
+		/// of 144 pixels or more and makes Android's splash screen from it, iOS shows 180 on the home screen), so UAT needs no
+		/// image library</summary>
+		public AppIconFile GetAppIcon(string Key, string StagedName, DeploymentContext SC)
+		{
+			FileReference File = GetProjectFile(Key, SC);
+			if (File == null)
+			{
+				return null;
+			}
+			byte[] Header = new byte[24];
+			int Read;
+			using (FileStream Stream = FileReference.Open(File, FileMode.Open, FileAccess.Read))
+			{
+				Read = Stream.ReadAtLeast(Header, Header.Length, false);
+			}
+			if (Read < Header.Length || !Header.AsSpan(0, PngSignature.Length).SequenceEqual(PngSignature) || Encoding.ASCII.GetString(Header, 12, 4) != "IHDR")
+			{
+				Logger.LogWarning("Wasm: {Key} names {File}, which is not a png: left out", Key, File);
+				return null;
+			}
+			int Width = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(Header.AsSpan(16, 4));
+			int Height = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(Header.AsSpan(20, 4));
+			if (Width != Height || Width < 512)
+			{
+				Logger.LogWarning("Wasm: {Key} {File} is {Width}x{Height}: an app icon should be square, 512x512 or larger (Android's splash screen and Chrome's install use 512)", Key, File, Width, Height);
+			}
+			Logger.LogInformation("Wasm: {Key} {File} ({Width}x{Height}) staged as {Name}", Key, File, Width, Height, StagedName);
+			return new AppIconFile { File = File, StagedName = StagedName, Width = Width, Height = Height };
+		}
+
+		// a project page's own tags may order their attributes either way and quote with ' or "
+		static readonly System.Text.RegularExpressions.Regex ManifestLink = new System.Text.RegularExpressions.Regex("<link\\b[^>]*\\brel\\s*=\\s*[\"']?manifest[\"']?[^>]*>", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+		static readonly System.Text.RegularExpressions.Regex TouchIconLink = new System.Text.RegularExpressions.Regex("<link\\b[^>]*\\brel\\s*=\\s*[\"']?apple-touch-icon[\"']?[^>]*>", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+		static readonly System.Text.RegularExpressions.Regex AppTitleMeta = new System.Text.RegularExpressions.Regex("<meta\\b[^>]*\\bname\\s*=\\s*[\"']?apple-mobile-web-app-title[\"']?[^>]*>", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+		/// <summary>The page's install links, with bInstallable: the manifest and the home-screen icon (AppIcon when it is set), after
+		/// the home-screen name iOS reads from the page (apple-mobile-web-app-title: AppShortName when it is set, else the page title
+		/// as the template has it). Without it, a project page's own links are removed: they would name files the stage leaves out</summary>
+		public string ApplyInstall(string Page, bool bInstallable, AppIconFile AppIcon)
+		{
+			if (!bInstallable)
+			{
+				Logger.LogInformation("Wasm: not installable (bInstallable is off, the default): no web app manifest");
+				return TouchIconLink.Replace(ManifestLink.Replace(Page, ""), "");
+			}
+			string ShortName = Get("AppShortName");
+			if (!String.IsNullOrWhiteSpace(ShortName))
+			{
+				string Tag = "<meta name=\"apple-mobile-web-app-title\" content=\"" + System.Net.WebUtility.HtmlEncode(ShortName.Trim()) + "\">";
+				Page = AppTitleMeta.IsMatch(Page) ? AppTitleMeta.Replace(Page, Tag.Replace("$", "$$"), 1) : Page.Replace("</head>", Tag + "\n</head>");
+			}
+			string Links = ManifestLink.IsMatch(Page) ? "" : "<link rel=\"manifest\" href=\"" + AppManifestName + "\">";
+			string TouchIcon = "<link rel=\"apple-touch-icon\" href=\"" + (AppIcon != null ? AppIcon.StagedName : "apple-touch-icon.png") + "\">";
+			if (!TouchIconLink.IsMatch(Page))
+			{
+				Links += TouchIcon;
+			}
+			else if (AppIcon != null)
+			{
+				Page = TouchIconLink.Replace(Page, TouchIcon, 1);
+			}
+			if (Links.Length > 0)
+			{
+				System.Text.RegularExpressions.Match Title = AppTitleMeta.Match(Page);
+				Page = Title.Success ? Page.Insert(Title.Index + Title.Length, "\n" + Links) : Page.Replace("</head>", Links + "\n</head>");
+			}
+			Logger.LogInformation("Wasm: installable (bInstallable): the page links {Manifest} and its home-screen icon", AppManifestName);
+			return Page;
+		}
+
+		// setting value -> the manifest's value (EWasmAppDisplayMode, EWasmAppOrientation)
+		static readonly Dictionary<string, string> DisplayModes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Fullscreen"] = "fullscreen", ["Standalone"] = "standalone", ["MinimalUi"] = "minimal-ui" };
+		static readonly Dictionary<string, string> Orientations = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Any"] = "any", ["Landscape"] = "landscape", ["Portrait"] = "portrait" };
+
+		static readonly System.Text.Json.JsonSerializerOptions ManifestJson = new System.Text.Json.JsonSerializerOptions
+		{
+			WriteIndented = true,
+			NewLine = "\n",
+			// the file is JSON only (never inlined in the page), so a title keeps its own characters
+			Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+		};
+
+		/// <summary>The staged manifest.webmanifest: the template's (or the project's) with %UE_TITLE% filled and each set setting
+		/// written over its field: short_name (AppShortName), display (AppDisplayMode), orientation (AppOrientation), theme_color
+		/// (ThemeColor), background_color (CoverBackgroundColor: Android's splash screen before the cover shows), icons (AppIcon
+		/// replaces the template's, AppMaskableIcon adds Android's adaptive icon)</summary>
+		public string ApplyToManifest(string Text, FileReference Source, string Title, AppIconFile AppIcon, AppIconFile AppMaskableIcon)
+		{
+			string JsonTitle = System.Text.Json.JsonSerializer.Serialize(Title, ManifestJson);
+			Text = Text.Replace("%UE_TITLE%", JsonTitle.Substring(1, JsonTitle.Length - 2));
+			System.Text.Json.Nodes.JsonObject Manifest;
+			try
+			{
+				Manifest = System.Text.Json.Nodes.JsonNode.Parse(Text) as System.Text.Json.Nodes.JsonObject;
+			}
+			catch (System.Text.Json.JsonException Ex)
+			{
+				throw new AutomationException(Ex, "Wasm: {0} is not valid JSON: {1}", Source, Ex.Message);
+			}
+			if (Manifest == null)
+			{
+				throw new AutomationException("Wasm: {0} is not a JSON object", Source);
+			}
+			string ShortName = Get("AppShortName");
+			if (!String.IsNullOrWhiteSpace(ShortName))
+			{
+				Manifest["short_name"] = ShortName.Trim();
+			}
+			foreach ((string Key, string Field, Dictionary<string, string> Values) in new[] { ("AppDisplayMode", "display", DisplayModes), ("AppOrientation", "orientation", Orientations) })
+			{
+				string Value = Get(Key);
+				if (Value == null)
+				{
+					continue;
+				}
+				if (Values.TryGetValue(Value, out string FieldValue))
+				{
+					Manifest[Field] = FieldValue;
+				}
+				else
+				{
+					Logger.LogWarning("Wasm: {Key}={Value} is not one of {Values}: the manifest keeps its {Field}", Key, Value, String.Join(", ", Values.Keys), Field);
+				}
+			}
+			foreach ((string Key, string Field) in new[] { ("ThemeColor", "theme_color"), ("CoverBackgroundColor", "background_color") })
+			{
+				string Value = Get(Key);
+				if (!String.IsNullOrWhiteSpace(Value) && Colour.IsMatch(Value))
+				{
+					Manifest[Field] = Value;
+				}
+			}
+			if (AppIcon != null || AppMaskableIcon != null)
+			{
+				System.Text.Json.Nodes.JsonArray Icons = new System.Text.Json.Nodes.JsonArray();
+				if (AppIcon == null && Manifest["icons"] is System.Text.Json.Nodes.JsonArray TemplateIcons)
+				{
+					foreach (System.Text.Json.Nodes.JsonNode Icon in TemplateIcons)
+					{
+						Icons.Add(Icon?.DeepClone());
+					}
+				}
+				foreach ((AppIconFile Icon, string Purpose) in new[] { (AppIcon, "any"), (AppMaskableIcon, "maskable") })
+				{
+					if (Icon != null)
+					{
+						Icons.Add(new System.Text.Json.Nodes.JsonObject { ["src"] = Icon.StagedName, ["sizes"] = $"{Icon.Width}x{Icon.Height}", ["type"] = "image/png", ["purpose"] = Purpose });
+					}
+				}
+				Manifest["icons"] = Icons;
+			}
+			Logger.LogInformation("Wasm: {Name}: \"{ShortName}\", display {Display}, orientation {Orientation}, {Icons} icons", AppManifestName,
+				Manifest["short_name"]?.ToString(), Manifest["display"]?.ToString(), Manifest["orientation"]?.ToString(), (Manifest["icons"] as System.Text.Json.Nodes.JsonArray)?.Count ?? 0);
+			return Manifest.ToJsonString(ManifestJson) + "\n";
 		}
 	}
 

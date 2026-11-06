@@ -1,4 +1,5 @@
-"""Self-test of serve.py's Content-Type for the image and font files that a project can brand a page with.
+"""Self-test of serve.py's Content-Type for the image and font files that a project can brand a page with, and the web app
+manifest.
 
   python mime_selftest.py
 
@@ -21,6 +22,7 @@ SERVE = HERE.parent / "serve.py"
 EXPECTED = {
     "splash.svg": "image/svg+xml",
     "favicon.ico": "image/x-icon",
+    "manifest.webmanifest": "application/manifest+json",
     "a.gif": "image/gif",
     "a.webp": "image/webp",
     "a.jpeg": "image/jpeg",
