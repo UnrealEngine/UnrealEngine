@@ -119436,8 +119436,8 @@
     <File Name="Engine/Source/ThirdParty/Licenses/zlib_vort.1.24.1.license" Hash="f4088855fad07861ee21788348cdc578fe4133f8" />
     <File Name="Engine/Source/ThirdParty/Licenses/zstd_aec56a5.LICENSE" Hash="c4229780142ac76a6f739df12d36feb927aaf59b" />
     <File Name="Engine/Source/ThirdParty/Lore/SDK/Bin/Linux/liblore.so" Hash="bee98af35efd555bfc0302e9007e73b95b02f52f" />
-    <File Name="Engine/Source/ThirdParty/Lore/SDK/Bin/Linux/lore" Hash="e347305a226bdb28a2b5fed636bfc6ebfba8fdc3" />
-    <File Name="Engine/Source/ThirdParty/Lore/SDK/Bin/Mac/lore" Hash="d2856047a6717bdf9bd578d94085418cc5b82c04" />
+    <File Name="Engine/Source/ThirdParty/Lore/SDK/Bin/Linux/lore" Hash="e347305a226bdb28a2b5fed636bfc6ebfba8fdc3" IsExecutable="true" />
+    <File Name="Engine/Source/ThirdParty/Lore/SDK/Bin/Mac/lore" Hash="d2856047a6717bdf9bd578d94085418cc5b82c04" IsExecutable="true" />
     <File Name="Engine/Source/ThirdParty/Lore/SDK/Bin/Mac/lore.dylib" Hash="ee4c69794d78852a597bae1656f28361734cd790" />
     <File Name="Engine/Source/ThirdParty/Lore/SDK/Bin/Win64/lore.dll" Hash="e284dae66541f0a908323a9c756bf6672ddbb397" />
     <File Name="Engine/Source/ThirdParty/Lore/SDK/Bin/Win64/lore.exe" Hash="9dd7e66a5d4e826a722f6da7fe18f1f38ac498fb" IsExecutable="true" />
