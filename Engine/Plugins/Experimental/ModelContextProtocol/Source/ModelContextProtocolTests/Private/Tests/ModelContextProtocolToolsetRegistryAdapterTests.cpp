@@ -500,14 +500,14 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 			{
 				return;
 			}
-			for (const TPair<FString, TSharedPtr<FJsonValue>>& Error : (*Errors)->Values)
+			for (const auto& Error : (*Errors)->Values)
 			{
 				AddError(FString::Printf(TEXT("describe_toolsets could not describe the listed toolset '%s': %s"), *Error.Key, *Error.Value->AsString()));
 			}
 			TestEqual(TEXT("every listed toolset is described"), (*Described)->Values.Num(), Names.Num());
 			TestTrue(TEXT("the test toolset is described"), (*Described)->HasField(Toolset->Name));
 			int32 ToolCount = 0;
-			for (const TPair<FString, TSharedPtr<FJsonValue>>& DescribedToolset : (*Described)->Values)
+			for (const auto& DescribedToolset : (*Described)->Values)
 			{
 				const TSharedPtr<FJsonObject>* ToolsetObject = nullptr;
 				const TArray<TSharedPtr<FJsonValue>>* Tools = nullptr;
@@ -553,7 +553,7 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 				if (Value->TryGetObject(Object) && Object)
 				{
 					JsonValueCount += (*Object)->Values.Num();
-					for (const TPair<FString, TSharedPtr<FJsonValue>>& Field : (*Object)->Values)
+					for (const auto& Field : (*Object)->Values)
 					{
 						Pending.Add(Field.Value);
 					}
