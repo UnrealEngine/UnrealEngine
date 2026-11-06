@@ -95,10 +95,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Page", meta = (ClampMin = "0.5", ClampMax = "4"))
 	float MaxDevicePixelRatio = 1.0f;
 
-	/** UE command-line switches every load gets (after the page's ?args=). The default keeps the task graph inside Chrome's
-	 *  Worker limit */
+	/** UE command-line switches every load gets (after the page's ?args=). The default (the template's ue-args) keeps the task
+	 *  graph inside Chrome's Worker limit with a few standby workers */
 	UPROPERTY(EditAnywhere, config, Category = "Page")
-	FString PageArgs = TEXT("-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1");
+	FString PageArgs = TEXT("-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1.25 -NoLogThread");
 
 	/** What a link's ?args= may pass (meta ue-query-args). Default: everything in Development, an allow-list in Test and
 	 *  Shipping */
@@ -187,10 +187,10 @@ public:
 	// ---- Renderer -----------------------------------------------------------------------------------------------------
 
 	/** Cook the mobile renderer's deferred shading path (SP_WEBGPU_ES3_1_DEFERRED) beside the mobile forward tier
-	 *  (SP_WEBGPU_ES3_1, always cooked); the page picks deferred on a desktop-class GPU and forward elsewhere. On by default
-	 *  (BaseWasmEngine.ini); False cooks the forward tier only */
+	 *  (SP_WEBGPU_ES3_1, always cooked); the page picks deferred on a desktop-class GPU and forward elsewhere. Off by default
+	 *  (as in BaseWasmEngine.ini): the forward tier only */
 	UPROPERTY(EditAnywhere, config, Category = "Renderer")
-	bool bTargetMobileDeferredTier = true;
+	bool bTargetMobileDeferredTier = false;
 
 	/** Cook the desktop renderer tier (SP_WEBGPU_SM5) beside the mobile tier; the page picks one per GPU */
 	UPROPERTY(EditAnywhere, config, Category = "Renderer")
