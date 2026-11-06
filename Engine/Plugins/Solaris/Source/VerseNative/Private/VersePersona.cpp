@@ -37,6 +37,7 @@
 #include "VerseVM/VVMVerseStruct.h"
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMJson.h"
+#include "VerseVM/VVMPersona.h"
 #include "VerseVM/VVMPersistence.h"
 #include "VerseVM/VVMClass.h"
 #include "VerseVM/VVMType.h"
@@ -673,6 +674,14 @@ static bool SetFallbackValue(
 	return true;
 }
 
+// Whether a field of this type that is missing or fails to parse can be given its default. A class's fields can't, and
+// a tuple's elements never are one by one: the field holding the tuple is given one instead.
+static bool StructFallsBackPerField(const UStruct& Struct)
+{
+	const UVerseStruct* VerseStruct = Cast<UVerseStruct>(&Struct);
+	return !Struct.IsA<UClass>() && !(VerseStruct != nullptr && VerseStruct->IsTuple());
+}
+
 static bool FromJson(FCustomFromJson CustomFromJson, const FJsonObject& JsonObject, const UStruct& Struct, void* Value)
 {
 	bool bTuple = false;
@@ -689,8 +698,7 @@ static bool FromJson(FCustomFromJson CustomFromJson, const FJsonObject& JsonObje
 	}
 	const bool bStructFallback = !Struct.IsA<UClass>() && Verse::Persona::FieldFallbackEnabled();
 	TGuardValue<bool> FieldFallbackScope(Verse::Persona::FieldFallbackEnabled(), bStructFallback);
-	// A tuple's elements are never given a default one by one, the field holding the tuple is given one instead
-	const bool bFieldFallback = bStructFallback && !bTuple;
+	const bool bFieldFallback = bStructFallback && StructFallsBackPerField(Struct);
 	TUniquePtr<FStructOnScope> DefaultStruct;
 	uint32 TupleField = 0;
 	for (TFieldIterator<FProperty> I{&Struct}; I; ++I)
@@ -1042,6 +1050,16 @@ static bool FromJson(FCustomFromJson CustomFromJson, const FJsonValue& JsonValue
 	}
 	return false;
 }
+}
+
+bool Persona::FallsBackPerField(type Type)
+{
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	return GVersePersonaFieldFallback && Verse::Persona::FallsBackPerField(Type);
+#else
+	const UStruct* Struct = Type.AsUEStructNullableUnsafeDoNotUse();
+	return GVersePersonaFieldFallback && Struct != nullptr && StructFallsBackPerField(*Struct);
+#endif
 }
 
 TOptional<FVerseValue> Persona::FromJson(FCustomFromJson CustomFromJson, const string& Arg, type Type, EFieldFallback FieldFallback)

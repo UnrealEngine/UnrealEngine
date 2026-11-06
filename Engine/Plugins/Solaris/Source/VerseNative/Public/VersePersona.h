@@ -33,6 +33,10 @@ VERSENATIVE_API TOptional<string> ToJson(TArray<type> const&);
 VERSENATIVE_API TOptional<string> ToJson(FCustomToJson, type);
 VERSENATIVE_API TOptional<string> ToJson(FCustomToJson, const TArray<type>&);
 
+// Whether FromJson with EFieldFallback::DefaultValue gives a field directly inside a value of this type its default when
+// the field is missing, null or fails to parse. When it doesn't, a null or unparseable field fails the whole value.
+VERSENATIVE_API bool FallsBackPerField(type Type);
+
 VERSENATIVE_API TOptional<FVerseValue> FromJson(const string&, type);
 VERSENATIVE_API TOptional<TArray<TOptional<FVerseValue>>> FromJson(const string&, const TArray<type>&);
 VERSENATIVE_API TOptional<FVerseValue> FromJson(FCustomFromJson, const string&, type, EFieldFallback FieldFallback = EFieldFallback::None);

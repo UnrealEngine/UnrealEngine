@@ -13,6 +13,7 @@
 #include "VerseVM/VVMJson.h"
 #include "VerseVM/VVMMap.h"
 #include "VerseVM/VVMOption.h"
+#include "VerseVM/VVMPersona.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"
 #include "VerseVM/VVMValuePrinting.h"
 

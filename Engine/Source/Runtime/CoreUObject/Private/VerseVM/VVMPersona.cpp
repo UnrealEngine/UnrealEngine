@@ -20,6 +20,7 @@
 #include "VerseVM/VVMIntType.h"
 #include "VerseVM/VVMJson.h"
 #include "VerseVM/VVMMap.h"
+#include "VerseVM/VVMNativeConverter.h"
 #include "VerseVM/VVMTupleType.h"
 #include "VerseVM/VVMType.h"
 
@@ -121,6 +122,22 @@ namespace Verse
 			}
 		}
 		return VValue();
+	}
+
+	bool Persona::FallsBackPerField(const FNativeType& Type)
+	{
+		if (Type.IsNullUnsafeDoNotUse())
+		{
+			return false;
+		}
+
+		// Mirrors the IsStruct check that enables field fallback in VClass::FromJSONImpl
+		bool bIsStruct = false;
+		AutoRTFM::Open([&Type, &bIsStruct] {
+			VClass* Class = FNativeConverter::ToVValue(FAllocationContextPromise{}, Type).DynamicCast<VClass>();
+			bIsStruct = Class != nullptr && Class->IsStruct();
+		});
+		return bIsStruct;
 	}
 } // namespace Verse
 

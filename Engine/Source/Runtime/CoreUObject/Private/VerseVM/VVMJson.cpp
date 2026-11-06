@@ -13,6 +13,7 @@
 #include "VerseVM/VVMLog.h"
 #include "VerseVM/VVMObject.h"
 #include "VerseVM/VVMObjectPrinting.h"
+#include "VerseVM/VVMPersona.h"
 #include "VerseVM/VVMPlaceholder.h"
 #include "VerseVM/VVMRef.h"
 #include "VerseVM/VVMRestValue.h"
