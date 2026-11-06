@@ -117,18 +117,6 @@ namespace UE::GameplayEffect
 		TEXT("Default: True.  When enabled Gameplay Effect tag application usesthe same logic as Gameplay Cues so that application and removal works correctly for predicted effects."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<bool> CVarFixPendingGameplayEffectHeadNextAtTeardown(
-		TEXT("AbilitySystem.Fix.PendingGameplayEffectHeadNextAtTeardown"),
-		true,
-		TEXT("Default: True.  When enabled we will prevent the Pending Gameplay Effect Head from pointing to itself through Next pointer during teardown to prevent a double call to delete."),
-		ECVF_Default);
-
-	TAutoConsoleVariable<bool> CVarFixAllPendingGameplayEffectsHeadNextsAtTeardown(
-		TEXT("AbilitySystem.Fix.AllPendingGameplayEffectsHeadNextsAtTeardown"),
-		true,
-		TEXT("Default: True.  When enabled we will prevent all the Pending Gameplay Effects Head from pointing to itself through Next pointers during teardown to prevent any double call to delete."),
-		ECVF_Default);
-
 	TAutoConsoleVariable<bool> CVarWarnOnUninitializeWhileLocked(
 		TEXT("AbilitySystem.Debug.WarnOnUninitializeWhileLocked"),
 		true,
@@ -3012,12 +3000,9 @@ void FActiveGameplayEffectsContainer::DeletePendingActiveGameplayEffect()
 	{
 		ensure(HasActiveGameplayEffectFix(EActiveGameplayEffectFix::OmitPendingNextOnCopy));
 
-		if (CVarFixPendingGameplayEffectHeadNextAtTeardown.GetValueOnAnyThread())
-		{
-			UE_LOGF(LogGameplayEffects, Warning, "Setting PendingNext to null for pointing to self on Pending ActiveGE: %ls", *PendingGameplayEffectHead->GetDebugString());
-			// setting next to null so that we don't call delete on the same memory twice in the code below
-			PendingGameplayEffectHead->PendingNext = nullptr;
-		}
+		UE_LOGF(LogGameplayEffects, Warning, "Setting PendingNext to null for pointing to self on Pending ActiveGE: %ls", *PendingGameplayEffectHead->GetDebugString());
+		// setting next to null so that we don't call delete on the same memory twice in the code below
+		PendingGameplayEffectHead->PendingNext = nullptr;
 	}
 
 	FActiveGameplayEffect* Next = PendingGameplayEffectHead->PendingNext;
@@ -5360,51 +5345,16 @@ void FActiveGameplayEffectsContainer::Uninitialize()
 	// destructor because UActorComponent::BeginDestroy guarantees this runs while the Owner is still resident, whereas
 	// the destructor runs during the GC purge phase where the Owner's memory may already be freed.
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (CVarFixAllPendingGameplayEffectsHeadNextsAtTeardown.GetValueOnAnyThread())
+	if (HasActiveGameplayEffectFix(EActiveGameplayEffectFix::CleanupAllPendingActiveGEs))
 	{
-		if (HasActiveGameplayEffectFix(EActiveGameplayEffectFix::CleanupAllPendingActiveGEs))
-		{
-			while (PendingGameplayEffectHead)
-			{
-				DeletePendingActiveGameplayEffect();
-			}
-		}
-		else
+		while (PendingGameplayEffectHead)
 		{
 			DeletePendingActiveGameplayEffect();
 		}
 	}
 	else
 	{
-		if (!ensureAlwaysMsgf(!PendingGameplayEffectHead || PendingGameplayEffectHead != PendingGameplayEffectHead->PendingNext, TEXT("Pending Gameplay Effect Head is pointing to the same location as Pending Next this shouldn't happen'")))
-		{
-			ensure(HasActiveGameplayEffectFix(EActiveGameplayEffectFix::OmitPendingNextOnCopy));
-
-			if (CVarFixPendingGameplayEffectHeadNextAtTeardown.GetValueOnAnyThread())
-			{
-				// setting next to null so that we don't call delete on the same memory twice in the code below
-				PendingGameplayEffectHead->PendingNext = nullptr;
-			}
-		}
-
-		if (HasActiveGameplayEffectFix(EActiveGameplayEffectFix::CleanupAllPendingActiveGEs))
-		{
-			while (PendingGameplayEffectHead)
-			{
-				FActiveGameplayEffect* Next = PendingGameplayEffectHead->PendingNext;
-				delete PendingGameplayEffectHead;
-				PendingGameplayEffectHead = Next;
-			}
-		}
-		else
-		{
-			if (PendingGameplayEffectHead)
-			{
-				FActiveGameplayEffect* Next = PendingGameplayEffectHead->PendingNext;
-				delete PendingGameplayEffectHead;
-				PendingGameplayEffectHead = Next;
-			}
-		}
+		DeletePendingActiveGameplayEffect();
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
