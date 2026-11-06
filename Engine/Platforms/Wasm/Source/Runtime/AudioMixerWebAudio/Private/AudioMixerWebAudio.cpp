@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // The browser's audio device. The mixer's buffers go into a ring in wasm memory (float
 // stereo, 8192 frames); an AudioWorklet on the browser's audio thread reads 128 frames per callback from the same shared
-// memory. A feeder thread keeps the ring a few buffers ahead of the worklet. Counters in the ring's state words (frames read,
+// memory. A feeder thread keeps the ring a few buffers ahead of the worklet (under -nothreading, a fake thread the game thread
+// ticks once a frame). Counters in the ring's state words (frames read,
 // frames written, underruns) are shared with the worklet and logged every ten seconds. Model: Linux/AudioMixerSDL.
 
 #include "CoreMinimal.h"
@@ -10,6 +11,8 @@
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
 #include "HAL/PlatformProcess.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/SingleThreadRunnable.h"
 #include "Modules/ModuleManager.h"
 #include <atomic>
 #include <emscripten/emscripten.h>
@@ -27,6 +30,12 @@ EM_JS(int, AudioMixerWebAudio_Create, (double RingOffset, double StateOffset, in
 	if (typeof AudioContext === "undefined" || typeof AudioWorkletNode === "undefined") {
 		console.log("WebAudio: not available");
 		return 0;
+	}
+	// The worklet reads the ring straight from the wasm memory (HEAPF32.buffer below): a Wasm build always links with pthreads,
+	// and the page runs it only cross-origin isolated (wasm-compat.js), so that memory is always a SharedArrayBuffer
+	// iOS mutes WebAudio's default "ambient" session with the silent switch, as it does sound effects; a game is "playback"
+	if (typeof navigator !== "undefined" && navigator.audioSession) {
+		try { navigator.audioSession.type = "playback"; } catch (Error) { console.log("WebAudio: audio session type not set: " + Error); }
 	}
 	var Context;
 	try {
@@ -354,58 +363,135 @@ namespace Audio
 
 		virtual FString GetDefaultDeviceName() override { return TEXT("WebAudio"); }
 		/** The project's Wasm target settings (AudioMaxChannels and the rest), as Wasapi and SDL read theirs: the engine
-		 *  default of 32 voices culled the collapse's layers (the game sets 96 on Windows) */
+		 *  default of 32 voices culled the collapse's layers (the game sets 96 on Windows). Single-threaded (iOS, -nothreading)
+		 *  SingleThreadedAudioSampleRate and SingleThreadedAudioMaxChannels in the same section, when set, replace
+		 *  AudioSampleRate and AudioMaxChannels: the mixer then renders on the game thread inside the phone's tab budget */
 		virtual FAudioPlatformSettings GetPlatformSettings() const override
 		{
-			return FAudioPlatformSettings::GetPlatformSettings(FPlatformProperties::GetRuntimeSettingsClassName());
+			const TCHAR* Section = FPlatformProperties::GetRuntimeSettingsClassName();
+			FAudioPlatformSettings Settings = FAudioPlatformSettings::GetPlatformSettings(Section);
+			if (!FPlatformProcess::SupportsMultithreading())
+			{
+				int32 Value = 0;
+				if (GConfig->GetInt(Section, TEXT("SingleThreadedAudioSampleRate"), Value, GEngineIni) && Value > 0)
+				{
+					Settings.SampleRate = FMath::Max(Value, 8000);
+				}
+				if (GConfig->GetInt(Section, TEXT("SingleThreadedAudioMaxChannels"), Value, GEngineIni) && Value > 0)
+				{
+					Settings.MaxChannels = Value;
+				}
+			}
+			return Settings;
 		}
 
 		virtual void ResumeContext() override {}
 		virtual void SuspendContext() override {}
 
-		/** The feeder thread: keeps the ring about three mixer buffers ahead of the worklet */
-		uint32 Feed()
+		/** Writes the mixer's next buffer into the ring when the ring holds TargetFill frames or fewer; false when it is full enough */
+		bool FeedOneBuffer(uint32 TargetFill)
 		{
 			const uint32 Frames = uint32(Staging.Num() / NumChannels);
-			const uint32 TargetFill = FMath::Min<uint32>(Frames * 3, RingFrames - Frames);
+			const uint32 Read = uint32(State[0].load());
+			const uint32 Write = uint32(State[1].load());
+			if (Write - Read > TargetFill || !bIsDeviceInitialized)
+			{
+				return false;
+			}
+			ReadNextBuffer();
+			for (uint32 Frame = 0; Frame < Frames; ++Frame)
+			{
+				const uint32 Index = ((Write + Frame) & (RingFrames - 1)) * NumChannels;
+				Ring[Index] = Staging[Frame * NumChannels];
+				Ring[Index + 1] = Staging[Frame * NumChannels + 1];
+			}
+			State[1].store(int32(Write + Frames));
+			return true;
+		}
+
+		/** The ring's fill target: three mixer buffers on a feeder thread; six when the game thread feeds it, once a frame */
+		uint32 TargetFill() const
+		{
+			const uint32 Frames = uint32(Staging.Num() / NumChannels);
+			const uint32 Buffers = FPlatformProcess::SupportsMultithreading() ? 3 : 6;
+			// at least one worklet render quantum (128 frames) beyond a buffer, or a small callback size (-AudioCallbackBufferFrameSize=16)
+			// leaves the ring below what the worklet needs to play anything; and fed once a frame (single-threaded), at least 125 ms,
+			// more than a game frame, whatever the buffer size (16 frames x 6 is 2 ms)
+			constexpr uint32 RenderQuantum = 128;
+			uint32 Floor = RenderQuantum + Frames;
+			if (!FPlatformProcess::SupportsMultithreading())
+			{
+				Floor = FMath::Max<uint32>(Floor, uint32(FMath::Max(ContextSampleRate, 8000) / 8));
+			}
+			return FMath::Min<uint32>(FMath::Max<uint32>(Frames * Buffers, Floor), RingFrames - Frames);
+		}
+
+		void LogCounters(double& NextLog)
+		{
+			if (FPlatformTime::Seconds() >= NextLog)
+			{
+				NextLog = FPlatformTime::Seconds() + 10.0;
+				UE_LOG(LogAudioMixerWebAudio, Display, TEXT("WebAudio: %u frames played, %u written, %d underruns"),
+					uint32(State[0].load()), uint32(State[1].load()), State[2].load());
+			}
+		}
+
+		/** The feeder thread: keeps the ring ahead of the worklet */
+		uint32 Feed()
+		{
 			double NextLog = FPlatformTime::Seconds() + 10.0;
 			while (!bStop.load())
 			{
-				const uint32 Read = uint32(State[0].load());
-				const uint32 Write = uint32(State[1].load());
-				if (Write - Read <= TargetFill && bIsDeviceInitialized)
-				{
-					ReadNextBuffer();
-					for (uint32 Frame = 0; Frame < Frames; ++Frame)
-					{
-						const uint32 Index = ((Write + Frame) & (RingFrames - 1)) * NumChannels;
-						Ring[Index] = Staging[Frame * NumChannels];
-						Ring[Index + 1] = Staging[Frame * NumChannels + 1];
-					}
-					State[1].store(int32(Write + Frames));
-				}
-				else
+				if (!FeedOneBuffer(TargetFill()))
 				{
 					FPlatformProcess::SleepNoStats(0.002f);
 				}
-				if (FPlatformTime::Seconds() >= NextLog)
-				{
-					NextLog += 10.0;
-					UE_LOG(LogAudioMixerWebAudio, Display, TEXT("WebAudio: %u frames played, %u written, %d underruns"),
-						uint32(State[0].load()), uint32(State[1].load()), State[2].load());
-				}
+				LogCounters(NextLog);
 			}
 			return 0;
 		}
 
+		/** -nothreading: the fake feeder thread's tick, on the game thread once a frame; tops the ring up and returns */
+		void FeedTick()
+		{
+			if (bStop.load())
+			{
+				return;
+			}
+			const uint32 Target = TargetFill();
+			// The mixer renders in its own fake-thread tick, which fills its output queue once a frame, and the ring's deeper target
+			// can take more buffers than that queue holds: a pop of a buffer the mixer has not rendered is zero-filled (silence after
+			// start-up or a hitch). So each buffer the ring takes is rendered here first, when the queue has room for it. At most one
+			// target's worth of buffers a tick: where mixing is slower than real time the worklet drains as fast as this fills, and an
+			// open-ended loop would never hand the game thread back
+			const uint32 Frames = uint32(Staging.Num() / NumChannels);
+			const uint32 MaxBuffers = FMath::Max<uint32>(1, Target / FMath::Max<uint32>(Frames, 1) + 1);
+			for (uint32 Fed = 0; Fed < MaxBuffers; ++Fed)
+			{
+				if (AudioStreamInfo.StreamState == EAudioOutputStreamState::Running && bIsDeviceInitialized)
+				{
+					OutputBuffer.MixNextBuffer();
+				}
+				if (!FeedOneBuffer(Target))
+				{
+					break;
+				}
+			}
+			LogCounters(TickNextLog);
+		}
+
 	private:
-		struct FFeederRunnable : public FRunnable
+		struct FFeederRunnable : public FRunnable, public FSingleThreadRunnable
 		{
 			explicit FFeederRunnable(FMixerPlatformWebAudio* InOwner) : Owner(InOwner) {}
 			FMixerPlatformWebAudio* Owner;
 			virtual uint32 Run() override { return Owner->Feed(); }
+			// Without threads FRunnableThread::Create makes a fake thread only for a runnable with this interface
+			virtual FSingleThreadRunnable* GetSingleThreadInterface() override { return this; }
+			virtual void Tick() override { Owner->FeedTick(); }
 		};
 		FFeederRunnable FeederRunnable{ this };
+		double TickNextLog = 0.0;   // FeedTick's next counters line
 		struct FShared
 		{
 			std::atomic<int32> State[4];              // frames read, frames written, underruns, running (2 stop, 3 stopped)

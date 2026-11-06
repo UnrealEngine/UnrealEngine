@@ -918,25 +918,8 @@ namespace Audio
 		}
 		else
 		{
-			int32 CurrentRenderIndex = RenderThreadCommandBufferIndex.GetValue();
-			int32 CurrentGameIndex = !RenderThreadCommandBufferIndex.GetValue();
-			check(CurrentGameIndex == 0 || CurrentGameIndex == 1);
-			check(CurrentRenderIndex == 0 || CurrentRenderIndex == 1);
-
-			// If these values are the same, that means the audio render thread has finished the last buffer queue so is ready for the next block
-			if (CurrentRenderIndex == CurrentGameIndex)
-			{
-				// This flags the audio render thread to be able to pump the next batch of commands
-				// And will allow the audio thread to write to a new command slot
-				const int32 NextIndex = !CurrentGameIndex;
-
-				// Make sure we've actually emptied the command queue from the render thread before writing to it
-				if (CommandBuffers[NextIndex].SourceCommandQueue.Num() != 0)
-				{
-					UE_LOGF(LogAudioMixer, Warning, "Source command queue not empty: %d", CommandBuffers[NextIndex].SourceCommandQueue.Num());
-				}
-				bPumpQueue = true;
-			}
+			// Single-threaded: the next render pumps its buffer and flips the index, so what this thread queued runs within two renders
+			bPumpQueue = true;
 		}
 
 	}
