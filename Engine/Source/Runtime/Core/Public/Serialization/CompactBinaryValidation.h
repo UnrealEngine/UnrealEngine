@@ -85,48 +85,50 @@ enum class ECbValidateError : uint32
 	OutOfBounds             = 1 << 0,
 	/** The input has a field with an unrecognized or invalid type. */
 	InvalidType             = 1 << 1,
+	/** An array has an element count that does not account for its entire payload. */
+	InvalidArrayCount       = 1 << 2,
 
 	// Mode: Names
 
 	/** An object had more than one field with the same name. */
-	DuplicateName           = 1 << 2,
+	DuplicateName           = 1 << 3,
 	/** An object had a field with no name. */
-	MissingName             = 1 << 3,
+	MissingName             = 1 << 4,
 	/** An array field had a name. */
-	ArrayName               = 1 << 4,
+	ArrayName               = 1 << 5,
 
 	// Mode: Format
 
 	/** A name or string value is not valid UTF-8. */
-	InvalidString           = 1 << 5,
+	InvalidString           = 1 << 6,
 	/** A size or integer value can be encoded in fewer bytes. */
-	InvalidInteger          = 1 << 6,
+	InvalidInteger          = 1 << 7,
 	/** A float64 value can be encoded as a float32 without loss of precision. */
-	InvalidFloat            = 1 << 7,
+	InvalidFloat            = 1 << 8,
 	/** An object has the same type for every field but is not uniform. */
-	NonUniformObject        = 1 << 8,
+	NonUniformObject        = 1 << 9,
 	/** An array has the same type for every field and non-empty values but is not uniform. */
-	NonUniformArray         = 1 << 9,
+	NonUniformArray         = 1 << 10,
 
 	// Mode: Padding
 
 	/** A value did not use the entire memory view given for validation. */
-	Padding                 = 1 << 10,
+	Padding                 = 1 << 11,
 
 	// Mode: Package
 
 	/** The package or attachment had missing fields or fields out of order. */
-	InvalidPackageFormat    = 1 << 11,
+	InvalidPackageFormat    = 1 << 12,
 	/** The object or an attachment did not match the hash stored for it. */
-	InvalidPackageHash      = 1 << 12,
+	InvalidPackageHash      = 1 << 13,
 	/** The package contained more than one copy of the same attachment. */
-	DuplicateAttachments    = 1 << 13,
+	DuplicateAttachments    = 1 << 14,
 	/** The package contained more than one object. */
-	MultiplePackageObjects  = 1 << 14,
+	MultiplePackageObjects  = 1 << 15,
 	/** The package contained an object with no fields. */
-	NullPackageObject       = 1 << 15,
+	NullPackageObject       = 1 << 16,
 	/** The package contained a null attachment. */
-	NullPackageAttachment   = 1 << 16,
+	NullPackageAttachment   = 1 << 17,
 };
 
 ENUM_CLASS_FLAGS(ECbValidateError);

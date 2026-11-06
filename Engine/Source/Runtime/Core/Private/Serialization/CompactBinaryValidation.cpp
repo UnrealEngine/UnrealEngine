@@ -255,6 +255,24 @@ static void ValidateCbObject(FMemoryView& View, ECbValidateMode Mode, ECbValidat
 	}
 }
 
+/** Whether a field of this type, when its type is stored externally, is encoded in zero bytes. */
+static bool IsEmptyPayloadType(ECbFieldType Type)
+{
+	if (FCbFieldType::HasFieldName(Type))
+	{
+		return false;
+	}
+	switch (FCbFieldType::GetType(Type))
+	{
+	case ECbFieldType::Null:
+	case ECbFieldType::BoolFalse:
+	case ECbFieldType::BoolTrue:
+		return true;
+	default:
+		return false;
+	}
+}
+
 static void ValidateCbArray(FMemoryView& View, ECbValidateMode Mode, ECbValidateError& Error, ECbFieldType ArrayType)
 {
 	const uint64 Size = ValidateCbUInt(View, Mode, Error);
@@ -267,6 +285,27 @@ static void ValidateCbArray(FMemoryView& View, ECbValidateMode Mode, ECbValidate
 	const ECbFieldType ExternalType = bUniformArray ? ValidateCbFieldType(ArrayView, Mode, Error) : ECbFieldType::HasFieldType;
 	FCbUniformFieldsValidator UniformValidator(ExternalType);
 
+	constexpr ECbValidateError FatalErrors = ECbValidateError::OutOfBounds | ECbValidateError::InvalidType;
+	if (EnumHasAnyFlags(Error, FatalErrors))
+	{
+		return;
+	}
+
+	if (Count > 0)
+	{
+		if (bUniformArray && IsEmptyPayloadType(ExternalType))
+		{
+			AddError(Error, ECbValidateError::InvalidType);
+			return;
+		}
+
+		if (Count > ArrayView.GetSize())
+		{
+			AddError(Error, ECbValidateError::OutOfBounds);
+			return;
+		}
+	}
+
 	for (uint64 Index = 0; Index < Count; ++Index)
 	{
 		if (FCbFieldView Field = UniformValidator.ValidateField(ArrayView, Mode, Error))
@@ -276,6 +315,15 @@ static void ValidateCbArray(FMemoryView& View, ECbValidateMode Mode, ECbValidate
 				AddError(Error, ECbValidateError::ArrayName);
 			}
 		}
+		else if (EnumHasAnyFlags(Error, FatalErrors))
+		{
+			return;
+		}
+	}
+
+	if (!ArrayView.IsEmpty())
+	{
+		AddError(Error, ECbValidateError::InvalidArrayCount);
 	}
 
 	if (!bUniformArray && EnumHasAnyFlags(Mode, ECbValidateMode::Format) && UniformValidator.IsUniform() && FieldsSize > Count)

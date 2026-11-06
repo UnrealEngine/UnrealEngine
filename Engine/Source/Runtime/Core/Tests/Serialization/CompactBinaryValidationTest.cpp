@@ -4,10 +4,17 @@
 
 #include "Serialization/CompactBinaryValidation.h"
 
+#include "Containers/Array.h"
+#include "Containers/StringView.h"
+#include "IO/IoHash.h"
+#include "Memory/MemoryView.h"
 #include "Serialization/BufferArchive.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinaryPackage.h"
 #include "Serialization/CompactBinaryWriter.h"
+#include "Serialization/VarInt.h"
+#include "String/Find.h"
+#include "Templates/UnrealTemplate.h"
 #include "TestHarness.h"
 
 TEST_CASE("System::Core::Serialization::ValidateCompactBinary", "[ApplicationContextMask][SmokeFilter]")
@@ -289,6 +296,244 @@ TEST_CASE("System::Core::Serialization::ValidateCompactBinary", "[ApplicationCon
 	CHECK(ValidateMode({ NullNoName, 0 }, ECbValidateMode::All & ~ECbValidateMode::Padding) == ECbValidateError::None);
 	CHECK(ValidateMode({ uint8(ECbFieldType::Array), 1, 0, 0 }, ECbValidateMode::All & ~ECbValidateMode::Padding) == ECbValidateError::None);
 	CHECK(ValidateMode({ uint8(ECbFieldType::Object), 0, 0 }, ECbValidateMode::All & ~ECbValidateMode::Padding) == ECbValidateError::None);
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+namespace UE::CompactBinaryValidationTest
+{
+
+static TArray<uint8> SaveBytes(const FCbWriter& Writer)
+{
+	TArray<uint8> Bytes;
+	Bytes.SetNumUninitialized(IntCastChecked<int32>(Writer.GetSaveSize()));
+	Writer.Save(FMutableMemoryView(Bytes.GetData(), Bytes.Num()));
+	return Bytes;
+}
+
+/** Offset of the element count of the array field whose type byte is at FieldOffset. */
+static int32 FindArrayCountOffset(const TArray<uint8>& Bytes, int32 FieldOffset)
+{
+	const ECbFieldType Type = ECbFieldType(Bytes[FieldOffset]);
+	int32 Offset = FieldOffset + 1;
+	if (FCbFieldType::HasFieldName(Type))
+	{
+		uint32 NameLenByteCount = 0;
+		const uint64 NameLen = ReadVarUInt(&Bytes[Offset], NameLenByteCount);
+		Offset += IntCastChecked<int32>(NameLenByteCount + NameLen);
+	}
+	return Offset + MeasureVarUInt(&Bytes[Offset]);
+}
+
+/** Offset of the type byte of the named field with a single-byte name length. */
+static int32 FindNamedField(const TArray<uint8>& Bytes, FUtf8StringView Name)
+{
+	const int32 NameAt = UE::String::FindFirst(FUtf8StringView(reinterpret_cast<const UTF8CHAR*>(Bytes.GetData()), Bytes.Num()), Name);
+	REQUIRE(NameAt >= 2);
+	return NameAt - 2;
+}
+
+/** Overwrite the count at CountOffset with one of the same encoded size. */
+static void PatchCount(TArray<uint8>& Bytes, int32 CountOffset, uint64 NewCount)
+{
+	REQUIRE(MeasureVarUInt(NewCount) == MeasureVarUInt(&Bytes[CountOffset]));
+	WriteVarUInt(NewCount, &Bytes[CountOffset]);
+}
+
+} // UE::CompactBinaryValidationTest
+
+TEST_CASE("System::Core::Serialization::ValidateCompactBinary::ArrayCount", "[ApplicationContextMask][SmokeFilter]")
+{
+	using namespace UE::CompactBinaryValidationTest;
+
+	SECTION("UniformIntegers")
+	{
+		FCbWriter Writer;
+		Writer.BeginArray();
+		Writer << uint32(1) << uint32(2) << uint32(3);
+		Writer.EndArray();
+		TArray<uint8> Bytes = SaveBytes(Writer);
+		REQUIRE(FCbFieldType::GetType(ECbFieldType(Bytes[0])) == ECbFieldType::UniformArray);
+		const int32 CountAt = FindArrayCountOffset(Bytes, 0);
+
+		CHECK(ValidateCompactBinary(MakeMemoryView(Bytes), ECbValidateMode::Default) == ECbValidateError::None);
+		CHECK(ValidateCompactBinary(MakeMemoryView(Bytes), ECbValidateMode::All) == ECbValidateError::None);
+
+		PatchCount(Bytes, CountAt, 2);
+		CHECK(ValidateCompactBinary(MakeMemoryView(Bytes), ECbValidateMode::Default) == ECbValidateError::InvalidArrayCount);
+		CHECK(EnumHasAllFlags(ValidateCompactBinary(MakeMemoryView(Bytes), ECbValidateMode::All), ECbValidateError::InvalidArrayCount));
+
+		PatchCount(Bytes, CountAt, 0);
+		CHECK(ValidateCompactBinary(MakeMemoryView(Bytes), ECbValidateMode::Default) == ECbValidateError::InvalidArrayCount);
+
+		PatchCount(Bytes, CountAt, 4);
+		CHECK(ValidateCompactBinary(MakeMemoryView(Bytes), ECbValidateMode::Default) == ECbValidateError::OutOfBounds);
+
+		PatchCount(Bytes, CountAt, 3);
+		CHECK(ValidateCompactBinary(MakeMemoryView(Bytes), ECbValidateMode::Default) == ECbValidateError::None);
+	}
+
+	SECTION("NonUniform")
+	{
+		FCbWriter Writer;
+		Writer.BeginArray();
+		Writer.AddInteger(uint32(1));
+		Writer.AddString(UTF8TEXTVIEW("two"));
+		Writer.AddFloat(3.5);
+		Writer.AddInteger(uint32(4));
+		Writer.EndArray();
+		TArray<uint8> Bytes = SaveBytes(Writer);
+		REQUIRE(FCbFieldType::GetType(ECbFieldType(Bytes[0])) == ECbFieldType::Array);
+		const int32 CountAt = FindArrayCountOffset(Bytes, 0);
+
+		CHECK(ValidateCompactBinary(MakeMemoryView(Bytes), ECbValidateMode::All) == ECbValidateError::None);
+
+		for (uint64 ShortCount = 0; ShortCount < 4; ++ShortCount)
+		{
+			PatchCount(Bytes, CountAt, ShortCount);
+			CHECK(ValidateCompactBinary(MakeMemoryView(Bytes), ECbValidateMode::Default) == ECbValidateError::InvalidArrayCount);
+		}
+
+		// One more than the actual count, but still within the payload size: found by visiting the elements.
+		PatchCount(Bytes, CountAt, 5);
+		CHECK(ValidateCompactBinary(MakeMemoryView(Bytes), ECbValidateMode::Default) == ECbValidateError::OutOfBounds);
+
+		// More elements than payload bytes: rejected without visiting the elements.
+		PatchCount(Bytes, CountAt, 127);
+		CHECK(ValidateCompactBinary(MakeMemoryView(Bytes), ECbValidateMode::Default) == ECbValidateError::OutOfBounds);
+
+		PatchCount(Bytes, CountAt, 4);
+		CHECK(ValidateCompactBinary(MakeMemoryView(Bytes), ECbValidateMode::All) == ECbValidateError::None);
+	}
+
+	SECTION("UniformFixedSize")
+	{
+		FCbWriter Writer;
+		Writer.BeginArray();
+		for (uint32 Index = 0; Index < 3; ++Index)
+		{
+			Writer.AddHash(FIoHash::HashBuffer(&Index, sizeof(Index)));
+		}
+		Writer.EndArray();
+		TArray<uint8> Bytes = SaveBytes(Writer);
+		REQUIRE(FCbFieldType::GetType(ECbFieldType(Bytes[0])) == ECbFieldType::UniformArray);
+		const int32 CountAt = FindArrayCountOffset(Bytes, 0);
+
+		CHECK(ValidateCompactBinary(MakeMemoryView(Bytes), ECbValidateMode::All) == ECbValidateError::None);
+
+		PatchCount(Bytes, CountAt, 2);
+		CHECK(ValidateCompactBinary(MakeMemoryView(Bytes), ECbValidateMode::Default) == ECbValidateError::InvalidArrayCount);
+
+		PatchCount(Bytes, CountAt, 4);
+		CHECK(ValidateCompactBinary(MakeMemoryView(Bytes), ECbValidateMode::Default) == ECbValidateError::OutOfBounds);
+	}
+
+	SECTION("CountExceedsPayload")
+	{
+		// A non-uniform array declaring the largest possible count with a single one-byte field.
+		// Must be rejected without visiting that many elements.
+		const uint8 Data[] = { uint8(ECbFieldType::Array), 10, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, uint8(ECbFieldType::Null) };
+		CHECK(FCbFieldView(Data).AsArrayView().Num() == MAX_uint64);
+		CHECK(ValidateCompactBinary(MakeMemoryView(Data), ECbValidateMode::Default) == ECbValidateError::OutOfBounds);
+		CHECK(ValidateCompactBinary(MakeMemoryView(Data), ECbValidateMode::All) == ECbValidateError::OutOfBounds);
+	}
+
+	SECTION("UniformEmptyPayload")
+	{
+		// Uniform arrays whose element type is encoded in zero bytes cannot be iterated, so the
+		// validator rejects them for any non-zero count. That result must not cost one step per
+		// declared element.
+		for (const ECbFieldType ElementType : { ECbFieldType::Null, ECbFieldType::BoolFalse, ECbFieldType::BoolTrue })
+		{
+			const uint8 Huge[] = { uint8(ECbFieldType::UniformArray), 10, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, uint8(ElementType) };
+			CHECK(FCbFieldView(Huge).AsArrayView().Num() == MAX_uint64);
+			CHECK(ValidateCompactBinary(MakeMemoryView(Huge), ECbValidateMode::Default) == ECbValidateError::InvalidType);
+			CHECK(ValidateCompactBinary(MakeMemoryView(Huge), ECbValidateMode::All) == ECbValidateError::InvalidType);
+
+			const uint8 One[] = { uint8(ECbFieldType::UniformArray), 2, 1, uint8(ElementType) };
+			CHECK(ValidateCompactBinary(MakeMemoryView(One), ECbValidateMode::Default) == ECbValidateError::InvalidType);
+
+			const uint8 Empty[] = { uint8(ECbFieldType::UniformArray), 2, 0, uint8(ElementType) };
+			CHECK(ValidateCompactBinary(MakeMemoryView(Empty), ECbValidateMode::Default) == ECbValidateError::None);
+
+			const uint8 EmptyWithTrailing[] = { uint8(ECbFieldType::UniformArray), 3, 0, uint8(ElementType), uint8(ElementType) };
+			CHECK(ValidateCompactBinary(MakeMemoryView(EmptyWithTrailing), ECbValidateMode::Default) == ECbValidateError::InvalidArrayCount);
+		}
+
+		// With a name in the element type each element occupies at least the name length, so the
+		// count is bounded by the payload.
+		const uint8 NamedNull = uint8(ECbFieldType::Null | ECbFieldType::HasFieldName);
+		const uint8 Named[] = { uint8(ECbFieldType::UniformArray), 6, 2, NamedNull, 1, 'a', 1, 'b' };
+		CHECK(ValidateCompactBinary(MakeMemoryView(Named), ECbValidateMode::Default) == ECbValidateError::None);
+		const uint8 NamedHuge[] = { uint8(ECbFieldType::UniformArray), 12, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, NamedNull, 1, 'a' };
+		CHECK(ValidateCompactBinary(MakeMemoryView(NamedHuge), ECbValidateMode::Default) == ECbValidateError::OutOfBounds);
+	}
+
+	SECTION("Nested")
+	{
+		FCbWriter Writer;
+		Writer.BeginObject();
+		Writer.AddString(UTF8TEXTVIEW("id"), UTF8TEXTVIEW("proj1"));
+		Writer.BeginObject(UTF8TEXTVIEW("nested"));
+		Writer.AddInteger(UTF8TEXTVIEW("count"), uint32(42));
+		Writer.BeginArray(UTF8TEXTVIEW("inner"));
+		Writer.AddInteger(uint32(1));
+		Writer.AddString(UTF8TEXTVIEW("two"));
+		Writer.AddInteger(uint32(3));
+		Writer.EndArray();
+		Writer.EndObject();
+		Writer.BeginArray(UTF8TEXTVIEW("items"));
+		Writer << uint32(1) << uint32(2) << uint32(3);
+		Writer.EndArray();
+		Writer.AddInteger(UTF8TEXTVIEW("last"), uint32(7));
+		Writer.EndObject();
+
+		const TArray<uint8> Original = SaveBytes(Writer);
+		for (const FUtf8StringView ArrayName : { UTF8TEXTVIEW("inner"), UTF8TEXTVIEW("items") })
+		{
+			TArray<uint8> Bytes = Original;
+			CHECK(ValidateCompactBinary(MakeMemoryView(Bytes), ECbValidateMode::All) == ECbValidateError::None);
+
+			PatchCount(Bytes, FindArrayCountOffset(Bytes, FindNamedField(Bytes, ArrayName)), 2);
+			CHECK(ValidateCompactBinary(MakeMemoryView(Bytes), ECbValidateMode::Default) == ECbValidateError::InvalidArrayCount);
+			CHECK(ValidateCompactBinaryRange(MakeMemoryView(Bytes), ECbValidateMode::Default) == ECbValidateError::InvalidArrayCount);
+		}
+	}
+
+	SECTION("Range")
+	{
+		// Two consecutive top-level arrays where only the second has a short count.
+		FCbWriter Writer;
+		Writer.BeginArray();
+		Writer << uint32(1) << uint32(2);
+		Writer.EndArray();
+		const TArray<uint8> One = SaveBytes(Writer);
+		TArray<uint8> Bytes = One;
+		Bytes.Append(One);
+		const int32 CountAt = One.Num() + FindArrayCountOffset(One, 0);
+
+		CHECK(ValidateCompactBinaryRange(MakeMemoryView(Bytes), ECbValidateMode::Default) == ECbValidateError::None);
+		PatchCount(Bytes, CountAt, 1);
+		CHECK(ValidateCompactBinaryRange(MakeMemoryView(Bytes), ECbValidateMode::Default) == ECbValidateError::InvalidArrayCount);
+	}
+
+	SECTION("Package")
+	{
+		FCbWriter Writer;
+		Writer.BeginObject();
+		Writer.BeginArray(UTF8TEXTVIEW("items"));
+		Writer << uint32(1) << uint32(2) << uint32(3);
+		Writer.EndArray();
+		Writer.EndObject();
+
+		FBufferArchive Buffer;
+		FCbPackage(Writer.Save().AsObject()).Save(Buffer);
+		TArray<uint8> Bytes(Buffer.GetData(), Buffer.Num());
+		CHECK(ValidateCompactBinaryPackage(MakeMemoryView(Bytes), ECbValidateMode::All) == ECbValidateError::None);
+
+		PatchCount(Bytes, FindArrayCountOffset(Bytes, FindNamedField(Bytes, UTF8TEXTVIEW("items"))), 2);
+		CHECK(EnumHasAllFlags(ValidateCompactBinaryPackage(MakeMemoryView(Bytes), ECbValidateMode::Default), ECbValidateError::InvalidArrayCount));
+	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
