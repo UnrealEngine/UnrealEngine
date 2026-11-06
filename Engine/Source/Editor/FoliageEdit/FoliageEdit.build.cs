@@ -7,6 +7,8 @@ public class FoliageEdit : ModuleRules
 {
 	public FoliageEdit(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// Actor deletion notifications perform logical foliage edits in closed code.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
 		PrivateDependencyModuleNames.AddRange(
 			new string[] 
 			{

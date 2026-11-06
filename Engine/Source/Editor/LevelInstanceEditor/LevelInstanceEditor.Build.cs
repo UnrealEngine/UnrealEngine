@@ -7,6 +7,8 @@ public class LevelInstanceEditor : ModuleRules
 {
     public LevelInstanceEditor(ReadOnlyTargetRules Target) : base(Target)
     {
+        // Actor deletion delegates can be dispatched by closed scene-graph teardown.
+        AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
         PrivateIncludePathModuleNames.AddRange(
             new string[] {
             }
