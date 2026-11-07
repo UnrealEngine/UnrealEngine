@@ -4150,7 +4150,7 @@ bool FLoreGetSubmittedChangelistsWorker::ExecuteRepository(const FRepositoryInpu
 		// so limit cache checking when there is no date filter.
 		if (DateFrom == FDateTime::MinValue())
 		{
-			Revisions = LoreSourceControlCached::GetRevisions(InContext.RepositoryRoot, BranchHeadIdRemote);
+			Revisions = LoreSourceControlCached::GetRevisions(InContext.RepositoryRoot, RevisionOffset.IsEmpty() ? BranchHeadIdRemote : RevisionOffset);
 		}
 
 		if (Revisions.Num() > 0 && LoreSourceControlHelpers::IsEmptyOrZeros(Revisions.Last()->ParentIdSelf))
@@ -4170,7 +4170,7 @@ bool FLoreGetSubmittedChangelistsWorker::ExecuteRepository(const FRepositoryInpu
 	{
 		if (DateFrom == FDateTime::MinValue())
 		{
-			Revisions = LoreSourceControlCached::GetRevisions(InContext.RepositoryRoot, BranchHeadIdLocal);
+			Revisions = LoreSourceControlCached::GetRevisions(InContext.RepositoryRoot, RevisionOffset.IsEmpty() ? BranchHeadIdLocal : RevisionOffset);
 		}
 
 		if (Revisions.Num() > 0 && LoreSourceControlHelpers::IsEmptyOrZeros(Revisions.Last()->ParentIdSelf))
@@ -4185,6 +4185,11 @@ bool FLoreGetSubmittedChangelistsWorker::ExecuteRepository(const FRepositoryInpu
 			const TArray<FString> Parameters = { TEXT("--local") };
 			OutContext.bCommandSuccessful = LoreSourceControlAPI::RunRevisionHistory(InContext.RepositoryRoot, Branch, RevisionOffset, PaginationLimit, Date, Parameters, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, Revisions);
 		}
+	}
+
+	if (Revisions.Num() > PaginationLimit && PaginationLimit > 0)
+	{
+		Revisions.SetNum(PaginationLimit);
 	}
 
 	if (Revisions.Num() > 0)
