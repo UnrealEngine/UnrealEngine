@@ -1020,6 +1020,46 @@ void FAudioAssetEditorSubsystemSpec::Define()
 			}));
 		});
 
+		// Opening the new parent's editor repoints the old root's SoundSubmixGraph, but the first editor still shows its own graph.
+		LatentIt(TEXT("updates the node in an open Submix editor whose root was since reparented and opened in another editor"), [this, SetComment](const FDoneDelegate& Done)
+		{
+			USoundSubmix* Root = NewSoundSubmix();
+			USoundSubmix* Child = NewSoundSubmix();
+			USoundSubmix* NewParent = NewSoundSubmix();
+			SetParent(Child, Root);
+			UAssetEditorSubsystem* AssetEditors = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+			if (!TestTrue(TEXT("Submix editor opened"), AssetEditors->OpenEditorForAsset(Root)))
+			{
+				Done.Execute();
+				return;
+			}
+
+			const USoundSubmixGraph* Graph = Cast<USoundSubmixGraph>(Root->SoundSubmixGraph);
+			SetParent(Root, NewParent);
+			const bool bOpenedNewParent = AssetEditors->OpenEditorForAsset(NewParent);
+			TestTrue(TEXT("New parent's Submix editor opened"), bOpenedNewParent);
+			TestTrue(TEXT("Root's graph replaced"), bOpenedNewParent && Root->SoundSubmixGraph != Graph);
+			SetComment(Child, TEXT("Music bus"), true);
+
+			const USoundSubmixGraphNode* Node = Graph ? Graph->FindExistingNode(Child) : nullptr;
+			TestNotNull(TEXT("Child's node in the first editor's graph"), Node);
+			if (Node)
+			{
+				TestEqual(TEXT("Node comment"), Node->NodeComment, FString(TEXT("Music bus")));
+				TestTrue(TEXT("Node bubble visible"), Node->bCommentBubbleVisible);
+			}
+
+			AssetEditors->CloseAllEditorsForAsset(Root);
+			AssetEditors->CloseAllEditorsForAsset(NewParent);
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Root, NewParent, Done](float)
+			{
+				Root->SoundSubmixGraph = nullptr;
+				NewParent->SoundSubmixGraph = nullptr;
+				Done.Execute();
+				return false;
+			}));
+		});
+
 		It(TEXT("rejects a null submix"), [this]()
 		{
 			const FString Raised = CaptureErrors([this]() { Subsystem->SetSubmixComment(nullptr, TEXT("Music bus"), true); });

@@ -24,6 +24,7 @@
 #include "Sound/SoundNodeWaveParam.h"
 #include "Sound/SoundSubmix.h"
 #include "Sound/SoundWave.h"
+#include "SoundSubmixEditor.h"
 #include "SoundSubmixGraph/SoundSubmixGraph.h"
 #include "SoundSubmixGraph/SoundSubmixGraphNode.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -315,23 +316,8 @@ void UAudioAssetEditorSubsystem::SetSubmixEndpointType(UEndpointSubmix* Submix, 
 
 namespace UE::Audio::AudioAssetEditorSubsystem::Private
 {
-	USoundSubmixBase* FindRoot(USoundSubmixBase* Submix)
-	{
-		USoundSubmixBase* Root = Submix;
-		while (const USoundSubmixWithParentBase* WithParent = Cast<USoundSubmixWithParentBase>(Root))
-		{
-			if (!WithParent->ParentSubmix)
-			{
-				break;
-			}
-			Root = WithParent->ParentSubmix;
-		}
-		return Root;
-	}
-
-	// Each open Submix editor builds one graph, on the root of the tree it was opened on. A graph can also show a submix
-	// from another tree, such as a root dropped into it, so look through every open editor's graph rather than the
-	// submix's own root. Graphs outlive their editors, so only open editors count.
+	// Ask the open editors for their graphs: a submix's SoundSubmixGraph can belong to a closed editor, or be replaced
+	// by another editor after a reparent. A graph can also show a submix from another tree, such as a dropped-in root.
 	TArray<USoundSubmixGraphNode*> FindOpenGraphNodes(USoundSubmixBase* Submix)
 	{
 		TArray<USoundSubmixGraphNode*> GraphNodes;
@@ -341,13 +327,26 @@ namespace UE::Audio::AudioAssetEditorSubsystem::Private
 			return GraphNodes;
 		}
 
+		const FName SubmixEditorName(TEXT("SoundSubmixEditor"));
 		for (UObject* EditedAsset : AssetEditors->GetAllEditedAssets())
 		{
-			USoundSubmixBase* EditedSubmix = Cast<USoundSubmixBase>(EditedAsset);
-			const USoundSubmixGraph* Graph = EditedSubmix ? Cast<USoundSubmixGraph>(FindRoot(EditedSubmix)->SoundSubmixGraph) : nullptr;
-			if (USoundSubmixGraphNode* GraphNode = Graph ? Graph->FindExistingNode(Submix) : nullptr)
+			if (!Cast<USoundSubmixBase>(EditedAsset))
 			{
-				GraphNodes.AddUnique(GraphNode);
+				continue;
+			}
+
+			for (IAssetEditorInstance* Editor : AssetEditors->FindEditorsForAsset(EditedAsset))
+			{
+				if (!Editor || Editor->GetEditorName() != SubmixEditorName)
+				{
+					continue;
+				}
+
+				const USoundSubmixGraph* Graph = Cast<USoundSubmixGraph>(static_cast<FSoundSubmixEditor*>(Editor)->GetGraph());
+				if (USoundSubmixGraphNode* GraphNode = Graph ? Graph->FindExistingNode(Submix) : nullptr)
+				{
+					GraphNodes.AddUnique(GraphNode);
+				}
 			}
 		}
 		return GraphNodes;
