@@ -35,8 +35,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnrealCanvasCacheConversionProgress,
 bool FUnrealCanvasCacheConversionProgress::RunTest(const FString& Parameters)
 {
 	const UUnrealCanvasAssetConversionCache* Cache = GEditor ? GEditor->GetEditorSubsystem<UUnrealCanvasAssetConversionCache>() : nullptr;
-	if (!TestNotNull(TEXT("The conversion cache runs in the editor"), Cache))
+	if (Cache == nullptr)
 	{
+		AddError(TEXT("The conversion cache does not run in the editor"));
 		return false;
 	}
 	using EStage = FUnrealCanvasConversionProgress::EStage;
