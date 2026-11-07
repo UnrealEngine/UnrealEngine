@@ -1053,8 +1053,8 @@ namespace
 		GBound.Reset();
 		FSubmitStats::Add(EStat::Passes);
 		S.BoundPipeline = nullptr;
-		// Render bundles record this pass's draws when its attachments are those the pipelines are made for (a volume pass
-		// draws per slice into passes of its own and stays direct)
+		// Eligible for render bundles when its attachments are those the pipelines are made for (a volume pass draws per
+		// slice into passes of its own and stays direct); BundlePassBegan decides whether it records
 		BundlePassBegan(RenderBundlesEnabled() && !GVolumePass.bActive && !GVolumePass.bLayersOnDemand && S.ColorFormats.Num() == Lazy.Colors.Num()
 			&& Lazy.bDepth == (S.DepthFormat != WGPUTextureFormat_Undefined), Lazy.bDepth && Lazy.Depth.depthReadOnly, Lazy.bDepth && Lazy.Depth.stencilReadOnly, Lazy.Name);
 		// Set once this pass is open; EndOpenPass, which ended the previous pass and the pending clears' passes
