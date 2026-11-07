@@ -95,6 +95,16 @@ struct FEditorCrashTypeColumn : public FEditorDataStorageColumn
 	FString CrashType;
 };
 
+USTRUCT(DisplayName="Engine Version")
+struct FEditorCrashEngineVersionColumn : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	/** Engine version of the crashed editor, with its changelist and branch. For example "5.8.0-12345678+++UE5+Main" */
+	UPROPERTY(meta = (Searchable))
+	FString EngineVersion;
+};
+
 USTRUCT(DisplayName="User Activity")
 struct FEditorCrashUserActivityHintColumn : public FEditorDataStorageColumn
 {

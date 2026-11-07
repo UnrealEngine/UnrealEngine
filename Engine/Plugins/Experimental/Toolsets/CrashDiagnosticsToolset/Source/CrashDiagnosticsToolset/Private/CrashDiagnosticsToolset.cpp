@@ -50,8 +50,8 @@ namespace UE::Editor::CrashDiagnostics::Toolset
 	}
 
 	/**
-	 * Builds an FEditorCrashDetails by extending the crash's FEditorCrashSummary with the call stack,
-	 * user activity, source context, log path, and known issues.
+	 * Builds an FEditorCrashDetails by extending the crash's FEditorCrashSummary with the engine version,
+	 * call stack, user activity, source context, log path, and known issues.
 	 */
 	TOptional<FEditorCrashDetails> BuildCrashDetails(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle Row)
 	{
@@ -62,6 +62,10 @@ namespace UE::Editor::CrashDiagnostics::Toolset
 		}
 
 		FEditorCrashDetails Details(MoveTemp(*Summary));
+		if (const FEditorCrashEngineVersionColumn* Col = DataStorage.GetColumn<FEditorCrashEngineVersionColumn>(Row))
+		{
+			Details.EngineVersion = Col->EngineVersion;
+		}
 		if (const FEditorCrashCallStackColumn* Col = DataStorage.GetColumn<FEditorCrashCallStackColumn>(Row))
 		{
 			Details.CallStack = Col->CallStack;

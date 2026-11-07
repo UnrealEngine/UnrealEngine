@@ -108,6 +108,8 @@ namespace UE::Editor::CrashDiagnostics::Toolset::Tests
 			.TimeOfCrashString = FText::AsDateTime(TimeOfCrash)
 		});
 		DataStorage->AddColumn<FEditorCrashTypeColumn>(Row, { .CrashType = Details.CrashType });
+		DataStorage->AddColumn<FEditorCrashEngineVersionColumn>(Row, { .EngineVersion = Details.EngineVersion });
+		DataStorage->AddColumn<FEditorCrashUserActivityHintColumn>(Row, { .UserActivityHint = Details.UserActivityHint });
 		DataStorage->AddColumn<FEditorCrashFileReportsColumn>(Row, { .LogFilePath = Details.CrashLogPath });
 
 		if (!Details.ErrorMessage.IsEmpty())
@@ -121,10 +123,6 @@ namespace UE::Editor::CrashDiagnostics::Toolset::Tests
 		if (!Details.SourceContext.IsEmpty())
 		{
 			DataStorage->AddColumn<FEditorCrashSourceContextColumn>(Row, { .SourceContext = Details.SourceContext });
-		}
-		if (!Details.UserActivityHint.IsEmpty())
-		{
-			DataStorage->AddColumn<FEditorCrashUserActivityHintColumn>(Row, { .UserActivityHint = Details.UserActivityHint });
 		}
 		if (!Details.KnownIssues.IsEmpty())
 		{
@@ -380,6 +378,7 @@ void FCrashDiagnosticsToolsetSpec::Define()
 			Input.ErrorMessage = TEXT("Test error message");
 			Input.CallStack = TEXT("Test call stack");
 			Input.CrashType = TEXT("Crash");
+			Input.EngineVersion = TEXT("5.8.0-12345678+++UE5+Main");
 			Input.UserActivityHint = TEXT("Test activity");
 			Input.SourceContext = TEXT("Test source context");
 			Input.CrashLogPath = TEXT("C:/test/log.log");
@@ -394,6 +393,7 @@ void FCrashDiagnosticsToolsetSpec::Define()
 				TestEqual(TEXT("ErrorMessage"), Out.ErrorMessage, Input.ErrorMessage);
 				TestEqual(TEXT("CallStack"), Out.CallStack, Input.CallStack);
 				TestEqual(TEXT("CrashType"), Out.CrashType, Input.CrashType);
+				TestEqual(TEXT("EngineVersion"), Out.EngineVersion, Input.EngineVersion);
 				TestEqual(TEXT("UserActivityHint"), Out.UserActivityHint, Input.UserActivityHint);
 				TestEqual(TEXT("SourceContext"), Out.SourceContext, Input.SourceContext);
 				TestEqual(TEXT("CrashLogPath"), Out.CrashLogPath, Input.CrashLogPath);

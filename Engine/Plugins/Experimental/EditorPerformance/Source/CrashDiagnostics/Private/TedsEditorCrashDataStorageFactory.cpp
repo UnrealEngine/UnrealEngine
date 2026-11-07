@@ -145,6 +145,11 @@ void UTedsEditorCrashDataStorageFactory::RegisterWidgetConstructors(
 			TColumn<FEditorCrashUserActivityHintColumn>()
 		);
 
+		DataStorageUi.RegisterWidgetFactory<FEditorCrashEngineVersionWidgetConstructor>(
+			DataStorageUi.FindPurpose(PurposeID),
+			TColumn<FEditorCrashEngineVersionColumn>()
+		);
+
 		DataStorageUi.RegisterWidgetFactory<FEditorCrashKnownIssuesWidgetConstructor>(
 			DataStorageUi.FindPurpose(PurposeID),
 			TColumn<FEditorCrashKnownIssuesColumn>() && TColumn<FEditorCrashKnownIssuesFoundTag>()

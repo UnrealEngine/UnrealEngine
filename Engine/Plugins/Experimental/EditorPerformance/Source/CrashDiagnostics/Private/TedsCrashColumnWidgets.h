@@ -220,6 +220,26 @@ public:
 };
 
 
+USTRUCT()
+struct FEditorCrashEngineVersionWidgetConstructor : public FSimpleWidgetConstructor
+{
+	GENERATED_BODY()
+
+public:
+	FEditorCrashEngineVersionWidgetConstructor()
+		: Super(StaticStruct())
+	{
+	}
+
+	virtual TSharedPtr<SWidget> CreateWidget(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+};
+
+
 ///////////////////////////////////
 // Header Widget Constructors
 ///////////////////////////////////

@@ -46,6 +46,10 @@ struct FEditorCrashDetails : public FEditorCrashSummary
 	{
 	}
 
+	/** Engine version of the crashed editor, with its changelist and branch. Can be empty. */
+	UPROPERTY()
+	FString EngineVersion;
+
 	/** The call stack at the time of the crash. */
 	UPROPERTY()
 	FString CallStack;
@@ -89,6 +93,8 @@ public:
 	/**
 	 * Returns the full details of a specific crash by its GUID.
 	 * Use this after obtaining a summary from GetRecentCrashes.
+	 * Report EngineVersion as the engine version of the crashed editor, not the engine version of the running editor.
+	 * In an optimized build, the linker can merge identical functions, so a template frame in CallStack, such as a delegate, can show an unrelated class name.
 	 * @param CrashGUID The crash GUID to look up.
 	 * @return The crash details, or an unset optional if no crash matches the GUID.
 	 */

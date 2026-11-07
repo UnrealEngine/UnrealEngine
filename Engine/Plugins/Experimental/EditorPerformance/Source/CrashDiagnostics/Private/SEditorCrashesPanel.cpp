@@ -101,6 +101,8 @@ TSharedRef<SWidget> SEditorCrashesPanel::CreateTableWidget()
 		Select()
 		.ReadOnly<
 			FEditorCrashGUIDColumn,
+			FEditorCrashEngineVersionColumn,
+			FEditorCrashUserActivityHintColumn,
 			FEditorCrashTimeColumn,
 			FEditorCrashErrorMessageColumn,
 			FEditorCrashTypeColumn
@@ -189,6 +191,7 @@ TSharedRef<SWidget> SEditorCrashesPanel::CreateDetailsWidget()
 
 	static const TArray<TWeakObjectPtr<const UScriptStruct>> Rows = {
 		FEditorCrashGUIDColumn::StaticStruct(),
+		FEditorCrashEngineVersionColumn::StaticStruct(),
 		FEditorCrashTimeColumn::StaticStruct(),
 		FEditorCrashKnownIssuesColumn::StaticStruct(),
 		FEditorCrashKnownIssuesFoundTag::StaticStruct(),

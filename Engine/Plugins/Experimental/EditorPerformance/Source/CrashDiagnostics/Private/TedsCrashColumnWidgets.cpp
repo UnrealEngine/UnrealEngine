@@ -419,6 +419,50 @@ TSharedPtr<SWidget> FEditorCrashUserActivityHintWidgetConstructor::CreateWidget(
 
 
 ///////////////////////////////////
+// FEditorCrashEngineVersionWidgetConstructor
+///////////////////////////////////
+
+TSharedPtr<SWidget> FEditorCrashEngineVersionWidgetConstructor::CreateWidget(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	UE::Editor::DataStorage::FAttributeBinder Binder(TargetRow, DataStorage);
+
+	const FEditorCrashEngineVersionColumn* EngineVersion = DataStorage->GetColumn<FEditorCrashEngineVersionColumn>(TargetRow);
+	if (!ensure(EngineVersion))
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	TSharedPtr<SWidget> Widget;
+	TAttribute<FText> TextAttribute = Binder.BindText(&FEditorCrashEngineVersionColumn::EngineVersion);
+
+	const bool* bUseEditableText = Arguments.FindForColumnOrGeneric<FEditorCrashEngineVersionColumn>("bUseEditableText").TryGetExact<bool>();
+	if (bUseEditableText && (*bUseEditableText))
+	{
+		Widget = SNew(SEditableText)
+			.IsReadOnly(true)
+			.Text(MoveTemp(TextAttribute));
+	}
+	else
+	{
+		Widget = SNew(STextBlock)
+			.Text(MoveTemp(TextAttribute));
+	}
+
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.Padding(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
+		[
+			Widget.ToSharedRef()
+		];
+}
+
+
+///////////////////////////////////
 // FEditorCrashTimeHeaderWidgetConstructor
 ///////////////////////////////////
 

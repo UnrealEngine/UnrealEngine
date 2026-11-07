@@ -202,6 +202,9 @@ void FCrashDiagnosticsModule::AddCrashesToDataStorage(UE::Editor::DataStorage::I
 				.TimeOfCrashString = FText::AsDateTime(CrashTime)
 			});
 			DataStorage.AddColumn<FEditorCrashTypeColumn>(Row, { .CrashType = Crash->CrashType });
+			// The crash panel query selects these columns, so every row needs them even when the value is empty
+			DataStorage.AddColumn<FEditorCrashEngineVersionColumn>(Row, { .EngineVersion = Crash->EngineVersion.IsEmpty() ? FString() : Crash->EngineVersion.ToString() });
+			DataStorage.AddColumn<FEditorCrashUserActivityHintColumn>(Row, { .UserActivityHint = Crash->UserActivityHint.AsString().TrimStartAndEnd() });
 			if (FString ErrorMessage = Crash->ErrorMessage.AsString().TrimStartAndEnd(); !ErrorMessage.IsEmpty())
 			{
 				DataStorage.AddColumn<FEditorCrashErrorMessageColumn>(Row, { .ErrorMessage = MoveTemp(ErrorMessage) });
@@ -213,10 +216,6 @@ void FCrashDiagnosticsModule::AddCrashesToDataStorage(UE::Editor::DataStorage::I
 			if (FString SourceContext = Crash->SourceContext.AsString().TrimStartAndEnd(); !SourceContext.IsEmpty())
 			{
 				DataStorage.AddColumn<FEditorCrashSourceContextColumn>(Row, { .SourceContext = MoveTemp(SourceContext) });
-			}
-			if (FString UserActivity = Crash->UserActivityHint.AsString().TrimStartAndEnd(); !UserActivity.IsEmpty())
-			{
-				DataStorage.AddColumn<FEditorCrashUserActivityHintColumn>(Row, { .UserActivityHint = MoveTemp(UserActivity) });
 			}
 			if (Crash->bIsEnsure)
 			{
