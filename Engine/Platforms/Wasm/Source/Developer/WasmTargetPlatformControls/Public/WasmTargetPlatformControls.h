@@ -16,8 +16,11 @@
 #if WITH_ENGINE
 #include "TextureResource.h"
 #include "Engine/Texture.h"
+#include "Engine/Texture2D.h"
+#include "Engine/Texture2DArray.h"
 #include "Engine/TextureLODSettings.h"
 #include "EngineLogs.h"
+#include "HAL/IConsoleManager.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "FWasmTargetPlatformControls"
@@ -162,12 +165,13 @@ public:
  *
  * WebGPU takes a compressed texture only in whole blocks, so only the 4x4 and 8x8 block sizes are used: TextureFormatASTC's
  * "by size" values 4 and 2 (CookerSettings DefaultASTCQualityBySize / -astcqualitybysize, DefaultASTCQualityBySizeHQ /
- * -astcqualitybysizehq; UAT sets them for the flavor, see WasmPlatformASTC). 8x8 is used only where every size the GPU texture
- * can start at is whole 8x8 blocks (Whole8x8 below), else the HQ size (4x4, as before; a project HQ size other than 4x4 or
- * 8x8 cooks those textures uncompressed). What the BC set cooks as
+ * -astcqualitybysizehq; UAT sets them for the flavor, see WasmPlatformASTC). A block size is used only where every size the GPU
+ * texture can start at is whole blocks of it (WholeBlocks below): 8x8 for the default size, else the HQ size (4x4, as before;
+ * a project HQ size other than 4x4 or 8x8 cooks those textures uncompressed). What the BC set cooks as
  * DXT1, DXT5 or BC4 takes the default size where it fits, else the HQ size; BC7 and the normal maps (BC5) take the HQ size as
  * ASTC_RGBA_HQ (x and y in red and green, which the normal unpack reads as from BC5; TextureFormatASTC's normal-map names are
- * 6x6). A texture for which neither size fits cooks uncompressed. Volume textures stay uncompressed (an ASTC volume needs
+ * 6x6). A texture for which neither size fits cooks uncompressed, such as a long, streamed, mipped texture whose first
+ * resident mip is narrower than 4 texels. Volume textures stay uncompressed (an ASTC volume needs
  * texture-compression-astc-sliced-3d).
  */
 class FWasmASTCTargetPlatformControls : public FWasmTargetPlatformControls
@@ -191,7 +195,7 @@ public:
 
 		int32 SizeX = 0, SizeY = 0;
 		InTexture->GetBuiltTextureSize(this->GetTargetPlatformSettings(), this, SizeX, SizeY);
-		const int32 Fit = Whole8x8(InTexture, SizeX, SizeY);
+		const int32 Fit = WholeBlocks(InTexture, SizeX, SizeY);
 		const bool bDefaultFits = BlockSizeFits(QualityBySize(0), Fit);
 		const bool bHQFits = BlockSizeFits(QualityBySize(1), Fit);
 
@@ -202,8 +206,10 @@ public:
 		static const FName NameASTC_RGB(TEXT("ASTC_RGB")), NameASTC_RGBA(TEXT("ASTC_RGBA")), NameASTC_RGBAuto(TEXT("ASTC_RGBAuto"));
 		static const FName NameASTC_RGBA_HQ(TEXT("ASTC_RGBA_HQ"));
 		const FName HQOrUncompressed = bHQFits ? NameASTC_RGBA_HQ : NameBGRA8;
+		bool bUncompressedForFit = false;
 		for (FName& Name : LayerFormats)
 		{
+			const FName BCName = Name;
 			if (Name == NameDXT1 || Name == NameBC4)
 			{
 				// (BC4 is one channel, replicated to RGB by the build; ASTC has no single-channel format)
@@ -244,6 +250,23 @@ public:
 				const FName Fallback = this->GetTargetPlatformSettings()->GetFallbackASTCHDR();
 				Name = Fallback == NameASTC_RGB && !bDefaultFits ? HQOrUncompressed : Fallback;
 			}
+			bUncompressedForFit |= Fit < 0 && Name == NameBGRA8 && BCName != NameBGRA8 && BCName != NameDXT5n;
+		}
+		if (bUncompressedForFit)
+		{
+			// Once per texture (the cook asks for a texture's formats several times)
+			static FCriticalSection LoggedLock;
+			static TSet<FString> Logged;
+			bool bAlreadyLogged = false;
+			{
+				FScopeLock Lock(&LoggedLock);
+				Logged.Add(InTexture->GetPathName(), &bAlreadyLogged);
+			}
+			if (!bAlreadyLogged)
+			{
+				UE_LOG(LogTexture, Display, TEXT("Wasm_ASTC: %s (built %dx%d) can start at a size that is not whole 4x4 blocks (the first resident mip it streams down to, or its built size): cooked as BGRA8"),
+					*InTexture->GetPathName(), SizeX, SizeY);
+			}
 		}
 
 #if WITH_EDITORONLY_DATA
@@ -267,21 +290,26 @@ public:
 
 private:
 	/**
-	 * Whether every size this texture's GPU texture can start at is whole 8x8 blocks (WebGPU checks the size a texture is created
-	 * at; its smaller mips may be partial blocks). It needs a built size that is a power of two of at least 8 on both sides, and:
-	 * - not a CPU-available texture (the LTC and energy tables GEngine reads), which gets a 4x4 placeholder in its cooked format;
+	 * Which block sizes are whole blocks at every size this texture's GPU texture can start at (WebGPU checks the size a texture
+	 * is created at; its smaller mips may be partial blocks). Returns 2 for a virtual texture (any size), 1 where 8x8 and 4x4
+	 * fit, 0 where only 4x4 fits, -1 where neither does:
+	 * - a CPU-available 2D texture (the LTC and energy tables GEngine reads) gets a 4x4 placeholder in its cooked format: 4x4;
 	 * - a virtual texture (as the texture build decides it) always fits: TextureFormatASTC builds it at 4x4 whatever the name's
 	 *   size, so no size test applies to it;
-	 * - a one-mip (no mipmaps) texture starts at its built size, so it fits unless a 2D one has a Downscale, which keeps only
-	 *   multiples of 4;
-	 * - a mipped texture can start below its built size: a streamed one at its first resident mip (the engine keeps 7, so 64
-	 *   texels on the longer side), any at a device profile's MaxLODSize. It fits when its shorter side is at least an eighth of
-	 *   the longer (a MaxLODSize under 64 can still go below; that project sets ASTCQualityBySize=4).
-	 * This is conservative: a mipped texture that never streams is held to the same rule. Every other texture takes the HQ
-	 * size, 4x4 as before the 8x8 default (an HQ size the project sets to anything but 4x4 cooks them as BGRA8; a texture whose
-	 * own Compression Quality names a size that does not fit cooks as BGRA8, with a warning). Returns 2 for a virtual texture (any size), 1 where 8x8 fits, 0 for 4x4 only.
+	 * - a texture that cannot start below its built size (CanStartBelowBuiltSize) starts at that size: 4x4 where it is whole 4x4
+	 *   blocks (the BC set already holds compressed names to that, except a CPU-available texture's); 8x8 where it is a power of
+	 *   two of at least 8 on both sides, unless a one-mip 2D texture has a Downscale, which keeps only multiples of 4, and for a
+	 *   texture with mips only where the longer side is at most 8 times the shorter, as for a streamed one;
+	 * - a texture that streams can start at any mip down to its first resident mip: the cooker writes the last
+	 *   UTexture::GetStaticMinTextureResidentMipCount() mips inline (7 by default; SerializePlatformData) and the run time keeps
+	 *   those resident, and the engine aligns the first of them to 4x4 blocks only for DXT (GetNumNonStreamingMipsDirect). Its
+	 *   size is a power of two, so a block size fits when that mip's shorter side is at least one block: with 7 mips, 8x8 when
+	 *   the longer side is at most 8 times the shorter, 4x4 when it is at most 16 times the shorter or at most 64.
+	 * A texture without 8x8 takes the HQ size, 4x4 as before the 8x8 default (an HQ size the project sets to anything but 4x4
+	 * cooks them as BGRA8; a texture whose own Compression Quality names a size that does not fit cooks as BGRA8, with a
+	 * warning); one without 4x4 cooks as BGRA8, with a Display line.
 	 */
-	int32 Whole8x8(const UTexture* InTexture, int32 SizeX, int32 SizeY) const
+	int32 WholeBlocks(const UTexture* InTexture, int32 SizeX, int32 SizeY) const
 	{
 		// As GetTextureBuildSettings decides it: virtual when streamed as one and the platform has virtual texturing, or required;
 		// a CPU-available 2D texture is not, unless required
@@ -297,19 +325,34 @@ private:
 		{
 			return 2;
 		}
-		if (InTexture->Availability == ETextureAvailability::CPU || SizeX < 8 || SizeY < 8 || !FMath::IsPowerOfTwo(SizeX) || !FMath::IsPowerOfTwo(SizeY))
+		if (bCPU)
 		{
 			return 0;
 		}
+		if (SizeX % 4 != 0 || SizeY % 4 != 0)
+		{
+			return -1;
+		}
 #if WITH_EDITORONLY_DATA
+		const bool bPowerOfTwo = FMath::IsPowerOfTwo(SizeX) && FMath::IsPowerOfTwo(SizeY);
 		const UTextureLODSettings& LODSettings = this->GetTargetPlatformSettings()->GetTextureLODSettings();
 		TextureMipGenSettings MipGen = TMGS_FromTextureGroup;
 		float Sharpen = 0.f;
 		uint32 KernelSize = 0;
 		bool bDownsampleWithAverage = false, bSharpenWithoutColorShift = false, bBorderColorBlack = false;
 		LODSettings.GetMipGenSettings(*InTexture, MipGen, Sharpen, KernelSize, bDownsampleWithAverage, bSharpenWithoutColorShift, bBorderColorBlack);
-		if (MipGen == TMGS_NoMipmaps)
+		if (!CanStartBelowBuiltSize(InTexture, MipGen, bPowerOfTwo))
 		{
+			if (!bPowerOfTwo || SizeX < 8 || SizeY < 8)
+			{
+				return 0;
+			}
+			if (MipGen != TMGS_NoMipmaps)
+			{
+				// A texture with mips that does not stream keeps the 8x8 rule of a streamed one (a device profile's LOD bias can
+				// start it below its built size): the longer side at most 8 times the shorter
+				return FMath::Max(SizeX, SizeY) <= 8 * FMath::Min(SizeX, SizeY) ? 1 : 0;
+			}
 			if (InTexture->GetTextureClass() != ETextureClass::TwoD)
 			{
 				return 1;
@@ -322,11 +365,47 @@ private:
 			}
 			return Downscale <= 1.f ? 1 : 0;
 		}
-		return FMath::Max(SizeX, SizeY) <= 8 * FMath::Min(SizeX, SizeY) ? 1 : 0;
+		// The first resident mip of the full chain: the cooker writes the last GetStaticMinTextureResidentMipCount() mips inline
+		// (its own MinTextureResidentMipCount, at least 7 in the editor) and the run time keeps those resident
+		const int32 NumMips = int32(FMath::FloorLog2(uint32(FMath::Max(SizeX, SizeY)))) + 1;
+		const int32 ResidentShortSide = FMath::Min(SizeX, SizeY) >> FMath::Max(0, NumMips - UTexture::GetStaticMinTextureResidentMipCount());
+		return ResidentShortSide >= 8 ? 1 : (ResidentShortSide >= 4 ? 0 : -1);
 #else
 		return 0;
 #endif
 	}
+
+#if WITH_EDITORONLY_DATA
+	/**
+	 * Whether this texture's GPU texture can start below its built size. That needs more than one built mip (TMGS_NoMipmaps
+	 * builds one, and so does TMGS_LeaveExistingMips with a one-mip source, as the texture compressor decides it), a cook that
+	 * writes it with streamed mips, and a run time that streams it. The cook's decision is GetTextureIsStreamableOnPlatform
+	 * (TextureStreamingBuild.cpp, called by UTexture::SerializeCookedPlatformData), mirrored here because the UTexture members it
+	 * calls are not exported: a platform with texture streaming; a 2D texture, or a 2D array while
+	 * r.SupportsTexture2DArrayStreaming is on; and UTexture::IsPossibleToStream's cook branch: not NeverStream, not
+	 * TEXTUREGROUP_UI, not its own TMGS_NoMipmaps, and a power-of-two source unless a power-of-two mode resizes it (or a
+	 * long-lat cubemap). That branch counts every power-of-two mode as a power of two, a resize to a size that is not one too;
+	 * the run time does not stream such a texture (UTexture::IsPossibleToStream refuses cooked data whose size is not a power of
+	 * two), so the built size must be a power of two as well. A virtual texture was decided before this.
+	 */
+	bool CanStartBelowBuiltSize(const UTexture* InTexture, TextureMipGenSettings MipGen, bool bPowerOfTwo) const
+	{
+		const FTextureSource& Source = InTexture->Source;
+		if (!bPowerOfTwo || MipGen == TMGS_NoMipmaps || (MipGen == TMGS_LeaveExistingMips && Source.GetNumMips() == 1))
+		{
+			return false;
+		}
+		static const IConsoleVariable* const CVarArrayStreaming = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SupportsTexture2DArrayStreaming"));
+		const bool bClassStreams = InTexture->IsA<UTexture2D>() || (InTexture->IsA<UTexture2DArray>() && CVarArrayStreaming && CVarArrayStreaming->GetBool());
+		if (!bClassStreams || !this->GetTargetPlatformSettings()->SupportsFeature(ETargetPlatformFeatures::TextureStreaming)
+			|| InTexture->NeverStream || InTexture->LODGroup == TEXTUREGROUP_UI || InTexture->MipGenSettings == TMGS_NoMipmaps)
+		{
+			return false;
+		}
+		return !Source.IsValid() || (Source.AreAllBlocksPowerOfTwo() && FMath::IsPowerOfTwo(Source.GetVolumeSizeZ()))
+			|| InTexture->PowerOfTwoMode != ETexturePowerOfTwoSetting::None || Source.IsLongLatCubemap();
+	}
+#endif
 
 	/**
 	 * TextureFormatASTC's "by size" value (0: 12x12, 1: 10x10, 2: 8x8, 3: 6x6, 4: 4x4) for its default (bHQ 0) or HQ (1) size,
@@ -341,12 +420,12 @@ private:
 		return int32(FMath::Min<uint32>(uint32(Value), 4u));
 	}
 
-	/** WebGPU takes a compressed texture in whole blocks only: 4x4 is used as before this flavor's 8x8 default, 8x8 only where
-	 *  Whole8x8 says so, other block sizes never; any for a virtual texture, which the encoder builds at 4x4 */
+	/** WebGPU takes a compressed texture in whole blocks only: 4x4 and 8x8 only where WholeBlocks says so, other block sizes
+	 *  never; any for a virtual texture, which the encoder builds at 4x4 */
 	static bool BlockSizeFits(int32 QualityBySizeValue, int32 Fit)
 	{
 		const int32 Value = int32(FMath::Min<uint32>(uint32(QualityBySizeValue), 4u));
-		return Fit == 2 || Value == 4 || (Value == 2 && Fit == 1);
+		return Fit == 2 || (Value == 4 && Fit >= 0) || (Value == 2 && Fit == 1);
 	}
 #endif
 };
