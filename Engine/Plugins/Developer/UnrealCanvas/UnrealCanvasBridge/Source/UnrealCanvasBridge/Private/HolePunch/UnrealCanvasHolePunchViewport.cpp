@@ -28,6 +28,7 @@
 #include "UnrealCanvasHolePunchBinding.h"
 #include "HolePunch/UnrealCanvasPunchContentHandler.h"
 #include "HolePunch/UnrealCanvasPunchFrameCapture.h"
+#include "HolePunch/UnrealCanvasPunchFraming.h"
 #include "HolePunch/UnrealCanvasPunchMediaKinds.h"
 #include "HolePunch/UnrealCanvasPunchMeshViews.h"
 #include "HitProxies.h"
@@ -41,7 +42,6 @@
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "Preferences/PersonaOptions.h"
-#include "Settings/LevelEditorViewportSettings.h"
 #include "SkeletalDebugRendering.h"
 #include "Styling/AppStyle.h"
 #include "ToolMenus.h"
@@ -84,26 +84,7 @@ static TAutoConsoleVariable<bool> CVarUnrealCanvasHolePunchShowMesh(
 	true,
 	TEXT("Draw the skeletal mesh surface in the hole-punch viewport (false = bones only). Applied within ~0.5s."));
 
-/** Perspective FOV for the punched viewport. The editor default (90) reads
- *  fisheye up close; lower values give a longer lens. */
-static TAutoConsoleVariable<float> CVarUnrealCanvasHolePunchFOV(
-	TEXT("UnrealCanvas.HolePunch.FOV"),
-	60.0f,
-	TEXT("Horizontal FOV (degrees, 20-120) for the hole-punch viewport. Lower = longer lens, less fisheye up close. Applied within ~0.5s."));
-
-/** The direction new mesh content is first seen from: the front (+Y, so +X is
- *  to the right and +Z up), a little from above, as Unreal Canvas's web viewer frames
- *  a mesh (MeshViewer: 0.25 radius above the center, 1.35 fit distances away at
- *  a 45 degree vertical FOV, so atan(0.25 tan(22.5) / 1.35) = 4.4 degrees down)
- *  and as the static mesh editor faces it. The node's thumbnail comes from the
- *  web viewer, so the punch that replaces it shows the same side. */
-static const FRotator UnrealCanvasPunchFrontView(-4.4f, -90.0f, 0.0f);
-
-/** Bounds on the wide-view fit (WideViewFit): a view under this many pixels
- *  tall is mid layout and frames as square, and no aspect counts past this
- *  (a strip of a few pixels would put the camera hundreds of radii away). */
-static constexpr int32 MinFitViewSize = 16;
-static constexpr float MaxFitAspect = 4.0f;
+namespace PunchFraming = UE::UnrealCanvas::PunchFraming;
 
 /** Unlit-translucent ghost material for the skeletal "surface opacity"
  *  slider, built in code: none of the engine's stock translucent debug
@@ -188,6 +169,13 @@ public:
 	virtual bool IsShowing() const override { return KeepAlive.IsValid() && Component && Component->IsVisible(); }
 	virtual FBoxSphereBounds GetVisibleBounds() const override
 	{
+		// The component is a scene component with no bounds of its own (a point at its origin); the asset knows
+		// where its splats are. All of them are framed, as Unreal Canvas's web viewer frames a splat, so a capture
+		// of a whole scene is first seen from outside, like an object.
+		if (Component && KeepAlive.IsValid() && KeepAlive->GetBounds().IsValid)
+		{
+			return FBoxSphereBounds(FBox(KeepAlive->GetBounds())).TransformBy(Component->GetComponentTransform());
+		}
 		return Component ? Component->Bounds : FBoxSphereBounds(FVector::ZeroVector, FVector(50.0), 50.0);
 	}
 	virtual bool WantsSplatEnvironment() const override { return true; }
@@ -445,7 +433,7 @@ private:
 	UMaterialInterface* OverrideMaterial = nullptr; // owned by the viewport client
 };
 
-static void EnsureBuiltInPunchHandlersRegistered()
+void UE::UnrealCanvas::HolePunch::EnsureBuiltInContentHandlersRegistered()
 {
 	static bool bRegistered = false;
 	if (bRegistered)
@@ -502,7 +490,7 @@ public:
 		// The pulsing the first round exposed: auto-exposure kept re-adapting
 		// as the view moved. Preview content wants a locked exposure.
 		ExposureSettings.bFixed = true;
-		ExposureSettings.FixedEV100 = 0.7f;
+		ExposureSettings.FixedEV100 = PunchFraming::FixedEV100;
 
 		MeshComponent = NewObject<UStaticMeshComponent>();
 		InPreviewScene->AddComponent(MeshComponent, FTransform::Identity);
@@ -511,7 +499,7 @@ public:
 		// Display handlers from the registry: UnrealCanvasBridge built-ins plus any
 		// other module's registrations. "uasset" is a reference view, not a
 		// conversion kind — it displays through the same handler pool.
-		EnsureBuiltInPunchHandlersRegistered();
+		UE::UnrealCanvas::HolePunch::EnsureBuiltInContentHandlersRegistered();
 		for (const FString& ViewKind : FUnrealCanvasPunchHandlerRegistry::GetViewKinds())
 		{
 			if (const TArray<FUnrealCanvasPunchHandlerRegistry::FFactory>* Factories = FUnrealCanvasPunchHandlerRegistry::Find(ViewKind))
@@ -1149,7 +1137,7 @@ public:
 					ToggleShowMesh();
 				}
 			}
-			if (CVarUnrealCanvasHolePunchFOV.GetValueOnGameThread() != LastAppliedFOV)
+			if (PunchFraming::GetConfiguredFOV() != LastAppliedFOV)
 			{
 				ApplyFOV();
 			}
@@ -1348,8 +1336,8 @@ public:
 
 	void ApplyFOV()
 	{
-		LastAppliedFOV = CVarUnrealCanvasHolePunchFOV.GetValueOnGameThread();
-		ViewFOV = FMath::Clamp(LastAppliedFOV, 20.0f, 120.0f);
+		LastAppliedFOV = PunchFraming::GetConfiguredFOV();
+		ViewFOV = PunchFraming::GetFOV();
 		Invalidate();
 	}
 
@@ -1382,7 +1370,7 @@ private:
 		// Frame the orbit camera from the component's world bounds (identity
 		// transform unless recentered, so the render stays 1:1 comparable
 		// with the asset editor's).
-		FrameBounds(MeshComponent->Bounds, 2.3f, /*bFromFront*/ true, /*bFitView*/ true);
+		FrameBounds(MeshComponent->Bounds, 2.3f, /*bFromFront*/ true);
 	}
 
 	/** Mirror the web "Center mesh at ground" import preference as a display
@@ -1487,43 +1475,22 @@ public:
 	 *  out-of-line (needs the widget's complete type). */
 	virtual void TrackingStopped() override;
 
-	/**
-	 * How much farther than a square view's framing a view of this size frames
-	 * content: a multiplier frames a square view, whose vertical FOV is the
-	 * horizontal one, and in a view wider than tall the vertical FOV is
-	 * narrower (a maximized punch cut a flat circle off at the top and bottom).
-	 * tan(HFov/2) / tan(VFov/2) is exactly the aspect ratio, so that is the
-	 * factor. 1 when the editor keeps the vertical FOV instead (Maintain Y FOV:
-	 * a wide view then gains width, not loses height), for a square or tall
-	 * view, and for one with no real size yet (mid layout). Unreal Canvas's web viewer
-	 * fits by its vertical FOV the same way.
-	 */
-	float WideViewFit(const FIntPoint& Size) const
-	{
-		const EAspectRatioAxisConstraint Axis = GetDefault<ULevelEditorViewportSettings>()->AspectRatioAxisConstraint;
-		if (Axis == AspectRatio_MaintainYFOV || Size.Y < MinFitViewSize || Size.X <= Size.Y)
-		{
-			return 1.0f;
-		}
-		return FMath::Min(float(Size.X) / float(Size.Y), MaxFitAspect);
-	}
-
 	/** Orbit the camera around Bounds, Multiplier radii away (at least 100 units),
-	 *  from the front (UnrealCanvasPunchFrontView) or from where it looks now; with
-	 *  bFitView, farther in a wide view (WideViewFit). That framing is kept, so a
-	 *  view that changes shape before the user moves the camera (an inline punch
-	 *  maximized) frames it again (RefitOnResize). */
-	void FrameBounds(const FBoxSphereBounds& Bounds, float Multiplier, bool bFromFront, bool bFitView)
+	 *  from the front (PunchFraming::FrontView) or from where it looks now, farther
+	 *  in a view that sees less than its FOV one way (PunchFraming::ViewFit). That
+	 *  framing is kept, so a view that changes shape before the user moves the camera
+	 *  (an inline punch maximized) frames it again (RefitOnResize). */
+	void FrameBounds(const FBoxSphereBounds& Bounds, float Multiplier, bool bFromFront)
 	{
 		if (bFromFront)
 		{
-			SetViewRotation(UnrealCanvasPunchFrontView);
+			SetViewRotation(PunchFraming::FrontView);
 		}
 		const FIntPoint Size = Viewport ? Viewport->GetSizeXY() : FIntPoint::ZeroValue;
-		const float Fit = bFitView ? WideViewFit(Size) : 1.0f;
+		const float Fit = PunchFraming::ViewFit(Size, AspectRatio);
 		SetLookAtLocation(Bounds.Origin);
-		SetViewLocationForOrbiting(Bounds.Origin, FMath::Max(100.0f, float(Bounds.SphereRadius) * Multiplier * Fit));
-		Framing = bFitView ? TOptional<FFraming>(FFraming{ Bounds, Multiplier, Fit, GetViewLocation(), GetViewRotation() }) : TOptional<FFraming>();
+		SetViewLocationForOrbiting(Bounds.Origin, PunchFraming::OrbitDistance(Bounds, Multiplier, Fit));
+		Framing = FFraming{ Bounds, Multiplier, Fit, GetViewLocation(), GetViewRotation() };
 	}
 
 	/** The punch's own framing still stands (the camera is where FrameBounds put
@@ -1541,10 +1508,10 @@ public:
 			return;
 		}
 		const FIntPoint Size = Viewport ? Viewport->GetSizeXY() : FIntPoint::ZeroValue;
-		if (!FMath::IsNearlyEqual(WideViewFit(Size), Framing->Fit, 0.01f))
+		if (!FMath::IsNearlyEqual(PunchFraming::ViewFit(Size, AspectRatio), Framing->Fit, 0.01f))
 		{
 			const FFraming Was = *Framing;
-			FrameBounds(Was.Bounds, Was.Multiplier, /*bFromFront*/ false, /*bFitView*/ true);
+			FrameBounds(Was.Bounds, Was.Multiplier, /*bFromFront*/ false);
 		}
 	}
 
@@ -1554,18 +1521,16 @@ public:
 	{
 		FBoxSphereBounds Bounds(FVector::ZeroVector, FVector(50.0), 50.0);
 		float Distance = 2.3f;
-		bool bSplat = false;
 		if (const IUnrealCanvasPunchContentHandler* Showing = ShowingHandler())
 		{
 			Bounds = Showing->GetVisibleBounds();
 			Distance = Showing->GetFramingDistanceMultiplier();
-			bSplat = Showing->WantsSplatEnvironment();
 		}
 		else if (MeshComponent && MeshComponent->IsVisible())
 		{
 			Bounds = MeshComponent->Bounds;
 		}
-		FrameBounds(Bounds, Distance, /*bFromFront*/ false, /*bFitView*/ !bSplat);
+		FrameBounds(Bounds, Distance, /*bFromFront*/ false);
 	}
 
 	/** F = refocus, ALWAYS. The flight camera binds F to "move down in local
@@ -1826,10 +1791,8 @@ private:
 
 		// New mesh content is framed from the front, not from whatever side the
 		// last content was left at. A camera remembered for this content still
-		// wins (MarkContentReady). A splat environment keeps the rotation it finds
-		// and its own distance.
-		const bool bMesh = !Chosen->WantsSplatEnvironment();
-		FrameBounds(Chosen->GetVisibleBounds(), Chosen->GetFramingDistanceMultiplier(), bMesh, bMesh);
+		// wins (MarkContentReady). A splat environment keeps the rotation it finds.
+		FrameBounds(Chosen->GetVisibleBounds(), Chosen->GetFramingDistanceMultiplier(), /*bFromFront*/ !Chosen->WantsSplatEnvironment());
 
 		// While the app is in the background the editor turns realtime off for every viewport, which then
 		// draws only when asked. New content must still show there (a run landing in the selected node, a

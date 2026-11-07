@@ -20,6 +20,14 @@ class FAdvancedPreviewScene;
 class FUnrealCanvasHolePunchViewportClient;
 class UUnrealCanvasHolePunchBinding;
 
+namespace UE::UnrealCanvas::HolePunch
+{
+	/** Registers the built-in content handlers (splat, static and skeletal mesh) with
+	 *  FUnrealCanvasPunchHandlerRegistry, once. Every scene that shows punch content
+	 *  calls it before it builds its handlers. */
+	void EnsureBuiltInContentHandlersRegistered();
+}
+
 class SUnrealCanvasHolePunchViewport : public SEditorViewport
 {
 public:

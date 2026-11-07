@@ -6,6 +6,7 @@
 #include "Cache/UnrealCanvasAssetConversionCache.h"
 #include "HolePunch/UnrealCanvasPunchMediaKinds.h"
 #include "HolePunch/UnrealCanvasPunchMeshViews.h"
+#include "HolePunch/UnrealCanvasPunchStill.h"
 #include "UnrealCanvasViewportSharedOutput.h"
 
 #include "Dom/JsonObject.h"
@@ -390,6 +391,18 @@ void UUnrealCanvasHolePunchBinding::RequestFrame(TFunction<void(const FString&)>
 	}
 }
 
+void UUnrealCanvasHolePunchBinding::RenderStill(const FString& RequestJson, FWebJSResponse Response)
+{
+	// Game thread (CEF dispatch). Answered once the content is converted and drawn, seconds later for a new mesh.
+	FUnrealCanvasPunchStillRequest Request;
+	if (!FUnrealCanvasPunchStillRequest::Parse(RequestJson, Request))
+	{
+		Response.Success(TEXT("{\"error\":\"The request names no content.\"}"));
+		return;
+	}
+	UE::UnrealCanvas::PunchStill::Render(Request, [Response](const FString& Result) { Response.Success(Result); });
+}
+
 FString UUnrealCanvasHolePunchBinding::MediaControl(const FString& CommandJson)
 {
 	// Game thread (CEF dispatch). Parsed only when it can matter: the
@@ -763,7 +776,7 @@ FString UUnrealCanvasHolePunchBinding::GetViewExtensions()
 
 FString UUnrealCanvasHolePunchBinding::GetPunchFeatures()
 {
-	return TEXT("[\"meshWipe\",\"surfaces\",\"videoSurfaces\",\"videoZoom\",\"videoPlans\",\"videoBlend\",\"videoPlanTurns\",\"videoSync\",\"contentState\",\"covers\",\"liveSurfaces\",\"videoTimeline\"]");
+	return TEXT("[\"meshWipe\",\"surfaces\",\"videoSurfaces\",\"videoZoom\",\"videoPlans\",\"videoBlend\",\"videoPlanTurns\",\"videoSync\",\"contentState\",\"covers\",\"liveSurfaces\",\"videoTimeline\",\"stills\"]");
 }
 
 FString UUnrealCanvasHolePunchBinding::GetContentState()

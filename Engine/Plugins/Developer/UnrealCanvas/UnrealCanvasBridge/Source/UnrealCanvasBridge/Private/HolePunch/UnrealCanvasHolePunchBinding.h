@@ -212,6 +212,16 @@ public:
 	/** GetFrame for C++ callers: Done runs on the game thread with the still. */
 	void RequestFrame(TFunction<void(const FString&)> Done);
 
+	/** JS-callable: a still of 3D content no surface shows, as the punch would
+	 *  first show it, for a card that has no picture of it yet. Takes the marker's
+	 *  fields and the picture's size, `{"view","file","hash","src"?,"recenter"?,
+	 *  "w"?,"h"?}`, and resolves once the content is converted and drawn to
+	 *  `{"image":<JPEG data URL>,"camera":{"loc","rot","look"}}` (the camera as
+	 *  GetContentState reports it), or `{"error":<reason>}`. See
+	 *  UnrealCanvasPunchStill. Listed as the "stills" feature. */
+	UFUNCTION()
+	void RenderStill(const FString& RequestJson, FWebJSResponse Response);
+
 	/** JS-callable: reframe the punch camera on its content — the web probe
 	 *  routes a bare F keypress (cursor over the punch, not typing) here, so
 	 *  refocusing doesn't require the viewport to hold keyboard focus. */
@@ -253,8 +263,8 @@ public:
 	 *  state; extra surfaces are matched to their tiers by key, so the page may
 	 *  insert, remove and reorder keyed surfaces freely: each keeps its open clip
 	 *  and its sync group state, and only its place in the stack follows the list,
-	 *  FUnrealCanvasPunchSurfaceSlots). The web uses them only on a build that
-	 *  lists them. */
+	 *  FUnrealCanvasPunchSurfaceSlots) and "stills" (RenderStill). The web uses
+	 *  them only on a build that lists them. */
 	UFUNCTION()
 	FString GetPunchFeatures();
 
