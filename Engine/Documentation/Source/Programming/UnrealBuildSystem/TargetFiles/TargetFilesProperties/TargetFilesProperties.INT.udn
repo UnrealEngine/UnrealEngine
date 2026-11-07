@@ -405,7 +405,7 @@ $ bHasExports (Boolean): Whether the final executable should export symbols.
 
 $ bPrecompile (Boolean): Make static libraries for all engine modules as intermediates for this target.
 
-$ bEnableOSX109Support (Boolean): Whether we should compile with support for OS X 10.9 Mavericks. Used for some tools that we need to be compatible with this version of OS X.
+$ bEnableOSX109Support (Boolean): Ignored; retained for compatibility with existing target rules.
 
 $ bIsBuildingConsoleApplication (Boolean): True if this is a console application that's being built.
 
