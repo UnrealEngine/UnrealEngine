@@ -21,9 +21,8 @@
 			"Type" : "Runtime",
 			"LoadingPhase" : "PreLoadingScreen",
 			"TargetDenyList": [ "Server" ],
-			"PlatformDenyList": [
-				"tvOS",
-				"Wasm"
+			"PlatformDenyList": [ 
+				"tvOS"
 			]
 		},
 		{
