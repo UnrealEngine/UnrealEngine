@@ -8,6 +8,7 @@
 #include "Misc/CommandLine.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/IConsoleManager.h"
+#include "Async/Async.h"
 #include <atomic>
 
 using namespace UE::WebGPU;
@@ -18,9 +19,20 @@ namespace
 	constexpr int32 NumSets = 64;            // submissions in flight with their readback pending (about 5 a frame; 16 ran out on
 	                                         // a desktop whose readbacks lag a few frames, and the untimed submissions read as GPU idle)
 
+	/**
+	 * A timestamp query set's check (CreateCheckedTimestampQuerySet). WebKit backs timestamp query sets from a pool its GPU
+	 * process shares across pages and never releases, and a set it cannot back comes without an error: only a pass that
+	 * writes into it fails, and with it the whole command buffer (a black frame)
+	 */
+	enum class EQuerySetCheck : uint8 { None, Pending, Usable, Unusable };
+
+	/**
+	 * A submission's pass timing: its passes write the shared query set (FTimestamps::QuerySet) from slot 0 and are resolved
+	 * into this set's readback buffers. WebGPU runs a later submission's writes after an earlier one's resolve, so the slots
+	 * are free again once their resolve is encoded; only the readback buffers wait for the GPU
+	 */
 	struct FTimestampSet
 	{
-		WGPUQuerySet QuerySet = nullptr;
 		WGPUBuffer Resolve = nullptr;   // QueryResolve | CopySrc
 		WGPUBuffer Read = nullptr;      // MapRead | CopyDst
 		TArray<FString> Names;          // per pass, in slot order
@@ -33,14 +45,16 @@ namespace
 	{
 		FTimestampSet Sets[NumSets];
 		int32 Current = -1;   // the set this submission records into
+		WGPUQuerySet QuerySet = nullptr;   // MaxTimedPasses * 2 slots, shared by every submission
+		std::atomic<uint8> QuerySetCheck { uint8(EQuerySetCheck::None) };
 		WGPUPassTimestampWrites Writes = WGPU_PASS_TIMESTAMP_WRITES_INIT;
 		// Accumulated since the last line
 		TMap<FString, double> PassMs;
 		TMap<uint32, double> FrameMs;   // per render frame read back
-		TSet<uint32> UntimedFrames;     // frames with a submission that found no free set: left out of gpu_ms
+		TSet<uint32> UntimedFrames;     // frames with a submission that found no free set or an unchecked query set: left out of gpu_ms
 		double TotalMs = 0.0;
 		uint64 Timed = 0, Untimed = 0;
-		bool bNoFreeSet = false;   // this submission had a pass and found every set busy
+		bool bNoFreeSet = false;   // this submission had a pass and found every set busy, or the query set not checked yet
 		uint32 LastReportFrame = 0;
 		bool bStarted = false;
 		// The frame being summed; it is published once a later frame's readback arrives
@@ -61,6 +75,90 @@ namespace
 	{
 		static FTimestamps Timestamps;
 		return Timestamps;
+	}
+
+
+	/** What a check's callback needs: where the set's handle and state live (static storage), and the set it checked */
+	struct FQuerySetCheck
+	{
+		WGPUQuerySet* Handle = nullptr;
+		std::atomic<uint8>* State = nullptr;
+		WGPUQuerySet Checked = nullptr;
+		uint32 Count = 0;
+		const TCHAR* What = nullptr;
+		void (*OnUnusable)() = nullptr;
+	};
+
+	/**
+	 * Executor: makes the timestamp query set *Handle of Count slots and checks it with one write in a command buffer that is
+	 * never submitted, inside a validation error scope. *State goes from Pending to Usable or Unusable when the scope reports
+	 * (about a frame); no pass writes into the set before Usable (EQuerySetCheck). A result applies only to the set it
+	 * checked: a set released or made again meanwhile keeps its own state. One log line either way
+	 */
+	void CreateCheckedTimestampQuerySet(WGPUQuerySet& Handle, std::atomic<uint8>& State, uint32 Count, const TCHAR* What, void (*OnUnusable)())
+	{
+		State.store(uint8(EQuerySetCheck::Pending));
+		wgpuDevicePushErrorScope(GWebGPU.Device, WGPUErrorFilter_Validation);
+		WGPUQuerySetDescriptor Desc = WGPU_QUERY_SET_DESCRIPTOR_INIT;
+		Desc.type = WGPUQueryType_Timestamp;
+		Desc.count = Count;
+		Handle = wgpuDeviceCreateQuerySet(GWebGPU.Device, &Desc);
+		if (Handle)
+		{
+			WGPUPassTimestampWrites Writes = WGPU_PASS_TIMESTAMP_WRITES_INIT;
+			Writes.querySet = Handle;
+			Writes.beginningOfPassWriteIndex = 0;
+			Writes.endOfPassWriteIndex = 1;
+			WGPUComputePassDescriptor PassDesc = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;
+			PassDesc.timestampWrites = &Writes;
+			WGPUCommandEncoder Encoder = wgpuDeviceCreateCommandEncoder(GWebGPU.Device, nullptr);
+			WGPUComputePassEncoder Pass = wgpuCommandEncoderBeginComputePass(Encoder, &PassDesc);
+			wgpuComputePassEncoderEnd(Pass);
+			wgpuComputePassEncoderRelease(Pass);
+			WGPUCommandBuffer Commands = wgpuCommandEncoderFinish(Encoder, nullptr);   // validation reports here at the latest
+			if (Commands)
+			{
+				wgpuCommandBufferRelease(Commands);
+			}
+			wgpuCommandEncoderRelease(Encoder);
+		}
+		GWebGPUExecutor.BeginAsync();   // native Dawn: the executor polls ProcessEvents while the pop is outstanding
+		WGPUPopErrorScopeCallbackInfo Info = WGPU_POP_ERROR_SCOPE_CALLBACK_INFO_INIT;
+#if PLATFORM_WASM
+		Info.mode = WGPUCallbackMode_AllowSpontaneous;
+#else
+		Info.mode = WGPUCallbackMode_AllowProcessEvents;
+#endif
+		Info.userdata1 = new FQuerySetCheck{ &Handle, &State, Handle, Count, What, OnUnusable };
+		Info.callback = [](WGPUPopErrorScopeStatus Status, WGPUErrorType Type, WGPUStringView Message, void* UserData1, void*)
+		{
+			GWebGPUExecutor.EndAsync();
+			const FQuerySetCheck Check = *static_cast<FQuerySetCheck*>(UserData1);
+			delete static_cast<FQuerySetCheck*>(UserData1);
+			if (*Check.Handle != Check.Checked || !Check.Checked)
+			{
+				if (!Check.Checked)
+				{
+					Check.State->store(uint8(EQuerySetCheck::Unusable));
+					UE_LOGF(LogWebGPU, Warning, "WebGPU timestamps: disabled for %ls (no query set could be made)", Check.What);
+					if (Check.OnUnusable) { Check.OnUnusable(); }
+				}
+				return;   // released or made again meanwhile (RHI shutdown): that set has its own check
+			}
+			const bool bUsable = Status == WGPUPopErrorScopeStatus_Success && Type == WGPUErrorType_NoError;
+			Check.State->store(uint8(bUsable ? EQuerySetCheck::Usable : EQuerySetCheck::Unusable));
+			if (bUsable)
+			{
+				UE_LOGF(LogWebGPU, Display, "WebGPU timestamps: verified the query set for %ls (%u slots)", Check.What, Check.Count);
+			}
+			else
+			{
+				UE_LOGF(LogWebGPU, Warning, "WebGPU timestamps: disabled for %ls (query set invalid: %ls); no pass writes into it",
+					Check.What, Status == WGPUPopErrorScopeStatus_Success ? *WebGPUToString(Message).Replace(TEXT("\n"), TEXT(" ")) : TEXT("no error scope result"));
+				if (Check.OnUnusable) { Check.OnUnusable(); }
+			}
+		};
+		wgpuDevicePopErrorScope(GWebGPU.Device, Info);
 	}
 
 	int32 TimestampInterval()
@@ -479,6 +577,9 @@ void UE::WebGPU::ReleaseTimestampQueries()
 	}
 	E.Current = -1;
 	GEngineTimestampMapsPending.store(0);
+	FTimestamps& T = TimestampState();
+	if (T.QuerySet) { wgpuQuerySetRelease(T.QuerySet); T.QuerySet = nullptr; }
+	T.QuerySetCheck.store(uint8(EQuerySetCheck::None));
 }
 
 bool UE::WebGPU::GPUFrameTimeRequested()
@@ -535,7 +636,7 @@ bool UE::WebGPU::TimestampsEnabled()
 		UE_LOGF(LogWebGPU, Display, "WebGPU timestamps: %ls", bHas ? TEXT("available") : TEXT("unavailable (the device has no timestamp-query feature)"));
 		return bHas;
 	}();
-	return bFeature && TimestampsRequested();
+	return bFeature && TimestampsRequested() && TimestampState().QuerySetCheck.load() != uint8(EQuerySetCheck::Unusable);
 }
 
 const WGPUPassTimestampWrites* UE::WebGPU::NextPassTimestamps(const TCHAR* Name)
@@ -545,6 +646,25 @@ const WGPUPassTimestampWrites* UE::WebGPU::NextPassTimestamps(const TCHAR* Name)
 		return nullptr;
 	}
 	FTimestamps& T = TimestampState();
+	if (!T.QuerySet && T.QuerySetCheck.load() == uint8(EQuerySetCheck::None))
+	{
+		// Pass timing is dynamic resolution's only GPU time on this RHI: if its query set cannot be used, dynamic resolution
+		// stops (the engine reads GRHISupportsDynamicResolution every frame) and the view keeps its static screen percentage,
+		// instead of reading a stale or empty GPU time
+		CreateCheckedTimestampQuerySet(T.QuerySet, T.QuerySetCheck, MaxTimedPasses * 2, TEXT("pass timing"), []()
+		{
+			GLastGPUFrameMs.store(-1.0, std::memory_order_relaxed);
+			// the game thread reads the flag (the check's callback may run on another thread on native Dawn)
+			AsyncTask(ENamedThreads::GameThread, []() { GRHISupportsDynamicResolution = false; });
+		});
+	}
+	if (T.Current < 0 && (T.bNoFreeSet || T.QuerySetCheck.load() != uint8(EQuerySetCheck::Usable)))
+	{
+		// the query set's check is not back (about a frame), or an earlier pass of this submission went untimed: the whole
+		// submission stays untimed, so a frame is either timed in full or left out of the GPU frame time
+		T.bNoFreeSet = true;
+		return nullptr;
+	}
 	if (T.Current < 0)
 	{
 		for (int32 Index = 0; Index < NumSets; ++Index)
@@ -554,12 +674,8 @@ const WGPUPassTimestampWrites* UE::WebGPU::NextPassTimestamps(const TCHAR* Name)
 			{
 				continue;
 			}
-			if (!Set.QuerySet)
+			if (!Set.Resolve)
 			{
-				WGPUQuerySetDescriptor Desc = WGPU_QUERY_SET_DESCRIPTOR_INIT;
-				Desc.type = WGPUQueryType_Timestamp;
-				Desc.count = MaxTimedPasses * 2;
-				Set.QuerySet = wgpuDeviceCreateQuerySet(GWebGPU.Device, &Desc);
 				WGPUBufferDescriptor BufferDesc = WGPU_BUFFER_DESCRIPTOR_INIT;
 				BufferDesc.size = MaxTimedPasses * 2 * sizeof(uint64);
 				BufferDesc.usage = WGPUBufferUsage_QueryResolve | WGPUBufferUsage_CopySrc;
@@ -587,7 +703,7 @@ const WGPUPassTimestampWrites* UE::WebGPU::NextPassTimestamps(const TCHAR* Name)
 	const uint32 Slot = uint32(Set.Names.Num());
 	Set.Names.Add(TimestampInterval() <= 0 ? FString() : Name && *Name ? FString(Name) : FString(TEXT("unnamed")));   // Unnamed for -WebGPUGPUTime alone
 	T.Writes = WGPU_PASS_TIMESTAMP_WRITES_INIT;
-	T.Writes.querySet = Set.QuerySet;
+	T.Writes.querySet = T.QuerySet;
 	T.Writes.beginningOfPassWriteIndex = Slot * 2;
 	T.Writes.endOfPassWriteIndex = Slot * 2 + 1;
 	return &T.Writes;
@@ -605,7 +721,7 @@ void UE::WebGPU::ResolveTimestamps(WGPUCommandEncoder Encoder)
 	const uint32 Queries = uint32(Set.Names.Num()) * 2;
 	if (Queries)
 	{
-		wgpuCommandEncoderResolveQuerySet(Encoder, Set.QuerySet, 0, Queries, Set.Resolve, 0);
+		wgpuCommandEncoderResolveQuerySet(Encoder, T.QuerySet, 0, Queries, Set.Resolve, 0);
 		wgpuCommandEncoderCopyBufferToBuffer(Encoder, Set.Resolve, 0, Set.Read, 0, uint64(Queries) * sizeof(uint64));
 	}
 }

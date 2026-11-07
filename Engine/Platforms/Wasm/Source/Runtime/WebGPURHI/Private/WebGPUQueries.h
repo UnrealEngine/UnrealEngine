@@ -9,9 +9,11 @@ namespace UE::WebGPU
 {
 	/**
 	 * GPU time per pass from WebGPU's pass timestamp writes (the timestamp-query feature;
-	 * Chrome quantizes the values to 100 us unless its developer features are on). Each submission's passes get a slot pair in
-	 * a query set from a small pool; the resolved values are read back with an async map, and a WEBGPU_GPU line every N render
-	 * frames gives GPU ms per frame and the passes that cost most. A submission finding no free set goes untimed.
+	 * Chrome quantizes the values to 100 us unless its developer features are on). Each submission's passes get slot pairs in
+	 * one query set shared by every submission (written from slot 0, checked once before any pass writes it) and are resolved
+	 * into a readback buffer from a small pool; the values are read back with an async map, and a WEBGPU_GPU line every N render
+	 * frames gives GPU ms per frame and the passes that cost most. A submission finding no free readback buffer, or the query
+	 * set not checked yet, goes untimed; a query set the browser cannot back turns pass timing off (and dynamic resolution).
 	 */
 	bool TimestampsEnabled();
 
