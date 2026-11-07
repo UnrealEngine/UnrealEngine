@@ -11,6 +11,7 @@
 #include "Modules/ModuleManager.h"
 #include "RenderResource.h"
 #include "RHIShaderPlatform.h"
+#include "RHIStrings.h"
 #include "GPUProfiler.h"
 #include "RHICoreStats.h"
 #include "WebGPUQueries.h"
@@ -770,16 +771,35 @@ namespace
 
 	bool GDeviceHasTimestampQuery = false;   // the device was created with the timestamp-query feature
 
-	uint32 VendorIdFromString(const FString& Vendor)
+	// The vendor the browser names (GPUAdapterInfo.vendor, which has no numeric id), matched by whole word: "ati" and "arm"
+	// are also inside other names ("Intel Corporation"). Unknown when the name is empty or not a vendor the engine knows:
+	// the engine's vendor checks (IsRHIDeviceNVIDIA and the others) assert on 0, the id of an adapter never queried
+	EGpuVendorId VendorIdFromString(const FString& Vendor)
 	{
-		const FString Lower = Vendor.ToLower();
-		if (Lower.Contains(TEXT("nvidia"))) { return 0x10DE; }
-		if (Lower.Contains(TEXT("amd")) || Lower.Contains(TEXT("ati"))) { return 0x1002; }
-		if (Lower.Contains(TEXT("intel"))) { return 0x8086; }
-		if (Lower.Contains(TEXT("apple"))) { return 0x106B; }
-		if (Lower.Contains(TEXT("qualcomm"))) { return 0x5143; }
-		if (Lower.Contains(TEXT("arm"))) { return 0x13B5; }
-		return 0;
+		FString Words = Vendor.ToLower();
+		for (TCHAR& Char : Words)
+		{
+			if (!FChar::IsAlnum(Char))
+			{
+				Char = TEXT(' ');
+			}
+		}
+		TArray<FString> Names;
+		Words.ParseIntoArrayWS(Names);
+		for (const FString& Name : Names)
+		{
+			if (Name == TEXT("nvidia")) { return EGpuVendorId::Nvidia; }
+			if (Name == TEXT("amd") || Name == TEXT("ati")) { return EGpuVendorId::Amd; }
+			if (Name == TEXT("intel")) { return EGpuVendorId::Intel; }
+			if (Name == TEXT("apple")) { return EGpuVendorId::Apple; }
+			if (Name == TEXT("qualcomm")) { return EGpuVendorId::Qualcomm; }
+			if (Name == TEXT("arm")) { return EGpuVendorId::Arm; }
+			if (Name == TEXT("img") || Name == TEXT("imagination")) { return EGpuVendorId::ImgTec; }
+			if (Name == TEXT("broadcom")) { return EGpuVendorId::Broadcom; }
+			if (Name == TEXT("microsoft")) { return EGpuVendorId::Microsoft; }
+			if (Name == TEXT("mesa")) { return EGpuVendorId::Mesa; }
+		}
+		return EGpuVendorId::Unknown;
 	}
 
 	// navigator.deviceMemory in GB (rounded down to a power of two by the browser); 0 where the browser does not report it
@@ -1053,7 +1073,17 @@ void FWebGPUDynamicRHI::Init()
 			const FString Description = WebGPUToString(Info.description);
 			const FString VendorArchitecture = FString::Printf(TEXT("%s %s"), *Vendor, *Architecture).TrimStartAndEnd();
 			GWebGPU.AdapterName = !Device.IsEmpty() ? Device : (!Description.IsEmpty() ? Description : (!VendorArchitecture.IsEmpty() ? VendorArchitecture : FString(TEXT("Unknown"))));
-			GWebGPU.VendorId = Info.vendorID != 0 ? Info.vendorID : VendorIdFromString(Vendor);
+			GWebGPU.VendorId = Info.vendorID != 0 ? Info.vendorID : uint32(VendorIdFromString(Vendor));
+			if (GWebGPU.VendorId == uint32(EGpuVendorId::Unknown))
+			{
+				static bool bLoggedUnknownVendor = false;
+				if (!bLoggedUnknownVendor)
+				{
+					bLoggedUnknownVendor = true;
+					UE_LOGF(LogWebGPU, Display, "WebGPU: the browser names no vendor the engine knows for adapter \"%ls\" (vendor \"%ls\"): vendor Unknown (0x%08x)",
+						*GWebGPU.AdapterName, *Vendor, GWebGPU.VendorId);
+				}
+			}
 			GWebGPU.Backend = Info.backendType;
 #if PLATFORM_WASM
 			// In the browser every adapter reports the WebGPU backend, so the implementation comes
@@ -1645,8 +1675,8 @@ void FWebGPUDynamicRHI::Init()
 #endif
 	}
 	ShaderPlatform = GMaxRHIShaderPlatform;
-	UE_LOGF(LogWebGPU, Display, "WebGPU RHI on %ls (vendor 0x%04x, backend %d); shader platform %ls (%ls), mobile %d; float32-filterable %d, unorm16 %d",
-		*GWebGPU.AdapterName, GWebGPU.VendorId, int32(GWebGPU.Backend), *LexToString(ShaderPlatform),
+	UE_LOGF(LogWebGPU, Display, "WebGPU RHI on %ls (vendor %ls 0x%04x, backend %d); shader platform %ls (%ls), mobile %d; float32-filterable %d, unorm16 %d",
+		*GWebGPU.AdapterName, RHIVendorIdToString(RHIConvertToGpuVendorId(GWebGPU.VendorId)), GWebGPU.VendorId, int32(GWebGPU.Backend), *LexToString(ShaderPlatform),
 		*LegacyShaderPlatformToShaderFormat(ShaderPlatform).ToString(), IsMobilePlatform(ShaderPlatform) ? 1 : 0,
 		GWebGPU.bFloat32Filterable ? 1 : 0, GWebGPU.bUnorm16Formats ? 1 : 0);
 	// The limits the device was granted (SM5's TSR and deferred passes need more than the defaults; Chrome's top tier caps them)
