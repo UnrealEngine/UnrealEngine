@@ -210,18 +210,18 @@ public:
 	 *
 	 * @return	relative processing cost or 0 if unknown
 	 */
-	virtual float GetProcessingCost() const
+	virtual float GetProcessingCost() const override
 	{
 		return SizeX * SizeY;
 	}
 
 	virtual FLinearColor GetSurfaceCacheLighting(const FMinimalStaticLightingVertex& Vertex) const override;
 
-	virtual int32 GetSurfaceCacheIndex(const struct FMinimalStaticLightingVertex& Vertex) const;
+	virtual int32 GetSurfaceCacheIndex(const struct FMinimalStaticLightingVertex& Vertex) const override;
 
-	virtual void Import( class FLightmassImporter& Importer );
+	virtual void Import( class FLightmassImporter& Importer ) override;
 
-	virtual void Initialize(FStaticLightingSystem& System);
+	virtual void Initialize(FStaticLightingSystem& System) override;
 
 	/** The padded size of the mapping */
 	int32 CachedSizeX;

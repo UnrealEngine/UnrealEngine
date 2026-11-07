@@ -18,7 +18,7 @@ namespace Lightmass
 	{
 	public:
 		virtual ~FBaseMaterial() { }
-		virtual void	Import( class FLightmassImporter& Importer );
+		virtual void Import( class FLightmassImporter& Importer );
 	};
 
 
@@ -28,7 +28,7 @@ namespace Lightmass
 	class FMaterial : public FBaseMaterial, public FMaterialData
 	{
 	public:
-		virtual void	Import( class FLightmassImporter& Importer );
+		virtual void Import( class FLightmassImporter& Importer ) override;
 
 		/** Sample the various properties of this material at the given UV */
 		inline void SampleEmissive(const FVector2f& UV, FLinearColor& Emissive, float& OutEmissiveBoost) const

@@ -108,13 +108,13 @@ class FTestRunnable : public FRunnable
 {
 	bool bStop;
 public:
-	virtual bool Init(void) 
+	virtual bool Init(void) override
 	{
 		bStop = false;
 		return true;
 	}
 
-	virtual uint32 Run(void)
+	virtual uint32 Run(void) override
 	{
 		for (int32 i = 0; i < 10 && !bStop; i++)
 		{
@@ -126,12 +126,12 @@ public:
 		return 0;
 	}
 
-	virtual void Stop(void)
+	virtual void Stop(void) override
 	{
 		bStop = true;
 	}
 
-	virtual void Exit(void)
+	virtual void Exit(void) override
 	{
 	}
 

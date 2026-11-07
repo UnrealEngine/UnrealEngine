@@ -32,7 +32,7 @@ namespace Lightmass
 		 *	Ie, for a StaticMeshStaticLightingMesh, it would return the Guid of the source static mesh.
 		 *	The GetObjectType function should also be used to determine the TypeId of the source object.
 		 */
-		virtual FGuid GetObjectGuid() const
+		virtual FGuid GetObjectGuid() const override
 		{
 			if (StaticMesh)
 			{
@@ -44,20 +44,20 @@ namespace Lightmass
 		/**
 		 *	Returns the SourceObject type id.
 		 */
-		virtual ESourceObjectType GetObjectType() const
+		virtual ESourceObjectType GetObjectType() const override
 		{
 			return SOURCEOBJECTTYPE_StaticMesh;
 		}
 
-		virtual void GetTriangle(int32 TriangleIndex,FStaticLightingVertex& OutV0,FStaticLightingVertex& OutV1,FStaticLightingVertex& OutV2,int32& ElementIndex) const;
+		virtual void GetTriangle(int32 TriangleIndex,FStaticLightingVertex& OutV0,FStaticLightingVertex& OutV1,FStaticLightingVertex& OutV2,int32& ElementIndex) const override;
 		virtual void GetNonTransformedTriangle(int32 TriangleIndex,FStaticLightingVertex& OutV0,FStaticLightingVertex& OutV1,FStaticLightingVertex& OutV2,int32& ElementIndex) const;
-		virtual void GetTriangleIndices(int32 TriangleIndex,int32& OutI0,int32& OutI1,int32& OutI2) const;
+		virtual void GetTriangleIndices(int32 TriangleIndex,int32& OutI0,int32& OutI1,int32& OutI2) const override;
 		virtual void GetNonTransformedTriangleIndices(int32 TriangleIndex,int32& OutI0,int32& OutI1,int32& OutI2) const;
 
-		virtual bool IsElementCastingShadow(int32 ElementIndex) const;
+		virtual bool IsElementCastingShadow(int32 ElementIndex) const override;
 
-		virtual uint32 GetLODIndices() const { return EncodedLODIndices; }
-		virtual uint32 GetHLODRange() const { return EncodedHLODRange; }
+		virtual uint32 GetLODIndices() const override { return EncodedLODIndices; }
+		virtual uint32 GetHLODRange() const override { return EncodedHLODRange; }
 
 		/**
 		 * @return the portion of the LOD index variable that is actually the mesh LOD level
@@ -70,7 +70,7 @@ namespace Lightmass
 		virtual uint32 GetMeshHLODRangeStart() const { return EncodedHLODRange & 0xFFFF; }
 		virtual uint32 GetMeshHLODRangeEnd() const { return (EncodedHLODRange & 0xFFFF0000) >> 16; }
 
-		virtual void Import( class FLightmassImporter& Importer );
+		virtual void Import( class FLightmassImporter& Importer ) override;
 
 		/** The inverse transpose of the primitive's local to world transform. */
 		FMatrix44f LocalToWorldInverseTranspose;
@@ -81,7 +81,7 @@ namespace Lightmass
 	{
 	public:
 	
-		virtual void Import( class FLightmassImporter& Importer );
+		virtual void Import( class FLightmassImporter& Importer ) override;
 
 	private:
 

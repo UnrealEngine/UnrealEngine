@@ -1493,10 +1493,10 @@ public:
 	{}
 
 	// FRunnable interface.
-	virtual bool Init(void) { return true; }
-	virtual void Exit(void) {}
-	virtual void Stop(void) {}
-	virtual uint32 Run(void);
+	virtual bool Init(void) override { return true; }
+	virtual void Exit(void) override {}
+	virtual void Stop(void) override {}
+	virtual uint32 Run(void) override;
 
 protected:
 	const FDirectPhotonEmittingInput& Input;
@@ -1587,10 +1587,10 @@ public:
 	{}
 
 	// FRunnable interface.
-	virtual bool Init(void) { return true; }
-	virtual void Exit(void) {}
-	virtual void Stop(void) {}
-	virtual uint32 Run(void);
+	virtual bool Init(void) override { return true; }
+	virtual void Exit(void) override {}
+	virtual void Stop(void) override {}
+	virtual uint32 Run(void) override;
 
 protected:
 	const FIndirectPhotonEmittingInput& Input;
@@ -1624,10 +1624,10 @@ public:
 	{}
 
 	// FRunnable interface.
-	virtual bool Init(void) { return true; }
-	virtual void Exit(void) {}
-	virtual void Stop(void) {}
-	virtual uint32 Run(void);
+	virtual bool Init(void) override { return true; }
+	virtual void Exit(void) override {}
+	virtual void Stop(void) override {}
+	virtual uint32 Run(void) override;
 
 private:
 	/** Irradiance photons to operate on */
@@ -1665,10 +1665,10 @@ public:
 	{}
 
 	// FRunnable interface.
-	virtual bool Init(void) { return true; }
-	virtual void Exit(void) {}
-	virtual void Stop(void) {}
-	virtual uint32 Run(void);
+	virtual bool Init(void) override { return true; }
+	virtual void Exit(void) override {}
+	virtual void Stop(void) override {}
+	virtual uint32 Run(void) override;
 
 private:
 	/** Irradiance photons to operate on */
@@ -1703,10 +1703,10 @@ public:
 	{}
 
 	// FRunnable interface.
-	virtual bool Init(void) { return true; }
-	virtual void Exit(void) {}
-	virtual void Stop(void) {}
-	virtual uint32 Run(void);
+	virtual bool Init(void) override { return true; }
+	virtual void Exit(void) override {}
+	virtual void Stop(void) override {}
+	virtual uint32 Run(void) override;
 
 	bool IsComplete()
 	{

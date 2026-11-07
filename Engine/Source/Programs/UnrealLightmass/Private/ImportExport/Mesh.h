@@ -34,7 +34,7 @@ public:
 class FStaticMesh : public FBaseMesh, public FStaticMeshData
 {
 public:
-	virtual void			Import( class FLightmassImporter& Importer );
+	virtual void			Import( class FLightmassImporter& Importer ) override;
 
 	/**
 	 * @return the given LOD by index

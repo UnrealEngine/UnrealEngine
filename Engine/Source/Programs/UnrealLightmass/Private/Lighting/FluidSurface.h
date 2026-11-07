@@ -14,17 +14,17 @@ namespace Lightmass
 	{
 	public:
 		// FStaticLightingMesh interface.
-		virtual void GetTriangle(int32 TriangleIndex,FStaticLightingVertex& OutV0,FStaticLightingVertex& OutV1,FStaticLightingVertex& OutV2,int32& ElementIndex) const;
-		virtual void GetTriangleIndices(int32 TriangleIndex,int32& OutI0,int32& OutI1,int32& OutI2) const;
+		virtual void GetTriangle(int32 TriangleIndex,FStaticLightingVertex& OutV0,FStaticLightingVertex& OutV1,FStaticLightingVertex& OutV2,int32& ElementIndex) const override;
+		virtual void GetTriangleIndices(int32 TriangleIndex,int32& OutI0,int32& OutI1,int32& OutI2) const override;
 
-		virtual void Import( class FLightmassImporter& Importer );
+		virtual void Import( class FLightmassImporter& Importer ) override;
 	};
 
 	/** Represents a fluid surface primitive with texture mapped static lighting. */
 	class FFluidSurfaceStaticLightingTextureMapping : public FStaticLightingTextureMapping
 	{
 	public:
-		virtual void Import( class FLightmassImporter& Importer );
+		virtual void Import( class FLightmassImporter& Importer ) override;
 	};
 
 } //namespace Lightmass

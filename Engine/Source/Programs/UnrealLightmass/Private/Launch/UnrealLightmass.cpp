@@ -368,7 +368,7 @@ public:
 	{
 	}
 
-	virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory)
+	virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory) override
 	{
 		if (!bIsDirectory)
 		{

@@ -228,14 +228,14 @@ public:
 
 	float IndirectDiskRadius;
 
-	virtual void			Import( class FLightmassImporter& Importer );
+	virtual void			Import( class FLightmassImporter& Importer ) override;
 
-	virtual class FDirectionalLight* GetDirectionalLight() 
+	virtual class FDirectionalLight* GetDirectionalLight() override 
 	{
 		return this;
 	}
 
-	virtual const class FDirectionalLight* GetDirectionalLight() const
+	virtual const class FDirectionalLight* GetDirectionalLight() const override
 	{
 		return this;
 	}
@@ -250,13 +250,13 @@ public:
 		float InOutsideImportanceVolumeDensity);
 
 	/** Returns the number of direct photons to gather required by this light. */
-	virtual int32 GetNumDirectPhotons(float DirectPhotonDensity) const;
+	virtual int32 GetNumDirectPhotons(float DirectPhotonDensity) const override;
 
 	/** Generates a direction sample from the light's domain */
-	virtual void SampleDirection(FLMRandomStream& RandomStream, FLightRay& SampleRay, FVector4f& LightSourceNormal, FVector2f& LightSurfacePosition, float& RayPDF, FLinearColor& Power) const;
+	virtual void SampleDirection(FLMRandomStream& RandomStream, FLightRay& SampleRay, FVector4f& LightSourceNormal, FVector2f& LightSurfacePosition, float& RayPDF, FLinearColor& Power) const override;
 
 	/** Gives the light an opportunity to precalculate information about the indirect path rays that will be used to generate new directions. */
-	virtual void CachePathRays(const TArray<FIndirectPathRay>& IndirectPathRays);
+	virtual void CachePathRays(const TArray<FIndirectPathRay>& IndirectPathRays) override;
 
 	/** Generates a direction sample from the light based on the given rays */
 	virtual void SampleDirection(
@@ -264,22 +264,22 @@ public:
 		FLMRandomStream& RandomStream, 
 		FLightRay& SampleRay, 
 		float& RayPDF,
-		FLinearColor& Power) const;
+		FLinearColor& Power) const override;
 
 	/** Returns the light's radiant power. */
-	virtual float Power() const;
+	virtual float Power() const override;
 
 	/** Validates a surface sample given the position that sample is affecting. */
-	virtual void ValidateSurfaceSample(const FVector4f& Point, FLightSurfaceSample& Sample) const;
+	virtual void ValidateSurfaceSample(const FVector4f& Point, FLightSurfaceSample& Sample) const override;
 
 	/** Gets a single position which represents the center of the area light source from the ReceivingPosition's point of view. */
-	virtual FVector4f LightCenterPosition(const FVector4f& ReceivingPosition, const FVector4f& ReceivingNormal) const;
+	virtual FVector4f LightCenterPosition(const FVector4f& ReceivingPosition, const FVector4f& ReceivingNormal) const override;
 
 	/** Returns true if all parts of the light are behind the surface being tested. */
-	virtual bool BehindSurface(const FVector4f& TrianglePoint, const FVector4f& TriangleNormal) const;
+	virtual bool BehindSurface(const FVector4f& TrianglePoint, const FVector4f& TriangleNormal) const override;
 
 	/** Gets a single direction to use for direct lighting that is representative of the whole area light. */
-	virtual FVector4f GetDirectLightingDirection(const FVector4f& Point, const FVector4f& PointNormal) const;
+	virtual FVector4f GetDirectLightingDirection(const FVector4f& Point, const FVector4f& PointNormal) const override;
 
 protected:
 
@@ -322,7 +322,7 @@ protected:
 	FVector4f YAxis;
 
 	/** Generates a sample on the light's surface. */
-	virtual void SampleLightSurface(FLMRandomStream& RandomStream, FLightSurfaceSample& Sample) const;
+	virtual void SampleLightSurface(FLMRandomStream& RandomStream, FLightSurfaceSample& Sample) const override;
 };
 
 
@@ -332,14 +332,14 @@ protected:
 class FPointLight : public FLight, public FPointLightData
 {
 public:
-	virtual void			Import( class FLightmassImporter& Importer );
+	virtual void			Import( class FLightmassImporter& Importer ) override;
 
-	virtual class FPointLight* GetPointLight() 
+	virtual class FPointLight* GetPointLight() override
 	{
 		return this;
 	}
 
-	virtual const class FPointLight* GetPointLight() const
+	virtual const class FPointLight* GetPointLight() const override
 	{
 		return this;
 	}
@@ -347,16 +347,16 @@ public:
 	void Initialize(float InIndirectPhotonEmitConeAngle);
 
 	/** Returns the number of direct photons to gather required by this light. */
-	virtual int32 GetNumDirectPhotons(float DirectPhotonDensity) const;
+	virtual int32 GetNumDirectPhotons(float DirectPhotonDensity) const override;
 
 	/**
 	 * Tests whether the light affects the given bounding volume.
 	 * @param Bounds - The bounding volume to test.
 	 * @return True if the light affects the bounding volume
 	 */
-	virtual bool AffectsBounds(const FBoxSphereBounds3f& Bounds) const;
+	virtual bool AffectsBounds(const FBoxSphereBounds3f& Bounds) const override;
 
-	virtual FSphere3f GetBoundingSphere() const
+	virtual FSphere3f GetBoundingSphere() const override
 	{
 		return FSphere3f(Position, Radius);
 	}
@@ -364,13 +364,13 @@ public:
 	/**
 	 * Computes the intensity of the direct lighting from this light on a specific point.
 	 */
-	virtual FLinearColor GetDirectIntensity(const FVector4f& Point, bool bCalculateForIndirectLighting) const;
+	virtual FLinearColor GetDirectIntensity(const FVector4f& Point, bool bCalculateForIndirectLighting) const override;
 
 	/** Returns an intensity scale based on the receiving point. */
-	virtual float CustomAttenuation(const FVector4f& Point, FLMRandomStream& RandomStream, bool bMaintainEvenDensity) const;
+	virtual float CustomAttenuation(const FVector4f& Point, FLMRandomStream& RandomStream, bool bMaintainEvenDensity) const override;
 
 	/** Generates a direction sample from the light's domain */
-	virtual void SampleDirection(FLMRandomStream& RandomStream, FLightRay& SampleRay, FVector4f& LightSourceNormal, FVector2f& LightSurfacePosition, float& RayPDF, FLinearColor& Power) const;
+	virtual void SampleDirection(FLMRandomStream& RandomStream, FLightRay& SampleRay, FVector4f& LightSourceNormal, FVector2f& LightSurfacePosition, float& RayPDF, FLinearColor& Power) const override;
 
 	/** Generates a direction sample from the light based on the given rays */
 	virtual void SampleDirection(
@@ -378,21 +378,21 @@ public:
 		FLMRandomStream& RandomStream, 
 		FLightRay& SampleRay, 
 		float& RayPDF,
-		FLinearColor& Power) const;
+		FLinearColor& Power) const override;
 
 	/** Validates a surface sample given the position that sample is affecting. */
-	virtual void ValidateSurfaceSample(const FVector4f& Point, FLightSurfaceSample& Sample) const;
+	virtual void ValidateSurfaceSample(const FVector4f& Point, FLightSurfaceSample& Sample) const override;
 
 	/** Returns the light's radiant power. */
-	virtual float Power() const;
+	virtual float Power() const override;
 
-	virtual FVector4f LightCenterPosition(const FVector4f& ReceivingPosition, const FVector4f& ReceivingNormal) const;
+	virtual FVector4f LightCenterPosition(const FVector4f& ReceivingPosition, const FVector4f& ReceivingNormal) const override;
 
 	/** Returns true if all parts of the light are behind the surface being tested. */
-	virtual bool BehindSurface(const FVector4f& TrianglePoint, const FVector4f& TriangleNormal) const;
+	virtual bool BehindSurface(const FVector4f& TrianglePoint, const FVector4f& TriangleNormal) const override;
 
 	/** Gets a single direction to use for direct lighting that is representative of the whole area light. */
-	virtual FVector4f GetDirectLightingDirection(const FVector4f& Point, const FVector4f& PointNormal) const;
+	virtual FVector4f GetDirectLightingDirection(const FVector4f& Point, const FVector4f& PointNormal) const override;
 
 	virtual FVector3f GetLightTangent() const override;
 
@@ -401,7 +401,7 @@ protected:
 	float CosIndirectPhotonEmitConeAngle;
 
 	/** Generates a sample on the light's surface. */
-	virtual void SampleLightSurface(FLMRandomStream& RandomStream, FLightSurfaceSample& Sample) const;
+	virtual void SampleLightSurface(FLMRandomStream& RandomStream, FLightSurfaceSample& Sample) const override;
 };
 
 
@@ -412,17 +412,17 @@ class FSpotLight : public FPointLight, public FSpotLightData
 {
 public:
 
-	virtual class FSpotLight* GetSpotLight() 
+	virtual class FSpotLight* GetSpotLight() override
 	{
 		return this;
 	}
 
-	virtual const class FSpotLight* GetSpotLight() const
+	virtual const class FSpotLight* GetSpotLight() const override
 	{
 		return this;
 	}
 
-	virtual void Import( class FLightmassImporter& Importer );
+	virtual void Import( class FLightmassImporter& Importer ) override;
 
 	void Initialize(float InIndirectPhotonEmitConeAngle);
 
@@ -431,20 +431,20 @@ public:
 	 * @param Bounds - The bounding volume to test.
 	 * @return True if the light affects the bounding volume
 	 */
-	virtual bool AffectsBounds(const FBoxSphereBounds3f& Bounds) const;
+	virtual bool AffectsBounds(const FBoxSphereBounds3f& Bounds) const override;
 
-	virtual FSphere3f GetBoundingSphere() const;
+	virtual FSphere3f GetBoundingSphere() const override;
 
 	/**
 	 * Computes the intensity of the direct lighting from this light on a specific point.
 	 */
-	virtual FLinearColor GetDirectIntensity(const FVector4f& Point, bool bCalculateForIndirectLighting) const;
+	virtual FLinearColor GetDirectIntensity(const FVector4f& Point, bool bCalculateForIndirectLighting) const override;
 
 	/** Returns the number of direct photons to gather required by this light. */
-	virtual int32 GetNumDirectPhotons(float DirectPhotonDensity) const;
+	virtual int32 GetNumDirectPhotons(float DirectPhotonDensity) const override;
 
 	/** Generates a direction sample from the light's domain */
-	virtual void SampleDirection(FLMRandomStream& RandomStream, FLightRay& SampleRay, FVector4f& LightSourceNormal, FVector2f& LightSurfacePosition, float& RayPDF, FLinearColor& Power) const;
+	virtual void SampleDirection(FLMRandomStream& RandomStream, FLightRay& SampleRay, FVector4f& LightSourceNormal, FVector2f& LightSurfacePosition, float& RayPDF, FLinearColor& Power) const override;
 
 	/** Generates a direction sample from the light based on the given rays */
 	virtual void SampleDirection(
@@ -452,7 +452,7 @@ public:
 		FLMRandomStream& RandomStream, 
 		FLightRay& SampleRay, 
 		float& RayPDF,
-		FLinearColor& Power) const;
+		FLinearColor& Power) const override;
 
 protected:
 	float SinOuterConeAngle;
@@ -467,7 +467,7 @@ protected:
 class FRectLight : public FPointLight, public FRectLightData
 {
 public:
-	virtual void			Import( class FLightmassImporter& Importer );
+	virtual void			Import( class FLightmassImporter& Importer ) override;
 
 	virtual FLinearColor	GetDirectIntensity(const FVector4f& Point, bool bCalculateForIndirectLighting) const override;
 	virtual int32			GetNumDirectPhotons(float DirectPhotonDensity) const override;
@@ -493,26 +493,26 @@ protected:
 class FSkyLight : public FLight, public FSkyLightData
 {
 public:
-	virtual void			Import( class FLightmassImporter& Importer );
+	virtual void			Import( class FLightmassImporter& Importer ) override;
 
 	/**
 	 * @return 'this' if the light is a skylight, NULL otherwise 
 	 */
-	virtual const class FSkyLight* GetSkyLight() const
+	virtual const class FSkyLight* GetSkyLight() const override
 	{
 		return this;
 	}
-	virtual class FSkyLight* GetSkyLight()
+	virtual class FSkyLight* GetSkyLight() override
 	{
 		return this;
 	}
 
 	/** Returns the number of direct photons to gather required by this light. */
-	virtual int32 GetNumDirectPhotons(float DirectPhotonDensity) const
+	virtual int32 GetNumDirectPhotons(float DirectPhotonDensity) const override
 	{ checkf(0, TEXT("GetNumDirectPhotons is not supported for skylights")); return 0; }
 
 	/** Generates a direction sample from the light's domain */
-	virtual void SampleDirection(FLMRandomStream& RandomStream, class FLightRay& SampleRay, FVector4f& LightSourceNormal, FVector2f& LightSurfacePosition, float& RayPDF, FLinearColor& Power) const
+	virtual void SampleDirection(FLMRandomStream& RandomStream, class FLightRay& SampleRay, FVector4f& LightSourceNormal, FVector2f& LightSurfacePosition, float& RayPDF, FLinearColor& Power) const override
 	{ checkf(0, TEXT("SampleDirection is not supported for skylights")); }
 
 	/** Generates a direction sample from the light based on the given rays */
@@ -521,18 +521,18 @@ public:
 		FLMRandomStream& RandomStream, 
 		FLightRay& SampleRay, 
 		float& RayPDF,
-		FLinearColor& Power) const
+		FLinearColor& Power) const override
 	{ checkf(0, TEXT("SampleDirection is not supported for skylights")); }
 
 	/** Returns the light's radiant power. */
-	virtual float Power() const
+	virtual float Power() const override
 	{ checkf(0, TEXT("Power is not supported for skylights")); return 0; }
 
 	/** Returns true if all parts of the light are behind the surface being tested. */
-	virtual bool BehindSurface(const FVector4f& TrianglePoint, const FVector4f& TriangleNormal) const { return false; }
+	virtual bool BehindSurface(const FVector4f& TrianglePoint, const FVector4f& TriangleNormal) const override { return false; }
 
 	/** Gets a single direction to use for direct lighting that is representative of the whole area light. */
-	virtual FVector4f GetDirectLightingDirection(const FVector4f& Point, const FVector4f& PointNormal) const 
+	virtual FVector4f GetDirectLightingDirection(const FVector4f& Point, const FVector4f& PointNormal) const override
 	{ checkf(0, TEXT("GetDirectLightingDirection is not supported for skylights")); return FVector4f(); }
 
 	FLinearColor GetPathLighting(const FVector4f& IncomingDirection, float PathSolidAngle, bool bCalculateForIndirectLighting) const;
@@ -542,7 +542,7 @@ public:
 protected:
 
 	/** Generates a sample on the light's surface. */
-	virtual void SampleLightSurface(FLMRandomStream& RandomStream, FLightSurfaceSample& Sample) const
+	virtual void SampleLightSurface(FLMRandomStream& RandomStream, FLightSurfaceSample& Sample) const override
 	{ checkf(0, TEXT("SampleLightSurface is not supported for skylights")); }
 
 	float GetMipIndexForSolidAngle(float SolidAngle) const;
@@ -599,7 +599,7 @@ public:
 		FMemory::Memzero((FLightData*)this, sizeof(FLightData));
 	}
 
-	virtual const class FMeshAreaLight* GetMeshAreaLight() const
+	virtual const class FMeshAreaLight* GetMeshAreaLight() const override
 	{
 		return this;
 	}
@@ -607,7 +607,7 @@ public:
 	void Initialize(float InIndirectPhotonEmitConeAngle, const FBoxSphereBounds3f& InImportanceBounds);
 
 	/** Returns the number of direct photons to gather required by this light. */
-	virtual int32 GetNumDirectPhotons(float DirectPhotonDensity) const;
+	virtual int32 GetNumDirectPhotons(float DirectPhotonDensity) const override;
 
 	/** Initializes the mesh area light with primitives */
 	void SetPrimitives(
@@ -634,18 +634,18 @@ public:
 	* @param Bounds - The bounding volume to test.
 	* @return True if the light affects the bounding volume
 	*/
-	virtual bool AffectsBounds(const FBoxSphereBounds3f& Bounds) const;
+	virtual bool AffectsBounds(const FBoxSphereBounds3f& Bounds) const override;
 
 	/**
 	 * Computes the intensity of the direct lighting from this light on a specific point.
 	 */
-	virtual FLinearColor GetDirectIntensity(const FVector4f& Point, bool bCalculateForIndirectLighting) const;
+	virtual FLinearColor GetDirectIntensity(const FVector4f& Point, bool bCalculateForIndirectLighting) const override;
 
 	/** Returns an intensity scale based on the receiving point. */
-	virtual float CustomAttenuation(const FVector4f& Point, FLMRandomStream& RandomStream, bool bMaintainEvenDensity) const;
+	virtual float CustomAttenuation(const FVector4f& Point, FLMRandomStream& RandomStream, bool bMaintainEvenDensity) const override;
 
 	/** Generates a direction sample from the light's domain */
-	virtual void SampleDirection(FLMRandomStream& RandomStream, FLightRay& SampleRay, FVector4f& LightSourceNormal, FVector2f& LightSurfacePosition, float& RayPDF, FLinearColor& Power) const;
+	virtual void SampleDirection(FLMRandomStream& RandomStream, FLightRay& SampleRay, FVector4f& LightSourceNormal, FVector2f& LightSurfacePosition, float& RayPDF, FLinearColor& Power) const override;
 
 	/** Generates a direction sample from the light based on the given rays */
 	virtual void SampleDirection(
@@ -653,19 +653,19 @@ public:
 		FLMRandomStream& RandomStream, 
 		FLightRay& SampleRay, 
 		float& RayPDF,
-		FLinearColor& Power) const;
+		FLinearColor& Power) const override;
 
 	/** Validates a surface sample given the position that sample is affecting. */
-	void ValidateSurfaceSample(const FVector4f& Point, FLightSurfaceSample& Sample) const;
+	void ValidateSurfaceSample(const FVector4f& Point, FLightSurfaceSample& Sample) const override;
 
 	/** Returns the light's radiant power. */
-	virtual float Power() const;
+	virtual float Power() const override;
 
 	/** Returns true if all parts of the light are behind the surface being tested. */
-	virtual bool BehindSurface(const FVector4f& TrianglePoint, const FVector4f& TriangleNormal) const;
+	virtual bool BehindSurface(const FVector4f& TrianglePoint, const FVector4f& TriangleNormal) const override;
 
 	/** Gets a single direction to use for direct lighting that is representative of the whole area light. */
-	virtual FVector4f GetDirectLightingDirection(const FVector4f& Point, const FVector4f& PointNormal) const;
+	virtual FVector4f GetDirectLightingDirection(const FVector4f& Point, const FVector4f& PointNormal) const override;
 
 protected:
 	/** Radiant flux of all the primitives */
@@ -713,7 +713,7 @@ protected:
 	float UnnormalizedIntegral;
 
 	/** Generates a sample on the light's surface. */
-	virtual void SampleLightSurface(FLMRandomStream& RandomStream, FLightSurfaceSample& Sample) const;
+	virtual void SampleLightSurface(FLMRandomStream& RandomStream, FLightSurfaceSample& Sample) const override;
 
 	friend class FLightmassSolverExporter;
 };
