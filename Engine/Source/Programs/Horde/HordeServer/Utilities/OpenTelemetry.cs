@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Linq;
-using System.Net.Http;
 using EpicGames.Horde.Utilities;
 using HordeServer.Server;
 using Microsoft.AspNetCore.Http;
@@ -17,30 +16,8 @@ using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
-using Serilog.Core;
 
 namespace HordeServer.Utilities;
-
-/// <summary>
-/// Serilog event enricher attaching trace and span ID for Datadog using current System.Diagnostics.Activity
-/// </summary>
-public class OpenTelemetryDatadogLogEnricher : ILogEventEnricher
-{
-	/// <inheritdoc />
-	public void Enrich(Serilog.Events.LogEvent logEvent, ILogEventPropertyFactory propertyFactory)
-	{
-		if (Activity.Current != null)
-		{
-			string stringTraceId = Activity.Current.TraceId.ToString();
-			string stringSpanId = Activity.Current.SpanId.ToString();
-			string ddTraceId = Convert.ToUInt64(stringTraceId.Substring(16), 16).ToString();
-			string ddSpanId = Convert.ToUInt64(stringSpanId, 16).ToString();
-
-			logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty("dd.trace_id", ddTraceId));
-			logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty("dd.span_id", ddSpanId));
-		}
-	}
-}
 
 /// <summary>
 /// Helper for configuring OpenTelemetry
@@ -82,49 +59,6 @@ public static class OpenTelemetryHelper
 
 	private static void ConfigureTracing(TracerProviderBuilder builder, OpenTelemetrySettings settings)
 	{
-		void DatadogHttpRequestEnricher(Activity activity, HttpRequestMessage message)
-		{
-			activity.SetTag("service.name", settings.ServiceName + "-http-client");
-			activity.SetTag("operation.name", "http.request");
-			string url = $"{message.Method} {message.Headers.Host}{message.RequestUri?.LocalPath}";
-			activity.DisplayName = url;
-			activity.SetTag("resource.name", url);
-		}
-
-		void DatadogAspNetRequestEnricher(Activity activity, HttpRequest request)
-		{
-			activity.DisplayName = $"{request.Method} {request.Headers.Host}{request.Path}";
-
-			// From https://docs.datadoghq.com/standard-attributes/
-			activity.SetTag("service.name", settings.ServiceName);
-			activity.SetTag("operation.name", "http.request");
-
-			// Resolve client's IP via headers or actual TCP/IP remote IP
-			string? forwardedForHeader = request.HttpContext.Request.Headers["X-Forwarded-For"].FirstOrDefault();
-			string? clientIp = String.IsNullOrEmpty(forwardedForHeader)
-				? request.HttpContext.Connection.RemoteIpAddress?.ToString()
-				: forwardedForHeader;
-			activity.SetTag("http.client_ip", clientIp);
-
-			// Header sent by the dashboard to indicate how long a user has been inactive for a particular browser page (in seconds)
-			if (request.Headers.TryGetValue("X-Horde-LastUserActivity", out StringValues values))
-			{
-				string? value = values.FirstOrDefault();
-				if (!String.IsNullOrEmpty(value) && Int32.TryParse(value, out int lastUserActivity))
-				{
-					activity.SetTag("horde.lastUserActivity", lastUserActivity);
-				}
-			}
-		}
-
-		void DatadogAspNetResponseEnricher(Activity activity, HttpResponse response)
-		{
-			// The request hook above is executed too early in the middleware chain so user related information must be read here
-			// HttpContext can only be accessed after the response has been sent. Both of these tags are standard Datadog attributes.
-			activity.SetTag("usr.id", response.HttpContext.User.GetUserId());
-			activity.SetTag("usr.name", response.HttpContext.User.GetUser());
-		}
-
 		bool FilterHttpRequests(HttpContext context)
 		{
 			if (context.Request.Path.Value != null && context.Request.Path.Value.Contains("health/", StringComparison.OrdinalIgnoreCase))
@@ -135,32 +69,43 @@ public static class OpenTelemetryHelper
 			return true;
 		}
 
+		void EnrichAspNetRequest(Activity activity, HttpRequest request)
+		{
+			// The span starts before the forwarded headers middleware runs, so resolve the client's IP behind the load balancer here
+			string? forwardedForHeader = request.Headers["X-Forwarded-For"].FirstOrDefault();
+			if (!String.IsNullOrEmpty(forwardedForHeader))
+			{
+				activity.SetTag("client.address", forwardedForHeader.Split(',')[0].Trim());
+			}
+
+			// Header sent by the dashboard to indicate how long a user has been inactive for a particular browser page (in seconds)
+			if (request.Headers.TryGetValue("X-Horde-LastUserActivity", out StringValues values))
+			{
+				string? value = values.FirstOrDefault();
+				if (!String.IsNullOrEmpty(value) && Int32.TryParse(value, out int lastUserActivity))
+				{
+					activity.SetTag("horde.last_user_activity", lastUserActivity);
+				}
+			}
+		}
+
+		void EnrichAspNetResponse(Activity activity, HttpResponse response)
+		{
+			// The request hook above runs before authentication, so user information must be read here
+			activity.SetTag("user.id", response.HttpContext.User.GetUserId());
+			activity.SetTag("user.name", response.HttpContext.User.GetUser());
+		}
+
 		builder
 			.AddSource(OpenTelemetryTracers.SourceNames)
-			.AddHttpClientInstrumentation(options =>
-			{
-				if (settings.EnableDatadogCompatibility)
-				{
-					options.EnrichWithHttpRequestMessage = DatadogHttpRequestEnricher;
-				}
-			})
+			.AddHttpClientInstrumentation()
 			.AddAspNetCoreInstrumentation(options =>
 			{
 				options.Filter = FilterHttpRequests;
-
-				if (settings.EnableDatadogCompatibility)
-				{
-					options.EnrichWithHttpRequest = DatadogAspNetRequestEnricher;
-					options.EnrichWithHttpResponse = DatadogAspNetResponseEnricher;
-				}
+				options.EnrichWithHttpRequest = EnrichAspNetRequest;
+				options.EnrichWithHttpResponse = EnrichAspNetResponse;
 			})
-			.AddGrpcClientInstrumentation(options =>
-			{
-				if (settings.EnableDatadogCompatibility)
-				{
-					options.EnrichWithHttpRequestMessage = DatadogHttpRequestEnricher;
-				}
-			})
+			.AddGrpcClientInstrumentation()
 			.AddRedisInstrumentation()
 			.ConfigureRedisInstrumentation((sp, instrumentation) =>
 			{

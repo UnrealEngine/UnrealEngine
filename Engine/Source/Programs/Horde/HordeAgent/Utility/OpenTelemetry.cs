@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,38 +9,14 @@ using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
-using Serilog.Core;
 
 namespace HordeAgent.Utility;
-
-/// <summary>
-/// Serilog event enricher attaching trace and span ID for Datadog using current System.Diagnostics.Activity
-/// </summary>
-public class OpenTelemetryDatadogLogEnricher : ILogEventEnricher
-{
-	/// <inheritdoc />
-	public void Enrich(Serilog.Events.LogEvent logEvent, ILogEventPropertyFactory propertyFactory)
-	{
-		if (Activity.Current != null)
-		{
-			string stringTraceId = Activity.Current.TraceId.ToString();
-			string stringSpanId = Activity.Current.SpanId.ToString();
-			string ddTraceId = Convert.ToUInt64(stringTraceId.Substring(16), 16).ToString();
-			string ddSpanId = Convert.ToUInt64(stringSpanId, 16).ToString();
-
-			logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty("dd.trace_id", ddTraceId));
-			logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty("dd.span_id", ddSpanId));
-		}
-	}
-}
 
 /// <summary>
 /// Helper for configuring OpenTelemetry
 /// </summary>
 public static class OpenTelemetryHelper
 {
-	private static readonly HttpRequestOptionsKey<string> s_urlTemplateKey = new("url.template");
-	
 	/// <summary>
 	/// Name of resource name attribute in Datadog
 	/// Some traces use this for prettier display inside their UI
@@ -88,38 +63,10 @@ public static class OpenTelemetryHelper
 
 	private static void ConfigureTracing(TracerProviderBuilder builder, OpenTelemetrySettings settings)
 	{
-		void DatadogHttpRequestEnricher(Activity activity, HttpRequestMessage request)
-		{
-			activity.SetTag("service.name", settings.ServiceName + "-http-client");
-			activity.SetTag("operation.name", "http.request");
-			string url = $"{request.Method} {request.Headers.Host}{request.RequestUri?.LocalPath}";
-			if (request.Options.TryGetValue(s_urlTemplateKey, out string? template))
-			{
-				activity.DisplayName = $"{request.Method} {template}";
-			}
-			else
-			{
-				activity.DisplayName = $"{request.Method} {request.Headers.Host}";
-			}
-			activity.SetTag("resource.name", url);
-		}
-
 		builder
 			.AddSource(SourceNames)
-			.AddHttpClientInstrumentation(options =>
-			{
-				if (settings.EnableDatadogCompatibility)
-				{
-					options.EnrichWithHttpRequestMessage = DatadogHttpRequestEnricher;
-				}
-			})
-			.AddGrpcClientInstrumentation(options =>
-			{
-				if (settings.EnableDatadogCompatibility)
-				{
-					options.EnrichWithHttpRequestMessage = DatadogHttpRequestEnricher;
-				}
-			})
+			.AddHttpClientInstrumentation()
+			.AddGrpcClientInstrumentation()
 			.SetResourceBuilder(BuildResourceBuilder(settings));
 
 		if (settings.EnableConsoleExporter)

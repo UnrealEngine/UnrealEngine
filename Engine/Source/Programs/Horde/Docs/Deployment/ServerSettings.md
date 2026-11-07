@@ -137,7 +137,6 @@ Name | Description
 `serviceName` | `string`<br>Service name
 `serviceNamespace` | `string`<br>Service namespace
 `serviceVersion` | `string`<br>Service version
-`enableDatadogCompatibility` | `boolean`<br>Whether to enrich and format telemetry to fit presentation in Datadog
 `attributes` | `string` `->` `string`<br>Extra attributes to set
 `enableConsoleExporter` | `boolean`<br>Whether to enable the console exporter (for debugging purposes)
 `enableLeaseOtelExport` | `boolean`<br>Whether to enable OTel export for lease-scoped signals on the agent (logs today; traces and metrics later). Agent-process traces and metrics emitted outside a lease are unaffected.

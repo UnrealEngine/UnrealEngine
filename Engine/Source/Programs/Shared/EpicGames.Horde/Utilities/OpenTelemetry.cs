@@ -35,11 +35,6 @@ public class OpenTelemetrySettings
 	public string? ServiceVersion { get; set; }
 
 	/// <summary>
-	/// Whether to enrich and format telemetry to fit presentation in Datadog
-	/// </summary>
-	public bool EnableDatadogCompatibility { get; set; } = false;
-
-	/// <summary>
 	/// Extra attributes to set
 	/// </summary>
 	public Dictionary<string, string> Attributes { get; set; } = [];

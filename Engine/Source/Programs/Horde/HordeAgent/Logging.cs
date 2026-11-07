@@ -2,7 +2,6 @@
 
 using System.Runtime.InteropServices;
 using EpicGames.Core;
-using HordeAgent.Utility;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Serilog;
@@ -17,14 +16,6 @@ namespace HordeAgent
 	static class Logging
 	{
 		public static LoggingLevelSwitch LogLevelSwitch = new ();
-
-		private class DatadogVersionLogEnricher : ILogEventEnricher
-		{
-			public void Enrich(Serilog.Events.LogEvent logEvent, ILogEventPropertyFactory propertyFactory)
-			{
-				logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty("dd.version", AgentApp.Version));
-			}
-		}
 
 		public static ILoggerFactory CreateLoggerFactory(IConfiguration configuration)
 		{
@@ -54,13 +45,7 @@ namespace HordeAgent
 				.ReadFrom.Configuration(configuration)
 				.MinimumLevel.ControlledBy(LogLevelSwitch)
 				.Enrich.FromLogContext();
-			
-			if (settings.OpenTelemetry.EnableDatadogCompatibility)
-			{
-				loggerConfig = loggerConfig.Enrich.With<DatadogVersionLogEnricher>();
-				loggerConfig = loggerConfig.Enrich.With<OpenTelemetryDatadogLogEnricher>();
-			}
-			
+
 			return loggerConfig.CreateLogger();
 		}
 

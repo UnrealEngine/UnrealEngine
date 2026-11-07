@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Diagnostics;
 using System.Diagnostics.Metrics;
-using EpicGames.Core;
 using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -11,30 +9,8 @@ using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
-using Serilog.Core;
 
 namespace JobDriver.Utility;
-
-/// <summary>
-/// Serilog event enricher attaching trace and span ID for Datadog using current System.Diagnostics.Activity
-/// </summary>
-public class OpenTelemetryDatadogLogEnricher : ILogEventEnricher
-{
-	/// <inheritdoc />
-	public void Enrich(Serilog.Events.LogEvent logEvent, ILogEventPropertyFactory propertyFactory)
-	{
-		if (Activity.Current != null)
-		{
-			string stringTraceId = Activity.Current.TraceId.ToString();
-			string stringSpanId = Activity.Current.SpanId.ToString();
-			string ddTraceId = Convert.ToUInt64(stringTraceId.Substring(16), 16).ToString();
-			string ddSpanId = Convert.ToUInt64(stringSpanId, 16).ToString();
-
-			logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty("dd.trace_id", ddTraceId));
-			logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty("dd.span_id", ddSpanId));
-		}
-	}
-}
 
 /// <summary>
 /// Helper for configuring OpenTelemetry
@@ -73,31 +49,10 @@ public static class OpenTelemetryHelper
 	private static void ConfigureTracing(TracerProviderBuilder builder, OpenTelemetrySettings settings, string? serviceNameOverride = null)
 	{
 		string serviceName = serviceNameOverride ?? settings.ServiceName;
-		void DatadogHttpRequestEnricher(Activity activity, HttpRequestMessage message)
-		{
-			activity.SetTag("service.name", serviceName + "-http-client");
-			activity.SetTag("operation.name", "http.request");
-			string url = $"{message.Method} {message.Headers.Host}{message.RedactedRequestUri()?.LocalPath}";
-			activity.DisplayName = url;
-			activity.SetTag("resource.name", url);
-		}
-
 		builder
 			.AddSource(serviceName)
-			.AddHttpClientInstrumentation(options =>
-			{
-				if (settings.EnableDatadogCompatibility)
-				{
-					options.EnrichWithHttpRequestMessage = DatadogHttpRequestEnricher;
-				}
-			})
-			.AddGrpcClientInstrumentation(options =>
-			{
-				if (settings.EnableDatadogCompatibility)
-				{
-					options.EnrichWithHttpRequestMessage = DatadogHttpRequestEnricher;
-				}
-			})
+			.AddHttpClientInstrumentation()
+			.AddGrpcClientInstrumentation()
 			.SetResourceBuilder(BuildResourceBuilder(settings, serviceNameOverride));
 
 		if (settings.EnableConsoleExporter)

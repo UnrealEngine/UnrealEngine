@@ -37,14 +37,6 @@ namespace HordeServer
 
 	static class LoggerExtensions
 	{
-		class DatadogVersionLogEnricher : Serilog.Core.ILogEventEnricher
-		{
-			public void Enrich(Serilog.Events.LogEvent logEvent, Serilog.Core.ILogEventPropertyFactory propertyFactory)
-			{
-				logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty("dd.version", ServerApp.Version));
-			}
-		}
-
 		public static LoggerConfiguration Console(this LoggerSinkConfiguration sinkConfig, ServerSettings settings)
 		{
 			if (settings.LogJsonToStdOut)
@@ -64,17 +56,6 @@ namespace HordeServer
 				}
 				return sinkConfig.Console(outputTemplate: "[{Timestamp:HH:mm:ss} {Level:w3}] {Indent}{Message:l}{NewLine}{Exception}", theme: theme, restrictedToMinimumLevel: Serilog.Events.LogEventLevel.Debug);
 			}
-		}
-
-		public static LoggerConfiguration WithHordeConfig(this LoggerConfiguration configuration, ServerSettings settings)
-		{
-			if (settings.OpenTelemetry.EnableDatadogCompatibility)
-			{
-				configuration = configuration.Enrich.With<DatadogVersionLogEnricher>();
-				configuration = configuration.Enrich.With<OpenTelemetryDatadogLogEnricher>();
-			}
-
-			return configuration;
 		}
 	}
 
@@ -182,7 +163,6 @@ namespace HordeServer
 
 			DirectoryReference logDir = DirectoryReference.Combine(DataDir, "Logs");
 			Serilog.Log.Logger = new LoggerConfiguration()
-				.WithHordeConfig(serverSettings)
 				.Enrich.FromLogContext()
 				.Enrich.WithExceptionDetails(new DestructuringOptionsBuilder()
 					.WithDefaultDestructurers()
