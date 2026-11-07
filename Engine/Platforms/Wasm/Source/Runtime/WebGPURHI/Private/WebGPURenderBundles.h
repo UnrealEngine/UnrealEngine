@@ -20,7 +20,10 @@ namespace UE::WebGPU
 
 	/**
 	 * Executor: a render pass began on Exec().Pass. Recording runs for it when bEligible (the switch is on and the pass's
-	 * attachments are those the pipelines are made for); the bundle encoder takes the pass's formats and read-only flags
+	 * attachments are those the pipelines are made for) and, for a pass that attaches depth or stencil read-only, when
+	 * r.WebGPU.RenderBundles.ReadOnlyPasses allows it (1, or -1 once the device check found a bundle's read-only flags
+	 * honoured). While it is -1, the first eligible pass on a device starts that check (once per device; 0 and 1 start
+	 * none). The bundle encoder takes the pass's formats and read-only flags
 	 */
 	void BundlePassBegan(bool bEligible, bool bDepthReadOnly, bool bStencilReadOnly, const FString& PassName);
 	/** Executor: the open pass ends (before wgpuRenderPassEncoderEnd): its segment is encoded and recording stops */
