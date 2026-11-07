@@ -854,7 +854,10 @@ namespace UnrealGameSync
 
 			private void GetOptimizedSyncCommandsWithExcludedFiles(string prefix, int changeNumber, SyncBatchBuilder builder)
 			{
+				// A folder with nothing to sync gets no command: with a limit map an up-to-date workspace previews no records at all, and a
+				// wildcard over it would make the server check every file again. Deletes and opened files count, with a size of zero.
 				if (CanUseWildcard
+				 && TotalIncludedFiles > 0
 				 && TotalExcludedFiles == 0
 				 && TotalSize < builder.MaxSizePerList)
 				{
@@ -1384,6 +1387,8 @@ namespace UnrealGameSync
 						bool keepDirectoriesTogether = ShouldKeepDirectoriesTogether(perforce, Context.PerforceSyncOptions?.NumThreads ?? PerforceSyncOptions.DefaultNumThreads);
 						SyncBatchBuilder batchBuilder = new SyncBatchBuilder(Context.PerforceSyncOptions?.MaxCommandsPerBatch, Context.PerforceSyncOptions?.MaxSizePerBatch, keepDirectoriesTogether);
 						List<string> syncDepotPaths = new List<string>();
+						// Set once the preview has decided on a limit map; the transfer sends it if it stayed in use for the whole preview
+						LimitMapPlan? transferLimitMap = null;
 						using (RecordCounter counter = new RecordCounter(Progress, "Filtering files..."))
 						{
 							trackRecorder?.SetStep(SyncTrackSteps.WorkingOut);
@@ -1426,12 +1431,12 @@ namespace UnrealGameSync
 								LimitMapMode limitMapMode = Context.PerforceSyncOptions?.LimitMap ?? DeploymentSettings.Instance.LimitMap;
 								LimitMapPlan limitMapPlan = await LimitMapSupport.PrepareAsync(perforce, limitMapMode, Context.SyncFilter, project.BranchPath, logger, cancellationToken);
 								previewStats.LimitMap = limitMapPlan;
+								transferLimitMap = limitMapPlan;
 								if (limitMapPlan.IsActive)
 								{
-									// The preview no longer lists the files the map leaves out, so the tree can't tell which directories are fully
-									// included. Without this, a directory wildcard ('dir/...@CL') would sync the files the map hid. Per-file commands
-									// are slower but correct; sending the map with the transfer commands too would allow wildcards again.
-									syncTree.CanContainExcludedFiles = false;
+									// The preview no longer lists the files the map leaves out, so the transfer sends the same map: a directory wildcard
+									// ('dir/...@CL') then covers exactly what the preview listed, and the tree only has to track what the local filter
+									// removed from it. Without the map on the transfer, every file would need its own sync command.
 									logger.LogDebug("Using a limit map of {NumEntries} entries ({Mode}); {NumSkipped} filter rules are left to the local filter. Setting it up took {Time}.", limitMapPlan.Variables.Count, limitMapPlan.Mode, limitMapPlan.Translation?.Skipped.Count ?? 0, limitMapPlan.SetupTime.ToString(@"m\:ss\.fff"));
 								}
 								else if (limitMapMode != LimitMapMode.Off)
@@ -1462,6 +1467,8 @@ namespace UnrealGameSync
 												if (limitMapPlan.IsActive)
 												{
 													limitMapPlan.Disable($"the server returned an error for the preview ({response.Error})");
+													// Paths already previewed with the map recorded none of the files it hid, and the transfer won't send it now
+													syncTree.CanContainExcludedFiles = false;
 													logger.LogWarning("Preview with a limit map failed ({Error}); retrying without it.", response.Error);
 													// Retried after the loop, once the scope that sends the map has been closed
 													retryWithoutLimitMap = true;
@@ -1783,7 +1790,9 @@ namespace UnrealGameSync
 							int transferThreads = Context.PerforceSyncOptions?.NumThreads ?? PerforceSyncOptions.DefaultNumThreads;
 							logger.LogDebug("Transferring {NumFiles:N0} files ({Size}) in {NumBatches:N0} sync commands on up to {NumThreads} connections.", syncTree.TotalIncludedFiles, StringUtils.FormatBytesString(syncTree.TotalSize), batchBuilder.Batches.Count, transferThreads);
 
-							(WorkspaceUpdateResult, string) syncResult = await SyncFileRevisions(perforce, "Syncing files...", Context, batchBuilder.Batches, remainingDepotPaths, syncActions, Progress, logger, cancellationToken);
+							// The map goes with the transfer only if it was used for the whole preview (see the tree comments above)
+							IReadOnlyList<KeyValuePair<string, string>>? transferVariables = (transferLimitMap != null && transferLimitMap.IsActive) ? transferLimitMap.Variables : null;
+							(WorkspaceUpdateResult, string) syncResult = await SyncFileRevisions(perforce, "Syncing files...", Context, batchBuilder.Batches, remainingDepotPaths, syncActions, Progress, logger, cancellationToken, transferVariables);
 							if (syncResult.Item1 != WorkspaceUpdateResult.Success)
 							{
 								// For retryable results (e.g. FilesToClobber), restore the previous changelist
@@ -3041,6 +3050,8 @@ namespace UnrealGameSync
 			public Queue<List<string>> SyncCommandLists;
 			public string StatusMessage;
 			public WorkspaceUpdateResult Result = WorkspaceUpdateResult.Success;
+			// Server variables (a limit map) sent with every sync command, or null
+			public IReadOnlyList<KeyValuePair<string, string>>? ServerVariables;
 
 			public SyncState(HashSet<string> remainingDepotPaths, Queue<List<string>> syncCommandLists)
 			{
@@ -3064,18 +3075,18 @@ namespace UnrealGameSync
 			}
 		}
 
-		static Task<(WorkspaceUpdateResult, string)> SyncFileRevisions(IPerforceConnection perforce, string prefix, WorkspaceUpdateContext context, List<string> syncCommands, HashSet<string> remainingDepotPaths, SyncActionCounts? syncActions, ProgressValue progress, ILogger logger, CancellationToken cancellationToken)
+		static Task<(WorkspaceUpdateResult, string)> SyncFileRevisions(IPerforceConnection perforce, string prefix, WorkspaceUpdateContext context, List<string> syncCommands, HashSet<string> remainingDepotPaths, SyncActionCounts? syncActions, ProgressValue progress, ILogger logger, CancellationToken cancellationToken, IReadOnlyList<KeyValuePair<string, string>>? serverVariables = null)
 		{
 			Queue<List<string>> syncCommandLists = new Queue<List<string>>();
 			foreach (IReadOnlyList<string> batch in syncCommands.Batch(2000))
 			{
 				syncCommandLists.Enqueue(batch.ToList());
 			}
-			return SyncFileRevisions(perforce, prefix, context, syncCommandLists, remainingDepotPaths, syncActions, progress, logger, cancellationToken);
+			return SyncFileRevisions(perforce, prefix, context, syncCommandLists, remainingDepotPaths, syncActions, progress, logger, cancellationToken, serverVariables);
 		}
 
 		// syncActions counts what the sync reported doing to each file, for the summary; it is null for syncs the summary reports separately
-		static async Task<(WorkspaceUpdateResult, string)> SyncFileRevisions(IPerforceConnection perforce, string prefix, WorkspaceUpdateContext context, Queue<List<string>> syncCommandLists, HashSet<string> remainingDepotPaths, SyncActionCounts? syncActions, ProgressValue progress, ILogger logger, CancellationToken cancellationToken)
+		static async Task<(WorkspaceUpdateResult, string)> SyncFileRevisions(IPerforceConnection perforce, string prefix, WorkspaceUpdateContext context, Queue<List<string>> syncCommandLists, HashSet<string> remainingDepotPaths, SyncActionCounts? syncActions, ProgressValue progress, ILogger logger, CancellationToken cancellationToken, IReadOnlyList<KeyValuePair<string, string>>? serverVariables = null)
 		{
 			// Figure out the number of additional background threads we want to run with. We can run worker on the current thread.
 			int numThreads = context.PerforceSyncOptions?.NumThreads ?? PerforceSyncOptions.DefaultNumThreads;
@@ -3088,7 +3099,7 @@ namespace UnrealGameSync
 			try
 			{
 				// Create the state object shared by all the worker threads
-				SyncState state = new SyncState(remainingDepotPaths, syncCommandLists);
+				SyncState state = new SyncState(remainingDepotPaths, syncCommandLists) { ServerVariables = serverVariables };
 
 				// Wrapper writer around the log class to prevent multiple threads writing to it at once
 				ILogger logWrapper = logger;
@@ -3283,7 +3294,7 @@ namespace UnrealGameSync
 				{
 					// Sync the files
 					string? errorMessage;
-					(result, statusMessage, errorMessage) = await StaticSyncFileRevisions(perforce, context, syncCommands, record => syncOutput(record, threadLog), cancellationToken);
+					(result, statusMessage, errorMessage) = await StaticSyncFileRevisions(perforce, context, syncCommands, state.ServerVariables, record => syncOutput(record, threadLog), cancellationToken);
 					if (result != WorkspaceUpdateResult.FailedToSync || attempt >= maxRetries)
 					{
 						break;
@@ -3313,10 +3324,21 @@ namespace UnrealGameSync
 			}
 		}
 
-		static async Task<(WorkspaceUpdateResult, string, string?)> StaticSyncFileRevisions(IPerforceConnection perforce, WorkspaceUpdateContext context, List<string> syncCommands, Action<SyncRecord> syncOutput, CancellationToken cancellationToken)
+		static async Task<(WorkspaceUpdateResult, string, string?)> StaticSyncFileRevisions(IPerforceConnection perforce, WorkspaceUpdateContext context, List<string> syncCommands, IReadOnlyList<KeyValuePair<string, string>>? serverVariables, Action<SyncRecord> syncOutput, CancellationToken cancellationToken)
 		{
+			// The commands may contain directory wildcards that are only correct with the limit map the preview used
+			IPerforceServerVariables? variableConnection = perforce as IPerforceServerVariables;
+			if (serverVariables != null && variableConnection == null)
+			{
+				return (WorkspaceUpdateResult.FailedToSync, "This Perforce connection can't send the limit map the sync needs.", "no server variable support");
+			}
+
 			// Sync them all. Explicitly disable parallel syncing here to avoid shelling out to p4.exe.
-			List<PerforceResponse<SyncRecord>> responses = await perforce.TrySyncAsync(SyncOptions.None, -1, 0, -1, -1, -1, -1, syncCommands, cancellationToken).ToListAsync(cancellationToken);
+			List<PerforceResponse<SyncRecord>> responses;
+			using (serverVariables != null ? variableConnection!.SetServerVariables(serverVariables) : null)
+			{
+				responses = await perforce.TrySyncAsync(SyncOptions.None, -1, 0, -1, -1, -1, -1, syncCommands, cancellationToken).ToListAsync(cancellationToken);
+			}
 
 			List<string> tamperedFiles = new List<string>();
 			foreach (PerforceResponse<SyncRecord> response in responses)

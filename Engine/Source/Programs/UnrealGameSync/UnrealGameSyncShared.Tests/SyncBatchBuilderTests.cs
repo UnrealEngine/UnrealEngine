@@ -109,6 +109,32 @@ namespace UnrealGameSync.Tests
 		}
 
 		[Fact]
+		public void NothingToSyncSendsNoCommands()
+		{
+			// An up-to-date workspace previewed with a limit map lists nothing, and the sync paths still create wildcard-eligible folders
+			WorkspaceUpdate.SyncTree tree = new WorkspaceUpdate.SyncTree(true, true);
+			tree.FindOrAddSubTree("Engine").CanUseWildcard = true;
+
+			WorkspaceUpdate.SyncBatchBuilder builder = new WorkspaceUpdate.SyncBatchBuilder(MaxCommands, MaxSize);
+			tree.GetOptimizedSyncCommands("//ws", 1, builder);
+
+			Assert.Empty(builder.Batches);
+		}
+
+		[Fact]
+		public void FolderWithOnlyDeletesStillUsesAWildcard()
+		{
+			WorkspaceUpdate.SyncTree tree = new WorkspaceUpdate.SyncTree(true, true);
+			tree.IncludeFile("Old/a.txt", 0, NullLogger.Instance);
+			tree.IncludeFile("Old/b.txt", 0, NullLogger.Instance);
+
+			WorkspaceUpdate.SyncBatchBuilder builder = new WorkspaceUpdate.SyncBatchBuilder(MaxCommands, MaxSize);
+			tree.GetOptimizedSyncCommands("//ws", 1, builder);
+
+			Assert.Equal(["//ws/...@1"], builder.Batches.SelectMany(x => x));
+		}
+
+		[Fact]
 		public void OrderLargestFirstPutsDeletesFirstThenTheLargestBatches()
 		{
 			WorkspaceUpdate.SyncBatchBuilder builder = new WorkspaceUpdate.SyncBatchBuilder(MaxCommands, MaxSize, keepDirectoriesTogether: true);
