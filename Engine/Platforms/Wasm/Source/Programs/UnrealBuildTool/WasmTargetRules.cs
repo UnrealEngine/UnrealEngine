@@ -51,8 +51,10 @@ namespace UnrealBuildTool
 		/// (WebKit: a copy of its function table each), the page runs the engine with -nothreading (wasm-loader.js), and its file
 		/// reads run on the page's IO worker, a plain Worker with no instance. With ?threads=1 iOS gets 3 and starts more on demand.
 		/// The page's audio thread (wasm-profile.js audioThread: -WebAudioThread, one pthread rendering sound) adds one to iOS's 1.
-		/// Android gets 26: the page runs the mobile tier there with 2 task-graph workers (wasm-compat.js: -WebWorkerThreads=2),
-		/// which peak at 23 pthreads with sound (20 without), plus the standby workers, while W+33 made 37 at 8 cores and 45 at 16.
+		/// Android gets 24: the page runs both mobile tiers there with 2 task-graph workers (wasm-compat.js: -WebWorkerThreads=2),
+		/// and Lyra peaked at 22 pthreads with sound on the deferred tier (21 on forward), all started by ready, so 24 is the peak
+		/// plus 2. Each idle pool Worker holds about 30 MB of renderer memory (its own instance of the module), and W+33 made 37 at
+		/// 8 cores and 45 at 16. A project that starts more pthreads on Android sets its own pool (AndroidPthreadPoolSize).
 		/// An Android device on the desktop tier starts its threads past the pool one Worker load at a time. The page's choice comes
 		/// first, window.ueProfile.poolSize: a device profile's (Build/Template/wasm-profile.js, the page's ue-profile-[class] meta,
 		/// content "pool=N"), else the threading settings' (wasm-compat.js threading(): the class's ue-pool-[class] override, 1 on a
@@ -61,7 +63,7 @@ namespace UnrealBuildTool
 		/// counting it down, so a negative or fractional size would make Workers until the tab dies), and a value that cannot be
 		/// read or converted counts as none; otherwise the rules apply</summary>
 		[CommandLine("-WasmPthreadPoolSize=")]
-		public string PthreadPoolSize = "((()=>{try{return((n)=>Number.isInteger(n)&&n>=1&&n<=128?n:0)(Number((globalThis['ueProfile']||{})['poolSize']))}catch(e){return 0}})()||((/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1))?(/[?&]threads=1(?![^&])/.test(location.search)?3:1+((globalThis['ueProfile']||{})['audioThread']?1:0)):/Android/.test(navigator.userAgent)?26:Math.max(2,Math.min(navigator.hardwareConcurrency-4,12))+27))";
+		public string PthreadPoolSize = "((()=>{try{return((n)=>Number.isInteger(n)&&n>=1&&n<=128?n:0)(Number((globalThis['ueProfile']||{})['poolSize']))}catch(e){return 0}})()||((/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1))?(/[?&]threads=1(?![^&])/.test(location.search)?3:1+((globalThis['ueProfile']||{})['audioThread']?1:0)):/Android/.test(navigator.userAgent)?24:Math.max(2,Math.min(navigator.hardwareConcurrency-4,12))+27))";
 
 		/// <summary>Emscripten's allocator (-sMALLOC=): mimalloc, or dlmalloc (mimalloc grew wasm memory from
 		/// 1.07 to 2.89 GB during the load and kept it, dlmalloc stayed at 1 GiB at equal speed; emmalloc by default

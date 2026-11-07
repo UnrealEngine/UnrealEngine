@@ -290,7 +290,8 @@ public:
 	bool bAndroidEnableSound = true;
 
 	/** The pthread pool on Android. 0: automatic (1 single-threaded; threaded, the build's PthreadPoolSize expression:
-	 *  26). A device profile's pool=N (ue-profile-android) wins over it */
+	 *  24, Lyra's peak of 22 plus 2; a project that starts more pthreads sets its own). A device profile's pool=N
+	 *  (ue-profile-android) wins over it */
 	UPROPERTY(EditAnywhere, config, Category = "Threading and sound|Android", meta = (DisplayName = "Pthread Pool Size (0 = automatic)", ClampMin = "0", ClampMax = "128"))
 	int32 AndroidPthreadPoolSize = 0;
 
