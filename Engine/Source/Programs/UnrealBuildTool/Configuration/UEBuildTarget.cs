@@ -2999,6 +2999,7 @@ namespace UnrealBuildTool
 			UEToolChain TargetToolChain = CreateToolchain(Platform, Logger);
 			TargetToolChain.SetEnvironmentVariables();
 			SetupGlobalEnvironment(TargetToolChain, GlobalCompileEnvironment, GlobalLinkEnvironment);
+			ValidateBuildOnlyOptions(TargetToolChain);
 
 			// Save off the original list of binaries. We'll use this to figure out which PCHs to create later, to avoid switching PCHs when compiling single modules.
 			List<UEBuildBinary> OriginalBinaries = Binaries;
@@ -6600,6 +6601,85 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// The first LLVM release with -fc++-static-destructors=thread-local (TargetRules.bNoStaticDestructors). 20.1 is the first LLVM 20
+		/// release; 20.0.x are main-branch snapshots, some of them older than the option.
+		/// </summary>
+		internal static readonly Version NoStaticDestructorsMinimumClangVersion = new Version(20, 1);
+
+		/// <summary>
+		/// Whether a Clang based on the given LLVM version supports bNoStaticDestructors (null: not Clang, or the version is unknown)
+		/// </summary>
+		/// <param name="ClangVersion">The LLVM version the compiler is based on (UEToolChain.GetClangVersion)</param>
+		/// <returns>True when the option can be passed to that compiler</returns>
+		internal static bool SupportsNoStaticDestructors(Version? ClangVersion)
+		{
+			return ClangVersion != null && ClangVersion >= NoStaticDestructorsMinimumClangVersion;
+		}
+
+		/// <summary>
+		/// Refuses options a target cannot be built with. Called from BuildMakefile1, which every mode that builds a target's makefile
+		/// runs; project file generation does not, so it still works on a machine that could not build the target.
+		/// </summary>
+		/// <param name="TargetToolChain">The toolchain the target compiles with</param>
+		void ValidateBuildOnlyOptions(UEToolChain TargetToolChain)
+		{
+			if (Rules.bNoStaticDestructors)
+			{
+				if (Rules.LinkType != TargetLinkType.Monolithic || Rules.bShouldCompileAsDLL)
+				{
+					throw new BuildException("bNoStaticDestructors needs a monolithic executable (not a modular target, nor one compiled as a DLL): the static objects of a binary that unloads would never be destroyed. Set bNoStaticDestructors = false for this target");
+				}
+				if (Rules.Platform.IsInGroup(UnrealPlatformGroup.Microsoft) && !Rules.WindowsPlatform.Compiler.IsClang())
+				{
+					throw new BuildException($"bNoStaticDestructors needs Clang (clang-cl on Windows); this target compiles with {Rules.WindowsPlatform.Compiler}. Compile it with Clang or set bNoStaticDestructors = false");
+				}
+				// GetClangVersion is the LLVM version the compiler is based on (on Apple, Apple_SDK.json's mapping of the installed Xcode)
+				Version? ClangVersion = TargetToolChain.GetClangVersion();
+				if (!SupportsNoStaticDestructors(ClangVersion))
+				{
+					throw new BuildException($"bNoStaticDestructors needs a Clang based on LLVM {NoStaticDestructorsMinimumClangVersion} or later (-fc++-static-destructors=thread-local); {Rules.Name} compiles with {(ClangVersion != null ? $"a Clang based on LLVM {ClangVersion}" : "a Clang whose version UBT cannot tell")}. Compile it with a newer Clang (on Apple, a newer Xcode) or set bNoStaticDestructors = false");
+				}
+			}
+
+			// ModuleRules.bSkipCompilation: such a module has no IMPLEMENT_MODULE, so anything that loads it by name fails at run time.
+			// Refuse every way of loading it by name that UBT can see
+			foreach (UEBuildModuleCPP Module in Binaries.SelectMany(x => x.Modules).OfType<UEBuildModuleCPP>().Where(x => x.Rules.bSkipCompilation).Distinct())
+			{
+				string? Loader = null;
+				if (Rules.LinkType != TargetLinkType.Monolithic)
+				{
+					Loader = $"{TargetName} is a modular target, where every module is loaded by name";
+				}
+				// A descriptor entry loads it when any entry of that name (names compare without case, as the module manager does) has a
+				// loading phase and is compiled for this target
+				bool IsLoadedByDescriptor(IEnumerable<ModuleDescriptor>? Modules) => Modules != null && Modules.Any(x => x.Name.Equals(Module.Name, StringComparison.OrdinalIgnoreCase)
+					&& x.LoadingPhase != ModuleLoadingPhase.None
+					&& x.IsCompiledInConfiguration(Platform, Configuration, TargetName, TargetType, Rules.bBuildDeveloperTools, Rules.bBuildRequiresCookedData, Architectures));
+				// Every plugin whose modules the target links (BuildPlugins, enabled or not: the run time can enable one)
+				UEBuildPlugin? PluginLoader = (BuildPlugins ?? []).FirstOrDefault(x => IsLoadedByDescriptor(x.Descriptor.Modules));
+				if (Loader == null && PluginLoader != null)
+				{
+					Loader = $"plugin {PluginLoader.Name} lists it with a loading phase";
+				}
+				if (Loader == null && IsLoadedByDescriptor(ProjectDescriptor?.Modules))
+				{
+					Loader = "the project descriptor lists it with a loading phase";
+				}
+				// Only a module with code can load it: the resolved dynamically loaded modules of modules that compile
+				UEBuildModule? DynamicLoader = Binaries.SelectMany(x => x.Modules).OfType<UEBuildModuleCPP>()
+					.FirstOrDefault(x => !x.Rules.bSkipCompilation && x.DynamicallyLoadedModules != null && x.DynamicallyLoadedModules.Contains(Module));
+				if (Loader == null && DynamicLoader != null)
+				{
+					Loader = $"module {DynamicLoader.Name} lists it in DynamicallyLoadedModuleNames";
+				}
+				if (Loader != null)
+				{
+					throw new BuildException($"Module '{Module.Name}' sets bSkipCompilation, so it has no IMPLEMENT_MODULE and cannot be loaded by name, but {Loader}. Set bSkipCompilation in {Module.Name}.Build.cs only where nothing loads the module by name");
+				}
+			}
+		}
+
+		/// <summary>
 		/// Sets up the global compile and link environment for the target.
 		/// </summary>
 		public void SetupGlobalEnvironment(UEToolChain ToolChain, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
@@ -6655,16 +6735,8 @@ namespace UnrealBuildTool
 			if (Rules.bNoStaticDestructors)
 			{
 				// TargetRules.bNoStaticDestructors: no exit-time destructors for static objects (Clang only; a module that unloads
-				// would leave its static objects alive, so monolithic targets only)
-				if (Rules.LinkType != TargetLinkType.Monolithic || Rules.bShouldCompileAsDLL)
-				{
-					throw new BuildException("bNoStaticDestructors needs a monolithic executable (not a modular target, nor one compiled as a DLL): the static objects of a binary that unloads would never be destroyed");
-				}
+				// would leave its static objects alive, so monolithic targets only). The refusals are build-only (ValidateBuildOnlyOptions)
 				bool bClangCl = Rules.Platform.IsInGroup(UnrealPlatformGroup.Microsoft);
-				if (bClangCl && !Rules.WindowsPlatform.Compiler.IsClang())
-				{
-					throw new BuildException($"bNoStaticDestructors needs Clang (clang-cl on Windows); this target compiles with {Rules.WindowsPlatform.Compiler}");
-				}
 				const string Flag = "-fc++-static-destructors=thread-local";
 				GlobalCompileEnvironment.AdditionalArguments = (GlobalCompileEnvironment.AdditionalArguments + " " + (bClangCl ? "/clang:" + Flag : Flag)).Trim();
 			}
