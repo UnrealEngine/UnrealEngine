@@ -15,16 +15,18 @@
 #if PLATFORM_WASM
 #include <emscripten/em_js.h>
 
-// The page's failed-pipeline hook (Build/Template/wasm-play.js, globalThis.ueOnWebGPUPipelineFailed(kind, entry, message, desktop)),
-// once per pipeline whose creation failed validation, so the page can start the forward tier or say why the game stops. The
-// last argument is true on every tier above forward (desktop or mobile deferred): the page can fall back from it
+// The page's failed-pipeline hook (Build/Template/wasm-play.js, globalThis.ueOnWebGPUPipelineFailed(kind, entry, message, desktop,
+// limit)), once per pipeline whose creation failed validation or that was not created because it exceeds the device's limits, so
+// the page can start the forward tier or say why the game stops. desktop is true on every tier above forward (desktop or mobile
+// deferred): the page can fall back from it. limit is true when the pipeline was not created because the shader exceeds the
+// device's workgroup limits. tier is the renderer the RHI runs (forward, deferred or desktop), so the page need not guess it
 // Nothing happens on a page without it. EM_JS passes a pointer as a BigInt on wasm64, so it is made a Number for UTF8ToString
-EM_JS(void, WebGPUCallPagePipelineFailed, (int bCompute, const char* Entry, const char* Message, int bDesktop), {
+EM_JS(void, WebGPUCallPagePipelineFailed, (int bCompute, const char* Entry, const char* Message, int bDesktop, int bDeviceLimit, int Tier), {
 	if (typeof globalThis["ueOnWebGPUPipelineFailed"] !== "function") {
 		return;
 	}
 	try {
-		globalThis["ueOnWebGPUPipelineFailed"](bCompute ? "compute" : "render", Entry ? UTF8ToString(Number(Entry)) : "", Message ? UTF8ToString(Number(Message)) : "", !!bDesktop);
+		globalThis["ueOnWebGPUPipelineFailed"](bCompute ? "compute" : "render", Entry ? UTF8ToString(Number(Entry)) : "", Message ? UTF8ToString(Number(Message)) : "", !!bDesktop, !!bDeviceLimit, ["forward", "deferred", "desktop"][Tier] || "");
 	} catch (Error) {
 		console.error(Error);
 	}
@@ -513,7 +515,7 @@ namespace
 	std::atomic<int32> GComputeCreated{0};
 	std::atomic<int32> GComputeReady{0};
 	std::atomic<int32> GComputeLate{0};      // a dispatch arrived first and made the pipeline synchronously
-	std::atomic<int32> GComputeSkipped{0};   // no shader module
+	std::atomic<int32> GComputeSkipped{0};   // no shader module, or over the device's workgroup size limits (not created)
 
 	uint32 ComputeKey(FWebGPUShaderData* CS, const FStageGroup& Group)
 	{
@@ -594,15 +596,18 @@ namespace
 	 * Pipelines whose creation fails validation. WebGPU returns an object even then, an invalid one: set in a pass, it invalidates
 	 * the command buffer it is recorded in, so every pass of that submission is dropped ("[Invalid ComputePipeline] is invalid due
 	 * to a previous error" at SetPipeline, then "[Invalid CommandBuffer]" at Queue.Submit), and a cached one does so every frame.
-	 * A device below a limit a shader needs (storage buffers per stage, workgroup storage, invocations per workgroup) or without a
-	 * storage format a shader writes does this. Each synchronous creation runs in a validation error scope; a failed pipeline,
+	 * A device below a limit a shader needs (workgroup storage, sampled textures or samplers per stage) or without a storage format
+	 * a shader writes does this (storage buffers over the per-stage limit are skipped before a layout is made: WebGPUBindGroups.cpp). Each synchronous creation runs in a validation error scope; a failed pipeline,
 	 * synchronous or asynchronous, marks its cache entry (logged once), and its draws and dispatches are skipped from then on, so
 	 * later command buffers stay valid. Only the frames recorded before the scope's answer arrives can still carry it.
+	 * A compute shader whose cooked workgroup size exceeds the device's workgroup size or invocation limits is not created at all
+	 * (ExceedsWorkgroupSizeLimits): its entry is marked failed and its dispatches are skipped whatever this variable says.
 	 */
 	TAutoConsoleVariable<int32> CVarSkipFailedPipelines(
 		TEXT("r.WebGPU.SkipFailedPipelines"), 1,
 		TEXT("1: a pipeline whose creation failed validation is marked and its draws and dispatches are skipped (logged once:")
 		TEXT(" WEBGPU pipeline failed). 0: failed pipelines are bound as before, and each command buffer they are set in fails.")
+		TEXT(" A compute pipeline over the device's workgroup size limits is never created, so it is skipped either way.")
 		TEXT(" -WebGPUSkipFailedPipelines=0 sets 0 from the command line (Shipping keeps the command line)."),
 		ECVF_Default);
 
@@ -660,8 +665,9 @@ namespace
 
 	enum class EPipelineKind : uint8 { Render, Compute };
 
-	/** Executor: the pipeline of Key failed validation. Marked (r.WebGPU.SkipFailedPipelines), logged once */
-	void MarkFailed(uint32 Key, EPipelineKind Kind, const FString& What, WGPUStringView Message)
+	/** Executor: the pipeline of Key failed validation (marked: r.WebGPU.SkipFailedPipelines), or bDeviceLimit: it was not created
+	 *  because the shader exceeds the device's limits (always marked: there is nothing to bind). Logged once */
+	void MarkFailed(uint32 Key, EPipelineKind Kind, const FString& What, WGPUStringView Message, bool bDeviceLimit = false, bool bNoPipeline = false)
 	{
 		FCachedPipeline* Cached = Pipelines().Find(Key);
 		if (!Cached)
@@ -690,7 +696,7 @@ namespace
 		{
 			return;
 		}
-		Cached->bFailed = SkipFailedPipelines();
+		Cached->bFailed = SkipFailedPipelines() || bDeviceLimit || bNoPipeline;   // an entry with no pipeline object has nothing to bind
 		static TSet<uint32> Logged;
 		if (Logged.Contains(Key))
 		{
@@ -707,8 +713,93 @@ namespace
 		// and the page's hook, which may start the forward tier or stop with a message (wasm-play.js)
 		const FTCHARToUTF8 EntryText(*What);
 		const FTCHARToUTF8 MessageText(*Text);
-		WebGPUCallPagePipelineFailed(bCompute ? 1 : 0, EntryText.Get(), MessageText.Get(), (GWebGPU.bSM5 || GWebGPU.bMobileDeferred) ? 1 : 0);
+		WebGPUCallPagePipelineFailed(bCompute ? 1 : 0, EntryText.Get(), MessageText.Get(), (GWebGPU.bSM5 || GWebGPU.bMobileDeferred) ? 1 : 0, bDeviceLimit ? 1 : 0,
+			GWebGPU.bSM5 ? 2 : GWebGPU.bMobileDeferred ? 1 : 0);
 #endif
+	}
+
+	/** The compute shader's workgroup size (its cooked header) exceeds the device's limits on workgroup size or invocations per
+	 *  workgroup, so its pipeline cannot be created. OutWhy names the sizes and limits */
+	bool ExceedsWorkgroupSizeLimits(const FWebGPUShaderData* CS, FString& OutWhy)
+	{
+		if (!CS || !CS->View.Header)
+		{
+			return false;
+		}
+		const uint32* Size = CS->View.Header->WorkgroupSize;
+		const WGPULimits& L = GWebGPU.Limits;
+		const uint64 Invocations = uint64(Size[0]) * Size[1] * Size[2];
+		const bool bSize = (L.maxComputeWorkgroupSizeX && Size[0] > L.maxComputeWorkgroupSizeX) || (L.maxComputeWorkgroupSizeY && Size[1] > L.maxComputeWorkgroupSizeY)
+			|| (L.maxComputeWorkgroupSizeZ && Size[2] > L.maxComputeWorkgroupSizeZ);
+		const bool bInvocations = L.maxComputeInvocationsPerWorkgroup && Invocations > L.maxComputeInvocationsPerWorkgroup;
+		if (!bSize && !bInvocations)
+		{
+			return false;
+		}
+		OutWhy = FString::Printf(TEXT("workgroup_size(%u, %u, %u) exceeds the device's limits (%u, %u, %u; %u invocations); not created"), Size[0], Size[1], Size[2],
+			L.maxComputeWorkgroupSizeX, L.maxComputeWorkgroupSizeY, L.maxComputeWorkgroupSizeZ, L.maxComputeInvocationsPerWorkgroup);
+		return true;
+	}
+
+	/** Executor: the compute pipeline of Key exceeds the device's workgroup size limits: its entry (added if missing) is marked
+	 *  failed without a pipeline being created, so it is never bound */
+	FCachedPipeline* MarkOverWorkgroupLimits(uint32 Key, const FWebGPUShaderData* CS, const FStageGroup& Group, const FString& Why)
+	{
+		FCachedPipeline* Cached = Pipelines().Find(Key);
+		if (!Cached)
+		{
+			FCachedPipeline Failed;
+			Failed.Layouts[0] = Group.Layout ? Group.Layout : EmptyLayout();
+			Cached = &Pipelines().Add(Key, Failed);
+		}
+		const FTCHARToUTF8 WhyText(*Why);
+		MarkFailed(Key, EPipelineKind::Compute, CS ? FString(ANSI_TO_TCHAR(*CS->EntryPoint)) : FString(), WGPUStringView{ WhyText.Get(), size_t(WhyText.Length()) }, true);
+		return Cached;
+	}
+
+	/** A compute prewarm's failure, held until a dispatch needs the kernel (a record lists kernels this run may never dispatch) */
+	struct FHeldFailure
+	{
+		FString What;
+		FString Text;
+		bool bDeviceLimit = false;
+	};
+
+	/** Executor: compute prewarms that failed validation or exceed the device's workgroup limits, by pipeline key */
+	TMap<uint32, FHeldFailure>& HeldFailures()
+	{
+		static TMap<uint32, FHeldFailure> Map;
+		return Map;
+	}
+
+	/** Executor: a compute prewarm of Key failed (validation, or bDeviceLimit: not created). Its entry stays, marked, so a dispatch
+	 *  skips it instead of creating it again and binding it before its error scope answers; nothing is logged or reported until
+	 *  a dispatch needs it (ReportHeldFailure) */
+	void HoldFailure(uint32 Key, const FStageGroup& Group, const FString& What, const FString& Text, bool bDeviceLimit)
+	{
+		FCachedPipeline* Cached = Pipelines().Find(Key);
+		if (!Cached)
+		{
+			FCachedPipeline Failed;
+			Failed.Layouts[0] = Group.Layout ? Group.Layout : EmptyLayout();
+			Cached = &Pipelines().Add(Key, Failed);
+		}
+		Cached->bPending = false;
+		Cached->bFailed = true;
+		HeldFailures().Add(Key, FHeldFailure{ What, Text, bDeviceLimit });
+	}
+
+	/** Executor: the first dispatch that needs the held failure of Key logs it and tells the page, once */
+	void ReportHeldFailure(uint32 Key, FCachedPipeline& Cached)
+	{
+		FHeldFailure Held;
+		if (!HeldFailures().RemoveAndCopyValue(Key, Held))
+		{
+			return;
+		}
+		const FTCHARToUTF8 Text(*Held.Text);
+		Cached.bFailed = false;   // MarkFailed marks (and logs) only an entry not marked yet; it marks this one again (no pipeline)
+		MarkFailed(Key, EPipelineKind::Compute, Held.What, WGPUStringView{ Text.Get(), size_t(Text.Length()) }, Held.bDeviceLimit, true);
 	}
 
 	struct FCreationScope
@@ -1358,6 +1449,24 @@ namespace UE::WebGPU
 		// By the shader's content hash, as render pipelines; a module address can be reused after a GC
 		const uint32 Key = ComputeKey(CS, Group);
 		FCachedPipeline* Cached = Pipelines().Find(Key);
+		if (Cached && Cached->bFailed && !Cached->Compute)
+		{
+			ReportHeldFailure(Key, *Cached);   // a prewarm's failure: reported at the first dispatch that needs it
+			return Cached;
+		}
+		FString OverLimit;
+		if ((!Cached || (!Cached->Compute && !Cached->bFailed)) && ExceedsWorkgroupSizeLimits(CS, OverLimit))
+		{
+			// Not created: binding a pipeline over the limits would invalidate this submit's command buffer before its error
+			// scope could mark it. A recorded list still gets the line (another device may have the limits for it)
+			if (!Cached && Recording())
+			{
+				FString Line = RecordComputeLine(Key, CS, Group);
+				FScopeLock Lock(&PipelineRecord().Lock);
+				PipelineRecord().Lines.Add(MoveTemp(Line));
+			}
+			return MarkOverWorkgroupLimits(Key, CS, Group, OverLimit);
+		}
 		if (Cached && Cached->bPending && !Cached->Compute)
 		{
 			// A prewarm still compiling: a dispatch cannot be skipped, so the pipeline is made now (the async result is dropped)
@@ -1580,6 +1689,15 @@ void WebGPUPrewarmComputePipeline(const FWebGPUComputePrewarmDesc& Desc)
 			ComputeInFlight(-1);
 			return;
 		}
+		FString OverLimit;
+		if (ExceedsWorkgroupSizeLimits(CS, OverLimit))
+		{
+			// Not created; held, as a prewarm that fails validation is: reported when a dispatch needs it
+			HoldFailure(Key, Group, FString(ANSI_TO_TCHAR(*CS->EntryPoint)), OverLimit, true);
+			++GComputeSkipped;
+			ComputeInFlight(-1);
+			return;
+		}
 		FCachedPipeline NewPipeline;
 		NewPipeline.Layouts[0] = Group.Layout ? Group.Layout : EmptyLayout();
 		NewPipeline.bPending = true;
@@ -1620,12 +1738,18 @@ void WebGPUPrewarmComputePipeline(const FWebGPUComputePrewarmDesc& Desc)
 					Pipeline = nullptr;
 					++GComputeReady;
 				}
+				else if (!Entry->Compute && (Status == WGPUCreatePipelineAsyncStatus_ValidationError || Status == WGPUCreatePipelineAsyncStatus_InternalError))
+				{
+					// Failed validation (WebKit reports such a failure as an internal error): held and marked, so a dispatch skips it instead of creating the same invalid pipeline and
+					// binding it before its error scope answers (that submit's command buffer would be invalid). Only a dispatch that
+					// needs it reports it (the page may restart in forward for it): a record lists kernels this run may never
+					// dispatch, such as the virtual texture feedback hash table, which WebKit 27 cannot compile and which is not run
+					// with r.VT.FeedbackCompaction 0
+					HoldFailure(Key, FStageGroup(), *EntryPoint, WebGPUToString(Message).Replace(TEXT("\n"), TEXT(" ")), false);
+				}
 				else if (!Entry->Compute)
 				{
-					// Failed: the next dispatch makes it synchronously, as without a prewarm, and only that failure is reported (the
-					// page may restart in forward for it). A record lists kernels this run may never dispatch: the virtual texture
-					// feedback hash table, which WebKit 27 cannot compile, is not run with r.VT.FeedbackCompaction 0
-					Pipelines().Remove(Key);
+					Pipelines().Remove(Key);   // another failure: the next dispatch makes it synchronously, as without a prewarm
 				}
 			}
 			if (Pipeline)

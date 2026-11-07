@@ -54,7 +54,9 @@ struct FWebGPUComputePrewarmDesc
 };
 
 /** Queues the compute pipeline's async creation on the executor (r.WebGPU.PendingComputePipelines while it compiles); a
- *  dispatch that needs it before it is ready creates it synchronously (counted as late) */
+ *  dispatch that needs it before it is ready creates it synchronously (counted as late). A shader over the device's workgroup
+ *  size limits is not created, and one that fails is not created again: either is kept marked, its dispatches are skipped, and the
+ *  first dispatch that needs it tells the page */
 WEBGPURHI_API void WebGPUPrewarmComputePipeline(const FWebGPUComputePrewarmDesc& Desc);
 
 /** -WebGPUPipelineRecord: the JSON lines recorded since the last call, one per new render or compute pipeline */
