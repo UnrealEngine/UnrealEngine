@@ -141,7 +141,7 @@ namespace UE::WasmPage::SkyRecapture
 		FCoreUObjectDelegates::PostLoadMapWithWorld.AddStatic(&OnPostLoadMap);
 		FCoreDelegates::OnEndFrame.AddStatic(&OnEndFrame);
 		// After GEngine->Init (its view extensions) and before GEngine->Start loads the first map and captures its sky
-		FCoreDelegates::OnPostEngineInit.AddLambda([]()
+		FCoreDelegates::GetOnPostEngineInit().AddLambda([]()
 		{
 			GCaptureShadowsExtension = FSceneViewExtensions::NewExtension<FCaptureShadowsExtension>();
 		});
