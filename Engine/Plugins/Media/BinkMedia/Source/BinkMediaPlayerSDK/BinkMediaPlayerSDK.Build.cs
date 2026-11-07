@@ -82,10 +82,6 @@ public class BinkMediaPlayerSDK : ModuleRules
 				Lib = null; // Unsupported platform
 				PublicDependencyModuleNames.Add("MetalRHI");
 			}
-			else if (Platform == "Wasm")
-			{
-				Lib = null; // Unsupported platform: there is no web build of the Bink video library (BinkUnrealWasm.a)
-			}
 			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Apple))
 			{
 				Lib = "BinkUnreal" + Platform + ".a";
