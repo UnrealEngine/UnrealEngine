@@ -568,6 +568,59 @@ void FModelContextProtocolServerToolCallFramingTests::Define()
 	});
 }
 
+BEGIN_DEFINE_SPEC(FModelContextProtocolServerNotificationTests, "AIAssistant.ModelContextProtocol.Server.Notifications", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+END_DEFINE_SPEC(FModelContextProtocolServerNotificationTests)
+
+void FModelContextProtocolServerNotificationTests::Define()
+{
+	using namespace UE::ModelContextProtocol;
+
+	const auto Send = [](FModelContextProtocolServer& Server, const FString& SessionId, const TSharedPtr<FJsonValue>& RequestId, const FString& Method)
+	{
+		FHttpServerRequest Request;
+		Request.Headers.Add(TEXT("Mcp-Session-Id"), {SessionId});
+		TUniquePtr<FHttpServerResponse> Response;
+		FServerAccessor::ProcessJsonRpcCall(Server, Request, RequestId, Method, nullptr, TOptional<EProtocolVersion>(), [&Response](TUniquePtr<FHttpServerResponse>&& Value) { Response = MoveTemp(Value); });
+		return Response;
+	};
+
+	It("accepts a client notification it has no handler for", [this, Send]()
+	{
+		FModelContextProtocolServer Server;
+		const TSharedRef<FModelContextProtocolSession> Session = FServerAccessor::AddInitializedSession(Server, TEXT("unhandled-notification"));
+		const TUniquePtr<FHttpServerResponse> Response = Send(Server, Session->ID, nullptr, TEXT("notifications/roots/list_changed"));
+		if (!TestTrue("The notification receives a response", Response.IsValid())) { return; }
+		TestEqual("The notification is accepted", Response->Code, EHttpServerResponseCodes::Accepted);
+		TestTrue("The response has no body", Response->Body.IsEmpty());
+	});
+
+	It("rejects an unhandled notification for an unknown session", [this, Send]()
+	{
+		FModelContextProtocolServer Server;
+		const TUniquePtr<FHttpServerResponse> Response = Send(Server, TEXT("unknown-session"), nullptr, TEXT("notifications/roots/list_changed"));
+		if (!TestTrue("The notification receives a response", Response.IsValid())) { return; }
+		TestEqual("An unknown session returns 404 so the client can reinitialize", Response->Code, EHttpServerResponseCodes::NotFound);
+	});
+
+	It("rejects a request for an unknown notification method", [this, Send]()
+	{
+		FModelContextProtocolServer Server;
+		const TSharedRef<FModelContextProtocolSession> Session = FServerAccessor::AddInitializedSession(Server, TEXT("notification-method-request"));
+		const TUniquePtr<FHttpServerResponse> Response = Send(Server, Session->ID, MakeShared<FJsonValueNumber>(1), TEXT("notifications/roots/list_changed"));
+		if (!TestTrue("The request receives a response", Response.IsValid())) { return; }
+		TestEqual("A request with an id is not treated as a notification", Response->Code, EHttpServerResponseCodes::BadRequest);
+	});
+
+	It("rejects a request without an id whose method is not a notification", [this, Send]()
+	{
+		FModelContextProtocolServer Server;
+		const TSharedRef<FModelContextProtocolSession> Session = FServerAccessor::AddInitializedSession(Server, TEXT("idless-request"));
+		const TUniquePtr<FHttpServerResponse> Response = Send(Server, Session->ID, nullptr, TEXT("tools/list"));
+		if (!TestTrue("The request receives a response", Response.IsValid())) { return; }
+		TestEqual("Only notifications/ methods may omit the id", Response->Code, EHttpServerResponseCodes::BadRequest);
+	});
+}
+
 BEGIN_DEFINE_SPEC(FModelContextProtocolServerToolProtocolVersionTests, "AIAssistant.ModelContextProtocol.Server.ToolProtocolVersion", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 	bool bPreviousToolSearch = false;
 END_DEFINE_SPEC(FModelContextProtocolServerToolProtocolVersionTests)
@@ -1913,6 +1966,7 @@ namespace
 		{TEXT("initialize"), TEXT("{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"ModalLoopTest\",\"version\":\"1.0\"}}"), false, true},
 		{TEXT("notifications/initialized"), TEXT(""), true, true},
 		{TEXT("notifications/cancelled"), TEXT("{\"requestId\":99}"), true, true},
+		{TEXT("notifications/roots/list_changed"), TEXT(""), true, true},
 		{TEXT("tools/list"), TEXT(""), false, true},
 		{TEXT("tools/call"), TEXT("{\"name\":\"modal_loop_tool\",\"arguments\":{}}"), false, false},
 		{TEXT("resources/list"), TEXT(""), false, false},

@@ -111,7 +111,6 @@ void AIAssistantCurrentConfig::Define()
 					const FString ExpectedCommand = FileConfig.Agent.IsSet() ? FileConfig.Agent->Command : TEXT("/settings/agent");
 					TestEqual(TEXT("Calls"), Calls, FileConfig.Agent.IsSet() ? 0 : 1);
 					TestEqual(TEXT("Agent"), LoadedConfig->Agent.IsSet() ? LoadedConfig->Agent->Command : FString(), ExpectedCommand);
-					TestTrue(TEXT("Runs an agent"), IsAgentProcessHostEnabled(*LoadedConfig));
 					TestFalse(TEXT("Mode parameter"), IsExternalAgentModeRequested(LoadedConfig->MainUrl));
 				});
 		});

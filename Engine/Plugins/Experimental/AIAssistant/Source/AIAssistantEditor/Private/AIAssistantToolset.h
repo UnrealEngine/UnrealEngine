@@ -56,7 +56,8 @@ public:
 	bool bUseExternalAgent = false;
 
 	/// The agent to run. Install its package first, then restart the editor so it can find the
-	/// program on PATH.
+	/// program on PATH. If the editor still cannot find it, restart the program you start the
+	/// editor from, such as the Epic Games Launcher.
 	UPROPERTY(Config, EditAnywhere, Category="Unreal Assistant|External Agent")
 	EAIAssistantExternalAgent ExternalAgent = EAIAssistantExternalAgent::ClaudeCode;
 

@@ -128,12 +128,18 @@ namespace UE::AIAssistant
 		FText Title;
 		// Escaped for the notification's rich text.
 		FText Detail;
+		// The program found, while it is not yet approved, so Switch can approve the command line the
+		// user was shown.
+		TOptional<FExternalAgentLaunch> AgentToApprove;
+		// The approval key of the program found, whether or not it is approved yet.
+		FString ApprovalKey;
 	};
 
-	// Returns the confirmation's text for AgentId from the settings alone, so nothing the page sends
-	// reaches it. Returns unset for an unknown ID.
+	// Returns the confirmation's text for AgentId from the settings, so nothing the page sends reaches
+	// it. Shows the full path of the program Environment finds, as the run approval does, or the
+	// command as written when none is found. Returns unset for an unknown ID.
 	TOptional<FAgentSelectionConfirmationText> GetAgentSelectionConfirmationText(
-		const UAIAssistantContextUser& Settings, const FString& AgentId, const FString& ProjectDirectory);
+		const UAIAssistantContextUser& Settings, const FString& AgentId, const FExternalAgentEnvironment& Environment);
 
 	// Applies the page's selection of the service at once, and shows a confirmation for an external
 	// agent that applies the selection only when the user accepts it. Selecting what already runs
@@ -144,19 +150,24 @@ namespace UE::AIAssistant
 	// can be told again what the panel runs.
 	FSimpleMulticastDelegate& OnExternalAgentSelectionDeclined();
 
+	// Broadcasts after the user confirms a switch the page asked for. The settings change alone does not
+	// refresh the panel when the previous preset ran the same command, so listeners refresh it, which
+	// starts the agent or asks to approve it.
+	FSimpleMulticastDelegate& OnAgentSelectionConfirmed();
+
 	// Paces the confirmations of the page's agent selections. One shows at a time and a newer
-	// selection replaces it, so a button on a replaced confirmation does nothing. After the user
-	// declines, the page cannot ask again for a while, so repeated requests cannot wear the user down.
+	// selection replaces it, so a button on a replaced confirmation does nothing. After the page
+	// withdraws a confirmation, its next request waits ConfirmDelaySeconds, so it cannot stack up
+	// prompts by asking and withdrawing.
 	class FAgentSelectionConfirmations
 	{
 	public:
 		// Seconds before Switch responds, so a click aimed at the page cannot land on it.
 		static constexpr double ConfirmDelaySeconds = 1.0;
-		// Seconds after a decline during which the page's selections are ignored.
-		static constexpr double DeclineCooldownSeconds = 5.0;
 
 		// Returns the serial of a new confirmation to show for AgentId, replacing any shown one, or
-		// unset while the decline cooldown lasts.
+		// unset within ConfirmDelaySeconds of a withdrawal, so a page cannot stack up prompts by
+		// asking and withdrawing.
 		TOptional<uint32> HandleRequested(const FString& AgentId, double NowSeconds);
 
 		// Returns whether Switch on the confirmation with this serial responds at NowSeconds.
@@ -172,13 +183,12 @@ namespace UE::AIAssistant
 		// Switch responds.
 		TOptional<FString> HandleConfirmed(uint32 Serial, double NowSeconds);
 
-		// Returns whether the confirmation with this serial was the one showing, and starts the
-		// decline cooldown if it was.
-		bool HandleDeclined(uint32 Serial, double NowSeconds);
+		// Returns whether the confirmation with this serial was the one showing.
+		bool HandleDeclined(uint32 Serial);
 
-		// Forgets the confirmation showing, without a cooldown, because the page moved on: it selected
-		// the service or what already runs.
-		void HandleWithdrawn();
+		// Forgets the confirmation showing because the page moved on: it selected the service or what
+		// already runs.
+		void HandleWithdrawn(double NowSeconds);
 
 	private:
 		struct FPending
@@ -189,7 +199,7 @@ namespace UE::AIAssistant
 		};
 		TOptional<FPending> Pending;
 		uint32 LastSerial = 0;
-		TOptional<double> DeclinedSeconds;
+		TOptional<double> WithdrawnSeconds;
 	};
 
 	// Turns external-agent mode off when the settings still resolve to the command line the user
@@ -212,6 +222,9 @@ namespace UE::AIAssistant
 		// Dismiss closes the request's notification.
 		void Add(const FString& ApprovalKey, TFunction<void()> Dismiss = nullptr);
 		void Remove(const FString& ApprovalKey);
+		// Dismisses and forgets the request for ApprovalKey, once its command line is approved another
+		// way, so Don't Allow on its notification cannot turn the approved agent off.
+		void Dismiss(const FString& ApprovalKey);
 		// Returns whether a request is pending for the command line this selection resolves to.
 		bool IsPendingFor(const TOptional<FExternalAgentLaunch>& SelectedAgent, const FExternalAgentEnvironment& Environment) const;
 		// Dismisses and forgets the requests for every other command line, so Allow or Don't Allow
