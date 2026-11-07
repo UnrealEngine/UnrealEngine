@@ -19,6 +19,7 @@
 #include "LumenHairTracing.ush"
 #include "../SceneTextureParameters.ush"
 #include "../HZB.ush"
+#include "../ComputeShaderUtils.ush"
 
 #ifndef THREADGROUP_SIZE
 #define THREADGROUP_SIZE 0
@@ -504,6 +505,7 @@ void ScreenProbeCompactTracesCS(
 #ifdef SetupCompactedTracesIndirectArgsCS
 
 RWBuffer<uint> RWScreenProbeCompactTracingIndirectArgs;
+uint3 MaxDispatchThreadGroupsPerDimension;
 
 [numthreads(1, 1, 1)]
 void SetupCompactedTracesIndirectArgsCS(
@@ -511,17 +513,20 @@ void SetupCompactedTracesIndirectArgsCS(
 	uint3 DispatchThreadId : SV_DispatchThreadID,
 	uint3 GroupThreadId : SV_GroupThreadID)
 {
+	// A full screen of misses at high probe density can need more groups than one dimension allows, so the group counts wrap
+	// into Y and Z (the trace shaders index with GetUnWrappedDispatchThreadId)
+
 	// THREADGROUP_SIZE_64
-	WriteDispatchIndirectArgs(RWScreenProbeCompactTracingIndirectArgs, 0, DivideAndRoundUp64(CompactedTraceTexelAllocator[0]), 1, 1);
+	WriteDispatchIndirectArgs(RWScreenProbeCompactTracingIndirectArgs, 0, GetGroupCountWrapped(DivideAndRoundUp64(CompactedTraceTexelAllocator[0]), MaxDispatchThreadGroupsPerDimension.xy));
 
 	// THREADGROUP_SIZE_32
-	WriteDispatchIndirectArgs(RWScreenProbeCompactTracingIndirectArgs, 1, DivideAndRoundUp32(CompactedTraceTexelAllocator[0]), 1, 1);
+	WriteDispatchIndirectArgs(RWScreenProbeCompactTracingIndirectArgs, 1, GetGroupCountWrapped(DivideAndRoundUp32(CompactedTraceTexelAllocator[0]), MaxDispatchThreadGroupsPerDimension.xy));
 
 	// LightSample THREADGROUP_SIZE_64
-	WriteDispatchIndirectArgs(RWScreenProbeCompactTracingIndirectArgs, 2, DivideAndRoundUp64(CompactedTraceTexelAllocator[1]), 1, 1);
+	WriteDispatchIndirectArgs(RWScreenProbeCompactTracingIndirectArgs, 2, GetGroupCountWrapped(DivideAndRoundUp64(CompactedTraceTexelAllocator[1]), MaxDispatchThreadGroupsPerDimension.xy));
 
 	// LightSample THREADGROUP_SIZE_32
-	WriteDispatchIndirectArgs(RWScreenProbeCompactTracingIndirectArgs, 3, DivideAndRoundUp32(CompactedTraceTexelAllocator[1]), 1, 1);
+	WriteDispatchIndirectArgs(RWScreenProbeCompactTracingIndirectArgs, 3, GetGroupCountWrapped(DivideAndRoundUp32(CompactedTraceTexelAllocator[1]), MaxDispatchThreadGroupsPerDimension.xy));
 }
 
 #endif
@@ -697,11 +702,12 @@ void ScreenProbeTraceMeshSDFsCS(
 	uint3 DispatchThreadId : SV_DispatchThreadID,
 	uint3 GroupThreadId : SV_GroupThreadID)
 {
-	if (DispatchThreadId.x < CompactedTraceTexelAllocator[0])
+	const uint TraceIndex = GetUnWrappedDispatchThreadId(GroupId, GroupThreadId.x, PROBE_TRACE_THREADGROUP_SIZE_1D);
+	if (TraceIndex < CompactedTraceTexelAllocator[0])
 	{
 		uint ScreenProbeIndex;
 		uint2 TraceTexelCoord;
-		ReadTraceTexel(DispatchThreadId.x, ScreenProbeIndex, TraceTexelCoord);
+		ReadTraceTexel(TraceIndex, ScreenProbeIndex, TraceTexelCoord);
 
 		uint2 ScreenProbeAtlasCoord = uint2(ScreenProbeIndex % ScreenProbeAtlasViewSize.x, ScreenProbeIndex / ScreenProbeAtlasViewSize.x);
 		TraceMeshSDFs(ScreenProbeAtlasCoord, TraceTexelCoord, ScreenProbeIndex);
@@ -878,11 +884,12 @@ void ScreenProbeTraceVoxelsCS(
 	uint3 DispatchThreadId : SV_DispatchThreadID,
 	uint3 GroupThreadId : SV_GroupThreadID)
 {
-	if (DispatchThreadId.x < CompactedTraceTexelAllocator[0])
+	const uint TraceIndex = GetUnWrappedDispatchThreadId(GroupId, GroupThreadId.x, PROBE_TRACE_THREADGROUP_SIZE_1D);
+	if (TraceIndex < CompactedTraceTexelAllocator[0])
 	{
 		uint ScreenProbeIndex;
 		uint2 TraceTexelCoord;
-		ReadTraceTexel(DispatchThreadId.x, ScreenProbeIndex, TraceTexelCoord);
+		ReadTraceTexel(TraceIndex, ScreenProbeIndex, TraceTexelCoord);
 
 		uint2 ScreenProbeAtlasCoord = uint2(ScreenProbeIndex % ScreenProbeAtlasViewSize.x, ScreenProbeIndex / ScreenProbeAtlasViewSize.x);
 		TraceVoxels(ScreenProbeAtlasCoord, TraceTexelCoord, ScreenProbeIndex);
