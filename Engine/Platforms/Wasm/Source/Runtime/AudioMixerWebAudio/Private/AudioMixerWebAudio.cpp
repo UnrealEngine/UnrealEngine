@@ -324,6 +324,9 @@ namespace Audio
 			{
 				bStop.store(false);
 				State[3].store(1);
+				// A stream stopped while dropping starts over: not stalled until the worklet again reads nothing for half a second
+				LastReadTime = 0.0;
+				bDropping = false;
 				if (!WantsAudioThread() || !StartAudioThread())
 				{
 					Feeder = FRunnableThread::Create(&FeederRunnable, TEXT("WebAudioFeeder"), 128 * 1024, TPri_AboveNormal);
@@ -412,9 +415,14 @@ namespace Audio
 			const uint32 Frames = uint32(Staging.Num() / NumChannels);
 			const uint32 Read = uint32(State[0].load());
 			const uint32 Write = uint32(State[1].load());
-			if (Write - Read > TargetFill || !bIsDeviceInitialized)
+			if (!bIsDeviceInitialized)
 			{
 				return false;
+			}
+			const bool bStalled = IsWorkletStalled(Read);
+			if (Write - Read > TargetFill)
+			{
+				return bStalled && DropOneBuffer(Frames);
 			}
 			ReadNextBuffer();
 			State[4].store(UnderrunCount);
@@ -425,6 +433,57 @@ namespace Audio
 				Ring[Index + 1] = Staging[Frame * NumChannels + 1];
 			}
 			State[1].store(int32(Write + Frames));
+			return true;
+		}
+
+		/** Whether the worklet has read nothing for half a second: the browser holds the context suspended (no input yet) */
+		bool IsWorkletStalled(uint32 Read)
+		{
+			const double Now = FPlatformTime::Seconds();
+			if (Read != LastRead || LastReadTime == 0.0)
+			{
+				if (bDropping)
+				{
+					bDropping = false;
+					UE_LOG(LogAudioMixerWebAudio, Log, TEXT("WebAudio: the browser plays again; the mixer's buffers go to it"));
+				}
+				LastRead = Read;
+				LastReadTime = Now;
+				return false;
+			}
+			return (Now - LastReadTime) > 0.5;
+		}
+
+		/**
+		 * While the worklet is stalled, takes and drops one mixer buffer per buffer of real time. The mixer pumps its command
+		 * queue only as it renders, so with nothing taking its buffers that queue grows without bound.
+		 */
+		bool DropOneBuffer(uint32 Frames)
+		{
+			const double Now = FPlatformTime::Seconds();
+			if (!bDropping)
+			{
+				bDropping = true;
+				NextDrop = Now;
+				// What the ring still holds is from before the stall: silence, not stale sound, when the browser plays again
+				const uint32 Read = uint32(State[0].load());
+				const uint32 Write = uint32(State[1].load());
+				for (uint32 Frame = Read; Frame != Write; ++Frame)
+				{
+					const uint32 Index = (Frame & (RingFrames - 1)) * NumChannels;
+					Ring[Index] = 0.0f;
+					Ring[Index + 1] = 0.0f;
+				}
+				UE_LOG(LogAudioMixerWebAudio, Log, TEXT("WebAudio: the browser plays nothing (audio suspended until the first input); the mixer runs on and its buffers are dropped"));
+			}
+			if (Now < NextDrop)
+			{
+				return false;
+			}
+			const double BufferSeconds = double(Frames) / double(FMath::Max(AudioStreamInfo.DeviceInfo.SampleRate, 8000));
+			NextDrop = FMath::Max(NextDrop + BufferSeconds, Now - 0.1);
+			ReadNextBuffer();
+			State[4].store(UnderrunCount);
 			return true;
 		}
 
@@ -601,6 +660,10 @@ namespace Audio
 		std::atomic<bool> bAudioThread{ false };   // this device renders and feeds on AudioThread (RendersOnOwnThread, read by the mixer on both threads)
 		bool bAudioThreadRunning = false;
 		double TickNextLog = 0.0;   // FeedTick's next counters line
+		uint32 LastRead = 0;        // the worklet's read counter when last seen to move, and when (IsWorkletStalled)
+		double LastReadTime = 0.0;
+		double NextDrop = 0.0;      // DropOneBuffer's next buffer while bDropping
+		bool bDropping = false;
 		struct FShared
 		{
 			std::atomic<int32> State[5];              // frames read, frames written, underruns, running (2 stop, 3 stopped), mixer underruns
