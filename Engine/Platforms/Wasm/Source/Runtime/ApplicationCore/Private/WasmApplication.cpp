@@ -9,6 +9,7 @@
 #include "IInputDevice.h"
 #include "IInputDeviceModule.h"
 #include "Logging/LogMacros.h"
+#include <atomic>
 #include <emscripten/emscripten.h>
 #include <emscripten/html5.h>
 #include <emscripten/proxying.h>
@@ -18,6 +19,10 @@ DEFINE_LOG_CATEGORY_STATIC(LogWasmInput, Log, All);
 
 static TAutoConsoleVariable<int32> CVarWasmInputLog(TEXT("Wasm.InputLog"), 0,
 	TEXT("1: log every keyboard, mouse and wheel event the Wasm application hands to Slate (P5.6 verification)"));
+
+static TAutoConsoleVariable<int32> CVarWasmEscapeOnPointerLockLoss(TEXT("Wasm.EscapeOnPointerLockLoss"), 1,
+	TEXT("1: when the browser ends pointer lock while the game still has the mouse captured (the player pressed Escape, which ")
+	TEXT("the browser keeps for itself), the game gets an Escape press, so 'Escape opens the pause menu' takes one press. 0: off"));
 
 /** Canvas pixels per CSS pixel: event coordinates are CSS pixels, the canvas is sized in device pixels (index.html) */
 EM_JS(double, WasmApplication_CanvasScale, (), {
@@ -40,7 +45,8 @@ EM_JS(int, WasmApplication_ResizeCanvas, (double Scale), {
  * Main thread: whether the game wants the mouse captured (Slate's high-precision mode). Sets the page hook's wanted flag
  * (index.html: its lock() and the canvas click take pointer lock only while wanted; wasm-play.js reads it for its menu),
  * takes pointer lock now when enabling (works within a click's user activation; otherwise the next click takes it) and
- * releases it when disabling, so a menu's cursor follows the pointer again.
+ * releases it when disabling, so a menu's cursor follows the pointer again. A release marks its exit as the game's own
+ * (ueWebExitingLock), so the lock-loss watch below does not answer it with Escape.
  */
 EM_JS(void, WasmApplication_SetPointerCapture, (int Enable), {
 	if (typeof Module === "undefined") { return; }
@@ -51,8 +57,27 @@ EM_JS(void, WasmApplication_SetPointerCapture, (int Enable), {
 	if (Enable) {
 		if (Page && Page.lock) { Page.lock(); }
 	} else if (document.pointerLockElement) {
+		Module["ueWebExitingLock"] = true;
 		document.exitPointerLock();
 	}
+});
+
+/**
+ * Main thread: counts pointer locks the browser ended while the game wanted the mouse captured (Escape: the browser ends
+ * the lock itself and does not pass the key to the page), in the int at LostAddress, which the game thread reads each pump.
+ * Decided here, in event order with the game's own exits (ueWebExitingLock) and its wanted flag (ueWebPageWanted), so no
+ * proxied state on the game thread can be stale or matched to the wrong change.
+ */
+EM_JS(void, WasmApplication_WatchLockLoss, (int LostAddress), {
+	if (typeof Module === "undefined" || Module["ueWebLockLossWatch"]) { return; }
+	Module["ueWebLockLossWatch"] = true;
+	document.addEventListener("pointerlockchange", function() {
+		// a lock taken again (the game captured before its own exit's change came, or the browser merged them) ends that exit
+		if (document.pointerLockElement) { Module["ueWebExitingLock"] = false; return; }
+		var GameEndedIt = !!Module["ueWebExitingLock"];
+		Module["ueWebExitingLock"] = false;
+		if (!GameEndedIt && Module["ueWebPageWanted"]) { Atomics.add(HEAP32, LostAddress >> 2, 1); }
+	});
 });
 
 /**
@@ -128,6 +153,11 @@ namespace
 	// hundreds of pixels of mouse look (the Third Person camera started pitched fully up or down). Those moves keep their
 	// position and drop their raw delta, as Windows resets its raw-input baseline. Callbacks all run on the game thread
 	bool bResetRawMouseBaseline = true;
+
+	/** Pointer locks the browser ended while the game wanted the mouse captured, counted on the main thread
+	 *  (WasmApplication_WatchLockLoss) and answered with Escape in PumpMessages */
+	std::atomic<int32> BrowserEndedLocks{0};
+	static_assert(sizeof(std::atomic<int32>) == sizeof(int32) && std::atomic<int32>::is_always_lock_free, "read as a plain int by the page");
 
 	/** Keys held when the window loses focus (Alt from Alt+Tab, a tab switch) get no key up from the browser */
 	bool OnBlur(int, const EmscriptenFocusEvent*, void*)
@@ -332,6 +362,8 @@ FWasmApplication::FWasmApplication()
 		Results[0], Results[1], Results[2], Results[3], Results[4], Results[5], Results[6], Results[7], Results[8], Results[9], Results[10], Results[11], Results[12], Results[13]);
 	emscripten_proxy_async(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
 		[](void*) { WasmApplication_HoldCanvasTouches(); }, nullptr);
+	emscripten_proxy_async(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
+		[](void*) { WasmApplication_WatchLockLoss(int(UPTRINT(&BrowserEndedLocks))); }, nullptr);
 	UE_LOG(LogWasmInput, Display, TEXT("Wasm application: keyboard, mouse and wheel callbacks on the game thread (canvas scale %.2f)"), GCanvasScale);
 }
 
@@ -435,6 +467,23 @@ void FWasmApplication::PumpMessages(const float TimeDelta)
 {
 	// Runs the event callbacks the main thread proxied to this thread since the last pump
 	emscripten_current_thread_process_queued_calls();
+	// The browser ends pointer lock itself on Escape and does not pass that key press to the page, so the game never saw it:
+	// hand it the Escape press it missed for each lock the browser ended while the game had the mouse captured. Other
+	// browser-side releases (a tab switch, Alt+Tab) also blur the window, and a game that pauses on Escape pausing then is what
+	// native does on focus loss
+	const int32 LostLocks = BrowserEndedLocks.exchange(0);
+	if (LostLocks > 0 && CVarWasmEscapeOnPointerLockLoss.GetValueOnGameThread() != 0)
+	{
+		constexpr int32 EscapeKeyCode = 27;
+		FEvent Out;
+		Out.Code = EscapeKeyCode;
+		Out.Character = 0;
+		Out.bRepeat = false;
+		Out.Type = FEvent::EType::KeyDown;
+		Pending.Add(Out);
+		Out.Type = FEvent::EType::KeyUp;
+		Pending.Add(Out);
+	}
 	static bool bFirstPump = true;
 	if (bFirstPump)
 	{
