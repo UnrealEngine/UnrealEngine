@@ -14,6 +14,7 @@
 #include "RHIResources.h"
 #include "RHIContext.h"
 #include "DynamicRHI.h"
+#include "RHITextureReference.h"
 #include "Containers/Queue.h"
 #include <atomic>
 #include <type_traits>
@@ -415,6 +416,26 @@ private:
 	TMap<uint64, WGPUTextureView> Views;
 };
 
+/**
+ * The RHI's texture references (RHICreateTextureReference), with a second view of the target for the executor. The engine's
+ * view (ReferencedTexture) is retargeted when the command list holding the update is translated, as FDynamicRHI does: the RHI's
+ * translate-time calls see the update at its place in the list, and render-thread readers see it once that list is translated.
+ * Draws resolve ExecutorTexture when the executor builds their bind groups: a closure queued at the same point retargets it, so
+ * draws queued before an update still bind the old texture, and the new one is bound only after the copies and uploads queued
+ * ahead of the update.
+ */
+class FWebGPUTextureReference final : public FRHITextureReference
+{
+public:
+	explicit FWebGPUTextureReference(FRHITexture* InTexture) : FRHITextureReference(InTexture), ExecutorTexture(GetReferencedTexture()) {}
+
+	/** The engine's view, on the thread that translates the command list */
+	void SetEngineTexture(FRHITexture* InTexture) { SetReferencedTexture(InTexture); }
+
+	/** The executor's view: set at creation, then only on the executor (AsTexture reads it) */
+	TRefCountPtr<FRHITexture> ExecutorTexture;
+};
+
 class FWebGPUSamplerState : public FRHISamplerState
 {
 public:
@@ -676,6 +697,8 @@ public:
 	virtual void* LockBuffer_BottomOfPipe(FRHICommandListBase& RHICmdList, FRHIBuffer* Buffer, uint32 Offset, uint32 Size, EResourceLockMode LockMode) final override;
 	virtual void UnlockBuffer_BottomOfPipe(FRHICommandListBase& RHICmdList, FRHIBuffer* Buffer) final override;
 	virtual void RHIReplaceResources(FRHICommandListBase& RHICmdList, TArray<FRHIResourceReplaceInfo>&& ReplaceInfos) final override;
+	virtual FTextureReferenceRHIRef RHICreateTextureReference(FRHICommandListBase& RHICmdList, FRHITexture* InReferencedTexture) final override;
+	virtual void RHIUpdateTextureReference(FRHICommandListBase& RHICmdList, FRHITextureReference* TextureRef, FRHITexture* NewTexture) final override;
 
 	virtual FRHICalcTextureSizeResult RHICalcTexturePlatformSize(FRHITextureDesc const& Desc, uint32 FirstMipIndex) final override;
 	virtual void RHIGetTextureMemoryStats(FTextureMemoryStats& OutStats) final override;

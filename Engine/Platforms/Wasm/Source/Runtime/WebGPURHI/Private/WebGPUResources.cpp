@@ -987,6 +987,43 @@ uint32 FWebGPUDynamicRHI::RHIComputeMemorySize(FRHITexture* TextureRHI)
 	return TextureRHI ? uint32(WebGPUTextureSize(TextureRHI->GetDesc())) : 0;
 }
 
+FTextureReferenceRHIRef FWebGPUDynamicRHI::RHICreateTextureReference(FRHICommandListBase& RHICmdList, FRHITexture* InReferencedTexture)
+{
+	return new FWebGPUTextureReference(InReferencedTexture ? InReferencedTexture : FRHITextureReference::GetDefaultTexture());
+}
+
+// FDynamicRHI retargets a reference when the render thread translates the command list, but the executor resolved references
+// only when it built a draw's bind group, up to two frames later, so draws already queued sampled the new texture before the
+// work queued ahead of the update (a stream-in's resident-mip copy, and its new mips on the paths that queue them) had written
+// it. The engine's view still changes at translate time; the executor's view (FWebGPUTextureReference) changes in a closure
+// queued at that point, in order with the draws.
+void FWebGPUDynamicRHI::RHIUpdateTextureReference(FRHICommandListBase& RHICmdList, FRHITextureReference* TextureRef, FRHITexture* NewTexture)
+{
+	// Every reference this RHI sees was created by RHICreateTextureReference above
+	RHICmdList.EnqueueLambda(TEXT("WebGPU UpdateTextureReference"), [Ref = TRefCountPtr<FWebGPUTextureReference>(static_cast<FWebGPUTextureReference*>(TextureRef)),
+		New = TRefCountPtr<FRHITexture>(NewTexture)](FRHICommandListBase&) mutable
+	{
+		if (!New.IsValid())
+		{
+			New = FRHITextureReference::GetDefaultTexture();
+		}
+		Ref->SetEngineTexture(New.GetReference());
+		GWebGPUExecutor.Enqueue([Reference = MoveTemp(Ref), Target = MoveTemp(New)]() mutable
+		{
+			if (Reference->ExecutorTexture.GetReference() != Target.GetReference())
+			{
+				BumpBindings();   // a memoized stage group resolved the old texture
+			}
+			TRefCountPtr<FRHITexture> Old = MoveTemp(Reference->ExecutorTexture);
+			Reference->ExecutorTexture = MoveTemp(Target);
+			// The executor never drops the last RHI reference: the render side releases them (WebGPUBindGroups.h)
+			DeferRelease(Old);
+			DeferRelease(Reference);
+		});
+	});
+	RHICmdList.RHIThreadFence(true);   // as FDynamicRHI: a list that retargets references is not translated in parallel
+}
+
 // ----------------------------------------------------------------------------------------------------------------------
 // Samplers, states, declarations
 
