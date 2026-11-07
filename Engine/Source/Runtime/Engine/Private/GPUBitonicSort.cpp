@@ -44,6 +44,11 @@ IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FBitonicSortParameters, "BitonicSortUB"
 
 using FBitonicSortUniformBufferRef = TUniformBufferRef<FBitonicSortParameters>;
 
+bool CanUseBitonicSort()
+{
+	return GRHISupportsRWTextureBuffers && GMaxWorkGroupInvocations >= BITONIC_THREAD_COUNT;
+}
+
 class FBitonicUseWaveOps : SHADER_PERMUTATION_BOOL("BITONIC_USE_WAVE_OPS");
 
 static bool UseWaveOps(EShaderPlatform ShaderPlatform)
@@ -107,6 +112,10 @@ public:
 		if (!GRHISupportsRWTextureBuffers)
 		{
 			return EShaderPermutationPrecacheRequest::NotUsed;
+		}
+		if (!CanUseBitonicSort())
+		{
+			return EShaderPermutationPrecacheRequest::NotUsed;   // groups wider than the device allows (BITONIC_THREAD_COUNT)
 		}
 
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
@@ -187,6 +196,10 @@ public:
 		{
 			return EShaderPermutationPrecacheRequest::NotUsed;
 		}
+		if (!CanUseBitonicSort())
+		{
+			return EShaderPermutationPrecacheRequest::NotUsed;   // groups wider than the device allows (BITONIC_THREAD_COUNT)
+		}
 
 		return EShaderPermutationPrecacheRequest::Precached;
 	}
@@ -257,6 +270,10 @@ public:
 		if (!GRHISupportsRWTextureBuffers)
 		{
 			return EShaderPermutationPrecacheRequest::NotUsed;
+		}
+		if (!CanUseBitonicSort())
+		{
+			return EShaderPermutationPrecacheRequest::NotUsed;   // groups wider than the device allows (BITONIC_THREAD_COUNT)
 		}
 
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
