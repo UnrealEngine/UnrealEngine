@@ -214,7 +214,8 @@ public class WasmPlatform : Platform
 	// content cooked (the cooker filters plugin content by the .uplugin's SupportedTargetPlatforms only), and content that
 	// imports the plugin's modules fails the cook ("imports type ... in a module not enabled for the target platform"). The
 	// folders go to the cooker in a -NeverCookListFile (one per line, so paths with spaces or '+' work). -NeverCookListFile
-	// applies to every platform in the cook, so it is only passed when Wasm is the cook's only platform
+	// applies to every platform in the cook, so it is only passed when Wasm is the cook's only platform, and not from an
+	// installed engine, whose game targets build every plugin
 	public override string GetCookExtraCommandLine(ProjectParams Params)
 	{
 		if (Params.RawProjectPath == null || !FileReference.Exists(Params.RawProjectPath))
@@ -229,6 +230,13 @@ public class WasmPlatform : Platform
 		if (Params.ClientTargetPlatforms.Any(x => x.Type != UnrealTargetPlatform.Wasm) || (Params.DedicatedServer && Params.ServerTargetPlatforms.Any(x => x.Type != UnrealTargetPlatform.Wasm)))
 		{
 			Logger.LogWarning("Wasm: the cook has other platforms too, so the content of the {Count} plugins in [Wasm.Cook] NeverCookPluginContent is cooked", Names.Count);
+			return "";
+		}
+		// An installed engine builds game targets in the shared environment, where DisablePlugins doesn't apply: the plugins are
+		// built into the game, so their content is cooked with them
+		if (UnrealBuildBase.Unreal.IsEngineInstalled())
+		{
+			Logger.LogInformation("Wasm: installed engine, so the content of the {Count} plugins in [Wasm.Cook] NeverCookPluginContent is cooked (the game builds them)", Names.Count);
 			return "";
 		}
 		HashSet<string> Wanted = new(Names.Select(x => x.Trim()).Where(x => x.Length > 0), StringComparer.OrdinalIgnoreCase);
