@@ -22,7 +22,12 @@
  * shader platform, the passes that use AddPass below dispatch an upper bound of groups directly, computed on the CPU from
  * the capacities of the buffers that the pass indexes. Their shaders (LumenWebDirectDispatch.ush, compiled for the web shader
  * compiler only) read the group counts from the indirect arguments the pass would have been dispatched with and return at
- * once from every group at or past them, so each pass does exactly the work of its indirect dispatch.
+ * once from every group at or past them, so each pass does exactly the work of its indirect dispatch. That test compares
+ * each component of the group id, so such a pass's UpperBound must not be wrapped.
+ *
+ * A pass whose shader instead rebuilds its linear group id (GetUnWrappedDispatchGroupId) and tests it against its own work
+ * count (the scene direct lighting light tile slots) may use a bound wrapped into Y and Z with
+ * FComputeShaderUtils::GetGroupCountWrapped. Its shader does not read WebDirectDispatchArgs, so they are bound but unused.
  *
  * On web shader platforms the arguments are bound whether or not the dispatch is direct (an indirect dispatch never runs a
  * group past its own counts, so the test passes for all of them). On other shader platforms nothing is bound, the shaders do
@@ -79,7 +84,8 @@ namespace LumenWebDirectDispatch
 	 * An indirect dispatch of IndirectArgs at IndirectArgsOffset (FComputeShaderUtils::AddPass). On a web shader platform with
 	 * r.Lumen.WebDirectDispatch=1 it is a direct dispatch of UpperBound groups when UpperBound fits the RHI's group count limits.
 	 * UpperBound must cover every group that does work in the indirect dispatch: the shader drops the groups past the counts in
-	 * the indirect arguments, never the groups below them.
+	 * the indirect arguments, never the groups below them. A shader may instead test its linear group id against its own work
+	 * count, and then UpperBound may be wrapped (see the note at the top of this file).
 	 */
 	template<typename TShaderClass>
 	FRDGPassRef AddPass(
@@ -118,7 +124,7 @@ namespace LumenWebDirectDispatch
 
 		if (IsEnabled(ShaderPlatform) && UpperBound.X > 0 && UpperBound.Y > 0 && UpperBound.Z > 0)
 		{
-			// Enabled, but the bound is past the RHI's group count limits (many lights of one type in a shadow slot, for
+			// Enabled, but the bound is past the RHI's group count limits (an unwrapped bound past the limit in X, for
 			// example): the pass stays indirect. Logged once per shader so the fallback is visible.
 			static std::atomic<bool> bLoggedFallback(false);
 			if (!bLoggedFallback.exchange(true))
