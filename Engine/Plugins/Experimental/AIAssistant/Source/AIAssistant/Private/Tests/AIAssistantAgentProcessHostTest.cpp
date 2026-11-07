@@ -1207,6 +1207,118 @@ void FAIAssistantAgentProcessHostTest::Define()
 				TestEqual(TEXT("ExitCode"), Exits[0].Code.Get(0), 3);
 			}
 		});
+
+		It(TEXT("Shares the limited output between agents that keep writing"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Open(TEXT("7"));
+			Harness.Open(TEXT("8"));
+			const TArray<FAgentProcessEvent> OpenEvents = Harness.EventsOfKind(TEXT("opened"));
+			if (!TestEqual(TEXT("NumLaunched"), Harness.ProcessFactory.LaunchedProcesses.Num(), 2)
+				|| !TestEqual(TEXT("NumOpenEvents"), OpenEvents.Num(), 2))
+			{
+				return;
+			}
+			const FString FirstChannelId = OrEmpty(OpenEvents[0].ChannelId);
+			const FString SecondChannelId = OrEmpty(OpenEvents[1].ChannelId);
+			// More output than the limit, from each agent.
+			TArray<uint8> Output;
+			Output.Init('x', 2 * FAgentProcessHost::MaxOutputBytesWhenEndingChannels);
+			Harness.ProcessFactory.LaunchedProcesses[0].Get().PushOutput(Output);
+			Harness.ProcessFactory.LaunchedProcesses[1].Get().PushOutput(Output);
+
+			FConfig Config;
+			Config.Agent.Emplace().Command = TEXT("run-other-agent");
+			Harness.Host->SetConfig(MoveTemp(Config));
+			TMap<FString, int32> NumOutputBytesByChannel;
+			for (const FAgentProcessEvent& Event : Harness.EventsOfKind(TEXT("output")))
+			{
+				TArray<uint8> Bytes;
+				if (TestTrue(TEXT("Decodes"), FBase64::Decode(Event.Base64.Get(FString()), Bytes)))
+				{
+					NumOutputBytesByChannel.FindOrAdd(OrEmpty(Event.ChannelId)) += Bytes.Num();
+				}
+			}
+			TestTrue(TEXT("SendsFirstAgentOutput"), NumOutputBytesByChannel.FindRef(FirstChannelId) > 0);
+			TestTrue(TEXT("SendsSecondAgentOutput"), NumOutputBytesByChannel.FindRef(SecondChannelId) > 0);
+			TestEqual(
+				TEXT("NumOutputBytes"),
+				NumOutputBytesByChannel.FindRef(FirstChannelId) + NumOutputBytesByChannel.FindRef(SecondChannelId),
+				FAgentProcessHost::MaxOutputBytesWhenEndingChannels);
+			TestEqual(TEXT("NumExited"), Harness.EventsOfKind(TEXT("exited")).Num(), 2);
+		});
+
+		It(TEXT("Reports an exited agent as switched away when its output passes the limit"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Open(TEXT("8"));
+			FFakeAgentProcess& PreviousAgent = Harness.ProcessFactory.LastLaunched();
+			TArray<uint8> Output;
+			Output.Init('x', 2 * FAgentProcessHost::MaxOutputBytesWhenEndingChannels);
+			PreviousAgent.PushOutput(Output);
+			PreviousAgent.PushExit(3);
+
+			FConfig Config;
+			Config.Agent.Emplace().Command = TEXT("run-other-agent");
+			Harness.Host->SetConfig(MoveTemp(Config));
+			TestEqual(TEXT("NumCloseCalls"), PreviousAgent.NumCloseCalls, 1);
+			const TArray<FAgentProcessEvent> Exits = Harness.EventsOfKind(TEXT("exited"));
+			if (TestEqual(TEXT("NumExited"), Exits.Num(), 1))
+			{
+				TestEqual(TEXT("ExitCode"), Exits[0].Code.Get(0), FAgentProcessHost::SwitchedAwayExitCode);
+			}
+		});
+
+		It(TEXT("Sends an exited agent's output and exit code beside many idle agents"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			for (int32 Index = 0; Index < FAgentProcessHost::MaxOpenChannels; ++Index)
+			{
+				Harness.Open(FString::FromInt(Index));
+			}
+			if (!TestEqual(
+					TEXT("NumLaunched"), Harness.ProcessFactory.LaunchedProcesses.Num(), FAgentProcessHost::MaxOpenChannels))
+			{
+				return;
+			}
+			// The first channel read, so the idle channels read after it must not end the reads early.
+			FFakeAgentProcess& Exited = Harness.ProcessFactory.LaunchedProcesses[0].Get();
+			TArray<uint8> Output;
+			Output.Init('x', 2 * FAgentProcessHost::MaxOutputBytesPerFlush);
+			Exited.PushOutput(Output);
+			Exited.PushExit(4);
+
+			FConfig Config;
+			Config.Agent.Emplace().Command = TEXT("run-other-agent");
+			Harness.Host->SetConfig(MoveTemp(Config));
+			int32 NumOutputBytes = 0;
+			for (const FAgentProcessEvent& Event : Harness.EventsOfKind(TEXT("output")))
+			{
+				TArray<uint8> Bytes;
+				if (TestTrue(TEXT("Decodes"), FBase64::Decode(Event.Base64.Get(FString()), Bytes)))
+				{
+					NumOutputBytes += Bytes.Num();
+				}
+			}
+			TestEqual(TEXT("NumOutputBytes"), NumOutputBytes, Output.Num());
+			const TArray<FAgentProcessEvent> Exits = Harness.EventsOfKind(TEXT("exited"));
+			TestEqual(TEXT("NumExited"), Exits.Num(), FAgentProcessHost::MaxOpenChannels);
+			TestTrue(
+				TEXT("ReportsTheExitCode"),
+				Exits.ContainsByPredicate([](const FAgentProcessEvent& Event) { return Event.Code.Get(0) == 4; }));
+		});
 	});
 }
 
