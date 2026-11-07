@@ -279,10 +279,13 @@ function showToast() {
   $('toast-close').onclick = close;
 }
 // GPU failures the page recovers from (Build/Template's part of the web RHI's hooks, WebGPUPipelines.cpp and WebGPUDevice.cpp):
-// - a pipeline whose creation failed validation (a GPU short of a limit or a storage format a shader needs): the RHI skips it
-//   (r.WebGPU.SkipFailedPipelines) and calls ueOnWebGPUPipelineFailed (kind, entry, message, fallback): fallback is true on the
-//   deferred and desktop renderers, where a compute or frame-critical failure reloads the page once on the forward renderer,
-//   for this tab's session (sessionStorage: a saved menu choice stands). On the forward renderer a frame-critical failure
+// - a pipeline whose creation failed validation (a GPU short of a limit or a storage format a shader needs), or that the RHI did
+//   not create because the shader exceeds the device's workgroup limits: the RHI skips it and calls ueOnWebGPUPipelineFailed
+//   (kind, entry, message, fallback, limit): fallback is true on the deferred and desktop renderers, where a compute or
+//   frame-critical failure reloads the page once on the forward renderer for this tab's session (sessionStorage: a saved menu
+//   choice stands), except a compute failure with limit set (the shader exceeds the device's workgroup limits) on the deferred
+//   renderer (tier, the RHI's sixth argument), unless the kernel is frame-critical: deferred runs the mobile renderer's kernels, so
+//   forward fails the same way, and it is only logged. On the forward renderer a frame-critical failure
 //   stops the game with a message instead of drawing broken frames; any other failure is logged (PAGE PIPELINE_FAILED) and the
 //   game goes on. <meta name="ue-pipeline-fallback">: mobile (the default: the reload on the forward renderer; forward is the
 //   same) or off (log only). A harness run reloads only with ?pipelinefallback=1
@@ -337,16 +340,18 @@ const frameCritical = [
 ];
 const pipelineFailures = { render: 0, compute: 0 };
 const appleShaderFixes = 27;   // the Safari and iOS version with the shader validation fixes named below
-window.ueOnWebGPUPipelineFailed = (kind, entry, message, fallback) => {
+window.ueOnWebGPUPipelineFailed = (kind, entry, message, fallback, limit, rhiTier) => {
   const test = /TestFailPipeline/.test((window.Module && window.Module.arguments || []).join(' '));   // the RHI's repro switch
   pipelineFailures[kind] = (pipelineFailures[kind] || 0) + 1;
   // fallback: the RHI runs the deferred or the desktop renderer (the switches say which; with neither, the engine started its
   // desktop tier by itself, as a true fourth argument meant before the deferred tier)
-  const tier = fallback ? (runningTier() === 'deferred' ? 'deferred' : 'desktop') : 'forward';
-  console.log('PAGE PIPELINE_FAILED ' + kind + ' ' + (entry || '-') + ' ' + tier + (test ? ' (test)' : '') + ': ' + String(message || '').slice(0, 300));
+  const tier = rhiTier || (fallback ? (runningTier() === 'deferred' ? 'deferred' : 'desktop') : 'forward');
+  console.log('PAGE PIPELINE_FAILED ' + kind + ' ' + (entry || '-') + ' ' + tier + (test ? ' (test)' : '') + (limit ? ' (device limit)' : '') + ': ' + String(message || '').slice(0, 300));
   if (pageMeta('ue-pipeline-fallback', 'mobile') === 'off' || failed || recovering) return;
   const critical = frameCritical.find((c) => c.kind === kind && c.entry.test(entry || '') && pipelineFailures[kind] >= (c.count || 1));
-  if (fallback && (critical || kind === 'compute') && !fellBack() && (!harness || query.get('pipelinefallback') === '1')) {
+  // A device limit on deferred is one forward has too (the same mobile renderer kernels), so only a frame-critical kernel is
+  // worth the reload; from desktop the kernel may not exist on forward, so it still reloads
+  if (fallback && (critical || (kind === 'compute' && !(limit && tier === 'deferred'))) && !fellBack() && (!harness || query.get('pipelinefallback') === '1')) {
     if (restartPage('pipeline-' + tier, { why: 'pipeline', from: tier, kind, entry: entry || kind, at: Date.now() }, 'PAGE PIPELINE_FALLBACK forward from ' + tier + ' (' + (entry || kind) + ')')) return;
   }
   if (critical && !fallback) {
