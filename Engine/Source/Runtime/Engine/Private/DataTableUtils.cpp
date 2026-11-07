@@ -2,6 +2,7 @@
 
 #include "DataTableUtils.h"
 #include "UObject/FieldPathProperty.h"
+#include "UObject/PropertyOptional.h"
 #include "UObject/TextProperty.h"
 #include "Engine/DataTable.h"
 #include "Engine/UserDefinedEnum.h"
@@ -22,9 +23,21 @@ FString GetSourceString(const FText& Text)
 
 void AssignStringToPropertyDirect(const FString& InString, const FProperty* InProp, uint8* InData, const int32 InPortFlags, FStringOutputDevice& OutImportError)
 {
-	auto DoImportText = [&](const FString& InStringToImport)
+	// FOptionalProperty forwards its port flags to the wrapped value. Without PPF_Delimited, a string or text value
+	// would read to the end of the buffer and swallow the optional's closing ')'. Arrays and maps set it for their
+	// elements the same way.
+	const int32 ImportPortFlags = InProp->IsA<FOptionalProperty>() ? (InPortFlags | PPF_Delimited) : InPortFlags;
+
+	auto DoImportText = [&InProp, &InData, &OutImportError, ImportPortFlags](const FString& InStringToImport)
 	{
-		InProp->ImportText_Direct(*InStringToImport, InData, nullptr, InPortFlags, &OutImportError);
+		const TCHAR* ImportResult = InProp->ImportText_Direct(*InStringToImport, InData, nullptr, ImportPortFlags, &OutImportError);
+
+		// An optional that can't parse its text (e.g. a bare '42' instead of '(42)') returns null without logging
+		// anything, which would otherwise look like a successful import that left the value unset.
+		if (!ImportResult && InProp->IsA<FOptionalProperty>() && OutImportError.IsEmpty())
+		{
+			OutImportError.Logf(TEXT("Failed to import '%s' as %s"), *InStringToImport, *InProp->GetClass()->GetName());
+		}
 	};
 
 	bool bNeedsImport = true;
@@ -207,7 +220,10 @@ void GetPropertyValueAsStringDirect(const FProperty* InProp, const uint8* InData
 		return;
 	}
 
-	InProp->ExportText_Direct(OutString, InData, InData, nullptr, InPortFlags);
+	// See AssignStringToPropertyDirect: an optional needs PPF_Delimited so its string or text value is quoted and
+	// can be read back without consuming the closing ')'.
+	const int32 ExportPortFlags = InProp->IsA<FOptionalProperty>() ? (InPortFlags | PPF_Delimited) : InPortFlags;
+	InProp->ExportText_Direct(OutString, InData, InData, nullptr, ExportPortFlags);
 }
 
 void GetPropertyValueAsString(const FProperty* InProp, const uint8* InData, const int32 InIndex, const int32 InPortFlags, const EDataTableExportFlags InDTExportFlags, FString& OutString)
@@ -402,6 +418,14 @@ FName DataTableUtils::MakeValidName(const FString& InString)
 
 bool DataTableUtils::IsSupportedTableProperty(const FProperty* InProp)
 {
+	// An optional of an optional doesn't survive the text round trip: a set inner optional holding an empty
+	// container exports as "()", which the inner optional reads back as unset.
+	if (const FOptionalProperty* OptionalProp = CastField<const FOptionalProperty>(InProp))
+	{
+		const FProperty* ValueProp = OptionalProp->GetValueProperty();
+		return ValueProp && !ValueProp->IsA<FOptionalProperty>();
+	}
+
 	return( InProp &&
 			(InProp->IsA(FIntProperty::StaticClass()) || 
 			InProp->IsA(FNumericProperty::StaticClass()) ||
@@ -420,7 +444,7 @@ bool DataTableUtils::IsSupportedTableProperty(const FProperty* InProp)
 			InProp->IsA(FEnumProperty::StaticClass()) ||
 			InProp->IsA(FFieldPathProperty::StaticClass())
 			)
-		
+
 		);
 }
 

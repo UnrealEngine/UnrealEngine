@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 
 #include "Engine/DataTable.h"
+#include "StructUtils/InstancedStruct.h"
 
 #include "DataTableToolsetTestFixtures.generated.h"
 
@@ -32,4 +33,65 @@ struct FDataTableToolsetTestRow : public FTableRowBase
 	// real schema/export reconciliation the toolset relies on without needing to mock GetSchema.
 	UPROPERTY(meta = (DeprecatedProperty))
 	bool bDeprecatedFlag_DEPRECATED = false;
+};
+
+/**
+ * Row schema with optional (TOptional) members. Used to check that editing a table through the toolset's
+ * export/import round trip doesn't drop optional values on rows that weren't edited.
+ */
+USTRUCT()
+struct FDataTableToolsetOptionalTestRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	float BaseValue = 0.0f;
+
+	UPROPERTY()
+	TOptional<FString> OptionalString;
+
+	UPROPERTY()
+	TOptional<FText> OptionalText;
+
+	UPROPERTY()
+	TOptional<int32> OptionalInt;
+};
+
+/** Struct wrapping a single FText, stored in an optional by FDataTableToolsetOptionalReaction. */
+USTRUCT()
+struct FDataTableToolsetOptionalTemplate
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FText Template;
+};
+
+/** Stand-in for a reaction struct (FInstancedStruct payload) that holds an optional struct member. */
+USTRUCT()
+struct FDataTableToolsetOptionalReaction
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FText Description;
+
+	UPROPERTY()
+	TOptional<FDataTableToolsetOptionalTemplate> CueTemplate;
+
+	UPROPERTY()
+	int32 Significance = 1;
+};
+
+/**
+ * Row schema where the optional is not a column but is nested in an array of FInstancedStruct, the shape of
+ * FFortEventReactionsTableRow::EventReactions holding a reaction with a TOptional<struct> member.
+ */
+USTRUCT()
+struct FDataTableToolsetNestedOptionalTestRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<FInstancedStruct> Reactions;
 };

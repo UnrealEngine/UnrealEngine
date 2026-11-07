@@ -4,10 +4,12 @@
 
 #include "DataTableToolset.h"
 
+#include "DataTableUtils.h"
 #include "DiffTestHelpers.h"
 #include "Dom/JsonObject.h"
 #include "Engine/DataTable.h"
 #include "ImportTestHelpers.h"
+#include "Kismet/DataTableFunctionLibrary.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
@@ -340,6 +342,255 @@ void FDataTableToolsetSpec::Define()
 			UDataTableToolset::AddRows(Table, {TEXT("RowA")});
 			UDataTableToolset::RenameRows(Table, {{TEXT("RowA"), TEXT("")}});
 			TestEqual(TEXT("Row keeps its old name"), UDataTableToolset::ListRows(Table), TArray<FString>{TEXT("RowA")});
+		});
+	});
+
+	Describe(TEXT("Optional properties"), [this]()
+	{
+		It(TEXT("SetRows on one row preserves optional values on every row"), [this]()
+		{
+			UDataTable* Table = UDataTableToolset::Create(
+				Sandbox->Folder(), Sandbox->UniqueName(TEXT("Optional")),
+				FDataTableToolsetOptionalTestRow::StaticStruct());
+			if (!TestNotNull(TEXT("Table created"), Table))
+			{
+				return;
+			}
+
+			FDataTableToolsetOptionalTestRow Original;
+			Original.OptionalString = TEXT("Hello cue");
+			Original.OptionalText = FText::FromString(TEXT("Hello text"));
+			Original.OptionalInt = 42;
+			Table->AddRow(TEXT("Populated"), Original);
+			Table->AddRow(TEXT("Unset"), FDataTableToolsetOptionalTestRow());
+			Table->AddRow(TEXT("Edited"), FDataTableToolsetOptionalTestRow());
+
+			UDataTableToolset::SetRows(Table, TEXT("{\"Edited\":{\"BaseValue\":9.0}}"));
+
+			const FDataTableToolsetOptionalTestRow* Populated =
+				Table->FindRow<FDataTableToolsetOptionalTestRow>(TEXT("Populated"), TEXT("OptionalTest"));
+			if (TestNotNull(TEXT("Populated row survives"), Populated))
+			{
+				TestTrue(TEXT("OptionalString still set"), Populated->OptionalString.IsSet());
+				TestEqual(TEXT("OptionalString value"), Populated->OptionalString.Get(FString()), FString(TEXT("Hello cue")));
+				TestTrue(TEXT("OptionalText still set"), Populated->OptionalText.IsSet());
+				TestEqual(TEXT("OptionalText value"),
+					Populated->OptionalText.Get(FText::GetEmpty()).ToString(), FString(TEXT("Hello text")));
+				TestTrue(TEXT("OptionalInt still set"), Populated->OptionalInt.IsSet());
+				TestEqual(TEXT("OptionalInt value"), Populated->OptionalInt.Get(0), 42);
+			}
+
+			const FDataTableToolsetOptionalTestRow* Unset =
+				Table->FindRow<FDataTableToolsetOptionalTestRow>(TEXT("Unset"), TEXT("OptionalTest"));
+			if (TestNotNull(TEXT("Unset row survives"), Unset))
+			{
+				TestFalse(TEXT("OptionalString stays unset"), Unset->OptionalString.IsSet());
+				TestFalse(TEXT("OptionalText stays unset"), Unset->OptionalText.IsSet());
+				TestFalse(TEXT("OptionalInt stays unset"), Unset->OptionalInt.IsSet());
+			}
+		});
+
+		// The tests below walk down the layers the table round trip depends on, so a failure shows which
+		// layer loses a set optional: raw property text, then DataTableUtils string helpers, then JSON.
+		It(TEXT("FProperty ExportText/ImportText round-trips a set optional"), [this]()
+		{
+			const FProperty* Property = FDataTableToolsetOptionalTestRow::StaticStruct()->FindPropertyByName(TEXT("OptionalInt"));
+			if (!TestNotNull(TEXT("OptionalInt property"), Property))
+			{
+				return;
+			}
+
+			FDataTableToolsetOptionalTestRow Source;
+			Source.OptionalInt = 42;
+			const void* SourceValue = Property->ContainerPtrToValuePtr<void>(&Source);
+
+			struct FCase
+			{
+				const TCHAR* Label;
+				bool bDefaultIsValue; // DataTableUtils passes the value as its own default.
+				int32 PortFlags;
+			};
+			const FCase Cases[] =
+			{
+				{TEXT("null default, PPF_None"), false, PPF_None},
+				{TEXT("null default, PPF_ExternalEditor"), false, PPF_ExternalEditor},
+				{TEXT("default is value, PPF_ExternalEditor"), true, PPF_ExternalEditor},
+			};
+			for (const FCase& Case : Cases)
+			{
+				FString Text;
+				Property->ExportText_Direct(Text, SourceValue, Case.bDefaultIsValue ? SourceValue : nullptr, nullptr, Case.PortFlags);
+				TestFalse(FString::Printf(TEXT("[%s] exported text '%s' is not empty"), Case.Label, *Text), Text.IsEmpty());
+
+				FDataTableToolsetOptionalTestRow Dest;
+				Property->ImportText_Direct(*Text, Property->ContainerPtrToValuePtr<void>(&Dest), nullptr, Case.PortFlags);
+				TestTrue(FString::Printf(TEXT("[%s] value still set after importing '%s'"), Case.Label, *Text), Dest.OptionalInt.IsSet());
+				TestEqual(FString::Printf(TEXT("[%s] value"), Case.Label), Dest.OptionalInt.Get(0), 42);
+			}
+		});
+
+		It(TEXT("DataTableUtils string helpers round-trip a set optional"), [this]()
+		{
+			const FProperty* Property = FDataTableToolsetOptionalTestRow::StaticStruct()->FindPropertyByName(TEXT("OptionalInt"));
+			if (!TestNotNull(TEXT("OptionalInt property"), Property))
+			{
+				return;
+			}
+
+			FDataTableToolsetOptionalTestRow Source;
+			Source.OptionalInt = 42;
+			const FString Text = DataTableUtils::GetPropertyValueAsString(
+				Property, reinterpret_cast<const uint8*>(&Source), EDataTableExportFlags::UseJsonObjectsForStructs);
+			TestFalse(FString::Printf(TEXT("GetPropertyValueAsString '%s' is not empty"), *Text), Text.IsEmpty());
+
+			FDataTableToolsetOptionalTestRow Dest;
+			const FString Error = DataTableUtils::AssignStringToProperty(Text, Property, reinterpret_cast<uint8*>(&Dest));
+			TestTrue(FString::Printf(TEXT("AssignStringToProperty('%s') reports no error: '%s'"), *Text, *Error), Error.IsEmpty());
+			TestTrue(TEXT("value still set after AssignStringToProperty"), Dest.OptionalInt.IsSet());
+			TestEqual(TEXT("value"), Dest.OptionalInt.Get(0), 42);
+		});
+
+		It(TEXT("AssignStringToProperty reports an error for malformed optional text"), [this]()
+		{
+			const FProperty* Property = FDataTableToolsetOptionalTestRow::StaticStruct()->FindPropertyByName(TEXT("OptionalInt"));
+			if (!TestNotNull(TEXT("OptionalInt property"), Property))
+			{
+				return;
+			}
+
+			// A bare '42' isn't the optional's '(42)' form.
+			FDataTableToolsetOptionalTestRow Dest;
+			const FString Error = DataTableUtils::AssignStringToProperty(TEXT("42"), Property, reinterpret_cast<uint8*>(&Dest));
+			TestFalse(TEXT("Malformed optional text reports an error"), Error.IsEmpty());
+			TestFalse(TEXT("Malformed optional text leaves the value unset"), Dest.OptionalInt.IsSet());
+		});
+
+		It(TEXT("DataTableUtils string helpers round-trip set optional string and text without corrupting them"), [this]()
+		{
+			const UScriptStruct* Struct = FDataTableToolsetOptionalTestRow::StaticStruct();
+			const FProperty* StringProperty = Struct->FindPropertyByName(TEXT("OptionalString"));
+			const FProperty* TextProperty = Struct->FindPropertyByName(TEXT("OptionalText"));
+			if (!TestNotNull(TEXT("OptionalString property"), StringProperty) || !TestNotNull(TEXT("OptionalText property"), TextProperty))
+			{
+				return;
+			}
+
+			FDataTableToolsetOptionalTestRow Current;
+			Current.OptionalString = TEXT("Hello (cue), \"quoted\"");
+			Current.OptionalText = FText::FromString(TEXT("Hello (text)"));
+
+			// Round trip repeatedly: a stray character added per pass would accumulate.
+			for (int32 Pass = 0; Pass < 3; ++Pass)
+			{
+				FDataTableToolsetOptionalTestRow Next;
+				for (const FProperty* Property : {StringProperty, TextProperty})
+				{
+					const FString Text = DataTableUtils::GetPropertyValueAsString(
+						Property, reinterpret_cast<const uint8*>(&Current), EDataTableExportFlags::UseJsonObjectsForStructs);
+					const FString Error = DataTableUtils::AssignStringToProperty(Text, Property, reinterpret_cast<uint8*>(&Next));
+					TestTrue(FString::Printf(TEXT("Pass %d %s: no import error ('%s') for '%s'"), Pass, *Property->GetName(), *Error, *Text), Error.IsEmpty());
+				}
+				Current = Next;
+			}
+
+			TestTrue(TEXT("OptionalString still set"), Current.OptionalString.IsSet());
+			TestEqual(TEXT("OptionalString unchanged after 3 round trips"), Current.OptionalString.Get(FString()), FString(TEXT("Hello (cue), \"quoted\"")));
+			TestTrue(TEXT("OptionalText still set"), Current.OptionalText.IsSet());
+			TestEqual(TEXT("OptionalText unchanged after 3 round trips"), Current.OptionalText.Get(FText::GetEmpty()).ToString(), FString(TEXT("Hello (text)")));
+		});
+
+		// The optional that was lost in practice is nested (array -> FInstancedStruct -> struct -> TOptional<struct>),
+		// not a top-level column, so check that shape separately.
+		It(TEXT("SetRows preserves an optional struct nested in an instanced struct array"), [this]()
+		{
+			UDataTable* Table = UDataTableToolset::Create(
+				Sandbox->Folder(), Sandbox->UniqueName(TEXT("NestedOptional")),
+				FDataTableToolsetNestedOptionalTestRow::StaticStruct());
+			if (!TestNotNull(TEXT("Table created"), Table))
+			{
+				return;
+			}
+
+			FDataTableToolsetOptionalReaction SetReaction;
+			SetReaction.Description = FText::FromString(TEXT("Event description"));
+			SetReaction.CueTemplate = FDataTableToolsetOptionalTemplate{FText::FromString(TEXT("Say (something), \"nice\""))};
+			SetReaction.Significance = 7;
+
+			FDataTableToolsetNestedOptionalTestRow Populated;
+			Populated.Reactions.Add(FInstancedStruct::Make(SetReaction));
+			Populated.Reactions.Add(FInstancedStruct::Make(FDataTableToolsetOptionalReaction()));
+			Table->AddRow(TEXT("Populated"), Populated);
+			Table->AddRow(TEXT("Edited"), FDataTableToolsetNestedOptionalTestRow());
+
+			UDataTableToolset::SetRows(Table, TEXT("{\"Edited\":{}}"));
+
+			const FDataTableToolsetNestedOptionalTestRow* Result =
+				Table->FindRow<FDataTableToolsetNestedOptionalTestRow>(TEXT("Populated"), TEXT("NestedOptionalTest"));
+			if (!TestNotNull(TEXT("Populated row survives"), Result) ||
+				!TestEqual(TEXT("Reaction count"), Result->Reactions.Num(), 2))
+			{
+				return;
+			}
+
+			const FDataTableToolsetOptionalReaction* First = Result->Reactions[0].GetPtr<FDataTableToolsetOptionalReaction>();
+			if (TestNotNull(TEXT("First reaction keeps its type"), First))
+			{
+				TestEqual(TEXT("Description"), First->Description.ToString(), FString(TEXT("Event description")));
+				TestTrue(TEXT("CueTemplate still set"), First->CueTemplate.IsSet());
+				if (First->CueTemplate.IsSet())
+				{
+					TestEqual(TEXT("CueTemplate text"), First->CueTemplate->Template.ToString(), FString(TEXT("Say (something), \"nice\"")));
+				}
+				TestEqual(TEXT("Significance"), First->Significance, 7);
+			}
+
+			const FDataTableToolsetOptionalReaction* Second = Result->Reactions[1].GetPtr<FDataTableToolsetOptionalReaction>();
+			if (TestNotNull(TEXT("Second reaction keeps its type"), Second))
+			{
+				TestFalse(TEXT("CueTemplate stays unset"), Second->CueTemplate.IsSet());
+			}
+		});
+
+		It(TEXT("JSON export writes a set optional and import reads it back"), [this]()
+		{
+			UDataTable* Table = UDataTableToolset::Create(
+				Sandbox->Folder(), Sandbox->UniqueName(TEXT("OptionalJson")),
+				FDataTableToolsetOptionalTestRow::StaticStruct());
+			if (!TestNotNull(TEXT("Table created"), Table))
+			{
+				return;
+			}
+
+			FDataTableToolsetOptionalTestRow Original;
+			Original.OptionalString = TEXT("Hello cue");
+			Original.OptionalInt = 42;
+			Table->AddRow(TEXT("Populated"), Original);
+
+			FString Json;
+			UDataTableFunctionLibrary::ExportDataTableToJSONString(Table, Json);
+			TestTrue(FString::Printf(TEXT("Export contains the string payload. Export was: %s"), *Json), Json.Contains(TEXT("Hello cue")));
+			TestTrue(FString::Printf(TEXT("Export contains the int payload. Export was: %s"), *Json), Json.Contains(TEXT("42")));
+
+			// Import a hand-written payload in the text form the exporter writes (a string is quoted inside the
+			// optional's parentheses), to isolate import from export.
+			const FString HandWritten = TEXT("[{\"Name\":\"Imported\",\"BaseValue\":1,\"OptionalString\":\"(\\\"Hello cue\\\")\",\"OptionalInt\":\"(42)\"}]");
+			UDataTable* ImportTable = UDataTableToolset::Create(
+				Sandbox->Folder(), Sandbox->UniqueName(TEXT("OptionalJsonImport")),
+				FDataTableToolsetOptionalTestRow::StaticStruct());
+			if (TestNotNull(TEXT("Import table created"), ImportTable))
+			{
+				UDataTableFunctionLibrary::FillDataTableFromJSONString(
+					ImportTable, HandWritten, FDataTableToolsetOptionalTestRow::StaticStruct());
+				const FDataTableToolsetOptionalTestRow* Imported =
+					ImportTable->FindRow<FDataTableToolsetOptionalTestRow>(TEXT("Imported"), TEXT("OptionalTest"));
+				if (TestNotNull(TEXT("Imported row exists"), Imported))
+				{
+					TestTrue(TEXT("Hand-written quoted string imports as set"), Imported->OptionalString.IsSet());
+					TestEqual(TEXT("Hand-written quoted string value"), Imported->OptionalString.Get(FString()), FString(TEXT("Hello cue")));
+					TestTrue(TEXT("Hand-written '(42)' imports as set"), Imported->OptionalInt.IsSet());
+					TestEqual(TEXT("Hand-written '(42)' value"), Imported->OptionalInt.Get(0), 42);
+				}
+			}
 		});
 	});
 
