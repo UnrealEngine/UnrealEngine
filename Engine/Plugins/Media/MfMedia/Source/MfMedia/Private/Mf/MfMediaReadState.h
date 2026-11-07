@@ -82,7 +82,7 @@ public:
 
 	//~ IUnknown interface
 
-	STDMETHODIMP QueryInterface(REFIID RefID, void** Object)
+	STDMETHODIMP QueryInterface(REFIID RefID, void** Object) override
 	{
 		if (Object == NULL)
 		{
@@ -102,12 +102,12 @@ public:
 		return E_NOINTERFACE;
 	}
 
-	STDMETHODIMP_(ULONG) AddRef()
+	STDMETHODIMP_(ULONG) AddRef() override
 	{
 		return FPlatformAtomics::InterlockedIncrement(&RefCount);
 	}
 
-	STDMETHODIMP_(ULONG) Release()
+	STDMETHODIMP_(ULONG) Release() override
 	{
 		int32 CurrentRefCount = FPlatformAtomics::InterlockedDecrement(&RefCount);
 	

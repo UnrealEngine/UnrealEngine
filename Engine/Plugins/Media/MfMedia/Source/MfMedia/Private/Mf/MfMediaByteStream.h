@@ -60,7 +60,7 @@ public:
 	STDMETHODIMP Seek(MFBYTESTREAM_SEEK_ORIGIN SeekOrigin, LONGLONG qwSeekOffset, DWORD dwSeekFlags, QWORD* pqwCurrentPosition) override;
 	STDMETHODIMP SetLength(QWORD qwLength) override;
 	STDMETHODIMP SetCurrentPosition(QWORD qwPosition) override;
-	STDMETHODIMP Write(const BYTE* pb, ULONG cb, ULONG* pcbWritten);
+	STDMETHODIMP Write(const BYTE* pb, ULONG cb, ULONG* pcbWritten) override;
 
 protected:
 

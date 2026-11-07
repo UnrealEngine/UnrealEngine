@@ -35,17 +35,17 @@ public:
 
 	//~ IMFSourceReaderCallback interface
 
-	STDMETHODIMP OnEvent(DWORD, IMFMediaEvent* Event);
-	STDMETHODIMP OnFlush(DWORD);
-	STDMETHODIMP OnReadSample(HRESULT Status, DWORD StreamIndex, DWORD StreamFlags, LONGLONG Timestamp, IMFSample* Sample);
+	STDMETHODIMP OnEvent(DWORD, IMFMediaEvent* Event) override;
+	STDMETHODIMP OnFlush(DWORD) override;
+	STDMETHODIMP OnReadSample(HRESULT Status, DWORD StreamIndex, DWORD StreamFlags, LONGLONG Timestamp, IMFSample* Sample) override;
 
 public:
 
 	//~ IUnknown interface
 
-	STDMETHODIMP_(ULONG) AddRef();
-	STDMETHODIMP QueryInterface(REFIID RefID, void** Object);
-	STDMETHODIMP_(ULONG) Release();
+	STDMETHODIMP_(ULONG) AddRef() override;
+	STDMETHODIMP QueryInterface(REFIID RefID, void** Object) override;
+	STDMETHODIMP_(ULONG) Release() override;
 
 protected:
 
