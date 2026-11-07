@@ -11,7 +11,6 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Moq;
-using OpenTelemetry.Trace;
 using StackExchange.Redis;
 
 namespace HordeServer.Tests.Storage
@@ -313,7 +312,7 @@ namespace HordeServer.Tests.Storage
 			await AdvanceGcWatermarkAsync();
 
 			// Keep real queries and perform one real deletion before simulating an ambiguous bulk-write failure.
-			await using StorageService service = CreateServiceWithRefs(new TestRefCollection(StorageService.RefCollection, Tracer, failBulkWrite: true));
+			await using StorageService service = CreateServiceWithRefs(new TestRefCollection(StorageService.RefCollection, failBulkWrite: true));
 
 			await Assert.ThrowsExactlyAsync<MongoException>(async () => await service.TickRefsAsync(CancellationToken.None));
 
@@ -331,7 +330,7 @@ namespace HordeServer.Tests.Storage
 			await Store.AddRefAsync(name, original, new RefOptions(Lifetime: TimeSpan.FromHours(1)));
 			Clock.UtcNow += TimeSpan.FromMinutes(45);
 			TimeSpan replacementLifetime = TimeSpan.FromMinutes(5);
-			await using StorageService service = CreateServiceWithRefs(new TestRefCollection(StorageService.RefCollection, Tracer,
+			await using StorageService service = CreateServiceWithRefs(new TestRefCollection(StorageService.RefCollection,
 				beforeUpdateAsync: () => Store.AddRefAsync(name, replacement, new RefOptions(Lifetime: replacementLifetime, Extend: false))));
 
 			await service.TryReadRefAsync(NamespaceId, name);
@@ -657,8 +656,8 @@ namespace HordeServer.Tests.Storage
 			return ActivatorUtilities.CreateInstance<StorageService>(ServiceProvider, mongo.Object);
 		}
 
-		sealed class TestRefCollection(IMongoCollection<RefInfo> inner, Tracer tracer, bool failBulkWrite = false, Func<Task>? beforeUpdateAsync = null)
-			: MongoTracingCollection<RefInfo>(inner, Task.CompletedTask, tracer), IMongoCollection<RefInfo>
+		sealed class TestRefCollection(IMongoCollection<RefInfo> inner, bool failBulkWrite = false, Func<Task>? beforeUpdateAsync = null)
+			: MongoTracingCollection<RefInfo>(inner, Task.CompletedTask), IMongoCollection<RefInfo>
 		{
 			async Task<BulkWriteResult<RefInfo>> IMongoCollection<RefInfo>.BulkWriteAsync(
 				IEnumerable<WriteModel<RefInfo>> requests, BulkWriteOptions options, CancellationToken cancellationToken)

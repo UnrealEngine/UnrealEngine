@@ -3,6 +3,8 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
@@ -14,6 +16,11 @@ namespace HordeServer.Utilities;
 
 /// <summary>
 /// OpenTelemetry-based tracer listening for MongoDB command events
+///
+/// A find that returns a cursor keeps its span open until the cursor is exhausted or killed. The getMore and killCursors
+/// commands for that cursor get no span of their own; they are counted on the find span (db.getMoreCount, db.cursorKilled),
+/// and their server time is added to its db.durationMs. Cursors of other commands (such as aggregate) are not tracked, so
+/// their getMore commands get a span each.
 /// </summary>
 public class MongoCommandTracer
 {
@@ -24,7 +31,13 @@ public class MongoCommandTracer
 	private readonly ILogger<MongoCommandTracer> _logger;
 	private readonly ConcurrentDictionary<string, byte> _unhandledCommands = new();
 
-	private record OperationSpanEntry(TelemetrySpan Span, int RequestId);
+	private sealed class OperationSpanEntry(TelemetrySpan span, int requestId)
+	{
+		public TelemetrySpan Span { get; } = span;
+		public int RequestId { get; } = requestId;
+		public int GetMoreCount { get; set; }
+		public TimeSpan Duration { get; set; }
+	}
 	private record MongoCommand(MongoCommandType Type, string Name, string? StatementFieldName, string? CollectionFieldName = null);
 
 	private enum MongoCommandType
@@ -124,6 +137,12 @@ public class MongoCommandTracer
 				return;
 			}
 
+			// Commands continuing a cursor opened by a traced command are recorded on that command's span
+			if (command.Type is MongoCommandType.GetMore or MongoCommandType.KillCursors && ev.OperationId != null && _operationToSpans.ContainsKey(ev.OperationId.Value))
+			{
+				return;
+			}
+
 			string name = command.Name;
 			string? collectionName = GetString(command.CollectionFieldName ?? command.Name);
 			string? statement = command.StatementFieldName != null && ev.Command.TryGetValue(command.StatementFieldName, out BsonValue statementValue) ? RedactStatement(statementValue) : null;
@@ -133,12 +152,6 @@ public class MongoCommandTracer
 				name = $"{collectionName}.{command.Name}";
 			}
 
-			OperationSpanEntry? parentSpanEntry = null;
-			if (command.Type == MongoCommandType.GetMore && ev.OperationId != null)
-			{
-				_operationToSpans.TryGetValue(ev.OperationId.Value, out parentSpanEntry);
-			}
-			
 			SpanAttributes sa = new();
 			sa.Add("type", "db");
 			sa.Add("operation.name", name);
@@ -152,7 +165,7 @@ public class MongoCommandTracer
 			sa.Add("db.serviceId", ev.ServiceId?.ToString());
 			sa.Add("db.endpoint", ev.ConnectionId?.ServerId.EndPoint.ToString());
 			
-			TelemetrySpan span = _tracer.StartActiveSpan(name, SpanKind.Client, parentContext: parentSpanEntry?.Span.Context ?? Tracer.CurrentSpan.Context, sa);
+			TelemetrySpan span = _tracer.StartActiveSpan(name, SpanKind.Client, parentContext: Tracer.CurrentSpan.Context, sa);
 			
 			if (collectionName != null)
 			{
@@ -221,56 +234,96 @@ public class MongoCommandTracer
 
 	internal void OnEvent(CommandSucceededEvent ev)
 	{
-		MongoCommand? command = ResolveCommand(ev.CommandName);
-		if (command == null)
+		try
 		{
-			return;
-		}
-
-		long? waitedMs = null;
-		if (command.Type is MongoCommandType.Find or MongoCommandType.GetMore && ev.OperationId != null)
-		{
-			waitedMs = GetBsonDocumentLong(ev.Reply, "waitedMS");
-			long? cursorId = GetCursorId(ev.Reply);
-			bool hasMoreDocuments = cursorId is > 0;
-			if (command.Type == MongoCommandType.Find)
+			MongoCommand? command = ResolveCommand(ev.CommandName);
+			if (command == null)
 			{
-				if (hasMoreDocuments)
-				{
-					// Don't end the span for "find", keep it open and wait for subsequent "getMore" reply
-					return;
-				}
-				else
-				{
-					// "find" command did not have any more documents
-					EndSpan(ev.RequestId, ev.OperationId, Status.Ok, ev.Duration, waitedMs: waitedMs);
-				}
+				return;
 			}
 
-			if (command.Type == MongoCommandType.GetMore)
+			if (TryGetCursorEntry(command, ev.OperationId, ev.RequestId, out OperationSpanEntry? entry))
 			{
-				// Always close the "getMore" span
-				EndSpan(ev.RequestId, null, Status.Ok, ev.Duration, waitedMs: waitedMs);
-				
-				if (!hasMoreDocuments)
+				entry.Duration += ev.Duration;
+				if (command.Type == MongoCommandType.GetMore)
 				{
-					if (_operationToSpans.TryGetValue(ev.OperationId.Value, out OperationSpanEntry? opSpanEntry))
-					{
-						// End span for entire operation
-						EndSpan(opSpanEntry.RequestId, ev.OperationId.Value, Status.Ok);
-					}
+					entry.GetMoreCount++;
 				}
+
+				bool cursorKilled = command.Type == MongoCommandType.KillCursors;
+				if (cursorKilled || GetCursorId(ev.Reply) is not > 0)
+				{
+					// Cursor exhausted or killed, end the span for the entire operation
+					EndCursorSpan(ev.OperationId!.Value, entry, Status.Ok, waitedMs: GetBsonDocumentLong(ev.Reply, "waitedMS"), cursorKilled: cursorKilled);
+				}
+
+				// Otherwise keep the span open, waiting for subsequent "getMore" replies
+			}
+			else
+			{
+				long? waitedMs = command.Type is MongoCommandType.GetMore ? GetBsonDocumentLong(ev.Reply, "waitedMS") : null;
+				EndSpan(ev.RequestId, ev.OperationId, Status.Ok, ev.Duration, waitedMs: waitedMs);
 			}
 		}
-		else
+		catch (Exception e)
 		{
-			EndSpan(ev.RequestId, ev.OperationId, Status.Ok, ev.Duration, waitedMs: waitedMs);
+			_logger.LogError(e, "Unhandled exception when ending MongoDB span");
 		}
 	}
 	
 	internal void OnEvent(CommandFailedEvent ev)
 	{
-		EndSpan(ev.RequestId, ev.OperationId, Status.Ok, ev.Duration, ev.Failure);
+		try
+		{
+			// Cancellations and lost duplicate key races are expected and handled by callers, so are not errors
+			bool expected = ev.Failure is OperationCanceledException || ev.Failure.IsDuplicateKeyError();
+			Status status = expected ? Status.Unset : Status.Error.WithDescription(ev.Failure.Message);
+
+			MongoCommand? command = ResolveCommand(ev.CommandName);
+			if (command != null && TryGetCursorEntry(command, ev.OperationId, ev.RequestId, out OperationSpanEntry? entry))
+			{
+				entry.Duration += ev.Duration;
+				EndCursorSpan(ev.OperationId!.Value, entry, status, ev.Failure, cursorKilled: command.Type == MongoCommandType.KillCursors);
+				return;
+			}
+
+			EndSpan(ev.RequestId, ev.OperationId, status, ev.Duration, ev.Failure);
+		}
+		catch (Exception e)
+		{
+			_logger.LogError(e, "Unhandled exception when ending MongoDB span");
+		}
+	}
+
+	/// <summary>
+	/// Finds the tracked cursor a command belongs to: the find that opened it, or a getMore or killCursors continuing it
+	/// </summary>
+	private bool TryGetCursorEntry(MongoCommand command, long? operationId, int requestId, [NotNullWhen(true)] out OperationSpanEntry? entry)
+	{
+		entry = null;
+		if (operationId == null || !_operationToSpans.TryGetValue(operationId.Value, out entry))
+		{
+			return false;
+		}
+		return command.Type switch
+		{
+			MongoCommandType.Find => entry.RequestId == requestId,
+			MongoCommandType.GetMore or MongoCommandType.KillCursors => true,
+			_ => false,
+		};
+	}
+
+	private void EndCursorSpan(long operationId, OperationSpanEntry entry, Status status, Exception? exception = null, long? waitedMs = null, bool cursorKilled = false)
+	{
+		if (entry.GetMoreCount > 0)
+		{
+			entry.Span.SetAttribute("db.getMoreCount", entry.GetMoreCount);
+		}
+		if (cursorKilled)
+		{
+			entry.Span.SetAttribute("db.cursorKilled", true);
+		}
+		EndSpan(entry.RequestId, operationId, status, entry.Duration, exception, waitedMs);
 	}
 
 	private MongoCommand? ResolveCommand(string name)
@@ -310,13 +363,22 @@ public class MongoCommandTracer
 				span.SetAttribute("db.waitedMs", waitedMs.Value);
 			}
 			
+			// Stopping an activity makes the activity that was current when it started current again. A cursor span can end
+			// in a different context than it started (killCursors runs where the cursor is disposed), so keep that
+			// context's current activity unless it is the span being ended.
+			Activity? current = Activity.Current;
 			span.End();
 			span.Dispose();
+			if (current == null || current.SpanId != span.Context.SpanId)
+			{
+				Activity.Current = current;
+			}
 		}
 
-		if (opId != null)
+		// Only remove the cursor entry of this request; other commands may share the operation id
+		if (opId != null && _operationToSpans.TryGetValue(opId.Value, out OperationSpanEntry? entry) && entry.RequestId == reqId)
 		{
-			_operationToSpans.TryRemove(opId.Value, out OperationSpanEntry? _);
+			_operationToSpans.TryRemove(new KeyValuePair<long, OperationSpanEntry>(opId.Value, entry));
 		}
 	}
 	

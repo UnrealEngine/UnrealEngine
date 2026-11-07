@@ -27,7 +27,6 @@ using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
 using MongoDB.Driver.Core.Events;
 using MongoDB.Driver.Linq;
-using OpenTelemetry.Trace;
 
 namespace HordeServer.Server
 {
@@ -153,11 +152,6 @@ namespace HordeServer.Server
 		readonly ILoggerFactory _loggerFactory;
 
 		/// <summary>
-		/// Tracer
-		/// </summary>
-		readonly Tracer _tracer;
-
-		/// <summary>
 		/// Default port for MongoDB connections
 		/// </summary>
 		const int DefaultMongoPort = 27017;
@@ -172,7 +166,7 @@ namespace HordeServer.Server
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public MongoService(IOptions<ServerSettings> settingsSnapshot, MongoCommandTracer mongoTracer, Tracer tracer, ILogger<MongoService> logger, ILoggerFactory loggerFactory)
+		public MongoService(IOptions<ServerSettings> settingsSnapshot, MongoCommandTracer mongoTracer, ILogger<MongoService> logger, ILoggerFactory loggerFactory)
 		{
 			if (s_existingInstance != null)
 			{
@@ -182,7 +176,6 @@ namespace HordeServer.Server
 			s_existingInstance = Environment.StackTrace;
 
 			Settings = settingsSnapshot.Value;
-			_tracer = tracer;
 			_logger = logger;
 			_loggerFactory = loggerFactory;
 
@@ -644,7 +637,7 @@ namespace HordeServer.Server
 				readyTask = registration.ReadyTask;
 			}
 
-			return new MongoTracingCollection<T>(Database.GetCollection<T>(name), readyTask, _tracer);
+			return new MongoTracingCollection<T>(Database.GetCollection<T>(name), readyTask);
 		}
 
 		/// <summary>

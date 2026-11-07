@@ -12,7 +12,6 @@ using MongoDB.Driver.Core.Clusters;
 using MongoDB.Driver.Core.Connections;
 using MongoDB.Driver.Core.Servers;
 using Moq;
-using OpenTelemetry.Trace;
 
 namespace HordeServer.Tests.Storage;
 using BlobInfo = StorageService.BlobInfo;
@@ -107,7 +106,7 @@ public class StorageServiceTests : ServerTestSetup
 		Assert.IsNotNull(shadow);
 		Assert.IsTrue(shadow.Shadow);
 
-		TestBlobCollection collection = new(Service.BlobCollection, Tracer, CreateCommandException(code, message), failures);
+		TestBlobCollection collection = new(Service.BlobCollection, CreateCommandException(code, message), failures);
 		await using StorageService service = CreateServiceWithBlobs(collection);
 		List<StorageService.AliasInfo> aliases = [new StorageService.AliasInfo("retry-alias", "fragment", new byte[] { 1, 2 }, 2)];
 		BlobInfo result = await service.AddBlobAsync(_namespaceId, target, [dependency, dependency], aliases);
@@ -128,7 +127,7 @@ public class StorageServiceTests : ServerTestSetup
 	public async Task AddBlobAsync_PropagatesCommandFailureAsync(int code, int expectedAttempts)
 	{
 		MongoCommandException failure = CreateCommandException(code, "Injected command failure");
-		TestBlobCollection collection = new(Service.BlobCollection, Tracer, failure, Int32.MaxValue);
+		TestBlobCollection collection = new(Service.BlobCollection, failure, Int32.MaxValue);
 		await using StorageService service = CreateServiceWithBlobs(collection);
 
 		MongoCommandException result = await Assert.ThrowsExactlyAsync<MongoCommandException>(() => service.AddBlobAsync(_namespaceId, new BlobLocator("failed-upsert"), []));
@@ -141,7 +140,7 @@ public class StorageServiceTests : ServerTestSetup
 	public async Task AddBlobAsync_CancellationStopsRetryAsync()
 	{
 		using CancellationTokenSource cancellation = new();
-		TestBlobCollection collection = new(Service.BlobCollection, Tracer, CreateCommandException(11000, "Duplicate key"), 1, cancellation.Cancel);
+		TestBlobCollection collection = new(Service.BlobCollection, CreateCommandException(11000, "Duplicate key"), 1, cancellation.Cancel);
 		await using StorageService service = CreateServiceWithBlobs(collection);
 
 		await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => service.AddBlobAsync(_namespaceId, new BlobLocator("cancelled-upsert"), [], cancellationToken: cancellation.Token));
@@ -163,8 +162,8 @@ public class StorageServiceTests : ServerTestSetup
 		return new MongoCommandException(connectionId, message, new BsonDocument("findAndModify", "Storage.Blobs"), new BsonDocument("code", code));
 	}
 
-	sealed class TestBlobCollection(IMongoCollection<BlobInfo> inner, Tracer tracer, MongoCommandException failure, int failures, Action? beforeFailure = null)
-		: MongoTracingCollection<BlobInfo>(inner, Task.CompletedTask, tracer), IMongoCollection<BlobInfo>
+	sealed class TestBlobCollection(IMongoCollection<BlobInfo> inner, MongoCommandException failure, int failures, Action? beforeFailure = null)
+		: MongoTracingCollection<BlobInfo>(inner, Task.CompletedTask), IMongoCollection<BlobInfo>
 	{
 		public int Attempts { get; private set; }
 

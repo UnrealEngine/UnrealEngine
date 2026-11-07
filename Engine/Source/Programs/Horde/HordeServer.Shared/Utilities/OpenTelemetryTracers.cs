@@ -45,7 +45,6 @@ namespace HordeServer.Utilities
 
 		/// <summary>
 		/// Tracer specific to MongoDB
-		/// Prefer StartMongoDbSpan static extension for Tracer.
 		/// </summary>
 		public static readonly Tracer MongoDb = TracerProvider.Default.GetTracer(MongoDbName);
 	}

@@ -9,7 +9,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using OpenTelemetry.Trace;
 
 namespace HordeServer.Telemetry
 {
@@ -23,16 +22,14 @@ namespace HordeServer.Telemetry
 
 		private readonly List<ITelemetrySink> _telemetrySinks = new();
 		private readonly ITicker _ticker;
-		private readonly Tracer _tracer;
 		private readonly ILogger<TelemetryManager> _logger;
 		private readonly TelemetryRecordMeta _serverEventMetadata;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public TelemetryManager(IServiceProvider serviceProvider, IServerInfo serverInfo, IClock clock, IOptions<AnalyticsServerConfig> serverSettings, Tracer tracer, ILoggerFactory loggerFactory)
+		public TelemetryManager(IServiceProvider serviceProvider, IServerInfo serverInfo, IClock clock, IOptions<AnalyticsServerConfig> serverSettings, ILoggerFactory loggerFactory)
 		{
-			_tracer = tracer;
 			_logger = loggerFactory.CreateLogger<TelemetryManager>();
 			_ticker = clock.AddTicker<EpicTelemetrySink>(TimeSpan.FromSeconds(30.0), FlushAsync, _logger);
 			_serverEventMetadata = new TelemetryRecordMeta(TelemetryRecordMeta.HordeAppId, serverInfo.Version.ToString(), serverInfo.Environment, serverInfo.SessionId);
@@ -68,15 +65,9 @@ namespace HordeServer.Telemetry
 		/// <inheritdoc/>
 		public void WriteEvent(TelemetryStoreId telemetryStoreId, TelemetryRecordMeta metadata, object payload)
 		{
-			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(TelemetryManager)}.{nameof(WriteEvent)}");
-
 			TelemetryEvent telemetryEvent = new TelemetryEvent(metadata, payload);
 			foreach (ITelemetrySink sink in _telemetrySinks)
 			{
-				using TelemetrySpan sinkSpan = _tracer.StartActiveSpan($"SendEvent");
-				string fullName = sink.GetType().FullName ?? "Unknown";
-				span.SetAttribute("sink", fullName);
-
 				if (sink.Enabled)
 				{
 					try
@@ -85,7 +76,7 @@ namespace HordeServer.Telemetry
 					}
 					catch (Exception e)
 					{
-						_logger.LogWarning(e, "Failed sending event to {Sink}. Message: {Message}. Event: {Event}", fullName, e.Message, GetEventText(telemetryEvent));
+						_logger.LogWarning(e, "Failed sending event to {Sink}. Message: {Message}. Event: {Event}", sink.GetType().FullName ?? "Unknown", e.Message, GetEventText(telemetryEvent));
 					}
 				}
 			}

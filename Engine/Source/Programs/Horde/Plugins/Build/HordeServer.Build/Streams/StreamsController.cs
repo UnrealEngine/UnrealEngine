@@ -157,9 +157,6 @@ namespace HordeServer.Streams
 					continue;
 				}
 
-				using TelemetrySpan templateScope = _tracer.StartActiveSpan($"{nameof(StreamsController)}.{nameof(CreateGetStreamResponseAsync)}.Template");
-				templateScope.SetAttribute("templateName", templateRefConfig.Name);
-
 				ITemplateRef templateRef = pair.Value;
 				if (templateRefConfig.Authorize(StreamAclAction.ViewTemplate, User))
 				{
@@ -183,6 +180,8 @@ namespace HordeServer.Streams
 					apiTemplateRefs.Add(new GetTemplateRefResponse(pair.Key, pair.Value, template, stepStates, _timeZone, canRun));
 				}
 			}
+
+			span.SetAttribute("visibleTemplateCount", apiTemplateRefs.Count);
 
 			// Set here rather than in the constructor: VCS and repository live on the config, not on IStream.
 			return new GetStreamResponse(stream, apiTemplateRefs) { Vcs = streamConfig.VCS, RepositoryWebUrl = streamConfig.RepositoryWebUrl ?? String.Empty };

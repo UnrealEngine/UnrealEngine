@@ -16,7 +16,6 @@ using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
 using MongoDB.Driver.Core.Connections;
 using MongoDB.Driver.Search;
-using OpenTelemetry.Trace;
 
 #pragma warning disable VSTHRD002 // Synchronous waits
 
@@ -403,19 +402,16 @@ namespace HordeServer.Utilities
 	{
 		private readonly IMongoCollection<T> _collection;
 		private readonly Task _readyTask;
-		private readonly Tracer _tracer;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
 		/// <param name="collection">Collection to wrap with tracing</param>
 		/// <param name="readyTask">Bounded wait for the collection's unique indexes; see class remarks</param>
-		/// <param name="tracer">Tracer</param>
-		public MongoTracingCollection(IMongoCollection<T> collection, Task readyTask, Tracer tracer)
+		public MongoTracingCollection(IMongoCollection<T> collection, Task readyTask)
 		{
 			_collection = collection;
 			_readyTask = readyTask;
-			_tracer = tracer;
 		}
 
 #pragma warning disable CS0618
@@ -440,7 +436,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(AggregateAsync), _collection);
 			return await _collection.AggregateAsync(pipeline, options, cancellationToken);
 		}
 
@@ -450,7 +445,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(AggregateAsync), _collection);
 			return await _collection.AggregateAsync(session, pipeline, options, cancellationToken);
 		}
 
@@ -475,7 +469,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(AggregateToCollectionAsync), _collection);
 			await _collection.AggregateToCollectionAsync(pipeline, options, cancellationToken);
 		}
 
@@ -484,7 +477,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(AggregateToCollectionAsync), _collection);
 			await _collection.AggregateToCollectionAsync(session, pipeline, options, cancellationToken);
 		}
 
@@ -509,7 +501,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(BulkWriteAsync), _collection);
 			return await _collection.BulkWriteAsync(requests, options, cancellationToken);
 		}
 
@@ -518,7 +509,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(BulkWriteAsync), _collection);
 			return await _collection.BulkWriteAsync(session, requests, options, cancellationToken);
 		}
 
@@ -543,7 +533,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(CountAsync), _collection);
 			return await _collection.CountAsync(filter, options, cancellationToken);
 		}
 
@@ -552,7 +541,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(CountAsync), _collection);
 			return await _collection.CountAsync(session, filter, options, cancellationToken);
 		}
 
@@ -577,7 +565,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(CountDocumentsAsync), _collection, filter);
 			return await _collection.CountDocumentsAsync(filter, options, cancellationToken);
 		}
 
@@ -586,7 +573,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(CountDocumentsAsync), _collection, filter);
 			return await _collection.CountDocumentsAsync(session, filter, options, cancellationToken);
 		}
 
@@ -617,7 +603,6 @@ namespace HordeServer.Utilities
 		public async Task<DeleteResult> DeleteManyAsync(FilterDefinition<T> filter, CancellationToken cancellationToken = default)
 		{
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(DeleteManyAsync), _collection, filter);
 			return await _collection.DeleteManyAsync(filter, MongoOperationComments.Stamp((DeleteOptions?)null), cancellationToken);
 		}
 
@@ -626,7 +611,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(DeleteManyAsync), _collection, filter);
 			return await _collection.DeleteManyAsync(filter, options, cancellationToken);
 		}
 
@@ -635,7 +619,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(DeleteManyAsync), _collection, filter);
 			return await _collection.DeleteManyAsync(session, filter, options, cancellationToken);
 		}
 
@@ -666,7 +649,6 @@ namespace HordeServer.Utilities
 		public async Task<DeleteResult> DeleteOneAsync(FilterDefinition<T> filter, CancellationToken cancellationToken = default)
 		{
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(DeleteOneAsync), _collection, filter);
 			return await _collection.DeleteOneAsync(filter, MongoOperationComments.Stamp((DeleteOptions?)null), cancellationToken);
 		}
 
@@ -675,7 +657,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(DeleteOneAsync), _collection, filter);
 			return await _collection.DeleteOneAsync(filter, options, cancellationToken);
 		}
 
@@ -684,7 +665,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(DeleteOneAsync), _collection, filter);
 			return await _collection.DeleteOneAsync(session, filter, options, cancellationToken);
 		}
 
@@ -709,7 +689,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(DistinctAsync), _collection, filter);
 			return await _collection.DistinctAsync(field, filter, options, cancellationToken);
 		}
 
@@ -718,7 +697,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(DistinctAsync), _collection, filter);
 			return await _collection.DistinctAsync(session, field, filter, options, cancellationToken);
 		}
 
@@ -743,7 +721,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(DistinctManyAsync), _collection, filter);
 			return await _collection.DistinctManyAsync(field, filter, options, cancellationToken);
 		}
 
@@ -752,7 +729,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(DistinctManyAsync), _collection, filter);
 			return await _collection.DistinctManyAsync(session, field, filter, options, cancellationToken);
 		}
 
@@ -769,7 +745,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(EstimatedDocumentCountAsync), _collection);
 			return await _collection.EstimatedDocumentCountAsync(options, cancellationToken);
 		}
 
@@ -794,7 +769,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(FindAsync), _collection, filter);
 			return await _collection.FindAsync(filter, options, cancellationToken);
 		}
 
@@ -803,7 +777,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(FindAsync), _collection, filter);
 			return await _collection.FindAsync(session, filter, options, cancellationToken);
 		}
 
@@ -828,7 +801,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(FindOneAndDeleteAsync), _collection, filter);
 			return await _collection.FindOneAndDeleteAsync(filter, options, cancellationToken);
 		}
 
@@ -837,7 +809,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(FindOneAndDeleteAsync), _collection, filter);
 			return await _collection.FindOneAndDeleteAsync(session, filter, options, cancellationToken);
 		}
 
@@ -862,7 +833,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(FindOneAndReplaceAsync), _collection, filter, document: replacement);
 			return await _collection.FindOneAndReplaceAsync(filter, replacement, options, cancellationToken);
 		}
 
@@ -871,7 +841,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(FindOneAndReplaceAsync), _collection, filter, document: replacement);
 			return await _collection.FindOneAndReplaceAsync(session, filter, replacement, options, cancellationToken);
 		}
 
@@ -897,7 +866,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(FindOneAndUpdateAsync), _collection, filter, update);
 			return await _collection.FindOneAndUpdateAsync(filter, update, options, cancellationToken);
 		}
 
@@ -906,7 +874,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(FindOneAndUpdateAsync), _collection, filter, update);
 			return await _collection.FindOneAndUpdateAsync(session, filter, update, options, cancellationToken);
 		}
 
@@ -930,7 +897,6 @@ namespace HordeServer.Utilities
 		public async Task InsertOneAsync(T document, CancellationToken cancellationToken)
 		{
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(InsertOneAsync), _collection, document: document);
 			await _collection.InsertOneAsync(document, MongoOperationComments.Stamp((InsertOneOptions?)null), cancellationToken);
 		}
 
@@ -939,7 +905,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(InsertOneAsync), _collection, document: document);
 			await _collection.InsertOneAsync(document, options, cancellationToken);
 		}
 
@@ -948,7 +913,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(InsertOneAsync), _collection, document: document);
 			await _collection.InsertOneAsync(session, document, options, cancellationToken);
 		}
 
@@ -973,7 +937,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(InsertManyAsync), _collection);
 			await _collection.InsertManyAsync(documents, options, cancellationToken);
 		}
 
@@ -982,7 +945,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(InsertManyAsync), _collection);
 			await _collection.InsertManyAsync(session, documents, options, cancellationToken);
 		}
 
@@ -1004,7 +966,6 @@ namespace HordeServer.Utilities
 		public async Task<IAsyncCursor<TResult>> MapReduceAsync<TResult>(BsonJavaScript map, BsonJavaScript reduce, MapReduceOptions<T, TResult> options = null!, CancellationToken cancellationToken = default)
 		{
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(MapReduceAsync), _collection);
 			return await _collection.MapReduceAsync(map, reduce, options, cancellationToken);
 		}
 
@@ -1012,7 +973,6 @@ namespace HordeServer.Utilities
 		public async Task<IAsyncCursor<TResult>> MapReduceAsync<TResult>(IClientSessionHandle session, BsonJavaScript map, BsonJavaScript reduce, MapReduceOptions<T, TResult> options = null!, CancellationToken cancellationToken = default)
 		{
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(MapReduceAsync), _collection);
 			return await _collection.MapReduceAsync(session, map, reduce, options, cancellationToken);
 		}
 
@@ -1061,7 +1021,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(ReplaceOneAsync), _collection, filter, document: replacement);
 			return await _collection.ReplaceOneAsync(filter, replacement, options, cancellationToken);
 		}
 
@@ -1070,7 +1029,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(ReplaceOneAsync), _collection, filter, document: replacement);
 			return await _collection.ReplaceOneAsync(filter, replacement, options, cancellationToken);
 		}
 
@@ -1079,7 +1037,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(ReplaceOneAsync), _collection, filter, document: replacement);
 			return await _collection.ReplaceOneAsync(session, filter, replacement, options, cancellationToken);
 		}
 
@@ -1088,7 +1045,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(ReplaceOneAsync), _collection, filter, document: replacement);
 			return await _collection.ReplaceOneAsync(session, filter, replacement, options, cancellationToken);
 		}
 
@@ -1113,7 +1069,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(UpdateManyAsync), _collection, filter, update);
 			return await _collection.UpdateManyAsync(filter, update, options, cancellationToken);
 		}
 
@@ -1122,7 +1077,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(UpdateManyAsync), _collection);
 			return await _collection.UpdateManyAsync(session, filter, update, options, cancellationToken);
 		}
 
@@ -1147,7 +1101,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(UpdateOneAsync), _collection, filter, update);
 			return await _collection.UpdateOneAsync(filter, update, options, cancellationToken);
 		}
 
@@ -1156,7 +1109,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(UpdateOneAsync), _collection, filter, update);
 			return await _collection.UpdateOneAsync(session, filter, update, options, cancellationToken);
 		}
 
@@ -1181,7 +1133,6 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(WatchAsync), _collection);
 			return await _collection.WatchAsync(pipeline, options, cancellationToken);
 		}
 
@@ -1190,26 +1141,25 @@ namespace HordeServer.Utilities
 		{
 			options = MongoOperationComments.Stamp(options);
 			await _readyTask.WaitAsync(cancellationToken);
-			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(WatchAsync), _collection);
 			return await _collection.WatchAsync(session, pipeline, options, cancellationToken);
 		}
 
 		/// <inheritdoc />
 		public IMongoCollection<T> WithReadConcern(ReadConcern readConcern)
 		{
-			return new MongoTracingCollection<T>(_collection.WithReadConcern(readConcern), _readyTask, _tracer);
+			return new MongoTracingCollection<T>(_collection.WithReadConcern(readConcern), _readyTask);
 		}
 
 		/// <inheritdoc />
 		public IMongoCollection<T> WithReadPreference(ReadPreference readPreference)
 		{
-			return new MongoTracingCollection<T>(_collection.WithReadPreference(readPreference), _readyTask, _tracer);
+			return new MongoTracingCollection<T>(_collection.WithReadPreference(readPreference), _readyTask);
 		}
 
 		/// <inheritdoc />
 		public IMongoCollection<T> WithWriteConcern(WriteConcern writeConcern)
 		{
-			return new MongoTracingCollection<T>(_collection.WithWriteConcern(writeConcern), _readyTask, _tracer);
+			return new MongoTracingCollection<T>(_collection.WithWriteConcern(writeConcern), _readyTask);
 		}
 #pragma warning restore CS0618
 

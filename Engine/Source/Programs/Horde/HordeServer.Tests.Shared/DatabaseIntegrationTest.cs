@@ -383,7 +383,7 @@ namespace HordeServer.Tests
 					};
 
 					MongoCommandTracer mongoTracer = new(OpenTelemetryTracers.MongoDb, _loggerFactory.CreateLogger<MongoCommandTracer>());
-					s_globalMongoService = new MongoService(Options.Create(ss), mongoTracer, OpenTelemetryTracers.Horde, _loggerFactory.CreateLogger<MongoService>(), _loggerFactory);
+					s_globalMongoService = new MongoService(Options.Create(ss), mongoTracer, _loggerFactory.CreateLogger<MongoService>(), _loggerFactory);
 				}
 
 				if (_mongoService == null)
