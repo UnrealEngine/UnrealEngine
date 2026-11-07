@@ -969,12 +969,16 @@ namespace
 				if (bKeep) { Lazy.Depth.stencilStoreOp = WGPUStoreOp_Store; } else { GSegmentDiscards = true; }
 			}
 		}
-		TakePendingClears(Lazy.Colors, Lazy.bDepth ? &Lazy.Depth : nullptr, Lazy.bDepthHasStencil);
+		// A pass forced writable takes no pending depth-stencil clear into its load op: the clear runs first, as its own pass,
+		// so the copy made below holds the cleared contents
+		const bool bForcedDepth = Lazy.DepthWritten && static_cast<FWebGPUTexture*>(Lazy.DepthWritten)->bForcedWritableDepth;
+		TakePendingClears(Lazy.Colors, Lazy.bDepth && !bForcedDepth ? &Lazy.Depth : nullptr, Lazy.bDepthHasStencil);
 		EmitPendingClears();
 		EndComputePass();
 		EnsureEncoder();
-		// Where usage is tracked for the whole texture, the copy of the depth target's other aspect that this pass's draws
-		// sample is made before the pass (WebGPUDepthAspectCopy.h)
+		// The copy of the depth target that this pass's draws sample is made before the pass, for both of its users: a pass
+		// that writes one aspect where usage is tracked for the whole texture, and a target forced writable on any
+		// implementation (WebGPUDepthAspectCopy.h)
 		CopyDepthAspectForPass(Lazy.DepthWritten, Lazy.StencilWritten);
 		WGPURenderPassDescriptor PassDesc = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
 		PassDesc.colorAttachmentCount = Lazy.Colors.Num();
@@ -1497,10 +1501,29 @@ void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo,
 				}
 			}
 			S.DepthFormat = Depth->Format;
+			// Where read-only depth fails (GWebGPU.bWritableDepthAttachments), the attachment is writable, loaded and stored, and both
+			// aspects count as written for the draws' bindings (they sample the copy made before the pass), but not as writes
+			const bool bForceWritable = GWebGPU.bWritableDepthAttachments && DepthAttachment.depthReadOnly;
+			const bool bStencilWrittenAnyway = Format.bStencil && !DepthAttachment.stencilReadOnly;
+			if (bForceWritable)
+			{
+				DepthAttachment.depthReadOnly = false;
+				DepthAttachment.depthLoadOp = WGPULoadOp_Load;
+				DepthAttachment.depthStoreOp = WGPUStoreOp_Store;
+				if (Format.bStencil && DepthAttachment.stencilReadOnly)
+				{
+					DepthAttachment.stencilReadOnly = false;
+					DepthAttachment.stencilLoadOp = WGPULoadOp_Load;
+					DepthAttachment.stencilStoreOp = WGPUStoreOp_Store;
+				}
+			}
+			Depth->bForcedWritableDepth = bForceWritable;
+			Depth->bForcedPassWritesStencil = bForceWritable && bStencilWrittenAnyway;
 			// per aspect; WebGPU checks a sampled depth-stencil view against the attachment aspect by aspect
 			DepthWritten = !DepthAttachment.depthReadOnly ? Depth.GetReference() : nullptr;
 			StencilWritten = (Format.bStencil && !DepthAttachment.stencilReadOnly) ? Depth.GetReference() : nullptr;
-			NoteDepthStencilWrites(DepthWritten, StencilWritten);   // copies of the written aspects are stale from here on
+			// copies of the written aspects are stale from here on: a forced pass writes only the stencil it would have written
+			NoteDepthStencilWrites(bForceWritable ? nullptr : DepthWritten, (!bForceWritable || bStencilWrittenAnyway) ? StencilWritten : nullptr);
 			if (Colors.Num() == 0)
 			{
 				S.PassWidth = Desc.Extent.X;
@@ -1559,6 +1582,9 @@ void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo,
 		if (Depth)
 		{
 			Key = HashCombineFast(Key, uint64(uintptr_t(DepthAttachment.view)) ^ (uint64(DepthAttachment.depthReadOnly) << 1) ^ (uint64(DepthAttachment.stencilReadOnly) << 2));
+			// a pass forced writable begins a pass of its own: the copy its draws sample is made before a pass begins
+			bMergeable &= !Depth->bForcedWritableDepth;
+			bContinuable &= !Depth->bForcedWritableDepth;
 			bMergeable &= DepthAttachment.depthReadOnly || DepthAttachment.depthLoadOp == WGPULoadOp_Load;
 			bMergeable &= DepthAttachment.stencilReadOnly || DepthAttachment.stencilLoadOp != WGPULoadOp_Clear;
 			bContinuable &= DepthAttachment.depthReadOnly || DepthAttachment.depthStoreOp == WGPUStoreOp_Store;

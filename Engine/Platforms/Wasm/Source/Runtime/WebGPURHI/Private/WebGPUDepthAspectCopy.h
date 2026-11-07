@@ -4,6 +4,15 @@
 // DepthRead_StencilWrite pass that reads SceneDepth: fog, shadow projection). A draw there samples a copy of the texture made
 // before the pass instead. The copy is made only for textures whose draws asked for it, and refreshed only when the sampled
 // aspect was written since.
+//
+// The copy has a second user, on every implementation: a depth target attached writable only because read-only depth fails
+// (GWebGPU.bWritableDepthAttachments; the texture's bForcedWritableDepth, set by every RHI pass that attaches it as depth and
+// read only while that pass is open). Its draws sample the copy of whichever aspect they asked for. The pass writes no depth;
+// it writes stencil only when it is DepthRead_StencilWrite (bForcedPassWritesStencil), and those writes still count, so then
+// only the depth in the copy is current and stencil views bind the stand-in. The depth copy is made at every forced pass's
+// begin when it is stale (at most one copy per depth write); the stencil copy once a draw has asked for it, or in kept-work
+// scopes and passes whose draws must not be skipped. Not covered: a multisampled forced target (no copy is made at more than
+// one sample; its sampling binds the stand-in).
 
 #pragma once
 

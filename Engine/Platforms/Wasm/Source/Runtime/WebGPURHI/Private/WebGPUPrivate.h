@@ -267,6 +267,18 @@ struct FWebGPUDeviceState
 	// WebKit (iOS 26.2): a render bundle that draws with a pipeline without a fragment stage breaks the passes after it, so
 	// pipelines without a pixel shader get an empty fragment stage there (WebGPUPipelines.cpp)
 	bool bFragmentStageAlways = false;
+	// The page's browser engine (WebGPUDevice.cpp): -1 not WebKit; else WebKit's major version where the user agent names one,
+	// 0 where it does not. Safari's Version/ is the WebKit release (on iOS every browser runs the system's WebKit). From iOS 26
+	// the OS token is frozen at an 18_x value (18_6 on 26, 18_7 on 27) and the Mac's at 10_15_7, so those name no version (Version/
+	// counts only as its own token, after a space), and other iOS browsers and app web
+	// views, which send no Version/, give 0. A unified browser identity for the RHI and the page is a follow-up
+	int32 WebKitMajor = -1;
+	// WebKit before 27 (Safari 26.x on iOS, iPadOS and macOS; measured on iOS 26.5 and macOS Safari 26.6.2, fixed in 27.0) fails
+	// every depth test against a read-only depth attachment, so there a pass that attaches depth read-only attaches it writable
+	// instead (loaded and stored; no pipeline of such a pass writes depth), and its draws sample a copy of the depth target made
+	// before the pass (WebGPUDepthAspectCopy.h). A WebKit that names no version counts as before 27. r.WebGPU.WritableDepth
+	// (-1 auto, 0 off, 1 on) overrides it. Remove when the minimum supported Safari and iOS is 27
+	bool bWritableDepthAttachments = false;
 	bool bSubgroups = false;
 	bool bClipDistances = false;
 	bool bTier2Formats = false;   // texture-formats-tier2: read-write storage in the tier-1 formats and rgba16float/rgba8...
@@ -380,13 +392,20 @@ public:
 	/** The bytes counted in the RHI memory stats */
 	uint64 StatsSize = 0;
 	/** Depth-stencil textures (WebGPUDepthAspectCopy.cpp): the writes of each aspect by passes and copies, and the copy that
-	 *  draws sample where the implementation tracks usage for the whole texture, with the writes it holds; executor */
+	 *  draws sample where the implementation tracks usage for the whole texture, or on every implementation for a target
+	 *  attached writable only because read-only depth fails (bForcedWritableDepth), with the writes it holds; executor */
 	uint32 DepthWrites = 1;
 	uint32 StencilWrites = 1;
 	WGPUTexture AspectCopy = nullptr;
 	uint32 AspectCopyDepthWrites = 0;
 	uint32 AspectCopyStencilWrites = 0;
 	uint8 AspectCopiesWanted = 0;
+	/** The current RHI render pass attaches this depth target writable only because read-only depth fails here
+	 *  (GWebGPU.bWritableDepthAttachments): it writes no depth (and no stencil unless bForcedPassWritesStencil), and its draws
+	 *  sample the copy; executor */
+	bool bForcedWritableDepth = false;
+	/** That pass also writes the stencil aspect (a DepthRead_StencilWrite pass): its copy holds only depth as current */
+	bool bForcedPassWritesStencil = false;
 	TMap<uint64, WGPUTextureView> AspectCopyViews;
 
 	WGPUTextureView GetView(uint32 MipIndex, uint32 NumMips, uint32 ArraySlice, uint32 NumSlices, WGPUTextureViewDimension Dimension, WGPUTextureAspect Aspect = WGPUTextureAspect_All, bool bStorage = false);
