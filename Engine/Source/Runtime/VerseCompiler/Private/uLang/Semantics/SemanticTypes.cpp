@@ -394,13 +394,8 @@ bool CFunctionType::CanBeCalledFromPredicts() const
 
 bool CArrayType::CanBePredictsVarDataType(const CDataDefinition& DataDefinition) const
 {
-    if (IsStringType())
-    {
-        return true;
-    }
-
     return DataDefinition._EnclosingScope.CanAccessEpicInternal()
-        && GetElementType()->GetNormalType().CanBePredictsVarDataType(DataDefinition);
+        && (IsStringType() || GetElementType()->GetNormalType().CanBePredictsVarDataType(DataDefinition));
 }
 
 //=======================================================================================
