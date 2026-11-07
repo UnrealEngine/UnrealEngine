@@ -19,7 +19,7 @@ namespace UE::WebGPU
 		TArray<TPair<uint32, WGPUTextureFormat>, TInlineAllocator<4>> StorageFormats;   // (binding, bound texture's format)
 		TArray<TPair<uint32, uint32>, TInlineAllocator<4>> Dynamic;   // (binding, dynamic offset), in binding order
 		bool bNoCache = false;   // Binds an object whose handle can be reused within a frame (the back buffer)
-		bool bOverLimit = false; // the stage binds more storage buffers than the device allows: no layout, the draw or dispatch is skipped
+		bool bOverLimit = false; // skip this draw or dispatch: over the storage limit, a gathered array too large for one binding, or a writable storage alias (the setter logs which)
 		/** A compute stage's gathered read-only arrays (EWebGPUBindingKind::StorageBufferGathered): the copies into its gather
 		 *  binding, which the dispatch records outside its compute pass before it sets the bind group */
 		struct FGatherCopy
