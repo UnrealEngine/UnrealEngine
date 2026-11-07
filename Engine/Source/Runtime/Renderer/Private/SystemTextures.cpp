@@ -1717,10 +1717,10 @@ FRDGBufferRef GetInternalDefaultBuffer(
 
 
 	FRDGBufferDesc BufferDesc;
-	FRHICommandListBase& RHICmdList = GraphBuilder.RHICmdList;
+	FRHIComputeCommandList& RHICmdList = GraphBuilder.RHICmdList;
 
 	// Adding new buffer if there is no fit (slow path)
-	TRefCountPtr<FRHIBuffer> RHIBuffer;
+	FRHIBufferCreateDesc BufferCreateDesc;
 	switch (BufferType)
 	{
 	case EDefaultBufferType::VertexBuffer:
@@ -1728,11 +1728,8 @@ FRDGBufferRef GetInternalDefaultBuffer(
 		BufferName = TEXT("DefaultBuffer");
 		BufferDesc = FRDGBufferDesc::CreateUploadDesc(NumBytePerElement, NumElements);
 
-		const FRHIBufferCreateDesc BufferCreateDesc =
-			FRHIBufferCreateDesc::CreateVertex(BufferName, BufferSize)
-			.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
-			.DetermineInitialState();
-		RHIBuffer = RHICmdList.CreateBuffer(BufferCreateDesc);
+		BufferCreateDesc = FRHIBufferCreateDesc::CreateVertex(BufferName, BufferSize)
+			.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource);
 	}
 		break;
 
@@ -1743,11 +1740,8 @@ FRDGBufferRef GetInternalDefaultBuffer(
 		// Remove the UAV flag, as default resources are supposed to be read-only.
 		EnumRemoveFlags(BufferDesc.Usage, EBufferUsageFlags::UnorderedAccess);
 		
-		const FRHIBufferCreateDesc BufferCreateDesc =
-			FRHIBufferCreateDesc::CreateStructured(BufferName, BufferSize, NumBytePerElement)
-			.AddUsage(BufferDesc.Usage)
-			.DetermineInitialState();
-		RHIBuffer = RHICmdList.CreateBuffer(BufferCreateDesc);
+		BufferCreateDesc = FRHIBufferCreateDesc::CreateStructured(BufferName, BufferSize, NumBytePerElement)
+			.AddUsage(BufferDesc.Usage);
 	}
 		break;
 
@@ -1758,17 +1752,19 @@ FRDGBufferRef GetInternalDefaultBuffer(
 		// Same as above.
 		EnumRemoveFlags(BufferDesc.Usage, EBufferUsageFlags::UnorderedAccess);
 
-		const FRHIBufferCreateDesc BufferCreateDesc =
-			FRHIBufferCreateDesc::CreateStructured(BufferName, BufferSize, NumBytePerElement)
-			.AddUsage(BufferDesc.Usage)
-			.DetermineInitialState();
-		RHIBuffer = RHICmdList.CreateBuffer(BufferCreateDesc);
+		BufferCreateDesc = FRHIBufferCreateDesc::CreateStructured(BufferName, BufferSize, NumBytePerElement)
+			.AddUsage(BufferDesc.Usage);
 	}
 		break;
 
 	}
 
-	uint8* DestPtr = static_cast<uint8*>(RHICmdList.LockBuffer(RHIBuffer, 0, BufferSize, RLM_WriteOnly));
+	SCOPED_GPU_MASK(RHICmdList, FRHIGPUMask::All());
+
+	BufferCreateDesc.SetInitActionInitializer().DetermineInitialState();
+	FRHIBufferInitializer Initializer = RHICmdList.CreateBufferInitializer(BufferCreateDesc);
+
+	uint8* DestPtr = Initializer.GetWriteView<uint8>().GetData();
 	if (Value)
 	{
 		const uint8 *EndPtr = DestPtr + BufferSize; 
@@ -1787,7 +1783,8 @@ FRDGBufferRef GetInternalDefaultBuffer(
 	{
 		FMemory::Memzero(DestPtr, BufferSize);
 	}
-	RHICmdList.UnlockBuffer(RHIBuffer);
+
+	TRefCountPtr<FRHIBuffer> RHIBuffer = Initializer.Finalize();
 
 	FDefaultBuffer Entry;
 	Entry.Key = Key;
@@ -1797,8 +1794,7 @@ FRDGBufferRef GetInternalDefaultBuffer(
 	Index = DefaultBuffers.Add(Entry);
 	HashDefaultBuffers.Add(Hash, Index);
 
-	// Tracked in the graph that writes it, so passes of the graph that may run ahead of its graphics work wait for the write.
-	return GraphBuilder.RegisterExternalBuffer(Entry.Buffer);
+	return GraphBuilder.RegisterExternalBuffer(Entry.Buffer, ERDGBufferFlags::SkipTracking);
 }
 
 FVector4f GetClearBindingValue(EPixelFormat Format, FClearValueBinding Value)
