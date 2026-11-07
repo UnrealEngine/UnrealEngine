@@ -26,7 +26,8 @@ void ULyraSettingValueDiscrete_Language::OnInitialized()
 	const TArray<FString> AllCultureNames = FTextLocalizationManager::Get().GetLocalizedCultureNames(ELocalizationLoadFlags::Game);
 	for (const FString& CultureName : AllCultureNames)
 	{
-		if (FInternationalization::Get().IsCultureAllowed(CultureName))
+		// A build without ICU (the web) can't resolve every culture the game has localization for
+		if (FInternationalization::Get().IsCultureAllowed(CultureName) && FInternationalization::Get().GetCulture(CultureName))
 		{
 			AvailableCultureNames.Add(CultureName);
 		}
