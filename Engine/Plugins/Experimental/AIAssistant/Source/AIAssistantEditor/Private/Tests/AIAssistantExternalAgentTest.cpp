@@ -741,6 +741,19 @@ void FAIAssistantExternalAgentTest::Define()
 			TestFalse(TEXT("Mode off"), Requests.IsPendingFor(TOptional<FExternalAgentLaunch>(), Fake.Make()));
 		});
 
+		It(TEXT("Dismisses and forgets the request for a command line approved another way"), [this]() -> void
+		{
+			const FExternalAgentLaunch Agent{FakeProgram(TEXT("a.exe")), {TEXT("acp")}};
+			int32 Dismissed = 0;
+			FExternalAgentApprovalRequests Requests;
+			Requests.Add(Key(Agent), [&Dismissed]() -> void { ++Dismissed; });
+
+			Requests.Dismiss(Key(Agent));
+			Requests.Dismiss(Key(Agent));
+			TestEqual(TEXT("Dismissed"), Dismissed, 1);
+			TestFalse(TEXT("Contains"), Requests.Contains(Key(Agent)));
+		});
+
 		It(TEXT("Dismisses and forgets the requests for other command lines"), [this]() -> void
 		{
 			FFakeEnvironment Fake;
@@ -1185,23 +1198,61 @@ void FAIAssistantExternalAgentTest::Define()
 
 	Describe(TEXT("GetAgentSelectionConfirmationText"), [this]() -> void
 	{
-		It(TEXT("Names the agent and shows its command and project"), [this]() -> void
+		It(TEXT("Names the agent and shows the program found and the project"), [this]() -> void
 		{
+			FFakeEnvironment Fake;
+			Fake.Programs.Add(TEXT("codex-acp"), FakeProgram(TEXT("codex-acp.exe")));
 			const TOptional<FAgentSelectionConfirmationText> Text =
-				GetAgentSelectionConfirmationText(*Settings, TEXT("codex"), TEXT("C:/Projects/Game"));
+				GetAgentSelectionConfirmationText(*Settings, TEXT("codex"), Fake.Make());
 			if (TestTrue(TEXT("Known"), Text.IsSet()))
 			{
 				TestTrue(TEXT("Title names the agent"), Text->Title.ToString().Contains(TEXT("Codex")));
-				TestTrue(TEXT("Detail shows the command"), Text->Detail.ToString().Contains(TEXT("codex-acp")));
-				TestTrue(TEXT("Detail shows the project"), Text->Detail.ToString().Contains(TEXT("C:/Projects/Game")));
+				// The run approval's detail, escaped the same way, names the program found and the project.
+				const FText ApprovalDetail = GetExternalAgentApprovalDetail(
+					FExternalAgentLaunch{FakeProgram(TEXT("codex-acp.exe")), {}}, FakeProjectDirectory());
+				TestTrue(TEXT("Detail shows the run approval's detail"), Text->Detail.ToString().Contains(ApprovalDetail.ToString()));
+			}
+		});
+
+		It(TEXT("Gives Switch the approval for the command line it shows"), [this]() -> void
+		{
+			FFakeEnvironment Fake;
+			Fake.Programs.Add(TEXT("codex-acp"), FakeProgram(TEXT("codex-acp.exe")));
+			const FExternalAgentLaunch Found{FakeProgram(TEXT("codex-acp.exe")), {}};
+			const TOptional<FAgentSelectionConfirmationText> Text =
+				GetAgentSelectionConfirmationText(*Settings, TEXT("codex"), Fake.Make());
+			if (TestTrue(TEXT("Known"), Text.IsSet()))
+			{
+				TestEqual(TEXT("Agent to approve"), DescribeAgent(Text->AgentToApprove), DescribeAgent(Found));
+				TestEqual(TEXT("Approval key"), Text->ApprovalKey, Key(Found));
+			}
+		});
+
+		It(TEXT("Gives Switch nothing to approve for an approved or missing program"), [this]() -> void
+		{
+			FFakeEnvironment Fake;
+			Fake.Programs.Add(TEXT("codex-acp"), FakeProgram(TEXT("codex-acp.exe")));
+			Fake.ApprovedKeys.Add(Key(FExternalAgentLaunch{FakeProgram(TEXT("codex-acp.exe")), {}}));
+			const TOptional<FAgentSelectionConfirmationText> Approved =
+				GetAgentSelectionConfirmationText(*Settings, TEXT("codex"), Fake.Make());
+			const TOptional<FAgentSelectionConfirmationText> Missing =
+				GetAgentSelectionConfirmationText(*Settings, TEXT("cursor"), Fake.Make());
+			if (TestTrue(TEXT("Known"), Approved.IsSet() && Missing.IsSet()))
+			{
+				TestFalse(TEXT("Approved"), Approved->AgentToApprove.IsSet());
+				// Switch dismisses a run approval left pending for the approved command line.
+				TestEqual(TEXT("Approved key"), Approved->ApprovalKey, Key(FExternalAgentLaunch{FakeProgram(TEXT("codex-acp.exe")), {}}));
+				TestFalse(TEXT("Missing"), Missing->AgentToApprove.IsSet());
+				TestTrue(TEXT("Missing key"), Missing->ApprovalKey.IsEmpty());
 			}
 		});
 
 		It(TEXT("Names a Custom agent by its program and escapes its command"), [this]() -> void
 		{
 			Settings->CustomAgentCommand = TEXT("C:/Tools/<my>agent.exe");
+			FFakeEnvironment Fake;
 			const TOptional<FAgentSelectionConfirmationText> Text =
-				GetAgentSelectionConfirmationText(*Settings, TEXT("custom"), TEXT("C:/Projects/Game"));
+				GetAgentSelectionConfirmationText(*Settings, TEXT("custom"), Fake.Make());
 			if (TestTrue(TEXT("Known"), Text.IsSet()))
 			{
 				TestTrue(TEXT("Title names the program"), Text->Title.ToString().Contains(TEXT("<my>agent.exe")));
@@ -1211,7 +1262,8 @@ void FAIAssistantExternalAgentTest::Define()
 
 		It(TEXT("Returns unset for an unknown agent"), [this]() -> void
 		{
-			TestFalse(TEXT("Known"), GetAgentSelectionConfirmationText(*Settings, TEXT("gemini"), TEXT("C:/Projects/Game")).IsSet());
+			FFakeEnvironment Fake;
+			TestFalse(TEXT("Known"), GetAgentSelectionConfirmationText(*Settings, TEXT("gemini"), Fake.Make()).IsSet());
 		});
 	});
 

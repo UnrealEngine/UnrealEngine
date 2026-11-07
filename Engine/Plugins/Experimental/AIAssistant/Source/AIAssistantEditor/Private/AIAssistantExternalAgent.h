@@ -128,12 +128,18 @@ namespace UE::AIAssistant
 		FText Title;
 		// Escaped for the notification's rich text.
 		FText Detail;
+		// The program found, while it is not yet approved, so Switch can approve the command line the
+		// user was shown.
+		TOptional<FExternalAgentLaunch> AgentToApprove;
+		// The approval key of the program found, whether or not it is approved yet.
+		FString ApprovalKey;
 	};
 
-	// Returns the confirmation's text for AgentId from the settings alone, so nothing the page sends
-	// reaches it. Returns unset for an unknown ID.
+	// Returns the confirmation's text for AgentId from the settings, so nothing the page sends reaches
+	// it. Shows the full path of the program Environment finds, as the run approval does, or the
+	// command as written when none is found. Returns unset for an unknown ID.
 	TOptional<FAgentSelectionConfirmationText> GetAgentSelectionConfirmationText(
-		const UAIAssistantContextUser& Settings, const FString& AgentId, const FString& ProjectDirectory);
+		const UAIAssistantContextUser& Settings, const FString& AgentId, const FExternalAgentEnvironment& Environment);
 
 	// Applies the page's selection of the service at once, and shows a confirmation for an external
 	// agent that applies the selection only when the user accepts it. Selecting what already runs
@@ -143,6 +149,11 @@ namespace UE::AIAssistant
 	// Broadcasts after the user declines the page's selection, or the editor ignores it, so the page
 	// can be told again what the panel runs.
 	FSimpleMulticastDelegate& OnExternalAgentSelectionDeclined();
+
+	// Broadcasts after the user confirms a switch the page asked for. The settings change alone does not
+	// refresh the panel when the previous preset ran the same command, so listeners refresh it, which
+	// starts the agent or asks to approve it.
+	FSimpleMulticastDelegate& OnAgentSelectionConfirmed();
 
 	// Paces the confirmations of the page's agent selections. One shows at a time and a newer
 	// selection replaces it, so a button on a replaced confirmation does nothing. After the page
@@ -211,6 +222,9 @@ namespace UE::AIAssistant
 		// Dismiss closes the request's notification.
 		void Add(const FString& ApprovalKey, TFunction<void()> Dismiss = nullptr);
 		void Remove(const FString& ApprovalKey);
+		// Dismisses and forgets the request for ApprovalKey, once its command line is approved another
+		// way, so Don't Allow on its notification cannot turn the approved agent off.
+		void Dismiss(const FString& ApprovalKey);
 		// Returns whether a request is pending for the command line this selection resolves to.
 		bool IsPendingFor(const TOptional<FExternalAgentLaunch>& SelectedAgent, const FExternalAgentEnvironment& Environment) const;
 		// Dismisses and forgets the requests for every other command line, so Allow or Don't Allow

@@ -256,6 +256,7 @@ namespace
 	UserSettings->OnSettingChanged().AddRaw(this, &FAIAssistantModule::HandleExternalAgentSettingChanged);
 	UE::AIAssistant::OnExternalAgentApproved().AddRaw(this, &FAIAssistantModule::HandleExternalAgentApproved);
 	UE::AIAssistant::OnExternalAgentSelectionDeclined().AddRaw(this, &FAIAssistantModule::HandleExternalAgentSelectionDeclined);
+	UE::AIAssistant::OnAgentSelectionConfirmed().AddRaw(this, &FAIAssistantModule::HandleAgentSelectionConfirmed);
 
 
 	InputProcessor = MakeShared<FAIAssistantInputProcessor>(PluginCommands);
@@ -315,6 +316,7 @@ namespace
 
 	UE::AIAssistant::OnExternalAgentApproved().RemoveAll(this);
 	UE::AIAssistant::OnExternalAgentSelectionDeclined().RemoveAll(this);
+	UE::AIAssistant::OnAgentSelectionConfirmed().RemoveAll(this);
 	if (UObjectInitialized())
 	{
 		GetMutableDefault<UAIAssistantContextUser>()->OnSettingChanged().RemoveAll(this);
@@ -647,6 +649,12 @@ void FAIAssistantModule::HandleExternalAgentSettingChanged(UObject* Settings, FP
 void FAIAssistantModule::HandleExternalAgentApproved()
 {
 	ScheduleExternalAgentRefresh(/*bOpenPanel*/ true);
+}
+
+void FAIAssistantModule::HandleAgentSelectionConfirmed()
+{
+	// The user switched from the open panel, so a panel they close before the refresh stays closed.
+	ScheduleExternalAgentRefresh(/*bOpenPanel*/ false);
 }
 
 void FAIAssistantModule::HandleExternalAgentSelectionDeclined()

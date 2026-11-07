@@ -434,8 +434,21 @@ namespace UE::AIAssistant
 		// switched to yet.
 		TOptional<FExternalAgentLaunch> LastReportedRunningAgent;
 		FSimpleMulticastDelegate ExternalAgentSelectionDeclined;
+		FSimpleMulticastDelegate AgentSelectionConfirmed;
 
 		FExternalAgentEnvironment MakeEditorExternalAgentEnvironment();
+
+		// Stores readable details, so users can identify approvals outside the editor.
+		bool StoreExternalAgentApproval(const FExternalAgentLaunch& Agent, const FString& ApprovalKey, const FString& ProjectDirectory)
+		{
+			const bool bStored = FPlatformMisc::SetStoredValue(
+				ApprovalStoreId, ApprovalSection, ApprovalKey, FormatCommandLine(Agent) + TEXT(" in ") + ProjectDirectory);
+			if (!bStored)
+			{
+				UE_LOGF(LogAIAssistant, Error, "Could not save the approval of an external agent command");
+			}
+			return bStored;
+		}
 
 		void RequestApprovalInEditor(const FExternalAgentLaunch& Agent, const FString& ApprovalKey, const FString& ProjectDirectory)
 		{
@@ -462,16 +475,13 @@ namespace UE::AIAssistant
 			FNotificationInfo Info(LOCTEXT("ApproveAgentTitle", "Run this agent in the assistant panel for this project?"));
 			Info.SubText = GetExternalAgentApprovalDetail(Agent, ProjectDirectory);
 			Info.bFireAndForget = false;
-			// Store readable details so users can identify approvals outside the editor.
-			const FString StoredValue = CommandLine + TEXT(" in ") + ProjectDirectory;
 			Info.ButtonDetails.Emplace(
 				LOCTEXT("AllowAgent", "Allow"),
 				LOCTEXT("AllowAgentTooltip", "Remember this command line for this project and start it in the assistant panel."),
-				FSimpleDelegate::CreateLambda([WeakItem, ApprovalKey, StoredValue]() -> void
+				FSimpleDelegate::CreateLambda([WeakItem, Agent, ApprovalKey, ProjectDirectory]() -> void
 				{
 					PendingRequests.Remove(ApprovalKey);
-					const bool bStored = FPlatformMisc::SetStoredValue(
-						ApprovalStoreId, ApprovalSection, ApprovalKey, StoredValue);
+					const bool bStored = StoreExternalAgentApproval(Agent, ApprovalKey, ProjectDirectory);
 					if (const TSharedPtr<SNotificationItem> Item = WeakItem->Pin())
 					{
 						Item->SetText(bStored
@@ -483,7 +493,6 @@ namespace UE::AIAssistant
 					}
 					if (!bStored)
 					{
-						UE_LOGF(LogAIAssistant, Error, "Could not save the approval of an external agent command");
 						return;
 					}
 					GetMutableDefault<UAIAssistantContextUser>()->RefreshExternalAgentStatus();
@@ -856,7 +865,7 @@ namespace UE::AIAssistant
 	}
 
 	TOptional<FAgentSelectionConfirmationText> GetAgentSelectionConfirmationText(
-		const UAIAssistantContextUser& Settings, const FString& AgentId, const FString& ProjectDirectory)
+		const UAIAssistantContextUser& Settings, const FString& AgentId, const FExternalAgentEnvironment& Environment)
 	{
 		const FAgentPreset* Preset = FindAgentPreset(AgentId);
 		if (Preset == nullptr)
@@ -870,17 +879,32 @@ namespace UE::AIAssistant
 		const FText Origin = LOCTEXT(
 			"ConfirmAgentSelectionOrigin", "The assistant page asked for this switch. Switch only if you chose it.");
 		const TOptional<FExternalAgentLaunch> Launch = GetPresetLaunch(Settings, Preset->Agent);
-		Text.Detail = Launch.IsSet()
-			? FText::Format(
-				LOCTEXT("ConfirmAgentSelectionDetail", "{0}\n\n{1}"),
-				Origin, GetExternalAgentApprovalDetail(*Launch, ProjectDirectory))
-			: Origin;
+		if (!Launch.IsSet())
+		{
+			Text.Detail = Origin;
+			return Text;
+		}
+		// A program that is not found shows as written, and the panel reports it missing after the switch.
+		const FResolvedAgent Resolved = ResolveAgent(Launch, Environment);
+		Text.Detail = FText::Format(
+			LOCTEXT("ConfirmAgentSelectionDetail", "{0}\n\n{1}"),
+			Origin, GetExternalAgentApprovalDetail(Resolved.Agent, Environment.ProjectDirectory));
+		Text.ApprovalKey = Resolved.ApprovalKey;
+		if (Resolved.State == EResolvedAgentState::NotApproved)
+		{
+			Text.AgentToApprove = Resolved.Agent;
+		}
 		return Text;
 	}
 
 	FSimpleMulticastDelegate& OnExternalAgentSelectionDeclined()
 	{
 		return ExternalAgentSelectionDeclined;
+	}
+
+	FSimpleMulticastDelegate& OnAgentSelectionConfirmed()
+	{
+		return AgentSelectionConfirmed;
 	}
 
 	void RequestAgentSelection(const FString& AgentId)
@@ -940,7 +964,7 @@ namespace UE::AIAssistant
 		}
 
 		const TOptional<FAgentSelectionConfirmationText> Text = GetAgentSelectionConfirmationText(
-			*GetDefault<UAIAssistantContextUser>(), AgentId, FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()));
+			*GetDefault<UAIAssistantContextUser>(), AgentId, MakeEditorExternalAgentEnvironment());
 		if (!Text.IsSet())
 		{
 			UE_LOGF(LogAIAssistant, Warning, "Ignored the assistant page's selection of unknown agent \"%ls\"", *AgentId.Left(64));
@@ -968,6 +992,8 @@ namespace UE::AIAssistant
 		// The settings can change while the confirmation is open, so Switch checks that it would still
 		// start what the user was shown.
 		const FString ShownDetail = Text->Detail.ToString();
+		// Switch saves an approval only when the confirmation offered one, for the command line it showed.
+		const FString OfferedApprovalKey = Text->AgentToApprove.IsSet() ? Text->ApprovalKey : FString();
 		FNotificationInfo Info(Text->Title);
 		Info.SubText = Text->Detail;
 		Info.bFireAndForget = false;
@@ -979,8 +1005,10 @@ namespace UE::AIAssistant
 			});
 		Info.ButtonDetails.Emplace(
 			LOCTEXT("ConfirmAgentSelection", "Switch"),
-			LOCTEXT("ConfirmAgentSelectionTooltip", "Switch the assistant panel to this agent."),
-			FSimpleDelegate::CreateLambda([ConfirmationSerial, CloseNotification, ShownDetail]() -> void
+			Text->AgentToApprove.IsSet()
+				? LOCTEXT("ConfirmAndApproveAgentSelectionTooltip", "Remember this command line for this project and switch the assistant panel to it.")
+				: LOCTEXT("ConfirmAgentSelectionTooltip", "Switch the assistant panel to this agent."),
+			FSimpleDelegate::CreateLambda([ConfirmationSerial, CloseNotification, ShownDetail, OfferedApprovalKey]() -> void
 			{
 				const TOptional<FString> Confirmed =
 					AgentSelectionConfirmations.HandleConfirmed(ConfirmationSerial, FPlatformTime::Seconds());
@@ -989,15 +1017,29 @@ namespace UE::AIAssistant
 					return;
 				}
 				CloseNotification();
-				const TOptional<FAgentSelectionConfirmationText> Current = GetAgentSelectionConfirmationText(
-					*GetDefault<UAIAssistantContextUser>(), *Confirmed, FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()));
+				const FExternalAgentEnvironment Environment = MakeEditorExternalAgentEnvironment();
+				const TOptional<FAgentSelectionConfirmationText> Current =
+					GetAgentSelectionConfirmationText(*GetDefault<UAIAssistantContextUser>(), *Confirmed, Environment);
 				if (!Current.IsSet() || !Current->Detail.ToString().Equals(ShownDetail, ESearchCase::CaseSensitive))
 				{
-					UE_LOGF(LogAIAssistant, Warning, "Did not switch agents: the agent's settings changed while the confirmation was open");
+					UE_LOGF(LogAIAssistant, Warning, "Did not switch agents: the agent's settings or the program found changed while the confirmation was open");
 					ExternalAgentSelectionDeclined.Broadcast();
 					return;
 				}
+				// Switch showed what the run approval shows, so it approves the command line too, and the
+				// switch does not ask a second time. A failed save leaves the run approval to ask.
+				const bool bApproved = Current->AgentToApprove.IsSet()
+					? !OfferedApprovalKey.IsEmpty() && Current->ApprovalKey == OfferedApprovalKey
+						&& StoreExternalAgentApproval(*Current->AgentToApprove, Current->ApprovalKey, Environment.ProjectDirectory)
+					: !Current->ApprovalKey.IsEmpty();
+				// An approved command line needs no run approval, so its notification, perhaps left from
+				// before another editor approved it, must not act.
+				if (bApproved)
+				{
+					PendingRequests.Dismiss(Current->ApprovalKey);
+				}
 				SelectExternalAgent(*Confirmed);
+				AgentSelectionConfirmed.Broadcast();
 			}),
 			VisibleWhilePending,
 			FNotificationButtonInfo::FIsEnabledDelegate::CreateLambda(
@@ -1095,6 +1137,15 @@ namespace UE::AIAssistant
 	void FExternalAgentApprovalRequests::Remove(const FString& ApprovalKey)
 	{
 		Requests.Remove(ApprovalKey);
+	}
+
+	void FExternalAgentApprovalRequests::Dismiss(const FString& ApprovalKey)
+	{
+		TFunction<void()> DismissRequest;
+		if (Requests.RemoveAndCopyValue(ApprovalKey, DismissRequest) && DismissRequest)
+		{
+			DismissRequest();
+		}
 	}
 
 	bool FExternalAgentApprovalRequests::IsPendingFor(
