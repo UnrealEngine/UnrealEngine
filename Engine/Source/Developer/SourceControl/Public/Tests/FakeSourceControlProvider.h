@@ -66,6 +66,8 @@ namespace UE::SourceControl::Testing
 		bool bCanCheckIn = false;
 		/// What IsModified() reports.
 		bool bIsModified = false;
+		/// What IsUnknown() reports.
+		bool bIsUnknown = false;
 		/// Revision history in newest-first order, matching how
 		/// ISourceControlState::GetHistoryItem(0) returns the newest revision.
 		TArray<FFakeAssetRevisionData> History;
@@ -213,7 +215,7 @@ namespace UE::SourceControl::Testing
 		virtual bool IsIgnored() const override                                                          { return false; }
 		virtual bool CanEdit() const override                                                            { return !Data.bIsCheckedOutOther; }
 		virtual bool CanDelete() const override                                                          { return false; }
-		virtual bool IsUnknown() const override                                                          { return false; }
+		virtual bool IsUnknown() const override                                                          { return Data.bIsUnknown; }
 		virtual bool IsModified() const override                                                         { return Data.bIsModified; }
 		virtual bool CanAdd() const override                                                             { return false; }
 		virtual bool CanRevert() const override                                                          { return Data.bIsCheckedOut; }

@@ -29,6 +29,7 @@
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectIterator.h"
 #include "Misc/PackageName.h"
+#include "Misc/PathViews.h"
 #include "Logging/MessageLog.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Internationalization/PackageLocalizationUtil.h"
@@ -160,19 +161,29 @@ FString ConvertFileToQualifiedPath(const FString& InFile, bool bSilent, bool bAl
 		return SCFile;
 	}
 
-	// Try to determine if file is one of:
-	// - fully qualified path
-	// - relative path
-	// - long package name
-	// - asset path
-	// - export text path (often stored on clipboard)
+	// Accepted forms, in the order they are tried. Examples assume the project is in D:/Proj and the current drive is C:.
 	//
-	// For example:
-	// - D:\Epic\Dev-Ent\Projects\Python3rdBP\Content\Mannequin\Animations\ThirdPersonIdle.uasset
-	// - Content\Mannequin\Animations\ThirdPersonIdle.uasset
-	// - /Game/Mannequin/Animations/ThirdPersonIdle
-	// - /Game/Mannequin/Animations/ThirdPersonIdle.ThirdPersonIdle
-	// - AnimSequence'/Game/Mannequin/Animations/ThirdPersonIdle.ThirdPersonIdle'
+	// Export text path (often stored on clipboard): unwrapped to its object path, then handled as one.
+	//  - AnimSequence'/Game/Anims/Idle.Idle'           -> D:/Proj/Content/Anims/Idle.uasset
+	//
+	// Asset object path: only when the object name matches the package name and no subobject follows. Never resolves to a directory.
+	//  - /Game/Anims/Idle.Idle                          -> D:/Proj/Content/Anims/Idle.uasset
+	//  - /Game/Maps/Arena.Arena                         -> D:/Proj/Content/Maps/Arena.umap
+	//  - /Game/Maps/Arena.Arena:PersistentLevel.Actor   -> not accepted (an external actor is saved in its own package); treated as a rooted file path
+	//  - /Engine/Config/Base.ini                        -> not accepted (name differs from "Base"); treated as a rooted file path
+	//
+	// Long package name: the package file on disk. When there is none, the predicted file: AssociatedExtension if given, else .umap
+	// for a loaded map, else .uasset. With bAllowDirectories, a path that maps to an existing directory gives that directory.
+	//  - /Game/Anims/Idle                               -> D:/Proj/Content/Anims/Idle.uasset
+	//  - /Game/Anims                                    -> D:/Proj/Content/Anims/ (bAllowDirectories only, otherwise D:/Proj/Content/Anims.uasset)
+	//
+	// Absolute file or directory path: returned unchanged. A rooted path without a drive stays relative to the current drive.
+	//  - D:\Proj\Config\DefaultGame.ini                 -> D:\Proj\Config\DefaultGame.ini
+	//  - /Engine/Config/Base.ini                        -> /Engine/Config/Base.ini (that is, C:/Engine/Config/Base.ini)
+	//
+	// Relative file path: the first that exists relative to the process directory, then the project directory, else relative to the engine directory.
+	//  - Config/DefaultGame.ini                         -> D:/Proj/Config/DefaultGame.ini
+	//  - Content\Anims\Idle.uasset                      -> D:/Proj/Content/Anims/Idle.uasset
 
 	SCFile = InFile;
 
@@ -181,6 +192,29 @@ FString ConvertFileToQualifiedPath(const FString& InFile, bool bSilent, bool bAl
 	if (SCFile[SCFile.Len() - 1] == '\'')
 	{
 		SCFile = FPackageName::ExportTextPathToObjectPath(SCFile);
+	}
+
+	// Is asset object path form? See the accepted forms above for why only an asset named after its package, without a subobject, counts.
+	//  - i.e. /Game/Mannequin/Animations/ThirdPersonIdle.ThirdPersonIdle
+	bool bIsObjectPath = false;
+	if (SCFile[0] == TEXT('/'))
+	{
+		FStringView PackageName;
+		FStringView PathWithinPackage;
+		FPackageName::ObjectPathSplitFirstName(SCFile, PackageName, PathWithinPackage);
+
+		FStringView AssetName;
+		FStringView SubObjectPath;
+		FPackageName::ObjectPathSplitFirstName(PathWithinPackage, AssetName, SubObjectPath);
+
+		if (!AssetName.IsEmpty()
+			&& SubObjectPath.IsEmpty()
+			&& AssetName.Equals(FPathViews::GetBaseFilename(PackageName), ESearchCase::IgnoreCase)
+			&& FPackageName::IsValidLongPackageName(PackageName, /*bIncludeReadOnlyRoots*/false))
+		{
+			SCFile = FString(PackageName);
+			bIsObjectPath = true;
+		}
 	}
 
 	// Package paths
@@ -193,9 +227,11 @@ FString ConvertFileToQualifiedPath(const FString& InFile, bool bSilent, bool bAl
 		if (!FPackageName::DoesPackageExist(SCFile, &SCFile))
 		{
 			// First do the conversion without any extension set, as this will allow us to test whether the path represents an existing directory rather than an asset
-			if (FPackageName::TryConvertLongPackageNameToFilename(SCFile, SCFile))
+			const FString PackageName = SCFile;
+			if (FPackageName::TryConvertLongPackageNameToFilename(PackageName, SCFile))
 			{
-				if (bAllowDirectories && FPaths::DirectoryExists(SCFile))
+				// An object path names an asset, even when a directory shares its name
+				if (bAllowDirectories && !bIsObjectPath && FPaths::DirectoryExists(SCFile))
 				{
 					// This path mapped to a known directory, so ensure it ends in a slash
 					SCFile /= FString();
@@ -208,7 +244,7 @@ FString ConvertFileToQualifiedPath(const FString& InFile, bool bSilent, bool bAl
 				else
 				{
 					// The package does not exist on disk, see if we can find it in memory and predict the file extension
-					UPackage* Package = FindPackage(nullptr, *SCFile);
+					UPackage* Package = FindPackage(nullptr, *PackageName);
 					SCFile += (Package && Package->ContainsMap() ? FPackageName::GetMapPackageExtension() : FPackageName::GetAssetPackageExtension());
 				}
 			}
@@ -3210,28 +3246,31 @@ UAsyncFunctionResultSourceControlRevisions* USourceControlHelpers::QueryHistory(
 	ExecuteAsync(*AsyncResult, Provider, UpdateOp, nullptr, TArray<FString>{ LocalFile }, FString::Printf(TEXT("failed to query the history of %s"), *LocalFile),
 		[LocalFile](UAsyncFunctionResultSourceControlRevisions& Result, const TSharedRef<FUpdateStatus, ESPMode::ThreadSafe>&)
 		{
-			TArray<FSourceControlRevisionInfo> Revisions;
 			const FSourceControlStatePtr State = ISourceControlModule::Get().GetProvider().GetState(LocalFile, EStateCacheUsage::Use);
-			if (State.IsValid())
+			if (State.IsValid() && !State->IsUnknown())
 			{
+				TArray<FSourceControlRevisionInfo> Revisions;
 				Revisions.Reserve(State->GetHistorySize());
 				for (int32 Index = 0; Index < State->GetHistorySize(); ++Index)
 				{
 					const TSharedPtr<ISourceControlRevision, ESPMode::ThreadSafe> Item = State->GetHistoryItem(Index);
-					if (!Item.IsValid())
+					if (Item.IsValid())
 					{
-						continue;
+						FSourceControlRevisionInfo& Info = Revisions.AddDefaulted_GetRef();
+						Info.Revision = Item->GetRevision();
+						Info.Changelist = Item->GetCheckInIdentifier();
+						Info.UserName = Item->GetUserName();
+						Info.Date = Item->GetDate();
+						Info.Description = Item->GetDescription();
+						Info.Action = Item->GetAction();
 					}
-					FSourceControlRevisionInfo& Info = Revisions.AddDefaulted_GetRef();
-					Info.Revision = Item->GetRevision();
-					Info.Changelist = Item->GetCheckInIdentifier();
-					Info.UserName = Item->GetUserName();
-					Info.Date = Item->GetDate();
-					Info.Description = Item->GetDescription();
-					Info.Action = Item->GetAction();
 				}
+				Result.SetValue(MoveTemp(Revisions));
 			}
-			Result.SetValue(MoveTemp(Revisions));
+			else
+			{
+				Result.SetError(FString::Printf(TEXT("failed to read the state of %s"), *LocalFile));
+			}
 		});
 
 	return AsyncResult;

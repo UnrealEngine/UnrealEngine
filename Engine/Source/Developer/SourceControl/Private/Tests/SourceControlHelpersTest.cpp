@@ -1712,6 +1712,58 @@ void FSourceControlHelpersSpec::Define()
 			}
 			TestTrue(TEXT("Refreshed the modified state"), Scoped.GetFake().bLastUpdateStatusRequestedModifiedState);
 		});
+
+		It(TEXT("Resolves the package name, object path and export text path of an asset to the same file"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			const FString PackageName = TEXT("/Game/SourceControlQueryStatesTest/PathForms");
+			const FString ObjectPath = PackageName + TEXT(".PathForms");
+			FString AssetFile = FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension()));
+			FPaths::NormalizeFilename(AssetFile);
+
+			TStrongObjectPtr<UAsyncFunctionResultSourceControlStates> Result(USourceControlHelpers::QueryStates(
+				{ PackageName, ObjectPath, FString::Printf(TEXT("WidgetBlueprint'%s'"), *ObjectPath) }));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestEqual(TEXT("No error"), Result->Error, FString());
+			if (TestEqual(TEXT("One state per path"), Result->Value.Num(), 3))
+			{
+				TestEqual(TEXT("Package name resolves to the asset file"), Result->Value[0].Filename, AssetFile);
+				TestEqual(TEXT("Object path resolves to the asset file"), Result->Value[1].Filename, AssetFile);
+				TestEqual(TEXT("Export text path resolves to the asset file"), Result->Value[2].Filename, AssetFile);
+			}
+		});
+
+		It(TEXT("Keeps a rooted file with an extension as a file path rather than an asset path"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			const FString RootedFile = TEXT("/Game/SourceControlQueryStatesTest/PathForms.ini");
+			FString ExpectedFile = FPaths::ConvertRelativePathToFull(RootedFile);
+			FPaths::NormalizeFilename(ExpectedFile);
+
+			TStrongObjectPtr<UAsyncFunctionResultSourceControlStates> Result(USourceControlHelpers::QueryStates({ RootedFile }));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestEqual(TEXT("No error"), Result->Error, FString());
+			if (TestEqual(TEXT("One state"), Result->Value.Num(), 1))
+			{
+				TestEqual(TEXT("Resolves to the rooted file"), Result->Value[0].Filename, ExpectedFile);
+			}
+		});
+
+		It(TEXT("Does not resolve a subobject path to the package that owns its outer"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			const FString PackageName = TEXT("/Game/SourceControlQueryStatesTest/PathForms");
+			FString AssetFile = FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension()));
+			FPaths::NormalizeFilename(AssetFile);
+
+			TStrongObjectPtr<UAsyncFunctionResultSourceControlStates> Result(
+				USourceControlHelpers::QueryStates({ PackageName + TEXT(".PathForms:PersistentLevel.Actor") }));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			if (Result->Value.Num() == 1)
+			{
+				TestNotEqual(TEXT("Does not resolve to the package file"), Result->Value[0].Filename, AssetFile);
+			}
+		});
 	});
 
 	Describe(TEXT("QueryProvider"), [this]()
@@ -1816,6 +1868,19 @@ void FSourceControlHelpersSpec::Define()
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
 			TestEqual(TEXT("No error"), Result->Error, FString());
 			TestEqual(TEXT("No revisions"), Result->Value.Num(), 0);
+		});
+
+		It(TEXT("Errors when the provider has no state for the file"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("QueryHistoryUnknown.verse"));
+			FFakeSourceControlStateData State;
+			State.bIsUnknown = true;
+			Scoped.GetFake().SetStateFor(File, MoveTemp(State));
+
+			TStrongObjectPtr<UAsyncFunctionResultSourceControlRevisions> Result(USourceControlHelpers::QueryHistory(File));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions the state"), Result->Error.Contains(TEXT("failed to read the state of")));
 		});
 
 		It(TEXT("Errors with the provider's reason when the history cannot be queried"), [this]()
