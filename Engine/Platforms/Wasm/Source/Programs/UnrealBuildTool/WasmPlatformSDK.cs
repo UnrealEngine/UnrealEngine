@@ -269,7 +269,7 @@ namespace UnrealBuildTool
 			// -TargetList= value is searched further, below
 			bool NamesWasm(string Text)
 			{
-				int ValueStart = Text.StartsWith('-') ? Text.IndexOf('=') + 1 : 0;
+				int ValueStart = Text.StartsWith('-') ? Text.IndexOf('=', StringComparison.Ordinal) + 1 : 0;
 				string Value = Text.Substring(ValueStart).Trim().Trim('"', '\'');
 				if (Value.IndexOfAny(['/', '\\']) >= 0 || Value.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase))
 				{
