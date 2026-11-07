@@ -9,6 +9,7 @@
 #include "Hash/CityHash.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include <atomic>
 
 #if PLATFORM_WASM
 #include <emscripten/em_asm.h>
@@ -40,6 +41,17 @@ namespace UE::WebGPU
 			TEXT(" through several buffers repeats a segment only every few frames)"),
 			ECVF_Default);
 
+		TAutoConsoleVariable<int32> CVarRenderBundleReadOnlyPasses(
+			TEXT("r.WebGPU.RenderBundles.ReadOnlyPasses"), -1,
+			TEXT("Whether a render pass that attaches its depth or stencil read-only records render bundles. A browser that takes")
+			TEXT(" every bundle as writing depth and stencil, whatever its depthReadOnly and stencilReadOnly say, rejects each")
+			TEXT(" submission that executes one in such a pass, with all the work recorded in it. -1 (default): a check on the")
+			TEXT(" device decides (an empty read-only bundle executed in a read-only pass inside error scopes, never")
+			TEXT(" submitted; started by the first pass that may record bundles while this is -1, once per device). Until it answers, and where it fails, those passes")
+			TEXT(" encode their draws directly; once the browser honours the flags the check passes and nothing is held back. 0:")
+			TEXT(" never. 1: always. Read at each render pass's begin; -WebGPURenderBundles=0 still wins"),
+			ECVF_Default);
+
 		TAutoConsoleVariable<int32> CVarRenderBundleChunkDraws(
 			TEXT("r.WebGPU.RenderBundles.ChunkDraws"), 16,
 			TEXT("Segments are also cut where their content says so, so they line up again after a draw comes or goes earlier in a")
@@ -63,6 +75,179 @@ namespace UE::WebGPU
 		uint32 RepeatFrames()
 		{
 			return uint32(FMath::Clamp(CVarRenderBundleRepeatFrames.GetValueOnAnyThread(), 1, 60));
+		}
+
+		/**
+		 * The read-only bundle check (r.WebGPU.RenderBundles.ReadOnlyPasses -1): None until it is started (StartReadOnlyCheckIfNeeded),
+		 * Pending while its error scopes are out, then Honoured or Ignored; Pending counts as Ignored. A result belongs to the
+		 * device it checked. Executor (the scopes' callbacks run there too)
+		 */
+		enum class EReadOnlyCheck : uint8 { None, Pending, Honoured, Ignored };
+		std::atomic<uint8> GReadOnlyCheck{ uint8(EReadOnlyCheck::None) };
+		WGPUDevice GReadOnlyCheckDevice = nullptr;
+
+		struct FReadOnlyCheckRequest
+		{
+			WGPUDevice Device = nullptr;
+			uint64 IssuedCycles = 0;
+			double SetupMicros = 0.0;
+			bool bRan = false;          // the pass with the bundle was encoded (every object it needs was made)
+			int32 Outstanding = 2;      // scopes not answered yet: validation (inner) and internal (outer)
+			int32 FailedStatus = 0;     // the status of a pop that did not succeed
+			int32 ErrorType = 0;        // the type a pop reported first (emdawnwebgpu also reports a rejected pop as 5)
+		};
+
+		/** One line on the browser's console in every configuration, printed as the tier line is (WebGPUDevice.cpp) */
+		void PrintReadOnlyCheck(const FString& Line)
+		{
+#if PLATFORM_WASM
+			FPlatformMisc::LocalPrint(*(TEXT("LogWebGPU: Display: ") + Line));
+			UE_LOGF(LogWebGPU, Log, "%ls", *Line);
+#else
+			UE_LOGF(LogWebGPU, Display, "%ls", *Line);
+#endif
+		}
+
+		/**
+		 * Executor, from StartReadOnlyCheckIfNeeded: executes an empty bundle made with depthReadOnly and
+		 * stencilReadOnly in a pass that attaches a 1x1 depth24plus-stencil8 target read-only for both aspects, inside a
+		 * validation error scope and an internal one (a browser may report this failure as internal), and finishes the command
+		 * buffer without submitting it (an encoder reports at finish). No error is taken as the device honouring a bundle's read-only flags.
+		 * The answer comes with the scopes' pops, about a frame later. Until the answer, read-only passes record nothing (no
+		 * sightings, no bundles). After an honoured answer they record from the next pass that begins; after any other answer
+		 * they keep encoding directly. Both aspects are read-only together, so either dropped
+		 * flag fails it; an implementation that honoured the flags only as a pair would pass it and still reject a pass with
+		 * one read-only aspect, which its first WebGPU error would show
+		 */
+		void BeginReadOnlyCheck()
+		{
+			GReadOnlyCheckDevice = GWebGPU.Device;
+			GReadOnlyCheck.store(uint8(EReadOnlyCheck::Pending));
+			FReadOnlyCheckRequest* Request = new FReadOnlyCheckRequest;
+			Request->Device = GWebGPU.Device;
+			Request->IssuedCycles = FPlatformTime::Cycles64();
+			wgpuDevicePushErrorScope(GWebGPU.Device, WGPUErrorFilter_Internal);
+			wgpuDevicePushErrorScope(GWebGPU.Device, WGPUErrorFilter_Validation);
+			WGPUTextureDescriptor TextureDesc = WGPU_TEXTURE_DESCRIPTOR_INIT;
+			TextureDesc.label = WebGPUString("ReadOnlyBundleCheck");
+			TextureDesc.size = { 1, 1, 1 };
+			TextureDesc.format = WGPUTextureFormat_Depth24PlusStencil8;
+			TextureDesc.usage = WGPUTextureUsage_RenderAttachment;
+			WGPUTexture Texture = wgpuDeviceCreateTexture(GWebGPU.Device, &TextureDesc);
+			WGPUTextureView View = Texture ? wgpuTextureCreateView(Texture, nullptr) : nullptr;
+			WGPURenderBundleEncoderDescriptor BundleDesc = WGPU_RENDER_BUNDLE_ENCODER_DESCRIPTOR_INIT;
+			BundleDesc.depthStencilFormat = WGPUTextureFormat_Depth24PlusStencil8;
+			BundleDesc.depthReadOnly = true;
+			BundleDesc.stencilReadOnly = true;
+			WGPURenderBundleEncoder BundleEncoder = wgpuDeviceCreateRenderBundleEncoder(GWebGPU.Device, &BundleDesc);
+			WGPURenderBundle Bundle = BundleEncoder ? wgpuRenderBundleEncoderFinish(BundleEncoder, nullptr) : nullptr;
+			if (BundleEncoder)
+			{
+				wgpuRenderBundleEncoderRelease(BundleEncoder);
+			}
+			if (View && Bundle)
+			{
+				Request->bRan = true;
+				WGPURenderPassDepthStencilAttachment Depth = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
+				Depth.view = View;
+				Depth.depthReadOnly = true;
+				Depth.stencilReadOnly = true;
+				Depth.depthClearValue = 0.0f;   // the browser rejects the descriptor default (NaN) even when it is unused
+				WGPURenderPassDescriptor PassDesc = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+				PassDesc.depthStencilAttachment = &Depth;
+				WGPUCommandEncoder Encoder = wgpuDeviceCreateCommandEncoder(GWebGPU.Device, nullptr);
+				WGPURenderPassEncoder Pass = wgpuCommandEncoderBeginRenderPass(Encoder, &PassDesc);
+				wgpuRenderPassEncoderExecuteBundles(Pass, 1, &Bundle);
+				wgpuRenderPassEncoderEnd(Pass);
+				wgpuRenderPassEncoderRelease(Pass);
+				WGPUCommandBuffer Commands = wgpuCommandEncoderFinish(Encoder, nullptr);   // never submitted
+				if (Commands)
+				{
+					wgpuCommandBufferRelease(Commands);
+				}
+				wgpuCommandEncoderRelease(Encoder);
+			}
+			if (Bundle)
+			{
+				wgpuRenderBundleRelease(Bundle);
+			}
+			if (View)
+			{
+				wgpuTextureViewRelease(View);
+			}
+			if (Texture)
+			{
+				wgpuTextureRelease(Texture);
+			}
+			Request->SetupMicros = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - Request->IssuedCycles) * 1000.0;
+			WGPUPopErrorScopeCallbackInfo Info = WGPU_POP_ERROR_SCOPE_CALLBACK_INFO_INIT;
+#if PLATFORM_WASM
+			Info.mode = WGPUCallbackMode_AllowSpontaneous;
+#else
+			Info.mode = WGPUCallbackMode_AllowProcessEvents;
+#endif
+			Info.userdata1 = Request;
+			Info.callback = [](WGPUPopErrorScopeStatus Status, WGPUErrorType Type, WGPUStringView Message, void* User1, void*)
+			{
+				GWebGPUExecutor.EndAsync();
+				FReadOnlyCheckRequest* Answer = static_cast<FReadOnlyCheckRequest*>(User1);
+				if (Status != WGPUPopErrorScopeStatus_Success)
+				{
+					Answer->FailedStatus = int32(Status);
+				}
+				else if (Type != WGPUErrorType_NoError && Answer->ErrorType == 0)
+				{
+					// The browser's message stays out of the console line: where the flags are ignored it is the text of the
+					// rejection this gate prevents, and a search of the console for it must find real rejections only
+					Answer->ErrorType = int32(Type);
+					UE_LOGF(LogWebGPU, Verbose, "WebGPU read-only bundle check, type %d: %ls", int32(Type), *WebGPUToString(Message).Replace(TEXT("\n"), TEXT(" ")));
+				}
+				if (--Answer->Outstanding > 0)
+				{
+					return;   // the other scope's answer is still to come
+				}
+				const FReadOnlyCheckRequest Checked = MoveTemp(*Answer);
+				delete Answer;
+				if (!Checked.Device || Checked.Device != GWebGPU.Device || Checked.Device != GReadOnlyCheckDevice)
+				{
+					return;   // a device that is gone (shutdown) or was replaced: the answer applies to nothing
+				}
+				const bool bHonoured = Checked.bRan && Checked.FailedStatus == 0 && Checked.ErrorType == 0;
+				GReadOnlyCheck.store(uint8(bHonoured ? EReadOnlyCheck::Honoured : EReadOnlyCheck::Ignored));
+				const double AnswerMs = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - Checked.IssuedCycles);
+				const FString Why = bHonoured ? FString(TEXT("an empty bundle read-only for depth and stencil was accepted in a read-only pass"))
+					: !Checked.bRan ? FString(TEXT("the check could not be encoded"))
+					: Checked.FailedStatus != 0 ? FString::Printf(TEXT("a pop failed, status %d"), Checked.FailedStatus)
+					: FString::Printf(TEXT("the check failed, type %d"), Checked.ErrorType);
+				PrintReadOnlyCheck(FString::Printf(TEXT("WebGPU render bundles in passes with read-only depth or stencil: %s (%s; check %.0f us on the executor, answered in %.1f ms)%s"),
+					bHonoured ? TEXT("on") : TEXT("off"), *Why, Checked.SetupMicros, AnswerMs,
+					bHonoured ? TEXT("") : TEXT("; those passes encode their draws directly")));
+			};
+			for (int32 Scope = 0; Scope < 2; ++Scope)   // validation, then internal
+			{
+				GWebGPUExecutor.BeginAsync();   // native Dawn: the executor polls ProcessEvents while a pop is outstanding
+				wgpuDevicePopErrorScope(GWebGPU.Device, Info);
+			}
+		}
+
+		/** Executor, at a pass that may record: starts the check where the console variable asks for it and none ran on this device */
+		void StartReadOnlyCheckIfNeeded()
+		{
+			if (CVarRenderBundleReadOnlyPasses.GetValueOnAnyThread() >= 0 || !GWebGPU.Device)
+			{
+				return;
+			}
+			if (GReadOnlyCheckDevice != GWebGPU.Device || EReadOnlyCheck(GReadOnlyCheck.load()) == EReadOnlyCheck::None)
+			{
+				BeginReadOnlyCheck();
+			}
+		}
+
+		/** Whether a pass that attaches depth or stencil read-only may record bundles (r.WebGPU.RenderBundles.ReadOnlyPasses) */
+		bool ReadOnlyPassesRecord()
+		{
+			const int32 Value = CVarRenderBundleReadOnlyPasses.GetValueOnAnyThread();
+			return Value > 0 || (Value < 0 && GReadOnlyCheckDevice == GWebGPU.Device && EReadOnlyCheck(GReadOnlyCheck.load()) == EReadOnlyCheck::Honoured);
 		}
 
 		struct FRecorder
@@ -655,7 +840,18 @@ namespace UE::WebGPU
 		GRec.bInDraw = false;
 		GRec.bStencilKnown = false;
 		GRec.bBlendKnown = false;
-		GRec.bPass = bEligible && S.Pass && S.ColorFormats.Num() <= 8;
+		// The aspects the pass attaches read-only, as its bundles' descriptors carry them (RecordBundle). The RHI marks stencil
+		// read-only only for formats that have it, so a depth-only target is decided by its depth alone
+		const bool bDepthRO = S.DepthFormat != WGPUTextureFormat_Undefined && bDepthReadOnly;
+		const bool bStencilRO = S.DepthFormat != WGPUTextureFormat_Undefined && bStencilReadOnly;
+		const bool bRecordable = bEligible && S.Pass && S.ColorFormats.Num() <= 8;
+		if (bRecordable)
+		{
+			StartReadOnlyCheckIfNeeded();   // starts this device's check when it is due
+		}
+		// Where the device takes every bundle as writing depth and stencil, a bundle executed in a pass with a read-only aspect
+		// fails validation and its whole submission is rejected: such a pass encodes its draws directly (ReadOnlyPassesRecord)
+		GRec.bPass = bRecordable && (!(bDepthRO || bStencilRO) || ReadOnlyPassesRecord());
 		if (!GRec.bPass)
 		{
 			return;
@@ -663,8 +859,8 @@ namespace UE::WebGPU
 		GRec.ColorFormats = S.ColorFormats;
 		GRec.DepthFormat = S.DepthFormat;
 		GRec.SampleCount = FMath::Max(S.SampleCount, 1u);
-		GRec.bDepthReadOnly = S.DepthFormat != WGPUTextureFormat_Undefined && bDepthReadOnly;
-		GRec.bStencilReadOnly = S.DepthFormat != WGPUTextureFormat_Undefined && bStencilReadOnly;
+		GRec.bDepthReadOnly = bDepthRO;
+		GRec.bStencilReadOnly = bStencilRO;
 		GRec.Layout.Reset();
 		const uint64 LayoutWords = 2 + uint64(GRec.ColorFormats.Num());
 		GRec.Layout.Add(LayoutWords | (uint64(GRec.ColorFormats.Num()) << 8) | (uint64(GRec.SampleCount) << 16)
