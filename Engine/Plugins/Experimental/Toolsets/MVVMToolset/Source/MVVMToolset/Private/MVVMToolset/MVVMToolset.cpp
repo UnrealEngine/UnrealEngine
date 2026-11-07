@@ -1156,7 +1156,7 @@ FMVVMBindableFieldListResult UMVVMToolset::ListClassBindableFields(UClass* Targe
 	return Result;
 }
 
-FMVVMBindableFieldListResult UMVVMToolset::ListPropertyPathBindableFields(UWidgetBlueprint* WidgetBlueprint, UObject* Context, const FString& PropertyPath)
+FMVVMBindableFieldListResult UMVVMToolset::ListPropertyPathBindableFields(UWidgetBlueprint* WidgetBlueprint, const FString& PropertyPath, UObject* Context)
 {
 	if (!IsValid(WidgetBlueprint))
 	{
@@ -1230,7 +1230,7 @@ FMVVMBindableFieldListResult UMVVMToolset::ListPropertyPathBindableFields(UWidge
 	return Result;
 }
 
-FGuid UMVVMToolset::CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, UObject* SourceContext, const FString& SourcePropertyPath, UObject* DestinationContext, const FString& DestinationPropertyPath, FName ConversionName)
+FGuid UMVVMToolset::CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, const FString& SourcePropertyPath, const FString& DestinationPropertyPath, UObject* SourceContext, UObject* DestinationContext, FName ConversionName)
 {
 	FString Error;
 
@@ -1461,7 +1461,7 @@ TArray<FMVVMViewConversionFunctionDescription> UMVVMToolset::ListConversionFunct
 	return Results;
 }
 
-FMVVMBindingConversionResult UMVVMToolset::ListBindingConversionOptions(UWidgetBlueprint* WidgetBlueprint, UObject* SourceContext, const FString& SourcePropertyPath, UObject* DestinationContext, const FString& DestinationPropertyPath)
+FMVVMBindingConversionResult UMVVMToolset::ListBindingConversionOptions(UWidgetBlueprint* WidgetBlueprint, const FString& SourcePropertyPath, const FString& DestinationPropertyPath, UObject* SourceContext, UObject* DestinationContext)
 {
 	if (!IsValid(WidgetBlueprint))
 	{
@@ -1611,7 +1611,7 @@ TArray<FMVVMViewEventBindingDescription> UMVVMToolset::ListWidgetViewEventBindin
 	return Results;
 }
 
-UMVVMBlueprintViewEvent* UMVVMToolset::CreateViewEventBinding(UWidgetBlueprint* WidgetBlueprint, UObject* EventContext, const FString& EventPropertyPath, UObject* DestinationContext, const FString& DestinationPropertyPath)
+UMVVMBlueprintViewEvent* UMVVMToolset::CreateViewEventBinding(UWidgetBlueprint* WidgetBlueprint, const FString& EventPropertyPath, const FString& DestinationPropertyPath, UObject* EventContext, UObject* DestinationContext)
 {
 	if (!IsValid(WidgetBlueprint))
 	{
@@ -1832,7 +1832,7 @@ void UMVVMToolset::SetEventBindingArgumentLiteral(UWidgetBlueprint* WidgetBluepr
 	}
 }
 
-UMVVMBlueprintViewCondition* UMVVMToolset::AddViewCondition(UWidgetBlueprint* WidgetBlueprint, UObject* SourceContext, const FString& SourcePropertyPath, UObject* DestinationContext, const FString& DestinationPropertyPath, EMVVMConditionOperation Operation, float Value, float MaxValue)
+UMVVMBlueprintViewCondition* UMVVMToolset::AddViewCondition(UWidgetBlueprint* WidgetBlueprint, const FString& SourcePropertyPath, const FString& DestinationPropertyPath, EMVVMConditionOperation Operation, float Value, UObject* SourceContext, UObject* DestinationContext, float MaxValue)
 {
 	if (!IsValid(WidgetBlueprint))
 	{

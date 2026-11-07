@@ -32,6 +32,10 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/ScopeExit.h"
 
+#include "AsyncFunctionResult/AsyncFunctionResultString.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
@@ -314,8 +318,8 @@ void FMVVMTest_WorkingPath::Define()
 
 		FGuid BindingId = UMVVMToolset::CreateViewBinding(
 			WidgetBlueprint,
-			ViewModel->GeneratedClass,  TEXT("Health"),
-			ViewModel2->GeneratedClass, TEXT("Health"),
+			TEXT("Health"), TEXT("Health"),
+			ViewModel->GeneratedClass, ViewModel2->GeneratedClass,
 			NAME_None);
 		TestTrue(TEXT("Binding GUID is valid"), BindingId.IsValid());
 		TestTrue(TEXT("Source ViewModel compiled on demand"), ViewModel->IsUpToDate());
@@ -476,8 +480,8 @@ void FMVVMTest_WorkingPath::Define()
 
 		FGuid BindingId = UMVVMToolset::CreateViewBinding(
 			WidgetBlueprint,
-			ViewModel->SkeletonGeneratedClass,  TEXT("Health"),
-			ViewModel2->SkeletonGeneratedClass, TEXT("Health"),
+			TEXT("Health"), TEXT("Health"),
+			ViewModel->SkeletonGeneratedClass, ViewModel2->SkeletonGeneratedClass,
 			NAME_None);
 		TestTrue(TEXT("Binding GUID is valid"), BindingId.IsValid());
 	});
@@ -504,8 +508,8 @@ void FMVVMTest_WorkingPath::Define()
 
 		UMVVMToolset::CreateViewBinding(
 			WidgetBlueprint,
-			ViewModel->SkeletonGeneratedClass,  TEXT("Health"),
-			ViewModel2->SkeletonGeneratedClass, TEXT("Health"),
+			TEXT("Health"), TEXT("Health"),
+			ViewModel->SkeletonGeneratedClass, ViewModel2->SkeletonGeneratedClass,
 			NAME_None);
 
 		TArray<FMVVMViewBindingDescription> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
@@ -534,8 +538,8 @@ void FMVVMTest_WorkingPath::Define()
 
 		FGuid CreatedId = UMVVMToolset::CreateViewBinding(
 			WidgetBlueprint,
-			ViewModel->SkeletonGeneratedClass,  TEXT("Health"),
-			ViewModel2->SkeletonGeneratedClass, TEXT("Health"),
+			TEXT("Health"), TEXT("Health"),
+			ViewModel->SkeletonGeneratedClass, ViewModel2->SkeletonGeneratedClass,
 			NAME_None);
 
 		TArray<FMVVMViewBindingDescription> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
@@ -569,8 +573,8 @@ void FMVVMTest_WorkingPath::Define()
 
 		FGuid BindingId = UMVVMToolset::CreateViewBinding(
 			WidgetBlueprint,
-			ViewModel->SkeletonGeneratedClass,  TEXT("Label"),
-			ViewModel2->SkeletonGeneratedClass, TEXT("Label"),
+			TEXT("Label"), TEXT("Label"),
+			ViewModel->SkeletonGeneratedClass, ViewModel2->SkeletonGeneratedClass,
 			NAME_None);
 		TestTrue(TEXT("Binding GUID is valid"), BindingId.IsValid());
 
@@ -632,8 +636,8 @@ void FMVVMTest_WorkingPath::Define()
 
 		FGuid BindingId = UMVVMToolset::CreateViewBinding(
 			WidgetBlueprint,
-			ViewModel->SkeletonGeneratedClass,  TEXT("Label"),
-			ViewModel2->SkeletonGeneratedClass, TEXT("Label"),
+			TEXT("Label"), TEXT("Label"),
+			ViewModel->SkeletonGeneratedClass, ViewModel2->SkeletonGeneratedClass,
 			ConversionName);
 		TestTrue(TEXT("Binding GUID is valid"), BindingId.IsValid());
 
@@ -667,13 +671,13 @@ void FMVVMTest_WorkingPath::Define()
 
 		FGuid IdA = UMVVMToolset::CreateViewBinding(
 			WidgetBlueprint,
-			ViewModel->SkeletonGeneratedClass,  TEXT("Health"),
-			ViewModel2->SkeletonGeneratedClass, TEXT("Health"),
+			TEXT("Health"), TEXT("Health"),
+			ViewModel->SkeletonGeneratedClass, ViewModel2->SkeletonGeneratedClass,
 			NAME_None);
 		FGuid IdB = UMVVMToolset::CreateViewBinding(
 			WidgetBlueprint,
-			ViewModel->SkeletonGeneratedClass,  TEXT("Health"),
-			ViewModel2->SkeletonGeneratedClass, TEXT("Health"),
+			TEXT("Health"), TEXT("Health"),
+			ViewModel->SkeletonGeneratedClass, ViewModel2->SkeletonGeneratedClass,
 			NAME_None);
 
 		TestNotEqual(TEXT("Binding IDs are unique"), IdA, IdB);
@@ -706,8 +710,8 @@ void FMVVMTest_WorkingPath::Define()
 
 		FGuid BindingId = UMVVMToolset::CreateViewBinding(
 			WidgetBlueprint,
-			ViewModel->SkeletonGeneratedClass,  TEXT("Health"),
-			ViewModel2->SkeletonGeneratedClass, TEXT("Health"),
+			TEXT("Health"), TEXT("Health"),
+			ViewModel->SkeletonGeneratedClass, ViewModel2->SkeletonGeneratedClass,
 			NAME_None);
 
 		Handler->CaptureErrorsIn([&]()
@@ -742,13 +746,13 @@ void FMVVMTest_WorkingPath::Define()
 
 		FGuid IdA = UMVVMToolset::CreateViewBinding(
 			WidgetBlueprint,
-			ViewModel->SkeletonGeneratedClass,  TEXT("Health"),
-			ViewModel2->SkeletonGeneratedClass, TEXT("Health"),
+			TEXT("Health"), TEXT("Health"),
+			ViewModel->SkeletonGeneratedClass, ViewModel2->SkeletonGeneratedClass,
 			NAME_None);
 		FGuid IdB = UMVVMToolset::CreateViewBinding(
 			WidgetBlueprint,
-			ViewModel->SkeletonGeneratedClass,  TEXT("Health"),
-			ViewModel2->SkeletonGeneratedClass, TEXT("Health"),
+			TEXT("Health"), TEXT("Health"),
+			ViewModel->SkeletonGeneratedClass, ViewModel2->SkeletonGeneratedClass,
 			NAME_None);
 
 		UMVVMToolset::RemoveWidgetViewBinding(WidgetBlueprint, IdA);
@@ -785,8 +789,8 @@ void FMVVMTest_WorkingPath::Define()
 
 		FGuid BindingId = UMVVMToolset::CreateViewBinding(
 			WidgetBlueprint,
-			ViewModel->SkeletonGeneratedClass,  TEXT("Health"),
-			ViewModel2->SkeletonGeneratedClass, TEXT("Health"),
+			TEXT("Health"), TEXT("Health"),
+			ViewModel->SkeletonGeneratedClass, ViewModel2->SkeletonGeneratedClass,
 			NAME_None);
 
 		Handler->CaptureErrorsIn([&]()
@@ -826,8 +830,8 @@ void FMVVMTest_WorkingPath::Define()
 
 		FGuid BindingId = UMVVMToolset::CreateViewBinding(
 			WidgetBlueprint,
-			ViewModel->SkeletonGeneratedClass,  TEXT("Health"),
-			ViewModel2->SkeletonGeneratedClass, TEXT("Health"),
+			TEXT("Health"), TEXT("Health"),
+			ViewModel->SkeletonGeneratedClass, ViewModel2->SkeletonGeneratedClass,
 			NAME_None);
 
 		Handler->CaptureErrorsIn([&]()
@@ -867,8 +871,8 @@ void FMVVMTest_WorkingPath::Define()
 
 		FGuid BindingId = UMVVMToolset::CreateViewBinding(
 			WidgetBlueprint,
-			ViewModel->SkeletonGeneratedClass,  TEXT("Health"),
-			ViewModel2->SkeletonGeneratedClass, TEXT("Health"),
+			TEXT("Health"), TEXT("Health"),
+			ViewModel->SkeletonGeneratedClass, ViewModel2->SkeletonGeneratedClass,
 			NAME_None);
 
 		Handler->CaptureErrorsIn([&]()
@@ -909,13 +913,13 @@ void FMVVMTest_WorkingPath::Define()
 
 		FGuid IdA = UMVVMToolset::CreateViewBinding(
 			WidgetBlueprint,
-			ViewModel->SkeletonGeneratedClass,  TEXT("Health"),
-			ViewModel2->SkeletonGeneratedClass, TEXT("Health"),
+			TEXT("Health"), TEXT("Health"),
+			ViewModel->SkeletonGeneratedClass, ViewModel2->SkeletonGeneratedClass,
 			NAME_None);
 		FGuid IdB = UMVVMToolset::CreateViewBinding(
 			WidgetBlueprint,
-			ViewModel->SkeletonGeneratedClass,  TEXT("Health"),
-			ViewModel2->SkeletonGeneratedClass, TEXT("Health"),
+			TEXT("Health"), TEXT("Health"),
+			ViewModel->SkeletonGeneratedClass, ViewModel2->SkeletonGeneratedClass,
 			NAME_None);
 
 		UMVVMToolset::SetWidgetViewBindingEnabled(WidgetBlueprint, IdA, /*bEnabled=*/false, /*bCompile=*/false);
@@ -952,7 +956,7 @@ void FMVVMTest_WorkingPath::Define()
 		UWidget* Img = WidgetBlueprint->WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Img"));
 		WidgetBlueprint->WidgetTree->RootWidget = Img;
 
-		FGuid Id = UMVVMToolset::CreateViewBinding(WidgetBlueprint, ViewModel->SkeletonGeneratedClass, TEXT("Health"), Img, TEXT("RenderOpacity"), NAME_None);
+		FGuid Id = UMVVMToolset::CreateViewBinding(WidgetBlueprint, TEXT("Health"), TEXT("RenderOpacity"), ViewModel->SkeletonGeneratedClass, Img, NAME_None);
 		TestTrue(TEXT("binding created"), Id.IsValid());
 
 		Handler->CaptureErrorsIn([&]()
@@ -1115,7 +1119,7 @@ void FMVVMTest_WorkingPath::Define()
 		FMVVMBindableFieldListResult Result;
 		Handler->CaptureErrorsIn([&]()
 		{
-			Result = UMVVMToolset::ListPropertyPathBindableFields(WidgetBlueprint, Img, TEXT("RenderOpacity"));
+			Result = UMVVMToolset::ListPropertyPathBindableFields(WidgetBlueprint, TEXT("RenderOpacity"), Img);
 		});
 		TestTrue(TEXT("List raised no error"), Handler->GetException().IsEmpty());
 
@@ -1157,7 +1161,7 @@ void FMVVMTest_WorkingPath::Define()
 		FMVVMBindableFieldListResult Result;
 		Handler->CaptureErrorsIn([&]()
 		{
-			Result = UMVVMToolset::ListPropertyPathBindableFields(WidgetBlueprint, Img, TEXT("ColorAndOpacity.R"));
+			Result = UMVVMToolset::ListPropertyPathBindableFields(WidgetBlueprint, TEXT("ColorAndOpacity.R"), Img);
 		});
 		TestTrue(TEXT("List raised no error"), Handler->GetException().IsEmpty());
 
@@ -1190,7 +1194,7 @@ void FMVVMTest_WorkingPath::Define()
 		FMVVMBindableFieldListResult Result;
 		Handler->CaptureErrorsIn([&]()
 		{
-			Result = UMVVMToolset::ListPropertyPathBindableFields(WidgetBlueprint, Img, TEXT("SetVisibility"));
+			Result = UMVVMToolset::ListPropertyPathBindableFields(WidgetBlueprint, TEXT("SetVisibility"), Img);
 		});
 		TestTrue(TEXT("List raised no error"), Handler->GetException().IsEmpty());
 
@@ -1225,7 +1229,7 @@ void FMVVMTest_WorkingPath::Define()
 		FMVVMBindableFieldListResult Result;
 		Handler->CaptureErrorsIn([&]()
 		{
-			Result = UMVVMToolset::ListPropertyPathBindableFields(WidgetBlueprint, ViewModel->SkeletonGeneratedClass, TEXT("Health"));
+			Result = UMVVMToolset::ListPropertyPathBindableFields(WidgetBlueprint, TEXT("Health"), ViewModel->SkeletonGeneratedClass);
 		});
 		TestTrue(TEXT("List raised no error"), Handler->GetException().IsEmpty());
 
@@ -1253,7 +1257,7 @@ void FMVVMTest_WorkingPath::Define()
 		FMVVMBindableFieldListResult Result;
 		Handler->CaptureErrorsIn([&]()
 		{
-			Result = UMVVMToolset::ListPropertyPathBindableFields(WidgetBlueprint, nullptr, TEXT("__NoSuchProperty"));
+			Result = UMVVMToolset::ListPropertyPathBindableFields(WidgetBlueprint, TEXT("__NoSuchProperty"), nullptr);
 		});
 		TestTrue(TEXT("Unresolvable path raises no error"), Handler->GetException().IsEmpty());
 		TestEqual(TEXT("No fields for unresolvable path"), Result.Fields.Num(), 0);
@@ -1276,7 +1280,7 @@ void FMVVMTest_WorkingPath::Define()
 		FMVVMBindableFieldListResult PrivateResult;
 		Handler->CaptureErrorsIn([&]()
 		{
-			PrivateResult = UMVVMToolset::ListPropertyPathBindableFields(WidgetBlueprint, UMVVMTestBindableFieldsViewModel::StaticClass(), TEXT("PrivateFloat"));
+			PrivateResult = UMVVMToolset::ListPropertyPathBindableFields(WidgetBlueprint, TEXT("PrivateFloat"), UMVVMTestBindableFieldsViewModel::StaticClass());
 		});
 		TestTrue(TEXT("List raised no error"), Handler->GetException().IsEmpty());
 		TestEqual(TEXT("PrivateFloat resolved"), PrivateResult.Fields.Num(), 1);
@@ -1289,7 +1293,7 @@ void FMVVMTest_WorkingPath::Define()
 		FMVVMBindableFieldListResult ProtectedResult;
 		Handler->CaptureErrorsIn([&]()
 		{
-			ProtectedResult = UMVVMToolset::ListPropertyPathBindableFields(WidgetBlueprint, UMVVMTestBindableFieldsViewModel::StaticClass(), TEXT("ProtectedFloat"));
+			ProtectedResult = UMVVMToolset::ListPropertyPathBindableFields(WidgetBlueprint, TEXT("ProtectedFloat"), UMVVMTestBindableFieldsViewModel::StaticClass());
 		});
 		TestTrue(TEXT("List raised no error"), Handler->GetException().IsEmpty());
 		TestEqual(TEXT("ProtectedFloat resolved"), ProtectedResult.Fields.Num(), 1);
@@ -1321,8 +1325,8 @@ void FMVVMTest_WorkingPath::Define()
 		{
 			Result = UMVVMToolset::ListBindingConversionOptions(
 				WidgetBlueprint,
-				UMVVMTestBindableFieldsViewModel::StaticClass(), TEXT("PlainFloat"),
-				UMVVMTestBindableFieldsViewModel::StaticClass(), TEXT("NotifyText"));
+				TEXT("PlainFloat"), TEXT("NotifyText"),
+				UMVVMTestBindableFieldsViewModel::StaticClass(), UMVVMTestBindableFieldsViewModel::StaticClass());
 		});
 		TestTrue(TEXT("List raised no error"), Handler->GetException().IsEmpty());
 		TestTrue(TEXT("Both paths resolved, so ErrorMessage is empty"), Result.ErrorMessage.IsEmpty());
@@ -1377,8 +1381,8 @@ void FMVVMTest_WorkingPath::Define()
 		{
 			Result = UMVVMToolset::ListBindingConversionOptions(
 				WidgetBlueprint,
-				ViewModel->SkeletonGeneratedClass, TEXT("Health"),
-				ViewModel2->SkeletonGeneratedClass, TEXT("Health"));
+				TEXT("Health"), TEXT("Health"),
+				ViewModel->SkeletonGeneratedClass, ViewModel2->SkeletonGeneratedClass);
 		});
 		TestTrue(TEXT("List raised no error"), Handler->GetException().IsEmpty());
 
@@ -1416,8 +1420,8 @@ void FMVVMTest_WorkingPath::Define()
 		{
 			Result = UMVVMToolset::ListBindingConversionOptions(
 				WidgetBlueprint,
-				ViewModel->SkeletonGeneratedClass, TEXT("Health"),
-				Img, TEXT("SetVisibility"));
+				TEXT("Health"), TEXT("SetVisibility"),
+				ViewModel->SkeletonGeneratedClass, Img);
 		});
 		TestTrue(TEXT("Function-backed leaf raises no error -- this is a normal unresolvable outcome, not a caller mistake"), Handler->GetException().IsEmpty());
 		TestFalse(TEXT("bDirectlyCompatible defaults to false"), Result.bDirectlyCompatible);
@@ -1439,8 +1443,8 @@ void FMVVMTest_WorkingPath::Define()
 		{
 			Result = UMVVMToolset::ListBindingConversionOptions(
 				WidgetBlueprint,
-				UMVVMTestBindableFieldsViewModel::StaticClass(), TEXT("PlainFloat"),
-				UMVVMTestBindableFieldsViewModel::StaticClass(), TEXT("NotifyTxt"));
+				TEXT("PlainFloat"), TEXT("NotifyTxt"),
+				UMVVMTestBindableFieldsViewModel::StaticClass(), UMVVMTestBindableFieldsViewModel::StaticClass());
 		});
 		TestTrue(TEXT("Mistyped path raises no error"), Handler->GetException().IsEmpty());
 		TestEqual(TEXT("No conversion options"), Result.ConversionOptions.Num(), 0);
@@ -1464,8 +1468,8 @@ void FMVVMTest_WorkingPath::Define()
 		{
 			Result = UMVVMToolset::ListBindingConversionOptions(
 				WidgetBlueprint,
-				UMVVMTestBindableFieldsViewModel::StaticClass(), TEXT("NotifyText"),
-				UMVVMTestBindableFieldsViewModel::StaticClass(), TEXT("PlainFloat"));
+				TEXT("NotifyText"), TEXT("PlainFloat"),
+				UMVVMTestBindableFieldsViewModel::StaticClass(), UMVVMTestBindableFieldsViewModel::StaticClass());
 		});
 		TestTrue(TEXT("List raised no error"), Handler->GetException().IsEmpty());
 		TestFalse(TEXT("FText-to-float is not directly compatible"), Result.bDirectlyCompatible);
@@ -1500,11 +1504,11 @@ void FMVVMTest_WorkingPath::Define()
 		Handler->CaptureErrorsIn([&]()
 		{
 			UMVVMToolset::ListClassBindableFields(ViewModel->SkeletonGeneratedClass, nullptr);
-			UMVVMToolset::ListPropertyPathBindableFields(WidgetBlueprint, ViewModel->SkeletonGeneratedClass, TEXT("Health"));
+			UMVVMToolset::ListPropertyPathBindableFields(WidgetBlueprint, TEXT("Health"), ViewModel->SkeletonGeneratedClass);
 			UMVVMToolset::ListBindingConversionOptions(
 				WidgetBlueprint,
-				ViewModel->SkeletonGeneratedClass, TEXT("Health"),
-				ViewModel->SkeletonGeneratedClass, TEXT("Health"));
+				TEXT("Health"), TEXT("Health"),
+				ViewModel->SkeletonGeneratedClass, ViewModel->SkeletonGeneratedClass);
 		});
 		TestTrue(TEXT("All three calls raised no error"), Handler->GetException().IsEmpty());
 
@@ -1864,7 +1868,7 @@ void FMVVMTest_Errors::Define()
 
 	It("CreateViewBinding with null widget returns invalid GUID", [this]()
 	{
-		FGuid BindingId = UMVVMToolset::CreateViewBinding(nullptr, nullptr, TEXT("Health"), nullptr, TEXT("Health"), NAME_None);
+		FGuid BindingId = UMVVMToolset::CreateViewBinding(nullptr, TEXT("Health"), TEXT("Health"), nullptr, nullptr, NAME_None);
 		TestFalse(TEXT("Invalid GUID on null widget"), BindingId.IsValid());
 	});
 
@@ -1880,8 +1884,8 @@ void FMVVMTest_Errors::Define()
 
 		FGuid BindingId = UMVVMToolset::CreateViewBinding(
 			LocalWidgetBlueprint,
-			nullptr, TEXT("__NoSuchProperty"),
-			nullptr, TEXT("__NoSuchProperty"),
+			TEXT("__NoSuchProperty"), TEXT("__NoSuchProperty"),
+			nullptr, nullptr,
 			NAME_None);
 		TestFalse(TEXT("Invalid GUID on unresolvable path"), BindingId.IsValid());
 	});
@@ -1909,8 +1913,8 @@ void FMVVMTest_Errors::Define()
 		{
 			BindingId = UMVVMToolset::CreateViewBinding(
 				LocalWidgetBlueprint,
-				SourceViewModel->SkeletonGeneratedClass,      TEXT("Label"),
-				DestinationViewModel->SkeletonGeneratedClass, TEXT("Label"),
+				TEXT("Label"), TEXT("Label"),
+				SourceViewModel->SkeletonGeneratedClass, DestinationViewModel->SkeletonGeneratedClass,
 				TEXT("__NoSuchConversion"));
 		});
 		TestFalse(TEXT("Invalid GUID on unknown conversion"), BindingId.IsValid());
@@ -2072,7 +2076,7 @@ void FMVVMTest_Errors::Define()
 		FMVVMBindableFieldListResult Result;
 		Handler->CaptureErrorsIn([&]()
 		{
-			Result = UMVVMToolset::ListPropertyPathBindableFields(nullptr, nullptr, TEXT("Health"));
+			Result = UMVVMToolset::ListPropertyPathBindableFields(nullptr, TEXT("Health"), nullptr);
 		});
 		TestFalse(TEXT("Exception on null widget blueprint"), Handler->GetException().IsEmpty());
 		TestEqual(TEXT("Empty on null widget blueprint"), Result.Fields.Num(), 0);
@@ -2086,7 +2090,7 @@ void FMVVMTest_Errors::Define()
 		FMVVMBindingConversionResult Result;
 		Handler->CaptureErrorsIn([&]()
 		{
-			Result = UMVVMToolset::ListBindingConversionOptions(nullptr, nullptr, TEXT("Health"), nullptr, TEXT("Health"));
+			Result = UMVVMToolset::ListBindingConversionOptions(nullptr, TEXT("Health"), TEXT("Health"), nullptr, nullptr);
 		});
 		TestFalse(TEXT("Exception on null widget blueprint"), Handler->GetException().IsEmpty());
 		TestFalse(TEXT("bDirectlyCompatible defaults to false"), Result.bDirectlyCompatible);
@@ -2108,8 +2112,8 @@ void FMVVMTest_Errors::Define()
 		{
 			Result = UMVVMToolset::ListBindingConversionOptions(
 				LocalWidgetBlueprint,
-				nullptr, TEXT("__NoSuchProperty"),
-				nullptr, TEXT("__NoSuchProperty"));
+				TEXT("__NoSuchProperty"), TEXT("__NoSuchProperty"),
+				nullptr, nullptr);
 		});
 		TestTrue(TEXT("Unresolvable path raises no error -- this is the fact the tool exists to report"), Handler->GetException().IsEmpty());
 		TestFalse(TEXT("bDirectlyCompatible defaults to false"), Result.bDirectlyCompatible);
@@ -2214,7 +2218,7 @@ void FMVVMTest_ConversionFunctionArgument::Define()
 		Img->bIsVariable = true;
 		WidgetBlueprint->WidgetTree->RootWidget = Img;
 
-		BindingId = UMVVMToolset::CreateViewBinding(WidgetBlueprint, ViewModel->GeneratedClass, TEXT("Health"), Img, TEXT("Brush"), TEXT("Conv_SetScalarParameter"));
+		BindingId = UMVVMToolset::CreateViewBinding(WidgetBlueprint, TEXT("Health"), TEXT("Brush"), ViewModel->GeneratedClass, Img, TEXT("Conv_SetScalarParameter"));
 		TestTrue(TEXT("Conv_SetScalarParameter binding created"), BindingId.IsValid());
 	});
 
@@ -2345,7 +2349,7 @@ BEGIN_DEFINE_SPEC(FMVVMTest_Conditions,
 		UMVVMBlueprintViewCondition* Condition = nullptr;
 		Handler->CaptureErrorsIn([&]()
 		{
-			Condition = UMVVMToolset::AddViewCondition(WidgetBlueprint, nullptr, TEXT("bFlag"), Img, TEXT("SetOpacity"), EMVVMConditionOperation::Equal, 1.0f);
+			Condition = UMVVMToolset::AddViewCondition(WidgetBlueprint, TEXT("bFlag"), TEXT("SetOpacity"), EMVVMConditionOperation::Equal, 1.0f, nullptr, Img);
 		});
 		return Condition;
 	}
@@ -2469,7 +2473,7 @@ void FMVVMTest_Conditions::Define()
 		UMVVMBlueprintViewCondition* Condition = nullptr;
 		Handler->CaptureErrorsIn([&]()
 		{
-			Condition = UMVVMToolset::AddViewCondition(WidgetBlueprint, nullptr, TEXT("Label"), Img, TEXT("SetOpacity"), EMVVMConditionOperation::Equal, 1.0f);
+			Condition = UMVVMToolset::AddViewCondition(WidgetBlueprint, TEXT("Label"), TEXT("SetOpacity"), EMVVMConditionOperation::Equal, 1.0f, nullptr, Img);
 		});
 		TestNull(TEXT("Add returns null"), Condition);
 		TestTrue(TEXT("Error names the supported types"), Handler->GetException().Contains(TEXT("Supported source types")));
@@ -2589,8 +2593,8 @@ void FMVVMTest_EventArgument::Define()
 		Switcher->AddChild(BtnB);
 		FKismetEditorUtilities::CompileBlueprint(WidgetBlueprint, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
 
-		EventA = UMVVMToolset::CreateViewEventBinding(WidgetBlueprint, BtnA, TEXT("OnClicked"), Switcher, TEXT("SetActiveWidgetIndex"));
-		EventB = UMVVMToolset::CreateViewEventBinding(WidgetBlueprint, BtnB, TEXT("OnClicked"), Switcher, TEXT("SetActiveWidgetIndex"));
+		EventA = UMVVMToolset::CreateViewEventBinding(WidgetBlueprint, TEXT("OnClicked"), TEXT("SetActiveWidgetIndex"), BtnA, Switcher);
+		EventB = UMVVMToolset::CreateViewEventBinding(WidgetBlueprint, TEXT("OnClicked"), TEXT("SetActiveWidgetIndex"), BtnB, Switcher);
 		TestNotNull(TEXT("BtnA event binding created"), EventA);
 		TestNotNull(TEXT("BtnB event binding created"), EventB);
 
@@ -2708,6 +2712,143 @@ void FMVVMTest_EventArgument::Define()
 
 		TestIndexLiteral(ReloadedWidgetBlueprint, TEXT("BtnA"), TEXT("1"));
 		TestIndexLiteral(ReloadedWidgetBlueprint, TEXT("BtnB"), TEXT("2"));
+	});
+}
+
+// ============================================================================
+// Omitted contexts, called through the toolset registry like an agent does
+// ============================================================================
+
+// A context the C++ API receives as nullptr has to be nullable for the registry too, which takes it from the
+// parameter's default value. Calling the C++ functions directly can't catch a missing default, so these tests go
+// through UToolsetRegistry::ExecuteTool with JSON.
+BEGIN_DEFINE_SPEC(FMVVMTest_OmittedContext,
+	"AIAssistant.Toolsets.MVVM.OmittedContext", MVVMToolSetTest::Flags)
+	TUniquePtr<FTestAssetSandbox> Sandbox;
+	UWidgetBlueprint* WidgetBlueprint = nullptr;
+	UBlueprint* ViewModel = nullptr;
+	UWidgetSwitcher* Switcher = nullptr;
+
+	// Runs a tool through the registry and returns the JSON result, or an empty string after reporting the error.
+	FString ExecuteMVVMTool(const TCHAR* ToolName, const FString& JsonInput)
+	{
+		UAsyncFunctionResultString* Result = UToolsetRegistry::ExecuteTool(TEXT("MVVMToolset.MVVMToolset"), ToolName, JsonInput);
+		if (Result == nullptr)
+		{
+			AddError(FString::Printf(TEXT("%s returned no result object"), ToolName));
+			return FString();
+		}
+		if (!TestTrue(TEXT("Tool call completed"), Result->bIsComplete))
+		{
+			return FString();
+		}
+		if (!TestEqual(FString::Printf(TEXT("%s raised no error"), ToolName), Result->Error, FString()))
+		{
+			return FString();
+		}
+		return Result->Value;
+	}
+END_DEFINE_SPEC(FMVVMTest_OmittedContext)
+
+void FMVVMTest_OmittedContext::Define()
+{
+	BeforeAll([this]()
+	{
+		Sandbox = MakeUnique<FTestAssetSandbox>(TEXT("MVVMToolSetTest"));
+	});
+
+	AfterAll([this]()
+	{
+		Sandbox.Reset();
+	});
+
+	// A Switcher root and a ViewModel with a float Health property, compiled.
+	BeforeEach([this]()
+	{
+		WidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("WWidgetBlueprint_OmittedContext")));
+		ViewModel = UMVVMToolset::CreateViewModel(FTestAssetSandbox::UniqueName(TEXT("VM_OmittedContext")), Sandbox->Folder(), nullptr);
+		if (!TestNotNull(TEXT("WidgetBlueprint created"), WidgetBlueprint) || !TestNotNull(TEXT("ViewModel created"), ViewModel))
+		{
+			return;
+		}
+
+		Switcher = WidgetBlueprint->WidgetTree->ConstructWidget<UWidgetSwitcher>(UWidgetSwitcher::StaticClass(), TEXT("Switcher"));
+		Switcher->bIsVariable = true;
+		WidgetBlueprint->WidgetTree->RootWidget = Switcher;
+
+		UMVVMToolset::AddViewModelProperty(ViewModel, TEXT("Health"), TEXT("float"), TEXT(""));
+		UMVVMToolset::AddViewModelToWidget(WidgetBlueprint, ViewModel->GeneratedClass);
+		FKismetEditorUtilities::CompileBlueprint(WidgetBlueprint, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+	});
+
+	AfterEach([this]()
+	{
+		WidgetBlueprint = nullptr;
+		ViewModel = nullptr;
+		Switcher = nullptr;
+	});
+
+	It("CreateViewEventBinding binds the widget blueprint's own event when eventContext is omitted", [this]()
+	{
+		if (!WidgetBlueprint || !ViewModel)
+		{
+			return;
+		}
+
+		ExecuteMVVMTool(TEXT("CreateViewEventBinding"), FString::Printf(
+			TEXT(R"json({"widgetBlueprint": {"refPath": "%s"}, "eventPropertyPath": "OnVisibilityChanged", "destinationContext": {"refPath": "%s"}, "destinationPropertyPath": "SetActiveWidgetIndex"})json"),
+			*WidgetBlueprint->GetPathName(), *Switcher->GetPathName()));
+		TestEqual(TEXT("One event binding created"), UMVVMToolset::ListWidgetViewEventBindings(WidgetBlueprint).Num(), 1);
+	});
+
+	It("CreateViewEventBinding accepts an empty refPath as eventContext", [this]()
+	{
+		if (!WidgetBlueprint || !ViewModel)
+		{
+			return;
+		}
+
+		// The payload from the bug report: an empty reference was the only schema-valid way to pass no context.
+		ExecuteMVVMTool(TEXT("CreateViewEventBinding"), FString::Printf(
+			TEXT(R"json({"widgetBlueprint": {"refPath": "%s"}, "eventContext": {"refPath": ""}, "eventPropertyPath": "OnVisibilityChanged", "destinationContext": {"refPath": "%s"}, "destinationPropertyPath": "SetActiveWidgetIndex"})json"),
+			*WidgetBlueprint->GetPathName(), *Switcher->GetPathName()));
+		TestEqual(TEXT("One event binding created"), UMVVMToolset::ListWidgetViewEventBindings(WidgetBlueprint).Num(), 1);
+	});
+
+	It("CreateViewBinding binds to the widget blueprint's own property when destinationContext is omitted", [this]()
+	{
+		if (!WidgetBlueprint || !ViewModel)
+		{
+			return;
+		}
+
+		ExecuteMVVMTool(TEXT("CreateViewBinding"), FString::Printf(
+			TEXT(R"json({"widgetBlueprint": {"refPath": "%s"}, "sourceContext": {"refPath": "%s"}, "sourcePropertyPath": "Health", "destinationPropertyPath": "RenderOpacity"})json"),
+			*WidgetBlueprint->GetPathName(), *ViewModel->GeneratedClass->GetPathName()));
+		TestEqual(TEXT("One view binding created"), UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint).Num(), 1);
+	});
+
+	It("ListPropertyPathBindableFields resolves the widget blueprint's own field when context is omitted", [this]()
+	{
+		if (!WidgetBlueprint || !ViewModel)
+		{
+			return;
+		}
+
+		const FString Value = ExecuteMVVMTool(TEXT("ListPropertyPathBindableFields"), FString::Printf(
+			TEXT(R"json({"widgetBlueprint": {"refPath": "%s"}, "propertyPath": "RenderOpacity"})json"),
+			*WidgetBlueprint->GetPathName()));
+
+		TSharedPtr<FJsonObject> ResultObject;
+		const TSharedPtr<FJsonObject>* ReturnValue = nullptr;
+		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Value), ResultObject) || !ResultObject.IsValid()
+			|| !ResultObject->TryGetObjectField(TEXT("returnValue"), ReturnValue) || ReturnValue == nullptr || !ReturnValue->IsValid())
+		{
+			AddError(FString::Printf(TEXT("Result is not a JSON object with a returnValue: %s"), *Value));
+			return;
+		}
+		TestEqual(TEXT("RenderOpacity found"), (*ReturnValue)->GetIntegerField(TEXT("availableFieldCount")), 1);
+		TestEqual(TEXT("No error message"), (*ReturnValue)->GetStringField(TEXT("errorMessage")), FString());
 	});
 }
 
