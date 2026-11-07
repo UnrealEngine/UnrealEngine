@@ -3,10 +3,9 @@
 This guide takes you from a UE 5.9 project to a game running in a browser, then to a web server. Paths are relative to the
 engine root (the folder that holds `Engine/`). The other pages in this folder go deeper on each topic.
 
-No project yet? Make one in the editor: **File > New Project > Games > Third Person** (Blueprint or C++), with the name
-and folder you want. The editor renames a C++ template's classes for you; renaming a copied template folder by hand
-does not, and its Blueprints then lose their C++ parents. With an installed (launcher) engine, Preview 1 packages only
-C++ projects for the web; an engine built from source packages both.
+No project yet? [Make a project](#make-a-project) (section 2) makes one from the C++ Third Person template, in the
+editor or from the command line without it. Don't copy a template folder by hand: the copy lacks the template's shared
+content, and renaming it breaks its Blueprints (same section).
 
 ## 1. What the web platform is
 
@@ -91,7 +90,8 @@ stays in the engine for testing:
 
 - UE 5.9 with the web libraries: the installed (Launcher) build from this preview on, or a source build that includes
   `Engine/Platforms/Wasm`. Windows is the documented host.
-- A C++ project. A content-only (Blueprint-only) project needs one C++ class added (section 1).
+- A C++ project ([Make a project](#make-a-project) below). A content-only (Blueprint-only) project needs one C++ class
+  added (section 1).
 - An agent (an LLM coding assistant) to do the work with the `web-deploy` skill
   (`Engine/Platforms/Wasm/Skills/web-deploy/SKILL.md`). The web path in Preview 1 is written for an agent, with a person
   reviewing what it does.
@@ -101,7 +101,8 @@ stays in the engine for testing:
   `Engine/Binaries/ThirdParty/Python3/Win64/python.exe` works, and the commands in this guide use it, so no Python on
   `PATH` is needed. On Mac and Linux, use `Engine/Binaries/ThirdParty/Python3/Mac/bin/python3` or
   `Engine/Binaries/ThirdParty/Python3/Linux/bin/python3` in place of that path. The browser harness (`webrun.py`, `run_page.py`) also needs
-  Playwright (`Build/Tools/web/requirements.txt`).
+  Playwright (`Build/Tools/web/requirements.txt`), with which it runs your installed Chrome. Install it into the engine's
+  Python once: `Engine\Binaries\ThirdParty\Python3\Win64\python.exe -m pip install -r Engine\Platforms\Wasm\Build\Tools\web\requirements.txt`.
 - Chrome or Edge with WebGPU.
 
 ### Install emscripten
@@ -163,6 +164,75 @@ exists, so it can look fine while the build fails.
 **Fix:** with AutoSDK, clear `EMSDK` and `WASM_EMSDK_ROOT`. With an emsdk installed by hand, set `WASM_EMSDK_ROOT` to the
 6.0.10 emsdk, which takes precedence over `EMSDK`, or clear `EMSDK`. Then restart the editor and any open command prompts.
 
+### Make a project
+
+Preview 1's web needs a C++ project (section 1). Make one from the C++ Third Person template in either of these ways.
+Both name the module, the targets and the template's C++ classes after your project, and write the redirects the
+template's Blueprints need.
+
+- **In the editor:** start `UnrealEditor` without a project (or use **File > New Project**), pick **Games > Third
+  Person**, choose **C++**, and set the folder and the name. On a fresh source sync, build the editor and
+  ShaderCompileWorker first: `Engine\Build\BatchFiles\Build.bat UnrealEditor Win64 Development`, then the same with
+  `ShaderCompileWorker` in place of `UnrealEditor`.
+- **From the command line, without the editor:** the `web-deploy` skill's script copies the template the way the New
+  Project dialog does:
+
+  ```bat
+  Engine\Binaries\ThirdParty\Python3\Win64\python.exe -I Engine\Platforms\Wasm\Skills\web-deploy\scripts\new_template_project.py --template TP_ThirdPerson --out <Folder>\<Name>
+  ```
+
+  The last folder of `--out` is the project name: a letter, then letters, digits or `_`, 20 characters at most, and not a
+  name the engine already uses (the script says which). `--template` is a folder under `Templates/`: `TP_ThirdPerson` is
+  the C++ Third Person template; `TP_ThirdPersonBP`, the Blueprint one, makes a content-only project, which the web
+  platform refuses to package. The result is `<Folder>\<Name>\<Name>.uproject`, with the targets `<Name>Editor` and
+  `<Name>`.
+
+  | Option | Meaning |
+  |---|---|
+  | `--forward-only` | Cook only the forward tier (writes `bTargetMobileDeferredTier=False`). Without it both mobile tiers are cooked. |
+  | `--desktop-tier` | Also cook the experimental desktop tier (writes `bTargetDesktopTier=True`). |
+  | `--variant <Name>` | Blueprint templates only, such as `TP_ThirdPersonBP` (the C++ template already holds every variant): add a variant's content, as the dialog's **Variants** list does. `--template <Template> --list-variants` prints them. |
+  | `--detail High\|Standard` | The detail level of the template's shared content (default: the template's own). |
+  | `--web-setting <Key>=<Value>` | Write one more key into the web settings section (section 3). Repeat it for more keys. |
+  | `--web-ready` | Turn `OnlineSubsystemUtils` and `OnlineSubsystemNull` off for Wasm only (online subsystems do not run in a browser). |
+  | `--force` | Replace an existing `--out` folder. |
+  | `--engine-root <folder>` | The folder that holds `Engine/` and `Templates/` (default: the engine the script is in). |
+
+A fresh Third Person project cooks for the web as made, so the editor AI plugin entries below are optional. They only take
+`AIAssistant` (on by default) out of the build, if you don't want it, and keep `AllToolsets` off. They go in the `Plugins`
+list of `<Name>.uproject`:
+
+```json
+{ "Name": "AIAssistant", "Enabled": false },
+{ "Name": "AllToolsets", "Enabled": false }
+```
+
+Leave `AllToolsets` off (it is off by default). The toolset plugins it turns on are game feature plugins, and the Wasm cook
+then fails with "Asset manager settings do not include a rule for assets of type GameFeatureData": the template has no
+`GameFeatureData` entry in the asset manager's `PrimaryAssetTypesToScan`. In **Edit > Plugins**, untick `AIAssistant` if
+you don't want it, then restart the editor. Leave `ToolsetRegistry` ticked: `ModelContextProtocol`, `PCG` and
+`SlateDebugger`, which are on by default, need it, and unticking it offers to turn those off too. A `.uproject` entry that
+turns it off changes nothing, since they keep it in the build.
+
+**Don't copy a template by hand.** A copy of `Templates/TP_ThirdPerson` lacks the template's shared content
+(`LevelPrototyping`, `Characters` and `Input`, the `SharedContentPacks` in its `Config/TemplateDefs.ini`), which the dialog
+and the script copy in, so make new projects with one of them. A template project whose module and classes were renamed
+by hand also has Blueprints that still name the old C++ classes: the cook still ends with BUILD SUCCESSFUL (with
+warnings), but the character, game mode and controller Blueprints have lost their C++ parent classes. Such a project needs
+the lines that the editor and the script write to `Config/DefaultEngine.ini` (here for a project named `MyGame`):
+
+```ini
+[/Script/Engine.Engine]
++ActiveGameNameRedirects=(OldGameName="/Script/TP_ThirdPerson",NewGameName="/Script/MyGame")
++ActiveGameNameRedirects=(OldGameName="TP_ThirdPerson",NewGameName="/Script/MyGame")
++ActiveClassRedirects=(OldClassName="TP_ThirdPersonCharacter",NewClassName="MyGameCharacter")
++ActiveClassRedirects=(OldClassName="TP_ThirdPersonGameMode",NewClassName="MyGameGameMode")
++ActiveClassRedirects=(OldClassName="TP_ThirdPersonPlayerController",NewClassName="MyGamePlayerController")
+```
+
+The first two move the template module's classes into yours (the variant classes, such as `CombatCharacter`, keep their
+names). The other three rename the classes whose names start with the template's.
+
 ## 3. Build, cook and package
 
 ### Settings first
@@ -171,6 +241,23 @@ Every web option is under **Project Settings > Platforms > Wasm**. The settings 
 `Config/DefaultEngine.ini`, in the section `[/Script/WasmTargetPlatform.WasmTargetSettings]`. They include the page
 title, start mode, branding, compatibility rules, the renderer tiers, Brotli quality and container compression. Each key,
 with its default and what it does, is in `Engine/Platforms/Wasm/Source/Developer/WasmTargetPlatform/Public/WasmTargetSettings.h`.
+Without the editor, write the keys into that section yourself. The ones a project sets most often:
+
+| Key | Default | What it does |
+|---|---|---|
+| `PageTitle` | empty: the project name | The page title and the loading cover's heading. |
+| `StartMode` | `Auto` | `Auto` lifts the loading cover as soon as the game is ready; `Click` waits for a click, which also starts sound. |
+| `PageArgs` | `-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1.25 -NoLogThread` | Engine arguments every load gets. Keep the default ones (section 9). |
+| `QueryArgs` | `Default` | What a link's `?args=` may pass: `Default` (everything in Debug and Development, an allow-list in Test and Shipping), `All`, `Safe` (the allow-list) or `Off`. |
+| `MobileDevices` | `Warn` | Phones and tablets: `Warn`, `Block` (a message instead of the game) or `Allow`. |
+| `RequiredTextureFeatures` | `texture-compression-bc` | WebGPU features the cooked textures need; a GPU without them gets a message. |
+| `MinLogicalCpus`, `MinDeviceMemoryGB` | `4`, `8` | Below these the player gets a warning. |
+| `bTargetMobileDeferredTier` | `True` | Cook the mobile deferred tier beside the forward tier (below). |
+| `bTargetDesktopTier` | `False` | Cook the experimental desktop tier. |
+| `bInjectIsolationHeaders` | `False` | The service worker adds the isolation headers, for hosts that cannot send them (section 6). |
+| `BrotliQualityRelease`, `BrotliQualityDevelopment` | `11`, `5` | Brotli quality of the staged `.br` files: Test and Shipping, then Development and Debug. |
+| `bCompressContainers` | `True` | Compress the containers (Oodle); `False` stages them uncompressed. |
+
 Both mobile tiers are cooked by default; to cook the forward tier only:
 
 ```ini
@@ -208,9 +295,22 @@ Engine\Build\BatchFiles\RunUAT.bat BuildCookRun -project=<Path>\<Project>.uproje
   -archive -archivedirectory=<OutputFolder> -unattended -utf8output
 ```
 
-- On a fresh source sync, the first BuildCookRun also builds the editor, ShaderCompileWorker and UnrealPak (several
-  thousand compile actions; 15 minutes or more), so the host's C++ toolchain must be installed (Visual Studio on
-  Windows). Later runs reuse them.
+- On a fresh source sync, the first BuildCookRun also builds the editor (`<Project>Editor Win64 Development`, which the
+  cook runs in), ShaderCompileWorker and UnrealPak: several thousand compile actions, 15 minutes or more. So the host's
+  C++ toolchain must be installed (Visual Studio on Windows). Later runs only check them. To build them ahead of time
+  (for example while you set up the project), run what BuildCookRun would build:
+
+  ```bat
+  Engine\Build\BatchFiles\Build.bat <Project>Editor Win64 Development -Project=<Path>\<Project>.uproject
+  Engine\Build\BatchFiles\Build.bat ShaderCompileWorker Win64 Development -Project=<Path>\<Project>.uproject
+  Engine\Build\BatchFiles\Build.bat UnrealPak Win64 Development -Project=<Path>\<Project>.uproject
+  ```
+
+  Once they are built, `-nocompileeditor` (the same as `-skipbuildeditor`) leaves the editor and ShaderCompileWorker out
+  of BuildCookRun's build; UnrealPak is still checked. Use it only while your C++ is unchanged since the editor was built:
+  the cook runs your game module in the editor. The cook always needs a built editor, so don't pass it before the editor
+  exists. An installed (Launcher) engine ships ShaderCompileWorker and UnrealPak, so there the first build
+  compiles only your project's own modules.
 - Use `-clientconfig=Shipping` for anything public. Development builds are blocked by the deploy tools on purpose,
   because they contain source paths.
 - A C++ project builds `<Project> Wasm <Config>` with UnrealBuildTool first. Preview 1 needs a C++ project for the web:
@@ -467,8 +567,13 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
   load, before they are drawn:
   1. Run a Development build with `?args=-WebGPUPipelineRecord` and play through the menus and maps. Each new pipeline is
      logged as `UE_PIPELINE <shader format> <json>`.
-  2. Save the console log (the harness writes `console.log` for you; for example
-     `webrun.py run --stage <OutputFolder>\Wasm --fixture boot --args -WebGPUPipelineRecord --out <dir>`).
+  2. Save the console log. The harness writes `console.log` for you, for example:
+
+     ```bat
+     Engine\Binaries\ThirdParty\Python3\Win64\python.exe Engine\Platforms\Wasm\Build\Tools\web\webrun.py run --stage <OutputFolder>\Wasm --fixture boot --args=-WebGPUPipelineRecord --out <dir>
+     ```
+
+     Write `--args=` with the `=`: a value that starts with `-` is otherwise read as an option.
   3. Merge the logs into the project's lists:
 
      ```bat
@@ -512,9 +617,11 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
 - Audio is decoded from RAD Audio (the default web format), Bink Audio, Opus, ADPCM or PCM; there is no Vorbis
   decoder. Sound starts only after the player clicks or presses a key (browser rule). The **Start Mode** `Click`
   setting makes that click part of the start.
-- Editor AI toolset plugins (`AIAssistant`, `AllToolsets`, `ToolsetRegistry`) crash the Wasm cook. Disable them in projects
-  you package for the web: untick them in **Edit > Plugins** and restart the editor, or add
-  `{ "Name": "AIAssistant", "Enabled": false }` (and the same for the other two) to the `Plugins` list in the `.uproject`.
+- Copy and paste in text fields isn't supported in web builds yet.
+- Keep `AllToolsets` and the toolset plugins off in projects you package for the web: they are game feature plugins, and
+  the Wasm cook then fails with "Asset manager settings do not include a rule for assets of type GameFeatureData" (earlier
+  builds crashed the cook in a toolset). [Make a project](#make-a-project) has the `.uproject` entries and the
+  **Edit > Plugins** steps.
 - No virtual shadow maps on either web tier: they need Nanite, which the web platform does not support, so shadows render
   with cascaded shadow maps even in a project that sets `r.Shadow.Virtual.Enable=1` (the Third Person and First Person
   templates do).
@@ -557,7 +664,7 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
 | Call stacks show `wasm-function[123]` | Development: rebuild with `-WasmKeepNames` (section 3). Shipping: symbolize with the map from `Wasm-Debug`: `Engine\Binaries\ThirdParty\Python3\Win64\python.exe Engine\Platforms\Wasm\Build\Tools\deploy\symbolize.py --symbols <OutputFolder>\Wasm-Debug\<Project>\Binaries\Wasm\<Game>.js.symbols stack.txt` |
 | Multiplayer: `WEB SOCKETS relay error` / `relay closed` | Make sure the relay is running and reachable at the page's host on port 8889, or set `-WebRelay=`. If the relay logs `refused`, the server address is outside `--allow`. If it logs `refused_origin`, add the page's site with `--origin`. An `https` page needs a `wss` relay (`--tls-cert`/`--tls-key`). |
 | Link fails on undefined `opus_*` | Voice links the libOpus the platform ships. If your engine lacks it, add `"PlatformDenyList": ["Wasm"]` to the `OnlineSubsystemUtils` and `OnlineSubsystemNull` plugin entries in the `.uproject`. |
-| The cook crashes in `ToolsetRegistry` | Disable the editor AI toolset plugins in the project (section 9 says how). |
+| The cook fails with "Asset manager settings do not include a rule for assets of type GameFeatureData", or (in earlier builds) crashes in a toolset (`ToolsetRegistry`, `FObjectFunctionToolCall`) | `AllToolsets` or toolset plugins are on. Turn them off in the project (section 9). |
 | The link runs out of memory | Link one target at a time, and cut unused plugins and modules. |
 | The deploy plan is blocked by the release scan | Package with `-clientconfig=Shipping`, and keep debug files in `Wasm-Debug`. |
 
