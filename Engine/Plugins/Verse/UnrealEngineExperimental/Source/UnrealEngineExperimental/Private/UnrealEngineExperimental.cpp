@@ -10,6 +10,8 @@
 
 void FUnrealEngineExperimentalModule::StartupModule()
 {
+	DiagnosticUtils::CachePrintStringDefaultDuration();
+
 	// Register print handling with verse module
 	if (IVersePrintModule* VerseModule = FModuleManager::GetModulePtr<IVersePrintModule>("VersePrint"))
 	{

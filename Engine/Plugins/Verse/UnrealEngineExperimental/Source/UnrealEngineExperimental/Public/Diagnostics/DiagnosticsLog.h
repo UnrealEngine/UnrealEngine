@@ -27,6 +27,7 @@ namespace DiagnosticUtils
 
 	void Print(verse::string const& Message, TOptional<double> const& Duration, TOptional<verse::color> const& Color);
 	void Print(TNonNullPtr<verse::message> Message, TOptional<double> const& Duration, TOptional<verse::color> const& Color, const UObject* WorldContext);
+	void CachePrintStringDefaultDuration();
 }
 
 namespace verse

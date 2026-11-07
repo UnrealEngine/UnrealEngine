@@ -124,12 +124,15 @@ namespace verse
 				return MessageType;
 			}
 			
+			// Read once at module startup; a config read during a Verse call can reload an idle-unloaded branch and stall the call.
+			double PrintStringDefaultDuration = 2.0;
+
 			double GetActualDuration(double Duration)
 			{
 				// If the duration is negative, use the default configuration value.
-				if (Duration < 0.0 && GConfig)
+				if (Duration < 0.0)
 				{
-					GConfig->GetDouble(TEXT("Kismet"), TEXT("PrintStringDuration"), Duration, GEngineIni);
+					Duration = PrintStringDefaultDuration;
 				}
 				return Duration;
 			}
@@ -479,6 +482,14 @@ namespace verse
 
 namespace DiagnosticUtils
 {
+	void CachePrintStringDefaultDuration()
+	{
+		if (GConfig)
+		{
+			GConfig->GetDouble(TEXT("Kismet"), TEXT("PrintStringDuration"), verse::Diagnostics::Utils::PrintStringDefaultDuration, GEngineIni);
+		}
+	}
+
 	void Print(verse::string const& Message, TOptional<double> const& Duration, TOptional<verse::color> const& Color)
 	{
 		verse::Diagnostics::Utils::FLogLineBuilder MessageBuilder;
