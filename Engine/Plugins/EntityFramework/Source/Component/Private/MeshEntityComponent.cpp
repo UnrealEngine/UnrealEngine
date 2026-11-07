@@ -2,7 +2,6 @@
 
 #include "MeshEntityComponent.h"
 
-#include "Algo/AnyOf.h"
 #include "Assets/AssetTypes.h"
 #include "Assets/MeshPartValidator.h"
 #include "Assets/VerseMeshReflection.h"
@@ -21,7 +20,6 @@
 #include "Mesh/MassRenderTransformFragments.h"
 #include "MeshEntityComponentBaseImpl.h"
 #include "MeshEntityComponentImpl.h"
-#include "MeshEntityComponentPhysicsImpl.h"
 #include "MeshPart.h"
 #include "MeshPartPhysicsAssociation.h"
 #include "NaniteSceneProxy.h"
@@ -62,8 +60,6 @@
 #include "SceneGraph.detail_mode.gen.ipp"
 #include "SceneGraph.mesh_component.gen.ipp"
 
-DEFINE_LOG_CATEGORY_STATIC(LogMeshEntityComponent, Log, All);
-
 namespace verse {
 	// ----------------------------------------------------------------
 	//	mesh_component
@@ -80,78 +76,6 @@ namespace verse {
 	}
 
 	static TMap<FName, mesh_component::FImplementationFactory> GMeshEntityComponentImplementationsMap;
-	static TMap<FName, mesh_component::FPhysicsImplementationFactory> GMeshEntityComponentPhysicsImplementationsMap;
-
-	namespace
-	{
-		/** Physics of a mesh_component whose asset type registered none: its rigid body. */
-		struct FMeshEntityComponentPhysicsImpl_RigidBody final : public FMeshEntityComponentPhysicsImpl
-		{
-			FMeshEntityComponentPhysicsImpl_RigidBody(mesh_component& InOwner, TObjectPtr<rigid_body>& InRigidBody)
-				: FMeshEntityComponentPhysicsImpl(InOwner)
-				, RigidBody(InRigidBody)
-			{
-			}
-
-			virtual void AddToPhysicsScene(const FTransform& InTransform) override
-			{
-				if (IsValid(RigidBody))
-				{
-					RigidBody->AddToPhysicsScene(InTransform);
-				}
-			}
-
-			virtual void RemoveFromPhysicsScene() override
-			{
-				if (IsValid(RigidBody))
-				{
-					RigidBody->RemoveFromPhysicsScene();
-				}
-			}
-
-			virtual void SetTransform(const FTransform& InTransform) override
-			{
-				if (IsValid(RigidBody))
-				{
-					RigidBody->SetTransform(InTransform);
-				}
-			}
-
-			virtual void SetIsCollidable(bool bInCollidable) override
-			{
-				if (IsValid(RigidBody))
-				{
-					RigidBody->SetIsCollidable(bInCollidable);
-				}
-			}
-
-			virtual void SetIsQueryable(bool bInQueryable) override
-			{
-				if (IsValid(RigidBody))
-				{
-					RigidBody->SetIsQueryable(bInQueryable);
-				}
-			}
-
-			virtual void SetCanAffectNavigation(bool bInCanAffectNavigation) override
-			{
-				if (IsValid(RigidBody))
-				{
-					// Applies the value to the body and re-evaluates navigation relevance so the navmesh updates at runtime.
-					RigidBody->SetCanAffectNavigation(bInCanAffectNavigation);
-				}
-			}
-
-			virtual IPhysicsBodyInstanceOwner* ResolvePhysicsBodyInstanceOwner(Chaos::FConstPhysicsObjectHandle PhysicsObject) override
-			{
-				return RigidBody;
-			}
-
-			/** The owning component's RigidBodyImpl, which every initialization recreates. */
-			TObjectPtr<rigid_body>& RigidBody;
-		};
-	}
-
 	FDelegateHandle mesh_component::OnScalabilityChangedHandle;
 	static mesh_component::FMaterialSlotClassResolver GMaterialSlotClassResolver;
 
@@ -293,25 +217,6 @@ namespace verse {
 			RigidBodyImpl = nullptr;
 		}
 
-		// Kept across editor re-initialization like Impl; the asset type picks it, and without one the rigid body above is the physics.
-		// The rigid body fallback is keyed NAME_None rather than by asset type, so a factory registered after it was chosen is picked up
-		// on the next initialization.
-		if (bWantsImplementation.Get())
-		{
-			const FPhysicsImplementationFactory* PhysicsImplFactory = GMeshEntityComponentPhysicsImplementationsMap.Find(SelectedImplKey);
-			const FName PhysicsImplKey = PhysicsImplFactory ? SelectedImplKey : NAME_None;
-			if (!PhysicsImpl || PhysicsImplFactoryKey != PhysicsImplKey)
-			{
-				PhysicsImpl = PhysicsImplFactory ? (*PhysicsImplFactory)(*this) : MakeUnique<FMeshEntityComponentPhysicsImpl_RigidBody>(*this, RigidBodyImpl);
-				PhysicsImplFactoryKey = PhysicsImplKey;
-			}
-		}
-		else
-		{
-			PhysicsImpl.Reset();
-			PhysicsImplFactoryKey = NAME_None;
-		}
-
 		InitMeshParts();
 	}
 
@@ -362,20 +267,16 @@ namespace verse {
 				Impl->AddToWorld();
 
 				// Update cached bounds
-				RefreshCachedLocalBounds();
+				if (Impl->IsAddedToWorld())
+				{
+					CachedLocalBounds.Init(FBoundedBox::FromFBox(Impl->GetLocalBounds().GetBox()), this);
+				}
 			}
 		}
 
-		if (Enabled.Get() && PhysicsImpl)
+		if (Enabled.Get() && IsValid(RigidBodyImpl))
 		{
-			PhysicsImpl->AddToPhysicsScene(GetTransform());
-		}
-
-		// rigid_body_component drives the component's rigid body, which a registered physics implementation never puts in the scene.
-		if (!PhysicsImplFactoryKey.IsNone() && !bWarnedUnsupportedRigidBodyComponent && IsValid(Entity.Get()) && Entity->GetComponentByType<rigid_body_component>() != nullptr)
-		{
-			bWarnedUnsupportedRigidBodyComponent = true;
-			UE_LOGF(LogMeshEntityComponent, Warning, "mesh_component '%ls' is not driven by the rigid_body_component of its entity: the physics of its asset '%ls' is not a rigid body.", *GetPathName(), *GetPathNameSafe(GetUEAsset()));
+			RigidBodyImpl->AddToPhysicsScene(GetTransform());
 		}
 	}
 
@@ -387,14 +288,13 @@ namespace verse {
 			FExecutionManager::Get().Unregister(UpdatePhysicsTransformConnector);
 		}
 
-		if (PhysicsImpl)
+		if (IsValid(RigidBodyImpl))
 		{
-			PhysicsImpl->RemoveFromPhysicsScene();
+			RigidBodyImpl->RemoveFromPhysicsScene();
 		}
 
 		if (Impl)
 		{
-			RefreshCachedLocalBounds();
 			Impl->RemoveFromWorld();
 		}
 
@@ -456,8 +356,6 @@ namespace verse {
 
 		// Do the initial setup of the overlap connector
 		SetupOverlapConnector();
-
-		SetupUnsupportedCollisionEventsWarning();
 
 		if (Impl)
 		{
@@ -594,19 +492,6 @@ namespace verse {
 			FExecutionManager::Get().Unregister(OverlapUpdateConnector);
 		}
 
-		const TStaticArray<subscribable_event_intrnl*, 3> CollisionEvents = GetCollisionEvents();
-		for (int32 EventIndex = 0; EventIndex < CollisionEvents.Num(); ++EventIndex)
-		{
-			if (CollisionEventListenerHandles[EventIndex].IsValid())
-			{
-				if (CollisionEvents[EventIndex] != nullptr)
-				{
-					CollisionEvents[EventIndex]->RemoveListenersChangedCallback(CollisionEventListenerHandles[EventIndex]);
-				}
-				CollisionEventListenerHandles[EventIndex].Reset();
-			}
-		}
-
 		Super::OnEndSimulationInternal();
 	}
 
@@ -671,11 +556,6 @@ namespace verse {
 
 	IPhysicsBodyInstanceOwner* mesh_component::ResolvePhysicsBodyInstanceOwner(Chaos::FConstPhysicsObjectHandle PhysicsObject)
 	{
-		// The answer is final, null included: a registered implementation keeps the rigid body out of the physics scene.
-		if (PhysicsImpl)
-		{
-			return PhysicsImpl->ResolvePhysicsBodyInstanceOwner(PhysicsObject);
-		}
 		return RigidBodyImpl;
 	}
 
@@ -760,9 +640,9 @@ namespace verse {
 
 	void mesh_component::PushPhysicsTransform()
 	{
-		if (PhysicsImpl)
+		if (IsValid(RigidBodyImpl))
 		{
-			PhysicsImpl->SetTransform(GetTransform());
+			RigidBodyImpl->SetTransform(GetTransform());
 		}
 	}
 
@@ -840,27 +720,7 @@ namespace verse {
 
 	void mesh_component::GetBoundedLocalBox(FBoundedBox& OutBoundedBox) const
 	{
-		OutBoundedBox = CanQueryImplLocalBounds() ? FBoundedBox::FromFBox(Impl->GetLocalBounds().GetBox()) : CachedLocalBounds.Get();
-	}
-
-	bool mesh_component::CanQueryImplLocalBounds() const
-	{
-		return Impl && Impl->IsAddedToWorld();
-	}
-
-	void mesh_component::RefreshCachedLocalBounds()
-	{
-		if (CanQueryImplLocalBounds())
-		{
-			const FBoundedBox NewLocalBounds = FBoundedBox::FromFBox(Impl->GetLocalBounds().GetBox());
-			const FBoundedBox& OldLocalBounds = CachedLocalBounds.Get();
-			// Each write sends property override events in the editor, and an exit usually finds the bounds its entry cached.
-			const bool bUnchanged = NewLocalBounds.bValid == OldLocalBounds.bValid && NewLocalBounds.BoxMin == OldLocalBounds.BoxMin && NewLocalBounds.BoxMax == OldLocalBounds.BoxMax;
-			if (!bUnchanged)
-			{
-				CachedLocalBounds.Init(NewLocalBounds, this);
-			}
-		}
+		OutBoundedBox = (Impl && Impl->IsAddedToWorld()) ? FBoundedBox::FromFBox(Impl->GetLocalBounds().GetBox()) : CachedLocalBounds.Get();
 	}
 
 	void mesh_component::GetBoundedLocalBoxPredicts(FBoundedBox& OutBoundedBox) const
@@ -931,7 +791,6 @@ namespace verse {
 		{
 			// Asks the registered resolvers rather than the impl type: an impl from another module can own primitives without being an FMeshEntityComponentImpl.
 			const bool bHasRenderProxy = TComponentInterfaceProvider<IPrimitiveComponent>::Provides(this) != nullptr;
-			RefreshCachedLocalBounds();
 			Impl->RemoveFromWorld();
 			if (bHasRenderProxy)
 			{
@@ -1086,10 +945,12 @@ namespace verse {
 			CollidableInternal.Set(bInCollidable, this);
 			UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &CollidableInternal);
 
-			if (PhysicsImpl)
+			if (IsValid(RigidBodyImpl))
 			{
-				PhysicsImpl->SetIsCollidable(bInCollidable);
+				RigidBodyImpl->SetIsCollidable(bInCollidable);
 			}
+
+			NotifyCollisionSettingsChanged();
 		}
 	}
 
@@ -1120,10 +981,12 @@ namespace verse {
 			QueryableInternal.Set(bInQueryable, this);
 			UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &QueryableInternal);
 
-			if (PhysicsImpl)
+			if (IsValid(RigidBodyImpl))
 			{
-				PhysicsImpl->SetIsQueryable(bInQueryable);
+				RigidBodyImpl->SetIsQueryable(bInQueryable);
 			}
+
+			NotifyCollisionSettingsChanged();
 
 			SetupOverlapConnector();
 		}
@@ -1138,19 +1001,28 @@ namespace verse {
 			{
 				CanAffectNavigationInternal.Set(bInCanAffectNavigation, this);
 
-				if (PhysicsImpl)
+				if (IsValid(RigidBodyImpl))
 				{
-					PhysicsImpl->SetCanAffectNavigation(bInCanAffectNavigation);
+					// Applies the value to the body and re-evaluates navigation relevance so the navmesh updates at runtime.
+					RigidBodyImpl->SetCanAffectNavigation(bInCanAffectNavigation);
 				}
+
+				NotifyCollisionSettingsChanged();
 			}
+		}
+	}
+
+	void mesh_component::NotifyCollisionSettingsChanged()
+	{
+		if (Impl)
+		{
+			Impl->OnCollisionSettingsChanged();
 		}
 	}
 
 	FVerseRigidBody* mesh_component::GetVerseRigidBody()
 	{
-		// A registered physics implementation never puts the rigid body in the physics scene, so the rigid body does not stand for
-		// the component. GetRigidBody still returns it, as Verse expects a rigid_body.
-		if (IsValid(RigidBodyImpl) && PhysicsImplFactoryKey.IsNone())
+		if (IsValid(RigidBodyImpl))
 		{
 			return RigidBodyImpl->GetVerseRigidBody();
 		}
@@ -1159,7 +1031,7 @@ namespace verse {
 
 	const FVerseRigidBody* mesh_component::GetVerseRigidBody() const
 	{
-		if (IsValid(RigidBodyImpl) && PhysicsImplFactoryKey.IsNone())
+		if (IsValid(RigidBodyImpl))
 		{
 			return RigidBodyImpl->GetVerseRigidBody();
 		}
@@ -1254,18 +1126,22 @@ namespace verse {
 
 	void mesh_component::OnRep_CollidableInternal()
 	{
-		if (PhysicsImpl)
+		if (IsValid(RigidBodyImpl))
 		{
-			PhysicsImpl->SetIsCollidable(CollidableInternal.Get());
+			RigidBodyImpl->SetIsCollidable(CollidableInternal.Get());
 		}
+
+		NotifyCollisionSettingsChanged();
 	}
 
 	void mesh_component::OnRep_QueryableInternal()
 	{
-		if (PhysicsImpl)
+		if (IsValid(RigidBodyImpl))
 		{
-			PhysicsImpl->SetIsQueryable(QueryableInternal.Get());
+			RigidBodyImpl->SetIsQueryable(QueryableInternal.Get());
 		}
+
+		NotifyCollisionSettingsChanged();
 
 		SetupOverlapConnector();
 	}
@@ -1366,23 +1242,19 @@ namespace verse {
 
 	void mesh_component::OnEnableChanged()
 	{
-		if (Enabled.Get() && IsInScene())
+		// An enable goes through the same world presence path as a detail mode change, so the detail mode gate applies to it.
+		RefreshWorldPresence();
+
+		if (IsValid(RigidBodyImpl))
 		{
-			// An enable goes through the same world presence path as a detail mode change, so the detail mode gate applies to it.
-			RefreshWorldPresence();
-			if (PhysicsImpl)
+			if (Enabled.Get() && IsInScene())
 			{
-				PhysicsImpl->AddToPhysicsScene(GetTransform());
+				RigidBodyImpl->AddToPhysicsScene(GetTransform());
 			}
-		}
-		else
-		{
-			// Physics leaves before rendering, as on scene removal.
-			if (PhysicsImpl)
+			else
 			{
-				PhysicsImpl->RemoveFromPhysicsScene();
+				RigidBodyImpl->RemoveFromPhysicsScene();
 			}
-			RefreshWorldPresence();
 		}
 
 		OnEnabledChangedEvent.Broadcast(*this);
@@ -1421,19 +1293,6 @@ namespace verse {
 			bShouldUpdateOverlaps = bShouldUpdateOverlaps && (LocalEntityEnteredEvent->HasListeners() || LocalEntityExitedEvent->HasListeners());
 		}
 
-		// A physics implementation that cannot report what overlaps the component would only run an empty query every frame,
-		// and the events a listener waits for would never come, so the listener is told once instead.
-		if (bShouldUpdateOverlaps && PhysicsImpl && !PhysicsImpl->SupportsEntityOverlapEvents())
-		{
-			bShouldUpdateOverlaps = false;
-			const bool bHasOverlapListeners = GetEntityEnteredEvent()->HasListeners() || GetEntityExitedEvent()->HasListeners();
-			if (bHasOverlapListeners && !bWarnedUnsupportedEntityOverlapEvents)
-			{
-				bWarnedUnsupportedEntityOverlapEvents = true;
-				UE_LOGF(LogMeshEntityComponent, Warning, "mesh_component '%ls' never raises EntityEnteredEvent or EntityExitedEvent: '%ls' cannot report overlaps. Use the overlapping entity's events.", *GetPathName(), *GetPathNameSafe(GetUEAsset()));
-			}
-		}
-
 		// Connect/Disconnect the overlap update connector based on bShouldUpdateOverlaps
 		if (bShouldUpdateOverlaps && !OverlapUpdateConnector.IsConnected())
 		{
@@ -1448,43 +1307,6 @@ namespace verse {
 		if (!bShouldUpdateOverlaps && OverlapUpdateConnector.IsConnected())
 		{
 			FExecutionManager::Get().Unregister(OverlapUpdateConnector);
-		}
-	}
-
-	void mesh_component::SetupUnsupportedCollisionEventsWarning()
-	{
-		if (!PhysicsImpl || PhysicsImpl->SupportsCollisionEvents())
-		{
-			return;
-		}
-
-		const TStaticArray<subscribable_event_intrnl*, 3> CollisionEvents = GetCollisionEvents();
-		for (int32 EventIndex = 0; EventIndex < CollisionEvents.Num(); ++EventIndex)
-		{
-			if (CollisionEvents[EventIndex] != nullptr && !CollisionEventListenerHandles[EventIndex].IsValid())
-			{
-				CollisionEventListenerHandles[EventIndex] = CollisionEvents[EventIndex]->AddListenersChangedCallback(FEventListenersChanged::CreateWeakLambda(this, [this](const event&)
-				{
-					WarnCollisionEventListenersIfUnsupported();
-				}));
-			}
-		}
-
-		WarnCollisionEventListenersIfUnsupported();
-	}
-
-	void mesh_component::WarnCollisionEventListenersIfUnsupported()
-	{
-		if (bWarnedUnsupportedCollisionEvents || !PhysicsImpl || PhysicsImpl->SupportsCollisionEvents())
-		{
-			return;
-		}
-
-		const TStaticArray<subscribable_event_intrnl*, 3> CollisionEvents = GetCollisionEvents();
-		if (Algo::AnyOf(CollisionEvents, [](const subscribable_event_intrnl* CollisionEvent) { return CollisionEvent != nullptr && CollisionEvent->HasListeners(); }))
-		{
-			bWarnedUnsupportedCollisionEvents = true;
-			UE_LOGF(LogMeshEntityComponent, Warning, "mesh_component '%ls' never raises CollisionEnteredEvent, CollisionEvent or CollisionExitedEvent: '%ls' does not report contacts.", *GetPathName(), *GetPathNameSafe(GetUEAsset()));
 		}
 	}
 
@@ -1575,15 +1397,6 @@ namespace verse {
 		return Cast<subscribable_event_intrnl>(CollisionEvent.Get().GetObject().Get());
 	}
 
-	TStaticArray<subscribable_event_intrnl*, 3> mesh_component::GetCollisionEvents()
-	{
-		TStaticArray<subscribable_event_intrnl*, 3> CollisionEvents;
-		CollisionEvents[0] = GetCollisionEnteredEvent();
-		CollisionEvents[1] = GetCollisionEvent();
-		CollisionEvents[2] = GetCollisionExitedEvent();
-		return CollisionEvents;
-	}
-
 	void mesh_component::OnPropertyChangedFromVerse(verse::string const& PropertyName)
 	{
 		if (const FProperty* Property = GetClass()->FindPropertyByName(Verse::Names::VersePropToUEFName(FString(PropertyName))))
@@ -1606,7 +1419,38 @@ namespace verse {
 			// Start from the current array so a SetMaterial override on such a slot survives the refresh.
 			NewMaterials = Materials;
 			NewMaterials.SetNum(Impl->GetNumMaterials());
-			OverlayMaterialFields(NewMaterials, false);
+
+			const bool bResolveSlotClasses = !IsTemplate() && GMaterialSlotClassResolver.IsBound();
+			ForEachMaterialProperty(this,
+				[this, &NewMaterials, bResolveSlotClasses](const FObjectProperty* MaterialProperty)
+				{
+					if (MaterialProperty == nullptr || !Impl)
+					{
+						return;
+					}
+
+					const int32 SlotIndex = Impl->GetMaterialSlotIndex(Verse::Names::UEPropToVerseFName(MaterialProperty->GetFName()));
+					if (!NewMaterials.IsValidIndex(SlotIndex))
+					{
+						return;
+					}
+
+					material* Slot = Cast<material>(MaterialProperty->GetObjectPropertyValue_InContainer(this));
+					if (Slot && bResolveSlotClasses)
+					{
+						if (UClass* NewClass = GMaterialSlotClassResolver.Execute(Slot); NewClass && NewClass != Slot->GetClass())
+						{
+							material* Replacement = NewObject<material>(this, NewClass, MakeUniqueObjectName(this, NewClass, TEXT("ResolvedMaterial")));
+							Replacement->SetAssetPath(Slot->GetSoftObjectPtr().ToString());
+							RelinkMaterialReplication(Slot, Replacement);
+							MaterialProperty->SetObjectPropertyValue_InContainer(this, Replacement);
+							MARK_PROPERTY_DIRTY(this, MaterialProperty);
+							Slot = Replacement;
+						}
+					}
+					NewMaterials[SlotIndex] = Slot;
+				}
+			);
 		}
 
 		if (Materials != NewMaterials)
@@ -1630,83 +1474,6 @@ namespace verse {
 		}
 #endif
 	}
-
-	void mesh_component::OverlayMaterialFields(TArray<TObjectPtr<material>>& InOutMaterials, bool bSkipNullFields)
-	{
-		const bool bResolveSlotClasses = !IsTemplate() && GMaterialSlotClassResolver.IsBound();
-		ForEachMaterialProperty(this,
-			[this, &InOutMaterials, bSkipNullFields, bResolveSlotClasses](const FObjectProperty* MaterialProperty)
-			{
-				if (MaterialProperty == nullptr || !Impl)
-				{
-					return;
-				}
-
-				const int32 SlotIndex = Impl->GetMaterialSlotIndex(Verse::Names::UEPropToVerseFName(MaterialProperty->GetFName()));
-				if (!InOutMaterials.IsValidIndex(SlotIndex))
-				{
-					return;
-				}
-
-				material* FieldMaterial = Cast<material>(MaterialProperty->GetObjectPropertyValue_InContainer(this));
-				if (FieldMaterial && bResolveSlotClasses)
-				{
-					if (UClass* NewClass = GMaterialSlotClassResolver.Execute(FieldMaterial); NewClass && NewClass != FieldMaterial->GetClass())
-					{
-						material* Replacement = NewObject<material>(this, NewClass, MakeUniqueObjectName(this, NewClass, TEXT("ResolvedMaterial")));
-						Replacement->SetAssetPath(FieldMaterial->GetSoftObjectPtr().ToString());
-						RelinkMaterialReplication(FieldMaterial, Replacement);
-						MaterialProperty->SetObjectPropertyValue_InContainer(this, Replacement);
-						MARK_PROPERTY_DIRTY(this, MaterialProperty);
-						FieldMaterial = Replacement;
-					}
-				}
-				if (FieldMaterial != nullptr || !bSkipNullFields)
-				{
-					InOutMaterials[SlotIndex] = FieldMaterial;
-				}
-			}
-		);
-	}
-
-#if WITH_EDITOR
-	void mesh_component::RemapMaterialCache(TConstArrayView<FName> OldMaterialSlotNames)
-	{
-		// The cache is remapped by each old slot's stable name onto that name's new unique index, so an override set
-		// purely through SetMaterial, with no backing Verse field, is preserved. The Verse material fields are overlaid
-		// afterwards for the slots the remap cannot carry over, such as one an undo brought back. A field that holds nothing
-		// leaves its slot alone.
-		TArray<TObjectPtr<material>> NewMaterials;
-		if (Impl)
-		{
-			NewMaterials.SetNum(Impl->GetNumMaterials());
-
-			const int32 NumOldSlots = FMath::Min(OldMaterialSlotNames.Num(), Materials.Num());
-			for (int32 OldIndex = 0; OldIndex < NumOldSlots; ++OldIndex)
-			{
-				if (Materials[OldIndex] == nullptr)
-				{
-					continue;
-				}
-
-				const int32 NewIndex = Impl->GetMaterialSlotIndex(OldMaterialSlotNames[OldIndex]);
-				if (NewMaterials.IsValidIndex(NewIndex))
-				{
-					NewMaterials[NewIndex] = Materials[OldIndex];
-				}
-			}
-
-			OverlayMaterialFields(NewMaterials, true);
-		}
-
-		if (Materials != NewMaterials)
-		{
-			OnMaterialsChanging();
-			Materials = MoveTemp(NewMaterials);
-			OnMaterialsChanged();
-		}
-	}
-#endif // WITH_EDITOR
 
 	bool mesh_component::HasMeshParts()
 	{
@@ -2045,11 +1812,13 @@ namespace verse {
 		{
 			RefreshMaterialCache();
 			Impl->AddToWorld();
-			RefreshCachedLocalBounds();
+			if (Impl->IsAddedToWorld())
+			{
+				CachedLocalBounds.Init(FBoundedBox::FromFBox(Impl->GetLocalBounds().GetBox()), this);
+			}
 		}
 		else if (!bWantImplInWorld && bImplInWorld)
 		{
-			RefreshCachedLocalBounds();
 			Impl->RemoveFromWorld();
 		}
 		else if (bImplInWorld)
@@ -2081,16 +1850,6 @@ namespace verse {
 	void mesh_component::UnregisterDefaultImplementation(FName InAssetClassName)
 	{
 		GMeshEntityComponentImplementationsMap.Remove(InAssetClassName);
-	}
-
-	void mesh_component::RegisterDefaultPhysicsImplementation(FName InAssetClassName, FPhysicsImplementationFactory InFactory)
-	{
-		GMeshEntityComponentPhysicsImplementationsMap.Add(InAssetClassName, MoveTemp(InFactory));
-	}
-
-	void mesh_component::UnregisterDefaultPhysicsImplementation(FName InAssetClassName)
-	{
-		GMeshEntityComponentPhysicsImplementationsMap.Remove(InAssetClassName);
 	}
 } // verse
 

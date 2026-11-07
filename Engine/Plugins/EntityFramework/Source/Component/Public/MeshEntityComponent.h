@@ -4,8 +4,6 @@
 
 #include "Component.h"
 #include "Components/ComponentInterfaces.h"
-#include "Containers/ArrayView.h"
-#include "Containers/StaticArray.h"
 #include "Bounded.h"
 #include "Engine/EngineTypes.h"
 #include "Mass/ArchetypeCompositionTypes.h"
@@ -36,7 +34,6 @@ class UBodySetup;
 class UMaterialInterface;
 class UStaticMesh;
 struct FMeshEntityComponentBaseImpl;
-struct FMeshEntityComponentPhysicsImpl;
 class rigid_body;
 struct FStaticMeshSceneProxyDesc;
 
@@ -305,14 +302,6 @@ namespace verse {
 		// Unregister a default implementation factory, previously registered via RegisterDefaultImplementation
 		UE_API static void UnregisterDefaultImplementation(FName InAssetClassName);
 
-		using FPhysicsImplementationFactory = TFunction<TUniquePtr<FMeshEntityComponentPhysicsImpl>(verse::mesh_component&)>;
-
-		// Register the physics implementation factory of an asset type whose physics is not the component's rigid body
-		UE_API static void RegisterDefaultPhysicsImplementation(FName InAssetClassName, FPhysicsImplementationFactory InFactory);
-
-		// Unregister a physics implementation factory, previously registered via RegisterDefaultPhysicsImplementation
-		UE_API static void UnregisterDefaultPhysicsImplementation(FName InAssetClassName);
-
 		// Return the implementation when it is, or derives from, a T declared with UE_MESH_ENTITY_COMPONENT_IMPL_TYPE, nullptr otherwise
 		template<typename T>
 		T* GetImplementationAs()
@@ -415,8 +404,6 @@ namespace verse {
 
 		// Rigid body physics
 		TObjectPtr<rigid_body> RigidBodyImpl;
-		TUniquePtr<FMeshEntityComponentPhysicsImpl> PhysicsImpl;
-		FName PhysicsImplFactoryKey;
 		verse::TPtr<bool> CollidableInternal;
 		verse::TPtr<bool> QueryableInternal;
 		verse::TPtr<bool> VisibleInternal;
@@ -456,13 +443,7 @@ namespace verse {
 		subscribable_event_intrnl* GetCollisionEnteredEvent();
 		subscribable_event_intrnl* GetCollisionExitedEvent();
 		subscribable_event_intrnl* GetCollisionEvent();
-		/** CollisionEnteredEvent, CollisionEvent and CollisionExitedEvent, in the order of CollisionEventListenerHandles. */
-		TStaticArray<subscribable_event_intrnl*, 3> GetCollisionEvents();
 		UE_API void OnCollision(FVerseRigidBody* RigidBody, const Chaos::FCollisionEventData& CollisionEventData);
-
-		// When the physics implementation cannot raise the collision events, warns their listeners once, now and whenever they change.
-		void SetupUnsupportedCollisionEventsWarning();
-		void WarnCollisionEventListenersIfUnsupported();
 
 		void OnEnableChanged();
 		// Bracket every write to Materials: OnMaterialsChanging before, OnMaterialsChanged after.
@@ -486,21 +467,6 @@ namespace verse {
 		// re-register OverlapUpdateConnector after simulation ends.
 		FDelegateHandle EntityEnteredFuncRegisteredHandle;
 		FDelegateHandle EntityExitedFuncRegisteredHandle;
-
-		// Set once SetupOverlapConnector has warned a listener of the entered/exited overlap events that the physics
-		// implementation cannot raise them, so each component warns once.
-		bool bWarnedUnsupportedEntityOverlapEvents = false;
-
-		// Handles for the ListenersChanged callbacks registered on the collision events while the physics implementation cannot
-		// raise them. Removed in OnEndSimulationInternal().
-		TStaticArray<FDelegateHandle, 3> CollisionEventListenerHandles;
-
-		// Set once a listener of the collision events was warned that the physics implementation cannot raise them, so each
-		// component warns once.
-		bool bWarnedUnsupportedCollisionEvents = false;
-
-		// Set once the component warned that the rigid_body_component of its entity cannot drive it, so each component warns once.
-		bool bWarnedUnsupportedRigidBodyComponent = false;
 
 		UE_API void OnPropertyChangedFromVerse(verse::string const& PropertyName);
 
@@ -533,41 +499,20 @@ namespace verse {
 		/////////////////////////////////////////////////////////////////////////////////
 
 	private:
-		// Reaches the private material cache helper below on behalf of the implementations, through its protected forwarder.
-		friend struct ::FMeshEntityComponentBaseImpl;
-
 		TVal<::FBoundedBox> CachedLocalBounds;
-
-		// Whether Impl can answer GetLocalBounds now: it is in the world. A single primitive it exposes keeps answering with
-		// the bounds it was last built with while a mesh compile has its render state out of the scene.
-		bool CanQueryImplLocalBounds() const;
-
-		// Re-caches CachedLocalBounds, the bounds this component falls back on while Impl is out of the world, when Impl can
-		// answer and its bounds differ from the cached ones. Called whenever Impl enters or is about to leave the world, so
-		// the fallback follows bounds that changed while it was in it.
-		void RefreshCachedLocalBounds();
 
 		// Synchronously and safely destroy the current Impl (drains render resources via the live, fully-typed
 		// impl before freeing it). Use this instead of Impl.Reset() wherever the impl may be in-world.
 		void DestroyImplSafely();
 
+		// Shared by the Collidable/Queryable/CanAffectNavigation setters and their OnRep handlers, so a replicated
+		// change on a client re-gates the bodies an implementation owns the same way a local change does.
+		void NotifyCollisionSettingsChanged();
+
 		// Moves the root object replication link of a slot from one wrapper to another while simulating on the server
 		void RelinkMaterialReplication(material* OldMaterial, material* NewMaterial);
 
 		void RefreshMaterialCache();
-
-		// Writes each Verse material field into the slot it names. With bSkipNullFields, a field that holds nothing leaves
-		// its slot's entry as it is instead of clearing it. A field the material slot class resolver maps to another class is
-		// first replaced by a wrapper of that class.
-		void OverlayMaterialFields(TArray<TObjectPtr<material>>& InOutMaterials, bool bSkipNullFields);
-
-#if WITH_EDITOR
-		// Remaps the material cache by slot name after the implementation reordered its material slots while staying
-		// attached. OldMaterialSlotNames is index-parallel with the cache as it stood before the change. The cache is walked
-		// by position, so an override set purely through SetMaterial (with no backing Verse field) survives the remap, and
-		// the Verse material fields are then overlaid for the slots the remap cannot carry over.
-		void RemapMaterialCache(TConstArrayView<FName> OldMaterialSlotNames);
-#endif // WITH_EDITOR
 		bool HasMeshParts();
 		bool InitMeshParts();
 

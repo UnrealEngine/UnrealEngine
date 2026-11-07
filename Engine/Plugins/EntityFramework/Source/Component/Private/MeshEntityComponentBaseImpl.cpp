@@ -41,10 +41,3 @@ void FMeshEntityComponentBaseImpl::GetMaterialsFromComponent(TArray<TObjectPtr<U
 		MeshComponent->GetUEMaterials(OutMaterials);
 	}
 }
-
-#if WITH_EDITOR
-void FMeshEntityComponentBaseImpl::RemapOwnerMaterialCache(TConstArrayView<FName> OldMaterialSlotNames)
-{
-	GetMeshComponentChecked()->RemapMaterialCache(OldMaterialSlotNames);
-}
-#endif // WITH_EDITOR

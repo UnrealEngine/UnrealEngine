@@ -528,8 +528,8 @@ bool FMeshEntityComponentImpl::IsHiddenInEditor() const
 
 FBoxSphereBounds FMeshEntityComponentImpl::GetLocalBounds() const
 {
-	// The description keeps the bounds of the last build while a mesh compile has the render state out of the scene (Pending).
-	check(ProxyState != ProxyCreationState::None);
+	// validate we don't call this while it's not initialized
+	check(ProxyState > ProxyCreationState::Creating);
 	return PrimitiveSceneDesc.LocalBounds;
 }
 

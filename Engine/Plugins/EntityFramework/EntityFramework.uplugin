@@ -86,10 +86,6 @@
 			"Type": "Runtime"
 		},
 		{
-			"Name": "PackedMesh",
-			"Type": "Runtime"
-		},
-		{
 			"Name": "TedsVerseEntityFields",
 			"Type": "Editor"
 		},
@@ -115,10 +111,6 @@
 		},
 		{
 			"Name": "ComponentEditor",
-			"Type": "Editor"
-		},
-		{
-			"Name": "PackedMeshEditor",
 			"Type": "Editor"
 		},
 		{
