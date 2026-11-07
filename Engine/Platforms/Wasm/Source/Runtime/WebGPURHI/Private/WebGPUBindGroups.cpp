@@ -1281,7 +1281,9 @@ namespace UE::WebGPU
 				{
 					// Where usage is tracked for the whole texture and the pass writes only the other aspect, the copy of this aspect
 					// made before the pass binds (WebGPUDepthAspectCopy.h), as the texture itself does where usage is per aspect
-					if (!GWebGPU.bPerAspectUsage && !(bStencilView ? bStencilConflict : bDepthConflict)
+					// A target attached writable only because read-only depth fails here writes no depth: the copy binds on every
+					// implementation (its stencil only where the pass writes no stencil; DepthAspectCopyView checks)
+					if ((Texture->bForcedWritableDepth || (!GWebGPU.bPerAspectUsage && !(bStencilView ? bStencilConflict : bDepthConflict)))
 						&& DepthAspectCopyView(Texture, Bound, Binding, bStencilView, R.View, R.Type))
 					{
 						const WGPUTextureSampleType CopySampleType = LayoutSampleType(Binding.SampleType, R.Type, Binding.bMultisampled != 0);
