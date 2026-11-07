@@ -137,10 +137,18 @@ namespace
 		FWasmApplication::FEvent Out;
 		Out.Type = EventType == EMSCRIPTEN_EVENT_KEYDOWN ? EType::KeyDown : EType::KeyUp;
 		Out.Code = SidedKeyCode(Event);
-		Out.Character = PrintableCharacter(Event->key);
+		// Backspace has character 8 on key down and up, as MapVirtualKey gives it on native Windows, and a character event 8
+		// (WM_CHAR there): Slate's text editing deletes on that character, and a focused text box keeps a plain Backspace key
+		// down (no Ctrl or Alt in Slate's modifier state) on the promise of it. keyCode 229 is a key an IME is composing with
+		// (key "Process", or "Backspace" in WebKit). Meta keeps character 0: Slate does not see Command on the web, so the
+		// Delete command's Backspace chord still deletes a selection on key down
+		const bool bBackspace = Event->keyCode == 8 && !Event->metaKey && FCStringAnsi::Strcmp(Event->key, "Backspace") == 0;
+		Out.Character = bBackspace ? 8 : PrintableCharacter(Event->key);
 		Out.bRepeat = Event->repeat != 0;
 		GApplication->Pending.Add(Out);
-		if (EventType == EMSCRIPTEN_EVENT_KEYDOWN && Out.Character != 0 && !Event->ctrlKey && !Event->metaKey)
+		// No character for Ctrl and Meta shortcuts. Backspace's character is decided in PumpMessages instead, from the modifier
+		// state its key down is routed with
+		if (EventType == EMSCRIPTEN_EVENT_KEYDOWN && Out.Character != 0 && (bBackspace || (!Event->ctrlKey && !Event->metaKey)))
 		{
 			Out.Type = EType::KeyChar;
 			GApplication->Pending.Add(Out);
@@ -513,6 +521,24 @@ void FWasmApplication::PumpMessages(const float TimeDelta)
 			MessageHandler->OnKeyUp(Event.Code, Event.Character, false);
 			break;
 		case FEvent::EType::KeyChar:
+			// Backspace's character follows its key down only when Slate routed that key down without Ctrl or Alt (KeysDown, the
+			// state it just used): with them the key down was a command (word delete, undo), and native Windows sends no WM_CHAR
+			// for Alt and one Slate ignores for Ctrl. KeysDown learns a modifier only from its key down, so one held while the
+			// page took focus is missing: Backspace then deletes one character, as the plain Backspace Slate saw, where native
+			// Windows (which resyncs its modifiers on activation) deletes a word or undoes. A dropped character is not handed to
+			// Slate
+			if (Event.Character == 8)
+			{
+				const FModifierKeysState Modifiers = GetModifierKeys();
+				if (Modifiers.IsControlDown() || Modifiers.IsAltDown())
+				{
+					if (bLogAll)
+					{
+						UE_LOG(LogWasmInput, Display, TEXT("Wasm input: key char 8 dropped, code %d (Ctrl or Alt down in Slate's modifier state)"), Event.Code);
+					}
+					continue;
+				}
+			}
 			MessageHandler->OnKeyChar(TCHAR(Event.Character), Event.bRepeat);
 			break;
 		case FEvent::EType::MouseDown:
