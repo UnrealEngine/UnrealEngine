@@ -557,9 +557,9 @@ struct FContextDepthTestVistor : Verse::FAbstractVisitor
 		UpdateContextDepth();
 	}
 
-	virtual bool IsMarked(VCell* InCell, const TCHAR* ElementName) { return true; }
-	virtual void ReportNativeBytes(size_t Bytes) {}
-	virtual void MarkNativeStructAsReachable(VNativeStruct* NativeStruct) {}
+	virtual bool IsMarked(VCell* InCell, const TCHAR* ElementName) override { return true; }
+	virtual void ReportNativeBytes(size_t Bytes) override {}
+	virtual void MarkNativeStructAsReachable(VNativeStruct* NativeStruct) override {}
 
 	void UpdateContextDepth()
 	{
