@@ -12,9 +12,9 @@ public:
 	FPlatformFileStub() : LowerLevel(nullptr) {}
 	virtual bool ShouldBeUsed(IPlatformFile* Inner, const TCHAR* CmdLine) const override { return true; }
 	virtual bool Initialize(IPlatformFile* Inner, const TCHAR* CmdLine) override { LowerLevel = Inner; return true; }
-	virtual IPlatformFile* GetLowerLevel() { return LowerLevel; }
-	virtual void SetLowerLevel(IPlatformFile* NewLowerLevel) { LowerLevel = NewLowerLevel; }
-	virtual const TCHAR* GetName() const { return TEXT("PlatformFileStub"); }
+	virtual IPlatformFile* GetLowerLevel() override { return LowerLevel; }
+	virtual void SetLowerLevel(IPlatformFile* NewLowerLevel) override { LowerLevel = NewLowerLevel; }
+	virtual const TCHAR* GetName() const override { return TEXT("PlatformFileStub"); }
 	virtual bool FileExists(const TCHAR* Filename) override { return false; }
 	virtual int64 FileSize(const TCHAR* Filename) override { return -1LL; }
 	virtual bool DeleteFile(const TCHAR* Filename) override { return false; }

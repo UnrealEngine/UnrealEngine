@@ -37,20 +37,20 @@ namespace UE::CoreUObject::Private::Tests
 		{
 		}
 
-		virtual bool Seek(int64 NewPosition)
+		virtual bool Seek(int64 NewPosition) override
 		{
 			check(NewPosition < Size);
 			Pos = NewPosition;
 			return true;
 		}
 
-		virtual bool SeekFromEnd(int64 NewPositionRelativeToEnd = 0)
+		virtual bool SeekFromEnd(int64 NewPositionRelativeToEnd = 0) override
 		{
 			Pos = Size - NewPositionRelativeToEnd;
 			return true;
 		}
 
-		virtual bool Read(uint8* Destination, int64 BytesToRead)
+		virtual bool Read(uint8* Destination, int64 BytesToRead) override
 		{
 			FMemory::Memcpy(Destination, Data + Pos, BytesToRead);
 			return true;
@@ -62,11 +62,11 @@ namespace UE::CoreUObject::Private::Tests
 			return true;
 		}
 
-		virtual int64 Tell() { return Pos; }
-		virtual bool Write(const uint8* Source, int64 BytesToWrite) { return false; }
+		virtual int64 Tell() override { return Pos; }
+		virtual bool Write(const uint8* Source, int64 BytesToWrite) override { return false; }
 		virtual bool WriteAt(const uint8* Source, int64 BytesToWrite, int64 Offset) override { return false; }
-		virtual bool Flush(const bool bFullFlush = false){ return false; }
-		virtual bool Truncate(int64 NewSize) { return false; }
+		virtual bool Flush(const bool bFullFlush = false) override { return false; }
+		virtual bool Truncate(int64 NewSize) override { return false; }
 
 		const uint8* Data;
 		int64 Size;
@@ -101,8 +101,8 @@ namespace UE::CoreUObject::Private::Tests
 		virtual bool CreateDirectory(const TCHAR* Directory) override { return false; }
 		virtual bool DeleteDirectory(const TCHAR* Directory) override { return false; }
 		virtual FFileStatData GetStatData(const TCHAR* FilenameOrDirectory) override { return FFileStatData(); }
-		virtual bool IterateDirectory(const TCHAR* Directory, FDirectoryVisitor& Visitor) { return false; }
-		virtual bool IterateDirectoryStat(const TCHAR* Directory, FDirectoryStatVisitor& Visitor) { return false; }
+		virtual bool IterateDirectory(const TCHAR* Directory, FDirectoryVisitor& Visitor) override { return false; }
+		virtual bool IterateDirectoryStat(const TCHAR* Directory, FDirectoryStatVisitor& Visitor) override { return false; }
 
 		virtual IFileHandle* OpenRead(const TCHAR* Filename, bool bAllowWrite = false) override 
 		{

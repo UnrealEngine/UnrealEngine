@@ -35,7 +35,7 @@ public:
 		m_preferences.shouldReportAllAssertions = true;
 	}
 
-	void testRunStarting(Catch::TestRunInfo const& TestInfo)
+	void testRunStarting(Catch::TestRunInfo const& TestInfo) override
 	{
 		StreamingReporterBase::testRunStarting(TestInfo);
 		Xml.startElement("testrun");
