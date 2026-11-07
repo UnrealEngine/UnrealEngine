@@ -524,7 +524,12 @@ window.ueCompat = (() => {
   let stageNow = null;  // wasm-tiers.json once read (runningTier)
   function tiers() {
     if (!stageTiers) {
-      stageTiers = fetch('wasm-tiers.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : {})).catch(() => ({}))
+      // (a missing file, 404 or 410, is a forward-only stage: {}; any other failure, or a file that is not a JSON object, leaves
+      // the tiers unknown, { unread: true }, which reads as forward-only everywhere as before, except that a harness start
+      // without ?tier= gets no worker cap)
+      stageTiers = fetch('wasm-tiers.json', { cache: 'no-cache' })
+        .then(r => (r.ok ? r.json() : r.status === 404 || r.status === 410 ? {} : { unread: true })).catch(() => ({ unread: true }))
+        .then((s) => (s && typeof s === 'object' && !Array.isArray(s) ? s : { unread: true }))
         .then((s) => { stageNow = s; return s; });
     }
     return stageTiers;
@@ -614,17 +619,25 @@ window.ueCompat = (() => {
   // deferred: -WebGPUMobileDeferred -WebGPUNoSM5; desktop: -WebGPUSM5, plus -WebGPUNoMobileDeferred on a stage with the deferred
   // tier (where the RHI's limits keep it on ES3_1, it runs forward), so on such a stage every start passes one of the two
   // deferred switches
-  // The forward tier runs 2 task-graph workers (-WebWorkerThreads; the engine's Workers see the host's core count, up to 12),
-  // and so does the deferred tier on a phone or tablet (deviceClass: the device profile, else the user agent), so both mobile
-  // tiers run the same threads there (a texture set that runs forward only too); a desktop
-  // deferred start keeps the engine's pool. Every thread is a Worker that holds its own instance of the module (Chrome: about
-  // 20 MiB each; WebKit also copies the module's data and table into each one). Lyra, iPhone emulation: 37 -> 23 Workers,
-  // renderer Pss in the match -377 MiB, READY 0.7 s sooner. ?threads=all keeps the default. The iOS profile's
-  // single-threaded start (-nothreading) is unchanged by it
+  // The page's pick of a mobile tier, forward or deferred, starts the engine with 2 task-graph workers (-WebWorkerThreads=2),
+  // on every device; without it the engine runs clamp(cores - 4, 2, 12) (WasmPlatformMisc.cpp), and its Workers see the host's
+  // core count: 12 on a large desktop. Each worker thread keeps its own task-graph and allocator state in the wasm heap. The cap
+  // used to be on the forward pick only, so a desktop on the deferred tier ran 12 workers: in Lyra at 64 CPUs its heap top was
+  // 28-38 MB and its heap in use 32-38 MB larger than with 2 workers, at the same frame rate and READY (at 8 CPUs the engine's
+  // count is 4, at 4 CPUs it is 2 already).
+  // On phones fewer threads also means fewer Workers, each with its own instance of the module (Lyra, iPhone emulation: 37 -> 23
+  // Workers, renderer memory in the match -377 MiB, READY 0.7 s sooner); the desktop pthread pool is still sized from the core
+  // count (WasmTargetRules.cs), so there the pool's Workers stay. Every start where the page passes a mobile tier's switches
+  // carries the cap: its pick, a forward-only texture set, a GPU fallback, and a harness run (with ?tier=, or without it on a
+  // stage whose wasm-tiers.json lists no desktop tier, which then runs a mobile tier, as players do). The desktop pick keeps the
+  // engine's count (also where the RHI then keeps it on ES3_1), as does a harness run without ?tier= on a stage with the
+  // desktop tier or unknown tiers. The cap goes with the page's choice of tier, as the forward cap always did, so tier switches
+  // named elsewhere on the command line do not change it. ?threads=all keeps the engine's count; a count the page's own
+  // arguments (Page Args ue-args on every device class, or a <meta name="ue-args-desktop"> in the project's own index.html
+  // for desktops only) or a staged wasm-bench.js name replaces it (wasm-loader.js)
   const mobileThreadArgs = () => (query.get('threads') === 'all' ? [] : ['-WebWorkerThreads=2']);
-  // The cap, decided in one place: a phone or tablet (deviceClass) gets it on every tier, so the pthread pool the device class
-  // is sized for holds; a desktop keeps head's rule, the cap on forward only (desktop worker memory is a later change)
-  const workerCap = (tier) => (deviceClass() !== 'desktop' || tier === 'forward' ? mobileThreadArgs() : []);
+  // a phone or tablet (deviceClass) gets the cap on every tier, so the pthread pool its class is sized for holds
+  const workerCap = (tier) => (tier !== 'desktop' || deviceClass() !== 'desktop' ? mobileThreadArgs() : []);
   const forwardArgs = () => ['-WebGPUNoMobileDeferred', '-WebGPUNoSM5'];
   function tierArgs(t, stage) {
     const preset = t.preset ? ['-WebQualityPreset=' + t.preset] : [];
@@ -638,12 +651,18 @@ window.ueCompat = (() => {
   // this tab's GPU fallback; without ?tier= the tier is the project's (the engine's own start)
   async function harnessTierArgs() {
     const choice = tierId(query.get('tier'));
-    // no ?tier=: the project's own tier, except after this tab's GPU fallback (forward, so a failing tier is not started again)
-    if (!choice) { await tiers(); return gpuFallback() ? forwardArgs() : []; }
+    // no ?tier=: the project's own tier, except after this tab's GPU fallback (forward, so a failing tier is not started again).
+    // On a stage whose tiers list no desktop tier the project's own tier is a mobile one, so it gets their worker cap; one with
+    // the desktop tier, or whose tiers are unknown, is treated as the desktop tier's (the engine's count)
+    if (!choice) {
+      const own = await tiers();
+      return gpuFallback() ? forwardArgs().concat(workerCap('forward')) : workerCap(stageHas(own).sm5 || own.unread ? 'desktop' : 'deferred');
+    }
     const stage = await tiers();
     const { sm5, deferred } = stageHas(stage);
-    // (in Firefox a desktop request on a stage without SM5 gives forward, as pickTier does)
-    const asked = choice === 'desktop' && !sm5 && deferred ? (browser().name === 'Firefox' ? 'forward' : 'deferred') : choice;
+    // ?tier=desktop on a stage without the desktop tier runs the best tier it has, as pickTier does (an unknown stage keeps
+    // the ask; in Firefox it gives forward)
+    const asked = choice === 'desktop' && !sm5 && !stage.unread ? (deferred && browser().name !== 'Firefox' ? 'deferred' : 'forward') : choice;
     const tier = asked !== 'forward' && gpuFallback() ? 'forward' : asked === 'deferred' && !deferred ? 'forward' : asked;
     const why = tier !== asked ? (gpuFallback() ? 'the GPU fallback of this session' : 'this build has no ' + asked + ' renderer') : '?tier=' + query.get('tier');
     picked = { ...picked, tier, why };
@@ -793,7 +812,7 @@ window.ueCompat = (() => {
   // pages as a Mac with touch; ?profile=ios tries iOS on a desktop). Single-threaded, the engine runs its mixer on the game
   // thread, so sound can stutter on shader compiles and long frames.
   // Link overrides: ?threads=1 (threaded; on a single-threaded class it lifts the whole profile as it always did, sound too,
-  // unless ?sound=0), ?threads=0 (single-threaded) and ?sound=1|0. ?threads=all is the mobile tier's Worker count (above), not this.
+  // unless ?sound=0), ?threads=0 (single-threaded) and ?sound=1|0. ?threads=all is the mobile tiers' Worker count (above), not this.
   // The result: the engine switches (-nothreading, -nosound) and the pthread pool size for the game script's PTHREAD_POOL_SIZE
   // expression (WasmTargetRules.cs PthreadPoolSize reads globalThis.ueProfile.poolSize first): the class's pool override, else a
   // size only where the choice differs from what the expression assumes from the user agent and ?threads=1 (iOS 1, or 3 with
