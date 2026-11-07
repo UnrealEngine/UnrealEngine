@@ -79,6 +79,15 @@ EGPUSortAlgorithm GetPreferredGPUSortAlgorithm(int32 Count)
 		return EGPUSortAlgorithm::Radix;
 	}
 
+	// A device that allows fewer invocations per workgroup than the bitonic sort's 512-thread groups (256 on many phone GPUs)
+	// cannot create its pipelines: only the radix sort (128-thread groups) runs there. Each RHI sets GMaxWorkGroupInvocations
+	// from its device (the web RHI from the adapter's maxComputeInvocationsPerWorkgroup) before any sort runs. The radix sort is
+	// the one this manager already picks above the bitonic threshold on every device
+	if (!CanUseBitonicSort())
+	{
+		return EGPUSortAlgorithm::Radix;
+	}
+
 	switch (static_cast<EGPUSortAlgorithm>(GGPUSortAlgorithm))
 	{
 	case EGPUSortAlgorithm::Bitonic: return EGPUSortAlgorithm::Bitonic;
