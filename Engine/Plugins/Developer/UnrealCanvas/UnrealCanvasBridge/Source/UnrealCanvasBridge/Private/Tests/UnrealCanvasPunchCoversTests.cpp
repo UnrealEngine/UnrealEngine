@@ -86,8 +86,21 @@ bool FUnrealCanvasPunchCovers::RunTest(const FString& Parameters)
 	const FBox2f Sliver(FVector2f(0.2f, 0.0f), FVector2f(100.0f, 100.0f));
 	TestTrue(TEXT("A sliver thinner than half a unit is dropped"), SUnrealCanvasPunchCutout::Uncovered(Bounds, { Sliver }).IsEmpty());
 
+	const FVector2f SurfaceSize(200.0f, 100.0f);
+	const FBox2f MenuFraction(FVector2f(0.5f, 0.0f), FVector2f(0.75f, 0.5f));
+	TestTrue(TEXT("The cursor in a cover is over it"), SUnrealCanvasPunchCutout::IsOverCover(FVector2f(120.0f, 20.0f), SurfaceSize, { MenuFraction }));
+	TestFalse(TEXT("The cursor beside a cover is not"), SUnrealCanvasPunchCutout::IsOverCover(FVector2f(90.0f, 20.0f), SurfaceSize, { MenuFraction }));
+	TestFalse(TEXT("The cursor is over no cover when there is none"), SUnrealCanvasPunchCutout::IsOverCover(FVector2f(120.0f, 20.0f), SurfaceSize, {}));
+
+	TArray<FBox2f> Parts = SUnrealCanvasPunchCutout::Uncovered(Bounds, { Middle });
+	const FVector2f BelowMiddle(50.0f, 80.0f);
+	SUnrealCanvasPunchCutout::MovePartAtPointLast(Parts, BelowMiddle);
+	TestTrue(TEXT("The part under the cursor paints last"), Parts.Last().IsInsideOrOn(BelowMiddle));
+	TestEqual(TEXT("Moving a part keeps every part"), AreaOf(Parts), 10000.0f - 400.0f);
+
 	TStrongObjectPtr<UUnrealCanvasHolePunchBinding> Binding(NewObject<UUnrealCanvasHolePunchBinding>());
 	TestTrue(TEXT("The punch says it cuts covers"), Binding->GetPunchFeatures().Contains(TEXT("\"covers\"")));
+	TestTrue(TEXT("The punch says it cuts covers out of 3D views"), Binding->GetPunchFeatures().Contains(TEXT("\"sceneCovers\"")));
 
 	Binding->SetRect(CoveredRect);
 	const FUnrealCanvasHolePunchRect Latest = Binding->GetLatest();

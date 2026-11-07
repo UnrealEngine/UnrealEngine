@@ -776,7 +776,7 @@ FString UUnrealCanvasHolePunchBinding::GetViewExtensions()
 
 FString UUnrealCanvasHolePunchBinding::GetPunchFeatures()
 {
-	return TEXT("[\"meshWipe\",\"surfaces\",\"videoSurfaces\",\"videoZoom\",\"videoPlans\",\"videoBlend\",\"videoPlanTurns\",\"videoSync\",\"contentState\",\"covers\",\"liveSurfaces\",\"videoTimeline\",\"stills\"]");
+	return TEXT("[\"meshWipe\",\"surfaces\",\"videoSurfaces\",\"videoZoom\",\"videoPlans\",\"videoBlend\",\"videoPlanTurns\",\"videoSync\",\"contentState\",\"covers\",\"liveSurfaces\",\"videoTimeline\",\"stills\",\"sceneCovers\"]");
 }
 
 FString UUnrealCanvasHolePunchBinding::GetContentState()

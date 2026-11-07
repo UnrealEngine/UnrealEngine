@@ -263,8 +263,10 @@ public:
 	 *  state; extra surfaces are matched to their tiers by key, so the page may
 	 *  insert, remove and reorder keyed surfaces freely: each keeps its open clip
 	 *  and its sync group state, and only its place in the stack follows the list,
-	 *  FUnrealCanvasPunchSurfaceSlots) and "stills" (RenderStill). The web uses
-	 *  them only on a build that lists them. */
+	 *  FUnrealCanvasPunchSurfaceSlots), "stills" (RenderStill) and "sceneCovers"
+	 *  (covers are cut out of a 3D view too, and the pointer over one is the
+	 *  page's, SUnrealCanvasPunchCutout). The web uses them only on a build that
+	 *  lists them. */
 	UFUNCTION()
 	FString GetPunchFeatures();
 
