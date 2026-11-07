@@ -48,6 +48,9 @@ public:
 	// Reports this location for TestId from DiscoverTests(). Ids left unconfigured have none.
 	void SetSourceLocation(const FString& TestId, const FString& FileName, int32 Line);
 
+	// Reports this context for TestId from GetTestContext(). Ids left unconfigured have none.
+	void SetContext(const FString& TestId, const FString& Context);
+
 	// Drops TestId from the handle StartRun() returns, so a spec can model a run that does not
 	// cover everything it was asked for.
 	void SetOmitFromRun(const FString& TestId, bool bOmit = true);
@@ -73,6 +76,7 @@ public:
 	// are also its test list.
 	virtual FPythonTestDiscovery DiscoverTests_Implementation(
 		const FPythonTestRunnerSearchOptions& SearchOptions) override;
+	virtual FString GetTestContext_Implementation(const FString& TestId) override;
 	virtual FPythonTestRunHandle StartRun_Implementation(
 		const FPythonTestRunnerSearchOptions& SearchOptions,
 		const TArray<FString>& TestIds) override;
@@ -93,6 +97,8 @@ private:
 	TMap<FString, TArray<FString>, FDefaultSetAllocator, FLocKeyMapFuncs<TArray<FString>>>
 		TestIdsByRunId;
 	TArray<FPythonTestSourceLocation> SourceLocations;
+	// Case-sensitive keys so ids differing only in case stay distinct, as Python treats them.
+	TMap<FString, FString, FDefaultSetAllocator, FLocKeyMapFuncs<FString>> ContextsById;
 	TArray<FString> LastRunTestIds;
 	FPythonTestRunnerSearchOptions LastRunSearchOptions;
 	TArray<FString> DiscardedRunIds;

@@ -206,6 +206,21 @@ namespace UE::PythonScriptPlugin
 		}
 	}
 
+	void FPythonAutomationTest::SetTestContext(FString Context)
+	{
+		// The command is the test id; the bridge may name another context for it, e.g. a legacy screenshot folder.
+		if (UPythonTestBridge* BridgeObject = GetBridge())
+		{
+			FString Reported = BridgeObject->GetTestContext(Context);
+			if (!Reported.IsEmpty())
+			{
+				FAutomationTestBase::SetTestContext(MoveTemp(Reported));
+				return;
+			}
+		}
+		FAutomationTestBase::SetTestContext(MoveTemp(Context));
+	}
+
 	FString FPythonAutomationTest::GetTestSourceFileName(const FString& InTestName) const
 	{
 		const FPythonTestSourceLocation* SourceLocation = FindSourceLocation(InTestName);

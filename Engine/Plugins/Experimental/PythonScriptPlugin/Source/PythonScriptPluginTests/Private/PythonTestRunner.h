@@ -247,6 +247,17 @@ public:
 		return Status;
 	}
 
+	/// The context the framework reports for a test while it runs (FAutomationTestBase::GetTestContext()),
+	/// which screenshot comparison uses as the approved folder. Asked once per test start, on the worker
+	/// that runs it, so it must be cheap and must never raise.
+	///
+	/// @param TestId Id of the test about to run.
+	///
+	/// @returns The context, or empty to keep the test's id.
+	UFUNCTION(BlueprintNativeEvent, Category="PythonTestRunner")
+	FString GetTestContext(const FString& TestId);
+	virtual FString GetTestContext_Implementation(const FString& TestId) { return FString(); }
+
 	/// Forget a run and its results.
 	///
 	/// @param RunId Run to release, as returned by StartRun(). Unknown ids are ignored.
@@ -329,6 +340,12 @@ namespace UE::PythonScriptPlugin
 		///
 		/// @returns The line, or 0 if the bridge did not report one.
 		virtual int32 GetTestSourceFileLine(const FString& InTestName) const override;
+
+		/// Set the context the framework reports for the test about to run.
+		///
+		/// @param Context Test command, which is the test id (see GetTests()). Replaced by the non-empty
+		///   context the bridge names for that id, if any.
+		virtual void SetTestContext(FString Context) override;
 
 		/// Run requested Python test.
 		///

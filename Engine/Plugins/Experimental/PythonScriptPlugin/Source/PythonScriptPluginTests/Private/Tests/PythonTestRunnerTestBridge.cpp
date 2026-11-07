@@ -45,6 +45,11 @@ void UPythonTestRunnerTestBridge::SetSourceLocation(
 	SourceLocation.Line = Line;
 }
 
+void UPythonTestRunnerTestBridge::SetContext(const FString& TestId, const FString& Context)
+{
+	ContextsById.Add(TestId, Context);
+}
+
 void UPythonTestRunnerTestBridge::SetOmitFromRun(const FString& TestId, bool bOmit)
 {
 	if (bOmit)
@@ -70,6 +75,12 @@ FPythonTestDiscovery UPythonTestRunnerTestBridge::DiscoverTests_Implementation(
 	Discovery.TestIds = SearchOptions.TestNameGlobs;
 	Discovery.SourceLocations = SourceLocations;
 	return Discovery;
+}
+
+FString UPythonTestRunnerTestBridge::GetTestContext_Implementation(const FString& TestId)
+{
+	const FString* Context = ContextsById.Find(TestId);
+	return Context ? *Context : FString();
 }
 
 FPythonTestRunHandle UPythonTestRunnerTestBridge::StartRun_Implementation(

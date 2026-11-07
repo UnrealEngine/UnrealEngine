@@ -325,6 +325,52 @@ void FPythonTestRunnerTest::Define()
 			});
 		});
 
+		Describe(TEXT("SetTestContext"), [this]()
+		{
+			// The framework passes the test command, which is the id. No spec expects a log: any fails it.
+			It(TEXT("Uses the context the bridge names for the test"), [this]()
+			{
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(SuccessTestId);
+				GetBridge()->SetContext(SuccessTestId, TEXT("legacy.dotted.context"));
+
+				AutomationTest->SetTestContext(SuccessTestId);
+				TestEqual(
+					TEXT("Context"), AutomationTest->GetTestContext(),
+					FString(TEXT("legacy.dotted.context")));
+			});
+
+			It(TEXT("Keeps the test id when the bridge names none"), [this]()
+			{
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(SuccessTestId);
+				GetBridge()->SetContext(TEXT("Other.test_id"), TEXT("other.context"));
+
+				AutomationTest->SetTestContext(SuccessTestId);
+				TestEqual(TEXT("Context"), AutomationTest->GetTestContext(), SuccessTestId);
+			});
+
+			It(TEXT("Keeps the test id when the bridge names an empty context"), [this]()
+			{
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(SuccessTestId);
+				GetBridge()->SetContext(SuccessTestId, TEXT(""));
+
+				AutomationTest->SetTestContext(SuccessTestId);
+				TestEqual(TEXT("Context"), AutomationTest->GetTestContext(), SuccessTestId);
+			});
+
+			It(TEXT("Keeps the test id without a bridge"), [this]()
+			{
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(SuccessTestId);
+				FPythonAutomationTestAccessor::ClearOwner(*AutomationTest);
+
+				AutomationTest->SetTestContext(SuccessTestId);
+				TestEqual(TEXT("Context"), AutomationTest->GetTestContext(), SuccessTestId);
+			});
+		});
+
 		Describe(TEXT("StaleBridge"), [this]()
 		{
 			It(TEXT("Builds a replacement when the bridge is invalidated"), [this]()
