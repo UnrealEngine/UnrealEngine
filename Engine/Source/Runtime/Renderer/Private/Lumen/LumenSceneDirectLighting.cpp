@@ -313,6 +313,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenLightTileScatterParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LightTileAllocator)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, LightTiles)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LightTileOffsetsPerLight)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LightTileAllocatorPerLight)
 	SHADER_PARAMETER(int32, bUseLightTilesPerLightType)
 END_SHADER_PARAMETER_STRUCT()
 
@@ -588,6 +589,7 @@ class FInitializeLightTileIndirectArgsCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LightTileAllocatorPerLight)
 		SHADER_PARAMETER(uint32, VertexCountPerInstanceIndirect)
 		SHADER_PARAMETER(uint32, PerLightDispatchFactor)
+		SHADER_PARAMETER(FUintVector2, DispatchGroupCountLimit)
 		SHADER_PARAMETER(uint32, NumLights)
 		SHADER_PARAMETER(uint32, NumViews)
 	END_SHADER_PARAMETER_STRUCT()
@@ -1206,7 +1208,8 @@ static void SetPerLightParameters(FPerLightParameters& DstParameters, const FLum
 static FIntVector GetWebDirectDispatchLightTileSlotGroupCount(uint32 MaxCardTiles, uint32 MaxLightTilesPerCardTile)
 {
 	const uint64 PerLightDispatchFactor = Lumen::UseThreadGroupSize32() ? 2 : 1;
-	return FIntVector(LumenWebDirectDispatch::ToGroupCount(PerLightDispatchFactor * MaxCardTiles * MaxLightTilesPerCardTile), 1, 1);
+	// Wrapped into Y and Z past the RHI's limit, as InitializeLightTileIndirectArgsCS wraps the slots' indirect arguments
+	return FComputeShaderUtils::GetGroupCountWrapped(LumenWebDirectDispatch::ToGroupCount(PerLightDispatchFactor * MaxCardTiles * MaxLightTilesPerCardTile));
 }
 
 static uint32 GetWebDirectDispatchMaxLightTilesPerCardTile(TConstArrayView<FLumenGatheredLight> GatheredLights, ELumenLightType LightType, uint32 MaxLightsPerTile)
@@ -1966,6 +1969,7 @@ static void CullDirectLightingTiles(
 		PassParameters->LightTileAllocatorPerLight = GraphBuilder.CreateSRV(LightTileAllocatorPerLight);
 		PassParameters->VertexCountPerInstanceIndirect = GRHISupportsRectTopology ? 3 : 6;
 		PassParameters->PerLightDispatchFactor = Lumen::UseThreadGroupSize32() ? 2 : 1;
+		PassParameters->DispatchGroupCountLimit = FUintVector2(GRHIMaxDispatchThreadGroupsPerDimension.X, GRHIMaxDispatchThreadGroupsPerDimension.Y);
 		PassParameters->NumLights = NumLightSlots;
 		PassParameters->NumViews = NumViewOrigins;
 
@@ -2026,6 +2030,7 @@ static void CullDirectLightingTiles(
 	CullContext.LightTileScatterParameters.LightTileAllocator = GraphBuilder.CreateSRV(LightTileAllocator);
 	CullContext.LightTileScatterParameters.LightTiles = GraphBuilder.CreateSRV(LightTiles);
 	CullContext.LightTileScatterParameters.LightTileOffsetsPerLight = GraphBuilder.CreateSRV(LightTileOffsetsPerLight);
+	CullContext.LightTileScatterParameters.LightTileAllocatorPerLight = GraphBuilder.CreateSRV(LightTileAllocatorPerLight);
 	CullContext.LightTileScatterParameters.bUseLightTilesPerLightType = LumenSceneDirectLighting::UseLightTilesPerLightType() ? 1 : 0;
 
 	CullContext.LightTiles = LightTiles;
