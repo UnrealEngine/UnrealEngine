@@ -3521,8 +3521,8 @@ void FMobileSceneRenderer::PreTonemapMSAA(FRHICommandList& RHICmdList, const FMi
 
 bool FMobileSceneRenderer::ShouldRenderHZB(TArrayView<FViewInfo> InViews)
 {
-	// The reduced web shader set builds no HZB: mobile AO, mobile SSR and instance occlusion are off there
-	if (IsWebMobileReducedGlobalShaderPlatform(ShaderPlatform))
+	// The reduced web shader set builds the HZB only where its users, mobile AO and mobile SSR, are on for this platform
+	if (IsMobileHZBLeftOutOfWebReducedSet(ShaderPlatform))
 	{
 		return false;
 	}

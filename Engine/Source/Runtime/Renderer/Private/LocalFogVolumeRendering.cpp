@@ -116,9 +116,9 @@ bool ProjectSupportsLocalFogVolumes()
 bool ShouldRenderLocalFogVolume(const FScene* Scene, const FSceneViewFamily& SceneViewFamily)
 {
 	const FEngineShowFlags& EngineShowFlags = SceneViewFamily.EngineShowFlags;
-	if (Scene && IsWebReducedGlobalShaderPlatform(Scene->GetShaderPlatform()))
+	if (Scene && AreLocalFogVolumesLeftOutOfWebReducedSet(Scene->GetShaderPlatform()))
 	{
-		return false; // The reduced web shader set has no local fog volumes (r.Shaders.WebReducedGlobalShaders)
+		return false; // The reduced web shader set has no local fog volumes on this platform (r.Shaders.WebReducedGlobalShaders)
 	}
 	if (Scene && Scene->HasAnyLocalFogVolume() && EngineShowFlags.Fog && !SceneViewFamily.UseDebugViewPS())
 	{

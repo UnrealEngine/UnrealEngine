@@ -252,7 +252,7 @@ bool FInstanceCullingContext::IsGPUCullingEnabled()
 
 bool FInstanceCullingContext::IsOcclusionCullingEnabled()
 {
-	// Not on the mobile tier of the reduced web shader set, which builds no HZB (r.Shaders.WebReducedGlobalShaders)
+	// Not on the mobile tier of the reduced web shader set, which has no occlusion culling shaders (r.Shaders.WebReducedGlobalShaders)
 	return IsGPUCullingEnabled() && CVarOcclusionCullInstances.GetValueOnAnyThread() != 0 && !IsWebMobileReducedGlobalShaderPlatform(GMaxRHIShaderPlatform);
 }
 
