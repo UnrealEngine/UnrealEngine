@@ -334,6 +334,7 @@ namespace UnrealBuildTool
 
 		public bool bPrecompile => Inner.bPrecompile;
 
+		[Obsolete("Deprecated in UE6.0 - bEnableOSX109Support is ignored. Remove this setting.")]
 		public bool bEnableOSX109Support => Inner.bEnableOSX109Support;
 
 		public bool bIsBuildingConsoleApplication => Inner.bIsBuildingConsoleApplication;
