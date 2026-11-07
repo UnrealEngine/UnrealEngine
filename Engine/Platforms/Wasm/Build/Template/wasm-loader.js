@@ -634,6 +634,10 @@ async function swKilled() {
     // a throw in the GPU check (or a bench script) starts the game with the defaults instead of stopping silently
     let picked = [];
     try { picked = await startArgs; } catch (e) { console.log('WEB_COMPAT start arguments failed, using the defaults: ' + e); }
+    // the pick's task-graph worker count (wasm-compat.js workerCap) gives way to a count the page's own arguments or a staged
+    // wasm-bench.js already name, whatever their order (the engine reads the first -WebWorkerThreads=, in any case)
+    const namesCount = (list) => Array.isArray(list) && list.some((a) => /^-WebWorkerThreads=/i.test(a));
+    if (namesCount(window.Module.arguments) || namesCount(window.ueBench && window.ueBench.args)) picked = picked.filter((a) => !/^-WebWorkerThreads=/i.test(a));
     window.Module.arguments.push(...picked);
     if (window.ueBench && window.ueBench.args) window.Module.arguments.push(...window.ueBench.args);   // a staged wasm-bench.js
     // The device wasm-prewarm.js made during the download, for the engine's WebGPU RHI to take (it checks the device has what
