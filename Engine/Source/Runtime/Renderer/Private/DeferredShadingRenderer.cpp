@@ -1143,6 +1143,12 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 
 					RHICmdList.CommitShaderBindingTable(View.MaterialRayTracingData.ShaderBindingTable);
 				}
+				else if (View.MaterialRayTracingData.ShaderBindingTable && !View.bTransientShaderBindingTables)
+				{
+					// Persistent records go stale when a geometry they bind takes over other resources (compaction, streaming) without any binding of this frame changing. 
+					// The commit rebinds them, and is a no-op when nothing is stale.
+					RHICmdList.CommitShaderBindingTable(View.MaterialRayTracingData.ShaderBindingTable);
+				}
 			});
 
 		if (!View.bTransientShaderBindingTables && View.MaterialRayTracingData.ShaderBindingTable)

@@ -9,6 +9,8 @@
 #include "RHIRayTracing.h"
 #include "RHIResources.h"
 #include "RHICommandList.h"
+#include "RHIGPUReadback.h"
+#include "RHIResourceReplace.h"
 
 #include "RayTracingGeometry.h"
 #include "RenderUtils.h"
@@ -190,6 +192,43 @@ static FAutoConsoleCommand CmdDumpUnreferencedAlwaysResidentGeometries(
 	ECVF_Default);
 #endif // !UE_BUILD_SHIPPING
 
+// Read-only: until the RHI compaction handlers are removed, a geometry must not be built both with and without a compacted size output,
+// since a compaction the RHI queued for an earlier build could then compact a later build in place with the earlier size.
+static int32 GRayTracingCompactionExplicit = 1;
+static FAutoConsoleVariableRef CVarRayTracingCompactionExplicit(
+	TEXT("r.RayTracing.Compaction.Explicit"),
+	GRayTracingCompactionExplicit,
+	TEXT("Whether the Ray Tracing Geometry Manager compacts acceleration structures after they are built, instead of the RHI (default 1)."),
+	ECVF_ReadOnly
+);
+
+static int32 GRayTracingCompactionMaxPerFrame = 64;
+static FAutoConsoleVariableRef CVarRayTracingCompactionMaxPerFrame(
+	TEXT("r.RayTracing.Compaction.MaxPerFrame"),
+	GRayTracingCompactionMaxPerFrame,
+	TEXT("Maximum number of ray tracing geometries compacted per frame when r.RayTracing.Compaction.Explicit is enabled."),
+	ECVF_RenderThreadSafe
+);
+
+static int32 GRayTracingCompactionMaxMBPerFrame = 0;
+static FAutoConsoleVariableRef CVarRayTracingCompactionMaxMBPerFrame(
+	TEXT("r.RayTracing.Compaction.MaxMBPerFrame"),
+	GRayTracingCompactionMaxMBPerFrame,
+	TEXT("Maximum size of the compacted acceleration structures allocated per frame when r.RayTracing.Compaction.Explicit is enabled (0 = no limit, default).\n")
+	TEXT("Limits the peak memory, since the uncompacted acceleration structures are only released once the GPU is done with them."),
+	ECVF_RenderThreadSafe
+);
+
+#if !UE_BUILD_SHIPPING
+static int32 GRayTracingCompactionDebugDelayReadbackFrames = 0;
+static FAutoConsoleVariableRef CVarRayTracingCompactionDebugDelayReadbackFrames(
+	TEXT("r.RayTracing.Compaction.Debug.DelayReadbackFrames"),
+	GRayTracingCompactionDebugDelayReadbackFrames,
+	TEXT("Number of extra frames to wait before reading back compacted sizes, to test sizes that become stale while in flight."),
+	ECVF_RenderThreadSafe
+);
+#endif // !UE_BUILD_SHIPPING
+
 DECLARE_STATS_GROUP(TEXT("Ray Tracing Geometry"), STATGROUP_RayTracingGeometry, STATCAT_Advanced);
 
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Geometry Count"), STAT_RayTracingGeometryCount, STATGROUP_RayTracingGeometry);
@@ -207,6 +246,11 @@ DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Pending Opacity Micromap Builds"), STAT_Ray
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Pending Streaming Requests"), STAT_RayTracingStreaming_PendingRequests, STATGROUP_RayTracingGeometry);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("In-flight Streaming Requests"), STAT_RayTracingStreaming_InflightRequests, STATGROUP_RayTracingGeometry);
 DECLARE_MEMORY_STAT(TEXT("In-flight Streaming Memory"), STAT_RayTracingStreaming_InflightMemory, STATGROUP_RayTracingGeometry);
+
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Compaction: In-flight Size Batches"), STAT_RayTracingCompaction_InflightBatches, STATGROUP_RayTracingGeometry);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Compaction: Ready Geometries"), STAT_RayTracingCompaction_Ready, STATGROUP_RayTracingGeometry);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Compaction: Compacted Geometries"), STAT_RayTracingCompaction_Compacted, STATGROUP_RayTracingGeometry);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Compaction: Dropped Sizes"), STAT_RayTracingCompaction_Dropped, STATGROUP_RayTracingGeometry);
 
 CSV_DEFINE_CATEGORY(RayTracingGeometry, true);
 
@@ -961,13 +1005,12 @@ void FRayTracingGeometryManager::SetRayTracingGeometryGroupCurrentFirstLODIndex(
 	ModifiedGroups.Add(Handle);
 }
 
-static bool ShouldCompactAfterBuild(const FRayTracingGeometryInitializer& Initializer)
+bool FRayTracingGeometryManager::IsExplicitCompactionEnabled()
 {
-	return Initializer.bAllowCompaction
-		&& !Initializer.bFastBuild
-		&& !Initializer.bAllowUpdate
-		&& !Initializer.OfflineDataHeader.IsValid()
-		&& GRHIGlobals.RayTracing.SupportsAccelerationStructureCompaction;
+	// Commandlets never tick the manager, so size readbacks would pile up. They keep using the RHI compaction.
+	return GRayTracingCompactionExplicit != 0
+		&& GRHIGlobals.RayTracing.SupportsAccelerationStructureCompaction
+		&& !IsRunningCommandlet();
 }
 
 void FRayTracingGeometryManager::RefreshRegisteredGeometry(RayTracing::FGeometryHandle Handle)
@@ -999,7 +1042,7 @@ void FRayTracingGeometryManager::RefreshRegisteredGeometry(RayTracing::FGeometry
 			{
 				RegisteredGeometry.Size = RHICalcRayTracingGeometrySize(GeometryInitializer).ResultSize;
 
-				if (ShouldCompactAfterBuild(GeometryInitializer))
+				if (RHIIsRayTracingGeometryCompactable(GeometryInitializer))
 				{
 					RegisteredGeometry.Size = uint32(RegisteredGeometry.Size * GRayTracingApproximateCompactionRatio);
 				}
@@ -1011,6 +1054,10 @@ void FRayTracingGeometryManager::RefreshRegisteredGeometry(RayTracing::FGeometry
 		}
 
 		RegisteredGeometry.bEvicted = RegisteredGeometry.Geometry->IsEvicted();
+
+		// The acceleration structure was replaced: sizes recorded for the previous one are stale and the new one isn't compacted
+		++RegisteredGeometry.CompactionGeneration;
+		RegisteredGeometry.bCompacted = false;
 
 		if (RegisteredGeometry.bAlwaysResident)
 		{
@@ -1198,6 +1245,9 @@ void FRayTracingGeometryManager::Tick(FRHICommandList& RHICmdList)
 		}
 	}
 
+	// After residency and streaming, so that geometries evicted or replaced this frame are no longer compacted
+	ProcessCompaction(RHICmdList);
+
 	SET_DWORD_STAT(STAT_RayTracingStreaming_PendingRequests, PendingRequiredStreamingRequests.Num() + NumPendingRBRStreamingRequests);
 	SET_DWORD_STAT(STAT_RayTracingStreaming_InflightRequests, NumStreamingRequests);
 	SET_MEMORY_STAT(STAT_RayTracingStreaming_InflightMemory, InflightStreamingDataSize);
@@ -1215,6 +1265,266 @@ void FRayTracingGeometryManager::Tick(FRHICommandList& RHICmdList)
 	CSV_CUSTOM_STAT(RayTracingGeometry, TotalResidentSizeMB, TotalResidentSize / 1024.0f / 1024.0f, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(RayTracingGeometry, TotalAlwaysResidentSizeMB, TotalAlwaysResidentSize / 1024.0f / 1024.0f, ECsvCustomStatOp::Set);
 }
+
+void FRayTracingGeometryManager::ProcessCompaction(FRHICommandList& RHICmdList)
+{
+	if (!IsExplicitCompactionEnabled() || !IsRayTracingEnabled())
+	{
+		// When ray tracing is disabled all geometries are evicted, so none of the sizes in flight can be used anymore.
+		// Batches in flight aren't reused: the GPU may still write their buffers.
+		CompactionSizeBatches.Reset();
+		FreeCompactionSizeBatches.Reset();
+		ReadyCompactions.Reset();
+	}
+	else
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FRayTracingGeometryManager::ProcessCompaction);
+
+		EnqueueCompactionSizeReadbacks(RHICmdList);
+		CompactReadyGeometries(RHICmdList, /*bReadbacksComplete*/ false);
+	}
+
+	SET_DWORD_STAT(STAT_RayTracingCompaction_InflightBatches, CompactionSizeBatches.Num());
+	SET_DWORD_STAT(STAT_RayTracingCompaction_Ready, ReadyCompactions.Num());
+}
+
+void FRayTracingGeometryManager::EnqueueCompactionSizeReadbacks(FRHICommandList& RHICmdList)
+{
+	// Each GPU of the build wrote its own sizes
+	SCOPED_GPU_MASK(RHICmdList, FRHIGPUMask::All());
+
+	for (FCompactionSizeBatch& Batch : CompactionSizeBatches)
+	{
+		if (Batch.bCopyEnqueued)
+		{
+			++Batch.NumTicksSinceCopy;
+		}
+		else
+		{
+			Batch.Readback->EnqueueCopy(RHICmdList, Batch.SizesBuffer, Batch.Candidates.Num() * sizeof(uint64));
+			Batch.bCopyEnqueued = true;
+		}
+	}
+}
+
+void FRayTracingGeometryManager::CompactReadyGeometries(FRHICommandList& RHICmdList, bool bReadbacksComplete)
+{
+	// Collect the sizes in build order, so that a newer batch never overtakes an older one for the same geometry
+	{
+#if !UE_BUILD_SHIPPING
+		const uint32 MinTicksSinceCopy = 1 + uint32(FMath::Max(GRayTracingCompactionDebugDelayReadbackFrames, 0));
+#else
+		const uint32 MinTicksSinceCopy = 1;
+#endif
+
+		int32 NumCollectedBatches = 0;
+		TArray<uint64, TInlineAllocator<256>> CompactedSizes;
+
+		for (FCompactionSizeBatch& Batch : CompactionSizeBatches)
+		{
+			check(Batch.bCopyEnqueued);
+
+			const FRHIGPUMask CopyGPUMask = Batch.Readback->GetLastCopyGPUMask();
+			const bool bIsReady = Batch.Readback->IsReady() && Batch.Readback->IsReady(CopyGPUMask);
+
+			if (bReadbacksComplete)
+			{
+				checkf(bIsReady, TEXT("Ray tracing compacted size readback isn't complete after waiting for the GPU."));
+			}
+			else if (Batch.NumTicksSinceCopy < MinTicksSinceCopy || !bIsReady)
+			{
+				break;
+			}
+
+			const uint32 NumSlots = Batch.Candidates.Num();
+			const uint32 NumBytes = NumSlots * sizeof(uint64);
+
+			// Sizes can differ per GPU, and the compacted copy allocates the same size on every GPU
+			CompactedSizes.Reset();
+			CompactedSizes.AddZeroed(NumSlots);
+
+			for (uint32 GPUIndex : CopyGPUMask)
+			{
+				const uint64* GPUSizes = static_cast<const uint64*>(Batch.Readback->Lock(NumBytes, GPUIndex));
+
+				for (uint32 Slot = 0; Slot < NumSlots; ++Slot)
+				{
+					CompactedSizes[Slot] = FMath::Max(CompactedSizes[Slot], GPUSizes[Slot]);
+				}
+
+				Batch.Readback->Unlock();
+			}
+
+			for (uint32 Slot = 0; Slot < NumSlots; ++Slot)
+			{
+				const FCompactionCandidate& Candidate = Batch.Candidates[Slot];
+				const uint64 CompactedSize = CompactedSizes[Slot];
+
+				const bool bIsSizeValid = IsHandleValid(Candidate.Handle)
+					&& GetRegisteredGeometry(Candidate.Handle).CompactionGeneration == Candidate.Generation
+					&& CompactedSize > 0
+					&& CompactedSize < GetRegisteredGeometry(Candidate.Handle).Geometry->GetSizeInfo().ResultSize;
+
+				if (bIsSizeValid)
+				{
+					ReadyCompactions.Add({ .Handle = Candidate.Handle, .Generation = Candidate.Generation, .CompactedSize = CompactedSize });
+				}
+				else
+				{
+					INC_DWORD_STAT(STAT_RayTracingCompaction_Dropped);
+				}
+			}
+
+			Batch.ResetForReuse();
+			FreeCompactionSizeBatches.Add(MoveTemp(Batch));
+
+			++NumCollectedBatches;
+		}
+
+		CompactionSizeBatches.RemoveAt(0, NumCollectedBatches);
+	}
+
+	if (ReadyCompactions.IsEmpty())
+	{
+		return;
+	}
+
+	const int32 MaxCompactionsPerFrame = FMath::Max(GRayTracingCompactionMaxPerFrame, 0);
+	const uint64 MaxCompactedBytesPerFrame = GRayTracingCompactionMaxMBPerFrame > 0 ? uint64(GRayTracingCompactionMaxMBPerFrame) * 1024 * 1024 : MAX_uint64;
+
+	TArray<FRHIRayTracingAccelerationStructureCopyParams, SceneRenderingAllocator> CopyParams;
+	TArray<FRayTracingGeometryRHIRef, SceneRenderingAllocator> CompactedRHIGeometries;
+	TArray<FCompactionReady> RemainingCompactions;
+	RemainingCompactions.Reserve(ReadyCompactions.Num());
+	uint64 NumCompactedBytes = 0;
+
+	{
+		// HasPendingBuildRequest() reads state that RequestCS guards
+		FScopeLock RequestScopeLock(&RequestCS);
+
+		for (const FCompactionReady& Ready : ReadyCompactions)
+		{
+			if (!IsHandleValid(Ready.Handle))
+			{
+				INC_DWORD_STAT(STAT_RayTracingCompaction_Dropped);
+				continue;
+			}
+
+			FRegisteredGeometry& RegisteredGeometry = GetRegisteredGeometry(Ready.Handle);
+			FRayTracingGeometry* Geometry = RegisteredGeometry.Geometry;
+
+			const bool bIsStillValid = RegisteredGeometry.CompactionGeneration == Ready.Generation
+				&& !RegisteredGeometry.bCompacted
+				&& !RegisteredGeometry.bEvicted
+				&& Geometry->IsValid()
+				&& Geometry->GetRHI() != nullptr;
+
+			if (!bIsStillValid)
+			{
+				INC_DWORD_STAT(STAT_RayTracingCompaction_Dropped);
+				continue;
+			}
+
+			const bool bIsOverBudget = CopyParams.Num() >= MaxCompactionsPerFrame
+				|| (!CopyParams.IsEmpty() && NumCompactedBytes + Ready.CompactedSize > MaxCompactedBytesPerFrame);
+
+			// The generation only changes once a pending build is set up, and that build would overflow a compacted acceleration structure
+			if (Geometry->HasPendingBuildRequest() || bIsOverBudget)
+			{
+				RemainingCompactions.Add(Ready);
+				continue;
+			}
+
+			// The render thread initializer: TakeOwnership() changes the one of the RHI geometry on the RHI thread
+			FRayTracingGeometryInitializer CompactedInitializer = Geometry->GetInitializer();
+			CompactedInitializer.ResultSizeOverride = Ready.CompactedSize;
+			// A copy destination must not load offline data, including a template's through SourceGeometry
+			CompactedInitializer.OfflineData = nullptr;
+			CompactedInitializer.SourceGeometry = nullptr;
+
+			FRayTracingGeometryRHIRef& CompactedRHIGeometry = CompactedRHIGeometries.Add_GetRef(RHICmdList.CreateRayTracingGeometry(CompactedInitializer));
+
+			CopyParams.Add({ .Dst = CompactedRHIGeometry.GetReference(), .Src = Geometry->GetRHI(), .Mode = ERHIRayTracingAccelerationStructureCopyMode::Compact });
+
+			const int64 SizeDelta = int64(Ready.CompactedSize) - int64(RegisteredGeometry.Size);
+
+			if (ResidentGeometries.Contains(Ready.Handle))
+			{
+				TotalResidentSize += SizeDelta;
+			}
+
+			if (RegisteredGeometry.bAlwaysResident)
+			{
+				TotalAlwaysResidentSize += SizeDelta;
+			}
+
+			// RefreshRegisteredGeometry() isn't called: it would bump the generation and reset bCompacted
+			RegisteredGeometry.Size = uint32(Ready.CompactedSize);
+			RegisteredGeometry.bCompacted = true;
+			ModifiedGeometries.Add(Ready.Handle);
+
+			NumCompactedBytes += Ready.CompactedSize;
+		}
+	}
+
+	Swap(ReadyCompactions, RemainingCompactions);
+
+	if (!CopyParams.IsEmpty())
+	{
+		SCOPED_GPU_MASK(RHICmdList, FRHIGPUMask::All());
+
+		RHICmdList.CopyAccelerationStructures(CopyParams);
+
+		// The original geometries take over the compacted acceleration structures and keep their identity,
+		// so instances, cached ray tracing state and shader binding table records that reference them stay valid
+		FRHIResourceReplaceBatcher Batcher(RHICmdList, CopyParams.Num());
+		for (const FRHIRayTracingAccelerationStructureCopyParams& Params : CopyParams)
+		{
+			Batcher.EnqueueReplace(Params.Src, Params.Dst);
+		}
+	}
+
+	INC_DWORD_STAT_BY(STAT_RayTracingCompaction_Compacted, CopyParams.Num());
+	CSV_CUSTOM_STAT(RayTracingGeometry, NumCompactedGeometries, CopyParams.Num(), ECsvCustomStatOp::Accumulate);
+	CSV_CUSTOM_STAT(RayTracingGeometry, CompactedMB, NumCompactedBytes / 1024.0f / 1024.0f, ECsvCustomStatOp::Accumulate);
+}
+
+#if WITH_DEV_AUTOMATION_TESTS || WITH_EDITOR
+bool FRayTracingGeometryManager::IsGeometryCompacted(RayTracing::FGeometryHandle Handle, uint32* OutRegisteredSize)
+{
+	FScopeLock ScopeLock(&MainCS);
+
+	if (!IsHandleValid(Handle))
+	{
+		return false;
+	}
+
+	const FRegisteredGeometry& RegisteredGeometry = GetRegisteredGeometry(Handle);
+
+	if (OutRegisteredSize)
+	{
+		*OutRegisteredSize = RegisteredGeometry.Size;
+	}
+
+	return RegisteredGeometry.bCompacted;
+}
+
+void FRayTracingGeometryManager::FlushCompactionForTest(FRHICommandListImmediate& RHICmdList)
+{
+	check(IsInRenderingThread());
+
+	FScopeLock ScopeLock(&MainCS);
+
+	if (!IsExplicitCompactionEnabled())
+	{
+		return;
+	}
+
+	EnqueueCompactionSizeReadbacks(RHICmdList);
+	RHICmdList.SubmitAndBlockUntilGPUIdle();
+	CompactReadyGeometries(RHICmdList, /*bReadbacksComplete*/ true);
+}
+#endif // WITH_DEV_AUTOMATION_TESTS || WITH_EDITOR
 
 void FRayTracingGeometryManager::UpdateReferenceBasedResidencyState()
 {
@@ -1924,6 +2234,8 @@ void FRayTracingGeometryManager::ForceBuildIfPending(FRHIComputeCommandList& InC
 		return;
 	}
 
+	// SetupBuildParams() updates FRegisteredGeometry, which MainCS guards. Same nesting order as everywhere else: MainCS, then RequestCS.
+	FScopeLock MainScopeLock(&MainCS);
 	FScopeLock ScopeLock(&RequestCS);
 
 	TArray<FRayTracingGeometryBuildParams, SceneRenderingAllocator> BuildParams;
@@ -1932,6 +2244,7 @@ void FRayTracingGeometryManager::ForceBuildIfPending(FRHIComputeCommandList& InC
 	BuildScratchSizes.Reserve(InGeometries.Num());
 	TArray<FRayTracingGeometry*, SceneRenderingAllocator> ReleaseBuffers;
 	ReleaseBuffers.Reserve(InGeometries.Num());
+	TArray<FCompactionCandidate, SceneRenderingAllocator> CompactionCandidates;
 
 	// A BLAS build reads the opacity micromap arrays its segments link to, so every pending micromap build has to be kicked off before it.
 	// Requests don't record which geometries reference which array, so flush all of them.
@@ -1943,7 +2256,7 @@ void FRayTracingGeometryManager::ForceBuildIfPending(FRHIComputeCommandList& InC
 		if (Geometry->HasPendingBuildRequest())
 		{
 			const uint32 RequestIndex = GetHandleIndex(Geometry->RayTracingBuildRequestIndex);
-			SetupBuildParams(GetBuildRequest(Geometry->RayTracingBuildRequestIndex), BuildParams, BuildScratchSizes, ReleaseBuffers);
+			SetupBuildParams(GetBuildRequest(Geometry->RayTracingBuildRequestIndex), BuildParams, BuildScratchSizes, ReleaseBuffers, CompactionCandidates);
 			RemoveBuildRequestAt(RequestIndex);
 		}
 	}
@@ -1956,7 +2269,7 @@ void FRayTracingGeometryManager::ForceBuildIfPending(FRHIComputeCommandList& InC
 
 	if (BuildParams.Num())
 	{
-		RayTracing::BuildAccelerationStructures(InCmdList, BuildParams, BuildScratchSizes);
+		BuildWithCompactionSizeOutputs(InCmdList, BuildParams, BuildScratchSizes, CompactionCandidates);
 	}
 
 	for (FRayTracingGeometry* Geometry : ReleaseBuffers)
@@ -1977,6 +2290,8 @@ void FRayTracingGeometryManager::ProcessBuildRequests(FRHIComputeCommandList& In
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRayTracingGeometryManager::ProcessBuildRequests);
 
+	// SetupBuildParams() updates FRegisteredGeometry, which MainCS guards. Same nesting order as everywhere else: MainCS, then RequestCS.
+	FScopeLock MainScopeLock(&MainCS);
 	FScopeLock ScopeLock(&RequestCS);
 
 	if (GeometryBuildRequests.IsEmpty() && OpacityMicromapBuildRequests.IsEmpty())
@@ -1994,6 +2309,7 @@ void FRayTracingGeometryManager::ProcessBuildRequests(FRHIComputeCommandList& In
 	BuildScratchSizes.Reserve(GeometryBuildRequests.Num());
 	TArray<FRayTracingGeometry*, SceneRenderingAllocator> ReleaseBuffers;
 	ReleaseBuffers.Reserve(GeometryBuildRequests.Num());
+	TArray<FCompactionCandidate, SceneRenderingAllocator> CompactionCandidates;
 
 	if (GRayTracingMaxBuiltPrimitivesPerFrame <= 0)
 	{
@@ -2001,7 +2317,7 @@ void FRayTracingGeometryManager::ProcessBuildRequests(FRHIComputeCommandList& In
 
 		for (const FBuildRequest& Request : GeometryBuildRequests)
 		{
-			SetupBuildParams(Request, BuildParams, BuildScratchSizes, ReleaseBuffers);
+			SetupBuildParams(Request, BuildParams, BuildScratchSizes, ReleaseBuffers, CompactionCandidates);
 			BumpBuildRequestVersion(GetHandleIndex(Request.RequestHandle));
 		}
 
@@ -2036,7 +2352,7 @@ void FRayTracingGeometryManager::ProcessBuildRequests(FRHIComputeCommandList& In
 			if (bAddBuildRequest || Request.BuildPriority >= 1.0f) // always build immediate requests
 			{
 				const uint32 RequestIndex = GetHandleIndex(Request.RequestHandle);
-				SetupBuildParams(Request, BuildParams, BuildScratchSizes, ReleaseBuffers);
+				SetupBuildParams(Request, BuildParams, BuildScratchSizes, ReleaseBuffers, CompactionCandidates);
 				RemoveBuildRequestAt(RequestIndex);
 
 				// Requested enough?
@@ -2064,7 +2380,7 @@ void FRayTracingGeometryManager::ProcessBuildRequests(FRHIComputeCommandList& In
 	// kick actual build request to RHI command list
 	if (BuildParams.Num())
 	{
-		RayTracing::BuildAccelerationStructures(InCmdList, BuildParams, BuildScratchSizes);
+		BuildWithCompactionSizeOutputs(InCmdList, BuildParams, BuildScratchSizes, CompactionCandidates);
 	}
 
 	for (FRayTracingGeometry* Geometry : ReleaseBuffers)
@@ -2118,7 +2434,8 @@ void FRayTracingGeometryManager::SetupBuildParams(
 	const FBuildRequest& InBuildRequest,
 	TArray<FRayTracingGeometryBuildParams, SceneRenderingAllocator>& OutBuildParams,
 	TArray<uint64, SceneRenderingAllocator>& OutBuildScratchSizes,
-	TArray<FRayTracingGeometry*, SceneRenderingAllocator>& OutReleaseBuffers)
+	TArray<FRayTracingGeometry*, SceneRenderingAllocator>& OutReleaseBuffers,
+	TArray<FCompactionCandidate, SceneRenderingAllocator>& OutCompactionCandidates)
 {
 	FRHIRayTracingGeometry* RayTracingGeometryRHI = InBuildRequest.Owner->GetRHI();
 	const FRayTracingGeometryInitializer& GeometryInitializer = InBuildRequest.Owner->GetInitializer();
@@ -2144,6 +2461,8 @@ void FRayTracingGeometryManager::SetupBuildParams(
 		return;
 	}
 
+	const int32 BuildParamIndex = OutBuildParams.Num();
+
 	{
 		FRayTracingGeometryBuildParams BuildParam;
 		BuildParam.Geometry = RayTracingGeometryRHI;
@@ -2153,6 +2472,23 @@ void FRayTracingGeometryManager::SetupBuildParams(
 
 	OutBuildScratchSizes.Add(RequiredScratchBufferSize);
 
+	const RayTracing::FGeometryHandle GeometryHandle = InBuildRequest.Owner->RayTracingGeometryHandle;
+	if (!GeometryHandle.IsNull())
+	{
+		FRegisteredGeometry& RegisteredGeometry = GetRegisteredGeometry(GeometryHandle);
+
+		// Compacted sizes recorded for earlier builds no longer match the acceleration structure
+		++RegisteredGeometry.CompactionGeneration;
+
+		ensureMsgf(InBuildRequest.BuildMode != EAccelerationStructureBuildMode::Build || !RegisteredGeometry.bCompacted,
+			TEXT("Ray tracing geometry (%s) was compacted and can't be fully built again without being recreated."), *GeometryInitializer.DebugName.ToString());
+
+		if (IsCompactionCandidate(InBuildRequest, RegisteredGeometry))
+		{
+			OutCompactionCandidates.Add({ .Handle = GeometryHandle, .Generation = RegisteredGeometry.CompactionGeneration, .BuildParamIndex = BuildParamIndex });
+		}
+	}
+
 	if (!InBuildRequest.Owner->GroupHandle.IsNull())
 	{
 		RequestUpdateCachedRenderState(InBuildRequest.Owner->GroupHandle);
@@ -2161,6 +2497,68 @@ void FRayTracingGeometryManager::SetupBuildParams(
 	if (InBuildRequest.bReleaseBuffersAfterBuild)
 	{
 		OutReleaseBuffers.Add(InBuildRequest.Owner);
+	}
+}
+
+bool FRayTracingGeometryManager::IsCompactionCandidate(const FBuildRequest& InBuildRequest, const FRegisteredGeometry& RegisteredGeometry) const
+{
+	const FRayTracingGeometry& Geometry = *InBuildRequest.Owner;
+
+	return IsExplicitCompactionEnabled()
+		&& InBuildRequest.BuildMode == EAccelerationStructureBuildMode::Build
+		&& !RegisteredGeometry.bCompacted
+		&& RHIIsRayTracingGeometryCompactable(Geometry.GetInitializer());
+}
+
+void FRayTracingGeometryManager::BuildWithCompactionSizeOutputs(
+	FRHIComputeCommandList& InCmdList,
+	TArrayView<FRayTracingGeometryBuildParams> BuildParams,
+	TConstArrayView<uint64> BuildScratchSizes,
+	TConstArrayView<FCompactionCandidate> CompactionCandidates)
+{
+	// The readback copy of the sizes is enqueued on the graphics pipe during Tick() for all GPUs, so the sizes must be written there too.
+	checkf(CompactionCandidates.IsEmpty() || (InCmdList.GetPipelines() == ERHIPipeline::Graphics && InCmdList.GetGPUMask() == FRHIGPUMask::All()),
+		TEXT("Ray tracing geometry compaction requires builds on the graphics pipe for all GPUs (%d compaction candidates)."), CompactionCandidates.Num());
+
+	FCompactionSizeBatch* Batch = nullptr;
+
+	if (!CompactionCandidates.IsEmpty())
+	{
+		Batch = &CompactionSizeBatches.Emplace_GetRef(FreeCompactionSizeBatches.IsEmpty() ? FCompactionSizeBatch() : FreeCompactionSizeBatches.Pop(EAllowShrinking::No));
+		Batch->Candidates.Append(CompactionCandidates);
+
+		const uint32 SizesBufferSize = CompactionCandidates.Num() * sizeof(uint64);
+		if (!Batch->SizesBuffer || Batch->SizesBuffer->GetSize() < SizesBufferSize)
+		{
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::Create(TEXT("RayTracingCompactedSizes"), FMath::RoundUpToPowerOfTwo(SizesBufferSize), sizeof(uint64), EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::SourceCopy)
+				.SetInitialState(ERHIAccess::UAVCompute);
+			Batch->SizesBuffer = InCmdList.CreateBuffer(CreateDesc);
+		}
+		else
+		{
+			// Left in CopySrc by the readback copy of its previous use
+			InCmdList.Transition(FRHITransitionInfo(Batch->SizesBuffer, ERHIAccess::CopySrc, ERHIAccess::UAVCompute));
+		}
+
+		if (!Batch->Readback)
+		{
+			Batch->Readback = MakeUnique<FRHIGPUBufferReadback>(FName("RayTracingCompactedSizesReadback"));
+		}
+
+		for (int32 Slot = 0; Slot < CompactionCandidates.Num(); ++Slot)
+		{
+			FRayTracingGeometryBuildParams& BuildParam = BuildParams[CompactionCandidates[Slot].BuildParamIndex];
+			BuildParam.CompactedSizeOutputBuffer = Batch->SizesBuffer;
+			BuildParam.CompactedSizeOutputOffset = Slot * sizeof(uint64);
+		}
+	}
+
+	RayTracing::BuildAccelerationStructures(InCmdList, BuildParams, BuildScratchSizes);
+
+	if (Batch)
+	{
+		InCmdList.Transition(FRHITransitionInfo(Batch->SizesBuffer, ERHIAccess::UAVCompute, ERHIAccess::CopySrc));
 	}
 }
 

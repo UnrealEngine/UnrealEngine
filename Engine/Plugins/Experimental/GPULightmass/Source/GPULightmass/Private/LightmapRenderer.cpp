@@ -1052,6 +1052,7 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 							GeometryInitializer.GeometryType = RTGT_Triangles;
 							GeometryInitializer.bFastBuild = false;
 							GeometryInitializer.bAllowUpdate = false;
+							GeometryInitializer.bAllowCompaction = false; // TODO: revisit this once compaction is properly handled between FRayTracingDynamicGeometryUpdateManager and FRayTracingGeometryManager
 
 							FRayTracingGeometrySegment Segment;
 							Segment.VertexBuffer = nullptr;

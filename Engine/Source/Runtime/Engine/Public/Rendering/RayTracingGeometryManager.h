@@ -9,6 +9,7 @@
 #include "IO/IoBuffer.h"
 #include "Serialization/BulkData.h"
 #include "Tasks/Task.h"
+#include "Templates/UniquePtr.h"
 
 #if RHI_RAYTRACING
 
@@ -16,6 +17,7 @@ class FPrimitiveSceneProxy;
 class UStaticMesh;
 class FRayTracingStreamableAsset;
 class FRingBufferAllocator;
+class FRHIGPUBufferReadback;
 
 class FRayTracingGeometryManager : public IRayTracingGeometryManager
 {
@@ -68,6 +70,16 @@ public:
 	ENGINE_API virtual void AddVisibleGeometry(RayTracing::FGeometryHandle GeometryHandle) override;
 	ENGINE_API void ResetVisibleGeometries(); // TODO: Temp - is it needed?
 
+	// Whether this manager compacts acceleration structures itself (r.RayTracing.Compaction.Explicit) instead of the RHI.
+	ENGINE_API static bool IsExplicitCompactionEnabled();
+
+#if WITH_DEV_AUTOMATION_TESTS || WITH_EDITOR
+	ENGINE_API bool IsGeometryCompacted(RayTracing::FGeometryHandle Handle, uint32* OutRegisteredSize = nullptr);
+
+	// Waits for all pending compacted size readbacks and runs compaction. Render thread only, outside of Tick().
+	ENGINE_API void FlushCompactionForTest(FRHICommandListImmediate& RHICmdList);
+#endif
+
 private:
 
 	struct FBuildRequest
@@ -105,11 +117,21 @@ private:
 
 	FOpacityMicromapBuildRequest& GetOpacityMicromapBuildRequest(RayTracing::FOpacityMicromapBuildRequestHandle Handle);
 
+	struct FCompactionCandidate;
+
 	void SetupBuildParams(
 		const FBuildRequest& InBuildRequest,
 		TArray<FRayTracingGeometryBuildParams, SceneRenderingAllocator>& OutBuildParams,
 		TArray<uint64, SceneRenderingAllocator>& OutBuildScratchSizes,
-		TArray<FRayTracingGeometry*, SceneRenderingAllocator>& OutReleaseBuffers);
+		TArray<FRayTracingGeometry*, SceneRenderingAllocator>& OutReleaseBuffers,
+		TArray<FCompactionCandidate, SceneRenderingAllocator>& OutCompactionCandidates);
+
+	// Builds the geometries and, for compaction candidates, records the compacted sizes into a new FCompactionSizeBatch.
+	void BuildWithCompactionSizeOutputs(
+		FRHIComputeCommandList& InCmdList,
+		TArrayView<FRayTracingGeometryBuildParams> BuildParams,
+		TConstArrayView<uint64> BuildScratchSizes,
+		TConstArrayView<FCompactionCandidate> CompactionCandidates);
 	void SetupOpacityMicromapBuildParams(const FOpacityMicromapBuildRequest& InBuildRequest, FOpacityMicromapBuildBatch& InOpacityMicromapBatch);
 
 	// Schedules every pending opacity micromap build. They aren't throttled, since BLAS builds may read any of them.
@@ -167,8 +189,48 @@ private:
 
 		int16 StreamingRequestIndex = INDEX_NONE;
 
+		// Bumped whenever the acceleration structure is replaced (RefreshRegisteredGeometry) or rebuilt (SetupBuildParams),
+		// so that compacted sizes read back for an earlier acceleration structure are discarded.
+		uint32 CompactionGeneration = 0;
+
 		bool bEvicted : 1 = false;
 		bool bAlwaysResident : 1 = false;
+
+		// The RHI geometry holds a compacted copy, which can't be built or compacted again.
+		// The render thread initializer never gets the ResultSizeOverride, so this is the only record of it.
+		bool bCompacted : 1 = false;
+	};
+
+	struct FCompactionCandidate
+	{
+		RayTracing::FGeometryHandle Handle;
+		uint32 Generation = 0;
+		int32 BuildParamIndex = INDEX_NONE;
+	};
+
+	// Compacted sizes written by the builds of one build call, one uint64 slot per candidate.
+	// Collected batches are kept in FreeCompactionSizeBatches and reused, since the GPU is done with their buffer and readback.
+	struct FCompactionSizeBatch
+	{
+		TArray<FCompactionCandidate> Candidates;
+		FBufferRHIRef SizesBuffer;
+		TUniquePtr<FRHIGPUBufferReadback> Readback;
+		uint32 NumTicksSinceCopy = 0;
+		bool bCopyEnqueued = false;
+
+		void ResetForReuse()
+		{
+			Candidates.Reset();
+			NumTicksSinceCopy = 0;
+			bCopyEnqueued = false;
+		}
+	};
+
+	struct FCompactionReady
+	{
+		RayTracing::FGeometryHandle Handle;
+		uint32 Generation = 0;
+		uint64 CompactedSize = 0;
 	};
 
 	struct FStreamingRequest
@@ -257,6 +319,15 @@ private:
 
 	static bool IsAlwaysResidentGeometry(const FRayTracingGeometry* InGeometry, const FRayTracingGeometryGroup& Group);
 
+	bool IsCompactionCandidate(const FBuildRequest& InBuildRequest, const FRegisteredGeometry& RegisteredGeometry) const;
+
+	// Reads back compacted sizes and compacts geometries within the per-frame budget. Called at the end of Tick() with MainCS held.
+	void ProcessCompaction(FRHICommandList& RHICmdList);
+	void EnqueueCompactionSizeReadbacks(FRHICommandList& RHICmdList);
+
+	// bReadbacksComplete: the caller waited for the GPU, so readbacks are collected without waiting for further ticks (automation tests).
+	void CompactReadyGeometries(FRHICommandList& RHICmdList, bool bReadbacksComplete);
+
 	TSparseArray<FRayTracingGeometryGroup> RegisteredGroups;
 	TArray<uint16> RegisteredGroupsVersions;
 
@@ -302,6 +373,11 @@ private:
 
 	TSet<RayTracing::FGeometryHandle> ModifiedGeometries;
 	TSet<RayTracing::FGeometryGroupHandle> ModifiedGroups;
+
+	// Explicit compaction state, guarded by MainCS
+	TArray<FCompactionSizeBatch> CompactionSizeBatches;
+	TArray<FCompactionSizeBatch> FreeCompactionSizeBatches;
+	TArray<FCompactionReady> ReadyCompactions;
 
 	TPimplPtr<struct FReferenceBasedResidencyState> ReferenceBasedResidencyState;
 

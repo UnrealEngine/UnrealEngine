@@ -7,6 +7,7 @@
 #include "Misc/AutomationTest.h"
 #include "Math/DoubleFloat.h"
 #include "RenderUtils.h"
+#include "Rendering/RayTracingGeometryManager.h"
 
 #if WITH_DEV_AUTOMATION_TESTS || WITH_EDITOR
 
@@ -20,6 +21,9 @@ enum class ERayTracingTestbedRequirements : uint8
 	Compaction = 1 << 0,
 
 	OpacityMicromaps = 1 << 1,
+
+	// Compaction by FRayTracingGeometryManager, which is read-only and set at startup (r.RayTracing.Compaction.Explicit)
+	ExplicitCompaction = 1 << 2,
 };
 ENUM_CLASS_FLAGS(ERayTracingTestbedRequirements)
 
@@ -50,6 +54,13 @@ public:
 			return SkipTest(TEXT("Opacity micromaps are not enabled. They require a DXR 1.2 device and r.RayTracing.OpacityMicromaps.ProjectEnabled=1."), OutReason, OutWarn);
 		}
 
+#if RHI_RAYTRACING
+		if (EnumHasAnyFlags(Requirements, ERayTracingTestbedRequirements::ExplicitCompaction) && (!FRayTracingGeometryManager::IsExplicitCompactionEnabled() || !IsRayTracingEnabled()))
+		{
+			return SkipTest(TEXT("Requires ray tracing to be enabled and r.RayTracing.Compaction.Explicit=1 (read-only, set at startup)."), OutReason, OutWarn);
+		}
+#endif // RHI_RAYTRACING
+
 		return true;
 	}
 
@@ -73,12 +84,15 @@ private:
 using FRayTracingTestbedBase = TRayTracingTestbedBase<ERayTracingTestbedRequirements::None>;
 using FRayTracingCompactionTestbedBase = TRayTracingTestbedBase<ERayTracingTestbedRequirements::Compaction>;
 using FRayTracingOpacityMicromapTestbedBase = TRayTracingTestbedBase<ERayTracingTestbedRequirements::OpacityMicromaps>;
+using FRayTracingManagerCompactionTestbedBase = TRayTracingTestbedBase<ERayTracingTestbedRequirements::Compaction | ERayTracingTestbedRequirements::ExplicitCompaction>;
 
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingTestbed, FRayTracingTestbedBase, "System.Renderer.RayTracing.BasicRayTracing", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingCopyAccelerationStructureCloneTest, FRayTracingTestbedBase, "System.Renderer.RayTracing.CopyAccelerationStructure.Clone", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingCopyAccelerationStructureCloneAndUpdateTest, FRayTracingTestbedBase, "System.Renderer.RayTracing.CopyAccelerationStructure.CloneAndUpdate", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingOpacityMicromapTest, FRayTracingOpacityMicromapTestbedBase, "System.Renderer.RayTracing.OpacityMicromaps", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingCopyAccelerationStructureCompactTest, FRayTracingCompactionTestbedBase, "System.Renderer.RayTracing.CopyAccelerationStructure.Compact", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingCopyAccelerationStructureCompactPersistentSBTTest, FRayTracingCompactionTestbedBase, "System.Renderer.RayTracing.CopyAccelerationStructure.CompactPersistentSBT", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingCompactionManagerFlowTest, FRayTracingManagerCompactionTestbedBase, "System.Renderer.RayTracing.Compaction.ManagerFlow", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 
 #if RHI_RAYTRACING
 
@@ -96,12 +110,15 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingCopyAccelerationStructureComp
 #include "RHIUtilities.h"
 #include "RHIResourceReplace.h"
 #include "RHIGPUReadback.h"
+#include "RHIRayTracing.h"
 #include "DynamicRHI.h"
 #include "RayTracingGeometry.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "OpacityMicromapCurve.h"
 #include "ShaderCompilerCore.h"
 #include "ShaderParameterStruct.h"
+#include "ShaderPlatformConfig.h"
+#include "Misc/ScopeExit.h"
 
 BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingTestbedBuildTLASPassParams, )
 	RDG_BUFFER_ACCESS(InstanceBuffer, ERHIAccess::SRVCompute)
@@ -179,6 +196,36 @@ class FRayTracingTestbedInlineIntersectionCS : public FGlobalShader
 	}
 };
 IMPLEMENT_GLOBAL_SHADER(FRayTracingTestbedInlineIntersectionCS, "/Engine/Private/RayTracing/RayTracingTestbedInline.usf", "TestInlineIntersectionMainCS", SF_Compute);
+
+// FBasicIntersectionMainCHS that also checks the hit triangle against the vertex and index buffers its hit group record references
+class FRayTracingTestbedVertexFetchCHS : public FBuiltInRayTracingShader
+{
+	DECLARE_GLOBAL_SHADER(FRayTracingTestbedVertexFetchCHS);
+public:
+
+	FRayTracingTestbedVertexFetchCHS() = default;
+	FRayTracingTestbedVertexFetchCHS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FBuiltInRayTracingShader(Initializer)
+	{}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FBuiltInRayTracingShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
+		OutEnvironment.SetDefine(TEXT("VERTEX_FETCH_MISMATCH_PRIMITIVE_INDEX"), MismatchPrimitiveIndex);
+		OutEnvironment.SetDefine(TEXT("VERTEX_FETCH_TOLERANCE"), 1.0e-3f);
+	}
+
+	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
+	{
+		return ERayTracingPayloadType::Default;
+	}
+
+	// Written as the primitive index of a hit whose triangle, loaded through the hit group record, doesn't contain the hit point.
+	// Fits a signed int so that the HLSL define stays a plain literal.
+	static constexpr uint32 MismatchPrimitiveIndex = 0x7FFFFFFE;
+};
+IMPLEMENT_GLOBAL_SHADER(FRayTracingTestbedVertexFetchCHS, "/Engine/Private/RayTracing/RayTracingTestbedHitGroup.usf", "TestVertexFetchMainCHS", SF_RayHitGroup);
 
 namespace UE::RayTracingTestbed
 {
@@ -632,15 +679,57 @@ namespace UE::RayTracingTestbed
 		FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Parameters, GroupCount);
 	}
 
-	static bool TraceAndValidatePath(FRHICommandListImmediate& RHICmdList, const FResources& Resources, const FTestScene& Scene, FRHIRayTracingGeometry* Geometry, EGeometryShape Shape, ETracePath TracePath, TArray<FString>& OutErrors)
+	// Similar to GetBasicRayTracingPipeline(...) but with a persistent shader binding table, whose hit group record is bound to a geometry.
+	// The hit shader reads the vertex and index buffers through the record, so tracing also checks that the record references the geometry's.
+	static FBasicRayTracingPipeline CreatePersistentSBTPipeline(FRHICommandListImmediate& RHICmdList, EShaderPlatform ShaderPlatform, FRHIRayTracingGeometry* Geometry)
 	{
+		FBasicRayTracingPipelineOptions Options;
+		Options.ClosestHitShader = GetGlobalShaderMap(ShaderPlatform)->GetShader<FRayTracingTestbedVertexFetchCHS>().GetRayTracingShader();
+		Options.SBTLifetime = ERayTracingShaderBindingTableLifetime::Persistent;
+		Options.HitGroupIndexingMode = ERayTracingHitGroupIndexingMode::Allow;
+
+		const FBasicRayTracingPipeline Pipeline = GetBasicRayTracingPipeline(RHICmdList, ShaderPlatform, Options);
+
+		// The single instance of the test scene uses record 0: shader slot 0 of segment 0
+		FRayTracingLocalShaderBindings HitGroupBinding;
+		HitGroupBinding.BindingType = ERayTracingLocalShaderBindingType::Persistent;
+		HitGroupBinding.Geometry = Geometry;
+		HitGroupBinding.SegmentIndex = 0;
+		HitGroupBinding.RecordIndex = 0;
+		HitGroupBinding.ShaderIndexInPipeline = 0;
+		RHICmdList.SetBindingsOnShaderBindingTable(Pipeline.SBT, Pipeline.PipelineState, 1, &HitGroupBinding, ERayTracingBindingType::HitGroup);
+
+		RHICmdList.SetRayTracingMissShader(Pipeline.SBT, 0, Pipeline.PipelineState, 0, 0, nullptr, 0);
+		RHICmdList.CommitShaderBindingTable(Pipeline.SBT);
+
+		return Pipeline;
+	}
+
+	// Pipeline: traces through it, with the shader binding table the caller set up and committed, instead of the basic dispatches' own pipeline. TracePath must be RayGen.
+	static bool TraceAndValidatePath(
+		FRHICommandListImmediate& RHICmdList,
+		const FResources& Resources,
+		const FTestScene& Scene,
+		FRHIRayTracingGeometry* Geometry,
+		EGeometryShape Shape,
+		ETracePath TracePath,
+		TArray<FString>& OutErrors,
+		const FBasicRayTracingPipeline* Pipeline = nullptr)
+	{
+		check(!Pipeline || TracePath == ETracePath::RayGen);
+
 		FUnorderedAccessViewRHIRef OcclusionResultBufferView;
 		FBufferRHIRef OcclusionResultBuffer = CreateResultBuffer<uint32>(RHICmdList, TEXT("OcclusionResultBuffer"), NumRays, OcclusionResultBufferView);
 
 		FUnorderedAccessViewRHIRef IntersectionResultBufferView;
 		FBufferRHIRef IntersectionResultBuffer = CreateResultBuffer<FBasicRayTracingIntersectionResult>(RHICmdList, TEXT("IntersectionResultBuffer"), NumRays, IntersectionResultBufferView);
 
-		if (TracePath == ETracePath::RayGen)
+		if (Pipeline)
+		{
+			DispatchBasicOcclusionRays(RHICmdList, *Pipeline, Scene.SceneView, Resources.RayBufferView, OcclusionResultBufferView, NumRays);
+			DispatchBasicIntersectionRays(RHICmdList, *Pipeline, Scene.SceneView, Resources.RayBufferView, IntersectionResultBufferView, NumRays);
+		}
+		else if (TracePath == ETracePath::RayGen)
 		{
 			DispatchBasicOcclusionRays(RHICmdList, Scene.SceneView, Geometry, Resources.RayBufferView, OcclusionResultBufferView, NumRays);
 			DispatchBasicIntersectionRays(RHICmdList, Scene.SceneView, Geometry, Resources.RayBufferView, IntersectionResultBufferView, NumRays);
@@ -690,6 +779,10 @@ namespace UE::RayTracingTestbed
 				if (bHit && bExpectedHits[RayIndex])
 				{
 					ExpectTrue(MappedResults[RayIndex].InstanceIndex == 0, *FString::Printf(TEXT("intersection ray %u is expected to hit instance 0"), RayIndex));
+
+					// Only FRayTracingTestbedVertexFetchCHS writes it, the test geometries have far fewer primitives
+					ExpectTrue(MappedResults[RayIndex].PrimitiveIndex != FRayTracingTestbedVertexFetchCHS::MismatchPrimitiveIndex,
+						*FString::Printf(TEXT("intersection ray %u hit a triangle that the hit group record doesn't load from the vertex and index buffers of the geometry"), RayIndex));
 				}
 			}
 
@@ -710,9 +803,21 @@ namespace UE::RayTracingTestbed
 	// Builds a TLAS with a single instance of Geometry, traces the test rays through every available path and validates the results.
 	// Shape selects the expected hits, it doesn't need to be the shape Geometry was created with (eg: after an update with different vertices).
 	// Primitive index and barycentrics are only meaningful for the single triangle shape.
-	static bool TraceAndValidate(FRHICommandListImmediate& RHICmdList, const FResources& Resources, FRHIRayTracingGeometry* Geometry, EGeometryShape Shape, TArray<FString>& OutErrors)
+	// Pipeline: only traces through it, with the shader binding table the caller set up and committed.
+	static bool TraceAndValidate(
+		FRHICommandListImmediate& RHICmdList,
+		const FResources& Resources,
+		FRHIRayTracingGeometry* Geometry,
+		EGeometryShape Shape,
+		TArray<FString>& OutErrors,
+		const FBasicRayTracingPipeline* Pipeline = nullptr)
 	{
 		const FTestScene Scene = CreateAndBuildScene(RHICmdList, Geometry, ERayTracingInstanceFlags::None);
+
+		if (Pipeline)
+		{
+			return TraceAndValidatePath(RHICmdList, Resources, Scene, Geometry, Shape, ETracePath::RayGen, OutErrors, Pipeline);
+		}
 
 		bool bPassed = true;
 		for (ETracePath TracePath : GetTracePaths())
@@ -742,6 +847,38 @@ namespace UE::RayTracingTestbed
 		RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 
 		return Address;
+	}
+
+	// Creates raw views of a zeroed buffer, which take over the lowest free bindless descriptors, including ones released just before.
+	// Covers the descriptors released by a single geometry as long as fewer than NumDecoyViews free descriptors come before them.
+	static TArray<FShaderResourceViewRHIRef> CreateDecoyViews(FRHICommandListImmediate& RHICmdList)
+	{
+		static constexpr uint32 NumDecoyViews = 4096;
+		static constexpr uint32 DecoyBufferSize = 64 * 1024;
+
+		TArray<uint8> ZeroData;
+		ZeroData.SetNumZeroed(DecoyBufferSize);
+
+		const FBufferRHIRef DecoyBuffer = UE::RHIResourceUtils::CreateBufferFromArray(
+			RHICmdList,
+			TEXT("RayTracingTestbedDecoy"),
+			BUF_Static | BUF_ShaderResource | BUF_ByteAddressBuffer,
+			ERHIAccess::SRVMask,
+			MakeConstArrayView(ZeroData)
+		);
+
+		TArray<FShaderResourceViewRHIRef> DecoyViews;
+		DecoyViews.Reserve(NumDecoyViews);
+
+		for (uint32 Index = 0; Index < NumDecoyViews; ++Index)
+		{
+			DecoyViews.Add(RHICmdList.CreateShaderResourceView(DecoyBuffer, FRHIViewDesc::CreateBufferSRV().SetType(FRHIViewDesc::EBufferType::Raw)));
+		}
+
+		// Views may be created on the RHI thread
+		RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+
+		return DecoyViews;
 	}
 
 	// Compacts Geometry into a new geometry of CompactedSize bytes, moves the compacted memory into Geometry and releases the previous memory.
@@ -807,6 +944,66 @@ namespace UE::RayTracingTestbed
 		return TraceAndValidate(RHICmdList, Resources, Clone, EGeometryShape::Triangle, OutErrors);
 	}
 
+	// Creates and builds Shape with a compacted size output and validates the size written by each GPU.
+	// Returns the largest size of all GPUs, which the compaction destination must hold, or 0 after adding an error.
+	static uint64 CreateAndBuildGeometryWithCompactedSize(
+		FRHICommandListImmediate& RHICmdList,
+		const FResources& Resources,
+		EGeometryShape Shape,
+		FRayTracingGeometryRHIRef& OutGeometry,
+		TArray<FString>& OutErrors,
+		TArray<FString>& OutInfo)
+	{
+		// Filled with a sentinel so that a missing write can be told apart from a written zero
+		const uint64 SizeSentinel = 0xDEADBEEFDEADBEEFull;
+		FBufferRHIRef SizeBuffer = UE::RHIResourceUtils::CreateBufferFromArray(
+			RHICmdList,
+			TEXT("RayTracingTestbedCompactedSize"),
+			EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::SourceCopy,
+			ERHIAccess::UAVCompute,
+			MakeConstArrayView(&SizeSentinel, 1)
+		);
+
+		OutGeometry = CreateAndBuildGeometry(RHICmdList, Resources, Shape, SizeBuffer);
+
+		RHICmdList.Transition(FRHITransitionInfo(SizeBuffer, ERHIAccess::UAVCompute, ERHIAccess::CopySrc));
+
+		// With multiple GPUs, each GPU writes its own compacted size to its copy of the buffer
+		FRHIGPUBufferReadback SizeReadback(TEXT("RayTracingTestbedCompactedSize"));
+		SizeReadback.EnqueueCopy(RHICmdList, SizeBuffer, sizeof(uint64));
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+
+		const FString GeometryName = OutGeometry->GetInitializer().DebugName.ToString();
+		const uint64 UncompactedSize = OutGeometry->GetSizeInfo().ResultSize;
+
+		uint64 CompactedSize = 0;
+		for (uint32 GPUIndex : SizeReadback.GetLastCopyGPUMask())
+		{
+			const uint64* MappedSize = (const uint64*)SizeReadback.Lock(sizeof(uint64), GPUIndex);
+			check(MappedSize);
+			const uint64 GPUCompactedSize = *MappedSize;
+			SizeReadback.Unlock();
+
+			if (GPUCompactedSize == SizeSentinel)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s: compacted size was not written by the build on GPU %u."), *GeometryName, GPUIndex));
+				return 0;
+			}
+
+			if (GPUCompactedSize == 0 || GPUCompactedSize > UncompactedSize)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s: compacted size (%llu) on GPU %u is expected to be in (0, %llu]."), *GeometryName, GPUCompactedSize, GPUIndex, UncompactedSize));
+				return 0;
+			}
+
+			OutInfo.Add(FString::Printf(TEXT("%s: compacted size on GPU %u: %llu / %llu bytes (%.1f%%)."), *GeometryName, GPUIndex, GPUCompactedSize, UncompactedSize, 100.0 * double(GPUCompactedSize) / double(UncompactedSize)));
+
+			CompactedSize = FMath::Max(CompactedSize, GPUCompactedSize);
+		}
+
+		return CompactedSize;
+	}
+
 	static bool RunCopyAccelerationStructureCompact_RenderThread(EGeometryShape Shape, TArray<FString>& OutErrors, TArray<FString>& OutInfo)
 	{
 		check(IsInRenderingThread());
@@ -823,53 +1020,14 @@ namespace UE::RayTracingTestbed
 			return true;
 		}
 
-		// Filled with a sentinel so that a missing write can be told apart from a written zero
-		const uint64 SizeSentinel = 0xDEADBEEFDEADBEEFull;
-		FBufferRHIRef SizeBuffer = UE::RHIResourceUtils::CreateBufferFromArray(
-			RHICmdList,
-			TEXT("RayTracingTestbedCompactedSize"),
-			EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::SourceCopy,
-			ERHIAccess::UAVCompute,
-			MakeConstArrayView(&SizeSentinel, 1)
-		);
-
-		FRayTracingGeometryRHIRef Geometry = CreateAndBuildGeometry(RHICmdList, Resources, Shape, SizeBuffer);
-
-		RHICmdList.Transition(FRHITransitionInfo(SizeBuffer, ERHIAccess::UAVCompute, ERHIAccess::CopySrc));
-
-		// With multiple GPUs, each GPU writes its own compacted size to its copy of the buffer
-		FRHIGPUBufferReadback SizeReadback(TEXT("RayTracingTestbedCompactedSize"));
-		SizeReadback.EnqueueCopy(RHICmdList, SizeBuffer, sizeof(uint64));
-		RHICmdList.SubmitAndBlockUntilGPUIdle();
+		FRayTracingGeometryRHIRef Geometry;
+		const uint64 CompactedSize = CreateAndBuildGeometryWithCompactedSize(RHICmdList, Resources, Shape, Geometry, OutErrors, OutInfo);
+		if (CompactedSize == 0)
+		{
+			return false;
+		}
 
 		const FString GeometryName = Geometry->GetInitializer().DebugName.ToString();
-		const uint64 UncompactedSize = Geometry->GetSizeInfo().ResultSize;
-
-		// Sizes can differ between GPUs, so the compaction destination must hold the largest one
-		uint64 CompactedSize = 0;
-		for (uint32 GPUIndex : SizeReadback.GetLastCopyGPUMask())
-		{
-			const uint64* MappedSize = (const uint64*)SizeReadback.Lock(sizeof(uint64), GPUIndex);
-			check(MappedSize);
-			const uint64 GPUCompactedSize = *MappedSize;
-			SizeReadback.Unlock();
-
-			if (GPUCompactedSize == SizeSentinel)
-			{
-				OutErrors.Add(FString::Printf(TEXT("%s: compacted size was not written by the build on GPU %u."), *GeometryName, GPUIndex));
-				return false;
-			}
-
-			if (GPUCompactedSize == 0 || GPUCompactedSize > UncompactedSize)
-			{
-				OutErrors.Add(FString::Printf(TEXT("%s: compacted size (%llu) on GPU %u is expected to be in (0, %llu]."), *GeometryName, GPUCompactedSize, GPUIndex, UncompactedSize));
-				return false;
-			}
-
-			OutInfo.Add(FString::Printf(TEXT("%s: compacted size on GPU %u: %llu / %llu bytes (%.1f%%)."), *GeometryName, GPUIndex, GPUCompactedSize, UncompactedSize, 100.0 * double(GPUCompactedSize) / double(UncompactedSize)));
-
-			CompactedSize = FMath::Max(CompactedSize, GPUCompactedSize);
-		}
 
 		const uint64 AddressBefore = ReadGeometryAddress(RHICmdList, Geometry);
 
@@ -1443,6 +1601,194 @@ namespace UE::RayTracingTestbed
 		return bPassed;
 	}
 
+	// A persistent hit group record bound to a geometry goes stale when the geometry takes over the compacted acceleration structure, since TakeOwnership()
+	// releases the hit group parameters the record copied. Committing the table without any new binding has to rebind the record: the renderer relies on it
+	// on frames where compaction changes no binding (SetRayTracingBindings pass).
+	static bool RunCopyAccelerationStructureCompactPersistentSBT_RenderThread(TArray<FString>& OutErrors, TArray<FString>& OutInfo)
+	{
+		check(IsInRenderingThread());
+
+		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
+		if (!CanUseRayTracingShaders(GMaxRHIShaderPlatform) || !GRHIGlobals.RayTracing.SupportsPersistentSBTs)
+		{
+			OutInfo.Add(TEXT("Skipped, the RHI doesn't support ray tracing shaders and persistent shader binding tables."));
+			return true;
+		}
+
+		const FResources Resources = CreateResources(RHICmdList);
+
+		if (!RHIIsRayTracingGeometryCompactable(CreateGeometryInitializer(Resources, EGeometryShape::Grid)))
+		{
+			OutInfo.Add(TEXT("Skipped, the RHI doesn't build the grid geometry with compaction support."));
+			return true;
+		}
+
+		FRayTracingGeometryRHIRef Geometry;
+		const uint64 CompactedSize = CreateAndBuildGeometryWithCompactedSize(RHICmdList, Resources, EGeometryShape::Grid, Geometry, OutErrors, OutInfo);
+		if (CompactedSize == 0)
+		{
+			return false;
+		}
+
+		const FString GeometryName = Geometry->GetInitializer().DebugName.ToString();
+
+		const FBasicRayTracingPipeline Pipeline = CreatePersistentSBTPipeline(RHICmdList, GMaxRHIShaderPlatform, Geometry);
+
+		if (!TraceAndValidate(RHICmdList, Resources, Geometry, EGeometryShape::Grid, OutErrors, &Pipeline))
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s: tracing through the persistent shader binding table failed before compaction."), *GeometryName));
+			return false;
+		}
+
+		CompactAndReplaceGeometry(RHICmdList, Geometry, CompactedSize);
+
+		// Without bindless, the stale record holds the addresses of the same vertex and index buffers, so it can't be told apart from a rebound one.
+		// With bindless, it holds the descriptors that TakeOwnership() released, which keep their contents until they are reused. Descriptors are
+		// allocated first-fit, so views of a zeroed buffer take them over and a record that wasn't rebound loads the wrong triangles.
+		if (!IsBindlessEnabledForRayTracing(FShaderPlatformConfig::GetBindlessConfiguration(GMaxRHIShaderPlatform)))
+		{
+			OutInfo.Add(TEXT("Bindless ray tracing resources are disabled: tracing can't tell a stale hit group record from a rebound one."));
+		}
+
+		const TArray<FShaderResourceViewRHIRef> DecoyViews = CreateDecoyViews(RHICmdList);
+
+		RHICmdList.CommitShaderBindingTable(Pipeline.SBT);
+
+		return TraceAndValidate(RHICmdList, Resources, Geometry, EGeometryShape::Grid, OutErrors, &Pipeline);
+	}
+
+	// End to end compaction by FRayTracingGeometryManager. Runs in a single render command, so no Tick(), scene render or residency update can interleave.
+	static bool RunCompactionManagerFlow_RenderThread(TArray<FString>& OutErrors, TArray<FString>& OutInfo)
+	{
+		check(IsInRenderingThread());
+
+		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+		FRayTracingGeometryManager& Manager = *static_cast<FRayTracingGeometryManager*>(GRayTracingGeometryManager);
+
+		const FResources Resources = CreateResources(RHICmdList);
+
+		FRayTracingGeometryInitializer InitializerA = CreateGeometryInitializer(Resources, EGeometryShape::Grid);
+		if (!RHIIsRayTracingGeometryCompactable(InitializerA))
+		{
+			OutInfo.Add(TEXT("Skipped, the RHI doesn't build the grid geometry with compaction support."));
+			return true;
+		}
+
+		InitializerA.DebugName = FName("DebugManagerFlowA");
+		FRayTracingGeometryInitializer InitializerB = InitializerA;
+		InitializerB.DebugName = FName("DebugManagerFlowB");
+		FRayTracingGeometryInitializer InitializerC = InitializerA;
+		InitializerC.DebugName = FName("DebugManagerFlowC");
+
+		FRayTracingGeometry GeometryA;
+		FRayTracingGeometry GeometryB;
+		GeometryA.SetInitializer(MoveTemp(InitializerA));
+		GeometryB.SetInitializer(MoveTemp(InitializerB));
+
+		// Registers both geometries and requests their builds
+		GeometryA.InitResource(RHICmdList);
+		GeometryB.InitResource(RHICmdList);
+
+		ON_SCOPE_EXIT
+		{
+			GeometryA.ReleaseResource();
+			GeometryB.ReleaseResource();
+		};
+
+		auto ExpectCompacted = [&OutErrors, &Manager](const FRayTracingGeometry& Geometry, bool bExpectCompacted) -> bool
+		{
+			uint32 RegisteredSize = 0;
+			const bool bCompacted = Manager.IsGeometryCompacted(Geometry.GetGeometryHandle(), &RegisteredSize);
+
+			if (bCompacted != bExpectCompacted)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s: is expected to be %s."), *Geometry.GetInitializer().DebugName.ToString(), bExpectCompacted ? TEXT("compacted") : TEXT("not compacted")));
+				return false;
+			}
+
+			if (bCompacted && (RegisteredSize == 0 || RegisteredSize >= Geometry.GetSizeInfo().ResultSize))
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s: registered size (%u) is expected to be the compacted size, in (0, %llu)."), *Geometry.GetInitializer().DebugName.ToString(), RegisteredSize, Geometry.GetSizeInfo().ResultSize));
+				return false;
+			}
+
+			return true;
+		};
+
+		{
+			const FRayTracingGeometry* Geometries[] = { &GeometryA, &GeometryB };
+			Manager.ForceBuildIfPending(RHICmdList, Geometries);
+		}
+
+		const uint64 AddressBeforeA = ReadGeometryAddress(RHICmdList, GeometryA.GetRHI());
+
+		// B gets a new acceleration structure before its size is read back, so the size recorded for the previous one has to be dropped.
+		// Skip: no build request, otherwise a build would record a new size.
+		GeometryB.ReleaseRHI();
+		GeometryB.CreateRayTracingGeometry(RHICmdList, ERTAccelerationStructureBuildPriority::Skip);
+
+		Manager.FlushCompactionForTest(RHICmdList);
+
+		bool bPassed = ExpectCompacted(GeometryA, true) && ExpectCompacted(GeometryB, false);
+
+		if (ReadGeometryAddress(RHICmdList, GeometryA.GetRHI()) == AddressBeforeA)
+		{
+			OutErrors.Add(TEXT("DebugManagerFlowA: address is expected to change after compaction."));
+			bPassed = false;
+		}
+
+		bPassed &= TraceAndValidate(RHICmdList, Resources, GeometryA.GetRHI(), EGeometryShape::Grid, OutErrors);
+
+		{
+			GeometryB.RequestBuildIfNeeded(RHICmdList, ERTAccelerationStructureBuildPriority::Normal);
+
+			const FRayTracingGeometry* Geometries[] = { &GeometryB };
+			Manager.ForceBuildIfPending(RHICmdList, Geometries);
+		}
+
+		Manager.FlushCompactionForTest(RHICmdList);
+
+		bPassed &= ExpectCompacted(GeometryB, true);
+		bPassed &= TraceAndValidate(RHICmdList, Resources, GeometryB.GetRHI(), EGeometryShape::Grid, OutErrors);
+
+		if (UE::RHI::RayTracing::AreGeometryBuffersRequiredAfterBuild())
+		{
+			OutInfo.Add(TEXT("Streamed-out buffers step skipped: this RHI reads the vertex and index buffers after the build, so the manager never streams them out."));
+			return bPassed;
+		}
+
+		// C's vertex and index buffers are streamed out after its build, like the manager does on this RHI.
+		FRayTracingGeometry GeometryC;
+		GeometryC.SetInitializer(MoveTemp(InitializerC));
+		GeometryC.InitResource(RHICmdList);
+
+		ON_SCOPE_EXIT
+		{
+			GeometryC.ReleaseResource();
+		};
+
+		{
+			const FRayTracingGeometry* Geometries[] = { &GeometryC };
+			Manager.ForceBuildIfPending(RHICmdList, Geometries);
+		}
+
+		{
+			FRHIResourceReplaceBatcher Batcher(RHICmdList, 2);
+			Batcher.EnqueueReplace(Resources.GridVertexBuffer, nullptr);
+			Batcher.EnqueueReplace(Resources.GridIndexBuffer, nullptr);
+		}
+
+		Manager.FlushCompactionForTest(RHICmdList);
+
+		bPassed &= ExpectCompacted(GeometryC, true);
+
+		// Only traces inline, which doesn't read the streamed-out buffers: an RHI that supports ray tracing shaders never gets here (see AreGeometryBuffersRequiredAfterBuild)
+		bPassed &= TraceAndValidate(RHICmdList, Resources, GeometryC.GetRHI(), EGeometryShape::Grid, OutErrors);
+
+		return bPassed;
+	}
+
 	// Runs TestFunction on the render thread and reports its errors and info messages on the calling thread.
 	static bool RunOnRenderThread(FAutomationTestBase& Test, TFunction<bool(TArray<FString>& OutErrors, TArray<FString>& OutInfo)> TestFunction)
 	{
@@ -1577,6 +1923,22 @@ bool FRayTracingCopyAccelerationStructureCompactTest::RunTest(const FString& Par
 		});
 }
 
+bool FRayTracingCopyAccelerationStructureCompactPersistentSBTTest::RunTest(const FString& Parameters)
+{
+	return UE::RayTracingTestbed::RunOnRenderThread(*this, [](TArray<FString>& OutErrors, TArray<FString>& OutInfo)
+		{
+			return UE::RayTracingTestbed::RunCopyAccelerationStructureCompactPersistentSBT_RenderThread(OutErrors, OutInfo);
+		});
+}
+
+bool FRayTracingCompactionManagerFlowTest::RunTest(const FString& Parameters)
+{
+	return UE::RayTracingTestbed::RunOnRenderThread(*this, [](TArray<FString>& OutErrors, TArray<FString>& OutInfo)
+		{
+			return UE::RayTracingTestbed::RunCompactionManagerFlow_RenderThread(OutErrors, OutInfo);
+		});
+}
+
 #else // !RHI_RAYTRACING
 
 bool FRayTracingTestbed::RunTest(const FString& Parameters)
@@ -1601,6 +1963,16 @@ bool FRayTracingOpacityMicromapTest::RunTest(const FString& Parameters)
 }
 
 bool FRayTracingCopyAccelerationStructureCompactTest::RunTest(const FString& Parameters)
+{
+	return true;
+}
+
+bool FRayTracingCopyAccelerationStructureCompactPersistentSBTTest::RunTest(const FString& Parameters)
+{
+	return true;
+}
+
+bool FRayTracingCompactionManagerFlowTest::RunTest(const FString& Parameters)
 {
 	return true;
 }
