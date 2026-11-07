@@ -591,18 +591,25 @@ RENDERCORE_API bool AreMobileScreenSpaceReflectionsEnabled(const FStaticShaderPl
 static TAutoConsoleVariable<int32> CVarWebReducedGlobalShaders(
 	TEXT("r.Shaders.WebReducedGlobalShaders"),
 	0,
-	TEXT("Web shader platforms only (the desktop and mobile web tiers); every other shader platform ignores it. Read per target platform, ")
-	TEXT("so the cook and the game agree: set it in the project's web platform engine ini.\n")
+	TEXT("Web shader platforms only (the desktop and mobile web tiers); every other shader platform ignores it. The cook reads it, and the ")
+	TEXT("settings below that it keys features on, per target platform, and the game its own values at start-up: set them in the project's ")
+	TEXT("web platform engine ini, not in a tier section ([WebGPU.*]), a device profile other than the platform's own or on the command ")
+	TEXT("line, or the game asks for shaders the cook left out.\n")
 	TEXT(" 0: the full global shader set (default).\n")
-	TEXT(" 1: a smaller global shader set and fewer start-up pipelines, for a game that uses none of these on the web. Both tiers: no ")
-	TEXT("GPU crash debug command, the blur filters' dynamic sample loop only, one light grid level with the linked list and one thread ")
-	TEXT("per cell, no local fog volumes, no screen-space AO, no height fog inscattering cubemap, the tonemapper without film grain, ")
-	TEXT("sharpening, colour fringe, advanced or texture vignette or luminance output. Desktop tier: no subsurface scattering pass ")
-	TEXT("(subsurface profile materials render without scattering), no fog separate composition, no TSR thin geometry detection, trilinear ")
-	TEXT("volumetric fog filtering in the height fog, Lumen short-range AO at full resolution. Mobile tier: no HZB, so no mobile AO, mobile ")
-	TEXT("SSR or instance occlusion culling and queries; no volumetric fog, capsule shadows, light shafts or depth of field; SMAA becomes ")
-	TEXT("TAA, TAA runs as a compute pass below MediumHigh quality; no colour grading LUT textures; no second fog term; one atmosphere ")
-	TEXT("light without cloud or opaque shadows in the sky LUTs."),
+	TEXT(" 1: a smaller global shader set and fewer start-up pipelines. A feature the project has on for the platform keeps its shaders: ")
+	TEXT("mobile AO (r.Mobile.AmbientOcclusion with mobile forward shading) and mobile SSR (r.Mobile.ScreenSpaceReflections with mobile ")
+	TEXT("forward shading), both always on with mobile deferred shading that has the full depth before its lighting (on the web always, ")
+	TEXT("without framebuffer fetch), with the HZB they read; direct capsule shadows (r.Mobile.EnableCapsuleShadows with ")
+	TEXT("r.Mobile.EnableCapsuleDirectShadows); local fog volumes ")
+	TEXT("(r.SupportLocalFogVolumes). The rest is left out on every project (the reduced set's contract). Both tiers: no GPU crash debug ")
+	TEXT("command, the blur filters' dynamic sample loop only, one light grid level with the linked list and one thread per cell, no ")
+	TEXT("height fog inscattering cubemap, the tonemapper without film grain, sharpening, colour fringe, advanced or texture vignette or ")
+	TEXT("luminance output. Desktop tier: no screen-space AO, no subsurface scattering pass (subsurface profile materials render without ")
+	TEXT("scattering), no fog separate composition, no TSR thin geometry detection, trilinear volumetric fog filtering in the height fog, ")
+	TEXT("Lumen short-range AO at full resolution. Mobile tier: no volumetric fog, light shafts or depth of field; no instance occlusion ")
+	TEXT("culling or queries; no HZB culling or rect light refinement in the light grid; SMAA becomes TAA, TAA runs as a compute pass ")
+	TEXT("below MediumHigh quality; no colour grading LUT textures; no second fog term; one atmosphere light without cloud or opaque ")
+	TEXT("shadows in the sky LUTs."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
 RENDERCORE_API bool IsWebReducedGlobalShaderPlatform(const FStaticShaderPlatform Platform)
@@ -619,6 +626,39 @@ RENDERCORE_API bool IsWebReducedGlobalShaderPlatform(const FStaticShaderPlatform
 RENDERCORE_API bool IsWebMobileReducedGlobalShaderPlatform(const FStaticShaderPlatform Platform)
 {
 	return IsWebReducedGlobalShaderPlatform(Platform) && !IsWebGPUSM5ShaderPlatform(Platform);
+}
+
+// The features the reduced web set keeps where the project has them on for the platform. Each predicate is shared by the cook
+// (IsGlobalShaderTypeLeftOutOfReducedWebSet and the types' ShouldCompilePermutation) and the renderer's pass, and reads the
+// per-platform values the renderer reads: the cook the target platform's, the game its own (the settings must come from the
+// platform's engine ini, see the help of r.Shaders.WebReducedGlobalShaders). Everything else the set leaves out on every project:
+// that contract is the same help.
+
+// Mobile deferred shading with the full scene depth before its lighting (no framebuffer fetch, or a full depth prepass) draws mobile
+// AO and mobile SSR whatever r.Mobile.AmbientOcclusion and r.Mobile.ScreenSpaceReflections say (MobileDeferredEnableAmbientOcclusion,
+// IsMobileSSREnabled)
+static bool MobileDeferredShadingHasFullDepthBeforeLighting(const FStaticShaderPlatform Platform)
+{
+	return IsMobilePlatform(Platform) && IsMobileDeferredShadingEnabled(Platform) && (!MobileAllowFramebufferFetch(Platform) || MobileUsesFullDepthPrepass(Platform));
+}
+
+RENDERCORE_API bool IsAmbientOcclusionLeftOutOfWebReducedSet(const FStaticShaderPlatform Platform)
+{
+	// The mobile tier keeps the screen-space AO shaders for mobile AO; the desktop tier never keeps them
+	return IsWebReducedGlobalShaderPlatform(Platform) && !IsMobileAmbientOcclusionEnabled(Platform) && !MobileDeferredShadingHasFullDepthBeforeLighting(Platform);
+}
+
+RENDERCORE_API bool IsMobileHZBLeftOutOfWebReducedSet(const FStaticShaderPlatform Platform)
+{
+	// The mobile renderer's HZB is read by mobile AO and mobile SSR here (instance occlusion culling stays off on this tier)
+	return IsWebMobileReducedGlobalShaderPlatform(Platform) && !IsMobileAmbientOcclusionEnabled(Platform) && !AreMobileScreenSpaceReflectionsEnabled(Platform)
+		&& !MobileDeferredShadingHasFullDepthBeforeLighting(Platform);
+}
+
+RENDERCORE_API bool AreLocalFogVolumesLeftOutOfWebReducedSet(const FStaticShaderPlatform Platform)
+{
+	static FShaderPlatformCachedIniValue<int32> SupportLocalFogVolumesIniValue(TEXT("r.SupportLocalFogVolumes"));
+	return IsWebReducedGlobalShaderPlatform(Platform) && SupportLocalFogVolumesIniValue.Get(Platform) <= 0;
 }
 
 RENDERCORE_API bool UsesWebDistanceFieldFallback(const FStaticShaderPlatform Platform)
@@ -647,8 +687,9 @@ RENDERCORE_API bool IsMobileMovableSpotlightShadowsEnabled(const FStaticShaderPl
 RENDERCORE_API bool IsMobileCapsuleShadowsEnabled(const FStaticShaderPlatform Platform)
 {
 	static FShaderPlatformCachedIniValue<bool> MobileCapsuleShadowsIniValue(TEXT("r.Mobile.EnableCapsuleShadows"));
-	// The reduced web set has no capsule shadow shaders on the mobile tier
-	return IsMobilePlatform(Platform) && MobileCapsuleShadowsIniValue.Get(Platform) && !IsWebMobileReducedGlobalShaderPlatform(Platform);
+	// The reduced web set keeps the capsule shadow shaders where direct ones are on (IsMobileCapsuleDirectShadowsEnabled in
+	// IsGlobalShaderTypeLeftOutOfReducedWebSet)
+	return IsMobilePlatform(Platform) && MobileCapsuleShadowsIniValue.Get(Platform);
 }
 
 RENDERCORE_API bool IsMobileCapsuleDirectShadowsEnabled(const FStaticShaderPlatform Platform)

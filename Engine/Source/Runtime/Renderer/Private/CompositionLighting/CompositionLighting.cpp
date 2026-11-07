@@ -81,8 +81,8 @@ static bool IsSkylightActive(const FViewInfo& View)
 
 bool ShouldRenderScreenSpaceAmbientOcclusion(const FViewInfo& View, bool bLumenWantsSSAO)
 {
-	// The reduced web shader set has no screen-space AO shaders (r.Shaders.WebReducedGlobalShaders)
-	if (IsWebReducedGlobalShaderPlatform(View.GetShaderPlatform()))
+	// The reduced web shader set has no screen-space AO shaders on this platform (r.Shaders.WebReducedGlobalShaders)
+	if (IsAmbientOcclusionLeftOutOfWebReducedSet(View.GetShaderPlatform()))
 	{
 		return false;
 	}
@@ -495,7 +495,7 @@ FCompositionLighting::FCompositionLighting(FDecalVisibilityTaskData* InDecalVisi
 
 	for (int32 Index = 0; Index < Views.Num(); ++Index)
 	{
-		ViewAOConfigs[Index].bRequested = RequestSSAOFunction(Index) && !IsWebReducedGlobalShaderPlatform(Views[Index].GetShaderPlatform());
+		ViewAOConfigs[Index].bRequested = RequestSSAOFunction(Index) && !IsAmbientOcclusionLeftOutOfWebReducedSet(Views[Index].GetShaderPlatform());
 	}
 }
 
