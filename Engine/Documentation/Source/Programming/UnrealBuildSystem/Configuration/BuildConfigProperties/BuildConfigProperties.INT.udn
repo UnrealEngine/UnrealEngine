@@ -654,9 +654,7 @@ $ bLinkRemote : If UBA should distribute linking to remote workers. This needs b
 
 $ StoreCapacityGb : The amount of gigabytes UBA is allowed to use to store workset and cached data. It is a good idea to have this >10gb
 
-$ MaxLocalWorkerThreads : Max number of worker threads that can handle messages from remotes.
-
-$ MaxWorkers : Max number of worker threads that can handle messages from remotes; Obsolete, please use MaxLocalWorkerThreads instead
+$ MaxWorkers : Max number of worker threads that can handle messages from remotes.
 
 $ SendSize : Max size of each message sent from server to client
 
@@ -685,10 +683,6 @@ $ bDisableWaitOnMem : Disable UBA waiting on available memory before spawning ne
 $ bAllowKillOnMem : Let UBA kill running processes when close to out of memory
 
 $ bWriteToDisk : Skip writing intermediate and output files to disk. Useful for validation builds where we don't need the output
-
-$ bPredictMemoryUsage : Give each action a predicted memory use (the previous build's peak, or an estimate for links) and each link its own memory group, so UBA waits for free memory before it spawns them locally. Off by default: actions are queued with no prediction and links share no memory group.
-
-$ bRerunIncompleteCacheHits : Run an action again without the cache when a cache hit did not write all of the action's outputs. Off by default.
 
 $ bDisableCustomAlloc : Set to true to disable mimalloc and detouring of memory allocations.
 
