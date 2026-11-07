@@ -875,7 +875,7 @@ bool FModelContextProtocolServer::ProcessJsonRpcCall(const FHttpServerRequest& R
 	TSharedPtr<FModelContextProtocolSession> Session;
 	if (!Version.IsSet())
 	{
-		if (!RequestId.IsValid() && !Method.Equals(UE::ModelContextProtocol::Private::Methods::NotificationsInitialized, ESearchCase::CaseSensitive) && !Method.Equals(UE::ModelContextProtocol::Private::Methods::NotificationsCancelled, ESearchCase::CaseSensitive))
+		if (!RequestId.IsValid() && !Method.StartsWith(TEXT("notifications/"), ESearchCase::CaseSensitive))
 		{
 			UE::ModelContextProtocol::Private::CompleteWithClientRejection(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::MethodNotFound, TEXT("Unsupported notification method"));
 			return true;
@@ -890,7 +890,10 @@ bool FModelContextProtocolServer::ProcessJsonRpcCall(const FHttpServerRequest& R
 		{
 			return ProcessInitializeJsonRpcCall(Request, RequestId, Params, OnComplete);
 		}
-		if (!UE::ModelContextProtocol::Private::GetPostInitMethods().ContainsByPredicate([&Method](const FString& Candidate) { return Method.Equals(Candidate, ESearchCase::CaseSensitive); }))
+		const bool bIsPostInitMethod = UE::ModelContextProtocol::Private::GetPostInitMethods().ContainsByPredicate([&Method](const FString& Candidate) { return Method.Equals(Candidate, ESearchCase::CaseSensitive); });
+		// The server has no use for other client notifications, such as notifications/roots/list_changed, but rejecting one makes some clients drop the connection.
+		const bool bIsIgnoredNotification = !RequestId.IsValid() && !bIsPostInitMethod;
+		if (!bIsPostInitMethod && !bIsIgnoredNotification)
 		{
 			UE::ModelContextProtocol::Private::CompleteWithClientRejection(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::MethodNotFound, FString::Printf(TEXT("Call to unknown method \"%s\""), *Method));
 			return true;
@@ -911,6 +914,12 @@ bool FModelContextProtocolServer::ProcessJsonRpcCall(const FHttpServerRequest& R
 		if (Params.IsValid() && !UE::ModelContextProtocol::Private::IsObjectMetadataValid(*Params, Version.GetValue()))
 		{
 			UE::ModelContextProtocol::Private::CompleteWithClientRejection(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidParams, TEXT("Invalid request metadata for the negotiated protocol version"));
+			return true;
+		}
+		if (bIsIgnoredNotification)
+		{
+			UE_LOGF(LogModelContextProtocol, Verbose, "Ignored notification %ls for session %ls", *UE::ModelContextProtocol::EscapeControlCharactersForLog(Method), *UE::ModelContextProtocol::EscapeControlCharactersForLog(Session->ID));
+			UE::ModelContextProtocol::Private::CompleteWithResponseCode(OnComplete, EHttpServerResponseCodes::Accepted);
 			return true;
 		}
 	}

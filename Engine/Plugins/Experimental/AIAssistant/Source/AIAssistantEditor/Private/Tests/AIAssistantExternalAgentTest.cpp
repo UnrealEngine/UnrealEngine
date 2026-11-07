@@ -531,16 +531,16 @@ void FAIAssistantExternalAgentTest::Define()
 			Settings->CustomAgentCommand = TEXT("tool\u202Eexe");
 			TestEqual(
 				TEXT("Status"), DescribeExternalAgentStatus(*Settings, Fake.Make(), FString()),
-				TEXT("Could not find tool\\u{202E}exe on PATH. Give its full path, or install it and restart the editor."));
+				TEXT("Could not find tool\\u{202E}exe on PATH. Give its full path, or install it and restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher."));
 		});
 
 		It(TEXT("Tells how to install each missing preset"), [this]() -> void
 		{
 			const TPair<EAIAssistantExternalAgent, const TCHAR*> Cases[] = {
-				{EAIAssistantExternalAgent::ClaudeCode, TEXT("Could not find claude-agent-acp. Install it with \"npm install -g @agentclientprotocol/claude-agent-acp\", then restart the editor.")},
-				{EAIAssistantExternalAgent::Codex, TEXT("Could not find codex-acp. Install it with \"npm install -g @agentclientprotocol/codex-acp\", then restart the editor.")},
-				{EAIAssistantExternalAgent::Cursor, TEXT("Could not find agent. Install the Cursor CLI, then restart the editor.")},
-				{EAIAssistantExternalAgent::OpenCode, TEXT("Could not find opencode. Install the OpenCode CLI, then restart the editor.")}};
+				{EAIAssistantExternalAgent::ClaudeCode, TEXT("Could not find claude-agent-acp. Install it with \"npm install -g @agentclientprotocol/claude-agent-acp\", then restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.")},
+				{EAIAssistantExternalAgent::Codex, TEXT("Could not find codex-acp. Install it with \"npm install -g @agentclientprotocol/codex-acp\", then restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.")},
+				{EAIAssistantExternalAgent::Cursor, TEXT("Could not find agent. Install the Cursor CLI, then restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.")},
+				{EAIAssistantExternalAgent::OpenCode, TEXT("Could not find opencode. Install the OpenCode CLI, then restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.")}};
 			for (const TPair<EAIAssistantExternalAgent, const TCHAR*>& Case : Cases)
 			{
 				FFakeEnvironment Fake;
@@ -739,6 +739,19 @@ void FAIAssistantExternalAgentTest::Define()
 			TestTrue(TEXT("Full path"), Requests.IsPendingFor(Requested, Fake.Make()));
 			TestFalse(TEXT("Other arguments"), Requests.IsPendingFor(FExternalAgentLaunch{TEXT("agent"), {TEXT("serve")}}, Fake.Make()));
 			TestFalse(TEXT("Mode off"), Requests.IsPendingFor(TOptional<FExternalAgentLaunch>(), Fake.Make()));
+		});
+
+		It(TEXT("Dismisses and forgets the request for a command line approved another way"), [this]() -> void
+		{
+			const FExternalAgentLaunch Agent{FakeProgram(TEXT("a.exe")), {TEXT("acp")}};
+			int32 Dismissed = 0;
+			FExternalAgentApprovalRequests Requests;
+			Requests.Add(Key(Agent), [&Dismissed]() -> void { ++Dismissed; });
+
+			Requests.Dismiss(Key(Agent));
+			Requests.Dismiss(Key(Agent));
+			TestEqual(TEXT("Dismissed"), Dismissed, 1);
+			TestFalse(TEXT("Contains"), Requests.Contains(Key(Agent)));
 		});
 
 		It(TEXT("Dismisses and forgets the requests for other command lines"), [this]() -> void
@@ -1185,23 +1198,61 @@ void FAIAssistantExternalAgentTest::Define()
 
 	Describe(TEXT("GetAgentSelectionConfirmationText"), [this]() -> void
 	{
-		It(TEXT("Names the agent and shows its command and project"), [this]() -> void
+		It(TEXT("Names the agent and shows the program found and the project"), [this]() -> void
 		{
+			FFakeEnvironment Fake;
+			Fake.Programs.Add(TEXT("codex-acp"), FakeProgram(TEXT("codex-acp.exe")));
 			const TOptional<FAgentSelectionConfirmationText> Text =
-				GetAgentSelectionConfirmationText(*Settings, TEXT("codex"), TEXT("C:/Projects/Game"));
+				GetAgentSelectionConfirmationText(*Settings, TEXT("codex"), Fake.Make());
 			if (TestTrue(TEXT("Known"), Text.IsSet()))
 			{
 				TestTrue(TEXT("Title names the agent"), Text->Title.ToString().Contains(TEXT("Codex")));
-				TestTrue(TEXT("Detail shows the command"), Text->Detail.ToString().Contains(TEXT("codex-acp")));
-				TestTrue(TEXT("Detail shows the project"), Text->Detail.ToString().Contains(TEXT("C:/Projects/Game")));
+				// The run approval's detail, escaped the same way, names the program found and the project.
+				const FText ApprovalDetail = GetExternalAgentApprovalDetail(
+					FExternalAgentLaunch{FakeProgram(TEXT("codex-acp.exe")), {}}, FakeProjectDirectory());
+				TestTrue(TEXT("Detail shows the run approval's detail"), Text->Detail.ToString().Contains(ApprovalDetail.ToString()));
+			}
+		});
+
+		It(TEXT("Gives Switch the approval for the command line it shows"), [this]() -> void
+		{
+			FFakeEnvironment Fake;
+			Fake.Programs.Add(TEXT("codex-acp"), FakeProgram(TEXT("codex-acp.exe")));
+			const FExternalAgentLaunch Found{FakeProgram(TEXT("codex-acp.exe")), {}};
+			const TOptional<FAgentSelectionConfirmationText> Text =
+				GetAgentSelectionConfirmationText(*Settings, TEXT("codex"), Fake.Make());
+			if (TestTrue(TEXT("Known"), Text.IsSet()))
+			{
+				TestEqual(TEXT("Agent to approve"), DescribeAgent(Text->AgentToApprove), DescribeAgent(Found));
+				TestEqual(TEXT("Approval key"), Text->ApprovalKey, Key(Found));
+			}
+		});
+
+		It(TEXT("Gives Switch nothing to approve for an approved or missing program"), [this]() -> void
+		{
+			FFakeEnvironment Fake;
+			Fake.Programs.Add(TEXT("codex-acp"), FakeProgram(TEXT("codex-acp.exe")));
+			Fake.ApprovedKeys.Add(Key(FExternalAgentLaunch{FakeProgram(TEXT("codex-acp.exe")), {}}));
+			const TOptional<FAgentSelectionConfirmationText> Approved =
+				GetAgentSelectionConfirmationText(*Settings, TEXT("codex"), Fake.Make());
+			const TOptional<FAgentSelectionConfirmationText> Missing =
+				GetAgentSelectionConfirmationText(*Settings, TEXT("cursor"), Fake.Make());
+			if (TestTrue(TEXT("Known"), Approved.IsSet() && Missing.IsSet()))
+			{
+				TestFalse(TEXT("Approved"), Approved->AgentToApprove.IsSet());
+				// Switch dismisses a run approval left pending for the approved command line.
+				TestEqual(TEXT("Approved key"), Approved->ApprovalKey, Key(FExternalAgentLaunch{FakeProgram(TEXT("codex-acp.exe")), {}}));
+				TestFalse(TEXT("Missing"), Missing->AgentToApprove.IsSet());
+				TestTrue(TEXT("Missing key"), Missing->ApprovalKey.IsEmpty());
 			}
 		});
 
 		It(TEXT("Names a Custom agent by its program and escapes its command"), [this]() -> void
 		{
 			Settings->CustomAgentCommand = TEXT("C:/Tools/<my>agent.exe");
+			FFakeEnvironment Fake;
 			const TOptional<FAgentSelectionConfirmationText> Text =
-				GetAgentSelectionConfirmationText(*Settings, TEXT("custom"), TEXT("C:/Projects/Game"));
+				GetAgentSelectionConfirmationText(*Settings, TEXT("custom"), Fake.Make());
 			if (TestTrue(TEXT("Known"), Text.IsSet()))
 			{
 				TestTrue(TEXT("Title names the program"), Text->Title.ToString().Contains(TEXT("<my>agent.exe")));
@@ -1211,14 +1262,14 @@ void FAIAssistantExternalAgentTest::Define()
 
 		It(TEXT("Returns unset for an unknown agent"), [this]() -> void
 		{
-			TestFalse(TEXT("Known"), GetAgentSelectionConfirmationText(*Settings, TEXT("gemini"), TEXT("C:/Projects/Game")).IsSet());
+			FFakeEnvironment Fake;
+			TestFalse(TEXT("Known"), GetAgentSelectionConfirmationText(*Settings, TEXT("gemini"), Fake.Make()).IsSet());
 		});
 	});
 
 	Describe(TEXT("FAgentSelectionConfirmations"), [this]() -> void
 	{
 		constexpr double Delay = FAgentSelectionConfirmations::ConfirmDelaySeconds;
-		constexpr double Cooldown = FAgentSelectionConfirmations::DeclineCooldownSeconds;
 
 		It(TEXT("Knows which selection the confirmation showing is for"), [this]() -> void
 		{
@@ -1227,7 +1278,7 @@ void FAIAssistantExternalAgentTest::Define()
 			(void)Confirmations.HandleRequested(TEXT("codex"), 0.0);
 			TestTrue(TEXT("Shown"), Confirmations.IsPendingFor(TEXT("codex")));
 			TestFalse(TEXT("Other"), Confirmations.IsPendingFor(TEXT("cursor")));
-			Confirmations.HandleWithdrawn();
+			Confirmations.HandleWithdrawn(0.0);
 			TestFalse(TEXT("Withdrawn"), Confirmations.IsPendingFor(TEXT("codex")));
 		});
 
@@ -1258,12 +1309,12 @@ void FAIAssistantExternalAgentTest::Define()
 			}
 
 			TestFalse(TEXT("The replaced one applies"), Confirmations.HandleConfirmed(*First, 10.0).IsSet());
-			TestFalse(TEXT("The replaced one declines"), Confirmations.HandleDeclined(*First, 10.0));
+			TestFalse(TEXT("The replaced one declines"), Confirmations.HandleDeclined(*First));
 			TestFalse(TEXT("The newer one responds before its own delay"), Confirmations.IsConfirmEnabled(*Second, 0.5 + Delay - 0.01));
 			TestEqual(TEXT("The newer one applies"), Confirmations.HandleConfirmed(*Second, 0.5 + Delay).Get(FString()), FString(TEXT("cursor")));
 		});
 
-		It(TEXT("Ignores the page's selections for a while after the user declines"), [this, Cooldown]() -> void
+		It(TEXT("Shows the page's next selection at once after the user declines"), [this]() -> void
 		{
 			FAgentSelectionConfirmations Confirmations;
 			const TOptional<uint32> Serial = Confirmations.HandleRequested(TEXT("codex"), 0.0);
@@ -1272,13 +1323,12 @@ void FAIAssistantExternalAgentTest::Define()
 				return;
 			}
 
-			TestTrue(TEXT("Declines"), Confirmations.HandleDeclined(*Serial, 2.0));
+			TestTrue(TEXT("Declines"), Confirmations.HandleDeclined(*Serial));
 			TestFalse(TEXT("Applies after declining"), Confirmations.HandleConfirmed(*Serial, 10.0).IsSet());
-			TestFalse(TEXT("Shows during the cooldown"), Confirmations.HandleRequested(TEXT("codex"), 2.0 + Cooldown - 0.01).IsSet());
-			TestTrue(TEXT("Shows after the cooldown"), Confirmations.HandleRequested(TEXT("codex"), 2.0 + Cooldown).IsSet());
+			TestTrue(TEXT("Shows the next selection"), Confirmations.HandleRequested(TEXT("codex"), 2.0).IsSet());
 		});
 
-		It(TEXT("Forgets the one showing without a cooldown when the page selects the service"), [this]() -> void
+		It(TEXT("Waits for a withdrawn confirmation to close before showing the next"), [this, Delay]() -> void
 		{
 			FAgentSelectionConfirmations Confirmations;
 			const TOptional<uint32> Serial = Confirmations.HandleRequested(TEXT("codex"), 0.0);
@@ -1287,9 +1337,11 @@ void FAIAssistantExternalAgentTest::Define()
 				return;
 			}
 
-			Confirmations.HandleWithdrawn();
+			// Withdrawn after it was open for a while, so the wait counts from the withdrawal.
+			Confirmations.HandleWithdrawn(2.0);
 			TestFalse(TEXT("Applies after the withdrawal"), Confirmations.HandleConfirmed(*Serial, 10.0).IsSet());
-			TestTrue(TEXT("Shows the next selection at once"), Confirmations.HandleRequested(TEXT("codex"), 0.1).IsSet());
+			TestFalse(TEXT("Shows the next selection at once"), Confirmations.HandleRequested(TEXT("codex"), 2.0 + Delay - 0.01).IsSet());
+			TestTrue(TEXT("Shows the next selection after the delay"), Confirmations.HandleRequested(TEXT("codex"), 2.0 + Delay).IsSet());
 		});
 	});
 }

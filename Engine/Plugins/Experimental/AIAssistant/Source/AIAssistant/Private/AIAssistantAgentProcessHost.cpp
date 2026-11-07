@@ -22,10 +22,6 @@ namespace UE::AIAssistant
 		const FString OpenedKind(TEXT("opened"));
 		const FString OutputKind(TEXT("output"));
 		const FString ExitedKind(TEXT("exited"));
-		// Reported for a channel the editor ended because the user switched agents.
-		const int32 SwitchedAwayExitCode = -1;
-		// Reads of MaxOutputBytesPerFlush each when a channel ends, about 4 MiB.
-		const int32 MaxReadsWhenEndingChannel = 16;
 		const FString ErrorKind(TEXT("error"));
 		const FString EnvironmentKind(TEXT("environment"));
 		const FString NoMcpServers(TEXT("[]"));
@@ -34,6 +30,8 @@ namespace UE::AIAssistant
 	}
 
 	const int32 FAgentProcessHost::MaxOutputBytesPerFlush = 256 * 1024;
+	const int32 FAgentProcessHost::MaxOutputBytesWhenEndingChannels = 4 * 1024 * 1024;
+	const int32 FAgentProcessHost::SwitchedAwayExitCode = -1;
 	const int32 FAgentProcessHost::MaxOpenChannels = 16;
 	const FString FAgentProcessHost::OnAgentProcessEventFunctionName(
 		TEXT("onAgentProcessEvent"));
@@ -128,37 +126,60 @@ namespace UE::AIAssistant
 		}
 		// The page's channels run an agent the user has switched away from. The page stays, so tell
 		// it each channel ended, or it would keep writing to channels that are gone.
+		// Send what the agents already wrote, which can take more than one read. An agent that has
+		// exited reports its exit code only once its output is read. The output is limited across all
+		// channels, and the channels take turns, so one agent that keeps writing cannot take what
+		// another needs. A read that returns nothing costs nothing.
+		struct FEndingChannel
+		{
+			FString Id;
+			TSharedRef<IAgentProcess> Process;
+			TOptional<int32> ExitCode;
+			bool bHasMoreOutput = true;
+		};
+		TArray<FEndingChannel> EndingChannels;
+		EndingChannels.Reserve(ChannelsById.Num());
 		for (TPair<FString, TSharedRef<IAgentProcess>>& Channel : ChannelsById)
 		{
-			// Send what the agent already wrote, which can take more than one read. An agent that has
-			// exited reports its exit code only once its output is read. The reads are limited, so an
-			// agent that keeps writing cannot hold the editor.
-			TOptional<int32> ExitCode;
-			for (int32 NumReads = 0; NumReads < MaxReadsWhenEndingChannel; ++NumReads)
+			EndingChannels.Add(FEndingChannel{Channel.Key, Channel.Value});
+		}
+		int32 NumBytesLeft = MaxOutputBytesWhenEndingChannels;
+		bool bAnyHasMoreOutput = !EndingChannels.IsEmpty();
+		while (bAnyHasMoreOutput && NumBytesLeft > 0)
+		{
+			bAnyHasMoreOutput = false;
+			for (FEndingChannel& Channel : EndingChannels)
 			{
+				if (!Channel.bHasMoreOutput || NumBytesLeft == 0)
+				{
+					continue;
+				}
+				const int32 MaxBytes = FMath::Min(MaxOutputBytesPerFlush, NumBytesLeft);
 				TArray<uint8> Bytes;
-				ExitCode = Channel.Value->ReadOutput(MaxOutputBytesPerFlush, Bytes);
+				Channel.ExitCode = Channel.Process->ReadOutput(MaxBytes, Bytes);
+				NumBytesLeft -= Bytes.Num();
 				if (!Bytes.IsEmpty())
 				{
 					FAgentProcessEvent Event;
 					Event.Kind = OutputKind;
-					Event.ChannelId = Channel.Key;
+					Event.ChannelId = Channel.Id;
 					Event.Base64 = FBase64::Encode(Bytes);
 					PushEvent(Event);
 				}
-				if (ExitCode.IsSet() || Bytes.Num() < MaxOutputBytesPerFlush)
-				{
-					break;
-				}
+				Channel.bHasMoreOutput = !Channel.ExitCode.IsSet() && Bytes.Num() == MaxBytes;
+				bAnyHasMoreOutput |= Channel.bHasMoreOutput;
 			}
-			if (!ExitCode.IsSet())
+		}
+		for (FEndingChannel& Channel : EndingChannels)
+		{
+			if (!Channel.ExitCode.IsSet())
 			{
-				Channel.Value->Close();
+				Channel.Process->Close();
 			}
 			FAgentProcessEvent Event;
 			Event.Kind = ExitedKind;
-			Event.ChannelId = Channel.Key;
-			Event.Code = ExitCode.Get(SwitchedAwayExitCode);
+			Event.ChannelId = Channel.Id;
+			Event.Code = Channel.ExitCode.Get(SwitchedAwayExitCode);
 			PushEvent(Event);
 		}
 		ChannelsById.Empty();

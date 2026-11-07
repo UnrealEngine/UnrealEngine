@@ -123,6 +123,7 @@ private:
 	void HandleExternalAgentApproved();
 	// The user declined the page's agent selection, or the editor ignored it.
 	void HandleExternalAgentSelectionDeclined();
+	void HandleAgentSelectionConfirmed();
 	void ScheduleExternalAgentRefresh(bool bOpenPanel);
 	void RefreshExternalAgent();
 
