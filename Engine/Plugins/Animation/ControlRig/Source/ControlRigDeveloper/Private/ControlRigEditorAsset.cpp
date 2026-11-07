@@ -1712,11 +1712,9 @@ void IControlRigEditorAssetInterface::HandlePackageDone()
 
 	const bool bStoreWasInitialized = EnumHasAnyFlags(GetHierarchySettings().PromiseStore.GetFlags(), ERigPromiseStoreFlags::CRP_Initialized);
 
-	const bool bDeriveInCommandlet = IsRunningCookCommandlet() || !IsRunningCommandlet();
-
 	const bool bNeedsPromiseUpgrade = 
 		GIsEditor &&
-		bDeriveInCommandlet &&
+		!IsRunningCommandlet() &&
 		!bStoreWasInitialized &&
 		UE::ControlRig::Promises::ArePromisesEnabled();
 
