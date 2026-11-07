@@ -20,7 +20,9 @@ struct ASSETPROVENANCEEDITORWORKFLOWS_API FAssetProvenanceEditorWorkflows_Import
 	GENERATED_BODY()
 
 	/**
-	 * Attaches the provenance embedded in an imported file to the asset imported from it.
+	 * Attaches the provenance of an imported file to the asset imported from it: the provenance embedded in the file, or
+	 * if it embeds none, what its sidecar holds (the file's name with the standard's sidecar extension, as exporting
+	 * writes it). A sidecar that does not bind the file attaches nothing.
 	 *
 	 * Reimporting, or importing over an existing asset, removes the asset's provenance whether or not this is set,
 	 * because the provenance no longer describes the asset's content. With this set, the new file's provenance replaces it.
