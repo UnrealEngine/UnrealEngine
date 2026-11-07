@@ -290,7 +290,8 @@ function showToast() {
 //   game goes on. <meta name="ue-pipeline-fallback">: mobile (the default: the reload on the forward renderer; forward is the
 //   same) or off (log only). A harness run reloads only with ?pipelinefallback=1
 // - a lost device: the RHI calls ueOnWebGPUDeviceLost before its fatal error. <meta name="ue-device-lost">: stop (the default:
-//   the error card, as before) or reload (the page reloads, on the forward renderer after a deferred or desktop start; a
+//   the error card; after a deferred or desktop start it also keeps this tab on the forward renderer, so the player's reload
+//   starts forward) or reload (the page reloads, on the forward renderer after a deferred or desktop start; a
 //   second loss within a minute, a harness run, or a page that cannot keep the marker stops on the card)
 // The next load says what happened in a toast after the cover lifts
 const gpuFallbackKey = 'ue.' + (pageMeta('ue-project') || 'game') + '.gpuFallback';
@@ -382,13 +383,27 @@ window.ueOnWebGPUPipelineFailed = (kind, entry, message, fallback, limit, rhiTie
 window.ueOnWebGPUDeviceLost = (reason, message) => {
   const why = String(reason || 'unknown') + ': ' + String(message || '');
   console.log('PAGE DEVICE_LOST ' + why.slice(0, 300));
-  if (pageMeta('ue-device-lost', 'stop') !== 'reload' || harness || failed || recovering) return false;
+  // a lost device on the deferred or desktop renderer: this tab's next start takes the forward renderer, whether the page
+  // reloads by itself (ue-device-lost reload) or the player reloads after the stop card (the default), so a reload does not
+  // start the failing renderer again. A loss on forward records nothing, as before
+  const from = runningTier();
+  const upper = from !== 'forward' && !fellBack();
+  // The stop path's record needs an explicit upper-tier argument: a start without one runs whatever the RHI picks. This hook gets
+  // no tier from the RHI: the RHI's tier line is printed on the game thread and never passes through print. The reload path
+  // deliberately keeps runningTier(), the highest cooked tier
+  const args = (window.Module && window.Module.arguments) || [];
+  // (the RHI's precedence: -WebGPUSM5 wins over -WebGPUNoSM5, -WebGPUNoMobileDeferred over -WebGPUMobileDeferred)
+  const upperArg = args.includes('-WebGPUSM5')
+    || (args.includes('-WebGPUMobileDeferred') && !args.includes('-WebGPUNoMobileDeferred'));
+  if (upper && upperArg && !harness && !recovering && !failed && coverState !== 'ended') {
+    // the restart marker too, so the next start in the tab says it runs forward because the device was lost (a toast)
+    try { sessionStorage.setItem(gpuFallbackKey, JSON.stringify({ why: 'device-lost', from, at: Date.now() })); sessionStorage.setItem(gpuRestartKey, 'device-lost-forward'); } catch (e) { /* storage off */ }
+  }
+  if (pageMeta('ue-device-lost', 'stop') !== 'reload' || harness || failed || recovering || coverState === 'ended') return false;
   const lastKey = 'ue.' + (pageMeta('ue-project') || 'game') + '.deviceLostAt';
   let last = 0;
   try { last = Number(sessionStorage.getItem(lastKey)) || 0; sessionStorage.setItem(lastKey, String(Date.now())); } catch (e) { return false; }
   if (Date.now() - last < 60000) return false;   // twice in a minute: the card
-  const from = runningTier();
-  const upper = from !== 'forward' && !fellBack();
   return restartPage(upper ? 'device-lost-forward' : 'device-lost', upper ? { why: 'device-lost', from, at: Date.now() } : null,
     'PAGE DEVICE_LOST reload' + (upper ? ' on the forward renderer (from ' + from + ')' : ''));
 };
