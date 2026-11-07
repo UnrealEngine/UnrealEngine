@@ -1052,7 +1052,7 @@ public:
 	 * Restores a branch removed by DeleteBranch. Async: await the result.
 	 * Does not change local files. The provider decides which branches it can restore.
 	 *
-	 * @param Branch The name or id of the branch to restore. Must not be empty.
+	 * @param Branch The id of the branch to restore. Must not be empty.
 	 * @param Repository The root directory of the repository the branch belongs to. Empty uses the repository of the project.
 	 * @return Awaits no value. Fails when source control is unavailable, the repository does not exist or the provider fails the operation.
 	 */
