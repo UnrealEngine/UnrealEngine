@@ -72,7 +72,15 @@ namespace uba
 			m_coordinator->SetAddClientCallback([](void* userData, const tchar* ip, u16 port, const tchar* crypto)
 				{
 					auto& cw = *(CoordinatorWrapper*)userData;
-					return cw.m_networkServer->AddClient(*cw.m_networkBackend, ip, port);
+					u8 crypto128Data[16];
+					const u8* crypto128 = nullptr;
+					if (crypto && *crypto)
+					{
+						if (!CryptoFromString(crypto128Data, sizeof(crypto128Data), crypto))
+							return cw.m_networkServer->GetLogger().Error(TC("Coordinator gave an invalid crypto key for %s:%u"), ip, u32(port));
+						crypto128 = crypto128Data;
+					}
+					return cw.m_networkServer->AddClient(*cw.m_networkBackend, ip, port, crypto128);
 				}, this);
 
 			if (setIsAgentConnected)

@@ -340,8 +340,13 @@ extern "C"
 		using namespace uba;
 		u8 crypto128Data[16];
 		u8* crypto128 = nullptr;
-		if (CryptoFromString(crypto128Data, 16, crypto))
+		if (crypto && *crypto)
+		{
+			// A bad key must not fall back to an unencrypted connection
+			if (!CryptoFromString(crypto128Data, 16, crypto))
+				return server->GetLogger().Error(TC("Failed to parse crypto key for client %s:%i (expected 32 hex characters)"), ip, port);
 			crypto128 = crypto128Data;
+		}
 
 		auto s = (NetworkServerWithBackend*)server;
 		return s->AddClient(*s->backend, ip, u16(port), crypto128);

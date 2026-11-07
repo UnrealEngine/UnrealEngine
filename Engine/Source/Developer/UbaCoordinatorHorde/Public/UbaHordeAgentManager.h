@@ -29,7 +29,8 @@ public:
 	// The destructor waits for the agent threads after the update loop has stopped.
 	UBACOORDINATORHORDE_API void Stop();
 
-	using FAddClientCallback = bool(void* UserData, const uba::tchar* Ip, uint16 Port, const uba::tchar* Crypto16Characters);
+	// Crypto is null for an unencrypted connection, otherwise the 32 hex character key also passed to UbaAgent as -crypto=
+	using FAddClientCallback = bool(void* UserData, const uba::tchar* Ip, uint16 Port, const uba::tchar* Crypto);
 	UBACOORDINATORHORDE_API void SetAddClientCallback(FAddClientCallback* Callback, void* UserData);
 
 	// Without it, a started helper counts as connected
