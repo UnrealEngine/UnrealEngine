@@ -10,6 +10,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "Provenance/Data/Embed/SidecarFileInfo.h"
 #include "Provenance/Data/ProvenanceStandardRef.h"
 #include "Provenance/Errors/AttachProvenanceError.h"
 #include "Provenance/Errors/RemoveProvenanceError.h"
@@ -120,6 +121,34 @@ namespace UE::UnrealCanvasBridge::Provenance
 			TEXT("Optional: a detached C2PA manifest (.c2pa) the app signed for the content of %s. Its provenance is attached to every asset the tool makes from that content."),
 			ContentArgument));
 		return Property;
+	}
+
+	bool CopySidecar(const FString& SourceFile, const FString& CopiedFile)
+	{
+		using namespace UE::AssetProvenance;
+
+		const TOptional<FProvenanceStandardRef> Standard = IAssetProvenanceModule::Get().GetDefaultStandard();
+		if (!Standard)
+		{
+			return false;
+		}
+
+		// Named as AssetProvenance names a sidecar, so its import listener finds the copy's.
+		const FString Extension = Standard->Standard->GetSidecarInfo().FileExtension;
+		const FString Sidecar = FPaths::SetExtension(SourceFile, Extension);
+		IFileManager& FileManager = IFileManager::Get();
+		if (!FileManager.FileExists(*Sidecar))
+		{
+			return false;
+		}
+		if (FileManager.Copy(*FPaths::SetExtension(CopiedFile, Extension), *Sidecar) != COPY_OK)
+		{
+			UE_LOGF(LogUnrealCanvasBridge, Warning,
+				"[UnrealCanvasProvenance] Could not copy the sidecar '%ls' for its import, so its provenance is not attached from it.",
+				*Sidecar);
+			return false;
+		}
+		return true;
 	}
 
 	int32 AttachFromManifest(

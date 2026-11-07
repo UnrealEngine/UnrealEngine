@@ -3428,6 +3428,7 @@ void FUnrealCanvasImportAssetTool::RunAsync(
 			IFileManager::Get().DeleteDirectory(*TempDir, false, true);
 			return false;
 		}
+		UE::UnrealCanvasBridge::Provenance::CopySidecar(FilePath, TempFilePath);
 
 		// A PREVIOUS import/promotion may occupy ChosenFolder/ChosenName while
 		// THIS import couldn't promote (evicted entry, mesh-class change).
@@ -3911,6 +3912,7 @@ void FUnrealCanvasSpawnMeshAtTool::RunAsync(
 				IFileManager::Get().MakeDirectory(*TempDir, true);
 				const FString TempFilePath = TempDir / (AssetName + TEXT(".") + FileExtension);
 				IFileManager::Get().Copy(*TempFilePath, *NormalizedPath);
+				UE::UnrealCanvasBridge::Provenance::CopySidecar(NormalizedPath, TempFilePath);
 
 				TStrongObjectPtr<UAssetImportTask> ImportTask(NewObject<UAssetImportTask>());
 				ImportTask->Filename        = TempFilePath;
