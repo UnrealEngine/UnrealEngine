@@ -1470,7 +1470,17 @@ void FWebGPUDynamicRHI::Init()
 			bDeferredPath = bDeferredPath && MobileHDR && MobileHDR->GetInt() == 1;
 			ShadingPath = bDeferredPath ? TEXT("deferred") : TEXT("forward");
 		}
-		UE_LOGF(LogWebGPU, Display, "WebGPU tier: %ls (shader platform %ls; asked %ls; %ls; mobile shading path %ls)", Tier, *LexToString(GMaxRHIShaderPlatform), Asked, *TierReason, ShadingPath);
+		const FString TierLine = FString::Printf(TEXT("WebGPU tier: %s (shader platform %s; asked %s; %s; mobile shading path %s)"), Tier, *LexToString(GMaxRHIShaderPlatform), Asked, *TierReason, ShadingPath);
+#if PLATFORM_WASM
+		// Testers read this line on the browser's console in every configuration, and a log line reaches it only when it is
+		// logged at Display and echoed (Test and Shipping compile logging out unless the target sets bUseLoggingInShipping;
+		// the echo is off with -stdout). So it is printed there directly, in the log line's form, and the log file gets it at
+		// Log, which the web never echoes to the console: one console line in every build
+		FPlatformMisc::LocalPrint(*(TEXT("LogWebGPU: Display: ") + TierLine));
+		UE_LOGF(LogWebGPU, Log, "%ls", *TierLine);
+#else
+		UE_LOGF(LogWebGPU, Display, "%ls", *TierLine);
+#endif
 	}
 	ShaderPlatform = GMaxRHIShaderPlatform;
 	UE_LOGF(LogWebGPU, Display, "WebGPU RHI on %ls (vendor 0x%04x, backend %d); shader platform %ls (%ls), mobile %d; float32-filterable %d, unorm16 %d",
