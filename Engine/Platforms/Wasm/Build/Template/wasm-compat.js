@@ -95,14 +95,20 @@ window.ueCompat = (() => {
   // missing: the game cannot start), ue-mobile (warn | block | allow), ue-browser-advice (the line non-Chrome browsers read;
   // "none" for no line)
   const setting = (name, fallback) => { const v = document.querySelector('meta[name=' + name + ']')?.content; return v === undefined || v === '' ? fallback : v; };
+  // The engine's own lowest GPU limits, for every project and tier: the mobile renderer, which every tier falls back to, binds
+  // 10 storage buffers in one stage for GPU scene culling and light grid injection (InstanceCullBuildInstanceIdBufferCS,
+  // LightGridInjectionCS; the RHI's "short of the mobile tier" line, WebGPUDevice.cpp). Below that the RHI skips those passes and
+  // most of the scene never draws, so the page stops with the GPU card instead (UE-411844)
+  function engineMinLimits() { return [['maxStorageBuffersPerShaderStage', 10]]; }
   const policy = {
     minCpus: Number(setting('ue-min-cpus', '4')) || 0,
     minMemoryGb: Number(setting('ue-min-memory-gb', '8')) || 0,
     textureFormats: setting('ue-texture-formats', 'texture-compression-bc').split(',').map((s) => s.trim()).filter(Boolean),
     mobile: setting('ue-mobile', 'warn'),
     browserAdvice: setting('ue-browser-advice', ''),
-    minLimits: setting('ue-min-gpu-limits', '').split(',').map((s) => s.trim().split('=')).filter((p) => p.length === 2 && /^max[A-Za-z0-9]+$/.test(p[0].trim()) && Number(p[1]) > 0)
-      .map(([k, v]) => [k.trim(), Number(v)]),
+    // the engine's floor (engineMinLimits) and the project's list, the higher value of a limit both name
+    minLimits: [...setting('ue-min-gpu-limits', '').split(',').map((s) => s.trim().split('=')).filter((p) => p.length === 2 && /^max[A-Za-z0-9]+$/.test(p[0].trim()) && Number(p[1]) > 0)
+      .map(([k, v]) => [k.trim(), Number(v)]).reduce((m, [k, v]) => m.set(k, Math.max(v, m.get(k) || 0)), new Map(engineMinLimits()))],
   };
   // A stage with more than one texture set (UAT -WasmAddTextureSet) names them in order of preference,
   // <meta name="ue-texture-sets" content="bc=texture-compression-bc;astc=texture-compression-astc">: the game plays the first set
@@ -336,9 +342,9 @@ window.ueCompat = (() => {
             + 'with an NVIDIA, AMD, Intel or Apple silicon GPU.'
           : 'This GPU lacks WebGPU features the game\'s textures need (' + missingFormats.join(', ') + ').';
       }
-      // The project's lowest GPU limits (<meta name="ue-min-gpu-limits" content="maxStorageBuffersPerShaderStage=10,...">, empty by
-      // default): limits its shaders need on the renderer it starts with. A GPU short of one gets a plain message here instead of
-      // pipelines that fail to build later
+      // The lowest GPU limits: the engine's (engineMinLimits) and the project's (<meta name="ue-min-gpu-limits"
+      // content="maxSampledTexturesPerShaderStage=20,...">, empty by default), limits its shaders need on the renderer it starts
+      // with. A GPU short of one gets a plain message here instead of pipelines that are skipped or fail to build later
       if (!message && policy.minLimits.length) {
         const short = policy.minLimits.filter(([k, v]) => typeof limits[k] === 'number' && limits[k] < v);
         if (short.length) {
