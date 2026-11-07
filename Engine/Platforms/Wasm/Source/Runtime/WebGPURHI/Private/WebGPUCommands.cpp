@@ -25,6 +25,10 @@ extern std::atomic<int32> GDrawsSkippedPending;
 #include "Windows/HideWindowsPlatformTypes.h"
 #endif
 
+#if PLATFORM_WASM
+#include <emscripten/em_asm.h>
+#endif
+
 namespace
 {
 	// Lazy clear, defined with the draw helpers below
@@ -517,6 +521,54 @@ namespace
 			UE_LOGF(LogWebGPU, Warning, "WEBGPU_DRAW_DROPPED %ls: VS %ls, PS %ls (logged once; every draw with these shaders is skipped)", Reason, *Name(VS), *Name(PS));
 		}
 	}
+
+	/**
+	 * Whether a render bundle's draws test and write the stencil with the pass's stencil reference, as WebGPU specifies. Firefox's
+	 * wgpu (Firefox 159 on D3D12) gives them the reference the pass last applied for a pipeline set on the pass itself: a reference
+	 * set while no stencil pipeline is bound (after executeBundles, which leaves nothing bound) never reaches the bundle's
+	 * pipelines. The mobile deferred base pass then wrote its static meshes' stencil bits with a stale reference, the lighting
+	 * passes' stencil tests skipped them, and the level drew black (UE-411536). The engine runs on a Worker, whose
+	 * WorkerNavigator has userAgent too
+	 */
+	bool BundlesKeepStencilReference()
+	{
+#if PLATFORM_WASM
+		static const bool bKeep = EM_ASM_INT({
+			var Agent = (typeof navigator !== "undefined" && navigator.userAgent) ? navigator.userAgent : "";
+			return Agent.indexOf("Firefox") < 0 ? 1 : 0;
+		}) != 0;
+		return bKeep;
+#else
+		return true;
+#endif
+	}
+
+	/** Executor: the draw's depth-stencil state tests or writes the stencil of the pass's depth target */
+	bool DrawUsesStencil()
+	{
+		const FExecState& S = Exec();
+		if (!S.GraphicsInit.DepthStencilState
+			|| (S.DepthFormat != WGPUTextureFormat_Depth24PlusStencil8 && S.DepthFormat != WGPUTextureFormat_Depth32FloatStencil8))
+		{
+			return false;
+		}
+		const FDepthStencilStateInitializerRHI& D = static_cast<FWebGPUDepthStencilState*>(S.GraphicsInit.DepthStencilState)->Initializer;
+		return D.bEnableFrontFaceStencil || D.bEnableBackFaceStencil;
+	}
+
+	/** Executor: where bundles do not keep the pass's stencil reference, a draw that uses the stencil goes straight into the
+	 *  pass (its pipeline is set on the pass, which applies the reference) and the segment before it is encoded first */
+	struct FStencilDrawScope
+	{
+		TOptional<FBundleDirectScope> Direct;
+		FStencilDrawScope()
+		{
+			if (!BundlesKeepStencilReference() && DrawUsesStencil())   // before PrepareDraw, which may begin a lazy pass
+			{
+				Direct.Emplace();
+			}
+		}
+	};
 
 	/** Executor: sets the pipeline and bind groups for a draw; false when something is missing. an indexed
 	 *  draw passes its index buffer, whose format a strip pipeline needs */
@@ -2067,8 +2119,10 @@ void FWebGPUCommandContext::RHIDrawPrimitive(uint32 BaseVertexIndex, uint32 NumP
 		if ((GVolumePass.bActive || (GVolumePass.bLayersOnDemand && IsVolumeSliceDraw())) && NumInstances < (1u << 16))
 		{
 			DrawVolumeSlices(BaseVertexIndex, NumPrimitives, NumInstances);   // a pass into every slice of a volume
+			return;
 		}
-		else if (PrepareDraw())
+		FStencilDrawScope StencilScope;
+		if (PrepareDraw())
 		{
 			FSubmitStats::Add(EStat::Draws);
 			PassDraw(VertexCount(S.GraphicsInit.PrimitiveType, NumPrimitives), FMath::Max(NumInstances, 1u), BaseVertexIndex, 0);
@@ -2105,6 +2159,7 @@ void FWebGPUCommandContext::RHIDrawIndexedPrimitive(FRHIBuffer* IndexBuffer, int
 		Pending.Apply();   // folded state
 		FScopedStatMicros Timed(EStat::DrawMicros);
 		FExecState& S = Exec();
+		FStencilDrawScope StencilScope;
 		if (PrepareDraw(false, Index.GetReference()))
 		{
 			FSubmitStats::Add(EStat::Draws);
