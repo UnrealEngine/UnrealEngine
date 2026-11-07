@@ -93,7 +93,7 @@ public:
 		enum class EType : uint8 { KeyDown, KeyUp, KeyChar, MouseDown, MouseUp, MouseMove, Wheel, ReleaseKeys, TouchStart, TouchMove, TouchEnd, Resize };
 		EType Type = EType::KeyDown;
 		int32 Code = 0;       // keys: the DOM key code (sided for Shift, Control and Alt); mouse: the DOM button; touch: UE's touch index
-		uint32 Character = 0; // KeyDown, KeyUp, KeyChar: the printable character, or 0
+		uint32 Character = 0; // KeyDown, KeyUp, KeyChar: the printable character, 8 for Backspace (0 with Meta or while an IME composes), or 0
 		bool bRepeat = false;
 		float X = 0.0f, Y = 0.0f;   // canvas pixels
 		float DX = 0.0f, DY = 0.0f; // MouseMove: movement in canvas pixels; Wheel: DY in notches
