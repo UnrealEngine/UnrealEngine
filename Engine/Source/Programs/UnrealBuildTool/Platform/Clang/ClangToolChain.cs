@@ -225,6 +225,9 @@ namespace UnrealBuildTool
 		readonly Lazy<ClangToolChainInfo> LazyInfo;
 		protected ClangToolChainInfo Info => LazyInfo.Value;
 
+		/// <inheritdoc/>
+		public override Version? GetClangVersion() => Info.ClangVersion;
+
 		protected ClangToolChainOptions Options;
 
 		protected bool bOptimizeForDebugging => Options.HasFlag(ClangToolChainOptions.OptimizeForDebugging);

@@ -32,8 +32,9 @@ namespace UnrealBuildTool
 		/// destructor otherwise costs a destructor stub and an atexit registration, several tens of thousands in a game (each
 		/// static console variable or command among them). Objects that are not static, such as a console command owned by a
 		/// class member or a TUniquePtr, are destroyed as before, so they still unregister when their owner goes away. Only for
-		/// a monolithic executable, whose code never unloads (not a modular target, nor one compiled as a DLL), and only with Clang
-		/// (clang-cl on Windows): UBT refuses it otherwise.
+		/// a monolithic executable, whose code never unloads (not a modular target, nor one compiled as a DLL), and only with a Clang
+		/// (clang-cl on Windows) based on LLVM 20.1 or later; on Apple, an Xcode that Apple_SDK.json maps to LLVM 20.1 or later.
+		/// UBT refuses it otherwise whenever it builds the target's makefile (not when generating project files).
 		/// Default false.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]

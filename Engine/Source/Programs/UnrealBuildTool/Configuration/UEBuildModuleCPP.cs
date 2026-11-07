@@ -174,7 +174,8 @@ namespace UnrealBuildTool
 						BuildProducts.Add(generatedItem, BuildProductType.BuildResource);
 					}
 				}
-				if (Rules.Target.LinkType == TargetLinkType.Monolithic)
+				// A module that skips compilation (ModuleRules.bSkipCompilation) writes no precompiled manifest
+				if (Rules.Target.LinkType == TargetLinkType.Monolithic && !Rules.bSkipCompilation)
 				{
 					BuildProducts.Add(PrecompiledManifestLocation, BuildProductType.BuildResource);
 
@@ -663,8 +664,15 @@ namespace UnrealBuildTool
 			Graph.AddHeaderFiles(InputFiles.AllHeaderFiles.ToArray());
 
 			// A module that skips compilation (ModuleRules.bSkipCompilation) compiles nothing, neither its sources nor its UHT output
+			// (UEBuildTarget.ValidateBuildOnlyOptions refuses it wherever the module could be loaded by name)
 			if (Rules.bSkipCompilation)
 			{
+				// Its generated files are still written, as on the compile path below (which also compiles the .cpp ones): the headers
+				// are build products and on its dependents' include path
+				foreach (KeyValuePair<string, IEnumerable<string>> kv in Rules.FilesToGenerate)
+				{
+					Graph.CreateIntermediateTextFile(FileReference.Combine(IntermediateDirectory, "Gen", kv.Key), kv.Value, false);
+				}
 				return LinkInputFiles;
 			}
 

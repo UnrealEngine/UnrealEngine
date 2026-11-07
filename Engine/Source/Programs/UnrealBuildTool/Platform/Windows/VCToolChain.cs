@@ -28,6 +28,17 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected VCEnvironment EnvVars;
 
+		/// <inheritdoc/>
+		public override Version? GetClangVersion()
+		{
+			if (!EnvVars.Compiler.IsClang())
+			{
+				return null;
+			}
+			VersionNumber ClangVersion = EnvVars.Compiler.IsIntel() ? MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(EnvVars.CompilerPath) : EnvVars.CompilerVersion;
+			return Version.TryParse(ClangVersion.ToString(), out Version? Result) ? Result : null;
+		}
+
 		public VCToolChain(ReadOnlyTargetRules Target, ILogger Logger)
 			: base(Logger)
 		{
