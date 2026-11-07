@@ -5,6 +5,7 @@
 #if WITH_AUTOMATION_TESTS
 
 #include "Cache/UnrealCanvasAssetConversionCache.h"
+#include "Editor.h"
 #include "RenderUtils.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnrealCanvasCacheMeshRecipeSubstrate,
@@ -24,6 +25,29 @@ bool FUnrealCanvasCacheMeshRecipeSubstrate::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("%s maps to the mesh kind"), Other), Desc != nullptr && Desc->Kind == TEXT("mesh"));
 	}
 	TestNull(TEXT("A variant alone names no kind"), UUnrealCanvasAssetConversionCache::FindConversionKindForRecipe(TEXT("substrate")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnrealCanvasCacheConversionProgress,
+	"UnrealCanvas.AssetCache.ConversionProgress",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUnrealCanvasCacheConversionProgress::RunTest(const FString& Parameters)
+{
+	const UUnrealCanvasAssetConversionCache* Cache = GEditor ? GEditor->GetEditorSubsystem<UUnrealCanvasAssetConversionCache>() : nullptr;
+	if (!TestNotNull(TEXT("The conversion cache runs in the editor"), Cache))
+	{
+		return false;
+	}
+	using EStage = FUnrealCanvasConversionProgress::EStage;
+	const FString Unknown = FString::ChrN(64, TEXT('e'));
+	TestTrue(TEXT("An artifact nobody asked for is not converting"), Cache->GetConversionProgress(TEXT("mesh"), Unknown).Stage == EStage::None);
+	TestTrue(TEXT("A kind with no recipe has no conversion"), Cache->GetConversionProgress(TEXT("nokind"), Unknown).Stage == EStage::None);
+	TestTrue(TEXT("A malformed hash has no conversion"), Cache->GetConversionProgress(TEXT("mesh"), TEXT("not-a-hash")).Stage == EStage::None);
+
+	// A first conversion in a session still gets an estimate.
+	const FUnrealCanvasConversionKindDesc* Mesh = UUnrealCanvasAssetConversionCache::FindConversionKind(TEXT("mesh"));
+	TestTrue(TEXT("The mesh kind estimates its imports before timing one"), Mesh != nullptr && Mesh->DefaultSecondsPerMB > 0.0);
 	return true;
 }
 

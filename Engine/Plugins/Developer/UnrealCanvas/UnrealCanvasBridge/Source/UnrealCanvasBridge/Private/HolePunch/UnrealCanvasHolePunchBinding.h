@@ -263,10 +263,10 @@ public:
 	 *  state; extra surfaces are matched to their tiers by key, so the page may
 	 *  insert, remove and reorder keyed surfaces freely: each keeps its open clip
 	 *  and its sync group state, and only its place in the stack follows the list,
-	 *  FUnrealCanvasPunchSurfaceSlots), "stills" (RenderStill) and "sceneCovers"
+	 *  FUnrealCanvasPunchSurfaceSlots), "stills" (RenderStill), "sceneCovers"
 	 *  (covers are cut out of a 3D view too, and the pointer over one is the
-	 *  page's, SUnrealCanvasPunchCutout). The web uses them only on a build that
-	 *  lists them. */
+	 *  page's, SUnrealCanvasPunchCutout) and "conversionProgress"
+	 *  (GetConversionProgress). The web uses them only on a build that lists them. */
 	UFUNCTION()
 	FString GetPunchFeatures();
 
@@ -284,6 +284,17 @@ public:
 	 *  and sends it back as the rect's `cam`. */
 	UFUNCTION()
 	FString GetContentState();
+
+	/** JS-callable: where Unreal's conversion of an artifact stands, so a page that shows its own picture of the
+	 *  content until Unreal can (a big mesh converts for tens of seconds) can say how far along it is. Takes
+	 *  `{"view","hash"}` and returns `{"stage","ahead","elapsed","estimate"}`: `stage` "queued", "importing",
+	 *  "cached" or "none" (not converting: never asked for, its conversion failed, or a view that is not a
+	 *  conversion kind, such as "uasset", whose fallback artifact is asked about by its own kind), `ahead` the
+	 *  conversions that run before a queued one, `elapsed` the seconds an import has run and `estimate` the seconds
+	 *  the whole import is expected to take (0 when unknown). Listed as the "conversionProgress" feature. Game
+	 *  thread. */
+	UFUNCTION()
+	FString GetConversionProgress(const FString& RequestJson);
 
 	/** JS-callable capability handshake for mesh map views: JSON array of the
 	 *  View picker ids this build draws natively ("lit" first). The web punches

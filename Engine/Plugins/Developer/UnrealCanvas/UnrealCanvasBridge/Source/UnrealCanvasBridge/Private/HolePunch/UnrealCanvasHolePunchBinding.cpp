@@ -11,6 +11,7 @@
 
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "Editor.h"
 #include "HAL/PlatformTime.h"
 #include "IImageWrapperModule.h"
 #include "Misc/Paths.h"
@@ -776,7 +777,49 @@ FString UUnrealCanvasHolePunchBinding::GetViewExtensions()
 
 FString UUnrealCanvasHolePunchBinding::GetPunchFeatures()
 {
-	return TEXT("[\"meshWipe\",\"surfaces\",\"videoSurfaces\",\"videoZoom\",\"videoPlans\",\"videoBlend\",\"videoPlanTurns\",\"videoSync\",\"contentState\",\"covers\",\"liveSurfaces\",\"videoTimeline\",\"stills\",\"sceneCovers\"]");
+	return TEXT("[\"meshWipe\",\"surfaces\",\"videoSurfaces\",\"videoZoom\",\"videoPlans\",\"videoBlend\",\"videoPlanTurns\",\"videoSync\",\"contentState\",\"covers\",\"liveSurfaces\",\"videoTimeline\",\"stills\",\"sceneCovers\",\"conversionProgress\"]");
+}
+
+FString UUnrealCanvasHolePunchBinding::GetConversionProgress(const FString& RequestJson)
+{
+	FUnrealCanvasConversionProgress Progress;
+	TSharedPtr<FJsonObject> Request;
+	FString View;
+	FString Hash;
+	if (FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(RequestJson), Request) && Request.IsValid()
+		&& Request->TryGetStringField(TEXT("view"), View) && Request->TryGetStringField(TEXT("hash"), Hash) && GEditor)
+	{
+		if (const UUnrealCanvasAssetConversionCache* Cache = GEditor->GetEditorSubsystem<UUnrealCanvasAssetConversionCache>())
+		{
+			Progress = Cache->GetConversionProgress(View, Hash.ToLower());
+		}
+	}
+	const TCHAR* Stage = TEXT("none");
+	switch (Progress.Stage)
+	{
+	case FUnrealCanvasConversionProgress::EStage::Queued:
+		Stage = TEXT("queued");
+		break;
+	case FUnrealCanvasConversionProgress::EStage::Importing:
+		Stage = TEXT("importing");
+		break;
+	case FUnrealCanvasConversionProgress::EStage::Cached:
+		Stage = TEXT("cached");
+		break;
+	default:
+		break;
+	}
+
+	const TSharedRef<FJsonObject> Answer = MakeShared<FJsonObject>();
+	Answer->SetStringField(TEXT("stage"), Stage);
+	Answer->SetNumberField(TEXT("ahead"), Progress.Ahead);
+	Answer->SetNumberField(TEXT("elapsed"), FMath::RoundToDouble(Progress.ElapsedSeconds * 10.0) / 10.0);
+	Answer->SetNumberField(TEXT("estimate"), FMath::RoundToDouble(Progress.EstimatedSeconds * 10.0) / 10.0);
+	FString Out;
+	const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =
+		TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Out);
+	FJsonSerializer::Serialize(Answer, Writer);
+	return Out;
 }
 
 FString UUnrealCanvasHolePunchBinding::GetContentState()

@@ -21,6 +21,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
+#include "Interfaces/Interface_AsyncCompilation.h"
 #include "Misc/DateTime.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/EngineVersion.h"
@@ -316,6 +317,8 @@ static TArray<FUnrealCanvasConversionKindDesc>& GetConversionKinds()
 		// punches fail-safe (unknown kind → web tier keeps the surface).
 		FUnrealCanvasConversionKindDesc Splat{ TEXT("splat"), TEXT("splat1"), TEXT("Splats"), { TEXT("ply"), TEXT("spz") } };
 		Splat.bSplatEnvironment = true;
+		// A 24 MB, 100k-splat file imported in about a second.
+		Splat.DefaultSecondsPerMB = 0.05;
 		// No Interchange translator reads .ply/.spz, so this is a legacy factory
 		// import: done when ImportAssetTasks returns, never pending.
 		Splat.Import = [](const FString& File, const FString& Folder, const FString& Name, TArray<FString>& /*Siblings*/, FString& Error, FUnrealCanvasPendingImport& /*Pending*/)
@@ -344,6 +347,8 @@ static TArray<FUnrealCanvasConversionKindDesc>& GetConversionKinds()
 			Mesh.Extensions.Add(Extension);
 		}
 		Mesh.Import = &UnrealCanvasCacheImportMesh;
+		// A 92 MB GLB (1.5M triangles, three 4K textures) imported in 30 s on 16 cores.
+		Mesh.DefaultSecondsPerMB = 0.33;
 		Kinds.Add(MoveTemp(Mesh));
 	}
 	return Kinds;
@@ -724,6 +729,7 @@ FString UUnrealCanvasAssetConversionCache::EnqueueConvert(
 	Job.FilePath = FilePath;
 	Job.Hash = Hash;
 	Job.Recipe = Recipe;
+	Job.SourceBytes = FMath::Max<int64>(0, IFileManager::Get().FileSize(*FilePath));
 	Job.bUrgent = bUrgent;
 	QueuedOrInFlight.Add(Key);
 	if (bUrgent)
@@ -762,7 +768,10 @@ bool UUnrealCanvasAssetConversionCache::TickPump(float /*DeltaSeconds*/)
 			TGuardValue<bool> ImportGuard(bImportInProgress, true);
 			Primary = Done.Import.Finish(Siblings, Error);
 		}
-		FinishJob(Done.Job, Done.EntryDiskDir, Primary, MoveTemp(Siblings), MoveTemp(Error));
+		if (FinishJob(Done.Job, Done.EntryDiskDir, Primary, MoveTemp(Siblings), MoveTemp(Error)))
+		{
+			RecordImportTime(Done.Job, FPlatformTime::Seconds() - Done.StartedAt);
+		}
 		QueuedOrInFlight.Remove(Done.Job.Key);
 		LastImportEndTime = FPlatformTime::Seconds();
 		return true;
@@ -951,6 +960,7 @@ void UUnrealCanvasAssetConversionCache::RunJob(const FJob& Job)
 	UObject* Primary = nullptr;
 	TArray<FString> Siblings;
 	FUnrealCanvasPendingImport Pending;
+	const double StartedAt = FPlatformTime::Seconds();
 	if (KindDesc && KindDesc->Import)
 	{
 		TGuardValue<bool> ImportGuard(bImportInProgress, true);
@@ -966,14 +976,17 @@ void UUnrealCanvasAssetConversionCache::RunJob(const FJob& Job)
 		// Keep the claim and the dedup marker; TickPump finishes the job once
 		// the import has run.
 		UE_LOGF(LogUnrealCanvasAssetCache, Verbose, "Import of %ls runs in the background; finishing it when it has run.", *Job.Key);
-		PendingImports.Add({ Job, EntryDiskDir, FPlatformTime::Seconds(), MoveTemp(Pending) });
+		PendingImports.Add({ Job, EntryDiskDir, FPlatformTime::Seconds(), MoveTemp(Pending), StartedAt });
 		bDeferred = true;
 		return;
 	}
-	FinishJob(Job, EntryDiskDir, Primary, MoveTemp(Siblings), MoveTemp(Error));
+	if (FinishJob(Job, EntryDiskDir, Primary, MoveTemp(Siblings), MoveTemp(Error)))
+	{
+		RecordImportTime(Job, FPlatformTime::Seconds() - StartedAt);
+	}
 }
 
-void UUnrealCanvasAssetConversionCache::FinishJob(const FJob& Job, const FString& EntryDiskDir, UObject* Primary, TArray<FString> Siblings, FString Error)
+bool UUnrealCanvasAssetConversionCache::FinishJob(const FJob& Job, const FString& EntryDiskDir, UObject* Primary, TArray<FString> Siblings, FString Error)
 {
 	// The cache owns saving its own packages; the editor must never think it does.
 	//
@@ -1010,7 +1023,7 @@ void UUnrealCanvasAssetConversionCache::FinishJob(const FJob& Job, const FString
 		// already failed. Only when no entry.json landed — never a real entry.
 		ReleaseClaim(EntryDiskDir);
 		OnEntryReady.Broadcast(Job.Key, false, FSoftObjectPath());
-		return;
+		return false;
 	}
 
 	FUnrealCanvasCacheEntry Entry;
@@ -1031,6 +1044,77 @@ void UUnrealCanvasAssetConversionCache::FinishJob(const FJob& Job, const FString
 
 	UE_LOGF(LogUnrealCanvasAssetCache, Log, "Cached %ls -> %ls (%.1f MB)", *Job.Key, *Entry.Primary, Entry.SizeBytes / (1024.0 * 1024.0));
 	OnEntryReady.Broadcast(Job.Key, true, FSoftObjectPath(Entry.Primary));
+	return true;
+}
+
+void UUnrealCanvasAssetConversionCache::RecordImportTime(const FJob& Job, double Seconds)
+{
+	const double MB = Job.SourceBytes / (1024.0 * 1024.0);
+	if (MB <= 0.0 || Seconds <= 0.0)
+	{
+		return;
+	}
+	const double Sample = Seconds / MB;
+	// Half from the latest import: a machine's speed shows after one, and settles over a few.
+	double& Average = SecondsPerMBByKind.FindOrAdd(Job.Kind, Sample);
+	Average = 0.5 * (Average + Sample);
+}
+
+double UUnrealCanvasAssetConversionCache::EstimateImportSeconds(const FString& Kind, int64 SourceBytes) const
+{
+	double SecondsPerMB = 0.0;
+	if (const double* Timed = SecondsPerMBByKind.Find(Kind))
+	{
+		SecondsPerMB = *Timed;
+	}
+	else if (const FUnrealCanvasConversionKindDesc* Desc = FindConversionKind(Kind))
+	{
+		SecondsPerMB = Desc->DefaultSecondsPerMB;
+	}
+	return SecondsPerMB * SourceBytes / (1024.0 * 1024.0);
+}
+
+FUnrealCanvasConversionProgress UUnrealCanvasAssetConversionCache::GetConversionProgress(const FString& Kind, const FString& Hash) const
+{
+	FUnrealCanvasConversionProgress Progress;
+	const FString Recipe = RecipeForKind(Kind);
+	if (Recipe.IsEmpty() || !IsValidArtifactHash(Hash))
+	{
+		return Progress;
+	}
+	const FString Key = MakeKey(Hash, Recipe);
+	// The same staleness guard as every other entry-trust site: another editor's eviction deletes the package but not
+	// this session's entry, and the next resolve converts it again.
+	if (const FUnrealCanvasCacheEntry* Entry = Entries.Find(Key))
+	{
+		if (FPackageName::DoesPackageExist(FSoftObjectPath(Entry->Primary).GetLongPackageName()))
+		{
+			Progress.Stage = FUnrealCanvasConversionProgress::EStage::Cached;
+			return Progress;
+		}
+	}
+	for (const FPendingJob& Pending : PendingImports)
+	{
+		if (Pending.Job.Key == Key)
+		{
+			Progress.Stage = FUnrealCanvasConversionProgress::EStage::Importing;
+			Progress.ElapsedSeconds = FPlatformTime::Seconds() - Pending.StartedAt;
+			Progress.EstimatedSeconds = EstimateImportSeconds(Kind, Pending.Job.SourceBytes);
+			return Progress;
+		}
+	}
+	for (int32 Index = 0; Index < Queue.Num(); ++Index)
+	{
+		if (Queue[Index].Key == Key)
+		{
+			Progress.Stage = FUnrealCanvasConversionProgress::EStage::Queued;
+			// A background job also waits for the imports already running; an urgent one runs alongside them.
+			Progress.Ahead = Index + (Queue[Index].bUrgent ? 0 : PendingImports.Num());
+			Progress.EstimatedSeconds = EstimateImportSeconds(Kind, Queue[Index].SourceBytes);
+			return Progress;
+		}
+	}
+	return Progress;
 }
 
 /** Saves an import's packages. The importers save them here rather than through
@@ -1155,6 +1239,44 @@ static UObject* UnrealCanvasCacheImportSplat(
 static UObject* FinishCacheMeshImport(const UAssetImportTask& Task, const FString& FilePath, const FString& ImportedCopy,
 	const FString& DestFolder, TArray<FString>& OutSiblings, FString& OutError);
 
+/** What a finished import into DestFolder made: what its task reports and every asset in the folder. The task does
+ *  not report everything: when a texture's virtual texturing does not match its material's sampler, Interchange's
+ *  material factory duplicates it into a new "<texture>_nonVT" (or "_VT") package and points the material at the
+ *  copy. */
+static TArray<UObject*> CollectImportedAssets(const UAssetImportTask& Task, const FString& DestFolder)
+{
+	TArray<UObject*> Created = Task.GetObjects();
+	const FString FolderPrefix = DestFolder + TEXT("/");
+	for (TObjectIterator<UPackage> It; It; ++It)
+	{
+		if (It->GetName().StartsWith(FolderPrefix) && !It->HasAnyFlags(RF_Transient))
+		{
+			UObject* Asset = It->FindAssetInPackage();
+			if (IsValid(Asset))
+			{
+				Created.AddUnique(Asset);
+			}
+		}
+	}
+	return Created;
+}
+
+/** The assets of a finished import, once nothing among them still builds (an async mesh or texture build). */
+struct FUnrealCanvasImportedAssets
+{
+	bool bCollected = false;
+	TArray<TWeakObjectPtr<UObject>> Assets;
+
+	bool IsAnyBuilding() const
+	{
+		return Assets.ContainsByPredicate([](const TWeakObjectPtr<UObject>& Weak)
+		{
+			const IInterface_AsyncCompilation* Compiling = Cast<IInterface_AsyncCompilation>(Weak.Get());
+			return Compiling && Compiling->IsCompiling();
+		});
+	}
+};
+
 static UObject* UnrealCanvasCacheImportMesh(
 	const FString& FilePath, const FString& DestFolder, const FString& /*AssetName*/,
 	TArray<FString>& OutSiblings, FString& OutError, FUnrealCanvasPendingImport& OutPending)
@@ -1225,7 +1347,26 @@ static UObject* UnrealCanvasCacheImportMesh(
 		// ImportAssetTasks returned before the import ran. The pump finishes it
 		// once it has.
 		UE::UnrealCanvasBridge::Import::TrackAsyncImport(Task.Get());
-		OutPending.IsDone = [Task]() { return Task->IsAsyncImportComplete(); };
+		// Interchange reports the import complete while the mesh is building again: its post-import step calls
+		// PostEditChange on every asset it imported, which starts a second build. Saving a mesh waits for its build on
+		// the game thread (seconds for a big one), so the import is done once nothing it made still builds.
+		const TSharedRef<FUnrealCanvasImportedAssets> Imported = MakeShared<FUnrealCanvasImportedAssets>();
+		OutPending.IsDone = [Task, DestFolder, Imported]()
+		{
+			if (!Task->IsAsyncImportComplete())
+			{
+				return false;
+			}
+			if (!Imported->bCollected)
+			{
+				Imported->bCollected = true;
+				for (UObject* Asset : CollectImportedAssets(*Task, DestFolder))
+				{
+					Imported->Assets.Add(Asset);
+				}
+			}
+			return !Imported->IsAnyBuilding();
+		};
 		OutPending.Finish = [Task, FilePath, TempFilePath, DestFolder, TempDir](TArray<FString>& Siblings, FString& Error)
 		{
 			ON_SCOPE_EXIT
@@ -1255,23 +1396,9 @@ static UObject* FinishCacheMeshImport(const UAssetImportTask& Task, const FStrin
 	IAssetRegistry& AssetRegistry =
 		FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
 	const TArray<UObject*> Reported = Task.GetObjects();
-	TArray<UObject*> Created = Reported;
-	// The task does not report everything the import made. When a texture's virtual texturing does
-	// not match its material's sampler, Interchange's material factory duplicates it into a new
-	// "<texture>_nonVT" (or "_VT") package and points the material at the copy. Unsaved, the copy
-	// lives only in this session, and every other session loads the material without its textures.
-	const FString FolderPrefix = DestFolder + TEXT("/");
-	for (TObjectIterator<UPackage> It; It; ++It)
-	{
-		if (It->GetName().StartsWith(FolderPrefix) && !It->HasAnyFlags(RF_Transient))
-		{
-			UObject* Asset = It->FindAssetInPackage();
-			if (IsValid(Asset))
-			{
-				Created.AddUnique(Asset);
-			}
-		}
-	}
+	// Every asset in the folder, not only what the task reports: an unsaved "_nonVT" texture copy would live only in
+	// this session, and every other session would load the material without its textures.
+	TArray<UObject*> Created = CollectImportedAssets(Task, DestFolder);
 	// The assets name the copy as their source, which is deleted after the import: name the artifact
 	// instead, so a promoted mesh can still be reimported from it.
 	FReimportManager* Reimport = FReimportManager::Instance();
