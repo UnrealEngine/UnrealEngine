@@ -452,7 +452,7 @@ namespace DistanceFieldMipPackCodec
 						int P;
 						if constexpr (Mode == ModeColumn)
 						{
-							P = PredictColumn(Ctx.Columns[uint64_t(BY * 7 + Y) * Ctx.NX + BX * 7 + X], int32_t(BZ * 7 + Z));
+							P = PredictColumn(Ctx.Columns[(uint64_t(BY) * 7 + Y) * Ctx.NX + uint64_t(BX) * 7 + X], int32_t(BZ * 7 + Z));
 						}
 						else
 						{
@@ -473,7 +473,7 @@ namespace DistanceFieldMipPackCodec
 					{
 						if constexpr (Mode == ModeColumn)
 						{
-							const int P = PredictColumn(Ctx.Columns[uint64_t(BY * 7 + Y) * Ctx.NX + BX * 7 + X], int32_t(BZ * 7 + Z));
+							const int P = PredictColumn(Ctx.Columns[(uint64_t(BY) * 7 + Y) * Ctx.NX + uint64_t(BX) * 7 + X], int32_t(BZ * 7 + Z));
 							Row[X] = uint8_t((P + R[ColumnInteriorIndex(X, Y, Z)]) & 255);
 						}
 						else
@@ -535,7 +535,7 @@ namespace DistanceFieldMipPackCodec
 			const FColumn* ColumnRow = nullptr;
 			if constexpr (Mode == ModeColumn)
 			{
-				ColumnRow = Ctx.Columns + uint64_t(BY * 7) * Ctx.NX + BX * 7;
+				ColumnRow = Ctx.Columns + uint64_t(BY) * 7 * Ctx.NX + uint64_t(BX) * 7;
 			}
 			const uint32_t NX = Ctx.NX;
 			(void)NX;
@@ -606,7 +606,7 @@ namespace DistanceFieldMipPackCodec
 			if constexpr (Mode == ModeColumn)
 			{
 				const uint32_t NX = Ctx.NX;
-				const FColumn* ColumnRow = Ctx.Columns + uint64_t(BY * 7) * NX + BX * 7;
+				const FColumn* ColumnRow = Ctx.Columns + uint64_t(BY) * 7 * NX + uint64_t(BX) * 7;
 				// in the residuals' order: column by column (y, then x), each column bottom to top; the line advances by
 				// one slope step per voxel (the same values as PredictColumn)
 				const uint8_t* R = Residuals;
@@ -1345,7 +1345,7 @@ namespace DistanceFieldMipPackCodec
 		// voxels against the side-data bits.
 		inline FColumn FitColumn(const uint8_t* V, const uint8_t* M, int32_t NZ, const FColumn& Pred, int32_t* Diff)
 		{
-			int32_t Folds[5];
+			int32_t Folds[5] = {};	// only the first NumFolds entries (the ones written) are read; zeroed anyway, as static analysis cannot see that
 			int NumFolds = 0;
 			auto AddFold = [&](int32_t F)
 			{
@@ -1500,7 +1500,7 @@ namespace DistanceFieldMipPackCodec
 
 		inline uint64_t MaxSideBytes(const FMipShape& S)
 		{
-			return 8 + uint64_t(7 * S.SizeX + 1) * (7 * S.SizeY + 1) * 3 * 10;
+			return 8 + (uint64_t(S.SizeX) * 7 + 1) * (uint64_t(S.SizeY) * 7 + 1) * 3 * 10;
 		}
 	}
 
@@ -1630,7 +1630,7 @@ namespace DistanceFieldMipPackCodec
 					if (!CopySource(N, X, Y, Z, &Copy))
 					{
 						const int Pred = Mode == ModeColumn
-							? PredictColumn(Columns[uint64_t(BY * 7 + Y) * NX + BX * 7 + X], int32_t(BZ * 7 + Z))
+							? PredictColumn(Columns[(uint64_t(BY) * 7 + Y) * NX + uint64_t(BX) * 7 + X], int32_t(BZ * 7 + Z))
 							: PredictFace(Brick, X, Y, Z);
 						*Face++ = uint8_t((Brick[Z * 64 + Y * 8 + X] - Pred) & 255);
 					}
@@ -1644,7 +1644,7 @@ namespace DistanceFieldMipPackCodec
 						{
 							for (int X = 1; X < 8; ++X)
 							{
-								const int Pred = PredictColumn(Columns[uint64_t(BY * 7 + Y) * NX + BX * 7 + X], int32_t(BZ * 7 + Z));
+								const int Pred = PredictColumn(Columns[(uint64_t(BY) * 7 + Y) * NX + uint64_t(BX) * 7 + X], int32_t(BZ * 7 + Z));
 								R[ColumnInteriorIndex(X, Y, Z)] = uint8_t((Brick[Z * 64 + Y * 8 + X] - Pred) & 255);
 							}
 						}
@@ -1689,7 +1689,7 @@ namespace DistanceFieldMipPackCodec
 				{
 					for (int Y = 0; Y < 8; ++Y)
 					{
-						const uint64_t Row = (uint64_t(BZ * 7 + Z) * NY + BY * 7 + Y) * NX + BX * 7;
+						const uint64_t Row = ((uint64_t(BZ) * 7 + Z) * NY + uint64_t(BY) * 7 + Y) * NX + uint64_t(BX) * 7;
 						memcpy(Vol + Row, Brick + Z * 64 + Y * 8, 8);
 						memset(Mask + Row, 1, 8);
 					}
