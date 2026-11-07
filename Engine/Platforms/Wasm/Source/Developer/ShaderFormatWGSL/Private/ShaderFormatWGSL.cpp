@@ -69,8 +69,10 @@ static const FName NAME_SF_WEBGPU_ES3_1_DEFERRED(TEXT("SF_WEBGPU_ES3_1_DEFERRED"
 // built-ins, Flat on integers); ...0C: no -2147483648 literal outside a private variable's initialiser (the iOS browser's Metal
 // translation); ...0D: Tint writes a struct's leading padding as one sized member and gives internal declarations short
 // names (--short-internal-names); ...10 (...0E and ...0F were only ever in shelves): a stub's first line names the compile
-// input's source file and entry point, not the job's shader name, so cached stubs drop the name that varied between cooks
-static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A000000010");
+// input's source file and entry point, not the job's shader name, so cached stubs drop the name that varied between cooks;
+// ...11: a function declared to return RWBuffer<T> returns each ?: (as if/else) and each other return that is not a plain
+// reference through a local (ReturnChosenRWBuffersThroughIf: Niagara's GPU data channel writes were stubs)
+static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A000000011");
 // Change to recompile every SF_WEBGPU_ES3_1 shader (and only those); ...01: the mobile tier's compute shaders over 8 or 10
 // storage buffers carry a gathered variant for devices with fewer than 16 per stage (Chrome on Apple GPUs has 10); ...03:
 // no dual-source blending slots in this tier again (...02 had them); ...05: stencil reads use the .x component
@@ -671,6 +673,466 @@ namespace WGSL
 			Source = MoveTemp(Out);
 		}
 		return bChanged;
+	}
+
+	namespace ChosenBuffer
+	{
+		bool IsIdentifierChar(TCHAR C)
+		{
+			return FChar::IsAlnum(C) || C == TEXT('_');
+		}
+
+		/** 1 for an opening bracket, -1 for a closing one, else 0 */
+		int32 BracketStep(TCHAR C)
+		{
+			return (C == TEXT('(') || C == TEXT('[') || C == TEXT('{')) ? 1 : ((C == TEXT(')') || C == TEXT(']') || C == TEXT('}')) ? -1 : 0);
+		}
+
+		int32 SkipWhitespace(const FString& Text, int32 At)
+		{
+			while (At < Text.Len() && FChar::IsWhitespace(Text[At]))
+			{
+				++At;
+			}
+			return At;
+		}
+
+		/** Where the bracket that closes the one at Open is, or INDEX_NONE */
+		int32 FindClosing(const FString& Text, int32 Open, TCHAR OpenChar, TCHAR CloseChar)
+		{
+			int32 Depth = 0;
+			for (int32 At = Open; At < Text.Len(); ++At)
+			{
+				if (Text[At] == OpenChar)
+				{
+					++Depth;
+				}
+				else if (Text[At] == CloseChar && --Depth == 0)
+				{
+					return At;
+				}
+			}
+			return INDEX_NONE;
+		}
+
+		/** The condition and the operands of an expression that is one ?: as a whole (outer parentheses aside): not a ?: inside
+		 *  brackets, nor one under an assignment or a comma */
+		bool SplitConditional(const FString& Expression, FString& OutCondition, FString& OutIfTrue, FString& OutIfFalse)
+		{
+			FString Text = Expression.TrimStartAndEnd();
+			while (Text.StartsWith(TEXT("(")) && FindClosing(Text, 0, TEXT('('), TEXT(')')) == Text.Len() - 1)
+			{
+				Text = Text.Mid(1, Text.Len() - 2).TrimStartAndEnd();
+			}
+			int32 Depth = 0;
+			int32 Question = INDEX_NONE;
+			for (int32 At = 0; At < Text.Len(); ++At)
+			{
+				const TCHAR C = Text[At];
+				const int32 Step = BracketStep(C);
+				Depth += Step;
+				if (Step != 0 || Depth != 0)
+				{
+					continue;
+				}
+				if (C == TEXT(','))
+				{
+					return false;
+				}
+				if (C == TEXT('=') && Question == INDEX_NONE)
+				{
+					const TCHAR Prev = At > 0 ? Text[At - 1] : TEXT(' ');
+					const TCHAR Next = At + 1 < Text.Len() ? Text[At + 1] : TEXT(' ');
+					if (Next != TEXT('=') && Prev != TEXT('=') && Prev != TEXT('!') && Prev != TEXT('<') && Prev != TEXT('>'))
+					{
+						return false;   // an assignment, which takes the whole ?: as its value
+					}
+				}
+				if (C == TEXT('?') && Question == INDEX_NONE)
+				{
+					Question = At;
+				}
+			}
+			if (Question == INDEX_NONE)
+			{
+				return false;
+			}
+			// The ':' of this '?': a nested ?: takes the ones before it, and '::' is the scope operator
+			int32 Nested = 0;
+			Depth = 0;
+			for (int32 At = Question + 1; At < Text.Len(); ++At)
+			{
+				const TCHAR C = Text[At];
+				const int32 Step = BracketStep(C);
+				Depth += Step;
+				if (Step != 0 || Depth != 0)
+				{
+					continue;
+				}
+				if (C == TEXT('?'))
+				{
+					++Nested;
+				}
+				else if (C == TEXT(':') && At + 1 < Text.Len() && Text[At + 1] == TEXT(':'))
+				{
+					++At;
+				}
+				else if (C == TEXT(':') && Nested-- == 0)
+				{
+					OutCondition = Text.Left(Question).TrimStartAndEnd();
+					OutIfTrue = Text.Mid(Question + 1, At - Question - 1);
+					OutIfFalse = Text.Mid(At + 1);
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/** True for an expression that is a plain reference as a whole (outer parentheses aside): a name, or names joined by '.'
+		 *  or '::', with no call and no index. DXC finds the counter of such a return by itself */
+		bool IsPlainReference(const FString& Expression)
+		{
+			FString Text = Expression.TrimStartAndEnd();
+			while (Text.StartsWith(TEXT("(")) && FindClosing(Text, 0, TEXT('('), TEXT(')')) == Text.Len() - 1)
+			{
+				Text = Text.Mid(1, Text.Len() - 2).TrimStartAndEnd();
+			}
+			int32 At = 0;
+			while (At < Text.Len() && (FChar::IsAlpha(Text[At]) || Text[At] == TEXT('_')))
+			{
+				while (At < Text.Len() && IsIdentifierChar(Text[At]))
+				{
+					++At;
+				}
+				At = SkipWhitespace(Text, At);
+				if (At == Text.Len())
+				{
+					return true;
+				}
+				if (At + 1 < Text.Len() && Text[At] == TEXT(':') && Text[At + 1] == TEXT(':'))
+				{
+					At = SkipWhitespace(Text, At + 2);
+				}
+				else if (Text[At] == TEXT('.'))
+				{
+					At = SkipWhitespace(Text, At + 1);
+				}
+				else
+				{
+					return false;
+				}
+			}
+			return false;
+		}
+
+		/** `return <Expression>;` as statements that return a local of Type initialised from the operand each ?: picks. The
+		 *  initialiser is parenthesised, so a comma expression stays one initialiser */
+		FString ReturnThroughLocals(const FString& Expression, const FString& Type, const FString& Name)
+		{
+			FString Condition, IfTrue, IfFalse;
+			if (SplitConditional(Expression, Condition, IfTrue, IfFalse))
+			{
+				return FString::Printf(TEXT("if (%s) { %s } else { %s }"), *Condition, *ReturnThroughLocals(IfTrue, Type, Name), *ReturnThroughLocals(IfFalse, Type, Name));
+			}
+			return FString::Printf(TEXT("%s %s = (%s); return %s;"), *Type, *Name, *Expression.TrimStartAndEnd(), *Name);
+		}
+
+		/** The identifier that ends right before At, whitespace aside (empty for none); OutStart is where it starts */
+		FString WordBefore(const FString& Text, int32 At, int32& OutStart)
+		{
+			int32 End = At;
+			while (End > 0 && FChar::IsWhitespace(Text[End - 1]))
+			{
+				--End;
+			}
+			OutStart = End;
+			while (OutStart > 0 && IsIdentifierChar(Text[OutStart - 1]))
+			{
+				--OutStart;
+			}
+			return Text.Mid(OutStart, End - OutStart);
+		}
+
+		/** Where the qualified name ending with the name that starts at At begins (`A::B::Name`, `::Name`; At when unqualified) */
+		int32 QualifiedNameStart(const FString& Text, int32 At)
+		{
+			int32 Start = At;
+			for (;;)
+			{
+				int32 Colons = Start;
+				while (Colons > 0 && FChar::IsWhitespace(Text[Colons - 1]))
+				{
+					--Colons;
+				}
+				if (Colons < 2 || Text[Colons - 1] != TEXT(':') || Text[Colons - 2] != TEXT(':'))
+				{
+					return Start;
+				}
+				Colons -= 2;
+				int32 WordStart = Colons;
+				const FString Word = WordBefore(Text, Colons, WordStart);
+				if (Word.IsEmpty() || !(FChar::IsAlpha(Word[0]) || Word[0] == TEXT('_')))
+				{
+					return Colons;   // `::Name`, the global scope
+				}
+				Start = WordStart;
+			}
+		}
+
+		/** The end of a name, or names joined by '::', that starts at At (At itself when none starts there) */
+		int32 SkipQualifiedName(const FString& Text, int32 At)
+		{
+			int32 End = At;
+			while (End < Text.Len() && (FChar::IsAlpha(Text[End]) || Text[End] == TEXT('_')))
+			{
+				while (End < Text.Len() && IsIdentifierChar(Text[End]))
+				{
+					++End;
+				}
+				const int32 Scope = SkipWhitespace(Text, End);
+				const int32 Next = SkipWhitespace(Text, Scope + 2);
+				if (Scope + 1 >= Text.Len() || Text[Scope] != TEXT(':') || Text[Scope + 1] != TEXT(':') || Next >= Text.Len()
+					|| !(FChar::IsAlpha(Text[Next]) || Text[Next] == TEXT('_')))
+				{
+					break;
+				}
+				End = Next;
+			}
+			return End;
+		}
+
+		int32 CountNewlines(const FString& Text)
+		{
+			int32 Count = 0;
+			for (int32 At = 0; At < Text.Len(); ++At)
+			{
+				Count += Text[At] == TEXT('\n') ? 1 : 0;
+			}
+			return Count;
+		}
+	}
+
+	/**
+	 * A function declared to return RWBuffer<T> can return one of two buffers through ?:, as Niagara's data channel writes do
+	 * (`return bReadGPUOrCPU ? GetGPUBuffer_Float() : GetCPUBuffer_Float();`). RewriteTypedBuffers makes that a
+	 * RWStructuredBuffer<T>, which DXC's SPIR-V backend pairs with a counter, and DXC looks for the counter of whatever such a
+	 * function returns: it finds none for a ?: ("cannot find the associated counter variable"), nor for a call it has not
+	 * translated yet. A typed buffer has no counter, so its own compile never looks. On the source as written (before
+	 * RewriteTypedBuffers), each `return <condition> ? <a> : <b>;` of such a function becomes
+	 * `{ if (<condition>) { RWBuffer<T> UEChosenBuffer = (<a>); return UEChosenBuffer; } else { ...<b>... } }`, and every
+	 * other return that is not a plain reference (a name, or names joined by '.' or '::', with no call and no index) becomes
+	 * `{ RWBuffer<T> UEChosenBuffer = (<expression>); return UEChosenBuffer; }`: DXC translates a local's initialiser before
+	 * it pairs the local with a counter, and finds a local's. A plain reference, such as Niagara's buffer getters, stays as
+	 * written. A ?: in an operand becomes a nested if; only the chosen operand is evaluated (HLSL 2021's rule for ?:; at HLSL
+	 * 2018 ?: evaluates both operands, which is the same for operands without side effects, such as Niagara's buffer getters).
+	 * Such functions are found by their declared return type, RWBuffer<T> with any globallycoherent before it or a name a
+	 * `typedef RWBuffer<T> Name;` gives it, and their name may be qualified (`FStruct::Name`); the local takes the declared
+	 * type as written, scope qualifiers included. A changed return keeps its line count (the newlines it loses follow the replacement), so DXC and Tint report the
+	 * lines after it where they are. A ?: of such buffers anywhere else (a local's initialiser, an assignment, an argument)
+	 * stays as it is. Nothing else changes, so a shader without such a return compiles from the same text as before. Returns
+	 * how many returns changed.
+	 */
+	int32 ReturnChosenRWBuffersThroughIf(FString& Source)
+	{
+		using namespace ChosenBuffer;
+		// The declared types to look for, in source order: RWBuffer<T> as RewriteTypedBuffers matches it (spaces or tabs before
+		// the '<'), with any globallycoherent before it, and the names a typedef gives it
+		struct FType
+		{
+			int32 Start;
+			int32 End;
+		};
+		TArray<FType> Types;
+		TArray<FString> Aliases;
+		for (int32 At = Source.Find(TEXT("RWBuffer"), ESearchCase::CaseSensitive); At != INDEX_NONE; At = Source.Find(TEXT("RWBuffer"), ESearchCase::CaseSensitive, ESearchDir::FromStart, At + 8))
+		{
+			int32 Open = At + 8;
+			while (Open < Source.Len() && (Source[Open] == TEXT(' ') || Source[Open] == TEXT('\t')))
+			{
+				++Open;
+			}
+			if ((At > 0 && IsIdentifierChar(Source[At - 1])) || Open >= Source.Len() || Source[Open] != TEXT('<'))
+			{
+				continue;
+			}
+			const int32 TypeClose = FindClosing(Source, Open, TEXT('<'), TEXT('>'));
+			if (TypeClose == INDEX_NONE)
+			{
+				continue;
+			}
+			int32 Start = At;
+			int32 WordStart = At;
+			FString Word = WordBefore(Source, At, WordStart);
+			while (Word == TEXT("globallycoherent"))
+			{
+				Start = WordStart;
+				Word = WordBefore(Source, Start, WordStart);
+			}
+			if (Word == TEXT("typedef"))
+			{
+				const int32 AliasStart = SkipWhitespace(Source, TypeClose + 1);
+				int32 AliasEnd = AliasStart;
+				while (AliasEnd < Source.Len() && IsIdentifierChar(Source[AliasEnd]))
+				{
+					++AliasEnd;
+				}
+				const int32 Semicolon = SkipWhitespace(Source, AliasEnd);
+				if (AliasEnd > AliasStart && Semicolon < Source.Len() && Source[Semicolon] == TEXT(';'))
+				{
+					Aliases.AddUnique(Source.Mid(AliasStart, AliasEnd - AliasStart));
+					continue;
+				}
+			}
+			Types.Add({ Start, TypeClose + 1 });
+		}
+		for (const FString& Alias : Aliases)
+		{
+			for (int32 At = Source.Find(Alias, ESearchCase::CaseSensitive); At != INDEX_NONE; At = Source.Find(Alias, ESearchCase::CaseSensitive, ESearchDir::FromStart, At + Alias.Len()))
+			{
+				const int32 End = At + Alias.Len();
+				if ((At == 0 || !IsIdentifierChar(Source[At - 1])) && (End == Source.Len() || !IsIdentifierChar(Source[End])))
+				{
+					// As written, qualifiers included: the local names the function's own type (a type of another scope that only
+					// shares the alias's name keeps that type)
+					Types.Add({ QualifiedNameStart(Source, At), End });
+				}
+			}
+		}
+		Types.Sort([](const FType& A, const FType& B) { return A.Start < B.Start; });
+
+		struct FEdit
+		{
+			int32 Start;
+			int32 End;
+			FString Text;
+		};
+		TArray<FEdit> Edits;
+		FString Name;
+		int32 Next = 0;
+		for (const FType& Declared : Types)
+		{
+			if (Declared.Start < Next)
+			{
+				continue;   // in the body of a function already read
+			}
+			// `<type> Name(<parameters>) {`, the name possibly qualified (`FStruct::Name`)
+			const int32 NameStart = SkipWhitespace(Source, Declared.End);
+			const int32 NameEnd = SkipQualifiedName(Source, NameStart);
+			if (NameEnd == NameStart)
+			{
+				continue;
+			}
+			const int32 ParamsOpen = SkipWhitespace(Source, NameEnd);
+			const int32 ParamsClose = ParamsOpen < Source.Len() && Source[ParamsOpen] == TEXT('(') ? FindClosing(Source, ParamsOpen, TEXT('('), TEXT(')')) : INDEX_NONE;
+			const int32 BodyOpen = ParamsClose == INDEX_NONE ? Source.Len() : SkipWhitespace(Source, ParamsClose + 1);
+			const int32 BodyClose = BodyOpen < Source.Len() && Source[BodyOpen] == TEXT('{') ? FindClosing(Source, BodyOpen, TEXT('{'), TEXT('}')) : INDEX_NONE;
+			if (BodyClose == INDEX_NONE)
+			{
+				continue;   // a variable, a parameter, or a declaration without a body
+			}
+			// The local's type: the declared type as written, on one line
+			FString Type = Source.Mid(Declared.Start, Declared.End - Declared.Start);
+			Type.ReplaceCharInline(TEXT('\r'), TEXT(' '));
+			Type.ReplaceCharInline(TEXT('\n'), TEXT(' '));
+			int32 Return = Source.Find(TEXT("return"), ESearchCase::CaseSensitive, ESearchDir::FromStart, BodyOpen);
+			while (Return != INDEX_NONE && Return < BodyClose)
+			{
+				int32 After = Return + 6;
+				if (!IsIdentifierChar(Source[Return - 1]) && Source[Return - 1] != TEXT('.') && !IsIdentifierChar(Source[After]))
+				{
+					// The statement ends at the first ';' outside brackets
+					int32 Depth = 0;
+					int32 Semicolon = INDEX_NONE;
+					for (int32 Pos = After; Pos < BodyClose; ++Pos)
+					{
+						Depth += BracketStep(Source[Pos]);
+						if (Source[Pos] == TEXT(';') && Depth == 0)
+						{
+							Semicolon = Pos;
+							break;
+						}
+					}
+					if (Semicolon == INDEX_NONE)
+					{
+						break;
+					}
+					const FString Expression = Source.Mid(After, Semicolon - After);
+					if (!Expression.TrimStartAndEnd().IsEmpty() && !IsPlainReference(Expression))
+					{
+						if (Name.IsEmpty())
+						{
+							// A name the shader does not use
+							Name = TEXT("UEChosenBuffer");
+							for (int32 Suffix = 1; Source.Contains(Name, ESearchCase::CaseSensitive); ++Suffix)
+							{
+								Name = FString::Printf(TEXT("UEChosenBuffer%d"), Suffix);
+							}
+						}
+						FString Text = TEXT("{ ") + ReturnThroughLocals(Expression, Type, Name) + TEXT(" }");
+						// The newlines the trimmed condition and operands lose follow the replacement
+						for (int32 Lost = CountNewlines(Source.Mid(Return, Semicolon + 1 - Return)) - CountNewlines(Text); Lost > 0; --Lost)
+						{
+							Text += TEXT("\n");
+						}
+						Edits.Add({ Return, Semicolon + 1, MoveTemp(Text) });
+					}
+					After = Semicolon + 1;
+				}
+				Return = Source.Find(TEXT("return"), ESearchCase::CaseSensitive, ESearchDir::FromStart, After);
+			}
+			Next = BodyClose + 1;
+		}
+		for (int32 Index = Edits.Num() - 1; Index >= 0; --Index)
+		{
+			Source.RemoveAt(Edits[Index].Start, Edits[Index].End - Edits[Index].Start);
+			Source.InsertAt(Edits[Index].Start, Edits[Index].Text);
+		}
+		return Edits.Num();
+	}
+
+	/** What the text steps before DXC changed */
+	struct FDxcSourceChanges
+	{
+		bool bTypedBuffers = false;
+		bool bEarlyDepth = false;
+	};
+
+	/** The text steps between the parameter parser and DXC, in the order CompileWGSLShaderFrom and its test run them */
+	FDxcSourceChanges PrepareSourceForDxc(FString& Source)
+	{
+		FDxcSourceChanges Changes;
+		// WebGPU has no typed buffers: Buffer<T> and RWBuffer<T> become structured buffers of T (storage buffers). Exact for the
+		// 32-bit-per-component views UE uses with them (R32_FLOAT, R32_UINT, R32G32B32A32...); the RHI binds the view's byte
+		// range. A narrower view format (R16F, RGBA8) would read wrong data: the RHI warns once per view format.
+		// A function declared to return RWBuffer<T> first returns each ?: (as if/else) and each other return that is not a
+		// plain reference through a local (DXC finds no counter for a ?: of the structured buffers they become, nor for a call
+		// it has not translated yet); this has to run on RWBuffer<T>, before the rewrite
+		ReturnChosenRWBuffersThroughIf(Source);
+		Changes.bTypedBuffers = RewriteTypedBuffers(Source);
+		if (Changes.bTypedBuffers)
+		{
+			DropDuplicateFunctions(Source);   // overloads the rewrite made identical
+		}
+		// WGSL has no early-fragment-tests mode (Tint rejects the SPIR-V execution mode): the attribute is only a hint
+		Changes.bEarlyDepth = Source.ReplaceInline(TEXT("[earlydepthstencil]"), TEXT(""), ESearchCase::CaseSensitive) > 0;
+		return Changes;
+	}
+
+	/** The arguments DXC takes besides the options, for CompileWGSLShaderFrom and its test */
+	void AddDxcArguments(TArray<FString>& ExtraDxcArgs)
+	{
+		ExtraDxcArgs.Add(TEXT("-fspv-use-legacy-buffer-matrix-order"));
+	}
+
+	/** The DXC options for a shader with these compiler flags (the HLSL version among them), for CompileWGSLShaderFrom and its test */
+	CrossCompiler::FShaderConductorOptions GetDxcOptions(const FShaderCompilerFlags& CompilerFlags)
+	{
+		CrossCompiler::FShaderConductorOptions Options(CompilerFlags);
+		Options.TargetEnvironment = CrossCompiler::FShaderConductorOptions::ETargetEnvironment::Vulkan_1_1;
+		Options.bDisableScalarBlockLayout = true;
+		Options.bEnable16bitTypes = false;
+		Options.bForceStorageImageFormat = true;
+		return Options;
 	}
 
 	/** One `@group(g) @binding(b) var<...> Name : Type;` declaration of Tint's output */
@@ -3410,17 +3872,9 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 	{
 		return 0;
 	}
-	// WebGPU has no typed buffers: Buffer<T> and RWBuffer<T> become structured buffers of T (storage buffers). Exact for the
-	// 32-bit-per-component views UE uses with them (R32_FLOAT, R32_UINT, R32G32B32A32...); the RHI binds the view's byte
-	// range. A narrower view format (R16F, RGBA8) would read wrong data: the RHI warns once per view format.
-	const bool bTypedBuffers = WGSL::RewriteTypedBuffers(Source);
-	if (bTypedBuffers)
-	{
-		WGSL::DropDuplicateFunctions(Source);   // overloads the rewrite made identical
-	}
-	// WGSL has no early-fragment-tests mode (Tint rejects the SPIR-V execution mode): the attribute is only a hint
-	const bool bEarlyDepth = Source.ReplaceInline(TEXT("[earlydepthstencil]"), TEXT(""), ESearchCase::CaseSensitive) > 0;
-	if (Parser.DidModifyShader() || bTypedBuffers || bEarlyDepth)
+	// Typed buffers to structured buffers, returns of chosen RWBuffer<T> through locals, [earlydepthstencil] removed
+	const WGSL::FDxcSourceChanges Changes = WGSL::PrepareSourceForDxc(Source);
+	if (Parser.DidModifyShader() || Changes.bTypedBuffers || Changes.bEarlyDepth)
 	{
 		Output.ModifiedShaderSource = Source;
 	}
@@ -3441,17 +3895,13 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 	CrossCompiler::FShaderConductorContext Compiler;
 	const FShaderSource::FStringType Ansi(Source);
 	TArray<FString> ExtraDxcArgs;
-	ExtraDxcArgs.Add(TEXT("-fspv-use-legacy-buffer-matrix-order"));
+	WGSL::AddDxcArguments(ExtraDxcArgs);
 	if (!Compiler.LoadSource(Ansi, Input.VirtualSourceFilePath, Input.EntryPointName, Frequency, nullptr, &ExtraDxcArgs))
 	{
 		Compiler.FlushErrors(Output.Errors);
 		return 0;
 	}
-	CrossCompiler::FShaderConductorOptions Options(Input.Environment.CompilerFlags);
-	Options.TargetEnvironment = CrossCompiler::FShaderConductorOptions::ETargetEnvironment::Vulkan_1_1;
-	Options.bDisableScalarBlockLayout = true;
-	Options.bEnable16bitTypes = false;
-	Options.bForceStorageImageFormat = true;
+	const CrossCompiler::FShaderConductorOptions Options = WGSL::GetDxcOptions(Input.Environment.CompilerFlags);
 	TArray<uint32> Spirv;
 	WGSL::SweepStage(Input, TEXT("dxc"));
 	if (!Compiler.CompileHlslToSpirv(Options, Spirv))
@@ -4324,3 +4774,164 @@ private:
 };
 
 IMPLEMENT_MODULE(FShaderFormatWGSLModule, ShaderFormatWGSL);
+
+#if WITH_TESTS
+
+#include "Tests/TestHarnessAdapter.h"
+
+// Run in the editor with `Automation RunTests Shaders.WGSL`
+TEST_CASE_NAMED(FShaderFormatWGSLChosenBufferTest, "Shaders::WGSL::ReturnChosenRWBuffersThroughIf", "[EditorContext][EngineFilter]")
+{
+	// The text the pass makes of each return shape it takes, and functions it leaves alone
+	struct FCase
+	{
+		const TCHAR* What;
+		const TCHAR* Source;
+		const TCHAR* Expected;   // null: left alone
+	};
+	static const FCase Cases[] =
+	{
+		{ TEXT("a ?: of two getters"),
+			TEXT("RWBuffer<float> GetCurrBuffer() { return bGPU ? GetGPUBuffer() : GetCPUBuffer(); }"),
+			TEXT("RWBuffer<float> GetCurrBuffer() { { if (bGPU) { RWBuffer<float> UEChosenBuffer = (GetGPUBuffer()); return UEChosenBuffer; } else { RWBuffer<float> UEChosenBuffer = (GetCPUBuffer()); return UEChosenBuffer; } } }") },
+		{ TEXT("calls of every shape, an index and a comma expression"),
+			TEXT("RWBuffer<float> GetCurrBuffer() { if (bA) return GetGPUBuffer(); if (bB) return Access.GetCPUBuffer(); if (bC) return Context.GetAccess().GetBuffer(); if (bD) return Getters[1].GetBuffer(); if (bE) return GetBuffer<float>(); if (bF) return ::GetGPUBuffer(); if (bG) return Buffers[1]; return Count++, GetCPUBuffer(); }"),
+			TEXT("RWBuffer<float> GetCurrBuffer() { if (bA) { RWBuffer<float> UEChosenBuffer = (GetGPUBuffer()); return UEChosenBuffer; } if (bB) { RWBuffer<float> UEChosenBuffer = (Access.GetCPUBuffer()); return UEChosenBuffer; } if (bC) { RWBuffer<float> UEChosenBuffer = (Context.GetAccess().GetBuffer()); return UEChosenBuffer; } if (bD) { RWBuffer<float> UEChosenBuffer = (Getters[1].GetBuffer()); return UEChosenBuffer; } if (bE) { RWBuffer<float> UEChosenBuffer = (GetBuffer<float>()); return UEChosenBuffer; } if (bF) { RWBuffer<float> UEChosenBuffer = (::GetGPUBuffer()); return UEChosenBuffer; } if (bG) { RWBuffer<float> UEChosenBuffer = (Buffers[1]); return UEChosenBuffer; } { RWBuffer<float> UEChosenBuffer = (Count++, GetCPUBuffer()); return UEChosenBuffer; } }") },
+		{ TEXT("a nested ?:"),
+			TEXT("RWBuffer<int> GetBuffer() { return bA ? GetA() : bB ? GetB() : GetC(); }"),
+			TEXT("RWBuffer<int> GetBuffer() { { if (bA) { RWBuffer<int> UEChosenBuffer = (GetA()); return UEChosenBuffer; } else { if (bB) { RWBuffer<int> UEChosenBuffer = (GetB()); return UEChosenBuffer; } else { RWBuffer<int> UEChosenBuffer = (GetC()); return UEChosenBuffer; } } } }") },
+		{ TEXT("qualified names"),
+			TEXT("RWBuffer<float> FAccess::GetCurrBuffer() { return bGPU ? GetGPUBuffer() : GetCPUBuffer(); }\nRWBuffer<int> NS::FAccess::GetBuffer() { return GetA(); }\n"),
+			TEXT("RWBuffer<float> FAccess::GetCurrBuffer() { { if (bGPU) { RWBuffer<float> UEChosenBuffer = (GetGPUBuffer()); return UEChosenBuffer; } else { RWBuffer<float> UEChosenBuffer = (GetCPUBuffer()); return UEChosenBuffer; } } }\nRWBuffer<int> NS::FAccess::GetBuffer() { { RWBuffer<int> UEChosenBuffer = (GetA()); return UEChosenBuffer; } }\n") },
+		{ TEXT("a typedef and a globallycoherent type"),
+			TEXT("typedef RWBuffer<float> FFloatBuffer;\nFFloatBuffer GetCurrBuffer() { return bGPU ? GetGPUBuffer() : GetCPUBuffer(); }\ngloballycoherent RWBuffer<uint> GetCoherentBuffer() { return GetA(); }\n"),
+			TEXT("typedef RWBuffer<float> FFloatBuffer;\nFFloatBuffer GetCurrBuffer() { { if (bGPU) { FFloatBuffer UEChosenBuffer = (GetGPUBuffer()); return UEChosenBuffer; } else { FFloatBuffer UEChosenBuffer = (GetCPUBuffer()); return UEChosenBuffer; } } }\ngloballycoherent RWBuffer<uint> GetCoherentBuffer() { { globallycoherent RWBuffer<uint> UEChosenBuffer = (GetA()); return UEChosenBuffer; } }\n") },
+		{ TEXT("a typedef of a namespace, used qualified"),
+			TEXT("namespace NS { typedef RWBuffer<float> FBuf; }\nNS::FBuf GetCurrBuffer() { return bGPU ? GetGPUBuffer() : GetCPUBuffer(); }\n"),
+			TEXT("namespace NS { typedef RWBuffer<float> FBuf; }\nNS::FBuf GetCurrBuffer() { { if (bGPU) { NS::FBuf UEChosenBuffer = (GetGPUBuffer()); return UEChosenBuffer; } else { NS::FBuf UEChosenBuffer = (GetCPUBuffer()); return UEChosenBuffer; } } }\n") },
+		{ TEXT("a qualified type that only shares an alias's name keeps its type"),
+			TEXT("typedef RWBuffer<float> FBuffer;\nnamespace NS { typedef float FBuffer; }\nNS::FBuffer Scale(float X) { return X * 2; }\n"),
+			TEXT("typedef RWBuffer<float> FBuffer;\nnamespace NS { typedef float FBuffer; }\nNS::FBuffer Scale(float X) { { NS::FBuffer UEChosenBuffer = (X * 2); return UEChosenBuffer; } }\n") },
+		{ TEXT("a return over three lines keeps its line count"),
+			TEXT("RWBuffer<float> GetCurrBuffer()\n{\n\treturn bGPU\n\t\t? GetGPUBuffer()\n\t\t: GetCPUBuffer();\n}\n"),
+			TEXT("RWBuffer<float> GetCurrBuffer()\n{\n\t{ if (bGPU) { RWBuffer<float> UEChosenBuffer = (GetGPUBuffer()); return UEChosenBuffer; } else { RWBuffer<float> UEChosenBuffer = (GetCPUBuffer()); return UEChosenBuffer; } }\n\n\n}\n") },
+		{ TEXT("plain references and other functions left alone"),
+			TEXT("RWBuffer<float> Buffer;\nRWBuffer<float> GetBuffer() { return Buffer; }\nRWBuffer<float> GetMember() { return Access.Buffer; }\nRWBuffer<float> GetScoped() { return (FAccess::Buffer); }\nint GetStride() { return bGPU ? GPUStride : CPUStride; }\nRWBuffer<float> Declared(bool bGPU);\nvoid Write(RWBuffer<float> Target, uint Index) { Target[Index] = bGPU ? 1.0 : 2.0; }\n"),
+			nullptr },
+	};
+	for (const FCase& Case : Cases)
+	{
+		FString Source(Case.Source);
+		const int32 Changed = WGSL::ReturnChosenRWBuffersThroughIf(Source);
+		const FString Expected(Case.Expected ? Case.Expected : Case.Source);
+		CHECK_MESSAGE(FString::Printf(TEXT("%s: %d returns changed, text: %s"), Case.What, Changed, *Source),
+			Source.Equals(Expected, ESearchCase::CaseSensitive) && ((Changed > 0) == (Case.Expected != nullptr)));
+	}
+
+	// The real compile: Niagara's data channel write template reduced to its return shapes (plus an out-of-line member through
+	// a typedef, over three lines), through CompileWGSLShaderFrom's own text steps, DXC arguments and options, at HLSL 2018
+	// (Niagara's default) and 2021 (CFLAG_HLSL2021): DXC makes SPIR-V of it (asserted; a failure there is what turns the shader
+	// into a stub), and its result without the pass (reported). Each choice folds to a constant after inlining, as Niagara's
+	// does (a buffer chosen at run time would need a pointer phi, which DXC's SPIR-V rejects with or without the pass)
+	static const TCHAR* const Template = TEXT(R"(
+typedef RWBuffer<float> FFloatBuffer;
+RWBuffer<float> GPUBuffer;
+RWBuffer<float> CPUBuffer;
+RWBuffer<float> FirstBuffer;
+RWBuffer<float> SecondBuffer;
+
+struct FAccess
+{
+	bool bGPU;
+
+	RWBuffer<float> GetGPUBuffer() { return GPUBuffer; }
+	RWBuffer<float> GetCPUBuffer() { return CPUBuffer; }
+	RWBuffer<float> GetCurrBuffer() { return bGPU ? GetGPUBuffer() : GetCPUBuffer(); }
+
+	RWBuffer<float> GetFirstBuffer() { return FirstBuffer; }
+	RWBuffer<float> GetSecondBuffer() { return SecondBuffer; }
+	RWBuffer<float> GetCurrBufferByCalls() { if (bGPU) return GetFirstBuffer(); return GetSecondBuffer(); }
+
+	FFloatBuffer GetCurrBufferOutOfLine();
+};
+
+FFloatBuffer FAccess::GetCurrBufferOutOfLine()
+{
+	return bGPU
+		? GetFirstBuffer()
+		: GetCPUBuffer();
+}
+
+void Write(RWBuffer<float> Buffer, uint Index, float Value)
+{
+	Buffer[Index] = Value;
+}
+
+[numthreads(64, 1, 1)]
+void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	FAccess Access;
+	Access.bGPU = true;
+	Write(Access.GetCurrBuffer(), DispatchThreadId.x, 1.0);
+	Write(Access.GetCurrBufferByCalls(), DispatchThreadId.x, 2.0);
+	Write(Access.GetCurrBufferOutOfLine(), DispatchThreadId.x, 5.0);
+	Access.bGPU = false;
+	Write(Access.GetCurrBuffer(), DispatchThreadId.x, 3.0);
+	Write(Access.GetCurrBufferByCalls(), DispatchThreadId.x, 4.0);
+	Write(Access.GetCurrBufferOutOfLine(), DispatchThreadId.x, 6.0);
+}
+)");
+	const FShaderConductorModuleWrapper Libraries;   // keeps DXC and ShaderConductor loaded, as the module does
+	for (const bool bHlsl2021 : { false, true })
+	{
+		FShaderCompilerFlags CompilerFlags;
+		if (bHlsl2021)
+		{
+			CompilerFlags.Add(CFLAG_HLSL2021);
+		}
+		const CrossCompiler::FShaderConductorOptions Options = WGSL::GetDxcOptions(CompilerFlags);
+		const uint32 HlslVersion = Options.HlslVersion;
+		for (const bool bWithPass : { true, false })
+		{
+			FString Source(Template);
+			if (bWithPass)
+			{
+				WGSL::PrepareSourceForDxc(Source);
+			}
+			else
+			{
+				// The same steps without the pass
+				if (WGSL::RewriteTypedBuffers(Source))
+				{
+					WGSL::DropDuplicateFunctions(Source);
+				}
+			}
+			CrossCompiler::FShaderConductorContext Compiler;
+			TArray<FString> ExtraDxcArgs;
+			WGSL::AddDxcArguments(ExtraDxcArgs);
+			const FShaderSource::FStringType Ansi(Source);
+			TArray<uint32> Spirv;
+			const bool bCompiled = Compiler.LoadSource(Ansi, TEXT("/Engine/Private/WGSLChosenBufferTest.usf"), TEXT("MainCS"), SF_Compute, nullptr, &ExtraDxcArgs)
+				&& Compiler.CompileHlslToSpirv(Options, Spirv) && Spirv.Num() > 0;
+			TArray<FShaderCompilerError> Errors;
+			Compiler.FlushErrors(Errors);
+			FString Messages;
+			for (const FShaderCompilerError& Error : Errors)
+			{
+				Messages += Error.GetErrorString() + TEXT("\n");
+			}
+			if (bWithPass)
+			{
+				CHECK_MESSAGE(FString::Printf(TEXT("HLSL %u, with the pass: DXC compiles the template: %s"), HlslVersion, *Messages), bCompiled);
+			}
+			else
+			{
+				// Reported, not asserted: a DXC that finds the counter by itself would make the pass unnecessary, not wrong
+				const FString Outcome = bCompiled ? FString(TEXT("compiles it too: the pass may no longer be needed")) : TEXT("fails as expected: ") + Messages;
+				INFO(FString::Printf(TEXT("HLSL %u, without the pass: DXC %s"), HlslVersion, *Outcome));
+			}
+		}
+	}
+}
+
+#endif // WITH_TESTS
