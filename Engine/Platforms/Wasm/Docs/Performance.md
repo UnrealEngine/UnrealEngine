@@ -31,7 +31,7 @@ roughly doubled frame rate on the forward and desktop tiers against no slack (me
 ## Threads
 
 The game runs on a pthread (`PROXY_TO_PTHREAD`), with a pool of Web Workers made at start
-(`max(2, min(cores-4, 12))+27`; 26 on Android, 1 on iOS; a device profile's `pool=N` comes first: `PthreadPoolSize` in
+(`max(2, min(cores-4, 12))+27`; 24 on Android, 1 on iOS; a device profile's `pool=N` comes first: `PthreadPoolSize` in
 WasmTargetRules.cs). Chrome stops at about 76 Workers, so the task graph creates threads on demand and oversubscribes by a
 quarter (`-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1.25` in the page's default `ue-args`): every queue
 gets at least one standby worker for tasks that wait, at most 4 threads more, inside the pool. Threads need a cross-origin
