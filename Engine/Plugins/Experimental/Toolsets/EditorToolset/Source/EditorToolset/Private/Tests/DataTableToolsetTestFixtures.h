@@ -33,3 +33,25 @@ struct FDataTableToolsetTestRow : public FTableRowBase
 	UPROPERTY(meta = (DeprecatedProperty))
 	bool bDeprecatedFlag_DEPRECATED = false;
 };
+
+/**
+ * Row schema with optional (TOptional) members. Used to check that editing a table through the toolset's
+ * export/import round trip doesn't drop optional values on rows that weren't edited.
+ */
+USTRUCT()
+struct FDataTableToolsetOptionalTestRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	float BaseValue = 0.0f;
+
+	UPROPERTY()
+	TOptional<FString> OptionalString;
+
+	UPROPERTY()
+	TOptional<FText> OptionalText;
+
+	UPROPERTY()
+	TOptional<int32> OptionalInt;
+};
