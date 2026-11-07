@@ -247,8 +247,10 @@ namespace UE::WebGPU
 		}
 		switch (Resource->GetType())
 		{
-		case RRT_Texture: case RRT_TextureReference: // the 2D/2DArray/3D/Cube types are deprecated and unused: every texture is RRT_Texture
+		case RRT_Texture: // the 2D/2DArray/3D/Cube types are deprecated and unused: every texture is RRT_Texture
 			return static_cast<FWebGPUTexture*>(static_cast<FRHITexture*>(Resource)->GetTextureBaseRHI());
+		case RRT_TextureReference: // the executor's view; every reference is an FWebGPUTextureReference (RHICreateTextureReference)
+			return AsTexture(static_cast<FWebGPUTextureReference*>(Resource)->ExecutorTexture.GetReference());
 		default:
 			return nullptr;
 		}
@@ -298,7 +300,7 @@ namespace UE::WebGPU
 		{
 			if (Resource->GetType() == RRT_TextureReference)
 			{
-				FWebGPUTexture* Web = static_cast<FWebGPUTexture*>(Texture->GetTextureBaseRHI());
+				FWebGPUTexture* Web = AsTexture(Resource);
 				FRHITexture* Referenced = Web;
 				return FString::Printf(TEXT("ref -> %s (%s, %d mips, %dx%d)"), Referenced ? *Referenced->GetName().ToString() : TEXT("null"),
 					Referenced ? GPixelFormats[Referenced->GetDesc().Format].Name : TEXT("-"), Referenced ? int32(Referenced->GetDesc().NumMips) : 0,
