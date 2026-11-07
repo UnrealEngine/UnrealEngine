@@ -797,7 +797,7 @@ window.ueCompat = (() => {
   // The result: the engine switches (-nothreading, -nosound) and the pthread pool size for the game script's PTHREAD_POOL_SIZE
   // expression (WasmTargetRules.cs PthreadPoolSize reads globalThis.ueProfile.poolSize first): the class's pool override, else a
   // size only where the choice differs from what the expression assumes from the user agent and ?threads=1 (iOS 1, or 3 with
-  // ?threads=1; Android 26; desktop W+27): 1 single-threaded off iOS, 3 on a threaded iOS without ?threads=1; else null (the
+  // ?threads=1; Android 24; desktop W+27): 1 single-threaded off iOS, 3 on a threaded iOS without ?threads=1; else null (the
   // expression decides)
   const classDefaults = { ios: { threads: 'single', sound: '1' }, android: { threads: 'threaded', sound: '1' }, desktop: { threads: 'threaded', sound: '1' } };
   const appleTouchUa = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
