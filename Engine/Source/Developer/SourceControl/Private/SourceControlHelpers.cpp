@@ -2096,9 +2096,15 @@ namespace
 	}
 
 	// Unlike TryConvertFilenameToLongPackageName, fails for a path outside every mounted content root instead of returning it unchanged.
+	// Also fails for files that are not packages, such as config files under the mounted /Config/ root.
 	bool TryGetMountedPackageName(const FString& FilePath, FString& OutPackageName)
 	{
-		return FPackageName::TryConvertToMountedPath(FilePath, nullptr, &OutPackageName, nullptr, nullptr, nullptr);
+		const FString Extension = FPaths::GetExtension(FilePath, /*bIncludeDot=*/true);
+		if (FPackageName::IsPackageExtension(*Extension) || FPackageName::IsTextPackageExtension(*Extension))
+		{
+			return FPackageName::TryConvertToMountedPath(FilePath, nullptr, &OutPackageName, nullptr, nullptr, nullptr);
+		}
+		return false;
 	}
 
 	ISourceControlProvider* GetChangelistProvider(FString& OutError)

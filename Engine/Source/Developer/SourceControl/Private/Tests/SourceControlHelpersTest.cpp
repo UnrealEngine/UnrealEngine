@@ -280,6 +280,23 @@ void FSourceControlHelpersSpec::Define()
 			TestEqual(TEXT("Only the asset is listed"), Result, TArray<FString>{ TestAssetPath });
 		});
 
+		It(TEXT("Omits a config file under the mounted /Config/ root"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			const FString ConfigFile = FPaths::ConvertRelativePathToFull(
+				FPaths::ProjectConfigDir() / TEXT("DefaultFakeChangelistSettings.ini"));
+			FFakeSourceControlStateData ConfigState;
+			ConfigState.bIsCheckedOut = true;
+			Scoped.GetFake().SetStateFor(ConfigFile, MoveTemp(ConfigState));
+
+			TArray<FString> Result;
+			ExpectNoneRaised([&Result]()
+			{
+				Result = USourceControlHelpers::GetCheckedOutAssets();
+			});
+			TestTrue(TEXT("Nothing is listed"), Result.IsEmpty());
+		});
+
 		It(TEXT("Omits an absolute path outside every mounted content root"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
