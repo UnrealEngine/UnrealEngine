@@ -1405,17 +1405,19 @@ public class WasmPlatform : Platform
 			("DesktopPthreadPoolSize", "ue-pool-desktop", PoolMeta),
 		};
 
-		/// <summary>A bool setting as the page reads it: 1 or 0. The ini accepts True and 1 (ConfigHierarchy's bool parse)</summary>
+		/// <summary>A bool setting as the page reads it: 1 or 0, from the spellings the engine's config reader takes as true</summary>
 		static string BoolMeta(string Value)
 		{
-			string Trimmed = Value.Trim();
-			return Trimmed.Equals("True", StringComparison.OrdinalIgnoreCase) || Trimmed == "1" ? "1" : "0";
+			return new[] { "True", "Yes", "On", "1" }.Contains(Value.Trim(), StringComparer.OrdinalIgnoreCase) ? "1" : "0";
 		}
 
-		/// <summary>EWasmThreadingMode as the page reads it: single or threaded</summary>
+		/// <summary>EWasmThreadingMode as the page reads it: single or threaded. The ini may hold the name (also qualified,
+		/// EWasmThreadingMode::SingleThreaded) or the enum's index (0 = SingleThreaded)</summary>
 		static string ThreadingMeta(string Value)
 		{
-			return Value.Equals("SingleThreaded", StringComparison.OrdinalIgnoreCase) ? "single" : "threaded";
+			string Name = Value.Trim();
+			Name = Name.Substring(Name.LastIndexOf(':') + 1);
+			return Name.Equals("SingleThreaded", StringComparison.OrdinalIgnoreCase) || Name == "0" ? "single" : "threaded";
 		}
 
 		/// <summary>A pthread pool override: 0 (automatic) to 128</summary>
