@@ -790,8 +790,9 @@ void UGameFeaturesSubsystem::OnAssetManagerCreated()
 	FPrimaryAssetRules GameDataRules = UAssetManager::Get().GetPrimaryAssetRules(DummyGameFeatureDataAssetId);
 	if (GameDataRules.IsDefault())
 	{
-		const bool bHasProject = FApp::HasProjectName(); // Only error when we have a UE project loaded, as otherwise there won't be any GFPs to load
-		UE_CLOGF(bHasProject, LogGameFeatures, Error, "Asset manager settings do not include a rule for assets of type %ls, which is required for game feature plugins to function", *UGameFeatureData::StaticClass()->GetName());
+		// Only error when there is a game feature plugin that needs the rule. This plugin can be enabled just as a dependency of another plugin, in a project with no game feature plugins.
+		const bool bNeedsRule = FApp::HasProjectName() && GetDefault<UGameFeaturesSubsystemSettings>()->HasEnabledBuiltInGameFeaturePlugin();
+		UE_CLOGF(bNeedsRule, LogGameFeatures, Error, "Asset manager settings do not include a rule for assets of type %ls, which is required for game feature plugins to function", *UGameFeatureData::StaticClass()->GetName());
 	}
 
 	// Give system that want to add an observer before we start to mount plugins a chance to do so.
