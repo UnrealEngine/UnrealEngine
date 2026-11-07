@@ -450,7 +450,7 @@ bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, 
 	{
 		SourceControlHelpers::RevertUnchangedFiles(SourceControlProvider, Description.FilesForSubmit);
 
-		if (ISourceControlModule::Get().GetCustomProjects().IsEmpty())
+		if (!bUsesSnapshots)
 		{
 			// Make sure all files are still checked out
 			for (int32 VerifyIndex = Description.FilesForSubmit.Num() - 1; VerifyIndex >= 0; --VerifyIndex)
@@ -464,8 +464,8 @@ bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, 
 		}
 		else
 		{
-			// For project-based source control, we want to go through with a check in attempt even when 
-			// files are not checked out by the current user, and generate a warning dialog
+			// For snapshot-based source control, checked out means locked rather than part of the submission,
+			// so modified files that aren't locked must still go through with a check in attempt
 		}
 	}
 
