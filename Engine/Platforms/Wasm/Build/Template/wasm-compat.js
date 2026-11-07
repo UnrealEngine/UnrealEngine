@@ -757,9 +757,9 @@ window.ueCompat = (() => {
   // Threading and sound by device class, from the project settings (UWasmTargetSettings: IOSThreadingMode, bIOSEnableSound,
   // IOSPthreadPoolSize and the Android and Desktop ones), which UAT writes as <meta name="ue-threads-ios"> (single | threaded),
   // <meta name="ue-sound-ios"> (1 | 0) and <meta name="ue-pool-ios"> (pthread pool size, 0: automatic), -android and -desktop
-  // alike. A page without them gets the template's defaults, the rule the page hard-coded before: iOS single-threaded without
-  // sound (WebKit copies the module's data and table into every pthread and the tab's memory limit allows few), Android and
-  // desktop threaded with sound. The class is the device profile's (wasm-profile.js: iOS includes iPadOS, which asks for desktop
+  // alike. A page without them gets the template's defaults: iOS single-threaded (WebKit copies the module's data and table into
+  // every pthread and the tab's memory limit allows few) with sound, Android and desktop threaded with sound. The class is the
+  // device profile's (wasm-profile.js: iOS includes iPadOS, which asks for desktop
   // pages as a Mac with touch; ?profile=ios tries iOS on a desktop). Single-threaded, the engine runs its mixer on the game
   // thread, so sound can stutter on shader compiles and long frames.
   // Link overrides: ?threads=1 (threaded; on a single-threaded class it lifts the whole profile as it always did, sound too,
@@ -769,7 +769,7 @@ window.ueCompat = (() => {
   // size only where the choice differs from what the expression assumes from the user agent and ?threads=1 (iOS 1, or 3 with
   // ?threads=1; Android 26; desktop W+27): 1 single-threaded off iOS, 3 on a threaded iOS without ?threads=1; else null (the
   // expression decides)
-  const classDefaults = { ios: { threads: 'single', sound: '0' }, android: { threads: 'threaded', sound: '1' }, desktop: { threads: 'threaded', sound: '1' } };
+  const classDefaults = { ios: { threads: 'single', sound: '1' }, android: { threads: 'threaded', sound: '1' }, desktop: { threads: 'threaded', sound: '1' } };
   const appleTouchUa = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   function deviceClass() {
     const profile = window.ueProfile;
