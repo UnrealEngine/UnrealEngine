@@ -2560,6 +2560,14 @@ namespace Audio
 				FloatVec.val[1] = VectorMultiply(vcvtq_f32_s32(VecB), Multiplier);
 				vst1q_f32_x2(&OutPtr[i], FloatVec);
 			}
+#elif defined(__wasm_simd128__)
+			// Scalar: WebKit's optimizing tier miscompiles this loop vectorized in Shipping (samples came out swapped between
+			// channels, heard as static on iOS), both the generic path below and explicit wasm SIMD; Chrome ran either correctly
+#pragma clang loop vectorize(disable) interleave(disable)
+			for (; i < Num; ++i)
+			{
+				OutPtr[i] = (float)InputPtr[i] * ConversionValue;
+			}
 #else
 			AlignedFloat4 FloatArray(GlobalVectorConstants::FloatZero);
 			const int32 SimdNum = Num & MathIntrinsics::SimdMask;

@@ -263,10 +263,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Threading and sound|iOS", meta = (DisplayName = "Threading"))
 	EWasmThreadingMode IOSThreadingMode = EWasmThreadingMode::SingleThreaded;
 
-	/** Sound on iPhone and iPad (off by default for Preview 1). SingleThreaded, the engine's single-threaded mixer runs on the
-	 *  game thread, so sound can stutter on shader compiles and long frames. A link's ?sound=1 or ?sound=0 overrides it */
+	/** Sound on iPhone and iPad. SingleThreaded, the mixer runs on its own audio thread (bSingleThreadedAudioThread), or on the
+	 *  game thread without it, where sound can stutter on shader compiles and long frames. A link's ?sound=1 or ?sound=0 overrides it */
 	UPROPERTY(EditAnywhere, config, Category = "Threading and sound|iOS", meta = (DisplayName = "Enable Sound"))
-	bool bIOSEnableSound = false;
+	bool bIOSEnableSound = true;
 
 	/** Single-threaded with sound: one pthread of its own renders the mixer and feeds the page's audio worklet, so sound plays on
 	 *  through long game-thread frames (hitches, level loads), for one more Worker (WebKit: one more copy of the module's data).
