@@ -255,6 +255,11 @@ async function swKilled() {
     let pool = null;
     try { pool = window.ueProfile.poolSize || null; } catch (e) { pool = null; }
     console.log('WEB_THREADS ' + JSON.stringify({ ...threading, pool }));
+  } else if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)) {
+    // wasm-compat.js did not load (or has no threading()): keep the template's iOS defaults, single-threaded without sound,
+    // which an iPhone or iPad tab needs to start at all
+    defaults.push('-nothreading', '-nosound');
+    console.log('WEB_THREADS {"class":"ios","threads":"single","sound":false,"why":"wasm-compat.js threading() unavailable"}');
   }
   // Cache priming: a game that can start from a pre-baked file instead of building that data on its first start (a cache it
   // writes later, data that takes many pipelines to make) names it here. On a priming load the page passes the game its switches

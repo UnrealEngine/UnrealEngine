@@ -772,8 +772,9 @@ $('again').addEventListener('click', () => location.reload());
 $('log').addEventListener('click', async () => {
   // UE's log lives in OPFS (Saved/Logs/<Project>.log, lowercased by the icase backend), unless Saved is in memory. A page that stopped before the game ran
   // (an unsupported browser) has none: the file is then the card's message and the page's own log (index.html pageLog), with a
-  // line that says so instead of the storage error. The page's address goes without its query (it can carry ?args= and tokens)
-  const name = (pageMeta('ue-project') || 'game').toLowerCase() + '.log';
+  // line that says so instead of the storage error. The page's address goes without its query (it can carry ?args= and tokens).
+  // The engine names its file in globalThis.ueLogFile: <Project>_2.log when another tab of this site holds <Project>.log
+  const name = (window.ueLogFile || (pageMeta('ue-project') || 'game') + '.log').toLowerCase();
   let game = '';
   let why = '';
   try {
