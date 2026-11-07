@@ -520,14 +520,20 @@ void FWebGPUExecutor::Drain()
 				++PresentsWhileHidden;
 				emscripten_set_timeout([](void* Serial)
 				{
-					GWebGPUWaitStats.ExecutorYieldMicros.fetch_add(uint64((FPlatformTime::Seconds() - YieldRequestedAt) * 1.0e6));
+					if (uint32(uintptr_t(Serial)) == GWebGPUExecutor.FrameWaitSerial) // a late callback of an earlier wait must not add the current wait's time
+					{
+						GWebGPUWaitStats.ExecutorYieldMicros.fetch_add(uint64((FPlatformTime::Seconds() - YieldRequestedAt) * 1.0e6));
+					}
 					GWebGPUExecutor.EndFrameWait(uint32(uintptr_t(Serial)));
 				}, 0.0, WaitSerial);
 				return;
 			}
 			emscripten_request_animation_frame([](double, void* Serial) -> bool
 			{
-				GWebGPUWaitStats.ExecutorYieldMicros.fetch_add(uint64((FPlatformTime::Seconds() - YieldRequestedAt) * 1.0e6));
+				if (uint32(uintptr_t(Serial)) == GWebGPUExecutor.FrameWaitSerial) // a late callback of an earlier wait must not add the current wait's time
+				{
+					GWebGPUWaitStats.ExecutorYieldMicros.fetch_add(uint64((FPlatformTime::Seconds() - YieldRequestedAt) * 1.0e6));
+				}
 				if (FrameGate >= 2)
 				{
 					emscripten_set_timeout([](void* TimerSerial) { GWebGPUExecutor.EndFrameWait(uint32(uintptr_t(TimerSerial))); }, 0.0, Serial);
