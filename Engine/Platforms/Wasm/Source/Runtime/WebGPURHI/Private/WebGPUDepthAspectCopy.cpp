@@ -2,6 +2,7 @@
 // Depth-stencil aspect copies (WebGPUDepthAspectCopy.h).
 
 #include "WebGPUDepthAspectCopy.h"
+#include "WebGPUPipelines.h"
 
 namespace UE::WebGPU
 {
@@ -19,13 +20,64 @@ namespace UE::WebGPU
 			return Desc.IsTextureArray() ? uint32(Desc.ArraySize) : 1u;
 		}
 
-		/** 2D and 2D-array textures with both aspects and one sample: what a texture-to-texture copy of the whole texture covers */
+		/** 2D and 2D-array textures with both aspects and one sample: what a texture-to-texture copy of the whole texture covers.
+		 *  A target forced writable (bForcedWritableDepth) may also be depth only, in any depth format: a whole-subresource
+		 *  texture-to-texture copy takes them all (depth32float, depth24plus, depth16unorm), and the copy's view keeps the format */
 		bool CanCopyAspects(FWebGPUTexture* Texture)
 		{
 			const FRHITextureDesc& Desc = Texture->GetDesc();
 			const FWebGPUFormatInfo& Format = WebGPUGetFormat(Desc.Format);
-			return Texture->Texture && !Texture->bIsBackBuffer && Format.bDepth && Format.bStencil && Desc.NumSamples == 1
+			const bool bCopyable = Format.bStencil || Texture->bForcedWritableDepth;
+			return Texture->Texture && !Texture->bIsBackBuffer && Format.bDepth && bCopyable && Desc.NumSamples == 1
 				&& !Desc.IsTexture3D() && !Desc.IsTextureCube();
+		}
+
+		/** Copies the whole texture (both aspects, every mip) into its copy, made on first use. bBothAspects: the copy is recorded
+		 *  as current for both aspects; otherwise only for the sampled one (bDepth), as a pass that writes the other made it.
+		 *  bForcedTarget only picks the line logged when the copy is first made (a target attached writable only because read-only
+		 *  depth fails) */
+		void UpdateAspectCopy(FWebGPUTexture* Texture, bool bDepth, bool bBothAspects, bool bForcedTarget)
+		{
+			const FRHITextureDesc& Desc = Texture->GetDesc();
+			const uint32 Layers = CopyLayers(Desc);
+			if (!Texture->AspectCopy)
+			{
+				WGPUTextureDescriptor CopyDesc = WGPU_TEXTURE_DESCRIPTOR_INIT;
+				CopyDesc.label = WebGPUString("DepthAspectCopy");
+				CopyDesc.dimension = WGPUTextureDimension_2D;
+				CopyDesc.size = { uint32(Desc.Extent.X), uint32(Desc.Extent.Y), Layers };
+				CopyDesc.format = Texture->Format;
+				CopyDesc.mipLevelCount = Desc.NumMips;
+				CopyDesc.sampleCount = 1;
+				CopyDesc.usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst;
+				Texture->AspectCopy = wgpuDeviceCreateTexture(GWebGPU.Device, &CopyDesc);
+				if (bForcedTarget)
+				{
+					UE_LOGF(LogWebGPU, Display, "WEBGPU_DEPTH_COPY %ls (%ls %dx%d): passes that attach it writable only because read-only depth fails here sample a copy of it",
+						*Texture->GetName().ToString(), GPixelFormats[Desc.Format].Name, Desc.Extent.X, Desc.Extent.Y);
+				}
+				else
+				{
+					UE_LOGF(LogWebGPU, Display, "WEBGPU_DEPTH_COPY %ls (%ls %dx%d): passes that write its %ls sample a copy of its %ls (usage is tracked for the whole texture)",
+						*Texture->GetName().ToString(), GPixelFormats[Desc.Format].Name, Desc.Extent.X, Desc.Extent.Y,
+						bDepth ? TEXT("stencil") : TEXT("depth"), bDepth ? TEXT("depth") : TEXT("stencil"));
+				}
+			}
+			EnsureEncoder();
+			for (uint32 Mip = 0; Mip < uint32(Desc.NumMips); ++Mip)
+			{
+				// Depth-stencil formats copy whole subresources, both aspects
+				WGPUTexelCopyTextureInfo From = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+				From.texture = Texture->Texture;
+				From.mipLevel = Mip;
+				WGPUTexelCopyTextureInfo To = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+				To.texture = Texture->AspectCopy;
+				To.mipLevel = Mip;
+				const WGPUExtent3D Extent = { uint32(FMath::Max(Desc.Extent.X >> Mip, 1)), uint32(FMath::Max(Desc.Extent.Y >> Mip, 1)), Layers };
+				wgpuCommandEncoderCopyTextureToTexture(Exec().Encoder, &From, &To, &Extent);
+			}
+			Texture->AspectCopyDepthWrites = (bDepth || bBothAspects) ? Texture->DepthWrites : 0;
+			Texture->AspectCopyStencilWrites = (!bDepth || bBothAspects) ? Texture->StencilWrites : 0;
 		}
 	}
 
@@ -43,6 +95,35 @@ namespace UE::WebGPU
 
 	void CopyDepthAspectForPass(FRHITexture* DepthWritten, FRHITexture* StencilWritten)
 	{
+		// A target attached writable only because read-only depth fails here (bForcedWritableDepth): its draws sample the copy of
+		// whichever aspect they asked for, on every implementation. The pass writes no depth (and no stencil unless it would have
+		// anyway, bForcedPassWritesStencil), so the copy made now stays current through it for those aspects. The depth copy is
+		// made whenever the target is stale, without waiting for a draw to ask: a forced pass's draws read the scene depth (that
+		// is why it is attached read-only), and work that renders once (captures) never asks twice. At most one copy per depth
+		// write of the target, and only where read-only depth fails
+		FWebGPUTexture* Forced = static_cast<FWebGPUTexture*>(DepthWritten ? DepthWritten : StencilWritten);
+		if (Forced && Forced->bForcedWritableDepth)
+		{
+			uint8 Wanted = Forced->AspectCopiesWanted | DepthAspectBit;
+			if (const uint8* ByName = GAspectCopiesWantedByName.Find(Forced->GetName()))
+			{
+				Wanted |= *ByName;
+			}
+			Forced->AspectCopiesWanted |= Wanted;
+			// A pass that also writes stencil leaves only the depth in the copy current (its stencil draws bind the stand-in)
+			const bool bBoth = !Forced->bForcedPassWritesStencil;
+			if ((GKeptWorkDepth > 0 || GPassMustDraw) && bBoth)
+			{
+				Wanted |= StencilAspectBit;   // render-once work: its stencil too, as it cannot wait for a draw to ask
+			}
+			const bool bStale = !Forced->AspectCopy || ((Wanted & DepthAspectBit) && Forced->AspectCopyDepthWrites != Forced->DepthWrites)
+				|| (bBoth && (Wanted & StencilAspectBit) && Forced->AspectCopyStencilWrites != Forced->StencilWrites);
+			if (Wanted && bStale && CanCopyAspects(Forced))
+			{
+				UpdateAspectCopy(Forced, true, bBoth, true);
+			}
+			return;
+		}
 		// A pass that writes both aspects samples neither on any implementation (the stand-in binds); one that writes neither
 		// conflicts with nothing
 		if (GWebGPU.bPerAspectUsage || (DepthWritten != nullptr) == (StencilWritten != nullptr))
@@ -71,44 +152,13 @@ namespace UE::WebGPU
 		{
 			return;
 		}
-		const FRHITextureDesc& Desc = Texture->GetDesc();
-		const uint32 Layers = CopyLayers(Desc);
-		if (!Texture->AspectCopy)
-		{
-			WGPUTextureDescriptor CopyDesc = WGPU_TEXTURE_DESCRIPTOR_INIT;
-			CopyDesc.label = WebGPUString("DepthAspectCopy");
-			CopyDesc.dimension = WGPUTextureDimension_2D;
-			CopyDesc.size = { uint32(Desc.Extent.X), uint32(Desc.Extent.Y), Layers };
-			CopyDesc.format = Texture->Format;
-			CopyDesc.mipLevelCount = Desc.NumMips;
-			CopyDesc.sampleCount = 1;
-			CopyDesc.usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst;
-			Texture->AspectCopy = wgpuDeviceCreateTexture(GWebGPU.Device, &CopyDesc);
-			UE_LOGF(LogWebGPU, Display, "WEBGPU_DEPTH_COPY %ls (%ls %dx%d): passes that write its %ls sample a copy of its %ls (usage is tracked for the whole texture)",
-				*Texture->GetName().ToString(), GPixelFormats[Desc.Format].Name, Desc.Extent.X, Desc.Extent.Y,
-				bDepth ? TEXT("stencil") : TEXT("depth"), bDepth ? TEXT("depth") : TEXT("stencil"));
-		}
-		EnsureEncoder();
-		for (uint32 Mip = 0; Mip < uint32(Desc.NumMips); ++Mip)
-		{
-			// Depth-stencil formats copy whole subresources, both aspects
-			WGPUTexelCopyTextureInfo From = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
-			From.texture = Texture->Texture;
-			From.mipLevel = Mip;
-			WGPUTexelCopyTextureInfo To = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
-			To.texture = Texture->AspectCopy;
-			To.mipLevel = Mip;
-			const WGPUExtent3D Extent = { uint32(FMath::Max(Desc.Extent.X >> Mip, 1)), uint32(FMath::Max(Desc.Extent.Y >> Mip, 1)), Layers };
-			wgpuCommandEncoderCopyTextureToTexture(Exec().Encoder, &From, &To, &Extent);
-		}
-		Texture->AspectCopyDepthWrites = bDepth ? Texture->DepthWrites : 0;
-		Texture->AspectCopyStencilWrites = bDepth ? 0 : Texture->StencilWrites;
+		UpdateAspectCopy(Texture, bDepth, false, false);
 	}
 
 	bool DepthAspectCopyView(FWebGPUTexture* Texture, FRHIResource* Bound, const FWebGPUShaderBinding& Binding, bool bStencilView,
 		WGPUTextureView& OutView, EWebGPUSampleType& OutType)
 	{
-		if (GWebGPU.bPerAspectUsage || !Texture || !Bound)
+		if (!Texture || !Bound || (GWebGPU.bPerAspectUsage && !Texture->bForcedWritableDepth))
 		{
 			return false;
 		}
@@ -153,7 +203,8 @@ namespace UE::WebGPU
 		{
 			WGPUTextureViewDescriptor ViewDesc = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT;
 			ViewDesc.format = bStencilView ? WGPUTextureFormat_Stencil8
-				: (Texture->Format == WGPUTextureFormat_Depth32FloatStencil8 ? WGPUTextureFormat_Depth32Float : WGPUTextureFormat_Depth24Plus);
+				: (Texture->Format == WGPUTextureFormat_Depth32FloatStencil8 || Texture->Format == WGPUTextureFormat_Depth32Float ? WGPUTextureFormat_Depth32Float
+				: Texture->Format == WGPUTextureFormat_Depth16Unorm ? WGPUTextureFormat_Depth16Unorm : WGPUTextureFormat_Depth24Plus);
 			ViewDesc.dimension = Dimension;
 			ViewDesc.baseMipLevel = FirstMip;
 			ViewDesc.mipLevelCount = NumMips;

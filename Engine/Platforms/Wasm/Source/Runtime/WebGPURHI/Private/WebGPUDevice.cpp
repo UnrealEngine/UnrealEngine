@@ -752,6 +752,15 @@ FDynamicRHI* FWebGPUDynamicRHIModule::CreateRHI(ERHIFeatureLevel::Type Requested
 
 namespace
 {
+	TAutoConsoleVariable<int32> CVarWritableDepth(
+		TEXT("r.WebGPU.WritableDepth"), -1,
+		TEXT("1: a render pass that would attach its depth target read-only attaches it writable (loaded and stored; none of its")
+		TEXT(" pipelines writes depth), and its draws sample a copy of the target made before the pass. For WebKit before 27,")
+		TEXT(" which fails every depth test against a read-only depth attachment. 0: off. -1 (default): on for WebKit before 27")
+		TEXT(" and for WebKit whose version the user agent does not name (WebGPUPrivate.h, WebKitMajor). Read when the device is")
+		TEXT(" created, so a device profile or -dpcvars sets it"),
+		ECVF_Default);
+
 	struct FWebGPURequestState
 	{
 		FEvent* Done = nullptr;
@@ -1051,11 +1060,37 @@ void FWebGPUDynamicRHI::Init()
 			// from the page: Firefox runs wgpu, which rejects sampling one aspect of a texture the pass writes the other aspect of
 			// ("conflicting usages RESOURCE and DEPTH_STENCIL_WRITE", Firefox 157); Chrome, Edge and native run Dawn
 			GWebGPU.bPerAspectUsage = EM_ASM_INT({ return navigator.userAgent.indexOf('Firefox') < 0 ? 1 : 0; }) != 0;
-			// WebKit: Safari, and every iOS browser (Chrome on iOS reports CriOS, not Chrome)
-			GWebGPU.bFragmentStageAlways = EM_ASM_INT({ var U = navigator.userAgent; return U.indexOf('AppleWebKit') >= 0 && U.indexOf('Chrome') < 0 ? 1 : 0; }) != 0;
+			// WebKit: Safari, and every iOS browser (Chrome on iOS reports CriOS, not Chrome), with its major version where the user
+			// agent names it (WebGPUPrivate.h, WebKitMajor)
+			// (No backslashes in this body: EM_ASM's JavaScript is a C string literal, which would drop them.) WebKit is also told
+			// by navigator.vendor, which a web view's custom user agent does not change; a Worker's navigator has no vendor
+			GWebGPU.WebKitMajor = EM_ASM_INT({
+				var U = navigator.userAgent;
+				var Apple = typeof navigator.vendor === 'string' && navigator.vendor.indexOf('Apple') === 0;
+				if (!Apple && (U.indexOf('AppleWebKit') < 0 || U.indexOf('Chrome') >= 0)) return -1;
+				var Major = 0;
+				var Os = /(?:iPhone OS|CPU OS) ([0-9]+)_([0-9]+)/.exec(U);
+				if (Os && Os[1] != '18') Major = parseInt(Os[1], 10);
+				var At = U.indexOf(' Version/');
+				var Safari = At >= 0 ? parseInt(U.substring(At + 9), 10) : 0;
+				if (Safari > Major) Major = Safari;
+				return Major;
+			});
+			GWebGPU.bFragmentStageAlways = GWebGPU.WebKitMajor >= 0;
 			// The device's memory for the texture streaming pool (WebGPUChooseTexturePool); 0 in browsers that do not report it
 			GWebGPUDeviceMemoryGB = EM_ASM_DOUBLE({ return (typeof navigator !== 'undefined' && navigator.deviceMemory) ? navigator.deviceMemory : 0; });
 #endif
+			// WebKit before 27 fails every depth test against a read-only depth attachment (WebGPUPrivate.h,
+			// bWritableDepthAttachments). A WebKit that names no version counts as before 27: attached writable it renders right
+			// at a small cost, while read-only on 26 it renders no 3D scene
+			const bool bWebKitBefore27 = GWebGPU.WebKitMajor >= 0 && GWebGPU.WebKitMajor < 27;
+			const int32 WritableDepth = CVarWritableDepth.GetValueOnAnyThread();
+			GWebGPU.bWritableDepthAttachments = WritableDepth > 0 || (WritableDepth < 0 && bWebKitBefore27);
+			if (GWebGPU.bWritableDepthAttachments)
+			{
+				UE_LOGF(LogWebGPU, Display, "WebGPU: read-only depth attachments are attached writable (r.WebGPU.WritableDepth %d, WebKit %d)",
+					WritableDepth, GWebGPU.WebKitMajor);
+			}
 			UE_LOGF(LogWebGPU, Display, "WebGPU: texture usage tracked per aspect %ls (a stencil-only pass may sample its depth)", GWebGPU.bPerAspectUsage ? TEXT("yes") : TEXT("no: Firefox"));
 			if (GWebGPU.bFragmentStageAlways)
 			{
@@ -1627,17 +1662,13 @@ void FWebGPUDynamicRHI::Init()
 #if PLATFORM_WASM
 	// WebKit 27's Metal translation of atomicCompareExchangeWeak does not compile ("field may not be qualified with an
 	// address space"), so the virtual texture feedback hash table's pipeline fails on every tier, and on the deferred tier the
-	// page then restarts in forward. The feedback goes to the CPU uncompacted instead. A WebKit browser that names no
-	// Version/ (another browser on iOS) cannot be told apart, so it is treated as 27. A device profile or -dpcvars wins.
+	// page then restarts in forward. The feedback goes to the CPU uncompacted instead. A WebKit browser whose version the user
+	// agent does not name (WebKitMajor 0: another browser on iOS 26 or later) is treated as 27. A device profile or -dpcvars wins.
 	// (Here on the game thread: a console variable cannot be set from the adapter's callback)
 	{
-		const int32 WebKitVersion = EM_ASM_INT({
-			var U = navigator.userAgent;
-			if (U.indexOf('AppleWebKit') < 0 || U.indexOf('Chrome') >= 0) return 0;
-			var At = U.indexOf('Version/');
-			var V = At >= 0 ? parseInt(U.substring(At + 8), 10) : NaN;
-			return V > 0 ? V : -1;
-		});
+		// The RHI's WebKit detector (GWebGPU.WebKitMajor: -1 not WebKit, 0 no version named), in this block's terms (0 not
+		// WebKit, -1 no version named)
+		const int32 WebKitVersion = GWebGPU.WebKitMajor < 0 ? 0 : (GWebGPU.WebKitMajor == 0 ? -1 : GWebGPU.WebKitMajor);
 		IConsoleVariable* CVarFeedbackCompaction = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VT.FeedbackCompaction"));
 		if ((WebKitVersion >= 27 || WebKitVersion < 0) && CVarFeedbackCompaction && IsInGameThread()
 			&& (uint32(CVarFeedbackCompaction->GetFlags()) & ECVF_SetByMask) < uint32(ECVF_SetByDeviceProfile))
