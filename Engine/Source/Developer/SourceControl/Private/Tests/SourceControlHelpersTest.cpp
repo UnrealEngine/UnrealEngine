@@ -14,6 +14,7 @@
 #include "Misc/FileHelper.h"
 #include "Features/IModularFeatures.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformMisc.h"
 #include "ISourceControlModule.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -1255,7 +1256,7 @@ void FSourceControlHelpersSpec::Define()
 		{
 			FScopedFakeSourceControl Scoped;
 			const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("ResolveComplete.verse"));
-			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::ResolveComplete({ File.Replace(TEXT("/"), TEXT("\\")) }));
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::ResolveComplete({ File.Replace(TEXT("/"), FPlatformMisc::GetDefaultPathSeparator()) }));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
 			TestEqual(TEXT("No error"), Result->Error, FString());
 			TestEqual(TEXT("Completed once"), Scoped.GetFake().NumResolveCompletes, 1);
@@ -1680,7 +1681,7 @@ void FSourceControlHelpersSpec::Define()
 			Scoped.GetFake().SetStateFor(LockedFile, MoveTemp(Locked));
 
 			TStrongObjectPtr<UAsyncFunctionResultSourceControlStates> Result(USourceControlHelpers::QueryStates(
-				{ CheckedOutFile.Replace(TEXT("/"), TEXT("\\")), LockedFile }));
+				{ CheckedOutFile.Replace(TEXT("/"), FPlatformMisc::GetDefaultPathSeparator()), LockedFile }));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
 			TestEqual(TEXT("No error"), Result->Error, FString());
 			if (TestEqual(TEXT("One state per file"), Result->Value.Num(), 2))
@@ -1885,7 +1886,7 @@ void FSourceControlHelpersSpec::Define()
 			FScopedFakeSourceControl Scoped;
 			const FString File = SeedHistory(Scoped);
 			const FString Destination = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("DownloadTarget/DownloadFile.txt"));
-			TStrongObjectPtr<UAsyncFunctionResultString> Result(USourceControlHelpers::Download(File, TEXT("1"), Destination.Replace(TEXT("/"), TEXT("\\"))));
+			TStrongObjectPtr<UAsyncFunctionResultString> Result(USourceControlHelpers::Download(File, TEXT("1"), Destination.Replace(TEXT("/"), FPlatformMisc::GetDefaultPathSeparator())));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
 			TestEqual(TEXT("No error"), Result->Error, FString());
 			TestEqual(TEXT("Returns the destination with forward slashes"), Result->Value, Destination);
@@ -2495,7 +2496,7 @@ void FSourceControlHelpersSpec::Define()
 		{
 			FScopedFakeSourceControl Scoped;
 			const FString AffectedFile = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("SyncAffected.txt"));
-			Scoped.GetFake().SyncPreviewAffectedFiles = { AffectedFile.Replace(TEXT("/"), TEXT("\\")) };
+			Scoped.GetFake().SyncPreviewAffectedFiles = { AffectedFile.Replace(TEXT("/"), FPlatformMisc::GetDefaultPathSeparator()) };
 
 			TArray<FString> Result;
 			ExpectNoneRaised([&Result]()
@@ -2589,7 +2590,7 @@ void FSourceControlHelpersSpec::Define()
 			TArray<FString> Result;
 			ExpectNoneRaised([&File, &Result]()
 			{
-				Result = USourceControlHelpers::Revert({ File.Replace(TEXT("/"), TEXT("\\")) });
+				Result = USourceControlHelpers::Revert({ File.Replace(TEXT("/"), FPlatformMisc::GetDefaultPathSeparator()) });
 			});
 			TestEqual(TEXT("Reverted once"), Scoped.GetFake().NumReverts, 1);
 			TestEqual(TEXT("Reverted the file"), Scoped.GetFake().LastRevertedFiles, TArray<FString>{ File });
@@ -2652,7 +2653,7 @@ void FSourceControlHelpersSpec::Define()
 			TArray<FString> Result;
 			ExpectNoneRaised([&UnchangedFile, &ModifiedFile, &NotCheckedOutFile, &Result]()
 			{
-				Result = USourceControlHelpers::RevertUnchanged({ UnchangedFile.Replace(TEXT("/"), TEXT("\\")), ModifiedFile, NotCheckedOutFile });
+				Result = USourceControlHelpers::RevertUnchanged({ UnchangedFile.Replace(TEXT("/"), FPlatformMisc::GetDefaultPathSeparator()), ModifiedFile, NotCheckedOutFile });
 			});
 			TestEqual(TEXT("Returns the unchanged file with forward slashes"), Result, TArray<FString>{ UnchangedFile });
 			TestEqual(TEXT("Reverted the unchanged file"), Scoped.GetFake().LastRevertedFiles, TArray<FString>{ UnchangedFile });
@@ -2727,7 +2728,7 @@ void FSourceControlHelpersSpec::Define()
 			TArray<FString> Result;
 			ExpectNoneRaised([&File, &Result]()
 			{
-				Result = USourceControlHelpers::ResolveMine({ File.Replace(TEXT("/"), TEXT("\\")) });
+				Result = USourceControlHelpers::ResolveMine({ File.Replace(TEXT("/"), FPlatformMisc::GetDefaultPathSeparator()) });
 			});
 			TestEqual(TEXT("Resolved once"), Scoped.GetFake().NumResolveMines, 1);
 			TestEqual(TEXT("Resolved the file"), Scoped.GetFake().LastResolvedMineFiles, TArray<FString>{ File });
@@ -2800,7 +2801,7 @@ void FSourceControlHelpersSpec::Define()
 			TArray<FString> Result;
 			ExpectNoneRaised([&File, &Result]()
 			{
-				Result = USourceControlHelpers::ResolveTheirs({ File.Replace(TEXT("/"), TEXT("\\")) });
+				Result = USourceControlHelpers::ResolveTheirs({ File.Replace(TEXT("/"), FPlatformMisc::GetDefaultPathSeparator()) });
 			});
 			TestEqual(TEXT("Resolved once"), Scoped.GetFake().NumResolveTheirs, 1);
 			TestEqual(TEXT("Resolved the file"), Scoped.GetFake().LastResolvedTheirsFiles, TArray<FString>{ File });
@@ -2873,7 +2874,7 @@ void FSourceControlHelpersSpec::Define()
 			TArray<FString> Result;
 			ExpectNoneRaised([&File, &Result]()
 			{
-				Result = USourceControlHelpers::Delete({ File.Replace(TEXT("/"), TEXT("\\")) });
+				Result = USourceControlHelpers::Delete({ File.Replace(TEXT("/"), FPlatformMisc::GetDefaultPathSeparator()) });
 			});
 			TestEqual(TEXT("Deleted once"), Scoped.GetFake().NumDeletes, 1);
 			TestEqual(TEXT("Deleted the file"), Scoped.GetFake().LastDeletedFiles, TArray<FString>{ File });
@@ -2942,7 +2943,7 @@ void FSourceControlHelpersSpec::Define()
 		{
 			FScopedFakeSourceControl Scoped;
 			const FString AffectedFile = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("SwitchAffected.txt"));
-			Scoped.GetFake().BranchSwitchPreviewAffectedFiles = { AffectedFile.Replace(TEXT("/"), TEXT("\\")) };
+			Scoped.GetFake().BranchSwitchPreviewAffectedFiles = { AffectedFile.Replace(TEXT("/"), FPlatformMisc::GetDefaultPathSeparator()) };
 
 			TArray<FString> Result;
 			ExpectNoneRaised([&Result]()
@@ -3052,7 +3053,7 @@ void FSourceControlHelpersSpec::Define()
 		{
 			FScopedFakeSourceControl Scoped;
 			const FString AffectedFile = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("MergeAffected.txt"));
-			Scoped.GetFake().BranchMergePreviewAffectedFiles = { AffectedFile.Replace(TEXT("/"), TEXT("\\")) };
+			Scoped.GetFake().BranchMergePreviewAffectedFiles = { AffectedFile.Replace(TEXT("/"), FPlatformMisc::GetDefaultPathSeparator()) };
 
 			TArray<FString> Result;
 			ExpectNoneRaised([&Result]()
