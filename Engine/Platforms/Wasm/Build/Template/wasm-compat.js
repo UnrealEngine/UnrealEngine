@@ -188,6 +188,7 @@ window.ueCompat = (() => {
   }
 
   // Each test: id, pass, and the line a player reads when it fails
+  const MIN_CHROMIUM = 133;   // the oldest Chromium engine the WebGPU RHI runs on (tests(): chromium_version)
   function tests() {
     const b = browser();
     const isolated = !!window.crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined';
@@ -216,6 +217,14 @@ window.ueCompat = (() => {
             ? 'Try it in Chrome.'
             : (b.name === 'Chrome' ? 'Update Chrome to the current version.' : 'Try it in Chrome.');
     const line = (text) => (browserHint ? text + ' ' + browserHint : text);
+    // The oldest Chromium engine the WebGPU RHI runs on: it uses the unorm8x4-bgra vertex format (Chromium 133) and
+    // read-write storage textures (124). An older one (Samsung Internet 26 is Chromium 121) downloads the game and then hangs,
+    // so it stops here, before any download. By the Chrome/NNN token every Chromium browser sends (Samsung Internet, Edge,
+    // Opera and Android WebView too); the vertex format has no check that runs without a device. Not on iOS, where every
+    // browser is WebKit, and not Firefox or Safari
+    const chromium = b.os !== 'iOS' && b.name !== 'Firefox' && b.name !== 'Safari' ? Number((b.ua.match(/Chrome\/(\d+)/) || [])[1]) || 0 : 0;
+    const chromiumOld = chromium > 0 && chromium < MIN_CHROMIUM;
+    const updateChromium = b.name === 'Chrome' ? 'Update Chrome to the current version.' : 'Update ' + (b.name === 'Chromium' ? 'this browser' : b.name) + ', or try it in Chrome.';
     return [
       { id: 'secure_context', pass: !!window.isSecureContext,
         message: 'Open the game over https or from localhost: browsers turn off WebGPU and shared memory on plain http pages.' },
@@ -239,6 +248,8 @@ window.ueCompat = (() => {
             : line('This browser has no WebGPU.') },
       { id: 'mobile', pass: !(policy.mobile === 'block' && b.mobile),
         message: 'This game needs a desktop or laptop computer: phones and tablets are not supported.' },
+      { id: 'chromium_version', pass: !chromiumOld,
+        message: 'This browser is too old for the game (its engine is Chromium ' + chromium + '; the game needs ' + MIN_CHROMIUM + ' or later). ' + updateChromium },
     ];
   }
 
@@ -481,7 +492,8 @@ window.ueCompat = (() => {
   // check's class and without a timing; deferred on desktop-class GPUs (the desktop steps below); desktop only where the stage
   // has SM5 (the project opted in), on a desktop-class GPU with subgroups, clip-distances and texture-formats-tier2. The RHI
   // checks its limits again and stays on ES3_1 if they fall short. Medium is the only validated desktop level. Firefox has no
-  // subgroups, so it never gets the desktop tier.
+  // subgroups, so it never gets the desktop tier, and it starts forward until the deferred tier is validated there (a desktop
+  // request it cannot meet gives forward too; ?tier=deferred and the menu still choose deferred).
   // ?tier=forward|mobile|deferred|desktop and a game menu's choice (localStorage ue.<project>.renderer, written by the game)
   // override the pick, for tiers the stage has (desktop on a stage without SM5 asks for deferred, deferred on a stage without
   // it gives forward)
@@ -565,12 +577,17 @@ window.ueCompat = (() => {
     if (!sm5 && !deferred) return forward('this build has the forward renderer only');
     const fell = gpuFallback();
     if (fell) return forward('switched to the forward renderer for this session (' + (fell.why === 'device-lost' ? 'the graphics device was lost' : "this GPU couldn't build " + (fell.entry || 'a pipeline')) + ')');
-    if (choice === 'desktop' && !sm5) choice = 'deferred';
+    // Firefox: a desktop request the page cannot honour falls to forward, not deferred (see the Firefox rule below)
+    const firefox = browser().name === 'Firefox';
+    if (choice === 'desktop' && !sm5) { if (firefox) return forward('Firefox: this build has no desktop renderer, and the deferred one is not validated there'); choice = 'deferred'; }
     if (choice === 'forward') return forward('chosen in the menu');
     if (choice === 'deferred') return deferred ? deferredTier('chosen in the menu') : forward('this build has no deferred renderer');
-    if (choice === 'desktop') return missing.length ? (deferred ? deferredTier('the GPU has no ' + missing.join(', ')) : forward('the GPU has no ' + missing.join(', '))) : desktop('chosen in the menu');
+    if (choice === 'desktop') return missing.length ? (deferred && !firefox ? deferredTier('the GPU has no ' + missing.join(', ')) : forward('the GPU has no ' + missing.join(', ') + (deferred && firefox ? ', and the deferred renderer is not validated in Firefox' : ''))) : desktop('chosen in the menu');
     if (handheld()) return forward('a phone or tablet');
     if (defaultTier === 'forward') return forward('the forward renderer by default (ue-default-tier; another tier on ?tier= or the menu)');
+    // Firefox stays on forward until the deferred tier is validated there (it drew the level black on mobile deferred); ?tier=
+    // and the menu still choose another tier
+    if (firefox && deferred) return forward('Firefox: the forward renderer until the deferred one is validated there (?tier=deferred or the menu still chooses it)');
     if (!deferred && missing.length) return forward('the GPU has no ' + missing.join(', '));
     if (!(ms > 0)) return forward('no GPU timing');
     if (!desktopTiers.some(t => ms <= t.ms)) return { ...forward('a GPU below the ' + (deferred ? 'deferred' : 'desktop') + ' tier\'s class'), byTiming: true };
@@ -597,19 +614,25 @@ window.ueCompat = (() => {
   // deferred: -WebGPUMobileDeferred -WebGPUNoSM5; desktop: -WebGPUSM5, plus -WebGPUNoMobileDeferred on a stage with the deferred
   // tier (where the RHI's limits keep it on ES3_1, it runs forward), so on such a stage every start passes one of the two
   // deferred switches
-  // The forward tier runs 2 task-graph workers (-WebWorkerThreads; the engine's Workers see the host's core count, up to 12).
-  // Every thread is a Worker that holds its own instance of the module (Chrome: about 20 MiB each; WebKit also copies the
-  // module's data and table into each one). Lyra, iPhone emulation: 37 -> 23 Workers, renderer Pss in the match -377 MiB,
-  // READY 0.7 s sooner (EMA run-b91e6145ec8b88e1). ?threads=all keeps the default
+  // The forward tier runs 2 task-graph workers (-WebWorkerThreads; the engine's Workers see the host's core count, up to 12),
+  // and so does the deferred tier on a phone or tablet (deviceClass: the device profile, else the user agent), so both mobile
+  // tiers run the same threads there (a texture set that runs forward only too); a desktop
+  // deferred start keeps the engine's pool. Every thread is a Worker that holds its own instance of the module (Chrome: about
+  // 20 MiB each; WebKit also copies the module's data and table into each one). Lyra, iPhone emulation: 37 -> 23 Workers,
+  // renderer Pss in the match -377 MiB, READY 0.7 s sooner. ?threads=all keeps the default. The iOS profile's
+  // single-threaded start (-nothreading) is unchanged by it
   const mobileThreadArgs = () => (query.get('threads') === 'all' ? [] : ['-WebWorkerThreads=2']);
+  // The cap, decided in one place: a phone or tablet (deviceClass) gets it on every tier, so the pthread pool the device class
+  // is sized for holds; a desktop keeps head's rule, the cap on forward only (desktop worker memory is a later change)
+  const workerCap = (tier) => (deviceClass() !== 'desktop' || tier === 'forward' ? mobileThreadArgs() : []);
   const forwardArgs = () => ['-WebGPUNoMobileDeferred', '-WebGPUNoSM5'];
   function tierArgs(t, stage) {
     const preset = t.preset ? ['-WebQualityPreset=' + t.preset] : [];
     // -WebGPUNoMobileDeferred on every desktop start: where the RHI's limits keep it on ES3_1 it runs forward, never a deferred
     // tier the project targets but the stage may lack the shaders for
-    if (t.tier === 'desktop') return ['-WebGPUSM5', '-WebGPUNoMobileDeferred'].concat(preset);
-    if (t.tier === 'deferred') return ['-WebGPUMobileDeferred', '-WebGPUNoSM5'].concat(preset);
-    return forwardArgs().concat(preset, mobileThreadArgs());
+    if (t.tier === 'desktop') return ['-WebGPUSM5', '-WebGPUNoMobileDeferred'].concat(preset, workerCap('desktop'));
+    if (t.tier === 'deferred') return ['-WebGPUMobileDeferred', '-WebGPUNoSM5'].concat(preset, workerCap('deferred'));
+    return forwardArgs().concat(preset, workerCap('forward'));
   }
   // Harness runs skip the GPU check but keep an explicit ?tier= (the play fixture's tier arms), within the stage's tiers and
   // this tab's GPU fallback; without ?tier= the tier is the project's (the engine's own start)
@@ -619,7 +642,8 @@ window.ueCompat = (() => {
     if (!choice) { await tiers(); return gpuFallback() ? forwardArgs() : []; }
     const stage = await tiers();
     const { sm5, deferred } = stageHas(stage);
-    const asked = choice === 'desktop' && !sm5 && deferred ? 'deferred' : choice;
+    // (in Firefox a desktop request on a stage without SM5 gives forward, as pickTier does)
+    const asked = choice === 'desktop' && !sm5 && deferred ? (browser().name === 'Firefox' ? 'forward' : 'deferred') : choice;
     const tier = asked !== 'forward' && gpuFallback() ? 'forward' : asked === 'deferred' && !deferred ? 'forward' : asked;
     const why = tier !== asked ? (gpuFallback() ? 'the GPU fallback of this session' : 'this build has no ' + asked + ' renderer') : '?tier=' + query.get('tier');
     picked = { ...picked, tier, why };
@@ -646,7 +670,7 @@ window.ueCompat = (() => {
       if (set && set.mobileOnly) {
         picked = { source: forced ? 'forced' : 'none', screen_percentage: forced, tier: 'forward', why: 'the ' + set.name + ' texture set has the forward renderer only' };
         console.log('WEB_TIER ' + JSON.stringify(picked));
-        return (forced ? ['-WebScreenPercentage=' + forced] : []).concat(forwardArgs());
+        return (forced ? ['-WebScreenPercentage=' + forced] : []).concat(forwardArgs(), workerCap('forward'));
       }
       if (query.get('harness') === '1' && query.get('gpucheck') !== '1' && !benchMode) {
         if (forced) { picked = { source: 'forced', screen_percentage: forced }; return ['-WebScreenPercentage=' + forced].concat(await harnessTierArgs()); }

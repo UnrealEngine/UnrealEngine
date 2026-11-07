@@ -41,8 +41,8 @@
 <meta name="ue-ready-wait" content="60">
 <!-- GPU failures (wasm-play.js): a pipeline the GPU cannot build, mobile (the default: a deferred or desktop start reloads once on
      the forward renderer, a frame-critical failure on the forward renderer stops with a message) or off (logged only); a lost
-     device, stop (the default: the error card) or reload (the page reloads, on the forward renderer after a deferred or desktop
-     start) -->
+     device, stop (the default: the error card; after a deferred or desktop start the tab's next start, the player's reload,
+     runs the forward renderer) or reload (the page reloads, on the forward renderer after a deferred or desktop start) -->
 <meta name="ue-pipeline-fallback" content="mobile">
 <meta name="ue-device-lost" content="stop">
 
@@ -62,7 +62,7 @@
 <meta name="ue-hint" content="">
 <meta name="ue-gpucheck" content="0">
 <!-- The renderer and preset pick (wasm-compat.js; tiers forward, deferred and desktop, of those wasm-tiers.json lists): the default
-     tier, auto (phones forward, the GPU check's class picks deferred or desktop), deferred (the desktop tier only on ?tier=desktop or
+     tier, auto (phones and Firefox forward, the GPU check's class picks deferred or desktop), deferred (the desktop tier only on ?tier=desktop or
      a game menu's choice) or forward (also mobile: the other tiers only on ?tier= or the menu); the GPU check's steps per tier ("<ms per draw>=<preset>", strictest first; empty:
      the built-in ones); with GPU timing (timestamp-query) the lowest starting resolution step, as dynamic resolution lowers it
      under load (empty: no floor) -->
