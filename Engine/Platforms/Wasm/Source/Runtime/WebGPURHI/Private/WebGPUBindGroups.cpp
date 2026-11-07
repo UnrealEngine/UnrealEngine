@@ -939,6 +939,126 @@ namespace UE::WebGPU
 		return true;
 	}
 
+	/** The WGSL variable a binding of the shader declares (`@binding(N) var<...> Name`), or "?" (for warnings only) */
+	FString BindingVariableName(const FWebGPUShaderData* Shader, uint32 Binding)
+	{
+		TArray<ANSICHAR> Scratch;
+		const FAnsiStringView Wgsl = Shader->Wgsl(Scratch, TEXT("binding names"));
+		const FString Code(Wgsl.Len(), Wgsl.GetData());
+		for (const FString& Key : { FString::Printf(TEXT("@binding(%u) var"), Binding), FString::Printf(TEXT("@binding(%uu) var"), Binding) })
+		{
+			int32 At = Code.Find(Key, ESearchCase::CaseSensitive);
+			if (At == INDEX_NONE)
+			{
+				continue;
+			}
+			At += Key.Len();
+			if (At < Code.Len() && Code[At] == TEXT('<'))
+			{
+				At = Code.Find(TEXT(">"), ESearchCase::CaseSensitive, ESearchDir::FromStart, At) + 1;
+			}
+			while (At > 0 && At < Code.Len() && FChar::IsWhitespace(Code[At]))
+			{
+				++At;
+			}
+			int32 End = At;
+			while (At > 0 && End < Code.Len() && (FChar::IsAlnum(Code[End]) || Code[End] == TEXT('_')))
+			{
+				++End;
+			}
+			if (End > At)
+			{
+				return Code.Mid(At, End - At);
+			}
+		}
+		return TEXT("?");
+	}
+
+	/**
+	 * WebGPU rejects a draw or dispatch whose read-write storage buffer binding shares its buffer with another binding of the
+	 * same usage scope, which D3D, Vulkan and Metal allow: a read-only storage or uniform binding of the same buffer conflicts
+	 * whatever the ranges (a buffer is one subresource of the scope), and another read-write binding where the byte ranges
+	 * overlap ("writable storage buffer binding aliasing"). Such a draw or dispatch fails validation, its encoder becomes
+	 * invalid, and the submit that holds it is dropped with every pass in it. Niagara binds one buffer to several read-write
+	 * slots of a simulation dispatch: its global dummy UAVs to a data channel write DI's GPU and CPU buffers when it has
+	 * nowhere to write, and to every side two write DIs of one script leave unused, and a channel's current-frame buffers to
+	 * both of two write DIs that write that channel in one stage. True when the stage's group holds such a conflict: the
+	 * caller skips that one draw or dispatch (for Niagara, the stage's whole simulation dispatch), so the submit survives,
+	 * and an error names the shader and both bindings, once per shader and pair. Nothing is rebound, since the RHI cannot tell a don't-care dummy from real data. Within one
+	 * stage's group: a conflict between a draw's vertex and pixel groups, or between draws of one render pass, is not caught
+	 * here.
+	 */
+	struct FStorageAliasKey
+	{
+		FShaderHash Hash;         // the shader's compiled hash (stable, one per shader)
+		UPTRINT Address = 0;      // the shader data's address, only for a shader without an RHI shader
+		uint32 Binding = 0;
+		uint32 Held = 0;
+		bool operator==(const FStorageAliasKey& Other) const
+		{
+			return Hash == Other.Hash && Address == Other.Address && Binding == Other.Binding && Held == Other.Held;
+		}
+		friend uint32 GetTypeHash(const FStorageAliasKey& Key)
+		{
+			return HashCombine(HashCombine(GetTypeHash(Key.Hash), GetTypeHash(uint64(Key.Address))), HashCombine(Key.Binding, Key.Held));
+		}
+	};
+
+	bool HasWritableStorageAlias(const FWebGPUShaderData* Shader, TConstArrayView<WGPUBindGroupLayoutEntry> Layouts, const FStageGroup& Group)
+	{
+		// The normal path: nothing to check without a read-write storage binding and a second buffer binding
+		int32 NumWritable = 0, NumBuffers = 0;
+		for (int32 Index = 0; Index < Group.Entries.Num(); ++Index)
+		{
+			NumBuffers += Group.Entries[Index].buffer ? 1 : 0;
+			NumWritable += Group.Entries[Index].buffer && Layouts[Index].buffer.type == WGPUBufferBindingType_Storage ? 1 : 0;
+		}
+		if (NumWritable == 0 || NumBuffers < 2)
+		{
+			return false;
+		}
+		// The end of an entry's range; a whole-size binding reaches the end of its buffer
+		auto End = [](const WGPUBindGroupEntry& Entry) { return Entry.size == WGPU_WHOLE_SIZE ? MAX_uint64 : Entry.offset + Entry.size; };
+		bool bAlias = false;
+		for (int32 Index = 0; Index < Group.Entries.Num(); ++Index)
+		{
+			const WGPUBindGroupEntry& Entry = Group.Entries[Index];
+			if (Layouts[Index].buffer.type != WGPUBufferBindingType_Storage || !Entry.buffer)
+			{
+				continue;
+			}
+			for (int32 Other = 0; Other < Group.Entries.Num(); ++Other)
+			{
+				const WGPUBindGroupEntry& Held = Group.Entries[Other];
+				const WGPUBufferBindingType HeldType = Layouts[Other].buffer.type;
+				const bool bConflict = Other != Index && Held.buffer == Entry.buffer
+					&& (HeldType == WGPUBufferBindingType_ReadOnlyStorage || HeldType == WGPUBufferBindingType_Uniform
+						|| (HeldType == WGPUBufferBindingType_Storage && Other < Index && Held.offset < End(Entry) && Entry.offset < End(Held)));
+				if (!bConflict)
+				{
+					continue;
+				}
+				bAlias = true;
+				// Once per shader and pair: the set grows only with distinct conflicts, so no shader's skip goes unreported
+				static TSet<FStorageAliasKey> Logged;
+				bool bLogged = false;
+				Logged.Add({ Shader->RHIShader ? Shader->RHIShader->GetHash() : FShaderHash(), Shader->RHIShader ? UPTRINT(0) : UPTRINT(Shader),
+					uint32(Entry.binding), uint32(Held.binding) }, &bLogged);
+				if (!bLogged)
+				{
+					// The entry point, and the shader's name (where the build keeps shader names) and hash
+					const FString EntryPoint(ANSI_TO_TCHAR(*Shader->EntryPoint));
+					const FString Name = Shader->RHIShader ? FString::Printf(TEXT("%s (%s %s)"), *EntryPoint, Shader->RHIShader->GetShaderName(), *Shader->RHIShader->GetHash().ToString().Left(16)) : EntryPoint;
+					UE_LOGF(LogWebGPU, Error, "WEBGPU_STORAGE_ALIAS shader %ls: read-write binding %u (%ls) shares its buffer with %ls binding %u (%ls)%ls, which WebGPU rejects in one draw or dispatch: the draw or dispatch is skipped",
+						*Name, uint32(Entry.binding), *BindingVariableName(Shader, Entry.binding),
+						HeldType == WGPUBufferBindingType_Storage ? TEXT("read-write") : (HeldType == WGPUBufferBindingType_Uniform ? TEXT("uniform") : TEXT("read-only")),
+						uint32(Held.binding), *BindingVariableName(Shader, Held.binding), HeldType == WGPUBufferBindingType_Storage ? TEXT(" over the same bytes") : TEXT(""));
+				}
+			}
+		}
+		return bAlias;
+	}
+
 	/** The shader's own name for one of its uniform buffers: the prefix of the WGSL variable of the buffer's first texture or
 	 *  sampler ("MobileBasePass_SceneColorTexture" -> "MobileBasePass"); empty when the buffer has neither */
 	static FString CookedBufferName(const FWebGPUShaderData* Shader, int32 BufferIndex)
@@ -1590,6 +1710,13 @@ namespace UE::WebGPU
 				UE_LOGF(LogWebGPU, Warning, "Skipping %hs: it binds %u storage buffers in one stage, the device allows %u", *Shader->EntryPoint,
 					NumStorageBuffers, GWebGPU.Limits.maxStorageBuffersPerShaderStage);
 			}
+			return;
+		}
+		// A read-write storage binding that WebGPU rejects with another binding of this stage (HasWritableStorageAlias, which logs
+		// it): that one draw or dispatch is skipped, as one over the storage-buffer limit is, so the submit survives
+		if (!OutLayoutEntries && HasWritableStorageAlias(Shader, LayoutEntries, Out))
+		{
+			Out.bOverLimit = true;
 			return;
 		}
 		Out.Signature = FCrc::MemCrc32(SignatureWords.GetData(), SignatureWords.Num() * sizeof(uint32), uint32(LayoutEntries.Num()) + 1);
