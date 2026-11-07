@@ -341,7 +341,10 @@ binaries. Development stages use Brotli quality 5 to keep this step fast.
 Config files are packed into the containers, so a config change needs a restage but no rebuild or recook. Use the
 command above without `-build`. Changes to the Wasm project settings (the page's `<meta>` settings) are applied to
 `index.html` at the same time. Changing `bTargetMobileDeferredTier` (or `bTargetDesktopTier`) is the exception: it needs
-a recook (section 3); an incremental cook notices the change and cooks everything again.
+a recook (section 3); an incremental cook notices the change and cooks everything again. After a recook, restage into a
+clean stage folder, without `-NoCleanStage` or `-skipstage` (which implies it): a kept stage folder keeps an earlier
+stage's containers and loose per-tier shader files, so the stage mixes two cooks, and the deferred or desktop tier then
+fails to start.
 
 ### Changes without restaging
 
