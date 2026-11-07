@@ -164,8 +164,11 @@ check's class, deferred on desktop-class GPUs, and desktop only where the stage 
 
 The deferred and desktop tiers' shader libraries, global shader maps and pipeline lists are staged loose, outside the
 containers; after the pick the page asks the data cache for that tier's start-up files (`prefetch-tier`, `deferred` or
-`desktop`), so a forward player downloads neither. `ueOnWebGPUPipelineFailed(kind, entry, message, fallback)`: `fallback` is
-true on the deferred and desktop renderers, where a compute or frame-critical failure reloads the page once on forward.
+`desktop`), so a forward player downloads neither. `ueOnWebGPUPipelineFailed(kind, entry, message, fallback, limit, tier)`: `fallback` is
+true on the deferred and desktop renderers, where a compute or frame-critical failure reloads the page once on forward. `limit`
+is true when the pipeline was not created because it exceeds a device limit (its workgroup size); `tier` is the renderer the
+RHI runs (`forward`, `deferred` or `desktop`). On deferred, which runs the mobile renderer's kernels, forward has the same limit,
+so such a compute failure is only logged unless the kernel is frame-critical; from desktop it still reloads.
 
 ## Page hooks a game may use
 
