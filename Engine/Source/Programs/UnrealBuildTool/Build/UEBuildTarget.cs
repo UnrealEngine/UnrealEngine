@@ -4321,7 +4321,7 @@ namespace UnrealBuildTool
 					exportsAction.ProducedItems.Add(FileItem.GetItemByFileReference(importLib));
 				}
 				exportsAction.CommandPath = commandPath;
-				exportsAction.CommandArguments = $"@\"{Normalize(exportsRsp.Location)}\"{(writeRadObj ? " /radobj" : String.Empty)}";
+				exportsAction.CommandArguments = $"@\"{Normalize(exportsRsp.Location)}\"{(writeRadObj ? $" {ISPCToolChain.RadObjAdditionalOptions}" : String.Empty)}";
 				exportsAction.CommandDescription = "GenerateExports";
 				exportsAction.WorkingDirectory = Unreal.EngineSourceDirectory;
 				exportsAction.StatusDescription = name;

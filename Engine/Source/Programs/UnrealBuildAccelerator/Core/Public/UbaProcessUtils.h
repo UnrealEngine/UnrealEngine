@@ -7,10 +7,12 @@
 namespace uba
 {
 	// func is void(const CharType* arg, u32 strArg)
+	// Optional raw-token outputs are set before each callback and include quotes.
+	// Set parseSingleQuotes to false for native Windows command lines, where apostrophes are literal.
 	// outDroppedTokens, when given, counts tokens that produced no argument: an empty quoted token ("" or '') and a
 	// token whose quote is still open at the end of the input.
 	template<typename CharType, typename Func>
-	bool ParseArguments(const CharType* arguments, u64 argumentsLen, const Func& argumentFunc, u32* outDroppedTokens = nullptr)
+	bool ParseArguments(const CharType* arguments, u64 argumentsLen, const Func& argumentFunc, u32* outDroppedTokens = nullptr, bool parseSingleQuotes = true, const CharType** outRawArgument = nullptr, u32* outRawLength = nullptr)
 	{
 		if (argumentsLen == 0)
 			return true;
@@ -76,7 +78,7 @@ namespace uba
 				while (argIt != argEnd)
 				{
 					// Single quotes: strip markers; content inside is literal (no " or \ processing)
-					if (*argIt == '\'' && !inDoubleQ)
+					if (parseSingleQuotes && *argIt == '\'' && !inDoubleQ)
 					{
 						inSingleQ = !inSingleQ;
 						lastChar2 = 0;
@@ -134,6 +136,10 @@ namespace uba
 				if (argWriteBuffer != argWriteIt)
 				{
 					*argWriteIt = 0;
+					if (outRawArgument)
+						*outRawArgument = argStart;
+					if (outRawLength)
+						*outRawLength = u32(it - argStart);
 					argumentFunc(argWriteBuffer, u32(argWriteIt - argWriteBuffer));
 				}
 				else if (outDroppedTokens)
@@ -149,13 +155,13 @@ namespace uba
 				argStart = it;
 				if (currentChar == '\"')
 					isInQuotes = true;
-				else if (currentChar == '\'')
+				else if (parseSingleQuotes && currentChar == '\'')
 					isInSingleQuotes = true;
 				continue;
 			}
 
 			// Toggle single-quote mode (only outside double-quoted regions)
-			if (*it == '\'' && !isInQuotes)
+			if (parseSingleQuotes && *it == '\'' && !isInQuotes)
 			{
 #if !PLATFORM_WINDOWS
 				// POSIX: a backslash-escaped apostrophe outside all quotes is a literal

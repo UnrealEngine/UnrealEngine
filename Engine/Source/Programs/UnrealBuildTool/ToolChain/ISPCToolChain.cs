@@ -20,6 +20,7 @@ namespace UnrealBuildTool
 		protected bool AllowUbaCompression = false;
 		protected ReadOnlyTargetRules? TargetRules = null;
 		protected static string MergeModulesAdditionalOptions = "/EXTRACTEXPORTS4";
+		public static string RadObjAdditionalOptions = "/radobj";
 
 		/// <inheritdoc/>
 		public override void GetVersionInfo(List<string> lines)
@@ -975,7 +976,7 @@ namespace UnrealBuildTool
 
 				if (TargetRules != null && TargetRules.WindowsPlatform.bAllowRadObj && UEBuildPlatform.IsPlatformInGroup(compileEnvironment.Platform, UnrealPlatformGroup.Windows))
 				{
-					additionalArguments += " /radobj";
+					additionalArguments += $" {RadObjAdditionalOptions}";
 				}
 
 				compileAction.CommandArguments = $"@\"{NormalizeCommandLinePath(responseFileName, rootPaths)}\"{additionalArguments}";

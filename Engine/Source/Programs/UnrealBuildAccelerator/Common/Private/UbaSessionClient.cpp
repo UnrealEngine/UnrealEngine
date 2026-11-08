@@ -2596,7 +2596,7 @@ namespace uba
 							{
 								if (process.m_extractExportsVersion)
 									success = session.ExtractSymbolsForProcessTree(process);
-								if (success && process.m_radObj)
+								if (success && process.m_radObjVersion)
 									success = session.ConvertRadObjFilesForProcessTree(process);
 							}
 

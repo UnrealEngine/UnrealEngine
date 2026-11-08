@@ -56,6 +56,73 @@ namespace uba
 	static constexpr const tchar g_extractExportsStr[] = TC("/extractexports");
 	static constexpr const tchar g_radObjStr[] = TC("/radobj");
 
+	static bool IsVersionedOption(const tchar* argument, u32 length, const tchar* prefix)
+	{
+		u32 prefixLength = u32(TStrlen(prefix));
+		if (length < prefixLength || !StartsWith(argument, prefix, true))
+			return false;
+		for (u32 i = prefixLength; i != length; ++i)
+			if (argument[i] < '0' || argument[i] > '9')
+				return false;
+		return true;
+	}
+
+	static bool ParseVersionedOption(Logger& logger, const tchar* arguments, const tchar* prefix, u8 defaultVersion, u8& outVersion, TString* outArguments = nullptr)
+	{
+		outVersion = 0;
+		if (!arguments)
+			arguments = TC("");
+
+		bool success = true;
+		bool hasVersion = false;
+		TString stripped;
+		const tchar* copyStart = arguments;
+		const tchar* raw = nullptr;
+		u32 rawLength = 0;
+		ParseArguments(arguments, TStrlen(arguments), [&](const tchar* argument, u32 length)
+		{
+			if (!success || !IsVersionedOption(argument, length, prefix))
+				return;
+
+			u32 prefixLength = u32(TStrlen(prefix));
+			u8 version = defaultVersion;
+			if (length != prefixLength)
+			{
+				u64 parsedVersion;
+				if (!StringView(argument + prefixLength, length - prefixLength).Parse(parsedVersion) || parsedVersion > std::numeric_limits<u8>::max())
+				{
+					success = logger.Error(TC("Invalid %s version: %s"), prefix, argument);
+					return;
+				}
+				version = u8(parsedVersion);
+			}
+
+			if (hasVersion && outVersion != version)
+			{
+				success = logger.Error(TC("Conflicting %s versions %u and %u"), prefix, outVersion, version);
+				return;
+			}
+			outVersion = version;
+			hasVersion = true;
+			if (outArguments)
+			{
+				stripped.append(copyStart, size_t(raw - copyStart));
+				copyStart = raw + rawLength;
+			}
+		}, nullptr, !IsWindows, &raw, &rawLength);
+
+		if (success)
+		{
+			if (outArguments)
+			{
+				stripped.append(copyStart);
+				*outArguments = std::move(stripped);
+			}
+		}
+
+		return success;
+	}
+
 	#if PLATFORM_MAC
 	// Mac has no PR_SET_CHILD_SUBREAPER, so waitid(P_PID, grandchildPid, ...) returns ECHILD whether the
 	// grandchild is alive or dead -- it only means "not waitable by this caller". These helpers ask the
@@ -341,18 +408,6 @@ namespace uba
 
 		m_startInfo.Expand();
 
-		const tchar* extractExportsPos = nullptr;
-		if (Contains(m_startInfo.arguments, g_extractExportsStr, true, &extractExportsPos))
-		{
-			const tchar* after = extractExportsPos + (sizeof_array(g_extractExportsStr) - 1); // skip "/extractexports"
-			StringView sv(after, TStrlen(after));
-			u32 exiVersion = 2; // bare "/extractexports" == version 2
-			if (sv.count && sv.data[0] != ' ')
-				sv.Parse(exiVersion);
-			m_extractExportsVersion = u8(exiVersion);
-		}
-		m_radObj = Contains(m_startInfo.arguments, g_radObjStr, true);
-
 		StringBuffer<> realApplication(m_startInfo.application);
 		const tchar* realWorkingDir = m_startInfo.workingDir;
 
@@ -404,6 +459,30 @@ namespace uba
 				memcpy(pos, L"/Z7", 6);
 		}
 		#endif
+
+		if (m_parentProcess)
+		{
+			m_extractExportsVersion = m_parentProcess->m_extractExportsVersion;
+			m_radObjVersion = m_parentProcess->m_radObjVersion;
+			m_launchArguments = m_startInfo.arguments;
+		}
+		else
+		{
+			// Extract and strip UBA arguments from the parent process command line
+			m_launchArguments = m_startInfo.arguments;
+			bool parsedExtractExports = ParseVersionedOption(m_session.m_logger, m_launchArguments.c_str(), g_extractExportsStr, 2, m_extractExportsVersion, &m_launchArguments);
+			bool parsedRadObj = ParseVersionedOption(m_session.m_logger, m_launchArguments.c_str(), g_radObjStr, 1, m_radObjVersion, &m_launchArguments);
+			if (!parsedExtractExports || !parsedRadObj)
+			{
+				m_session.m_logger.Error(TC("Failed to parse %s option"), parsedExtractExports ? g_radObjStr : g_extractExportsStr);
+				m_exitCode = UBA_EXIT_CODE(21);
+				m_session.DestroyOverlay(m_shared.overlay);
+				CallExitedFunc();
+				m_hasExited = true;
+				m_messageThreadDone.Set();
+				return false;
+			}
+		}
 
 		m_session.ProcessAdded(*this, 0);
 
@@ -2230,7 +2309,7 @@ namespace uba
 				files.push_back(&kv.second);
 				continue;
 			}
-			if (m_radObj && !kv.second.name.empty() && rules.ShouldExtractSymbols(StringView(kv.second.name)))
+			if (m_radObjVersion && !kv.second.name.empty() && rules.ShouldExtractSymbols(StringView(kv.second.name)))
 			{
 				// Conversion will load the disk-backed object into shared memory before the
 				// per-file write. Keep this in the same parallel path as mapped outputs.
@@ -2487,29 +2566,13 @@ namespace uba
 			StringBuffer<> application(m_startInfo.applicationStr);
 			m_session.VirtualizePath(application, m_startInfo.rootsHandle);
 
+			const tchar* arguments = m_launchArguments.c_str();
 			TString commandLine;
 			if (application.EndsWith(TCV(".bat")) && !IsRunningWine()) // If there are quotes around arguments used by batch file we need to quote the entire thing on windows
-				commandLine.append(TC("\"\"")).append(application.data).append(TC("\" ")).append(m_startInfo.arguments).append(TC("\""));
+				commandLine.append(TC("\"\"")).append(application.data).append(TC("\" ")).append(arguments).append(TC("\""));
 			else
-				commandLine.append(TC("\"")).append(application.data).append(TC("\" ")).append(m_startInfo.arguments);
+				commandLine.append(TC("\"")).append(application.data).append(TC("\" ")).append(arguments);
 
-			if (m_extractExportsVersion)
-			{
-				const tchar* pos = nullptr;
-				if (Contains(commandLine.c_str(), g_extractExportsStr, true, &pos))
-				{
-					u32 len = sizeof_array(g_extractExportsStr) - 1; // "/extractexports" + any trailing version digits
-					while (pos[len] >= '0' && pos[len] <= '9')
-						++len;
-					commandLine.erase(pos - commandLine.c_str(), len);
-				}
-			}
-			if (m_radObj)
-			{
-				const tchar* pos = nullptr;
-				if (Contains(commandLine.c_str(), g_radObjStr, true, &pos))
-					commandLine.erase(pos - commandLine.c_str(), sizeof_array(g_radObjStr) - 1);
-			}
 			LPCSTR dlls[2];
 			u32 dllCount = 0;
 			dlls[dllCount++] = detoursLib;
@@ -2749,7 +2812,6 @@ namespace uba
 			#endif
 
 			m_extractExportsVersion = m_parentProcess->m_extractExportsVersion;
-			m_radObj = m_parentProcess->m_radObj;
 		}
 
 		auto closeThreadHandle = MakeGuard([&]() { CloseHandle(m_nativeThreadHandle); m_nativeThreadHandle = 0; });
@@ -2829,14 +2891,14 @@ namespace uba
 			}
 
 			Vector<TString> arguments;
-			if (!ParseArguments(m_startInfo.arguments, [&](const tchar* arg, u32 argLen)
+			if (!ParseArguments(m_launchArguments.c_str(), [&](const tchar* arg, u32 argLen)
 				{
-					if (StartsWith(arg, g_extractExportsStr, true) || StartsWith(arg, g_radObjStr, true)) // strip UBA-only compiler tokens
+					if (IsVersionedOption(arg, argLen, g_extractExportsStr) || IsVersionedOption(arg, argLen, g_radObjStr)) // strip UBA-only compiler tokens
 						return;
 					arguments.push_back(TString(arg, argLen));
 				}))
 			{
-				logger.Error("Failed to parse arguments: %s", m_startInfo.arguments);
+				logger.Error("Failed to parse arguments: %s", m_launchArguments.c_str());
 				return UBA_EXIT_CODE(16);
 			}
 			Vector<const char*> arguments2;

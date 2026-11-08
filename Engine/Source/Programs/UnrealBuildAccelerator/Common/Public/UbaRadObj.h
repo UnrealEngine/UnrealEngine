@@ -3,13 +3,15 @@
 #pragma once
 
 #include "UbaBase.h"
+#include "../../../../../Extras/rad/Include/radcobj.h"
 
 namespace uba
 {
 	class Logger;
 	class WorkManager;
 
-	inline constexpr u64 RadObjMagic = 0x3130304A424F4C52ull; // "RLOBJ001"
+	// Returns 0 for unknown input.
+	u8 GetRadObjVersion(const void* data, u64 size);
 
 	bool IsRadObj(const void* data, u64 size);
 
@@ -17,13 +19,15 @@ namespace uba
 	// allocated with malloc and ownership is transferred to the caller.
 	bool DecodeRadObj(Logger& logger, const void* data, u64 size, u8*& outData, u64& outSize, const tchar* hint);
 
-	// Builds the production RLOBJ001 layout once, then writes it over the input
-	// buffer. The caller may grow/remap the buffer between Prepare and
-	// WriteInPlace; no pointers into the input are retained.
+	// Version 1 builds the legacy layout during Prepare and encodes over the
+	// original input buffer in WriteInPlace.
+	// 
+	// Version 2 encodes with radcobj.lib
+	// during Prepare and copies the owned result in WriteInPlace.
 	class RadObjWriter
 	{
 	public:
-		explicit RadObjWriter(Logger& logger);
+		explicit RadObjWriter(Logger& logger, u8 version = 1);
 		~RadObjWriter();
 
 		bool Prepare(const void* data, u64 size, const tchar* hint);

@@ -206,6 +206,7 @@ namespace uba
 		bool m_gotExitMessage = false;
 		bool m_detourEnabled = true;
 		bool m_isArmBinary = false;
+		TString m_launchArguments;
 		TString m_realApplication;
 		const tchar* m_realWorkingDir = nullptr;
 		u64 m_startTime = 0;
@@ -232,8 +233,8 @@ namespace uba
 		Event m_messageThreadDone;
 		Thread* m_messageThread = nullptr;
 
-		u8 m_extractExportsVersion = 0; // .exi format version requested by the /extractexports<N> token (2 or 3); 0 = no extraction
-		bool m_radObj = false; // /radobj was requested for the compiler process tree
+		u8 m_extractExportsVersion = 0; // .exi format version requested by /extractexports<N>; 0 = no extraction
+		u8 m_radObjVersion = 0; // Compiler process tree: 0 = disabled, 1 = legacy, 2 = RADCOBJ
 
 		ProcessImpl(const ProcessImpl&) = delete;
 		void operator=(const ProcessImpl&) = delete;

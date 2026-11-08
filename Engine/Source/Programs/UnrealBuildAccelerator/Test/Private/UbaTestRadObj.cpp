@@ -15,57 +15,43 @@ namespace uba
 
 	namespace
 	{
-		struct TestRadObjHeader
+		bool CheckTypeSidecar(Logger& logger, const Vector<u8>& output, u64 outputSize, const RADCOBJ_Header& header, u64 expectedLeafCount)
 		{
-			u64 magic;
-			u32 version;
-			u32 headerSize;
-			u64 rawSize;
-			u32 segmentSize;
-			u32 segmentCount;
-			u64 directoryOffset;
-			u64 dataOffset;
-			u32 compressor;
-			u32 flags;
-			u64 reserved;
-		};
+			const RADCOBJ_Directory& types = header.dirs[RADCOBJ_DirectoryKind_DebugT_Header];
+			CHECK_TRUE(types.offset <= outputSize && types.size <= outputSize - types.offset);
+			CHECK_TRUE(types.size == sizeof(RADCOBJ_TypesHeader));
+			RADCOBJ_TypesHeader typeHeader = ReadTest<RADCOBJ_TypesHeader>(output.data() + types.offset);
+			CHECK_TRUE(typeHeader.leaf_count == expectedLeafCount);
 
-		struct TestRadObjSegment
-		{
-			u64 fileOffset;
-			u32 storedSize;
-			u32 rawSize;
-			u32 flags;
-			u32 reserved;
-		};
+			const RADCOBJ_Directory& offsets = header.dirs[RADCOBJ_DirectoryKind_DebugT_LeafOffsets];
+			CHECK_TRUE(offsets.offset <= outputSize && offsets.size <= outputSize - offsets.offset);
+			CHECK_TRUE(offsets.size == expectedLeafCount * sizeof(u32));
+			for (u64 index = 1; index < expectedLeafCount; ++index)
+			{
+				u32 previous = ReadTest<u32>(output.data() + offsets.offset + (index - 1) * sizeof(u32));
+				u32 current = ReadTest<u32>(output.data() + offsets.offset + index * sizeof(u32));
+				// All but the final record in either fixture occupy four bytes.
+				CHECK_TRUE(u64(current) == u64(previous) + 4);
+			}
 
-		struct TestTypeIndex
-		{
-			u64 rawSectionOffset;
-			u32 rawSectionSize;
-			u32 leafCount;
-			u64 offsetsFileOffset;
-			u64 sizesFileOffset;
-			u64 kindsFileOffset;
-		};
-
-		struct TestUdtIndex { u64 hashesFileOffset; u32 hashCount; u32 reserved; };
-		struct TestIndex { u64 entriesFileOffset; u32 entryCount; u32 reserved; };
-		struct TestBaseRelocation { u32 sectionIndex; u32 applyOffset; u32 symbolIndex; u8 addressSize; u8 reserved[3]; };
-		struct TestDebugSEntry { u32 rawSectionOffset; u32 rawPayloadOffset; u32 rawPayloadSize; u32 kind; };
-		struct TestDebugSSummary { u32 moduleSymbolSize; u32 gsiCandidateCount; u32 procRefCount; u32 flags; };
-
-		static_assert(sizeof(TestRadObjHeader) == 64);
-		static_assert(sizeof(TestRadObjSegment) == 24);
-		static_assert(sizeof(TestTypeIndex) == 40);
+			const RADCOBJ_Directory& ipiBits = header.dirs[RADCOBJ_DirectoryKind_DebugT_IpiBits];
+			CHECK_TRUE(ipiBits.offset <= outputSize && ipiBits.size <= outputSize - ipiBits.offset);
+			CHECK_TRUE(ipiBits.size == ((expectedLeafCount + 31) / 32) * sizeof(u32));
+			for (u64 index = 0; index < expectedLeafCount; ++index)
+			{
+				u32 bits = ReadTest<u32>(output.data() + ipiBits.offset + (index / 32) * sizeof(u32));
+				CHECK_TRUE((bits & (1u << (index % 32))) == 0); // Both fixtures contain only TPI leaves.
+			}
+			return true;
+		}
 
 		Vector<u8> MakeTestObj()
 		{
 			Vector<u8> data;
 			data.resize(1200 * 1024);
 			u32 random = 0x12345678;
-			// Compressible/raw/compressible segments exercise both storage modes and
-			// the 64 KiB alignment of a raw run after compressed data.
+			// Compressible/raw/compressible segments exercise both storage modes
+			// and a final segment smaller than the configured segment size.
 			for (u64 index = 512 * 1024; index != 1024 * 1024; ++index)
 			{
 				random ^= random << 13;
@@ -133,7 +119,7 @@ namespace uba
 				cursor += 4;
 			}
 
-			// A complete LF_UNION with unique name "UDT" exercises the hash sidecar.
+			// A named UDT gives the final leaf a different size from the preceding records.
 			u16 leafSize = 20;
 			u16 leafKind = 0x1507;
 			WriteTest(data, cursor, leafSize);
@@ -153,54 +139,60 @@ namespace uba
 		}
 	}
 
-	UBA_TEST_IF(RadObj, PortableContainer, IsWindows)
+	UBA_TEST_IF(RadObj, PortableContainer, UBA_USE_RADCOBJ)
 	{
 		(void)subCtx;
 		Vector<u8> original = MakeTestObj();
-		RadObjWriter writer(logger);
+		RadObjWriter writer(logger, 2);
 		CHECK_TRUE(writer.Prepare(original.data(), original.size(), TC("synthetic.obj")));
 		Vector<u8> output;
 		output.resize(size_t(writer.GetRequiredCapacity()));
-		memcpy(output.data(), original.data(), original.size());
 		u64 outputSize = 0;
 		CHECK_TRUE(writer.WriteInPlace(output.data(), output.size(), outputSize, TC("synthetic.obj")));
 		CHECK_TRUE(outputSize <= output.size());
 		CHECK_TRUE(IsRadObj(output.data(), outputSize));
 
-		TestRadObjHeader header = ReadTest<TestRadObjHeader>(output.data());
-		CHECK_TRUE(header.magic == RadObjMagic);
-		CHECK_TRUE(header.version == 1);
-		CHECK_TRUE(header.headerSize == 64);
-		CHECK_TRUE(header.rawSize == original.size());
-		CHECK_TRUE(header.segmentSize == 512 * 1024);
-		CHECK_TRUE(header.segmentCount == 3);
-		CHECK_TRUE((header.flags & 0x10) != 0); // PORTABLE_RAW_MAP
-		CHECK_TRUE((header.flags & 0x40) != 0); // PACKED_TYPE_SIDECAR
-		CHECK_TRUE((header.flags >> 16) == 1);
+		CHECK_TRUE(outputSize >= sizeof(RADCOBJ_Header));
+		RADCOBJ_Header header = ReadTest<RADCOBJ_Header>(output.data());
+		CHECK_TRUE(header.magic == RADCOBJ_MAGIC);
+		CHECK_TRUE(header.version == RADCOBJ_VERSION);
+		const RADCOBJ_CompressorInfo& info = header.compressor;
+		CHECK_TRUE(info.raw_size == original.size());
+		CHECK_TRUE(info.segment_size == 512 * 1024);
+		CHECK_TRUE(info.segment_count == 3);
+		CHECK_TRUE(info.sdk_type == RADCOBJ_SDK_OODLE2);
+		CHECK_TRUE(sizeof(header) + info.segment_count * sizeof(RADCOBJ_Segment) <= outputSize);
 
 		Vector<u8> reconstructed;
 		reconstructed.resize(original.size());
-		for (u32 index = 0; index != header.segmentCount; ++index)
+		u32 rawSegmentCount = 0;
+		u32 compressedSegmentCount = 0;
+		for (u64 index = 0; index != info.segment_count; ++index)
 		{
-			TestRadObjSegment segment = ReadTest<TestRadObjSegment>(output.data() + header.directoryOffset + u64(index) * sizeof(TestRadObjSegment));
-			CHECK_TRUE(segment.storedSize != 0);
-			CHECK_TRUE(segment.fileOffset <= outputSize && segment.storedSize <= outputSize - segment.fileOffset);
-			u64 rawOffset = u64(index) * header.segmentSize;
-			if ((segment.flags & 1) != 0)
+			RADCOBJ_Segment segment = ReadTest<RADCOBJ_Segment>(output.data() + sizeof(header) + index * sizeof(RADCOBJ_Segment));
+			CHECK_TRUE(segment.size != 0);
+			CHECK_TRUE(segment.offset <= outputSize && segment.size <= outputSize - segment.offset);
+			CHECK_TRUE((segment.flags & ~RADCOBJ_SegmentFlag_Uncompressed) == 0);
+			u64 rawOffset = index * info.segment_size;
+			u64 rawSize = Min<u64>(info.segment_size, info.raw_size - rawOffset);
+			if ((segment.flags & RADCOBJ_SegmentFlag_Uncompressed) != 0)
 			{
-				CHECK_TRUE(segment.fileOffset % (64 * 1024) == 0);
-				CHECK_TRUE(segment.storedSize == segment.rawSize);
-				memcpy(reconstructed.data() + rawOffset, output.data() + segment.fileOffset, segment.rawSize);
+				++rawSegmentCount;
+				CHECK_TRUE(segment.size == rawSize);
+				memcpy(reconstructed.data() + rawOffset, output.data() + segment.offset, size_t(rawSize));
 			}
 			else
 			{
-				OO_SINTa decoded = OodleLZ_Decompress(output.data() + segment.fileOffset, segment.storedSize,
-					reconstructed.data() + rawOffset, segment.rawSize,
+				++compressedSegmentCount;
+				CHECK_TRUE(segment.size < rawSize);
+				OO_SINTa decoded = OodleLZ_Decompress(output.data() + segment.offset, segment.size,
+					reconstructed.data() + rawOffset, OO_SINTa(rawSize),
 					OodleLZ_FuzzSafe_Yes, OodleLZ_CheckCRC_No, OodleLZ_Verbosity_None,
 					nullptr, 0, nullptr, nullptr, nullptr, 0, OodleLZ_Decode_Unthreaded);
-				CHECK_TRUE(decoded == segment.rawSize);
+				CHECK_TRUE(decoded == OO_SINTa(rawSize));
 			}
 		}
+		CHECK_TRUE(rawSegmentCount != 0 && compressedSegmentCount != 0);
 		CHECK_TRUE(memcmp(reconstructed.data(), original.data(), original.size()) == 0);
 
 		ObjectFile* objectFile = ObjectFile::Parse(logger, ObjectFileParseMode_All, output.data(), outputSize, TC("synthetic.obj"));
@@ -209,40 +201,30 @@ namespace uba
 		CHECK_TRUE(memcmp(objectFile->GetData(), original.data(), original.size()) == 0);
 		delete objectFile;
 
-		u64 sidecar = header.reserved;
-		TestTypeIndex typeIndex = ReadTest<TestTypeIndex>(output.data() + sidecar);
-		CHECK_TRUE(typeIndex.rawSectionOffset == 180);
-		CHECK_TRUE(typeIndex.rawSectionSize == 10);
-		CHECK_TRUE(typeIndex.leafCount == 2);
-		sidecar += sizeof(typeIndex);
-		TestUdtIndex udtIndex = ReadTest<TestUdtIndex>(output.data() + sidecar);
-		CHECK_TRUE(udtIndex.hashCount == 0);
-		sidecar += sizeof(udtIndex);
-		TestIndex baseIndex = ReadTest<TestIndex>(output.data() + sidecar);
-		CHECK_TRUE(baseIndex.entryCount == 1);
-		TestBaseRelocation baseRelocation = ReadTest<TestBaseRelocation>(output.data() + baseIndex.entriesFileOffset);
-		CHECK_TRUE(baseRelocation.sectionIndex == 0 && baseRelocation.applyOffset == 4 && baseRelocation.symbolIndex == 7 && baseRelocation.addressSize == 8);
-		sidecar += sizeof(baseIndex);
-		TestIndex debugSIndex = ReadTest<TestIndex>(output.data() + sidecar);
-		CHECK_TRUE(debugSIndex.entryCount == 1);
-		TestDebugSEntry debugSEntry = ReadTest<TestDebugSEntry>(output.data() + debugSIndex.entriesFileOffset);
-		CHECK_TRUE(debugSEntry.rawSectionOffset == 190 && debugSEntry.rawPayloadOffset == 202 && debugSEntry.rawPayloadSize == 4 && debugSEntry.kind == 0xf1);
-		u64 summaryOffset = (debugSIndex.entriesFileOffset + sizeof(TestDebugSEntry) + 7) & ~u64(7);
-		TestDebugSSummary summary = ReadTest<TestDebugSSummary>(output.data() + summaryOffset);
-		CHECK_TRUE(summary.moduleSymbolSize == 0 && summary.gsiCandidateCount == 1 && summary.procRefCount == 0 && summary.flags == 1);
+		CHECK_TRUE(CheckTypeSidecar(logger, output, outputSize, header, 2));
+		const RADCOBJ_Directory& debugS = header.dirs[RADCOBJ_DirectoryKind_DebugS_Index];
+		CHECK_TRUE(debugS.offset <= outputSize && debugS.size <= outputSize - debugS.offset);
+		CHECK_TRUE(debugS.offset % 4 == 0);
+		CHECK_TRUE(debugS.size == sizeof(RADCOBJ_DebugSIndexHeader) + sizeof(RADCOBJ_DebugSSection) + sizeof(RADCOBJ_DebugSSubsection));
+		const u8* debugSData = output.data() + debugS.offset;
+		RADCOBJ_DebugSIndexHeader debugSIndex = ReadTest<RADCOBJ_DebugSIndexHeader>(debugSData);
+		CHECK_TRUE(debugSIndex.section_count == 1 && debugSIndex.subsection_count == 1);
+		RADCOBJ_DebugSSection debugSSection = ReadTest<RADCOBJ_DebugSSection>(debugSData + sizeof(debugSIndex));
+		CHECK_TRUE(debugSSection.section_number == 3 && debugSSection.subsection_base_idx == 0 && debugSSection.subsection_count == 1);
+		RADCOBJ_DebugSSubsection debugSSubsection = ReadTest<RADCOBJ_DebugSSubsection>(debugSData + sizeof(debugSIndex) + sizeof(debugSSection));
+		CHECK_TRUE(debugSSubsection.kind == 0xf1 && debugSSubsection.data_offset == 8 && debugSSubsection.data_size == 4);
 
 		Vector<u8> firstOutput(output.begin(), output.begin() + outputSize);
 		WorkManagerImpl workManager(4, TC("UbaTestRadObj"));
-		RadObjWriter parallelWriter(logger);
+		RadObjWriter parallelWriter(logger, 2);
 		CHECK_TRUE(parallelWriter.Prepare(original.data(), original.size(), TC("synthetic_parallel.obj")));
 		Vector<u8> parallelOutput;
 		parallelOutput.resize(size_t(parallelWriter.GetRequiredCapacity()));
-		memcpy(parallelOutput.data(), original.data(), original.size());
 		u64 parallelSize = 0;
 		CHECK_TRUE(parallelWriter.WriteInPlace(parallelOutput.data(), parallelOutput.size(), parallelSize, TC("synthetic_parallel.obj"), &workManager));
 		CHECK_TRUE(parallelSize == outputSize && memcmp(parallelOutput.data(), firstOutput.data(), outputSize) == 0);
 
-		RadObjWriter secondWriter(logger);
+		RadObjWriter secondWriter(logger, 2);
 		CHECK_TRUE(secondWriter.Prepare(output.data(), outputSize, TC("synthetic.obj")));
 		u64 secondSize = 0;
 		CHECK_TRUE(secondWriter.WriteInPlace(output.data(), output.size(), secondSize, TC("synthetic.obj")));
@@ -263,29 +245,28 @@ namespace uba
 		return true;
 	}
 
-	UBA_TEST_IF(RadObj, NormalTypeSidecar, IsWindows)
+	UBA_TEST_IF(RadObj, NormalTypeSidecar, UBA_USE_RADCOBJ)
 	{
 		(void)subCtx;
 		Vector<u8> original = MakeNormalTypeSidecarObj();
-		RadObjWriter writer(logger);
+		RadObjWriter writer(logger, 2);
 		CHECK_TRUE(writer.Prepare(original.data(), original.size(), TC("normal_types.obj")));
 		Vector<u8> output;
 		output.resize(size_t(writer.GetRequiredCapacity()));
-		memcpy(output.data(), original.data(), original.size());
 		u64 outputSize = 0;
 		CHECK_TRUE(writer.WriteInPlace(output.data(), output.size(), outputSize, TC("normal_types.obj")));
-		TestRadObjHeader header = ReadTest<TestRadObjHeader>(output.data());
-		CHECK_TRUE((header.flags & 0x1) != 0 && (header.flags & 0x4) != 0);
-		CHECK_TRUE((header.flags & 0xc0) == 0);
-		TestTypeIndex typeIndex = ReadTest<TestTypeIndex>(output.data() + header.reserved);
-		CHECK_TRUE(typeIndex.leafCount == 258);
-		TestUdtIndex udtIndex = ReadTest<TestUdtIndex>(output.data() + header.reserved + sizeof(typeIndex));
-		CHECK_TRUE(udtIndex.hashCount == 1 && udtIndex.hashesFileOffset != 0);
-		u64 expectedHash = 5381;
-		for (u8 byte : { u8('U'), u8('D'), u8('T') })
-			expectedHash = ((expectedHash << 5) + expectedHash) ^ byte;
-		expectedHash |= 1;
-		CHECK_TRUE(ReadTest<u64>(output.data() + udtIndex.hashesFileOffset) == expectedHash);
+		CHECK_TRUE(outputSize <= output.size() && outputSize >= sizeof(RADCOBJ_Header));
+		CHECK_TRUE(IsRadObj(output.data(), outputSize));
+		RADCOBJ_Header header = ReadTest<RADCOBJ_Header>(output.data());
+		CHECK_TRUE(header.version == RADCOBJ_VERSION && header.compressor.raw_size == original.size());
+		CHECK_TRUE(CheckTypeSidecar(logger, output, outputSize, header, 258));
+
+		u8* decoded = nullptr;
+		u64 decodedSize = 0;
+		CHECK_TRUE(DecodeRadObj(logger, output.data(), outputSize, decoded, decodedSize, TC("normal_types.obj")));
+		auto decodedGuard = MakeGuard([decoded]() { free(decoded); });
+		CHECK_TRUE(decodedSize == original.size());
+		CHECK_TRUE(memcmp(decoded, original.data(), original.size()) == 0);
 
 		StringBuffer<> rawPath;
 		rawPath.Append(testRootDir).Append(TCV("normal_types.obj"));

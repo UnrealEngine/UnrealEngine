@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using UnrealBuildTool;
+using System.IO;
 
 [SupportedPlatforms(UnrealPlatformClass.Desktop)]
 public class UbaCommon : ModuleRules
@@ -26,6 +27,17 @@ public class UbaCommon : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"OodleDataCompression",
 		});
+
+		bool bUseRadCObj = Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.X64;
+		PublicDefinitions.Add($"UBA_USE_RADCOBJ={(bUseRadCObj ? 1 : 0)}");
+		string RadDirectory = Path.Combine(EngineDirectory, "Extras", "rad");
+		PublicSystemIncludePaths.Add(Path.Combine(RadDirectory, "Include"));
+		if (bUseRadCObj)
+		{
+			string RadCObjLibrary = Path.Combine(RadDirectory, "Binaries", "Win64", "radcobj.lib");
+			PublicAdditionalLibraries.Add(RadCObjLibrary);
+			ExternalDependencies.Add(RadCObjLibrary);
+		}
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{

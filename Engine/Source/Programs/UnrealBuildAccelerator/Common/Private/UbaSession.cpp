@@ -314,7 +314,7 @@ namespace uba
 		{
 			RootsHandle rootsHandle = process.GetStartInfo().rootsHandle;
 
-			bool storeCompressed = m_storeIntermediateFilesCompressed && g_globalRules.FileCanBeCompressed(file.name) && !(process.m_radObj && rules.ShouldExtractSymbols(file.name));
+			bool storeCompressed = m_storeIntermediateFilesCompressed && g_globalRules.FileCanBeCompressed(file.name) && !(process.m_radObjVersion && rules.ShouldExtractSymbols(file.name));
 			bool shouldDevirtualize = false;
 			bool escapeSpaces = false;
 			if (!storeCompressed)
@@ -4032,7 +4032,7 @@ namespace uba
 		{
 			WrittenFile& file = *files[i];
 			WrittenFilePrework& item = prework[i];
-			bool convertRadObj = process.m_radObj && !file.name.empty() && rules.ShouldExtractSymbols(StringView(file.name));
+			bool convertRadObj = process.m_radObjVersion && !file.name.empty() && rules.ShouldExtractSymbols(StringView(file.name));
 			if (convertRadObj)
 				item.type = WrittenFilePrework::Type_ConvertRadObj;
 			else
@@ -4680,7 +4680,7 @@ namespace uba
 
 		// Action-cache hits and replayed outputs can already contain the result of the
 		// extract-then-convert pipeline. Their exports were captured before conversion,
-		// and RLOBJ001 is intentionally not a COFF file, so do not parse it again.
+		// and RADCOBJ is intentionally not a COFF file, so do not parse it again.
 		if (IsRadObj(mem, fileSize))
 			return true;
 
@@ -4782,8 +4782,12 @@ namespace uba
 			FileAccessor inputFile(m_logger, backedName);
 			if (!inputFile.OpenMemoryRead())
 				return false;
-			if (IsRadObj(inputFile.GetData(), inputFile.GetSize()))
+			if (u8 inputVersion = GetRadObjVersion(inputFile.GetData(), inputFile.GetSize()))
+			{
+				if (inputVersion != process.m_radObjVersion)
+					return m_logger.Error(TC("RAD OBJ generation mismatch for %s: input is /radobj%u, requested /radobj%u"), backedName, inputVersion, process.m_radObjVersion);
 				return true;
+			}
 
 			memoryHandle = m_sharedMemory.CreateHandle(m_logger, file.name.c_str());
 			createdMemoryHandle = true;
@@ -4819,7 +4823,7 @@ namespace uba
 			inputMemory = conversionBuffer.data();
 		}
 
-		RadObjWriter writer(m_logger);
+		RadObjWriter writer(m_logger, process.m_radObjVersion);
 		bool prepared = writer.Prepare(inputMemory, file.memoryWritten, file.name.c_str());
 		if (!prepared)
 		{

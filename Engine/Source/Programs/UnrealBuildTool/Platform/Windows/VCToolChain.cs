@@ -2512,7 +2512,7 @@ namespace UnrealBuildTool
 				// Must be added after the response file is created so it remains on the command line.
 				if (Target.WindowsPlatform.bAllowRadObj)
 				{
-					compileAction.Arguments.Add("/radobj");
+					compileAction.Arguments.Add(RadObjAdditionalOptions);
 				}
 
 				// Must be added after response file is created just to make sure it ends up on the command line and not in the response file
