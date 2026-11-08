@@ -323,7 +323,7 @@ namespace UnrealBuildTool
 			Arguments.Add(GetRTTIFlag(CompileEnvironment));
 			Arguments.Add("-DUSE_DEBUG_LOGGING=0");
 			Arguments.Add("-DUSE_EVENT_LOGGING=0");
-			// UE 5.9 (page's release scan, A7): a wasm must not carry build-machine paths (__FILE__ in checks and logs, DWARF
+			// UE 5.9 (the release scan): a wasm must not carry build-machine paths (__FILE__ in checks and logs, DWARF
 			// names): map the engine and project folders to /Engine and /Project. -ffile-prefix-map covers both the macro and the
 			// debug-info prefix; both slash forms are given because UBT and em++ pass either. Every configuration
 			// (a Development stage carried absolute engine source paths); -WasmKeepSourcePaths or
@@ -389,8 +389,8 @@ namespace UnrealBuildTool
 			}
 			// The target's or module's OptimizationLevel (OptimizeForSizeModules,
 			// -OptimizationLevel=Size), as LinuxToolChain does. Modules nobody lists keep -O3/-O2
-			// R4 T2: only with WasmPlatform.bHonorSizeOptimization (-WasmSizeOpt), so a target that set these levels for
-			// another platform keeps b3's Wasm code
+			// Only with WasmPlatform.bHonorSizeOptimization (-WasmSizeOpt), so a target that set these levels for
+			// another platform keeps the default Wasm code
 			else if (Target.WasmPlatform.bHonorSizeOptimization && CompileEnvironment.OptimizationLevel == OptimizationMode.Size)
 			{
 				Arguments.Add("-Oz");
@@ -460,7 +460,7 @@ namespace UnrealBuildTool
 			LinkAction.ProducedItems.Add(FileItem.GetItemByFileReference(LinkEnvironment.OutputFilePath.ChangeExtension(".wasm")));
 			if (Target.bWriteSizeReport)
 			{
-				// R4 T6: <Target>.wasm-ld.map (not .wasm.map, emscripten's source-map name), a produced item so it is never stale
+				// <Target>.wasm-ld.map (not .wasm.map, emscripten's source-map name), a produced item so it is never stale
 				LinkAction.ProducedItems.Add(FileItem.GetItemByFileReference(GetSizeReportMapFile(LinkEnvironment)));
 			}
 			LinkAction.StatusDescription = OutputFile.Location.GetFileName();
@@ -522,7 +522,7 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// em++ settings for the final link (plan Appendix D)
+		/// em++ settings for the final link
 		/// </summary>
 		List<string> GetEmscriptenLinkArguments(LinkEnvironment LinkEnvironment)
 		{
@@ -548,7 +548,7 @@ namespace UnrealBuildTool
 				"-sABORTING_MALLOC=0",
 				// Used by EM_JS helpers in Core (WasmStartup.cpp)
 				"-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$stringToNewUTF8",
-				// Every unresolved symbol in one link (the P5.1 sweep reads them all at once)
+				// Every unresolved symbol in one link (a sweep reads them all at once)
 				"-Wl,--error-limit=0",
 				// WasmFS's fetch backend with the 1-2 MiB file read fix and one ranged GET instead of HEAD + GET
 				// (Build/Link/wasmfs_fetch.js; a later --js-library entry replaces the system one)
@@ -588,7 +588,7 @@ namespace UnrealBuildTool
 			{
 				throw new BuildException($"Wasm LinkOptimization must be -O1, -O2, -O3, -Os or -Oz (got '{LinkOpt}')");
 			}
-			// R4 T1: only the Wasm LTO option adds -flto at link (a target's bAllowLTCG keeps b3's link)
+			// Only the Wasm LTO option adds -flto at link (a target's bAllowLTCG keeps the default link)
 			if (!String.IsNullOrEmpty(Rules.LTO))
 			{
 				Arguments.Add(String.Equals(Rules.LTO, "thin", StringComparison.OrdinalIgnoreCase) ? "-flto=thin" : "-flto");

@@ -1219,7 +1219,7 @@ public class WasmPlatform : Platform
 		}
 	}
 
-	/// <summary>-WasmRelayoutDir=(dir) puts relaid containers (the trim skill's delivery/scripts/relayout.py:
+	/// <summary>-WasmRelayoutDir=(dir) puts relaid containers (a relayout tool's:
 	/// the same chunks and blocks, physically reordered so what boot needs arrives first) in place of the staged ones before
 	/// the manifests and Brotli copies are written, so the lists carry their sizes and sha1s. Each (name).ucas needs its
 	/// (name).utoc beside it, and a container that is not staged is an error (a stale order would be silent otherwise)</summary>

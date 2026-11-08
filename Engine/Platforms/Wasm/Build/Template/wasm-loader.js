@@ -94,7 +94,7 @@ function linkArgs(args) {
   if (kept.length !== args.length) console.log('PAGE ARGS dropped ' + (args.length - kept.length) + ' of ' + args.length + ' link arguments (ue-query-args ' + mode + ')');
   return kept;
 }
-// A15 (EngineTest): arguments split as a shell splits them: whitespace outside double quotes separates, and the quotes are
+// EngineTest: arguments split as a shell splits them: whitespace outside double quotes separates, and the quotes are
 // removed (`"-ExecCmds=a b"` and `-ExecCmds="a b"` both give the one argument -ExecCmds=a b). The engine's main
 // (LaunchWasm.cpp) quotes an argument's value again when it holds a space, so UE's parser reads the whole value; a token
 // that kept its quotes reached UE as `"-ExecCmds=a` and ran only the first command
@@ -418,7 +418,7 @@ async function swKilled() {
   // The game's module starts loading and compiling now, through the data cache, instead of when the game script runs:
   // before it the page measures the display's rate (up to 1 s of frames), reads the command line and the script, and
   // the module's 254 MB read and compile (or the load of its compiled code, which Chrome keeps for a cached response) waited
-  // for all of it (EMA ttff-wasm-cache). Module.instantiateWasm instantiates the compiled module; ?wasmearly=0 leaves
+  // for all of it (measured). Module.instantiateWasm instantiates the compiled module; ?wasmearly=0 leaves
   // Emscripten's own instantiateStreaming at the script's start. The compile goes through wasm-harness.js's wrapper, so
   // wasm_compiled marks this compile (the instantiate of the compiled module is not counted), and the desktop or deferred tier's
   // prefetch (held above until wasm_compiled) follows it, still after the module's download. The page's GPU device

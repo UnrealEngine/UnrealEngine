@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // UE's Core on WebAssembly. One line per check, then WEBSMOKE PASS or
-// WEBSMOKE FAIL <name> (plan Appendix F markers). Runs in Node (OPFS and fetch checks skipped) and in headless Chrome.
+// WEBSMOKE FAIL <name> (harness markers). Runs in Node (OPFS and fetch checks skipped) and in headless Chrome.
 
 #include "CoreMinimal.h"
 #include "RequiredProgramMainCPPInclude.h"
@@ -279,7 +279,7 @@ namespace
 		}
 		Report(TEXT("files-opfs"), FileRoundTrip(TEXT("/WasmSmoke/Saved"), Detail), Detail);
 
-		// test.bin: 8 MiB, byte i = (i * 31 + 7) mod 251, served by Tools/Web/serve.py
+		// test.bin: 8 MiB, byte i = (i * 31 + 7) mod 251, served with the stage
 		IPlatformFile& File = FPlatformFileManager::Get().GetPlatformFile();
 		const TCHAR* FetchPath = TEXT("/WasmSmoke/Content/Paks/test.bin");
 		TUniquePtr<IFileHandle> Handle(File.OpenRead(FetchPath));

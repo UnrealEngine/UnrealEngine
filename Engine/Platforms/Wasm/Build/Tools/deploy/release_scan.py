@@ -339,7 +339,7 @@ def self_test():
                     + u16('../../../Engine/Plugins/Foo/Source/Foo/Private/Foo.cpp') + u16('/Script/Engine.Actor')
                     + b'// stub Global/FCapsuleShadowingCS/3:/Engine/Private/CapsuleShadowShaders.usf|CapsuleShadowingCS: '
                     b'warning: WGSL stub: WGSL: Tint failed (-1073740791): validate.cc:78 internal compiler error\n'
-                    # seen in the b8 stage: a UHT include path, a soft object path, a TPS record
+                    # seen in the Shipping stage: a UHT include path, a soft object path, a TPS record
                     b'\x00/Engine\\Source\\Runtime\\CoreUObject\\Public\\UObject\\Class.h\x00'
                     b'\xcf\x00//Engine/EngineMaterials/DefaultCalibrationColor\x00'
                     b'<LicenseFolder>/Engine/Source/ThirdParty/Licenses/Noto_License.txt</LicenseFolder>'

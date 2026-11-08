@@ -176,7 +176,7 @@ namespace UnrealBuildTool
 			}
 
 			// Editors and tools on a web host load the Wasm target platform and the shader format; Win64 also loads the RHI
-			// (native runs on Dawn through -PlatformRHI=Wasm), which has no build for the other hosts. P4.4 of the plan.
+			// (native runs on Dawn through -PlatformRHI=Wasm), which has no build for the other hosts.
 			if (WasmEditorModules.IsWebHost(Target.Platform) && !Target.bBuildRequiresCookedData)
 			{
 				if (ModuleName == "Engine" && Target.bBuildDeveloperTools)
@@ -265,12 +265,12 @@ namespace UnrealBuildTool
 		/// The hosts whose editors and tools cook and launch for the web; keep in step with DataDrivenPlatformInfo.ini
 		public static bool IsWebHost(UnrealTargetPlatform Platform) => Platform == UnrealTargetPlatform.Win64 || Platform == UnrealTargetPlatform.Mac || Platform == UnrealTargetPlatform.Linux;
 
-		// The target platform (P5.7) hints ShaderFormatWGSL
+		// The target platform hints ShaderFormatWGSL
 		public static readonly string[] TargetPlatformModules = { "WasmTargetPlatform", "WasmTargetPlatformSettings", "WasmTargetPlatformControls" };
 		public static readonly string[] ShaderFormatModules = { "ShaderFormatWGSL" };
 		// The Wasm_ASTC cook flavor's texture formats
 		public static readonly string[] TextureFormatModules = { "TextureFormatASTC" };
-		// The RHI loads natively on Dawn with -PlatformRHI=Wasm (P4.3); Dawn is built for Win64 only
+		// The RHI loads natively on Dawn with -PlatformRHI=Wasm; Dawn is built for Win64 only
 		public const string NativeRHIModule = "WebGPURHI";
 	}
 
