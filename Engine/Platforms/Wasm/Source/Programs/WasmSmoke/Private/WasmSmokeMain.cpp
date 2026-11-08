@@ -28,6 +28,141 @@
 #include "WasmStartup.h"
 #endif
 
+// WasmSmokeHighHeap.Target.cs: every address above 2 GB, and the checks of CheckHighHeap
+#ifndef WASMSMOKE_HIGH_HEAP
+#define WASMSMOKE_HIGH_HEAP 0
+#endif
+
+#if PLATFORM_WASM && WASMSMOKE_HIGH_HEAP
+#include <emscripten.h>
+#include <pthread.h>
+#include <time.h>
+
+// JS that reaches the heap the way a library or EM_JS writes it: with 2 GB heap addressing on, emscripten unsigns the index of a
+// heap view access; an Atomics index is written unsigned by hand
+EM_JS(int, WasmSmoke_ReadInt32, (double Address), { return HEAP32[Address >> 2]; });
+EM_JS(int, WasmSmoke_AtomicIncrement, (double Address), { Atomics.add(HEAP32, Address >>> 2, 1); return Atomics.load(HEAP32, Address >>> 2); });
+EM_JS(int, WasmSmoke_Utf8RoundTrip, (double Source, double Dest, int DestBytes), { return stringToUTF8(UTF8ToString(Source) + "!", Dest, DestBytes); });
+
+// The program's own glue, read back from its script file (the test runs in Node only): every shift by 1, 2 or 3 in a heap view
+// index, in an index argument of a heap view's set, subarray, copyWithin, fill or slice, or in an Atomics index argument must be
+// unsigned, and the glue must carry emscripten's 2 GB heap addressing (its string readers' "idx >>>= 0", "idx>>>=0" in a
+// whitespace-minified glue). Returns 0 when it does; otherwise the number of signed or unparsed sites, -1 when the glue cannot
+// be read (not Node), -2 when it finds fewer than 50 heap index sites (the check would then no longer recognize how the glue
+// reaches the heap, and would pass with nothing checked), or -3 when the glue has no 2 GB heap addressing.
+// The body has no backslash: emscripten reads each \\ of an EM_JS string back as \ (extract_metadata.py, data_to_string), so the
+// quote characters come from String.fromCharCode and the patterns use character classes instead of escapes.
+EM_JS(int, WasmSmoke_SignedHeapIndexSites, (), {
+	var Text = null;
+	try {
+		if (typeof require === "function" && typeof __filename === "string") {
+			Text = require("fs").readFileSync(__filename, "utf8");
+		}
+	} catch (Failure) {
+		Text = null;
+	}
+	if (!Text) {
+		return -1;
+	}
+	var DoubleQuote = String.fromCharCode(34);
+	var Quote = String.fromCharCode(39);
+	var Backslash = String.fromCharCode(92);
+	var Backtick = String.fromCharCode(96);
+	var Closers = { "(": ")", "[": "]", "{": "}" };
+	var findClose = function (Open) {
+		var Expected = [];
+		for (var Index = Open; Index < Text.length; ++Index) {
+			var Char = Text[Index];
+			if (Char === DoubleQuote || Char === Backtick || Char === Quote) {
+				for (++Index; Index < Text.length && Text[Index] !== Char; ++Index) {
+					if (Text[Index] === Backslash) {
+						++Index;
+					}
+				}
+			} else if (Closers[Char]) {
+				Expected.push(Closers[Char]);
+			} else if (Char === ")" || Char === "]" || Char === "}") {
+				if (Expected.pop() !== Char) {
+					return -1;
+				}
+				if (!Expected.length) {
+					return Index;
+				}
+			}
+		}
+		return -1;
+	};
+	var splitArguments = function (Inner) {
+		var Parts = [];
+		var Depth = 0;
+		var Start = 0;
+		for (var Index = 0; Index < Inner.length; ++Index) {
+			var Char = Inner[Index];
+			if (Char === "(" || Char === "[" || Char === "{") {
+				++Depth;
+			} else if (Char === ")" || Char === "]" || Char === "}") {
+				--Depth;
+			} else if (Char === "," && !Depth) {
+				Parts.push(Inner.slice(Start, Index));
+				Start = Index + 1;
+			}
+		}
+		Parts.push(Inner.slice(Start));
+		return Parts;
+	};
+	var View = "HE" + "AP";
+	var NotAfterName = "(?<![A-Za-z0-9_$])";
+	var Space = "[" + String.fromCharCode(32, 9, 10, 13) + "]*";
+	var Sites = new RegExp(NotAfterName + View + "(?:8|16|32|64|U8|U16|U32|U64|F32|F64)[)]?([[]|[.](set|subarray|copyWithin|fill|slice)[(])|" + NotAfterName + "Atomics[.][A-Za-z]+[(]", "g");
+	var SignedShift = new RegExp("(^|[^>])>>" + Space + "[123](?![0-9])");
+	var MethodIndexArguments = { set: [1], subarray: [0, 1], copyWithin: [0, 1, 2], fill: [1, 2], slice: [0, 1] };
+	var MinimumSites = 50;
+	var Checked = 0;
+	var Signed = 0;
+	var Unparsed = 0;
+	for (var Match = Sites.exec(Text); Match; Match = Sites.exec(Text)) {
+		var Open = Match.index + Match[0].length - 1;
+		var Close = findClose(Open);
+		if (Close < 0) {
+			if (Unparsed++ < 3) {
+				out("WEBSMOKE high-heap unparsed site: " + Text.slice(Match.index, Match.index + 160));
+			}
+			continue;
+		}
+		var Inner = Text.slice(Open + 1, Close);
+		var Indices = [];
+		if (Match[1] === "[") {
+			Indices = [Inner];
+		} else if (Match[2]) {
+			var Arguments = splitArguments(Inner);
+			Indices = MethodIndexArguments[Match[2]].map(function (Position) { return Arguments[Position] || ""; });
+		} else {
+			var AtomicsArguments = splitArguments(Inner);
+			Indices = AtomicsArguments.length > 1 && AtomicsArguments[0].indexOf(View) >= 0 ? [AtomicsArguments[1]] : [];
+		}
+		for (var Position = 0; Position < Indices.length; ++Position) {
+			++Checked;
+			if (SignedShift.test(Indices[Position])) {
+				if (Signed++ < 3) {
+					out("WEBSMOKE high-heap signed site: " + Text.slice(Match.index, Close + 1).slice(0, 160));
+				}
+			}
+		}
+	}
+	var Markers = (Text.match(new RegExp(NotAfterName + "(idx|ptr|outIdx|outPtr)" + Space + ">>>=" + Space + "0", "g")) || []).length;
+	out("WEBSMOKE high-heap glue: " + Checked + " heap index sites, " + Signed + " signed, " + Unparsed + " unparsed, " + Markers + " string-reader >>>= 0 lines");
+	var Failed = Signed + Unparsed;
+	if (Failed) {
+		return Failed;
+	}
+	if (Checked < MinimumSites) {
+		out("WEBSMOKE high-heap glue: fewer than " + MinimumSites + " heap index sites, so the check no longer recognizes how this glue reaches the heap");
+		return -2;
+	}
+	return Markers ? 0 : -3;
+});
+#endif
+
 DEFINE_LOG_CATEGORY_STATIC(LogWasmSmoke, Log, All);
 
 IMPLEMENT_APPLICATION(WasmSmoke, "WasmSmoke");
@@ -181,7 +316,9 @@ namespace
 		const SIZE_T BlockSize = SIZE_T(64) << 20;
 		TArray<uint8*> Blocks;
 		bool bTouched = true;
-		for (int32 Index = 0; Index < 24; ++Index) // 1.5 GB
+		// 1.5 GB; 768 MB when the first 2 GB hold no heap (WASMSMOKE_HIGH_HEAP)
+		const int32 BlockCount = WASMSMOKE_HIGH_HEAP ? 12 : 24;
+		for (int32 Index = 0; Index < BlockCount; ++Index)
 		{
 			uint8* Block = static_cast<uint8*>(FMemory::Malloc(BlockSize));
 			if (!Block)
@@ -223,8 +360,8 @@ namespace
 			}
 		}, EParallelForFlags::Unbalanced);
 		const FPlatformMemoryStats Stats = FPlatformMemory::GetStats();
-		Report(TEXT("memory"), BigBlocks == 24 && bTouched && SmallOk.load() == 8,
-			FString::Printf(TEXT("big=%d/24 touched=%d small=%d/8 heap=%.0fMB"), BigBlocks, bTouched, SmallOk.load(), double(Stats.UsedVirtual) / 1048576.0));
+		Report(TEXT("memory"), BigBlocks == BlockCount && bTouched && SmallOk.load() == 8,
+			FString::Printf(TEXT("big=%d/%d touched=%d small=%d/8 heap=%.0fMB"), BigBlocks, BlockCount, bTouched, SmallOk.load(), double(Stats.UsedVirtual) / 1048576.0));
 	}
 
 	// 5. strings, names, containers, double math
@@ -345,6 +482,70 @@ namespace
 		}
 		Report(TEXT("uobjects"), Package != nullptr && Created == 1000 && Left == 0, FString::Printf(TEXT("created=%d left_after_gc=%d"), Created, Left));
 	}
+
+#if PLATFORM_WASM && WASMSMOKE_HIGH_HEAP
+	// 8. above 2 GB: emscripten's JS reading and writing the heap at addresses of 2 GB or more (a lowered Memory64 link)
+	void CheckHighHeap()
+	{
+		static int32 StaticValue = 0;
+		int32* HeapValues = new int32[4]{ 0, 0, 0, 12345 };
+		int32 StackValue = 0;
+		const uint64 Lowest = FMath::Min3(uint64(UPTRINT(&StaticValue)), uint64(UPTRINT(HeapValues)), uint64(UPTRINT(&StackValue)));
+		Report(TEXT("high-heap-addresses"), Lowest >= 0x80000000ull, FString::Printf(TEXT("static=0x%llx heap=0x%llx stack=0x%llx"),
+			(unsigned long long)UPTRINT(&StaticValue), (unsigned long long)UPTRINT(HeapValues), (unsigned long long)UPTRINT(&StackValue)));
+
+		const int32 Read = WasmSmoke_ReadInt32(double(UPTRINT(&HeapValues[3])));
+		Report(TEXT("high-heap-em-js-read"), Read == 12345, FString::Printf(TEXT("read=%d"), Read));
+
+		// a struct tm above 2 GB: emscripten's JS writes it (gmtime_r, _gmtime_js) and reads it back (timegm, _timegm_js);
+		// strftime is musl C, so it reads the struct on the C side only
+		const time_t Time = 86400 * 400;
+		struct tm TimeParts = {};
+		gmtime_r(&Time, &TimeParts);
+		const time_t RoundTrip = timegm(&TimeParts);
+		char Year[16] = {};
+		const SIZE_T YearLength = strftime(Year, sizeof(Year), "%Y", &TimeParts);
+		Report(TEXT("high-heap-struct-tm"), TimeParts.tm_year == 71 && RoundTrip == Time && YearLength == 4
+			&& FCStringAnsi::Strcmp(Year, "1971") == 0,
+			FString::Printf(TEXT("tm_year=%d timegm=%lld strftime=%hs"), TimeParts.tm_year, (long long)RoundTrip, Year));
+
+		// a pthread that emscripten's JS starts (its struct and stack above 2 GB)
+		int32 ThreadValue = 1;
+		pthread_t Thread;
+		const int Created = pthread_create(&Thread, nullptr, [](void* Value) -> void* { *static_cast<int32*>(Value) += 41; return nullptr; }, &ThreadValue);
+		if (Created == 0)
+		{
+			pthread_join(Thread, nullptr);
+		}
+		Report(TEXT("high-heap-pthread"), Created == 0 && ThreadValue == 42, FString::Printf(TEXT("created=%d value=%d"), Created, ThreadValue));
+
+		// a call proxied to the main thread, its arguments passed through the heap
+		const int Proxied = MAIN_THREAD_EM_ASM_INT({ return $0 + $1 * 2 + $2; }, 1000, 20, 3);
+		Report(TEXT("high-heap-proxied-call"), Proxied == 1043, FString::Printf(TEXT("result=%d"), Proxied));
+
+		// UTF-8 strings through UTF8ToString and stringToUTF8
+		static const char Source[] = "above two gigabytes";
+		char Dest[64] = {};
+		const int32 Written = WasmSmoke_Utf8RoundTrip(double(UPTRINT(Source)), double(UPTRINT(Dest)), int32(sizeof(Dest)));
+		Report(TEXT("high-heap-utf8"), Written == 20 && FCStringAnsi::Strcmp(Dest, "above two gigabytes!") == 0,
+			FString::Printf(TEXT("written=%d text=%hs"), Written, Dest));
+
+		// Atomics on a static int above 2 GB
+		const int32 Incremented = WasmSmoke_AtomicIncrement(double(UPTRINT(&StaticValue)));
+		Report(TEXT("high-heap-atomics"), Incremented == 1 && StaticValue == 1, FString::Printf(TEXT("result=%d value=%d"), Incremented, StaticValue));
+
+		// the glue's heap index sites
+		const int32 SignedSites = WasmSmoke_SignedHeapIndexSites();
+		const TCHAR* Meaning = SignedSites == 0 ? TEXT("every heap index unsigned")
+			: SignedSites == -1 ? TEXT("glue not readable, Node only")
+			: SignedSites == -2 ? TEXT("too few heap index sites recognized")
+			: SignedSites == -3 ? TEXT("no 2 GB heap addressing in the glue")
+			: TEXT("signed or unparsed sites");
+		Report(TEXT("high-heap-glue-sites"), SignedSites == 0, FString::Printf(TEXT("result=%d (%s)"), SignedSites, Meaning));
+
+		delete[] HeapValues;
+	}
+#endif
 }
 
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
@@ -378,6 +579,9 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	{
 		CheckUObjects();
 	}
+#if PLATFORM_WASM && WASMSMOKE_HIGH_HEAP
+	CheckHighHeap();
+#endif
 
 	const FString Result = GFailures == 0 ? FString(TEXT("WEBSMOKE PASS")) : FString::Printf(TEXT("WEBSMOKE FAIL %s"), *GFirstFailure);
 	FPlatformMisc::LocalPrint(*Result);

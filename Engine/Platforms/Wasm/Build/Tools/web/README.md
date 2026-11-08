@@ -35,6 +35,11 @@ Engine\Build\BatchFiles\Build.bat WasmSmoke Wasm Development
 :: WasmSmoke and WasmRuntimeTest (bNodeSmoke links) also run in Node: one line per check, then WEBSMOKE / RUNTIMETEST PASS,
 :: or FAIL <check> (UE_NODE names node.exe, e.g. the emsdk's; Node skips the fetch-backed file check)
 python Engine\Extras\AgentTools\run\native_run.py run --exe Engine\Platforms\Wasm\Binaries\Wasm\WasmSmoke.js --fixture smoke --out <dir>
+:: WasmSmokeHighHeap (Node only): the same checks with every address above 2 GB (a lowered Memory64 link), plus its own
+:: high-heap checks and a scan of its own glue (the emscripten and engine JavaScript this Core-only program links, not a
+:: game's); build and run it after an emsdk update
+Engine\Build\BatchFiles\Build.bat WasmSmokeHighHeap Wasm Development
+python Engine\Extras\AgentTools\run\native_run.py run --exe Engine\Platforms\Wasm\Binaries\Wasm\WasmSmokeHighHeap.js --fixture smoke --out <dir>
 :: in Chrome: copy the program next to a page that starts it (and the fetch-backed test file), then run it; the same
 :: verdict lines, WEBGPUHELLO too (--config Test or Shipping stages UBT's <Program>-Wasm-<Config> build)
 python ...\webrun.py stage-program --program WasmSmoke --out <program stage>
