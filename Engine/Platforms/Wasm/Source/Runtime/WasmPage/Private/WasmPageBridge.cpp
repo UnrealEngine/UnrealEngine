@@ -552,6 +552,11 @@ bool FWasmPageBridge::IsReady()
 	return UE::WasmPage::State().bReady;
 }
 
+double FWasmPageBridge::ReadySeconds()
+{
+	return UE::WasmPage::State().ReadyAtSeconds;
+}
+
 void FWasmPageBridge::HoldReady(FName Reason)
 {
 	UE::WasmPage::State().Holds.Add(Reason);

@@ -59,7 +59,10 @@ struct FWebGPUComputePrewarmDesc
  *  first dispatch that needs it tells the page */
 WEBGPURHI_API void WebGPUPrewarmComputePipeline(const FWebGPUComputePrewarmDesc& Desc);
 
-/** -WebGPUPipelineRecord: the JSON lines recorded since the last call, one per new render or compute pipeline */
+/** -WebGPUPipelineRecord: the JSON lines recorded since the last call: one when the RHI first meets a render or compute
+ *  pipeline (also a compute pipeline over this device's workgroup limits, which it does not make, for devices that can),
+ *  one more for a render pipeline a skippable draw made when a later use cannot wait for it ("sync":1), and a
+ *  {"compiled","ms"} timing line when an asynchronous render pipeline finishes compiling */
 WEBGPURHI_API void WebGPUTakeRecordedPipelines(TArray<FString>& OutLines);
 
 /** Prewarms queued, created (a new cache entry) and skipped (no shader module, or a layout mismatch). The log line also counts

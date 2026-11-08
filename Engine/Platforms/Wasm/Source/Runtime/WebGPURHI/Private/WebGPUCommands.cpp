@@ -1457,6 +1457,7 @@ void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo,
 		// a pass the engine times with its timestamp queries (the GPU benchmark) draws everything: a draw skipped while its
 		// pipeline compiles would make the measured time near zero, and the benchmark would scale its work far up
 		GPassMustDraw = TimestampMeasurementOpen();
+		GPassKeptFrame = false;
 		GVolumePass.bActive = false;
 		GVolumePass.bLayersOnDemand = false;
 		GResumePass.bInRhiPass = true;
@@ -1468,7 +1469,8 @@ void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo,
 		{
 			WGPURenderPassColorAttachment Attachment = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
 			const FRHITextureDesc& Desc = Color.Target->GetDesc();
-			GPassMustDraw |= Desc.IsTextureCube();   // a sky or reflection capture: its draws are never skipped
+			GPassKeptFrame |= Desc.IsTextureCube();   // a sky or reflection capture: its draws are never skipped
+			GPassMustDraw |= GPassKeptFrame;
 			const uint32 Slice = Color.Slice >= 0 ? uint32(Color.Slice) : 0;
 			Attachment.view = Color.Target->GetView(Color.Mip, 1, Slice, 1, WGPUTextureViewDimension_2D);
 			if (Desc.IsTexture3D())

@@ -22,6 +22,7 @@ namespace UE::WebGPU
 		bool bDrawn = false;            // a draw has used it (set for bUnboundPrewarm pipelines only)
 		bool bFailed = false;    // its creation failed validation, or it was never created (a compute shader over the device's
 		                         // workgroup size limits): its draws and dispatches are skipped (WebGPUPipelines.cpp MarkFailed)
+		bool bSyncRecorded = false;   // -WebGPUPipelineRecord: a record of it carries "sync" (a use that could not wait for it)
 	};
 
 	/** The render pipeline for the context's graphics state and pass, from the cache or created now (async: Cached->bPending
@@ -30,8 +31,13 @@ namespace UE::WebGPU
 		WGPUIndexFormat StripIndexFormat = WGPUIndexFormat_Undefined);   // An indexed draw's index format (strip topology needs it)
 
 	/** Executor: the open render pass's draws must not be skipped (it draws into a cube texture: the one-time sky and reflection
-	 *  captures keep what they render), so their pipelines are made synchronously; automation tests are treated the same way */
+	 *  captures keep what they render; or the engine times it with timestamp queries, as the GPU benchmark does), so their
+	 *  pipelines are made synchronously; automation tests are treated the same way */
 	extern bool GPassMustDraw;
+
+	/** Executor: the open render pass draws into a cube texture (GPassMustDraw's reason that holds on any player's machine, which a
+	 *  pipeline record marks as "sync") */
+	extern bool GPassKeptFrame;
 
 	/** Executor: open kept-work scopes (GRHIKeptWorkScopeHook, RHI.h: a scene capture rendered once); their draws must not be
 	 *  skipped either */
