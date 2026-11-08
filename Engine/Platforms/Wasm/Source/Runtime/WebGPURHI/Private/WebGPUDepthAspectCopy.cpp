@@ -3,6 +3,7 @@
 
 #include "WebGPUDepthAspectCopy.h"
 #include "WebGPUPipelines.h"
+#include "WebGPUStats.h"
 
 namespace UE::WebGPU
 {
@@ -22,7 +23,23 @@ namespace UE::WebGPU
 
 		/** 2D and 2D-array textures with both aspects and one sample: what a texture-to-texture copy of the whole texture covers.
 		 *  A target forced writable (bForcedWritableDepth) may also be depth only, in any depth format: a whole-subresource
-		 *  texture-to-texture copy takes them all (depth32float, depth24plus, depth16unorm), and the copy's view keeps the format */
+		 *  texture-to-texture copy takes them all (depth32float, depth24plus, depth16unorm), and the copy's view keeps the format.
+		 *  Not copied: multisampled and cube targets. No engine web pass reaches either while forced: scene depth is multisampled
+		 *  only with MSAA and forward shading (mobile forward with r.Mobile.AntiAliasing=3, or the desktop tier's forward path,
+		 *  which no web config turns on), and the passes that read scene depth there sample the resolved single-sample depth;
+		 *  cube depth targets (point-light shadows) are written, never attached read-only. If one is sampled in its own forced
+		 *  pass, the stand-in binds and a WEBGPU_DEPTH_SRV warning names the texture once (the list in WebGPUDepthAspectCopy.h) */
+		bool CanCopyAspects(FWebGPUTexture* Texture);
+	}
+
+	bool CanCopyDepthTarget(FWebGPUTexture* Texture)
+	{
+		return CanCopyAspects(Texture);
+	}
+
+	namespace
+	{
+		/** CanCopyDepthTarget's test (above) */
 		bool CanCopyAspects(FWebGPUTexture* Texture)
 		{
 			const FRHITextureDesc& Desc = Texture->GetDesc();
@@ -63,6 +80,10 @@ namespace UE::WebGPU
 						bDepth ? TEXT("stencil") : TEXT("depth"), bDepth ? TEXT("depth") : TEXT("stencil"));
 				}
 			}
+			// both aspects of the WebGPU format created (WebGPU leaves the stored size of a depth format to the implementation:
+			// these are the smallest)
+			const uint32 BytesPerTexel = Texture->Format == WGPUTextureFormat_Depth32FloatStencil8 ? 5u
+				: Texture->Format == WGPUTextureFormat_Depth16Unorm ? 2u : Texture->Format == WGPUTextureFormat_Stencil8 ? 1u : 4u;
 			EnsureEncoder();
 			for (uint32 Mip = 0; Mip < uint32(Desc.NumMips); ++Mip)
 			{
@@ -75,7 +96,9 @@ namespace UE::WebGPU
 				To.mipLevel = Mip;
 				const WGPUExtent3D Extent = { uint32(FMath::Max(Desc.Extent.X >> Mip, 1)), uint32(FMath::Max(Desc.Extent.Y >> Mip, 1)), Layers };
 				wgpuCommandEncoderCopyTextureToTexture(Exec().Encoder, &From, &To, &Extent);
+				FSubmitStats::Add(EStat::DepthCopyBytes, uint64(Extent.width) * Extent.height * Layers * BytesPerTexel);
 			}
+			FSubmitStats::Add(EStat::DepthCopies);
 			Texture->AspectCopyDepthWrites = (bDepth || bBothAspects) ? Texture->DepthWrites : 0;
 			Texture->AspectCopyStencilWrites = (!bDepth || bBothAspects) ? Texture->StencilWrites : 0;
 		}

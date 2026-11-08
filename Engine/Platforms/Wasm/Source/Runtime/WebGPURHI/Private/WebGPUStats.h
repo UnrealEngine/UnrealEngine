@@ -51,6 +51,10 @@ namespace UE::WebGPU
 		// Render bundles and stable uniform slots (executor; WebGPURenderBundles.h, WebGPUBindGroups.cpp)
 		BundleSegments, BundleDirectDraws, BundleDraws, BundleExecutes, BundlesCreated, BundlesDropped,
 		SlotAllocs, SlotFallbacks, SlotReplaced, SlotWritesSkipped, SlotBytes, SlotWrites,
+		// Depth-stencil copies that draws sample (executor; WebGPUDepthAspectCopy.h): copies made, their bytes, and stand-in
+		// bindings put into built bind groups for a texture the open pass writes as its depth target (a built group can serve
+		// many draws)
+		DepthCopies, DepthCopyBytes, DepthStandIns,
 		Num
 	};
 

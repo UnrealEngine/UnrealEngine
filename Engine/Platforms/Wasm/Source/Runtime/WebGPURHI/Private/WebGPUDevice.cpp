@@ -1693,7 +1693,8 @@ void FWebGPUDynamicRHI::Init()
 	// WebKit 27's Metal translation of atomicCompareExchangeWeak does not compile ("field may not be qualified with an
 	// address space"), so the virtual texture feedback hash table's pipeline fails on every tier, and on the deferred tier the
 	// page then restarts in forward. The feedback goes to the CPU uncompacted instead. A WebKit browser whose version the user
-	// agent does not name (WebKitMajor 0: another browser on iOS 26 or later) is treated as 27. A device profile or -dpcvars wins.
+	// agent does not name (WebKitMajor 0: no Version/ token and no unfrozen OS version, such as other browsers on iOS 26 and
+	// later and app web views) is treated as 27. A device profile or -dpcvars wins.
 	// (Here on the game thread: a console variable cannot be set from the adapter's callback)
 	{
 		// The RHI's WebKit detector (GWebGPU.WebKitMajor: -1 not WebKit, 0 no version named), in this block's terms (0 not

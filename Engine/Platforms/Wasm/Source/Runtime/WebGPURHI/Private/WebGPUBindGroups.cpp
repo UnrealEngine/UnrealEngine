@@ -1293,6 +1293,20 @@ namespace UE::WebGPU
 						}
 						continue;
 					}
+					FSubmitStats::Add(EStat::DepthStandIns);
+					if (Texture->bForcedWritableDepth && !CanCopyDepthTarget(Texture))
+					{
+						// The limit named at CanCopyAspects (WebGPUDepthAspectCopy.cpp): the copy refuses this target (multisampled,
+						// cube), so this sampling reads the stand-in on every frame; once per texture
+						static TSet<FName> WarnedRefused;
+						bool bAlreadyWarned = false;
+						WarnedRefused.Add(Texture->GetName(), &bAlreadyWarned);
+						if (!bAlreadyWarned)
+						{
+							UE_LOGF(LogWebGPU, Warning, "WEBGPU_DEPTH_SRV %ls is attached writable only because read-only depth fails here and has no copy (%ls); its draws that sample it bind the stand-in",
+								*Texture->GetName().ToString(), Texture->GetDesc().NumSamples > 1 ? TEXT("multisampled") : TEXT("cube or other shape"));
+						}
+					}
 					static int32 Logged = 0;
 					if (Logged++ < 4)
 					{
