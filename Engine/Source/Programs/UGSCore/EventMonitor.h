@@ -172,7 +172,7 @@ private:
 	static EReviewVerdict GetVerdict(int NumPositive, int NumNegative);
 
 	void ApplyFilteredUpdate(const TSharedRef<FEventData>& Event);
-	uint32 Run();
+	virtual uint32 Run() override;
 	bool SendEventToBackend(const TSharedRef<FEventData>& Event);
 	bool SendCommentToBackend(const TSharedRef<FCommentData>& Comment);
 	bool ReadEventsFromBackend();

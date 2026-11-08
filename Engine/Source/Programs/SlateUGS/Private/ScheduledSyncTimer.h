@@ -13,7 +13,7 @@ public:
 	~ScheduledSyncTimer();
 
 	void Start(const FDateTime& InScheduledTime, const TFunction<void()>& InTimerElapsedCallback);
-	void Stop();
+	virtual void Stop() override;
 
 private:
 	virtual uint32 Run() override;
