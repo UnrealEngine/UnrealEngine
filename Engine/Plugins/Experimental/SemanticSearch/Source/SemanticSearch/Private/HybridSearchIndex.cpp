@@ -62,13 +62,6 @@ struct FMutationAddQuantized
 	FSearchCacheSessionPtr Session;
 };
 
-struct FMutationAddQuantizedBatch
-{
-	TArray<FMutationAddQuantized> Records;
-};
-
-struct FMutationShrinkAfterBulkAdd {};
-
 struct FMutationMarkFailed
 {
 	FAssetData Asset;
@@ -152,8 +145,6 @@ using FPendingMutation = TVariant<
 	FMutationRestoreCaches,
 	FMutationAdd,
 	FMutationAddQuantized,
-	FMutationAddQuantizedBatch,
-	FMutationShrinkAfterBulkAdd,
 	FMutationMarkFailed,
 	FMutationSetRetryScope,
 	FMutationClearFailed,
@@ -962,31 +953,6 @@ void FHybridSearchIndex::AddQuantized(FAssetData Asset, TArray<uint8> Codes, FSt
 {
 	const FIoHash PackageHash = Private::GetPackageSavedHash(Asset.PackageName);
 	AddQuantizedForSession(MoveTemp(Asset), MoveTemp(Codes), MoveTemp(Caption), MoveTemp(Keywords), PackageHash, InIndexId, nullptr);
-}
-
-void FHybridSearchIndex::AddQuantizedBatch(TArray<FQuantizedAssetRecord> Records, uint32 InIndexId)
-{
-	if (InIndexId != GetIndexId() || Records.IsEmpty())
-	{
-		return;
-	}
-
-	FMutationAddQuantizedBatch Batch;
-	Batch.Records.Reserve(Records.Num());
-	for (FQuantizedAssetRecord& Record : Records)
-	{
-		AppendUserAssetTags(Record.Asset, Record.Keywords);
-		Batch.Records.Add(FMutationAddQuantized{MoveTemp(Record.Asset), MoveTemp(Record.Codes), MoveTemp(Record.Caption),
-			MoveTemp(Record.Keywords), Record.PackageHash, InIndexId, nullptr});
-	}
-	QueueData->PendingMutations.Enqueue(FPendingMutation(TInPlaceType<FMutationAddQuantizedBatch>{}, MoveTemp(Batch)));
-	EnsureProcessingTask();
-}
-
-void FHybridSearchIndex::ShrinkAfterBulkAdd()
-{
-	QueueData->PendingMutations.Enqueue(FPendingMutation(TInPlaceType<FMutationShrinkAfterBulkAdd>{}));
-	EnsureProcessingTask();
 }
 
 void FHybridSearchIndex::MarkFailed(FAssetData Asset, EAssetIndexFailureReason Reason, uint32 InIndexId)
@@ -2319,24 +2285,12 @@ void FHybridSearchIndex::ProcessCommandBatch()
 			FPendingMutation Mutation;
 			while (Mutations.Num() < 256 && QueueData->PendingMutations.Dequeue(Mutation))
 			{
-				// A cancel invalidates the index ID before requesting the discard, so a batch for the current ID came
-				// after it (such as the shipped index the cancel reapplies) and is kept.
-				const FMutationAddQuantizedBatch* QueuedBatch = Mutation.TryGet<FMutationAddQuantizedBatch>();
-				const bool bIsBatch = QueuedBatch != nullptr;
-				const bool bBatchForCurrentIndex = bIsBatch && !QueuedBatch->Records.IsEmpty() && QueuedBatch->Records[0].IndexId == GetIndexId();
 				if (!bDiscardIndexing
-					|| bBatchForCurrentIndex
 					|| (!Mutation.IsType<FMutationAdd>()
 						&& !Mutation.IsType<FMutationAddQuantized>()
-						&& !Mutation.IsType<FMutationAddQuantizedBatch>()
 						&& !Mutation.IsType<FMutationMarkFailed>()))
 				{
 					Mutations.Add(MoveTemp(Mutation));
-					// A batch holds many records; let queued searches run before the next one.
-					if (bIsBatch)
-					{
-						break;
-					}
 				}
 			}
 		}
@@ -2355,7 +2309,7 @@ void FHybridSearchIndex::ProcessCommandBatch()
 					break;
 				}
 
-				if (!Command.IsType<FMutationAdd>() && !Command.IsType<FMutationAddQuantized>() && !Command.IsType<FMutationAddQuantizedBatch>())
+				if (!Command.IsType<FMutationAdd>() && !Command.IsType<FMutationAddQuantized>())
 				{
 					QueueData->FlushTextUpdates(*BM25Index);
 				}
@@ -2576,24 +2530,6 @@ void FHybridSearchIndex::ProcessCommandBatch()
 						&& QueueData->GetCurrentPackageHash(QuantizedAdd->Asset.PackageName) == QuantizedAdd->PackageHash)
 					{
 						AddQuantizedDirect(QuantizedAdd->Asset, QuantizedAdd->QuantizedCodes, QuantizedAdd->Caption, QuantizedAdd->Keywords, QuantizedAdd->PackageHash);
-					}
-				}
-				else if (FMutationAddQuantizedBatch* QuantizedBatch = Command.TryGet<FMutationAddQuantizedBatch>())
-				{
-					AddQuantizedBatchDirect(QuantizedBatch->Records);
-				}
-				else if (Command.IsType<FMutationShrinkAfterBulkAdd>())
-				{
-					// A pending cache load shrinks when it finishes; shrinking first would drop the capacity it reserved.
-					// Compaction walks every posting list, so a bulk add that staged little is left for a later shrink.
-					constexpr int32 MinStagedDocumentsToShrink = 256;
-					if (!IsResidentLoadPending() && BM25Index->GetStagedDocumentCount() >= MinStagedDocumentsToShrink)
-					{
-						BM25Index->Shrink();
-						if (VectorIndex)
-						{
-							VectorIndex->Shrink();
-						}
 					}
 				}
 				else if (FMutationMarkFailed* Failed = Command.TryGet<FMutationMarkFailed>())
@@ -3121,7 +3057,7 @@ void FHybridSearchIndex::InitializeDiskCache()
 }
 
 void FHybridSearchIndex::CacheRecord(const FAssetData& Asset, TConstArrayView<float> Embedding, TConstArrayView<uint8> Codes,
-	FStringView Caption, TConstArrayView<FString> Keywords, const FIoHash& PackageHash, TOptional<TArray<uint8>> Text)
+	FStringView Caption, TConstArrayView<FString> Keywords, const FIoHash& PackageHash)
 {
 	const int64 ID = GetAssetIndexID(Asset);
 	FAssetSearchCacheRecord Record;
@@ -3143,15 +3079,7 @@ void FHybridSearchIndex::CacheRecord(const FAssetData& Asset, TConstArrayView<fl
 
 	if (IsHybridEnabled())
 	{
-		// A caller that built its document while hybrid search was off passes an empty one.
-		if (Text && !Text->IsEmpty())
-		{
-			Record.Text = MoveTemp(*Text);
-		}
-		else
-		{
-			Record.Text = FBM25Index::BuildDocument(Record.AssetPath, Caption, Keywords);
-		}
+		Record.Text = FBM25Index::BuildDocument(Record.AssetPath, Caption, Keywords);
 	}
 
 	if (AssetCache && !AssetCache->Put(Record))
@@ -3235,158 +3163,9 @@ void FHybridSearchIndex::AddQuantizedDirect(const FAssetData& Asset, TConstArray
 	CacheRecord(Asset, {}, QuantizedCodes, Caption, Keywords, PackageHash);
 }
 
-void FHybridSearchIndex::AddQuantizedBatchDirect(TArrayView<FMutationAddQuantized> Records)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FHybridSearchIndex::AddQuantizedBatchDirect);
-
-	// Checked again right before each record is applied, since a cancel or save can land while the batch is being prepared.
-	const auto IsForCurrentIndex = [this](const FMutationAddQuantized& Record)
-	{
-		return Record.IndexId == GetIndexId() && (!Record.Session || Record.Session->bActive.load(std::memory_order_acquire));
-	};
-	const auto IsPackageCurrent = [this](const FMutationAddQuantized& Record)
-	{
-		return QueueData->GetCurrentPackageHash(Record.Asset.PackageName) == Record.PackageHash;
-	};
-
-	TArray<FMutationAddQuantized*> Current;
-	Current.Reserve(Records.Num());
-	for (FMutationAddQuantized& Record : Records)
-	{
-		if (IsForCurrentIndex(Record) && IsPackageCurrent(Record))
-		{
-			Current.Add(&Record);
-		}
-	}
-	if (Current.IsEmpty())
-	{
-		return;
-	}
-	check(VectorIndex && VectorIndex->SupportsQuantization() && VectorIndex->IsTrained());
-
-	const bool bHybridEnabled = IsHybridEnabled();
-	TArray<int64> IDs;
-	TArray<TArray<uint8>> Texts;
-	IDs.SetNumUninitialized(Current.Num());
-	Texts.SetNum(Current.Num());
-	ParallelFor(TEXT("SemanticSearch.BuildQuantizedBatch"), Current.Num(), 64,
-		[&Current, &IDs, &Texts, bHybridEnabled](int32 Slot)
-		{
-			const FMutationAddQuantized& Record = *Current[Slot];
-			IDs[Slot] = GetAssetIndexID(Record.Asset);
-			if (bHybridEnabled)
-			{
-				Texts[Slot] = FBM25Index::BuildDocument(Record.Asset.GetObjectPathString(), Record.Caption, Record.Keywords);
-			}
-		}, EParallelForFlags::BackgroundPriority);
-
-	// A record matching its cached copy byte for byte needs no write, replacement, or search invalidation.
-	TArray<bool> Unchanged;
-	Unchanged.SetNumZeroed(Current.Num());
-	if (AssetCache)
-	{
-		TMap<int64, int32> SlotByID;
-		SlotByID.Reserve(Current.Num());
-		for (int32 Slot = 0; Slot < Current.Num(); ++Slot)
-		{
-			if (int32* Existing = SlotByID.Find(IDs[Slot]))
-			{
-				// Apply duplicates in order instead of comparing them against the same cached copy.
-				*Existing = INDEX_NONE;
-			}
-			else
-			{
-				SlotByID.Add(IDs[Slot], Slot);
-			}
-		}
-
-		ReadCachedRecords(*AssetCache, IDs,
-			[&SlotByID, &Current, &Texts, &Unchanged](TArray<FAssetSearchCacheRecord>& CachedRecords)
-			{
-				for (const FAssetSearchCacheRecord& Cached : CachedRecords)
-				{
-					const int32* Slot = SlotByID.Find(Cached.ID);
-					if (Slot && *Slot != INDEX_NONE)
-					{
-						const FMutationAddQuantized& Record = *Current[*Slot];
-						Unchanged[*Slot] = !Cached.bPermanentFailure
-							&& Cached.PackageHash == Record.PackageHash
-							&& Cached.Vector == Record.QuantizedCodes
-							&& Cached.Text == Texts[*Slot];
-					}
-				}
-			}, QueueData->bShutdownRequested);
-	}
-
-	// Unchanged records that aren't resident yet are loaded by the pending visibility refresh like any cached record.
-	const bool bResidentLoadPending = IsResidentLoadPending();
-	for (int32 Slot = 0; Slot < Current.Num(); ++Slot)
-	{
-		if (QueueData->bShutdownRequested.load(std::memory_order_acquire) || IsEngineExitRequested())
-		{
-			return;
-		}
-
-		FMutationAddQuantized& Record = *Current[Slot];
-		if (!IsForCurrentIndex(Record))
-		{
-			continue;
-		}
-
-		// A hybrid search toggle since the texts were built voids the comparison; CacheRecord builds for the current setting.
-		if (IsHybridEnabled() != bHybridEnabled)
-		{
-			Unchanged[Slot] = false;
-		}
-
-		const int64 ID = IDs[Slot];
-		if (Unchanged[Slot] && !IsCached(ID) && !bResidentLoadPending)
-		{
-			bool bVisible = true;
-			if (ActiveVisibilityFilter)
-			{
-				const FAssetData CurrentAsset = IAssetRegistry::GetChecked().GetAssetByObjectPath(Record.Asset.GetSoftObjectPath(), true);
-				bVisible = CurrentAsset.IsValid() && ActiveVisibilityFilter->IsVisible(CurrentAsset);
-			}
-
-			if (bVisible)
-			{
-				Unchanged[Slot] = false;
-			}
-			else
-			{
-				// Hidden assets stay out of the index without rewriting their cached record.
-				PendingVisibilityUpdates.Add(ID, false);
-				if ((VectorIndex && VectorIndex->Contains(ID)) || BM25Index->Contains(ID))
-				{
-					QueueData->FlushTextUpdates(*BM25Index);
-					RemoveResidentAssets(MakeArrayView(&ID, 1));
-				}
-			}
-		}
-
-		if (Unchanged[Slot])
-		{
-			RemoveRetryableFailureDirect(ID);
-			PreProcessorFailedAssets.Remove(ID);
-		}
-		else if (IsPackageCurrent(Record)
-			&& IAssetRegistry::GetChecked().GetAssetByObjectPath(Record.Asset.GetSoftObjectPath(), true).IsValid())
-		{
-			// A record for an asset removed while it waited in a batch must not restore the asset's cache entry.
-			CacheRecord(Record.Asset, {}, Record.QuantizedCodes, Record.Caption, Record.Keywords, Record.PackageHash, MoveTemp(Texts[Slot]));
-		}
-	}
-}
-
 bool FHybridSearchIndex::IsCached(int64 ID) const
 {
 	return VectorIndex && VectorIndex->Contains(ID) && (!IsHybridEnabled() || BM25Index->Contains(ID));
-}
-
-bool FHybridSearchIndex::IsResidentLoadPending() const
-{
-	return QueueData->VisibilityRefresh || PendingResidentIDs || (bVisibilityDirty && ActiveVisibilityFilter);
 }
 
 void FHybridSearchIndex::RemoveDirect(const FAssetData& Asset)

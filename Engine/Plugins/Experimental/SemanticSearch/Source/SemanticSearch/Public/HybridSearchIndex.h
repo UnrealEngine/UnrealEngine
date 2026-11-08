@@ -72,18 +72,6 @@ struct FSemanticSearchIndexStats
 	bool bIsIndexTypeLocked = false;
 };
 
-/** An asset encoded with the live codebook, for FHybridSearchIndex::AddQuantizedBatch. */
-struct FQuantizedAssetRecord
-{
-	FAssetData Asset;
-	TArray<uint8> Codes;
-	FString Caption;
-	TArray<FString> Keywords;
-	/** FAssetPackageData::GetPackageSavedHash of the asset's package when the record was made. A record whose package
-	 *  changes or goes away before the batch is applied is dropped, so capture it next to the registry lookup. */
-	FIoHash PackageHash;
-};
-
 class FAssetVisibilityFilter;
 class FSearchCacheCollection;
 struct FAssetSearchCacheMetadata;
@@ -91,7 +79,6 @@ struct FSearchCacheSession;
 namespace Private { class FSemanticSearchModule; }
 class FBM25Index;
 struct FCommandQueueData;
-struct FMutationAddQuantized;
 struct FObservedPackageSave;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnIndexChanged, bool /*bSuccess*/);
@@ -131,19 +118,6 @@ public:
 	/** Add a single asset using pre-quantized codes (no float embedding). */
 	SEMANTICSEARCH_API void AddQuantized(FAssetData Asset, TArray<uint8> QuantizedCodes,
 		FString Caption, TArray<FString> Keywords, uint32 IndexId);
-
-	/**
-	 * Add pre-quantized assets as one queued command. Records identical to their cached copy are skipped, so
-	 * re-adding records the search cache already holds (the shipped index on every launch) costs a cache read
-	 * instead of a replacement each.
-	 */
-	SEMANTICSEARCH_API void AddQuantizedBatch(TArray<FQuantizedAssetRecord> Records, uint32 IndexId);
-
-	/**
-	 * Queue after the last batch of a bulk add to compact the text postings it staged and trim vector capacity.
-	 * Does nothing while a cache load is pending, since that load shrinks the indices when it finishes.
-	 */
-	SEMANTICSEARCH_API void ShrinkAfterBulkAdd();
 
 	/**
 	 * Record that an asset failed to index. The reason decides which bucket it lands in:
@@ -345,12 +319,9 @@ private:
 	void LoadResidentBatch();
 	void LoadCachedAssets(TConstArrayView<int64> IDs);
 	void RemoveResidentAssets(TConstArrayView<int64> IDs);
-	/** Text is the BM25 document when the caller already built it from Caption and Keywords; used only while hybrid search is on. */
 	void CacheRecord(const FAssetData& Asset, TConstArrayView<float> Embedding, TConstArrayView<uint8> Codes,
-		FStringView Caption, TConstArrayView<FString> Keywords, const FIoHash& PackageHash, TOptional<TArray<uint8>> Text = {});
+		FStringView Caption, TConstArrayView<FString> Keywords, const FIoHash& PackageHash);
 	bool IsCached(int64 ID) const;
-	/** A visibility refresh or cache load is underway or about to start; it loads visible cached records and then shrinks. */
-	bool IsResidentLoadPending() const;
 	void UpdateAssetVisibility(const FAssetData& Asset);
 	TSharedPtr<const TArray<int64>> BuildVisibleAssetIDs(
 		const FAssetVisibilityFilter& Visibility,
@@ -372,8 +343,6 @@ private:
 
 	void AddQuantizedDirect(const FAssetData& Asset,
 		TConstArrayView<uint8> QuantizedCodes, FStringView Caption, TConstArrayView<FString> Keywords, const FIoHash& PackageHash);
-
-	void AddQuantizedBatchDirect(TArrayView<FMutationAddQuantized> Records);
 
 	void RemoveDirect(const FAssetData& Asset);
 	void RemoveDirect(FStringView AssetPath);
