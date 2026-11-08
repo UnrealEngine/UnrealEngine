@@ -32,6 +32,10 @@ public class UbaCommon : ModuleRules
 			PrivateDependencyModuleNames.AddRange(new string[] {
 				"Detours",
 			});
+
+			// Only GetProcessHoldingFile uses it, when opening a file fails. A static import pulls ole32/user32/gdi32 into
+			// every tool at startup, including UbaObjTool which runs detoured once per .lib
+			PublicDelayLoadDLLs.Add("rstrtmgr.dll");
 		}
 		else if (Target.Platform.IsInGroup(UnrealPlatformGroup.Linux))
 		{
