@@ -33,7 +33,9 @@
 
 #include "UnrealCanvasAssetConversionCache.generated.h"
 
+class FUnrealCanvasConverterProcess;
 class UStaticMesh;
+struct FUnrealCanvasConverterJob;
 
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnUnrealCanvasCacheEntryReady,
 	const FString& /*Key*/, bool /*bSuccess*/, const FSoftObjectPath& /*Primary*/);
@@ -66,11 +68,13 @@ struct FUnrealCanvasConversionKindDesc
 	FString FamilyDir;          // cache subfolder, e.g. "Splats"
 	TArray<FString> Extensions; // lowercase, no dot
 
-	/** Convert an artifact file into assets under DestFolder; returns the
-	 *  primary asset (nullptr + OutError on failure). Runs on the game thread
-	 *  from the cache's paced job pump. OutSiblings collects every other
-	 *  created asset so the entry owns its whole folder. An import that has not
-	 *  run yet sets OutPending and returns nullptr. */
+	/** Convert an artifact file into assets under DestFolder and save them;
+	 *  returns the primary asset (nullptr + OutError on failure). Runs on the
+	 *  game thread: of the converter process (a commandlet, where it may run
+	 *  to completion), or of the editor from the cache's paced job pump when no
+	 *  converter can run. OutSiblings collects every other created asset so the
+	 *  entry owns its whole folder. An import that has not run yet sets
+	 *  OutPending and returns nullptr. */
 	TFunction<UObject*(const FString& FilePath, const FString& DestFolder, const FString& AssetName, TArray<FString>& OutSiblings, FString& OutError, FUnrealCanvasPendingImport& OutPending)> Import;
 	/** Optional: transient preview import for HASH-LESS files (pre-run
 	 *  uploads) — returns a transient-package asset a viewer can apply
@@ -247,6 +251,8 @@ private:
 		 *  by the cross-editor claim to poll for another editor's in-flight
 		 *  import of the same key instead of racing it. 0 = runnable now. */
 		double NotBefore = 0.0;
+		/** The converter could not convert it: the editor imports it itself. */
+		bool bInEditor = false;
 	};
 
 	/** A job whose import is still running: it keeps its entry-folder claim
@@ -261,10 +267,14 @@ private:
 		FUnrealCanvasPendingImport Import;
 		/** When the import started (FPlatformTime::Seconds()). */
 		double StartedAt = 0.0;
+		/** Set when the converter runs the import, and the editor only loads its result. */
+		TSharedPtr<FUnrealCanvasConverterJob> ConverterJob;
 	};
 
 	bool TickPump(float DeltaSeconds);
 	void RunJob(const FJob& Job);
+	/** Hands Job to the converter process, starting it when needed. Null when it should import in the editor. */
+	TSharedPtr<FUnrealCanvasConverterJob> SubmitToConverter(const FJob& Job, const FString& Folder, const FString& AssetName);
 	/** Records the import's result: the entry on success, else releases the
 	 *  claim. Broadcasts OnEntryReady either way. True on success. */
 	bool FinishJob(const FJob& Job, const FString& EntryDiskDir, UObject* Primary, TArray<FString> Siblings, FString Error);
@@ -315,6 +325,10 @@ private:
 	TSet<FString> QueuedOrInFlight;
 	/** Seconds per MB this session's imports of each kind took, a running average (RecordImportTime). */
 	TMap<FString, double> SecondsPerMBByKind;
+	/** Started on the first conversion handed to it, and stopped with the cache. */
+	TSharedPtr<FUnrealCanvasConverterProcess> Converter;
+	/** Artifacts the converter ended while converting this session: never imported again, here or in the editor. */
+	TSet<FString> KeysTheConverterEndedOn;
 	FTSTicker::FDelegateHandle PumpHandle;
 	/** Keeps every package under the mount out of the editor's dirty set, for the whole session. */
 	FDelegateHandle DirtyGuardHandle;

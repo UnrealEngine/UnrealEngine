@@ -2,10 +2,12 @@
 
 #include "Cache/UnrealCanvasAssetConversionCache.h"
 
+#include "Algo/Count.h"
 #include "AssetImportTask.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
+#include "Cache/UnrealCanvasConverterProcess.h"
 #include "Editor.h"
 #include "EditorReimportHandler.h"
 #include "EditorValidatorSubsystem.h"
@@ -45,6 +47,7 @@
 #include "UObject/Package.h"
 #include "UObject/PackageFileSummary.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 
 // No Allow/HideMicrosoftPlatformTypes around it: sha.h needs no Windows types,
@@ -70,6 +73,11 @@ static TAutoConsoleVariable<int32> CVarUnrealCanvasCacheImportGapMs(
 	TEXT("UnrealCanvas.Cache.ImportGapMs"),
 	500,
 	TEXT("Minimum gap (ms) between background cache imports."));
+
+static TAutoConsoleVariable<bool> CVarUnrealCanvasCacheConvertInSeparateProcess(
+	TEXT("UnrealCanvas.Cache.ConvertInSeparateProcess"),
+	true,
+	TEXT("Run the cache's imports in a separate converter process, so a conversion never holds the editor's game thread. Off = import in the editor."));
 
 const TCHAR* UUnrealCanvasAssetConversionCache::MountRoot = UE::UnrealCanvas::ExternalNames::ConversionCacheMountRoot;
 
@@ -108,6 +116,123 @@ static int32 ClearDirtyFlagsUnderMount(TFunctionRef<bool(const FString&)> IsExem
 /** A claimed entry folder without entry.json whose timestamp is younger than
  *  this is a live import in another editor; older, it is abandoned. */
 static constexpr double ClaimFreshSeconds = 600.0;
+
+/** The import the converter process runs, as the cache's pump sees it: done once the converter has answered and the
+ *  editor has loaded what it converted. LoadPackageAsync keeps the load off the game thread too: a converted 3M-splat
+ *  package took 0.9 s to load synchronously. */
+static FUnrealCanvasPendingImport MakeConverterImport(const TSharedRef<FUnrealCanvasConverterJob>& Job, const TWeakPtr<FUnrealCanvasConverterProcess>& WeakConverter)
+{
+	FUnrealCanvasPendingImport Import;
+	Import.IsDone = [Job, WeakConverter]()
+	{
+		if (!Job->IsSettled())
+		{
+			const TSharedPtr<FUnrealCanvasConverterProcess> Converter = WeakConverter.Pin();
+			if (!Converter)
+			{
+				Job->bConvertInEditor = true;
+			}
+			else if (!Converter->Poll(*Job))
+			{
+				return false;
+			}
+		}
+		if (!Job->bConverted)
+		{
+			return true;
+		}
+		if (Job->LoadsPending == INDEX_NONE)
+		{
+			TSet<FString> PackageNames;
+			PackageNames.Add(FSoftObjectPath(Job->Result.Primary).GetLongPackageName());
+			for (const FString& Sibling : Job->Result.Siblings)
+			{
+				PackageNames.Add(FSoftObjectPath(Sibling).GetLongPackageName());
+			}
+			// Counted before the first request: a package already loaded may complete inside LoadPackageAsync.
+			Job->LoadsPending = PackageNames.Num();
+			for (const FString& PackageName : PackageNames)
+			{
+				LoadPackageAsync(PackageName, FLoadPackageAsyncDelegate::CreateLambda(
+					[Job](const FName& /*PackageName*/, UPackage* Package, EAsyncLoadingResult::Type Result)
+					{
+						if (!Package || Result != EAsyncLoadingResult::Succeeded)
+						{
+							Job->bLoadFailed = true;
+						}
+						else
+						{
+							ForEachObjectWithPackage(Package, [&Job](UObject* Object)
+							{
+								if (Object->IsAsset())
+								{
+									Job->Loaded.Emplace(Object);
+								}
+								return true;
+							}, EGetObjectsFlags::None);
+						}
+						--Job->LoadsPending;
+					}));
+			}
+		}
+		return Job->LoadsPending <= 0;
+	};
+	Import.Finish = [Job](TArray<FString>& OutSiblings, FString& OutError) -> UObject*
+	{
+		if (Job->bFailed)
+		{
+			OutError = Job->Result.Error;
+			return nullptr;
+		}
+		if (Job->bLoadFailed)
+		{
+			// An entry missing one of its assets would draw incomplete for every editor sharing it.
+			Job->Loaded.Empty();
+			OutError = TEXT("a package the converter wrote did not load in the editor");
+			return nullptr;
+		}
+		// Resident since its async load; a load that did not finish is tried once more here.
+		UObject* Primary = FSoftObjectPath(Job->Result.Primary).TryLoad();
+		Job->Loaded.Empty();
+		if (!Primary)
+		{
+			OutError = FString::Printf(TEXT("the converter's %s did not load in the editor"), *Job->Result.Primary);
+			return nullptr;
+		}
+		OutSiblings = Job->Result.Siblings;
+		return Primary;
+	};
+	return Import;
+}
+
+/** Resets the loaders of the resident packages of an entry's assets and renames them out of the way, so their files can
+ *  be deleted and fresh packages saved at their names. A failed load leaves partially-loaded packages resident, which
+ *  block both. Only packages under the cache mount: whatever an entry names. */
+static void PurgeResidentCachePackages(const FString& Primary, TConstArrayView<FString> Siblings)
+{
+	TArray<FString> PackageNames;
+	PackageNames.Add(FSoftObjectPath(Primary).GetLongPackageName());
+	for (const FString& Sibling : Siblings)
+	{
+		PackageNames.AddUnique(FSoftObjectPath(Sibling).GetLongPackageName());
+	}
+	for (const FString& PackageName : PackageNames)
+	{
+		if (!PackageName.StartsWith(UUnrealCanvasAssetConversionCache::MountRoot))
+		{
+			UE_LOGF(LogUnrealCanvasAssetCache, Warning, "Refusing to purge non-cache package %ls named by a cache entry.", *PackageName);
+			continue;
+		}
+		if (UPackage* Resident = FindPackage(nullptr, *PackageName))
+		{
+			ResetLoaders(Resident);
+			const FName TrashName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), TEXT("/Temp/UnrealCanvasCacheTrash"));
+			Resident->Rename(*TrashName.ToString(), nullptr,
+				REN_DontCreateRedirectors | REN_DoNotDirty | REN_NonTransactional);
+			Resident->SetFlags(RF_Transient);
+		}
+	}
+}
 
 /** Deletes a claimed entry folder that never got its entry.json. */
 static void ReleaseClaim(const FString& EntryDiskDir)
@@ -246,8 +371,8 @@ static const TCHAR* const ImportCopyFolderPrefix = TEXT("UnrealCanvasCacheImport
 
 /** Deletes the temporary import folders an earlier session left in Saved, when it shut down while an
  *  import was still reading its copy. A folder whose process still runs is another editor of the
- *  project, importing from it now. */
-static void DeleteLeftoverImportCopies()
+ *  project (or another editor's converter), importing from it now. */
+void UE::UnrealCanvas::Converter::DeleteLeftoverImportCopies()
 {
 	const FString SavedDir = FPaths::ProjectSavedDir();
 	TArray<FString> Folders;
@@ -511,6 +636,12 @@ FString UUnrealCanvasAssetConversionCache::EntryAssetName(const FString& Hash)
 void UUnrealCanvasAssetConversionCache::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	if (UE::UnrealCanvas::Converter::IsConverterProcess())
+	{
+		// The converter only runs importers on the jobs it is given: no viewer asks it for anything, and the editor
+		// that started it owns the mount, the entries and their dirty flags.
+		return;
+	}
 
 	// Eager remount from the last session's storage root (when it still
 	// exists): mounting long before the first load sidesteps the fresh-mount
@@ -525,7 +656,7 @@ void UUnrealCanvasAssetConversionCache::Initialize(FSubsystemCollectionBase& Col
 	}
 	PumpHandle = FTSTicker::GetCoreTicker().AddTicker(
 		FTickerDelegate::CreateUObject(this, &UUnrealCanvasAssetConversionCache::TickPump), 0.05f);
-	DeleteLeftoverImportCopies();
+	UE::UnrealCanvas::Converter::DeleteLeftoverImportCopies();
 
 	/**
 	 * Nothing under this mount is ever dirty, enforced for the whole session rather than at one moment.
@@ -562,6 +693,18 @@ void UUnrealCanvasAssetConversionCache::Initialize(FSubsystemCollectionBase& Col
 
 void UUnrealCanvasAssetConversionCache::Deinitialize()
 {
+	// Stopped first, so the jobs it held settle below as unconverted and release their claims. A converter that has not
+	// gone may still write into its jobs' folders: they keep their claims, which go stale and are reclaimed.
+	const bool bConverterStillRunning = Converter && !Converter->Shutdown();
+	Converter.Reset();
+	// A converted job's packages still loading would lose their files to the claim release below.
+	if (PendingImports.ContainsByPredicate([](const FPendingJob& Pending)
+		{
+			return Pending.ConverterJob && Pending.ConverterJob->bConverted && Pending.ConverterJob->LoadsPending > 0;
+		}))
+	{
+		FlushAsyncLoading();
+	}
 	if (PumpHandle.IsValid())
 	{
 		FTSTicker::GetCoreTicker().RemoveTicker(PumpHandle);
@@ -589,7 +732,10 @@ void UUnrealCanvasAssetConversionCache::Deinitialize()
 				Pending.Import.Abandon();
 			}
 		}
-		ReleaseClaim(Pending.EntryDiskDir);
+		if (!(Pending.ConverterJob && bConverterStillRunning))
+		{
+			ReleaseClaim(Pending.EntryDiskDir);
+		}
 	}
 	PendingImports.Empty();
 	if (bMounted && !bImportsStillRunning)
@@ -701,7 +847,7 @@ FString UUnrealCanvasAssetConversionCache::EnqueueConvert(
 	}
 	if (QueuedOrInFlight.Contains(Key))
 	{
-		// A punch miss may upgrade an already-queued background job.
+		// A punch miss may upgrade an already-queued background job, or one the converter has yet to take.
 		if (bUrgent)
 		{
 			for (int32 i = 0; i < Queue.Num(); ++i)
@@ -713,6 +859,14 @@ FString UUnrealCanvasAssetConversionCache::EnqueueConvert(
 					Queue.RemoveAt(i);
 					Queue.Insert(Job, 0);
 					break;
+				}
+			}
+			for (FPendingJob& Pending : PendingImports)
+			{
+				if (Pending.Job.Key == Key && Pending.ConverterJob && Converter)
+				{
+					Converter->Promote(*Pending.ConverterJob);
+					Pending.Job.bUrgent = true;
 				}
 			}
 		}
@@ -761,6 +915,28 @@ bool UUnrealCanvasAssetConversionCache::TickPump(float /*DeltaSeconds*/)
 	{
 		FPendingJob Done = MoveTemp(PendingImports[DoneIdx]);
 		PendingImports.RemoveAt(DoneIdx);
+		if (Done.ConverterJob && Done.ConverterJob->bConvertInEditor)
+		{
+			// What the converter could not convert, the editor imports itself, as it did before the converter. A fresh
+			// claim: whatever the converter left in the folder goes with this one.
+			UE_LOGF(LogUnrealCanvasAssetCache, Log, "The converter did not convert %ls; importing it in the editor.", *Done.Job.Key);
+			ReleaseClaim(Done.EntryDiskDir);
+			FJob Retry = Done.Job;
+			Retry.bInEditor = true;
+			if (Retry.bUrgent)
+			{
+				Queue.Insert(Retry, 0);
+			}
+			else
+			{
+				Queue.Add(Retry);
+			}
+			return true;
+		}
+		if (Done.ConverterJob && Done.ConverterJob->bEndedConverter)
+		{
+			KeysTheConverterEndedOn.Add(Done.Job.Key);
+		}
 		TArray<FString> Siblings;
 		FString Error;
 		UObject* Primary = nullptr;
@@ -768,9 +944,15 @@ bool UUnrealCanvasAssetConversionCache::TickPump(float /*DeltaSeconds*/)
 			TGuardValue<bool> ImportGuard(bImportInProgress, true);
 			Primary = Done.Import.Finish(Siblings, Error);
 		}
+		if (!Primary && Done.ConverterJob && Done.ConverterJob->bLoadFailed)
+		{
+			// What the failed load left resident would block deleting the folder below, and the next conversion's save.
+			PurgeResidentCachePackages(Done.ConverterJob->Result.Primary, Done.ConverterJob->Result.Siblings);
+		}
 		if (FinishJob(Done.Job, Done.EntryDiskDir, Primary, MoveTemp(Siblings), MoveTemp(Error)))
 		{
-			RecordImportTime(Done.Job, FPlatformTime::Seconds() - Done.StartedAt);
+			// The converter's own import time: the wait for it to start, or for jobs ahead, says nothing about imports.
+			RecordImportTime(Done.Job, Done.ConverterJob ? Done.ConverterJob->Result.Seconds : FPlatformTime::Seconds() - Done.StartedAt);
 		}
 		QueuedOrInFlight.Remove(Done.Job.Key);
 		LastImportEndTime = FPlatformTime::Seconds();
@@ -956,11 +1138,33 @@ void UUnrealCanvasAssetConversionCache::RunJob(const FJob& Job)
 		}
 	}
 
+	if (KeysTheConverterEndedOn.Contains(Job.Key))
+	{
+		// Checked once the claim is held, after adopting what another editor converted. The file may be what ended the
+		// converter: importing it again, in the editor above all, could end the editor.
+		UE_LOGF(LogUnrealCanvasAssetCache, Warning, "Not converting %ls: the converter ended while converting it earlier in this session.", *Job.Key);
+		ReleaseClaim(EntryDiskDir);
+		OnEntryReady.Broadcast(Job.Key, false, FSoftObjectPath());
+		return;
+	}
+
+	const double StartedAt = FPlatformTime::Seconds();
+	if (KindDesc && KindDesc->Import && !Job.bInEditor)
+	{
+		if (const TSharedPtr<FUnrealCanvasConverterJob> Converting = SubmitToConverter(Job, Folder, AssetName))
+		{
+			// Keep the claim and the dedup marker, as for an import still running in the editor.
+			UE_LOGF(LogUnrealCanvasAssetCache, Verbose, "Converting %ls in the converter process.", *Job.Key);
+			PendingImports.Add({ Job, EntryDiskDir, StartedAt, MakeConverterImport(Converting.ToSharedRef(), Converter), StartedAt, Converting });
+			bDeferred = true;
+			return;
+		}
+	}
+
 	FString Error;
 	UObject* Primary = nullptr;
 	TArray<FString> Siblings;
 	FUnrealCanvasPendingImport Pending;
-	const double StartedAt = FPlatformTime::Seconds();
 	if (KindDesc && KindDesc->Import)
 	{
 		TGuardValue<bool> ImportGuard(bImportInProgress, true);
@@ -984,6 +1188,29 @@ void UUnrealCanvasAssetConversionCache::RunJob(const FJob& Job)
 	{
 		RecordImportTime(Job, FPlatformTime::Seconds() - StartedAt);
 	}
+}
+
+TSharedPtr<FUnrealCanvasConverterJob> UUnrealCanvasAssetConversionCache::SubmitToConverter(const FJob& Job, const FString& Folder, const FString& AssetName)
+{
+	// A commandlet (the converter among them) holds no editor frames to keep.
+	if (!CVarUnrealCanvasCacheConvertInSeparateProcess.GetValueOnGameThread() || IsRunningCommandlet())
+	{
+		return nullptr;
+	}
+	if (!Converter)
+	{
+		Converter = MakeShared<FUnrealCanvasConverterProcess>();
+	}
+	UE::UnrealCanvas::Converter::FJobSpec Spec;
+	Spec.Kind = Job.Kind;
+	Spec.FilePath = Job.FilePath;
+	Spec.Hash = Job.Hash;
+	Spec.Folder = Folder;
+	Spec.AssetName = AssetName;
+	Spec.DiskRoot = CurrentDiskRoot;
+	// Far beyond any import the estimate expects: past it the converter is stuck, and the editor stops it.
+	const double MaxSeconds = FMath::Max(600.0, 20.0 * EstimateImportSeconds(Job.Kind, Job.SourceBytes));
+	return Converter->Submit(Spec, Job.Key, Job.bUrgent, MaxSeconds);
 }
 
 bool UUnrealCanvasAssetConversionCache::FinishJob(const FJob& Job, const FString& EntryDiskDir, UObject* Primary, TArray<FString> Siblings, FString Error)
@@ -1095,13 +1322,25 @@ FUnrealCanvasConversionProgress UUnrealCanvasAssetConversionCache::GetConversion
 	}
 	for (const FPendingJob& Pending : PendingImports)
 	{
-		if (Pending.Job.Key == Key)
+		if (Pending.Job.Key != Key)
 		{
-			Progress.Stage = FUnrealCanvasConversionProgress::EStage::Importing;
-			Progress.ElapsedSeconds = FPlatformTime::Seconds() - Pending.StartedAt;
-			Progress.EstimatedSeconds = EstimateImportSeconds(Kind, Pending.Job.SourceBytes);
+			continue;
+		}
+		Progress.EstimatedSeconds = EstimateImportSeconds(Kind, Pending.Job.SourceBytes);
+		const FUnrealCanvasConverterJob* Converting = Pending.ConverterJob.Get();
+		if (Converting && !Converting->IsSettled() && Converting->TakenAt == 0.0)
+		{
+			// Handed to the converter, which is starting or converting the jobs sent before it.
+			Progress.Stage = FUnrealCanvasConversionProgress::EStage::Queued;
+			Progress.Ahead = Algo::CountIf(PendingImports, [Converting](const FPendingJob& Other)
+			{
+				return Other.ConverterJob && !Other.ConverterJob->IsSettled() && Other.ConverterJob->Name < Converting->Name;
+			});
 			return Progress;
 		}
+		Progress.Stage = FUnrealCanvasConversionProgress::EStage::Importing;
+		Progress.ElapsedSeconds = FPlatformTime::Seconds() - (Converting ? Converting->TakenAt : Pending.StartedAt);
+		return Progress;
 	}
 	for (int32 Index = 0; Index < Queue.Num(); ++Index)
 	{
@@ -1331,8 +1570,9 @@ static UObject* UnrealCanvasCacheImportMesh(
 	Task->bReplaceExisting = true;
 	Task->bSave = false; // SaveCachePackages below
 	// A sync Interchange import waits on the game thread; the editor would stop
-	// ticking for the whole import.
-	Task->bAsync = true;
+	// ticking for the whole import. The converter (a commandlet) has nothing
+	// else to run, and a sync import needs nothing ticked to finish.
+	Task->bAsync = !IsRunningCommandlet();
 
 	TArray<UAssetImportTask*> Tasks;
 	Tasks.Add(Task.Get());
@@ -2035,31 +2275,7 @@ bool UUnrealCanvasAssetConversionCache::DeleteEntryFiles(const FUnrealCanvasCach
 	// rename them out of the way; the re-import then creates fresh packages
 	// at the clean names. (LRU eviction never reaches this with loaded
 	// entries — its victim filter skips them — so the purge is a no-op there.)
-	TArray<FString> PackageNames;
-	PackageNames.Add(FSoftObjectPath(Entry.Primary).GetLongPackageName());
-	for (const FString& Sibling : Entry.Siblings)
-	{
-		PackageNames.AddUnique(FSoftObjectPath(Sibling).GetLongPackageName());
-	}
-	for (const FString& PackageName : PackageNames)
-	{
-		// Defense in depth: whatever an entry claims, this function only ever
-		// purges packages under the cache mount. (ScanEntries validates too,
-		// but entries can also arrive via RunJob-populated state.)
-		if (!PackageName.StartsWith(MountRoot))
-		{
-			UE_LOGF(LogUnrealCanvasAssetCache, Warning, "Refusing to purge non-cache package %ls named by a cache entry.", *PackageName);
-			continue;
-		}
-		if (UPackage* Resident = FindPackage(nullptr, *PackageName))
-		{
-			ResetLoaders(Resident);
-			const FName TrashName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), TEXT("/Temp/UnrealCanvasCacheTrash"));
-			Resident->Rename(*TrashName.ToString(), nullptr,
-				REN_DontCreateRedirectors | REN_DoNotDirty | REN_NonTransactional);
-			Resident->SetFlags(RF_Transient);
-		}
-	}
+	PurgeResidentCachePackages(Entry.Primary, Entry.Siblings);
 
 	// The KEYED entry folder, not the primary's package path — Interchange
 	// nests subfolders, so the primary may sit a level below the entry root
