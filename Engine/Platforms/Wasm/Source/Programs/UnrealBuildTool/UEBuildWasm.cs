@@ -74,6 +74,38 @@ namespace UnrealBuildTool
 			Target.bCompileChaosVisualDebuggerSupport = false;  // WITH_CHAOS_VISUAL_DEBUGGER=0 below; this keeps UBT's view the same
 			Target.bCompileAsioSSLSupport = false;              // no raw sockets for Asio in the browser
 			ValidateTarget(Target);
+			// After the command line is applied and before the target's constructor, so these values are the command line's
+			WarnAboutPartiallyAppliedCompileOptions(Target);
+		}
+
+		/// <summary>
+		/// Warns when a project built with an installed engine passes a UBT option that the engine's precompiled modules were built without.
+		/// </summary>
+		/// <param name="target">Rules of the target being created</param>
+		static void WarnAboutPartiallyAppliedCompileOptions(TargetRules target)
+		{
+			if (!target.bIsEngineInstalled || target.ProjectFile == null)
+			{
+				return;
+			}
+			WasmTargetRules defaults = new();
+			WasmTargetRules settings = target.WasmPlatform;
+			if (settings.bHonorSizeOptimization != defaults.bHonorSizeOptimization)
+			{
+				target.Logger.LogWarning(KnownLogEvents.Validation, "-WasmSizeOpt applies only to {Target}'s own code: an installed engine links engine modules that were precompiled without it. Build the engine from source to apply it to the whole game.", target.Name);
+			}
+			if (!String.Equals(settings.LTO, defaults.LTO, StringComparison.Ordinal))
+			{
+				target.Logger.LogWarning(KnownLogEvents.Validation, "-WASMLTO={LtoMode} applies only to {Target}'s own code: an installed engine links engine modules that were precompiled without link-time optimization. Build the engine from source to apply it to the whole game.", settings.LTO, target.Name);
+			}
+			if (String.Equals(settings.Malloc, "mimalloc", StringComparison.Ordinal))
+			{
+				target.Logger.LogWarning(KnownLogEvents.Validation, "-WasmMalloc=mimalloc with an installed engine: {Target} links a Core module compiled for {DefaultAllocator}, so the engine's memory statistics and log describe the allocator mimalloc runs on, not mimalloc. Build the engine from source to change the allocator.", target.Name, defaults.Malloc);
+			}
+			else if (!settings.Malloc.StartsWith(defaults.Malloc, StringComparison.Ordinal))
+			{
+				target.Logger.LogWarning(KnownLogEvents.Validation, "-WasmMalloc={Allocator} with an installed engine: {Target} links a Core module compiled for {DefaultAllocator}, which calls that allocator's statistics functions, so the link fails. Remove the option, or build the engine from source to use another allocator.", settings.Malloc, target.Name, defaults.Malloc);
+			}
 		}
 
 		public override void ValidateTarget(TargetRules Target)
