@@ -269,7 +269,12 @@ namespace verse {
 				// Update cached bounds
 				if (Impl->IsAddedToWorld())
 				{
-					CachedLocalBounds.Init(FBoundedBox::FromFBox(Impl->GetLocalBounds().GetBox()), this);
+					// Only write when changed (with tolerance: recomputed bounds differ from saved ones in the last bits); each write sends override events
+					const FBox LocalBox = Impl->GetLocalBounds().GetBox();
+					if (!FBoundedBox::ToFBox(CachedLocalBounds.Get()).Equals(LocalBox))
+					{
+						CachedLocalBounds.Init(FBoundedBox::FromFBox(LocalBox), this);
+					}
 				}
 			}
 		}
