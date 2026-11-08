@@ -977,14 +977,6 @@ static FLoreSourceControlState ToIgnoredState(const FString& InAbsolutePath, con
 	return State;
 }
 
-static FLoreSourceControlState ToAddedState(const FString& InAbsolutePath, const FDateTime& InDateTime)
-{
-	FLoreSourceControlState State = ToUnknownState(InAbsolutePath, InDateTime);
-	State.State = ELoreState::Added;
-
-	return State;
-}
-
 static FLoreSourceControlAssetRef ToAsset(FLoreRevisionInfoDeltaEventDataView InEventData)
 {
 	FLoreSourceControlAssetRef Asset = MakeShared<FLoreSourceControlAsset>();
@@ -6245,12 +6237,11 @@ bool RunRepositoryStatus(
 	TSet<FString> Unstaged;
 	TSet<FString> Files;
 	TSet<FString> Directories;
-	TSet<FString> AddedDirectories;
 
 	{
 		FScopedCall Call(ANSI_TO_TCHAR(__FUNCTION__), InFiles.Num());
 
-		const auto HandlerRepositoryStatusFile = [&InRepositoryRoot, &DateTimeNow, &States, &Unstaged, &Files, &Directories, &AddedDirectories](FLoreRepositoryStatusFileEventDataView Event)
+		const auto HandlerRepositoryStatusFile = [&InRepositoryRoot, &DateTimeNow, &States, &Unstaged, &Files, &Directories](FLoreRepositoryStatusFileEventDataView Event)
 		{
 			const FString AbsolutePath = ToPath(InRepositoryRoot, Event.GetPath());
 
@@ -6292,12 +6283,6 @@ bool RunRepositoryStatus(
 			{
 				Directories.Emplace(AbsolutePath);
 			}
-
-			const bool bIsAdded = (Event.GetAction() == LORE_FILE_ACTION_ADD);
-			if (bIsDirectory && bIsAdded)
-			{
-				AddedDirectories.Emplace(AbsolutePath);
-			}
 		};
 
 		const auto HandlerFilterExclude = [&InRepositoryRoot, &DateTimeNow, &States](FLoreFilterExcludeEventDataView Event)
@@ -6313,28 +6298,9 @@ bool RunRepositoryStatus(
 			}
 		};
 
-		const auto HandlerComplete = [&AddedDirectories, &Unstaged, &DateTimeNow, &Files, &States](FLoreCompleteEventDataView Event)
-		{
-			for (const FString& Directory : AddedDirectories)
-			{
-				TArray<FString> AddedFiles;
-				IFileManager::Get().FindFilesRecursive(AddedFiles, *Directory, TEXT("*"), /*bFiles=*/ true, /*bDirectories=*/ false, /*bClearInputFiles=*/ false);
-
-				for (const FString& File : AddedFiles)
-				{
-					if (!States.Contains(File))
-					{
-						Unstaged.Emplace(File);
-						States.Emplace(File, ToAddedState(File, DateTimeNow));
-						Files.Emplace(File);
-					}
-				}
-			}
-		};
-
 		FRepositoryStatusRevisionCache RevisionCache;
 
-		const auto Handler = [&HandlerRepositoryStatusFile, &HandlerFilterExclude, &HandlerComplete, &RevisionCache](FLoreEventView Event, uint64 UserContext)
+		const auto Handler = [&HandlerRepositoryStatusFile, &HandlerFilterExclude, &RevisionCache](FLoreEventView Event, uint64 UserContext)
 		{
 			if (FLoreRepositoryStatusFileEventDataView RepositoryEvent = Event.AsRepositoryStatusFile())
 			{
@@ -6343,10 +6309,6 @@ bool RunRepositoryStatus(
 			else if (FLoreFilterExcludeEventDataView FilterEvent = Event.AsFilterExclude())
 			{
 				HandlerFilterExclude(FilterEvent);
-			}
-			else if (FLoreCompleteEventDataView CompleteEvent = Event.AsComplete())
-			{
-				HandlerComplete(CompleteEvent);
 			}
 			else if (FLoreRepositoryStatusRevisionEventDataView RevisionEvent = Event.AsRepositoryStatusRevision())
 			{
@@ -6599,15 +6561,6 @@ bool RunRepositoryStatusLite(
 				if (bIsDirectory)
 				{
 					OutDirectories.Emplace(AbsolutePath);
-
-					const bool bIsAdded = (RepositoryEvent.GetAction() == LORE_FILE_ACTION_ADD);
-					if (bIsAdded)
-					{
-						TArray<FString> AddedFiles;
-						IFileManager::Get().FindFilesRecursive(AddedFiles, *AbsolutePath, TEXT("*"), /*bFiles=*/ true, /*bDirectories=*/ false, /*bClearInputFiles=*/ false);
-
-						OutFiles.Append(AddedFiles);
-					}
 				}
 			}
 		};
@@ -6784,15 +6737,6 @@ bool RunRepositoryStatusStaged(
 					if (bIsDirectory)
 					{
 						OutDirectories.Emplace(AbsolutePath);
-					}
-
-					const bool bIsAdded = (RepositoryEvent.GetAction() == LORE_FILE_ACTION_ADD);
-					if (bIsDirectory && bIsAdded)
-					{
-						TArray<FString> AddedFiles;
-						IFileManager::Get().FindFilesRecursive(AddedFiles, *AbsolutePath, TEXT("*"), /*bFiles=*/ true, /*bDirectories=*/ false, /*bClearInputFiles=*/ false);
-
-						OutFiles.Append(AddedFiles);
 					}
 				}
 			}
