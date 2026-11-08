@@ -5396,7 +5396,6 @@ void FEditorFileUtils::FindAllPackageFiles(TArray<FString>& OutPackages)
 void FEditorFileUtils::FindAllSubmittablePackageFiles(TMap<FString, FSourceControlStatePtr>& OutPackages, const bool bIncludeMaps)
 {
 	ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
-	const bool bCustomProjects = !ISourceControlModule::Get().GetCustomProjects().IsEmpty();
 
 	TArray<FString> Packages;
 	FEditorFileUtils::FindAllPackageFiles(Packages);
@@ -5419,23 +5418,11 @@ void FEditorFileUtils::FindAllSubmittablePackageFiles(TMap<FString, FSourceContr
 		FSourceControlStatePtr SourceControlState = SourceControlProvider.GetState(FPaths::ConvertRelativePathToFull(Filename), EStateCacheUsage::Use);
 
 		// Only include non-map packages that are currently checked out or packages not under source control
-		if (bCustomProjects)
+		if (SourceControlState.IsValid() &&
+			(SourceControlState->CanCheckIn() || (!SourceControlState->IsSourceControlled() && SourceControlState->CanAdd() && SourceControlState->IsCurrent())) &&
+			(bIncludeMaps || !IsMapPackageAsset(*Filename)))
 		{
-			if (SourceControlState.IsValid() &&
-				(SourceControlState->CanCheckIn() || (!SourceControlState->IsSourceControlled() && SourceControlState->CanAdd())) &&
-				(bIncludeMaps || !IsMapPackageAsset(*Filename)))
-			{
-				OutPackages.Add(MoveTemp(PackageName), MoveTemp(SourceControlState));
-			}
-		}
-		else
-		{
-			if (SourceControlState.IsValid() && SourceControlState->IsCurrent() &&
-				(SourceControlState->CanCheckIn() || (!SourceControlState->IsSourceControlled() && SourceControlState->CanAdd())) &&
-				(bIncludeMaps || !IsMapPackageAsset(*Filename)))
-			{
-				OutPackages.Add(MoveTemp(PackageName), MoveTemp(SourceControlState));
-			}
+			OutPackages.Add(MoveTemp(PackageName), MoveTemp(SourceControlState));
 		}
 
 		
@@ -5452,8 +5439,8 @@ void FEditorFileUtils::FindAllSubmittableProjectFiles(TMap<FString, FSourceContr
 		// Handle just the project file
 		FSourceControlStatePtr SourceControlState = SourceControlProvider.GetState(FPaths::ConvertRelativePathToFull(FPaths::GetProjectFilePath()), EStateCacheUsage::Use);
 
-		if (SourceControlState.IsValid() && SourceControlState->IsCurrent() &&
-			(SourceControlState->CanCheckIn() || (!SourceControlState->IsSourceControlled() && SourceControlState->CanAdd())))
+		if (SourceControlState.IsValid() &&
+			(SourceControlState->CanCheckIn() || (!SourceControlState->IsSourceControlled() && SourceControlState->CanAdd() && SourceControlState->IsCurrent())))
 		{
 			OutProjectFiles.Add(FPaths::GetProjectFilePath(), MoveTemp(SourceControlState));
 		}
@@ -5525,8 +5512,8 @@ void FEditorFileUtils::FindAllSubmittableConfigFiles(TMap<FString, TSharedPtr<cl
 			FSourceControlStatePtr SourceControlState = SourceControlProvider.GetState(ConfigFilename, EStateCacheUsage::Use);
 
 			// Only include config files that are currently checked out or packages not under source control
-			if (SourceControlState.IsValid() && SourceControlState->IsCurrent() &&
-				(SourceControlState->CanCheckIn() || (!SourceControlState->IsSourceControlled() && SourceControlState->CanAdd())))
+			if (SourceControlState.IsValid() &&
+				(SourceControlState->CanCheckIn() || (!SourceControlState->IsSourceControlled() && SourceControlState->CanAdd() && SourceControlState->IsCurrent())))
 			{
 				OutConfigFiles.Add(ConfigFilename, SourceControlState);
 			}
