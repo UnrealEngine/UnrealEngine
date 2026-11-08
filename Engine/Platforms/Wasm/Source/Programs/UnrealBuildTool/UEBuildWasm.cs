@@ -7,6 +7,7 @@
 using System;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
+using UnrealBuildBase;
 
 namespace UnrealBuildTool
 {
@@ -74,37 +75,131 @@ namespace UnrealBuildTool
 			Target.bCompileChaosVisualDebuggerSupport = false;  // WITH_CHAOS_VISUAL_DEBUGGER=0 below; this keeps UBT's view the same
 			Target.bCompileAsioSSLSupport = false;              // no raw sockets for Asio in the browser
 			ValidateTarget(Target);
-			// After the command line is applied and before the target's constructor, so these values are the command line's
-			WarnAboutPartiallyAppliedCompileOptions(Target);
 		}
 
 		/// <summary>
-		/// Warns when a project built with an installed engine passes a UBT option that the engine's precompiled modules were built without.
+		/// How an allocator (WasmTargetRules.Malloc) links with a Core module precompiled for emmalloc, the default allocator, whose memory
+		/// statistics call emmalloc's functions (WasmPlatformMemory.cpp)
 		/// </summary>
-		/// <param name="target">Rules of the target being created</param>
-		static void WarnAboutPartiallyAppliedCompileOptions(TargetRules target)
+		enum AllocatorWithPrecompiledCore
 		{
-			if (!target.bIsEngineInstalled || target.ProjectFile == null)
+			/// <summary>emmalloc or one of its -debug, -memvalidate and -verbose variants, which define those functions</summary>
+			Links,
+			/// <summary>mimalloc, which runs on emmalloc: it links, but the engine's memory statistics then describe emmalloc</summary>
+			LinksOnEmmalloc,
+			/// <summary>dlmalloc, which lacks those functions</summary>
+			LacksStatistics,
+			/// <summary>none, which links no allocator at all</summary>
+			NoAllocator,
+			/// <summary>A name Emscripten has no allocator for</summary>
+			Unknown,
+		}
+
+		/// <summary>
+		/// Classifies an allocator name as Emscripten's -sMALLOC= reads it: exact and case-sensitive
+		/// </summary>
+		/// <param name="allocator">The allocator name, such as "dlmalloc"</param>
+		/// <returns>How it links with a Core module precompiled for emmalloc</returns>
+		static AllocatorWithPrecompiledCore ClassifyAllocator(string allocator) => allocator switch
+		{
+			"emmalloc" or "emmalloc-debug" or "emmalloc-memvalidate" or "emmalloc-verbose" or "emmalloc-memvalidate-verbose" => AllocatorWithPrecompiledCore.Links,
+			"mimalloc" => AllocatorWithPrecompiledCore.LinksOnEmmalloc,
+			"dlmalloc" => AllocatorWithPrecompiledCore.LacksStatistics,
+			"none" => AllocatorWithPrecompiledCore.NoAllocator,
+			_ => AllocatorWithPrecompiledCore.Unknown,
+		};
+
+		/// <summary>
+		/// Whether a Core module precompiled with the default allocator calls emmalloc's memory statistics functions: only when the default
+		/// is exactly emmalloc (WasmPlatformMemory.cpp compares the name)
+		/// </summary>
+		/// <returns>True while emmalloc is the default</returns>
+		static bool PrecompiledCoreCallsEmmalloc() => String.Equals(new WasmTargetRules().Malloc, "emmalloc", StringComparison.Ordinal);
+
+		/// <summary>
+		/// Whether the module is Core and this build links the engine's own precompiled Core objects (UnrealGame's, UnrealClient's or
+		/// UnrealServer's), which the checks below take to be compiled with UBT's defaults, as an installed engine's are: an installed
+		/// engine, or -UsePrecompiled in a shared build environment. Not checked: a target in a unique build environment and a program,
+		/// which link the engine objects of their own -precompile run (UBT records no settings with them, so a build whose settings differ
+		/// from that run's can still fail to link), and a build that does not link (-NoLink, -Preprocess, a foreign plugin's)
+		/// </summary>
+		/// <param name="moduleName">Name of the module being set up</param>
+		/// <param name="rules">Rules of that module</param>
+		/// <param name="target">Rules of the target being built</param>
+		/// <returns>True when this build links the engine's precompiled Core</returns>
+		static bool LinksPrecompiledEngineCore(string moduleName, ModuleRules rules, ReadOnlyTargetRules target) => String.Equals(moduleName, "Core", StringComparison.Ordinal) && rules.bUsePrecompiled && !target.bDisableLinking && target.BuildEnvironment == TargetBuildEnvironment.Shared && target.Type != TargetType.Program;
+
+		/// <summary>
+		/// Refuses, while UBT sets up a build that links the engine's precompiled Core, an allocator that cannot link with it. With
+		/// bOverrideBuildEnvironment, for an engine whose Core was compiled for another allocator, dlmalloc and none are let through
+		/// (WarnAboutSettingsForPrecompiledCore warns); a name Emscripten lacks never links
+		/// </summary>
+		/// <param name="moduleName">Name of the module being set up</param>
+		/// <param name="rules">Rules of that module</param>
+		/// <param name="target">Rules of the target being built</param>
+		internal static void ThrowIfPrecompiledCoreCannotLinkAllocator(string moduleName, ModuleRules rules, ReadOnlyTargetRules target)
+		{
+			if (!LinksPrecompiledEngineCore(moduleName, rules, target))
+			{
+				return;
+			}
+			string allocator = target.WasmPlatform.Malloc;
+			string defaultAllocator = new WasmTargetRules().Malloc;
+			switch (ClassifyAllocator(allocator))
+			{
+				case AllocatorWithPrecompiledCore.Unknown:
+					throw new BuildLogEventException(LogEvent.Create(LogLevel.Error, KnownLogEvents.Validation, "{Allocator} is not an allocator Emscripten has (-WasmMalloc= or WasmPlatform.Malloc), so {Target} cannot link with it. Use the default, {DefaultAllocator}, one of its -debug, -memvalidate and -verbose variants, or mimalloc.", allocator, target.Name, defaultAllocator));
+				case AllocatorWithPrecompiledCore.LacksStatistics when !target.bOverrideBuildEnvironment && PrecompiledCoreCallsEmmalloc():
+					throw new BuildLogEventException(LogEvent.Create(LogLevel.Error, KnownLogEvents.Validation, "The allocator dlmalloc cannot link with a precompiled engine (installed, or -UsePrecompiled): {Target} links its Core module, which calls the memory statistics functions of {DefaultAllocator}, the default allocator. Remove the -WasmMalloc= option or the WasmPlatform.Malloc setting to use the default; on the UBT command line, -WasmMalloc=mimalloc, which runs on it, also links. To use dlmalloc, build the engine from source without -UsePrecompiled, or, if this engine's Core module was compiled for an allocator other than the default, set bOverrideBuildEnvironment (-OverrideBuildEnvironment).", target.Name, defaultAllocator));
+				case AllocatorWithPrecompiledCore.NoAllocator when !target.bOverrideBuildEnvironment && PrecompiledCoreCallsEmmalloc():
+					throw new BuildLogEventException(LogEvent.Create(LogLevel.Error, KnownLogEvents.Validation, "The allocator none cannot link with a precompiled engine (installed, or -UsePrecompiled): {Target} links its Core module, which calls the memory statistics functions of {DefaultAllocator}, the default allocator, and none links no allocator at all, so the game would also have to provide malloc and free. Remove the -WasmMalloc= option or the WasmPlatform.Malloc setting to use the default. To use none, build the engine from source without -UsePrecompiled and provide malloc and free, or, if this engine's Core module was compiled for an allocator other than the default, set bOverrideBuildEnvironment (-OverrideBuildEnvironment).", target.Name, defaultAllocator));
+			}
+		}
+
+		/// <summary>
+		/// Warns, while UBT sets up a build that links the engine's precompiled Core, about -WasmSizeOpt, -WASMLTO= and -LTCG, which then
+		/// reach only the project's own modules, about mimalloc, and about an allocator that bOverrideBuildEnvironment lets through
+		/// </summary>
+		/// <param name="moduleName">Name of the module being set up</param>
+		/// <param name="rules">Rules of that module</param>
+		/// <param name="target">Rules of the target being built</param>
+		/// <param name="logger">Logger whose output UBT keeps with the makefile, so the warnings show on every build</param>
+		internal static void WarnAboutSettingsForPrecompiledCore(string moduleName, ModuleRules rules, ReadOnlyTargetRules target, ILogger logger)
+		{
+			if (!LinksPrecompiledEngineCore(moduleName, rules, target))
 			{
 				return;
 			}
 			WasmTargetRules defaults = new();
-			WasmTargetRules settings = target.WasmPlatform;
+			ReadOnlyWasmTargetRules settings = target.WasmPlatform;
 			if (settings.bHonorSizeOptimization != defaults.bHonorSizeOptimization)
 			{
-				target.Logger.LogWarning(KnownLogEvents.Validation, "-WasmSizeOpt applies only to {Target}'s own code: an installed engine links engine modules that were precompiled without it. Build the engine from source to apply it to the whole game.", target.Name);
+				logger.LogWarning(KnownLogEvents.Validation, "-WasmSizeOpt (WasmPlatform.bHonorSizeOptimization) applies only to {Target}'s own code: a precompiled engine (installed, or -UsePrecompiled) links engine modules that were compiled without it. Build the engine from source without -UsePrecompiled to apply it to the whole game.", target.Name);
 			}
 			if (!String.Equals(settings.LTO, defaults.LTO, StringComparison.Ordinal))
 			{
-				target.Logger.LogWarning(KnownLogEvents.Validation, "-WASMLTO={LtoMode} applies only to {Target}'s own code: an installed engine links engine modules that were precompiled without link-time optimization. Build the engine from source to apply it to the whole game.", settings.LTO, target.Name);
+				logger.LogWarning(KnownLogEvents.Validation, "-WASMLTO={LtoMode} (WasmPlatform.LTO) applies only to {Target}'s own code: a precompiled engine (installed, or -UsePrecompiled) links engine modules that were compiled without link-time optimization. Build the engine from source without -UsePrecompiled to apply it to the whole game.", settings.LTO, target.Name);
 			}
-			if (String.Equals(settings.Malloc, "mimalloc", StringComparison.Ordinal))
+			// UBT's -LTCG compiles every module for link-time optimization (ClangToolChain) and leaves the em++ link as it is
+			if (target.bAllowLTCG)
 			{
-				target.Logger.LogWarning(KnownLogEvents.Validation, "-WasmMalloc=mimalloc with an installed engine: {Target} links a Core module compiled for {DefaultAllocator}, so the engine's memory statistics and log describe the allocator mimalloc runs on, not mimalloc. Build the engine from source to change the allocator.", target.Name, defaults.Malloc);
+				logger.LogWarning(KnownLogEvents.Validation, "-LTCG (bAllowLTCG) applies only to {Target}'s own code: a precompiled engine (installed, or -UsePrecompiled) links engine modules that were compiled without link-time optimization. Build the engine from source without -UsePrecompiled to compile every module with it.", target.Name);
 			}
-			else if (!settings.Malloc.StartsWith(defaults.Malloc, StringComparison.Ordinal))
+			if (!PrecompiledCoreCallsEmmalloc())
 			{
-				target.Logger.LogWarning(KnownLogEvents.Validation, "-WasmMalloc={Allocator} with an installed engine: {Target} links a Core module compiled for {DefaultAllocator}, which calls that allocator's statistics functions, so the link fails. Remove the option, or build the engine from source to use another allocator.", settings.Malloc, target.Name, defaults.Malloc);
+				return;
+			}
+			switch (ClassifyAllocator(settings.Malloc))
+			{
+				case AllocatorWithPrecompiledCore.LinksOnEmmalloc:
+					logger.LogWarning(KnownLogEvents.Validation, "The allocator mimalloc with a precompiled engine (installed, or -UsePrecompiled): {Target} links a Core module compiled for {DefaultAllocator}, so the engine's memory statistics and log describe the allocator mimalloc runs on, not mimalloc. Build the engine from source without -UsePrecompiled to change the allocator.", target.Name, defaults.Malloc);
+					break;
+				case AllocatorWithPrecompiledCore.LacksStatistics when target.bOverrideBuildEnvironment:
+					logger.LogWarning(KnownLogEvents.Validation, "bOverrideBuildEnvironment lets {Target} use the allocator dlmalloc with a precompiled engine (installed, or -UsePrecompiled): the link fails unless this engine's Core module was compiled for an allocator other than {DefaultAllocator}, whose memory statistics functions a default one calls.", target.Name, defaults.Malloc);
+					break;
+				case AllocatorWithPrecompiledCore.NoAllocator when target.bOverrideBuildEnvironment:
+					logger.LogWarning(KnownLogEvents.Validation, "bOverrideBuildEnvironment lets {Target} use the allocator none with a precompiled engine (installed, or -UsePrecompiled): the link fails unless this engine's Core module was compiled for an allocator other than {DefaultAllocator}, whose memory statistics functions a default one calls, and the game provides malloc and free.", target.Name, defaults.Malloc);
+					break;
 			}
 		}
 
@@ -254,6 +349,16 @@ namespace UnrealBuildTool
 			{
 				Rules.PrivateIncludePaths.Add(DirectoryReference.Combine(WasmPlatformSDK.GetEmscriptenDir(), "system", "lib").FullName);
 			}
+			// Here, while UBT sets up the modules of a build, and not in ValidateTarget, which also runs for targets UBT does not build
+			// (-TargetType=, -Clean). An exception from here reaches the user as it is, before UHT or any compile
+			ThrowIfPrecompiledCoreCannotLinkAllocator(ModuleName, Rules, Target);
+		}
+
+		/// <inheritdoc/>
+		public override void ValidateModule(UEBuildModule Module, ReadOnlyTargetRules Target, ILogger Logger)
+		{
+			base.ValidateModule(Module, Target, Logger);
+			WarnAboutSettingsForPrecompiledCore(Module.Name, Module.Rules, Target, Logger);
 		}
 
 		public override void SetUpEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment CompileEnvironment, LinkEnvironment LinkEnvironment)

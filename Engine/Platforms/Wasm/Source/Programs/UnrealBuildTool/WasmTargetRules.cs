@@ -68,7 +68,7 @@ namespace UnrealBuildTool
 
 		/// <summary>Emscripten's allocator (-sMALLOC=): mimalloc, or dlmalloc (mimalloc grew wasm memory from
 		/// 1.07 to 2.89 GB during the load and kept it, dlmalloc stayed at 1 GiB at equal speed; emmalloc by default
-		/// (a three-cycle soak peaked at 1.19 GB against mimalloc's 3.48 GB)). Read by the link and by Core's memory statistics (WASM_MALLOC_NAME), which an installed engine compiles for the default. Set from a target, or -WasmMalloc=dlmalloc on the UBT command line</summary>
+		/// (a three-cycle soak peaked at 1.19 GB against mimalloc's 3.48 GB)). Read by the link and by Core's memory statistics (WASM_MALLOC_NAME); the engine's precompiled Core (installed, or -UsePrecompiled in a shared build environment) is compiled for the default, so UBT refuses dlmalloc, none and names Emscripten lacks there (with bOverrideBuildEnvironment it only warns about dlmalloc and none), and with an installed engine a target may set only the default unless it sets bOverrideBuildEnvironment (Engine/Platforms/Wasm/Docs/README.md, section 2). Set from a target, or -WasmMalloc=dlmalloc on the UBT command line</summary>
 		[CommandLine("-WasmMalloc=")]
 		[RequiresUniqueBuildEnvironment]
 		public string Malloc = "emmalloc";
