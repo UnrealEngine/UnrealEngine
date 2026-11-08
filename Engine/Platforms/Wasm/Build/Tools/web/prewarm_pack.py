@@ -19,7 +19,8 @@ runs on), the capture's canvas format, the in-flight cap and the per-frame modul
                               [--max-pipelines N] [--work <dir>] [--args "<UE arguments, e.g. a map>"]
   python prewarm_pack.py selftest
 
-`install` puts packs into a staged build: the file in <Project>/Content/, its Brotli sibling and its wasm-cache.json entry.
+`install` puts packs into a staged build: the file in <Project>/Content/, its entries in the stage's file lists
+(wasm-cache.json and wasm-manifest.json) and its Brotli sibling as UAT packaged the stage.
 Tiers are the page's ids (wasm-compat.js): forward (mobile is its old name), deferred and desktop, one pack per shader format.
 `make` is the release step: on a machine with a GPU and Chrome it loads the staged build --loads times per tier (by default
 every tier the stage's wasm-tiers.json lists) with
@@ -29,12 +30,13 @@ cook that changes shaders or the game binary: the page ignores a pack whose stam
 
 Several captures of the same stage and tier merge by content (each object named by a hash of its kind and descriptor), so a
 pack can hold the union of several loads. Stage the result by copying it to <Project>/Build/Wasm/PipelinePrewarm/ (UAT stages it
-next to the pipeline lists, in the project's Content folder), or into a staged build's <Project>/Content/ and its wasm-cache.json.
+next to the pipeline lists, in the project's Content folder), or put it into a staged build with `install`.
 """
 import argparse
 import gzip
 import hashlib
 import json
+import os
 import re
 import sys
 import tempfile
@@ -374,33 +376,114 @@ def replace_file(path: Path, data: bytes):
     tmp.replace(path)
 
 
-def install(stage: Path, packs):
-    """Each pack into <Project>/Content/ of the staged build, with its Brotli sibling (when the brotli module is there) and
-    its wasm-cache.json entry, written in the file's own one-entry-per-line form."""
+PACK = re.compile(r"^[^/]+/Content/WebGPUPrewarm-SF_[A-Z0-9_]+\.json$")
+
+
+def read_stage(stage: Path):
+    """The stage's listing (with the game binaries' code hashes), its manifest (None without one) and whether UAT packaged it
+    with Brotli siblings (.br files beside the page and the game's files, other than a pack's own; -WasmNoBrotli leaves
+    none)"""
     entries = with_code(stage, read_listing(stage))
+    manifest_path = stage / "wasm-manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else None
+    if manifest is not None and not isinstance(manifest, list):
+        raise SystemExit(f"{manifest_path} is not a file list")
+    with_brotli = any(not PACK.match(p.relative_to(stage).as_posix()[:-3]) for p in stage.rglob("*.br"))
+    return entries, manifest, with_brotli
+
+
+def fresh_sibling(path: Path) -> bool:
+    """Whether path has a Brotli sibling not older than itself: the rule UAT, serve.py, deploy.py and check_stage.py share"""
+    sibling = path.with_name(path.name + ".br")
+    return sibling.exists() and sibling.stat().st_mtime >= path.stat().st_mtime
+
+
+def write_sibling(path: Path, data: bytes, with_brotli: bool, vouched: bool, missing: list) -> int:
+    """The Brotli sibling of a file whose bytes are now data, as the stage has them: in a stage packaged with Brotli one
+    written from data as UAT writes it (where Brotli takes the file below 90 %), or, without the brotli module, the one there
+    only where the caller vouches for it (else it goes and the file is named in missing); none in a stage without them. A
+    sibling of other bytes never stays, since some hosts serve a .br in place of its file whatever its age (the .htaccess
+    and nginx templates, the R2 worker). Returns the sibling's size, 0 for none."""
+    sibling = path.with_name(path.name + ".br")
+    compressed = brotli_bytes(data) if with_brotli else None
+    if compressed is not None and len(compressed) < len(data) * 0.9:
+        replace_file(sibling, compressed)
+        return len(compressed)
+    if with_brotli and compressed is None:
+        if vouched:
+            return sibling.stat().st_size
+        missing.append(path.name)
+    if sibling.exists():
+        sibling.unlink()   # a hard link in a linked stage: the other stage keeps its file
+    return 0
+
+
+def write_list(stage: Path, name: str, entries, with_brotli: bool, missing: list):
+    """One of the stage's file lists in UAT's one-entry-per-line form (an entry it did not change keeps its line) when its
+    text changed, and its Brotli sibling as UAT writes one (wasm-manifest.json's in a stage packaged with Brotli; none for
+    wasm-cache.json, which UAT writes after its Brotli step). Without the brotli module the sibling stays only where the list
+    did not change and the sibling is not older than it."""
+    path = stage / name
+    data = ("[\n" + ",\n".join("  " + json.dumps(e, ensure_ascii=False) for e in entries) + "\n]\n").encode("utf-8")
+    same = path.read_bytes() == data
+    if not same:
+        replace_file(path, data)
+    write_sibling(path, data, with_brotli and name == "wasm-manifest.json", same and fresh_sibling(path), missing)
+
+
+def install(stage: Path, packs):
+    """Each pack into <Project>/Content/ of the staged build, and every pack the stage holds listed with its own bytes in
+    both of its file lists: its size and sha1 in wasm-cache.json (the page's and the service worker's, which serves the
+    file with that size) and in wasm-manifest.json (UAT lists every file it staged there, a pack too; the page and the
+    engine take only its paths, check_stage.py checks its sizes and sha1s). Brotli siblings follow the stage
+    (write_sibling); without the brotli module a stage packaged with them is still right, with fewer siblings, and install
+    says which. The given packs are checked against the stage's stamp before anything is written, so a pack for another
+    build leaves the stage as it was."""
+    entries, manifest, with_brotli = read_stage(stage)
     project = project_of(entries)
     by_url = {e.get("url"): e for e in entries}
-    done = []
+    listed = {e.get("url"): e for e in manifest if isinstance(e, dict)} if manifest is not None else {}
+    given = {}
     for pack_path in packs:
         data = Path(pack_path).read_bytes()
         pack = json.loads(data)
         if tier_id(pack.get("tier")) not in FORMAT or pack.get("stamp") != stamp_of(entries, pack["tier"]):
             raise SystemExit(f"prewarm_pack: {pack_path} was made for another build than {stage} (stamp differs)")
-        url = f"{project}/Content/WebGPUPrewarm-{pack['format']}.json"
-        replace_file(stage / url, data)
-        compressed = brotli_bytes(data)
-        br = 0
-        if compressed is not None and len(compressed) < len(data) * 0.9:
-            replace_file(stage / (url + ".br"), compressed)
-            br = len(compressed)
-        entry = {"url": url, "size": len(data), "sha1": hashlib.sha1(data).hexdigest(), "br": br}
+        given[f"{project}/Content/WebGPUPrewarm-{pack['format']}.json"] = data
+    held = {}
+    for p in sorted((stage / project / "Content").glob("WebGPUPrewarm-*.json")):
+        url = p.relative_to(stage).as_posix()
+        if url not in given and PACK.match(url):
+            held[url] = p.read_bytes()
+    done, missing = [], []
+    for url, data in list(given.items()) + list(held.items()):
+        path = stage / url
+        rewritten = not (path.is_file() and path.read_bytes() == data)
+        if rewritten:
+            replace_file(path, data)
+        sha1 = hashlib.sha1(data).hexdigest()
+        before = by_url.get(url) or {}
+        vouched = (not rewritten and fresh_sibling(path) and before.get("sha1") == sha1
+                   and before.get("br") == path.with_name(path.name + ".br").stat().st_size)
+        entry = {"url": url, "size": len(data), "sha1": sha1, "br": write_sibling(path, data, with_brotli, vouched, missing)}
         if url in by_url:
             by_url[url].update(entry)
         else:
             entries.append(entry)
             by_url[url] = entry
-        done.append(entry)
-    replace_file(stage / "wasm-cache.json", ("[\n" + ",\n".join("  " + json.dumps(e) for e in entries) + "\n]\n").encode("utf-8"))
+        if manifest is not None:
+            if url not in listed:   # UAT's entry (WasmPlatform.Automation.cs WriteManifest): a pack is never late nor a set's
+                listed[url] = {"path": "/" + url, "url": url}
+                manifest.append(listed[url])
+            listed[url].update(size=len(data), sha1=sha1)
+        if url in given:
+            done.append(entry)
+    write_list(stage, "wasm-cache.json", entries, with_brotli, missing)
+    if manifest is not None:
+        write_list(stage, "wasm-manifest.json", manifest, with_brotli, missing)
+    if missing:
+        print(f"prewarm_pack: no brotli module ({sys.executable} -m pip install brotli), so {', '.join(missing)} "
+              "went without a .br: hosts serve them uncompressed until install runs again with it", file=sys.stderr)
     return done
 
 
@@ -412,6 +495,7 @@ def cmd_install(args):
 def cmd_make(args):
     import subprocess
     stage = Path(args.stage).resolve()
+    read_stage(stage)   # a stage install cannot read stops make before its loads
     work = Path(args.work).resolve() if args.work else stage.parent / (stage.name + "-prewarm")
     webrun = Path(__file__).resolve().parent / "webrun.py"
     entries = with_code(stage, read_listing(stage))
@@ -560,6 +644,117 @@ def selftest():
         assert len(read_listing(stage)) == 2
         install(stage, [pack_file])
         assert len(read_listing(stage)) == 2, "a second install must replace the entry"
+        assert not (stage / "wasm-manifest.json").exists(), "a stage without a manifest gets none"
+    # A UAT stage: wasm-manifest.json names every file UAT staged outside the page and binaries, a pack too. install writes
+    # the new pack's size and sha1 into both lists (adding the pack to a manifest that lacked it), keeps every other line,
+    # lists an earlier install's pack with its own bytes (also one only wasm-cache.json named), and gives each file the
+    # Brotli sibling the stage calls for: with the brotli module (or a stand-in where it is missing) one of its bytes;
+    # without it none where the bytes changed, but one the stage vouches for kept unless it is older than its file; and
+    # none in a stage packaged without them. A pack for another build leaves the stage as it was
+    real_brotli = brotli_bytes
+    try:
+        import brotli  # type: ignore
+        squeeze, unsqueeze = real_brotli, brotli.decompress
+    except ImportError:   # a reversible stand-in, so every sibling path runs on every machine
+        import zlib
+        squeeze, unsqueeze = (lambda data: zlib.compress(data, 9)), zlib.decompress
+    url, other, toc = ("G/Content/WebGPUPrewarm-SF_WEBGPU_SM5.json", "G/Content/WebGPUPrewarm-SF_WEBGPU_ES3_1.json",
+                       "G/Content/Paks/pakchunk0-W\u00e4sm.utoc")   # UTF-8 as it is
+
+    def uat_lines(entries):
+        return "[\n" + ",\n".join("  " + json.dumps(e, ensure_ascii=False) for e in entries) + "\n]\n"
+
+    def contents(stage):
+        return {p: p.read_bytes() for p in stage.rglob("*") if p.is_file()}
+
+    def run_install(stage, packs, module):
+        import contextlib
+        import io
+        globals()["brotli_bytes"] = squeeze if module else (lambda data: None)
+        said = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(said):
+                install(stage, packs)
+        finally:
+            globals()["brotli_bytes"] = real_brotli
+        return said.getvalue()
+
+    def uat_stage(stage, old_pack, with_br):
+        """As UAT packages it: a container table, with old_pack an older desktop and forward pack, both lists, and with
+        with_br its .br files. Then an earlier install's forward pack: its file, its sibling (it had the module) and its
+        wasm-cache.json entry, but not wasm-manifest.json, which that install did not write"""
+        (stage / "G" / "Content" / "Paks").mkdir(parents=True)
+        (stage / toc).write_bytes(b"toc")
+        listing = [{"url": "G/Binaries/Wasm/G.wasm", "size": 1, "sha1": "a", "br": 0}]
+        manifest = [{"path": "/" + toc, "url": toc, "size": 3, "sha1": hashlib.sha1(b"toc").hexdigest()}]
+        old = b'{"old":1}' * 300
+        for u in (url, other) if old_pack else ():
+            (stage / u).write_bytes(old)
+            if with_br:
+                (stage / (u + ".br")).write_bytes(squeeze(old))
+            listing.append({"url": u, "size": len(old), "sha1": hashlib.sha1(old).hexdigest(), "br": len(squeeze(old)) if with_br else 0})
+            manifest.append({"path": "/" + u, "url": u, "size": len(old), "sha1": hashlib.sha1(old).hexdigest()})
+        (stage / "wasm-manifest.json").write_text(uat_lines(manifest), encoding="utf-8", newline="\n")
+        if with_br:
+            (stage / "index.html.br").write_bytes(b"page")
+            (stage / "wasm-manifest.json.br").write_bytes(squeeze((stage / "wasm-manifest.json").read_bytes()))
+        newer = b'{"older install":1}' * 100
+        (stage / other).write_bytes(newer)
+        (stage / (other + ".br")).write_bytes(squeeze(newer))
+        entry = {"url": other, "size": len(newer), "sha1": hashlib.sha1(newer).hexdigest(), "br": len(squeeze(newer))}
+        listing = [e for e in listing if e["url"] != other] + [entry]
+        (stage / "wasm-cache.json").write_text(uat_lines(listing), encoding="utf-8", newline="\n")
+        return listing, manifest
+
+    for old_pack, with_br, module in ((True, True, True), (True, True, False), (False, True, True), (False, True, False),
+                                      (True, False, True), (True, False, False)):
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = Path(tmp)
+            listing, manifest = uat_stage(stage, old_pack, with_br)
+            real, _ = build([capture], stamp_of(listing, "desktop"), after_ready=1.0)
+            pack_file, other_build = stage / "pack.json", stage / "other.json"
+            pack_file.write_text(json.dumps(real), encoding="utf-8")
+            other_build.write_text(json.dumps(dict(real, stamp="another build")), encoding="utf-8")
+            files = contents(stage)
+            try:
+                run_install(stage, [pack_file, other_build], module)
+                raise AssertionError("a pack for another build was installed")
+            except SystemExit:
+                pass
+            assert contents(stage) == files, "a refused install changed the stage"
+            said = run_install(stage, [pack_file], module)
+            assert ("pip install brotli" in said) == (with_br and not module), said
+            text = (stage / "wasm-manifest.json").read_text(encoding="utf-8")
+            listed, cached = json.loads(text), read_listing(stage)
+            assert text.splitlines()[1] == "  " + json.dumps(manifest[0], ensure_ascii=False) + ",", "an entry install did not change keeps its line"
+            assert (stage / url).read_bytes() == pack_file.read_bytes() and listed[-1]["path"] == "/" + listed[-1]["url"]
+            for u in (url, other):
+                data = (stage / u).read_bytes()
+                want = {"size": len(data), "sha1": hashlib.sha1(data).hexdigest()}
+                for name, lst in (("manifest", listed), ("cache", cached)):
+                    assert [{k: e[k] for k in want} for e in lst if e["url"] == u] == [want], (u, name, lst)
+            for name in (url, other, "wasm-manifest.json", "wasm-cache.json"):
+                file, sibling = stage / name, stage / (name + ".br")
+                content = file.read_bytes()
+                shrinks = len(squeeze(content)) < len(content) * 0.9
+                # the earlier install's pack keeps a sibling that holds its bytes, also without the module; nothing else does
+                expect = with_br and shrinks and (module or name == other) and name != "wasm-cache.json"
+                assert sibling.exists() == expect, f"{name}.br: expected {expect} ({old_pack}, {with_br}, {module})"
+                if expect:
+                    assert unsqueeze(sibling.read_bytes()) == content, f"{name}.br holds other bytes"
+                for e in (e for e in cached if e["url"] == name):
+                    assert e["br"] == (sibling.stat().st_size if expect else 0), e
+            if with_br and module:   # a second install without the module keeps every sibling it cannot write again ...
+                installed = contents(stage)
+                assert "pip install brotli" not in run_install(stage, [pack_file], False)
+                assert contents(stage) == installed, "a second install without the module changed the stage"
+                stamp_ns = (stage / other).stat().st_mtime_ns   # ... but not one older than its file
+                os.utime(stage / (other + ".br"), ns=(stamp_ns - 10 ** 9, stamp_ns - 10 ** 9))
+                assert other.split("/")[-1] in run_install(stage, [pack_file], False)
+                assert not (stage / (other + ".br")).exists() and [e["br"] for e in read_listing(stage) if e["url"] == other] == [0]
+            if with_br and not module:   # a later install with it writes them
+                run_install(stage, [pack_file], True)
+                assert (stage / (url + ".br")).exists() and (stage / "wasm-manifest.json.br").exists()
     print("prewarm_pack selftest: ok")
     return 0
 
@@ -576,7 +771,7 @@ def main():
     p.add_argument("--module-kb-per-frame", type=int, default=128, help="WGSL kilobytes of shader modules created per page frame")
     p.add_argument("--log", help="the console log of the first capture's load, to compare counts with the RHI's own lines")
     p.add_argument("--max-pipelines", type=int, default=0, help="keep at most this many pipelines (the urgent ones first; 0: all)")
-    i = sub.add_parser("install", help="put packs into a staged build (Content, Brotli sibling, wasm-cache.json)")
+    i = sub.add_parser("install", help="put packs into a staged build (Content, Brotli sibling, wasm-cache.json, wasm-manifest.json)")
     i.add_argument("pack", nargs="+")
     i.add_argument("--stage", required=True)
     m = sub.add_parser("make", help="capture, pack and install for a staged build (needs a GPU and Chrome)")
