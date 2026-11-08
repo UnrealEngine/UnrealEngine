@@ -44,6 +44,10 @@ void UMovementModeStateMachine::Uninit()
 
 	QueuedModeTransition = nullptr;
 	Simulation = nullptr;
+
+	WorkingSubstepStartData = FMoverTickStartData();
+	WorkingSimTickParams = FSimulationTickParams();
+	WorkingSimTickEndData = nullptr;
 }
 
 void UMovementModeStateMachine::RegisterMovementMode(FName ModeName, TObjectPtr<UBaseMovementMode> Mode, bool bIsDefaultMode)
