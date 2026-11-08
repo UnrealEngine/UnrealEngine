@@ -5,6 +5,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "HybridSearchIndex.h"
 #include "ISemanticSearchModule.h"
+#include "SemanticSearchIndexing.h"
 #include "SemanticSearchModule.h"
 
 #include "Containers/Map.h"
@@ -223,6 +224,10 @@ static void AddShippedIndex(int32 ExpectedDimension)
 	int32 NumMalformed = 0;
 	TSet<int64> AddedIDs;
 	AddedIDs.Reserve(Records.Num());
+	// Bounds how long one batch holds the index worker between searches.
+	constexpr int32 MaxBatchRecords = 1024;
+	TArray<FQuantizedAssetRecord> Batch;
+	Batch.Reserve(MaxBatchRecords);
 	for (int32 RecordIndex = 0; RecordIndex < Records.Num(); ++RecordIndex)
 	{
 		FShippedIndexRecord& Record = Records[RecordIndex];
@@ -247,10 +252,23 @@ static void AddShippedIndex(int32 ExpectedDimension)
 		const int64 AssetID = GetAssetIndexID(Asset);
 		AddedIDs.Add(AssetID);
 		CaptionLookup->RecordRanges.Add(AssetID, RecordRanges[RecordIndex]);
-		// Shipped records always target the live index. AddQuantized replaces the cached entry for the same asset, and
-		// the index keeps only visible entries resident, so hidden records are added too and appear when visibility changes.
-		Index.AddQuantized(MoveTemp(Asset), MoveTemp(Record.Codes), MoveTemp(Record.Caption), MoveTemp(Record.Keywords), IndexId);
+		// Shipped records always target the live index. A record that differs from the cached entry for the same asset
+		// replaces it, and the index keeps only visible entries resident, so hidden records are added too and appear when
+		// visibility changes.
+		FQuantizedAssetRecord& Added = Batch.AddDefaulted_GetRef();
+		Added.PackageHash = GetPackageSavedHash(Asset.PackageName);
+		Added.Asset = MoveTemp(Asset);
+		Added.Codes = MoveTemp(Record.Codes);
+		Added.Caption = MoveTemp(Record.Caption);
+		Added.Keywords = MoveTemp(Record.Keywords);
+		if (Batch.Num() == MaxBatchRecords)
+		{
+			Index.AddQuantizedBatch(MoveTemp(Batch), IndexId);
+			Batch.Reset(MaxBatchRecords);
+		}
 	}
+	Index.AddQuantizedBatch(MoveTemp(Batch), IndexId);
+	Index.ShrinkAfterBulkAdd();
 
 	SetShippedCaptionLookup(MoveTemp(CaptionLookup));
 	UE_LOGF(LogSemanticSearch, Log, "Added %d assets from shipped index %ls (%d not in the asset registry, %d malformed)",
