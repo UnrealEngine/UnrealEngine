@@ -381,7 +381,7 @@ namespace
 		return Levers;
 	}
 
-	/** -WebGPUPipelineRecord: one line per new render pipeline, taken by the game (WebGPUTakeRecordedPipelines) */
+	/** -WebGPUPipelineRecord: the recorded lines, taken by the game (WebGPUTakeRecordedPipelines says what they are) */
 	struct FPipelineRecord
 	{
 		FCriticalSection Lock;
@@ -405,13 +405,18 @@ namespace
 		return BytesToHex(reinterpret_cast<const uint8*>(&Hash), sizeof(Hash));
 	}
 
-	/** The pipeline's full description as one JSON line: what the game needs to recreate it (WebGPUPipelinePrewarm.h) */
 	/** Set by WebGPUPrewarmRenderPipeline around its FindOrCreateRenderPipeline call (executor only) */
 	bool GInRenderPrewarm = false;
 	/** Set with GInRenderPrewarm for an entry with unbound layouts (FWebGPUPrewarmDesc::bUnboundLayouts; executor only) */
 	bool GInUnboundPrewarm = false;
 
-	FString RecordLine(uint32 Key, const FGraphicsPipelineStateInitializer& Init, const FStageGroup (&Groups)[2])
+	/** The pipeline's full description as one JSON line: what the game needs to recreate it (WebGPUPipelinePrewarm.h).
+	 *  bUseWaits: the use being recorded (on the first record the draw that made the pipeline, on a record made again a later
+	 *  draw) could not wait for it on a player's machine, where it would be made synchronously ("sync":1; where its soon window
+	 *  applies, the desktop tier by default, pipeline_list.py keeps a pipeline such a use needed soon after READY in the list's
+	 *  start-up part). UseSeconds: when that use came, on the records' clock ("t") */
+	FString RecordLine(uint32 Key, const FGraphicsPipelineStateInitializer& Init, const FStageGroup (&Groups)[2], bool bUseWaits,
+		double UseSeconds)
 	{
 		FExecState& S = Exec();
 		FString Line = FString::Printf(TEXT("{\"key\":%u,\"vs\":\"%s\",\"ps\":\"%s\",\"prim\":%d,\"sig\":[%u,%u],\"depth\":%d,\"samples\":%u,\"colors\":["),
@@ -484,12 +489,14 @@ namespace
 			}
 			Line += TEXT("]");
 		}
-		Line += FString::Printf(TEXT("],\"levers\":\"%s\",\"t\":%.3f}"), *LeverSet(), FPlatformTime::Seconds() - GStartTime);
+		Line += FString::Printf(TEXT("]%s,\"levers\":\"%s\",\"t\":%.3f}"), bUseWaits ? TEXT(",\"sync\":1") : TEXT(""), *LeverSet(),
+			UseSeconds);
 		return Line;
 	}
 
-	/** A compute pipeline's description as one JSON line (WebGPUPrewarmComputePipeline) */
-	FString RecordComputeLine(uint32 Key, FWebGPUShaderData* CS, const FStageGroup& Group)
+	/** A compute pipeline's description as one JSON line (WebGPUPrewarmComputePipeline); UseSeconds: when the dispatch that
+	 *  needed it came, on the records' clock ("t") */
+	FString RecordComputeLine(uint32 Key, FWebGPUShaderData* CS, const FStageGroup& Group, double UseSeconds)
 	{
 		FString Line = FString::Printf(TEXT("{\"key\":%u,\"cs\":\"%s\",\"sig\":%u,\"layout\":["), Key, *HashText(CS->RHIShader), Group.Signature);
 		if (const TArray<WGPUBindGroupLayoutEntry>* Entries = LayoutEntriesFor(Group.Signature))
@@ -505,8 +512,11 @@ namespace
 		{
 			Line += FString::Printf(TEXT("%s%u,%u"), Index ? TEXT(",") : TEXT(""), Group.StorageFormats[Index].Key, uint32(Group.StorageFormats[Index].Value));
 		}
-		// The entry point, so a list can be checked against the shaders expected (the proctex bake's GenerateCS and others)
-		Line += FString::Printf(TEXT("],\"entry\":\"%hs\",\"levers\":\"%s\",\"t\":%.3f}"), *CS->EntryPoint, *LeverSet(), FPlatformTime::Seconds() - GStartTime);
+		// The entry point, so a list can be checked against the shaders expected (the proctex bake's GenerateCS and others), and
+		// "sync":1: a dispatch does not wait for its pipeline to compile on its own: FindOrCreateComputePipeline makes a missing
+		// one synchronously, so the frame waits for that compile
+		Line += FString::Printf(TEXT("],\"entry\":\"%hs\",\"sync\":1,\"levers\":\"%s\",\"t\":%.3f}"), *CS->EntryPoint, *LeverSet(),
+			UseSeconds);
 		return Line;
 	}
 
@@ -928,6 +938,7 @@ namespace
 namespace UE::WebGPU
 {
 	bool GPassMustDraw = false;   // WebGPUPipelines.h
+	bool GPassKeptFrame = false;  // WebGPUPipelines.h
 	int32 GKeptWorkDepth = 0;     // WebGPUPipelines.h
 
 	void KeptWorkScopeHook(bool bBegin)
@@ -944,6 +955,8 @@ namespace UE::WebGPU
 		WGPUIndexFormat StripIndexFormat)
 	{
 		FExecState& S = Exec();
+		// -WebGPUPipelineRecord's "t": when this use came, before a synchronous creation below can take long
+		const double UseSeconds = Recording() ? FPlatformTime::Seconds() - GStartTime : 0.0;
 		// ("strip primitive topology but a strip index format of Undefined", 19 pipelines unusable
 		// for their indexed draws): a strip pipeline drawn indexed names the index format, which is part of its key
 		if (Init.PrimitiveType != PT_TriangleStrip)
@@ -1032,6 +1045,12 @@ namespace UE::WebGPU
 		// lose a draw to a pipeline still compiling: such draws make their pipeline synchronously, replacing a pending
 		// asynchronous one (whose late result the callback releases)
 		const bool bMustDraw = (GPassMustDraw || GKeptWorkDepth > 0 || GIsAutomationTesting) && !GInRenderPrewarm;
+		// -WebGPUPipelineRecord's "sync": on a player's machine with the defaults this use could not wait for the pipeline (it
+		// writes depth or stencil, r.WebGPU.SyncDepthWrites 1, or a kept frame needs it: a sky or reflection capture, a scene
+		// capture, Lumen's surface cache); not automation, a timed pass, -WebGPUSyncPipelines or this machine's cvars. Only
+		// worked out while recording: no draw on a player's machine pays for it
+		const bool bUseWaits = Recording() && !GInRenderPrewarm
+			&& (GPassKeptFrame || GKeptWorkDepth > 0 || WritesDepthOrStencil(Init, S.DepthFormat));
 		if (Cached && Cached->bUnboundPrewarm && !Cached->bDrawn && !GInRenderPrewarm)
 		{
 			Cached->bDrawn = true;   // a draw asked for a pipeline that a PSO cache entry made (ready or still compiling)
@@ -1397,7 +1416,8 @@ namespace UE::WebGPU
 			Cached = &Pipelines().Add(Key, NewPipeline);
 			if (Recording())
 			{
-				FString Line = RecordLine(Key, Init, Groups);
+				Cached->bSyncRecorded = bUseWaits;
+				FString Line = RecordLine(Key, Init, Groups, bUseWaits, UseSeconds);
 				FScopeLock Lock(&PipelineRecord().Lock);
 				PipelineRecord().Lines.Add(MoveTemp(Line));
 			}
@@ -1432,6 +1452,15 @@ namespace UE::WebGPU
 					Stats.ShaderPairs.Num(), Stats.SignaturePairs.Num(), Stats.PassFormats.Num(), Stats.States.Num());
 			}
 		}
+		if (Recording() && bUseWaits && !Cached->bSyncRecorded)
+		{
+			// A pipeline a skippable draw made, used now by a draw that cannot wait for it: on a player's machine, where the
+			// prewarm may still be compiling it, this use makes it synchronously, so it is recorded once more with "sync"
+			Cached->bSyncRecorded = true;
+			FString Line = RecordLine(Key, Init, Groups, true, UseSeconds);
+			FScopeLock Lock(&PipelineRecord().Lock);
+			PipelineRecord().Lines.Add(MoveTemp(Line));
+		}
 		if (bDepthWriterNotReady && Cached->bPending)
 		{
 			// r.WebGPU.SyncDepthWrites 0: the caller skips this depth- or stencil-writing draw (logged at powers of two)
@@ -1446,6 +1475,8 @@ namespace UE::WebGPU
 
 	FCachedPipeline* FindOrCreateComputePipeline(FWebGPUShaderData* CS, const FStageGroup& Group)
 	{
+		// -WebGPUPipelineRecord's "t": when this dispatch came, before the synchronous creation below can take long
+		const double UseSeconds = Recording() ? FPlatformTime::Seconds() - GStartTime : 0.0;
 		// By the shader's content hash, as render pipelines; a module address can be reused after a GC
 		const uint32 Key = ComputeKey(CS, Group);
 		FCachedPipeline* Cached = Pipelines().Find(Key);
@@ -1461,7 +1492,7 @@ namespace UE::WebGPU
 			// scope could mark it. A recorded list still gets the line (another device may have the limits for it)
 			if (!Cached && Recording())
 			{
-				FString Line = RecordComputeLine(Key, CS, Group);
+				FString Line = RecordComputeLine(Key, CS, Group, UseSeconds);
 				FScopeLock Lock(&PipelineRecord().Lock);
 				PipelineRecord().Lines.Add(MoveTemp(Line));
 			}
@@ -1492,7 +1523,7 @@ namespace UE::WebGPU
 			Cached = &Pipelines().Add(Key, NewPipeline);
 			if (Recording())
 			{
-				FString Line = RecordComputeLine(Key, CS, Group);
+				FString Line = RecordComputeLine(Key, CS, Group, UseSeconds);
 				FScopeLock Lock(&PipelineRecord().Lock);
 				PipelineRecord().Lines.Add(MoveTemp(Line));
 			}
