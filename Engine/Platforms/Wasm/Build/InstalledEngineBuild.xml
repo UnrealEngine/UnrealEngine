@@ -122,6 +122,8 @@
 				Engine/Platforms/Wasm/Skills/...
 			</Property>
 			<Property Name="CopyWasmExceptions">
+				<!-- Python bytecode that em++ writes beside the platform's emscripten ports when a Wasm target links in this workspace -->
+				Engine/Platforms/Wasm/Build/.../__pycache__/...
 			</Property>
 			<Tag Files="#UnrealGame Wasm $(HostPlatform)" Except="#UnrealGame Wasm $(HostPlatform) Unstripped" With="#Installed $(HostPlatform)"/>
 			<Tag Files="#UnrealGame Wasm $(HostPlatform) Stripped" With="#Saved Output"/>

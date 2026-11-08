@@ -51,8 +51,9 @@ none.
 
 ## Memory
 
-wasm64 (Memory64) with a 1 GB initial and a 4 GB maximum heap (`WasmTargetRules`), the `emmalloc` allocator by default
-(smaller peaks than mimalloc in long runs). The page reports memory with the harness's `--mem-every`.
+wasm64 (Memory64) with a 512 MB initial (the link's default) and a 4 GB maximum heap (`WasmTargetRules`), the `emmalloc`
+allocator by default (smaller peaks than mimalloc in long runs). The page reports memory with the harness's `--mem-every`.
+Memory64-lowered web builds (the default) can use a heap above 2 GB.
 
 A navmesh's tile pool is allocated whole when the level loads: 168 bytes per tile plus a lookup table, about 0.7 MiB for
 4096 tiles. Without **Fixed Tile Pool Size** the pool is the one saved with the RecastNavMesh actor, sized from the bounds
