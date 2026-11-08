@@ -254,5 +254,9 @@ namespace UE::WebGPU
 			Frame, Frames, PerFrame(EStat::BundleSegments), PerFrame(EStat::BundleDirectDraws), PerFrame(EStat::BundleDraws), PerFrame(EStat::BundleExecutes),
 			PerFrame(EStat::BundlesCreated), PerFrame(EStat::BundlesDropped), PerFrame(EStat::SlotAllocs), PerFrame(EStat::SlotFallbacks), PerFrame(EStat::SlotReplaced),
 			PerFrame(EStat::SlotWritesSkipped), PerFrame(EStat::SlotBytes) / 1024.0, PerFrame(EStat::SlotWrites));
+		// Depth-stencil copies (WebGPUDepthAspectCopy.h): the whole-texture aspect copy and the copy for depth attached writable
+		// because read-only depth fails (r.WebGPU.WritableDepth)
+		UE_LOGF(LogWebGPU, Display, "WEBGPU_DEPTH_COPIES frame=%u frames=%u copies=%.1f kb=%.1f stand_in_bindings=%.1f",
+			Frame, Frames, PerFrame(EStat::DepthCopies), PerFrame(EStat::DepthCopyBytes) / 1024.0, PerFrame(EStat::DepthStandIns));
 	}
 }

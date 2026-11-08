@@ -1558,8 +1558,10 @@ void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo,
 				}
 			}
 			S.DepthFormat = Depth->Format;
-			// Where read-only depth fails (GWebGPU.bWritableDepthAttachments), the attachment is writable, loaded and stored, and both
-			// aspects count as written for the draws' bindings (they sample the copy made before the pass), but not as writes
+			// Where read-only depth fails (GWebGPU.bWritableDepthAttachments), the attachment is writable, loaded and stored. Both
+			// aspects count as written for the draws' bindings, so a draw that samples the target binds its copy made before the pass
+			// (WebGPUDepthAspectCopy.h, which lists when the stand-in binds instead). The forced depth is not a write (the copy
+			// stays current); a DepthRead_StencilWrite pass still counts the stencil writes it makes
 			const bool bForceWritable = GWebGPU.bWritableDepthAttachments && DepthAttachment.depthReadOnly;
 			const bool bStencilWrittenAnyway = Format.bStencil && !DepthAttachment.stencilReadOnly;
 			if (bForceWritable)
