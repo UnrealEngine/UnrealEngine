@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -176,22 +177,126 @@ namespace UnrealToolbox
 			}
 		}
 
-		internal static byte[]? GetAssociatedIconBytes(string fileName)
+		internal static byte[]? GetAssociatedIconBytes(string fileName, string? applicationUserModelId = null)
 		{
+			applicationUserModelId = WindowsPackagedApplicationLaunch.IsValidApplicationId(applicationUserModelId) ? applicationUserModelId : null;
+			string cacheKey = applicationUserModelId == null ? fileName : fileName + '\0' + applicationUserModelId;
 			lock (s_lockObject)
 			{
-				if (s_associatedIconCache.TryGetValue(fileName, out byte[]? cachedBytes))
+				if (s_associatedIconCache.TryGetValue(cacheKey, out byte[]? cachedBytes))
 				{
 					return cachedBytes;
 				}
 			}
 
-			byte[]? iconBytes = ExtractAssociatedIconBytes(fileName);
+			byte[]? iconBytes = ExtractRegisteredApplicationIconBytes(applicationUserModelId) ?? ExtractAssociatedIconBytes(fileName);
 			lock (s_lockObject)
 			{
-				s_associatedIconCache[fileName] = iconBytes;
+				s_associatedIconCache[cacheKey] = iconBytes;
 			}
 			return iconBytes;
+		}
+
+		static byte[]? ExtractRegisteredApplicationIconBytes(string? applicationUserModelId)
+		{
+			if (!OperatingSystem.IsWindowsVersionAtLeast(6, 1) || applicationUserModelId == null)
+			{
+				return null;
+			}
+			IShellItemImageFactory? factory = null;
+			IntPtr bitmap = IntPtr.Zero;
+			try
+			{
+				Guid interfaceId = typeof(IShellItemImageFactory).GUID;
+				SHCreateItemFromParsingName("shell:AppsFolder\\" + applicationUserModelId, IntPtr.Zero, ref interfaceId, out factory);
+				const uint IconOnly = 4;
+				const uint ScaleUp = 0x100;
+				Marshal.ThrowExceptionForHR(factory.GetImage(new System.Drawing.Size(256, 256), IconOnly | ScaleUp, out bitmap));
+				return ReadShellIconBytes(bitmap);
+			}
+			catch
+			{
+				return null;
+			}
+			finally
+			{
+				if (bitmap != IntPtr.Zero)
+				{
+					_ = DeleteObject(bitmap);
+				}
+				if (factory != null)
+				{
+					Marshal.ReleaseComObject(factory);
+				}
+			}
+		}
+
+		[SupportedOSPlatform("windows6.1")]
+		internal static byte[] ReadShellIconBytes(IntPtr bitmapHandle)
+		{
+			using DrawingBitmap dimensions = DrawingBitmap.FromHbitmap(bitmapHandle);
+			using DrawingBitmap bitmap = new DrawingBitmap(dimensions.Width, dimensions.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+			System.Drawing.Imaging.BitmapData data = bitmap.LockBits(new System.Drawing.Rectangle(0, 0, bitmap.Width, bitmap.Height),
+				System.Drawing.Imaging.ImageLockMode.WriteOnly, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+			try
+			{
+				// Bitmap.FromHbitmap drops alpha, so copy the shell bitmap's 32-bit pixels directly.
+				NativeBitmapInfo info = new NativeBitmapInfo { _size = (uint)Marshal.SizeOf<NativeBitmapInfo>(), _width = bitmap.Width, _height = -bitmap.Height, _planes = 1, _bitCount = 32 };
+				using System.Drawing.Graphics graphics = System.Drawing.Graphics.FromHwnd(IntPtr.Zero);
+				IntPtr context = graphics.GetHdc();
+				try
+				{
+					if (GetDIBits(context, bitmapHandle, 0, (uint)bitmap.Height, data.Scan0, ref info, 0) != bitmap.Height)
+					{
+						throw new ExternalException("The Windows application icon pixels could not be read.");
+					}
+				}
+				finally
+				{
+					graphics.ReleaseHdc(context);
+				}
+			}
+			finally
+			{
+				bitmap.UnlockBits(data);
+			}
+			using MemoryStream stream = new MemoryStream();
+			bitmap.Save(stream, DrawingImageFormat.Png);
+			return stream.ToArray();
+		}
+
+		[DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, PreserveSig = false)]
+		static extern void SHCreateItemFromParsingName(string path, IntPtr bindContext, ref Guid interfaceId,
+			[MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory factory);
+
+		[DllImport("gdi32.dll", ExactSpelling = true)]
+		[return: MarshalAs(UnmanagedType.Bool)]
+		static extern bool DeleteObject(IntPtr bitmap);
+
+		[DllImport("gdi32.dll", ExactSpelling = true)]
+		static extern int GetDIBits(IntPtr context, IntPtr bitmap, uint firstScanLine, uint scanLines, IntPtr pixels, ref NativeBitmapInfo info, uint usage);
+
+		[StructLayout(LayoutKind.Sequential)]
+		struct NativeBitmapInfo
+		{
+			public uint _size;
+			public int _width;
+			public int _height;
+			public ushort _planes;
+			public ushort _bitCount;
+			public uint _compression;
+			public uint _imageSize;
+			public int _horizontalResolution;
+			public int _verticalResolution;
+			public uint _colorsUsed;
+			public uint _importantColors;
+		}
+
+		[ComImport, Guid("BCC18B79-BA16-442F-80C4-8A59C30C463B"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+		interface IShellItemImageFactory
+		{
+			[PreserveSig]
+			int GetImage(System.Drawing.Size size, uint flags, out IntPtr bitmap);
 		}
 
 		static byte[]? ExtractAssociatedIconBytes(string fileName)
@@ -203,7 +308,7 @@ namespace UnrealToolbox
 
 			try
 			{
-				using DrawingIcon? icon = DrawingIcon.ExtractAssociatedIcon(fileName);
+				using DrawingIcon? icon = DrawingIcon.ExtractIcon(fileName, 0, 256) ?? DrawingIcon.ExtractAssociatedIcon(fileName);
 				if (icon == null)
 				{
 					return null;

@@ -146,6 +146,8 @@ namespace UnrealToolbox
 		readonly IToolboxTelemetry? _telemetry;
 		readonly ToolboxTelemetryEventBuilder? _telemetryEventBuilder;
 		readonly ManagedToolInstallDialogDelegate? _showInstallDialog;
+		readonly HostInstallDialogDelegate? _showHostInstallDialog;
+		readonly Func<IToolCatalogItem, Task<bool>>? _showCloseDialog;
 		readonly TerminalLaunchDialogDelegate? _showTerminalDialog;
 		readonly IHordeClientProvider? _hordeClientProvider;
 		readonly ToolNoticeService? _notices;
@@ -159,6 +161,7 @@ namespace UnrealToolbox
 		bool _toolExtensionsPrepared;
 		bool _toolExtensionStateRefreshQueued;
 		bool _toolExtensionFilterRefreshQueued;
+		bool _itemSourceRefreshQueued;
 		bool _isUpdatingSourceFilters;
 		bool _isUpdatingToolExtensionHostFilters;
 		bool _disposed;
@@ -288,7 +291,11 @@ namespace UnrealToolbox
 								}
 								break;
 							case BulkToolAction.Update:
-								item.Update();
+								if (!await item.UpdateAsync())
+								{
+									BulkActionStatus = $"Update cancelled or unverified. {requested} request(s) sent. Remaining tools are still selected.";
+									return;
+								}
 								break;
 							case BulkToolAction.Remove:
 								item.Remove();
@@ -403,7 +410,7 @@ namespace UnrealToolbox
 			: this(catalog, toolExtensionManager, null, telemetry, telemetryEventBuilder)
 		{ }
 
-		public ToolsWindowViewModel(IToolCatalog catalog, IToolExtensionManager toolExtensionManager, IToolExtensionCatalog? toolExtensionCatalog, IToolboxTelemetry? telemetry = null, ToolboxTelemetryEventBuilder? telemetryEventBuilder = null, JsonConfig<ToolsSettings>? settings = null, ILogger<ToolsWindowViewModel>? logger = null, ManagedToolInstallDialogDelegate? showInstallDialog = null, IHordeClientProvider? hordeClientProvider = null, ToolNoticeService? notices = null, TerminalLaunchDialogDelegate? showTerminalDialog = null, ToolMigrationCoordinator? migrations = null)
+		public ToolsWindowViewModel(IToolCatalog catalog, IToolExtensionManager toolExtensionManager, IToolExtensionCatalog? toolExtensionCatalog, IToolboxTelemetry? telemetry = null, ToolboxTelemetryEventBuilder? telemetryEventBuilder = null, JsonConfig<ToolsSettings>? settings = null, ILogger<ToolsWindowViewModel>? logger = null, ManagedToolInstallDialogDelegate? showInstallDialog = null, IHordeClientProvider? hordeClientProvider = null, ToolNoticeService? notices = null, TerminalLaunchDialogDelegate? showTerminalDialog = null, ToolMigrationCoordinator? migrations = null, HostInstallDialogDelegate? showHostInstallDialog = null, Func<IToolCatalogItem, Task<bool>>? showCloseDialog = null)
 		{
 			_catalog = catalog;
 			_toolExtensionManager = toolExtensionManager;
@@ -413,6 +420,8 @@ namespace UnrealToolbox
 			_telemetry = telemetry;
 			_telemetryEventBuilder = telemetryEventBuilder;
 			_showInstallDialog = showInstallDialog;
+			_showHostInstallDialog = showHostInstallDialog;
+			_showCloseDialog = showCloseDialog;
 			_showTerminalDialog = showTerminalDialog;
 			_hordeClientProvider = hordeClientProvider;
 			_notices = notices;
@@ -831,7 +840,7 @@ namespace UnrealToolbox
 				{
 					if (!_items.ContainsKey(item))
 					{
-						ToolsWindowItemViewModel itemViewModel = new ToolsWindowItemViewModel(item, _catalog, _showInstallDialog, _notices, _showTerminalDialog, _migrations);
+						ToolsWindowItemViewModel itemViewModel = new ToolsWindowItemViewModel(item, _catalog, _showInstallDialog, _notices, _showTerminalDialog, _migrations, _showHostInstallDialog, _showCloseDialog);
 						itemViewModel.PropertyChanged += OnToolRowPropertyChanged;
 						_items.Add(item, itemViewModel);
 					}
@@ -854,14 +863,29 @@ namespace UnrealToolbox
 			}
 		}
 
+		// One catalog update notifies each changed item in turn. Rebuilding the view once per item
+		// blocked the UI thread during refresh, so queue one rebuild after every item has updated.
 		void OnItemSourceMayHaveChanged()
 		{
-			RebuildToolExtensionRows();
-			UpdateAdditionalItems();
-			RebuildSourceOptions();
-			RebuildToolExtensionHostFilters();
-			ApplyFilter();
-			UpdateSearchSuggestions();
+			if (_itemSourceRefreshQueued || _disposed)
+			{
+				return;
+			}
+
+			_itemSourceRefreshQueued = true;
+			Dispatcher.UIThread.Post(() =>
+			{
+				_itemSourceRefreshQueued = false;
+				if (!_disposed)
+				{
+					RebuildToolExtensionRows();
+					UpdateAdditionalItems();
+					RebuildSourceOptions();
+					RebuildToolExtensionHostFilters();
+					ApplyFilter();
+					UpdateSearchSuggestions();
+				}
+			}, DispatcherPriority.Background);
 		}
 
 		void OnToolExtensionCatalogItemsChanged()

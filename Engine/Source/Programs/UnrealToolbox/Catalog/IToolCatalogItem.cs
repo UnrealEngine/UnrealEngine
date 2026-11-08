@@ -60,6 +60,9 @@ namespace UnrealToolbox
 		/// <summary>The confirmed preference, or null to follow Toolbox settings.</summary>
 		bool? AutoUpdateOverride => null;
 
+		/// <summary>Why deployment policy suspends automatic updates without changing the saved choice.</summary>
+		string? AutoUpdatePolicyReason => null;
+
 		/// <summary>
 		/// The retained root for managed deployments, if known.
 		/// </summary>
@@ -139,6 +142,22 @@ namespace UnrealToolbox
 
 		/// <summary>Refreshes external installation evidence without running the application or an installer.</summary>
 		Task RefreshStatusAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+		/// <summary>Prepares a concrete official host-install plan without mutation.</summary>
+		Task<ExternalHostInstallPlan?> PrepareHostInstallAsync(CancellationToken cancellationToken)
+			=> Task.FromResult<ExternalHostInstallPlan?>(null);
+
+		/// <summary>Prepares a source-bound update for explicit confirmation.</summary>
+		Task<ExternalHostInstallPlan?> PrepareHostUpdateAsync(CancellationToken cancellationToken)
+			=> Task.FromResult<ExternalHostInstallPlan?>(null);
+
+		/// <summary>Prepares an explicitly selected reviewed route. Copilot accepts 'npm' as an alternative to its native default.</summary>
+		Task<ExternalHostInstallPlan?> PrepareHostInstallAsync(string routeId, CancellationToken cancellationToken)
+			=> routeId == "default" ? PrepareHostInstallAsync(cancellationToken) : Task.FromResult<ExternalHostInstallPlan?>(null);
+
+		/// <summary>Requests the exact confirmed plan through the catalog's existing operation owner.</summary>
+		Task<bool> RequestHostInstallAsync(ExternalHostInstallPlan plan, Guid? confirmedPreviousOperation = null, CancellationToken cancellationToken = default)
+			=> Task.FromResult(false);
 
 		/// <summary>Dismisses the matching failed owner attempt without changing installation evidence or Activity history.</summary>
 		Task<bool> DismissOwnerFailureAsync(Guid operationId, CancellationToken cancellationToken = default) => Task.FromResult(false);
@@ -274,6 +293,10 @@ namespace UnrealToolbox
 		/// Does nothing when the saved profile is unavailable or explicit profile selection is required.
 		/// </summary>
 		void Run();
+
+		/// <summary>Requests graceful closure, then asks for explicit Force Close approval if the application remains running.</summary>
+		Task<ToolCloseResult> CloseAsync(Func<ToolCloseReason, CancellationToken, Task<bool>> confirmForceClose, CancellationToken cancellationToken = default)
+			=> Task.FromResult(new ToolCloseResult(false, "This catalog source cannot identify the application's process."));
 
 		/// <summary>
 		/// Open the directory containing the installed tool

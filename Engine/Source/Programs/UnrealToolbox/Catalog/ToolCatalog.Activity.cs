@@ -162,8 +162,13 @@ namespace UnrealToolbox
 				: outcome == ToolActivityOutcome.Succeeded ? ToolActivityReason.None
 				: operation.Status == ExternalToolOperationStatus.Completed ? ToolActivityReason.StateSave : ToolActivityReason.ObservationUnavailable;
 			TryRecordActivity(new ToolActivityRecord(operation.Id, item.Id,
-				operation.Kind == ExternalToolOperationKind.Install ? ToolActivityKind.OwnerInstall : ToolActivityKind.OwnerRemove,
-				previous?.Origin ?? (newOperation ? ToolActivityOrigin.User : ToolActivityOrigin.Unknown), previous?.StartedAtUtc ?? operation.RequestedAt,
+				operation.Kind switch
+				{
+					ExternalToolOperationKind.Install => ToolActivityKind.OwnerInstall,
+					ExternalToolOperationKind.Update => ToolActivityKind.Update,
+					_ => ToolActivityKind.OwnerRemove,
+				},
+				previous?.Origin ?? (operation.IsAutomaticUpdate ? ToolActivityOrigin.Automatic : newOperation ? ToolActivityOrigin.User : ToolActivityOrigin.Unknown), previous?.StartedAtUtc ?? operation.RequestedAt,
 				outcome is ToolActivityOutcome.Succeeded or ToolActivityOutcome.Failed ? previous?.Outcome == outcome ? previous.CompletedAtUtc : now : null, now,
 				previous?.BeforeVersion ?? (newOperation ? state.ExternalObservation?.Version : null), state.ExternalObservation?.Version,
 				state.MarketplaceSource?.Kind.ToString(), outcome, reason));

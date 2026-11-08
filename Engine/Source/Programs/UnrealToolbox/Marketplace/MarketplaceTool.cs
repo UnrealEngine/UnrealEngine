@@ -59,5 +59,18 @@ namespace UnrealToolbox
 		/// each MSI against its hash just before msiexec runs it. Toolbox refuses to run an MSI from a deployment without it.
 		/// </summary>
 		public Func<DirectoryInfo, CancellationToken, Task<IReadOnlyDictionary<string, string>>>? ExtractWithMsiHashesAsync { get; init; }
+
+		// Marketplaces create new delegates on every poll, and delegates compare by reference.
+		// Comparing them would make the catalog report every poll as a change to every tool.
+		// Add each new data member to this comparison, or the catalog does not show changes to it.
+		public virtual bool Equals(MarketplaceToolDeployment? other)
+			=> other is not null
+				&& EqualityContract == other.EqualityContract
+				&& Id == other.Id
+				&& String.Equals(Version, other.Version, StringComparison.Ordinal)
+				&& IsCached == other.IsCached;
+
+		public override int GetHashCode()
+			=> HashCode.Combine(Id, Version, IsCached);
 	}
 }

@@ -49,7 +49,7 @@ namespace UnrealToolbox
 				IHordeClientProvider? hordeClientProvider = serviceProvider.GetService<IHordeClientProvider>();
 				ToolNoticeService? notices = serviceProvider.GetService<ToolNoticeService>();
 				ToolMigrationCoordinator? migrations = serviceProvider.GetService<ToolMigrationCoordinator>();
-				_viewModel = new ToolsWindowViewModel(_catalog, toolExtensionManager, toolExtensionCatalog, telemetry, telemetryEventBuilder, settings, viewModelLogger, ShowManagedToolInstallDialogAsync, hordeClientProvider, notices, ShowTerminalLaunchDialogAsync, migrations);
+				_viewModel = new ToolsWindowViewModel(_catalog, toolExtensionManager, toolExtensionCatalog, telemetry, telemetryEventBuilder, settings, viewModelLogger, ShowManagedToolInstallDialogAsync, hordeClientProvider, notices, ShowTerminalLaunchDialogAsync, migrations, ShowHostInstallDialogAsync, CloseToolAsync);
 				InitializeMetadata(serviceProvider);
 				DataContext = _viewModel;
 			}
@@ -557,6 +557,11 @@ namespace UnrealToolbox
 		// The confirmed snapshot goes with the request, so the catalog rejects it if the tool changed while the dialog was open.
 		async Task ConfirmOwnerOperationAsync(ToolsWindowItemViewModel item, ToolOwnedToolInfo confirmed, ExternalToolOperationKind kind, string title, string content, string primaryButtonText)
 		{
+			if (kind == ExternalToolOperationKind.Install && confirmed.RequiresInstallPlan)
+			{
+				await ShowHostInstallDialogAsync(item.Item);
+				return;
+			}
 			if (TopLevel.GetTopLevel(this) is not Window owner)
 			{
 				return;
@@ -586,6 +591,124 @@ namespace UnrealToolbox
 			catch (Exception ex)
 			{
 				_logger?.LogWarning(ex, "Unable to request owner operation {Intent} for {ToolId}", kind, item.Item.Id);
+			}
+		}
+
+		internal Task<bool> ShowHostInstallDialogAsync(IToolCatalogItem item, bool isUpdate = false)
+		{
+			return TopLevel.GetTopLevel(this) is Window owner
+				? ShowHostInstallDialogAsync(owner, item, isUpdate) : Task.FromResult(false);
+		}
+
+		internal static async Task<bool> ShowHostInstallDialogAsync(Window owner, IToolCatalogItem item, bool isUpdate = false)
+		{
+			string action = isUpdate ? "Update" : "Install";
+			using CancellationTokenSource preparationCancellation = new CancellationTokenSource();
+			CancellationToken preparationToken = preparationCancellation.Token;
+			FAContentDialog dialog = new FAContentDialog
+			{
+				Title = $"{action} {item.Name}?",
+				Content = new StackPanel
+				{
+					Spacing = 12,
+					Children =
+					{
+						new TextBlock { Text = isUpdate ? "Checking update..." : "Checking installation..." },
+						new ProgressBar { IsIndeterminate = true, MinWidth = 280 },
+					},
+				},
+				PrimaryButtonText = action,
+				IsPrimaryButtonEnabled = false,
+				CloseButtonText = "Cancel",
+				DefaultButton = FAContentDialogButton.Close,
+			};
+			void CancelPreparation(object? sender, EventArgs args) => preparationCancellation.Cancel();
+			owner.Closed += CancelPreparation;
+			dialog.Closed += CancelPreparation;
+			try
+			{
+				Task<FAContentDialogResult> result = dialog.ShowAsync(owner);
+				ExternalHostInstallPlan? plan;
+				try
+				{
+					Task<ExternalHostInstallPlan?> preparation = Task.Run(() => isUpdate ? item.PrepareHostUpdateAsync(preparationToken)
+						: item.PrepareHostInstallAsync(preparationToken), preparationToken);
+					plan = await preparation.WaitAsync(preparationToken);
+				}
+				catch (OperationCanceledException) when (preparationCancellation.IsCancellationRequested)
+				{
+					return false;
+				}
+				catch (Exception exception)
+				{
+					dialog.Title = isUpdate ? "Unable to prepare update" : "Unable to prepare installation";
+					dialog.Content = exception is ExternalHostInstallRefusedException ? exception.Message
+						: "Toolbox could not verify the official source or installation prerequisites. Recheck your connection and the tool's status, then try again.";
+					dialog.PrimaryButtonText = String.Empty;
+					dialog.CloseButtonText = "Close";
+					await result;
+					return false;
+				}
+				if (result.IsCompleted || preparationCancellation.IsCancellationRequested)
+				{
+					return false;
+				}
+				if (plan == null)
+				{
+					dialog.Title = isUpdate ? "Update plan unavailable" : "Installation plan unavailable";
+					dialog.Content = "Refresh the tool's status or open its owner's setup guidance.";
+					dialog.PrimaryButtonText = String.Empty;
+					dialog.CloseButtonText = "Close";
+					await result;
+					return false;
+				}
+				ExternalToolOperation? previous = item.ToolOwned?.Operation;
+				Guid? confirmedPrevious = previous?.Status is ExternalToolOperationStatus.Unknown or ExternalToolOperationStatus.HandoffOpened ? previous.Id : null;
+				StackPanel content = new StackPanel { Spacing = 12, MaxWidth = 580 };
+				content.Children.Add(new TextBlock { Text = plan.ConfirmationSummary, TextWrapping = TextWrapping.Wrap });
+				if (plan.HasVerifiedArtifactSource)
+				{
+					TextBlock sourceStatus = new TextBlock { Name = "HostVerifiedSource", Text = "✓ Official source verified", TextWrapping = TextWrapping.Wrap };
+					sourceStatus.Bind(TextBlock.ForegroundProperty, sourceStatus.GetResourceObservable("SystemFillColorSuccessBrush"));
+					AutomationProperties.SetName(sourceStatus, "Official source verified");
+					content.Children.Add(sourceStatus);
+					TextBlock downloadStatus = new TextBlock
+					{
+						Name = "HostDownloadVerification", Text = plan.DownloadVerificationSummary, TextWrapping = TextWrapping.Wrap,
+					};
+					if (plan.DownloadVerificationUnavailable)
+					{
+						downloadStatus.Bind(TextBlock.ForegroundProperty, downloadStatus.GetResourceObservable("SystemFillColorCautionBrush"));
+					}
+					AutomationProperties.SetName(downloadStatus, plan.DownloadVerificationSummary);
+					content.Children.Add(downloadStatus);
+				}
+				if (confirmedPrevious != null)
+				{
+					content.Children.Add(new TextBlock { Text = "The earlier operation is unverified. Confirm that its setup has stopped before retrying.", TextWrapping = TextWrapping.Wrap });
+				}
+				content.Children.Add(new Expander
+				{
+					Header = "Details",
+					Content = new TextBlock { Text = plan.ConfirmationDetails, TextWrapping = TextWrapping.Wrap },
+				});
+				dialog.Content = new ScrollViewer { MaxHeight = 420, Content = content };
+				dialog.IsPrimaryButtonEnabled = plan.CanInstall;
+				if (await result != FAContentDialogResult.Primary)
+				{
+					return false;
+				}
+				if (isUpdate && item.RuntimeStatus == ToolRuntimeStatus.Running && !await CloseToolAsync(owner, item, logger: null))
+				{
+					return false;
+				}
+				return await item.RequestHostInstallAsync(plan, confirmedPrevious);
+			}
+			finally
+			{
+				owner.Closed -= CancelPreparation;
+				dialog.Closed -= CancelPreparation;
+				dialog.Hide();
 			}
 		}
 

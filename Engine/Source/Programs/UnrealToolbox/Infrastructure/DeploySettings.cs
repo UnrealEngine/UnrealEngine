@@ -92,6 +92,18 @@ namespace UnrealToolbox
 		public List<ToolExtensionSourceDeploySettings> Sources { get; set; } = new List<ToolExtensionSourceDeploySettings>();
 	}
 
+	class ToolUpdatesDeploySettings
+	{
+		public bool AutoUpdateEnabled { get; set; } = true;
+		// Fixed host sources require explicit approval. Existing managed sources retain their default.
+		public Dictionary<string, bool> AutoUpdateAllowed { get; set; } = new Dictionary<string, bool>(StringComparer.Ordinal);
+	}
+
+	class AiToolsDeploySettings
+	{
+		public bool PageEnabled { get; set; } = false;
+	}
+
 	class ToolExtensionSourceDeploySettings
 	{
 		public bool Enabled { get; set; } = true;
@@ -192,5 +204,7 @@ namespace UnrealToolbox
 		public TelemetryDeploySettings Telemetry { get; set; } = new TelemetryDeploySettings();
 		public SentryDeploySettings? Sentry { get; set; } = new SentryDeploySettings();
 		public ToolExtensionsDeploySettings ToolExtensions { get; set; } = new ToolExtensionsDeploySettings();
+		public ToolUpdatesDeploySettings ToolUpdates { get; set; } = new ToolUpdatesDeploySettings();
+		public AiToolsDeploySettings AiTools { get; set; } = new AiToolsDeploySettings();
 	}
 }

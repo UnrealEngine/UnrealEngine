@@ -50,6 +50,9 @@ namespace UnrealToolbox
 		/// </summary>
 		void OpenTool(IToolCatalogItem item) => OpenToolboxPage(ToolboxPage.Tools);
 
+		/// <summary>Runs the shared application close flow and shows Force Close confirmation when required.</summary>
+		Task<bool> CloseToolAsync(IToolCatalogItem item, CancellationToken cancellationToken = default) => Task.FromResult(false);
+
 		/// <summary>
 		/// Opens the Toolbox settings window at a registered plugin's settings page. The type must be the plugin's
 		/// exact implementation type, and the plugin must provide a settings page.

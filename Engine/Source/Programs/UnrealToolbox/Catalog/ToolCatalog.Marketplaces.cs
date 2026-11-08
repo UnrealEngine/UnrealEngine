@@ -289,6 +289,13 @@ namespace UnrealToolbox
 				SetMarketplaceTools(marketplaceTools, prunableSources, prunableSourceKinds, _refreshPassStartsAutomaticUpdates && !_mcpRefreshRequested);
 			}
 			await RefreshExternalInstallationsAsync(cancellationToken);
+			lock (_lifecycleLockObject)
+			{
+				if (_refreshPassStartsAutomaticUpdates && !_mcpRefreshRequested && !cancellationToken.IsCancellationRequested)
+				{
+					QueueAutomaticHostUpdates();
+				}
+			}
 			InjectLocalTools();
 			bool initialRefreshCompleted = _initialRefreshCompletion.Task.IsCompleted;
 			if (!initialRefreshCompleted && HasInstalledWorkspaceTool() && !HasWorkspaceProfileSnapshotForInstalledWorkspaceTools())
@@ -669,6 +676,16 @@ namespace UnrealToolbox
 						{
 							continue;
 						}
+						if (item._state.LifecycleTransitionBlocked && item._state.ToolOwnedIntegration is ToolOwnedIntegration originalOwner)
+						{
+							if (tool.ToolOwnedIntegration?.ProfileIdentity.SnapshotKey != originalOwner.ProfileIdentity.SnapshotKey || HasExternalMutation(item._state))
+							{
+								_logger.LogWarning("Ignoring changed integration for {ToolId} while its ownership transition is blocked", tool.Id);
+								continue;
+							}
+							// A rejected owner offer must not permanently block the unchanged trusted owner.
+							item._state = item._state with { LifecycleTransitionBlocked = false };
+						}
 						bool isUnrealGameSync = tool.Source?.Kind == ToolSourceKind.UnrealGameSync;
 						string? msiProductId = isUnrealGameSync ? null : tool.MsiProductId;
 						if (msiProductId == null && !item._state.IsManifestMsi && item._state.CurrentMsiProductCode != null)
@@ -681,6 +698,14 @@ namespace UnrealToolbox
 						{
 							managedToolsRoot = _toolsDir.FullName;
 						}
+						ToolOwnedToolDescriptor? previousDescriptor = item._state.ToolOwnedIntegration?.ReadDescriptor();
+						ToolOwnedToolDescriptor? nextDescriptor = tool.ToolOwnedIntegration?.ReadDescriptor();
+						bool sameExternalIdentity = previousDescriptor != null && nextDescriptor != null
+							&& previousDescriptor.ContractVersion == nextDescriptor.ContractVersion
+							&& previousDescriptor.Platform == nextDescriptor.Platform
+							&& (nextDescriptor.ContractVersion == 2
+								? previousDescriptor.ExternalInstallation?.AdapterId == nextDescriptor.ExternalInstallation?.AdapterId
+								: previousDescriptor.ExternalInstallation?.ExecutablePath == nextDescriptor.ExternalInstallation?.ExecutablePath);
 						item._state = item._state with
 						{
 							Name = tool.Name,
@@ -689,14 +714,15 @@ namespace UnrealToolbox
 							LatestMarketplace = latestDeployment,
 							MarketplaceSource = tool.Source ?? (item._state.SourceIdentityUnverified ? null : item._state.MarketplaceSource),
 							SourceIdentityUnverified = item._state.SourceIdentityUnverified && tool.Source == null,
-							DependencyNames = depNames,
-							DependencyIds = depIds,
-							MarketplaceIcon = tool.IconData,
-							ToolOwnedIntegration = tool.ToolOwnedIntegration,
+							DependencyNames = KeepIfEqual(item._state.DependencyNames, depNames),
+							DependencyIds = KeepIfEqual(item._state.DependencyIds, depIds),
+							MarketplaceIcon = KeepIfEqual(item._state.MarketplaceIcon, tool.IconData),
+							// Unchanged polls must retain the immutable owner used by in-flight checks.
+							ToolOwnedIntegration = item._state.ToolOwnedIntegration?.ProfileIdentity == tool.ToolOwnedIntegration?.ProfileIdentity
+								? item._state.ToolOwnedIntegration : tool.ToolOwnedIntegration,
 							ToolOwnedSourceAvailable = tool.ToolOwnedIntegration != null,
-							// Evidence about one executable must not vouch for a different declared executable.
-							ExternalObservation = item._state.ToolOwnedIntegration?.ReadDescriptor().ExternalInstallation?.ExecutablePath
-								== tool.ToolOwnedIntegration?.ReadDescriptor().ExternalInstallation?.ExecutablePath ? item._state.ExternalObservation : null,
+							// Evidence about one host must not vouch for a different installation identity.
+							ExternalObservation = sameExternalIdentity ? item._state.ExternalObservation : null,
 							ManagedToolsRoot = managedToolsRoot,
 							CurrentMsiProductCode = isUnrealGameSync ? null : item._state.CurrentMsiProductCode,
 							CurrentMsiUpgradeCode = isUnrealGameSync ? null : item._state.CurrentMsiUpgradeCode,
@@ -776,6 +802,14 @@ namespace UnrealToolbox
 			}
 			PostMainThreadUpdate();
 		}
+
+		// Each poll returns new list and array instances, which compare by reference. Keeping the
+		// existing instance for equal contents lets UpdateMainThread see an unchanged poll as unchanged.
+		static IReadOnlyList<T>? KeepIfEqual<T>(IReadOnlyList<T>? existing, IReadOnlyList<T>? next)
+			=> existing != null && next != null && existing.SequenceEqual(next) ? existing : next;
+
+		static byte[]? KeepIfEqual(byte[]? existing, byte[]? next)
+			=> existing != null && next != null && existing.AsSpan().SequenceEqual(next) ? existing : next;
 
 		static bool HasObservedLatestVersion(ItemState state)
 			=> state.ObservedVersion != null

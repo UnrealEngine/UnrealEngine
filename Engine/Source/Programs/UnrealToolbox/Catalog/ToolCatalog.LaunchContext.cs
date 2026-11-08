@@ -18,13 +18,34 @@ namespace UnrealToolbox
 					return null;
 				}
 				ToolOwnedToolDescriptor descriptor = integration.ReadDescriptor();
-				string executable = Environment.ExpandEnvironmentVariables(descriptor.ExternalInstallation!.ExecutablePath);
+				ExternalHostInstallation? host = state.ExternalObservation.Installations.FirstOrDefault(candidate => candidate.Id == state.ExternalObservation.SelectedInstallationId && candidate.IsUsable);
+				string executable = descriptor.ContractVersion == 2 ? host?.LauncherPath ?? String.Empty : Environment.ExpandEnvironmentVariables(descriptor.ExternalInstallation!.ExecutablePath);
 				if (!Path.IsPathFullyQualified(executable))
 				{
 					return null;
 				}
+				string? applicationUserModelId = null;
+				if (descriptor.ContractVersion == 2 && host != null)
+				{
+					if (descriptor.Platform == "windows" && host.UsesPackageVersion)
+					{
+						applicationUserModelId = host.ApplicationUserModelId;
+						if (applicationUserModelId == null || !WindowsPackagedApplicationLaunch.IsValidApplicationId(applicationUserModelId)
+							|| host.PackageIdentity == null || !applicationUserModelId.StartsWith(host.PackageIdentity + "_", StringComparison.Ordinal))
+						{
+							return null;
+						}
+					}
+					descriptor.RunCommand = new ToolCommand
+					{
+						FileName = host.RuntimePath ?? executable,
+						Arguments = host.RuntimePath == null ? null : new List<string> { executable },
+						LaunchHelper = descriptor.Platform is "windows" or "macos"
+							&& descriptor.ExternalInstallation!.AdapterId is "claude-code" or "codex" or "opencode" or "copilot-cli" or "gateway" ? "terminal" : null,
+					};
+				}
 				return new ToolLaunchContext(id, new ToolLaunchProfileId { ExternalIdentity = integration.ProfileIdentity },
-					new DirectoryReference(Path.GetDirectoryName(executable)!), descriptor, Path.GetFullPath(executable));
+					new DirectoryReference(Path.GetDirectoryName(executable)!), descriptor, Path.GetFullPath(executable), applicationUserModelId);
 			}
 			return state.Current is { Dir: not null } current && String.IsNullOrWhiteSpace(state.LifecycleError)
 				? ToolLaunchContext.FromDeployment(id, current) : null;
@@ -38,10 +59,10 @@ namespace UnrealToolbox
 				_ = RefreshExternalLaunchObservationAsync(item);
 				context = GetToolLaunchContext(item.Id, state);
 				error = "The application executable is unavailable. Refresh status or use the owner's guidance.";
-				if (!_isWindows() || HasExternalMutation(state))
+				if (state.ToolOwnedIntegration.ReadDescriptor().ContractVersion == 1 && !_isWindows() || HasExternalMutation(state))
 				{
 					context = null;
-					error = "Owner setup or removal is in progress, or this integration requires Windows.";
+					error = "Owner setup or removal is in progress, or this integration is unavailable on this platform.";
 					return false;
 				}
 				// Version and catalog refresh failures do not override independently valid launch evidence.
@@ -171,6 +192,11 @@ namespace UnrealToolbox
 			// An owner command arrives with its executable already resolved.
 			string[] arguments = (command.Arguments ?? Enumerable.Empty<string>()).Concat(additionalArguments).ToArray();
 			ThrowIfCommandRunsMsiexec(command.FileName, null, arguments, requestedByMcp, logger: _logger);
+			if (context.ApplicationUserModelId != null && String.Equals(command.FileName, context.ExternalExecutablePath, StringComparison.OrdinalIgnoreCase))
+			{
+				_processRunner.Start(new WindowsPackagedApplicationLaunch(context.ApplicationUserModelId, arguments));
+				return;
+			}
 			string directory = ToolCommand.ResolveWorkingDirectory(context.ApplicationDirectory.FullName, command.WorkingDirectory);
 			_processRunner.Start(new DetachedLaunch(command.FileName, arguments, new DirectoryReference(directory)));
 		}

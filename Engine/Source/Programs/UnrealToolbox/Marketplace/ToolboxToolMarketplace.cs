@@ -14,20 +14,22 @@ namespace UnrealToolbox
 		readonly DeploySettings _settings;
 		readonly ILogger<ToolboxToolMarketplace> _logger;
 		readonly Func<bool> _isWindows;
+		readonly Func<bool> _isMacOS;
 		readonly object _lockObject = new object();
 		IReadOnlyList<MarketplaceTool> _trustedTools = Array.Empty<MarketplaceTool>();
 
 		public event Action? OnStateChanged { add { } remove { } }
-		public bool IsConfigured => _isWindows() && _settings.ToolOwnedTools.HasValue
+		public bool IsConfigured => (_isWindows() || _isMacOS()) && _settings.ToolOwnedTools.HasValue
 			&& _settings.ToolOwnedTools.Value.ValueKind != JsonValueKind.Null;
 		public ToolSourceInfo Source => BuiltInSource;
 		public bool LastRefreshWasAuthoritative { get; private set; }
 
-		public ToolboxToolMarketplace(DeploySettings settings, ILogger<ToolboxToolMarketplace> logger, Func<bool>? isWindows = null)
+		public ToolboxToolMarketplace(DeploySettings settings, ILogger<ToolboxToolMarketplace> logger, Func<bool>? isWindows = null, Func<bool>? isMacOS = null)
 		{
 			_settings = settings;
 			_logger = logger;
 			_isWindows = isWindows ?? OperatingSystem.IsWindows;
+			_isMacOS = isMacOS ?? OperatingSystem.IsMacOS;
 		}
 
 		public Task<IReadOnlyList<MarketplaceTool>> GetToolsAsync(CancellationToken cancellationToken)
@@ -36,7 +38,7 @@ namespace UnrealToolbox
 			lock (_lockObject)
 			{
 				cancellationToken.ThrowIfCancellationRequested();
-				if (!_isWindows() || _settings.ToolOwnedTools == null || _settings.ToolOwnedTools.Value.ValueKind == JsonValueKind.Null)
+				if ((!_isWindows() && !_isMacOS()) || _settings.ToolOwnedTools == null || _settings.ToolOwnedTools.Value.ValueKind == JsonValueKind.Null)
 				{
 					cancellationToken.ThrowIfCancellationRequested();
 					_trustedTools = Array.Empty<MarketplaceTool>();
@@ -63,6 +65,10 @@ namespace UnrealToolbox
 					{
 						ToolOwnedToolDescriptor descriptor = entry.Deserialize<ToolOwnedToolDescriptor>(ToolManifestJson.DeserializerOptions)
 							?? throw new InvalidDataException("The descriptor must be an object.");
+						if (descriptor.Platform == "windows" && !_isWindows() || descriptor.Platform == "macos" && !_isMacOS())
+						{
+							continue;
+						}
 						ValidateNoPackageAssets(descriptor);
 						ToolOwnedIntegration integration = new ToolOwnedIntegration(descriptor, Source);
 						MarketplaceTool tool = new MarketplaceTool(integration.ToolId, integration.Name, integration.Description, null, null,

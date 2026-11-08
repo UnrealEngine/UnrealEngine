@@ -21,6 +21,7 @@ namespace UnrealToolbox
 	}
 
 	internal delegate Task<ManagedToolInstallRequest?> ManagedToolInstallDialogDelegate(IToolCatalogItem item);
+	internal delegate Task<bool> HostInstallDialogDelegate(IToolCatalogItem item, bool isUpdate);
 
 	partial class ToolsWindowItemViewModel : ObservableObject, IDisposable
 	{
@@ -112,6 +113,8 @@ namespace UnrealToolbox
 		readonly IToolCatalog _catalog;
 		readonly IWorkspaceProfileLoading? _workspaceProfileLoading;
 		readonly ManagedToolInstallDialogDelegate? _showInstallDialog;
+		readonly HostInstallDialogDelegate? _showHostInstallDialog;
+		readonly Func<IToolCatalogItem, Task<bool>>? _showCloseDialog;
 		readonly TerminalLaunchDialogDelegate? _showTerminalDialog;
 		readonly ToolNoticeService? _notices;
 		readonly ToolMigrationCoordinator? _migrations;
@@ -128,7 +131,7 @@ namespace UnrealToolbox
 		public bool AreActionsEnabled => AreActionsEnabledFor(_item);
 		public string? ActionsDisabledReason => AreActionsEnabled ? null : "External listing actions are temporarily disabled.";
 
-		public ToolsWindowItemViewModel(IToolCatalogItem item, IToolCatalog catalog, ManagedToolInstallDialogDelegate? showInstallDialog = null, ToolNoticeService? notices = null, TerminalLaunchDialogDelegate? showTerminalDialog = null, ToolMigrationCoordinator? migrations = null)
+		public ToolsWindowItemViewModel(IToolCatalogItem item, IToolCatalog catalog, ManagedToolInstallDialogDelegate? showInstallDialog = null, ToolNoticeService? notices = null, TerminalLaunchDialogDelegate? showTerminalDialog = null, ToolMigrationCoordinator? migrations = null, HostInstallDialogDelegate? showHostInstallDialog = null, Func<IToolCatalogItem, Task<bool>>? showCloseDialog = null)
 		{
 			_item = item;
 			_migrations = migrations;
@@ -136,6 +139,8 @@ namespace UnrealToolbox
 			_catalog = catalog;
 			_workspaceProfileLoading = IsMetadataOnly ? null : catalog as IWorkspaceProfileLoading;
 			_showInstallDialog = showInstallDialog;
+			_showHostInstallDialog = showHostInstallDialog;
+			_showCloseDialog = showCloseDialog;
 			_showTerminalDialog = showTerminalDialog;
 			_notices = notices;
 			if (_notices != null)
@@ -272,6 +277,12 @@ namespace UnrealToolbox
 
 		[ObservableProperty]
 		bool _showRunInTerminal;
+
+		[ObservableProperty]
+		bool _showClose;
+
+		[ObservableProperty]
+		bool _showCloseButton;
 
 		[ObservableProperty]
 		bool _showOpenFolder;
@@ -460,16 +471,16 @@ namespace UnrealToolbox
 			Category = ToolItemCategory.Installed;
 		}
 
-		// The application owner decides versions, updates, and removal, so managed actions never apply.
+		// Owner-managed installations use their reviewed adapter rather than managed deployment actions.
 		void ApplyToolOwnedMode(ToolOwnedToolInfo owned)
 		{
 			ExternalToolObservation observation = owned.Observation;
-			ExternalToolOperation? operation = owned.Operation;
+			ExternalToolOperation? operation = IsPreviousOperationObserved(owned) ? null : owned.Operation;
 			bool needsRetryConfirmation = !owned.IsBusy && operation?.Status is ExternalToolOperationStatus.Unknown or ExternalToolOperationStatus.HandoffOpened;
 			bool installed = IsToolOwnedInstalled(observation);
 
 			IsBusy = owned.IsBusy;
-			ShowUpdate = false;
+			ShowUpdate = owned.SupportsUpdate && observation.HasUpdate;
 			ShowRepair = false;
 			ShowRemove = false;
 			ShowForgetInstallation = false;
@@ -480,8 +491,9 @@ namespace UnrealToolbox
 			ShowAdditionalArguments = false;
 
 			ShowAdd = owned.CanInstall && !needsRetryConfirmation;
-			CanInstall = ShowAdd && AreActionsEnabled;
-			InstallActionTooltip = owned.OpensSetupPage ? $"Open setup with {owned.OwnerName}" : "Install";
+			CanInstall = (ShowAdd || owned.CanUpdate) && AreActionsEnabled;
+			InstallActionTooltip = ShowUpdate ? "Review the update from this installation's source"
+				: owned.OpensSetupPage ? $"Open setup with {owned.OwnerName}" : "Install";
 			ShowOwnerRetryInstall = owned.CanInstall && needsRetryConfirmation;
 			ShowOwnerRemove = owned.CanRemove;
 			ShowManage = owned.ManagementUrl != null;
@@ -498,16 +510,21 @@ namespace UnrealToolbox
 
 			string? failure = operation?.Status is ExternalToolOperationStatus.Failed or ExternalToolOperationStatus.Unknown ? operation.Message : null;
 			// Log access does not depend on Pending, so it survives a restart after an uncertain handoff.
-			ShowStatusLink = failure != null || observation.Error != null;
+			ShowStatusLink = owned.Operation?.Status is ExternalToolOperationStatus.Failed or ExternalToolOperationStatus.Unknown || observation.Error != null;
 			Status = owned.IsBusy || failure != null || operation?.Status == ExternalToolOperationStatus.HandoffOpened
 				? operation?.Message ?? String.Empty
-				: observation.Error ?? String.Empty;
+				: observation.Error ?? observation.UpdateError ?? String.Empty;
 			ShowStatusText = !owned.IsBusy && !String.IsNullOrWhiteSpace(Status);
 
 			IsStatusBadgeClickable = false;
 			if (owned.IsBusy)
 			{
-				StatusText = operation?.Kind == ExternalToolOperationKind.Remove ? "Removing..." : "Installing...";
+				StatusText = operation?.Kind switch
+				{
+					ExternalToolOperationKind.Remove => "Removing...",
+					ExternalToolOperationKind.Update => "Updating...",
+					_ => "Installing...",
+				};
 				StatusBrush = CreateBrush(s_busyColor);
 			}
 			else if (operation?.Status == ExternalToolOperationStatus.Failed)
@@ -522,13 +539,19 @@ namespace UnrealToolbox
 			}
 			else if (operation?.Status == ExternalToolOperationStatus.Unknown)
 			{
-				StatusText = "Unconfirmed";
+				StatusText = operation.Kind switch
+				{
+					ExternalToolOperationKind.Update => "Update not verified",
+					ExternalToolOperationKind.Remove => "Removal not verified",
+					_ => "Install not verified",
+				};
 				StatusBrush = CreateBrush(s_blockedColor);
 			}
 			else if (installed)
 			{
-				StatusText = "Installed";
-				StatusBrush = CreateBrush(s_installedColor);
+				StatusText = ShowUpdate ? "Update" : "Installed";
+				StatusBrush = CreateBrush(ShowUpdate ? s_updateColor : s_installedColor);
+				IsStatusBadgeClickable = ShowUpdate && CanInstall;
 			}
 			else if (observation.Presence == ExternalToolPresence.Absent)
 			{
@@ -548,7 +571,8 @@ namespace UnrealToolbox
 			SecondaryBadgeText = ShowRun ? "Run" : ShowOpenFolder ? "Open" : String.Empty;
 			SecondaryBadgeBrush = CreateBrush(ShowSecondaryBadge ? s_runColor : s_transparentColor);
 
-			Category = owned.IsBusy || installed ? ToolItemCategory.Installed : ToolItemCategory.Available;
+			Category = !owned.IsBusy && ShowUpdate ? ToolItemCategory.UpdateAvailable
+				: owned.IsBusy || installed ? ToolItemCategory.Installed : ToolItemCategory.Available;
 		}
 
 		// Unknown presence keeps the last confirmed result, so a failed check does not hide a working installation.
@@ -556,19 +580,44 @@ namespace UnrealToolbox
 			=> observation.Presence == ExternalToolPresence.Present
 				|| (observation.Presence == ExternalToolPresence.Unknown && observation.LastConfirmedPresence == ExternalToolPresence.Present);
 
-		// A tool-owned item's source identity names where Toolbox found the descriptor. Users need to know where the owner distributes the application.
+		// Fresh installation evidence can supersede the badge without changing the retained installer outcome.
+		static bool IsPreviousOperationObserved(ToolOwnedToolInfo owned)
+		{
+			if (owned.IsBusy || !owned.CanLaunch
+				|| owned.Operation is not { Status: ExternalToolOperationStatus.Failed or ExternalToolOperationStatus.Unknown } operation
+				|| owned.Observation is not { Presence: ExternalToolPresence.Present, IsStale: false, Error: null, LastSuccessfulObservation: DateTimeOffset observed } observation
+				|| observed <= operation.RequestedAt)
+			{
+				return false;
+			}
+			if (operation.Kind == ExternalToolOperationKind.Install)
+			{
+				return owned.RequiresInstallPlan && operation.Status == ExternalToolOperationStatus.Unknown;
+			}
+			if (operation.Kind != ExternalToolOperationKind.Update || !Version.TryParse(observation.Version, out Version? installedVersion)
+				|| !Version.TryParse(operation.UpdateTarget, out Version? targetVersion))
+			{
+				return false;
+			}
+			Version installed = new Version(installedVersion.Major, installedVersion.Minor, Math.Max(0, installedVersion.Build), Math.Max(0, installedVersion.Revision));
+			Version requested = new Version(targetVersion.Major, targetVersion.Minor, Math.Max(0, targetVersion.Build), Math.Max(0, targetVersion.Revision));
+			return installed >= requested && (observation.OwnerUpdateAvailable != true || installed > requested);
+		}
+
+		// Tool-owned hosts share one browsing source. Installer plans name the official distribution source.
 		internal static ToolSourceInfo? GetDisplaySource(IToolCatalogItem item)
 		{
 			if (item.ToolOwned == null)
 			{
 				return item.Source;
 			}
-			return item.ToolOwned.SourceName is string sourceName ? new ToolSourceInfo(ToolSourceKind.External, sourceName) : null;
+			return item.ToolOwned.SourceName != null ? new ToolSourceInfo(ToolSourceKind.External, "External") : null;
 		}
 
 		internal static bool AreActionsEnabledFor(IToolCatalogItem item)
-			=> GetDisplaySource(item) is not { Kind: ToolSourceKind.External } source
-				|| !String.Equals(source.Detail, "External", StringComparison.OrdinalIgnoreCase);
+			=> item.ToolOwned is ToolOwnedToolInfo owned
+				? !String.Equals(owned.SourceName, "External", StringComparison.OrdinalIgnoreCase)
+				: item.Source is not { Kind: ToolSourceKind.External } source || !String.Equals(source.Detail, "External", StringComparison.OrdinalIgnoreCase);
 
 		void ApplyOwnershipMode(ToolOwnedToolInfo? owned)
 		{
@@ -589,7 +638,7 @@ namespace UnrealToolbox
 			OnPropertyChanged(nameof(ActionsDisabledReason));
 		}
 
-		// Only the installed application reports its version. A catalog version would misstate what is installed.
+		// Owner release metadata stays separate from the version observed in the installed application.
 		void UpdateVersionText(ToolOwnedToolInfo? owned)
 		{
 			if (owned == null)
@@ -598,11 +647,24 @@ namespace UnrealToolbox
 				VersionText = ComputeVersionText();
 				return;
 			}
-			string? version = IsToolOwnedInstalled(owned.Observation) ? owned.Observation.Version : null;
+			string? version = IsToolOwnedInstalled(owned.Observation) ? owned.Observation.DisplayVersion : null;
+			if (owned.Observation.UsesPackageVersion)
+			{
+				VersionText = version ?? "Installed version unknown";
+				VersionTooltip = $"Application version: {version ?? "unknown"}.\nInstalled package version: {owned.Observation.Version ?? "unknown"}."
+					+ (owned.Observation.LatestVersion is string packageVersion ? $"\nAvailable package version: {packageVersion}." : String.Empty);
+				return;
+			}
 			if (version == null)
 			{
 				VersionText = IsToolOwnedInstalled(owned.Observation) ? "Installed version unknown" : String.Empty;
 				VersionTooltip = VersionText;
+				return;
+			}
+			if (ShowUpdate && owned.Observation.LatestVersion is string latest)
+			{
+				VersionText = $"{ShortenVersion(version)} \u2192 {ShortenVersion(latest)}";
+				VersionTooltip = $"{version} \u2192 {latest}";
 				return;
 			}
 			VersionText = ShortenVersion(version);
@@ -612,6 +674,9 @@ namespace UnrealToolbox
 		string UpdateRuntimeStatus()
 		{
 			ToolRuntimeStatus? runtimeStatus = _item.RuntimeStatus;
+			ShowClose = runtimeStatus is ToolRuntimeStatus.Running or ToolRuntimeStatus.Unknown;
+			ShowCloseButton = runtimeStatus == ToolRuntimeStatus.Running;
+			ShowPlay &= !ShowCloseButton;
 			if (StatusText == "Installed" && runtimeStatus == ToolRuntimeStatus.Running)
 			{
 				StatusText = "Running";
@@ -697,7 +762,7 @@ namespace UnrealToolbox
 			ShowAdd = _item.Latest != null && current == null;
 			ShowUpdate = hasUsableCurrent && HasMarketplaceUpdate();
 			CanInstall = _item.IsInstallReady && (pending == null || pending.Failed) && (String.IsNullOrWhiteSpace(lifecycleError) || _item.IsInstallHandoffPending || IsOwnedInstallRetry);
-			bool waitingForMarketplace = (ShowAdd || ShowUpdate) && !_item.IsInstallReady && String.IsNullOrWhiteSpace(lifecycleError);
+			bool waitingForMarketplace = _item.ToolOwned == null && (ShowAdd || ShowUpdate) && !_item.IsInstallReady && String.IsNullOrWhiteSpace(lifecycleError);
 			InstallActionTooltip = !String.IsNullOrWhiteSpace(lifecycleError)
 				? lifecycleError
 				: pending?.Failed == true && !String.IsNullOrWhiteSpace(pending.Message)
@@ -751,7 +816,7 @@ namespace UnrealToolbox
 
 			if (source != null)
 			{
-				SourceTooltip = source.Detail;
+				SourceTooltip = _item.ToolOwned?.SourceName ?? source.Detail;
 				if (source.Kind == ToolSourceKind.Horde)
 				{
 					SourceLabel = "Horde";
@@ -889,6 +954,12 @@ namespace UnrealToolbox
 			PinOrder = _item.PinOrder;
 			PinBadgeText = _item.IsPinned ? "Unpin" : "Pin";
 
+			UpdateGridTooltip(waitingForMarketplace, lifecycleError, runtimeTooltip);
+			ApplyItemMetadata();
+		}
+
+		void UpdateGridTooltip(bool waitingForMarketplace, string? lifecycleError, string runtimeTooltip)
+		{
 			// Build combined tooltip for grid tiles
 			StringBuilder tipBuilder = new StringBuilder();
 			tipBuilder.Append(Description);
@@ -923,7 +994,6 @@ namespace UnrealToolbox
 				tipBuilder.Append(runtimeTooltip);
 			}
 			GridTooltip = tipBuilder.ToString();
-			ApplyItemMetadata();
 		}
 
 		void UpdateProfiles()
@@ -1156,12 +1226,13 @@ namespace UnrealToolbox
 			ShowInitialsAvatar = IconImage == null;
 		}
 
-		// Toolbox-shipped descriptors cannot reference an icon file, so an installed application shows the icon from its own executable.
+		// Toolbox-shipped descriptors use the installed application's registered icon or executable artwork.
 		byte[]? GetToolOwnedExecutableIcon()
 		{
 			ExternalToolObservation? observation = _item.ToolOwned?.Observation;
+			ExternalHostInstallation? selected = observation?.Installations.FirstOrDefault(installation => installation.Id == observation.SelectedInstallationId && installation.IsUsable);
 			return observation?.ExecutablePath != null && IsToolOwnedInstalled(observation)
-				? ToolExtensionIconResolver.GetAssociatedIconBytes(observation.ExecutablePath)
+				? ToolExtensionIconResolver.GetAssociatedIconBytes(observation.ExecutablePath, selected?.ApplicationUserModelId)
 				: null;
 		}
 
@@ -1351,6 +1422,14 @@ namespace UnrealToolbox
 			{
 				return false;
 			}
+			if (_item.ToolOwned?.RequiresInstallPlan == true)
+			{
+				return _showHostInstallDialog != null && await _showHostInstallDialog(_item, isUpdate: false);
+			}
+			if (_item.Current != null && _item.RuntimeStatus == ToolRuntimeStatus.Running && _showCloseDialog != null && !await _showCloseDialog(_item))
+			{
+				return false;
+			}
 
 			if (_item.IsInstallHandoffPending || _item.IsOwnedMsiRetryPending || !_item.SupportsManagedRootSelection || _showInstallDialog == null)
 			{
@@ -1426,12 +1505,22 @@ namespace UnrealToolbox
 
 		public Task RecheckLocationAsync() => AreActionsEnabled ? _item.RecheckLocationAsync() : Task.CompletedTask;
 
-		public void Update()
+		public async Task<bool> UpdateAsync()
 		{
-			if (AreActionsEnabled && CanInstall)
+			if (!AreActionsEnabled || !CanInstall)
 			{
-				_item.Install();
+				return false;
 			}
+			if (_item.ToolOwned is ToolOwnedToolInfo owned)
+			{
+				return owned.CanUpdate && _showHostInstallDialog != null && await _showHostInstallDialog(_item, isUpdate: true);
+			}
+			if (_item.RuntimeStatus == ToolRuntimeStatus.Running && _showCloseDialog != null && !await _showCloseDialog(_item))
+			{
+				return false;
+			}
+			_item.Install();
+			return true;
 		}
 
 		bool IsOwnedInstallRetry => _item.IsOwnedMsiRetryPending && _item.Pending?.Deployment is not (CurrentToolDeploymentInfo or MsiRepairDeploymentInfo);
@@ -1488,12 +1577,12 @@ namespace UnrealToolbox
 				}
 				else
 				{
-					Update();
+					await UpdateAsync();
 				}
 			}
 			else if (String.Equals(StatusText, "Update", StringComparison.Ordinal))
 			{
-				Update();
+				await UpdateAsync();
 			}
 			else if (String.Equals(StatusText, "Install", StringComparison.Ordinal))
 			{

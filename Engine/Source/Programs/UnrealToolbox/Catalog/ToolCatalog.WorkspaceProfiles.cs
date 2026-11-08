@@ -135,7 +135,8 @@ namespace UnrealToolbox
 				bool refused = IsExpectedRefusal(ex);
 				FailSentryOperation(operation, ex);
 				CaptureOperationFailure(ex, "tool.launch");
-				error = ex is ProcessStartException ? "The terminal helper could not start. Check the Toolbox installation and command-line length." : ex.Message;
+				error = ex is ProcessStartException && (forceTerminal || profile.Command.LaunchHelper == "terminal")
+					? "The terminal helper could not start. Check the Toolbox installation and command-line length." : ex.Message;
 				_logger.LogWarning(ex, "Failed to launch tool {ToolId} profile: {Message}", item.Id, ex.Message);
 				RecordToolLaunch(item, current, success: false, GetElapsedMilliseconds(stopwatch), refused ? ClassifyErrorKind(ex) : ToolboxTelemetryErrorKind.ProcessFailed, refused);
 				_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);

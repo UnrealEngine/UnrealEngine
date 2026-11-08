@@ -90,6 +90,12 @@ namespace UnrealToolbox
 		/// </summary>
 		public ToolCommand? UninstallCommand { get; set; }
 
+		/// <summary>Optional direct command or helper that requests graceful application closure.</summary>
+		public ToolCommand? CloseCommand { get; set; }
+
+		/// <summary>Optional MCP close action. Declare either closeCommand or closeMcp.</summary>
+		public ToolMcpCloseCommand? CloseMcp { get; set; }
+
 		/// <summary>
 		/// Command to run when launching the tool.
 		/// Can be a single ToolCommand object or an array of ToolCommand profiles.
@@ -729,8 +735,21 @@ namespace UnrealToolbox
 				return false;
 			}
 
+			foreach (string directory in GetPathDirectories(target => pathEnvironmentReader(target), OperatingSystem.IsWindows()))
+			{
+				if (TryResolveDirectoryExecutable(directory, executableNames, out executablePath))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/// <summary>Enumerates process PATH directories, followed by Windows User and Machine PATH directories when requested.</summary>
+		public static IEnumerable<string> GetPathDirectories(Func<EnvironmentVariableTarget, string?> pathEnvironmentReader, bool includePersistedWindowsPath)
+		{
 			List<EnvironmentVariableTarget> targets = new List<EnvironmentVariableTarget> { EnvironmentVariableTarget.Process };
-			if (OperatingSystem.IsWindows())
+			if (includePersistedWindowsPath)
 			{
 				targets.Add(EnvironmentVariableTarget.User);
 				targets.Add(EnvironmentVariableTarget.Machine);
@@ -746,13 +765,9 @@ namespace UnrealToolbox
 
 				foreach (string rawDirectory in pathValue.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
 				{
-					if (TryResolveDirectoryExecutable(rawDirectory.Trim('"'), executableNames, out executablePath))
-					{
-						return true;
-					}
+					yield return rawDirectory.Trim('"');
 				}
 			}
-			return false;
 		}
 
 		[SupportedOSPlatform("windows")]

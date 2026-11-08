@@ -6,6 +6,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
@@ -19,6 +20,57 @@ namespace UnrealToolbox.Tests
 	/// </summary>
 	public class ProcessLaunchTests
 	{
+		[Theory]
+		[InlineData("")]
+		[InlineData("shell:AppsFolder\\OpenAI.Codex_2p2nqsd0c76g0!App")]
+		[InlineData("OpenAI.Codex_2p2nqsd0c76g0!App\n")]
+		[InlineData("OpenAI.Codex_2p2nqsd0c76g0!App!Other")]
+		[InlineData("OpenAI.Codex_2p2nqsd0c76g0!../App")]
+		public void WindowsPackageLaunchRejectsMalformedActivationIdentities(string identity)
+			=> Assert.Throws<ArgumentException>(() => new WindowsPackagedApplicationLaunch(identity, Array.Empty<string>()));
+
+		[Fact]
+		public void WindowsPackageActivationRejectsArgumentsThatWouldBeTruncatedByTheNativeApi()
+			=> Assert.Throws<ArgumentException>(() => new WindowsPackagedApplicationLaunch("OpenAI.Codex_2p2nqsd0c76g0!App", new[] { "before\0after" }));
+
+		[Fact]
+		public void WindowsPackageActivationPreservesNativeArgumentBoundaries()
+		{
+			Assert.SkipWhen(!OperatingSystem.IsWindows(), "Windows argument parsing requires Windows.");
+			string[] arguments = { "", "plain", "two words", "a\tb", "a\"b", @"C:\path with spaces\", @"trailing\", "\\\"", "line\nbreak", "\"quoted\"", "--flag=two words" };
+			WindowsPackagedApplicationLaunch launch = new WindowsPackagedApplicationLaunch("OpenAI.Codex_2p2nqsd0c76g0!App", arguments);
+			IntPtr parsed = CommandLineToArgvW("\"app.exe\" " + launch.CommandLine, out int count);
+			Assert.NotEqual(IntPtr.Zero, parsed);
+			try
+			{
+				Assert.Equal(arguments.Length + 1, count);
+				for (int index = 0; index < arguments.Length; index++)
+				{
+					Assert.Equal(arguments[index], Marshal.PtrToStringUni(Marshal.ReadIntPtr(parsed, (index + 1) * IntPtr.Size)));
+				}
+			}
+			finally
+			{
+				LocalFree(parsed);
+			}
+		}
+
+		[Fact]
+		public void WindowsPackageActivationMapsAnUnregisteredEntryToAStartFailure()
+		{
+			Assert.SkipWhen(!OperatingSystem.IsWindows(), "Windows package activation requires Windows.");
+			ProcessRunner runner = new ProcessRunner();
+			WindowsPackagedApplicationLaunch launch = new WindowsPackagedApplicationLaunch("UnrealToolbox.Missing.TestPackage_0123456789abc!App", Array.Empty<string>());
+			ProcessStartException exception = Assert.Throws<ProcessStartException>(() => runner.Start(launch));
+			Assert.IsType<COMException>(exception.InnerException);
+		}
+
+		[DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+		static extern IntPtr CommandLineToArgvW(string commandLine, out int count);
+
+		[DllImport("kernel32.dll")]
+		static extern IntPtr LocalFree(IntPtr memory);
+
 		sealed class FailingHandleLaunch : BclProcessLaunch, IAwaitableLaunchBlock
 		{
 			readonly string _executable;
@@ -367,6 +419,33 @@ namespace UnrealToolbox.Tests
 
 			Assert.Equal(0, await handle.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10)));
 			Assert.Contains(lines, line => line.Contains("stdin-finished", StringComparison.Ordinal));
+		}
+
+		[Fact]
+		public async Task ContainedLaunch_applies_environment_overrides_only_to_its_child()
+		{
+			string name = "TOOLBOX_PROVIDER_CHILD_" + Guid.NewGuid().ToString("N");
+			string? original = Environment.GetEnvironmentVariable(name);
+			string? originalPath = Environment.GetEnvironmentVariable("PATH");
+			List<string> lines = new List<string>();
+			MergedOutputBlock pipe = new MergedOutputBlock(line =>
+			{
+				if (line.StartsWith(name + "=", StringComparison.Ordinal) || line.StartsWith("PATH=", OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+				{
+					lock (lines) { lines.Add(line.StartsWith(name + "=", StringComparison.Ordinal) ? line : "path-present"); }
+				}
+			});
+			(string executable, string[] arguments) = OperatingSystem.IsWindows() ? ShellCommand("set") : ("/usr/bin/env", Array.Empty<string>());
+			ContainedLaunch launch = new ContainedLaunch(executable, arguments)
+			{
+				Output = pipe, CloseStandardInput = true,
+				EnvironmentOverrides = new Dictionary<string, string?> { [name] = "gateway-child", ["PATH"] = null },
+			};
+			await using IAwaitableProcessHandle handle = new ProcessRunner().Start(launch);
+			Assert.Equal(0, await handle.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10)));
+			Assert.Equal(new[] { name + "=gateway-child" }, lines);
+			Assert.Equal(original, Environment.GetEnvironmentVariable(name));
+			Assert.Equal(originalPath, Environment.GetEnvironmentVariable("PATH"));
 		}
 
 		[Fact]

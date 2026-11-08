@@ -8,7 +8,7 @@ namespace UnrealToolbox
 	public sealed class ToolOwnedToolDescriptor : ToolConfig
 	{
 		/// <summary>Supported descriptor contract version.</summary>
-		public const int CurrentContractVersion = 1;
+		public const int CurrentContractVersion = 2;
 
 		/// <summary>Descriptor contract version. This is not an application version.</summary>
 		public int ContractVersion { get; set; }
@@ -25,7 +25,7 @@ namespace UnrealToolbox
 		/// <summary>Catalog description.</summary>
 		public string Description { get; set; } = String.Empty;
 
-		/// <summary>Application platform. Contract version 1 supports Windows.</summary>
+		/// <summary>Application platform. Version 1 supports Windows. Version 2 supports Windows and macOS.</summary>
 		public string Platform { get; set; } = String.Empty;
 	}
 
@@ -44,6 +44,9 @@ namespace UnrealToolbox
 
 		/// <summary>Fully qualified Windows executable path. Environment references are supported.</summary>
 		public string ExecutablePath { get; set; } = String.Empty;
+
+		/// <summary>Version 2 fixed adapter identity. Reviewed application code owns package observation and installation arguments.</summary>
+		public string? AdapterId { get; set; }
 
 		/// <summary>HTTPS setup handoff used when no installCommand is declared.</summary>
 		public string? SetupUrl { get; set; }

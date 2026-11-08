@@ -35,7 +35,7 @@ namespace UnrealToolbox
 				throw new ArgumentException("Telemetry event name must be a stable Toolbox event name.", nameof(eventName));
 			}
 
-			IReadOnlyDictionary<string, object?> redactedProperties = ToolboxTelemetryRedactor.RedactProperties(properties);
+			IReadOnlyDictionary<string, object?> redactedProperties = ToolboxTelemetryRedactor.RedactEventProperties(eventName, properties);
 			return new ToolboxTelemetryEvent(
 				eventName,
 				ToolboxTelemetrySchema.SchemaVersion,
@@ -44,6 +44,18 @@ namespace UnrealToolbox
 				BuildChannel,
 				_utcNow().ToUniversalTime(),
 				redactedProperties);
+		}
+
+		public ToolboxTelemetryEvent? CreateAiToolActionCompleted(string toolId, string action, string outcome, long durationMs)
+		{
+			ToolboxTelemetryEvent telemetryEvent = Create(ToolboxTelemetryEventNames.AiToolActionCompleted, new Dictionary<string, object?>
+			{
+				["toolId"] = toolId,
+				["action"] = action,
+				["outcome"] = outcome,
+				["durationMs"] = durationMs,
+			});
+			return telemetryEvent.Properties.Count == 4 ? telemetryEvent : null;
 		}
 	}
 }

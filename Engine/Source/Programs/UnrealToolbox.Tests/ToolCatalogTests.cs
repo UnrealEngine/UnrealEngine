@@ -12100,6 +12100,65 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
+		public void UnchangedMarketplacePollRaisesNoChangeNotifications()
+		{
+			// Each poll builds new deployment delegates, dependency lists and icon arrays. Reporting those as changes
+			// rebuilt the Tools view for every tool on every refresh and blocked the UI thread.
+			ToolId toolId = new ToolId("unchanged-poll");
+			ToolId dependencyId = new ToolId("unchanged-poll-dependency");
+			MarketplaceTool Poll() => MakeTool(toolId, "LaunchIt", deps: new[] { dependencyId }, latest: MakeMarketplaceDeployment()) with { IconData = new byte[] { 1, 2, 3 } };
+			ToolCatalog catalog = CreateCatalog();
+			ApplyAndFlush(catalog, Poll(), MakeTool(dependencyId, "Coordinator"));
+			IToolCatalogItem item = ((IToolCatalog)catalog).Items.Single(candidate => candidate.Id == toolId);
+			int catalogNotifications = 0;
+			int itemNotifications = 0;
+			catalog.OnItemsChanged += () => catalogNotifications++;
+			item.OnItemChanged += () => itemNotifications++;
+
+			ApplyAndFlush(catalog, Poll(), MakeTool(dependencyId, "Coordinator"));
+
+			Assert.Equal(0, catalogNotifications);
+			Assert.Equal(0, itemNotifications);
+		}
+
+		[Theory]
+		[InlineData("000000000000000000000004", "1.0")]
+		[InlineData("000000000000000000000002", "1.1")]
+		public void MarketplacePollWithNewDeploymentRaisesItemChange(string deploymentId, string version)
+		{
+			// Unchanged polls are detected by deployment id and version, so a change to either must still reach the UI.
+			ToolId toolId = new ToolId("new-release");
+			ToolCatalog catalog = CreateCatalog();
+			ApplyAndFlush(catalog, MakeTool(toolId, "LaunchIt", latest: MakeMarketplaceDeployment()));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			int itemNotifications = 0;
+			item.OnItemChanged += () => itemNotifications++;
+
+			ApplyAndFlush(catalog, MakeTool(toolId, "LaunchIt", latest: MakeMarketplaceDeployment(deploymentId, version)));
+
+			Assert.Equal(1, itemNotifications);
+			Assert.Equal(new ToolDeploymentId(BinaryId.Parse(deploymentId)), item.Latest?.Id);
+			Assert.Equal(version, item.Latest?.Version);
+		}
+
+		[Fact]
+		public void MarketplacePollWithNewIconRaisesItemChange()
+		{
+			// Equal icon bytes keep the old array to skip unchanged polls, so different bytes must still replace it.
+			ToolId toolId = new ToolId("new-icon");
+			ToolCatalog catalog = CreateCatalog();
+			ApplyAndFlush(catalog, MakeTool(toolId, "LaunchIt") with { IconData = new byte[] { 1, 2, 3 } });
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			int itemNotifications = 0;
+			item.OnItemChanged += () => itemNotifications++;
+
+			ApplyAndFlush(catalog, MakeTool(toolId, "LaunchIt") with { IconData = new byte[] { 1, 2, 4 } });
+
+			Assert.Equal(1, itemNotifications);
+			Assert.Equal(new byte[] { 1, 2, 4 }, item.MarketplaceIcon);
+		}
+
+		[Fact]
 		public void SetMarketplaceToolsNoDependenciesAllItemsHaveEmptyRequiredBy()
 		{
 			ToolCatalog catalog = CreateCatalog();

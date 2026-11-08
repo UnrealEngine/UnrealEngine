@@ -59,12 +59,73 @@ namespace UnrealToolbox
 		public IReadOnlyDictionary<string, ToolRuntimeStatus> Read(IReadOnlyCollection<string> executablePaths, CancellationToken cancellationToken)
 			=> Match(executablePaths, Observe(false, cancellationToken), OperatingSystem.IsWindows(), cancellationToken);
 
+		internal static IReadOnlyDictionary<string, ToolRuntimeStatus> MatchRuntime(IReadOnlyCollection<string> executablePaths,
+			IReadOnlyList<ProcessInfo> processes, bool isWindows, IReadOnlyCollection<string> nodeRuntimePaths, CancellationToken cancellationToken = default)
+		{
+			IReadOnlyDictionary<string, ToolRuntimeStatus> observed = Match(executablePaths, processes, isWindows, cancellationToken);
+			if (nodeRuntimePaths.Count == 0)
+			{
+				return observed;
+			}
+			StringComparer comparer = isWindows ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+			HashSet<string> names = new HashSet<string>(nodeRuntimePaths.Select(Path.GetFileNameWithoutExtension).OfType<string>(), comparer) { "node" };
+			foreach (ProcessInfo process in processes)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				if (process.Name != null && names.Contains(Path.GetFileNameWithoutExtension(process.Name))
+					|| process.ExecutablePath != null && names.Contains(Path.GetFileNameWithoutExtension(process.ExecutablePath)))
+				{
+					// Another Node installation can host the same npm package.
+					Dictionary<string, ToolRuntimeStatus> statuses = new Dictionary<string, ToolRuntimeStatus>(observed, comparer);
+					foreach (string runtime in nodeRuntimePaths)
+					{
+						string path = Path.GetFullPath(runtime);
+						if (statuses[path] == ToolRuntimeStatus.NotRunning)
+						{
+							statuses[path] = ToolRuntimeStatus.Unknown;
+						}
+					}
+					return statuses;
+				}
+			}
+			return observed;
+		}
+
 		internal static IReadOnlyDictionary<string, ToolRuntimeStatus> Match(IReadOnlyCollection<string> executablePaths,
 			IEnumerable<ProcessInfo> processes, bool isWindows, CancellationToken cancellationToken = default)
+			=> Match(executablePaths, processes, isWindows,
+				isWindows == OperatingSystem.IsWindows() ? ResolveExecutablePath : null, cancellationToken);
+
+		internal static IReadOnlyDictionary<string, ToolRuntimeStatus> Match(IReadOnlyCollection<string> executablePaths,
+			IEnumerable<ProcessInfo> processes, bool isWindows, Func<string, string>? resolveExecutablePath, CancellationToken cancellationToken = default)
 		{
 			StringComparer comparer = isWindows ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 			Dictionary<string, ToolRuntimeStatus> statuses = new Dictionary<string, ToolRuntimeStatus>(comparer);
 			Dictionary<string, List<string>> pathsByName = new Dictionary<string, List<string>>(comparer);
+			Dictionary<string, string?>? resolvedPaths = null;
+			string? ResolvePath(string path)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				if (resolveExecutablePath == null)
+				{
+					return null;
+				}
+				resolvedPaths ??= new Dictionary<string, string?>(comparer);
+				if (!resolvedPaths.TryGetValue(path, out string? resolved))
+				{
+					try
+					{
+						resolved = Path.GetFullPath(resolveExecutablePath(path));
+					}
+					catch (Exception exception) when (exception is Win32Exception or InvalidOperationException or NotSupportedException or UnauthorizedAccessException or IOException or ArgumentException or System.Security.SecurityException)
+					{
+						resolved = null;
+					}
+					cancellationToken.ThrowIfCancellationRequested();
+					resolvedPaths.Add(path, resolved);
+				}
+				return resolved;
+			}
 			foreach (string executablePath in executablePaths)
 			{
 				string path = Path.GetFullPath(executablePath);
@@ -76,6 +137,24 @@ namespace UnrealToolbox
 					pathsByName.Add(name, paths);
 				}
 				paths.Add(path);
+				string? resolved = ResolvePath(path);
+				if (resolveExecutablePath != null && resolved == null)
+				{
+					statuses[path] = ToolRuntimeStatus.Unknown;
+				}
+				if (resolved != null)
+				{
+					string resolvedName = isWindows ? Path.GetFileNameWithoutExtension(resolved) : Path.GetFileName(resolved);
+					if (!comparer.Equals(name, resolvedName))
+					{
+						if (!pathsByName.TryGetValue(resolvedName, out List<string>? aliases))
+						{
+							aliases = new List<string>();
+							pathsByName.Add(resolvedName, aliases);
+						}
+						aliases.Add(path);
+					}
+				}
 			}
 			HashSet<string> unknownNames = new HashSet<string>(comparer);
 			bool incomplete = false;
@@ -88,6 +167,28 @@ namespace UnrealToolbox
 					if (statuses.ContainsKey(path))
 					{
 						statuses[path] = ToolRuntimeStatus.Running;
+					}
+					string name = isWindows ? Path.GetFileNameWithoutExtension(path) : Path.GetFileName(path);
+					if (resolveExecutablePath != null && pathsByName.TryGetValue(name, out List<string>? possiblePaths))
+					{
+						foreach (string possiblePath in possiblePaths)
+						{
+							if (statuses[possiblePath] == ToolRuntimeStatus.Running)
+							{
+								continue;
+							}
+							// Image queries can return a physical path while the registered launcher uses an ancestor junction.
+							string? resolvedProcess = ResolvePath(path);
+							string? resolvedTarget = ResolvePath(possiblePath);
+							if (resolvedProcess == null || resolvedTarget == null)
+							{
+								statuses[possiblePath] = ToolRuntimeStatus.Unknown;
+							}
+							else if (comparer.Equals(resolvedProcess, resolvedTarget))
+							{
+								statuses[possiblePath] = ToolRuntimeStatus.Running;
+							}
+						}
 					}
 				}
 				else if (process.Name == null)
@@ -113,6 +214,49 @@ namespace UnrealToolbox
 				}
 			}
 			return statuses;
+		}
+
+		static string ResolveExecutablePath(string path)
+		{
+			if (OperatingSystem.IsWindows())
+			{
+				using FileStream file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+				return WindowsFilePath.ReadFinalPath(file.SafeFileHandle, "The executable's final path could not be read.");
+			}
+			string root = Path.GetPathRoot(path)!;
+			string current = root;
+			Queue<string> pending = new Queue<string>(path[root.Length..].Split('/', StringSplitOptions.RemoveEmptyEntries));
+			int links = 0;
+			while (pending.TryDequeue(out string? component))
+			{
+				if (component == ".")
+				{
+					continue;
+				}
+				if (component == "..")
+				{
+					current = Path.GetDirectoryName(current) ?? root;
+					continue;
+				}
+				string candidate = Path.Combine(current, component);
+				string? target = new FileInfo(candidate).LinkTarget;
+				if (target == null)
+				{
+					current = candidate;
+					continue;
+				}
+				if (++links > 64)
+				{
+					throw new IOException("The executable has a symbolic-link loop or excessive link depth.");
+				}
+				if (Path.IsPathFullyQualified(target))
+				{
+					current = Path.GetPathRoot(target)!;
+					target = target[current.Length..];
+				}
+				pending = new Queue<string>(target.Split('/', StringSplitOptions.RemoveEmptyEntries).Concat(pending));
+			}
+			return current;
 		}
 
 		static IReadOnlyList<ProcessInfo> ReadProcesses(CancellationToken cancellationToken)

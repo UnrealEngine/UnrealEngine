@@ -10,6 +10,24 @@ namespace UnrealToolbox
 	/// </summary>
 	public static class ToolManifestAuthoring
 	{
+		/// <summary>Creates the narrow fixed-adapter contract without catalog-supplied installation commands.</summary>
+		public static ToolOwnedToolDescriptor CreateFixedAdapterDescriptor(string id, string revision, string name, string description,
+			string platform, string adapterId, string ownerName, string sourceName, string setupUrl, string? managementUrl = null)
+		{
+			ToolOwnedToolDescriptor descriptor = new ToolOwnedToolDescriptor
+			{
+				ContractVersion = 2, Id = id, Revision = revision, Name = name, Description = description,
+				Platform = platform, LifecycleOwner = "tool",
+				ExternalInstallation = new ToolExternalInstallationConfig
+				{
+					AdapterId = adapterId, OwnerName = ownerName, SourceName = sourceName, SetupUrl = setupUrl, ManagementUrl = managementUrl ?? setupUrl,
+				},
+				RunCommand = new ToolCommand { FileName = adapterId },
+			};
+			ThrowIfInvalid(ToolManifestValidator.ValidateToolOwnedDescriptor(descriptor));
+			return descriptor;
+		}
+
 		/// <summary>
 		/// Validates and atomically writes tool-owned integration metadata without installing the application.
 		/// </summary>

@@ -71,6 +71,7 @@ namespace UnrealToolbox
 		partial void StartMetadataServices();
 		partial void RegisterTrayServices(IServiceCollection services);
 		partial void StartTrayServices();
+		partial void StartAiSettingsMonitoring();
 		partial void CloseTrayPanel();
 		partial void TryDeferTrayShutdown(ref bool deferred);
 		partial void TryOpenTrayPanel(ref bool handled);
@@ -153,6 +154,7 @@ namespace UnrealToolbox
 			serviceCollection.AddSingleton<IProjectContextService, ProjectContextService>();
 			serviceCollection.AddSingleton<IWorkspaceProfileGenerator, WorkspaceProfileGenerator>();
 
+			serviceCollection.AddSingleton(deployConfig.Current.ToolUpdates ?? new ToolUpdatesDeploySettings { AutoUpdateEnabled = false });
 			serviceCollection.AddSingleton<ToolCatalog>();
 			serviceCollection.AddSingleton<IToolCatalog, ToolCatalog>(sp => sp.GetRequiredService<ToolCatalog>());
 			RegisterMetadataServices(serviceCollection, deployConfig.Current, Program.DataDir);
@@ -432,6 +434,7 @@ namespace UnrealToolbox
 
 			ToolboxNotificationManager notificationManager = _serviceProvider.GetRequiredService<ToolboxNotificationManager>();
 			notificationManager.Start();
+			StartAiSettingsMonitoring();
 			_serviceProvider.GetRequiredService<ToolNoticeService>().Start();
 
 			SelfUpdateService? selfUpdateService = _serviceProvider.GetService<SelfUpdateService>();
@@ -1150,6 +1153,21 @@ namespace UnrealToolbox
 				Dispatcher.UIThread.Post(() => OpenToolMainThread(item));
 			}
 		}
+
+		/// <inheritdoc/>
+		public async Task<bool> CloseToolAsync(IToolCatalogItem item, CancellationToken cancellationToken = default)
+			=> await Dispatcher.UIThread.InvokeAsync(async () =>
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				OpenToolMainThread(item);
+				Window? owner = (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Windows.FirstOrDefault(window => window.IsActive);
+				if (owner == null)
+				{
+					_logger.LogWarning("Application close has no active Toolbox window for {ToolId}", item.Id);
+					return false;
+				}
+				return await ToolsView.CloseToolAsync(owner, item, _logger, cancellationToken);
+			});
 
 		void OpenToolboxPageMainThread(ToolboxPage page)
 		{

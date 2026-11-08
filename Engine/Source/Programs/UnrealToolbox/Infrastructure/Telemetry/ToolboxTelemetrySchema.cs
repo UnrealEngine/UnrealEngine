@@ -6,6 +6,11 @@ namespace UnrealToolbox
 	{
 		public const int SchemaVersion = 1;
 
+		public static bool IsAiActionToolId(string toolId) => toolId is
+			"external-claude-code" or "external-codex" or "external-opencode" or "external-copilot-cli"
+			or "external-claude-desktop" or "external-chatgpt" or "external-chatgpt-classic" or "external-cursor" or "external-wispr-flow"
+			or "external-antigravity" or "external-epic-ai-gateway";
+
 		// Set on Toolbox.ToolUninstallCompleted when the user removed a tool without running its uninstall command, which the msiexec rule refused.
 		public const string UninstallCommandSkippedProperty = "uninstallCommandSkipped";
 	}
@@ -27,6 +32,7 @@ namespace UnrealToolbox
 		public const string ToolExtensionActionCompleted = "Toolbox.ToolExtensionActionCompleted";
 		public const string SelfUpdateStageCompleted = "Toolbox.SelfUpdateStageCompleted";
 		public const string DiagnosticsBundleCreated = "Toolbox.DiagnosticsBundleCreated";
+		public const string AiToolActionCompleted = "Toolbox.AiToolActionCompleted";
 	}
 
 	enum ToolboxTelemetryAuthState

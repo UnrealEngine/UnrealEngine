@@ -36,8 +36,8 @@ namespace UnrealToolbox.Tests
 
 		[Theory]
 		[InlineData("public", 7)]
-		[InlineData("Deploy.json", 11)]
-		[InlineData("Deploy.PreRelease.json", 11)]
+		[InlineData("Deploy.json", 9)]
+		[InlineData("Deploy.PreRelease.json", 9)]
 		public async Task ExternalProfilesLoadThroughTheProductionMarketplaceWithOwnerLifecycle(string profile, int count)
 		{
 			using ToolOwnedWindowsEnvironment environment = new ToolOwnedWindowsEnvironment();
@@ -143,5 +143,61 @@ namespace UnrealToolbox.Tests
 			=> ReadProfile(profile).ToolOwnedTools!.Value.EnumerateArray()
 				.Select(entry => entry.Deserialize<ToolOwnedToolDescriptor>(ToolManifestJson.DeserializerOptions)!)
 				.Where(tool => tool.ExternalInstallation?.SourceName == "External").ToArray();
+
+		[Theory]
+		[InlineData("Deploy.json", "windows")]
+		[InlineData("Deploy.PreRelease.json", "windows")]
+		[InlineData("Deploy.Mac.json", "macos")]
+		[InlineData("Deploy.Mac.PreRelease.json", "macos")]
+		public async Task FixedAiHostProfilesDeclareAllElevenVersionedAdaptersWithoutReplacementCommands(string profile, string platform)
+		{
+			using ToolOwnedWindowsEnvironment environment = new ToolOwnedWindowsEnvironment();
+			DeploySettings settings = ReadProfile(profile);
+			ToolboxToolMarketplace marketplace = new ToolboxToolMarketplace(settings, NullLogger<ToolboxToolMarketplace>.Instance, () => platform == "windows", () => platform == "macos");
+			IReadOnlyList<MarketplaceTool> tools = await marketplace.GetToolsAsync(CancellationToken.None);
+			ToolOwnedToolDescriptor[] adapters = tools.Select(tool => tool.ToolOwnedIntegration!.ReadDescriptor()).Where(descriptor => descriptor.ContractVersion == 2).ToArray();
+			Assert.True(marketplace.LastRefreshWasAuthoritative);
+			Assert.Equal(11, adapters.Length);
+			Assert.Equal(new[] { "antigravity", "chatgpt", "chatgpt-classic", "claude-code", "claude-desktop", "codex", "copilot-cli", "cursor", "gateway", "opencode", "wispr-flow" },
+				adapters.Select(descriptor => descriptor.ExternalInstallation!.AdapterId).OrderBy(id => id, StringComparer.Ordinal));
+			Assert.All(adapters, descriptor =>
+			{
+				Assert.Equal(platform, descriptor.Platform);
+				Assert.Null(descriptor.InstallCommand);
+				Assert.Null(descriptor.UpdateCommand);
+				Assert.Null(descriptor.UninstallCommand);
+				Assert.Empty(descriptor.ExternalInstallation!.ExecutablePath);
+				Assert.True(ToolManifestValidator.ValidateToolOwnedDescriptor(descriptor).IsValid);
+			});
+			ToolOwnedToolDescriptor claude = Assert.Single(adapters, descriptor => descriptor.Id == "external-claude-code");
+			Assert.Contains("claude.ai", claude.ExternalInstallation!.SetupUrl, StringComparison.Ordinal);
+			Assert.Equal("https://claude.ai/download", claude.ExternalInstallation.ManagementUrl);
+			ToolOwnedToolDescriptor chatgpt = Assert.Single(adapters, descriptor => descriptor.Id == "external-chatgpt");
+			ToolOwnedToolDescriptor classic = Assert.Single(adapters, descriptor => descriptor.Id == "external-chatgpt-classic");
+			Assert.Equal("ChatGPT", chatgpt.Name);
+			Assert.Equal("ChatGPT Classic", classic.Name);
+			Assert.Equal("chatgpt", chatgpt.ExternalInstallation!.AdapterId);
+			Assert.Equal("chatgpt-classic", classic.ExternalInstallation!.AdapterId);
+			Assert.Equal("ChatGPT", chatgpt.RunCommand!.FileName);
+			Assert.Equal("ChatGPT Classic", classic.RunCommand!.FileName);
+			Assert.Equal(platform == "windows" ? "https://apps.microsoft.com/detail/9nt1r1c2hh7j" : "https://openai.com/chatgpt/desktop/", classic.ExternalInstallation.SetupUrl);
+		}
+
+		[Theory]
+		[InlineData("Deploy.json")]
+		[InlineData("Deploy.PreRelease.json")]
+		[InlineData("Deploy.Mac.json")]
+		[InlineData("Deploy.Mac.PreRelease.json")]
+		public void AutomaticHostSourceApprovalsAreExplicitAndMatchTheReviewedFixedCatalog(string profile)
+		{
+			DeploySettings settings = ReadProfile(profile);
+			string[] fixedIds = settings.ToolOwnedTools!.Value.EnumerateArray()
+				.Select(entry => entry.Deserialize<ToolOwnedToolDescriptor>(ToolManifestJson.DeserializerOptions)!)
+				.Where(descriptor => descriptor.ContractVersion == 2).Select(descriptor => descriptor.Id).OrderBy(id => id, StringComparer.Ordinal).ToArray();
+			Assert.True(settings.ToolUpdates.AutoUpdateEnabled);
+			Assert.NotEmpty(fixedIds);
+			Assert.Equal(fixedIds, settings.ToolUpdates.AutoUpdateAllowed.Keys.OrderBy(id => id, StringComparer.Ordinal));
+			Assert.All(settings.ToolUpdates.AutoUpdateAllowed.Values, value => Assert.True(value));
+		}
 	}
 }

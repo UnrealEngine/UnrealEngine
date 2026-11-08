@@ -19,6 +19,9 @@ namespace UnrealToolbox.Tests
 		{
 			{ "managed-valid", true },
 			{ "tool-owned-valid", true },
+			{ "adapter-v2-windows", true },
+			{ "adapter-v2-macos", true },
+			{ "adapter-v2-replacement", false },
 			{ "managed-wrong-kind", false },
 			{ "tool-owned-wrong-kind", false },
 			{ "version-0", false },
@@ -179,6 +182,18 @@ namespace UnrealToolbox.Tests
 			{
 				case "tool-owned-valid":
 				case "tool-owned-wrong-kind": break;
+				case "adapter-v2-windows":
+				case "adapter-v2-macos":
+				case "adapter-v2-replacement":
+					document["contractVersion"] = 2;
+					document["platform"] = scenario == "adapter-v2-macos" ? "macos" : "windows";
+					external.Remove("executablePath");
+					external["adapterId"] = "codex";
+					if (scenario == "adapter-v2-replacement")
+					{
+						document["installCommand"] = new JsonObject { ["fileName"] = "replacement.exe" };
+					}
+					break;
 				case "version-0": document["contractVersion"] = 0; break;
 				case "version-2": document["contractVersion"] = 2; break;
 				case "version-2147483647": document["contractVersion"] = Int32.MaxValue; break;

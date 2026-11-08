@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Headless.XUnit;
@@ -1667,6 +1668,107 @@ namespace UnrealToolbox.Tests
 			Assert.NotNull(icon);
 			Assert.Equal(expectCustomArtwork, hasExtensionIcon);
 		}
+
+		[Fact]
+		public void AssociatedIconsRetainAvailableHighResolutionArtwork()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "System.Drawing requires Windows.");
+			using System.Drawing.Bitmap sourceBitmap = new System.Drawing.Bitmap(256, 256);
+			using (System.Drawing.Graphics graphics = System.Drawing.Graphics.FromImage(sourceBitmap))
+			{
+				graphics.Clear(System.Drawing.Color.CornflowerBlue);
+			}
+			sourceBitmap.SetPixel(0, 0, System.Drawing.Color.Transparent);
+			using MemoryStream imageStream = new MemoryStream();
+			sourceBitmap.Save(imageStream, System.Drawing.Imaging.ImageFormat.Png);
+			byte[] imageBytes = imageStream.ToArray();
+			string iconPath = Path.Combine(_tempDir.FullName, "large-application.ico");
+			using (BinaryWriter writer = new BinaryWriter(File.Create(iconPath)))
+			{
+				writer.Write((ushort)0);
+				writer.Write((ushort)1);
+				writer.Write((ushort)1);
+				writer.Write(new byte[4]);
+				writer.Write((ushort)1);
+				writer.Write((ushort)32);
+				writer.Write(imageBytes.Length);
+				writer.Write(22);
+				writer.Write(imageBytes);
+			}
+
+			byte[]? iconBytes = ToolExtensionIconResolver.GetAssociatedIconBytes(iconPath);
+
+			Assert.NotNull(iconBytes);
+			using MemoryStream resultStream = new MemoryStream(iconBytes);
+			using System.Drawing.Bitmap resultBitmap = new System.Drawing.Bitmap(resultStream);
+			Assert.Equal(256, resultBitmap.Width);
+			Assert.Equal(256, resultBitmap.Height);
+			Assert.Equal(System.Drawing.Color.CornflowerBlue.ToArgb(), resultBitmap.GetPixel(128, 128).ToArgb());
+			Assert.Equal(0, resultBitmap.GetPixel(0, 0).A);
+		}
+
+		[Theory]
+		[InlineData(".cmd")]
+		[InlineData(".txt")]
+		public void AssociatedIconsRetainFileAssociationFallback(string extension)
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "System.Drawing requires Windows.");
+			string filePath = Path.Combine(_tempDir.FullName, "associated-file" + extension);
+			File.WriteAllText(filePath, String.Empty);
+
+			byte[]? iconBytes = ToolExtensionIconResolver.GetAssociatedIconBytes(filePath);
+
+			Assert.NotNull(iconBytes);
+			using MemoryStream resultStream = new MemoryStream(iconBytes);
+			using System.Drawing.Bitmap resultBitmap = new System.Drawing.Bitmap(resultStream);
+			Assert.True(resultBitmap.Width > 0 && resultBitmap.Height > 0);
+		}
+
+		[Theory]
+		[InlineData("OpenAI.Missing_abcdefghijklm!App")]
+		[InlineData("shell:AppsFolder\\OpenAI.Codex_2p2nqsd0c76g0!App")]
+		[InlineData("OpenAI.Codex_2p2nqsd0c76g0!App/other")]
+		public void AssociatedIconsRetainFallbackForUnavailableOrInvalidApplicationIdentity(string applicationUserModelId)
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "System.Drawing requires Windows.");
+			string filePath = Path.Combine(_tempDir.FullName, "associated-file.txt");
+			File.WriteAllText(filePath, String.Empty);
+
+			byte[]? expected = ToolExtensionIconResolver.GetAssociatedIconBytes(filePath);
+			byte[]? actual = ToolExtensionIconResolver.GetAssociatedIconBytes(filePath, applicationUserModelId);
+
+			Assert.NotNull(expected);
+			Assert.Equal(expected, actual);
+		}
+
+		[Fact]
+		public void RegisteredApplicationIconsPreserveTransparencyAndColor()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "System.Drawing requires Windows.");
+			using System.Drawing.Bitmap source = new System.Drawing.Bitmap(2, 2, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+			source.SetPixel(0, 0, System.Drawing.Color.Transparent);
+			source.SetPixel(1, 0, System.Drawing.Color.FromArgb(128, 255, 0, 0));
+			source.SetPixel(1, 1, System.Drawing.Color.Blue);
+			IntPtr handle = source.GetHbitmap();
+			try
+			{
+				byte[] iconBytes = ToolExtensionIconResolver.ReadShellIconBytes(handle);
+				using MemoryStream stream = new MemoryStream(iconBytes);
+				using System.Drawing.Bitmap result = new System.Drawing.Bitmap(stream);
+				Assert.Equal(0, result.GetPixel(0, 0).A);
+				Assert.Equal(128, result.GetPixel(1, 0).A);
+				Assert.Equal(255, result.GetPixel(1, 0).R);
+				Assert.Equal(System.Drawing.Color.Blue.ToArgb(), result.GetPixel(1, 1).ToArgb());
+			}
+			finally
+			{
+				_ = DeleteObject(handle);
+			}
+		}
+
+		[DllImport("gdi32.dll", ExactSpelling = true)]
+		[return: MarshalAs(UnmanagedType.Bool)]
+		static extern bool DeleteObject(IntPtr bitmap);
 
 		[Fact]
 		public void FilterIconConversionPreservesAlphaAndAppliesOneColor()

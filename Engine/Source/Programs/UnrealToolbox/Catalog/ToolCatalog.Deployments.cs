@@ -593,6 +593,10 @@ namespace UnrealToolbox
 				{
 					throw new McpInstallerRefusedException();
 				}
+				if (isUpdate && !await CloseApplicationBeforeUpdateAsync(item, cancellationToken))
+				{
+					return;
+				}
 				ThrowIfToolProcessRunning(stateBeforeUpdate.Current?.Dir);
 				CurrentToolDeploymentInfo current;
 				// Legacy synthetic folders do not change ownership of an existing UGS installation.
@@ -736,6 +740,10 @@ namespace UnrealToolbox
 			{
 				await WaitForToolCleanupAsync(item.Id, cancellationToken);
 				ThrowIfLifecycleTransitionBlocked(GetItemStateSnapshot(item));
+				if (isUpdate && !await CloseApplicationBeforeUpdateAsync(item, cancellationToken))
+				{
+					return;
+				}
 				mutation = AcquireToolMutation(item.Id.ToString());
 				if (previousState.PostInstallPending && currentBeforeUpdate is { Dir: not null })
 				{
@@ -898,6 +906,10 @@ namespace UnrealToolbox
 				}
 
 				ToolOperationResult operationResult;
+				if (isUpdate && !await CloseApplicationBeforeUpdateAsync(item, cancellationToken))
+				{
+					return;
+				}
 				using (ToolboxSentry.Operation? stage = _sentry.StartChild("deployment.apply"))
 				{
 					try

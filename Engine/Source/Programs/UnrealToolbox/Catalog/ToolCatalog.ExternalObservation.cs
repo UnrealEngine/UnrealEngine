@@ -60,6 +60,31 @@ namespace UnrealToolbox
 						await _externalObservationSemaphore.WaitAsync(cancellationToken);
 						try
 						{
+							ToolOwnedToolDescriptor descriptor = integration.ReadDescriptor();
+							if (descriptor.ContractVersion == 2)
+							{
+								if (_externalHostAdapters == null || descriptor.ExternalInstallation?.AdapterId is not string adapterId
+									|| !_externalHostAdapters.IsAvailable(adapterId, descriptor.Platform))
+								{
+									return new ExternalToolObservation(Error: "The fixed host adapter is unavailable on this platform. Use the owner's setup guidance.");
+								}
+								using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+								timeout.CancelAfter(TimeSpan.FromSeconds(20));
+								ExternalToolObservation installation = await _externalHostAdapters.ObserveAsync(descriptor, timeout.Token).ConfigureAwait(false);
+								try
+								{
+									return await _externalHostAdapters.CheckForUpdatesAsync(descriptor, installation, timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false);
+								}
+								catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+								{
+									return installation with { UpdateError = "The update check timed out. Refresh status to try again." };
+								}
+								catch (Exception exception) when (exception is not OperationCanceledException)
+								{
+									_logger.LogWarning("Unable to check fixed host updates after observing the installation");
+									return installation with { UpdateError = "The update source could not be checked. Refresh status to try again." };
+								}
+							}
 							return ReadExternalInstallation(integration);
 						}
 						finally
@@ -72,10 +97,11 @@ namespace UnrealToolbox
 				readIntegration = item._externalObservationReadIntegration;
 			}
 
+			bool usesFixedHostAdapter = integration.ReadDescriptor().ContractVersion == 2;
 			ExternalToolObservation observation;
 			try
 			{
-				observation = await readTask.WaitAsync(_externalObservationTimeout, cancellationToken);
+				observation = await readTask.WaitAsync(usesFixedHostAdapter ? TimeSpan.FromSeconds(25) : _externalObservationTimeout, cancellationToken);
 				if (!ReferenceEquals(readIntegration, integration))
 				{
 					observation = new ExternalToolObservation(Error: "The previous status check has finished. Refresh status to check the current descriptor.");
@@ -83,12 +109,31 @@ namespace UnrealToolbox
 			}
 			catch (TimeoutException exception)
 			{
-				_logger.LogWarning(exception, "External installation observation timed out for {ToolId} source {Source} revision {Revision}", item.Id, integration.Source, integration.Revision);
+				if (usesFixedHostAdapter)
+				{
+					_logger.LogWarning("Fixed host installation observation timed out");
+				}
+				else
+				{
+					_logger.LogWarning(exception, "External installation observation timed out for {ToolId} source {Source} revision {Revision}", item.Id, integration.Source, integration.Revision);
+				}
 				observation = new ExternalToolObservation(Error: "The installation status check timed out. Refresh status to try again.");
 			}
 			catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
 			{
 				observation = new ExternalToolObservation(Error: "The previous status check was canceled. Refresh status to try again.");
+			}
+			catch (Exception exception) when (exception is not OperationCanceledException)
+			{
+				if (usesFixedHostAdapter)
+				{
+					_logger.LogWarning("Unable to observe fixed host installation");
+				}
+				else
+				{
+					_logger.LogWarning(exception, "Unable to observe external host {ToolId} source {Source} revision {Revision}", item.Id, integration.Source, integration.Revision);
+				}
+				observation = new ExternalToolObservation(Error: "The installation evidence could not be read. Refresh status before installing.");
 			}
 			cancellationToken.ThrowIfCancellationRequested();
 			lock (_workerThreadLockObject)
@@ -98,19 +143,34 @@ namespace UnrealToolbox
 					return;
 				}
 				ExternalToolObservation? previous = item._state.ExternalObservation;
+				if (observation.UpdateError != null)
+				{
+					observation = observation with { LatestVersion = previous?.LatestVersion, LastSuccessfulUpdateCheck = previous?.LastSuccessfulUpdateCheck };
+				}
 				if (observation.Presence == ExternalToolPresence.Unknown)
 				{
+					IReadOnlyList<ExternalHostInstallation> installations = observation.Installations.Count != 0
+						? observation.Installations : previous?.Installations ?? Array.Empty<ExternalHostInstallation>();
+					if (previous is { SelectedInstallationId: string selectedId }
+						&& !installations.Any(installation => installation.Id == selectedId)
+						&& previous.Installations.FirstOrDefault(installation => installation.Id == selectedId) is ExternalHostInstallation selected)
+					{
+						installations = installations.Append(selected).ToArray();
+					}
 					observation = observation with
 					{
 						ExecutablePath = observation.ExecutablePath ?? previous?.ExecutablePath,
 						Version = previous?.Version,
+						ApplicationVersion = previous?.ApplicationVersion,
 						LastSuccessfulObservation = previous?.LastSuccessfulObservation,
 						LastConfirmedPresence = previous?.LastConfirmedPresence ?? ExternalToolPresence.Unknown,
 						IsStale = previous?.LastSuccessfulObservation != null,
+						Installations = installations,
+						SelectedInstallationId = observation.SelectedInstallationId ?? previous?.SelectedInstallationId,
 					};
 				}
 				ExternalToolOperation? operation = item._state.ExternalOperation;
-				if (!item._state.ExternalProcessRunning && NeedsExternalRetryConfirmation(operation)
+				if (!usesFixedHostAdapter && !item._state.ExternalProcessRunning && NeedsExternalRetryConfirmation(operation)
 					&& Enum.IsDefined(operation!.Kind) && ExternalOutcomeObserved(operation.Kind, observation.Presence))
 				{
 					operation = operation with { Status = ExternalToolOperationStatus.Completed, Message = operation.Kind == ExternalToolOperationKind.Install
@@ -118,7 +178,14 @@ namespace UnrealToolbox
 				}
 				item._state = item._state with { ExternalObservation = observation, ExternalOperation = operation };
 			}
-			_logger.LogInformation("External installation observation for {ToolId} source {Source} revision {Revision}: {Presence}", item.Id, integration.Source, integration.Revision, observation.Presence);
+			if (usesFixedHostAdapter)
+			{
+				_logger.LogInformation("Fixed host installation observation: {Presence}", observation.Presence);
+			}
+			else
+			{
+				_logger.LogInformation("External installation observation for {ToolId} source {Source} revision {Revision}: {Presence}", item.Id, integration.Source, integration.Revision, observation.Presence);
+			}
 			if (observation.Presence == ExternalToolPresence.Present && integration.ReadDescriptor().RunCommand?.GetWorkspaceTemplate() != null)
 			{
 				StartProjectContextPreparation(startRefresh: false);
@@ -206,7 +273,7 @@ namespace UnrealToolbox
 				ExternalToolObservation previous = saved.Observation ?? new ExternalToolObservation();
 				ExternalToolObservation observation = previous with { Presence = ExternalToolPresence.Unknown, IsStale = previous.LastSuccessfulObservation != null, Error = "Refresh status to check this installation after restart." };
 				ExternalToolOperation? operation = saved.Operation;
-				if (operation != null && operation.Status is not (ExternalToolOperationStatus.Completed or ExternalToolOperationStatus.Failed))
+				if (operation is { Status: ExternalToolOperationStatus.Preparing or ExternalToolOperationStatus.Running or ExternalToolOperationStatus.AwaitingObservation })
 				{
 					operation = operation with { Status = ExternalToolOperationStatus.Unknown, Message = "Owner handoff was interrupted by restart. It may still be running. Refresh status before a deliberate retry." };
 					_logger.LogInformation("Restored uncertain owner handoff for {ToolId} source {Source} revision {Revision} intent {Intent} operation {OperationId}",

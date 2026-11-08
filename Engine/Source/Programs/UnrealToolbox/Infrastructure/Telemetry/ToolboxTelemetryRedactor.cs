@@ -115,8 +115,51 @@ namespace UnrealToolbox
 				appVersion,
 				buildChannel,
 				telemetryEvent.TimestampUtc.ToUniversalTime(),
-				RedactProperties(telemetryEvent.Properties));
+				RedactEventProperties(eventName, telemetryEvent.Properties));
 		}
+
+		public static IReadOnlyDictionary<string, object?> RedactEventProperties(string eventName, IReadOnlyDictionary<string, object?>? properties)
+		{
+			if (eventName != ToolboxTelemetryEventNames.AiToolActionCompleted)
+			{
+				return RedactProperties(properties);
+			}
+
+			Dictionary<string, object?> redacted = new Dictionary<string, object?>();
+			if (properties == null)
+			{
+				return redacted;
+			}
+			foreach ((string name, object? value) in properties)
+			{
+				bool approved = name switch
+				{
+					"toolId" => value is string toolId && ToolboxTelemetrySchema.IsAiActionToolId(toolId),
+					"action" => value is "installHost" or "switchProvider",
+					"outcome" => value is "confirmed" or "failed" or "cancelled" or "unverified" or "refused",
+					"durationMs" or "droppedEventCount" or "deliveryFailureCount" => IsNonnegativeMeasurement(value),
+					_ => false,
+				};
+				if (approved)
+				{
+					redacted[name] = value;
+				}
+			}
+			return redacted;
+		}
+
+		static bool IsNonnegativeMeasurement(object? value) => value switch
+		{
+			byte or ushort or uint or ulong => true,
+			sbyte number => number >= 0,
+			short number => number >= 0,
+			int number => number >= 0,
+			long number => number >= 0,
+			float number => Single.IsFinite(number) && number >= 0,
+			double number => Double.IsFinite(number) && number >= 0,
+			decimal number => number >= 0,
+			_ => false,
+		};
 
 		public static string RedactCommonString(string? value)
 		{
@@ -185,6 +228,15 @@ namespace UnrealToolbox
 		static bool TryRedactValue(string propertyName, object? propertyValue, out object? redactedValue)
 		{
 			redactedValue = null;
+
+			// Delivery-health enrichment reuses the general redactor after event-specific filtering.
+			if (propertyName is "action" or "outcome")
+			{
+				bool approved = propertyName == "action" ? propertyValue is "installHost" or "switchProvider"
+					: propertyValue is "confirmed" or "failed" or "cancelled" or "unverified" or "refused";
+				redactedValue = approved ? propertyValue : null;
+				return approved;
+			}
 
 			if (propertyValue == null)
 			{

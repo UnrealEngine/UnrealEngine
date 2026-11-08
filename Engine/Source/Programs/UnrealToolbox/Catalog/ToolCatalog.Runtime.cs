@@ -7,15 +7,16 @@ namespace UnrealToolbox
 {
 	partial class ToolCatalog
 	{
-		sealed record RuntimeObservation(CurrentToolDeploymentInfo? Current, ToolOwnedIntegration? Integration, string? ExternalExecutablePath, ToolRuntimeStatus Status)
+		sealed record RuntimeObservation(CurrentToolDeploymentInfo? Current, ToolOwnedIntegration? Integration, string? ExecutablePath, ToolRuntimeStatus Status)
 		{
 			public bool Matches(ItemState state) => ReferenceEquals(Current, state.Current)
 				&& ReferenceEquals(Integration, state.ToolOwnedIntegration)
-				&& ToolProcessSnapshot.PathComparer.Equals(ExternalExecutablePath, state.ExternalObservation?.ExecutablePath);
+				&& ToolProcessSnapshot.PathComparer.Equals(ExecutablePath, GetRuntimeExecutablePath(state));
 		}
 
 		readonly BackgroundTask _runtimeTask;
-		readonly ToolRuntimeProbe _runtimeProbe;
+		readonly ToolProcessSnapshot _processSnapshot;
+		readonly ToolRuntimeProbe? _runtimeProbe;
 		sealed record RuntimeTarget(Item Item, ItemState State, string? ExecutablePath);
 
 		static bool HasRuntimeTarget(ItemState state) => state.ToolOwnedIntegration != null
@@ -25,6 +26,10 @@ namespace UnrealToolbox
 		static ToolRuntimeStatus? GetRuntimeStatus(ItemState state) => !HasRuntimeTarget(state) ? null
 			: state.RuntimeObservation is RuntimeObservation observation && observation.Matches(state) ? observation.Status
 			: ToolRuntimeStatus.Unknown;
+
+		static bool HasInterpreterRuntime(ItemState state) => state.ToolOwnedIntegration != null
+			&& state.ExternalObservation is ExternalToolObservation observation
+			&& observation.Installations.FirstOrDefault(installation => installation.Id == observation.SelectedInstallationId)?.RuntimePath != null;
 
 		async Task PollRuntimeStatusesAsync(CancellationToken cancellationToken)
 		{
@@ -39,10 +44,13 @@ namespace UnrealToolbox
 		{
 			RuntimeTarget[] targets = CaptureRuntimeTargets();
 			string[] paths = targets.Select(target => target.ExecutablePath).OfType<string>().Distinct(ToolProcessSnapshot.PathComparer).ToArray();
+			string[] runtimes = targets.Where(target => HasInterpreterRuntime(target.State)).Select(target => target.ExecutablePath)
+				.OfType<string>().Distinct(ToolProcessSnapshot.PathComparer).ToArray();
 			IReadOnlyDictionary<string, ToolRuntimeStatus> statuses;
 			try
 			{
-				statuses = paths.Length == 0 ? new Dictionary<string, ToolRuntimeStatus>() : _runtimeProbe(paths, cancellationToken);
+				statuses = paths.Length == 0 ? new Dictionary<string, ToolRuntimeStatus>() : _runtimeProbe?.Invoke(paths, cancellationToken)
+					?? ToolProcessSnapshot.MatchRuntime(paths, _processSnapshot.Observe(false, cancellationToken), OperatingSystem.IsWindows(), runtimes, cancellationToken);
 			}
 			catch (Exception exception) when (exception is not OperationCanceledException)
 			{
@@ -57,7 +65,7 @@ namespace UnrealToolbox
 				{
 					Item item = target.Item;
 					ItemState before = target.State;
-					RuntimeObservation identity = new RuntimeObservation(before.Current, before.ToolOwnedIntegration, before.ExternalObservation?.ExecutablePath, ToolRuntimeStatus.Unknown);
+					RuntimeObservation identity = new RuntimeObservation(before.Current, before.ToolOwnedIntegration, target.ExecutablePath, ToolRuntimeStatus.Unknown);
 					if (!_items.TryGetValue(item.Id, out Item? current) || !ReferenceEquals(current, item) || !identity.Matches(item._state))
 					{
 						continue;
@@ -66,6 +74,11 @@ namespace UnrealToolbox
 					ToolRuntimeStatus? status = HasRuntimeTarget(before)
 						? executable != null && statuses.TryGetValue(executable, out ToolRuntimeStatus observed) ? observed : ToolRuntimeStatus.Unknown
 						: null;
+					if (status == ToolRuntimeStatus.Running && HasInterpreterRuntime(before))
+					{
+						// A running shared runtime does not identify which application it hosts.
+						status = ToolRuntimeStatus.Unknown;
+					}
 					if (item._state.RuntimeObservation?.Status != status || item._state.RuntimeObservation is RuntimeObservation previous && !previous.Matches(item._state))
 					{
 						item._state = item._state with { RuntimeObservation = status == null ? null : identity with { Status = status.Value } };
@@ -99,7 +112,13 @@ namespace UnrealToolbox
 			{
 				if (state.ToolOwnedIntegration != null)
 				{
-					return state.ExternalObservation?.ExecutablePath is string externalPath && Path.IsPathFullyQualified(externalPath) ? Path.GetFullPath(externalPath) : null;
+					if (state.ExternalObservation is not ExternalToolObservation observation)
+					{
+						return null;
+					}
+					string? externalPath = observation.Installations.FirstOrDefault(installation => installation.Id == observation.SelectedInstallationId)?.RuntimePath
+						?? observation.ExecutablePath;
+					return externalPath != null && Path.IsPathFullyQualified(externalPath) ? Path.GetFullPath(externalPath) : null;
 				}
 				if (state.Current is not CurrentToolDeploymentInfo current || current.Dir == null || current.Config.RunCommand is not ToolCommand command
 					|| command.LaunchHelper != null || command.Children != null || command.GetWorkspaceTemplate() != null)

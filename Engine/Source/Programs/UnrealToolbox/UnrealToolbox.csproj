@@ -13,6 +13,7 @@
     <NeutralLanguage>en-US</NeutralLanguage>
     <AssemblyName>UnrealToolbox</AssemblyName>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <DefaultItemExcludesInProjectFolder>$(DefaultItemExcludesInProjectFolder);worklogs/**</DefaultItemExcludesInProjectFolder>
     <NoWarn>$(NoWarn);CA1501</NoWarn>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationIcon>Resources/StatusNormal.ico</ApplicationIcon>
@@ -54,8 +55,6 @@
     <!-- Compiled into UnrealToolbox.ToolManifest instead; a second copy here creates ambiguous public types (CS0433). -->
     <Compile Remove="Catalog\ToolConfig.cs" />
     <Compile Remove="Catalog\ToolCommandOrArrayConverter.cs" />
-    <!-- Local task artifacts are not application sources. -->
-    <Compile Remove="worklogs\**\*.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -123,6 +122,7 @@
     <PackageReference Include="Avalonia.Fonts.Inter" />
     <PackageReference Include="FluentAvaloniaUI" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="ModelContextProtocol.Core" VersionOverride="2.3.0" />
     <PackageReference Include="DesktopNotifications.Avalonia" />
     <PackageReference Include="Sentry" VersionOverride="6.9.0" />
     <PackageReference Include="System.Drawing.Common" />

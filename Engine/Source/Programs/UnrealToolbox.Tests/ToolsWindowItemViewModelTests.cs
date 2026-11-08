@@ -70,6 +70,10 @@ namespace UnrealToolbox.Tests
 				return Task.CompletedTask;
 			}
 			public string? ObservedVersion { get; set; }
+			public ToolRuntimeStatus? RuntimeStatus { get; set; }
+			public Func<Func<ToolCloseReason, CancellationToken, Task<bool>>, CancellationToken, Task<ToolCloseResult>>? CloseHandler { get; set; }
+			public Task<ToolCloseResult> CloseAsync(Func<ToolCloseReason, CancellationToken, Task<bool>> confirmForceClose, CancellationToken cancellationToken = default)
+				=> CloseHandler?.Invoke(confirmForceClose, cancellationToken) ?? Task.FromResult(new ToolCloseResult(false));
 			public PendingToolDeploymentInfo? Pending { get; set; }
 			public ToolSourceInfo? Source { get; set; }
 			public byte[]? MarketplaceIcon { get; set; }
@@ -187,6 +191,53 @@ namespace UnrealToolbox.Tests
 			Assert.False(viewModel.ShowRunInTerminal);
 			viewModel.Run();
 			Assert.Equal(2, item.RunCalls);
+		}
+
+		[AvaloniaFact]
+		public void CloseActionFollowsRunningStatusWithoutChangingLaunchOrInstallationState()
+		{
+			FakeCatalogItem item = CreateTerminalItem(helper: null);
+			CurrentToolDeploymentInfo? installation = item.Current;
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+			foreach (ToolRuntimeStatus? status in new ToolRuntimeStatus?[] { ToolRuntimeStatus.Running, ToolRuntimeStatus.NotRunning, ToolRuntimeStatus.Unknown, null, ToolRuntimeStatus.Running })
+			{
+				item.RuntimeStatus = status;
+				item.RaiseChanged();
+				Assert.Equal(status is ToolRuntimeStatus.Running or ToolRuntimeStatus.Unknown, viewModel.ShowClose);
+				Assert.Equal(status == ToolRuntimeStatus.Running, viewModel.ShowCloseButton);
+				Assert.Equal(status != ToolRuntimeStatus.Running, viewModel.ShowPlay);
+				Assert.Same(installation, item.Current);
+				Assert.Equal(0, item.RunCalls);
+				Assert.Equal(0, item.InstallCalls);
+			}
+		}
+
+		[AvaloniaTheory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task ManualUpdateWaitsForTheCloseDecisionBeforeInstalling(bool approve, bool retry)
+		{
+			FakeCatalogItem item = CreateTerminalItem(helper: null);
+			item.RuntimeStatus = ToolRuntimeStatus.Running;
+			item.Latest = new ToolDeploymentInfo(ToolDeploymentId.Parse("000000000000000000000002"), "2");
+			item.Pending = retry ? new PendingToolDeploymentInfo(true, "Retry update", item.Latest) : null;
+			TaskCompletionSource<bool> decision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			int closeRequests = 0;
+			using ToolsWindowItemViewModel viewModel = new ToolsWindowItemViewModel(item, new FakeCatalog(), showCloseDialog: candidate =>
+			{
+				Assert.Same(item, candidate);
+				closeRequests++;
+				return decision.Task;
+			});
+			Task<bool> update = retry ? viewModel.TryAddAsync() : viewModel.UpdateAsync();
+			Assert.Equal(1, closeRequests);
+			Assert.Equal(0, item.InstallCalls);
+			Assert.False(update.IsCompleted);
+			decision.SetResult(approve);
+			Assert.Equal(approve, await update);
+			Assert.Equal(approve ? 1 : 0, item.InstallCalls);
 		}
 
 		[AvaloniaFact]
@@ -505,7 +556,7 @@ namespace UnrealToolbox.Tests
 			await vm.RunInTerminalAsync();
 			vm.OpenFolder();
 			await vm.AddAsync();
-			vm.Update();
+			await vm.UpdateAsync();
 			vm.Remove();
 			vm.StopWaiting();
 			await vm.StatusBadgeCommandAsync();
@@ -565,9 +616,9 @@ namespace UnrealToolbox.Tests
 			Assert.True(vm.CanInstall);
 			Assert.Equal("Install", vm.StatusText);
 			Assert.True(vm.IsStatusBadgeClickable);
-			// Users get the application from the owner's distribution channel, not from the catalog that listed it.
+			// The browsing group is External. Hover details identify the owner's distribution.
 			Assert.True(vm.ShowSource);
-			Assert.Equal("Acme Store", vm.SourceLabel);
+			Assert.Equal("External", vm.SourceLabel);
 			Assert.Equal("Acme Store", vm.SourceTooltip);
 			Assert.Equal(String.Empty, vm.VersionText);
 			Assert.Equal(ToolItemCategory.Available, vm.Category);
@@ -667,7 +718,7 @@ namespace UnrealToolbox.Tests
 
 		[AvaloniaTheory]
 		[InlineData(ExternalToolOperationStatus.Failed, "Failed")]
-		[InlineData(ExternalToolOperationStatus.Unknown, "Unconfirmed")]
+		[InlineData(ExternalToolOperationStatus.Unknown, "Install not verified")]
 		public void FailedOrUnconfirmedOwnerOperationOffersTheLogWithoutPendingState(ExternalToolOperationStatus status, string expectedBadge)
 		{
 			ExternalToolOperation operation = OwnerOperation(status);
@@ -681,6 +732,39 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(operation.Message, vm.Status);
 			Assert.Equal(status == ExternalToolOperationStatus.Failed, vm.ShowAdd);
 			Assert.Equal(status == ExternalToolOperationStatus.Unknown, vm.ShowOwnerRetryInstall);
+		}
+
+		[AvaloniaTheory]
+		[InlineData(ExternalToolOperationKind.Install, "Install not verified")]
+		[InlineData(ExternalToolOperationKind.Update, "Update not verified")]
+		[InlineData(ExternalToolOperationKind.Remove, "Removal not verified")]
+		public void UnknownOwnerResultNamesTheActionAndRetainsRecovery(ExternalToolOperationKind kind, string expectedBadge)
+		{
+			ExternalToolOperation operation = OwnerOperation(ExternalToolOperationStatus.Unknown, kind);
+			FakeCatalogItem item = CreateToolOwnedItem(Owned(s_ownedAbsent, operation, canInstall: true));
+			using ToolsWindowItemViewModel vm = CreateVm(item);
+
+			Assert.Equal(expectedBadge, vm.StatusText);
+			Assert.True(vm.ShowRefreshStatus);
+			Assert.True(vm.ShowStatusLink);
+			Assert.Same(operation, item.ToolOwned!.Operation);
+		}
+
+		[AvaloniaTheory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void FreshInstalledHostClearsUnknownInstallBadgeWithoutChangingTheAttempt(bool stale)
+		{
+			ExternalToolOperation operation = OwnerOperation(ExternalToolOperationStatus.Unknown);
+			ExternalToolObservation observation = s_ownedPresent with { LastSuccessfulObservation = operation.RequestedAt.AddMinutes(1), IsStale = stale };
+			FakeCatalogItem item = CreateToolOwnedItem(Owned(observation, operation, canLaunch: true) with { RequiresInstallPlan = true });
+			using ToolsWindowItemViewModel vm = CreateVm(item);
+
+			Assert.Equal(stale ? "Install not verified" : "Installed", vm.StatusText);
+			Assert.Equal(stale, vm.ShowStatusText);
+			Assert.True(vm.ShowRun);
+			Assert.True(vm.ShowStatusLink);
+			Assert.Same(operation, item.ToolOwned!.Operation);
 		}
 
 		[AvaloniaFact]
@@ -842,7 +926,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
-		public void UpdateNeverPromptsAndUsesExistingInstallEntryPoint()
+		public async Task UpdateNeverPromptsAndUsesExistingInstallEntryPoint()
 		{
 			FakeCatalogItem item = FakeCatalogItem.Available(ToolSourceKind.Horde);
 			item.Current = MakeCurrent(new ToolConfig());
@@ -853,11 +937,186 @@ namespace UnrealToolbox.Tests
 				return Task.FromResult<ManagedToolInstallRequest?>(null);
 			});
 
-			viewModel.Update();
+			await viewModel.UpdateAsync();
 
 			Assert.False(dialogCalled);
 			Assert.Equal(1, item.InstallCalls);
 			Assert.Null(item.InstallRequest);
+		}
+
+		[AvaloniaTheory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task FixedHostUpdateUsesAndAwaitsItsConfirmedOwnerDialog(bool accepted)
+		{
+			ExternalToolObservation observation = s_ownedPresent with { LatestVersion = "4.0", LastSuccessfulUpdateCheck = DateTimeOffset.UtcNow };
+			FakeCatalogItem item = CreateToolOwnedItem(Owned(observation) with { RequiresInstallPlan = true, SupportsUpdate = true, CanUpdate = true });
+			item.IsInstallReady = false;
+			TaskCompletionSource<bool> confirmation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			using ToolsWindowItemViewModel viewModel = new ToolsWindowItemViewModel(item, new FakeCatalog(),
+				showHostInstallDialog: (confirmedItem, isUpdate) =>
+				{
+					Assert.Same(item, confirmedItem);
+					Assert.True(isUpdate);
+					return confirmation.Task;
+				});
+			Assert.True(viewModel.ShowUpdate);
+			Assert.True(viewModel.CanInstall);
+			Assert.Equal(ToolItemCategory.UpdateAvailable, viewModel.Category);
+			Assert.Equal("Update", viewModel.StatusText);
+			Assert.Equal("3.1 \u2192 4.0", viewModel.VersionText);
+			Assert.DoesNotContain("Waiting for the tool source", viewModel.GridTooltip, StringComparison.Ordinal);
+			Task<bool> request = viewModel.UpdateAsync();
+			Assert.False(request.IsCompleted);
+			Assert.Equal(0, item.InstallCalls);
+			confirmation.SetResult(accepted);
+			Assert.Equal(accepted, await request);
+			Assert.Equal(0, item.InstallCalls);
+		}
+
+		[AvaloniaFact]
+		public async Task FixedHostUpdateUsesAnExactSourceOfferWithoutInventingAReleaseVersion()
+		{
+			ExternalToolObservation observation = s_ownedPresent with { OwnerUpdateAvailable = true, LastSuccessfulUpdateCheck = DateTimeOffset.UtcNow };
+			FakeCatalogItem item = CreateToolOwnedItem(Owned(observation) with { RequiresInstallPlan = true, SupportsUpdate = true, CanUpdate = true });
+			int confirmations = 0;
+			using ToolsWindowItemViewModel viewModel = new ToolsWindowItemViewModel(item, new FakeCatalog(),
+				showHostInstallDialog: (confirmedItem, isUpdate) =>
+				{
+					Assert.Same(item, confirmedItem);
+					Assert.True(isUpdate);
+					confirmations++;
+					return Task.FromResult(true);
+				});
+			Assert.True(viewModel.ShowUpdate);
+			Assert.True(viewModel.CanInstall);
+			Assert.Equal(ToolItemCategory.UpdateAvailable, viewModel.Category);
+			Assert.Equal("3.1", viewModel.VersionText);
+			Assert.True(await viewModel.UpdateAsync());
+			Assert.Equal(1, confirmations);
+			Assert.Equal(0, item.InstallCalls);
+		}
+
+		[AvaloniaFact]
+		public void OwnerUpdateProgressUsesTheUpdateLabel()
+		{
+			FakeCatalogItem item = CreateToolOwnedItem(Owned(s_ownedPresent,
+				OwnerOperation(ExternalToolOperationStatus.Running, ExternalToolOperationKind.Update), processRunning: true));
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+			Assert.Equal("Updating...", viewModel.StatusText);
+			Assert.True(viewModel.IsBusy);
+			Assert.False(viewModel.CanInstall);
+		}
+
+		[AvaloniaTheory]
+		[InlineData(ExternalToolOperationStatus.Failed, "4.0", false)]
+		[InlineData(ExternalToolOperationStatus.Failed, "5.0", false)]
+		[InlineData(ExternalToolOperationStatus.Unknown, "4.0", false)]
+		[InlineData(ExternalToolOperationStatus.Unknown, "5.0", true)]
+		public void FreshInstalledUpdateRestoresCurrentStatusAndRetainsTheAttempt(ExternalToolOperationStatus status, string installedVersion, bool newerUpdate)
+		{
+			ExternalToolOperation operation = OwnerOperation(status, ExternalToolOperationKind.Update) with { UpdateTarget = "4.0.0" };
+			ToolOwnedToolInfo owned = Owned(s_ownedPresent, operation, canLaunch: true) with { SupportsUpdate = true };
+			FakeCatalogItem item = CreateToolOwnedItem(owned);
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+			Assert.Equal(status == ExternalToolOperationStatus.Failed ? "Failed" : "Update not verified", viewModel.StatusText);
+
+			item.ToolOwned = owned with
+			{
+				Observation = s_ownedPresent with { Version = installedVersion, LatestVersion = newerUpdate ? "6.0" : "4.0.0", LastSuccessfulObservation = operation.RequestedAt.AddMinutes(1) },
+				CanUpdate = newerUpdate,
+			};
+			item.RaiseChanged();
+
+			Assert.Equal(newerUpdate ? "Update" : "Installed", viewModel.StatusText);
+			Assert.Equal(newerUpdate ? ToolItemCategory.UpdateAvailable : ToolItemCategory.Installed, viewModel.Category);
+			Assert.Equal(newerUpdate, viewModel.ShowUpdate);
+			Assert.True(viewModel.ShowRun);
+			Assert.True(viewModel.ShowStatusLink);
+			Assert.False(viewModel.ShowStatusText);
+			Assert.Same(operation, item.ToolOwned.Operation);
+		}
+
+		[AvaloniaTheory]
+		[InlineData("unchanged")]
+		[InlineData("stale")]
+		[InlineData("unknown")]
+		[InlineData("missing-version")]
+		[InlineData("unparseable-version")]
+		[InlineData("missing-target")]
+		[InlineData("older-observation")]
+		[InlineData("unusable")]
+		[InlineData("observation-error")]
+		[InlineData("source-still-offers-update")]
+		[InlineData("install")]
+		[InlineData("remove")]
+		public void UnresolvedOwnerAttemptKeepsItsFailureStatus(string scenario)
+		{
+			ExternalToolOperation operation = OwnerOperation(ExternalToolOperationStatus.Failed, ExternalToolOperationKind.Update) with { UpdateTarget = "4.0" };
+			ExternalToolObservation observation = s_ownedPresent with { Version = "4.0", LastSuccessfulObservation = operation.RequestedAt.AddMinutes(1) };
+			observation = scenario switch
+			{
+				"unchanged" => observation with { Version = "3.1" },
+				"stale" => observation with { IsStale = true },
+				"unknown" => observation with { Presence = ExternalToolPresence.Unknown },
+				"missing-version" => observation with { Version = null },
+				"unparseable-version" => observation with { Version = "unknown" },
+				"older-observation" => observation with { LastSuccessfulObservation = operation.RequestedAt.AddMinutes(-1) },
+				"observation-error" => observation with { Error = "The installation check failed." },
+				"source-still-offers-update" => observation with { OwnerUpdateAvailable = true },
+				_ => observation,
+			};
+			operation = scenario switch
+			{
+				"missing-target" => operation with { UpdateTarget = null },
+				"install" => operation with { Kind = ExternalToolOperationKind.Install },
+				"remove" => operation with { Kind = ExternalToolOperationKind.Remove },
+				_ => operation,
+			};
+			FakeCatalogItem item = CreateToolOwnedItem(Owned(observation, operation, canLaunch: scenario != "unusable") with { SupportsUpdate = true });
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+
+			Assert.Equal("Failed", viewModel.StatusText);
+			Assert.Equal(operation.Message, viewModel.Status);
+			Assert.True(viewModel.ShowStatusLink);
+			Assert.Same(operation, item.ToolOwned!.Operation);
+		}
+
+		[AvaloniaTheory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void RegisteredPackageShowsTheApplicationVersionWithoutComparingDifferentVersionSchemes(bool hasApplicationVersion)
+		{
+			string? applicationVersion = hasApplicationVersion ? "26.1027.30824" : null;
+			ExternalHostInstallation installation = new ExternalHostInstallation("package", @"C:\Apps\ChatGPT.exe", "Windows registered package", "OpenAI.Codex", "26.1027.3384.0")
+			{
+				ApplicationVersion = applicationVersion,
+			};
+			ExternalToolObservation observation = s_ownedPresent with
+			{
+				Version = installation.Version,
+				ApplicationVersion = applicationVersion,
+				LatestVersion = "26.1027.6604.0",
+				Installations = new[] { installation },
+				SelectedInstallationId = installation.Id,
+			};
+			FakeCatalogItem item = CreateToolOwnedItem(Owned(observation, canLaunch: true) with { RequiresInstallPlan = true, SupportsUpdate = true, CanUpdate = true });
+			item.IsInstallReady = false;
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+
+			Assert.Equal(applicationVersion ?? "Installed version unknown", viewModel.VersionText);
+			Assert.Contains("Installed package version: 26.1027.3384.0", viewModel.VersionTooltip, StringComparison.Ordinal);
+			Assert.Contains("Available package version: 26.1027.6604.0", viewModel.VersionTooltip, StringComparison.Ordinal);
+			Assert.Equal("26.1027.3384.0", observation.Version);
+			Assert.True(observation.HasUpdate);
+			Assert.True(viewModel.ShowUpdate);
+			Assert.True(viewModel.ShowRun);
+			Assert.Equal(ToolItemCategory.UpdateAvailable, viewModel.Category);
+			string saved = System.Text.Json.JsonSerializer.Serialize(observation);
+			ExternalToolObservation restored = Assert.IsType<ExternalToolObservation>(System.Text.Json.JsonSerializer.Deserialize<ExternalToolObservation>(saved));
+			Assert.Equal(applicationVersion, restored.DisplayVersion);
+			Assert.Equal("26.1027.3384.0", restored.Version);
+			Assert.True(restored.HasUpdate);
 		}
 
 		[AvaloniaTheory]
@@ -884,7 +1143,7 @@ namespace UnrealToolbox.Tests
 				Assert.DoesNotContain("Connecting", viewModel.InstallActionTooltip, StringComparison.Ordinal);
 				Assert.DoesNotContain("Waiting for the tool source", viewModel.GridTooltip, StringComparison.Ordinal);
 
-				viewModel.Update();
+				await viewModel.UpdateAsync();
 				await viewModel.AddAsync();
 				await viewModel.StatusBadgeCommandAsync();
 
@@ -1677,12 +1936,14 @@ namespace UnrealToolbox.Tests
 			FakeCatalogItem item = new FakeCatalogItem();
 			ToolsWindowItemViewModel vm = CreateVm(item);
 			Assert.False(vm.ShowDependencies);
+			Assert.Equal("Test description", vm.GridTooltip);
 
 			item.DependencyNames = new[] { "NewDep" };
 			item.RaiseChanged();
 
 			Assert.Equal("Requires: New Dep", vm.DependencyText);
 			Assert.True(vm.ShowDependencies);
+			Assert.Equal("Test description" + Environment.NewLine + "Requires: New Dep", vm.GridTooltip);
 		}
 
 		[AvaloniaFact]
@@ -1697,6 +1958,7 @@ namespace UnrealToolbox.Tests
 
 			Assert.False(vm.CanRemove);
 			Assert.Equal("Required by Consumer", vm.RemoveTooltip);
+			Assert.Equal("Test description" + Environment.NewLine + "Required by: Consumer", vm.GridTooltip);
 		}
 
 		[AvaloniaFact]
@@ -1714,6 +1976,7 @@ namespace UnrealToolbox.Tests
 
 			Assert.True(vm.CanRemove);
 			Assert.Equal("Remove", vm.RemoveTooltip);
+			Assert.Equal("Test description", vm.GridTooltip);
 		}
 
 		[AvaloniaFact]

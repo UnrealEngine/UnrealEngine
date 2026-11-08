@@ -10,11 +10,28 @@ namespace UnrealToolbox
 	{
 		readonly Dictionary<ToolId, int> _preferenceSaveTargets = new Dictionary<ToolId, int>();
 		readonly HashSet<Task> _preferenceSaves = new HashSet<Task>();
+		readonly ToolUpdatesDeploySettings _toolUpdates;
 
-		static bool SupportsUpdatePreference(ToolId id, ItemState state)
+		bool SupportsUpdatePreference(ToolId id, ItemState state)
 			=> !id.ToString().StartsWith("local-", StringComparison.OrdinalIgnoreCase)
 				&& state.MarketplaceSource?.Kind != ToolSourceKind.UnrealGameSync
-				&& state.ToolOwnedIntegration == null && state.InvalidToolOwnedState == null;
+				&& state.InvalidToolOwnedState == null
+				&& (state.ToolOwnedIntegration == null || SupportsHostUpdates(state));
+
+		bool SupportsHostUpdates(ItemState state)
+			=> state.ToolOwnedIntegration?.ReadDescriptor() is { ContractVersion: 2, ExternalInstallation.AdapterId: string adapterId } descriptor
+				&& _externalHostAdapters?.SupportsUpdates(adapterId, descriptor.Platform) == true;
+
+		string? GetAutoUpdatePolicyReason(ToolId id, ItemState state)
+		{
+			if (!_toolUpdates.AutoUpdateEnabled)
+			{
+				return "Automatic updates are disabled by deployment policy.";
+			}
+			bool approved = _toolUpdates.AutoUpdateAllowed != null
+				&& (_toolUpdates.AutoUpdateAllowed.TryGetValue(id.ToString(), out bool allowed) ? allowed : state.ToolOwnedIntegration == null);
+			return approved ? null : "This tool's update source is not approved for automatic updates.";
+		}
 
 		partial void BlockAutomaticUpdate(ToolId id, ref bool blocked);
 
@@ -22,7 +39,8 @@ namespace UnrealToolbox
 		{
 			bool blocked = false;
 			BlockAutomaticUpdate(item.Id, ref blocked);
-			return !blocked && item._state.ToolOwnedIntegration == null && item._state.InvalidToolOwnedState == null
+			return !blocked && item._state.InvalidToolOwnedState == null && GetAutoUpdatePolicyReason(item.Id, item._state) == null
+				&& (item._state.ToolOwnedIntegration == null || SupportsHostUpdates(item._state))
 				&& (SupportsUpdatePreference(item.Id, item._state) ? item._state.AutoUpdateOverride ?? _autoUpdate : _autoUpdate);
 		}
 

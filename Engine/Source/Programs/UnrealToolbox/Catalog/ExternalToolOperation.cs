@@ -9,6 +9,8 @@ namespace UnrealToolbox
 		Install,
 		/// <summary>Run the owner's removal command after confirmation.</summary>
 		Remove,
+		/// <summary>Upgrade the selected application through its reviewed source.</summary>
+		Update,
 	}
 
 	/// <summary>Handoff progress, independent of installation evidence.</summary>
@@ -37,5 +39,11 @@ namespace UnrealToolbox
 		string Revision,
 		DateTimeOffset RequestedAt,
 		ExternalToolOperationStatus Status,
-		string Message);
+		string Message)
+	{
+		/// <summary>The existing saved preference authorized this operation without a new prompt.</summary>
+		public bool IsAutomaticUpdate { get; init; }
+		/// <summary>The offered release, or installed Store version, used to avoid repeatedly retrying a failed update.</summary>
+		public string? UpdateTarget { get; init; }
+	}
 }

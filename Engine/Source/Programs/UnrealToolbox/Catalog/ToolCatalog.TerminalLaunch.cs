@@ -23,9 +23,9 @@ namespace UnrealToolbox
 
 		internal static DetachedLaunch CreateTerminalLaunch(ToolCommand command, string deploymentDirectory, string? selectedDirectory, IReadOnlyList<string> additionalArguments, string toolboxDirectory, bool requestedByMcp = false, ILogger? logger = null)
 		{
-			if (!OperatingSystem.IsWindows())
+			if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS())
 			{
-				throw new PlatformNotSupportedException("Run in terminal is currently available only on Windows.");
+				throw new PlatformNotSupportedException("Run in terminal is currently available only on Windows and macOS.");
 			}
 			if (command.Children != null || String.IsNullOrEmpty(command.FileName) || command.FileName.Contains('\0', StringComparison.Ordinal))
 			{
@@ -37,6 +37,10 @@ namespace UnrealToolbox
 			string[] commandArguments = (command.Arguments ?? Enumerable.Empty<string>()).Concat(additionalArguments).ToArray();
 			// The helper starts the resolved executable, so the msiexec rule is applied to it here.
 			ThrowIfCommandRunsMsiexec(command.FileName, executable, commandArguments, requestedByMcp, logger: logger);
+			if (OperatingSystem.IsMacOS())
+			{
+				return CreateMacTerminalLaunch(executable, directory, commandArguments);
+			}
 			TerminalLaunchCommand launch = new TerminalLaunchCommand(executable, directory, commandArguments);
 			IReadOnlyList<string> arguments = launch.ToHelperArguments();
 			string helper = Path.Combine(toolboxDirectory, "cli", "UnrealToolbox.Cli.exe");
@@ -47,6 +51,22 @@ namespace UnrealToolbox
 			// The child cwd travels as data. A cwd race must not prevent the helper from
 			// opening a console in which to explain why the native command could not start.
 			return new DetachedLaunch(helper, arguments, new DirectoryReference(toolboxDirectory));
+		}
+
+		internal static DetachedLaunch CreateMacTerminalLaunch(string executable, string directory, IReadOnlyList<string> arguments)
+		{
+			static string Quote(string value)
+			{
+				if (value == null || value.Contains('\0', StringComparison.Ordinal))
+				{
+					throw new ArgumentException("Terminal paths and arguments cannot contain null entries or NUL characters.");
+				}
+				return "'" + value.Replace("'", "'\"'\"'", StringComparison.Ordinal) + "'";
+			}
+			string shellCommand = "cd " + Quote(directory) + " && exec " + String.Join(" ", new[] { executable }.Concat(arguments).Select(Quote));
+			// Command data travels in argv, outside the fixed AppleScript source.
+			const string Script = "on run argv\n tell application id \"com.apple.Terminal\"\n  activate\n  do script (item 1 of argv)\n end tell\nend run";
+			return new DetachedLaunch("/usr/bin/osascript", new[] { "-e", Script, "--", shellCommand }, new DirectoryReference(directory));
 		}
 	}
 }

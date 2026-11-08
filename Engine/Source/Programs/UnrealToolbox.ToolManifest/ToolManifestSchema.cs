@@ -60,6 +60,8 @@ namespace UnrealToolbox
 			WriteToolCommandProperty(writer, "installCommand", "Command to run when installing.");
 			WriteToolCommandProperty(writer, "updateCommand", "Command to run when updating in place.");
 			WriteToolCommandProperty(writer, "uninstallCommand", "Command to run when uninstalling.");
+			WriteToolCommandProperty(writer, "closeCommand", "Direct command or helper that requests graceful closure of the running application. Exit is verified separately.");
+			WriteMcpCloseProperty(writer);
 			if (!toolOwned)
 			{
 				WriteToolCommandProperty(writer, "postInstallCommand", "Archive finalization command run after stable registrations and Current are durable. Failure retains the deployment for explicit retry.");
@@ -73,6 +75,15 @@ namespace UnrealToolbox
 				WriteToolOwnedRequirements(writer);
 			}
 			WriteInstallerDependencies(writer);
+			if (!toolOwned)
+			{
+				writer.WriteStartObject("not");
+				writer.WriteStartArray("required");
+				writer.WriteStringValue("closeCommand");
+				writer.WriteStringValue("closeMcp");
+				writer.WriteEndArray();
+				writer.WriteEndObject();
+			}
 
 			writer.WriteStartObject("if");
 			writer.WriteStartArray("required");
@@ -124,11 +135,55 @@ namespace UnrealToolbox
 			writer.WriteEndObject();
 		}
 
+		static void WriteMcpCloseProperty(Utf8JsonWriter writer)
+		{
+			writer.WriteStartObject("closeMcp");
+			writer.WriteString("type", "object");
+			writer.WriteBoolean("additionalProperties", false);
+			writer.WriteStartArray("required");
+			writer.WriteStringValue("tool");
+			writer.WriteEndArray();
+			writer.WriteStartObject("properties");
+			WriteStringProperty(writer, "url", "Running MCP server HTTP endpoint. Environment references are expanded when invoked.");
+			WriteToolCommandProperty(writer, "proxyCommand", "Stdio proxy that reaches the running application's MCP server.");
+			WriteStringProperty(writer, "tool", "Exact MCP tool name that requests application closure.");
+			writer.WriteStartObject("arguments");
+			writer.WriteString("type", "object");
+			writer.WriteEndObject();
+			writer.WriteStartObject("headerEnvironmentVariables");
+			writer.WriteString("type", "object");
+			writer.WriteStartObject("additionalProperties");
+			writer.WriteString("type", "string");
+			writer.WriteNumber("minLength", 1);
+			writer.WriteEndObject();
+			writer.WriteEndObject();
+			writer.WriteEndObject();
+			writer.WriteStartArray("oneOf");
+			foreach ((string required, string excluded) in new[] { ("url", "proxyCommand"), ("proxyCommand", "url") })
+			{
+				writer.WriteStartObject();
+				writer.WriteStartArray("required");
+				writer.WriteStringValue(required);
+				writer.WriteEndArray();
+				writer.WriteStartObject("not");
+				writer.WriteStartArray("required");
+				writer.WriteStringValue(excluded);
+				writer.WriteEndArray();
+				writer.WriteEndObject();
+				writer.WriteEndObject();
+			}
+			writer.WriteEndArray();
+			writer.WriteEndObject();
+		}
+
 		static void WriteToolOwnedProperties(Utf8JsonWriter writer)
 		{
 			const string RequiredTextPattern = @"^\S(?:[\s\S]*\S)?(?![\s\S])";
 			writer.WriteStartObject("contractVersion");
-			writer.WriteNumber("const", ToolOwnedToolDescriptor.CurrentContractVersion);
+			writer.WriteStartArray("enum");
+			writer.WriteNumberValue(1);
+			writer.WriteNumberValue(2);
+			writer.WriteEndArray();
 			writer.WriteEndObject();
 			foreach (string field in new[] { "id", "revision", "name", "description" })
 			{
@@ -153,13 +208,12 @@ namespace UnrealToolbox
 				}
 				writer.WriteEndObject();
 			}
-			WriteEnumProperty(writer, "platform", "Qualified application platform.", new[] { "windows" });
+			WriteEnumProperty(writer, "platform", "Qualified application platform.", new[] { "windows", "macos" });
 			writer.WriteStartObject("externalInstallation");
 			writer.WriteString("type", "object");
 			writer.WriteBoolean("additionalProperties", false);
 			writer.WriteStartArray("required");
 			writer.WriteStringValue("ownerName");
-			writer.WriteStringValue("executablePath");
 			writer.WriteEndArray();
 			writer.WriteStartObject("properties");
 			foreach (string field in new[] { "ownerName", "sourceName" })
@@ -172,7 +226,11 @@ namespace UnrealToolbox
 			}
 			writer.WriteStartObject("executablePath");
 			writer.WriteString("type", "string");
-			writer.WriteString("pattern", ToolExternalInstallationConfig.ExecutablePathPattern);
+			writer.WriteEndObject();
+			writer.WriteStartObject("adapterId");
+			writer.WriteString("type", "string");
+			writer.WriteNumber("maxLength", 64);
+			writer.WriteString("pattern", @"^[A-Za-z0-9-]+(?![\s\S])");
 			writer.WriteEndObject();
 			foreach (string field in new[] { "setupUrl", "managementUrl" })
 			{
@@ -184,10 +242,61 @@ namespace UnrealToolbox
 			}
 			writer.WriteEndObject();
 			writer.WriteEndObject();
+
 		}
 
 		static void WriteToolOwnedRequirements(Utf8JsonWriter writer)
 		{
+			writer.WriteStartArray("allOf");
+			foreach (int version in new[] { 1, 2 })
+			{
+				writer.WriteStartObject();
+				writer.WriteStartObject("if");
+				writer.WriteStartObject("properties");
+				writer.WriteStartObject("contractVersion");
+				writer.WriteNumber("const", version);
+				writer.WriteEndObject();
+				writer.WriteEndObject();
+				writer.WriteEndObject();
+				writer.WriteStartObject("then");
+				writer.WriteStartObject("properties");
+				if (version == 1)
+				{
+					writer.WriteStartObject("platform");
+					writer.WriteString("const", "windows");
+					writer.WriteEndObject();
+				}
+				else
+				{
+					writer.WriteBoolean("installCommand", false);
+					writer.WriteBoolean("uninstallCommand", false);
+				}
+				writer.WriteStartObject("externalInstallation");
+				writer.WriteStartArray("required");
+				writer.WriteStringValue(version == 1 ? "executablePath" : "adapterId");
+				writer.WriteEndArray();
+				writer.WriteStartObject("properties");
+				writer.WriteStartObject("executablePath");
+				if (version == 1)
+				{
+					writer.WriteString("pattern", ToolExternalInstallationConfig.ExecutablePathPattern);
+				}
+				else
+				{
+					writer.WriteNumber("maxLength", 0);
+				}
+				writer.WriteEndObject();
+				if (version == 1)
+				{
+					writer.WriteBoolean("adapterId", false);
+				}
+				writer.WriteEndObject();
+				writer.WriteEndObject();
+				writer.WriteEndObject();
+				writer.WriteEndObject();
+				writer.WriteEndObject();
+			}
+			writer.WriteEndArray();
 			writer.WriteStartArray("required");
 			foreach (string field in new[] { "contractVersion", "id", "revision", "name", "platform", "lifecycleOwner", "externalInstallation", "runCommand" })
 			{
@@ -196,6 +305,12 @@ namespace UnrealToolbox
 			writer.WriteEndArray();
 			writer.WriteStartObject("not");
 			writer.WriteStartArray("anyOf");
+			writer.WriteStartObject();
+			writer.WriteStartArray("required");
+			writer.WriteStringValue("closeCommand");
+			writer.WriteStringValue("closeMcp");
+			writer.WriteEndArray();
+			writer.WriteEndObject();
 			foreach (string field in new[] { "installer", "updateCommand" })
 			{
 				writer.WriteStartObject();

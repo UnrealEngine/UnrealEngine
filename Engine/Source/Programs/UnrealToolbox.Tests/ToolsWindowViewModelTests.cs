@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -368,7 +369,38 @@ namespace UnrealToolbox.Tests
 
 			item.Current = MakeCurrent("000000000000000000000001");
 			item.RaiseChanged();
+			Dispatcher.UIThread.RunJobs();
 
+			Assert.Equal("Installed", Assert.Single(viewModel.SearchSuggestions).Detail);
+		}
+
+		[AvaloniaFact]
+		public void ItemChangesFromOneCatalogUpdateRebuildTheViewOnce()
+		{
+			// The catalog notifies each changed item in turn. One full rebuild per item blocked the UI thread
+			// for the whole refresh when many tools changed together.
+			FakeCatalogItem first = new FakeCatalogItem { Name = "LaunchIt" };
+			FakeCatalogItem second = new FakeCatalogItem { Name = "Coordinator" };
+			FakeCatalogItem third = new FakeCatalogItem { Name = "PackRat" };
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(new FakeCatalog(first, second, third));
+			viewModel.SearchText = "launch";
+			Dispatcher.UIThread.RunJobs();
+			int rebuilds = 0;
+			viewModel.SearchSuggestions.CollectionChanged += (_, args) =>
+			{
+				if (args.Action == NotifyCollectionChangedAction.Reset)
+				{
+					rebuilds++;
+				}
+			};
+
+			first.Current = MakeCurrent("000000000000000000000001");
+			first.RaiseChanged();
+			second.RaiseChanged();
+			third.RaiseChanged();
+			Dispatcher.UIThread.RunJobs();
+
+			Assert.Equal(1, rebuilds);
 			Assert.Equal("Installed", Assert.Single(viewModel.SearchSuggestions).Detail);
 		}
 
@@ -513,20 +545,23 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
-		public void SourceFilterListsToolOwnedToolsUnderTheirDistributionInsteadOfTheListingCatalog()
+		public void SourceFilterGroupsToolOwnedDistributionsUnderExternal()
 		{
 			ToolSourceInfo listing = new ToolSourceInfo(ToolSourceKind.External, "Listing Catalog");
 			ExternalToolObservation absent = new ExternalToolObservation(ExternalToolPresence.Absent);
 			FakeCatalogItem distributed = new FakeCatalogItem { Name = "Distributed", Source = listing, ToolOwned = new ToolOwnedToolInfo("Acme Shell", "rev-1", absent, true, null, SourceName: "Acme Store") };
+			FakeCatalogItem npm = new FakeCatalogItem { Name = "Npm Tool", Source = listing, ToolOwned = new ToolOwnedToolInfo("Npm Tool", "rev-1", absent, true, null, SourceName: "npm") };
+			FakeCatalogItem winget = new FakeCatalogItem { Name = "Winget Tool", Source = listing, ToolOwned = new ToolOwnedToolInfo("Winget Tool", "rev-1", absent, true, null, SourceName: "winget") };
 			FakeCatalogItem undeclared = new FakeCatalogItem { Name = "Undeclared", Source = listing, ToolOwned = new ToolOwnedToolInfo("LaunchIt", "rev-1", absent, true, null) };
 			FakeCatalogItem horde = new FakeCatalogItem { Name = "Horde Tool", Source = new ToolSourceInfo(ToolSourceKind.Horde, "Horde") };
 
-			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(new FakeCatalog(distributed, undeclared, horde));
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(new FakeCatalog(distributed, npm, winget, undeclared, horde));
 
 			// The filter must match the card chips, so the listing catalog never appears as a source.
 			Assert.DoesNotContain(viewModel.SourceOptions, option => option.Label == "Listing Catalog");
-			Assert.Single(viewModel.SourceOptions, option => option.Label == "Acme Store").IsSelected = true;
-			Assert.Equal("Distributed", Assert.Single(viewModel.FilteredItems).Name);
+			Assert.Single(viewModel.SourceOptions, option => option.Label == "External").IsSelected = true;
+			Assert.Equal(3, viewModel.FilteredItems.Count);
+			Assert.All(viewModel.FilteredItems, item => Assert.Equal("External", item.SourceLabel));
 		}
 
 		[AvaloniaFact]

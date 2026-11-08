@@ -17,20 +17,25 @@ namespace UnrealToolbox
 		static bool NeedsExternalRetryConfirmation(ExternalToolOperation? operation)
 			=> operation?.Status is ExternalToolOperationStatus.Unknown or ExternalToolOperationStatus.HandoffOpened;
 
-		static ToolOwnedToolInfo CreateToolOwnedInfo(ItemState state, ToolOwnedIntegration integration)
+		ToolOwnedToolInfo CreateToolOwnedInfo(ItemState state, ToolOwnedIntegration integration)
 		{
 			ToolOwnedToolDescriptor descriptor = integration.ReadDescriptor();
+			bool fixedAdapterAvailable = descriptor.ContractVersion == 2 && descriptor.ExternalInstallation?.AdapterId is string adapterId
+				&& _externalHostAdapters?.IsAvailable(adapterId, descriptor.Platform) == true;
 			bool canMutate = !state.LifecycleTransitionBlocked && !HasExternalMutation(state);
 			return new ToolOwnedToolInfo(descriptor.ExternalInstallation!.OwnerName, integration.Revision,
 				state.ExternalObservation ?? new ExternalToolObservation(), state.ToolOwnedSourceAvailable,
 				descriptor.ExternalInstallation.ManagementUrl, state.ExternalOperation, state.ExternalProcessRunning,
 				canMutate && state.ExternalObservation?.Presence == ExternalToolPresence.Absent
-					&& (descriptor.InstallCommand != null || descriptor.ExternalInstallation.SetupUrl != null),
+					&& (fixedAdapterAvailable || descriptor.ContractVersion == 1 && (descriptor.InstallCommand != null || descriptor.ExternalInstallation.SetupUrl != null)),
 				canMutate && state.ExternalObservation?.Presence == ExternalToolPresence.Present && descriptor.UninstallCommand != null, integration.ProfileIdentity.SnapshotKey,
 				!HasExternalMutation(state) && state.ExternalObservation?.LastConfirmedPresence == ExternalToolPresence.Present,
 				descriptor.ExternalInstallation.SourceName)
 			{
-				OpensSetupPage = descriptor.InstallCommand == null && descriptor.ExternalInstallation.SetupUrl != null,
+				OpensSetupPage = descriptor.ContractVersion == 1 && descriptor.InstallCommand == null && descriptor.ExternalInstallation.SetupUrl != null,
+				RequiresInstallPlan = descriptor.ContractVersion == 2,
+				SupportsUpdate = SupportsHostUpdates(state),
+				CanUpdate = canMutate && state.ToolOwnedSourceAvailable && SupportsHostUpdates(state) && state.ExternalObservation?.HasUpdate == true,
 			};
 		}
 
@@ -70,13 +75,14 @@ namespace UnrealToolbox
 			}
 		}
 
-		Task<bool> RequestExternalOperationAsync(Item item, ExternalToolOperationKind kind, string expectedRevision, Guid? confirmedPreviousOperation, bool confirmedRemoval, string? expectedSnapshotKey = null, bool requestedByMcp = false)
+		Task<bool> RequestExternalOperationAsync(Item item, ExternalToolOperationKind kind, string expectedRevision, Guid? confirmedPreviousOperation, bool confirmedRemoval, string? expectedSnapshotKey = null, bool requestedByMcp = false, ExternalHostInstallPlan? hostPlan = null, bool isAutomaticUpdate = false, CancellationToken cancellationToken = default)
 		{
 			Task<bool> task;
 			lock (_workerThreadLockObject)
 			{
 				ItemState state = item._state;
-				if (_externalOperationsStopping || !_isWindows() || state.ToolOwnedIntegration is not ToolOwnedIntegration integration
+				if (_externalOperationsStopping || !_items.TryGetValue(item.Id, out Item? current) || !ReferenceEquals(current, item)
+					|| state.ToolOwnedIntegration is not ToolOwnedIntegration integration
 					|| state.LifecycleTransitionBlocked || integration.Revision != expectedRevision
 					|| (expectedSnapshotKey != null && integration.ProfileIdentity.SnapshotKey != expectedSnapshotKey)
 					|| item._externalOperationTask is { IsCompleted: false } || HasExternalMutation(state)
@@ -89,7 +95,18 @@ namespace UnrealToolbox
 					return Task.FromResult(false);
 				}
 				ToolOwnedToolDescriptor descriptor = integration.ReadDescriptor();
-				if (kind == ExternalToolOperationKind.Install ? descriptor.InstallCommand == null && descriptor.ExternalInstallation!.SetupUrl == null : descriptor.UninstallCommand == null)
+				if (hostPlan == null && kind is not (ExternalToolOperationKind.Install or ExternalToolOperationKind.Remove)
+					|| descriptor.ContractVersion == 1 && (!_isWindows() || hostPlan != null)
+					|| descriptor.ContractVersion == 2 && (hostPlan == null || kind != (hostPlan.IsUpdate ? ExternalToolOperationKind.Update : ExternalToolOperationKind.Install) || requestedByMcp
+						|| !ReferenceEquals(item._hostInstallPlan, hostPlan) || _externalHostAdapters == null))
+				{
+					return Task.FromResult(false);
+				}
+				if (isAutomaticUpdate && (kind != ExternalToolOperationKind.Update || !CanAutomaticallyUpdateHost(item)))
+				{
+					return Task.FromResult(false);
+				}
+				if (hostPlan == null && (kind == ExternalToolOperationKind.Install ? descriptor.InstallCommand == null && descriptor.ExternalInstallation!.SetupUrl == null : descriptor.UninstallCommand == null))
 				{
 					return Task.FromResult(false);
 				}
@@ -100,11 +117,15 @@ namespace UnrealToolbox
 					return Task.FromResult(false);
 				}
 				ExternalToolOperation operation = new ExternalToolOperation(Guid.NewGuid(), kind, integration.Revision,
-					DateTimeOffset.UtcNow, ExternalToolOperationStatus.Preparing, "Checking installation before owner handoff.");
-				CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(_externalOperationsShutdown.Token);
+					DateTimeOffset.UtcNow, ExternalToolOperationStatus.Preparing, kind == ExternalToolOperationKind.Update ? "Checking the selected update before owner handoff." : "Checking installation before owner handoff.")
+				{
+					IsAutomaticUpdate = isAutomaticUpdate,
+				};
+				CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(_externalOperationsShutdown.Token, cancellationToken);
 				item._externalOperationCancellation = cancellation;
 				item._state = state with { ExternalOperation = operation };
-				task = Task.Run(() => RunExternalOperationAsync(item, integration, operation, cancellation));
+				task = Task.Run(() => hostPlan == null ? RunExternalOperationAsync(item, integration, operation, cancellation)
+					: RunHostInstallAsync(item, integration, operation, hostPlan, cancellation));
 				item._externalOperationTask = task;
 			}
 			PostMainThreadUpdate();
@@ -243,12 +264,17 @@ namespace UnrealToolbox
 		}
 
 		static bool ExternalOutcomeObserved(ExternalToolOperationKind kind, ExternalToolPresence presence)
-			=> kind == ExternalToolOperationKind.Install ? presence == ExternalToolPresence.Present : presence == ExternalToolPresence.Absent;
+			=> kind switch
+			{
+				ExternalToolOperationKind.Install => presence == ExternalToolPresence.Present,
+				ExternalToolOperationKind.Remove => presence == ExternalToolPresence.Absent,
+				_ => false,
+			};
 
-		void SetExternalOperation(Item item, Guid id, ExternalToolOperationStatus status, string message, bool processRunning = false)
+		void SetExternalOperation(Item item, Guid id, ExternalToolOperationStatus status, string message, bool processRunning = false, string? updateTarget = null)
 		{
 			UpdateStateAndNotify(item, state => state.ExternalOperation?.Id == id
-				? state with { ExternalOperation = state.ExternalOperation with { Status = status, Message = message }, ExternalProcessRunning = processRunning }
+				? state with { ExternalOperation = state.ExternalOperation with { Status = status, Message = message, UpdateTarget = updateTarget ?? state.ExternalOperation.UpdateTarget }, ExternalProcessRunning = processRunning }
 				: state);
 			RecordExternalActivity(item);
 		}
@@ -283,7 +309,7 @@ namespace UnrealToolbox
 			lock (_workerThreadLockObject)
 			{
 				_externalOperationsStopping = true;
-				tasks = _items.Values.Select(item => item._externalOperationTask).OfType<Task>().ToArray();
+				tasks = _items.Values.Select(item => item._externalOperationTask).OfType<Task>().Concat(_automaticHostUpdates).ToArray();
 			}
 			await _externalOperationsShutdown.CancelAsync();
 			await Task.WhenAll(tasks);

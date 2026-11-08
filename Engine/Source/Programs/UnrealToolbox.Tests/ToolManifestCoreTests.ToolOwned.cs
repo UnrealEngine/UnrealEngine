@@ -57,7 +57,7 @@ namespace UnrealToolbox.Tests
 
 		[Theory]
 		[InlineData(0)]
-		[InlineData(2)]
+		[InlineData(3)]
 		[InlineData(Int32.MaxValue)]
 		public void ToolOwnedDescriptorRejectsUnsupportedContractVersion(int version)
 		{
@@ -283,7 +283,7 @@ namespace UnrealToolbox.Tests
 			JsonElement root = schema.RootElement;
 			Assert.Contains(root.GetProperty("required").EnumerateArray(), field => field.GetString() == "contractVersion");
 			Assert.Contains(root.GetProperty("required").EnumerateArray(), field => field.GetString() == "externalInstallation");
-			Assert.Equal(1, root.GetProperty("properties").GetProperty("contractVersion").GetProperty("const").GetInt32());
+			Assert.Equal(new[] { 1, 2 }, root.GetProperty("properties").GetProperty("contractVersion").GetProperty("enum").EnumerateArray().Select(value => value.GetInt32()));
 			Assert.Equal("tool", root.GetProperty("properties").GetProperty("lifecycleOwner").GetProperty("enum")[0].GetString());
 			Assert.Contains(root.GetProperty("not").GetProperty("anyOf").EnumerateArray(),
 				condition => condition.GetProperty("required").EnumerateArray().Any(field => field.GetString() == "updateCommand"));
@@ -296,6 +296,56 @@ namespace UnrealToolbox.Tests
 			using JsonDocument managed = JsonDocument.Parse(managedStream.ToArray());
 			Assert.False(managed.RootElement.GetProperty("properties").TryGetProperty("externalInstallation", out _));
 			Assert.Equal("managed", managed.RootElement.GetProperty("properties").GetProperty("lifecycleOwner").GetProperty("enum")[0].GetString());
+		}
+
+		[Theory]
+		[InlineData("windows", "codex")]
+		[InlineData("macos", "claude-desktop")]
+		public void FixedAdapterVersionTwoRoundTripsAndPreservesVersionOneIdentity(string platform, string adapter)
+		{
+			ToolOwnedToolDescriptor descriptor = ToolManifestAuthoring.CreateFixedAdapterDescriptor("external-adapter-fixture", "adapter-revision", "Fixture", "Host installation only",
+				platform, adapter, "Owner", "Official source", "https://example.invalid/setup");
+			string json = JsonSerializer.Serialize(descriptor, ToolManifestJson.SerializerOptions);
+			ToolOwnedToolDescriptor restored = Assert.IsType<ToolOwnedToolDescriptor>(JsonSerializer.Deserialize<ToolOwnedToolDescriptor>(json, ToolManifestJson.DeserializerOptions));
+			Assert.True(ToolManifestValidator.ValidateToolOwnedDescriptor(restored).IsValid);
+			Assert.Equal(2, restored.ContractVersion);
+			Assert.Equal(platform, restored.Platform);
+			Assert.Equal(adapter, restored.ExternalInstallation!.AdapterId);
+			Assert.Empty(restored.ExternalInstallation.ExecutablePath);
+			Assert.Null(restored.InstallCommand);
+			Assert.Null(restored.UninstallCommand);
+			Assert.True(ToolManifestValidator.ValidateToolOwnedDescriptor(ToolOwnedDescriptorFixture.Create()).IsValid);
+			// A version-one reader requires exactly 1 before using its Windows executable semantics.
+			Assert.NotEqual(1, JsonDocument.Parse(json).RootElement.GetProperty("contractVersion").GetInt32());
+			Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<ToolConfig>(json, ToolManifestJson.RuntimeDeserializerOptions));
+		}
+
+		[Theory]
+		[InlineData("replacement-command")]
+		[InlineData("replacement-executable")]
+		[InlineData("replacement-removal")]
+		[InlineData("missing-adapter")]
+		[InlineData("platform")]
+		public void FixedAdapterVersionTwoRejectsCatalogReplacementBehavior(string fault)
+		{
+			ToolOwnedToolDescriptor descriptor = ToolManifestAuthoring.CreateFixedAdapterDescriptor("external-fixture", "r1", "Fixture", "Fixture", "windows", "codex", "Owner", "npm", "https://example.invalid");
+			switch (fault)
+			{
+				case "replacement-command": descriptor.InstallCommand = new ToolCommand { FileName = "replacement.exe" }; break;
+				case "replacement-removal": descriptor.UninstallCommand = new ToolCommand { FileName = "replacement.exe" }; break;
+				case "replacement-executable": descriptor.ExternalInstallation!.ExecutablePath = @"C:\node.exe"; break;
+				case "missing-adapter": descriptor.ExternalInstallation!.AdapterId = null; break;
+				case "platform": descriptor.Platform = "unknown"; break;
+			}
+			Assert.False(ToolManifestValidator.ValidateToolOwnedDescriptor(descriptor).IsValid);
+		}
+
+		[Fact]
+		public void VersionOneCannotSilentlyAcquireFixedAdapterSemantics()
+		{
+			ToolOwnedToolDescriptor descriptor = ToolOwnedDescriptorFixture.Create();
+			descriptor.ExternalInstallation!.AdapterId = "codex";
+			Assert.Contains(ToolManifestValidator.ValidateToolOwnedDescriptor(descriptor).Issues, issue => issue.Path == "externalInstallation.adapterId");
 		}
 
 		[Fact]

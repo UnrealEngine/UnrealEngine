@@ -14,13 +14,17 @@ namespace UnrealToolbox
 		readonly IToolExtensionProcessRunner _processRunner;
 		readonly ToolExtensionHostRegistry _hostRegistry;
 		readonly ToolboxSentry _sentry;
+		readonly IToolCatalog? _toolCatalog;
+		readonly IToolboxPluginHost? _toolboxHost;
 
-		public ToolExtensionManager(IEnumerable<IToolExtensionProvider> providers, IToolExtensionProcessRunner processRunner, ToolExtensionHostRegistry hostRegistry, ToolboxSentry? sentry = null)
+		public ToolExtensionManager(IEnumerable<IToolExtensionProvider> providers, IToolExtensionProcessRunner processRunner, ToolExtensionHostRegistry hostRegistry, ToolboxSentry? sentry = null, IToolCatalog? toolCatalog = null, IToolboxPluginHost? toolboxHost = null)
 		{
 			_providers = providers.ToArray();
 			_processRunner = processRunner;
 			_hostRegistry = hostRegistry;
 			_sentry = sentry ?? ToolboxSentry.Disabled;
+			_toolCatalog = toolCatalog;
+			_toolboxHost = toolboxHost;
 		}
 
 		public static ToolExtensionManager CreateDefault(ILoggerFactory loggerFactory, ToolExtensionsDeploySettings? deploySettings = null, ToolboxSentry? sentry = null)
@@ -42,7 +46,7 @@ namespace UnrealToolbox
 			=> _providers.Any(provider => provider.CanUninstall(extension));
 
 		public bool CanInstallHost(ToolExtensionInfo extension)
-			=> TryGetHostSetupUrl(extension, out _);
+			=> FindHostCatalogItem(extension) != null || TryGetHostSetupUrl(extension, out _);
 
 		public ToolExtensionHostInfo? GetHostInfo(ToolExtensionInfo extension)
 			=> _hostRegistry.Find(extension.Host);
@@ -110,6 +114,12 @@ namespace UnrealToolbox
 		{
 			return RunActionAsync(extension, "installHost", token =>
 			{
+				token.ThrowIfCancellationRequested();
+				if (FindHostCatalogItem(extension) is IToolCatalogItem hostItem && _toolboxHost != null)
+				{
+					_toolboxHost.OpenTool(hostItem);
+					return Task.FromResult(new ToolExtensionInstallResult(true, $"Opened {hostItem.Name} in Toolbox. Review and confirm its concrete installation plan there. No installation has started."));
+				}
 				ToolExtensionHostInfo? hostInfo = GetHostInfo(extension);
 				if (!TryGetHostSetupUrl(extension, out string? setupUrl))
 				{
@@ -122,6 +132,23 @@ namespace UnrealToolbox
 
 				return InstallHostAsync(hostInfo?.DisplayName ?? FormatHost(extension.Host), setupUrl!, token);
 			}, cancellationToken);
+		}
+
+		IToolCatalogItem? FindHostCatalogItem(ToolExtensionInfo extension)
+		{
+			if (_toolboxHost == null || String.Equals(extension.Management, "guide", StringComparison.OrdinalIgnoreCase))
+			{
+				return null;
+			}
+			string? id = extension.Host.ToUpperInvariant() switch
+			{
+				"CLAUDECODE" or "CLAUDE-CODE" => "external-claude-code",
+				"CODEX" => "external-codex",
+				"OPENCODE" => "external-opencode",
+				"COPILOTCLI" or "COPILOT-CLI" or "COPILOTVSCODE" => "external-copilot-cli",
+				_ => null,
+			};
+			return id == null ? null : _toolCatalog?.Items.FirstOrDefault(item => item.Id.ToString() == id && item.ToolOwned?.RequiresInstallPlan == true);
 		}
 
 		async Task<ToolExtensionInstallResult> RunActionAsync(ToolExtensionInfo extension, string action,

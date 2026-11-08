@@ -62,6 +62,88 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
+		public void AiActionBuilderAndDefensiveSinkKeepOnlyApprovedActionFields()
+		{
+			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder("session-1", "1.2.3", "internal");
+			Dictionary<string, object?> properties = new Dictionary<string, object?>
+			{
+				["toolId"] = "external-codex",
+				["action"] = "switchProvider",
+				["outcome"] = "unverified",
+				["durationMs"] = 12L,
+				["sourceKind"] = "external",
+				["reason"] = "private-token",
+				["exitCode"] = 10,
+				["requestedProvider"] = "private-provider",
+				["endpoint"] = "https://private.invalid/token=secret",
+			};
+
+			ToolboxTelemetryEvent constructed = builder.Create(ToolboxTelemetryEventNames.AiToolActionCompleted, properties);
+			ToolboxTelemetryEvent defensive = ToolboxTelemetryRedactor.RedactEvent(constructed with { Properties = properties });
+
+			string[] expected = { "action", "durationMs", "outcome", "toolId" };
+			Assert.Equal(expected, constructed.Properties.Keys.Order(StringComparer.Ordinal));
+			Assert.Equal(expected, defensive.Properties.Keys.Order(StringComparer.Ordinal));
+			Assert.Equal("switchProvider", defensive.Properties["action"]);
+			Assert.Equal("unverified", defensive.Properties["outcome"]);
+			Assert.Equal(12L, defensive.Properties["durationMs"]);
+		}
+
+		[Theory]
+		[InlineData("private-token", "installHost", "confirmed", 0)]
+		[InlineData("external-codex", "private-token", "confirmed", 0)]
+		[InlineData("external-codex", "installHost", "private-token", 0)]
+		[InlineData("external-codex", "installHost", "confirmed", -1)]
+		[InlineData(" external-codex ", "installHost", "confirmed", 0)]
+		[InlineData("external-codex", "InstallHost", "confirmed", 0)]
+		public void AiActionBuilderRefusesUnapprovedValues(string toolId, string action, string outcome, long durationMs)
+		{
+			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder("session-1", "1.2.3", "internal");
+
+			Assert.Null(builder.CreateAiToolActionCompleted(toolId, action, outcome, durationMs));
+		}
+
+		[Fact]
+		public void AiActionMeasurementsRejectUnsafeShapesAndRetainExistingDeliveryCounters()
+		{
+			object?[] rejected = { null, true, -1, -0.1, Double.NaN, Double.PositiveInfinity, Single.NegativeInfinity, "0", new IOException("private-secret") };
+			foreach (object? value in rejected)
+			{
+				IReadOnlyDictionary<string, object?> filtered = ToolboxTelemetryRedactor.RedactEventProperties(ToolboxTelemetryEventNames.AiToolActionCompleted,
+					new Dictionary<string, object?> { ["durationMs"] = value });
+				Assert.Empty(filtered);
+			}
+
+			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder("session-1", "1.2.3", "internal");
+			ToolboxTelemetryEvent? telemetryEvent = builder.CreateAiToolActionCompleted("external-codex", "installHost", "confirmed", 0);
+			Assert.NotNull(telemetryEvent);
+			Dictionary<string, object?> properties = new Dictionary<string, object?>(telemetryEvent.Properties)
+			{
+				["droppedEventCount"] = 2L,
+				["deliveryFailureCount"] = 3L,
+			};
+
+			ToolboxTelemetryEvent filteredEvent = ToolboxTelemetryRedactor.RedactEvent(telemetryEvent with { Properties = properties });
+			IReadOnlyDictionary<string, object?> enriched = ToolboxTelemetryRedactor.RedactProperties(filteredEvent.Properties);
+
+			Assert.Equal(6, enriched.Count);
+			Assert.Equal("installHost", enriched["action"]);
+			Assert.Equal("confirmed", enriched["outcome"]);
+			Assert.Equal(2L, enriched["droppedEventCount"]);
+			Assert.Equal(3L, enriched["deliveryFailureCount"]);
+		}
+
+		[Theory]
+		[InlineData("action", "requested-provider")]
+		[InlineData("action", "InstallHost")]
+		[InlineData("outcome", "secret-safe-identifier")]
+		[InlineData("outcome", "confirmed ")]
+		public void GeneralRedactorDoesNotAllowArbitraryAiActionStrings(string name, string value)
+		{
+			Assert.Empty(ToolboxTelemetryRedactor.RedactProperties(new Dictionary<string, object?> { [name] = value }));
+		}
+
+		[Fact]
 		public void RedactorKeepsOnlyApprovedStringPayloads()
 		{
 			Dictionary<string, object?> properties = new()

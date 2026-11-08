@@ -22,9 +22,9 @@ namespace UnrealToolbox
 		public static ToolManifestValidationResult ValidateToolOwnedDescriptor(ToolOwnedToolDescriptor descriptor)
 		{
 			ToolManifestValidationResult result = ValidateCore(descriptor, null, null, allowToolOwned: true);
-			if (descriptor.ContractVersion != ToolOwnedToolDescriptor.CurrentContractVersion)
+			if (descriptor.ContractVersion is not (1 or 2))
 			{
-				result.AddError("contractVersion", "Unsupported tool-owned descriptor contract version. Expected 1.");
+				result.AddError("contractVersion", "Unsupported tool-owned descriptor contract version. Expected 1 or 2.");
 			}
 			ValidateRequired(descriptor.Id, "id", result);
 			if (!String.IsNullOrEmpty(descriptor.Id) && (descriptor.Id.Length > 64 || descriptor.Id[0] == '.' || descriptor.Id[^1] == '.'
@@ -38,9 +38,13 @@ namespace UnrealToolbox
 			{
 				result.AddError("description", "Description must be a string.");
 			}
-			if (descriptor.Platform != "windows")
+			if (descriptor.ContractVersion == 1 && descriptor.Platform != "windows")
 			{
 				result.AddError("platform", "Tool-owned descriptor contract version 1 requires platform 'windows'.");
+			}
+			if (descriptor.ContractVersion == 2 && descriptor.Platform is not ("windows" or "macos"))
+			{
+				result.AddError("platform", "Tool-owned descriptor contract version 2 requires platform 'windows' or 'macos'.");
 			}
 			if (descriptor.LifecycleOwner != "tool")
 			{
@@ -56,6 +60,7 @@ namespace UnrealToolbox
 			ValidateRelativeFile(config.Icon, "icon", packageDir, required: false, result);
 			ValidateInstalledVersion(config, marketplaceVersion, result);
 			ValidateRunCommand(config.RunCommand, "runCommand", result);
+			ValidateCloseCommands(config, result);
 			ValidateLaunchHelpers(config.RunCommand, "runCommand", true, result);
 			ValidateLaunchHelpers(config.InstallCommand, "installCommand", false, result);
 			ValidateLaunchHelpers(config.UpdateCommand, "updateCommand", false, result);
@@ -72,7 +77,7 @@ namespace UnrealToolbox
 		// removal included. Only msiexec started directly is recognized. A tool-owned descriptor is validated through the same path.
 		static void ValidateNoMsiexec(ToolConfig config, ToolManifestValidationResult result)
 		{
-			foreach ((ToolCommand? command, string path) in new[] { (config.InstallCommand, "installCommand"), (config.UpdateCommand, "updateCommand"), (config.UninstallCommand, "uninstallCommand"), (config.PostInstallCommand, "postInstallCommand"), (config.RunCommand, "runCommand") })
+			foreach ((ToolCommand? command, string path) in new[] { (config.InstallCommand, "installCommand"), (config.UpdateCommand, "updateCommand"), (config.UninstallCommand, "uninstallCommand"), (config.PostInstallCommand, "postInstallCommand"), (config.RunCommand, "runCommand"), (config.CloseCommand, "closeCommand"), (config.CloseMcp?.ProxyCommand, "closeMcp.proxyCommand") })
 			{
 				WarnIfCommandRunsMsiexecPackage(command, path, result);
 			}
@@ -157,6 +162,48 @@ namespace UnrealToolbox
 			}
 		}
 
+		static void ValidateCloseCommands(ToolConfig config, ToolManifestValidationResult result)
+		{
+			if (config.CloseCommand != null)
+			{
+				ValidateDirectCommand(config.CloseCommand, "closeCommand", result);
+				if (config.CloseMcp != null)
+				{
+					result.AddError("closeMcp", "Declare either closeCommand or closeMcp, not both.");
+				}
+			}
+			if (config.CloseMcp is not ToolMcpCloseCommand mcp)
+			{
+				return;
+			}
+			ValidateRequired(mcp.Tool, "closeMcp.tool", result);
+			if ((mcp.Url == null) == (mcp.ProxyCommand == null))
+			{
+				result.AddError("closeMcp", "Declare either a running server URL or a stdio proxy command.");
+			}
+			if (mcp.Url != null && !Regex.IsMatch(mcp.Url, @"^%[^%]+%", RegexOptions.CultureInvariant)
+				&& (!Uri.TryCreate(mcp.Url, UriKind.Absolute, out Uri? endpoint) || endpoint.Scheme is not ("http" or "https") || endpoint.UserInfo.Length != 0))
+			{
+				result.AddError("closeMcp.url", "Use an HTTP or HTTPS MCP endpoint without embedded credentials, or an environment variable containing that endpoint.");
+			}
+			if (mcp.ProxyCommand != null)
+			{
+				ValidateDirectCommand(mcp.ProxyCommand, "closeMcp.proxyCommand", result);
+				if (mcp.HeaderEnvironmentVariables?.Count > 0)
+				{
+					result.AddError("closeMcp.headerEnvironmentVariables", "HTTP headers require a running HTTP server URL.");
+				}
+			}
+			foreach ((string header, string variable) in mcp.HeaderEnvironmentVariables ?? new Dictionary<string, string>())
+			{
+				if (String.IsNullOrWhiteSpace(header) || String.IsNullOrWhiteSpace(variable)
+					|| header.Any(Char.IsControl) || variable.Any(character => Char.IsControl(character) || character == '='))
+				{
+					result.AddError("closeMcp.headerEnvironmentVariables", "Map HTTP header names to non-empty environment variable names without control characters.");
+				}
+			}
+		}
+
 		static void ValidateDirectCommand(ToolCommand? command, string path, ToolManifestValidationResult result)
 		{
 			if (command == null)
@@ -219,7 +266,26 @@ namespace UnrealToolbox
 			{
 				ValidateRequired(installation.SourceName, "externalInstallation.sourceName", result);
 			}
-			ValidateExternalExecutablePath(installation.ExecutablePath, "externalInstallation.executablePath", result);
+			if (config is ToolOwnedToolDescriptor { ContractVersion: 2 })
+			{
+				ValidateRequired(installation.AdapterId, "externalInstallation.adapterId", result);
+				if (installation.AdapterId != null && (installation.AdapterId.Length > 64 || installation.AdapterId.Any(character => !Char.IsAsciiLetterOrDigit(character) && character != '-')))
+				{
+					result.AddError("externalInstallation.adapterId", "Use a fixed adapter identifier of at most 64 ASCII letters, digits or hyphens.");
+				}
+				if (!String.IsNullOrEmpty(installation.ExecutablePath) || config.InstallCommand != null || config.UninstallCommand != null)
+				{
+					result.AddError("externalInstallation", "Version 2 resolves installation and launch identity through its fixed adapter. Omit executablePath, installCommand and uninstallCommand.");
+				}
+			}
+			else
+			{
+				ValidateExternalExecutablePath(installation.ExecutablePath, "externalInstallation.executablePath", result);
+				if (installation.AdapterId != null)
+				{
+					result.AddError("externalInstallation.adapterId", "Fixed adapters require descriptor contract version 2.");
+				}
+			}
 			ValidateOwnerUrl(installation.SetupUrl, "externalInstallation.setupUrl", result);
 			ValidateOwnerUrl(installation.ManagementUrl, "externalInstallation.managementUrl", result);
 			if (config.InstallCommand != null && installation.SetupUrl != null)

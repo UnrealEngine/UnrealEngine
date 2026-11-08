@@ -40,7 +40,9 @@ namespace UnrealToolbox
 			public ToolOwnedIntegration? _externalObservationReadIntegration;
 			public long _externalObservationGeneration;
 			public Task<bool>? _externalOperationTask;
+			public Task? _automaticHostUpdateTask;
 			public CancellationTokenSource? _externalOperationCancellation;
+			public ExternalHostInstallPlan? _hostInstallPlan;
 
 			// Keep a separate copy of the state on the main thread; we will update it explicitly. This prevents tearing of updates on UI threads.
 			public ItemState _mainThreadState;
@@ -58,7 +60,7 @@ namespace UnrealToolbox
 			ToolDeploymentInfo? IToolCatalogItem.Latest => _mainThreadLatest;
 			bool IToolCatalogItem.IsLatestCached => _mainThreadState.LatestMarketplace?.IsCached == true;
 			bool IToolCatalogItem.IsInstallReady => !_mainThreadState.LifecycleTransitionBlocked
-				&& (_mainThreadState.ToolOwnedIntegration is ToolOwnedIntegration integration ? CreateToolOwnedInfo(_mainThreadState, integration).CanInstall
+				&& (_mainThreadState.ToolOwnedIntegration is ToolOwnedIntegration integration ? _catalog.CreateToolOwnedInfo(_mainThreadState, integration).CanInstall
 					: _mainThreadState.PostInstallPending || CanResumeRetainedMsi(_mainThreadState, _mainThreadState.MsiLifecycleIntent?.DeploymentId) || _mainThreadState.LatestMarketplace?.IsCached == false);
 			bool IsInstallHandoffPending => CanResumeInstallHandoff(_mainThreadState, _mainThreadState.MsiLifecycleIntent?.DeploymentId);
 			bool IToolCatalogItem.IsInstallHandoffPending => IsInstallHandoffPending;
@@ -69,8 +71,9 @@ namespace UnrealToolbox
 				&& _mainThreadState.MarketplaceSource.Kind != ToolSourceKind.UnrealGameSync
 				&& !Id.ToString().StartsWith("local-", StringComparison.OrdinalIgnoreCase);
 			string? IToolCatalogItem.ManagedToolsRoot => _mainThreadState.ManagedToolsRoot;
-			bool IToolCatalogItem.SupportsAutoUpdateOverride => SupportsUpdatePreference(Id, _mainThreadState);
+			bool IToolCatalogItem.SupportsAutoUpdateOverride => _catalog.SupportsUpdatePreference(Id, _mainThreadState);
 			bool? IToolCatalogItem.AutoUpdateOverride => _mainThreadState.AutoUpdateOverride;
+			string? IToolCatalogItem.AutoUpdatePolicyReason => _catalog.GetAutoUpdatePolicyReason(Id, _mainThreadState);
 			string? IToolCatalogItem.LifecycleError => _mainThreadState.LifecycleError;
 			bool IToolCatalogItem.CanForgetInstallation => _mainThreadRequiredByNames.Count == 0 && _catalog.CanForgetInstallation(Id, _mainThreadState);
 			bool IToolCatalogItem.CanRetrySaving => CanRetrySaving(_mainThreadState);
@@ -78,20 +81,32 @@ namespace UnrealToolbox
 			string? IToolCatalogItem.ObservedVersion => _mainThreadState.ToolOwnedIntegration != null ? _mainThreadState.ExternalObservation?.Version : _mainThreadState.ObservedVersion;
 			ToolRuntimeStatus? IToolCatalogItem.RuntimeStatus => GetRuntimeStatus(_mainThreadState);
 			ToolOwnedToolInfo? IToolCatalogItem.ToolOwned => _mainThreadState.ToolOwnedIntegration is ToolOwnedIntegration integration
-				? CreateToolOwnedInfo(_mainThreadState, integration)
+				? _catalog.CreateToolOwnedInfo(_mainThreadState, integration)
 				: null;
 
 			public Task RefreshStatusAsync(CancellationToken cancellationToken)
 				=> _catalog.RefreshExternalStatusAsync(this, cancellationToken);
 
+			public Task<ExternalHostInstallPlan?> PrepareHostInstallAsync(CancellationToken cancellationToken)
+				=> _catalog.PrepareHostInstallAsync(this, cancellationToken);
+
+			public Task<ExternalHostInstallPlan?> PrepareHostUpdateAsync(CancellationToken cancellationToken)
+				=> _catalog.PrepareHostInstallAsync(this, cancellationToken, isUpdate: true);
+
+			public Task<ExternalHostInstallPlan?> PrepareHostInstallAsync(string routeId, CancellationToken cancellationToken)
+				=> _catalog.PrepareHostInstallAsync(this, cancellationToken, routeId);
+
+			public Task<bool> RequestHostInstallAsync(ExternalHostInstallPlan plan, Guid? confirmedPreviousOperation = null, CancellationToken cancellationToken = default)
+				=> _catalog.RequestHostInstallAsync(this, plan, confirmedPreviousOperation, cancellationToken);
+
 			public Task<bool> DismissOwnerFailureAsync(Guid operationId, CancellationToken cancellationToken = default)
 				=> _catalog.DismissExternalFailureAsync(this, operationId, cancellationToken);
 
 			public Task<bool> RequestOwnerOperationAsync(ExternalToolOperationKind kind, string expectedRevision, Guid? confirmedPreviousOperation = null, bool confirmedRemoval = false, string? expectedSnapshotKey = null, CancellationToken cancellationToken = default)
-				=> _catalog.RequestExternalOperationAsync(this, kind, expectedRevision, confirmedPreviousOperation, confirmedRemoval, expectedSnapshotKey).WaitAsync(cancellationToken);
+				=> _catalog.RequestExternalOperationAsync(this, kind, expectedRevision, confirmedPreviousOperation, confirmedRemoval, expectedSnapshotKey, cancellationToken: CancellationToken.None).WaitAsync(cancellationToken);
 
 			public Task<bool> RequestOwnerSetupFromMcpAsync(string expectedRevision, Guid? confirmedPreviousOperation, string? expectedSnapshotKey, CancellationToken cancellationToken = default)
-				=> _catalog.RequestExternalOperationAsync(this, ExternalToolOperationKind.Install, expectedRevision, confirmedPreviousOperation, false, expectedSnapshotKey, requestedByMcp: true).WaitAsync(cancellationToken);
+				=> _catalog.RequestExternalOperationAsync(this, ExternalToolOperationKind.Install, expectedRevision, confirmedPreviousOperation, false, expectedSnapshotKey, requestedByMcp: true, cancellationToken: CancellationToken.None).WaitAsync(cancellationToken);
 			PendingToolDeploymentInfo? IToolCatalogItem.Pending => _mainThreadState.Pending;
 			ToolSourceInfo? IToolCatalogItem.Source => _mainThreadSource;
 			byte[]? IToolCatalogItem.MarketplaceIcon => _mainThreadState.MarketplaceIcon;
@@ -329,6 +344,9 @@ namespace UnrealToolbox
 
 			public void Run()
 				=> _catalog.RunTool(this);
+
+			public Task<ToolCloseResult> CloseAsync(Func<ToolCloseReason, CancellationToken, Task<bool>> confirmForceClose, CancellationToken cancellationToken = default)
+				=> _catalog.CloseToolAsync(this, confirmForceClose, cancellationToken);
 
 			public void OpenDirectory()
 				=> _catalog.OpenToolDirectory(this);

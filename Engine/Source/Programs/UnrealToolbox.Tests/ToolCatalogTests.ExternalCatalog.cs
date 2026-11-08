@@ -8,6 +8,7 @@ using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Headless.XUnit;
+using EpicGames.Horde.Tools;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -15,6 +16,28 @@ namespace UnrealToolbox.Tests
 {
 	public partial class ToolCatalogTests
 	{
+		[Fact]
+		public void MacTerminalHandoffKeepsPathsAndLiteralArgumentsOutsideAppleScript()
+		{
+			string directory = Path.Combine(_tempRoot.FullName, "project's workspace");
+			string executable = Path.Combine(_tempRoot.FullName, "tool's launcher");
+			DetachedLaunch launch = ToolCatalog.CreateMacTerminalLaunch(executable, directory, new[] { "", "literal ' quote", "$(touch /tmp/unsafe)\nend tell", "trailing\\" });
+			Assert.Equal("/usr/bin/osascript", launch.Executable);
+			Assert.Equal(directory, launch.WorkingDirectory?.FullName);
+			Assert.Equal("-e", launch.Arguments[0]);
+			Assert.Contains("com.apple.Terminal", launch.Arguments[1], StringComparison.Ordinal);
+			Assert.DoesNotContain("/tmp/unsafe", launch.Arguments[1], StringComparison.Ordinal);
+			Assert.Equal("--", launch.Arguments[2]);
+			Assert.Equal("cd '" + directory.Replace("'", "'\"'\"'", StringComparison.Ordinal) + "' && exec '"
+				+ executable.Replace("'", "'\"'\"'", StringComparison.Ordinal) + "' '' 'literal '\"'\"' quote' '$(touch /tmp/unsafe)\nend tell' 'trailing\\'", launch.Arguments[3]);
+		}
+
+		[Fact]
+		public void MacTerminalHandoffRejectsNulBeforeCreatingAProcessRequest()
+		{
+			Assert.Throws<ArgumentException>(() => ToolCatalog.CreateMacTerminalLaunch(_tempRoot.FullName, _tempRoot.FullName, new[] { "invalid\0value" }));
+		}
+
 		static SemaphoreSlim GetOwnerInstallerGate(ToolCatalog catalog)
 			=> Assert.IsType<SemaphoreSlim>(typeof(ToolCatalog).GetField("_msiSemaphore", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(catalog));
 
@@ -124,7 +147,7 @@ namespace UnrealToolbox.Tests
 			await using ToolCatalog catalog = CreateExternalCatalog(attributes: _ => throw new FileNotFoundException());
 			ApplyAndFlush(catalog, tools.Where(tool => tool.ToolOwnedIntegration?.ReadDescriptor().ExternalInstallation?.SourceName == "External").ToArray());
 			IReadOnlyList<IToolCatalogItem> items = ((IToolCatalog)catalog).Items;
-			Assert.Equal(11, items.Count);
+			Assert.Equal(9, items.Count);
 			foreach (IToolCatalogItem item in items)
 			{
 				await item.RefreshStatusAsync(CancellationToken.None);
@@ -160,7 +183,8 @@ namespace UnrealToolbox.Tests
 			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
 			await item.RefreshStatusAsync(CancellationToken.None);
 			catalog.UpdateMainThread();
-			Assert.Equal(ExternalToolPresence.Present, item.ToolOwned!.Observation.Presence);
+			Assert.Equal(ExternalToolPresence.Unknown, item.ToolOwned!.Observation.Presence);
+			Assert.Contains("adapter is unavailable", item.ToolOwned.Observation.Error, StringComparison.Ordinal);
 			Assert.Null(item.ObservedVersion);
 			Assert.False(readRuntimeVersion);
 		}
@@ -178,9 +202,11 @@ namespace UnrealToolbox.Tests
 			second.ExternalInstallation!.SourceName = "External";
 			ToolOwnedToolDescriptor other = CreateExternalDescriptor(present: false);
 			other.Id = "other-store";
+			other.Name = "Other Store Tool";
 			other.ExternalInstallation!.SourceName = "Another Store";
+			MarketplaceTool managed = MakeTool(new ToolId("managed"), "Managed Tool", latest: MakeMarketplaceDeployment(), source: new ToolSourceInfo(ToolSourceKind.Horde, "Horde"));
 			await using ToolCatalog catalog = CreateExternalCatalog();
-			ApplyAndFlush(catalog, ExternalMarketplaceTool(first), ExternalMarketplaceTool(second), ExternalMarketplaceTool(other));
+			ApplyAndFlush(catalog, ExternalMarketplaceTool(first), ExternalMarketplaceTool(second), ExternalMarketplaceTool(other), managed);
 			foreach (IToolCatalogItem item in ((IToolCatalog)catalog).Items)
 			{
 				await item.RefreshStatusAsync(CancellationToken.None);
@@ -188,8 +214,13 @@ namespace UnrealToolbox.Tests
 			catalog.UpdateMainThread();
 			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(catalog);
 			Assert.Single(viewModel.SourceOptions, option => option.Label == "External").IsSelected = true;
-			Assert.Equal(new[] { "External First", "External Second" }, viewModel.FilteredItems.Select(item => item.Name));
-			Assert.All(viewModel.FilteredItems, card =>
+			Assert.DoesNotContain(viewModel.SourceOptions, option => option.Label == "Another Store");
+			Assert.Equal(new[] { "External First", "External Second", "Other Store Tool" }, viewModel.FilteredItems.Select(item => item.Name));
+			Assert.All(viewModel.FilteredItems, card => Assert.Equal("External", card.SourceLabel));
+			ToolsWindowItemViewModel otherCard = Assert.Single(viewModel.FilteredItems, card => card.Item.ToolOwned?.SourceName == "Another Store");
+			Assert.Equal("Another Store", otherCard.SourceTooltip);
+			Assert.True(otherCard.AreActionsEnabled);
+			Assert.All(viewModel.FilteredItems.Where(card => card.Item.ToolOwned?.SourceName == "External"), card =>
 			{
 				Assert.Equal("Open setup", card.StatusText);
 				Assert.StartsWith("Open setup with ", card.InstallActionTooltip, StringComparison.Ordinal);

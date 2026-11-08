@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.ComponentModel;
+using System.Collections;
 using System.Diagnostics;
 using System.Runtime.ExceptionServices;
 using EpicGames.Core;
@@ -36,6 +37,9 @@ public sealed class ContainedLaunch : IAwaitableLaunchBlock
 	/// <summary>Closes standard input immediately so an unattended child receives EOF.</summary>
 	public bool CloseStandardInput { get; init; }
 
+	/// <summary>Overrides or removes environment variables in this child only.</summary>
+	public IReadOnlyDictionary<string, string?>? EnvironmentOverrides { get; init; }
+
 	/// <summary>Creates a contained, awaitable launch.</summary>
 	/// <param name="executable">The executable path or name.</param>
 	/// <param name="arguments">Arguments passed to the executable.</param>
@@ -58,7 +62,27 @@ public sealed class ContainedLaunch : IAwaitableLaunchBlock
 			string commandLine = CommandLineArguments.Join(Arguments);
 			// No stderr target → ManagedProcess merges stderr into StdOutText; a stderr target → separate pipes.
 			ManagedProcessFlags flags = Output?.StdErr == null ? ManagedProcessFlags.MergeOutputPipes : ManagedProcessFlags.None;
-			process = new ManagedProcess(group, Executable, commandLine, WorkingDirectory?.FullName, null, ProcessPriorityClass.Normal, flags: flags);
+			Dictionary<string, string>? environment = null;
+			if (EnvironmentOverrides != null)
+			{
+				environment = new Dictionary<string, string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+				foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables())
+				{
+					environment[(string)entry.Key] = (string)entry.Value!;
+				}
+				foreach ((string name, string? value) in EnvironmentOverrides)
+				{
+					if (value == null)
+					{
+						environment.Remove(name);
+					}
+					else
+					{
+						environment[name] = value;
+					}
+				}
+			}
+			process = new ManagedProcess(group, Executable, commandLine, WorkingDirectory?.FullName, environment, ProcessPriorityClass.Normal, flags: flags);
 			if (CloseStandardInput)
 			{
 				process.StdIn.Close();

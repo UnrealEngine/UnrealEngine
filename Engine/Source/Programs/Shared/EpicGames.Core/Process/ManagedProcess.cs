@@ -683,6 +683,7 @@ namespace EpicGames.Core
 
 			if (environment != null)
 			{
+				_frameworkProcess.StartInfo.EnvironmentVariables.Clear();
 				foreach (KeyValuePair<string, string> pair in environment)
 				{
 					_frameworkProcess.StartInfo.EnvironmentVariables[pair.Key] = pair.Value;
