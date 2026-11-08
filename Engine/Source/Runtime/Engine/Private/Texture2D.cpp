@@ -112,6 +112,12 @@ static FAutoConsoleVariableRef CVarUseGenericStreamingPath(
 	ECVF_Default
 );
 
+namespace UE::Texture::Private
+{
+	// Texture.cpp
+	int32 FirstWholeBlockMip(const FTexturePlatformData& PlatformData, int32 FirstMip);
+}
+
 static int32 MobileReduceLoadedMips(int32 NumTotalMips)
 {
 	// apply cvar options to reduce the number of mips created at runtime
@@ -808,7 +814,9 @@ void UTexture2D::UpdateResourceWithParams(EUpdateResourceFlags InFlags)
 			const int32 NumMipsInTail = PlatformData->GetNumMipsInTail();
 			const int32 MipTailBaseIndex = FMath::Max(0, NumMipsInTail > 0 ? (PlatformData->Mips.Num() - NumMipsInTail) : (PlatformData->Mips.Num() - 1));
 
-			const int32 FirstMip = FMath::Min(FMath::Max(0, GetCachedLODBias()), MipTailBaseIndex);
+			// the nearest mip that is whole blocks where the RHI requires that, as GetResourcePostInitState picks it (the strip
+			// leaves it no other mip to pick)
+			const int32 FirstMip = UE::Texture::Private::FirstWholeBlockMip(*PlatformData, FMath::Min(FMath::Max(0, GetCachedLODBias()), MipTailBaseIndex));
 			if (FirstMip < MipTailBaseIndex)
 			{
 				// Remove any mips after the first mip.

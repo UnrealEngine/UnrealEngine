@@ -2021,6 +2021,28 @@ ETextureStreamingMethod UTexture::GetTextureStreamingMethod() const
 	}
 }
 
+namespace UE::Texture::Private
+{
+// On an RHI that creates a block-compressed texture only at a size that is whole blocks (GRHIRequiresWholeBlockTextureSizes),
+// the first mip a resource is created at must be whole blocks of the texture's format. Returns FirstMip, or the nearest
+// larger mip that is whole blocks (mip 0 when none is). Every other RHI gets FirstMip. The run time's first-mip choices go
+// through it: GetResourcePostInitState and the OnlyFirstMip strip (UTexture2D::UpdateResourceWithParams).
+int32 FirstWholeBlockMip(const FTexturePlatformData& PlatformData, int32 FirstMip)
+{
+	const FPixelFormatInfo& Format = GPixelFormats[PlatformData.PixelFormat];
+	if (!GRHIRequiresWholeBlockTextureSizes || (Format.BlockSizeX <= 1 && Format.BlockSizeY <= 1))
+	{
+		return FirstMip;
+	}
+	while (FirstMip > 0 && PlatformData.Mips.IsValidIndex(FirstMip)
+		&& (PlatformData.Mips[FirstMip].SizeX % Format.BlockSizeX != 0 || PlatformData.Mips[FirstMip].SizeY % Format.BlockSizeY != 0))
+	{
+		--FirstMip;
+	}
+	return FirstMip;
+}
+}
+
 FStreamableRenderResourceState UTexture::GetResourcePostInitState(const FTexturePlatformData* PlatformData, bool bAllowStreaming, int32 MinRequestMipCount, int32 MaxMipCount, bool bSkipCanBeLoaded) const
 {
 	// Async caching of PlatformData must be done before calling this
@@ -2050,17 +2072,18 @@ FStreamableRenderResourceState UTexture::GetResourcePostInitState(const FTexture
 	// Create the resource with a mip count limit taking in consideration the asset LODBias.
 	// This ensures that the mip count stays constant when toggling asset streaming at runtime.
 	
-	const int32 ExpectedAssetLODBias = FMath::Clamp<int32>(CinematicLODBias, 0, FullMipCount - 1);
+	// A bias that starts the resource at a mip that is not whole blocks is lowered where the RHI requires whole blocks
+	const int32 ExpectedAssetLODBias = UE::Texture::Private::FirstWholeBlockMip(*PlatformData, FMath::Clamp<int32>(CinematicLODBias, 0, FullMipCount - 1));
 	// "ExpectedAssetLODBias" is the number of mips that would be dropped in cook
-	//		in a cooked run, it is zero
+	//		in a cooked run, it is zero unless the run-time device profile's MaxLODSize (or r.UITextureLODBias) is below the
+	//		cooked size
 
 	// in Editor the mips that will be dropped in cook are still present
 	//	dropping them is simulated by treating them as streamable (even for textures that are NeverStream)
 	if ( ExpectedAssetLODBias > 0 && ! bTextureIsStreamable )
 	{
-		// ExpectedAssetLODBias should be zero except in Editor builds
-		//  but not sure that's actually true on non-Windows client platforms
-		//check( ! FPlatformProperties::RequiresCookedData() ); 
+		// in a cooked run: the mips the resource leaves out, those above the run-time MaxLODSize (or r.UITextureLODBias), or
+		// fewer where the RHI requires whole blocks (FirstWholeBlockMip)
 		NumOfNonStreamingMips = FullMipCount - ExpectedAssetLODBias;
 	}
 
