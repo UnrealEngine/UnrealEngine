@@ -5,12 +5,14 @@
 
 #include "WasmPlatformProcess.h"
 #include "Containers/StringConv.h"
+#include "CoreGlobals.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PThreadEvent.h"
 #include "HAL/PThreadRunnableThread.h"
 #include "Misc/CString.h"
 #include <emscripten/emscripten.h>
 #include <emscripten/threading.h>
+#include <stdio.h>
 
 #ifndef UE_WASM_PROJECT_NAME
 	#define UE_WASM_PROJECT_NAME UnrealGame
@@ -20,15 +22,54 @@ namespace
 {
 	#define WASM_PROCESS_TEXT(x) TEXT(x)
 
-	/** The project ResolveProjectName found for the engine's UnrealGame (empty: the name the binary was built for) */
-	ANSICHAR GRuntimeProjectNameAnsi[128] = {};
+	/** The project ResolveProjectName found in main, in UTF-8 for the mount and in TCHARs for the directories below (empty
+	 *  before main, and when it falls back to the compiled name) */
+	ANSICHAR GRuntimeProjectNameAnsi[256] = {};
 	TCHAR GRuntimeProjectName[128] = {};
-	/** Bumped when the project name changes, so the cached directories below are made again */
+	/** Bumped when ResolveProjectName sets the project name, so the cached directories below are made again */
 	int32 GProjectNameGeneration = 0;
 
 	const TCHAR* ProjectName()
 	{
 		return GRuntimeProjectName[0] ? GRuntimeProjectName : WASM_PROCESS_TEXT(UE_STRINGIZE(UE_WASM_PROJECT_NAME));
+	}
+
+	/**
+	 * Makes the Length UTF-8 bytes at Name the project's name. The game's own name only has to be one path component; a name
+	 * from the page's -project= argument must also be only ASCII letters, digits, '_' and '-'.
+	 */
+	bool SetRuntimeProjectName(const ANSICHAR* Name, int32 Length, bool bFromArgument)
+	{
+		bool bValid = Length > 0 && Length < int32(UE_ARRAY_COUNT(GRuntimeProjectNameAnsi))
+			&& !(Name[0] == '.' && (Length == 1 || (Length == 2 && Name[1] == '.')));
+		for (int32 Index = 0; bValid && Index < Length; ++Index)
+		{
+			const ANSICHAR Char = Name[Index];
+			bValid = bFromArgument
+				? (Char >= '0' && Char <= '9') || (Char >= 'A' && Char <= 'Z') || (Char >= 'a' && Char <= 'z') || Char == '_' || Char == '-'
+				: Char != '/' && Char != '\\' && Char != 0;
+		}
+		if (!bValid)
+		{
+			return false;
+		}
+		FUTF8ToTCHAR Wide(Name, Length);
+		if (Wide.Length() >= int32(UE_ARRAY_COUNT(GRuntimeProjectName)))
+		{
+			return false;
+		}
+		for (int32 Index = 0; Index < Length; ++Index)
+		{
+			GRuntimeProjectNameAnsi[Index] = Name[Index];
+		}
+		GRuntimeProjectNameAnsi[Length] = 0;
+		for (int32 Index = 0; Index < Wide.Length(); ++Index)
+		{
+			GRuntimeProjectName[Index] = Wide.Get()[Index];
+		}
+		GRuntimeProjectName[Wide.Length()] = 0;
+		++GProjectNameGeneration;
+		return true;
 	}
 
 	/** A pthread with no priority (browsers have none) and a 1 MiB default stack */
@@ -59,12 +100,21 @@ namespace
 
 const ANSICHAR* FWasmPlatformProcess::ResolveProjectName(int32 ArgC, ANSICHAR* ArgV[])
 {
-	static const ANSICHAR* const Compiled = UE_STRINGIZE(UE_WASM_PROJECT_NAME);
-	if (FCStringAnsi::Strcmp(Compiled, "UnrealGame") != 0)
+	// The name the game's primary module defines (GInternalProjectName: constant-initialized, so it holds the game's name before
+	// main; PreInit changes at most its case). FApp::GetProjectName() returns it, and without a -project= argument FPaths builds
+	// Saved from it. Not UE_WASM_PROJECT_NAME: that is compiled into Core, and an installed engine compiles Core once, for its
+	// own UnrealGame, and links that Core into every game built with it
+	if (GInternalProjectName[0])
 	{
-		return Compiled;
+		FTCHARToUTF8 Name(GInternalProjectName);
+		if (SetRuntimeProjectName((const ANSICHAR*)Name.Get(), Name.Length(), false))
+		{
+			return GRuntimeProjectNameAnsi;
+		}
+		printf("LogWasm: Warning: the project name %s is not one path component; Saved follows -project= or the compiled name\n", (const ANSICHAR*)Name.Get());
 	}
-	// The engine's UnrealGame runs a Blueprint-only project: the page passes the stage's -project=../../../<P>/<P>.uproject
+	// The engine's UnrealGame has no name of its own and runs a Blueprint-only project: the page passes the stage's
+	// -project=../../../<P>/<P>.uproject
 	for (int32 Index = 1; Index < ArgC; ++Index)
 	{
 		const ANSICHAR* Path = ArgV[Index];
@@ -83,27 +133,12 @@ const ANSICHAR* FWasmPlatformProcess::ResolveProjectName(int32 ArgC, ANSICHAR* A
 		{
 			--Start;
 		}
-		const int32 NameLength = int32(End - Start);
-		bool bValid = NameLength > 0 && NameLength < int32(UE_ARRAY_COUNT(GRuntimeProjectNameAnsi));
-		for (const ANSICHAR* Char = Start; bValid && Char < End; ++Char)
+		if (SetRuntimeProjectName(Start, int32(End - Start), true))
 		{
-			bValid = FCharAnsi::IsAlnum(*Char) || *Char == '_' || *Char == '-';
+			return GRuntimeProjectNameAnsi;
 		}
-		if (!bValid)
-		{
-			continue;
-		}
-		for (int32 Char = 0; Char < NameLength; ++Char)
-		{
-			GRuntimeProjectNameAnsi[Char] = Start[Char];
-			GRuntimeProjectName[Char] = TCHAR(Start[Char]);
-		}
-		GRuntimeProjectNameAnsi[NameLength] = 0;
-		GRuntimeProjectName[NameLength] = 0;
-		++GProjectNameGeneration;
-		return GRuntimeProjectNameAnsi;
 	}
-	return Compiled;
+	return UE_STRINGIZE(UE_WASM_PROJECT_NAME);
 }
 
 const TCHAR* FWasmPlatformProcess::BaseDir()
