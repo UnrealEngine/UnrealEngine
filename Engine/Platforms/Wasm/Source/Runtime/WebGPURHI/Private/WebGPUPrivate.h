@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // WebGPU RHI internals.
 //
-// Threading (A.1): every wgpu* call runs on one executor thread: natively a dedicated thread, in the browser the main thread
+// Threading: every wgpu* call runs on one executor thread: natively a dedicated thread, in the browser the main thread
 // (WebGPU objects belong to the JavaScript realm that created them). RHI objects are created on any thread with empty handles
 // that the executor fills when it runs their creation work; work runs in FIFO order, so a handle is set before any later work
 // uses it. Context commands are queued as closures that keep their resources alive (first version: one closure per command;
@@ -256,7 +256,7 @@ struct FWebGPUDeviceState
 	bool bUnorm16Formats = false;   // r16/rg16/rgba16 unorm and snorm (texture-formats-tier1, or Dawn's unorm16 feature)
 	bool bDepthClipControl = false;
 	bool bTier1Formats = false;   // texture-formats-tier1: storage for rg11b10ufloat, rg16float, r8/rg8/r16/rg16 (Firefox 158 lacks it)
-	bool bBGRA8Storage = false;   // Bgra8unorm-storage, so PF_B8G8R8A8 reports typed UAV stores (the proctex bake's noise masks)
+	bool bBGRA8Storage = false;   // Bgra8unorm-storage, so PF_B8G8R8A8 reports typed UAV stores (a game's masks)
 	// The desktop tier (SP_WEBGPU_SM5), asked for with -WebGPUSM5 and used only when the device has what it needs
 	bool bSM5 = false;
 	// The mobile deferred tier (SP_WEBGPU_ES3_1_DEFERRED), wanted by the project or -WebGPUMobileDeferred and used only when the
@@ -296,7 +296,7 @@ struct FWebGPUDeviceState
 extern FWebGPUDeviceState GWebGPU;
 
 // ----------------------------------------------------------------------------------------------------------------------
-// Formats (Appendix B)
+// Formats
 
 struct FWebGPUFormatInfo
 {
@@ -441,7 +441,7 @@ class FWebGPUSamplerState : public FRHISamplerState
 public:
 	FSamplerStateInitializerRHI Initializer;
 	WGPUSampler Sampler = nullptr;            // executor
-	WGPUSampler NonFilteringSampler = nullptr; // for unfilterable textures (A.5)
+	WGPUSampler NonFilteringSampler = nullptr; // for unfilterable textures
 	bool bSharedSampler = false;               // the handle is shared by descriptor (WebGPUResources.cpp), never released here
 	bool bSharedNonFilteringSampler = false;
 	virtual ~FWebGPUSamplerState() override;
@@ -545,7 +545,7 @@ public:
 	uint64 Size = 0;             // executor
 	TArray<uint8> Contents;      // what the last finished map read back
 	/** The map starts as soon as the copy is submitted, so a lock after UE's fence finds the data (locks that started the
-	 *  map themselves cost a main-thread round trip each, about 38 ms of render-thread wait per frame in the site) */
+	 *  map themselves cost a main-thread round trip each, about 38 ms of render-thread wait per frame in a level) */
 	std::atomic<uint32> IssuedGeneration{0}; // copies recorded (render thread)
 	std::atomic<uint32> ReadyGeneration{0};  // copies whose data is in Contents (main thread, the map callback)
 	bool bMapPending = false;                // executor
@@ -641,7 +641,7 @@ public:
 };
 
 // ----------------------------------------------------------------------------------------------------------------------
-// The upload/uniform ring (A.7): queue writes are ordered with submits, so a per-submission ring can restart after each submit
+// The upload/uniform ring: queue writes are ordered with submits, so a per-submission ring can restart after each submit
 
 class FWebGPURing
 {

@@ -2823,11 +2823,11 @@ namespace WGSL
 	 */
 	/**
 	 * WGSL text minify. Dawn creates a shader module synchronously
-	 * on the GPU process's main thread at about 0.14 ms per KB of WGSL (Tools/Web/wgsl_module_bench.py, the 5080), ahead of
+	 * on the GPU process's main thread at about 0.14 ms per KB of WGSL (a module benchmark, the 5080), ahead of
 	 * the pipeline compiles: 185 modules held a cold start 1.09 s. Rewrites that keep the meaning: indentation and
 	 * blank lines go (a declaration stays on its line, which the RHI's storage-format rewrite reads); a float literal takes the
 	 * shortest decimal that reads back as the same f32. Tint's pad members are left alone: packing them into vec4 arrays cost
-	 * Tint's SPIR-V generation 2.7 ms a module more on an NVIDIA L4 (GenerateCS sets 581 ms as cooked, 688 packed,
+	 * Tint's SPIR-V generation 2.7 ms a module more on an NVIDIA L4 (a game's compute shader set: 581 ms as cooked, 688 packed,
 	 * 563 unpacked). The caller validates the result with Tint and keeps Tint's own text when it fails.
 	 */
 	FString ShortestFloat(const FString& Text)
@@ -3206,7 +3206,7 @@ namespace WGSL
 
 	/** Compiler text that goes into a cooked module (a stub's first line, "// minify rejected") keeps no
 	 *  absolute path: Tint's internal compiler errors quote its own sources (<dawn>\src\tint\...), its parse errors the
-	 *  temp file under the user's folder, and the int-b8 Shipping stage shipped six of them. A drive path (C:\ or C:/, spaces
+	 *  temp file under the user's folder, and the Shipping stage shipped six of them. A drive path (C:\ or C:/, spaces
 	 *  allowed between backslashed folders) or a POSIX path under a machine folder (/home/, /Users/, /tmp/, ...) keeps its file
 	 *  name; virtual shader paths (/Engine/Private/...) and the line numbers stay. The log and Output.Errors keep the full text. */
 	FString ScrubPaths(const FString& In)
@@ -3879,7 +3879,7 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 		Output.ModifiedShaderSource = Source;
 	}
 
-	// A shader WebGPU cannot run as written (P4.6 classes 1-3: a construct Tint cannot translate, a typed-buffer overload
+	// A shader WebGPU cannot run as written (classes 1-3: a construct Tint cannot translate, a typed-buffer overload
 	// the rewrite above collides, a desktop-only permutation): unless WEBGPU_NO_STUB_SHADERS is set, it compiles to an empty
 	// stub of its stage, so that the global shader map (fatal on any error) and the materials still load. Its errors become
 	// warnings naming the shader; the header marks the stub and the RHI logs each one it creates. The sweep lists them.
@@ -4505,7 +4505,7 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 		else
 		{
 			// the module records the fallback in its first line, so a sweep of the cook finds it (a worker's log may never reach
-			// the cooker's): Tools/Web/wgsl_cook_sweep.py --extract, then grep "// minify rejected"
+			// the cooker's): extract the cooked shaders, then grep "// minify rejected"
 			// Tint's error names its temp input under the user's folder; the cooked line keeps no absolute path
 			Wgsl = FString::Printf(TEXT("// minify rejected: %s\n"), *WGSL::ScrubPaths(MinifyError).Left(200).Replace(TEXT("\n"), TEXT(" "))) + Wgsl;
 			UE_LOG(LogTemp, Warning, TEXT("WGSL minify of %s rejected by Tint (the unminified text is kept): %s"), *Input.GenerateShaderName(), *MinifyError.Left(300));

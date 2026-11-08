@@ -18,7 +18,7 @@ files; they do not fork them.
 
 The platform-neutral core is `Engine/Extras/AgentTools/run/` (native runs use it too): `markers.py` (the marker contract),
 `result_v1.py` (result.json v1), `fixtures.py` + `fixtures.json` (the run fixtures), `native_run.py`, `scoreboard.py`. The web
-scripts find it there, or in `../run` inside an EMA bundle, or through `UE_RUN_CORE`.
+scripts find it there, or in `../run` inside a job bundle, or through `UE_RUN_CORE`.
 
 ## Commands
 
@@ -39,7 +39,7 @@ python Engine\Extras\AgentTools\run\native_run.py run --exe Engine\Platforms\Was
 :: verdict lines, WEBGPUHELLO too (--config Test or Shipping stages UBT's <Program>-Wasm-<Config> build)
 python ...\webrun.py stage-program --program WasmSmoke --out <program stage>
 python ...\webrun.py run --stage <program stage> --fixture smoke --out <dir>
-:: the stage's identity (EMA uploads are checked against it)
+:: the stage's identity (uploads are checked against it)
 python ...\webrun.py stamp --stage <stage>\Wasm --tree <tree> --config Development
 python ...\webrun.py verify --stage <copy of the stage>
 :: the self-test (no engine, no GPU)
@@ -106,4 +106,4 @@ expects (`ready`, `boot`, `smoke`, `map`, `markers`, `max_missing`); with `--exp
   changed for 5 s).
 - Compare arms only within one job and one host class; cloud hosts drift about 40 % across hours.
 - Headless WebGPU on Linux GPU hosts needs `--enable-features=Vulkan --use-angle=vulkan --use-vulkan=native
-  --disable-vulkan-surface` (the EMA probes set `PROBE_CHROME_FEATURES` and `PROBE_CHROME_ARGS`).
+  --disable-vulkan-surface` (set them through `PROBE_CHROME_FEATURES` and `PROBE_CHROME_ARGS`).

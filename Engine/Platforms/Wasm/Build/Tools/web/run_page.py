@@ -369,7 +369,7 @@ def parse_touch(value: str) -> dict:
 
 def kill_profile_processes(profile: Path) -> None:
     """On a timeout, kill only Chrome processes whose command line holds this run's profile folder."""
-    if os.name != "nt":  # Linux (Tools/Web/ema): no PowerShell
+    if os.name != "nt":  # Linux: no PowerShell
         subprocess.run(["pkill", "-f", str(profile)], check=False, capture_output=True)
         return
     needle = str(profile).replace("'", "''")
@@ -523,11 +523,11 @@ def main(argv=None) -> int:
                 args=["--enable-unsafe-webgpu", "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
                       "--disable-backgrounding-occluded-windows", "--autoplay-policy=no-user-gesture-required",
                   # PROBE_CHROME_FEATURES joins the one --enable-features (a second copy of the switch would win over the
-                  # first); PROBE_CHROME_ARGS adds switches such as --use-angle=vulkan (Tools/Web/ema on Linux)
+                  # first); PROBE_CHROME_ARGS adds switches such as --use-angle=vulkan (on Linux)
                   "--enable-features=" + ",".join(filter(None, ["SharedArrayBuffer", os.environ.get("PROBE_CHROME_FEATURES", "")])),
                   *os.environ.get("PROBE_CHROME_ARGS", "").split(), *args.chrome_arg,
-                  # Headless: name the new headless mode explicitly, as gpu_probe.py does. Without it the page got no WebGPU
-                  # adapter on a Linux cloud host (a measured run: WEB_COMPAT "keeps WebGPU off on Linux") while gpu_probe got the L4
+                  # Headless: name the new headless mode explicitly (--headless=new). Without it the page got no WebGPU
+                  # adapter on a Linux cloud host (a measured run: WEB_COMPAT "keeps WebGPU off on Linux") while a headless check with it got the L4
                   *([] if args.headed else ["--headless=new"]),
                   *(["--window-position=-32000,-32000"] if args.headed and not args.on_screen else [])],
                 viewport={"width": vw, "height": vh},
@@ -955,14 +955,14 @@ def main(argv=None) -> int:
                         except Exception:
                             response = None
                     if response is None or response.status >= 400:
-                        # No manifest (a page that is not a game stage, e.g. the bus shell): an error page has no WebGPU, so
+                        # No manifest (a page that is not a game stage, e.g. a host's shell page): an error page has no WebGPU, so
                         # the adapter would read as missing; reopen the page itself (it is not a game that would block)
                         page.goto(urllib.parse.urljoin(url, "index.html"), timeout=30000)
                 except Exception as error:
                     console_lines.append(f"[harness] fresh browser for OPFS failed: {error}")
             if True:
                 # A relaunched profile may still be restoring or navigating its last tab ("Execution context was destroyed",
-                # the bus shell on g6): settle and retry, so the adapter (fanout's hardware check) is known
+                # a cloud host's shell page): settle and retry, so the adapter (the harness's hardware check) is known
                 for attempt in range(4):
                     try:
                         page.wait_for_load_state("load", timeout=10000)

@@ -33,7 +33,7 @@ self.addEventListener('install', () => self.skipWaiting());
 // the page asks for every game file at once, before the engine asks for any of them, so the
 // downloads overlap the wasm compile and the engine's start (the wasm and script first, then the containers)
 // containers of later pak chunks (pakchunk1 and up: audio, unused attachments) are not needed before
-// the site, so they stay out of the start-up prefetch; until the page says the site is up ('prefetch-late', at
+// the level, so they stay out of the start-up prefetch; until the page says the level is up ('prefetch-late', at
 // LOADING_READY), the engine's reads of them go to the network as plain ranges instead of waiting for the whole file
 // only the later chunks' .ucas waits; their .pak and .utoc (a few KB) load with the start-up data, so the
 // engine's mount of late/ (after pakchunk0's, whose .ucas it waits for) reads them from the cache instead of the network
@@ -559,7 +559,7 @@ async function killSwitch(list) {
 }
 
 // does a file of this size fit what the origin may still store? (no estimate: assume it does)
-// A15 (EngineTest, a 1.82 GB .ucas): a fill holds the whole file in the worker's memory and stores it piece by piece; Chrome's
+// EngineTest (a 1.82 GB .ucas): a fill holds the whole file in the worker's memory and stores it piece by piece; Chrome's
 // Cache.put failed ("Unexpected internal error") and every read of the file failed after it. A file over MAX_CACHED_FILE_BYTES,
 // and every file not yet cached once a store failed for lack of room, is read from the network as ranges (never stored);
 // each case is logged once
@@ -1084,7 +1084,7 @@ function memoryFile(parts, size, module) {
 
 // The game's module: the page compiles it from one whole-file read (wasm-loader.js compileStreaming), and nothing reads it
 // again once it is compiled (the pthread Workers get the compiled module by postMessage). Its download is kept as one copy only,
-// and for as short as the page and the cache writes need it (EMA module-bytes, Lyra's 168 MB module on a cold visit):
+// and for as short as the page and the cache writes need it (measured, Lyra's 168 MB module on a cold visit):
 // - a read while it downloads is answered as the bytes arrive (the compile overlaps the download; it waited for the whole
 //   file), and every read gets the downloaded chunks themselves instead of a copy of each (moduleStream);
 // - a download that breaks or ends short after such a read was answered errors that read (no truncated module), and the file is
@@ -1097,7 +1097,7 @@ function memoryFile(parts, size, module) {
 //   so V8/JSC hold their own copy), or 15 s after that page's read ended if no such message comes;
 // - once every cache piece is stored (its cache.put succeeded, so its Blob was readable), reads of the module move to those
 //   Blobs and the download is released (fill: moduleEarly), instead of after the pieces' sha1 check and every other file's
-//   writes. A piece write that fails never releases it: the download stays the read fallback. Lyra, cold, EMA host: the worker
+//   writes. A piece write that fails never releases it: the download stays the read fallback. Lyra, cold, a cloud host: the worker
 //   held the module's 160 MiB from its download (1 s) to 5.1 s, now to 2.3 s; at the compile + 0.5 s the worker's
 //   buffers were 327 -> 164 MiB and the renderer's Pss 852 -> 707 MiB
 // url?v=sha1 (as the fills: two builds' modules are two states) -> {key, url, size, open, readers, detach, pieces, settled,
@@ -1583,9 +1583,9 @@ self.addEventListener('fetch', (event) => {
     // a file this worker is loading, or one Cache Storage has nothing of, is not looked up there (see indexStore)
     const hit = !pending.has(key) && await mayBeStored(key) ? await cachedResponse(cache, key) : null;
     if (hit) { report(url, entry.size, true); return slice(key, hit, range, url); }
-    // a late chunk's range read before the site goes to the network. a whole read does not:
+    // a late chunk's range read before the level goes to the network. a whole read does not:
     // WasmFS's fetch backend reads a small file whole at its mount, and that plain GET went out on every load while this worker
-    // loaded the same bytes again after the site; a whole read joins the file's one load
+    // loaded the same bytes again after the level; a whole read joins the file's one load
     if (isLate(url) && !lateReleased && !pending.has(key) && range) {
       if (!EARLY_LATE_FILL || !cacheable(url, entry)) return rangeNetwork(cache, key, url, range, entry);
       // (sw.js?late=early) this read starts the file's one load below, at low priority, and is answered as any read of a file
@@ -1595,7 +1595,7 @@ self.addEventListener('fetch', (event) => {
         post({ type: 'log', text: `SW LATE early fill ${url.split('/').pop()} (first read ${range})` });
       }
     }
-    // Not cached yet: wait for the whole file. The game reads nearly all of each container before the site is ready
+    // Not cached yet: wait for the whole file. The game reads nearly all of each container before the level is ready
     // (58.7 of 60.6 MB of the main .ucas), so one Brotli load of the whole file is about a third of the bytes of
     // the reads
     // (a file whose load is under way, a tier prefetch's for one, joins that load: its bytes are being stored already and never

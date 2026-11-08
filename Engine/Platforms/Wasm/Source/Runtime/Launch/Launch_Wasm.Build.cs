@@ -7,7 +7,7 @@ public class Launch_Wasm : Launch
 {
 	public Launch_Wasm(ReadOnlyTargetRules Target) : base(Target)
 	{
-		// P5.5: the browser's audio device (BaseWasmEngine.ini [Audio] AudioMixerModuleName)
+		// The browser's audio device (BaseWasmEngine.ini [Audio] AudioMixerModuleName)
 		if (Target.Type != TargetType.Server)
 		{
 			DynamicallyLoadedModuleNames.Add("AudioMixerWebAudio");

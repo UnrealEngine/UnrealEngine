@@ -32,7 +32,7 @@
 using namespace UE::WebGPU;
 
 /** A storage-capable stand-in for a UAV texture whose format needs texture-formats-tier1 for storage (Firefox 158
- *  plays the site but rejected rg11b10ufloat and rg16float storage textures); shaders follow the bound format through
+ *  plays a level but rejected rg11b10ufloat and rg16float storage textures); shaders follow the bound format through
  *  ModuleFor's storage-format variants. The stand-in keeps the format's component type. */
 WGPUTextureFormat WebGPUCoreStorageFormat(WGPUTextureFormat Format)
 {
@@ -1326,7 +1326,7 @@ bool FWebGPUShaderData::Init(TConstArrayView<uint8> InCode, const TCHAR* StageNa
 	}
 	if (View.Header->Pad[0] == 1)
 	{
-		// ShaderFormatWGSL could not translate this shader and compiled an empty stub (P4.6 sweep)
+		// ShaderFormatWGSL could not translate this shader and compiled an empty stub
 		FAnsiString FirstLine(Text);
 		int32 End = INDEX_NONE;
 		if (FirstLine.FindChar('\n', End)) { FirstLine.LeftInline(End); }
@@ -1469,7 +1469,7 @@ FPixelShaderRHIRef FWebGPUDynamicRHI::RHICreatePixelShader(const FRHICreateShade
 FComputeShaderRHIRef FWebGPUDynamicRHI::RHICreateComputeShader(const FRHICreateShaderDesc& Desc) { return CreateWebGPUShader<FWebGPUComputeShader>(Desc, TEXT("compute")); }
 
 // ----------------------------------------------------------------------------------------------------------------------
-// Uniform buffers (A.7: commands recorded earlier keep the old data: an update writes a new buffer or ring slot, or in place
+// Uniform buffers (commands recorded earlier keep the old data: an update writes a new buffer or ring slot, or in place
 // only when no draw of the submission being recorded binds the buffer, in-place uniform update)
 
 FWebGPUUniformBuffer::~FWebGPUUniformBuffer()

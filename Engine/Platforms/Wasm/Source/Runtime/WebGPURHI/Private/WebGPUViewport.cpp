@@ -55,7 +55,7 @@ namespace
 }
 
 // ----------------------------------------------------------------------------------------------------------------------
-// Viewports and present (A.8)
+// Viewports and present
 
 FWebGPUViewport::~FWebGPUViewport()
 {
@@ -362,7 +362,7 @@ void FWebGPUDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLi
 			GWebGPUExecutor.YieldAfterCurrent();
 		});
 	});
-	// At most two frames in flight (A.8): presented and, unless -WebGPUNoGpuPacing (the old bound, for A/B runs), GPU-complete.
+	// At most two frames in flight: presented and, unless -WebGPUNoGpuPacing (the old bound, for A/B runs), GPU-complete.
 	// (A measured run on an NVIDIA L4: Chrome on Linux fires onSubmittedWorkDone 50-67 ms after a
 	// present with 3 ms of GPU work, so the GPU bound held frames at 40 ms p95; without it frame p95 was 8.35 ms but the lag
 	// grew to 14 frames): the GPU-complete bound allows -WebGPUGpuPacingSlack=<n> frames past completion (Wasm 4, native 0,
