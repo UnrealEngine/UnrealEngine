@@ -79,6 +79,9 @@ namespace Private
 		}
 	}
 
+	/** Search box command that ranks assets by similarity to the asset path that follows it. */
+	static constexpr FStringView FindSimilarPrefix = TEXTVIEW("/find-similar ");
+
 	// Rank (lower = more specific) of where Query matches Name, used as the lexical source's
 	// rank in RRF. Splits tokens on separators and camelCase, so "tree" is a token prefix in
 	// "TreeSomething" but only a mid-word substring in "Street_Sign".
@@ -368,10 +371,14 @@ namespace Private
 
 			if (ActiveQuery.IsEmpty())
 			{
+				bIsSimilaritySearch = false;
 				SetUserSearching(false);
 				return;
 			}
 
+			// Set here rather than when the query is dispatched: a debounced query dispatches after
+			// OnAllKnownItemsAvailable, which reads this to decide whether to publish lexical matches.
+			bIsSimilaritySearch = ActiveQuery.ToString().StartsWith(FindSimilarPrefix);
 			SetUserSearching(true);
 			// Keep the view ticking until the search finishes (HasPendingResults reads this).
 			bHasInFlightRequest = true;
@@ -466,8 +473,6 @@ namespace Private
 			// default back to immediate unless another keystroke re-arms the debounce.
 			bDebounceNextSemantic = false;
 
-			// Parse slash commands
-			static const FString FindSimilarPrefix = TEXT("/find-similar ");
 			const bool bIsFindSimilar = QueryText.StartsWith(FindSimilarPrefix);
 
 			if (FEngineAnalytics::IsAvailable())
