@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
+#include "Containers/StringView.h"
 #include "Containers/Ticker.h"
 #include "Templates/ValueOrError.h"
 #include "HAL/PlatformTime.h"
@@ -1215,16 +1216,21 @@ bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString
 				int32 Index = PackageName.Find(ExternalFolderName);
 				if (Index != INDEX_NONE)
 				{
-					// Format: /<MountPoint>/__External<xxxxx>__/<Level>/0/AB/CDEFGHIJKLMNOPQRSTUVWX
-					// Result: /<MountPoint>/__External<xxxxx>__/<Level>
+					// Format: /<MountPoint>/__External<xxxxx>__/<Path/To/Level>/<X or XX>/<YY>/<Hash>
+					// Result: /<MountPoint>/__External<xxxxx>__/<Path/To/Level>
+					// The level may be in a subfolder, so strip the fixed hash segments rather than cutting at the first slash.
 
-					Index += ExternalFolderName.Len();
-					Index += 1;
+					FStringView ExternalPath(PackageName);
 
-					Index = PackageName.Find("/", ESearchCase::IgnoreCase, ESearchDir::FromStart, Index);
-					if (Index != INDEX_NONE)
+					int32 SlashIndex = INDEX_NONE;
+					for (int32 HashSegment = 0; HashSegment < 3 && ExternalPath.FindLastChar(TEXT('/'), SlashIndex); ++HashSegment)
 					{
-						NotFoundExternalPaths.Add(PackageName.Left(Index));
+						ExternalPath.LeftInline(SlashIndex);
+					}
+
+					if (ExternalPath.Len() > Index + ExternalFolderName.Len())
+					{
+						NotFoundExternalPaths.Add(FString(ExternalPath));
 					}
 				}
 			}
