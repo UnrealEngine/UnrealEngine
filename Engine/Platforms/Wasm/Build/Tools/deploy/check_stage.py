@@ -2,7 +2,10 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 """Check a packaged Wasm stage (UAT BuildCookRun -platform=Wasm ... -package) before anyone serves or deploys it:
   - every wasm-manifest.json and wasm-cache.json entry exists with its size and sha1
-  - later and optional pak chunks' containers and pakchunk99's .pak carry "late": true, others do not
+  - the page tags UAT writes are consistent: "late" only on a later or optional chunk's container or a .pak in Content/Paks (and on
+    every later chunk's container there), or on a tier's .ucas below Content/TierPaks; "tier" on every file of a tier's container
+    folder (Content/TierPaks/<tier>/Paks/, its tier), in Content/Paks only on a late .ucas, else only on a loose file, always forward,
+    deferred or desktop; both lists agree
   - every .br sits beside its file, is smaller and not older; wasm-cache.json's "br" matches the .br size
   - no debug files in the public folder; "<stage>-Debug" holds them
   - index.html carries no %UE_ token and names a project that has Binaries/Wasm/<Project>*.js and .wasm
@@ -24,8 +27,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import release_scan  # noqa: E402
 
-# as sw.js isLate and UAT's LateContainer: pakchunk99's .pak holds BaseWasmPakFileRules.ini [WasmLateText]
-LATE = re.compile(r'/pakchunk(?:[1-9][0-9]*[^/]*|[0-9]+optional[^/]*)\.ucas$|/pakchunk99-[^/]*\.pak$', re.I)
+# The page reads UAT's tags (WasmPlatform.Automation.cs IsLate, TierOf), never chunk numbers: what may carry them
+LATE_OK = re.compile(r'/Content/Paks/(?:[^/]+/)?(?:pakchunk(?:[0-9]*[1-9][0-9]*[^-/]*|[0-9]+[^-/]+)-[^/]*\.ucas|pakchunk[0-9]+(?:_s[0-9]+)?-[^/]*\.pak)$', re.I)
+# a later or suffixed chunk's container in Content/Paks: the page loads it late, never as start-up data
+LATER = re.compile(r'/Content/Paks/(?:[^/]+/)?pakchunk(?:[0-9]*[1-9][0-9]*[^-/]*|[0-9]+(?!_s[0-9]+-)[^-/]+)-[^/]*\.ucas$', re.I)
+# a mobile tier's shader container, outside the boot-time pak scan (UAT MoveTierContainers; the WebGPU RHI mounts the running tier's)
+TIER_FOLDER = re.compile(r'/Content/TierPaks/([^/]+)/', re.I)
+# a late container of one tier (a .ucas below Content/TierPaks/<tier>): the page loads it after ready for that tier only (sw.js
+# prefetchLate)
+LATE_TIER = re.compile(r'/Content/TierPaks/[^/]+/(?:[^/]+/)*[^/]+\.ucas$', re.I)
+TIERS = ('forward', 'deferred', 'desktop')
 PAGE = ('index.html', 'sw.js', 'wasm-loader.js', 'wasm-play.js', 'wasm-compat.js', 'wasm-harness.js', 'wasm-prewarm.js', '_headers',
         'wasm-manifest.json', 'wasm-cache.json', 'UECommandLine.txt')
 
@@ -56,12 +67,20 @@ def check(stage):
     add(any(f.endswith('.js') for f in found) and any(f.endswith('.wasm') for f in found),
         f'ue-project "{project}" has its .js and .wasm in {project}/Binaries/Wasm ({", ".join(sorted(found)[:4])})')
 
+    tags = {}
+    # the layout staging recorded when it built the paks (UAT WasmPakLayout.json): exactly the recorded late text pak's .pak is late
+    record, late_text = None, None
+    for root, _d, names in os.walk(stage):
+        if 'WasmPakLayout.json' in names and root.replace('\\', '/').endswith('/Content/Paks'):
+            record = json.load(open(os.path.join(root, 'WasmPakLayout.json'), encoding='utf-8'))
+            late_text = record.get('lateText')
     for list_name in ('wasm-manifest.json', 'wasm-cache.json'):
         path = os.path.join(stage, list_name)
         if not os.path.isfile(path):
             continue
         entries = json.load(open(path, encoding='utf-8'))
-        bad_size, bad_sha, missing, bad_late, bad_br = [], [], [], [], []
+        bad_size, bad_sha, missing, bad_late, bad_br, bad_tier, untagged = [], [], [], [], [], [], []
+        tags[list_name] = {}
         for i, e in enumerate(entries):
             # an entry without a url or size (a hand-made or partial stage) is a failed check, not a traceback
             url = e.get('url') if isinstance(e, dict) else None
@@ -78,8 +97,20 @@ def check(stage):
                 bad_size.append(url)
             if e.get('sha1') and sha1(f) != e['sha1']:
                 bad_sha.append(url)
-            if list_name == 'wasm-manifest.json' and bool(e.get('late')) != bool(LATE.search('/' + url)):
+            tags[list_name][url] = (bool(e.get('late')), e.get('tier'))
+            if e.get('late') and not (LATE_OK.search('/' + url) or LATE_TIER.search('/' + url)):
                 bad_late.append(url)
+            pak = re.search(r'/Content/Paks/(?:[^/]+/)?(pakchunk[0-9]+)-[^/]*\.pak$', '/' + url, re.I)
+            if record is not None and pak and bool(e.get('late')) != (late_text is not None and pak.group(1).lower() == late_text.lower()):
+                bad_late.append(url)
+            if LATER.search('/' + url) and not e.get('late'):
+                untagged.append(url)
+            tier = e.get('tier')
+            folder = TIER_FOLDER.search('/' + url)
+            # (a late .ucas in Content/Paks may carry a tier too: the page loads it after ready for that tier only, sw.js prefetchLate)
+            paks_tier = '/Content/Paks/' in '/' + url and not (e.get('late') and url.lower().endswith('.ucas'))
+            if (folder and tier != folder.group(1)) or (tier is not None and (tier not in TIERS or paks_tier)):
+                bad_tier.append(url)
             if list_name == 'wasm-cache.json' and e.get('br'):
                 b = f + '.br'
                 if not os.path.isfile(b) or os.path.getsize(b) != e['br']:
@@ -87,10 +118,15 @@ def check(stage):
         add(not missing, f'{list_name}: every listed file exists ({len(entries)} entries){" missing " + ", ".join(missing[:3]) if missing else ""}')
         add(not bad_size, f'{list_name}: sizes match{" " + ", ".join(bad_size[:3]) if bad_size else ""}')
         add(not bad_sha, f'{list_name}: sha1s match{" " + ", ".join(bad_sha[:3]) if bad_sha else ""}')
-        if list_name == 'wasm-manifest.json':
-            add(not bad_late, f'late flags exactly on later/optional pak chunk containers and the pakchunk99 .pak{" " + ", ".join(bad_late[:3]) if bad_late else ""}')
-        else:
+        add(not bad_late, f'{list_name}: "late" only on later or optional chunk containers and paks in Content/Paks, or a tier .ucas in Content/TierPaks{" " + ", ".join(bad_late[:3]) if bad_late else ""}')
+        add(not bad_tier, f'{list_name}: "tier" on every Content/TierPaks/<tier> file (its tier), else only on a loose file or a late .ucas in Content/Paks, with a known tier (forward, deferred, desktop){" " + ", ".join(bad_tier[:3]) if bad_tier else ""}')
+        add(not untagged, f'{list_name}: every later or suffixed chunk container in Content/Paks is late{" " + ", ".join(untagged[:3]) if untagged else ""}')
+        if list_name == 'wasm-cache.json':
             add(not bad_br, f'wasm-cache.json "br" matches the .br files{" " + ", ".join(bad_br[:3]) if bad_br else ""}')
+    if len(tags) == 2:
+        a, b = tags['wasm-manifest.json'], tags['wasm-cache.json']
+        differ = sorted(u for u in set(a) & set(b) if a[u] != b[u])
+        add(not differ, f'wasm-manifest.json and wasm-cache.json carry the same "late" and "tier" tags{" " + ", ".join(differ[:3]) if differ else ""}')
 
     orphans, bigger, older, debug = [], [], [], []
     for root, _d, names in os.walk(stage):

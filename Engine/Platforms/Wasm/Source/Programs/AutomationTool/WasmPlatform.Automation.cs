@@ -195,6 +195,10 @@ public class WasmPlatform : Platform
 				Logger.LogWarning("Wasm: ShaderColdContainers entry '{Entry}' is not <format>-<platform>:<container>; ignored", Entry);
 			}
 		}
+		// A mobile tier's shader code must sit in a container mounted whenever that tier runs: in a chunked build with the tier
+		// containers on, a format's never-listed groups may not go to the other tier's container (mounted only on that tier). A
+		// later chunk in Content/Paks is mounted by every tier and loads after ready on each
+		ContainerLayout Layout = ColdContainers.Count > 0 && IsChunkedBuild(Params, SC) ? ReadContainerLayout(Params, SC) : null;
 		StringBuilder Arguments = new StringBuilder();
 		foreach (FileReference ListFile in DirectoryReference.EnumerateFiles(Lists, "ShaderHotList-*.txt").OrderBy(x => x.FullName, StringComparer.Ordinal))
 		{
@@ -202,6 +206,16 @@ public class WasmPlatform : Platform
 			Arguments.Append($" -ShaderHotList=\"{Format}:{ListFile.FullName.Replace('\\', '/')}\"");
 			if (ColdContainers.TryGetValue(Format, out string Container))
 			{
+				// (another format, the desktop tier's SF_WEBGPU_SM5 among them, is not a mobile tier's: its cold container stays a later
+				// chunk in Content/Paks, as before)
+				string Tier = TierOfFormat(Format);
+				// (IoStore matches a container spec as its name or its name up to a '-': pakchunk97 or pakchunk97-Wasm)
+				string OtherChunk = Layout != null && Tier != null ? Layout.TierChunk(Tier == "forward" ? "deferred" : "forward") : null;
+				if (OtherChunk != null && (String.Equals(Container, OtherChunk, StringComparison.OrdinalIgnoreCase) || Container.StartsWith(OtherChunk + "-", StringComparison.OrdinalIgnoreCase)))
+				{
+					throw new AutomationException("Wasm: ShaderColdContainers puts {0}'s never-listed shader groups in {1}, the other mobile tier's shader container (BaseWasmPakFileRules.ini), which a {2} start never mounts. Name a later chunk in Content/Paks, or remove the entry",
+						Format, Container, Tier);
+				}
 				Arguments.Append($" -ShaderColdContainer={Format}:{Container}");
 			}
 			Logger.LogInformation("Wasm: shader hot list {Name} for {Format}{Cold}", ListFile.GetFileName(), Format, Container != null ? ", never-listed groups to " + Container : "");
@@ -464,9 +478,522 @@ public class WasmPlatform : Platform
 			SC.StageFile(StagedFileType.NonUFS, Icon.File, new StagedFileReference(Icon.StagedName));
 		}
 
-		// Per-tier delivery
+		// Per-tier delivery (the rule sections are checked now; the cook's chunks once staging has read them, PostStagingFileCopy)
+		ReadContainerLayout(Params, SC);
 		StageTierLoose(Params, SC);
 		StagePipelineLists(Params, SC);
+	}
+
+	/// <summary>Where the page's per-tier and late data sit, from Engine/Platforms/Wasm/Config/BaseWasmPakFileRules.ini: the chunk
+	/// of each mobile tier's shader container ([WasmForwardTierContainer], [WasmDeferredTierContainer]: OverridePaks) and of the
+	/// late text pak ([WasmLateText]). Staging moves each tier's container out of Content/Paks into Content/TierPaks/(tier)/Paks
+	/// (MoveTierContainers), and the manifests tag each staged file ("tier" and "late" in wasm-manifest.json and wasm-cache.json,
+	/// TierOf and IsLate); the page reads the tags, never a chunk number, so any chunk the project's content does not use can hold
+	/// a tier's container</summary>
+	sealed class ContainerLayout
+	{
+		/// <summary>Chunk name (pakchunk98) -> the tier whose shader container it is ("forward", "deferred")</summary>
+		public Dictionary<string, string> TierChunks = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+		/// <summary>The late text pak's chunk ([WasmLateText]), or null when that section is off</summary>
+		public string LateTextChunk;
+
+		/// <summary>The chunk of a tier's container, or null when its section is off</summary>
+		public string TierChunk(string Tier)
+		{
+			return TierChunks.Where(x => x.Value == Tier).Select(x => x.Key).FirstOrDefault();
+		}
+	}
+
+	/// <summary>The pak rule sections that give a mobile tier's shader libraries a container of their own, and the tier</summary>
+	static readonly (string Section, string Tier)[] TierContainerSections = { ("WasmForwardTierContainer", "forward"), ("WasmDeferredTierContainer", "deferred") };
+
+	/// <summary>Reads the layout and stops a stage whose sections the page could not tell apart: two tiers in one chunk, a tier in
+	/// the first chunk (the start-up container every tier loads) or in the late text pak's chunk</summary>
+	static ContainerLayout ReadContainerLayout(ProjectParams Params, DeploymentContext SC)
+	{
+		ConfigHierarchy PakRules = ConfigCache.ReadHierarchy(ConfigHierarchyType.PakFileRules, DirectoryReference.FromFile(Params.RawProjectPath), SC.StageTargetPlatform.IniPlatformType, SC.CustomConfig);
+		ContainerLayout Layout = new ContainerLayout();
+		Layout.LateTextChunk = OverrideChunk(PakRules, "WasmLateText");
+		if (String.Equals(Layout.LateTextChunk, "pakchunk0", StringComparison.OrdinalIgnoreCase))
+		{
+			throw new AutomationException("Wasm: [WasmLateText] OverridePaks is pakchunk0, the first chunk, which every start loads: the late text pak needs a chunk of its own");
+		}
+		foreach ((string Section, string Tier) in TierContainerSections)
+		{
+			string Chunk = OverrideChunk(PakRules, Section);
+			if (Chunk == null)
+			{
+				continue;
+			}
+			if (Layout.TierChunks.TryGetValue(Chunk, out string Other))
+			{
+				throw new AutomationException("Wasm: [{0}] puts the {1} tier's shader container in {2}, which already holds the {3} tier's: each tier needs a chunk of its own, since the page loads a tier's container for that tier only", Section, Tier, Chunk, Other);
+			}
+			if (String.Equals(Chunk, "pakchunk0", StringComparison.OrdinalIgnoreCase) || String.Equals(Chunk, Layout.LateTextChunk, StringComparison.OrdinalIgnoreCase))
+			{
+				throw new AutomationException("Wasm: [{0}] puts the {1} tier's shader container in {2}, the {3}: give it a chunk of its own", Section, Tier, Chunk,
+					String.Equals(Chunk, Layout.LateTextChunk, StringComparison.OrdinalIgnoreCase) ? "late text pak's chunk ([WasmLateText])" : "first chunk, which every tier loads at start");
+			}
+			Layout.TierChunks[Chunk] = Tier;
+		}
+		return Layout;
+	}
+
+	/// <summary>A pak rule section's OverridePaks chunk (pakchunk&lt;N&gt;, lower case), or null when the section is absent, has no
+	/// OverridePaks or is bDisabled. One that names more than one pak or another name stops the stage, since the tags name one chunk</summary>
+	static string OverrideChunk(ConfigHierarchy PakRules, string Section)
+	{
+		bool bDisabled;
+		if (PakRules.GetBool(Section, "bDisabled", out bDisabled) && bDisabled)
+		{
+			return null;
+		}
+		string Value;
+		if (!PakRules.GetString(Section, "OverridePaks", out Value) || String.IsNullOrWhiteSpace(Value.Trim().Trim('"')))
+		{
+			return null;
+		}
+		string[] Paks = Value.Trim().Trim('"').Split(new char[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+		if (Paks.Length != 1 || !System.Text.RegularExpressions.Regex.IsMatch(Paks[0], "^pakchunk[0-9]+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+		{
+			throw new AutomationException("Wasm: [{0}] OverridePaks is {1}; the web page's tags name one chunk per section, so it must be a single pakchunk<N>", Section, Value);
+		}
+		return Paks[0].ToLowerInvariant();
+	}
+
+	/// <summary>The folder below Content that holds the mobile tiers' shader containers, one folder per tier
+	/// (Content/TierPaks/forward/Paks, Content/TierPaks/deferred/Paks), outside Content/Paks, which the engine scans and mounts at
+	/// start: the WebGPU RHI mounts the running tier's container once it has decided the tier, after its fallbacks
+	/// (WebGPUDevice.cpp), so no start mounts or reads another tier's container. The last folder is named Paks so that staging's
+	/// clean of a -skippak restage keeps it, as it keeps every folder named Paks. Keep the names in step with WebGPUDevice.cpp</summary>
+	const string TierPaksFolder = "TierPaks";
+
+	/// <summary>A tier's folder of containers in a stage (Content/TierPaks/(tier)/Paks)</summary>
+	static DirectoryReference TierContainerFolder(DirectoryReference StageDirectory, string ShortProjectName, string Tier)
+	{
+		return DirectoryReference.Combine(StageDirectory, ShortProjectName, "Content", TierPaksFolder, Tier, "Paks");
+	}
+
+	/// <summary>The mobile tier whose shaders a shader format holds (SF_WEBGPU_ES3_1-...: forward; SF_WEBGPU_ES3_1_DEFERRED-...:
+	/// deferred), or null</summary>
+	static string TierOfFormat(string Format)
+	{
+		return Format.StartsWith("SF_WEBGPU_ES3_1_DEFERRED-", StringComparison.OrdinalIgnoreCase) ? "deferred"
+			: Format.StartsWith("SF_WEBGPU_ES3_1-", StringComparison.OrdinalIgnoreCase) ? "forward" : null;
+	}
+
+	/// <summary>The tier folder a staged path is in (Content/TierPaks/(tier)/..., a texture set's copy below it too), or null</summary>
+	static string TierFolderOf(string Relative)
+	{
+		System.Text.RegularExpressions.Match Match = System.Text.RegularExpressions.Regex.Match(Relative, "/Content/" + TierPaksFolder + "/([^/]+)/");
+		return Match.Success && TierContainerSections.Any(x => x.Tier == Match.Groups[1].Value) ? Match.Groups[1].Value : null;
+	}
+
+	/// <summary>Whether a staged file sits directly in a folder of containers: Content/Paks (mounted at start) or a tier's folder
+	/// Content/TierPaks/(tier)/Paks (mounted by the WebGPU RHI for the tier it runs). A texture set's own copies go to a folder below
+	/// one of these (InSetFolder)</summary>
+	static bool InContainerFolder(string Relative)
+	{
+		string Folder = Relative.Contains('/') ? Relative.Substring(0, Relative.LastIndexOf('/')) : "";
+		return Folder.EndsWith("/Content/Paks") || (System.Text.RegularExpressions.Regex.IsMatch(Folder, "/Content/" + TierPaksFolder + "/[^/]+/Paks$") && TierFolderOf(Folder + "/") != null);
+	}
+
+	/// <summary>Whether a staged file is a texture set's own copy: in the set's folder directly below a folder of containers</summary>
+	static bool InSetFolder(string Relative, string SetFolder)
+	{
+		string Folder = Relative.Contains('/') ? Relative.Substring(0, Relative.LastIndexOf('/')) : "";
+		return Folder.EndsWith("/" + SetFolder) && InContainerFolder(Folder);
+	}
+
+	/// <summary>A texture set's folders in a stage: its folder below each folder of containers (Content/Paks, Content/TierPaks/(tier)/Paks)</summary>
+	static IEnumerable<DirectoryReference> SetFolders(DirectoryReference StageDirectory, string SetFolder)
+	{
+		return DirectoryReference.EnumerateDirectories(StageDirectory, SetFolder, SearchOption.AllDirectories)
+			.Where(x => InSetFolder(x.MakeRelativeTo(StageDirectory).Replace('\\', '/') + "/x", SetFolder));
+	}
+
+	/// <summary>The tier a staged file belongs to, for its manifest entries' "tier" tag, or null for a file every tier loads: a tier
+	/// container's files (Content/TierPaks/(tier)/Paks, as staging moved them there: MoveTierContainers), and the loose files of one tier
+	/// (StageTierLoose, StagePipelineLists: the desktop tier's -SF_WEBGPU_SM5- files, the deferred tier's in a build without chunks,
+	/// each tier's pipeline list and prewarm pack), named by their shader format</summary>
+	static string TierOf(string Relative)
+	{
+		string Folder = TierFolderOf(Relative);
+		if (Folder != null)
+		{
+			return Folder;
+		}
+		if (Relative.Contains("/Content/Paks/"))
+		{
+			return null;
+		}
+		string Name = Path.GetFileName(Relative);
+		return DesktopTierFile.IsMatch(Name) ? "desktop" : DeferredTierFile.IsMatch(Name) ? "deferred" : ForwardTierFile.IsMatch(Name) ? "forward" : null;
+	}
+
+	/// <summary>A file the page loads after the game is ready ("late": true): the later pak chunks' and the optional or otherwise
+	/// suffixed chunks' containers in Content/Paks (their .ucas; the tier containers are not there: MoveTierContainers) and the
+	/// late text pak ([WasmLateText]: text and fonts a first visit does not read)</summary>
+	static bool IsLate(string Relative, ContainerLayout Layout)
+	{
+		if (!Relative.Contains("/Content/Paks/"))
+		{
+			return false;
+		}
+		// pakchunk<N>[suffix]-<Platform>...: the suffix is a sub-chunk (_s<M>, MaxChunkSize) or a segment (optional, ...)
+		System.Text.RegularExpressions.Match Match = System.Text.RegularExpressions.Regex.Match(Path.GetFileName(Relative), @"^pakchunk([0-9]+)((?:_s[0-9]+)?)([^-]*)-[^/]*\.(ucas|pak)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+		if (!Match.Success)
+		{
+			return false;
+		}
+		string Chunk = "pakchunk" + Match.Groups[1].Value;
+		if (Match.Groups[4].Value.Equals("pak", StringComparison.OrdinalIgnoreCase))
+		{
+			return Match.Groups[3].Length == 0 && String.Equals(Chunk, Layout.LateTextChunk, StringComparison.OrdinalIgnoreCase);
+		}
+		if (Match.Groups[3].Length > 0)
+		{
+			return true;
+		}
+		return Match.Groups[1].Value.TrimStart('0').Length > 0;
+	}
+
+	/// <summary>Stops the stage when a chunk this staging made holds a file it must not: reads the pak lists staging wrote for each of
+	/// the chunk's paks (Engine/Saved/ResponseFiles/PakList_(pak).txt and PakListIoStore_(container).txt) and refuses any entry whose
+	/// staged file name Allowed rejects, whichever pak rule or cook chunk manifest put a file there. With the cook oplog's chunk
+	/// assignment (the package store's ChunkAssignment op) staging leaves the packages out of those lists and IoStore takes them from
+	/// the op, so the op's files for the chunk are checked too: any package refuses, any other file goes through Allowed. A pak
+	/// without either list (made by an earlier staging) is not checked</summary>
+	static void CheckChunkContents(DeploymentContext SC, string Chunk, Func<string, bool> Allowed, string What)
+	{
+		if (SC.PackageStoreData != null && SC.PackageStoreData.ChunkAssignment is AutomationScripts.Oplog.ChunkAssignmentOp Op)
+		{
+			foreach (AutomationScripts.Oplog.ContainerChunk Container in Op.Assignments.ContainerChunks.Where(x => String.Equals(Path.GetFileNameWithoutExtension(String.IsNullOrEmpty(x.Name) ? "pakchunk" + x.ContainerChunkId : x.Name), Chunk, StringComparison.OrdinalIgnoreCase)))
+			{
+				List<string> Other = Container.Files.Where(x => !String.IsNullOrEmpty(x.PackageName) || !Allowed(Path.GetFileName((x.UfsPath ?? x.FilePath ?? "").Replace('\\', '/'))))
+					.Select(x => x.PackageName ?? x.UfsPath ?? x.FilePath ?? "?").ToList();
+				if (Other.Count > 0)
+				{
+					throw new AutomationException("Wasm: the cook's chunk assignment (the package store's ChunkAssignment op) puts {0} file(s) that are not {1} into {2}, the first {3}: the page loads that container for one tier only. Assign them to another chunk, or move the container (OverridePaks of its section)",
+						Other.Count, What, Chunk, Other[0]);
+				}
+			}
+		}
+		DirectoryReference Paks = DirectoryReference.Combine(SC.StageDirectory, SC.ShortProjectName, "Content", "Paks");
+		DirectoryReference Lists = DirectoryReference.Combine(new DirectoryReference(CmdEnv.EngineSavedFolder), "ResponseFiles");
+		foreach (FileReference Pak in DirectoryReference.Exists(Paks) ? DirectoryReference.EnumerateFiles(Paks, Chunk + "-*.pak", SearchOption.TopDirectoryOnly).ToList() : new List<FileReference>())
+		{
+			foreach (string Prefix in new[] { "PakList_", "PakListIoStore_" })
+			{
+				FileReference List = FileReference.Combine(Lists, Prefix + Pak.GetFileNameWithoutExtension() + ".txt");
+				if (!FileReference.Exists(List))
+				{
+					continue;
+				}
+				// the staged path's file name decides
+				List<string> Other = PakListStagedPaths(List).Where(x => !Allowed(Path.GetFileName(x.Replace('\\', '/')))).ToList();
+				if (Other.Count > 0)
+				{
+					throw new AutomationException("Wasm: {0} ({1}) holds {2} file(s) that are not {3}, the first {4}: the page loads that container for one tier only. Give them another chunk (the pak rules or the asset manager's chunk assignment), or move the container (OverridePaks of its section)",
+						Pak.GetFileName(), List.GetFileName(), Other.Count, What, Other[0]);
+				}
+			}
+		}
+	}
+
+	/// <summary>The staged paths a pak list names (Engine/Saved/ResponseFiles/PakList_(pak).txt or PakListIoStore_(container).txt;
+	/// each line: "source" "staged path" [options]), as written ("../../../(Project)/Content/..."); none when the list is missing</summary>
+	static IEnumerable<string> PakListStagedPaths(FileReference List)
+	{
+		return !FileReference.Exists(List) ? Enumerable.Empty<string>() : FileReference.ReadAllLines(List)
+			.Select(x => System.Text.RegularExpressions.Regex.Matches(x, "\"([^\"]*)\"").Select(m => m.Groups[1].Value).ToList())
+			.Where(x => x.Count >= 2).Select(x => x[1]);
+	}
+
+	/// <summary>A staged path relative to the stage root with '/' separators, as a pak list writes it without its leading "../"s</summary>
+	static string StagedRelativePath(string StagedPath)
+	{
+		string Relative = StagedPath.Replace('\\', '/');
+		while (Relative.StartsWith("../", StringComparison.Ordinal))
+		{
+			Relative = Relative.Substring(3);
+		}
+		return Relative;
+	}
+
+	/// <summary>The stage's container layout as staging built it (Content/Paks/WasmPakLayout.json, LayoutRecord): written when this
+	/// staging made the paks, kept by a -skippak restage (its clean keeps folders named Paks) and read by Package, so the manifests'
+	/// tags describe the containers in the stage, not the pak rules as they read later. Left out of the manifests</summary>
+	const string LayoutRecordName = "WasmPakLayout.json";
+
+	/// <summary>Whether a staged file is a layout record (UAT's own bookkeeping, at any depth): never data, never listed</summary>
+	static bool IsLayoutRecord(string Relative)
+	{
+		return Path.GetFileName(Relative).Equals(LayoutRecordName, StringComparison.OrdinalIgnoreCase);
+	}
+
+	static FileReference LayoutRecord(DirectoryReference StageDirectory, string ShortProjectName)
+	{
+		return FileReference.Combine(StageDirectory, ShortProjectName, "Content", "Paks", LayoutRecordName);
+	}
+
+	/// <summary>Writes the layout record: the late text pak's chunk and each tier container's chunk this staging built</summary>
+	static void WriteLayoutRecord(DeploymentContext SC, ContainerLayout Layout)
+	{
+		FileReference Record = LayoutRecord(SC.StageDirectory, SC.ShortProjectName);
+		DirectoryReference Paks = Record.Directory;
+		string Late = Layout.LateTextChunk != null && DirectoryReference.Exists(Paks) && DirectoryReference.EnumerateFiles(Paks, Layout.LateTextChunk + "-*.pak", SearchOption.TopDirectoryOnly).Any() ? Layout.LateTextChunk : null;
+		string Tiers = String.Join(", ", Layout.TierChunks.OrderBy(x => x.Value, StringComparer.Ordinal)
+			.Where(x => DirectoryReference.Exists(TierContainerFolder(SC.StageDirectory, SC.ShortProjectName, x.Value)))
+			.Select(x => "\"" + x.Value + "\": \"" + x.Key + "\""));
+		DirectoryReference.CreateDirectory(Paks);
+		System.IO.File.WriteAllText(Record.FullName, "{\"version\": 1, \"lateText\": " + (Late != null ? "\"" + Late + "\"" : "null") + ", \"tiers\": {" + Tiers + "}}\n", new UTF8Encoding(false));
+		Logger.LogInformation("Wasm: container layout recorded in {Record}: late text pak {Late}, tier containers {Tiers}", Record.MakeRelativeTo(SC.StageDirectory), Late ?? "none", Tiers);
+	}
+
+	/// <summary>The layout a stage's record says staging built, or null when the stage has none (a stage from an older packager)</summary>
+	static ContainerLayout ReadLayoutRecord(DirectoryReference StageDirectory, string ShortProjectName)
+	{
+		FileReference Record = LayoutRecord(StageDirectory, ShortProjectName);
+		if (!FileReference.Exists(Record))
+		{
+			return null;
+		}
+		ContainerLayout Layout = new ContainerLayout();
+		using (System.Text.Json.JsonDocument Document = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllText(Record.FullName)))
+		{
+			if (Document.RootElement.TryGetProperty("lateText", out System.Text.Json.JsonElement Late) && Late.ValueKind == System.Text.Json.JsonValueKind.String)
+			{
+				Layout.LateTextChunk = Late.GetString();
+			}
+			if (Document.RootElement.TryGetProperty("tiers", out System.Text.Json.JsonElement Tiers) && Tiers.ValueKind == System.Text.Json.JsonValueKind.Object)
+			{
+				foreach (System.Text.Json.JsonProperty Tier in Tiers.EnumerateObject())
+				{
+					Layout.TierChunks[Tier.Value.GetString()] = Tier.Name;
+				}
+			}
+		}
+		return Layout;
+	}
+
+	/// <summary>The chunks the cook assigned the project's content to, as staging reads them (CopyBuildToStagingDirectory
+	/// CreatePaksUsingChunkManifests): the cook oplog's chunk assignment (the package store's ChunkAssignment op, which staging
+	/// prefers), else Metadata/ChunkManifest/pakchunklist.txt on disk, else its copy in the package store (a cook to Zen that keeps
+	/// it there only). (null, null) for a cook without chunks</summary>
+	static (List<string> Chunks, string Source) ContentChunks(ProjectParams Params, DeploymentContext SC)
+	{
+		if (SC.PackageStoreData != null && SC.PackageStoreData.ChunkAssignment is AutomationScripts.Oplog.ChunkAssignmentOp Op)
+		{
+			List<string> Assigned = Op.Assignments.ContainerChunks.Select(x => Path.GetFileNameWithoutExtension(String.IsNullOrEmpty(x.Name) ? "pakchunk" + x.ContainerChunkId : x.Name)).ToList();
+			return (Assigned, "the cook's chunk assignment in the package store");
+		}
+		if (SC.MetadataDir == null)
+		{
+			return (null, null);
+		}
+		DirectoryReference ManifestDir = DirectoryReference.Combine(SC.MetadataDir, "ChunkManifest");
+		if (Params.bUseExtraFlavor)
+		{
+			ManifestDir = DirectoryReference.Combine(ManifestDir, "ExtraFlavor");
+		}
+		FileReference ChunkList = FileReference.Combine(ManifestDir, "pakchunklist.txt");
+		string[] Lines = null;
+		string Source = ChunkList.FullName;
+		if (FileReference.Exists(ChunkList))
+		{
+			Lines = FileReference.ReadAllLines(ChunkList);
+		}
+		else
+		{
+			byte[] Stored = ReadPackageStoreFile(SC, ChunkList);
+			if (Stored != null)
+			{
+				Lines = Encoding.UTF8.GetString(Stored).Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+				Source += " (its copy in the package store)";
+			}
+		}
+		if (Lines == null)
+		{
+			return (null, null);
+		}
+		return (Lines.Select(x => x.Trim()).Where(x => x.Length > 0).Select(x => Path.GetFileNameWithoutExtension(x.Split(' ')[0])).ToList(), Source);
+	}
+
+	/// <summary>A cooked file a cook to Zen keeps in the package store only (a ZenCookedFiles entry with a chunk id), read from the
+	/// store's oplog as CopyBuildToStagingDirectory GetChunkFromPackageStore does; null when the store does not list it</summary>
+	static byte[] ReadPackageStoreFile(DeploymentContext SC, FileReference File)
+	{
+		PackageStoreData Store = SC.PackageStoreData;
+		if (Store == null || Store.ZenServerStore == null || Store.ZenCookedFiles == null)
+		{
+			return null;
+		}
+		string Wanted = File.FullName.Replace('\\', '/');
+		ZenCookedFile Entry = Store.ZenCookedFiles.FirstOrDefault(x => x.ChunkId != IoHash.Zero && x.Filename != null && String.Equals(x.Filename.Replace('\\', '/'), Wanted, StringComparison.OrdinalIgnoreCase));
+		if (Entry == null)
+		{
+			return null;
+		}
+		AutomationUtils.ZenRunContext.GetRobustHostNameAndPortStrings(Store.ZenServerStore.HostName, Store.ZenServerStore.HostPort, out string SocketHostNameAndPort, out string HttpHostNameAndPort);
+		using (System.Net.Http.HttpClient Client = AutomationUtils.ZenUtils.CreateHttpClient(SocketHostNameAndPort))
+		using (System.Net.Http.HttpRequestMessage Request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get,
+			String.Format("http://{0}/prj/{1}/oplog/{2}/{3}", HttpHostNameAndPort, Store.ZenServerStore.ProjectId, Store.ZenServerStore.OplogId, Entry.ChunkId)))
+		{
+			Request.Headers.Add("Accept", "application/octet-stream");
+			using (System.Net.Http.HttpResponseMessage Response = Client.Send(Request))
+			{
+				if (!Response.IsSuccessStatusCode)
+				{
+					throw new AutomationException("Wasm: reading {0} from the package store (Zen at {1}) failed with {2}", File, SocketHostNameAndPort, (int)Response.StatusCode);
+				}
+				return Response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult();
+			}
+		}
+	}
+
+	/// <summary>Whether the cook has chunks (staging's own test, CopyBuildToStagingDirectory DoesChunkPakManifestExist), so the pak
+	/// rules that apply only to chunked builds (bOnlyChunkedBuilds: the tier containers) applied. Valid once staging has loaded the
+	/// package store (PostStagingFileCopy): before that its chunk assignment and its copy of the chunk list are not read yet</summary>
+	static bool IsChunkedBuild(ProjectParams Params, DeploymentContext SC)
+	{
+		return SC.PlatformUsesChunkManifests && ContentChunks(Params, SC).Chunks != null;
+	}
+
+	/// <summary>After the paks are made and the staged files copied: staging has loaded the package store by now, so the cook's chunks
+	/// are known as staging used them. Checks what staging put into each tier container (CheckChunkContents), moves each tier's
+	/// container out of the boot-time pak scan (MoveTierContainers) and, where the deferred tier's container took its files (a
+	/// chunked build with [WasmDeferredTierContainer] on), removes the loose copies StageTierLoose staged for the case without one,
+	/// so a stage holds the deferred tier's files once</summary>
+	public override void PostStagingFileCopy(ProjectParams Params, DeploymentContext SC)
+	{
+		base.PostStagingFileCopy(Params, SC);
+		ContainerLayout Layout = ReadContainerLayout(Params, SC);
+		if (Params.SkipPak)
+		{
+			// a restage that reuses the paks: the kept containers follow the record of the staging that built and checked them, and a
+			// container in Content/Paks under a tier chunk's name was never checked (that staging stopped, or predates the layout).
+			// The tier chunks are the record's, which describes the reused paks; the current rules only for a stage without a record
+			ContainerLayout Recorded = ReadLayoutRecord(SC.StageDirectory, SC.ShortProjectName);
+			DirectoryReference Paks = DirectoryReference.Combine(SC.StageDirectory, SC.ShortProjectName, "Content", "Paks");
+			foreach (string Chunk in (Recorded ?? Layout).TierChunks.Keys)
+			{
+				if (DirectoryReference.Exists(Paks) && DirectoryReference.EnumerateFiles(Paks, Chunk + "-*.pak", SearchOption.TopDirectoryOnly).Any())
+				{
+					throw new AutomationException("Wasm: -skippak reuses Content/Paks/{0}-*, a mobile tier container's chunk that no staging checked and moved: stage again without -skippak", Chunk);
+				}
+			}
+			Layout = Recorded ?? Layout;
+		}
+		else
+		{
+			// what staging put into each tier container: only that tier's shader libraries, type and asset info and global shader map
+			foreach (KeyValuePair<string, string> Tier in Layout.TierChunks)
+			{
+				System.Text.RegularExpressions.Regex Own = Tier.Value == "deferred" ? DeferredTierFile : ForwardTierFile;
+				CheckChunkContents(SC, Tier.Key, (Name) => Own.IsMatch(Name), "the " + Tier.Value + " tier's shader files");
+			}
+			MoveTierContainers(Params, SC, Layout);
+			WriteLayoutRecord(SC, Layout);
+		}
+		if (SC.PlatformCookDir == null || !DirectoryReference.Exists(SC.PlatformCookDir))
+		{
+			return;
+		}
+		string DeferredContainer = Layout.TierChunk("deferred") ?? "the deferred tier's container";
+		// (decided from the stage: the deferred container made now, or kept by a -skippak restage, which loads no package store)
+		DirectoryReference DeferredFolder = TierContainerFolder(SC.StageDirectory, SC.ShortProjectName, "deferred");
+		if (!DirectoryReference.Exists(DeferredFolder) || !DirectoryReference.EnumerateFiles(DeferredFolder, "*.pak", SearchOption.TopDirectoryOnly).Any())
+		{
+			if (DeferredLooseFiles(SC).Any())
+			{
+				if (Layout.TierChunk("deferred") != null && !Params.SkipPak && IsChunkedBuild(Params, SC))
+				{
+					Logger.LogWarning("Wasm: the deferred tier's container {Container} was not staged in a chunked build; its files stay loose", DeferredContainer);
+				}
+			}
+			return;
+		}
+		// Only the loose copies the deferred container holds go: the files its paks' lists name (the lists staging wrote for them,
+		// kept in Engine/Saved by a -skippak restage); a deferred file the container lacks stays loose, where the engine finds it
+		DirectoryReference Lists = DirectoryReference.Combine(new DirectoryReference(CmdEnv.EngineSavedFolder), "ResponseFiles");
+		HashSet<string> InContainer = new HashSet<string>(DirectoryReference.EnumerateFiles(DeferredFolder, "*.pak", SearchOption.TopDirectoryOnly)
+			.SelectMany(Pak => new[] { "PakList_", "PakListIoStore_" }.SelectMany(Prefix => PakListStagedPaths(FileReference.Combine(Lists, Prefix + Pak.GetFileNameWithoutExtension() + ".txt"))))
+			.Select(StagedRelativePath), StringComparer.OrdinalIgnoreCase);
+		int Removed = 0;
+		int Kept = 0;
+		long Bytes = 0;
+		foreach (FileReference Cooked in DeferredLooseFiles(SC))
+		{
+			FileReference Staged = FileReference.Combine(SC.StageDirectory, Cooked.MakeRelativeTo(SC.PlatformCookDir));
+			if (!FileReference.Exists(Staged))
+			{
+				continue;
+			}
+			if (!InContainer.Contains(StagedRelativePath(Staged.MakeRelativeTo(SC.StageDirectory))))
+			{
+				Kept++;
+				continue;
+			}
+			Bytes += new FileInfo(Staged.FullName).Length;
+			FileReference.Delete(Staged);
+			Removed++;
+		}
+		Logger.LogInformation("Wasm: per-tier delivery: the deferred tier's files are in its container {Container}; {Count} loose copies ({MiB:F2} MiB) removed from the stage, {Kept} not in the container kept loose",
+			DeferredContainer, Removed, Bytes / 1048576.0, Kept);
+	}
+
+	/// <summary>Moves each tier's shader container that this staging made (its chunk's files in Content/Paks: .pak, .utoc, .ucas and any
+	/// signature) to Content/TierPaks/(tier)/Paks. The engine mounts every container in Content/Paks at start, before its WebGPU RHI
+	/// has picked the tier (and fallen back, when the device or the build lacks the deferred tier), so with both containers there
+	/// every start mounted both and read the other tier's container header. Outside the scan, the RHI mounts the running tier's
+	/// container itself once that decision is final (WebGPUDevice.cpp), and the page loads only that tier's (sw.js prefetchTier).
+	/// A tier's folder is replaced only by a container this staging made; a -skippak restage, which reuses the paks, keeps it (its
+	/// clean keeps every folder named Paks); a staging that made paks with the tier's section off removes it. (-prepak copies only
+	/// the .pak and .sig files of Content/Paks, no IoStore container, so it brings no tier container either)</summary>
+	static void MoveTierContainers(ProjectParams Params, DeploymentContext SC, ContainerLayout Layout)
+	{
+		bool bMadePaks = !Params.SkipPak;
+		DirectoryReference Paks = DirectoryReference.Combine(SC.StageDirectory, SC.ShortProjectName, "Content", "Paks");
+		foreach (string Tier in TierContainerSections.Select(x => x.Tier))
+		{
+			DirectoryReference Target = TierContainerFolder(SC.StageDirectory, SC.ShortProjectName, Tier);
+			string Chunk = Layout.TierChunk(Tier);
+			List<FileReference> Files = Chunk != null && DirectoryReference.Exists(Paks)
+				? DirectoryReference.EnumerateFiles(Paks, "*", SearchOption.TopDirectoryOnly).Where(x => x.GetFileName().StartsWith(Chunk + "-", StringComparison.OrdinalIgnoreCase)).ToList()
+				: new List<FileReference>();
+			if (!Files.Any(x => x.HasExtension(".pak")))
+			{
+				if (bMadePaks && DirectoryReference.Exists(Target.ParentDirectory))
+				{
+					// (no container of this tier from this staging: its section is off, or this cook has no chunks)
+					DirectoryReference.Delete(Target.ParentDirectory, true);
+					Logger.LogInformation("Wasm: the {Tier} tier's container folder from an earlier staging removed: this staging made none", Tier);
+				}
+				continue;
+			}
+			if (DirectoryReference.Exists(Target.ParentDirectory))
+			{
+				DirectoryReference.Delete(Target.ParentDirectory, true);
+			}
+			DirectoryReference.CreateDirectory(Target);
+			long Bytes = 0;
+			foreach (FileReference File in Files)
+			{
+				Bytes += new FileInfo(File.FullName).Length;
+				System.IO.File.Move(File.FullName, FileReference.Combine(Target, File.GetFileName()).FullName, true);
+			}
+			Logger.LogInformation("Wasm: the {Tier} tier's shader container {Chunk} ({Count} files, {MiB:F2} MiB) moved to {Target}: the WebGPU RHI mounts it on that tier only",
+				Tier, Chunk, Files.Count, Bytes / 1048576.0, Target.MakeRelativeTo(SC.StageDirectory));
+		}
+	}
+
+	/// <summary>The deferred tier's cooked files StageTierLoose stages loose (its libraries, type and asset info, global shader map;
+	/// not its pipeline list, which StagePipelineLists stages from the project's Build folder)</summary>
+	static IEnumerable<FileReference> DeferredLooseFiles(DeploymentContext SC)
+	{
+		return DirectoryReference.EnumerateFiles(SC.PlatformCookDir, "*", SearchOption.AllDirectories)
+			.Where(x => DeferredTierFile.IsMatch(x.GetFileName()) && !(SC.MetadataDir != null && x.IsUnderDirectory(SC.MetadataDir)) && !x.FullName.Replace('\\', '/').Contains("/Metadata/"));
 	}
 
 	/// <summary>The WebGPU features the cooked textures need, for the page's compatibility check (ue-texture-formats, from
@@ -535,17 +1062,27 @@ public class WasmPlatform : Platform
 	/// forward tier's own files would need an end anchor (ES3_1 followed by '-', '.' or the end, not '_')</summary>
 	static readonly System.Text.RegularExpressions.Regex DeferredTierFile = new System.Text.RegularExpressions.Regex(@"[-_.]S[FP]_WEBGPU_ES3_1_DEFERRED(?:[-_.]|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
-	/// <summary>The files staged loose, outside the containers: the desktop and the deferred tier's</summary>
+	/// <summary>The forward tier's own loose files: its pipeline list and prewarm pack (PipelinePrewarm-SF_WEBGPU_ES3_1.jsonl,
+	/// WebGPUPrewarm-SF_WEBGPU_ES3_1.json). The name must end at the format (ES3_1 followed by '-', '.' or the end), since
+	/// SF_WEBGPU_ES3_1 is a prefix of SF_WEBGPU_ES3_1_DEFERRED</summary>
+	static readonly System.Text.RegularExpressions.Regex ForwardTierFile = new System.Text.RegularExpressions.Regex(@"[-_.]S[FP]_WEBGPU_ES3_1(?:[-.]|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+	/// <summary>The cooked files of the tiers staged loose, outside the containers: the desktop tier's, and the deferred tier's where
+	/// [WasmDeferredTierContainer] does not take them (StageTierLoose, PostStagingFileCopy)</summary>
 	static bool LooseTierFile(string Name)
 	{
 		return DesktopTierFile.IsMatch(Name) || DeferredTierFile.IsMatch(Name);
 	}
 
-	/// <summary>Per-tier delivery. The desktop and deferred tiers' files leave the containers and are
-	/// staged loose, so a forward-tier player never fetches them (nor a deferred player the desktop tier's, nor a desktop player
-	/// the deferred tier's): the page's data cache (sw.js) prefetches only Content/Paks and the picked tier's start-up files,
-	/// and the engine opens a loose file only on the tier that reads it (RenderCore ShouldLookForLooseCookedChunks on Wasm:
-	/// a library the containers do not hold is opened from the loose file, through the page's fetch backend)</summary>
+	/// <summary>Per-tier delivery. The desktop tier's files leave the containers and are staged loose, and so are the deferred
+	/// tier's where it has no container of its own (a build without chunks, or [WasmDeferredTierContainer] off), so a forward-tier
+	/// player never fetches them (nor a deferred player the desktop tier's, nor a desktop player the deferred tier's): the page's
+	/// data cache (sw.js) prefetches only Content/Paks and the picked tier's start-up files, and the engine opens a loose file only
+	/// on the tier that reads it (RenderCore ShouldLookForLooseCookedChunks on Wasm: a library the containers do not hold is opened
+	/// from the loose file, through the page's fetch backend). In a chunked build the deferred tier's files go to its container
+	/// instead (pak rules), where the IoStore shader archive reads them on demand; whether staging made that container is only
+	/// known after the paks (the package store's chunk assignment is read later than this hook), so its files are staged loose here
+	/// too and PostStagingFileCopy removes the loose copies when the container took them</summary>
 	// The cooked files are staged (UFS) after this hook runs, so they are staged loose here from the cook folder, and
 	// [WasmDesktopTierLoose] and [WasmDeferredTierLoose] in Engine/Platforms/Wasm/Config/BaseWasmPakFileRules.ini keep their
 	// UFS copies out of the paks and containers (keep the two in step: a file the rules exclude but this misses is not staged at all)
@@ -563,9 +1100,10 @@ public class WasmPlatform : Platform
 			{
 				continue;
 			}
+			bool bDeferred = DeferredTierFile.IsMatch(File.GetFileName());
 			SC.StageFile(StagedFileType.NonUFS, File, new StagedFileReference(File.MakeRelativeTo(SC.PlatformCookDir)));
 			long Size = new FileInfo(File.FullName).Length;
-			if (DeferredTierFile.IsMatch(File.GetFileName()))
+			if (bDeferred)
 			{
 				DeferredCount++;
 				DeferredBytes += Size;
@@ -576,7 +1114,7 @@ public class WasmPlatform : Platform
 				DesktopBytes += Size;
 			}
 		}
-		Logger.LogInformation("Wasm: per-tier delivery: {DesktopCount} desktop-tier files ({DesktopMiB:F2} MiB) and {DeferredCount} deferred-tier files ({DeferredMiB:F2} MiB) staged loose, outside the containers",
+		Logger.LogInformation("Wasm: per-tier delivery: {DesktopCount} desktop-tier files ({DesktopMiB:F2} MiB) and {DeferredCount} deferred-tier files ({DeferredMiB:F2} MiB) staged loose, outside the containers (the deferred tier's leave again where its container takes them)",
 			DesktopCount, DesktopBytes / 1048576.0, DeferredCount, DeferredBytes / 1048576.0);
 	}
 
@@ -617,11 +1155,19 @@ public class WasmPlatform : Platform
 			WriteLaunchers(Params, SC);
 		}
 		RemoveOrphanSiblings(SC.StageDirectory);
+		// Package runs with a DeploymentContext of its own: the layout (the late text pak's chunk) comes from the record staging wrote,
+		// or, for a stage without one, from the pak rules
+		ContainerLayout Layout = ReadLayoutRecord(SC.StageDirectory, SC.ShortProjectName);
+		if (Layout == null)
+		{
+			Logger.LogWarning("Wasm: the stage has no {Record} (staged by an older packager): the late text pak is tagged from the pak rules as they read now", LayoutRecordName);
+			Layout = ReadContainerLayout(Params, SC);
+		}
 		WriteTiers(Params, SC);
 		AddTextureSet(SC);
 		bool bContainerPieces = HasPackageSwitch(Params, "WasmContainerPieces");
-		Dictionary<string, List<ContainerPiece>> Pieces = WriteContainerPieces(SC.StageDirectory, bContainerPieces);
-		WriteManifest(SC.StageDirectory);
+		Dictionary<string, List<ContainerPiece>> Pieces = WriteContainerPieces(SC.StageDirectory, bContainerPieces, Layout);
+		WriteManifest(SC.StageDirectory, Layout);
 		// In Test and Shipping every file at Brotli quality 11 with a
 		// 24-bit window (14 MB less than q5 on one 300 MB wasm; 5.8 MB less on a 210 MB container, about 10 min more staging);
 		// Development everything at quality 5 for restage speed
@@ -640,7 +1186,7 @@ public class WasmPlatform : Platform
 		{
 			WriteBrotliSiblings(SC.StageDirectory, bRelease, Quality, Pieces.Keys.ToHashSet(StringComparer.Ordinal));
 		}
-		WriteCacheList(SC.StageDirectory, Pieces);
+		WriteCacheList(SC.StageDirectory, Pieces, Layout);
 		LogServeHint();
 	}
 
@@ -1236,11 +1782,14 @@ public class WasmPlatform : Platform
 			throw new AutomationException("Wasm: -WasmRelayoutDir={0} does not exist", Dir);
 		}
 		DirectoryReference Paks = DirectoryReference.Combine(SC.StageDirectory, SC.ShortProjectName, "Content", "Paks");
+		// a tier's shader container is staged in its tier's folder (MoveTierContainers), and relaid there
+		List<DirectoryReference> Folders = TierContainerSections.Select(x => TierContainerFolder(SC.StageDirectory, SC.ShortProjectName, x.Tier)).Prepend(Paks).ToList();
 		int Count = 0;
 		foreach (FileReference Ucas in DirectoryReference.EnumerateFiles(Relaid, "*.ucas"))
 		{
 			FileReference Utoc = Ucas.ChangeExtension(".utoc");
-			FileReference StagedUcas = FileReference.Combine(Paks, Ucas.GetFileName());
+			DirectoryReference Folder = Folders.FirstOrDefault(x => FileReference.Exists(FileReference.Combine(x, Ucas.GetFileName()))) ?? Paks;
+			FileReference StagedUcas = FileReference.Combine(Folder, Ucas.GetFileName());
 			if (!FileReference.Exists(Utoc) || !FileReference.Exists(StagedUcas))
 			{
 				throw new AutomationException("Wasm: relaid {0} needs its .utoc beside it and a staged container of that name in {1}", Ucas.GetFileName(), Paks);
@@ -1250,7 +1799,7 @@ public class WasmPlatform : Platform
 				throw new AutomationException("Wasm: relaid {0} is {1} bytes, the staged one {2}: it was relaid from another cook", Ucas.GetFileName(), new FileInfo(Ucas.FullName).Length, new FileInfo(StagedUcas.FullName).Length);
 			}
 			FileReference.Copy(Ucas, StagedUcas, true);
-			FileReference.Copy(Utoc, FileReference.Combine(Paks, Utoc.GetFileName()), true);
+			FileReference.Copy(Utoc, FileReference.Combine(Folder, Utoc.GetFileName()), true);
 			++Count;
 		}
 		Logger.LogInformation("Wasm: {Count} relaid containers from {Dir}", Count, Relaid);
@@ -1706,7 +2255,8 @@ public class WasmPlatform : Platform
 	static void WriteTiers(ProjectParams Params, DeploymentContext SC)
 	{
 		(bool bDesktopSetting, bool bDeferredSetting) = TargetedTiers(Params, SC);
-		// A tier's shaders in the stage: its shader libraries and global shader map (StageTierLoose), not its pipeline list or
+		// A tier's shaders in the stage: its shader libraries and global shader map (loose, StageTierLoose, or the deferred tier's
+		// container, [WasmDeferredTierContainer], in Content/TierPaks/deferred/Paks), not its pipeline list or
 		// prewarm pack, which StagePipelineLists copies from the project's Build folder whatever the cook made. Package runs with
 		// its own DeploymentContext (FilesToStage empty), so this reads the stage folder; with -NoCleanStage that folder keeps an
 		// earlier cook's tier files, so a staged tier file counts only while this cook's output still has a file of that name
@@ -1720,7 +2270,12 @@ public class WasmPlatform : Platform
 		List<string> StagedNames = DirectoryReference.EnumerateFiles(SC.StageDirectory, "*", SearchOption.AllDirectories)
 			.Select(x => x.GetFileName()).Where(x => !x.EndsWith(".br", StringComparison.OrdinalIgnoreCase))
 			.Where(x => !bCheckCook || !LooseTierFile(x) || CookedTierNames.Contains(x)).ToList();
-		Func<System.Text.RegularExpressions.Regex, bool> Cooked = (Pattern) => StagedNames.Any(x => Pattern.IsMatch(x)
+		// The deferred tier's container (its .pak directly in Content/TierPaks/deferred/Paks, MoveTierContainers) counts while this
+		// cook made deferred-tier files
+		DirectoryReference DeferredFolder = TierContainerFolder(SC.StageDirectory, SC.ShortProjectName, "deferred");
+		bool bDeferredContainer = (!bCheckCook || CookedTierNames.Any(x => DeferredTierFile.IsMatch(x)))
+			&& DirectoryReference.Exists(DeferredFolder) && DirectoryReference.EnumerateFiles(DeferredFolder, "*.pak", SearchOption.TopDirectoryOnly).Any();
+		Func<System.Text.RegularExpressions.Regex, bool> Cooked = (Pattern) => (Pattern == DeferredTierFile && bDeferredContainer) || StagedNames.Any(x => Pattern.IsMatch(x)
 			&& !x.StartsWith("PipelinePrewarm-", StringComparison.OrdinalIgnoreCase) && !x.StartsWith("WebGPUPrewarm-", StringComparison.OrdinalIgnoreCase));
 		bool bDeferredTier = false;
 		bool bDesktopTier = false;
@@ -1779,11 +2334,12 @@ public class WasmPlatform : Platform
 	/// <summary>-WasmAddTextureSet=(stage): one site for both texture sets of a build. The stage named (a Wasm_ASTC stage of the
 	/// same build: BuildCookRun -platform=Wasm -cookflavor=ASTC, its stage root or its Wasm_ASTC folder) is compared with this one
 	/// file by file; each container whose bytes differ (they hold the textures) or that only it has is copied into a folder of
-	/// the set's own below Content/Paks (Lyra/Content/Paks/ASTC/pakchunk0-Wasm_ASTC.ucas), and every file the two stages share
+	/// the set's own below its folder of containers (Lyra/Content/Paks/ASTC/pakchunk0-Wasm_ASTC.ucas; a tier container's below
+	/// Content/TierPaks/(tier): InContainerFolder), and every file the two stages share
 	/// stays one copy. wasm-texture-sets.json records the sets; wasm-manifest.json and wasm-cache.json tag each set's own files
 	/// ("set": "bc" or "astc") and the page (wasm-compat.js) plays this stage's set when the adapter has its features, else the
 	/// added set when it has those, and hands the engine and the data cache only that set's files: the engine finds the set's
-	/// containers below Content/Paks and never sees the other set's. Each file keeps its own path as its URL, as the fetch
+	/// containers below their folders and never sees the other set's. Each file keeps its own path as its URL, as the fetch
 	/// backend needs (WasmStartup.cpp: a manifest directory maps to one URL directory and keeps file names), so a differing
 	/// file outside Content/Paks is an error. The added stage's page names its features (ue-texture-formats); both stages must
 	/// come from the same build (the same .wasm) and from fresh cooks of the same content: only containers may differ. A package
@@ -1822,16 +2378,14 @@ public class WasmPlatform : Platform
 			}
 		}
 		string Folder = OtherName.ToUpperInvariant();
-		// A set added before goes first, so a package leaves nothing of an older one
-		foreach (DirectoryReference Old in DirectoryReference.EnumerateDirectories(SC.StageDirectory, Folder, SearchOption.AllDirectories).Where(x => x.ParentDirectory.GetDirectoryName() == "Paks").ToList())
-		{
-			DirectoryReference.Delete(Old, true);
-		}
-		Func<string, bool> IsData = (Relative) => Relative.Contains('/') && !Relative.Contains("/Binaries/") && !Relative.EndsWith(".br") && !Relative.EndsWith(".tmp") && !IsDebugOnly(Relative);
+		// Every check runs first and reads only the two stages; the stage changes (the older set's folders removed, the set's files
+		// copied) once all have passed, so a refused package leaves the stage as it was
+		Func<string, bool> IsData = (Relative) => Relative.Contains('/') && !Relative.Contains("/Binaries/") && !Relative.EndsWith(".br") && !Relative.EndsWith(".tmp") && !IsDebugOnly(Relative) && !IsLayoutRecord(Relative);
 		HashSet<string> OtherFiles = new HashSet<string>(StringComparer.Ordinal);
 		int Shared = 0, Copied = 0;
 		long SharedBytes = 0, CopiedBytes = 0;
 		List<string> CopiedNames = new List<string>();
+		List<(FileReference File, string Relative)> ToCopy = new List<(FileReference, string)>();
 		List<string> DesktopKept = new List<string>();
 		// The files that differ between the stages. An IoStore container is a .utoc and a .ucas the runtime finds next to each
 		// other, so when either differs both get a copy per set
@@ -1869,53 +2423,95 @@ public class WasmPlatform : Platform
 				SharedBytes += Size;
 				continue;
 			}
-			if (!Relative.Contains("/Content/Paks/"))
+			if (!Relative.Contains("/Content/Paks/") && TierFolderOf(Relative) == null)
 			{
-				// The desktop and deferred tiers' loose files (StageTierLoose: their shader libraries and global shader maps, outside
-				// the containers) differ between the two cooks (Lyra's BC and ASTC cooks: 6 desktop-tier files, among them the global
-				// shader map, which no texture feeds, in 2 of its 3.2 MB, and a chunk library with one material shader map more). The
-				// engine mounts a file at its staged path from one URL directory (WasmStartup.cpp), so a set cannot have its own copy
-				// beside the shared one: this stage's copy stays and the added set runs the forward renderer only (the page passes it
-				// -WebGPUNoMobileDeferred -WebGPUNoSM5)
+				// The desktop tier's loose files, and the deferred tier's where it has no container (StageTierLoose: their shader
+				// libraries and global shader maps, outside the containers), differ between the two cooks (Lyra's BC and ASTC cooks: 6
+				// desktop-tier files, among them the global shader map, which no texture feeds, in 2 of its 3.2 MB, and a chunk library
+				// with one material shader map more). The engine mounts a file at its staged path from one URL directory
+				// (WasmStartup.cpp), so a set cannot have its own copy beside the other: this stage's copy stays, as this stage's own set's
+				// file ("only"), so the page never hands it to the added set, whose RHI then finds no global shader map of that tier and
+				// does not run it, whatever the command line says. Desktop-tier files only: the set runs both mobile tiers (the deferred
+				// tier's container has a copy per set like any container; the page also passes it -WebGPUNoSM5, its prefetch hint); a
+				// deferred-tier file too: the forward renderer only (-WebGPUNoMobileDeferred -WebGPUNoSM5)
 				if (LooseTierFile(Path.GetFileName(Relative)))
 				{
 					DesktopKept.Add(Relative);
 					continue;
 				}
-				throw new AutomationException("Wasm: -WasmAddTextureSet: {0} differs between the texture sets and is not a container (Content/Paks) or a desktop- or deferred-tier file: only containers can have a copy per set", Relative);
+				throw new AutomationException("Wasm: -WasmAddTextureSet: {0} differs between the texture sets and is outside Content/Paks and Content/TierPaks/<tier>/Paks, and not a desktop- or deferred-tier loose file: only containers can have a copy per set", Relative);
 			}
-			if (!Relative.Substring(0, Relative.LastIndexOf('/')).EndsWith("/Content/Paks"))
+			if (!InContainerFolder(Relative))
 			{
-				throw new AutomationException("Wasm: -WasmAddTextureSet: {0} is in a folder below Content/Paks: only containers directly in Content/Paks can have a copy per set", Relative);
+				throw new AutomationException("Wasm: -WasmAddTextureSet: {0} is in a folder below its folder of containers: only containers directly in Content/Paks or Content/TierPaks/<tier>/Paks can have a copy per set", Relative);
 			}
-			FileReference Target = FileReference.Combine(SC.StageDirectory, TextureSets.SetPath(Relative, Folder));
-			DirectoryReference.CreateDirectory(Target.Directory);
-			FileReference.Copy(File, Target, true);
+			ToCopy.Add((File, Relative));
 			Copied++;
 			CopiedBytes += Size;
 			CopiedNames.Add(Relative);
 		}
-		// This stage's own files: those the added set lacks, and those it has a different copy of. Only containers can differ;
-		// a desktop- or deferred-tier file kept above stays shared (both sets read this stage's copy)
+		// This stage's own files: those the added set lacks, and those it has a different copy of: the containers, and the desktop-
+		// or deferred-tier loose files kept above (this stage's set only)
+		bool bDeferredKept = DesktopKept.Any(x => DeferredTierFile.IsMatch(Path.GetFileName(x)));
+		// A tier container this stage has and the added set does not (its stage cooked without that tier): the set cannot run the
+		// tier. Without the deferred container it runs forward only; without the forward container (the renderer every start falls
+		// back to) it cannot run at all
+		foreach (string Tier in TierContainerSections.Select(x => x.Tier))
+		{
+			Func<DirectoryReference, bool> HasContainer = (Stage) =>
+			{
+				DirectoryReference TierFolder = TierContainerFolder(Stage, SC.ShortProjectName, Tier);
+				return DirectoryReference.Exists(TierFolder) && DirectoryReference.EnumerateFiles(TierFolder, "*.pak", SearchOption.TopDirectoryOnly).Any();
+			};
+			if (HasContainer(SC.StageDirectory) && !HasContainer(Other))
+			{
+				if (Tier != "deferred")
+				{
+					throw new AutomationException("Wasm: -WasmAddTextureSet: {0} has no {1} tier container (Content/{2}/{1}/Paks), which this stage has: recook that texture set with the same tiers", Other, Tier, TierPaksFolder);
+				}
+				Logger.LogInformation("Wasm: texture set {Other} has no deferred tier container: it runs the forward renderer only", OtherName);
+				bDeferredKept = true;
+			}
+		}
+		string Restriction = bDeferredKept ? "mobile" : DesktopKept.Count > 0 ? "nodesktop" : "";
+		// A tier the added set cannot run keeps every loose file of it in this stage's set, not only the differing ones: its global
+		// shader map above all, the one file the RHI checks before it runs the tier (WebGPUDevice.cpp)
+		bool bDesktopKept = DesktopKept.Any(x => DesktopTierFile.IsMatch(Path.GetFileName(x)));
+		Func<string, bool> KeptTierFile = (Relative) => !Relative.Contains("/Content/Paks/") && TierFolderOf(Relative) == null
+			&& ((bDesktopKept && DesktopTierFile.IsMatch(Path.GetFileName(Relative))) || (bDeferredKept && DeferredTierFile.IsMatch(Path.GetFileName(Relative))));
 		List<string> OwnOnly = DirectoryReference.EnumerateFiles(SC.StageDirectory, "*", SearchOption.AllDirectories)
 			.Select(x => x.MakeRelativeTo(SC.StageDirectory).Replace('\\', '/'))
-			.Where(x => IsData(x) && (!OtherFiles.Contains(x) || (Differing.Contains(x) && !DesktopKept.Contains(x))) && !x.Contains("/Paks/" + Folder + "/"))
+			.Where(x => IsData(x) && (!OtherFiles.Contains(x) || Differing.Contains(x) || KeptTierFile(x)) && !InSetFolder(x, Folder)
+				&& !(x.LastIndexOf('/') > 0 && InContainerFolder(x.Substring(0, x.LastIndexOf('/')))))   // (an earlier set's folders, removed below)
 			.OrderBy(x => x, StringComparer.Ordinal).ToList();
 		foreach (string Relative in OwnOnly)
 		{
-			if (!Relative.Contains("/Content/Paks/"))
+			if (!InContainerFolder(Relative) && !KeptTierFile(Relative))
 			{
-				throw new AutomationException("Wasm: -WasmAddTextureSet: {0} is only in this stage and is not a container (Content/Paks): the texture sets must stage the same loose files", Relative);
+				throw new AutomationException("Wasm: -WasmAddTextureSet: {0} is only in this stage and is not a container (Content/Paks, Content/TierPaks/<tier>/Paks): the texture sets must stage the same loose files", Relative);
 			}
+		}
+		// Every check passed: a set added before goes first, so a package leaves nothing of an older one, then the set's own files
+		foreach (DirectoryReference Old in SetFolders(SC.StageDirectory, Folder).ToList())
+		{
+			DirectoryReference.Delete(Old, true);
+		}
+		RemoveSetFolders(SC);
+		foreach ((FileReference File, string Relative) in ToCopy)
+		{
+			FileReference Target = FileReference.Combine(SC.StageDirectory, TextureSets.SetPath(Relative, Folder));
+			DirectoryReference.CreateDirectory(Target.Directory);
+			FileReference.Copy(File, Target, true);
 		}
 		string Quote(string x) => "\"" + x + "\"";
 		string Json = "{\n  \"version\": 1,\n  \"sets\": [\n"
 			+ "    {\"name\": " + Quote(OwnName) + ", \"features\": [" + String.Join(", ", OwnFeatures.Select(Quote)) + "], \"only\": [" + String.Join(", ", OwnOnly.Select(Quote)) + "]},\n"
 			+ "    {\"name\": " + Quote(OtherName) + ", \"features\": [" + String.Join(", ", OtherFeatures.Select(Quote)) + "], \"folder\": " + Quote(Folder) + ", \"files\": [" + String.Join(", ", CopiedNames.Select(x => Quote(TextureSets.SetPath(x, Folder)))) + "]"
-			+ (DesktopKept.Count > 0 ? ", \"mobileOnly\": true, \"desktopKept\": [" + String.Join(", ", DesktopKept.Select(Quote)) + "]" : "") + "}\n"
+			+ (Restriction == "mobile" ? ", \"mobileOnly\": true" : Restriction == "nodesktop" ? ", \"noDesktop\": true" : "")
+			+ (DesktopKept.Count > 0 ? ", \"desktopKept\": [" + String.Join(", ", DesktopKept.Select(Quote)) + "]" : "") + "}\n"
 			+ "  ]\n}\n";
 		System.IO.File.WriteAllText(FileReference.Combine(SC.StageDirectory, TextureSets.FileName).FullName, Json, new UTF8Encoding(false));
-		WriteTextureSetsTag(SC.StageDirectory, OwnName + "=" + String.Join(",", OwnFeatures) + ";" + OtherName + "=" + String.Join(",", OtherFeatures) + (DesktopKept.Count > 0 ? "@mobile" : ""));
+		WriteTextureSetsTag(SC.StageDirectory, OwnName + "=" + String.Join(",", OwnFeatures) + ";" + OtherName + "=" + String.Join(",", OtherFeatures) + (Restriction.Length > 0 ? "@" + Restriction : ""));
 		Logger.LogInformation("Wasm: texture set {Other} added from {Stage}: {Copied} files ({CopiedMB:F1} MB) of its own in Paks/{Folder}, {Shared} files ({SharedMB:F1} MB) shared, {OwnOnly} {Own}-only",
 			OtherName, Other, Copied, CopiedBytes / 1e6, Folder, Shared, SharedBytes / 1e6, OwnOnly.Count, OwnName);
 		foreach (string Name in CopiedNames)
@@ -1924,14 +2520,14 @@ public class WasmPlatform : Platform
 		}
 		if (DesktopKept.Count > 0)
 		{
-			Logger.LogInformation("Wasm: texture set {Other} runs the forward renderer only: {Count} desktop- or deferred-tier files differ from this stage's ({Files}), and this stage's copies stay",
-				OtherName, DesktopKept.Count, String.Join(", ", DesktopKept));
+			Logger.LogInformation("Wasm: texture set {Other} runs {Tiers} only: {Count} desktop- or deferred-tier files differ from this stage's ({Files}), and this stage's copies stay",
+				OtherName, bDeferredKept ? "the forward renderer" : "the mobile renderers (forward and deferred)", DesktopKept.Count, String.Join(", ", DesktopKept));
 		}
 	}
 
 	/// <summary>The page picks the set: <meta name="ue-texture-sets" content="bc=texture-compression-bc;astc=texture-compression-astc">,
 	/// in order of preference; "@mobile" after a set's features: that set runs the mobile forward renderer only (the page passes
-	/// it -WebGPUNoMobileDeferred -WebGPUNoSM5)</summary>
+	/// it -WebGPUNoMobileDeferred -WebGPUNoSM5); "@nodesktop": the mobile renderers only, forward and deferred (-WebGPUNoSM5)</summary>
 	static void WriteTextureSetsTag(DirectoryReference StageDirectory, string Sets)
 	{
 		FileReference Page = FileReference.Combine(StageDirectory, "index.html");
@@ -1950,6 +2546,8 @@ public class WasmPlatform : Platform
 		FileReference File = FileReference.Combine(SC.StageDirectory, TextureSets.FileName);
 		if (!FileReference.Exists(File))
 		{
+			// (a -skippak restage deletes wasm-texture-sets.json but keeps the folders named Paks with the sets' containers)
+			RemoveSetFolders(SC);
 			return;
 		}
 		List<string> Folders = new List<string>();
@@ -1964,10 +2562,11 @@ public class WasmPlatform : Platform
 			}
 		}
 		FileReference.Delete(File);
-		foreach (DirectoryReference Old in Folders.SelectMany(F => DirectoryReference.EnumerateDirectories(SC.StageDirectory, F, SearchOption.AllDirectories).Where(x => x.ParentDirectory.GetDirectoryName() == "Paks")).ToList())
+		foreach (DirectoryReference Old in Folders.SelectMany(F => SetFolders(SC.StageDirectory, F)).ToList())
 		{
 			DirectoryReference.Delete(Old, true);
 		}
+		RemoveSetFolders(SC);
 		FileReference Page = FileReference.Combine(SC.StageDirectory, "index.html");
 		if (FileReference.Exists(Page))
 		{
@@ -1979,6 +2578,26 @@ public class WasmPlatform : Platform
 			}
 		}
 		Logger.LogInformation("Wasm: texture sets from an earlier package dropped (package with -WasmAddTextureSet to add a set again)");
+	}
+
+	/// <summary>Removes every texture set's folder: each folder directly below a folder of containers (Content/Paks/(set),
+	/// Content/TierPaks/(tier)/Paks/(set); only -WasmAddTextureSet makes them). The pak file mounts every container below Content/Paks
+	/// and the WebGPU RHI every one below its tier's folder, so a set folder an earlier package left (a -skippak restage keeps
+	/// them, as folders named Paks, but deletes wasm-texture-sets.json) would be mounted beside this package's</summary>
+	static void RemoveSetFolders(DeploymentContext SC)
+	{
+		foreach (DirectoryReference Folder in TierContainerSections.Select(x => TierContainerFolder(SC.StageDirectory, SC.ShortProjectName, x.Tier))
+			.Append(DirectoryReference.Combine(SC.StageDirectory, SC.ShortProjectName, "Content", "Paks")))
+		{
+			// (a set folder: an upper-case set name whose files all carry that flavor's suffix, -<Platform>_<SET>, as copied)
+			foreach (DirectoryReference Set in (DirectoryReference.Exists(Folder) ? DirectoryReference.EnumerateDirectories(Folder).ToList() : new List<DirectoryReference>())
+				.Where(x => x.GetDirectoryName() == x.GetDirectoryName().ToUpperInvariant() && DirectoryReference.EnumerateFiles(x, "*", SearchOption.AllDirectories)
+					.All(f => f.GetFileName().Contains("_" + x.GetDirectoryName() + "."))))
+			{
+				DirectoryReference.Delete(Set, true);
+				Logger.LogInformation("Wasm: texture set folder {Folder} from an earlier package removed", Set.MakeRelativeTo(SC.StageDirectory));
+			}
+		}
 	}
 
 	/// <summary>The WebGPU features a staged page says its textures need (ue-texture-formats)</summary>
@@ -2045,7 +2664,7 @@ public class WasmPlatform : Platform
 		{
 			foreach ((string Name, string Folder) in Added)
 			{
-				if (Relative.Contains("/Paks/" + Folder + "/"))
+				if (InSetFolder(Relative, Folder))
 				{
 					return Name;
 				}
@@ -2069,10 +2688,6 @@ public class WasmPlatform : Platform
 			}
 		}
 	}
-
-	/// <summary>The later pak chunks' and the optional chunks' containers, and pakchunk99's .pak (BaseWasmPakFileRules.ini
-	/// [WasmLateText]: text and fonts a first visit does not read), as sw.js isLate</summary>
-	static readonly System.Text.RegularExpressions.Regex LateContainer = new System.Text.RegularExpressions.Regex(@"/pakchunk(?:[1-9][0-9]*[^/]*|[0-9]+optional[^/]*)\.ucas$|/pakchunk99-[^/]*\.pak$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
 	/// <summary>One piece of a container staged in pieces (WriteContainerPieces): "body" or "tail", the staged file (relative to
 	/// the stage) and the container's bytes it holds</summary>
@@ -2099,7 +2714,7 @@ public class WasmPlatform : Platform
 	/// it, and loads the file as body + tail, so no byte crosses the link twice. The whole file stays staged (a page without the data
 	/// cache, a failed piece), so the stage holds these containers twice. Old pieces are removed on every package, so a stage without
 	/// the option has none</summary>
-	static Dictionary<string, List<ContainerPiece>> WriteContainerPieces(DirectoryReference StageDirectory, bool bEnabled)
+	static Dictionary<string, List<ContainerPiece>> WriteContainerPieces(DirectoryReference StageDirectory, bool bEnabled, ContainerLayout Layout)
 	{
 		Dictionary<string, List<ContainerPiece>> Result = new Dictionary<string, List<ContainerPiece>>(StringComparer.Ordinal);
 		foreach (FileReference File in DirectoryReference.EnumerateFiles(StageDirectory, "*", SearchOption.AllDirectories).ToList())
@@ -2120,7 +2735,7 @@ public class WasmPlatform : Platform
 		{
 			string Relative = File.MakeRelativeTo(StageDirectory).Replace('\\', '/');
 			bool bContainer = Relative.EndsWith(".pak", StringComparison.OrdinalIgnoreCase) || Relative.EndsWith(".ucas", StringComparison.OrdinalIgnoreCase);
-			if (!bContainer || !Relative.Contains("/Content/Paks/") || Relative.EndsWith("/global.ucas", StringComparison.OrdinalIgnoreCase) || LateContainer.IsMatch(Relative))
+			if (!bContainer || !Relative.Contains("/Content/Paks/") || Relative.EndsWith("/global.ucas", StringComparison.OrdinalIgnoreCase) || IsLate(Relative, Layout))
 			{
 				continue;
 			}
@@ -2188,15 +2803,17 @@ public class WasmPlatform : Platform
 		Logger.LogInformation("Wasm: no Brotli siblings (-WasmNoBrotli){Removed}", Count > 0 ? $"; removed {Count} from an earlier package" : "");
 	}
 
-	/// <summary>wasm-manifest.json: [{path, url, size, sha1}] for every staged file outside the page and binaries</summary>
-	static void WriteManifest(DirectoryReference StageDirectory)
+	/// <summary>wasm-manifest.json: [{path, url, size, sha1}] for every staged file outside the page and binaries, with "late": true
+	/// on a file the page loads after the game is ready (IsLate), "tier" on a file of one renderer tier (TierOf) and "set" on a
+	/// texture set's own file</summary>
+	static void WriteManifest(DirectoryReference StageDirectory, ContainerLayout Layout)
 	{
 		List<string> Entries = new List<string>();
 		TextureSets Sets = TextureSets.Read(StageDirectory);
 		foreach (FileReference File in DirectoryReference.EnumerateFiles(StageDirectory, "*", SearchOption.AllDirectories).OrderBy(x => x.FullName, StringComparer.Ordinal))
 		{
 			string Relative = File.MakeRelativeTo(StageDirectory).Replace('\\', '/');
-			if (!Relative.Contains('/') || Relative.Contains("/Binaries/") || Relative.EndsWith(".br") || Relative == "wasm-manifest.json" || IsContainerPiece(Relative))
+			if (!Relative.Contains('/') || Relative.Contains("/Binaries/") || Relative.EndsWith(".br") || Relative == "wasm-manifest.json" || IsContainerPiece(Relative) || IsLayoutRecord(Relative))
 			{
 				continue;
 			}
@@ -2210,14 +2827,22 @@ public class WasmPlatform : Platform
 			}
 			long Size = new FileInfo(File.FullName).Length;
 			// A later or optional pak chunk's container gets its own fetch backend with small
-			// chunks ("late": true; sw.js's isLate), so the reads before its whole-file load cost about what they ask for
-			bool bLate = LateContainer.IsMatch(Relative);
-			Entries.Add(String.Format("  {{\"path\": \"/{0}\", \"url\": \"{0}\", \"size\": {1}, \"sha1\": \"{2}\"{3}{4}}}", Relative, Size, Sha1, bLate ? ", \"late\": true" : "",
+			// chunks ("late": true; the page's data cache loads it after the game is ready), so the reads before its whole-file load
+			// cost about what they ask for. The same tags as wasm-cache.json (WriteCacheList)
+			Entries.Add(String.Format("  {{\"path\": \"/{0}\", \"url\": \"{0}\", \"size\": {1}, \"sha1\": \"{2}\"{3}{4}}}", Relative, Size, Sha1, PageTags(Relative, Layout),
 				Set == null ? "" : ", \"set\": \"" + Set + "\""));
 		}
 		string Json = "[\n" + String.Join(",\n", Entries) + "\n]\n";
 		System.IO.File.WriteAllText(Path.Combine(StageDirectory.FullName, "wasm-manifest.json"), Json, new UTF8Encoding(false));
 		Logger.LogInformation("Wasm: wasm-manifest.json lists {Count} files", Entries.Count);
+	}
+
+	/// <summary>A manifest entry's page tags: ", \"late\": true" (IsLate) and ", \"tier\": \"(tier)\"" (TierOf). The page (sw.js,
+	/// wasm-loader.js) and Build/Tools/deploy/check_stage.py read these instead of matching file names</summary>
+	static string PageTags(string Relative, ContainerLayout Layout)
+	{
+		string Tier = TierOf(Relative);
+		return (IsLate(Relative, Layout) ? ", \"late\": true" : "") + (Tier != null ? ", \"tier\": \"" + Tier + "\"" : "");
 	}
 
 	/// <summary>File names at the stage root that the page loads itself (never cached by sw.js)</summary>
@@ -2373,14 +2998,14 @@ public class WasmPlatform : Platform
 	/// (sw.js) keeps in Cache Storage: the game's binaries and the manifest's data files. br is the .br sibling's size. A .wasm
 	/// entry also has code: the hash of the binary without its data section (CodeHashOf), the stamp of the page's prewarm pack.
 	/// A container staged in pieces (WriteContainerPieces) has them as "body" and "tail": {url, offset, size, sha1, br}.</summary>
-	static void WriteCacheList(DirectoryReference StageDirectory, Dictionary<string, List<ContainerPiece>> Pieces)
+	static void WriteCacheList(DirectoryReference StageDirectory, Dictionary<string, List<ContainerPiece>> Pieces, ContainerLayout Layout)
 	{
 		List<string> Entries = new List<string>();
 		TextureSets Sets = TextureSets.Read(StageDirectory);
 		foreach (FileReference File in DirectoryReference.EnumerateFiles(StageDirectory, "*", SearchOption.AllDirectories).OrderBy(x => x.FullName, StringComparer.Ordinal))
 		{
 			string Relative = File.MakeRelativeTo(StageDirectory).Replace('\\', '/');
-			if (PageFiles.Contains(Relative) || Relative.EndsWith(".br") || Relative.EndsWith(".symbols") || !Relative.Contains('/') || IsContainerPiece(Relative))   // .symbols: a debug file
+			if (PageFiles.Contains(Relative) || Relative.EndsWith(".br") || Relative.EndsWith(".symbols") || !Relative.Contains('/') || IsContainerPiece(Relative) || IsLayoutRecord(Relative))   // .symbols: a debug file
 			{
 				continue;
 			}
@@ -2397,8 +3022,8 @@ public class WasmPlatform : Platform
 					Code += String.Format(", \"{0}\": {{\"url\": \"{1}\", \"offset\": {2}, \"size\": {3}, \"sha1\": \"{4}\", \"br\": {5}}}", Piece.Name, Piece.Relative, Piece.Offset, Piece.Size, Sha1Of(PiecePath), PieceBrotli);
 				}
 			}
-			Entries.Add(String.Format("  {{\"url\": \"{0}\", \"size\": {1}, \"sha1\": \"{2}\", \"br\": {3}{4}{5}}}", Relative, new FileInfo(File.FullName).Length, Sha1Of(File.FullName), BrotliSize, Code,
-				Set == null ? "" : ", \"set\": \"" + Set + "\""));
+			Entries.Add(String.Format("  {{\"url\": \"{0}\", \"size\": {1}, \"sha1\": \"{2}\", \"br\": {3}{4}{5}{6}}}", Relative, new FileInfo(File.FullName).Length, Sha1Of(File.FullName), BrotliSize, Code,
+				Set == null ? "" : ", \"set\": \"" + Set + "\"", PageTags(Relative, Layout)));
 		}
 		System.IO.File.WriteAllText(Path.Combine(StageDirectory.FullName, "wasm-cache.json"), "[\n" + String.Join(",\n", Entries) + "\n]\n", new UTF8Encoding(false));
 		Logger.LogInformation("Wasm: wasm-cache.json lists {Count} files", Entries.Count);

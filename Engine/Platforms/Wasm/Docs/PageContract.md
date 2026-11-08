@@ -165,9 +165,12 @@ check's class, deferred on desktop-class GPUs, and desktop only where the stage 
 (`-WebWorkerThreads=2`, the task-graph worker count, is left out with `?threads=all` or when the page's own arguments or a
 staged bench name a count: Performance.md, Threads.)
 
-The deferred and desktop tiers' shader libraries, global shader maps and pipeline lists are staged loose, outside the
-containers; after the pick the page asks the data cache for that tier's start-up files (`prefetch-tier`, `deferred` or
-`desktop`), so a forward player downloads neither. `ueOnWebGPUPipelineFailed(kind, entry, message, fallback, limit, tier)`: `fallback` is
+The desktop tier's shader libraries and global shader map are staged loose, outside the containers; in a chunked build each
+mobile tier's are in a container of their own below `Content/TierPaks/<tier>/Paks`, which the engine mounts for the shader
+platform it runs, whichever RHI (without chunks the deferred tier's are loose too, and the forward tier's stay in the first
+container). Every tier's pipeline list is loose. After the pick the page asks the data cache for that tier's start-up files
+(`prefetch-tier`: `mobile` for forward, `deferred` or `desktop`): its container and its loose start files, so a player downloads
+no other tier's shader code. `ueOnWebGPUPipelineFailed(kind, entry, message, fallback, limit, tier)`: `fallback` is
 true on the deferred and desktop renderers, where a compute or frame-critical failure reloads the page once on forward. `limit`
 is true when the pipeline was not created because it exceeds a device limit (its workgroup size); `tier` is the renderer the
 RHI runs (`forward`, `deferred` or `desktop`). On deferred, which runs the mobile renderer's kernels, forward has the same limit,
@@ -252,6 +255,14 @@ Launch On (the last two switches reach UAT as `UE59_WASM_SERVE_SECONDS` / `UE59_
 `Wasm LAUNCH DONE <ok|failed|canceled> code=<n>`. `BuildCookRun ... -deploy` plans a deploy ([Deploy.md](Deploy.md)).
 
 ## The data cache (sw.js)
+
+**Reserved entry keys.** UAT writes `"tier"` and `"late"` on `wasm-manifest.json` and `wasm-cache.json` entries, and the page
+decides what to load from them; a project must not set them itself, nor `"cold"`, which is reserved for per-tier cold shader
+containers (name its own keys differently). `"tier"` is one of `forward`, `deferred` or `desktop`: a file of one renderer tier (a
+mobile tier's shader container below `Content/TierPaks/<tier>/Paks`, which the WebGPU RHI mounts only on that tier, or a tier's
+loose files); the page prefetches the picked tier's and never another tier's. `"late"`: loaded after the game is ready (later
+and optional chunks' containers, a ShaderColdContainers chunk among them, and the late text pak). `check_stage.py` fails a stage
+whose tags break these rules (a `"tier"` outside the three values among them).
 
 The page posts the `wasm-cache.json` it read to the worker (`{type: 'bind', files}`) before the prefetch. The worker answers
 that page, and its Workers (matched to the newest live page when they first ask), from that list, keeps the bindings in its

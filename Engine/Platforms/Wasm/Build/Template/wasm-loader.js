@@ -347,6 +347,11 @@ async function swKilled() {
   // The data cache (sw.js): Brotli whole-file loads and a second visit from Cache Storage. On by default; ?sw=0 runs without it
   // and removes a registered one
   let cached = false;
+  // adds the picked tier's start files to the start-up download count, once that count exists (below)
+  let countTier = () => {};
+  // the engine's command line before the pick's and a bench's arguments, once it is built (below, where window.Module is made)
+  let resolveEngineArgs = null;
+  const engineArgs = new Promise((resolve) => { resolveEngineArgs = resolve; });
   let swScope = null;   // the data cache's scope: the module's URL in 'module-compiled' is resolved against it, as sw.js lists it
   if ('serviceWorker' in navigator) {
     if (query.get('sw') === '0' || swOff) {
@@ -391,20 +396,28 @@ async function swKilled() {
           if (primeWhy && primeFile) navigator.serviceWorker.controller.postMessage({ type: 'prefetch-file', url: primeFile });
           // the desktop or deferred tier's loose files that the engine reads at start (global shaders and the pipeline list, about
           // 44 MB on Lyra's desktop tier) load once the page has picked that tier and the game's wasm is compiled (sw.js
-          // prefetchTier); the forward tier's files are in the containers, so a forward pick posts 'mobile', which loads only its
-          // pipeline list; the rest load when the engine reads them. Loaded alongside the wasm download, Chrome failed the wasm read
+          // prefetchTier); each mobile tier's shader libraries are in a container of their own (tagged with its tier), so a forward
+          // pick posts 'mobile' and a deferred pick 'deferred', which load that tier's pipeline list and container. Loaded
+          // alongside the wasm download, Chrome failed the wasm read
           // (253 MB, Development) with net::ERR_BLOB_OUT_OF_MEMORY on most desktop loads; the wasm is the critical path, and
           // the engine reads none of these files before its runtime is up
           const controller = navigator.serviceWorker.controller;
           const codeIn = Promise.race([marked('wasm_compiled'), marked('runtime')]);
-          // (the mobile tier's own start file, its pipeline list, loads the same way)
-          Promise.all([startArgs, codeIn]).then(([args]) => {
-            // a start without tier switches (?compat=1, a harness run without ?tier=) runs the project's tier (ueCompat.runningTier)
-            const running = window.ueCompat && typeof window.ueCompat.runningTier === 'function' ? window.ueCompat.runningTier(args)
-              : (args || []).includes('-WebGPUSM5') ? 'desktop' : (args || []).includes('-WebGPUMobileDeferred') ? 'deferred' : 'forward';
+          // (the mobile tier's own start files, its pipeline list and its shader container, load the same way)
+          // (a pick that failed still posts, with the defaults the engine then starts with: sw.js holds a warm visit's late release
+          // until the pick)
+          Promise.all([engineArgs, startArgs.catch(() => []), codeIn]).then(([base, args]) => {
+            // The engine reads its whole command line (the link's and the stage's arguments, the page's defaults, the harness's, then
+            // the pick's and a bench's: script.onload), so the tier is read from all of it in the RHI's order (ueCompat.runningTier).
+            // A start without tier switches (?compat=1, a harness run without ?tier=) runs the project's tier. A wrong guess costs
+            // only this prefetch: the RHI mounts the tier it runs (WebGPUDevice.cpp)
+            const all = base.concat(args || [], (window.ueBench && window.ueBench.args) || []);
+            const running = window.ueCompat && typeof window.ueCompat.runningTier === 'function' ? window.ueCompat.runningTier(all)
+              : all.includes('-WebGPUSM5') ? 'desktop' : all.includes('-WebGPUNoMobileDeferred') ? 'forward' : all.includes('-WebGPUMobileDeferred') ? 'deferred' : 'forward';
             const tier = running === 'forward' ? 'mobile' : running;
             if (tier !== 'mobile') console.log('LOADTIME tier_posted ' + Math.round(performance.now()));
             controller.postMessage({ type: 'prefetch-tier', tier });
+            countTier(running);
           }, () => {});
         } else {
           console.log('service worker not controlling this load (a hard reload): uncached');
@@ -471,14 +484,17 @@ async function swKilled() {
   }
   // Progress: sw.js reports each whole-file load; the total is the game's binaries and containers, counted as they travel: a
   // file's Brotli size ("br" in wasm-cache.json, 0 for one served as it is), so the page counts wire bytes, not unpacked
-  // bytes. sw.js reports unpacked bytes, scaled here by each file's ratio. The later pak chunks' containers (sw.js isLate) load
-  // after the game is ready, in the background, so the step and the bar count the start-up bytes only. The same files as sw.js
-  // isLate, pakchunk99's .pak too (61 MB on Lyra): counted here, the total was reached only after ready on every cold visit
-  const late = (url) => /\/pakchunk(?:[1-9][0-9]*[^/]*|[0-9]+optional[^/]*)\.ucas$/i.test(url) || /\/pakchunk99-[^/]*\.pak$/i.test(url);
+  // bytes. sw.js reports unpacked bytes, scaled here by each file's ratio. The later pak chunks' containers (wasm-cache.json
+  // "late": true, as sw.js isLate) load after the game is ready, in the background, so the step and the bar count the start-up
+  // bytes only. The late text pak too (61 MB on Lyra): counted here, the total was reached only after ready on every cold visit
+  // A tier's start files (its shader container below Content/TierPaks, its loose global shaders and pipeline list: sw.js
+  // tierStartFiles) are counted once the page has picked that tier (countTier): the worker loads them with the start-up data, and
+  // no other tier's
+  const late = (f) => !!f.late;
   window.ueStageFiles = files.filter((f) => /\/Binaries\/Wasm\//.test(f.url)).map((f) => ({ url: f.url, sha1: f.sha1 }));   // for error reports
-  const needed = files.filter(f => (/\/Binaries\/Wasm\/[^/]+\.(js|wasm)$/.test(f.url) || /\/Content\/Paks\//.test(f.url)) && !late(f.url));
+  const needed = files.filter(f => (/\/Binaries\/Wasm\/[^/]+\.(js|wasm)$/.test(f.url) || /\/Content\/Paks\//.test(f.url)) && !late(f));
   const wire = f => f.br || f.size;
-  const total = needed.reduce((sum, f) => sum + wire(f), 0);
+  let total = needed.reduce((sum, f) => sum + wire(f), 0);
   const byUrl = new Map(needed.map(f => [new URL(f.url, location.href).href, f]));
   const loaded = new Map();
   let downloaded = false;
@@ -486,6 +502,18 @@ async function swKilled() {
   // The start-up download as counted here, for the pipeline hold (wasm-play.js pipelineHold): wire bytes in of the total, the
   // bytes that came over the network (not from this browser's cache) and when the last count arrived; none without the worker
   const boot = window.ueBootDownload = cached && total ? { total, bytes: 0, netBytes: 0, since: timings.sw || 0, at: 0 } : null;
+  // The picked tier's start files count from the pick on, the same set the worker loads then (sw.js tierStartFiles: the tier's
+  // container below Content/TierPaks and its loose GlobalShaderCache-, ShaderArchive-Global- and PipelinePrewarm- files), so the
+  // step and the bar count what a start downloads before its first frame
+  const tierStart = (f, tier) => f.tier === tier && !f.late && (/\/Content\/TierPaks\//.test(f.url)
+    || /^(?:GlobalShaderCache-|ShaderArchive-Global-|PipelinePrewarm-)/i.test(f.url.split('/').pop()));
+  countTier = (tier) => {
+    const added = files.filter((f) => tierStart(f, tier) && !byUrl.has(new URL(f.url, location.href).href));
+    for (const f of added) { byUrl.set(new URL(f.url, location.href).href, f); total += wire(f); }
+    if (!added.length) return;
+    downloaded = false;
+    if (boot) boot.total = total;
+  };
   if (cached) {
     navigator.serviceWorker.addEventListener('message', (event) => {
       const data = event.data || {};
@@ -542,6 +570,7 @@ async function swKilled() {
     ['-resx=' + canvas.width, '-resy=' + canvas.height, '-windowed', '-ForceRes'],
     // the harness's own arguments (wasm-harness.js: the page's time origin for the engine's boot markers)
     (window.__harness && window.__harness.ueArgs) || []);
+  resolveEngineArgs(args.slice());
   window.Module = {
     arguments: args,
     // the module compiled since the page started it (above); Emscripten passes the imports and takes the instance

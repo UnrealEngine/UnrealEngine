@@ -23,6 +23,7 @@
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "Misc/CommandLine.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/Parse.h"
 #include "RenderThreadTimeoutControl.h"
 
@@ -243,6 +244,63 @@ static bool WebGPUProjectTargetsMobileDeferredTier()
 	}
 	return bValue;
 }
+
+#if PLATFORM_WASM
+// UE 5.9: each mobile tier's shader libraries, shader type info and global shader map can have a container of their own
+// (BaseWasmPakFileRules.ini [WasmForwardTierContainer], [WasmDeferredTierContainer]). Staging puts each one in
+// <Project>/Content/TierPaks/<tier>/Paks/ (WasmPlatform.Automation.cs MoveTierContainers), outside Content/Paks, which the pak file
+// mounts at start: with both containers mounted there, every start read the other tier's container (its index and container
+// header), and the page had to fetch it. The tier is decided here, after the device's and the build's fallbacks, so this RHI
+// mounts the running tier's container itself (WebGPUMountTierShaders), before the shader library and the global shader map
+// are opened (FShaderCodeLibrary::InitForRuntime and CompileGlobalShaderMap run after RHIInit). The page hands every tier's files
+// to the file system (only the chosen texture set's copy), and the fetch backend reads only what is mounted and read
+static TArray<FString> WebGPUTierContainers(const TCHAR* Tier)
+{
+	TArray<FString> Paks;
+	IFileManager::Get().FindFilesRecursive(Paks, *(FPaths::ProjectContentDir() / TEXT("TierPaks") / Tier), TEXT("*.pak"), true, false);
+	Paks.Sort();
+	return Paks;
+}
+
+// Mounts the tier's own container(s), if staged, and says whether the tier's global shader map is then readable; a staged
+// container that did not mount, or left it unreadable, makes it false and what did mount is unmounted again, so the caller can
+// fall back. With no container staged it checks nothing: the shaders are then loose or in a boot container, and a cooked game
+// without them stops in CompileGlobalShaderMap
+static bool WebGPUMountTierShaders(const TCHAR* Tier, const TCHAR* ShaderPlatformName)
+{
+	const FString GlobalShaderMap = FPaths::EngineDir() / FString::Printf(TEXT("GlobalShaderCache-%s.bin"), ShaderPlatformName);
+	const TArray<FString> Paks = WebGPUTierContainers(Tier);
+	if (!Paks.IsEmpty() && !FCoreDelegates::MountPak.IsBound())
+	{
+		UE_LOGF(LogWebGPU, Error, "WebGPU: the %ls tier's shader container (%ls) cannot be mounted: no pak file system (MountPak is not bound)", Tier, *Paks[0]);
+	}
+	TArray<FString> Mounted;
+	for (const FString& Pak : FCoreDelegates::MountPak.IsBound() ? Paks : TArray<FString>())
+	{
+		if (FCoreDelegates::MountPak.Execute(Pak, INDEX_NONE))
+		{
+			Mounted.Add(Pak);
+			UE_LOGF(LogWebGPU, Display, "WebGPU: mounted the %ls tier's shader container %ls", Tier, *Pak);
+		}
+		else
+		{
+			UE_LOGF(LogWebGPU, Error, "WebGPU: could not mount the %ls tier's shader container %ls", Tier, *Pak);
+		}
+	}
+	if (Paks.IsEmpty() || !FPlatformProperties::RequiresCookedData() || (Mounted.Num() == Paks.Num() && IFileManager::Get().FileExists(*GlobalShaderMap)))
+	{
+		return true;
+	}
+	for (const FString& Pak : Mounted)
+	{
+		if (FCoreDelegates::OnUnmountPak.IsBound())
+		{
+			FCoreDelegates::OnUnmountPak.Execute(Pak);
+		}
+	}
+	return false;
+}
+#endif
 
 std::atomic<int32> GWebGPUErrorCount{0};
 // What the executor is creating, named in the error it causes (Dawn reports validation errors during the call)
@@ -1573,8 +1631,13 @@ void FWebGPUDynamicRHI::Init()
 			}
 		}
 		// A cooked build has the deferred tier's global shaders only when it was cooked with that tier; without them the engine
-		// would stop at start (no global shader map)
-		if (FPlatformProperties::RequiresCookedData() && !IFileManager::Get().FileExists(*(FPaths::EngineDir() / TEXT("GlobalShaderCache-SP_WEBGPU_ES3_1_DEFERRED.bin"))))
+		// would stop at start (no global shader map). They are loose or in a mounted container, or in the deferred tier's own
+		// container, which is mounted once the device checks below pass (WebGPUMountTierShaders)
+		if (FPlatformProperties::RequiresCookedData() && !IFileManager::Get().FileExists(*(FPaths::EngineDir() / TEXT("GlobalShaderCache-SP_WEBGPU_ES3_1_DEFERRED.bin")))
+#if PLATFORM_WASM
+			&& WebGPUTierContainers(TEXT("deferred")).IsEmpty()
+#endif
+			)
 		{
 			MissingBuild += TEXT(" GlobalShaderCache-SP_WEBGPU_ES3_1_DEFERRED.bin (not cooked with the deferred tier),");
 		}
@@ -1603,6 +1666,13 @@ void FWebGPUDynamicRHI::Init()
 		{
 			MissingDevice += TEXT(" -WebGPUMobileDeferredForceFallback,");
 		}
+#if PLATFORM_WASM
+		// The deferred tier's own container, mounted only for a start that runs it; its global shader map must then be readable
+		if (MissingBuild.IsEmpty() && MissingDevice.IsEmpty() && !WebGPUMountTierShaders(TEXT("deferred"), TEXT("SP_WEBGPU_ES3_1_DEFERRED")))
+		{
+			MissingBuild += TEXT(" GlobalShaderCache-SP_WEBGPU_ES3_1_DEFERRED.bin (not readable after mounting Content/TierPaks/deferred),");
+		}
+#endif
 		if (MissingBuild.IsEmpty() && MissingDevice.IsEmpty())
 		{
 			GWebGPU.bMobileDeferred = true;
@@ -1674,6 +1744,14 @@ void FWebGPUDynamicRHI::Init()
 		UE_LOGF(LogWebGPU, Display, "%ls", *TierLine);
 #endif
 	}
+#if PLATFORM_WASM
+	// The forward tier's shader container, now that the tier and its fallbacks are final (the deferred tier's was mounted with its
+	// pick above); the desktop tier's files are loose (StageTierLoose) and it reads no mobile tier's shaders
+	if (!GWebGPU.bSM5 && !GWebGPU.bMobileDeferred && !WebGPUMountTierShaders(TEXT("forward"), TEXT("SP_WEBGPU_ES3_1")))
+	{
+		UE_LOGF(LogWebGPU, Error, "WebGPU: the forward tier's container (Content/TierPaks/forward/Paks) did not mount or holds no readable global shader map (GlobalShaderCache-SP_WEBGPU_ES3_1.bin)");
+	}
+#endif
 	ShaderPlatform = GMaxRHIShaderPlatform;
 	UE_LOGF(LogWebGPU, Display, "WebGPU RHI on %ls (vendor %ls 0x%04x, backend %d); shader platform %ls (%ls), mobile %d; float32-filterable %d, unorm16 %d",
 		*GWebGPU.AdapterName, RHIVendorIdToString(RHIConvertToGpuVendorId(GWebGPU.VendorId)), GWebGPU.VendorId, int32(GWebGPU.Backend), *LexToString(ShaderPlatform),

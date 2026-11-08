@@ -114,13 +114,15 @@ window.ueCompat = (() => {
   // <meta name="ue-texture-sets" content="bc=texture-compression-bc;astc=texture-compression-astc">: the game plays the first set
   // whose features the adapter has, and ?textures=<name> plays that one (where the adapter has its features). The loader passes
   // the engine and the data cache only the chosen set's files. Without the tag the stage has one set, ue-texture-formats.
-  // "@mobile" after a set's features: the set runs the mobile forward renderer only (its cook's desktop-tier and deferred-tier
-  // files differ from the stage's, which UAT keeps), so startArgs passes it -WebGPUNoMobileDeferred -WebGPUNoSM5 whatever the
-  // tier pick
+  // "@mobile" after a set's features: the set runs the mobile forward renderer only (its cook's loose deferred-tier files, in a
+  // build without tier containers, differ from the stage's, which UAT keeps), so startArgs passes it -WebGPUNoMobileDeferred
+  // -WebGPUNoSM5 whatever the tier pick. "@nodesktop": the set runs the mobile renderers only (its cook's loose desktop-tier files
+  // differ; the deferred tier's container has the set's own copy), so the stage's desktop tier does not count for it (stageHas)
   const textureSets = setting('ue-texture-sets', '').split(';').map((s) => s.trim()).filter(Boolean).map((s) => {
     const [name, spec] = s.split('=');
     const [features, flag] = (spec || '').split('@');
-    return { name: name.trim(), features: (features || '').split(',').map((f) => f.trim()).filter(Boolean), mobileOnly: (flag || '').trim() === 'mobile' };
+    const restriction = (flag || '').trim();
+    return { name: name.trim(), features: (features || '').split(',').map((f) => f.trim()).filter(Boolean), mobileOnly: restriction === 'mobile', noDesktop: restriction === 'nodesktop' };
   });
   let chosenSet = null;
   let resolveSet = null;
@@ -337,7 +339,7 @@ window.ueCompat = (() => {
         if (forcedSet && !candidates.length) message = `This page has no texture set "${forcedSet}" (?textures=): it has ${textureSets.map((s) => s.name).join(', ')}.`;
         summary.texture_set = chosenSet ? chosenSet.name : null;
         console.log('WEB_COMPAT texture set ' + (chosenSet ? chosenSet.name : 'none') + (forcedSet ? ' (?textures=' + forcedSet + ')' : '')
-          + ' of ' + textureSets.map((s) => s.name + '=' + s.features.join(',') + (s.mobileOnly ? '@mobile' : '')).join(' '));
+          + ' of ' + textureSets.map((s) => s.name + '=' + s.features.join(',') + (s.mobileOnly ? '@mobile' : s.noDesktop ? '@nodesktop' : '')).join(' '));
       }
       resolveSet(chosenSet);
       const missingFormats = required.filter((f) => !adapter.features.has(f));
@@ -534,24 +536,28 @@ window.ueCompat = (() => {
     }
     return stageTiers;
   }
-  // What wasm-tiers.json says the stage was cooked for
+  // What wasm-tiers.json says the stage was cooked for; without the desktop tier once a texture set without it is chosen
+  // ("@nodesktop", startArgs)
+  let setNoDesktop = false;
   function stageHas(stage) {
     const platforms = stage && Array.isArray(stage.shaderPlatforms) ? stage.shaderPlatforms : [];
     return {
-      sm5: !!stage && (stage.sm5 === true || platforms.includes('SM5')),
+      sm5: !setNoDesktop && !!stage && (stage.sm5 === true || platforms.includes('SM5')),
       deferred: !!stage && (stage.deferred === true || platforms.includes('ES3_1_DEFERRED')),
     };
   }
   // The renderer a start runs, from its tier switches (tierArgs). A start without them (?compat=1, a harness run without ?tier=)
   // runs the project's own tier, which the engine starts by itself: desktop or deferred when the stage has it, else forward.
-  // -WebGPUNoSM5 alone says forward only on a stage without the deferred tier (an older page's forward start)
+  // -WebGPUNoSM5 alone says forward only on a stage without the deferred tier (an older page's forward start). The switches are
+  // read in the WebGPU RHI's order (WebGPUDevice.cpp, FParse::Param: any case): the desktop tier first (-WebGPUSM5, else the
+  // project's desktop tier unless -WebGPUNoSM5), then -WebGPUNoMobileDeferred over -WebGPUMobileDeferred
   function runningTier(args) {
-    const a = args || [];
+    const given = new Set((args || []).map((x) => String(x).toLowerCase()));
     const has = stageHas(stageNow);
-    if (a.includes('-WebGPUSM5')) return 'desktop';
-    if (a.includes('-WebGPUMobileDeferred')) return 'deferred';
-    if (a.includes('-WebGPUNoMobileDeferred') || (a.includes('-WebGPUNoSM5') && !has.deferred)) return 'forward';
-    return has.sm5 && !a.includes('-WebGPUNoSM5') ? 'desktop' : has.deferred ? 'deferred' : 'forward';
+    if (given.has('-webgpusm5') || (has.sm5 && !given.has('-webgpunosm5'))) return 'desktop';
+    if (given.has('-webgpunomobiledeferred')) return 'forward';
+    if (given.has('-webgpumobiledeferred')) return 'deferred';
+    return has.deferred ? 'deferred' : 'forward';
   }
   // A tier id from the link or the menu: forward, deferred, desktop, or '' (mobile is forward's old name)
   const tierId = (t) => { const v = String(t || '').toLowerCase(); return v === 'mobile' ? 'forward' : ['forward', 'deferred', 'desktop'].includes(v) ? v : ''; };
@@ -653,16 +659,19 @@ window.ueCompat = (() => {
     const choice = tierId(query.get('tier'));
     // no ?tier=: the project's own tier, except after this tab's GPU fallback (forward, so a failing tier is not started again).
     // On a stage whose tiers list no desktop tier the project's own tier is a mobile one, so it gets their worker cap; one with
-    // the desktop tier, or whose tiers are unknown, is treated as the desktop tier's (the engine's count)
+    // the desktop tier, or whose tiers are unknown, is treated as the desktop tier's (the engine's count). A "@nodesktop"
+    // texture set keeps the RHI off the desktop tier, whose loose files are the other set's
     if (!choice) {
       const own = await tiers();
-      return gpuFallback() ? forwardArgs().concat(workerCap('forward')) : workerCap(stageHas(own).sm5 || own.unread ? 'desktop' : 'deferred');
+      if (gpuFallback()) return forwardArgs().concat(workerCap('forward'));
+      return (setNoDesktop ? ['-WebGPUNoSM5'] : []).concat(workerCap((stageHas(own).sm5 || own.unread) && !setNoDesktop ? 'desktop' : 'deferred'));
     }
     const stage = await tiers();
     const { sm5, deferred } = stageHas(stage);
     // ?tier=desktop on a stage without the desktop tier runs the best tier it has, as pickTier does (an unknown stage keeps
-    // the ask; in Firefox it gives forward)
-    const asked = choice === 'desktop' && !sm5 && !stage.unread ? (deferred && browser().name !== 'Firefox' ? 'deferred' : 'forward') : choice;
+    // the ask; in Firefox it gives forward); with a "@nodesktop" texture set it runs forward, never the desktop tier, whose
+    // loose files are the other set's
+    const asked = choice === 'desktop' && !sm5 && !stage.unread ? (deferred && browser().name !== 'Firefox' ? 'deferred' : 'forward') : choice === 'desktop' && setNoDesktop ? 'forward' : choice;
     const tier = asked !== 'forward' && gpuFallback() ? 'forward' : asked === 'deferred' && !deferred ? 'forward' : asked;
     const why = tier !== asked ? (gpuFallback() ? 'the GPU fallback of this session' : 'this build has no ' + asked + ' renderer') : '?tier=' + query.get('tier');
     picked = { ...picked, tier, why };
@@ -684,8 +693,15 @@ window.ueCompat = (() => {
       const benchMode = !!query.get('bench');
       // the compatibility report's start: the project's own tier, except after this tab's GPU fallback (forward); the stage's
       // tiers are read first so wasm-play.js runningTier knows the tier a start without switches runs
-      if (query.get('compat') === '1') { await tiers(); return gpuFallback() ? forwardArgs() : []; }
+      // A texture set's restriction ("@mobile", "@nodesktop"): the set's files leave out the other set's loose desktop- or deferred-tier
+      // files (UAT AddTextureSet tags them with the other set), so the RHI cannot run that tier for it on any command line; the
+      // switches passed here, on every start path, keep the pick and the prefetch on the tiers the set runs
       const set = textureSets.length ? await textureSet() : null;
+      if (set && set.noDesktop) setNoDesktop = true;
+      if (query.get('compat') === '1') {
+        await tiers();
+        return gpuFallback() || (set && set.mobileOnly) ? forwardArgs() : setNoDesktop ? ['-WebGPUNoSM5'] : [];
+      }
       if (set && set.mobileOnly) {
         picked = { source: forced ? 'forced' : 'none', screen_percentage: forced, tier: 'forward', why: 'the ' + set.name + ' texture set has the forward renderer only' };
         console.log('WEB_TIER ' + JSON.stringify(picked));
