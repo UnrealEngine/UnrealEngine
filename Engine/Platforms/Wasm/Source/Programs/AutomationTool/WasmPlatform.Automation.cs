@@ -3068,16 +3068,15 @@ public class WasmPlatformASTC : WasmPlatform
 	}
 
 	/// <summary>
-	/// The flavor's ASTC block sizes. The web GPU API takes a compressed texture only in whole blocks, so the engine's default
-	/// size (CookerSettings DefaultASTCQualityBySize 3, 6x6) never fits a power-of-two texture: every DXT1, DXT5 and BC4 texture
-	/// fell through to the HQ size (4x4, 8 bits a texel, twice DXT1's bytes), which made the ASTC cook about 1.6 times the BC
-	/// one. The flavor cooks those at 8x8 (value 2) where every size the texture can start at is whole 8x8 blocks, and keeps 4x4
-	/// (value 4) for its HQ set (BC7 and normal maps). The values reach the cooker as -ini overrides of the CookerSettings keys
-	/// that TextureFormatASTC and the flavor read, so a change is part of the cook's config. Precedence: the cooker's own options
-	/// (the -astcqualitybysize/-astcqualitybysizehq switches or those keys in this command's cooker options or -ini overrides),
-	/// then a CookerSettings value the project sets away from the engine's default, then the project's ASTCQualityBySize and
-	/// ASTCQualityBySizeHQ in [Wasm.ASTC] of the web engine config (0 12x12 .. 4 4x4; only 2 and 4 fit whole
-	/// blocks), then the flavor's 2 and 4
+	/// The flavor's two ASTC block sizes, its default size and its HQ size, as TextureFormatASTC's "by size" values (0 12x12 ..
+	/// 4 4x4). The class comment of FWasmASTCTargetPlatformControls (WasmTargetPlatformControls.h) says which textures take which
+	/// size, and which ones a value cooks uncompressed: the web GPU API takes a compressed texture only in whole blocks, so only 2
+	/// (8x8) and 4 (4x4) can fit, 8x8 not every texture. The engine's default size (CookerSettings DefaultASTCQualityBySize 3,
+	/// 6x6) fits no power-of-two texture, so the flavor passes 2 and 4. The values reach the cooker as -ini overrides of the
+	/// CookerSettings keys that TextureFormatASTC and the flavor read, so a change is part of the cook's config. Precedence: the
+	/// cooker's own options (the -astcqualitybysize/-astcqualitybysizehq switches or those keys in this command's cooker options
+	/// or -ini overrides), then a CookerSettings value the project sets away from the engine's default, then the project's
+	/// ASTCQualityBySize and ASTCQualityBySizeHQ in [Wasm.ASTC] of the web engine config, then the flavor's 2 and 4
 	/// </summary>
 	public override string GetCookExtraCommandLine(ProjectParams Params)
 	{

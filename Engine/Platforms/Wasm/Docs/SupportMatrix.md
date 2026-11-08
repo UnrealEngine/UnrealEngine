@@ -35,6 +35,24 @@ and texture-formats-tier2.
 | Virtual shadow maps | not supported: they need Nanite, so shadows render with cascaded shadow maps whatever `r.Shadow.Virtual.Enable` says |
 | Hardware ray tracing | not supported |
 
+Known issue on phones (the ASTC texture set, `-cookflavor=ASTC`): colour and packed mask textures use 8x8 ASTC blocks where
+they fit (2 bits a texel): softer detail, slight bleed at mask edges and rougher alpha-tested edges. Point-sampled art, such
+as Pixels2D sprites, does too, and shows block edges texel for texel. Alpha textures (`TC_Alpha`), textures in the UI
+texture group (`TEXTUREGROUP_UI`; HDR and UserInterface2D textures excepted), normal maps and BC7 textures use 4x4 blocks
+where they fit. A texture's own ASTC Compression Quality is kept only where its block size (8x8 or 4x4) fits; otherwise the
+texture is uncompressed. UserInterface2D and grayscale textures stay uncompressed, and a DXT5n normal map
+(`Compat.UseDXT5NormalMaps`) uses 6x6 blocks where its size is whole 6x6 blocks, else is uncompressed. A long, streamed,
+mipped texture whose first resident mip is narrower than 4 texels is uncompressed.
+
+When these texture rules change in an engine update, the first incremental cook (`-iterativecooking`, `-iterate` or
+`-cookincremental`) of an ASTC stage made by the earlier build cooks the whole stage again; a `-diffonly` cook keeps the
+stage's recorded rules. Two kinds of cook do not notice the change: legacy iterative cooks (zen store off, or
+`LegacyIterative=true` in the editor's `[CookSettings]`) and cook-on-the-fly cooks. A stage cooked that way can keep
+textures that the web GPU API rejects on ASTC-only browsers (a WebGPU texture validation error, and the texture is missing):
+cook it once with `-forcerecook` (BuildCookRun `-AdditionalCookerOptions=-forcerecook`), or delete its
+`Saved/Cooked/Wasm_ASTC` folder. Leaving out `-iterate` is not enough where the project sets
+`CookIncrementalDefaultIncremental=true`.
+
 Preview 1's web needs a C++ project and an engine that has the web libraries: the installed (Launcher) build from this
 preview on (it ships the Wasm prebuilt libraries and headers), or a source build. A content-only (Blueprint-only)
 project is not supported for the web in this preview and needs one C++ class added. An agent does the work through the
