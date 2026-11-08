@@ -95,6 +95,12 @@ or UBT `-WasmLinkOpt=-Oz`; default -O3 for Shipping and Test, -O1 otherwise), du
 non-Shipping links (`WasmPlatform.bDuplicateFunctionElimination = true;` or `-WASMDFE`) when the function count nears the
 browser's limit, LTO only with a performance gate (`WasmPlatform.LTO = "thin"`), keep logging if the harness reads the log.
 
+Put the WasmPlatform compile lines above (ExtraCompileArgs, bHonorSizeOptimization, LTO) inside
+`if (Target.Platform.ToString() == "Wasm")`, and use them only with an engine built from source. An installed (Launcher)
+engine refuses them in a Target.cs with UBT's shared build environment error, and if they're set outside a Wasm check it
+refuses the project's other targets too, Win64 included. With an installed engine, use -WasmSizeOpt or -WASMLTO= on the
+command line instead: they reach only the project's own modules, and UBT warns.
+
 ## 2. Cut a Build.cs edge for the game only
 
 ```csharp
