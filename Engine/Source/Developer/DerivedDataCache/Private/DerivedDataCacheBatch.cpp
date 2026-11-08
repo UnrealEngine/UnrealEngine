@@ -33,10 +33,40 @@ public:
 	ICachePrivate& GetCache() const { return Cache; }
 	IRequestOwner& GetOwner() const { return Owner; }
 
+	TArray<FCacheRequestIndex> TakeRequests() { return MoveTemp(Requests); }
+	void ReserveRequests(const int32 Count) { Requests.Reserve(Count); }
+
+	FCacheOwnerRequest& AddRequest(ECacheStoreRequestType Type, const FSharedString& Name, const FCacheKey& Key);
+	FCacheOwnerRequest& GetRequest(int32 BatchSlot) const;
+	FCacheBatchRequestState& GetBatchState(int32 BatchSlot) const;
+
 private:
 	ICachePrivate& Cache;
 	IRequestOwner& Owner;
+	TArray<FCacheRequestIndex> Requests;
 };
+
+FCacheOwnerRequest& FCacheBatchBuilder::AddRequest(
+	const ECacheStoreRequestType Type,
+	const FSharedString& Name,
+	const FCacheKey& Key)
+{
+	FCacheRequestIndex Index;
+	FCacheOwnerRequest& Request = Cache.CreateRequest(Type, Name, Key, Index);
+	Cache.GetBatchState(Index).BatchSlot = Requests.Num();
+	Requests.Add(Index);
+	return Request;
+}
+
+FCacheOwnerRequest& FCacheBatchBuilder::GetRequest(const int32 BatchSlot) const
+{
+	return Cache.GetRequest(Requests[BatchSlot]);
+}
+
+FCacheBatchRequestState& FCacheBatchBuilder::GetBatchState(const int32 BatchSlot) const
+{
+	return Cache.GetBatchState(Requests[BatchSlot]);
+}
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -44,6 +74,8 @@ private:
 class FCacheBatch : public ICacheBatch
 {
 public:
+	void Start();
+
 	inline void AddRef() const
 	{
 		ReferenceCount.fetch_add(1, std::memory_order_relaxed);
@@ -59,17 +91,39 @@ public:
 
 protected:
 	explicit FCacheBatch(FCacheBatchBuilder&& Builder);
+	~FCacheBatch() override;
+
+	/** Builds the response for the request and invokes the completion callback. */
+	virtual void DeliverResponse(FCacheRequestIndex Index, EStatus Status) = 0;
 
 protected:
 	ICachePrivate& Cache;
 	IRequestOwner& Owner;
+	const TArray<FCacheRequestIndex> Requests;
 	mutable std::atomic<uint32> ReferenceCount = 0;
 };
 
 FCacheBatch::FCacheBatch(FCacheBatchBuilder&& Builder)
 	: Cache(Builder.GetCache())
 	, Owner(Builder.GetOwner())
+	, Requests(Builder.TakeRequests())
 {
+}
+
+FCacheBatch::~FCacheBatch()
+{
+	for (const FCacheRequestIndex Index : Requests)
+	{
+		Cache.FreeRequest(Index);
+	}
+}
+
+void FCacheBatch::Start()
+{
+	for (const FCacheRequestIndex Index : Requests)
+	{
+		DeliverResponse(Index, EStatus::Error);
+	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -111,11 +165,17 @@ public:
 		, OriginalRequests(Builder.TakeOriginalRequests())
 		, OnComplete(Builder.TakeOnComplete())
 	{
-		CompleteWithStatus(OriginalRequests, OnComplete, EStatus::Error);
+	}
+
+protected:
+	void CompleteResponse(const int32 Slot, FResponse&& Response)
+	{
+		OnComplete(MoveTemp(Response));
 	}
 
 protected:
 	const TArray<FRequest> OriginalRequests;
+private:
 	FOnComplete OnComplete;
 };
 
@@ -128,7 +188,7 @@ protected:
  *
  * A put visits every store that its policy and the store flags allow.
  * A put is resolved by the first Store visit that returns Ok from a queryable store.
- * Replicate visits then continue until the end of the graph or an Ok from a StopPutStore store.
+ * Replicate visits then continue until the end of the graph or an Ok from a StopPutStore store.
  */
 class FCachePutBatchBase : public FCacheBatch
 {
@@ -144,7 +204,19 @@ class TCachePutBatch final : public TCacheBatch<RequestType, FCachePutBatchBase>
 {
 public:
 	using TCacheBatch<RequestType, FCachePutBatchBase>::TCacheBatch;
+
+private:
+	void DeliverResponse(FCacheRequestIndex Index, EStatus Status) final;
 };
+
+template <typename RequestType>
+void TCachePutBatch<RequestType>::DeliverResponse(const FCacheRequestIndex Index, const EStatus Status)
+{
+	const FCacheOwnerRequest& Request = this->Cache.GetRequest(Index);
+	const int32 Slot = this->Cache.GetBatchState(Index).BatchSlot;
+	const RequestType& OriginalRequest = this->OriginalRequests[Slot];
+	this->CompleteResponse(Slot, OriginalRequest.MakeResponse(Status));
+}
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -156,7 +228,16 @@ TCacheBatchBuilder<RequestType> BuildBatch(
 	IRequestOwner& Owner,
 	TCacheOnCompleteFor<RequestType>&& OnComplete)
 {
+	constexpr bool bIsRecord = std::is_same_v<RequestType, FCachePutRequest>;
+	constexpr ECacheStoreRequestType RequestDataType =
+		bIsRecord ? ECacheStoreRequestType::Record : ECacheStoreRequestType::Value;
+
 	TCacheBatchBuilder<RequestType> Builder(Cache, Requests, Owner, MoveTemp(OnComplete));
+	Builder.ReserveRequests(Requests.Num());
+	for (const RequestType& OriginalRequest : Requests)
+	{
+		FCacheOwnerRequest& Request = Builder.AddRequest(RequestDataType, OriginalRequest.Name, GetCacheKey(OriginalRequest));
+	}
 	return Builder;
 }
 
@@ -185,7 +266,19 @@ class TCacheGetBatch final : public TCacheBatch<RequestType, FCacheGetBatchBase>
 {
 public:
 	using TCacheBatch<RequestType, FCacheGetBatchBase>::TCacheBatch;
+
+private:
+	void DeliverResponse(FCacheRequestIndex Index, EStatus Status) final;
 };
+
+template <typename RequestType>
+void TCacheGetBatch<RequestType>::DeliverResponse(const FCacheRequestIndex Index, const EStatus Status)
+{
+	const FCacheOwnerRequest& Request = this->Cache.GetRequest(Index);
+	const int32 Slot = this->Cache.GetBatchState(Index).BatchSlot;
+	const RequestType& OriginalRequest = this->OriginalRequests[Slot];
+	this->CompleteResponse(Slot, OriginalRequest.MakeResponse(Status));
+}
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -197,7 +290,16 @@ TCacheBatchBuilder<RequestType> BuildBatch(
 	IRequestOwner& Owner,
 	TCacheOnCompleteFor<RequestType>&& OnComplete)
 {
+	constexpr bool bIsRecord = std::is_same_v<RequestType, FCacheGetRequest>;
+	constexpr ECacheStoreRequestType RequestDataType =
+		bIsRecord ? ECacheStoreRequestType::Record : ECacheStoreRequestType::Value;
+
 	TCacheBatchBuilder<RequestType> Builder(Cache, Requests, Owner, MoveTemp(OnComplete));
+	Builder.ReserveRequests(Requests.Num());
+	for (const RequestType& OriginalRequest : Requests)
+	{
+		FCacheOwnerRequest& Request = Builder.AddRequest(RequestDataType, OriginalRequest.Name, OriginalRequest.Key);
+	}
 	return Builder;
 }
 
@@ -205,10 +307,30 @@ TCacheBatchBuilder<RequestType> BuildBatch(
 // Chunk Batches
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+/** Returns the ID of the value on the request that the chunk request will be served from. */
+[[nodiscard]] static const FValueId& GetChunkRequestValueId(const FCacheGetChunkRequest& Request)
+{
+	return Request.Id.IsValid() ? Request.Id : GetCacheValueId();
+}
+
+/** Maps a chunk request from its original request to the value or chunk it will be served from. */
+struct FCacheChunkSlot
+{
+	/** Index of the chunk request within OriginalRequests. */
+	int32 RequestSlot = INDEX_NONE;
+	/** Index of its chunk on the request, or INDEX_NONE when it is served from the value. */
+	int32 ChunkIndex = INDEX_NONE;
+};
+
+/** Mappings of chunk requests within a request, indexed by the batch slot of the request. */
+using FCacheChunkRequestSlot = TArray<FCacheChunkSlot, TInlineAllocator<8>>;
+
 class FCacheGetChunkBatchBuilder : public TCacheBatchBuilder<FCacheGetChunkRequest>
 {
 public:
 	using TCacheBatchBuilder<FCacheGetChunkRequest>::TCacheBatchBuilder;
+
+	TArray<FCacheChunkRequestSlot, TInlineAllocator<1>> RequestSlots;
 };
 
 /**
@@ -226,11 +348,30 @@ class FCacheGetChunkBatch final : public TCacheBatch<FCacheGetChunkRequest, FCac
 {
 public:
 	explicit FCacheGetChunkBatch(FCacheGetChunkBatchBuilder&& Builder);
+
+private:
+	void DeliverResponse(FCacheRequestIndex Index, EStatus Status) final;
+
+private:
+	const TArray<FCacheChunkRequestSlot, TInlineAllocator<1>> RequestSlots;
 };
 
 FCacheGetChunkBatch::FCacheGetChunkBatch(FCacheGetChunkBatchBuilder&& Builder)
 	: TCacheBatch<FCacheGetChunkRequest, FCacheGetBatchBase>(MoveTemp(Builder))
+	, RequestSlots(MoveTemp(Builder.RequestSlots))
 {
+}
+
+void FCacheGetChunkBatch::DeliverResponse(const FCacheRequestIndex Index, const EStatus Status)
+{
+	const FCacheBatchRequestState& Request = Cache.GetBatchState(Index);
+	uint64 LogicalSize = 0;
+	for (const FCacheChunkSlot& ChunkSlot : RequestSlots[Cache.GetBatchState(Index).BatchSlot])
+	{
+		const int32 Slot = ChunkSlot.RequestSlot;
+		const FCacheGetChunkRequest& OriginalRequest = OriginalRequests[Slot];
+		CompleteResponse(Slot, OriginalRequest.MakeResponse(Status));
+	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -242,6 +383,44 @@ static FCacheGetChunkBatchBuilder BuildBatch(
 	FOnCacheGetChunkComplete&& OnComplete)
 {
 	FCacheGetChunkBatchBuilder Builder(Cache, Requests, Owner, MoveTemp(OnComplete));
+	// Group chunk requests that share their key, request type, and cache policy.
+	// Grouping allows the cache stores to process related chunks together to minimize re-querying.
+	TMap<TTuple<FCacheKey, ECacheStoreRequestType, ECachePolicy>, int32> BatchSlotByKey;
+	const int32 RequestCount = Requests.Num();
+	for (int32 Slot = 0; Slot < RequestCount; ++Slot)
+	{
+		const FCacheGetChunkRequest& OriginalRequest = Requests[Slot];
+
+		const ECacheStoreRequestType RequestDataType =
+			OriginalRequest.Id.IsValid() ? ECacheStoreRequestType::Record : ECacheStoreRequestType::Value;
+
+		const bool bSkipData = EnumHasAnyFlags(OriginalRequest.Policy, ECachePolicy::SkipData);
+		const TTuple<FCacheKey, ECacheStoreRequestType, ECachePolicy> GroupKey =
+			MakeTuple(OriginalRequest.Key, RequestDataType,
+				OriginalRequest.Policy & (ECachePolicy::Local | ECachePolicy::Remote | ECachePolicy::SkipData));
+
+		FCacheOwnerRequest* Request = nullptr;
+
+		int32 BatchSlot;
+		if (const int32* ExistingBatchSlot = BatchSlotByKey.Find(GroupKey))
+		{
+			BatchSlot = *ExistingBatchSlot;
+			Request = &Builder.GetRequest(BatchSlot);
+		}
+		else
+		{
+			BatchSlot = Builder.RequestSlots.AddDefaulted();
+			Request = &Builder.AddRequest(RequestDataType, OriginalRequest.Name, OriginalRequest.Key);
+			BatchSlotByKey.Add(GroupKey, BatchSlot);
+		}
+
+		int32 ChunkIndex = INDEX_NONE;
+		if (!bSkipData && (OriginalRequest.RawOffset != 0 || OriginalRequest.RawSize != MAX_uint64))
+		{
+			ChunkIndex = Request->AddChunk(GetChunkRequestValueId(OriginalRequest), OriginalRequest.RawOffset, OriginalRequest.RawSize, OriginalRequest.RawHash);
+		}
+		Builder.RequestSlots[BatchSlot].Add({Slot, ChunkIndex});
+	}
 	return Builder;
 }
 
@@ -272,6 +451,7 @@ static void StartBatch(
 	}
 
 	TRefCountPtr<FCacheBatch> Batch = new BatchType(BuildBatch(Cache, Requests, Owner, MoveTemp(OnComplete)));
+	Batch->Start();
 }
 
 void BeginBatch(ICachePrivate& Cache, const TConstArrayView<FCachePutRequest> Requests, IRequestOwner& Owner, FOnCachePutComplete&& OnComplete)

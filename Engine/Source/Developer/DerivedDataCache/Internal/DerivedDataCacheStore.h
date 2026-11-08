@@ -23,6 +23,7 @@
 class FText;
 
 namespace UE::DerivedData { class FCacheChunk; }
+namespace UE::DerivedData { class FCacheOwnerRequest; }
 namespace UE::DerivedData { class FCacheRecord; }
 namespace UE::DerivedData { class FCacheRequest; }
 namespace UE::DerivedData { class FCacheStats; }
@@ -30,7 +31,6 @@ namespace UE::DerivedData { class FCacheStoreRequestTimer; }
 namespace UE::DerivedData { class FValue; }
 namespace UE::DerivedData { class ICacheStoreMaintainer; }
 namespace UE::DerivedData { class ICacheStoreStats; }
-namespace UE::DerivedData { struct FCacheBatchRequest; }
 namespace UE::DerivedData { struct FCacheStoreFlagMasks; }
 namespace UE::DerivedData { struct FCacheStoreRequestStats; }
 namespace UE::DerivedData { enum class ECacheStoreRequestOp : uint8; }
@@ -552,7 +552,7 @@ public:
 
 private:
 	friend FCacheRequest;
-	friend FCacheBatchRequest;
+	friend FCacheOwnerRequest;
 
 	FValueId Id;
 	FIoHash RawHash;

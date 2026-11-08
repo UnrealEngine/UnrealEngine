@@ -9,8 +9,10 @@
 
 namespace UE::DerivedData { class FCacheKeyFilter; }
 namespace UE::DerivedData { class FCacheMethodFilter; }
+namespace UE::DerivedData { class FCacheOwnerRequest; }
 namespace UE::DerivedData { class FCacheVerifier; }
 namespace UE::DerivedData { class ICacheReplayWriter; }
+namespace UE::DerivedData { struct FCacheBatchRequestState; }
 namespace UE::DerivedData { struct FCacheReplayEpoch; }
 
 namespace UE::DerivedData
@@ -25,6 +27,22 @@ public:
 
 	virtual bool IsShuttingDown() const = 0;
 
+	/** Returns the request at the index in the request table. */
+	virtual FCacheOwnerRequest& GetRequest(FCacheRequestIndex Index) = 0;
+
+	/** Returns the batch state for the request at the index in the request table. */
+	virtual FCacheBatchRequestState& GetBatchState(FCacheRequestIndex Index) = 0;
+
+	/** Creates a request in the request table and returns it with its index. */
+	virtual FCacheOwnerRequest& CreateRequest(
+		ECacheStoreRequestType Type,
+		const FSharedString& Name,
+		const FCacheKey& Key,
+		FCacheRequestIndex& OutIndex) = 0;
+
+	/** Frees a request in the request table. */
+	virtual void FreeRequest(FCacheRequestIndex Index) = 0;
+
 	virtual FCacheReplayEpoch GetReplayEpoch() const = 0;
 
 	/** When the current replay epoch matches the captured replay epoch, invokes the visitor under a lock that keeps the replay active. */
@@ -33,6 +51,16 @@ public:
 		TFunctionWithContext<void (ICacheReplayWriter&, const FCacheKeyFilter&, const FCacheMethodFilter&)> Visitor) = 0;
 
 	virtual FCacheVerifier& GetVerifier() = 0;
+};
+
+/** A cache request and response as used by the cache and the batch owning the request. */
+class FCacheOwnerRequest : public FCacheRequest
+{
+public:
+	FCacheOwnerRequest(ECacheStoreRequestType Type, const FSharedString& Name, const FCacheKey& Key);
+
+	/** Adds a chunk to the request and returns its index. */
+	int32 AddChunk(const FValueId& Id, uint64 RawOffset, uint64 RawSize, const FIoHash& RawHash);
 };
 
 /**

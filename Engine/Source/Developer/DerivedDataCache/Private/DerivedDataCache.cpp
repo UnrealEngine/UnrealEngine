@@ -8,6 +8,7 @@
 #include "Async/SharedLock.h"
 #include "Async/SharedMutex.h"
 #include "Async/UniqueLock.h"
+#include "Containers/ConcurrentChunkedSparseArray.h"
 #include "Containers/SharedString.h"
 #include "DerivedDataCacheBatch.h"
 #include "DerivedDataCacheKeyFilter.h"
@@ -30,6 +31,26 @@ namespace UE::DerivedData
 
 class FCache final : public ICacheEx, public ICachePrivate, public ICacheStoreOwner, public ICacheStoreMaintainer
 {
+	struct FRequestState
+	{
+		inline FRequestState(
+			uint64 InSeqNo,
+			ECacheStoreRequestType Type,
+			const FSharedString& Name,
+			const FCacheKey& Key)
+			: SeqNo(InSeqNo)
+			, Request(Type, Name, Key)
+		{
+		}
+
+		/** Sequence number to uniquely identify this request and to order it relative to other requests. */
+		const uint64 SeqNo;
+		/** Request state shared between the cache, the cache stores, and the batch. */
+		FCacheOwnerRequest Request;
+		/** Batch state for the request. Consider this private to the batch. */
+		FCacheBatchRequestState BatchState;
+	};
+
 public:
 	FCache() = default;
 	~FCache() final;
@@ -61,6 +82,16 @@ public:
 	void GatherVerifyStats(FDerivedDataCacheVerificationStats& OutStats) const final;
 
 	// ICachePrivate Interface
+
+	FCacheOwnerRequest& GetRequest(const FCacheRequestIndex Index) final { return RequestTable[Index.Index].Request; }
+	FCacheBatchRequestState& GetBatchState(const FCacheRequestIndex Index) final { return RequestTable[Index.Index].BatchState; }
+
+	FCacheOwnerRequest& CreateRequest(
+		ECacheStoreRequestType Type,
+		const FSharedString& Name,
+		const FCacheKey& Key,
+		FCacheRequestIndex& OutIndex) final;
+	void FreeRequest(FCacheRequestIndex Index) final;
 
 	FCacheReplayEpoch GetReplayEpoch() const final { return ReplayEpoch.load(std::memory_order_acquire); }
 
@@ -96,6 +127,11 @@ public:
 	void BoostPriority() final;
 
 private:
+	// Requests
+
+	TConcurrentChunkedSparseArray<FRequestState, 1024> RequestTable;
+	std::atomic<uint64> NextSeqNo = 0;
+
 	// Graph
 
 	struct FCacheStoreNode
@@ -184,11 +220,36 @@ void FCache::GetChunks(TConstArrayView<FCacheGetChunkRequest> Requests, IRequest
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// Request API
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FCacheOwnerRequest& FCache::CreateRequest(
+	const ECacheStoreRequestType Type,
+	const FSharedString& Name,
+	const FCacheKey& Key,
+	FCacheRequestIndex& OutIndex)
+{
+	const uint64 SeqNo = NextSeqNo.fetch_add(1, std::memory_order_relaxed);
+	UE_CLOGFMT(SeqNo >= (uint64(1) << 56), LogDerivedDataCache, Fatal, "Exceeded maximum sequence number.");
+
+	const uint32 Index = RequestTable.Emplace(SeqNo, Type, Name, Key);
+	OutIndex = FCacheRequestIndex{Index};
+	return RequestTable[Index].Request;
+}
+
+void FCache::FreeRequest(const FCacheRequestIndex Index)
+{
+	RequestTable.RemoveAt(Index.Index);
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // Graph API
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FCacheStoreIndex FCache::Add(const FSharedString& Name, ICacheStore* CacheStore, ECacheStoreFlags Flags)
 {
+	UE_CLOGFMT(NextSeqNo.load(std::memory_order_relaxed) > 0, LogDerivedDataCache, Fatal,
+		"Attempting to add cache store '{Name}' after the cache has created a request.", Name);
 	UE_CLOGFMT(Algo::FindBy(Nodes, CacheStore, Projection(&FCacheStoreNode::Store, &TUniquePtr<ICacheStore>::Get)),
 		LogDerivedDataCache, Fatal,
 		"Attempting to add cache store '{Name}' that was previously registered to the cache.", Name);
@@ -386,6 +447,25 @@ FCacheGetValueResponse FCacheGetValueRequest::MakeResponse(const EStatus Status)
 FCacheGetChunkResponse FCacheGetChunkRequest::MakeResponse(const EStatus Status) const
 {
 	return {Name, Key, Id, RawOffset, 0, {}, {}, UserData, Status};
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FCacheOwnerRequest::FCacheOwnerRequest(ECacheStoreRequestType InType, const FSharedString& InName, const FCacheKey& InKey)
+{
+	Type = InType;
+	Name = InName;
+	Key = InKey;
+}
+
+int32 FCacheOwnerRequest::AddChunk(const FValueId& Id, const uint64 RawOffset, const uint64 RawSize, const FIoHash& RawHash)
+{
+	FCacheChunk& Chunk = Chunks.AddDefaulted_GetRef();
+	Chunk.Id = Id;
+	Chunk.RawOffset = RawOffset;
+	Chunk.RawSize = RawSize;
+	Chunk.RawHash = RawHash;
+	return Chunks.Num() - 1;
 }
 
 } // UE::DerivedData

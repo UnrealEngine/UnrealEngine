@@ -17,10 +17,8 @@ enum class ECacheStatsRequestKind : uint8
 	Put,
 	/** Query from the caller. */
 	Get,
-	/** Store of a request resolved by another cache store. */
+	/** Store of a request resolved by another cache store, or a check for it in a store that does not store it. */
 	Replicate,
-	/** Query of a request without fetching or storing it. */
-	Probe,
 	/** Query of value data that a request is missing. */
 	Recover,
 	/** Refresh the access time for the stored request. */

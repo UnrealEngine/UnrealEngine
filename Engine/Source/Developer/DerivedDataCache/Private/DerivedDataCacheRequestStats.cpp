@@ -37,7 +37,6 @@ void PublishVisitStats(FCacheStoreStats& StoreStats, const FCacheStatsVisit& Vis
 	switch (Visit.Kind)
 	{
 	case ECacheStatsRequestKind::Get:
-	case ECacheStatsRequestKind::Probe:
 	case ECacheStatsRequestKind::Recover:
 		if (Stats.Sizes.PhysicalRead)
 		{
