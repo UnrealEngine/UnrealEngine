@@ -390,6 +390,10 @@ struct FRHIGlobals
 	/** True if the RHI supports texture streaming */
 	bool SupportsTextureStreaming = false;
 
+	/** True if the RHI creates a block-compressed texture only at a size that is whole blocks of its format (WebGPU), so the
+	 *  first mip a texture's resource is created at must be whole blocks */
+	bool RequiresWholeBlockTextureSizes = false;
+
 	/** Amount of memory allocated by streaming textures. In kilobytes. */
 	volatile uint64 StreamingTextureMemorySizeInKB = 0;
 
@@ -913,6 +917,7 @@ extern RHI_API FRHIGlobals GRHIGlobals;
 #define GTriggerGPUCrash                                       GRHIGlobals.TriggerGPUCrash
 #define GGPUTraceFileName                                      GRHIGlobals.GPUTraceFileName
 #define GRHISupportsTextureStreaming                           GRHIGlobals.SupportsTextureStreaming
+#define GRHIRequiresWholeBlockTextureSizes                     GRHIGlobals.RequiresWholeBlockTextureSizes
 #define GTexturePoolSize                                       GRHIGlobals.TexturePoolSize
 #define GPoolSizeVRAMPercentage                                GRHIGlobals.PoolSizeVRAMPercentage
 #define GDemotedLocalMemorySize                                GRHIGlobals.DemotedLocalMemorySize
