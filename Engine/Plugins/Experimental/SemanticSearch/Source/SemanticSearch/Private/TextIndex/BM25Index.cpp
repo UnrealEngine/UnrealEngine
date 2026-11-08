@@ -420,8 +420,8 @@ uint32 HashToken(FStringView Token)
 
 const TSet<uint32>& GetStopWordHashes()
 {
-	static TSet<uint32> Hashes;
-	if (Hashes.Num() == 0)
+	// Documents are built on worker threads in parallel, so initialize once instead of filling on first use.
+	static const TSet<uint32> Hashes = []()
 	{
 		static const TCHAR* StopWords[] = {
 			TEXT("the"), TEXT("is"), TEXT("in"), TEXT("on"), TEXT("at"),
@@ -433,11 +433,13 @@ const TSet<uint32>& GetStopWordHashes()
 			TEXT("while"), TEXT("are"), TEXT("has"), TEXT("have"), TEXT("had"),
 			TEXT("not"), TEXT("no"), TEXT("can"), TEXT("will"), TEXT("do"),
 		};
+		TSet<uint32> Result;
 		for (const TCHAR* Word : StopWords)
 		{
-			Hashes.Add(HashToken(FStringView(Word)));
+			Result.Add(HashToken(FStringView(Word)));
 		}
-	}
+		return Result;
+	}();
 	return Hashes;
 }
 
@@ -733,6 +735,7 @@ bool FBM25Index::AddDocument(int64 ID, TConstArrayView<uint8> Document)
 		Postings.Add(FPostingEntry{ID, TermFrequency});
 		StagingPostingBytes += int64(Postings.GetAllocatedSize()) - PreviousBytes;
 	}
+	StagedDocIDs.Add(ID);
 	DocLengths.Add(ID, View.Length);
 	TotalTokenCount += View.Length;
 	return true;
@@ -826,6 +829,7 @@ int32 FBM25Index::AddDocuments(TConstArrayView<FDocument> Documents)
 			List.First = Batch.Add(FBatchPosting{Document.ID, List.First, TermFrequency});
 			++List.Count;
 		}
+		StagedDocIDs.Add(Document.ID);
 		DocLengths.Add(Document.ID, View.Length);
 		TotalTokenCount += View.Length;
 		++Added;
@@ -851,6 +855,7 @@ void FBM25Index::Shrink()
 	PostingIndex.Compact();
 	PostingIndex.Shrink();
 	StagingPostings.Empty();
+	StagedDocIDs.Empty();
 	RemovedIDs.Empty();
 	DocLengths.Compact();
 	DocLengths.Shrink();
@@ -872,6 +877,11 @@ void FBM25Index::Remove(int64 ID)
 	// Mask compacted entries
 	RemovedIDs.Add(ID);
 
+	if (StagedDocIDs.Remove(ID) == 0)
+	{
+		return;
+	}
+
 	// Purge staging entries eagerly
 	for (auto& [Hash, Entries] : StagingPostings)
 	{
@@ -883,7 +893,7 @@ void FBM25Index::Remove(int64 ID)
 
 void FBM25Index::Remove(TConstArrayView<int64> IDs)
 {
-	bool bRemoved = false;
+	bool bRemovedStaged = false;
 	for (int64 ID : IDs)
 	{
 		if (const uint16* Length = DocLengths.Find(ID))
@@ -891,10 +901,10 @@ void FBM25Index::Remove(TConstArrayView<int64> IDs)
 			TotalTokenCount -= *Length;
 			DocLengths.Remove(ID);
 			RemovedIDs.Add(ID);
-			bRemoved = true;
+			bRemovedStaged |= StagedDocIDs.Remove(ID) > 0;
 		}
 	}
-	if (bRemoved)
+	if (bRemovedStaged)
 	{
 		for (TPair<uint32, TArray<FPostingEntry>>& Posting : StagingPostings)
 		{
@@ -1194,6 +1204,7 @@ int64 FBM25Index::EstimateMemoryBytes() const
 	// Staging posting lists
 	Bytes += StagingPostings.GetAllocatedSize();
 	Bytes += StagingPostingBytes;
+	Bytes += StagedDocIDs.GetAllocatedSize();
 
 	// RemovedIDs
 	Bytes += RemovedIDs.GetAllocatedSize();
@@ -1210,6 +1221,7 @@ void FBM25Index::Clear()
 	PostingIndex.Empty();
 	StagingPostings.Empty();
 	StagingPostingBytes = 0;
+	StagedDocIDs.Empty();
 	RemovedIDs.Empty();
 	DocLengths.Empty();
 	TotalTokenCount = 0;
@@ -1218,6 +1230,11 @@ void FBM25Index::Clear()
 bool FBM25Index::Contains(int64 ID) const
 {
 	return DocLengths.Contains(ID);
+}
+
+int32 FBM25Index::GetStagedDocumentCount() const
+{
+	return StagedDocIDs.Num();
 }
 
 // ---------------------------------------------------------------------------
@@ -1388,6 +1405,7 @@ void FBM25Index::Compact()
 	PostingIndex = MoveTemp(NewPostingIndex);
 	StagingPostings.Reset();
 	StagingPostingBytes = 0;
+	StagedDocIDs.Reset();
 	RemovedIDs.Reset();
 }
 

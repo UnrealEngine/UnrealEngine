@@ -111,6 +111,9 @@ public:
 	/** Check if a document is already indexed. */
 	bool Contains(int64 ID) const;
 
+	/** Number of documents whose postings are staged rather than compacted. Shrink() compacts them. */
+	int32 GetStagedDocumentCount() const;
+
 	/** Estimate the memory footprint of this index in bytes. */
 	int64 EstimateMemoryBytes() const;
 
@@ -146,6 +149,8 @@ private:
 	TMap<uint32, TArray<FPostingEntry>> StagingPostings;
 	// Resident-load statistics are published every batch; avoid recounting every posting list.
 	int64 StagingPostingBytes = 0;
+	// Removing a document that has no staging entries skips the purge, which walks every staging list.
+	TSet<int64> StagedDocIDs;
 
 	// --- Lazy-delete set (filtered during search, purged on Compact) ---
 	TSet<int64> RemovedIDs;

@@ -2,6 +2,8 @@
 
 #include "FlatVectorIndex.h"
 
+#include "FaissIndexUtils.h"
+
 namespace UE::SemanticSearch
 {
 
@@ -37,14 +39,7 @@ void FFlatVectorIndex::Add(TConstArrayView<int64> IDs, TConstArrayView<float> Ve
 
 void FFlatVectorIndex::Remove(TConstArrayView<int64> IDs)
 {
-	if (IDs.Num() == 0)
-	{
-		return;
-	}
-	static_assert(sizeof(faiss::idx_t) == sizeof(int64), "FAISS idx_t size mismatch");
-	faiss::IDSelectorBatch Selector(IDs.Num(), reinterpret_cast<const faiss::idx_t*>(IDs.GetData()));
-
-	IndexWithIDs->remove_ids(Selector);
+	Private::RemoveFromFlatCodesIndex(*IndexWithIDs, IDs);
 }
 
 void FFlatVectorIndex::Search(
