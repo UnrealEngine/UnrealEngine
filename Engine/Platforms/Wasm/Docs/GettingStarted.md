@@ -596,7 +596,21 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
   preview and needs one C++ class added.
 - Firefox runs the forward tier. Chrome on Linux needs the Vulkan switches. Most phones lack the BC textures a default
   cook needs.
-- Memory is 64-bit WebAssembly with a 1 GB initial and a 4 GB maximum heap.
+- Memory is 64-bit WebAssembly with a 512 MB initial (the link's default) and a 4 GB maximum heap.
+- Game JavaScript linked into the glue (EM_JS, EM_ASM, a --js-library, --pre-js or --post-js): on wasm64 emscripten turns a
+  64-bit value into a Number only for a pointer (`p`) parameter of a JS library function with a `__sig`, a 64-bit (`j`)
+  parameter of one that also sets `__i53abi`, an EM_ASM pointer argument, a pointer read with `getValue(Ptr, '*')`, and the
+  pointer an export returns when the export is in emscripten's own signature list or in `-sSIGNATURE_CONVERSIONS`. Every
+  other 64-bit value arrives as a BigInt: EM_JS pointer and 64-bit parameters, an EM_ASM `long`, `size_t` or `int64`
+  argument, a `j` parameter without `__i53abi`, a pointer or 64-bit parameter of a function without a `__sig`, the pointer
+  your own exports return, and `HEAP64` or `getValue(Ptr, 'i64')` reads. Take addresses as double, or convert them with
+  `Number()`, before indexing a heap view or passing them to a runtime helper (`UTF8ToString`, `getValue`, ...), and index a
+  view by dividing by its element size (`HEAP32[Ptr / 4]`, `Atomics.add(HEAP32, Ptr / 4, 1)`), which is right at any address.
+  Never shift an address with `>>`: it is negative above 2 GB, and emscripten rewrites only the outermost shift of a heap
+  index (`(Ptr >> 2) + i` stays wrong) and never an Atomics index; `>>>` is right only below 4 GB, so not on a Memory64 build
+  (`-NoWasmLowerMemory64`) whose heap passes 4 GB. With 2 GB heap addressing (on by default) a BigInt heap index throws a
+  TypeError, and emscripten treats any variable named `heap` or `HEAP` as a heap view (`heap[Key]` becomes
+  `heap[Key >>> 0]`), so give other objects other names.
 - Chrome stops creating Web Workers at about 76. The page's default arguments make the task graph create threads on
   demand and keep its standby workers few (`-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1.25`). Keep
   them if you change **Page Args**; a ratio of 1 leaves no standby worker, and a worker task that waits on another task

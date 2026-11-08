@@ -76,7 +76,7 @@ EM_JS(void, WasmApplication_WatchLockLoss, (int LostAddress), {
 		if (document.pointerLockElement) { Module["ueWebExitingLock"] = false; return; }
 		var GameEndedIt = !!Module["ueWebExitingLock"];
 		Module["ueWebExitingLock"] = false;
-		if (!GameEndedIt && Module["ueWebPageWanted"]) { Atomics.add(HEAP32, LostAddress >> 2, 1); }
+		if (!GameEndedIt && Module["ueWebPageWanted"]) { Atomics.add(HEAP32, LostAddress >>> 2, 1); }
 	});
 });
 
