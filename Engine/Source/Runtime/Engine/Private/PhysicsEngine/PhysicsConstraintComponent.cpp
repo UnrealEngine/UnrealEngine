@@ -743,8 +743,6 @@ void UPhysicsConstraintComponent::UpdateSpriteTexture()
 }
 #endif // WITH_EDITOR
 
-#if WITH_EDITORONLY_DATA || UE_WITH_REMOTE_OBJECT_HANDLE
-
 void UPhysicsConstraintComponent::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
@@ -786,8 +784,6 @@ void UPhysicsConstraintComponent::Serialize(FArchive& Ar)
 	}
 #endif
 }
-
-#endif
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 

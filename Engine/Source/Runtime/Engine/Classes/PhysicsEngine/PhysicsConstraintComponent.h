@@ -79,9 +79,7 @@ public:
 	ENGINE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
-#if WITH_EDITORONLY_DATA || UE_WITH_REMOTE_OBJECT_HANDLE
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
-#endif
 	//End UObject interface
 
 	//Begin ActorComponent interface
