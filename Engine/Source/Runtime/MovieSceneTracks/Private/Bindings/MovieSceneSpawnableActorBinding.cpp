@@ -173,7 +173,9 @@ UObject* UMovieSceneSpawnableActorBindingBase::SpawnObjectInternal(UWorld* World
 
 	FTransform SpawnTransformToUse = GetSpawnTransform();
 
-	AActor* SpawnedActor = WorldContext->SpawnActorAbsolute(ActorClass, SpawnTransformToUse, SpawnInfo);
+	SpawnInfo.TransformScaleMethod = ESpawnActorScaleMethod::OverrideRootScale;
+
+	AActor* SpawnedActor = WorldContext->SpawnActor(ActorClass, &SpawnTransformToUse, SpawnInfo);
 	if (!SpawnedActor)
 	{
 		return nullptr;

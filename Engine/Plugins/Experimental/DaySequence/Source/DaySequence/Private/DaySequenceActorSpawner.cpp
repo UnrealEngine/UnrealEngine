@@ -183,7 +183,9 @@ UObject* FDaySequenceActorSpawner::SpawnObject(FMovieSceneSpawnable& Spawnable, 
 		}
 	}
 
-	AActor* SpawnedActor = WorldContext->SpawnActorAbsolute(ObjectTemplate->GetClass(), SpawnTransform, SpawnInfo);
+	SpawnInfo.TransformScaleMethod = ESpawnActorScaleMethod::OverrideRootScale;
+
+	AActor* SpawnedActor = WorldContext->SpawnActor(ObjectTemplate->GetClass(), &SpawnTransform, SpawnInfo);
 	if (!SpawnedActor)
 	{
 		return nullptr;
