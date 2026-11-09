@@ -130,6 +130,12 @@ private:
 	};
 	TMap<MTL4::CommandAllocator*, FAllocatorInfo> AllocatorInfos;
 
+	// Sum of LastKnownSize over AllocatorInfos, so the per-frame stats never walk the map.
+	uint64 TrackedAllocatedBytes = 0;
+
+	/** Call with PoolLock held. */
+	void SetLastKnownSize(FAllocatorInfo& Info, uint64 Size);
+
 	// Lifetime totals, not current occupancy.
 	uint64 NumMinted = 0;
 	uint64 NumDestroyed = 0;

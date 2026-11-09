@@ -172,6 +172,7 @@ int32 FMetalCommandAllocatorPool::TrimRetiredAllocators(uint64 LastRetiredFrameS
 			}
 
 			FreeAllocators.RemoveAtSwap(Index, EAllowShrinking::No);
+			TrackedAllocatedBytes -= Info.LastKnownSize;
 			AllocatorInfos.Remove(Allocator);
 			++NumDestroyed;
 			Trimmed.Add(Allocator);
@@ -237,12 +238,14 @@ void FMetalCommandAllocatorPool::GetTrackedAllocatedSize(uint64& OutBytes, uint3
 {
 	FScopeLock Lock(&PoolLock);
 
-	OutBytes = 0;
-	for (const TPair<MTL4::CommandAllocator*, FAllocatorInfo>& Entry : AllocatorInfos)
-	{
-		OutBytes += Entry.Value.LastKnownSize;
-	}
+	OutBytes = TrackedAllocatedBytes;
 	OutLiveCount = uint32(NumMinted - NumDestroyed);
+}
+
+void FMetalCommandAllocatorPool::SetLastKnownSize(FAllocatorInfo& Info, uint64 Size)
+{
+	TrackedAllocatedBytes = TrackedAllocatedBytes - Info.LastKnownSize + Size;
+	Info.LastKnownSize = Size;
 }
 
 void FMetalCommandAllocatorPool::AccumulateStats(FMetalCommandAllocatorStats& IOStats) const
@@ -280,7 +283,7 @@ void FMetalCommandAllocatorPool::ReleaseAllocator(MTL4::CommandAllocator* Alloca
 
 	FScopeLock Lock(&PoolLock);
 	FreeAllocators.Add({ Allocator, FrameSignal });
-	AllocatorInfos.FindChecked(Allocator).LastKnownSize = Size;
+	SetLastKnownSize(AllocatorInfos.FindChecked(Allocator), Size);
 	--CheckedOutCount;
 }
 
@@ -303,7 +306,7 @@ void FMetalCommandAllocatorPool::DrainSameFrameReuse(uint64 FrameSignal)
 	FreeAllocators.Reserve(FreeAllocators.Num() + SameFrameReuse.Num());
 	for (MTL4::CommandAllocator* Allocator : SameFrameReuse)
 	{
-		AllocatorInfos.FindChecked(Allocator).LastKnownSize = Allocator->allocatedSize();
+		SetLastKnownSize(AllocatorInfos.FindChecked(Allocator), Allocator->allocatedSize());
 		FreeAllocators.Add({ Allocator, FrameSignal });
 	}
 
@@ -997,16 +1000,13 @@ void FMetal4CommandQueue::AdvanceAllocatorFrameSignalImpl(uint64 NewFrameSignal)
 	}
 
 #if CSV_PROFILER_STATS
-	if (FCsvProfiler::Get()->IsCapturing())
-	{
-		uint64 AllocatedBytes = 0;
-		uint32 LiveCount = 0;
-		AllocatorPool.GetTrackedAllocatedSize(AllocatedBytes, LiveCount);
-		CSV_CUSTOM_STAT(MetalCommandAllocator, AllocatedMB, double(AllocatedBytes) / (1024.0 * 1024.0), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT(MetalCommandAllocator, LiveCount, int32(LiveCount), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT(MetalCommandAllocator, PeakInUse, int32(PeakInUseLastFrame), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT(MetalCommandAllocator, Trimmed, NumTrimmed, ECsvCustomStatOp::Set);
-	}
+	uint64 AllocatedBytes = 0;
+	uint32 LiveCount = 0;
+	AllocatorPool.GetTrackedAllocatedSize(AllocatedBytes, LiveCount);
+	CSV_CUSTOM_STAT(MetalCommandAllocator, AllocatedMB, double(AllocatedBytes) / (1024.0 * 1024.0), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(MetalCommandAllocator, LiveCount, int32(LiveCount), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(MetalCommandAllocator, PeakInUse, int32(PeakInUseLastFrame), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(MetalCommandAllocator, Trimmed, NumTrimmed, ECsvCustomStatOp::Set);
 #endif
 }
 
