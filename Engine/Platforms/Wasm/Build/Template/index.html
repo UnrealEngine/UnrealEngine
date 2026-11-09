@@ -231,6 +231,7 @@ button:focus-visible,#cover:focus-visible,canvas:focus-visible{outline:3px solid
 .endcard[hidden]{display:none}
 #ended-link{color:var(--accent)}
 #ended-link[hidden]{display:none}
+#ended-sub{white-space:pre-line;overflow-wrap:anywhere}
 /* Cards the ?compat=1 and bench pages show (wasm-compat.js, a staged wasm-bench.js) */
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:22px 24px;width:min(560px,calc(100vw - 32px));
   max-height:calc(100vh - 32px);overflow:auto;box-sizing:border-box}
@@ -279,7 +280,7 @@ td:first-child{white-space:nowrap;color:var(--accent);width:1%}
       <div id="notice" hidden></div></div></div>
   <ol id="steps" aria-label="Start-up steps"></ol>
   <div id="ended" class="card endcard" hidden><h1 id="ended-title" data-i18n>Thanks for playing</h1>
-    <p class="sub" data-i18n>The game has ended.</p>
+    <p class="sub" id="ended-sub" data-i18n>The game has ended.</p><p class="sub" id="ended-why" hidden></p>
     <div class="row"><button id="again" class="primary" data-i18n>Play again</button><a id="ended-link" hidden target="_blank" rel="noopener"></a></div></div>
   <div id="error" role="alert"><strong id="error-title" data-i18n>The game stopped.</strong><pre id="error-text"></pre>
     <div class="row" id="error-fix" hidden><button class="primary" id="error-copy" type="button" data-i18n>Copy the link for Chrome</button><a class="button" id="error-get" href="https://www.google.com/chrome/" target="_blank" rel="noopener" data-i18n>Get Chrome</a></div>

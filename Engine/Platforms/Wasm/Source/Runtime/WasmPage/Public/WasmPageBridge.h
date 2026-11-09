@@ -42,6 +42,10 @@ public:
 	/** Dispatches 'ue-exit' {code}: the page shows its end card (code 0) or an error card. The bridge sends it at engine exit. */
 	static void DispatchExit(int32 Code);
 
+	/** Dispatches 'ue-exit' {code, message, question}: the end card says why the engine exited (Message, e.g. the message box
+	 *  it exited on; empty: the plain end card). bQuestion: the message asked a question the page could not show. Once. */
+	static void DispatchExit(int32 Code, const FString& Message, bool bQuestion);
+
 	/** Dispatches 'ue-hold' {capMs}: after the ready signal the page keeps its cover up until 'ue-settled', at most capMs (plus 1 s). */
 	static void DispatchHold(int32 MaxMs);
 
