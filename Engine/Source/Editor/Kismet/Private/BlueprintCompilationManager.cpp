@@ -207,6 +207,23 @@ struct FBlueprintCompilationManagerImpl : public FGCObject
 	static void GatherArchetypesRequiringPostload(TConstArrayView<FBPCompileRequest> FromRequests, TArray<UObject*>& OutArchetypesRequiringPostload);
 	static void ReparentHierarchies(const TMap<UClass*, UClass*>& OldClassToNewClass, EReparentClassOptions Options);
 	static void BuildDSOMap(UObject* OldObject, UObject* NewObject, const TMap<UClass*, UClass*>& InOldToNewClassMap, TMap<UObject*, UObject*>& OutOldToNewDSO);
+
+	// Gathers the nested subobjects of archetype outers once per outer rather than once per archetype
+	class FNestedArchetypeReferencers
+	{
+	public:
+		void Add(UObject* Outer, UObject* Archetype);
+		void Gather(TSet<UObject*>& OutReferencers) const;
+
+	private:
+		struct FOuter
+		{
+			TArray<UObject*> OverridableArchetypes;
+			bool bIncludeAllContained = false;
+		};
+		TMap<UObject*, FOuter> Outers;
+	};
+
 	static void ReinstanceBatch(TArray<FReinstancingJob>& Reinstancers, TMap<UClass*, UClass*>& InOutOldToNewClassMap, FUObjectSerializeContext* InLoadContext, TMap<UClass*, TMap<UObject*, UObject*>>* OldToNewTemplates = nullptr);
 	void RelinkDerivedClasses(UClass* Class, UClass* OldClass);
 	void RecreateNonBlueprintChildCDOs();
@@ -2805,6 +2822,46 @@ void FBlueprintCompilationManagerImpl::ReparentHierarchies(const TMap<UClass*, U
 }
 
 
+void FBlueprintCompilationManagerImpl::FNestedArchetypeReferencers::Add(UObject* Outer, UObject* Archetype)
+{
+	FOuter& Entry = Outers.FindOrAdd(Outer);
+	if (FOverridableManager::Get().IsEnabled(Archetype))
+	{
+		Entry.OverridableArchetypes.Add(Archetype);
+	}
+	else
+	{
+		Entry.bIncludeAllContained = true;
+	}
+}
+
+void FBlueprintCompilationManagerImpl::FNestedArchetypeReferencers::Gather(TSet<UObject*>& OutReferencers) const
+{
+	TArray<UObject*> ContainedObjects;
+	for (const TPair<UObject*, FOuter>& Pair : Outers)
+	{
+		ContainedObjects.Reset();
+		GetObjectsWithOuter(Pair.Key, ContainedObjects, EGetObjectsFlags::IncludeNestedObjects);
+		if (Pair.Value.bIncludeAllContained)
+		{
+			OutReferencers.Append(ContainedObjects);
+			continue;
+		}
+
+		for (UObject* SubObject : ContainedObjects)
+		{
+			for (UObject* Archetype : Pair.Value.OverridableArchetypes)
+			{
+				if (SubObject != Archetype && !SubObject->IsIn(Archetype))
+				{
+					OutReferencers.Add(SubObject);
+					break;
+				}
+			}
+		}
+	}
+}
+
 void FBlueprintCompilationManagerImpl::BuildDSOMap(UObject* OldObject, UObject* NewObject, const TMap<UClass*, UClass*>& InOldToNewClassMap, TMap<UObject*, UObject*>& OutOldToNewDSO)
 {
 	// IsDefaultSubObject() unfortunately cannot be relied upon for archetypes, so we explicitly search for the flag:
@@ -3355,19 +3412,8 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 	TArray<FArchetypeInfo> OldArchetypeObjects;
 	TSet<UObject*> OldArchetypeObjectsSet;
 
-	// Caches (direct and include nested objects)for GetObjectsWithOuter to avoid an archetype outer-chain walk per archetype per outer level. 
-	TMap<UObject*, TArray<UObject*>> OuterChildrenCacheNested;
+	// Cache for GetObjectsWithOuter to avoid an archetype outer-chain walk per archetype per outer level. 
 	TMap<UObject*, TArray<UObject*>> OuterChildrenCacheDirect;
-	auto GetCachedObjectsWithOuterNested = [&OuterChildrenCacheNested](UObject* Outer) -> const TArray<UObject*>&
-	{
-		if (TArray<UObject*>* Cached = OuterChildrenCacheNested.Find(Outer))
-		{
-			return *Cached;
-		}
-		TArray<UObject*>& Cache = OuterChildrenCacheNested.Add(Outer);
-		GetObjectsWithOuter(Outer, Cache); // EGetObjectsFlags::IncludeNestedObjects
-		return Cache;
-	};
 	auto GetCachedObjectsWithOuterDirect = [&OuterChildrenCacheDirect](UObject* Outer) -> const TArray<UObject*>&
 	{
 		if (TArray<UObject*>* Cached = OuterChildrenCacheDirect.Find(Outer))
@@ -3378,6 +3424,8 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 		GetObjectsWithOuter(Outer, Cache, EGetObjectsFlags::None); // direct children only
 		return Cache;
 	};
+
+	FNestedArchetypeReferencers NestedArchetypeReferencers;
 
 	for (FReinstancingJob* ReinstancingJobPtr : ReinstancersPtr)
 	{
@@ -3460,22 +3508,8 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 								}
 							}
 
-							// this handles nested subobjects:
-							const TArray<UObject*>& ContainedObjects = GetCachedObjectsWithOuterNested(Iter);
-							if (FOverridableManager::Get().IsEnabled(Archetype))
-							{
-								for (UObject* SubObject : ContainedObjects)
-								{
-									if (SubObject != Archetype && !SubObject->IsIn(Archetype))
-									{
-										ArchetypeReferencers.Add(SubObject);
-									}
-								}
-							}
-							else
-							{
-								ArchetypeReferencers.Append(ContainedObjects);
-							}
+							// Record that archetype is under this outer
+							NestedArchetypeReferencers.Add(Iter, Archetype);
 						}
 						Iter = Iter->GetOuter();
 					}
@@ -3483,6 +3517,9 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 			}
 		}
 	}
+
+	// Gather each outer's nested subobjects once, filtered by its archetypes
+	NestedArchetypeReferencers.Gather(ArchetypeReferencers);
 
 
 	// Sort all archetype between themselves, as one might depends on an other
