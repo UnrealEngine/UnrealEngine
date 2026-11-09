@@ -20,6 +20,7 @@ namespace UE::MeshPartition
 {
 class AMeshPartition;
 class FIsolationShading;
+class UModifierComponent;
 
 // -------------------------------------------------------------------------------------------------------------------------
 
@@ -149,9 +150,10 @@ public:
 // -------------------------------------------------------------------------------------------------------------------------
 
 /**
-* Selection tool for Mesh Terrain Mode: draws a world-axis-aligned selection volume (box, sphere or cylinder) that
-* follows the mouse cursor and, on click, selects every modifier of the chosen stack layer or cluster whose bounds
-* intersect it.
+* Selection tool for Mesh Terrain Mode: a world-axis-aligned selection volume (box, sphere or cylinder) follows the mouse
+* cursor and, on click, picks every modifier of the chosen stack layer or cluster whose bounds intersect it. A click
+* replaces the pending selection, Shift + click adds to it, and Accept makes it the editor selection. The edit regions of
+* the pending modifiers and of the hovered ones are tinted on the preview sections, in two colors.
 */
 UCLASS(MinimalAPI)
 class USelectModifiersTool : public USingleClickTool, public IHoverBehaviorTarget, public IMouseWheelBehaviorTarget
@@ -166,9 +168,9 @@ public:
 	UE_API virtual void SetWorld(UWorld* InWorld);
 
 	/**
-	* Identifier of the tool the host launches once a selection is committed ("select-then-edit" flow). When set, this
-	* tool is one-shot: it requests its own shutdown after selecting. Empty (the default) keeps it active for repeated
-	* clicks and launches nothing.
+	* Identifier of the tool the host launches once the selection is accepted ("select-then-edit" flow). Empty (the
+	* default) launches nothing. Shutdown clears it unless it selected something, so the host, which reads it after
+	* Shutdown without knowing the shutdown type, launches nothing on Cancel.
 	*/
 	void SetNextToolIdentifier(const FString& InNextToolIdentifier) { NextToolIdentifier = InNextToolIdentifier; }
 	const FString& GetNextToolIdentifier() const { return NextToolIdentifier; }
@@ -179,9 +181,9 @@ public:
 	UE_API virtual void OnTick(float InDeltaTime) override;
 	UE_API virtual void Render(IToolsContextRenderAPI* InRenderAPI) override;
 	UE_API virtual void OnPropertyModified(UObject* InPropertySet, FProperty* InProperty) override;
-	virtual bool HasCancel() const override { return false; }
-	virtual bool HasAccept() const override { return false; }
-	virtual bool CanAccept() const override { return false; }
+	virtual bool HasCancel() const override { return true; }
+	virtual bool HasAccept() const override { return true; }
+	UE_API virtual bool CanAccept() const override;
 
 	// USingleClickTool / IClickBehaviorTarget
 	UE_API virtual FInputRayHit IsHitByClick(const FInputDeviceRay& InClickPos) override;
@@ -213,11 +215,20 @@ protected:
 	/** World-space AABB enclosing the current selection shape (the broad-phase query bounds). */
 	UE_API FBox GetQueryBounds() const;
 
-	/** Perform the selection for the current shape + selection target. */
-	UE_API void SelectModifiersInShape();
+	/** Pick the modifiers in the current shape + selection target: they replace the pending selection, or join it when bInAdd. */
+	UE_API void UpdatePendingSelection(bool bInAdd);
+
+	/**
+	* Make the pending selection the editor selection.
+	* @return False, leaving the editor selection alone, when no pending modifier is still alive.
+	*/
+	UE_API bool CommitPendingSelection();
 
 	/** Gray out everything but the target Mesh Partition's preview sections (everything while it has none); nothing without a target. */
 	UE_API void UpdateIsolationShading();
+
+	/** Tint on the preview sections the edit regions of the pending modifiers and of the ones a click would pick now. */
+	UE_API void UpdateRegionHighlight();
 
 	/** Pick the target AMeshPartition (see TargetMeshPartition) and seed Properties (target + selection entry). */
 	UE_API void InitializeDefaultTarget();
@@ -245,10 +256,18 @@ private:
 	// Updated by the wheel behavior right before each scroll; picks between stepping the picker and resizing.
 	bool bCtrlKeyDown = false;
 
+	// Updated by the hover behavior; a click with it held adds to the pending selection instead of replacing it.
+	bool bShiftKeyDown = false;
+
+	// Picked by the clicks so far, made the editor selection on Accept. All of the target Mesh Partition, and never mixing
+	// base and non-base modifiers, which no edit tool opens together.
+	TArray<TWeakObjectPtr<UModifierComponent>> PendingModifiers;
+
 	// Non-empty in the mode-driven "select-then-edit" flow; see SetNextToolIdentifier.
 	FString NextToolIdentifier;
 
-	// Grays out everything but the target Mesh Partition's preview sections while the tool is active.
+	// Grays out everything but the target Mesh Partition's preview sections while the tool is active, and tints the
+	// regions of the pending and hovered modifiers.
 	TUniquePtr<FIsolationShading> IsolationShading;
 
 	// Scratch for UpdateIsolationShading, empty outside it but kept allocated to avoid reallocating every tick.

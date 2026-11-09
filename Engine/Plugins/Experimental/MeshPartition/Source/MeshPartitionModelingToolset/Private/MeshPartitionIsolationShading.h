@@ -3,11 +3,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "OrientedBoxTypes.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
 
+class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UPrimitiveComponent;
+class UTexture2D;
 class UWorld;
 
 namespace UE::MeshPartition
@@ -20,6 +23,8 @@ class FIsolationShadingViewExtension;
 * a world scene view extension keeps the pixels where custom depth matches scene depth.
 * So primitives already rendering custom depth stay colored too, and instances active in the same world keep the union
 * of their sets: the material is blendable, so the view applies it once.
+* Optionally, the colored pixels inside two sets of world boxes are tinted (SetHighlightRegions). An instance doing so pushes
+* its own material instance, which no longer merges with other instances.
 */
 class FIsolationShading
 {
@@ -39,13 +44,33 @@ public:
 	 */
 	void Update(UWorld* InWorld, TConstArrayView<UPrimitiveComponent*> InColoredComponents);
 
+	/**
+	 * Tint the colored pixels inside any of the world boxes, with the selected color in InSelectedBoxes and the highlight
+	 * color in InHoveredBoxes, which wins where both overlap. Boxes past MaxHighlightBoxes in total are dropped, hovered ones
+	 * first. A no-op while the gray-out is off, so call it after Update. Pass the full sets each time: unchanged sets skip
+	 * the upload.
+	 */
+	void SetHighlightRegions(TConstArrayView<Geometry::FOrientedBox3d> InSelectedBoxes, TConstArrayView<Geometry::FOrientedBox3d> InHoveredBoxes);
+
+	/** Remove the tint, keeping the gray-out. */
+	void ClearHighlightRegions();
+
+	/** @return Whether the gray-out is on, which SetHighlightRegions needs. */
+	bool IsActive() const { return ViewExtension.IsValid(); }
+
 	/** Remove the gray-out and restore the custom depth setting of every component this shading touched. */
 	void Reset();
+
+private:
+	void CreateHighlightResources();
 
 private:
 	// Keys may go stale when components are destroyed.
 	using FColoredComponentMap = TMap<TWeakObjectPtr<UPrimitiveComponent>, bool, FDefaultSetAllocator,
 		TWeakObjectPtrMapKeyFuncs<TWeakObjectPtr<UPrimitiveComponent>, bool>>;
+
+	/** Highlight boxes the material receives; each one takes three texels of the box texture. */
+	static constexpr int32 MaxHighlightBoxes = 256;
 
 	TSharedPtr<FIsolationShadingViewExtension, ESPMode::ThreadSafe> ViewExtension;
 	TStrongObjectPtr<UMaterialInterface> IsolationMaterial;
@@ -55,6 +80,20 @@ private:
 
 	// Scratch for Update, kept to avoid reallocating every tick.
 	TSet<UPrimitiveComponent*> DesiredComponents;
+
+	// Created on the first SetHighlightRegions. The view renders this instance directly, since OverrideBlendableSettings
+	// would drop its texture parameter.
+	TStrongObjectPtr<UMaterialInstanceDynamic> HighlightMaterial;
+	TStrongObjectPtr<UTexture2D> HighlightBoxTexture;
+
+	// Texels last uploaded to HighlightBoxTexture with the origin they are relative to and how many of the boxes are
+	// selected ones, and the next texels packed by SetHighlightRegions.
+	TArray<FVector4f> HighlightBoxTexels;
+	TArray<FVector4f> PackedBoxTexels;
+	FVector HighlightOrigin = FVector::ZeroVector;
+	int32 HighlightSelectedBoxCount = 0;
+
+	bool bWarnedTooManyHighlightBoxes = false;
 };
 
 } // namespace UE::MeshPartition

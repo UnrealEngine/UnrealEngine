@@ -2,6 +2,7 @@
 
 #include "SculptSubmode.h"
 #include "MeshTerrainModeToolkit.h"
+#include "MeshPartitionSelectModifiersTool.h"
 
 #include "MeshTerrainModeManagerActions.h"
 
@@ -64,6 +65,20 @@ void FSculptSubmode::Activate()
 
 void FSculptSubmode::Deactivate()
 {
+}
+
+void FSculptSubmode::OnToolStarted(UInteractiveTool* Tool)
+{
+	FSubmode::OnToolStarted(Tool);
+
+	if (FMeshTerrainModeToolkit* ModeToolkit = static_cast<FMeshTerrainModeToolkit*>(Toolkit.Pin().Get()))
+	{
+		// The Select Modifiers tool runs here in the select-then-edit flow: give it the same accept/cancel bar and details
+		// panel as when it is started on its own. Sculpt tools use the quick settings.
+		const bool bIsSelectModifiersTool = Cast<UE::MeshPartition::USelectModifiersTool>(Tool) != nullptr;
+		ModeToolkit->ShowDetailsOverlayWidget(bIsSelectModifiersTool);
+		ModeToolkit->ShowQuickSettingsOverlayWidget(!bIsSelectModifiersTool);
+	}
 }
 
 FName FSculptSubmode::GetStaticName()

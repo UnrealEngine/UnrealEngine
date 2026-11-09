@@ -5,6 +5,7 @@
 #include "Algo/AnyOf.h"
 #include "BaseBehaviors/MouseHoverBehavior.h"
 #include "BaseBehaviors/MouseWheelBehavior.h"
+#include "BaseBehaviors/SingleClickBehavior.h"
 #include "InputState.h" // FInputDeviceState
 #include "InteractiveToolManager.h"
 #include "ToolSceneQueriesUtil.h"
@@ -30,6 +31,7 @@
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInterface.h"
 #include "PrimitiveDrawingUtils.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h" // TRACE_CPUPROFILER_EVENT_SCOPE
 #include "ScopedTransaction.h"
 #include "Selection.h"
 
@@ -47,6 +49,9 @@ namespace MeshPartitionSelectModifiersToolLocals
 
 	/** Wheel behavior modifier that switches the wheel from resizing to stepping through the picker. */
 	constexpr int32 CtrlModifierID = 1;
+
+	/** Click behavior modifier that makes a click add to the pending selection instead of replacing it. */
+	constexpr int32 ShiftModifierID = 2;
 
 	/** @return The priority layers the target Mesh Partition declares, in stack order. Empty without a target or a definition. */
 	TConstArrayView<FName> GetDeclaredLayers(const USelectModifiersToolProperties& InProperties)
@@ -299,23 +304,109 @@ namespace MeshPartitionSelectModifiersToolLocals
 		}
 	}
 
-	bool ShapeIntersectsModifier(const FVector& InCenter, const USelectModifiersToolProperties& InProperties, const FBox& InQueryBounds, const MeshPartition::UModifierComponent& InModifier)
+	/** Appends the region an edit tool would open InModifier on: its edit volume when editable, else its build bounds. */
+	void AppendModifierRegionBoxes(const MeshPartition::UModifierComponent& InModifier, TArray<Geometry::FOrientedBox3d>& OutBoxes)
 	{
-		auto IntersectsBounds = [&InCenter, &InProperties, &InQueryBounds](const FBox& InModifierBounds)
-		{
-			return ShapeIntersectsBounds(InCenter, InProperties, InQueryBounds, InModifierBounds);
-		};
-
 		if (const MeshPartition::UEditableModifierBase* EditableModifier = Cast<const MeshPartition::UEditableModifierBase>(&InModifier))
 		{
-			// Every selection shape is world-axis-aligned, so a rotated edit volume is tested by its world AABB.
-			return Algo::AnyOf(EditableModifier->GetBoundsForEdit(), [&IntersectsBounds](const Geometry::FOrientedBox3d& InEditBox)
-			{
-				return IntersectsBounds(FBox(InEditBox));
-			});
+			OutBoxes.Append(EditableModifier->GetBoundsForEdit());
+			return;
 		}
 
-		return Algo::AnyOf(InModifier.ComputeBounds(), IntersectsBounds);
+		for (const FBox& Bounds : InModifier.ComputeBounds())
+		{
+			if (Bounds.IsValid)
+			{
+				OutBoxes.Emplace(Geometry::FAxisAlignedBox3d(Bounds));
+			}
+		}
+	}
+
+	bool ShapeIntersectsAnyBox(const FVector& InCenter, const USelectModifiersToolProperties& InProperties, const FBox& InQueryBounds, const TConstArrayView<Geometry::FOrientedBox3d> InBoxes)
+	{
+		// Every selection shape is world-axis-aligned, so a rotated box is tested by its world AABB.
+		return Algo::AnyOf(InBoxes, [&InCenter, &InProperties, &InQueryBounds](const Geometry::FOrientedBox3d& InBox)
+		{
+			return ShapeIntersectsBounds(InCenter, InProperties, InQueryBounds, FBox(InBox));
+		});
+	}
+
+	/** @return Whether the modifier passes the layer, cluster or base-provider filter of InTarget. */
+	bool MatchesSelectionTarget(const MeshPartition::UModifierComponent& InModifier, const FModifierSelectionTarget& InTarget)
+	{
+		if (!InModifier.IsRegistered())
+		{
+			return false;
+		}
+
+		if (InTarget.SelectionType == EModifierSelectionType::BaseProviders)
+		{
+			return InModifier.IsBase();
+		}
+
+		if (InModifier.IsBase())
+		{
+			return false;
+		}
+
+		switch (InTarget.SelectionType)
+		{
+		case EModifierSelectionType::Cluster:
+			return FClusterRegistry::RefersToSameCluster(InModifier.GetClusterPath(), InTarget.ClusterPath);
+
+		case EModifierSelectionType::Unassigned:
+			return InModifier.GetResolvedType().IsNone();
+
+		case EModifierSelectionType::PriorityLayer:
+			return InModifier.GetResolvedType() == InTarget.Layer;
+
+		case EModifierSelectionType::BaseProviders:
+			break; // Returned above, before the base modifiers are excluded.
+		}
+
+		return false;
+	}
+
+	/**
+	* Calls InFunc with each modifier a click at InCenter would pick, and the region boxes it was tested by. They are all
+	* base modifiers or all non-base ones.
+	* @return False when there is no target Mesh Partition or it has no editor component to query.
+	*/
+	bool ForEachModifierInShape(const USelectModifiersToolProperties& 	InProperties,
+								const FVector& 							InCenter,
+								const FBox& 							InQueryBounds,
+								const TFunctionRef<void(MeshPartition::UModifierComponent&, TConstArrayView<Geometry::FOrientedBox3d>)> InFunc)
+	{
+		const UMeshPartitionEditorComponent* const EditorComponent = InProperties.TargetMeshPartition
+			? Cast<UMeshPartitionEditorComponent>(InProperties.TargetMeshPartition->GetMeshPartitionComponent())
+			: nullptr;
+
+		if (!EditorComponent)
+		{
+			return false;
+		}
+
+		const FModifierSelectionTarget& SelectionTarget = InProperties.SelectionTarget;
+		const TArray<MeshPartition::UModifierComponent*> ModifierCandidates = EditorComponent->GetModifiersFiltered(
+			[&SelectionTarget](const MeshPartition::UModifierComponent* InModifier)
+			{
+				return MatchesSelectionTarget(*InModifier, SelectionTarget);
+			});
+
+		TArray<Geometry::FOrientedBox3d> ModifierBoxes;
+
+		for (MeshPartition::UModifierComponent* Modifier : ModifierCandidates)
+		{
+			ModifierBoxes.Reset();
+			AppendModifierRegionBoxes(*Modifier, ModifierBoxes);
+
+			if (ShapeIntersectsAnyBox(InCenter, InProperties, InQueryBounds, ModifierBoxes))
+			{
+				InFunc(*Modifier, ModifierBoxes);
+			}
+		}
+
+		return true;
 	}
 
 	/** @return What a target selects, worded to complete "Selected N modifier(s) of ...". */
@@ -344,6 +435,25 @@ namespace MeshPartitionSelectModifiersToolLocals
 		}
 
 		return FText::GetEmpty();
+	}
+
+	/**
+	* @return Whether a pending modifier can still be committed: alive, and still in the target Mesh Partition. Its
+	* Affected Mesh Partition can be edited (or undone) after the pick, and the edit tools open a single partition.
+	*/
+	bool IsCommittable(const TWeakObjectPtr<MeshPartition::UModifierComponent>& InModifier, const MeshPartition::AMeshPartition* const InTargetMeshPartition)
+	{
+		const MeshPartition::UModifierComponent* const Modifier = InModifier.Get();
+
+		return Modifier && (Modifier->GetAffectedMeshPartition() == InTargetMeshPartition);
+	}
+
+	void RemoveUncommittableModifiers(TArray<TWeakObjectPtr<MeshPartition::UModifierComponent>>& InOutModifiers, const MeshPartition::AMeshPartition* const InTargetMeshPartition)
+	{
+		InOutModifiers.RemoveAll([InTargetMeshPartition](const TWeakObjectPtr<MeshPartition::UModifierComponent>& InModifier)
+		{
+			return !IsCommittable(InModifier, InTargetMeshPartition);
+		});
 	}
 }
 
@@ -410,9 +520,16 @@ void USelectModifiersTool::SetWorld(UWorld* InWorld)
 
 void USelectModifiersTool::Setup()
 {
-	USingleClickTool::Setup();
+	// Skips USingleClickTool::Setup, whose only job is adding a click behavior: this one also tracks Shift. The hover
+	// behavior couldn't, since it only updates on mouse moves.
+	UInteractiveTool::Setup();
 
 	SetToolDisplayName(LOCTEXT("ToolName", "Select Modifiers"));
+
+	USingleClickInputBehavior* ClickBehavior = NewObject<USingleClickInputBehavior>(this);
+	ClickBehavior->Initialize(this);
+	ClickBehavior->Modifiers.RegisterModifier(MeshPartitionSelectModifiersToolLocals::ShiftModifierID, FInputDeviceState::IsShiftKeyDown);
+	AddInputBehavior(ClickBehavior);
 
 	UMouseHoverBehavior* HoverBehavior = NewObject<UMouseHoverBehavior>(this);
 	HoverBehavior->Initialize(this);
@@ -436,12 +553,19 @@ void USelectModifiersTool::Setup()
 	IsolationShading = MakeUnique<FIsolationShading>();
 	UpdateIsolationShading();
 
-	GetToolManager()->DisplayMessage(LOCTEXT("ToolMessage", "Move the cursor to position the selection shape, then click to select the modifiers of the chosen layer or cluster inside it. Shift + Mouse Wheel resizes the volume, Ctrl + Mouse Wheel changes the layer or cluster."),
+	GetToolManager()->DisplayMessage(LOCTEXT("ToolMessage", "Move the cursor to position the selection shape, then click to pick the modifiers of the chosen layer or cluster inside it, or Shift + click to add them to the picked ones. Accept to select them. Shift + Mouse Wheel resizes the volume, Ctrl + Mouse Wheel changes the layer or cluster."),
 									 EToolMessageLevel::UserNotification);
 }
 
 void USelectModifiersTool::Shutdown(EToolShutdownType InShutdownType)
 {
+	const bool bSelected = (InShutdownType == EToolShutdownType::Accept) && CommitPendingSelection();
+
+	if (!bSelected)
+	{
+		NextToolIdentifier.Reset();
+	}
+
 	// Persist so the next activation reuses the last selection/shape/size (RestoreProperties in Setup reads this back).
 	if (Properties)
 	{
@@ -453,6 +577,22 @@ void USelectModifiersTool::Shutdown(EToolShutdownType InShutdownType)
 	USingleClickTool::Shutdown(InShutdownType);
 }
 
+bool USelectModifiersTool::CanAccept() const
+{
+	if (!Properties)
+	{
+		return false;
+	}
+
+	const MeshPartition::AMeshPartition* const TargetMeshPartition = Properties->TargetMeshPartition;
+
+	// Not just !IsEmpty(): OnTick prunes the uncommittable modifiers only once per frame.
+	return PendingModifiers.ContainsByPredicate([TargetMeshPartition](const TWeakObjectPtr<MeshPartition::UModifierComponent>& InModifier)
+	{
+		return MeshPartitionSelectModifiersToolLocals::IsCommittable(InModifier, TargetMeshPartition);
+	});
+}
+
 void USelectModifiersTool::OnTick(float InDeltaTime)
 {
 	USingleClickTool::OnTick(InDeltaTime);
@@ -460,6 +600,58 @@ void USelectModifiersTool::OnTick(float InDeltaTime)
 	// Every tick: rebuilds respawn the preview sections, and the target can be changed in the details panel. Cheap when
 	// neither changed.
 	UpdateIsolationShading();
+
+	if (Properties)
+	{
+		MeshPartitionSelectModifiersToolLocals::RemoveUncommittableModifiers(PendingModifiers, Properties->TargetMeshPartition);
+	}
+
+	UpdateRegionHighlight();
+}
+
+void USelectModifiersTool::UpdateRegionHighlight()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(USelectModifiersTool::UpdateRegionHighlight);
+
+	if (!IsolationShading || !IsolationShading->IsActive() || !Properties)
+	{
+		return;
+	}
+
+	using namespace MeshPartitionSelectModifiersToolLocals;
+
+	// Recomputed every tick: the shape follows the cursor, and modifiers can change (details panel, undo, streaming,
+	// reassignment) with no single notification to cache their boxes against.
+	TArray<Geometry::FOrientedBox3d> SelectedBoxes;
+	TArray<Geometry::FOrientedBox3d> HoveredBoxes;
+
+	// Hashed so the hover test below stays linear; local, so no pointer outlives this call.
+	TSet<const MeshPartition::UModifierComponent*> PendingSet;
+	PendingSet.Reserve(PendingModifiers.Num());
+
+	for (const TWeakObjectPtr<MeshPartition::UModifierComponent>& PendingModifier : PendingModifiers)
+	{
+		if (const MeshPartition::UModifierComponent* const Modifier = PendingModifier.Get())
+		{
+			PendingSet.Add(Modifier);
+			AppendModifierRegionBoxes(*Modifier, SelectedBoxes);
+		}
+	}
+
+	if (bHasValidPosition)
+	{
+		ForEachModifierInShape(*Properties, CurrentBoxCenter, GetQueryBounds(),
+			[&PendingSet, &HoveredBoxes](const MeshPartition::UModifierComponent& InModifier, const TConstArrayView<Geometry::FOrientedBox3d> InRegionBoxes)
+			{
+				// Only what a Shift + click would add; the pending ones already show as selected.
+				if (!PendingSet.Contains(&InModifier))
+				{
+					HoveredBoxes.Append(InRegionBoxes);
+				}
+			});
+	}
+
+	IsolationShading->SetHighlightRegions(SelectedBoxes, HoveredBoxes);
 }
 
 void USelectModifiersTool::UpdateIsolationShading()
@@ -572,6 +764,9 @@ void USelectModifiersTool::OnPropertyModified(UObject* InPropertySet, FProperty*
 	{
 		Properties->PickedMeshPartition = Properties->TargetMeshPartition;
 
+		// The edit tools open the modifiers of a single Mesh Partition.
+		PendingModifiers.Reset();
+
 		if (ResetSelectionTargetIfUnavailable())
 		{
 			// The picker caches its rows, so it has to be rebuilt against the new partition to show the fallback.
@@ -635,59 +830,99 @@ void USelectModifiersTool::UpdateBoxCenter(const FInputDeviceRay& InDevicePos)
 	}
 }
 
-void USelectModifiersTool::SelectModifiersInShape()
+void USelectModifiersTool::UpdatePendingSelection(const bool bInAdd)
 {
-	if (!Properties || !Properties->TargetMeshPartition || !GEditor)
+	if (!Properties || !Properties->TargetMeshPartition)
 	{
 		return;
 	}
 
-	UMeshPartitionEditorComponent* EditorComponent = Cast<UMeshPartitionEditorComponent>(Properties->TargetMeshPartition->GetMeshPartitionComponent());
+	TArray<MeshPartition::UModifierComponent*> PickedModifiers;
 
-	if (!EditorComponent)
+	const bool bQueried = MeshPartitionSelectModifiersToolLocals::ForEachModifierInShape(*Properties, CurrentBoxCenter, GetQueryBounds(),
+		[&PickedModifiers](MeshPartition::UModifierComponent& InModifier, TConstArrayView<Geometry::FOrientedBox3d>)
+		{
+			PickedModifiers.Add(&InModifier);
+		});
+
+	if (!bQueried)
 	{
 		GetToolManager()->DisplayMessage(LOCTEXT("NoEditorComponent", "The target Mesh Partition has no editor component to query."),
 										 EToolMessageLevel::UserWarning);
 		return;
 	}
 
-	const FBox QueryBounds = GetQueryBounds();
-	const MeshPartition::FModifierSelectionTarget SelectionTarget = Properties->SelectionTarget;
-	const TArray<MeshPartition::UModifierComponent*> ModifierCandidates = EditorComponent->GetModifiersFiltered(
-		[&SelectionTarget](const MeshPartition::UModifierComponent* InModifier)
+	if (bInAdd)
+	{
+		// OnTick prunes only once per frame, and a stale first entry would skip the check below.
+		MeshPartitionSelectModifiersToolLocals::RemoveUncommittableModifiers(PendingModifiers, Properties->TargetMeshPartition);
+
+		// Both sets are all base or all non-base modifiers, so their first ones tell whether they would mix.
+		const MeshPartition::UModifierComponent* const PendingModifier = PendingModifiers.IsEmpty() ? nullptr : PendingModifiers[0].Get();
+
+		if (PendingModifier && !PickedModifiers.IsEmpty() && (PendingModifier->IsBase() != PickedModifiers[0]->IsBase()))
 		{
-			if (!InModifier->IsRegistered())
-			{
-				return false;
-			}
+			GetToolManager()->DisplayMessage(LOCTEXT("MixedSelection", "Base providers and other modifiers can't be edited together: the picked modifiers were not added."),
+											 EToolMessageLevel::UserWarning);
+			return;
+		}
+	}
+	else
+	{
+		PendingModifiers.Reset();
+	}
 
-			if (SelectionTarget.SelectionType == MeshPartition::EModifierSelectionType::BaseProviders)
-			{
-				return InModifier->IsBase();
-			}
+	// Hashed: AddUnique would be quadratic.
+	TSet<const MeshPartition::UModifierComponent*> PendingSet;
+	PendingSet.Reserve(PendingModifiers.Num() + PickedModifiers.Num());
 
-			if (InModifier->IsBase())
-			{
-				return false;
-			}
+	for (const TWeakObjectPtr<MeshPartition::UModifierComponent>& PendingModifier : PendingModifiers)
+	{
+		PendingSet.Add(PendingModifier.Get());
+	}
 
-			switch (SelectionTarget.SelectionType)
-			{
-			case MeshPartition::EModifierSelectionType::Cluster:
-				return FClusterRegistry::RefersToSameCluster(InModifier->GetClusterPath(), SelectionTarget.ClusterPath);
+	for (MeshPartition::UModifierComponent* const Modifier : PickedModifiers)
+	{
+		bool bAlreadyPending = false;
 
-			case MeshPartition::EModifierSelectionType::Unassigned:
-				return InModifier->GetResolvedType().IsNone();
+		PendingSet.Add(Modifier, &bAlreadyPending);
 
-			case MeshPartition::EModifierSelectionType::PriorityLayer:
-				return InModifier->GetResolvedType() == SelectionTarget.Layer;
+		if (!bAlreadyPending)
+		{
+			PendingModifiers.Add(Modifier);
+		}
+	}
 
-			case MeshPartition::EModifierSelectionType::BaseProviders:
-				break; // Returned above, before the base modifiers are excluded.
-			}
+	const FText SelectionDescription = MeshPartitionSelectModifiersToolLocals::DescribeSelectionTarget(*Properties, Properties->SelectionTarget);
 
-			return false;
-		});
+	GetToolManager()->DisplayMessage(FText::Format(LOCTEXT("PickResult", "Picked {0} modifier(s) of {1}, {2} in total. Accept to select them."),
+												   PickedModifiers.Num(), SelectionDescription, PendingModifiers.Num()),
+									 EToolMessageLevel::UserNotification);
+}
+
+bool USelectModifiersTool::CommitPendingSelection()
+{
+	if (!GEditor || !Properties)
+	{
+		return false;
+	}
+
+	TArray<MeshPartition::UModifierComponent*> SelectedModifiers;
+	SelectedModifiers.Reserve(PendingModifiers.Num());
+
+	for (const TWeakObjectPtr<MeshPartition::UModifierComponent>& PendingModifier : PendingModifiers)
+	{
+		if (MeshPartitionSelectModifiersToolLocals::IsCommittable(PendingModifier, Properties->TargetMeshPartition))
+		{
+			SelectedModifiers.Add(PendingModifier.Get());
+		}
+	}
+
+	// Shutdown(Accept) can arrive without CanAccept being checked; don't clear the editor selection for nothing.
+	if (SelectedModifiers.IsEmpty())
+	{
+		return false;
+	}
 
 	const FScopedTransaction Transaction(LOCTEXT("SelectModifiersTransaction", "Select Modifiers"));
 
@@ -704,15 +939,8 @@ void USelectModifiersTool::SelectModifiersInShape()
 	constexpr bool bDeselectBSPSurfs = true;
 	GEditor->SelectNone(bNoteSelectionChange, bDeselectBSPSurfs);
 
-	TArray<MeshPartition::UModifierComponent*> SelectedModifiers;
-
-	for (MeshPartition::UModifierComponent* Modifier : ModifierCandidates)
+	for (MeshPartition::UModifierComponent* Modifier : SelectedModifiers)
 	{
-		if (!MeshPartitionSelectModifiersToolLocals::ShapeIntersectsModifier(CurrentBoxCenter, *Properties, QueryBounds, *Modifier))
-		{
-			continue;
-		}
-
 		constexpr bool bSelected = true;
 		constexpr bool bNotify = false;
 
@@ -722,7 +950,6 @@ void USelectModifiersTool::SelectModifiersInShape()
 		}
 
 		GEditor->SelectComponent(Modifier, bSelected, bNotify);
-		SelectedModifiers.Add(Modifier);
 	}
 
 	if (bShowSelectedModifierBounds)
@@ -741,17 +968,7 @@ void USelectModifiersTool::SelectModifiersInShape()
 		}
 	}
 
-	const FText SelectionDescription = MeshPartitionSelectModifiersToolLocals::DescribeSelectionTarget(*Properties, SelectionTarget);
-
-	GetToolManager()->DisplayMessage(FText::Format(LOCTEXT("SelectionResult", "Selected {0} modifier(s) of {1}."), SelectedModifiers.Num(), SelectionDescription),
-									 EToolMessageLevel::UserNotification);
-
-	// "Select-then-edit" flow: end the tool once something was selected. A request rather than an immediate EndTool,
-	//  so shutdown happens after this input is processed. A click that selected nothing leaves the tool active.
-	if (!NextToolIdentifier.IsEmpty() && !SelectedModifiers.IsEmpty())
-	{
-		GetToolManager()->PostActiveToolShutdownRequest(this, EToolShutdownType::Completed);
-	}
+	return true;
 }
 
 void USelectModifiersTool::Render(IToolsContextRenderAPI* InRenderAPI)
@@ -841,7 +1058,7 @@ void USelectModifiersTool::OnClicked(const FInputDeviceRay& InClickPos)
 	
 	if (bHasValidPosition)
 	{
-		SelectModifiersInShape();
+		UpdatePendingSelection(bShiftKeyDown);
 	}
 }
 
@@ -907,6 +1124,10 @@ void USelectModifiersTool::OnUpdateModifierState(const int InModifierID, const b
 	if (InModifierID == MeshPartitionSelectModifiersToolLocals::CtrlModifierID)
 	{
 		bCtrlKeyDown = bInIsOn;
+	}
+	else if (InModifierID == MeshPartitionSelectModifiersToolLocals::ShiftModifierID)
+	{
+		bShiftKeyDown = bInIsOn;
 	}
 }
 

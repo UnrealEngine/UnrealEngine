@@ -17,6 +17,7 @@ public:
 	virtual FName GetName() const override;
 	virtual void Activate() override;
 	virtual void Deactivate() override;
+	virtual void OnToolStarted(UInteractiveTool* Tool) override;
 
 	static FName GetStaticName();
 	static TSharedPtr<FUICommandInfo> GetStaticEnterSubmodeAction();
