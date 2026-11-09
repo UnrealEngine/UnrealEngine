@@ -12,7 +12,7 @@ PrintAll(Arr:[]string)<suspends>:void =
     for (W : Arr):
         Print(W)
 
-Main(Args:[]string, Env:[string]string)<suspends>:void=
+block:
     Words := array{"alpha", "bravo", "charlie"}
     Shuffled := Shuffle(Words)
     PrintAll(Shuffled)

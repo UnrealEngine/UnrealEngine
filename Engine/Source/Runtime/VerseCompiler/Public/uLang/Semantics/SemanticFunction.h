@@ -179,6 +179,10 @@ public:
 
     bool IsCoercedOverride() const { return _bCoercedOverride; }
 
+    void MarkScriptBody() { _bIsScriptBody = true; }
+
+    bool IsScriptBody() const { return _bIsScriptBody; }
+
     UE_API bool HasImplementation() const;
 
     UE_API bool IsNative() const;
@@ -233,6 +237,9 @@ private:
     /// overridden function.  Note both this function and the coercion will have
     /// their overridden definition set.
     bool _bCoercedOverride{false};
+
+    /// `true` if this is the `$Script` function synthesized from a script's statements, where `return` is disallowed.
+    bool _bIsScriptBody{false};
 
     /// `true` if this function must track link dependencies, i.e., it is used to create a default value in a class/interface. 
     bool _bTrackLinkDependencies{ false };

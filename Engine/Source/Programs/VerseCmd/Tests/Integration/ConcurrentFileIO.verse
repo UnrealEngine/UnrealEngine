@@ -22,5 +22,4 @@ Run()<suspends>:void =
     else:
         Exit(1)
 
-Main(Args:[]string, Env:[string]string)<suspends>:void=
-    Run()
+Run()

@@ -8,7 +8,7 @@
 # "test_output.txt" = ["^Hello from Verse$"]
 # </versecmd-test>
 
-Main(Args:[]string, Env:[string]string)<suspends>:void=
+block:
     SaveResult := SaveTextFile("test_output.txt", "Hello from Verse")
     if (SaveResult.GetError[]):
         Exit(1)

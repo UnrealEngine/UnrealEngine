@@ -1088,6 +1088,12 @@ namespace Vst
         // Where this snippet came from - usually this is the fully qualified path of the associated text file
         CUTF8String _Path;
 
+        // Set by a host to compile this snippet as a script: child 0 is a Clause whose children are the script's parameter
+        // TypeSpecs, and the desugarer makes the remaining children the body of a function taking those parameters.
+        // The clause has no source form, so printing the snippet (VstPrint.cpp) leaves it out, and a host whose printed
+        // source is parsed again, as auto-qualification does, must supply it again.
+        bool _bScript = false;
+
     private:
         Clause::EForm _Form{Clause::EForm::Synthetic};
     };

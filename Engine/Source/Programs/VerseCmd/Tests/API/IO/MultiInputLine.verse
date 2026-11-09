@@ -15,5 +15,4 @@ ReadAll()<suspends>:void =
             break
     Print("eof")
 
-Main(Args:[]string, Env:[string]string)<suspends>:void=
-    ReadAll()
+ReadAll()

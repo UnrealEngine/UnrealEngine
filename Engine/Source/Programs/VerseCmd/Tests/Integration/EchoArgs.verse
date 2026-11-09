@@ -11,5 +11,4 @@ PrintArgs(Args:[]string)<suspends>:void =
     for (Index->Arg : Args; Index <> 0):
         Print(Arg)
 
-Main(Args:[]string, Env:[string]string)<suspends>:void=
-    PrintArgs(Args)
+PrintArgs(Args)

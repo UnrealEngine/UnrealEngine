@@ -35,16 +35,31 @@
 # exit = 7
 # stdout_matches = ["^visible$"]
 # </versecmd-test>
+#
+# A function that calls Exit never returns, so its defer does not run.
+# <versecmd-test>
+# name = "defer_with_exit"
+# args = ["defer_with_exit"]
+# [expect]
+# exit = 42
+# stdout_matches = ["^before exit$"]
+# </versecmd-test>
 
-Main(Args:[]string, Env:[string]string)<suspends>:void=
-    if (Args.Length < 2):
-        Print("done")
-    else if (Cmd := Args[1]):
-        case (Cmd):
-            "exit0" => Exit(0)
-            "exit42" => Exit(42)
-            "zero_arg" => Exit()
-            "print_exit" =>
-                Print("visible")
-                Exit(7)
-            _ => {}
+DeferWithExit()<suspends>:void =
+    defer:
+        spawn{Print("cleanup")}
+    Print("before exit")
+    Exit(42)
+
+if (Args.Length < 2):
+    Print("done")
+else if (Cmd := Args[1]):
+    case (Cmd):
+        "exit0" => Exit(0)
+        "exit42" => Exit(42)
+        "zero_arg" => Exit()
+        "print_exit" =>
+            Print("visible")
+            Exit(7)
+        "defer_with_exit" => DeferWithExit()
+        _ => {}

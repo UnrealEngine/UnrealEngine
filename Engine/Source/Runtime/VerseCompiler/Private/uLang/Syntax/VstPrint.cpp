@@ -171,7 +171,7 @@ namespace Verse
             Format = OldFormat;
         }
 
-        void VisitExpressionList(const Vst::NodeArray& Expressions)
+        void VisitExpressionList(const Vst::NodeArray& Expressions, int32_t FirstIdx = 0)
         {
             bool bOldNewlinesOk = bNewlinesOk;
             bool bListNewlineOk = bNewlinesOk && Format != EFormat::Comma;
@@ -179,14 +179,14 @@ namespace Verse
 
             bNewlinesOk = bListNewlineOk;
             const int32_t NumExpressions = Expressions.Num();
-            for (int32_t Idx = 0; Idx < NumExpressions; ++Idx)
+            for (int32_t Idx = FirstIdx; Idx < NumExpressions; ++Idx)
             {
                 const Vst::TNodeRef<Vst::Node>& Expression = StripAnyClause(Expressions[Idx]);
                 if (!Expression->IsA<Vst::Comment>())
                 {
                     if (Format == uLang::Cases<EFormat::Newline>)
                     {
-                        if (Idx != 0 || bNewlinesOk)
+                        if (Idx != FirstIdx || bNewlinesOk)
                         {
                             DoNewline();
                         }
@@ -276,7 +276,10 @@ namespace Verse
 
         void visit(const Vst::Snippet& node)
         {
-            VisitExpressionList(node.GetChildren());
+            // A script's parameter clause (Vst::Snippet::_bScript) has no source form. The host's post-VST filter put
+            // it there and runs again on every parse, so it is left out here and comes back when printed source is
+            // parsed.
+            VisitExpressionList(node.GetChildren(), node._bScript ? 1 : 0);
         }
 
         void visit(const Vst::PrefixOpLogicalNot& node)

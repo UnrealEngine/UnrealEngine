@@ -2020,6 +2020,30 @@ ProcessSnippetMacro(Verse::Vst::Macro& OuterMacroNode, Verse::Vst::Node& ParentN
     }
 }
 
+// `script(<parameters>): <body>` becomes a script snippet, compiled as VerseCmd compiles a script file.
+AUTORTFM_DISABLE void
+ProcessScriptMacro(Verse::Vst::Macro& OuterMacroNode, Verse::Vst::Node& ParentNode, const SBuildContext& BuildContext)
+{
+    using namespace Verse::Vst;
+
+    if (OuterMacroNode.GetChildCount() != 3)
+    {
+        BuildContext._Diagnostics->AppendGlitch(
+            SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                          "Malformed 'script' macro. Expected a parameter clause and a body clause."),
+            SGlitchLocus(&OuterMacroNode));
+        return;
+    }
+
+    static int32_t ScriptId = 0;
+    TNodeRef<Snippet> NewSnippet = TNodeRef<Snippet>::New(CUTF8String("Script%d", ++ScriptId));
+    NewSnippet->SetWhence(OuterMacroNode.Whence());
+    NewSnippet->_bScript = true;
+    ParentNode.AppendChild(NewSnippet);
+    NewSnippet->AppendChild(OuterMacroNode.TakeClause(0));
+    Node::TransferChildren(OuterMacroNode.GetClause(0), NewSnippet);
+}
+
 AUTORTFM_DISABLE void ProcessPackageOrModuleChildren(Verse::Vst::Macro& MacroNode,
                                                      Verse::Vst::Node& PackageOrModule,
                                                      const SBuildContext& BuildContext)
@@ -2051,12 +2075,18 @@ AUTORTFM_DISABLE void ProcessPackageOrModuleChildren(Verse::Vst::Macro& MacroNod
                     ProcessSnippetMacro(ChildMacroNode, PackageOrModule, BuildContext);
                     continue;
                 }
+                // Script?
+                if (ChildMacroName == "script")
+                {
+                    ProcessScriptMacro(ChildMacroNode, PackageOrModule, BuildContext);
+                    continue;
+                }
             }
         }
 
         BuildContext._Diagnostics->AppendGlitch(
             SGlitchResult(EDiagnostic::ErrSemantic_Internal,
-                          CUTF8String("'%s' macros may only contain other modules and snippets.",
+                          CUTF8String("'%s' macros may only contain other modules, snippets, and scripts.",
                                       MacroNode.GetName()->As<Identifier>().GetSourceCStr())),
             SGlitchLocus(ChildNode.Get()));
     }
@@ -2093,6 +2123,12 @@ AUTORTFM_DISABLE void ProcessTopLevelModules(Verse::Vst::Snippet& VstSnippet, co
                 {
                     TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
                     ProcessSnippetMacro(
+                        MacroNode, *const_cast<Package*>(VstSnippet.GetParentOfType<Package>()), BuildContext);
+                }
+                else if (MacroName == "script")
+                {
+                    TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
+                    ProcessScriptMacro(
                         MacroNode, *const_cast<Package*>(VstSnippet.GetParentOfType<Package>()), BuildContext);
                 }
             }

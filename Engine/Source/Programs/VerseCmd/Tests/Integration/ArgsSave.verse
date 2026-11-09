@@ -9,7 +9,7 @@
 # "args.txt" = ["alpha", "bravo", "charlie"]
 # </versecmd-test>
 
-Main(Args:[]string, Env:[string]string)<suspends>:void=
+block:
     # Skip Args[0] (script path)
     UserArgs := for (Index -> Arg : Args; Index > 0). Arg
     Content := Join(UserArgs, "\n")

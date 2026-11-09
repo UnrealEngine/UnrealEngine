@@ -6,11 +6,11 @@
 # </versecmd-test>
 
 # Get timestamp twice in separate transactions; verify monotonicity and reasonable range (after 2020-01-01)
-Main(Args:[]string, Env:[string]string)<suspends>:void=
+block:
     T1 := GetSecondsSinceEpoch()
     Yield()
     T2 := GetSecondsSinceEpoch()
-    
+
     if (T1 > 1577836800.0):
         Print("T1: {T1}")
     else:

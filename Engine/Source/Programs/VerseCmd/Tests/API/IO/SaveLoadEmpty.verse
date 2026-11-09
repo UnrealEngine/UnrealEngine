@@ -6,7 +6,7 @@
 # files_exist = ["empty.txt"]
 # </versecmd-test>
 
-Main(Args:[]string, Env:[string]string)<suspends>:void=
+block:
     SaveResult := SaveTextFile("empty.txt", "")
     if (SaveResult.GetError[]):
         Exit(1)

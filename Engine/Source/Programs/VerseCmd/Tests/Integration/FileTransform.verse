@@ -41,7 +41,7 @@ ToLower(C:char):char =
         _=>C
 ToLower(S:string):string = for(C:S). ToLower(C)
 
-Main(Args:[]string, Env:[string]string)<suspends>:void=
+block:
     LoadResult := LoadTextFile("input.txt")
     if (Content := LoadResult.GetSuccess[]):
         Transformed := ToLower(Content)

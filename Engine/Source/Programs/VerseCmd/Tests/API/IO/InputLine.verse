@@ -14,7 +14,7 @@
 # stdout_matches = ["^Got EOF$"]
 # </versecmd-test>
 
-Main(Args:[]string, Env:[string]string)<suspends>:void=
+block:
     MaybeLine := InputLine()
     if (Line := MaybeLine?):
         Print("You said: {Line}")

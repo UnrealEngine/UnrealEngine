@@ -2945,6 +2945,11 @@ void CParserPass::ProcessSnippet(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>
 		{
 			OutVst->SetWhence(SGenerateVst::CombineLocus(OutVst->GetChildren()));
 		}
+		else
+		{
+			// A snippet with no tokens is placed at the start of its file, as a package is.
+			OutVst->SetWhence(SLocus(0, 0, 0, 0));
+		}
 	}
 	else
 	{

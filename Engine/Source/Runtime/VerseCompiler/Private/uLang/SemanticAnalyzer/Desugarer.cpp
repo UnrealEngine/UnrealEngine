@@ -229,6 +229,11 @@ private:
     
     uLang::TSRef<uLang::CExprSnippet> DesugarSnippet(const Vst::Snippet& VstSnippet)
     {
+        if (VstSnippet._bScript)
+        {
+            return DesugarScriptSnippet(VstSnippet);
+        }
+
         uLang::TSRef<uLang::CExprSnippet> AstSnippet = uLang::TSRef<uLang::CExprSnippet>::New(VstSnippet._Path);
 
         // Desugar all the snippet's top-level expressions.
@@ -244,6 +249,102 @@ private:
         return uLang::Move(AstSnippet);
     }
     
+    // Only the leading definitions stay module members, where type definitions are allowed; from the first statement
+    // on, the script is a function body, where definitions are locals. The parser cannot produce `$Script`, so no user
+    // definition collides with it.
+    uLang::TSRef<uLang::CExprSnippet> DesugarScriptSnippet(const Vst::Snippet& VstSnippet)
+    {
+        uLang::TSRef<uLang::CExprSnippet> AstSnippet = uLang::TSRef<uLang::CExprSnippet>::New(VstSnippet._Path);
+        VstSnippet.AddMapping(&*AstSnippet);
+
+        const Vst::Node::NodeArray& Children = VstSnippet.GetChildren();
+        if (Children.IsEmpty() || !Children[0]->IsA<Vst::Clause>())
+        {
+            AppendGlitch(&VstSnippet, uLang::EDiagnostic::ErrSemantic_Internal, "A script snippet must start with its parameter clause.");
+            return AstSnippet;
+        }
+
+        // The function has no syntax of its own, so it is attributed to the script's parameter clause.
+        const Vst::Node& ParameterClauseVst = *Children[0];
+
+        uLang::TSRef<uLang::CExprCodeBlock> Body = uLang::TSRef<uLang::CExprCodeBlock>::New();
+        Body->SetNonReciprocalMappedVstNode(&ParameterClauseVst);
+        auto AppendScriptMember = [this, &AstSnippet, &Body](const Vst::Node& MemberVst)
+        {
+            uLang::TSRef<uLang::CExpressionBase> Member = DesugarExpressionVst(MemberVst);
+            if (Body->IsEmpty() && IsScriptPrefixMember(*Member))
+            {
+                AstSnippet->AppendMember(uLang::Move(Member));
+            }
+            else
+            {
+                Body->AppendSubExpr(uLang::Move(Member));
+            }
+        };
+
+        for (int32_t Index = 1; Index < Children.Num(); ++Index)
+        {
+            const Vst::Node& VstNode = *Children[Index];
+            if (VstNode.IsA<Vst::Comment>())
+            {
+                continue;
+            }
+            // Statements separated by `;` on one top-level line parse as a single clause.
+            if (VstNode.IsA<Vst::Clause>())
+            {
+                for (const Vst::TNodeRef<Vst::Node>& ClauseChild : VstNode.GetChildren())
+                {
+                    if (!ClauseChild->IsA<Vst::Comment>())
+                    {
+                        AppendScriptMember(*ClauseChild);
+                    }
+                }
+            }
+            else
+            {
+                AppendScriptMember(VstNode);
+            }
+        }
+
+        uLang::TSRef<uLang::CExprIdentifierUnresolved> Name = uLang::TSRef<uLang::CExprIdentifierUnresolved>::New(_Symbols.AddChecked("$Script"));
+        uLang::TSRef<uLang::CExprIdentifierUnresolved> Suspends = uLang::TSRef<uLang::CExprIdentifierUnresolved>::New(_Symbols.AddChecked("suspends"));
+        uLang::TSRef<uLang::CExprIdentifierUnresolved> ReturnType = uLang::TSRef<uLang::CExprIdentifierUnresolved>::New(_Symbols.AddChecked("void"));
+        Name->SetNonReciprocalMappedVstNode(&ParameterClauseVst);
+        Suspends->SetNonReciprocalMappedVstNode(&ParameterClauseVst);
+        ReturnType->SetNonReciprocalMappedVstNode(&ParameterClauseVst);
+
+        // The parameters are separated by commas, as a call's arguments are, whatever the form of the host's clause.
+        uLang::TSRef<uLang::CExprInvocation> Invocation = uLang::TSRef<uLang::CExprInvocation>::New(
+            uLang::CExprInvocation::EBracketingStyle::Parentheses,
+            uLang::Move(Name),
+            DesugarExpressionListAsExpression(ParameterClauseVst, Vst::Clause::EForm::NoSemicolonOrNewline, false));
+        Invocation->_Attributes.Add(uLang::SAttribute{uLang::Move(Suspends), uLang::SAttribute::EType::Specifier});
+        Invocation->SetNonReciprocalMappedVstNode(&ParameterClauseVst);
+
+        AstSnippet->AppendMember(AddMapping(ParameterClauseVst, uLang::TSRef<uLang::CExprDefinition>::New(uLang::Move(Invocation), uLang::Move(ReturnType), uLang::Move(Body))));
+        AstSnippet->_bScript = true;
+        return AstSnippet;
+    }
+
+    // A script's prefix is its definitions and its `using` declarations. A member that failed to desugar counts as a
+    // definition, so that its error does not end the prefix early.
+    bool IsScriptPrefixMember(const uLang::CExpressionBase& Member)
+    {
+        if (Member.GetNodeType() == uLang::EAstNodeType::Definition || Member.GetNodeType() == uLang::EAstNodeType::Error_)
+        {
+            return true;
+        }
+
+        if (Member.GetNodeType() == uLang::EAstNodeType::MacroCall)
+        {
+            const uLang::CExpressionBase& MacroName = *static_cast<const uLang::CExprMacroCall&>(Member).Name();
+            return MacroName.GetNodeType() == uLang::EAstNodeType::Identifier_Unresolved
+                && static_cast<const uLang::CExprIdentifierUnresolved&>(MacroName)._Symbol == _Symbols.AddChecked("using");
+        }
+
+        return false;
+    }
+
     uLang::TSRef<uLang::CExpressionBase> DesugarClauseAsExpression(const Vst::Node& MaybeClauseVst)
     {
         if (MaybeClauseVst.GetElementType() != Verse::Vst::NodeType::Clause)

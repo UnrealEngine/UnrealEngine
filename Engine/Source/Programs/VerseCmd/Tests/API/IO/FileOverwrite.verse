@@ -9,11 +9,10 @@
 # "data.txt" = ["^second$"]
 # </versecmd-test>
 
-Main(Args:[]string, Env:[string]string)<suspends>:void=
-    SaveTextFile("data.txt", "first")
-    SaveTextFile("data.txt", "second")
-    LoadResult := LoadTextFile("data.txt")
-    if (Content := LoadResult.GetSuccess[]):
-        Print(Content)
-    else:
-        Exit(1)
+SaveTextFile("data.txt", "first")
+SaveTextFile("data.txt", "second")
+LoadResult := LoadTextFile("data.txt")
+if (Content := LoadResult.GetSuccess[]):
+    Print(Content)
+else:
+    Exit(1)

@@ -45,5 +45,4 @@ PrintEnv(Env:[string]string)<suspends>:void =
     else:
         Print("missing=ok")
 
-Main(Args:[]string, Env:[string]string)<suspends>:void=
-    PrintEnv(Env)
+PrintEnv(Env)

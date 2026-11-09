@@ -28,15 +28,14 @@
 # stdout_matches = ["^Loaded 0 characters$"]
 # </versecmd-test>
 
-Main(Args:[]string, Env:[string]string)<suspends>:void=
-    if (Filename := Args[1]):
-        Result := LoadTextFile(Filename)
-        if (Content := Result.GetSuccess[]):
-            if (Content.Length > 0):
-                Print(Content)
-            else:
-                Print("Loaded {Content.Length} characters")
+if (Filename := Args[1]):
+    Result := LoadTextFile(Filename)
+    if (Content := Result.GetSuccess[]):
+        if (Content.Length > 0):
+            Print(Content)
         else:
-            Print("Error loading file")
+            Print("Loaded {Content.Length} characters")
     else:
-        Exit(1)
+        Print("Error loading file")
+else:
+    Exit(1)

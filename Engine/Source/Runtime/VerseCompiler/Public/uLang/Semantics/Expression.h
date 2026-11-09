@@ -2951,6 +2951,10 @@ public:
     CUTF8String _Path;
     CSnippet* _SemanticSnippet{ nullptr };
 
+    // Set for a script snippet (Vst::Snippet::_bScript), whose last member is the definition of the `$Script` function
+    // the desugarer makes of the script's statements.
+    bool _bScript{false};
+
     CExprSnippet(const CUTF8StringView& Path) : _Path(Path) {}
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Context_Snippet; }
@@ -3841,6 +3845,22 @@ typename Traits::TResult AsNullable(TIn Expr)
     VERSE_VISIT_AST_NODE_TYPES(VISIT_AST_NODE_TYPE)
 #undef VISIT_AST_NODE_TYPE
     return nullptr;
+}
+
+template <typename TOut>
+TOut& AsChecked(CExpressionBase& Expr)
+{
+    TOut* Result = AsNullable<TOut>(&Expr);
+    ULANG_ASSERTF(Result, "Failed to cast expression.");
+    return *Result;
+}
+
+template <typename TOut>
+const TOut& AsChecked(const CExpressionBase& Expr)
+{
+    const TOut* Result = AsNullable<TOut>(&Expr);
+    ULANG_ASSERTF(Result, "Failed to cast expression.");
+    return *Result;
 }
 
 inline const char* AsStringLiteral(EAstNodeType Node)

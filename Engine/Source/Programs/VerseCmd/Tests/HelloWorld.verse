@@ -5,6 +5,5 @@
 # stdout_matches = ["^Hello, World!$"]
 # </versecmd-test>
 
-Main(Args:[]string, Env:[string]string)<suspends>:void=
-    Name := "World"
-    Print("Hello, {Name}!")
+Name:string = "World"
+Print("Hello, {Name}!")

@@ -5,5 +5,4 @@
 # exit = 0
 # </versecmd-test>
 
-Main(Args:[]string, Env:[string]string)<suspends>:void=
-    Exit()
+Exit()

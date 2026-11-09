@@ -4223,6 +4223,12 @@ public:
         EnqueueDeferredTask(Deferred_Module, [this, &AstSnippet]()
         {
             AnalyzeMemberDefinitions(AstSnippet._SemanticSnippet, AstSnippet, SExprCtx::Default().With(EffectSets::ModuleDefault));
+
+            // Function bodies are analyzed in a later phase, so this is marked before any `return` in the script is analyzed.
+            if (AstSnippet._bScript)
+            {
+                AsChecked<CExprFunctionDefinition>(*AstSnippet.Members().Last())._Function->MarkScriptBody();
+            }
         });
 
         // Only consider top-level definitions defined in source packages as part of the statistics, since we don't really want
@@ -11572,6 +11578,11 @@ private:
                 Return,
                 EDiagnostic::ErrSemantic_UnexpectedIdentifier,
                 "`return` may only be used in a routine.");
+            return ReplaceMapping(Return, TSRef<CExprError>::New());
+        }
+        if (_Context._Function->IsScriptBody())
+        {
+            AppendGlitch(Return, EDiagnostic::ErrSemantic_ReturnAtScriptTopLevel);
             return ReplaceMapping(Return, TSRef<CExprError>::New());
         }
         Return.SetFunction(_Context._Function);

@@ -19,7 +19,7 @@ ReadAll()<suspends>:[]string =
             break
     Acc
 
-Main(Args:[]string, Env:[string]string)<suspends>:void=
+block:
     Lines := ReadAll()
     Content := Join(Lines, "\n")
     SaveResult := SaveTextFile("output.txt", Content)

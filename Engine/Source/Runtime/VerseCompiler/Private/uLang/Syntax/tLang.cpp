@@ -2685,6 +2685,7 @@ namespace Verse
             DestNode->_Path = _Path;
             DestNode->_SnippetVersion = _SnippetVersion;
             DestNode->_Form = _Form;
+            DestNode->_bScript = _bScript;
         }
 
         TNodeRef<Node> IntLiteral::CloneNode() const
