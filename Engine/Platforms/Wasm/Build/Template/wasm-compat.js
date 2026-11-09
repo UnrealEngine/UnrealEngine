@@ -380,6 +380,7 @@ window.ueCompat = (() => {
   // The adapter, as the RHI asks for it (WebGPUDevice.cpp: high performance). Resolves to { message, adapter }; message is
   // null when the game can draw. Cached: the loader and the report share one request
   let probed = null;
+  let adapterNow = null;  // the adapter's summary once probe() has it (runningTier)
   function probe() {
     if (probed) return probed;
     probed = (async () => {
@@ -433,6 +434,7 @@ window.ueCompat = (() => {
       };
       const handheld = browser().os === 'Android' || browser().os === 'iOS';
       if (handheld) summary.gpu_family = gpuFamily(info);
+      adapterNow = summary;
       let message = null;
       let required = policy.textureFormats;
       const forcedSet = new URLSearchParams(location.search).get('textures');
@@ -597,8 +599,9 @@ window.ueCompat = (() => {
   // the file is forward only, so this is a no-op there. One cook carries every tier the stage lists.
   // The pick: forward on phones and tablets (iPhone, iPad and Android user agents: no GPU check there), on GPUs below the GPU
   // check's class and without a timing; deferred on desktop-class GPUs (the desktop steps below); desktop only where the stage
-  // has SM5 (the project opted in), on a desktop-class GPU with subgroups, clip-distances and texture-formats-tier2. The RHI
-  // checks its limits again and stays on ES3_1 if they fall short. Medium is the only validated desktop level. Firefox has no
+  // has SM5 (the project opted in), on a desktop-class GPU with subgroups, clip-distances and texture-formats-tier2. A tier
+  // whose device requirements (wasm-tiers.json "requirements", tierShortfall) the adapter falls short of is not picked: the RHI
+  // checks the same and would run forward. Medium is the only validated desktop level. Firefox has no
   // subgroups, so it never gets the desktop tier, and it starts forward until the deferred tier is validated there (a desktop
   // request it cannot meet gives forward too; ?tier=deferred and the menu still choose deferred).
   // ?tier=forward|mobile|deferred|desktop and a game menu's choice (localStorage ue.<project>.renderer, written by the game)
@@ -632,8 +635,9 @@ window.ueCompat = (() => {
   function tiers() {
     if (!stageTiers) {
       // (a missing file, 404 or 410, is a forward-only stage: {}; any other failure, or a file that is not a JSON object, leaves
-      // the tiers unknown, { unread: true }, which reads as forward-only everywhere as before, except that a harness start
-      // without ?tier= gets no worker cap)
+      // the tiers unknown, { unread: true }, which reads as forward-only for the pick, as before, except that a harness start
+      // without ?tier= gets no worker cap, a harness ?tier=desktop keeps its ask (resolveChoice) and runningTier lets the switches
+      // decide)
       stageTiers = fetch('wasm-tiers.json', { cache: 'no-cache' })
         .then(r => (r.ok ? r.json() : r.status === 404 || r.status === 410 ? {} : { unread: true })).catch(() => ({ unread: true }))
         .then((s) => (s && typeof s === 'object' && !Array.isArray(s) ? s : { unread: true }))
@@ -642,27 +646,52 @@ window.ueCompat = (() => {
     return stageTiers;
   }
   // What wasm-tiers.json says the stage was cooked for; without the desktop tier once a texture set without it is chosen
-  // ("@nodesktop", startArgs)
+  // ("@nodesktop", startArgs), and forward only for a "@mobile" set
   let setNoDesktop = false;
+  let setMobileOnly = false;
   function stageHas(stage) {
     const platforms = stage && Array.isArray(stage.shaderPlatforms) ? stage.shaderPlatforms : [];
     return {
-      sm5: !setNoDesktop && !!stage && (stage.sm5 === true || platforms.includes('SM5')),
-      deferred: !!stage && (stage.deferred === true || platforms.includes('ES3_1_DEFERRED')),
+      sm5: !setNoDesktop && !setMobileOnly && !!stage && (stage.sm5 === true || platforms.includes('SM5')),
+      deferred: !setMobileOnly && !!stage && (stage.deferred === true || platforms.includes('ES3_1_DEFERRED')),
     };
+  }
+  // What the WebGPU RHI checks on the device before it runs a tier above forward (WebGPUDevice.cpp), from wasm-tiers.json
+  // "requirements" (UAT WriteTiers: the deferred tier's GBuffer color attachments and bytes per sample, which
+  // r.Mobile.ExtendedGBuffer decides; the desktop tier's limits and features): what this adapter falls short of, as text, empty
+  // when it has everything, the stage names nothing (an older stage) or the adapter is not known yet. A limit the adapter does
+  // not report counts as met. The RHI's test switches (-WebGPUMobileDeferredForceFallback...) are not read: when one changes the
+  // tier, the page follows the RHI's tier event (wasm-loader.js)
+  const tierPlatform = { deferred: 'ES3_1_DEFERRED', desktop: 'SM5' };
+  function tierShortfall(tier, adapter, stage) {
+    const all = stage && stage.requirements && typeof stage.requirements === 'object' ? stage.requirements : {};
+    const need = all[tierPlatform[tier]];
+    if (!adapter || !need || typeof need !== 'object') return [];
+    const limits = need.limits && typeof need.limits === 'object' ? need.limits : {};
+    const has = adapter.limits || {};
+    const features = Array.isArray(adapter.features) ? adapter.features : [];
+    return Object.keys(limits).filter((k) => typeof limits[k] === 'number' && typeof has[k] === 'number' && has[k] < limits[k]).map((k) => `${k} ${has[k]} < ${limits[k]}`)
+      .concat((Array.isArray(need.features) ? need.features : []).filter((f) => typeof f === 'string' && !features.includes(f)));
   }
   // The renderer a start runs, from its tier switches (tierArgs). A start without them (?compat=1, a harness run without ?tier=)
   // runs the project's own tier, which the engine starts by itself: desktop or deferred when the stage has it, else forward.
   // -WebGPUNoSM5 alone says forward only on a stage without the deferred tier (an older page's forward start). The switches are
   // read in the WebGPU RHI's order (WebGPUDevice.cpp, FParse::Param: any case): the desktop tier first (-WebGPUSM5, else the
-  // project's desktop tier unless -WebGPUNoSM5), then -WebGPUNoMobileDeferred over -WebGPUMobileDeferred
+  // project's desktop tier unless -WebGPUNoSM5), then -WebGPUNoMobileDeferred over -WebGPUMobileDeferred. As in the RHI, a tier
+  // runs only where the stage has it (once wasm-tiers.json is read) and the adapter meets its requirements (tierShortfall);
+  // a desktop tier that does not run leaves the choice to the deferred switches, a deferred tier that does not run gives forward
   function runningTier(args) {
     const given = new Set((args || []).map((x) => String(x).toLowerCase()));
     const has = stageHas(stageNow);
-    if (given.has('-webgpusm5') || (has.sm5 && !given.has('-webgpunosm5'))) return 'desktop';
+    const known = !!stageNow && !stageNow.unread;
+    // (a texture set's restriction holds even with the tiers unknown: "@nodesktop" never runs the desktop tier, "@mobile" only
+    // forward; stageHas, startArgs)
+    const runs = (tier) => !setMobileOnly && !(tier === 'desktop' && setNoDesktop) &&(!known || has[tier === 'desktop' ? 'sm5' : 'deferred'])
+      && !tierShortfall(tier, adapterNow, stageNow).length;
+    if ((given.has('-webgpusm5') || (has.sm5 && !given.has('-webgpunosm5'))) && runs('desktop')) return 'desktop';
     if (given.has('-webgpunomobiledeferred')) return 'forward';
-    if (given.has('-webgpumobiledeferred')) return 'deferred';
-    return has.deferred ? 'deferred' : 'forward';
+    if (given.has('-webgpumobiledeferred')) return runs('deferred') ? 'deferred' : 'forward';
+    return has.deferred && runs('deferred') ? 'deferred' : 'forward';
   }
   // A tier id from the link or the menu: forward, deferred, desktop, or '' (mobile is forward's old name)
   const tierId = (t) => { const v = String(t || '').toLowerCase(); return v === 'mobile' ? 'forward' : ['forward', 'deferred', 'desktop'].includes(v) ? v : ''; };
@@ -682,23 +711,62 @@ window.ueCompat = (() => {
     if (!choice) { try { choice = tierId(localStorage.getItem(storageKey('renderer'))); } catch (e) { choice = ''; } }
     return choice;
   }
-  function pickTier(adapter, ms, stage) {
-    const missing = adapter ? desktopFeatures.filter(f => !adapter.features.includes(f)) : desktopFeatures;
+  // This tab's GPU fallback, as a pick's reason
+  const fallbackWhy = (fell) => 'switched to the forward renderer for this session (' + (fell.why === 'device-lost' ? 'the graphics device was lost' : "this GPU couldn't build " + (fell.entry || 'a pipeline')) + ')';
+  // An explicit tier choice (?tier= or the game menu) resolved to the tier that runs, for both the player's pick (pickTier) and a
+  // harness start (harnessTierArgs). The rules apply in order and each one that lowers the tier adds its reason: this tab's GPU
+  // fallback; the desktop tier missing from the stage or the texture set ("@nodesktop", stageHas), or the GPU short of it
+  // (desktopMissing: the page's features and the RHI's requirements for a pick, the RHI's requirements alone for a harness start);
+  // Firefox, which falls from desktop to forward, not deferred; the deferred tier missing from the stage, or the GPU short of
+  // its requirements (tierShortfall), where the RHI runs forward. With the stage's tiers unknown (unread), a harness start
+  // keeps a desktop ask (a "@nodesktop" set's runs forward) and a deferred ask runs forward, as before. Returns { tier, why }; label is the reason when nothing lowers it
+  function resolveChoice(choice, { adapter, stage, desktopMissing, label, keepUnknown }) {
     const { sm5, deferred } = stageHas(stage);
-    let choice = chosenTier();
+    const unknown = keepUnknown && !!stage && !!stage.unread;
+    const fell = gpuFallback();
+    if (choice !== 'forward' && fell) return { tier: 'forward', why: fallbackWhy(fell) };
+    if (choice === 'forward') return { tier: 'forward', why: label };
+    // (as before this rule set: an unknown stage keeps a desktop ask, the RHI deciding, and reads as having no deferred tier)
+    if (unknown && choice === 'desktop') return setNoDesktop ? { tier: 'forward', why: 'this texture set has no desktop renderer, and the stage\'s tiers are unknown' } : { tier: choice, why: label };
+    if (unknown) return { tier: 'forward', why: 'the stage\'s tiers are unknown (wasm-tiers.json could not be read)' };
+    const causes = [];
+    let want = choice;
+    if (want === 'desktop') {
+      if (!sm5) causes.push('this build has no desktop renderer' + (setNoDesktop ? ' for this texture set' : ''));
+      else if (desktopMissing.length) causes.push('the GPU lacks the desktop renderer\'s ' + desktopMissing.join(', '));
+      if (!causes.length) return { tier: 'desktop', why: label };
+      if (browser().name === 'Firefox') {
+        if (deferred) causes.push('the deferred renderer is not validated in Firefox');
+        return { tier: 'forward', why: causes.join('; ') };
+      }
+      want = 'deferred';
+    }
+    const deferredShort = tierShortfall('deferred', adapter, stage);
+    if (!deferred) causes.push('this build has no deferred renderer');
+    else if (deferredShort.length) causes.push('the GPU lacks the deferred renderer\'s ' + deferredShort.join(', '));
+    else return { tier: 'deferred', why: causes.length ? causes.join('; ') : label };
+    return { tier: 'forward', why: causes.join('; ') };
+  }
+  function pickTier(adapter, ms, stage) {
+    // the desktop tier: the page's features and the RHI's requirements (tierShortfall)
+    const missing = adapter ? [...new Set(desktopFeatures.filter(f => !adapter.features.includes(f)).concat(tierShortfall('desktop', adapter, stage)))] : desktopFeatures;
+    const { sm5, deferred } = stageHas(stage);
+    const choice = chosenTier();
     const mobileStep = ms > 0 ? mobileTiers.find(t => ms <= t.ms) : null;
     const forward = (why) => ({ tier: 'forward', preset: mobileStep ? mobileStep.preset : null, why });
-    const deferredTier = (why) => ({ tier: 'deferred', preset: mobileStep ? mobileStep.preset : null, why });
+    // every deferred pick: where the adapter falls short of the deferred tier's requirements the RHI runs forward, so the page picks it
+    const deferredShort = tierShortfall('deferred', adapter, stage);
+    const deferredTier = (why) => (deferredShort.length ? forward(why + '; the GPU lacks the deferred renderer\'s ' + deferredShort.join(', '))
+      : { tier: 'deferred', preset: mobileStep ? mobileStep.preset : null, why });
     const desktop = (why) => ({ tier: 'desktop', preset: (desktopTiers.find(t => ms <= t.ms) || desktopTiers[desktopTiers.length - 1]).preset, why });
     if (!sm5 && !deferred) return forward('this build has the forward renderer only');
     const fell = gpuFallback();
-    if (fell) return forward('switched to the forward renderer for this session (' + (fell.why === 'device-lost' ? 'the graphics device was lost' : "this GPU couldn't build " + (fell.entry || 'a pipeline')) + ')');
-    // Firefox: a desktop request the page cannot honour falls to forward, not deferred (see the Firefox rule below)
+    if (fell) return forward(fallbackWhy(fell));
+    if (choice) {
+      const got = resolveChoice(choice, { adapter, stage, desktopMissing: missing, label: 'chosen in the menu' });
+      return got.tier === 'desktop' ? desktop(got.why) : got.tier === 'deferred' ? { tier: 'deferred', preset: mobileStep ? mobileStep.preset : null, why: got.why } : forward(got.why);
+    }
     const firefox = browser().name === 'Firefox';
-    if (choice === 'desktop' && !sm5) { if (firefox) return forward('Firefox: this build has no desktop renderer, and the deferred one is not validated there'); choice = 'deferred'; }
-    if (choice === 'forward') return forward('chosen in the menu');
-    if (choice === 'deferred') return deferred ? deferredTier('chosen in the menu') : forward('this build has no deferred renderer');
-    if (choice === 'desktop') return missing.length ? (deferred && !firefox ? deferredTier('the GPU has no ' + missing.join(', ')) : forward('the GPU has no ' + missing.join(', ') + (deferred && firefox ? ', and the deferred renderer is not validated in Firefox' : ''))) : desktop('chosen in the menu');
     if (handheld()) return forward('a phone or tablet');
     if (defaultTier === 'forward') return forward('the forward renderer by default (ue-default-tier; another tier on ?tier= or the menu)');
     // Firefox stays on forward until the deferred tier is validated there (it drew the level black on mobile deferred); ?tier=
@@ -706,7 +774,7 @@ window.ueCompat = (() => {
     if (firefox && deferred) return forward('Firefox: the forward renderer until the deferred one is validated there (?tier=deferred or the menu still chooses it)');
     if (!deferred && missing.length) return forward('the GPU has no ' + missing.join(', '));
     if (!(ms > 0)) return forward('no GPU timing');
-    if (!desktopTiers.some(t => ms <= t.ms)) return { ...forward('a GPU below the ' + (deferred ? 'deferred' : 'desktop') + ' tier\'s class'), byTiming: true };
+    if (!desktopTiers.some(t => ms <= t.ms)) return { ...forward('a GPU below the ' + (deferred ? 'deferred' : 'desktop') + ' tier\'s class'), byTiming: (sm5 && !missing.length && defaultTier === 'auto') || (deferred && !deferredShort.length) };
     if (sm5 && !missing.length && defaultTier === 'auto') return desktop('GPU class');
     if (deferred) return deferredTier('GPU class' + (sm5 && missing.length ? ' (the GPU has no ' + missing.join(', ') + ')' : ''));
     return forward('the desktop tier only on ?tier=desktop or the menu (ue-default-tier)');
@@ -740,9 +808,9 @@ window.ueCompat = (() => {
   // Workers, renderer memory in the match -377 MiB, READY 0.7 s sooner); the desktop pthread pool is still sized from the core
   // count (WasmTargetRules.cs), so there the pool's Workers stay. Every start where the page passes a mobile tier's switches
   // carries the cap: its pick, a forward-only texture set, a GPU fallback, and a harness run (with ?tier=, or without it on a
-  // stage whose wasm-tiers.json lists no desktop tier, which then runs a mobile tier, as players do). The desktop pick keeps the
-  // engine's count (also where the RHI then keeps it on ES3_1), as does a harness run without ?tier= on a stage with the
-  // desktop tier or unknown tiers. The cap goes with the page's choice of tier, as the forward cap always did, so tier switches
+  // stage where runningTier, the tier the RHI runs on this adapter, is a mobile one, as players do). The desktop pick keeps the
+  // engine's count (also where the RHI then keeps it on ES3_1), as does a harness run without ?tier= where runningTier is the
+  // desktop tier or the tiers are unknown. The cap goes with the page's choice of tier, as the forward cap always did, so tier switches
   // named elsewhere on the command line do not change it. ?threads=all keeps the engine's count; a count the page's own
   // arguments (Page Args ue-args on every device class, or a <meta name="ue-args-desktop"> in the project's own index.html
   // for desktops only) or a staged wasm-bench.js name replaces it (wasm-loader.js)
@@ -763,23 +831,30 @@ window.ueCompat = (() => {
   async function harnessTierArgs() {
     const choice = tierId(query.get('tier'));
     // no ?tier=: the project's own tier, except after this tab's GPU fallback (forward, so a failing tier is not started again).
-    // On a stage whose tiers list no desktop tier the project's own tier is a mobile one, so it gets their worker cap; one with
-    // the desktop tier, or whose tiers are unknown, is treated as the desktop tier's (the engine's count). A "@nodesktop"
+    // Where runningTier (the tier the RHI runs on this adapter: the stage's tiers and their requirements) is a mobile one, it
+    // gets their worker cap; where it is the desktop tier, or the tiers are unknown, the engine's count. A "@nodesktop"
     // texture set keeps the RHI off the desktop tier, whose loose files are the other set's
+    // (the adapter, which the loader asked for already, so runningTier and the requirements below know it: tierShortfall)
+    const { adapter } = await probe().catch(() => ({ adapter: null }));
     if (!choice) {
       const own = await tiers();
       if (gpuFallback()) return forwardArgs().concat(workerCap('forward'));
-      return (setNoDesktop ? ['-WebGPUNoSM5'] : []).concat(workerCap((stageHas(own).sm5 || own.unread) && !setNoDesktop ? 'desktop' : 'deferred'));
+      // the cap follows the tier the RHI runs on this adapter (runningTier: the desktop tier only where the adapter meets it). On a
+      // desktop-tier stage whose adapter falls short of it, -WebGPUNoSM5 too, so the engine's start, which reads the switches
+      // before the RHI, prepares a mobile tier, as the RHI then runs (the project's own mobile tier still decides deferred)
+      const short = !setNoDesktop && !own.unread && stageHas(own).sm5 && runningTier([]) !== 'desktop';
+      const switches = setNoDesktop || short ? ['-WebGPUNoSM5'] : [];
+      return switches.concat(workerCap((own.unread || runningTier(switches) === 'desktop') && !setNoDesktop ? 'desktop' : 'deferred'));
     }
     const stage = await tiers();
-    const { sm5, deferred } = stageHas(stage);
-    // ?tier=desktop on a stage without the desktop tier runs the best tier it has, as pickTier does (an unknown stage keeps
-    // the ask; in Firefox it gives forward); with a "@nodesktop" texture set it runs forward, never the desktop tier, whose
-    // loose files are the other set's
-    const asked = choice === 'desktop' && !sm5 && !stage.unread ? (deferred && browser().name !== 'Firefox' ? 'deferred' : 'forward') : choice === 'desktop' && setNoDesktop ? 'forward' : choice;
-    const tier = asked !== 'forward' && gpuFallback() ? 'forward' : asked === 'deferred' && !deferred ? 'forward' : asked;
-    const why = tier !== asked ? (gpuFallback() ? 'the GPU fallback of this session' : 'this build has no ' + asked + ' renderer') : '?tier=' + query.get('tier');
+    // ?tier= as the player's pick resolves it (resolveChoice), with the RHI's requirements alone for the desktop tier (a harness
+    // asks for the tier, not for the page's GPU class): ?tier=desktop on a stage or texture set ("@nodesktop") without the desktop
+    // tier, or on an adapter short of it, runs deferred where the stage has it, outside Firefox, else forward; ?tier=deferred on an
+    // adapter short of the deferred tier runs forward, as the RHI would; with the tiers unknown a desktop ask stands (forward for a "@nodesktop" set) and a deferred ask runs
+    // forward, as before
+    const { tier, why } = resolveChoice(choice, { adapter, stage, desktopMissing: tierShortfall('desktop', adapter, stage), label: '?tier=' + query.get('tier'), keepUnknown: true });
     picked = { ...picked, tier, why };
+    if (tier !== choice) console.log('WEB_TIER ' + JSON.stringify(picked));
     return tierArgs({ tier }, stage);
   }
   // A stage cooked with ASTC textures (ue-texture-formats names texture-compression-astc) passes -WebGPUASTC: the RHI asks for
@@ -803,8 +878,10 @@ window.ueCompat = (() => {
       // switches passed here, on every start path, keep the pick and the prefetch on the tiers the set runs
       const set = textureSets.length ? await textureSet() : null;
       if (set && set.noDesktop) setNoDesktop = true;
+      if (set && set.mobileOnly) setMobileOnly = true;
       if (query.get('compat') === '1') {
-        await tiers();
+        // (the adapter too, for runningTier's requirements: tierShortfall)
+        await Promise.all([tiers(), probe().catch(() => null)]);
         return gpuFallback() || (set && set.mobileOnly) ? forwardArgs() : setNoDesktop ? ['-WebGPUNoSM5'] : [];
       }
       if (set && set.mobileOnly) {
@@ -861,6 +938,7 @@ window.ueCompat = (() => {
       const tier = pickTier(gpu.adapter, bench && bench.ms, stage);
       picked = { source: forced ? 'forced' : 'measured', bench, ms: bench && bench.ms, screen_percentage: forced || (resolution ? sp : null), ...tier };
       console.log('WEB_GPU_CHECK ' + JSON.stringify({ bench, screen_percentage: sp, tier }));
+      console.log('WEB_TIER ' + JSON.stringify(picked));
       if (sp && !benchMode && !forced) {
         try { localStorage.setItem(storageKey('gpucheck'), JSON.stringify({ screen_percentage: sp, ms: bench.ms, at: Date.now() })); } catch (e) { /* private window */ }
       }

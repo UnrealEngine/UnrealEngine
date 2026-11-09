@@ -512,6 +512,7 @@ def cmd_make(args):
     webrun = Path(__file__).resolve().parent / "webrun.py"
     entries = with_code(stage, read_listing(stage))
     packs = []
+    skipped = []
     for tier in [tier_id(t.strip()) for t in args.tiers.split(",") if t.strip()] if args.tiers else stage_tiers(stage):
         if tier not in FORMAT:
             raise SystemExit(f"prewarm_pack: unknown tier {tier}")
@@ -529,6 +530,15 @@ def cmd_make(args):
             if not dest.exists():
                 raise SystemExit(f"prewarm_pack: load {n + 1} of tier {tier} wrote no capture (see {out})")
             captures.append(json.loads(dest.read_text(encoding="utf-8")))
+        # the page starts another tier for ?tier= where this GPU falls short of the tier's requirements (wasm-tiers.json
+        # "requirements", the WebGPU RHI's device checks): no pack for that tier from this GPU, the other tiers' packs still go
+        # in, and make fails at the end, since a tier it was asked for got no pack (the stage keeps any older pack of that tier)
+        ran = sorted({tier_id(c.get("tier")) for c in captures} - {None})
+        if ran and ran != [tier]:
+            print(f"prewarm_pack: the page started {', '.join(ran)} for ?tier={tier} on this GPU (the page's WEB_TIER line in the "
+                  f"loads' console names why, such as a shortfall of the tier's requirements in wasm-tiers.json): no {tier} pack", flush=True)
+            skipped.append(tier)
+            continue
         stamp = stamp_of(entries, tier)
         if any(c.get("stamp") and c["stamp"] not in stamps_of_stage(stage, tier) for c in captures):
             raise SystemExit(f"prewarm_pack: a {tier} capture names another build than {stage}")
@@ -547,6 +557,8 @@ def cmd_make(args):
         for target in packs:
             (keep / target.name).write_bytes(target.read_bytes())
     print(f"prewarm_pack: {len(packs)} pack(s) installed in {stage}" + (f" and copied to {args.project_dir}" if args.project_dir else ""))
+    if skipped:
+        raise SystemExit(f"prewarm_pack: no pack for {', '.join(skipped)}: capture those tiers on a GPU that runs them")
     return 0
 
 
