@@ -73,7 +73,8 @@ int32 GenerateKDopAsSimpleCollision(UStaticMesh* StaticMesh, const TArray<FVecto
 
 	int32 NumVertices = 0;
 	TFunction<UE::Math::TVector<double>(int32)> GetPointFunc;
-	if(FStaticMeshRenderData* RenderData = StaticMesh->GetRenderData())
+	TArray<FVector> MeshDescriptionPoints;
+	if(FStaticMeshRenderData* RenderData = StaticMesh->GetRenderData(); RenderData && RenderData->LODResources.Num() > 0)
 	{
 		NumVertices = RenderData->LODResources[0].GetNumVertices();
 		GetPointFunc = [RenderData](int32 VertIdx)
@@ -83,10 +84,16 @@ int32 GenerateKDopAsSimpleCollision(UStaticMesh* StaticMesh, const TArray<FVecto
 	}
 	else if(const FMeshDescription* MeshDescription = StaticMesh->GetMeshDescription(0))
 	{		
-		NumVertices = MeshDescription->Vertices().Num();
-		GetPointFunc = [MeshDescription](int32 VertIdx)
+		// Live vertices only (IDs can have holes), in the body setup's build scale
+		const FVector BuildScale = (FVector)bs->BuildScale3D;
+		for (const FVertexID VertexID : MeshDescription->Vertices().GetElementIDs())
 		{
-			return FVector(MeshDescription->GetVertexPosition(VertIdx));
+			MeshDescriptionPoints.Add(FVector(MeshDescription->GetVertexPosition(VertexID)) * BuildScale);
+		}
+		NumVertices = MeshDescriptionPoints.Num();
+		GetPointFunc = [&MeshDescriptionPoints](int32 VertIdx)
+		{
+			return MeshDescriptionPoints[VertIdx];
 		};
 	}
 
