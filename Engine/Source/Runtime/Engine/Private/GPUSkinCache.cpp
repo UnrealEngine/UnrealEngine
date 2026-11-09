@@ -216,7 +216,7 @@ static FAutoConsoleVariableRef CVarSkinCacheAsyncCompute(
 );
 
 static int32 GSkinCacheDynamicMeshBounds = 2;
-static FAutoConsoleVariable CVarSkinCacheDynamicMeshBounds(
+static FAutoConsoleVariableRef CVarSkinCacheDynamicMeshBounds(
 	TEXT("r.SkinCache.DynamicMeshBounds"),
 	GSkinCacheDynamicMeshBounds,
 	TEXT("If enabled, skin cache will generate tight mesh bounds that are used during instance culling.\n")
