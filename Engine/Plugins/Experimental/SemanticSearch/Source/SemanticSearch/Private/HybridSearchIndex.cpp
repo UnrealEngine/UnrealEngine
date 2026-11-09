@@ -29,6 +29,7 @@
 #include "UserAssetTagEditorUtilities.h"
 #include "VectorIndex/VectorIndexFactory.h"
 
+#include "Containers/BitArray.h"
 #include "Containers/HashTable.h"
 #include "Containers/Queue.h"
 #include "Misc/TVariant.h"
@@ -1870,10 +1871,32 @@ TSharedPtr<const TArray<int64>> FHybridSearchIndex::RestrictSearchIDs(TArray<int
 		return VisibleAssetIDs->IsEmpty() ? nullptr : VisibleAssetIDs;
 	}
 
-	IDFilter.RemoveAll([this](int64 ID)
+	// Content Browser aliases list one asset under several items, so a caller's filter can repeat an ID. Each repeat would come back
+	// as its own hit and add to that asset's fused score, ranking assets by alias count instead of relevance.
+	// The Content Browser can pass every entry it shows, so the lookups run in parallel and only the compaction is serial.
+	const TArray<int64>& VisibleIDs = *VisibleAssetIDs;
+	TArray<int32> VisibleIndices;
+	VisibleIndices.SetNumUninitialized(IDFilter.Num());
+	constexpr int32 RestrictMinBatchSize = 8192;
+	ParallelFor(TEXT("FHybridSearchIndex::RestrictSearchIDs"), IDFilter.Num(), RestrictMinBatchSize,
+		[&VisibleIDs, &IDFilter, &VisibleIndices](int32 Index)
+		{
+			VisibleIndices[Index] = Algo::BinarySearch(VisibleIDs, IDFilter[Index]);
+		},
+		Private::GetSearchParallelForFlags());
+
+	TBitArray<> KeptVisibleIDs(false, VisibleIDs.Num());
+	int32 NumKept = 0;
+	for (int32 Index = 0; Index < IDFilter.Num(); ++Index)
 	{
-		return Algo::BinarySearch(*VisibleAssetIDs, ID) == INDEX_NONE;
-	});
+		const int32 VisibleIndex = VisibleIndices[Index];
+		if (VisibleIndex != INDEX_NONE && !KeptVisibleIDs[VisibleIndex])
+		{
+			KeptVisibleIDs[VisibleIndex] = true;
+			IDFilter[NumKept++] = IDFilter[Index];
+		}
+	}
+	IDFilter.SetNum(NumKept, EAllowShrinking::No);
 
 	// An empty filter means unrestricted to both search backends.
 	if (IDFilter.IsEmpty())
