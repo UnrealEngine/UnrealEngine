@@ -469,7 +469,11 @@ bool UNiagaraDataInterfaceGaussianSplatReader::InitPerInstanceData(void* PerInst
 	const int32 MaxSupportedSHDegree = GaussianSplatCommon::MaxSupportedSHDegree;
 
 	FInstanceData_GameThread* InstanceData_GT = new(PerInstanceData) FInstanceData_GameThread();
-	InstanceData_GT->Resource = GaussianSplat ? GaussianSplat->GetResource() : FGaussianSplatRenderResource::GetEmptyResource();
+	InstanceData_GT->Resource = GaussianSplat ? GaussianSplat->GetResource() : nullptr;
+	if (InstanceData_GT->Resource == nullptr)
+	{
+		InstanceData_GT->Resource = FGaussianSplatRenderResource::GetEmptyResource();
+	}
 	// CPU simulation needs the resident layout selected during resource initialization.
 	if (IsUsedWithCPUScript() && !InstanceData_GT->Resource->IsInitialized())
 	{
