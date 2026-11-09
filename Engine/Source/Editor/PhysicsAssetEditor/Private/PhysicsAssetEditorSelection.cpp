@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PhysicsAssetEditorSelection.h"
+#include "PhysicsAssetEditorAggGeomUtils.h"
 
 #include "Algo/Find.h"
 #include "Algo/ForEach.h"
@@ -100,15 +101,10 @@ void InitializeSelectionWithFirstPrimitive(FPhysicsAssetEditorSelectedElement& S
 		check(BodySetup);
 		const FKAggregateGeom& AggGeom = BodySetup->AggGeom;
 
-		InitializeSelectionWithFirstPrimitive(Selection, AggGeom.SphereElems);
-		InitializeSelectionWithFirstPrimitive(Selection, AggGeom.BoxElems);
-		InitializeSelectionWithFirstPrimitive(Selection, AggGeom.SphylElems);
-		InitializeSelectionWithFirstPrimitive(Selection, AggGeom.ConvexElems);
-		InitializeSelectionWithFirstPrimitive(Selection, AggGeom.TaperedCapsuleElems);
-		InitializeSelectionWithFirstPrimitive(Selection, AggGeom.LevelSetElems);
-		InitializeSelectionWithFirstPrimitive(Selection, AggGeom.SkinnedLevelSetElems);
-		InitializeSelectionWithFirstPrimitive(Selection, AggGeom.MLLevelSetElems);
-		InitializeSelectionWithFirstPrimitive(Selection, AggGeom.SkinnedTriangleMeshElems);
+		UE::PhysicsAssetEditor::ForEachAggGeomCollection(AggGeom, [&Selection](const EAggCollisionShape::Type, const auto& Collection)
+			{
+				InitializeSelectionWithFirstPrimitive(Selection, Collection);
+			});
 	}
 }
 

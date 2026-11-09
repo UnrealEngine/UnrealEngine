@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PhysicsAssetEditorSharedData.h"
+#include "PhysicsAssetEditorAggGeomUtils.h"
 #include "Animation/MirrorDataTable.h"
 #include "Chaos/GeometryQueries.h"
 #include "Chaos/Box.h"
@@ -98,15 +99,10 @@ TArray<FPhysicsAssetEditorSharedData::FSelection> CreateBodyPrimitivesSelection(
 		check(BodySetup);
 
 		const FKAggregateGeom& AggGeom = BodySetup->AggGeom;
-		SetSelectedBodiesPrimitivesHelper(BodyIndex, AggGeom.SphereElems, NewSelection, Predicate);
-		SetSelectedBodiesPrimitivesHelper(BodyIndex, AggGeom.BoxElems, NewSelection, Predicate);
-		SetSelectedBodiesPrimitivesHelper(BodyIndex, AggGeom.SphylElems, NewSelection, Predicate);
-		SetSelectedBodiesPrimitivesHelper(BodyIndex, AggGeom.ConvexElems, NewSelection, Predicate);
-		SetSelectedBodiesPrimitivesHelper(BodyIndex, AggGeom.TaperedCapsuleElems, NewSelection, Predicate);
-		SetSelectedBodiesPrimitivesHelper(BodyIndex, AggGeom.LevelSetElems, NewSelection, Predicate);
-		SetSelectedBodiesPrimitivesHelper(BodyIndex, AggGeom.SkinnedLevelSetElems, NewSelection, Predicate);
-		SetSelectedBodiesPrimitivesHelper(BodyIndex, AggGeom.MLLevelSetElems, NewSelection, Predicate);
-		SetSelectedBodiesPrimitivesHelper(BodyIndex, AggGeom.SkinnedTriangleMeshElems, NewSelection, Predicate);
+		UE::PhysicsAssetEditor::ForEachAggGeomCollection(AggGeom, [BodyIndex, &NewSelection, &Predicate](const EAggCollisionShape::Type, const auto& Collection)
+			{
+				SetSelectedBodiesPrimitivesHelper(BodyIndex, Collection, NewSelection, Predicate);
+			});
 	}
 
 	return NewSelection;
@@ -178,27 +174,6 @@ template< typename PrimitiveAType, typename PrimitiveBType > bool DoPrimitivesOv
 	// TODO: Add support for FKTaperedCapsuleElem - currently unsupported by Chaos::OverlapQuery / CastHelper
 }
 
-// Applies an operator to all primitives in the supplied geometry that could be included in an RBAN simulation.
-template< typename OperationType > void ForEachRBANPrimitive(FKAggregateGeom& AggregateGeometry, OperationType& Operation)
-{
-	for (FKSphereElem& Elem : AggregateGeometry.SphereElems)
-	{
-		Operation(Elem);
-	}
-
-	for (FKBoxElem& Elem : AggregateGeometry.BoxElems)
-	{
-		Operation(Elem);
-	}
-
-	for (FKSphylElem& Elem : AggregateGeometry.SphylElems)
-	{
-		Operation(Elem);
-	}
-
-	// TODO: Add support for FKTaperedCapsuleElem
-}
-
 // Returns true if any of the primitives in either supplied body overlap.
 bool DoBodiesOverlap(TObjectPtr<USkeletalBodySetup> BodyA, TObjectPtr<USkeletalBodySetup> BodyB, TObjectPtr<UPhysicsAsset> PhysicsAsset, TObjectPtr<UPhysicsAssetEditorSkeletalMeshComponent> EditorSkelComp)
 {
@@ -225,10 +200,10 @@ bool DoBodiesOverlap(TObjectPtr<USkeletalBodySetup> BodyA, TObjectPtr<USkeletalB
 							bIsOverlapping |= DoPrimitivesOverlap(PrimitiveA, BoneTMA, PrimitiveB, BoneTMB);
 						};
 
-					ForEachRBANPrimitive(BodyB->AggGeom, PrimativeOverlapInner); // For each geometry object in Body B
+					UE::PhysicsAssetEditor::ForEachRBANPrimitive(BodyB->AggGeom, PrimativeOverlapInner); // For each geometry object in Body B
 				};
 
-			ForEachRBANPrimitive(BodyA->AggGeom, PrimativeOverlapOuter); // For each geometry object in Body A
+			UE::PhysicsAssetEditor::ForEachRBANPrimitive(BodyA->AggGeom, PrimativeOverlapOuter); // For each geometry object in Body A
 		}
 	}
 
@@ -1999,7 +1974,6 @@ EPhysAssetFitGeomType ConvertAggCollisionShapeTypeToPhysicsAssetGeomType(const E
 	}
 }
 
-
 void FPhysicsAssetEditorSharedData::AutoNameAllPrimitives(int32 BodyIndex, EPhysAssetFitGeomType PrimitiveType)
 {
 	AutoNameAllPrimitives(BodyIndex, ConvertPhysicsAssetGeomTypeToAggCollisionShapeType(PrimitiveType));
@@ -2012,44 +1986,15 @@ void FPhysicsAssetEditorSharedData::AutoNameAllPrimitives(int32 BodyIndex, EAggC
 		return;
 	}
 
-	if (UBodySetup* BodySetup = PhysicsAsset->SkeletalBodySetups[BodyIndex])
+	if (UBodySetup* const BodySetup = PhysicsAsset->SkeletalBodySetups[BodyIndex])
 	{
-		int32 PrimitiveCount = 0;
-		switch (PrimitiveType)
-		{
-		case EAggCollisionShape::Sphere:
-			PrimitiveCount = BodySetup->AggGeom.SphereElems.Num();
-			break;
-		case EAggCollisionShape::Box:
-			PrimitiveCount = BodySetup->AggGeom.BoxElems.Num();
-			break;
-		case EAggCollisionShape::Sphyl:
-			PrimitiveCount = BodySetup->AggGeom.SphylElems.Num();
-			break;
-		case EAggCollisionShape::Convex:
-			PrimitiveCount = BodySetup->AggGeom.ConvexElems.Num();
-			break;
-		case EAggCollisionShape::TaperedCapsule:
-			PrimitiveCount = BodySetup->AggGeom.TaperedCapsuleElems.Num();
-			break;
-		case EAggCollisionShape::LevelSet:
-			PrimitiveCount = BodySetup->AggGeom.LevelSetElems.Num();
-			break;
-		case EAggCollisionShape::SkinnedLevelSet:
-			PrimitiveCount = BodySetup->AggGeom.SkinnedLevelSetElems.Num();
-			break;
-		case EAggCollisionShape::MLLevelSet:
-			PrimitiveCount = BodySetup->AggGeom.MLLevelSetElems.Num();
-			break;
-		case EAggCollisionShape::SkinnedTriangleMesh:
-			PrimitiveCount = BodySetup->AggGeom.SkinnedTriangleMeshElems.Num();
-			break;
-		}
-
-		for (int32 PrimitiveIndex = 0; PrimitiveIndex < PrimitiveCount; PrimitiveIndex++)
-		{
-			AutoNamePrimitive(BodyIndex, PrimitiveType, PrimitiveIndex);
-		}
+		UE::PhysicsAssetEditor::ForAggGeomTypeCollection(PrimitiveType, BodySetup->AggGeom, [this, BodyIndex](const EAggCollisionShape::Type Type, const auto& Collection)
+			{
+				for (int32 Index = 0, Count = Collection.Num(); Index < Count; ++Index)
+				{
+					AutoNamePrimitive(BodyIndex, Type, Index);
+				}
+			});
 	}
 }
 
@@ -2144,55 +2089,81 @@ void FPhysicsAssetEditorSharedData::AutoNamePrimitive(int32 BodyIndex, EAggColli
 
 	if (UBodySetup* BodySetup = PhysicsAsset->SkeletalBodySetups[BodyIndex])
 	{
-		auto SetElementName = [BodySetup, PrimitiveType, &PrimitiveIndex](auto& GeometryCollection, const TCHAR* NamePostfixText)
+		// Resolve the target primitive and its current name.
+		FName CurrentName = NAME_None;
+		bool bValidPrimitive = false;
+
+		UE::PhysicsAssetEditor::ForAggGeomTypeCollection(PrimitiveType, BodySetup->AggGeom, [&PrimitiveIndex, &CurrentName, &bValidPrimitive](const EAggCollisionShape::Type, const auto& Collection)
 			{
 				if (PrimitiveIndex == INDEX_NONE)
 				{
-					PrimitiveIndex = GeometryCollection.Num() - 1;
+					// Default to the last primitive of type in the target body.
+					PrimitiveIndex = Collection.Num() - 1;
 				}
-				if (GeometryCollection.IsValidIndex(PrimitiveIndex))
-				{
-					FName PrimitiveName(FString::Printf(TEXT("%s_%s"), *BodySetup->BoneName.ToString(), NamePostfixText));
-					GeometryCollection[PrimitiveIndex].SetName(PrimitiveName);
-				}
-			};
 
-		if (PrimitiveType == EAggCollisionShape::Sphere)
+				if (Collection.IsValidIndex(PrimitiveIndex))
+				{
+					CurrentName = Collection[PrimitiveIndex].GetName();
+					bValidPrimitive = true;
+				}
+			});
+
+		if (!bValidPrimitive)
 		{
-			SetElementName(BodySetup->AggGeom.SphereElems, TEXT("sphere"));
+			// Target primitive doesn't exist.
+			return;
 		}
-		else if (PrimitiveType == EAggCollisionShape::Box)
+
+		// Find the highest numerical postfix of any matching primitive names of any type.
+		FName PrimitiveName(FString::Printf(TEXT("%s_%s"), *BodySetup->BoneName.ToString(), UE::PhysicsAssetEditor::ConvertAggCollisionShapeTypeToDisplayName(PrimitiveType)));
+		int32 MaxExistingPostfix = INDEX_NONE;
+		bool bCurrentNameIsUnique = true;
+
+		UE::PhysicsAssetEditor::ForEachAggGeomCollection(BodySetup->AggGeom, [PrimitiveType, PrimitiveIndex, &PrimitiveName, &CurrentName, &MaxExistingPostfix, &bCurrentNameIsUnique](const EAggCollisionShape::Type Type, const auto& Collection)
+			{
+				for (int32 Index = 0, Count = Collection.Num(); Index < Count; ++Index)
+				{
+					if (!(PrimitiveType == Type && PrimitiveIndex == Index)) // Ignore the primitive to be renamed.
+					{
+						const FName ExistingName = Collection[Index].GetName();
+
+						// Among primitives of the same type, the earliest keeps a shared name, so naming them in index order numbers any duplicates sequentially.
+						if (ExistingName == CurrentName && (Type != PrimitiveType || Index < PrimitiveIndex))
+						{
+							bCurrentNameIsUnique = false;
+						}
+
+						if (ExistingName.IsEqual(PrimitiveName, ENameCase::IgnoreCase, false)) // Compare name w/o numerical postfix
+						{
+							// A name with no numerical postfix counts as postfix 0 so the first duplicate is given _1.
+							const int32 ExistingNumber = ExistingName.GetNumber();
+							const int32 ExistingPostfix = ExistingNumber == NAME_NO_NUMBER_INTERNAL ? 0 : NAME_INTERNAL_TO_EXTERNAL(ExistingNumber);
+							MaxExistingPostfix = FMath::Max(MaxExistingPostfix, ExistingPostfix);
+						}
+					}
+				}
+			});
+
+		// Keep the existing name if it's already a unique auto-generated name for this bone and shape type.
+		if (bCurrentNameIsUnique && CurrentName.IsEqual(PrimitiveName, ENameCase::IgnoreCase, false))
 		{
-			SetElementName(BodySetup->AggGeom.BoxElems, TEXT("box"));
+			return;
 		}
-		else if (PrimitiveType == EAggCollisionShape::Sphyl)
+
+		// Add a higher numerical postfix to the new name if there are any existing matching names.
+		if (MaxExistingPostfix != INDEX_NONE)
 		{
-			SetElementName(BodySetup->AggGeom.SphylElems, TEXT("capsule"));
+			PrimitiveName.SetNumber(NAME_EXTERNAL_TO_INTERNAL(MaxExistingPostfix + 1));
 		}
-		else if (PrimitiveType == EAggCollisionShape::Convex)
-		{
-			SetElementName(BodySetup->AggGeom.ConvexElems, TEXT("convex"));
-		}
-		else if (PrimitiveType == EAggCollisionShape::TaperedCapsule)
-		{
-			SetElementName(BodySetup->AggGeom.TaperedCapsuleElems, TEXT("tapered_capsule"));
-		}
-		else if (PrimitiveType == EAggCollisionShape::LevelSet)
-		{
-			SetElementName(BodySetup->AggGeom.LevelSetElems, TEXT("level_set"));
-		}
-		else if (PrimitiveType == EAggCollisionShape::SkinnedLevelSet)
-		{
-			SetElementName(BodySetup->AggGeom.SkinnedLevelSetElems, TEXT("skinned_level_set"));
-		}
-		else if (PrimitiveType == EAggCollisionShape::MLLevelSet)
-		{
-			SetElementName(BodySetup->AggGeom.MLLevelSetElems, TEXT("ml_level_set"));
-		}
-		else if (PrimitiveType == EAggCollisionShape::SkinnedTriangleMesh)
-		{
-			SetElementName(BodySetup->AggGeom.SkinnedTriangleMeshElems, TEXT("skinned_triangle_mesh"));
-		}
+
+		// Apply the new name to the target primitive.
+		UE::PhysicsAssetEditor::ForAggGeomTypeCollection(PrimitiveType, BodySetup->AggGeom, [PrimitiveIndex, &PrimitiveName](const EAggCollisionShape::Type, auto& Collection)
+			{
+				if (Collection.IsValidIndex(PrimitiveIndex))
+				{
+					Collection[PrimitiveIndex].SetName(PrimitiveName);
+				}
+			});
 	}
 }
 
@@ -3398,15 +3369,7 @@ void FPhysicsAssetEditorSharedData::DeleteCurrentPrim()
 		// Sort selected primitives by primitive index to ensure we update element indexes correctly as we modify the geometry arrays.
 		SelectedPrimitives.Sort([](const FSelection& LhsElement, const FSelection& RhsElement) -> bool { return LhsElement.GetPrimitiveIndex() < RhsElement.GetPrimitiveIndex(); });
 
-		int32 SphereDeletedCount = 0;
-		int32 BoxDeletedCount = 0;
-		int32 SphylDeletedCount = 0;
-		int32 ConvexDeletedCount = 0;
-		int32 TaperedCapsuleDeletedCount = 0;
-		int32 LevelSetDeletedCount = 0;
-		int32 SkinnedLevelSetDeletedCount = 0;
-		int32 MLLevelSetDeletedCount = 0;
-		int32 SkinnedTriangleMeshDeletedCount = 0;
+		int32 PrimitiveTypeDeletedCount[EAggCollisionShape::Unknown] = {};
 
 		for (int32 i = 0; i < SelectedPrimitives.Num(); ++i)
 		{
@@ -3415,49 +3378,27 @@ void FPhysicsAssetEditorSharedData::DeleteCurrentPrim()
 
 			BodySetup->Modify();
 
-			if (SelectedBody.GetPrimitiveType() == EAggCollisionShape::Sphere)
+			UE::PhysicsAssetEditor::ForAggGeomTypeCollection(SelectedBody.GetPrimitiveType(), BodySetup->AggGeom, [&SelectedBody, &PrimitiveTypeDeletedCount](const EAggCollisionShape::Type Type, auto& Collection)
+				{
+					int32& DeletedCount = PrimitiveTypeDeletedCount[Type];
+					const int32 TargetIndex = SelectedBody.PrimitiveIndex - DeletedCount;
+					if (ensure(Collection.IsValidIndex(TargetIndex)))
+					{
+						Collection.RemoveAt(TargetIndex);
+						++DeletedCount;
+					}
+				});
+
+			if (SelectedBody.GetPrimitiveType() == EAggCollisionShape::Convex)
 			{
-				BodySetup->AggGeom.SphereElems.RemoveAt(SelectedBody.PrimitiveIndex - (SphereDeletedCount++));
-			}
-			else if (SelectedBody.GetPrimitiveType() == EAggCollisionShape::Box)
-			{
-				BodySetup->AggGeom.BoxElems.RemoveAt(SelectedBody.PrimitiveIndex - (BoxDeletedCount++));
-			}
-			else if (SelectedBody.GetPrimitiveType() == EAggCollisionShape::Sphyl)
-			{
-				BodySetup->AggGeom.SphylElems.RemoveAt(SelectedBody.PrimitiveIndex - (SphylDeletedCount++));
-			}
-			else if (SelectedBody.GetPrimitiveType() == EAggCollisionShape::Convex)
-			{
-				BodySetup->AggGeom.ConvexElems.RemoveAt(SelectedBody.PrimitiveIndex - (ConvexDeletedCount++));
 				// Need to invalidate GUID in this case as cooked data must be updated
 				BodySetup->InvalidatePhysicsData();
-			}
-			else if (SelectedBody.GetPrimitiveType() == EAggCollisionShape::TaperedCapsule)
-			{
-				BodySetup->AggGeom.TaperedCapsuleElems.RemoveAt(SelectedBody.PrimitiveIndex - (TaperedCapsuleDeletedCount++));
-			}
-			else if (SelectedBody.GetPrimitiveType() == EAggCollisionShape::LevelSet)
-			{
-				BodySetup->AggGeom.LevelSetElems.RemoveAt(SelectedBody.PrimitiveIndex - (LevelSetDeletedCount++));
-			}
-			else if (SelectedBody.GetPrimitiveType() == EAggCollisionShape::SkinnedLevelSet)
-			{
-				BodySetup->AggGeom.SkinnedLevelSetElems.RemoveAt(SelectedBody.PrimitiveIndex - (SkinnedLevelSetDeletedCount++));
-			}
-			else if (SelectedBody.GetPrimitiveType() == EAggCollisionShape::MLLevelSet)
-			{
-				BodySetup->AggGeom.MLLevelSetElems.RemoveAt(SelectedBody.PrimitiveIndex - (MLLevelSetDeletedCount++));
-			}
-			else if (SelectedBody.GetPrimitiveType() == EAggCollisionShape::SkinnedTriangleMesh)
-			{
-				BodySetup->AggGeom.SkinnedTriangleMeshElems.RemoveAt(SelectedBody.PrimitiveIndex - (SkinnedTriangleMeshDeletedCount++));
 			}
 
 			// If this bone has no more geometry - remove it totally.
 			if (BodySetup->AggGeom.GetElementCount() == 0)
 			{
-				check(i == SelectedPrimitives.Num() - 1);	//we should really only delete on last prim - only reason this is even in for loop is because of API needing body index
+				check(i == SelectedPrimitives.Num() - 1);	// We should really only delete on last prim - only reason this is even in for loop is because of API needing body index
 				if (BodyIndex != INDEX_NONE)
 				{
 					DeleteBody(BodyIndex, false);
@@ -3795,15 +3736,12 @@ void FPhysicsAssetEditorSharedData::PostUndo()
 		{		
 			if (UBodySetup * BodySetup = PhysicsAsset->SkeletalBodySetups[Selection.GetIndex()])
 			{
-				switch (Selection.GetPrimitiveType())
-				{
-				case EAggCollisionShape::Box: bInvalidSelection = BodySetup->AggGeom.BoxElems.Num() <= Selection.GetPrimitiveIndex() ? true : bInvalidSelection; break;
-				case EAggCollisionShape::Convex: bInvalidSelection = BodySetup->AggGeom.ConvexElems.Num() <= Selection.GetPrimitiveIndex() ? true : bInvalidSelection; break;
-				case EAggCollisionShape::Sphere: bInvalidSelection = BodySetup->AggGeom.SphereElems.Num() <= Selection.GetPrimitiveIndex() ? true : bInvalidSelection; break;
-				case EAggCollisionShape::Sphyl: bInvalidSelection = BodySetup->AggGeom.SphylElems.Num() <= Selection.GetPrimitiveIndex() ? true : bInvalidSelection; break;
-				case EAggCollisionShape::TaperedCapsule: bInvalidSelection = BodySetup->AggGeom.TaperedCapsuleElems.Num() <= Selection.GetPrimitiveIndex() ? true : bInvalidSelection; break;
-				default: bInvalidSelection = true;
-				}
+				bool bValidPrimitive = false;
+				UE::PhysicsAssetEditor::ForAggGeomTypeCollection(Selection.GetPrimitiveType(), BodySetup->AggGeom, [&Selection, &bValidPrimitive](const EAggCollisionShape::Type, const auto& Collection)
+					{
+						bValidPrimitive = Collection.IsValidIndex(Selection.GetPrimitiveIndex());
+					});
+				bInvalidSelection = !bValidPrimitive;
 			}
 			else
 			{

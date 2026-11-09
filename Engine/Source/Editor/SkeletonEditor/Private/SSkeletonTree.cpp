@@ -1096,8 +1096,15 @@ TSharedPtr< SWidget > SSkeletonTree::CreateContextMenu()
 			MenuBuilder.EndSection();
 		}
 
-		// Add an empty section so the menu can be extended when there are no optionally-added entries
+		// Add a section so the menu can be extended when there are no optionally-added entries
 		MenuBuilder.BeginSection("SkeletonTreeContextMenu");
+
+		// Sockets and virtual bones add their own labelled rename entries above. This covers renameable items added by custom tree builders.
+		if (CanRenameSelected() && !BoneTreeSelection.HasSelectedOfType<FSkeletonTreeSocketItem>() && !BoneTreeSelection.HasSelectedOfType<FSkeletonTreeVirtualBoneItem>())
+		{
+			MenuBuilder.AddMenuEntry(FGenericCommands::Get().Rename);
+		}
+
 		MenuBuilder.EndSection();
 	}
 

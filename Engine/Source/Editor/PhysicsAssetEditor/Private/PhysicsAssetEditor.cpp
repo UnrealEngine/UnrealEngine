@@ -85,7 +85,6 @@
 #include "SkeletonTreePhysicsConstraintItem.h"
 #include "Misc/ScopedSlowTask.h"
 #include "PhysicsAssetGenerationSettings.h"
-#include "Framework/Commands/GenericCommands.h"
 #include "UICommandList_Pinnable.h"
 #include "IPinnedCommandList.h"
 #include "Widgets/Input/SSpinBox.h"
@@ -2237,7 +2236,6 @@ void FPhysicsAssetEditor::BuildMenuWidgetPrimitives(FMenuBuilder& InMenuBuilder)
 		const FPhysicsAssetEditorCommands& Commands = FPhysicsAssetEditorCommands::Get();
 
 		InMenuBuilder.BeginSection("PrimitiveActions", LOCTEXT("PrimitivesHeader", "Primitives"));
-		InMenuBuilder.AddMenuEntry(FGenericCommands::Get().Rename);
 		InMenuBuilder.AddMenuEntry(Commands.DuplicatePrimitive);
 		InMenuBuilder.AddMenuEntry(Commands.DeletePrimitive);
 		InMenuBuilder.EndSection();

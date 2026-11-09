@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SkeletonTreePhysicsShapeItem.h"
+#include "PhysicsAssetEditorAggGeomUtils.h"
 #include "ISkeletonTree.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Images/SImage.h"
@@ -137,44 +138,13 @@ FString FSkeletonTreePhysicsShapeItem::GetNameAsString() const
 {
 	FString StringName;
 
-	auto GetPrimitiveName = [this, &StringName](const auto& GeometryCollection)
+	UE::PhysicsAssetEditor::ForAggGeomTypeCollection(ShapeType, BodySetup->AggGeom, [this, &StringName](const EAggCollisionShape::Type, const auto& Collection)
 		{
-			if (GeometryCollection.IsValidIndex(ShapeIndex))
+			if (Collection.IsValidIndex(ShapeIndex))
 			{
-				StringName = GeometryCollection[ShapeIndex].GetName().GetPlainNameString();
+				StringName = Collection[ShapeIndex].GetName().ToString();
 			}
-		};
-
-	switch (ShapeType)
-	{
-	case EAggCollisionShape::Sphere:
-		GetPrimitiveName(BodySetup->AggGeom.SphereElems);
-		break;
-	case EAggCollisionShape::Box:
-		GetPrimitiveName(BodySetup->AggGeom.BoxElems);
-		break;
-	case EAggCollisionShape::Sphyl:
-		GetPrimitiveName(BodySetup->AggGeom.SphylElems);
-		break;
-	case EAggCollisionShape::Convex:
-		GetPrimitiveName(BodySetup->AggGeom.ConvexElems);
-		break;
-	case EAggCollisionShape::TaperedCapsule:
-		GetPrimitiveName(BodySetup->AggGeom.TaperedCapsuleElems);
-		break;
-	case EAggCollisionShape::LevelSet:
-		GetPrimitiveName(BodySetup->AggGeom.LevelSetElems);
-		break;
-	case EAggCollisionShape::SkinnedLevelSet:
-		GetPrimitiveName(BodySetup->AggGeom.SkinnedLevelSetElems);
-		break;
-	case EAggCollisionShape::MLLevelSet:
-		GetPrimitiveName(BodySetup->AggGeom.MLLevelSetElems);
-		break;
-	case EAggCollisionShape::SkinnedTriangleMesh:
-		GetPrimitiveName(BodySetup->AggGeom.SkinnedTriangleMeshElems);
-		break;
-	}
+		});
 
 	if(StringName.IsEmpty())
 	{
@@ -197,47 +167,13 @@ void FSkeletonTreePhysicsShapeItem::HandleTextCommitted(const FText& InText, ETe
 
 		BodySetup->Modify();
 
-		auto SetPrimitiveName = [this, InText](auto& GeometryCollection)
+		UE::PhysicsAssetEditor::ForAggGeomTypeCollection(ShapeType, BodySetup->AggGeom, [this, &InText](const EAggCollisionShape::Type, auto& Collection)
 			{
-				if (GeometryCollection.IsValidIndex(ShapeIndex))
+				if (Collection.IsValidIndex(ShapeIndex))
 				{
-					GeometryCollection[ShapeIndex].SetName(*InText.ToString());
+					Collection[ShapeIndex].SetName(*InText.ToString());
 				}
-			};
-
-		switch (ShapeType)
-		{
-		case EAggCollisionShape::Sphere:
-			SetPrimitiveName(BodySetup->AggGeom.SphereElems);
-			break;
-		case EAggCollisionShape::Box:
-			SetPrimitiveName(BodySetup->AggGeom.BoxElems);
-			break;
-		case EAggCollisionShape::Sphyl:
-			SetPrimitiveName(BodySetup->AggGeom.SphylElems);
-			break;
-		case EAggCollisionShape::Convex:
-			SetPrimitiveName(BodySetup->AggGeom.ConvexElems);
-			break;
-		case EAggCollisionShape::TaperedCapsule:
-			SetPrimitiveName(BodySetup->AggGeom.TaperedCapsuleElems);
-			break;
-		case EAggCollisionShape::LevelSet:
-			SetPrimitiveName(BodySetup->AggGeom.LevelSetElems);
-			break;
-		case EAggCollisionShape::SkinnedLevelSet:
-			SetPrimitiveName(BodySetup->AggGeom.SkinnedLevelSetElems);
-			break;
-		case EAggCollisionShape::MLLevelSet:
-			SetPrimitiveName(BodySetup->AggGeom.MLLevelSetElems);
-			break;
-		case EAggCollisionShape::SkinnedTriangleMesh:
-			SetPrimitiveName(BodySetup->AggGeom.SkinnedTriangleMeshElems);
-			break;
-		default:
-			check(false);
-			break;
-		}
+			});
 	}
 }
 
