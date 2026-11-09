@@ -471,6 +471,10 @@ void FGenericPlatformProcess::ConditionalSleep(TFunctionRef<bool()> Condition, f
 
 #include "HAL/PThreadEvent.h"
 
+#ifndef UE59_PTHREAD_EVENT_SCOPE_OUTSIDE_LOCK
+	#define UE59_PTHREAD_EVENT_SCOPE_OUTSIDE_LOCK PLATFORM_WASM
+#endif
+
 bool FPThreadEvent::Wait(uint32 WaitTime, const bool bIgnoreThreadIdleStats /*= false*/)
 {
 	WaitForStats();
@@ -488,6 +492,20 @@ bool FPThreadEvent::Wait(uint32 WaitTime, const bool bIgnoreThreadIdleStats /*= 
 	{
 		gettimeofday(&StartTime, NULL);
 	}
+
+#if UE59_PTHREAD_EVENT_SCOPE_OUTSIDE_LOCK
+	// UE 5.9 (UE-411827): a task worker whose wait has to block opens the oversubscription scope with the event mutex released.
+	// The scope can start a thread and wait for it to run. On Wasm a thread started past the pthread pool needs a new Worker,
+	// which only the browser main thread's event loop can load, and the main thread can be blocked in Trigger on this mutex.
+	// The waiter counts in WaitingThreads while the mutex is released, so the destructor's flush waits for it, and it checks
+	// the event again before it waits. A wait that finds the event already triggered, a poll, or a wait on a thread that can't
+	// oversubscribe opens no scope, as in stock. Any other wait opens the scope once, even if the event is triggered while the
+	// scope opens. While the mutex is released, a Trigger followed by a Reset (either reset mode) is missed, as a woken waiter
+	// misses it in stock, and a timed wait whose deadline passes still takes a trigger that landed in that time. As in stock,
+	// a worker that blocks while it holds a lock the main thread takes can still deadlock. Other pthread platforms keep the
+	// stock order for now; where they create threads on demand it costs a priority inversion rather than a deadlock.
+	TOptional<LowLevelTasks::FOversubscriptionScope> OversubscriptionScope;
+#endif
 
 	LockEventMutex();
 
@@ -514,10 +532,23 @@ bool FPThreadEvent::Wait(uint32 WaitTime, const bool bIgnoreThreadIdleStats /*= 
 		// No event signalled yet.
 		else if (WaitTime != 0)  // not just polling, wait on the condition variable.
 		{
+#if UE59_PTHREAD_EVENT_SCOPE_OUTSIDE_LOCK
+			if (!OversubscriptionScope.IsSet() && LowLevelTasks::Private::FOversubscriptionTls::IsOversubscriptionAllowed())
+			{
+				WaitingThreads++;
+				UnlockEventMutex();
+				OversubscriptionScope.Emplace();
+				LockEventMutex();
+				WaitingThreads--;
+				continue; // the loop checks the event's state again before waiting
+			}
+#endif
 			WaitingThreads++;
 			if (WaitTime == ((uint32)-1)) // infinite wait?
 			{
+#if !UE59_PTHREAD_EVENT_SCOPE_OUTSIDE_LOCK
 				LowLevelTasks::FOversubscriptionScope _; // Let the scheduler know one of its thread might be waiting.
+#endif
 				int rc = pthread_cond_wait(&Condition, &Mutex);  // unlocks Mutex while blocking...
 				check(rc == 0);
 			}
@@ -527,7 +558,9 @@ bool FPThreadEvent::Wait(uint32 WaitTime, const bool bIgnoreThreadIdleStats /*= 
 				const uint32 ms = (StartTime.tv_usec / 1000) + WaitTime;
 				TimeOut.tv_sec = StartTime.tv_sec + (ms / 1000);
 				TimeOut.tv_nsec = (ms % 1000) * 1000000;  // remainder of milliseconds converted to nanoseconds.
+#if !UE59_PTHREAD_EVENT_SCOPE_OUTSIDE_LOCK
 				LowLevelTasks::FOversubscriptionScope _; // Let the scheduler know one of its thread might be waiting.
+#endif
 				int rc = pthread_cond_timedwait(&Condition, &Mutex, &TimeOut);    // unlocks Mutex while blocking...
 				check((rc == 0) || (rc == ETIMEDOUT));
 
