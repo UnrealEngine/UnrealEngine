@@ -738,7 +738,10 @@ void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 		uint32 CurrentPoseSerialNumber = 0;
 		uint32 PreviousPoseSerialNumber = 0;
 
-		auto ReadOutputPose = [this, bInRenderStateRecreating, &CurrentPoseSerialNumber, &PreviousPoseSerialNumber](uint32 InSerialNumber, const FAnimNextGraphLODPose& InPose, const FAnimNextGraphReferencePose& InRefPose)
+		// A new render-output system's serials don't continue the previous system's, so its first pose resets the bone history.
+		bool bHasNewRenderOutputSystem = false;
+
+		auto ReadOutputPose = [this, bInRenderStateRecreating, &CurrentPoseSerialNumber, &PreviousPoseSerialNumber, &bHasNewRenderOutputSystem](uint32 InSerialNumber, const FAnimNextGraphLODPose& InPose, const FAnimNextGraphReferencePose& InRefPose)
 		{
 			WriteSerialNumber = InSerialNumber;
 
@@ -957,7 +960,7 @@ void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 				GetSkinnedAsset(),
 				FMorphTargetWeightMap(),
 				TArray<float>(),
-				EPreviousBoneTransformUpdateMode::None,
+				bHasNewRenderOutputSystem ? EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious : EPreviousBoneTransformUpdateMode::None,
 				FExternalMorphWeightData()
 			);
 
@@ -980,9 +983,10 @@ void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 			// PoseSerialNumber is the render-output system's own counter. When that system changes (e.g. an entry was
 			// added/removed on top of the stack), the previous system's serial is meaningless against the new system's
 			// independent counter -- a coincidental match would make GenerateRenderData skip the read and leave the mesh
-			// on a stale pose. Detect the source change and force a read (serial 0) so the new pose is always picked up.
-			const uint32 LocalWriteSerialNumber = (RenderOutputRef == LastRenderOutputSystemRef) ? WriteSerialNumber : 0u;
-			LastRenderOutputSystemRef = RenderOutputRef;
+			// on a stale pose. Detect the source change and force a read (serial 0) so the new pose is always picked up,
+			// uploaded as a bone history reset. The change stays pending until a pose of the new system was read.
+			bHasNewRenderOutputSystem = (RenderOutputRef != LastRenderOutputSystemRef);
+			const uint32 LocalWriteSerialNumber = bHasNewRenderOutputSystem ? 0u : WriteSerialNumber;
 
 			auto ReadOutputPoseComponent = [LocalWriteSerialNumber = LocalWriteSerialNumber, &bPoseWasRead, &CurrentPoseSerialNumber, &PreviousPoseSerialNumber, &ReadOutputPose](TConstStructView<FUAFSystemOutputComponent> InComponent)
 			{
@@ -997,6 +1001,11 @@ void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 			if (RenderOutputRef.IsValid())
 			{
 				ensure(RenderOutputRef.ReadComponent<FUAFSystemOutputComponent>(ReadOutputPoseComponent));
+			}
+
+			if (bPoseWasRead)
+			{
+				LastRenderOutputSystemRef = RenderOutputRef;
 			}
 		}
 

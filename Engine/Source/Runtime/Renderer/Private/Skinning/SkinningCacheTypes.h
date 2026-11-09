@@ -47,11 +47,25 @@ namespace UE::SkinningCache
 		bool bHasActiveSlotProvider = false;
 	};
 
+	/** Identifies skinned vertices: the bone transform revision and the LOD whose removed bones were reconstructed in the transforms. */
+	struct FPoseKey
+	{
+		uint32 BoneTransformRevision = 0;
+		int32 LODIndex = 0;
+
+		bool operator==(const FPoseKey& Other) const
+		{
+			return BoneTransformRevision == Other.BoneTransformRevision && LODIndex == Other.LODIndex;
+		}
+	};
+
 	/** The latest pose of a single mesh: Revision counts its bone updates, HistoryResetRevision is the revision of its latest history reset. */
 	struct FSingleMeshPose
 	{
 		uint32 Revision = 0;
 		uint32 HistoryResetRevision = 0;
+		/** The key of the latest advance's update; unset when that update didn't identify its vertices. */
+		TOptional<FPoseKey> PoseKey;
 		float ScreenRadiusSquared = 0.0f;
 		int8 LODIndex = 0;
 	};

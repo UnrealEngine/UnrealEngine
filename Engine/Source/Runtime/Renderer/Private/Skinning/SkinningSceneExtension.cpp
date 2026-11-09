@@ -360,6 +360,9 @@ void FSkinningSceneExtension::FinishSkinningBufferUpload(FRDGBuilder& GraphBuild
 	// If we've already uploaded this builder, just return the cached parameters.
 	if (const FSkinningBufferUploadResult* Cached = GraphBuilder.Blackboard.Get<FSkinningBufferUploadResult>())
 	{
+		// A scene update earlier in the graph may have left the transforms readable outside the graph; the caller's passes may write them.
+		GraphBuilder.UseInternalAccessMode(Cached->Parameters.BoneTransforms->Desc.Buffer);
+
 		if (OutParams)
 		{
 			*OutParams = Cached->Parameters;
@@ -494,6 +497,8 @@ void FSkinningSceneExtension::PerformSkinning(
 
 	ON_SCOPE_EXIT
 	{
+		bool bUploadsVertexFactories = false;
+
 		// Vertex factories are updated prior to rendering regardless of whether the skinning is actually executed. They could
 		// technically be part of the updater but a command list task is expensive, so it's batched together with other skinning work.
 		if (!VertexFactoryUpdateList.IsEmpty() || bVertexFactoryFullUpload)
@@ -535,26 +540,22 @@ void FSkinningSceneExtension::PerformSkinning(
 
 				ForEachVertexFactoryHeader(bFullUpload, TaskVertexFactoryUpdateList, [this, &RHICmdList, &ClothPoses](FHeaderData& Data)
 				{
-					const bool bReadsSceneDeformationInputs = !Data.bIsInstanced
-						&& Data.MeshObject->SkinningSceneExtensionPrivateData.HasSceneDeformationInputs();
-
-					FGPUSkinSceneDeformationInputs SceneDeformationInputs;
-					if (bReadsSceneDeformationInputs)
-					{
-						check(DeformationInputs);
-						SceneDeformationInputs = DeformationInputs->GetVertexFactoryInputs(Data.PrimitiveSceneInfo->GetSceneDataId().Index, ClothPoses);
-					}
-
-					Data.MeshObject->UpdateSceneExtensionUniformBuffers(RHICmdList, Data.Pack(), Buffers->TransformDataBufferSRV, bReadsSceneDeformationInputs ? &SceneDeformationInputs : nullptr);
+					UpdateVertexFactoryUniformBuffers(RHICmdList, Data, ClothPoses);
 					Data.bVertexFactoryDirty = false;
 				});
 			});
 
 			VertexFactoryUpdateList.Reset();
+			bUploadsVertexFactories = true;
 		}
 
 		RDG_EVENT_SCOPE(GraphBuilder, "ScatterUpload");
-		ScatterUploadBuilder.Execute(GraphBuilder);
+		const UE::Tasks::FTask UploadTask = ScatterUploadBuilder.Execute(GraphBuilder);
+
+		if (bUploadsVertexFactories)
+		{
+			TaskHandles[VertexFactoryUploadTask] = UploadTask;
+		}
 	};
 
 	if (!GSkinningTransformProviders)
@@ -1240,6 +1241,9 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 						SceneData->VertexFactoryUpdateList.Remove(ScenePrimitiveId.Index);
 					}
 
+					SceneData->NumNaniteHeaders -= Data.bIsNanite ? 1 : 0;
+					check(SceneData->NumNaniteHeaders >= 0);
+
 					SceneData->HeaderDatas.RemoveAt(ScenePrimitiveId.Index);
 				}
 			}
@@ -1288,7 +1292,11 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 		// Before the mesh batches are built (AddStaticMeshes), so the first ones already carry the bounds index.
 		const FSkeletalMeshObject* MeshObject = Proxy->GetMeshObject();
 		const UE::SkinningCache::EMeshKind MeshKind = Proxy->UseInstancing() ? UE::SkinningCache::EMeshKind::Instanced : UE::SkinningCache::EMeshKind::Single;
-		const int32 DynamicMeshBoundsIndex = SceneData->SkinningCacheScheduler->AddPrimitive(PrimitiveSceneInfo->GetSceneDataId().Index, MeshObject, MeshKind);
+		const bool bStartsDemotable = MeshObject
+			&& MeshObject->SkinningSceneExtensionPrivateData.bIsRasterCacheUsed
+			&& !MeshObject->SkinningSceneExtensionPrivateData.bIsRasterCacheRequired;
+
+		const int32 DynamicMeshBoundsIndex = SceneData->SkinningCacheScheduler->AddPrimitive(PrimitiveSceneInfo->GetSceneDataId().Index, MeshObject, MeshKind, bStartsDemotable);
 
 		if (MeshObject)
 		{
@@ -1381,6 +1389,8 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 
 					SceneData->HeaderDatas.EmplaceAt(PersistentIndex, NewHeader);
 
+					SceneData->NumNaniteHeaders += NewHeader.bIsNanite ? 1 : 0;
+
 					if (NewHeader.bIsInstanced && !NewHeader.bIsBatched)
 					{
 						SceneData->UnbatchedInstancedHeaderDataIndices.Emplace(PersistentIndex);
@@ -1395,11 +1405,99 @@ void FSkinningSceneExtension::ApplyVertexFactoryChanges()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Skinning::ApplyVertexFactoryChanges);
 
+	// The uniform buffer upload clears bVertexFactoryDirty; setting it while the upload runs could lose a change.
+	check(TaskHandles[VertexFactoryUploadTask].IsCompleted());
+
 	for (const FSkinningCache::FVertexFactoryChange& Change : SkinningCacheScheduler->TakeVertexFactoryChanges())
 	{
-		Change.MeshObject->SkinningSceneExtensionPrivateData.bIsRasterCacheUsed = (Change.RasterMode == UE::SkinningCache::ERasterMode::Cache);
+		const bool bIsRasterCacheUsed = (Change.RasterMode == UE::SkinningCache::ERasterMode::Cache);
+		ensureMsgf(bIsRasterCacheUsed || !Change.MeshObject->SkinningSceneExtensionPrivateData.bIsRasterCacheUsed, TEXT("Skinning cache: a plan that could not turn primitives away moved primitive %d to inline skinning; its draws were not switched."), Change.PrimitiveIndex);
+
+		Change.MeshObject->SkinningSceneExtensionPrivateData.bIsRasterCacheUsed = bIsRasterCacheUsed;
+		Change.MeshObject->SkinningSceneExtensionPrivateData.bNeedsStaticMeshRebuild = false;
 		Scene.RequestStaticMeshRebuild(SceneData::FPrimitiveId{ Change.PrimitiveIndex });
+
+		FHeaderData* HeaderData = HeaderDatas.IsValidIndex(Change.PrimitiveIndex) ? &HeaderDatas[Change.PrimitiveIndex] : nullptr;
+		if (HeaderData && !HeaderData->bVertexFactoryDirty)
+		{
+			HeaderData->bVertexFactoryDirty = 1;
+			VertexFactoryUpdateList.Emplace(Change.PrimitiveIndex);
+		}
 	}
+}
+
+void FSkinningSceneExtension::UpdateVertexFactoryUniformBuffers(FRHICommandListBase& RHICmdList, const FHeaderData& Data, TArray<FGPUSkinSceneClothPose>& ClothPoses) const
+{
+	const bool bReadsSceneDeformationInputs = !Data.bIsInstanced && Data.MeshObject->SkinningSceneExtensionPrivateData.HasSceneDeformationInputs();
+
+	FGPUSkinSceneDeformationInputs SceneDeformationInputs;
+	if (bReadsSceneDeformationInputs)
+	{
+		check(DeformationInputs);
+		SceneDeformationInputs = DeformationInputs->GetVertexFactoryInputs(Data.PrimitiveSceneInfo->GetSceneDataId().Index, ClothPoses);
+	}
+
+	Data.MeshObject->UpdateSceneExtensionUniformBuffers(RHICmdList, Data.Pack(), Buffers->TransformDataBufferSRV, bReadsSceneDeformationInputs ? &SceneDeformationInputs : nullptr);
+}
+
+
+UE::Tasks::FTask FSkinningSceneExtension::LaunchInlineSwitch(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& SkeletalMeshUploadTask)
+{
+	/*
+	 * Switches primitives that lost their cache entries to inline skinning within this frame.
+	 *
+	 * When storage exceeds its budget, the plan drops the entries of some primitives.
+	 * Their draws would then read storage that no longer holds their vertices.
+	 * Vertex factory changes normally take effect at the next scene update, when cached mesh draw commands are rebuilt.
+	 * That is a frame too late here, so this task applies the switch immediately:
+	 * - it flips the mesh objects to inline skinning;
+	 * - it refreshes their inline vertex factory uniform buffers, which are not updated while a primitive draws from the cache.
+	 * Until the next scene update rebuilds their cached draw commands, which still bind the cache vertex factory,
+	 * these primitives draw through the dynamic path.
+	 *
+	 * Switches from inline to the cache are not urgent, because inline drawing stays correct.
+	 * They wait for the next scene update.
+	 */
+	// Mesh command caching reads which meshes draw from the cache.
+	TArray<UE::Tasks::FTask, TInlineAllocator<6>> Prerequisites =
+	{
+		UE::SkinningCache::GetPlanTask(GraphBuilder),
+		Scene.GetCacheMeshDrawCommandsTask(),
+		TaskHandles[VertexFactoryUploadTask],
+		SkeletalMeshUploadTask,
+		FSkinningDeformationInputs::GetGatherTask(GraphBuilder)
+	};
+
+#if RHI_RAYTRACING
+	Prerequisites.Add(Scene.GetCacheRayTracingPrimitivesTask());
+#endif
+
+	return GraphBuilder.AddCommandListSetupTask([this](FRHICommandList& RHICmdList)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(Skinning::SwitchDrawsToInline);
+
+		TArray<FGPUSkinSceneClothPose> ClothPoses;
+		for (const FSkinningCache::FVertexFactoryChange& Change : SkinningCacheScheduler->GetCache().GetVertexFactoryChanges())
+		{
+			if (Change.RasterMode != UE::SkinningCache::ERasterMode::Inline)
+			{
+				continue;
+			}
+
+			const FHeaderData* Data = HeaderDatas.IsValidIndex(Change.PrimitiveIndex) ? &HeaderDatas[Change.PrimitiveIndex] : nullptr;
+			if (!Data || Data->MeshObject != Change.MeshObject)
+			{
+				continue;
+			}
+
+			Change.MeshObject->SkinningSceneExtensionPrivateData.bIsRasterCacheUsed = false;
+			Change.MeshObject->SkinningSceneExtensionPrivateData.bNeedsStaticMeshRebuild = true;
+			UpdateVertexFactoryUniformBuffers(RHICmdList, *Data, ClothPoses);
+		}
+
+		ValidateDrawsFromCache();
+	},
+	Prerequisites);
 }
 
 bool FSkinningSceneExtension::GetHeaderFromMeshObject(const FSkeletalMeshObject* MeshObject, FHeaderData*& OutHeaderData, int32& OutPrimitiveIndex)
@@ -1445,7 +1543,9 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
 	FSkinningDeformationInputs* SceneDeformationInputs = SceneData->DeformationInputs.Get();
 	UE::DeformationInputs::FUpdatePacket* DeformationInputsUpdate = SceneDeformationInputs ? &SceneDeformationInputs->CreateUpdate(GraphBuilder) : nullptr;
 
-	SetTaskHandle(InitUpdateListTask, GraphBuilder.AddSetupTask([this, UpdatedSceneInfoList, SkeletalMeshSubmitData, SceneDeformationInputs, DeformationInputsUpdate]
+	const uint32 FrameNumber = GFrameCounterRenderThread;
+
+	SetTaskHandle(InitUpdateListTask, GraphBuilder.AddSetupTask([this, UpdatedSceneInfoList, SkeletalMeshSubmitData, SceneDeformationInputs, DeformationInputsUpdate, FrameNumber]
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(Skinning::InitUpdateList);
 
@@ -1469,16 +1569,6 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
 					UE::SkinningCache::FSingleMeshPose& Pose = HeaderData.SingleMeshPose;
 					Pose.LODIndex = int8((LODIndex != INDEX_NONE) ? LODIndex : MeshObject->GetLOD());
 					Pose.ScreenRadiusSquared = MeshObject->MaxDistanceFactor;
-
-					if (bFlipTransformSlots)
-					{
-						++Pose.Revision;
-
-						if (MeshObject->GetBoneTransforms().UpdateMode == EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious)
-						{
-							Pose.HistoryResetRevision = Pose.Revision;
-						}
-					}
 				}
 
 				const bool bUploadRequested             = LODIndex != INDEX_NONE ? HeaderData.Proxy->SetLOD(LODIndex) : false;
@@ -1517,9 +1607,36 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
 					UpdateLambda(*HeaderData, PrimitiveIndex, UpdateEvent.LODIndex, bFlipTransformSlots);
 					HeaderData->UpdateCounter = SceneData->UpdateCounter;
 
-					if (DeformationInputsUpdate)
+					const FSkeletalMeshObject& MeshObject = *UpdateEvent.MeshObject;
+					const bool bIsSingleMesh = !HeaderData->bIsInstanced;
+					const bool bUpdatesDeformationInputs = DeformationInputsUpdate && MeshObject.SkinningSceneExtensionPrivateData.HasSceneDeformationInputs();
+					if (!bIsSingleMesh && !bUpdatesDeformationInputs)
 					{
-						SceneDeformationInputs->AddUpdate(*DeformationInputsUpdate, *UpdateEvent.MeshObject, PrimitiveIndex);
+						continue;
+					}
+
+					FSkeletalMeshObject::FDeformationInputs MeshDeformationInputs;
+					MeshObject.GetDeformationInputs(MeshDeformationInputs);
+
+					if (bIsSingleMesh)
+					{
+						const FSkeletalMeshObject::FBoneTransforms BoneTransforms = MeshObject.GetBoneTransforms();
+
+						const bool bHasBoneTransforms = !BoneTransforms.CurrentTransforms.IsEmpty();
+						const bool bCanDeformWithoutBones = UE::DeformationInputs::CanDeformWithoutBones(MeshDeformationInputs);
+
+						const UE::SkinningCache::FBoneUpdate BoneUpdate =
+						{
+							  .PoseKey = UE::SkinningCache::GetPoseKey(BoneTransforms.CurrentRevisionNumber, UpdateEvent.LODIndex, BoneTransforms.FrameNumber, FrameNumber, bHasBoneTransforms, bCanDeformWithoutBones)
+							, .bResetsHistory = (BoneTransforms.UpdateMode == EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious)
+						};
+
+						UE::SkinningCache::AdvanceSingleMeshPose(HeaderData->SingleMeshPose, BoneUpdate);
+					}
+
+					if (bUpdatesDeformationInputs)
+					{
+						SceneDeformationInputs->AddUpdate(*DeformationInputsUpdate, MeshObject, PrimitiveIndex, MoveTemp(MeshDeformationInputs));
 					}
 				}
 			}
@@ -2294,15 +2411,20 @@ FInstanceLODOverrideParameters UE::InstanceLODOverrides::GetParameters(FRDGBuild
 
 	const FSkinningCacheScheduler* Scheduler = Private::FindScheduler(Scene);
 	const FSkinningCacheInstances::FStateBuffers States = Scheduler ? Scheduler->GetCache().GetInstances().GetStateBuffers(GraphBuilder) : FSkinningCacheInstances::FStateBuffers();
-	GetDefaultParameters(Parameters, GraphBuilder);
 	if (!States.InstanceStates)
 	{
+		GetDefaultParameters(Parameters, GraphBuilder);
 		return Parameters;
 	}
 
 	Parameters.InstanceStates = States.InstanceStates;
 	Parameters.NumInstanceStates = States.NumInstanceStates;
 	return Parameters;
+}
+
+void FSkinningSceneExtension::DeclareRasterModeReadAccess(UE::Tasks::FTaskEvent& Prerequisites) const
+{
+	Prerequisites.AddPrerequisites(SkinningCacheScheduler->GetRasterModeTask());
 }
 
 void FSkinningSceneExtension::FRenderer::PostRender(FRDGBuilder& GraphBuilder)
@@ -2325,6 +2447,15 @@ void FSkinningSceneExtension::FRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 {
 	SCOPED_NAMED_EVENT(FSkinningSceneExtension_FRenderer_UpdateViewData, FColor::Silver);
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(STAT_SkinningSceneExtension);
+
+	// The header tasks write the Nanite header count and the batch headers.
+	SceneData->TaskHandles[AllocBufferSpaceTask].Wait();
+
+	const bool bHasViewDataWork = (SceneData->NumNaniteHeaders > 0) || !SceneData->BatchHeaderDatas.IsEmpty();
+	if (!bHasViewDataWork)
+	{
+		return;
+	}
 
 	FSceneCullingRenderer* SceneCullingRenderer = GetSceneRenderer().GetSceneExtensionsRenderers().GetRendererPtr<FSceneCullingRenderer>();
 	if (!SceneCullingRenderer || !SceneCullingRenderer->IsEnabled())
@@ -2425,6 +2556,7 @@ UE::SkinningCache::FPrimitiveDescInputs FSkinningSceneExtension::GetPrimitiveDes
 
 	const FSkeletalMeshObject::FSkinningSceneExtensionPrivateData& PrivateData = Data.MeshObject->SkinningSceneExtensionPrivateData;
 	Inputs.RasterMode = PrivateData.bIsRasterCacheUsed ? UE::SkinningCache::ERasterMode::Cache : UE::SkinningCache::ERasterMode::Inline;
+	Inputs.bIsRequired = PrivateData.bIsRasterCacheRequired;
 
 	if (!Data.bIsInstanced)
 	{
@@ -2432,7 +2564,6 @@ UE::SkinningCache::FPrimitiveDescInputs FSkinningSceneExtension::GetPrimitiveDes
 		Inputs.PreviousMeshObject = PrivateData.PreviousMeshObject;
 		Inputs.RasterLODMask = PrivateData.RasterLODMask;
 		Inputs.Eligibility = PrivateData.SkinningCacheEligibility;
-		Inputs.bIsRequired = PrivateData.bIsRasterCacheRequired;
 		if (!bCanRayTraceCache)
 		{
 			EnumRemoveFlags(Inputs.Eligibility, ESkinningCacheEligibility::RayTracing);
@@ -2447,7 +2578,6 @@ UE::SkinningCache::FPrimitiveDescInputs FSkinningSceneExtension::GetPrimitiveDes
 	Inputs.bIsBatched = Data.bIsBatched;
 	Inputs.Eligibility = (CacheState.bUsesInstanceLODs ? ESkinningCacheEligibility::Raster : ESkinningCacheEligibility::None)
 		| (bCanRayTraceCache ? ESkinningCacheEligibility::RayTracing : ESkinningCacheEligibility::None);
-	Inputs.bIsRequired = (CacheState.Mode == ESkinningCacheMode::Required);
 	Inputs.bHasActiveSlotProvider = Scene.GetExtension<FSkinningTransformProvider>().ReportsActiveSlots(Data.ProviderId);
 	return Inputs;
 }
@@ -2610,13 +2740,29 @@ void FSkinningSceneExtension::FUpdater::PerformSkinningSceneUpdate(FRDGBuilder& 
 
 	// The frame's first scene update commits and dispatches the skinning cache's plan, so every renderer of the frame reads its entries.
 	FSkinningCacheScheduler& Scheduler = *SceneData->SkinningCacheScheduler;
+	UE::Tasks::FTask InlineSwitchTask;
 	if (bHasRenderViews && Scheduler.CommitPlan(GraphBuilder))
 	{
-		SceneData->ValidateDrawsFromCache();
+		// Only a plan that can turn primitives away switches draws to inline; otherwise no draw changes before the next scene update.
+		const bool bCanSwitchToInline = Scheduler.GetRasterModeTask().IsValid();
+		if (bCanSwitchToInline)
+		{
+			InlineSwitchTask = SceneData->LaunchInlineSwitch(GraphBuilder, SkeletalMeshUploadTask);
+		}
+		else
+		{
+			SceneData->ValidateDrawsFromCache();
+		}
+
 		Scheduler.Dispatch(GraphBuilder, { .Headers = Parameters.Headers, .BoneTransforms = Parameters.BoneTransforms });
 	}
 
+	Scheduler.CompleteRasterModeTask(GraphBuilder, InlineSwitchTask);
+
+	// Mesh deformers and other compute work of this update read the transforms through views the graph doesn't track.
 	// After the skinning cache's reads, so they don't wait on graphics for the access mode change.
+	GraphBuilder.UseExternalAccessMode(Parameters.BoneTransforms->Desc.Buffer, ERHIAccess::SRVMask, ERHIPipeline::All);
+
 	if (SceneData->DeformationInputs)
 	{
 		SceneData->DeformationInputs->UseExternalAccessMode(GraphBuilder);
@@ -2691,6 +2837,9 @@ void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& G
 		SceneData->SkinnedGeometryReadbacks->Update(GraphBuilder, GetGeometry);
 	}
 #endif
+
+	// Later passes read the transforms through views the graph doesn't track.
+	GraphBuilder.UseExternalAccessMode(Parameters.BoneTransforms->Desc.Buffer, ERHIAccess::SRVMask, ERHIPipeline::All);
 }
 
 void FSkinningSceneExtension::ValidateDrawsFromCache() const

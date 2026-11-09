@@ -32,6 +32,12 @@ namespace UE::InstanceLODOverrides
 		{
 			return Min > Max;
 		}
+
+		/** Passes without instance culling draw every instance of a mesh batch: they get one LOD of a primitive with per-instance LODs. */
+		bool IsDrawnWithoutInstanceCulling(int32 LODIndex) const
+		{
+			return IsEmpty() || LODIndex == int32(Min);
+		}
 	};
 
 	/** A read view of the primitives' LOD ranges; empty when the scene has no producer. */

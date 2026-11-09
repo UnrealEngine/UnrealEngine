@@ -138,14 +138,18 @@ namespace UE::SkinningCache
 
 	struct FUpdatePacket
 	{
+		~FUpdatePacket()
+		{
+			checkf(StorageMoves.IsEmpty(), TEXT("Skinning cache: %d storage moves were never copied."), StorageMoves.Num());
+		}
+
 		UE::Tasks::FTask SelectTask;
 		UE::Tasks::FTask PlanTask;
+		UE::Tasks::FTaskEvent RasterModeTask{ UE_SOURCE_LOCATION };
 
 		const FSkinningDeformationInputs* DeformationInputs = nullptr;
 		const RecomputeTangents::FAdjacencyRegistry* Adjacencies = nullptr;
 		FPlanCapacities Capacities;
-
-		/** The storage buffer before the plan; committing the plan can replace it. */
 		FBufferRHIRef StorageBuffer;
 
 		TArray<UE::SkinningCache::EPoseUpdate, SceneRenderingAllocator> PoseUpdates;
@@ -160,9 +164,9 @@ namespace UE::SkinningCache
 		TArray<RecomputeTangents::FGatherDispatch, SceneRenderingAllocator> TangentGatherDispatches;
 
 		TArray<FVertexStreamUpdate, SceneRenderingAllocator> VertexStreamUpdates;
-		TArray<int32> RemovedMeshViewLODs;
-
-		/** Ray tracing slots awaiting a build, with or without a geometry. */
+		TArray<int32> VertexStreamRemovedLODs;
+		TArray<FBlockMove, SceneRenderingAllocator> StorageMoves;
+		FReleaseList RelocatedBlocks;
 		TArray<FSlotRef, SceneRenderingAllocator> UnbuiltRayTracingSlots;
 
 		bool bIsFirstPlanOfFrame = false;
@@ -355,6 +359,8 @@ namespace UE::SkinningCache
 
 	const FPrimitiveLOD* FindLOD(const FPrimitive& Primitive, const TSparseArray<TUniquePtr<FPrimitiveLOD>>& LODs, int32 LODIndex);
 
+	uint32 GetNumPoseBytes(const FPrimitive& Primitive, const TSparseArray<TUniquePtr<FPrimitiveLOD>>& LODs, int32 LODIndex);
+
 	struct FRasterStats
 	{
 		uint64 BudgetBytes = 0;
@@ -414,8 +420,9 @@ public:
 	/**
 	 * [Scene update, before mesh batches are built] The primitive entered the scene. Returns the dynamic mesh bounds index of its LOD 0
 	 * (one slot per LOD, cleared by the next plan), kept until RemovePrimitive, or INDEX_NONE when it has no bounds.
+	 * bStartsDemotable: the primitive draws from the cache without requiring it, so its first plan can switch it to inline skinning.
 	 */
-	RENDERER_API int32 AddPrimitive(int32 PrimitiveIndex, const FSkeletalMeshObject* MeshObject, UE::SkinningCache::EMeshKind MeshKind);
+	RENDERER_API int32 AddPrimitive(int32 PrimitiveIndex, const FSkeletalMeshObject* MeshObject, UE::SkinningCache::EMeshKind MeshKind, bool bStartsDemotable);
 
 	RENDERER_API void UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc& Desc);
 
@@ -486,6 +493,18 @@ public:
 		int32 PrimitiveIndex = INDEX_NONE;
 		UE::SkinningCache::ERasterMode RasterMode = UE::SkinningCache::ERasterMode::Inline;
 	};
+
+	/** The budget can move primitives to inline skinning: optional primitives drawing from the cache, as of the last plan or registered since. */
+	bool CanDemoteRaster() const
+	{
+		return NumDemotablePrimitives > 0;
+	}
+
+	/** The switches decided since the last TakeVertexFactoryChanges, including the last plan's. */
+	TConstArrayView<FVertexFactoryChange> GetVertexFactoryChanges() const
+	{
+		return VertexFactoryChanges;
+	}
 
 	/** The switches the last plan decided for primitives still registered with the same mesh object (start of the next render update). */
 	RENDERER_API TArray<FVertexFactoryChange> TakeVertexFactoryChanges();
@@ -579,7 +598,7 @@ private:
 	void AddVertexStreams(int32 LODHandle, FSkinnedGeometryVertexFactory::FStreamSlots&& StreamSlots, const FSkeletalMeshLODRenderData& LODData);
 
 	UE::SkinningCache::FPrimitiveLODs EnumerateLODs(const FPrimitive& Primitive);
-	void AddToRequiredStorage(TOptional<FStorage::FRequiredSize>& RequiredStorageSize, const FPrimitive& Primitive, const UE::SkinningCache::FLODRange& LODRange) const;
+	void AddToRequiredStorage(TOptional<FStorage::FRequiredSize>& RequiredStorageSize, FStorage::FRequiredSize& OptionalEntriesSize, const FPrimitive& Primitive, const UE::SkinningCache::FLODRange& LODRange) const;
 	void AdmitRasterPrimitives(TConstArrayView<FPrimitive*> BudgetOrder, UE::SkinningCache::FPlanDemand& Demand, FRasterStats& Stats);
 	uint32 GatherLODBoneTransforms(FUpdatePacket& Packet, const FPrimitive& Primitive, const FPrimitiveLOD& LOD) const;
 	void PublishInstanceStates(const FPrimitive& Primitive, FSkinningCacheInstances::FGetSceneInstances GetSceneInstances);
@@ -666,6 +685,7 @@ private:
 
 	FStats ReportedStats;
 	TArray<FVertexFactoryChange> VertexFactoryChanges;
+	int32 NumDemotablePrimitives = 0;
 
 #if RHI_RAYTRACING
 	UE::SkinningCache::RayTracing::FGeometryUpdates RayTracingUpdates;

@@ -259,6 +259,8 @@ public:
 
 		uint32 CurrentRevisionNumber = 0;
 		uint32 PreviousRevisionNumber = 0;
+		uint32 FrameNumber = 0;
+
 		EPreviousBoneTransformUpdateMode UpdateMode = EPreviousBoneTransformUpdateMode::None;
 	};
 
@@ -617,6 +619,11 @@ public:
 			return (RasterLODMask & (1u << LODIndex)) != 0;
 		}
 
+		bool NeedsStaticMeshRebuild() const
+		{
+			return bNeedsStaticMeshRebuild;
+		}
+
 		/** The skinning cache's dynamic mesh bounds index for the LOD's mesh batches, or INDEX_NONE. */
 		int32 GetDynamicMeshBoundsIndex(int32 LODIndex) const
 		{
@@ -636,6 +643,7 @@ public:
 		bool bIsRasterCacheUsed = false;
 		bool bIsRasterCacheRequired = false;
 		bool bHasSceneDeformationInputs = false;
+		bool bNeedsStaticMeshRebuild = false;
 		ESkinningCacheEligibility SkinningCacheEligibility = ESkinningCacheEligibility::None;
 		uint16 RasterLODMask = 0;
 

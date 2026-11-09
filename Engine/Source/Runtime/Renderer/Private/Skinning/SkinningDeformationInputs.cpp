@@ -3,6 +3,7 @@
 #include "Skinning/SkinningDeformationInputs.h"
 #include "Skinning/SkinningCache.h"
 
+#include "Algo/AnyOf.h"
 #include "Animation/MorphTarget.h"
 #include "Components/ExternalMorphSet.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -55,6 +56,21 @@ namespace UE::DeformationInputs
 	{
 		const FMorphTargetVertexInfoBuffers& MorphBuffers = LODData.MorphTargetVertexInfoBuffers;
 		return MorphBuffers.IsRHIInitialized() && MorphBuffers.GetNumMorphs() > 0;
+	}
+
+	static bool HasWeightedMorphTargets(const FSkeletalMeshObject::FDeformationInputs& Inputs)
+	{
+		return Inputs.ActiveMorphTargets && !Inputs.ActiveMorphTargets->IsEmpty();
+	}
+
+	bool CanDeformWithoutBones(const FSkeletalMeshObject::FDeformationInputs& Inputs)
+	{
+		const bool bHasActiveExternalMorphs = Algo::AnyOf(Inputs.ExternalMorphs, [](const FSkeletalMeshObject::FDeformationInputs::FExternalMorphs& Morphs)
+		{
+			return Morphs.bIsActive;
+		});
+
+		return HasWeightedMorphTargets(Inputs) || bHasActiveExternalMorphs || (Inputs.ClothSimulData != nullptr);
 	}
 
 	template<typename RangeType>
@@ -429,17 +445,14 @@ UE::DeformationInputs::FUpdatePacket& FSkinningDeformationInputs::CreateUpdate(F
 	return Packet;
 }
 
-void FSkinningDeformationInputs::AddUpdate(UE::DeformationInputs::FUpdatePacket& Packet, const FSkeletalMeshObject& MeshObject, int32 PrimitiveIndex) const
+void FSkinningDeformationInputs::AddUpdate(UE::DeformationInputs::FUpdatePacket& Packet, const FSkeletalMeshObject& MeshObject, int32 PrimitiveIndex, FSkeletalMeshObject::FDeformationInputs&& Inputs) const
 {
 	using namespace UE::DeformationInputs;
 
-	if (!MeshObject.SkinningSceneExtensionPrivateData.HasSceneDeformationInputs())
-	{
-		return;
-	}
+	check(MeshObject.SkinningSceneExtensionPrivateData.HasSceneDeformationInputs());
 
 	FMeshObjectUpdate Update;
-	MeshObject.GetDeformationInputs(Update.Inputs);
+	Update.Inputs = MoveTemp(Inputs);
 
 	const int32 LODIndex = Update.Inputs.LODIndex;
 	const FSkeletalMeshRenderData& RenderData = MeshObject.GetSkeletalMeshRenderData();
@@ -466,7 +479,7 @@ void FSkinningDeformationInputs::AddUpdate(UE::DeformationInputs::FUpdatePacket&
 	// GPU accumulations keep a range while the LOD has morphs. CPU blends start one when morph targets get weighted
 	// and keep it for the LOD, so unweighting writes zero deltas like the GPU path.
 	{
-		const bool bHasWeightedMorphTargets = Update.Inputs.ActiveMorphTargets && !Update.Inputs.ActiveMorphTargets->IsEmpty();
+		const bool bHasWeightedMorphTargets = HasWeightedMorphTargets(Update.Inputs);
 		const bool bShouldBlendMorphsOnCPU = Update.Inputs.bShouldBlendMorphsOnCPU;
 		const bool bHasRasterMorphs = bShouldBlendMorphsOnCPU
 			? (bHasWeightedMorphTargets || bHasRasterRange)

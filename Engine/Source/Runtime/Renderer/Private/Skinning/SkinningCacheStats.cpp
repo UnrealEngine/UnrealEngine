@@ -32,6 +32,7 @@ DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ray Tracing: Admitted Slots"), STAT_Skinnin
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ray Tracing: Over Budget Slots"), STAT_SkinningCacheRayTracing_OverBudgetSlots, STATGROUP_SkinningCache);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ray Tracing: Static Pose Instances"), STAT_SkinningCacheRayTracing_StaticPoseInstances, STATGROUP_SkinningCache);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ray Tracing: Missing Views (not ray traced)"), STAT_SkinningCacheRayTracing_MissingViews, STATGROUP_SkinningCache);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ray Tracing: Missing Entries (storage full)"), STAT_SkinningCacheRayTracing_MissingEntries, STATGROUP_SkinningCache);
 #endif
 
 CSV_DEFINE_CATEGORY(SkinningRasterCache, true);
@@ -125,6 +126,7 @@ void FSkinningCache::ReportFrameStats(const FStats& Stats)
 	CSV_CUSTOM_STAT(SkinningCache, OverBudgetSlots, int32(Stats.RayTracing.OverBudgetSlots), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(SkinningCache, StaticPoseInstances, int32(Stats.RayTracing.StaticPoseInstances), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(SkinningCache, MissingViews, int32(Stats.RayTracing.MissingViews), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(SkinningCache, MissingRayTracingEntries, int32(Stats.RayTracing.MissingEntries), ECsvCustomStatOp::Set);
 #if !UE_BUILD_SHIPPING
 	NumMissingRayTracingViews += uint64(Stats.RayTracing.MissingViews);
 #endif
@@ -178,6 +180,7 @@ void FSkinningCache::ReportStats(const FStats& Stats)
 	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCacheRayTracing_OverBudgetSlots, RayTracing.OverBudgetSlots);
 	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCacheRayTracing_StaticPoseInstances, RayTracing.StaticPoseInstances);
 	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCacheRayTracing_MissingViews, RayTracing.MissingViews);
+	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCacheRayTracing_MissingEntries, RayTracing.MissingEntries);
 #endif
 
 	UE::SkinningCache::GOverBudgetPrimitives.fetch_add(Stats.Raster.OverBudgetPrimitives - ReportedStats.Raster.OverBudgetPrimitives, std::memory_order_relaxed);

@@ -6,11 +6,14 @@
 
 #include "LocalVertexFactory.h"
 #include "MeshBatch.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "RayTracingInstance.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "SceneInterface.h"
 #include "SkeletalRenderPublic.h"
 #include "SkinningSceneExtensionInterface.h"
+
+CSV_DEFINE_CATEGORY(SkinningCacheRayTracing, true);
 
 void UE::SkinningCache::GatherRayTracingInstances(
 	FRayTracingInstanceCollector& Collector,
@@ -97,15 +100,23 @@ void UE::SkinningCache::GatherRayTracingInstances(
 	}
 
 	const int32 StaticPoseLODIndex = CacheView.StaticPoseLODIndex;
-	const FRayTracingGeometry& StaticGeometry = RenderData.LODRenderData[StaticPoseLODIndex].StaticRayTracingGeometry;
+	const FRayTracingGeometry* CacheReferencePoseGeometry = CacheView.ReferencePoseGeometry;
+	const FRayTracingGeometry& StaticGeometry = CacheReferencePoseGeometry ? *CacheReferencePoseGeometry : RenderData.LODRenderData[StaticPoseLODIndex].StaticRayTracingGeometry;
 	const FLocalVertexFactory* StaticPoseVertexFactory = MeshObject.GetReferencePoseVertexFactory(StaticPoseLODIndex);
+	const bool bIsStaticGeometryReady = CacheReferencePoseGeometry || (StaticGeometry.IsValid() && !StaticGeometry.HasPendingBuildRequest());
+	const bool bHasStaticPoseInstances = !CacheView.StaticPoseInstanceIndices.IsEmpty();
+	bool bTracesStaticPose = false;
+	bool bHasEmptyStaticPoseBatches = false;
 
 	if (StaticGeometry.IsEvicted())
 	{
-		// Keeps the fallback referenced so reference based residency streams it back in.
-		Collector.AddReferencedGeometry(StaticGeometry.GetGeometryHandle());
+		// Referencing an evicted geometry makes it resident again; the static pose is traced once it is ready.
+		if (bHasStaticPoseInstances)
+		{
+			Collector.AddReferencedGeometry(StaticGeometry.GetGeometryHandle());
+		}
 	}
-	else if (!CacheView.StaticPoseInstanceIndices.IsEmpty() && StaticGeometry.IsValid() && !StaticGeometry.HasPendingBuildRequest() && StaticPoseVertexFactory)
+	else if (bHasStaticPoseInstances && bIsStaticGeometryReady && StaticPoseVertexFactory)
 	{
 		// The batches can use the skinning cache vertex factory; the static geometry is the reference pose, drawn by the static vertex factory.
 		TArray<FMeshBatch>& StaticPoseMeshBatches = Collector.AllocateMeshBatchArray();
@@ -130,10 +141,18 @@ void UE::SkinningCache::GatherRayTracingInstances(
 		RayTracingInstance.MaterialsView = StaticPoseMeshBatches;
 		RayTracingInstance.PrimitiveInstanceIndicesView = CacheView.StaticPoseInstanceIndices;
 
-		if (!StaticPoseMeshBatches.IsEmpty())
+		bHasEmptyStaticPoseBatches = StaticPoseMeshBatches.IsEmpty();
+		if (!bHasEmptyStaticPoseBatches)
 		{
 			AddInstance(MoveTemp(RayTracingInstance));
+			bTracesStaticPose = true;
 		}
+	}
+
+	// Without a reference-pose vertex factory or visible sections the static pose instances are untraced by design, not dropped.
+	if (!bTracesStaticPose && !bHasEmptyStaticPoseBatches && StaticPoseVertexFactory && bHasStaticPoseInstances)
+	{
+		CSV_CUSTOM_STAT(SkinningCacheRayTracing, DroppedRayTracingInstances, CacheView.StaticPoseInstanceIndices.Num(), ECsvCustomStatOp::Accumulate);
 	}
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)

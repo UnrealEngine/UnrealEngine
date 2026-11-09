@@ -2,10 +2,13 @@
 
 #include "Skinning/SkinningCacheStorage.h"
 #include "Algo/Sort.h"
+#include "GpuTlsfAllocator.h"
+#include "GpuTlsfCopyPass.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphResources.h"
 #include "RenderGraphUtils.h"
 #include "RHICommandList.h"
+#include "RHIGlobals.h"
 #include "SkinningCacheDefinitions.h"
 
 namespace UE::SkinningCache
@@ -16,7 +19,9 @@ namespace UE::SkinningCache
 	{
 		Buffer.SetExtraUsage(InAdditionalUsage);
 
-		const uint64 RequestedBytes = FMath::Min(InReservedBytes, uint64(MAX_uint32) & ~uint64(Alignment - 1));
+		// Pooled buffers round their size up to whole 64 KiB pages in 32 bits.
+		constexpr uint64 MaxBufferBytes = uint64(MAX_uint32) & ~uint64((64 << 10) - 1);
+		const uint64 RequestedBytes = FMath::Min(InReservedBytes, MaxBufferBytes);
 		const uint64 BufferReservedBytes = Buffer.SetReservedSize(RequestedBytes);
 		ReservedBytes = (BufferReservedBytes != 0) ? FMath::Min(RequestedBytes, BufferReservedBytes) : RequestedBytes;
 	}
@@ -112,6 +117,116 @@ namespace UE::SkinningCache
 	}
 
 	template <typename BufferTraits>
+	bool TStorage<BufferTraits>::ShouldRelocate()
+	{
+		return Buffer.IsReserved() && GetAllocatedBytesEnd() >= GetUsedBytes() + GetCommitGranularity();
+	}
+
+	template <typename BufferTraits>
+	FBlock TStorage<BufferTraits>::AllocateBlockBelow(const FBlock& Block)
+	{
+		const int32 NumUnits = int32(Block.Size / Alignment);
+		const int32 FirstUnit = Allocator.Allocate(NumUnits);
+		const uint64 NewOffset = uint64(FirstUnit) * Alignment;
+
+		// With consolidated free spans the allocator returns the lowest fitting one, and any free span below an allocated block ends at or before it.
+		if (NewOffset >= Block.Offset)
+		{
+			Allocator.Free(FirstUnit, NumUnits);
+			Allocator.Consolidate();
+			return {};
+		}
+
+		return { .Offset = uint32(NewOffset), .Size = Block.Size };
+	}
+
+	template <typename BufferTraits>
+	void TStorage<BufferTraits>::RelocateBlocksDown(TArrayView<FRelocatableBlock> Blocks, const FRelocationBudget& Budget, TArray<FBlockMove, SceneRenderingAllocator>& OutMoves, FReleaseList& OutReleases)
+	{
+		Allocator.Consolidate();
+
+		Algo::Sort(Blocks, [](const FRelocatableBlock& A, const FRelocatableBlock& B)
+		{
+			return A.Block->Offset > B.Block->Offset;
+		});
+
+		uint32 NumAttempts = 0;
+		uint64 NumCopiedBytes = 0;
+
+		// No free span below fits a block this size, so larger blocks are skipped without an attempt.
+		uint32 MinFailedSize = MAX_uint32;
+
+		// A pass that runs out of attempts resumes below its last attempt, so blocks that cannot move never pin the ones below them.
+		const uint32 ScanEndOffset = RelocationScanEndOffset;
+		RelocationScanEndOffset = MAX_uint32;
+		uint32 LastAttemptedOffset = MAX_uint32;
+
+		for (const FRelocatableBlock& Item : Blocks)
+		{
+			if (NumAttempts >= Budget.MaxNumAttempts)
+			{
+				RelocationScanEndOffset = LastAttemptedOffset;
+				break;
+			}
+
+			if (Item.Block->Offset >= ScanEndOffset)
+			{
+				continue;
+			}
+
+			if (Item.Block->Size >= MinFailedSize)
+			{
+				continue;
+			}
+
+			// A block larger than the byte budget can still be the first copy, so it is not pinned above the used bytes forever.
+			const uint64 NumBlockCopyBytes = Item.bHasContents ? Item.Block->Size : 0;
+			const bool bExceedsCopyBudget = (NumCopiedBytes > 0) && (NumCopiedBytes + NumBlockCopyBytes > Budget.MaxNumCopiedBytes);
+			if (bExceedsCopyBudget)
+			{
+				continue;
+			}
+
+			++NumAttempts;
+			LastAttemptedOffset = Item.Block->Offset;
+
+			const FBlock NewBlock = AllocateBlockBelow(*Item.Block);
+			if (!NewBlock.IsValid())
+			{
+				MinFailedSize = Item.Block->Size;
+				continue;
+			}
+
+			if (Item.bHasContents)
+			{
+				OutMoves.Add({ .SourceOffset = Item.Block->Offset, .DestOffset = NewBlock.Offset, .NumBytes = NewBlock.Size });
+				NumCopiedBytes += NumBlockCopyBytes;
+			}
+
+			OutReleases.AddBlock(*this, *Item.Block);
+			*Item.Block = NewBlock;
+		}
+	}
+
+	void AddBlockMovePass(FRDGBuilder& GraphBuilder, FRDGBufferRef Buffer, TConstArrayView<FBlockMove> Moves)
+	{
+		if (Moves.IsEmpty())
+		{
+			return;
+		}
+
+		TArray<FGpuTlsfCopyOp, SceneRenderingAllocator> CopyOps;
+		CopyOps.Reserve(Moves.Num());
+
+		for (const FBlockMove& Move : Moves)
+		{
+			CopyOps.Add({ .SrcOffset = Move.SourceOffset, .DstOffset = Move.DestOffset, .Size = Move.NumBytes });
+		}
+
+		AddGpuTlsfCopyPass(GraphBuilder, Buffer, CopyOps);
+	}
+
+	template <typename BufferTraits>
 	void TStorage<BufferTraits>::Update(FRDGBuilder& GraphBuilder, const TOptional<FRequiredSize>& RequiredSize)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::UpdateStorage);
@@ -150,13 +265,14 @@ namespace UE::SkinningCache
 	template <typename BufferTraits>
 	int32 TStorage<BufferTraits>::GetNumNeededWords(uint64 NumAllocatedBytes) const
 	{
-		constexpr uint32 CommitGranularity = 1u << 20;
-		constexpr uint64 ShrinkSlackBytes = uint64(4) << 20;
+		const bool bIsReserved = Buffer.IsReserved();
+		const uint64 CommitGranularity = GetCommitGranularity();
+		const uint64 ShrinkSlackBytes = bIsReserved ? 2 * CommitGranularity : (uint64(4) << 20);
 
 		// Vertex views of the last entry may read less than one vertex past its end.
 		constexpr uint64 TailBytes = SKINNING_CACHE_NUM_POSITION_BYTES;
 
-		uint64 NeededBytes = Align(FMath::Max(NumAllocatedBytes + TailBytes, uint64(CommitGranularity)), uint64(CommitGranularity));
+		uint64 NeededBytes = Align(FMath::Max(NumAllocatedBytes + TailBytes, CommitGranularity), CommitGranularity);
 		const uint64 CommittedBytes = GetCommittedBytes();
 		if (NeededBytes < CommittedBytes && CommittedBytes - NeededBytes < ShrinkSlackBytes)
 		{
@@ -164,6 +280,12 @@ namespace UE::SkinningCache
 		}
 
 		return int32(FMath::Min(NeededBytes, ReservedBytes) / sizeof(uint32));
+	}
+
+	template <typename BufferTraits>
+	uint64 TStorage<BufferTraits>::GetCommitGranularity() const
+	{
+		return Buffer.IsReserved() ? uint64(4 * GRHIGlobals.ReservedResources.TileSizeInBytes) : (uint64(1) << 20);
 	}
 
 	template <typename BufferTraits>
@@ -197,6 +319,17 @@ namespace UE::SkinningCache
 		}
 
 		Entry = FEntry();
+	}
+
+	void FSlotEntries::AppendRelocatableBlocks(TArray<FRelocatableBlock, SceneRenderingAllocator>& OutBlocks)
+	{
+		for (FEntry& Entry : Entries)
+		{
+			if (Entry.IsAllocated())
+			{
+				OutBlocks.Add({ .Block = &Entry.Block, .bHasContents = Entry.bHasPose });
+			}
+		}
 	}
 
 	void FSlotEntries::SetNumSlots(uint32 NumSlots, IBlockSource& Source, FReleaseList& OutReleases)

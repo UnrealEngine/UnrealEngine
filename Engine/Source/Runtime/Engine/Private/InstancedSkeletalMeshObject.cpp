@@ -34,7 +34,8 @@ void FInstancedSkeletalMeshObject::InitSkinningCacheState(const FInstancedSkinne
 
 	// Draws start from the cache when it is active, so the common case never switches vertex factory (the cache switches over budget meshes
 	// to inline). Without inline skinning shaders the cached vertex factory is the only one.
-	SkinningSceneExtensionPrivateData.bIsRasterCacheUsed = (Mode == ESkinningCacheMode::Required)
+	SkinningSceneExtensionPrivateData.bIsRasterCacheRequired = (Mode == ESkinningCacheMode::Required);
+	SkinningSceneExtensionPrivateData.bIsRasterCacheUsed = SkinningSceneExtensionPrivateData.bIsRasterCacheRequired
 		|| (Mode == ESkinningCacheMode::Allowed && UE::SkinningCache::IsRasterCacheActive());
 
 	if (bIsStaticMesh)
@@ -157,6 +158,12 @@ void FInstancedSkeletalMeshObject::UpdateSceneExtensionUniformBuffers(
 	{
 		check(DynamicData);
 
+		// Draws from the cache don't read the inline vertex factories; switching to inline updates them.
+		if (SkinningSceneExtensionPrivateData.bIsRasterCacheUsed)
+		{
+			return;
+		}
+
 		const auto UpdateVertexFactory = [&] (int32 LODIndex)
 		{
 			for (const TUniquePtr<FGPUBaseSkinVertexFactory>& VertexFactory : LODs[LODIndex].VertexFactories)
@@ -168,7 +175,9 @@ void FInstancedSkeletalMeshObject::UpdateSceneExtensionUniformBuffers(
 			}
 		};
 
-		if (bUseGpuLodSelection)
+		// Instances that select their own LOD draw every LOD.
+		const bool bDrawsEveryLOD = bUseGpuLodSelection || SkinningCacheState.bUsesInstanceLODs;
+		if (bDrawsEveryLOD)
 		{
 			for (int32 LODIndex = 0; LODIndex < LODs.Num(); ++LODIndex)
 			{

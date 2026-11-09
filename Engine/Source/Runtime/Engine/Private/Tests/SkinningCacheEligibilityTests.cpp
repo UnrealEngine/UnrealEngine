@@ -187,4 +187,69 @@ bool FSkinningCacheRasterLODTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheValidSectionsTest,
+	"System.Renderer.SkinningCache.Eligibility.ValidSections",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FSkinningCacheValidSectionsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::SkinningCache;
+
+	struct FSection
+	{
+		uint32 NumTriangles;
+		bool bDisabled;
+	};
+
+	struct FCase
+	{
+		const TCHAR* Name;
+		TArray<FSection> Sections;
+		bool bExpected;
+	};
+
+	const FCase Cases[] =
+	{
+		{ TEXT("No sections"),                        {},                                false },
+		{ TEXT("Only disabled sections"),             { { 12, true }, { 30, true } },    false },
+		{ TEXT("Only sections without triangles"),    { { 0, false } },                  false },
+		{ TEXT("A valid section among others"),    { { 12, true }, { 0, false }, { 4, false } }, true },
+	};
+
+	for (const FCase& Case : Cases)
+	{
+		const bool bAddRef = false;
+		FSkeletalMeshLODRenderData LODData(bAddRef);
+		for (const FSection& Section : Case.Sections)
+		{
+			FSkelMeshRenderSection& RenderSection = LODData.RenderSections.AddDefaulted_GetRef();
+			RenderSection.NumTriangles = Section.NumTriangles;
+			RenderSection.bDisabled = Section.bDisabled;
+		}
+
+		TestEqual(Case.Name, HasValidSections(LODData), Case.bExpected);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheRenderDataWithoutVerticesTest,
+	"System.Renderer.SkinningCache.Eligibility.RenderDataWithoutVertices",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FSkinningCacheRenderDataWithoutVerticesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::SkinningCache;
+
+	FSkeletalMeshRenderData NoLODs;
+	TestFalse(TEXT("Render data without LODs"), CanServeRenderData(NoLODs));
+
+	FSkeletalMeshRenderData EmptyLODs;
+	EmptyLODs.LODRenderData.Add(new FSkeletalMeshLODRenderData());
+	EmptyLODs.LODRenderData.Add(new FSkeletalMeshLODRenderData());
+	TestFalse(TEXT("Render data whose LODs have no vertices"), CanServeRenderData(EmptyLODs));
+
+	return true;
+}
+
 #endif

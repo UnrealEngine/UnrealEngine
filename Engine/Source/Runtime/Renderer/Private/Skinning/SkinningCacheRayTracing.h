@@ -29,6 +29,7 @@ namespace UE::SkinningCache
 		int64 OverBudgetSlots = 0;
 		int64 StaticPoseInstances = 0;
 		int64 MissingViews = 0;
+		int64 MissingEntries = 0;
 	};
 
 #if RHI_RAYTRACING
@@ -92,6 +93,17 @@ namespace UE::SkinningCache
 		TArray<FSkinningRayTracingSlot> RayTracedSlots;
 		TArray<uint32> StaticPoseInstanceIndices;
 		uint32 NumPlansSinceRelevant = 0;
+
+		/** The shared reference-pose BLAS the static pose instances trace; INDEX_NONE when the primitive holds none. */
+		int32 ReferencePoseHandle = INDEX_NONE;
+		uint32 NumPlansSinceReferencePoseUsed = 0;
+
+		/**
+		 * Set when creating the BLAS failed: the LOD has no triangles or ray tracing geometry can't be created.
+		 * The primitive retries only after a hand-off to a new mesh object; until then its static pose instances
+		 * trace the render data's static geometry when that is valid.
+		 */
+		bool bHasReferencePoseFailure = false;
 	};
 
 	struct FPrimitiveLOD;
@@ -146,6 +158,19 @@ namespace UE::SkinningCache::RayTracing
 
 		void SelectInitialBuilds(TArrayView<Budget::FRayTracingBuildCandidate> BuildCandidates, bool bCompactsStorage);
 
+		/**
+		 * While a single mesh primitive has static pose instances, holds a reference-pose BLAS of its coarsest LOD (shared per mesh)
+		 * and queues its build for this frame. Releases it once it has been unused for a while.
+		 */
+		void UpdateReferencePose(FRHICommandListBase& RHICmdList, FPrimitive& Primitive);
+
+		/** The primitive's reference-pose BLAS, built before any render traces it; null when it holds none. */
+		const FRayTracingGeometry* GetReferencePoseGeometry(const FPrimitive& Primitive) const;
+
+#if !UE_BUILD_SHIPPING
+		void AuditReferencePoses(const FPrimitives& Primitives, TArray<FString>& OutErrors) const;
+#endif
+
 		/** Bytes of all geometries, including released ones not yet reclaimed. */
 		uint64 GetNumBLASBytes() const
 		{
@@ -165,7 +190,24 @@ namespace UE::SkinningCache::RayTracing
 			TArray<FRDGBufferRef, SceneRenderingAllocator>& OutBuildInputs) override;
 
 	private:
+		using FReferencePoseKey = TPair<const FSkeletalMeshRenderData*, int32>;
+
+		struct FReferencePose
+		{
+			FReferencePoseKey Key;
+			TUniquePtr<FSkinnedRayTracingGeometry> Geometry;
+			int32 NumUsers = 0;
+			EBLASState State = EBLASState::Unbuilt;
+		};
+
 		void ReleaseSlot(FRayTracingSlot& Slot);
+
+		/**
+		 * Returns whether the primitive holds one. Leaves it without one while the LOD's buffers are not ready, and after a failure
+		 * to create the BLAS (which marks the failure).
+		 */
+		bool AcquireReferencePose(FRHICommandListBase& RHICmdList, FPrimitive& Primitive);
+		void ReleaseReferencePose(FPrimitive& Primitive);
 
 		TSharedRef<FStorage> Storage;
 		TArray<TUniquePtr<FSkinnedRayTracingGeometry>> ReleasedGeometries;
@@ -173,11 +215,19 @@ namespace UE::SkinningCache::RayTracing
 		TArray<FSlotRef> InitialBuilds;
 		/** Requested by every render while built and marked for update. */
 		TArray<FSlotRef> RefitSlots;
+		/** Built and not marked for update: requested only by the render that moves geometries to a replaced storage buffer. */
+		TArray<FSlotRef> HeldSlots;
 		/** By scene primitive index. */
 		TBitArray<> GatheredPrimitives;
 		uint64 NumBLASBytes = 0;
 		/** Built geometries read a replaced storage buffer until their next refit, which the next render requests regardless of the budget. */
 		bool bHasReplacedStorageBuffer = false;
+
+		TSparseArray<FReferencePose> ReferencePoses;
+		/** By render data and LOD; every pooled reference pose has a geometry. */
+		TMap<FReferencePoseKey, int32> ReferencePoseHandles;
+		/** The pending reference poses, queued by the plan; requested by the next render that ray traces. */
+		TArray<int32> ReferencePoseBuilds;
 	};
 
 	// Per primitive (no queued work)
@@ -187,6 +237,21 @@ namespace UE::SkinningCache::RayTracing
 	void GroupSlotInstances(FPrimitive& Primitive, TConstArrayView<uint32> InstanceSkinningData, int32 NumInstances);
 
 	void UpdateRelevance(FPrimitive& Primitive, bool bIsNearRayTracedView);
+
+	/** The ray tracing budget, unlimited when it is 0. */
+	uint64 GetMaxRequiredEntryBytes();
+
+	/**
+	 * Whether admission considers a slot whose instances' finest LOD is FinestLOD (MAX_int8 without instances): slots with
+	 * instances, and every slot of a primitive without an active slot provider.
+	 */
+	bool IsCandidateSlot(const FPrimitive& Primitive, int32 FinestLOD);
+
+	/**
+	 * Adds the entries only ray traced that a relevant primitive's slots lack at the LODs admission selects from FinestLODs
+	 * within the budget (by slot, the finest LOD of its instances; MAX_int8 without instances).
+	 */
+	void AddToRequiredStorage(FStorage::FRequiredSize& EntriesSize, const FPrimitive& Primitive, const FLODs& LODs, TConstArrayView<int8> FinestLODs, FLODRange SelectableLODs);
 
 	void AdmitSlots(
 		FPrimitives& Primitives,

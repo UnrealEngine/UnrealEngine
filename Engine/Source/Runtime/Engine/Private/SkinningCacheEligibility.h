@@ -7,6 +7,7 @@
 #include "RHIShaderPlatform.h"
 #include "SkinningSceneExtensionInterface.h"
 
+class FSkeletalMeshLODRenderData;
 class FSkeletalMeshRenderData;
 enum class EBoneTransformStorageMode : uint8;
 enum class ESkinCacheUsage : uint8;
@@ -35,6 +36,8 @@ namespace UE::SkinningCache
 	/** A single skeletal mesh LOD draws from the skinning cache: the component's usage, else the asset LOD's usage, else the default. */
 	bool IsRasterCacheLOD(ESkinCacheUsage ComponentUsage, ESkinCacheUsage AssetUsage, bool bIsIncludedByDefault);
 
+	bool HasValidSections(const FSkeletalMeshLODRenderData& LODData);
+
 	/** Raster cache mode after applying render-data support, transform layout, platform requirements, and mesh usage. */
 	ESkinningCacheMode GetInstancedSkinnedMeshMode(
 		const FInstancedSkinnedMeshSceneProxyDesc& MeshDesc,
@@ -50,8 +53,8 @@ namespace UE::SkinningCache
 
 	/**
 	 * What the skinning cache serves for a single skeletal mesh: no mesh deformer on any LOD,
-	 * morph targets and cloth only when IsDeformationInputsSupported, raster for the LODs in OutRasterLODMask
-	 * (every LOD without inline skinning shaders, else by usage and r.SkinCache.DefaultBehavior), ray tracing for every LOD.
+	 * morph targets and cloth only when IsDeformationInputsSupported, raster for the LODs in OutRasterLODMask (LODs with valid sections:
+	 * all of them without inline skinning shaders, else by usage and r.SkinCache.DefaultBehavior), ray tracing for every LOD.
 	 * Sections that recompute tangents keep their skinned tangents on platforms where the cache cannot recompute them.
 	 */
 	ESkinningCacheEligibility GetSkeletalMeshEligibility(

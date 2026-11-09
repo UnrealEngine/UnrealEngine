@@ -3345,6 +3345,7 @@ void USkinnedMeshComponent::SetLeaderPoseComponent(class USkinnedMeshComponent* 
 
 	// now we have valid Leader pose, set it
 	LeaderPoseComponent = ValidNewLeaderPose;
+	const bool bHasNewBoneSource = (OldLeaderPoseComponent != ValidNewLeaderPose);
 	if (ValidNewLeaderPose)
 	{
 		bool bAddNew = true;
@@ -3375,7 +3376,7 @@ void USkinnedMeshComponent::SetLeaderPoseComponent(class USkinnedMeshComponent* 
 		PrimaryComponentTick.AddPrerequisite(ValidNewLeaderPose, ValidNewLeaderPose->PrimaryComponentTick);
 	}
 
-	if ((OldLeaderPoseComponent != nullptr) && (OldLeaderPoseComponent != ValidNewLeaderPose))
+	if ((OldLeaderPoseComponent != nullptr) && bHasNewBoneSource)
 	{
 		OldLeaderPoseComponent->RemoveFollowerPoseComponent(this);
 
@@ -3390,6 +3391,13 @@ void USkinnedMeshComponent::SetLeaderPoseComponent(class USkinnedMeshComponent* 
 	AllocateTransformData();
 	RecreatePhysicsState();
 	UpdateLeaderBoneMap();
+
+	// Bones from another source don't continue the previous ones, so the next send resets history. Detached bones
+	// are sent once the next pose update refreshes them; until then the last sent bones stay.
+	if (bHasNewBoneSource)
+	{
+		bBoneTransformTeleported = true;
+	}
 
 	// Update Follower in case Leader has already been ticked, and we won't get an update for another frame.
 	if (ValidNewLeaderPose)
@@ -3411,6 +3419,12 @@ void USkinnedMeshComponent::SetLeaderPoseComponent(class USkinnedMeshComponent* 
 					FollowerComp->SetLeaderPoseComponent(ValidNewLeaderPose);
 				}
 			}
+		}
+
+		// The leader may not update again soon, so its current bones are sent even if this component isn't rendered.
+		if (bHasNewBoneSource)
+		{
+			bForceMeshObjectUpdate = true;
 		}
 
 		UpdateFollowerComponent();
@@ -4398,6 +4412,10 @@ void USkinnedMeshComponent::SetRefPoseOverride(const TArray<FTransform>& NewRefP
 		// Precompute inverse so we can use from-refpose-skin vertices.
 		RefPoseOverride->RefBasesInvMatrix[BoneIndex] = CachedComposedRefPoseMatrices[BoneIndex].Inverse();
 	}
+
+	// Skinning with a new reference pose doesn't continue the previous one: the next send uploads it and resets history.
+	bBoneTransformTeleported = true;
+	bForceMeshObjectUpdate = true;
 }
 
 void USkinnedMeshComponent::ClearRefPoseOverride()
@@ -4406,6 +4424,10 @@ void USkinnedMeshComponent::ClearRefPoseOverride()
 	if (RefPoseOverride)
 	{
 		RefPoseOverride = nullptr;
+
+		// Skinning with the asset's reference pose doesn't continue the override: the next send uploads it and resets history.
+		bBoneTransformTeleported = true;
+		bForceMeshObjectUpdate = true;
 	}
 }
 

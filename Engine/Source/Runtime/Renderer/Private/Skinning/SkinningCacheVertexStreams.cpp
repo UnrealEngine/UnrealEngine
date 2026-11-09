@@ -19,11 +19,36 @@ namespace UE::SkinningCache
 		};
 	}
 
+	TOptional<FStreamBinding> SelectStreamBinding(const FStreamBinding& Bound, const FVertexStreamUpdate& Update, FRHIBuffer* Storage)
+	{
+		const bool bReadsStorage = Update.Offsets.IsSet() && Storage;
+		const FStreamBinding Stream =
+		{
+			  .PositionsBuffer = bReadsStorage ? Storage : Update.StaticPositions
+			, .PositionsOffset = bReadsStorage ? Update.Offsets->Positions : 0
+			, .bReadsStorage = bReadsStorage
+		};
+
+		const bool bIsUpdateRequested = bReadsStorage && Update.bRequestsBindingUpdate;
+		if (!bIsUpdateRequested && (Stream == Bound))
+		{
+			return {};
+		}
+
+		return Stream;
+	}
+
 	void FVertexStreamBinder::AddLOD(int32 LODHandle, FSkinnedGeometryVertexFactory::FStreamSlots&& Slots, bool bHasHighPrecisionTangents)
 	{
 		if (SlotsByLOD.Num() <= LODHandle)
 		{
 			SlotsByLOD.SetNum(LODHandle + 1);
+		}
+
+		// Re-registering a LOD (new stream slots) drops its binding, so its next update binds the new slots.
+		if (SlotsByLOD[LODHandle].Slots.Positions)
+		{
+			PendingRemovedLODs.Add(LODHandle);
 		}
 
 		SlotsByLOD[LODHandle] = { .Slots = MoveTemp(Slots), .bHasHighPrecisionTangents = bHasHighPrecisionTangents };
@@ -36,17 +61,17 @@ namespace UE::SkinningCache
 			return;
 		}
 
-		if (SlotsByLOD[LODHandle].Slots.LooseParametersUniformBuffer)
+		if (SlotsByLOD[LODHandle].Slots.Positions)
 		{
-			RemovedMeshViewLODs.Add(LODHandle);
+			PendingRemovedLODs.Add(LODHandle);
 		}
 
 		SlotsByLOD[LODHandle] = {};
 	}
 
-	TArray<int32> FVertexStreamBinder::TakeRemovedMeshViewLODs()
+	TArray<int32> FVertexStreamBinder::TakeRemovedLODs()
 	{
-		return MoveTemp(RemovedMeshViewLODs);
+		return MoveTemp(PendingRemovedLODs);
 	}
 
 	void FVertexStreamBinder::AddUpdate(int32 LODHandle, const FSlotEntries::FEntry& Entry, uint32 NumPoseBytes, TArray<FVertexStreamUpdate, SceneRenderingAllocator>& OutUpdates) const
@@ -74,19 +99,13 @@ namespace UE::SkinningCache
 		if (Entry.HasPreviousPose())
 		{
 			Update.Offsets = GetPoseOffsets(Entry.Block.Offset, Entry.CurrentPoseHalf, NumPoseBytes, LODSlots.bHasHighPrecisionTangents);
+			Update.bRequestsBindingUpdate = Entry.bWasSkinnedLastPlan;
 		}
 	}
 
-	void FVertexStreamBinder::UpdateMeshViews(FRHICommandList& RHICmdList, FRHIBuffer* Storage, const FVertexStreamUpdate& Update, uint32 FrameNumber)
+	void FVertexStreamBinder::UpdateMeshViews(FRHICommandList& RHICmdList, const FVertexStreamUpdate& Update, FRHIBuffer* Storage, FLODBinding& Binding, uint32 FrameNumber)
 	{
 		const TOptional<FPoseOffsets> Offsets = Storage ? Update.Offsets : TOptional<FPoseOffsets>();
-
-		if (MeshViewBindings.Num() <= Update.LODHandle)
-		{
-			MeshViewBindings.SetNum(Update.LODHandle + 1);
-		}
-
-		FMeshViewBinding& Binding = MeshViewBindings[Update.LODHandle];
 		FRHIBuffer* PositionsBuffer = Update.StaticPositions;
 		uint32 PositionsOffset = 0;
 		FRHIShaderResourceView* PositionsView = Update.StaticPositionsView;
@@ -154,27 +173,42 @@ namespace UE::SkinningCache
 	{
 		if (ViewsStorage != Storage)
 		{
-			MeshViewBindings.Reset();
+			Bindings.Reset();
 			ViewsStorage = Storage;
 		}
 
 		for (const int32 LODHandle : RemovedLODs)
 		{
-			if (MeshViewBindings.IsValidIndex(LODHandle))
+			if (Bindings.IsValidIndex(LODHandle))
 			{
-				MeshViewBindings[LODHandle] = {};
+				Bindings[LODHandle] = {};
 			}
 		}
 
 		for (const FVertexStreamUpdate& Update : Updates)
 		{
-			if (Update.MeshViewParameters)
+			if (Bindings.Num() <= Update.LODHandle)
 			{
-				UpdateMeshViews(RHICmdList, Storage, Update, FrameNumber);
+				Bindings.SetNum(Update.LODHandle + 1);
+			}
+
+			FLODBinding& Binding = Bindings[Update.LODHandle];
+			const TOptional<FStreamBinding> NewStream = SelectStreamBinding(Binding.Stream, Update, Storage);
+			if (!NewStream.IsSet())
+			{
 				continue;
 			}
 
-			if (!Update.Offsets.IsSet() || !Storage)
+			Binding.Stream = NewStream.GetValue();
+			const bool bReadsStorage = Binding.Stream.bReadsStorage;
+
+			if (Update.MeshViewParameters)
+			{
+				UpdateMeshViews(RHICmdList, Update, bReadsStorage ? Storage : nullptr, Binding, FrameNumber);
+				continue;
+			}
+
+			if (!bReadsStorage)
 			{
 				RHICmdList.UpdateStreamSourceSlot(Update.Positions, Update.StaticPositions);
 				RHICmdList.UpdateStreamSourceSlot(Update.Tangents, Update.StaticTangents);

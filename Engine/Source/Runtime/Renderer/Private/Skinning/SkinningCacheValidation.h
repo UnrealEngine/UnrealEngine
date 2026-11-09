@@ -57,10 +57,11 @@ private:
 class FSkinningCacheHistoryValidation
 {
 public:
-	/** A raster entry written this frame: its slot write's flags and the size of one pose. */
+	/** A raster entry written this frame: its slot write's flags, the size of one pose, and a vertex range the skin pass writes. */
 	struct FSample
 	{
 		uint32 EntryOffset = 0;
+		uint32 FirstVertex = 0;
 		uint32 NumVertices = 0;
 		uint32 NumPoseBytes = 0;
 		uint32 SlotWriteFlags = 0;

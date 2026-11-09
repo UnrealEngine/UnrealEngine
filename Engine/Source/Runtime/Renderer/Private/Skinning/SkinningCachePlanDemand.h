@@ -25,10 +25,14 @@ namespace UE::SkinningCache
 		Budget::ERasterAdmission Admission = Budget::ERasterAdmission::None;
 		bool bHasInstances = false;
 		bool bIsRasterEligible = true;
+		bool bIsMissingRasterEntries = false;
 	};
 
 #if RHI_RAYTRACING
-	/** Per ray traced slot: its largest instance screen radius in a ray traced view, its instances' finest raster LOD, and the LOD the budget admits. */
+	/**
+	 * Per ray traced slot: its largest instance screen radius in a ray traced view, its instances' finest raster LOD (MAX_int8
+	 * without instances), and the LOD the budget admits.
+	 */
 	struct FRayTracingSlotDemand
 	{
 		TArrayView<float> Priorities;
@@ -122,7 +126,7 @@ namespace UE::SkinningCache
 			const FRayTracingSlotDemand SlotDemand = GetRayTracingSlots(Primitive);
 			for (int8& SlotRasterLOD : SlotDemand.FinestRasterLODs)
 			{
-				SlotRasterLOD = int8(Primitive.MaxLOD);
+				SlotRasterLOD = MAX_int8;
 			}
 
 			for (int8& SlotAdmittedLOD : SlotDemand.AdmittedLODs)

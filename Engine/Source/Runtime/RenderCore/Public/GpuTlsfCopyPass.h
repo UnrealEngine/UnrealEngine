@@ -51,7 +51,7 @@ static constexpr uint32 GPU_TLSF_COPY_CHUNK_SIZE = 64 * 1024;
  * after this pass executes (or after appropriate GPU fencing if the
  * allocator's state must remain consistent with in-flight GPU work).
  */
-void AddGpuTlsfCopyPass(
+RENDERCORE_API void AddGpuTlsfCopyPass(
 	FRDGBuilder& GraphBuilder,
 	FRDGBufferRef PoolBuffer,
 	TArrayView<const FGpuTlsfCopyOp> Ops);

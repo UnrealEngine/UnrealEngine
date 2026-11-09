@@ -42,7 +42,7 @@ public:
 	}
 
 	/** Returns the primitive's dynamic mesh bounds index. */
-	int32 AddPrimitive(int32 ScenePrimitiveId, const FSkeletalMeshObject* MeshObject, UE::SkinningCache::EMeshKind MeshKind);
+	int32 AddPrimitive(int32 ScenePrimitiveId, const FSkeletalMeshObject* MeshObject, UE::SkinningCache::EMeshKind MeshKind, bool bStartsDemotable);
 
 	void RemovePrimitives(TConstArrayView<SceneData::FPrimitiveId> RemovedPrimitiveIds);
 
@@ -73,6 +73,9 @@ public:
 	/** Joins this graph's plan, once: storage growth, instance state upload and validation. True when this call committed it. */
 	bool CommitPlan(FRDGBuilder& GraphBuilder);
 
+	/** Completes this graph's UE::SkinningCache::GetRasterModeTask once InlineSwitchTask completes; call once the plan commits or can't. */
+	void CompleteRasterModeTask(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& InlineSwitchTask);
+
 	/** Builds the adjacencies the selection created and skins the entries of this graph's plan, once. */
 	void Dispatch(FRDGBuilder& GraphBuilder, const UE::SkinningCache::FSceneInputs& SceneInputs);
 
@@ -81,6 +84,12 @@ public:
 
 	/** End of a render: reads the render's instance visibility back for later plans. */
 	void CaptureVisibilityFeedback(FRDGBuilder& GraphBuilder);
+
+	/** The last plan's raster mode switch, after which the primitives it turned away draw inline; empty when that plan could not turn primitives away. */
+	const UE::Tasks::FTask& GetRasterModeTask() const
+	{
+		return RasterModeTask;
+	}
 
 	/** By scene primitive id: the LODs each primitive's instances use (InstanceLODOverrides). */
 	const FScenePrimitiveData::TDataArrayDirect<UE::InstanceLODOverrides::FRange>& GetInstanceLODRanges() const
@@ -100,6 +109,7 @@ private:
 	TBitArray<> Primitives;
 	FScenePrimitiveData::TDataArrayDirect<UE::InstanceLODOverrides::FRange> InstanceLODRanges;
 	TArray<int32> InstanceLODRangePrimitives;
+	UE::Tasks::FTask RasterModeTask;
 	uint64 LastPlanFrame = 0;
 	uint32 LastProviderSerial = 0;
 	bool bAreAllPrimitivesInvalidated = false;

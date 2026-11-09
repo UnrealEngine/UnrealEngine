@@ -95,8 +95,10 @@ FSkinningCache::~FSkinningCache()
 	UE::SkinningCache::RemoveCacheOnScreenMessage();
 }
 
-int32 FSkinningCache::AddPrimitive(int32 PrimitiveIndex, const FSkeletalMeshObject* MeshObject, UE::SkinningCache::EMeshKind MeshKind)
+int32 FSkinningCache::AddPrimitive(int32 PrimitiveIndex, const FSkeletalMeshObject* MeshObject, UE::SkinningCache::EMeshKind MeshKind, bool bStartsDemotable)
 {
+	NumDemotablePrimitives += bStartsDemotable ? 1 : 0;
+
 	const bool bIsSingleRasterMesh = (MeshObject != nullptr)
 		&& (MeshKind == UE::SkinningCache::EMeshKind::Single)
 		&& MeshObject->SkinningSceneExtensionPrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::Raster);
@@ -229,6 +231,10 @@ void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc&
 		AdoptedPrimitive->Raster.LODMask = Desc.RasterLODMask;
 		AdoptedPrimitive->bAreInstancesDirty = true;
 		AdoptedPrimitive->LastPoseRevision.Reset();
+#if RHI_RAYTRACING
+		// The render data may have been re-initialized, so a failed reference pose gets another attempt.
+		AdoptedPrimitive->RayTracing.bHasReferencePoseFailure = false;
+#endif
 
 		int32 StreamSlotsIndex = 0;
 		for (const FPrimitiveLOD& LOD : EnumerateLODs(*AdoptedPrimitive))
@@ -445,7 +451,11 @@ void FSkinningCache::ApplyVisibilityFeedback()
 
 	for (const TUniquePtr<FPrimitive>& Primitive : Primitives)
 	{
-		Ranges.Add(&Primitive->Instances);
+		const bool bReadsVisibility = (Primitive->MeshKind != UE::SkinningCache::EMeshKind::Single) && (Primitive->Use != UE::SkinningCache::EUse::None);
+		if (bReadsVisibility)
+		{
+			Ranges.Add(&Primitive->Instances);
+		}
 	}
 
 	Instances.ApplyVisibilityFeedback(Ranges);
@@ -460,6 +470,17 @@ const UE::SkinningCache::FPrimitiveLOD* UE::SkinningCache::FindLOD(const FPrimit
 {
 	const int32 LODHandle = UE::SkinningCache::LODSelection::FindLODHandle(Primitive.LODHandles, LODIndex);
 	return (LODHandle != INDEX_NONE) ? LODs[LODHandle].Get() : nullptr;
+}
+
+uint32 UE::SkinningCache::GetNumPoseBytes(const FPrimitive& Primitive, const TSparseArray<TUniquePtr<FPrimitiveLOD>>& LODs, int32 LODIndex)
+{
+	if (const FPrimitiveLOD* LOD = FindLOD(Primitive, LODs, LODIndex))
+	{
+		return LOD->NumPoseBytes;
+	}
+
+	const FStaticMeshVertexBuffer& VertexBuffer = Primitive.RenderData->LODRenderData[LODIndex].StaticVertexBuffers.StaticMeshVertexBuffer;
+	return UE::HLSL::GetSkinningCacheNumPoseBytes(VertexBuffer.GetNumVertices(), VertexBuffer.GetUseHighPrecisionTangentBasis());
 }
 
 void FSkinningCache::PrepareStorage(FRDGBuilder& GraphBuilder, FUpdatePacket& Packet)
@@ -530,6 +551,7 @@ FSkinningRayTracingView FSkinningCache::GetRayTracingView(int32 PrimitiveIndex, 
 	View.SlotGroupInstances = RayTracing.SlotGroupInstances;
 	View.SlotGroupOffsets = RayTracing.SlotGroupOffsets;
 	View.StaticPoseInstanceIndices = RayTracing.StaticPoseInstanceIndices;
+	View.ReferencePoseGeometry = RayTracingUpdates.GetReferencePoseGeometry(*Primitive);
 	View.VertexBuffers = Storage->GetPooledBuffers();
 	View.StaticPoseLODIndex = Primitive->MaxLOD;
 	return View;

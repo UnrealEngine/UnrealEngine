@@ -58,6 +58,23 @@ namespace UE::SkinningCache
 		return Desc;
 	}
 
+	void AdvanceSingleMeshPose(FSingleMeshPose& Pose, const FBoneUpdate& Update)
+	{
+		const bool bRepeatsPose = Update.PoseKey.IsSet() && (Update.PoseKey == Pose.PoseKey);
+		if (bRepeatsPose && !Update.bResetsHistory)
+		{
+			return;
+		}
+
+		++Pose.Revision;
+		Pose.PoseKey = Update.PoseKey;
+
+		if (Update.bResetsHistory)
+		{
+			Pose.HistoryResetRevision = Pose.Revision;
+		}
+	}
+
 	EPoseUpdate GetSingleMeshPoseUpdate(const TOptional<uint32>& SelectedRevision, const FSingleMeshPose& Pose)
 	{
 		if (!SelectedRevision.IsSet())

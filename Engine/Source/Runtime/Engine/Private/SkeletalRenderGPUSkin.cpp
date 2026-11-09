@@ -664,6 +664,12 @@ FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectGPUSkin(const FSkinnedMeshScenePr
 		}
 	}
 
+	// Without scene bones the mesh has no scene extension proxy, so the skinning cache can't ray trace it.
+	if (BoneTransformAllocationMode != EBoneTransformAllocationMode::Scene)
+	{
+		EnumRemoveFlags(SkinningSceneExtensionPrivateData.SkinningCacheEligibility, ESkinningCacheEligibility::RayTracing);
+	}
+
 	SkinningSceneExtensionPrivateData.bHasSceneDeformationInputs = BoneTransformAllocationMode == EBoneTransformAllocationMode::Scene
 		&& UE::SkinningCache::IsDeformationInputsSupported();
 
@@ -742,17 +748,9 @@ void FSkeletalMeshObjectGPUSkin::InitResources(const FSkinnedMeshSceneProxyDesc&
 	}
 
 #if RHI_RAYTRACING
-	if (IsRayTracingEnabled() && bSupportRayTracing)
+	if (IsRayTracingEnabled() && bSupportRayTracing && !bRayTracesFromSkinningCache)
 	{
-		if (bRayTracesFromSkinningCache)
-		{
-			ReferencePoseRayTracingLOD = SkeletalMeshRenderData->GetLastValidLODIdx();
-			SkeletalMeshRenderData->InitStaticRayTracingGeometry(ReferencePoseRayTracingLOD);
-		}
-		else
-		{
-			BeginInitResource(&RayTracingGeometry, &UE::RenderCommandPipe::SkeletalMesh);
-		}
+		BeginInitResource(&RayTracingGeometry, &UE::RenderCommandPipe::SkeletalMesh);
 	}
 #endif
 }
@@ -766,13 +764,6 @@ void FSkeletalMeshObjectGPUSkin::ReleaseResources()
 		SkelLOD.ReleaseResources(GPUSkinCache);
 	}
 
-#if RHI_RAYTRACING
-	if (ReferencePoseRayTracingLOD != INDEX_NONE)
-	{
-		SkeletalMeshRenderData->ReleaseStaticRayTracingGeometry(ReferencePoseRayTracingLOD);
-		ReferencePoseRayTracingLOD = INDEX_NONE;
-	}
-#endif
 	// also release morph resources
 	FSkeletalMeshObjectGPUSkin* MeshObject = this;
 	FGPUSkinCacheEntry** PtrSkinCacheEntry = &SkinCacheEntry;
@@ -2217,6 +2208,11 @@ void FSkeletalMeshObjectGPUSkin::UpdateSceneExtensionUniformBuffers(FRHICommandL
 	const FSkeletalMeshObjectLOD& LOD = LODs[DynamicData->LODIndex];
 	check(BoneTransformAllocationMode == EBoneTransformAllocationMode::Scene);
 
+	if (IsSkinningCacheActive(ESkinVertexFactoryMode::Default, DynamicData->LODIndex))
+	{
+		return;
+	}
+
 	const FGPUSkinSceneMorphDeltas* MorphDeltas = DeformationInputs ? &DeformationInputs->MorphDeltas : nullptr;
 	const TConstArrayView<FGPUSkinSceneClothPose> ClothPoses = DeformationInputs ? DeformationInputs->ClothPoses : TConstArrayView<FGPUSkinSceneClothPose>();
 	const bool bIsClothEnabled = UE::SkeletalRender::Settings::IsClothEnabled(GetFeatureLevelShaderPlatform(FeatureLevel));
@@ -2250,7 +2246,8 @@ void FSkeletalMeshObjectGPUSkin::GetDeformationInputs(FDeformationInputs& OutInp
 
 	OutInputs.LODIndex = DynamicData->LODIndex;
 	OutInputs.FrameNumber = DynamicData->BoneTransformFrameNumber;
-	OutInputs.bHasChangedMorphTargets = bMorphNeedsUpdate || (GForceUpdateMorphTargets != 0);
+	const bool bHasSceneDeformationInputs = SkinningSceneExtensionPrivateData.HasSceneDeformationInputs();
+	OutInputs.bHasChangedMorphTargets = bHasSceneDeformationInputs && (bMorphNeedsUpdate || (GForceUpdateMorphTargets != 0));
 	OutInputs.MorphTargetWeights = {};
 	OutInputs.ActiveMorphTargets = nullptr;
 	OutInputs.ExternalMorphs.Reset();
@@ -2995,6 +2992,7 @@ FSkeletalMeshObject::FBoneTransforms FSkeletalMeshObjectGPUSkin::GetBoneTransfor
 		, .RayTracingTransforms   = RayTracingTransforms
 		, .CurrentRevisionNumber  = DynamicData->RevisionNumber
 		, .PreviousRevisionNumber = DynamicData->PreviousRevisionNumber
+		, .FrameNumber            = DynamicData->BoneTransformFrameNumber
 		, .UpdateMode             = DynamicData->PreviousBoneTransformUpdateMode
 	};
 }

@@ -342,6 +342,8 @@ void FSkinningCacheInstances::ApplyVisibilityFeedback(TConstArrayView<const FIns
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCacheInstances::ApplyVisibilityFeedback);
 
+	bHasVisibilityFeedbackReaders = !Ranges.IsEmpty();
+
 	while (!VisibilityFeedbackReadbacks.IsEmpty() && VisibilityFeedbackReadbacks[0]->Readback.IsReady())
 	{
 		FVisibilityFeedbackReadback& Feedback = *VisibilityFeedbackReadbacks[0];
@@ -521,7 +523,7 @@ void FSkinningCacheInstances::CaptureVisibilityFeedback(FRDGBuilder& GraphBuilde
 
 	FRDGBufferRef Buffer = GraphBuilder.RegisterExternalBuffer(VisibilityFeedbackBuffer);
 
-	if (GSkinningInstanceLODVisibility != 0 && VisibilityFeedbackReadbacks.Num() < MaxVisibilityFeedbackReadbacks)
+	if (bHasVisibilityFeedbackReaders && GSkinningInstanceLODVisibility != 0 && VisibilityFeedbackReadbacks.Num() < MaxVisibilityFeedbackReadbacks)
 	{
 		TUniquePtr<FVisibilityFeedbackReadback> Feedback = MakeUnique<FVisibilityFeedbackReadback>();
 		Feedback->Seconds = SceneUpdateSeconds;

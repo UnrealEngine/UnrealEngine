@@ -71,6 +71,20 @@ int32 FGpuTlsfSpanAllocatorAdapter::Allocate(int32 Num)
 
 	const uint64 Bytes = (uint64)Num * BytesPerElement;
 	FGpuTlsfAllocation Handle = Tlsf.Allocate(Bytes);
+
+	// Pending frees are reused before the high-water grows, so it follows live spans rather than churn (Consolidate still trims it).
+	const bool bRaisesHighWater = !Handle.IsValid() || (Tlsf.GetOffset(Handle) + Bytes) / BytesPerElement > (uint64)HighWaterElements;
+	if (bRaisesHighWater && !PendingFrees.IsEmpty())
+	{
+		if (Handle.IsValid())
+		{
+			Tlsf.Free(Handle);
+		}
+
+		ReleasePendingFrees();
+		Handle = Tlsf.Allocate(Bytes);
+	}
+
 	// Grow on demand. GrowToFit is in the loop condition (not inside a check) so the
 	// growth still happens in shipping, and it returns false at the 4 GiB ceiling so a
 	// genuine OOM exits the loop instead of overshooting the cap or spinning.
@@ -103,7 +117,8 @@ void FGpuTlsfSpanAllocatorAdapter::Free(int32 BaseOffset, int32 /*Num*/)
 	FGpuTlsfAllocation Handle;
 	if (OffsetToHandle.RemoveAndCopyValue(BaseOffset, Handle))
 	{
-		Tlsf.Free(Handle);
+		PendingFrees.Add(Handle);
+		PendingFreeBytes += Tlsf.GetSize(Handle);
 	}
 }
 
@@ -115,6 +130,8 @@ void FGpuTlsfSpanAllocatorAdapter::Reset()
 		bInitialized = false;
 	}
 	OffsetToHandle.Reset();
+	PendingFrees.Reset();
+	PendingFreeBytes = 0;
 	HighWaterElements = 0;
 	PeakElements = 0;
 }
@@ -133,6 +150,8 @@ void FGpuTlsfSpanAllocatorAdapter::Consolidate()
 		return;
 	}
 
+	ReleasePendingFrees();
+
 	int32 NewHighWater = 0;
 	Tlsf.Walk([&NewHighWater](uint64 Offset, uint64 Size, bool bUsed, const TCHAR*)
 	{
@@ -144,14 +163,25 @@ void FGpuTlsfSpanAllocatorAdapter::Consolidate()
 	HighWaterElements = NewHighWater;
 }
 
+void FGpuTlsfSpanAllocatorAdapter::ReleasePendingFrees()
+{
+	for (FGpuTlsfAllocation Handle : PendingFrees)
+	{
+		Tlsf.Free(Handle);
+	}
+
+	PendingFrees.Reset();
+	PendingFreeBytes = 0;
+}
+
 int32 FGpuTlsfSpanAllocatorAdapter::GetSparselyAllocatedSize() const
 {
-	return bInitialized ? (int32)(Tlsf.GetStats().UsedBytes / BytesPerElement) : 0;
+	return bInitialized ? (int32)((Tlsf.GetStats().UsedBytes - PendingFreeBytes) / BytesPerElement) : 0;
 }
 
 int32 FGpuTlsfSpanAllocatorAdapter::GetNumFreeSpans() const
 {
-	return bInitialized ? (int32)Tlsf.GetStats().FreeBlocks : 0;
+	return bInitialized ? (int32)Tlsf.GetStats().FreeBlocks + PendingFrees.Num() : 0;
 }
 
 #if DO_CHECK
@@ -194,7 +224,7 @@ FSpanAllocatorStats FGpuTlsfSpanAllocatorAdapter::GetStats() const
 	}
 
 	const FGpuTlsfStats Tls = Tlsf.GetStats();
-	Stats.AllocatedCount = (int32)(Tls.UsedBytes / BytesPerElement);
+	Stats.AllocatedCount = (int32)((Tls.UsedBytes - PendingFreeBytes) / BytesPerElement);
 	Stats.FreeCount = Stats.CurrentMaxSize - Stats.AllocatedCount;
 	Stats.BookkeepingBytes = OffsetToHandle.GetAllocatedSize();
 	Stats.Utilization = Stats.CurrentMaxSize > 0 ? (float)Stats.AllocatedCount / (float)Stats.CurrentMaxSize : 1.0f;
@@ -223,7 +253,7 @@ FSpanAllocatorStats FGpuTlsfSpanAllocatorAdapter::GetStats() const
 	Stats.NumFreeSpans = NumHoles;
 	Stats.LargestFreeSpan = LargestHole;
 	Stats.SmallestFreeSpan = NumHoles > 0 ? SmallestHole : 0;
-	Stats.NumPendingFreeSpans = 0;
+	Stats.NumPendingFreeSpans = PendingFrees.Num();
 	Stats.ExternalFragmentation = Stats.FreeCount > 0 ? 1.0f - (float)LargestHole / (float)Stats.FreeCount : 0.0f;
 	return Stats;
 }

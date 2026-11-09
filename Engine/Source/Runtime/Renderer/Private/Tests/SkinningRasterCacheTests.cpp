@@ -114,6 +114,43 @@ bool FSkinningRasterSlotWriteTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("A history reset without a pose change only holds"), Plan(UnchangedWithReset).SlotWriteFlags & ~SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF, SKINNING_CACHE_SLOT_WRITE_HOLD);
 	}
 
+	// Every skin of a two-pose entry moves its current pose to the other half; nothing else moves it.
+	{
+		const EPoseUpdate PoseUpdates[] = { EPoseUpdate::None, EPoseUpdate::Changed, EPoseUpdate::ResetsHistory };
+		int32 NumSkinsKeepingHalf = 0;
+		int32 NumWritesMovingHalf = 0;
+
+		for (const EPoseUpdate PoseUpdate : PoseUpdates)
+		{
+			for (uint32 Case = 0; Case < 64; ++Case)
+			{
+				FSlotEntries::FEntry CaseEntry;
+				CaseEntry.Block = { .Offset = 64, .Size = 64 };
+				CaseEntry.bHasPose = (Case & 1) != 0;
+				CaseEntry.bWasSkinnedLastPlan = (Case & 2) != 0;
+				CaseEntry.CurrentPoseHalf = uint8((Case >> 2) & 1);
+
+				const Layout::FSlotWriteInputs Inputs =
+				{
+					  .bHasPreviousPositions = true
+					, .bHasPoseChanged = (Case & 8) != 0
+					, .bIsAnimated = (Case & 16) != 0
+					, .bIsFirstPlanOfFrame = (Case & 32) != 0
+					, .PoseUpdate = PoseUpdate
+				};
+
+				const Layout::FSlotWriteDecision Decision = Layout::SelectSlotWrite(CaseEntry, Inputs);
+				const bool bMovesHalf = (Decision.CurrentPoseHalf != CaseEntry.CurrentPoseHalf);
+				const bool bSkins = (Decision.Action == Layout::ESlotWriteAction::Skin);
+				NumSkinsKeepingHalf += (bSkins && !bMovesHalf) ? 1 : 0;
+				NumWritesMovingHalf += (!bSkins && bMovesHalf) ? 1 : 0;
+			}
+		}
+
+		TestEqual(TEXT("Every skin of a two-pose entry moves its current pose to the other half"), NumSkinsKeepingHalf, 0);
+		TestEqual(TEXT("Only skins move the current pose"), NumWritesMovingHalf, 0);
+	}
+
 	{
 		FSlotEntries::FEntry RayTracingEntry;
 		RayTracingEntry.Block = { .Offset = 0, .Size = 32 };
@@ -495,6 +532,171 @@ bool FSkinningCacheSingleMeshPoseUpdateTest::RunTest(const FString& Parameters)
 	const FSingleMeshPose Wrapped{ .Revision = 1, .HistoryResetRevision = 0 };
 	TestTrue(TEXT("Revision wraps around"), GetSingleMeshPoseUpdate(TOptional<uint32>(MAX_uint32), Wrapped) == EPoseUpdate::ResetsHistory);
 	TestTrue(TEXT("Revision wraps around, one update"), GetSingleMeshPoseUpdate(TOptional<uint32>(0), Wrapped) == EPoseUpdate::Changed);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheBoneUpdateKeyTest,
+	"System.Renderer.SkinningCache.BoneUpdateKey",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FSkinningCacheBoneUpdateKeyTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::SkinningCache;
+
+	struct FCase
+	{
+		const TCHAR* Name;
+		uint32 BoneTransformFrame;
+		bool bHasBoneTransforms;
+		bool bCanDeformWithoutBones;
+		bool bExpectsKey;
+	};
+
+	// Rendered in frame 10, bone transform revision 40. Bones computed in the render's frame can still be recomputed under the same
+	// revision, so they are never keyed.
+	const uint32 RenderFrame = 10;
+	const FCase Cases[] =
+	{
+		{ TEXT("Final bones"),                         9,  true,  false, true  },
+		{ TEXT("Bones of the render's frame"),         10, true,  false, false },
+		{ TEXT("No bone transforms"),                  9,  false, false, false },
+		{ TEXT("Final bones with cloth or morphs"),    9,  true,  true,  false },
+	};
+
+	for (const FCase& Case : Cases)
+	{
+		const TOptional<FPoseKey> PoseKey = GetPoseKey(40, 1, Case.BoneTransformFrame, RenderFrame, Case.bHasBoneTransforms, Case.bCanDeformWithoutBones);
+		const TOptional<FPoseKey> ExpectedKey = Case.bExpectsKey ? TOptional<FPoseKey>(FPoseKey{ .BoneTransformRevision = 40, .LODIndex = 1 }) : TOptional<FPoseKey>();
+		TestTrue(FString::Printf(TEXT("%s: key"), Case.Name), PoseKey == ExpectedKey);
+	}
+
+	// A paused mesh: bones sent in their frame, refreshed in the next render, then repeated; and cloth dropping out under one revision.
+	{
+		const auto MakePausedUpdate = [](uint32 UpdateRenderFrame, bool bUpdateCanDeformWithoutBones, int32 LODIndex = 0)
+		{
+			const uint32 BoneTransformRevision = 7;
+			const uint32 BoneTransformFrame = 10;
+			const bool bHasBoneTransforms = true;
+			return FBoneUpdate{ .PoseKey = GetPoseKey(BoneTransformRevision, LODIndex, BoneTransformFrame, UpdateRenderFrame, bHasBoneTransforms, bUpdateCanDeformWithoutBones) };
+		};
+
+		const bool bCanDeformWithoutBones = false;
+		const bool bClothCanDeformWithoutBones = true;
+
+		FSingleMeshPose Paused;
+		AdvanceSingleMeshPose(Paused, MakePausedUpdate(10, bCanDeformWithoutBones));
+		AdvanceSingleMeshPose(Paused, MakePausedUpdate(10, bCanDeformWithoutBones));
+		TestEqual(TEXT("Updates within the bones' frame each advance"), Paused.Revision, 2u);
+
+		AdvanceSingleMeshPose(Paused, MakePausedUpdate(11, bCanDeformWithoutBones));
+		TestEqual(TEXT("The bones' final refresh advances"), Paused.Revision, 3u);
+
+		AdvanceSingleMeshPose(Paused, MakePausedUpdate(12, bCanDeformWithoutBones));
+		TestEqual(TEXT("Repeated final bones keep the pose"), Paused.Revision, 3u);
+
+		AdvanceSingleMeshPose(Paused, MakePausedUpdate(13, bClothCanDeformWithoutBones));
+		TestEqual(TEXT("Cloth or morphs advance despite repeated bones"), Paused.Revision, 4u);
+
+		AdvanceSingleMeshPose(Paused, MakePausedUpdate(14, bCanDeformWithoutBones));
+		TestEqual(TEXT("The update after cloth or morphs drop out advances"), Paused.Revision, 5u);
+
+		AdvanceSingleMeshPose(Paused, MakePausedUpdate(15, bCanDeformWithoutBones));
+		TestEqual(TEXT("Then repeated final bones keep the pose"), Paused.Revision, 5u);
+
+		AdvanceSingleMeshPose(Paused, MakePausedUpdate(16, bCanDeformWithoutBones, 1));
+		TestEqual(TEXT("A LOD change advances despite repeated bones"), Paused.Revision, 6u);
+
+		AdvanceSingleMeshPose(Paused, MakePausedUpdate(17, bCanDeformWithoutBones, 1));
+		TestEqual(TEXT("Then repeated final bones at the new LOD keep the pose"), Paused.Revision, 6u);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheSingleMeshBoneUpdateTest,
+	"System.Renderer.SkinningCache.SingleMeshBoneUpdate",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FSkinningCacheSingleMeshBoneUpdateTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::SkinningCache;
+
+	struct FCase
+	{
+		const TCHAR* Name;
+		TOptional<FPoseKey> PoseKey;
+		TOptional<FPoseKey> UpdateKey;
+		bool bResetsHistory;
+		uint32 ExpectedRevision;
+		uint32 ExpectedHistoryResetRevision;
+	};
+
+	// The pose starts at revision 5 (history reset at 2). An update without a key doesn't identify its vertices (bones not final yet,
+	// no bones, or cloth and morph targets), and a pose without a key took such an update.
+	const TOptional<FPoseKey> NoKey;
+	const FPoseKey Key{ .BoneTransformRevision = 40, .LODIndex = 0 };
+	const FPoseKey NewRevision{ .BoneTransformRevision = 41, .LODIndex = 0 };
+	const FPoseKey NewLOD{ .BoneTransformRevision = 40, .LODIndex = 1 };
+	const FCase Cases[] =
+	{
+		{ TEXT("Same key"),                      Key,   Key,         false, 5, 2 },
+		{ TEXT("Same key with a history reset"), Key,   Key,         true,  6, 6 },
+		{ TEXT("New revision"),                  Key,   NewRevision, false, 6, 2 },
+		{ TEXT("New revision, reset"),           Key,   NewRevision, true,  6, 6 },
+		{ TEXT("New LOD"),                       Key,   NewLOD,      false, 6, 2 },
+		{ TEXT("Update without a key"),          Key,   NoKey,       false, 6, 2 },
+		{ TEXT("Update without a key, reset"),   Key,   NoKey,       true,  6, 6 },
+		{ TEXT("Pose without a key"),            NoKey, Key,         false, 6, 2 },
+		{ TEXT("Pose without a key, reset"),     NoKey, Key,         true,  6, 6 },
+		{ TEXT("Neither has a key"),             NoKey, NoKey, false, 6, 2 },
+		{ TEXT("Neither has a key, reset"),      NoKey, NoKey, true,  6, 6 },
+	};
+
+	for (const FCase& Case : Cases)
+	{
+		FSingleMeshPose Pose{ .Revision = 5, .HistoryResetRevision = 2, .PoseKey = Case.PoseKey };
+		AdvanceSingleMeshPose(Pose, { .PoseKey = Case.UpdateKey, .bResetsHistory = Case.bResetsHistory });
+
+		TestEqual(FString::Printf(TEXT("%s: revision"), Case.Name), Pose.Revision, Case.ExpectedRevision);
+		TestEqual(FString::Printf(TEXT("%s: history reset revision"), Case.Name), Pose.HistoryResetRevision, Case.ExpectedHistoryResetRevision);
+		TestTrue(FString::Printf(TEXT("%s: pose takes the update's key"), Case.Name), Pose.PoseKey == Case.UpdateKey);
+	}
+
+	FSingleMeshPose Created;
+	AdvanceSingleMeshPose(Created, { .PoseKey = FPoseKey{} });
+	TestEqual(TEXT("The first update counts, whatever its key"), Created.Revision, 1u);
+
+	// Bones sent before their key is known (early in their frame, or with cloth or morph targets), then keyed, then repeated by a
+	// paused mesh.
+	{
+		FSingleMeshPose Paused;
+		const FBoneUpdate UnkeyedUpdate;
+		const FBoneUpdate KeyedUpdate{ .PoseKey = FPoseKey{ .BoneTransformRevision = 7 } };
+
+		AdvanceSingleMeshPose(Paused, UnkeyedUpdate);
+		AdvanceSingleMeshPose(Paused, KeyedUpdate);
+		TestEqual(TEXT("A keyed update after an unkeyed one advances the pose"), Paused.Revision, 2u);
+
+		AdvanceSingleMeshPose(Paused, KeyedUpdate);
+		TestEqual(TEXT("A paused mesh repeating its key keeps the pose"), Paused.Revision, 2u);
+	}
+
+	// A paused mesh whose bones switch to another source with an equal key, sent as a history reset, then repeated.
+	{
+		FSingleMeshPose Switched;
+		const FPoseKey PausedKey{ .BoneTransformRevision = 9 };
+		const FBoneUpdate PausedBones{ .PoseKey = PausedKey };
+		const FBoneUpdate SwitchedBones{ .PoseKey = PausedKey, .bResetsHistory = true };
+
+		AdvanceSingleMeshPose(Switched, PausedBones);
+		AdvanceSingleMeshPose(Switched, SwitchedBones);
+		TestEqual(TEXT("A history reset advances the pose despite an equal key"), Switched.Revision, 2u);
+		TestEqual(TEXT("A history reset restarts the history"), Switched.HistoryResetRevision, 2u);
+
+		AdvanceSingleMeshPose(Switched, PausedBones);
+		TestEqual(TEXT("Repeated final bones after the reset keep the pose"), Switched.Revision, 2u);
+	}
 
 	return true;
 }

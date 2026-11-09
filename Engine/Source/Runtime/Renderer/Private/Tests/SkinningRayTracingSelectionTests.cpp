@@ -101,6 +101,32 @@ bool FSkinningRayTracingInitialBuildsTest::RunTest(const FString& Parameters)
 }
 
 #if RHI_RAYTRACING
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningRayTracingCandidateSlotTest,
+	"System.Renderer.SkinningCache.RayTracingCandidateSlot",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FSkinningRayTracingCandidateSlotTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::SkinningCache;
+
+	// Active slot provider x instances.
+	for (uint32 Cell = 0; Cell < 4; ++Cell)
+	{
+		const bool bHasProvider = (Cell & 1) != 0;
+		const bool bHasInstances = (Cell & 2) != 0;
+
+		FPrimitive Primitive;
+		Primitive.MaxLOD = 2;
+		Primitive.bHasActiveSlotProvider = bHasProvider;
+
+		const int32 FinestLOD = bHasInstances ? 1 : MAX_int8;
+		const bool bExpected = bHasInstances || !bHasProvider;
+		TestEqual(*FString::Printf(TEXT("Provider %d, instances %d"), bHasProvider, bHasInstances), UE::SkinningCache::RayTracing::IsCandidateSlot(Primitive, FinestLOD), bExpected);
+	}
+
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningRayTracingTraceableTest,
 	"System.Renderer.SkinningCache.RayTraceable",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -138,14 +164,21 @@ bool FSkinningRayTracingBLASActionTest::RunTest(const FString& Parameters)
 	constexpr int32 BuiltLOD = 0;
 	constexpr int32 OtherLOD = 1;
 
-	// Ray traced x allocated entry x geometry x other LOD x moved block.
-	for (uint32 Cell = 0; Cell < 32; ++Cell)
+	// Ray traced x allocated entry x geometry x other LOD x moved block x lost build.
+	for (uint32 Cell = 0; Cell < 64; ++Cell)
 	{
 		const bool bIsRayTraceSlot = (Cell & 1) != 0;
 		const bool bIsAllocated = (Cell & 2) != 0;
 		const bool bHasGeometry = (Cell & 4) != 0;
 		const bool bIsOtherLOD = (Cell & 8) != 0;
 		const bool bHasMoved = (Cell & 16) != 0;
+		const bool bHasLostBuild = (Cell & 32) != 0;
+
+		// Only a geometry can lose its build.
+		if (bHasLostBuild && !bHasGeometry)
+		{
+			continue;
+		}
 
 		FSlotEntries::FEntry Entry;
 		if (bIsAllocated)
@@ -174,7 +207,7 @@ bool FSkinningRayTracingBLASActionTest::RunTest(const FString& Parameters)
 		{
 			Expected = EBLASAction::Create;
 		}
-		else if (bIsOtherLOD)
+		else if (bHasLostBuild || bIsOtherLOD)
 		{
 			Expected = EBLASAction::Recreate;
 		}
@@ -185,8 +218,8 @@ bool FSkinningRayTracingBLASActionTest::RunTest(const FString& Parameters)
 
 		const int32 RayTracedLOD = bIsOtherLOD ? OtherLOD : BuiltLOD;
 		const FSlotEntries::FEntry* RayTracedEntry = bIsRayTraceSlot ? &Entry : nullptr;
-		TestEqual(FString::Printf(TEXT("Cell (ray trace slot %d, allocated %d, geometry %d, other LOD %d, moved %d)"), bIsRayTraceSlot, bIsAllocated, bHasGeometry, bIsOtherLOD, bHasMoved),
-			int32(SelectBLASAction(Slot, RayTracedLOD, RayTracedEntry)), int32(Expected));
+		TestEqual(FString::Printf(TEXT("Cell (ray trace slot %d, allocated %d, geometry %d, other LOD %d, moved %d, lost build %d)"), bIsRayTraceSlot, bIsAllocated, bHasGeometry, bIsOtherLOD, bHasMoved, bHasLostBuild),
+			int32(SelectBLASAction(Slot, RayTracedLOD, RayTracedEntry, bHasLostBuild)), int32(Expected));
 	}
 
 	// A two-half entry whose current pose half flipped since the BLAS last read it stays in its block: the BLAS refits, no rebuild.
@@ -202,7 +235,8 @@ bool FSkinningRayTracingBLASActionTest::RunTest(const FString& Parameters)
 	ReadSecondHalf.LODIndex = int8(BuiltLOD);
 	ReadSecondHalf.State = EBLASState::Built;
 
-	TestEqual(TEXT("A flipped current pose half keeps the BLAS"), int32(SelectBLASAction(ReadSecondHalf, BuiltLOD, &Flipped)), int32(EBLASAction::Keep));
+	const bool bHasLostBuild = false;
+	TestEqual(TEXT("A flipped current pose half keeps the BLAS"), int32(SelectBLASAction(ReadSecondHalf, BuiltLOD, &Flipped, bHasLostBuild)), int32(EBLASAction::Keep));
 	return true;
 }
 #endif

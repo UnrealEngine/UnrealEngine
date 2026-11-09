@@ -6,6 +6,7 @@
 #include "GPUSkinVertexFactory.h"
 #include "RenderGraphDefinitions.h"
 #include "SceneRenderingAllocator.h"
+#include "SkeletalRenderPublic.h"
 #include "Skinning/SkinningCacheSkinPass.h"
 #include "Skinning/SkinningCacheStorage.h"
 #include "Skinning/SkinningCacheTypes.h"
@@ -14,7 +15,6 @@
 
 class FMorphTargetVertexInfoBuffers;
 class FRHIGPUBufferReadback;
-class FSkeletalMeshObject;
 class FSkeletalMeshRenderData;
 class UMorphTarget;
 struct FExternalMorphSet;
@@ -36,6 +36,9 @@ namespace UE::DeformationInputs
 	};
 
 	FMorphScale ComputeMorphScale(TConstArrayView<FMorphContribution> Contributions);
+
+	/** The inputs can change the skinned vertices without new bones: weighted morph targets, active external morphs or cloth. */
+	bool CanDeformWithoutBones(const FSkeletalMeshObject::FDeformationInputs& Inputs);
 
 	/**
 	 * Writes the weighted sum of the active morph targets' deltas of LODIndex to OutDeltas, SKINNING_CACHE_NUM_MORPH_DELTA_FLOATS per vertex.
@@ -86,8 +89,8 @@ public:
 	/** Starts this graph's update: AddUpdate records mesh object updates into the returned packet, then Gather decides their ranges. */
 	UE::DeformationInputs::FUpdatePacket& CreateUpdate(FRDGBuilder& GraphBuilder);
 
-	/** Records the mesh object's deformation inputs and decides the work they produce; mesh objects without scene deformation inputs record nothing. */
-	void AddUpdate(UE::DeformationInputs::FUpdatePacket& Packet, const FSkeletalMeshObject& MeshObject, int32 PrimitiveIndex) const;
+	/** Records the deformation inputs of a mesh object with scene deformation inputs and decides the work they produce. */
+	void AddUpdate(UE::DeformationInputs::FUpdatePacket& Packet, const FSkeletalMeshObject& MeshObject, int32 PrimitiveIndex, FSkeletalMeshObject::FDeformationInputs&& Inputs) const;
 
 	/** Allocates the ranges of the recorded updates and fills the packet's uploads; runs after the last AddUpdate, in the same task. */
 	void Gather(UE::DeformationInputs::FUpdatePacket& Packet);

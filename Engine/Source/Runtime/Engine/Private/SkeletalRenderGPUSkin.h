@@ -417,9 +417,6 @@ public:
 	FRayTracingGeometry RayTracingGeometry;	
 	FRWBuffer RayTracingDynamicVertexBuffer;
 
-	/** The LOD whose static ray tracing geometry this object references for the skinning cache's reference pose, or INDEX_NONE. */
-	int32 ReferencePoseRayTracingLOD = INDEX_NONE;
-
 	// GetRayTracingGeometry()->IsInitialized() is checked as a workaround for UE-92634. FSkeletalMeshSceneProxy's resources may have already been released, but proxy has not removed yet)
 	FRayTracingGeometry* GetRayTracingGeometry() override { return RayTracingGeometry.HasValidInitializer() && RayTracingGeometry.IsInitialized() ? & RayTracingGeometry : nullptr; }
 	const FRayTracingGeometry* GetRayTracingGeometry() const override { return RayTracingGeometry.HasValidInitializer() && RayTracingGeometry.IsInitialized() ? & RayTracingGeometry : nullptr; }

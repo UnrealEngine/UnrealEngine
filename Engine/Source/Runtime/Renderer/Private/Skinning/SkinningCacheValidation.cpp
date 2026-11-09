@@ -161,10 +161,11 @@ void FSkinningCacheHistoryValidation::Validate(FRDGBuilder& GraphBuilder, FRDGBu
 	{
 		const FSample& Sample = Samples[SampleIndex];
 		const uint32 NumVertexBytes = GetNumVertices(Sample) * SKINNING_CACHE_NUM_POSITION_BYTES;
+		const uint32 FirstVertexByte = Sample.FirstVertex * SKINNING_CACHE_NUM_POSITION_BYTES;
 
 		for (uint32 Half = 0; Half < 2; ++Half)
 		{
-			AddCopyBufferPass(GraphBuilder, Staging, SampleIndex * SampleBytes + Half * HalfRegionBytes, Storage, Sample.EntryOffset + Half * Sample.NumPoseBytes, NumVertexBytes);
+			AddCopyBufferPass(GraphBuilder, Staging, SampleIndex * SampleBytes + Half * HalfRegionBytes, Storage, Sample.EntryOffset + Half * Sample.NumPoseBytes + FirstVertexByte, NumVertexBytes);
 		}
 	}
 
@@ -351,12 +352,16 @@ void FSkinningCache::ReadBackPoses(
 		const int32 RayTracedLODIndex = INDEX_NONE;
 #endif
 
+		const UE::SkinningCache::FPrimitive* Primitive = (Source.PrimitiveIndex != INDEX_NONE) ? FindPrimitive(Source.PrimitiveIndex) : nullptr;
+		const bool bIsRasterCacheLOD = (RasterLODIndex >= 0) && Primitive && Primitive->Raster.IsRasterCacheLOD(RasterLODIndex);
+		const bool bIsRasterCached = bIsRasterCacheLOD && Primitive->IsSkinnedForRaster() && (Primitive->Raster.CurrentMode == UE::SkinningCache::ERasterMode::Cache);
+
 		const bool bHasEntry = StorageBuffer
-			&& Source.PrimitiveIndex != INDEX_NONE
+			&& Primitive
 			&& FindEntry(Source.PrimitiveIndex, Request.InstanceIndex, Request.Use, Location);
 		if (!bHasEntry)
 		{
-			Request.OnReadback({ .RasterLODIndex = RasterLODIndex, .RayTracedLODIndex = RayTracedLODIndex });
+			Request.OnReadback({ .RasterLODIndex = RasterLODIndex, .RayTracedLODIndex = RayTracedLODIndex, .bIsRasterCached = bIsRasterCached });
 			continue;
 		}
 
@@ -365,7 +370,7 @@ void FSkinningCache::ReadBackPoses(
 		{
 			  .OnReadback = MoveTemp(Request.OnReadback)
 			, .PoseReadback = MakeUnique<FRHIGPUBufferReadback>(TEXT("SkinningCache.PoseReadback"))
-			, .Result = { .LODIndex = Location.LODIndex, .RasterLODIndex = RasterLODIndex, .RayTracedLODIndex = RayTracedLODIndex }
+			, .Result = { .LODIndex = Location.LODIndex, .RasterLODIndex = RasterLODIndex, .RayTracedLODIndex = RayTracedLODIndex, .bIsRasterCached = bIsRasterCached }
 			, .CurrentPoseOffset = Location.CurrentPoseOffset
 			, .NumPoseBytes = Location.NumPoseBytes
 			, .NumVertices = Location.NumVertices

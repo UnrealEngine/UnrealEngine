@@ -68,6 +68,9 @@ namespace UE::SkinningCache
 		int32 RasterLODIndex = INDEX_NONE;
 		int32 RayTracedLODIndex = INDEX_NONE;
 
+		/** Whether the primitive's raster draws read the skinning cache in the frame the entry was read; otherwise they skin inline. */
+		bool bIsRasterCached = false;
+
 		/** The raster entry's dynamic mesh bounds as culling reads them (integer local space), when the entry has a bounds slot. */
 		TOptional<FBox3f> DynamicMeshBounds;
 	};
@@ -101,6 +104,9 @@ struct FSkinningRayTracingView
 
 	/** Instances of slots without geometry and of slots out of range, which use the static fallback. */
 	TConstArrayView<uint32> StaticPoseInstanceIndices;
+
+	/** Built reference pose of StaticPoseLODIndex for the static pose instances; null when they trace the render data's static geometry. */
+	const FRayTracingGeometry* ReferencePoseGeometry = nullptr;
 
 	/** Buffers holding the skinned vertices (positions and tangents) read by hit shaders; each must be registered with the ray tracing instance collector. */
 	TConstArrayView<FRDGPooledBuffer*> VertexBuffers;

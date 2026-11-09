@@ -1641,6 +1641,7 @@ FPrimitiveViewRelevance FSkeletalMeshSceneProxy::GetViewRelevance(const FSceneVi
 		// Switch to dynamic if the mesh object is not ready. GetDynamicMeshElements won't generate any mesh batch in this case.
 		// Consequently, this mesh won't be drawn this frame but render time will be updated which triggers an update to the mesh object. 
 		&& MeshObject->GetLOD() >= GetCurrentFirstLODIdx_Internal()
+		&& !MeshObject->SkinningSceneExtensionPrivateData.NeedsStaticMeshRebuild()
 		&& !IsDynamic();
 	Result.bDynamicRelevance = ~Result.bStaticRelevance;
 	Result.bRenderCustomDepth = ShouldRenderCustomDepth();

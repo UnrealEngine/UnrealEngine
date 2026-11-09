@@ -18,6 +18,7 @@
 #include "RHIStrings.h"
 #include "ShaderParameterStruct.h"
 #include "SkinningCacheDefinitions.h"
+#include "Skinning/SkinningCacheAlgorithms.h"
 #include "Skinning/SkinningCacheVertexStreams.h"
 
 namespace UE::SkinningCacheVertexStreamTests
@@ -577,6 +578,145 @@ bool FSkinningCacheVertexStreamUpdateTest::RunTest(const FString& Parameters)
 	}
 
 	TestFalse(TEXT("an entry without a previous pose binds the static streams"), UpdateOffsets[1].IsSet());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheStreamBindingTest,
+	"System.Renderer.SkinningCache.StreamBindings",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/**
+ * Every skin rebinds, even when a reallocated entry lands on the old binding's block and half: draws read the previous pose
+ * only in the frame the mesh views were refreshed. Frames without a skin keep the binding.
+ */
+bool FSkinningCacheStreamBindingTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::SkinningCache;
+
+	enum class EStep : uint8
+	{
+		AnimatedFrame,
+		StillFrame,
+		LaterPlan,
+		ReallocateSameBlock,
+		ReallocateOtherBlock,
+		Num
+	};
+
+	constexpr TCHAR StepNames[] = TEXT("ASLRO");
+	constexpr uint32 NumSteps = 4;
+	constexpr uint32 NumStepKinds = uint32(EStep::Num);
+	constexpr uint32 NumVertices = 100;
+	constexpr int32 LODHandle = 0;
+	constexpr bool bHasHighPrecisionTangents = false;
+	const uint32 NumPoseBytes = UE::HLSL::GetSkinningCacheNumPoseBytes(NumVertices, bHasHighPrecisionTangents);
+	const FBlock FirstBlock = { .Offset = 4096, .Size = Layout::NumRasterPoseHalves * NumPoseBytes };
+	const FBlock OtherBlock = { .Offset = FirstBlock.Offset + FirstBlock.Size, .Size = FirstBlock.Size };
+
+	TArray<FString> Failures;
+	ENQUEUE_RENDER_COMMAND(SkinningCacheStreamBindingTest)([&](FRHICommandListImmediate& RHICmdList)
+	{
+		FSkinnedGeometryVertexFactory::FStreamSlots Slots;
+		Slots.Positions = FRHIStreamSourceSlot::Create(nullptr);
+		Slots.Tangents = FRHIStreamSourceSlot::Create(nullptr);
+		Slots.PreviousPositions = FRHIStreamSourceSlot::Create(nullptr);
+		Slots.NumVertices = NumVertices;
+
+		FVertexStreamBinder Binder;
+		Binder.AddLOD(LODHandle, MoveTemp(Slots), bHasHighPrecisionTangents);
+		const FRHIBufferCreateDesc StorageDesc =
+			FRHIBufferCreateDesc::CreateVertex(TEXT("SkinningCacheStreamBindingTest"), 16)
+			.SetInitialState(ERHIAccess::VertexOrIndexBuffer);
+		const FBufferRHIRef StorageRef = RHICmdList.CreateBuffer(StorageDesc);
+		FRHIBuffer* Storage = StorageRef.GetReference();
+
+		uint32 NumCombinations = 1;
+		for (uint32 Step = 0; Step < NumSteps; ++Step)
+		{
+			NumCombinations *= NumStepKinds;
+		}
+
+		for (uint32 Combination = 0; Combination < NumCombinations; ++Combination)
+		{
+			FSlotEntries::FEntry Entry;
+			Entry.Block = FirstBlock;
+			Entry.NumPoseHalves = Layout::NumRasterPoseHalves;
+			FStreamBinding Bound;
+
+			// A first-skinned entry, then NumSteps steps.
+			EStep Steps[NumSteps + 1] = { EStep::AnimatedFrame };
+			FString Sequence;
+			uint32 Code = Combination;
+			for (uint32 StepIndex = 1; StepIndex <= NumSteps; ++StepIndex)
+			{
+				Steps[StepIndex] = EStep(Code % NumStepKinds);
+				Code /= NumStepKinds;
+				Sequence.AppendChar(StepNames[uint32(Steps[StepIndex])]);
+			}
+
+			for (uint32 StepIndex = 0; StepIndex <= NumSteps; ++StepIndex)
+			{
+				const EStep Step = Steps[StepIndex];
+
+				const bool bReallocates = (Step == EStep::ReallocateSameBlock) || (Step == EStep::ReallocateOtherBlock);
+				if (bReallocates)
+				{
+					Entry = FSlotEntries::FEntry();
+					Entry.Block = (Step == EStep::ReallocateSameBlock) ? FirstBlock : OtherBlock;
+					Entry.NumPoseHalves = Layout::NumRasterPoseHalves;
+				}
+
+				const Layout::FSlotWriteDecision Decision = Layout::SelectSlotWrite(Entry,
+				{
+					  .bHasPreviousPositions = true
+					, .bIsAnimated = (Step == EStep::AnimatedFrame)
+					, .bIsFirstPlanOfFrame = (Step != EStep::LaterPlan)
+				});
+
+				Entry.CurrentPoseHalf = Decision.CurrentPoseHalf;
+				Entry.bWasSkinnedLastPlan = Decision.bWasSkinnedLastPlan;
+				Entry.bHasPose = true;
+
+				TArray<FVertexStreamUpdate, SceneRenderingAllocator> Updates;
+				Binder.AddUpdate(LODHandle, Entry, NumPoseBytes, Updates);
+				check(Updates.Num() == 1);
+
+				const FStreamBinding Previous = Bound;
+				const TOptional<FStreamBinding> NewStream = SelectStreamBinding(Bound, Updates[0], Storage);
+				if (NewStream.IsSet())
+				{
+					Bound = NewStream.GetValue();
+				}
+
+				const bool bSkins = (Decision.Action == Layout::ESlotWriteAction::Skin);
+				const bool bIsSkinnedThisFrame = Entry.bWasSkinnedLastPlan;
+				const FString Label = FString::Printf(TEXT("[%s] step %u"), *Sequence, StepIndex);
+
+				if (bSkins && !NewStream.IsSet())
+				{
+					Failures.Add(Label + TEXT(": a skin kept the binding"));
+				}
+
+				const bool bIsUnchangedFrame = !bIsSkinnedThisFrame && !bReallocates && (Previous.PositionsBuffer == Storage);
+				if (bIsUnchangedFrame && NewStream.IsSet())
+				{
+					Failures.Add(Label + TEXT(": a frame without a skin rebound"));
+				}
+
+				if (Bound.PositionsBuffer != Storage || Bound.PositionsOffset != Updates[0].Offsets->Positions)
+				{
+					Failures.Add(Label + TEXT(": the binding doesn't read the current pose"));
+				}
+			}
+		}
+	});
+	FlushRenderingCommands();
+
+	for (const FString& Failure : Failures)
+	{
+		AddError(Failure);
+	}
+
 	return true;
 }
 

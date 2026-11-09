@@ -37,7 +37,7 @@ static FAutoConsoleVariableRef CVarSkinningCacheRayTracingAdmissionHysteresis(
 	TEXT("so slots with nearly equal priorities do not swap, and rebuild, every frame. 0: strictly closest first."),
 	ECVF_RenderThreadSafe);
 
-static int32 GSkinningCacheRayTracingMaxInitialBuildTrianglesPerFrame = 250000;
+static int32 GSkinningCacheRayTracingMaxInitialBuildTrianglesPerFrame = 0;
 static FAutoConsoleVariableRef CVarSkinningCacheRayTracingMaxInitialBuildTrianglesPerFrame(
 	TEXT("r.Skinning.Cache.RayTracing.MaxInitialBuildTrianglesPerFrame"),
 	GSkinningCacheRayTracingMaxInitialBuildTrianglesPerFrame,
@@ -109,10 +109,133 @@ namespace UE::SkinningCache::RayTracing
 	/** A primitive stays relevant to ray tracing for this many plans after it was last near a ray traced view. */
 	constexpr uint32 NumRelevancePlans = 60;
 
+	/** A reference-pose BLAS is kept this many plans after its last static pose instance, so slots at the budget edge don't rebuild it. */
+	constexpr uint32 NumReferencePoseReleasePlans = 60;
+
+	/**
+	 * Whether the primitive's static pose instances trace a reference-pose BLAS: they need the reference-pose vertex factory of its coarsest LOD.
+	 * Instances of slots whose BLAS is pending don't count: their geometry is created after the plan and traced the same frame.
+	 */
+	static bool NeedsReferencePose(const FPrimitive& Primitive)
+	{
+		const FRayTracingState& RayTracing = Primitive.RayTracing;
+		if (!Primitive.IsSkinnedForRayTracing() || Primitive.MeshKind != EMeshKind::Single || RayTracing.StaticPoseInstanceIndices.IsEmpty())
+		{
+			return false;
+		}
+
+		bool bHasLastingStaticPoseInstances = false;
+		const uint32 OutOfRangeSlotGroup = FRayTracingState::GetOutOfRangeSlotGroup(Primitive.NumSlots);
+		for (uint32 Group = 0; Group <= OutOfRangeSlotGroup; ++Group)
+		{
+			if (RayTracing.GetGroupInstances(Group).IsEmpty())
+			{
+				continue;
+			}
+
+			if (Group != OutOfRangeSlotGroup)
+			{
+				const FRayTracingSlot& Slot = RayTracing.Slots[Group];
+				const bool bIsTracedBySlot = Slot.IsRayTraceable() || (Slot.State == EBLASState::Pending);
+				if (bIsTracedBySlot)
+				{
+					continue;
+				}
+			}
+
+			bHasLastingStaticPoseInstances = true;
+			break;
+		}
+
+		return bHasLastingStaticPoseInstances && Primitive.MeshObject->GetReferencePoseVertexFactory(Primitive.MaxLOD) != nullptr;
+	}
+
 	static int32 GetRayTracingSkeletalMeshLODBias()
 	{
 		static const TConsoleVariableData<int32>* CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.SkeletalMeshes.LODBias"));
 		return CVar ? CVar->GetValueOnAnyThread() : 0;
+	}
+
+	/** The LOD's reference pose (its static positions) as a BLAS initializer, one segment per section. */
+	static FRayTracingGeometryInitializer MakeReferencePoseInitializer(const FSkeletalMeshRenderData& RenderData, const FSkeletalMeshLODRenderData& LODData, const FRawStaticIndexBuffer16or32Interface& IndexBuffer)
+	{
+		FRayTracingGeometryInitializer Initializer;
+		Initializer.IndexBuffer = IndexBuffer.IndexBufferRHI;
+		Initializer.IndexBufferStride = LODData.MultiSizeIndexContainer.GetDataTypeSize();
+		Initializer.GeometryType = RTGT_Triangles;
+		Initializer.OwnerName = RenderData.OwnerName;
+
+		for (const FSkelMeshRenderSection& Section : LODData.RenderSections)
+		{
+			FRayTracingGeometrySegment& Segment = Initializer.Segments.AddDefaulted_GetRef();
+			Segment.VertexBuffer = LODData.StaticVertexBuffers.PositionVertexBuffer.VertexBufferRHI;
+			Segment.VertexBufferElementType = VET_Float3;
+			Segment.VertexBufferStride = sizeof(FVector3f);
+			Segment.MaxVertices = LODData.GetNumVertices();
+			Segment.FirstPrimitive = Section.BaseIndex / 3;
+			Segment.NumPrimitives = Section.NumTriangles;
+			Segment.bEnabled = !Section.bDisabled && Section.bVisibleInRayTracing;
+
+			Initializer.TotalPrimitiveCount += Section.NumTriangles;
+		}
+
+		return Initializer;
+	}
+
+	/** A built-once BLAS of the LOD's reference pose; null when the LOD has no triangles or creation fails. */
+	static TUniquePtr<FSkinnedRayTracingGeometry> CreateReferencePoseGeometry(
+		FRHICommandListBase& RHICmdList,
+		const FSkeletalMeshRenderData& RenderData,
+		int32 LODIndex,
+		const FRawStaticIndexBuffer16or32Interface& IndexBuffer)
+	{
+		FRayTracingGeometryInitializer Initializer = MakeReferencePoseInitializer(RenderData, RenderData.LODRenderData[LODIndex], IndexBuffer);
+		if (Initializer.TotalPrimitiveCount == 0)
+		{
+			return nullptr;
+		}
+
+		Initializer.bFastBuild = false;
+		Initializer.bAllowUpdate = false;
+		Initializer.bAllowCompaction = false;
+
+		static const FName DebugName(TEXT("SkinningCacheReferencePose"));
+		Initializer.DebugName = FDebugName(DebugName, LODIndex);
+
+		TUniquePtr<FSkinnedRayTracingGeometry> Geometry = MakeUnique<FSkinnedRayTracingGeometry>();
+		Geometry->LODIndex = int8(LODIndex);
+		Geometry->SetInitializer(MoveTemp(Initializer));
+		Geometry->InitResource(RHICmdList);
+
+		if (!Geometry->GetRHI())
+		{
+			return nullptr;
+		}
+
+		return Geometry;
+	}
+
+	/**
+	 * The reference pose geometry is resident and traces the LOD's current index and position buffers: render data re-initialized
+	 * in place has new ones, and residency evicts geometries that went untraced for a frame.
+	 */
+	static bool IsReferencePoseCurrent(const FRayTracingGeometry& Geometry, const FSkeletalMeshLODRenderData& LODData)
+	{
+		const FRawStaticIndexBuffer16or32Interface* IndexBuffer = LODData.MultiSizeIndexContainer.GetIndexBuffer();
+		const FRayTracingGeometryInitializer& Initializer = Geometry.GetInitializer();
+		return !Geometry.IsEvicted()
+			&& IndexBuffer
+			&& Initializer.IndexBuffer == IndexBuffer->IndexBufferRHI
+			&& Initializer.Segments[0].VertexBuffer == LODData.StaticVertexBuffers.PositionVertexBuffer.VertexBufferRHI;
+	}
+
+	/**
+	 * A geometry the cache built was re-created outside the cache without a build (a residency restore re-initializes it with
+	 * build priority Skip). Only builds clear GetRequiresBuild, so Built with a required build means it has no built BLAS.
+	 */
+	static bool IsRestoredWithoutBuild(const FRayTracingGeometry& Geometry, EBLASState State)
+	{
+		return (State == EBLASState::Built) && Geometry.GetRequiresBuild();
 	}
 
 	static void SetupRayTracing(FPrimitiveLOD& LOD, const FSkeletalMeshObject& MeshObject, bool bHasHighPrecisionTangents)
@@ -140,30 +263,10 @@ namespace UE::SkinningCache::RayTracing
 		TUniquePtr<FLODRayTracingSetup> Setup = MakeUnique<FLODRayTracingSetup>();
 
 		FRayTracingGeometryInitializer& Initializer = Setup->GeometryTemplate;
-		Initializer.IndexBuffer = IndexBuffer->IndexBufferRHI;
-		Initializer.IndexBufferStride = LODData.MultiSizeIndexContainer.GetDataTypeSize();
-		Initializer.GeometryType = RTGT_Triangles;
+		Initializer = MakeReferencePoseInitializer(RenderData, LODData, *IndexBuffer);
 		Initializer.bFastBuild = true;
 		Initializer.bAllowUpdate = true;
 		Initializer.bAllowCompaction = false;
-		Initializer.OwnerName = RenderData.OwnerName;
-
-		// Hit shaders read the pose's tangents after its positions through the segment's vertex buffer view, which spans MaxVertices vertices:
-		// the view covers the whole pose, and the vertices past the mesh's (tangent bytes) are never indexed.
-		const uint32 NumPoseViewVertices = Layout::GetNumPoseViewVertices(LOD.NumPoseBytes);
-
-		for (const FSkelMeshRenderSection& Section : LODData.RenderSections)
-		{
-			FRayTracingGeometrySegment& Segment = Initializer.Segments.AddDefaulted_GetRef();
-			Segment.VertexBufferElementType = VET_Float3;
-			Segment.VertexBufferStride = SKINNING_CACHE_NUM_POSITION_BYTES;
-			Segment.MaxVertices = NumPoseViewVertices;
-			Segment.FirstPrimitive = Section.BaseIndex / 3;
-			Segment.NumPrimitives = Section.NumTriangles;
-			Segment.bEnabled = !Section.bDisabled && Section.bVisibleInRayTracing;
-
-			Initializer.TotalPrimitiveCount += Section.NumTriangles;
-		}
 
 		if (Initializer.TotalPrimitiveCount == 0)
 		{
@@ -172,16 +275,19 @@ namespace UE::SkinningCache::RayTracing
 
 		Setup->NumTrianglesPerSlot = Initializer.TotalPrimitiveCount;
 
-		// The size query needs vertex buffers; the source positions have the same count and format as the skinned ones.
-		FRayTracingGeometryInitializer SizeInitializer = Initializer;
-		for (FRayTracingGeometrySegment& Segment : SizeInitializer.Segments)
-		{
-			Segment.VertexBuffer = LODData.StaticVertexBuffers.PositionVertexBuffer.VertexBufferRHI;
-			Segment.VertexBufferStride = sizeof(FVector3f);
-			Segment.MaxVertices = LODData.GetNumVertices();
-		}
+		// The size query needs vertex buffers; the reference pose has the same vertex count and position format as the skinned poses.
+		Setup->NumBLASBytesPerSlot = RHICalcRayTracingGeometrySize(Initializer).ResultSize;
 
-		Setup->NumBLASBytesPerSlot = RHICalcRayTracingGeometrySize(SizeInitializer).ResultSize;
+		// Hit shaders read the pose's tangents after its positions through the segment's vertex buffer view, which spans MaxVertices vertices:
+		// the view covers the whole pose, and the vertices past the mesh's (tangent bytes) are never indexed.
+		const uint32 NumPoseViewVertices = Layout::GetNumPoseViewVertices(LOD.NumPoseBytes);
+
+		for (FRayTracingGeometrySegment& Segment : Initializer.Segments)
+		{
+			Segment.VertexBuffer = nullptr;
+			Segment.VertexBufferStride = SKINNING_CACHE_NUM_POSITION_BYTES;
+			Segment.MaxVertices = NumPoseViewVertices;
+		}
 
 		FLocalVertexFactoryUniformShaderParameters UniformParameters;
 		GetLocalVFUniformShaderParameters(UniformParameters, &LocalVertexFactory, 0, nullptr, 0, 0);
@@ -277,6 +383,8 @@ namespace UE::SkinningCache::RayTracing
 		{
 			ReleaseSlot(Slot);
 		}
+
+		ReleaseReferencePose(Primitive);
 	}
 
 	void FGeometryUpdates::CancelRequests()
@@ -292,6 +400,14 @@ namespace UE::SkinningCache::RayTracing
 
 		InitialBuilds.Reset();
 		RefitSlots.Reset();
+		HeldSlots.Reset();
+
+		for (const int32 Handle : ReferencePoseBuilds)
+		{
+			ReferencePoses[Handle].State = EBLASState::Unbuilt;
+		}
+
+		ReferencePoseBuilds.Reset();
 	}
 
 	void FGeometryUpdates::Reclaim()
@@ -305,6 +421,16 @@ namespace UE::SkinningCache::RayTracing
 		ReleasedGeometries.Reset();
 
 		CancelRequests();
+
+		// A reference pose that lost its build is not published; holders that still need it queue its rebuild or re-creation.
+		for (FReferencePose& ReferencePose : ReferencePoses)
+		{
+			const bool bHasLostBuild = ReferencePose.Geometry->IsEvicted() || IsRestoredWithoutBuild(*ReferencePose.Geometry, ReferencePose.State);
+			if (bHasLostBuild)
+			{
+				ReferencePose.State = EBLASState::Unbuilt;
+			}
+		}
 	}
 
 	void SetupLODs(const FPrimitive& Primitive, FPrimitiveLODs PrimitiveLODs, const FLODSources& LODSources, int32 MinResidentLOD)
@@ -362,6 +488,63 @@ namespace UE::SkinningCache::RayTracing
 		NumPlansSinceRelevant = bIsNearRayTracedView ? 0 : FMath::Min(NumPlansSinceRelevant + 1, NumRelevancePlans + 1);
 	}
 
+	static bool IsRelevant(const FPrimitive& Primitive)
+	{
+		return Primitive.RayTracing.NumPlansSinceRelevant <= NumRelevancePlans;
+	}
+
+	uint64 GetMaxRequiredEntryBytes()
+	{
+		const uint64 BudgetBytes = Budget::GetBudgetBytes(GSkinningCacheRayTracingBudgetMB);
+		return (BudgetBytes > 0) ? BudgetBytes : MAX_uint64;
+	}
+
+	bool IsCandidateSlot(const FPrimitive& Primitive, int32 FinestLOD)
+	{
+		const bool bHasInstances = (FinestLOD != MAX_int8);
+		return bHasInstances || !Primitive.bHasActiveSlotProvider;
+	}
+
+	void AddToRequiredStorage(FStorage::FRequiredSize& EntriesSize, const FPrimitive& Primitive, const FLODs& LODs, TConstArrayView<int8> FinestLODs, FLODRange SelectableLODs)
+	{
+		if (!IsRelevant(Primitive))
+		{
+			return;
+		}
+
+		const int32 RayTracingLODBias = GetRayTracingSkeletalMeshLODBias();
+		const int32 NumLODs = Primitive.MaxLOD + 1;
+
+		for (uint32 Slot = 0; Slot < Primitive.NumSlots; ++Slot)
+		{
+			const int32 FinestLOD = FinestLODs[Slot];
+			if (!IsCandidateSlot(Primitive, FinestLOD))
+			{
+				continue;
+			}
+
+			const int32 RasterLOD = SelectableLODs.Clamp(FinestLOD);
+			const int32 DesiredLOD = LODSelection::SelectRayTracingLOD(RasterLOD, RayTracingLODBias, Primitive.MeshObject->RayTracingMinLOD, SelectableLODs.Min, NumLODs);
+
+			const uint32 NumPoseBytes = GetNumPoseBytes(Primitive, LODs, DesiredLOD);
+			const uint32 NumEntryBytes = Layout::GetNumEntryBytes(NumPoseBytes, Layout::NumRayTracingPoseHalves);
+
+			// An allocated entry serves the slot: a resize that fails keeps it.
+			const FPrimitiveLOD* LOD = FindLOD(Primitive, LODs, DesiredLOD);
+			const bool bHasEntry = LOD && LOD->Entries[Slot].IsAllocated();
+
+			// A required primitive's new raster entries are always admitted, and its finest instance's entry serves the slot.
+			const bool bHasNewRasterEntry = Primitive.bIsRequired && Primitive.IsSkinnedForRaster() && Primitive.Raster.IsRasterCacheLOD(DesiredLOD) && (DesiredLOD == FinestLOD);
+
+			if (bHasEntry || bHasNewRasterEntry)
+			{
+				continue;
+			}
+
+			EntriesSize.AddBlocks(1, NumEntryBytes);
+		}
+	}
+
 	void AdmitSlots(
 		FPrimitives& Primitives,
 		FLODs& LODs,
@@ -398,7 +581,7 @@ namespace UE::SkinningCache::RayTracing
 		{
 			FPrimitive& Primitive = *PrimitivePtr;
 
-			if (!Primitive.IsSkinnedForRayTracing() || Primitive.RayTracing.NumPlansSinceRelevant > NumRelevancePlans)
+			if (!Primitive.IsSkinnedForRayTracing() || !IsRelevant(Primitive))
 			{
 				continue;
 			}
@@ -446,6 +629,11 @@ namespace UE::SkinningCache::RayTracing
 
 			for (const uint32 Slot : EnumerateSetBits(ActiveSlots))
 			{
+				if (!IsCandidateSlot(Primitive, SlotDemand.FinestRasterLODs[Slot]))
+				{
+					continue;
+				}
+
 				const int32 FirstCost = CandidateCosts.Num();
 				check(FirstCost + NumLODs <= CandidateCosts.Max());
 				CandidateCosts.AddZeroed(NumLODs);
@@ -543,7 +731,8 @@ namespace UE::SkinningCache::RayTracing
 			const FPrimitiveLOD* LOD = FindLOD(Primitive, LODs, AdmittedLOD);
 			const FLODRayTracingSetup* Setup = LOD ? LOD->RayTracing.Get() : nullptr;
 			const FSlotEntries::FEntry* Entry = Setup ? &LOD->Entries[SlotIndex] : nullptr;
-			const EBLASAction Action = SelectBLASAction(Slot, AdmittedLOD, Entry);
+			const bool bHasLostBuild = Slot.Geometry && (Slot.Geometry->IsEvicted() || IsRestoredWithoutBuild(*Slot.Geometry, Slot.State));
+			const EBLASAction Action = SelectBLASAction(Slot, AdmittedLOD, Entry, bHasLostBuild);
 
 			if (Action == EBLASAction::Release || Action == EBLASAction::Recreate)
 			{
@@ -579,9 +768,14 @@ namespace UE::SkinningCache::RayTracing
 
 			if (Slot.State == EBLASState::Built)
 			{
-				const bool bRequiresUpdate = true;
-				Slot.Geometry->SetRequiresUpdate(bRequiresUpdate);
-				RefitSlots.Add({ .Primitive = &Primitive, .Slot = SlotIndex });
+				if (Entry->bWasSkinnedLastPlan)
+				{
+					const bool bRequiresUpdate = true;
+					Slot.Geometry->SetRequiresUpdate(bRequiresUpdate);
+				}
+
+				TArray<FSlotRef>& Slots = Slot.Geometry->GetRequiresUpdate() ? RefitSlots : HeldSlots;
+				Slots.Add({ .Primitive = &Primitive, .Slot = SlotIndex });
 				continue;
 			}
 
@@ -696,6 +890,221 @@ namespace UE::SkinningCache::RayTracing
 	}
 #endif
 
+	void FGeometryUpdates::UpdateReferencePose(FRHICommandListBase& RHICmdList, FPrimitive& Primitive)
+	{
+		FRayTracingState& RayTracing = Primitive.RayTracing;
+		bool bHoldsReferencePose = RayTracing.ReferencePoseHandle != INDEX_NONE;
+
+		if (!NeedsReferencePose(Primitive))
+		{
+			if (!bHoldsReferencePose)
+			{
+				return;
+			}
+
+			++RayTracing.NumPlansSinceReferencePoseUsed;
+			if (RayTracing.NumPlansSinceReferencePoseUsed >= NumReferencePoseReleasePlans)
+			{
+				ReleaseReferencePose(Primitive);
+			}
+
+			return;
+		}
+
+		RayTracing.NumPlansSinceReferencePoseUsed = 0;
+
+		// A held geometry can be evicted, or over old buffers after a hand-off across a render data re-initialization; reacquiring recreates it.
+		if (bHoldsReferencePose)
+		{
+			const FReferencePose& HeldReferencePose = ReferencePoses[RayTracing.ReferencePoseHandle];
+			const FSkeletalMeshLODRenderData& LODData = Primitive.RenderData->LODRenderData[Primitive.MaxLOD];
+			if (!IsReferencePoseCurrent(*HeldReferencePose.Geometry, LODData))
+			{
+				ReleaseReferencePose(Primitive);
+				bHoldsReferencePose = false;
+			}
+		}
+
+		if (!bHoldsReferencePose)
+		{
+			const bool bAcquired = AcquireReferencePose(RHICmdList, Primitive);
+			if (!bAcquired)
+			{
+				return;
+			}
+		}
+
+		FReferencePose& ReferencePose = ReferencePoses[RayTracing.ReferencePoseHandle];
+		if (ReferencePose.State == EBLASState::Unbuilt)
+		{
+			ReferencePose.State = EBLASState::Pending;
+			ReferencePoseBuilds.Add(RayTracing.ReferencePoseHandle);
+		}
+	}
+
+	bool FGeometryUpdates::AcquireReferencePose(FRHICommandListBase& RHICmdList, FPrimitive& Primitive)
+	{
+		if (Primitive.RayTracing.bHasReferencePoseFailure)
+		{
+			return false;
+		}
+
+		const int32 LODIndex = Primitive.MaxLOD;
+		const FSkeletalMeshLODRenderData& LODData = Primitive.RenderData->LODRenderData[LODIndex];
+		const FRawStaticIndexBuffer16or32Interface* IndexBuffer = LODData.MultiSizeIndexContainer.GetIndexBuffer();
+		FRHIBuffer* PositionBuffer = LODData.StaticVertexBuffers.PositionVertexBuffer.VertexBufferRHI;
+
+		if (!IndexBuffer || !IndexBuffer->IndexBufferRHI || !PositionBuffer)
+		{
+			return false;
+		}
+
+		const FReferencePoseKey Key(Primitive.RenderData, LODIndex);
+		const int32* ExistingHandle = ReferencePoseHandles.Find(Key);
+
+		const bool bIsExistingCurrent = ExistingHandle && IsReferencePoseCurrent(*ReferencePoses[*ExistingHandle].Geometry, LODData);
+
+		TUniquePtr<FSkinnedRayTracingGeometry> NewGeometry;
+		if (!bIsExistingCurrent)
+		{
+			NewGeometry = CreateReferencePoseGeometry(RHICmdList, *Primitive.RenderData, LODIndex, *IndexBuffer);
+			if (!NewGeometry)
+			{
+				// Other holders keep tracing the previous geometry (its initializer keeps the old buffers alive).
+				Primitive.RayTracing.bHasReferencePoseFailure = true;
+				return false;
+			}
+
+			NumBLASBytes += NewGeometry->GetSizeInfo().ResultSize;
+		}
+
+		const int32 Handle = ExistingHandle ? *ExistingHandle : ReferencePoses.Emplace(FReferencePose{ .Key = Key });
+		FReferencePose& ReferencePose = ReferencePoses[Handle];
+		if (NewGeometry)
+		{
+			if (ReferencePose.Geometry)
+			{
+				ReleasedGeometries.Add(MoveTemp(ReferencePose.Geometry));
+			}
+
+			ReferencePose.Geometry = MoveTemp(NewGeometry);
+
+			if (ReferencePose.State == EBLASState::Built)
+			{
+				ReferencePose.State = EBLASState::Unbuilt;
+			}
+		}
+
+		if (!ExistingHandle)
+		{
+			ReferencePoseHandles.Add(Key, Handle);
+		}
+
+		++ReferencePose.NumUsers;
+		Primitive.RayTracing.ReferencePoseHandle = Handle;
+		return true;
+	}
+
+	void FGeometryUpdates::ReleaseReferencePose(FPrimitive& Primitive)
+	{
+		FRayTracingState& RayTracing = Primitive.RayTracing;
+		if (RayTracing.ReferencePoseHandle == INDEX_NONE)
+		{
+			return;
+		}
+
+		FReferencePose& ReferencePose = ReferencePoses[RayTracing.ReferencePoseHandle];
+		--ReferencePose.NumUsers;
+
+		if (ReferencePose.NumUsers == 0)
+		{
+			if (ReferencePose.State == EBLASState::Pending)
+			{
+				ReferencePoseBuilds.RemoveSingleSwap(RayTracing.ReferencePoseHandle);
+			}
+
+			ReleasedGeometries.Add(MoveTemp(ReferencePose.Geometry));
+			ReferencePoseHandles.Remove(ReferencePose.Key);
+			ReferencePoses.RemoveAt(RayTracing.ReferencePoseHandle);
+		}
+
+		RayTracing.ReferencePoseHandle = INDEX_NONE;
+	}
+
+	const FRayTracingGeometry* FGeometryUpdates::GetReferencePoseGeometry(const FPrimitive& Primitive) const
+	{
+		const int32 Handle = Primitive.RayTracing.ReferencePoseHandle;
+		if (Handle == INDEX_NONE)
+		{
+			return nullptr;
+		}
+
+		const FReferencePose& ReferencePose = ReferencePoses[Handle];
+		return (ReferencePose.State != EBLASState::Unbuilt) ? ReferencePose.Geometry.Get() : nullptr;
+	}
+
+#if !UE_BUILD_SHIPPING
+	void FGeometryUpdates::AuditReferencePoses(const FPrimitives& Primitives, TArray<FString>& OutErrors) const
+	{
+		TArray<int32> NumHolders;
+		NumHolders.SetNumZeroed(ReferencePoses.GetMaxIndex());
+
+		for (const TUniquePtr<FPrimitive>& Primitive : Primitives)
+		{
+			const FRayTracingState& RayTracing = Primitive->RayTracing;
+			if (RayTracing.ReferencePoseHandle == INDEX_NONE)
+			{
+				continue;
+			}
+
+			if (!ReferencePoses.IsValidIndex(RayTracing.ReferencePoseHandle))
+			{
+				OutErrors.Add(FString::Printf(TEXT("Primitive %d: reference pose %d released"), Primitive->PrimitiveIndex, RayTracing.ReferencePoseHandle));
+				continue;
+			}
+
+			++NumHolders[RayTracing.ReferencePoseHandle];
+
+			const FRayTracingGeometry* PublishedReferencePose = GetReferencePoseGeometry(*Primitive);
+			if (NeedsReferencePose(*Primitive) && !PublishedReferencePose)
+			{
+				OutErrors.Add(FString::Printf(TEXT("Primitive %d: static pose instances without a built or pending reference pose"), Primitive->PrimitiveIndex));
+			}
+
+			const FReferencePose& ReferencePose = ReferencePoses[RayTracing.ReferencePoseHandle];
+			const bool bHasLostBuild = PublishedReferencePose && (PublishedReferencePose->IsEvicted() || IsRestoredWithoutBuild(*PublishedReferencePose, ReferencePose.State));
+			if (bHasLostBuild)
+			{
+				OutErrors.Add(FString::Printf(TEXT("Primitive %d: reference pose %d published without a built BLAS"), Primitive->PrimitiveIndex, RayTracing.ReferencePoseHandle));
+			}
+		}
+
+		int32 NumPending = 0;
+		for (TSparseArray<FReferencePose>::TConstIterator It(ReferencePoses); It; ++It)
+		{
+			if (It->NumUsers != NumHolders[It.GetIndex()])
+			{
+				OutErrors.Add(FString::Printf(TEXT("Reference pose %d: %d users, %d primitives hold it"), It.GetIndex(), It->NumUsers, NumHolders[It.GetIndex()]));
+			}
+
+			NumPending += (It->State == EBLASState::Pending) ? 1 : 0;
+		}
+
+		for (const int32 Handle : ReferencePoseBuilds)
+		{
+			if (!ReferencePoses.IsValidIndex(Handle) || ReferencePoses[Handle].State != EBLASState::Pending)
+			{
+				OutErrors.Add(FString::Printf(TEXT("Reference pose %d: queued for build but not pending"), Handle));
+			}
+		}
+
+		if (NumPending != ReferencePoseBuilds.Num())
+		{
+			OutErrors.Add(FString::Printf(TEXT("Reference poses: %d pending, %d queued for build"), NumPending, ReferencePoseBuilds.Num()));
+		}
+	}
+#endif
+
 	FGeometryUpdates::FGeometryUpdates(TSharedRef<FStorage> InStorage)
 		: Storage(MoveTemp(InStorage))
 	{
@@ -731,8 +1140,8 @@ namespace UE::SkinningCache::RayTracing
 			return Request;
 		};
 
-		OutBuilds.Reserve(OutBuilds.Num() + InitialBuilds.Num());
-		OutRefits.Reserve(OutRefits.Num() + RefitSlots.Num());
+		OutBuilds.Reserve(OutBuilds.Num() + InitialBuilds.Num() + ReferencePoseBuilds.Num());
+		OutRefits.Reserve(OutRefits.Num() + RefitSlots.Num() + (bIsStorageReplaced ? HeldSlots.Num() : 0));
 
 		// The frame's initial builds go to the first render that ray traces (AddDispatchPasses hands them over). A scene update since the
 		// plan can release their geometries.
@@ -744,6 +1153,25 @@ namespace UE::SkinningCache::RayTracing
 				AddRequest(*Slot, OutBuilds);
 			}
 		}
+
+		for (const int32 Handle : ReferencePoseBuilds)
+		{
+			FRayTracingExternalUpdateRequest& Request = OutBuilds.AddDefaulted_GetRef();
+			Request.Geometry = ReferencePoses[Handle].Geometry.Get();
+			Request.Priority = 0.5f;
+		}
+
+		const auto MoveToStorageBuffer = [StorageBuffer](const FRayTracingSlot& Slot)
+		{
+			FRayTracingGeometryInitializer Initializer = Slot.Geometry->GetInitializer();
+
+			for (FRayTracingGeometrySegment& Segment : Initializer.Segments)
+			{
+				Segment.VertexBuffer = StorageBuffer;
+			}
+
+			Slot.Geometry->SetInitializer(MoveTemp(Initializer));
+		};
 
 		// Refits: the plan's marked slots of gathered primitives, or of all primitives over a replaced buffer, while still built and marked
 		// (an update clears the mark, so later renders of the frame skip them). Primitives handed off since the plan have no handle.
@@ -767,18 +1195,32 @@ namespace UE::SkinningCache::RayTracing
 
 			if (bIsStorageReplaced)
 			{
-				FRayTracingGeometryInitializer Initializer = Slot->Geometry->GetInitializer();
-
-				for (FRayTracingGeometrySegment& Segment : Initializer.Segments)
-				{
-					Segment.VertexBuffer = StorageBuffer;
-				}
-
-				Slot->Geometry->SetInitializer(MoveTemp(Initializer));
+				MoveToStorageBuffer(*Slot);
 			}
 
 			AddRequest(*Slot, OutRefits).bIgnoresBudget = bIsStorageReplaced;
 			++NumRefitRequests;
+		}
+
+		// Held geometries keep reading the old buffer (hit shaders included) until a refit adopts the new one; the copy kept their poses.
+		if (bIsStorageReplaced)
+		{
+			for (const FSlotRef& Ref : HeldSlots)
+			{
+				const FRayTracingSlot* Slot = (Ref.Primitive->Handle != INDEX_NONE) ? FindSlot(Ref) : nullptr;
+
+				if (!Slot || !Slot->Geometry || Slot->State != EBLASState::Built)
+				{
+					continue;
+				}
+
+				const bool bRequiresUpdate = true;
+				Slot->Geometry->SetRequiresUpdate(bRequiresUpdate);
+				MoveToStorageBuffer(*Slot);
+
+				AddRequest(*Slot, OutRefits).bIgnoresBudget = true;
+				++NumRefitRequests;
+			}
 		}
 
 		INC_DWORD_STAT_BY(STAT_SkinningCacheRayTracing_RefitCandidates, NumRefitRequests);
@@ -796,9 +1238,10 @@ namespace UE::SkinningCache::RayTracing
 		TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::AddDispatchPasses);
 
 		// The frame's skin pass wrote the entries (the first scene update's graph); the builds read the storage.
-		if (!Builds.IsEmpty() || !GrantedRefits.IsEmpty())
+		FRDGBufferRef StorageBuffer = (!Builds.IsEmpty() || !GrantedRefits.IsEmpty()) ? Storage->Register(GraphBuilder) : nullptr;
+		if (StorageBuffer)
 		{
-			OutBuildInputs.Add(Storage->Register(GraphBuilder));
+			OutBuildInputs.Add(StorageBuffer);
 		}
 
 		for (const FRayTracingExternalUpdateRequest& Request : GrantedRefits)
@@ -821,6 +1264,13 @@ namespace UE::SkinningCache::RayTracing
 		}
 
 		InitialBuilds.Reset();
+
+		for (const int32 Handle : ReferencePoseBuilds)
+		{
+			ReferencePoses[Handle].State = EBLASState::Built;
+		}
+
+		ReferencePoseBuilds.Reset();
 
 		INC_DWORD_STAT_BY(STAT_SkinningCacheRayTracing_RefitsGranted, GrantedRefits.Num());
 		CSV_CUSTOM_STAT(SkinningCache, RefitsGranted, GrantedRefits.Num(), ECsvCustomStatOp::Accumulate);

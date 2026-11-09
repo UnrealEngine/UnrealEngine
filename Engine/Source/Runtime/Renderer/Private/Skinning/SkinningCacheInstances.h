@@ -220,4 +220,5 @@ private:
 	static constexpr int32 MaxVisibilityFeedbackReadbacks = 8;
 	TRefCountPtr<FRDGPooledBuffer> VisibilityFeedbackBuffer;
 	TArray<TUniquePtr<FVisibilityFeedbackReadback>> VisibilityFeedbackReadbacks;
+	bool bHasVisibilityFeedbackReaders = true;
 };

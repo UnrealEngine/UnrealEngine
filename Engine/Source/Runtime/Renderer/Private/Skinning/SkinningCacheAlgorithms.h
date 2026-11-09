@@ -156,6 +156,42 @@ namespace UE::SkinningCache
 	 */
 	EPoseUpdate GetSingleMeshPoseUpdate(const TOptional<uint32>& SelectedRevision, const FSingleMeshPose& Pose);
 
+	struct FBoneUpdate
+	{
+		/**
+		 * Identifies the skinned result. An update with the same key as the pose skins nothing new and is skipped.
+		 * Unset when the result can change without new bones, so every update skins.
+		 */
+		TOptional<FPoseKey> PoseKey;
+
+		/**
+		 * The bones have no valid previous frame (teleport, restart).
+		 * The update always advances the pose, even under the same key,
+		 * and the previous pose is rebuilt from the current bones, so it shows no motion.
+		 */
+		bool bResetsHistory = false;
+	};
+
+	/**
+	 * The pose key of a bone update, set once its bone transform revision and LOD identify the skinned vertices. The update has bones,
+	 * can't deform without them (cloth or weighted morph targets), and renders after the frame that computed its bones,
+	 * which can recompute them under one revision. A LOD change alters the transforms of bones that LOD removed.
+	 */
+	inline TOptional<FPoseKey> GetPoseKey(uint32 BoneTransformRevision, int32 LODIndex, uint32 BoneTransformFrame, uint32 RenderFrame, bool bHasBoneTransforms, bool bCanDeformWithoutBones)
+	{
+		const bool bIsAfterBoneTransformFrame = (BoneTransformFrame != RenderFrame);
+		const bool bIdentifiesVertices = bHasBoneTransforms && bIsAfterBoneTransformFrame && !bCanDeformWithoutBones;
+		if (!bIdentifiesVertices)
+		{
+			return {};
+		}
+
+		return FPoseKey{ .BoneTransformRevision = BoneTransformRevision, .LODIndex = LODIndex };
+	}
+
+	/** Advances the pose revision for a bone update, unless the update repeats the pose's key without resetting history. */
+	void AdvanceSingleMeshPose(FSingleMeshPose& Pose, const FBoneUpdate& Update);
+
 	struct FBoneLayout
 	{
 		TArray<FSkinSpan> Spans;
@@ -211,10 +247,11 @@ namespace UE::SkinningCache
 
 	/**
 	 * Released when the slot is no longer ray traced from an entry, created for a ray traced entry without one, recreated when the
-	 * slot is ray traced at another LOD, rebuilt when the entry moved to another block (hit shading would read the freed block).
-	 * A flipped current pose half keeps the BLAS: refits read it. Entry is the slot's entry at RayTracedLOD, null when not ray traced.
+	 * slot is ray traced at another LOD or its geometry lost its build, rebuilt when the entry moved to another block (hit shading would
+	 * read the freed block). A flipped current pose half keeps the BLAS: refits read it.
+	 * Entry is the slot's entry at RayTracedLOD, null when not ray traced.
 	 */
-	inline EBLASAction SelectBLASAction(const FRayTracingSlot& Slot, int32 RayTracedLOD, const FSlotEntries::FEntry* Entry)
+	inline EBLASAction SelectBLASAction(const FRayTracingSlot& Slot, int32 RayTracedLOD, const FSlotEntries::FEntry* Entry, bool bHasLostBuild)
 	{
 		const bool bIsRayTraced = Entry && Entry->IsAllocated();
 		const bool bHasGeometry = Slot.Geometry.IsValid();
@@ -229,7 +266,7 @@ namespace UE::SkinningCache
 			return EBLASAction::Create;
 		}
 
-		if (Slot.LODIndex != RayTracedLOD)
+		if (bHasLostBuild || (Slot.LODIndex != RayTracedLOD))
 		{
 			return EBLASAction::Recreate;
 		}

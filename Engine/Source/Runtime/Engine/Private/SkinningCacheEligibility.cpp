@@ -186,6 +186,14 @@ namespace UE::SkinningCache
 		return IsRequired(ShaderPlatform) || (IsEnabled(ShaderPlatform) && bUsesCache);
 	}
 
+	bool HasValidSections(const FSkeletalMeshLODRenderData& LODData)
+	{
+		return LODData.RenderSections.ContainsByPredicate([](const FSkelMeshRenderSection& Section)
+		{
+			return Section.IsValid();
+		});
+	}
+
 	bool IsRasterCacheLOD(ESkinCacheUsage ComponentUsage, ESkinCacheUsage AssetUsage, bool bIsIncludedByDefault)
 	{
 		if (ComponentUsage != ESkinCacheUsage::Auto)
@@ -340,6 +348,11 @@ namespace UE::SkinningCache
 
 		for (int32 LODIndex = 0; LODIndex < RenderData.LODRenderData.Num(); ++LODIndex)
 		{
+			if (!HasValidSections(RenderData.LODRenderData[LODIndex]))
+			{
+				continue;
+			}
+
 			const FSkeletalMeshLODInfo* AssetLODInfo = SkinnedAsset ? SkinnedAsset->GetLODInfo(LODIndex) : nullptr;
 			const ESkinCacheUsage AssetUsage = AssetLODInfo ? AssetLODInfo->SkinCacheUsage : ESkinCacheUsage::Auto;
 			const ESkinCacheUsage ComponentUsage = MeshDesc.SkinCacheUsage.IsValidIndex(LODIndex) ? MeshDesc.SkinCacheUsage[LODIndex] : ESkinCacheUsage::Auto;

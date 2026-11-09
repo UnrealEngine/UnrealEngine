@@ -151,6 +151,12 @@ public:
 		return SkinningCacheScheduler.Get();
 	}
 
+	/**
+	 * Declares work that reads whether skinned meshes draw inline or from their cached static meshes (view relevance): Prerequisites gets
+	 * the current scene update's raster mode switch, after which the primitives the budget turned away draw inline.
+	 */
+	void DeclareRasterModeReadAccess(UE::Tasks::FTaskEvent& Prerequisites) const;
+
 private:
 	enum ETask : uint32
 	{
@@ -161,6 +167,7 @@ private:
 		UploadHeaderDataTask,
 		UploadHierarchyDataTask,
 		UploadTransformDataTask,
+		VertexFactoryUploadTask,
 
 		NumTasks
 	};
@@ -310,12 +317,18 @@ private:
 
 	void ApplyVertexFactoryChanges();
 
+	/** Launches the switch of the draws of primitives this graph's plan moved to inline skinning, after the plan committed. */
+	UE::Tasks::FTask LaunchInlineSwitch(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& SkeletalMeshUploadTask);
+
+	void UpdateVertexFactoryUniformBuffers(FRHICommandListBase& RHICmdList, const FHeaderData& Data, TArray<FGPUSkinSceneClothPose>& ClothPoses) const;
+
 	FSkinningSpanAllocator BoneMapAllocator;
 	FSkinningSpanAllocator BoneHierarchyAllocator;
 	FSkinningSpanAllocator ObjectSpaceAllocator;
 	FSkinningSpanAllocator TransformAllocator;
 	FSkinningSpanAllocator BatchIndexAllocator;
 	TSparseArray<FHeaderData> HeaderDatas;
+	int32 NumNaniteHeaders = 0;
 	TSet<int32> AllocatedHeaderDataIndices;
 	TSet<int32> UnbatchedInstancedHeaderDataIndices;
 	struct FBatchHeaderEntry

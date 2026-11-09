@@ -37,7 +37,25 @@ namespace UE::SkinningCache
 		int32 LODHandle = INDEX_NONE;
 		uint32 NumVertices = 0;
 		bool bHasHighPrecisionTangents = false;
+		bool bRequestsBindingUpdate = false;
 	};
+
+	/** The buffer and positions offset a LOD's draws read. */
+	struct FStreamBinding
+	{
+		FRHIBuffer* PositionsBuffer = nullptr;
+		uint32 PositionsOffset = ~0u;
+		bool bReadsStorage = false;
+
+		bool operator==(const FStreamBinding&) const = default;
+	};
+
+	/**
+	 * Returns what an update binds, or nothing when the LOD keeps its binding.
+	 * A requested update rebinds even at unchanged offsets: draws read the previous pose only in the frame it was skinned.
+	 * Otherwise an unchanged binding is kept, and draws read previous = current.
+	 */
+	TOptional<FStreamBinding> SelectStreamBinding(const FStreamBinding& Bound, const FVertexStreamUpdate& Update, FRHIBuffer* Storage);
 
 	/** The stream slots of single mesh raster LODs, on platforms whose draws read the storage as vertex streams. */
 	class FVertexStreamBinder
@@ -49,10 +67,13 @@ namespace UE::SkinningCache
 		/** Appends the LOD's update: the entry's offsets, or the static streams without an entry holding a previous pose. No-op for unregistered LODs. */
 		void AddUpdate(int32 LODHandle, const FSlotEntries::FEntry& Entry, uint32 NumPoseBytes, TArray<FVertexStreamUpdate, SceneRenderingAllocator>& OutUpdates) const;
 
-		/** LODs removed since the last call whose per-mesh views UpdateVertexStreams() must release. */
-		TArray<int32> TakeRemovedMeshViewLODs();
+		/** LODs removed since the last call whose bindings UpdateVertexStreams() must release. */
+		TArray<int32> TakeRemovedLODs();
 
-		/** Releases the removed LODs' views, then records the updates; draws translated after this command list read the new offsets. */
+		/**
+		 * Releases the removed LODs' bindings, then records the updates that SelectStreamBinding() rebinds;
+		 * draws translated after this command list read the new offsets.
+		 */
 		void UpdateVertexStreams(FRHICommandList& RHICmdList, FRHIBuffer* Storage, TConstArrayView<int32> RemovedLODs, TConstArrayView<FVertexStreamUpdate> Updates, uint32 FrameNumber);
 
 	private:
@@ -64,16 +85,17 @@ namespace UE::SkinningCache
 			uint32 PositionsOffset = ~0u;
 		};
 
-		/** What a LOD's per-mesh views bind; only touched by UpdateVertexStreams(). */
-		struct FMeshViewBinding
+		/** What a LOD's draws bind; only touched by UpdateVertexStreams(). */
+		struct FLODBinding
 		{
 			FPoseViews Halves[2];
+			FStreamBinding Stream;
 		};
 
-		void UpdateMeshViews(FRHICommandList& RHICmdList, FRHIBuffer* Storage, const FVertexStreamUpdate& Update, uint32 FrameNumber);
+		void UpdateMeshViews(FRHICommandList& RHICmdList, const FVertexStreamUpdate& Update, FRHIBuffer* Storage, FLODBinding& Binding, uint32 FrameNumber);
 
-		/** Per LOD handle; views stay valid while the storage buffer stays the same. */
-		TArray<FMeshViewBinding> MeshViewBindings;
+		/** Per LOD handle; bindings stay valid while the storage buffer stays the same. */
+		TArray<FLODBinding> Bindings;
 		FRHIBuffer* ViewsStorage = nullptr;
 
 		struct FLODStreamSlots
@@ -83,6 +105,6 @@ namespace UE::SkinningCache
 		};
 
 		TArray<FLODStreamSlots> SlotsByLOD;
-		TArray<int32> RemovedMeshViewLODs;
+		TArray<int32> PendingRemovedLODs;
 	};
 }

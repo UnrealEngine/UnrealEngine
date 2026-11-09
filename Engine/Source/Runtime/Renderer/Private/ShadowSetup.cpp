@@ -113,6 +113,7 @@
 #include "VirtualShadowMaps/VirtualShadowMapCacheManager.h"
 #include "VirtualShadowMaps/VirtualShadowMapClipmap.h"
 #include "SceneViewState.h"
+#include "Skinning/SkinningSceneExtension.h"
 
 using namespace UE::Geometry;
 using namespace ShadowRendering;
@@ -6455,6 +6456,9 @@ void FSceneRenderer::BeginGatherShadowPrimitives(FDynamicShadowsTaskData* TaskDa
 
 	ShadowSetupPrerequisites.AddPrerequisites(Scene->GetCreateLightPrimitiveInteractionsTask());
 	ShadowSetupPrerequisites.AddPrerequisites(Scene->GetCacheMeshDrawCommandsTask());
+
+	// Shadow relevance reads which skinned meshes still draw their cached static meshes.
+	Scene->GetExtension<FSkinningSceneExtension>().DeclareRasterModeReadAccess(ShadowSetupPrerequisites);
 
 	{
 		// Declare the scene data the gather tasks read: they enter the handle via FTaskAccessScope, so the

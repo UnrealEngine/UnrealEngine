@@ -44,6 +44,21 @@ namespace UE::SkinningCache
 		}
 	};
 
+	/** A block's contents copied to a lower, disjoint block of the same buffer. */
+	struct FBlockMove
+	{
+		uint32 SourceOffset = 0;
+		uint32 DestOffset = 0;
+		uint32 NumBytes = 0;
+	};
+
+	/** Bounds one relocation pass. The first copied block may exceed MaxNumCopiedBytes. */
+	struct FRelocationBudget
+	{
+		uint32 MaxNumAttempts = 64;
+		uint64 MaxNumCopiedBytes = uint64(1) << 20;
+	};
+
 	/** Hands out blocks; implemented by FStorage and by fakes in tests. */
 	class IBlockSource
 	{
@@ -86,6 +101,15 @@ namespace UE::SkinningCache
 		static constexpr uint32 OverrideBytesPerElement = 0;
 	};
 
+	/** A block a relocation pass may move; blocks without contents move without a copy. */
+	struct FRelocatableBlock
+	{
+		FBlock* Block = nullptr;
+		bool bHasContents = false;
+	};
+
+	struct FReleaseList;
+
 	/**
 	 * Blocks in one persistent buffer. Where reserved resources are supported it reserves its address space and commits memory as it grows,
 	 * so its RHI buffer never changes; elsewhere growing reallocates it (block offsets stay valid, the RHI buffer does not).
@@ -119,6 +143,11 @@ namespace UE::SkinningCache
 			void AddBlocks(uint32 NumBlocks, uint32 NumBlockBytes)
 			{
 				NumBytes += uint64(NumBlocks) * Align(FMath::Max(NumBlockBytes, 1u), Alignment);
+			}
+
+			void AddBytes(uint64 InNumBytes)
+			{
+				NumBytes += InNumBytes;
 			}
 
 			uint64 GetNumBytes() const
@@ -183,11 +212,28 @@ namespace UE::SkinningCache
 		 */
 		bool ShouldCompact();
 
+		/**
+		 * Whether moving blocks down could shrink the allocated end by at least one commit granule (reserved buffers only).
+		 */
+		bool ShouldRelocate();
+
+		/**
+		 * Moves the topmost blocks into the lowest free spans below them, within Budget. Each moved block is replaced in place,
+		 * its old block joins OutReleases (readers in flight keep valid data) and its copy joins OutMoves. A pass that runs out of
+		 * attempts makes the next one start below its last attempt, so every block is tried within a bounded number of passes.
+		 */
+		void RelocateBlocksDown(TArrayView<FRelocatableBlock> Blocks, const FRelocationBudget& Budget, TArray<FBlockMove, SceneRenderingAllocator>& OutMoves, FReleaseList& OutReleases);
+
 	private:
 		/** Returns INDEX_NONE when the units don't end within MaxEndBytes. */
 		int32 AllocateUnits(int32 NumUnits, uint64 MaxEndBytes);
 
+		/** Allocates a block of Block's size in the lowest free span below it; an invalid block when there is none (Block stays allocated). */
+		FBlock AllocateBlockBelow(const FBlock& Block);
+
 		int32 GetNumNeededWords(uint64 NumAllocatedBytes) const;
+
+		uint64 GetCommitGranularity() const;
 
 		UE::RendererPrivateUtils::Implementation::TPersistentBuffer<uint32, BufferTraits> Buffer;
 		FRDGPooledBuffer* PooledBuffer = nullptr;
@@ -195,6 +241,7 @@ namespace UE::SkinningCache
 		uint64 ReservedBytes = 0;
 		uint64 NumOverflowBytes = 0;
 		uint32 NumPlansSinceCompaction = 0;
+		uint32 RelocationScanEndOffset = MAX_uint32;
 		bool bHasAllocationFailure = false;
 	};
 
@@ -203,7 +250,7 @@ namespace UE::SkinningCache
 
 	/**
 	 * A buffer of Desc's kind, sized and filled from Elements when the graph executes, so Elements may still be written by setup tasks until then.
-	 * Its element count follows the bytes of Elements.
+	 * Its element count is rounded up to a power of two, so the pooled buffer can be reused across frames.
 	 */
 	template <typename ElementType, typename AllocatorType>
 	FRDGBufferRef CreateDeferredUploadBuffer(FRDGBuilder& GraphBuilder, const FRDGBufferDesc& Desc, const TCHAR* Name, const TArray<ElementType, AllocatorType>& Elements)
@@ -215,7 +262,7 @@ namespace UE::SkinningCache
 
 		const auto GetNumElements = [GetNumBytes, BytesPerElement = Desc.BytesPerElement]()
 		{
-			return FMath::Max(uint32(GetNumBytes() / BytesPerElement), 1u);
+			return FMath::RoundUpToPowerOfTwo(FMath::Max(uint32(GetNumBytes() / BytesPerElement), 1u));
 		};
 
 		const auto GetData = [&Elements]() -> const void*
@@ -271,6 +318,18 @@ namespace UE::SkinningCache
 		}
 	};
 
+	/** Copies each move's source block to its destination block in Buffer, a byte address buffer; moves must be disjoint. */
+	void AddBlockMovePass(FRDGBuilder& GraphBuilder, FRDGBufferRef Buffer, TConstArrayView<FBlockMove> Moves);
+
+	/** The two passes of a resize, run in this order. */
+	enum class EResizePass : uint8
+	{
+		/** Raster slots get an entry with a previous pose. A failure delays this pass by a backoff. */
+		Raster,
+		/** Every slot not served by such an entry gets a current pose entry if ray traced, and is released otherwise. Never delayed. */
+		RayTracing,
+	};
+
 	class FSlotEntries
 	{
 	public:
@@ -291,13 +350,6 @@ namespace UE::SkinningCache
 			{
 				return NumPoseHalves == Layout::NumRasterPoseHalves;
 			}
-		};
-
-		struct FResizeResult
-		{
-			/** Some requested slot got no entry (retried after a backoff of up to MaxNumBackoffPlans plans). */
-			bool bHasMissingAllocations = false;
-			bool bHasMissingRasterEntries = false;
 		};
 
 		static constexpr uint32 MaxNumBackoffPlans = 64;
@@ -344,22 +396,28 @@ namespace UE::SkinningCache
 			return Entries;
 		}
 
+		/** Appends the blocks of the allocated entries; a moved block's contents must be copied before the entry is read. */
+		void AppendRelocatableBlocks(TArray<FRelocatableBlock, SceneRenderingAllocator>& OutBlocks);
+
 		/** Slots past NumSlots release their blocks. */
 		void SetNumSlots(uint32 NumSlots, IBlockSource& Source, FReleaseList& OutReleases);
 
 		void ReleaseEntries(IBlockSource& Source, FReleaseList& OutReleases);
 
 		/**
-		 * Each slot gets an entry of Layout::SelectNumPoseHalves halves; a failed allocation keeps the slot's old entry.
-		 * Entries without a raster slot end within MaxCommittedEndBytes.
+		 * Gives each slot the pass owns its entry, ending within MaxEndBytes; a failed allocation keeps the slot's old entry.
+		 * After the raster pass, the ray tracing pass sees which raster slots got their raster entry.
+		 * Returns the slots of the pass left without their entry: the raster pass retries after a backoff of up to MaxNumBackoffPlans
+		 * plans, the ray tracing pass on the next resize.
 		 */
 		template <typename BitAllocatorType>
-		FResizeResult ResizeEntries(
+		uint32 ResizeEntries(
+			EResizePass Pass,
 			const TBitArray<BitAllocatorType>& RasterSlots,
 			const TBitArray<BitAllocatorType>& RayTraceSlots,
 			IBlockSource& Source,
 			FReleaseList& OutReleases,
-			uint64 MaxCommittedEndBytes = MAX_uint64);
+			uint64 MaxEndBytes = MAX_uint64);
 
 		bool Validate(TArray<FString>& OutErrors) const;
 
@@ -375,30 +433,41 @@ namespace UE::SkinningCache
 	};
 
 	template <typename BitAllocatorType>
-	FSlotEntries::FResizeResult FSlotEntries::ResizeEntries(
+	uint32 FSlotEntries::ResizeEntries(
+		EResizePass Pass,
 		const TBitArray<BitAllocatorType>& RasterSlots,
 		const TBitArray<BitAllocatorType>& RayTraceSlots,
 		IBlockSource& Source,
 		FReleaseList& OutReleases,
-		uint64 MaxCommittedEndBytes)
+		uint64 MaxEndBytes)
 	{
-		// After a failed allocation, nothing allocates until the backoff has passed. Released blocks free only next plan,
-		// so releasing and allocating in one pass allocates the same blocks as releasing first.
-		const bool bIsDelayed = (NumPlansUntilAllocation > 0);
+		// After a failed raster entry, the raster pass waits out a backoff. The ray tracing pass never waits: a slot without an entry
+		// traces the static pose.
+		// Released blocks free only next plan, so releasing and allocating in one pass allocates the same blocks as releasing first.
+		const bool bIsRasterPass = (Pass == EResizePass::Raster);
+		const bool bIsDelayed = bIsRasterPass && (NumPlansUntilAllocation > 0);
 		if (bIsDelayed)
 		{
 			--NumPlansUntilAllocation;
 		}
 
-		FResizeResult Result;
+		uint32 NumMissingEntries = 0;
 
 		for (uint32 Slot = 0; Slot < GetNumSlots(); ++Slot)
 		{
 			const bool bIsRasterSlot = (int32(Slot) < RasterSlots.Num()) && RasterSlots[Slot];
 			const bool bIsRayTraceSlot = (int32(Slot) < RayTraceSlots.Num()) && RayTraceSlots[Slot];
-			const uint8 NumPoseHalves = Layout::SelectNumPoseHalves(bIsRasterSlot, bIsRayTraceSlot);
 
 			FEntry& Entry = Entries[Slot];
+			const bool bHasRasterEntry = bIsRasterSlot && Entry.HasPreviousPose();
+			const bool bIsPassSlot = bIsRasterPass ? bIsRasterSlot : !bHasRasterEntry;
+			if (!bIsPassSlot)
+			{
+				continue;
+			}
+
+			const bool bNeedsRasterEntry = bIsRasterPass;
+			const uint8 NumPoseHalves = Layout::SelectNumPoseHalves(bNeedsRasterEntry, bIsRayTraceSlot);
 			if (Entry.NumPoseHalves == NumPoseHalves)
 			{
 				continue;
@@ -410,26 +479,23 @@ namespace UE::SkinningCache
 				continue;
 			}
 
-			// Entries without a raster slot don't grow the storage, so they can't take the space sized for raster entries;
-			// a later plan has room for them.
-			const bool bIsRayTraceOnly = !bIsRasterSlot;
 			const uint32 NumEntryBytes = Layout::GetNumEntryBytes(NumPoseBytes, NumPoseHalves);
 
+			// After a raster entry fails, the rest of the raster pass waits for the backoff too.
 			FBlock Block;
-			if (!bIsDelayed && !Result.bHasMissingAllocations)
+			const bool bHasFailedRasterEntry = bIsRasterPass && (NumMissingEntries > 0);
+			if (!bIsDelayed && !bHasFailedRasterEntry)
 			{
-				Block = bIsRayTraceOnly ? Source.AllocateCommittedBlock(NumEntryBytes, MaxCommittedEndBytes) : Source.AllocateBlock(NumEntryBytes);
+				Block = Source.AllocateCommittedBlock(NumEntryBytes, MaxEndBytes);
 			}
 
-			if (!Block.IsValid() && bIsRayTraceOnly)
-			{
-				continue;
-			}
-
+			// A slot that keeps an entry still traces its current pose, so the ray tracing pass doesn't count it as missing.
 			if (!Block.IsValid())
 			{
-				Result.bHasMissingAllocations = true;
-				Result.bHasMissingRasterEntries |= bIsRasterSlot;
+				if (bIsRasterPass || !Entry.IsAllocated())
+				{
+					++NumMissingEntries;
+				}
 				continue;
 			}
 
@@ -442,7 +508,12 @@ namespace UE::SkinningCache
 		}
 
 		// Each failed attempt doubles the backoff; a plan without missing entries resets it.
-		if (!Result.bHasMissingAllocations)
+		if (!bIsRasterPass)
+		{
+			return NumMissingEntries;
+		}
+
+		if (NumMissingEntries == 0)
 		{
 			NumBackoffPlans = 0;
 			NumPlansUntilAllocation = 0;
@@ -453,6 +524,6 @@ namespace UE::SkinningCache
 			NumPlansUntilAllocation = NumBackoffPlans;
 		}
 
-		return Result;
+		return NumMissingEntries;
 	}
 }

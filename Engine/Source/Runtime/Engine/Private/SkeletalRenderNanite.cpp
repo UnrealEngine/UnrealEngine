@@ -175,7 +175,7 @@ void FDynamicSkelMeshObjectDataNanite::Init(
 		}
 	}
 
-	BoneTransformFrameNumber = GFrameCounter;
+	BoneTransformFrameNumber = InDynamicData.GetCurrentBoneTransformFrame();
 	RevisionNumber = InDynamicData.GetBoneTransformRevisionNumber();
 	PreviousRevisionNumber = InDynamicData.GetPreviousBoneTransformRevisionNumber();
 	bRecreating = InDynamicData.IsRenderStateRecreating();
@@ -665,6 +665,7 @@ FSkeletalMeshObject::FBoneTransforms FSkeletalMeshObjectNanite::GetBoneTransform
 		, .PreviousTransforms     = GetPrevReferenceToLocalMatrices()
 		, .CurrentRevisionNumber  = DynamicData->RevisionNumber
 		, .PreviousRevisionNumber = DynamicData->PreviousRevisionNumber
+		, .FrameNumber            = DynamicData->BoneTransformFrameNumber
 		, .UpdateMode             = DynamicData->PreviousBoneTransformUpdateMode
 	};
 }

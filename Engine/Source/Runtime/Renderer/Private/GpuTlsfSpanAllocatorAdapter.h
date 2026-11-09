@@ -35,8 +35,8 @@ public:
 	int32 GetSparselyAllocatedSize() const;
 	int32 GetMaxSize() const { return bGrowOnly ? PeakElements : HighWaterElements; }
 	int32 GetNumFreeSpans() const;
-	int32 GetNumPendingFreeSpans() const { return 0; }
-	SIZE_T GetAllocatedSize() const { return OffsetToHandle.GetAllocatedSize(); }
+	int32 GetNumPendingFreeSpans() const { return PendingFrees.Num(); }
+	SIZE_T GetAllocatedSize() const { return OffsetToHandle.GetAllocatedSize() + PendingFrees.GetAllocatedSize(); }
 
 #if DO_CHECK
 	// Debug-only, matches FSpanAllocator::IsFree. Walks the free list, so costly — for checks only.
@@ -63,9 +63,15 @@ private:
 	// Returns false when already at the ceiling (can't grow further) so callers can
 	// treat that as OOM instead of overshooting into Grow()'s assert.
 	bool GrowToFit(uint64 NeededBytes);
+	void ReleasePendingFrees();
 
 	FGpuTlsfAllocator Tlsf;
 	TMap<int32, FGpuTlsfAllocation> OffsetToHandle;
+
+	// As in FSpanAllocator, freed spans are reused only after Consolidate, or when an allocation would otherwise raise the high-water.
+	TArray<FGpuTlsfAllocation> PendingFrees;
+	uint64 PendingFreeBytes = 0;
+
 	int32 HighWaterElements = 0;
 	int32 PeakElements = 0;
 	int32 InitialMaxElements = 0;

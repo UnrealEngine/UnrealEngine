@@ -74,13 +74,13 @@ FSkinningCacheScheduler::FSkinningCacheScheduler(FScene& InScene, FDescribePrimi
 
 FSkinningCacheScheduler::~FSkinningCacheScheduler() = default;
 
-int32 FSkinningCacheScheduler::AddPrimitive(int32 ScenePrimitiveId, const FSkeletalMeshObject* MeshObject, UE::SkinningCache::EMeshKind MeshKind)
+int32 FSkinningCacheScheduler::AddPrimitive(int32 ScenePrimitiveId, const FSkeletalMeshObject* MeshObject, UE::SkinningCache::EMeshKind MeshKind, bool bStartsDemotable)
 {
 	Primitives.PadToNum(ScenePrimitiveId + 1, false);
 	check(!Primitives[ScenePrimitiveId]);
 
 	Primitives[ScenePrimitiveId] = true;
-	return Cache->AddPrimitive(ScenePrimitiveId, MeshObject, MeshKind);
+	return Cache->AddPrimitive(ScenePrimitiveId, MeshObject, MeshKind, bStartsDemotable);
 }
 
 void FSkinningCacheScheduler::RemovePrimitives(TConstArrayView<SceneData::FPrimitiveId> RemovedPrimitiveIds)
@@ -163,6 +163,9 @@ void FSkinningCacheScheduler::LaunchPlan(
 	Cache->PrepareStorage(GraphBuilder, Packet);
 
 	Packet.bIsFirstPlanOfFrame = (LastPlanFrame != GFrameCounterRenderThread);
+
+	// Readers wait for the switch only when the plan can turn primitives away; otherwise their raster modes are already final.
+	RasterModeTask = Cache->CanDemoteRaster() ? UE::Tasks::FTask(Packet.RasterModeTask) : UE::Tasks::FTask();
 	LastPlanFrame = GFrameCounterRenderThread;
 	Packet.DeformationInputs = DeformationInputs;
 
@@ -308,6 +311,18 @@ bool FSkinningCacheScheduler::CommitPlan(FRDGBuilder& GraphBuilder)
 	Packet->Capacities.States.NumSceneInstances = uint32(Scene.GPUScene.GetNumInstances());
 	Cache->CommitPlan(GraphBuilder, *Packet);
 	return true;
+}
+
+void FSkinningCacheScheduler::CompleteRasterModeTask(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& InlineSwitchTask)
+{
+	UE::SkinningCache::FUpdatePacket* Packet = UE::SkinningCacheScheduler::Private::FindPacket(GraphBuilder);
+	if (!Packet || Packet->RasterModeTask.IsCompleted())
+	{
+		return;
+	}
+
+	Packet->RasterModeTask.AddPrerequisites(InlineSwitchTask);
+	Packet->RasterModeTask.Trigger();
 }
 
 void FSkinningCacheScheduler::ReserveInstanceStates(FRDGBuilder& GraphBuilder)

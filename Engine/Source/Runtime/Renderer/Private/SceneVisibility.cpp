@@ -9,6 +9,7 @@
 #include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "InstanceCulling/InstanceLODOverrides.h"
 #include "Skinning/SkinningCacheTypes.h"
+#include "Skinning/SkinningSceneExtension.h"
 #include "CoreMinimal.h"
 #include "ComputeWorkerInterface.h"
 #include "ComputeTaskSceneExtension.h"
@@ -2097,8 +2098,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 						}
 #endif
 
-						// Passes without instance culling draw every instance of a mesh batch: they get one LOD of a primitive with per-instance LODs.
-						const bool bSubmitsToUnculledPasses = InstanceLODRange.IsEmpty() || StaticMeshLODIndex == int8(InstanceLODRange.Min);
+						const bool bSubmitsToUnculledPasses = InstanceLODRange.IsDrawnWithoutInstanceCulling(StaticMeshLODIndex);
 
 						if (bSubmitsToUnculledPasses && ViewRelevance.bHasVolumeMaterialDomain)
 						{
@@ -2394,6 +2394,9 @@ void FComputeAndMarkRelevance::Finalize()
 
 	if (!bLaunchOnAddPrimitive)
 	{
+		// Packets computed here were not launched behind the relevance access prerequisites.
+		TaskData.Tasks.RelevanceAccessPrerequisites.Wait();
+
 		ParallelFor(Packets.Num(), [this](int32 Index)
 		{
 			FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
@@ -2565,6 +2568,7 @@ static void ComputeDynamicMeshRelevance(
 	bool bIsLumenTranslucencyRadianceCacheEnabled,
 	bool bIsTLVUsingVoxelMarking,
 	bool bIsFrontLayerTranslucencyEnabled,
+	bool bSubmitsToUnculledPasses,
 	const FPrimitiveViewRelevance& ViewRelevance,
 	const FMeshBatchAndRelevance& MeshBatch,
 	FViewInfo& View,
@@ -2776,7 +2780,7 @@ static void ComputeDynamicMeshRelevance(
 	}
 #endif
 
-	if (ViewRelevance.bHasVolumeMaterialDomain)
+	if (bSubmitsToUnculledPasses && ViewRelevance.bHasVolumeMaterialDomain)
 	{
 		if (ShouldRenderMeshBatchWithHeterogeneousVolumes(MeshBatch.Mesh, MeshBatch.PrimitiveSceneProxy, View.FeatureLevel))
 		{
@@ -2794,7 +2798,7 @@ static void ComputeDynamicMeshRelevance(
 		}
 	}
 
-	if (ViewRelevance.bUsesSkyMaterial)
+	if (bSubmitsToUnculledPasses && ViewRelevance.bUsesSkyMaterial)
 	{
 		View.SkyMeshBatches.AddUninitialized(1);
 		FSkyMeshBatch& BatchAndProxy = View.SkyMeshBatches.Last();
@@ -2804,7 +2808,7 @@ static void ComputeDynamicMeshRelevance(
 		BatchAndProxy.bVisibleInRealTimeSkyCapture = PrimitiveSceneInfo->bVisibleInRealTimeSkyCapture;
 	}
 
-	if (ViewRelevance.HasTranslucency() && PrimitiveSceneInfo->Proxy->SupportsSortedTriangles())
+	if (bSubmitsToUnculledPasses && ViewRelevance.HasTranslucency() && PrimitiveSceneInfo->Proxy->SupportsSortedTriangles())
 	{
 		View.SortedTrianglesMeshBatches.AddUninitialized(1);
 		FSortedTrianglesMeshBatch& BatchAndProxy = View.SortedTrianglesMeshBatches.Last();
@@ -4952,6 +4956,9 @@ void FVisibilityTaskData::LaunchVisibilityTasks(const UE::Tasks::FTask& BeginIni
 		}, Tasks.ComputeRelevance, TaskConfig.TaskPriority);
 	}
 
+	// Relevance reads which skinned meshes still draw their cached static meshes.
+	Scene.GetExtension<FSkinningSceneExtension>().DeclareRasterModeReadAccess(Tasks.RelevanceAccessPrerequisites);
+
 	// All task events are connected to prerequisites now and can be safely triggered.
 	Tasks.RelevanceAccessPrerequisites.Trigger();
 	Tasks.BeginInitVisibility.Trigger();
@@ -5101,10 +5108,12 @@ void FVisibilityTaskData::SetupMeshPasses(FExclusiveDepthStencil::Type BasePassD
 
 		const auto SceneInfos = Scene.PrimitiveData.SceneInfos.GetReadView();
 		const auto ScenePrimitiveBounds = Scene.PrimitiveData.PrimitiveBounds.GetReadView();
+		const UE::InstanceLODOverrides::FOverrides InstanceLODOverrides = UE::InstanceLODOverrides::Get(Scene);
 
 		for (FDynamicPrimitive DynamicPrimitive : DynamicMeshElements.DynamicPrimitives)
 		{
 			FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneInfos[DynamicPrimitive.PrimitiveIndex];
+			const UE::InstanceLODOverrides::FRange InstanceLODRange = InstanceLODOverrides.GetRange(SceneData::FPrimitiveId{ DynamicPrimitive.PrimitiveIndex });
 			const FPrimitiveBounds& Bounds = ScenePrimitiveBounds[DynamicPrimitive.PrimitiveIndex];
 			FViewInfo& View = *Views[DynamicPrimitive.ViewIndex];
 			const FPrimitiveViewRelevance& ViewRelevance = View.PrimitiveViewRelevanceMap[DynamicPrimitive.PrimitiveIndex];
@@ -5117,12 +5126,15 @@ void FVisibilityTaskData::SetupMeshPasses(FExclusiveDepthStencil::Type BasePassD
 				const FMeshBatchAndRelevance& MeshBatch = View.DynamicMeshElements[ElementIndex];
 				FMeshPassMask& PassRelevance = View.DynamicMeshElementsPassRelevance[ElementIndex];
 
+				const bool bSubmitsToUnculledPasses = InstanceLODRange.IsDrawnWithoutInstanceCulling(MeshBatch.Mesh->LODIndex);
+
 				ComputeDynamicMeshRelevance(
 					ShadingPath,
 					bAddLightmapDensityCommands,
 					bIsLumenTranslucencyRadianceCacheEnabled,
 					bIsTLVUsingVoxelMarking,
 					bIsFrontLayerTranslucencyEnabled,
+					bSubmitsToUnculledPasses,
 					ViewRelevance,
 					MeshBatch,
 					View,
@@ -6406,6 +6418,12 @@ void FDeferredShadingSceneRenderer::BeginInitViews(
 	{
 		// Instanced skinned meshes publish their ray tracing views in the frame's skinning cache plan.
 		RayTracing::AddGatherDynamicInstancesPrerequisite(*TaskDatas.RayTracingGatherInstances, UE::SkinningCache::GetPlanTask(GraphBuilder));
+
+		// Skeletal mesh batches read which meshes still draw from the skinning cache.
+		UE::Tasks::FTaskEvent SkinningRasterModeAccess(UE_SOURCE_LOCATION);
+		Scene->GetExtension<FSkinningSceneExtension>().DeclareRasterModeReadAccess(SkinningRasterModeAccess);
+		SkinningRasterModeAccess.Trigger();
+		RayTracing::AddGatherDynamicInstancesPrerequisite(*TaskDatas.RayTracingGatherInstances, SkinningRasterModeAccess);
 		RayTracing::BeginGatherDynamicRayTracingInstances(*TaskDatas.RayTracingGatherInstances);
 	}
 #endif

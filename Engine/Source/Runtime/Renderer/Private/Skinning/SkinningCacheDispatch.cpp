@@ -41,9 +41,15 @@ void FSkinningCache::CommitPlan(FRDGBuilder& GraphBuilder, FUpdatePacket& Packet
 {
 	Storage->Update(GraphBuilder, Packet.Capacities.RequiredStorageSize);
 
+	if (!Packet.StorageMoves.IsEmpty())
+	{
+		UE::SkinningCache::AddBlockMovePass(GraphBuilder, Storage->Register(GraphBuilder), Packet.StorageMoves);
+		Packet.StorageMoves.Reset();
+	}
+
 	if (VertexStreams)
 	{
-		GraphBuilder.AddCommandListSetupTask([Binder = VertexStreams.Get(), StorageBuffer = Storage->GetBuffer(), &RemovedLODs = Packet.RemovedMeshViewLODs, &Updates = Packet.VertexStreamUpdates, FrameNumber = GFrameCounterRenderThread](FRHICommandList& RHICmdList)
+		GraphBuilder.AddCommandListSetupTask([Binder = VertexStreams.Get(), StorageBuffer = Storage->GetBuffer(), &RemovedLODs = Packet.VertexStreamRemovedLODs, &Updates = Packet.VertexStreamUpdates, FrameNumber = GFrameCounterRenderThread](FRHICommandList& RHICmdList)
 		{
 			Binder->UpdateVertexStreams(RHICmdList, StorageBuffer, RemovedLODs, Updates, FrameNumber);
 		}, TArray<UE::Tasks::FTask>{ Packet.PlanTask });
@@ -144,11 +150,12 @@ void FSkinningCache::ValidateHistory(FRDGBuilder& GraphBuilder, const FUpdatePac
 
 	for (const UE::SkinningCache::FSlotWriteDispatch& SlotWriteDispatch : Packet.SlotWriteDispatches)
 	{
-		if (!SlotWriteDispatch.bHasPreviousPositions)
+		if (!SlotWriteDispatch.bHasPreviousPositions || SlotWriteDispatch.NumSkinSpans == 0)
 		{
 			continue;
 		}
 
+		const UE::SkinningCache::FSkinSpan& Span = Packet.SkinSpans[int32(SlotWriteDispatch.FirstSkinSpan)];
 		const uint32 NumPoseBytes = SlotWriteDispatch.Source.NumPoseBytes;
 		const uint32 EndSlotWrite = SlotWriteDispatch.FirstSlotWrite + SlotWriteDispatch.NumSlotWrites;
 
@@ -163,7 +170,8 @@ void FSkinningCache::ValidateHistory(FRDGBuilder& GraphBuilder, const FUpdatePac
 			Samples.Add(
 			{
 				  .EntryOffset = SlotWrite.EntryOffset
-				, .NumVertices = SlotWriteDispatch.Source.NumVertices
+				, .FirstVertex = Span.FirstVertex
+				, .NumVertices = Span.NumVertices
 				, .NumPoseBytes = NumPoseBytes
 				, .SlotWriteFlags = SlotWrite.Flags
 			});
