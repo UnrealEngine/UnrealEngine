@@ -416,6 +416,10 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 			DeviceExtensions.Add(UEExtension->GetExtensionName());
 			UEExtension->PreCreateDevice(DeviceInfo);
 		}
+		else if (UEExtension->UsedAsCoreAndExternally())
+		{
+			DeviceExtensions.Add(UEExtension->GetExtensionName());
+		}
 	}
 
 	DeviceInfo.enabledExtensionCount = DeviceExtensions.Num();

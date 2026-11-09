@@ -385,7 +385,8 @@ public:
 
 	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		if (PhysicalDeviceFeatures.GetCore13().maintenance4)
+		bRequirementsPassed = (PhysicalDeviceFeatures.GetCore13().maintenance4 == VK_TRUE);
+		if (bRequirementsPassed)
 		{
 			ExtensionFlags.HasKHRMaintenance4 = true;
 			GRHIGlobals.MaxViewSizeBytesForNonTypedBuffer = FMath::Min<uint64>(PhysicalDeviceProperties.GetCore13().maxBufferSize, GRHIGlobals.MaxViewSizeBytesForNonTypedBuffer);
@@ -435,7 +436,8 @@ public:
 
 	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		ExtensionFlags.HasKHRMaintenance5 = PhysicalDeviceFeatures.GetCore14().maintenance5;
+		bRequirementsPassed = (PhysicalDeviceFeatures.GetCore14().maintenance5 == VK_TRUE);
+		ExtensionFlags.HasKHRMaintenance5 = bRequirementsPassed;
 
 		if (ExtensionFlags.HasKHRMaintenance5)
 		{
@@ -482,7 +484,8 @@ public:
 
 	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		ExtensionFlags.HasKHRMaintenance6 = PhysicalDeviceFeatures.GetCore14().maintenance6;
+		bRequirementsPassed = (PhysicalDeviceFeatures.GetCore14().maintenance6 == VK_TRUE);
+		ExtensionFlags.HasKHRMaintenance6 = bRequirementsPassed;
 
 		if (ExtensionFlags.HasKHRMaintenance6)
 		{
@@ -661,7 +664,8 @@ public:
 
 	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		ExtensionFlags.HasKHRShaderAtomicInt64 = PhysicalDeviceFeatures.GetCore12().shaderBufferInt64Atomics;
+		bRequirementsPassed = (PhysicalDeviceFeatures.GetCore12().shaderBufferInt64Atomics == VK_TRUE);
+		ExtensionFlags.HasKHRShaderAtomicInt64 = bRequirementsPassed;
 	}
 
 private:
@@ -770,7 +774,8 @@ public:
 
 	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		ExtensionFlags.HasSeparateDepthStencilLayouts = PhysicalDeviceFeatures.GetCore12().separateDepthStencilLayouts;
+		bRequirementsPassed = (PhysicalDeviceFeatures.GetCore12().separateDepthStencilLayouts == VK_TRUE);
+		ExtensionFlags.HasSeparateDepthStencilLayouts = bRequirementsPassed;
 	}
 
 private:
@@ -812,7 +817,8 @@ public:
 
 	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		ExtensionFlags.HasKHRSynchronization2 = PhysicalDeviceFeatures.GetCore13().synchronization2;
+		bRequirementsPassed = (PhysicalDeviceFeatures.GetCore13().synchronization2 == VK_TRUE);
+		ExtensionFlags.HasKHRSynchronization2 = bRequirementsPassed;
 
 		if (ExtensionFlags.HasKHRSynchronization2)
 		{
@@ -861,7 +867,8 @@ public:
 
 	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		ExtensionFlags.HasKHRMultiview = PhysicalDeviceFeatures.GetCore11().multiview;
+		bRequirementsPassed = (PhysicalDeviceFeatures.GetCore11().multiview == VK_TRUE);
+		ExtensionFlags.HasKHRMultiview = bRequirementsPassed;
 	}
 
 private:
@@ -901,7 +908,8 @@ public:
 
 	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		ExtensionFlags.HasEXTScalarBlockLayout = PhysicalDeviceFeatures.GetCore12().scalarBlockLayout;
+		bRequirementsPassed = (PhysicalDeviceFeatures.GetCore12().scalarBlockLayout == VK_TRUE);
+		ExtensionFlags.HasEXTScalarBlockLayout = bRequirementsPassed;
 	}
 
 private:
@@ -945,11 +953,12 @@ public:
 
 	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		ExtensionFlags.HasEXTDescriptorIndexing = 
+		bRequirementsPassed =
 			(PhysicalDeviceFeatures.GetCore12().runtimeDescriptorArray == VK_TRUE) &&
 			(PhysicalDeviceFeatures.GetCore12().descriptorBindingPartiallyBound == VK_TRUE) &&
 			(PhysicalDeviceFeatures.GetCore12().descriptorBindingUpdateUnusedWhilePending == VK_TRUE) &&
 			(PhysicalDeviceFeatures.GetCore12().descriptorBindingVariableDescriptorCount == VK_TRUE);
+		ExtensionFlags.HasEXTDescriptorIndexing = bRequirementsPassed;
 	}
 
 private:
@@ -1357,7 +1366,8 @@ public:
 
 	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		ExtensionFlags.HasBufferDeviceAddress = PhysicalDeviceFeatures.GetCore12().bufferDeviceAddress;
+		bRequirementsPassed = (PhysicalDeviceFeatures.GetCore12().bufferDeviceAddress == VK_TRUE);
+		ExtensionFlags.HasBufferDeviceAddress = bRequirementsPassed;
 
 		if (ExtensionFlags.HasBufferDeviceAddress)
 		{
@@ -1631,7 +1641,8 @@ public:
 
 	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		ExtensionFlags.HasKHRTimelineSemaphore = PhysicalDeviceFeatures.GetCore12().timelineSemaphore;
+		bRequirementsPassed = (PhysicalDeviceFeatures.GetCore12().timelineSemaphore == VK_TRUE);
+		ExtensionFlags.HasKHRTimelineSemaphore = bRequirementsPassed;
 
 		if (ExtensionFlags.HasKHRTimelineSemaphore)
 		{
@@ -1956,7 +1967,8 @@ public:
 
 	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		ExtensionFlags.HasEXTHostQueryReset = PhysicalDeviceFeatures.GetCore12().hostQueryReset;
+		bRequirementsPassed = (PhysicalDeviceFeatures.GetCore12().hostQueryReset == VK_TRUE);
+		ExtensionFlags.HasEXTHostQueryReset = bRequirementsPassed;
 
 		if (ExtensionFlags.HasEXTHostQueryReset)
 		{
@@ -2015,7 +2027,8 @@ public:
 
 	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		if (PhysicalDeviceFeatures.GetCore13().subgroupSizeControl)
+		bRequirementsPassed = (PhysicalDeviceFeatures.GetCore13().subgroupSizeControl == VK_TRUE);
+		if (bRequirementsPassed)
 		{
 			ExtensionFlags.HasEXTSubgroupSizeControl = true;
 
@@ -2066,7 +2079,7 @@ public:
 
 	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		// PhysicalDeviceFeatures.GetCore13().shaderDemoteToHelperInvocation untracked
+		bRequirementsPassed = (PhysicalDeviceFeatures.GetCore13().shaderDemoteToHelperInvocation == VK_TRUE);
 	}
 
 private:
@@ -2350,10 +2363,11 @@ public:
 
 	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		ExtensionFlags.HasKHR16bitStorage = 
+		bRequirementsPassed =
 			PhysicalDeviceFeatures.GetCore11().storageBuffer16BitAccess == VK_TRUE &&
 			PhysicalDeviceFeatures.GetCore11().uniformAndStorageBuffer16BitAccess == VK_TRUE &&
 			PhysicalDeviceFeatures.GetCore11().storagePushConstant16 == VK_TRUE;
+		ExtensionFlags.HasKHR16bitStorage = bRequirementsPassed;
 	}
 
 private:
@@ -2398,7 +2412,8 @@ public:
 
 	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		ExtensionFlags.HasKHRShaderFloat16 = PhysicalDeviceFeatures.GetCore12().shaderFloat16;
+		bRequirementsPassed = (PhysicalDeviceFeatures.GetCore12().shaderFloat16 == VK_TRUE);
+		ExtensionFlags.HasKHRShaderFloat16 = bRequirementsPassed;
 
 		GRHIGlobals.SupportsNative16BitOps = ExtensionFlags.HasKHR16bitStorage && ExtensionFlags.HasKHRShaderFloat16 &&
 			(FDataDrivenShaderPlatformInfo::GetSupportsRealTypes(GMaxRHIShaderPlatform) != ERHIFeatureSupport::Unsupported);
@@ -2464,7 +2479,8 @@ public:
 
 	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		ExtensionFlags.HasEXTImageRobustness = PhysicalDeviceFeatures.GetCore13().robustImageAccess;
+		bRequirementsPassed = (PhysicalDeviceFeatures.GetCore13().robustImageAccess == VK_TRUE);
+		ExtensionFlags.HasEXTImageRobustness = bRequirementsPassed;
 	}
 
 private:
@@ -2502,7 +2518,8 @@ public:
 
 	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		ExtensionFlags.HasEXTPipelineCreationCacheControl = PhysicalDeviceFeatures.GetCore13().pipelineCreationCacheControl;
+		bRequirementsPassed = (PhysicalDeviceFeatures.GetCore13().pipelineCreationCacheControl == VK_TRUE);
+		ExtensionFlags.HasEXTPipelineCreationCacheControl = bRequirementsPassed;
 	}
 
 private:
@@ -2541,7 +2558,8 @@ public:
 
 	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		ExtensionFlags.HasKHRSamplerYcbcrConversion = PhysicalDeviceFeatures.GetCore11().samplerYcbcrConversion;
+		bRequirementsPassed = (PhysicalDeviceFeatures.GetCore11().samplerYcbcrConversion == VK_TRUE);
+		ExtensionFlags.HasKHRSamplerYcbcrConversion = bRequirementsPassed;
 	}
 
 private:
@@ -2802,9 +2820,11 @@ public:
 
 	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
+		bRequirementsPassed = (PhysicalDeviceFeatures.GetCore13().dynamicRendering == VK_TRUE);
+
 		if (GVulkanAllowDynamicRenderingCVar.GetValueOnAnyThread() != 0)
 		{
-			ExtensionFlags.HasKHRDynamicRendering = PhysicalDeviceFeatures.GetCore13().dynamicRendering;
+			ExtensionFlags.HasKHRDynamicRendering = bRequirementsPassed;
 
 			if (ExtensionFlags.HasKHRDynamicRendering)
 			{
@@ -2859,7 +2879,8 @@ public:
 
 	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		ExtensionFlags.HasKHRDynamicRendering &= PhysicalDeviceFeatures.GetCore14().dynamicRenderingLocalRead;
+		bRequirementsPassed = ExtensionFlags.HasKHRDynamicRendering && (PhysicalDeviceFeatures.GetCore14().dynamicRenderingLocalRead == VK_TRUE);
+		ExtensionFlags.HasKHRDynamicRendering = bRequirementsPassed;
 
 		if (ExtensionFlags.HasKHRDynamicRendering)
 		{
@@ -3186,9 +3207,10 @@ public:
 
 	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		ExtensionFlags.HasEXTHostImageCopy =
-			PhysicalDeviceFeatures.GetCore14().hostImageCopy &&
-			PhysicalDeviceProperties.GetCore14().identicalMemoryTypeRequirements;
+		bRequirementsPassed =
+			(PhysicalDeviceFeatures.GetCore14().hostImageCopy == VK_TRUE) &&
+			(PhysicalDeviceProperties.GetCore14().identicalMemoryTypeRequirements == VK_TRUE);
+		ExtensionFlags.HasEXTHostImageCopy = bRequirementsPassed;
 
 		if (ExtensionFlags.HasEXTHostImageCopy)
 		{
@@ -3423,7 +3445,8 @@ public:
 
 	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		ExtensionFlags.HasEXTTextureCompressionASTCHDR = PhysicalDeviceFeatures.GetCore13().textureCompressionASTC_HDR;
+		bRequirementsPassed = (PhysicalDeviceFeatures.GetCore13().textureCompressionASTC_HDR == VK_TRUE);
+		ExtensionFlags.HasEXTTextureCompressionASTCHDR = bRequirementsPassed;
 	}
 
 private:
@@ -3676,7 +3699,7 @@ FVulkanDeviceExtensionArray FVulkanDeviceExtension::GetUESupportedDeviceExtensio
 		}
 		else
 		{
-			OutUEDeviceExtensions[ExtensionIndex]->SetActivated();
+			OutUEDeviceExtensions[ExtensionIndex]->SetExternallyActivated();
 			ExtensionBase->DuplicateCallback();
 		}
 	}
@@ -3702,6 +3725,10 @@ FVulkanDeviceExtensionArray FVulkanDeviceExtension::GetUESupportedDeviceExtensio
 				{
 					OutUEDeviceExtensions.Add(MakeUnique<FVulkanExternalDeviceExtensionWrapper>(InDevice, MakeShared<FVulkanRHIExternalDeviceExtensionBase>(ExtensionName)));
 					UE_LOGF(LogVulkanRHI, Warning, "Adding HMD requested extension: %s", ExtensionName);
+				}
+				else
+				{
+					OutUEDeviceExtensions[ExtensionIndex]->SetExternallyActivated();
 				}
 			}
 		}

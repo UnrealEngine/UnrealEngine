@@ -105,7 +105,19 @@ public:
 		, Device(InDevice)
 		, FlagSetter(MoveTemp(InFlagSetter))
 		, bRequirementsPassed(true)
+		, bExternallyActivated(false)
 	{}
+
+	// Activates the extension for a requester outside the RHI (plugin, HMD) that expects it enabled by name.
+	void SetExternallyActivated()
+	{
+		SetActivated();
+		bExternallyActivated = true;
+	}
+
+	// Used as core, but the name must still be enabled at device creation (see SetExternallyActivated).  Only legal when the driver lists the name,
+	// which it may skip for promoted extensions.  Withheld when the core features fail the requirements, so name checks don't report it as usable.
+	bool UsedAsCoreAndExternally() const { return UsedAsCore() && bSupported && bRequirementsPassed && bExternallyActivated; }
 
 	static FVulkanDeviceExtensionArray GetUESupportedDeviceExtensions(FVulkanDevice* InDevice, uint32 ApiVersion);
 	static TArray<VkExtensionProperties> GetDriverSupportedDeviceExtensions(VkPhysicalDevice Gpu, const ANSICHAR* LayerName = nullptr);
@@ -142,8 +154,11 @@ protected:
 	FVulkanDevice* Device;
 	TUniqueFunction<void(FOptionalVulkanDeviceExtensions& ExtensionFlags)> FlagSetter;
 
-	// Signals that this extension has passed any specific feature and/or property requirements
+	// Signals that this extension has passed any specific feature and/or property requirements (checked on the core structs when used as core)
 	bool bRequirementsPassed;
+
+	// Signals that a requester outside the RHI needs the extension name enabled, even when used as core
+	bool bExternallyActivated;
 };
 
 
