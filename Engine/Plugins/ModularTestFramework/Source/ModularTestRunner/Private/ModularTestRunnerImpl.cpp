@@ -1173,10 +1173,11 @@ static FBucketRegistration CollectRegisterableBucketTests(const FModularTestBuck
 				continue;
 			}
 
+			const FString SpecDisplayName = Spec->GetDisplayName().ToString();
 			int32 AcceptedInThisSpec = 0;
 			for (const FString& InnerPath : SpecInnerPaths)
 			{
-				const FString PathTail = FString::Printf(TEXT("%ls.%ls.%ls"), *Result.SuiteDisplayName, *Spec->GetClass()->GetName(), *InnerPath);
+				const FString PathTail = FString::Printf(TEXT("%ls.%ls.%ls"), *Result.SuiteDisplayName, *SpecDisplayName, *InnerPath);
 				FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls"), *Bucket.PluginName, *PathTail);
 				const bool bTagFilterMatched = bPositiveTagFilter && IsTagFilterMatch(FullPath);
 
@@ -1270,9 +1271,10 @@ static void RegisterBucketTestTags(TConstArrayView<FModularTestBucket> Buckets)
 				TArray<FString> SpecInnerPaths;
 				Spec->EnumerateTestPaths(SpecInnerPaths);
 
+				const FString SpecDisplayName = Spec->GetDisplayName().ToString();
 				for (const FString& InnerPath : SpecInnerPaths)
 				{
-					const FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls.%ls.%ls"), *Bucket.PluginName, *SuiteDisplayName, *Spec->GetClass()->GetName(), *InnerPath);
+					const FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls.%ls.%ls"), *Bucket.PluginName, *SuiteDisplayName, *SpecDisplayName, *InnerPath);
 					Framework.UnregisterAutomationTestTags(FullPath);
 					Framework.RegisterAutomationTestTags(FullPath, TagString, /*bImmutable=*/true);
 				}

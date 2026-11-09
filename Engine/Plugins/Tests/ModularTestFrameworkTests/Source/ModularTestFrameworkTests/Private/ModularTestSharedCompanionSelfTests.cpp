@@ -581,6 +581,32 @@ void USelfTest_SharedCompanionClaims_Spec::Define()
 			TEST_ASSERT_EQUAL_INT(TEXT("Each admitted test claims exactly one slot"), CountAllPaths(Plans), 2);
 		});
 
+		It(TEXT("registers each parameter of a parameterized spec under its own path"), [this, PartitionCompanion]()
+		{
+			const FString SpecParent(TEXT("MTF_SelfTest_ParameterizedSpecParent"));
+
+			ON_SCOPE_EXIT
+			{
+				FModularTestRegistry::Get().RemoveCompanion(PartitionCompanion);
+			};
+
+			TMap<FString, FModularTestConfig> Configs;
+			AddParent(Configs, *SpecParent, MakeEntry(*PartitionCompanion, {}, TEXT("")));
+
+			FModularTestCompanionOwners OwnerByCompanion;
+			FModularTestRunner::MergeSharedCompanionClaims(Configs, { SpecParent }, MakeLoadedNames(Configs), OwnerByCompanion);
+			FModularTestRegistry::Get().AddDiscoveredTest(SpecParent, PartitionCompanion, USelfTestSpec_ParameterizedPaths::StaticClass());
+
+			FModularTestResolvedNameCache NameCache;
+			NameCache.AddResolvedName(FModularTestUnresolvedPluginRef(*PartitionCompanion), PartitionCompanion);
+
+			const FModularTestRunParams Params;
+			const TArray<FModularTestBucketPlan> Plans = FModularTestRunner::BuildBucketRegistrationPlans({ SpecParent }, Configs, NameCache, Params, OwnerByCompanion);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("The first parameter registers under its own path"), CountPathsContaining(Plans, SpecParent, TEXT("SelfTestSpec_ParameterizedPaths/Left.")), 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("The second parameter is not dropped as a duplicate of the first"), CountPathsContaining(Plans, SpecParent, TEXT("SelfTestSpec_ParameterizedPaths/Right.")), 1);
+		});
+
 		// A tag split is the only way two claimants both end up holding the same suite class, and each holds its own
 		// suite instance, so that suite sets up and tears down once per claimant rather than once for the companion.
 		It(TEXT("gives each claimant its own instance of a suite class a tag filter split between them"), [this, PartitionCompanion, ScopedClaimant, OpenClaimant]()

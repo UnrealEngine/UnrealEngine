@@ -151,7 +151,7 @@ private:
 	void WatchMountedUnion(TWeakPtr<FScopedSlowTask> WeakSlowTask, int32 UnionGeneration);
 	void HandleMountedUnionCanceled();
 	void HandleTestsCanceled();
-	void RebuildTree(const TArray<FString>& RegisteredParents, const TMap<FString, FString>& CompanionSkipReasons, const TMap<FString, FString>& CompanionFailureReasons);
+	MODULARTESTRUNNERUI_API void RebuildTree(const TArray<FString>& RegisteredParents, const TMap<FString, FString>& CompanionSkipReasons, const TMap<FString, FString>& CompanionFailureReasons);
 	void ResetMountingItems();
 	void ApplyUnmountFailures(const TMap<FString, FModularTestUnmountParentResult>& FailuresByRefString);
 	void ApplyCachedLoadability(FPluginItem& ParentItem, const FModularTestConfig& Config, const TMap<UE::Core::FVersePath, FString>& VersePathToName);

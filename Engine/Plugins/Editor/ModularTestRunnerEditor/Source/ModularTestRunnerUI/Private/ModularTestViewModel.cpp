@@ -1123,9 +1123,10 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 				TArray<FString> SpecInnerPaths;
 				Spec->EnumerateTestPaths(SpecInnerPaths);
 
+				const FString SpecDisplayName = Spec->GetDisplayName().ToString();
 				for (const FString& InnerPath : SpecInnerPaths)
 				{
-					FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls.%ls.%ls"), *PluginName, *SuiteDisplayName, *Spec->GetClass()->GetName(), *InnerPath);
+					FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls.%ls.%ls"), *PluginName, *SuiteDisplayName, *SpecDisplayName, *InnerPath);
 					if (!TagAllowedPaths || TagAllowedPaths->Contains(FullPath))
 					{
 						PassingTests.Emplace(MakeShared<FTestCaseItem>(PluginName, Suite.Get(), Test.Get(), InnerPath), MoveTemp(FullPath));

@@ -381,8 +381,8 @@ FTestCaseItem::FTestCaseItem(const FString& InPluginName, const UModularTestSuit
 {
 	if (InTest)
 	{
-		// The registered path uses the class name, not the display name; the row must match what dispatch and results print.
-		DisplayName = InTest->GetClass()->GetName() + TEXT(".") + InInnerSpecPath;
+		// The registered path uses the display name; the row must match what dispatch and results print.
+		DisplayName = InTest->GetDisplayName().ToString() + TEXT(".") + InInnerSpecPath;
 		Details.TestName = DisplayName;
 	}
 }

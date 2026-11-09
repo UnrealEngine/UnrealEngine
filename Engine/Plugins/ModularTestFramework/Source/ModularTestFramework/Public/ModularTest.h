@@ -74,8 +74,11 @@ public:
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Modular Test")
 	MODULARTESTFRAMEWORK_API TArray<FName> GetParameterNames() const;
 
-	/** Set by the scheduler when parameterizing. Call GetParameterName() in RunTest. */
+	/** Set by the scheduler when parameterizing. */
 	MODULARTESTFRAMEWORK_API void SetParameterName(FName InName);
+
+	/** The parameter this instance runs for, one of GetParameterNames(); read it in RunTest. NAME_None outside a parameterized run. */
+	UFUNCTION(BlueprintPure, Category = "Modular Test")
 	MODULARTESTFRAMEWORK_API FName GetParameterName() const;
 
 	UFUNCTION(BlueprintNativeEvent, Category = "Modular Test")

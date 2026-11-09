@@ -1870,6 +1870,20 @@ void USelfTest_Parameterized::RunTest_Implementation(UModularTestSuite* Suite)
 		Param == TEXT("Alpha") || Param == TEXT("Beta") || Param == TEXT("Gamma"));
 }
 
+TArray<FName> USelfTestSpec_ParameterizedPaths::GetParameterNames_Implementation() const
+{
+	return { FName(TEXT("Left")), FName(TEXT("Right")) };
+}
+
+void USelfTestSpec_ParameterizedPaths::Define()
+{
+	It(TEXT("runs for its own parameter"), [this]()
+	{
+		const FName Param = GetParameterName();
+		AssertTrue(TEXT("The instance carries one of the parameters"), Param == TEXT("Left") || Param == TEXT("Right"));
+	});
+}
+
 UWorld* UCustomMapTestSuite::GetLoadedWorld() const
 {
 	return LoadedWorld;

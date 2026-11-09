@@ -408,6 +408,16 @@ public:
 	void RunTest_Implementation(UModularTestSuite* Suite) override;
 };
 
+// A parameterized spec: each parameter registers and runs under its own path
+UCLASS()
+class USelfTestSpec_ParameterizedPaths : public UModularSpec
+{
+	GENERATED_BODY()
+public:
+	TArray<FName> GetParameterNames_Implementation() const override;
+	void Define() override;
+};
+
 UCLASS()
 class UCustomMapTestSuite : public UModularTestSuite
 {

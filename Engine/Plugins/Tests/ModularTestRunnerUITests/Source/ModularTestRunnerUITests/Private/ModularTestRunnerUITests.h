@@ -154,6 +154,17 @@ public:
 };
 
 UCLASS()
+class UModularTestRunnerUIParameterizedSpec : public UModularSpec
+{
+	GENERATED_BODY()
+
+public:
+	virtual TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+	virtual TArray<FName> GetParameterNames_Implementation() const override;
+	virtual void Define() override;
+};
+
+UCLASS()
 class UModularTestRunnerUILiveStatusSpec : public UModularSpec
 {
 	GENERATED_BODY()

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ModularTestRunnerUITests.h"
+#include "ModularTestRunnerUIWidgetSpec.h"
 #include "ModularTestRunnerUICore.h"
 #include "ModularTestRunnerUIModule.h"
 #include "ModularTestViewModel.h"
@@ -9,6 +10,7 @@
 #include "ModularTestConfig.h"
 #include "ModularTestLiveEvents.h"
 #include "ModularTestLiveStatus.h"
+#include "ModularTestRegistry.h"
 #include "ModularTestRunner.h"
 #include "MTFAutomationShim.h"
 #include "Containers/VersePath.h"
@@ -1567,18 +1569,22 @@ void UModularTestRunnerUICheckSpec::Define()
 
 	Describe(TEXT("SpecItLeafConstruction"), [this]()
 	{
-		It(TEXT("ItLeaf_ClassQualifiedNameAndClassFlags"), [this]()
+		It(TEXT("ItLeaf_DisplayNameQualifiedNameAndClassFlags"), [this]()
 		{
 			const UModularTestSuite* Suite = GetDefault<UModularTestRunnerUISuite>();
+			const UModularTest* NamedTest = GetDefault<UModularTestRunnerUILifecycleNamedTest>();
 			const UModularTest* OptOutTest = GetDefault<UModularTestRunnerUIOptOutTest>();
 
-			const FTestCaseItem ItLeaf(TEXT("Plugin"), Suite, OptOutTest, TEXT("Registration.Echoes the parent"));
+			// A fixture whose display name differs from its class name, so the path tells the two apart
+			const FTestCaseItem NamedLeaf(TEXT("Plugin"), Suite, NamedTest, TEXT("Registration.Echoes the parent"));
+			const FString ExpectedName = NamedTest->GetDisplayName().ToString() + TEXT(".Registration.Echoes the parent");
+			TEST_ASSERT_FALSE(TEXT("The fixture's display name differs from its class name"), NamedTest->GetDisplayName().ToString() == NamedTest->GetClass()->GetName());
+			TEST_ASSERT_EQUAL_STRING(TEXT("An It leaf is named by its display-name-qualified inner path, as the registered path is"), NamedLeaf.GetDisplayName(), ExpectedName);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The details panel shows the per-It name"), NamedLeaf.GetDetails().TestName, ExpectedName);
 
-			const FString ExpectedName = OptOutTest->GetClass()->GetName() + TEXT(".Registration.Echoes the parent");
-			TEST_ASSERT_EQUAL_STRING(TEXT("An It leaf is named by class-qualified inner path"), ItLeaf.GetDisplayName(), ExpectedName);
-			TEST_ASSERT_EQUAL_STRING(TEXT("The details panel shows the per-It name, not the class display name"), ItLeaf.GetDetails().TestName, ExpectedName);
-			TEST_ASSERT_FALSE(TEXT("An It leaf inherits the class opt-out"), ItLeaf.IsRunByDefault());
-			TEST_ASSERT_FALSE(TEXT("Opt-out leaves start unchecked"), ItLeaf.IsChecked());
+			const FTestCaseItem OptOutLeaf(TEXT("Plugin"), Suite, OptOutTest, TEXT("Registration.Echoes the parent"));
+			TEST_ASSERT_FALSE(TEXT("An It leaf inherits the class opt-out"), OptOutLeaf.IsRunByDefault());
+			TEST_ASSERT_FALSE(TEXT("Opt-out leaves start unchecked"), OptOutLeaf.IsChecked());
 		});
 	});
 
@@ -2716,7 +2722,36 @@ public:
 	{
 		return ViewModel.MountedRefs;
 	}
+
+	static void RebuildTree(FModularTestViewModel& ViewModel, const TArray<FString>& RegisteredParents)
+	{
+		ViewModel.RebuildTree(RegisteredParents, {}, {});
+	}
+
+	static const TMap<FString, TSharedPtr<FTestItemBase>>& GetTestItems(const FModularTestViewModel& ViewModel)
+	{
+		return ViewModel.TestItems;
+	}
 };
+
+TSubclassOf<UModularTestSuite> UModularTestRunnerUIParameterizedSpec::GetTestSuite_Implementation() const
+{
+	return UModularTestRunnerUISuite::StaticClass();
+}
+
+TArray<FName> UModularTestRunnerUIParameterizedSpec::GetParameterNames_Implementation() const
+{
+	return { FName(TEXT("Left")), FName(TEXT("Right")) };
+}
+
+void UModularTestRunnerUIParameterizedSpec::Define()
+{
+	It(TEXT("RunsForItsOwnParameter"), [this]()
+	{
+		const FName Param = GetParameterName();
+		TEST_ASSERT_TRUE(TEXT("The instance carries one of the parameters"), Param == TEXT("Left") || Param == TEXT("Right"));
+	});
+}
 
 #endif // WITH_MODULAR_TEST_RUNNER
 
@@ -2770,6 +2805,33 @@ void UModularTestRunnerUILiveSpec::Define()
 			{
 				TEST_ASSERT_TRUE(TEXT("Every registered parent's ref is seeded"), MountedRefs.Contains(Record.Ref));
 			}
+		});
+
+		It(TEXT("RebuildTree_ListsEachParameterOfAParameterizedSpecUnderItsOwnPath"), [this]()
+		{
+			const FString Parent = TEXT("MTF_UITest_ParameterizedSpecParent");
+			const FString Companion = TEXT("MTF_UITest_ParameterizedSpecCompanion");
+
+			ON_SCOPE_EXIT
+			{
+				FModularTestRegistry::Get().RemoveCompanion(Companion);
+			};
+
+			FModularTestRegistry::Get().AddDiscoveredTest(Parent, Companion, UModularTestRunnerUIParameterizedSpec::StaticClass());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			FModularTestViewModelTestAccessor::RebuildTree(*ViewModel, { Parent });
+
+			int32 LeftRows = 0;
+			int32 RightRows = 0;
+			for (const TPair<FString, TSharedPtr<FTestItemBase>>& Pair : FModularTestViewModelTestAccessor::GetTestItems(*ViewModel))
+			{
+				LeftRows += Pair.Key.Contains(TEXT("ModularTestRunnerUIParameterizedSpec/Left.")) ? 1 : 0;
+				RightRows += Pair.Key.Contains(TEXT("ModularTestRunnerUIParameterizedSpec/Right.")) ? 1 : 0;
+			}
+
+			TEST_ASSERT_EQUAL_INT(TEXT("The first parameter gets a row under its own path"), LeftRows, 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("The second parameter gets its own row rather than colliding with the first"), RightRows, 1);
 		});
 	});
 
