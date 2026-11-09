@@ -87,7 +87,7 @@ namespace
 }
 #endif
 
-// UE5 Main's LowLevelTestsRunner has no LLT_MAIN and provides main itself
+// UE5's LowLevelTestsRunner has no LLT_MAIN and provides main itself
 #ifdef LLT_MAIN
 LLT_MAIN
 #endif
