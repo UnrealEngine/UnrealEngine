@@ -35,6 +35,15 @@ namespace UE::Character::Private
 		return Parts;
 	}
 
+	/** The targets a host with a face and a body reports; their defaults come from MakeDefaultDebugParts. */
+	static TArray<FCharacterViewportDebugPart> MakeDefaultHostParts()
+	{
+		TArray<FCharacterViewportDebugPart> Parts;
+		Parts.Add({ FacePartName, FText::GetEmpty() });
+		Parts.Add({ BodyPartName, FText::GetEmpty() });
+		return Parts;
+	}
+
 	static const FCharacterViewportDebugPartSettings& GetDebugPartSettings(
 		const FCharacterViewportDebugSettings& InSettings, FName InPartName)
 	{
@@ -231,8 +240,10 @@ bool FCharacterViewportDebugPartDefinitionsTest::RunTest(const FString& Paramete
 	{
 		return false;
 	}
+	const FName AccessoryPartName(TEXT("Accessory"));
+	const FName HairPartName(TEXT("Hair"));
 	FCharacterViewportDebugPartDefinition Third;
-	Third.Name = FName(TEXT("Accessory"));
+	Third.Name = AccessoryPartName;
 	Third.DisplayName = FText::FromString(TEXT("Accessory Preview"));
 	Third.DefaultSettings.bShowVertices = true;
 	Third.DefaultSettings.BoneSize = 8.0f;
@@ -250,48 +261,83 @@ bool FCharacterViewportDebugPartDefinitionsTest::RunTest(const FString& Paramete
 	FCharacterEditViewportProfileToolInitParams Params;
 	Params.Config = Config.Get();
 	Config->DebugParts = Definitions;
-	if (!TestTrue(TEXT("Initialize configurable arbitrary debug-part definitions"), Tool->Initialize(Params)))
+	if (!TestTrue(TEXT("Initialize with configured debug-part defaults"), Tool->Initialize(Params)))
 	{
 		return false;
 	}
-	const TConstArrayView<FCharacterViewportDebugPartDefinition> InitializedParts = Tool->GetDebugParts();
-	TestEqual(TEXT("Definition count preserves all configured targets"), InitializedParts.Num(), 3);
-	if (InitializedParts.Num() != 3)
+	TestTrue(TEXT("Configured defaults do not create targets"), Tool->GetDebugParts().IsEmpty());
+	TestTrue(TEXT("Configured defaults do not create settings"), Tool->GetDebugSettings().Parts.IsEmpty());
+
+	// The host reports Body, an unconfigured Hair groom and the Accessory; the configured Face is not present.
+	TArray<FCharacterViewportDebugPart> HostParts;
+	HostParts.Add({ BodyPartName, FText::FromString(TEXT("Host Body")) });
+	HostParts.Add({ HairPartName, FText::FromString(TEXT("Hair Groom")) });
+	HostParts.Add({ AccessoryPartName, FText::GetEmpty() });
+	HostParts.Add({ NAME_None, FText::GetEmpty() });
+	HostParts.Add({ HairPartName, FText::FromString(TEXT("Duplicate Hair")) });
+	Tool->SetDebugParts(HostParts);
+
+	const TArray<FCharacterViewportDebugPartDefinition>& ResolvedParts = Tool->GetDebugParts();
+	TestEqual(TEXT("Empty and duplicate host names are skipped"), ResolvedParts.Num(), 3);
+	if (ResolvedParts.Num() != 3)
 	{
 		return false;
 	}
-	TestEqual(TEXT("Definitions preserve custom order"), InitializedParts[0].Name, FName(TEXT("Accessory")));
-	TestEqual(TEXT("Definitions preserve the custom display label"), InitializedParts[0].DisplayName.ToString(), FString(TEXT("Accessory Preview")));
-	TestEqual(TEXT("Face remains in its configured position"), InitializedParts[1].Name, FacePartName);
-	TestEqual(TEXT("Body remains in its configured position"), InitializedParts[2].Name, BodyPartName);
-	TestTrue(TEXT("Configured initial flags are applied"), GetDebugPartSettings(Tool->GetDebugSettings(), FName(TEXT("Accessory"))).bShowVertices);
-	TestEqual(TEXT("Configured defaults are sanitized during initialization"), GetDebugPartSettings(Tool->GetDebugSettings(), FName(TEXT("Accessory"))).BoneSize, 5.0f);
-	TestEqual(TEXT("Invalid default color channels use generic fallback values"), GetDebugPartSettings(Tool->GetDebugSettings(), FName(TEXT("Accessory"))).BoneColor, FLinearColor(1.0f, 0.0f, 1.0f));
-	TestEqual(TEXT("Non-finite default axes use generic defaults"), GetDebugPartSettings(Tool->GetDebugSettings(), FName(TEXT("Accessory"))).AxesLength, 2.0f);
-	TestEqual(TEXT("Initialization does not sanitize the authored config in place"), Config->DebugParts[0].DefaultSettings.BoneSize, 8.0f);
-	TestTrue(TEXT("Initialization preserves authored non-finite color values"), FMath::IsNaN(Config->DebugParts[0].DefaultSettings.BoneColor.R));
+	TestEqual(TEXT("Targets follow host order"), ResolvedParts[0].Name, BodyPartName);
+	TestEqual(TEXT("Unconfigured host targets are listed"), ResolvedParts[1].Name, HairPartName);
+	TestEqual(TEXT("Configured host targets are listed"), ResolvedParts[2].Name, AccessoryPartName);
+	TestFalse(TEXT("Configured entries absent from the host are not listed"), Tool->GetDebugSettings().Parts.Contains(FacePartName));
+	TestEqual(TEXT("A configured label wins over the host label"), ResolvedParts[0].DisplayName.ToString(), FString(TEXT("Body")));
+	TestEqual(TEXT("Unconfigured targets use the host label"), ResolvedParts[1].DisplayName.ToString(), FString(TEXT("Hair Groom")));
+	TestEqual(TEXT("Configured labels apply to matching targets"), ResolvedParts[2].DisplayName.ToString(), FString(TEXT("Accessory Preview")));
+
+	TestEqual(TEXT("Configured defaults apply by name"), GetDebugPartSettings(Tool->GetDebugSettings(), BodyPartName).BoneColor, FLinearColor(0.2f, 0.8f, 1.0f));
+	TestEqual(TEXT("Unconfigured targets use generic defaults"), GetDebugPartSettings(Tool->GetDebugSettings(), HairPartName).BoneColor, FLinearColor::White);
+	TestTrue(TEXT("Configured initial flags are applied"), GetDebugPartSettings(Tool->GetDebugSettings(), AccessoryPartName).bShowVertices);
+	TestEqual(TEXT("Configured defaults are sanitized"), GetDebugPartSettings(Tool->GetDebugSettings(), AccessoryPartName).BoneSize, 5.0f);
+	TestEqual(TEXT("Invalid default color channels use generic fallback values"), GetDebugPartSettings(Tool->GetDebugSettings(), AccessoryPartName).BoneColor, FLinearColor(1.0f, 0.0f, 1.0f));
+	TestEqual(TEXT("Non-finite default axes use generic defaults"), GetDebugPartSettings(Tool->GetDebugSettings(), AccessoryPartName).AxesLength, 2.0f);
+	TestEqual(TEXT("Resolution does not sanitize the authored config in place"), Config->DebugParts[0].DefaultSettings.BoneSize, 8.0f);
+	TestTrue(TEXT("Resolution preserves authored non-finite color values"), FMath::IsNaN(Config->DebugParts[0].DefaultSettings.BoneColor.R));
 
 	FCharacterViewportDebugPartSettings EditedSettings;
 	EditedSettings.bShowVertices = false;
 	EditedSettings.BoneSize = 0.25f;
-	TestTrue(TEXT("An arbitrary configured slot accepts edits"), Tool->SetDebugPartSettings(FName(TEXT("Accessory")), EditedSettings));
+	TestTrue(TEXT("A configured target accepts edits"), Tool->SetDebugPartSettings(AccessoryPartName, EditedSettings));
+	TestTrue(TEXT("An unconfigured target accepts edits"), Tool->SetDebugPartSettings(HairPartName, EditedSettings));
 	TestTrue(TEXT("Preview edits leave configured flags unchanged"), Config->DebugParts[0].DefaultSettings.bShowVertices);
-	TestEqual(TEXT("Preview edits leave configured size unchanged"), Config->DebugParts[0].DefaultSettings.BoneSize, 8.0f);
-	TestFalse(TEXT("An unconfigured key remains rejected"), Tool->SetDebugPartSettings(FName(TEXT("Hands")), EditedSettings));
-	Tool->ResetDebugSettings();
-	TestTrue(TEXT("Reset restores configured boolean defaults"), GetDebugPartSettings(Tool->GetDebugSettings(), FName(TEXT("Accessory"))).bShowVertices);
-	TestEqual(TEXT("Reset restores the sanitized configured bone size"), GetDebugPartSettings(Tool->GetDebugSettings(), FName(TEXT("Accessory"))).BoneSize, 5.0f);
-	TestEqual(TEXT("Reset restores sanitized configured color"), GetDebugPartSettings(Tool->GetDebugSettings(), FName(TEXT("Accessory"))).BoneColor, FLinearColor(1.0f, 0.0f, 1.0f));
+	FCharacterViewportDebugPartSettings ReadSettings;
+	TestTrue(TEXT("A known target's settings can be read"), Tool->GetDebugPartSettings(AccessoryPartName, ReadSettings));
+	TestEqual(TEXT("The read settings match the last edit"), ReadSettings.BoneSize, 0.25f);
+	ReadSettings.BoneSize = 3.0f;
+	TestFalse(TEXT("An unknown target cannot be read"), Tool->GetDebugPartSettings(FacePartName, ReadSettings));
+	TestEqual(TEXT("A failed read leaves the output unchanged"), ReadSettings.BoneSize, 3.0f);
+	TestFalse(TEXT("A configured entry absent from the host is rejected"), Tool->SetDebugPartSettings(FacePartName, EditedSettings));
+	TestFalse(TEXT("An unknown key remains rejected"), Tool->SetDebugPartSettings(FName(TEXT("Hands")), EditedSettings));
 
-	TestEqual(TEXT("Reset leaves authored defaults unchanged"), Config->DebugParts[0].DefaultSettings.BoneSize, 8.0f);
-	Config->DebugParts[0].Name = FName(TEXT("MutatedInput"));
-	Config->DebugParts[0].DefaultSettings.BoneSize = 0.75f;
-	TestEqual(TEXT("Initialized definitions are copied from config"), Tool->GetDebugParts()[0].Name, FName(TEXT("Accessory")));
-	TestTrue(TEXT("Edit before resetting after config changes"), Tool->SetDebugPartSettings(FName(TEXT("Accessory")), EditedSettings));
+	// A re-assembly that keeps the accessory, drops the hair and adds the face.
+	TArray<FCharacterViewportDebugPart> UpdatedHostParts;
+	UpdatedHostParts.Add({ FacePartName, FText::GetEmpty() });
+	UpdatedHostParts.Add({ AccessoryPartName, FText::GetEmpty() });
+	Tool->SetDebugParts(UpdatedHostParts);
+	TestEqual(TEXT("Updated targets replace the previous ones"), Tool->GetDebugParts().Num(), 2);
+	TestFalse(TEXT("Removed targets drop their settings"), Tool->GetDebugSettings().Parts.Contains(HairPartName));
+	TestEqual(TEXT("Remaining targets keep their edited settings"), GetDebugPartSettings(Tool->GetDebugSettings(), AccessoryPartName).BoneSize, 0.25f);
+	TestEqual(TEXT("Added targets start from their configured defaults"), GetDebugPartSettings(Tool->GetDebugSettings(), FacePartName).BoneColor, FLinearColor(0.95f, 0.75f, 0.2f));
+
 	Tool->ResetDebugSettings();
-	TestEqual(TEXT("Reset uses the defaults captured at initialization"), GetDebugPartSettings(Tool->GetDebugSettings(), FName(TEXT("Accessory"))).BoneSize, 5.0f);
-	TestFalse(TEXT("Config changes do not add targets to an initialized tool"), Tool->GetDebugSettings().Parts.Contains(FName(TEXT("MutatedInput"))));
-	TestEqual(TEXT("Definitions remain ordered after settings reset"), Tool->GetDebugParts()[2].Name, BodyPartName);
+	TestTrue(TEXT("Reset restores configured boolean defaults"), GetDebugPartSettings(Tool->GetDebugSettings(), AccessoryPartName).bShowVertices);
+	TestEqual(TEXT("Reset restores the sanitized configured bone size"), GetDebugPartSettings(Tool->GetDebugSettings(), AccessoryPartName).BoneSize, 5.0f);
+	TestEqual(TEXT("Reset leaves authored defaults unchanged"), Config->DebugParts[0].DefaultSettings.BoneSize, 8.0f);
+
+	Config->DebugParts[0].DefaultSettings.BoneSize = 0.75f;
+	TestTrue(TEXT("Edit before resetting after config changes"), Tool->SetDebugPartSettings(AccessoryPartName, EditedSettings));
+	Tool->ResetDebugSettings();
+	TestEqual(TEXT("Reset uses the defaults resolved by the last SetDebugParts"), GetDebugPartSettings(Tool->GetDebugSettings(), AccessoryPartName).BoneSize, 5.0f);
+
+	Tool->SetDebugParts({});
+	TestTrue(TEXT("Clearing the host targets empties the targets"), Tool->GetDebugParts().IsEmpty());
+	TestTrue(TEXT("Clearing the host targets empties the settings"), Tool->GetDebugSettings().Parts.IsEmpty());
 	return true;
 }
 
@@ -321,6 +367,7 @@ bool FCharacterViewportDebugLifecycleTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	Tool->SetDebugParts(MakeDefaultHostParts());
 	TestEqual(TEXT("Tool retains its profile name"), Tool->ToolName, FName("ViewportProfile"));
 	TestFalse(TEXT("Initialization is one-shot"), Tool->Initialize(Params));
 	TestFalse(TEXT("Initially detached"), Tool->HasViewportController());
@@ -429,6 +476,7 @@ bool FCharacterViewportDebugUndoTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	Tool->SetDebugParts(MakeDefaultHostParts());
 	Tool->SetViewportController(&Controller);
 	int32 NumCommits = 0;
 	Tool->OnCommitted.AddLambda([&NumCommits]()
@@ -512,6 +560,7 @@ bool FCharacterViewportDebugIsolationTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	Tool->SetDebugParts(MakeDefaultHostParts());
 	Tool->SetViewportController(&Controller);
 	TArray<FName> Events;
 	Tool->OnChanged.AddLambda([&Events]()
@@ -596,6 +645,141 @@ bool FCharacterViewportDebugIsolationTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Profile redo applies authored post process"), Tool->GetPostProcessSettings().BloomIntensity, 0.5f);
 	TestTrue(TEXT("Profile redo emits profile change and commit"), Events == TArray<FName>({ "Changed", "Committed" }));
 	TestEqual(TEXT("Profile redo emits the existing commit"), NumCommits, 3);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCharacterViewportDebugHostPartsUndoTest, "CharacterEditTools.ViewportDebug.HostPartsUndo",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FCharacterViewportDebugHostPartsUndoTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Character::Private;
+	if (!TestNotNull(TEXT("Editor transaction host available"), GEditor))
+	{
+		return false;
+	}
+	FScopedViewportDebugTestTransactionBuffer TransactionBuffer;
+	if (!TestTrue(TEXT("Isolated editor transaction buffer available"), TransactionBuffer.IsValid()))
+	{
+		return false;
+	}
+
+	FViewportDebugTestController Controller;
+	const TStrongObjectPtr<UCharacterViewportProfileConfig> Config = MakeViewportDebugTestConfig();
+	const TStrongObjectPtr<UCharacterEditViewportProfileTool> Tool(NewObject<UCharacterEditViewportProfileTool>());
+	ON_SCOPE_EXIT
+	{
+		Tool->Shutdown();
+	};
+	FCharacterEditViewportProfileToolInitParams Params;
+	Params.Config = Config.Get();
+	Config->DebugParts = MakeDefaultDebugParts();
+	if (!TestTrue(TEXT("Initialize unified tool"), Tool->Initialize(Params)))
+	{
+		return false;
+	}
+	Tool->SetViewportController(&Controller);
+	int32 NumCommits = 0;
+	Tool->OnCommitted.AddLambda([&NumCommits]()
+	{
+		++NumCommits;
+	});
+
+	const FName HairPartName(TEXT("Hair"));
+	TArray<FCharacterViewportDebugPart> PartsWithHair = MakeDefaultHostParts();
+	PartsWithHair.Add({ HairPartName, FText::GetEmpty() });
+	const int32 NumApplicationsBeforeUpdate = Controller.NumDebugApplications;
+	Tool->SetDebugParts(PartsWithHair);
+	TestEqual(TEXT("Updating targets reapplies debug settings to the viewport"), Controller.NumDebugApplications, NumApplicationsBeforeUpdate + 1);
+	TestTrue(TEXT("The viewport receives the added target"), Controller.LastDebugSettings.Parts.Contains(HairPartName));
+
+	FCharacterViewportDebugPartSettings HairSettings;
+	HairSettings.bShowBones = true;
+	TestTrue(TEXT("Edit the added target"), Tool->SetDebugPartSettings(HairPartName, HairSettings));
+
+	// The groom goes away without a transaction; undoing the edit restores settings that predate that change.
+	Tool->SetDebugParts(MakeDefaultHostParts());
+	TestFalse(TEXT("Removed target is gone"), Tool->GetDebugSettings().Parts.Contains(HairPartName));
+	TestTrue(TEXT("Undo the removed target's edit"), GEditor->UndoTransaction());
+	TestFalse(TEXT("Undo does not restore settings for removed targets"), Tool->GetDebugSettings().Parts.Contains(HairPartName));
+	TestFalse(TEXT("Undo does not send removed targets to the viewport"), Controller.LastDebugSettings.Parts.Contains(HairPartName));
+	TestEqual(TEXT("Undo keeps the current targets"), Tool->GetDebugParts().Num(), 2);
+
+	// The face is edited, then the groom comes back; undoing the face edit restores settings without the groom.
+	FCharacterViewportDebugPartSettings FaceSettings;
+	FaceSettings.bShowLocalAxes = true;
+	TestTrue(TEXT("Edit the face"), Tool->SetDebugPartSettings(FacePartName, FaceSettings));
+	Tool->SetDebugParts(PartsWithHair);
+	TestTrue(TEXT("Undo the face edit"), GEditor->UndoTransaction());
+	TestFalse(TEXT("Undo restores the face settings"), GetDebugPartSettings(Tool->GetDebugSettings(), FacePartName).bShowLocalAxes);
+	TestTrue(TEXT("Undo keeps a settings entry for targets added after the edit began"), Tool->GetDebugSettings().Parts.Contains(HairPartName));
+	TestFalse(TEXT("Targets missing from the restored settings start from their defaults"), GetDebugPartSettings(Tool->GetDebugSettings(), HairPartName).bShowBones);
+	TestEqual(TEXT("Target updates never commit character state"), NumCommits, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCharacterViewportDebugReaddedPartUndoTest, "CharacterEditTools.ViewportDebug.ReaddedPartUndo",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FCharacterViewportDebugReaddedPartUndoTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Character::Private;
+	if (!TestNotNull(TEXT("Editor transaction host available"), GEditor))
+	{
+		return false;
+	}
+	FScopedViewportDebugTestTransactionBuffer TransactionBuffer;
+	if (!TestTrue(TEXT("Isolated editor transaction buffer available"), TransactionBuffer.IsValid()))
+	{
+		return false;
+	}
+
+	FViewportDebugTestController Controller;
+	const TStrongObjectPtr<UCharacterViewportProfileConfig> Config = MakeViewportDebugTestConfig();
+	const TStrongObjectPtr<UCharacterEditViewportProfileTool> Tool(NewObject<UCharacterEditViewportProfileTool>());
+	ON_SCOPE_EXIT
+	{
+		Tool->Shutdown();
+	};
+	FCharacterEditViewportProfileToolInitParams Params;
+	Params.Config = Config.Get();
+	Config->DebugParts = MakeDefaultDebugParts();
+	if (!TestTrue(TEXT("Initialize unified tool"), Tool->Initialize(Params)))
+	{
+		return false;
+	}
+	Tool->SetViewportController(&Controller);
+
+	const FName HairPartName(TEXT("Hair"));
+	TArray<FCharacterViewportDebugPart> PartsWithHair = MakeDefaultHostParts();
+	PartsWithHair.Add({ HairPartName, FText::GetEmpty() });
+	Tool->SetDebugParts(PartsWithHair);
+
+	FCharacterViewportDebugPartSettings HairSettings;
+	HairSettings.bShowBones = true;
+	TestTrue(TEXT("Edit the first hair"), Tool->SetDebugPartSettings(HairPartName, HairSettings));
+
+	// A second edit leaves an undo snapshot that still shows bones. Unlike a snapshot of the defaults, restoring it
+	// onto the re-added target would be visible.
+	HairSettings.BoneSize *= 2.0f;
+	TestTrue(TEXT("Edit the first hair again"), Tool->SetDebugPartSettings(HairPartName, HairSettings));
+
+	// A different groom takes over the name: the target was removed and added again with its defaults.
+	Tool->SetDebugParts(MakeDefaultHostParts());
+	Tool->SetDebugParts(PartsWithHair);
+	TestFalse(TEXT("The re-added target starts from its defaults"), GetDebugPartSettings(Tool->GetDebugSettings(), HairPartName).bShowBones);
+
+	TestTrue(TEXT("Undo the first hair's last edit"), GEditor->UndoTransaction());
+	TestTrue(TEXT("Undo keeps a settings entry for the re-added target"), Tool->GetDebugSettings().Parts.Contains(HairPartName));
+	TestFalse(TEXT("Undo does not resurrect settings of the previous incarnation"), GetDebugPartSettings(Tool->GetDebugSettings(), HairPartName).bShowBones);
+	TestFalse(TEXT("Undo does not send stale settings to the viewport"), Controller.LastDebugSettings.Parts.FindChecked(HairPartName).bShowBones);
+
+	// A target that stays in the host's list keeps its settings through undo and redo of its own edits.
+	TestTrue(TEXT("Edit the current hair"), Tool->SetDebugPartSettings(HairPartName, HairSettings));
+	TestTrue(TEXT("Undo the current hair's edit"), GEditor->UndoTransaction());
+	TestFalse(TEXT("Undo restores the current incarnation's previous settings"), GetDebugPartSettings(Tool->GetDebugSettings(), HairPartName).bShowBones);
+	TestTrue(TEXT("Redo the current hair's edit"), GEditor->RedoTransaction());
+	TestTrue(TEXT("Redo restores the current incarnation's edit"), GetDebugPartSettings(Tool->GetDebugSettings(), HairPartName).bShowBones);
 	return true;
 }
 

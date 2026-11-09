@@ -65,7 +65,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport Profile", meta = (GetOptions = "GetProfileNames"))
 	FName DefaultProfileName;
 
-	/** Debug targets in menu order, shared across profiles. Empty disables per-part debug controls; names must be unique and nonempty. */
+	/**
+	 * Default debug settings and labels, matched by name against the parts the host reports at runtime.
+	 * Entries do not create menu targets; unmatched entries are ignored. Names must be unique and nonempty.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport Debug", meta = (TitleProperty = "Name"))
 	TArray<FCharacterViewportDebugPartDefinition> DebugParts;
 

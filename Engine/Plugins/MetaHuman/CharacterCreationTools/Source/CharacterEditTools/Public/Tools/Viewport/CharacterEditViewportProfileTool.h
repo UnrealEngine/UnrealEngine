@@ -95,8 +95,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Viewport Profile")
 	UE_API void SetState(const FCharacterEditViewportProfileState& InState);
 
-	/** Config targets copied at initialization; unaffected by profile changes or undo. */
-	UE_API TConstArrayView<FCharacterViewportDebugPartDefinition> GetDebugParts() const;
+	/**
+	 * Targets last supplied through SetDebugParts, in host order, with defaults resolved from the config by name.
+	 * Unaffected by profile changes or undo.
+	 */
+	UFUNCTION(BlueprintPure, Category = "CharacterEdit|Viewport Debug")
+	UE_API const TArray<FCharacterViewportDebugPartDefinition>& GetDebugParts() const;
+
+	/**
+	 * Replace the host's debug targets. Targets matching a config entry by name use its defaults and label;
+	 * others use default settings and the host label. Settings of targets that remain are preserved, removed
+	 * targets are dropped. Empty or duplicate names are skipped. Not recorded in the undo history.
+	 */
+	UE_API void SetDebugParts(TConstArrayView<FCharacterViewportDebugPart> InParts);
 
 	/** Is a configured target currently available through the attached viewport? */
 	UFUNCTION(BlueprintPure, Category = "CharacterEdit|Viewport Debug")
@@ -109,6 +120,10 @@ public:
 	/** Current transient debug settings; these are not saved to character state or config. */
 	UFUNCTION(BlueprintPure, Category = "CharacterEdit|Viewport Debug")
 	UE_API const FCharacterViewportDebugSettings& GetDebugSettings() const;
+
+	/** Read one target's current settings. Returns false and leaves OutSettings unchanged for unknown names. */
+	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Viewport Debug")
+	UE_API bool GetDebugPartSettings(FName InPart, FCharacterViewportDebugPartSettings& OutSettings) const;
 
 	/** Update a configured target with undo support. Unknown names are rejected. */
 	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Viewport Debug")
@@ -175,6 +190,7 @@ private:
 	void ApplyShowFlagSettings();
 	void RestoreAuthoredPreviewSettings();
 	void ApplyDebugSettings();
+	void ReconcileDebugSettingsWithParts();
 	static FCharacterViewportDebugPartSettings SanitizeDebugPartSettings(const FCharacterViewportDebugPartSettings& InSettings);
 
 	/** Transactional preview edits; only post processing is exposed in the details UI. */
@@ -185,6 +201,22 @@ private:
 	UPROPERTY(VisibleAnywhere, Transient, Category = "State")
 	FCharacterViewportDebugSettings DebugSettings;
 
+	/**
+	 * The generation of the target each DebugSettings entry was stored for. Transactional like DebugSettings, so an
+	 * undo restores both and ReconcileDebugSettingsWithParts can tell entries that belong to a previous incarnation
+	 * of a target (removed, then added again) from entries of the current one.
+	 */
+	UPROPERTY(Transient)
+	TMap<FName, int32> DebugSettingsGenerations;
+
+	/** The current generation of each target; a target that leaves the host's list and returns gets a new one. */
+	UPROPERTY(Transient, NonTransactional)
+	TMap<FName, int32> DebugPartGenerations;
+
+	UPROPERTY(Transient, NonTransactional)
+	int32 LastDebugPartGeneration = 0;
+
+	/** Resolved host targets; see SetDebugParts. */
 	UPROPERTY(Transient, NonTransactional)
 	TArray<FCharacterViewportDebugPartDefinition> DebugParts;
 

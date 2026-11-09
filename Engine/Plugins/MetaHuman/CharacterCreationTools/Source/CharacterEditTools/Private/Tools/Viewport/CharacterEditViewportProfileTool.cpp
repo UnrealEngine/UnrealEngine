@@ -115,6 +115,7 @@ bool UCharacterEditViewportProfileTool::Initialize(const FCharacterEditViewportP
 		return false;
 	}
 
+	// Config debug entries are defaults looked up by name; targets themselves come from SetDebugParts.
 	TSet<FName> DebugPartNames;
 	for (const FCharacterViewportDebugPartDefinition& Part : InParams.Config->DebugParts)
 	{
@@ -125,13 +126,6 @@ bool UCharacterEditViewportProfileTool::Initialize(const FCharacterEditViewportP
 			return false;
 		}
 		DebugPartNames.Add(Part.Name);
-	}
-
-	DebugParts = InParams.Config->DebugParts;
-	for (FCharacterViewportDebugPartDefinition& Part : DebugParts)
-	{
-		Part.DefaultSettings = SanitizeDebugPartSettings(Part.DefaultSettings);
-		DebugSettings.Parts.Add(Part.Name, Part.DefaultSettings);
 	}
 
 	Config = InParams.Config;
@@ -255,9 +249,82 @@ const FCharacterEditViewportProfileState& UCharacterEditViewportProfileTool::Get
 	return State;
 }
 
-TConstArrayView<FCharacterViewportDebugPartDefinition> UCharacterEditViewportProfileTool::GetDebugParts() const
+const TArray<FCharacterViewportDebugPartDefinition>& UCharacterEditViewportProfileTool::GetDebugParts() const
 {
-	return MakeArrayView(DebugParts);
+	return DebugParts;
+}
+
+void UCharacterEditViewportProfileTool::SetDebugParts(TConstArrayView<FCharacterViewportDebugPart> InParts)
+{
+	if (!bInitialized || bShutDown)
+	{
+		return;
+	}
+
+	TArray<FCharacterViewportDebugPartDefinition> NewDebugParts;
+	NewDebugParts.Reserve(InParts.Num());
+	for (const FCharacterViewportDebugPart& Part : InParts)
+	{
+		if (Part.Name.IsNone() || Algo::FindBy(NewDebugParts, Part.Name, &FCharacterViewportDebugPartDefinition::Name))
+		{
+			UE_LOGF(LogCharacterEditTools, Warning,
+				"Viewport profile tool: skipping empty or duplicate debug target name '%ls'", *Part.Name.ToString());
+			continue;
+		}
+
+		FCharacterViewportDebugPartDefinition& Definition = NewDebugParts.AddDefaulted_GetRef();
+		const FCharacterViewportDebugPartDefinition* ConfigDefinition = IsValid(Config)
+			? Algo::FindBy(Config->DebugParts, Part.Name, &FCharacterViewportDebugPartDefinition::Name)
+			: nullptr;
+		if (ConfigDefinition)
+		{
+			Definition = *ConfigDefinition;
+			Definition.DefaultSettings = SanitizeDebugPartSettings(Definition.DefaultSettings);
+		}
+		else
+		{
+			Definition.Name = Part.Name;
+		}
+
+		if (Definition.DisplayName.IsEmpty())
+		{
+			Definition.DisplayName = Part.FallbackDisplayName;
+		}
+	}
+
+	// A target that was absent from the previous list is a new incarnation, even if an earlier one had the same name.
+	TMap<FName, int32> NewGenerations;
+	NewGenerations.Reserve(NewDebugParts.Num());
+	for (const FCharacterViewportDebugPartDefinition& Part : NewDebugParts)
+	{
+		const int32* ExistingGeneration = DebugPartGenerations.Find(Part.Name);
+		NewGenerations.Add(Part.Name, ExistingGeneration ? *ExistingGeneration : ++LastDebugPartGeneration);
+	}
+	DebugPartGenerations = MoveTemp(NewGenerations);
+
+	DebugParts = MoveTemp(NewDebugParts);
+	ReconcileDebugSettingsWithParts();
+	ApplyDebugSettings();
+	NotifyChanged();
+}
+
+void UCharacterEditViewportProfileTool::ReconcileDebugSettingsWithParts()
+{
+	// Settings of targets that persist are kept, so a re-assembly does not reset the user's toggles. Settings
+	// restored by an undo only count if they were stored for the current incarnation of the target: the history
+	// can predate a removal and re-addition, which resets the target to its defaults.
+	TMap<FName, FCharacterViewportDebugPartSettings> ReconciledParts;
+	ReconciledParts.Reserve(DebugParts.Num());
+	for (const FCharacterViewportDebugPartDefinition& Part : DebugParts)
+	{
+		const FCharacterViewportDebugPartSettings* ExistingSettings = DebugSettings.Parts.Find(Part.Name);
+		const int32* StoredGeneration = DebugSettingsGenerations.Find(Part.Name);
+		const int32* CurrentGeneration = DebugPartGenerations.Find(Part.Name);
+		const bool bIsCurrentIncarnation = StoredGeneration && CurrentGeneration && *StoredGeneration == *CurrentGeneration;
+		ReconciledParts.Add(Part.Name, ExistingSettings && bIsCurrentIncarnation ? *ExistingSettings : Part.DefaultSettings);
+	}
+	DebugSettings.Parts = MoveTemp(ReconciledParts);
+	DebugSettingsGenerations = DebugPartGenerations;
 }
 
 bool UCharacterEditViewportProfileTool::IsDebugPartAvailable(FName InPart) const
@@ -274,6 +341,19 @@ bool UCharacterEditViewportProfileTool::AreGlobalBonesEnabled() const
 const FCharacterViewportDebugSettings& UCharacterEditViewportProfileTool::GetDebugSettings() const
 {
 	return DebugSettings;
+}
+
+bool UCharacterEditViewportProfileTool::GetDebugPartSettings(
+	FName InPart, FCharacterViewportDebugPartSettings& OutSettings) const
+{
+	const FCharacterViewportDebugPartSettings* PartSettings = DebugSettings.Parts.Find(InPart);
+	if (!PartSettings)
+	{
+		return false;
+	}
+
+	OutSettings = *PartSettings;
+	return true;
 }
 
 bool UCharacterEditViewportProfileTool::SetDebugPartSettings(
@@ -612,6 +692,8 @@ void UCharacterEditViewportProfileTool::PostEditUndo()
 	{
 		// Debug and post-process edits are preview-only; do not emit the base tool's commit notification.
 		UObject::PostEditUndo();
+		// The restored settings may predate the current targets, which are not part of the undo history.
+		ReconcileDebugSettingsWithParts();
 		ApplyDebugSettings();
 		ApplyPostProcessSettings();
 		ApplyShowFlagSettings();
@@ -628,6 +710,7 @@ void UCharacterEditViewportProfileTool::PostEditUndo()
 void UCharacterEditViewportProfileTool::ReconcileAfterUndo()
 {
 	State.ActiveProfileName = ResolveProfileName(State.ActiveProfileName);
+	ReconcileDebugSettingsWithParts();
 	ApplyToViewport();
 	NotifyChanged();
 }

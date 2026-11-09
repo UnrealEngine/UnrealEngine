@@ -72,6 +72,20 @@ struct FCharacterViewportDebugPartDefinition
 	FCharacterViewportDebugPartSettings DefaultSettings;
 };
 
+/** A debug target currently provided by the host. Defaults come from the config entry with the same Name, if any. */
+USTRUCT(BlueprintType, MinimalAPI)
+struct FCharacterViewportDebugPart
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CharacterEdit|Viewport Debug")
+	FName Name;
+
+	/** Used when the matching config entry has no display name. An empty label uses Name. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CharacterEdit|Viewport Debug")
+	FText FallbackDisplayName;
+};
+
 USTRUCT(BlueprintType, MinimalAPI)
 struct FCharacterViewportDebugSettings
 {
