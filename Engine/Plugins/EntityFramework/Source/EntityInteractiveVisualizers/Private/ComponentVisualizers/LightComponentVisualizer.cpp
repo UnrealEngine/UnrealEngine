@@ -32,7 +32,7 @@ namespace UE::InteractiveVisualizers::Entity
 
 namespace LightComponentVisualizerLocals
 {
-	bool bEnableLightManipulators = false;
+	bool bEnableLightManipulators = true;
 	FAutoConsoleVariableRef CVarEnableLightManipulators(
 		TEXT("Editor.ITFVisualizer.EnableLightManipulators"),
 		bEnableLightManipulators,

@@ -14,7 +14,7 @@ namespace UE::InteractiveVisualizers
 
 namespace VisualizerHandlesLocals
 {
-	bool bEnableManipulators = false;
+	bool bEnableManipulators = true;
 	FAutoConsoleVariableRef CVarEnableManipulators(
 		TEXT("Editor.ITFVisualizer.EnableManipulators"),
 		bEnableManipulators,
