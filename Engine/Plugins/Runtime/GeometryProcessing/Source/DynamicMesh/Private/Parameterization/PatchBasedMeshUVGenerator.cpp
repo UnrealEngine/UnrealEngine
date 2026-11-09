@@ -105,7 +105,7 @@ FGeometryResult FPatchBasedMeshUVGenerator::AutoComputeUVs(
 	//
 	if (bAutoPack)
 	{
-		bool bPackingSuccess = UVEditor.QuickPack(PackingTextureResolution, PackingGutterWidth);
+		bool bPackingSuccess = UVEditor.QuickPack(PackingTextureResolution, PackingGutterWidth, bPackingApplyGutterToAtlasBorder);
 		if (!bPackingSuccess)
 		{
 			ResultInfo.AddWarning(FGeometryWarning(0, LOCTEXT("IslandPackingFailed", "Failed to pack UV islands")));

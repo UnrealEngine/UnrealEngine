@@ -13,6 +13,8 @@
 // Tests for UE-405300: GutterSize on the GeometryScript packing options must control the
 // island padding used by RepackMeshUVs and LayoutMeshUVs. A larger gutter leaves more empty
 // space between islands, so the summed UV-space area of the packed islands shrinks.
+// Tests for UE-408691: bApplyGutterToAtlasBorder must also enforce the gutter between islands
+// and the border of the unit square; by default islands can sit half a texel from the border.
 
 namespace UE::GeometryScriptTests::UVGutterTestLocals
 {
@@ -44,6 +46,25 @@ double SumUVArea(UDynamicMesh* Mesh)
 		}
 	});
 	return Area;
+}
+
+// Distance from the nearest UV element to the border of the unit square, in UV units
+double MinBorderClearance(UDynamicMesh* Mesh)
+{
+	using namespace UE::Geometry;
+
+	double Clearance = TNumericLimits<double>::Max();
+	Mesh->ProcessMesh([&Clearance](const FDynamicMesh3& ReadMesh)
+	{
+		const FDynamicMeshUVOverlay* const UVOverlay = ReadMesh.Attributes()->GetUVLayer(0);
+		for (const int32 ElementID : UVOverlay->ElementIndicesItr())
+		{
+			const FVector2f UV = UVOverlay->GetElement(ElementID);
+			Clearance = FMath::Min(Clearance, (double)FMath::Min(UV.X, UV.Y));
+			Clearance = FMath::Min(Clearance, FMath::Min(1.0 - UV.X, 1.0 - UV.Y));
+		}
+	});
+	return Clearance;
 }
 
 } // namespace UE::GeometryScriptTests::UVGutterTestLocals
@@ -126,6 +147,175 @@ bool FGeometryScriptLayoutUVsGutterSizeTest::RunTest(const FString& Parameters)
 	const double LargeGutterArea = SumUVArea(LargeGutterMesh);
 	UTEST_TRUE("Packing produced UVs", SmallGutterArea > 0 && LargeGutterArea > 0);
 	UTEST_TRUE("A larger gutter leaves more space between islands", LargeGutterArea < SmallGutterArea);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGeometryScriptRepackUVsGutterAtAtlasBorderTest,
+	"GeometryScript.UVs.RepackMeshUVs.GutterAtAtlasBorder",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGeometryScriptRepackUVsGutterAtAtlasBorderTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::GeometryScriptTests::UVGutterTestLocals;
+
+	UGeometryScriptDebug* const Debug = NewObject<UGeometryScriptDebug>();
+
+	constexpr int32 Resolution = 128;
+	constexpr float Gutter = 8.0f;
+
+	FGeometryScriptRepackUVsOptions Options;
+	Options.TargetImageWidth = Resolution;
+	Options.GutterSize = Gutter;
+
+	UDynamicMesh* const DefaultMesh = MakeBoxMesh();
+	UGeometryScriptLibrary_MeshUVFunctions::RepackMeshUVs(DefaultMesh, 0, Options, Debug);
+
+	Options.bApplyGutterToAtlasBorder = true;
+	UDynamicMesh* const BorderGutterMesh = MakeBoxMesh();
+	UGeometryScriptLibrary_MeshUVFunctions::RepackMeshUVs(BorderGutterMesh, 0, Options, Debug);
+
+	UTEST_EQUAL("No errors were reported", Debug->Messages.Num(), 0);
+	UTEST_TRUE("Packing produced UVs", SumUVArea(DefaultMesh) > 0 && SumUVArea(BorderGutterMesh) > 0);
+
+	UTEST_TRUE("By default an island sits within a texel of the atlas border",
+		Resolution * MinBorderClearance(DefaultMesh) < 1.0);
+	UTEST_TRUE("With the border gutter, border clearance is at least the gutter",
+		Resolution * MinBorderClearance(BorderGutterMesh) >= Gutter - 1e-3);
+
+	return true;
+}
+
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGeometryScriptLayoutUVsGutterAtAtlasBorderTest,
+	"GeometryScript.UVs.LayoutMeshUVs.GutterAtAtlasBorder",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGeometryScriptLayoutUVsGutterAtAtlasBorderTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::GeometryScriptTests::UVGutterTestLocals;
+
+	UGeometryScriptDebug* const Debug = NewObject<UGeometryScriptDebug>();
+
+	constexpr int32 Resolution = 128;
+	constexpr float Gutter = 8.0f;
+
+	FGeometryScriptLayoutUVsOptions Options;
+	Options.LayoutType = EGeometryScriptUVLayoutType::Repack;
+	Options.TextureResolution = Resolution;
+	Options.GutterSize = Gutter;
+
+	UDynamicMesh* const DefaultMesh = MakeBoxMesh();
+	UGeometryScriptLibrary_MeshUVFunctions::LayoutMeshUVs(
+		DefaultMesh, 0, Options, FGeometryScriptMeshSelection(), Debug);
+
+	Options.bApplyGutterToAtlasBorder = true;
+	UDynamicMesh* const BorderGutterMesh = MakeBoxMesh();
+	UGeometryScriptLibrary_MeshUVFunctions::LayoutMeshUVs(
+		BorderGutterMesh, 0, Options, FGeometryScriptMeshSelection(), Debug);
+
+	UTEST_EQUAL("No errors were reported", Debug->Messages.Num(), 0);
+	UTEST_TRUE("Packing produced UVs", SumUVArea(DefaultMesh) > 0 && SumUVArea(BorderGutterMesh) > 0);
+
+	UTEST_TRUE("By default an island sits within a texel of the atlas border",
+		Resolution * MinBorderClearance(DefaultMesh) < 1.0);
+	UTEST_TRUE("With the border gutter, border clearance is at least the gutter",
+		Resolution * MinBorderClearance(BorderGutterMesh) >= Gutter - 1e-3);
+
+	return true;
+}
+
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGeometryScriptRepackUVsGutterAtAtlasBorderLowResolutionTest,
+	"GeometryScript.UVs.RepackMeshUVs.GutterAtAtlasBorderLowResolution",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGeometryScriptRepackUVsGutterAtAtlasBorderLowResolutionTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::GeometryScriptTests::UVGutterTestLocals;
+
+	UGeometryScriptDebug* const Debug = NewObject<UGeometryScriptDebug>();
+
+	// Below the 16-texel minimum packing resolution, the gutter must still be measured at the requested width
+	constexpr int32 Resolution = 8;
+	constexpr float Gutter = 0.75f;
+
+	FGeometryScriptRepackUVsOptions Options;
+	Options.TargetImageWidth = Resolution;
+	Options.GutterSize = Gutter;
+	Options.bApplyGutterToAtlasBorder = true;
+
+	UDynamicMesh* const Mesh = MakeBoxMesh();
+	UGeometryScriptLibrary_MeshUVFunctions::RepackMeshUVs(Mesh, 0, Options, Debug);
+
+	UTEST_EQUAL("No errors were reported", Debug->Messages.Num(), 0);
+	UTEST_TRUE("Packing produced UVs", SumUVArea(Mesh) > 0);
+	UTEST_TRUE("Border clearance is at least the gutter at the requested width",
+		Resolution * MinBorderClearance(Mesh) >= Gutter - 1e-3);
+
+	return true;
+}
+
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGeometryScriptRepackUVsGutterAtAtlasBorderClampedTest,
+	"GeometryScript.UVs.RepackMeshUVs.GutterAtAtlasBorderClamped",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGeometryScriptRepackUVsGutterAtAtlasBorderClampedTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::GeometryScriptTests::UVGutterTestLocals;
+
+	UGeometryScriptDebug* const Debug = NewObject<UGeometryScriptDebug>();
+
+	// The packer caps the gutter at an eighth of the resolution; exceeding it must be reported
+	FGeometryScriptRepackUVsOptions Options;
+	Options.TargetImageWidth = 8;
+	Options.GutterSize = 1.5f;
+	Options.bApplyGutterToAtlasBorder = true;
+
+	// at the 16-texel packing resolution the gutter rescales to 3 texels, past the cap of 2
+	AddExpectedMessage(TEXT("GutterSize 3.000000 too large"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	AddExpectedMessage(TEXT("RepackMeshUVs: GutterSize exceeds the maximum"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	UDynamicMesh* const Mesh = MakeBoxMesh();
+	UGeometryScriptLibrary_MeshUVFunctions::RepackMeshUVs(Mesh, 0, Options, Debug);
+
+	UTEST_TRUE("A warning was reported for the clamped gutter", Debug->Messages.Num() > 0);
+	if (Debug->Messages.Num() > 0)
+	{
+		UTEST_EQUAL("The message is a warning", Debug->Messages[0].MessageType, EGeometryScriptDebugMessageType::WarningMessage);
+	}
+
+	return true;
+}
+
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGeometryScriptLayoutUVsGutterAtAtlasBorderClampedTest,
+	"GeometryScript.UVs.LayoutMeshUVs.GutterAtAtlasBorderClamped",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGeometryScriptLayoutUVsGutterAtAtlasBorderClampedTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::GeometryScriptTests::UVGutterTestLocals;
+
+	UGeometryScriptDebug* const Debug = NewObject<UGeometryScriptDebug>();
+
+	// The packer caps the gutter at an eighth of the resolution; exceeding it must be reported
+	FGeometryScriptLayoutUVsOptions Options;
+	Options.LayoutType = EGeometryScriptUVLayoutType::Repack;
+	Options.TextureResolution = 128;
+	Options.GutterSize = 32.0f;
+	Options.bApplyGutterToAtlasBorder = true;
+
+	AddExpectedMessage(TEXT("GutterSize 32.000000 too large"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	AddExpectedMessage(TEXT("LayoutMeshUVs: GutterSize exceeds the maximum"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	UDynamicMesh* const Mesh = MakeBoxMesh();
+	UGeometryScriptLibrary_MeshUVFunctions::LayoutMeshUVs(Mesh, 0, Options, FGeometryScriptMeshSelection(), Debug);
+
+	UTEST_TRUE("A warning was reported for the clamped gutter", Debug->Messages.Num() > 0);
+	if (Debug->Messages.Num() > 0)
+	{
+		UTEST_EQUAL("The message is a warning", Debug->Messages[0].MessageType, EGeometryScriptDebugMessageType::WarningMessage);
+	}
 
 	return true;
 }

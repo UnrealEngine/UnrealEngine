@@ -51,9 +51,10 @@ struct FUVIsland
 	FVector2d   OrientationBiasShift;
 	FVector2d	PackingBias;
 
-	FVector2d   GetPackingBias() const
-	{		
-		return (UVRotation * (UVPackingScale * OrientationBiasShift)) + 0.5 + PackingBias;
+	// RasterBias is the shift from the rect origin to the chart's min corner, in texels
+	FVector2d   GetPackingBias(double RasterBias) const
+	{
+		return (UVRotation * (UVPackingScale * OrientationBiasShift)) + RasterBias + PackingBias;
 	}
 };
 
@@ -83,8 +84,17 @@ public:
 	// this much dilation, so inter-chart clearance lands between 1x and 2x this value
 	float GutterSize = 1.0f;
 
+	// if true, charts are biased the full dilation into their raster rect instead of half a
+	// texel, so the dilation survives on all four sides and at least GutterSize clearance is
+	// enforced against the atlas border; inter-chart clearance then lands near 2x GutterSize
+	bool bApplyGutterToAtlasBorder = false;
+
 	// chart rasterization dilation in 28.4 fixed point, derived from GutterSize in FindBestPacking
 	int32 DilateFixedPoint = 16;
+
+	// shift from a chart's rect origin to its min corner, in texels; half a texel, or the
+	// realized dilation when bApplyGutterToAtlasBorder is set; computed in FindBestPacking
+	double ChartRasterBias = 0.5;
 
 	// largest chart extent including ScaleToWorld, computed in FindBestPacking; used to reject
 	// scales where fixed-point quantization would collapse charts to empty rasters
@@ -181,13 +191,21 @@ bool FStandardChartPacker::FindBestPacking(TArray<FUVIsland>& Charts)
 	}
 
 	{
-		// Limit the gutter dilation to a sane 256 texels
-		const int32 MaxDilate = 16 * 256;
+		// Limit the gutter dilation to a sane 256 texels; the border gutter gets room for its
+		// round-up so the clearance guarantee holds at the maximum gutter
+		const int32 MaxDilate = 16 * 256 + (bApplyGutterToAtlasBorder ? 9 : 0);
 
 		// Set the floor to half a pixel so that tiny triangles cover pixels they touch
 		const int32 MinDilate = 8;
 
-		const int32 RequestedDilate = FMath::RoundToInt(16.0f * GutterSize);
+		// With the border gutter, round the gutter up to the fixed-point step and dilate an extra
+		// half texel plus one step: pixel-grid sampling covers up to half a texel less than the
+		// dilated footprint on a chart's max sides, and vertex rounding to fixed point can push
+		// the chart up to half a step past its raster, so the realized clearance stays at or
+		// above GutterSize on every side
+		const int32 RequestedDilate = bApplyGutterToAtlasBorder
+			? FMath::CeilToInt(16.0f * GutterSize) + 9
+			: FMath::RoundToInt(16.0f * GutterSize);
 		DilateFixedPoint = FMath::Clamp(RequestedDilate, MinDilate, MaxDilate);
 
 		if (DilateFixedPoint < RequestedDilate)
@@ -196,6 +214,19 @@ bool FStandardChartPacker::FindBestPacking(TArray<FUVIsland>& Charts)
 				"FStandardChartPacker: GutterSize %f exceeds the maximum of %d texels; using %f texels.",
 				GutterSize, MaxDilate / 16, (float)DilateFixedPoint / 16.0f);
 		}
+
+		// match the realized dilation exactly so the dilated footprint starts at the rect origin
+		ChartRasterBias = bApplyGutterToAtlasBorder ? (double)DilateFixedPoint / 16.0 : 0.5;
+	}
+
+	// A chart's rect must hold the raster bias on both sides (see ScaleCharts); when that leaves
+	// no room, every chart would be rescaled to zero and committed as a point, so fail instead
+	if ((double)TextureResolution <= 2.0 * ChartRasterBias)
+	{
+		UE_LOGF(LogGeometry, Warning,
+			"FStandardChartPacker: no chart can hold the border gutter (resolution %d, gutter %f); packing failed.",
+			TextureResolution, GutterSize);
+		return false;
 	}
 
 	// The gutter dilation is a fixed texel footprint that does not shrink with chart scale, so
@@ -344,7 +375,8 @@ void FStandardChartPacker::ScaleCharts( TArray<FUVIsland>& Charts, double UVScal
 			FVector2d ChartSize = Chart.MaxUV - Chart.MinUV;
 			FVector2d ChartSizeScaled = ChartSize * Chart.UVScale * UniformScale;
 
-			const double MaxChartEdge = TextureResolution - 1.0;
+			// a chart's rect must hold the raster bias on both sides, so the committed UVs stay in [0,1]
+			const double MaxChartEdge = TextureResolution - 2.0 * ChartRasterBias;
 			const double LongestChartEdge = FMathd::Max(ChartSizeScaled.X, ChartSizeScaled.Y);
 
 			const double Epsilon = 0.01f;
@@ -539,8 +571,12 @@ bool FStandardChartPacker::PackCharts(TArray<FUVIsland>& Charts, double UVScale,
 
 				// Only need half pixel dilate for rects; budget grows with the gutter dilation
 				// (2 * GutterSize - 1 == the historical +1 at the default 1-texel gutter, which
-				// is also the floor: sub-texel gutters still rasterize with conservative dilation)
-				const float DilateBudget = FMath::Max(1.0f, 2.0f * GutterSize - 1.0f);
+				// is also the floor: sub-texel gutters still rasterize with conservative dilation).
+				// With the border gutter the chart is biased the full (rounded-up)
+				// dilation into the rect, so the rect must hold the dilation on both sides.
+				const float DilateBudget = bApplyGutterToAtlasBorder
+					? 2.0f * GutterSize + 1.0f
+					: FMath::Max(1.0f, 2.0f * GutterSize - 1.0f);
 				FUVSpaceAllocator::FRect	Rect;
 				Rect.X = 0;
 				Rect.Y = 0;
@@ -578,8 +614,9 @@ bool FStandardChartPacker::PackCharts(TArray<FUVIsland>& Charts, double UVScale,
 					// Technically we can rasterize in all cases and then flip, but it would
 					// probably be more expensive?
 					// The flipped raster only matches the re-oriented geometry at the default
-					// 1-texel dilation; a custom gutter displaces it, so re-rasterize instead.
-					const bool bCanFlipRaster = FMath::IsNearlyEqual(GutterSize, 1.0f);
+					// 1-texel dilation and half-texel bias; a custom gutter or the border-gutter
+					// bias displaces it, so re-rasterize instead.
+					const bool bCanFlipRaster = FMath::IsNearlyEqual(GutterSize, 1.0f) && !bApplyGutterToAtlasBorder;
 					if (bCanFlipRaster && Orientation % 4 == 1)
 					{
 						ChartRaster.FlipX(Rect);
@@ -922,7 +959,7 @@ void FStandardChartPacker::RasterizeChart(const FUVIsland& Chart, uint32 RectW, 
 		for (int k = 0; k <3; k++)
 		{
 			FVector2d UV = (FVector2d)Mesh->GetUV(UVTriangle[k]);
-			Points[k] = (FVector2f)((Chart.UVRotation * Chart.UVPackingScale * UV) + Chart.GetPackingBias());
+			Points[k] = (FVector2f)((Chart.UVRotation * Chart.UVPackingScale * UV) + Chart.GetPackingBias(ChartRasterBias));
 		}
 
 		InternalRasterizeTriangle(OutChartRaster, Points, RectW, RectH, Dilate);
@@ -933,7 +970,8 @@ void FStandardChartPacker::RasterizeChart(const FUVIsland& Chart, uint32 RectW, 
 
 
 // Clamp resolution to what the packer can handle --
-// Lower bound of 2 b/c the rebalance step uses MaxChartEdge = TextureResolution - 1
+// Lower bound of 2 keeps the rebalance step's max chart edge positive at the default
+// half-texel raster bias; FindBestPacking fails cleanly when a border gutter needs more
 // Upper bound of 16384 as the largest plausible texture the UVs could address (to avoid OOM; inspired by RHI limits)
 constexpr int32 MaxTextureResolution = 16384;
 int32 ClampStandardPackResolution(int32 TextureResolution)
@@ -951,6 +989,16 @@ float FUVPacker::GetMaxStandardPackGutterSize(int32 TextureResolution)
 	// within a feasible fraction of the atlas (and above the conservative-rasterization floor).
 	const int32 ClampedResolution = UE::InternalUVPacking::ClampStandardPackResolution(TextureResolution);
 	return FMath::Min(256.0f, FMath::Max(0.5f, (float)ClampedResolution / 8.0f));
+}
+
+float FUVPacker::GetStandardPackGutterSize(int32 TextureResolution, float GutterSize, bool bApplyGutterToAtlasBorder)
+{
+	const int32 ClampedResolution = UE::InternalUVPacking::ClampStandardPackResolution(TextureResolution);
+	if (bApplyGutterToAtlasBorder && TextureResolution > 0 && ClampedResolution != TextureResolution)
+	{
+		return GutterSize * (float)ClampedResolution / (float)TextureResolution;
+	}
+	return GutterSize;
 }
 
 bool FUVPacker::StandardPack(IUVMeshView* Mesh, int NumIslands, TFunctionRef<void(int, TArray<int32>&)> CopyIsland)
@@ -971,15 +1019,20 @@ bool FUVPacker::StandardPack(IUVMeshView* Mesh, int NumIslands, TFunctionRef<voi
 	}
 	Packer.TextureResolution = ClampedResolution;
 
+	// restoring the original island scale rescales the border bias too, so it can push islands out of the unit square
+	const bool bApplyBorderGutter = this->bApplyGutterToAtlasBorder && !this->bPreserveScale;
+
+	const float RequestedGutter = GetStandardPackGutterSize(this->TextureResolution, this->GutterSize, bApplyBorderGutter);
 	const float MaxGutter = GetMaxStandardPackGutterSize(ClampedResolution);
-	const float ClampedGutter = FMath::Clamp(this->GutterSize, 0.5f, MaxGutter);
-	if (this->GutterSize > MaxGutter)
+	const float ClampedGutter = FMath::Clamp(RequestedGutter, 0.5f, MaxGutter);
+	if (RequestedGutter > MaxGutter)
 	{
 		UE_LOGF(LogGeometry, Warning,
 			"FUVPacker::StandardPack: GutterSize %f too large for TextureResolution %d; clamping to %f.",
-			this->GutterSize, ClampedResolution, MaxGutter);
+			RequestedGutter, ClampedResolution, MaxGutter);
 	}
 	Packer.GutterSize = ClampedGutter;
+	Packer.bApplyGutterToAtlasBorder = bApplyBorderGutter;
 	Packer.bPreserveRotation = this->bPreserveRotation;
 	Packer.bAllowFlips = this->bAllowFlips;
 	Packer.bPreserveScale = this->bPreserveScale;
@@ -1023,7 +1076,7 @@ bool FUVPacker::StandardPack(IUVMeshView* Mesh, int NumIslands, TFunctionRef<voi
 	{
 		FUVIsland& Chart = AllCharts[i];
 
-		FVector2d PackingBias = Chart.GetPackingBias();
+		FVector2d PackingBias = Chart.GetPackingBias(Packer.ChartRasterBias);
 		PackingBias /= (double)Packer.TextureResolution;
 		FMatrix2d NormalizedScale = Chart.UVPackingScale * (1.0 / Packer.TextureResolution);
 

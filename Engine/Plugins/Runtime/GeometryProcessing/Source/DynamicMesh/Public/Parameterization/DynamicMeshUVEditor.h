@@ -338,8 +338,9 @@ public:
 
 	/**
 	 * Pack UVs into unit rectangle
+	 * @param bApplyGutterToAtlasBorder if true, at least GutterSize is also enforced between islands and the border of the unit square
 	 */
-	UE_API bool QuickPack(int32 TargetTextureResolution = 512, float GutterSize = 1.0f);
+	UE_API bool QuickPack(int32 TargetTextureResolution = 512, float GutterSize = 1.0f, bool bApplyGutterToAtlasBorder = false);
 
 	/**
     * Pack specific UVs triangles into the specific unit rectangle at the specified index

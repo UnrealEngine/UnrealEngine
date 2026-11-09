@@ -1738,7 +1738,7 @@ bool FDynamicMeshUVEditor::AutoOrientUVArea(const TArray<int32>& Triangles)
 }
 
 
-bool FDynamicMeshUVEditor::QuickPack(int32 TargetTextureResolution, float GutterSize)
+bool FDynamicMeshUVEditor::QuickPack(int32 TargetTextureResolution, float GutterSize, bool bApplyGutterToAtlasBorder)
 {
 	// always split bowties before packing
 	UVOverlay->SplitBowties();
@@ -1746,6 +1746,7 @@ bool FDynamicMeshUVEditor::QuickPack(int32 TargetTextureResolution, float Gutter
 	FDynamicMeshUVPacker Packer(UVOverlay);
 	Packer.TextureResolution = TargetTextureResolution;
 	Packer.GutterSize = GutterSize;
+	Packer.bApplyGutterToAtlasBorder = bApplyGutterToAtlasBorder;
 	Packer.bAllowFlips = false;
 
 	bool bOK = Packer.StandardPack();

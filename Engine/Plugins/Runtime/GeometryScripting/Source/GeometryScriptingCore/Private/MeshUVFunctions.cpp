@@ -8,6 +8,7 @@
 #include "Parameterization/DynamicMeshUVEditor.h"
 #include "Selections/MeshConnectedComponents.h"
 #include "Parameterization/PatchBasedMeshUVGenerator.h"
+#include "Parameterization/UVPacking.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "Parameterization/MeshLocalParam.h"
 #include "Parameterization/UVMetrics.h"
@@ -929,6 +930,29 @@ UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::RecomputeMeshUVs(
 }
 
 
+namespace UELocal
+{
+// GutterSize is in texels at TargetImageWidth; under the border gutter, rescale it to the clamped
+// packing resolution so clearance in UV space matches the request, and warn if the packer will clamp it
+float GetPackingGutterSize(const FGeometryScriptRepackUVsOptions& Options, const int32 PackingResolution,
+	UGeometryScriptDebug* Debug, const FText& ClampedGutterWarning)
+{
+	const float GutterSize = FMath::Max(0.0f, Options.GutterSize);
+	if (!Options.bApplyGutterToAtlasBorder)
+	{
+		return GutterSize;
+	}
+
+	const int32 RequestedResolution = FMath::Max(1, Options.TargetImageWidth);
+	const float PackingGutterSize = GutterSize * (float)PackingResolution / (float)RequestedResolution;
+	if (PackingGutterSize > FUVPacker::GetMaxStandardPackGutterSize(PackingResolution))
+	{
+		UE::Geometry::AppendWarning(Debug, EGeometryScriptErrorType::InvalidInputs, ClampedGutterWarning);
+	}
+	return PackingGutterSize;
+}
+}
+
 
 
 UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::RepackMeshUVs( 
@@ -963,7 +987,11 @@ UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::RepackMeshUVs(
 			});
 		}
 
-		if (!UVEditor.QuickPack(FMath::Max(16, RepackOptions.TargetImageWidth), FMath::Max(0.0f, RepackOptions.GutterSize)))
+		// StandardPack supports resolutions up to 16384
+		const int32 PackingResolution = FMath::Clamp(RepackOptions.TargetImageWidth, 16, 16384);
+		const float PackingGutterSize = UELocal::GetPackingGutterSize(RepackOptions, PackingResolution, Debug,
+			LOCTEXT("RepackMeshUVs_GutterClamped", "RepackMeshUVs: GutterSize exceeds the maximum for TargetImageWidth and was clamped; atlas border clearance is less than GutterSize"));
+		if (!UVEditor.QuickPack(PackingResolution, PackingGutterSize, RepackOptions.bApplyGutterToAtlasBorder))
 		{
 			UE::Geometry::AppendWarning(Debug, EGeometryScriptErrorType::OperationFailed, LOCTEXT("RepackMeshUVs_PackFailed", "RepackMeshUVs: packing failed; island positions are unchanged but islands may have been reoriented"));
 		}
@@ -1024,6 +1052,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::LayoutMeshUVs(
 
 			Op.TextureResolution = LayoutOptions.TextureResolution;
 			Op.GutterSize = FMath::Max(0.0f, LayoutOptions.GutterSize);
+			Op.bApplyGutterToAtlasBorder = LayoutOptions.bApplyGutterToAtlasBorder;
 			Op.bPreserveScale = LayoutOptions.bPreserveScale;
 			Op.bPreserveRotation = LayoutOptions.bPreserveRotation;
 			Op.bAllowFlips = LayoutOptions.bAllowFlips;
@@ -1041,6 +1070,30 @@ UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::LayoutMeshUVs(
 			if (LayoutOptions.UDIMResolutions.Num() > 0)
 			{
 				Op.TextureResolutionPerUDIM = LayoutOptions.UDIMResolutions;
+			}
+
+			// warn if the packer may clamp the gutter, leaving less border clearance than requested;
+			// UDIM overrides are checked whether or not the mesh occupies their tile
+			const bool bUsesStandardPack = LayoutOptions.LayoutType == EGeometryScriptUVLayoutType::Repack
+				|| LayoutOptions.LayoutType == EGeometryScriptUVLayoutType::Normalize;
+			if (Op.bApplyGutterToAtlasBorder && bUsesStandardPack && !Op.bPreserveScale)
+			{
+				auto IsGutterClamped = [&Op](const int32 Resolution)
+				{
+					return FUVPacker::GetStandardPackGutterSize(Resolution, Op.GutterSize, true) > FUVPacker::GetMaxStandardPackGutterSize(Resolution);
+				};
+				bool bGutterClamped = IsGutterClamped(LayoutOptions.TextureResolution);
+				if (LayoutOptions.bEnableUDIMLayout)
+				{
+					for (const TPair<int32, int32>& UDIMResolution : LayoutOptions.UDIMResolutions)
+					{
+						bGutterClamped = bGutterClamped || IsGutterClamped(UDIMResolution.Value);
+					}
+				}
+				if (bGutterClamped)
+				{
+					UE::Geometry::AppendWarning(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("LayoutMeshUVs_GutterClamped", "LayoutMeshUVs: GutterSize exceeds the maximum for TextureResolution or a UDIM resolution and may be clamped; atlas border clearance may be less than GutterSize"));
+				}
 			}
 
 			Op.CalculateResult(nullptr);
@@ -1116,7 +1169,9 @@ UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::AutoGeneratePatchBuilderMe
 		{
 			UVGenerator.bAutoAlignPatches = Options.PackingOptions.bOptimizeIslandRotation;
 			UVGenerator.PackingTextureResolution = FMath::Clamp(Options.PackingOptions.TargetImageWidth, 16, 4096);
-			UVGenerator.PackingGutterWidth = FMath::Max(0.0f, Options.PackingOptions.GutterSize);
+			UVGenerator.PackingGutterWidth = UELocal::GetPackingGutterSize(Options.PackingOptions, UVGenerator.PackingTextureResolution, Debug,
+				LOCTEXT("AutoGeneratePatchBuilderMeshUVs_GutterClamped", "AutoGeneratePatchBuilderMeshUVs: GutterSize exceeds the maximum for TargetImageWidth and was clamped; atlas border clearance is less than GutterSize"));
+			UVGenerator.bPackingApplyGutterToAtlasBorder = Options.PackingOptions.bApplyGutterToAtlasBorder;
 		}
 		FGeometryResult Result = UVGenerator.AutoComputeUVs(*UVEditor.GetMesh(), *UVEditor.GetOverlay(), nullptr);
 

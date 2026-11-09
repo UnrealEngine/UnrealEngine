@@ -40,11 +40,17 @@ public:
 	/** Resolution of the target texture. This is used to convert pixel gutter/border thickness to UV space */
 	int32 TextureResolution = 512;
 
-	/** 
-	 * Thickness of gutter/border in pixel dimensions. 
-	 * In StandardPack, inter-island clearance lands between 1x and 2x this value depending on pixel quantization. Values are clamped to at least half a texel and to a feasible fraction of TextureResolution 
+	/**
+	 * Thickness of gutter/border in pixel dimensions.
+	 * In StandardPack, inter-island clearance lands between 1x and 2x this value depending on pixel quantization. Values are clamped to at least half a texel and to a feasible fraction of TextureResolution
 	 */
 	float GutterSize = 1.0;
+
+	/**
+	 * If true, StandardPack also enforces at least GutterSize between islands and the border of the unit
+	 * square (by default islands can sit half a texel from the border). Ignored under bPreserveScale.
+	 */
+	bool bApplyGutterToAtlasBorder = false;
 
 	/** If true, original island scale is maintained during any packing process. */
 	bool bPreserveScale = false;
@@ -67,6 +73,12 @@ public:
 
 	/** @return Largest GutterSize that StandardPack accepts at TextureResolution. StandardPack clamps larger values with a warning. */
 	static GEOMETRYCORE_API float GetMaxStandardPackGutterSize(int32 TextureResolution);
+
+	/**
+	 * @return GutterSize in texels at the resolution StandardPack packs at, before the GetMaxStandardPackGutterSize clamp.
+	 * With the border gutter, a TextureResolution outside the supported range rescales the gutter to keep its UV-space size.
+	 */
+	static GEOMETRYCORE_API float GetStandardPackGutterSize(int32 TextureResolution, float GutterSize, bool bApplyGutterToAtlasBorder);
 
 	/// Version of StandardPack that takes an array of arrays instead of a TFunctionRef, for convenience
 	bool StandardPack(IUVMeshView* Mesh, const TArray<TArray<int>>& UVIslands)

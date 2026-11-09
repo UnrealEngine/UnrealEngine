@@ -63,6 +63,8 @@ public:
 	bool bAutoPack = true;
 	int32 PackingTextureResolution = 512;
 	float PackingGutterWidth = 1.0f;
+	// if true, at least PackingGutterWidth is also enforced between islands and the border of the unit square
+	bool bPackingApplyGutterToAtlasBorder = false;
 
 
 	/**

@@ -69,6 +69,7 @@ bool FDynamicMeshUVPacker::StandardPack()
 	Packer.bPreserveRotation = bPreserveRotation;
 	Packer.bAllowFlips = bAllowFlips;
 	Packer.GutterSize = GutterSize;
+	Packer.bApplyGutterToAtlasBorder = bApplyGutterToAtlasBorder;
 	Packer.TextureResolution = TextureResolution;
 	Packer.bScaleIslandsByWorldSpaceTexelRatio = bScaleIslandsByWorldSpaceTexelRatio;
 

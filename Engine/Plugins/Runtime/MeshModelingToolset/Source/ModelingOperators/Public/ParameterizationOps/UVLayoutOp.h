@@ -45,6 +45,8 @@ public:
 	bool bAlwaysSplitBowties = true;
 	float UVScaleFactor = 1.0;
 	float GutterSize = 1.0;
+	// if true, repack modes also enforce at least GutterSize between islands and the border of the unit square
+	bool bApplyGutterToAtlasBorder = false;
 	bool bMaintainOriginatingUDIM = false;
 	TOptional<TSet<int32>> Selection;
 	TOptional<TMap<int32, int32>> TextureResolutionPerUDIM;

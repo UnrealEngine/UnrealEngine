@@ -27,6 +27,14 @@ public:
 	/** Thickness of the gutter/border between packed UV islands, in texels at TargetImageWidth */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (ClampMin = "0"))
 	float GutterSize = 1.0f;
+
+	/**
+	 * If true, at least GutterSize is also enforced between UV islands and the border of the unit square,
+	 * so wrap-mode sampling does not bleed across the UV border. If false, islands may be packed as close
+	 * as half a texel from the border regardless of GutterSize.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	bool bApplyGutterToAtlasBorder = false;
 };
 
 UENUM(BlueprintType)
@@ -88,6 +96,15 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (DisplayName = "Per UDIM Texture Resolution"))
 	TMap<int32, int32> UDIMResolutions;
+
+	/**
+	 * If true, at least GutterSize is also enforced between UV islands and the border of the unit square,
+	 * so wrap-mode sampling does not bleed across the UV border. If false, islands may be packed as close
+	 * as half a texel from the border regardless of GutterSize. Only used by the Repack and Normalize layout
+	 * types. Ignored under bPreserveScale: restoring the islands' original size would rescale the gaps too.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	bool bApplyGutterToAtlasBorder = false;
 };
 
 UENUM(BlueprintType)

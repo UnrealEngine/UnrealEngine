@@ -170,6 +170,7 @@ void FUVLayoutOp::CalculateResult(FProgressCancel* Progress)
 bool FUVLayoutOp::ExecutePacker(FDynamicMeshUVPacker& Packer)
 {
 	Packer.GutterSize = this->GutterSize;
+	Packer.bApplyGutterToAtlasBorder = this->bApplyGutterToAtlasBorder;
 	Packer.bAllowFlips = this->bAllowFlips;
 	Packer.bPreserveScale = this->bPreserveScale;
 	Packer.bPreserveRotation = this->bPreserveRotation;

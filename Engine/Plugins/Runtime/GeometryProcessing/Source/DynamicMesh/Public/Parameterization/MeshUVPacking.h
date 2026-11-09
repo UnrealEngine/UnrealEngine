@@ -36,6 +36,12 @@ public:
 	/** Thickness of gutter/border in pixel dimensions. In StandardPack, inter-island clearance lands between 1x and 2x this value depending on pixel quantization; values are clamped to at least half a texel and to a feasible fraction of TextureResolution */
 	float GutterSize = 1.0;
 
+	/**
+	 * If true, StandardPack also enforces at least GutterSize between islands and the border of the unit
+	 * square (by default islands can sit half a texel from the border). Ignored under bPreserveScale.
+	 */
+	bool bApplyGutterToAtlasBorder = false;
+
 	/** If true, original island scale is maintained during any packing process. */
 	bool bPreserveScale = false;
 
