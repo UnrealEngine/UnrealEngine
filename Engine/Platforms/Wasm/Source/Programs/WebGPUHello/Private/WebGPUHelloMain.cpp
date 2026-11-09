@@ -25,6 +25,8 @@
 #include "WebGPUPrivate.h"   // T15 and the Dawn probe: the RHI's executor and device
 #if PLATFORM_WASM
 #include "WasmStartup.h"
+#include <emscripten/proxying.h>
+#include <emscripten/threading.h>
 #endif
 
 DEFINE_LOG_CATEGORY_STATIC(LogWebGPUHello, Log, All);
@@ -1218,6 +1220,11 @@ struct GBuffer { @location(0) SceneColor : vec4f, @location(1) A : vec4f, @locat
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
 #if PLATFORM_WASM
+	// As LaunchWasm.cpp: static initialization ran on the browser main thread, which keeps the EStaticInit task tag and is the
+	// static thread, so IsInGameThread() there (the WebGPU executor) said yes while its thread id said no: a handled ensure on
+	// every run. The game thread is this pthread (-sPROXY_TO_PTHREAD)
+	emscripten_proxy_sync(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
+		[](void*) { FTaskTagScope::SetTagNone(); }, nullptr);
 	FWasmStartup::MountFileSystems("WebGPUHello");
 #endif
 	FTaskTagScope Scope(ETaskTag::EGameThread);
@@ -1260,11 +1267,11 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		FPlatformMisc::LocalPrint(*FString::Printf(TEXT("WEBGPUHELLO FAIL %s"), *GFirstFailure));
 		GLog->Flush();
 #if PLATFORM_WASM
-		FWasmStartup::ExitProcess(1);
+		FWasmStartup::ExitProcess(1); // does not return
 #else
 		FPlatformMisc::RequestExitWithStatus(true, 1, TEXT("WebGPUHello T17 done"));
-#endif
 		return 1;
+#endif
 	}
 #if !PLATFORM_WASM
 	if (FParse::Param(FCommandLine::Get(), TEXT("DawnMappedCreateProbe")))
