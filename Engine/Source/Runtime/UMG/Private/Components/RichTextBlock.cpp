@@ -181,7 +181,7 @@ void URichTextBlock::SetTextStyleSet(UDataTable* NewTextStyleSet)
 		if (MyRichTextBlock.IsValid())
 		{
 			MyRichTextBlock->SetDecoratorStyleSet(StyleInstance.Get());
-			MyRichTextBlock->SetTextStyle(DefaultTextStyle);
+			ApplyUpdatedDefaultTextStyle();
 		}
 	}
 }
