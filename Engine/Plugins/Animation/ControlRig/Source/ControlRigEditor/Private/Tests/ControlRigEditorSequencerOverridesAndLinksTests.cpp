@@ -6,10 +6,13 @@
 
 #include "Animation/AnimData/IAnimationDataModel.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/PoseAsset.h"
 #include "Animation/Skeleton.h"
 #include "AnimSequenceLevelSequenceLink.h"
 #include "Baker/SequencerBaker.h"
 #include "Baker/SequencerBakerSubsystem.h"
+#include "ClassViewerFilter.h"
+#include "ClassViewerModule.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "ControlRigOverride.h"
 #include "Engine/SkeletalMesh.h"
@@ -17,8 +20,11 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "Rigs/RigHierarchy.h"
+#include "Rigs/FKControlRig.h"
 #include "Templates/UnrealTemplate.h"
 #include "Tests/ControlRigEditorSequencerTestUtilities.h"
+#include "ISequencer.h"
+#include "LevelSequenceEditorBlueprintLibrary.h"
 
 namespace UE::ControlRigEditor::Tests::OverridesAndLinks
 {
@@ -79,6 +85,36 @@ namespace UE::ControlRigEditor::Tests::OverridesAndLinks
 			InAnimation->GetPackage()->SetDirtyFlag(false);
 		}
 	}
+
+	/** Global class viewer filter that denies Pose Assets with bDenyPoseAssets and defers every other class to the filter it replaced. */
+	class FPoseAssetClassFilter : public IClassViewerFilter
+	{
+	public:
+		FPoseAssetClassFilter(const TSharedPtr<IClassViewerFilter>& InPrevious, bool bInDenyPoseAssets)
+			: Previous(InPrevious)
+			, bDenyPoseAssets(bInDenyPoseAssets)
+		{
+		}
+
+		virtual bool IsClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const UClass* InClass, TSharedRef<FClassViewerFilterFuncs> InFilterFuncs) override
+		{
+			if (bDenyPoseAssets && InClass == UPoseAsset::StaticClass())
+			{
+				return false;
+			}
+			return !Previous.IsValid() || Previous->IsClassAllowed(InInitOptions, InClass, InFilterFuncs);
+		}
+
+		virtual bool IsUnloadedClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const TSharedRef<const IUnloadedBlueprintData> InUnloadedClassData,
+			TSharedRef<FClassViewerFilterFuncs> InFilterFuncs) override
+		{
+			return !Previous.IsValid() || Previous->IsUnloadedClassAllowed(InInitOptions, InUnloadedClassData, InFilterFuncs);
+		}
+
+	private:
+		TSharedPtr<IClassViewerFilter> Previous;
+		bool bDenyPoseAssets = false;
+	};
 
 	/** A level sequence that is not open in Sequencer. */
 	ULevelSequence* NewLevelSequence(const FString& InFolder, const TCHAR* InName)
@@ -576,5 +612,181 @@ bool FControlRigEditorSequencerLinkedAnimTracksTest::RunTest(const FString& Para
 		!ForeignTrack && IsSingleError(Errors, TEXT("does not belong to the sequence focused in Sequencer")));
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigEditorSequencerBakePoseAssetTest,
+	"AI.ControlRigEditorSequencer.BakePoseAsset.Create",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FControlRigEditorSequencerBakePoseAssetTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::ControlRigEditor::Tests;
+	using namespace UE::ControlRigEditor::Tests::OverridesAndLinks;
+	FControlRigSequenceFixture Fixture;
+	if (!TestTrue(TEXT("Fixture is open with an FK Control Rig track"), Fixture.IsValid()))
+	{
+		return false;
+	}
+	const FString Folder = FString::Printf(TEXT("/Game/Automation/ControlRigEditorSequencer/%s"), *FGuid::NewGuid().ToString());
+	const FMovieSceneBindingProxy& Binding = Fixture.Binding;
+	UPoseAsset* PoseAsset = nullptr;
+	ON_SCOPE_EXIT
+	{
+		ReleaseObject(PoseAsset);
+	};
+
+	TArray<FString> Errors = CaptureScriptErrors([&PoseAsset, &Binding, &Folder]()
+	{
+		PoseAsset = UControlRigSequencerEditorLibrary::BakePoseAsset(Binding, FFrameNumber(0), Folder, TEXT("BakedPose"));
+	});
+	TestTrue(TEXT("Baking a pose asset raises nothing"), Errors.IsEmpty());
+	if (!TestNotNull(TEXT("Baking a pose asset returns it"), PoseAsset))
+	{
+		AddInfo(FString::Join(Errors, TEXT(" | ")));
+		return false;
+	}
+	TestEqual(TEXT("The pose asset is created at the path"), PoseAsset->GetPathName(), Folder / TEXT("BakedPose.BakedPose"));
+	TestEqual(TEXT("The pose asset has the one baked pose"), PoseAsset->GetNumPoses(), 1);
+	TestTrue(TEXT("The pose asset uses the binding's skeleton"),
+		PoseAsset->GetSkeleton() && PoseAsset->GetSkeleton() == Fixture.Actor->GetSkeletalMeshComponent()->GetSkeletalMeshAsset()->GetSkeleton());
+
+	UPoseAsset* Duplicate = nullptr;
+	Errors = CaptureScriptErrors([&Duplicate, &Binding, &Folder]()
+	{
+		Duplicate = UControlRigSequencerEditorLibrary::BakePoseAsset(Binding, FFrameNumber(0), Folder, TEXT("BakedPose"));
+	});
+	TestTrue(TEXT("Baking over an existing asset raises"), !Duplicate && IsSingleError(Errors, TEXT("An asset already exists")));
+	Errors = CaptureScriptErrors([&Binding, &Folder]()
+	{
+		UControlRigSequencerEditorLibrary::BakePoseAsset(Binding, FFrameNumber(0), Folder, TEXT("Pose(1)"));
+	});
+	TestTrue(TEXT("An invalid asset name raises"), IsSingleError(Errors, TEXT("is not a valid asset name")));
+	Errors = CaptureScriptErrors([&Folder]()
+	{
+		UControlRigSequencerEditorLibrary::BakePoseAsset(FMovieSceneBindingProxy(), FFrameNumber(0), Folder, TEXT("NoBinding"));
+	});
+	TestEqual(TEXT("A binding with no sequence raises"), Errors.Num(), 1);
+	TestNull(TEXT("The refused bakes create no asset"), FindPackage(nullptr, *(Folder / TEXT("NoBinding"))));
+	Errors = CaptureScriptErrors([&Binding]()
+	{
+		UControlRigSequencerEditorLibrary::BakePoseAsset(Binding, FFrameNumber(0), TEXT("NotAPath"), TEXT("Invalid"));
+	});
+	TestTrue(TEXT("An invalid package path raises"), IsSingleError(Errors, TEXT("is not a valid package path")));
+
+	ULevelSequence* OtherSequence = NewLevelSequence(Folder, TEXT("OtherSequence"));
+	ON_SCOPE_EXIT
+	{
+		ReleaseObject(OtherSequence);
+	};
+	Errors = CaptureScriptErrors([&Binding, OtherSequence, &Folder]()
+	{
+		UControlRigSequencerEditorLibrary::BakePoseAsset(FMovieSceneBindingProxy(Binding.BindingID, OtherSequence), FFrameNumber(0), Folder, TEXT("Unfocused"));
+	});
+	TestTrue(TEXT("A binding in a sequence that is not focused raises"), IsSingleError(Errors, TEXT("is not the sequence focused in Sequencer")));
+
+	AStaticMeshActor* StaticMeshActor = Fixture.World->SpawnActor<AStaticMeshActor>();
+	ON_SCOPE_EXIT
+	{
+		if (StaticMeshActor)
+		{
+			StaticMeshActor->Destroy();
+		}
+	};
+	const TSharedPtr<ISequencer> Sequencer = ULevelSequenceEditorBlueprintLibrary::GetCurrentSequencer();
+	TArray<TWeakObjectPtr<AActor>> StaticMeshActors;
+	StaticMeshActors.Add(StaticMeshActor);
+	const TArray<FGuid> StaticMeshGuids = Sequencer ? Sequencer->AddActors(StaticMeshActors, false) : TArray<FGuid>();
+	if (TestEqual(TEXT("The static mesh actor is bound in the sequence"), StaticMeshGuids.Num(), 1))
+	{
+		const FMovieSceneBindingProxy StaticMeshBinding(StaticMeshGuids[0], Fixture.Sequence.Get());
+		Errors = CaptureScriptErrors([&StaticMeshBinding, &Folder]()
+		{
+			UControlRigSequencerEditorLibrary::BakePoseAsset(StaticMeshBinding, FFrameNumber(0), Folder, TEXT("NoMesh"));
+		});
+		TestTrue(TEXT("A binding with no skeletal mesh component raises"), IsSingleError(Errors, TEXT("has no skeletal mesh component to bake a pose from")));
+	}
+
+	FClassViewerModule& ClassViewerModule = FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer");
+	const TSharedPtr<IClassViewerFilter> PreviousFilter = ClassViewerModule.GetGlobalClassViewerFilter();
+	ClassViewerModule.RegisterGlobalClassViewerFilter(MakeShared<FPoseAssetClassFilter>(PreviousFilter, true));
+	ON_SCOPE_EXIT
+	{
+		ClassViewerModule.RegisterGlobalClassViewerFilter(PreviousFilter.IsValid()
+			? PreviousFilter.ToSharedRef() : StaticCastSharedRef<IClassViewerFilter>(MakeShared<FPoseAssetClassFilter>(nullptr, false)));
+	};
+	Errors = CaptureScriptErrors([&Binding, &Folder]()
+	{
+		UControlRigSequencerEditorLibrary::BakePoseAsset(Binding, FFrameNumber(0), Folder, TEXT("Filtered"));
+	});
+	TestTrue(TEXT("A class filter that refuses Pose Assets raises"), IsSingleError(Errors, TEXT("Pose Assets can't be created in this editor")));
+	TestNull(TEXT("The filtered bake creates no asset"), FindPackage(nullptr, *(Folder / TEXT("Filtered"))));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigEditorSequencerBakePoseAssetFrameTest,
+	"AI.ControlRigEditorSequencer.BakePoseAsset.Frame",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FControlRigEditorSequencerBakePoseAssetFrameTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::ControlRigEditor::Tests;
+	using namespace UE::ControlRigEditor::Tests::OverridesAndLinks;
+	FControlRigSequenceFixture Fixture;
+	if (!TestTrue(TEXT("Fixture is open with an FK Control Rig track"), Fixture.IsValid()))
+	{
+		return false;
+	}
+	const FString Folder = FString::Printf(TEXT("/Game/Automation/ControlRigEditorSequencer/%s"), *FGuid::NewGuid().ToString());
+	const FMovieSceneBindingProxy& Binding = Fixture.Binding;
+	UPoseAsset* AtCurrent = nullptr;
+	UPoseAsset* AtThirty = nullptr;
+	ON_SCOPE_EXIT
+	{
+		ReleaseObject(AtCurrent);
+		ReleaseObject(AtThirty);
+	};
+	TArray<FString> Errors = CaptureScriptErrors([&Fixture]()
+	{
+		UControlRigSequencerEditorLibrary::SetLocalControlRigEulerTransform(Fixture.Sequence.Get(), Fixture.ControlRig, Fixture.ControlName, FFrameNumber(0),
+			FEulerTransform(FVector::ZeroVector, FRotator::ZeroRotator, FVector::OneVector));
+		UControlRigSequencerEditorLibrary::SetLocalControlRigEulerTransform(Fixture.Sequence.Get(), Fixture.ControlRig, Fixture.ControlName, FFrameNumber(30),
+			FEulerTransform(FVector(0.0, 0.0, 25.0), FRotator::ZeroRotator, FVector::OneVector));
+	});
+	if (!TestTrue(TEXT("Keying the control at frames 0 and 30 raises nothing"), Errors.IsEmpty()))
+	{
+		AddInfo(FString::Join(Errors, TEXT(" | ")));
+		return false;
+	}
+	if (const TSharedPtr<ISequencer> Sequencer = ULevelSequenceEditorBlueprintLibrary::GetCurrentSequencer())
+	{
+		Sequencer->SetGlobalTime(FFrameTime(0));
+	}
+	ULevelSequenceEditorBlueprintLibrary::ForceUpdate();
+
+	Errors = CaptureScriptErrors([&AtCurrent, &AtThirty, &Binding, &Folder]()
+	{
+		AtThirty = UControlRigSequencerEditorLibrary::BakePoseAsset(Binding, FFrameNumber(30), Folder, TEXT("AtThirty"));
+		AtCurrent = UControlRigSequencerEditorLibrary::BakePoseAsset(Binding, FFrameNumber(0), Folder, TEXT("AtCurrent"));
+	});
+	TestNotNull(TEXT("Baking at frame 30 returns a Pose Asset"), AtThirty);
+	TestNotNull(TEXT("Baking at frame 0 returns a Pose Asset"), AtCurrent);
+	if (!AtThirty || !AtCurrent || !TestTrue(TEXT("Baking at frames 30 and 0 raises nothing"), Errors.IsEmpty()))
+	{
+		AddInfo(FString::Join(Errors, TEXT(" | ")));
+		return false;
+	}
+	const FName BoneName = UFKControlRig::GetControlTargetName(Fixture.ControlName, ERigElementType::Bone);
+	const int32 TrackIndex = AtThirty->GetTrackIndexByName(BoneName);
+	TArray<FTransform> ThirtyPose;
+	TArray<FTransform> CurrentPose;
+	if (TestTrue(FString::Printf(TEXT("Both pose assets have bone '%s'"), *BoneName.ToString()), TrackIndex != INDEX_NONE && AtThirty->GetFullPose(0, ThirtyPose)
+		&& AtCurrent->GetFullPose(0, CurrentPose) && ThirtyPose.IsValidIndex(TrackIndex) && CurrentPose.IsValidIndex(TrackIndex)))
+	{
+		// Distance the bone moved between the two poses; the control's Z is in its rotated offset frame.
+		TestEqual(TEXT("The pose baked at frame 30 has the frame-30 key, not the current frame's"),
+			FVector::Dist(ThirtyPose[TrackIndex].GetLocation(), CurrentPose[TrackIndex].GetLocation()), 25.0, 0.1);
+	}
+	return true;
+}
+
 
 #endif // WITH_DEV_AUTOMATION_TESTS

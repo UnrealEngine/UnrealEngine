@@ -33,7 +33,7 @@ namespace UE::ControlRigEditor::Tests
 			"GetControlValuesAsync", "BatchGetControlTransformsAsync", "GetAnimationModeSettings", "GetControlRigSectionTransformMask",
 			"GetConstraintsForObject", "GetAnimLayerProperties", "GetControlRigSpaceKeys", "GetControlRigAvailableSpaces", "GetControlRigRotationOrder", "GetSelectionSetInfos", "ExportSelectionSetsToJson", "GetSelectionSetActors",
 			"HasControlRigPoseInClipboard", "GetControlRigPoseAssetControls", "GetControlRigControlsVisible", "IsAnimationModeToolOpen", "GetControlRigOverrides", "GetFKControlRigActiveControls",
-			"GetLinkedAnimSequences"
+			"GetLinkedAnimSequences", "GetConstraintEvaluationOrder"
 		};
 		return ReadNames;
 	}
@@ -62,7 +62,8 @@ namespace UE::ControlRigEditor::Tests
 			"RenameControlRigPoseAssetControl", "GetControlRigControlsVisible", "SetControlRigControlsVisible", "SetAnimationModeToolOpen", "IsAnimationModeToolOpen",
 			"SetActorWorldTransform", "SetActorWorldTransforms", "GetControlRigOverrides", "SetControlRigOverride", "RemoveControlRigOverride",
 			"DeleteControlRigControlKeys", "ResetControlRigControlsToDefault", "GetFKControlRigActiveControls", "SetFKControlRigControlsActive",
-			"GetLinkedAnimSequences", "SetLinkedAnimSequenceSettings", "UnlinkAnimSequence", "RebakeLinkedAnimSequences", "ReplaceControlRigFromReference"
+			"GetLinkedAnimSequences", "SetLinkedAnimSequenceSettings", "UnlinkAnimSequence", "RebakeLinkedAnimSequences", "ReplaceControlRigFromReference",
+			"GetConstraintEvaluationOrder", "MoveConstraintToIndex", "BakeInvertedPose", "BakeInvertedPoseAsync", "BakePoseAsset"
 		};
 		return Names;
 	}
@@ -134,7 +135,7 @@ bool FControlRigEditorSequencerAIToolsSurfaceTest::RunTest(const FString& Parame
 	}
 
 	TestEqual(TEXT("Every read tool exists"), ReadCount, ReadNames.Num());
-	TestEqual(TEXT("AI tool count"), ToolCount, 231);
+	TestEqual(TEXT("AI tool count"), ToolCount, 236);
 
 	for (const FName& Name : UnexposedNames)
 	{

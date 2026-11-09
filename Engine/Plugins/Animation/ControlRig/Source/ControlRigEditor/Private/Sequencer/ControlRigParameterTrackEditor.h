@@ -186,6 +186,9 @@ public:
 
 	//function to set keys on controls
 	void SetKeysOnControls(const TMap<UControlRig*, TArray<FRigElementKey>>& Controls, EMovieSceneTransformChannel Channel);
+
+	/** Bake Inversion of Additive Control Rig to Rest Pose*/
+	void BakeInvertedPose(UControlRig* InControlRig, UMovieSceneControlRigParameterTrack* Track);
 	
 	/** Whether the selection is currently being changed by the track editor. */
 	bool IsDoingSelection() const { return bIsDoingSelection; }
@@ -312,9 +315,6 @@ private:
 	
 	/** Bake To Control Rig Sub Menu*/
 	void BakeToControlRig(const FControlRigAssetStrongReference& InAssetReference, FGuid ObjectBinding,UObject* BoundObject, USkeletalMeshComponent* SkelMeshComp, USkeleton* Skeleton);
-
-	/** Bake Inersion of Additive Control Rig to Rest Pose*/
-	void BakeInvertedPose(UControlRig* InControlRig, UMovieSceneControlRigParameterTrack* Track);
 
 	/** Return true if the control rig is in layered mode */
 	bool IsLayered(UMovieSceneControlRigParameterTrack* Track) const;

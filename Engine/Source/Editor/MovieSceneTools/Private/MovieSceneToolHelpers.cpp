@@ -6403,16 +6403,23 @@ void MovieSceneToolHelpers::ImportAnimSequenceTransforms(const TSharedRef<ISeque
 
 	FSlateApplication::Get().DismissAllMenus();
 
-	FQualifiedFrameTime CurrentTime = Sequencer->GetLocalTime();
+	if (ImportAnimSequenceTransforms(Cast<UAnimSequence>(Asset.GetAsset()), TransformTrack, Sequencer->GetLocalTime().Time.FrameNumber))
+	{
+		Sequencer->NotifyMovieSceneDataChanged( EMovieSceneDataChangeType::MovieSceneStructureItemAdded );
+	}
+}
 
-	UAnimSequence* AnimSequence = Cast<UAnimSequence>(Asset.GetAsset());
+UMovieScene3DTransformSection* MovieSceneToolHelpers::ImportAnimSequenceTransforms(UAnimSequence* AnimSequence, UMovieScene3DTransformTrack* TransformTrack, FFrameNumber StartFrame)
+{
+	if (!IsValid(TransformTrack) || !TransformTrack->GetTypedOuter<UMovieScene>())
+	{
+		return nullptr;
+	}
 
 	// find object binding to recover any component transforms we need to incorporate (for characters)
 	FTransform InvComponentTransform;
-	UMovieSceneSequence* MovieSceneSequence = Sequencer->GetFocusedMovieSceneSequence();
-	if(MovieSceneSequence)
 	{
-		UMovieScene* MovieScene = MovieSceneSequence->GetMovieScene();
+		UMovieScene* MovieScene = TransformTrack->GetTypedOuter<UMovieScene>();
 		if(MovieScene)
 		{
 			FGuid ObjectBinding;
@@ -6442,7 +6449,7 @@ void MovieSceneToolHelpers::ImportAnimSequenceTransforms(const TSharedRef<ISeque
 		}
 	}
 
-	if (AnimSequence && AnimSequence->GetDataModel()->GetNumBoneTracks() > 0)
+	if (AnimSequence && AnimSequence->GetDataModel() && AnimSequence->GetDataModel()->GetNumBoneTracks() > 0)
 	{
 		const FScopedTransaction Transaction( NSLOCTEXT( "Sequencer", "ImportAnimSequenceTransforms", "Import Anim Sequence Transforms" ) );
 
@@ -6520,12 +6527,12 @@ void MovieSceneToolHelpers::ImportAnimSequenceTransforms(const TSharedRef<ISeque
 
 			FFrameNumber MinKeyTime = (MinTime * TickResolution).RoundToFrame();
 
-			TRange<FFrameNumber> Range = Section->GetRange();
+			TRange<FFrameNumber> Range = TRange<FFrameNumber>::Empty();
 			for(const FTempTransformKey& TempKey : TempKeys)
 			{
 				FFrameNumber KeyTime = (TempKey.Time * TickResolution).RoundToFrame();
 
-				KeyTime = CurrentTime.Time.FrameNumber + (KeyTime - MinKeyTime);
+				KeyTime = StartFrame + (KeyTime - MinKeyTime);
 
 				Range = TRange<FFrameNumber>::Hull(Range, TRange<FFrameNumber>(KeyTime));
 
@@ -6550,10 +6557,11 @@ void MovieSceneToolHelpers::ImportAnimSequenceTransforms(const TSharedRef<ISeque
 
 			Section->SetRange(Range);
 			Section->SetRowIndex(FindAvailableRowIndex(TransformTrack, Section));
-
-			Sequencer->NotifyMovieSceneDataChanged( EMovieSceneDataChangeType::MovieSceneStructureItemAdded );
+			return Section;
 		}
+		TransformTrack->RemoveSection(*Section);
 	}
+	return nullptr;
 }
 
 void MovieSceneToolHelpers::ImportAnimSequenceTransformsEnterPressed(const TSharedRef<ISequencer>& Sequencer, const TArray<FAssetData>& Asset, UMovieScene3DTransformTrack* TransformTrack)

@@ -6,6 +6,7 @@
 
 #include "Channels/MovieSceneChannelProxy.h"
 #include "Channels/MovieSceneFloatChannel.h"
+#include "IControlRigObjectBinding.h"
 #include "Misc/AutomationTest.h"
 #include "Rigs/RigHierarchy.h"
 #include "Tests/ControlRigEditorSequencerTestUtilities.h"
@@ -342,6 +343,138 @@ bool FControlRigEditorSequencerReplaceControlRigLayeredTest::RunTest(const FStri
 			TestTrue(TEXT("Replacing a layered track's rig with one that has no backwards solve raises"), IsSingleError(Errors, TEXT("has no backwards solve event")));
 			TestEqual(TEXT("The rejected rig is not put on the track"), Fixture.Track->GetControlRig(), ControlRigBefore);
 		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigEditorSequencerBakeInvertedPoseTest, "AI.ControlRigEditorSequencer.BakeInvertedPose.Refusals",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FControlRigEditorSequencerBakeInvertedPoseTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::ControlRigEditor::Tests;
+	FControlRigSequenceFixture Fixture;
+	if (!TestTrue(TEXT("Fixture is open with an FK Control Rig track"), Fixture.IsValid()))
+	{
+		return false;
+	}
+	ULevelSequence* Sequence = Fixture.Sequence.Get();
+	UControlRig* AbsoluteControlRig = Fixture.ControlRig;
+	TArray<FString> Errors = CaptureScriptErrors([Sequence, AbsoluteControlRig]()
+	{
+		UControlRigSequencerEditorLibrary::BakeInvertedPose(Sequence, AbsoluteControlRig);
+	});
+	TestTrue(TEXT("Baking the inverted pose of an absolute rig raises"), IsSingleError(Errors, TEXT("is not layered")));
+	Errors = CaptureScriptErrors([Sequence]()
+	{
+		UControlRigSequencerEditorLibrary::BakeInvertedPose(Sequence, nullptr);
+	});
+	TestTrue(TEXT("Baking the inverted pose of a null rig raises"), IsSingleError(Errors, TEXT("The Control Rig is null")));
+	UControlRig* UntrackedControlRig = FControlRigAssetStrongReference(TSubclassOf<UControlRig>(UFKControlRig::StaticClass())).CreateInstance(GetTransientPackage());
+	Errors = CaptureScriptErrors([Sequence, UntrackedControlRig]()
+	{
+		UControlRigSequencerEditorLibrary::BakeInvertedPose(Sequence, UntrackedControlRig);
+	});
+	TestTrue(TEXT("Baking the inverted pose of a rig with no track raises"), IsSingleError(Errors, TEXT("has no track in the level sequence")));
+	Sequence->GetMovieScene()->SetReadOnly(true);
+	Errors = CaptureScriptErrors([Sequence, AbsoluteControlRig]()
+	{
+		UControlRigSequencerEditorLibrary::BakeInvertedPose(Sequence, AbsoluteControlRig);
+	});
+	Sequence->GetMovieScene()->SetReadOnly(false);
+	TestTrue(TEXT("Baking the inverted pose into a read-only sequence raises"), IsSingleError(Errors, TEXT("read-only")));
+
+	Errors = CaptureScriptErrors([&Fixture]()
+	{
+		UControlRigSequencerEditorLibrary::SetControlRigLayeredMode(Fixture.Track, true);
+	});
+	UControlRig* LayeredFKControlRig = Fixture.Track->GetControlRig();
+	if (TestTrue(TEXT("The fixture FK track is layered"), Errors.IsEmpty() && LayeredFKControlRig && UControlRigSequencerEditorLibrary::IsLayeredControlRig(LayeredFKControlRig)))
+	{
+		Errors = CaptureScriptErrors([Sequence, LayeredFKControlRig]()
+		{
+			UControlRigSequencerEditorLibrary::BakeInvertedPose(Sequence, LayeredFKControlRig);
+		});
+		TestTrue(TEXT("Baking the inverted pose of a layered FK rig raises, as the track menu does not offer it"), IsSingleError(Errors, TEXT("is an FK Control Rig")));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigEditorSequencerBakeInvertedPoseLayeredTest, "AI.ControlRigEditorSequencer.BakeInvertedPose.Layered",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FControlRigEditorSequencerBakeInvertedPoseLayeredTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::ControlRigEditor::Tests;
+	TArray<FString> Errors;
+	const TPair<USkeletalMesh*, UObject*> MeshAndRig = LoadMannequinMeshAndRig();
+	if (!MeshAndRig.Key)
+	{
+		AddWarning(TEXT("The Mannequin mesh and Control Rig do not load; skipping the layered bake"));
+		return true;
+	}
+	FControlRigSequenceFixture MannequinFixture(MeshAndRig.Key, FControlRigAssetStrongReference(MeshAndRig.Value));
+	if (!TestTrue(TEXT("Mannequin fixture is open with its Control Rig track"), MannequinFixture.IsValid()))
+	{
+		return false;
+	}
+	Errors = CaptureScriptErrors([&MannequinFixture]()
+	{
+		UControlRigSequencerEditorLibrary::SetControlRigLayeredMode(MannequinFixture.Track, true);
+	});
+	UControlRig* LayeredControlRig = MannequinFixture.Track->GetControlRig();
+	TestNotNull(TEXT("The Mannequin track has a Control Rig"), LayeredControlRig);
+	if (!LayeredControlRig || !TestTrue(TEXT("The Mannequin track is layered"), Errors.IsEmpty() && UControlRigSequencerEditorLibrary::IsLayeredControlRig(LayeredControlRig)))
+	{
+		AddInfo(FString::Join(Errors, TEXT(" | ")));
+		return false;
+	}
+	ULevelSequence* MannequinSequence = MannequinFixture.Sequence.Get();
+	UMovieSceneSection* LayeredSection = MannequinFixture.Track->GetAllSections().IsEmpty() ? nullptr : MannequinFixture.Track->GetAllSections()[0];
+	TestNotNull(TEXT("The layered track has a section"), LayeredSection);
+	if (!LayeredSection)
+	{
+		return false;
+	}
+	LayeredSection->SetIsLocked(true);
+	Errors = CaptureScriptErrors([MannequinSequence, LayeredControlRig]()
+	{
+		UControlRigSequencerEditorLibrary::BakeInvertedPose(MannequinSequence, LayeredControlRig);
+	});
+	LayeredSection->SetIsLocked(false);
+	TestTrue(TEXT("Baking the inverted pose into a locked section raises"), IsSingleError(Errors, TEXT("locked")));
+
+	auto CountKeys = [&MannequinFixture]()
+	{
+		int32 NumKeys = 0;
+		for (const UMovieSceneSection* Section : MannequinFixture.Track->GetAllSections())
+		{
+			for (const FMovieSceneFloatChannel* Channel : Section->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>())
+			{
+				NumKeys += Channel->GetNumKeys();
+			}
+		}
+		return NumKeys;
+	};
+	const int32 NumKeysBefore = CountKeys();
+	Errors = CaptureScriptErrors([MannequinSequence, LayeredControlRig]()
+	{
+		UControlRigSequencerEditorLibrary::BakeInvertedPose(MannequinSequence, LayeredControlRig);
+	});
+	if (!TestTrue(TEXT("Baking the inverted pose of a layered rig raises nothing"), Errors.IsEmpty()))
+	{
+		AddInfo(FString::Join(Errors, TEXT(" | ")));
+	}
+	TestTrue(TEXT("Baking the inverted pose keys the layered rig"), CountKeys() > NumKeysBefore);
+
+	if (const TSharedPtr<IControlRigObjectBinding> ObjectBinding = LayeredControlRig->GetObjectBinding())
+	{
+		ObjectBinding->UnbindFromObject();
+		Errors = CaptureScriptErrors([MannequinSequence, LayeredControlRig]()
+		{
+			UControlRigSequencerEditorLibrary::BakeInvertedPose(MannequinSequence, LayeredControlRig);
+		});
+		TestTrue(TEXT("Baking the inverted pose of an unbound rig raises"), IsSingleError(Errors, TEXT("is not bound to a skeletal mesh component")));
 	}
 	return true;
 }
