@@ -30,11 +30,16 @@ class UMeshPaintVirtualTexture : public UTexture2D
 #endif
 	//~ End UTexture Interface.
 
+	/** Returns the delegate called at the start of UpdateResourceWithParams, before the current resource is released. */
+	DECLARE_MULTICAST_DELEGATE(FOnResourceUpdating);
+	FOnResourceUpdating& GetOnResourceUpdating() { return OnResourceUpdating; }
 	/** Returns the delegate called once UpdateResourceWithParams has completed. */
 	DECLARE_MULTICAST_DELEGATE(FOnResourceUpdated);
 	FOnResourceUpdated& GetOnResourceUpdated() { return OnResourceUpdated; }
 
 private:
+	/** Delegate that this texture will call before UpdateResourceWithParams releases the current resource. */
+	FOnResourceUpdating OnResourceUpdating;
 	/** Delegate that this texture will call once UpdateResourceWithParams has completed. */
 	FOnResourceUpdated OnResourceUpdated;
 };

@@ -51,6 +51,7 @@ public:
 #if WITH_EDITORONLY_DATA
 	bool IsDisplayNaniteFallbackMesh() const;
 #endif
+	void BindMeshPaintTexture();
 
 	//~ Begin FFastGeoComponent interface
 	virtual void Serialize(FArchive& Ar) override;
@@ -120,6 +121,7 @@ protected:
 	};
 	TArray<FFastGeoStaticMeshComponentLODInfo> LODData;
 	FDelegateHandle OnResourceUpdated;
+	FDelegateHandle OnResourceUpdating;
 	FDelegateHandle OnContainerUnregistered;
 
 private:

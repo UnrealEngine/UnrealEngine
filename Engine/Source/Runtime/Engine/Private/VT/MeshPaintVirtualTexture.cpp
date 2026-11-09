@@ -312,6 +312,8 @@ void UMeshPaintVirtualTexture::GetVirtualTextureBuildSettings(FVirtualTextureBui
 
 void UMeshPaintVirtualTexture::UpdateResourceWithParams(EUpdateResourceFlags InFlags)
 {
+	OnResourceUpdating.Broadcast();
+
 	Super::UpdateResourceWithParams(InFlags);
 
 	// We get here on virtual texture pool recreation, and on texture compilation in editor.

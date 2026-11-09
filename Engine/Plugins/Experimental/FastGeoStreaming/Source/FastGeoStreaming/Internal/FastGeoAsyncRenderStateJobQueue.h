@@ -85,6 +85,12 @@ struct FFastGeoAsyncRenderStateJobQueue
 	void AddJob(const FJob& Job);
 	bool IsCompleted() const;
 
+	/**
+	 * Waits until every launched job set that is no longer gated on level streaming has finished executing on its worker.
+	 * Job sets still gated have not started, so they stay gated. Jobs not launched yet stay pending, and completed jobs are not post-processed. Game thread only.
+	 */
+	void WaitForReleasedAsyncTasksExecution();
+
 private:
 
 	void Launch();
@@ -105,5 +111,8 @@ private:
 	TArray<FJobs> PipedJobs;
 	TArray<UE::Tasks::FTask> PipeTasks;
 	TOptional<UE::Tasks::FTaskEvent> IsReadyToRunAsyncTasksEvent;
+	// Number of tasks at the end of PipeTasks that are still gated on IsReadyToRunAsyncTasksEvent. Gated tasks always form the tail:
+	// Launch appends them, Tick only removes completed tasks, and triggering the event releases all of them at once.
+	int32 NumGatedPipeTasks = 0;
 	UE::Tasks::FPipe Pipe{ TEXT("FastGeoAsyncJobQueue") };
 };

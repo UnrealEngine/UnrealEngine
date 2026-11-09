@@ -74,6 +74,14 @@ public:
 	void ProcessAsyncRenderStateJobs(bool bWaitForCompletion = false);
 
 	/**
+	 * Waits for asynchronous render state tasks that are running or released to run, without launching new jobs, releasing tasks
+	 * still gated on level streaming (they have not read anything yet), or running game thread completion callbacks. Use it before
+	 * releasing a resource that those tasks may have read, so every proxy built from it has its render commands queued before the release.
+	 * Game thread only.
+	 */
+	void WaitForRunningAsyncRenderStateTasks();
+
+	/**
 	 * Start a job that will create physics state asynchronously for a specified FastGeo container.
 	 * @param FastGeo: FastGeo container.
 	 */

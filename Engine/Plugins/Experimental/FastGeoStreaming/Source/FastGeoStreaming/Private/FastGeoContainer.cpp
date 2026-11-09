@@ -6,6 +6,7 @@
 #include "FastGeoComponent.h"
 #include "FastGeoStreamingModule.h"
 #include "FastGeoSkinnedMeshComponent.h"
+#include "FastGeoStaticMeshComponent.h"
 #include "FastGeoSurrogateActor.h"
 #include "FastGeoSurrogateComponent.h"
 #include "FastGeoWorldSubsystem.h"
@@ -346,6 +347,12 @@ void UFastGeoContainer::StartRegisterTransition()
 
 			if (Component.ShouldComponentAddToRenderScene())
 			{
+				// Bind before any render state work is started, so the cached mesh paint resource is valid for this registration.
+				if (FFastGeoStaticMeshComponentBase* StaticMeshComponent = Component.CastTo<FFastGeoStaticMeshComponentBase>())
+				{
+					StaticMeshComponent->BindMeshPaintTexture();
+				}
+
 				PendingCreate.RenderState.ComponentsToProcess.Add(&Component);
 			}
 		});

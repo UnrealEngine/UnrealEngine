@@ -6,6 +6,7 @@
 #include "FastGeoContainer.h"
 #include "FastGeoLog.h"
 #include "FastGeoWeakElement.h"
+#include "FastGeoWorldSubsystem.h"
 #include "AI/Navigation/NavCollisionBase.h"
 #include "AI/Navigation/NavigationRelevantData.h"
 #include "Materials/MaterialRelevance.h"
@@ -76,59 +77,90 @@ void FFastGeoStaticMeshComponentBase::InitializeDynamicProperties()
 	}
 #endif
 
+	Super::InitializeDynamicProperties();
+}
+
+void FFastGeoStaticMeshComponentBase::BindMeshPaintTexture()
+{
 #if WITH_EDITOR
 	check(GetWorld());
-	if (GetWorld()->IsGameWorld())
-#endif
+	if (!GetWorld()->IsGameWorld())
 	{
-		FStaticMeshSceneProxyDesc& SceneProxyDesc = GetStaticMeshSceneProxyDesc();
-		if (UMeshPaintVirtualTexture* MeshPaintTexture = Cast<UMeshPaintVirtualTexture>(SceneProxyDesc.MeshPaintTexture))
-		{
-			// Cache the resource GT-side so the async render-state worker skips UTexture::GetResource.
-			// May be null if texture PostLoad has not run yet; OnResourceUpdated below refreshes it.
-			SceneProxyDesc.CachedMeshPaintTextureResource = MeshPaintTexture->GetResource();
+		return;
+	}
+#endif
 
-			FWeakFastGeoComponent WeakComponent(this);
-			MeshPaintTexture->GetOnResourceUpdated().Remove(OnResourceUpdated);
-			OnResourceUpdated = MeshPaintTexture->GetOnResourceUpdated().AddLambda([WeakComponent]()
-			{
-				if (FFastGeoStaticMeshComponentBase* Component = WeakComponent.Get<FFastGeoStaticMeshComponentBase>())
-				{
-					FStaticMeshSceneProxyDesc& Desc = Component->GetStaticMeshSceneProxyDesc();
-					if (UMeshPaintVirtualTexture* Texture = Cast<UMeshPaintVirtualTexture>(Desc.MeshPaintTexture))
-					{
-						Desc.CachedMeshPaintTextureResource = Texture->GetResource();
-					}
-					Component->MarkRenderStateDirty();
-				}
-			});
-
-			// Attach to container unregistration
-			UFastGeoContainer* Container = GetOwnerContainer();
-			Container->GetOnUnregistered().Remove(OnContainerUnregistered);
-			OnContainerUnregistered = Container->GetOnUnregistered().AddLambda([WeakComponent]()
-			{
-				if (FFastGeoStaticMeshComponentBase* Component = WeakComponent.Get<FFastGeoStaticMeshComponentBase>())
-				{
-					if (Component->OnResourceUpdated.IsValid())
-					{
-						UMeshPaintVirtualTexture* MeshPaintTexture = Cast<UMeshPaintVirtualTexture>(Component->GetStaticMeshSceneProxyDesc().MeshPaintTexture);
-						if (ensure(MeshPaintTexture))
-						{
-							MeshPaintTexture->GetOnResourceUpdated().Remove(Component->OnResourceUpdated);
-						}
-						Component->OnResourceUpdated.Reset();
-					}
-
-					// Remove the component from the container unregistration event
-					Component->GetOwnerContainer()->GetOnUnregistered().Remove(Component->OnContainerUnregistered);
-					Component->OnContainerUnregistered.Reset();
-				}
-			});
-		}
+	FStaticMeshSceneProxyDesc& SceneProxyDesc = GetStaticMeshSceneProxyDesc();
+	UMeshPaintVirtualTexture* MeshPaintTexture = Cast<UMeshPaintVirtualTexture>(SceneProxyDesc.MeshPaintTexture);
+	if (!MeshPaintTexture)
+	{
+		return;
 	}
 
-	Super::InitializeDynamicProperties();
+	// Cache the resource GT-side so the async render-state worker skips UTexture::GetResource.
+	// Bound at registration, after the texture's PostLoad, so this is only null when the texture has no resource. OnResourceUpdated below refreshes it.
+	SceneProxyDesc.CachedMeshPaintTextureResource = MeshPaintTexture->GetResource();
+
+	FWeakFastGeoComponent WeakComponent(this);
+
+	// The async render-state worker reads the cached resource while building the scene proxy, then queues AddPrimitive.
+	// The texture queues the old resource's deletion as soon as it starts updating, so let in-flight workers finish first.
+	// Otherwise a proxy built from the old pointer could have its AddPrimitive queued after the deletion.
+	MeshPaintTexture->GetOnResourceUpdating().Remove(OnResourceUpdating);
+	OnResourceUpdating = MeshPaintTexture->GetOnResourceUpdating().AddLambda([WeakComponent]()
+	{
+		if (FFastGeoStaticMeshComponentBase* Component = WeakComponent.Get<FFastGeoStaticMeshComponentBase>())
+		{
+			UWorld* World = Component->GetWorld();
+			if (UFastGeoWorldSubsystem* WorldSubsystem = World ? World->GetSubsystem<UFastGeoWorldSubsystem>() : nullptr)
+			{
+				WorldSubsystem->WaitForRunningAsyncRenderStateTasks();
+			}
+		}
+	});
+
+	MeshPaintTexture->GetOnResourceUpdated().Remove(OnResourceUpdated);
+	OnResourceUpdated = MeshPaintTexture->GetOnResourceUpdated().AddLambda([WeakComponent]()
+	{
+		if (FFastGeoStaticMeshComponentBase* Component = WeakComponent.Get<FFastGeoStaticMeshComponentBase>())
+		{
+			FStaticMeshSceneProxyDesc& Desc = Component->GetStaticMeshSceneProxyDesc();
+			if (UMeshPaintVirtualTexture* Texture = Cast<UMeshPaintVirtualTexture>(Desc.MeshPaintTexture))
+			{
+				Desc.CachedMeshPaintTextureResource = Texture->GetResource();
+			}
+			Component->MarkRenderStateDirty();
+		}
+	});
+
+	// Attach to container unregistration. UFastGeoContainer::StartRegisterTransition calls BindMeshPaintTexture again on the next registration.
+	UFastGeoContainer* Container = GetOwnerContainer();
+	Container->GetOnUnregistered().Remove(OnContainerUnregistered);
+	OnContainerUnregistered = Container->GetOnUnregistered().AddLambda([WeakComponent]()
+	{
+		if (FFastGeoStaticMeshComponentBase* Component = WeakComponent.Get<FFastGeoStaticMeshComponentBase>())
+		{
+			if (Component->OnResourceUpdated.IsValid() || Component->OnResourceUpdating.IsValid())
+			{
+				UMeshPaintVirtualTexture* MeshPaintTexture = Cast<UMeshPaintVirtualTexture>(Component->GetStaticMeshSceneProxyDesc().MeshPaintTexture);
+				if (ensure(MeshPaintTexture))
+				{
+					MeshPaintTexture->GetOnResourceUpdated().Remove(Component->OnResourceUpdated);
+					MeshPaintTexture->GetOnResourceUpdating().Remove(Component->OnResourceUpdating);
+				}
+				Component->OnResourceUpdated.Reset();
+				Component->OnResourceUpdating.Reset();
+			}
+
+			// Without the subscription nothing refreshes the cached resource, so drop it rather than let it go stale.
+			// The texture can release and recreate its resource while the container is unregistered (VirtualTexture::Recreate).
+			Component->GetStaticMeshSceneProxyDesc().CachedMeshPaintTextureResource = nullptr;
+
+			// Remove the component from the container unregistration event
+			Component->GetOwnerContainer()->GetOnUnregistered().Remove(Component->OnContainerUnregistered);
+			Component->OnContainerUnregistered.Reset();
+		}
+	});
 }
 
 const Nanite::FResources* FFastGeoStaticMeshComponentBase::GetNaniteResources() const

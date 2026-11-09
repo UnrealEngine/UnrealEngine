@@ -1099,6 +1099,18 @@ void UFastGeoWorldSubsystem::ProcessAsyncRenderStateJobs(bool bWaitForCompletion
 	}
 }
 
+void UFastGeoWorldSubsystem::WaitForRunningAsyncRenderStateTasks()
+{
+	check(IsInGameThread());
+	if (!AsyncRenderStateJobQueue.IsValid())
+	{
+		return;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoWorldSubsystem::WaitForRunningAsyncRenderStateTasks);
+	AsyncRenderStateJobQueue->WaitForReleasedAsyncTasksExecution();
+}
+
 void UFastGeoWorldSubsystem::PushAsyncCreatePhysicsStateJobs(UFastGeoContainer* FastGeo)
 {
 	FastGeo->OnCreatePhysicsStateBegin_GameThread();

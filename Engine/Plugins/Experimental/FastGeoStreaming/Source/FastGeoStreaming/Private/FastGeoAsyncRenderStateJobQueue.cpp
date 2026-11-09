@@ -107,6 +107,7 @@ void FFastGeoAsyncRenderStateJobQueue::Launch()
 	}
 	// Launch a new task in the pipe
 	PipeTasks.Emplace(Pipe.Launch(UE_SOURCE_LOCATION, [this, NewJobs = NewJobs.Get()]() { NewJobs->Execute(); }, *IsReadyToRunAsyncTasksEvent, UE::Tasks::ETaskPriority::BackgroundHigh));
+	++NumGatedPipeTasks;
 }
 
 void FFastGeoAsyncRenderStateJobQueue::OnUpdateLevelStreamingDone()
@@ -120,6 +121,7 @@ void FFastGeoAsyncRenderStateJobQueue::TriggerIsReadyToRunAsyncTasksEvent()
 	{
 		IsReadyToRunAsyncTasksEvent->Trigger();
 		IsReadyToRunAsyncTasksEvent.Reset();
+		NumGatedPipeTasks = 0;
 	}
 }
 
@@ -130,6 +132,19 @@ void FFastGeoAsyncRenderStateJobQueue::WaitForAsyncTasksExecution()
 
 	TriggerIsReadyToRunAsyncTasksEvent();
 	UE::Tasks::Wait(PipeTasks);
+}
+
+void FFastGeoAsyncRenderStateJobQueue::WaitForReleasedAsyncTasksExecution()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoAsyncRenderStateJobQueue::WaitForReleasedAsyncTasksExecution);
+	check(IsInGameThread());
+	check(NumGatedPipeTasks <= PipeTasks.Num());
+
+	// Gated tasks have not started and only the game thread can release them, so they are left gated.
+	if (NumGatedPipeTasks < PipeTasks.Num())
+	{
+		UE::Tasks::Wait(MakeArrayView(PipeTasks).LeftChop(NumGatedPipeTasks));
+	}
 }
 
 void FFastGeoAsyncRenderStateJobQueue::Tick(bool bForceWaitCompletion)
