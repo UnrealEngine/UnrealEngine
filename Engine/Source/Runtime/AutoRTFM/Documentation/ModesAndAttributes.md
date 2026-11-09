@@ -519,8 +519,8 @@ If you're an Epic employee and need assistance, please don't hesitate to request
 
 Yes!\
 There is an AutoRTFM-enhanced version of `clangd` at
-`Restricted/NotForLicensees/Binaries/Win64/AutoRTFM/20/bin/verse-clangd.exe`
+`Engine/Binaries/Win64/EpicClang/20/bin/x64/EpicClangd.exe`
 which understands the AutoRTFM attributes and displays AutoRTFM modes via hover
 info and inlay-hints.
 
-`verse-clangd` can be used as a drop in replacement of `clangd` with your favorite IDE.
+`EpicClangd` can be used as a drop in replacement of `clangd` with your favorite IDE.

@@ -14,7 +14,7 @@ The conceptual model of open versus closed code, committing, aborting and hazard
 ## Usage Notes
 
 - Wrap work in `AutoRTFM::Transact` to run it transactionally, so that if it aborts every heap write is rolled back as though it never ran. Most single-threaded logic needs no other changes. `AutoRTFM::Open` escapes to uninstrumented execution, and `OnCommit` / `OnAbort` defer work to the transaction's outcome.
-- Not everything can be rolled back. Threading and shared-resource operations such as atomics and locks, and non-trivial object ownership crossing the open/closed boundary, are hazards that need manual handling. These are covered in [Documentation/README.md](Documentation/README.md) and [Documentation/CrossBoundaryOwnershipHazards.md](Documentation/CrossBoundaryOwnershipHazards.md).
+- Not everything can be rolled back. Threading and shared-resource operations such as atomics and locks, and non-trivial object ownership crossing the open/closed boundary, are hazards that need manual handling. These are covered in [Documentation/README.md](Documentation/README.md).
 - Control which functions get an instrumented (closed) variant with the `AUTORTFM_*` mode attributes, documented in [Documentation/ModesAndAttributes.md](Documentation/ModesAndAttributes.md).
 - Make un-instrumentable code such as prebuilt binaries, ISPC, and third-party libraries callable from closed code with `.aem` external mapping files, described in [Documentation/ExternalMappings.md](Documentation/ExternalMappings.md), rather than source attributes.
 - The public headers compile with or without the AutoRTFM compiler, and without it `Transact` runs its closure directly with no rollback. Branch on `UE_AUTORTFM_ENABLED` (see [Public/AutoRTFM/Defines.h](Public/AutoRTFM/Defines.h)) for code that must differ. Engine process setup calls `AutoRTFM::InitializeForUE` from Core's [AutoRTFMUE.h](../Core/Public/AutoRTFM/AutoRTFMUE.h).
@@ -55,7 +55,6 @@ The module's bump and pool allocators (`BlockAllocator.h`, `Pool.h`) sub-allocat
 - [Documentation/README.md](Documentation/README.md) — user guide covering open versus closed code, committing, aborting, hazards, and dpcvars.
 - [Documentation/ModesAndAttributes.md](Documentation/ModesAndAttributes.md) — AutoRTFM modes and attribute reference.
 - [Documentation/ExternalMappings.md](Documentation/ExternalMappings.md) — `.aem` external mapping file format.
-- [Documentation/CrossBoundaryOwnershipHazards.md](Documentation/CrossBoundaryOwnershipHazards.md) — cross-boundary ownership hazard taxonomy.
 - [Documentation/Coverage.md](Documentation/Coverage.md) — closed-function coverage runtime and coverage file format.
 - [../../Programs/EpicClang/Docs/AutoRTFM.md](../../Programs/EpicClang/Docs/AutoRTFM.md) — the compiler instrumentation design that emits calls into this runtime.
 - [../Core/Public/AutoRTFM/AutoRTFMUE.h](../Core/Public/AutoRTFM/AutoRTFMUE.h) — UE integration layer (initialization, logging, custom rollback).

@@ -201,8 +201,7 @@ This approach can lead to new, subtle transactional hazards:
   very dangerous when both open and closed code add items to the same array.  
 - Passing ownership of non-trivial objects across the open-closed boundary can lead to 
   memory handling errors. For instance, if you have an `FString` that was created in “closed” 
-  code, and assign a new value to it from an “open” block, this is unsafe (discussed in 
-  depth [here](https://jira.it.epicgames.com/browse/SOL-6991). We have a special mechanism 
+  code, and assign a new value to it from an “open” block, this is unsafe. We have a special mechanism 
   which is designed to allow returning a non-trivial object from `AutoRTFM::Open` into closed 
   code by making a copy; this must be handled on a type-by-type basis.  
 - Altering the same bytes of memory from both “open” and “closed” code in the same transaction 
