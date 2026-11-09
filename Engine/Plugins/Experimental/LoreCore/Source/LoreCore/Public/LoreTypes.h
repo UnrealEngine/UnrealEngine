@@ -1582,7 +1582,8 @@ public:
 
 	/**
 	 * Buffer Lore writes the read bytes into instead of delivering them in events; a range larger
-	 * than it fails the item. Borrowed, not copied, so it must outlive the call.
+	 * than it fails the item. Borrowed, not copied: it is up to the caller to keep the buffer alive
+	 * and leave it unmodified until the call completes (for async calls, until the future resolves).
 	 */
 	FLoreStorageGetItem& SetDataOut(TArrayView<uint8> InDataOut) &
 	{
@@ -1688,8 +1689,9 @@ public:
 
 	/**
 	 * Buffer Lore writes the content into instead of delivering it in events; content larger than
-	 * it fails the item, and fragments rejects it with INVALID_ARGUMENTS. Borrowed, not copied, so
-	 * it must outlive the call.
+	 * it fails the item, and fragments rejects it with INVALID_ARGUMENTS. Borrowed, not copied: it
+	 * is up to the caller to keep the buffer alive and leave it unmodified until the call completes
+	 * (for async calls, until the future resolves).
 	 */
 	FLoreStorageGetResolvedItem& SetDataOut(TArrayView<uint8> InDataOut) &
 	{
