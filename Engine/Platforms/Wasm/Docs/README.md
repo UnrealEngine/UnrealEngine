@@ -87,7 +87,7 @@ It is cooked only with **Target desktop tier** (`bTargetDesktopTier=True`, off b
 
 **Target defaults (no Target.cs edits needed).** The platform turns off, for every Wasm target, what a browser tab cannot use:
 CEF, ISPC, Live Coding, AutoRTFM, perf counters, the rewind debugger, trace's secure connection, the Chaos
-Visual Debugger, Asio SSL and IoStore on demand, and it builds every Wasm target without ICU (`UEBuildWasm.cs`; below). The
+Visual Debugger, Asio SSL and IoStore on demand, and it builds Wasm targets without ICU unless they ask for it (below). The
 ones after Live Coding are defaults: a game's
 Target.cs can turn one back on inside `if (Platform.ToString() == "Wasm")`. Server code (`bWithServerCode`) stays on, as on
 other platforms: `WITH_SERVER_CODE` also gates standalone authority code (game mode rules, damage, bots, session hosting); a
@@ -98,14 +98,20 @@ A cook keeps the stationary lights' shadow maps on every tier, and mesh distance
 Without ICU a web build has only the invariant culture: `-culture=`, the browser language and the staged .locres do not
 change its text, numbers or dates, and no translation applies ([PageContract.md](PageContract.md), Accessibility and
 language). Nothing reads the ICU data either, so a stage leaves `Engine/Content/Internationalization` out (about 8 MB of
-Brotli download with the `All` preset).
+Brotli download with the `All` preset). ICU is off by default; with an engine built from source a game, client or server
+target opts in with `WasmPlatform.bICU = true` inside its Wasm check or `-WasmICU` on the UBT command line (wasm64 only;
+programs never get it). That adds about 0.8 MB of wasm (Brotli), and the stage then carries the ICU data in its first pak
+(Lyra with the `All` preset: 10.7 MB more) and every culture's .locres. UBT compares the choice with the precompiled Core a
+build links, whatever `bOverrideBuildEnvironment` says: it refuses ICU with `-UsePrecompiled` in a source tree and with an
+installed engine whose Core was compiled without ICU (every installed build so far). With an installed engine built with
+`-WasmICU`, pass `-WasmICU` on every build (a Target.cs `bICU` there also needs `bOverrideBuildEnvironment`).
 
 **Installed (Launcher) engine.** It compiles the engine's modules once, for its own UnrealGame target with the defaults
 above, and links them into every game, so a Target.cs setting that changes how engine code compiles needs a source build of
 the engine. With the installed engine UBT stops with its shared build environment error ("modifies the values of
 properties") when a game turns a default above back on, changes `bWithServerCode` or one of the game's choices above, or
 changes one of the `WasmPlatform` compile settings `bWasm64`, `bSimd128`, `bSseEmulation`, `Malloc`, `ExtraCompileArgs`,
-`bHonorSizeOptimization` or `LTO` from its default. Set those inside the Wasm check above: UBT compares them for every target in
+`bHonorSizeOptimization`, `LTO` or `bICU` from its default (`bICU` is the exception below). Set those inside the Wasm check above: UBT compares them for every target in
 a shared build environment (every target with the installed engine, and editor targets with any engine). Do not get around the
 error with `bOverrideBuildEnvironment`: the setting then reaches only the project's code (with `bSimd128` or `bSseEmulation`,
 the engine headers the project compiles then fail to build). The UBT options `-WasmSizeOpt`, `-WASMLTO=` and `-LTCG` (or

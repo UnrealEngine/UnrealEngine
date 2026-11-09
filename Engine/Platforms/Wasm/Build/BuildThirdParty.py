@@ -1,14 +1,16 @@
 """Build the third-party libraries the Wasm targets link with the pinned emsdk.
 
 Usage: python Engine/Platforms/Wasm/Build/BuildThirdParty.py [--emsdk <emsdk folder>] [--arch wasm32|wasm64] [lib ...]
-Outputs: Engine/Platforms/Wasm/Build/ThirdParty/<lib>/<arch>/lib<lib>.a (RadAudio: the SDK's own Lib folder). Every library is compiled with -pthread (shared
-memory: a library without it fails the link) and -O3. Emscripten ports (zlib, ogg, vorbis) are prebuilt with embuilder so
+Outputs: Engine/Platforms/Wasm/Build/ThirdParty/<lib>/<arch>/lib<lib>.a (RadAudio: the SDK's own Lib folder; zlib: libz.a; ICU: wasm64
+only). Every library is compiled with -pthread (shared memory: a library without it fails the link), at -O3 unless its step says
+otherwise (emdawnwebgpu -O2, ICU -Os). Emscripten ports (zlib, ogg, vorbis) are prebuilt with embuilder so
 their headers and archives are in the sysroot before UBT compiles.
 """
 
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import os
 import subprocess
 import sys
@@ -70,9 +72,11 @@ def build_c_library(name: str, sources: list[Path], includes: list[Path], define
             + prefix_maps(emsdk), env)
         objects.append(str(obj))
     library = library or OUT / name / arch / f"lib{out_name or name}.a"
-    if library.exists():
-        library.unlink()
-    run([emar, "rcs", str(library)] + objects, env)
+    partial = library.with_name(library.name + ".tmp")
+    if partial.exists():
+        partial.unlink()
+    run([emar, "rcs", str(partial)] + objects, env)
+    os.replace(partial, library)
     return library
 
 
@@ -246,13 +250,63 @@ def libcxx_eh(arch: str, env: dict, emsdk: Path) -> None:
         + (["--wasm64"] if arch == "wasm64" else []), build_env)
 
 
+def icu4c(arch: str, env: dict, emsdk: Path) -> Path | None:
+    """ICU 78.1 (the engine's copy) as one static library, for targets with WasmTargetRules.bICU: the source lists and defines
+    of its BuildForUE/CMakeLists.txt (the minimal subset the engine uses: the stub data library, common, i18n; no file I/O,
+    since the engine reads the data through its own file system; no transliteration). Built for size (-Os), in parallel.
+    wasm64 only: it serves both 64-bit memory modes, and UEBuildWasm.cs refuses ICU on a wasm32 target"""
+    if arch != "wasm64":
+        print("ICU: skipped for wasm32 (the library is wasm64 only)", flush=True)
+        return None
+    root = THIRD_PARTY / "ICU" / "icu4c-78_1"
+    cmake = (root / "BuildForUE" / "CMakeLists.txt").read_text()
+
+    def source_list(name: str, folder: str) -> list[Path]:
+        block = cmake.split(f"set({name} \n", 1)[1].split("\n\t)", 1)[0]
+        return [root / "source" / folder / n for line in block.splitlines() for n in line.split() if n.endswith(".cpp")]
+
+    sources = source_list("ICU_DT_SOURCES", "stubdata") + source_list("ICU_UC_SOURCES", "common") + source_list("ICU_IN_SOURCES", "i18n")
+    # objects are named by stem
+    assert len({s.stem for s in sources}) == len(sources), "ICU: two sources share an object name"
+    obj_dir = OUT / "ICU" / arch / "obj"
+    obj_dir.mkdir(parents=True, exist_ok=True)
+    emcc = str(emsdk / "upstream" / "emscripten" / "em++.exe")
+    emar = str(emsdk / "upstream" / "bin" / "llvm-ar.exe")
+    flags = ["-Os", "-pthread", "-std=c++20", "-fvisibility=hidden", "-m64"]
+    defines = ["U_STATIC_IMPLEMENTATION", "UCONFIG_NO_FILE_IO", "UCONFIG_NO_TRANSLITERATION=1", "U_ATTRIBUTE_DEPRECATED=",
+               "U_COMMON_IMPLEMENTATION", "U_I18N_IMPLEMENTATION", "U_IO_IMPLEMENTATION", "U_USING_ICU_NAMESPACE=0"]
+    includes = [root / "source" / "common", root / "source" / "i18n"]
+
+    def compile_one(source: Path) -> str:
+        obj = obj_dir / (source.stem + ".o")
+        cmd = [emcc, "-c", str(source), "-o", str(obj)] + flags + [f"-I{p}" for p in includes] + [f"-D{d}" for d in defines] + prefix_maps(emsdk)
+        result = subprocess.run(cmd, env=env, capture_output=True, text=True)
+        if result.returncode:
+            raise RuntimeError(f"ICU: {source.name} failed\n{result.stdout}{result.stderr}")
+        return str(obj)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
+        objects = list(pool.map(compile_one, sources))
+    print(f"ICU: {len(objects)} objects", flush=True)
+    library = OUT / "ICU" / arch / "libicu.a"
+    partial = library.with_name(library.name + ".tmp")
+    if partial.exists():
+        partial.unlink()
+    # one quoted path per line, UTF-8: llvm-ar's response-file form, for paths with spaces or non-ASCII characters
+    response = obj_dir / "objects.rsp"
+    response.write_text("\n".join('"' + o.replace("\\", "/") + '"' for o in objects), encoding="utf-8")
+    run([emar, "rcs", str(partial), f"@{response}"], env)
+    os.replace(partial, library)
+    return library
+
+
 def oodle_net_stub(arch: str, env: dict, emsdk: Path) -> Path:
     # Link stubs for the default-on OodleNetwork plugin (no Oodle Network SDK for WebAssembly)
     include = ENGINE / "Plugins" / "Compression" / "OodleNetwork" / "Sdks" / "2.9.16" / "include"
     return build_c_library("OodleNetStub", [HERE / "ThirdPartySource" / "OodleNetStub" / "OodleNetStubWasm.cpp"], [include], [], arch, env, emsdk)
 
 
-LIBRARIES = {"ports": ports, "BLAKE3": blake3, "emdawnwebgpu": emdawnwebgpu,"OodleStub": oodle_stub, "OodleData": oodle_data, "OodleNetStub": oodle_net_stub, "BinkAudio": binka, "RadAudio": radaudio, "FreeType2": freetype, "libPNG": libpng, "libOpus": libopus, "zlib": zlib, "libcxx-eh": libcxx_eh}
+LIBRARIES = {"ports": ports, "BLAKE3": blake3, "emdawnwebgpu": emdawnwebgpu,"OodleStub": oodle_stub, "OodleData": oodle_data, "OodleNetStub": oodle_net_stub, "BinkAudio": binka, "RadAudio": radaudio, "FreeType2": freetype, "libPNG": libpng, "libOpus": libopus, "zlib": zlib, "libcxx-eh": libcxx_eh, "ICU": icu4c}
 
 
 def main(argv=None) -> int:
@@ -263,6 +317,9 @@ def main(argv=None) -> int:
     parser.add_argument("--allow-port-downloads", action="store_true", help="unfreeze the emscripten cache (ports may be downloaded)")
     parser.add_argument("libraries", nargs="*", default=list(LIBRARIES))
     args = parser.parse_args(argv)
+    # ICU is wasm64 only: named with --arch wasm32 it fails; from the default list it is skipped (icu4c())
+    if args.arch != "wasm64" and "ICU" in args.libraries and args.libraries != list(LIBRARIES):
+        parser.error("ICU is wasm64 only: pass --arch wasm64 (the default architecture is wasm32)")
     if not args.emsdk or not (Path(args.emsdk) / ".emscripten").is_file():
         parser.error("no emsdk: pass --emsdk <folder> or set WASM_EMSDK_ROOT (version: Engine/Platforms/Wasm/Config/Wasm_SDK.json)")
     emsdk = Path(args.emsdk)
