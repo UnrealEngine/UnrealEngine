@@ -46,7 +46,7 @@ namespace UE
 
 			return IsWorldPartitionMap
 				? bIsSinglePackageCorrect && AreStreamingPartsCorrect(SavedCookedPlatformPath)
-				: bIsSinglePackageCorrect;
+				: bIsSinglePackageCorrect && AreNoOtherMapPackagesCooked(SavedCookedPlatformPath);
 		}
 
 		private bool IsSinglePackageCorrect(string SavedCookedPlatformPath)
@@ -70,9 +70,7 @@ namespace UE
 
 		private bool AreStreamingPartsCorrect(string SavedCookedPlatformPath)
 		{
-			FileInfo[] StreamingParts = DirectoryUtils
-				.FindMatchingFiles(SavedCookedPlatformPath, @$"^(?!{Map}\.(uexp|umap)$).*\.(uexp|umap)$", -1)
-				.ToArray(); // any uexp or umap files except the <Map>
+			FileInfo[] StreamingParts = FindOtherMapPackageFiles(SavedCookedPlatformPath);
 
 			bool AreStreamingPartsCorrect = StreamingParts.Any() &&
 			                                StreamingParts.All(F =>
@@ -84,6 +82,28 @@ namespace UE
 			}
 
 			return AreStreamingPartsCorrect;
+		}
+
+		// A map that is not World Partition has no streaming parts, so any other uexp or umap file is an unrequested package
+		private bool AreNoOtherMapPackagesCooked(string SavedCookedPlatformPath)
+		{
+			FileInfo[] OtherMapPackageFiles = FindOtherMapPackageFiles(SavedCookedPlatformPath);
+
+			if (OtherMapPackageFiles.Any())
+			{
+				ReportError($"Packages other than the target map are cooked: {GetFileNames(OtherMapPackageFiles)}");
+				CompleteTest(TestResult.Failed);
+				return false;
+			}
+
+			return true;
+		}
+
+		private FileInfo[] FindOtherMapPackageFiles(string SavedCookedPlatformPath)
+		{
+			return DirectoryUtils
+				.FindMatchingFiles(SavedCookedPlatformPath, @$"^(?!{Map}\.(uexp|umap)$).*\.(uexp|umap)$", -1)
+				.ToArray(); // any uexp or umap files except the <Map>
 		}
 
 		private static string GetFileNames(FileInfo[] Files)

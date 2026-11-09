@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using Gauntlet;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -17,6 +18,21 @@ namespace UE
 		private const string CookingStartedPattern = "CookSettings for Memory";
 		private const string CookingInProgressPattern = @"Cooked\s+packages\s+\d+\s+Packages\s+Remain\s+\d+\s+Total\s+\d+";
 		private const string CookingCompletePattern = "Cook by the book total time in tick";
+		// The channels the cooker and its package writers log to. Errors from other systems are out of scope; other tests cover them
+		private static readonly string[] CookErrorChannels =
+		[
+			"LogCook",
+			"LogCookCommandlet",
+			"LogCookGenerationHelper",
+			"LogCookList",
+			"LogCookStats",
+			"LogCookStatus",
+			"LogSavePackage",
+			"LogZenStoreWriter",
+			"LogAssetRegistryGenerator"
+		];
+		// Ensures log to LogOutputDevice at Error or Warning level (GEnsuresAreErrors); an ensure while cooking is a cooker bug, so fail on it too
+		private const string EnsurePattern = "Ensure condition failed";
 		private string[] CookErrors;
 		private ICookedContentProvider ContentProvider;
 
@@ -74,8 +90,7 @@ namespace UE
 				ReportError("There are cook errors. Ending test");
 				CompleteTest(TestResult.Failed);
 			}
-
-			if (Checker.PerformValidations() && CookHelpers.HaveAllInstancesExited(UnrealApp))
+			else if (Checker.PerformValidations() && CookHelpers.HaveAllInstancesExited(UnrealApp))
 			{
 				ReportInfo("The cooking process was successful, the cooking content is correct. Ending test");
 				CompleteTest(TestResult.Passed);
@@ -186,9 +201,46 @@ namespace UE
 			{
 				ReportError("The cooked content is not valid");
 				CompleteTest(TestResult.Failed);
+				return false;
 			}
 
-			return IsCookedContentPlacedCorrectly;
+			// A Zen store cook keeps its packages in Zen, so only loose cooks are expected to fill these folders
+			if (CurrentCookRun.IsZenStoreUsed)
+			{
+				ReportInfo("Skipping the check that the cooked content folders hold files: this cook writes its packages to the Zen store");
+				return true;
+			}
+
+			string[] FoldersWithoutFiles = FindFoldersWithoutFiles(GetSavedCookedPlatformPath(), ExpectedCookedContent.SubFolders).ToArray();
+
+			if (FoldersWithoutFiles.Any())
+			{
+				ReportError($"The cooked content folders hold no files: {string.Join(", ", FoldersWithoutFiles)}");
+				CompleteTest(TestResult.Failed);
+				return false;
+			}
+
+			return true;
+		}
+
+		private static IEnumerable<string> FindFoldersWithoutFiles(string ParentPath, IEnumerable<ContentFolder> ExpectedFolders)
+		{
+			foreach (ContentFolder ExpectedFolder in ExpectedFolders)
+			{
+				string FolderPath = Path.Combine(ParentPath, ExpectedFolder.Name);
+
+				if (ExpectedFolder.SubFolders.Any())
+				{
+					foreach (string FolderWithoutFiles in FindFoldersWithoutFiles(FolderPath, ExpectedFolder.SubFolders))
+					{
+						yield return FolderWithoutFiles;
+					}
+				}
+				else if (!Directory.EnumerateFiles(FolderPath, "*", SearchOption.AllDirectories).Any())
+				{
+					yield return FolderPath;
+				}
+			}
 		}
 
 		protected ContentFolder GetActualCookedContent()
@@ -208,10 +260,15 @@ namespace UE
 
 		private string[] FindCookErrors()
 		{
+			// The commandlet's exit code is not checked, so errors in the cook channels and ensures must be caught here.
+			// Only the editor's log is read, so the client launched after the cook can't fail the test this way.
 			string[] CookErrors = EditorLogParser
-				.GetEventsFromChannels(["LogCook"])
+				.GetEventsFromChannels(CookErrorChannels)
 				.Where(E => E.Level == UnrealLog.LogLevel.Error)
-				.Select(E => E.Message)
+				.Concat(EditorLogParser
+					.GetEventsFromChannels(["LogOutputDevice"])
+					.Where(E => E.Message.Contains(EnsurePattern)))
+				.Select(E => E.ToString())
 				.ToArray();
 
 			return CookErrors;
