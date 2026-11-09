@@ -2695,7 +2695,8 @@ void FBlueprintReferencesSpec::Define()
 			FAssetRegistryModule::AssetCreated(Library);
 			UEdGraph* Macro = FBlueprintEditorUtils::CreateNewGraph(Library, TEXT("Spin"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
 			FBlueprintEditorUtils::AddMacroGraph(Library, Macro, /*bIsUserCreated*/ true, nullptr);
-			UEdGraph* Graph = UBlueprintEditorLibrary::FindEventGraph(NewBlueprint(TEXT("BP_RefLibraryHost")));
+			UBlueprint* Host = NewBlueprint(TEXT("BP_RefLibraryHost"));
+			UEdGraph* Graph = UBlueprintEditorLibrary::FindEventGraph(Host);
 			check(Graph);
 
 			FString Owner, Member, SplitError;
@@ -2709,6 +2710,8 @@ void FBlueprintReferencesSpec::Define()
 			{
 				check(Node);
 				TestEqual(TEXT("and reads back the same spelling"), GetNodeReference(*Node), PackageName + TEXT(".LibraryAsset.Spin"));
+				// The node references the library's macro graph, a subobject ForceDeleteObjects doesn't replace references to, so the sandbox couldn't delete the library while it remained.
+				FBlueprintEditorUtils::RemoveNode(Host, Node, /*bDontRecompile*/ true);
 			}
 		});
 
