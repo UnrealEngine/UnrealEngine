@@ -13,6 +13,9 @@
 
 #if WITH_EDITOR
 
+enum ESubstrateMaterialExport : uint8;
+enum ESubstrateMaterialExportContext : uint8;
+
 // Generating a module happens in two independent halves, in this order:
 //
 //   BuildModuleGraph() turns the material expression graph into the module's IR graph, and stops there.
@@ -31,6 +34,14 @@ struct FMaterialSettings
 
 	// Material baking renders any material as a surface.
 	EMaterialDomain MaterialDomain{};
+
+	// Shading models and whether they come from the material expression graph. Lightmass exports render unlit, and
+	// material bakes default lit, unless Substrate is enabled.
+	FMaterialShadingModelField ShadingModels;
+	bool bIsShadingModelFromMaterialExpression = false;
+
+	// Whether a material bake converts the world space normals and tangents it outputs to tangent space.
+	bool bBakeNormalsToTangentSpace = false;
 };
 
 // Inputs to a single BuildModuleGraph() run.
@@ -136,6 +147,12 @@ struct FAnalyzeModuleParams
 	// True when the material's EMaterialFloatPrecisionMode is MFPM_Half_WithShaderParameters, which makes leaf
 	// parameter values default to half precision unless overridden by explicit user markup.
 	bool bDefaultParametersHalf = false;
+
+	// Substrate data the base pass exports for material baking and Lightmass, see ESubstrateMaterialExport. Node
+	// previews override it with SME_MaterialPreview.
+	ESubstrateMaterialExport SubstrateMaterialExportType{};
+	ESubstrateMaterialExportContext SubstrateMaterialExportContext{};
+	uint8 SubstrateMaterialExportLegacyBlendMode = 0;
 
 	// Mirrors FMaterial::AllowPixelDepthOffset. Combined with the platform gate to decide whether the
 	// module reports using pixel depth offset.

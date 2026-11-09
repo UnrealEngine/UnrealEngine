@@ -1256,6 +1256,18 @@ namespace EMaterialShaderMapUsage
 		MaterialExportShadingModel,
 		MaterialExportRefraction,
 	};
+
+	/** Whether the usage is a Lightmass export, which renders a material property for Lightmass to read back. */
+	inline bool IsLightmassExport(Type Usage)
+	{
+		return Usage >= LightmassExportEmissive && Usage <= LightmassExportNormal;
+	}
+
+	/** Whether the usage is a material bake (e.g. for HLODs), which renders a material property into a texture. */
+	inline bool IsMaterialExport(Type Usage)
+	{
+		return Usage >= MaterialExportBaseColor && Usage <= MaterialExportRefraction;
+	}
 }
 
 struct FMaterialShaderParametersBase
@@ -2568,6 +2580,8 @@ public:
 	virtual bool IsTranslucencyVelocityFromDepth() const{ return false; }
 	virtual bool IsTranslucencyWritingFrontLayerTransparency() const { return false; }
 	virtual bool IsTangentSpaceNormal() const { return false; }
+	/** Whether a material bake outputs world space normals and tangents converted to tangent space. */
+	virtual bool ShouldBakeNormalsToTangentSpace() const { return false; }
 	virtual bool ShouldGenerateSphericalParticleNormals() const { return false; }
 	virtual	bool ShouldDisableDepthTest() const { return false; }
 	virtual	bool ShouldWriteOnlyAlpha() const { return false; }

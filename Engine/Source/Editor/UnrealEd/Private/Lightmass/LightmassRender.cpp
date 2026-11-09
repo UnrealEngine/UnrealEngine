@@ -15,7 +15,6 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialRenderProxy.h"
-#include "Materials/MaterialStaticSwitchBranchOverrideRegistry.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -286,14 +285,6 @@ public:
 
 				// Override with a special usage so we won't re-use the shader map used by the material for rendering
 				ResourceId.Usage = GetShaderMapUsage();
-				// TODO: MIR does not implement the FLightmassMaterialCompiler overrides this proxy relies on.
-				ResourceId.bUsingNewHLSLGenerator = false;
-				if (UMaterialStaticSwitchBranchOverrideRegistry::MayHaveOverrides())
-				{
-					FStaticParameterSet StaticParameters;
-					Resource->GetStaticParameterSet(StaticParameters);
-					UMaterial::RestoreForcedDynamicStaticSwitches(ResourceId, StaticParameters);
-				}
 				CacheShaders(ResourceId);
 			}
 		}

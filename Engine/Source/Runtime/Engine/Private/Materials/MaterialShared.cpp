@@ -90,6 +90,9 @@
 #include "Materials/MIR/MIRModule.h"
 #include "Materials/MaterialInsights.h"
 #include "Materials/MaterialExpressionCustom.h"
+#include "Misc/FileHelper.h"
+#include "Misc/SecureHash.h"
+#include "Serialization/BufferArchive.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialShared)
 
@@ -944,8 +947,7 @@ void FMaterial::BuildShaderMapIdOverride(const FBuildShaderMapIdArgs& Args) cons
 
 		OutId.BaseMaterialPathHash = FXxHash64::HashBuffer(*Args.BaseMaterialPath, Args.BaseMaterialPath.NumBytesWithoutNull()).Hash;
 		OutId.Usage = GetShaderMapUsage();
-		// TODO: MIR does not implement FProxyMaterialCompiler overrides, so falling back to legacy for those EMaterialShaderMapUsage cases.
-		OutId.bUsingNewHLSLGenerator = IsUsingNewHLSLGenerator() && OutId.Usage == EMaterialShaderMapUsage::Default;
+		OutId.bUsingNewHLSLGenerator = IsUsingNewHLSLGenerator();
 		OutId.PreferredShaderCodeFormat = FDataDrivenShaderPlatformInfo::GetPreferredShaderCodeFormat(Args.Platform);
 		OutId.bSimplifiedRayTracingMaterial = IsRayTracingSimplifiedMaterialPlatform(Args.Platform);
 		OutId.BaseMaterialId = GetMaterialId();
@@ -3894,6 +3896,99 @@ static bool ShouldCaptureMaterialInsights(EShaderPlatform ShaderPlatform)
 	return bShouldCapture;
 }
 
+#include "Misc/FileHelper.h"
+#include "Misc/SecureHash.h"
+#include "Serialization/BufferArchive.h"
+
+// DONT SUBMIT: local validation aid. Writes every translation result to -MIRValidationDump=<dir> so the output of two
+// editor builds can be diffed.
+static void DumpMaterialTranslationForValidation(const FMaterial& Material, const FMaterialShaderMapId& ShaderMapId, bool bSuccess, const FMaterialCompilationOutput& CompilationOutput, const FSharedShaderCompilerEnvironment* Environment)
+{
+	static const FString DumpDir = []()
+	{
+		FString Dir;
+		FParse::Value(FCommandLine::Get(), TEXT("-MIRValidationDump="), Dir);
+		return Dir;
+	}();
+	if (DumpDir.IsEmpty())
+	{
+		return;
+	}
+
+	// Key independent of the MIR translation DDC version, so builds with different versions produce matching file names.
+	TUtf8StringBuilder<4096> KeyBuilder;
+	ShaderMapId.AppendKeyString(KeyBuilder);
+	FString Key = FString(KeyBuilder.ToView());
+	const FGuid IgnoredGuids[] = { FGuid(0x22F48083, 0x86D34198, 0xBA9589B4, 0xE9A55230), FGuid(0x57A1CA91, 0xCB554EFE, 0x8B47C4AA, 0x1EE9259C) };
+	for (const FGuid& Guid : IgnoredGuids)
+	{
+		for (EGuidFormats Format : { EGuidFormats::Digits, EGuidFormats::DigitsLower, EGuidFormats::DigitsWithHyphens, EGuidFormats::DigitsWithHyphensLower, EGuidFormats::DigitsWithHyphensInBraces, EGuidFormats::Base36Encoded })
+		{
+			Key.ReplaceInline(*Guid.ToString(Format), TEXT(""), ESearchCase::CaseSensitive);
+		}
+	}
+	const FString KeyHash = FMD5::HashAnsiString(*Key);
+
+	FString AssetName = Material.GetAssetPath().ToString();
+	if (AssetName.IsEmpty())
+	{
+		AssetName = Material.GetFriendlyName();
+	}
+	AssetName = FPaths::MakeValidFileName(AssetName.Replace(TEXT("/"), TEXT("_")), TEXT('_')).Left(120);
+	const FString Platform = LegacyShaderPlatformToShaderFormat(Material.GetShaderPlatform()).ToString();
+	const FString BasePath = FPaths::Combine(DumpDir, Platform, FString::Printf(TEXT("%s_%s"), *AssetName, *KeyHash));
+
+	FString Out;
+	Out += FString::Printf(TEXT("Material: %s\nFriendly: %s\nPlatform: %s\nQuality: %d\nFeatureLevel: %d\nSuccess: %d\n"),
+		*Material.GetAssetPath().ToString(), *Material.GetFriendlyName(), *Platform, (int32)ShaderMapId.QualityLevel, (int32)ShaderMapId.FeatureLevel, bSuccess ? 1 : 0);
+
+	for (const FString& Error : Material.GetCompileErrors())
+	{
+		Out += FString::Printf(TEXT("Error: %s\n"), *Error);
+	}
+
+	if (bSuccess)
+	{
+		// Compilation output, hashed through the same memory image the translation DDC stores.
+		FBufferArchive CompOutputArchive;
+		{
+			FShaderMapPointerTable PointerTable;
+			FMemoryImage MemoryImage;
+			MemoryImage.PrevPointerTable = &PointerTable;
+			MemoryImage.PointerTable = &PointerTable;
+			MemoryImage.TargetLayoutParameters.InitializeForArchive(CompOutputArchive);
+			FMemoryImageWriter Writer(MemoryImage);
+			Writer.WriteRootObject(&CompilationOutput, StaticGetTypeLayoutDesc<FMaterialCompilationOutput>());
+			FMemoryImageResult MemoryImageResult;
+			MemoryImage.Flatten(MemoryImageResult, true);
+			MemoryImageResult.SaveToArchive(CompOutputArchive);
+		}
+		Out += FString::Printf(TEXT("CompilationOutput: %s (%d bytes)\n"), *FMD5::HashBytes(CompOutputArchive.GetData(), CompOutputArchive.Num()), CompOutputArchive.Num());
+		Out += FString::Printf(TEXT("UsedUVScalars: %d CustomInterpolatorScalars: %d TexSamplesVS: %d TexSamplesPS: %d PreshaderOutputs: %d HalfMath: %d FullMath: %d\n"),
+			CompilationOutput.NumUsedUVScalars, CompilationOutput.NumUsedCustomInterpolatorScalars, CompilationOutput.EstimatedNumTextureSamplesVS, CompilationOutput.EstimatedNumTextureSamplesPS,
+			CompilationOutput.NumPreshaderOutputs, CompilationOutput.NumHalfPrecisionMathComponents, CompilationOutput.NumFullPrecisionMathComponents);
+
+		if (Environment)
+		{
+			FBufferArchive EnvArchive;
+			const_cast<FSharedShaderCompilerEnvironment*>(Environment)->SerializeEverythingButFiles(EnvArchive);
+			Out += FString::Printf(TEXT("Environment: %s (%d bytes)\n"), *FMD5::HashBytes(EnvArchive.GetData(), EnvArchive.Num()), EnvArchive.Num());
+			Environment->DumpDefinitionsAsCsv(BasePath + TEXT(".defines.csv"));
+
+			TArray<FString> VirtualPaths;
+			Environment->IncludeVirtualPathToContentsMap.GetKeys(VirtualPaths);
+			VirtualPaths.Sort();
+			for (const FString& VirtualPath : VirtualPaths)
+			{
+				Out += FString::Printf(TEXT("\n===== %s =====\n"), *VirtualPath);
+				Out += Environment->IncludeVirtualPathToContentsMap[VirtualPath];
+			}
+		}
+	}
+
+	FFileHelper::SaveStringToFile(Out, *(BasePath + TEXT(".txt")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+}
+
 bool FMaterial::Translate(const FMaterialShaderMapId& InShaderMapId, const FStaticParameterSet& InStaticParameters, const ITargetPlatform* InTargetPlatform, FMaterialCompilationOutput& OutCompilationOutput, TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment)
 {
 	FTranslateMaterialParams Params;
@@ -3919,7 +4014,9 @@ bool FMaterial::Translate(const FMaterialShaderMapId& InShaderMapId, const FStat
 		Params.TargetInsights = MaterialInsights.Get();
 	}
 
-	return TranslateMaterialToHLSL(Params, OutCompilationOutput, OutMaterialEnvironment);
+	const bool bTranslated = TranslateMaterialToHLSL(Params, OutCompilationOutput, OutMaterialEnvironment);
+	DumpMaterialTranslationForValidation(*this, InShaderMapId, bTranslated, OutCompilationOutput, OutMaterialEnvironment.GetReference());
+	return bTranslated;
 }
 
 /**

@@ -2077,12 +2077,11 @@ struct MIR::Internal::FModuleAnalyzer
 			// }
 		}
 
-		// SUBSTRATE_TODO export context
 		// Node previews display through the material-preview export, which makes the base pass output the
 		// emissive channel the preview value flows through (see PreviewInput in the module builder).
-		ESubstrateMaterialExport SubstrateMaterialExportType = Params.bIsMaterialGraphNodePreview ? ESubstrateMaterialExport::SME_MaterialPreview : ESubstrateMaterialExport::SME_None;
-		ESubstrateMaterialExportContext SubstrateMaterialExportContext = ESubstrateMaterialExportContext::SMEC_Opaque;
-		uint8 SubstrateMaterialExportLegacyBlendMode = BLEND_Opaque;
+		ESubstrateMaterialExport SubstrateMaterialExportType = Params.bIsMaterialGraphNodePreview ? ESubstrateMaterialExport::SME_MaterialPreview : Params.SubstrateMaterialExportType;
+		ESubstrateMaterialExportContext SubstrateMaterialExportContext = Params.bIsMaterialGraphNodePreview ? ESubstrateMaterialExportContext::SMEC_Opaque : Params.SubstrateMaterialExportContext;
+		uint8 SubstrateMaterialExportLegacyBlendMode = Params.bIsMaterialGraphNodePreview ? static_cast<uint8>(BLEND_Opaque) : Params.SubstrateMaterialExportLegacyBlendMode;
 
 		const bool bOpacityPropertyIsUsed = Module->IsMaterialPropertyUsed(MP_Opacity);
 		FString DescriptionStringCommentForDebug;
@@ -2257,9 +2256,9 @@ struct MIR::Internal::FModuleAnalyzer
 		{
 			Module->ShadingModelsFromCompilation = MSM_Unlit;
 		}
-		else if (!Params.MaterialInterface->IsShadingModelFromMaterialExpression() || !Module->ShadingModelsFromCompilation.IsValid())
+		else if (!Params.MaterialSettings.bIsShadingModelFromMaterialExpression || !Module->ShadingModelsFromCompilation.IsValid())
 		{
-			Module->ShadingModelsFromCompilation = Params.MaterialInterface->GetShadingModels();
+			Module->ShadingModelsFromCompilation = Params.MaterialSettings.ShadingModels;
 			UMaterialInterface::FilterOutPlatformShadingModels(Module->GetShaderPlatform(), Module->ShadingModelsFromCompilation);
 		}
 

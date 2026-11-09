@@ -24,7 +24,6 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialExpressionCustomOutput.h"
-#include "Materials/MaterialStaticSwitchBranchOverrideRegistry.h"
 #include "MaterialCachedData.h"
 #include "StaticParameterSet.h"
 
@@ -277,14 +276,6 @@ public:
 		};
 
 		Usage = ResourceId.Usage;
-		// TODO: MIR does not implement the FProxyMaterialCompiler overrides this proxy relies on.
-		ResourceId.bUsingNewHLSLGenerator = false;
-		if (UMaterialStaticSwitchBranchOverrideRegistry::MayHaveOverrides())
-		{
-			FStaticParameterSet StaticParameters;
-			Resource->GetStaticParameterSet(StaticParameters);
-			UMaterial::RestoreForcedDynamicStaticSwitches(ResourceId, StaticParameters);
-		}
 		ResourceId.BaseMaterialId = Material->StateId;
 
 		SetAllowPixelDepthOffset(bAllowPixelDepthOffset);
@@ -536,6 +527,11 @@ public:
 			return Resource->IsTangentSpaceNormal();
 		}
 		return false;
+	}
+
+	virtual bool ShouldBakeNormalsToTangentSpace() const override
+	{
+		return bTangentSpaceNormal;
 	}
 
 	virtual bool IsDeferredDecal() const override

@@ -9,6 +9,7 @@
 
 #include "CoreGlobals.h"
 #include "MaterialCachedData.h"
+#include "MaterialCompiler.h"
 #include "MaterialShader.h"
 #include "MaterialShaderType.h"
 #include "MaterialSourceTemplate.h"
@@ -29,6 +30,7 @@
 #include "Materials/SubstrateTranslatorCommon.h"
 #include "Misc/Optional.h"
 #include "Misc/ScopeExit.h"
+#include "RenderUtils.h"
 #include "ShaderCompiler.h"
 #include "UObject/Package.h"
 
@@ -127,6 +129,53 @@ static void EmitDebugInfoComment(const FMaterialInsights& Insights, FString& Sha
 	ShaderCode.Append("*/\n");
 }
 
+// Selects the Substrate data the base pass exports for material baking and Lightmass, matching what FExportMaterialProxy
+// and FLightmassMaterialProxy request from the legacy translator.
+static void GetSubstrateMaterialExport(EMaterialShaderMapUsage::Type Usage, const UMaterialInterface& MaterialInterface, ESubstrateMaterialExport& OutType, ESubstrateMaterialExportContext& OutContext, uint8& OutLegacyBlendMode)
+{
+	OutType = SME_None;
+	OutContext = SMEC_Opaque;
+	OutLegacyBlendMode = BLEND_Opaque;
+
+	switch (Usage)
+	{
+		case EMaterialShaderMapUsage::MaterialExportEmissive:			OutType = SME_Emissive; return;
+		case EMaterialShaderMapUsage::MaterialExportBaseColor:			OutType = SME_BaseColor; return;
+		case EMaterialShaderMapUsage::MaterialExportSpecular:			OutType = SME_Specular; return;
+		case EMaterialShaderMapUsage::MaterialExportRoughness:			OutType = SME_Roughness; return;
+		case EMaterialShaderMapUsage::MaterialExportAnisotropy:			OutType = SME_Anisotropy; return;
+		case EMaterialShaderMapUsage::MaterialExportMetallic:			OutType = SME_Metallic; return;
+		case EMaterialShaderMapUsage::MaterialExportOpacity:			OutType = SME_Opacity; return;
+		case EMaterialShaderMapUsage::MaterialExportOpacityMask:		OutType = SME_OpacityMask; return;
+		case EMaterialShaderMapUsage::MaterialExportClearCoat:			OutType = SME_CustomData0; return;
+		case EMaterialShaderMapUsage::MaterialExportClearCoatRoughness:	OutType = SME_CustomData1; return;
+		case EMaterialShaderMapUsage::MaterialExportSubSurfaceColor:	OutType = SME_SubsurfaceColor; return;
+		case EMaterialShaderMapUsage::MaterialExportNormal:				OutType = SME_Normal; return;
+		case EMaterialShaderMapUsage::MaterialExportTangent:			OutType = SME_Tangent; return;
+		case EMaterialShaderMapUsage::MaterialExportShadingModel:		OutType = SME_ShadingModel; return;
+		default: break;
+	}
+
+	// Lightmass only exports Substrate data from materials with their front material connected, the others go
+	// through the legacy root node properties.
+	const UMaterial* Material = MaterialInterface.GetMaterial();
+	if (!Substrate::IsSubstrateEnabled() || !Material || !Material->HasSubstrateFrontMaterialConnected())
+	{
+		return;
+	}
+
+	switch (Usage)
+	{
+		case EMaterialShaderMapUsage::LightmassExportDiffuse:	OutType = SME_BaseColorPostCoverage; break;
+		case EMaterialShaderMapUsage::LightmassExportNormal:	OutType = SME_Normal; break;
+		case EMaterialShaderMapUsage::LightmassExportOpacity:	OutType = SME_Transmittance; break;
+		case EMaterialShaderMapUsage::LightmassExportEmissive:	OutType = SME_Emissive; break;
+		default: return;
+	}
+	OutContext = IsOpaqueOrMaskedBlendMode(MaterialInterface) ? SMEC_Opaque : SMEC_Translucent;
+	OutLegacyBlendMode = static_cast<uint8>(MaterialInterface.GetBlendMode());
+}
+
 bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule& OutModule, FMaterialCompilationOutput& OutCompilationOutput)
 {
 	if (Params.OutCompileErrors) { Params.OutCompileErrors->Empty(); }
@@ -158,6 +207,9 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 	const MIR::FMaterialSettings MaterialSettings = {
 		.BlendMode = Params.Material->GetBlendMode(),
 		.MaterialDomain = Params.Material->GetMaterialDomain(),
+		.ShadingModels = Params.Material->GetShadingModels(),
+		.bIsShadingModelFromMaterialExpression = Params.Material->IsShadingModelFromMaterialExpression(),
+		.bBakeNormalsToTangentSpace = Params.Material->ShouldBakeNormalsToTangentSpace(),
 	};
 
 	MIR::FBuildModuleParams BuildParams = {
@@ -219,6 +271,11 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 		}
 	};
 
+	ESubstrateMaterialExport SubstrateMaterialExportType;
+	ESubstrateMaterialExportContext SubstrateMaterialExportContext;
+	uint8 SubstrateMaterialExportLegacyBlendMode;
+	GetSubstrateMaterialExport(Params.ShaderMapId ? Params.ShaderMapId->Usage : EMaterialShaderMapUsage::Default, *MaterialInterface, SubstrateMaterialExportType, SubstrateMaterialExportContext, SubstrateMaterialExportLegacyBlendMode);
+
 	MIR::FAnalyzeModuleParams AnalyzeParams = {
 		.MaterialInterface = MaterialInterface,
 		.MaterialSettings = MaterialSettings,
@@ -227,6 +284,9 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 		.BuildUserData = &UserData,
 		.TargetInsights = Params.TargetInsights,
 		.bDefaultParametersHalf = BuildParams.bDefaultParametersHalf,
+		.SubstrateMaterialExportType = SubstrateMaterialExportType,
+		.SubstrateMaterialExportContext = SubstrateMaterialExportContext,
+		.SubstrateMaterialExportLegacyBlendMode = SubstrateMaterialExportLegacyBlendMode,
 		.bAllowPixelDepthOffset = Params.bAllowPixelDepthOffset,
 		.bIsMaterialGraphNodePreview = Params.PreviewExpression != nullptr,
 		.NumVertexInterpolatorSlotsPerPage = FMaterialIRToHLSLTranslation::NumVertexInterpolatorSlotsPerPage,

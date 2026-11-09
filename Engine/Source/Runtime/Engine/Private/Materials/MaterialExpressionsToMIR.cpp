@@ -1472,8 +1472,16 @@ static void EmitFalseConditionalReplace(MIR::FEmitter& Em, FExpressionInput& Def
 
 void UMaterialExpressionLightmassReplace::Build(MIR::FEmitter& Em)
 {
-	// @massimo.tristano Missing check whether this is a "lightmass compiler" and optimize out to Lightmass
-	EmitExternalCodeConditionalReplace(Em, FName("LightmassReplace"), Realtime, Lightmass, EConditionalReplaceNullInput::UseOther);
+	if (MaterialToMIR::IsLightmassExport(Em))
+	{
+		// Like the legacy translator, the Lightmass input flows out as is and the realtime one is not built, but must be connected.
+		UE_MIR_CHECK(Em, MaterialToMIR::CheckInputIsConnected(Em, Realtime, TEXT("Realtime")));
+		Em.Output(0, Em.Input(&Lightmass));
+	}
+	else
+	{
+		EmitExternalCodeConditionalReplace(Em, FName("LightmassReplace"), Realtime, Lightmass, EConditionalReplaceNullInput::UseOther);
+	}
 }
 
 void UMaterialExpressionMeshPaintTextureReplace::Build(MIR::FEmitter& Em)
@@ -4992,6 +5000,12 @@ static FValueRef EmitMultiplyLWCMatrix(MIR::FEmitter& Em, FValueRef VectorValue,
 static FValueRef EmitTransformVector(MIR::FEmitter& Em, FValueRef InputValue, EMaterialCommonBasis TransformSourceBasis, EMaterialCommonBasis TransformDestBasis,
 	bool bIsPositionTransform, MIR::FValueRef PeriodicWorldTileSizeValue, MIR::FValueRef FirstPersonInterpolationAlphaValue)
 {
+	// Lightmass has no transforms and passes the input through untouched, like the legacy translator.
+	if (MaterialToMIR::IsLightmassExport(Em))
+	{
+		return InputValue;
+	}
+
 	// Construct float3(0,0,x) out of the input if it is a scalar
 	// This way artists can plug in a scalar and it will be treated as height, or a vector displacement
 	if (TransformSourceBasis == MCB_Tangent && InputValue->Type.IsScalar())
@@ -6581,6 +6595,26 @@ void UMaterialExpressionCollectionParameter::Build(MIR::FEmitter& Em)
 	int32 ComponentIndex = INDEX_NONE;
 	UE_MIR_CHECK(Em, GetExpressionCollectionParameter(Em, Collection, ParameterName, ParameterId, ParameterIndex, ComponentIndex));
 
+	// Material bakes have no scene to read the collection from, so they use the parameter default value, including the
+	// overrides of derived collections.
+	if (MaterialToMIR::IsMaterialExport(Em))
+	{
+		const FName CollectionParameterName = Collection->GetParameterName(ParameterId);
+		bool bParameterFound = false;
+		const float ScalarDefaultValue = Collection->GetScalarParameterDefaultValue(CollectionParameterName, bParameterFound);
+		if (bParameterFound)
+		{
+			Em.Output(0, Em.ConstantFloat(ScalarDefaultValue));
+			return;
+		}
+		const FLinearColor VectorDefaultValue = Collection->GetVectorParameterDefaultValue(CollectionParameterName, bParameterFound);
+		if (bParameterFound)
+		{
+			Em.Output(0, Em.ConstantFloat4(FVector4f(VectorDefaultValue)));
+			return;
+		}
+	}
+
 	FValueRef Result = EmitParameterCollectionVectorExtern(Em, Em.MaterialParameterCollection(Collection), ParameterIndex);
 	if (ComponentIndex != INDEX_NONE)
 	{
@@ -6934,13 +6968,16 @@ void UMaterialExpressionReflectionVectorWS::Build(MIR::FEmitter& Em)
 {
 	FValueRef NormalValue = Em.TryInput(&CustomWorldNormal);
 
+	// Lightmass reflects about a fixed direction whatever the normal, see MaterialToMIR::TryEmitBakeReplacement.
+	const bool bLightmassExport = MaterialToMIR::IsLightmassExport(Em);
+
 	// Compatibility profile: a connected normal with no value gives no value, like legacy INDEX_NONE.
-	if (!NormalValue && Em.IsCompatibilityProfile() && Em.IsInputConnected(&CustomWorldNormal))
+	if (!NormalValue && !bLightmassExport && Em.IsCompatibilityProfile() && Em.IsInputConnected(&CustomWorldNormal))
 	{
 		return;
 	}
 
-	if (NormalValue)
+	if (NormalValue && !bLightmassExport)
 	{
 		NormalValue = Em.Cast(NormalValue, MIR::FType::MakeFloatVector(3));
 
@@ -8095,6 +8132,13 @@ void UMaterialExpressionDepthOfFieldFunction::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionDistanceCullFade::Build(MIR::FEmitter& Em)
 {
+	// Bakes render the material fully faded in.
+	if (MaterialToMIR::IsMaterialExport(Em) || MaterialToMIR::IsLightmassExport(Em))
+	{
+		Em.Output(0, Em.ConstantFloat(1.0f));
+		return;
+	}
+
 	struct FDistanceCullFade
 	{
 		MIR::FExternInfo GetInfo() const
@@ -8125,8 +8169,14 @@ void UMaterialExpressionGIReplace::Build(MIR::FEmitter& Em)
 	FValueRef DefaultValue = Em.Input(&Default);
 	UE_MIR_CHECK(Em, DefaultValue);
 
-	// StaticIndirect is unused, but still built like the legacy translator does, so errors in it fail the material.
-	(void)Em.TryInput(&StaticIndirect);
+	// Lightmass computes static indirect lighting. Otherwise StaticIndirect is unused, but still built like the legacy
+	// translator does, so errors in it fail the material.
+	FValueRef StaticIndirectValue = Em.InputDefault(&StaticIndirect, DefaultValue);
+	if (MaterialToMIR::IsLightmassExport(Em))
+	{
+		Em.Output(0, StaticIndirectValue);
+		return;
+	}
 
 	FValueRef LocalDynamicIndirectValue = Em.InputDefault(&DynamicIndirect, DefaultValue);
 	FValueRef GIReplaceStateValue = MaterialToMIR::EmitGIReplaceState(Em);
@@ -8205,8 +8255,8 @@ void UMaterialExpressionHsvToRgb::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionMaterialProxyReplace::Build(MIR::FEmitter& Em)
 {
-	// New translator does not have the concept of "proxy". Simply pass through the realtime input.
-	Em.Output(0, Em.Input(&Realtime));
+	// Material bakes render the input meant for flattened material proxies, such as HLODs.
+	Em.Output(0, Em.Input(MaterialToMIR::IsMaterialExport(Em) ? &MaterialProxy : &Realtime));
 }
 
 void UMaterialExpressionPathTracingBufferTexture::Build(MIR::FEmitter& Em)
@@ -8673,7 +8723,9 @@ void UMaterialExpressionNeuralNetworkOutput::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionVertexInterpolator::Build(MIR::FEmitter& Em)
 {
-	Em.Output(0, Em.VertexInterpolator(Em.Input(&Input)));
+	// Lightmass evaluates the input in the pixel stage directly, like the legacy translator.
+	FValueRef InputValue = Em.Input(&Input);
+	Em.Output(0, MaterialToMIR::IsLightmassExport(Em) ? InputValue : Em.VertexInterpolator(InputValue));
 }
 
 #endif // WITH_EDITOR

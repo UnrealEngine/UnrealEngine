@@ -324,15 +324,15 @@ struct MIR::Internal::FModuleBuilder
 		{
 			MaterialShadingModels = MSM_Unlit;
 		}
-		else if (Params.MaterialInterface->IsShadingModelFromMaterialExpression())
+		else if (Params.MaterialSettings.bIsShadingModelFromMaterialExpression)
 		{
 			// This also correctly fetches all shading models form the graphs since material rebuild the "ShadingModels" field.
 			// SUBSTRATE_TODO It would be better to use Module->ShadingModelsFromCompilation gathered from the graph using static evaluation/switches but it is evaluated later.
-			MaterialShadingModels = Params.MaterialInterface->GetShadingModels();
+			MaterialShadingModels = Params.MaterialSettings.ShadingModels;
 		}
 		else
 		{
-			MaterialShadingModels = Params.MaterialInterface->GetShadingModels();
+			MaterialShadingModels = Params.MaterialSettings.ShadingModels;
 			UMaterialInterface::FilterOutPlatformShadingModels(Module->ShaderPlatform, MaterialShadingModels);
 		}
 
@@ -673,15 +673,6 @@ struct MIR::Internal::FModuleBuilder
 		int32 CurrentOutputIndex = Input->GetConnectedOutputIndex();
 		FExpressionOutput* Output = Expression->GetOutput(CurrentOutputIndex);
 		FSubgraphContext* Context = CurrentContext;
-
-		// A function call whose function failed to load has no outputs, so the stale link would silently read as unconnected.
-		if (!Output && Expression->GetOutputs().IsEmpty())
-		{
-			FString Message = FString::Printf(TEXT("Input is connected to '%s', which has no outputs (Missing Material Function?)."), *Expression->GetName());
-			Internal::AppendMissingPackageDependencies(Expression, Message);
-			MIR::FValue* Error = Emitter.Error(Message);
-			return Error;
-		}
 
 		FSubstratePosition Position;
 		if (Expression->IsResultSubstrateMaterial(CurrentOutputIndex, {}))
@@ -1110,7 +1101,7 @@ struct MIR::Internal::FModuleBuilder
 		}
 
 		// The declared models narrowed to what this platform actually compiles.
-		FMaterialShadingModelField PlatformShadingModels = Params.MaterialInterface->GetShadingModels();
+		FMaterialShadingModelField PlatformShadingModels = Params.MaterialSettings.ShadingModels;
 		UMaterialInterface::FilterOutPlatformShadingModels(Module->GetShaderPlatform(), PlatformShadingModels);
 		if (PreviewInput.IsConnected())
 		{
@@ -1132,6 +1123,8 @@ struct MIR::Internal::FModuleBuilder
 			// This holds the value being set to this property.
 			MIR::FValue* PropertyValue = nullptr;
 
+			MIR::FValue* BakedPropertyValue = BuildBakedPropertyValue(Property, InputDesc, MaterialAttributesValue);
+
 			// Only evaluate expressions for properties that are active for the current blend mode.
 			// Inactive properties will skip expression evaluation and leave PropertyValue as nullptr. Then we fall through to the default value path below.
 			// SetMaterialOutput is still emitted so the shader variable is always initialized.
@@ -1141,7 +1134,7 @@ struct MIR::Internal::FModuleBuilder
 				// The node preview flows through the emissive channel and neutralizes the rest of the material.
 				bIsPropertyActive = Property == MP_EmissiveColor;
 			}
-			if (bIsPropertyActive)
+			if (bIsPropertyActive && !BakedPropertyValue)
 			{
 				// If the material attributes value is valid, extract this property attribute from the material attributes aggregate value
 				// and manually flow it into the this property material expression input pin.
@@ -1169,7 +1162,11 @@ struct MIR::Internal::FModuleBuilder
 			}
 			
 			// Determine the value to assign to this material attribute "SetMaterialOutput" instruction
-			if (Property == MP_ShadingModel && (!Emitter.MaterialInterface->IsShadingModelFromMaterialExpression() || PreviewInput.IsConnected()))
+			if (BakedPropertyValue)
+			{
+				PropertyValue = BakedPropertyValue;
+			}
+			else if (Property == MP_ShadingModel && (!Params.MaterialSettings.bIsShadingModelFromMaterialExpression || PreviewInput.IsConnected()))
 			{
 				// Don't use shading model coming from expressions if the material states a shading model explicitly, intead of setting it "FromMaterialExpression".
 				// Take the platform filtered set, not the declared one.
@@ -1265,8 +1262,9 @@ struct MIR::Internal::FModuleBuilder
 			// The value being set to this material output is now valid.
 			check(PropertyValue);
 
-			// Add support for lerp to selection color for PC development builds.
+			// Add support for lerp to selection color for PC development builds. Like the legacy proxies, bakes leave it out.
 			if (Property == MP_EmissiveColor &&
+				!BakedPropertyValue &&
 				Module->GetMaterialDomain() != MD_Volume &&
 				UE::MaterialTranslatorUtils::IsDevelopmentFeatureEnabled(NAME_SelectionColor, Module->GetShaderPlatform(), Params.MaterialInterface->GetMaterial()))
 			{
@@ -1662,6 +1660,254 @@ struct MIR::Internal::FModuleBuilder
 			return false;
 		}
 		return Emitter.MaterialInterface->IsPropertyActive(Property);
+	}
+
+	/* Material baking */
+
+	// Material bakes and Lightmass exports render a single material property through the emissive output, which the
+	// baking renderer reads back, and neutralize the rest of the material. This mirrors what FExportMaterialProxy and
+	// FLightmassMaterialProxy do with the legacy translator. The shader map usage tells which property is baked.
+
+	EMaterialShaderMapUsage::Type GetShaderMapUsage() const
+	{
+		return Params.ShaderMapId ? Params.ShaderMapId->Usage : EMaterialShaderMapUsage::Default;
+	}
+
+	// Returns the material property the bake renders, or MP_MAX when not baking.
+	EMaterialProperty GetBakedProperty() const
+	{
+		switch (GetShaderMapUsage())
+		{
+			case EMaterialShaderMapUsage::LightmassExportEmissive:			return MP_EmissiveColor;
+			case EMaterialShaderMapUsage::LightmassExportDiffuse:			return MP_BaseColor;
+			case EMaterialShaderMapUsage::LightmassExportOpacity:			return MP_Opacity;
+			case EMaterialShaderMapUsage::LightmassExportNormal:			return MP_Normal;
+			case EMaterialShaderMapUsage::MaterialExportBaseColor:			return MP_BaseColor;
+			case EMaterialShaderMapUsage::MaterialExportSpecular:			return MP_Specular;
+			case EMaterialShaderMapUsage::MaterialExportNormal:				return MP_Normal;
+			case EMaterialShaderMapUsage::MaterialExportTangent:			return MP_Tangent;
+			case EMaterialShaderMapUsage::MaterialExportMetallic:			return MP_Metallic;
+			case EMaterialShaderMapUsage::MaterialExportRoughness:			return MP_Roughness;
+			case EMaterialShaderMapUsage::MaterialExportAnisotropy:			return MP_Anisotropy;
+			case EMaterialShaderMapUsage::MaterialExportAO:					return MP_AmbientOcclusion;
+			case EMaterialShaderMapUsage::MaterialExportEmissive:			return MP_EmissiveColor;
+			case EMaterialShaderMapUsage::MaterialExportOpacity:			return MP_Opacity;
+			case EMaterialShaderMapUsage::MaterialExportOpacityMask:		return MP_OpacityMask;
+			case EMaterialShaderMapUsage::MaterialExportSubSurfaceColor:	return MP_SubsurfaceColor;
+			case EMaterialShaderMapUsage::MaterialExportClearCoat:			return MP_CustomData0;
+			case EMaterialShaderMapUsage::MaterialExportClearCoatRoughness:	return MP_CustomData1;
+			case EMaterialShaderMapUsage::MaterialExportCustomOutput:		return MP_CustomOutput;
+			case EMaterialShaderMapUsage::MaterialExportShadingModel:		return MP_ShadingModel;
+			case EMaterialShaderMapUsage::MaterialExportRefraction:			return MP_Refraction;
+			default:														return MP_MAX;
+		}
+	}
+
+	// Returns the value of a property the bake reads, defaulted when not connected.
+	MIR::FValueRef GetBakeSourcePropertyValue(EMaterialProperty Property, MIR::FValue* MaterialAttributesValue)
+	{
+		FMaterialInputDescription InputDesc;
+		GetExpressionInputDescription(Property, InputDesc);
+
+		// Like legacy (UMaterialInterface::CompileProperty), a property inactive for the material reads as its default,
+		// even when connected. For example, an opaque material bakes an opacity of 1 whatever its opacity pin holds.
+		if (!IsPropertyActiveForPlatform(Property))
+		{
+			MIR::FValueRef Default = Emitter.Subscript(DefaultMaterialAggregate, MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Property));
+			return Property == MP_ShadingModel ? Default : Emitter.Cast(Default, MIR::FType::FromShaderType(InputDesc.Type));
+		}
+
+		MIR::FValueRef Value = MaterialAttributesValue
+			? Emitter.Subscript(MaterialAttributesValue, MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Property))
+			: MIR::FValueRef(RequestInputValue(InputDesc.Input).Get(nullptr));
+
+		// Same as the material outputs: the compatibility profile reads a MaterialAttributes value wired into a property pin as that property's attribute.
+		if (!MaterialAttributesValue && Emitter.IsCompatibilityProfile() && Value && MaterialToMIR::IsMaterialAttributes(Emitter, Value->Type))
+		{
+			Value = Emitter.Subscript(Value, MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Property));
+		}
+
+		if (Property == MP_ShadingModel)
+		{
+			return Value ? Value : Emitter.ConstantInt(Params.MaterialSettings.ShadingModels.GetFirstShadingModel());
+		}
+
+		if (!Value)
+		{
+			// Same as the material outputs: a world space normal ignores the inline constant for its default, the vertex normal.
+			Value = (Property != MP_Normal || Emitter.BaseMaterial->bTangentSpaceNormal) && InputDesc.bUseConstant && UE::MaterialTranslatorUtils::IsValidPropertyForInlineConst(Property)
+				? Emitter.ConstantFromShaderValue(InputDesc.ConstantValue)
+				: Emitter.Subscript(DefaultMaterialAggregate, MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Property));
+		}
+		return Emitter.Cast(Value, MIR::FType::FromShaderType(InputDesc.Type));
+	}
+
+	// Remaps a normal or tangent from [-1, 1] to [0, 1], first converting it to tangent space if the bake asks for it.
+	MIR::FValueRef EncodeBakedNormal(MIR::FValueRef Normal)
+	{
+		if (Params.MaterialSettings.bBakeNormalsToTangentSpace && !Emitter.BaseMaterial->bTangentSpaceNormal)
+		{
+			Normal = Emitter.MatrixMultiply(MaterialToMIR::EmitTangentToWorld(Emitter), Emitter.CastToFloat(Normal, 3));
+		}
+		MIR::FValueRef Half = Emitter.ConstantFloat(0.5f);
+		return Emitter.Add(Emitter.Multiply(Normal, Half), Half);
+	}
+
+	// Returns the value of the custom output a material bake renders, named by the shader map id.
+	MIR::FValueRef GetBakedCustomOutputValue()
+	{
+		const FMaterialCustomOutputAttributeDefinition* CustomAttribute = FMaterialAttributeDefinitionMap::GetCustomAttribute(Params.ShaderMapId->UsageCustomOutput);
+		if (!CustomAttribute)
+		{
+			return Emitter.ConstantFloat(0.0f);
+		}
+
+		// All registered custom output attributes are read from the first input of their expression.
+		MIR::FValueRef Value;
+		for (UMaterialExpressionCustomOutput* Expression : Params.CustomOutputExpressions)
+		{
+			if (Expression->GetFunctionName() == CustomAttribute->FunctionName)
+			{
+				if (const FExpressionInput* Input = Expression->GetInput(0))
+				{
+					Value = RequestInputValue(Input).Get(nullptr);
+				}
+				break;
+			}
+		}
+
+		const MIR::FType Type = MaterialToMIR::TypeFromMaterialValue(Emitter, CustomAttribute->ValueType);
+		if (!Value)
+		{
+			Value = Emitter.ConstantFloat4(FVector4f(CustomAttribute->DefaultValue));
+		}
+		Value = Emitter.Cast(Value, Type);
+
+		if (Params.ShaderMapId->UsageCustomOutput == TEXT("ClearCoatBottomNormal"))
+		{
+			Value = Emitter.Cast(EncodeBakedNormal(Value), Type);
+		}
+		return Value;
+	}
+
+	// Builds the value the bake renders through the emissive output.
+	MIR::FValueRef BuildBakedEmissive(MIR::FValue* MaterialAttributesValue)
+	{
+		const EMaterialProperty BakedProperty = GetBakedProperty();
+		MIR::FValueRef Zero = Emitter.ConstantZero(MIR::EScalarKind::Float);
+
+		if (EMaterialShaderMapUsage::IsLightmassExport(GetShaderMapUsage()))
+		{
+			// Lightmass only reads diffuse, normal and opacity for blend modes it handles, see FLightmassMaterialProxy::WillFillData.
+			const UMaterialInterface& MaterialInterface = *Params.MaterialInterface;
+			const bool bIsOpaqueOrMasked = IsOpaqueBlendMode(MaterialInterface) || IsMaskedBlendMode(MaterialInterface);
+			switch (BakedProperty)
+			{
+				case MP_EmissiveColor:
+					return Emitter.Max(GetBakeSourcePropertyValue(MP_EmissiveColor, MaterialAttributesValue), Zero);
+
+				case MP_BaseColor:
+					return bIsOpaqueOrMasked ? Emitter.Saturate(GetBakeSourcePropertyValue(MP_BaseColor, MaterialAttributesValue)) : Zero;
+
+				case MP_Normal:
+					return bIsOpaqueOrMasked ? GetBakeSourcePropertyValue(MP_Normal, MaterialAttributesValue) : Zero;
+
+				case MP_Opacity:
+				{
+					if (IsMaskedBlendMode(MaterialInterface))
+					{
+						return GetBakeSourcePropertyValue(MP_OpacityMask, MaterialAttributesValue);
+					}
+					if (IsTranslucentBlendMode(MaterialInterface) && Emitter.BaseMaterial->GetCastShadowAsMasked())
+					{
+						return GetBakeSourcePropertyValue(MP_Opacity, MaterialAttributesValue);
+					}
+
+					const bool bIsModulate = IsModulateBlendMode(MaterialInterface);
+					if (!bIsModulate && !IsTranslucentOnlyBlendMode(MaterialInterface) && !IsAdditiveBlendMode(MaterialInterface) && !IsAlphaCompositeBlendMode(MaterialInterface) && !IsAlphaHoldoutBlendMode(MaterialInterface))
+					{
+						return Zero;
+					}
+
+					// Transmission color, from the emissive of unlit materials and the diffuse of lit ones.
+					MIR::FValueRef ColoredOpacity = MaterialInterface.GetShadingModels().IsUnlit()
+						? GetBakeSourcePropertyValue(MP_EmissiveColor, MaterialAttributesValue)
+						: Emitter.Saturate(GetBakeSourcePropertyValue(MP_BaseColor, MaterialAttributesValue));
+					if (bIsModulate)
+					{
+						return ColoredOpacity;
+					}
+					MIR::FValueRef Opacity = Emitter.Saturate(GetBakeSourcePropertyValue(MP_Opacity, MaterialAttributesValue));
+					return Emitter.Lerp(Emitter.ConstantFloat3({ 1.0f, 1.0f, 1.0f }), ColoredOpacity, Opacity);
+				}
+
+				default:
+					UE_MIR_UNREACHABLE();
+			}
+		}
+
+		switch (BakedProperty)
+		{
+			case MP_Normal:
+			case MP_Tangent:
+				return EncodeBakedNormal(GetBakeSourcePropertyValue(BakedProperty, MaterialAttributesValue));
+
+			case MP_Refraction:
+			{
+				// Only the index of refraction has a range an 8 bit texture can hold, once remapped from [1, inf) to [1, 0].
+				if (Emitter.BaseMaterial->RefractionMethod != RM_IndexOfRefraction)
+				{
+					return Zero;
+				}
+				MIR::FValueRef One = Emitter.ConstantFloat(1.0f);
+				return Emitter.Divide(One, Emitter.Max(One, GetBakeSourcePropertyValue(MP_Refraction, MaterialAttributesValue)));
+			}
+
+			case MP_ShadingModel:
+				// Remapped from [0, MSM_NUM] to [0, 1].
+				return Emitter.Divide(Emitter.CastToFloat(GetBakeSourcePropertyValue(MP_ShadingModel, MaterialAttributesValue), 1), Emitter.ConstantFloat(static_cast<float>(MSM_NUM)));
+
+			case MP_CustomOutput:
+				return GetBakedCustomOutputValue();
+
+			default:
+				return GetBakeSourcePropertyValue(BakedProperty, MaterialAttributesValue);
+		}
+	}
+
+	// Returns the value a bake sets to the given material output, or null when the output is built as usual.
+	MIR::FValue* BuildBakedPropertyValue(EMaterialProperty Property, const FMaterialInputDescription& InputDesc, MIR::FValue* MaterialAttributesValue)
+	{
+		if (GetBakedProperty() == MP_MAX)
+		{
+			return nullptr;
+		}
+
+		switch (Property)
+		{
+			case MP_EmissiveColor:
+				return Emitter.Cast(BuildBakedEmissive(MaterialAttributesValue), MIR::FType::MakeFloatVector(3));
+
+			// Must stay zero, otherwise the texels rendered for the bake would be offset.
+			case MP_WorldPositionOffset:
+			case MP_Displacement:
+			case MP_PixelDepthOffset:
+				return Emitter.ConstantZero(MIR::FType::FromShaderType(InputDesc.Type));
+
+			// Built as usual. With Substrate, the bake reads its property back from the front material through the
+			// Substrate export type instead of the emissive output, see GetSubstrateMaterialExport.
+			case MP_FrontMaterial:
+			case MP_OpacityMask:
+			case MP_ShadingModel:
+			case MP_SurfaceThickness:
+				return nullptr;
+
+			default:
+				// Default values keep the rest of the material from enabling features such as anisotropy.
+				return IsMaterialPropertyCustomizedUV(Property)
+					? nullptr
+					: Emitter.Subscript(DefaultMaterialAggregate, MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Property));
+		}
 	}
 
 	// The value an expression produced, used as the precision fallback for the wires feeding into it: an operand that

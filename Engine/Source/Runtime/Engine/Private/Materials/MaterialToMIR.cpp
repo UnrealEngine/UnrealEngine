@@ -101,12 +101,20 @@ MIR::FValueRef EmitViewportUV(MIR::FEmitter& Em)
 MIR::FValueRef EmitCameraVector(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("CameraVector"));
+	if (MIR::FValueRef Value = TryEmitBakeReplacement(Em, Name))
+	{
+		return Value;
+	}
 	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitReflectionVector(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("ReflectionVector"));
+	if (MIR::FValueRef Value = TryEmitBakeReplacement(Em, Name))
+	{
+		return Value;
+	}
 	return EmitExternFromMaterialDecl(Em, Name);
 }
 
@@ -131,24 +139,40 @@ MIR::FValueRef EmitObjectLocalBoundsMax(MIR::FEmitter& Em)
 MIR::FValueRef EmitPreSkinnedLocalBoundsHalf(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("PreSkinnedLocalBoundsHalf"));
+	if (MIR::FValueRef Value = TryEmitBakeReplacement(Em, Name))
+	{
+		return Value;
+	}
 	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitPreSkinnedLocalBoundsFull(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("PreSkinnedLocalBoundsFull"));
+	if (MIR::FValueRef Value = TryEmitBakeReplacement(Em, Name))
+	{
+		return Value;
+	}
 	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitPreSkinnedLocalBoundsMin(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("PreSkinnedLocalBoundsMin"));
+	if (MIR::FValueRef Value = TryEmitBakeReplacement(Em, Name))
+	{
+		return Value;
+	}
 	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitPreSkinnedLocalBoundsMax(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("PreSkinnedLocalBoundsMax"));
+	if (MIR::FValueRef Value = TryEmitBakeReplacement(Em, Name))
+	{
+		return Value;
+	}
 	return EmitExternFromMaterialDecl(Em, Name);
 }
 
@@ -590,6 +614,11 @@ static EMaterialShaderFrequency MapToMaterialShaderFrequencyOrAny(MIR::EStage St
 // Emits a zero-argument material declaration implemented by a feature module, or returns null when unhandled.
 static MIR::FValueRef TryEmitFeatureOwnedExternFromMaterialDecl(MIR::FEmitter& Em, FName Name)
 {
+	if (MIR::FValueRef Value = TryEmitBakeReplacement(Em, Name))
+	{
+		return Value;
+	}
+
 	const FMaterialExternalCodeDeclaration* Declaration = MaterialExternalCodeRegistry::Get().FindExternalCode(Name);
 	if (Declaration && Declaration->GetReturnTypeValue() == MCT_TextureMeshPaint)
 	{
@@ -775,6 +804,96 @@ MIR::FValueRef EmitExternFromMaterialDecl(MIR::FEmitter& Em, FName ExternName, T
 			checkf(false, TEXT("Extern '%s' passed %d arguments, at most %d are supported."), *ExternName.ToString(), Arguments.Num(), MaxExternFromMaterialDeclArguments);
 			return {};
 	}
+}
+
+bool IsLightmassExport(const MIR::FEmitter& Em)
+{
+	const FMaterialShaderMapId* ShaderMapId = Em.GetShaderMapId();
+	return ShaderMapId && EMaterialShaderMapUsage::IsLightmassExport(ShaderMapId->Usage);
+}
+
+bool IsMaterialExport(const MIR::FEmitter& Em)
+{
+	const FMaterialShaderMapId* ShaderMapId = Em.GetShaderMapId();
+	return ShaderMapId && EMaterialShaderMapUsage::IsMaterialExport(ShaderMapId->Usage);
+}
+
+MIR::FValueRef TryEmitBakeReplacement(MIR::FEmitter& Em, FName Name)
+{
+	struct FBakeConstant
+	{
+		int32 NumComponents;
+		FVector4f Value;
+	};
+
+	// Particle data does not exist when rendering a material for a bake or for Lightmass.
+	static const TMap<FName, FBakeConstant> ParticleConstants =
+	{
+		{ FName("ParticleRelativeTime"),	{ 1, FVector4f(0.0f, 0.0f, 0.0f, 0.0f) } },
+		{ FName("ParticleMotionBlurFade"),	{ 1, FVector4f(1.0f, 0.0f, 0.0f, 0.0f) } },
+		{ FName("ParticleRandom"),			{ 1, FVector4f(0.0f, 0.0f, 0.0f, 0.0f) } },
+		{ FName("ParticleDirection"),		{ 3, FVector4f(0.0f, 0.0f, 0.0f, 0.0f) } },
+		{ FName("ParticleSpeed"),			{ 1, FVector4f(0.0f, 0.0f, 0.0f, 0.0f) } },
+		{ FName("ParticleSize"),			{ 2, FVector4f(0.0f, 0.0f, 0.0f, 0.0f) } },
+		{ FName("ParticleSpriteRotation"),	{ 2, FVector4f(0.0f, 0.0f, 0.0f, 0.0f) } },
+	};
+
+	// Nor do view, light, object or vertex data for Lightmass.
+	static const TMap<FName, FBakeConstant> LightmassConstants =
+	{
+		{ FName("CameraVector"),				{ 3, FVector4f(0.0f, 0.0f, 1.0f, 0.0f) } },
+		{ FName("ReflectionVector"),			{ 3, FVector4f(0.0f, 0.0f, -1.0f, 0.0f) } },
+		{ FName("LightVector"),					{ 3, FVector4f(1.0f, 0.0f, 0.0f, 0.0f) } },
+		{ FName("ObjectRadius"),				{ 1, FVector4f(500.0f, 0.0f, 0.0f, 0.0f) } },
+		{ FName("ObjectBounds"),				{ 3, FVector4f(0.0f, 0.0f, 0.0f, 0.0f) } },
+		{ FName("PreSkinnedLocalBoundsHalf"),	{ 3, FVector4f(0.0f, 0.0f, 0.0f, 0.0f) } },
+		{ FName("PreSkinnedLocalBoundsFull"),	{ 3, FVector4f(0.0f, 0.0f, 0.0f, 0.0f) } },
+		{ FName("PreSkinnedLocalBoundsMin"),	{ 3, FVector4f(0.0f, 0.0f, 0.0f, 0.0f) } },
+		{ FName("PreSkinnedLocalBoundsMax"),	{ 3, FVector4f(0.0f, 0.0f, 0.0f, 0.0f) } },
+		{ FName("PreSkinnedPosition"),			{ 3, FVector4f(0.0f, 0.0f, 0.0f, 0.0f) } },
+		{ FName("PreSkinnedNormal"),			{ 3, FVector4f(0.0f, 0.0f, 1.0f, 0.0f) } },
+		{ FName("VertexColor"),					{ 4, FVector4f(1.0f, 1.0f, 1.0f, 1.0f) } },
+		{ FName("DecalColor"),					{ 4, FVector4f(1.0f, 1.0f, 1.0f, 1.0f) } },
+		{ FName("DecalLifetimeOpacity"),		{ 1, FVector4f(0.0f, 0.0f, 0.0f, 0.0f) } },
+	};
+
+	const bool bIsLightmassExport = IsLightmassExport(Em);
+	if (!bIsLightmassExport && !IsMaterialExport(Em))
+	{
+		return {};
+	}
+
+	const FBakeConstant* Constant = ParticleConstants.Find(Name);
+	if (!Constant && bIsLightmassExport)
+	{
+		Constant = LightmassConstants.Find(Name);
+	}
+	if (Constant)
+	{
+		switch (Constant->NumComponents)
+		{
+			case 1:		return Em.ConstantFloat(Constant->Value.X);
+			case 2:		return Em.ConstantFloat2({ Constant->Value.X, Constant->Value.Y });
+			case 3:		return Em.ConstantFloat3({ Constant->Value.X, Constant->Value.Y, Constant->Value.Z });
+			default:	return Em.ConstantFloat4(Constant->Value);
+		}
+	}
+
+	// A material bake renders the mesh flattened on its UV layout, so it looks at each texel along the vertex normal.
+	static const FName NAME_CameraVector("CameraVector");
+	static const FName NAME_ReflectionVector("ReflectionVector");
+	if (!bIsLightmassExport && (Name == NAME_CameraVector || Name == NAME_ReflectionVector))
+	{
+		return EmitVertexNormal(Em);
+	}
+	return {};
+}
+
+// Material bakes pass the local position of the baked mesh in texture coordinates 6 and 7, see FHLSLMaterialTranslator::MaterialBakingWorldPosition.
+static MIR::FValueRef EmitMaterialBakingWorldPosition(MIR::FEmitter& Em)
+{
+	MIR::FValueRef LocalPosition = Em.Vector3(EmitTexCoord(Em, 6), Em.Subscript(EmitTexCoord(Em, 7), 0));
+	return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Double3, TEXT("TransformLocalPositionTo<PREV>World(Parameters, $0)") }, LocalPosition);
 }
 
 EMaterialValueType MaterialValueTypeFromMIRType(MIR::FType Type)
@@ -1234,6 +1353,15 @@ MIR::FValueRef EmitLocalPosition(MIR::FEmitter& Em, ELocalPositionOrigin LocalOr
 
 MIR::FValueRef EmitWorldPosition(MIR::FEmitter& Em, EWorldPositionIncludedOffsets WorldPositionShaderOffset)
 {
+	// Lightmass has no positions and material bakes render the mesh flattened on its UV layout, so the latter read the
+	// position of the baked mesh instead. Both ignore the requested offsets and origin, like the legacy translator.
+	if (IsLightmassExport(Em) || IsMaterialExport(Em))
+	{
+		const bool bIsLWC = (WorldPositionShaderOffset == WPT_Default || WorldPositionShaderOffset == WPT_ExcludeAllShaderOffsets) && UE::MaterialTranslatorUtils::IsLWCEnabled();
+		MIR::FValueRef BakedWorldPosition = IsLightmassExport(Em) ? Em.ConstantFloat3({ 0.0f, 0.0f, 0.0f }) : EmitMaterialBakingWorldPosition(Em);
+		return Em.Cast(BakedWorldPosition, bIsLWC ? MIR::FType::MakeDoubleVector(3) : MIR::FType::MakeFloatVector(3));
+	}
+
 	struct FWorldPosition
 	{
 		EWorldPositionIncludedOffsets WorldPositionShaderOffset;
@@ -1337,6 +1465,13 @@ MIR::FValueRef EmitWorldPositionOrDefault(MIR::FEmitter& Em, MIR::FValueRef InWo
 
 MIR::FValueRef EmitActorOrObjectPosition(MIR::FEmitter& Em, EActorOrObjectPosition Mode, EPositionOrigin Origin)
 {
+	// Lightmass has no actor or object to read the position of.
+	if (IsLightmassExport(Em))
+	{
+		const bool bIsLWC = Origin == EPositionOrigin::Absolute && UE::MaterialTranslatorUtils::IsLWCEnabled();
+		return Em.ConstantZero(bIsLWC ? MIR::FType::MakeDoubleVector(3) : MIR::FType::MakeFloatVector(3));
+	}
+
 	struct FActorAndObjectPositionExtern
 	{
 		EActorOrObjectPosition Mode;
@@ -1399,6 +1534,12 @@ MIR::FValueRef EmitActorOrObjectPosition(MIR::FEmitter& Em, EActorOrObjectPositi
 
 MIR::FValueRef EmitPixelNormalWS(MIR::FEmitter& Em)
 {
+	// The pixel normal of a material bake is derived from the UV layout the mesh is flattened on, so use the vertex normal instead.
+	if (IsMaterialExport(Em))
+	{
+		return EmitVertexNormal(Em);
+	}
+
 	static const MIR::FExternInlineDeclaration Decl{ .Type =MIR::FType::MakeFloatVector(3), .CodeHLSL = TEXT("Parameters.WorldNormal"), .GraphProperties = MIR::EGraphProperties::ReadsPixelNormal, .PrecisionFlags = MIR::EPrecisionFlags::HalfRequested };
 	return Em.Extern<MIR::FExternFromInlineDecl>(&Decl);
 }
@@ -1459,6 +1600,12 @@ MIR::FValueRef EmitViewProperty(MIR::FEmitter& Em, EMaterialExposedViewProperty 
 
 MIR::FValueRef EmitGameTime(MIR::FEmitter& Em)
 {
+	// Lightmass renders a single still frame.
+	if (IsLightmassExport(Em))
+	{
+		return Em.ConstantFloat(0.0f);
+	}
+
 	MIR::FValueRef GameTime = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, TEXT("View.<PREVFRAME>GameTime") });
 
 	// Time needs precision proportional to the frame delta (~0.016s at 60 fps), which half loses after just a handful of
@@ -1470,6 +1617,12 @@ MIR::FValueRef EmitGameTime(MIR::FEmitter& Em)
 
 MIR::FValueRef EmitRealTime(MIR::FEmitter& Em)
 {
+	// Same as game time, see EmitGameTime.
+	if (IsLightmassExport(Em))
+	{
+		return Em.ConstantFloat(0.0f);
+	}
+
 	MIR::FValueRef RealTime = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, TEXT("View.<PREVFRAME>RealTime") });
 
 	// Unbounded for the same reason as game time, see EmitGameTime above.

@@ -102,6 +102,18 @@ UE_API MIR::FValueRef EmitTextureCollectionCount(MIR::FEmitter& Em, MIR::FValueR
 // The maximum number of arguments EmitExternFromMaterialDecl() can pass to an extern.
 inline constexpr int32 MaxExternFromMaterialDeclArguments = 4;
 
+// Whether the material is translated for a Lightmass export (see EMaterialShaderMapUsage::IsLightmassExport). It replaces
+// the inputs Lightmass cannot provide, like FLightmassMaterialCompiler does with the legacy translator.
+UE_API bool IsLightmassExport(const MIR::FEmitter& Em);
+
+// Whether the material is translated for a material bake (see EMaterialShaderMapUsage::IsMaterialExport). It replaces
+// the inputs a bake cannot provide, like FExportMaterialCompiler does with the legacy translator.
+UE_API bool IsMaterialExport(const MIR::FEmitter& Em);
+
+// Returns the value a material bake or Lightmass export reads in place of the zero-argument material declaration with
+// the given name, or null when the declaration is read as usual.
+UE_API MIR::FValueRef TryEmitBakeReplacement(MIR::FEmitter& Em, FName Name);
+
 // Returns true if a static bool parameter is emitted as a dynamic branch: its expression is dynamic, or the static
 // parameter set holds it and it is forced dynamic. Forced means absent from the shader map id's static switches when
 // translating for an id, otherwise forced by the static switch branch override registry on the emitter's shader platform.
