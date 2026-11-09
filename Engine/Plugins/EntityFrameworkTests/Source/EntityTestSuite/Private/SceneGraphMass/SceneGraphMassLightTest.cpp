@@ -11,6 +11,7 @@
 #include "Entity.h"
 #include "EntityMassHelper.h"
 #include "Light/MassEngineLightFragments.h"
+#include "LightEntityComponent.h"
 #include "Mass/EntityView.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "Misc/App.h"
@@ -319,6 +320,21 @@ bool FSceneGraphMassLightComponentRemovalStripsFragmentsTest::RunTest(const FStr
 }
 
 #if WITH_EDITOR
+namespace SceneGraphMassLightTests
+{
+
+/**
+ * Whether a light entity in an editor world carries the Mass editor sprite.
+ * It does not while the editor draws its own light icon, which Editor.EnableITFVisualizer turns on by default.
+ * Both console variables involved are read only, so a test cannot choose a side.
+ */
+static bool EditorWorldLightPublishesSprite()
+{
+	return !UE::SceneGraphLights::UsesEditorLightIcon(ESceneGraphLightType::Sphere);
+}
+
+} // namespace SceneGraphMassLightTests
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassLightEditorWorldPublishesSpriteTest, UE_TEST_NAME_ROOT ".EditorWorldPublishesSprite"
 	, SceneGraphTestFixtures::EditorWorldTestFlags)
 bool FSceneGraphMassLightEditorWorldPublishesSpriteTest::RunTest(const FString& Parameters)
@@ -339,6 +355,7 @@ bool FSceneGraphMassLightEditorWorldPublishesSpriteTest::RunTest(const FString& 
 		return false;
 	}
 
+	const bool bPublishesSprite = SceneGraphMassLightTests::EditorWorldLightPublishesSprite();
 	const int32 ActorCountBeforeScene = Fixture.CountActors();
 	UTEST_TRUE(TEXT("Adding the light entity to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
 
@@ -356,16 +373,28 @@ bool FSceneGraphMassLightEditorWorldPublishesSpriteTest::RunTest(const FString& 
 		TestTrue(TEXT("The typed element handle is set"), TypeElementFragment->TypeElementHandle.IsSet());
 
 		const FMassEditorSpriteFragment* SpriteFragment = View.GetConstSharedFragmentDataPtr<FMassEditorSpriteFragment>();
-		UTEST_NOT_NULL(TEXT("Editor sprite fragment"), SpriteFragment);
-		TestNotNull(TEXT("The sprite carries the light class's editor icon"), SpriteFragment->Sprite.Get());
+		if (bPublishesSprite)
+		{
+			UTEST_NOT_NULL(TEXT("Editor sprite fragment"), SpriteFragment);
+			TestNotNull(TEXT("The sprite carries the light class's editor icon"), SpriteFragment->Sprite.Get());
 
-		UTEST_NOT_NULL(TEXT("Sprite visualization fragment"), View.GetConstSharedFragmentDataPtr<FMassEditorSpriteVisualizationFragment>());
+			UTEST_NOT_NULL(TEXT("Sprite visualization fragment"), View.GetConstSharedFragmentDataPtr<FMassEditorSpriteVisualizationFragment>());
+		}
+		else
+		{
+			// The editor draws its own icon, so the Mass sprite would be a second one.
+			UTEST_NULL(TEXT("No editor sprite fragment while the editor draws the light icon"), SpriteFragment);
+			TestNull(TEXT("No sprite visualization fragment while the editor draws the light icon")
+				, View.GetConstSharedFragmentDataPtr<FMassEditorSpriteVisualizationFragment>());
+		}
 		// The mesh's fragment is the mesh publisher's alone; a light never authors it.
 		TestNull(TEXT("No mesh visualization fragment"), View.GetConstSharedFragmentDataPtr<FMassEditorVisualizationFragment>());
 	}
 
 	// Selection is published as fragment state instead of being pushed onto a proxy actor.
+	// Only the sprite carries that state, so it is not checked while the editor draws the light icon.
 	Light->SetRenderAsSelected(true);
+	if (bPublishesSprite)
 	{
 		const FMassEditorSpriteVisualizationFragment* VisualizationFragment = UE::SceneGraphAPI::Mass::GetEntityView(Child)
 			.GetConstSharedFragmentDataPtr<FMassEditorSpriteVisualizationFragment>();
@@ -374,6 +403,7 @@ bool FSceneGraphMassLightEditorWorldPublishesSpriteTest::RunTest(const FString& 
 	}
 
 	Light->SetRenderAsSelected(false);
+	if (bPublishesSprite)
 	{
 		const FMassEditorSpriteVisualizationFragment* VisualizationFragment = UE::SceneGraphAPI::Mass::GetEntityView(Child)
 			.GetConstSharedFragmentDataPtr<FMassEditorSpriteVisualizationFragment>();
@@ -385,9 +415,12 @@ bool FSceneGraphMassLightEditorWorldPublishesSpriteTest::RunTest(const FString& 
 	Light->SetHiddenInEditor(true);
 	{
 		const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
-		const FMassEditorSpriteVisualizationFragment* VisualizationFragment = View.GetConstSharedFragmentDataPtr<FMassEditorSpriteVisualizationFragment>();
-		UTEST_NOT_NULL(TEXT("Sprite visualization fragment after hiding"), VisualizationFragment);
-		TestTrue(TEXT("Hiding the light flips the sprite visualization fragment"), VisualizationFragment->bHiddenInEditor != 0);
+		if (bPublishesSprite)
+		{
+			const FMassEditorSpriteVisualizationFragment* VisualizationFragment = View.GetConstSharedFragmentDataPtr<FMassEditorSpriteVisualizationFragment>();
+			UTEST_NOT_NULL(TEXT("Sprite visualization fragment after hiding"), VisualizationFragment);
+			TestTrue(TEXT("Hiding the light flips the sprite visualization fragment"), VisualizationFragment->bHiddenInEditor != 0);
+		}
 		const FMassLightFragment* LightFragment = View.GetFragmentDataPtr<FMassLightFragment>();
 		UTEST_NOT_NULL(TEXT("Light fragment after hiding"), LightFragment);
 		TestFalse(TEXT("A hidden light no longer affects the world"), LightFragment->bAffectsWorld);
@@ -396,9 +429,12 @@ bool FSceneGraphMassLightEditorWorldPublishesSpriteTest::RunTest(const FString& 
 	Light->SetHiddenInEditor(false);
 	{
 		const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
-		const FMassEditorSpriteVisualizationFragment* VisualizationFragment = View.GetConstSharedFragmentDataPtr<FMassEditorSpriteVisualizationFragment>();
-		UTEST_NOT_NULL(TEXT("Sprite visualization fragment after unhiding"), VisualizationFragment);
-		TestFalse(TEXT("Unhiding the light clears the sprite visualization fragment"), VisualizationFragment->bHiddenInEditor != 0);
+		if (bPublishesSprite)
+		{
+			const FMassEditorSpriteVisualizationFragment* VisualizationFragment = View.GetConstSharedFragmentDataPtr<FMassEditorSpriteVisualizationFragment>();
+			UTEST_NOT_NULL(TEXT("Sprite visualization fragment after unhiding"), VisualizationFragment);
+			TestFalse(TEXT("Unhiding the light clears the sprite visualization fragment"), VisualizationFragment->bHiddenInEditor != 0);
+		}
 		const FMassLightFragment* LightFragment = View.GetFragmentDataPtr<FMassLightFragment>();
 		UTEST_NOT_NULL(TEXT("Light fragment after unhiding"), LightFragment);
 		TestTrue(TEXT("An unhidden light affects the world again"), LightFragment->bAffectsWorld);
@@ -409,6 +445,7 @@ bool FSceneGraphMassLightEditorWorldPublishesSpriteTest::RunTest(const FString& 
 	Light->SetRenderAsSelected(true);
 	UTEST_TRUE(TEXT("Removing the selected entity from the scene succeeds"), Child->RemoveFromParentNative());
 	UTEST_TRUE(TEXT("Re-adding the entity to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+	if (bPublishesSprite)
 	{
 		const FMassEditorSpriteVisualizationFragment* VisualizationFragment = UE::SceneGraphAPI::Mass::GetEntityView(Child)
 			.GetConstSharedFragmentDataPtr<FMassEditorSpriteVisualizationFragment>();
@@ -452,7 +489,15 @@ bool FSceneGraphMassLightEditorWorldLateLightPublishesTypedElementTest::RunTest(
 	const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
 	UTEST_TRUE(TEXT("The entity keeps its Mass representation"), View.IsValid());
 	UTEST_NOT_NULL(TEXT("Light fragment"), View.GetFragmentDataPtr<FMassLightFragment>());
-	UTEST_NOT_NULL(TEXT("Editor sprite fragment"), View.GetConstSharedFragmentDataPtr<FMassEditorSpriteFragment>());
+	if (SceneGraphMassLightTests::EditorWorldLightPublishesSprite())
+	{
+		UTEST_NOT_NULL(TEXT("Editor sprite fragment"), View.GetConstSharedFragmentDataPtr<FMassEditorSpriteFragment>());
+	}
+	else
+	{
+		// The editor draws its own icon, so the Mass sprite would be a second one.
+		UTEST_NULL(TEXT("No editor sprite fragment while the editor draws the light icon"), View.GetConstSharedFragmentDataPtr<FMassEditorSpriteFragment>());
+	}
 
 	// A staged initialization fragment would never reach a built entity; the publish must write the live entity.
 	const FMassTypeElementFragment* TypeElementFragment = View.GetFragmentDataPtr<FMassTypeElementFragment>();
@@ -494,7 +539,16 @@ bool FSceneGraphMassLightEditorWorldCleanupReleasesRenderStateTest::RunTest(cons
 	RunProcessor(Fixture, CreateProcessor);
 	UTEST_TRUE(TEXT("The light's create pass ran"), UE::SceneGraphAPI::Mass::GetEntityView(Child).HasTag<FMassLightSceneProxyCreatedTag>());
 	// The sprite is the entity's only primitive, so it is the one FScene's destructor check below can catch.
-	UTEST_TRUE(TEXT("The sprite's create pass ran"), UE::SceneGraphAPI::Mass::GetEntityView(Child).HasTag<FMassEditorSpriteSceneProxyCreatedTag>());
+	// While the editor draws the light icon there is no sprite, and the light proxy is what the check covers.
+	const bool bSpriteProxyCreated = UE::SceneGraphAPI::Mass::GetEntityView(Child).HasTag<FMassEditorSpriteSceneProxyCreatedTag>();
+	if (SceneGraphMassLightTests::EditorWorldLightPublishesSprite())
+	{
+		UTEST_TRUE(TEXT("The sprite's create pass ran"), bSpriteProxyCreated);
+	}
+	else
+	{
+		UTEST_FALSE(TEXT("No sprite proxy while the editor draws the light icon"), bSpriteProxyCreated);
+	}
 
 	// Selected as a viewport click leaves it.
 	Light->SetRenderAsSelected(true);
