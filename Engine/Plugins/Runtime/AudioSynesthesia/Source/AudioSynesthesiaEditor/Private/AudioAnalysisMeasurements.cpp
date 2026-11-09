@@ -65,48 +65,17 @@ namespace Audio::AnalysisSubsystem
 			return Speakers.Num() == 1 ? FName(TEXT("Mono")) : EAudioMixerChannel::ToName(Speakers[Channel]);
 		}
 
-		// FMultichannelLoudnessAnalyzer weights a channel by the speaker the mixer's channel map has at its index, not by
-		// the sound's own layout, so a quad file's surround pair would be weighted as center and LFE. Returns the index
-		// that carries each channel's own speaker weight, for analyzing it in a wider buffer with silent gaps. Mono, stereo,
-		// 5.1 and 7.1 imports already line up, and get an empty array so they're analyzed exactly as the stored LUFS was.
-		static TArray<int32> GetLoudnessSlots(TConstArrayView<EAudioMixerChannel::Type> Speakers)
-		{
-			TArray<int32> Slots;
-			bool bIsIdentity = true;
-			for (int32 Channel = 0; Channel < Speakers.Num(); ++Channel)
-			{
-				int32 Slot = INDEX_NONE;
-				for (int32 Index = 0; Index < AUDIO_MIXER_MAX_OUTPUT_CHANNELS; ++Index)
-				{
-					EAudioMixerChannel::Type SpeakerAtIndex = EAudioMixerChannel::Unknown;
-					if (ChannelUtils::GetChannelTypeAtIndex(Index, SpeakerAtIndex) && SpeakerAtIndex == Speakers[Channel])
-					{
-						Slot = Index;
-						break;
-					}
-				}
-
-				// An unknown or repeated speaker has no slot of its own, so fall back to the analyzer's weighting.
-				if (Slot == INDEX_NONE || Slots.Contains(Slot))
-				{
-					return {};
-				}
-				Slots.Add(Slot);
-				bIsIdentity &= (Slot == Channel);
-			}
-			return bIsIdentity ? TArray<int32>() : Slots;
-		}
-
 		// K-weighted energy of the whole sound in back-to-back analysis windows, the last one zero-padded and scaled back
 		// to the real number of frames, so a sound of any length gets a value.
 		class FUngatedLoudness
 		{
 		public:
-			FUngatedLoudness(float SampleRate, int32 InNumChannels, const FLoudnessAnalyzerSettings& Settings)
-				: Analyzer(SampleRate, Settings)
+			FUngatedLoudness(float SampleRate, int32 InNumChannels, const FLKFSNRTSettings& Settings)
+				: Analyzer(SampleRate, Settings.LoudnessAnalyzerSettings)
 				, NumChannels(InNumChannels)
 				, WindowFrames(Analyzer.GetSettings().WindowSize)
 			{
+				Analyzer.SetChannelWeights(Settings.ChannelWeights);
 				Window.SetNumZeroed(WindowFrames * NumChannels);
 				ChannelEnergies.SetNumZeroed(NumChannels);
 			}
@@ -174,12 +143,11 @@ namespace Audio::AnalysisSubsystem
 		class FChunkMeasurements
 		{
 		public:
-			FChunkMeasurements(float SampleRate, int32 InNumChannels, TArray<int32>&& InLoudnessSlots, const FAudioAnalysisSettings& Settings, const FOnsetNRTSettings* OnsetSettings)
-				: NumChannels(InNumChannels)
-				, LoudnessSlots(MoveTemp(InLoudnessSlots))
-				, NumLoudnessChannels(LoudnessSlots.IsEmpty() ? NumChannels : FMath::Max(LoudnessSlots) + 1)
-				, LoudnessWorker(FAnalyzerNRTParameters(SampleRate, NumLoudnessChannels), LoudnessSettings)
-				, UngatedLoudness(SampleRate, NumLoudnessChannels, LoudnessSettings.LoudnessAnalyzerSettings)
+			FChunkMeasurements(float SampleRate, TConstArrayView<EAudioMixerChannel::Type> Speakers, const FAudioAnalysisSettings& Settings, const FOnsetNRTSettings* OnsetSettings)
+				: NumChannels(Speakers.Num())
+				, LoudnessSettings(MakeLoudnessSettings(Speakers))
+				, LoudnessWorker(FAnalyzerNRTParameters(SampleRate, NumChannels), LoudnessSettings)
+				, UngatedLoudness(SampleRate, NumChannels, LoudnessSettings)
 				, TruePeak(NumChannels)
 				, SilenceThreshold(Audio::ConvertToLinear(Settings.SilenceThresholdDb))
 			{
@@ -194,9 +162,8 @@ namespace Audio::AnalysisSubsystem
 			{
 				const int32 NumChunkFrames = Chunk.Num() / NumChannels;
 
-				const TConstArrayView<float> LoudnessChunk = ToLoudnessLayout(Chunk);
-				LoudnessWorker.Analyze(LoudnessChunk, &LoudnessResult);
-				UngatedLoudness.Add(LoudnessChunk);
+				LoudnessWorker.Analyze(Chunk, &LoudnessResult);
+				UngatedLoudness.Add(Chunk);
 
 				TruePeakScratch.SetNumUninitialized(Chunk.Num(), EAllowShrinking::No);
 				TruePeak.ProcessAudio(Chunk.GetData(), NumChunkFrames, TruePeakScratch.GetData());
@@ -233,15 +200,9 @@ namespace Audio::AnalysisSubsystem
 				}
 			}
 
-			/** Index of Channel in LoudnessResult. */
-			int32 GetLoudnessSlot(int32 Channel) const
-			{
-				return LoudnessSlots.IsEmpty() ? Channel : LoudnessSlots[Channel];
-			}
-
 			const int32 NumChannels;
 			int32 NumFrames = 0;
-			const FLKFSNRTSettings LoudnessSettings{};
+			const FLKFSNRTSettings LoudnessSettings;
 			FLKFSNRTResult LoudnessResult;
 			float UngatedLoudnessLufs = FloorDb;
 			TArray<FChannelStats> ChannelStats;
@@ -255,24 +216,12 @@ namespace Audio::AnalysisSubsystem
 			}
 
 		private:
-			TConstArrayView<float> ToLoudnessLayout(TConstArrayView<float> Chunk)
+			// Weighs each channel by its own speaker rather than the mixer's channel order.
+			static FLKFSNRTSettings MakeLoudnessSettings(TConstArrayView<EAudioMixerChannel::Type> Speakers)
 			{
-				if (LoudnessSlots.IsEmpty())
-				{
-					return Chunk;
-				}
-
-				const int32 NumChunkFrames = Chunk.Num() / NumChannels;
-				LoudnessScratch.Reset();
-				LoudnessScratch.SetNumZeroed(NumChunkFrames * NumLoudnessChannels);
-				for (int32 Frame = 0; Frame < NumChunkFrames; ++Frame)
-				{
-					for (int32 Channel = 0; Channel < NumChannels; ++Channel)
-					{
-						LoudnessScratch[Frame * NumLoudnessChannels + LoudnessSlots[Channel]] = Chunk[Frame * NumChannels + Channel];
-					}
-				}
-				return LoudnessScratch;
+				FLKFSNRTSettings Settings;
+				Settings.ChannelWeights = ChannelUtils::GetChannelWeights(Speakers);
+				return Settings;
 			}
 
 			void AccumulateFrame(TConstArrayView<float> Frame, TConstArrayView<float> FrameTruePeaks)
@@ -316,11 +265,8 @@ namespace Audio::AnalysisSubsystem
 				++NumFrames;
 			}
 
-			const TArray<int32> LoudnessSlots;
-			const int32 NumLoudnessChannels;
 			FLKFSNRTWorker LoudnessWorker;
 			FUngatedLoudness UngatedLoudness;
-			TArray<float> LoudnessScratch;
 			FTruePeak TruePeak;
 			TArray<float> TruePeakScratch;
 			TUniquePtr<FOnsetNRTWorker> OnsetWorker;
@@ -440,11 +386,10 @@ namespace Audio::AnalysisSubsystem
 			for (int32 Channel = 0; Channel < NumChannels; ++Channel)
 			{
 				const FChannelStats& Stats = Measurements.ChannelStats[Channel];
-				const int32 Slot = Measurements.GetLoudnessSlot(Channel);
 
 				FAudioChannelAnalysis& ChannelAnalysis = OutReport.Channels.AddDefaulted_GetRef();
 				ChannelAnalysis.ChannelName = GetChannelName(Speakers, Channel);
-				ChannelAnalysis.IntegratedLoudnessLufs = GetGatedLoudness(LoudnessResult.GetChannelLoudnessArray(Slot), LoudnessResult.FindAggregateLoudnessStats(Slot));
+				ChannelAnalysis.IntegratedLoudnessLufs = GetGatedLoudness(LoudnessResult.GetChannelLoudnessArray(Channel), LoudnessResult.FindAggregateLoudnessStats(Channel));
 				ChannelAnalysis.SamplePeakDb = AmplitudeToDb(Stats.MaxAbs);
 				ChannelAnalysis.TruePeakDb = AmplitudeToDb(Stats.TruePeak);
 				ChannelAnalysis.RmsDb = NumFrames > 0 ? AmplitudeToDb(FMath::Sqrt(Stats.SumOfSquares / NumFrames)) : FloorDb;
@@ -745,7 +690,7 @@ namespace Audio::AnalysisSubsystem
 
 		const TArray<EAudioMixerChannel::Type> Speakers = WavFormatUtils::SpeakersToMixerChannels(TArray<EAudioSpeakers>(ChannelOrder));
 		check(Speakers.Num() == NumChannels);
-		FChunkMeasurements Measurements(SampleRate, NumChannels, GetLoudnessSlots(Speakers), Settings, OnsetSettings);
+		FChunkMeasurements Measurements(SampleRate, Speakers, Settings, OnsetSettings);
 		for (int32 ChunkStart = 0; ChunkStart < NumFrames; ChunkStart += ChunkFrames)
 		{
 			if (bCanceled.load(std::memory_order_relaxed))

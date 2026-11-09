@@ -5,11 +5,13 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Audio.h"
+#include "Audio/AudioSpeakers.h"
 #include "AudioEditorModule.h"
 #include "Blueprint/ScriptExceptionCapture.h"
 #include "Editor.h"
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/ScopedCVar.h"
 #include "ObjectTools.h"
 #include "Sound/SoundWave.h"
 #include "Sound/SoundWaveProcedural.h"
@@ -32,8 +34,8 @@ BEGIN_DEFINE_SPEC(
 	USoundWave* Source = nullptr;
 	TArray<TWeakObjectPtr<USoundWave>> Created;
 
-	// One second of mono sine with a trim to the first half.
-	void InitSource()
+	// One second of a 440 Hz sine at half scale.
+	static TArray<int16> MakeSineSamples()
 	{
 		TArray<int16> Samples;
 		Samples.SetNumUninitialized(SampleRate);
@@ -41,6 +43,47 @@ BEGIN_DEFINE_SPEC(
 		{
 			Samples[Index] = static_cast<int16>(16384.f * FMath::Sin(UE_TWO_PI * 440.f * Index / SampleRate));
 		}
+		return Samples;
+	}
+
+	// Quad as the importer stores it: one mono WAV per slot (FL, FR, LS, RS). Only ToneChannel has the sine.
+	USoundWave* MakeQuadWave(int32 ToneChannel)
+	{
+		static constexpr EAudioSpeakers QuadSpeakers[] = { SPEAKER_FrontLeft, SPEAKER_FrontRight, SPEAKER_LeftSurround, SPEAKER_RightSurround };
+		constexpr int32 NumQuadChannels = UE_ARRAY_COUNT(QuadSpeakers);
+
+		USoundWave* Wave = NewObject<USoundWave>();
+		Wave->ChannelOffsets.SetNumZeroed(SPEAKER_Count);
+		Wave->ChannelSizes.SetNumZeroed(SPEAKER_Count);
+
+		const TArray<int16> Sine = MakeSineSamples();
+		TArray<int16> Silence;
+		Silence.SetNumZeroed(Sine.Num());
+
+		TArray<uint8> StoredFiles;
+		for (int32 Channel = 0; Channel < NumQuadChannels; ++Channel)
+		{
+			const TArray<int16>& Samples = Channel == ToneChannel ? Sine : Silence;
+			TArray<uint8> ChannelFile;
+			SerializeWaveFile(ChannelFile, reinterpret_cast<const uint8*>(Samples.GetData()), Samples.Num() * sizeof(int16), 1, SampleRate);
+			Wave->ChannelOffsets[QuadSpeakers[Channel]] = StoredFiles.Num();
+			Wave->ChannelSizes[QuadSpeakers[Channel]] = ChannelFile.Num();
+			StoredFiles.Append(ChannelFile);
+		}
+
+		Wave->RawData.UpdatePayload(FSharedBuffer::Clone(StoredFiles.GetData(), StoredFiles.Num()));
+		Wave->SetImportedSampleRate(SampleRate);
+		Wave->SetSampleRate(SampleRate);
+		Wave->NumChannels = NumQuadChannels;
+		Wave->TotalSamples = Sine.Num() * NumQuadChannels;
+		Wave->Duration = 1.f;
+		return Wave;
+	}
+
+	// One second of mono sine with a trim to the first half.
+	void InitSource()
+	{
+		const TArray<int16> Samples = MakeSineSamples();
 
 		TArray<uint8> WaveFile;
 		SerializeWaveFile(WaveFile, reinterpret_cast<const uint8*>(Samples.GetData()), Samples.Num() * sizeof(int16), 1, SampleRate);
@@ -354,6 +397,52 @@ void FWaveformEditorSubsystemSpec::Define()
 			TestEqual(TEXT("Raised error"), CaptureRaised([this]() { Subsystem->AnalyzeLoudness(Source); }), FString());
 			TestEqual(TEXT("Sample peak dB"), Source->SamplePeakDB, 0.f, 0.05f);
 			TestEqual(TEXT("LUFS gain over the untransformed wave"), Source->LUFS - UntransformedLUFS, 6.02f, 0.1f);
+		});
+
+		It(TEXT("weighs a quad wave's surround channels as surrounds"), [this]()
+		{
+			const FScopedCVar<bool> WeightBySourceLayout(TEXT("au.Loudness.WeightChannelsBySourceLayout"), true);
+
+			Source->Transformations.Reset();
+			TestEqual(TEXT("Raised error for the mono wave"), CaptureRaised([this]() { Subsystem->AnalyzeLoudness(Source); }), FString());
+			const float MonoLUFS = Source->LUFS;
+
+			// A surround weighs sqrt(2), +1.51 dB.
+			for (const int32 SurroundChannel : { 2, 3 })
+			{
+				USoundWave* Quad = MakeQuadWave(SurroundChannel);
+				TestEqual(TEXT("Raised error"), CaptureRaised([this, Quad]() { Subsystem->AnalyzeLoudness(Quad); }), FString());
+				TestEqual(*FString::Printf(TEXT("LUFS of the sine on quad channel %d over the mono sine"), SurroundChannel), Quad->LUFS - MonoLUFS, 1.505f, 0.05f);
+			}
+		});
+
+		It(TEXT("weighs quad channels by the mixer's channel order with the source layout killswitch off"), [this]()
+		{
+			const FScopedCVar<bool> WeightBySourceLayout(TEXT("au.Loudness.WeightChannelsBySourceLayout"), false);
+
+			Source->Transformations.Reset();
+			TestEqual(TEXT("Raised error for the mono wave"), CaptureRaised([this]() { Subsystem->AnalyzeLoudness(Source); }), FString());
+			const float MonoLUFS = Source->LUFS;
+
+			// The third slot of the mixer's order is the center, which weighs 1.
+			USoundWave* Quad = MakeQuadWave(2);
+			TestEqual(TEXT("Raised error for the quad wave"), CaptureRaised([this, Quad]() { Subsystem->AnalyzeLoudness(Quad); }), FString());
+			TestEqual(TEXT("LUFS of the sine on quad channel 2 over the mono sine"), Quad->LUFS - MonoLUFS, 0.f, 0.05f);
+		});
+
+		It(TEXT("weighs an ambisonic wave's channels by the mixer's channel order, as before"), [this]()
+		{
+			const FScopedCVar<bool> WeightBySourceLayout(TEXT("au.Loudness.WeightChannelsBySourceLayout"), true);
+
+			Source->Transformations.Reset();
+			TestEqual(TEXT("Raised error for the mono wave"), CaptureRaised([this]() { Subsystem->AnalyzeLoudness(Source); }), FString());
+			const float MonoLUFS = Source->LUFS;
+
+			// Ambisonics is stored in the quad slots, but its channels are soundfield components, not speaker feeds.
+			USoundWave* Ambisonic = MakeQuadWave(2);
+			Ambisonic->bIsAmbisonics = true;
+			TestEqual(TEXT("Raised error for the ambisonic wave"), CaptureRaised([this, Ambisonic]() { Subsystem->AnalyzeLoudness(Ambisonic); }), FString());
+			TestEqual(TEXT("LUFS of the sine on ambisonic channel 2 over the mono sine"), Ambisonic->LUFS - MonoLUFS, 0.f, 0.05f);
 		});
 
 		It(TEXT("can be undone"), [this]()

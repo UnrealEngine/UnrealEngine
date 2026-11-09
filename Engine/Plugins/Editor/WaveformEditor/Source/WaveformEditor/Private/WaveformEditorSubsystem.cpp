@@ -209,8 +209,8 @@ namespace UE::WaveformEditorSubsystem::Private
 	{
 		TArray<uint8> RawPCMData;
 		uint32 SampleRate = 0;
-		uint16 NumChannels = 0;
-		if (!SoundWave.GetImportedSoundWaveData(RawPCMData, SampleRate, NumChannels) || SampleRate == 0 || NumChannels == 0)
+		TArray<EAudioSpeakers> ChannelOrder;
+		if (!SoundWave.GetImportedSoundWaveData(RawPCMData, SampleRate, ChannelOrder) || SampleRate == 0 || ChannelOrder.IsEmpty())
 		{
 			return false;
 		}
@@ -222,7 +222,7 @@ namespace UE::WaveformEditorSubsystem::Private
 
 		::Audio::FWaveformTransformationWaveInfo TransformationInfo;
 		TransformationInfo.Audio = &Buffer;
-		TransformationInfo.NumChannels = NumChannels;
+		TransformationInfo.NumChannels = ChannelOrder.Num();
 		TransformationInfo.SampleRate = SampleRate;
 		for (const ::Audio::FTransformationPtr& Transformation : SoundWave.CreateTransformations())
 		{
@@ -235,7 +235,7 @@ namespace UE::WaveformEditorSubsystem::Private
 		}
 
 		const float SamplePeakDB = WaveformAudioAnalysis::GetPeakSampleValue(Buffer);
-		const float LUFS = WaveformAudioAnalysis::GetLUFS(Buffer, TransformationInfo.SampleRate, TransformationInfo.NumChannels);
+		const float LUFS = WaveformAudioAnalysis::GetLUFS(Buffer, TransformationInfo.SampleRate, TransformationInfo.NumChannels, WaveformAnalysis::GetLoudnessChannelLayout(SoundWave, ChannelOrder));
 		SoundWave.SetLoudnessValues(LUFS, SamplePeakDB);
 
 		IAssetRegistry::GetChecked().AssetUpdateTags(&SoundWave, EAssetRegistryTagsCaller::FullUpdate);

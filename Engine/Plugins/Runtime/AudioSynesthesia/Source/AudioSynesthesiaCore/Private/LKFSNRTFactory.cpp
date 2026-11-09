@@ -252,6 +252,7 @@ namespace Audio
 		check(ShortTermLoudnessDuration > 0.f);
 
 		Analyzer = MakeUnique<FMultichannelLoudnessAnalyzer>(InParams.SampleRate, InAnalyzerSettings.LoudnessAnalyzerSettings);
+		Analyzer->SetChannelWeights(InAnalyzerSettings.ChannelWeights);
 
 		int32 NumSlidingWindowFrames = Analyzer->GetSettings().WindowSize;
 

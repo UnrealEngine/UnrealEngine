@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "AudioMixerChannel.h"
+#include "Containers/ArrayView.h"
 #include "DSP/AlignedBuffer.h"
 
 #define UE_API WAVEFORMTRANSFORMATIONS_API
@@ -17,7 +19,9 @@ namespace WaveformAudioAnalysis
 	UE_API float GetPeakSampleValue(const Audio::FAlignedFloatBuffer& InputAudio);
 
 	// Gated Loudness K-Weighted relative to Full Scale (Not-Real-Time)
-	UE_API float GetLUFS(const Audio::FAlignedFloatBuffer& InputAudio, float SampleRate, int32 NumChannels);
+	// ChannelLayout is the speaker each interleaved channel feeds. If it's empty or doesn't match NumChannels, channels
+	// are weighed in the mixer's channel order.
+	UE_API float GetLUFS(const Audio::FAlignedFloatBuffer& InputAudio, float SampleRate, int32 NumChannels, TConstArrayView<EAudioMixerChannel::Type> ChannelLayout = {});
 }
 
 #undef UE_API

@@ -27,8 +27,10 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/NamePermissionList.h"
+#include "Misc/Optional.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/ScopedCVar.h"
 #include "ObjectTools.h"
 #include "Sound/SoundWave.h"
 #include "Sound/SoundWaveProcedural.h"
@@ -804,11 +806,12 @@ void FAudioAnalysisSubsystemSpec::Define()
 			// Quad imports as FrontLeft, FrontRight, LeftSurround, RightSurround. The mixer's channel order would weigh
 			// the fourth channel as LFE, which BS.1770 ignores.
 			constexpr int32 RightSurroundChannel = 3;
+			const FScopedCVar<bool> WeightBySourceLayout(TEXT("au.Loudness.WeightChannelsBySourceLayout"), true);
 			USoundWave* Wave = ImportWave(4, 1.f, [](int32 Frame, int32 Channel)
 			{
 				return Channel == RightSurroundChannel ? Sine(Frame, 1000.f, SineAmplitude) : 0.f;
 			}, MaskQuad);
-			AnalyzeOne(Wave, FAudioAnalysisSettings(), Done, [this](const FAudioAnalysisReport& Report)
+			AnalyzeOne(Wave, FAudioAnalysisSettings(), Done, [this, Wave](const FAudioAnalysisReport& Report)
 			{
 				if (!TestEqual(TEXT("Channel reports"), Report.Channels.Num(), 4))
 				{
@@ -820,6 +823,35 @@ void FAudioAnalysisSubsystemSpec::Define()
 				// BS.1770 weighs surrounds by 1.41, +1.5 dB.
 				TestEqual(TEXT("Surround weighs 1.41"), Report.IntegratedLoudnessLufs, Surround.IntegratedLoudnessLufs + 1.505f, 0.01f);
 				TestEqual(TEXT("Ungated loudness"), Report.UngatedLoudnessLufs, Surround.IntegratedLoudnessLufs + 1.505f, 0.05f);
+				TestEqual(TEXT("Integrated loudness matches the stored LUFS"), Report.IntegratedLoudnessLufs, Wave->LUFS, 1e-4f);
+			});
+		});
+
+		LatentIt(TEXT("still weighs quad surround channels as surrounds with the source layout killswitch off"), [this](const FDoneDelegate& Done)
+		{
+			// The killswitch only restores the old stored LUFS, which weighed the fourth channel as LFE.
+			constexpr int32 RightSurroundChannel = 3;
+			// Held until the analysis is done, so the report is made with the killswitch off too.
+			const TSharedRef<TOptional<FScopedCVar<bool>>> WeightBySourceLayout = MakeShared<TOptional<FScopedCVar<bool>>>();
+			WeightBySourceLayout->Emplace(TEXT("au.Loudness.WeightChannelsBySourceLayout"), false);
+			const FDoneDelegate DoneAndRestore = FDoneDelegate::CreateLambda([Done, WeightBySourceLayout]()
+			{
+				WeightBySourceLayout->Reset();
+				Done.Execute();
+			});
+			USoundWave* Wave = ImportWave(4, 1.f, [](int32 Frame, int32 Channel)
+			{
+				return Channel == RightSurroundChannel ? Sine(Frame, 1000.f, SineAmplitude) : 0.f;
+			}, MaskQuad);
+			AnalyzeOne(Wave, FAudioAnalysisSettings(), DoneAndRestore, [this, Wave](const FAudioAnalysisReport& Report)
+			{
+				if (!TestEqual(TEXT("Channel reports"), Report.Channels.Num(), 4))
+				{
+					return;
+				}
+				const FAudioChannelAnalysis& Surround = Report.Channels[RightSurroundChannel];
+				TestEqual(TEXT("Surround weighs 1.41"), Report.IntegratedLoudnessLufs, Surround.IntegratedLoudnessLufs + 1.505f, 0.01f);
+				TestTrue(TEXT("The stored LUFS gives the surround no weight"), Wave->LUFS == -std::numeric_limits<float>::infinity());
 			});
 		});
 
