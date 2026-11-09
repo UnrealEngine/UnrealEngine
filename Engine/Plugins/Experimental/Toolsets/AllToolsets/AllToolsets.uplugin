@@ -8,7 +8,7 @@
 	"EditorOnly": true,
 	"IsExperimentalVersion": true,
 	"NoRedist": true,
-	"EnabledByDefault": false,
+	"EnabledByDefault": true,
 	"Plugins": [
 		{
 			"Name": "AgentPluginToolset",
