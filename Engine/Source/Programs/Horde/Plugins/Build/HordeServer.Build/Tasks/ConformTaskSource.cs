@@ -168,7 +168,7 @@ namespace HordeServer.Tasks
 				ConformTask task = new ConformTask();
 				if (await GetWorkspacesAsync(agent, task.Workspaces, cancellationToken))
 				{
-					task.DriverName = GetConformDriverName(task.Workspaces);
+					task.DriverName = GetConformDriverName(task.Workspaces, agent.Workspaces);
 					LeaseId leaseId = new LeaseId(BinaryIdUtils.CreateNew());
 					if (await AllocateConformLeaseAsync(agent.Id, task.Workspaces, leaseId, cancellationToken))
 					{
@@ -253,13 +253,25 @@ namespace HordeServer.Tasks
 
 		/// <summary>
 		/// Names the driver a conform lease over the given workspaces must run with, or an empty
-		/// string for the default JobDriver. The first non-default answer wins; conflicting answers
-		/// are logged (a single conform process can only run one driver).
+		/// string for the default JobDriver. The first non-default answer wins, with the workspaces the
+		/// agent is moving to ahead of the ones it holds now; conflicting answers are logged (a single
+		/// conform process can only run one driver).
 		/// </summary>
-		string GetConformDriverName(IEnumerable<RpcAgentWorkspace> workspaces)
+		/// <remarks>
+		/// The workspaces the agent holds now count too, because the conform deletes the ones it is
+		/// leaving. A workspace whose driver is the only one able to release what it holds - a Lore SWFS
+		/// instance, which an ordinary delete does not unmount - must be removed by that driver, so an
+		/// agent leaving Lore still conforms with LoreDriver.
+		/// </remarks>
+		/// <param name="pendingWorkspaces">Workspaces the agent is moving to</param>
+		/// <param name="currentWorkspaces">Workspaces the agent holds now</param>
+		internal string GetConformDriverName(IEnumerable<RpcAgentWorkspace> pendingWorkspaces, IEnumerable<AgentWorkspaceInfo> currentWorkspaces)
 		{
+			// Enrichers decide from the materializer named in Method, which is all a probe needs to carry
+			IEnumerable<RpcAgentWorkspace> currentProbes = currentWorkspaces.Select(x => new RpcAgentWorkspace { Identifier = x.Identifier, Method = x.Method ?? String.Empty });
+
 			string driverName = String.Empty;
-			foreach (RpcAgentWorkspace workspace in workspaces)
+			foreach (RpcAgentWorkspace workspace in pendingWorkspaces.Concat(currentProbes))
 			{
 				foreach (IWorkspaceMessageEnricher enricher in _workspaceEnrichers)
 				{

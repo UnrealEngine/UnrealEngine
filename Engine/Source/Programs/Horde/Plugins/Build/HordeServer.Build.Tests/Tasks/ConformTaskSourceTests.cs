@@ -31,6 +31,13 @@ internal sealed class LoreEnricherStub : IWorkspaceMessageEnricher
 		=> Task.CompletedTask;
 
 	/// <inheritdoc/>
+	public string? GetConformDriverName(RpcAgentWorkspace workspace)
+		=> IsLore(workspace) ? "LoreDriver" : null;
+
+	static bool IsLore(RpcAgentWorkspace workspace)
+		=> !String.IsNullOrEmpty(workspace.Method) && workspace.Method.Contains("name=Lore", StringComparison.OrdinalIgnoreCase);
+
+	/// <inheritdoc/>
 	public Task EnrichConformWorkspaceAsync(RpcAgentWorkspace workspace, IAgent agent, CancellationToken cancellationToken)
 	{
 		ConformCalls.Add(workspace.Identifier);
@@ -144,6 +151,25 @@ public class ConformTaskSourceTests : BuildTestSetup
 		RpcAgentWorkspace loreWorkspace = workspaces.First(x => x.Identifier == LoreIdentifier);
 		Assert.AreEqual(LoreEnricherStub.LoreServerAddress, loreWorkspace.ServerAndPort);
 		CollectionAssert.AreEquivalent(new[] { LoreIdentifier, AutoSdkIdentifier }, _enricher.ConformCalls);
+	}
+
+	/// <summary>
+	/// A conform deletes the workspaces the agent is leaving. One that only its own driver can release (a Lore SWFS
+	/// instance) must be removed by that driver, so the conform driver is chosen from the agent's current workspaces
+	/// as well as the pending ones.
+	/// </summary>
+	[TestMethod]
+	public async Task GetConformDriverName_AgentLeavingLore_StillRunsTheLoreDriverAsync()
+	{
+		await using ConformTaskSource conformTaskSource = CreateTaskSourceWithEnricher();
+
+		RpcAgentWorkspace perforceOnly = new() { Identifier = "P4-Only", Method = String.Empty };
+		AgentWorkspaceInfo leavingLore = new(null, null, LoreIdentifier, "Test-Lore", null, false, LoreMethod);
+		AgentWorkspaceInfo perforceHeld = new(null, null, "P4-Only", "//Test/Main", null, false, null);
+
+		Assert.AreEqual("LoreDriver", conformTaskSource.GetConformDriverName([perforceOnly], [leavingLore, perforceHeld]), "Leaving Lore");
+		Assert.AreEqual(String.Empty, conformTaskSource.GetConformDriverName([perforceOnly], [perforceHeld]), "No Lore anywhere");
+		Assert.AreEqual("LoreDriver", conformTaskSource.GetConformDriverName([new RpcAgentWorkspace { Identifier = LoreIdentifier, Method = LoreMethod }], []), "Moving to Lore");
 	}
 
 	/// <summary>
