@@ -1,8 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Reflection;
 using EpicGames.Core;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace UnrealBuildTool.Tests;
@@ -32,6 +37,88 @@ public class WasmToolChainTests
 		Assert.AreEqual("\"/srv/u/we\\\"ird/back\\\\slash/Game.js\"", quote("/srv/u/we\"ird/back\\slash/Game.js"));
 		Assert.AreEqual("\"trailing\\\\\"", quote("trailing\\"));
 		Assert.AreEqual("\"\"", quote(""));
+	}
+
+	[TestMethod]
+	public void TestGetPortFile()
+	{
+		Func<string, string?>? getPortFile = GetWasmToolChainMethod<Func<string, string?>>("GetPortFile");
+		if (getPortFile == null)
+		{
+			Assert.Inconclusive("This UnrealBuildTool has no Wasm platform extension");
+			return;
+		}
+
+		// The port file as em++ names it: up to the first ".py" that ends the value or is followed by ':' and the options
+		Assert.AreEqual($"D:/Team's_UE/{WebGpuPort}", getPortFile($"--use-port=D:/Team's_UE/{WebGpuPort}"));
+		Assert.AreEqual("/srv/ue/Engine/x.port.py", getPortFile("--use-port=/srv/ue/Engine/x.port.py:file=/srv/ue/data.py"));
+		Assert.AreEqual("../Platforms/Wasm/Build/Link/unsigned_heap_offsets.port.py", getPortFile("--use-port=../Platforms/Wasm/Build/Link/unsigned_heap_offsets.port.py"));
+		Assert.AreEqual("/srv/ue:5.9/MyGame/Build/game.port.py", getPortFile("--use-port=/srv/ue:5.9/MyGame/Build/game.port.py:opt=1"));
+		// Not a port file: built-in ports (a name, with options that may end in .py) and other arguments
+		Assert.IsNull(getPortFile("--use-port=sdl2"));
+		Assert.IsNull(getPortFile("--use-port=sdl2:option=a.py"));
+		Assert.IsNull(getPortFile("-sUSE_ZLIB=1"));
+	}
+
+	[TestMethod]
+	public void TestGetPortPackageFiles()
+	{
+		Func<FileReference, ILogger, List<FileReference>>? getPortPackageFiles = GetWasmToolChainMethod<Func<FileReference, ILogger, List<FileReference>>>("GetPortPackageFiles");
+		if (getPortPackageFiles == null)
+		{
+			Assert.Inconclusive("This UnrealBuildTool has no Wasm platform extension");
+			return;
+		}
+
+		DirectoryReference package = DirectoryReference.Combine(new DirectoryReference(Path.GetTempPath()), $"WasmPortPackage-{Guid.NewGuid():N}");
+		try
+		{
+			// A port package as emdawnwebgpu's: the port, its JS libraries and archives; plus what a link must never depend on
+			string[] read = ["game.port.py", "src/library_game.js", "wasm64/libgame.a"];
+			string[] skipped = ["__pycache__/game.port.cpython-313.pyc", "stray.pyc", ".git/config", "Intermediate/x.o", "Saved/x.log", "Binaries/x.wasm", "DerivedDataCache/x.ddp", ".DS_Store", "src/library_game.js~", "src/.library_game.js.swp", "src/library_game.js.swp", "src/#library_game.js#", "src/library_game.js.orig", "src/library_game.js.rej", "src/save.tmp", "wasm64/obj/game.o"];
+			foreach (string file in read.Concat(skipped))
+			{
+				FileReference reference = FileReference.Combine(package, file);
+				DirectoryReference.CreateDirectory(reference.Directory);
+				FileReference.WriteAllText(reference, String.Empty);
+			}
+			FileReference portFile = FileReference.Combine(package, "game.port.py");
+			List<FileReference> files = getPortPackageFiles(portFile, NullLogger.Instance);
+			Assert.IsTrue(files.Select(x => x.MakeRelativeTo(package).Replace('\\', '/')).SequenceEqual(read.Order(StringComparer.Ordinal)), String.Join(", ", files));
+
+			// A missing port adds nothing (em++ reports it); a folder with too many files adds only the port file
+			Assert.AreEqual(0, getPortPackageFiles(FileReference.Combine(package, "missing.port.py"), NullLogger.Instance).Count);
+			for (int index = 0; index < 501; index++)
+			{
+				FileReference.WriteAllText(FileReference.Combine(package, "src", $"generated{index}.js"), String.Empty);
+			}
+			Assert.IsTrue(getPortPackageFiles(portFile, NullLogger.Instance).SequenceEqual([portFile]));
+		}
+		finally
+		{
+			DirectoryReference.Delete(package, true);
+		}
+	}
+
+	[TestMethod]
+	public void TestPortPackageFingerprint()
+	{
+		Func<DirectoryReference, IEnumerable<FileReference>, string>? fingerprint = GetWasmToolChainMethod<Func<DirectoryReference, IEnumerable<FileReference>, string>>("GetPortPackageFingerprint");
+		if (fingerprint == null)
+		{
+			Assert.Inconclusive("This UnrealBuildTool has no Wasm platform extension");
+			return;
+		}
+
+		// The same package under two workspace roots, listed in two orders, gives one fingerprint; a file more or less changes it
+		string[] package = ["emdawnwebgpu.port.py", "webgpu/src/library_webgpu.js", "wasm64/libemdawnwebgpu.a"];
+		DirectoryReference rootA = new(Path.Combine(Path.GetTempPath(), "WorkspaceA", "Engine", "Platforms", "Wasm", "Build", "ThirdParty", "emdawnwebgpu"));
+		DirectoryReference rootB = new(Path.Combine(Path.GetTempPath(), "Team's_UE", "Engine", "Platforms", "Wasm", "Build", "ThirdParty", "emdawnwebgpu"));
+		string fromA = fingerprint(rootA, package.Select(x => FileReference.Combine(rootA, x)));
+		string fromB = fingerprint(rootB, package.Reverse().Select(x => FileReference.Combine(rootB, x)));
+		Assert.AreEqual(fromA, fromB);
+		Assert.AreNotEqual(fromA, fingerprint(rootA, package.Skip(1).Select(x => FileReference.Combine(rootA, x))));
+		Assert.AreNotEqual(fromA, fingerprint(rootA, package.Append("wasm32/libemdawnwebgpu.a").Select(x => FileReference.Combine(rootA, x))));
 	}
 
 	[TestMethod]

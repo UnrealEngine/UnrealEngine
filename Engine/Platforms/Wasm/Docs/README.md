@@ -131,7 +131,10 @@ start with `-s` or `--` (`-sUSE_ZLIB=1`, `--use-port=<file>.py`). Each entry is 
 quotes it for em++'s response file, so an engine path with a space, an apostrophe or a backslash reaches em++ as written, and
 quote characters inside an entry are part of the argument (`-sEXPORTED_FUNCTIONS=['_main','_foo']` works as written). A
 `--use-port` file under a folder whose name has a ':' (Linux, Mac) is passed relative to the link's working directory
-(`Engine/Source`). Shell text with its own quoting goes in the target's `WasmPlatform.ExtraLinkArgs`.
+(`Engine/Source`). Shell text with its own quoting goes in the target's `WasmPlatform.ExtraLinkArgs`. A `--use-port` file
+and the files under its folder are link inputs, so keep a port in its own package folder: editing or deleting one of them
+relinks, but a file added to that folder with no other change relinks only after the port file is edited, the makefile is made
+again or the build is clean (UnrealBuildTool's makefile watches no folders yet; UE-412217).
 
 ## 3. Build, cook, package
 
