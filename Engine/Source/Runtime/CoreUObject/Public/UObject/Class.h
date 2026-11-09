@@ -3722,16 +3722,6 @@ private:
 	UClass.
 -----------------------------------------------------------------------------*/
 
-/** Base definition for C++ class type traits */
-struct FCppClassTypeTraitsBase
-{
-	enum
-	{
-		IsAbstract = false
-	};
-};
-
-
 namespace UE::CoreUObject::Private
 {
 /** The UObject::Serialize overloads a class declares itself, befriended by DECLARE_CLASS2 to see non-public ones */
@@ -3783,9 +3773,9 @@ struct FSerializerClassTraits
 } // namespace UE::CoreUObject::Private
 
 
-/** Defines traits for specific C++ class types */
+/** Base definition for C++ class type traits, calculated from the type */
 template<class CPPCLASS>
-struct TCppClassTypeTraits : public FCppClassTypeTraitsBase
+struct TCppClassTypeTraitsBase
 {
 	enum
 	{
@@ -3794,6 +3784,13 @@ struct TCppClassTypeTraits : public FCppClassTypeTraitsBase
 
 	static_assert(UE::CoreUObject::Private::FSerializerClassTraits::HasMatchedSerializers<CPPCLASS>(),
 		"A class declaring one UObject::Serialize overload has to declare the other, see DECLARE_FARCHIVE_SERIALIZER and DECLARE_FSTRUCTUREDARCHIVE_SERIALIZER");
+};
+
+
+/** Defines traits for specific C++ class types, specialize to override */
+template<class CPPCLASS>
+struct TCppClassTypeTraits : public TCppClassTypeTraitsBase<CPPCLASS>
+{
 };
 
 
