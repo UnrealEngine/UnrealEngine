@@ -277,7 +277,7 @@ void UCommonLazyImage::SetBrushObjectInternal(UTexture* Texture, bool bMatchSize
 	{
 		if (UTexture2DDynamic* AsDynamicTexture = Cast<UTexture2DDynamic>(Texture))
 		{
-			UImage::SetBrushFromTextureDynamic(AsDynamicTexture);
+			UImage::SetBrushFromTextureDynamic(AsDynamicTexture, bMatchSize);
 		}
 		else
 		{
