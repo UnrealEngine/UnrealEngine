@@ -2608,8 +2608,15 @@ void FAudioDevice::RemoveSoundMix(USoundMix* SoundMix)
 	}
 }
 
-void FAudioDevice::RecursivelyCacheSoundClassProperties(USoundClass* CurrentClass, const Audio::FSoundClassCachedProperties& ParentProperties)
+// A child already on the path from the root closes a loop.
+static void CacheChildSoundClassProperties(
+	TMap<USoundClass*, Audio::FSoundClassRuntimeState>& SoundClasses,
+	USoundClass* CurrentClass,
+	const Audio::FSoundClassCachedProperties& ParentProperties,
+	TArray<USoundClass*, TInlineAllocator<16>>& Ancestors)
 {
+	Ancestors.Push(CurrentClass);
+
 	// Iterate over all child nodes and recurse.
 	for (USoundClass* ChildClass : CurrentClass->ChildClasses)
 	{
@@ -2619,7 +2626,11 @@ void FAudioDevice::RecursivelyCacheSoundClassProperties(USoundClass* CurrentClas
 		// Should never be NULL for a properly set up tree.
 		if (ChildClass)
 		{
-			if (State)
+			if (Ancestors.Contains(ChildClass))
+			{
+				UE_LOGF(LogAudio, Error, "Sound Class '%ls' lists its ancestor '%ls' as a child. Remove that ChildClasses entry to break the loop.", *CurrentClass->GetPathName(), *ChildClass->GetPathName());
+			}
+			else if (State)
 			{
 				Audio::FSoundClassCachedProperties* Properties = &State->CachedProperties;
 
@@ -2632,7 +2643,7 @@ void FAudioDevice::RecursivelyCacheSoundClassProperties(USoundClass* CurrentClas
 				// VoiceCenterChannelVolume, RadioFilterVolume, RadioFilterVolumeThreshold, bApplyEffects, BleedStereo, bReverb, and bCenterChannelOnly do not propagate (sub-classes can be non-zero even if parent class is zero)
 
 				// ... and recurse into child nodes.
-				RecursivelyCacheSoundClassProperties(ChildClass, *Properties);
+				CacheChildSoundClassProperties(SoundClasses, ChildClass, *Properties, Ancestors);
 			}
 			else
 			{
@@ -2640,6 +2651,14 @@ void FAudioDevice::RecursivelyCacheSoundClassProperties(USoundClass* CurrentClas
 			}
 		}
 	}
+
+	Ancestors.Pop(EAllowShrinking::No);
+}
+
+void FAudioDevice::RecursivelyCacheSoundClassProperties(USoundClass* CurrentClass, const Audio::FSoundClassCachedProperties& ParentProperties)
+{
+	TArray<USoundClass*, TInlineAllocator<16>> Ancestors;
+	CacheChildSoundClassProperties(SoundClasses, CurrentClass, ParentProperties, Ancestors);
 }
 
 void FAudioDevice::UpdateHighestPriorityReverb()
@@ -2741,7 +2760,11 @@ void FAudioDevice::ParseSoundClasses(float InDeltaTime)
 	}
 }
 
-void FAudioDevice::RecursiveApplyAdjuster(const FSoundClassAdjuster& InAdjuster, USoundClass* InSoundClass)
+static void ApplyAdjusterToSoundClass(
+	TMap<USoundClass*, Audio::FSoundClassRuntimeState>& SoundClasses,
+	const FSoundClassAdjuster& InAdjuster,
+	USoundClass* InSoundClass,
+	TArray<USoundClass*, TInlineAllocator<16>>& Ancestors)
 {
 	// Find the sound class properties so we can apply the adjuster
 	// and find the sound class so we can recurse through the children
@@ -2761,18 +2784,32 @@ void FAudioDevice::RecursiveApplyAdjuster(const FSoundClassAdjuster& InAdjuster,
 		}
 
 		// Recurse through this classes children
+		Ancestors.Push(InSoundClass);
 		for (int32 ChildIdx = 0; ChildIdx < InSoundClass->ChildClasses.Num(); ++ChildIdx)
 		{
-			if (InSoundClass->ChildClasses[ ChildIdx ])
+			// The property cache already logs a loop, so just don't follow it.
+			if (InSoundClass->ChildClasses[ ChildIdx ] && !Ancestors.Contains(InSoundClass->ChildClasses[ ChildIdx ]))
 			{
-				RecursiveApplyAdjuster(InAdjuster, InSoundClass->ChildClasses[ ChildIdx ]);
+				ApplyAdjusterToSoundClass(SoundClasses, InAdjuster, InSoundClass->ChildClasses[ ChildIdx ], Ancestors);
 			}
 		}
+		Ancestors.Pop(EAllowShrinking::No);
 	}
 	else
 	{
 		UE_LOGF(LogAudio, Display, "RecursiveApplyAdjuster failed, likely because we are clearing the level.");
 	}
+}
+
+void FAudioDevice::RecursiveApplyAdjuster(const FSoundClassAdjuster& InAdjuster, USoundClass* InSoundClass)
+{
+	TArray<USoundClass*, TInlineAllocator<16>> Ancestors;
+	// So a loop-closing edge can't lead the adjuster back up into the target's parents.
+	for (USoundClass* Parent = InSoundClass ? InSoundClass->ParentClass.Get() : nullptr; Parent && !Ancestors.Contains(Parent); Parent = Parent->ParentClass)
+	{
+		Ancestors.Add(Parent);
+	}
+	ApplyAdjusterToSoundClass(SoundClasses, InAdjuster, InSoundClass, Ancestors);
 }
 
 void FAudioDevice::UpdateConcurrency(TArray<FWaveInstance*>& WaveInstances, TArray<FActiveSound *>& ActiveSoundsCopy)
