@@ -332,7 +332,7 @@ Enabling the option reuses an existing DataStore checkpoint, or seeds a missing 
 
 DataStore metadata and payload blobs have separate replication paths. Within a region, instances share Redis and segment storage. Across regions, use a separate regional Redis service and explicitly configure transfers between the regional object stores.
 
-`Version: DataStore` downloads retained metadata segments from the source's internal API and merges records into ordinary destination regional logs, recording local completion receipts for fully imported source segments. It currently processes Ref and Cid; it deliberately skips the Blob table even when Blob is listed in `DataStoreTableTypes`. Payload replication populates the local blob index when bytes arrive. Continue to configure a `Version: Blobs` replicator for each payload namespace. It replaces legacy Refs replication. Keep on-demand replication disabled for every namespace serving DDC data.
+`Version: DataStore` with the default `DataStoreReplicationMode: Merge` downloads retained metadata segments from the source's internal API and merges records into ordinary destination regional logs, recording local completion receipts for fully imported source segments. It currently processes Ref and Cid; it deliberately skips the Blob table even when Blob is listed in `DataStoreTableTypes`. Payload replication populates the local blob index when bytes arrive. Continue to configure a `Version: Blobs` replicator for each payload namespace. It replaces legacy Refs replication. Keep on-demand replication disabled for every namespace serving DDC data.
 
 The DataStore replicator discovers keyspace/prefix pairs for each selected table type, then enumerates and imports partitions with bounded parallelism (`MaxParallelReplications`). Segments within each partition are sorted by the typed segment ID and imported sequentially. Successful full-segment receipts skip completed work on later sweeps; failed listings, missing downloads, and failed imports are retried by repeating discovery. It does not use the Refs snapshot bootstrap. Its saved `LastBucket` is an observational high-water mark, not an incremental transfer filter. `SkipSnapshot` and `PageSize` do not provide Refs-style behavior here.
 
@@ -341,6 +341,28 @@ The DataStore replicator discovers keyspace/prefix pairs for each selected table
 Deploy source API support before upgrading workers. The updated worker requires the discovery and partition endpoints and does not fall back to the legacy regional inventory. Discovery alone accepts `?namespace=*` or an omitted filter for eligible keyspaces in the configured current-site S3 buckets, using the same bucket mappings as regional enumeration; wildcard replicator configuration is unsupported. Empty or malformed filters are rejected. A concrete namespace without an applicable policy returns 404.
 
 Memory holds the discovery list and each active partition's complete inventory for sorting. Concurrency is bounded, but metadata bytes are not; one very large partition can still require a large response and allocation. This protocol breaks up the serial regional HTTP inventory without eliminating per-partition S3 LIST costs. Measure discovery size/latency, the largest partition inventory, and time to first import before introducing pagination or byte limits.
+
+### Seeding a Region
+
+Set `DataStoreReplicationMode: Seed` on a `Version: DataStore` replicator to populate a destination before enabling local merging. Seed copies Ref/Cid segment bytes unchanged into the destination object store, preserving their segment IDs. It skips destination files with the same name and size, and retries missing or incorrectly sized files on subsequent sweeps. It does not compare or merge records against local values, or write segment completion receipts.
+
+Use Seed only for initial population. Local writes while seeding can produce record version mismatches because segment replay does not provide the conflict resolution of Merge. Once seeding is complete, change the setting to `Merge` (or remove it) and restart the replicator before accepting local writes. Enable merge-aware Ref writes (`DataStore.RefMergeWritesEnabled`) in every region before using Merge. Merge revisits retained source segments and creates its normal receipts; the seed checkpoint does not skip this work. Switching modes does not repair version disagreements already introduced by concurrent writes.
+
+Seed does not publish segment notifications, which would trigger worker hydration. Reconcile the destination logs and hydrate their partitions, or restart destination readers after seeding, before relying on the copied data. Existing resident readers are not updated by the copy itself. Other DataStore startup, maintenance, and request paths can still hydrate worker partitions independently of the replicator mode.
+
+This avoids replication-driven record hydration and local merge-log writes, but still lists both regions' segment inventories and stages each active download in a temporary file before uploading it. `MaxParallelReplications` bounds active partition transfers, not total inventory memory or temporary bytes. Payload blobs still require their separate Blobs replicator.
+
+```yaml
+# One entry under Replication.Replicators (worker.config.Replication.Replicators in Helm):
+ReplicatorName: region-a-seed
+NamespaceToReplicate: my-studio.ddc # Use Namespace in Helm values.
+SourceSite: region-a
+Version: DataStore
+DataStoreReplicationMode: Seed
+MaxParallelReplications: 4
+```
+
+Both the worker and API Helm configuration templates pass through `DataStoreReplicationMode`; omitting it preserves Merge.
 
 For example, this **application configuration** on region B pulls metadata and one namespace's payloads from region A:
 

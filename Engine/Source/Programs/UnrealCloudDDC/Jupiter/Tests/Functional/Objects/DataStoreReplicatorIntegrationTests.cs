@@ -387,10 +387,12 @@ namespace Jupiter.FunctionalTests.Replication
 		}
 
 		[TestMethod]
-		public async Task ReplicateSegmentToRealObjectStoreAsync()
+		[DataRow(DataStoreReplicationMode.Merge)]
+		[DataRow(DataStoreReplicationMode.Seed)]
+		public async Task ReplicateSegmentToRealObjectStoreAsync(DataStoreReplicationMode mode)
 		{
 			KeyspaceId keyspace = _keyspace;
-			// CID imports use the normal regional log, with no copied source segments.
+			// Merge uses a new regional log; Seed preserves the original physical segment.
 			TableType type = TableType.Cid;
 			const string Prefix = "ab";
 			DataStoreSegmentId segmentId = DataStoreSegmentId.NewId();
@@ -405,6 +407,7 @@ namespace Jupiter.FunctionalTests.Replication
 				MaxParallelReplications = 4,
 				NamespaceToReplicate = _keyspace.ToString(),
 				ReplicatorName = "test-datastore-replicator-integration",
+				DataStoreReplicationMode = mode,
 				Version = ReplicatorVersion.DataStore,
 				DataStoreTableTypes = new[] { type.ToString() },
 			};
@@ -430,6 +433,12 @@ namespace Jupiter.FunctionalTests.Replication
 			handler.Verify();
 
 			IDataStoreTableService tableService = Server.Services.GetRequiredService<IDataStoreTableService>();
+			if (mode == DataStoreReplicationMode.Seed)
+			{
+				Assert.IsFalse(tableService.IsPrefixHydrated(type, keyspace, Prefix));
+				Assert.IsFalse(await replicator.TriggerNewReplicationsAsync(), "Seed should skip the existing object before any reader hydration.");
+				await Server.Services.GetRequiredService<IDataStoreTableLogService>().GetLogFor(keyspace, type, Prefix).ReconcileLogEntriesAsync(allowUploads: false);
+			}
 			DataStorePartitionValue value = (await tableService.GetTableByType<DataStoreCidRecord>().ReadWithoutRefreshAsync(keyspace, Prefix, key, default))!.Value;
 			value.AsObject(out DataStoreCidRecord actual);
 			Assert.AreEqual(record, actual);
@@ -437,7 +446,14 @@ namespace Jupiter.FunctionalTests.Replication
 			IDataStoreObjectStore objectStore = Server.Services.GetRequiredService<IDataStoreObjectStore>();
 			List<DataStoreFile> files = await objectStore.EnumerateFilesAsync(keyspace, remotePrefix, default).ToListAsync();
 			Assert.AreEqual(1, files.Count);
-			Assert.AreNotEqual(segmentId + ".bulk", files[0].Path);
+			if (mode == DataStoreReplicationMode.Seed)
+			{
+				Assert.AreEqual(segmentId + ".bulk", files[0].Path);
+			}
+			else
+			{
+				Assert.AreNotEqual(segmentId + ".bulk", files[0].Path);
+			}
 			string remotePath = remotePrefix + files[0].Path;
 			FileInfo verifyFile = new FileInfo(Path.Combine(Path.GetTempPath(), $"verify-{Guid.NewGuid():N}.bulk"));
 			try
@@ -455,7 +471,7 @@ namespace Jupiter.FunctionalTests.Replication
 				}
 			}
 
-			Assert.IsFalse(await replicator.TriggerNewReplicationsAsync(), "The durable import receipt should suppress another download.");
+			Assert.IsFalse(await replicator.TriggerNewReplicationsAsync(), "A durable import receipt or copied segment should suppress another download.");
 		}
 	}
 }

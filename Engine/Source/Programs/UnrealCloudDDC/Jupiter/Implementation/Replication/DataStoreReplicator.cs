@@ -23,9 +23,10 @@ namespace Jupiter.Implementation
 	///
 	/// Data Store segments are written per region into an object store (e.g. S3). This replicator polls the source
 	/// region's ReplicationLogController for namespace-selected partitions and enumerates them in bounded parallel tasks.
-	/// Each record type merges into ordinary regional logs
+	/// In Merge mode, each record type merges into ordinary regional logs
 	/// using local physical-source-segment receipts. Native source metadata survives onward forwarding through local
-	/// flushes. Enable replication only after merge-aware Ref writes are enabled in every region.
+	/// flushes. Enable merging only after merge-aware Ref writes are enabled in every region.
+	/// Seed mode copies unchanged segments into regional object storage without importing their records.
 	/// </summary>
 	public class DataStoreReplicator : IReplicator
 	{
@@ -42,6 +43,8 @@ namespace Jupiter.Implementation
 		private readonly DataStoreState _replicationState = new();
 		private int _replicationRunning;
 		private readonly DataStoreMergeImporter _mergeImporter;
+		private readonly IDataStoreObjectStore _objectStore;
+		private readonly DataStoreReplicationMode _mode;
 		private readonly string _source;
 		private readonly INamespacePolicyResolver _namespacePolicyResolver;
 		private CancellationTokenSource _replicationTokenSource = new CancellationTokenSource();
@@ -52,8 +55,14 @@ namespace Jupiter.Implementation
 
 		private static readonly JsonSerializerOptions DefaultSerializerSettings = ConfigureJsonOptions();
 
-		public DataStoreReplicator(ReplicatorSettings replicatorSettings, ClusterSettings clusterSettings, IHttpClientFactory httpClientFactory, ReplicatorStateStore stateStore, IServiceCredentials serviceCredentials, ILogger<DataStoreReplicator> logger, Meter meter, DataStoreMergeImporter mergeImporter, INamespacePolicyResolver namespacePolicyResolver)
+		public DataStoreReplicator(ReplicatorSettings replicatorSettings, ClusterSettings clusterSettings, IHttpClientFactory httpClientFactory, ReplicatorStateStore stateStore, IServiceCredentials serviceCredentials, ILogger<DataStoreReplicator> logger, Meter meter, DataStoreMergeImporter mergeImporter, INamespacePolicyResolver namespacePolicyResolver, IDataStoreObjectStore objectStore)
 		{
+			if (!Enum.IsDefined(replicatorSettings.DataStoreReplicationMode))
+			{
+				throw new ArgumentException("Unknown DataStore replication mode.", nameof(replicatorSettings));
+			}
+			_mode = replicatorSettings.DataStoreReplicationMode;
+			_objectStore = objectStore;
 			_name = replicatorSettings.ReplicatorName;
 			_namespace = new NamespaceId(replicatorSettings.NamespaceToReplicate);
 			_replicatorSettings = replicatorSettings;
@@ -168,7 +177,7 @@ namespace Jupiter.Implementation
 
 				Info.CountOfRunningReplications = 0;
 
-				_logger.LogInformation("{Name} Starting data store segment replication for table types {TableTypes}. MaxParallelism: {MaxParallelism}", _name, _tableTypes, _replicatorSettings.MaxParallelReplications);
+				_logger.LogInformation("{Name} Starting data store segment replication in {Mode} mode for table types {TableTypes}. MaxParallelism: {MaxParallelism}", _name, _mode, _tableTypes, _replicatorSettings.MaxParallelReplications);
 
 				foreach (TableType type in _tableTypes)
 				{
@@ -241,6 +250,14 @@ namespace Jupiter.Implementation
 						{
 							throw new InvalidDataException("DataStore inventory contains a segment outside the requested partition.");
 						}
+						HashSet<(string Path, long Size)> existingSegments = new();
+						if (_mode == DataStoreReplicationMode.Seed)
+						{
+							await foreach (DataStoreFile file in _objectStore.EnumerateFilesAsync(partition.Keyspace, $"Objects/{type}/{partition.Keyspace}/{partition.Prefix}/", cancellationToken))
+							{
+								existingSegments.Add((file.Path, file.Size));
+							}
+						}
 						foreach (DataStoreSegmentReplicationLogEvent segment in inventory.Events.OrderBy(segment => segment.SegmentId))
 						{
 							long observed = segment.SegmentId.AsTimeOffset().ToUnixTimeSeconds();
@@ -252,15 +269,18 @@ namespace Jupiter.Implementation
 							try
 							{
 								LogReplicationHeartbeat();
-								if (await _mergeImporter.ImportAsync(_source, segment,
-									(file, downloadToken) => DownloadSegmentToFileAsync(segment, file, downloadToken), cancellationToken))
+								bool replicated = _mode == DataStoreReplicationMode.Seed
+									? await SeedSegmentAsync(segment, existingSegments, cancellationToken)
+									: await _mergeImporter.ImportAsync(_source, segment,
+										(file, downloadToken) => DownloadSegmentToFileAsync(segment, file, downloadToken), cancellationToken);
+								if (replicated)
 								{
 									Interlocked.Increment(ref completed);
 								}
 							}
 							catch (Exception exception) when (exception is not OperationCanceledException)
 							{
-								_logger.LogError(exception, "{Name} failed to merge segment {Segment} for {Keyspace}/{Prefix}; the next discovery will retry it", _name, segment.SegmentId, segment.Keyspace, segment.Prefix);
+								_logger.LogError(exception, "{Name} failed to replicate segment {Segment} for {Keyspace}/{Prefix}; the next discovery will retry it", _name, segment.SegmentId, segment.Keyspace, segment.Prefix);
 							}
 						}
 					}
@@ -270,6 +290,33 @@ namespace Jupiter.Implementation
 					}
 				});
 			return (completed, newest);
+		}
+
+		private async Task<bool> SeedSegmentAsync(DataStoreSegmentReplicationLogEvent segment, HashSet<(string Path, long Size)> existingSegments, CancellationToken cancellationToken)
+		{
+			string fileName = $"{segment.SegmentId}.bulk";
+			if (existingSegments.Contains((fileName, segment.Size)))
+			{
+				return false;
+			}
+
+			FileInfo temporary = new(Path.Combine(Path.GetTempPath(), $"datastore-seed-{Guid.NewGuid():N}.bulk"));
+			try
+			{
+				if (!await DownloadSegmentToFileAsync(segment, temporary, cancellationToken))
+				{
+					return false;
+				}
+				cancellationToken.ThrowIfCancellationRequested();
+				await _objectStore.PutFileAsync(segment.Keyspace, temporary, $"Objects/{segment.Type}/{segment.Keyspace}/{segment.Prefix}/{fileName}", cancellationToken);
+				existingSegments.Add((fileName, segment.Size));
+				// Seed only durable segments. Receipts would suppress the later merge, and notifications would hydrate workers.
+				return true;
+			}
+			finally
+			{
+				File.Delete(temporary.FullName);
+			}
 		}
 
 		private async Task<bool> DownloadSegmentToFileAsync(DataStoreSegmentReplicationLogEvent segment, FileInfo destination, CancellationToken cancellationToken)

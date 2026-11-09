@@ -90,6 +90,12 @@ namespace Jupiter
 		public int PageSize { get; set; } = 1000;
 
 		/// <summary>
+		/// Merge records into regional logs by default, or copy unchanged segments to seed a region before enabling Merge.
+		/// Seed does not resolve record versions against local writes and can cause version mismatches.
+		/// </summary>
+		public DataStoreReplicationMode DataStoreReplicationMode { get; set; } = DataStoreReplicationMode.Merge;
+
+		/// <summary>
 		/// For the DataStore replicator only: restricts which data store table types are replicated.
 		/// Leave null or empty to replicate all tables whose records support merging.
 		/// </summary>
@@ -98,11 +104,19 @@ namespace Jupiter
 
 	}
 
+	public enum DataStoreReplicationMode
+	{
+		/// <summary>Merge records into local regional logs and record completed imports.</summary>
+		Merge,
+		/// <summary>Copy segments unchanged for initial seeding; switch to Merge before accepting local writes.</summary>
+		Seed
+	}
+
 	public enum ReplicatorVersion
 	{
 		Refs,
 		Blobs,
-		/// <summary>Merge DataStore records; enable only after merge-aware Ref writes are enabled in every region.</summary>
+		/// <summary>Replicate DataStore metadata using the configured DataStoreReplicationMode.</summary>
 		DataStore
 	}
 
