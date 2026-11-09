@@ -9,10 +9,12 @@ void UUnrealCanvasProjectSettings::PostEditChangeProperty(FPropertyChangedEvent&
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	// Switching the project target swaps the --project-config the server was
-	// launched with; the registry is locked per process, so restart.
-	if (PropertyChangedEvent.Property &&
-		PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UUnrealCanvasProjectSettings, ProjectTarget))
+	// Both reach the server only at launch: switching the project target swaps the
+	// --project-config (the registry is locked per process), and the server reads
+	// its catalogs when it starts. So restart.
+	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UUnrealCanvasProjectSettings, ProjectTarget)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UUnrealCanvasProjectSettings, ExtensionCatalog))
 	{
 		if (FUnrealCanvasBridgeModule* Module = FModuleManager::GetModulePtr<FUnrealCanvasBridgeModule>("UnrealCanvasBridge"))
 		{

@@ -1575,6 +1575,32 @@ void FUnrealCanvasBridgeModule::FinishLaunchServer(const FString& ServerExe, con
 			*ProjectConfigPath, Version.Major, Version.Minor, Version.Patch);
 	}
 
+	// Extension catalog: the server trusts a catalog it is launched with, and from 0.21.0 installs
+	// what that catalog marks to install by default as it starts.
+	//
+	// Gated on Version.IsAtLeast(0, 19, 0): older builds take --plugins-catalog as a folder only,
+	// so a URL would show there as a broken catalog.
+	const FString& ExtensionCatalog = GetDefault<UUnrealCanvasProjectSettings>()->ExtensionCatalog;
+	if (!ExtensionCatalog.IsEmpty() && Version.IsAtLeast(0, 19, 0))
+	{
+		FString CatalogArg = ExtensionCatalog;
+#if PLATFORM_WINDOWS
+		// Windows reads a backslash before the closing quote as escaping it; doubled, it stays one
+		// backslash, so a folder like C:\Catalog\ arrives as written.
+		for (int32 Index = ExtensionCatalog.Len() - 1; Index >= 0 && ExtensionCatalog[Index] == TEXT('\\'); --Index)
+		{
+			CatalogArg.AppendChar(TEXT('\\'));
+		}
+#endif
+		Args += FString::Printf(TEXT(" --plugins-catalog \"%s\""), *CatalogArg);
+	}
+	else if (!ExtensionCatalog.IsEmpty())
+	{
+		UE_LOGF(LogUnrealCanvasBridge, Log,
+			"[UnrealCanvasBridge] Skipping --plugins-catalog \"%ls\": server version %u.%u.%u predates 0.19.0, which reads a catalog URL.",
+			*ExtensionCatalog, Version.Major, Version.Minor, Version.Patch);
+	}
+
 	uint32 ProcessId = 0;
 	const bool bLaunchDetached = false;
 	const bool bLaunchHidden = true;
