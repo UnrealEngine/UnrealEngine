@@ -23,6 +23,13 @@ struct FWasmPlatformMisc : public FGenericPlatformMisc
 	static CORE_API void RequestExit(bool Force, const TCHAR* CallSite = nullptr);
 	static CORE_API void RequestExitWithStatus(bool Force, uint8 ReturnCode, const TCHAR* CallSite = nullptr);
 	static CORE_API bool HasOverriddenReturnCode(uint8* OverriddenReturnCodeToUsePtr);
+	/** The browser shows no dialog: logs the box and answers as the generic version does (OkCancel: Cancel), and keeps its text
+	 *  for GetExitMessage */
+	static CORE_API EAppReturnType::Type MessageBoxExt(EAppMsgType::Type MsgType, const TCHAR* Text, const TCHAR* Caption);
+	/** Why the engine is exiting, for the page's end card: the text of the message box answered in the frame that requested the
+	 *  exit (a map that is not packaged: the box returns Cancel and UGameInstance::StartGameInstance exits), else empty.
+	 *  bOutQuestion: the box asked a question (any type but Ok) that nobody could answer */
+	static CORE_API FString GetExitMessage(bool* bOutQuestion = nullptr);
 	static CORE_API FString GetOSVersion();
 	static CORE_API FString GetCPUBrand();
 	static CORE_API FString GetCPUVendor();

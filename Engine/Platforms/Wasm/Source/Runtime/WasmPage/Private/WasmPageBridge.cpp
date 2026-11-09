@@ -4,6 +4,7 @@
 // sends the same events.
 
 #include "WasmPageBridge.h"
+#include "Dom/JsonObject.h"
 #include "HAL/IConsoleManager.h"
 #include "Engine/Engine.h"
 #include "GameFramework/GameUserSettings.h"
@@ -14,6 +15,9 @@
 #include "Misc/DelayedAutoRegister.h"
 #include "Misc/Parse.h"
 #include "Modules/ModuleManager.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 #include "UObject/UObjectGlobals.h"
 
 #include <atomic>
@@ -502,10 +506,16 @@ namespace UE::WasmPage
 		FCoreUObjectDelegates::PostLoadMapWithWorld.AddStatic(&OnPostLoadMap);
 		FCoreDelegates::OnEndFrame.AddStatic(&OnEndFrame);
 		// The page shows its end card when the engine exits (QuitGame, the console's exit, -UERunExitAfterReady);
-		// a critical error is code 3 (the run harness's exit codes), else 0
+		// a critical error is code 3 (the run harness's exit codes), else 0. The card says why when the engine exited on a
+		// message box the browser could not show (FWasmPlatformMisc::GetExitMessage: a map that is not packaged)
 		FCoreDelegates::OnEnginePreExit.AddStatic([]()
 		{
-			FWasmPageBridge::DispatchExit(GIsCriticalError ? 3 : 0);
+			bool bQuestion = false;
+			FString Message;
+#if PLATFORM_WASM
+			Message = FPlatformMisc::GetExitMessage(&bQuestion);
+#endif
+			FWasmPageBridge::DispatchExit(GIsCriticalError ? 3 : 0, Message, bQuestion);
 		});
 	});
 }
@@ -578,7 +588,37 @@ void FWasmPageBridge::DispatchEvent(const char* EventName)
 
 void FWasmPageBridge::DispatchExit(int32 Code)
 {
+	DispatchExit(Code, FString(), false);
+}
+
+void FWasmPageBridge::DispatchExit(int32 Code, const FString& Message, bool bQuestion)
+{
 #if PLATFORM_WASM
+	if (!Message.IsEmpty())
+	{
+		// The page reads the text later, on the browser's main thread: it stays in a buffer that outlives the engine (the exit
+		// happens once; a second call keeps the first text). Also a console line, for the harness and the log
+		static char GExitMessage[4100] = {};   // 1000 characters of UTF-8
+		static std::atomic<bool> bWritten{ false };
+		if (!bWritten.exchange(true))
+		{
+			const FString Text = Message.Left(1000);
+			FCStringAnsi::Strncpy(GExitMessage, TCHAR_TO_UTF8(*Text), sizeof(GExitMessage));
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("code"), Code);
+			Json->SetBoolField(TEXT("question"), bQuestion);
+			Json->SetStringField(TEXT("message"), Text);
+			FString Line;
+			FJsonSerializer::Serialize(Json, TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Line));
+			printf("UE_RUN EXIT_MESSAGE %s\n", TCHAR_TO_UTF8(*Line));
+			fflush(stdout);
+		}
+		const int32 bDone = UE::WasmPage::State().bExitRequested ? 1 : 0;
+		MAIN_THREAD_ASYNC_EM_ASM({
+			if (typeof window !== 'undefined' && window.dispatchEvent) window.dispatchEvent(new CustomEvent('ue-exit', { detail: { code: $0, done: !!$1, message: UTF8ToString($2), question: !!$3 } }));
+		}, Code, bDone, GExitMessage, bQuestion ? 1 : 0);
+		return;
+	}
 	// done: the engine already printed "UE_RUN DONE" (-UERunExitAfterReady), so the page does not print it again
 	const int32 bDoneLogged = UE::WasmPage::State().bExitRequested ? 1 : 0;
 	MAIN_THREAD_ASYNC_EM_ASM({
