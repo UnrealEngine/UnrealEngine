@@ -160,8 +160,11 @@ phone or tablet) passes `-WebScreenPercentage=NN` and
 
 `wasm-tiers.json` at the stage root (UAT WriteTiers): `{"version": 1, "sm5": bool, "deferred": bool, "shaderPlatforms": [...]}`
 with `ES3_1` (mobile forward, always), `ES3_1_DEFERRED` (mobile deferred, `bTargetMobileDeferredTier`) and `SM5` (desktop,
-the `bTargetDesktopTier` opt-in). The page (wasm-compat.js) picks forward on phones and tablets and on GPUs below the GPU
-check's class, deferred on desktop-class GPUs, and desktop only where the stage lists SM5, and passes:
+the `bTargetDesktopTier` opt-in). `"requirements"` names, per listed tier above forward, what the RHI checks on the device before it runs that tier:
+`{"ES3_1_DEFERRED": {"limits": {"maxColorAttachments": 4, "maxColorAttachmentBytesPerSample": 32}}}` (5 and 40 with
+`r.Mobile.ExtendedGBuffer`), and for `SM5` its limits and features. The page (wasm-compat.js) picks forward on phones and tablets
+and on GPUs below the GPU check's class, deferred on desktop-class GPUs, and desktop only where the stage lists SM5; a tier whose
+requirements the adapter falls short of is not picked (the RHI would run forward). It passes:
 
 | Tier | Switches |
 | --- | --- |

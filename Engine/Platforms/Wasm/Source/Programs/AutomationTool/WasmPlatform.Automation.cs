@@ -2848,7 +2848,10 @@ public class WasmPlatform : Platform
 	/// stages none of its shader files, so the page must not pick it:
 	/// the setting alone would claim "sm5": true for a stage the desktop renderer cannot run on. The page's compat check
 	/// (wasm-compat.js tiers()) reads "sm5", "deferred" and "shaderPlatforms"; a stage without the file is forward only.
-	/// Format v1: {"version": 1, "sm5": bool, "deferred": bool, "shaderPlatforms": ["ES3_1", ("ES3_1_DEFERRED",) ("SM5")]}</summary>
+	/// "requirements" names, for each listed tier above forward, what the WebGPU RHI checks on the device before it runs that tier
+	/// (DeferredTierRequirements, DesktopTierRequirements), so the page's pick falls back as the RHI does.
+	/// Format v1: {"version": 1, "sm5": bool, "deferred": bool, "shaderPlatforms": ["ES3_1", ("ES3_1_DEFERRED",) ("SM5")],
+	/// "requirements": {("ES3_1_DEFERRED": {"limits": {...}},) ("SM5": {"limits": {...}, "features": [...]})}}</summary>
 	static void WriteTiers(ProjectParams Params, DeploymentContext SC)
 	{
 		(bool bDesktopSetting, bool bDeferredSetting) = TargetedTiers(Params, SC);
@@ -2896,7 +2899,7 @@ public class WasmPlatform : Platform
 				bDesktopTier = bOn && bFiles;
 			}
 		}
-		string Json = BuildTiersJson(bDesktopTier, bDeferredTier);
+		string Json = BuildTiersJson(bDeferredTier ? DeferredTierRequirements(Params, SC) : null, bDesktopTier ? DesktopTierRequirements : null);
 		System.IO.File.WriteAllText(Path.Combine(SC.StageDirectory.FullName, "wasm-tiers.json"), Json, new UTF8Encoding(false));
 		Logger.LogInformation("Wasm: wasm-tiers.json: {Tiers}", "forward" + (bDeferredTier ? ", deferred" : "") + (bDesktopTier ? ", desktop" : "") + (bDeferredTier || bDesktopTier ? " tiers" : " tier only"));
 	}
@@ -2904,7 +2907,7 @@ public class WasmPlatform : Platform
 	/// <summary>The renderer tiers the project cooks beside forward: bTargetDesktopTier and bTargetMobileDeferredTier</summary>
 	static (bool bDesktopTier, bool bDeferredTier) TargetedTiers(ProjectParams Params, DeploymentContext SC)
 	{
-		ConfigHierarchy EngineConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(Params.RawProjectPath), SC.StageTargetPlatform.IniPlatformType, SC.CustomConfig);
+		ConfigHierarchy EngineConfig = StageEngineConfig(Params, SC);
 		bool bDesktopTier = false;
 		bool bDeferredTier = false;
 		EngineConfig.GetBool("/Script/WasmTargetPlatform.WasmTargetSettings", "bTargetDesktopTier", out bDesktopTier);
@@ -2912,20 +2915,196 @@ public class WasmPlatform : Platform
 		return (bDesktopTier, bDeferredTier);
 	}
 
-	/// <summary>wasm-tiers.json's text (WriteTiers)</summary>
-	static string BuildTiersJson(bool bDesktopTier, bool bDeferredTier)
+	/// <summary>The engine ini the staged game reads: the project's, with the stage platform's and the custom config's layers</summary>
+	/// <param name="Params">The BuildCookRun parameters (the project)</param>
+	/// <param name="SC">The staging context (the stage's platform and custom config)</param>
+	/// <returns>The engine config hierarchy</returns>
+	static ConfigHierarchy StageEngineConfig(ProjectParams Params, DeploymentContext SC) =>
+		ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(Params.RawProjectPath), SC.StageTargetPlatform.IniPlatformType, SC.CustomConfig);
+
+	/// <summary>An integer renderer console variable as the stage's game and its cook set it at start, for the web platform and its
+	/// device profile (as IConsoleManager::VisitPlatformCVarsForEmulation does for the cook): [/Script/Engine.RendererSettings] and
+	/// [/Script/Engine.RendererOverrideSettings] (ECVF_SetByProjectSetting, in that order), then [SystemSettings] and
+	/// [ConsoleVariables] (ECVF_SetBySystemSettingsIni), then the platform's device profile ([Wasm DeviceProfile] CVars, its own
+	/// entry over its base profiles'; ECVF_SetByDeviceProfile): the last entry that sets it wins, and its text is read as the engine
+	/// reads it (CVarInt). The command line, -dpcvars, device profile fragments and memory buckets are not seen. A child profile that
+	/// the page's device gets at run time (WasmDeviceProfileSelector) and that gives another value gets a warning: its RHI decides on
+	/// that value, and the page follows the RHI's tier event there</summary>
+	/// <param name="Params">The BuildCookRun parameters (the project)</param>
+	/// <param name="SC">The staging context (the stage's platform and custom config)</param>
+	/// <param name="Name">The console variable, such as "r.Mobile.ExtendedGBuffer"</param>
+	/// <param name="Default">The console variable's own default</param>
+	/// <returns>The value; Default when nothing sets it</returns>
+	static int RendererCVarInt(ProjectParams Params, DeploymentContext SC, string Name, int Default)
+	{
+		ConfigHierarchy EngineConfig = StageEngineConfig(Params, SC);
+		ConfigHierarchy Profiles = StageDeviceProfiles(Params, SC);
+		string Text = null;
+		string[] Sections = ["/Script/Engine.RendererSettings", "/Script/Engine.RendererOverrideSettings", "SystemSettings", "ConsoleVariables"];
+		foreach (string Section in Sections)
+		{
+			if (EngineConfig.TryGetValues(Section, Name, out IReadOnlyList<string> Entries) && Entries.Count > 0)
+			{
+				Text = Entries[^1];
+			}
+		}
+		string PlatformProfile = SC.StageTargetPlatform.IniPlatformType.ToString();
+		int Value = CVarInt(HumanFriendlyCVar(DeviceProfileCVar(Profiles, PlatformProfile, Name) ?? Text), Default);
+		foreach (string Section in Profiles.SectionNames.Where(x => x.EndsWith(" DeviceProfile", StringComparison.Ordinal)).OrderBy(x => x, StringComparer.Ordinal))
+		{
+			string Profile = Section[..^" DeviceProfile".Length];
+			if (!Profile.Equals(PlatformProfile, StringComparison.OrdinalIgnoreCase) && DeviceProfileChain(Profiles, Profile).Contains(PlatformProfile, StringComparer.OrdinalIgnoreCase))
+			{
+				string ChildText = DeviceProfileCVar(Profiles, Profile, Name);
+				int ChildValue = CVarInt(HumanFriendlyCVar(ChildText), Default);
+				if (ChildText != null && ChildValue != Value)
+				{
+					Logger.LogWarning("Wasm: device profile {Profile} sets {CVar}={ChildValue}, but the web platform's profile and the cook use {Value}: wasm-tiers.json follows the cook, so on devices of that profile the page's tier pick may differ from the RHI's", Profile, Name, ChildValue, Value);
+				}
+			}
+		}
+		return Value;
+	}
+
+	/// <summary>The device profile ini the staged game reads (DeviceProfiles.ini): the engine ini's layers with each Engine.ini name
+	/// read as DeviceProfiles.ini (BaseDeviceProfiles.ini, the platform's BaseWasmDeviceProfiles.ini, the project's
+	/// DefaultDeviceProfiles.ini and WasmDeviceProfiles.ini...), the files that exist; UnrealBuildTool's ConfigHierarchyType has no
+	/// DeviceProfiles entry</summary>
+	/// <param name="Params">The BuildCookRun parameters (the project)</param>
+	/// <param name="SC">The staging context (the stage's platform and custom config)</param>
+	/// <returns>The device profile config hierarchy</returns>
+	static ConfigHierarchy StageDeviceProfiles(ProjectParams Params, DeploymentContext SC)
+	{
+		IEnumerable<FileReference> Files = ConfigHierarchy.EnumerateConfigFileLocations(ConfigHierarchyType.Engine, DirectoryReference.FromFile(Params.RawProjectPath), SC.StageTargetPlatform.IniPlatformType, SC.CustomConfig, null)
+			.Where(x => x.GetFileName().EndsWith("Engine.ini", StringComparison.OrdinalIgnoreCase))
+			.Select(x => FileReference.Combine(x.Directory, $"{x.GetFileName()[..^"Engine.ini".Length]}DeviceProfiles.ini"))
+			.Where(FileReference.Exists);
+		return new ConfigHierarchy(Files.Select(x => new ConfigFile(x)));
+	}
+
+	/// <summary>A device profile and its base profiles, nearest first (BaseProfileName)</summary>
+	/// <param name="Profiles">The DeviceProfiles config hierarchy</param>
+	/// <param name="Profile">The profile's name, such as "Wasm_IOS"</param>
+	/// <returns>The profile names, the profile first; a loop in the chain ends the walk</returns>
+	static List<string> DeviceProfileChain(ConfigHierarchy Profiles, string Profile)
+	{
+		List<string> Chain = [];
+		for (string Name = Profile; !String.IsNullOrEmpty(Name) && !Chain.Contains(Name, StringComparer.OrdinalIgnoreCase);)
+		{
+			Chain.Add(Name);
+			Name = Profiles.TryGetValue($"{Name} DeviceProfile", "BaseProfileName", out string Base) ? Base.Trim() : null;
+		}
+		return Chain;
+	}
+
+	/// <summary>The value a device profile gives a console variable: its own CVars entry, else its nearest base profile's</summary>
+	/// <param name="Profiles">The DeviceProfiles config hierarchy</param>
+	/// <param name="Profile">The profile's name, such as "Wasm"</param>
+	/// <param name="Name">The console variable</param>
+	/// <returns>The entry's value text (a profile's last entry for the name wins), or null when no profile in the chain sets it</returns>
+	static string DeviceProfileCVar(ConfigHierarchy Profiles, string Profile, string Name)
+	{
+		foreach (string Each in DeviceProfileChain(Profiles, Profile))
+		{
+			if (Profiles.TryGetValues($"{Each} DeviceProfile", "CVars", out IReadOnlyList<string> Entries))
+			{
+				string Entry = Entries.LastOrDefault(x => x.Contains('=', StringComparison.Ordinal) && x.Split('=', 2)[0].Trim().Equals(Name, StringComparison.OrdinalIgnoreCase));
+				if (Entry != null)
+				{
+					return Entry.Split('=', 2)[1];
+				}
+			}
+		}
+		return null;
+	}
+
+	/// <summary>A console variable's ini text as the engine passes it on (ConvertValueFromHumanFriendlyValue)</summary>
+	/// <param name="Text">The ini text, or null</param>
+	/// <returns>"1" for True, Yes or On, "0" for False, No or Off, else the trimmed text; null for null</returns>
+	static string HumanFriendlyCVar(string Text)
+	{
+		string Value = Text?.Trim();
+		string[] OnWords = ["True", "Yes", "On"];
+		string[] OffWords = ["False", "No", "Off"];
+		return Value == null ? null : OnWords.Contains(Value, StringComparer.OrdinalIgnoreCase) ? "1" : OffWords.Contains(Value, StringComparer.OrdinalIgnoreCase) ? "0" : Value;
+	}
+
+	/// <summary>An integer console variable's value from its text, as the engine reads it (Atoi: optional sign, then leading digits)</summary>
+	/// <param name="Text">The text (HumanFriendlyCVar), or null</param>
+	/// <param name="Default">The cvar's own default, for null</param>
+	/// <returns>The number; 0 for text without leading digits; Default for null</returns>
+	static int CVarInt(string Text, int Default)
+	{
+		if (Text == null)
+		{
+			return Default;
+		}
+		System.Text.RegularExpressions.Match Number = System.Text.RegularExpressions.Regex.Match(Text, @"^\s*([+-]?\d+)");
+		return Number.Success && Int32.TryParse(Number.Groups[1].Value, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int Value) ? Value : 0;
+	}
+
+	/// <summary>One tier's device requirements in wasm-tiers.json: WebGPU adapter limits (each at least the value) and features</summary>
+	/// <param name="Limits">Each limit's WebGPU name and its minimum</param>
+	/// <param name="Features">The WebGPU features the tier needs</param>
+	sealed record TierDeviceRequirements(IReadOnlyList<(string Limit, int Minimum)> Limits, IReadOnlyList<string> Features);
+
+	/// <summary>What the WebGPU RHI checks on the device before it runs the mobile deferred tier (WebGPUDevice.cpp, its pick's "the
+	/// device lacks"), in WebGPU's names, so the page's pick falls back where the RHI would (wasm-compat.js tierShortfall): the base
+	/// pass's color targets, scene color and GBufferA-C, plus GBufferD with r.Mobile.ExtendedGBuffer, as that many color attachments
+	/// at 8 bytes per sample each (every format the mobile GBuffer takes costs 8 in WebGPU's render-target byte table), so 4 / 32 or
+	/// 5 / 40. The RHI's build checks are the tier list itself (the tier's global shaders in the stage). Its test switches
+	/// (-WebGPUMobileDeferredForceFallback, -WebGPUMaxStorageBuffersPerStage=) are not facts of the device and stay out: when one
+	/// changes the tier, the page follows the RHI's tier event. page_smoke checks these numbers against WebGPUDevice.cpp</summary>
+	/// <param name="Params">The BuildCookRun parameters (the project)</param>
+	/// <param name="SC">The staging context</param>
+	/// <returns>The deferred tier's requirements</returns>
+	static TierDeviceRequirements DeferredTierRequirements(ProjectParams Params, DeploymentContext SC)
+	{
+		const int MobileGBufferBytesPerTarget = 8;
+		int DeferredTargets = RendererCVarInt(Params, SC, "r.Mobile.ExtendedGBuffer", 0) != 0 ? 5 : 4;
+		return new TierDeviceRequirements(
+			[("maxColorAttachments", DeferredTargets), ("maxColorAttachmentBytesPerSample", DeferredTargets * MobileGBufferBytesPerTarget)], []);
+	}
+
+	/// <summary>What the WebGPU RHI checks on the device before it runs the desktop tier (WebGPUDevice.cpp, "-WebGPUSM5: the device
+	/// lacks"): rg11b10ufloat-renderable, texture-formats-tier2 and clip-distances; 16 storage buffers and 8 storage textures per
+	/// stage, 64 color bytes per sample. Its test switch -WebGPUSM5ForceFallback stays out. page_smoke checks these against
+	/// WebGPUDevice.cpp</summary>
+	static readonly TierDeviceRequirements DesktopTierRequirements = new TierDeviceRequirements(
+		[("maxStorageBuffersPerShaderStage", 16), ("maxStorageTexturesPerShaderStage", 8), ("maxColorAttachmentBytesPerSample", 64)],
+		["rg11b10ufloat-renderable", "texture-formats-tier2", "clip-distances"]);
+
+	/// <summary>One tier's "requirements" entry in wasm-tiers.json</summary>
+	/// <param name="Tier">The tier's requirements</param>
+	/// <returns>The JSON object's text: {"limits": {...}} plus "features" when the tier names any</returns>
+	static string TierRequirementsJson(TierDeviceRequirements Tier)
+	{
+		string Limits = String.Join(", ", Tier.Limits.Select(x => $"\"{x.Limit}\": {x.Minimum.ToString(System.Globalization.CultureInfo.InvariantCulture)}"));
+		string Features = Tier.Features.Count > 0 ? $", \"features\": [{String.Join(", ", Tier.Features.Select(x => $"\"{x}\""))}]" : String.Empty;
+		return $"{{\"limits\": {{{Limits}}}{Features}}}";
+	}
+
+	/// <summary>wasm-tiers.json's text (WriteTiers): the tiers listed, and the requirements of each listed tier above forward</summary>
+	/// <param name="Deferred">The mobile deferred tier's requirements (DeferredTierRequirements) when the stage has the tier, else null</param>
+	/// <param name="Desktop">The desktop tier's requirements (DesktopTierRequirements) when the stage has the tier, else null</param>
+	/// <returns>The file's text</returns>
+	static string BuildTiersJson(TierDeviceRequirements Deferred, TierDeviceRequirements Desktop)
 	{
 		List<string> Platforms = new List<string> { "ES3_1" };
-		if (bDeferredTier)
+		List<string> Needs = [];
+		if (Deferred != null)
 		{
 			Platforms.Add("ES3_1_DEFERRED");
+			Needs.Add($"\"ES3_1_DEFERRED\": {TierRequirementsJson(Deferred)}");
 		}
-		if (bDesktopTier)
+		if (Desktop != null)
 		{
 			Platforms.Add("SM5");
+			Needs.Add($"\"SM5\": {TierRequirementsJson(Desktop)}");
 		}
-		return "{\"version\": 1, \"sm5\": " + (bDesktopTier ? "true" : "false") + ", \"deferred\": " + (bDeferredTier ? "true" : "false")
-			+ ", \"shaderPlatforms\": [" + String.Join(", ", Platforms.Select(x => "\"" + x + "\"")) + "]}\n";
+		return "{\"version\": 1, \"sm5\": " + (Desktop != null ? "true" : "false") + ", \"deferred\": " + (Deferred != null ? "true" : "false")
+			+ ", \"shaderPlatforms\": [" + String.Join(", ", Platforms.Select(x => "\"" + x + "\"")) + "]"
+			+ $", \"requirements\": {{{String.Join(", ", Needs)}}}}}\n";
 	}
 
 	/// <summary>-WasmAddTextureSet=(stage): one site for both texture sets of a build. The stage named (a Wasm_ASTC stage of the

@@ -42,7 +42,8 @@ When the page picks a mobile tier (forward or deferred) it starts the engine wit
 desktop. Each worker thread keeps its own task-graph and allocator state in the wasm heap: in Lyra at 64 CPUs the deferred
 tier's heap top was 28-38 MB and its heap in use 32-38 MB smaller with 2 workers than with 12, at the same frame rate and
 READY. (The desktop pthread pool is still sized from the core count, so its Workers stay.) Harness runs get the same cap (a
-run without `?tier=` too, where the stage has no desktop tier). The desktop pick keeps the engine's count (also where the RHI
+run without `?tier=` too, where the tier the RHI runs on that adapter is a mobile one: the stage has no desktop tier, or the
+adapter falls short of its requirements in `wasm-tiers.json`). The desktop pick keeps the engine's count (also where the RHI
 then runs a mobile tier), as does `?threads=all`; the cap follows the page's choice of tier, not tier switches named elsewhere
 on the command line. A game that needs more workers names
 its own `-WebWorkerThreads=` in Page Args (`ue-args`, every device class), or for desktops only in a
