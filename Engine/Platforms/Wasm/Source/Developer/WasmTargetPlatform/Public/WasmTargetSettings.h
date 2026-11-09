@@ -336,14 +336,18 @@ public:
 
 	/** The folder, relative to the project, of the shader hot lists: ShaderHotList-<format>-<platform>.txt, one 16-digit hex
 	 *  shader hash per line (the shaders the game's pipelines use). For each list, IoStore groups that format's library shaders
-	 *  listed apart from unlisted, so start-up reads touch only the listed groups. Empty: Build/Wasm/ShaderHotLists. No list:
-	 *  the engine's grouping */
+	 *  listed apart from unlisted, so start-up reads touch only the listed groups; in a chunked build a mobile tier's list also
+	 *  moves the never-listed groups to that tier's cold shader container, loaded after start-up (see ShaderColdContainers).
+	 *  Empty: Build/Wasm/ShaderHotLists. No list: the engine's grouping */
 	UPROPERTY(EditAnywhere, config, Category = "Packaging")
 	FString ShaderHotListDirectory;
 
 	/** Where the code of a format's never-listed shader groups goes, as <format>-<platform>:<container> (for example
 	 *  SF_WEBGPU_ES3_1-SP_WEBGPU_ES3_1:pakchunk5): a container of the project's chunk layout that the page loads after start-up.
-	 *  Only a format with a hot list; without an entry the groups stay in their library's container */
+	 *  Only a format with a hot list. Without an entry, a mobile tier's format (SF_WEBGPU_ES3_1, SF_WEBGPU_ES3_1_DEFERRED) in a
+	 *  chunked build puts them in its tier's cold shader container (BaseWasmPakFileRules.ini [WasmForwardTierCold],
+	 *  [WasmDeferredTierCold]; bDisabled=true there turns it off), which only that tier loads, after start-up; any other format's
+	 *  groups stay in their library's container. An entry for a mobile format names a chunk every tier loads instead */
 	UPROPERTY(EditAnywhere, config, Category = "Packaging")
 	TArray<FString> ShaderColdContainers;
 };

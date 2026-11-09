@@ -111,6 +111,14 @@ EM_JS(void, WebGPUAnswerPageDevice, (int bTaken, const char* Why), {
 	}
 });
 
+// Tells the page the tier the RHI runs after its fallbacks ('ue-webgpu-tier', detail.tier: forward, deferred or desktop), so the
+// page's data cache loads that tier's files when the page picked another (wasm-loader.js). Runs on the browser main thread
+EM_JS(void, WebGPUTellPageTier, (int Tier), {
+	if (typeof window !== 'undefined' && window.dispatchEvent) {
+		window.dispatchEvent(new CustomEvent('ue-webgpu-tier', { detail: { tier: ["forward", "deferred", "desktop"][Tier] || "" } }));
+	}
+});
+
 // 1 when the browser's adapters have GPUAdapter.info. Browsers before it (Chromium before 127) have none, and the glue's
 // wgpuAdapterGetInfo reads it unchecked: the TypeError ended the adapter callback without an answer, and Init waited for good
 EM_JS(int, WebGPUAdapterHasInfo, (), {
@@ -253,7 +261,10 @@ static bool WebGPUProjectTargetsMobileDeferredTier()
 // header), and the page had to fetch it. The tier is decided here, after the device's and the build's fallbacks, so this RHI
 // mounts the running tier's container itself (WebGPUMountTierShaders), before the shader library and the global shader map
 // are opened (FShaderCodeLibrary::InitForRuntime and CompileGlobalShaderMap run after RHIInit). The page hands every tier's files
-// to the file system (only the chosen texture set's copy), and the fetch backend reads only what is mounted and read
+// to the file system (only the chosen texture set's copy), and the fetch backend reads only what is mounted and read. Every
+// container below the tier's folder is the tier's and is mounted with it: its cold shader container too
+// (Content/TierPaks/<tier>/Cold/Paks, [WasmForwardTierCold], [WasmDeferredTierCold]: the code of the shader groups no hot list
+// names), whose code the page loads after the game is ready
 static TArray<FString> WebGPUTierContainers(const TCHAR* Tier)
 {
 	TArray<FString> Paks;
@@ -265,7 +276,8 @@ static TArray<FString> WebGPUTierContainers(const TCHAR* Tier)
 // Mounts the tier's own container(s), if staged, and says whether the tier's global shader map is then readable; a staged
 // container that did not mount, or left it unreadable, makes it false and what did mount is unmounted again, so the caller can
 // fall back. With no container staged it checks nothing: the shaders are then loose or in a boot container, and a cooked game
-// without them stops in CompileGlobalShaderMap
+// without them stops in CompileGlobalShaderMap. The tier's cold shader container (below Cold/) is part of that decision: the
+// tier container's libraries name its shader groups, and a required shader whose group no mounted container holds is fatal
 static bool WebGPUMountTierShaders(const TCHAR* Tier, const TCHAR* ShaderPlatformName)
 {
 	const FString GlobalShaderMap = FPaths::EngineDir() / FString::Printf(TEXT("GlobalShaderCache-%s.bin"), ShaderPlatformName);
@@ -1740,6 +1752,11 @@ void FWebGPUDynamicRHI::Init()
 		// Log, which the web never echoes to the console: one console line in every build
 		FPlatformMisc::LocalPrint(*(TEXT("LogWebGPU: Display: ") + TierLine));
 		UE_LOGF(LogWebGPU, Log, "%ls", *TierLine);
+		// the page's event, on the browser main thread (the RHI starts on the game thread)
+		static int32 GTierForPage = 0;
+		GTierForPage = GWebGPU.bSM5 ? 2 : GWebGPU.bMobileDeferred ? 1 : 0;
+		emscripten_proxy_async(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
+			[](void* Tier) { WebGPUTellPageTier(*static_cast<int32*>(Tier)); }, &GTierForPage);
 #else
 		UE_LOGF(LogWebGPU, Display, "%ls", *TierLine);
 #endif

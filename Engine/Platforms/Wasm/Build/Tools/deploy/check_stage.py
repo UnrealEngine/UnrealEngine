@@ -33,6 +33,9 @@ LATE_OK = re.compile(r'/Content/Paks/(?:[^/]+/)?(?:pakchunk(?:[0-9]*[1-9][0-9]*[
 LATER = re.compile(r'/Content/Paks/(?:[^/]+/)?pakchunk(?:[0-9]*[1-9][0-9]*[^-/]*|[0-9]+(?!_s[0-9]+-)[^-/]+)-[^/]*\.ucas$', re.I)
 # a mobile tier's shader container, outside the boot-time pak scan (UAT MoveTierContainers; the WebGPU RHI mounts the running tier's)
 TIER_FOLDER = re.compile(r'/Content/TierPaks/([^/]+)/', re.I)
+# a tier's cold container (UAT MoveTierCold): every file tagged cold, its .ucas late; "cold" nowhere else
+COLD = re.compile(r'/Content/TierPaks/[^/]+/Cold/Paks/', re.I)
+COLD_LATE = re.compile(r'/Content/TierPaks/[^/]+/Cold/Paks/(?:[^/]+/)?[^/]+\.ucas$', re.I)
 # a late container of one tier (a .ucas below Content/TierPaks/<tier>): the page loads it after ready for that tier only (sw.js
 # prefetchLate)
 LATE_TIER = re.compile(r'/Content/TierPaks/[^/]+/(?:[^/]+/)*[^/]+\.ucas$', re.I)
@@ -79,7 +82,8 @@ def check(stage):
         if not os.path.isfile(path):
             continue
         entries = json.load(open(path, encoding='utf-8'))
-        bad_size, bad_sha, missing, bad_late, bad_br, bad_tier, untagged = [], [], [], [], [], [], []
+        bad_size, bad_sha, missing, bad_late, bad_br, bad_tier, untagged, bad_cold = [], [], [], [], [], [], [], []
+        split_late = []
         tags[list_name] = {}
         for i, e in enumerate(entries):
             # an entry without a url or size (a hand-made or partial stage) is a failed check, not a traceback
@@ -87,6 +91,10 @@ def check(stage):
             if not isinstance(url, str) or not url:
                 missing.append(f'entry {i} (no url in the entry)')
                 continue
+            # a file split into "parts" (a host's per-file limit) is hosted only as its parts, and the page reads a late file before
+            # its release as ranges of its own url: until the list records where each part starts, a late file must not be split
+            if e.get('late') and e.get('parts'):
+                split_late.append(url)
             f = os.path.join(stage, url.replace('/', os.sep))
             if not os.path.isfile(f):
                 missing.append(url)
@@ -105,6 +113,9 @@ def check(stage):
                 bad_late.append(url)
             if LATER.search('/' + url) and not e.get('late'):
                 untagged.append(url)
+            cold = bool(COLD.search('/' + url))
+            if bool(e.get('cold')) != cold or (cold and bool(e.get('late')) != bool(COLD_LATE.search('/' + url))):
+                bad_cold.append(url)
             tier = e.get('tier')
             folder = TIER_FOLDER.search('/' + url)
             # (a late .ucas in Content/Paks may carry a tier too: the page loads it after ready for that tier only, sw.js prefetchLate)
@@ -120,6 +131,8 @@ def check(stage):
         add(not bad_sha, f'{list_name}: sha1s match{" " + ", ".join(bad_sha[:3]) if bad_sha else ""}')
         add(not bad_late, f'{list_name}: "late" only on later or optional chunk containers and paks in Content/Paks, or a tier .ucas in Content/TierPaks{" " + ", ".join(bad_late[:3]) if bad_late else ""}')
         add(not bad_tier, f'{list_name}: "tier" on every Content/TierPaks/<tier> file (its tier), else only on a loose file or a late .ucas in Content/Paks, with a known tier (forward, deferred, desktop){" " + ", ".join(bad_tier[:3]) if bad_tier else ""}')
+        add(not bad_cold, f'{list_name}: "cold" exactly on the files of a tier cold container (Content/TierPaks/<tier>/Cold/Paks), its .ucas late{" " + ", ".join(bad_cold[:3]) if bad_cold else ""}')
+        add(not split_late, f'{list_name}: no "late" file is split into "parts"{" " + ", ".join(split_late[:3]) if split_late else ""}')
         add(not untagged, f'{list_name}: every later or suffixed chunk container in Content/Paks is late{" " + ", ".join(untagged[:3]) if untagged else ""}')
         if list_name == 'wasm-cache.json':
             add(not bad_br, f'wasm-cache.json "br" matches the .br files{" " + ", ".join(bad_br[:3]) if bad_br else ""}')
