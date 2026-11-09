@@ -97,7 +97,7 @@ namespace Metasound::Experimental
 			, InputB(InInputB)
 			, OutputValue(TDataWriteReferenceFactory<ValueType>::CreateAny(InSettings))
 		{
-			GetMin();
+			EvaluateMin();
 		}
 
 		virtual ~TConfigurableMinOperator() = default;
@@ -119,16 +119,17 @@ namespace Metasound::Experimental
 
 		void Execute()
 		{
-			GetMin();
+			EvaluateMin();
 		}
 
 		void Reset(const IOperator::FResetParams& InParams)
 		{
-			GetMin();
+			EvaluateMin();
 		}
 
 	private:
-		void GetMin()
+		// Writes the smaller of the two inputs to the output, called from the constructor so the output is valid before the first Execute.
+		void EvaluateMin()
 		{
 			if constexpr (std::is_same_v<ValueType, FAudioBuffer>)
 			{

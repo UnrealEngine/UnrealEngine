@@ -97,7 +97,7 @@ namespace Metasound::Experimental
 			, InputB(InInputB)
 			, OutputValue(TDataWriteReferenceFactory<ValueType>::CreateAny(InSettings))
 		{
-			GetMax();
+			EvaluateMax();
 		}
 
 		virtual ~TConfigurableMaxOperator() = default;
@@ -119,16 +119,17 @@ namespace Metasound::Experimental
 
 		void Execute()
 		{
-			GetMax();
+			EvaluateMax();
 		}
 
 		void Reset(const IOperator::FResetParams& InParams)
 		{
-			GetMax();
+			EvaluateMax();
 		}
 
 	private:
-		void GetMax()
+		// Writes the larger of the two inputs to the output, called from the constructor so the output is valid before the first Execute.
+		void EvaluateMax()
 		{
 			if constexpr (std::is_same_v<ValueType, FAudioBuffer>)
 			{

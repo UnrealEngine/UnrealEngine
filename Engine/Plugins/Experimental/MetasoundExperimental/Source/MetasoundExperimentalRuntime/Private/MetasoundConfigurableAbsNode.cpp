@@ -85,7 +85,7 @@ namespace Metasound::Experimental
 			: Input(InInput)
 			, OutputValue(TDataWriteReferenceFactory<ValueType>::CreateAny(InSettings))
 		{
-			GetAbs();
+			EvaluateAbs();
 		}
 
 		virtual ~TConfigurableAbsOperator() = default;
@@ -104,16 +104,17 @@ namespace Metasound::Experimental
 
 		void Execute()
 		{
-			GetAbs();
+			EvaluateAbs();
 		}
 
 		void Reset(const IOperator::FResetParams& InParams)
 		{
-			GetAbs();
+			EvaluateAbs();
 		}
 
 	private:
-		void GetAbs()
+		// Writes the absolute value of the input to the output, called from the constructor so the output is valid before the first Execute.
+		void EvaluateAbs()
 		{
 			if constexpr (std::is_same_v<ValueType, FAudioBuffer>)
 			{

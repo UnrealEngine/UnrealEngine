@@ -110,7 +110,7 @@ namespace Metasound::Experimental
 			, InputMaxValue(InInputMaxValue)
 			, OutputValue(TDataWriteReferenceFactory<ValueType>::CreateAny(InSettings))
 		{
-			GetClamped();
+			EvaluateClamp();
 		}
 
 		virtual ~TConfigurableClampOperator() = default;
@@ -133,16 +133,17 @@ namespace Metasound::Experimental
 
 		void Execute()
 		{
-			GetClamped();
+			EvaluateClamp();
 		}
 
 		void Reset(const IOperator::FResetParams& InParams)
 		{
-			GetClamped();
+			EvaluateClamp();
 		}
 
 	private:
-		void GetClamped()
+		// Writes the clamped input to the output, called from the constructor so the output is valid before the first Execute.
+		void EvaluateClamp()
 		{
 			if constexpr (std::is_same_v<ValueType, FAudioBuffer>)
 			{
