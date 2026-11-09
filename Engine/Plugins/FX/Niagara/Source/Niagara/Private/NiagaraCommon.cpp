@@ -11,9 +11,12 @@
 #include "NiagaraComponentSettings.h"
 #include "NiagaraConstants.h"
 #include "NiagaraCustomVersion.h"
+#include "NiagaraDataInterfaceRW.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraParameterCollection.h"
 #include "NiagaraParameterDefinitionsBase.h"
+#include "NiagaraRendererProperties.h"
+#include "NiagaraSimulationStageBase.h"
 #include "NiagaraScriptSourceBase.h"
 #include "NiagaraSettings.h"
 #include "NiagaraStats.h"
@@ -732,6 +735,79 @@ FCriticalSection* FNiagaraStatDatabase::GetCriticalSection() const
 {
 	ensure(CriticalSection.IsValid());
 	return CriticalSection.Get();
+}
+#endif
+
+#if WITH_EDITORONLY_DATA
+void FNiagaraVariableAttributeBinding::GatherConstraints(const FNiagaraParameterBindingContext& Context, FNiagaraParameterBindingConstraints& OutConstraints) const
+{
+	if (Cast<UNiagaraSimulationStageBase>(Context.Owner) != nullptr)
+	{
+		OutConstraints.Usage = Context.SourceMode == ENiagaraRendererSourceDataMode::Particles
+			? ENiagaraParameterBindingUsage::Particle | ENiagaraParameterBindingUsage::StaticVariable
+			: ENiagaraParameterBindingUsage::User | ENiagaraParameterBindingUsage::System | ENiagaraParameterBindingUsage::Emitter | ENiagaraParameterBindingUsage::StaticVariable;
+	}
+	else
+	{
+		OutConstraints.Usage =
+			ENiagaraParameterBindingUsage::User | ENiagaraParameterBindingUsage::System | ENiagaraParameterBindingUsage::Emitter |
+			ENiagaraParameterBindingUsage::Particle | ENiagaraParameterBindingUsage::StackContext | ENiagaraParameterBindingUsage::StaticVariable;
+	}
+	OutConstraints.AllowedTypeDefinitions.Reset(1);
+	OutConstraints.AllowedTypeDefinitions.Add(ParamMapVariable.GetType().RemoveStaticDef());
+}
+
+bool FNiagaraVariableAttributeBinding::IsSupportedParameter(const FNiagaraVariableBase& AliasedParameter, const FNiagaraParameterBindingContext& Context) const
+{
+	if (!AliasedParameter.GetType().IsSameBaseDefinition(ParamMapVariable.GetType()))
+	{
+		return false;
+	}
+
+	if (const UNiagaraRendererProperties* RendererProperties = Cast<UNiagaraRendererProperties>(Context.Owner))
+	{
+		return Context.Property != nullptr && RendererProperties->IsSupportedVariableForBinding(AliasedParameter, Context.Property->GetFName());
+	}
+
+	if (Cast<UNiagaraSimulationStageBase>(Context.Owner) != nullptr)
+	{
+		if (Context.SourceMode == ENiagaraRendererSourceDataMode::Particles)
+		{
+			return AliasedParameter.IsInNameSpace(FNiagaraConstants::ParticleAttributeNamespaceString);
+		}
+		return
+			AliasedParameter.IsInNameSpace(FNiagaraConstants::UserNamespaceString) ||
+			AliasedParameter.IsInNameSpace(FNiagaraConstants::SystemNamespaceString) ||
+			AliasedParameter.IsInNameSpace(FNiagaraConstants::EmitterNamespaceString);
+	}
+
+	return FNiagaraParameterBindingInterface::IsSupportedParameter(AliasedParameter, Context);
+}
+
+bool FNiagaraVariableAttributeBinding::IsBindingAtDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) const
+{
+	const FNiagaraVariableAttributeBinding* DefaultBinding = static_cast<const FNiagaraVariableAttributeBinding*>(Default);
+	return DefaultBinding != nullptr && MatchesDefault(*DefaultBinding, Context.SourceMode);
+}
+
+bool FNiagaraVariableAttributeBinding::ResetBindingToDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context)
+{
+	const FNiagaraVariableAttributeBinding* DefaultBinding = static_cast<const FNiagaraVariableAttributeBinding*>(Default);
+	if (DefaultBinding == nullptr || !DefaultBinding->GetType().IsValid())
+	{
+		return false;
+	}
+	const FVersionedNiagaraEmitterBase Emitter = Context.Emitter != nullptr ? *Context.Emitter : FVersionedNiagaraEmitterBase();
+	ResetToDefault(*DefaultBinding, Emitter, Context.SourceMode);
+	CacheValues(Emitter, Context.SourceMode);
+	return true;
+}
+
+bool FNiagaraVariableAttributeBinding::SetBoundParameter(const FNiagaraVariableBase& AliasedParameter, const FNiagaraVariableBase& ResolvedParameter, const FNiagaraParameterBindingContext& Context)
+{
+	const FVersionedNiagaraEmitterBase Emitter = Context.Emitter != nullptr ? *Context.Emitter : FVersionedNiagaraEmitterBase();
+	SetValue(AliasedParameter.GetName(), Emitter, Context.SourceMode);
+	return true;
 }
 #endif
 
@@ -1958,6 +2034,63 @@ FNiagaraUserParameterBinding::FNiagaraUserParameterBinding(const FNiagaraTypeDef
 	: Parameter(InMaterialDef, NAME_None)
 {
 }
+
+#if WITH_EDITORONLY_DATA
+void FNiagaraUserParameterBinding::GatherConstraints(const FNiagaraParameterBindingContext& Context, FNiagaraParameterBindingConstraints& OutConstraints) const
+{
+	OutConstraints.Usage = ENiagaraParameterBindingUsage::User;
+	OutConstraints.AllowedTypeDefinitions.Reset();
+	OutConstraints.AllowedTypeDefinitions.Add(Parameter.GetType());
+
+	if (Context.Property != nullptr)
+	{
+		const FString& AdditionalAllowedClasses = Context.Property->GetMetaData(TEXT("AdditionalAllowedClasses"));
+		if (!AdditionalAllowedClasses.IsEmpty())
+		{
+			TArray<FString> AllowedClassNames;
+			AdditionalAllowedClasses.ParseIntoArray(AllowedClassNames, TEXT(","), true);
+			for (const FString& AllowedClassName : AllowedClassNames)
+			{
+				if (UClass* AllowedClass = FindObject<UClass>(nullptr, *AllowedClassName))
+				{
+					OutConstraints.AllowedTypeDefinitions.Add(FNiagaraTypeDefinition(AllowedClass));
+				}
+			}
+		}
+	}
+}
+
+bool FNiagaraUserParameterBinding::SetBoundParameter(const FNiagaraVariableBase& AliasedParameter, const FNiagaraVariableBase& ResolvedParameter, const FNiagaraParameterBindingContext& Context)
+{
+	Parameter.SetName(AliasedParameter.GetName());
+	return true;
+}
+#endif
+
+#if WITH_EDITORONLY_DATA
+void FNiagaraVariableDataInterfaceBinding::GatherConstraints(const FNiagaraParameterBindingContext& Context, FNiagaraParameterBindingConstraints& OutConstraints) const
+{
+	OutConstraints.Usage =
+		ENiagaraParameterBindingUsage::User | ENiagaraParameterBindingUsage::System | ENiagaraParameterBindingUsage::Emitter |
+		ENiagaraParameterBindingUsage::Particle | ENiagaraParameterBindingUsage::Output | ENiagaraParameterBindingUsage::Transient |
+		ENiagaraParameterBindingUsage::StackContext;
+	OutConstraints.AllowedDataInterfaces.Reset(1);
+	OutConstraints.AllowedDataInterfaces.Add(UNiagaraDataInterfaceRWBase::StaticClass());
+	OutConstraints.bRequiresGraphReference = true;
+}
+
+bool FNiagaraVariableDataInterfaceBinding::ResetBindingToDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context)
+{
+	BoundVariable.SetName(NAME_None);
+	return true;
+}
+
+bool FNiagaraVariableDataInterfaceBinding::SetBoundParameter(const FNiagaraVariableBase& AliasedParameter, const FNiagaraVariableBase& ResolvedParameter, const FNiagaraParameterBindingContext& Context)
+{
+	BoundVariable = FNiagaraVariable(AliasedParameter.GetType(), AliasedParameter.GetName());
+	return true;
+}
+#endif
 
 //////////////////////////////////////////////////////////////////////////
 

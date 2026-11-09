@@ -1,0 +1,27 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "EditorSubsystem.h"
+#include "UObject/ObjectPtr.h"
+
+#include "NiagaraEditApiSubsystem.generated.h"
+
+class UNiagaraEditApiParameterBindings;
+
+/**
+ * Entry point for scripting Niagara assets. Each area of the API is a property of its own, such as parameter_bindings.
+ * Work in progress while authoring migrates from the Niagara toolsets: prefer the toolsets (NiagaraToolset_System and
+ * related) for now, and use this API only where they have no equivalent.
+ */
+UCLASS()
+class UNiagaraEditApiSubsystem : public UEditorSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<UNiagaraEditApiParameterBindings> ParameterBindings;
+};

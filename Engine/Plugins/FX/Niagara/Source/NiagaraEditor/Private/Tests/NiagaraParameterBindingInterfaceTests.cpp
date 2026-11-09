@@ -1,0 +1,994 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "AssetOperations/NiagaraParameterBindingAssetOperations.h"
+#include "AssetOperations/NiagaraSimulationStageAssetOperations.h"
+#include "AssetOperations/NiagaraStatelessAssetOperations.h"
+#include "Editor.h"
+#include "EditApi/NiagaraEditApiTypes.h"
+#include "EditApi/NiagaraEditApiParameterBindings.h"
+#include "EditApi/NiagaraEditApiSubsystem.h"
+#include "Editor/Transactor.h"
+#include "Misc/ScopeExit.h"
+#include "NiagaraConstants.h"
+#include "NiagaraDataInterfaceGrid2DCollection.h"
+#include "NiagaraEditorTestUtilities.h"
+#include "NiagaraEmitter.h"
+#include "NiagaraGraph.h"
+#include "NiagaraMeshRendererProperties.h"
+#include "NiagaraNodeOutput.h"
+#include "NiagaraParameterBindingInterface.h"
+#include "NiagaraScriptSource.h"
+#include "NiagaraSimulationStageBase.h"
+#include "NiagaraSystem.h"
+#include "ParameterBindings/NiagaraParameterBindingResolver.h"
+#include "Stateless/NiagaraStatelessEmitter.h"
+#include "StructUtils/InstancedStruct.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
+#include "ViewModels/NiagaraSystemViewModel.h"
+#include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
+
+namespace NiagaraParameterBindingInterfaceTestsPrivate
+{
+	FNiagaraParameterBindingHandle MakeHandle(UObject* Owner, const TCHAR* Path)
+	{
+		FPropertyBindingPath BindingPath;
+		BindingPath.FromString(Path);
+		return FNiagaraParameterBindingHandle(Owner, BindingPath);
+	}
+
+	bool AddWriters(UNiagaraEmitter& Emitter, TConstArrayView<FNiagaraVariableBase> Writes)
+	{
+		const FVersionedNiagaraEmitterData* EmitterData = Emitter.GetLatestEmitterData();
+		const UNiagaraScriptSource* Source = EmitterData != nullptr ? Cast<UNiagaraScriptSource>(EmitterData->GraphSource) : nullptr;
+		if (Source == nullptr || Source->NodeGraph == nullptr)
+		{
+			return false;
+		}
+		for (const FNiagaraVariableBase& Write : Writes)
+		{
+			const ENiagaraScriptUsage Usage = Write.IsInNameSpace(FNiagaraConstants::ParticleAttributeNamespaceString) ? ENiagaraScriptUsage::ParticleUpdateScript : ENiagaraScriptUsage::EmitterSpawnScript;
+			UNiagaraNodeOutput* Output = Source->NodeGraph->FindOutputNode(Usage);
+			if (Output == nullptr || FNiagaraStackGraphUtilities::AddParameterModuleToStack({ FNiagaraVariable(Write) }, *Output, INDEX_NONE, { FString() }) == nullptr)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	UNiagaraSimulationStageGeneric* FirstStage(UNiagaraSystem& System)
+	{
+		const FVersionedNiagaraEmitterData* EmitterData = System.GetEmitterHandles()[0].GetEmitterData();
+		return EmitterData != nullptr && EmitterData->GetSimulationStages().Num() > 0 ? Cast<UNiagaraSimulationStageGeneric>(EmitterData->GetSimulationStages()[0]) : nullptr;
+	}
+
+	TStrongObjectPtr<UNiagaraSystem> MakeSystemWithStage(TConstArrayView<FNiagaraVariableBase> Writes)
+	{
+		UNiagaraEmitter* Emitter = FNiagaraEditorTestUtilities::CreateEmptyTestEmitter();
+		AddWriters(*Emitter, Writes);
+		UE::Niagara::AssetOperations::AddSimulationStage(FVersionedNiagaraEmitter(Emitter, Emitter->GetExposedVersion().VersionGuid), UNiagaraSimulationStageGeneric::StaticClass(), INDEX_NONE, false);
+		return TStrongObjectPtr<UNiagaraSystem>(FNiagaraEditorTestUtilities::CreateTestSystemForEmitter(Emitter));
+	}
+}
+
+BEGIN_DEFINE_SPEC(FNiagaraParameterBindingInterfaceSpec, "Niagara.Editor.ParameterBindingInterface",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	TStrongObjectPtr<UNiagaraEmitter> Source;
+	UNiagaraSimulationStageGeneric* Stage = nullptr;
+	UNiagaraMeshRendererProperties* Renderer = nullptr;
+	FVersionedNiagaraEmitterBase EmitterBase;
+
+	FNiagaraParameterBindingContext MakeContext(const TCHAR* PropertyName) const
+	{
+		FNiagaraParameterBindingContext Result;
+		Result.Owner = Stage;
+		Result.Emitter = &EmitterBase;
+		Result.Property = UNiagaraSimulationStageGeneric::StaticClass()->FindPropertyByName(PropertyName);
+		Result.SourceMode = ENiagaraRendererSourceDataMode::Emitter;
+		return Result;
+	}
+
+	static FNiagaraVariableBase Variable(const FNiagaraTypeDefinition& TypeDef, const TCHAR* Name)
+	{
+		return FNiagaraVariableBase(TypeDef, FName(Name));
+	}
+
+	FNiagaraParameterBindingHandle Handle(const TCHAR* Property) const
+	{
+		return NiagaraParameterBindingInterfaceTestsPrivate::MakeHandle(Stage, Property);
+	}
+END_DEFINE_SPEC(FNiagaraParameterBindingInterfaceSpec)
+
+void FNiagaraParameterBindingInterfaceSpec::Define()
+{
+	BeforeEach([this]()
+	{
+		Source.Reset(FNiagaraEditorTestUtilities::CreateEmptyTestEmitter());
+		const FNiagaraTypeDefinition IntType = FNiagaraTypeDefinition::GetIntDef();
+		const FNiagaraTypeDefinition BoolType = FNiagaraTypeDefinition::GetBoolDef();
+		const FNiagaraVariableBase Writes[] =
+		{
+			Variable(IntType, TEXT("Emitter.Count")), Variable(IntType, TEXT("Emitter.First")), Variable(IntType, TEXT("Emitter.Second")),
+			Variable(IntType, TEXT("Particles.CustomState")), Variable(IntType, TEXT("Particles.State")), Variable(IntType, TEXT("Emitter.State")),
+			Variable(BoolType, TEXT("Emitter.Enabled")), Variable(BoolType, TEXT("Emitter.Flag")), Variable(BoolType, TEXT("Emitter.Old")), Variable(BoolType, TEXT("Emitter.Other")),
+			Variable(FNiagaraTypeDefinition(UNiagaraDataInterfaceGrid2DCollection::StaticClass()), TEXT("Emitter.Grid")),
+			Variable(IntType.ToStaticDef(), TEXT("Emitter.LOD")), Variable(IntType.ToStaticDef(), TEXT("Emitter.OtherLOD")),
+		};
+		TestTrue("The fixture writers are added", NiagaraParameterBindingInterfaceTestsPrivate::AddWriters(*Source, Writes));
+		Stage = NewObject<UNiagaraSimulationStageGeneric>(Source.Get(), NAME_None, RF_Transactional);
+		EmitterBase = FVersionedNiagaraEmitter(Source.Get(), Source->GetExposedVersion().VersionGuid).ToBase();
+	});
+
+	AfterEach([this]()
+	{
+		Stage = nullptr;
+		Source.Reset();
+	});
+
+	Describe("FNiagaraParameterBinding", [this]()
+	{
+		It("reports a set parameter in both aliased and resolved form", [this]()
+		{
+			const FNiagaraVariableBase Aliased = Variable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Emitter.Count"));
+			const FNiagaraVariableBase Resolved = Variable(FNiagaraTypeDefinition::GetIntDef(), TEXT("TestEmitter.Count"));
+
+			TestTrue("The set is accepted", Stage->NumIterations.SetBoundParameter(Aliased, Resolved, MakeContext(TEXT("NumIterations"))));
+			TestTrue("The aliased form is reported back", Stage->NumIterations.GetAliasedParameter() == Aliased);
+			TestTrue("The resolved form is reported back", Stage->NumIterations.GetResolvedParameter() == Resolved);
+		});
+
+		It("gathers constraints that accept its own type and exclude particles", [this]()
+		{
+			FNiagaraParameterBindingConstraints Constraints;
+			Stage->NumIterations.GatherConstraints(MakeContext(TEXT("NumIterations")), Constraints);
+
+			TestTrue("The int type is accepted", Constraints.IsTypeAllowed(FNiagaraTypeDefinition::GetIntDef()));
+			TestFalse("A float is not accepted", Constraints.IsTypeAllowed(FNiagaraTypeDefinition::GetFloatDef()));
+			TestFalse("Particles are not accepted", Constraints.AllowParticleParameters());
+		});
+
+		It("refuses a parameter of the wrong type and one in a disallowed namespace", [this]()
+		{
+			const FNiagaraParameterBindingContext Context = MakeContext(TEXT("NumIterations"));
+
+			TestTrue("An int in the emitter namespace is supported",
+				Stage->NumIterations.IsSupportedParameter(Variable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Emitter.Count")), Context));
+			TestFalse("A float in the emitter namespace is refused",
+				Stage->NumIterations.IsSupportedParameter(Variable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Emitter.Count")), Context));
+			TestFalse("An int in the particle namespace is refused",
+				Stage->NumIterations.IsSupportedParameter(Variable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Particles.Count")), Context));
+		});
+
+		It("refuses a constant whose struct is not the constant type", [this]()
+		{
+			TestTrue("The binding allows a constant", Stage->NumIterations.AllowConstantValue());
+
+			FInstancedStruct WrongType;
+			WrongType.InitializeAs<FNiagaraVariableBase>();
+			TestFalse("A mismatched struct is refused", Stage->NumIterations.SetConstantValue(FConstStructView(WrongType)));
+		});
+	});
+
+	Describe("FNiagaraUserParameterBinding", [this]()
+	{
+		It("takes the name but preserves the type that constrains it", [this]()
+		{
+			FNiagaraUserParameterBinding Binding;
+			const FNiagaraTypeDefinition ConstrainedType = Binding.Parameter.GetType();
+			const FNiagaraVariableBase Incoming = Variable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Thing"));
+
+			TestTrue("The set is accepted", Binding.SetBoundParameter(Incoming, Incoming, MakeContext(TEXT("NumIterations"))));
+			TestTrue("The name is taken", Binding.Parameter.GetName() == FName(TEXT("User.Thing")));
+			TestTrue("The constraining type is left alone", Binding.Parameter.GetType() == ConstrainedType);
+		});
+
+		It("accepts only the user namespace", [this]()
+		{
+			FNiagaraUserParameterBinding Binding;
+			FNiagaraParameterBindingConstraints Constraints;
+			Binding.GatherConstraints(MakeContext(TEXT("NumIterations")), Constraints);
+
+			TestTrue("User parameters are accepted", Constraints.AllowUserParameters());
+			TestFalse("System parameters are not accepted", Constraints.AllowSystemParameters());
+			TestFalse("Emitter parameters are not accepted", Constraints.AllowEmitterParameters());
+		});
+	});
+
+	Describe("FNiagaraVariableDataInterfaceBinding", [this]()
+	{
+		It("accepts a read write data interface and refuses one that is not", [this]()
+		{
+			const FNiagaraParameterBindingContext Context = MakeContext(TEXT("DataInterface"));
+			const FNiagaraTypeDefinition GridType(UNiagaraDataInterfaceGrid2DCollection::StaticClass());
+
+			TestTrue("A grid in the emitter namespace is supported",
+				Stage->DataInterface.IsSupportedParameter(Variable(GridType, TEXT("Emitter.Grid")), Context));
+			TestTrue("A grid as a user parameter is supported",
+				Stage->DataInterface.IsSupportedParameter(Variable(GridType, TEXT("User.Grid")), Context));
+			TestFalse("A float is refused",
+				Stage->DataInterface.IsSupportedParameter(Variable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Emitter.Grid")), Context));
+		});
+
+		It("stores the aliased form rather than the resolved one", [this]()
+		{
+			const FNiagaraTypeDefinition GridType(UNiagaraDataInterfaceGrid2DCollection::StaticClass());
+			const FNiagaraVariableBase Aliased = Variable(GridType, TEXT("Emitter.Grid"));
+			const FNiagaraVariableBase Resolved = Variable(GridType, TEXT("NamedEmitter.Grid"));
+
+			TestTrue("The set is accepted", Stage->DataInterface.SetBoundParameter(Aliased, Resolved, MakeContext(TEXT("DataInterface"))));
+			TestTrue("The aliased name is stored", Stage->DataInterface.BoundVariable.GetName() == Aliased.GetName());
+			TestTrue("The type is stored", Stage->DataInterface.BoundVariable.GetType() == GridType);
+		});
+	});
+
+	Describe("FNiagaraVariableAttributeBinding", [this]()
+	{
+		It("reports its display name as the aliased parameter", [this]()
+		{
+			Stage->EnabledBinding.SetValue(FName(TEXT("User.Enabled")), EmitterBase, ENiagaraRendererSourceDataMode::Emitter);
+
+			TestTrue("The aliased name is the display name", Stage->EnabledBinding.GetAliasedParameter().GetName() == Stage->EnabledBinding.GetName());
+			TestTrue("The aliased name is what was set", Stage->EnabledBinding.GetAliasedParameter().GetName() == FName(TEXT("User.Enabled")));
+		});
+
+		It("keeps a binding implicit when its namespace matches the source mode", [this]()
+		{
+			const FNiagaraVariableBase Attribute = Variable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Emitter.Enabled"));
+
+			TestTrue("The set is accepted", Stage->EnabledBinding.SetBoundParameter(Attribute, Attribute, MakeContext(TEXT("EnabledBinding"))));
+			TestTrue("The binding follows the source mode", Stage->EnabledBinding.GetBindingSource() == ENiagaraBindingSource::ImplicitFromSource);
+			TestTrue("The binding reports that it can be implicit", Stage->EnabledBinding.SupportsImplicitBindingSource());
+		});
+
+		It("applies the simulation stage namespace rule rather than its own constraints", [this]()
+		{
+			Stage->EnabledBinding.SetValue(FName(TEXT("Emitter.Enabled")), EmitterBase, ENiagaraRendererSourceDataMode::Emitter);
+			const FNiagaraParameterBindingContext Context = MakeContext(TEXT("EnabledBinding"));
+
+			TestTrue("An emitter bool is supported",
+				Stage->EnabledBinding.IsSupportedParameter(Variable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Emitter.Flag")), Context));
+			TestTrue("A user bool is supported",
+				Stage->EnabledBinding.IsSupportedParameter(Variable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("User.Flag")), Context));
+			TestFalse("A particle bool is refused",
+				Stage->EnabledBinding.IsSupportedParameter(Variable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Particles.Flag")), Context));
+			TestFalse("An emitter int is refused",
+				Stage->EnabledBinding.IsSupportedParameter(Variable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Emitter.Flag")), Context));
+		});
+	});
+
+	Describe("Round trip", [this]()
+	{
+		It("leaves a parameter binding reporting something it still accepts", [this]()
+		{
+			const FNiagaraParameterBindingContext Context = MakeContext(TEXT("NumIterations"));
+			const FNiagaraVariableBase Aliased = Variable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Emitter.Count"));
+			Stage->NumIterations.SetBoundParameter(Aliased, Variable(FNiagaraTypeDefinition::GetIntDef(), TEXT("NamedEmitter.Count")), Context);
+
+			TestTrue("The stored parameter is still supported", Stage->NumIterations.IsSupportedParameter(Stage->NumIterations.GetAliasedParameter(), Context));
+		});
+
+		It("leaves a data interface binding reporting something it still accepts", [this]()
+		{
+			const FNiagaraParameterBindingContext Context = MakeContext(TEXT("DataInterface"));
+			const FNiagaraTypeDefinition GridType(UNiagaraDataInterfaceGrid2DCollection::StaticClass());
+			Stage->DataInterface.SetBoundParameter(Variable(GridType, TEXT("Emitter.Grid")), Variable(GridType, TEXT("NamedEmitter.Grid")), Context);
+
+			TestTrue("The stored parameter is still supported", Stage->DataInterface.IsSupportedParameter(Stage->DataInterface.GetAliasedParameter(), Context));
+		});
+
+		It("leaves an attribute binding reporting something it still accepts", [this]()
+		{
+			const FNiagaraParameterBindingContext Context = MakeContext(TEXT("EnabledBinding"));
+			const FNiagaraVariableBase Aliased = Variable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Emitter.Enabled"));
+			Stage->EnabledBinding.SetBoundParameter(Aliased, Aliased, Context);
+
+			AddInfo(FString::Printf(TEXT("Attribute binding reports '%s' after a set of 'Emitter.Enabled'"), *Stage->EnabledBinding.GetAliasedParameter().GetName().ToString()));
+			TestTrue("The stored parameter is still supported", Stage->EnabledBinding.IsSupportedParameter(Stage->EnabledBinding.GetAliasedParameter(), Context));
+		});
+
+		It("leaves a user parameter binding reporting something it still accepts", [this]()
+		{
+			const FNiagaraParameterBindingContext Context = MakeContext(TEXT("NumIterations"));
+			FNiagaraUserParameterBinding Binding;
+			const FNiagaraVariableBase Aliased = Variable(Binding.Parameter.GetType(), TEXT("User.Thing"));
+			Binding.SetBoundParameter(Aliased, Aliased, Context);
+
+			TestTrue("The stored parameter is still supported", Binding.IsSupportedParameter(Binding.GetAliasedParameter(), Context));
+		});
+	});
+
+	Describe("Asset operations", [this]()
+	{
+		It("sets a binding through its owner and resolves the emitter namespace", [this]()
+		{
+			const FNiagaraVariableBase Aliased = Variable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Emitter.Count"));
+
+			TestTrue("The set is gated as allowed", UE::Niagara::AssetOperations::CanSetParameterBinding(*Stage, Stage->NumIterations, Aliased));
+			TestTrue("The set succeeds", UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->NumIterations, Aliased));
+			TestTrue("The aliased form is stored", Stage->NumIterations.GetAliasedParameter() == Aliased);
+			TestTrue("The resolved form carries the emitter name",
+				Stage->NumIterations.GetResolvedParameter().GetName() == FName(*FString::Printf(TEXT("%s.Count"), *Source->GetUniqueEmitterName())));
+		});
+
+		It("refuses a parameter the binding will not take and leaves it unchanged", [this]()
+		{
+			const FNiagaraVariableBase Good = Variable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Emitter.Count"));
+			const FNiagaraVariableBase WrongType = Variable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Emitter.Count"));
+			UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->NumIterations, Good);
+
+			TestFalse("The gate refuses it", UE::Niagara::AssetOperations::CanSetParameterBinding(*Stage, Stage->NumIterations, WrongType));
+			TestFalse("The set refuses it", UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->NumIterations, WrongType));
+			TestTrue("The previous binding is untouched", Stage->NumIterations.GetAliasedParameter() == Good);
+		});
+
+		It("refuses a binding that is not one of the owner's", [this]()
+		{
+			FNiagaraParameterBinding Stray;
+			TestFalse("A stray binding is refused", UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stray, Variable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Emitter.Count"))));
+		});
+
+		It("does not reach a deprecated binding", [this]()
+		{
+			const FNiagaraVariableBase Aliased = Variable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Emitter.Count"));
+
+			TestNotNull("The deprecated property is still reflected", (const void*)UNiagaraSimulationStageGeneric::StaticClass()->FindPropertyByName(TEXT("ElementCountXBinding")));
+			TestFalse("A deprecated binding is refused", UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->ElementCountXBinding_DEPRECATED, Aliased));
+
+			FNiagaraParameterBindingConstraints Constraints;
+			TestFalse("A deprecated binding reports no constraints", UE::Niagara::ParameterBindings::GatherParameterBindingConstraints(*Stage, Stage->ElementCountXBinding_DEPRECATED, Constraints));
+		});
+
+		It("gathers constraints through the owner", [this]()
+		{
+			FNiagaraParameterBindingConstraints Constraints;
+			TestTrue("The constraints are gathered", UE::Niagara::ParameterBindings::GatherParameterBindingConstraints(*Stage, Stage->NumIterations, Constraints));
+			TestTrue("The int type is accepted", Constraints.IsTypeAllowed(FNiagaraTypeDefinition::GetIntDef()));
+		});
+
+		It("restores the previous binding on undo", [this]()
+		{
+			const FNiagaraVariableBase First = Variable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Emitter.First"));
+			const FNiagaraVariableBase Second = Variable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Emitter.Second"));
+
+			UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->NumIterations, First);
+			UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->NumIterations, Second);
+			TestTrue("The second set took effect", Stage->NumIterations.GetAliasedParameter() == Second);
+
+			GEditor->UndoTransaction();
+			TestTrue("Undo restores the first binding", Stage->NumIterations.GetAliasedParameter() == First);
+
+			GEditor->RedoTransaction();
+			TestTrue("Redo reapplies the second binding", Stage->NumIterations.GetAliasedParameter() == Second);
+		});
+
+		It("refuses a binding the owner cannot currently edit", [this]()
+		{
+			const FNiagaraVariableBase Grid = Variable(FNiagaraTypeDefinition(UNiagaraDataInterfaceGrid2DCollection::StaticClass()), TEXT("Emitter.Grid"));
+
+			Stage->IterationSource = ENiagaraIterationSource::Particles;
+			TestFalse("The gate refuses it while the iteration source is particles", UE::Niagara::AssetOperations::CanSetParameterBinding(*Stage, Stage->DataInterface, Grid));
+			TestFalse("The set refuses it", UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->DataInterface, Grid));
+			TestTrue("The binding is left unbound", Stage->DataInterface.BoundVariable.GetName().IsNone());
+
+			Stage->IterationSource = ENiagaraIterationSource::DataInterface;
+			TestTrue("The gate allows it once the iteration source matches", UE::Niagara::AssetOperations::CanSetParameterBinding(*Stage, Stage->DataInterface, Grid));
+			TestTrue("The set now succeeds", UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->DataInterface, Grid));
+			TestTrue("The binding is stored", Stage->DataInterface.BoundVariable.GetName() == Grid.GetName());
+		});
+
+		It("resets an attribute binding to its default", [this]()
+		{
+			UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->EnabledBinding, Variable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Emitter.Enabled")));
+			TestFalse("The binding is no longer at its default", UE::Niagara::AssetOperations::IsParameterBindingAtDefault(*Stage, Stage->EnabledBinding));
+
+			TestTrue("The reset succeeds", UE::Niagara::AssetOperations::ResetParameterBinding(*Stage, Stage->EnabledBinding));
+			TestTrue("The binding matches its default again", UE::Niagara::AssetOperations::IsParameterBindingAtDefault(*Stage, Stage->EnabledBinding));
+		});
+
+		It("treats setting the current value as a no-op: success, no transaction, no notification", [this]()
+		{
+			const FNiagaraVariableBase Count = Variable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Emitter.Count"));
+			UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->NumIterations, Count);
+
+			int32 Broadcasts = 0;
+			const FDelegateHandle DelegateHandle = UE::Niagara::AssetOperations::OnParameterBindingChanged().AddLambda([&Broadcasts](UObject&) { ++Broadcasts; });
+			const int32 QueueLength = GEditor->Trans->GetQueueLength();
+			TestTrue("The repeated set succeeds", UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->NumIterations, Count));
+			UE::Niagara::AssetOperations::OnParameterBindingChanged().Remove(DelegateHandle);
+
+			TestEqual("Nothing was broadcast", Broadcasts, 0);
+			TestEqual("No transaction was recorded", GEditor->Trans->GetQueueLength(), QueueLength);
+		});
+	});
+
+	Describe("Adversarial review", [this]()
+	{
+		It("restores a stage attribute binding to an initialized default, not the uninitialized class default", [this]()
+		{
+			const FNiagaraTypeDefinition OriginalType = Stage->EnabledBinding.GetType();
+			UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->EnabledBinding, Variable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Emitter.Flag")));
+
+			TestTrue("The reset succeeds", UE::Niagara::AssetOperations::ResetParameterBinding(*Stage, Stage->EnabledBinding));
+			TestTrue("The type survives the reset", Stage->EnabledBinding.GetType() == OriginalType);
+			TestTrue("A bool can still be bound afterwards", UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->EnabledBinding, Variable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Emitter.Other"))));
+		});
+
+		It("resets the particle state binding in particle mode, back to Particles.StateIndex", [this]()
+		{
+			Stage->IterationSource = ENiagaraIterationSource::Particles;
+			Stage->bParticleIterationStateEnabled = true;
+			const FName DefaultName = Stage->ParticleIterationStateBinding.GetAliasedParameter().GetName();
+
+			TestTrue("A custom particle int binds", UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->ParticleIterationStateBinding, Variable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Particles.CustomState"))));
+			TestFalse("It is no longer at its default", UE::Niagara::AssetOperations::IsParameterBindingAtDefault(*Stage, Stage->ParticleIterationStateBinding));
+			TestTrue("The reset succeeds", UE::Niagara::AssetOperations::ResetParameterBinding(*Stage, Stage->ParticleIterationStateBinding));
+			TestEqual("It is back on the default attribute", Stage->ParticleIterationStateBinding.GetAliasedParameter().GetName(), DefaultName);
+			TestTrue("It is still a particle binding", Stage->ParticleIterationStateBinding.IsParticleBinding());
+		});
+
+		It("treats an unbound particle state binding as particle-only, from the property rather than its contents", [this]()
+		{
+			Stage->IterationSource = ENiagaraIterationSource::Particles;
+			Stage->bParticleIterationStateEnabled = true;
+			const FName DefaultName = Stage->ParticleIterationStateBinding.GetAliasedParameter().GetName();
+			Stage->ParticleIterationStateBinding.SetValue(NAME_None, EmitterBase, ENiagaraRendererSourceDataMode::Particles);
+
+			TestFalse("An emitter int is refused, the stage only compiles particle attributes", UE::Niagara::AssetOperations::CanSetParameterBinding(*Stage, Stage->ParticleIterationStateBinding, Variable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Emitter.State"))));
+			TestTrue("A particle int is accepted", UE::Niagara::AssetOperations::CanSetParameterBinding(*Stage, Stage->ParticleIterationStateBinding, Variable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Particles.State"))));
+
+			TestTrue("The reset succeeds", UE::Niagara::AssetOperations::ResetParameterBinding(*Stage, Stage->ParticleIterationStateBinding));
+			TestEqual("It restores the particle default, not an Emitter one", Stage->ParticleIterationStateBinding.GetAliasedParameter().GetName(), DefaultName);
+			TestTrue("The restored binding is in the particle namespace", Stage->ParticleIterationStateBinding.GetResolvedParameter().IsInNameSpace(FNiagaraConstants::ParticleAttributeNamespaceString));
+		});
+
+		It("leaves the whole binding and the undo history untouched on a refused set", [this]()
+		{
+			UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->EnabledBinding, Variable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Emitter.Old")));
+			const UScriptStruct* BindingStruct = FNiagaraVariableAttributeBinding::StaticStruct();
+			FNiagaraVariableAttributeBinding Before = Stage->EnabledBinding;
+			const int32 QueueLength = GEditor->Trans->GetQueueLength();
+
+			TestFalse("A name that is not a candidate is refused", UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->EnabledBinding, Variable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Emitter.None"))));
+			TestTrue("Every field of the binding is unchanged", BindingStruct->CompareScriptStruct(&Before, &Stage->EnabledBinding, PPF_None));
+			TestEqual("No transaction was recorded", GEditor->Trans->GetQueueLength(), QueueLength);
+		});
+
+		It("refuses a constant view with no memory behind it", [this]()
+		{
+			const UScriptStruct* ConstantStruct = Stage->NumIterations.GetConstantTypeDef().GetScriptStruct();
+			TestNotNull("The constant has a struct", ConstantStruct);
+			TestFalse("A memoryless view is refused", Stage->NumIterations.SetConstantValue(FConstStructView(ConstantStruct)));
+		});
+
+		It("resets a data interface binding by unbinding it, as the panel does", [this]()
+		{
+			Stage->IterationSource = ENiagaraIterationSource::DataInterface;
+			UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->DataInterface, Variable(FNiagaraTypeDefinition(UNiagaraDataInterfaceGrid2DCollection::StaticClass()), TEXT("Emitter.Grid")));
+
+			TestFalse("Bound is not the default", UE::Niagara::AssetOperations::IsParameterBindingAtDefault(*Stage, Stage->DataInterface));
+			TestTrue("The reset succeeds", UE::Niagara::AssetOperations::ResetParameterBinding(*Stage, Stage->DataInterface));
+			TestTrue("The binding is unbound", Stage->DataInterface.BoundVariable.GetName().IsNone());
+		});
+
+		It("does not leak constraints from a reused output", [this]()
+		{
+			FNiagaraParameterBindingConstraints Constraints;
+			UE::Niagara::ParameterBindings::GatherParameterBindingConstraints(*Stage, Stage->NumIterations, Constraints);
+			UE::Niagara::ParameterBindings::GatherParameterBindingConstraints(*Stage, Stage->DataInterface, Constraints);
+			TestFalse("The int from the previous binding is gone", Constraints.IsTypeAllowed(FNiagaraTypeDefinition::GetIntDef()));
+		});
+
+		It("broadcasts a change only for a committed edit", [this]()
+		{
+			int32 Broadcasts = 0;
+			const FDelegateHandle DelegateHandle = UE::Niagara::AssetOperations::OnParameterBindingChanged().AddLambda([&Broadcasts](UObject&) { ++Broadcasts; });
+			UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->NumIterations, Variable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Emitter.Wrong")));
+			UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->NumIterations, Variable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Emitter.Count")));
+			UE::Niagara::AssetOperations::OnParameterBindingChanged().Remove(DelegateHandle);
+			TestEqual("Only the accepted set broadcast", Broadcasts, 1);
+		});
+	});
+
+	Describe("Adversarial review, round four", [this]()
+	{
+		It("refuses a parameter of an accepted type that no graph writes", [this]()
+		{
+			const FNiagaraVariableBase Missing = Variable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Emitter.DoesNotExist"));
+			const FNiagaraVariableBase Previous = Stage->NumIterations.GetAliasedParameter();
+
+			TestTrue("The type and namespace alone would be accepted", Stage->NumIterations.IsSupportedParameter(Missing, MakeContext(TEXT("NumIterations"))));
+			TestFalse("The gate refuses it", UE::Niagara::AssetOperations::CanSetParameterBinding(*Stage, Stage->NumIterations, Missing));
+			TestFalse("The set refuses it", UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->NumIterations, Missing));
+			TestTrue("The binding is unchanged", Stage->NumIterations.GetAliasedParameter() == Previous);
+		});
+
+		It("offers an exposed parameter to an ordinary binding but not to the iteration source", [this]()
+		{
+			const FNiagaraTypeDefinition GridType(UNiagaraDataInterfaceGrid2DCollection::StaticClass());
+			const FNiagaraVariableBase ExposedGrid = Variable(GridType, TEXT("User.UnusedGrid"));
+			const FNiagaraVariableBase ExposedCount = Variable(FNiagaraTypeDefinition::GetIntDef(), TEXT("User.ExposedCount"));
+			TStrongObjectPtr<UNiagaraSystem> System = NiagaraParameterBindingInterfaceTestsPrivate::MakeSystemWithStage({});
+			System->GetExposedParameters().AddParameter(FNiagaraVariable(ExposedGrid), true);
+			System->GetExposedParameters().AddParameter(FNiagaraVariable(ExposedCount), true);
+			UNiagaraSimulationStageGeneric* SystemStage = NiagaraParameterBindingInterfaceTestsPrivate::FirstStage(*System);
+			if (!TestNotNull("The system has a stage", SystemStage))
+			{
+				return;
+			}
+			SystemStage->IterationSource = ENiagaraIterationSource::DataInterface;
+
+			TestTrue("An exposed int is a candidate for the iteration count", UE::Niagara::ParameterBindings::GatherParameterBindingCandidates(*SystemStage, SystemStage->NumIterations).Contains(ExposedCount));
+			TestFalse("An exposed grid no graph references is not a candidate for the iteration source", UE::Niagara::ParameterBindings::GatherParameterBindingCandidates(*SystemStage, SystemStage->DataInterface).Contains(ExposedGrid));
+			TestFalse("Nor can it be set", UE::Niagara::AssetOperations::SetParameterBinding(*SystemStage, SystemStage->DataInterface, ExposedGrid));
+			TestTrue("The iteration source is left unbound", SystemStage->DataInterface.BoundVariable.GetName().IsNone());
+		});
+
+		It("writes through the binding's current address when a modify listener reallocates its array", [this]()
+		{
+			UNiagaraMeshRendererProperties* MeshRenderer = NewObject<UNiagaraMeshRendererProperties>(Source.Get(), NAME_None, RF_Transactional);
+			MeshRenderer->Meshes.SetNum(2);
+			MeshRenderer->Meshes.Shrink();
+			const FNiagaraVariableBase StaticLOD = Variable(FNiagaraTypeDefinition::GetIntDef().ToStaticDef(), TEXT("Emitter.LOD"));
+
+			bool bReallocated = false;
+			const FDelegateHandle DelegateHandle = FCoreUObjectDelegates::OnObjectModified.AddLambda([MeshRenderer, &bReallocated](UObject* Object)
+			{
+				if (Object == MeshRenderer && !bReallocated)
+				{
+					bReallocated = true;
+					MeshRenderer->Meshes.Reserve(MeshRenderer->Meshes.Max() + 16);
+				}
+			});
+			const bool bSet = UE::Niagara::AssetOperations::SetParameterBinding(*MeshRenderer, MeshRenderer->Meshes[0].LODLevelBinding, StaticLOD);
+			FCoreUObjectDelegates::OnObjectModified.Remove(DelegateHandle);
+
+			TestTrue("The listener moved the array", bReallocated);
+			TestTrue("The set succeeds", bSet);
+			TestTrue("The element now holds the parameter", MeshRenderer->Meshes[0].LODLevelBinding.GetAliasedParameter() == StaticLOD);
+		});
+
+		It("refuses without notifying when a modify listener removes the binding's element", [this]()
+		{
+			UNiagaraMeshRendererProperties* MeshRenderer = NewObject<UNiagaraMeshRendererProperties>(Source.Get(), NAME_None, RF_Transactional);
+			MeshRenderer->Meshes.SetNum(2);
+			const FNiagaraVariableBase StaticLOD = Variable(FNiagaraTypeDefinition::GetIntDef().ToStaticDef(), TEXT("Emitter.LOD"));
+
+			int32 Broadcasts = 0;
+			const FDelegateHandle ChangedHandle = UE::Niagara::AssetOperations::OnParameterBindingChanged().AddLambda([&Broadcasts](UObject&) { ++Broadcasts; });
+			const FDelegateHandle ModifiedHandle = FCoreUObjectDelegates::OnObjectModified.AddLambda([MeshRenderer](UObject* Object)
+			{
+				if (Object == MeshRenderer)
+				{
+					MeshRenderer->Meshes.SetNum(1);
+				}
+			});
+			const bool bSet = UE::Niagara::AssetOperations::SetParameterBinding(*MeshRenderer, MeshRenderer->Meshes[1].LODLevelBinding, StaticLOD);
+			FCoreUObjectDelegates::OnObjectModified.Remove(ModifiedHandle);
+			UE::Niagara::AssetOperations::OnParameterBindingChanged().Remove(ChangedHandle);
+
+			TestFalse("The set is refused", bSet);
+			TestEqual("Nothing was broadcast", Broadcasts, 0);
+			TestTrue("The remaining element is untouched", MeshRenderer->Meshes[0].LODLevelBinding.GetAliasedParameter().GetName().IsNone());
+		});
+
+		It("refuses rather than write another element when a modify listener shifts the array under the binding", [this]()
+		{
+			UNiagaraMeshRendererProperties* MeshRenderer = NewObject<UNiagaraMeshRendererProperties>(Source.Get(), NAME_None, RF_Transactional);
+			MeshRenderer->Meshes.SetNum(2);
+			const FNiagaraVariableBase OtherLOD = Variable(FNiagaraTypeDefinition::GetIntDef().ToStaticDef(), TEXT("Emitter.OtherLOD"));
+			TestTrue("The second element is bound first", UE::Niagara::AssetOperations::SetParameterBinding(*MeshRenderer, MeshRenderer->Meshes[1].LODLevelBinding, OtherLOD));
+			FCoreUObjectDelegates::ObjectsModifiedThisFrame.Remove(MeshRenderer);
+
+			int32 Broadcasts = 0;
+			const FDelegateHandle ChangedHandle = UE::Niagara::AssetOperations::OnParameterBindingChanged().AddLambda([&Broadcasts](UObject&) { ++Broadcasts; });
+			const FDelegateHandle ModifiedHandle = FCoreUObjectDelegates::OnObjectModified.AddLambda([MeshRenderer](UObject* Object)
+			{
+				if (Object == MeshRenderer && MeshRenderer->Meshes.Num() == 2)
+				{
+					MeshRenderer->Meshes.RemoveAt(0);
+				}
+			});
+			const bool bSet = UE::Niagara::AssetOperations::SetParameterBinding(*MeshRenderer, MeshRenderer->Meshes[0].LODLevelBinding, Variable(FNiagaraTypeDefinition::GetIntDef().ToStaticDef(), TEXT("Emitter.LOD")));
+			FCoreUObjectDelegates::OnObjectModified.Remove(ModifiedHandle);
+			UE::Niagara::AssetOperations::OnParameterBindingChanged().Remove(ChangedHandle);
+
+			TestEqual("The listener removed the first element", MeshRenderer->Meshes.Num(), 1);
+			TestFalse("The set is refused", bSet);
+			TestEqual("Nothing was broadcast", Broadcasts, 0);
+			TestTrue("The element that moved into the index keeps its own binding", MeshRenderer->Meshes[0].LODLevelBinding.GetAliasedParameter() == OtherLOD);
+		});
+
+		It("finishes and recompiles a lightweight emitter after a module binding commit", [this]()
+		{
+			UClass* ModuleClass = FindObject<UClass>(nullptr, TEXT("/Script/Niagara.NiagaraStatelessModule_ScaleSpriteSize"));
+			if (!TestNotNull("The scale sprite size module class exists", ModuleClass))
+			{
+				return;
+			}
+			TStrongObjectPtr<UNiagaraSystem> System(FNiagaraEditorTestUtilities::CreateTestSystemForEmitter(FNiagaraEditorTestUtilities::CreateEmptyTestEmitter()));
+			ON_SCOPE_EXIT
+			{
+				System->KillAllActiveCompilations();
+			};
+			UNiagaraStatelessEmitter* LightweightEmitter = NewObject<UNiagaraStatelessEmitter>(System.Get(), NAME_None, RF_Transactional);
+			FNiagaraEmitterHandle& EmitterHandle = System->GetEmitterHandle(0);
+			EmitterHandle.SetStatelessEmitter(LightweightEmitter);
+			EmitterHandle.SetEmitterMode(*System, ENiagaraEmitterMode::Stateless);
+			const FNiagaraVariableBase ScaleRange = Variable(FNiagaraTypeDefinition::GetVec2Def(), TEXT("User.ScaleRange"));
+			System->GetExposedParameters().AddParameter(FNiagaraVariable(ScaleRange), true);
+
+			UObject* Module = NewObject<UObject>(LightweightEmitter, ModuleClass, NAME_None, RF_Transactional);
+			const FStructProperty* BindingProperty = CastField<FStructProperty>(ModuleClass->FindPropertyByName(TEXT("ScaleCurveRange")));
+			if (!TestNotNull("The module has its scale range binding", BindingProperty))
+			{
+				return;
+			}
+			FNiagaraParameterBindingInterface& Binding = *BindingProperty->ContainerPtrToValuePtr<FNiagaraParameterBindingInterface>(Module);
+
+			int32 EmitterChanges = 0;
+			const FDelegateHandle DelegateHandle = UE::Niagara::AssetOperations::OnStatelessEmitterChanged().AddLambda([LightweightEmitter, &EmitterChanges](UNiagaraStatelessEmitter& Changed)
+			{
+				EmitterChanges += &Changed == LightweightEmitter ? 1 : 0;
+			});
+			const bool bSet = UE::Niagara::AssetOperations::SetParameterBinding(*Module, Binding, ScaleRange);
+			UE::Niagara::AssetOperations::OnStatelessEmitterChanged().Remove(DelegateHandle);
+
+			TestTrue("The set succeeds", bSet);
+			TestTrue("The binding holds the parameter", Binding.GetAliasedParameter() == ScaleRange);
+			TestEqual("The lightweight emitter was finished once", EmitterChanges, 1);
+		});
+
+		It("describes a simulation stage attribute binding with the namespaces the stage accepts", [this]()
+		{
+			FNiagaraParameterBindingConstraints Enabled;
+			FNiagaraParameterBindingConstraints State;
+			TestTrue("The enabled binding's constraints are gathered", UE::Niagara::ParameterBindings::GatherParameterBindingConstraints(*Stage, Stage->EnabledBinding, Enabled));
+			TestTrue("The state binding's constraints are gathered", UE::Niagara::ParameterBindings::GatherParameterBindingConstraints(*Stage, Stage->ParticleIterationStateBinding, State));
+
+			TestTrue("The enabled binding takes emitter parameters", Enabled.AllowEmitterParameters());
+			TestFalse("But not particles", Enabled.AllowParticleParameters());
+			TestFalse("Nor stack context", Enabled.AllowStackContextParameters());
+			TestTrue("The state binding takes particles", State.AllowParticleParameters());
+			TestFalse("Only particles", State.AllowEmitterParameters() || State.AllowUserParameters() || State.AllowSystemParameters());
+		});
+
+		It("returns a constant view for a binding whose value fills its type", [this]()
+		{
+			const FConstStructView Value = Stage->NumIterations.GetConstantValue();
+			TestTrue("The view is valid", Value.IsValid());
+			TestTrue("It is of the constant's struct", Value.GetScriptStruct() == Stage->NumIterations.GetConstantTypeDef().GetScriptStruct());
+			TestTrue("Its own view is accepted back without copying over itself", Stage->NumIterations.SetConstantValue(Value));
+		});
+
+		It("treats resetting a renderer binding already at its default as a no-op", [this]()
+		{
+			UNiagaraMeshRendererProperties* MeshRenderer = NewObject<UNiagaraMeshRendererProperties>(Source.Get(), NAME_None, RF_Transactional);
+			UE::Niagara::AssetOperations::ResetParameterBinding(*MeshRenderer, MeshRenderer->PositionBinding);
+
+			int32 Broadcasts = 0;
+			const FDelegateHandle DelegateHandle = UE::Niagara::AssetOperations::OnParameterBindingChanged().AddLambda([&Broadcasts](UObject&) { ++Broadcasts; });
+			const int32 QueueLength = GEditor->Trans->GetQueueLength();
+			TestTrue("The repeated reset succeeds", UE::Niagara::AssetOperations::ResetParameterBinding(*MeshRenderer, MeshRenderer->PositionBinding));
+			UE::Niagara::AssetOperations::OnParameterBindingChanged().Remove(DelegateHandle);
+
+			TestEqual("Nothing was broadcast", Broadcasts, 0);
+			TestEqual("No transaction was recorded", GEditor->Trans->GetQueueLength(), QueueLength);
+		});
+
+		It("refuses a class default owner, including an abstract one, without constructing a default", [this]()
+		{
+			UNiagaraRendererProperties* AbstractDefault = GetMutableDefault<UNiagaraRendererProperties>();
+			UNiagaraSimulationStageGeneric* StageDefault = GetMutableDefault<UNiagaraSimulationStageGeneric>();
+
+			TestFalse("An abstract default is not at a default it can compare", UE::Niagara::AssetOperations::IsParameterBindingAtDefault(*AbstractDefault, AbstractDefault->RendererEnabledBinding));
+			TestFalse("An abstract default is not reset", UE::Niagara::AssetOperations::ResetParameterBinding(*AbstractDefault, AbstractDefault->RendererEnabledBinding));
+			TestFalse("A concrete class default is not set", UE::Niagara::AssetOperations::SetParameterBinding(*StageDefault, StageDefault->NumIterations, Variable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Emitter.Count"))));
+		});
+
+		It("sets and resets through the facade without a transaction when asked", [this]()
+		{
+			const UNiagaraEditApiSubsystem* Api = GEditor->GetEditorSubsystem<UNiagaraEditApiSubsystem>();
+			if (!TestNotNull("The subsystem exists", Api) || !TestNotNull("The binding area is created", Api->ParameterBindings.Get()))
+			{
+				return;
+			}
+			const FNiagaraVariableBase Count = Variable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Emitter.Count"));
+			const int32 QueueLength = GEditor->Trans->GetQueueLength();
+
+			Api->ParameterBindings->SetBinding(Handle(TEXT("NumIterations")), FNiagaraApiVariableDescriptor::FromVariable(Count), false);
+			TestTrue("The set took effect", Stage->NumIterations.GetAliasedParameter() == Count);
+			Api->ParameterBindings->ResetBinding(Handle(TEXT("NumIterations")), false);
+			TestTrue("The reset took effect", UE::Niagara::AssetOperations::IsParameterBindingAtDefault(*Stage, Stage->NumIterations));
+			TestEqual("No transaction was recorded", GEditor->Trans->GetQueueLength(), QueueLength);
+		});
+	});
+
+	Describe("Descriptors", [this]()
+	{
+		It("round trips a type exactly, keeping position and vector apart", [this]()
+		{
+			for (const FNiagaraTypeDefinition& TypeDefinition : { FNiagaraTypeDefinition::GetPositionDef(), FNiagaraTypeDefinition::GetVec3Def(), FNiagaraTypeDefinition::GetIntDef().ToStaticDef(), FNiagaraTypeDefinition(UNiagaraDataInterfaceGrid2DCollection::StaticClass()) })
+			{
+				FNiagaraTypeDefinition RoundTripped;
+				FString Error;
+				TestTrue(FString::Printf(TEXT("%s converts back"), *TypeDefinition.GetName()), FNiagaraApiTypeDescriptor::FromTypeDefinition(TypeDefinition).ToTypeDefinition(RoundTripped, Error));
+				TestTrue(FString::Printf(TEXT("%s is unchanged"), *TypeDefinition.GetName()), RoundTripped == TypeDefinition);
+			}
+			TestFalse("Position and vector descriptors differ", FNiagaraApiTypeDescriptor::FromTypeDefinition(FNiagaraTypeDefinition::GetPositionDef()).ClassStructOrEnum == FNiagaraApiTypeDescriptor::FromTypeDefinition(FNiagaraTypeDefinition::GetVec3Def()).ClassStructOrEnum);
+		});
+
+		It("keeps an enum type's enum rather than its int storage", [this]()
+		{
+			const FNiagaraTypeDefinition EnumType(StaticEnum<ENiagaraIterationSource>());
+			const FNiagaraApiTypeDescriptor Descriptor = FNiagaraApiTypeDescriptor::FromTypeDefinition(EnumType);
+			TestTrue("The descriptor holds the enum", Descriptor.ClassStructOrEnum == StaticEnum<ENiagaraIterationSource>());
+
+			FNiagaraTypeDefinition RoundTripped;
+			FString Error;
+			TestTrue("It converts back", Descriptor.ToTypeDefinition(RoundTripped, Error));
+			TestTrue("To the same enum type", RoundTripped == EnumType);
+		});
+
+		It("refuses anything that is not a Niagara type, before constructing one", [this]()
+		{
+			FNiagaraTypeDefinition Unused;
+			FString Error;
+
+			TestFalse("An empty descriptor is refused", FNiagaraApiTypeDescriptor().ToTypeDefinition(Unused, Error));
+
+			FNiagaraApiTypeDescriptor NotAType;
+			NotAType.ClassStructOrEnum = GetTransientPackage();
+			TestFalse("A package is refused", NotAType.ToTypeDefinition(Unused, Error));
+
+			FNiagaraApiTypeDescriptor Unregistered;
+			Unregistered.ClassStructOrEnum = FNiagaraVariableBase::StaticStruct();
+			TestFalse("A struct that is not a Niagara type is refused", Unregistered.ToTypeDefinition(Unused, Error));
+			TestFalse("The refusal says why", Error.IsEmpty());
+		});
+
+		It("carries a variable's name and type and nothing else", [this]()
+		{
+			const FNiagaraVariableBase Grid = Variable(FNiagaraTypeDefinition(UNiagaraDataInterfaceGrid2DCollection::StaticClass()), TEXT("Emitter.Grid"));
+			FNiagaraVariableBase RoundTripped;
+			FString Error;
+			TestTrue("It converts back", FNiagaraApiVariableDescriptor::FromVariable(Grid).ToVariable(RoundTripped, Error));
+			TestTrue("To the same variable", RoundTripped == Grid);
+		});
+	});
+
+	Describe("Edit API subsystem", [this]()
+	{
+		It("composes the parameter binding area and reaches the bindings through it", [this]()
+		{
+			const UNiagaraEditApiSubsystem* Api = GEditor->GetEditorSubsystem<UNiagaraEditApiSubsystem>();
+			if (!TestNotNull("The subsystem exists", Api) || !TestNotNull("The binding area is created", Api->ParameterBindings.Get()))
+			{
+				return;
+			}
+
+			const TArray<FNiagaraParameterBindingHandle> Handles = Api->ParameterBindings->GetBindings(Stage);
+			TestTrue("The stage's bindings are enumerated", Handles.Contains(Handle(TEXT("NumIterations"))));
+			TestFalse("A deprecated binding is not enumerated", Handles.Contains(Handle(TEXT("ElementCountXBinding"))));
+			TestEqual("The bound parameter reads back through the area", Api->ParameterBindings->GetBinding(Handle(TEXT("DataInterface"))).Name, Stage->DataInterface.BoundVariable.GetName());
+		});
+	});
+
+	Describe("Bindings nested in a struct array", [this]()
+	{
+		const FNiagaraVariableBase StaticLOD = Variable(FNiagaraTypeDefinition::GetIntDef().ToStaticDef(), TEXT("Emitter.LOD"));
+
+		BeforeEach([this]()
+		{
+			Renderer = NewObject<UNiagaraMeshRendererProperties>(Source.Get(), NAME_None, RF_Transactional);
+			Renderer->Meshes.SetNum(2);
+		});
+
+		AfterEach([this]()
+		{
+			Renderer = nullptr;
+		});
+
+		It("enumerates each element's bindings as handles and skips the deprecated one", [this]()
+		{
+			const UNiagaraEditApiSubsystem* Api = GEditor->GetEditorSubsystem<UNiagaraEditApiSubsystem>();
+			if (!TestNotNull("The subsystem exists", Api) || !TestNotNull("The binding area is created", Api->ParameterBindings.Get()))
+			{
+				return;
+			}
+			const TArray<FNiagaraParameterBindingHandle> Handles = Api->ParameterBindings->GetBindings(Renderer);
+
+			using NiagaraParameterBindingInterfaceTestsPrivate::MakeHandle;
+			TestTrue("The first element's LOD binding is found", Handles.Contains(MakeHandle(Renderer, TEXT("Meshes[0].LODLevelBinding"))));
+			TestTrue("The second element's LOD binding is found", Handles.Contains(MakeHandle(Renderer, TEXT("Meshes[1].LODLevelBinding"))));
+			TestTrue("A sibling binding in the element is found", Handles.Contains(MakeHandle(Renderer, TEXT("Meshes[0].MeshParameterBinding"))));
+			TestFalse("The deprecated user parameter binding is not", Handles.Contains(MakeHandle(Renderer, TEXT("Meshes[0].UserParamBinding"))));
+			TestTrue("A binding on the renderer itself is still found", Handles.Contains(MakeHandle(Renderer, TEXT("MeshesBinding"))));
+		});
+
+		It("resolves only paths that stay on editable properties and end on a binding", [this]()
+		{
+			auto Resolves = [this](const TCHAR* PathString)
+			{
+				FPropertyBindingPath Path;
+				UE::Niagara::ParameterBindings::FParameterBindingLocation Location;
+				return Path.FromString(PathString) && UE::Niagara::ParameterBindings::ResolveParameterBindingPath(*Renderer, Path, Location);
+			};
+			TestTrue("An element's binding resolves", Resolves(TEXT("Meshes[1].LODLevelBinding")));
+			TestTrue("A binding on the renderer resolves", Resolves(TEXT("MeshesBinding")));
+			TestFalse("An index past the end does not", Resolves(TEXT("Meshes[5].LODLevelBinding")));
+			TestFalse("A deprecated binding does not", Resolves(TEXT("Meshes[0].UserParamBinding")));
+			TestFalse("A path ending on the element does not", Resolves(TEXT("Meshes[0]")));
+			TestFalse("A path ending inside a binding does not", Resolves(TEXT("Meshes[0].LODLevelBinding.AliasedParameter")));
+			TestFalse("An unknown property does not", Resolves(TEXT("Meshes[0].NotAProperty")));
+		});
+
+		It("locates a nested binding natively from the reference a caller holds", [this]()
+		{
+			UE::Niagara::ParameterBindings::FParameterBindingLocation Location;
+			if (!TestTrue("The binding is located", UE::Niagara::ParameterBindings::FindParameterBindingLocation(*Renderer, Renderer->Meshes[1].LODLevelBinding, Location)))
+			{
+				return;
+			}
+			TestEqual("In the second element", Location.ToDisplayString(), FString(TEXT("Meshes[1].LODLevelBinding")));
+			TestEqual("Under the Meshes member", Location.MemberProperty->GetFName(), FName(TEXT("Meshes")));
+		});
+
+		It("sets one element without touching the other", [this, StaticLOD]()
+		{
+			TestTrue("The set succeeds", UE::Niagara::AssetOperations::SetParameterBinding(*Renderer, Renderer->Meshes[1].LODLevelBinding, StaticLOD));
+			TestTrue("The second element is bound", Renderer->Meshes[1].LODLevelBinding.GetAliasedParameter() == StaticLOD);
+			TestTrue("The first element is untouched", Renderer->Meshes[0].LODLevelBinding.GetAliasedParameter().GetName().IsNone());
+		});
+
+		It("applies the element binding's own constraints", [this]()
+		{
+			const UE::Niagara::ParameterBindings::FResolvedParameterBinding Resolved(*Renderer, Renderer->Meshes[0].LODLevelBinding);
+			if (!TestTrue("The binding resolves", Resolved.IsValid()))
+			{
+				return;
+			}
+			TestTrue("A static emitter int is supported", Resolved.GetBinding().IsSupportedParameter(Variable(FNiagaraTypeDefinition::GetIntDef().ToStaticDef(), TEXT("Emitter.LOD")), Resolved.GetContext()));
+			TestFalse("A plain int is refused, it must be static", Resolved.GetBinding().IsSupportedParameter(Variable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Emitter.LOD")), Resolved.GetContext()));
+			TestFalse("A user parameter is refused", Resolved.GetBinding().IsSupportedParameter(Variable(FNiagaraTypeDefinition::GetIntDef().ToStaticDef(), TEXT("User.LOD")), Resolved.GetContext()));
+		});
+
+		It("refuses a binding that belongs to another owner", [this, StaticLOD]()
+		{
+			FNiagaraParameterBinding Stray;
+			TestFalse("A stray binding is refused", UE::Niagara::AssetOperations::SetParameterBinding(*Renderer, Stray, StaticLOD));
+			TestFalse("Another object's binding is refused", UE::Niagara::AssetOperations::SetParameterBinding(*Renderer, Stage->NumIterations, Variable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Emitter.Count"))));
+		});
+
+		It("resets an element binding and undoes through the transaction", [this, StaticLOD]()
+		{
+			UE::Niagara::AssetOperations::SetParameterBinding(*Renderer, Renderer->Meshes[0].LODLevelBinding, StaticLOD);
+			TestFalse("The binding has moved off its default", UE::Niagara::AssetOperations::IsParameterBindingAtDefault(*Renderer, Renderer->Meshes[0].LODLevelBinding));
+
+			TestTrue("The reset succeeds", UE::Niagara::AssetOperations::ResetParameterBinding(*Renderer, Renderer->Meshes[0].LODLevelBinding));
+			TestTrue("The binding is back at its default", UE::Niagara::AssetOperations::IsParameterBindingAtDefault(*Renderer, Renderer->Meshes[0].LODLevelBinding));
+
+			GEditor->UndoTransaction();
+			TestTrue("Undo restores the bound parameter", Renderer->Meshes[0].LODLevelBinding.GetAliasedParameter() == StaticLOD);
+		});
+	});
+}
+
+BEGIN_DEFINE_SPEC(FNiagaraParameterBindingNotificationSpec, "Niagara.Editor.ParameterBindingInterface.Notifications",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	TStrongObjectPtr<UNiagaraSystem> SystemA;
+	TStrongObjectPtr<UNiagaraSystem> SystemB;
+	TSharedPtr<FNiagaraSystemViewModel> ModelA;
+	TSharedPtr<FNiagaraSystemViewModel> ModelB;
+
+	static TSharedRef<FNiagaraSystemViewModel> OpenModel(UNiagaraSystem& System)
+	{
+		FNiagaraSystemViewModelOptions Options;
+		Options.bCanAutoCompile = false;
+		Options.bCanSimulate = false;
+		Options.bCompileForEdit = false;
+		TSharedRef<FNiagaraSystemViewModel> Model = MakeShared<FNiagaraSystemViewModel>();
+		Model->Initialize(System, Options);
+		Model->SetDeferModelUpdates(true);
+		Model->SetDeferModelUpdates(false);
+		Model->SetDeferModelUpdates(true);
+		return Model;
+	}
+
+	static UNiagaraSimulationStageGeneric* FirstStage(UNiagaraSystem& System)
+	{
+		return NiagaraParameterBindingInterfaceTestsPrivate::FirstStage(System);
+	}
+
+	static TStrongObjectPtr<UNiagaraSystem> MakeSystemWithStage()
+	{
+		return NiagaraParameterBindingInterfaceTestsPrivate::MakeSystemWithStage({ FNiagaraVariableBase(FNiagaraTypeDefinition::GetIntDef(), TEXT("Emitter.Count")) });
+	}
+END_DEFINE_SPEC(FNiagaraParameterBindingNotificationSpec)
+
+void FNiagaraParameterBindingNotificationSpec::Define()
+{
+	BeforeEach([this]()
+	{
+		SystemA = MakeSystemWithStage();
+		SystemB = MakeSystemWithStage();
+		ModelA = OpenModel(*SystemA);
+		ModelB = OpenModel(*SystemB);
+	});
+
+	AfterEach([this]()
+	{
+		for (const TSharedPtr<FNiagaraSystemViewModel>& Model : { ModelA, ModelB })
+		{
+			if (Model.IsValid())
+			{
+				Model->Cleanup();
+			}
+		}
+		ModelA.Reset();
+		ModelB.Reset();
+		SystemA.Reset();
+		SystemB.Reset();
+	});
+
+	It("notifies once with the edited owner, which belongs to the owning system only", [this]()
+	{
+		UNiagaraSimulationStageGeneric* Stage = FirstStage(*SystemA);
+		if (!TestNotNull("System A has a stage", Stage))
+		{
+			return;
+		}
+		TArray<UObject*> Owners;
+		const FDelegateHandle DelegateHandle = UE::Niagara::AssetOperations::OnParameterBindingChanged().AddLambda([&Owners](UObject& Owner) { Owners.Add(&Owner); });
+		TestTrue("The set succeeds", UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->NumIterations, FNiagaraVariableBase(FNiagaraTypeDefinition::GetIntDef(), TEXT("Emitter.Count"))));
+		UE::Niagara::AssetOperations::OnParameterBindingChanged().Remove(DelegateHandle);
+
+		if (TestEqual("One notification", Owners.Num(), 1))
+		{
+			TestTrue("It names the stage", Owners[0] == Stage);
+			TestTrue("Which the owning system's view filters in", Owners[0]->GetTypedOuter<UNiagaraSystem>() == &ModelA->GetSystem());
+			TestFalse("And the unrelated view filters out", Owners[0]->GetTypedOuter<UNiagaraSystem>() == &ModelB->GetSystem());
+		}
+	});
+
+	It("does not notify for a refused or unchanged edit", [this]()
+	{
+		UNiagaraSimulationStageGeneric* Stage = FirstStage(*SystemA);
+		if (!TestNotNull("System A has a stage", Stage))
+		{
+			return;
+		}
+		const FNiagaraVariableBase Count(FNiagaraTypeDefinition::GetIntDef(), TEXT("Emitter.Count"));
+		UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->NumIterations, Count);
+
+		int32 Broadcasts = 0;
+		const FDelegateHandle DelegateHandle = UE::Niagara::AssetOperations::OnParameterBindingChanged().AddLambda([&Broadcasts](UObject&) { ++Broadcasts; });
+		TestFalse("A refused set", UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->NumIterations, FNiagaraVariableBase(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Emitter.Count"))));
+		TestTrue("An unchanged set", UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->NumIterations, Count));
+		UE::Niagara::AssetOperations::OnParameterBindingChanged().Remove(DelegateHandle);
+		TestEqual("Neither notified", Broadcasts, 0);
+	});
+
+	It("subscribes each open view once and unsubscribes it on cleanup", [this]()
+	{
+		TestTrue("View A is subscribed", UE::Niagara::AssetOperations::OnParameterBindingChanged().IsBoundToObject(ModelA.Get()));
+		TestTrue("View B is subscribed", UE::Niagara::AssetOperations::OnParameterBindingChanged().IsBoundToObject(ModelB.Get()));
+
+		ModelA->Cleanup();
+		TestFalse("A cleaned up view is unsubscribed", UE::Niagara::AssetOperations::OnParameterBindingChanged().IsBoundToObject(ModelA.Get()));
+		TestTrue("The other view stays subscribed", UE::Niagara::AssetOperations::OnParameterBindingChanged().IsBoundToObject(ModelB.Get()));
+		ModelA.Reset();
+
+		UNiagaraSimulationStageGeneric* Stage = FirstStage(*SystemA);
+		if (TestNotNull("System A has a stage", Stage))
+		{
+			TestTrue("An edit after cleanup still succeeds", UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->NumIterations, FNiagaraVariableBase(FNiagaraTypeDefinition::GetIntDef(), TEXT("Emitter.Count"))));
+		}
+	});
+}
+
+#endif

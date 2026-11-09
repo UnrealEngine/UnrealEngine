@@ -64,6 +64,33 @@ void FNiagaraParameterBinding::OnRemoveVariable(const FNiagaraVariableBase& OldV
 	}
 }
 
+void FNiagaraParameterBinding::GatherConstraints(const FNiagaraParameterBindingContext& Context, FNiagaraParameterBindingConstraints& OutConstraints) const
+{
+	OutConstraints.Usage = BindingUsage;
+	OutConstraints.AllowedTypeDefinitions = AllowedTypeDefinitions;
+	OutConstraints.AllowedDataInterfaces.Reset(AllowedDataInterfaces.Num());
+	for (const TObjectPtr<UClass>& Class : AllowedDataInterfaces)
+	{
+		OutConstraints.AllowedDataInterfaces.Add(Class);
+	}
+	OutConstraints.AllowedObjects.Reset(AllowedObjects.Num());
+	for (const TObjectPtr<UClass>& Class : AllowedObjects)
+	{
+		OutConstraints.AllowedObjects.Add(Class);
+	}
+	OutConstraints.AllowedInterfaces.Reset(AllowedInterfaces.Num());
+	for (const TObjectPtr<UClass>& Class : AllowedInterfaces)
+	{
+		OutConstraints.AllowedInterfaces.Add(Class);
+	}
+}
+
+bool FNiagaraParameterBinding::ResetBindingToDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context)
+{
+	SetToDefault();
+	return true;
+}
+
 void FNiagaraParameterBinding::SetDefaultParameter(const FNiagaraVariable& Variable)
 {
 	DefaultResolvedParameter = Variable;
@@ -155,5 +182,37 @@ void FNiagaraParameterBindingWithValue::SetDefaultValueEditorOnly(const uint8* M
 {
 	check(DefaultValue.Num() > 0);
 	FMemory::Memcpy(DefaultValue.GetData(), Memory, DefaultValue.Num());
+}
+
+FConstStructView FNiagaraParameterBindingWithValue::GetConstantValue() const
+{
+	const UScriptStruct* ScriptStruct = DefaultResolvedParameter.GetType().GetScriptStruct();
+	// A view of an undersized value would let a typed reader run past the array.
+	if (ScriptStruct == nullptr || DefaultValue.Num() != ScriptStruct->GetStructureSize())
+	{
+		return FConstStructView();
+	}
+	return FConstStructView(ScriptStruct, DefaultValue.GetData());
+}
+
+bool FNiagaraParameterBindingWithValue::SetConstantValue(FConstStructView Value)
+{
+	// A view can name a struct with no memory, which the copy below would read through.
+	const UScriptStruct* ScriptStruct = DefaultResolvedParameter.GetType().GetScriptStruct();
+	if (ScriptStruct == nullptr || !Value.IsValid() || Value.GetMemory() == nullptr || Value.GetScriptStruct() != ScriptStruct)
+	{
+		return false;
+	}
+	if (DefaultValue.Num() != ScriptStruct->GetStructureSize())
+	{
+		return false;
+	}
+	// Our own view would make the copy below overlap itself.
+	if (Value.GetMemory() == DefaultValue.GetData())
+	{
+		return true;
+	}
+	SetDefaultValueEditorOnly(Value.GetMemory());
+	return true;
 }
 #endif

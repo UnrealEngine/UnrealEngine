@@ -13,6 +13,7 @@
 #include "NiagaraDefines.h"
 #include "NiagaraScalabilityState.h"
 #include "NiagaraTickBehaviorEnum.h"
+#include "NiagaraParameterBindingInterface.h"
 #include "NiagaraTypes.h"
 #include "NiagaraTypeRegistry.h"
 #include "NiagaraCore.h"
@@ -1265,17 +1266,6 @@ enum class ENiagaraScriptGroup : uint8
 	Max
 };
 
-UENUM()
-enum ENiagaraBindingSource : int
-{
-	ImplicitFromSource = 0,
-	ExplicitParticles,
-	ExplicitEmitter,
-	ExplicitSystem,
-	ExplicitUser,
-	MaxBindingSource
-};
-
 USTRUCT()
 struct FNiagaraScriptDataKey
 {
@@ -1387,22 +1377,25 @@ struct FNiagaraVariableInfo
 	TObjectPtr<UNiagaraDataInterface> DataInterface;
 };
 
-/** This enum decides how a renderer will attempt to process the incoming data from the stack.*/
-UENUM()
-enum class ENiagaraRendererSourceDataMode : uint8
-{
-	/** The renderer will draw particle data, but can potentially pull in data from the Emitter/User/or System namespaces when drawing each Particle.*/
-	Particles = 0,
-	/** The renderer will draw only one element per Emitter. It can only pull in data from Emitter/User/or System namespaces when drawing the single element. */
-	Emitter
-};
-
 USTRUCT()
-struct FNiagaraVariableAttributeBinding
+struct FNiagaraVariableAttributeBinding : public FNiagaraParameterBindingInterface
 {
 	GENERATED_USTRUCT_BODY();
 
 	FNiagaraVariableAttributeBinding() : BindingSourceMode(ENiagaraBindingSource::ImplicitFromSource), bBindingExistsOnSource(false), bIsCachedParticleValue(true) {}
+
+#if WITH_EDITORONLY_DATA
+	NIAGARA_API virtual void GatherConstraints(const FNiagaraParameterBindingContext& Context, FNiagaraParameterBindingConstraints& OutConstraints) const override;
+	NIAGARA_API virtual bool IsSupportedParameter(const FNiagaraVariableBase& AliasedParameter, const FNiagaraParameterBindingContext& Context) const override;
+	virtual FNiagaraVariableBase GetAliasedParameter() const override { return FNiagaraVariableBase(ParamMapVariable.GetType(), CachedDisplayName); }
+	virtual FNiagaraVariableBase GetResolvedParameter() const override { return ParamMapVariable; }
+	NIAGARA_API virtual bool SetBoundParameter(const FNiagaraVariableBase& AliasedParameter, const FNiagaraVariableBase& ResolvedParameter, const FNiagaraParameterBindingContext& Context) override;
+	virtual bool SupportsImplicitBindingSource() const override { return true; }
+	virtual ENiagaraBindingSource GetBindingSource() const override { return BindingSourceMode; }
+	virtual bool UsesOwnerDefault() const override { return true; }
+	NIAGARA_API virtual bool IsBindingAtDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) const override;
+	NIAGARA_API virtual bool ResetBindingToDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) override;
+#endif
 
 	bool IsParticleBinding() const { return bIsCachedParticleValue; }
 	bool DoesBindingExistOnSource() const { return bBindingExistsOnSource; }
@@ -1531,7 +1524,7 @@ struct FNiagaraMaterialAttributeBinding
 };
 
 USTRUCT()
-struct FNiagaraVariableDataInterfaceBinding
+struct FNiagaraVariableDataInterfaceBinding : public FNiagaraParameterBindingInterface
 {
 	GENERATED_USTRUCT_BODY();
 
@@ -1540,6 +1533,18 @@ struct FNiagaraVariableDataInterfaceBinding
 	{
 		ensure(InVar.IsDataInterface() == true);
 	}
+
+#if WITH_EDITORONLY_DATA
+	NIAGARA_API virtual void GatherConstraints(const FNiagaraParameterBindingContext& Context, FNiagaraParameterBindingConstraints& OutConstraints) const override;
+	virtual FNiagaraVariableBase GetAliasedParameter() const override { return BoundVariable; }
+	// Only the aliased form is stored, as the panel does, so this is aliased too; consumers resolve the emitter name themselves.
+	virtual FNiagaraVariableBase GetResolvedParameter() const override { return BoundVariable; }
+	NIAGARA_API virtual bool SetBoundParameter(const FNiagaraVariableBase& AliasedParameter, const FNiagaraVariableBase& ResolvedParameter, const FNiagaraParameterBindingContext& Context) override;
+
+	// Reset unbinds, as FNiagaraDataInterfaceBindingCustomization does.
+	virtual bool IsBindingAtDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) const override { return BoundVariable.GetName().IsNone(); }
+	NIAGARA_API virtual bool ResetBindingToDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) override;
+#endif
 
 	UPROPERTY()
 	FNiagaraVariable BoundVariable;
@@ -1750,13 +1755,20 @@ namespace FNiagaraUtilities
 };
 
 USTRUCT(BlueprintInternalUseOnly)
-struct FNiagaraUserParameterBinding
+struct FNiagaraUserParameterBinding : public FNiagaraParameterBindingInterface
 {
 	GENERATED_USTRUCT_BODY()
 
 	NIAGARA_API FNiagaraUserParameterBinding();
 
 	NIAGARA_API FNiagaraUserParameterBinding(const FNiagaraTypeDefinition& InMaterialDef);
+
+#if WITH_EDITORONLY_DATA
+	NIAGARA_API virtual void GatherConstraints(const FNiagaraParameterBindingContext& Context, FNiagaraParameterBindingConstraints& OutConstraints) const override;
+	virtual FNiagaraVariableBase GetAliasedParameter() const override { return Parameter; }
+	virtual FNiagaraVariableBase GetResolvedParameter() const override { return Parameter; }
+	NIAGARA_API virtual bool SetBoundParameter(const FNiagaraVariableBase& AliasedParameter, const FNiagaraVariableBase& ResolvedParameter, const FNiagaraParameterBindingContext& Context) override;
+#endif
 
 	/** Link to a User Parameter to control a value within a Niagara System. */
 	UPROPERTY(EditAnywhere, Category = "User Parameter")

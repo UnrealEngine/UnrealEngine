@@ -2,29 +2,12 @@
 
 #pragma once
 
-#include "Misc/EnumClassFlags.h"
-
 #include "NiagaraCommon.h"
+#include "NiagaraParameterBindingInterface.h"
 #include "NiagaraParameterBinding.generated.h"
 
-// Binding usage flags
-// Note that Emitter / Particle bindings are only allowed if the binding variable is outered to a UNiagaraEmitter
-enum class ENiagaraParameterBindingUsage
-{
-	User		= 1 << 0,		// Can we bind to user parameters
-	System		= 1 << 1,		// Can we bind to system parameters
-	Emitter		= 1 << 2,		// Can we bind to emitter parameters
-	Particle	= 1 << 3,		// Can we bind to particle parameters
-	StaticVariable = 1 << 4,	// Can we bind to static variables
-
-	NotParticle	= StaticVariable | User | System | Emitter,
-	All			= StaticVariable | User | System | Emitter | Particle,
-};
-
-ENUM_CLASS_FLAGS(ENiagaraParameterBindingUsage)
-
 USTRUCT()
-struct FNiagaraParameterBinding
+struct FNiagaraParameterBinding : public FNiagaraParameterBindingInterface
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -58,8 +41,24 @@ struct FNiagaraParameterBinding
 	TConstArrayView<UClass*> GetAllowedInterfaces() const { return MakeArrayView(AllowedInterfaces); }
 	TConstArrayView<FNiagaraTypeDefinition> GetAllowedTypeDefinitions() const { return MakeArrayView(AllowedTypeDefinitions); }
 
+	NIAGARA_API virtual void GatherConstraints(const FNiagaraParameterBindingContext& Context, FNiagaraParameterBindingConstraints& OutConstraints) const override;
+
+	virtual FNiagaraVariableBase GetAliasedParameter() const override { return AliasedParameter; }
+	virtual FNiagaraVariableBase GetResolvedParameter() const override { return ResolvedParameter; }
+
+	virtual bool SetBoundParameter(const FNiagaraVariableBase& InAliasedParameter, const FNiagaraVariableBase& InResolvedParameter, const FNiagaraParameterBindingContext& Context) override
+	{
+		AliasedParameter = InAliasedParameter;
+		ResolvedParameter = InResolvedParameter;
+		return true;
+	}
+
 	NIAGARA_API bool IsSetToDefault() const;
 	NIAGARA_API void SetToDefault();
+
+	// Stores its own default, so the Default argument is unused.
+	virtual bool IsBindingAtDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) const override { return IsSetToDefault(); }
+	NIAGARA_API virtual bool ResetBindingToDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) override;
 
 	NIAGARA_API FString ToString() const;
 
@@ -130,6 +129,11 @@ struct FNiagaraParameterBindingWithValue : public FNiagaraParameterBinding
 	NIAGARA_API virtual TConstArrayView<uint8> GetDefaultValueEditorOnly() const override;
 	NIAGARA_API virtual void SetDefaultValueEditorOnly(TConstArrayView<uint8> Memory) override;
 	NIAGARA_API virtual void SetDefaultValueEditorOnly(const uint8* Memory) override;
+
+	virtual bool AllowConstantValue() const override { return true; }
+	virtual FNiagaraTypeDefinition GetConstantTypeDef() const override { return DefaultResolvedParameter.GetType(); }
+	NIAGARA_API virtual FConstStructView GetConstantValue() const override;
+	NIAGARA_API virtual bool SetConstantValue(FConstStructView Value) override;
 	template<typename T> void SetDefaultValueEditorOnly(const T& InDefaultValue) { check(sizeof(T) == DefaultAliasedParameter.GetType().GetSize()); SetDefaultValueEditorOnly(MakeArrayView(reinterpret_cast<const uint8*>(&InDefaultValue), sizeof(InDefaultValue))); }
 #endif
 

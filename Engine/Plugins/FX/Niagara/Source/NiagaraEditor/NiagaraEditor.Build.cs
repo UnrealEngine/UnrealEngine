@@ -48,6 +48,8 @@ public class NiagaraEditor : ModuleRules
 				"EditorWidgets",
 				"Renderer",
 				"DeveloperSettings",
+				"EditorSubsystem",
+				"PropertyBindingUtils",
 				"PythonScriptPlugin",
 				"ImageWrapper",
 				"AssetDefinition",

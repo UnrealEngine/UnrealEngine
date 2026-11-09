@@ -665,6 +665,7 @@ private:
 	void SystemChanged(UNiagaraSystem* ChangedSystem);
 	void OnModuleRemoved(UNiagaraSystem& OwningSystem, UNiagaraNodeFunctionCall& ModuleNode, const TArray<UObject*>& RemovedDataInterfaces);
 	void OnDataInterfacesRemoved(const UNiagaraGraph& Graph, const TArray<UNiagaraDataInterface*>& RemovedDataInterfaces);
+	void OnParameterBindingChanged(UObject& Owner);
 
 	/** Called when the system's emitter handles are added to or removed from outside this view model. */
 	void EmitterListChanged(UNiagaraSystem& ChangedSystem);

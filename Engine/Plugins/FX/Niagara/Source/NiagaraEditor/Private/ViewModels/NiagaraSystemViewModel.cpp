@@ -4,6 +4,7 @@
 
 #include "AssetOperations/NiagaraGraphAssetOperations.h"
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
+#include "AssetOperations/NiagaraParameterBindingAssetOperations.h"
 #include "AssetOperations/NiagaraScriptAssetOperations.h"
 #include "AssetOperations/NiagaraStatelessAssetOperations.h"
 #include "AssetOperations/NiagaraSystemAssetOperations.h"
@@ -273,6 +274,7 @@ void FNiagaraSystemViewModel::Initialize(UNiagaraSystem& InSystem, FNiagaraSyste
 	UE::Niagara::AssetOperations::OnGraphChanged().AddSP(this, &FNiagaraSystemViewModel::GraphChanged);
 	UE::Niagara::AssetOperations::OnModuleRemoved().AddSP(this, &FNiagaraSystemViewModel::OnModuleRemoved);
 	UE::Niagara::AssetOperations::OnDataInterfacesRemoved().AddSP(this, &FNiagaraSystemViewModel::OnDataInterfacesRemoved);
+	UE::Niagara::AssetOperations::OnParameterBindingChanged().AddSP(this, &FNiagaraSystemViewModel::OnParameterBindingChanged);
 }
 
 bool FNiagaraSystemViewModel::IsValid() const
@@ -320,6 +322,7 @@ void FNiagaraSystemViewModel::Cleanup()
 	UE::Niagara::AssetOperations::OnGraphChanged().RemoveAll(this);
 	UE::Niagara::AssetOperations::OnModuleRemoved().RemoveAll(this);
 	UE::Niagara::AssetOperations::OnDataInterfacesRemoved().RemoveAll(this);
+	UE::Niagara::AssetOperations::OnParameterBindingChanged().RemoveAll(this);
 
 #if UE_TRACE_ASSET_METADATA_ENABLED
 	UE_TRACE_METADATA_SCOPE(Asset, AssetMetadataChannel)
@@ -2193,6 +2196,14 @@ void FNiagaraSystemViewModel::OnDataInterfacesRemoved(const UNiagaraGraph& Graph
 	if (GetAllGraphs().Contains(&Graph))
 	{
 		NotifyDataObjectChanged(TArray<UObject*>(RemovedDataInterfaces), ENiagaraDataObjectChange::Removed);
+	}
+}
+
+void FNiagaraSystemViewModel::OnParameterBindingChanged(UObject& Owner)
+{
+	if (Owner.GetTypedOuter<UNiagaraSystem>() == &GetSystem())
+	{
+		NotifyDataObjectChanged({ &Owner }, ENiagaraDataObjectChange::Changed);
 	}
 }
 
