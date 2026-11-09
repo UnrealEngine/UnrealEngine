@@ -431,8 +431,13 @@ TEST_CLASS(FUAFEditorTests, "Animation.UAF.Coverage.Editor")
 	UAssetEditorSubsystem* AssetEditorSubsystem = nullptr;
 	TArray<TWeakObjectPtr<UObject>> OpenedAssets;
 
+	// These tests create trait-based content.
+	// a.UAF.AnimGraph.HideTraitNodes blocks trait-based content by default.
+	TOptional<UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride> AllowTraitNodes;
+
 	BEFORE_EACH()
 	{
+		AllowTraitNodes.Emplace(false);
 		AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 		ASSERT_THAT(IsNotNull(AssetEditorSubsystem));
 		// Restricted Verse glue ensure on first System workspace open in AnimSandbox (see UUAFTestBlueprintLibrary)
@@ -463,6 +468,7 @@ TEST_CLASS(FUAFEditorTests, "Animation.UAF.Coverage.Editor")
 		// Without the reference check DeleteSingleObject leaves the undo buffer alone, so its records still reference the
 		// deleted assets. Reset it (and collect) last: editors are closed and assets deleted, nothing can undo into them.
 		UE::UAF::Tests::FUtils::CleanupAfterTests();
+		AllowTraitNodes.Reset();
 	}
 
 	bool Open(UObject* InAsset)

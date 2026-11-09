@@ -31,6 +31,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEditor_AnimGraph_Variables, "Animation.AnimNex
 
 bool FEditor_AnimGraph_Variables::RunTest(const FString& InParameters)
 {
+	const UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride AllowTraitNodes(false);
+
 	using namespace UE::UAF;
 
 	struct FFactoryAndClass
@@ -129,6 +131,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEditor_AnimGraph_Graphs, "Animation.AnimNext.E
 
 bool FEditor_AnimGraph_Graphs::RunTest(const FString& InParameters)
 {
+	const UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride AllowTraitNodes(false);
+
 	using namespace UE::UAF;
 
 	struct FTestSettings
@@ -231,6 +235,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEditor_AnimGraph_Variables_Python, "Animation.
 
 bool FEditor_AnimGraph_Variables_Python::RunTest(const FString& InParameters)
 {
+	const UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride AllowTraitNodes(false);
+
 	using namespace UE::UAF;
 
 	const TCHAR* Script = TEXT(

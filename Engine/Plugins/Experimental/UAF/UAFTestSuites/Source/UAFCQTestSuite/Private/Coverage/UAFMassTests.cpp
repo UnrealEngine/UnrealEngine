@@ -12,10 +12,18 @@
 #include "CQTest.h"
 #include "UAFPoseSearchTestTypes.h"
 
+// Streams that predate the MassCore module have these headers in MassEntity, under their old names
+#if __has_include("Mass/EntityManager.h")
 #include "Mass/EntityManager.h"
 #include "Mass/Executor.h"
 #include "Mass/ProcessingContext.h"
 #include "Mass/Processor.h"
+#else
+#include "MassEntityManager.h"
+#include "MassExecutor.h"
+#include "MassProcessingContext.h"
+#include "MassProcessor.h"
+#endif
 #include "MassEntitySubsystem.h"
 #include "MassProcessingPhaseManager.h"
 #include "MassSimulationSubsystem.h"

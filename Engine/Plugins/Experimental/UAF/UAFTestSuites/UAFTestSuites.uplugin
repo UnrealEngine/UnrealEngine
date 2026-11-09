@@ -75,6 +75,11 @@
 			"Enabled": true
 		},
 		{
+			"Name": "PythonAutomationTest",
+			"Enabled": true,
+			"Optional": true
+		},
+		{
 			"Name": "UAFChooser",
 			"Enabled": true
 		},

@@ -24,6 +24,7 @@
 #include "FloatRangeColumn.h"
 #include "GameplayTagColumn.h"
 #include "GameplayTagsManager.h"
+#include "HAL/IConsoleManager.h"
 #include "IObjectChooser.h"
 #include "Misc/ConfigCacheIni.h"
 #include "ObjectChooser_Asset.h"
@@ -85,7 +86,13 @@ namespace UE::UAF::Coverage::Chooser
 	{
 		FCoverageScopedRearmedEnsures()
 		{
-			ResetEnsureState();
+			// Goes through the console command because the ResetEnsureState function is not available in every stream
+			// that this file is merged to.
+			IConsoleObject* ConsoleObject = IConsoleManager::Get().FindConsoleObject(TEXT("core.ResetEnsureState"));
+			if (IConsoleCommand* ResetCommand = ConsoleObject ? ConsoleObject->AsCommand() : nullptr)
+			{
+				ResetCommand->Execute(TArray<FString>(), nullptr, *GLog);
+			}
 		}
 		FCoverageScopedHandleEnsurePercent AlwaysHandle{100.0f};
 	};

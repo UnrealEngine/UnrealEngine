@@ -20,6 +20,7 @@
 #include "TraitCore/NodeTemplateRegistry.h"
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Graph/AnimNextAnimationGraphFactory.h"
+#include "UncookedOnlyUtils.h"
 
 //****************************************************************************
 // AnimNext Runtime TraitEvent Tests
@@ -233,6 +234,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_TraitEventRaising
 
 bool FAnimationAnimNextRuntimeTest_TraitEventRaising::RunTest(const FString& InParameters)
 {
+	const UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride AllowTraitNodes(false);
+
 	using namespace UE::UAF;
 
 	// Test event raising on a node trait stack

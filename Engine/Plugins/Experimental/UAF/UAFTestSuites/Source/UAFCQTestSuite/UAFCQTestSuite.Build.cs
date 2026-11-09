@@ -113,5 +113,11 @@ public class UAFCQTestSuite : ModuleRules
 				// ... add any modules that your module loads dynamically here ...
 			}
 		);
+
+		// The Mover coverage tests use UMoverComponent::FindTickFunction where the stream has it, and the standalone backend's
+		// FindTickFunction otherwise.
+		string MoverComponentHeader = Path.Combine(EngineDirectory, "Plugins", "Experimental", "Mover", "Source", "Mover", "Public", "MoverComponent.h");
+		bool bHasMoverTickFunctionRef = File.Exists(MoverComponentHeader) && File.ReadAllText(MoverComponentHeader).Contains("FMoverTickFunctionRef FindTickFunction(");
+		PrivateDefinitions.Add("UAF_COVERAGE_MOVER_TICK_FUNCTION_REF=" + (bHasMoverTickFunctionRef ? "1" : "0"));
 	}
 }

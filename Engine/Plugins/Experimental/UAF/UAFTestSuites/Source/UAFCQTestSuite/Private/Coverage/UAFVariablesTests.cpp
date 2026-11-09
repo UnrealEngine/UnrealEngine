@@ -26,6 +26,7 @@
 #include "Kismet2/CompilerResultsLog.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "UAFLayerStackFactory.h"
+#include "UncookedOnlyUtils.h"
 #include "Variables/K2Node_AnimNextComponentSetVariable.h"
 
 namespace UE::UAF::Coverage::Variables
@@ -45,11 +46,21 @@ TEST_CLASS(FUAFVariablesTests, "Animation.UAF.Coverage.Variables")
 	TArray<UObject*> Assets;
 	FCoverageGameWorld World;
 
+	// These tests create trait-based content.
+	// a.UAF.AnimGraph.HideTraitNodes blocks trait-based content by default.
+	TOptional<UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride> AllowTraitNodes;
+
+	BEFORE_EACH()
+	{
+		AllowTraitNodes.Emplace(false);
+	}
+
 	AFTER_EACH()
 	{
 		World.Destroy();
 		DeleteAssets(Assets);
 		UE::UAF::Tests::FUtils::CleanupAfterTests();
+		AllowTraitNodes.Reset();
 	}
 
 	template<typename T>

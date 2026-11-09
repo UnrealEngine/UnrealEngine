@@ -28,6 +28,35 @@ namespace UE::UAF::Coverage::Mover
 	static constexpr float FrameTime = UE::UAF::Coverage::DefaultTickDelta;
 	static const TCHAR* TrajectoryPath = TEXT("/Script/Engine.TransformTrajectory");
 
+	// A Mover tick function and the UObject that contains it
+	struct FMoverTick
+	{
+		UObject* Owner = nullptr;
+		FTickFunction* TickFunction = nullptr;
+
+		// Tick function that runs before TickFunction in the same phase, if the backend has one
+		FTickFunction* PrecedingTickFunction = nullptr;
+
+		bool IsValid() const
+		{
+			return TickFunction != nullptr && Owner != nullptr;
+		}
+	};
+
+	// UAF_COVERAGE_MOVER_TICK_FUNCTION_REF is set by UAFCQTestSuite.Build.cs. Streams without UMoverComponent::FindTickFunction
+	// find the tick functions on the standalone backend.
+	static FMoverTick FindMoverTick(UCharacterMoverComponent* InMover, EMoverTickPhase InPhase)
+	{
+#if UAF_COVERAGE_MOVER_TICK_FUNCTION_REF
+		const FMoverTickFunctionRef TickRef = InMover->FindTickFunction(InPhase);
+		return FMoverTick{ TickRef.Owner, TickRef.TickFunction, TickRef.PrecedingTickFunction };
+#else
+		AActor* Owner = InMover->GetOwner();
+		UMoverStandaloneLiaisonComponent* Liaison = Owner ? Owner->FindComponentByClass<UMoverStandaloneLiaisonComponent>() : nullptr;
+		return FMoverTick{ Liaison, Liaison ? Liaison->FindTickFunction(InPhase) : nullptr, nullptr };
+#endif
+	}
+
 	// Minimal System graph authoring on the PrePhysics event
 	struct FSystemGraph
 	{
@@ -142,7 +171,7 @@ namespace UE::UAF::Coverage::Mover
 			static_cast<UActorComponent*>(Component)->Activate();
 
 			Actor->DispatchBeginPlay();
-			if (!Mover->HasBeenInitialized() || !Mover->FindTickFunction(EMoverTickPhase::SimulateMovement).IsValid())
+			if (!Mover->HasBeenInitialized() || !FindMoverTick(Mover, EMoverTickPhase::SimulateMovement).IsValid())
 			{
 				return TEXT("Mover did not initialize on the standalone backend");
 			}
@@ -161,7 +190,7 @@ namespace UE::UAF::Coverage::Mover
 			if (InOrder == EMoverOrder::MoverFirst)
 			{
 				// FRigVMTrait_ModuleEventDependency_MoverComponentTickFunctions sets the same order on a Mover character.
-				const FMoverTickFunctionRef ApplyStateTick = Mover->FindTickFunction(EMoverTickPhase::ApplyState);
+				const FMoverTick ApplyStateTick = FindMoverTick(Mover, EMoverTickPhase::ApplyState);
 				if (!ApplyStateTick.IsValid())
 				{
 					return TEXT("Mover has no ApplyState tick function");
@@ -175,7 +204,7 @@ namespace UE::UAF::Coverage::Mover
 			else
 			{
 				// The pre-simulate tick runs OnPreSimulate when async simulation is on, so it must also wait for the PrePhysics event.
-				const FMoverTickFunctionRef SimulateTick = Mover->FindTickFunction(EMoverTickPhase::SimulateMovement);
+				const FMoverTick SimulateTick = FindMoverTick(Mover, EMoverTickPhase::SimulateMovement);
 				if (!SimulateTick.IsValid())
 				{
 					return TEXT("Mover has no SimulateMovement tick function");

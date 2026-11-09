@@ -35,7 +35,10 @@ class UAnimNextAnimationGraphLibrary : public UBlueprintFunctionLibrary
 	GENERATED_BODY()
 
 public:
-	/** Adds an animation graph to an AnimNext asset */
+	/**
+	 * Adds an animation graph to an AnimNext asset.
+	 * Returns nullptr and logs a warning while a.UAF.AnimGraph.HideTraitNodes is on.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "AnimNext|Entries", meta=(ScriptMethod))
 	static UAFANIMGRAPHUNCOOKEDONLY_API UAnimNextAnimationGraphEntry* AddAnimationGraph(UUAFAnimGraph* InAsset, FName InName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 };
