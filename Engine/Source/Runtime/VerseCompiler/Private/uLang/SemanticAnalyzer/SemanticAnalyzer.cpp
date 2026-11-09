@@ -19271,7 +19271,7 @@ private:
         {
             return ReplaceMapping(MacroCall, TSRef<CExprError>::New());
         }
-        RequireEffects(MacroCall, EEffect::suspends, ExprCtx.AllowedEffects, "'await' macro");
+        RequireEffects(MacroCall, (EffectSets::Transacts | EffectSets::Suspends) & ~EffectSets::Dictates, ExprCtx.AllowedEffects, "'await' macro");
         const TArray<TSRef<CExpressionBase>>& SubExprs = MacroCall.Clauses()[0].Exprs();
         TSRef<CExprAwait> Await = TSRef<CExprAwait>::New(SubExprs.Num());
         const CTypeBase* ResultType = &_Program->_voidType;

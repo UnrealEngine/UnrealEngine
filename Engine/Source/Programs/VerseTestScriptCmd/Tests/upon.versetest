@@ -28,6 +28,28 @@ assert_semantic_error(3512):
     Main():void =
         upon(F()){}
 
+# `upon` requires all of `<transacts>` of its context, not only the `<reads>`
+# its guard is held to.
+assert_valid:
+    Main()<transacts>:void =
+        upon(1){}
+
+assert_semantic_error(3512):
+    Main()<reads>:void =
+        upon(1){}
+
+assert_semantic_error(3512):
+    Main()<writes><allocates>:void =
+        upon(1){}
+
+assert_semantic_error(3512):
+    Main()<reads><allocates>:void =
+        upon(1){}
+
+assert_semantic_error(3512):
+    Main()<reads><writes>:void =
+        upon(1){}
+
 assert_semantic_error(3684):
     Main():void =
         loop:

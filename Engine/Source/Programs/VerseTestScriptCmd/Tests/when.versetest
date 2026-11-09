@@ -28,6 +28,28 @@ assert_semantic_error(3512):
     Main():void =
         when(F()){}
 
+# `when` requires all of `<transacts>` of its context, not only the `<reads>`
+# its guard is held to.
+assert_valid:
+    Main()<transacts>:void =
+        when(1){}
+
+assert_semantic_error(3512):
+    Main()<reads>:void =
+        when(1){}
+
+assert_semantic_error(3512):
+    Main()<writes><allocates>:void =
+        when(1){}
+
+assert_semantic_error(3512):
+    Main()<reads><allocates>:void =
+        when(1){}
+
+assert_semantic_error(3512):
+    Main()<reads><writes>:void =
+        when(1){}
+
 assert_semantic_error(3683):
     Main():void =
         loop:

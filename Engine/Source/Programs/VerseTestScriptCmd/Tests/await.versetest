@@ -31,10 +31,31 @@ assert_semantic_error(3512):
     Main()<suspends>:void =
         await{F()}
 
+# `await` requires all of `<transacts>` of its context, not only the `<reads>`
+# its guard is held to.
 assert_semantic_error(3512):
-    F()<computes><reads>:void = {}
     Main()<computes><suspends>:void =
-        await{F()}
+        await{1}
+
+assert_valid:
+    Main()<transacts><suspends>:void =
+        await{1}
+
+assert_semantic_error(3512):
+    Main()<reads><suspends>:void =
+        await{1}
+
+assert_semantic_error(3512):
+    Main()<writes><allocates><suspends>:void =
+        await{1}
+
+assert_semantic_error(3512):
+    Main()<reads><allocates><suspends>:void =
+        await{1}
+
+assert_semantic_error(3512):
+    Main()<reads><writes><suspends>:void =
+        await{1}
 
 int_ref := class:
     var Contents:int = 0
