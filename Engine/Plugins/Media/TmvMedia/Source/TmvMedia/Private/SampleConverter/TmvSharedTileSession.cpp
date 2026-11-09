@@ -85,7 +85,13 @@ FTmvSharedTileSession::FSlotResolution FTmvSharedTileSession::ResolveSlot(FIntPo
 				const int32 PoolCap = Residency.SharedPool->GetCapacity();
 				GrowTarget = FMath::Max3(GrowTarget, SumVisible, PoolCap + 1);
 			}
-			Buffer.EnsureCapacityFor(GrowTarget);
+			if (!Buffer.EnsureCapacityFor(GrowTarget))
+			{
+				// The buffer can't grow (4 GB RHI limit). Another owner may have unpinned a slot since the allocation
+				// failed, so try once more, then stop.
+				NewSlot = Residency.AllocateSlot(InTile, InVisibleSet);
+				break;
+			}
 			if (Residency.IsShared() && Residency.SharedPool.IsValid())
 			{
 				Residency.SharedPool->WaitForGrowComplete();

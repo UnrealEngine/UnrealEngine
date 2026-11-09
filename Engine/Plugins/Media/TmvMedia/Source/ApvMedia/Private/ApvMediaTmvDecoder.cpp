@@ -6,6 +6,7 @@
 #include "Apv/ApvMipBufferUtils.h"
 #include "Apv/ApvParser.h"
 #include "ApvMediaLog.h"
+#include "DynamicRHI.h"
 #include "HAL/IConsoleManager.h"
 #include "Math/IntRect.h"
 #include "Misc/ScopeExit.h"
@@ -158,7 +159,10 @@ ETmvMediaDecoderResult FApvMediaParser::ParseMipInfos(ITmvMediaDecoderAccessUnit
 		MipInfo.NumTiles = FrameHeader.FrameHeader.GetNumTiles();
 		// Layout is latched at mip-info creation time. Toggling the CVar mid-clip
 		// does not tear because the player rebuilds mip-info on open.
-		const bool bUseTiled = (GTmvUseTiledLayoutForApv != 0);
+		// Not on Metal: the tiled layout's upload buffers stay locked while decoders write to them, and Metal returns a
+		// write lock taken on the render thread as separate memory that only reaches the buffer at its unlock, so the
+		// frames would read as zeros.
+		const bool bUseTiled = (GTmvUseTiledLayoutForApv != 0) && RHIGetInterfaceType() != ERHIInterfaceType::Metal;
 		MipInfo.Layout = bUseTiled
 			? ETmvMediaFrameBufferLayout::Tiled
 			: ETmvMediaFrameBufferLayout::ScanLine;
@@ -192,8 +196,12 @@ ETmvMediaDecoderResult FApvMediaParser::ParseMipInfos(ITmvMediaDecoderAccessUnit
 			{
 				PlaneInfo.Width = FrameInfo.GetPlaneWidth(ComponentIndex, /*bInMBAligned*/ false);
 				PlaneInfo.Height = FrameInfo.GetPlaneHeight(ComponentIndex,  /*bInMBAligned*/ false);
-				PlaneInfo.Stride = FrameInfo.GetPlaneWidth(ComponentIndex,  /*bInMBAligned*/ true) * NumBytesPerComp;
-				PlaneInfo.NumLines = FrameInfo.GetPlaneHeight(ComponentIndex,  /*bInMBAligned*/ true);
+				// The decoder writes odd-sized chroma planes rounded up ((Width + 1) / 2 for 4:2:2), so the stride and
+				// line count round up too. Width and the ratios keep the size the shader maps pixels with.
+				const int32 SubWidth = ComponentIndex == 0 ? 1 : FrameInfo.GetSubWidthC();
+				const int32 SubHeight = ComponentIndex == 0 ? 1 : FrameInfo.GetSubHeightC();
+				PlaneInfo.Stride = FrameInfo.AlignWidthToMB(FMath::DivideAndRoundUp(static_cast<int32>(FrameInfo.Width), SubWidth)) * NumBytesPerComp;
+				PlaneInfo.NumLines = FrameInfo.AlignHeightToMB(FMath::DivideAndRoundUp(static_cast<int32>(FrameInfo.Height), SubHeight));
 				PlaneInfo.WidthRatio = PlaneInfo.Width != 0 ? FrameInfo.Width / PlaneInfo.Width : 1;
 				PlaneInfo.HeightRatio = PlaneInfo.Height != 0 ? FrameInfo.Height / PlaneInfo.Height : 1;
 			}

@@ -13,11 +13,12 @@ void FTmvOverflowHysteresis::RecordFrame(int32 InTotalOverflowed)
 		return;
 	}
 
-	const int32 Current = ConsecutiveCleanFrames.load(std::memory_order_relaxed);
-	// Saturate to avoid overflow on long-running clips.
-	if (Current < CleanFrameSaturation)
+	// Saturate to avoid overflow on long-running clips. Compare-exchange so a concurrent overflow's reset (here or in
+	// ClaimOverflowWarning) isn't overwritten with a stale count.
+	int32 Current = ConsecutiveCleanFrames.load(std::memory_order_relaxed);
+	while (Current < CleanFrameSaturation
+		&& !ConsecutiveCleanFrames.compare_exchange_weak(Current, Current + 1, std::memory_order_relaxed))
 	{
-		ConsecutiveCleanFrames.store(Current + 1, std::memory_order_relaxed);
 	}
 }
 

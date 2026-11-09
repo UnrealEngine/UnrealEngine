@@ -101,6 +101,24 @@ TEST_CLASS_WITH_FLAGS(FTmvSharedTilePoolTests, "System.Plugins.TmvMedia.SharedTi
 
 		Pool->UnregisterOwner(OwnerA);
 	}
+
+	/**
+	 * Every tile that gets no slot asks the pool to grow again. A pool at the 4 GB RHI limit refuses each time and
+	 * logs the Error once.
+	 */
+	TEST_METHOD(GrowPastRhiLimitLogsOnce)
+	{
+		// Two 1 GB slots: doubling them reaches 4 GB. No GPU buffer is allocated, the grow fails before that.
+		TSharedPtr<FTmvSharedTilePool, ESPMode::ThreadSafe> Pool = MakeShared<FTmvSharedTilePool, ESPMode::ThreadSafe>(
+			FTmvSharedTilePool::FKey{ /*PerTileBytes*/ 1 << 30, /*NumPlanes*/ 1 }, 2);
+
+		TestRunner->AddExpectedErrorPlain(TEXT("exceeds 4 GB RHI limit"), EAutomationExpectedErrorFlags::Contains, 1);
+		for (int32 Attempt = 0; Attempt < 3; ++Attempt)
+		{
+			ASSERT_THAT(IsFalse(Pool->EnsureCapacityFor(3)));
+		}
+		ASSERT_THAT(AreEqual(2, Pool->GetCapacity()));
+	}
 };
 
 #endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR

@@ -542,9 +542,12 @@ bool FTmvSharedTilePool::EnsureCapacityFor(int32 InMinCapacity)
 
 	if (NewAllocSize > MAX_uint32)
 	{
-		UE_LOGF(LogTmvMedia, Error,
-			"FTmvSharedTilePool.Grow: target size %llu exceeds 4 GB RHI limit; staying at capacity %d.",
-			static_cast<uint64>(NewAllocSize), OldCapacity);
+		if (!bLoggedGrowLimit.exchange(true, std::memory_order_relaxed))
+		{
+			UE_LOGF(LogTmvMedia, Error,
+				"FTmvSharedTilePool.Grow: target size %llu exceeds 4 GB RHI limit; staying at capacity %d.",
+				static_cast<uint64>(NewAllocSize), OldCapacity);
+		}
 		bGrowing.store(false, std::memory_order_seq_cst);
 		// Wake any waiters parked in WaitForGrowComplete - they'd otherwise
 		// sleep until the next (potentially-never) grow.

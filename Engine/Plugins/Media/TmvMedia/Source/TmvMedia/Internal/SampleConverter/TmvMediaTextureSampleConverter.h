@@ -5,6 +5,7 @@
 #include "BaseMediaSourceColorSettings.h"
 #include "ColorManagement/ColorSpace.h"
 #include "IMediaTextureSampleConverter.h"
+#include "Misc/ScopeLock.h"
 #include "SampleConverter/TmvMediaFrameMipBuffer.h"
 #include "Templates/UniquePtr.h"
 #include "TmvMediaShaderDefines.h"
@@ -80,6 +81,14 @@ public:
 
 	/** Returns true if the given mip level already has a cached mip buffer in the converter. */
 	UE_API bool HasMipLevelBuffer(int32 RequestedMipLevel) const;
+
+	/** Returns the cached mip buffer for the given mip level, or null if there is none. */
+	FTmvMediaFrameMipBufferHandle FindMipLevelBuffer(int32 RequestedMipLevel) const
+	{
+		FScopeLock Lock(&MipBufferCriticalSection);
+		const FTmvMediaFrameMipBufferHandle* Found = MipBuffers.Find(RequestedMipLevel);
+		return Found ? *Found : FTmvMediaFrameMipBufferHandle();
+	}
 
 	/** A Mip Buffer for the given mip level will either be acquired from the internal cache if available or created using the provided function if not. */
 	UE_API FTmvMediaFrameMipBufferHandle GetOrCreateMipLevelBuffer(int32 RequestedMipLevel, TFunction<FTmvMediaFrameMipBufferHandle()> AllocatorFunc);
