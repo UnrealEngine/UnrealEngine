@@ -76,7 +76,7 @@ to the previous prefix. Delete prefixes older than the ones you keep.
 :: package and plan in one command (UAT's Deploy step runs deploy.py; nothing is uploaded)
 RunUAT.bat BuildCookRun -project=<P>.uproject -platform=Wasm -clientconfig=Shipping -build -cook -stage -pak -iostore ^
   -package -archive -archivedirectory=<out> -deploy -WasmHost=static -WasmDeployPrefix=<id> [-WasmDeployPrevious=<live id>]
-:: the same plan for any staged folder
+:: the same plan for any packaged folder (a stage command without -package leaves it without its lists)
 python Engine\Platforms\Wasm\Build\Tools\deploy\deploy.py --stage <out>\Wasm --host static --prefix <id> --previous <live id> --out <plan folder>
 ```
 

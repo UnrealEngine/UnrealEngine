@@ -4,7 +4,8 @@ After `Build.bat <Game> Wasm <Config> -Project=...`, copies <Project>/Binaries/W
 their now-stale .br siblings (serve.py would ignore an older .br anyway; a host would not), and rewrites their size and
 sha1 in wasm-cache.json so the page's service worker fetches the new module instead of serving its cached copy.
 Everything else in the stage (paks, shaders, page files) is left as it is: use a full stage for content, config or
-template changes.
+template changes. Two web tools (this one, prewarm_pack.py install), or a web tool and a stage or package command, on
+one stage at once are not supported: each writes the lists it read.
 
   python -I update_stage_binaries.py --project <ROOT>/Samples/Games/Lyra/Lyra.uproject --stage <STAGE>/Wasm
 
@@ -12,7 +13,8 @@ Only the stage's own configuration is updated: <Game>.js is Development, <Game>-
 built files of other configurations are ignored.
 
 Exit 0 when the stage holds the build (updated or already current), 1 when the stage lacks one of the built files of its
-configuration (stage it once first) or the build lacks one of the stage's, 2 when the stage folder has no wasm-cache.json.
+configuration (stage and package it once first) or the build lacks one of the stage's, 2 when the stage folder has no
+wasm-cache.json (package it first: a stage command removes it).
 selftest/update_stage_selftest.py covers it without an engine.
 """
 
@@ -61,7 +63,8 @@ def main(argv=None) -> int:
     stage = os.path.abspath(args.stage)
     cache_path = os.path.join(stage, "wasm-cache.json")
     if not os.path.isfile(cache_path):
-        print(f"update_stage_binaries: no wasm-cache.json in {stage}: not a staged web build", file=sys.stderr)
+        print(f"update_stage_binaries: no wasm-cache.json in {stage}: package it first (a stage command, or a package or "
+              "prewarm_pack.py install that stopped part way, removes it), then run this again", file=sys.stderr)
         return 2
     with open(cache_path, encoding="utf-8") as handle:
         entries = json.load(handle)
@@ -71,7 +74,8 @@ def main(argv=None) -> int:
     listed = [url.rsplit("/", 1)[1] for url in by_url
               if isinstance(url, str) and url.startswith(relative_dir + "/") and url.endswith((".wasm", ".js"))]
     if not listed:
-        print(f"update_stage_binaries: the stage's wasm-cache.json lists nothing under {relative_dir} (restage once)",
+        print(f"update_stage_binaries: the stage's wasm-cache.json lists nothing under {relative_dir} "
+              "(stage and package it once)",
               file=sys.stderr)
         return 1
     # Binaries/Wasm can also hold other configurations' builds; only the stage's own configuration is updated
@@ -82,7 +86,8 @@ def main(argv=None) -> int:
     absent = [f"{relative_dir}/{name}" for name in sorted(listed) if name not in names]
     if missing or absent:
         for url in missing:
-            print(f"update_stage_binaries: {url} is not in the stage's wasm-cache.json (restage once)", file=sys.stderr)
+            print(f"update_stage_binaries: {url} is not in the stage's wasm-cache.json (stage and package it once)",
+                  file=sys.stderr)
         for url in absent:
             print(f"update_stage_binaries: {url} is in the stage but was not built (build the stage's configuration)",
                   file=sys.stderr)

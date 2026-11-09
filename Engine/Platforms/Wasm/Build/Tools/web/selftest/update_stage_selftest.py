@@ -6,7 +6,8 @@ Checks: an unchanged build is a no-op; a rebuilt module is copied, its stale .br
 (size, sha1, no br) rewritten, with every other entry and the file's layout left alone; a second run is a no-op; a built
 file of the stage's configuration that the stage does not list is exit 1 and changes nothing, even with another file
 rebuilt; other configurations' files (<Game>-Wasm-Shipping.js) are ignored, and a Shipping stage updates only those; a
-stage binary the build lacks is exit 1 and changes nothing; a folder with no wasm-cache.json is exit 2.
+stage binary the build lacks is exit 1 and changes nothing; a folder with no wasm-cache.json is exit 2 and says to package
+it first.
 """
 
 from __future__ import annotations
@@ -125,7 +126,8 @@ def main() -> int:
               (staged / "GameGame.wasm").read_bytes() == b"\0asm a third build" and cache.read_text(encoding="utf-8") == listed_before)
 
         result = run("--project", project, "--stage", str(root))
-        check("a folder with no wasm-cache.json is exit 2", result.returncode == 2, f"exit {result.returncode}")
+        check("a folder with no wasm-cache.json is exit 2 and says to package it first",
+              result.returncode == 2 and "package it first" in result.stderr, f"exit {result.returncode}: {result.stderr}")
 
     print("ALL PASS" if not failures else f"{len(failures)} FAILED")
     return 1 if failures else 0
