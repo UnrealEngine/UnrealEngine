@@ -1,3 +1,6 @@
+1.94.0.0
+* The UbaVisualizer panel no longer opens automatically when a solution is opened. Open it from Tools > UnrealVS > UbaVisualizer.
+
 1.93.0.0
 * Add Verse syntax highlighting (.verse, .versetest).
 
