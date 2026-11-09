@@ -2,8 +2,9 @@
 	"FileVersion": 3,
 	"Version": 1,
 	"FriendlyName": "ModularTestVerse Tests",
-	"Description": "Companion test plugin for ModularTestVerse. Acceptance tests for UMTFVerseTaskOps using a real verse coroutine.",
+	"Description": "Companion test plugin for ModularTestVerse. Acceptance tests for UMTFVerseTaskOps using a real verse coroutine, and Verse-authored tests (Content/) for UVerseTestSuite.",
 	"Category": "Testing",
+	"CanContainContent": true,
 	"CanContainVerse": true,
 	"VersePath": "/UnrealEngine.com/ModularTestVerseTests",
 	"VerseScope": "InternalAPI",
@@ -33,6 +34,10 @@
 		},
 		{
 			"Name": "Verse",
+			"Enabled": true
+		},
+		{
+			"Name": "VerseSimulation",
 			"Enabled": true
 		}
 	]

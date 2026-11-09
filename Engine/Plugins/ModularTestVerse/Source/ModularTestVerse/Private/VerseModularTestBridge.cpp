@@ -27,30 +27,72 @@ namespace verse
 	void verse_modular_test::Setup_Implementation(UModularTestSuite* Suite)
 	{
 		CachedSuite = Suite;
+		bSetupEndedByRuntimeError = false;
+		RecoverBeforePhase(TEXT("OnSetup"));
 		AutoRTFM::Transact([this]
 		{
 			SetupTask = OnSetup(FExecutionContext::GetActiveContext());
 		});
+		// A runtime error before OnSetup's first suspend ends the scope now (on the Verse VM it also rolls back
+		// SetupTask), so check here as well as in IsSetupComplete.
+		bSetupEndedByRuntimeError = EndedByTerminatedScope(SetupTask, TEXT("OnSetup"));
+	}
+
+	void verse_modular_test::RecoverBeforePhase(const TCHAR* Phase)
+	{
+		UVerseTestSuite* Suite = Cast<UVerseTestSuite>(CachedSuite.Get());
+		if (Suite && Suite->RecoverTerminatedContentScope())
+		{
+			UModularTest::AddWarning(FString::Printf(TEXT("The suite's content scope was terminated before %s() (a runtime error in an earlier task); reset it"), Phase));
+		}
+	}
+
+	bool verse_modular_test::EndedByTerminatedScope(FVerseTask& Task, const TCHAR* Phase)
+	{
+		UVerseTestSuite* Suite = Cast<UVerseTestSuite>(CachedSuite.Get());
+		if (!Suite || !Suite->RecoverTerminatedContentScope())
+		{
+			return false;
+		}
+		UModularTest::AddError(FString::Printf(TEXT("Verse %s() ended by a runtime error"), Phase));
+		Task = FVerseTask();
+		return true;
 	}
 
 	bool verse_modular_test::IsSetupComplete_Implementation()
 	{
-		return !SetupTask || SetupTask.Completed().IsSet();
+		if (!SetupTask || SetupTask.Completed().IsSet())
+		{
+			return true;
+		}
+		bSetupEndedByRuntimeError = EndedByTerminatedScope(SetupTask, TEXT("OnSetup"));
+		return bSetupEndedByRuntimeError;
 	}
 
 	void verse_modular_test::RunTest_Implementation(UModularTestSuite* Suite)
 	{
+		// Not a fatal failure: that would also skip OnTeardown, which may need to undo what OnSetup did.
+		if (bSetupEndedByRuntimeError)
+		{
+			return;
+		}
+		RecoverBeforePhase(TEXT("OnRunTest"));
 		AutoRTFM::Transact([this]
 		{
 			RunTestTask = OnRunTest(FExecutionContext::GetActiveContext());
 		});
+		if (!EndedByTerminatedScope(RunTestTask, TEXT("OnRunTest")) && !RunTestTask)
+		{
+			// No task and no runtime error: OnRunTest never ran, and the test would otherwise pass.
+			UModularTest::AddError(TEXT("Verse OnRunTest() did not run"));
+		}
 	}
 
 	bool verse_modular_test::IsTestComplete_Implementation()
 	{
 		if (RunTestTask && !RunTestTask.Completed().IsSet())
 		{
-			return false;
+			return EndedByTerminatedScope(RunTestTask, TEXT("OnRunTest"));
 		}
 		if (RunTestTask)
 		{
@@ -66,15 +108,17 @@ namespace verse
 
 	void verse_modular_test::Teardown_Implementation(UModularTestSuite* Suite)
 	{
+		RecoverBeforePhase(TEXT("OnTeardown"));
 		AutoRTFM::Transact([this]
 		{
 			TeardownTask = OnTeardown(FExecutionContext::GetActiveContext());
 		});
+		EndedByTerminatedScope(TeardownTask, TEXT("OnTeardown"));
 	}
 
 	bool verse_modular_test::IsTeardownComplete_Implementation()
 	{
-		if (TeardownTask && !TeardownTask.Completed().IsSet())
+		if (TeardownTask && !TeardownTask.Completed().IsSet() && !EndedByTerminatedScope(TeardownTask, TEXT("OnTeardown")))
 		{
 			return false;
 		}

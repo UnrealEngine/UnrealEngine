@@ -42,10 +42,21 @@ namespace verse
 		UE_API UModularTestSuite* GetCachedSuite() const;
 
 	private:
+		// Resets the suite's content scope if an earlier task's runtime error left it terminated, so Phase's Verse
+		// code runs; adds a warning when it did.
+		void RecoverBeforePhase(const TCHAR* Phase);
+
+		// True when Task can never complete because a Verse runtime error terminated the suite's content scope:
+		// records the error, drops the task and resets the scope so the rest of the suite can run.
+		bool EndedByTerminatedScope(FVerseTask& Task, const TCHAR* Phase);
+
 		TWeakObjectPtr<UModularTestSuite> CachedSuite;
 		FVerseTask SetupTask;
 		FVerseTask RunTestTask;
 		FVerseTask TeardownTask;
+
+		// Set when OnSetup ended by a runtime error: OnRunTest is skipped, OnTeardown still runs to clean up.
+		bool bSetupEndedByRuntimeError = false;
 	};
 }
 
