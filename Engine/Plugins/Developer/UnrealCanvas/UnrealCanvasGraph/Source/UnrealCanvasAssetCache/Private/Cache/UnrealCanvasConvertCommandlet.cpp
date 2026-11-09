@@ -8,6 +8,7 @@
 #include "Cache/UnrealCanvasAssetConversionCache.h"
 #include "Cache/UnrealCanvasConverterProcess.h"
 #include "Containers/Ticker.h"
+#include "DerivedDataCacheInterface.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
@@ -30,6 +31,8 @@ namespace UE::UnrealCanvas::Converter::Private
 	constexpr double IdleExitSeconds = 300.0;
 	/** The longest the converter waits for an import that finishes after its importer returns. */
 	constexpr double PendingImportTimeoutSeconds = 3600.0;
+	/** The longest the converter waits for a job's derived-data writes before it answers anyway. */
+	constexpr double DerivedDataWriteTimeoutSeconds = 60.0;
 
 	/** Exit codes the editor reads as an abnormal end. */
 	constexpr int32 ExitNoJobFolder = 1;
@@ -197,6 +200,19 @@ int32 UUnrealCanvasConvertCommandlet::Main(const FString& Params)
 		}
 		UE_LOGF(LogUnrealCanvasConverter, Display, "%ls: %ls in %.1f s.", *Name,
 			Result.Primary.IsEmpty() ? *FString::Printf(TEXT("failed (%s)"), *Result.Error) : *Result.Primary, Result.Seconds);
+		// The import's derived data is written in the background. The editor loads the result as soon as it is answered,
+		// and would find no derived data and build it again on its game thread. A write that never finishes costs the
+		// editor that build, not the job.
+		const double WritesGiveUpAt = FPlatformTime::Seconds() + Private::DerivedDataWriteTimeoutSeconds;
+		while (GetDerivedDataCacheRef().AnyAsyncRequestsRemaining())
+		{
+			if (FPlatformTime::Seconds() > WritesGiveUpAt)
+			{
+				UE_LOGF(LogUnrealCanvasConverter, Warning, "%ls: answering while derived data is still being written after %.0f s.", *Name, Private::DerivedDataWriteTimeoutSeconds);
+				break;
+			}
+			FPlatformProcess::Sleep(0.01f);
+		}
 		if (!WriteFileAtomically(ResultFile(JobDir, Name), ResultToJson(Result), /*bRetryMove=*/true))
 		{
 			// The job stays taken and unanswered, which the editor reads as this process having died on it.
