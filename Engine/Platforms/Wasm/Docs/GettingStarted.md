@@ -237,8 +237,11 @@ names). The other three rename the classes whose names start with the template's
 
 ### Settings first
 
-Every web option is under **Project Settings > Platforms > Wasm**. The settings are saved in the project's
-`Config/DefaultEngine.ini`, in the section `[/Script/WasmTargetPlatform.WasmTargetSettings]`. They include the page
+Every web option is under **Project Settings > Platforms > Wasm**. The page shows the Wasm platform's settings (the
+engine's `BaseWasmEngine.ini`, then the project's `Config/DefaultEngine.ini` and `Platforms/Wasm/Config/WasmEngine.ini`, as
+the build reads them) and saves them in the project's `Platforms/Wasm/Config/WasmEngine.ini`, in the section
+`[/Script/WasmTargetPlatform.WasmTargetSettings]`; keys already in that section of `Config/DefaultEngine.ini` still count
+where the Wasm file does not set them. They include the page
 title, start mode, branding, compatibility rules, the renderer tiers, Brotli quality and container compression. Each key,
 with its default and what it does, is in `Engine/Platforms/Wasm/Source/Developer/WasmTargetPlatform/Public/WasmTargetSettings.h`.
 Without the editor, write the keys into that section yourself. The ones a project sets most often:
