@@ -10,8 +10,10 @@
 #include "HAL/PlatformStackWalk.h"
 #include "HAL/PlatformTime.h"
 #include "Math/UnrealMathUtility.h"
+#include "Misc/CommandLine.h"
 #include "Misc/OutputDeviceError.h"
 #include "Misc/OutputDeviceRedirector.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include <emscripten/emscripten.h>
 #include <emscripten/console.h>
@@ -21,6 +23,11 @@
 #include <stdlib.h>
 #include <string>
 #include <unistd.h>
+
+// As OutputDeviceFile.cpp: a target that defines ALLOW_LOG_FILE=0 has no log file writer
+#ifndef ALLOW_LOG_FILE
+	#define ALLOW_LOG_FILE 1
+#endif
 
 namespace
 {
@@ -56,15 +63,30 @@ namespace
 		}
 	};
 
-	/** 0 when Path opens for writing (closed again at once), else the errno: EACCES when another instance holds it on OPFS */
-	int TryOpenForWrite(const FString& Path)
+	/** The chosen log file's probe handle, kept open for the process: on OPFS it holds the file's one writer slot */
+	int GHeldLogFd = -1;
+
+	/**
+	 * 0 when Path opens for writing, else the errno: EACCES when another instance holds it on OPFS. With bKeep the handle stays
+	 * open (GHeldLogFd), so the file stays this instance's from the probe on: closing it until the log writer opened the file
+	 * left a gap in which another instance starting at the same moment could take the same name. Within one instance the
+	 * writer's own open shares the file (WasmFS keeps one OPFS access handle per file)
+	 */
+	int TryOpenForWrite(const FString& Path, bool bKeep = false)
 	{
 		const int Fd = open(TCHAR_TO_UTF8(*Path), O_RDWR | O_CREAT | O_CLOEXEC, 0666);
 		if (Fd < 0)
 		{
 			return errno;
 		}
-		close(Fd);
+		if (bKeep && GHeldLogFd < 0)
+		{
+			GHeldLogFd = Fd;
+		}
+		else
+		{
+			close(Fd);
+		}
 		return 0;
 	}
 
@@ -92,7 +114,11 @@ namespace
 		{
 			return Base;
 		}
-		int Error = TryOpenForWrite(Base);
+		// Kept only when the default log file is written: with -NODEFAULTLOG, or in a build without a log file writer
+		// (ALLOW_LOG_FILE=0 or NO_LOGGING), nothing takes the file, and a held name would only push other instances to _2 and
+		// later (the crash context asks for the name either way)
+		const bool bKeep = (ALLOW_LOG_FILE && !NO_LOGGING) && !(FCommandLine::IsInitialized() && FParse::Param(FCommandLine::Get(), TEXT("NODEFAULTLOG")));
+		int Error = TryOpenForWrite(Base, bKeep);
 		if (Error != EACCES)
 		{
 			// Free, or a failure that is not a held file: the engine's open reports that itself
@@ -107,7 +133,7 @@ namespace
 		for (uint32 WaitMs = 10; Error == EACCES && FPlatformTime::Seconds() - Start < HeldWaitSeconds; WaitMs = FMath::Min(WaitMs * 2, 100u))
 		{
 			usleep(WaitMs * 1000);
-			Error = TryOpenForWrite(Base);
+			Error = TryOpenForWrite(Base, bKeep);
 		}
 		const int32 WaitedMs = int32((FPlatformTime::Seconds() - Start) * 1000.0);
 		if (Error != EACCES)
@@ -119,7 +145,7 @@ namespace
 		for (int32 Index = 2; Index < 10; ++Index)
 		{
 			const FString Candidate = FString::Printf(TEXT("%s_%d.log"), *Stem, Index);
-			if (TryOpenForWrite(Candidate) == 0)
+			if (TryOpenForWrite(Candidate, bKeep) == 0)
 			{
 				printf("LogWasm: Display: log file %s is open in another instance of this page (another tab; OPFS allows one writer per file, waited %d ms): this instance logs to %s\n",
 					TCHAR_TO_UTF8(*Base), WaitedMs, TCHAR_TO_UTF8(*Candidate));
