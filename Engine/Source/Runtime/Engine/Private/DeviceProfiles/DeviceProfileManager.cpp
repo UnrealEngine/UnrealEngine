@@ -1568,7 +1568,7 @@ void UDeviceProfileManager::SetDeviceProfileCVars(const FString& DeviceProfileNa
 	}
 
 	// now allow for ovverrides in !SHIPPING
-#if !UE_BUILD_SHIPPING
+#if !UE_BUILD_SHIPPING || ENABLE_PGO_PROFILE
 	// allow ConfigRules to override cvars first
 	const TMap<FString, FString>& ConfigRules = FPlatformMisc::GetConfigRuleVars();
 	for (const TPair<FString, FString>& Pair : ConfigRules)
@@ -1626,7 +1626,7 @@ void UDeviceProfileManager::SetDeviceProfileCVars(const FString& DeviceProfileNa
 			}
 		}
 	}
-#endif
+#endif // !UE_BUILD_SHIPPING || ENABLE_PGO_PROFILE
 
 	// each group's section once, at its final level: the chain's groups, unless an override replaced the level and
 	// applied its own (a set at an unchanged level applied its section too, so these apply regardless of the level

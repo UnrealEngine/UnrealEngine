@@ -20,7 +20,7 @@ namespace Chaos
 		TEXT("Externally driven resim only. When a resimulated step re-pushes a proxy from the game thread, drop that proxy's recorded writes for the step so the resim is its only source of state.\n")
 		TEXT("0 restores the old behaviour, where the recorded pass's transform and velocity are applied first and survive wherever the resim dirtied fewer properties."));
 
-#if !UE_BUILD_SHIPPING
+#if !UE_BUILD_SHIPPING || ENABLE_PGO_PROFILE
 	static float DebugSimulateLatencyMs = 0.0f;
 	static FAutoConsoleVariableRef CVarDebugSimulateLatencyMs(TEXT("p.Resim.Debug.SimulateLatencyMs"), DebugSimulateLatencyMs,
 		TEXT("Forces resimulations of at least this much latency in ms (network + input buffer), for CPU perf testing only, not for measuring desync. 0 disables."));
@@ -1131,7 +1131,7 @@ namespace Chaos
 		{
 			const int32 LastStep = Solver.MRewindData->CurrentFrame() - 1;
 
-#if !UE_BUILD_SHIPPING
+#if !UE_BUILD_SHIPPING || ENABLE_PGO_PROFILE
 			const FReal StepSeconds = Solver.GetAsyncDeltaTime();
 			if (DebugSimulateLatencyMs > 0.0f && StepSeconds > 0.0)
 			{
