@@ -260,7 +260,7 @@ TEST_CASE("System::Core::Serialization::ValidateCompactBinary", "[ApplicationCon
 	CHECK(Validate({ uint8(ECbFieldType::CustomById), 2, 0x80, 0 }) == ECbValidateError::InvalidInteger);
 	CHECK(Validate({ uint8(ECbFieldType::CustomByName), 3, 0x80, 1, 'A' }) == ECbValidateError::InvalidInteger);
 
-	CHECK(ValidateMode({ NullWithName, 0x80, 1, 'N' }, ECbValidateMode::All & ~ECbValidateMode::Format) == ECbValidateError::None);
+	CHECK(ValidateMode({ uint8(ECbFieldType::String), 0x80, 1, 'S' }, ECbValidateMode::All & ~ECbValidateMode::Format) == ECbValidateError::None);
 	CHECK(ValidateMode({ uint8(ECbFieldType::Array), 0xc0, 0, 1, 0 }, ECbValidateMode::All & ~ECbValidateMode::Format) == ECbValidateError::None);
 	CHECK(ValidateMode({ uint8(ECbFieldType::Object), 0xe0, 0, 0, 0 }, ECbValidateMode::All & ~ECbValidateMode::Format) == ECbValidateError::None);
 	CHECK(ValidateMode({ uint8(ECbFieldType::CustomById), 2, 0x80, 0 }, ECbValidateMode::All & ~ECbValidateMode::Format) == ECbValidateError::None);
@@ -533,6 +533,77 @@ TEST_CASE("System::Core::Serialization::ValidateCompactBinary::ArrayCount", "[Ap
 
 		PatchCount(Bytes, FindArrayCountOffset(Bytes, FindNamedField(Bytes, UTF8TEXTVIEW("items"))), 2);
 		CHECK(EnumHasAllFlags(ValidateCompactBinaryPackage(MakeMemoryView(Bytes), ECbValidateMode::Default), ECbValidateError::InvalidArrayCount));
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TEST_CASE("System::Core::Serialization::ValidateCompactBinary::Bounds", "[ApplicationContextMask][SmokeFilter]")
+{
+	auto Validate = [](std::initializer_list<uint8> Data, ECbValidateMode Mode = ECbValidateMode::Default) -> ECbValidateError
+	{
+		return ValidateCompactBinary(MakeMemoryView(Data), Mode);
+	};
+	auto ValidateRange = [](std::initializer_list<uint8> Data, ECbValidateMode Mode = ECbValidateMode::Default) -> ECbValidateError
+	{
+		return ValidateCompactBinaryRange(MakeMemoryView(Data), Mode);
+	};
+
+	auto AddName = [](ECbFieldType Type) -> uint8 { return uint8(Type | ECbFieldType::HasFieldName); };
+
+	constexpr uint8 NullNoName = uint8(ECbFieldType::Null);
+	constexpr uint8 IntNoName = uint8(ECbFieldType::IntegerPositive);
+	constexpr uint8 BoolFalseNoName = uint8(ECbFieldType::BoolFalse);
+	constexpr uint8 ObjectType = uint8(ECbFieldType::Object);
+	constexpr uint8 UniformObjectType = uint8(ECbFieldType::UniformObject);
+	constexpr uint8 ArrayType = uint8(ECbFieldType::Array);
+
+	SECTION("PayloadSize")
+	{
+		// An object or array with a payload size larger than the remaining view, even when the
+		// fields that do remain are valid.
+		CHECK(Validate({ ObjectType, 2, IntNoName, 1 }) == ECbValidateError::None);
+		CHECK(Validate({ ObjectType, 5, IntNoName, 1 }) == ECbValidateError::OutOfBounds);
+		CHECK(Validate({ ArrayType, 3, 1, IntNoName, 1 }) == ECbValidateError::None);
+		CHECK(Validate({ ArrayType, 5, 1, IntNoName, 1 }) == ECbValidateError::OutOfBounds);
+		CHECK(Validate({ ObjectType, 7, AddName(ECbFieldType::Array), 1, 'A', 3, 1, IntNoName, 0 }) == ECbValidateError::None);
+		CHECK(Validate({ ObjectType, 7, AddName(ECbFieldType::Array), 1, 'A', 4, 1, IntNoName, 0 }) == ECbValidateError::OutOfBounds);
+		CHECK(ValidateRange({ IntNoName, 0, ObjectType, 5, IntNoName, 1 }) == ECbValidateError::OutOfBounds);
+	}
+
+	SECTION("NestedFailure")
+	{
+		// A field that fails inside an object or range with bytes remaining after it.
+		CHECK(Validate({ UniformObjectType, 4, ArrayType, 0, BoolFalseNoName, IntNoName }) == ECbValidateError::OutOfBounds);
+		CHECK(Validate({ ObjectType, 4, ArrayType, 0, NullNoName, NullNoName }) == ECbValidateError::OutOfBounds);
+		CHECK(Validate({ ObjectType, 4, ArrayType, 0, NullNoName, NullNoName }, ECbValidateMode::All) == ECbValidateError::OutOfBounds);
+		CHECK(ValidateRange({ ArrayType, 0, NullNoName }) == ECbValidateError::OutOfBounds);
+		CHECK(ValidateRange({ ArrayType, 0, NullNoName }, ECbValidateMode::All) == ECbValidateError::OutOfBounds);
+	}
+
+	SECTION("NameLength")
+	{
+		const uint8 NamedBoolFalse = AddName(ECbFieldType::BoolFalse);
+
+		CHECK(Validate({ NamedBoolFalse, 0 }) == ECbValidateError::None);
+		CHECK(Validate({ NamedBoolFalse, 1, 'a' }) == ECbValidateError::None);
+		CHECK(Validate({ ObjectType, 3, NamedBoolFalse, 1, 'a' }) == ECbValidateError::None);
+		CHECK(Validate({ UniformObjectType, 3, NamedBoolFalse, 1, 'a' }) == ECbValidateError::None);
+		CHECK(ValidateRange({ NamedBoolFalse, 1, 'a', NamedBoolFalse, 1, 'b' }) == ECbValidateError::None);
+
+		// Name lengths that are not in their shortest encoding are rejected in every mode.
+		CHECK(Validate({ NamedBoolFalse, 0x80, 0 }) == ECbValidateError::InvalidInteger);
+		CHECK(Validate({ NamedBoolFalse, 0x80, 1, 'a' }) == ECbValidateError::InvalidInteger);
+		CHECK(Validate({ ObjectType, 4, NamedBoolFalse, 0x80, 1, 'a' }) == ECbValidateError::InvalidInteger);
+		CHECK(Validate({ UniformObjectType, 4, NamedBoolFalse, 0x80, 1, 'a' }) == ECbValidateError::InvalidInteger);
+		CHECK(ValidateRange({ NamedBoolFalse, 1, 'a', NamedBoolFalse, 0x80, 1, 'b' }) == ECbValidateError::InvalidInteger);
+		CHECK(Validate({ NamedBoolFalse, 0x80, 0 }, ECbValidateMode::All) == ECbValidateError::InvalidInteger);
+
+		// Other sizes are measured from their encoding and are only required to be shortest by Format.
+		CHECK(Validate({ uint8(ECbFieldType::String), 0x80, 1, 'a' }) == ECbValidateError::None);
+		CHECK(Validate({ uint8(ECbFieldType::String), 0x80, 1, 'a' }, ECbValidateMode::Format) == ECbValidateError::InvalidInteger);
+		CHECK(Validate({ ObjectType, 0x80, 2, IntNoName, 1 }) == ECbValidateError::None);
+		CHECK(Validate({ ArrayType, 0x80, 4, 0x80, 1, IntNoName, 1 }) == ECbValidateError::None);
 	}
 }
 

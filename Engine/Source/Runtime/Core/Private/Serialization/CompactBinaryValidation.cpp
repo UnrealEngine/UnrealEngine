@@ -10,6 +10,7 @@
 #include "Containers/ContainersFwd.h"
 #include "Containers/StringFwd.h"
 #include "Containers/StringView.h"
+#include "HAL/PlatformMath.h"
 #include "HAL/PlatformMemory.h"
 #include "IO/IoHash.h"
 #include "Memory/MemoryView.h"
@@ -30,6 +31,9 @@ FORCENOINLINE static void AddError(ECbValidateError& OutError, const ECbValidate
 {
 	OutError |= InError;
 }
+
+/** Errors after which the end of the current field is unknown, which stops validation of any enclosing fields. */
+static constexpr ECbValidateError FatalErrors = ECbValidateError::OutOfBounds | ECbValidateError::InvalidType;
 
 /**
  * Validate and read a field type from the view.
@@ -154,7 +158,29 @@ static FMemoryView ValidateCbDynamicValue(FMemoryView& View, ECbValidateMode Mod
 static FUtf8StringView ValidateCbString(FMemoryView& View, ECbValidateMode Mode, ECbValidateError& Error)
 {
 	const FMemoryView Value = ValidateCbDynamicValue(View, Mode, Error);
-	return FUtf8StringView(static_cast<const UTF8CHAR*>(Value.GetData()), static_cast<int32>(Value.GetSize()));
+	return FUtf8StringView(static_cast<const UTF8CHAR*>(Value.GetData()), int32(FPlatformMath::Min<uint64>(Value.GetSize(), MAX_int32)));
+}
+
+/**
+ * Validate and read a field name from the view.
+ *
+ * The name length must use the shortest encoding in every mode, because FCbFieldView measures
+ * the name from its length when it needs to find the start of the field.
+ *
+ * Modifies the view to start at the end of the name, and adds error flags if applicable.
+ */
+static FUtf8StringView ValidateCbName(FMemoryView& View, ECbValidateMode Mode, ECbValidateError& Error)
+{
+	if (View.GetSize() > 0 && View.GetSize() >= MeasureVarUInt(View.GetData()))
+	{
+		uint32 NameLenByteCount;
+		const uint64 NameLen = ReadVarUInt(View.GetData(), NameLenByteCount);
+		if (NameLenByteCount > MeasureVarUInt(NameLen))
+		{
+			AddError(Error, ECbValidateError::InvalidInteger);
+		}
+	}
+	return ValidateCbString(View, Mode, Error);
 }
 
 static FCbFieldView ValidateCbField(FMemoryView& View, ECbValidateMode Mode, ECbValidateError& Error, ECbFieldType ExternalType);
@@ -206,6 +232,12 @@ private:
 static void ValidateCbObject(FMemoryView& View, ECbValidateMode Mode, ECbValidateError& Error, ECbFieldType ObjectType)
 {
 	const uint64 Size = ValidateCbUInt(View, Mode, Error);
+	if (View.GetSize() < Size)
+	{
+		AddError(Error, ECbValidateError::OutOfBounds);
+		View.Reset();
+		return;
+	}
 	FMemoryView ObjectView = View.Left(Size);
 	View += Size;
 
@@ -233,7 +265,7 @@ static void ValidateCbObject(FMemoryView& View, ECbValidateMode Mode, ECbValidat
 				}
 			}
 		}
-		while (!ObjectView.IsEmpty());
+		while (!ObjectView.IsEmpty() && !EnumHasAnyFlags(Error, FatalErrors));
 
 		if (EnumHasAnyFlags(Mode, ECbValidateMode::Names) && Names.Num() > 1)
 		{
@@ -276,6 +308,12 @@ static bool IsEmptyPayloadType(ECbFieldType Type)
 static void ValidateCbArray(FMemoryView& View, ECbValidateMode Mode, ECbValidateError& Error, ECbFieldType ArrayType)
 {
 	const uint64 Size = ValidateCbUInt(View, Mode, Error);
+	if (View.GetSize() < Size)
+	{
+		AddError(Error, ECbValidateError::OutOfBounds);
+		View.Reset();
+		return;
+	}
 	FMemoryView ArrayView = View.Left(Size);
 	View += Size;
 
@@ -285,7 +323,6 @@ static void ValidateCbArray(FMemoryView& View, ECbValidateMode Mode, ECbValidate
 	const ECbFieldType ExternalType = bUniformArray ? ValidateCbFieldType(ArrayView, Mode, Error) : ECbFieldType::HasFieldType;
 	FCbUniformFieldsValidator UniformValidator(ExternalType);
 
-	constexpr ECbValidateError FatalErrors = ECbValidateError::OutOfBounds | ECbValidateError::InvalidType;
 	if (EnumHasAnyFlags(Error, FatalErrors))
 	{
 		return;
@@ -336,9 +373,9 @@ static FCbFieldView ValidateCbField(FMemoryView& View, ECbValidateMode Mode, ECb
 {
 	const FMemoryView FieldView = View;
 	const ECbFieldType Type = ValidateCbFieldType(View, Mode, Error, ExternalType);
-	const FUtf8StringView Name = FCbFieldType::HasFieldName(Type) ? ValidateCbString(View, Mode, Error) : FUtf8StringView();
+	const FUtf8StringView Name = FCbFieldType::HasFieldName(Type) ? ValidateCbName(View, Mode, Error) : FUtf8StringView();
 
-	if (EnumHasAnyFlags(Error, ECbValidateError::OutOfBounds | ECbValidateError::InvalidType))
+	if (EnumHasAnyFlags(Error, FatalErrors))
 	{
 		return FCbFieldView();
 	}
@@ -419,7 +456,7 @@ static FCbFieldView ValidateCbField(FMemoryView& View, ECbValidateMode Mode, ECb
 	}
 	}
 
-	if (EnumHasAnyFlags(Error, ECbValidateError::OutOfBounds | ECbValidateError::InvalidType))
+	if (EnumHasAnyFlags(Error, FatalErrors))
 	{
 		return FCbFieldView();
 	}
@@ -599,7 +636,7 @@ ECbValidateError ValidateCompactBinaryRange(FMemoryView View, ECbValidateMode Mo
 	ECbValidateError Error = ECbValidateError::None;
 	if (EnumHasAnyFlags(Mode, ECbValidateMode::All))
 	{
-		while (!View.IsEmpty())
+		while (!View.IsEmpty() && !EnumHasAnyFlags(Error, FatalErrors))
 		{
 			ValidateCbField(View, Mode, Error);
 		}

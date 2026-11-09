@@ -130,6 +130,55 @@ TEST_CASE("System::Core::Serialization::MeasureCompactBinary", "[ApplicationCont
 	TestMeasure(TEXT("CustomByName, Size1BShort"), {uint8(EType::CustomByName)}, false, 2, EType::CustomByName);
 	TestMeasure(TEXT("CustomByName, Size2BShort"), {uint8(EType::CustomByName), 0x80}, false, 3, EType::CustomByName);
 	TestMeasure(TEXT("CustomByName, Size9BShort"), {uint8(EType::CustomByName), 0xff}, false, 10, EType::CustomByName);
+
+	TestMeasure(TEXT("Binary, SizeMax"), {uint8(EType::Binary), 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xde}, true, ~uint64(0) - 23, EType::Binary);
+	TestMeasure(TEXT("Binary, SizeOverflow"), {uint8(EType::Binary), 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xdf}, false, 0, EType::None);
+	TestMeasure(TEXT("Binary, SizeOverflowMax"), {uint8(EType::Binary), 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}, false, 0, EType::None);
+	TestMeasure(TEXT("Binary, NameSizeOverflow"), {uint8(EType::Binary | EType::HasFieldName), 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe}, false, 0, EType::None);
+	TestMeasure(TEXT("Float32, NameSizeOverflow"), {uint8(EType::Float32 | EType::HasFieldName), 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}, false, 0, EType::None);
+	TestMeasure(TEXT("Binary, NameAndSizeOverflow"), {uint8(EType::Binary | EType::HasFieldName), 1, 'A', 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xdd}, false, 0, EType::None);
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TEST_CASE("System::Core::Serialization::LoadCompactBinary::InvalidSize", "[ApplicationContextMask][SmokeFilter]")
+{
+	const auto TestLoad = [](const TCHAR* Test, std::initializer_list<uint8> Data)
+	{
+		CAPTURE(Test);
+		const TArray<uint8> Bytes(Data);
+		{
+			int32 AllocationCount = 0;
+			FMemoryReader ReadAr(Bytes);
+			FCbField Field = LoadCompactBinary(ReadAr, [&AllocationCount](uint64 Size)
+			{
+				++AllocationCount;
+				return FUniqueBuffer::Alloc(Size);
+			});
+			CHECK(ReadAr.IsError());
+			CHECK_FALSE(Field.HasValue());
+			CHECK(AllocationCount == 0);
+		}
+		{
+			int32 AllocationCount = 0;
+			TArray<uint8, TInlineAllocator<64>> FieldBuffer;
+			FMemoryReader ReadAr(Bytes);
+			FCbFieldView Field = LoadCompactBinaryView(ReadAr, [&AllocationCount, &FieldBuffer](uint64 Size)
+			{
+				++AllocationCount;
+				FieldBuffer.SetNumUninitialized(IntCastChecked<int32>(Size));
+				return MakeMemoryView(FieldBuffer);
+			});
+			CHECK(ReadAr.IsError());
+			CHECK_FALSE(Field.HasValue());
+			CHECK(AllocationCount == 0);
+		}
+	};
+
+	TestLoad(TEXT("Binary, SizeOverflow"), {uint8(ECbFieldType::Binary), 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff});
+	TestLoad(TEXT("Binary, NameSizeOverflow"), {uint8(ECbFieldType::Binary | ECbFieldType::HasFieldName), 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe});
+	TestLoad(TEXT("Binary, SizeExceedsArchive"), {uint8(ECbFieldType::Binary), 5, 0});
+	TestLoad(TEXT("Binary, NameExceedsArchive"), {uint8(ECbFieldType::Binary | ECbFieldType::HasFieldName), 0x7f, 'A'});
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

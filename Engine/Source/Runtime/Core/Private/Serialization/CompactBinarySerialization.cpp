@@ -163,6 +163,9 @@ uint64 MeasureCompactBinary(FMemoryView View, ECbFieldType Type)
 
 bool TryMeasureCompactBinary(FMemoryView View, ECbFieldType& OutType, uint64& OutSize, ECbFieldType Type)
 {
+	// Sizes read from the view are limited to keep the total size from overflowing.
+	constexpr uint64 MaxSize = ~uint64(0) - 32;
+
 	uint64 Size = 0;
 
 	if (FCbFieldType::HasFieldType(Type))
@@ -246,6 +249,12 @@ bool TryMeasureCompactBinary(FMemoryView View, ECbFieldType& OutType, uint64& Ou
 		}
 
 		const uint64 NameLen = ReadVarUInt(View.GetData(), NameLenByteCount);
+		if (NameLen > MaxSize - Size - NameLenByteCount)
+		{
+			OutType = ECbFieldType::None;
+			OutSize = 0;
+			return false;
+		}
 		const uint64 NameSize = NameLen + NameLenByteCount;
 
 		if (bDynamicSize && View.GetSize() < NameSize)
@@ -282,6 +291,12 @@ bool TryMeasureCompactBinary(FMemoryView View, ECbFieldType& OutType, uint64& Ou
 				return false;
 			}
 			const uint64 ValueSize = ReadVarUInt(View.GetData(), ValueSizeByteCount);
+			if (ValueSize > MaxSize - Size)
+			{
+				OutType = ECbFieldType::None;
+				OutSize = 0;
+				return false;
+			}
 			OutSize = Size + ValueSize + ValueSizeByteCount;
 			return true;
 		}
@@ -313,16 +328,23 @@ FCbField LoadAndValidateCompactBinary(FArchive& Ar, FCbBufferAllocator Allocator
 	ECbFieldType FieldType;
 	uint64 FieldSize = 1;
 
-	for (const int64 StartPos = Ar.Tell(); !Ar.IsError() && FieldSize > 0;)
+	const uint64 MaxFieldSize = uint64(Ar.TotalSize() - Ar.Tell());
+
+	while (!Ar.IsError())
 	{
 		// Read in small increments until the total field size is known, to avoid reading too far.
-		const int32 ReadSize = int32(FieldSize - HeaderBytes.Num());
+		const uint64 HeaderSize = uint64(HeaderBytes.Num());
+		if (FieldSize <= HeaderSize || FieldSize > MaxFieldSize || FieldSize > uint64(MAX_int32))
+		{
+			break;
+		}
+		const int32 ReadSize = int32(FieldSize - HeaderSize);
 		const int32 ReadOffset = HeaderBytes.AddUninitialized(ReadSize);
 		Ar.Serialize(HeaderBytes.GetData() + ReadOffset, ReadSize);
 
 		if (!Ar.IsError() && TryMeasureCompactBinary(MakeMemoryView(HeaderBytes), FieldType, FieldSize))
 		{
-			if (FieldSize <= uint64(Ar.TotalSize() - StartPos))
+			if (FieldSize >= uint64(HeaderBytes.Num()) && FieldSize <= MaxFieldSize)
 			{
 				FUniqueBuffer Buffer = Allocator(FieldSize);
 				checkf(Buffer.GetSize() == FieldSize, TEXT("Allocator returned a buffer of size %" UINT64_FMT " bytes "
@@ -359,16 +381,23 @@ FCbFieldView LoadAndValidateCompactBinaryView(FArchive& Ar, FCbMemoryAllocator A
 	ECbFieldType FieldType;
 	uint64 FieldSize = 1;
 
-	for (const int64 StartPos = Ar.Tell(); !Ar.IsError() && FieldSize > 0;)
+	const uint64 MaxFieldSize = uint64(Ar.TotalSize() - Ar.Tell());
+
+	while (!Ar.IsError())
 	{
 		// Read in small increments until the total field size is known, to avoid reading too far.
-		const int32 ReadSize = int32(FieldSize - HeaderBytes.Num());
+		const uint64 HeaderSize = uint64(HeaderBytes.Num());
+		if (FieldSize <= HeaderSize || FieldSize > MaxFieldSize || FieldSize > uint64(MAX_int32))
+		{
+			break;
+		}
+		const int32 ReadSize = int32(FieldSize - HeaderSize);
 		const int32 ReadOffset = HeaderBytes.AddUninitialized(ReadSize);
 		Ar.Serialize(HeaderBytes.GetData() + ReadOffset, ReadSize);
 
 		if (!Ar.IsError() && TryMeasureCompactBinary(MakeMemoryView(HeaderBytes), FieldType, FieldSize))
 		{
-			if (FieldSize <= uint64(Ar.TotalSize() - StartPos))
+			if (FieldSize >= uint64(HeaderBytes.Num()) && FieldSize <= MaxFieldSize)
 			{
 				FMutableMemoryView View = Allocator(FieldSize);
 				checkf(View.GetSize() == FieldSize, TEXT("Allocator returned a buffer of size %" UINT64_FMT " bytes "
