@@ -1818,6 +1818,14 @@ void ACharacter::GatherCurrentMovement()
 
 void ACharacter::OnRep_ReplicatedMovement()
 {
+	// Replays carry the movement timestamp in ReplayLastTransformUpdateTimeStamp, whose RepNotify runs after this one.
+	// Copy it now so linear smoothing pairs this location with its own timestamp, not the previous update's.
+	const UWorld* const World = GetWorld();
+	if (World != nullptr && World->IsPlayingReplay())
+	{
+		SetReplicatedServerLastTransformUpdateTimeStamp(GetReplayLastTransformUpdateTimeStamp());
+	}
+
 	// Skip standard position correction if we are playing root motion, OnRep_RootMotion will handle it.
 	if (!IsPlayingNetworkedRootMotionMontage()) // animation root motion
 	{
