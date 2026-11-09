@@ -1681,7 +1681,7 @@ protected:
 	UE_API FRigVMClientPatchResult PatchUserDefinedStructPinNames();
 	UE_API FRigVMClientPatchResult PatchLocalVariableTypes();
 	UE_API FRigVMClientPatchResult PatchPinGuidInCollapseNodes();
-	UE_API FRigVMClientPatchResult PatchExternalVariablesToArguments(bool bInSetupUndoRedo=false);
+	UE_API FRigVMClientPatchResult PatchExternalVariablesToArguments(bool bInSetupUndoRedo=false, bool bInBindCallInputVariables=false);
 
 	UE_API ERigVMPinDefaultValueType GetDefaultValueType(const URigVMPin* InPin, FStringView InDefaultValue) const;
 

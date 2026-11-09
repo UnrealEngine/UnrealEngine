@@ -2042,7 +2042,7 @@ FRigVMClientPatchResult FRigVMClient::PatchModelsOnLoad()
 			Result.Merge(Controller->PatchLazyPins());
 			Result.Merge(Controller->PatchConstantPins());
 			Result.Merge(Controller->PatchUserDefinedStructPinNames());
-			Result.Merge(Controller->PatchExternalVariablesToArguments());
+			Result.Merge(Controller->PatchExternalVariablesToArguments(/*bInSetupUndoRedo=*/ false, /*bInBindCallInputVariables=*/ true));
 		
 			if (URigVMCollapseNode* CollapseNode = Model->GetTypedOuter<URigVMCollapseNode>())
 			{
