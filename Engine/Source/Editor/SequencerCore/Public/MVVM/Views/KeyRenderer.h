@@ -9,6 +9,7 @@
 #include "Containers/Map.h"
 #include "Misc/FrameNumber.h"
 #include "Misc/FrameTime.h"
+#include "Misc/Optional.h"
 #include "MVVM/Views/KeyDrawParams.h"
 #include "MVVM/Extensions/IKeyExtension.h"
 #include "Rendering/RenderingCommon.h"
@@ -76,8 +77,8 @@ struct FKeyRendererPaintArgs
 	/** Key draw offset */
 	FVector2D KeyOffset = FVector2D::ZeroVector;
 
-	/** The fill color to use to display keys on the timeline */
-	FLinearColor KeyFillColor = FLinearColor(.83f, .12f, .12f, 1.f);
+	/** Optional fill color override for keys on the timeline. When unset, each key's channel-provided FKeyDrawParams::FillTint is used. */
+	TOptional<FLinearColor> KeyFillColor;
 
 	/** The fill color to use to display hovered keys on the timeline */
 	FLinearColor HoveredKeyFillColor = FLinearColor::White;
