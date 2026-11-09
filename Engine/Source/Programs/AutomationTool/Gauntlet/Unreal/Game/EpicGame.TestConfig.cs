@@ -74,6 +74,32 @@ namespace EpicGame
 		/// </summary>
 		protected int BeaconPort { get; private set; }
 		
+		/// <summary>Port offset between local server roles of one config, clear of the per-config offsets used for parallel tests.</summary>
+		private const int LocalServerPortStride = 100;
+
+		/// <summary>Index of each local server role of this config, in the order the roles are configured.</summary>
+		private readonly Dictionary<UnrealSessionRole, int> LocalServerRoleIndices = new();
+
+		/// <summary>
+		/// Port offset of a local server role of this config: each live role gets its own ports, as shared ports make extra servers fall back
+		/// to free ports that can change on server travel.
+		/// </summary>
+		private int GetLocalServerPortOffset(UnrealSessionRole Role)
+		{
+			// InstallOnly roles never launch, so they keep the base ports and don't take an index.
+			if (Role.InstallOnly)
+			{
+				return 0;
+			}
+
+			if (!LocalServerRoleIndices.TryGetValue(Role, out int Index))
+			{
+				Index = LocalServerRoleIndices.Count;
+				LocalServerRoleIndices.Add(Role, Index);
+			}
+			return Index * LocalServerPortStride;
+		}
+
 		/// <summary>
 		/// Make sure the client gets -logpso when we are collecting them
 		/// </summary>
@@ -221,8 +247,9 @@ namespace EpicGame
 				{
 					// set explicit server and beacon port for online services
 					// this is important when running tests in parallel to avoid matchmaking collisions
-					McpString += string.Format(" -port={0}", ServerPort);
-					McpString += string.Format(" -beaconport={0}", BeaconPort);
+					int PortOffset = GetLocalServerPortOffset(ConfigRole);
+					McpString += string.Format(" -port={0}", ServerPort + PortOffset);
+					McpString += string.Format(" -beaconport={0}", BeaconPort + PortOffset);
 
 					AppConfig.CommandLine += " -net.forcecompatible";
 
