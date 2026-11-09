@@ -492,9 +492,21 @@ bool CommitImpl(
 
 	// Find which files of those given can be committed.
 	TSet<FString> Files;
-	if (!LoreSourceControlAPI::RunRepositoryStatusLite(InRepositoryRoot, InFiles, OutMessages, OutWarnings, OutErrors, Files))
+	if (InFiles.Num() > 0)
 	{
-		return false;
+		if (!LoreSourceControlAPI::RunRepositoryStatusLite(InRepositoryRoot, InFiles, OutMessages, OutWarnings, OutErrors, Files))
+		{
+			return false;
+		}
+	}
+	else
+	{
+		const TArray<FString> LocationsUnderRoot = LoreSourceControlUtils::GetSourceControlLocationsUnderRoot(InRepositoryRoot);
+		const TArray<FString> LocationsToCheck = LocationsUnderRoot.IsEmpty() ? TArray<FString>{ InRepositoryRoot } : LocationsUnderRoot;
+		if (!LoreSourceControlAPI::RunRepositoryStatusLite(InRepositoryRoot, LocationsToCheck, OutMessages, OutWarnings, OutErrors, Files))
+		{
+			return false;
+		}
 	}
 
 	TSet<FString> Directories(InDirectories);
