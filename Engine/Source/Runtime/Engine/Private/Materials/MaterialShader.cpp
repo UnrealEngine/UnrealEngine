@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MaterialShader.h"
+#include "Async/EventCount.h"
+#include "Misc/ScopeRWLock.h"
 
 #include "Async/ManualResetEvent.h"
 #include "HAL/PlatformProcess.h"
@@ -2127,9 +2129,49 @@ TRefCountPtr<FMaterialShaderMap> FMaterialShaderMap::FindId(const FMaterialShade
 }
 
 #if WITH_EDITOR
+/** Set while FMaterialShaderMapAsyncLoadContext deserializes a shader map on the thread completing its DDC request. */
+static thread_local bool GIsDeserializingMaterialShaderMapOnCompletion = false;
+
+/** Shader maps being deserialized on the threads completing their DDC request, notified when it drops to zero. */
+static std::atomic<int32> GNumMaterialShaderMapsDeserializingOnCompletion{0};
+static UE::FEventCount GMaterialShaderMapsDeserializedOnCompletionEvent;
+/** Cleared while the shader compilers shut down the symbol exporters, during which Get deserializes. */
+static std::atomic<bool> GDeserializeMaterialShaderMapsOnCompletion{true};
+
+void StopDeserializingMaterialShaderMapsOnCompletion()
+{
+	// Sequentially consistent with the counting in DeserializeLoadedData: either it sees the flag cleared, or it is counted
+	// here and this waits for it.
+	GDeserializeMaterialShaderMapsOnCompletion.store(false);
+	for (;;)
+	{
+		const UE::FEventCountToken Token = GMaterialShaderMapsDeserializedOnCompletionEvent.PrepareWait();
+		if (GNumMaterialShaderMapsDeserializingOnCompletion.load() == 0)
+		{
+			break;
+		}
+		GMaterialShaderMapsDeserializedOnCompletionEvent.Wait(Token);
+	}
+}
+
+void ResumeDeserializingMaterialShaderMapsOnCompletion()
+{
+	GDeserializeMaterialShaderMapsOnCompletion.store(true);
+}
+
+#if ALLOW_SHADERMAP_DEBUG_DATA
+/**
+ * Held shared by the threads completing DDC requests while they construct and deserialize a shader map, which is in
+ * AllMaterialShaderMaps from its constructor on. Held exclusive by the code that reads the maps of that list, so it does
+ * not read one being deserialized.
+ */
+static FRWLock GDeserializingMaterialShaderMapsLock;
+#endif
+
 void FMaterialShaderMap::GetAllOutdatedTypes(TArray<const FShaderType*>& OutdatedShaderTypes, TArray<const FShaderPipelineType*>& OutdatedShaderPipelineTypes, TArray<const FVertexFactoryType*>& OutdatedFactoryTypes)
 {
 #if ALLOW_SHADERMAP_DEBUG_DATA
+	FWriteScopeLock DeserializingLock(GDeserializingMaterialShaderMapsLock);
 	FScopeLock AllMatSMAccess(&AllMaterialShaderMapsGuard);
 	for (const FMaterialShaderMap* ShaderMap : AllMaterialShaderMaps)
 	{
@@ -2161,6 +2203,39 @@ struct FMaterialShaderMapAsyncLoadContext : public FMaterialShaderMap::FAsyncLoa
 	const FMaterial*					Material = nullptr;
 	UE::DerivedData::FRequestOwner		RequestOwner{ UE::DerivedData::EPriority::Normal };
 	TRefCountPtr<FMaterialShaderMap>	ShaderMap;
+	/** Shader map deserialized from LoadContext by the thread completing the request, consumed by Get. */
+	TRefCountPtr<FMaterialShaderMap>	LoadedShaderMap;
+
+	/** Deserializes the received data, called when the request completes so the thread waiting in Get does not. */
+	void DeserializeLoadedData()
+	{
+		// Shader map serialization uses no UObjects; inline shader maps are deserialized on the loading thread as well.
+		// It resolves shader and vertex factory types by name, and late shader registration adds types on the game thread
+		// without waiting for DDC requests, so with late registration Get deserializes on the waiting thread as before.
+		if (LoadContext.HasData() && !GAllowLateShaderRegistration)
+		{
+			// Counted before testing the flag, see StopDeserializingMaterialShaderMapsOnCompletion.
+			GNumMaterialShaderMapsDeserializingOnCompletion.fetch_add(1);
+			ON_SCOPE_EXIT
+			{
+				if (GNumMaterialShaderMapsDeserializingOnCompletion.fetch_sub(1) == 1)
+				{
+					GMaterialShaderMapsDeserializedOnCompletionEvent.Notify();
+				}
+			};
+			if (!GDeserializeMaterialShaderMapsOnCompletion.load())
+			{
+				return;
+			}
+			TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialShaderMap::DeserializeOnCompletion);
+			TGuardValue<bool> DeserializingOnCompletion(GIsDeserializingMaterialShaderMapOnCompletion, true);
+#if ALLOW_SHADERMAP_DEBUG_DATA
+			FReadScopeLock DeserializingLock(GDeserializingMaterialShaderMapsLock);
+#endif
+			LoadedShaderMap = new FMaterialShaderMap();
+			LoadedShaderMap->Serialize(LoadContext);
+		}
+	}
 
 	bool IsReady() const override
 	{
@@ -2190,9 +2265,16 @@ struct FMaterialShaderMapAsyncLoadContext : public FMaterialShaderMap::FAsyncLoa
 			TRACE_COUNTER_ADD(Shaders_FMaterialShaderMapDDCBytesReceived, BytesReceived);
 			COOK_STAT(Timer.AddHit(BytesReceived));
 
-			ShaderMap = new FMaterialShaderMap();
-			// Deserialize from the cached data
-			ShaderMap->Serialize(LoadContext);
+			if (LoadedShaderMap)
+			{
+				ShaderMap = MoveTemp(LoadedShaderMap);
+			}
+			else
+			{
+				ShaderMap = new FMaterialShaderMap();
+				// Deserialize from the cached data
+				ShaderMap->Serialize(LoadContext);
+			}
 
 			check(Material != nullptr);
 
@@ -2343,6 +2425,7 @@ TSharedRef<FMaterialShaderMap::FAsyncLoadContext> FMaterialShaderMap::BeginLoadF
 										if (bValid)
 										{
 											Result->LoadContext = MoveTemp(LoadCtx);
+											Result->DeserializeLoadedData();
 										}
 									});
 							}
@@ -4062,7 +4145,12 @@ FMaterialShaderMap::FMaterialShaderMap() :
 	, bIsFromMaterialStats(false)
 #endif
 {
+#if WITH_EDITOR
+	// The DDC completion threads also construct shader maps to deserialize them (see FMaterialShaderMapAsyncLoadContext).
+	checkSlow(IsInGameThread() || IsAsyncLoading() || GIsDeserializingMaterialShaderMapOnCompletion);
+#else
 	checkSlow(IsInGameThread() || IsAsyncLoading());
+#endif
 #if ALLOW_SHADERMAP_DEBUG_DATA
 	CompileTime = 0.f;
 	{
@@ -4454,6 +4542,9 @@ void DumpMaterialStats(EShaderPlatform Platform)
 	TMap<FString, FMaterialInfo> MaterialStats;
 
 	// Look at in-memory shader use.
+#if WITH_EDITOR
+	FWriteScopeLock DeserializingLock(GDeserializingMaterialShaderMapsLock);
+#endif
 	FScopeLock AllMatSMAccess(&FMaterialShaderMap::AllMaterialShaderMapsGuard);
 	for (int32 ShaderMapIndex = 0; ShaderMapIndex < FMaterialShaderMap::AllMaterialShaderMaps.Num(); ShaderMapIndex++)
 	{

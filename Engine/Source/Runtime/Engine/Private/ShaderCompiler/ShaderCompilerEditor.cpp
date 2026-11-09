@@ -19,6 +19,7 @@
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Logging/StructuredLog.h"
 #include "MaterialShared.h"
+#include "Materials/MaterialSharedPrivate.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
 #include "ProfilingDebugging/CookStats.h"
@@ -523,6 +524,9 @@ void RecompileShadersForRemote(
 void ShutdownShaderCompilers(TConstArrayView<const ITargetPlatform*> TargetPlatforms,
 	TConstArrayView<FString> PlatformMetadataDirs)
 {
+	// Material shader maps received from DDC can export symbols while they are deserialized on other threads.
+	StopDeserializingMaterialShaderMapsOnCompletion();
+
 	// Drain pending symbol bucket puts/fetches/touches first so per-format export tasks gated on
 	// fetch prerequisites can run to completion before each FShaderSymbolExport::Shutdown finalizes.
 	FShaderSymbolsCacheManager::Get().Drain();
@@ -539,6 +543,8 @@ void ShutdownShaderCompilers(TConstArrayView<const ITargetPlatform*> TargetPlatf
 			FShaderSymbolExport::Shutdown(FormatName, MetadataDir);
 		}
 	}
+
+	ResumeDeserializingMaterialShaderMapsOnCompletion();
 }
 
 static inline FShader* ProcessCompiledJob(FShaderCompileJob* SingleJob, const FShaderPipelineType* Pipeline, TArray<EShaderPlatform>& ShaderPlatformsProcessed, TArray<const FShaderPipelineType*>& OutSharedPipelines)

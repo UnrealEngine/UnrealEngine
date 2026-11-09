@@ -48,6 +48,13 @@ void RecompileSpecialEngineMaterialsForLateTypes();
 /** Recompiles queued materials. Game thread, once per frame. Returns the number recompiled. */
 int32 ProcessLateShaderMaterialRecompiles();
 
+/**
+ * Waits for the material shader maps being deserialized on the threads completing their DDC request, after which Get
+ * deserializes them on the waiting thread until ResumeDeserializingMaterialShaderMapsOnCompletion. Game thread.
+ */
+void StopDeserializingMaterialShaderMapsOnCompletion();
+void ResumeDeserializingMaterialShaderMapsOnCompletion();
+
 #include "Containers/Array.h"
 #include "MaterialQualityLevel.h"
 #include "Containers/ArrayView.h"
