@@ -322,6 +322,17 @@ namespace
 		GetMutableDefault<UAIAssistantContextUser>()->OnSettingChanged().RemoveAll(this);
 	}
 	FTSTicker::GetCoreTicker().RemoveTicker(ExternalAgentRefreshTickerHandle);
+	// The open tab keeps the browser after the module unloads.
+	RemoveWebBrowserListeners();
+}
+
+void FAIAssistantModule::RemoveWebBrowserListeners()
+{
+	if (AIAssistantWebBrowserWidget.IsValid())
+	{
+		AIAssistantWebBrowserWidget->OnConversationUpdated.Remove(ConversationUpdatedHandle);
+		AIAssistantWebBrowserWidget->OnWebApplicationReplaced.Remove(WebApplicationReplacedHandle);
+	}
 }
 
 void FAIAssistantModule::EnsureAssistantPanelOpen()
@@ -593,6 +604,7 @@ TSharedRef<SDockTab> FAIAssistantModule::OnSpawnPluginTab(const FSpawnTabArgs& S
 		.OnTabClosed_Lambda(
 			[this](TSharedRef<SDockTab>) -> void
 			{
+				RemoveWebBrowserListeners();
 				AIAssistantWebBrowserWidget.Reset();
 				AIAssistantWebBrowserBox.Reset();
 				ExternalAgentSwitchWait.Reset();
@@ -617,12 +629,25 @@ TSharedRef<SAIAssistantWebBrowser> FAIAssistantModule::CreateWebBrowserWidget()
 		.ConversationNotifications(ConversationNotifications)
 		.HostServices(UE::AIAssistant::CreateEditorWebApplicationHostServices());
 	WebBrowserExternalAgent = CurrentConfig->GetLoadedExternalAgent();
-	WebBrowser->OnConversationUpdated.AddLambda(
+	ConversationUpdatedHandle = WebBrowser->OnConversationUpdated.AddLambda(
 		[this, WeakWebBrowser = WebBrowser.ToWeakPtr()](const UE::AIAssistant::FConversationUpdateEvent& Event) -> void
 		{
 			if (WeakWebBrowser.Pin() == AIAssistantWebBrowserWidget)
 			{
 				ExternalAgentSwitchWait.HandleConversationUpdated(Event, FPlatformTime::Seconds());
+			}
+		});
+	// Reconnect replaces the web application. The browser stops forwarding the replaced instance's updates, so
+	// ExternalAgentSwitchWait would never see that instance's turns end. Releasing the instance closes its agent channels,
+	// so none of those turns still runs. The new instance runs the agent of the configuration that Reconnect reloaded, which
+	// can be a switch that was still waiting, so the refresh that the reset releases compares against that agent.
+	WebApplicationReplacedHandle = WebBrowser->OnWebApplicationReplaced.AddLambda(
+		[this, WeakWebBrowser = WebBrowser.ToWeakPtr()]() -> void
+		{
+			if (WeakWebBrowser.Pin() == AIAssistantWebBrowserWidget)
+			{
+				ExternalAgentSwitchWait.Reset();
+				WebBrowserExternalAgent = CurrentConfig->GetLoadedExternalAgent();
 			}
 		});
 	return WebBrowser;
@@ -722,6 +747,8 @@ void FAIAssistantModule::RefreshExternalAgent()
 	// The engine's browser view queues game thread tasks that use it after a URL change. Game
 	// thread tasks run in order, so a task queued now releases the replaced browser after them.
 	AsyncTask(ENamedThreads::GameThread, [ReplacedWebBrowser = AIAssistantWebBrowserWidget]() -> void {});
+	// That task can run after the module unloads.
+	RemoveWebBrowserListeners();
 	ExternalAgentSwitchWait.Reset();
 	// The browser reloads the configuration during construction.
 	AIAssistantWebBrowserWidget = CreateWebBrowserWidget();
