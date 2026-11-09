@@ -1782,7 +1782,16 @@ DEFINE_GROOMBINDING_MEMBER_ACCESSOR(int32, , TargetMeshRequestedMinLOD, , );
 DEFINE_GROOMBINDING_MEMBER_ACCESSOR(int32, , TargetMeshUsedMinLOD, , );
 DEFINE_GROOMBINDING_MEMBER_ACCESSOR(UGeometryCache, *, SourceGeometryCache, , );
 DEFINE_GROOMBINDING_MEMBER_ACCESSOR(UGeometryCache, *, TargetGeometryCache, , );
-DEFINE_GROOMBINDING_MEMBER_ACCESSOR(int32, , NumInterpolationPoints, , );
+DEFINE_GROOMBINDING_MEMBER_NAME(NumInterpolationPoints);
+DEFINE_GROOMBINDING_MEMBER_SETTER(int32, , NumInterpolationPoints, , );
+int32 UGroomBindingAsset::GetNumInterpolationPoints() const
+{
+	WaitUntilAsyncPropertyReleased(EGroomBindingAsyncProperties::NumInterpolationPoints, EGroomBindingAsyncPropertyLockType::ReadOnly);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Negative values (script or serialized) would reach the RBF sampler as an invalid count; 0 disables RBF
+	return FMath::Max(NumInterpolationPoints, 0);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
 DEFINE_GROOMBINDING_MEMBER_ACCESSOR(int32, , MatchingSection, , );
 DEFINE_GROOMBINDING_MEMBER_ACCESSOR(TArray<FGoomBindingGroupInfo>, &, GroupInfos, const, const);
 DEFINE_GROOMBINDING_MEMBER_ACCESSOR(FName, , TargetBindingAttribute, , );
