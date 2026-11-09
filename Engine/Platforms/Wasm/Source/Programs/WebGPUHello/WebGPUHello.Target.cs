@@ -26,8 +26,10 @@ public class WebGPUHelloTarget : TargetRules
 
 		if (Target.Platform.ToString() == "Wasm")
 		{
-			// The data-driven platform info the RHI reads, embedded in the module's file system
-			WasmPlatform.ExtraLinkArgs = "--embed-file \"" + System.IO.Path.Combine(UnrealBuildBase.Unreal.EngineDirectory.FullName,"Platforms", "Wasm", "Config", "DataDrivenPlatformInfo.ini").Replace('\\', '/') + "@/Engine/Platforms/Wasm/Config/DataDrivenPlatformInfo.ini\"";
+			// The data-driven platform info the RHI reads, embedded in the module's file system. ExtraLinkArgs is shell text: the
+			// path goes inside double quotes with '\' (a file-name character on Linux and Mac) and '"' escaped for em++'s split
+			string IniPath = System.IO.Path.Combine(UnrealBuildBase.Unreal.EngineDirectory.FullName, "Platforms", "Wasm", "Config", "DataDrivenPlatformInfo.ini").Replace(System.IO.Path.DirectorySeparatorChar, '/');
+			WasmPlatform.ExtraLinkArgs = "--embed-file \"" + IniPath.Replace("\\", "\\\\", System.StringComparison.Ordinal).Replace("\"", "\\\"", System.StringComparison.Ordinal) + "@/Engine/Platforms/Wasm/Config/DataDrivenPlatformInfo.ini\"";
 		}
 	}
 }

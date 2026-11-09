@@ -229,7 +229,8 @@ namespace UnrealBuildTool
 		{
 			List<KeyValuePair<string, string>> Variables =
 			[
-				new("EMSDK", Root.FullName.Replace('\\', '/')),
+				// '\' is a separator only on Windows; on Linux and Mac it is a character of a folder name
+				new("EMSDK", Root.FullName.Replace(Path.DirectorySeparatorChar, '/')),
 				new("EM_CONFIG", FileReference.Combine(Root, ".emscripten").FullName),
 				// A fresh emsdk's first run prints "shared:INFO: (Emscripten: Running sanity checks)" on stdout, which the toolchain's
 				// --cflags query would read as compiler inputs: the checks run once at install instead
