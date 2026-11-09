@@ -77,7 +77,7 @@ namespace uba
 				return 1024 * 1024 * 1024;
 			return Super::FileTypeMaxSize(file, isSystemOrTempFile);
 		}
-		virtual u32 FileTypeCommitSize(StringView file) const
+		virtual u32 FileTypeCommitSize(StringView file) const override
 		{
 			if (file.EndsWith(TCV(".pch")))
 				return 8 * 1024 * 1024;
@@ -154,7 +154,7 @@ namespace uba
 			return DependencyCrawlerType_MsvcCompiler;
 		}
 
-		virtual bool CanDependOnCompressedFiles()
+		virtual bool CanDependOnCompressedFiles() override
 		{
 			return true; // .pch
 		}
@@ -325,7 +325,7 @@ namespace uba
 				|| fileName.Contains(TCV(".pdb.tmp"));
 		}
 
-		virtual bool CloseFileMappingAfterUse(StringView fileName) const
+		virtual bool CloseFileMappingAfterUse(StringView fileName) const override
 		{
 			return true;
 		}
@@ -834,7 +834,7 @@ namespace uba
 			return true;
 		}
 
-		virtual bool CloseFileMappingAfterUse(StringView fileName) const
+		virtual bool CloseFileMappingAfterUse(StringView fileName) const override
 		{
 			return true;
 		}

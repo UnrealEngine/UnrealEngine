@@ -57,9 +57,9 @@ namespace uba
 	{
 	public:
 		LoggerWithWriter(LogWriter& writer, const tchar* prefix = nullptr);
-		virtual void BeginScope() { m_writer.BeginScope(); }
-		virtual void EndScope() { m_writer.EndScope(); }
-		virtual void Log(LogEntryType type, const tchar* str, u32 strLen) { m_writer.Log(type, str, strLen, m_prefix, m_prefixLen); }
+		virtual void BeginScope() override { m_writer.BeginScope(); }
+		virtual void EndScope() override { m_writer.EndScope(); }
+		virtual void Log(LogEntryType type, const tchar* str, u32 strLen) override { m_writer.Log(type, str, strLen, m_prefix, m_prefixLen); }
 
 		using Logger::Log;
 		LogWriter& m_writer;

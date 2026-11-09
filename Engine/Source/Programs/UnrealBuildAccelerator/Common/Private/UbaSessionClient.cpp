@@ -2834,7 +2834,7 @@ namespace uba
 			Logger2(SessionClient& c) : sc(c) {}
 			virtual void BeginScope() override {}
 			virtual void EndScope() override {}
-			virtual void Log(LogEntryType type, const tchar* str, u32 strLen)
+			virtual void Log(LogEntryType type, const tchar* str, u32 strLen) override
 			{
 				//sc.m_logger.Log(type, str, strLen);
 				sc.SendLogEntry(StringView(str, strLen));

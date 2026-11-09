@@ -679,7 +679,7 @@ namespace uba
 			return Max(1, layout->inkBottom - layout->inkTop);
 		}
 
-		virtual void DeleteFont(FontHandle font)
+		virtual void DeleteFont(FontHandle font) override
 		{
 			auto it = m_textLayouts.find((IDWriteTextFormat*)font);
 			if (it != m_textLayouts.end())

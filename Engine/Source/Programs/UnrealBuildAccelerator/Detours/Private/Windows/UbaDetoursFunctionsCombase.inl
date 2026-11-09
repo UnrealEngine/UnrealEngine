@@ -21,7 +21,7 @@ static void LazyCoTaskMemFree(void* mem)
 // dialog and the process hangs forever (seen with clang-cl crash cleanup, llvm::sys::fs::remove_directories).
 // This object performs plain delete batches itself through the (detoured) file apis and forwards everything else to the
 // real file operation object. Deletes are always permanent, recycle flags are ignored.
-class UbaFileOperation : public IFileOperation
+class UbaFileOperation final : public IFileOperation
 {
 public:
 	UbaFileOperation(DWORD clsContext) : m_clsContext(clsContext) {}

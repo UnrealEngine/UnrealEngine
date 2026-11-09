@@ -392,7 +392,7 @@ namespace uba
 			return int(size.cx);
 		}
 
-		void DeleteFont(FontHandle font)
+		virtual void DeleteFont(FontHandle font) override
 		{
 			::DeleteObject(font);
 		}

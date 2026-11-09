@@ -609,7 +609,7 @@ namespace uba
 		virtual void FinishIncompatible() override
 		{
 		}
-		virtual void PostNewTitle(const StringView& title)
+		virtual void PostNewTitle(const StringView& title) override
 		{
 			if (NSString* nsTitle = [[NSString alloc] initWithBytes:title.data length:title.count encoding:NSUTF8StringEncoding])
 				dispatch_async(dispatch_get_main_queue(), ^{ [m_view.window setTitle:nsTitle]; });

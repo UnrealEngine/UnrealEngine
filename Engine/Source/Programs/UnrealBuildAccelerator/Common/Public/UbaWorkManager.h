@@ -66,9 +66,9 @@ namespace uba
 		virtual void DoWork(u32 count = 1) = 0;
 		virtual bool FlushWork(u32 timeoutMs = 0) = 0;
 
-		u32 TrackWorkStart(const StringView& desc, const Color& color);
-		void TrackWorkHint(u32 id, const StringView& hint, u64 startTime = 0);
-		void TrackWorkEnd(u32 id);
+		virtual u32 TrackWorkStart(const StringView& desc, const Color& color) override;
+		virtual void TrackWorkHint(u32 id, const StringView& hint, u64 startTime = 0) override;
+		virtual void TrackWorkEnd(u32 id) override;
 
 		void SetWorkTracker(WorkTracker* workTracker);
 		WorkTracker* GetWorkTracker() { return m_workTracker; }

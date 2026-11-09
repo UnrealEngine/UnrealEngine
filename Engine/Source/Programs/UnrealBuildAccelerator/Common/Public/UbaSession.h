@@ -154,7 +154,7 @@ namespace uba
 		bool IsKnownSystemFile(const tchar* applicationName);
 		virtual bool IsInTemp(StringView path) override;
 		virtual bool ShouldWriteToDisk(StringView fileName) override;
-		virtual void InvalidateCachedFileInfo(const StringKey& fileNameKey);
+		virtual void InvalidateCachedFileInfo(const StringKey& fileNameKey) override;
 
 		u32 AddFileMapping(StringKey fileNameKey, const tchar* fileName, const tchar* newFileName, u64 fileSize = InvalidValue);
 		
