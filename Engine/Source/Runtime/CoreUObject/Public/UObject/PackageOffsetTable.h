@@ -3,7 +3,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Memory/MemoryView.h"
 #include "Misc/CoreDefines.h"
+
+// Enabled the offset table presence in both source and runtime, 
+// data cooked with one definition needs to be loaded by a matching definition at runtime
+#ifndef WITH_OFFSET_TABLE
+#	define WITH_OFFSET_TABLE 0
+#endif
 
 class FArchive;
 
@@ -39,6 +46,8 @@ public:
 	UE_API static bool IsKnownRuntimeFourCc(FFourCc FourCc);
 
 protected:
+	friend class FPackageOffsetTableView;
+
 	struct FEntry;
 	struct FHeader;
 	struct FRow;
@@ -76,6 +85,37 @@ struct FPackageOffsetTable::FSlot
 {
 	decltype(FFourCc::Value)	FourCc;
 	FSpan						Span;
+};
+
+////////////////////////////////////////////////////////////////////////////////
+/** An offset table primary rows read in place */
+class FPackageOffsetTableView
+{
+public:
+	/**
+	 * The block starting at Memory's first byte, or nullptr unless: Memory is aligned for FEntry (4 bytes), the magic is SPOT,
+	 * the version is 1, the entry size is 16, the block size is at least 16 and a multiple of 16, and the block fits in Memory.
+	 */
+	[[nodiscard]] UE_API static const FPackageOffsetTableView*	Make(FMemoryView Memory);
+
+	/** Number of rows excluding the header */
+	UE_API uint32						Num() const;
+	UE_API FPackageOffsetTable::FSlot	Get(uint32 Index) const;
+	
+	/** Rows of this block only; the first match, or a span with Offset < 0 when absent. */
+	UE_API FPackageOffsetTable::FSpan	Find(FPackageOffsetTable::FFourCc FourCc) const;
+	
+	/** Offset of the next (overflow) block, 0 when none. */
+	UE_API int64						GetOverflowOffset() const;
+
+										FPackageOffsetTableView() = delete;
+										FPackageOffsetTableView(const FPackageOffsetTableView&) = delete;
+	FPackageOffsetTableView& 			operator=(const FPackageOffsetTableView&) = delete;
+
+private:
+	const FPackageOffsetTable::FHeader& GetHeader() const;
+	/** Rows[0] is the header entry. */
+	const FPackageOffsetTable::FRow* 	GetRows() const;
 };
 
 

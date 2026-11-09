@@ -6,6 +6,7 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/Platform.h"
 #include "Serialization/Archive.h"
+#include "Templates/AlignmentTemplates.h"
 #include "UObject/SavePackage/SaveContext.h"
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -348,6 +349,87 @@ uint32 FPackageOffsetTable::GetPrimaryNum() const
 int64 FPackageOffsetTable::GetOverflowOffset() const
 {
 	return OverflowOffset;
+}
+
+
+
+////////////////////////////////////////////////////////////////////////////////
+const FPackageOffsetTableView* FPackageOffsetTableView::Make(FMemoryView Memory)
+{
+	// The block is read in place, so the in-memory entry must be the serialized one
+	static_assert(sizeof(FPackageOffsetTable::FEntry) == 16);
+	static_assert(PLATFORM_LITTLE_ENDIAN);
+
+	if (Memory.GetSize() < sizeof(FPackageOffsetTable::FHeader) || !IsAligned(Memory.GetData(), alignof(FPackageOffsetTable::FEntry)))
+	{
+		return nullptr;
+	}
+
+	const FPackageOffsetTableView* View = static_cast<const FPackageOffsetTableView*>(Memory.GetData());
+	const FPackageOffsetTable::FHeader& Header = View->GetHeader();
+	if (!Header.IsValid() || Header.Version != OffsetTableVersion)
+	{
+		return nullptr;
+	}
+	if (!Header.IsLayoutValid(int64(Memory.GetSize() - sizeof(Header))))
+	{
+		return nullptr;
+	}
+
+	return View;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+const FPackageOffsetTable::FHeader& FPackageOffsetTableView::GetHeader() const
+{
+	return *reinterpret_cast<const FPackageOffsetTable::FHeader*>(this);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+const FPackageOffsetTable::FRow* FPackageOffsetTableView::GetRows() const
+{
+	return reinterpret_cast<const FPackageOffsetTable::FRow*>(this);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+uint32 FPackageOffsetTableView::Num() const
+{
+	return GetHeader().GetNumRows();
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FPackageOffsetTable::FSlot FPackageOffsetTableView::Get(uint32 Index) const
+{
+	FPackageOffsetTable::FSlot Ret = {};
+	if (Index >= Num())
+	{
+		return Ret;
+	}
+
+	const FPackageOffsetTable::FRow& Row = GetRows()[Index + 1];
+	Ret = { .Span = { .Offset = Row.GetOffset(), .Size = Row.GetSize() } };
+	std::memcpy(&Ret.FourCc, Row.FourCc, sizeof(Ret.FourCc));
+	return Ret;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FPackageOffsetTable::FSpan FPackageOffsetTableView::Find(FPackageOffsetTable::FFourCc FourCc) const
+{
+	for (const FPackageOffsetTable::FRow& Row : MakeArrayView(GetRows() + 1, int32(Num())))
+	{
+		if (Row.IsValid() && std::memcmp(Row.FourCc, FourCc.Value, sizeof(Row.FourCc)) == 0)
+		{
+			return { .Offset = Row.GetOffset(), .Size = Row.GetSize() };
+		}
+	}
+
+	return {};
+}
+
+////////////////////////////////////////////////////////////////////////////////
+int64 FPackageOffsetTableView::GetOverflowOffset() const
+{
+	return GetHeader().GetOverflowOffset();
 }
 
 

@@ -77,13 +77,14 @@
 
 	<!-- The hooks the suite exercises are compiled out unless UE_WITH_NESS is defined, and it is off by default,
 	     so a target that does not opt in would otherwise be tested against stock serialization. Passing it here
-	     rather than expecting each target to set it keeps any project testable.
+	     rather than expecting each target to set it keeps any project testable. UE_WITH_NESS requires
+	     WITH_OFFSET_TABLE (NessUObjectHooksInternal.h fails the build otherwise), so both are passed.
 
 	     TargetRules.GlobalDefinitions is [RequiresUniqueBuildEnvironment], which is why a Target.cs adding this
 	     define also has to leave the shared build environment. On the command line it is not a violation: UBT
 	     builds the baseline it compares against with the same arguments, so the define is present on both sides.
-	     A target that already defines it to 1 gets an identical, and therefore benign, redefinition. -->
-	<Property Name="NessBuildDefines" Value="-Define:UE_WITH_NESS=1"/>
+	     A target that already defines them to 1 gets an identical, and therefore benign, redefinition. -->
+	<Property Name="NessBuildDefines" Value="-Define:UE_WITH_NESS=1 -Define:WITH_OFFSET_TABLE=1"/>
 
 	<!-- RunCommandlet already supplies -abslog -stdout -CrashForUAT -unattended -NoLogTimes. -->
 	<Property Name="NessCommandletArgs" Value="$(NessRunPluginArgs) -assets=$(NessAssetSet)"/>

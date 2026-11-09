@@ -2,11 +2,18 @@
 
 #pragma once
 
-// Opt in per target by adding UE_WITH_NESS=1 to GlobalDefinitions or uncomment following line for testing
+// Opt in per target by adding UE_WITH_NESS=1 and WITH_OFFSET_TABLE=1 to GlobalDefinitions. For local testing,
+// uncomment the line below and set the WITH_OFFSET_TABLE default to 1 in UObject/PackageOffsetTable.h.
 // #define UE_WITH_NESS 1
 
 #ifndef UE_WITH_NESS
 #	define UE_WITH_NESS 0
+#endif
+
+#include "UObject/PackageOffsetTable.h"
+
+#if UE_WITH_NESS && !WITH_OFFSET_TABLE
+#	error "UE_WITH_NESS requires WITH_OFFSET_TABLE 1"
 #endif
 
 #if UE_WITH_NESS

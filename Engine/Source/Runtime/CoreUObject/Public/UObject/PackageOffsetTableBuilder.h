@@ -2,15 +2,7 @@
 
 #pragma once
 
-#include "Ness/NessUObjectHooksInternal.h"
 #include "UObject/PackageOffsetTable.h"
-
-// Also switches the cooked Zen header format (FZenPackageSummary::OffsetTableOffset)
-#if UE_WITH_NESS
-#	define WITH_OFFSET_TABLE 1
-#else
-#	define WITH_OFFSET_TABLE 0
-#endif
 
 #if WITH_OFFSET_TABLE
 

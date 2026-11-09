@@ -26,6 +26,151 @@ TEST_CASE_NAMED(FPackageOffsetTableReadPastEndTest, "CoreUObject::FPackageOffset
 	CHECK(Reader.Tell() <= Reader.TotalSize());
 }
 
+////////////////////////////////////////////////////////////////////////////////
+// Blocks are encoded by hand so the read side is also tested at WITH_OFFSET_TABLE 0, where the builder writes nothing.
+// Entry bytes: FourCc [0..3], Version [4], EntrySize [5], OffsetHigh [6], SizeHigh [7], OffsetLow [8..11], SizeLow [12..15]
+static void AppendEntry(
+	TArray<uint8>& Bytes,
+	const char (&FourCc)[5],
+	uint8 Version,
+	uint8 EntrySize,
+	FPackageOffsetTable::FSpan Span)
+{
+	uint8 Entry[16] = {};
+	FMemory::Memcpy(Entry, FourCc, 4);
+	Entry[4] = Version;
+	Entry[5] = EntrySize;
+	Entry[6] = uint8(Span.Offset >> 32);
+	Entry[7] = uint8(Span.Size >> 32);
+	const uint32 OffsetLow = uint32(Span.Offset);
+	const uint32 SizeLow = uint32(Span.Size);
+	FMemory::Memcpy(Entry + 8, &OffsetLow, sizeof(OffsetLow));
+	FMemory::Memcpy(Entry + 12, &SizeLow, sizeof(SizeLow));
+	Bytes.Append(Entry, sizeof(Entry));
+}
+
+////////////////////////////////////////////////////////////////////////////////
+static const char BlockKeys[3][5] = { "AA01", "BB02", "AA01" };
+static const FPackageOffsetTable::FSpan BlockSpans[3] = { { 100, 4 }, { 0x12'3456'7890ll, 0x1'0000'0002ll }, { 200, 8 } };
+
+////////////////////////////////////////////////////////////////////////////////
+// A primary block holding BlockKeys and BlockSpans, the third row duplicating the first one's FourCC
+static TArray<uint8> MakeBlock(int64 OverflowOffset)
+{
+	TArray<uint8> Bytes;
+	AppendEntry(Bytes, "SPOT", 1, 16, { .Offset = OverflowOffset, .Size = 4 * 16 });
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		AppendEntry(Bytes, BlockKeys[Index], 0, 0, BlockSpans[Index]);
+	}
+	return Bytes;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+static void SetBlockSize(TArray<uint8>& Bytes, uint32 BlockSize)
+{
+	FMemory::Memcpy(Bytes.GetData() + 12, &BlockSize, sizeof(BlockSize));
+}
+
+////////////////////////////////////////////////////////////////////////////////
+TEST_CASE_NAMED(FPackageOffsetTableViewTest, "CoreUObject::FPackageOffsetTableView", "[Core][UObject][PackageOffsetTable]")
+{
+	const int64 OverflowOffset = 0x2000;
+	const TArray<uint8> Block = MakeBlock(OverflowOffset);
+
+	// The view is the memory itself, so each case copies its block to a chosen alignment
+	alignas(16) uint8 Storage[4 + 4 * 16];
+	auto MakeAt = [&Storage](const TArray<uint8>& Bytes, int32 Offset)
+	{
+		check(Offset + Bytes.Num() <= int32(sizeof(Storage)));
+		FMemory::Memcpy(Storage + Offset, Bytes.GetData(), Bytes.Num());
+		return FPackageOffsetTableView::Make(MakeMemoryView(Storage + Offset, Bytes.Num()));
+	};
+
+	// 4 bytes in: aligned for FEntry, not to 8 or 16
+	const FPackageOffsetTableView* View = MakeAt(Block, 4);
+	REQUIRE(View != nullptr);
+	CHECK(static_cast<const void*>(View) == Storage + 4);
+	CHECK(View->Num() == 3);
+	CHECK(View->GetOverflowOffset() == OverflowOffset);
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		const FPackageOffsetTable::FSlot Slot = View->Get(uint32(Index));
+		CHECK(FMemory::Memcmp(Slot.FourCc, BlockKeys[Index], 4) == 0);
+		CHECK(Slot.Span.Offset == BlockSpans[Index].Offset);
+		CHECK(Slot.Span.Size == BlockSpans[Index].Size);
+	}
+	CHECK(View->Get(3).Span.Offset < 0);
+
+	const FPackageOffsetTable::FSpan Second = View->Find(FPackageOffsetTable::FFourCc("BB02"));
+	CHECK(Second.Offset == BlockSpans[1].Offset);
+	CHECK(Second.Size == BlockSpans[1].Size);
+	const FPackageOffsetTable::FSpan Duplicated = View->Find(FPackageOffsetTable::FFourCc("AA01"));
+	CHECK(Duplicated.Offset == BlockSpans[0].Offset);
+	CHECK(Duplicated.Size == BlockSpans[0].Size);
+	CHECK(View->Find(FPackageOffsetTable::FFourCc("CC03")).Offset < 0);
+
+	// Unaligned memory, and each malformed block, is not viewed
+	CHECK(MakeAt(Block, 1) == nullptr);
+	CHECK(MakeAt(Block, 2) == nullptr);
+	{
+		TArray<uint8> Malformed = Block;
+		Malformed[0] = 'X';
+		CHECK(MakeAt(Malformed, 0) == nullptr);
+	}
+	{
+		TArray<uint8> Malformed = Block;
+		Malformed[4] = 2;
+		CHECK(MakeAt(Malformed, 0) == nullptr);
+	}
+	{
+		TArray<uint8> Malformed = Block;
+		Malformed[5] = 8;
+		CHECK(MakeAt(Malformed, 0) == nullptr);
+	}
+	{
+		TArray<uint8> Malformed = Block;
+		SetBlockSize(Malformed, 24);
+		CHECK(MakeAt(Malformed, 0) == nullptr);
+	}
+	{
+		TArray<uint8> Malformed = Block;
+		SetBlockSize(Malformed, 8);
+		CHECK(MakeAt(Malformed, 0) == nullptr);
+	}
+	CHECK(MakeAt(TArray<uint8>(Block.GetData(), Block.Num() - 1), 0) == nullptr);
+	CHECK(MakeAt(TArray<uint8>(Block.GetData(), 15), 0) == nullptr);
+
+	// An unused row counts but is never found
+	{
+		TArray<uint8> WithUnused;
+		AppendEntry(WithUnused, "SPOT", 1, 16, { .Offset = 0, .Size = 3 * 16 });
+		AppendEntry(WithUnused, "AA01", 0, 0, BlockSpans[0]);
+		AppendEntry(WithUnused, "\0\0\0\0", 0, 0, { .Offset = 0, .Size = 0 });
+		const FPackageOffsetTableView* UnusedView = MakeAt(WithUnused, 0);
+		REQUIRE(UnusedView != nullptr);
+		CHECK(UnusedView->Num() == 2);
+		CHECK(UnusedView->GetOverflowOffset() == 0);
+		CHECK(UnusedView->Find(FPackageOffsetTable::FFourCc("AA01")).Offset == BlockSpans[0].Offset);
+		CHECK(UnusedView->Find(FPackageOffsetTable::FFourCc("\0\0\0\0")).Offset < 0);
+	}
+
+#if WITH_OFFSET_TABLE
+	// The hand-encoded block is the one the builder writes
+	{
+		FPackageOffsetTableBuilder Builder(3, OverflowOffset);
+		for (int32 Index = 0; Index < 3; ++Index)
+		{
+			Builder.AddSpan(FPackageOffsetTable::FFourCc(BlockKeys[Index]), BlockSpans[Index]);
+		}
+		TArray<uint8> Written;
+		FMemoryWriter Writer(Written);
+		CHECK(Builder.WritePrimary(Writer) == uint32(Block.Num()));
+		CHECK(Written == Block);
+	}
+#endif
+}
+
 #if WITH_OFFSET_TABLE
 
 ////////////////////////////////////////////////////////////////////////////////
