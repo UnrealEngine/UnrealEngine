@@ -4798,9 +4798,9 @@ bool FLorePrepareWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 	FText Message;
 	if (TargetBranchDescription->Category == ID_BranchCategory_Personal)
 	{
-		if (TargetBranchDescription->CreatedById != LoreSourceControlCached::GetUserId())
+		if (TargetBranchDescription->CreatedById != LoreSourceControlCached::GetUserId() || TargetBranchDescription->bDeletedRemote)
 		{
-			// A personal branch of another user cannot be committed to, so mirror it onto a personal branch of our own.
+			// A personal branch of another user, or an archived one, cannot be committed to, so mirror it onto a personal branch of our own.
 			if (!LoreSourceControlPersonalBranch::Mirror(InContext.RepositoryRoot, TargetBranchId, TargetRevisionId, Parameters, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.AffectedFiles))
 			{
 				OutContext.bCommandSuccessful = false;
