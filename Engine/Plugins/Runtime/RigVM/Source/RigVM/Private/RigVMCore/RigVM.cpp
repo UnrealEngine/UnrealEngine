@@ -843,7 +843,7 @@ int32 URigVM::AddRigVMFunction(UScriptStruct* InRigVMStruct, const FName& InMeth
 {
 	if (!IsValid(InRigVMStruct))
 	{
-		UE::RigVM::RaiseScriptErrorOrEnsure(TEXT("Cannot add a function. InRigVMStruct is invalid."));
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot add a function. InRigVMStruct is invalid."));
 		return INDEX_NONE;
 	}
 
@@ -898,7 +898,7 @@ FString URigVM::GetRigVMFunctionName(int32 InFunctionIndex) const
 	const TArray<FName>& FunctionNames = GetFunctionNames();
 	if (!FunctionNames.IsValidIndex(InFunctionIndex))
 	{
-		UE::RigVM::RaiseScriptErrorOrEnsure(FString::Printf(TEXT("Cannot get the function name. InFunctionIndex %d is not a valid index in function names."), InFunctionIndex));
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot get the function name. InFunctionIndex %d is not a valid index in function names."), InFunctionIndex));
 		return FString();
 	}
 

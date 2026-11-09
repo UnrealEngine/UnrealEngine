@@ -217,7 +217,7 @@ UControlRigRuntimeAsset* FControlRigAssetActions::CreateNewControlRigAsset(UCont
 {
 	if (!IsValid(InBlueprint))
 	{
-		UE::RigVM::RaiseScriptErrorOrEnsure(TEXT("Cannot create a Control Rig asset. InBlueprint is invalid."));
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot create a Control Rig asset. InBlueprint is invalid."));
 		return nullptr;
 	}
 
@@ -230,7 +230,7 @@ UControlRigRuntimeAsset* FControlRigAssetActions::CreateNewControlRigAsset(UCont
 	UControlRigRuntimeAsset* NewAsset =  CreateNewControlRigAsset(DesiredAssetPath, InBlueprint->IsModularRig());
 	if (!NewAsset)
 	{
-		UE::RigVM::RaiseScriptErrorOrEnsure(FString::Printf(TEXT("Cannot create a Control Rig asset at '%s'."), *DesiredAssetPath));
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot create a Control Rig asset at '%s'."), *DesiredAssetPath));
 		return nullptr;
 	}
 

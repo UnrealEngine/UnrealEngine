@@ -655,14 +655,14 @@ bool URigVMRuntimeAsset::ChangeMemberVariableType(const FName& InName, const FSt
 		if ((bIsObjectPath && NewCPPTypeObject == nullptr) || NewCPPType.IsEmpty() ||
 			(NewCPPTypeObject == nullptr && RigVMTypeUtils::RequiresCPPTypeObject(NewBaseCPPType)))
 		{
-			UE::RigVM::RaiseScriptErrorOrEnsure(FString::Printf(TEXT("Cannot change the type of the variable '%s'. The type '%s' could not be found."), *InName.ToString(), *InCPPType));
+			UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot change the type of the variable '%s'. The type '%s' could not be found."), *InName.ToString(), *InCPPType));
 			return false;
 		}
 
 		// reject types the property bag can't store, as the variable would be removed and not re-added
 		if (!UE::RigVM::Private::IsSupportedVariableType(NewCPPType, NewCPPTypeObject))
 		{
-			UE::RigVM::RaiseScriptErrorOrEnsure(FString::Printf(TEXT("Cannot change the type of the variable '%s'. The type '%s' is not supported."), *InName.ToString(), *InCPPType));
+			UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot change the type of the variable '%s'. The type '%s' is not supported."), *InName.ToString(), *InCPPType));
 			return false;
 		}
 
@@ -695,7 +695,7 @@ bool URigVMRuntimeAsset::ChangeMemberVariableType(const FName& InName, const FSt
 		const bool bChanged = Variables.Num() > NumVariablesBeforeAdd;
 		if (!bChanged)
 		{
-			UE::RigVM::RaiseScriptErrorOrEnsure(FString::Printf(TEXT("Cannot change the type of the variable '%s'. The type '%s' could not be added, the variable was restored."), *InName.ToString(), *InCPPType));
+			UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot change the type of the variable '%s'. The type '%s' could not be added, the variable was restored."), *InName.ToString(), *InCPPType));
 			Variables.AddProperties({UE::RigVM::Private::MakeRebuildDescription(OldVariable, MoveTemp(PriorMetaData))});
 		}
 
@@ -1004,7 +1004,7 @@ FName URigVMRuntimeAsset::AddHostMemberVariableFromExternal(FRigVMExternalVariab
 	RigVMTypeUtils::CPPTypeFromExternalVariable(InVariableToCreate, CPPType, &CPPTypeObject);
 	if (!UE::RigVM::Private::IsSupportedVariableType(CPPType, CPPTypeObject))
 	{
-		UE::RigVM::RaiseScriptErrorOrEnsure(FString::Printf(TEXT("Cannot create the variable '%s'. The type '%s' is not supported."), *InVariableToCreate.GetName().ToString(), *InVariableToCreate.GetExtendedCPPType().ToString()));
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot create the variable '%s'. The type '%s' is not supported."), *InVariableToCreate.GetName().ToString(), *InVariableToCreate.GetExtendedCPPType().ToString()));
 		return NAME_None;
 	}
 

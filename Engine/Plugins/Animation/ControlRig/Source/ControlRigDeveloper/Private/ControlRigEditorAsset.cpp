@@ -449,7 +449,7 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 
 	if (!IsValid(InHierarchy))
 	{
-		UE::RigVM::RaiseScriptErrorOrEnsure(TEXT("Cannot convert hierarchy elements to spawner nodes. InHierarchy is invalid."));
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot convert hierarchy elements to spawner nodes. InHierarchy is invalid."));
 		return SpawnerNodes;
 	}
 
@@ -479,7 +479,7 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 	{
 		if(!SupportsEventGraphs())
 		{
-			UE::RigVM::RaiseScriptErrorOrEnsure(FString::Printf(TEXT("Cannot add the construction graph to '%s'. Modular rigs do not support event graphs."), *GetObject()->GetPathName()));
+			UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot add the construction graph to '%s'. Modular rigs do not support event graphs."), *GetObject()->GetPathName()));
 			return SpawnerNodes;
 		}
 

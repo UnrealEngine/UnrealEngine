@@ -404,7 +404,6 @@ void SRigVMExecutionStackView::OnSelectionChanged(TSharedPtr<FRigStackEntry> Sel
 	{
 		if (TStrongObjectPtr<UObject> StrongPtr = WeakRigVMBlueprint.GetWeakObjectPtr().Pin())
 		{
-			IRigVMEditorAssetInterface* RigVMBlueprint = WeakRigVMBlueprint.Get();
 			URigVMHost* Host = PreviouslyDebuggedHost.Get();
 			if (Host == nullptr || Host->GetVM() == nullptr)
 			{
@@ -444,7 +443,13 @@ void SRigVMExecutionStackView::OnSelectionChanged(TSharedPtr<FRigStackEntry> Sel
 
 			for (const TPair< URigVMGraph*, TArray<FName> >& Pair : SelectedNodesPerGraph)
 			{
-				RigVMBlueprint->GetOrCreateController(Pair.Key)->SetNodeSelection(Pair.Value);
+				// Select through the asset that holds the graph, so a node of a function from another asset is selected in that asset.
+				IRigVMEditorAssetInterface* GraphAsset = Pair.Key->GetImplementingOuter<IRigVMEditorAssetInterface>();
+				URigVMController* Controller = GraphAsset ? GraphAsset->GetOrCreateController(Pair.Key) : nullptr;
+				if (Controller)
+				{
+					Controller->SetNodeSelection(Pair.Value);
+				}
 			}
 		}
 	}

@@ -1103,7 +1103,7 @@ void URigHierarchy::CopyHierarchy(const URigHierarchy* InHierarchy, bool bFullCo
 	TRACE_CPUPROFILER_EVENT_SCOPE(URigHierarchy::CopyHierarchy);
 	if (!InHierarchy)
 	{
-		UE::RigVM::RaiseScriptErrorOrEnsure(TEXT("Cannot copy the hierarchy. InHierarchy is invalid."));
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot copy the hierarchy. InHierarchy is invalid."));
 		return;
 	}
 
@@ -1448,7 +1448,7 @@ void URigHierarchy::CopyPose(URigHierarchy* InHierarchy, bool bCurrent, bool bIn
 {
 	if (!InHierarchy)
 	{
-		UE::RigVM::RaiseScriptErrorOrEnsure(TEXT("Cannot copy the pose. InHierarchy is invalid."));
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot copy the pose. InHierarchy is invalid."));
 		return;
 	}
 
@@ -10182,7 +10182,7 @@ void URigHierarchy::PropagateMetadata(const FRigBaseElement* InElement, const FN
 	const bool bIsValidElement = InElement && RigHierarchyStorage.GetElementMetadataIndexLookup().IsValidIndex(InElement->Index);
 	if (!bIsValidElement)
 	{
-		UE::RigVM::RaiseScriptErrorOrEnsure(TEXT("Cannot propagate metadata. InElement is invalid."));
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot propagate metadata. InElement is invalid."));
 		return;
 	}
 
@@ -10334,7 +10334,7 @@ FRigBaseMetadata* URigHierarchy::FindOrCreateMetadataForElement(FRigBaseElement*
 	const bool bIsValidElement = InElement && RigHierarchyStorage.GetElementMetadataIndexLookup().IsValidIndex(InElement->Index);
 	if (!bIsValidElement)
 	{
-		UE::RigVM::RaiseScriptErrorOrEnsure(TEXT("Cannot find or create metadata. InElement is invalid."));
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot find or create metadata. InElement is invalid."));
 		return nullptr;
 	}
 
@@ -10396,7 +10396,7 @@ FRigBaseMetadata* URigHierarchy::FindMetadataForElement(const FRigBaseElement* I
 	const bool bIsValidElement = InElement && RigHierarchyStorage.GetElementMetadataIndexLookup().IsValidIndex(InElement->Index);
 	if (!bIsValidElement)
 	{
-		UE::RigVM::RaiseScriptErrorOrEnsure(TEXT("Cannot find metadata. InElement is invalid."));
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot find metadata. InElement is invalid."));
 		return nullptr;
 	}
 
@@ -10445,7 +10445,7 @@ bool URigHierarchy::HasMetadata(const FRigBaseElement* InElement) const
 	const bool bIsValidElement = InElement && RigHierarchyStorage.GetElementMetadataIndexLookup().IsValidIndex(InElement->Index);
 	if (!bIsValidElement)
 	{
-		UE::RigVM::RaiseScriptErrorOrEnsure(TEXT("Cannot test for metadata. InElement is invalid."));
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot test for metadata. InElement is invalid."));
 		return false;
 	}
 
@@ -10460,7 +10460,7 @@ bool URigHierarchy::RemoveMetadataForElement(FRigBaseElement* InElement, const F
 	const bool bIsValidElement = InElement && RigHierarchyStorage.GetElementMetadataIndexLookup().IsValidIndex(InElement->Index);
 	if (!bIsValidElement)
 	{
-		UE::RigVM::RaiseScriptErrorOrEnsure(TEXT("Cannot remove metadata. InElement is invalid."));
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot remove metadata. InElement is invalid."));
 		return false;
 	}
 
@@ -10507,7 +10507,7 @@ bool URigHierarchy::RemoveAllMetadataForElement(FRigBaseElement* InElement)
 	const bool bIsValidElement = InElement && RigHierarchyStorage.GetElementMetadataIndexLookup().IsValidIndex(InElement->Index);
 	if (!bIsValidElement)
 	{
-		UE::RigVM::RaiseScriptErrorOrEnsure(TEXT("Cannot remove all metadata. InElement is invalid."));
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot remove all metadata. InElement is invalid."));
 		return false;
 	}
 

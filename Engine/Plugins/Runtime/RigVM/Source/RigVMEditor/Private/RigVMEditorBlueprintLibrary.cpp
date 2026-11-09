@@ -5,6 +5,7 @@
 #include "RigVMEditorAsset.h"
 #include "RigVMPythonUtils.h"
 #include "RigVMPythonUtilsInternal.h"
+#include "RigVMRuntimeAsset.h"
 #include "RigVMModel/RigVMController.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Misc/ScopedSlowTask.h"
@@ -377,20 +378,24 @@ TArray<FAssetData> URigVMEditorBlueprintLibrary::GetAssetsWithFilter(
 
 TArray<FString> URigVMEditorBlueprintLibrary::GeneratePythonCommandsFromAsset(UObject* InAsset, const FString& InNewPackagePath)
 {
-	IRigVMEditorAssetInterface* EditorAsset = Cast<IRigVMEditorAssetInterface>(InAsset);
+	// Use the editor asset of a runtime asset, so both asset types generate the same script
+	URigVMRuntimeAsset* RuntimeAsset = Cast<URigVMRuntimeAsset>(InAsset);
+	UObject* EditorAssetObject = RuntimeAsset ? RuntimeAsset->GetEditorAsset() : InAsset;
+
+	IRigVMEditorAssetInterface* EditorAsset = Cast<IRigVMEditorAssetInterface>(EditorAssetObject);
 	if (!EditorAsset)
 	{
 		const FString ErrorMessage = InAsset ?
-			FString::Printf(TEXT("GeneratePythonCommandsFromAsset: '%s' does not implement IRigVMEditorAssetInterface."), *InAsset->GetPathName()) :
+			FString::Printf(TEXT("GeneratePythonCommandsFromAsset: '%s' is neither an editor asset nor a runtime asset that holds one."), *InAsset->GetPathName()) :
 			FString(TEXT("GeneratePythonCommandsFromAsset: the asset is null."));
-		UE::RigVM::RaiseScriptErrorOrEnsure(ErrorMessage);
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(ErrorMessage);
 
 		return TArray<FString>();
 	}
 
 	static constexpr TCHAR AutoVMRecompileVariableName[] = TEXT("auto_vm_recompile");
 	const TCHAR* AssetVariableName = RigVMPythonUtils::ScriptVariableNames::Asset;
-	const UClass* AssetClass = InAsset->GetClass();
+	const UClass* AssetClass = EditorAssetObject->GetClass();
 	const FString SetAutoVMRecompilePythonName = UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(AssetClass, IRigVMEditorAssetInterface, SetAutoVMRecompile);
 
 	constexpr bool bCreateAsset = true;
@@ -399,7 +404,7 @@ TArray<FString> URigVMEditorBlueprintLibrary::GeneratePythonCommandsFromAsset(UO
 	// Refuse an asset type without context commands, so the script never uses the asset variable without defining it
 	if (Commands.IsEmpty())
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("GeneratePythonCommandsFromAsset: '%s' does not support Python script generation."), *InAsset->GetPathName()));
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("GeneratePythonCommandsFromAsset: '%s' does not support Python script generation."), *EditorAssetObject->GetPathName()));
 		return TArray<FString>();
 	}
 
@@ -424,7 +429,7 @@ TArray<FString> URigVMEditorBlueprintLibrary::GeneratePythonCommandsFromAsset(UO
 		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMController, OpenUndoBracket),
 		*InNewPackagePath));
 
-	// Run the asset's commands in a try block and close the undo bracket and the transaction in its finally block, so an exception in a command leaves neither open
+	// Run the asset's commands in a try block, and close the undo bracket, end the transaction and restore auto recompile in its finally block, so these also run after an exception in a command
 	static constexpr TCHAR PythonIndent[] = TEXT("    ");
 	const FString IndentedLineBreak = FString(TEXT("\n")) + PythonIndent;
 	Commands.Add(TEXT("try:"));
@@ -450,11 +455,15 @@ TArray<FString> URigVMEditorBlueprintLibrary::GeneratePythonCommandsFromAsset(UO
 		PythonIndent,
 		*SystemLibraryPythonName,
 		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, EndTransaction)));
+	Commands.Add(FString::Printf(TEXT("%s%s.%s(%s)"),
+		PythonIndent,
+		AssetVariableName,
+		*SetAutoVMRecompilePythonName,
+		AutoVMRecompileVariableName));
 
 	Commands.Add(FString::Printf(TEXT("%s.%s()"),
 		AssetVariableName,
 		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(AssetClass, IRigVMEditorAssetInterface, RecompileVMIfRequired)));
-	Commands.Add(FString::Printf(TEXT("%s.%s(%s)"), AssetVariableName, *SetAutoVMRecompilePythonName, AutoVMRecompileVariableName));
 
 	return Commands;
 }

@@ -2464,7 +2464,7 @@ URigVMController* IRigVMEditorAssetInterface::GetOrCreateController(URigVMGraph*
 	const bool bIsGraphOfOtherAsset = InGraph && InGraph->GetImplementingOuter<IRigVMEditorAssetInterface>() != this;
 	if (bIsGraphOfOtherAsset)
 	{
-		UE::RigVM::RaiseScriptErrorOrEnsure(TEXT("Cannot create a controller. InGraph belongs to another asset."));
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot create a controller. InGraph belongs to another asset."));
 		return nullptr;
 	}
 
@@ -4842,8 +4842,10 @@ void IRigVMEditorAssetInterface::RenameGraph(const FString& InNodePath, const FN
 	{
 		OldName = EdGraph->GetFName();
 
-		// When the model's own editor graph holds the new name, give the editor graph a generated name, so the model can take the new name
-		if(OldName == InNewName)
+		// When the model's own editor graph holds the new name and RenameModel renames the model, give the editor graph a generated name, so the model can take the new name
+		const URigVMGraph* Model = GetRigVMClient()->GetModel(InNodePath);
+		const bool bRenamesModel = Model && Model != GetRigVMClient()->GetFunctionLibrary() && Model->GetFName() != InNewName;
+		if(OldName == InNewName && bRenamesModel)
 		{
 			EdGraph->Rename(nullptr, nullptr, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 		}

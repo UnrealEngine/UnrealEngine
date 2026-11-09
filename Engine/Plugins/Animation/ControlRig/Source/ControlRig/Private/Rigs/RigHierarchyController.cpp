@@ -1852,8 +1852,8 @@ TArray<FRigElementKey> URigHierarchyController::ImportBonesFromSkeletalMesh(
 		if (!PageTitle.IsEmpty())
 		{
 			RigVMPythonUtils::Print(PageTitle,
-				FString::Printf(TEXT("hierarchy_controller.import_bones_from_asset('%s', %s, %s, %s, %s)"),
-					(InSkeletalMesh != nullptr) ? *InSkeletalMesh->GetPathName() : TEXT(""),
+				FString::Printf(TEXT("hierarchy_controller.import_bones_from_skeletal_mesh(unreal.load_object(name=%s, outer=None), %s, %s, %s, %s)"),
+					*RigVMPythonUtils::StringToPythonString(InSkeletalMesh->GetPathName()),
 					*RigVMPythonUtils::StringToPythonString(InNameSpace.ToString()),
 					(bReplaceExistingBones) ? TEXT("True") : TEXT("False"),
 					(bRemoveObsoleteBones) ? TEXT("True") : TEXT("False"),
@@ -1869,7 +1869,7 @@ TArray<FRigElementKey> URigHierarchyController::ImportSocketsFromSkeletalMesh(US
 {
 	if (!::IsValid(InSkeletalMesh))
 	{
-		UE::RigVM::RaiseScriptErrorOrEnsure(TEXT("Cannot import sockets. InSkeletalMesh is invalid."));
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot import sockets. InSkeletalMesh is invalid."));
 		return TArray<FRigElementKey>();
 	}
 
@@ -1966,7 +1966,7 @@ TArray<FRigElementKey> URigHierarchyController::ImportPreviewSkeletalMesh(USkele
 {
 	if (!::IsValid(InSkeletalMesh))
 	{
-		UE::RigVM::RaiseScriptErrorOrEnsure(TEXT("Cannot import the preview skeletal mesh. InSkeletalMesh is invalid."));
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot import the preview skeletal mesh. InSkeletalMesh is invalid."));
 		return TArray<FRigElementKey>();
 	}
 
@@ -2897,7 +2897,7 @@ TArray<FString> URigHierarchyController::GetAddElementPythonCommands(FRigBaseEle
 	}
 	else if(FRigReferenceElement* ReferenceElement = Cast<FRigReferenceElement>(Element))
 	{
-		UE::RigVM::RaiseScriptErrorOrEnsure(FString::Printf(TEXT("Cannot generate a Python command for the reference '%s'. A reference requires a C++ delegate."), *ReferenceElement->GetKey().ToString()));
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot generate a Python command for the reference '%s'. A reference requires a C++ delegate."), *ReferenceElement->GetKey().ToString()));
 	}
 	else if(FRigConnectorElement* ConnectorElement = Cast<FRigConnectorElement>(Element))
 	{
@@ -4011,9 +4011,10 @@ bool URigHierarchyController::SetAvailableSpaceIndex(FRigElementKey InControl, F
 		if (!PageTitle.IsEmpty())
 		{
 			RigVMPythonUtils::Print(PageTitle,
-				FString::Printf(TEXT("hierarchy_controller.set_available_space_index(%s, %s)"),
+				FString::Printf(TEXT("hierarchy_controller.set_available_space_index(%s, %s, %d)"),
 				*InControl.ToPythonString(),
-				*InSpace.ToPythonString()));
+				*InSpace.ToPythonString(),
+				InIndex));
 		}
 	}
 #endif

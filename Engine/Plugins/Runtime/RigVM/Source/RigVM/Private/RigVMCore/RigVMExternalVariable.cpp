@@ -118,14 +118,14 @@ FRigVMExternalVariable FRigVMExternalVariable::Make(const FGuid InGuid, const FN
 	// variables only support a single array level, and the inner Make strips just one
 	if (RigVMTypeUtils::IsArrayType(BaseCPPTypePath))
 	{
-		UE::RigVM::RaiseScriptErrorOrEnsure(FString::Printf(TEXT("Cannot make the variable '%s'. The nested array type '%s' is not supported."), *InName.ToString(), *InCPPTypePath));
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot make the variable '%s'. The nested array type '%s' is not supported."), *InName.ToString(), *InCPPTypePath));
 		return FRigVMExternalVariable();
 	}
 
 	// the variable would be rebuilt as an object reference, losing the class reference
 	if (RigVMTypeUtils::IsUClassType(BaseCPPTypePath))
 	{
-		UE::RigVM::RaiseScriptErrorOrEnsure(FString::Printf(TEXT("Cannot make the variable '%s'. The class reference type '%s' is not supported."), *InName.ToString(), *InCPPTypePath));
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot make the variable '%s'. The class reference type '%s' is not supported."), *InName.ToString(), *InCPPTypePath));
 		return FRigVMExternalVariable();
 	}
 
@@ -139,7 +139,7 @@ FRigVMExternalVariable FRigVMExternalVariable::Make(const FGuid InGuid, const FN
 	const bool bIsMissingCPPTypeObject = !CPPTypeObject && (bIsCPPTypeObjectPath || RigVMTypeUtils::RequiresCPPTypeObject(BaseCPPTypePath));
 	if (bIsMissingCPPTypeObject)
 	{
-		UE::RigVM::RaiseScriptErrorOrEnsure(FString::Printf(TEXT("Cannot make the variable '%s'. The type '%s' does not resolve to a type object. Use a type object path such as '/Script/CoreUObject.Transform'."), *InName.ToString(), *InCPPTypePath));
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot make the variable '%s'. The type '%s' does not resolve to a type object. Use a type object path such as '/Script/CoreUObject.Transform'."), *InName.ToString(), *InCPPTypePath));
 		return FRigVMExternalVariable();
 	}
 

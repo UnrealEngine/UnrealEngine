@@ -483,7 +483,7 @@ bool FRigVMPropertyBag::SetDataFromString(int32 InPropertyIndex, const FString& 
 {
 	if (!IsValidIndex(InPropertyIndex))
 	{
-		UE::RigVM::RaiseScriptErrorOrEnsure(TEXT("Cannot set data from string. InPropertyIndex is invalid."));
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot set data from string. InPropertyIndex is invalid."));
 		return false;
 	}
 
@@ -896,7 +896,7 @@ void FRigVMPropertyBag::SetDefaultValuesOnTailProperties(const TArray<FRigVMProp
 	}
 	else
 	{
-		UE::RigVM::RaiseScriptErrorOrEnsure(FString::Printf(TEXT("Unsupported type : %s"), *VMTypeString));
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Unsupported type : %s"), *VMTypeString));
 		OutBagPropertyType = EPropertyBagPropertyType::None;
 	}
 

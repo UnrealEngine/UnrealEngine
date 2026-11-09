@@ -523,7 +523,7 @@ bool URigVMTemplateNode::IsFullyUnresolved() const
 	const FRigVMTemplate* Template = GetTemplate();
 	if (!Template)
 	{
-		UE::RigVM::RaiseScriptErrorOrEnsure(FString::Printf(TEXT("Cannot test '%s'. The node does not have a template."), *GetPathName()));
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot test '%s'. The node does not have a template."), *GetPathName()));
 		return false;
 	}
 

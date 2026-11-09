@@ -96,7 +96,7 @@ bool URigVMActionStack::CloseUndoBracket(URigVMController* InController)
 
 	if (BracketActions.IsEmpty())
 	{
-		UE::RigVM::RaiseScriptErrorOrEnsure(TEXT("Cannot close the undo bracket. No undo bracket is open."));
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot close the undo bracket. No undo bracket is open."));
 		return false;
 	}
 
@@ -119,7 +119,7 @@ bool URigVMActionStack::CancelUndoBracket(URigVMController* InController)
 
 	if (BracketActions.IsEmpty())
 	{
-		UE::RigVM::RaiseScriptErrorOrEnsure(TEXT("Cannot cancel the undo bracket. No undo bracket is open."));
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot cancel the undo bracket. No undo bracket is open."));
 		return false;
 	}
 

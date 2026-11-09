@@ -45,7 +45,6 @@
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "ScopedTransaction.h"
 #include "UObject/LinkerLoad.h"
-#include "Kismet/KismetSystemLibrary.h"
 #include "UObject/Stack.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMController)
@@ -22099,13 +22098,6 @@ void URigVMController::ReportError(const FString& InMessage) const
 		{
 			Message = FString::Printf(TEXT("%s : %s"), *Package->GetPathName(), *InMessage);
 		}
-	}
-
-	// When a script frame is active, raise a script error, so Blueprint callers get a runtime error too.
-	if (FFrame::GetThreadLocalTopStackFrame())
-	{
-		UKismetSystemLibrary::RaiseScriptError(Message);
-		return;
 	}
 
 	FScriptExceptionHandler::Get().HandleException(ELogVerbosity::Error, *Message, *FString());

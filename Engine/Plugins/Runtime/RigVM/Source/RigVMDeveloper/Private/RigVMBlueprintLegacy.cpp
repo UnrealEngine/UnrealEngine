@@ -1352,6 +1352,7 @@ bool URigVMBlueprint::ChangeMemberVariableType(const FName& InName, const FStrin
 	const FRigVMExternalVariable Variable = RigVMTypeUtils::ExternalVariableFromCPPTypePath(FGuid(), InName, InCPPType, bIsPublic, bIsReadOnly);
 	if (!Variable.IsValid(true))
 	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot change the type of the variable '%s'. The type '%s' does not resolve to a struct. Use a struct path such as '/Script/CoreUObject.Transform'."), *InName.ToString(), *InCPPType));
 		return false;
 	}
 
