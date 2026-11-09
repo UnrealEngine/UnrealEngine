@@ -657,6 +657,21 @@ void UMapBuildDataRegistry::PostLoad()
 
 	HandleLegacyEncodedCubemapData();
 
+#if WITH_EDITOR
+	// A registry saved before FUE5ReleaseStreamObjectVersion::StoreReflectionCaptureEncodedHDRDataInRG11B10Format still holds
+	// the UTextureCube each capture referenced then (Serialize reads that reference and drops it). Nothing references them
+	// now, but they are exports of the package, so every cook kept them and every load read them (L_Expanse_BuiltData: 3 cubes,
+	// ~2 MiB each cooked, in the block each travel to the map allocates). Transient: neither a resave nor a cook writes them.
+	// The engine makes no other UTextureCube inside a registry.
+	ForEachObjectWithOuter(this, [](UObject* Inner)
+	{
+		if (Inner->IsA<UTextureCube>())
+		{
+			Inner->SetFlags(RF_Transient);
+		}
+	}, EGetObjectsFlags::None);
+#endif
+
 	if (ReflectionCaptureBuildData.Num() > 0
 		// Only strip in PostLoad for cooked platforms.  Uncooked may need to generate encoded HDR data in UReflectionCaptureComponent::OnRegister().
 		&& FPlatformProperties::RequiresCookedData())
