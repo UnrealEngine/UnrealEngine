@@ -100,11 +100,6 @@ namespace EpicGames.UHT.Utils
 		{
 			public UhtTypeRef ToTypeRef() => new(type, type.EngineType.ToFindOptions);
 		}
-
-		extension(UhtVerseType type)
-		{
-			public UhtVerseTypeRef ToTypeRef() => new(type, type.TypeKind.ToFindOptions);
-		}
 	}
 	#endregion
 
@@ -1517,6 +1512,48 @@ namespace EpicGames.UHT.Utils
 				return null;
 			}
 
+			// If this is in the form of "x.y", then try to find "x" first.  If found and the type is verse data which is an import statement, 
+			// then try searching for the type relative to the import path.
+			if (identifiers.DotCount > 0)
+			{
+				
+				// Build a token list without the final trailing identifier
+				UhtVerseTokenList partialTokenList = new();
+				partialTokenList.QualifiedPathCount = identifiers.QualifiedPathCount;
+				partialTokenList.IsAbsolute = identifiers.IsAbsolute;
+				for (int index = 0; index < identifiers.Tokens.Count - identifiers.DotCount + 1; index++)
+				{
+					partialTokenList.AddToken(identifiers.Tokens[index]);
+				}
+
+				// Attempt to find the type with the "x." part of the name
+				UhtVerseType? importType = FindType(startingScope, options, partialTokenList, null, lineNumber);
+
+				// If this is verse data in the form of "import(...)", then build a new token list using that import
+				// statement and try to find again.
+				if (importType is UhtVerseData verseData && verseData.Value != null)
+				{
+					ReadOnlySpan<char> text = verseData.Value.Value.Text.Span.Trim();
+					if (text.StartsWith("import"))
+					{
+						text = text["import".Length..].TrimStart();
+						if (text.StartsWith('(') && text.EndsWith(')'))
+						{
+							text = text[1..^1].Trim();
+							if (UhtVerseTokenList.TryFromVerseName(text.ToString(), out UhtVerseTokenList importTokenList))
+							{
+								for (int index = identifiers.Tokens.Count - identifiers.DotCount + 1; index < identifiers.Tokens.Count; index++)
+								{
+									importTokenList.AddToken(identifiers.Tokens[index]);
+								}
+								identifiers.DotCount = identifiers.DotCount > 2 ? identifiers.DotCount - 1 : 0;
+								return FindType(startingScope, options, importTokenList, messageSite, lineNumber);
+							}
+						}
+					}
+				}
+			}
+
 			// Convert all the strings in the identifiers to indices
 			if (!UhtVerseNameIndices.TryFromExistingTokenList(this, identifiers, out UhtVerseNameIndices identifierIndices))
 			{
@@ -1810,9 +1847,13 @@ namespace EpicGames.UHT.Utils
 				{
 					kinds.Add("'enum'");
 				}
-				if (options.HasAnyFlags(UhtVerseFindOptions.TypeAlias))
+				if (options.HasAnyFlags(UhtVerseFindOptions.TypeAlias | UhtVerseFindOptions.DataTypeAlias))
 				{
 					kinds.Add("'alias'");
+				}
+				if (options.HasAnyFlags(UhtVerseFindOptions.FunctionType))
+				{
+					kinds.Add("'<closed> function'");
 				}
 
 				messageSite.LogError(lineNumber, $"Unable to find a Verse {String.Join(" or ", kinds)} with name '{name}'");

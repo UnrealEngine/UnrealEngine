@@ -230,10 +230,10 @@ static class UhtVerseTokenReaderExtensions
 			}
 			else
 			{
-				// Patterns such as tuples are retained as text
+				// Tuple patterns are parsed into their elements.  Anything else is retained as text.
 				tokenReader.RestoreState();
 				parameter = new() { LineNumber = line };
-				if (tokenReader.SkipExpression(UhtVerseBlock.Brackets) == null)
+				if (!tokenReader.TryParsePatternParameter(parameter) && tokenReader.SkipExpression(UhtVerseBlock.Brackets) == null)
 				{
 					return null;
 				}
@@ -243,14 +243,58 @@ static class UhtVerseTokenReaderExtensions
 			return parameter;
 		}
 
+		/// <summary>
+		/// Parse a tuple pattern parameter, i.e. (?X:int=1, ?Y:int=1) in SumThree(U:int, (?X:int=1, ?Y:int=1)).  The
+		/// elements of the pattern are parameters, so the pattern is parsed as a parameter list.
+		/// </summary>
+		/// <param name="parameter">Parameter receiving the elements</param>
+		/// <returns>True if the parameter is a tuple pattern</returns>
+		private bool TryParsePatternParameter(UhtVerseParameter parameter)
+		{
+			if (!tokenReader.PeekToken().IsSymbol('('))
+			{
+				return false;
+			}
+
+			tokenReader.SaveState();
+			List<UhtVerseParameter>? elements = tokenReader.ParseParameters();
+			ref UhtVerseToken token = ref tokenReader.PeekToken();
+			if (elements != null && elements.Count > 0 && (token.IsSymbol(',') || token.IsSymbol(';') || token.IsSymbol(')') || token.IsFirstOnLine))
+			{
+				tokenReader.AbandonState();
+				parameter.Elements = elements;
+				return true;
+			}
+			tokenReader.RestoreState();
+			return false;
+		}
+
 		private bool TryParseSimpleParameter(UhtVerseParameter parameter)
 		{
-			// ['?'] [Ident [Specs]] [':' Type | '(' Params ')' [Effects] ':' ReturnType] ['=' Default]
+			// ['?'] [QualIdent [Specs]] [':' Type | '(' Params ')' [Effects] ':' ReturnType] ['=' Default]
 			if (tokenReader.TryOptional('?'))
 			{
 				parameter.IsNamed = true;
 			}
+
+			// QualIdent := ['(' List ':)' Space] Ident, i.e. (local:)Name.  Other parenthesis are patterns such as tuples.
 			ref UhtVerseToken token = ref tokenReader.PeekToken();
+			if (token.IsSymbol('('))
+			{
+				tokenReader.SaveState();
+				UhtVerseToken closer = tokenReader.SkipBalanced(out UhtVerseExpression qualifier);
+				if (closer.IsSymbol(":)") && tokenReader.PeekToken().IsIdentifier())
+				{
+					tokenReader.AbandonState();
+					parameter.Qualifier = qualifier.Text.ToString().Trim();
+				}
+				else
+				{
+					tokenReader.RestoreState();
+				}
+				token = ref tokenReader.PeekToken();
+			}
+
 			if (token.IsIdentifier())
 			{
 				parameter.Name = token.Value.ToString();

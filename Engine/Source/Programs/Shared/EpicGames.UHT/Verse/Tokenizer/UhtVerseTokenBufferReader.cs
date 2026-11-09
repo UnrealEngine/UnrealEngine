@@ -59,10 +59,12 @@ public sealed class UhtVerseTokenBufferReader : IUhtVerseTokenReader, IUhtMessag
 	/// </summary>
 	/// <param name="messageSite">Message site for errors</param>
 	/// <param name="input">Source text</param>
-	public UhtVerseTokenBufferReader(IUhtMessageSite messageSite, ReadOnlyMemory<char> input)
+	/// <param name="line">Starting line number of the input</param>
+	public UhtVerseTokenBufferReader(IUhtMessageSite messageSite, ReadOnlyMemory<char> input, int line)
 	{
 		_messageSite = messageSite;
 		_data = input;
+		_line = line;
 
 		// File := [0oEF 0oBB 0oBF] ...
 		if (!_data.IsEmpty && _data.Span[0] == '\uFEFF')
@@ -85,7 +87,7 @@ public sealed class UhtVerseTokenBufferReader : IUhtVerseTokenReader, IUhtMessag
 
 	#region IUhtVerseTokenReader implementation
 	/// <inheritdoc/>
-	public bool IsEOF => PeekToken().IsEndOfFile();
+	public bool IsEOF() => PeekToken().IsEndOfFile();
 
 	/// <inheritdoc/>
 	public int InputPos => _hasToken ? _token.InputStartPos : _pos;

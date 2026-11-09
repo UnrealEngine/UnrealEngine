@@ -85,6 +85,12 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 	public UhtVerseExpression? ReturnType { get; set; } = null;
 
 	/// <summary>
+	/// Property associated with the return type.  If null, then either no return type was
+	/// specified or it is null.
+	/// </summary>
+	public UhtVerseProperty? ReturnProperty { get; internal set; } = null;
+
+	/// <summary>
 	/// Body of the function.  Null for declarations without a body.
 	/// </summary>
 	public UhtVerseExpression? Body { get; set; } = null;
@@ -124,8 +130,25 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 	/// </summary>
 	public IReadOnlyList<UhtVerseParameter> AllParameters => Receiver != null ? [Receiver, .. Parameters] : Parameters;
 
+	/// <summary>
+	/// The parameters of the C++ function.  Like VNI, tuple patterns are flattened into their elements, so
+	/// SumThree(U:int, (?X:int=1, ?Y:int=1)) has the C++ parameters U, X, and Y.
+	/// </summary>
+	public IReadOnlyList<UhtVerseParameter> CppParameters => [.. AllParameters.SelectMany(x => x.LeafParameters)];
+
+	/// <summary>
+	/// True if VNI exports the function to C++, so it needs properties that match the C++ declaration.  Like VNI, only
+	/// &lt;native&gt; and &lt;native_callable&gt; functions are exported.  Other functions only exist in Verse.
+	/// </summary>
+	public bool IsExported => this.IsNative || this.IsNativeCallable;
+
 	/// <inheritdoc/>
 	public override UhtVerseTypeKind TypeKind => UhtVerseTypeKind.Function;
+
+	/// <summary>
+	/// Like the compiler (MaybeFunctionTypes), a &lt;closed&gt; function can be used as a type, so it can be found as a type
+	/// </summary>
+	public override UhtVerseTypeRef ToTypeRef() => new(this, TypeFlags.HasAnyFlags(UhtVerseTypeFlags.Closed) ? UhtVerseFindOptions.FunctionType : TypeKind.ToFindOptions);
 
 	/// <summary>
 	/// Return the overridden function
@@ -138,13 +161,65 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 	public UhtVerseFunction BaseOverriddenFunction => BaseOverriddenDefinition as UhtVerseFunction ?? this;
 
 	/// <inheritdoc/>
+	protected override UhtVerseFindAliasResult FindAliasInternal(string name, int nameIndex)
+	{
+		// The receiver of an extension method can also declare type variables, i.e. (InInstance:t where t:castable_subtype(any)).F()
+		// The elements of tuple patterns can also declare type variables
+		IEnumerable<UhtVerseParameter> parameters = (Receiver != null ? Parameters.Prepend(Receiver) : Parameters).SelectMany(x => x.LeafParameters);
+		foreach (UhtVerseParameter parameter in parameters)
+		{
+			if (parameter.Type == null)
+			{
+				continue;
+			}
+			UhtVerseExpression type = parameter.Type.Value;
+			UhtVerseTypeParts typeParts = new(type.Text);
+
+			// Explicit type parameter
+			if (name.Equals(parameter.Name, StringComparison.Ordinal) && typeParts.Type.Span.IsVerseTypeType())
+			{
+				return new(parameter, new(new StringView(typeParts.Type), type.LineNumber, type.InputStartPos));
+			}
+
+			// Type variables declared by a where clause, each of the form name:bound
+			if (typeParts.TypeVariables != null)
+			{
+				foreach (UhtVerseWhereTypeVariable whereParameter in typeParts.TypeVariables)
+				{
+					if (whereParameter.Name.Equals(name, StringComparison.Ordinal))
+					{
+						return new(parameter, new(whereParameter.Type, type.LineNumber, type.InputStartPos));
+					}
+				}
+			}
+		}
+		return new();
+	}
+
+	/// <inheritdoc/>
 	protected override void ResolveSelf(UhtResolvePhase phase)
 	{
 		base.ResolveSelf(phase);
 		switch (phase)
 		{
 			case UhtResolvePhase.Bases:
-				ResolveOverride();
+				{
+					// Only functions exported to C++ need properties.  Functions that only exist in Verse can use types and
+					// parameters that have no C++ representation.
+					if (IsExported)
+					{
+						IUhtReadOnlyVerseSymbolTable verseSymbolTable = Session.VerseSymbolTable;
+						if (ReturnType != null && !ReturnType.Value.Text.Equals("void", StringComparison.Ordinal))
+						{
+							ReturnProperty = UhtVersePropertyFactory.CreateProperty(verseSymbolTable, ReturnType.Value, this, this);
+						}
+						foreach (UhtVerseParameter parameter in AllParameters)
+						{
+							parameter.Resolve(verseSymbolTable, this);
+						}
+					}
+					ResolveOverride();
+				}
 				break;
 
 			case UhtResolvePhase.Properties:
@@ -217,11 +292,9 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 	/// </list>
 	/// </summary>
 	/// <param name="function">UHT function being tested</param>
-	/// <param name="returnProperty">Return type of this Verse function, or null if the function returns void</param>
-	/// <param name="parameters">Parameters of this Verse function</param>
 	/// <param name="mismatchReason">If the declarations don't match, the reason why</param>
 	/// <returns>True if the declarations match</returns>
-	public bool IsMatchingFunction(UhtFunction function, UhtVerseProperty? returnProperty, IReadOnlyList<UhtVerseProperty> parameters, [NotNullWhen(false)] out string? mismatchReason)
+	public bool IsMatchingFunction(UhtFunction function, [NotNullWhen(false)] out string? mismatchReason)
 	{
 		// Coroutines
 		bool isSuspends = Effects.HasAnyFlags(UhtVerseEffects.Suspends);
@@ -247,24 +320,26 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 			functionParameters = functionParameters[..^1];
 		}
 
-		// Parameters
-		if (functionParameters.Length != parameters.Count)
+		// Parameters, where tuple patterns are flattened into their elements
+		IReadOnlyList<UhtVerseParameter> cppParameters = CppParameters;
+		if (functionParameters.Length != cppParameters.Count)
 		{
-			mismatchReason = $"the Verse function has {parameters.Count} parameter(s) but the C++ function has {functionParameters.Length}";
+			mismatchReason = $"the Verse function has {cppParameters.Count} parameter(s) but the C++ function has {functionParameters.Length}";
 			return false;
 		}
-		for (int index = 0; index < parameters.Count; index++)
+		for (int index = 0; index < cppParameters.Count; index++)
 		{
-			if (!parameters[index].IsExpectedProperty(functionParameters[index]))
+			UhtVerseProperty? verseProperty = cppParameters[index].Property;
+			if (verseProperty == null || !verseProperty.IsExpectedProperty(functionParameters[index]))
 			{
-				mismatchReason = $"parameter {index + 1} ('{functionParameters[index].SourceName}') of the C++ function doesn't match the Verse type {parameters[index]}";
+				mismatchReason = $"parameter {index + 1} ('{functionParameters[index].SourceName}') of the C++ function doesn't match the Verse type {verseProperty}";
 				return false;
 			}
 		}
 
 		// Return value, which is an option for failable functions
 		bool isDecides = Effects.HasAnyFlags(UhtVerseEffects.Decides);
-		if (returnProperty == null && !isDecides)
+		if (ReturnProperty == null && !isDecides)
 		{
 			if (functionReturn != null)
 			{
@@ -275,9 +350,9 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 		else
 		{
 			// A failable void function returns an option of a unit type (?void), which VNI generates as TOptional<EVerseTrue>
-			UhtVerseProperty expectedReturn = returnProperty == null ?
+			UhtVerseProperty expectedReturn = ReturnProperty == null ?
 				new UhtVerseOptionalProperty(this, new UhtVerseBuiltInEnumProperty(this, true)) :
-				isDecides ? new UhtVerseOptionalProperty(returnProperty.OuterType, returnProperty) : returnProperty;
+				isDecides ? new UhtVerseOptionalProperty(ReturnProperty.OuterType, ReturnProperty) : ReturnProperty;
 			if (functionReturn == null || !expectedReturn.IsExpectedProperty(functionReturn))
 			{
 				mismatchReason = functionReturn == null ?
@@ -288,42 +363,6 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 		}
 
 		mismatchReason = null;
-		return true;
-	}
-
-	/// <summary>
-	/// Convert the return type and parameters of a Verse function to Verse properties
-	/// </summary>
-	/// <param name="verseSymbolTable">Verse symbol table</param>
-	/// <param name="returnProperty">Return property or null if the function returns void</param>
-	/// <param name="parameterProperties">Parameter properties</param>
-	/// <returns>True if all the types could be converted.  Errors have been logged if not.</returns>
-	public bool TryCreateFunctionProperties(IUhtReadOnlyVerseSymbolTable verseSymbolTable, 
-		out UhtVerseProperty? returnProperty, out List<UhtVerseProperty> parameterProperties)
-	{
-		parameterProperties = [];
-
-		// Convert the return property
-		returnProperty = null;
-		if (ReturnType != null && !ReturnType.Value.Text.Equals("void", StringComparison.Ordinal))
-		{
-			returnProperty = this.CreateProperty(verseSymbolTable, ReturnType.Value);
-			if (returnProperty == null)
-			{
-				return false;
-			}
-		}
-
-		// Create the parameter properties.  The receiver of an extension method is the first parameter.
-		foreach (UhtVerseParameter parameter in AllParameters)
-		{
-			UhtVerseProperty? property = this.CreateProperty(verseSymbolTable, parameter);
-			if (property == null)
-			{
-				return false;
-			}
-			parameterProperties.Add(property);
-		}
 		return true;
 	}
 
@@ -380,6 +419,13 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 		// The receiver of an extension method is the first parameter, i.e. operator'.IsOfType'(:t,:query_type where t,query_type)
 		IReadOnlyList<UhtVerseParameter> decoratedParameters = baseFunction.AllParameters;
 
+		// The parameters of a function are a tuple, so if the only parameter is a tuple pattern, the elements of the pattern
+		// are the parameters, i.e. F((A:int, B:int)) is F(:int,:int)
+		if (decoratedParameters.Count == 1 && decoratedParameters[0].Ungrouped.Elements is { } onlyParameterElements)
+		{
+			decoratedParameters = onlyParameterElements;
+		}
+
 		// Only decorate the name with the parameters if it has any
 		if (decoratedParameters.Count > 0)
 		{
@@ -389,31 +435,78 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 			// parameter (i.e. base_type:type) has the type variable as its type.  Type variables declared by where clauses
 			// in a parameter (i.e. Result:t where t:type) are removed from the parameter and listed after the parameters.
 			List<string> typeVariables = [];
-			List<string> parameterTypes = [];
+			List<(string? NamedName, string Type, bool HasDefault, UhtVerseParameter? Pattern)> parameterTypes = [];
 			int unnamedParameterIndex = 0;
-			foreach (UhtVerseParameter parameter in decoratedParameters)
-			{
-				// Like the compiler (GenerateUnnamedParamName), unnamed parameters are named __dupe___unnamed_parameter_N where
-				// N counts the unnamed parameters in declaration order.  The name is only visible for explicit type parameters.
-				string parameterName = parameter.Name ?? $"__dupe___unnamed_parameter_{unnamedParameterIndex++}";
 
-				string typeText = parameter.Type?.Text.ToString() ?? String.Empty;
-				UhtVerseTypeParts typeParts = new(typeText);
-				if (typeParts.Type.Span.IsVerseTypeType())
-				{
-					typeVariables.AddUnique(parameterName, StringComparer.Ordinal);
-					parameterTypes.Add(parameterName);
-				}
-				else
-				{
-					parameterTypes.Add(typeParts.Type.ToString());
-				}
+			// Names of the explicit type parameters in tuple patterns, which are printed as their type variable
+			Dictionary<UhtVerseParameter, string> patternTypeParameterNames = [];
+
+			// Like the compiler (GenerateUnnamedParamName), unnamed parameters are named __dupe___unnamed_parameter_N where
+			// N counts the unnamed parameters in declaration order, including the elements of tuple patterns.  The name is
+			// only visible for explicit type parameters.
+			string GetParameterName(UhtVerseParameter parameter) => parameter.Name ?? $"__dupe___unnamed_parameter_{unnamedParameterIndex++}";
+
+			// The where clause of a parameter is analyzed before the parameter, so its type variables precede the type
+			// variable of an explicit type parameter, i.e. (:subtype(t) where t:type) lists t before the parameter.
+			// Returns true if the parameter is an explicit type parameter.
+			bool CollectTypeVariables(UhtVerseTypeParts typeParts, string parameterName)
+			{
 				if (typeParts.TypeVariables != null)
 				{
 					foreach (UhtVerseWhereTypeVariable whereTypeVariable in typeParts.TypeVariables)
 					{
 						typeVariables.AddUnique(whereTypeVariable.Name.ToString(), StringComparer.Ordinal);
 					}
+				}
+				if (typeParts.Type.Span.IsVerseTypeType())
+				{
+					typeVariables.AddUnique(parameterName, StringComparer.Ordinal);
+					return true;
+				}
+				return false;
+			}
+
+			foreach (UhtVerseParameter groupedParameter in decoratedParameters)
+			{
+				// A single element pattern only groups the element, so (T:type) is the parameter T:type
+				UhtVerseParameter leaf = groupedParameter.Ungrouped;
+
+				// Tuple patterns are printed as a tuple of their elements, i.e. (?X:int=1, ?Y:int=1) is tuple(?X:int = ...,?Y:int = ...).
+				// A pattern isn't a parameter itself, but its elements are analyzed as parameters in declaration order.
+				if (leaf.Elements != null)
+				{
+					foreach (UhtVerseParameter element in leaf.LeafParameters)
+					{
+						string elementName = GetParameterName(element);
+						if (CollectTypeVariables(new UhtVerseTypeParts(element.Type?.Text.ToString() ?? String.Empty), elementName))
+						{
+							patternTypeParameterNames[element] = elementName;
+						}
+					}
+					parameterTypes.Add((null, String.Empty, false, leaf));
+					continue;
+				}
+
+				string parameterName = GetParameterName(leaf);
+				string typeText = leaf.Type?.Text.ToString() ?? String.Empty;
+				UhtVerseTypeParts typeParts = new(typeText);
+				if (CollectTypeVariables(typeParts, parameterName))
+				{
+					parameterTypes.Add((null, parameterName, false, null));
+				}
+				else if (decoratedParameters.Count == 1 && !leaf.IsNamed && TryGetTupleElements(typeParts.Type.ToString(), out List<string>? tupleElements))
+				{
+					// The parameters of a function are a tuple, so if the only parameter has a tuple type, the elements of the tuple
+					// are the parameters, i.e. SumTwoTuple(X:tuple(int, int)) is SumTwoTuple(:int,:int)
+					foreach (string tupleElement in tupleElements)
+					{
+						parameterTypes.Add((null, tupleElement, false, null));
+					}
+				}
+				else
+				{
+					// Named parameters keep their name and note if they have a default (CNamedType::AsCodeRecursive)
+					parameterTypes.Add((leaf.IsNamed ? leaf.Name : null, typeParts.Type.ToString(), leaf.DefaultValue != null, null));
 				}
 			}
 
@@ -429,7 +522,26 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 			for (int index = 0; index < parameterTypes.Count; index++)
 			{
 				builder.Append(index > 0 ? ",:" : ":");
-				AppendTypeCode(builder, CanonicalizeTypeText(parameterTypes[index], ListPrecedence), qualifyParams ? baseFunction : null, typeVariableNames);
+				(string? namedName, string type, bool hasDefault, UhtVerseParameter? pattern) = parameterTypes[index];
+				if (pattern != null)
+				{
+					AppendPatternTypeCode(builder, pattern, qualifyParams ? baseFunction : null, typeVariableNames, patternTypeParameterNames);
+				}
+				else if (namedName != null)
+				{
+					// Like CNamedType::AsCodeRecursive, i.e. ?Duration:float = ...  The elements of the parameter list have a
+					// list precedence, so the named type isn't parenthesized.
+					builder.Append('?').Append(namedName).Append(':');
+					AppendTypeCode(builder, CanonicalizeTypeText(type, DefinitionPrecedence), qualifyParams ? baseFunction : null, typeVariableNames);
+					if (hasDefault)
+					{
+						builder.Append(" = ...");
+					}
+				}
+				else
+				{
+					AppendTypeCode(builder, CanonicalizeTypeText(type, ListPrecedence), qualifyParams ? baseFunction : null, typeVariableNames);
+				}
 			}
 
 			// Like CFunctionType::BuildTypeVariableCode, the type variables are listed by name
@@ -442,6 +554,87 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 			builder.Append(')');
 		}
 		return builder;
+	}
+
+	/// <summary>
+	/// Append the type of a tuple pattern parameter, which is a tuple of the types of its elements, i.e. (X:int, (Y:int,
+	/// ?Z:int=0)) is tuple(int,tuple(int,?Z:int = ...)).  Like CTupleType::AsCodeRecursive, the elements have a list
+	/// precedence, so named elements (CNamedType) aren't parenthesized.
+	/// </summary>
+	private void AppendPatternTypeCode(StringBuilder builder, UhtVerseParameter pattern, UhtVerseType? qualifyingScope, IReadOnlyDictionary<string, string> typeVariableNames,
+		IReadOnlyDictionary<UhtVerseParameter, string> typeParameterNames)
+	{
+		builder.Append("tuple(");
+		UhtFirstAppend firstAppend = new(builder);
+		foreach (UhtVerseParameter groupedElement in pattern.Elements!)
+		{
+			firstAppend.AppendNotFirst(",");
+			UhtVerseParameter element = groupedElement.Ungrouped;
+			if (element.Elements != null)
+			{
+				AppendPatternTypeCode(builder, element, qualifyingScope, typeVariableNames, typeParameterNames);
+				continue;
+			}
+
+			// Like a parameter, an explicit type parameter in a pattern has its type variable as its type
+			if (typeParameterNames.TryGetValue(element, out string? typeParameterName))
+			{
+				builder.Append(typeParameterName);
+				continue;
+			}
+
+			string type = new UhtVerseTypeParts(element.Type?.Text.ToString() ?? String.Empty).Type.ToString();
+			if (element.IsNamed && element.Name != null)
+			{
+				builder.Append('?').Append(element.Name).Append(':');
+				AppendTypeCode(builder, CanonicalizeTypeText(type, DefinitionPrecedence), qualifyingScope, typeVariableNames);
+				if (element.DefaultValue != null)
+				{
+					builder.Append(" = ...");
+				}
+			}
+			else
+			{
+				AppendTypeCode(builder, CanonicalizeTypeText(type, ListPrecedence), qualifyingScope, typeVariableNames);
+			}
+		}
+		builder.Append(')');
+	}
+
+	/// <summary>
+	/// Get the element types of a tuple type, i.e. "int" and "float" for "tuple(int, float)"
+	/// </summary>
+	/// <param name="typeText">Source text of the type</param>
+	/// <param name="elements">Source text of the element types</param>
+	/// <returns>True if the type is a tuple with at least one element</returns>
+	private static bool TryGetTupleElements(string typeText, [NotNullWhen(true)] out List<string>? elements)
+	{
+		elements = null;
+		ReadOnlySpan<char> text = typeText.AsSpan().Trim();
+		if (!text.StartsWith("tuple", StringComparison.Ordinal))
+		{
+			return false;
+		}
+		ReadOnlySpan<char> arguments = text[5..].TrimStart();
+		if (arguments.Length < 2 || arguments[0] != '(' || FindClosingBracket(arguments.ToString(), 0) != arguments.Length - 1)
+		{
+			return false;
+		}
+
+		List<string> found = [];
+		SplitTopLevel(arguments[1..^1], ',', element =>
+		{
+			if (!element.Trim().IsEmpty)
+			{
+				found.Add(element.Trim().ToString());
+			}
+		});
+		if (found.Count == 0)
+		{
+			return false;
+		}
+		elements = found;
+		return true;
 	}
 
 	/// <summary>
@@ -686,7 +879,8 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 
 	/// <summary>
 	/// Return the type of a parameter in a function type, i.e. "D:data_type" or ":data_type" results in "data_type".
-	/// Named parameters keep their name since it is callback of the type (?Name:type).
+	/// Named parameters keep their name since it is callback of the type, and a default value is printed as "..."
+	/// (?Name:type = ...).
 	/// </summary>
 	private static string GetParameterTypeText(ReadOnlySpan<char> parameter)
 	{
@@ -703,8 +897,11 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 			type = type[..defaultIndex];
 		}
 		type = type.Trim();
-		ReadOnlySpan<char> results = parameter.StartsWith('?') ? $"{parameter[..colonIndex].Trim()}:{type}" : type;
-		return results.ToString();
+		if (!parameter.StartsWith('?'))
+		{
+			return type.ToString();
+		}
+		return defaultIndex >= 0 ? $"{parameter[..colonIndex].Trim()}:{type} = ..." : $"{parameter[..colonIndex].Trim()}:{type}";
 	}
 
 	/// <summary>

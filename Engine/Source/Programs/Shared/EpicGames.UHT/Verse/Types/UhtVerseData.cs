@@ -3,6 +3,7 @@
 using System.Collections.Generic;
 using System.Text;
 using EpicGames.UHT.Utils;
+using EpicGames.UHT.Verse.Utils;
 
 namespace EpicGames.UHT.Verse.Types;
 
@@ -53,8 +54,31 @@ public sealed class UhtVerseData(UhtVerseType outer, string name, int lineNumber
 	/// </summary>
 	public string? DefineOperator { get; set; } = null;
 
+	/// <summary>
+	/// A verse property instance that represents the type of the data
+	/// </summary>
+	public UhtVerseProperty? Property { get; internal set; } = null;
+
 	/// <inheritdoc/>
 	public override UhtVerseTypeKind TypeKind => IsVar ? UhtVerseTypeKind.Var : UhtVerseTypeKind.Data;
+
+	/// <summary>
+	/// True if VNI exports the data to C++, so it needs a property that matches the C++ declaration.  VNI exports every
+	/// data member of a native class, struct, or interface (FNativeInterfaceWriter::WriteClassDataMember, which uses the
+	/// __VerseOnly_ prefix for members that aren't native).  If VNI generates a class for a module, the class has every
+	/// data member of the module, native or not (FNativeInterfaceWriter::WriteModuleClass and WriteModuleDataMember).
+	/// Other data, such as the members of classes that aren't native, only exist in Verse.  Data with accessors (getters
+	/// and setters) is a proxy without storage, so it isn't exported either (WriteClassDataMember skips _OptionalAccessors).
+	/// </summary>
+	public bool IsExported => !TypeFlags.HasAnyFlags(UhtVerseTypeFlags.Getter | UhtVerseTypeFlags.Setter) && Outer switch
+	{
+		UhtVerseClass outerClass => outerClass.IsNative,
+		UhtVerseModulePart { MergedModule: { } module } => module.HasNativeInterface,
+		_ => this.IsNative,
+	};
+
+	/// <inheritdoc/>
+	public override UhtVerseTypeRef ToTypeRef() => new(this, IsVar || IsLive || Value == null || Type != null ? TypeKind.ToFindOptions : UhtVerseFindOptions.DataTypeAlias);
 
 	/// <inheritdoc/>
 	protected override void ResolveSelf(UhtResolvePhase phase)
@@ -63,6 +87,12 @@ public sealed class UhtVerseData(UhtVerseType outer, string name, int lineNumber
 		switch (phase)
 		{
 			case UhtResolvePhase.Bases:
+				// Only data exported to C++ needs a property.  Data that only exists in Verse can use types that have no C++
+				// representation, i.e. a <closed> function used as a type in a class that isn't native.
+				if (Type != null && IsExported)
+				{
+					Property = UhtVersePropertyFactory.CreateProperty(Session.VerseSymbolTable, Type.Value, this, this);
+				}
 				ResolveOverride();
 				break;
 

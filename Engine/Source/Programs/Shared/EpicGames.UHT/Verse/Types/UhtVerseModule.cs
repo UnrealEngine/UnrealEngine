@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
@@ -71,11 +72,17 @@ public abstract class UhtVerseModuleBase : UhtVerseType
 /// </summary>
 public sealed class UhtVerseModule : UhtVerseModuleBase
 {
-
 	/// <summary>
 	/// Collection of all the parts contained within this modulePart
 	/// </summary>
 	public List<UhtVerseModulePart> Parts { get; } = [];
+
+	/// <summary>
+	/// True if VNI generates a class for the module.  Like NativeFileGenerator, the class is generated if the module has
+	/// native or native_callable functions, or native data.  The class then has all of the data of the module
+	/// (FNativeInterfaceWriter::WriteModuleClass), not just the native data.
+	/// </summary>
+	public bool HasNativeInterface { get; internal set; }
 
 	/// <summary>
 	/// Construct a root modulePart for a source file
@@ -105,13 +112,11 @@ public sealed class UhtVerseModule : UhtVerseModuleBase
 		{
 			if (type is UhtVerseModule module && module.Name.Equals(part.Name, StringComparison.Ordinal))
 			{
-				if (module.ModuleKind != part.ModuleKind)
-				{
-					this.LogInfo("Two modules with the name name don't have the same modulePart kind");
-				}
 				return module;
 			}
 		}
+
+		// Add the module
 		UhtVerseModule newModule = new(this, part);
 		AddChild(newModule);
 		return newModule;
@@ -129,6 +134,19 @@ public sealed class UhtVerseModule : UhtVerseModuleBase
 			{
 				UhtVerseModule childModule = GetChildModule(part);
 				childModule.Parts.Add(part);
+				part.MergedModule = childModule;
+
+				// Check to see if the given part has native elements forcing the module to export
+				if (!childModule.HasNativeInterface)
+				{
+					childModule.HasNativeInterface = part.Children.Any(child => child switch
+					{
+						UhtVerseFunction function => function.IsExported,
+						UhtVerseData data => data.IsNative,
+						_ => false,
+					});
+				}
+
 				childModule.GatherParts(child);
 			}
 			else
@@ -219,6 +237,11 @@ public sealed class UhtVerseModulePart : UhtVerseModuleBase
 	/// Specifiers on the modulePart macro (modulePart&lt;...&gt;)
 	/// </summary>
 	public List<UhtVerseSpecifier> MacroSpecifiers { get; } = [];
+
+	/// <summary>
+	/// The module that combines this part with the other parts of the module.  Set when the Verse types are bound.
+	/// </summary>
+	public UhtVerseModule? MergedModule { get; internal set; } = null;
 
 	/// <summary>
 	/// Construct a root modulePart for a source file

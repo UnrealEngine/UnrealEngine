@@ -26,7 +26,17 @@ public struct UhtVerseTokenList
 	private UhtValueFastList<UhtVerseToken> _tokens;
 
 	/// <summary>
-	/// If true the token list begins with an implied '::' or in general a separator 
+	/// The number of leading tokens which are part of a qualified name
+	/// </summary>
+	public int QualifiedPathCount { get; set; }
+
+	/// <summary>
+	/// The number of tokens while are part of a '.' name.  (bob.frank => 2)
+	/// </summary>
+	public int DotCount { get; set; }
+
+	/// <summary>
+	/// If true the token list begins with an implied '/'
 	/// </summary>
 	public bool IsAbsolute { get; set; }
 
@@ -69,6 +79,7 @@ public struct UhtVerseTokenList
 				return false;
 			}
 			tokens.AddTokens(new(qualifiedName, 1, qualifierEnd - 1), true, false);
+			tokens.QualifiedPathCount = tokens.Tokens.Count;
 			tokens.AddTokens(new(qualifiedName, qualifierEnd + 2), false, false);
 		}
 		else
@@ -100,17 +111,30 @@ public struct UhtVerseTokenList
 			allowTrailingDot = false;
 		}
 
-		// Process the remaining names
+		// Process the remaining names using a '/' separator
+		start = AddTokens(name, start, '/', !allowTrailingDot);
+		if (start < name.Length && allowTrailingDot)
+		{
+			int count = Tokens.Count;
+			AddTokens(name, start, '.', true);
+			if (Tokens.Count > count + 1)
+			{
+				DotCount = Tokens.Count - count;
+			}
+		}
+	}
+
+	private int AddTokens(StringView name, int start, char separator, bool consumeEndName)
+	{
+		ReadOnlySpan<char> nameSpan = name.Span;
+
+		// Process the remaining names using a separator
 		while (start < nameSpan.Length)
 		{
-			int length = nameSpan[start..].IndexOf('/');
-			if (length < 0 && allowTrailingDot)
+			int length = nameSpan[start..].IndexOf(separator);
+			if (length < 0 && !consumeEndName)
 			{
-				int dot = nameSpan[start..].IndexOf('.');
-				if (dot >= 0)
-				{
-					length = dot;
-				}
+				break;
 			}
 			if (length < 0)
 			{
@@ -123,6 +147,7 @@ public struct UhtVerseTokenList
 			}
 			start += length + 1;
 		}
+		return start;
 	}
 
 	/// <summary>
@@ -157,15 +182,38 @@ public struct UhtVerseTokenList
 		}
 
 		StringBuilder builder = new();
+		int tokenIndex = 0;
 		bool needSlash = IsAbsolute;
-		foreach (UhtVerseToken token in _tokens)
+		if (QualifiedPathCount != 0)
+		{
+			builder.Append('(');
+			for (; tokenIndex < QualifiedPathCount; tokenIndex++)
+			{
+				if (needSlash)
+				{
+					builder.Append('/');
+				}
+				builder.Append(Tokens[tokenIndex].Value);
+				needSlash = true;
+			}
+			builder.Append(":)");
+			needSlash = false;
+		}
+		int dotAdjustment = DotCount > 0 ? DotCount - 1 : 0;
+		for (; tokenIndex < Tokens.Count - dotAdjustment; tokenIndex++)
 		{
 			if (needSlash)
 			{
 				builder.Append('/');
 			}
-			builder.Append(token.Value);
+			builder.Append(Tokens[tokenIndex].Value);
 			needSlash = true;
+		}
+
+		for (; tokenIndex < Tokens.Count; tokenIndex++)
+		{
+			builder.Append('.');
+			builder.Append(Tokens[tokenIndex].Value);
 		}
 		return builder.ToString();
 	}

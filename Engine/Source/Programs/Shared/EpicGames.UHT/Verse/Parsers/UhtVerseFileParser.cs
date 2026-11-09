@@ -75,7 +75,7 @@ public sealed class UhtVerseFileParser(IUhtVerseTokenReader tokenReader, UhtVers
 			throw new UhtIceException("Attempt to parse a Verse source file but the package module isn't set");
 		}
 		UhtVerseModulePart modulePart = sourceFile.PackageModulePart;
-		UhtVerseTokenBufferReader tokenReader = new(sourceFile, sourceFile.Data.Memory);
+		UhtVerseTokenBufferReader tokenReader = new(sourceFile, sourceFile.Data.Memory, 1);
 		UhtVerseFileParser parser = new(tokenReader, tables ?? UhtVerseTables.Default, modulePart);
 		try
 		{

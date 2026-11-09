@@ -109,6 +109,22 @@ public sealed class UhtVerseClass : UhtVerseType
 		VerseClassIndex = Session.GetNextVerseClassIndex();
 	}
 
+	/// <inheritdoc/>
+	protected override UhtVerseFindAliasResult FindAliasInternal(string name, int nameIndex)
+	{
+		if (TypeParameters != null)
+		{
+			foreach (UhtVerseParameter parameter in TypeParameters)
+			{
+				if (parameter.NameIndex == nameIndex && parameter.Type != null)
+				{
+					return new(parameter, parameter.Type.Value);
+				}
+			}
+		}
+		return new();
+	}
+
 	#region Inheritance support
 	/// <summary>
 	/// Enumerate all the super classes and interfaces of the class, nearest first.  Each class is returned once.

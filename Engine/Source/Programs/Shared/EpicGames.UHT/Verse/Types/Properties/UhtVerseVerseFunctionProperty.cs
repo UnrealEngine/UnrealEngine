@@ -74,7 +74,7 @@ public sealed class UhtVerseVerseFunctionProperty : UhtVerseProperty
 
 				if (Effects.HasAnyFlags(UhtVerseEffects.Suspends))
 				{
-					if (!destination.TryWrite($"FVerseResult(TVerseCall<{ReturnProperty.CppType}>", out scratchCharsWritten))
+					if (!destination.TryWrite($"FVerseResult(TVerseCall<{UhtVersePropertyTextType.CppType.Get(ReturnProperty)}>", out scratchCharsWritten))
 					{
 						return false;
 					}
@@ -82,7 +82,7 @@ public sealed class UhtVerseVerseFunctionProperty : UhtVerseProperty
 				}
 				else
 				{
-					if (!destination.TryWrite($"{ReturnProperty.CppType}(", out scratchCharsWritten))
+					if (!destination.TryWrite($"{UhtVersePropertyTextType.CppType.Get(ReturnProperty)}(", out scratchCharsWritten))
 					{
 						return false;
 					}

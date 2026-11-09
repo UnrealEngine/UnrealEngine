@@ -74,9 +74,8 @@ public record struct UhtVersePropertyTextFormattable(UhtVerseProperty? Property,
 
 static class UhtVersePropertyFormattables
 {
-	extension(UhtVerseProperty? property)
+	extension(UhtVerseProperty property)
 	{
-
 		/// <summary>
 		/// Format the CppType of the property
 		/// </summary>
@@ -86,14 +85,20 @@ static class UhtVersePropertyFormattables
 		/// Format the CppType of the property
 		/// </summary>
 		public UhtVersePropertyTextFormattable MemberDecl => new(property, UhtVersePropertyTextType.MemberDecl);
-	}
-
-	extension(UhtVerseProperty property)
-	{
 
 		/// <summary>
 		/// Return the source name as it should appear in the source code
 		/// </summary>
 		public string SourceName => property.OuterType.IsNative ? property.OuterType.Name : $"{UhtNames.VerseNotNativePrefix}{property.OuterType.Name}";
+	}
+
+	extension(UhtVersePropertyTextType textType)
+	{
+
+		/// <summary>
+		/// Format the text type for the given property. Useful when the property can be null
+		/// </summary>
+		/// <param name="property">Property in question</param>
+		public UhtVersePropertyTextFormattable Get(UhtVerseProperty? property) => new(property, textType);
 	}
 }

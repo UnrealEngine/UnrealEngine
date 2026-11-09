@@ -302,6 +302,7 @@ public static class UhtVerseSpecifiers
 	}
 
 	[UhtVerseSpecifier(Extends = UhtVerseTableNames.EnumMacro, Specifier = "closed")]
+	[UhtVerseSpecifier(Extends = UhtVerseTableNames.Effect, Specifier = "closed")]
 	[SuppressMessage("Style", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 	[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 	private static void ClosedSpecifier(UhtVerseSpecifierContext context, UhtVerseSpecifier specifier)

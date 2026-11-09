@@ -15,7 +15,7 @@ public interface IUhtVerseTokenReader : IUhtMessageSite
 	/// <summary>
 	/// True if the reader is at the end of the stream
 	/// </summary>
-	public bool IsEOF { get; }
+	public bool IsEOF();
 
 	/// <summary>
 	/// Current input position in the stream by characters

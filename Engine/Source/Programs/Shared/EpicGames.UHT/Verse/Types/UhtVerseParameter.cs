@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Collections.Generic;
+using EpicGames.Core;
+using EpicGames.UHT.Utils;
+using EpicGames.UHT.Verse.Types.Properties;
+using EpicGames.UHT.Verse.Utils;
 
 namespace EpicGames.UHT.Verse.Types;
 
@@ -14,6 +18,11 @@ public sealed class UhtVerseParameter
 	/// Name of the parameter.  Null for anonymous parameters such as (:int)
 	/// </summary>
 	public string? Name { get; set; }
+
+	/// <summary>
+	/// Optional qualifier from the (qualifier:)Name syntax, i.e. "local" for (local:)Name
+	/// </summary>
+	public string? Qualifier { get; set; }
 
 	/// <summary>
 	/// If named, this is the symbol index of the name
@@ -31,9 +40,61 @@ public sealed class UhtVerseParameter
 	public List<UhtVerseSpecifier> Specifiers { get; } = [];
 
 	/// <summary>
+	/// Elements of a tuple pattern, i.e. (?X:int=1, ?Y:int=1) in SumThree(U:int, (?X:int=1, ?Y:int=1)).  Null if the
+	/// parameter isn't a pattern.  A pattern doesn't have a name or type of its own.
+	/// </summary>
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Keeping writable for now")]
+	public List<UhtVerseParameter>? Elements { get; set; }
+
+	/// <summary>
+	/// The parameter itself, or for a tuple pattern, the elements of the pattern flattened in declaration order.  VNI
+	/// passes each of these as a separate C++ argument, so SumThree(U:int, (?X:int=1, ?Y:int=1)) has three arguments.
+	/// </summary>
+	public IEnumerable<UhtVerseParameter> LeafParameters
+	{
+		get
+		{
+			if (Elements == null)
+			{
+				yield return this;
+				yield break;
+			}
+			foreach (UhtVerseParameter element in Elements)
+			{
+				foreach (UhtVerseParameter leaf in element.LeafParameters)
+				{
+					yield return leaf;
+				}
+			}
+		}
+	}
+
+	/// <summary>
+	/// The parameter with any single element patterns removed.  Like parenthesis in an expression, a pattern with one
+	/// element only groups the element, i.e. (Z:int) is Z:int.
+	/// </summary>
+	public UhtVerseParameter Ungrouped
+	{
+		get
+		{
+			UhtVerseParameter parameter = this;
+			while (parameter.Elements is { Count: 1 })
+			{
+				parameter = parameter.Elements[0];
+			}
+			return parameter;
+		}
+	}
+
+	/// <summary>
 	/// Type of the parameter, if specified
 	/// </summary>
 	public UhtVerseExpression? Type { get; set; }
+
+	/// <summary>
+	/// Property associated with the parameter's type
+	/// </summary>
+	public UhtVerseProperty? Property { get; internal set; }
 
 	/// <summary>
 	/// Default value of the parameter, if specified
@@ -54,5 +115,67 @@ public sealed class UhtVerseParameter
 	public override string ToString()
 	{
 		return Text.ToString();
+	}
+
+	/// <summary>
+	/// Resolve the property type of the parameter
+	/// </summary>
+	/// <param name="verseSymbolTable">Verse symbol table</param>
+	/// <param name="function">Owning function</param>
+	public void Resolve(IUhtReadOnlyVerseSymbolTable verseSymbolTable, UhtVerseFunction function)
+	{
+		// The type of a tuple pattern is a tuple of the types of its elements, except a single element only groups the element
+		if (Elements != null)
+		{
+			List<UhtVerseProperty> elementProperties = [];
+			foreach (UhtVerseParameter element in Elements)
+			{
+				element.Resolve(verseSymbolTable, function);
+				if (element.Property == null)
+				{
+					Property = null;
+					return;
+				}
+				elementProperties.Add(element.Property);
+			}
+			if (elementProperties.Count == 1)
+			{
+				Property = elementProperties[0];
+			}
+			else
+			{
+				UhtVerseTupleProperty tupleProperty = new(function);
+				foreach (UhtVerseProperty elementProperty in elementProperties)
+				{
+					tupleProperty.AddType(elementProperty);
+				}
+				Property = tupleProperty;
+			}
+			return;
+		}
+
+		if (Type != null)
+		{
+			// A where clause (i.e. Values:[]t where t:type) declares type variables and isn't part of the type.  Strip off the where clause
+			(StringView typeText, StringView? _) = UhtVerseTypeParts.SplitWhereClause(Type.Value.Text);
+			UhtVerseExpression type = new(typeText, Type.Value.LineNumber, Type.Value.InputStartPos);
+			Property = UhtVersePropertyFactory.CreateProperty(verseSymbolTable, type, function, function);
+		}
+		else if (Text.Text.Length != 0)
+		{
+			Property = UhtVersePropertyFactory.CreateProperty(verseSymbolTable, Text, function, function);
+		}
+		else
+		{
+			function.LogError($"Verse parameter \"{Name}\" does not have a type");
+			return;
+		}
+
+		// Like VNI (FNativeInterfaceWriter::WriteParamStr), only parameters with a default value are passed as an option
+		// (TOptional<T> const&) since the caller may omit them.  Named parameters without a default use the type itself.
+		if (Property != null && DefaultValue != null)
+		{
+			Property = new UhtVerseOptionalProperty(function, Property);
+		}
 	}
 }
