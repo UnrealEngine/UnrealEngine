@@ -362,8 +362,7 @@ struct FLayeredMove_TransformTrajectory : public FLayeredMoveBase
 	virtual ~FLayeredMove_TransformTrajectory() = default;
 
 	/** The path to follow, in world space. Sample times are seconds measured from the start of this move, so history samples
-	  * (time < 0) are never reached and are ignored. Times past the last sample clamp to it, holding the actor at the end
-	  * of the path.
+	  * (time < 0) are never reached and are ignored. What happens past the last sample is governed by bExtrapolate.
 	  */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	FTransformTrajectory Trajectory;
@@ -372,7 +371,13 @@ struct FLayeredMove_TransformTrajectory : public FLayeredMoveBase
 	  * lost to a collision or to another move is recovered over the following substeps and the actor ends up on the path.
 	  */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
-	bool bCorrectDrift;
+	bool bCorrectDrift = true;
+
+	/** If true a time past the last sample continues the path beyond it, carrying the velocity the end of the path was
+	  * travelling at. If false it clamps to the last sample instead, holding the actor at the end of the path.
+	  */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	bool bExtrapolate = true;
 
 	virtual bool SupportsAsync() const override { return true; }
 

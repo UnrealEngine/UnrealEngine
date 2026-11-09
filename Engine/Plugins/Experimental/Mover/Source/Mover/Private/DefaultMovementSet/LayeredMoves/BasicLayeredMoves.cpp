@@ -609,7 +609,6 @@ void FLayeredMove_MoveToDynamic::AddReferencedObjects(FReferenceCollector& Colle
 // -------------------------------------------------------------------
 
 FLayeredMove_TransformTrajectory::FLayeredMove_TransformTrajectory()
-	: bCorrectDrift(true)
 {
 	DurationMs = -1.f;
 	MixMode = EMoveMixMode::OverrideAll;
@@ -665,8 +664,8 @@ bool FLayeredMove_TransformTrajectory::GenerateMove_Async(const FMoverTickStartD
 
 	const float ElapsedSeconds = (float)((TimeStep.BaseSimTimeMs - StartSimTimeMs) / 1000.0);
 
-	const FTransform TrajectoryStepStart = Trajectory.GetSampleAtTime(ElapsedSeconds, /* bExtrapolate */ false).GetTransform();
-	const FTransform TrajectoryStepEnd = Trajectory.GetSampleAtTime(ElapsedSeconds + DeltaSeconds, /* bExtrapolate */ false).GetTransform();
+	const FTransform TrajectoryStepStart = Trajectory.GetSampleAtTime(ElapsedSeconds, bExtrapolate).GetTransform();
+	const FTransform TrajectoryStepEnd = Trajectory.GetSampleAtTime(ElapsedSeconds + DeltaSeconds, bExtrapolate).GetTransform();
 
 	OutProposedMove = FProposedMove();
 	OutProposedMove.MixMode = MixMode;
@@ -705,6 +704,7 @@ void FLayeredMove_TransformTrajectory::NetSerialize(FArchive& Ar)
 
 	Ar << Trajectory;
 	Ar << bCorrectDrift;
+	Ar << bExtrapolate;
 }
 
 UScriptStruct* FLayeredMove_TransformTrajectory::GetScriptStruct() const
