@@ -165,7 +165,14 @@ int32 UGatherTextFromVerseCommandlet::Main(const FString& Params)
 			: FuzzyPathMatcher.TestPath(InPath) == FFuzzyPathMatcher::EPathMatch::Included;
 	};
 
-	// Process each Verse project
+	// Filter the localization info of each Verse project
+	struct FFilteredLocalizationInfo
+	{
+		FString Path;
+		FString Default;
+		FString Where;
+	};
+	TArray<FFilteredLocalizationInfo> FilteredLocalizationInfos;
 	for (const FString& VerseProject : VerseProjects)
 	{
 		auto LocalizationInfos = ISolarisEditorModule::Get().GetLocalizationInfo(FULangConversionUtils::FStringToULangStr(VerseProject));
@@ -177,7 +184,6 @@ int32 UGatherTextFromVerseCommandlet::Main(const FString& Params)
 			);
 			continue;
 		}
-		// Filter the localization info
 		for (const uLang::FSolLocalizationInfo& LocalizationInfo : *LocalizationInfos)
 		{
 			FString Path(FULangConversionUtils::ULangStrToFString(LocalizationInfo.Path));
@@ -187,13 +193,48 @@ int32 UGatherTextFromVerseCommandlet::Main(const FString& Params)
 			// Note: The localization pie requires a key and doesn't gather empty default values
 			if (!Path.IsEmpty() && FText::ShouldGatherForLocalization(Default) && IsPathIncluded(Where))
 			{
-				FManifestContext SourceContext;
-				SourceContext.Key = Path;
-				SourceContext.SourceLocation = MoveTemp(Where);
-				FPaths::MakePathRelativeTo(SourceContext.SourceLocation, *GatheredSourceBasePath);
-				GatherManifestHelper->AddSourceText(FLocKey(), FLocItem(MoveTemp(Default)), SourceContext, &SourceContext.SourceLocation);
+				FilteredLocalizationInfos.Add({ MoveTemp(Path), MoveTemp(Default), MoveTemp(Where) });
 			}
 		}
+	}
+
+	// For an incremental gather, only the info from the Verse files that changed since the gather revision is gathered again
+	if (IsGatheringIncrementally())
+	{
+		// Where is the file followed by the range of the text (eg, File.verse(12,5,12,30)), so the changes are checked on its file
+		auto GetWhereFile = [](const FString& InWhere) -> FString
+		{
+			int32 RangeStart = INDEX_NONE;
+			if (InWhere.EndsWith(TEXT(")")) && InWhere.FindLastChar(TEXT('('), RangeStart))
+			{
+				return InWhere.Left(RangeStart);
+			}
+			return InWhere;
+		};
+
+		TSet<FString> FilteredFiles;
+		for (const FFilteredLocalizationInfo& FilteredLocalizationInfo : FilteredLocalizationInfos)
+		{
+			FilteredFiles.Add(GetWhereFile(FilteredLocalizationInfo.Where));
+		}
+
+		TArray<FString> ChangedFiles = FilteredFiles.Array();
+		KeepIncrementalGatherChangedFiles(ChangedFiles);
+		const TSet<FString> ChangedFileSet(MoveTemp(ChangedFiles));
+
+		FilteredLocalizationInfos.RemoveAll([&ChangedFileSet, &GetWhereFile](const FFilteredLocalizationInfo& FilteredLocalizationInfo)
+		{
+			return !ChangedFileSet.Contains(GetWhereFile(FilteredLocalizationInfo.Where));
+		});
+	}
+
+	for (FFilteredLocalizationInfo& FilteredLocalizationInfo : FilteredLocalizationInfos)
+	{
+		FManifestContext SourceContext;
+		SourceContext.Key = MoveTemp(FilteredLocalizationInfo.Path);
+		SourceContext.SourceLocation = MoveTemp(FilteredLocalizationInfo.Where);
+		FPaths::MakePathRelativeTo(SourceContext.SourceLocation, *GatheredSourceBasePath);
+		GatherManifestHelper->AddSourceText(FLocKey(), FLocItem(MoveTemp(FilteredLocalizationInfo.Default)), SourceContext, &SourceContext.SourceLocation);
 	}
 
 	return 0;
