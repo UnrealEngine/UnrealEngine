@@ -196,6 +196,10 @@ const FName FUnrealCanvasBridgeModule::UnrealCanvasTabId(TEXT("UnrealCanvasBoard
 
 void FUnrealCanvasBridgeModule::StartupModule()
 {
+	// Modules shut down in reverse load order, so loading HTTP here keeps it up through this
+	// module's ShutdownModule and destructor, which cancel requests still in flight.
+	FModuleManager::LoadModuleChecked<FHttpModule>("HTTP");
+
 	// The mesh tools' worker tasks use UObjects: exit waits for them.
 	UE::UnrealCanvasBridge::MeshOps::RegisterMeshWorkExitWait(&UE::UnrealCanvasBridge::MeshOps::StopMeshOps);
 
