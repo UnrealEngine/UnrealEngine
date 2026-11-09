@@ -1300,6 +1300,32 @@ bool FCompiledPackageRegistry::SetPackageBuildStatistics(const FName VersePackag
 
 	return true;
 }
+
+bool FCompiledPackageRegistry::GetPackageLocalizationInfo(const FName VersePackageName, uLang::TArray<uLang::FSolLocalizationInfo>& OutLocalizationInfo, uLang::TArray<uLang::FSolLocalizationInfo>& OutStringInfo) const
+{
+	const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
+	if (!CompiledPackage)
+	{
+		return false;
+	}
+	OutLocalizationInfo.Append(CompiledPackage->LocalizationInfo);
+	OutStringInfo.Append(CompiledPackage->StringInfo);
+
+	return true;
+}
+
+bool FCompiledPackageRegistry::SetPackageLocalizationInfo(const FName VersePackageName, uLang::TArray<uLang::FSolLocalizationInfo>&& LocalizationInfo, uLang::TArray<uLang::FSolLocalizationInfo>&& StringInfo)
+{
+	FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
+	if (!CompiledPackage)
+	{
+		return false;
+	}
+	CompiledPackage->LocalizationInfo = MoveTemp(LocalizationInfo);
+	CompiledPackage->StringInfo = MoveTemp(StringInfo);
+
+	return true;
+}
 #endif // WITH_VERSE_COMPILER
 
 bool FCompiledPackageRegistry::GetPackagePersistentWeakMaps(FName VersePackageName, TArray<FName>& OutWeakMaps, TArray<FName>& OutExternalWriteWeakMaps) const

@@ -9,6 +9,7 @@
 #include "UObject/SoftObjectPath.h"
 #include "uLang/CompilerPasses/CompilerTypes.h"
 #include "uLang/Diagnostics/Diagnostics.h"
+#include "uLang/VerseLocalizationGen.h"
 
 #include "ISolarisRuntime.generated.h"
 
@@ -249,6 +250,20 @@ public:
 	 * @return `false` if the package is unknown, in which case nothing is stored.
 	 */
 	virtual bool SetPackageBuildStatistics(const FName VersePackageName, const uLang::SBuildStatistics& Statistics) = 0;
+
+	/**
+	 * Finds recorded localization/string literal info for a package and appends it to the output arrays.
+	 *
+	 * @return `true` if the package is in the cache, `false` otherwise.
+	 */
+	virtual bool GetPackageLocalizationInfo(const FName VersePackageName, uLang::TArray<uLang::FSolLocalizationInfo>& OutLocalizationInfo, uLang::TArray<uLang::FSolLocalizationInfo>& OutStringInfo) = 0;
+
+	/**
+	 * Records the `<localizes>` definitions and string literals of a package.
+	 *
+	 * @return `false` if the package is unknown, in which case nothing is stored.
+	 */
+	virtual bool SetPackageLocalizationInfo(const FName VersePackageName, uLang::TArray<uLang::FSolLocalizationInfo>&& LocalizationInfo, uLang::TArray<uLang::FSolLocalizationInfo>&& StringInfo) = 0;
 #endif // WITH_VERSE_COMPILER
 
 	virtual bool GetPackagePersistentWeakMaps(const FName VersePackageName, TArray<FName>& OutWeakMaps, TArray<FName>& OutExternalWriteWeakMaps) = 0;

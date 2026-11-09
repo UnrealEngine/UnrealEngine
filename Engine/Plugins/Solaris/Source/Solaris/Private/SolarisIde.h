@@ -115,6 +115,9 @@ private:
 	/** Records what each just-compiled package contributed, for a later build that compiles nothing to replay. */
 	void UpdateCachedBuildStatistics(const uLang::CDiagnostics& Diagnostics);
 
+	/** Records the `<localizes>` definitions and string literals of each just-compiled package. */
+	void UpdateLocalizationInfo();
+
 	void EnsureDataSourcePackageExists();
 #if DO_CHECK
 	// Log a string listing all packages (external and source) so we can tell in a log file what was actually compiled

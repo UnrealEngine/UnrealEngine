@@ -777,6 +777,11 @@ bool FSolarisIde::BuildAll(const FSolIdeBuildSettings& Settings, const TSharedRe
 			// In step with the fingerprints above: a package is only ever skipped on a build that cached it.
 			UpdateCachedBuildDiagnostics(*Diagnostics);
 			UpdateCachedBuildStatistics(*Diagnostics);
+			// NOTE: (yiliang.siew) temporary because we don't gather localization data in semantic-analysis-only compiles
+			if (!BuildParams._bSemanticAnalysisOnly)
+			{
+				UpdateLocalizationInfo();
+			}
 		}
 		else if (TargetRuntime)
 		{
@@ -1172,6 +1177,51 @@ void FSolarisIde::UpdateCachedBuildStatistics(const uLang::CDiagnostics& Diagnos
 		(*TargetRuntime)->SetPackageBuildStatistics(
 			FULangConversionUtils::ULangStrToFName(PackageName),
 			PackageStatistics ? *PackageStatistics : uLang::SBuildStatistics{});
+	}
+}
+
+void FSolarisIde::UpdateLocalizationInfo()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisIde::UpdateLocalizationInfo);
+
+	if (!ensureMsgf(TargetRuntime, TEXT("No valid Verse-UE runtime available!")) || !BuildManager.IsValid())
+	{
+		return;
+	}
+
+	struct FPackageLocalizationInfo
+	{
+		uLang::TArray<uLang::FSolLocalizationInfo> LocalizationInfo;
+		uLang::TArray<uLang::FSolLocalizationInfo> StringInfo;
+	};
+	TMap<FName, FPackageLocalizationInfo> PackageLocalizationInfo;
+	for (const uLang::CSourceProject::SPackage& Package : BuildManager->GetSourceProject()->_Packages)
+	{
+		if (Package._Package->GetSettings()._Role == uLang::EPackageRole::Source)
+		{
+			PackageLocalizationInfo.Add(FULangConversionUtils::ULangStrToFName(Package._Package->GetName()));
+		}
+	}
+
+	const uLang::CToolchain& Toolchain = *BuildManager->GetToolchain();
+	for (const uLang::FSolLocalizationInfo& Info : Toolchain.GetLocalizationInfo())
+	{
+		if (FPackageLocalizationInfo* Entry = PackageLocalizationInfo.Find(FULangConversionUtils::ULangStrToFName(Info.PackageName)))
+		{
+			Entry->LocalizationInfo.Add(Info);
+		}
+	}
+	for (const uLang::FSolLocalizationInfo& Info : Toolchain.GetStringInfo())
+	{
+		if (FPackageLocalizationInfo* Entry = PackageLocalizationInfo.Find(FULangConversionUtils::ULangStrToFName(Info.PackageName)))
+		{
+			Entry->StringInfo.Add(Info);
+		}
+	}
+
+	for (TPair<FName, FPackageLocalizationInfo>& Pair : PackageLocalizationInfo)
+	{
+		(*TargetRuntime)->SetPackageLocalizationInfo(Pair.Key, MoveTemp(Pair.Value.LocalizationInfo), MoveTemp(Pair.Value.StringInfo));
 	}
 }
 

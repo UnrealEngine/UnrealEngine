@@ -1275,6 +1275,36 @@ int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSol
 	// Editor only: it has already compiled everything by publish time, so the publish build recompiles nothing.
 	// The cook starts from an empty registry, and its statistics compose the @experimental publish signal.
 	const bool bReplayCachedStatistics = GIsEditor && !IsRunningCommandlet();
+
+	auto RefreshProjectLocalizationInfo = [&]()
+	{
+		uLang::TSPtr<uLang::CProgramBuildManager> BuildManager = BuildIde->GetBuildManager();
+		if (!BuildManager.IsValid())
+		{
+			return;
+		}
+		uLang::CUTF8String Name = BuildManager->GetSourceProject()->GetName();
+		uLang::TArray<uLang::FSolLocalizationInfo> ProjectLocalizationInfo;
+		uLang::TArray<uLang::FSolLocalizationInfo> ProjectStringInfo;
+		const TSharedRef<ISolarisRuntime> Runtime = SolarisModule.GetRuntime();
+		for (const uLang::CSourceProject::SPackage& Package : BuildManager->GetSourceProject()->_Packages)
+		{
+			Runtime->GetPackageLocalizationInfo(FULangConversionUtils::ULangStrToFName(Package._Package->GetName()), ProjectLocalizationInfo, ProjectStringInfo);
+		}
+		BuildManager->TakeLocalizationInfo();
+		BuildManager->TakeStringInfo();
+		if (!LocalizationInfo)
+		{
+			LocalizationInfo = MakeShared<uLang::TMap<uLang::CUTF8String, uLang::TArray<uLang::FSolLocalizationInfo>>>();
+		}
+		LocalizationInfo->Insert(Name, Move(ProjectLocalizationInfo));
+		if (!StringInfo)
+		{
+			StringInfo = MakeShared<uLang::TMap<uLang::CUTF8String, uLang::TArray<uLang::FSolLocalizationInfo>>>();
+		}
+		StringInfo->Insert(Move(Name), Move(ProjectStringInfo));
+	};
+
 	const int NumPackagesToCompile = SolarisModule.IncrementalizeProjectSource(
 		*MaybeSourceProject, BuildParams, Params.BuildMode, /*OutOutcome =*/nullptr, &IdeDiagnostics.Get(), bReplayCachedStatistics);
 
@@ -1287,18 +1317,7 @@ int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSol
 
 		if (BuildResults->bSuccess)
 		{
-			uLang::TSPtr<uLang::CProgramBuildManager> BuildManager = BuildIde->GetBuildManager();
-			uLang::CUTF8String Name = BuildManager->GetSourceProject()->GetName();
-			if (!LocalizationInfo)
-			{
-				LocalizationInfo = MakeShared<uLang::TMap<uLang::CUTF8String, uLang::TArray<uLang::FSolLocalizationInfo>>>();
-			}
-			LocalizationInfo->Insert(Name, BuildManager->TakeLocalizationInfo());
-			if (!StringInfo)
-			{
-				StringInfo = MakeShared<uLang::TMap<uLang::CUTF8String, uLang::TArray<uLang::FSolLocalizationInfo>>>();
-			}
-			StringInfo->Insert(Move(Name), BuildManager->TakeStringInfo());
+			RefreshProjectLocalizationInfo();
 		}
 		else
 		{
@@ -1331,6 +1350,7 @@ int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSol
 	else
 	{
 		BuildResults->bSuccess = true;
+		RefreshProjectLocalizationInfo();
 		UE_LOGF(LogSolLoadCompiler, Display, "Global Verse compile finished: No packages found requiring compilation.");
 	}
 

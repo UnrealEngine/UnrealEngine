@@ -25,6 +25,7 @@ struct FSolLocalizationInfo
     CUTF8String Path;
     CUTF8String Default;
     CUTF8String Where;
+    CUTF8String PackageName;
 };
 
 struct FVerseLocalizationGen

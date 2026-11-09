@@ -693,6 +693,8 @@ ECompilerResult CToolchain::SemanticAnalyzeVst(TOptional<TSRef<CSemanticProgram>
 
 ECompilerResult CToolchain::ExtractLocalization(const TSRef<CSemanticProgram>& Program, const SBuildContext& BuildContext, const SProgramContext& ProgramContext)
 {
+    _LocalizationInfo.Empty();
+    _StringInfo.Empty();
     FVerseLocalizationGen Gen;
     Gen(*Program, *BuildContext._Diagnostics, _LocalizationInfo, _StringInfo);
     return ECompilerResult::Compile_RanLocalizationPass;

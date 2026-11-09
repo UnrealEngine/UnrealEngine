@@ -20,6 +20,7 @@ namespace {
 			uLang::CDiagnostics& Diagnostics;
             uLang::TArray<uLang::FSolLocalizationInfo>& LocalizationInfo;
             uLang::TArray<uLang::FSolLocalizationInfo>& StringInfo;
+            const uLang::CAstPackage* Package = nullptr;
 
 			explicit FImpl(const uLang::CSemanticProgram& Program,
                            uLang::CDiagnostics& Diagnostics,
@@ -64,6 +65,7 @@ namespace {
             {
                 uLang::SGlitchLocus GlitchLocus(&StringAst);
                 StringInfo.Emplace(StringAst._String, GlitchLocus.AsFormattedString());
+                StringInfo.Last().PackageName = Package ? Package->_Name : uLang::CUTF8String();
             }
 
 			//-------------------------------------------------------------------------------------------------
@@ -178,12 +180,21 @@ namespace {
 
 				uLang::SGlitchLocus GlitchLocus(&DefinitionAst);
                 LocalizationInfo.Emplace(Path, Default, GlitchLocus.AsFormattedString());
+                LocalizationInfo.Last().PackageName = Package ? Package->_Name : uLang::CUTF8String();
 			}
 
 			// uLang::SAstVisitor interface 
 			void Visit(uLang::CAstNode& Node)
 			{
 				const uLang::EAstNodeType NodeType = Node.GetNodeType();
+				if (NodeType == uLang::EAstNodeType::Context_Package)
+				{
+					const uLang::CAstPackage* OuterPackage = Package;
+					Package = &static_cast<const uLang::CAstPackage&>(Node);
+					Node.VisitChildren(*this);
+					Package = OuterPackage;
+					return;
+				}
 				if (NodeType == uLang::EAstNodeType::Definition_Function)
 				{
 					uLang::CExprFunctionDefinition& Function = static_cast<uLang::CExprFunctionDefinition&>(Node);

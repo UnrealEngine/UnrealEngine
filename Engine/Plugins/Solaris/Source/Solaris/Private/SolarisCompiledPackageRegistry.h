@@ -148,6 +148,12 @@ struct FCompiledPackageRegistry : FGCObject
 
 	// Pass a default-constructed value to clear. Returns `false` if the package is unknown.
 	AUTORTFM_DISABLE bool SetPackageBuildStatistics(FName VersePackageName, const uLang::SBuildStatistics& Statistics);
+
+	// Appends the package's `<localizes>` definitions and string literals. Returns `false` if the package is unknown.
+	AUTORTFM_DISABLE bool GetPackageLocalizationInfo(FName VersePackageName, uLang::TArray<uLang::FSolLocalizationInfo>& OutLocalizationInfo, uLang::TArray<uLang::FSolLocalizationInfo>& OutStringInfo) const;
+
+	// Returns `false` if the package is unknown, in which case nothing is stored.
+	AUTORTFM_DISABLE bool SetPackageLocalizationInfo(FName VersePackageName, uLang::TArray<uLang::FSolLocalizationInfo>&& LocalizationInfo, uLang::TArray<uLang::FSolLocalizationInfo>&& StringInfo);
 #endif // WITH_VERSE_COMPILER
 
 	// Records the module-scoped persistent `var`s declared by the compiled verse package (may be empty).
@@ -252,6 +258,10 @@ private:
 		/// Statistics this package contributed at its last compile from source, replayed by a build that
 		/// compiles nothing.
 		uLang::SBuildStatistics BuildStatistics;
+
+		/// Records the `<localizes>` definitions and string literals for the package.
+		uLang::TArray<uLang::FSolLocalizationInfo> LocalizationInfo;
+		uLang::TArray<uLang::FSolLocalizationInfo> StringInfo;
 #endif // WITH_VERSE_COMPILER
 
 		// Module-scoped persistent `var`s declared by this package, by full Verse path.

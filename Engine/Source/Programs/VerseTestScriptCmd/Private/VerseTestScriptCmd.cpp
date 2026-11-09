@@ -9,6 +9,7 @@
 #include "ISolarisRuntime.h"
 #include "IVerseModule.h"
 #include "Injections.h"
+#include "Internationalization/LocKeyFuncs.h"
 #include "Misc/FileHelper.h" // for FFileHelper
 #include "Misc/ScopeExit.h"  //for ON_SCOPE_EXIT
 #include "Persistence.h"
@@ -4152,6 +4153,84 @@ AUTORTFM_DISABLE void CheckExpectedUsedAssets(const FIncrementalScope& Scope,
     }
 }
 
+// NOTE: (yiliang.siew) Tests the `<localizes>` exported information
+AUTORTFM_DISABLE void CheckExpectedLocalizationInfo(const FIncrementalScope& Scope,
+                                                    const ::TArray<FString>& TargetPackages,
+                                                    const ::TArray<FString>& ExpectedEntries,
+                                                    const bool bStringInfo,
+                                                    const uLang::SBuildContext& BuildContext,
+                                                    const Verse::Vst::Node& ErrorLocus)
+{
+    const char* MacroName = bStringInfo ? "expected_string_info" : "expected_localization_info";
+    ISolarisRuntime& SolarisRuntime = ISolarisModule::Get().GetRuntime().Get();
+    ::TArray<FString> ActualEntries;
+    for (const FString& TargetName : TargetPackages)
+    {
+        const bool bInProject = Scope.LastProject.Packages.ContainsByPredicate(
+            [&TargetName](const FVersePackageContainer& Pkg) { return Pkg.Name == TargetName; });
+        if (!bInProject)
+        {
+            ++GState.NumErrors;
+            BuildContext._Diagnostics->AppendGlitch(
+                SGlitchResult(EDiagnostic::ErrToolchain_Injection,
+                              uLang::CUTF8String("`%s`: package `%ls` was not built in this scope.", MacroName, *TargetName)),
+                SGlitchLocus(&ErrorLocus));
+            return;
+        }
+        uLang::TArray<uLang::FSolLocalizationInfo> LocalizationInfos;
+        uLang::TArray<uLang::FSolLocalizationInfo> StringInfos;
+        SolarisRuntime.GetPackageLocalizationInfo(FName(*TargetName), LocalizationInfos, StringInfos);
+        for (const uLang::FSolLocalizationInfo& Info : bStringInfo ? StringInfos : LocalizationInfos)
+        {
+            const FString Path(FULangConversionUtils::ULangStrToFString(Info.Path));
+            const FString Default(FULangConversionUtils::ULangStrToFString(Info.Default));
+            const FString Where(FULangConversionUtils::ULangStrToFString(FilePathUtils::GetFileName(Info.Where)));
+            ActualEntries.Add(bStringInfo ? FString::Printf(TEXT("%s|%s"), *Default, *Where)
+                                          : FString::Printf(TEXT("%s|%s|%s"), *Path, *Default, *Where));
+        }
+    }
+
+    ::TSet<FString, FLocKeySetFuncs> ActualSet;
+    ::TSet<FString, FLocKeySetFuncs> ExpectedSet;
+    const auto AddEntry = [](::TSet<FString, FLocKeySetFuncs>& Set, const FString& Entry)
+    {
+        int32 WhereIndex = INDEX_NONE;
+        Set.Add(GState.bQualifyIdentifiers && Entry.FindLastChar(TCHAR('|'), WhereIndex) ? Entry.Left(WhereIndex) : Entry);
+    };
+    for (const FString& Entry : ActualEntries)
+    {
+        AddEntry(ActualSet, Entry);
+    }
+    for (const FString& Entry : ExpectedEntries)
+    {
+        AddEntry(ExpectedSet, Entry);
+    }
+    bool bMatches = ActualSet.Num() == ExpectedSet.Num();
+    for (const FString& Entry : ExpectedSet)
+    {
+        bMatches = bMatches && ActualSet.Contains(Entry);
+    }
+    if (!bMatches)
+    {
+        CUTF8StringBuilder ErrorBuilder;
+        ErrorBuilder.Append("\n\tExpected:");
+        for (const FString& Entry : ExpectedEntries)
+        {
+            ErrorBuilder.AppendFormat("\n\t\t%ls", *Entry);
+        }
+        ErrorBuilder.Append("\n\tActual:");
+        for (const FString& Entry : ActualEntries)
+        {
+            ErrorBuilder.AppendFormat("\n\t\t%ls", *Entry);
+        }
+        ++GState.NumErrors;
+        BuildContext._Diagnostics->AppendGlitch(
+            SGlitchResult(EDiagnostic::ErrToolchain_Injection,
+                          uLang::CUTF8String("`%s` mismatch after build %d:%s", MacroName, Scope.BuildCount, ErrorBuilder.AsCString())),
+            SGlitchLocus(&ErrorLocus));
+    }
+}
+
 // Defined with the deferred test-script assert machinery below.
 AUTORTFM_DISABLE bool ExecuteAssertMethod(const SAssert& Assert, const CUTF8String& SourceFilePath);
 
@@ -6284,6 +6363,8 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                 //       build_packages{}                                  # compile the cumulative source (a phase)
                 //       expected_rebuild_set := array{ "P0" }             # assert the just-built rebuild set
                 //       expected_used_assets(array{"P0"}): array{ ... }   # assert P0's used-asset set
+                //       expected_localization_info(array{"P0"}): array{ ... } # assert P0's `<localizes>` definitions
+                //       expected_string_info(array{"P0"}): array{ ... }   # assert P0's string literals
                 //       assert_package_private{"P0", "A.c.F", true}       # assert P0's A.c.F is unlinkable
                 //       expected_diagnostics := array{ "2009" }           # assert the phase's diagnostic codes
                 //       expected_statistics := array{ "classes=1" }       # assert the phase's build statistics
@@ -6307,6 +6388,8 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     "barrier, "
                     "`expected_rebuild_set := array{\"P0\", ...}`"
                     ", `expected_used_assets(array{\"P0\", ...}): array{\"/path\", ...}`"
+                    ", `expected_localization_info(array{\"P0\", ...}): array{\"Path|Default|Where\", ...}`"
+                    ", `expected_string_info(array{\"P0\", ...}): array{\"Value|Where\", ...}`"
                     ", `expected_diagnostics := array{\"2009\", ...}`"
                     ", `expected_statistics := array{\"classes=1\", ...}`"
                     ", `expected_persistent_weak_maps(array{\"P0\", ...}): array{\"Mod/Global\", ...}`"
@@ -6340,6 +6423,8 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                         Build,
                         ExpectRebuildSet,
                         ExpectUsedAssets,
+                        ExpectLocalizationInfo,
+                        ExpectStringInfo,
                         ExpectDiagnostics,
                         ExpectStatistics,
                         ExpectPersistentWeakMaps,
@@ -6753,6 +6838,55 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                         continue;
                     }
 
+                    if (IsMacroIdentifier(*Child, "expected_localization_info") || IsMacroIdentifier(*Child, "expected_string_info"))
+                    {
+                        const bool bStringInfo = IsMacroIdentifier(*Child, "expected_string_info");
+                        const char* StepName = bStringInfo ? "expected_string_info" : "expected_localization_info";
+                        if (!bSawBuild)
+                        {
+                            ReportErrorAndDetailCorrectUsage(
+                                uLang::CUTF8String("`%s` must follow a `build_packages{}`.", StepName), BuildContext, *Child);
+                            bParseError = true;
+                            break;
+                        }
+                        const Verse::Vst::Macro& ExpectedMacro = Child->As<Verse::Vst::Macro>();
+                        if (ExpectedMacro.GetChildCount() != 3 || ExpectedMacro.GetClause(0)->GetChildCount() < 1 ||
+                            ExpectedMacro.GetClause(1)->GetChildCount() < 1)
+                        {
+                            ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, *Child);
+                            bParseError = true;
+                            break;
+                        }
+
+                        FIncrementalStep Step;
+                        Step.Kind = bStringInfo ? FIncrementalStep::EKind::ExpectStringInfo
+                                                : FIncrementalStep::EKind::ExpectLocalizationInfo;
+                        Step.ErrorLocus = &*Child;
+                        if (!ParseStringLiteralArray(*ExpectedMacro.GetClause(0)->GetChildren()[0],
+                                                     StepName,
+                                                     BuildContext,
+                                                     *Child,
+                                                     Step.TargetPackages) ||
+                            !ParseStringLiteralArray(*ExpectedMacro.GetClause(1)->GetChildren()[0],
+                                                     StepName,
+                                                     BuildContext,
+                                                     *Child,
+                                                     Step.ExpectedNames))
+                        {
+                            bParseError = true;
+                            break;
+                        }
+                        if (Step.TargetPackages.IsEmpty())
+                        {
+                            ReportErrorAndDetailCorrectUsage(
+                                uLang::CUTF8String("`%s` target must name at least one package.", StepName), BuildContext, *Child);
+                            bParseError = true;
+                            break;
+                        }
+                        Steps.Add(MoveTemp(Step));
+                        continue;
+                    }
+
                     if (ValidateDefinition(*Child, "expected_path_handles"))
                     {
                         if (!bSawBuild)
@@ -6949,6 +7083,15 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     case FIncrementalStep::EKind::ExpectUsedAssets:
                         CheckExpectedUsedAssets(
                             Scope, Step.TargetPackages, Step.ExpectedNames, BuildContext, *Step.ErrorLocus);
+                        break;
+                    case FIncrementalStep::EKind::ExpectLocalizationInfo:
+                    case FIncrementalStep::EKind::ExpectStringInfo:
+                        CheckExpectedLocalizationInfo(Scope,
+                                                      Step.TargetPackages,
+                                                      Step.ExpectedNames,
+                                                      Step.Kind == FIncrementalStep::EKind::ExpectStringInfo,
+                                                      BuildContext,
+                                                      *Step.ErrorLocus);
                         break;
                     case FIncrementalStep::EKind::ExpectDiagnostics:
                         CheckExpectedDiagnostics(Scope, Step.ExpectedNames, BuildContext, *Step.ErrorLocus);

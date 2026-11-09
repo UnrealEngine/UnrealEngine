@@ -599,6 +599,18 @@ bool FSolarisRuntime::SetPackageBuildStatistics(const FName VersePackageName, co
 	return CompiledPackageRegistry->SetPackageBuildStatistics(VersePackageName, Statistics);
 }
 
+bool FSolarisRuntime::GetPackageLocalizationInfo(const FName VersePackageName, uLang::TArray<uLang::FSolLocalizationInfo>& OutLocalizationInfo, uLang::TArray<uLang::FSolLocalizationInfo>& OutStringInfo)
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->GetPackageLocalizationInfo(VersePackageName, OutLocalizationInfo, OutStringInfo);
+}
+
+bool FSolarisRuntime::SetPackageLocalizationInfo(const FName VersePackageName, uLang::TArray<uLang::FSolLocalizationInfo>&& LocalizationInfo, uLang::TArray<uLang::FSolLocalizationInfo>&& StringInfo)
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->SetPackageLocalizationInfo(VersePackageName, MoveTemp(LocalizationInfo), MoveTemp(StringInfo));
+}
+
 #endif // WITH_VERSE_COMPILER
 
 bool FSolarisRuntime::GetPackagePersistentWeakMaps(const FName VersePackageName, TArray<FName>& OutWeakMaps, TArray<FName>& OutExternalWriteWeakMaps)

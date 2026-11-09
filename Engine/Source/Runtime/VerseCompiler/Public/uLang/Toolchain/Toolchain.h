@@ -249,6 +249,9 @@ namespace uLang
         // Take string information, i.e, it removes it from this object.
         UE_API TArray<FSolLocalizationInfo> TakeStringInfo();
 
+        const TArray<FSolLocalizationInfo>& GetLocalizationInfo() const { return _LocalizationInfo; }
+        const TArray<FSolLocalizationInfo>& GetStringInfo() const { return _StringInfo; }
+
         // Add a storage for modified source code, e.g., auto qualified code.
         // If set then the modified source will be added to the map, keyed by path.
         // No need to set unless the modified source is needed after compiling, 
