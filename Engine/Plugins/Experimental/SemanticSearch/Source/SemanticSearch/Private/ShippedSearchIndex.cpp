@@ -274,12 +274,13 @@ static void AddShippedIndex(int32 ExpectedDimension)
 	UE_LOGF(LogSemanticSearch, Log, "Added %d assets from shipped index %ls (%d not in the asset registry, %d malformed)",
 		AddedIDs.Num(), *Path, NumMissing, NumMalformed);
 
-	// The cache keeps records added from earlier shipped files. Cooked assets can't be indexed locally, so a
-	// cooked asset in the index that this file didn't add is left over from an older file, and is removed.
+	// The cache keeps records added from earlier shipped files. Cooked assets other than referenced content can't be
+	// indexed locally, so such a cooked asset in the index that this file didn't add is left over from an older file,
+	// and is removed.
 	TArray<int64> StaleCandidates;
 	AssetRegistry.EnumerateAllAssets([&AddedIDs, &StaleCandidates](const FAssetData& Asset)
 		{
-			if (Asset.HasAnyPackageFlags(PKG_Cooked))
+			if (Asset.HasAnyPackageFlags(PKG_Cooked) && !FindReferencedPackageHash(Asset.PackageName))
 			{
 				const int64 ID = GetAssetIndexID(Asset);
 				if (!AddedIDs.Contains(ID))

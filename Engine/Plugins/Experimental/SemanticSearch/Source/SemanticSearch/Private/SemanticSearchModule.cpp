@@ -27,6 +27,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/Set.h"
 #include "HAL/PlatformTime.h"
+#include "Hash/Blake3.h"
 #include "Internationalization/Text.h"
 #include "Math/UnrealMathUtility.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -45,6 +46,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Optional.h"
 #include "Misc/ScopeLock.h"
+#include "Misc/ScopeRWLock.h"
 #include "Settings/SemanticSearchSettings.h"
 #include "HAL/ConsoleManager.h"
 #include "HttpModule.h"
@@ -63,8 +65,17 @@ static TAutoConsoleVariable<bool> CVarSemanticSearchEnabled(
 	true,
 	TEXT("Enable semantic search, indexing, remote provider requests, tool APIs and editor UI. Changes take effect live; disabling cancels outstanding work and unloads the index."));
 
+static TAutoConsoleVariable<bool> CVarSemanticSearchReferencedContent(
+	TEXT("SemanticSearch.ReferencedContent"),
+	true,
+	TEXT("Index and search the cooked content that projects reference, such as UEFN Fab content. Checked when a project attaches that content and before indexing it: disabling stops indexing it, and projects opened afterwards leave it out of search."));
+
 static std::atomic<uint32> GSemanticSearchEnabledStateRevision{0};
 static std::atomic<bool> GSemanticSearchShuttingDown{false};
+
+/** Version hash of each root passed to MountReferencedContent, keyed by root without the trailing slash. */
+static FRWLock GReferencedContentLock;
+static TMap<FString, FIoHash> GReferencedContentVersions;
 
 bool UE::SemanticSearch::ISemanticSearchModule::IsEnabled()
 {
@@ -82,8 +93,45 @@ uint32 UE::SemanticSearch::Private::FSemanticSearchModule::GetEnabledStateRevisi
 	return GSemanticSearchEnabledStateRevision.load(std::memory_order_acquire);
 }
 
+bool UE::SemanticSearch::Private::IsReferencedContentEnabled()
+{
+	return CVarSemanticSearchReferencedContent.GetValueOnAnyThread();
+}
+
+TOptional<FIoHash> UE::SemanticSearch::Private::FindReferencedPackageHash(FName PackageName)
+{
+	FReadScopeLock Lock(GReferencedContentLock);
+	if (GReferencedContentVersions.IsEmpty())
+	{
+		return {};
+	}
+
+	const FNameBuilder PackageNameBuilder(PackageName);
+	const FStringView PackagePath = PackageNameBuilder.ToView();
+	int32 RootEnd = INDEX_NONE;
+	if (PackagePath.Len() < 2 || PackagePath[0] != TEXT('/') || !PackagePath.RightChop(1).FindChar(TEXT('/'), RootEnd))
+	{
+		return {};
+	}
+	const FStringView Root = PackagePath.Left(RootEnd + 1);
+	const FIoHash* VersionHash = GReferencedContentVersions.FindByHash(GetTypeHash(Root), Root);
+	if (!VersionHash)
+	{
+		return {};
+	}
+
+	FBlake3 Hasher;
+	Hasher.Update(VersionHash, sizeof(*VersionHash));
+	Hasher.Update(PackagePath.GetData(), PackagePath.Len() * sizeof(TCHAR));
+	return FIoHash(Hasher.Finalize());
+}
+
 FIoHash UE::SemanticSearch::Private::GetPackageSavedHash(FName PackageName)
 {
+	if (const TOptional<FIoHash> ReferencedHash = FindReferencedPackageHash(PackageName))
+	{
+		return *ReferencedHash;
+	}
 	const TOptional<FAssetPackageData> PackageData = IAssetRegistry::GetChecked().GetAssetPackageDataCopy(PackageName);
 	return PackageData ? PackageData->GetPackageSavedHash() : FIoHash();
 }
@@ -1234,6 +1282,14 @@ void FSemanticSearchModule::UnmountProjectCache(const FString& CacheFilePath)
 		}
 		Session->bActive.store(false, std::memory_order_release);
 
+		{
+			FWriteScopeLock Lock(GReferencedContentLock);
+			for (const FString& Root : Session->GetRoots())
+			{
+				GReferencedContentVersions.Remove(Root);
+			}
+		}
+
 		for (auto It = PendingPackageSavedTimers.CreateIterator(); It; ++It)
 		{
 			if (Session->Owns(It.Key().ToString()))
@@ -1254,6 +1310,148 @@ void FSemanticSearchModule::UnmountProjectCache(const FString& CacheFilePath)
 		ProjectCaches.RemoveAt(Index);
 		return;
 	}
+}
+
+void FSemanticSearchModule::MountReferencedContent(const FString& CacheFilePath, const TMap<FString, FString>& RootVersions)
+{
+	check(IsInGameThread());
+	if (!IsReferencedContentEnabled())
+	{
+		return;
+	}
+
+	TArray<FString> Roots;
+	{
+		FWriteScopeLock Lock(GReferencedContentLock);
+		for (const TPair<FString, FString>& RootVersion : RootVersions)
+		{
+			FString Root = RootVersion.Key;
+			Root.RemoveFromEnd(TEXT("/"));
+			if (Root.StartsWith(TEXT("/")) && Root.Len() > 1 && !RootVersion.Value.IsEmpty())
+			{
+				GReferencedContentVersions.Add(Root, FIoHash::HashBuffer(*RootVersion.Value, RootVersion.Value.Len() * sizeof(TCHAR)));
+				Roots.Add(MoveTemp(Root));
+			}
+		}
+	}
+
+	// The versions are registered first so that the records already in the project cache validate when its roots grow.
+	MountProjectCache(CacheFilePath, Roots);
+	IndexReferencedContent(Roots);
+}
+
+bool FSemanticSearchModule::PruneReferencedContent(const FString& CacheFilePath, TConstArrayView<FString> InstalledRoots)
+{
+	check(IsInGameThread());
+	if (!IsEnabled() || !bIsInitialized || !IsReferencedContentEnabled())
+	{
+		return false;
+	}
+
+	FScopeLock ProjectScope(&ProjectCacheLock);
+	FString Path = FPaths::ConvertRelativePathToFull(CacheFilePath);
+	FPaths::NormalizeFilename(Path);
+	for (const FSearchCacheSessionPtr& Session : ProjectCaches)
+	{
+		if (FPaths::IsSamePath(Session->Path, Path))
+		{
+			TArray<FString> Roots;
+			for (FString Root : InstalledRoots)
+			{
+				Root.RemoveFromEnd(TEXT("/"));
+				Roots.Add(MoveTemp(Root));
+			}
+			// Queued after the cache's mount, so the worker prunes the attached file.
+			FHybridSearchIndex::Get().PruneRoots(Session, MoveTemp(Roots));
+			return true;
+		}
+	}
+	return false;
+}
+
+void FSemanticSearchModule::IndexReferencedContent(TConstArrayView<FString> Roots)
+{
+	check(IsInGameThread());
+	if (!IsEnabled() || !bIsInitialized || Roots.IsEmpty())
+	{
+		return;
+	}
+
+	FARFilter Filter = FAssetProcessorManager::Get().MakeSupportedAssetFilter();
+	if (Filter.ClassPaths.IsEmpty())
+	{
+		return;
+	}
+	for (const FString& Root : Roots)
+	{
+		Filter.PackagePaths.Add(FName(Root));
+	}
+	Filter.bRecursivePaths = true;
+
+	// Like StartPreparation, query and filter off the game thread; the filter and the scope rules are copies.
+	IndexingPreparationTasks.RemoveAll([](const FGraphEventRef& Task)
+	{
+		return Task->IsComplete();
+	});
+	IndexingPreparationTasks.Add(FFunctionGraphTask::CreateAndDispatchWhenReady(
+		[this, Filter = MoveTemp(Filter), IndexedPaths = GetIndexedPaths(), Visibility = GetVisibilityFilter(),
+			IndexId = FHybridSearchIndex::Get().GetIndexId(), Sessions = CaptureProjectSessions()]()
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(SemanticSearch_PrepareReferencedContent);
+			if (!IsEnabled())
+			{
+				return;
+			}
+
+			TArray<FAssetData> Assets;
+			IAssetRegistry::GetChecked().GetAssets(Filter, Assets);
+			Assets.RemoveAll([&IndexedPaths, &Visibility](const FAssetData& Asset)
+			{
+				return !IsInIndexingScope(Asset, IndexedPaths, *Visibility);
+			});
+			if (Assets.IsEmpty())
+			{
+				return;
+			}
+
+			// Like IndexUnindexedAssets, skip what the caches already hold or failed, so reopening a project costs nothing.
+			TArray<int64> IDs;
+			IDs.Reserve(Assets.Num());
+			for (const FAssetData& Asset : Assets)
+			{
+				IDs.Add(GetAssetIndexID(Asset));
+			}
+
+			struct FPendingReferencedContent
+			{
+				TArray<FAssetData> Assets;
+				TSet<int64> SkippedIDs;
+				int32 RemainingQueries = 2;
+			};
+			const TSharedRef<FPendingReferencedContent> Pending = MakeShared<FPendingReferencedContent>();
+			Pending->Assets = MoveTemp(Assets);
+			// Query callbacks run on the game thread, where indexing starts. Canceling indexing changes the index ID, and
+			// the sessions active when the scan started keep its assets from moving to a reopened project.
+			auto OnQueryComplete = [this, Pending, IndexId, Sessions](TSet<int64>&& SkippedIDs)
+			{
+				Pending->SkippedIDs.Append(MoveTemp(SkippedIDs));
+				if (--Pending->RemainingQueries > 0 || !IsEnabled() || !bIsInitialized
+					|| IndexId != FHybridSearchIndex::Get().GetIndexId())
+				{
+					return;
+				}
+				Pending->Assets.RemoveAll([&Pending](const FAssetData& Asset)
+				{
+					return Pending->SkippedIDs.Contains(GetAssetIndexID(Asset));
+				});
+				if (!Pending->Assets.IsEmpty())
+				{
+					IndexAssetsBatch(MoveTemp(Pending->Assets), /*bBuildOnMiss=*/true, Sessions);
+				}
+			};
+			FHybridSearchIndex::Get().ContainsAsync(IDs, OnQueryComplete);
+			FHybridSearchIndex::Get().IsFailedAsync(MoveTemp(IDs), MoveTemp(OnQueryComplete));
+		}, TStatId(), nullptr, ENamedThreads::AnyBackgroundThreadNormalTask));
 }
 
 void FSemanticSearchModule::TriggerIndexing(const FAssetData& AssetData, bool bBuildOnMiss)

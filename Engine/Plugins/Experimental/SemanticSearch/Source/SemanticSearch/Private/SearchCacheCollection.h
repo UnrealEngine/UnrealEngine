@@ -54,6 +54,7 @@ public:
 	TSharedPtr<FAssetSearchCache, ESPMode::ThreadSafe> Detach(const FSearchCacheSessionPtr& Session);
 	bool Put(const FAssetSearchCacheRecord& Record);
 	bool Remove(int64 ID);
+	bool Remove(TConstArrayView<int64> IDs);
 	bool Remove(FStringView AssetPath, int64 ID);
 	bool Save(const FString& Destination, TFunctionRef<bool()> ShouldCancel = []() { return false; });
 	bool SaveAll(TFunctionRef<bool()> ShouldCancel = []() { return false; });
@@ -66,6 +67,8 @@ public:
 	bool IsDirty() const;
 	/** Once per mount, prune confirmed missing assets after registry discovery. Unmounted roots are retained. */
 	bool PruneMissingAssets(TFunctionRef<bool()> ShouldCancel);
+	/** IDs of the records in the session's file that are under none of Roots, whether or not the session owns them. */
+	bool FindRecordsOutsideRoots(const FSearchCacheSessionPtr& Session, TConstArrayView<FString> Roots, TArray<int64>& OutIDs) const;
 	/** Worker-side revision changes when recovered records or deferred failure metadata become available. */
 	uint64 GetContentRevision() const;
 	/** Restore deltas retained by a disabled instance after its asynchronous save failed. */

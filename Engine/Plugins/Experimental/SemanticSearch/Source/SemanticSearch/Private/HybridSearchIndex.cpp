@@ -141,6 +141,12 @@ struct FMutationUnmountCache
 	uint32 Revision;
 };
 
+struct FMutationPruneRoots
+{
+	FSearchCacheSessionPtr Session;
+	TArray<FString> Roots;
+};
+
 struct FMutationSaveCaches {};
 struct FMutationRestoreCaches {};
 
@@ -148,6 +154,7 @@ using FPendingMutation = TVariant<
 	FMutationOpenCaches,
 	FMutationMountCache,
 	FMutationUnmountCache,
+	FMutationPruneRoots,
 	FMutationSaveCaches,
 	FMutationRestoreCaches,
 	FMutationAdd,
@@ -821,8 +828,7 @@ namespace
 		{
 			PackageName = GetCachedAssetPath(Metadata.AssetPath).GetLongPackageFName();
 		}
-		const TOptional<FAssetPackageData> PackageData = IAssetRegistry::GetChecked().GetAssetPackageDataCopy(PackageName);
-		return PackageData && PackageData->GetPackageSavedHash() == Metadata.PackageHash;
+		return Private::GetPackageSavedHash(PackageName) == Metadata.PackageHash;
 	}
 
 	/** The saved hash, preferring an observed save while the registry still reports the version it replaced. */
@@ -1013,6 +1019,12 @@ void FHybridSearchIndex::UnmountProjectCache(FSearchCacheSessionPtr Session)
 	Session->bActive.store(false, std::memory_order_release);
 	const uint32 Revision = VisibilityRevision.fetch_add(1, std::memory_order_acq_rel) + 1;
 	QueueData->PendingMutations.Enqueue(FPendingMutation(TInPlaceType<FMutationUnmountCache>{}, MoveTemp(Session), Revision));
+	EnsureProcessingTask();
+}
+
+void FHybridSearchIndex::PruneRoots(FSearchCacheSessionPtr Session, TArray<FString> Roots)
+{
+	QueueData->PendingMutations.Enqueue(FPendingMutation(TInPlaceType<FMutationPruneRoots>{}, MoveTemp(Session), MoveTemp(Roots)));
 	EnsureProcessingTask();
 }
 
@@ -2425,6 +2437,14 @@ void FHybridSearchIndex::ProcessCommandBatch()
 						bVisibilityDirty = true;
 					}
 				}
+				else if (FMutationPruneRoots* RootsPrune = Command.TryGet<FMutationPruneRoots>())
+				{
+					TArray<int64> IDs;
+					if (AssetCache && AssetCache->FindRecordsOutsideRoots(RootsPrune->Session, RootsPrune->Roots, IDs))
+					{
+						RemoveDirect(IDs);
+					}
+				}
 				else if (FMutationUnmountCache* Unmount = Command.TryGet<FMutationUnmountCache>())
 				{
 					if (AssetCache)
@@ -3430,6 +3450,33 @@ void FHybridSearchIndex::RemoveDirect(int64 AssetID)
 
 	RemoveRetryableFailureDirect(AssetID);
 	PreProcessorFailedAssets.Remove(AssetID);
+}
+
+void FHybridSearchIndex::RemoveDirect(TConstArrayView<int64> AssetIDs)
+{
+	for (int64 AssetID : AssetIDs)
+	{
+		if (ActiveVisibilityFilter.IsValid())
+		{
+			PendingVisibilityUpdates.Add(AssetID, false);
+		}
+
+		if ((VectorIndex && VectorIndex->Contains(AssetID)) || BM25Index->Contains(AssetID))
+		{
+			QueueData->Invalidation.Exclude(AssetID);
+		}
+	}
+	RemoveResidentAssets(AssetIDs);
+	if (AssetCache)
+	{
+		AssetCache->Remove(AssetIDs);
+	}
+
+	for (int64 AssetID : AssetIDs)
+	{
+		RemoveRetryableFailureDirect(AssetID);
+		PreProcessorFailedAssets.Remove(AssetID);
+	}
 }
 
 void FHybridSearchIndex::SearchDirect(

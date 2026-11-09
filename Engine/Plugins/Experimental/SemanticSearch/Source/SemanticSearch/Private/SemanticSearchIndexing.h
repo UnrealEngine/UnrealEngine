@@ -12,6 +12,7 @@
 #include "CoreTypes.h"
 #include "HAL/CriticalSection.h"
 #include "IO/IoHash.h"
+#include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 
 #include <atomic>
@@ -26,6 +27,15 @@ namespace UE::SemanticSearch
 namespace UE::SemanticSearch::Private
 {
 	FIoHash GetPackageSavedHash(FName PackageName);
+
+	/** Whether SemanticSearch.ReferencedContent lets projects index the cooked content they reference. Any thread. */
+	bool IsReferencedContentEnabled();
+
+	/**
+	 * Stands in for the saved hash of a cooked package under a root passed to MountReferencedContent, derived from
+	 * the root's version. Unset for any other package. Any thread.
+	 */
+	TOptional<FIoHash> FindReferencedPackageHash(FName PackageName);
 
 	enum class EIndexingMode : uint8
 	{

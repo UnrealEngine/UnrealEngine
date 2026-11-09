@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AssetRegistry/AssetData.h"
+#include "Containers/Map.h"
 #include "Delegates/Delegate.h"
 #include "HybridSearchIndex.h"
 #include "Interfaces/IEmbeddingProvider.h"
@@ -68,6 +69,17 @@ namespace UE::SemanticSearch
 		/** Invalidate project indexing, save pending changes, and evict its resident assets asynchronously.
 		 *  Call on the game thread before unloading the project's plugins. Failed saves remain retryable. */
 		virtual void UnmountProjectCache(const FString& CacheFilePath) = 0;
+
+		/** Attach the cooked content projects reference to a cache, such as one shared by every project, as package roots
+		 *  mapped to a version that changes with the root's content, then index the visible assets not indexed yet. Call
+		 *  again when the references change. Ignored while SemanticSearch.ReferencedContent is off. Game thread only. */
+		virtual void MountReferencedContent(const FString& CacheFilePath, const TMap<FString, FString>& RootVersions) = 0;
+
+		/** Remove the records of a mounted referenced content cache that are under none of the given roots, such as those
+		 *  of content no longer installed. Ignored while SemanticSearch.ReferencedContent is off. Returns whether the
+		 *  prune was queued. Game thread only. */
+		virtual bool PruneReferencedContent(const FString& CacheFilePath, TConstArrayView<FString> InstalledRoots) = 0;
+
 		/** Index a single asset, always building from the backend if not already cached. */
 		virtual void IndexAsset(const FAssetData& AssetData) = 0;
 

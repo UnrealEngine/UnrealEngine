@@ -53,6 +53,8 @@ public:
 	virtual void Initialize() override;
 	virtual void MountProjectCache(const FString& CacheFilePath, TConstArrayView<FString> PackageRoots) override;
 	virtual void UnmountProjectCache(const FString& CacheFilePath) override;
+	virtual void MountReferencedContent(const FString& CacheFilePath, const TMap<FString, FString>& RootVersions) override;
+	virtual bool PruneReferencedContent(const FString& CacheFilePath, TConstArrayView<FString> InstalledRoots) override;
 	virtual bool IsInitialized() const override
 	{
 		return IsEnabled() && bIsInitialized;
@@ -95,6 +97,7 @@ private:
 	void SwitchToQuantizedIndex( ESemanticSearchIndexType NewType, bool bForceTrain = false, 
 		bool bFailIfNoCodebook = false, bool bForceBuild = true);
 	void TriggerIndexing(const FAssetData& AssetData, bool bBuildOnMiss);
+	void IndexReferencedContent(TConstArrayView<FString> Roots);
 
 	/** Load the shipped PQ codebook for this dimension, or return an empty Flat fallback. */
 	TSharedPtr<IVectorIndex> CreateShippedVectorIndex(int32 Dimension) const;

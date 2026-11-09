@@ -319,6 +319,8 @@ private:
 	void OpenProjectCaches(FString BasePath, TArray<FString> BaseRoots);
 	void MountProjectCache(TSharedPtr<FSearchCacheSession, ESPMode::ThreadSafe> Session);
 	void UnmountProjectCache(TSharedPtr<FSearchCacheSession, ESPMode::ThreadSafe> Session);
+	/** Remove the records under none of Roots from the session's cache file, including those of roots it does not own. */
+	void PruneRoots(TSharedPtr<FSearchCacheSession, ESPMode::ThreadSafe> Session, TArray<FString> Roots);
 	void SaveProjectCaches();
 	void Shutdown();
 	void AddForSession(FAssetData Asset, TArray<float> Embedding, FString Caption, TArray<FString> Keywords, const FIoHash& PackageHash, uint32 InIndexId, TSharedPtr<FSearchCacheSession, ESPMode::ThreadSafe> Session);
@@ -378,6 +380,7 @@ private:
 	void RemoveDirect(const FAssetData& Asset);
 	void RemoveDirect(FStringView AssetPath);
 	void RemoveDirect(int64 AssetID);
+	void RemoveDirect(TConstArrayView<int64> AssetIDs);
 
 	void SetVectorIndexDirect(TSharedPtr<IVectorIndex> NewIndex);
 

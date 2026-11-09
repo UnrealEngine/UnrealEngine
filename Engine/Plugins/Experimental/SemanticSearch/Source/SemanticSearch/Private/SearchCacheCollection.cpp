@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SearchCacheCollection.h"
+#include "SemanticSearchIndexing.h"
 #include "SemanticSearchModule.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
@@ -26,6 +27,10 @@ namespace
 			return true;
 		}
 		const FName PackageName = FSoftObjectPath(Record.AssetPath).GetLongPackageFName();
+		if (const TOptional<FIoHash> ReferencedHash = Private::FindReferencedPackageHash(PackageName))
+		{
+			return *ReferencedHash == Record.PackageHash;
+		}
 		const TOptional<FAssetPackageData> Package = IAssetRegistry::GetChecked().GetAssetPackageDataCopy(PackageName);
 		if (Package)
 		{
@@ -495,6 +500,82 @@ bool FSearchCacheCollection::Remove(int64 ID)
 	return true;
 }
 
+bool FSearchCacheCollection::Remove(TConstArrayView<int64> IDs)
+{
+	const auto RemoveFromFile = [this](const FFile& File, int64 ID)
+	{
+		if (!File.Cache->Remove(ID))
+		{
+			return false;
+		}
+
+		FScopeLock Scope(&FilesLock);
+		for (FFile& Current : Files)
+		{
+			if (Current.Cache == File.Cache)
+			{
+				Current.PermanentFailures.Remove(ID);
+			}
+		}
+		return true;
+	};
+
+	const TArray<FFile> ActiveFiles = Snapshot();
+	for (const FFile& File : ActiveFiles)
+	{
+		if (File.Cache->NeedsReadRetry())
+		{
+			// Ownership is unknown until recovery; each deferred file must retain the deletions.
+			for (int64 ID : IDs)
+			{
+				if (!RemoveFromFile(File, ID))
+				{
+					return false;
+				}
+			}
+		}
+	}
+
+	// ReadSelected takes ascending IDs, so one pass over each file finds all of them.
+	TArray<int64> Remaining(IDs);
+	Remaining.Sort();
+	TArray<FAssetSearchCacheRecord> Records;
+	TArray<int64> InvalidIDs;
+	for (const FFile& File : ActiveFiles)
+	{
+		if (Remaining.IsEmpty())
+		{
+			break;
+		}
+		if (File.Cache->NeedsReadRetry())
+		{
+			continue;
+		}
+
+		const bool bRead = File.Cache->ReadSelected(Remaining, Records, InvalidIDs, true);
+		TSet<int64> Found(InvalidIDs);
+		for (const FAssetSearchCacheRecord& Record : Records)
+		{
+			Found.Add(Record.ID);
+		}
+		for (int64 ID : Found)
+		{
+			if (!RemoveFromFile(File, ID))
+			{
+				return false;
+			}
+		}
+
+		Remaining.RemoveAll([&Found](int64 ID) { return Found.Contains(ID); });
+		if (!bRead && !Remaining.IsEmpty())
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 bool FSearchCacheCollection::SaveFile(const FFile& File, const FString& Destination, TFunctionRef<bool()> ShouldCancel)
 {
 	const bool bPendingRead = File.Cache->NeedsReadRetry();
@@ -784,6 +865,25 @@ bool FSearchCacheCollection::PruneMissingAssets(TFunctionRef<bool()> ShouldCance
 		}
 	}
 	bNeedsPrune = bDeferred;
+	return true;
+}
+
+bool FSearchCacheCollection::FindRecordsOutsideRoots(const FSearchCacheSessionPtr& Session, TConstArrayView<FString> Roots, TArray<int64>& OutIDs) const
+{
+	for (const FFile& File : Snapshot())
+	{
+		if (File.Session == Session)
+		{
+			return File.Cache->Enumerate([Roots, &OutIDs](const FAssetSearchCacheMetadata& Record)
+			{
+				if (!IsWithinRoots(Record.AssetPath, Roots))
+				{
+					OutIDs.Add(Record.ID);
+				}
+				return true;
+			});
+		}
+	}
 	return true;
 }
 

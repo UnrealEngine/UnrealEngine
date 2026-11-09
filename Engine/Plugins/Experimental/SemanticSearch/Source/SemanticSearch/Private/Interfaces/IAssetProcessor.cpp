@@ -2,6 +2,8 @@
 
 #include "Interfaces/IAssetProcessor.h"
 
+#include "SemanticSearchIndexing.h"
+
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Misc/Guid.h"
@@ -98,13 +100,21 @@ bool IAssetProcessor::GenerateAssetHash(const FAssetData& Asset, FMemoryHasherBl
 		return false;
 	}
 
+	// Cooked packages have no saved hash; referenced content is the only cooked content indexed, keyed by its version.
+	TOptional<FIoHash> SavedHash;
+	FAssetPackageData AssetPackageData;
 	if (Asset.HasAnyPackageFlags(PKG_Cooked))
 	{
-		return false;
+		if (Private::IsReferencedContentEnabled())
+		{
+			SavedHash = Private::FindReferencedPackageHash(Asset.PackageName);
+		}
 	}
-
-	FAssetPackageData AssetPackageData;
-	if (IAssetRegistry::GetChecked().TryGetAssetPackageData(Asset.PackageName, AssetPackageData) != AssetRegistry::EExists::Exists)
+	else if (IAssetRegistry::GetChecked().TryGetAssetPackageData(Asset.PackageName, AssetPackageData) == AssetRegistry::EExists::Exists)
+	{
+		SavedHash = AssetPackageData.GetPackageSavedHash();
+	}
+	if (!SavedHash)
 	{
 		return false;
 	}
@@ -120,7 +130,7 @@ bool IAssetProcessor::GenerateAssetHash(const FAssetData& Asset, FMemoryHasherBl
 	FName AssetName(Asset.AssetName);
 	InHasher << AssetName;
 
-	FIoHash PackageHash = AssetPackageData.GetPackageSavedHash();
+	FIoHash PackageHash = *SavedHash;
 	InHasher << PackageHash;
 
 	int32 Revision = GetRevision();

@@ -2,26 +2,32 @@
 
 #include "Implementations/ThumbnailBaseProcessor.h"
 
+#include "SemanticSearchIndexing.h"
 #include "SemanticSearchModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetThumbnail.h"
 #include "CaptureVisuals/CaptureVisuals.h"
 #include "CaptureVisuals/CaptureVisualsShared.h"
+#include "Containers/Queue.h"
 #include "Containers/Ticker.h"
 #include "DerivedDataRequestOwner.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
 #include "ImageCore.h"
 #include "Misc/Guid.h"
 #include "Misc/ObjectThumbnail.inl"
 #include "Misc/PackageName.h"
 #include "ObjectTools.h"
 #include "RenderingThread.h"
+#include "Tasks/Task.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
+
+#include <atomic>
 
 namespace UE::SemanticSearch
 {
@@ -92,6 +98,49 @@ FAssetData FindCustomThumbnailTexture(const FAssetData& AssetData)
 	return IAssetRegistry::GetChecked().GetAssetByObjectPath(ThumbnailPath, /*bIncludeOnlyOnDiskAssets=*/true);
 }
 
+namespace
+{
+	/**
+	 * Runs cooked thumbnail loads on the game thread, which owns FThumbnailExternalCache, within a per-frame budget so a
+	 * large batch of referenced content does not stall a frame. Loads can be queued from any thread.
+	 */
+	class FCookedThumbnailLoads
+	{
+	public:
+		static void Enqueue(TUniqueFunction<void()>&& Load)
+		{
+			static FCookedThumbnailLoads Instance;
+			Instance.Loads.Enqueue(MoveTemp(Load));
+			if (!Instance.bTicking.exchange(true, std::memory_order_acq_rel))
+			{
+				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(&Instance, &FCookedThumbnailLoads::Tick));
+			}
+		}
+
+	private:
+		bool Tick(float /*DeltaTime*/)
+		{
+			constexpr double BudgetSeconds = 0.008;
+			const double EndSeconds = FPlatformTime::Seconds() + BudgetSeconds;
+			TUniqueFunction<void()> Load;
+			while (FPlatformTime::Seconds() < EndSeconds && Loads.Dequeue(Load))
+			{
+				Load();
+			}
+			if (!Loads.IsEmpty())
+			{
+				return true;
+			}
+			bTicking.store(false, std::memory_order_release);
+			// A load queued after the check above found the ticker still running, so keep it unless that load registered another.
+			return !Loads.IsEmpty() && !bTicking.exchange(true, std::memory_order_acq_rel);
+		}
+
+		TQueue<TUniqueFunction<void()>, EQueueMode::Mpsc> Loads;
+		std::atomic<bool> bTicking{false};
+	};
+}
+
 bool FThumbnailBaseAssetProcessor::GenerateAssetHash(const FAssetData& Asset, FMemoryHasherBlake3& InHasher) const
 {
 	if (!IAssetProcessor::GenerateAssetHash(Asset, InHasher))
@@ -104,11 +153,13 @@ bool FThumbnailBaseAssetProcessor::GenerateAssetHash(const FAssetData& Asset, FM
 	const FAssetData CustomThumbnail = FindCustomThumbnailTexture(Asset);
 	FAssetPackageData ThumbnailPackageData;
 	if (CustomThumbnail.IsValid()
-		&& IAssetRegistry::GetChecked().TryGetAssetPackageData(CustomThumbnail.PackageName, ThumbnailPackageData) == UE::AssetRegistry::EExists::Exists)
+		&& (CustomThumbnail.HasAnyPackageFlags(PKG_Cooked)
+			|| IAssetRegistry::GetChecked().TryGetAssetPackageData(CustomThumbnail.PackageName, ThumbnailPackageData) == UE::AssetRegistry::EExists::Exists))
 	{
 		int32 Revision = CustomThumbnailCaptionRevision;
 		InHasher << Revision;
-		FIoHash ThumbnailHash = ThumbnailPackageData.GetPackageSavedHash();
+		// A cooked thumbnail has no saved hash; its referenced content root's version stands in for it.
+		FIoHash ThumbnailHash = Private::GetPackageSavedHash(CustomThumbnail.PackageName);
 		InHasher << ThumbnailHash;
 	}
 	return true;
@@ -119,6 +170,47 @@ void FThumbnailBaseAssetProcessor::GenerateCaptionRequest(const TSharedRef<const
 	if (IsEngineExitRequested())
 	{
 		OnRequestComplete(false, FCaptionRequest(), FString(), EAssetIndexFailureReason::None);
+		return;
+	}
+
+	if (!bUseSlowPath && InAsset->HasAnyPackageFlags(PKG_Cooked))
+	{
+		// Cooked packages keep no thumbnails. Referenced content ships the ones the Content Browser shows in an external
+		// cache that only the game thread may read, so load them there and prepare the image on a worker.
+		TSharedRef<FOnRequestComplete> SharedOnComplete = MakeShared<FOnRequestComplete>(MoveTemp(OnRequestComplete));
+		FCookedThumbnailLoads::Enqueue([InAsset, &RequestOwner, this, SharedOnComplete, CustomThumbnail = FindCustomThumbnailTexture(*InAsset)]()
+		{
+			DerivedData::FRequestBarrier Barrier(RequestOwner);
+			if (RequestOwner.IsCanceled())
+			{
+				(*SharedOnComplete)(false, FCaptionRequest(), FString(), EAssetIndexFailureReason::None);
+				return;
+			}
+			FObjectThumbnail Thumbnail;
+			const bool bLoaded = (CustomThumbnail.IsValid() && ThumbnailTools::LoadThumbnailFromPackage(CustomThumbnail, Thumbnail))
+				|| (UsesPackageThumbnail() && ThumbnailTools::LoadThumbnailFromPackage(*InAsset, Thumbnail));
+			UE::Tasks::Launch(UE_SOURCE_LOCATION,
+				[InAsset, &RequestOwner, this, SharedOnComplete, bLoaded, Thumbnail = MoveTemp(Thumbnail)]() mutable
+			{
+				DerivedData::FRequestBarrier Barrier(RequestOwner);
+				FAssetMedia Media;
+				FString Error;
+				if (!bLoaded || !PrepareThumbnail(Thumbnail, Media, Error))
+				{
+					(*SharedOnComplete)(false, FCaptionRequest(),
+						Error.IsEmpty() ? FString(TEXT("Couldn't fetch a cached thumbnail for the cooked asset")) : MoveTemp(Error),
+						EAssetIndexFailureReason::PreProcessor);
+					return;
+				}
+				FCaptionRequest CaptionRequest;
+				CaptionRequest.AssetMedia.Add(MoveTemp(Media));
+				CaptionRequest.AssetPath = InAsset->GetObjectPathString();
+				CaptionRequest.AssetType = InAsset->AssetClassPath.ToString();
+				CaptionRequest.Metadata  = GetMetadata(InAsset);
+				CaptionRequest.UserPrompt = GetUserPrompt(InAsset);
+				(*SharedOnComplete)(true, MoveTemp(CaptionRequest), FString(), EAssetIndexFailureReason::None);
+			});
+		});
 		return;
 	}
 
