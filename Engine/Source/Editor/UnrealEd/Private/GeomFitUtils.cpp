@@ -128,12 +128,25 @@ int32 GenerateKDopAsSimpleCollision(UStaticMesh* StaticMesh, const TArray<FVecto
 	return bs->AggGeom.ConvexElems.Num() - 1;
 }
 
+// LOD 0 mesh description for fitting simple collision, or null with an error logged
+static const FMeshDescription* GetMeshDescriptionForSimpleCollision(UStaticMesh* StaticMesh, const TCHAR* ShapeName)
+{
+	const FMeshDescription* MeshDescription = StaticMesh->GetMeshDescription(0);
+	if (MeshDescription == nullptr)
+	{
+		UE_LOGF(LogStaticMesh, Error, "Couldn't find a valid MeshDescription for LOD 0 of %ls, no %ls collision generated",
+			*StaticMesh->GetPathName(), ShapeName);
+	}
+	return MeshDescription;
+}
+
 /* ******************************** BOX ******************************** */
 
 void ComputeBoundingBox(UStaticMesh* StaticMesh, FVector& Center, FVector& Extents)
 {
 	// Calculate bounding Box.
-	FBox BoundingBox = StaticMesh->GetMeshDescription(0)->ComputeBoundingBox();
+	const FMeshDescription* MeshDescription = StaticMesh->GetMeshDescription(0);
+	FBox BoundingBox = MeshDescription ? MeshDescription->ComputeBoundingBox() : FBox(ForceInit);
 	BoundingBox.GetCenterAndExtents(Center, Extents);
 }
 
@@ -147,8 +160,13 @@ int32 GenerateBoxAsSimpleCollision(UStaticMesh* StaticMesh, bool bUpdate)
 	UBodySetup* bs = StaticMesh->GetBodySetup();
 
 	// Calculate bounding Box.
+	const FMeshDescription* MeshDescription = GetMeshDescriptionForSimpleCollision(StaticMesh, TEXT("box"));
+	if (MeshDescription == nullptr)
+	{
+		return INDEX_NONE;
+	}
 	FVector Center, Extents;
-	StaticMesh->GetMeshDescription(0)->ComputeBoundingBox().GetCenterAndExtents(Center, Extents);
+	MeshDescription->ComputeBoundingBox().GetCenterAndExtents(Center, Extents);
 	Extents *= (FVector)bs->BuildScale3D;
 
 	if(bUpdate)
@@ -339,8 +357,11 @@ int32 GenerateSphereAsSimpleCollision(UStaticMesh* StaticMesh, bool bUpdate)
 	FVector unitVec = (FVector)bs->BuildScale3D;
 
 	// Calculate bounding sphere.
-	FMeshDescription* MeshDescription = StaticMesh->GetMeshDescription(0);
-	check(MeshDescription);
+	const FMeshDescription* MeshDescription = GetMeshDescriptionForSimpleCollision(StaticMesh, TEXT("sphere"));
+	if (MeshDescription == nullptr)
+	{
+		return INDEX_NONE;
+	}
 	CalcBoundingSphere(MeshDescription, bSphere, unitVec);
 	CalcBoundingSphere2(MeshDescription, bSphere2, unitVec);
 
@@ -490,8 +511,11 @@ int32 GenerateSphylAsSimpleCollision(UStaticMesh* StaticMesh, bool bUpdate)
 	FVector unitVec = (FVector)bs->BuildScale3D;
 
 	// Calculate bounding box.
-	FMeshDescription* MeshDescription = StaticMesh->GetMeshDescription(0);
-	check(MeshDescription);
+	const FMeshDescription* MeshDescription = GetMeshDescriptionForSimpleCollision(StaticMesh, TEXT("capsule"));
+	if (MeshDescription == nullptr)
+	{
+		return INDEX_NONE;
+	}
 	CalcBoundingSphyl(MeshDescription, sphere, length, rotation, unitVec);
 
 	// Dont use if radius is zero.
