@@ -5688,6 +5688,9 @@ void UMaterialExpressionConvert::Build(MIR::FEmitter& Em)
 					continue;
 				}
 
+				// Forward upstream poison so its error is reported, instead of masking it below.
+				UE_MIR_CHECK(Em, InputValues[InputIndex]);
+
 				// Expect type to be primitive.
 				TOptional<MIR::FPrimitive> InputPrimitiveType = InputValues[InputIndex]->Type.AsPrimitive();
 				if (!InputPrimitiveType)
