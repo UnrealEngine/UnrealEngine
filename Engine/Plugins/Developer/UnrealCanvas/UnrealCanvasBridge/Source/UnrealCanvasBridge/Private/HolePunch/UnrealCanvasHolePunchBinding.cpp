@@ -259,6 +259,7 @@ void UUnrealCanvasHolePunchBinding::SetRect(const FString& RectJson)
 	Obj->TryGetStringField(TEXT("file2"), R.File2);
 	Obj->TryGetStringField(TEXT("hash2"), R.Hash2);
 	Obj->TryGetStringField(TEXT("mode"), R.Mode);
+	Obj->TryGetStringField(TEXT("nav"), R.Nav);
 	Obj->TryGetStringField(TEXT("link"), R.Link);
 	Obj->TryGetStringField(TEXT("label"), R.Label);
 	ParseMediaSurfaceFields(*Obj, R);
@@ -284,6 +285,7 @@ void UUnrealCanvasHolePunchBinding::SetRect(const FString& RectJson)
 			(*SurfaceObj)->TryGetStringField(TEXT("hash"), Surface.Hash);
 			(*SurfaceObj)->TryGetStringField(TEXT("src"), Surface.SrcFile);
 			(*SurfaceObj)->TryGetStringField(TEXT("mode"), Surface.Mode);
+			(*SurfaceObj)->TryGetStringField(TEXT("nav"), Surface.Nav);
 			(*SurfaceObj)->TryGetStringField(TEXT("link"), Surface.Link);
 			(*SurfaceObj)->TryGetStringField(TEXT("label"), Surface.Label);
 			ParseMediaSurfaceFields(**SurfaceObj, Surface);
@@ -777,7 +779,7 @@ FString UUnrealCanvasHolePunchBinding::GetViewExtensions()
 
 FString UUnrealCanvasHolePunchBinding::GetPunchFeatures()
 {
-	return TEXT("[\"meshWipe\",\"surfaces\",\"videoSurfaces\",\"videoZoom\",\"videoPlans\",\"videoBlend\",\"videoPlanTurns\",\"videoSync\",\"contentState\",\"covers\",\"liveSurfaces\",\"videoTimeline\",\"stills\",\"sceneCovers\",\"conversionProgress\"]");
+	return TEXT("[\"meshWipe\",\"surfaces\",\"videoSurfaces\",\"videoZoom\",\"videoPlans\",\"videoBlend\",\"videoPlanTurns\",\"videoSync\",\"contentState\",\"covers\",\"liveSurfaces\",\"videoTimeline\",\"stills\",\"sceneCovers\",\"conversionProgress\",\"cameraNav\"]");
 }
 
 FString UUnrealCanvasHolePunchBinding::GetConversionProgress(const FString& RequestJson)

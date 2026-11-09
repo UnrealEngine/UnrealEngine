@@ -75,6 +75,10 @@ struct FUnrealCanvasHolePunchRect
 	 *  "uvChecker", ...; see UnrealCanvasPunchMeshViews). Presentation state, NOT
 	 *  part of the content signature. */
 	FString Mode;
+	/** 3D content only: the node's camera mode, "orbit" or "fly". Empty from pages
+	 *  that send none, which navigate as fly. Presentation state, NOT part of the
+	 *  content signature. */
+	FString Nav;
 	/** Surfaces with the same non-empty key share one camera (a compare grid's
 	 *  tiles, a split's panes). */
 	FString Link;

@@ -6,6 +6,7 @@
 #include "AdvancedPreviewSceneMenus.h"
 #include "Animation/DebugSkelMeshComponent.h"
 #include "Cache/UnrealCanvasAssetConversionCache.h"
+#include "CameraController.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/MeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -451,9 +452,9 @@ void UE::UnrealCanvas::HolePunch::EnsureBuiltInContentHandlersRegistered()
 		[](FAdvancedPreviewScene& Scene) -> TSharedRef<IUnrealCanvasPunchContentHandler> { return MakeShared<FUnrealCanvasSkeletalMeshPunchHandler>(Scene); });
 }
 
-/** Interactive preview client: the punched widget is hit-testable, so the
- *  standard SEditorViewport navigation applies inside the rect — LMB orbit,
- *  wheel zoom, MMB pan — while everything outside stays with the browser.
+/** Interactive preview client: the punched widget is hit-testable, so editor
+ *  viewport navigation applies inside the rect (fly, or orbit when the node asks
+ *  for it: ApplyNav) while everything outside stays with the browser.
  *  Selection still works because the probe only punches ALREADY-selected
  *  nodes: the selecting click lands on the DOM before any overlay exists. */
 class FUnrealCanvasHolePunchViewportClient : public FEditorViewportClient
@@ -471,9 +472,9 @@ public:
 	{
 		SetRealtime(true);
 
-		// Standard level-viewport navigation (RMB-look + WASD fly, Alt+LMB
-		// orbit, wheel dolly) rather than forced orbit-camera mode — matches
-		// UE muscle memory per user feedback. Gentler default speed via CVar.
+		// Level-viewport navigation (RMB-look + WASD fly, Alt+LMB orbit, wheel
+		// dolly) until the node asks for orbit (ApplyNav). Gentler default speed
+		// via CVar.
 		ApplyCameraSpeed();
 
 		// Seed the toggles from the console (launch ExecCmds land before
@@ -613,7 +614,7 @@ public:
 			bAdoptLinkedCamera = false;
 		}
 		const FVector Location = GetViewLocation();
-		const FRotator Rotation = GetViewRotation();
+		const FRotator Rotation = PlainViewRotation();
 		if (Location.Equals(LastLinkedLocation, 0.01) && Rotation.Equals(LastLinkedRotation, 0.01f) && FMath::IsNearlyEqual(ViewFOV, LastLinkedFOV))
 		{
 			return;
@@ -644,6 +645,8 @@ public:
 		{
 			return;
 		}
+		// The camera taken is a plain view (PlainViewRotation).
+		ToggleOrbitCamera(false);
 		SetViewLocation(Linked->Camera.Location);
 		SetViewRotation(Linked->Camera.Rotation);
 		SetLookAtLocation(Linked->Camera.LookAt);
@@ -657,7 +660,7 @@ public:
 	void RememberLinkedCamera()
 	{
 		LastLinkedLocation = GetViewLocation();
-		LastLinkedRotation = GetViewRotation();
+		LastLinkedRotation = PlainViewRotation();
 		LastLinkedFOV = ViewFOV;
 	}
 
@@ -672,7 +675,7 @@ public:
 		}
 		UUnrealCanvasHolePunchBinding::FLeaderCamera Camera;
 		Camera.Location = GetViewLocation();
-		Camera.Rotation = GetViewRotation();
+		Camera.Rotation = PlainViewRotation();
 		Camera.LookAt = GetLookAtLocation();
 		Camera.FOV = ViewFOV;
 		Camera.bValid = true;
@@ -687,6 +690,8 @@ public:
 			return;
 		}
 		const UUnrealCanvasHolePunchBinding::FLeaderCamera& Camera = B->GetLeaderCamera();
+		// A plain view, while a drag on this side would keep it in orbit form.
+		ToggleOrbitCamera(false);
 		SetViewLocation(Camera.Location);
 		SetViewRotation(Camera.Rotation);
 		SetLookAtLocation(Camera.LookAt);
@@ -733,6 +738,8 @@ public:
 
 	void ProcessContent(float DeltaSeconds)
 	{
+		LeaveOrbitBetweenDrags();
+
 		// React to the punched surface's content EVERY tick (string compares)
 		// — the floor/HDRI flip must land while the settle-gate still hides
 		// the punch, or maximizing a splat flashes the mesh environment.
@@ -805,6 +812,13 @@ public:
 		{
 			AppliedMeshView = Latest.Mode;
 			ApplyMeshView();
+		}
+
+		// So is the node's camera mode.
+		if (Latest.Nav != AppliedNav)
+		{
+			AppliedNav = Latest.Nav;
+			ApplyNav();
 		}
 
 		// Convergence guard: the punch only ticks while painted, and 1-2 frame
@@ -1304,6 +1318,49 @@ public:
 		Invalidate();
 	}
 
+	/** Navigates as the node's camera mode asks. Orbit locks the camera to orbiting
+	 *  its look-at point, the content's center once framed: left-drag orbits,
+	 *  middle-drag pans, right-drag and the wheel dolly. Fly ("" too) is the level
+	 *  viewport's navigation. EnableCameraLock would also move the camera to the
+	 *  editor's default orbit, so the lock is set here and the view kept. */
+	void ApplyNav()
+	{
+		bCameraLock = AppliedNav == TEXT("orbit");
+		LeaveOrbitBetweenDrags();
+		// Orbit does not run the flight camera, so a glide left from Fly, or a trackpad pinch
+		// made in Orbit, would wait to move the camera when Fly returns.
+		GetCameraController()->ResetVelocity();
+		GestureMoveForwardBackwardImpulse = 0.0f;
+	}
+
+	/** The editor keeps a locked camera as an orbit around its look-at point, while
+	 *  the punch reads and sets the view as a plain one (framing, remembered and
+	 *  linked cameras). Outside a drag the view goes back to plain, as the level
+	 *  editor's does once an Alt-orbit ends; the next orbit drag converts it again. */
+	void LeaveOrbitBetweenDrags()
+	{
+		if (bUsingOrbitCamera && !bIsTracking)
+		{
+			ToggleOrbitCamera(false);
+		}
+	}
+
+	/** The view's rotation in plain form, also during an orbit drag, when the
+	 *  editor keeps it in orbit form: what other surfaces and the camera memory take. */
+	FRotator PlainViewRotation() const
+	{
+		return bUsingOrbitCamera ? GetViewTransform().ComputeOrbitMatrix().InverseFast().Rotator() : GetViewRotation();
+	}
+
+	/** The editor's orbit-around-selection preference orbits around the
+	 *  selection's pivot, which the punch's scene never has, and otherwise around
+	 *  whatever point it orbited last: the content's look-at point instead. */
+	virtual bool GetPivotForOrbit(FVector& OutPivot) const override
+	{
+		OutPivot = GetLookAtLocation();
+		return true;
+	}
+
 	/** Renders the content in the web's map view (UnrealCanvasPunchMeshViews): a
 	 *  buffer visualization, edges over the lit surface, or the UV checker in
 	 *  every slot. Lit for "" and for ids this build does not draw. */
@@ -1482,6 +1539,8 @@ public:
 	 *  (an inline punch maximized) frames it again (RefitOnResize). */
 	void FrameBounds(const FBoxSphereBounds& Bounds, float Multiplier, bool bFromFront)
 	{
+		// The view below is a plain one, as FocusViewportOnBox sets it.
+		ToggleOrbitCamera(false);
 		if (bFromFront)
 		{
 			SetViewRotation(PunchFraming::FrontView);
@@ -1502,7 +1561,7 @@ public:
 		{
 			return;
 		}
-		if (!GetViewLocation().Equals(Framing->Location, 0.01) || !GetViewRotation().Equals(Framing->Rotation, 0.01f))
+		if (!GetViewLocation().Equals(Framing->Location, 0.01) || !PlainViewRotation().Equals(Framing->Rotation, 0.01f))
 		{
 			Framing.Reset();
 			return;
@@ -1629,6 +1688,8 @@ private:
 		}
 		if (const FSavedCamera* Cam = SavedCameras.Find(CurrentSig))
 		{
+			// A saved camera is a plain view, also when content lands during an orbit drag.
+			ToggleOrbitCamera(false);
 			SetViewLocation(Cam->Location);
 			SetViewRotation(Cam->Rotation);
 			SetLookAtLocation(Cam->LookAt);
@@ -1659,7 +1720,7 @@ private:
 			return;
 		}
 		SavedCameras.Add(CurrentSig,
-			{ GetViewLocation(), GetViewRotation(), GetLookAtLocation(), FPlatformTime::Seconds() });
+			{ GetViewLocation(), PlainViewRotation(), GetLookAtLocation(), FPlatformTime::Seconds() });
 		// Session-local map, but a long session browsing hundreds of results
 		// must not grow it forever: evict the LEAST-RECENTLY-SAVED entry over
 		// the cap. Revisited content re-saves on leave, so hot entries renew.
@@ -1922,6 +1983,7 @@ private:
 	float LastAppliedFOV = -1.0f;
 	bool bMeshEdges = false; // triangles overlay (toolbar toggle; lit + MeshEdges)
 	FString AppliedMeshView; // the web's map view the render reflects ("" = lit)
+	FString AppliedNav; // the node's camera mode the navigation follows ("" = fly)
 	bool bViewMeshEdges = false; // the map view draws edges (OR'd with the toolbar toggle)
 	bool bViewUVChecker = false; // the map view draws the UV checker in every slot
 	TStrongObjectPtr<UMaterialInterface> UVCheckerMaterial; // created on first use
