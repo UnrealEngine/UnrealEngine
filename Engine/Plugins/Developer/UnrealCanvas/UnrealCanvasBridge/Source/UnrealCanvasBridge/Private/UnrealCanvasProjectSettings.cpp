@@ -5,6 +5,14 @@
 #include "Modules/ModuleManager.h"
 
 #if WITH_EDITOR
+static void RestartServerForProjectSettings()
+{
+	if (FUnrealCanvasBridgeModule* Module = FModuleManager::GetModulePtr<FUnrealCanvasBridgeModule>("UnrealCanvasBridge"))
+	{
+		Module->RestartServer();
+	}
+}
+
 void UUnrealCanvasProjectSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -16,10 +24,16 @@ void UUnrealCanvasProjectSettings::PostEditChangeProperty(FPropertyChangedEvent&
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UUnrealCanvasProjectSettings, ProjectTarget)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UUnrealCanvasProjectSettings, ExtensionCatalog))
 	{
-		if (FUnrealCanvasBridgeModule* Module = FModuleManager::GetModulePtr<FUnrealCanvasBridgeModule>("UnrealCanvasBridge"))
-		{
-			Module->RestartServer();
-		}
+		RestartServerForProjectSettings();
 	}
+}
+
+void UUnrealCanvasProjectSettings::PostEditUndo()
+{
+	Super::PostEditUndo();
+
+	// Undo and redo restore a value without PostEditChangeProperty. Every property here
+	// reaches the server only at launch, so whichever one this restored, restart.
+	RestartServerForProjectSettings();
 }
 #endif
