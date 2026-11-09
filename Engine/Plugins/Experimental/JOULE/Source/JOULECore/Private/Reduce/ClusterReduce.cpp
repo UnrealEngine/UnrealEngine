@@ -297,11 +297,11 @@ static void PlaceCentroids(const FClusterWork& Work, FCoarseMesh& Coarse)
 
 	std::vector<int32> Cursor(Offset.begin(), Offset.end() - 1);
 	std::vector<int32> Member(NumVerts);
-	ParallelFor(TEXT("ClusterScatter"), NumVerts, GClusterVertBatch, [&](int32 Vert)
+	// Note: Intentionally serial for determinism. (Centroid sums depend on members staying in vertex order.)
+	for (int32 Vert = 0; Vert < NumVerts; ++Vert)
 	{
-		const int32 At = FPlatformAtomics::InterlockedIncrement(&Cursor[Work.ClusterId[Vert]]) - 1;
-		Member[At] = Vert;
-	});
+		Member[Cursor[Work.ClusterId[Vert]]++] = Vert;
+	}
 
 	Coarse.Pos.resize(NumClusters);
 	ParallelFor(TEXT("ClusterCentroid"), NumClusters, GClusterBatch, [&](int32 Cluster)
