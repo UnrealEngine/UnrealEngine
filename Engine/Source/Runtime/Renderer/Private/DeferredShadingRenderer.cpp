@@ -580,6 +580,24 @@ bool FDeferredShadingSceneRenderer::ShouldRenderNanite() const
 	return ::ShouldRenderNanite(ShaderPlatform, ViewFamily);
 }
 
+bool FDeferredShadingSceneRenderer::ShouldUpdateNaniteStreaming() const
+{
+	if (ShouldRenderNanite())
+	{
+		return true;
+	}
+
+#if RHI_RAYTRACING
+	// Nanite ray tracing consumes the streaming update (new resources, page installs) even when the family doesn't render Nanite meshes
+	if (FamilyPipelineState[&FFamilyPipelineState::bRayTracing] && Nanite::GRayTracingManager.GetCurrentMode() != Nanite::ERayTracingMode::Fallback)
+	{
+		return UseNanite(ShaderPlatform) && Nanite::GStreamingManager.HasResourceEntries();
+	}
+#endif
+
+	return false;
+}
+
 void FDeferredShadingSceneRenderer::RenderHzb(FRDGBuilder& GraphBuilder, FRDGTextureRef SceneDepthTexture, const FBuildHZBAsyncComputeParams* AsyncComputeParams, Froxel::FRenderer& FroxelRenderer)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, HZB, "HZB");
@@ -1917,12 +1935,17 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 	UE::SVT::GetStreamingManager().BeginAsyncUpdate(GraphBuilder);
 
-	bool bVisualizeNanite = false;
-	if (bNaniteEnabled)
+	const bool bNaniteStreamingUpdate = ShouldUpdateNaniteStreaming();
+
+	if (bNaniteStreamingUpdate)
 	{
 		Nanite::GGlobalResources.Update(GraphBuilder);
 		Nanite::GStreamingManager.BeginAsyncUpdate(GraphBuilder);
+	}
 
+	bool bVisualizeNanite = false;
+	if (bNaniteEnabled)
+	{
 		FNaniteVisualizationData& NaniteVisualization = GetNaniteVisualizationData();
 		if (Views.Num() > 0)
 		{
@@ -2224,7 +2247,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		AddDitheredStencilFillPass(GraphBuilder, Views, SceneTextures.Depth.Target, DepthPass);
 	}
 
-	if (bNaniteEnabled)
+	if (bNaniteStreamingUpdate)
 	{
 		// Must happen before any Nanite rendering in the frame
 		Nanite::GStreamingManager.EndAsyncUpdate(GraphBuilder);

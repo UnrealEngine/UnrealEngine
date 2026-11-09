@@ -384,6 +384,8 @@ public:
 
 	virtual bool ShouldRenderNanite() const override;
 
+	bool ShouldUpdateNaniteStreaming() const;
+
 	virtual bool ShouldBuildWorldLightGrid(const FViewInfo& View) const override;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
