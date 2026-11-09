@@ -108,6 +108,14 @@ public:
 	// Sets the variables owner ptr (transient WT data).
 	UE_API void SetVariablesOwner(FUAFAssetInstance* InVariablesOwner);
 
+	// Address of the nearest injection site above the node that produced this notify, or null (see FUAFNotifyDispatchEntry::InjectionSite).
+	// The site is alive while the notify's Begin is dispatched. Afterwards, compare it only: it can name a destroyed site.
+	// Only an inline handler (RunNativeHandlerOnGameThread() returns false) may dereference it, as a game thread handler runs later.
+	UE_API const void* GetInjectionSite() const;
+
+	// Sets the injection site of the notify.
+	void SetInjectionSite(const void* InInjectionSite);
+
 private:
 
 	// Authored start time of the notify in the animation, in seconds.
@@ -160,6 +168,9 @@ private:
 
 	// Live shared variable owner the handler can read / write. Raw ptr into temp WT data, do not cache.
 	FUAFAssetInstance* VariablesOwner = nullptr;
+
+	// See FUAFNotifyDispatchEntry::InjectionSite.
+	const void* InjectionSite = nullptr;
 };
 
 #undef UE_API

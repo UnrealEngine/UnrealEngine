@@ -10,10 +10,13 @@
 #include "StructUtils/InstancedStruct.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonUtils.h"
 #include "UAF/AbstractSkeleton/LabelBinding.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
+#include "UAF/AnimOpCore/UAFAnimOpNotifyEvaluator.h"
+#include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/Notify/UAFNotifyInjectedModifierDesc.h"
 #include "UAF/Notify/UAFSpawnModifierNotifyState.h"
 #include "UAF/PoseAttribute/IUAFPoseAttributeProvider.h"
@@ -573,6 +576,99 @@ namespace UE::UAF
 	{
 		return MakeAnimNode<FUAFTestNotifySpawnedModifierNode>(Context, Desc);
 	}
+
+	// Types for the injection site scope tests (Animation.UAF.NotifyHandler.InjectionSiteScope).
+
+	// (N in, 1 out) op that keeps the pose of its first input. With an id, it adds a current and a predicted notify that
+	// carry the id as their instance id and the current injection site, as a decompress AnimOp does.
+	// With no input it pushes no pose, so a leaf only works in notify evaluation.
+	USTRUCT()
+	struct FUAFTestScopeAnimOp : public FUAFAnimOp
+	{
+		GENERATED_BODY()
+		UAF_DECLARE_ANIMOP(FUAFTestScopeAnimOp)
+
+		explicit FUAFTestScopeAnimOp(uint8 InNumInputs = 0, int32 InId = 0)
+			: FUAFAnimOp(InNumInputs, 1)
+			, Id(InId)
+		{
+			InitializeAs<FUAFTestScopeAnimOp>();
+		}
+
+		virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override
+		{
+			for (int32 InputIndex = 1; InputIndex < GetNumInputs(); ++InputIndex)
+			{
+				const FPoseValueBundleCoWRef Unused = Evaluator.GetEvaluationStack().Pop();
+			}
+		}
+
+		virtual void EvaluateNotifies(FUAFAnimOpNotifyEvaluator& Evaluator) override
+		{
+			if (Id == 0)
+			{
+				return;
+			}
+
+			for (TArray<FUAFNotifyDispatchEntry>* Notifies : { &Evaluator.GetNotifies(), &Evaluator.GetPredictedNotifies() })
+			{
+				FUAFNotifyDispatchEntry& Entry = Notifies->AddDefaulted_GetRef();
+				Entry.Ref.SetNotifyInstanceID(Id);
+				Entry.InjectionSite = Evaluator.GetInjectionSite();
+			}
+		}
+
+		int32 Id = 0;
+	};
+
+	// A node over any number of children, whose FUAFTestScopeAnimOp consumes them all.
+	class FTestScopeNode : public FUAFAnimNode
+	{
+	public:
+		FTestScopeNode(FUAFAnimGraphUpdateContext& Context, int32 InId)
+			: FUAFAnimNode(Context)
+			, ScopeAnimOp(0, InId)
+		{
+			InitializeAs<FTestScopeNode>(Context);
+			SetPostAnimOp(&ScopeAnimOp);
+		}
+
+		void TestAddChild(const FUAFAnimNodePtr& Child)
+		{
+			AddChild(Child);
+			ScopeAnimOp = FUAFTestScopeAnimOp(static_cast<uint8>(GetNumChildren()), ScopeAnimOp.Id);
+		}
+
+		FUAFTestScopeAnimOp ScopeAnimOp;
+	};
+
+	// Makes a FTestScopeNode with an id, over the nodes made from Children.
+	USTRUCT()
+	struct FUAFTestScopeNodeDesc : public FUAFAnimNodeDesc
+	{
+		GENERATED_BODY()
+
+		UPROPERTY()
+		int32 Id = 0;
+
+		UPROPERTY()
+		TArray<FUAFAnimNodeDescEx> Children;
+
+		// FUAFAnimNodeDesc impl
+		virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override
+		{
+			const FUAFAnimNodePtr Node = MakeAnimNode<FTestScopeNode>(Context, Id);
+			FTestScopeNode& ScopeNode = static_cast<FTestScopeNode&>(*Node.GetReference());
+			for (const FUAFAnimNodeDescEx& Child : Children)
+			{
+				if (const FUAFAnimNodeDesc* ChildDesc = Child.Get().GetPtr())
+				{
+					ScopeNode.TestAddChild(ChildDesc->CreateInstance(Context));
+				}
+			}
+			return Node;
+		}
+	};
 }
 
 // Immediate spawn-modifier notify that spawns the test modifier above for its span duration.
@@ -586,8 +682,13 @@ public:
 	{
 		TInstancedStruct<UE::UAF::FUAFNotifyInjectedModifierDesc> Desc;
 		Desc.InitializeAs<UE::UAF::FUAFTestNotifySpawnedInjectedModifierDesc>();
+		Desc.GetMutable<UE::UAF::FUAFTestNotifySpawnedInjectedModifierDesc>().Desc.Tag = ModifierTag;
 		return Desc;
 	}
+
+	// The tag of the spawned test modifier, so a test can tell which notify spawned it.
+	UPROPERTY()
+	int32 ModifierTag = 0;
 };
 
 // ---------------------------------------------------------------------------------------------

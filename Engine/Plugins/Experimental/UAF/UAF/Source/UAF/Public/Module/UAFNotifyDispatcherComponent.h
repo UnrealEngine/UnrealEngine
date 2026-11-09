@@ -59,6 +59,14 @@ struct FUAFNotifyModifierSpawnRequest
 	// The producing span. Its NotifyInstanceID keys the spawned node's lifetime.
 	UPROPERTY()
 	FAnimNotifyEventReference SpanIdentity;
+
+	// The only injection site that may claim this request, or null to let any site with the tag claim it.
+	// The spawn handler sets it to the nearest site around the player with the request's tag.
+	// See FUAFNotifyDispatchEntry::InjectionSite.
+	const void* TargetInjectionSite = nullptr;
+
+	// Set when the target site is destroyed before it claims this request. No site claims it then, and its span End cancels it.
+	bool bTargetDestroyed = false;
 };
 
 struct FUAFNotifyEvaluationContext
