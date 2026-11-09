@@ -150,6 +150,37 @@ TEST_CASE("DerivedData::Cache::Chunks", "[DerivedData]")
 		CHECK(OkCount == 2);
 	}
 
+	SECTION("Chunks of one key with different locations become separate requests")
+	{
+		ITestCacheStore* Local = CreateTestCacheStore(TEXT("Local"), StoreOwner,
+			ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::None);
+		ITestCacheStore* Remote = CreateTestCacheStore(TEXT("Remote"), StoreOwner,
+			ECacheStoreFlags::Remote | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::None);
+
+		const FValueWithId Value0(Id0, CreateIndexValue(0, 1024));
+		const FValueWithId Value1(Id1, CreateIndexValue(0, 1024));
+		Remote->AddRecord(KeyA, {Value0, Value1});
+
+		FRequestOwner Owner(EPriority::Blocking);
+		EStatus LocalOnlyStatus = EStatus::Ok;
+		EStatus DefaultStatus = EStatus::Error;
+		Cache->GetChunks(
+			{
+				{Name, KeyA, Id0, 0, 16 * sizeof(uint32), {}, ECachePolicy::QueryLocal, 0},
+				{Name, KeyA, Id1, 0, 16 * sizeof(uint32), {}, ECachePolicy::Default, 1},
+			},
+			Owner,
+			[&LocalOnlyStatus, &DefaultStatus](FCacheGetChunkResponse&& Response)
+			{
+				(Response.UserData == 0 ? LocalOnlyStatus : DefaultStatus) = Response.Status;
+			});
+		Owner.Wait();
+
+		// The chunk that may query only local stores is not routed to the remote store that holds it.
+		CHECK(LocalOnlyStatus == EStatus::Error);
+		CHECK(DefaultStatus == EStatus::Ok);
+	}
+
 	SECTION("A chunk request for a whole value replicates it to a later local store")
 	{
 		ITestCacheStore* Local0 = CreateTestCacheStore(TEXT("Local0"), StoreOwner,
