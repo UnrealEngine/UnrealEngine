@@ -4,10 +4,7 @@
 #include "Tests/CompositeTestHelpers.h"
 #include "ColorManagement/TransferFunctions.h"
 #include "RenderGraphUtils.h"
-#include "ScreenPass.h"
 #include "RHIGPUReadback.h"
-#include "SceneTexturesConfig.h"
-#include "Math/Float16Color.h"
 #include "Misc/AutomationTest.h"
 #include <limits>
 
@@ -27,11 +24,8 @@ struct FScenario
 {
 	FIntPoint Size = GTestViewSize;
 	EEncoding Encoding = EEncoding::Linear;
-	EPixelFormat InputFormat = PF_A32B32G32R32F;
-	EPixelFormat SceneColorFormat = PF_Unknown;
 	float Gamma = GTestDisplayGamma;
 	bool bInvertedAlpha = false;
-	bool bOverrideOutput = true;
 	uint32 Frame = 0;
 	TOptional<uint32> FrameOverride;
 };
@@ -43,7 +37,7 @@ static FLinearColor ConvertColor(FLinearColor Color, const FScenario& Scenario, 
 		float& Value = Color.Component(Channel);
 		if (Scenario.Encoding == EEncoding::Gamma)
 		{
-			Value = FMath::Sign(Value) * FMath::Pow(FMath::Abs(Value), bEncode ? 1.0f / Scenario.Gamma : Scenario.Gamma);
+			Value = FMath::Pow(FMath::Max(Value, 0.0f), bEncode ? 1.0f / Scenario.Gamma : Scenario.Gamma);
 		}
 		else if (Scenario.Encoding == EEncoding::sRGB)
 		{
@@ -76,7 +70,7 @@ static TArray<FLinearColor> Render(
 		const FIntPoint InputExtent = Scenario.Size + InputOffset + FIntPoint(4, 7);
 		const FIntRect InputRect(InputOffset, InputOffset + Scenario.Size);
 		const FIntRect OutputRect(OutputOffset, OutputOffset + Scenario.Size);
-		FRDGTextureRef Input = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(InputExtent, Scenario.InputFormat, FClearValueBinding::Black, ETextureCreateFlags::None), TEXT("Chromatic.Input"));
+		FRDGTextureRef Input = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(InputExtent, PF_A32B32G32R32F,FClearValueBinding::Black, ETextureCreateFlags::None), TEXT("Chromatic.Input"));
 		FRDGTextureRef Output = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(OutputRect.Max, PF_A32B32G32R32F, FClearValueBinding::Black, ETextureCreateFlags::RenderTargetable), TEXT("Chromatic.Output"));
 		FChromaticUploadParameters* Upload = GraphBuilder.AllocParameters<FChromaticUploadParameters>();
 		Upload->Texture = Input;
@@ -87,20 +81,12 @@ static TArray<FLinearColor> Render(
 			uint8* Data = static_cast<uint8*>(RHICmdList.LockTexture2D(Upload->Texture->GetRHI(), 0, RLM_WriteOnly, Stride, false));
 			for (int32 Y = 0; Y < InputExtent.Y; ++Y)
 			{
-				uint8* Row = Data + Y * Stride;
+				FLinearColor* Row = reinterpret_cast<FLinearColor*>(Data + Y * Stride);
 				for (int32 X = 0; X < InputExtent.X; ++X)
 				{
 					const FIntPoint Pixel = FIntPoint(X, Y) - InputOffset;
-					const FLinearColor Color = Pixel.X >= 0 && Pixel.Y >= 0 && Pixel.X < Scenario.Size.X && Pixel.Y < Scenario.Size.Y
+					Row[X] = Pixel.X >= 0 && Pixel.Y >= 0 && Pixel.X < Scenario.Size.X && Pixel.Y < Scenario.Size.Y
 						? ConvertColor(Generator(Pixel.X, Pixel.Y), Scenario, true) : FLinearColor(8, 16, 32, 0.95f);
-					if (Scenario.InputFormat == PF_FloatRGBA)
-					{
-						reinterpret_cast<FFloat16Color*>(Row)[X] = FFloat16Color(Color);
-					}
-					else
-					{
-						reinterpret_cast<FLinearColor*>(Row)[X] = Color;
-					}
 				}
 			}
 			RHICmdList.UnlockTexture2D(Upload->Texture->GetRHI(), 0, false);
@@ -111,29 +97,10 @@ static TArray<FLinearColor> Render(
 		InputPass.Metadata.Encoding = Scenario.Encoding;
 		InputPass.Metadata.bInvertedAlpha = Scenario.bInvertedAlpha;
 		InputPass.Metadata.Filter = SF_Point;
-		const FScreenPassRenderTarget ReadbackOutput(Output, OutputRect, ERenderTargetLoadAction::ENoAction);
-		if (Scenario.bOverrideOutput)
-		{
-			Inputs.OverrideOutput = ReadbackOutput;
-		}
+		Inputs.OverrideOutput = FScreenPassRenderTarget(Output, OutputRect, ERenderTargetLoadAction::ENoAction);
 		FPassContext Context;
 		Context.OutputViewRect = OutputRect;
-		const FSceneTexturesConfig SavedConfig = FSceneTexturesConfig::Get();
-		if (Scenario.SceneColorFormat != PF_Unknown)
-		{
-			FSceneTexturesConfig Config = SavedConfig;
-			Config.ColorFormat = Scenario.SceneColorFormat;
-			FSceneTexturesConfig::Set(Config);
-		}
-		const FPassTexture Result = Proxy.Add(GraphBuilder, View, Inputs, Context);
-		if (Scenario.SceneColorFormat != PF_Unknown)
-		{
-			FSceneTexturesConfig::Set(SavedConfig);
-		}
-		if (!Scenario.bOverrideOutput)
-		{
-			AddDrawTexturePass(GraphBuilder, View, Result.Texture, ReadbackOutput);
-		}
+		Proxy.Add(GraphBuilder, View, Inputs, Context);
 		AddEnqueueCopyPass(GraphBuilder, &Readback, Output);
 	}, [&Readback, &Scenario, &Pixels, OutputOffset](FRHICommandListImmediate& RHICmdList)
 	{
@@ -290,41 +257,6 @@ bool FCompositeChromaticUniformTest::RunTest(const FString& Parameter)
 			}
 		}
 	}
-	for (EPixelFormat SceneColorFormat : {PF_FloatR11G11B10, PF_FloatRGBA, PF_A32B32G32R32F})
-	{
-		Chromatic::FScenario Scenario;
-		Scenario.InputFormat = PF_FloatRGBA;
-		Scenario.SceneColorFormat = SceneColorFormat;
-		Scenario.bOverrideOutput = false;
-		const TArray<FLinearColor> Pixels = Chromatic::Render(Proxy, [Color](int32, int32) { return Color; }, Scenario);
-		bool bPreserved = true;
-		for (const FLinearColor& Pixel : Pixels)
-		{
-			bPreserved &= Pixel.Equals(Color, 1e-3f);
-		}
-		TestTrue(TEXT("Automatic output preserves transparent input regardless of scene color format"), bPreserved);
-	}
-	// Encoded input clips extreme RGB to FP16 range; linear FP32 input retains its range.
-	const FLinearColor HDRColor(100000, -200000, 1000, 0.4f);
-	for (EEncoding Encoding : {EEncoding::Linear, EEncoding::Gamma, EEncoding::sRGB})
-	{
-		Chromatic::FScenario Scenario;
-		Scenario.Encoding = Encoding;
-		Scenario.bOverrideOutput = false;
-		const TArray<FLinearColor> Pixels = Chromatic::Render(Proxy, [HDRColor](int32, int32) { return HDRColor; }, Scenario);
-		bool bPreserved = true;
-		for (const FLinearColor& Pixel : Pixels)
-		{
-			for (int32 Channel = 0; Channel < 4; ++Channel)
-			{
-				const float Expected = Encoding != EEncoding::Linear && Channel < 3
-					? FMath::Clamp(HDRColor.Component(Channel), -65504.0f, 65504.0f) : HDRColor.Component(Channel);
-				bPreserved &= FMath::IsFinite(Pixel.Component(Channel)) &&
-					FMath::IsNearlyEqual(Pixel.Component(Channel), Expected, 1e-3f * FMath::Max(1.0f, FMath::Abs(Expected)));
-			}
-		}
-		TestTrue(TEXT("HDR flat field respects decode limits and preserves coverage"), bPreserved);
-	}
 	return true;
 }
 
@@ -388,7 +320,7 @@ bool FCompositeChromaticFilteringTest::RunTest(const FString& Parameter)
 		Scenario.Encoding = Encoding;
 		Scenario.Gamma = 1.8f;
 		const TArray<FLinearColor> Encoded = Chromatic::Render(Proxy, Step, Scenario);
-		// Allows hardware bilinear precision; nonlinear filtering differs far more.
+		// Allows FP16 decode storage and hardware bilinear precision; nonlinear filtering differs far more.
 		TestTrue(TEXT("Decode before filtering, including non-default gamma"), Chromatic::MaxDifference(Linear, Encoded) < 2e-3f);
 	}
 	return true;

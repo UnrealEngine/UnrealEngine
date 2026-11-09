@@ -472,7 +472,10 @@ public:
 		PassDeclaredPrimaryOutputOverride.Reset();
 	}
 
-	/** Creates a zero-based target. PF_Unknown selects scene color; an explicit format preserves caller precision. */
+	/**
+	 * Creates a zero-based target. PF_Unknown selects scene color; an explicit format preserves caller precision.
+	 * Scene color always has alpha here: compositing requires r.PostProcessing.PropagateAlpha, which forces FloatRGBA or FP32.
+	 */
 	static UE_API FScreenPassRenderTarget CreateOutputRenderTarget(
 		FRDGBuilder& GraphBuilder,
 		const FSceneView& InView,

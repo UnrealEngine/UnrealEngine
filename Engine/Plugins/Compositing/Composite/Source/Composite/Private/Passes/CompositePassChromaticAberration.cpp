@@ -2,7 +2,6 @@
 
 #include "Passes/CompositePassChromaticAberration.h"
 #include "PixelShaderUtils.h"
-#include "PixelFormat.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "SceneView.h"
@@ -241,12 +240,9 @@ namespace UE::Composite::Private
 		}
 		if (!OutputTexture.IsValid())
 		{
+			// Do not narrow an FP32 input to scene color.
 			const EPixelFormat InputFormat = InputTexture.Texture->Desc.Format;
-			EPixelFormat OutputFormat = InputFormat == PF_A32B32G32R32F ? InputFormat : GetSceneColorFormatChecked();
-			if (GPixelFormats[OutputFormat].NumComponents < 4)
-			{
-				OutputFormat = PF_FloatRGBA;
-			}
+			const EPixelFormat OutputFormat = InputFormat == PF_A32B32G32R32F ? InputFormat : PF_Unknown;
 			OutputTexture = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect,
 				InputTexture.Texture->Desc, TEXT("CompositeChromaticAberrationOutput"), OutputFormat);
 		}
@@ -258,7 +254,6 @@ namespace UE::Composite::Private
 		if (bEncoded)
 		{
 			const FIntRect Rect(FIntPoint::ZeroValue, InputTexture.ViewRect.Size());
-			// DecodePS bounds RGB to FP16 range to keep wavelength sampling inexpensive.
 			const auto Desc = FRDGTextureDesc::Create2D(Rect.Size(), PF_FloatRGBA, FClearValueBinding::Black,
 				TexCreate_ShaderResource | TexCreate_RenderTargetable);
 			const FScreenPassRenderTarget Decoded(GraphBuilder.CreateTexture(Desc, TEXT("CompositeChromatic.LinearInput")), Rect, ERenderTargetLoadAction::ENoAction);

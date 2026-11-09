@@ -258,7 +258,6 @@ void DecodePS(float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
 	float2 InputUV = (UV * Input_ViewportSize + Input_ViewportMin) * Input_ExtentInverse;
 	float4 C = Input_Texture.SampleLevel(Input_Sampler, clamp(InputUV, Input_UVViewportBilinearMin, Input_UVViewportBilinearMax), 0);
 	// RGB encoding is independent of alpha convention; leave stored alpha unchanged here.
-	// Limit extreme decoded HDR to the finite FP16 range before filtering.
-	C.rgb = clamp(CompositeDecode(C.rgb, SourceEncoding, DisplayGamma.x), -65504.0, 65504.0);
+	C.rgb = CompositeDecode(C.rgb, SourceEncoding, DisplayGamma.x);
 	OutColor = C;
 }
