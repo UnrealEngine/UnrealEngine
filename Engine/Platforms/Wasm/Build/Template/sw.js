@@ -55,7 +55,8 @@ const isLate = (entry) => !!(entry && entry.late);
 // reads it ahead (tierStartFiles skips late files)
 const isTierContainer = (url, entry) => !!(entry && entry.tier) && /\/Content\/TierPaks\//.test(url);
 // The tier each page picked, by its bound file list (manifestFor: one map per page), for the warm release that waits for that
-// tier's start files and for the tier-tagged late files of the page's ready release. A fallback's re-post (wasm-loader.js, the
+// tier's start files and for the tier-tagged late files of a ready release whose message names no known tier (a page from before
+// 'prefetch-late' carried one; a worker restarted since the pick has lost this). A fallback's re-post (wasm-loader.js, the
 // RHI's 'ue-webgpu-tier' event) replaces the pick, so at ready this is the tier the RHI runs. Per page, not per worker: one worker serves every open page and its I/O workers, and another page of the
 // site may have picked another tier
 const tierPicked = new WeakMap();
@@ -80,7 +81,8 @@ self.addEventListener('message', (event) => {
   const from = event.source && event.source.id;
   if (event.data && event.data.type === 'bind' && from) event.waitUntil(bind(from, event.data.files));
   if (event.data && event.data.type === 'prefetch') event.waitUntil(prefetch(from));
-  if (event.data && event.data.type === 'prefetch-late') event.waitUntil(prefetchLate(from, 'page'));
+  // the ready release names the tier the page's game runs (wasm-loader.js postLate: the RHI's, else the pick)
+  if (event.data && event.data.type === 'prefetch-late') event.waitUntil(prefetchLate(from, 'page', event.data.tier));
   if (event.data && event.data.type === 'prefetch-tier') event.waitUntil(prefetchTier(from, event.data.tier));
   // the page's WebAssembly.Module exists: the module's downloaded chunks that page read are detached (moduleCompiled)
   if (event.data && event.data.type === 'module-compiled' && typeof event.data.url === 'string') moduleCompiled(event.data.url, from);
@@ -262,8 +264,9 @@ async function prefetchFile(clientId, url) {
   if (cacheable(href, entry) && await fits(entry.size)) await fill(href, entry);
 }
 // from: 'page', the game is ready (the page's 'prefetch-late'); 'timer', the worker's own release 20 s after the boot containers;
-// 'warm', a warm visit that releases the late containers at once, during the start
-async function prefetchLate(clientId, from) {
+// 'warm', a warm visit that releases the late containers at once, during the start. posted: the tier the page's ready release
+// names ('mobile' for forward, as in 'prefetch-tier')
+async function prefetchLate(clientId, from, posted) {
   const map = await manifestFor(clientId);
   released.add(map);
   lateReleased = true;
@@ -272,12 +275,14 @@ async function prefetchLate(clientId, from) {
   // tier known then: the RHI has decided by ready, and a fallback's re-post has replaced the pick. A release before ready (a warm
   // visit's, or the worker's 20 s one) loads only the untagged late files, so a start whose RHI falls back from the pick never loads
   // the pick's cold code; the tier's late files then load at ready, or at a fallback's re-post that comes before it (prefetchTier;
-  // a first pick after such a release is a guess and loads none)
-  const tier = from === 'page' ? tierPicked.get(map) : undefined;
+  // a first pick after such a release is a guess and loads none). The tier the message names comes first: this worker may have
+  // restarted since the pick (tierPicked is in its memory only); a message with no known tier (an older page) uses the pick or re-post
+  const named = posted === 'mobile' ? 'forward' : posted;
+  const tier = from !== 'page' ? undefined : TIERS.includes(named) ? named : tierPicked.get(map);
   if (from === 'page') readyReleased.add(map);
   const late = pageLate(map, tier);
   if (tier) lateTiersLoaded(map).add(tier);
-  post({ type: 'log', text: `SW LATE released: ${late.length} files (${late.map(([url]) => url.split('/').pop()).join(', ')})` });
+  post({ type: 'log', text: `SW LATE released: ${late.length} files (${late.map(([url]) => url.split('/').pop()).join(', ')}), tier ${tier || 'none'}` });
   // The later chunks' containers (the gameplay maps) load first, and the late text pak's chunk (a late .pak: text and fonts a
   // visit rarely reads; 62 MB of Brotli on Lyra) after them: sharing the link with it, a first visit's travel to a map soon after
   // ready waited for that map's container (a read of a container still loading waits until its sequential load reaches the
