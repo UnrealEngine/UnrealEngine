@@ -30,6 +30,11 @@ class FObjectPostSaveContext;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogSemanticSearch, Log, All);
 
+namespace UE::SemanticSearch
+{
+struct FAssetIndexingContext;
+}
+
 namespace UE::SemanticSearch::Private
 {
 
@@ -107,10 +112,18 @@ private:
 	 *  Other targets reset to Flat and persist that preference. */
 	void RebuildVectorIndexForProvider(int32 NewDimension);
 
-	void FilterIndexableAssets(TArray<FAssetData>& Assets, TArray<FSearchCacheSessionPtr>& Sessions) const;
+	/** Removes the assets no active cache can hold. Any thread. */
+	void FilterIndexableAssets(TArray<FAssetData>& Assets, TConstArrayView<FSearchCacheSessionPtr> Sessions) const;
 
-	/** Transfer filtered saved assets to a worker for bounded DDC batch submission. */
+	/**
+	 * Index saved assets: filter them on a worker, then start progress on the game thread and transfer them to a worker
+	 * for bounded DDC batch submission. Game thread.
+	 */
 	void IndexAssetsBatch(TArray<FAssetData>&& AssetsToIndex, bool bBuildOnMiss, TArray<FSearchCacheSessionPtr> Sessions);
+
+	/** The game thread part of IndexAssetsBatch, once its assets are filtered. */
+	void StartIndexingBatch(TArray<FAssetData>&& AssetsToIndex, bool bBuildOnMiss, TArray<FSearchCacheSessionPtr> Sessions,
+		const FAssetIndexingContext& Context, uint32 IndexId);
 
 	void StartIndexingPreparation(EIndexingMode Mode, bool bBuildOnMiss = true, bool bSkipFailed = true);
 	void SubmitPreparedIndexing();

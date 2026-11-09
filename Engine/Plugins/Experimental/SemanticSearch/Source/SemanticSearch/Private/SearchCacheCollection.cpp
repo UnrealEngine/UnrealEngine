@@ -99,28 +99,64 @@ namespace
 	}
 }
 
+FSearchCacheRoots::FSearchCacheRoots(TArray<FString> InRoots)
+{
+	Add(MoveTemp(InRoots));
+}
+
+bool FSearchCacheRoots::Add(TArray<FString> InRoots)
+{
+	const int32 PreviousCount = Roots.Num();
+	for (FString& Root : InRoots)
+	{
+		bool bAlreadyPresent = false;
+		RootSet.Add(Root, &bAlreadyPresent);
+		if (!bAlreadyPresent)
+		{
+			Roots.Add(MoveTemp(Root));
+		}
+	}
+	return Roots.Num() != PreviousCount;
+}
+
+bool FSearchCacheRoots::Contains(FStringView Path) const
+{
+	if (Roots.Num() <= MaxRootsToCompare)
+	{
+		return IsWithinRoots(Path, Roots);
+	}
+	// A root matches when it's the path or the path continues with '/' after it, so only the prefixes that end at a '/'
+	// or at the end of the path can match.
+	for (int32 Length = 1; Length <= Path.Len(); ++Length)
+	{
+		if (Length == Path.Len() || Path[Length] == TEXT('/'))
+		{
+			const FStringView Prefix = Path.Left(Length);
+			if (RootSet.ContainsByHash(GetTypeHash(Prefix), Prefix))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 bool FSearchCacheSession::Owns(FStringView AssetPath) const
 {
 	FReadScopeLock Scope(RootsLock);
-	return IsWithinRoots(AssetPath, Roots);
+	return Roots.Contains(AssetPath);
 }
 
 TArray<FString> FSearchCacheSession::GetRoots() const
 {
 	FReadScopeLock Scope(RootsLock);
-	return Roots;
+	return Roots.Get();
 }
 
 bool FSearchCacheSession::AddRoots(TArray<FString> InRoots)
 {
 	FWriteScopeLock Scope(RootsLock);
-	const int32 PreviousCount = Roots.Num();
-	for (FString& Root : InRoots)
-	{
-		Roots.AddUnique(MoveTemp(Root));
-	}
-
-	return Roots.Num() != PreviousCount;
+	return Roots.Add(MoveTemp(InRoots));
 }
 
 TArray<FSearchCacheCollection::FFile> FSearchCacheCollection::Snapshot() const
@@ -241,7 +277,7 @@ bool FSearchCacheCollection::OpenSplit(const FString& BasePath, TArray<FString> 
 	bool bStartupCache = false;
 	{
 		FScopeLock Scope(&FilesLock);
-		BaseRoots = MoveTemp(InBaseRoots);
+		BaseRoots = FSearchCacheRoots(MoveTemp(InBaseRoots));
 		bSplit = true;
 		bNeedsPrune = true;
 		bStartupCache = Files.Num() == 1 && Files[0].Path.IsEmpty();
@@ -383,7 +419,7 @@ TSharedPtr<FAssetSearchCache, ESPMode::ThreadSafe> FSearchCacheCollection::FindO
 		}
 	}
 
-	if (!Files.IsEmpty() && (!bSplit || IsWithinRoots(AssetPath, BaseRoots)))
+	if (!Files.IsEmpty() && (!bSplit || BaseRoots.Contains(AssetPath)))
 	{
 		return Files[0].Cache;
 	}
@@ -874,9 +910,10 @@ bool FSearchCacheCollection::FindRecordsOutsideRoots(const FSearchCacheSessionPt
 	{
 		if (File.Session == Session)
 		{
-			return File.Cache->Enumerate([Roots, &OutIDs](const FAssetSearchCacheMetadata& Record)
+			const FSearchCacheRoots RootLookup{TArray<FString>(Roots)};
+			return File.Cache->Enumerate([&RootLookup, &OutIDs](const FAssetSearchCacheMetadata& Record)
 			{
-				if (!IsWithinRoots(Record.AssetPath, Roots))
+				if (!RootLookup.Contains(Record.AssetPath))
 				{
 					OutIDs.Add(Record.ID);
 				}

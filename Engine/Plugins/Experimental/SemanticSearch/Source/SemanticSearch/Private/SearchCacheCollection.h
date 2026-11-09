@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AssetSearchCache.h"
+#include "Containers/Set.h"
 #include "Containers/StringView.h"
 #include "HAL/CriticalSection.h"
 #include "Templates/SharedPointer.h"
@@ -13,6 +14,39 @@
 
 namespace UE::SemanticSearch
 {
+
+/**
+ * Package path roots, such as "/Game" or "/PluginName", in the order they were added. A path is within a root when it
+ * is the root or under it. Many roots, such as one per plugin, are looked up by each of the path's prefixes instead of
+ * compared one by one.
+ */
+class FSearchCacheRoots
+{
+public:
+	FSearchCacheRoots() = default;
+	explicit FSearchCacheRoots(TArray<FString> InRoots);
+
+	/** Adds the roots not already present, ignoring case. Returns whether any were added. */
+	bool Add(TArray<FString> InRoots);
+	bool Contains(FStringView Path) const;
+	const TArray<FString>& Get() const { return Roots; }
+
+private:
+	struct FRootKeyFuncs : BaseKeyFuncs<FString, FString, false>
+	{
+		static const FString& GetSetKey(const FString& Element) { return Element; }
+		static bool Matches(const FString& A, const FString& B) { return A.Equals(B, ESearchCase::IgnoreCase); }
+		static bool Matches(const FString& A, FStringView B) { return B.Equals(A, ESearchCase::IgnoreCase); }
+		static uint32 GetKeyHash(const FString& Key) { return GetTypeHash(Key); }
+		static uint32 GetKeyHash(FStringView Key) { return GetTypeHash(Key); }
+	};
+
+	/** Up to this many roots, comparing each is cheaper than hashing the path's prefixes. */
+	static constexpr int32 MaxRootsToCompare = 8;
+
+	TArray<FString> Roots;
+	TSet<FString, FRootKeyFuncs> RootSet;
+};
 
 /** A request keeps its original session even if the same project is reopened. */
 struct FSearchCacheSession
@@ -29,7 +63,7 @@ struct FSearchCacheSession
 
 private:
 	mutable FRWLock RootsLock;
-	TArray<FString> Roots;
+	FSearchCacheRoots Roots;
 };
 
 using FSearchCacheSessionPtr = TSharedPtr<FSearchCacheSession, ESPMode::ThreadSafe>;
@@ -142,7 +176,7 @@ private:
 	mutable FCriticalSection FilesLock;
 	TArray<FFile> Files;
 	FAssetSearchCachePolicy Policy;
-	TArray<FString> BaseRoots;
+	FSearchCacheRoots BaseRoots;
 	bool bSplit = false;
 	bool bNeedsPrune = true;
 	uint64 ContentRevision = 0;

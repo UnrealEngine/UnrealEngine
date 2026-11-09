@@ -75,6 +75,8 @@ static std::atomic<bool> GSemanticSearchShuttingDown{false};
 /** Rooted scans that have not handed their assets to a batch yet. Static, since a query callback the index drops at exit
  *  can release one after the module. */
 static std::atomic<int32> GPreparingRootScans{0};
+/** Indexing batches a worker is filtering, which haven't started yet. */
+static std::atomic<int32> GFilteringIndexingBatches{0};
 
 /** Version hash of each root passed to MountReferencedContent, keyed by root without the trailing slash. */
 static FRWLock GReferencedContentLock;
@@ -806,7 +808,8 @@ FString FSemanticSearchModule::GetSavedIndexPath()
 bool FSemanticSearchModule::IsIndexingInProgress() const
 {
 	return IsEnabled() && (bIndexingInProgress.load(std::memory_order_acquire)
-		|| bPreparingIndexing.load(std::memory_order_acquire) || GPreparingRootScans.load(std::memory_order_acquire) > 0);
+		|| bPreparingIndexing.load(std::memory_order_acquire) || GPreparingRootScans.load(std::memory_order_acquire) > 0
+		|| GFilteringIndexingBatches.load(std::memory_order_acquire) > 0);
 }
 
 FSemanticSearchModule& FSemanticSearchModule::Get()
@@ -2146,7 +2149,8 @@ FSemanticSearchIndexStats FSemanticSearchModule::GetIndexStats() const
 	// Treat the brief "click received, async work in flight but progress not started yet" window
 	// as busy too, so buttons don't feel unresponsive while the op spins up.
 	Stats.bIsIndexing = bActivelyIndexing || bHasPendingIndexingOp || bPreparingIndexing.load(std::memory_order_acquire)
-		|| GPreparingRootScans.load(std::memory_order_acquire) > 0;
+		|| GPreparingRootScans.load(std::memory_order_acquire) > 0
+		|| GFilteringIndexingBatches.load(std::memory_order_acquire) > 0;
 
 	return Stats;
 }
@@ -2539,23 +2543,24 @@ void FSemanticSearchModule::IndexAllAssets(bool bForceBuild)
 	StartIndexingPreparation(EIndexingMode::All, bBuildOnMiss, !bForceBuild);
 }
 
-void FSemanticSearchModule::FilterIndexableAssets(TArray<FAssetData>& Assets, TArray<FSearchCacheSessionPtr>& Sessions) const
+void FSemanticSearchModule::FilterIndexableAssets(TArray<FAssetData>& Assets, TConstArrayView<FSearchCacheSessionPtr> Sessions) const
 {
-	// Keep captured sessions first so prepared assets cannot migrate from a closed project to its replacement.
-	for (const FSearchCacheSessionPtr& Session : CaptureProjectSessions())
+	TRACE_CPUPROFILER_EVENT_SCOPE(SemanticSearch_FilterIndexableAssets);
+	Assets.RemoveAll([this, Sessions](const FAssetData& Asset)
 	{
-		Sessions.AddUnique(Session);
-	}
-	Assets.RemoveAll([this, &Sessions](const FAssetData& Asset)
-	{
-		return !CanIndexAsset(Asset.PackageName.ToString(), Sessions);
+		FNameBuilder PackageName(Asset.PackageName);
+		return !CanIndexAsset(PackageName.ToView(), Sessions);
 	});
 }
 
 void FSemanticSearchModule::IndexAssetsBatch(TArray<FAssetData>&& AssetsToIndex, bool bBuildOnMiss, TArray<FSearchCacheSessionPtr> Sessions)
 {
 	check(IsInGameThread());
-	FilterIndexableAssets(AssetsToIndex, Sessions);
+	// Keep captured sessions first so prepared assets cannot migrate from a closed project to its replacement.
+	for (const FSearchCacheSessionPtr& Session : CaptureProjectSessions())
+	{
+		Sessions.AddUnique(Session);
+	}
 	const FAssetIndexingContext Context = FAssetProcessorManager::Get().CaptureIndexingContext();
 	if (AssetsToIndex.IsEmpty() || !Context.EmbeddingProvider)
 	{
@@ -2564,7 +2569,64 @@ void FSemanticSearchModule::IndexAssetsBatch(TArray<FAssetData>&& AssetsToIndex,
 		return;
 	}
 
-	const uint32 CurIndexId = FHybridSearchIndex::Get().GetIndexId();
+	// Checking a large batch against the caches can take a while, so a worker does it. Until the batch starts or is
+	// dropped, the guard reports indexing as in progress.
+	struct FFilteringGuard
+	{
+		FFilteringGuard()
+		{
+			GFilteringIndexingBatches.fetch_add(1, std::memory_order_acq_rel);
+		}
+		~FFilteringGuard()
+		{
+			GFilteringIndexingBatches.fetch_sub(1, std::memory_order_acq_rel);
+		}
+	};
+	struct FFilteringBatch
+	{
+		TArray<FAssetData> Assets;
+		TArray<FSearchCacheSessionPtr> Sessions;
+	};
+	const TSharedRef<FFilteringBatch, ESPMode::ThreadSafe> Batch = MakeShared<FFilteringBatch, ESPMode::ThreadSafe>();
+	Batch->Assets = MoveTemp(AssetsToIndex);
+	Batch->Sessions = MoveTemp(Sessions);
+
+	IndexingPreparationTasks.RemoveAll([](const FGraphEventRef& Task)
+	{
+		return Task->IsComplete();
+	});
+	const FGraphEventRef Filtered = FFunctionGraphTask::CreateAndDispatchWhenReady(
+		[this, Batch]()
+		{
+			FilterIndexableAssets(Batch->Assets, Batch->Sessions);
+		}, TStatId(), nullptr, ENamedThreads::AnyBackgroundThreadNormalTask);
+	IndexingPreparationTasks.Add(Filtered);
+	// Tracked like the filtering, so shutdown waits for the continuation as well.
+	IndexingPreparationTasks.Add(FFunctionGraphTask::CreateAndDispatchWhenReady(
+		[this, Batch, bBuildOnMiss, Context, IndexId = FHybridSearchIndex::Get().GetIndexId(),
+			Filtering = TSharedPtr<FFilteringGuard>(MakeShared<FFilteringGuard>())]() mutable
+		{
+			// Release the guard first, so the index change StartIndexingBatch broadcasts reports the final state.
+			Filtering.Reset();
+			StartIndexingBatch(MoveTemp(Batch->Assets), bBuildOnMiss, MoveTemp(Batch->Sessions), Context, IndexId);
+		}, TStatId(), Filtered, ENamedThreads::GameThread));
+	FHybridSearchIndex::Get().OnIndexChanged().Broadcast(true);
+}
+
+void FSemanticSearchModule::StartIndexingBatch(TArray<FAssetData>&& AssetsToIndex, bool bBuildOnMiss, TArray<FSearchCacheSessionPtr> Sessions,
+	const FAssetIndexingContext& Context, uint32 IndexId)
+{
+	check(IsInGameThread());
+	// Canceling indexing changes the index ID, and changing the provider or processors changes the context.
+	if (AssetsToIndex.IsEmpty() || !IsEnabled() || IndexId != FHybridSearchIndex::Get().GetIndexId()
+		|| !FAssetProcessorManager::Get().IsIndexingContextCurrent(Context))
+	{
+		ClearIndexingPending();
+		FHybridSearchIndex::Get().OnIndexChanged().Broadcast(true);
+		return;
+	}
+
+	const uint32 CurIndexId = IndexId;
 	const uint32 CurEpoch = IndexingEpoch;
 	ApplyHttpOverrides();
 	OnBatchIndexingStarted(AssetsToIndex.Num());
