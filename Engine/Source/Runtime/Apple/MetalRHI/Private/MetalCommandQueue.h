@@ -92,8 +92,21 @@ public:
 
 	/**
 	 * Destroy every free allocator whose command buffers have all completed and been destroyed.
+	 * @param bOnlyRetired only destroy allocators that RetireAllAllocators retired.
 	 */
-	int32 TrimRetiredAllocators(uint64 LastRetiredFrameSignal);
+	int32 TrimAllocators(uint64 LastRetiredFrameSignal, bool bOnlyRetired);
+
+	/**
+	 * Stop handing out every allocator that exists now, including checked-out ones; each is destroyed
+	 * by TrimAllocators once its command buffers are gone. Returns the number newly retired.
+	 */
+	int32 RetireAllAllocators();
+
+	/** True while allocators retired by RetireAllAllocators are still waiting to be destroyed. Lock-free. */
+	bool HasRetiredAllocators() const
+	{
+		return NumRetiredAlive.load(std::memory_order_relaxed) > 0;
+	}
 
 private:
 	MTL4::CommandAllocator* MintAllocator();
@@ -127,8 +140,14 @@ private:
 		int32 OutstandingCommandBuffers = 0;
 
 		bool bReportedStuck = false;
+
+		// Set by RetireAllAllocators: never handed out again, destroyed once its command buffers are gone.
+		bool bRetired = false;
 	};
 	TMap<MTL4::CommandAllocator*, FAllocatorInfo> AllocatorInfos;
+
+	// Retired allocators not yet destroyed. Changed under PoolLock, read without it.
+	std::atomic<int32> NumRetiredAlive { 0 };
 
 	// Sum of LastKnownSize over AllocatorInfos, so the per-frame stats never walk the map.
 	uint64 TrackedAllocatedBytes = 0;
@@ -454,6 +473,9 @@ private:
 
 	std::atomic<uint64> CurrentAllocatorFrameSignal { 1 };
 	std::atomic<uint64> LastRetiredAllocatorFrameSignal { 0 };
+
+	// Runtime feature level at the last frame boundary; Num until the first one.
+	ERHIFeatureLevel::Type LastSeenFeatureLevel = ERHIFeatureLevel::Num;
 
 	// Peak simultaneous checkouts last frame.
 	uint32 PeakInUseLastFrame = 0;

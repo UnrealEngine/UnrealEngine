@@ -16,6 +16,8 @@
 #include "HAL/PlatformTLS.h"
 #include "HAL/ThreadManager.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "RenderUtils.h"
+#include "RHIStrings.h"
 
 #if !UE_BUILD_SHIPPING
 #import "MetalThirdParty.h"
@@ -42,7 +44,8 @@ static TAutoConsoleVariable<int32> CVarMetalCommandAllocatorTrimIntervalFrames(
 	300,
 	TEXT("Every N frames, destroy the free MTL4CommandAllocators whose command buffers have all completed\n")
 	TEXT("and been destroyed. reset() never shrinks an allocator, so without this, capacity grown by a\n")
-	TEXT("spike such as loading is kept for the rest of the session. 0 disables trimming."),
+	TEXT("spike such as loading is kept for the rest of the session. 0 disables this periodic trim;\n")
+	TEXT("allocators retired by a runtime feature level switch are still destroyed."),
 	ECVF_RenderThreadSafe);
 
 CSV_DEFINE_CATEGORY(MetalCommandAllocator, true);
@@ -83,9 +86,13 @@ MTL4::CommandAllocator* FMetalCommandAllocatorPool::AcquireAllocator()
 
 	// Ended this frame: reusable straight away, and deliberately NOT reset - reset is what needs
 	// GPU completion, plain reuse does not.
-	if (SameFrameReuse.Num() > 0)
+	for (int32 Index = SameFrameReuse.Num() - 1; !Result && Index >= 0; --Index)
 	{
-		Result = SameFrameReuse.Pop(EAllowShrinking::No);
+		if (!AllocatorInfos.FindChecked(SameFrameReuse[Index]).bRetired)
+		{
+			Result = SameFrameReuse[Index];
+			SameFrameReuse.RemoveAt(Index, EAllowShrinking::No);
+		}
 	}
 
 	// Otherwise only an allocator whose command buffers have all been destroyed will do, since this
@@ -98,6 +105,7 @@ MTL4::CommandAllocator* FMetalCommandAllocatorPool::AcquireAllocator()
 		{
 			const FAllocatorInfo& Info = AllocatorInfos.FindChecked(FreeAllocators[Index].Allocator);
 			if (Info.OutstandingCommandBuffers == 0
+				&& !Info.bRetired
 				&& (ChosenIndex == INDEX_NONE || Info.LastKnownSize > ChosenSize))
 			{
 				ChosenIndex = Index;
@@ -140,7 +148,7 @@ void FMetalCommandAllocatorPool::NotifyCommandBufferRetired(MTL4::CommandAllocat
 	--Info.OutstandingCommandBuffers;
 }
 
-int32 FMetalCommandAllocatorPool::TrimRetiredAllocators(uint64 LastRetiredFrameSignal)
+int32 FMetalCommandAllocatorPool::TrimAllocators(uint64 LastRetiredFrameSignal, bool bOnlyRetired)
 {
 	// Long enough past its frame retiring that a non-zero count means a command buffer was never
 	// destroyed, e.g. after a GPU hang, rather than one that is merely late.
@@ -166,11 +174,16 @@ int32 FMetalCommandAllocatorPool::TrimRetiredAllocators(uint64 LastRetiredFrameS
 				Info.bReportedStuck = true;
 			}
 
-			if (Info.OutstandingCommandBuffers != 0)
+			if (Info.OutstandingCommandBuffers != 0
+				|| (bOnlyRetired && !Info.bRetired))
 			{
 				continue;
 			}
 
+			if (Info.bRetired)
+			{
+				NumRetiredAlive.fetch_sub(1, std::memory_order_relaxed);
+			}
 			FreeAllocators.RemoveAtSwap(Index, EAllowShrinking::No);
 			TrackedAllocatedBytes -= Info.LastKnownSize;
 			AllocatorInfos.Remove(Allocator);
@@ -184,6 +197,22 @@ int32 FMetalCommandAllocatorPool::TrimRetiredAllocators(uint64 LastRetiredFrameS
 		DestroyAllocator(Allocator);
 	}
 	return Trimmed.Num();
+}
+
+int32 FMetalCommandAllocatorPool::RetireAllAllocators()
+{
+	FScopeLock Lock(&PoolLock);
+	int32 NumNewlyRetired = 0;
+	for (TPair<MTL4::CommandAllocator*, FAllocatorInfo>& Entry : AllocatorInfos)
+	{
+		if (!Entry.Value.bRetired)
+		{
+			Entry.Value.bRetired = true;
+			++NumNewlyRetired;
+		}
+	}
+	NumRetiredAlive.fetch_add(NumNewlyRetired, std::memory_order_relaxed);
+	return NumNewlyRetired;
 }
 
 int32 FMetalCommandAllocatorPool::GetCheckedOutCount() const
@@ -980,7 +1009,7 @@ void FMetal4CommandQueue::AdvanceAllocatorFrameSignalImpl(uint64 NewFrameSignal)
 	// Stamping parked allocators with the closing frame is only accurate if every command buffer that
 	// parked one has already been committed ahead of this frame's end-of-pipe payload. Reset and trim
 	// are gated on outstanding command buffers, not this stamp, which only dates an allocator for the
-	// stuck-allocator warning in TrimRetiredAllocators. RHI core
+	// stuck-allocator warning in TrimAllocators. RHI core
 	// guarantees that by holding new translates behind the previous submission's close; a concurrent
 	// translate could park an allocator here and commit it after the frame it gets stamped with.
 	checkf(!GRHIGlobals.SupportsConcurrentTranslateAndSubmit,
@@ -992,11 +1021,31 @@ void FMetal4CommandQueue::AdvanceAllocatorFrameSignalImpl(uint64 NewFrameSignal)
 
 	PeakInUseLastFrame = AllocatorPool.ConsumePeakInUse();
 
+	// A runtime feature level switch changes the workload wholesale, so every existing allocator is
+	// sized for work that no longer runs. Retire them all, including those in use now, rather than
+	// waiting for the periodic trim, which would also keep reusing the busy ones.
+	const ERHIFeatureLevel::Type FeatureLevel = GetRuntimeSwitchedFeatureLevel();
+	if (FeatureLevel != LastSeenFeatureLevel)
+	{
+		if (LastSeenFeatureLevel != ERHIFeatureLevel::Num)
+		{
+			const int32 NumRetired = AllocatorPool.RetireAllAllocators();
+			UE_LOGF(LogMetal, Display, "Runtime feature level now %ls (was %ls): retiring %d MTL4CommandAllocator(s)",
+				*LexToString(FeatureLevel), *LexToString(LastSeenFeatureLevel), NumRetired);
+		}
+		LastSeenFeatureLevel = FeatureLevel;
+	}
+
+	const uint64 LastRetired = LastRetiredAllocatorFrameSignal.load(std::memory_order_relaxed);
 	[[maybe_unused]] int32 NumTrimmed = 0;
 	const int32 TrimIntervalFrames = CVarMetalCommandAllocatorTrimIntervalFrames.GetValueOnAnyThread();
 	if (TrimIntervalFrames > 0 && (ClosingSignal % uint64(TrimIntervalFrames)) == 0)
 	{
-		NumTrimmed = AllocatorPool.TrimRetiredAllocators(LastRetiredAllocatorFrameSignal.load(std::memory_order_relaxed));
+		NumTrimmed = AllocatorPool.TrimAllocators(LastRetired, /*bOnlyRetired*/ false);
+	}
+	else if (AllocatorPool.HasRetiredAllocators())
+	{
+		NumTrimmed = AllocatorPool.TrimAllocators(LastRetired, /*bOnlyRetired*/ true);
 	}
 
 #if CSV_PROFILER_STATS
