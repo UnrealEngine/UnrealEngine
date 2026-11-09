@@ -9,8 +9,9 @@
 // response file (QuotePassThrough), and a --use-port file whose path em++ would cut at a folder's ':' is passed relative to the
 // link's working directory (GetLoadablePortArgument). Shell text with its own quoting goes in the target's
 // WasmPlatform.ExtraLinkArgs. A --use-port file and the files under its folder are link inputs (GetPortPackageFiles): editing
-// or deleting one relinks, but a file added to the folder with no other change relinks only after a port-file edit, a makefile
-// regeneration or a clean build (UnrealBuildTool's makefile watches no folders: UE-412217).
+// or deleting one relinks, and the makefile watches the folder (IActionGraphBuilder.AddWatchedFolder), so adding, removing or
+// renaming a file in it makes the makefile again and relinks once (a folder over MaxPortPackageFiles files, or one that cannot
+// be listed, is not watched: only the port file is an input, and a change relinks only when the makefile is made again).
 
 using System;
 using System.Collections.Generic;
@@ -382,38 +383,37 @@ namespace UnrealBuildTool
 		/// <summary>The most files a port's folder may add to a link's prerequisites; a port sits in its own package folder</summary>
 		const int MaxPortPackageFiles = 500;
 
-		/// <summary>Folders a port's package never reads from: Python's bytecode cache (em++ writes it while it links) and build output</summary>
-		static readonly HashSet<string> SkippedPortFolders = new(StringComparer.OrdinalIgnoreCase) { "__pycache__", "Intermediate", "Saved", "Binaries", "DerivedDataCache", "obj" };
-
 		/// <summary>
-		/// How a port's folder is listed: hidden and system entries are left out; an unreadable folder throws, so the caller falls
-		/// back to the port file with a warning (folder links are left out by the walk, linked files are kept)
+		/// How a port's folder is listed: Python's bytecode cache (em++ writes it while it links) and build output folders are not
+		/// walked; dot files and folders, hidden and system entries, Python bytecode and editor and merge leftovers (name~, .swp,
+		/// #name#, .tmp, .orig, .rej) are left out; folder links are not walked. The makefile watches the folder under the same rules
 		/// </summary>
-		static readonly EnumerationOptions PortPackageEnumeration = new() { IgnoreInaccessible = false, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System };
-
-		/// <summary>
-		/// Whether a file in a port's folder is one no port reads: dot files, Python bytecode, and editor and merge leftovers (name~,
-		/// .swp, #name#, .tmp, .orig, .rej)
-		/// </summary>
-		/// <param name="name">The file's name</param>
-		/// <returns>True when the file is not a package file</returns>
-		static bool IsSkippedPortFile(string name) => name.StartsWith('.') || name.EndsWith('~') || (name.StartsWith('#') && name.EndsWith('#'))
-			|| new[] { ".pyc", ".swp", ".tmp", ".orig", ".rej" }.Any(x => name.EndsWith(x, StringComparison.OrdinalIgnoreCase));
+		internal static readonly WatchedFolderRules PortPackageRules = new(["__pycache__", "Intermediate", "Saved", "Binaries", "DerivedDataCache", "obj"],
+			["*~", "#", "#*#", "*.pyc", "*.swp", "*.tmp", "*.orig", "*.rej"], skipDotEntries: true, FileAttributes.Hidden | FileAttributes.System);
 
 		/// <summary>
 		/// The files a module port hands em++: the port file and every file under its folder (its JS libraries, archives and
-		/// sources), without Python's bytecode cache, build output (Intermediate, Saved, Binaries, DerivedDataCache, obj), dot files
-		/// and folders, hidden or system files, editor and merge leftovers or folder links. The list is made with the makefile: a file
-		/// added to the folder later is seen only when the makefile is made again (a port-file edit, a deleted package file, a clean
-		/// build; UE-412217)
+		/// sources) that PortPackageRules keeps. The list is made with the makefile
 		/// </summary>
 		/// <param name="portFile">The port file</param>
 		/// <param name="logger">For the warning, printed when the makefile is made, when the folder holds more than MaxPortPackageFiles
 		/// files or cannot be listed</param>
 		/// <returns>The files, sorted; only the port file when the folder holds too many or cannot be listed; empty when the port file
 		/// does not exist</returns>
-		internal static List<FileReference> GetPortPackageFiles(FileReference portFile, ILogger logger)
+		internal static List<FileReference> GetPortPackageFiles(FileReference portFile, ILogger logger) => ListPortPackage(portFile, logger, out _);
+
+		/// <summary>
+		/// The files a module port hands em++ (GetPortPackageFiles), and the folder's listing for the makefile to watch, so a file
+		/// added to the package makes the makefile again
+		/// </summary>
+		/// <param name="portFile">The port file</param>
+		/// <param name="logger">For the warnings printed when the makefile is made</param>
+		/// <param name="watchedFolder">The port folder's listing; null when the port file does not exist, or when the folder holds
+		/// too many files or cannot be listed (only the port file is an input then)</param>
+		/// <returns>The files, sorted</returns>
+		internal static List<FileReference> ListPortPackage(FileReference portFile, ILogger logger, out WatchedFolder? watchedFolder)
 		{
+			watchedFolder = null;
 			if (!FileReference.Exists(portFile))
 			{
 				return [];
@@ -421,34 +421,16 @@ namespace UnrealBuildTool
 			List<FileReference> files = [];
 			try
 			{
-				Stack<DirectoryInfo> folders = new([portFile.Directory.ToDirectoryInfo()]);
-				while (folders.Count > 0)
+				watchedFolder = WatchedFolder.List(portFile.Directory, PortPackageRules, MaxPortPackageFiles, files);
+				if (watchedFolder == null)
 				{
-					DirectoryInfo folder = folders.Pop();
-					foreach (FileInfo file in folder.EnumerateFiles("*", PortPackageEnumeration))
-					{
-						if (!IsSkippedPortFile(file.Name) || file.FullName.Equals(portFile.FullName, StringComparison.OrdinalIgnoreCase))
-						{
-							files.Add(new FileReference(file));
-						}
-					}
-					foreach (DirectoryInfo child in folder.EnumerateDirectories("*", PortPackageEnumeration))
-					{
-						if (!child.Name.StartsWith('.') && !SkippedPortFolders.Contains(child.Name) && !child.Attributes.HasFlag(FileAttributes.ReparsePoint))
-						{
-							folders.Push(child);
-						}
-					}
-					if (files.Count > MaxPortPackageFiles)
-					{
-						logger.LogWarning("The port {PortFile} sits in a folder with more than {MaxFiles} files: only the port file is a link prerequisite, so editing its other files does not relink. Put the port in its own package folder.", portFile, MaxPortPackageFiles);
-						return [portFile];
-					}
+					logger.LogWarning("The port {PortFile} sits in a folder with more than {MaxFiles} files, or as many hidden or system entries: only the port file is a link prerequisite and the folder is not watched, so editing, adding or removing its other files does not relink. Put the port in its own package folder.", portFile, MaxPortPackageFiles);
+					return [portFile];
 				}
 			}
 			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 			{
-				logger.LogWarning("The folder of the port {PortFile} cannot be listed ({Reason}): only the port file is a link prerequisite, so editing its other files does not relink.", portFile, ex.Message);
+				logger.LogWarning("The folder of the port {PortFile} cannot be listed ({Reason}): only the port file is a link prerequisite and the folder is not watched, so editing, adding or removing its other files does not relink.", portFile, ex.Message);
 				return [portFile];
 			}
 			// The port file is always an input, even when its attributes leave it out of the listing
@@ -746,7 +728,13 @@ namespace UnrealBuildTool
 						{
 							throw new BuildException($"The Wasm link of {OutputFile.Location.GetFileName()} uses the port {PortFileReference} ({SystemLibrary}, a PublicSystemLibraries entry of one of its modules, such as WebGPU.Build.cs for emdawnwebgpu), which does not exist. Restore the port's folder, or fix the entry in that module's Build.cs.");
 						}
-						List<FileReference> PackageFiles = GetPortPackageFiles(PortFileReference, Logger);
+						List<FileReference> PackageFiles = ListPortPackage(PortFileReference, Logger, out WatchedFolder? PackageFolder);
+						// The makefile watches the package's folder: a file added to it, removed from it or renamed makes the
+						// makefile again, so the package's file list and fingerprint below are made again
+						if (PackageFolder != null)
+						{
+							Graph.AddWatchedFolder(PackageFolder);
+						}
 						// Which files the package holds is an input too (a port links its kit archive only if it exists): a file
 						// removed from the list relinks once
 						PortFingerprints.Add(GetPortPackageFingerprint(PortFileReference.Directory, PackageFiles));
