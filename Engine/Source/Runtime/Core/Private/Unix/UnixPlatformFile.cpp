@@ -1216,11 +1216,42 @@ int64 FUnixPlatformFile::FileSize(const TCHAR* Filename)
 	return FileInfo.st_size;
 }
 
+namespace UE::UnixPlatformFile::Private
+{
+	/** True when the path itself is a symlink, whether or not its target exists (lstat() does not follow the link) */
+	static bool IsSymbolicLink(const FString& Path)
+	{
+		struct stat LinkInfo;
+		return lstat(TCHAR_TO_UTF8(*Path), &LinkInfo) == 0 && S_ISLNK(LinkInfo.st_mode);
+	}
+
+	/**
+	 * The path without any trailing '/', since lstat() and unlink() on "link/" resolve through the link instead of acting on it.
+	 * Not FPaths::NormalizeDirectoryName: that also turns '\' (legal in a Linux file name) into '/', which can name a different
+	 * entry, and it strips only one '/'.
+	 */
+	static FString WithoutTrailingSlashes(const FString& Path)
+	{
+		FString Result = Path;
+		while (Result.Len() > 1 && Result.EndsWith(TEXT("/"), ESearchCase::CaseSensitive))
+		{
+			Result.LeftChopInline(1);
+		}
+		return Result;
+	}
+}
+
 bool FUnixPlatformFile::DeleteFile(const TCHAR* Filename)
 {
 	FString CaseSensitiveFilename;
 	FString IntendedFilename(NormalizeFilename(Filename, true));
-	if (!GCaseInsensMapper.MapCaseInsensitiveFile(IntendedFilename, CaseSensitiveFilename))
+	// A symlink is taken by its exact name before asking the mapper: the mapper stat()s, which follows the link, so it
+	// cannot find a dangling one and could match a different entry that differs only in case
+	if (UE::UnixPlatformFile::Private::IsSymbolicLink(IntendedFilename))
+	{
+		CaseSensitiveFilename = IntendedFilename;
+	}
+	else if (!GCaseInsensMapper.MapCaseInsensitiveFile(IntendedFilename, CaseSensitiveFilename))
 	{
 		// could not find the file
 		return false;
@@ -1650,7 +1681,13 @@ bool FUnixPlatformFile::DeleteDirectory(const TCHAR* Directory)
 	FString CaseSensitiveFilename;
 	FString IntendedFilename(NormalizeFilename(Directory,true));
 #if !UNIX_PLATFORM_FILE_SPEEDUP_FILE_OPERATIONS
-	if (!GCaseInsensMapper.MapCaseInsensitiveFile(IntendedFilename, CaseSensitiveFilename))
+	// A symlink is taken by its exact name before asking the mapper: the mapper stat()s, which follows the link, so it
+	// cannot find a dangling one and could match a different entry that differs only in case
+	if (UE::UnixPlatformFile::Private::IsSymbolicLink(UE::UnixPlatformFile::Private::WithoutTrailingSlashes(IntendedFilename)))
+	{
+		CaseSensitiveFilename = IntendedFilename;
+	}
+	else if (!GCaseInsensMapper.MapCaseInsensitiveFile(IntendedFilename, CaseSensitiveFilename))
 	{
 		// could not find the directory
 		return false;
@@ -1670,6 +1707,29 @@ bool FUnixPlatformFile::DeleteDirectory(const TCHAR* Directory)
 	if (IntendedFilename != CaseSensitiveFilename)
 	{
 		UE_LOGF(LogUnixPlatformFile, Warning, "Could not find directory '%ls', deleting '%ls' instead (for consistency with the rest of file ops)", *IntendedFilename, *CaseSensitiveFilename);
+	}
+
+	// rmdir() fails on a symlink to a directory; remove the link itself (never its target), as Windows does for a junction.
+	// A link to a file is left alone, since this only deletes directories.
+	const FString LinkName = UE::UnixPlatformFile::Private::WithoutTrailingSlashes(CaseSensitiveFilename);
+	if (UE::UnixPlatformFile::Private::IsSymbolicLink(LinkName))
+	{
+		struct stat TargetInfo;
+		if (stat(TCHAR_TO_UTF8(*LinkName), &TargetInfo) == 0)
+		{
+			if (!S_ISDIR(TargetInfo.st_mode))
+			{
+				// Same error rmdir() reports for a non-directory
+				errno = ENOTDIR;
+				return false;
+			}
+		}
+		else if (errno != ENOENT && errno != ENOTDIR)
+		{
+			// The target may exist but cannot be checked (including ELOOP), so do not risk removing a link to a file
+			return false;
+		}
+		return unlink(TCHAR_TO_UTF8(*LinkName)) == 0;
 	}
 	return rmdir(TCHAR_TO_UTF8(*CaseSensitiveFilename)) == 0;
 }
