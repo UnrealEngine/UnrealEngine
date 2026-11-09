@@ -679,8 +679,10 @@ TSharedPtr<const FNiagaraScriptRuntimeData> UNiagaraSystem::GetScriptRuntimeData
 			}
 			else
 			{
-				UE_LOGF(LogNiagara, Log, "Could not create script runtime data for script %ls due to compiled DI count %i and resolved DI count %i difference.",
-					*TargetCompiledScript->GetPathName(), TargetCompiledScript->GetVMExecutableData().DataInterfaceInfo.Num(), ScriptRuntimeCompiledDataHandle->Instance->ResolvedDataInterfaces.Num());
+				if (bFullyLoaded && !HasOutstandingCompilationRequests())
+				{
+					UE_LOGF(LogNiagara, Log, "Could not create script runtime data for script %ls due to compiled DI count %i and resolved DI count %i difference.", *TargetCompiledScript->GetPathName(), TargetCompiledScript->GetVMExecutableData().DataInterfaceInfo.Num(), ScriptRuntimeCompiledDataHandle->Instance->ResolvedDataInterfaces.Num());
+				}
 			}
 		}
 	}
