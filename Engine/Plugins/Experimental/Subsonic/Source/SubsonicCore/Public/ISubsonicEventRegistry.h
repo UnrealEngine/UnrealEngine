@@ -14,16 +14,16 @@ namespace UE::Subsonic::Core
 	struct FSubsonicExecutor;
 	struct FEventHandle;
 
-	class ISubsonicEventSubscriberInterface;
+	class ISubsonicDataStoreInterface;
 
 
 	/**
-	 * Interface for registration and event execution reporting to event subscribers to enable
+	 * Interface for registration and event execution reporting to data stores to enable
 	 * serially executed actions to organize data for consumption by audio systems to be processed
 	 * by the Audio Render Thread (ex. generators, Submixes, etc.).
 	 *
-	 * Fan-out is device-matched: every callback except subscriber registration reaches only
-	 * subscribers on the same audio device as the collection or executor.
+	 * Fan-out is device-matched: every callback except data store registration reaches only
+	 * data stores on the same audio device as the collection or executor.
 	 */
 	class ISubsonicEventRegistry
 	{
@@ -45,8 +45,8 @@ namespace UE::Subsonic::Core
 		virtual void OnEventPreExecute(const FSubsonicExecutor& InExecutor, const FEventHandle& InHandle) = 0;
 		virtual void OnEventPostExecute(const FSubsonicExecutor& InExecutor, const FEventHandle& InHandle) = 0;
 
-		virtual void OnEventSubscriberRegistered(ISubsonicEventSubscriberInterface& EventSubscriber) = 0;
-		virtual void OnEventSubscriberUnregistered(ISubsonicEventSubscriberInterface& EventSubscriber) = 0;
+		virtual void OnDataStoreRegistered(ISubsonicDataStoreInterface& DataStore) = 0;
+		virtual void OnDataStoreUnregistered(ISubsonicDataStoreInterface& DataStore) = 0;
 
 	private:
 		static TUniquePtr<ISubsonicEventRegistry> Instance;

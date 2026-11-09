@@ -14,7 +14,7 @@
 #include "MetasoundSource.h"
 #include "MetasoundTrigger.h"
 #include "StandardActions/AudioComponent/SubsonicAudioComponentModifierBase.h"
-#include "StandardEventSubscribers/SubsonicMetaSoundTemplateSubscriber.h"
+#include "StandardDataStores/SubsonicMetaSoundTemplateDataStore.h"
 #include "StructUtils/PropertyBag.h"
 #include "SubsonicCoreLog.h"
 #include "SubsonicDeviceUtils.h"
@@ -135,10 +135,10 @@ namespace UE::Subsonic
 {
 	void FSubsonicEventAction_MetaSoundTemplatePlay::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
-		if (USubsonicMetaSoundTemplateSubscriber* Subscriber = FindDeviceSubsystem<USubsonicMetaSoundTemplateSubscriber>(Core::FExecutorScopeKey(InExecutor)))
+		if (USubsonicMetaSoundTemplateDataStore* DataStore = FindDeviceSubsystem<USubsonicMetaSoundTemplateDataStore>(Core::FExecutorScopeKey(InExecutor)))
 		{
 			const FGeneratorSourceParameterStore Parameters = ResolveParameter<FGeneratorSourceParameterStore>(InContext, GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_MetaSoundTemplatePlay, SourceParameters));
-			Subscriber->Play(InExecutor, InHandle, *this, Parameters);
+			DataStore->Play(InExecutor, InHandle, *this, Parameters);
 		}
 	}
 
@@ -201,9 +201,9 @@ namespace UE::Subsonic
 		{
 			DeviceManager->IterateOverAllDevices([this, &InHandle](Audio::FDeviceId, FAudioDevice* InDevice)
 			{
-				if (USubsonicMetaSoundTemplateSubscriber* Subscriber = InDevice ? InDevice->GetSubsystem<USubsonicMetaSoundTemplateSubscriber>() : nullptr)
+				if (USubsonicMetaSoundTemplateDataStore* DataStore = InDevice ? InDevice->GetSubsystem<USubsonicMetaSoundTemplateDataStore>() : nullptr)
 				{
-					Subscriber->UpdatePlayingSounds(InHandle, *this);
+					DataStore->UpdatePlayingSounds(InHandle, *this);
 				}
 			});
 		}

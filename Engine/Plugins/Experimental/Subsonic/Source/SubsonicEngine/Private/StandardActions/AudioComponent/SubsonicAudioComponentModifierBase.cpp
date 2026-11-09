@@ -5,7 +5,7 @@
 #include "Components/AudioComponent.h"
 #include "Components/SceneComponent.h"
 #include "GameFramework/Actor.h"
-#include "StandardEventSubscribers/AudioComponentEventSubscriber.h"
+#include "StandardDataStores/SubsonicAudioComponentDataStore.h"
 #include "SubsonicDeviceUtils.h"
 #include "SubsonicExecutor.h"
 
@@ -41,9 +41,9 @@ namespace UE::Subsonic::AudioComponentPrivate
 
 	UAudioComponent* FindComponent(const Core::FExecutorScopeKey& InKey, FName Name)
 	{
-		if (USubsonicAudioComponentSubscriber* AudioComponentSubscriber = FindDeviceSubsystem<USubsonicAudioComponentSubscriber>(InKey))
+		if (USubsonicAudioComponentDataStore* AudioComponentDataStore = FindDeviceSubsystem<USubsonicAudioComponentDataStore>(InKey))
 		{
-			return AudioComponentSubscriber->FindComponent(InKey, Name);
+			return AudioComponentDataStore->FindComponent(InKey, Name);
 		}
 
 		return nullptr;
@@ -52,15 +52,15 @@ namespace UE::Subsonic::AudioComponentPrivate
 	UAudioComponent* AccessComponent(const Core::FSubsonicExecutor& InExecutor, ESubsonicAudioComponentAccess Access, FName Name)
 	{
 		const Core::FExecutorScopeKey ScopeKey(InExecutor);
-		USubsonicAudioComponentSubscriber* AudioComponentSubscriber = FindDeviceSubsystem<USubsonicAudioComponentSubscriber>(ScopeKey);
-		if (!AudioComponentSubscriber)
+		USubsonicAudioComponentDataStore* AudioComponentDataStore = FindDeviceSubsystem<USubsonicAudioComponentDataStore>(ScopeKey);
+		if (!AudioComponentDataStore)
 		{
 			return nullptr;
 		}
 
 		if (Access == ESubsonicAudioComponentAccess::Find || Access == ESubsonicAudioComponentAccess::FindOrAdd)
 		{
-			if (UAudioComponent* Component = AudioComponentSubscriber->FindComponent(ScopeKey, Name))
+			if (UAudioComponent* Component = AudioComponentDataStore->FindComponent(ScopeKey, Name))
 			{
 				return Component;
 			}
@@ -75,9 +75,9 @@ namespace UE::Subsonic::AudioComponentPrivate
 		USceneComponent* AttachParent = FindAttachParent(InExecutor.GetParent());
 
 		// The owning actor is both the new component's outer and what makes it registerable.
-		// Without one the component is created against the subscriber and stays a 2D sound.
+		// Without one the component is created against the data store and stays a 2D sound.
 		AActor* AttachOwner = AttachParent ? AttachParent->GetOwner() : nullptr;
-		UAudioComponent* Component = AudioComponentSubscriber->AddComponent(AttachOwner, ScopeKey, Name);
+		UAudioComponent* Component = AudioComponentDataStore->AddComponent(AttachOwner, ScopeKey, Name);
 		if (Component && AttachOwner)
 		{
 			// SetupAttachment before RegisterComponent: the component is freshly created and

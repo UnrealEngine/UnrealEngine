@@ -5,13 +5,13 @@
 
 #include "Components/AudioComponent.h"
 #include "Containers/Map.h"
-#include "StandardEventSubscribers/SubsonicEventSubscriberBase.h"
-#include "SubsonicEventSubscriberInterface.h"
+#include "StandardDataStores/SubsonicDataStoreBase.h"
+#include "SubsonicDataStoreInterface.h"
 #include "SubsonicExecutor.h"
 #include "Subsystems/AudioEngineSubsystem.h"
 #include "Templates/SharedPointer.h"
 
-#include "AudioComponentEventSubscriber.generated.h"
+#include "SubsonicAudioComponentDataStore.generated.h"
 
 #define UE_API SUBSONICENGINE_API
 
@@ -19,24 +19,24 @@
 // Forward Declarations
 namespace UE::Subsonic
 {
-	namespace AudioComponentEventSubscriberPrivate
+	namespace AudioComponentDataStorePrivate
 	{
-		class FSubscriberImpl;
-	} // namespace AudioComponentEventSubscriberPrivate
+		class FDataStoreImpl;
+	} // namespace AudioComponentDataStorePrivate
 
 	/**
-	 * Subsonic Subscriber managing AudioComponent instances, events, and related data.
+	 * Subsonic data store managing AudioComponent instances, events, and related data.
 	 */
 	UCLASS(MinimalAPI)
-	class USubsonicAudioComponentSubscriber final : public USubsonicEventSubscriberBase
+	class USubsonicAudioComponentDataStore final : public USubsonicDataStoreBase
 	{
 		GENERATED_BODY()
 
 	public:
-		//~ Begin USubsonicEventSubscriberBase interface
+		//~ Begin USubsonicDataStoreBase interface
 		UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 		UE_API virtual void Deinitialize() override;
-		//~ End USubsonicEventSubscriberBase interface
+		//~ End USubsonicDataStoreBase interface
 
 		UE_INTERNAL virtual void OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor) override;
 		UE_INTERNAL virtual void OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor) override;
@@ -48,7 +48,7 @@ namespace UE::Subsonic
 		UE_INTERNAL void RemoveComponent(const Core::FExecutorScopeKey& InKey, FName Name);
 
 	private:
-		TSharedPtr<AudioComponentEventSubscriberPrivate::FSubscriberImpl> Impl;
+		TSharedPtr<AudioComponentDataStorePrivate::FDataStoreImpl> Impl;
 	};
 } // namespace UE::Subsonic
 

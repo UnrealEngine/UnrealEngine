@@ -10,7 +10,7 @@
 #include "Containers/Set.h"
 #include "Internationalization/Internationalization.h"
 #include "SoundControlBusMix.h"
-#include "StandardEventSubscribers/SubsonicControlBusMixSubscriber.h"
+#include "StandardDataStores/SubsonicControlBusMixDataStore.h"
 #include "SubsonicCoreLog.h"
 #include "SubsonicDeviceUtils.h"
 #include "SubsonicEventCollectionObjects.h"
@@ -303,14 +303,14 @@ namespace UE::Subsonic
 		const Core::FExecutorScopeKey ScopeKey(InExecutor);
 		if (bIsInstanced)
 		{
-			USubsonicControlBusMixSubscriber* Subscriber = FindDeviceSubsystem<USubsonicControlBusMixSubscriber>(ScopeKey);
-			if (!Subscriber)
+			USubsonicControlBusMixDataStore* DataStore = FindDeviceSubsystem<USubsonicControlBusMixDataStore>(ScopeKey);
+			if (!DataStore)
 			{
 				UE_LOGF(LogSubsonic, Verbose, "Activate Mix skipped instanced mix '%ls': audio device %u is gone.", *Name.ToString(), ScopeKey.DeviceId);
 				return;
 			}
 
-			Subscriber->ActivateMix(ScopeKey, Name, *Mix);
+			DataStore->ActivateMix(ScopeKey, Name, *Mix);
 			return;
 		}
 
@@ -337,14 +337,14 @@ namespace UE::Subsonic
 				return;
 			}
 
-			USubsonicControlBusMixSubscriber* Subscriber = FindDeviceSubsystem<USubsonicControlBusMixSubscriber>(ScopeKey);
-			if (!Subscriber)
+			USubsonicControlBusMixDataStore* DataStore = FindDeviceSubsystem<USubsonicControlBusMixDataStore>(ScopeKey);
+			if (!DataStore)
 			{
 				UE_LOGF(LogSubsonic, Verbose, "Deactivate Mix skipped instanced mix '%ls': audio device %u is gone.", *Name.ToString(), ScopeKey.DeviceId);
 				return;
 			}
 
-			const bool bDeactivated = Subscriber->DeactivateMix(ScopeKey, Name);
+			const bool bDeactivated = DataStore->DeactivateMix(ScopeKey, Name);
 			UE_CLOGF(!bDeactivated, LogSubsonic, VeryVerbose, "Deactivate Mix: instanced mix '%ls' is not active for %ls.", *Name.ToString(), *ScopeKey.ToString());
 			return;
 		}
@@ -627,8 +627,8 @@ namespace UE::Subsonic
 
 			Core::FExecutorScopeKey DeviceKey;
 			DeviceKey.DeviceId = DeviceId;
-			const USubsonicControlBusMixSubscriber* Subscriber = FindDeviceSubsystem<USubsonicControlBusMixSubscriber>(DeviceKey);
-			return Subscriber && Subscriber->IsMixActive(Name);
+			const USubsonicControlBusMixDataStore* DataStore = FindDeviceSubsystem<USubsonicControlBusMixDataStore>(DeviceKey);
+			return DataStore && DataStore->IsMixActive(Name);
 		}
 
 		void DeactivateInstancedMixes(::Audio::FDeviceId DeviceId)
@@ -640,10 +640,10 @@ namespace UE::Subsonic
 
 			Core::FExecutorScopeKey DeviceKey;
 			DeviceKey.DeviceId = DeviceId;
-			USubsonicControlBusMixSubscriber* Subscriber = FindDeviceSubsystem<USubsonicControlBusMixSubscriber>(DeviceKey);
-			if (Subscriber)
+			USubsonicControlBusMixDataStore* DataStore = FindDeviceSubsystem<USubsonicControlBusMixDataStore>(DeviceKey);
+			if (DataStore)
 			{
-				Subscriber->DeactivateAllMixes();
+				DataStore->DeactivateAllMixes();
 			}
 		}
 

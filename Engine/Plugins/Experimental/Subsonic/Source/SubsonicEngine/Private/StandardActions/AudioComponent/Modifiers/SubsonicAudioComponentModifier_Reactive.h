@@ -29,7 +29,7 @@ namespace UE::Subsonic
 		FName Event;
 
 	private:
-		// Should really be tracked by subscriber to support cancelation, replacement, data-oriented execution ordering, const correctness, etc.
+		// Should really be tracked by a data store to support cancelation, replacement, data-oriented execution ordering, const correctness, etc.
 		mutable FDelegateHandle ActiveDelegate;
 	};
 } // namespace UE::Subsonic

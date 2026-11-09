@@ -3,7 +3,7 @@
 #include "StandardActions/SubsonicAction_EventDispatch.h"
 
 #include "Containers/UnrealString.h"
-#include "StandardEventSubscribers/SubsonicEventDispatchSubscriber.h"
+#include "StandardDataStores/SubsonicEventDispatchDataStore.h"
 #include "StructUtils/PropertyBag.h"
 #include "SubsonicCoreLog.h"
 #include "SubsonicDeviceUtils.h"
@@ -142,13 +142,13 @@ namespace UE::Subsonic
 		}
 
 		const FExecutorScopeKey ScopeKey(InExecutor);
-		if (USubsonicEventDispatchSubscriber* DispatchSubscriber = FindDeviceSubsystem<USubsonicEventDispatchSubscriber>(ScopeKey))
+		if (USubsonicEventDispatchDataStore* DispatchDataStore = FindDeviceSubsystem<USubsonicEventDispatchDataStore>(ScopeKey))
 		{
 			if (ResolvedDelay > 0.0f)
 			{
-				DispatchSubscriber->ScheduleDelayedEventByName(ScopeKey, DelayName, *ResolvedEventName, MoveTemp(ForwardedParameters), ResolvedDelay, InExecutor.AsWeak());
+				DispatchDataStore->ScheduleDelayedEventByName(ScopeKey, DelayName, *ResolvedEventName, MoveTemp(ForwardedParameters), ResolvedDelay, InExecutor.AsWeak());
 			}
-			else if (!DispatchSubscriber->ExecuteWithCycleGuard(InExecutor, *ResolvedEventName, ForwardedParameters))
+			else if (!DispatchDataStore->ExecuteWithCycleGuard(InExecutor, *ResolvedEventName, ForwardedParameters))
 			{
 				UE_LOGF(LogSubsonic, Warning, "Cycle detected: delayed execution of event '%ls' caused re-entrant dispatch. Skipping execution.", *ResolvedEventName->ToString());
 			}
@@ -251,9 +251,9 @@ namespace UE::Subsonic
 	void FSubsonicEventAction_DelayEvent_Cancel::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
 		const Core::FExecutorScopeKey ScopeKey(InExecutor);
-		if (USubsonicEventDispatchSubscriber* DispatchSubscriber = FindDeviceSubsystem<USubsonicEventDispatchSubscriber>(ScopeKey))
+		if (USubsonicEventDispatchDataStore* DispatchDataStore = FindDeviceSubsystem<USubsonicEventDispatchDataStore>(ScopeKey))
 		{
-			DispatchSubscriber->CancelDelayedEventByName(ScopeKey, DelayName);
+			DispatchDataStore->CancelDelayedEventByName(ScopeKey, DelayName);
 		}
 	}
 

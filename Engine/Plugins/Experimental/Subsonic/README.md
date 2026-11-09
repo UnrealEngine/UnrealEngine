@@ -74,8 +74,8 @@ most common source of "my parameter is being ignored".
 handle bound to one collection on one audio device. It fires events and carries the executor-scope
 store.
 
-**Subscriber** -- an `ISubsonicEventSubscriberInterface` implementation owning the state actions
-manipulate: audio components, generator sources, pending delayed events. State is keyed by an
+**Data store** -- an `ISubsonicDataStoreInterface` implementation, one per audio device, owning the
+state actions manipulate: audio components, generator sources, pending delayed events. State is keyed by an
 action's `Name` within its executor, so the same name addresses the same object across that
 executor's events and a different object for every other executor.
 
@@ -89,7 +89,7 @@ USubsonicEventCollectionExecutor* Executor =
 ```
 
 Also available as `Create Subsonic Executor` in Blueprint, and on `USubsonicSubsystem` itself. The
-executor registers with every subscriber on its audio device at creation and unregisters on
+executor registers with every data store on its audio device at creation and unregisters on
 `Unregister()` or destruction -- **unregistering is what releases the audio components and generator
 sources it accumulated**, so drop it deliberately rather than relying on GC.
 
@@ -130,12 +130,12 @@ Then:
 
 - Mark identifiers and configuration discriminators (`Name`, `Access`, curve selectors)
   `meta = (NoBinding)` and read them directly. Leave value properties unmarked.
-- Mark an `FName` member that names subscriber data, such as an audio component or a generator source,
+- Mark an `FName` member that names an object a data store holds, such as an audio component or a generator source,
   `meta = (NoBinding, SubsonicNameType = "<Type>")`, so the editor offers it a name selector. A new kind of
-  subscriber data needs only a new type string. See `SubsonicEditor/Private/SubsonicNameTypes.h`.
+  named object needs only a new type string. See `SubsonicEditor/Private/SubsonicNameTypes.h`.
 - Read value properties through `ResolveParameter<T>`. See
   [the binding policy](#action-property-binding-policy).
-- Reach subscriber state through `FindDeviceSubsystem<T>(FExecutorScopeKey)`, never by reaching for
+- Reach data store state through `FindDeviceSubsystem<T>(FExecutorScopeKey)`, never by reaching for
   `FAudioDeviceManager` from core.
 - Override the editor-only hooks you need: `GetHeaderFormat`, `GetDisplayInfo`, `GetEditorIcon`,
   `IsDataValid`, `IsPropertyVisible`, `OnPostLoad`, `OnPostEditChange`, `InitializeDefaultName`.
@@ -163,21 +163,21 @@ one-modifier action shell makes the same modifier available as a first-class act
 
 Mechanics in `SubsonicEngine/Private/StandardActions/AudioComponent/SubsonicAudioComponentModifierBase.h`.
 
-### Adding an event subscriber
+### Adding a data store
 
-Derive from `USubsonicEventSubscriberBase`. There is no registration step, but two traps decide
+Derive from `USubsonicDataStoreBase`. There is no registration step, but two traps decide
 whether it works at all: chaining `Super::Initialize` / `Super::Deinitialize`, and
 `OnExecutorUnregistered` as the only teardown signal.
 
-Full recipe, and the test for whether a subscriber is warranted, in
-`SubsonicEngine/Public/StandardEventSubscribers/SubsonicEventSubscriberBase.h`.
+Full recipe, and the test for whether a data store is warranted, in
+`SubsonicEngine/Public/StandardDataStores/SubsonicDataStoreBase.h`.
 
 ## Architecture
 
 | Module | Type | Role |
 |---|---|---|
 | `SubsonicCore` | Runtime | The authoring model with no engine-audio dependency: collection / event / action definitions, parameter stores, the binding resolver, handles, the executor, the registry interface, and validation. |
-| `SubsonicEngine` | Runtime | Everything touching the audio engine: the asset UObject, the subsystem and registry implementation, the shipped actions, and the subscribers owning audio components and generator sources. |
+| `SubsonicEngine` | Runtime | Everything touching the audio engine: the asset UObject, the subsystem and registry implementation, the shipped actions, and the data stores owning audio components and generator sources. |
 | `SubsonicEditor` | UncookedOnly | The asset editor and its audition preview world, details customizations, the binding chip, the parameter-bag schema, the Blueprint K2 nodes, and the subsystem holding the action, collection, and favorite registries behind the event picker. |
 | `SubsonicEngineTest` | UncookedOnly | CQTest coverage for the model, binding, asset tags, and Delay Event's parameter overrides. |
 
@@ -202,7 +202,7 @@ The generator-source path is where threading matters at runtime. `FInstanceSourc
 store, and proxy creation are game-thread; the parameter transmitter is audio-thread; the generator
 and its inner generator belong to the **audio render thread** once initialized and may only be
 reached through `FSubsonicRelay`, which batches a tick's commands into a single hop. Details in
-`SubsonicEngine/Private/StandardEventSubscribers/SubsonicGenerator.h`.
+`SubsonicEngine/Private/StandardDataStores/SubsonicGenerator.h`.
 
 ## Cooked builds
 
@@ -266,7 +266,7 @@ engine.
 **`UE_INTERNAL` is not deprecation**, and the ban on `UE_DEPRECATED` above does not apply to it. The
 two share an underlying attribute for opposite purposes: `UE_DEPRECATED` means "this is going away",
 `UE_INTERNAL` means "this is not yours to call". Use it liberally. While the plugin is experimental, every
-function the public `StandardActions` and `StandardEventSubscribers` headers declare, other than an override of an
+function the public `StandardActions` and `StandardDataStores` headers declare, other than an override of an
 interface declared outside them, is `UE_INTERNAL`.
 
 ### Action property binding policy
@@ -299,7 +299,7 @@ live in `SubsonicEditor` under `Private/Tests`, next to the private types they c
 | `Audio.Subsonic.Editor` | `SubsonicEditor` | Waveform lane peak binning, envelope gain, envelope outline and its gain-to-height mapping, which lane handle a press takes (bars, ramps, level) and how far a drag moves it, and clip rule; event view registry lookup and scoped action edit transactions; Play Source card sound resolution, when the card shows, sound acceptance, drop rules in each mode, a mode change keeping one array of what the mode plays, the selection rules the drop-down lists, and the Set Sound, mode and rule, Add Waves (which keeps a selector's rule) and Remove Wave (which moves later bindings with their waves) transactions; knob arc mapping (pitch among them), bypass ends, readouts, edited state, time limits (a selector's longest wave among them), bindings, the lane envelope and window, and the knob edit transaction; action type menu groups (a parent's Category, every standard action grouped, the Delay Event actions under Event) and listing (a Hidden type left out, as an Abstract one is); name types (which action members are name slots, the names a collection's sibling and referenced events author for a type, recency order, which names carry over when an action's type changes, and how typed text becomes a name); action row headers (how a header format splits into words and member arguments, the widget each argument shows, an asset picker for a set of assets, what an action with no format reads as, and the sentences the standard actions read as); Activate Mix card model, transactions and read-only rules, the Mix action views, and the audition (Duck/Unduck, reset); the instanced Mix source, its name joining the name pool only while instanced, copy from an asset, and each executor's own instanced copy in audition |
 
 No test needs a rendering context. The executor host and Delay Event execution tests spawn a world,
-and Delay Event's two execution tests need an audio device too, as the subscriber that executes its
+and Delay Event's two execution tests need an audio device too, as the data store that executes its
 event lives on one: run with `-nosound`, they skip with a warning, so run
 `Audio.Subsonic.Engine.EventDispatchActions` with audio enabled to cover them. The Activate Mix audition
 tests (asset and instanced) also need an audio device, and skip with a note without one. The rest need
@@ -339,7 +339,7 @@ inserting a test can silently stop an existing one's expectations from matching.
 - **A modifier cannot nest its own modifier array.** The owner path prefix is a single name, not a
   path stack, so the indexed scheme does not compose recursively.
 - **`Modifier_ExecuteOnFinished` holds a `mutable FDelegateHandle`** on a const `Execute`. That state
-  belongs in a subscriber, where it could support cancellation and deterministic ordering.
+  belongs in a data store, where it could support cancellation and deterministic ordering.
 - **Editing a parent collection dirties every loaded descendant**, because their materialized
   inherited values must follow. Expected, but surprising when a save dialog lists unopened assets.
 - **Play Source sounds ignore Control Bus Mixes.** Generator sources bypass `FActiveSound`, so Activate Mix
@@ -372,22 +372,22 @@ Detail lives in the header that owns the feature. Paths relative to `Source/`.
 | Parameter stores, access levels, sanitization, cook-time serialization | `SubsonicCore/Public/SubsonicParameterStore.h` |
 | Binding paths, the resolver, type gates, staleness | `SubsonicCore/Public/SubsonicBindingUtils.h` |
 | The event registry interface and its device-matched fan-out | `SubsonicCore/Public/ISubsonicEventRegistry.h` |
-| Executor-keyed subscriber state | `SubsonicCore/Public/SubsonicSubscriberDataStore.h` |
+| Data store entries keyed by executor and name | `SubsonicCore/Public/SubsonicDataStoreMap.h` |
 | Validation findings, producers, consumers | `SubsonicCore/Public/SubsonicValidation.h` |
-| Writing an event subscriber | `SubsonicEngine/Public/StandardEventSubscribers/SubsonicEventSubscriberBase.h` |
+| Writing a data store | `SubsonicEngine/Public/StandardDataStores/SubsonicDataStoreBase.h` |
 | Per-sound parameter surface, MetaSound interface opt-in | `SubsonicEngine/Public/SubsonicGeneratorSourceParameterStore.h` |
 | The GeneratorSource actions: Play Source (in Sound mode a plain wave with the built-in DSP parameters or a MetaSound with its own; in Selector mode one of several plain waves, picked at random or shuffled, for each play; each mode is an `FGeneratorSourceSoundMode` struct and each selection rule an `FGeneratorSourceSoundMode_Selector` subtype; every mode keeps its sounds in one array; a wave's Trigger Mode loops it, released by the next play, or plays it once up to a Max Count; a MetaSound without the OneShot interface is released by the next play), Set Parameters, Stop Source (with an optional release of its own) | `SubsonicEngine/Public/StandardActions/SubsonicAction_GeneratorSource.h` |
 | The Control Bus Mix actions: Activate Mix and Deactivate Mix, fire-and-forget on the executor's device, with the mix asset's Duration as the lifetime; or an instanced mix authored on Activate Mix and addressed by name, of which each executor runs its own copy until its Duration, a Deactivate Mix of that name, or the executor unregistering | `SubsonicEngine/Public/StandardActions/SubsonicAction_ControlBusMix.h` |
-| Each executor's copies of instanced mixes | `SubsonicEngine/Private/StandardEventSubscribers/SubsonicControlBusMixSubscriber.h` |
+| Each executor's copies of instanced mixes | `SubsonicEngine/Private/StandardDataStores/SubsonicControlBusMixDataStore.h` |
 | The Mix action views: Activate Mix (mix picker, lifetime and active indicator in the row; a body with the mixer view of the mix's stages on Audio Widget Toolkit faders, or a slot to pick a mix) and Deactivate Mix (header only); an asset picker in Asset mode and a separate Asset or Instance source drop-down, a copy from an asset and creating a new asset from the mix; stage edits write the mix, one transaction per gesture; the asset-edit warning and read-only reasons. An instanced mix's name is a `ControlBusMix` name type, picked in the row header's name selector | `SubsonicEditor/Private/SubsonicControlBusMixActionEventViewCustomization.h`, `SSubsonicControlBusMixerView.h`, `SSubsonicMixFader.h` |
 | The dashed slot that takes a picked or dropped asset, shared by the Play Source and Activate Mix cards | `SubsonicEditor/Private/SSubsonicAssetSlot.h` |
 | The source drop-down, an input-styled button over a paged menu, shared by the Play Source and Mix rows | `SubsonicEditor/Private/SSubsonicSourceDropdown.h` |
-| Generators, DSP chain, block reconciliation, thread ownership | `SubsonicEngine/Private/StandardEventSubscribers/SubsonicGenerator.h` |
+| Generators, DSP chain, block reconciliation, thread ownership | `SubsonicEngine/Private/StandardDataStores/SubsonicGenerator.h` |
 | The modifier pattern and one-modifier action shells | `SubsonicEngine/Private/StandardActions/AudioComponent/SubsonicAudioComponentModifierBase.h` |
 | The MetaSound Template actions: Play MetaSound Template (a transient MetaSound built from any MetaSound document template, with values for its graph inputs), Stop MetaSound Template | `SubsonicEngine/Private/StandardActions/MetaSoundTemplate/SubsonicAction_MetaSoundTemplate.h` |
-| Transient MetaSounds built per action and executor at executor registration, live edits to playing voices | `SubsonicEngine/Private/StandardEventSubscribers/SubsonicMetaSoundTemplateSubscriber.h` |
+| Transient MetaSounds built per action and executor at executor registration, live edits to playing voices | `SubsonicEngine/Private/StandardDataStores/SubsonicMetaSoundTemplateDataStore.h` |
 | The event dispatch actions, both listed under Event in the action type menu: Delay Event (an event of the executor's collection, after a delay or at once, keyed by its delay name, with parameter overrides forwarded as the event's Event Instance store; only an override naming a Public parameter of the event, of its type, reaches it, the rest dropped with a warning and flagged by validation), Cancel Delay Event | `SubsonicEngine/Private/StandardActions/SubsonicAction_EventDispatch.h` |
-| Pending delayed events per executor and delay name, the parameters each forwards, their UObjects kept from GC until the delay ends, the cycle guard on immediate executions | `SubsonicEngine/Private/StandardEventSubscribers/SubsonicEventDispatchSubscriber.h` |
+| Pending delayed events per executor and delay name, the parameters each forwards, their UObjects kept from GC until the delay ends, the cycle guard on immediate executions | `SubsonicEngine/Private/StandardDataStores/SubsonicEventDispatchDataStore.h` |
 | The asset editor: tree, inspector, audition, clipboard, transactions, undo | `SubsonicEditor/Private/SubsonicEventCollectionEditor.h` |
 | The action type menu (Add Action and an action row's type picker): groups by `Category`, search, keyboard picking | `SubsonicEditor/Private/SSubsonicSelectActionMenu.h` |
 | Name types: the `SubsonicNameType` marker, the names an action offers (its collection's sibling events and referenced collections, per type), recency order, the name selector on action rows and in the Inspector, renaming a name across the collection's own events, asking for a new action's name on its card | `SubsonicEditor/Private/SubsonicNameTypes.h`, `SSubsonicNameSelector.h`, `SubsonicEventCollectionEditor.h` |

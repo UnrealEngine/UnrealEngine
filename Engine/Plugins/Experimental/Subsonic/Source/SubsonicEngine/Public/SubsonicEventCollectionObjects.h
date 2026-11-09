@@ -165,7 +165,7 @@ namespace UE::Subsonic
 		DECLARE_FUNCTION(execSetParametersBP);
 
 		// Unregisters the underlying executor implementation, clearing
-		// any state pertaining to the given executor managed by subscribers
+		// any state pertaining to the given executor held by data stores
 		// and releasing association with the provided collection when created.
 		UE_API void Unregister();
 

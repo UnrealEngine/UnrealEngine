@@ -168,7 +168,7 @@ namespace UE::Subsonic::Test
 			ASSERT_THAT(AreEqual(INDEX_NONE, Context.PickSoundIndex(GetShuffleState)));
 
 			// Random reaches every wave: 300 picks miss one of three with odds of about 1 in 10^52. It never asks for the
-			// shuffle, so the subscriber keeps none for it.
+			// shuffle, so the data store keeps none for it.
 			Context.SoundMode = MakeMode<FGeneratorSourceSoundMode_Random>();
 			Context.Sounds = { MakeWave(), MakeWave(), MakeWave() };
 			bAskedForShuffle = false;

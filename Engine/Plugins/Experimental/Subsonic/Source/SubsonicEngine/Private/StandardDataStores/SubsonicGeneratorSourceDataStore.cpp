@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "StandardEventSubscribers/SubsonicGeneratorSourceSubscriber.h"
+#include "StandardDataStores/SubsonicGeneratorSourceDataStore.h"
 
 #include "Algo/Transform.h"
 #include "AudioDevice.h"
@@ -15,7 +15,7 @@
 #include "MetasoundSource.h"
 #include "Misc/App.h"
 #include "Sound/SoundBase.h"
-#include "StandardEventSubscribers/SubsonicRelay.h"
+#include "StandardDataStores/SubsonicRelay.h"
 #include "StructUtils/PropertyBag.h"
 #include "SubsonicAudioParameterConversion.h"
 #include "SubsonicCoreLog.h"
@@ -25,14 +25,14 @@
 #include "SubsonicWaveGenerator.h"
 #include "UObject/UObjectGlobals.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(SubsonicGeneratorSourceSubscriber)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SubsonicGeneratorSourceDataStore)
 
 #include <atomic>
 
 
 namespace UE::Subsonic
 {
-	namespace SubscriberPrivate
+	namespace GeneratorSourceDataStorePrivate
 	{
 		// Monotonic counter feeding FSoundGeneratorInitParams::InstanceID and
 		// FParameterTransmitterInitParams::InstanceID. The MetaSound DataChannel router pairs
@@ -201,7 +201,7 @@ namespace UE::Subsonic
 		}
 
 		void PlaySoundOnInstance(
-			USubsonicGeneratorSourceSubscriber& Subscriber,
+			USubsonicGeneratorSourceDataStore& DataStore,
 			FName Name,
 			USoundWave& Sound,
 			FInstanceSources& InstanceSources,
@@ -223,7 +223,7 @@ namespace UE::Subsonic
 
 			if (FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get())
 			{
-				if (Audio::FMixerDevice* AudioDevice = Subscriber.GetMutableMixerDevice())
+				if (Audio::FMixerDevice* AudioDevice = DataStore.GetMutableMixerDevice())
 				{
 					UMetaSoundSource* MetaSound = Cast<UMetaSoundSource>(&Sound);
 					FCreatedGenerator Created = MetaSound
@@ -330,11 +330,11 @@ namespace UE::Subsonic
 			Instances.Transmitter.Reset();
 			Instances.ReleasedSources.Empty();
 		}
-	} // namespace SubscriberPrivate
+	} // namespace GeneratorSourceDataStorePrivate
 
 	void FInstanceSources::ApplyParameters(FSubsonicRelay& Relay)
 	{
-		using namespace SubscriberPrivate;
+		using namespace GeneratorSourceDataStorePrivate;
 
 		if (!Generator)
 		{
@@ -373,19 +373,19 @@ namespace UE::Subsonic
 		}
 	}
 
-	USubsonicGeneratorSourceSubscriber::USubsonicGeneratorSourceSubscriber()
+	USubsonicGeneratorSourceDataStore::USubsonicGeneratorSourceDataStore()
 		: FTickableGameObject(ETickableTickType::Never)
 		, Relay(MakeShared<FSubsonicRelay>())
 	{
 	}
 
-	void USubsonicGeneratorSourceSubscriber::Initialize(FSubsystemCollectionBase& Collection)
+	void USubsonicGeneratorSourceDataStore::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		Super::Initialize(Collection);
 		SetTickableTickType(ETickableTickType::Always);
 	}
 
-	void USubsonicGeneratorSourceSubscriber::Deinitialize()
+	void USubsonicGeneratorSourceDataStore::Deinitialize()
 	{
 		SetTickableTickType(ETickableTickType::Never);
 
@@ -395,20 +395,20 @@ namespace UE::Subsonic
 		Super::Deinitialize();
 	}
 
-	void USubsonicGeneratorSourceSubscriber::StopAllSounds()
+	void USubsonicGeneratorSourceDataStore::StopAllSounds()
 	{
 		auto StopAll = [this](FName, FInstanceSources& Instances)
 		{
-			SubscriberPrivate::StopAllOnInstance(Instances, *Relay);
+			GeneratorSourceDataStorePrivate::StopAllOnInstance(Instances, *Relay);
 		};
-		SourcesDataStore.Empty(StopAll);
+		Sources.Empty(StopAll);
 	}
 
-	void USubsonicGeneratorSourceSubscriber::OnCollectionRegistered(const FCollectionHandle& InHandle)
+	void USubsonicGeneratorSourceDataStore::OnCollectionRegistered(const FCollectionHandle& InHandle)
 	{
 	}
 
-	void USubsonicGeneratorSourceSubscriber::OnCollectionUnregistered(const FCollectionHandle& InHandle)
+	void USubsonicGeneratorSourceDataStore::OnCollectionUnregistered(const FCollectionHandle& InHandle)
 	{
 		for (TMap<FWaveShuffleKey, FGeneratorSourceWaveShuffle>::TIterator It = WaveShuffles.CreateIterator(); It; ++It)
 		{
@@ -419,18 +419,18 @@ namespace UE::Subsonic
 		}
 	}
 
-	void USubsonicGeneratorSourceSubscriber::OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor)
+	void USubsonicGeneratorSourceDataStore::OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor)
 	{
 	}
 
-	void USubsonicGeneratorSourceSubscriber::OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor)
+	void USubsonicGeneratorSourceDataStore::OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor)
 	{
 		const FExecutorScopeKey Key(InExecutor);
-		SourcesDataStore.ForEach(Key, [this](FName, FInstanceSources& Instances)
+		Sources.ForEach(Key, [this](FName, FInstanceSources& Instances)
 		{
-			SubscriberPrivate::StopAllOnInstance(Instances, *Relay);
+			GeneratorSourceDataStorePrivate::StopAllOnInstance(Instances, *Relay);
 		});
-		SourcesDataStore.Remove(Key);
+		Sources.Remove(Key);
 
 		for (TMap<FWaveShuffleKey, FGeneratorSourceWaveShuffle>::TIterator It = WaveShuffles.CreateIterator(); It; ++It)
 		{
@@ -441,39 +441,39 @@ namespace UE::Subsonic
 		}
 	}
 
-	FGeneratorSourceWaveShuffle& USubsonicGeneratorSourceSubscriber::FindOrAddWaveShuffle(const FExecutorScopeKey& InKey, const Core::FActionHandle& Action)
+	FGeneratorSourceWaveShuffle& USubsonicGeneratorSourceDataStore::FindOrAddWaveShuffle(const FExecutorScopeKey& InKey, const Core::FActionHandle& Action)
 	{
 		return WaveShuffles.FindOrAdd(FWaveShuffleKey{ .Executor = InKey, .Action = Action });
 	}
 
-	void USubsonicGeneratorSourceSubscriber::PlaySound(const FExecutorScopeKey& InKey, FName Name, USoundWave& Sound, const FGeneratorSourceParameterStore& Params, const FGeneratorSourceTrigger& Trigger)
+	void USubsonicGeneratorSourceDataStore::PlaySound(const FExecutorScopeKey& InKey, FName Name, USoundWave& Sound, const FGeneratorSourceParameterStore& Params, const FGeneratorSourceTrigger& Trigger)
 	{
-		FInstanceSources& Instances = SourcesDataStore.FindOrAdd(InKey, Name);
-		SubscriberPrivate::PlaySoundOnInstance(*this, Name, Sound, Instances, *Relay, Params, Trigger);
+		FInstanceSources& Instances = Sources.FindOrAdd(InKey, Name);
+		GeneratorSourceDataStorePrivate::PlaySoundOnInstance(*this, Name, Sound, Instances, *Relay, Params, Trigger);
 	}
 
-	void USubsonicGeneratorSourceSubscriber::StopSound(const FExecutorScopeKey& InKey, FName Name, TOptional<float> ReleaseTime)
+	void USubsonicGeneratorSourceDataStore::StopSound(const FExecutorScopeKey& InKey, FName Name, TOptional<float> ReleaseTime)
 	{
-		if (FInstanceSources* Instances = SourcesDataStore.Find(InKey, Name))
+		if (FInstanceSources* Instances = Sources.Find(InKey, Name))
 		{
-			SubscriberPrivate::StopSoundOnInstance(*Instances, *Relay, ReleaseTime);
+			GeneratorSourceDataStorePrivate::StopSoundOnInstance(*Instances, *Relay, ReleaseTime);
 		}
 	}
 
-	void USubsonicGeneratorSourceSubscriber::SetParameters(const FExecutorScopeKey& InKey, FName SourceName, FGeneratorSourceParameterStore Params)
+	void USubsonicGeneratorSourceDataStore::SetParameters(const FExecutorScopeKey& InKey, FName SourceName, FGeneratorSourceParameterStore Params)
 	{
-		if (FInstanceSources* Instances = SourcesDataStore.Find(InKey, SourceName))
+		if (FInstanceSources* Instances = Sources.Find(InKey, SourceName))
 		{
 			Instances->ParameterStore = MoveTemp(Params);
 			Instances->ApplyParameters(*Relay);
 		}
 	}
 
-	void USubsonicGeneratorSourceSubscriber::Tick(float DeltaTime)
+	void USubsonicGeneratorSourceDataStore::Tick(float DeltaTime)
 	{
 		// In editor, the device handle can briefly go invalid during
 		// live coding session, so wait to report until a valid mixer
-		// device is rebound or the subscriber is reinitialized.
+		// device is rebound or the data store is reinitialized.
 		if (!GetAudioDeviceHandle().IsValid())
 		{
 			return;
@@ -486,9 +486,9 @@ namespace UE::Subsonic
 
 		// Clear stale sounds.
 		TArray<TPair<FExecutorScopeKey, FName>> ToRemove;
-		SourcesDataStore.ForEach([&ToRemove](const FExecutorScopeKey& Key, const FName& Name, FInstanceSources& Instances)
+		Sources.ForEach([&ToRemove](const FExecutorScopeKey& Key, const FName& Name, FInstanceSources& Instances)
 		{
-			if (SubscriberPrivate::ClearStaleSoundsOnInstance(Instances))
+			if (GeneratorSourceDataStorePrivate::ClearStaleSoundsOnInstance(Instances))
 			{
 				ToRemove.Emplace(Key, Name);
 			}
@@ -496,12 +496,12 @@ namespace UE::Subsonic
 
 		for (const TPair<FExecutorScopeKey, FName>& Entry : ToRemove)
 		{
-			SourcesDataStore.Remove(Entry.Key, Entry.Value);
+			Sources.Remove(Entry.Key, Entry.Value);
 		}
 	}
 
-	TStatId USubsonicGeneratorSourceSubscriber::GetStatId() const
+	TStatId USubsonicGeneratorSourceDataStore::GetStatId() const
 	{
-		RETURN_QUICK_DECLARE_CYCLE_STAT(USubsonicGeneratorSourceSubscriber, STATGROUP_Tickables);
+		RETURN_QUICK_DECLARE_CYCLE_STAT(USubsonicGeneratorSourceDataStore, STATGROUP_Tickables);
 	}
 }

@@ -68,7 +68,7 @@ namespace UE::Subsonic::Core
 	 * of that menu while leaving already-authored instances working. A new
 	 * subclass is a new reflected type, so it requires a full rebuild rather than Live Coding.
 	 *
-	 * An FName member that names an object a subscriber owns carries meta = (NoBinding, SubsonicNameType = "<Type>").
+	 * An FName member that names an object a data store owns carries meta = (NoBinding, SubsonicNameType = "<Type>").
 	 * The editor can then offer it the names its and any referenced collections author for that type.
 	 *
 	 * Value resolution. GetParameter consults the context's ordered parameter stores only when the
@@ -85,8 +85,8 @@ namespace UE::Subsonic::Core
 	 * width gate -- that conversion reaches sub-bindings only, so a top-level numeric read still
 	 * requires the bag entry to match the field's own width.
 	 *
-	 * Execute is const. An action needing run-time mutable state should keep it in a subscriber
-	 * rather than reaching for mutable; see SubsonicEventSubscriberBase.h.
+	 * Execute is const. An action needing run-time mutable state should keep it in a data store
+	 * rather than reaching for mutable; see SubsonicDataStoreBase.h.
 	 */
 	USTRUCT(MinimalAPI, BlueprintType, meta = (Abstract, Hidden))
 	struct FSubsonicEventActionBase

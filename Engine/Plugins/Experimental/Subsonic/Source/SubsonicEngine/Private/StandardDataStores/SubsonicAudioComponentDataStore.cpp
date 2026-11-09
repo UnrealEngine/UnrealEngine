@@ -1,18 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "StandardEventSubscribers/AudioComponentEventSubscriber.h"
+#include "StandardDataStores/SubsonicAudioComponentDataStore.h"
 
 #include "Sound/SoundBase.h"
 #include "SubsonicCoreLog.h"
+#include "SubsonicDataStoreMap.h"
 #include "SubsonicExecutor.h"
-#include "SubsonicSubscriberDataStore.h"
 #include "UObject/GCObject.h"
 #include "UObject/UObjectGlobals.h"
 
 
 namespace UE::Subsonic
 {
-	namespace AudioComponentEventSubscriberPrivate
+	namespace AudioComponentDataStorePrivate
 	{
 		struct FInstanceAudioComponents : public FGCObject
 		{
@@ -175,10 +175,10 @@ namespace UE::Subsonic
 		using FInstanceAudioComponentsPtr = TUniquePtr<FInstanceAudioComponents>;
 		using FAudioComponentsCache = TMap<FName, FInstanceAudioComponentsPtr>;
 
-		class FSubscriberImpl : public TSharedFromThis<FSubscriberImpl>
+		class FDataStoreImpl : public TSharedFromThis<FDataStoreImpl>
 		{
 		public:
-			Core::TSubscriberDataStore<FInstanceAudioComponentsPtr> ComponentsStore;
+			Core::TDataStoreMap<FInstanceAudioComponentsPtr> Components;
 
 			static UAudioComponent* CreateComponent(UObject& Parent, Audio::FDeviceId DeviceId, FName Name)
 			{
@@ -224,7 +224,7 @@ namespace UE::Subsonic
 						InstanceComponents->StopAll();
 					}
 				};
-				ComponentsStore.Empty(StopAll);
+				Components.Empty(StopAll);
 			}
 
 			void Deinitialize()
@@ -235,7 +235,7 @@ namespace UE::Subsonic
 			UAudioComponent* AddComponent(UObject& Parent, Audio::FDeviceId DeviceId, const Core::FExecutorScopeKey& InKey, FName Name, bool bReleaseExisting)
 			{
 				// Reference into the store, so nothing below may add to or remove from it.
-				FInstanceAudioComponentsPtr& InstanceComponents = ComponentsStore.FindOrAdd(InKey, Name);
+				FInstanceAudioComponentsPtr& InstanceComponents = Components.FindOrAdd(InKey, Name);
 				if (InstanceComponents.IsValid())
 				{
 					if (bReleaseExisting)
@@ -262,14 +262,14 @@ namespace UE::Subsonic
 					ActiveComponent = CreateComponent(Parent, DeviceId, Name);
 					FDelegateHandle OnFinishedHandle = ActiveComponent->OnAudioFinishedNative.AddLambda([WeakImpl = AsWeak(), FinishKey = InKey, Name](UAudioComponent* FinishingComponent)
 					{
-						if (TSharedPtr<FSubscriberImpl> Impl = WeakImpl.Pin())
+						if (TSharedPtr<FDataStoreImpl> Impl = WeakImpl.Pin())
 						{
-							if (FInstanceAudioComponentsPtr* ComponentsPtr = Impl->ComponentsStore.Find(FinishKey, Name))
+							if (FInstanceAudioComponentsPtr* ComponentsPtr = Impl->Components.Find(FinishKey, Name))
 							{
 								(*ComponentsPtr)->OnComponentFinished(FinishingComponent);
 								if ((*ComponentsPtr)->IsEmpty())
 								{
-									Impl->ComponentsStore.Remove(FinishKey, Name);
+									Impl->Components.Remove(FinishKey, Name);
 								}
 							}
 						}
@@ -282,7 +282,7 @@ namespace UE::Subsonic
 
 			UAudioComponent* FindComponent(const Core::FExecutorScopeKey& InKey, FName Name) const
 			{
-				if (const FInstanceAudioComponentsPtr* ComponentsPtr = ComponentsStore.Find(InKey, Name))
+				if (const FInstanceAudioComponentsPtr* ComponentsPtr = Components.Find(InKey, Name))
 				{
 					return (*ComponentsPtr)->GetActiveComponent();
 				}
@@ -297,59 +297,59 @@ namespace UE::Subsonic
 			void OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor)
 			{
 				const Core::FExecutorScopeKey Key(InExecutor);
-				ComponentsStore.ForEach(Key, [this](FName, FInstanceAudioComponentsPtr& ComponentsPtr)
+				Components.ForEach(Key, [this](FName, FInstanceAudioComponentsPtr& ComponentsPtr)
 				{
 					check(ComponentsPtr.IsValid());
 					ComponentsPtr->StopAll();
 				});
-				ComponentsStore.Remove(Key);
+				Components.Remove(Key);
 			}
 
 			void RemoveComponent(const Core::FExecutorScopeKey& InKey, FName Name)
 			{
-				if (FInstanceAudioComponentsPtr* ComponentsPtr = ComponentsStore.Find(InKey, Name))
+				if (FInstanceAudioComponentsPtr* ComponentsPtr = Components.Find(InKey, Name))
 				{
 					check(ComponentsPtr->IsValid());
 					(*ComponentsPtr)->StopAll();
-					ComponentsStore.Remove(InKey, Name);
+					Components.Remove(InKey, Name);
 				}
 			}
 		};
-	} // namespace AudioComponentEventSubscriberPrivate
+	} // namespace AudioComponentDataStorePrivate
 
-	void USubsonicAudioComponentSubscriber::Initialize(FSubsystemCollectionBase& Collection)
+	void USubsonicAudioComponentDataStore::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		Super::Initialize(Collection);
-		Impl = MakeShared<AudioComponentEventSubscriberPrivate::FSubscriberImpl>();
+		Impl = MakeShared<AudioComponentDataStorePrivate::FDataStoreImpl>();
 	}
 
-	void USubsonicAudioComponentSubscriber::Deinitialize()
+	void USubsonicAudioComponentDataStore::Deinitialize()
 	{
 		Impl->Deinitialize();
 		Super::Deinitialize();
 	}
 
-	UAudioComponent* USubsonicAudioComponentSubscriber::AddComponent(UObject* Parent, const Core::FExecutorScopeKey& InKey, FName Name, bool bReleaseExisting)
+	UAudioComponent* USubsonicAudioComponentDataStore::AddComponent(UObject* Parent, const Core::FExecutorScopeKey& InKey, FName Name, bool bReleaseExisting)
 	{
 		return Impl->AddComponent(Parent ? *Parent : *this, GetAudioDeviceId(), InKey, Name, bReleaseExisting);
 	}
 
-	UAudioComponent* USubsonicAudioComponentSubscriber::FindComponent(const Core::FExecutorScopeKey& InKey, FName Name)
+	UAudioComponent* USubsonicAudioComponentDataStore::FindComponent(const Core::FExecutorScopeKey& InKey, FName Name)
 	{
 		return Impl->FindComponent(InKey, Name);
 	}
 
-	void USubsonicAudioComponentSubscriber::RemoveComponent(const Core::FExecutorScopeKey& InKey, FName Name)
+	void USubsonicAudioComponentDataStore::RemoveComponent(const Core::FExecutorScopeKey& InKey, FName Name)
 	{
 		return Impl->RemoveComponent(InKey, Name);
 	}
 
-	void USubsonicAudioComponentSubscriber::OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor)
+	void USubsonicAudioComponentDataStore::OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor)
 	{
 		Impl->OnExecutorRegistered(InExecutor);
 	}
 
-	void USubsonicAudioComponentSubscriber::OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor)
+	void USubsonicAudioComponentDataStore::OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor)
 	{
 		Impl->OnExecutorUnregistered(InExecutor);
 	}

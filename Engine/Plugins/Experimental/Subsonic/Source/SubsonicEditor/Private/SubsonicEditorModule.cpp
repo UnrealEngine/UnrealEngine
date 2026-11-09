@@ -98,7 +98,7 @@ namespace UE::Subsonic::Editor
 			RegisterModifierActionCustomizations(PropertyModule);
 
 			// An action's name member is an FName like any other; the identifier limits the customization to those
-			// marked as naming subscriber data.
+			// marked as naming an object a data store holds.
 			NameTypeIdentifier = MakeShared<FSubsonicNameTypeIdentifier>();
 			PropertyModule.RegisterCustomPropertyTypeLayout(
 				FNameProperty::StaticClass()->GetFName(),

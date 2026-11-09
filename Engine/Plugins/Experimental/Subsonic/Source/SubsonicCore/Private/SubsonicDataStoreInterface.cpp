@@ -1,0 +1,48 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "SubsonicDataStoreInterface.h"
+
+#include "ISubsonicEventRegistry.h"
+#include "SubsonicExecutor.h"
+#include "SubsonicHandles.h"
+
+
+namespace UE::Subsonic::Core
+{
+	void ISubsonicDataStoreInterface::OnCollectionRegistered(const FCollectionHandle& InCollection)
+	{
+	}
+
+	void ISubsonicDataStoreInterface::OnCollectionUnregistered(const FCollectionHandle& InCollection)
+	{
+	}
+
+	void ISubsonicDataStoreInterface::OnEventPreExecute(const FSubsonicExecutor& InExecutor, const FEventHandle& InHandle)
+	{
+	}
+
+	void ISubsonicDataStoreInterface::OnEventPostExecute(const FSubsonicExecutor& InExecutor, const FEventHandle& InHandle)
+	{
+	}
+
+	void ISubsonicDataStoreInterface::OnExecutorRegistered(const FSubsonicExecutor& InExecutor)
+	{
+	}
+
+	void ISubsonicDataStoreInterface::OnExecutorUnregistered(const FSubsonicExecutor& InExecutor)
+	{
+	}
+
+	void ISubsonicDataStoreInterface::Register()
+	{
+		ISubsonicEventRegistry::GetChecked().OnDataStoreRegistered(*this);
+	}
+
+	void ISubsonicDataStoreInterface::Unregister()
+	{
+		if (ISubsonicEventRegistry* Registry = ISubsonicEventRegistry::Get())
+		{
+			Registry->OnDataStoreUnregistered(*this);
+		}
+	}
+} // namespace UE::Subsonic::Core

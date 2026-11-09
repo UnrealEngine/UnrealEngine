@@ -19,11 +19,11 @@ namespace UE::Subsonic
 
 
 /**
- * Name types: which FName members of an action name subscriber data, and the names the editor offers for them.
+ * Name types: which FName members of an action name an object a data store holds, and the names the editor offers for them.
  *
- * An action member that names an object a subscriber owns, such as an audio component or a generator source,
+ * An action member that names an object a data store owns, such as an audio component or a generator source,
  * carries meta = (SubsonicNameType = "<Type>") beside NoBinding. Members of one type name objects in one pool, so a
- * Stop action offers the names a Play action authored. A new kind of subscriber data needs only a new type on its
+ * Stop action offers the names a Play action authored. A new kind of named object needs only a new type on its
  * action's name member: nothing registers, and the name selectors on action cards and in the Inspector follow the
  * marker.
  *
@@ -41,10 +41,10 @@ namespace UE::Subsonic
  */
 namespace UE::Subsonic::Editor::NameTypes
 {
-	// Metadata key on an action's FName member that marks it as naming subscriber data; its value is the name type.
+	// Metadata key on an action's FName member that marks it as naming an object a data store holds; its value is the name type.
 	extern const FName MetaDataKey;
 
-	// One FName member of an action that names subscriber data.
+	// One FName member of an action that names an object a data store holds.
 	struct FNameSlot
 	{
 		FName PropertyName;

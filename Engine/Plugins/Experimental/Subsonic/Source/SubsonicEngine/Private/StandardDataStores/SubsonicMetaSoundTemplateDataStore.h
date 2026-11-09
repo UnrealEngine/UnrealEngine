@@ -3,14 +3,14 @@
 
 #include "Containers/Map.h"
 #include "DocumentTemplates/MetasoundFrontendDocumentTemplate.h"
-#include "StandardEventSubscribers/SubsonicEventSubscriberBase.h"
+#include "StandardDataStores/SubsonicDataStoreBase.h"
 #include "StructUtils/InstancedStruct.h"
 #include "SubsonicExecutor.h"
 #include "SubsonicHandles.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
-#include "SubsonicMetaSoundTemplateSubscriber.generated.h"
+#include "SubsonicMetaSoundTemplateDataStore.generated.h"
 
 
 // Forward Declarations
@@ -47,11 +47,11 @@ namespace UE::Subsonic
 
 	/**
 	 * Owns the transient MetaSounds of the Play MetaSound Template actions on one audio device, one per action and executor.
-	 * They are built when the executor registers. The audio components they play on belong to USubsonicAudioComponentSubscriber.
+	 * They are built when the executor registers. The audio components they play on belong to USubsonicAudioComponentDataStore.
 	 * Building costs a generation hitch on executor load. The plan is to cache each template's resulting graph on the Subsonic asset.
 	 */
 	UCLASS()
-	class USubsonicMetaSoundTemplateSubscriber final : public USubsonicEventSubscriberBase
+	class USubsonicMetaSoundTemplateDataStore final : public USubsonicDataStoreBase
 	{
 		GENERATED_BODY()
 

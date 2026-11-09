@@ -48,7 +48,7 @@ namespace UE::Subsonic
 		// Append a command to the pending queue (lock-protected).
 		UE_INTERNAL void EnqueueCommand(FRelayCommand&& Cmd);
 
-		// Game thread (called from subscriber Tick): flush pending commands into a single
+		// Game thread (called from the data store's Tick): flush pending commands into a single
 		// AudioRenderThreadCommand lambda on the mixer device.
 		UE_INTERNAL void Tick(::Audio::FMixerDevice& MixerDevice);
 

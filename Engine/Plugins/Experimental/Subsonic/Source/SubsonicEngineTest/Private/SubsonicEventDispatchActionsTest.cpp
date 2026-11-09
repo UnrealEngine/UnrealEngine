@@ -119,7 +119,7 @@ namespace UE::Subsonic::Test
 			return Flagged;
 		}
 
-		// Delay Event reaches the subscriber that executes its event through the executor's audio device, and a process
+		// Delay Event reaches the data store that executes its event through the executor's audio device, and a process
 		// run with -nosound has none, so its executions do nothing there.
 		bool HasAudioDevice()
 		{

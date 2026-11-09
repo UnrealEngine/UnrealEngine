@@ -3,7 +3,7 @@
 
 #include "UObject/Interface.h"
 
-#include "SubsonicEventSubscriberInterface.generated.h"
+#include "SubsonicDataStoreInterface.generated.h"
 
 #define UE_API SUBSONICCORE_API
 
@@ -14,14 +14,15 @@ namespace UE::Subsonic::Core
 	struct FEventHandle;
 	struct FSubsonicExecutor;
 
-	// Interface for all subscribers that respond to Subsonic events.
-	UINTERFACE(MinimalAPI, BlueprintType, meta = (DisplayName = "Subsonic Event Subscriber Interface", CannotImplementInterfaceInBlueprint))
-	class USubsonicEventSubscriberInterface : public UInterface
+	// Interface for every data store: a per-device system that holds the state Subsonic actions address, and hears
+	// when collections and executors register and when events execute.
+	UINTERFACE(MinimalAPI, BlueprintType, meta = (DisplayName = "Subsonic Data Store Interface", CannotImplementInterfaceInBlueprint))
+	class USubsonicDataStoreInterface : public UInterface
 	{
 		GENERATED_BODY()
 	};
 
-	class ISubsonicEventSubscriberInterface : public IInterface
+	class ISubsonicDataStoreInterface : public IInterface
 	{
 		GENERATED_BODY()
 

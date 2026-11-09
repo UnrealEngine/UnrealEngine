@@ -9,7 +9,7 @@
 #include "MetasoundSource.h"
 #include "Misc/Optional.h"
 #include "Misc/StringBuilder.h"
-#include "StandardEventSubscribers/SubsonicGeneratorSourceSubscriber.h"
+#include "StandardDataStores/SubsonicGeneratorSourceDataStore.h"
 #include "StructUtils/PropertyBag.h"
 #include "SubsonicBuiltInParameters.h"
 #include "SubsonicDeviceUtils.h"
@@ -312,15 +312,15 @@ namespace UE::Subsonic
 		using namespace GeneratorSourceActionPrivate;
 
 		const FExecutorScopeKey ScopeKey(InExecutor);
-		USubsonicGeneratorSourceSubscriber* GeneratorSourceSubscriber = FindDeviceSubsystem<USubsonicGeneratorSourceSubscriber>(ScopeKey);
-		if (!GeneratorSourceSubscriber)
+		USubsonicGeneratorSourceDataStore* GeneratorSourceDataStore = FindDeviceSubsystem<USubsonicGeneratorSourceDataStore>(ScopeKey);
+		if (!GeneratorSourceDataStore)
 		{
 			return;
 		}
 
-		const int32 SoundIndex = Context.PickSoundIndex([GeneratorSourceSubscriber, &ScopeKey, &InHandle]() -> FGeneratorSourceWaveShuffle&
+		const int32 SoundIndex = Context.PickSoundIndex([GeneratorSourceDataStore, &ScopeKey, &InHandle]() -> FGeneratorSourceWaveShuffle&
 		{
-			return GeneratorSourceSubscriber->FindOrAddWaveShuffle(ScopeKey, InHandle);
+			return GeneratorSourceDataStore->FindOrAddWaveShuffle(ScopeKey, InHandle);
 		});
 		if (SoundIndex == INDEX_NONE)
 		{
@@ -359,7 +359,7 @@ namespace UE::Subsonic
 		}
 
 		const FGeneratorSourceTrigger Trigger = FGeneratorSourceTrigger::Make(*Sound, TriggerMode);
-		GeneratorSourceSubscriber->PlaySound(ScopeKey, Name, *Sound, SourceParameters, Trigger);
+		GeneratorSourceDataStore->PlaySound(ScopeKey, Name, *Sound, SourceParameters, Trigger);
 	}
 
 	FName FSubsonicEventAction_GeneratorSourcePlay::MakeSoundPropertyPath(int32 Index)
@@ -442,9 +442,9 @@ namespace UE::Subsonic
 		FGeneratorSourceParameterStore Store = ResolveParameter<FGeneratorSourceParameterStore>(InContext, SourceParamsName);
 
 		const FExecutorScopeKey ScopeKey(InExecutor);
-		if (USubsonicGeneratorSourceSubscriber* GeneratorSourceSubscriber = FindDeviceSubsystem<USubsonicGeneratorSourceSubscriber>(ScopeKey))
+		if (USubsonicGeneratorSourceDataStore* GeneratorSourceDataStore = FindDeviceSubsystem<USubsonicGeneratorSourceDataStore>(ScopeKey))
 		{
-			GeneratorSourceSubscriber->SetParameters(ScopeKey, Name, MoveTemp(Store));
+			GeneratorSourceDataStore->SetParameters(ScopeKey, Name, MoveTemp(Store));
 		}
 	}
 
@@ -503,9 +503,9 @@ namespace UE::Subsonic
 		}
 
 		const FExecutorScopeKey ScopeKey(InExecutor);
-		if (USubsonicGeneratorSourceSubscriber* GeneratorSourceSubscriber = FindDeviceSubsystem<USubsonicGeneratorSourceSubscriber>(ScopeKey))
+		if (USubsonicGeneratorSourceDataStore* GeneratorSourceDataStore = FindDeviceSubsystem<USubsonicGeneratorSourceDataStore>(ScopeKey))
 		{
-			GeneratorSourceSubscriber->StopSound(ScopeKey, Name, StopReleaseTime);
+			GeneratorSourceDataStore->StopSound(ScopeKey, Name, StopReleaseTime);
 		}
 	}
 

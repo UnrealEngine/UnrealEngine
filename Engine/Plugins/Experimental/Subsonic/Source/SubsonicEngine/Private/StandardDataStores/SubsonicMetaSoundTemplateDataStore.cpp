@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "StandardEventSubscribers/SubsonicMetaSoundTemplateSubscriber.h"
+#include "StandardDataStores/SubsonicMetaSoundTemplateDataStore.h"
 
 #include "Components/AudioComponent.h"
 #include "MetasoundBuilderSubsystem.h"
@@ -15,13 +15,13 @@
 
 namespace UE::Subsonic
 {
-	void USubsonicMetaSoundTemplateSubscriber::Deinitialize()
+	void USubsonicMetaSoundTemplateDataStore::Deinitialize()
 	{
 		Instances.Empty();
 		Super::Deinitialize();
 	}
 
-	void USubsonicMetaSoundTemplateSubscriber::OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor)
+	void USubsonicMetaSoundTemplateDataStore::OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor)
 	{
 		const Core::FSubsonicEventCollectionDefinition* Collection = InExecutor.GetCollection();
 		if (!Collection)
@@ -46,14 +46,14 @@ namespace UE::Subsonic
 #endif // !WITH_EDITORONLY_DATA
 	}
 
-	void USubsonicMetaSoundTemplateSubscriber::OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor)
+	void USubsonicMetaSoundTemplateDataStore::OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor)
 	{
 		Instances.Remove(Core::FExecutorScopeKey(InExecutor));
 	}
 
-	void USubsonicMetaSoundTemplateSubscriber::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+	void USubsonicMetaSoundTemplateDataStore::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 	{
-		USubsonicMetaSoundTemplateSubscriber* This = CastChecked<USubsonicMetaSoundTemplateSubscriber>(InThis);
+		USubsonicMetaSoundTemplateDataStore* This = CastChecked<USubsonicMetaSoundTemplateDataStore>(InThis);
 		for (TPair<Core::FExecutorScopeKey, TMap<Core::FActionHandle, FMetaSoundTemplateInstance>>& ExecutorInstances : This->Instances)
 		{
 			for (TPair<Core::FActionHandle, FMetaSoundTemplateInstance>& Pair : ExecutorInstances.Value)
@@ -66,7 +66,7 @@ namespace UE::Subsonic
 		Super::AddReferencedObjects(InThis, Collector);
 	}
 
-	void USubsonicMetaSoundTemplateSubscriber::Play(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const FSubsonicEventAction_MetaSoundTemplatePlay& InAction, const FGeneratorSourceParameterStore& InParameters)
+	void USubsonicMetaSoundTemplateDataStore::Play(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const FSubsonicEventAction_MetaSoundTemplatePlay& InAction, const FGeneratorSourceParameterStore& InParameters)
 	{
 		using namespace AudioComponentPrivate;
 
@@ -101,7 +101,7 @@ namespace UE::Subsonic
 	}
 
 #if WITH_EDITOR
-	void USubsonicMetaSoundTemplateSubscriber::UpdatePlayingSounds(const Core::FActionHandle& InHandle, const FSubsonicEventAction_MetaSoundTemplatePlay& InAction)
+	void USubsonicMetaSoundTemplateDataStore::UpdatePlayingSounds(const Core::FActionHandle& InHandle, const FSubsonicEventAction_MetaSoundTemplatePlay& InAction)
 	{
 		using namespace AudioComponentPrivate;
 
@@ -137,7 +137,7 @@ namespace UE::Subsonic
 	}
 #endif // WITH_EDITOR
 
-	void USubsonicMetaSoundTemplateSubscriber::BuildEventInstances(const Core::FExecutorScopeKey& InKey, const Core::FCollectionHandle& InCollection, FName InEventName, const Core::FSubsonicEvent& InEvent)
+	void USubsonicMetaSoundTemplateDataStore::BuildEventInstances(const Core::FExecutorScopeKey& InKey, const Core::FCollectionHandle& InCollection, FName InEventName, const Core::FSubsonicEvent& InEvent)
 	{
 		const TArray<Core::FSubsonicEventActionDefinition>& Actions = InEvent.GetActionCollection();
 		for (int32 Index = 0; Index < Actions.Num(); ++Index)
@@ -151,7 +151,7 @@ namespace UE::Subsonic
 		}
 	}
 
-	FMetaSoundTemplateInstance* USubsonicMetaSoundTemplateSubscriber::FindOrBuildInstance(const Core::FExecutorScopeKey& InKey, const Core::FActionHandle& InHandle, const FSubsonicEventAction_MetaSoundTemplatePlay& InAction)
+	FMetaSoundTemplateInstance* USubsonicMetaSoundTemplateDataStore::FindOrBuildInstance(const Core::FExecutorScopeKey& InKey, const Core::FActionHandle& InHandle, const FSubsonicEventAction_MetaSoundTemplatePlay& InAction)
 	{
 		if (!InAction.Template.IsValid())
 		{

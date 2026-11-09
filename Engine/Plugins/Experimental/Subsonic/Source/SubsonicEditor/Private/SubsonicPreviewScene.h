@@ -21,16 +21,16 @@ namespace UE::Subsonic::Editor
 	 * playback must be allowed explicitly: it defaults off, and active sounds in a world that
 	 * forbids it are never ticked.
 	 *
-	 * The device is asked for as a dedicated one rather than shared with the level editor so subscriber
+	 * The device is asked for as a dedicated one rather than shared with the level editor so data store
 	 * state is partitioned. Audio engine subsystems are built per device, so a second device yields a
-	 * second set of Subsonic subscribers with their own component caches, and nothing a collection
+	 * second set of Subsonic data stores with their own component caches, and nothing a collection
 	 * auditions can collide with a runtime or PIE executor. The cost is that audition is no longer
 	 * heard through the project's mix -- only the base sound mix carries over.
 	 *
 	 * That request can be refused, by a device class that cannot serve more than one client, and a
 	 * shared device comes back instead. Worlds also register against a device over its lifetime, so a
 	 * device that did come back exclusive does not stay that way. Every operation reaching a whole
-	 * device -- setting the base sound mix, resetting audio state, dropping subscriber state, muting,
+	 * device -- setting the base sound mix, resetting audio state, dropping data store state, muting,
 	 * placing the listener -- asks again at the point of use and is skipped while the device is shared,
 	 * rather than applied to one the level editor is also heard through, so isolation degrades to
 	 * nothing instead of to damage. Anything reaching the device belongs on this class for that reason,

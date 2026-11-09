@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "StandardEventSubscribers/SubsonicEventDispatchSubscriber.h"
+#include "StandardDataStores/SubsonicEventDispatchDataStore.h"
 
 #include "SubsonicCoreLog.h"
 #include "SubsonicExecutor.h"
@@ -9,7 +9,7 @@
 
 namespace UE::Subsonic
 {
-	namespace EventDispatchSubscriberPrivate
+	namespace EventDispatchDataStorePrivate
 	{
 		struct FPendingDelay
 		{
@@ -35,7 +35,7 @@ namespace UE::Subsonic
 			}
 		};
 
-		class FSubscriberImpl
+		class FDataStoreImpl
 		{
 			TMap<FDelayKey, FPendingDelay> PendingDelays;
 
@@ -143,21 +143,21 @@ namespace UE::Subsonic
 				}
 			}
 		};
-	} // namespace EventDispatchSubscriberPrivate
+	} // namespace EventDispatchDataStorePrivate
 
-	USubsonicEventDispatchSubscriber::USubsonicEventDispatchSubscriber()
+	USubsonicEventDispatchDataStore::USubsonicEventDispatchDataStore()
 		: FTickableGameObject(ETickableTickType::Never)
 	{
 	}
 
-	void USubsonicEventDispatchSubscriber::Initialize(FSubsystemCollectionBase& Collection)
+	void USubsonicEventDispatchDataStore::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		Super::Initialize(Collection);
-		Impl = MakeShared<EventDispatchSubscriberPrivate::FSubscriberImpl>();
+		Impl = MakeShared<EventDispatchDataStorePrivate::FDataStoreImpl>();
 		SetTickableTickType(ETickableTickType::Always);
 	}
 
-	void USubsonicEventDispatchSubscriber::Deinitialize()
+	void USubsonicEventDispatchDataStore::Deinitialize()
 	{
 		SetTickableTickType(ETickableTickType::Never);
 		Impl->Deinitialize();
@@ -166,9 +166,9 @@ namespace UE::Subsonic
 		Super::Deinitialize();
 	}
 
-	void USubsonicEventDispatchSubscriber::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+	void USubsonicEventDispatchDataStore::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 	{
-		USubsonicEventDispatchSubscriber* This = CastChecked<USubsonicEventDispatchSubscriber>(InThis);
+		USubsonicEventDispatchDataStore* This = CastChecked<USubsonicEventDispatchDataStore>(InThis);
 		if (This->Impl.IsValid())
 		{
 			This->Impl->AddReferencedObjects(Collector, This);
@@ -177,7 +177,7 @@ namespace UE::Subsonic
 		Super::AddReferencedObjects(InThis, Collector);
 	}
 
-	void USubsonicEventDispatchSubscriber::CancelDelayedEventByName(const Core::FExecutorScopeKey& InKey, FName DelayName)
+	void USubsonicEventDispatchDataStore::CancelDelayedEventByName(const Core::FExecutorScopeKey& InKey, FName DelayName)
 	{
 		if (Impl.IsValid())
 		{
@@ -185,7 +185,7 @@ namespace UE::Subsonic
 		}
 	}
 
-	bool USubsonicEventDispatchSubscriber::ExecuteWithCycleGuard(const Core::FSubsonicExecutor& InExecutor, FName EventName, const FSubsonicParameterStore& Parameters)
+	bool USubsonicEventDispatchDataStore::ExecuteWithCycleGuard(const Core::FSubsonicExecutor& InExecutor, FName EventName, const FSubsonicParameterStore& Parameters)
 	{
 		if (Impl.IsValid())
 		{
@@ -195,11 +195,11 @@ namespace UE::Subsonic
 		return false;
 	}
 
-	void USubsonicEventDispatchSubscriber::OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor)
+	void USubsonicEventDispatchDataStore::OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor)
 	{
 	}
 
-	void USubsonicEventDispatchSubscriber::OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor)
+	void USubsonicEventDispatchDataStore::OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor)
 	{
 		if (Impl.IsValid())
 		{
@@ -207,7 +207,7 @@ namespace UE::Subsonic
 		}
 	}
 
-	void USubsonicEventDispatchSubscriber::ScheduleDelayedEventByName(
+	void USubsonicEventDispatchDataStore::ScheduleDelayedEventByName(
 		const Core::FExecutorScopeKey& InKey,
 		FName DelayName,
 		FName EventName,
@@ -221,7 +221,7 @@ namespace UE::Subsonic
 		}
 	}
 
-	void USubsonicEventDispatchSubscriber::Tick(float DeltaTime)
+	void USubsonicEventDispatchDataStore::Tick(float DeltaTime)
 	{
 		if (Impl.IsValid())
 		{
@@ -229,8 +229,8 @@ namespace UE::Subsonic
 		}
 	}
 
-	TStatId USubsonicEventDispatchSubscriber::GetStatId() const
+	TStatId USubsonicEventDispatchDataStore::GetStatId() const
 	{
-		RETURN_QUICK_DECLARE_CYCLE_STAT(USubsonicEventDispatchSubscriber, STATGROUP_Tickables);
+		RETURN_QUICK_DECLARE_CYCLE_STAT(USubsonicEventDispatchDataStore, STATGROUP_Tickables);
 	}
 } // namespace UE::Subsonic

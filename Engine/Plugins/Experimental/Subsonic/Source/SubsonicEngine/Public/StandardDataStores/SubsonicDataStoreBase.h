@@ -1,13 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "SubsonicEventSubscriberInterface.h"
+#include "SubsonicDataStoreInterface.h"
 #include "AudioMixerEngineSubsystem.h"
 
-#include "SubsonicEventSubscriberBase.generated.h"
-
-#define UE_API SUBSONICENGINE_API
-
+#include "SubsonicDataStoreBase.generated.h"
 
 namespace UE::Subsonic
 {
@@ -21,22 +18,22 @@ namespace UE::Subsonic
 	 * Writing one. Deriving from UAudioMixerEngineSubsystem is what gives one instance per audio
 	 * device, so there is no registration step: no .uplugin entry, no module startup call,
 	 * declaring the class is enough. But Initialize and Deinitialize MUST chain to Super -- that is
-	 * what reaches ISubsonicEventSubscriberInterface::Register and puts the subscriber in the
-	 * registry's fan-out list. Omitting the chain produces a subscriber that compiles,
+	 * what reaches ISubsonicDataStoreInterface::Register and puts the data store in the
+	 * registry's fan-out list. Omitting the chain produces a data store that compiles,
 	 * instantiates, and receives nothing, with no warning. It is the most likely mistake.
 	 *
 	 * All six interface callbacks are optional and default to empty. OnExecutorUnregistered is the
 	 * one to override in almost every case: it is the only reliable teardown signal for
-	 * executor-scoped state, and a subscriber that skips it leaks for the process lifetime. Release
-	 * scoped state with TSubscriberDataStore::Empty(ReleaseFunc) before chaining to
+	 * executor-scoped state, and a data store that skips it leaks for the process lifetime. Release
+	 * scoped state with TDataStoreMap::Empty(ReleaseFunc) before chaining to
 	 * Super::Deinitialize.
 	 *
 	 * Before writing one, check the state does not already belong somewhere: an existing
-	 * subscriber, a local in Execute if it is per-fire, or a UPROPERTY on the action rebuilt in
-	 * OnPostLoad if it is asset-derived. A new subscriber is one instance per device for the whole
+	 * data store, a local in Execute if it is per-fire, or a UPROPERTY on the action rebuilt in
+	 * OnPostLoad if it is asset-derived. A new data store is one instance per device for the whole
 	 * process.
 	 *
-	 * Actions reach a subscriber through FindDeviceSubsystem<T>(FExecutorScopeKey) in
+	 * Actions reach a data store through FindDeviceSubsystem<T>(FExecutorScopeKey) in
 	 * SubsonicDeviceUtils.h, which is null whenever the device cannot be resolved. Add
 	 * FTickableGameObject for per-frame work, constructing with ETickableTickType::Never and
 	 * switching in Initialize, and override IsTickableInEditor if the editor audition transport
@@ -44,7 +41,7 @@ namespace UE::Subsonic
 	 * a direct call.
 	 */
 	UCLASS(MinimalAPI, Abstract)
-		class USubsonicEventSubscriberBase : public UAudioMixerEngineSubsystem, public Core::ISubsonicEventSubscriberInterface
+		class USubsonicDataStoreBase : public UAudioMixerEngineSubsystem, public Core::ISubsonicDataStoreInterface
 	{
 		GENERATED_BODY()
 
@@ -53,4 +50,3 @@ namespace UE::Subsonic
 		virtual void Deinitialize() override;
 	};
 } // namespace UE::Subsonic
-#undef UE_API // SUBSONICENGINE_API

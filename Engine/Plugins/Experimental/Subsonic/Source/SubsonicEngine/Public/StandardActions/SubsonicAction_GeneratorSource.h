@@ -98,7 +98,7 @@ namespace UE::Subsonic
 		UE_INTERNAL UE_API virtual void ConformSounds(TArray<TObjectPtr<USoundWave>>& Sounds) const;
 
 		// The index into Sounds of the entry a play uses; INDEX_NONE plays nothing. GetShuffleState returns the action's
-		// shuffle, which the subscriber keeps, for a mode that needs one.
+		// shuffle, which the data store keeps, for a mode that needs one.
 		UE_INTERNAL UE_API virtual int32 PickSoundIndex(TConstArrayView<TObjectPtr<USoundWave>> Sounds, TFunctionRef<FGeneratorSourceWaveShuffle&()> GetShuffleState) const;
 
 #if WITH_EDITOR

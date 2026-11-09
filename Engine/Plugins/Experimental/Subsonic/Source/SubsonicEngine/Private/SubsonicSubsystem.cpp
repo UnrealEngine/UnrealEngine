@@ -7,8 +7,8 @@
 #include "Engine/Engine.h"
 #include "ISubsonicEventRegistry.h"
 #include "Misc/Optional.h"
+#include "SubsonicDataStoreInterface.h"
 #include "SubsonicEventCollectionObjects.h"
-#include "SubsonicEventSubscriberInterface.h"
 #include "Subsystems/AudioEngineSubsystem.h"
 #include "UObject/GCObject.h"
 
@@ -52,28 +52,27 @@ namespace UE::Subsonic
 			virtual ~FSubsonicEventRegistry() = default;
 
 		private:
-			void IterateSubscribersMatchingDevice(Audio::FDeviceId DeviceId, TFunctionRef<void(TScriptInterface<Core::ISubsonicEventSubscriberInterface>&)> Func)
+			void IterateDataStoresMatchingDevice(Audio::FDeviceId DeviceId, TFunctionRef<void(TScriptInterface<Core::ISubsonicDataStoreInterface>&)> Func)
 			{
-				for (TScriptInterface<Core::ISubsonicEventSubscriberInterface>& Subscriber : EventSubscribers)
+				for (TScriptInterface<Core::ISubsonicDataStoreInterface>& DataStore : DataStores)
 				{
-					TOptional<Audio::FDeviceId> SubscriberDeviceId;
-					if (UObject* SubscriberObject = Subscriber.GetObject())
+					if (UObject* DataStoreObject = DataStore.GetObject())
 					{
-						if (const UAudioEngineSubsystem* Subsystem = Cast<UAudioEngineSubsystem>(SubscriberObject))
+						if (const UAudioEngineSubsystem* Subsystem = Cast<UAudioEngineSubsystem>(DataStoreObject))
 						{
 							if (DeviceId == Subsystem->GetAudioDeviceId())
 							{
-								Func(Subscriber);
+								Func(DataStore);
 							}
 						}
 						else
 						{
 							Audio::FDeviceId WorldDeviceId = INDEX_NONE;
-							if (TryGetDeviceIdFromWorldObject(Subscriber.GetObject(), WorldDeviceId))
+							if (TryGetDeviceIdFromWorldObject(DataStore.GetObject(), WorldDeviceId))
 							{
 								if (WorldDeviceId == DeviceId)
 								{
-									Func(Subscriber);
+									Func(DataStore);
 								}
 							}
 						}
@@ -84,65 +83,65 @@ namespace UE::Subsonic
 		public:
 			virtual void OnCollectionRegistered(const Core::FCollectionHandle& InHandle, Audio::FDeviceId DeviceId) override
 			{
-				IterateSubscribersMatchingDevice(DeviceId, [&InHandle](TScriptInterface<Core::ISubsonicEventSubscriberInterface>& Subscriber)
+				IterateDataStoresMatchingDevice(DeviceId, [&InHandle](TScriptInterface<Core::ISubsonicDataStoreInterface>& DataStore)
 				{
-					Subscriber->OnCollectionRegistered(InHandle);
+					DataStore->OnCollectionRegistered(InHandle);
 				});
 			}
 
 			virtual void OnCollectionUnregistered(const Core::FCollectionHandle& InHandle, Audio::FDeviceId DeviceId) override
 			{
-				IterateSubscribersMatchingDevice(DeviceId, [&InHandle](TScriptInterface<Core::ISubsonicEventSubscriberInterface>& Subscriber)
+				IterateDataStoresMatchingDevice(DeviceId, [&InHandle](TScriptInterface<Core::ISubsonicDataStoreInterface>& DataStore)
 				{
-					Subscriber->OnCollectionUnregistered(InHandle);
+					DataStore->OnCollectionUnregistered(InHandle);
 				});
 			}
 
 			virtual void OnEventPreExecute(const Core::FSubsonicExecutor& InExecutor, const Core::FEventHandle& InEventHandle) override
 			{
-				IterateSubscribersMatchingDevice(InExecutor.GetDeviceId(), [&InExecutor, &InEventHandle](TScriptInterface<Core::ISubsonicEventSubscriberInterface>& Subscriber)
+				IterateDataStoresMatchingDevice(InExecutor.GetDeviceId(), [&InExecutor, &InEventHandle](TScriptInterface<Core::ISubsonicDataStoreInterface>& DataStore)
 				{
-					Subscriber->OnEventPreExecute(InExecutor, InEventHandle);
+					DataStore->OnEventPreExecute(InExecutor, InEventHandle);
 				});
 			}
 
 			virtual void OnEventPostExecute(const Core::FSubsonicExecutor& InExecutor, const Core::FEventHandle& InEventHandle) override
 			{
-				IterateSubscribersMatchingDevice(InExecutor.GetDeviceId(), [&InExecutor, &InEventHandle](TScriptInterface<Core::ISubsonicEventSubscriberInterface>& Subscriber)
+				IterateDataStoresMatchingDevice(InExecutor.GetDeviceId(), [&InExecutor, &InEventHandle](TScriptInterface<Core::ISubsonicDataStoreInterface>& DataStore)
 				{
-					Subscriber->OnEventPostExecute(InExecutor, InEventHandle);
+					DataStore->OnEventPostExecute(InExecutor, InEventHandle);
 				});
 			}
 
-			virtual void OnEventSubscriberRegistered(Core::ISubsonicEventSubscriberInterface& EventSubscriber) override
+			virtual void OnDataStoreRegistered(Core::ISubsonicDataStoreInterface& DataStore) override
 			{
-				TScriptInterface<Core::ISubsonicEventSubscriberInterface> ScriptInterface;
-				ScriptInterface.SetObject(Cast<UObject>(&EventSubscriber));
-				ScriptInterface.SetInterface(&EventSubscriber);
-				EventSubscribers.AddUnique(ScriptInterface);
+				TScriptInterface<Core::ISubsonicDataStoreInterface> ScriptInterface;
+				ScriptInterface.SetObject(Cast<UObject>(&DataStore));
+				ScriptInterface.SetInterface(&DataStore);
+				DataStores.AddUnique(ScriptInterface);
 			}
 
-			virtual void OnEventSubscriberUnregistered(Core::ISubsonicEventSubscriberInterface& EventSubscriber) override
+			virtual void OnDataStoreUnregistered(Core::ISubsonicDataStoreInterface& DataStore) override
 			{
-				TScriptInterface<Core::ISubsonicEventSubscriberInterface> ScriptInterface;
-				ScriptInterface.SetObject(Cast<UObject>(&EventSubscriber));
-				ScriptInterface.SetInterface(&EventSubscriber);
-				EventSubscribers.Remove(ScriptInterface);
+				TScriptInterface<Core::ISubsonicDataStoreInterface> ScriptInterface;
+				ScriptInterface.SetObject(Cast<UObject>(&DataStore));
+				ScriptInterface.SetInterface(&DataStore);
+				DataStores.Remove(ScriptInterface);
 			}
 
 			virtual void OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor) override
 			{
-				IterateSubscribersMatchingDevice(InExecutor.GetDeviceId(), [&](TScriptInterface<Core::ISubsonicEventSubscriberInterface>& Subscriber)
+				IterateDataStoresMatchingDevice(InExecutor.GetDeviceId(), [&](TScriptInterface<Core::ISubsonicDataStoreInterface>& DataStore)
 				{
-					Subscriber->OnExecutorRegistered(InExecutor);
+					DataStore->OnExecutorRegistered(InExecutor);
 				});
 			}
 
 			virtual void OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor) override
 			{
-				IterateSubscribersMatchingDevice(InExecutor.GetDeviceId(), [&](TScriptInterface<Core::ISubsonicEventSubscriberInterface>& Subscriber)
+				IterateDataStoresMatchingDevice(InExecutor.GetDeviceId(), [&](TScriptInterface<Core::ISubsonicDataStoreInterface>& DataStore)
 				{
-					Subscriber->OnExecutorUnregistered(InExecutor);
+					DataStore->OnExecutorUnregistered(InExecutor);
 				});
 			}
 
@@ -150,9 +149,9 @@ namespace UE::Subsonic
 			virtual void AddReferencedObjects(FReferenceCollector& Collector) override
 			{
 				TArray<TObjectPtr<UObject>> Objects;
-				Algo::Transform(EventSubscribers, Objects, [](const TScriptInterface<Core::ISubsonicEventSubscriberInterface>& Subscriber)
+				Algo::Transform(DataStores, Objects, [](const TScriptInterface<Core::ISubsonicDataStoreInterface>& DataStore)
 				{
-					return TObjectPtr<UObject>(Subscriber.GetObject());
+					return TObjectPtr<UObject>(DataStore.GetObject());
 				});
 				Collector.AddReferencedObjects(Objects);
 			}
@@ -162,7 +161,7 @@ namespace UE::Subsonic
 				return "FSubsonicEventRegistry";
 			}
 
-			TArray<TScriptInterface<Core::ISubsonicEventSubscriberInterface>> EventSubscribers;
+			TArray<TScriptInterface<Core::ISubsonicDataStoreInterface>> DataStores;
 		};
 
 	} // namespace SubsystemPrivate

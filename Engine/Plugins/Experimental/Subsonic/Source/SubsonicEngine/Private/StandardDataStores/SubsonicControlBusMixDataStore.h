@@ -3,20 +3,20 @@
 
 #include "Containers/UnrealString.h"
 #include "SoundControlBusMix.h"
-#include "StandardEventSubscribers/SubsonicEventSubscriberBase.h"
+#include "StandardDataStores/SubsonicDataStoreBase.h"
+#include "SubsonicDataStoreMap.h"
 #include "SubsonicExecutor.h"
-#include "SubsonicSubscriberDataStore.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/GCObject.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
-#include "SubsonicControlBusMixSubscriber.generated.h"
+#include "SubsonicControlBusMixDataStore.generated.h"
 
 namespace UE::Subsonic
 {
-	namespace ControlBusMixSubscriberPrivate
+	namespace ControlBusMixDataStorePrivate
 	{
 		// One executor's copy of an instanced mix.
 		struct FExecutorMixCopy : public FGCObject
@@ -59,12 +59,12 @@ namespace UE::Subsonic
 				return TEXT("UE::Subsonic::ExecutorMixCopy");
 			}
 		};
-	} // namespace ControlBusMixSubscriberPrivate
+	} // namespace ControlBusMixDataStorePrivate
 
 	// Holds each executor's copies of instanced Control Bus Mixes, keyed by executor and name, and ends them when the
 	// executor unregisters.
 	UCLASS(MinimalAPI)
-	class USubsonicControlBusMixSubscriber final : public USubsonicEventSubscriberBase
+	class USubsonicControlBusMixDataStore final : public USubsonicDataStoreBase
 	{
 		GENERATED_BODY()
 
@@ -91,7 +91,7 @@ namespace UE::Subsonic
 		// Deactivates and drops every copy on this device.
 		void RemoveAllMixes();
 
-		using FExecutorMixCopyPtr = TUniquePtr<ControlBusMixSubscriberPrivate::FExecutorMixCopy>;
+		using FExecutorMixCopyPtr = TUniquePtr<ControlBusMixDataStorePrivate::FExecutorMixCopy>;
 
 #if WITH_EDITOR
 		// Pushes an edit to a source mix into the copies made from it.
@@ -102,6 +102,6 @@ namespace UE::Subsonic
 
 		void DeactivateCopy(USoundControlBusMix& Copy) const;
 
-		Core::TSubscriberDataStore<FExecutorMixCopyPtr> MixStore;
+		Core::TDataStoreMap<FExecutorMixCopyPtr> Mixes;
 	};
 } // namespace UE::Subsonic

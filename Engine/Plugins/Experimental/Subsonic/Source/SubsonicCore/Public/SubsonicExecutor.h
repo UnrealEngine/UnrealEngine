@@ -26,8 +26,8 @@ namespace UE::Subsonic::Core
 	/**
 	 * Execution object that tracks explicit execution context for any caller of events related to a
 	 * given collection. RAII: Create registers with the Subsonic Event Registry and by extension
-	 * every subscriber on the matching audio device, and Unregister (also called by the destructor)
-	 * fans the unregistration that makes those subscribers release the state they keyed to this
+	 * every data store on the matching audio device, and Unregister (also called by the destructor)
+	 * fans the unregistration that makes those data stores release the state they keyed to this
 	 * executor. That teardown is the only reliable release point -- dropping the executor without
 	 * it leaks audio components and generator sources for the process lifetime.
 	 *
@@ -129,7 +129,7 @@ namespace UE::Subsonic::Core
 
 	// Key consisting of executor ID and Audio DeviceId (holds CollectionHandle in builds with logging
 	// enabled for debugging). Provides easily readable, hashable key while not providing direct executor 
-	// access, enabling subscribers to organize data based in hashed executor scope related to execution context.
+	// access, enabling data stores to organize data based in hashed executor scope related to execution context.
 	struct FExecutorScopeKey
 	{
 		uint32 ExecutorId = FSubsonicExecutor::GetInvalidId();

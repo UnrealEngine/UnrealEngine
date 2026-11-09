@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "StandardEventSubscribers/SubsonicRelay.h"
+#include "StandardDataStores/SubsonicRelay.h"
 
 #include "AudioMixerDevice.h"
 #include "SubsonicGenerator.h"

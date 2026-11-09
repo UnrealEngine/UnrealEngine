@@ -7,16 +7,16 @@
 #include "Misc/CoreMiscDefines.h"
 #include "Misc/Optional.h"
 #include "StandardActions/SubsonicAction_GeneratorSource.h"
-#include "StandardEventSubscribers/SubsonicEventSubscriberBase.h"
-#include "StandardEventSubscribers/SubsonicRelay.h"
+#include "StandardDataStores/SubsonicDataStoreBase.h"
+#include "StandardDataStores/SubsonicRelay.h"
+#include "SubsonicDataStoreMap.h"
 #include "SubsonicExecutor.h"
 #include "SubsonicGeneratorSourceParameterStore.h"
 #include "SubsonicHandles.h"
-#include "SubsonicSubscriberDataStore.h"
 #include "Tickable.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
-#include "SubsonicGeneratorSourceSubscriber.generated.h"
+#include "SubsonicGeneratorSourceDataStore.generated.h"
 
 // Forward Declarations
 class USoundBase;
@@ -81,7 +81,7 @@ namespace UE::Subsonic
 	 * Interface to GeneratorSource playback Subsonic implementation.
 	 */
 	UCLASS()
-	class USubsonicGeneratorSourceSubscriber final : public USubsonicEventSubscriberBase, public FTickableGameObject
+	class USubsonicGeneratorSourceDataStore final : public USubsonicDataStoreBase, public FTickableGameObject
 	{
 		GENERATED_BODY()
 
@@ -89,7 +89,7 @@ namespace UE::Subsonic
 		using FExecutorScopeKey = Core::FExecutorScopeKey;
 		using FCollectionHandle = Core::FCollectionHandle;
 
-		USubsonicGeneratorSourceSubscriber();
+		USubsonicGeneratorSourceDataStore();
 
 		//~ Begin USubsystem interface
 		virtual void Initialize(FSubsystemCollectionBase& Collection) override;
@@ -126,7 +126,7 @@ namespace UE::Subsonic
 
 		TSharedRef<FSubsonicRelay> Relay;
 
-		Core::TSubscriberDataStore<FInstanceSources> SourcesDataStore;
+		Core::TDataStoreMap<FInstanceSources> Sources;
 
 		struct FWaveShuffleKey
 		{

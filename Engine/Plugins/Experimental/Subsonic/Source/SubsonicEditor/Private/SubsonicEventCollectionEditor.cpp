@@ -32,7 +32,7 @@
 #include "Sound/SoundWave.h"
 #include "SoundControlBusMix.h"
 #include "StandardActions/SubsonicAction_GeneratorSource.h"
-#include "StandardEventSubscribers/SubsonicGeneratorSourceSubscriber.h"
+#include "StandardDataStores/SubsonicGeneratorSourceDataStore.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
 #include "Styling/StyleColors.h"
@@ -3543,13 +3543,13 @@ namespace UE::Subsonic::Editor
 		}
 
 		const FExecutorScopeKey ScopeKey(PreviewExecutor->GetExecutor());
-		USubsonicGeneratorSourceSubscriber* Subscriber = FindDeviceSubsystem<USubsonicGeneratorSourceSubscriber>(ScopeKey);
-		if (!Subscriber)
+		USubsonicGeneratorSourceDataStore* DataStore = FindDeviceSubsystem<USubsonicGeneratorSourceDataStore>(ScopeKey);
+		if (!DataStore)
 		{
 			return;
 		}
 
-		Subscriber->SetParameters(ScopeKey, SourceName, MoveTemp(SourceParameters));
+		DataStore->SetParameters(ScopeKey, SourceName, MoveTemp(SourceParameters));
 	}
 
 	void FEventCollectionEditor::NotifyActionEdited(const FActionHandle& ActionHandle, bool bIsInteractive)

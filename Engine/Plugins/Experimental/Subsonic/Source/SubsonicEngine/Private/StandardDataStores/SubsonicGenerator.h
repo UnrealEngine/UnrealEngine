@@ -67,7 +67,7 @@ namespace UE::Subsonic
 	 * Completion. Stop begins a release over the stop's own release time when it carries one, else
 	 * over ReleaseTime, and returns immediately if a release is already running; with no release time
 	 * it stops at once. When the release finishes, playback reaches StopTime or the inner generator
-	 * ends, IsFinished turns true and the mixer ends the source after that block; the subscriber
+	 * ends, IsFinished turns true and the mixer ends the source after that block; the data store
 	 * reaps it once IAudioMixerGeneratorSource::IsDone says so. OnGenerateAudio never stops the
 	 * source itself, because it runs inside the mixer's render step for that source.
 	 */
@@ -100,7 +100,7 @@ namespace UE::Subsonic
 		// Game thread: returns true when the inner MetaSound graph exposes an input vertex named
 		// Name, which is a vertex name and so carries the unsanitized form a bag key would have
 		// mangled ("UE.Interface.NoteNumber", not "UE_Interface_NoteNumber"); callers holding a bag
-		// key recover it from FSourceParameterInfo::ParameterName. Used by the subscriber's bag-split
+		// key recover it from FSourceParameterInfo::ParameterName. Used by the data store's bag-split
 		// logic to decide whether a built-in DSP name should route to the DSP handler or be forwarded
 		// as a graph input via the parameter transmitter. Always false on the wave path or when the
 		// graph isn't ready yet.

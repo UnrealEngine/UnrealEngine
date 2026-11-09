@@ -6,7 +6,7 @@
 #include "DSP/FloatArrayMath.h"
 #include "IAudioMixerGeneratorSource.h"
 #include "Math/NumericLimits.h"
-#include "StandardEventSubscribers/SubsonicWaveGenerator.h"
+#include "StandardDataStores/SubsonicWaveGenerator.h"
 #include "StructUtils/PropertyBag.h"
 #include "SubsonicBuiltInParameters.h"
 #include "SubsonicCoreLog.h"

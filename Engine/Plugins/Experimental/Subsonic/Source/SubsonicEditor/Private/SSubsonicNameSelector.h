@@ -21,7 +21,7 @@ struct FKeyEvent;
 namespace UE::Subsonic::Editor
 {
 	/**
-	 * Picks the name of one piece of subscriber data (see SubsonicNameTypes.h): a combo button showing the selected
+	 * Picks the name of one object a data store holds (see SubsonicNameTypes.h): a combo button showing the selected
 	 * name, which opens a searchable list of the names the data type already has and a New Name entry. New Name swaps
 	 * the button for a text box seeded with whatever was typed into the search. Enter, or moving focus away from a
 	 * text the user changed, gives the name; moving focus away from the seed untouched gives none. Escape, or blank

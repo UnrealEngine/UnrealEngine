@@ -71,7 +71,7 @@ namespace UE::Subsonic::Editor::Test
 
 			ASSERT_THAT(AreEqual(FString(TEXT("{Type} | {Name}")), GetSegmentsString(*FSubsonicEventAction_GeneratorSourceStop::StaticStruct())));
 
-			// The delay actions name no subscriber data.
+			// The delay actions have no SubsonicNameType member.
 			const UScriptStruct* DelayEvent = FindEngineAction(TEXT("SubsonicEventAction_DelayEvent"));
 			ASSERT_THAT(IsNotNull(DelayEvent));
 			ASSERT_THAT(AreEqual(FString(TEXT("{Type}")), GetSegmentsString(*DelayEvent)));

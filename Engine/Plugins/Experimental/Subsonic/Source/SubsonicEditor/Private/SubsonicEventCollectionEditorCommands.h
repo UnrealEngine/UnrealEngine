@@ -17,7 +17,7 @@ namespace UE::Subsonic::Editor
 		/** Creates and initializes Subsonic audition executor */
 		TSharedPtr<FUICommandInfo> StartAudition;
 
-		/** Destroys the auditioning executor, clearing associate subscriber state. */
+		/** Destroys the auditioning executor, clearing the state its data stores hold. */
 		TSharedPtr<FUICommandInfo> StopAudition;
 
 		/** Starts or stops the currently auditioning executor */

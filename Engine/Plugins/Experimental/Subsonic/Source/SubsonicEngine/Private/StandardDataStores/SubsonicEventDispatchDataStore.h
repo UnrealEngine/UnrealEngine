@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "StandardEventSubscribers/SubsonicEventSubscriberBase.h"
+#include "StandardDataStores/SubsonicDataStoreBase.h"
 #include "SubsonicExecutor.h"
 #include "Templates/SharedPointer.h"
 #include "Tickable.h"
 
-#include "SubsonicEventDispatchSubscriber.generated.h"
+#include "SubsonicEventDispatchDataStore.generated.h"
 
 #define UE_API SUBSONICENGINE_API
 
@@ -14,30 +14,30 @@
 // Forward Declarations
 namespace UE::Subsonic
 {
-	namespace EventDispatchSubscriberPrivate
+	namespace EventDispatchDataStorePrivate
 	{
-		class FSubscriberImpl;
-	} // namespace EventDispatchSubscriberPrivate
+		class FDataStoreImpl;
+	} // namespace EventDispatchDataStorePrivate
 
 	/**
-	 * Subsonic Subscriber managing delayed event dispatch, cancel-by-name, and cycle detection. Each
+	 * Subsonic data store managing delayed event dispatch, cancel-by-name, and cycle detection. Each
 	 * execution carries the parameter store its caller forwards (a Delay Event's overrides), passed to
 	 * ExecuteEvent as the event's Event Instance store; a pending one holds it until its delay elapses,
 	 * reporting it to GC meanwhile, as a value bound from the triggering event may be a UObject nothing
 	 * else holds.
 	 */
 	UCLASS(MinimalAPI)
-	class USubsonicEventDispatchSubscriber final : public USubsonicEventSubscriberBase, public FTickableGameObject
+	class USubsonicEventDispatchDataStore final : public USubsonicDataStoreBase, public FTickableGameObject
 	{
 		GENERATED_BODY()
 
 	public:
-		USubsonicEventDispatchSubscriber();
+		USubsonicEventDispatchDataStore();
 
-		//~ Begin USubsonicEventSubscriberBase interface
+		//~ Begin USubsonicDataStoreBase interface
 		UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 		UE_API virtual void Deinitialize() override;
-		//~ End USubsonicEventSubscriberBase interface
+		//~ End USubsonicDataStoreBase interface
 
 		UE_INTERNAL virtual void OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor) override;
 		UE_INTERNAL virtual void OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor) override;
@@ -69,7 +69,7 @@ namespace UE::Subsonic
 		//~ End FTickableGameObject interface
 
 	private:
-		TSharedPtr<EventDispatchSubscriberPrivate::FSubscriberImpl> Impl;
+		TSharedPtr<EventDispatchDataStorePrivate::FDataStoreImpl> Impl;
 	};
 } // namespace UE::Subsonic
 

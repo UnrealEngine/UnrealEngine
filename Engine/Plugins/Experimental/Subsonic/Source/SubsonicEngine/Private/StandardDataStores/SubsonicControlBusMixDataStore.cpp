@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "StandardEventSubscribers/SubsonicControlBusMixSubscriber.h"
+#include "StandardDataStores/SubsonicControlBusMixDataStore.h"
 
 #include "AudioModulation.h"
 #include "HAL/PlatformTime.h"
@@ -10,21 +10,21 @@
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(SubsonicControlBusMixSubscriber)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SubsonicControlBusMixDataStore)
 
 
 namespace UE::Subsonic
 {
-	void USubsonicControlBusMixSubscriber::Initialize(FSubsystemCollectionBase& Collection)
+	void USubsonicControlBusMixDataStore::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		Super::Initialize(Collection);
 
 #if WITH_EDITOR
-		OnObjectPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddUObject(this, &USubsonicControlBusMixSubscriber::OnObjectPropertyChanged);
+		OnObjectPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddUObject(this, &USubsonicControlBusMixDataStore::OnObjectPropertyChanged);
 #endif // WITH_EDITOR
 	}
 
-	void USubsonicControlBusMixSubscriber::Deinitialize()
+	void USubsonicControlBusMixDataStore::Deinitialize()
 	{
 #if WITH_EDITOR
 		FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(OnObjectPropertyChangedHandle);
@@ -34,22 +34,22 @@ namespace UE::Subsonic
 		Super::Deinitialize();
 	}
 
-	void USubsonicControlBusMixSubscriber::OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor)
+	void USubsonicControlBusMixDataStore::OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor)
 	{
 		const Core::FExecutorScopeKey Key(InExecutor);
-		MixStore.ForEach(Key, [this](FName, FExecutorMixCopyPtr& Entry)
+		Mixes.ForEach(Key, [this](FName, FExecutorMixCopyPtr& Entry)
 		{
 			if (Entry.IsValid() && Entry->Copy)
 			{
 				DeactivateCopy(*Entry->Copy);
 			}
 		});
-		MixStore.Remove(Key);
+		Mixes.Remove(Key);
 	}
 
-	void USubsonicControlBusMixSubscriber::ActivateMix(const Core::FExecutorScopeKey& InKey, FName Name, const USoundControlBusMix& SourceMix)
+	void USubsonicControlBusMixDataStore::ActivateMix(const Core::FExecutorScopeKey& InKey, FName Name, const USoundControlBusMix& SourceMix)
 	{
-		using namespace ControlBusMixSubscriberPrivate;
+		using namespace ControlBusMixDataStorePrivate;
 
 		AudioModulation::FAudioModulationManager* Manager = ControlBusMixAction::FindModulationManager(GetAudioDeviceId());
 		if (!Manager)
@@ -65,7 +65,7 @@ namespace UE::Subsonic
 		}
 
 		// Reference into the store, so nothing below may add to or remove from it.
-		FExecutorMixCopyPtr& Entry = MixStore.FindOrAdd(InKey, Name);
+		FExecutorMixCopyPtr& Entry = Mixes.FindOrAdd(InKey, Name);
 		if (!Entry.IsValid())
 		{
 			Entry = MakeUnique<FExecutorMixCopy>();
@@ -94,15 +94,15 @@ namespace UE::Subsonic
 		Manager->ActivateBusMix(*Entry->Copy);
 	}
 
-	bool USubsonicControlBusMixSubscriber::DeactivateMix(const Core::FExecutorScopeKey& InKey, FName Name)
+	bool USubsonicControlBusMixDataStore::DeactivateMix(const Core::FExecutorScopeKey& InKey, FName Name)
 	{
-		FExecutorMixCopyPtr* EntryPtr = MixStore.Find(InKey, Name);
+		FExecutorMixCopyPtr* EntryPtr = Mixes.Find(InKey, Name);
 		if (!EntryPtr || !EntryPtr->IsValid())
 		{
 			return false;
 		}
 
-		ControlBusMixSubscriberPrivate::FExecutorMixCopy& Entry = **EntryPtr;
+		ControlBusMixDataStorePrivate::FExecutorMixCopy& Entry = **EntryPtr;
 		if (!Entry.bIsActive)
 		{
 			return false;
@@ -117,9 +117,9 @@ namespace UE::Subsonic
 		return true;
 	}
 
-	void USubsonicControlBusMixSubscriber::DeactivateAllMixes()
+	void USubsonicControlBusMixDataStore::DeactivateAllMixes()
 	{
-		MixStore.ForEach([this](const Core::FExecutorScopeKey&, const FName&, FExecutorMixCopyPtr& Entry)
+		Mixes.ForEach([this](const Core::FExecutorScopeKey&, const FName&, FExecutorMixCopyPtr& Entry)
 		{
 			if (!Entry.IsValid() || !Entry->bIsActive)
 			{
@@ -134,9 +134,9 @@ namespace UE::Subsonic
 		});
 	}
 
-	void USubsonicControlBusMixSubscriber::RemoveAllMixes()
+	void USubsonicControlBusMixDataStore::RemoveAllMixes()
 	{
-		MixStore.Empty([this](FName, FExecutorMixCopyPtr& Entry)
+		Mixes.Empty([this](FName, FExecutorMixCopyPtr& Entry)
 		{
 			if (Entry.IsValid() && Entry->Copy)
 			{
@@ -145,11 +145,11 @@ namespace UE::Subsonic
 		});
 	}
 
-	bool USubsonicControlBusMixSubscriber::IsMixActive(FName Name) const
+	bool USubsonicControlBusMixDataStore::IsMixActive(FName Name) const
 	{
 		const double NowSeconds = FPlatformTime::Seconds();
 		bool bIsActive = false;
-		MixStore.ForEach([Name, NowSeconds, &bIsActive](const Core::FExecutorScopeKey&, const FName& CopyName, const FExecutorMixCopyPtr& Entry)
+		Mixes.ForEach([Name, NowSeconds, &bIsActive](const Core::FExecutorScopeKey&, const FName& CopyName, const FExecutorMixCopyPtr& Entry)
 		{
 			if (CopyName == Name && Entry.IsValid() && Entry->IsRunning(NowSeconds))
 			{
@@ -160,9 +160,9 @@ namespace UE::Subsonic
 	}
 
 #if WITH_EDITOR
-	void USubsonicControlBusMixSubscriber::OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent)
+	void USubsonicControlBusMixDataStore::OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent)
 	{
-		using namespace ControlBusMixSubscriberPrivate;
+		using namespace ControlBusMixDataStorePrivate;
 
 		const USoundControlBusMix* EditedMix = Cast<USoundControlBusMix>(Object);
 		if (!EditedMix)
@@ -172,7 +172,7 @@ namespace UE::Subsonic
 
 		AudioModulation::FAudioModulationManager* Manager = ControlBusMixAction::FindModulationManager(GetAudioDeviceId());
 		const double NowSeconds = FPlatformTime::Seconds();
-		MixStore.ForEach([EditedMix, Manager, NowSeconds](const Core::FExecutorScopeKey&, const FName&, FExecutorMixCopyPtr& Entry)
+		Mixes.ForEach([EditedMix, Manager, NowSeconds](const Core::FExecutorScopeKey&, const FName&, FExecutorMixCopyPtr& Entry)
 		{
 			if (!Entry.IsValid() || !Entry->Copy)
 			{
@@ -214,7 +214,7 @@ namespace UE::Subsonic
 	}
 #endif // WITH_EDITOR
 
-	void USubsonicControlBusMixSubscriber::DeactivateCopy(USoundControlBusMix& Copy) const
+	void USubsonicControlBusMixDataStore::DeactivateCopy(USoundControlBusMix& Copy) const
 	{
 		AudioModulation::FAudioModulationManager* Manager = ControlBusMixAction::FindModulationManager(GetAudioDeviceId());
 		if (!Manager)
