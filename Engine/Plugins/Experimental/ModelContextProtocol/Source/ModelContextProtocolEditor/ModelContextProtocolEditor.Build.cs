@@ -23,11 +23,8 @@ public class ModelContextProtocolEditor : ModuleRules
 			new string[]
 			{
 				"Core",
-				"AssetDefinition",
-				"EngineAssetDefinitions",
 				"ModelContextProtocol",
-				"ModelContextProtocolEngine",
-				"Blutility"
+				"ModelContextProtocolEngine"
 			});
 
 		PrivateDependencyModuleNames.AddRange(
@@ -44,9 +41,7 @@ public class ModelContextProtocolEditor : ModuleRules
 				"JsonUtilities",
 				"Slate",
 				"SlateCore",
-				"BlueprintGraph",
 				"DeveloperSettings",
-				"JsonUtilitiesEditor",
 				"SourceControl",
 				"PropertyEditor"
 			});
