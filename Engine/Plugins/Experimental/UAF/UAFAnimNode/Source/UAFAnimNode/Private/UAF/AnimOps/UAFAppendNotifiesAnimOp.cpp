@@ -14,6 +14,14 @@ namespace UE::UAF
 
 	void FUAFAppendNotifiesAnimOp::EvaluateNotifies(FUAFAnimOpNotifyEvaluator& Evaluator)
 	{
-		Evaluator.GetNotifies().Append(Notifies);
+		TArray<FUAFNotifyDispatchEntry>& EvaluatorNotifies = Evaluator.GetNotifies();
+		const int32 FirstAppendedIndex = EvaluatorNotifies.Num();
+		EvaluatorNotifies.Append(Notifies);
+
+		const void* InjectionSite = Evaluator.GetInjectionSite();
+		for (int32 Index = FirstAppendedIndex; Index < EvaluatorNotifies.Num(); ++Index)
+		{
+			EvaluatorNotifies[Index].InjectionSite = InjectionSite;
+		}
 	}
 }

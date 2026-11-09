@@ -43,9 +43,11 @@ namespace UE::UAF
 
 	FUAFNotifyInjectionSiteAnimNode::FUAFNotifyInjectionSiteAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFNotifyInjectionSiteAnimNodeDesc& InDesc)
 		: FUAFAnimNode(Context)
-		, SiteTag(InDesc.SiteTag)
 	{
 		InitializeAs<FUAFNotifyInjectionSiteAnimNode>(Context);
+
+		// The push holds the tag, so a site without a base still has one.
+		PushInjectionSiteAnimOp.SetInjectionSite(this, InDesc.SiteTag);
 
 		if (const FUAFAnimNodeDesc* BaseData = InDesc.Base.Get().GetPtr())
 		{
@@ -55,10 +57,24 @@ namespace UE::UAF
 			}
 		}
 
-		if (!HasChildren())
+		if (HasChildren())
+		{
+			InitInjectionSiteScopeAnimOps();
+		}
+		else
 		{
 			SetPostAnimOp(FUAFNullAnimOp::Get());
 		}
+	}
+
+	void FUAFNotifyInjectionSiteAnimNode::InitInjectionSiteScopeAnimOps()
+	{
+		PushInjectionSiteAnimOp.SetDebugOwner(this);
+		PopInjectionSiteAnimOp.SetPushAnimOp(&PushInjectionSiteAnimOp);
+		PopInjectionSiteAnimOp.SetDebugOwner(this);
+
+		SetPreAnimOp(&PushInjectionSiteAnimOp);
+		SetPostAnimOp(&PopInjectionSiteAnimOp);
 	}
 
 	void FUAFNotifyInjectionSiteAnimNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
@@ -79,6 +95,18 @@ namespace UE::UAF
 			{
 				Dispatcher->GetPendingModifierDespawns().RemoveSingle(Slot.NotifySpanId);
 			}
+
+			// The spawns aimed at us can no longer reach their site. Mark them so that no site claims them: not one made later
+			// at our address, and not one in another graph that updates before their span End.
+			// Keep the requests: that End cancels them, instead of queuing a despawn that no slot consumes.
+			for (FUAFNotifyModifierSpawnRequest& Request : Dispatcher->GetPendingModifierSpawns())
+			{
+				if (Request.TargetInjectionSite == this)
+				{
+					Request.TargetInjectionSite = nullptr;
+					Request.bTargetDestroyed = true;
+				}
+			}
 		}
 	}
 
@@ -97,6 +125,10 @@ namespace UE::UAF
 	void FUAFNotifyInjectionSiteAnimNode::HandleModifierDespawns(FUAFAnimGraphUpdateContext& Context)
 	{
 		FUAFNotifyDispatcherComponent* Dispatcher = GetCachedComponent<FUAFNotifyDispatcherComponent>();
+		if (Dispatcher->GetPendingModifierDespawns().IsEmpty())
+		{
+			return;
+		}
 
 		for (int32 SlotIndex = InjectedSlots.Num() - 1; SlotIndex >= 0; --SlotIndex)
 		{
@@ -129,17 +161,22 @@ namespace UE::UAF
 
 	void FUAFNotifyInjectionSiteAnimNode::HandleModifierSpawns(FUAFAnimGraphUpdateContext& Context)
 	{
-		if (!ensureMsgf(GetNumChildren() > 0 && GetChildAt(0).IsValid(),
-			TEXT("Notify injection site '%s' has no Base input."), *SiteTag.ToString()))
+		TArray<FUAFNotifyModifierSpawnRequest>& PendingModifierSpawns = GetCachedComponent<FUAFNotifyDispatcherComponent>()->GetPendingModifierSpawns();
+		if (PendingModifierSpawns.IsEmpty())
 		{
 			return;
 		}
 
-		TArray<FUAFNotifyModifierSpawnRequest>& PendingModifierSpawns = GetCachedComponent<FUAFNotifyDispatcherComponent>()->GetPendingModifierSpawns();
+		if (!ensureMsgf(GetNumChildren() > 0 && GetChildAt(0).IsValid(),
+			TEXT("Notify injection site '%s' has no Base input."), *GetSiteTag().ToString()))
+		{
+			return;
+		}
+
 		for (int32 Index = PendingModifierSpawns.Num() - 1; Index >= 0; --Index)
 		{
 			FUAFNotifyModifierSpawnRequest& Request = PendingModifierSpawns[Index];
-			if (Request.SiteTag != SiteTag)
+			if (!CanClaimSpawnRequest(Request))
 			{
 				continue;
 			}
@@ -147,7 +184,7 @@ namespace UE::UAF
 			const FUAFNotifyInjectedModifierDesc* InjectedDesc = Request.NodeDesc.GetPtr<FUAFNotifyInjectedModifierDesc>();
 			const FName DescName = GetFNameSafe(Request.NodeDesc.GetScriptStruct());
 			if (ensureMsgf(InjectedDesc != nullptr,
-				TEXT("Notify injection site '%s' can only spawn a FUAFNotifyInjectedModifierDesc, it received '%s'."), *SiteTag.ToString(), *DescName.ToString()))
+				TEXT("Notify injection site '%s' can only spawn a FUAFNotifyInjectedModifierDesc, it received '%s'."), *GetSiteTag().ToString(), *DescName.ToString()))
 			{
 				// The new modifier takes the chain of the site as its child, and takes its place below the site.
 				// The chain is detached first, because a node can only have one parent.
@@ -165,7 +202,7 @@ namespace UE::UAF
 				const FUAFModifierAnimNode* NewModifier = Cast<FUAFModifierAnimNode>(CastChecked<FUAFModifierAnimNode>(Container.GetReference())->GetChild().GetReference());
 				if (ensureMsgf(NewModifier != nullptr && NewModifier->GetChild() == ChainHead,
 					TEXT("Notify injection site '%s' needs a single modifier whose child is the site's chain, '%s' made something else."),
-					*SiteTag.ToString(), *DescName.ToString()))
+					*GetSiteTag().ToString(), *DescName.ToString()))
 				{
 					// The container takes the place of the modifier in the chain.
 					SetChildAt(0, Container);
@@ -191,10 +228,31 @@ namespace UE::UAF
 		}
 	}
 
+	bool FUAFNotifyInjectionSiteAnimNode::CanClaimSpawnRequest(const FUAFNotifyModifierSpawnRequest& Request) const
+	{
+		const bool bIsForThisSite = !Request.bTargetDestroyed && (Request.TargetInjectionSite == nullptr || Request.TargetInjectionSite == this);
+		return bIsForThisSite && Request.SiteTag == GetSiteTag();
+	}
+
+	const FUAFNotifyInjectionSiteAnimNode* FUAFNotifyInjectionSiteAnimNode::FindSiteWithTag(const FGameplayTag& InSiteTag) const
+	{
+		// A notify can name the tag of a site further out than its nearest site.
+		// Ex: Site(FullBody) -> Site(UpperBody) -> sequence player with a FullBody spawn notify.
+		// So follow injection site ops up to find the right site for this tag. This only iterates injection sites.
+		for (const FUAFPushInjectionSiteAnimOp* PushAnimOp = &PushInjectionSiteAnimOp; PushAnimOp != nullptr; PushAnimOp = PushAnimOp->GetEnclosingPushAnimOp())
+		{
+			if (PushAnimOp->GetSiteTag() == InSiteTag)
+			{
+				return PushAnimOp->GetInjectionSite();
+			}
+		}
+		return nullptr;
+	}
+
 #if UAF_TRACE_ENABLED
 	FString FUAFNotifyInjectionSiteAnimNode::GetDebugName() const
 	{
-		return FString::Printf(TEXT("Notify Injection Site (%s)"), *SiteTag.ToString());
+		return FString::Printf(TEXT("Notify Injection Site (%s)"), *GetSiteTag().ToString());
 	}
 
 	UStruct* FUAFNotifyInjectionSiteAnimNode::GetDebugStruct() const

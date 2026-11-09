@@ -192,6 +192,16 @@ FRigUnit_RunAnimNode_v1_Execute()
 				// Ensure we have a handler component on the module
 				(void)ModuleInstance.GetOrAddComponent<FUAFNotifyDispatcherComponent>();
 
+				// These notifies are dispatched after a later update, which can destroy their sites, so they carry none.
+				for (FUAFNotifyDispatchEntry& Entry : NotifyResult.Notifies)
+				{
+					Entry.InjectionSite = nullptr;
+				}
+				for (FUAFNotifyDispatchEntry& Entry : NotifyResult.PredictedNotifies)
+				{
+					Entry.InjectionSite = nullptr;
+				}
+
 				auto NotifyDispatchEvent = MakeTraitEvent<FNotifyDispatchEvent>();
 				NotifyDispatchEvent->Notifies = MoveTemp(NotifyResult.Notifies);
 				NotifyDispatchEvent->PredictedNotifies = MoveTemp(NotifyResult.PredictedNotifies);

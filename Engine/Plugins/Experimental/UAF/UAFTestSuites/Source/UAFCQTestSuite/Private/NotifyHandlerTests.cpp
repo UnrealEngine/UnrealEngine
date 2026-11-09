@@ -65,7 +65,9 @@
 #include "NotifyHandlerTestTypes.h"
 #include "UAF/AnimNodes/UAFNotifyInjectionSiteAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
+#include "UAF/AnimOps/UAFAppendNotifiesAnimOp.h"
 #include "UAF/AnimOps/UAFNullAnimOp.h"
+#include "UAF/AnimOps/UAFSkipAnimOp.h"
 #include "Tests/EnsureScope.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonUtils.h"
@@ -190,6 +192,8 @@ static void ResetEnsureStateForTest()
 //   - ImmediateSetVariable_WriteAndRestoreObservableAtFrameTop: the production Set Variable notify writes at span begin and restores the asset default at span end, observed by a graph copy that runs before the run node each frame.
 //   - ImmediateSpanLifecycle_SingleBeginTickEnd: an immediate span dispatches exactly one Begin and one End (plus per-frame Ticks), proving the begin-execution path fires and the inline / end-of-frame paths never double-dispatch it.
 //   - SpawnModifier_NamedSite_SpawnsUpdatesAndPrunes: a spawn-modifier notify injects a test modifier at a named injection site for the span duration; the node updates and evaluates while active and is destroyed after the span ends.
+//   - SpawnModifier_CrossFade_EachSiteGetsItsOwnTreesModifier: two sites with one tag, each over a sequence with a spawn-modifier notify, under one blend; each modifier lands in the site of its own sequence.
+//     Two players of one asset share a span, so this holds for distinct assets only.
 //   - PoseAttribute_Component_AddRules: identical GetOrAdd requests coalesce onto one refcounted entry; Add duplicates and GetOrAdd param mismatches ensure and are rejected with the first request keeping the name.
 //   - PoseAttribute_SequencePlayer_FulfillsRequests: a sequence player fulfills scoped root-motion/bone (label-resolved) requests into the bundle's unbound maps; an unknown curve request is skipped.
 //   - PoseAttribute_BoneRequest_RelativeToCurrentRootFrame: bone results are anchored in the source's current root-motion frame - root travel before the request (a window starting mid-sequence) never leaks into the value.
@@ -207,6 +211,20 @@ static void ResetEnsureStateForTest()
 //   - Refuse_InjectedDescThatMakesAModifierTree / HidesTheChainUnderANonModifier / ReturnsANonModifier / IgnoresTheChild / MakesNoNode: a shim that breaks its contract is refused, and the site takes its chain back from any node the shim made.
 //   - Refuse_RefusedAndValidRequestsInOneUpdate: a refused request between two valid ones leaves both valid modifiers in the chain.
 //   - Base_ThatMakesNoNodeSpawnsNothing: with no base, the site gives the null pose and leaves the request queued.
+//   - Claim_RequestAimedAtAnotherSiteIsLeft: a request aimed at another site stays queued, one aimed at this site is claimed.
+//   - Claim_AimedRequestForAnotherTagIsNotClaimed: a request aimed at this site for a tag it does not have stays queued.
+//   - Destroy_UntargetsTheSpawnsAimedAtTheSite: a dying site keeps the queued spawns aimed at it, without their target and marked so no site claims them, and leaves the untargeted ones and those aimed at another site.
+//   - Destroy_AnotherGraphDoesNotClaimTheSpawnsAimedAtTheSite: a spawn aimed at a dying site is not claimed by a site with the same tag in another graph of the module, and its span end cancels it.
+//   - Destroy_SpanEndAfterTheSiteDiesLeavesNoDespawn: a site dies before it claims a spawn aimed at it; the span end cancels the request and queues no despawn.
+//
+// Animation.UAF.NotifyHandler.InjectionSiteScope (FUAFNotifyInjectionSiteScopeTests)
+//   Which injection site the notifies of a graph carry: the graph is updated, then only its notifies are evaluated.
+//   - Scope_EntriesCarryTheirSite: current and predicted notifies made under a site carry it; a sibling and the parent's own AnimOp carry none.
+//   - Scope_NestedSites_InnerRestoresOuter: notifies under an inner site carry it; a later sibling of the inner site carries the outer site again.
+//   - Scope_SkippedSubtreeKeepsOuterScope: a skip over a whole site drops its notifies and leaves later AnimOps in the enclosing scope.
+//   - Scope_AppendedNotifiesCarryTheirSite: notifies appended by FUAFAppendNotifiesAnimOp, as montages do, carry the site around them; earlier notifies keep theirs.
+//   - Scope_SequencePlayerNotifiesCarryTheirSite: the current and predicted notifies of a real sequence player under a site carry it.
+//   - Resolve_NestedSiteWithAnotherTag_FindsTheEnclosingSiteWithTheTag: from an inner site, FindSiteWithTag gives the outer site with the tag, which claims a request aimed at it on the next update; another site with the tag does not.
 
 namespace UE::UAF::Tests
 {
@@ -4302,7 +4320,34 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 		bool bBuilt = false;
 		TArray<bool> ObservedAtTopPerFrame;
 		TArray<int32> AlivePerFrame;
+
+		// The most test modifiers that one injection site held on any frame.
+		int32 MaxModifiersPerSite = 0;
+
+		// Whether every test modifier was in the site at child index Tag - 1 of the parent of the site, on every frame.
+		bool bModifiersMatchTheirSiteIndex = true;
 	};
+
+	// Records where the live test modifiers are. The site of a modifier is the first node above it that is not a modifier.
+	static void RecordModifierSites(FDriveResult& Result)
+	{
+		TMap<const UE::UAF::FUAFAnimNode*, int32> ModifiersPerSite;
+		for (const TPair<const UE::UAF::FUAFAnimNode*, int32>& LiveNode : UE::UAF::FUAFTestNotifySpawnedModifierNode::GetLiveNodes())
+		{
+			const UE::UAF::FUAFAnimNode* Site = LiveNode.Key;
+			while (Site != nullptr && Site->IsModifier())
+			{
+				Site = Site->GetParent();
+			}
+			Result.MaxModifiersPerSite = FMath::Max(Result.MaxModifiersPerSite, ++ModifiersPerSite.FindOrAdd(Site));
+
+			const UE::UAF::FUAFAnimNode* SiteParent = Site != nullptr ? Site->GetParent() : nullptr;
+			const int32 SiteIndex = SiteParent != nullptr
+				? SiteParent->GetChildren().IndexOfByPredicate([Site](const UE::UAF::FUAFAnimNodePtr& Child) { return Child.GetReference() == Site; })
+				: INDEX_NONE;
+			Result.bModifiersMatchTheirSiteIndex &= SiteIndex == LiveNode.Value - 1;
+		}
+	}
 
 	static TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> MakeSequencePlayerDesc(UAnimSequence* InSequence)
 	{
@@ -4426,6 +4471,7 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 			SystemRef.RunEvent(PrePhysics, 0.1f);
 			Result.ObservedAtTopPerFrame.Add(bInWireObserver ? GetBoolVar(TEXT("ObservedAtTop")) : false);
 			Result.AlivePerFrame.Add(UE::UAF::FUAFTestNotifySpawnedModifierNode::AliveCount);
+			RecordModifierSites(Result);
 		}
 
 		SystemRef.Reset();
@@ -4579,6 +4625,69 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 
 				// The site keeps the desc of the modifier alive until the modifier is destroyed
 				ASSERT_THAT(AreEqual(UE::UAF::FUAFTestNotifySpawnedModifierNode::DeadDescCount, 0));
+			});
+	}
+
+	TEST_METHOD(SpawnModifier_CrossFade_EachSiteGetsItsOwnTreesModifier)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Two sites with one tag under a blend, each over a sequence with a spawn-modifier notify: each modifier lands in its own site"), [&]()
+			{
+				using namespace UE::UAF::Tests;
+				using namespace UE::UAF::Tests::NotifyHandler;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				UE::UAF::FUAFTestNotifySpawnedModifierNode::ResetCounters();
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+
+				UUAFSharedVariables* SV = CastChecked<UUAFSharedVariables>(
+					UAFTestsUtilities::CreateFactoryObject(
+						NewObject<UUAFSharedVariablesFactory>(GetTransientPackage()),
+						UUAFSharedVariables::StaticClass(), TEXT("SV_SpawnCrossFade")));
+				ASSERT_THAT(IsNotNull(SV));
+				IRigVMClientHost* SVClientHost = UE::UAF::UncookedOnly::FUtils::GetEditorData(SV);
+				SVClientHost->RecompileVM();
+
+				// Both trees author a site with the same tag, as two instances of one tree asset do in a cross-fade.
+				// The modifier of the tree at child index I has the tag I + 1.
+				auto MakeTree = [SkeletalMesh](int32 ModifierTag) -> UE::UAF::FUAFAnimNodeDescEx
+				{
+					UAnimSequence* Sequence = CreateTransientAnimSequence(SkeletalMesh->GetSkeleton(), /*Duration=*/ 2.0f, /*Fps=*/ 30);
+					UUAFTestSpawnModifierNotifyState* NotifyState = NewObject<UUAFTestSpawnModifierNotifyState>(Sequence);
+					NotifyState->SiteTag = GetUAFTestInjectionSiteTag();
+					NotifyState->ModifierTag = ModifierTag;
+					AddUAFNotifyStateToSequence(Sequence, NotifyState, SpanStart, SpanDuration);
+
+					TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> SiteDesc;
+					SiteDesc.InitializeAs<UE::UAF::FUAFNotifyInjectionSiteAnimNodeDesc>();
+					UE::UAF::FUAFNotifyInjectionSiteAnimNodeDesc& Site = SiteDesc.GetMutable<UE::UAF::FUAFNotifyInjectionSiteAnimNodeDesc>();
+					Site.SiteTag = GetUAFTestInjectionSiteTag();
+					Site.Base.SetBase(MakeSequencePlayerDesc(Sequence));
+
+					UE::UAF::FUAFAnimNodeDescEx Tree;
+					Tree.SetBase(SiteDesc);
+					return Tree;
+				};
+
+				// A node that keeps the pose of its first child stands in for the blend of the two trees.
+				TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> BlendDesc;
+				BlendDesc.InitializeAs<UE::UAF::FUAFTestScopeNodeDesc>();
+				BlendDesc.GetMutable<UE::UAF::FUAFTestScopeNodeDesc>().Children = { MakeTree(1), MakeTree(2) };
+
+				const FDriveResult Result = BuildAndDrive(SV, SkeletalMesh, BlendDesc, /*bInWireObserver=*/ false);
+				ASSERT_THAT(IsTrue(Result.bBuilt));
+
+				int32 MaxAlive = 0;
+				for (const int32 Alive : Result.AlivePerFrame)
+				{
+					MaxAlive = FMath::Max(MaxAlive, Alive);
+				}
+				ASSERT_THAT(AreEqual(MaxAlive, 2));
+				ASSERT_THAT(AreEqual(Result.MaxModifiersPerSite, 1));
+				ASSERT_THAT(IsTrue(Result.bModifiersMatchTheirSiteIndex));
+				ASSERT_THAT(AreEqual(UE::UAF::FUAFTestNotifySpawnedModifierNode::AliveCount, 0));
 			});
 	}
 
@@ -5056,6 +5165,85 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 
 };
 
+namespace UE::UAF::Tests::NotifyHandler
+{
+	// An anim graph in a module instance that holds the notify dispatcher, which injection sites read their requests from.
+	// Anim nodes must be created, updated and destroyed inside a live update context, so each step opens one.
+	struct FAnimGraphFixture
+	{
+		TStrongObjectPtr<UUAFSystem> System;
+		TSharedPtr<FAnimNextModuleInstance> ModuleInstance;
+		FUAFAnimNodeReferenceCollector GCReferences;
+
+		// Nodes can keep references into their desc, so the fixture keeps a copy for as long as the graph lives.
+		FUAFAnimNodeDescEx RootDesc;
+		FUAFAnimNodePtr Root;
+
+		FAnimGraphFixture()
+		{
+			// Nodes only read module components, so the module never initializes.
+			System.Reset(NewObject<UUAFSystem>(GetTransientPackage()));
+			ModuleInstance = MakeShared<FAnimNextModuleInstance>(System.Get(), nullptr, EAnimNextModuleInitMethod::None);
+		}
+
+		~FAnimGraphFixture()
+		{
+			// Releasing the last reference outside a live update context asserts.
+			Destroy();
+		}
+
+		// Makes the graph from a desc that the caller keeps alive for as long as the graph lives.
+		void CreateFromDesc(const FUAFAnimNodeDesc& InRootDesc)
+		{
+			FUAFAnimGraphUpdateContext Context(nullptr, ModuleInstance.Get(), GCReferences, 0.0f);
+			Root = InRootDesc.CreateInstance(Context);
+		}
+
+		void Create(const FUAFAnimNodeDescEx& InRootDesc)
+		{
+			RootDesc = InRootDesc;
+			CreateFromDesc(RootDesc.Get().Get());
+		}
+
+		void Destroy()
+		{
+			if (Root.IsValid())
+			{
+				FUAFAnimGraphUpdateContext Context(nullptr, ModuleInstance.Get(), GCReferences, 0.0f);
+				Root = nullptr;
+			}
+		}
+
+		TArray<FUAFAnimOp*> Update(float DeltaTime = 0.0f)
+		{
+			FUAFAnimGraphUpdateContext Context(nullptr, ModuleInstance.Get(), GCReferences, DeltaTime);
+			return UpdateGraph(Context, *Root);
+		}
+
+		FUAFNotifyDispatcherComponent& GetDispatcher() const
+		{
+			return ModuleInstance->GetOrAddComponent<FUAFNotifyDispatcherComponent>();
+		}
+
+		// Follows the child at each index in turn, from the root.
+		const FUAFAnimNode* GetNode(TConstArrayView<int32> ChildIndices) const
+		{
+			const FUAFAnimNode* Node = Root.GetReference();
+			for (const int32 ChildIndex : ChildIndices)
+			{
+				Node = Node->GetChildAt(ChildIndex).GetReference();
+			}
+			return Node;
+		}
+
+		// The address that notifies and requests carry for the site at the end of ChildIndices.
+		const void* GetSite(TConstArrayView<int32> ChildIndices = {}) const
+		{
+			return static_cast<const FUAFNotifyInjectionSiteAnimNode*>(GetNode(ChildIndices));
+		}
+	};
+}
+
 TEST_CLASS(FUAFNotifyInjectionSiteTests, "Animation.UAF.NotifyHandler.InjectionSite")
 {
 	// The injected modifiers below the site, from the top down.
@@ -5073,15 +5261,10 @@ TEST_CLASS(FUAFNotifyInjectionSiteTests, "Animation.UAF.NotifyHandler.InjectionS
 		int32 NumEnsures = 0;
 	};
 
-	// A site over a base, in a module instance that holds the notify dispatcher the site reads its requests from.
-	// Anim nodes must be created, updated and destroyed inside a live update context, so each step opens one.
-	struct FSiteFixture
+	// A site over a base.
+	struct FSiteFixture : UE::UAF::Tests::NotifyHandler::FAnimGraphFixture
 	{
-		TStrongObjectPtr<UUAFSystem> System;
-		TSharedPtr<FAnimNextModuleInstance> ModuleInstance;
-		UE::UAF::FUAFAnimNodeReferenceCollector GCReferences;
 		UE::UAF::FUAFNotifyInjectionSiteAnimNodeDesc SiteDesc;
-		UE::UAF::FUAFAnimNodePtr Root;
 
 		// The node that the base desc made, or nullptr. Raw, so that it holds no reference past teardown.
 		const UE::UAF::FUAFAnimNode* BaseNode = nullptr;
@@ -5090,34 +5273,26 @@ TEST_CLASS(FUAFNotifyInjectionSiteTests, "Animation.UAF.NotifyHandler.InjectionS
 
 		explicit FSiteFixture(const TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>& BaseDesc = TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>::Make<UE::UAF::FUAFTestInjectionSiteBaseDesc>())
 		{
-			// Nodes only read module components, so the module never initializes.
-			System.Reset(NewObject<UUAFSystem>(GetTransientPackage()));
-			ModuleInstance = MakeShared<FAnimNextModuleInstance>(System.Get(), nullptr, EAnimNextModuleInitMethod::None);
-
 			// The site and the requests both use the empty tag, so every request is for this site.
 			SiteDesc.Base.Build(BaseDesc, {});
 
-			UE::UAF::FUAFAnimGraphUpdateContext Context(nullptr, ModuleInstance.Get(), GCReferences, 0.0f);
-			Root = SiteDesc.CreateInstance(Context);
+			CreateFromDesc(SiteDesc);
 			BaseNode = Root->GetNumChildren() > 0 ? Root->GetChildAt(0).GetReference() : nullptr;
 		}
 
 		~FSiteFixture()
 		{
-			// Releasing the last reference outside a live update context asserts.
+			// The desc of the site is a member here, so the site goes first.
 			Destroy();
 		}
 
-		FUAFNotifyDispatcherComponent& GetDispatcher() const
-		{
-			return ModuleInstance->GetOrAddComponent<FUAFNotifyDispatcherComponent>();
-		}
-
 		// Queues a spawn as a notify begin does, and returns the id of its span.
-		int32 Spawn(FInstancedStruct&& NodeDesc)
+		int32 Spawn(FInstancedStruct&& NodeDesc, const void* TargetInjectionSite = nullptr, const FGameplayTag& SiteTag = FGameplayTag())
 		{
 			FUAFNotifyModifierSpawnRequest Request;
 			Request.NodeDesc = MoveTemp(NodeDesc);
+			Request.TargetInjectionSite = TargetInjectionSite;
+			Request.SiteTag = SiteTag;
 			Request.SpanIdentity.SetNotifyInstanceID(NextSpanId);
 			GetDispatcher().GetPendingModifierSpawns().Add(MoveTemp(Request));
 			return NextSpanId++;
@@ -5129,12 +5304,6 @@ TEST_CLASS(FUAFNotifyInjectionSiteTests, "Animation.UAF.NotifyHandler.InjectionS
 			GetDispatcher().GetPendingModifierDespawns().AddUnique(SpanId);
 		}
 
-		TArray<UE::UAF::FUAFAnimOp*> Update()
-		{
-			UE::UAF::FUAFAnimGraphUpdateContext Context(nullptr, ModuleInstance.Get(), GCReferences, 0.0f);
-			return UE::UAF::UpdateGraph(Context, *Root);
-		}
-
 		// Runs an update and counts the ensures that fail in it, without reporting them.
 		// An ensure fires once per call site and process, so the state is reset first.
 		FEnsuringUpdate UpdateExpectingEnsure()
@@ -5142,21 +5311,28 @@ TEST_CLASS(FUAFNotifyInjectionSiteTests, "Animation.UAF.NotifyHandler.InjectionS
 			FEnsuringUpdate Result;
 			ResetEnsureStateForTest();
 			FEnsureScope EnsureScope;
-			Result.AnimOps = Update();
+			Result.AnimOps = GetSubGraphAnimOps(Update());
 			Result.NumEnsures = EnsureScope.GetCount();
 			return Result;
 		}
 
-		void Destroy()
+		// The AnimOps between the push and the pop of the site.
+		// A site with no base has no push and pop, so all of them. An empty list when a site with a base does not bracket them.
+		TArray<UE::UAF::FUAFAnimOp*> GetSubGraphAnimOps(const TArray<UE::UAF::FUAFAnimOp*>& AnimOps) const
 		{
-			if (Root.IsValid())
+			const UE::UAF::FUAFAnimOp* PushAnimOp = Root->GetPreAnimOp();
+			if (PushAnimOp == nullptr)
 			{
-				UE::UAF::FUAFAnimGraphUpdateContext Context(nullptr, ModuleInstance.Get(), GCReferences, 0.0f);
-				Root = nullptr;
+				return AnimOps;
 			}
+			if (AnimOps.Num() >= 2 && AnimOps[0] == PushAnimOp && AnimOps.Last() == Root->GetPostAnimOp())
+			{
+				return TArray<UE::UAF::FUAFAnimOp*>(AnimOps.GetData() + 1, AnimOps.Num() - 2);
+			}
+			return {};
 		}
 
-		// The AnimOp of the base, which an update queues first.
+		// The AnimOp of the base, which an update queues first after the push of the site.
 		const UE::UAF::FUAFAnimOp* GetBaseAnimOp() const
 		{
 			return BaseNode != nullptr ? BaseNode->GetPostAnimOp() : nullptr;
@@ -5214,12 +5390,16 @@ TEST_CLASS(FUAFNotifyInjectionSiteTests, "Animation.UAF.NotifyHandler.InjectionS
 				FSiteFixture Fixture;
 				Fixture.Spawn(MakeInjectedDesc(1));
 
-				const TArray<FUAFAnimOp*> AnimOps = Fixture.Update();
+				const TArray<FUAFAnimOp*> AllAnimOps = Fixture.Update();
+				const TArray<FUAFAnimOp*> AnimOps = Fixture.GetSubGraphAnimOps(AllAnimOps);
 
 				const FChain Chain = Fixture.GetChain();
 				ASSERT_THAT(IsTrue(Chain.bWellFormed));
 				ASSERT_THAT(AreEqual(Chain.Tags.Num(), 1));
 				ASSERT_THAT(AreEqual(Chain.Tags[0], 1));
+
+				// The push and the pop of the site bracket the AnimOps of the chain.
+				ASSERT_THAT(AreEqual(AllAnimOps.Num(), AnimOps.Num() + 2));
 
 				// The base pushes its pose, then the modifier consumes it.
 				ASSERT_THAT(AreEqual(FUAFTestNotifySpawnedModifierNode::GetLiveNodes().Num(), 1));
@@ -5290,7 +5470,7 @@ TEST_CLASS(FUAFNotifyInjectionSiteTests, "Animation.UAF.NotifyHandler.InjectionS
 
 				// The last one leaves the site over its base again.
 				Fixture.Despawn(FirstSpan);
-				const TArray<FUAFAnimOp*> AnimOps = Fixture.Update();
+				const TArray<FUAFAnimOp*> AnimOps = Fixture.GetSubGraphAnimOps(Fixture.Update());
 				const FChain Chain = Fixture.GetChain();
 				ASSERT_THAT(IsTrue(Chain.bWellFormed));
 				ASSERT_THAT(IsTrue(Chain.Tags.IsEmpty()));
@@ -5433,7 +5613,7 @@ TEST_CLASS(FUAFNotifyInjectionSiteTests, "Animation.UAF.NotifyHandler.InjectionS
 
 				// The older modifier leaves the site over its base again.
 				Fixture.Despawn(OlderSpan);
-				const TArray<FUAFAnimOp*> AnimOps = Fixture.Update();
+				const TArray<FUAFAnimOp*> AnimOps = Fixture.GetSubGraphAnimOps(Fixture.Update());
 				const FChain Chain = Fixture.GetChain();
 				ASSERT_THAT(IsTrue(Chain.bWellFormed));
 				ASSERT_THAT(IsTrue(Chain.Tags.IsEmpty()));
@@ -5570,6 +5750,393 @@ TEST_CLASS(FUAFNotifyInjectionSiteTests, "Animation.UAF.NotifyHandler.InjectionS
 				ASSERT_THAT(AreEqual(EnsuringUpdate.AnimOps.Num(), 1));
 				ASSERT_THAT(IsTrue(EnsuringUpdate.AnimOps[0] == FUAFNullAnimOp::Get()));
 				ASSERT_THAT(AreEqual(Fixture.GetDispatcher().GetPendingModifierSpawns().Num(), 1));
+			});
+	}
+
+	TEST_METHOD(Claim_RequestAimedAtAnotherSiteIsLeft)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A request aimed at another site stays queued, one aimed at this site is claimed"), [&]()
+			{
+				FSiteFixture Fixture;
+				FSiteFixture OtherFixture;
+				Fixture.Spawn(MakeInjectedDesc(1), OtherFixture.GetSite());
+				Fixture.Spawn(MakeInjectedDesc(2), Fixture.GetSite());
+				Fixture.Update();
+
+				const FChain Chain = Fixture.GetChain();
+				ASSERT_THAT(IsTrue(Chain.bWellFormed));
+				ASSERT_THAT(AreEqual(Chain.Tags.Num(), 1));
+				ASSERT_THAT(AreEqual(Chain.Tags[0], 2));
+
+				const TArray<FUAFNotifyModifierSpawnRequest>& PendingModifierSpawns = Fixture.GetDispatcher().GetPendingModifierSpawns();
+				ASSERT_THAT(AreEqual(PendingModifierSpawns.Num(), 1));
+				ASSERT_THAT(IsTrue(PendingModifierSpawns[0].TargetInjectionSite == OtherFixture.GetSite()));
+			});
+	}
+
+	TEST_METHOD(Claim_AimedRequestForAnotherTagIsNotClaimed)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A request aimed at this site for a tag it does not have stays queued, aimed at this site"), [&]()
+			{
+				FSiteFixture Fixture;
+				Fixture.Spawn(MakeInjectedDesc(1), Fixture.GetSite(), GetUAFTestInjectionSiteTag());
+				Fixture.Update();
+
+				ASSERT_THAT(IsTrue(Fixture.GetChain().Tags.IsEmpty()));
+
+				const TArray<FUAFNotifyModifierSpawnRequest>& PendingModifierSpawns = Fixture.GetDispatcher().GetPendingModifierSpawns();
+				ASSERT_THAT(AreEqual(PendingModifierSpawns.Num(), 1));
+				ASSERT_THAT(IsTrue(PendingModifierSpawns[0].TargetInjectionSite == Fixture.GetSite()));
+			});
+	}
+
+	TEST_METHOD(Destroy_UntargetsTheSpawnsAimedAtTheSite)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A dying site keeps the queued spawns aimed at it without their target, and leaves the untargeted ones and those aimed at another site"), [&]()
+			{
+				FSiteFixture Fixture;
+				FSiteFixture OtherFixture;
+				const void* OtherSite = OtherFixture.GetSite();
+				const int32 AimedSpan = Fixture.Spawn(MakeInjectedDesc(1), Fixture.GetSite());
+				const int32 UntargetedSpan = Fixture.Spawn(MakeInjectedDesc(2));
+				const int32 OtherSpan = Fixture.Spawn(MakeInjectedDesc(3), OtherSite);
+				Fixture.Destroy();
+
+				const TArray<FUAFNotifyModifierSpawnRequest>& PendingModifierSpawns = Fixture.GetDispatcher().GetPendingModifierSpawns();
+				ASSERT_THAT(AreEqual(PendingModifierSpawns.Num(), 3));
+
+				const auto FindRequest = [&PendingModifierSpawns](int32 SpanId)
+				{
+					return PendingModifierSpawns.FindByPredicate([SpanId](const FUAFNotifyModifierSpawnRequest& Request) { return Request.SpanIdentity.GetNotifyInstanceID() == SpanId; });
+				};
+
+				const FUAFNotifyModifierSpawnRequest* AimedRequest = FindRequest(AimedSpan);
+				const FUAFNotifyModifierSpawnRequest* UntargetedRequest = FindRequest(UntargetedSpan);
+				const FUAFNotifyModifierSpawnRequest* OtherRequest = FindRequest(OtherSpan);
+				ASSERT_THAT(IsTrue(AimedRequest != nullptr && AimedRequest->TargetInjectionSite == nullptr && AimedRequest->bTargetDestroyed));
+				ASSERT_THAT(IsTrue(UntargetedRequest != nullptr && UntargetedRequest->TargetInjectionSite == nullptr && !UntargetedRequest->bTargetDestroyed));
+				ASSERT_THAT(IsTrue(OtherRequest != nullptr && OtherRequest->TargetInjectionSite == OtherSite && !OtherRequest->bTargetDestroyed));
+			});
+	}
+
+	TEST_METHOD(Destroy_AnotherGraphDoesNotClaimTheSpawnsAimedAtTheSite)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A spawn aimed at a site that dies is not claimed by a site with the same tag in another graph of the module, and its span end cancels it"), [&]()
+			{
+				using namespace UE::UAF;
+
+				FSiteFixture Fixture;
+
+				// A second graph in the same module, with a site of the same tag.
+				FUAFNotifyInjectionSiteAnimNodeDesc OtherSiteDesc;
+				OtherSiteDesc.Base.Build(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFTestInjectionSiteBaseDesc>(), {});
+				FUAFAnimNodePtr OtherSite;
+				{
+					FUAFAnimGraphUpdateContext Context(nullptr, Fixture.ModuleInstance.Get(), Fixture.GCReferences, 0.0f);
+					OtherSite = OtherSiteDesc.CreateInstance(Context);
+				}
+				ON_SCOPE_EXIT
+				{
+					// Releasing the last reference outside a live update context asserts.
+					FUAFAnimGraphUpdateContext Context(nullptr, Fixture.ModuleInstance.Get(), Fixture.GCReferences, 0.0f);
+					OtherSite = nullptr;
+				};
+
+				// The first graph's update destroys the site before it claims the spawn, then the second graph updates.
+				const int32 Span = Fixture.Spawn(MakeInjectedDesc(1), Fixture.GetSite());
+				Fixture.Destroy();
+				{
+					FUAFAnimGraphUpdateContext Context(nullptr, Fixture.ModuleInstance.Get(), Fixture.GCReferences, 0.0f);
+					UpdateGraph(Context, *OtherSite);
+				}
+
+				ASSERT_THAT(IsFalse(OtherSite->GetChildAt(0)->IsModifier()));
+				ASSERT_THAT(AreEqual(Fixture.GetDispatcher().GetPendingModifierSpawns().Num(), 1));
+
+				// The span ends as a notify end does.
+				FAnimNotifyEventReference SpanIdentity;
+				SpanIdentity.SetNotifyInstanceID(Span);
+				Fixture.GetDispatcher().RequestDespawnModifierNode(SpanIdentity);
+
+				ASSERT_THAT(IsTrue(Fixture.GetDispatcher().GetPendingModifierSpawns().IsEmpty()));
+				ASSERT_THAT(IsTrue(Fixture.GetDispatcher().GetPendingModifierDespawns().IsEmpty()));
+			});
+	}
+
+	TEST_METHOD(Destroy_SpanEndAfterTheSiteDiesLeavesNoDespawn)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A site dies before it claims a spawn aimed at it, then the span ends: the request is cancelled and no despawn is left queued"), [&]()
+			{
+				using namespace UE::UAF;
+
+				FSiteFixture Fixture;
+				const int32 Span = Fixture.Spawn(MakeInjectedDesc(1), Fixture.GetSite());
+				Fixture.Destroy();
+
+				// The span ends as a notify end does, with nothing left to consume a despawn.
+				FAnimNotifyEventReference SpanIdentity;
+				SpanIdentity.SetNotifyInstanceID(Span);
+				Fixture.GetDispatcher().RequestDespawnModifierNode(SpanIdentity);
+
+				ASSERT_THAT(IsTrue(Fixture.GetDispatcher().GetPendingModifierSpawns().IsEmpty()));
+				ASSERT_THAT(IsTrue(Fixture.GetDispatcher().GetPendingModifierDespawns().IsEmpty()));
+				ASSERT_THAT(AreEqual(FUAFTestNotifySpawnedModifierNode::AliveCount, 0));
+			});
+	}
+};
+
+TEST_CLASS(FUAFNotifyInjectionSiteScopeTests, "Animation.UAF.NotifyHandler.InjectionSiteScope")
+{
+	// A graph made from a desc.
+	struct FScopeFixture : UE::UAF::Tests::NotifyHandler::FAnimGraphFixture
+	{
+		explicit FScopeFixture(const UE::UAF::FUAFAnimNodeDescEx& InRootDesc)
+		{
+			Create(InRootDesc);
+		}
+	};
+
+	// The injection site of each notify, by the id of the node that made it.
+	struct FSitesById
+	{
+		TMap<int32, const void*> Sites;
+
+		// Whether the predicted notifies carry the same sites as the current ones.
+		bool bListsMatch = true;
+	};
+
+	static FSitesById EvaluateSites(const TArray<UE::UAF::FUAFAnimOp*>& AnimOps)
+	{
+		UE::UAF::FUAFNotifyEvaluationResult Result;
+		UE::UAF::EvaluateNotifies(nullptr, AnimOps, Result);
+
+		FSitesById SitesById;
+		SitesById.bListsMatch = Result.Notifies.Num() == Result.PredictedNotifies.Num();
+		for (int32 Index = 0; Index < Result.Notifies.Num(); ++Index)
+		{
+			const FUAFNotifyDispatchEntry& Entry = Result.Notifies[Index];
+			SitesById.Sites.Add(Entry.Ref.GetNotifyInstanceID(), Entry.InjectionSite);
+			SitesById.bListsMatch &= Result.PredictedNotifies.IsValidIndex(Index) && Result.PredictedNotifies[Index].InjectionSite == Entry.InjectionSite;
+		}
+		return SitesById;
+	}
+
+	static UE::UAF::FUAFAnimNodeDescEx MakeScopeNodeDesc(int32 Id, TArray<UE::UAF::FUAFAnimNodeDescEx> Children = {})
+	{
+		TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> Desc;
+		Desc.InitializeAs<UE::UAF::FUAFTestScopeNodeDesc>();
+		UE::UAF::FUAFTestScopeNodeDesc& ScopeDesc = Desc.GetMutable<UE::UAF::FUAFTestScopeNodeDesc>();
+		ScopeDesc.Id = Id;
+		ScopeDesc.Children = MoveTemp(Children);
+
+		UE::UAF::FUAFAnimNodeDescEx DescEx;
+		DescEx.SetBase(Desc);
+		return DescEx;
+	}
+
+	static UE::UAF::FUAFAnimNodeDescEx MakeSiteDesc(const UE::UAF::FUAFAnimNodeDescEx& Base, const FGameplayTag& SiteTag = FGameplayTag())
+	{
+		TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> Desc;
+		Desc.InitializeAs<UE::UAF::FUAFNotifyInjectionSiteAnimNodeDesc>();
+		UE::UAF::FUAFNotifyInjectionSiteAnimNodeDesc& SiteDesc = Desc.GetMutable<UE::UAF::FUAFNotifyInjectionSiteAnimNodeDesc>();
+		SiteDesc.SiteTag = SiteTag;
+		SiteDesc.Base = Base;
+
+		UE::UAF::FUAFAnimNodeDescEx DescEx;
+		DescEx.SetBase(Desc);
+		return DescEx;
+	}
+
+	TEST_METHOD(Scope_EntriesCarryTheirSite)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Notifies under a site carry it, a sibling and the parent's own AnimOp carry none"), [&]()
+			{
+				// 1 [ Site [ 2 ], 3 ]
+				FScopeFixture Fixture(MakeScopeNodeDesc(1, { MakeSiteDesc(MakeScopeNodeDesc(2)), MakeScopeNodeDesc(3) }));
+				const void* Site = Fixture.GetSite({ 0 });
+
+				const FSitesById SitesById = EvaluateSites(Fixture.Update());
+				ASSERT_THAT(IsTrue(SitesById.bListsMatch));
+				ASSERT_THAT(AreEqual(SitesById.Sites.Num(), 3));
+				ASSERT_THAT(IsTrue(SitesById.Sites.FindRef(2) == Site));
+				ASSERT_THAT(IsTrue(SitesById.Sites.FindRef(3) == nullptr));
+				ASSERT_THAT(IsTrue(SitesById.Sites.FindRef(1) == nullptr));
+			});
+	}
+
+	TEST_METHOD(Scope_NestedSites_InnerRestoresOuter)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Notifies under an inner site carry it, a later sibling of the inner site carries the outer one"), [&]()
+			{
+				// Outer site [ 10 [ Inner site [ 11 ], 12 ] ]
+				FScopeFixture Fixture(MakeSiteDesc(MakeScopeNodeDesc(10, { MakeSiteDesc(MakeScopeNodeDesc(11)), MakeScopeNodeDesc(12) })));
+				const void* OuterSite = Fixture.GetSite({});
+				const void* InnerSite = Fixture.GetSite({ 0, 0 });
+
+				const FSitesById SitesById = EvaluateSites(Fixture.Update());
+				ASSERT_THAT(IsTrue(SitesById.bListsMatch));
+				ASSERT_THAT(AreEqual(SitesById.Sites.Num(), 3));
+				ASSERT_THAT(IsTrue(SitesById.Sites.FindRef(11) == InnerSite));
+				ASSERT_THAT(IsTrue(SitesById.Sites.FindRef(12) == OuterSite));
+				ASSERT_THAT(IsTrue(SitesById.Sites.FindRef(10) == OuterSite));
+			});
+	}
+
+	TEST_METHOD(Scope_SkippedSubtreeKeepsOuterScope)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A skip over a whole site drops its notifies, and later AnimOps stay in the enclosing scope"), [&]()
+			{
+				using namespace UE::UAF;
+
+				// Outer site [ 20 [ Inner site [ 21 ], 22 ] ], with a skip over the push, the child and the pop of the inner site.
+				FScopeFixture Fixture(MakeSiteDesc(MakeScopeNodeDesc(20, { MakeSiteDesc(MakeScopeNodeDesc(21)), MakeScopeNodeDesc(22) })));
+				const void* OuterSite = Fixture.GetSite({});
+				const FUAFAnimNode* InnerSite = Fixture.GetNode({ 0, 0 });
+
+				TArray<FUAFAnimOp*> AnimOps = Fixture.Update();
+				const int32 InnerPushIndex = AnimOps.IndexOfByKey(InnerSite->GetPreAnimOp());
+				ASSERT_THAT(IsTrue(InnerPushIndex != INDEX_NONE));
+				ASSERT_THAT(IsTrue(AnimOps.IsValidIndex(InnerPushIndex + 2) && AnimOps[InnerPushIndex + 2] == InnerSite->GetPostAnimOp()));
+
+				FUAFSkipAnimOp SkipAnimOp;
+				SkipAnimOp.SetNumAnimOpsToSkip(3);
+				AnimOps.Insert(&SkipAnimOp, InnerPushIndex);
+
+				const FSitesById SitesById = EvaluateSites(AnimOps);
+				ASSERT_THAT(IsTrue(SitesById.bListsMatch));
+				ASSERT_THAT(AreEqual(SitesById.Sites.Num(), 2));
+				ASSERT_THAT(IsFalse(SitesById.Sites.Contains(21)));
+				ASSERT_THAT(IsTrue(SitesById.Sites.FindRef(22) == OuterSite));
+				ASSERT_THAT(IsTrue(SitesById.Sites.FindRef(20) == OuterSite));
+			});
+	}
+
+	TEST_METHOD(Scope_AppendedNotifiesCarryTheirSite)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Notifies appended by FUAFAppendNotifiesAnimOp carry the site around it, and earlier notifies keep theirs"), [&]()
+			{
+				using namespace UE::UAF;
+
+				// 0 [ 30, Site [ 31 ] ]: 30 runs before the site opens.
+				FScopeFixture Fixture(MakeScopeNodeDesc(0, { MakeScopeNodeDesc(30), MakeSiteDesc(MakeScopeNodeDesc(31)) }));
+				const FUAFAnimNode* SiteNode = Fixture.GetNode({ 1 });
+				const void* Site = Fixture.GetSite({ 1 });
+
+				// The append op runs right after the push of the site, as the op of a montage player does.
+				TArray<FUAFAnimOp*> AnimOps = Fixture.Update();
+				const int32 PushIndex = AnimOps.IndexOfByKey(SiteNode->GetPreAnimOp());
+				ASSERT_THAT(IsTrue(PushIndex != INDEX_NONE));
+				FUAFAppendNotifiesAnimOp AppendNotifiesAnimOp;
+				FAnimNotifyEventReference Ref;
+				Ref.SetNotifyInstanceID(32);
+				AppendNotifiesAnimOp.AddNotify(Ref);
+				AnimOps.Insert(&AppendNotifiesAnimOp, PushIndex + 1);
+
+				const FSitesById SitesById = EvaluateSites(AnimOps);
+				ASSERT_THAT(AreEqual(SitesById.Sites.Num(), 3));
+				ASSERT_THAT(IsTrue(SitesById.Sites.FindRef(32) == Site));
+				ASSERT_THAT(IsTrue(SitesById.Sites.FindRef(31) == Site));
+				ASSERT_THAT(IsTrue(SitesById.Sites.FindRef(30) == nullptr));
+			});
+	}
+
+	TEST_METHOD(Scope_SequencePlayerNotifiesCarryTheirSite)
+	{
+		TestCommandBuilder
+			.Do(TEXT("The current and predicted notifies of a real sequence player under a site carry the site"), [&]()
+			{
+				using namespace UE::UAF;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+				UAnimSequence* Sequence = CreateTransientAnimSequence(SkeletalMesh->GetSkeleton(), /*Duration=*/ 2.0f, /*Fps=*/ 30);
+				ASSERT_THAT(IsNotNull(Sequence));
+
+				UUAFTestSpawnModifierNotifyState* NotifyState = NewObject<UUAFTestSpawnModifierNotifyState>(Sequence);
+				AddUAFNotifyStateToSequence(Sequence, NotifyState, /*InStart=*/ 0.0f, /*InDuration=*/ 1.0f);
+
+				TInstancedStruct<FUAFAnimNodeDesc> PlayerDesc;
+				PlayerDesc.InitializeAs<FUAFSequencePlayerNodeDesc>();
+				PlayerDesc.GetMutable<FUAFSequencePlayerNodeDesc>().Sequence = Sequence;
+				FUAFAnimNodeDescEx Player;
+				Player.SetBase(PlayerDesc);
+
+				FScopeFixture Fixture(MakeSiteDesc(Player));
+				const void* Site = Fixture.GetSite({});
+
+				// The first update starts the player, the second plays inside the span.
+				Fixture.Update(0.1f);
+				FUAFNotifyEvaluationResult Result;
+				EvaluateNotifies(nullptr, Fixture.Update(0.1f), Result);
+
+				// Each notify of NotifyState must carry the site, and there must be at least one in each list.
+				auto AllCarryTheSite = [NotifyState, Site](const TArray<FUAFNotifyDispatchEntry>& Notifies)
+				{
+					int32 NumFound = 0;
+					for (const FUAFNotifyDispatchEntry& Entry : Notifies)
+					{
+						const FAnimNotifyEvent* Event = Entry.Ref.GetNotify();
+						if (Event != nullptr && Event->NotifyStateClass == NotifyState)
+						{
+							if (Entry.InjectionSite != Site)
+							{
+								return false;
+							}
+							++NumFound;
+						}
+					}
+					return NumFound > 0;
+				};
+				ASSERT_THAT(IsTrue(AllCarryTheSite(Result.Notifies)));
+				ASSERT_THAT(IsTrue(AllCarryTheSite(Result.PredictedNotifies)));
+			});
+	}
+
+	TEST_METHOD(Resolve_NestedSiteWithAnotherTag_FindsTheEnclosingSiteWithTheTag)
+	{
+		TestCommandBuilder
+			.Do(TEXT("From an inner site, the nearest site with a tag is the outer site, which claims a request aimed at it on the next update"), [&]()
+			{
+				using namespace UE::UAF;
+
+				// 40 [ Other site (tag) [ 42 ], Outer site (tag) [ Inner site (no tag) [ 41 ] ] ]
+				// The other site updates first, so it would take the request if the request were not aimed at the outer site.
+				const FGameplayTag Tag = GetUAFTestInjectionSiteTag();
+				const FGameplayTag UnusedTag = UGameplayTagsManager::Get().AddNativeGameplayTag(TEXT("UAF.Test.InjectionSite.Unused"));
+				FScopeFixture Fixture(MakeScopeNodeDesc(40, {
+					MakeSiteDesc(MakeScopeNodeDesc(42), Tag),
+					MakeSiteDesc(MakeSiteDesc(MakeScopeNodeDesc(41)), Tag) }));
+				const FUAFAnimNode* OtherSite = Fixture.GetNode({ 0 });
+				const FUAFAnimNode* OuterSite = Fixture.GetNode({ 1 });
+				const FUAFNotifyInjectionSiteAnimNode* InnerSite = static_cast<const FUAFNotifyInjectionSiteAnimNode*>(Fixture.GetNode({ 1, 0 }));
+
+				// The notify evaluation records the sites around each site, as dispatch then reads them.
+				EvaluateSites(Fixture.Update());
+				ASSERT_THAT(IsTrue(InnerSite->FindSiteWithTag(Tag) == Fixture.GetSite({ 1 })));
+				ASSERT_THAT(IsTrue(InnerSite->FindSiteWithTag(FGameplayTag()) == InnerSite));
+				ASSERT_THAT(IsTrue(InnerSite->FindSiteWithTag(UnusedTag) == nullptr));
+
+				FUAFNotifyModifierSpawnRequest Request;
+				Request.NodeDesc.InitializeAs<FUAFTestNotifySpawnedInjectedModifierDesc>();
+				Request.SpanIdentity.SetNotifyInstanceID(1);
+				Request.SiteTag = Tag;
+				Request.TargetInjectionSite = InnerSite->FindSiteWithTag(Tag);
+				Fixture.GetDispatcher().GetPendingModifierSpawns().Add(MoveTemp(Request));
+
+				Fixture.Update();
+				ASSERT_THAT(IsTrue(Fixture.GetDispatcher().GetPendingModifierSpawns().IsEmpty()));
+				ASSERT_THAT(IsTrue(OuterSite->GetChildAt(0)->IsModifier()));
+				ASSERT_THAT(IsFalse(OtherSite->GetChildAt(0)->IsModifier()));
 			});
 	}
 };
