@@ -86,6 +86,51 @@ namespace UE::UnrealCanvasBridge
 		const TArray<FString>& SelectedIds,
 		const FUnrealCanvasAssetInvocationParams& Params);
 
+	/** One row of the consent dialog: the offered items of one group. */
+	struct UNREALCANVASBRIDGE_API FUnrealCanvasAssetChoice
+	{
+		/** The group's id, or the item's own id for an item no known group holds. */
+		FString Id;
+		FString Label;
+		FString Summary;
+
+		/** In manifest order. */
+		TArray<FString> ItemIds;
+
+		/** The items' download sizes for the platform, added up. */
+		int64 Size = 0;
+	};
+
+	/**
+	 * Offered ids as the consent dialog's rows, in the order of each row's first item
+	 * in the manifest.
+	 *
+	 * The items of one group share a row, so a user cannot tick half of what a feature
+	 * needs to run. An item with no group, or one the manifest does not define, is a
+	 * row of its own under the item's label. Ids absent from the manifest, and items
+	 * with no descriptor for PlatformKey, are dropped.
+	 */
+	UNREALCANVASBRIDGE_API TArray<FUnrealCanvasAssetChoice> MakeAssetChoices(
+		const FUnrealCanvasReleaseInfo& Manifest,
+		const TArray<FString>& OfferedIds,
+		const FString& PlatformKey);
+
+	/** True when the user left every item of the choice unticked the last time it was offered. */
+	UNREALCANVASBRIDGE_API bool WasChoiceDeclined(const FUnrealCanvasAssetChoice& Choice, const TArray<FString>& DeclinedIds);
+
+	/**
+	 * Fold one answer of the consent dialog into the ids the user declined: the items
+	 * of a choice the answer leaves out are added, those of a choice it selects are
+	 * removed. Items the dialog did not offer keep their standing, since the user said
+	 * nothing about them.
+	 *
+	 * @param SelectedIds The item ids the user chose to download.
+	 */
+	UNREALCANVASBRIDGE_API void UpdateDeclinedAssetIds(
+		TArray<FString>& DeclinedIds,
+		const TArray<FUnrealCanvasAssetChoice>& Choices,
+		const TArray<FString>& SelectedIds);
+
 	/** One component of a Stage-2 run, as the panel's list of downloads shows it. */
 	struct UNREALCANVASBRIDGE_API FUnrealCanvasAssetDownloadItem
 	{

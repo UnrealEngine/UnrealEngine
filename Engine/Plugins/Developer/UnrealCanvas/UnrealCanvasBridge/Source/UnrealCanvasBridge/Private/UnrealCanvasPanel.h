@@ -129,17 +129,23 @@ private:
 	FReply OnDismissComponentsClicked();
 
 	/**
-	 * Show the tier-2 consent modal for the offered downloads. True when the user
-	 * agreed.
+	 * Show the tier-2 consent modal for the offered downloads, and remember which
+	 * choices the user left unticked.
 	 *
 	 * Sourced from the manifest's assets block rather than a file inside the zip:
 	 * the runner is manifest-driven, so the block IS the plan, and reading it from
 	 * the same place the runner does keeps the dialog and the download in step.
+	 *
+	 * @param bAskedFor The user asked to see the offer. Without that, an offer of
+	 *        nothing but choices the user turned down before is not shown.
+	 * @return The item ids the user chose to download. Unset when the dialog was
+	 *         closed without downloading, or not shown.
 	 */
-	bool PromptForAssetConsent(
+	TOptional<TArray<FString>> PromptForAssetConsent(
 		const UE::UnrealCanvasBridge::FUnrealCanvasReleaseInfo& Manifest,
 		const TArray<FString>& OfferedIds,
-		const UE::UnrealCanvasBridge::FUnrealCanvasAssetInvocationParams& Params);
+		const UE::UnrealCanvasBridge::FUnrealCanvasAssetInvocationParams& Params,
+		bool bAskedFor);
 
 	/**
 	 * After extraction, offer and start the Stage-2 download.
@@ -152,8 +158,12 @@ private:
 	 * @param RunnerVersionFolder Build whose Scripts/install-assets.py runs: the one
 	 *        just installed, or the active one when the components banner recovers
 	 *        missing components later.
+	 * @param bAskedFor See PromptForAssetConsent.
 	 */
-	void BeginAssetInstall(const UE::UnrealCanvasBridge::FUnrealCanvasReleaseInfo& Manifest, const FString& RunnerVersionFolder);
+	void BeginAssetInstall(
+		const UE::UnrealCanvasBridge::FUnrealCanvasReleaseInfo& Manifest,
+		const FString& RunnerVersionFolder,
+		bool bAskedFor);
 
 	/** Get the current version display text (or "Developer Mode" if in dev mode) */
 	FText GetCurrentVersionText() const;

@@ -38,6 +38,11 @@ namespace UE::UnrealCanvasBridge
 		TArray<FUnrealCanvasInstalledVersion> Installed;
 		TArray<FUnrealCanvasConsentRecord> Consents;
 
+		/** Stage-2 item ids the user left unticked in the consent dialog, so the next
+		 *  offer starts with them unticked. Not per version: a model turned down is
+		 *  turned down for the releases that follow too. */
+		TArray<FString> DeclinedAssetIds;
+
 		bool IsInstalled(const FString& Version) const;
 		bool HasConsent(const FString& Version, bool bModelsTier) const;
 

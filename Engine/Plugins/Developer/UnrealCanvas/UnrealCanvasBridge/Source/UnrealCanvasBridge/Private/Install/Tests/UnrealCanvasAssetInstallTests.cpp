@@ -1133,4 +1133,292 @@ bool FUnrealCanvasAssetMultiGigabyteModels::RunTest(const FString& Parameters)
 	return true;
 }
 
+namespace
+{
+	const TCHAR* GSam2LicenseUrl = TEXT("https://example.invalid/sam2/blob/0123456789abcdef0123456789abcdef01234567/LICENSE");
+	const TCHAR* GDepthCardUrl = TEXT("https://example.invalid/depth/blob/89abcdef0123456789abcdef0123456789abcdef/README.md");
+	const TCHAR* GDepthCodeLicenseUrl = TEXT("https://example.invalid/depth-code/blob/fedcba9876543210fedcba9876543210fedcba98/LICENSE");
+
+	/** A file item in the seed manifest's shape, with the fields a test varies. */
+	FString GroupedItem(const TCHAR* Id, const TCHAR* Group, int32 Size, const TCHAR* LicenseUrl, const TCHAR* PlatformKey = TEXT("all"))
+	{
+		return FString::Printf(TEXT(R"JSON(
+		{
+		  "id": "%s",
+		  "label": "%s label",
+		  "summary": "%s summary",
+		  "group": "%s",
+		  "scope": "shared",
+		  "kind": "file",
+		  "license": "Apache-2.0",
+		  "license_url": "%s",
+		  "platforms": {
+		    "%s": {
+		      "url": "https://example.invalid/%s.bin",
+		      "sha256": "65085dc9e1f40d0ca7608e75442420ba5bc12948a09bbe2b087418a4935f9440",
+		      "size": %d,
+		      "dest": "Models/%s.bin"
+		    }
+		  }
+		}
+		)JSON"), Id, Id, Id, Group, LicenseUrl, PlatformKey, Id, Size, Id);
+	}
+
+	const TCHAR* GSeedGroups = TEXT(R"JSON(
+		{"id": "sam2-large", "label": "SAM 2.1 large segmentation", "summary": "The Segmentation node's default size."},
+		{"id": "da3-base", "label": "Depth Anything 3 Base"}
+	)JSON");
+
+	/**
+	 * Groups interleaved in the manifest, as nothing on the git side forbids it, plus
+	 * the cases a row has to survive: an item with no group, one naming a group the
+	 * manifest does not define, and one with no descriptor for windows-x64.
+	 */
+	TOptional<FUnrealCanvasReleaseInfo> GroupedManifest()
+	{
+		const FString Items = FString::Join(TArray<FString>{
+			GroupedItem(TEXT("sam2-large-encoder"), TEXT("sam2-large"), 800, GSam2LicenseUrl),
+			GroupedItem(TEXT("da3-weights"), TEXT("da3-base"), 500, GDepthCardUrl, TEXT("windows-x64")),
+			GroupedItem(TEXT("sam2-large-decoder"), TEXT("sam2-large"), 16, GSam2LicenseUrl),
+			GroupedItem(TEXT("dexined"), TEXT(""), 45, GDepthCardUrl),
+			GroupedItem(TEXT("stray"), TEXT("no-such-group"), 3, GDepthCardUrl),
+			GroupedItem(TEXT("da3-code"), TEXT("da3-base"), 23, GDepthCodeLicenseUrl, TEXT("windows-x64")),
+			GroupedItem(TEXT("da3-linux"), TEXT("da3-base"), 7, GDepthCardUrl, TEXT("linux-x64")),
+		}, TEXT(","));
+		return ParseReleaseManifest(ManifestWithAssets(
+			FString::Printf(TEXT(R"({"groups": [%s], "items": [%s]})"), GSeedGroups, *Items)));
+	}
+
+	TArray<FString> AllAssetIds(const FUnrealCanvasReleaseInfo& Manifest)
+	{
+		TArray<FString> Ids;
+		for (const FUnrealCanvasAssetItem& Item : Manifest.Assets)
+		{
+			Ids.Add(Item.Id);
+		}
+		return Ids;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnrealCanvasAssetsParsesGroupsAndLicenses,
+	"UnrealCanvas.Install.Assets.Manifest.ParsesGroupsAndLicenses",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUnrealCanvasAssetsParsesGroupsAndLicenses::RunTest(const FString& Parameters)
+{
+	const TOptional<FUnrealCanvasReleaseInfo> Info = GroupedManifest();
+	if (!Info.IsSet())
+	{
+		AddError(TEXT("grouped manifest did not parse"));
+		return false;
+	}
+
+	if (Info->AssetGroups.Num() != 2)
+	{
+		AddError(FString::Printf(TEXT("expected 2 groups, got %d"), Info->AssetGroups.Num()));
+		return false;
+	}
+	TestEqual(TEXT("manifest order"), Info->AssetGroups[0].Id, TEXT("sam2-large"));
+	TestEqual(TEXT("group label"), Info->AssetGroups[0].Label, TEXT("SAM 2.1 large segmentation"));
+	TestEqual(TEXT("group summary"), Info->AssetGroups[0].Summary, TEXT("The Segmentation node's default size."));
+	TestEqual(TEXT("summary is optional"), Info->AssetGroups[1].Summary, FString());
+	TestTrue(TEXT("found by id"), Info->FindAssetGroup(TEXT("da3-base")) == &Info->AssetGroups[1]);
+	TestTrue(TEXT("an unknown id finds nothing"), Info->FindAssetGroup(TEXT("no-such-group")) == nullptr);
+
+	const FUnrealCanvasAssetItem* Encoder = Info->FindAsset(TEXT("sam2-large-encoder"));
+	if (Encoder == nullptr)
+	{
+		AddError(TEXT("encoder item missing"));
+		return false;
+	}
+	TestEqual(TEXT("item group"), Encoder->Group, TEXT("sam2-large"));
+	TestEqual(TEXT("item license"), Encoder->License, TEXT("Apache-2.0"));
+	TestEqual(TEXT("item license page"), Encoder->LicenseUrl, FString(GSam2LicenseUrl));
+
+	// Neither field is required: every release before groups lacks both.
+	const TOptional<FUnrealCanvasReleaseInfo> Older = TwoItemManifest();
+	if (!Older.IsSet() || Older->Assets.Num() != 2)
+	{
+		AddError(TEXT("manifest without groups did not parse"));
+		return false;
+	}
+	TestEqual(TEXT("no groups"), Older->AssetGroups.Num(), 0);
+	TestEqual(TEXT("no group on the item"), Older->Assets[0].Group, FString());
+	TestEqual(TEXT("no license page on the item"), Older->Assets[0].LicenseUrl, FString());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnrealCanvasAssetsLicenseUrlIsHttpsOnly,
+	"UnrealCanvas.Install.Assets.Manifest.LicenseUrlIsHttpsOnly",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUnrealCanvasAssetsLicenseUrlIsHttpsOnly::RunTest(const FString& Parameters)
+{
+	// The dialog hands the value to the OS to open, and the browser gets it on a
+	// command line, so anything but a plain https URL is dropped. The manifest still
+	// parses: a missing link must not cost the user the install.
+	const TArray<FString> Refused = {
+		TEXT("http://example.invalid/LICENSE"),
+		TEXT("file:///C:/Windows/System32/calc.exe"),
+		TEXT("javascript:alert(1)"),
+		TEXT("https://"),
+		TEXT("https://example.invalid/a b"),
+		TEXT("https://example.invalid/a\\\" --new-window \\\"x"),
+		TEXT("https://example.invalid/a'b"),
+	};
+	for (const FString& Url : Refused)
+	{
+		const TOptional<FUnrealCanvasReleaseInfo> Info = ParseReleaseManifest(ManifestWithItems(
+			GroupedItem(TEXT("item"), TEXT(""), 1, *Url)));
+		if (!Info.IsSet() || Info->Assets.Num() != 1)
+		{
+			AddError(FString::Printf(TEXT("manifest with license_url %s did not parse"), *Url));
+			continue;
+		}
+		TestEqual(FString::Printf(TEXT("%s is dropped"), *Url), Info->Assets[0].LicenseUrl, FString());
+	}
+
+	const FString Kept = TEXT("https://example.invalid/blob/0123/LICENSE?plain=1#L1");
+	const TOptional<FUnrealCanvasReleaseInfo> Info = ParseReleaseManifest(ManifestWithItems(
+		GroupedItem(TEXT("item"), TEXT(""), 1, *Kept)));
+	TestTrue(TEXT("parsed"), Info.IsSet() && Info->Assets.Num() == 1);
+	if (Info.IsSet() && Info->Assets.Num() == 1)
+	{
+		TestEqual(TEXT("a plain https page is kept"), Info->Assets[0].LicenseUrl, Kept);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnrealCanvasAssetsRejectMalformedGroups,
+	"UnrealCanvas.Install.Assets.Manifest.RejectMalformedGroups",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUnrealCanvasAssetsRejectMalformedGroups::RunTest(const FString& Parameters)
+{
+	// Present but malformed means the deploy wrote something this plugin does not
+	// understand, as for items.
+	const FString Item = GroupedItem(TEXT("item"), TEXT("g"), 1, GSam2LicenseUrl);
+	auto WithGroups = [&Item](const TCHAR* Groups)
+	{
+		return ManifestWithAssets(FString::Printf(TEXT(R"({"groups": %s, "items": [%s]})"), Groups, *Item));
+	};
+
+	TestTrue(TEXT("a well-formed group parses"), ParsesAtAll(WithGroups(TEXT(R"([{"id": "g", "label": "G"}])"))));
+	TestFalse(TEXT("groups is not a list"), ParsesAtAll(WithGroups(TEXT(R"({"id": "g", "label": "G"})"))));
+	TestFalse(TEXT("a group is not an object"), ParsesAtAll(WithGroups(TEXT(R"(["g"])"))));
+	TestFalse(TEXT("a group has no label"), ParsesAtAll(WithGroups(TEXT(R"([{"id": "g"}])"))));
+	TestFalse(TEXT("a group has an empty id"), ParsesAtAll(WithGroups(TEXT(R"([{"id": "", "label": "G"}])"))));
+	TestFalse(TEXT("two groups share an id"),
+		ParsesAtAll(WithGroups(TEXT(R"([{"id": "g", "label": "G"}, {"id": "g", "label": "H"}])"))));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnrealCanvasAssetPlanMakesChoices,
+	"UnrealCanvas.Install.Assets.Plan.MakesChoices",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUnrealCanvasAssetPlanMakesChoices::RunTest(const FString& Parameters)
+{
+	const TOptional<FUnrealCanvasReleaseInfo> Info = GroupedManifest();
+	if (!Info.IsSet())
+	{
+		AddError(TEXT("grouped manifest did not parse"));
+		return false;
+	}
+
+	const TArray<FUnrealCanvasAssetChoice> Choices = MakeAssetChoices(*Info, AllAssetIds(*Info), TEXT("windows-x64"));
+	if (Choices.Num() != 4)
+	{
+		AddError(FString::Printf(TEXT("expected 4 choices, got %d"), Choices.Num()));
+		return false;
+	}
+
+	// The encoder and decoder share a row though another group's item sits between them.
+	TestEqual(TEXT("first row is the group of the first item"), Choices[0].Id, TEXT("sam2-large"));
+	TestEqual(TEXT("row label is the group's"), Choices[0].Label, TEXT("SAM 2.1 large segmentation"));
+	const TArray<FString> Sam2Ids = {TEXT("sam2-large-encoder"), TEXT("sam2-large-decoder")};
+	TestEqual(TEXT("both halves of the model in one row"), Choices[0].ItemIds, Sam2Ids);
+	TestEqual(TEXT("row size adds its items up"), Choices[0].Size, int64(816));
+
+	const TArray<FString> DepthIds = {TEXT("da3-weights"), TEXT("da3-code")};
+	TestEqual(TEXT("second row"), Choices[1].Id, TEXT("da3-base"));
+	TestEqual(TEXT("an item with no descriptor for the platform is left out"), Choices[1].ItemIds, DepthIds);
+	TestEqual(TEXT("a group with no summary has none"), Choices[1].Summary, FString());
+
+	TestEqual(TEXT("an item with no group is a row of its own"), Choices[2].Id, TEXT("dexined"));
+	TestEqual(TEXT("labelled by the item"), Choices[2].Label, TEXT("dexined label"));
+	TestEqual(TEXT("with the item's summary"), Choices[2].Summary, TEXT("dexined summary"));
+	TestEqual(TEXT("an unknown group is a row of its own too"), Choices[3].Id, TEXT("stray"));
+
+	// Only what is missing is offered, so a row can hold part of its group.
+	const TArray<FString> DecoderOnly = {TEXT("sam2-large-decoder"), TEXT("no-such-item")};
+	const TArray<FUnrealCanvasAssetChoice> Partial = MakeAssetChoices(*Info, DecoderOnly, TEXT("windows-x64"));
+	TestEqual(TEXT("one row"), Partial.Num(), 1);
+	if (Partial.Num() == 1)
+	{
+		TestEqual(TEXT("still the group's row"), Partial[0].Label, TEXT("SAM 2.1 large segmentation"));
+		TestEqual(TEXT("holding only the missing item"), Partial[0].ItemIds.Num(), 1);
+		TestEqual(TEXT("sized by it alone"), Partial[0].Size, int64(16));
+	}
+
+	TestEqual(TEXT("an unsupported platform has no rows"),
+		MakeAssetChoices(*Info, AllAssetIds(*Info), FString()).Num(), 0);
+
+	// An item of its own takes its id as the row's, and nothing stops a group from
+	// having the same one; the group's items still get a row of their own.
+	const FString Items = FString::Join(TArray<FString>{
+		GroupedItem(TEXT("sam2-large"), TEXT(""), 5, GSam2LicenseUrl),
+		GroupedItem(TEXT("sam2-large-encoder"), TEXT("sam2-large"), 800, GSam2LicenseUrl),
+	}, TEXT(","));
+	const TOptional<FUnrealCanvasReleaseInfo> Clashing = ParseReleaseManifest(ManifestWithAssets(
+		FString::Printf(TEXT(R"({"groups": [%s], "items": [%s]})"), GSeedGroups, *Items)));
+	if (!Clashing.IsSet())
+	{
+		AddError(TEXT("manifest with a clashing id did not parse"));
+		return false;
+	}
+	const TArray<FUnrealCanvasAssetChoice> Apart = MakeAssetChoices(*Clashing, AllAssetIds(*Clashing), TEXT("windows-x64"));
+	TestEqual(TEXT("a group and an item of the same id are two rows"), Apart.Num(), 2);
+	if (Apart.Num() == 2)
+	{
+		TestEqual(TEXT("the item's own row holds only it"), Apart[0].ItemIds.Num(), 1);
+		TestEqual(TEXT("the group's row has the group's label"), Apart[1].Label, TEXT("SAM 2.1 large segmentation"));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnrealCanvasAssetPlanRemembersDeclinedChoices,
+	"UnrealCanvas.Install.Assets.Plan.RemembersDeclinedChoices",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUnrealCanvasAssetPlanRemembersDeclinedChoices::RunTest(const FString& Parameters)
+{
+	FUnrealCanvasAssetChoice Sam2;
+	Sam2.Id = TEXT("sam2-large");
+	Sam2.ItemIds = {TEXT("encoder"), TEXT("decoder")};
+
+	FUnrealCanvasAssetChoice Depth;
+	Depth.Id = TEXT("da3-base");
+	Depth.ItemIds = {TEXT("weights"), TEXT("code")};
+
+	TestTrue(TEXT("declined when every item was"),
+		WasChoiceDeclined(Sam2, {TEXT("encoder"), TEXT("decoder")}));
+	TestFalse(TEXT("an item the group gained since is not declined yet"),
+		WasChoiceDeclined(Sam2, {TEXT("encoder")}));
+	TestFalse(TEXT("a row with no items was never declined"),
+		WasChoiceDeclined(FUnrealCanvasAssetChoice(), {TEXT("encoder")}));
+
+	TArray<FString> Declined = {TEXT("not-offered"), TEXT("encoder")};
+	UpdateDeclinedAssetIds(Declined, {Sam2, Depth}, {TEXT("encoder"), TEXT("decoder")});
+
+	TestTrue(TEXT("an item the dialog did not offer keeps its standing"), Declined.Contains(TEXT("not-offered")));
+	TestFalse(TEXT("ticking a row takes its items off the list"), Declined.Contains(TEXT("encoder")));
+	TestFalse(TEXT("all of them"), Declined.Contains(TEXT("decoder")));
+	TestTrue(TEXT("unticking a row puts its items on it"), Declined.Contains(TEXT("weights")) && Declined.Contains(TEXT("code")));
+
+	UpdateDeclinedAssetIds(Declined, {Depth}, {});
+	TestEqual(TEXT("declining again adds nothing twice"), Declined.Num(), 3);
+	return true;
+}
+
 #endif // WITH_AUTOMATION_TESTS

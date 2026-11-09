@@ -6,6 +6,7 @@
 #include "Dom/JsonObject.h"
 #include "HAL/PlatformFileManager.h"
 #include "Interfaces/IPluginManager.h"
+#include "Misc/CString.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
@@ -105,6 +106,48 @@ namespace UE::UnrealCanvasBridge
 			return true;
 		}
 
+		/**
+		 * True for an https URL made only of RFC 3986 URL characters, less the quote.
+		 *
+		 * The consent dialog passes the URL to FPlatformProcess::LaunchURL, and on
+		 * Windows the default browser receives it as "%1" on a command line it re-splits,
+		 * so a quote or a space would add arguments to the browser's own launch.
+		 */
+		bool IsSafeLicenseUrl(const FString& Url)
+		{
+			if (!Url.StartsWith(TEXT("https://"), ESearchCase::IgnoreCase) || Url.Len() <= 8)
+			{
+				return false;
+			}
+
+			for (const TCHAR Char : Url)
+			{
+				const bool bAllowed =
+					(Char >= TEXT('a') && Char <= TEXT('z')) ||
+					(Char >= TEXT('A') && Char <= TEXT('Z')) ||
+					(Char >= TEXT('0') && Char <= TEXT('9')) ||
+					FCString::Strchr(TEXT("-._~:/?#[]@!$&()*+,;=%"), Char) != nullptr;
+				if (!bAllowed)
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+		bool ParseAssetGroup(const TSharedPtr<FJsonObject>& Object, FUnrealCanvasAssetGroup& OutGroup)
+		{
+			if (!Object->TryGetStringField(TEXT("id"), OutGroup.Id) ||
+				!Object->TryGetStringField(TEXT("label"), OutGroup.Label) ||
+				OutGroup.Id.IsEmpty() ||
+				OutGroup.Label.IsEmpty())
+			{
+				return false;
+			}
+			Object->TryGetStringField(TEXT("summary"), OutGroup.Summary);
+			return true;
+		}
+
 		bool ParseAssetItem(const TSharedPtr<FJsonObject>& Object, FUnrealCanvasAssetItem& OutItem)
 		{
 			if (!Object->TryGetStringField(TEXT("id"), OutItem.Id) ||
@@ -122,6 +165,16 @@ namespace UE::UnrealCanvasBridge
 				return false;
 			}
 			Object->TryGetStringField(TEXT("summary"), OutItem.Summary);
+			Object->TryGetStringField(TEXT("group"), OutItem.Group);
+			Object->TryGetStringField(TEXT("license"), OutItem.License);
+
+			// Display-only like Label, so a bad value costs the dialog its link rather
+			// than costing the user the whole install.
+			FString LicenseUrl;
+			if (Object->TryGetStringField(TEXT("license_url"), LicenseUrl) && IsSafeLicenseUrl(LicenseUrl))
+			{
+				OutItem.LicenseUrl = MoveTemp(LicenseUrl);
+			}
 
 			if (OutItem.Scope != TEXT("local") && OutItem.Scope != TEXT("shared"))
 			{
@@ -180,6 +233,12 @@ namespace UE::UnrealCanvasBridge
 	{
 		return Assets.FindByPredicate(
 			[&Id](const FUnrealCanvasAssetItem& Item) { return Item.Id == Id; });
+	}
+
+	const FUnrealCanvasAssetGroup* FUnrealCanvasReleaseInfo::FindAssetGroup(const FString& Id) const
+	{
+		return AssetGroups.FindByPredicate(
+			[&Id](const FUnrealCanvasAssetGroup& Group) { return Group.Id == Id; });
 	}
 
 	const FUnrealCanvasAssetPlatform* FUnrealCanvasAssetItem::FindPlatform(const FString& PlatformKey) const
@@ -410,6 +469,33 @@ namespace UE::UnrealCanvasBridge
 					return {};
 				}
 				Info.Assets.Add(MoveTemp(Item));
+			}
+
+			// Absent in manifests that predate groups, like the assets block itself in
+			// older ones, and malformed only when the deploy wrote something unknown.
+			if ((*Assets)->HasField(TEXT("groups")))
+			{
+				const TArray<TSharedPtr<FJsonValue>>* Groups = nullptr;
+				if (!(*Assets)->TryGetArrayField(TEXT("groups"), Groups) || !Groups)
+				{
+					return {};
+				}
+
+				for (const TSharedPtr<FJsonValue>& Value : *Groups)
+				{
+					const TSharedPtr<FJsonObject>* Object = nullptr;
+					if (!Value.IsValid() || !Value->TryGetObject(Object) || !Object || !Object->IsValid())
+					{
+						return {};
+					}
+
+					FUnrealCanvasAssetGroup Group;
+					if (!ParseAssetGroup(*Object, Group) || Info.FindAssetGroup(Group.Id))
+					{
+						return {};
+					}
+					Info.AssetGroups.Add(MoveTemp(Group));
+				}
 			}
 		}
 

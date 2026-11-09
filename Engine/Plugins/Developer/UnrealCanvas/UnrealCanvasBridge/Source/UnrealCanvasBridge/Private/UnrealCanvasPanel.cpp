@@ -47,7 +47,8 @@
 #include "Install/UnrealCanvasInstaller.h"
 #include "Install/UnrealCanvasInstallState.h"
 #include "Install/UnrealCanvasInstallDecision.h"
-#include "Misc/MessageDialog.h"
+#include "SUnrealCanvasComponentsDialog.h"
+#include "Algo/AllOf.h"
 #include "Misc/Paths.h"
 
 #define LOCTEXT_NAMESPACE "UnrealCanvasPanel"
@@ -236,7 +237,7 @@ void SUnrealCanvasPanel::Construct(const FArguments& InArgs)
 					FPaths::Combine(UE::UnrealCanvasBridge::GetInstallRoot(), LocalModule->GetInstaller().GetLastInstallVersion()));
 				if (Installed.IsSet())
 				{
-					BeginAssetInstall(Installed.GetValue(), Installed->Version);
+					BeginAssetInstall(Installed.GetValue(), Installed->Version, /*bAskedFor=*/false);
 				}
 			}
 			else if (LocalModule && LocalModule->GetServerState() == EUnrealCanvasServerState::Ready)
@@ -1763,7 +1764,7 @@ FReply SUnrealCanvasPanel::OnDownloadComponentsClicked()
 	if (Module && Manifest.IsSet())
 	{
 		// The active build's runner, since the release itself may not be installed.
-		BeginAssetInstall(Manifest.GetValue(), Module->GetActiveVersionFolder());
+		BeginAssetInstall(Manifest.GetValue(), Module->GetActiveVersionFolder(), /*bAskedFor=*/true);
 	}
 
 	// Another editor may have installed them since the offer was made, in which case
@@ -1778,94 +1779,62 @@ FReply SUnrealCanvasPanel::OnDismissComponentsClicked()
 	return FReply::Handled();
 }
 
-bool SUnrealCanvasPanel::PromptForAssetConsent(
+TOptional<TArray<FString>> SUnrealCanvasPanel::PromptForAssetConsent(
 	const UE::UnrealCanvasBridge::FUnrealCanvasReleaseInfo& Manifest,
 	const TArray<FString>& OfferedIds,
-	const UE::UnrealCanvasBridge::FUnrealCanvasAssetInvocationParams& Params)
+	const UE::UnrealCanvasBridge::FUnrealCanvasAssetInvocationParams& Params,
+	bool bAskedFor)
 {
 	using namespace UE::UnrealCanvasBridge;
 
 	// Asked every time, never skipped on an earlier agreement for this version: that
 	// agreement covered the list shown then, and OfferedIds holds only what is
 	// missing now, which can be more.
-	int64 TotalBytes = 0;
-	bool bAnyShared = false;
-	FString ItemLines;
-
-	for (const FString& Id : OfferedIds)
+	const TArray<FUnrealCanvasAssetChoice> Choices = MakeAssetChoices(Manifest, OfferedIds, Params.PlatformKey);
+	if (Choices.Num() == 0)
 	{
-		const FUnrealCanvasAssetItem* Item = Manifest.FindAsset(Id);
-		const FUnrealCanvasAssetPlatform* Platform = Item ? Item->FindPlatform(Params.PlatformKey) : nullptr;
-		if (!Platform)
-		{
-			continue;
-		}
-
-		// Clamped because the size is only a display and weighting hint on the git
-		// side, so unlike the digest it is not validated at parse; one negative
-		// value must not make the total meaningless.
-		const int64 Bytes = FMath::Max<int64>(0, Platform->Size);
-		TotalBytes += Bytes;
-		bAnyShared |= Item->Scope == TEXT("shared");
-
-		ItemLines += FString::Printf(TEXT("  %s (%s)\n"),
-			*Item->Label, *FText::AsMemory(static_cast<uint64>(Bytes)).ToString());
-		if (!Item->Summary.IsEmpty())
-		{
-			ItemLines += FString::Printf(TEXT("      %s\n"), *Item->Summary);
-		}
-		ItemLines += FString::Printf(TEXT("      from %s\n"), *Platform->Url);
+		return {};
 	}
 
-	FString Destinations = FString::Printf(TEXT("  %s\n"), *Params.LocalRoot);
-	if (bAnyShared)
+	// Each update would otherwise reopen the dialog on rows the user already turned
+	// down. The components banner's Download still shows them.
+	const TArray<FString> DeclinedIds = LoadInstallState().DeclinedAssetIds;
+	if (!bAskedFor && Algo::AllOf(Choices,
+		[&DeclinedIds](const FUnrealCanvasAssetChoice& Choice) { return WasChoiceDeclined(Choice, DeclinedIds); }))
 	{
-		// Named from the same resolver the runner's default mirrors, so the dialog
-		// cannot promise a location the download does not use.
-		const FUnrealCanvasAssetItem* SharedItem = Manifest.Assets.FindByPredicate(
-			[](const FUnrealCanvasAssetItem& Item) { return Item.Scope == TEXT("shared"); });
-		if (SharedItem)
-		{
-			Destinations += FString::Printf(TEXT("  %s\n"),
-				*ResolveAssetRoot(*SharedItem, Params.LocalRoot, Params.SharedRoot));
-		}
+		return {};
 	}
 
-	// Unlike the tier-1 extraction, this tier reaches the internet. Say so plainly.
-	const FText Body = FText::Format(
-		LOCTEXT("UnrealCanvasAssetConsentBody",
-			"Download Unreal Canvas's optional components?\n\n"
-			"{0}\n"
-			"Total download: {1}\n\n"
-			"These install to:\n{2}\n"
-			"Unlike the Unreal Canvas server itself, these are fetched over the network from the "
-			"addresses listed above, and each is checked against a checksum pinned in your "
-			"Perforce workspace.\n\n"
-			"This is optional. Unreal Canvas works without them, with the nodes that need them disabled."),
-		FText::FromString(ItemLines),
-		FText::AsMemory(static_cast<uint64>(TotalBytes)),
-		FText::FromString(Destinations));
+	// A fullscreen panel is a topmost window of its own, which would cover a modal
+	// parented to the docked one and leave the editor blocked behind it.
+	const TSharedPtr<const SWidget> DialogParent = FullscreenWindow.IsValid()
+		? TSharedPtr<const SWidget>(FullscreenWindow)
+		: TSharedPtr<const SWidget>(AsShared());
+	FUnrealCanvasComponentsAnswer Answer = SUnrealCanvasComponentsDialog::Ask(Manifest, Choices, DeclinedIds, Params, DialogParent);
 
-	const EAppReturnType::Type Answer = FMessageDialog::Open(
-		EAppMsgType::YesNo, Body,
-		LOCTEXT("UnrealCanvasAssetConsentTitle", "Download additional Unreal Canvas components"));
-
-	if (Answer != EAppReturnType::Yes)
-	{
-		// A decline needs no record: Unreal Canvas runs degraded, and the next install asks
-		// again about whatever is still missing.
-		return false;
-	}
-
+	// The checkboxes are kept however the dialog closed, since unticking every row and
+	// closing is how a user turns them all down. Only Download is consent.
+	// Loaded again: every editor on the machine shares the file, and the dialog can
+	// stay open a long time.
 	FUnrealCanvasInstallState State = LoadInstallState();
-	State.RecordConsent(Manifest.Version, /*bModelsTier=*/true);
+	UpdateDeclinedAssetIds(State.DeclinedAssetIds, Choices, Answer.SelectedIds);
+	if (Answer.bDownload)
+	{
+		State.RecordConsent(Manifest.Version, /*bModelsTier=*/true);
+	}
 	SaveInstallState(State);
-	return true;
+
+	if (!Answer.bDownload)
+	{
+		return {};
+	}
+	return MoveTemp(Answer.SelectedIds);
 }
 
 void SUnrealCanvasPanel::BeginAssetInstall(
 	const UE::UnrealCanvasBridge::FUnrealCanvasReleaseInfo& Manifest,
-	const FString& RunnerVersionFolder)
+	const FString& RunnerVersionFolder,
+	bool bAskedFor)
 {
 	using namespace UE::UnrealCanvasBridge;
 
@@ -1886,12 +1855,13 @@ void SUnrealCanvasPanel::BeginAssetInstall(
 		return;
 	}
 
-	if (!PromptForAssetConsent(Manifest, ToDownload, Params))
+	const TOptional<TArray<FString>> SelectedIds = PromptForAssetConsent(Manifest, ToDownload, Params, bAskedFor);
+	if (!SelectedIds.IsSet())
 	{
 		return;
 	}
 
-	if (!Module->GetAssetInstaller().BeginInstall(Manifest, ToDownload, Params))
+	if (!Module->GetAssetInstaller().BeginInstall(Manifest, SelectedIds.GetValue(), Params))
 	{
 		return;
 	}
