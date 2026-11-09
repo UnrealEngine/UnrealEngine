@@ -126,6 +126,9 @@ async function swKilled() {
     fail(window.ueCompat.check(), 'file');
     return;
   }
+  // Nothing starts (the service worker, the GPU device, the manifest, the download, the engine) before the start gate opens:
+  // on an iPhone or iPad a link preview runs the page without a visit (wasm-gate.js, <meta name="ue-start-gate">)
+  if (window.ueStartGate) await window.ueStartGate;
   // A host without header control (ue-sw-isolation 1): the service worker adds the isolation headers, then the
   // page reloads once under it. A second load that is still not isolated goes on to the compat check's message
   if (pageMeta('ue-sw-isolation') === '1' && !window.crossOriginIsolated && 'serviceWorker' in navigator && query.get('sw') !== '0') {

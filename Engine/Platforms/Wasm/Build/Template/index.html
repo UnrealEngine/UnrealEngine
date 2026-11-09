@@ -2,7 +2,7 @@
 <!-- The page of a staged Wasm game (one generic page). UAT stages it at the folder's root next to
      wasm-manifest.json and replaces %UE_PROJECT% with the project's name (the folder of its .js and .wasm, in
      <Project>/Binaries/Wasm/) and %UE_TITLE% with its title (WasmPlatform.Automation.cs).
-     The cover: the game starts at once behind it; the cover lists the start-up steps with a loading bar and lifts when the engine
+     The cover: the game starts at once behind it (on an iPhone or iPad once the start gate opens, wasm-gate.js); the cover lists the start-up steps with a loading bar and lifts when the engine
      says the game is ready ('ue-ready', wasm-play.js). Sound starts on the first click or key (browsers allow audio only after
      a gesture). The ue-start meta set to "click" keeps the cover up after ready until the player clicks (that click is the
      gesture for sound and pointer lock).
@@ -10,11 +10,11 @@
      ?harness=1 (no cover, no hint: Build/Tools/web), ?sw=0 (no data cache), ?swranges=wait|net, ?blob=0, ?gpucheck=1, ?compat=1, ?debug=1 (the debug overlay, wasm-debug.js),
      ?threads=1|0 and ?sound=1|0 (threading and sound, over the ue-threads-* and ue-sound-* settings; ?threads=1 is refused on an
      iOS page kept single-threaded, ?threads=force starts it threaded there),
-     ?memory=1 (the memory recorder, wasm-memory.js; Development stages only).
+     ?memory=1 (the memory recorder, wasm-memory.js; Development stages only), ?startgate=auto|tap|focus|off (the start gate).
      Page settings (meta, filled by the template or a project's copy of it): ue-args (UE switches every load gets), ue-max-dpr
      (device pixels per CSS pixel, default 1), ue-start (auto|click), ue-hint ("Esc=Menu;Tab=Controls": the key hint shown while
      playing, none by default), ue-gpucheck (1: the first-visit GPU check picks a starting resolution), ue-native-build (a link
-     for players whose browser cannot run the game). -->
+     for players whose browser cannot run the game), ue-start-gate (auto|tap|focus|off: wasm-gate.js). -->
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><title>%UE_TITLE%</title><meta name="ue-project" content="%UE_PROJECT%"><meta name="ue-game" content="%UE_GAME%"><link rel="icon" href="data:,">
 <!-- The name under a home-screen icon on iOS. Installing the game (a progressive web app: Add to Home Screen, Install in
      Chrome and Edge, then it opens without the browser's bars) is opt-in: with bInstallable UAT stages manifest.webmanifest
@@ -32,6 +32,11 @@
 <meta name="ue-query-args" content="safe">
 <meta name="ue-max-dpr" content="1">
 <meta name="ue-start" content="auto">
+<!-- The start gate (wasm-gate.js): auto (the default: on an iPhone or iPad nothing loads until a touch or key, an earlier user
+     activation, a home-screen app, or the page visible and focused for 200 ms; an iOS link preview waits on "Tap to start"),
+     tap (on iOS, always wait for one touch or key), focus (the gate on every device) or off; ?startgate= overrides it, and a
+     harness run (?harness=1) is gated only when the link names it -->
+<meta name="ue-start-gate" content="auto">
 <!-- The pipeline hold (wasm-play.js): engine (the default: after ready, the cover stays up while the engine holds for pipelines
      still compiling, when it announces a hold) or off (lift at ready); ?hold= overrides it -->
 <meta name="ue-pipeline-hold" content="engine">
@@ -154,7 +159,7 @@ canvas{width:100%;height:100%;display:block;outline:none;touch-action:none;-webk
    ran the game at about half its frame rate after ready, so the engine's pipeline hold reached its cap. It shows again as
    the cover starts to fade (lifting) and while ue-start=click waits (pointer lock wants a visible canvas) */
 body:has(#cover:not([hidden]):not(.lifting):not(.click)) canvas{visibility:hidden}
-#cover.click{cursor:pointer}
+#cover.click,#cover.gate{cursor:pointer}
 #shell{position:absolute;inset:0}
 #shell:empty{display:none}
 #steps[hidden],#loader[hidden],#art[hidden]{display:none}
@@ -330,6 +335,7 @@ for (const level of ['log', 'warn', 'error']) {
 </script>
 <script src="wasm-profile.js"></script>
 <script src="wasm-harness.js"></script>
+<script src="wasm-gate.js"></script>
 <script src="wasm-compat.js"></script>
 <script src="wasm-prewarm.js"></script>
 <script src="wasm-play.js"></script>
@@ -352,7 +358,7 @@ for (const level of ['log', 'warn', 'error']) {
   // never
   const persist = () => { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then((p) => console.log('PAGE STORAGE_PERSIST ' + (p ? 1 : 0))).catch(() => {}); };
   const when = pageMeta('ue-persist', 'load');
-  if (when === 'load') persist();
+  if (when === 'load') Promise.resolve(window.ueStartGate).then(persist);   // (after the start gate, wasm-gate.js)
   else if (when === 'ready') window.addEventListener('ue-ready', persist, { once: true });
   // the debug overlay, only with ?debug=1
   if (query.get('debug') === '1') {
