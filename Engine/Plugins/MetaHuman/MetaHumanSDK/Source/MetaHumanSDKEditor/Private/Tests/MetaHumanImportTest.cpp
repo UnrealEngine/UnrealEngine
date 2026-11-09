@@ -571,7 +571,7 @@ bool FMetaHumanImportPreflightSharedDependencyTest::RunTest(const FString& Param
 					TEXT("{\"files\":[{\"path\":\"%s.uasset\",\"version\":\"0.0\"},{\"path\":\"%s\",\"version\":\"0.0\"}]}"),
 					*ItemName,
 					*SharedPath));
-				Writer.AddFile(ItemName / ItemName + TEXT(".uasset"), MeshBytes[Index], FDateTime::Now());
+				Writer.AddFile(ItemName / (ItemName + TEXT(".uasset")), MeshBytes[Index], FDateTime::Now());
 				Writer.AddFile(ItemName / SharedPath, SkeletonBytes[Index], FDateTime::Now());
 			}
 		}
