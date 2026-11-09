@@ -730,10 +730,10 @@ void UBrowserBinding::DragStarted(TArray<FString> ImageUrls, TArray<FString> IDs
 void UBrowserBinding::Logout()
 {
 	// Delete Cookies
-	IWebBrowserSingleton* WebBrowserSingleton = IWebBrowserModule::Get().GetSingleton();
-	if (WebBrowserSingleton)
+	IWebBrowserModule& WebBrowserModule = IWebBrowserModule::Get();
+	if (WebBrowserModule.IsWebModuleAvailable())
 	{
-		TSharedPtr<IWebBrowserCookieManager> CookieManager = WebBrowserSingleton->GetCookieManager();
+		TSharedPtr<IWebBrowserCookieManager> CookieManager = WebBrowserModule.GetSingleton()->GetCookieManager();
 		if (CookieManager.IsValid())
 		{
 			CookieManager->DeleteCookies();

@@ -919,16 +919,16 @@ public:
 private:
 	void CreateWebBrowser()
 	{
-		if (!LoreSourceControlWeb::RegisterUrcFileSystemCustomScheme())
-		{
-			UE_LOGF(LogLoreBranchExplorerWindow, Error, "Failed to register file system scheme.");
-			return;
-		}
-
 		IWebBrowserModule& WebBrowserModule = IWebBrowserModule::Get();
 		if (!IWebBrowserModule::IsAvailable() || !WebBrowserModule.IsWebModuleAvailable())
 		{
 			UE_LOGF(LogLoreBranchExplorerWindow, Error, "WebBrowserModule is unavailable.");
+			return;
+		}
+
+		if (!LoreSourceControlWeb::RegisterUrcFileSystemCustomScheme())
+		{
+			UE_LOGF(LogLoreBranchExplorerWindow, Error, "Failed to register file system scheme.");
 			return;
 		}
 

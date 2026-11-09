@@ -107,6 +107,11 @@ void FCEFBrowserHandler::OnAfterCreated(CefRefPtr<CefBrowser> Browser)
 				BrowserWindowParent,
 				NewBrowserWindowInfo
 				);
+			if (!NewBrowserWindow.IsValid())
+			{
+				Browser->GetHost()->CloseBrowser(true);
+				return;
+			}
 
 			{
 				// @todo: At the moment we need to downcast since the handler does not support using the interface.

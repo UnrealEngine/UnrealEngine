@@ -147,7 +147,15 @@ void FLoginFlowManager::RegisterBrowserContext(FOnlineParams* Params)
 {
 	if (!Params->bRegisteredContext)
 	{
-		IWebBrowserSingleton* WebBrowserSingleton = IWebBrowserModule::Get().GetSingleton();
+		IWebBrowserModule& WebBrowserModule = IWebBrowserModule::Get();
+		if (!WebBrowserModule.IsWebModuleAvailable())
+		{
+			// Leave bRegisteredContext unset so registration is retried by the next flow.
+			UE_LOGF(LogLoginFlow, Warning, "WebBrowserModule is unavailable, cannot register context for %ls", *Params->BrowserContextSettings->Id);
+			return;
+		}
+
+		IWebBrowserSingleton* WebBrowserSingleton = WebBrowserModule.GetSingleton();
 #if !UE_BUILD_SHIPPING
 		WebBrowserSingleton->SetDevToolsShortcutEnabled(true);
 #endif
@@ -486,7 +494,7 @@ void FLoginFlowManager::OnLoginFlowLogout(const TArray<FString>& LoginDomains, F
 	FOnlineParams* Params = OnlineSubsystemsMap.Find(InOnlineIdentifier);
 	if (Params)
 	{
-		if (LoginDomains.Num() > 0)
+		if (LoginDomains.Num() > 0 && IWebBrowserModule::Get().IsWebModuleAvailable())
 		{
 			IWebBrowserSingleton* WebBrowserSingleton = IWebBrowserModule::Get().GetSingleton();
 			if (WebBrowserSingleton)

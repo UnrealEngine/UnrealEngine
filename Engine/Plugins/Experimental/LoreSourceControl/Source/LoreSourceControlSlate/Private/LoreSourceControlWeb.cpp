@@ -157,6 +157,11 @@ bool RegisterUrcFileSystemCustomScheme()
 {
 	if (!SchemeHandlerFactory.IsValid())
 	{
+		if (!IWebBrowserModule::Get().IsWebModuleAvailable())
+		{
+			return false;
+		}
+
 		TSharedPtr<FLoreWebBrowserSchemeHandlerFactory> NewSchemeHandlerFactory = MakeShared<FLoreWebBrowserSchemeHandlerFactory>();
 
 		IWebBrowserSingleton* WebBrowserSingleton = IWebBrowserModule::Get().GetSingleton();
@@ -178,7 +183,7 @@ void UnregisterUrcFileSystemCustomScheme()
 {
 	if (SchemeHandlerFactory.IsValid())
 	{
-		if (IWebBrowserModule::IsAvailable())
+		if (IWebBrowserModule::IsAvailable() && IWebBrowserModule::Get().IsWebModuleAvailable())
 		{
 			IWebBrowserSingleton* WebBrowserSingleton = IWebBrowserModule::Get().GetSingleton();
 			if (WebBrowserSingleton != nullptr)

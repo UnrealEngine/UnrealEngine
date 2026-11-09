@@ -290,6 +290,13 @@ void SJOULEDebugPanel::OnCaptureSelected(TSharedPtr<JOULE::FJouleVizCapture> Ite
 
 	TSharedPtr<IWebBrowserWindow> BrowserWindow =
 		WebBrowserModule.GetSingleton()->CreateBrowserWindow(FCreateBrowserWindowSettings());
+	if (!BrowserWindow.IsValid())
+	{
+		JOULE_LOG(Display, Panel, "Could not create a browser window; cannot open viewer");
+		BrowserContainer->SetContent(
+			SNew(STextBlock).Text(LOCTEXT("NoBrowserWindow", "Could not create a web browser window.")));
+		return;
+	}
 
 	TSharedRef<SWebBrowser> Viewer = SNew(SWebBrowser, BrowserWindow)
 		.ShowControls(false)

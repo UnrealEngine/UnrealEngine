@@ -41,21 +41,31 @@ private:
 	void CreateBrowser()
 	{
 		if (!Browser.IsValid())
-		{			
+		{
+			IWebBrowserModule& WebBrowserModule = IWebBrowserModule::Get();
+			if (!WebBrowserModule.IsWebModuleAvailable())
+			{
+				return;
+			}
+
 #if BUILD_EMBEDDED_APP
-			Browser = IWebBrowserModule::Get().GetSingleton()->CreateNativeBrowserProxy();
+			Browser = WebBrowserModule.GetSingleton()->CreateNativeBrowserProxy();
 #else
 
 			FCreateBrowserWindowSettings WindowSettings;
 			WindowSettings.bUseTransparency = true;
 			WindowSettings.bInterceptLoadRequests = true;
 			WindowSettings.bShowErrorMessage = false;
-			Browser = IWebBrowserModule::Get().GetSingleton()->CreateBrowserWindow(WindowSettings);
-
-#if !UE_BUILD_SHIPPING
-			IWebBrowserModule::Get().GetSingleton()->SetDevToolsShortcutEnabled(true);
-			Browser->OnCreateWindow().BindRaw(this, &FWebBrowserNativeProxyModule::HandleBrowserCreateWindow);
+			Browser = WebBrowserModule.GetSingleton()->CreateBrowserWindow(WindowSettings);
 #endif
+			if (!Browser.IsValid())
+			{
+				return;
+			}
+
+#if !BUILD_EMBEDDED_APP && !UE_BUILD_SHIPPING
+			WebBrowserModule.GetSingleton()->SetDevToolsShortcutEnabled(true);
+			Browser->OnCreateWindow().BindRaw(this, &FWebBrowserNativeProxyModule::HandleBrowserCreateWindow);
 #endif
 			OnBrowserAvailable().Broadcast(Browser.ToSharedRef());
 		}
