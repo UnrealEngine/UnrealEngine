@@ -132,6 +132,42 @@ namespace UnrealGameSync.Tests
 			tree.GetOptimizedSyncCommands("//ws", 1, builder);
 
 			Assert.Equal(["//ws/...@1"], builder.Batches.SelectMany(x => x));
+			Assert.True(builder.HasWildcards);
+		}
+
+		[Theory]
+		[InlineData(true, false, true)]		// Whole folder: the transfer needs the limit map
+		[InlineData(false, false, false)]	// Fast Sync: the tree doesn't track excluded files, so every file is named
+		[InlineData(true, true, false)]		// The folder kept an excluded file, so its files are named
+		public void HasWildcardsOnlyWhenACommandCoversAFolder(bool canContainExcludedFiles, bool excludeAFile, bool expected)
+		{
+			WorkspaceUpdate.SyncTree tree = new WorkspaceUpdate.SyncTree(true, canContainExcludedFiles);
+			tree.IncludeFile("Engine/a.h", 10, NullLogger.Instance);
+			tree.IncludeFile("Engine/b.h", 10, NullLogger.Instance);
+			if (excludeAFile)
+			{
+				tree.ExcludeFile("Engine/c.uasset");
+			}
+
+			WorkspaceUpdate.SyncBatchBuilder builder = new WorkspaceUpdate.SyncBatchBuilder(MaxCommands, MaxSize);
+			tree.GetOptimizedSyncCommands("//ws", 1, builder);
+
+			Assert.Equal(expected, builder.HasWildcards);
+			Assert.Equal(expected, builder.Batches.SelectMany(x => x).Any(x => x.Contains("/...@", System.StringComparison.Ordinal)));
+		}
+
+		[Fact]
+		public void SingleChangeSyncsHaveNoWildcards()
+		{
+			// SyncSingleChange never marks folders as wildcard-eligible, so the root's CanUseWildcard = false carries down
+			WorkspaceUpdate.SyncTree tree = new WorkspaceUpdate.SyncTree(false, true);
+			tree.IncludeFile("Engine/a.h", 10, NullLogger.Instance);
+
+			WorkspaceUpdate.SyncBatchBuilder builder = new WorkspaceUpdate.SyncBatchBuilder(MaxCommands, MaxSize);
+			tree.GetOptimizedSyncCommands("//ws", 1, builder);
+
+			Assert.False(builder.HasWildcards);
+			Assert.Equal(["//ws/Engine/a.h@1"], builder.Batches.SelectMany(x => x));
 		}
 
 		[Fact]

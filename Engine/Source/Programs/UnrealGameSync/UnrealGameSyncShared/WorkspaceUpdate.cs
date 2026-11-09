@@ -700,6 +700,12 @@ namespace UnrealGameSync
 			public bool KeepDirectoriesTogether { get; }
 			public Queue<List<string>> Batches { get; }
 
+			/// <summary>
+			/// Whether any command covers a whole folder ('dir/...@CL'). Only those commands need the limit map on the transfer: every other
+			/// command names a file that already passed the filter.
+			/// </summary>
+			public bool HasWildcards { get; private set; }
+
 			List<string>? _commands;
 			List<string>? _deleteCommands;
 			long _size;
@@ -720,8 +726,10 @@ namespace UnrealGameSync
 			/// <param name="newCommand">The sync command</param>
 			/// <param name="newSize">Size of the file(s) the command writes; zero for deletes and files that are only opened</param>
 			/// <param name="directory">Local directory the command writes into. Callers must add each directory's commands consecutively.</param>
-			public void Add(string newCommand, long newSize, string directory)
+			/// <param name="isWildcard">The command covers a whole folder rather than naming a file</param>
+			public void Add(string newCommand, long newSize, string directory, bool isWildcard = false)
 			{
+				HasWildcards |= isWildcard;
 				if (newSize == 0)
 				{
 					if (_deleteCommands == null || _deleteCommands.Count >= MaxCommandsPerList)
@@ -861,7 +869,7 @@ namespace UnrealGameSync
 				 && TotalExcludedFiles == 0
 				 && TotalSize < builder.MaxSizePerList)
 				{
-					builder.Add($"{prefix}/...@{changeNumber}", TotalSize, $"{prefix}/...");
+					builder.Add($"{prefix}/...@{changeNumber}", TotalSize, $"{prefix}/...", isWildcard: true);
 				}
 				else
 				{
@@ -1790,8 +1798,10 @@ namespace UnrealGameSync
 							int transferThreads = Context.PerforceSyncOptions?.NumThreads ?? PerforceSyncOptions.DefaultNumThreads;
 							logger.LogDebug("Transferring {NumFiles:N0} files ({Size}) in {NumBatches:N0} sync commands on up to {NumThreads} connections.", syncTree.TotalIncludedFiles, StringUtils.FormatBytesString(syncTree.TotalSize), batchBuilder.Batches.Count, transferThreads);
 
-							// The map goes with the transfer only if it was used for the whole preview (see the tree comments above)
-							IReadOnlyList<KeyValuePair<string, string>>? transferVariables = (transferLimitMap != null && transferLimitMap.IsActive) ? transferLimitMap.Variables : null;
+							// The map goes with the transfer only if it was used for the whole preview (see the tree comments above), and only if
+							// some command covers a whole folder. Fast Sync, single-change syncs and folders that keep excluded files are synced file
+							// by file, and those files already passed the filter, so the map would only add server work to each command.
+							IReadOnlyList<KeyValuePair<string, string>>? transferVariables = (batchBuilder.HasWildcards && transferLimitMap != null && transferLimitMap.IsActive) ? transferLimitMap.Variables : null;
 							(WorkspaceUpdateResult, string) syncResult = await SyncFileRevisions(perforce, "Syncing files...", Context, batchBuilder.Batches, remainingDepotPaths, syncActions, Progress, logger, cancellationToken, transferVariables);
 							if (syncResult.Item1 != WorkspaceUpdateResult.Success)
 							{
