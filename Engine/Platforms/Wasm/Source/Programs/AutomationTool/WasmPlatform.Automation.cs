@@ -1364,9 +1364,11 @@ public class WasmPlatform : Platform
 	{
 		foreach (KeyValuePair<string, string> Cold in Layout.ColdChunks)
 		{
-			// (a folder per stage directory: two stagings of the project at once never write the same source file)
+			// (a folder per stage directory: two stagings of the project at once never write the same source file). The pak rules match
+			// a file's source path, so the source ends in the path the sections name (.../Content/WasmTierCold/<tier>.txt): only then
+			// does the marker land in the cold chunk rather than the first chunk
 			string StageKey = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(SC.StageDirectory.FullName.ToLowerInvariant()))).Substring(0, 12);
-			FileReference Marker = FileReference.Combine(SC.ProjectRoot, "Intermediate", "Wasm", "TierCold", StageKey, Cold.Key + ".txt");
+			FileReference Marker = FileReference.Combine(SC.ProjectRoot, "Intermediate", "Wasm", "TierCold", StageKey, "Content", "WasmTierCold", Cold.Key + ".txt");
 			DirectoryReference.CreateDirectory(Marker.Directory);
 			System.IO.File.WriteAllText(Marker.FullName, "The " + Cold.Key + " tier's cold shader container (" + Cold.Value + ")\n");
 			SC.StageFile(StagedFileType.UFS, Marker, new StagedFileReference(TierColdMarker(SC.ShortProjectName, Cold.Key)));

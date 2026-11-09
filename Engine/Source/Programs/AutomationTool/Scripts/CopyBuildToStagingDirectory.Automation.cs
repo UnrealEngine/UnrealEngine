@@ -3095,6 +3095,10 @@ namespace AutomationScripts
 			// Rather to exclude entirely from paks
 			public bool bExcludeFromPaks;
 
+			// Whether the chunk this rule creates (OverridePaks) makes no pak or container when no file lands in it. Off by default:
+			// such a chunk otherwise still gets an empty pak and IoStore container
+			public bool bSkipIfEmpty;
+
 			// Rather to allow overriding the chunk manifest, if false will only modify loose files
 			public bool bOverrideChunkManifest;
 
@@ -3285,6 +3289,7 @@ namespace AutomationScripts
 				PakRules.Name = SectionName;
 				PakRulesConfig.TryGetValue(SectionName, "bUseExactFilePathMatch", out PakRules.bUseExactFilePathMatch);
 				PakRulesConfig.TryGetValue(SectionName, "bExcludeFromPaks", out PakRules.bExcludeFromPaks);
+				PakRulesConfig.TryGetValue(SectionName, "bSkipIfEmpty", out PakRules.bSkipIfEmpty);
 				PakRulesConfig.TryGetValue(SectionName, "bStageLoose", out PakRules.bStageLoose);
 				PakRulesConfig.TryGetValue(SectionName, "bOverrideChunkManifest", out PakRules.bOverrideChunkManifest);
 				PakRulesConfig.TryGetValue(SectionName, "bDisabled", out PakRules.bDisabled);
@@ -5613,6 +5618,9 @@ namespace AutomationScripts
 			// True when at least one file assigned to this chunk was excluded by a bExcludeFromPaks pak rule.
 			// Used to suppress empty-pak creation for non-oplog chunks whose files were all rule-excluded.
 			public bool bExcludeFromPaks;
+
+			// True when the pak rule that created this chunk asks for no pak or container while no file lands in it (bSkipIfEmpty).
+			public bool bSkipIfEmpty;
 		}
 
 		private static void AddChunkDefinition(ConcurrentDictionary<string, ChunkDefinition> ChunkSet, ChunkDefinition OriginalChunk, string ModifiedChunkName)
@@ -5937,6 +5945,7 @@ namespace AutomationScripts
 						Chunk.bCompressed = !Rule.bStageLoose;
 						Chunk.EncryptionKeyGuid = bIsEncryptionKeyValid ? Rule.EncryptionKeyGuid : null;
 						Chunk.bExcludeFromPaks = Rule.bExcludeFromPaks;
+						Chunk.bSkipIfEmpty = Rule.bSkipIfEmpty;
 						ChunkDefinitions.Add(Chunk);
 					}
 				}
@@ -6223,8 +6232,10 @@ namespace AutomationScripts
 			List<CreatePakParams> PakInputs = new List<CreatePakParams>();
 			foreach (ChunkDefinition Chunk in ChunkDefinitions)
 			{
-				// Skip empty non-oplog chunks whose files were excluded by a bExcludeFromPaks pak rule.
-				if (Chunk.ResponseFile.Count == 0 && !Chunk.bFromOplog && Chunk.bExcludeFromPaks)
+				// Skip empty non-oplog chunks whose files were excluded by a bExcludeFromPaks pak rule, or whose rule asks for no empty pak
+				// (bSkipIfEmpty). A chunk from the oplog's ChunkAssignment op is never skipped: its packages are not in the response file.
+				// Nor is a bSkipIfEmpty chunk while a patch is generated: its patch pak carries the delete records of the released files
+				if (Chunk.ResponseFile.Count == 0 && !Chunk.bFromOplog && (Chunk.bExcludeFromPaks || (Chunk.bSkipIfEmpty && !Params.IsGeneratingPatch)))
 				{
 					continue;
 				}
