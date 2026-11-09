@@ -49,9 +49,6 @@ namespace UE::UAF::Coverage::CVars
 		// restore leaves the CVar at the priority it had before the test instead of raising it to SetByCode
 		InVariable->SetWithCurrentPriority(*InValue);
 	}
-}
-
-using namespace UE::UAF::Coverage::CVars;
 
 TEST_CLASS(FUAFCVarTests, "Animation.UAF.Coverage.Debugging")
 {
@@ -194,6 +191,8 @@ TEST_CLASS(FUAFCVarTests, "Animation.UAF.Coverage.Debugging")
 	}
 #endif
 };
+
+} // namespace UE::UAF::Coverage::CVars
 
 #endif // WITH_EDITOR
 #endif // WITH_DEV_AUTOMATION_TESTS

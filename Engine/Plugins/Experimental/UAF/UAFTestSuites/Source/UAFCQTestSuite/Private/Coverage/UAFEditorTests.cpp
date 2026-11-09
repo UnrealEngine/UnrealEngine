@@ -422,9 +422,6 @@ namespace UE::UAF::Coverage::Editor
 		}
 		return Assets;
 	}
-}
-
-using namespace UE::UAF::Coverage::Editor;
 
 TEST_CLASS(FUAFEditorTests, "Animation.UAF.Coverage.Editor")
 {
@@ -1497,6 +1494,8 @@ TEST_CLASS(FUAFEditorTests, "Animation.UAF.Coverage.Editor")
 			});
 	}
 };
+
+} // namespace UE::UAF::Coverage::Editor
 
 #endif // WITH_EDITOR
 #endif // WITH_DEV_AUTOMATION_TESTS
