@@ -1,10 +1,24 @@
 #!/usr/bin/env python3
 # Copyright Epic Games, Inc. All Rights Reserved.
 """Does a host serve a Wasm stage the way the page and the engine need? Checks a served stage by URL:
-  - index.html: 200, text/html, Cross-Origin-Opener-Policy same-origin, Cross-Origin-Embedder-Policy require-corp (or
-    credentialless), not cached as immutable
-  - sw.js: a JavaScript type, same isolation headers
-  - the game's .wasm: application/wasm, Cross-Origin-Resource-Policy (or same origin), whole-file GET with Accept-Encoding br
+  - index.html (the stage's page, <base>index.html after redirects): 200, text/html, not cached as immutable, and
+    cross-origin isolated: a secure context (https, or http from a loopback host) with Cross-Origin-Opener-Policy
+    same-origin and Cross-Origin-Embedder-Policy require-corp (or credentialless), sent by the host or, for a page with
+    <meta name="ue-sw-isolation" content="1"> (the setting bInjectIsolationHeaders, for hosts that cannot send headers),
+    added by its service worker: sw.js?isolate=1 served as JavaScript without a redirect, and wasm-cache.json not
+    {"sw": "off"}. Both routes isolate a top-level page; a page shown in another site's iframe is isolated only when that
+    site is
+  - sw.js (sw.js?isolate=1 for such a page): a JavaScript type, without a redirect (the browser fetches a service worker
+    script with redirect mode "error")
+  - the game's .wasm: application/wasm; the page fetches it with CORS, so on the page's origin nothing more, on another
+    origin (a redirect) Access-Control-Allow-Origin for the page; whole-file GET with Accept-Encoding br
+  - index.html is fetched in the given folder, following redirects as browsers do (308 included). When it ends on that
+    folder's origin at <folder>/ or <folder>/index.html (the two paths sw.js isolates), it is judged with its final
+    response, and every other URL is taken in the given folder. Any other final URL fails one check that names it, and
+    the report ends there: another folder or origin is checked by running webdoctor on that folder, and another name in
+    the folder cannot be judged (the game page must answer at <folder>/ or <folder>/index.html); COOP, COEP and Access-Control-Allow-Origin are judged
+    as the browser reads them (every line of one name joined with ", "), and wasm-cache.json is decoded as the page's
+    Response.json() decodes it (one leading UTF-8 BOM dropped)
   - a container (the first listed one of at least 4 MiB, else the largest), read as the engine reads it, with
     Accept-Encoding identity as browsers send with a Range: a 4 MiB range (its body read only on a 206), a 256 KiB range
     and a 1-byte range at offset 0 each answer 206 with the right Content-Range (its size after the slash included), the
@@ -20,8 +34,10 @@
 Read-only HTTP GET/HEAD requests; nothing is uploaded. Exit 0 when every check passes, 1 otherwise. Stdlib only.
 """
 import argparse
+import html.parser
 import http.client
 import http.server
+import ipaddress
 import json
 import os
 import sys
@@ -39,18 +55,43 @@ BLOCK_BYTES = 256 * 1024
 MERGED_BYTES = 4 * 1024 * 1024
 RANGE_HEADERS = {'Accept-Encoding': 'identity'}
 ERROR = '(error)'   # the key request() reports a failed connection under (no header name can hold parentheses)
+# Headers the browser reads as the joined list of all their lines (Fetch's "get") and judges as one value
+JOINED = ('cross-origin-opener-policy', 'cross-origin-embedder-policy', 'access-control-allow-origin')
 
 
-def request(url, method='GET', headers=None, read=True):
-    """(status, lower-cased headers, body). read: True for the whole body, False for none, a byte count to read at most
+class Redirects(urllib.request.HTTPRedirectHandler):
+    """Follows redirects as browsers do: a 308 like a 307 (urllib follows 308 only from Python 3.11 on)."""
+    http_error_308 = urllib.request.HTTPRedirectHandler.http_error_302
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return super().redirect_request(req, fp, 307 if code == 308 else code, msg, headers, newurl)
+
+
+OPENER = urllib.request.build_opener(Redirects)
+
+
+def fields(message):
+    """The response's headers by lower-cased name. COOP, COEP and Access-Control-Allow-Origin, which the browser reads with
+    Fetch's "get", keep every line of their name joined with ', ' in order, so one sent twice is judged as the list the
+    browser sees (not a valid value); any other header keeps its last line, as before."""
+    out = {}
+    for k, v in message.items():
+        k = k.lower()
+        out[k] = f'{out[k]}, {v}' if k in out and k in JOINED else v
+    return out
+
+
+def request(url, method='GET', headers=None, read=True, final_url=False):
+    """(status, headers as fields() gives them, body), and with final_url a fourth item: the URL that answered, after
+    redirects. read: True for the whole body, False for none, a byte count to read at most
     (so a host that answers a range with the whole file costs no more than that), or a function of the status that
     returns one of those, called once the status has arrived. A request that fails sets headers[ERROR] to the reason: with
     status 0 when no response arrived, with the response's status and headers when its body was cut short (the
     connection dropped before Content-Length)."""
     try:
         req = urllib.request.Request(url, method=method, headers=headers or {})
-        with urllib.request.urlopen(req, timeout=30) as r:
-            h = {k.lower(): v for k, v in r.headers.items()}
+        with OPENER.open(req, timeout=30) as r:
+            h = fields(r.headers)
             body = b''
             count = read(r.status) if callable(read) else read
             try:
@@ -68,11 +109,12 @@ def request(url, method='GET', headers=None, read=True):
                         raise http.client.IncompleteRead(body, r.length)
             except (http.client.HTTPException, OSError) as e:
                 h[ERROR] = f'{type(e).__name__}: {e}'
-            return r.status, h, body
+            out = r.status, h, body, r.geturl()
     except urllib.error.HTTPError as e:
-        return e.code, {k.lower(): v for k, v in e.headers.items()}, b''
+        out = e.code, fields(e.headers), b'', e.geturl() or url
     except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
-        return 0, {ERROR: f'{type(e).__name__}: {getattr(e, "reason", e)}'}, b''
+        out = 0, {ERROR: f'{type(e).__name__}: {getattr(e, "reason", e)}'}, b'', url
+    return out if final_url else out[:3]
 
 
 def isolated(h):
@@ -80,9 +122,68 @@ def isolated(h):
         h.get('cross-origin-embedder-policy', '').strip() in ('require-corp', 'credentialless')
 
 
+def origin(url):
+    """scheme://host[:port], lower-cased, without the scheme's default port, as the browser serializes an origin: a host
+    spelled in Unicode becomes its ASCII (punycode) form, so it can also be sent as an Origin header."""
+    p = urllib.parse.urlsplit(url)
+    host = (p.hostname or '').lower()
+    if not host.isascii():
+        try:
+            host = host.encode('idna').decode('ascii')
+        except UnicodeError:
+            pass
+    host = f'[{host}]' if ':' in host else host
+    port = '' if p.port in (None, {'http': 80, 'https': 443}.get(p.scheme)) else f':{p.port}'
+    return f'{p.scheme}://{host}{port}'
+
+
+def secure_context(url):
+    """Cross-origin isolation and service workers need a secure context: https, or http from a loopback host."""
+    p = urllib.parse.urlsplit(url)
+    host = (p.hostname or '').lower()
+    if p.scheme == 'https':
+        return True
+    if p.scheme != 'http':
+        return False
+    if host == 'localhost' or host.endswith('.localhost'):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def page_metas(page):
+    """The page's ue-* metas, {name: content} of the first <meta> of each name, as the page's pageMeta() reads them
+    (document.querySelector), and '' or the parser's error. A browser never fails a parse, so on an error the metas
+    read before it still count."""
+    class Meta(html.parser.HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.found = {}
+
+        def handle_starttag(self, tag, attrs):
+            a = dict(attrs)
+            name = a.get('name') or ''
+            if tag == 'meta' and name.startswith('ue-') and name not in self.found:
+                self.found[name] = a.get('content') or ''
+    p = Meta()
+    try:
+        p.feed(page.decode('utf-8', 'replace'))
+        p.close()
+    except Exception as e:   # html.parser raises on some malformed markup
+        return p.found, f'{type(e).__name__}: {e}'
+    return p.found, ''
+
+
+def folder_of(url):
+    """The URL as a folder: its path ending in '/', without query or fragment."""
+    p = urllib.parse.urlsplit(url)
+    return urllib.parse.urlunsplit((p.scheme, p.netloc, p.path.rstrip('/') + '/', '', ''))
+
+
 def doctor(base):
-    if not base.endswith('/'):
-        base += '/'
+    base = folder_of(base)   # the stage's folder; a query or fragment in the given URL drops out
     out = []
 
     def add(ok, what, detail, response):
@@ -97,21 +198,64 @@ def doctor(base):
                 ok, detail = False, f'{detail}; answered {s}, not {" or ".join(map(str, expect))}'
         out.append({'pass': bool(ok), 'check': what, 'detail': detail})
 
-    s, h, _ = request(base + 'index.html')
+    s, h, page, page_url = request(base + 'index.html', final_url=True)
     r = (s, h, (200,))
+    # The page is judged in the given folder when index.html ends on its origin at <folder>/ or <folder>/index.html, the
+    # two paths sw.js isGamePage() isolates (a host that strips index.html ends on <folder>/). Any other final URL is one
+    # failing check, and the report ends there: the checks below would judge a page players do not get
+    asked = base + 'index.html'
+    folder = urllib.parse.urlsplit(base).path or '/'
+    final = urllib.parse.urlsplit(page_url).path or '/'
+    if origin(page_url) != origin(base) or final not in (folder, folder + 'index.html'):
+        elsewhere = urllib.parse.urljoin(page_url, '.')
+        if origin(page_url) == origin(base) and (elsewhere == base or final.rstrip('/') + '/' == folder):
+            hint = (f'webdoctor cannot judge a page served under another name: serve the game page at {base} or {asked}, '
+                    'the only two paths the service worker route isolates')
+        else:
+            hint = f'run webdoctor on {elsewhere}'
+        add(False, 'index.html answers at <folder>/ or <folder>/index.html', f'{asked} redirects to {page_url}: {hint}', r)
+        return {'base': base, 'checks': out, 'pass': False}
+    page_url = asked
     add(h.get('content-type', '').startswith('text/html'), 'index.html is served as text/html', f'{s} {h.get("content-type")}', r)
-    add(isolated(h), 'index.html is cross-origin isolated (COOP same-origin, COEP require-corp)',
-        f'COOP={h.get("cross-origin-opener-policy")} COEP={h.get("cross-origin-embedder-policy")}', r)
-    add('immutable' not in h.get('cache-control', ''), 'index.html is not cached as immutable (a new deploy must be seen)', h.get('cache-control', ''), r)
-    s, h, _ = request(base + 'sw.js')
-    add(h.get('content-type', '').split(';')[0].strip() in JS_TYPES, 'sw.js is served as JavaScript', f'{s} {h.get("content-type")}', (s, h, (200,)))
-    s, h, body = request(base + 'wasm-cache.json')
+    # A page with this meta registers sw.js?isolate=1 (wasm-loader.js swUrl())
+    metas, error = page_metas(page) if s == 200 else ({}, '')
+    meta = metas.get('ue-sw-isolation') == '1'
+    unreadable = f'; its HTML cannot be read past a point ({error})' if error and 'ue-sw-isolation' not in metas else ''
+    sw_url = base + ('sw.js?isolate=1' if meta else 'sw.js')
+    sw_s, sw_h, _, sw_final = request(sw_url, final_url=True)
+    # The browser fetches a service worker script with redirect mode "error": a redirect fails its registration
+    sw_moved = sw_final != sw_url
+    sw_js = sw_s == 200 and ERROR not in sw_h and sw_h.get('content-type', '').split(';')[0].strip() in JS_TYPES and not sw_moved
+    list_s, list_h, body = request(base + 'wasm-cache.json')
     files = []
-    try:
-        files = json.loads(body.decode('utf-8')) if s == 200 else []
+    try:   # as the page's Response.json() reads it: UTF-8 (bad bytes replaced), one leading BOM dropped
+        files = json.loads(body.decode('utf-8-sig', 'replace')) if list_s == 200 else []
     except Exception:
         files = []
-    add(isinstance(files, list) and files, 'wasm-cache.json lists the files', f'{s}, {len(files) if isinstance(files, list) else 0} entries', (s, h, (200,)))
+    # Cross-origin isolation needs a secure context and COOP/COEP on the page, from the host or from the service worker
+    # route: with ue-sw-isolation 1 the page registers sw.js?isolate=1, which adds COOP and COEP to the game page's
+    # navigation (<base> and <base>index.html, sw.js isGamePage()) and its Worker scripts (sw.js isolated()), and reloads
+    # once. The worker cannot register a script that redirects or is not JavaScript, and wasm-cache.json {"sw": "off"}
+    # stops the page from registering it (swKilled())
+    why_not = ''
+    if meta and not isolated(h):
+        why_not = (f'sw.js?isolate=1 redirects to {sw_final} (a service worker script cannot)' if sw_moved else
+                   'sw.js?isolate=1 is not served as JavaScript' if not sw_js else
+                   'wasm-cache.json is {"sw": "off"}, which keeps the service worker off' if isinstance(files, dict) and files.get('sw') == 'off' else '')
+    secure = secure_context(page_url)
+    detail = f'COOP={h.get("cross-origin-opener-policy")} COEP={h.get("cross-origin-embedder-policy")}' + unreadable
+    if not secure:
+        detail += f'; not a secure context (https, or http from localhost or a loopback address): {page_url}'
+    elif not isolated(h):
+        sent = 'cross-origin-opener-policy' in h or 'cross-origin-embedder-policy' in h
+        detail += ('; ue-sw-isolation 1: the service worker adds them (a top-level page, after one reload)' if meta and not why_not else
+                   f'; ue-sw-isolation 1, but {why_not}' if meta else
+                   '; a host that cannot send them: bInjectIsolationHeaders (ue-sw-isolation 1)' if s == 200 and not sent and not unreadable else '')
+    add(secure and (isolated(h) or (meta and not why_not)), 'index.html is cross-origin isolated (COOP same-origin, COEP require-corp)', detail, r)
+    add('immutable' not in h.get('cache-control', ''), 'index.html is not cached as immutable (a new deploy must be seen)', h.get('cache-control', ''), r)
+    add(sw_js, 'sw.js is served as JavaScript, without a redirect', f'{sw_url}: {sw_s} {sw_h.get("content-type")}' +
+        (f'; redirects to {sw_final} (a service worker script cannot)' if sw_moved else ''), (sw_s, sw_h, (200,)))
+    add(isinstance(files, list) and files, 'wasm-cache.json lists the files', f'{list_s}, {len(files) if isinstance(files, list) else 0} entries', (list_s, list_h, (200,)))
     if not isinstance(files, list):
         files = []
     wasm = next((f for f in files if f.get('url', '').endswith('.wasm')), None)
@@ -127,10 +271,19 @@ def doctor(base):
     probes = usable(ucas) or usable(paks)
     container = next((f for f in probes if f['size'] >= MERGED_BYTES), None) or max(probes, key=lambda f: f['size'], default=None)
     if wasm:
-        s, h, body = request(base + wasm['url'], headers={'Accept-Encoding': 'br'}, read=True)
+        page_origin = origin(page_url)
+        s, h, body, wasm_url = request(base + wasm['url'], headers={'Accept-Encoding': 'br', 'Origin': page_origin}, read=True, final_url=True)
         r = (s, h, (200,))
         add(h.get('content-type', '').split(';')[0].strip() == 'application/wasm', 'the .wasm is served as application/wasm', f'{s} {h.get("content-type")}', r)
-        add(h.get('cross-origin-resource-policy') in ('same-origin', 'cross-origin', 'same-site') or isolated(h), 'the .wasm carries CORP (or COEP)', str(h.get('cross-origin-resource-policy')), r)
+        # The page fetches the .wasm with CORS (wasm-loader.js, the Emscripten loader: fetch(url, {credentials:
+        # 'same-origin'})): on the page's origin that needs nothing more, under COEP too; a .wasm that ends on another origin
+        # (a redirect to a CDN) needs Access-Control-Allow-Origin for the page: one value, * (no credentials go to another
+        # origin) or the page's origin. CORP does not let a CORS fetch through
+        same = origin(wasm_url) == page_origin
+        acao = h.get('access-control-allow-origin', '').strip()
+        add(same or acao in ('*', page_origin), 'the .wasm is on the page\'s origin, or allows the page (CORS)',
+            'same origin' if same else f'{wasm_url}: Access-Control-Allow-Origin={h.get("access-control-allow-origin")}' +
+            ('; it contains multiple values' if ',' in acao else ''), r)
         enc = h.get('content-encoding', '')
         expect = wasm.get('br') if enc == 'br' else wasm.get('size')
         add(not expect or len(body) == expect, f'the whole-file .wasm GET is complete ({enc or "identity"})', f'{len(body)} bytes, expected {expect}', r)
@@ -476,8 +629,374 @@ def range_probe_test():
     return ok
 
 
+def isolation_test():
+    """The isolation verdict on both routes (host headers, the page's service worker), the .wasm's origin verdict and the
+    page's URL after a redirect, on local hosts; each case names every check that must fail."""
+    ok = True
+    iso = 'index.html is cross-origin isolated'
+    redirect_check = 'index.html answers at <folder>/'
+    wasm_check = 'the .wasm is on the page\'s origin'
+
+    def headers_host(root):
+        return make_handler(root, True)
+
+    def bare_host(root):
+        # a host without header control: no COOP/COEP/CORP, ranges answered correctly
+        class B(make_handler(root, True)):
+            def end_headers(self):
+                http.server.SimpleHTTPRequestHandler.end_headers(self)
+        return B
+
+    def page_headers_only(root):
+        # COOP/COEP on the page and the scripts (the Workers need COEP), nothing on the other files (no CORP on the .wasm)
+        class P(make_handler(root, True)):
+            def end_headers(self):
+                if self.path.endswith(('.html', '/', '.js')):
+                    self.send_header('Cross-Origin-Opener-Policy', 'same-origin')
+                    self.send_header('Cross-Origin-Embedder-Policy', 'require-corp')
+                http.server.SimpleHTTPRequestHandler.end_headers(self)
+        return P
+
+    def type_twice(root):
+        # a header host that sends sw.js's Content-Type twice: only COOP, COEP and ACAO are judged as a joined list
+        class Y(make_handler(root, True)):
+            def end_headers(self):
+                if self.path.startswith('/sw.js'):
+                    self.send_header('Content-Type', 'text/javascript')
+                super().end_headers()
+        return Y
+
+    def plain_js(root):
+        class P(bare_host(root)):
+            def guess_type(self, path):
+                return 'text/plain' if path.endswith('.js') else super().guess_type(path)
+        return P
+
+    def redirecting(match, location, code=302):
+        # a host (bare_host, or make(root) for another) that answers the URLs match() picks with a redirect to location(path)
+        def make(root, inner=bare_host):
+            class R(inner(root)):
+                def do_GET(self):
+                    if match(self.path):
+                        self.send_response(code)
+                        self.send_header('Location', location(self.path))
+                        self.send_header('Content-Length', '0')
+                        self.end_headers()
+                        return
+                    return super().do_GET()
+
+                def do_HEAD(self):
+                    return self.do_GET() if match(self.path) else super().do_HEAD()
+            return R
+        return make
+
+    def cdn(root, extra):
+        # another origin for the .wasm: no COOP/COEP, the given headers
+        class C(make_handler(root, False)):
+            def end_headers(self):
+                for k, v in extra:   # (name, value) pairs: a name may repeat, as a header sent twice
+                    self.send_header(k, v(self) if callable(v) else v)
+                super().end_headers()
+        return C
+
+    def wasm_on(other):
+        return lambda root: redirecting(lambda path: path.endswith('.wasm'),
+                                        lambda path: f'http://127.0.0.1:{other.server_address[1]}{path}')(root, headers_host)
+    sw_redirect = redirecting(lambda path: path.startswith('/sw.js?'), lambda path: '/sw.js')
+    plain_sw_redirect = lambda root: redirecting(lambda path: path == '/sw.js', lambda path: '/sw.js?moved=1')(root, headers_host)
+    moved_308 = redirecting(lambda path: path == '/index.html', lambda path: '/v2' + path, 308)   # as moved, with a 308
+    parser_raises = bool(page_metas(b'<html><![foo bar]></html>')[1])   # html.parser raises here in some versions (3.11)
+    asked = []   # the paths the recording host was asked for
+
+    def recording(root):
+        class Q(bare_host(root)):
+            def do_GET(self):
+                asked.append(self.path)
+                return super().do_GET()
+        return Q
+    def bad_first(root):
+        # a host without headers whose index.html has markup the parser may not read before its ue-sw-isolation 1 meta
+        class F(bare_host(root)):
+            def do_GET(self):
+                if self.path != '/index.html':
+                    return super().do_GET()
+                body = b'<html><![foo bar]><meta name="ue-sw-isolation" content="1"></html>'
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/html')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+        return F
+    def clean_urls(root):
+        # a header host that redirects /v2/index.html to /v2 (its folder without the slash) and serves the page there
+        class C(make_handler(root, True)):
+            def do_GET(self):
+                if self.path == '/v2/index.html':
+                    self.send_response(301)
+                    self.send_header('Location', '/v2')
+                    self.send_header('Content-Length', '0')
+                    self.end_headers()
+                    return
+                if self.path == '/v2':
+                    self.path = '/v2/index.html'
+                return super().do_GET()
+        return C
+    strip_index = redirecting(lambda path: path == '/index.html', lambda path: '/', 308)   # a host that strips index.html
+    to_folder = lambda root: redirecting(lambda path: path == '/v2/index.html', lambda path: '/v2/')(root, headers_host)
+    to_name = lambda root: redirecting(lambda path: path == '/v2/index.html', lambda path: '/v2/index')(root, headers_host)
+    to_v3 = lambda root: redirecting(lambda path: path == '/v2/index.html', lambda path: '/v3/index.html')(root, headers_host)
+    to_other_origin = lambda root: redirecting(lambda path: path == '/index.html',   # another port: another origin
+                                               lambda path: f'http://127.0.0.1:{cdns[0].server_address[1]}/index.html')(root, headers_host)
+    # an index.html whose markup the parser may not read, after its ue-sw-isolation 1 meta
+    unreadable_meta = '1"><![foo bar]><meta name="ue-x" content="'
+
+    def twice_host(name):
+        # a host that sends COOP/COEP (and CORP), with the header name sent a second time
+        def make(root):
+            class T(make_handler(root, True)):
+                def end_headers(self):
+                    self.send_header(name, 'same-origin' if 'Opener' in name else 'require-corp')
+                    super().end_headers()
+            return T
+        return make
+    moved = redirecting(lambda path: path == '/index.html', lambda path: '/v2' + path)   # nothing else outside /v2/
+
+    def write_stage(root, meta, listing):
+        os.makedirs(os.path.join(root, 'G', 'Binaries', 'Wasm'), exist_ok=True)
+        os.makedirs(os.path.join(root, 'G', 'Content', 'Paks'), exist_ok=True)
+        for page in ('index.html', 'game.html'):
+            with open(os.path.join(root, page), 'w') as f:
+                f.write(f'<html><head><meta name="ue-sw-isolation" content="{meta}"></head></html>')
+        with open(os.path.join(root, 'sw.js'), 'w') as f:
+            f.write('//')
+        with open(os.path.join(root, 'G', 'Binaries', 'Wasm', 'G.wasm'), 'wb') as f:
+            f.write(b'\0asm' + b'\1' * 5000)
+        with open(os.path.join(root, 'G', 'Content', 'Paks', 'p.ucas'), 'wb') as f:
+            f.write(bytes(range(256)) * 20)
+        with open(os.path.join(root, 'wasm-cache.json'), 'wb') as f:   # bytes: as written (a BOM case), else as JSON
+            f.write(listing if isinstance(listing, bytes) else json.dumps(listing).encode())
+    listing = [{'url': 'G/Binaries/Wasm/G.wasm', 'size': 5004}, {'url': 'G/Content/Paks/p.ucas', 'size': 5120}]
+    with tempfile.TemporaryDirectory() as d:
+        write_stage(d, '0', listing)
+        cdns = []   # every started server is stopped in the finally below, whatever raises
+        try:
+            for extra in ((), (('Access-Control-Allow-Origin', '*'),), (('Cross-Origin-Resource-Policy', 'cross-origin'),),
+                          (('Access-Control-Allow-Origin', lambda h: h.headers.get('Origin', '')),),
+                          (('Access-Control-Allow-Origin', 'https://other.example'),),
+                          (('Access-Control-Allow-Origin', '*'), ('access-control-allow-origin', '*'))):
+                cdns.append(serve(cdn(d, extra)))
+            plain_cdn, acao_cdn, corp_cdn, echo_cdn, other_cdn, twice_cdn = cdns
+            # (the host, the page's ue-sw-isolation, wasm-cache.json, {check that must fail: words its detail holds} (no other
+            #  check fails), words the isolation check's detail holds, the stage under /v2/, what it shows)
+            cases = ((headers_host, '0', listing, {}, 'COOP=same-origin', False, 'a host that sends COOP/COEP passes'),
+                     (bare_host, '1', listing, {}, 'the service worker adds them', False,
+                      'a host without COOP/COEP/CORP passes for a page with ue-sw-isolation 1 (its service worker adds them)'),
+                     (bare_host, '0', listing, {iso: 'bInjectIsolationHeaders'}, 'bInjectIsolationHeaders', False,
+                      'a host without COOP/COEP fails isolation for a page without ue-sw-isolation, naming the setting; its '
+                      'same-origin .wasm passes'),
+                     (plain_js, '1', listing, {iso: 'not served as JavaScript', 'sw.js is served as JavaScript': 'sw.js?isolate=1'},
+                      'not served as JavaScript', False, 'ue-sw-isolation 1 fails when sw.js?isolate=1 is not JavaScript'),
+                     (bare_host, '1', {'sw': 'off'}, {iso: '"sw": "off"', 'wasm-cache.json lists the files': '0 entries'},
+                      '"sw": "off"', False, 'ue-sw-isolation 1 fails when wasm-cache.json turns the service worker off'),
+                     (sw_redirect, '1', listing, {iso: 'redirects', 'sw.js is served as JavaScript': 'redirects'}, 'redirects', False,
+                      'ue-sw-isolation 1 fails when sw.js?isolate=1 redirects (a worker script cannot), and so does the sw.js check'),
+                     (plain_sw_redirect, '0', listing, {'sw.js is served as JavaScript': 'redirects'}, 'COOP=same-origin', False,
+                      'a sw.js that redirects fails the sw.js check without the meta too (redirect mode "error")'),
+                     (recording, '1', listing, {}, 'the service worker adds them', ('', '/?audiothread=0'),
+                      'a stage URL with a query: the query drops out of every URL webdoctor derives'),
+                     (clean_urls, '0', listing, {redirect_check: 'cannot judge a page served under another name'}, '', ('v2', '/v2/'),
+                      'an index.html redirected to its folder without the slash: one failing check, the same-folder hint, the report ends'),
+                     (to_folder, '0', listing, {}, 'COOP=same-origin', ('v2', '/v2/'),
+                      'an index.html redirected to its folder (/v2/index.html to /v2/) is judged'),
+                     (to_name, '0', listing, {redirect_check: 'cannot judge a page served under another name'}, '', ('v2', '/v2/'),
+                      'an index.html redirected to another name in its folder (/v2/index): one failing check, the same-folder hint'),
+                     (to_v3, '0', listing, {redirect_check: '/v3/'}, '', ('v2', '/v2/'),
+                      'an index.html redirected to another folder (/v3/): one failing check naming that folder, the report ends'),
+                     (to_other_origin, '0', listing, {redirect_check: 'run webdoctor on http://127.0.0.1:'}, '', False,
+                      'an index.html redirected to another origin (as http to https): one failing check naming its folder'),
+                     (strip_index, '1', listing, {}, 'the service worker adds them', False,
+                      'an index.html redirected to its own folder (a host that strips index.html) passes'),
+                     (moved_308, '1', listing, {redirect_check: 'run webdoctor on http://127.0.0.1:'}, '', ('both', '/'),
+                      'an index.html that redirects into /v2/ with a 308 is followed, as browsers do'),
+                     (bare_host, unreadable_meta, listing, {}, 'the service worker adds them', False,
+                      'an index.html the parser cannot read past its ue-sw-isolation 1 meta passes: the meta was read'),
+                     (bad_first, '1', listing, {iso: 'cannot be read'} if parser_raises else {},
+                      'cannot be read' if parser_raises else 'the service worker adds them', False,
+                      'an index.html the parser cannot read before its meta fails isolation with the reason instead of raising'),
+                     (bare_host, '1', b'\xef\xbb\xbf{"sw": "off"}', {iso: '"sw": "off"', 'wasm-cache.json lists the files': '0 entries'},
+                      '"sw": "off"', False, 'a BOM-prefixed {"sw": "off"} turns the worker off, as the page\'s Response.json() reads it'),
+                     (headers_host, '0', b'\xef\xbb\xbf' + json.dumps(listing).encode(), {}, 'COOP=same-origin', False,
+                      'a BOM-prefixed file list is read, as the page reads it'),
+                     (twice_host('Cross-Origin-Opener-Policy'), '0', listing, {iso: 'COOP=same-origin, same-origin'}, '', False,
+                      'COOP sent twice fails isolation (the joined value is no valid item; the browser uses unsafe-none)'),
+                     (twice_host('Cross-Origin-Embedder-Policy'), '0', listing, {iso: 'COEP=require-corp, require-corp'}, '', False,
+                      'COEP sent twice fails isolation'),
+                     (page_headers_only, '0', listing, {}, 'COOP=same-origin', False,
+                      'a host that sends COOP/COEP on the page and its scripts and no CORP on its same-origin .wasm passes'),
+                     (type_twice, '0', listing, {}, 'COOP=same-origin', False,
+                      'a sw.js whose Content-Type line is sent twice still passes (only COOP, COEP and ACAO are joined)'),
+                     (wasm_on(plain_cdn), '0', listing, {wasm_check: 'Access-Control-Allow-Origin=None'}, '', False,
+                      'a .wasm redirected to another origin without CORS fails'),
+                     (wasm_on(corp_cdn), '0', listing, {wasm_check: 'Access-Control-Allow-Origin=None'}, '', False,
+                      'a .wasm redirected to another origin with CORP cross-origin and no CORS fails (the page fetches it with CORS)'),
+                     (wasm_on(acao_cdn), '0', listing, {}, '', False,
+                      'a .wasm redirected to another origin that allows every origin (Access-Control-Allow-Origin *) passes'),
+                     (wasm_on(echo_cdn), '0', listing, {}, '', False,
+                      'a .wasm redirected to another origin that allows the page origin by name passes'),
+                     (wasm_on(twice_cdn), '0', listing, {wasm_check: 'multiple values'}, '', False,
+                      'a .wasm on another origin with Access-Control-Allow-Origin sent twice fails (multiple values)'),
+                     (wasm_on(other_cdn), '0', listing, {wasm_check: 'https://other.example'}, '', False,
+                      'a .wasm redirected to another origin that allows a different origin fails'),
+                     (moved, '1', listing, {redirect_check: 'run webdoctor on http://127.0.0.1:'}, '', ('both', '/'),
+                      'an index.html that redirects into /v2/ is one failing check naming the target; the rest is judged in the given folder'))
+            for host, meta, files, want, note, nested, what in cases:
+                # (stage folder: '', 'v2' or 'both', URL path)
+                stage, path = nested if isinstance(nested, tuple) else ('v2' if nested else '', '/')
+                with tempfile.TemporaryDirectory() as root:
+                    for folder in (('', 'v2') if stage == 'both' else (stage,)):
+                        write_stage(os.path.join(root, folder) if folder else root, meta, files)
+                    srv = None
+                    try:
+                        srv = serve(host(root))
+                        r = doctor(f'http://127.0.0.1:{srv.server_address[1]}{path}')
+                    except Exception as e:
+                        r = {'checks': [{'pass': False, 'check': 'doctor() raised', 'detail': repr(e)}]}
+                    finally:
+                        if srv:
+                            srv.stop()
+                failed = [c for c in r['checks'] if not c['pass']]
+                detail = next((c['detail'] for c in r['checks'] if c['check'].startswith(iso)), '')
+                hit = len(failed) == len(want) and all(any(k in c['check'] and words in c['detail'] for c in failed) for k, words in want.items()) \
+                    and note in detail and (any(c['check'].startswith(wasm_check) for c in r['checks']) or not isinstance(files, list) or
+                                            (len(r['checks']) == 1 and r['checks'][0]['check'].startswith(redirect_check)))
+                ok &= hit
+                print(('pass ' if hit else 'FAIL ') + what + ('' if hit else f' ({[(c["check"], c["detail"]) for c in failed]}; {detail})'))
+        finally:
+            for s in cdns:
+                s.stop()
+        hit = bool(asked) and asked[0] == '/index.html' and not any('audiothread' in a for a in asked)
+        ok &= hit
+        print(('pass ' if hit else 'FAIL ') + 'no request carries the query of the stage URL' + ('' if hit else f' ({asked})'))
+        # a 308 is followed on every Python: urllib as it was before Python 3.11 (no http_error_308, redirect_request
+        # refusing 308), with the handler on top
+        base_handler = urllib.request.HTTPRedirectHandler
+        saved = {k: base_handler.__dict__[k] for k in ('http_error_308', 'redirect_request') if k in base_handler.__dict__}
+        real_redirect = base_handler.redirect_request
+
+        def old_redirect(self, req, fp, code, msg, headers, newurl):
+            if code == 308:
+                raise urllib.error.HTTPError(req.full_url, code, msg, headers, fp)
+            return real_redirect(self, req, fp, code, msg, headers, newurl)
+        with tempfile.TemporaryDirectory() as root:
+            write_stage(os.path.join(root, 'v2'), '0', listing)
+            srv = None
+            try:
+                if 'http_error_308' in saved:
+                    del base_handler.http_error_308
+                base_handler.redirect_request = old_redirect
+                srv = serve(moved_308(root))
+                opener = urllib.request.build_opener(Redirects)
+                with opener.open(f'http://127.0.0.1:{srv.server_address[1]}/index.html', timeout=30) as resp:
+                    got = resp.geturl()
+            except Exception as e:
+                got = repr(e)
+            finally:
+                for k, v in saved.items():
+                    setattr(base_handler, k, v)
+                if srv:
+                    srv.stop()
+        hit = got.endswith('/v2/index.html')
+        ok &= hit
+        print(('pass ' if hit else 'FAIL ') + 'a 308 is followed like a 307 where urllib itself would refuse it' + ('' if hit else f' ({got})'))
+        # the shipped template: its index.html with ue-sw-isolation 1 (as UAT writes the setting) and its sw.js, on a host
+        # without headers; the template's worker still reads ?isolate=1 and isolates <scope> and <scope>index.html
+        template = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'Template')
+        with open(os.path.join(template, 'sw.js'), encoding='utf-8') as f:
+            sw_source = f.read()
+        with open(os.path.join(template, 'index.html'), encoding='utf-8') as f:
+            page = f.read()
+        with open(os.path.join(template, 'wasm-loader.js'), encoding='utf-8') as f:
+            loader = f.read()
+        tripwire = ("searchParams.get('isolate') === '1'" in sw_source and
+                    "path === scope || path === scope + 'index.html'" in sw_source and
+                    "p.set('isolate', '1')" in loader and "list.sw === 'off'" in loader and
+                    """document.querySelector('meta[name="' + name + '"]')""" in page and
+                    page.count('<meta name="ue-sw-isolation" content="0">') == 1)
+        with tempfile.TemporaryDirectory() as root:
+            write_stage(root, '0', listing)
+            with open(os.path.join(root, 'index.html'), 'w', encoding='utf-8') as f:
+                f.write(page.replace('<meta name="ue-sw-isolation" content="0">', '<meta name="ue-sw-isolation" content="1">'))
+            with open(os.path.join(root, 'sw.js'), 'w', encoding='utf-8') as f:
+                f.write(sw_source)
+            srv = None
+            try:
+                srv = serve(bare_host(root))
+                r = doctor(f'http://127.0.0.1:{srv.server_address[1]}/')
+            except Exception as e:
+                r = {'checks': [{'pass': False, 'check': 'doctor() raised', 'detail': repr(e)}]}
+            finally:
+                if srv:
+                    srv.stop()
+        c = next((c for c in r['checks'] if c['check'].startswith(iso)), {'pass': False, 'detail': ''})
+        hit = tripwire and c['pass'] and 'the service worker adds them' in c['detail']
+        ok &= hit
+        print(('pass ' if hit else 'FAIL ') + 'the shipped template with ue-sw-isolation 1 passes on a host without headers' +
+              ('' if hit else f' (template rules found: {tripwire}; {c["detail"]})'))
+        # the secure context both routes need: each route's passing host, judged as if the page's URL were not a secure
+        # context (a test host listens on loopback only; secure_context() itself is checked on the table below)
+        global secure_context
+        for host, meta, what in ((headers_host, '0', 'with COOP/COEP from the host'), (bare_host, '1', 'with ue-sw-isolation 1')):
+            write_stage(d, meta, listing)
+            real, srv = secure_context, None
+            try:
+                secure_context = lambda url: False
+                srv = serve(host(d))
+                r = doctor(f'http://127.0.0.1:{srv.server_address[1]}/')
+            except Exception as e:
+                r = {'checks': [{'pass': False, 'check': 'doctor() raised', 'detail': repr(e)}]}
+            finally:
+                secure_context = real
+                if srv:
+                    srv.stop()
+            failed = [c for c in r['checks'] if not c['pass']]
+            hit = (len(failed) == 1 and failed[0]['check'].startswith(iso) and 'not a secure context' in failed[0]['detail'] and
+                   'service worker adds' not in failed[0]['detail'] and 'bInjectIsolationHeaders' not in failed[0]['detail'])
+            ok &= hit
+            print(('pass ' if hit else 'FAIL ') + 'a page that is not a secure context fails isolation, ' + what +
+                  ('' if hit else f' ({[(c["check"], c["detail"]) for c in failed]})'))
+    table = {'https://game.example.com/': True, 'http://localhost:8000/': True, 'http://game.localhost/': True,
+             'http://127.0.0.1/': True, 'http://127.8.9.10/': True, 'http://[::1]:8000/': True, 'http://192.0.2.1/': False,
+             'http://game.example.com/': False, 'http://localhost.example.com/': False, 'ftp://localhost/': False}
+    wrong = [u for u, want in table.items() if secure_context(u) != want]
+    ok &= not wrong
+    print(('pass' if not wrong else 'FAIL') + ' secure contexts: https and loopback http only' + (f' ({wrong})' if wrong else ''))
+    origins = {'http://127.0.0.1:80/a': 'http://127.0.0.1', 'HTTPS://Game.Example.com:443/x': 'https://game.example.com',
+               'http://[::1]:8000/': 'http://[::1]:8000', 'https://cdn.example.com:8443/g.wasm': 'https://cdn.example.com:8443',
+               'https://\u4f8b\u3048.\u30c6\u30b9\u30c8/': 'https://xn--r8jz45g.xn--zckzah'}
+    wrong = [u for u, want in origins.items() if origin(u) != want]
+    ok &= not wrong
+    print(('pass' if not wrong else 'FAIL') + ' origins serialize as the browser does, a Unicode host as punycode' + (f' ({wrong})' if wrong else ''))
+    # the Origin header the .wasm request sends for a page on a Unicode host goes out (http.client sends Latin-1 only)
+    with tempfile.TemporaryDirectory() as empty:
+        srv = None
+        try:
+            srv = serve(make_handler(empty, True))
+            status, h, _ = request(f'http://127.0.0.1:{srv.server_address[1]}/', method='HEAD', read=False,
+                                   headers={'Origin': origin('https://\u4f8b\u3048.\u30c6\u30b9\u30c8/')})
+            hit = ERROR not in h and status != 0
+        except Exception as e:
+            hit, h = False, {ERROR: repr(e)}
+        finally:
+            if srv:
+                srv.stop()
+    ok &= hit
+    print(('pass' if hit else 'FAIL') + ' a page on a Unicode host sends its Origin header in ASCII' + ('' if hit else f' ({h.get(ERROR)})'))
+    return ok
+
+
 def self_test():
     ok = range_probe_test()
+    ok &= isolation_test()
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(os.path.join(d, 'G', 'Binaries', 'Wasm'))
         os.makedirs(os.path.join(d, 'G', 'Content', 'Paks'))
@@ -510,6 +1029,8 @@ def main():
     ap.add_argument('--json')
     ap.add_argument('--self-test', action='store_true')
     a = ap.parse_args()
+    if hasattr(sys.stdout, 'reconfigure'):   # a URL in a detail may not be encodable on the console
+        sys.stdout.reconfigure(errors='backslashreplace')
     if a.self_test:
         return self_test()
     if not a.base:

@@ -35,8 +35,9 @@ origin's quota (the page then shows a one-line notice and the file comes from th
 unregisters, and the load runs uncached.
 
 **Isolation fallback**: a host that cannot send COOP/COEP (a plain static host) sets `<meta name="ue-sw-isolation"
-content="1">` (setting `bInjectIsolationHeaders`). A non-isolated load then registers `sw.js?isolate=1`, which adds COOP, COEP
-and CORP to every same-origin response, and reloads once (remembered for the tab in `sessionStorage`); a load that is still
+content="1">` (setting `bInjectIsolationHeaders`). A non-isolated load then registers `sw.js?isolate=1`, which adds COOP and COEP
+to the game page's navigation (its folder or that folder's `index.html`) and its Worker scripts, and COEP and CORP to the
+files it serves, and reloads once (remembered for the tab in `sessionStorage`); a load that is still
 not isolated shows the compatibility message. `webdoctor.py` says whether a host needs it.
 
 **Error reports** (off by default): `ue-crash-url` (setting `CrashReportUrl`, https only) receives one JSON POST per

@@ -474,7 +474,7 @@ The staged `Wasm` folder is the site. Upload it as-is (never the `Wasm-Debug` fo
 |---|---|
 | **HTTPS** | WebGPU, service workers and `SharedArrayBuffer` need a secure context. |
 | `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` on `index.html` and `sw.js` | Cross-origin isolation, for threads. Check that `crossOriginIsolated` is `true` in the console. |
-| `Cross-Origin-Resource-Policy: cross-origin` on every file | Under COEP, every file must opt in; `cross-origin` also lets an isolated page on another origin embed the game in an iframe. |
+| `Cross-Origin-Resource-Policy: cross-origin` on every file (the templates send it); files on another origin than the page (a CDN) also need `Access-Control-Allow-Origin: *`, and the containers `Access-Control-Expose-Headers: Content-Range` | `cross-origin` lets an isolated page on another origin embed the game in an iframe. Files on the page's own origin need nothing more under COEP; the page fetches the game's files with CORS, so a file on another origin needs `Access-Control-Allow-Origin`, which CORP does not replace. |
 | Correct MIME types: `application/wasm` (`.wasm`), `text/javascript` (`.js`), `application/json` (`.json`), `application/octet-stream` (`.ucas`, `.utoc`, `.pak`) | Streaming WebAssembly compilation needs `application/wasm`, and scripts with a wrong type are refused. |
 | **Range requests** answered `206` with the raw bytes and no `Content-Encoding` | The engine reads containers in byte ranges. A compressed range corrupts them. |
 | **No on-the-fly compression** of the wasm, scripts or containers | See the range rule above. |
