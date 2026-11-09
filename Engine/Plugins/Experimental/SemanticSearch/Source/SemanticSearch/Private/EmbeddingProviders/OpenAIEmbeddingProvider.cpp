@@ -260,7 +260,7 @@ void FOpenAIEmbeddingProvider::GenerateCaptionAsync(
 		TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&PayloadStr);
 	FJsonSerializer::Serialize(Payload, Writer);
 
-	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Http = HttpClient.CreateRetryRequest();
+	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Http = HttpClient.CreateRetryRequest(/*bRetryRateLimited*/ RequestOwner != nullptr);
 	ConfigureJsonPostRequest(Http, JoinUrl(Config.CaptioningBaseUrl, TEXT("/chat/completions")));
 	Http->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 	Http->SetHeader(TEXT("Authorization"), FString::Printf(TEXT("Bearer %s"), *Config.CaptioningApiKey));
@@ -361,7 +361,7 @@ void FOpenAIEmbeddingProvider::GenerateEmbeddingAsync(
 	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&PayloadStr);
 	FJsonSerializer::Serialize(Payload, Writer);
 
-	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Http = HttpClient.CreateRetryRequest();
+	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Http = HttpClient.CreateRetryRequest(/*bRetryRateLimited*/ RequestOwner != nullptr);
 	ConfigureJsonPostRequest(Http, JoinUrl(Config.EmbeddingBaseUrl, TEXT("/embeddings")));
 	Http->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 	Http->SetHeader(TEXT("Authorization"), FString::Printf(TEXT("Bearer %s"), *Config.EmbeddingApiKey));

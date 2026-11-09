@@ -57,6 +57,12 @@ namespace UE::SemanticSearch
 		/** Classification of the failure, if any. Populated by the provider layer. */
 		EAssetIndexFailureReason FailureReason = EAssetIndexFailureReason::None;
 
+		/**
+		 * The service rejected the request for exceeding its rate limit. ErrorMessage says when to try again, and
+		 * FailureReason stays None: the asset isn't at fault, so it stays unindexed rather than failed.
+		 */
+		bool bRateLimited = false;
+
 		FString Caption;
 
 		TArray<FString> Keywords;
@@ -72,6 +78,12 @@ namespace UE::SemanticSearch
 
 		/** Classification of the failure, if any. Populated by the provider layer. */
 		EAssetIndexFailureReason FailureReason = EAssetIndexFailureReason::None;
+
+		/**
+		 * The service rejected the request for exceeding its rate limit. ErrorMessage says when to try again, and
+		 * FailureReason stays None: the asset isn't at fault, so it stays unindexed rather than failed.
+		 */
+		bool bRateLimited = false;
 
 		TArray<float> Embedding;
 
@@ -106,6 +118,7 @@ namespace UE::SemanticSearch
 		 * @param Request The caption request with asset media and metadata
 		 * @param OnComplete Callback invoked when caption is ready
 		 * @param RequestOwner The request owner is optional argument to help the derived data build track it subtasks
+		 *                     Pass none for a request a user or agent is waiting on: it isn't retried when rate limited.
 		 */
 		virtual void GenerateCaptionAsync(
 			FCaptionRequest&& Request,
@@ -119,6 +132,7 @@ namespace UE::SemanticSearch
 		 * @param Text The text to embed (caption or search query)
 		 * @param OnComplete Callback invoked when embedding is ready
 		 * @param RequestOwner The request owner is optional argument to help the derived data build track it subtasks
+		 *                     Pass none for a request a user or agent is waiting on: it isn't retried when rate limited.
 		 */
 		virtual void GenerateEmbeddingAsync(
 			const FStringView Text,

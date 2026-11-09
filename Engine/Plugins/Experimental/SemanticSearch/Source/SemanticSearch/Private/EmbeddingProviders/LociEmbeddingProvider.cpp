@@ -110,7 +110,7 @@ FLociEmbeddingProvider::FLociEmbeddingProvider()
 
 FLociEmbeddingProvider::FLociEmbeddingProvider(FLociEmbeddingConfig InConfig)
 	: Config(MoveTemp(InConfig))
-	, HttpClient(FSemanticHttpClient::CreateFromSettings())
+	, HttpClient(FSemanticHttpClient::CreateFromSettings(Config.MaxConcurrentRequestsCap))
 {
 	UE_LOGF(LogSemanticSearch, Log, "LociEmbeddingProvider created (Embed: %ls, Caption: %ls, Dim: %d, EmbedModel: %ls, CaptionModel: %ls)",
 		*Config.EmbedURL, *Config.CaptionURL, Config.EmbeddingDimension, *Config.EmbeddingModelVersion, *Config.CaptionModelVersion);
@@ -172,7 +172,7 @@ void FLociEmbeddingProvider::GenerateCaptionAsync(
 	FString Boundary;
 	TArray<uint8> Body = BuildMultipartBody(Request, TaskPreset, Boundary);
 
-	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Http = HttpClient.CreateRetryRequest();
+	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Http = HttpClient.CreateRetryRequest(/*bRetryRateLimited*/ RequestOwner != nullptr);
 	ConfigureJsonPostRequest(Http, Config.CaptionURL);
 	Http->SetHeader(TEXT("Content-Type"),
 		FString::Printf(TEXT("multipart/form-data; boundary=%s"), *Boundary));
@@ -222,7 +222,7 @@ void FLociEmbeddingProvider::GenerateEmbeddingAsync(
 	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&PayloadStr);
 	FJsonSerializer::Serialize(Payload, Writer);
 
-	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Http = HttpClient.CreateRetryRequest();
+	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Http = HttpClient.CreateRetryRequest(/*bRetryRateLimited*/ RequestOwner != nullptr);
 	ConfigureJsonPostRequest(Http, Config.EmbedURL);
 	Http->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 	Http->SetContentAsString(PayloadStr);

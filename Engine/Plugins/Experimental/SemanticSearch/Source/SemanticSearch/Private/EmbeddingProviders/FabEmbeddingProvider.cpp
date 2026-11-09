@@ -3,6 +3,7 @@
 #include "FabEmbeddingProvider.h"
 
 #include "SemanticSearchModule.h"
+#include "Settings/SemanticSearchSettings.h"
 
 namespace UE::SemanticSearch::Private
 {
@@ -25,6 +26,8 @@ static FLociEmbeddingConfig MakeFabConfig()
 	Config.CaptionURL = FString(GFabBaseUrl) + TEXT("/api/ml/tag-and-caption");
 	Config.EmbeddingDimension = GFabEmbeddingDimension;
 	Config.EmbeddingModelVersion = GFabEmbeddingModel;
+	// Fab is a public service that rate limits its callers.
+	Config.MaxConcurrentRequestsCap = USemanticSearchSettings::PublicMaxConcurrentRequests;
 	return Config;
 }
 

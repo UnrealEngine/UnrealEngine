@@ -32,6 +32,9 @@ struct FLociEmbeddingConfig
 	FString EmbeddingModelVersion;
 	TMap<FString, FLociModelParams> Models;
 
+	/** If > 0, caps the concurrent caption and embedding requests below the settings. */
+	int32 MaxConcurrentRequestsCap = 0;
+
 	/** Compute a hash from the embedding model version and dimension. */
 	uint32 GetHash() const;
 };

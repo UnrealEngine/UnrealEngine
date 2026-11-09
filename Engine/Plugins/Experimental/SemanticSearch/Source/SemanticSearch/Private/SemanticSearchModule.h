@@ -49,6 +49,15 @@ public:
 	/** Capture before async work to reject completions from before a feature transition. Any thread. */
 	static uint32 GetEnabledStateRevision();
 
+	/** Records that the embedding service rejected a request for exceeding its rate limit. Any thread. */
+	static void NoteRateLimited(double RetryAfterSeconds);
+
+	/** The Retry-After of the rate limit SemanticSearch.Debug.SimulateRateLimitSeconds simulates, or 0. Any thread. */
+	static double GetSimulatedRateLimitSeconds();
+
+	/** Lifts the recorded rate limit, so a test can start from a known state. */
+	static void ResetRateLimitForTesting();
+
 	virtual TSharedPtr<IEmbeddingProvider> GetEmbeddingProvider() const override;
 
 	virtual void StartupModule() override;

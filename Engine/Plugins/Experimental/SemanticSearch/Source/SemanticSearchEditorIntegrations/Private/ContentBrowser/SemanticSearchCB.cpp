@@ -17,7 +17,9 @@
 #include "ContentBrowserMenuContexts.h"
 #include "ContentBrowserModule.h"
 #include "EngineAnalytics.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
 #include "IContentBrowserSingleton.h"
 #include "Experimental/ContentBrowserSearchOverride.h"
 #include "HybridSearchIndex.h"
@@ -27,6 +29,7 @@
 #include "Input/Reply.h"
 #include "Interfaces/IEmbeddingProvider.h"
 #include "Interfaces/IVectorIndex.h"
+#include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Modules/ModuleManager.h"
@@ -40,6 +43,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Text/STextBlock.h"
 
 #include <atomic>
@@ -76,6 +80,29 @@ namespace UE::SemanticSearch::ContentBrowser
 	static void RememberSemanticSearchActive(bool bActive)
 	{
 		GConfig->SetBool(RememberedStateSection, RememberedStateKey, bActive, GEditorPerProjectIni);
+	}
+
+	/** Tells the user a search shows name and keyword matches only because the service is rate limiting. Game thread. */
+	static void NotifySearchRateLimited()
+	{
+		// Every search fails while the limit lasts, so toast at most once in a while.
+		constexpr double MinSecondsBetweenToasts = 300.0;
+		static double LastToastSeconds = -UE_DOUBLE_BIG_NUMBER;
+		const double Now = FPlatformTime::Seconds();
+		if (FApp::IsUnattended() || Now - LastToastSeconds < MinSecondsBetweenToasts)
+		{
+			return;
+		}
+		LastToastSeconds = Now;
+
+		const int32 RetryInSeconds = FMath::Max(1, FMath::CeilToInt(ISemanticSearchModule::GetRateLimitRemainingSeconds()));
+		FNotificationInfo Info(NSLOCTEXT("SemanticSearch", "RateLimitedToast", "Semantic search is temporarily rate limited"));
+		Info.SubText = FText::Format(
+			NSLOCTEXT("SemanticSearch", "RateLimitedToastDetail", "Searches show name and keyword matches for now. Search again in {0} s for semantic results."),
+			FText::AsNumber(RetryInSeconds));
+		Info.ExpireDuration = 8.0f;
+		Info.bFireAndForget = true;
+		FSlateNotificationManager::Get().AddNotification(Info);
 	}
 
 namespace Private
@@ -280,6 +307,12 @@ namespace Private
 				CancelDebounce();
 				SubmitQueryAsync(ActiveQuery.ToString());
 			}
+			// The toast for a rate-limited search says to search again, so Enter runs it again once the limit lifts.
+			else if (bLastSearchRateLimited && ISemanticSearchModule::GetRateLimitRemainingSeconds() <= 0.0)
+			{
+				bQueryChangePending = true;
+				RequestQuickFrontendListRefresh();
+			}
 		}
 
 		virtual void OnItemsAvailable(TArrayView<const TSharedPtr<FAssetViewItem>> Items) override
@@ -443,6 +476,7 @@ namespace Private
 			CancelDebounce();
 			ScoreStore->Clear();
 			bQueryChangePending = false;
+			bLastSearchRateLimited = false;
 			bSemanticPassPending = !ActiveQuery.IsEmpty();
 
 			if (ActiveQuery.IsEmpty())
@@ -603,6 +637,15 @@ namespace Private
 						UE_LOGF(LogSemanticSearchCB, Verbose, "Query embedding generated (Epoch=%u, Query='%ls', EmbeddingSize=%d)",
 							Epoch, *Self->ActiveQuery.ToString(), Response.Embedding.Num());
 						Self->DispatchHybridSearch(MoveTemp(Response.Embedding), Epoch);
+					}
+					else if (Response.bRateLimited)
+					{
+						// Keyword search only needs the local index, so caption and keyword matches still join the
+						// name matches while the service is rate limiting.
+						UE_LOGF(LogSemanticSearchCB, Log, "Query embedding rate limited, showing name and keyword matches (Epoch=%u)", Epoch);
+						NotifySearchRateLimited();
+						Self->bLastSearchRateLimited = true;
+						Self->DispatchHybridSearch(TArray<float>(), Epoch);
 					}
 					else
 					{
@@ -1142,6 +1185,8 @@ namespace Private
 		bool bAllKnownItemsAvailable = false;
 		// The query changed and the filter reset that starts its pass hasn't run yet.
 		bool bQueryChangePending = false;
+		// This pass's semantic search was rate limited and it showed name and keyword matches instead.
+		bool bLastSearchRateLimited = false;
 		// The pass's semantic search hasn't finished (or been found to have nothing to do) yet.
 		bool bSemanticPassPending = false;
 		// Whether the override turns on when the feature is enabled: its state when the feature was last disabled,

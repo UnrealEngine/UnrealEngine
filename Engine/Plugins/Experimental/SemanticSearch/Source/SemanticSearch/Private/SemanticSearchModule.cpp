@@ -98,6 +98,64 @@ uint32 UE::SemanticSearch::Private::FSemanticSearchModule::GetEnabledStateRevisi
 	return GSemanticSearchEnabledStateRevision.load(std::memory_order_acquire);
 }
 
+static TAutoConsoleVariable<float> CVarSemanticSearchSimulateRateLimitSeconds(
+	TEXT("SemanticSearch.Debug.SimulateRateLimitSeconds"),
+	0.0f,
+	TEXT("When > 0, embedding service requests complete without being sent, as if the service rejected them for exceeding its rate limit with this Retry-After in seconds. For testing rate-limit handling."));
+
+/** FPlatformTime::Seconds() when the embedding service's rate limit lifts. */
+static std::atomic<double> GRateLimitedUntilSeconds{0.0};
+
+double UE::SemanticSearch::ISemanticSearchModule::GetRateLimitRemainingSeconds()
+{
+	return FMath::Max(0.0, GRateLimitedUntilSeconds.load(std::memory_order_acquire) - FPlatformTime::Seconds());
+}
+
+FString UE::SemanticSearch::ISemanticSearchModule::GetRateLimitMessage()
+{
+	const int32 RetryInSeconds = FMath::Max(1, FMath::CeilToInt(GetRateLimitRemainingSeconds()));
+	return FString::Printf(TEXT("The semantic search service is rate limiting requests. Try again in %d s."), RetryInSeconds);
+}
+
+FSimpleMulticastDelegate& UE::SemanticSearch::ISemanticSearchModule::OnRateLimited()
+{
+	static FSimpleMulticastDelegate Delegate;
+	return Delegate;
+}
+
+void UE::SemanticSearch::Private::FSemanticSearchModule::NoteRateLimited(double RetryAfterSeconds)
+{
+	const double Now = FPlatformTime::Seconds();
+	const double Until = Now + FMath::Max(RetryAfterSeconds, 1.0);
+	double Previous = GRateLimitedUntilSeconds.load(std::memory_order_acquire);
+	while (Previous < Until && !GRateLimitedUntilSeconds.compare_exchange_weak(Previous, Until, std::memory_order_acq_rel))
+	{
+	}
+	// Only the request that starts a rate limit announces it; later ones only extend it.
+	if (Previous <= Now)
+	{
+		UE_LOGF(LogSemanticSearch, Warning, "The embedding service is rate limiting requests for %.0f s.", Until - Now);
+		AsyncTask(ENamedThreads::GameThread, []()
+		{
+			// A short limit can lift before a busy game thread gets here.
+			if (ISemanticSearchModule::GetRateLimitRemainingSeconds() > 0.0)
+			{
+				ISemanticSearchModule::OnRateLimited().Broadcast();
+			}
+		});
+	}
+}
+
+double UE::SemanticSearch::Private::FSemanticSearchModule::GetSimulatedRateLimitSeconds()
+{
+	return FMath::Max(0.0f, CVarSemanticSearchSimulateRateLimitSeconds.GetValueOnAnyThread());
+}
+
+void UE::SemanticSearch::Private::FSemanticSearchModule::ResetRateLimitForTesting()
+{
+	GRateLimitedUntilSeconds.store(0.0, std::memory_order_release);
+}
+
 bool UE::SemanticSearch::Private::IsReferencedContentEnabled()
 {
 	return CVarSemanticSearchReferencedContent.GetValueOnAnyThread();
@@ -282,19 +340,18 @@ void USemanticSearchSettings::PostInitProperties()
 
 	if (!IsLociAvailable())
 	{
-		constexpr int32 PublicMaxConcurrent = 150;
 #if WITH_EDITORONLY_DATA
 		for (const FName PropertyName : { GET_MEMBER_NAME_CHECKED(USemanticSearchSettings, MaxConcurrentCaptionRequests),
 										  GET_MEMBER_NAME_CHECKED(USemanticSearchSettings, MaxConcurrentEmbedRequests) })
 		{
 			if (FProperty* Property = GetClass()->FindPropertyByName(PropertyName))
 			{
-				Property->SetMetaData(TEXT("ClampMax"), *LexToString(PublicMaxConcurrent));
+				Property->SetMetaData(TEXT("ClampMax"), *LexToString(PublicMaxConcurrentRequests));
 			}
 		}
 #endif
-		MaxConcurrentCaptionRequests = FMath::Min(MaxConcurrentCaptionRequests, PublicMaxConcurrent);
-		MaxConcurrentEmbedRequests = FMath::Min(MaxConcurrentEmbedRequests, PublicMaxConcurrent);
+		MaxConcurrentCaptionRequests = FMath::Min(MaxConcurrentCaptionRequests, PublicMaxConcurrentRequests);
+		MaxConcurrentEmbedRequests = FMath::Min(MaxConcurrentEmbedRequests, PublicMaxConcurrentRequests);
 	}
 }
 

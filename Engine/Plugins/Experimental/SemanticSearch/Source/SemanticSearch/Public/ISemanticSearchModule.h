@@ -29,6 +29,21 @@ namespace UE::SemanticSearch
 		/** Broadcast on the game thread after a live feature transition. */
 		SEMANTICSEARCH_API static FSimpleMulticastDelegate& OnEnabledChanged();
 
+		/**
+		 * Seconds until the embedding service accepts requests again, after it rejected one for exceeding its rate
+		 * limit. 0 while it isn't limiting. Any thread.
+		 */
+		SEMANTICSEARCH_API static double GetRateLimitRemainingSeconds();
+
+		/** Explains the current rate limit to a user or an agent, including when to try again. Any thread. */
+		SEMANTICSEARCH_API static FString GetRateLimitMessage();
+
+		/**
+		 * Broadcast on the game thread when the embedding service starts rejecting requests for exceeding its rate
+		 * limit. Not broadcast again until the limit has lifted.
+		 */
+		SEMANTICSEARCH_API static FSimpleMulticastDelegate& OnRateLimited();
+
 		/** Load the module. Check IsEnabled() before starting feature operations. */
 		static ISemanticSearchModule& Get()
 		{

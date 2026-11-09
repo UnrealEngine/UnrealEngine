@@ -13,7 +13,9 @@
 #include "HttpRetrySystem.h"
 #include "HybridSearchIndex.h"
 #include "HAL/CriticalSection.h"
+#include "HAL/PlatformTime.h"
 #include "ISemanticSearchModule.h"
+#include "Misc/DateTime.h"
 #include "Misc/ScopeLock.h"
 #include "Templates/RefCounting.h"
 #include "Interfaces/IEmbeddingProvider.h"
@@ -39,6 +41,17 @@ inline constexpr int64 GCaptionAudioTokenCost        = 512;
 inline constexpr float GCaptionCharsPerToken         = 3.5f;
 inline constexpr int64 GCaptionMaxConcurrentTokens   = 15000000;
 
+/** How a request that held a slot in an FThrottledRequestQueue ended. */
+enum class EThrottledRequestOutcome : uint8
+{
+	/** Never sent, or canceled. */
+	NotAnswered,
+	/** The service answered with anything but a rate-limit rejection. */
+	Answered,
+	/** The service rejected the request for exceeding its rate limit. */
+	RateLimited,
+};
+
 /**
  * Async-friendly concurrency limiter for HTTP requests.
  *
@@ -61,6 +74,56 @@ struct FThrottledRequestQueue
 	int64 InFlightTokens = 0;
 	int32 MaxConcurrent = 8;
 	int64 MaxConcurrentTokens = 0;  // 0 = token gate disabled
+
+	/**
+	 * Opt-in (see AdaptToRateLimits): a rate-limited answer halves MaxConcurrent, at most once per
+	 * MinSecondsBetweenDecreases so that a burst of rejections counts once. After QuietSecondsBeforeIncrease without
+	 * one, each other answer raises it by one, back up to BaseMaxConcurrent.
+	 */
+	bool bAdaptToRateLimits = false;
+	int32 BaseMaxConcurrent = 0;
+	double MinSecondsBetweenDecreases = 10.0;
+	double QuietSecondsBeforeIncrease = 60.0;
+	double LastRateLimitedSeconds = -UE_DOUBLE_BIG_NUMBER;
+	double LastDecreaseSeconds = -UE_DOUBLE_BIG_NUMBER;
+
+	/** Starts adapting MaxConcurrent to rate-limit rejections, with the current MaxConcurrent as the ceiling. */
+	inline void AdaptToRateLimits()
+	{
+		FScopeLock ScopeLock(&Lock);
+		bAdaptToRateLimits = true;
+		BaseMaxConcurrent = MaxConcurrent;
+	}
+
+	/** Records a rate-limited answer that the request will retry, so it keeps its slot. */
+	inline void OnRateLimitedRetry()
+	{
+		FScopeLock ScopeLock(&Lock);
+		if (bAdaptToRateLimits)
+		{
+			AdaptMaxConcurrentLocked(EThrottledRequestOutcome::RateLimited);
+		}
+	}
+
+	void AdaptMaxConcurrentLocked(EThrottledRequestOutcome Outcome)
+	{
+		const double Now = FPlatformTime::Seconds();
+		if (Outcome == EThrottledRequestOutcome::RateLimited)
+		{
+			LastRateLimitedSeconds = Now;
+			if (Now - LastDecreaseSeconds >= MinSecondsBetweenDecreases)
+			{
+				MaxConcurrent = FMath::Max(1, MaxConcurrent / 2);
+				LastDecreaseSeconds = Now;
+			}
+		}
+		else if (Outcome == EThrottledRequestOutcome::Answered
+			&& MaxConcurrent < BaseMaxConcurrent
+			&& Now - LastRateLimitedSeconds >= QuietSecondsBeforeIncrease)
+		{
+			++MaxConcurrent;
+		}
+	}
 
 	bool CanDispatchLocked(int64 TokenCost) const
 	{
@@ -92,13 +155,17 @@ struct FThrottledRequestQueue
 	 * as many queued requests as the freed capacity allows (one slot may unblock several small
 	 * token-gated requests).
 	 */
-	inline void OnRequestComplete(int64 TokenCost = 0)
+	inline void OnRequestComplete(int64 TokenCost = 0, EThrottledRequestOutcome Outcome = EThrottledRequestOutcome::NotAnswered)
 	{
 		TArray<TFunction<void()>> ToDispatch;
 		{
 			FScopeLock ScopeLock(&Lock);
 			--InFlightCount;
 			InFlightTokens -= TokenCost;
+			if (bAdaptToRateLimits)
+			{
+				AdaptMaxConcurrentLocked(Outcome);
+			}
 
 			FQueueEntry Head;
 			while (PendingRequests.Peek(Head) && CanDispatchLocked(Head.TokenCost))
@@ -188,21 +255,41 @@ public:
 		// EmbedQueue.MaxConcurrentTokens stays 0 — token gate is caption-only.
 	}
 
-	/** Build a client snapshotting retry/concurrency knobs from USemanticSearchSettings. */
-	static FSemanticHttpClient CreateFromSettings()
+	/**
+	 * Build a client snapshotting retry/concurrency knobs from USemanticSearchSettings. Its queues send fewer
+	 * concurrent requests while the service rate limits them, and go back up once it stops.
+	 * @param MaxConcurrentCap If > 0, caps the concurrent requests of each kind below the settings.
+	 */
+	static FSemanticHttpClient CreateFromSettings(int32 MaxConcurrentCap = 0)
 	{
 		const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
 		const int32 MaxRetries         = Settings ? Settings->MaxRetries                    : 1;
 		const float RetryTimeoutSecs   = Settings ? Settings->RetryTimeoutSeconds           : 300.0f;
-		const int32 MaxCaptionInFlight = Settings ? Settings->MaxConcurrentCaptionRequests  : 2000;
-		const int32 MaxEmbedInFlight   = Settings ? Settings->MaxConcurrentEmbedRequests    : 2000;
-		return FSemanticHttpClient(MaxRetries, static_cast<double>(RetryTimeoutSecs), MaxCaptionInFlight, MaxEmbedInFlight);
+		int32 MaxCaptionInFlight       = Settings ? Settings->MaxConcurrentCaptionRequests  : 2000;
+		int32 MaxEmbedInFlight         = Settings ? Settings->MaxConcurrentEmbedRequests    : 2000;
+		if (MaxConcurrentCap > 0)
+		{
+			MaxCaptionInFlight = FMath::Min(MaxCaptionInFlight, MaxConcurrentCap);
+			MaxEmbedInFlight = FMath::Min(MaxEmbedInFlight, MaxConcurrentCap);
+		}
+		FSemanticHttpClient Client(MaxRetries, static_cast<double>(RetryTimeoutSecs), MaxCaptionInFlight, MaxEmbedInFlight);
+		Client.CaptionQueue->AdaptToRateLimits();
+		Client.EmbedQueue->AdaptToRateLimits();
+		return Client;
 	}
 
-	/** Create a retry-aware HTTP request (retries on 429/5xx, POST only). */
-	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> CreateRetryRequest() const
+	/**
+	 * Create a retry-aware HTTP request (retries on 5xx, POST only).
+	 * @param bRetryRateLimited Also retry when the service answers 429, after the Retry-After it asks for. Pass false
+	 *                          for requests a user or agent is waiting on, so they hear about the limit right away.
+	 */
+	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> CreateRetryRequest(bool bRetryRateLimited) const
 	{
-		FHttpRetrySystem::FRetryResponseCodes RetryResponseCodes({429, 500, 502, 503, 504});
+		FHttpRetrySystem::FRetryResponseCodes RetryResponseCodes({500, 502, 503, 504});
+		if (bRetryRateLimited)
+		{
+			RetryResponseCodes.Add(429);
+		}
 		FHttpRetrySystem::FRetryVerbs RetryVerbs;
 		RetryVerbs.Add(FName(TEXT("POST")));
 
@@ -444,6 +531,32 @@ private:
 	inline static TSet<TRefCountPtr<FSemanticHttpRequest>> Requests;
 };
 
+/** Seconds a 429's Retry-After header asks for: a number of seconds or an HTTP date. 60 when missing or unreadable. */
+inline double ParseRetryAfterSeconds(const FString& RetryAfter)
+{
+	constexpr double DefaultSeconds = 60.0;
+	if (RetryAfter.IsNumeric())
+	{
+		return FCString::Atod(*RetryAfter);
+	}
+	FDateTime RetryTime;
+	if (FDateTime::ParseHttpDate(RetryAfter, RetryTime))
+	{
+		return (RetryTime - FDateTime::UtcNow()).GetTotalSeconds();
+	}
+	return DefaultSeconds;
+}
+
+/** The response to a request the service rejected, or would reject, for exceeding its rate limit. */
+template <typename ResponseT>
+inline ResponseT MakeRateLimitedResponse()
+{
+	ResponseT Response;
+	Response.ErrorMessage = ISemanticSearchModule::GetRateLimitMessage();
+	Response.bRateLimited = true;
+	return Response;
+}
+
 /**
  * Validate an HTTP/JSON response and populate the standard error cases.
  * On success, invokes ParseBody(Json, Response) to fill in response-specific fields.
@@ -458,6 +571,11 @@ inline ResponseT ParseHttpJsonResponse(FHttpResponsePtr Resp, bool bConnected, B
 		Response.ErrorMessage = TEXT("Connection failed");
 		Response.FailureReason = EAssetIndexFailureReason::Provider;
 		return Response;
+	}
+	if (Resp->GetResponseCode() == EHttpResponseCodes::TooManyRequests)
+	{
+		FSemanticSearchModule::NoteRateLimited(ParseRetryAfterSeconds(Resp->GetHeader(TEXT("Retry-After"))));
+		return MakeRateLimitedResponse<ResponseT>();
 	}
 	if (Resp->GetResponseCode() != 200)
 	{
@@ -518,6 +636,20 @@ inline void DispatchHttpJsonRequest(
 		InOnComplete(MoveTemp(Response));
 		return;
 	}
+	if (const double SimulatedRetryAfter = FSemanticSearchModule::GetSimulatedRateLimitSeconds(); SimulatedRetryAfter > 0.0)
+	{
+		FSemanticSearchModule::NoteRateLimited(SimulatedRetryAfter);
+		InOnComplete(MakeRateLimitedResponse<ResponseT>());
+		return;
+	}
+	// A request without an owner has a user or agent waiting on it. While the service is rate limiting, fail it
+	// without sending, rather than add to the requests the service rejects. Indexing requests still go out and
+	// retry after the service's Retry-After.
+	if (!RequestOwner && ISemanticSearchModule::GetRateLimitRemainingSeconds() > 0.0)
+	{
+		InOnComplete(MakeRateLimitedResponse<ResponseT>());
+		return;
+	}
 
 	TSharedRef<std::atomic<bool>, ESPMode::ThreadSafe> CanceledBeforeSendFlag =
 		MakeShared<std::atomic<bool>, ESPMode::ThreadSafe>(false);
@@ -531,7 +663,11 @@ inline void DispatchHttpJsonRequest(
 			const bool bCanceledBeforeSend = CanceledBeforeSendFlag->load(std::memory_order_acquire);
 			if (!bCanceledBeforeSend)
 			{
-				Queue->OnRequestComplete(TokenCost);
+				// Some backends report a failed connection as a response with no status code.
+				const EThrottledRequestOutcome Outcome = !Resp.IsValid() || Resp->GetResponseCode() <= 0 ? EThrottledRequestOutcome::NotAnswered
+					: Resp->GetResponseCode() == EHttpResponseCodes::TooManyRequests ? EThrottledRequestOutcome::RateLimited
+					: EThrottledRequestOutcome::Answered;
+				Queue->OnRequestComplete(TokenCost, Outcome);
 			}
 			if (!ISemanticSearchModule::IsEnabled() || Revision != FSemanticSearchModule::GetEnabledStateRevision())
 			{
@@ -551,6 +687,17 @@ inline void DispatchHttpJsonRequest(
 				(*OnComplete)(ParseHttpJsonResponse<ResponseT>(Resp, bConnected, ParseBody));
 			}
 		});
+
+	// A request that retries a 429 only reports its last answer, a Retry-After or more later. Record each rejection as
+	// it happens, so searches stop and the queue slows down right away.
+	Http->OnRequestWillRetry().BindLambda([Queue](FHttpRequestPtr Request, FHttpResponsePtr Resp, float SecondsToRetry)
+	{
+		if (Resp.IsValid() && Resp->GetResponseCode() == EHttpResponseCodes::TooManyRequests)
+		{
+			FSemanticSearchModule::NoteRateLimited(SecondsToRetry);
+			Queue->OnRateLimitedRetry();
+		}
+	});
 
 	TRefCountPtr<FSemanticHttpRequest> TrackedRequest =
 		new FSemanticHttpRequest(Http, RequestOwner, CanceledBeforeSendFlag, Revision);

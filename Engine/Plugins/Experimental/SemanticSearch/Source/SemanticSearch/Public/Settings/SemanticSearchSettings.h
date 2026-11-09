@@ -54,6 +54,9 @@ public:
 	// The configured provider, or the first available fallback if it isn't available in this build.
 	SEMANTICSEARCH_API ESemanticSearchEmbeddingProvider GetEffectiveProvider() const;
 
+	// Most concurrent caption or embedding requests to send to a public service such as Fab.
+	static constexpr int32 PublicMaxConcurrentRequests = 150;
+
 	bool ShouldAutoIndexCachedOnStartup() const
 	{
 		return bAutoIndexCachedOnStartup && !IsRunningCommandlet();
