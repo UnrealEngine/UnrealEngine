@@ -61,6 +61,8 @@ namespace UE::AIAssistant
 			NotLoaded,
 			Error,
 			Complete,
+			// The page is a bot check, which loads the URL again once it passes, by itself or with the user's help.
+			AwaitingChallenge,
 		};
 
 		/**
@@ -530,6 +532,7 @@ namespace UE::AIAssistant
 		// * bPageLoaded
 		// * bApplicationAvailable
 		// * LoadState
+		// * PageStateGeneration
 		// * CancelledConversationIds
 		mutable UE::FRecursiveMutex StateMutex;
 
@@ -547,6 +550,8 @@ namespace UE::AIAssistant
 		bool bApplicationAvailable = false;
 		// State of the application.
 		ELoadState LoadState = ELoadState::NotLoaded;
+		// Advances with each page state reset, so a check that started before it is not taken for the current page.
+		uint32 PageStateGeneration = 0;
 
 		UE::ToolsetRegistry::FDelegateHandleRaii OnToolsetRegisteredCallbackHandle;
 		FTSTicker::FDelegateHandle AgentEnvironmentUpdateTickerHandle;

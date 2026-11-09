@@ -269,7 +269,7 @@ bool FAIAssistantWebApiTestIsAvailable::RunTest(const FString& UnusedParameters)
 {
 	FFakeWebApiContainer WebApi;
 	auto Result = WebApi->IsAvailable();
-	FWebApiBoolResult ExpectedResult;
+	FWebApiAvailability ExpectedResult;
 	ExpectedResult.bValue = true;
 	return WebApi->TestExpectAsyncFunctionCallAndComplete(
 		*this, TEXT(""),

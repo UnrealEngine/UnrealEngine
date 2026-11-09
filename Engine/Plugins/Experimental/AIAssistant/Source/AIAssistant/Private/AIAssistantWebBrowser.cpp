@@ -248,8 +248,12 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 				{
 					WebApplication->OnBeforeNavigation(Url, Request);
 				});
-			PageLoadState = EPageLoadState::Loading;
-			StartPageLoadTimer();
+			// A frame inside the page does not replace the page, so the page's load state and timer stay as they are.
+			if (Request.bIsMainFrame)
+			{
+				PageLoadState = EPageLoadState::Loading;
+				StartPageLoadTimer();
+			}
 			return bBlockNavigation;
 		})
 		.OnBeforePopup_Lambda([this](/*no const&*/FString Url, /*no const&*/FString Frame) -> bool
@@ -816,6 +820,13 @@ bool SAIAssistantWebBrowser::TickPageLoadTimer(float DeltaTime)
 			StopPageLoadTimer();
 			return false;
 		}
+		if (ApplicationLoadState == FWebApplication::ELoadState::AwaitingChallenge)
+		{
+			// A bot check can wait for the user, so it is not reloaded. Passing it loads the page again, which starts
+			// the timer again.
+			StopPageLoadTimer();
+			return false;
+		}
 	}
 	PageLoadElapsedSeconds += FMath::Min(DeltaTime, MaximumCreditedPageLoadTickSeconds);
 	if (PageLoadElapsedSeconds < PageLoadTimeoutSeconds)
@@ -1178,6 +1189,10 @@ SAIAssistantWebBrowser::EConnectionState SAIAssistantWebBrowser::GetConnectionSt
 			{
 			case FWebApplication::ELoadState::NotLoaded:
 				// Report the page load state.
+				break;
+			case FWebApplication::ELoadState::AwaitingChallenge:
+				// The loaded bot check shows, so the user can pass it.
+				ConnectionState = EConnectionState::Connected;
 				break;
 			case FWebApplication::ELoadState::Error:
 				ConnectionState = EConnectionState::Disconnected;

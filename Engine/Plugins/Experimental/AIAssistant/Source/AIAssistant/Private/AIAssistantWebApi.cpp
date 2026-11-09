@@ -103,12 +103,15 @@ namespace UE::AIAssistant
     const pollIntervalInMilliseconds = {1};
     const deadline = Date.now() + timeoutInMilliseconds;
     let hasEdaApi = false;
+    let isChallenge = false;
     while (true) {
       hasEdaApi = Object.hasOwn({2}, '{3}');
-      if (hasEdaApi || Date.now() > deadline) break;
+      // Cloudflare's bot check page defines _cf_chl_opt.
+      isChallenge = !hasEdaApi && '_cf_chl_opt' in window;
+      if (hasEdaApi || isChallenge || Date.now() > deadline) break;
       await new Promise(resolve => setTimeout(resolve, pollIntervalInMilliseconds));
     }
-    return { value: hasEdaApi };
+    return { value: hasEdaApi, isChallenge: isChallenge };
   }
 )
 )js"),
@@ -163,9 +166,9 @@ try {
 		}
 	}
 
-	TFuture<TValueOrError<FWebApiBoolResult, FString>> FWebApi::IsAvailable()
+	TFuture<TValueOrError<FWebApiAvailability, FString>> FWebApi::IsAvailable()
 	{
-		return ExecutionFunctionParseJson<FWebApiBoolResult>(nullptr, *WebApiAvailableFunction);
+		return ExecutionFunctionParseJson<FWebApiAvailability>(nullptr, *WebApiAvailableFunction);
 	}
 
 	TFuture<TValueOrError<FConversationId, FString>> FWebApi::AddMessageToConversation(

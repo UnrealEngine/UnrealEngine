@@ -546,9 +546,14 @@ namespace UE::AIAssistant
 		const FString& Url, const FWebNavigationRequest& Request)
 	{
 		(void)Url;
-		// End agents only for main-frame navigation. ResetPageState() also runs while the same
-		// page remains loaded and can still use its channels.
-		if (Request.bIsMainFrame && AgentProcessHost.IsValid())
+		// A frame inside the page, such as a bot check's widget, leaves the page, its agents and its web API in place.
+		if (!Request.bIsMainFrame)
+		{
+			return;
+		}
+		// ResetPageState() also runs while the same page remains loaded and can still use its
+		// channels, so the agents end here.
+		if (AgentProcessHost.IsValid())
 		{
 			AgentProcessHost->CloseAllChannels();
 		}
@@ -562,20 +567,49 @@ namespace UE::AIAssistant
 		EnsureInitialized();
 		// The page polls for the bridge, so a host created after ue:ready is still found.
 		UpdateAgentProcessBinding(bAllowAgentProcessBridge);
-		bPageLoaded = true;
+		uint32 CheckedPageStateGeneration = 0;
+		{
+			UE::TUniqueLock StateLock(StateMutex);
+			// The browser reports a load again whenever a frame inside the page finishes loading. The page itself
+			// was checked already, or is being checked.
+			if (bPageLoaded)
+			{
+				return;
+			}
+			bPageLoaded = true;
+			CheckedPageStateGeneration = PageStateGeneration;
+		}
 
 		UE_LOGF(LogAIAssistant, Log, "Page load complete, waiting...");
 		EnsureWebApi()->IsAvailable().Next(
-			[WeakThis = SharedThis(this).ToWeakPtr()](const auto& IsAvailable) mutable
+			[WeakThis = SharedThis(this).ToWeakPtr(), CheckedPageStateGeneration](const auto& IsAvailable) mutable
 			{
 				auto This = WeakThis.Pin();
 				UE_LOGF(
 					LogAIAssistant, Log, "Page load complete %s", This ? "ready" : "aborted");
 				if (!This) return;
 
+				{
+					// A reset or a navigation since the check started cancels it, and the page it checked is gone,
+					// so its result must not reset or fail the page that replaced it.
+					UE::TUniqueLock StateLock(This->StateMutex);
+					if (This->PageStateGeneration != CheckedPageStateGeneration)
+					{
+						UE_LOGF(LogAIAssistant, Log, "Ignored the availability check of a page that was replaced");
+						return;
+					}
+				}
 				// If the assistant isn't loaded, reset the application's state.
 				if (This->HandleErrorResult(TEXT("IsAvailable"), IsAvailable))
 				{
+					return;
+				}
+				if (IsAvailable.GetValue().bIsChallenge)
+				{
+					// Resetting would hide the check behind the Reconnect button and reload it, so it could never pass.
+					UE_LOGF(LogAIAssistant, Display, "The page is a bot check. Showing it until it passes");
+					UE::TUniqueLock StateLock(This->StateMutex);
+					This->LoadState = ELoadState::AwaitingChallenge;
 					return;
 				}
 				if (!(IsAvailable.HasValue() && IsAvailable.GetValue()))
@@ -2097,6 +2131,8 @@ namespace UE::AIAssistant
 	void FWebApplication::ResetPageState()
 	{
 		UE::TUniqueLock StateLock(StateMutex);
+		// Before the web API goes, because releasing it cancels the checks of the page it served.
+		++PageStateGeneration;
 		// A call belongs to the page that asked for it, so none may outlive the reset
 		// unanswered. Drained before anything else because answering runs back through this
 		// object, which still needs its web API and processed-id sets.

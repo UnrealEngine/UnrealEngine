@@ -232,7 +232,7 @@ namespace UE::AIAssistant
 	/** Answers a load completion's web API calls as a page with the eda API does, which completes the web application's load. */
 	static bool CompleteAssistantHandshake(FAutomationTestBase& Test, FFakeWebApi& WebApi)
 	{
-		FWebApiBoolResult Available;
+		FWebApiAvailability Available;
 		Available.bValue = true;
 		FAgentEnvironmentHandle AgentEnvironmentHandle;
 		AgentEnvironmentHandle.Hash.Hash = TEXT("fake_hash");
@@ -865,7 +865,10 @@ void FAIAssistantWebBrowserSelectionSpec::Define()
 		{
 			++FailureBroadcastCount;
 		});
-		NewWebApplication->OnBeforeNavigation(TEXT("about:blank"), FWebNavigationRequest());
+		FWebNavigationRequest ReloadRequest;
+		ReloadRequest.bIsMainFrame = true;
+		ReloadRequest.bIsRedirect = false;
+		NewWebApplication->OnBeforeNavigation(TEXT("about:blank"), ReloadRequest);
 		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
 		TestEqual(TEXT("the reload's navigation resets the new web application"), NewWebApplication->GetLoadState(), FWebApplication::ELoadState::NotLoaded);
 		TestTrue(TEXT("the reload's navigation keeps the saved conversation desired"), FWebBrowserSelectionTestAccessor::HasDesiredConversation(*Browser));
@@ -1119,6 +1122,37 @@ void FAIAssistantWebBrowserPageLoadTimerSpec::Define()
 			}
 			TestFalse(TEXT("the next frame stops the timer"), FWebBrowserSelectionTestAccessor::TickPageLoadTimer(*Browser, 0.1f));
 			TestEqual(TEXT("the page stays loaded, for the Reconnect button to recover"), FWebBrowserSelectionTestAccessor::DescribePageLoadState(*Browser), FString(TEXT("Loaded")));
+		});
+
+		It(TEXT("stops without failing or reloading a bot check page, which waits for the user"), [this]()
+		{
+			if (!TestTrue(TEXT("the browser has a web application"), WebApplication.IsValid()))
+			{
+				return;
+			}
+			StartPageLoad();
+			FWebBrowserSelectionTestAccessor::HandlePageLoadCompleted(*Browser, EWebBrowserDocumentState::Completed);
+			if (!TestTrue(TEXT("the load completion reached the web API"), Environment->WebApi.IsValid()))
+			{
+				return;
+			}
+			const TArray<FFakeWebApi::FExecutedAsyncFunction> AvailabilityCalls = Environment->WebApi->FindExecutedAsyncFunctions(TEXT(""), FFakeWebApi::GetWebApiAvailableFunction());
+			if (!TestEqual(TEXT("the load completion asks whether the page is available"), AvailabilityCalls.Num(), 1))
+			{
+				return;
+			}
+			FWebApiAvailability Challenge;
+			Challenge.bIsChallenge = true;
+			Environment->WebApi->CompleteAsyncFunction(AvailabilityCalls[0], Challenge.ToJson(false), false);
+			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+			if (!TestEqual(TEXT("the web application waits for the check"), WebApplication->GetLoadState(), FWebApplication::ELoadState::AwaitingChallenge))
+			{
+				return;
+			}
+			TestFalse(TEXT("the next frame stops the timer"), FWebBrowserSelectionTestAccessor::TickPageLoadTimer(*Browser, 0.1f));
+			TestFalse(TEXT("the timer is not running"), FWebBrowserSelectionTestAccessor::IsPageLoadTimerRunning(*Browser));
+			TestEqual(TEXT("the check stays loaded"), FWebBrowserSelectionTestAccessor::DescribePageLoadState(*Browser), FString(TEXT("Loaded")));
+			TestEqual(TEXT("the check shows instead of the Reconnect view"), FWebBrowserSelectionTestAccessor::DescribeConnectionState(*Browser), FString(TEXT("Connected")));
 		});
 
 		It(TEXT("credits a frame with no more than its per-frame limit"), [this]()

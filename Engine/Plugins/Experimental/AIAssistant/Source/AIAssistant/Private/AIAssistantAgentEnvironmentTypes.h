@@ -138,15 +138,18 @@ namespace UE::AIAssistant
 		END_JSON_SERIALIZER
 	};
 
-	// Boolean result.
-	struct FWebApiBoolResult : public FJsonSerializable
+	// Whether the loaded page runs the assistant.
+	struct FWebApiAvailability : public FJsonSerializable
 	{
 		bool bValue = false;
+		// The page is a bot check instead, which loads the requested page once it passes.
+		bool bIsChallenge = false;
 
 		operator bool() const { return bValue; }
 
 		BEGIN_JSON_SERIALIZER
 			JSON_SERIALIZE("value", bValue);
+			JSON_SERIALIZE("isChallenge", bIsChallenge);
 		END_JSON_SERIALIZER
 	};
 }

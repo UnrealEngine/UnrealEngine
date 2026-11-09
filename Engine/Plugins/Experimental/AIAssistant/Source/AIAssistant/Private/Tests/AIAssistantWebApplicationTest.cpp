@@ -146,7 +146,7 @@ namespace UE::AIAssistant
 		bool TestExpectIsInitialized()
 		{
 			auto FakeWebApi = GetWebApi();
-			FWebApiBoolResult Result;
+			FWebApiAvailability Result;
 			Result.bValue = true;
 			return FakeWebApi && FakeWebApi->TestExpectAsyncFunctionCallAndComplete(
 				TestBase, TEXT(""), *FFakeWebApi::GetWebApiAvailableFunction(), TEXT(""),
@@ -1489,7 +1489,7 @@ namespace UE::AIAssistant
 		auto FakeWebApi = WebApplicationWithTracker.GetWebApi();
 		if (!FakeWebApi) return false;
 
-		FWebApiBoolResult Result;
+		FWebApiAvailability Result;
 		(void)FakeWebApi->TestExpectAsyncFunctionCallAndComplete(
 			*this, TEXT(""), *FFakeWebApi::GetWebApiAvailableFunction(),
 			TEXT(""), *Result.ToJson(false), false);
@@ -1526,6 +1526,93 @@ namespace UE::AIAssistant
 			FWebApplication::ELoadState::Error);
 
 		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAIAssistantWebApplicationTestPageLoadChallenge,
+		"AIAssistant.Assistant.WebApplication.PageLoadChallenge",
+		AIAssistantTest::Flags);
+
+	bool FAIAssistantWebApplicationTestPageLoadChallenge::RunTest(const FString& UnusedParameters)
+	{
+		FWebApplicationWithTracker WebApplicationWithTracker(*this);
+		auto WebApplication = WebApplicationWithTracker.WebApplication;
+		WebApplicationWithTracker.NavigateToMainUrl();
+
+		auto FakeWebApi = WebApplicationWithTracker.GetWebApi();
+		if (!FakeWebApi) return false;
+
+		FWebApiAvailability Challenge;
+		Challenge.bIsChallenge = true;
+		(void)FakeWebApi->TestExpectAsyncFunctionCallAndComplete(
+			*this, TEXT(""), *FFakeWebApi::GetWebApiAvailableFunction(),
+			TEXT(""), *Challenge.ToJson(false), false);
+
+		(void)TestEqual(
+			TEXT("AwaitingChallenge"), WebApplication->GetLoadState(),
+			FWebApplication::ELoadState::AwaitingChallenge);
+
+		// Passing the check loads the main URL again, which runs the assistant.
+		return WebApplicationWithTracker.EnsureInitialized();
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAIAssistantWebApplicationTestPageLoadReplacedPageCheck,
+		"AIAssistant.Assistant.WebApplication.PageLoadReplacedPageCheck",
+		AIAssistantTest::Flags);
+
+	bool FAIAssistantWebApplicationTestPageLoadReplacedPageCheck::RunTest(const FString& UnusedParameters)
+	{
+		FWebApplicationWithTracker WebApplicationWithTracker(*this);
+		auto WebApplication = WebApplicationWithTracker.WebApplication;
+		WebApplicationWithTracker.NavigateToMainUrl();
+
+		auto FakeWebApi = WebApplicationWithTracker.GetWebApi();
+		if (!FakeWebApi) return false;
+		const TArray<FFakeWebApi::FExecutedAsyncFunction> Checks =
+			FakeWebApi->FindExecutedAsyncFunctions(TEXT(""), FFakeWebApi::GetWebApiAvailableFunction());
+		if (!TestEqual(TEXT("OneCheck"), Checks.Num(), 1)) return false;
+
+		// Loading the next page resets the page state, which cancels the check of the page it replaces.
+		(void)WebApplication->OnBeforeNavigation(
+			WebApplicationWithTracker.Config.MainUrl, CreateWebNavigationRequestForLink());
+		FakeWebApi->CompleteAsyncFunction(
+			Checks[0], UAIAssistantWebJavaScriptResultDelegate::CanceledError, true);
+
+		(void)TestEqual(
+			TEXT("NotLoaded"), WebApplication->GetLoadState(),
+			FWebApplication::ELoadState::NotLoaded);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAIAssistantWebApplicationTestPageLoadSubFrameKeepsPage,
+		"AIAssistant.Assistant.WebApplication.PageLoadSubFrameKeepsPage",
+		AIAssistantTest::Flags);
+
+	bool FAIAssistantWebApplicationTestPageLoadSubFrameKeepsPage::RunTest(const FString& UnusedParameters)
+	{
+		FWebApplicationWithTracker WebApplicationWithTracker(*this);
+		auto WebApplication = WebApplicationWithTracker.WebApplication;
+		WebApplicationWithTracker.NavigateToMainUrl();
+
+		auto FakeWebApi = WebApplicationWithTracker.GetWebApi();
+		if (!FakeWebApi) return false;
+		const int32 NumWebApis = WebApplicationWithTracker.WebApiTracker.WebApis.Num();
+
+		// A frame inside the page navigates and finishes loading while the page's check runs.
+		FWebNavigationRequest FrameRequest = CreateWebNavigationRequestForLink();
+		FrameRequest.bIsMainFrame = false;
+		WebApplication->OnBeforeNavigation(TEXT("https://embedded.frame"), FrameRequest);
+		WebApplication->OnPageLoadComplete();
+
+		(void)TestEqual(
+			TEXT("SameWebApi"), WebApplicationWithTracker.WebApiTracker.WebApis.Num(), NumWebApis);
+		(void)TestEqual(
+			TEXT("OneCheck"),
+			FakeWebApi->FindExecutedAsyncFunctions(TEXT(""), FFakeWebApi::GetWebApiAvailableFunction()).Num(), 1);
+		// The page's own check still completes its load.
+		return WebApplicationWithTracker.TestInitialized();
 	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
@@ -3069,7 +3156,7 @@ namespace UE::AIAssistant
 			WebApplication->AddUserMessageToConversationCalls.Reset();
 
 			WebApplication->OnBeforeNavigation(
-				TEXT("https://localhost/other"), FWebNavigationRequest());
+				TEXT("https://localhost/other"), CreateWebNavigationRequestForLink());
 
 			// Only the call that never started. The running one is not cancelled by the
 			// reset, so it still owes its own real answer and must not be answered here too.
@@ -3123,7 +3210,7 @@ namespace UE::AIAssistant
 			WebApplication->AddUserMessageToConversationCalls.Reset();
 
 			WebApplication->OnBeforeNavigation(
-				TEXT("https://localhost/other"), FWebNavigationRequest());
+				TEXT("https://localhost/other"), CreateWebNavigationRequestForLink());
 			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
 
 			int32 ResponsesForTheCall = 0;
@@ -3406,7 +3493,7 @@ namespace UE::AIAssistant
 
 			WebApplication->RequestCancelToolCall(MakeToolCallId(1, 1));
 			WebApplication->OnBeforeNavigation(
-				TEXT("https://localhost/other"), FWebNavigationRequest());
+				TEXT("https://localhost/other"), CreateWebNavigationRequestForLink());
 			ToolCallPromise->SetValue(
 				MakeError(TEXT("CancelledError: the tool call was canceled")));
 
@@ -5745,7 +5832,7 @@ void FAIAssistantToolCallToolsetSpec::Define()
 		DispatchCall(1, TEXT("SpreadPeanutButter"), TEXT("conv-1"));
 		FTSTicker::GetCoreTicker().Tick(10.0f);
 		WebApplication->OnBeforeNavigation(
-			TEXT("https://localhost/other"), FWebNavigationRequest());
+			TEXT("https://localhost/other"), CreateWebNavigationRequestForLink());
 
 		// Asked by a call of the reloaded page's own, in the conversation that carries on.
 		// Each fake tool answers once - a second call of the same one is answered inline as
@@ -5771,7 +5858,7 @@ void FAIAssistantToolCallToolsetSpec::Define()
 		// read that as the tool's own result and retire a call whose tool is still running.
 		DispatchCall(1, TEXT("SpreadPeanutButter"), TEXT("conv-1"));
 		WebApplication->OnBeforeNavigation(
-			TEXT("https://localhost/other"), FWebNavigationRequest());
+			TEXT("https://localhost/other"), CreateWebNavigationRequestForLink());
 		FTSTicker::GetCoreTicker().Tick(10.0f);
 
 		DispatchCall(2, TEXT("SpreadJelly"), TEXT("conv-1"));
@@ -5795,7 +5882,7 @@ void FAIAssistantToolCallToolsetSpec::Define()
 		DispatchCall(1, TEXT("SpreadPeanutButter"), TEXT("conv-1"));
 		FTSTicker::GetCoreTicker().Tick(10.0f);
 		WebApplication->OnBeforeNavigation(
-			TEXT("https://localhost/other"), FWebNavigationRequest());
+			TEXT("https://localhost/other"), CreateWebNavigationRequestForLink());
 
 		DispatchCall(2, TEXT("SpreadJelly"), TEXT("conv-1"));
 		const FToolAnswer Answer = Invoke(
@@ -5817,7 +5904,7 @@ void FAIAssistantToolCallToolsetSpec::Define()
 		DispatchCall(1, TEXT("SpreadPeanutButter"), TEXT("conv-other"));
 		FTSTicker::GetCoreTicker().Tick(10.0f);
 		WebApplication->OnBeforeNavigation(
-			TEXT("https://localhost/other"), FWebNavigationRequest());
+			TEXT("https://localhost/other"), CreateWebNavigationRequestForLink());
 
 		DispatchCall(2, TEXT("SpreadJelly"), TEXT("conv-1"));
 		const FToolAnswer Answer = Invoke(
