@@ -221,6 +221,19 @@ namespace UE::Editor::DataStorage
 			.ShowHiddenRows(HierarchyViewerArgs._ShowHiddenRows)
 			.AllowDragToScroll(HierarchyViewerArgs._AllowDragToScroll)
 			.IsReadOnly(HierarchyViewerArgs._IsReadOnly)
+			.CanSelectGeneratedColumn(HierarchyViewerArgs._CanSelectGeneratedColumn)
+			.GenerateRowToolTip(HierarchyViewerArgs._GenerateRowToolTip)
+			.HeaderRowVisibility(HierarchyViewerArgs._HeaderRowVisibility)
+			.RowStyle(HierarchyViewerArgs._RowStyle)
+			.RowPadding(HierarchyViewerArgs._RowPadding)
+			.OnWrapRowContent(HierarchyViewerArgs._OnWrapRowContent)
+			.RowContentHeight(HierarchyViewerArgs._RowContentHeight)
+			.ExpanderPlacement(HierarchyViewerArgs._ExpanderPlacement)
+			.ExpanderIndentAmount(HierarchyViewerArgs._ExpanderIndentAmount)
+			.ExpanderPadding(HierarchyViewerArgs._ExpanderPadding)
+			.ExpanderForegroundColor(HierarchyViewerArgs._ExpanderForegroundColor)
+			.ExternalScrollbar(HierarchyViewerArgs._ExternalScrollbar)
+			.BackgroundBrush(HierarchyViewerArgs._BackgroundBrush)
 			.OnModelChanged(InArgs._OnModelChanged);
 
 		AddDebugRowHandleColumnIfEnabled();
@@ -404,6 +417,11 @@ namespace UE::Editor::DataStorage
 	void STedsCompositeHierarchyViewer::SetDropHandler(TUniquePtr<FWidgetDropHandler> InDropHandler)
 	{
 		HierarchyViewer->SetDropHandler(MoveTemp(InDropHandler));
+	}
+
+	void STedsCompositeHierarchyViewer::ForEachDisplayedRow(TFunctionRef<void(RowHandle Row, int32 Depth)> InCallback) const
+	{
+		HierarchyViewer->ForEachDisplayedRow(InCallback);
 	}
 
 	uint64 STedsCompositeHierarchyViewer::GetVisibleRowCount() const

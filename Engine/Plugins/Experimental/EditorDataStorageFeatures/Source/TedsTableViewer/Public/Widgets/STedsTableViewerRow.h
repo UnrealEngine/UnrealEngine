@@ -12,6 +12,29 @@ namespace UE::Editor::DataStorage
 
 	class STedsTableViewerRow;
 	class SHierarchyViewerRow;
+
+	/**
+	 * Wraps a row's generated content (all of its cells) before the row takes it, so a viewer's owner can put its own
+	 * widget around a whole row, e.g. a background that follows the row's hover and selection state.
+	 * Receives the row's item, the row itself, and the content to wrap. Must return the content or a widget containing it.
+	 */
+	DECLARE_DELEGATE_RetVal_ThreeParams(TSharedRef<SWidget>, FOnWrapTableViewerRowContent,
+		RowHandle /*Item*/, const TSharedRef<ITableRow>& /*Row*/, const TSharedRef<SWidget>& /*Content*/);
+
+	/** Where a hierarchy row puts its expander arrow. */
+	enum class EHierarchyViewerExpanderPlacement : uint8
+	{
+		/** In the primary column's cell, so inside any OnWrapRowContent wrapper. */
+		InPrimaryColumn,
+		/**
+		 * Ahead of the row's content, outside any OnWrapRowContent wrapper, so a custom row background starts after the indent.
+		 * The indent narrows the row's whole set of cells, so columns stay aligned across tree levels only when the primary
+		 * column is the leftmost column and the only Fill column, and only while that column has room left after the indent.
+		 * Other Fill columns, and columns left of the primary one, move with depth; once the primary column is squeezed to
+		 * nothing, a deeper row's remaining cells shift right by its extra indent.
+		 */
+		BeforeRowContent,
+	};
 }
 
 template <>
@@ -46,6 +69,10 @@ namespace UE::Editor::DataStorage
 			, _ShowDropIndicator(false)
 			, _GenerateToolTip(false)
 			, _IsReadOnly(false)
+			, _Style(nullptr)
+			, _ExpanderPlacement(EHierarchyViewerExpanderPlacement::InPrimaryColumn)
+			, _ExpanderIndentAmount(12.0f)
+			, _ExpanderPadding(FMargin(6.0f, 0.0f, 0.0f, 0.0f))
 		{}
 
 		/** The list item for this row */
@@ -77,6 +104,24 @@ namespace UE::Editor::DataStorage
 		/** When true, renders the row as disabled and blocks interaction with cell content (unless the column opts out via IsReadOnlyExemptName) */
 		SLATE_ARGUMENT( bool, IsReadOnly )
 
+		/** Style for the row. Unset uses "SceneOutliner.TableViewRow". */
+		SLATE_STYLE_ARGUMENT( FTableRowStyle, Style )
+
+		/** Optional wrapper around the row's generated content. See FOnWrapTableViewerRowContent. */
+		SLATE_EVENT( FOnWrapTableViewerRowContent, OnWrapRowContent )
+
+		/** Hierarchy rows only: where the expander arrow goes */
+		SLATE_ARGUMENT( EHierarchyViewerExpanderPlacement, ExpanderPlacement )
+
+		/** Hierarchy rows only: indent per tree level, in slate units */
+		SLATE_ARGUMENT( float, ExpanderIndentAmount )
+
+		/** Hierarchy rows only: padding around the expander arrow */
+		SLATE_ARGUMENT( FMargin, ExpanderPadding )
+
+		/** Hierarchy rows only: foreground for the expander arrow. Unset inherits the row's foreground. */
+		SLATE_ATTRIBUTE( FSlateColor, ExpanderForegroundColor )
+
 		SLATE_END_ARGS()
 		
 		/** Construct function for this widget */
@@ -90,6 +135,13 @@ namespace UE::Editor::DataStorage
 			FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
 
 	protected:
+
+		/** Overridden from SMultiColumnTableRow. Applies OnWrapRowContent to the row's content, then puts MakeLeadingRowContent ahead of it. */
+		TEDSTABLEVIEWER_API virtual void ConstructChildren(ETableViewMode::Type InOwnerTableMode, const TAttribute<FMargin>& InPadding,
+			const TSharedRef<SWidget>& InContent) override;
+
+		/** Widget placed ahead of the row's content, outside any OnWrapRowContent wrapper. None by default. */
+		TEDSTABLEVIEWER_API virtual TSharedPtr<SWidget> MakeLeadingRowContent();
 
 		/** Add some common columns to the widget row for each cell widget created */
 		TEDSTABLEVIEWER_API void SetupWidgetColumns(ICoreProvider& InStorage, const RowHandle& InUIRowHandle);
@@ -111,6 +163,11 @@ namespace UE::Editor::DataStorage
 		TSharedPtr<FTedsTableViewerModel> TableViewerModel;
 		TWeakPtr<const ITableViewer> WeakTableViewer;
 		TableViewerItemPtr Item;
+		FOnWrapTableViewerRowContent OnWrapRowContent;
+		EHierarchyViewerExpanderPlacement ExpanderPlacement = EHierarchyViewerExpanderPlacement::InPrimaryColumn;
+		float ExpanderIndentAmount = 12.0f;
+		FMargin ExpanderPadding = FMargin(6.0f, 0.0f, 0.0f, 0.0f);
+		TAttribute<FSlateColor> ExpanderForegroundColor;
 		bool bShowWires = false;
 		bool bShowDropIndicator = false;
 		bool bHasRowToolTip = false;
@@ -122,5 +179,11 @@ namespace UE::Editor::DataStorage
 	{
 	public:
 		virtual TSharedRef<SWidget> GenerateWidgetForColumn( const FName& ColumnName ) override;
+
+	protected:
+		virtual TSharedPtr<SWidget> MakeLeadingRowContent() override;
+
+	private:
+		TSharedRef<SWidget> MakeExpander();
 	};
 } // namespace UE::Editor::DataStorage

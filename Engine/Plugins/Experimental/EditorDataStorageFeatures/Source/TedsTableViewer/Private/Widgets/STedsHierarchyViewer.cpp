@@ -54,6 +54,14 @@ namespace UE::Editor::DataStorage
 		bShowDropIndicator = InArgs._ShowDropIndicator;
 		bGenerateRowToolTip = InArgs._GenerateRowToolTip;
 		bIsReadOnly = InArgs._IsReadOnly;
+		RowStyle = InArgs._RowStyle;
+		RowPadding = InArgs._RowPadding;
+		OnWrapRowContent = InArgs._OnWrapRowContent;
+		RowContentHeight = InArgs._RowContentHeight;
+		ExpanderPlacement = InArgs._ExpanderPlacement;
+		ExpanderIndentAmount = InArgs._ExpanderIndentAmount;
+		ExpanderPadding = InArgs._ExpanderPadding;
+		ExpanderForegroundColor = InArgs._ExpanderForegroundColor;
 
 		IUiProvider::FPurposeID CellWidgetPurpose = InArgs._CellWidgetPurpose;
 
@@ -119,7 +127,13 @@ namespace UE::Editor::DataStorage
 			.OnSelectionChanged(this, &SHierarchyViewer::OnListSelectionChanged)
 			.SelectionMode(InArgs._ListSelectionMode)
 			.AllowInvisibleItemSelection(InArgs._AllowInvisibleItemSelection)
-			.AllowDragToScroll(InArgs._AllowDragToScroll);
+			.AllowDragToScroll(InArgs._AllowDragToScroll)
+			.ExternalScrollbar(InArgs._ExternalScrollbar);
+
+		if (InArgs._BackgroundBrush.IsSet())
+		{
+			TreeView->SetBackgroundBrush(InArgs._BackgroundBrush);
+		}
 
 		CreateInternalWidget();
 		
@@ -626,14 +640,88 @@ namespace UE::Editor::DataStorage
 		const RowHandle TableViewerRowUIRow = AddOrFindTableViewerUIRow(InItem);
 		
 		return SNew(SHierarchyViewerRow, OwnerTable, Model.ToSharedRef(), SharedThis(this))
-				.Padding(FMargin(0))
+				.Padding(RowPadding)
 				.WidgetRowHandle(TableViewerRowUIRow == InvalidRowHandle ? GetWidgetRowHandle() : TableViewerRowUIRow)
 				.TableViewerWidgetRowHandle(GetWidgetRowHandle())
 				.ShowWires(bShowWires)
 				.ShowDropIndicator(bShowDropIndicator)
 				.Item(InItem)
 				.GenerateToolTip(bGenerateRowToolTip)
-				.IsReadOnly(IsReadOnly());
+				.IsReadOnly(IsReadOnly())
+				.Style(RowStyle)
+				.OnWrapRowContent(OnWrapRowContent)
+				.ItemHeight(RowContentHeight)
+				.ExpanderPlacement(ExpanderPlacement.Get(EHierarchyViewerExpanderPlacement::InPrimaryColumn))
+				.ExpanderIndentAmount(ExpanderIndentAmount)
+				.ExpanderPadding(ExpanderPadding)
+				.ExpanderForegroundColor(ExpanderForegroundColor);
+	}
+
+	void SHierarchyViewer::ForEachDisplayedRow(TFunctionRef<void(RowHandle Row, int32 Depth)> InCallback) const
+	{
+		// With no rows or no columns the tree is swapped out for a message (see CreateInternalWidget) and stops ticking, so its
+		// linearized list would keep reporting the last rows it showed.
+		if (!TreeView || !Model || Model->GetRowCount() == 0 || Model->GetColumnCount() == 0)
+		{
+			return;
+		}
+		// The tree's items source is its linearized list: the rows whose ancestors are all expanded, in display order.
+		const TArrayView<const TableViewerItemPtr> DisplayedRows = TreeView->SListView<TableViewerItemPtr>::GetItems();
+		// STreeView keeps its nesting-depth override private; the interface it implements exposes it.
+		const ITypedTableView<TableViewerItemPtr>& TypedTableView = *TreeView;
+		for (int32 Index = 0; Index < DisplayedRows.Num(); ++Index)
+		{
+			InCallback(DisplayedRows[Index], TypedTableView.Private_GetNestingDepth(Index));
+		}
+	}
+
+	int32 SHierarchyViewer::GetNumDisplayedRows() const
+	{
+		// Same guard as ForEachDisplayedRow: with no rows or no columns the tree is swapped out and its list is stale.
+		if (!TreeView || !Model || Model->GetRowCount() == 0 || Model->GetColumnCount() == 0)
+		{
+			return 0;
+		}
+		return TreeView->SListView<TableViewerItemPtr>::GetItems().Num();
+	}
+
+	void SHierarchyViewer::SetRowExpansion(RowHandle Row, bool bExpanded)
+	{
+		if (TreeView)
+		{
+			// Through SetExpansionState_Internal so a row the tree has no entry for (e.g. filtered out) still has its UI row updated.
+			SetExpansionState_Internal(FRowHandleArrayView(&Row, 1, FRowHandleArrayView::EFlags::IsUnique), bExpanded);
+		}
+	}
+
+	bool SHierarchyViewer::IsRowExpanded(RowHandle Row) const
+	{
+		if (!TreeView)
+		{
+			return false;
+		}
+		if (TreeView->IsItemExpanded(Row))
+		{
+			return true;
+		}
+		// STreeView forgets the expansion of rows it stops showing (search, filters). Their UI row keeps it, and
+		// AddOrFindTableViewerUIRow re-expands the row from there when it is generated again.
+		if (const ICoreProvider* Storage = Model->GetDataStorageInterface())
+		{
+			FMapKey MappingKey;
+			GetTableViewerRowMapping(TableViewerIdentifier, Row, MappingKey);
+			const RowHandle UIRow = Storage->LookupMappedRow(TableViewerUIRowMappingDomain, MappingKey);
+			return Storage->IsRowAvailable(UIRow) && Storage->HasColumns<FExpandedInUITag>(UIRow);
+		}
+		return false;
+	}
+
+	void SHierarchyViewer::RegenerateRows()
+	{
+		if (TreeView)
+		{
+			TreeView->RebuildList();
+		}
 	}
 } // namespace UE::Editor::DataStorage
 

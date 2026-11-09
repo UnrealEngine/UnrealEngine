@@ -202,6 +202,9 @@ namespace UE::Editor::DataStorage
 		// Set a handler that this viewer will forward its drop operations to.
 		TEDSTABLEVIEWER_API void SetDropHandler(TUniquePtr<FWidgetDropHandler> InDropHandler);
 
+		// See SHierarchyViewer::ForEachDisplayedRow.
+		TEDSTABLEVIEWER_API void ForEachDisplayedRow(TFunctionRef<void(RowHandle Row, int32 Depth)> InCallback) const;
+
 		// Number of rows currently visible (post-filter, post-search).
 		TEDSTABLEVIEWER_API uint64 GetVisibleRowCount() const;
 

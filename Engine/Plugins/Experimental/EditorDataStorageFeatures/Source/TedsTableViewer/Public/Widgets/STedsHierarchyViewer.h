@@ -12,6 +12,7 @@
 #include "Templates/Function.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Widgets/STedsTableViewerRow.h"
 #include "Widgets/Views/STableRow.h"
 
 class ITableRow;
@@ -83,6 +84,11 @@ namespace UE::Editor::DataStorage
 			, _AllowDragToScroll(false)
 			, _IsReadOnly(false)
 			, _HeaderRowVisibility(EVisibility::Visible)
+			, _RowStyle(nullptr)
+			, _RowPadding(FMargin(0.0f))
+			, _ExpanderPlacement(EHierarchyViewerExpanderPlacement::InPrimaryColumn)
+			, _ExpanderIndentAmount(12.0f)
+			, _ExpanderPadding(FMargin(6.0f, 0.0f, 0.0f, 0.0f))
 		{
 
 		}
@@ -162,6 +168,39 @@ namespace UE::Editor::DataStorage
 		// Whether to show the column header row above the rows
 		SLATE_ATTRIBUTE(EVisibility, HeaderRowVisibility)
 
+		// Style for every row. Unset uses "SceneOutliner.TableViewRow".
+		SLATE_STYLE_ARGUMENT(FTableRowStyle, RowStyle)
+
+		// Padding around each row's content
+		SLATE_ATTRIBUTE(FMargin, RowPadding)
+
+		// Optional wrapper around each row's generated content, e.g. to draw a custom row background. See FOnWrapTableViewerRowContent.
+		SLATE_EVENT(FOnWrapTableViewerRowContent, OnWrapRowContent)
+
+		// Height of each row's cells, excluding RowPadding. Unset lets each cell size itself, with a 20 slate unit minimum.
+		SLATE_ATTRIBUTE(float, RowContentHeight)
+
+		// Where the expander arrow goes. Read when a row widget is generated; call RegenerateRows to apply a change.
+		// BeforeRowContent keeps columns aligned across tree levels only when the primary column is the leftmost and only Fill
+		// column, and only while it has room left after the indent; see EHierarchyViewerExpanderPlacement.
+		SLATE_ATTRIBUTE(EHierarchyViewerExpanderPlacement, ExpanderPlacement)
+
+		// Indent per tree level, in slate units
+		SLATE_ARGUMENT(float, ExpanderIndentAmount)
+
+		// Padding around the expander arrow
+		SLATE_ARGUMENT(FMargin, ExpanderPadding)
+
+		// Foreground for the expander arrow. Unset inherits the row's foreground.
+		SLATE_ATTRIBUTE(FSlateColor, ExpanderForegroundColor)
+
+		// Scrollbar owned by the caller, used instead of the tree's own, e.g. to overlay a thin bar on the rows
+		SLATE_ARGUMENT(TSharedPtr<SScrollBar>, ExternalScrollbar)
+
+		// Brush painted behind the rows. Unset keeps the tree view style's background; FStyleDefaults::GetNoBrush()
+		// leaves it clear so whatever is behind the viewer shows through.
+		SLATE_ATTRIBUTE(const FSlateBrush*, BackgroundBrush)
+
 		SLATE_END_ARGS()
 
 	public:
@@ -229,7 +268,25 @@ namespace UE::Editor::DataStorage
 
 		// Set a handler that this viewer will forward its drop operations to.
 		TEDSTABLEVIEWER_API void SetDropHandler(TUniquePtr<FWidgetDropHandler> InDropHandler);
-		
+
+		// Execute the given callback for each row currently displayed (its ancestors expanded), in display order, with its
+		// depth in the tree (0 for a top-level row). Reflects the last tree refresh, which runs on the tick after a model change,
+		// so a row may have been removed since; check IsRowAvailable before reading it. Calls nothing while no rows are shown.
+		TEDSTABLEVIEWER_API void ForEachDisplayedRow(TFunctionRef<void(RowHandle Row, int32 Depth)> InCallback) const;
+
+		// The number of rows ForEachDisplayedRow would visit, without walking them
+		TEDSTABLEVIEWER_API int32 GetNumDisplayedRows() const;
+
+		// Expand or collapse a single row, leaving its children's expansion as it is. For a row with no UI row yet (one not
+		// generated since it was added), ExpandNewRows replaces this request when the row gets its UI row.
+		TEDSTABLEVIEWER_API void SetRowExpansion(RowHandle Row, bool bExpanded);
+
+		// Whether a row is expanded, including a row the tree isn't showing (e.g. filtered out) whose UI row keeps its expansion
+		TEDSTABLEVIEWER_API bool IsRowExpanded(RowHandle Row) const;
+
+		// Discard and regenerate every row widget, e.g. after a change to an argument that is read when a row is generated
+		TEDSTABLEVIEWER_API void RegenerateRows();
+
 	protected:
 		
 		void GetTableViewerRowMapping(const FName& InTableViewerIdentifier, const RowHandle InRow, FMapKey& OutMapKey) const;
@@ -335,5 +392,15 @@ namespace UE::Editor::DataStorage
 
 		// Whether this table viewer is read-only
 		bool bIsReadOnly = false;
+
+		// Forwarded to each row; see the arguments of the same names
+		const FTableRowStyle* RowStyle = nullptr;
+		TAttribute<FMargin> RowPadding;
+		FOnWrapTableViewerRowContent OnWrapRowContent;
+		TAttribute<float> RowContentHeight;
+		TAttribute<EHierarchyViewerExpanderPlacement> ExpanderPlacement;
+		float ExpanderIndentAmount = 12.0f;
+		FMargin ExpanderPadding = FMargin(6.0f, 0.0f, 0.0f, 0.0f);
+		TAttribute<FSlateColor> ExpanderForegroundColor;
 	};
 }

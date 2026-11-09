@@ -481,6 +481,15 @@ namespace UE::Editor::DataStorage
 			case EColumnSizeMode::FillSized: Column.FillSized(Width); break;
 			}
 		}
+		// A fixed width from the column's metadata wins, so a viewer's owner can size columns without registering header widgets.
+		{
+			UE::Editor::DataStorage::FMetaDataEntryView MetaDataEntryView =
+				GetMetaData().FindForColumnsOrGeneric(ColumnTypes, UE::Editor::DataStorage::ColumnFixedWidthName);
+			if (const double* FixedWidth = MetaDataEntryView.TryGetExact<double>())
+			{
+				Column.FixedWidth(static_cast<float>(*FixedWidth));
+			}
+		}
 		return Column;
 	}
 

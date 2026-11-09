@@ -23,6 +23,10 @@ namespace UE::Editor::DataStorage
 	// Set via FColumnMetaData::AddImmutableData(IsReadOnlyExemptName, true) to keep a column's cell interactable in a read-only table viewer
 	inline static const FName IsReadOnlyExemptName("IsReadOnlyExempt");
 
+	// Set via FColumnMetaData::AddImmutableData(ColumnFixedWidthName, Width) with a double, in slate units, to give a column a fixed
+	// width instead of an equal fill share. Wins over an FHeaderWidgetSizeColumn on the column's widget factories.
+	inline static const FName ColumnFixedWidthName("ColumnFixedWidth");
+
 	// Forces columns to report non-editable when read-only, otherwise a no-op
 	class FForceReadOnlyMetaDataView final : public FMetaDataView
 	{

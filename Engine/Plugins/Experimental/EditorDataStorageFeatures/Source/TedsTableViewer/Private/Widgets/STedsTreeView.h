@@ -60,6 +60,9 @@ namespace UE::Editor::DataStorage
 			/** Whether dragging over the tree scrolls it (forwarded to the STreeView) */
 			SLATE_ARGUMENT(bool, AllowDragToScroll);
 
+			/** Scrollbar owned by the caller, used instead of the tree's own (forwarded to the STreeView) */
+			SLATE_ARGUMENT(TSharedPtr<SScrollBar>, ExternalScrollbar);
+
 		SLATE_END_ARGS()
 		
 		void Construct( const FArguments& InArgs, const FOnGetParent& InOnGetParent, RowHandle InWidgetRow );

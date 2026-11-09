@@ -10,7 +10,11 @@
 #include "TedsTableViewerColumn.h"
 #include "TedsTableViewerUtils.h"
 #include "TedsTableViewerWidgetColumns.h"
+#include "Styling/AppStyle.h"
 #include "Widgets/STedsTableViewer.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Views/SExpanderArrow.h"
 
 #define LOCTEXT_NAMESPACE "TedsTableViewerRow"
 
@@ -27,6 +31,12 @@ namespace UE::Editor::DataStorage
 		bShowWires = InArgs._ShowWires;
 		bShowDropIndicator = InArgs._ShowDropIndicator;
 		bIsReadOnly = InArgs._IsReadOnly;
+		// Set before the base Construct, which calls ConstructChildren.
+		OnWrapRowContent = InArgs._OnWrapRowContent;
+		ExpanderPlacement = InArgs._ExpanderPlacement;
+		ExpanderIndentAmount = InArgs._ExpanderIndentAmount;
+		ExpanderPadding = InArgs._ExpanderPadding;
+		ExpanderForegroundColor = InArgs._ExpanderForegroundColor;
 
 		const auto Args = FSuperRowType::FArguments()
 		.Padding(InArgs._Padding)
@@ -35,7 +45,7 @@ namespace UE::Editor::DataStorage
 		.OnDragEnter(this, &STedsTableViewerRow::HandleOnDragEnter)
 		.OnDragLeave(this, &STedsTableViewerRow::HandleOnDragLeave)
 		.OnDrop(this, &STedsTableViewerRow::HandleOnDrop)
-		.Style(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("SceneOutliner.TableViewRow"));
+		.Style(InArgs._Style ? InArgs._Style : &FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("SceneOutliner.TableViewRow"));
 
 		bHasRowToolTip = InArgs._GenerateToolTip && Item != InvalidRowHandle;
 
@@ -90,6 +100,37 @@ namespace UE::Editor::DataStorage
 		// Apply the ReadOnly state to show widgets in a disabled state (e.g. ESlateDrawEffect::DisabledEffect) without full disabled gating
 		return SMultiColumnTableRow<TableViewerItemPtr>::OnPaint(
 			Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled && !bIsReadOnly);
+	}
+
+	void STedsTableViewerRow::ConstructChildren(ETableViewMode::Type InOwnerTableMode, const TAttribute<FMargin>& InPadding,
+		const TSharedRef<SWidget>& InContent)
+	{
+		TSharedRef<SWidget> WrappedContent = OnWrapRowContent.IsBound()
+			? OnWrapRowContent.Execute(Item, SharedThis(this), InContent)
+			: InContent;
+		if (const TSharedPtr<SWidget> LeadingContent = MakeLeadingRowContent())
+		{
+			WrappedContent = SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				// Fill, as STableRow's own expander slot does: SExpanderArrow sizes its wires from its allotted height and
+				// centers the arrow itself.
+				.VAlign(VAlign_Fill)
+				[
+					LeadingContent.ToSharedRef()
+				]
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				[
+					WrappedContent
+				];
+		}
+		SMultiColumnTableRow<TableViewerItemPtr>::ConstructChildren(InOwnerTableMode, InPadding, WrappedContent);
+	}
+
+	TSharedPtr<SWidget> STedsTableViewerRow::MakeLeadingRowContent()
+	{
+		return nullptr;
 	}
 
 	void STedsTableViewerRow::SetupWidgetColumns(ICoreProvider& InStorage, const RowHandle& InUIRowHandle)
@@ -205,19 +246,17 @@ namespace UE::Editor::DataStorage
 			? TableViewerModel->GetColumnIndex(ColumnName) == 0 // If there was no primary column specified, the expander shows up on the leftmost column
 			: PrimaryColumName == ColumnName; // Otherwise it shows up on the primary column only
 			
-		if (bShowExpanderArrow)
+		if (bShowExpanderArrow && ExpanderPlacement == EHierarchyViewerExpanderPlacement::InPrimaryColumn)
 		{
 			return SNew(SBox)
+				.HeightOverride_Lambda([this]() { return GetCurrentItemHeight(); })
 				.MinDesiredHeight(20.0f)
 				[
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
-					.Padding(6.f, 0.f, 0.f, 0.f)
 					[
-						SNew(SExpanderArrow, SharedThis(this))
-						.IndentAmount(12)
-						.ShouldDrawWires(bShowWires)
+						MakeExpander()
 					]
 					+ SHorizontalBox::Slot()
 					.FillWidth(1.0f)
@@ -228,6 +267,33 @@ namespace UE::Editor::DataStorage
 		}
 
 		return ActualWidget;
+	}
+
+	TSharedPtr<SWidget> SHierarchyViewerRow::MakeLeadingRowContent()
+	{
+		return ExpanderPlacement == EHierarchyViewerExpanderPlacement::BeforeRowContent ? TSharedPtr<SWidget>(MakeExpander()) : nullptr;
+	}
+
+	TSharedRef<SWidget> SHierarchyViewerRow::MakeExpander()
+	{
+		TSharedRef<SWidget> Expander = SNew(SExpanderArrow, SharedThis(this))
+			.IndentAmount(ExpanderIndentAmount)
+			.ShouldDrawWires(bShowWires);
+		if (ExpanderForegroundColor.IsSet())
+		{
+			Expander = SNew(SBorder)
+				.BorderImage(FAppStyle::GetNoBrush())
+				.Padding(0.0f)
+				.ForegroundColor(ExpanderForegroundColor)
+				[
+					Expander
+				];
+		}
+		return SNew(SBox)
+			.Padding(ExpanderPadding)
+			[
+				Expander
+			];
 	}
 } // namespace UE::Editor::DataStorage
 
