@@ -245,6 +245,7 @@ void UNiagaraStatelessEmitter::PostLoad()
 	// Ensure our module list is up to date
 	PostTemplateChanged();
 	//CacheParameterCollectionReferences();
+	EnsureSpawnInfoSourceIds(true);
 #endif
 }
 
@@ -291,6 +292,36 @@ bool UNiagaraStatelessEmitter::NeedsLoadForTargetPlatform(const ITargetPlatform*
 void UNiagaraStatelessEmitter::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	FNiagaraDistributionBase::PostEditChangeProperty(this, PropertyChangedEvent);
+	// An entry inserted through the details panel's array controls arrives without an id.
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UNiagaraStatelessEmitter, SpawnInfos))
+	{
+		// A paste over an entry imports the source's id with its value, so the edited entry is the copy when it now shares an id.
+		const FProperty* SpawnInfosProperty = FindFProperty<FProperty>(StaticClass(), GET_MEMBER_NAME_CHECKED(UNiagaraStatelessEmitter, SpawnInfos));
+		const int32 EditedIndex = SpawnInfosProperty ? PropertyChangedEvent.GetArrayIndex(FPropertyChangeEventContainerKey(SpawnInfosProperty)) : INDEX_NONE;
+		if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Duplicate && SpawnInfos.IsValidIndex(EditedIndex))
+		{
+			for (int32 Index = 0; Index < SpawnInfos.Num(); ++Index)
+			{
+				if (Index != EditedIndex && SpawnInfos[Index].SourceId.IsValid() && SpawnInfos[Index].SourceId == SpawnInfos[EditedIndex].SourceId)
+				{
+					SpawnInfos[EditedIndex].SourceId = FGuid::NewGuid();
+					break;
+				}
+			}
+		}
+		// The details panel inserts a duplicate just before its source, so the earlier of an adjacent equal pair is the copy.
+		if (PropertyChangedEvent.ChangeType == EPropertyChangeType::Duplicate)
+		{
+			for (int32 Index = 0; Index + 1 < SpawnInfos.Num(); ++Index)
+			{
+				if (SpawnInfos[Index].SourceId.IsValid() && SpawnInfos[Index].SourceId == SpawnInfos[Index + 1].SourceId)
+				{
+					SpawnInfos[Index].SourceId = FGuid::NewGuid();
+				}
+			}
+		}
+		EnsureSpawnInfoSourceIds(false);
+	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
@@ -538,6 +569,36 @@ void UNiagaraStatelessEmitter::PostTemplateChanged()
 	}
 	Modules = MoveTemp(NewModules);
 	OnTemplateChanged.Broadcast();
+}
+
+void UNiagaraStatelessEmitter::EnsureSpawnInfoSourceIds(bool bFromLoad)
+{
+	TSet<FGuid> SeenIds;
+	for (int32 Index = 0; Index < SpawnInfos.Num(); ++Index)
+	{
+		// The details panel's duplicate copies its source's id, so the later of two equal ids counts as missing.
+		if (SpawnInfos[Index].SourceId.IsValid() && !SeenIds.Contains(SpawnInfos[Index].SourceId))
+		{
+			SeenIds.Add(SpawnInfos[Index].SourceId);
+			continue;
+		}
+		if (!bFromLoad)
+		{
+			SpawnInfos[Index].SourceId = FGuid::NewGuid();
+			SeenIds.Add(SpawnInfos[Index].SourceId);
+			continue;
+		}
+		// Ids are only unique per emitter, so position alone keeps them stable across loads, cooks, copies and diffs.
+		uint64 Seed = Index;
+		FGuid SourceId = FGuid::NewDeterministicGuid(TEXT("NiagaraStatelessSpawnInfo"), Seed);
+		while (FindSpawnInfoBySourceId(SourceId) != nullptr)
+		{
+			Seed += SpawnInfos.Num();
+			SourceId = FGuid::NewDeterministicGuid(TEXT("NiagaraStatelessSpawnInfo"), Seed);
+		}
+		SpawnInfos[Index].SourceId = SourceId;
+		SeenIds.Add(SourceId);
+	}
 }
 
 void UNiagaraStatelessEmitter::CacheParameterCollectionReferences()

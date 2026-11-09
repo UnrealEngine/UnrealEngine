@@ -68,8 +68,10 @@ public:
 	FOnTemplateChanged& GetOnTemplateChanged() { return OnTemplateChanged; }
 
 protected:
-	void PostTemplateChanged();
 	void CacheParameterCollectionReferences();
+	/** Load passes bFromLoad so unsaved ids are stable across cooks; an edit's ids get saved, so they are fresh and never reuse a removed entry's. */
+	void EnsureSpawnInfoSourceIds(bool bFromLoad);
+	void PostTemplateChanged();
 #endif
 
 public:

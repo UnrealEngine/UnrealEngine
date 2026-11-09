@@ -2,11 +2,13 @@
 
 #include "ViewModels/Stack/NiagaraStackStatelessEmitterSpawnGroup.h"
 
+#include "AssetOperations/NiagaraStatelessAssetOperations.h"
 #include "NiagaraTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include "IDetailTreeNode.h"
 #include "NiagaraEditorStyle.h"
+#include "NiagaraEditorUtilities.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 #include "Stateless/NiagaraDistributionPropertyCustomization.h"
@@ -59,9 +61,9 @@ namespace NiagaraStackStatelessEmitterSpawnGroupPrivate
 		return false;
 	}
 
-	FText GetPasteTransactionText(const UNiagaraClipboardContent* ClipboardContent)
+	FText GetPasteTransactionText(const UNiagaraStatelessEmitter* StatelessEmitter)
 	{
-		return LOCTEXT("PasteSpawnInfoTransaction", "Paste spawn info(s).");
+		return FNiagaraEditorUtilities::MakeEmitterObjectTransactionText(LOCTEXT("PasteSpawnInfoTransaction", "Paste spawn info(s)"), StatelessEmitter, FText());
 	}
 
 	bool Paste(UNiagaraStatelessEmitter* StatelessEmitter, const UNiagaraClipboardContent* ClipboardContent)
@@ -72,26 +74,16 @@ namespace NiagaraStackStatelessEmitterSpawnGroupPrivate
 			for (const FNiagaraClipboardPortableValue& PortableValue : ClipboardContent->PortableValues)
 			{
 				TOptional<FNiagaraStatelessSpawnInfo> NewSpawnInfo = ConvertPortableValue(PortableValue);
-				if (!NewSpawnInfo.IsSet())
-				{
-					continue;
-				}
-
-				if (!bHasPastedValues)
+				if (NewSpawnInfo.IsSet())
 				{
 					bHasPastedValues = true;
-					StatelessEmitter->Modify();
+					UE::Niagara::AssetOperations::CreateSpawnInfo(*StatelessEmitter, NewSpawnInfo.GetValue(), false, false);
 				}
-
-				FNiagaraStatelessSpawnInfo& SpawnInfo = StatelessEmitter->AddSpawnInfo();
-				SpawnInfo = NewSpawnInfo.GetValue();
-				// Re-assigned because the paste above overwrote the one AddSpawnInfo set with the copied entry's id.
-				SpawnInfo.SourceId = FGuid::NewGuid();
 			}
 
 			if (bHasPastedValues)
 			{
-				StatelessEmitter->PostEditChange();
+				UE::Niagara::AssetOperations::FinishSpawnInfosChange(*StatelessEmitter);
 			}
 		}
 
@@ -129,10 +121,11 @@ private:
 class FNiagaraStackStatelessEmitterSpawnGroupAddUtilities : public TNiagaraStackItemGroupAddUtilities<FGuid>
 {
 public:
-	FNiagaraStackStatelessEmitterSpawnGroupAddUtilities(UNiagaraStatelessEmitter* StatelessEmitter, FOnItemAdded InOnItemAdded)
+	FNiagaraStackStatelessEmitterSpawnGroupAddUtilities(UNiagaraStatelessEmitter* StatelessEmitter, TSharedRef<FNiagaraSystemViewModel> SystemViewModel, FOnItemAdded InOnItemAdded)
 		: TNiagaraStackItemGroupAddUtilities(LOCTEXT("AddUtilitiesName", "Spawn Data"), EAddMode::AddFromAction, true, false, InOnItemAdded)
 	{
 		StatelessEmitterWeak = StatelessEmitter;
+		SystemViewModelWeak = SystemViewModel;
 	}
 
 	virtual void AddItemDirectly() override 
@@ -153,24 +146,30 @@ public:
 		{
 			TSharedRef<FNiagaraStatelessEmitterAddSpawnInfoAction> AddSpawnInfoAction = StaticCastSharedRef<FNiagaraStatelessEmitterAddSpawnInfoAction>(AddAction);
 
-			FScopedTransaction ScopedTransaction(LOCTEXT("AddNewSpawnInfoTransaction", "Add new spawn data"));
-			StatelessEmitter->Modify();
-
-			FNiagaraStatelessSpawnInfo& SpawnInfo = StatelessEmitter->AddSpawnInfo();
-			SpawnInfo.Type = AddSpawnInfoAction->GetSpawnInfoType();
-			OnItemAdded.ExecuteIfBound(SpawnInfo.SourceId);
+			FNiagaraStatelessSpawnInfo InitialValue;
+			InitialValue.Type = AddSpawnInfoAction->GetSpawnInfoType();
+			FScopedTransaction ScopedTransaction(UE::Niagara::AssetOperations::MakeSpawnInfoTransactionText(LOCTEXT("AddNewSpawnInfoTransaction", "Add new spawn data"), *StatelessEmitter, InitialValue.Type));
+			const FGuid AddedId = UE::Niagara::AssetOperations::CreateSpawnInfo(*StatelessEmitter, InitialValue, false);
+			// Selected here because the add's notification can rebuild the stack, finalizing the group.
+			if (TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = SystemViewModelWeak.Pin())
+			{
+				SystemViewModel->GetSelectionViewModel()->EmptySelection();
+				SystemViewModel->GetSelectionViewModel()->AddEntryToSelectionBySelectionIdDeferred(AddedId);
+			}
+			OnItemAdded.ExecuteIfBound(AddedId);
 		}
 	}
 
 private:
 	TWeakObjectPtr<UNiagaraStatelessEmitter> StatelessEmitterWeak;
+	TWeakPtr<FNiagaraSystemViewModel> SystemViewModelWeak;
 };
 
 void UNiagaraStackStatelessEmitterSpawnGroup::Initialize(FRequiredEntryData InRequiredEntryData, UNiagaraStatelessEmitter* InStatelessEmitter)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackStatelessEmitterSpawnGroup::Initialize, NiagaraChannel);
 
-	AddUtilities = MakeShared<FNiagaraStackStatelessEmitterSpawnGroupAddUtilities>(InStatelessEmitter,
+	AddUtilities = MakeShared<FNiagaraStackStatelessEmitterSpawnGroupAddUtilities>(InStatelessEmitter, InRequiredEntryData.SystemViewModel,
 		FNiagaraStackStatelessEmitterSpawnGroupAddUtilities::FOnItemAdded::CreateUObject(this, &UNiagaraStackStatelessEmitterSpawnGroup::OnSpawnInfoAdded));
 	Super::Initialize(
 		InRequiredEntryData,
@@ -217,8 +216,11 @@ void UNiagaraStackStatelessEmitterSpawnGroup::RefreshChildrenInternal(const TArr
 
 void UNiagaraStackStatelessEmitterSpawnGroup::OnSpawnInfoAdded(FGuid AddedItemId)
 {
-	GetSystemViewModel()->GetSelectionViewModel()->EmptySelection();
-	GetSystemViewModel()->GetSelectionViewModel()->AddEntryToSelectionBySelectionIdDeferred(AddedItemId);
+	// The add's notification may already have rebuilt the stack.
+	if (IsFinalized())
+	{
+		return;
+	}
 	UNiagaraStatelessEmitter* StatelessEmitter = StatelessEmitterWeak.Get();
 	if (StatelessEmitter != nullptr)
 	{
@@ -232,11 +234,8 @@ void UNiagaraStackStatelessEmitterSpawnGroup::OnChildRequestDelete(FGuid DeleteI
 	UNiagaraStatelessEmitter* StatelessEmitter = StatelessEmitterWeak.Get();
 	if (StatelessEmitter != nullptr)
 	{
-		int32 IndexToDelete = StatelessEmitter->IndexOfSpawnInfoBySourceId(DeleteItemId);
-		if (IndexToDelete != INDEX_NONE)
+		if (UE::Niagara::AssetOperations::RemoveSpawnInfo(*StatelessEmitter, DeleteItemId, false) && !IsFinalized())
 		{
-			StatelessEmitter->Modify();
-			StatelessEmitter->RemoveSpawnInfoBySourceId(DeleteItemId);
 			RefreshChildren();
 		}
 	}
@@ -249,13 +248,13 @@ bool UNiagaraStackStatelessEmitterSpawnGroup::TestCanPasteWithMessage(const UNia
 
 FText UNiagaraStackStatelessEmitterSpawnGroup::GetPasteTransactionText(const UNiagaraClipboardContent* ClipboardContent) const
 {
-	return NiagaraStackStatelessEmitterSpawnGroupPrivate::GetPasteTransactionText(ClipboardContent);
+	return NiagaraStackStatelessEmitterSpawnGroupPrivate::GetPasteTransactionText(GetStatelessEmitter());
 }
 
 void UNiagaraStackStatelessEmitterSpawnGroup::Paste(const UNiagaraClipboardContent* ClipboardContent, FText& OutPasteWarning)
 {
 	UNiagaraStatelessEmitter* StatelessEmitter = GetStatelessEmitter();
-	if (NiagaraStackStatelessEmitterSpawnGroupPrivate::Paste(StatelessEmitter, ClipboardContent))
+	if (NiagaraStackStatelessEmitterSpawnGroupPrivate::Paste(StatelessEmitter, ClipboardContent) && !IsFinalized())
 	{
 		OnDataObjectModified().Broadcast({ StatelessEmitter }, ENiagaraDataObjectChange::Changed);
 		RefreshChildren();
@@ -344,7 +343,7 @@ bool UNiagaraStackStatelessEmitterSpawnItem::TestCanPasteWithMessage(const UNiag
 
 FText UNiagaraStackStatelessEmitterSpawnItem::GetPasteTransactionText(const UNiagaraClipboardContent* ClipboardContent) const
 {
-	return NiagaraStackStatelessEmitterSpawnGroupPrivate::GetPasteTransactionText(ClipboardContent);
+	return NiagaraStackStatelessEmitterSpawnGroupPrivate::GetPasteTransactionText(GetStatelessEmitter());
 }
 
 void UNiagaraStackStatelessEmitterSpawnItem::Paste(const UNiagaraClipboardContent* ClipboardContent, FText& OutPasteWarning)
@@ -352,7 +351,8 @@ void UNiagaraStackStatelessEmitterSpawnItem::Paste(const UNiagaraClipboardConten
 	UNiagaraStatelessEmitter* StatelessEmitter = GetStatelessEmitter();
 	if (NiagaraStackStatelessEmitterSpawnGroupPrivate::Paste(StatelessEmitter, ClipboardContent))
 	{
-		if (UNiagaraStackStatelessEmitterSpawnGroup* SpawnGroup = GetTypedOuter<UNiagaraStackStatelessEmitterSpawnGroup>())
+		UNiagaraStackStatelessEmitterSpawnGroup* SpawnGroup = GetTypedOuter<UNiagaraStackStatelessEmitterSpawnGroup>();
+		if (SpawnGroup && !SpawnGroup->IsFinalized())
 		{
 			SpawnGroup->OnDataObjectModified().Broadcast({ StatelessEmitter }, ENiagaraDataObjectChange::Changed);
 			SpawnGroup->RefreshChildren();
@@ -368,7 +368,10 @@ bool UNiagaraStackStatelessEmitterSpawnItem::TestCanDeleteWithMessage(FText& Out
 
 FText UNiagaraStackStatelessEmitterSpawnItem::GetDeleteTransactionText() const
 {
-	return LOCTEXT("DeleteSpawnTransaction", "Delete spawn data");
+	const UNiagaraStatelessEmitter* StatelessEmitter = GetStatelessEmitter();
+	const FNiagaraStatelessSpawnInfo* SpawnInfo = GetSpawnInfo();
+	const FText Action = LOCTEXT("DeleteSpawnTransaction", "Delete spawn data");
+	return StatelessEmitter && SpawnInfo ? UE::Niagara::AssetOperations::MakeSpawnInfoTransactionText(Action, *StatelessEmitter, SpawnInfo->Type) : Action;
 }
 
 void UNiagaraStackStatelessEmitterSpawnItem::Delete()
@@ -499,10 +502,18 @@ void UNiagaraStackStatelessEmitterSpawnItem::SetIsEnabledInternal(bool bInIsEnab
 	FNiagaraStatelessSpawnInfo* SpawnInfo = GetSpawnInfo();
 	if (StatelessEmitter && SpawnInfo && SpawnInfo->bEnabled != bInIsEnabled)
 	{
-		FScopedTransaction ScopedTransaction(LOCTEXT("ChangeStatelessSpawnInfoEnabledTransaction", "Change spawn info enabled"));
-		StatelessEmitter->Modify();
-		SpawnInfo->bEnabled = bInIsEnabled;
-		StatelessEmitter->PostEditChange();
+		FScopedTransaction ScopedTransaction(UE::Niagara::AssetOperations::MakeSpawnInfoTransactionText(LOCTEXT("ChangeStatelessSpawnInfoEnabledTransaction", "Change spawn info enabled"), *StatelessEmitter, SpawnInfo->Type));
+		FNiagaraStatelessSpawnInfo NewValue = *SpawnInfo;
+		NewValue.bEnabled = bInIsEnabled;
+		// Finished locally, since the operation's notification rebuilds every stack, finalizing rows a multi-selection loop still holds;
+		// a row an earlier edit in the loop already finalized has nothing local to refresh, so the notification must.
+		const bool bRowFinalized = IsFinalized();
+		UE::Niagara::AssetOperations::SetSpawnInfo(*StatelessEmitter, *SpawnInfo, NewValue, false, bRowFinalized);
+		if (bRowFinalized)
+		{
+			return;
+		}
+		static_cast<UObject*>(StatelessEmitter)->PostEditChange();
 
 		TArray<UObject*> ChangedObjects;
 		ChangedObjects.Add(StatelessEmitter);

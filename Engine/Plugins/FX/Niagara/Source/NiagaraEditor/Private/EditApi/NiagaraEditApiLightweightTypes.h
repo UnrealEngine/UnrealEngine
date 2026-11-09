@@ -5,69 +5,130 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
+#include "EditApi/NiagaraEditApiTypes.h"
 #include "Misc/CoreMiscDefines.h"
 #include "Misc/Guid.h"
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraSystemEmitterState.h"
+#include "PropertyBindingPath.h"
 #include "Stateless/NiagaraStatelessDistribution.h"
 #include "Stateless/NiagaraStatelessSpawnInfo.h"
+#include "Templates/TypeHash.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
 
 #include "NiagaraEditApiLightweightTypes.generated.h"
 
-// This header is Internal rather than Public because nothing consumes it from C++: Python reaches the API through
-// reflection at runtime. That also lets it include Niagara's own Internal stateless types, so every enum here is the
-// engine's own and none are mirrored.
+class UNiagaraStatelessEmitter;
 
+/**
+* One spawn entry of one lightweight emitter: a burst or a rate in the emitter's Spawn group.
+* GetSpawnInfos and CreateSpawnInfo return them, and an id is only accepted with its own emitter, even after a copy.
+*/
+USTRUCT(meta = (PythonType))
+struct FNiagaraEditApiLightweightSpawnInfoId
+{
+	GENERATED_BODY()
+
+	/** A copy keeps its entries' SourceIds, so this is what tells them apart. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<UNiagaraStatelessEmitter> Emitter = nullptr;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FGuid SourceId;
+
+	bool operator==(const FNiagaraEditApiLightweightSpawnInfoId& Other) const { return Emitter == Other.Emitter && SourceId == Other.SourceId; }
+	friend uint32 GetTypeHash(const FNiagaraEditApiLightweightSpawnInfoId& Id) { return HashCombineFast(GetTypeHash(Id.Emitter), GetTypeHash(Id.SourceId)); }
+};
+
+template<>
+struct TStructOpsTypeTraits<FNiagaraEditApiLightweightSpawnInfoId> : public TStructOpsTypeTraitsBase2<FNiagaraEditApiLightweightSpawnInfoId>
+{
+	enum { WithIdenticalViaEquality = true };
+};
+
+/**
+* One distribution, a value authored as a constant, range, curve, array or user parameter binding, such as a module's lifetime.
+* Lives on a lightweight module, or on the emitter for its state. GetDistributions returns them.
+*/
+USTRUCT(meta = (PythonType))
+struct FNiagaraEditApiLightweightDistributionRef
+{
+	GENERATED_BODY()
+
+	FNiagaraEditApiLightweightDistributionRef() = default;
+	FNiagaraEditApiLightweightDistributionRef(UObject* InOwner, const FPropertyBindingPath& InPath) : Owner(InOwner), Path(InPath) {}
+
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<UObject> Owner = nullptr;
+
+	/** The distribution's property path on the owner: LifetimeDistribution, or Parameter0.XChannelDistribution. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FPropertyBindingPath Path;
+
+	bool operator==(const FNiagaraEditApiLightweightDistributionRef& Other) const { return Owner == Other.Owner && Path == Other.Path; }
+
+	/** For messages only, never parsed back. */
+	FString ToDisplayString() const { return Path.ToString(); }
+};
+
+template<>
+struct TStructOpsTypeTraits<FNiagaraEditApiLightweightDistributionRef> : public TStructOpsTypeTraitsBase2<FNiagaraEditApiLightweightDistributionRef>
+{
+	enum { WithIdenticalViaEquality = true };
+};
+
+/** Whether SetDistributionBinding would take a user parameter, and if not, why. */
+USTRUCT(meta = (PythonType))
+struct FNiagaraEditApiLightweightBindingCheck
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bCanBind = false;
+
+	/** What the setter would raise; empty when bCanBind. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString Reason;
+};
+
+/** A snapshot of one distribution's authored state, as GetDistribution reads it. */
 USTRUCT(meta = (PythonType))
 struct FNiagaraEditApiDistributionInfo
 {
 	GENERATED_BODY()
 
 	UPROPERTY(meta = (PythonReadOnly))
-	bool bIsValid = false;
+	FNiagaraEditApiLightweightDistributionRef Distribution;
 
-	/** Why the lookup failed, when bIsValid is false. */
-	UPROPERTY(meta = (PythonReadOnly))
-	FString Error;
-
-	UPROPERTY(meta = (PythonReadOnly))
-	FName PropertyName;
-
-	/** An integer distribution, which takes only a constant or a range and ignores lookup and interpolation. */
+	/** Takes only a constant or a range, through the Int setters. */
 	UPROPERTY(meta = (PythonReadOnly))
 	bool bIsInteger = false;
 
 	UPROPERTY(meta = (PythonReadOnly))
 	ENiagaraDistributionMode Mode = ENiagaraDistributionMode::UniformConstant;
 
-	/** Modes the engine accepts for this property, honouring its Disable*Distribution metadata. Broader than what
-		this API can write: Expression and ColorGradient have no setter here. Use SettableModes for that. */
+	/** Modes the property accepts, including some this API cannot write. */
 	UPROPERTY(meta = (PythonReadOnly))
 	TArray<ENiagaraDistributionMode> AllowedModes;
 
-	/** The subset of AllowedModes this API can actually author. */
+	/** The AllowedModes this API can write. */
 	UPROPERTY(meta = (PythonReadOnly))
 	TArray<ENiagaraDistributionMode> SettableModes;
 
-	/** 1 float, 2 vector2, 3 vector3/position, 4 vector4/colour. Value arrays are interleaved by channel. */
+	/** 1 float, 2 vector2, 3 vector3/position, 4 vector4/colour. */
 	UPROPERTY(meta = (PythonReadOnly))
 	int32 NumChannels = 0;
 
-	/**
-	* Authored values, interleaved: entry * NumChannels + channel. Empty for curve and gradient modes, and for an
-	* integer distribution, which reads through IntValues instead. Exactly one of the two is ever populated, so a
-	* caller that ignores bIsInteger finds nothing rather than a rounded number.
-	*/
+	/** Interleaved as entry * NumChannels + channel. Empty for curves, gradients and integer distributions. */
 	UPROPERTY(meta = (PythonReadOnly))
 	TArray<float> FloatValues;
 
-	/** Min and Max of an integer distribution, read exactly. Empty unless bIsInteger. */
+	/** Min and Max, exactly. Empty unless bIsInteger. */
 	UPROPERTY(meta = (PythonReadOnly))
 	TArray<int32> IntValues;
 
-	/** Per-particle index source for Array mode, e.g. Random, ParticlesNormalizedAge, UniqueID. */
+	/** What indexes the table per particle, e.g. Random, ParticlesNormalizedAge, UniqueID. */
 	UPROPERTY(meta = (PythonReadOnly))
 	FName LookupValue;
 
@@ -80,18 +141,15 @@ struct FNiagaraEditApiDistributionInfo
 	UPROPERTY(meta = (PythonReadOnly))
 	ENiagaraDistributionInterpolationMode InterpolationMode = ENiagaraDistributionInterpolationMode::Linear;
 
+	/** The bound user parameter in Binding mode, otherwise None. Its type is the distribution's own, which a bound parameter must match. */
 	UPROPERTY(meta = (PythonReadOnly))
-	FString Binding;
+	FNiagaraApiVariableDescriptor Binding;
 
-	/** The type this distribution binds, which is its own type; it is not the type of whatever Binding names. */
-	UPROPERTY(meta = (PythonReadOnly))
-	FString BindingTypeName;
-
-	/** Key times, in curve modes only. Values stays empty there, since a curve has no authored channel array. */
+	/** Curve modes only: every channel's key times, sorted, since the editor keys channels independently. */
 	UPROPERTY(meta = (PythonReadOnly))
 	TArray<float> CurveTimes;
 
-	/** Key values matching CurveTimes, interleaved by channel: one channel for UniformCurve, NumChannels otherwise. */
+	/** Each channel's value at each of CurveTimes, interleaved by channel: one channel for UniformCurve, NumChannels otherwise. */
 	UPROPERTY(meta = (PythonReadOnly))
 	TArray<float> CurveValues;
 };

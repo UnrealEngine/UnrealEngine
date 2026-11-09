@@ -13,6 +13,7 @@
 #include "NiagaraEmitterFactoryNew.h"
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraSpriteRendererProperties.h"
+#include "NiagaraScript.h"
 #include "NiagaraScriptMergeManager.h"
 #include "NiagaraSystemEditorData.h"
 #include "UObject/UObjectGlobals.h"
@@ -124,8 +125,20 @@ FOnEmitterListChanged& OnEmitterListChanged()
 	return Delegate;
 }
 
+bool CanAddEmitters(const UNiagaraSystem& System)
+{
+	const UNiagaraScript* SpawnScript = System.GetSystemSpawnScript();
+	const UNiagaraScript* UpdateScript = System.GetSystemUpdateScript();
+	return SpawnScript && UpdateScript && SpawnScript->GetLatestSource() && UpdateScript->GetLatestSource();
+}
+
 FGuid AddEmitter(UNiagaraSystem& System, UNiagaraEmitter& Emitter, FGuid EmitterVersion, bool bCreateCopy, bool bShouldTransact)
 {
+	if (!CanAddEmitters(System))
+	{
+		return FGuid();
+	}
+
 	// Kill all system instances before modifying the emitter handle list to prevent accessing deleted data.
 	FNiagaraEditorUtilities::KillSystemInstances(System);
 
@@ -328,7 +341,7 @@ bool RenameEmitter(UNiagaraSystem& System, const FGuid& EmitterHandleId, FName N
 FGuid AddStatelessEmitter(UNiagaraSystem& System, FName RequestedName, bool bShouldTransact)
 {
 	FText NameError;
-	if (!RequestedName.IsNone() && !ValidateEmitterName(RequestedName, NameError))
+	if (!CanAddEmitters(System) || (!RequestedName.IsNone() && !ValidateEmitterName(RequestedName, NameError)))
 	{
 		return FGuid();
 	}
@@ -368,7 +381,7 @@ FGuid CopyEmitterHandle(UNiagaraSystem& SourceSystem, const FGuid& SourceEmitter
 {
 	const FNiagaraEmitterHandle* FoundHandle = Private::FindHandle(SourceSystem, SourceEmitterHandleId);
 	FText NameError;
-	if (FoundHandle == nullptr || (!RequestedName.IsNone() && !ValidateEmitterName(RequestedName, NameError)))
+	if (FoundHandle == nullptr || !CanAddEmitters(TargetSystem) || (!RequestedName.IsNone() && !ValidateEmitterName(RequestedName, NameError)))
 	{
 		return FGuid();
 	}

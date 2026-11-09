@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "Kismet/BlueprintFunctionLibrary.h"
 #include "NiagaraEditApiLightweightTypes.h"
+#include "UObject/Object.h"
 
 #include "NiagaraEditApiLightweight.generated.h"
 
@@ -12,129 +12,113 @@ class UNiagaraStatelessModule;
 class UNiagaraSystem;
 
 /**
-* Editor-only authoring operations for lightweight (stateless) emitters.
+* Authoring for lightweight (stateless) emitters: the edits a plain property write cannot make safely.
 *
-* Emitters and modules are passed as objects, and their plain properties are read and written by reflection. What is
-* here is what reflection cannot do safely: registering an emitter handle, and writing distributions, whose authored
-* and runtime values are separate fields that must be updated together.
+* A lightweight emitter is the handle's StatelessEmitter. It has a fixed set of modules, switched on or off, whose plain
+* settings are properties; spawn entries, addressed by NiagaraEditApiLightweightSpawnInfoId; and distributions, addressed by
+* NiagaraEditApiLightweightDistributionRef, whose authored and runtime values change together.
 *
-* Navigation is reflection too, so there are no getters here for it: a system's EmitterHandles gives each handle's
-* Name, EmitterMode and StatelessEmitter, and an emitter's Modules gives its modules.
-*
-* Modules are not added or removed: the emitter template owns a fixed module class list and the emitter instantiates
-* one of each, so authoring is enable plus configure.
-*
-* Mutating calls return a failure reason, empty on success.
+* A failure raises and leaves the asset unchanged. A write is one undo step, titled as the stack titles the same edit.
 */
-UCLASS(meta = (PythonType))
-class UNiagaraEditApiLightweight : public UBlueprintFunctionLibrary
+UCLASS()
+class UNiagaraEditApiLightweight : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	/**
-	* Adds a new lightweight emitter handle, templated on NiagaraStatelessEmitterDefault with one spawn info and a
-	* default sprite renderer. Returns the name it was given, which is the requested one made unique.
-	*/
+	/** Uniquely named, with the default template, one spawn entry and a sprite renderer. */
 	UFUNCTION(meta = (PythonCallable))
-	static FName CreateLightweightEmitter(UNiagaraSystem* System, FName RequestedName, FString& OutError);
+	FNiagaraEmitterHandle AddLightweightEmitter(UNiagaraSystem* System, bool bShouldTransact = true);
 
-	/** Copies a handle, preserving its mode, and returns the new handle's name. SourceSystem and TargetSystem may be the same system. */
+	/** Keeps the handle's mode and gives the copy a unique name. The systems may be the same. */
 	UFUNCTION(meta = (PythonCallable))
-	static FName CopyEmitterHandle(UNiagaraSystem* SourceSystem, FGuid SourceEmitterHandleId, UNiagaraSystem* TargetSystem, FName RequestedName, FString& OutError);
+	FNiagaraEmitterHandle CopyEmitterHandle(UNiagaraSystem* SourceSystem, FGuid SourceEmitterHandleId, UNiagaraSystem* TargetSystem, bool bShouldTransact = true);
 
-	/** Whether this module may be switched off. Most stock modules are mandatory, and it is a C++ query rather than a property. */
+	/** One module per class the template lists, enabled or not. */
 	UFUNCTION(meta = (PythonCallable))
-	static bool CanDisableModule(const UNiagaraStatelessModule* Module);
+	TArray<UNiagaraStatelessModule*> GetModules(const UNiagaraStatelessEmitter* Emitter) const;
 
-	/** Fails when the module reports it cannot be disabled, rather than writing a flag the emitter build ignores. */
+	/** False for a mandatory module, which SetModuleEnabled and RemoveModule refuse. */
 	UFUNCTION(meta = (PythonCallable))
-	static FString SetModuleEnabled(UNiagaraStatelessModule* Module, bool bEnabled);
+	bool CanDisableModule(const UNiagaraStatelessModule* Module) const;
 
-	/** Distribution property paths on this module. Dotted where a module nests them, e.g. Parameter0.XChannelDistribution. */
+	/** Keeps the module's settings. The current value records nothing. */
 	UFUNCTION(meta = (PythonCallable))
-	static TArray<FName> GetDistributionPaths(const UObject* Object);
+	void SetModuleEnabled(UNiagaraStatelessModule* Module, bool bEnabled, bool bShouldTransact = true);
 
-	/** Refused if a range's runtime Min or Max disagrees with its authored ChannelConstantsAndRanges. */
+	/** The stack's delete: resets the settings to their defaults and disables the module. */
 	UFUNCTION(meta = (PythonCallable))
-	static FString SetEmitterState(UNiagaraStatelessEmitter* Emitter, const FNiagaraEmitterStateData& State);
+	void RemoveModule(UNiagaraStatelessModule* Module, bool bShouldTransact = true);
 
-	/** In SpawnInfos order; Python cannot read SourceId off the entries themselves. An entry saved without one is given one here, so every entry is addressable. */
+	/** A detached copy to edit for SetEmitterState; editing the struct read off the emitter's property writes through to it, outside any transaction. */
 	UFUNCTION(meta = (PythonCallable))
-	static TArray<FGuid> GetSpawnInfoIds(UNiagaraStatelessEmitter* Emitter);
-
-	/** Returns the new entry's SourceId. */
-	UFUNCTION(meta = (PythonCallable))
-	static FGuid AddSpawnInfo(UNiagaraStatelessEmitter* Emitter, ENiagaraStatelessSpawnInfoType Type, FString& OutError);
+	FNiagaraEmitterStateData GetEmitterState(const UNiagaraStatelessEmitter* Emitter) const;
 
 	/** Refused if a range's runtime Min or Max disagrees with its authored ChannelConstantsAndRanges. */
 	UFUNCTION(meta = (PythonCallable))
-	static FString SetSpawnInfo(UNiagaraStatelessEmitter* Emitter, FGuid SourceId, const FNiagaraStatelessSpawnInfo& SpawnInfo);
+	void SetEmitterState(UNiagaraStatelessEmitter* Emitter, const FNiagaraEmitterStateData& State, bool bShouldTransact = true);
+
+	/** In stack order. */
+	UFUNCTION(meta = (PythonCallable))
+	TArray<FNiagaraEditApiLightweightSpawnInfoId> GetSpawnInfos(UNiagaraStatelessEmitter* Emitter) const;
 
 	UFUNCTION(meta = (PythonCallable))
-	static FString RemoveSpawnInfo(UNiagaraStatelessEmitter* Emitter, FGuid SourceId);
+	FNiagaraStatelessSpawnInfo GetSpawnInfo(const UNiagaraStatelessEmitter* Emitter, const FNiagaraEditApiLightweightSpawnInfoId& SpawnInfo) const;
+
+	/** Appends InitialValue under a new id. Refused under the same checks as SetSpawnInfo. */
+	UFUNCTION(meta = (PythonCallable))
+	FNiagaraEditApiLightweightSpawnInfoId CreateSpawnInfo(UNiagaraStatelessEmitter* Emitter, const FNiagaraStatelessSpawnInfo& InitialValue, bool bShouldTransact = true);
+
+	/** Never creates an entry. Refused if a range's runtime Min or Max disagrees with its authored ChannelConstantsAndRanges. */
+	UFUNCTION(meta = (PythonCallable))
+	void SetSpawnInfo(UNiagaraStatelessEmitter* Emitter, const FNiagaraEditApiLightweightSpawnInfoId& SpawnInfo, const FNiagaraStatelessSpawnInfo& Value, bool bShouldTransact = true);
 
 	UFUNCTION(meta = (PythonCallable))
-	static FNiagaraEditApiDistributionInfo GetDistribution(const UObject* Object, FName PropertyPath);
+	void RemoveSpawnInfo(UNiagaraStatelessEmitter* Emitter, const FNiagaraEditApiLightweightSpawnInfoId& SpawnInfo, bool bShouldTransact = true);
 
-	/** Value holds one entry of NumChannels, or a single float to broadcast to every channel. */
+	/** Object is a lightweight module, or a lightweight emitter for its state distributions. */
 	UFUNCTION(meta = (PythonCallable))
-	static FString SetDistributionConstant(UObject* Object, FName PropertyPath, const TArray<float>& Value);
+	TArray<FNiagaraEditApiLightweightDistributionRef> GetDistributions(UObject* Object) const;
 
-	/** Min and Max each hold one entry of NumChannels, or a single float to broadcast to every channel. */
 	UFUNCTION(meta = (PythonCallable))
-	static FString SetDistributionRange(UObject* Object, FName PropertyPath, const TArray<float>& Min, const TArray<float>& Max);
+	FNiagaraEditApiDistributionInfo GetDistribution(const FNiagaraEditApiLightweightDistributionRef& Distribution) const;
 
-	/**
-	* The only way to write a distribution flagged bIsInteger; the float setters reject those.
-	*
-	* A float holds whole numbers exactly only to 16777216, so a larger value passed as a float has already been
-	* rounded by the time any setter sees it. These take int32 and so cover the full range.
-	*/
+	/** Value holds NumChannels floats, or one for every channel. */
 	UFUNCTION(meta = (PythonCallable))
-	static FString SetIntDistributionConstant(UObject* Object, FName PropertyPath, int32 Value);
+	void SetDistributionConstant(const FNiagaraEditApiLightweightDistributionRef& Distribution, const TArray<float>& Value, bool bShouldTransact = true);
+
+	/** Min and Max each hold NumChannels floats, or one for every channel. */
+	UFUNCTION(meta = (PythonCallable))
+	void SetDistributionRange(const FNiagaraEditApiLightweightDistributionRef& Distribution, const TArray<float>& Min, const TArray<float>& Max, bool bShouldTransact = true);
+
+	/** For integer distributions, which the float setters refuse. */
+	UFUNCTION(meta = (PythonCallable))
+	void SetIntDistributionConstant(const FNiagaraEditApiLightweightDistributionRef& Distribution, int32 Value, bool bShouldTransact = true);
 
 	/** Equal bounds give a constant. */
 	UFUNCTION(meta = (PythonCallable))
-	static FString SetIntDistributionRange(UObject* Object, FName PropertyPath, int32 Min, int32 Max);
+	void SetIntDistributionRange(const FNiagaraEditApiLightweightDistributionRef& Distribution, int32 Min, int32 Max, bool bShouldTransact = true);
 
 	/**
-	* User parameters this emitter's distributions bind but its owning system does not have, which is what a copy
-	* between systems leaves behind. Such an emitter compiles clean and renders nothing, so the names are reported
-	* rather than the parameters being created: what they should default to is the caller's decision.
+	* A per-particle lookup table, Values interleaved as entry * NumChannels + channel. NAME_None keeps the current LookupValue.
+	* UniqueID with no interpolation gives a discrete palette; ParticlesNormalizedAge with Linear gives a ramp.
 	*/
 	UFUNCTION(meta = (PythonCallable))
-	static TArray<FName> GetUnresolvedBindings(const UNiagaraStatelessEmitter* Emitter);
+	void SetDistributionArray(const FNiagaraEditApiLightweightDistributionRef& Distribution, const TArray<float>& Values, FName LookupValue, ENiagaraDistributionAddressMode AddressMode, ENiagaraDistributionInterpolationMode InterpolationMode, bool bShouldTransact = true);
 
-	/**
-	* A lookup table indexed per particle, interleaved as entry * NumChannels + channel.
-	*
-	* Index by UniqueID with InterpolationMode None for a discrete palette, or by ParticlesNormalizedAge with Linear
-	* for a ramp. Pass NAME_None to keep the current lookup. Array mode owns the time range, so there is nothing to set.
-	*/
+	/** Linear keys over the particle's life: one value per time for every channel, or NumChannels per time, interleaved as in SetDistributionArray. */
 	UFUNCTION(meta = (PythonCallable))
-	static FString SetDistributionArray(UObject* Object, FName PropertyPath, const TArray<float>& Values, FName LookupValue, ENiagaraDistributionAddressMode AddressMode, ENiagaraDistributionInterpolationMode InterpolationMode);
+	void SetDistributionCurve(const FNiagaraEditApiLightweightDistributionRef& Distribution, const TArray<float>& Times, const TArray<float>& Values, FName LookupValue, bool bShouldTransact = true);
 
-	/**
-	* A curve over the particle's life, from Times paired with Values.
-	*
-	* Pass one value per time for a single curve applied to every channel, or NumChannels values per time, interleaved
-	* as in SetDistributionArray, for a curve per channel. Keys are linear, so the curve passes through the values
-	* given rather than overshooting them as an auto tangent would.
-	*/
+	/** The setter's own check, without the edit. Raises only for a bad Distribution. */
 	UFUNCTION(meta = (PythonCallable))
-	static FString SetDistributionCurve(UObject* Object, FName PropertyPath, const TArray<float>& Times, const TArray<float>& Values, FName LookupValue);
+	FNiagaraEditApiLightweightBindingCheck CanBindDistribution(const FNiagaraEditApiLightweightDistributionRef& Distribution, const FNiagaraApiVariableDescriptor& UserParameter) const;
 
-	/**
-	* Why SetDistributionBinding would refuse this binding, empty if it would take it. Changes nothing.
-	*
-	* The setter asks this same question, so a caller validating a set of edits before applying any of them gets the
-	* same answer here that it will get on commit.
-	*/
+	/** UserParameter must exist on the owning system with the distribution's type. */
 	UFUNCTION(meta = (PythonCallable))
-	static FString CanBindDistribution(const UObject* Object, FName PropertyPath, FName Binding);
+	void SetDistributionBinding(const FNiagaraEditApiLightweightDistributionRef& Distribution, const FNiagaraApiVariableDescriptor& UserParameter, bool bShouldTransact = true);
 
-	/** Binding must name a User parameter that exists on the owning system and matches the distribution's type. */
+	/** User parameters the emitter binds that its system lacks, as a copy between systems leaves. They compile clean but render nothing. */
 	UFUNCTION(meta = (PythonCallable))
-	static FString SetDistributionBinding(UObject* Object, FName PropertyPath, FName Binding);
+	TArray<FNiagaraApiVariableDescriptor> GetUnresolvedBindings(const UNiagaraStatelessEmitter* Emitter) const;
 };

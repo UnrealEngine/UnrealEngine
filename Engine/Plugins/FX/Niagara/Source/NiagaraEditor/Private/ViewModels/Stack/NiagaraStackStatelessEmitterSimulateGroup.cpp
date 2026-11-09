@@ -2,6 +2,7 @@
 
 #include "ViewModels/Stack/NiagaraStackStatelessEmitterSimulateGroup.h"
 
+#include "AssetOperations/NiagaraStatelessAssetOperations.h"
 #include "NiagaraTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
@@ -137,11 +138,12 @@ private:
 class FNiagaraStatelessEmitterSimulateGroupAddUtilities : public TNiagaraStackItemGroupAddUtilities<UNiagaraStatelessModule*>
 {
 public:
-	FNiagaraStatelessEmitterSimulateGroupAddUtilities(UNiagaraStatelessEmitter& StatelessEmitter, UNiagaraStackEditorData& StackEditorData, FOnItemAdded InOnItemAdded)
+	FNiagaraStatelessEmitterSimulateGroupAddUtilities(UNiagaraStatelessEmitter& StatelessEmitter, UNiagaraStackEditorData& StackEditorData, TSharedRef<FNiagaraSystemViewModel> SystemViewModel, FOnItemAdded InOnItemAdded)
 		: TNiagaraStackItemGroupAddUtilities<UNiagaraStatelessModule*>(LOCTEXT("ModuleName", "Module"), EAddMode::AddFromAction, true, false, InOnItemAdded)
 	{
 		StatelessEmitterWeak = &StatelessEmitter;
 		StackEditorDataWeak = &StackEditorData;
+		SystemViewModelWeak = SystemViewModel;
 	}
 
 	virtual void AddItemDirectly() override { unimplemented(); };
@@ -174,11 +176,15 @@ public:
 		if (StatelessModule != nullptr && StackEditorData != nullptr)
 		{
 			FScopedTransaction ScopedTransaction(FNiagaraEditorUtilities::MakeEmitterObjectTransactionText(LOCTEXT("AddStatelessModuleTransaction", "Add module"), StatelessModule, FText()));
-			StatelessModule->Modify();
-			StatelessModule->SetIsModuleEnabled(true);
-			StatelessModule->PostEditChange();
 			StackEditorData->Modify();
 			StackEditorData->SetStatelessModuleShowWhenDisabled(UNiagaraStackStatelessModuleItem::GenerateStackEditorDataKey(StatelessModule), true);
+			UE::Niagara::AssetOperations::SetModuleEnabled(*StatelessModule, true, false);
+			// Selected here because the edit's notification can rebuild the stack, finalizing the group.
+			if (TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = SystemViewModelWeak.Pin())
+			{
+				SystemViewModel->GetSelectionViewModel()->EmptySelection();
+				SystemViewModel->GetSelectionViewModel()->AddEntryToSelectionByDisplayedObjectDeferred(StatelessModule);
+			}
 			OnItemAdded.ExecuteIfBound(StatelessModule);
 		}
 	}
@@ -186,13 +192,14 @@ public:
 protected:
 	TWeakObjectPtr<UNiagaraStatelessEmitter> StatelessEmitterWeak;
 	TWeakObjectPtr<UNiagaraStackEditorData> StackEditorDataWeak;
+	TWeakPtr<FNiagaraSystemViewModel> SystemViewModelWeak;
 };
 
 void UNiagaraStackStatelessEmitterSimulateGroup::Initialize(FRequiredEntryData InRequiredEntryData, UNiagaraStatelessEmitter* InStatelessEmitter)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackStatelessEmitterSimulateGroup::Initialize, NiagaraChannel);
 
-	AddUtilities = MakeShared<FNiagaraStatelessEmitterSimulateGroupAddUtilities>(*InStatelessEmitter, *InRequiredEntryData.StackEditorData,
+	AddUtilities = MakeShared<FNiagaraStatelessEmitterSimulateGroupAddUtilities>(*InStatelessEmitter, *InRequiredEntryData.StackEditorData, InRequiredEntryData.SystemViewModel,
 		FNiagaraStatelessEmitterSimulateGroupAddUtilities::FOnItemAdded::CreateUObject(this, &UNiagaraStackStatelessEmitterSimulateGroup::ModuleAdded));
 	Super::Initialize(
 		InRequiredEntryData, 
@@ -272,8 +279,11 @@ void UNiagaraStackStatelessEmitterSimulateGroup::RefreshChildrenInternal(const T
 
 void UNiagaraStackStatelessEmitterSimulateGroup::ModuleAdded(UNiagaraStatelessModule* StatelessModule)
 {
-	GetSystemViewModel()->GetSelectionViewModel()->EmptySelection();
-	GetSystemViewModel()->GetSelectionViewModel()->AddEntryToSelectionByDisplayedObjectDeferred(StatelessModule);
+	// The add's notification may already have rebuilt the stack.
+	if (IsFinalized())
+	{
+		return;
+	}
 	OnDataObjectModified().Broadcast({ StatelessModule }, ENiagaraDataObjectChange::Changed);
 	RefreshChildren();
 }
@@ -377,20 +387,15 @@ void UNiagaraStackStatelessModuleItem::Delete()
 	UNiagaraStatelessModule* StatelessModule = StatelessModuleWeak.Get();
 	if (StatelessModule != nullptr && StatelessModule->CanDisableModule() && IsReadOnly() == false)
 	{
-		StatelessModule->Modify();
-
-		UEngine::FCopyPropertiesForUnrelatedObjectsParams CopyParams;
-		CopyParams.bDoDelta = false;
-		UEngine::CopyPropertiesForUnrelatedObjects(StatelessModule->GetClass()->GetDefaultObject(), StatelessModule, CopyParams);
-
-		// we want to reset the module to a valid initial state which may require any changes done in PostInitProperties()
-		StatelessModule->PostInitProperties();
-
-		StatelessModule->SetIsModuleEnabled(false);
-		StatelessModule->PostEditChange();
+		// Finished locally, since the operation's notification rebuilds every stack, finalizing rows a multi-selection loop still holds;
+		// a row an earlier edit in the loop already finalized has nothing local to refresh, so the notification must.
+		const bool bRowFinalized = IsFinalized();
+		UE::Niagara::AssetOperations::RemoveModule(*StatelessModule, false, bRowFinalized);
+		if (bRowFinalized)
+		{
+			return;
+		}
 		OnDataObjectModified().Broadcast({ StatelessModule }, ENiagaraDataObjectChange::Changed);
-		GetStackEditorData().Modify();
-		GetStackEditorData().SetStatelessModuleShowWhenDisabled(GetStackEditorDataKey(), false);
 		OnModifiedGroupItems().Broadcast();
 	}
 }
@@ -486,11 +491,19 @@ void UNiagaraStackStatelessModuleItem::SetIsEnabledInternal(bool bInIsEnabled)
 	if (StatelessModule != nullptr && StatelessModule->CanDisableModule() && StatelessModule->IsModuleEnabled() != bInIsEnabled)
 	{
 		FScopedTransaction ScopedTransaction(FNiagaraEditorUtilities::MakeEmitterObjectTransactionText(LOCTEXT("ChangeStatelessModuleEnabledTransaction", "Change module enabled"), StatelessModule, FText()));
-		StatelessModule->Modify();
-		StatelessModule->SetIsModuleEnabled(bInIsEnabled);
-		StatelessModule->PostEditChange();
-		GetStackEditorData().Modify();
-		GetStackEditorData().SetStatelessModuleShowWhenDisabled(GetStackEditorDataKey(), true);
+		// Finished locally, since the operation's notification rebuilds every stack, finalizing rows a multi-selection loop still holds;
+		// a row an earlier edit in the loop already finalized has nothing local to refresh, so the notification must.
+		const bool bRowFinalized = IsFinalized();
+		if (!bRowFinalized)
+		{
+			GetStackEditorData().Modify();
+			GetStackEditorData().SetStatelessModuleShowWhenDisabled(GetStackEditorDataKey(), true);
+		}
+		UE::Niagara::AssetOperations::SetModuleEnabled(*StatelessModule, bInIsEnabled, false, bRowFinalized);
+		if (bRowFinalized)
+		{
+			return;
+		}
 		OnDataObjectModified().Broadcast({ StatelessModule }, ENiagaraDataObjectChange::Changed);
 		RefreshChildren();
 	}

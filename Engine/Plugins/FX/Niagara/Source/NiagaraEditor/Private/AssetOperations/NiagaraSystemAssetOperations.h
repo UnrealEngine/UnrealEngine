@@ -41,9 +41,13 @@ namespace UE::Niagara::AssetOperations
 	/** Broadcasts after an enabled-state change, before the operation's transaction scope ends. */
 	FOnEmitterEnabledChanged& OnEmitterEnabledChanged();
 
+	/** False for a system the factory never initialized, whose scripts have no source to compile; the add and copy operations refuse it. */
+	bool CanAddEmitters(const UNiagaraSystem& System);
+
 	/**
 	 * Callers must detach live handle views before adding; FinishEmitterListChange rebuilds them afterward.
 	 * In placeholder systems, bCreateCopy selects duplication instead of direct insertion.
+	 * Returns an invalid guid, with no edit, when CanAddEmitters is false.
 	 */
 	FGuid AddEmitter(UNiagaraSystem& System, UNiagaraEmitter& Emitter, FGuid EmitterVersion, bool bCreateCopy = true, bool bShouldTransact = true);
 
@@ -72,13 +76,13 @@ namespace UE::Niagara::AssetOperations
 	 * Adds a stateless emitter handle, ready to author: a unique name, one spawn info, the default template and a
 	 * default sprite renderer. The counterpart to AddEmitter, since an emitter is one kind or the other from the
 	 * moment it is added, as it is in the System Overview.
-	 * Returns the new handle's id, or an invalid guid if the requested name is refused or the handle did not register.
+	 * Returns the new handle's id, or an invalid guid if CanAddEmitters is false, the requested name is refused or the handle did not register.
 	 */
 	FGuid AddStatelessEmitter(UNiagaraSystem& System, FName RequestedName, bool bShouldTransact = true);
 
 	/**
 	 * Duplicates a handle into a target system, preserving its mode. The two systems may be the same.
-	 * Returns the new handle's id, or an invalid guid for a missing source handle, a refused requested name or a duplicate that did not register.
+	 * Returns the new handle's id, or an invalid guid for a missing source handle, a target failing CanAddEmitters, a refused requested name or a duplicate that did not register.
 	 * A caller copying several handles passes bFinishListChange false and repairs the graph and notifies once when done.
 	 */
 	FGuid CopyEmitterHandle(UNiagaraSystem& SourceSystem, const FGuid& SourceEmitterHandleId, UNiagaraSystem& TargetSystem, FName RequestedName, bool bShouldTransact = true, bool bFinishListChange = true);
