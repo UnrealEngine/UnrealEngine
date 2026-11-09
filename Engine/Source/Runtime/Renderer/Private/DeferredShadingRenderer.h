@@ -722,6 +722,7 @@ private:
 
 	void RenderLumenWorldCache(
 		FRDGBuilder& GraphBuilder,
+		const FSceneTextures& SceneTextures,
 		FLumenSceneFrameTemporaries& LumenFrameTemporaries);
 
 	void RenderLumenPTDirectLighting(

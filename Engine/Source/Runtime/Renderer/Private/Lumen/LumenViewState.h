@@ -334,15 +334,11 @@ class FLumenWorldCacheState
 {
 public:
 	TRefCountPtr<FRDGPooledBuffer> HashKeys;
-	TRefCountPtr<FRDGPooledBuffer> EntryStates;
-	TRefCountPtr<FRDGPooledBuffer> SurfacePoints;
+	TRefCountPtr<FRDGPooledBuffer> Header;
 	TRefCountPtr<FRDGPooledBuffer> Lighting;
-	TRefCountPtr<FRDGPooledBuffer> BrickHashKeys;
-	TRefCountPtr<FRDGPooledBuffer> BrickMasks;
-	TRefCountPtr<FRDGPooledBuffer> BrickPrioritySums;
+	TRefCountPtr<FRDGPooledBuffer> Accumulation;
 
 	uint32 MaxEntries = 0;
-	uint32 MaxBricks = 0;
 	EPixelFormat LightingFormat = PF_Unknown;
 	float CellSize = 0.0f;
 	FVector CacheOrigin = FVector::ZeroVector;

@@ -52,8 +52,6 @@
 #include "SurfaceCache/LumenSurfaceCacheSampling.ush"
 
 #if LUMEN_WORLD_CACHE
-	#define LUMEN_WORLD_CACHE_RW_HASH_KEYS 1
-	#define LUMEN_WORLD_CACHE_RW_ENTRY_STATES 1
 	#include "LumenWorldCacheSampling.ush"
 #endif
 
@@ -618,33 +616,15 @@ FSurfaceCacheSample CalculateSurfaceCacheLighting(
 	}
 
 #if LUMEN_WORLD_CACHE
-	FSurfaceCacheSample SurfaceCacheSample = InitSurfaceCacheSample();
+	const FWorldCacheSample WorldCacheSample = SampleWorldCache(RayHitTranslatedWorldPosition, RayHitWorldNormal, Context.Random2D);
 
-	const FWorldCacheSample WorldCacheSample = SampleAndMarkWorldCache(RayHitTranslatedWorldPosition, RayHitWorldNormal, Context.Random2D);
+	FSurfaceCacheSample SurfaceCacheSample = InitSurfaceCacheSample();
 	SurfaceCacheSample.bValid = WorldCacheSample.bValid;
 	SurfaceCacheSample.Radiance = WorldCacheSample.Lighting;
 
 	#if ENABLE_VISUALIZE_MODE == 1
 	{
-		const bool bVisualizeEntryAttribute = VisualizeMode == VISUALIZE_MODE_NORMALS || VisualizeMode == VISUALIZE_MODE_CARD_WEIGHTS;
-
-		if (bVisualizeEntryAttribute && SurfaceCacheSample.bValid)
-		{
-			const uint EntryIndex = WorldCacheSample.EntryIndex;
-			const uint HashKey = LoadWorldCacheEntryHashKey(EntryIndex);
-
-			if (VisualizeMode == VISUALIZE_MODE_NORMALS)
-			{
-				const FWorldCacheSurfacePoint SurfacePoint = UnpackWorldCacheSurfacePoint(RWLumenWorldCacheSurfacePoints[EntryIndex], HashKey);
-				SurfaceCacheSample.Radiance = (SurfacePoint.WorldNormal * 0.5f + 0.5f) * View.OneOverPreExposure;
-			}
-			else
-			{
-				SurfaceCacheSample.Radiance = IntToColor(HashKey) * View.OneOverPreExposure;
-			}
-		}
-
-		if ((VisualizeMode == VISUALIZE_MODE_LUMEN_SCENE || VisualizeMode == VISUALIZE_MODE_SURFACE_CACHE || bVisualizeEntryAttribute) && !SurfaceCacheSample.bValid)
+		if ((VisualizeMode == VISUALIZE_MODE_LUMEN_SCENE || VisualizeMode == VISUALIZE_MODE_SURFACE_CACHE) && !SurfaceCacheSample.bValid)
 		{
 			// Pink - hash collision, yellow - missing entry
 			SurfaceCacheSample.Radiance = (WorldCacheSample.bCollision ? float3(1, 0, 1) : float3(1, 1, 0)) * View.OneOverPreExposure;

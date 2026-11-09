@@ -854,7 +854,7 @@ void VisualizeLumenScene(
 	// Only reflections filter LumenWorldCache lookups
 	if (VisualizeMode != VISUALIZE_MODE_REFLECTION_VIEW)
 	{
-		TracingParameters.WorldCache.Common.LumenWorldCacheFilterLookup = 0;
+		TracingParameters.WorldCache.CommonParameters.LumenWorldCacheFilterLookup = 0;
 	}
 
 	const FRadianceCacheState& RadianceCacheState = View.ViewState->Lumen.RadianceCacheState;
@@ -1001,7 +1001,7 @@ void VisualizeLumenScene(
 				break;
 
 			case VISUALIZE_MODE_SURFACE_CACHE:
-				if (LumenWorldCache::IsEnabled(*View.Family))
+				if (Lumen::UseHardwareRayTracing(*View.Family) && LumenWorldCache::IsEnabled(*View.Family))
 				{
 					LabelText = FString::Printf(TEXT("Lumen World Cache, Pink - hash collision, Yellow - missing entry, SmpMat=%d"),
 						IsRayTracingSimplifiedMaterialPlatform(View.GetShaderPlatform()) ? 1 : 0);
@@ -1017,21 +1017,7 @@ void VisualizeLumenScene(
 				break;
 
 			case VISUALIZE_MODE_NORMALS:
-				if (LumenWorldCache::IsEnabled(*View.Family))
-				{
-					LabelText = TEXT("Lumen World Cache Entry Normals, Pink - hash collision, Yellow - missing entry");
-				}
-				else
-				{
-					LabelText = TEXT("Lumen Scene Normals");
-				}
-				break;
-
-			case VISUALIZE_MODE_CARD_WEIGHTS:
-				if (LumenWorldCache::IsEnabled(*View.Family))
-				{
-					LabelText = TEXT("Lumen World Cache, random color per entry, Pink - hash collision, Yellow - missing entry");
-				}
+				LabelText = TEXT("Lumen Scene Normals");
 				break;
 
 			case VISUALIZE_MODE_RADIOSITY_NUM_FRAMES_ACCUMULATED:
