@@ -71,7 +71,8 @@ namespace FLevelEntityEditorWorkflowTests
 		{
 			if (!LevelPrefab)
 			{
-				const FString PrefabName = FString::Printf(TEXT("LevelPrefabTest_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Short));
+				// Digits rather than Short: Short GUIDs can contain '-', which prefab names reject.
+				const FString PrefabName = FString::Printf(TEXT("LevelPrefabTest_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
 				LevelPrefab = UE::SceneGraphUtil::CreatePrefabOfType(verse::level_entity::StaticClass(), PrefabName, TEXT("/Game/") + PrefabName);
 				if (!TestNotNull(TEXT("Level prefab"), LevelPrefab) || !TestNotNull(TEXT("Level prefab class"), LevelPrefab->GeneratedClass.Get()))
 				{
@@ -185,6 +186,42 @@ namespace FLevelEntityEditorWorkflowTests
 			}
 		}
 
+		// Valid children only: GetEntities skips dead entries.
+		static int32 GetNumChildEntities(TNotNull<const verse::entity*> Entity)
+		{
+			TArray<TNonNullPtr<verse::entity>> Children;
+			Entity->GetEntities(Children);
+			return Children.Num();
+		}
+
+		// An empty transaction is discarded, and undo would then revert an earlier one, so the cases check theirs was recorded.
+		// Assumes the buffer is not trimming old entries, which it only does at its memory limit.
+		static int32 GetNumUndoableTransactions()
+		{
+			return GEditor->Trans->GetQueueLength() - GEditor->Trans->GetUndoCount();
+		}
+
+		void RemoveCountingComponentFromLevelEntity()
+		{
+			if (verse::component* Remaining = Root->GetComponentByType<verse::lifecycle_counting_test_component>())
+			{
+				Remaining->RemoveFromEntity();
+			}
+		}
+
+		// Without the flag, undo of a component add still passes its undo half through the component's own record, and only redo fails.
+		bool TestLevelEntityIsTransactional()
+		{
+			return TestTrue(TEXT("The level entity is transactional"), Root->HasAnyFlags(RF_Transactional));
+		}
+
+		void TestLevelEntityAndChildInScene(const TCHAR* When)
+		{
+			TestTrue(FString::Printf(TEXT("%s, the level entity is in the scene"), When), Root->IsInScene());
+			TestTrue(FString::Printf(TEXT("%s, the child is parented to the level entity"), When), Child->GetParentNative() == Root);
+			TestTrue(FString::Printf(TEXT("%s, the child is in the scene"), When), Child->IsInScene());
+		}
+
 		// The class from the latest build; the classes it replaced are flagged as having a newer version.
 		static UClass* FindLiveVerseClass(const FString& ClassName)
 		{
@@ -242,6 +279,10 @@ namespace FLevelEntityEditorWorkflowTests
 						LevelEntityActor->DestroyEntity(Child);
 					}
 				}
+
+				// The level entity's recorded state references entities destroyed above outside a transaction, so undoing past this
+				// point would bring them back. The replace cases already reset the history, so no case relies on it surviving.
+				GEditor->ResetTransaction(LOCTEXT("ResetAfterLevelEntityTest", "Level entity test cleanup"));
 
 				if (LevelPrefab)
 				{
@@ -575,6 +616,190 @@ namespace FLevelEntityEditorWorkflowTests
 				{
 					NewComponent->RemoveFromEntity();
 				}
+			});
+
+			// Undo of component and child edits on the level entity relies on this; UVerseClass::CallInitInstanceFunctions sets it.
+			It("A newly created level entity is transactional", [this]()
+			{
+				FEntityTestHelpers::FEntityTestContext TestContext(EWorldType::Editor, /*bSetAsGWorld*/false, /*bBeginPlay*/false);
+				const ALevelEntity* NewLevelEntityActor = ALevelEntity::GetOrCreateLevelEntityActor(TestContext.TestWorld->PersistentLevel);
+				TestTrue(TEXT("The new level entity is transactional"), NewLevelEntityActor->GetLevelEntity()->HasAnyFlags(RF_Transactional));
+			});
+
+			// The undo cases below query objects that undo or redo marks garbage; nothing in them runs GC, so the pointers stay usable.
+			It("With the level entity shown in the outliner, undoing a component add on the level entity takes the component away and redo brings it back", [this]()
+			{
+				TGuardValue<bool> ShowLevelEntity(UE::LevelEntityStatics::bShowLevelEntityInOutliner, true);
+				if (!TestLevelEntityIsTransactional())
+				{
+					return;
+				}
+				const int32 NumComponentsBefore = Root->GetComponents().Num();
+				const int32 NumUndoableBefore = GetNumUndoableTransactions();
+
+				verse::component* Component = nullptr;
+				{
+					const FScopedTransaction Transaction(LOCTEXT("AddComponent", "Add Component"));
+					Component = UE::SceneGraphAPI::CreateComponent(Root, verse::lifecycle_counting_test_component::StaticClass());
+				}
+				if (!TestNotNull(TEXT("Counting component"), Component))
+				{
+					return;
+				}
+				ON_SCOPE_EXIT { RemoveCountingComponentFromLevelEntity(); };
+				if (!TestTrue(TEXT("The component starts out in the scene"), Component->IsInScene().IsSet())
+					|| !TestEqual(TEXT("The add was recorded as a transaction"), GetNumUndoableTransactions(), NumUndoableBefore + 1))
+				{
+					return;
+				}
+
+				verse::lifecycle_counting_test_component::ResetCounters();
+				if (!TestTrue(TEXT("Undo"), GEditor->UndoTransaction()))
+				{
+					return;
+				}
+				TestNull(TEXT("After undo, the level entity has no counting component"), Root->GetComponentByType<verse::lifecycle_counting_test_component>());
+				TestEqual(TEXT("After undo, the level entity's component count"), Root->GetComponents().Num(), NumComponentsBefore);
+				TestFalse(TEXT("After undo, the component is out of the scene"), Component->IsInScene().IsSet());
+				TestEqual(TEXT("After undo, Uninitializing calls"), verse::lifecycle_counting_test_component::UninitializingCount, 1);
+				TestEqual(TEXT("After undo, Initialized calls"), verse::lifecycle_counting_test_component::InitializedCount, 0);
+				TestLevelEntityAndChildInScene(TEXT("After undo"));
+
+				verse::lifecycle_counting_test_component::ResetCounters();
+				if (!TestTrue(TEXT("Redo"), GEditor->RedoTransaction()))
+				{
+					return;
+				}
+				TestTrue(TEXT("After redo, the level entity holds the component again"), Root->GetComponentByType<verse::lifecycle_counting_test_component>() == Component);
+				TestEqual(TEXT("After redo, the level entity's component count"), Root->GetComponents().Num(), NumComponentsBefore + 1);
+				TestTrue(TEXT("After redo, the component is in the scene"), Component->IsInScene().IsSet());
+				TestEqual(TEXT("After redo, Initialized calls"), verse::lifecycle_counting_test_component::InitializedCount, 1);
+				TestEqual(TEXT("After redo, Uninitializing calls"), verse::lifecycle_counting_test_component::UninitializingCount, 0);
+				TestLevelEntityAndChildInScene(TEXT("After redo"));
+			});
+
+			It("With the level entity shown in the outliner, undoing a component removal on the level entity brings the component back and redo takes it away", [this]()
+			{
+				TGuardValue<bool> ShowLevelEntity(UE::LevelEntityStatics::bShowLevelEntityInOutliner, true);
+				if (!TestLevelEntityIsTransactional())
+				{
+					return;
+				}
+
+				verse::component* Component = UE::SceneGraphAPI::CreateComponent(Root, verse::lifecycle_counting_test_component::StaticClass());
+				if (!TestNotNull(TEXT("Counting component"), Component))
+				{
+					return;
+				}
+				ON_SCOPE_EXIT { RemoveCountingComponentFromLevelEntity(); };
+				if (!TestTrue(TEXT("The component starts out in the scene"), Component->IsInScene().IsSet()))
+				{
+					return;
+				}
+				const int32 NumComponentsBefore = Root->GetComponents().Num();
+				const int32 NumUndoableBefore = GetNumUndoableTransactions();
+
+				{
+					const FScopedTransaction Transaction(LOCTEXT("RemoveComponent", "Remove Component"));
+					if (!TestTrue(TEXT("DestroyComponent"), UE::SceneGraphAPI::DestroyComponent(Root, Component)))
+					{
+						return;
+					}
+				}
+				if (!TestEqual(TEXT("The removal was recorded as a transaction"), GetNumUndoableTransactions(), NumUndoableBefore + 1))
+				{
+					return;
+				}
+
+				verse::lifecycle_counting_test_component::ResetCounters();
+				if (!TestTrue(TEXT("Undo"), GEditor->UndoTransaction()))
+				{
+					return;
+				}
+				TestTrue(TEXT("After undo, the level entity holds the component again"), Root->GetComponentByType<verse::lifecycle_counting_test_component>() == Component);
+				TestEqual(TEXT("After undo, the level entity's component count"), Root->GetComponents().Num(), NumComponentsBefore);
+				TestTrue(TEXT("After undo, the component is in the scene"), Component->IsInScene().IsSet());
+				TestEqual(TEXT("After undo, Initialized calls"), verse::lifecycle_counting_test_component::InitializedCount, 1);
+				TestEqual(TEXT("After undo, Uninitializing calls"), verse::lifecycle_counting_test_component::UninitializingCount, 0);
+				TestLevelEntityAndChildInScene(TEXT("After undo"));
+
+				verse::lifecycle_counting_test_component::ResetCounters();
+				if (!TestTrue(TEXT("Redo"), GEditor->RedoTransaction()))
+				{
+					return;
+				}
+				TestNull(TEXT("After redo, the level entity has no counting component"), Root->GetComponentByType<verse::lifecycle_counting_test_component>());
+				TestEqual(TEXT("After redo, the level entity's component count"), Root->GetComponents().Num(), NumComponentsBefore - 1);
+				TestFalse(TEXT("After redo, the component is out of the scene"), Component->IsInScene().IsSet());
+				TestEqual(TEXT("After redo, Uninitializing calls"), verse::lifecycle_counting_test_component::UninitializingCount, 1);
+				TestEqual(TEXT("After redo, Initialized calls"), verse::lifecycle_counting_test_component::InitializedCount, 0);
+				TestLevelEntityAndChildInScene(TEXT("After redo"));
+			});
+
+			// With the level entity shown in the outliner, undo of a top-level change re-initialises the whole level entity; it must
+			// neither lose nor duplicate a child.
+			It("With the level entity shown in the outliner, undoing and redoing entity creation keeps the level entity's children consistent", [this]()
+			{
+				TGuardValue<bool> ShowLevelEntity(UE::LevelEntityStatics::bShowLevelEntityInOutliner, true);
+				if (!TestLevelEntityIsTransactional())
+				{
+					return;
+				}
+				// Counts the re-initialisation of the existing child, which must happen exactly once per step: zero means the level entity
+				// was not re-initialised, two means it was re-added twice. It goes away with the child in AfterEach. A counting component
+				// left on the level entity by an earlier failure would be counted too.
+				if (!TestNull(TEXT("No counting component on the level entity"), Root->GetComponentByType<verse::lifecycle_counting_test_component>())
+					|| !TestNotNull(TEXT("Counting component on the child"), UE::SceneGraphAPI::CreateComponent(Child, verse::lifecycle_counting_test_component::StaticClass())))
+				{
+					return;
+				}
+				const int32 NumChildrenBefore = GetNumChildEntities(Root);
+				const int32 NumUndoableBefore = GetNumUndoableTransactions();
+
+				verse::entity* NewEntity = nullptr;
+				{
+					const FScopedTransaction Transaction(LOCTEXT("CreateEntity", "Create Entity"));
+					NewEntity = UE::SceneGraphUtil::CreateEntity(UE::SceneGraphUtil::FCreateEntityParams(Level->GetWorld()));
+				}
+				if (!TestNotNull(TEXT("New entity"), NewEntity))
+				{
+					return;
+				}
+				ON_SCOPE_EXIT
+				{
+					// Not a null check: if redo fails, the undo has left the entity marked garbage.
+					if (IsValid(NewEntity))
+					{
+						LevelEntityActor->DestroyEntity(NewEntity);
+					}
+				};
+				TestEqual(TEXT("After creation, child count"), GetNumChildEntities(Root), NumChildrenBefore + 1);
+				if (!TestEqual(TEXT("The creation was recorded as a transaction"), GetNumUndoableTransactions(), NumUndoableBefore + 1))
+				{
+					return;
+				}
+
+				verse::lifecycle_counting_test_component::ResetCounters();
+				if (!TestTrue(TEXT("Undo"), GEditor->UndoTransaction()))
+				{
+					return;
+				}
+				TestEqual(TEXT("After undo, child count"), GetNumChildEntities(Root), NumChildrenBefore);
+				TestEqual(TEXT("After undo, the child's Uninitializing calls"), verse::lifecycle_counting_test_component::UninitializingCount, 1);
+				TestEqual(TEXT("After undo, the child's Initialized calls"), verse::lifecycle_counting_test_component::InitializedCount, 1);
+				TestFalse(TEXT("After undo, the new entity is out of the scene"), NewEntity->IsInScene());
+				TestLevelEntityAndChildInScene(TEXT("After undo"));
+
+				verse::lifecycle_counting_test_component::ResetCounters();
+				if (!TestTrue(TEXT("Redo"), GEditor->RedoTransaction()))
+				{
+					return;
+				}
+				TestEqual(TEXT("After redo, child count"), GetNumChildEntities(Root), NumChildrenBefore + 1);
+				TestEqual(TEXT("After redo, the child's Uninitializing calls"), verse::lifecycle_counting_test_component::UninitializingCount, 1);
+				TestEqual(TEXT("After redo, the child's Initialized calls"), verse::lifecycle_counting_test_component::InitializedCount, 1);
+				TestTrue(TEXT("After redo, the new entity is in the scene"), NewEntity->IsInScene());
+				TestLevelEntityAndChildInScene(TEXT("After redo"));
 			});
 		});
 	}
