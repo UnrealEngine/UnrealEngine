@@ -50,10 +50,6 @@
 	],
 	"Plugins": [
 		{
-			"Name": "EngineAssetDefinitions",
-			"Enabled": true
-		},
-		{
 			"Name": "ToolsetRegistry",
 			"Enabled": true
 		}
