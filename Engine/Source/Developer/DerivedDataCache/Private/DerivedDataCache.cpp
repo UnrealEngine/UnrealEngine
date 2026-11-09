@@ -58,7 +58,10 @@ public:
 	FCache(const FCache&) = delete;
 	FCache& operator=(const FCache&) = delete;
 
-	// ICache Interface
+	ICacheStoreOwner& GetCacheStoreOwner() final { return *this; }
+	ICacheStoreMaintainer& GetMaintainer() final { return *this; }
+
+	// Cache API
 
 	void Put(TConstArrayView<FCachePutRequest> Requests, IRequestOwner& Owner, FOnCachePutComplete&& OnComplete) final;
 	void Get(TConstArrayView<FCacheGetRequest> Requests, IRequestOwner& Owner, FOnCacheGetComplete&& OnComplete) final;
@@ -66,22 +69,7 @@ public:
 	void GetValue(TConstArrayView<FCacheGetValueRequest> Requests, IRequestOwner& Owner, FOnCacheGetValueComplete&& OnComplete) final;
 	void GetChunks(TConstArrayView<FCacheGetChunkRequest> Requests, IRequestOwner& Owner, FOnCacheGetChunkComplete&& OnComplete) final;
 
-	ICacheStoreMaintainer& GetMaintainer() final { return *this; }
-
-	// ICacheEx Interface
-
-	ICacheStoreOwner& GetCacheStoreOwner() final { return *this; }
-
-	void StartReplay(
-		TNotNull<TUniquePtr<ICacheReplayWriter>> Writer,
-		const FCacheKeyFilter& KeyFilter,
-		const FCacheMethodFilter& MethodFilter) final;
-	TNotNull<TUniquePtr<ICacheReplayWriter>> StopReplay() final;
-
-	void Verify(const FCacheKeyFilter& Filter, ECacheVerifyPolicy Policy, FStringView DumpDirectory) final;
-	void GatherVerifyStats(FDerivedDataCacheVerificationStats& OutStats) const final;
-
-	// ICachePrivate Interface
+	// Request API
 
 	FCacheOwnerRequest& GetRequest(const FCacheRequestIndex Index) final { return RequestTable[Index.Index].Request; }
 	FCacheBatchRequestState& GetBatchState(const FCacheRequestIndex Index) final { return RequestTable[Index.Index].BatchState; }
@@ -93,41 +81,57 @@ public:
 		FCacheRequestIndex& OutIndex) final;
 	void FreeRequest(FCacheRequestIndex Index) final;
 
-	FCacheReplayEpoch GetReplayEpoch() const final { return ReplayEpoch.load(std::memory_order_acquire); }
-
-	void VisitReplayWriter(
-		FCacheReplayEpoch CapturedReplayEpoch,
-		TFunctionWithContext<void (ICacheReplayWriter&, const FCacheKeyFilter&, const FCacheMethodFilter&)> Visitor) final;
-
-	FCacheVerifier& GetVerifier() final { return Verifier; }
-
-	// ICacheStoreOwner Interface
+	// Graph API
 
 	FCacheStoreIndex Add(const FSharedString& Name, ICacheStore* CacheStore, ECacheStoreFlags Flags) final;
 	void SetFlags(FCacheStoreIndex StoreIndex, ECacheStoreFlags Flags) final;
 	FCacheStoreFlagMasks GetFlags() const final;
 	void UpdateStoreFlags();
 
-	void AddMaintainer(ICacheStoreMaintainer* Maintainer) final;
-	void RemoveMaintainer(ICacheStoreMaintainer* Maintainer) final;
-
-	int32 AddToAsyncTaskCounter(int32 Value) final { return AsyncTaskCounter.fetch_add(Value); }
-
-	ICacheStoreStats& GetStoreStats(FCacheStoreIndex StoreIndex) final;
-
-	const FCacheStats& GetCacheStats() const final { return CacheStats; }
+	// Shut Down / Wait API
 
 	bool IsShuttingDown() const final { return bShuttingDown.load(std::memory_order_relaxed); }
 	void SetShuttingDown() final { bShuttingDown.store(true, std::memory_order_relaxed); }
 	void WaitForIdle() final;
 
-	// ICacheStoreMaintainer Interface
+	int32 AddToAsyncTaskCounter(int32 Value) final { return AsyncTaskCounter.fetch_add(Value); }
+
+	// Replay API
+
+	void StartReplay(
+		TNotNull<TUniquePtr<ICacheReplayWriter>> Writer,
+		const FCacheKeyFilter& KeyFilter,
+		const FCacheMethodFilter& MethodFilter) final;
+	TNotNull<TUniquePtr<ICacheReplayWriter>> StopReplay() final;
+
+	FCacheReplayEpoch GetReplayEpoch() const final { return ReplayEpoch.load(std::memory_order_acquire); }
+
+	void VisitReplayWriter(
+		FCacheReplayEpoch CapturedReplayEpoch,
+		TFunctionWithContext<void (ICacheReplayWriter&, const FCacheKeyFilter&, const FCacheMethodFilter&)> Visitor) final;
+
+	// Verify API
+
+	void Verify(const FCacheKeyFilter& Filter, ECacheVerifyPolicy Policy, FStringView DumpDirectory) final;
+	void GatherVerifyStats(FDerivedDataCacheVerificationStats& OutStats) const final;
+
+	FCacheVerifier& GetVerifier() final { return Verifier; }
+
+	// Stats API
+
+	ICacheStoreStats& GetStoreStats(FCacheStoreIndex StoreIndex) final;
+	const FCacheStats& GetCacheStats() const final { return CacheStats; }
+
+	// Maintainer API
 
 	bool IsIdle() const final;
 	void BoostPriority() final;
 
+	void AddMaintainer(ICacheStoreMaintainer* Maintainer) final;
+	void RemoveMaintainer(ICacheStoreMaintainer* Maintainer) final;
+
 private:
-	// Requests
+	// Request
 
 	TConcurrentChunkedSparseArray<FRequestState, 1024> RequestTable;
 	std::atomic<uint64> NextSeqNo = 0;
@@ -293,7 +297,7 @@ void FCache::UpdateStoreFlags()
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-// Wait API
+// Shut Down / Wait API
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FCache::WaitForIdle()

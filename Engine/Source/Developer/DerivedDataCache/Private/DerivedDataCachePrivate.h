@@ -23,9 +23,7 @@ UE_OPS_NAMESPACE_VISIBLE()
 class ICachePrivate
 {
 public:
-	virtual FCacheStoreFlagMasks GetFlags() const = 0;
-
-	virtual bool IsShuttingDown() const = 0;
+	// Request API
 
 	/** Returns the request at the index in the request table. */
 	virtual FCacheOwnerRequest& GetRequest(FCacheRequestIndex Index) = 0;
@@ -43,12 +41,24 @@ public:
 	/** Frees a request in the request table. */
 	virtual void FreeRequest(FCacheRequestIndex Index) = 0;
 
+	// Graph API
+
+	virtual FCacheStoreFlagMasks GetFlags() const = 0;
+
+	// Shut Down / Wait API
+
+	virtual bool IsShuttingDown() const = 0;
+
+	// Replay API
+
 	virtual FCacheReplayEpoch GetReplayEpoch() const = 0;
 
 	/** When the current replay epoch matches the captured replay epoch, invokes the visitor under a lock that keeps the replay active. */
 	virtual void VisitReplayWriter(
 		FCacheReplayEpoch CapturedReplayEpoch,
 		TFunctionWithContext<void (ICacheReplayWriter&, const FCacheKeyFilter&, const FCacheMethodFilter&)> Visitor) = 0;
+
+	// Verify API
 
 	virtual FCacheVerifier& GetVerifier() = 0;
 };
