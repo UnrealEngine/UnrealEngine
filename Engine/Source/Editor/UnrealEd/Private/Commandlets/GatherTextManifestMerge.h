@@ -27,7 +27,7 @@ namespace UE::GatherText
 			/** A source, ini or Verse file: Name is its absolute path */
 			File,
 			/**
-			 * A file path without a line number, which may not be relative to the base path (eg, a string table imported from a file, which is
+			 * A file path without a location, which may not be relative to the base path (eg, a string table imported from a file, which is
 			 * relative to a content directory): Name is the path as written, as it can't be resolved
 			 */
 			UnresolvedFile,
@@ -39,8 +39,9 @@ namespace UE::GatherText
 
 	/**
 	 * Get the package or file that a manifest context comes from, from its source location: an asset object path (eg,
-	 * /Mount/Path/Package.Object:SubObject.Property, optionally followed by " [Script Bytecode]"), or a file path followed by a line number
-	 * (eg, Source/Module/Private/File.cpp(42)). A file path without a line number can't be resolved (see FContextOwner::EType::UnresolvedFile).
+	 * /Mount/Path/Package.Object:SubObject.Property, optionally followed by " [Script Bytecode]"), or a file path followed by a location: a line
+	 * number (eg, Source/Module/Private/File.cpp(42)) or a range (eg, Content/File.verse(12,5,12,30), as Verse writes them). A file path without
+	 * a location can't be resolved (see FContextOwner::EType::UnresolvedFile).
 	 * @param InSourceBasePath The path that relative file paths are relative to (the GatheredSourceBasePath of the steps that gathered them).
 	 */
 	FContextOwner GetContextOwner(const FString& InSourceLocation, const FString& InSourceBasePath);

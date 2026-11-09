@@ -62,19 +62,19 @@ namespace UE::GatherText
 			return Owner;
 		};
 
-		// Where the line number that follows a file path starts (eg, File.cpp(42)), or INDEX_NONE if there's none (a path that ends with other text
-		// in parentheses has no line number)
-		auto FindLineNumberStart = [](FStringView InFilePath) -> int32
+		// Where the location that follows a file path starts, or INDEX_NONE if there's none (a path that ends with other text in parentheses has no
+		// location): a line number (eg, File.cpp(42)), or a range of numbers separated by commas (eg, File.verse(12,5,12,30), as Verse writes them)
+		auto FindLocationStart = [](FStringView InFilePath) -> int32
 		{
 			if (InFilePath.EndsWith(TEXT(')')))
 			{
-				int32 LineNumberStart = INDEX_NONE;
-				if (InFilePath.FindLastChar(TEXT('('), LineNumberStart))
+				int32 LocationStart = INDEX_NONE;
+				if (InFilePath.FindLastChar(TEXT('('), LocationStart))
 				{
-					const FStringView LineNumber = InFilePath.Mid(LineNumberStart + 1, InFilePath.Len() - LineNumberStart - 2);
-					if (!LineNumber.IsEmpty() && Algo::AllOf(LineNumber, [](const TCHAR InChar) { return FChar::IsDigit(InChar); }))
+					const FStringView Location = InFilePath.Mid(LocationStart + 1, InFilePath.Len() - LocationStart - 2);
+					if (!Location.IsEmpty() && FChar::IsDigit(Location[0]) && Algo::AllOf(Location, [](const TCHAR InChar) { return FChar::IsDigit(InChar) || InChar == TEXT(','); }))
 					{
-						return LineNumberStart;
+						return LocationStart;
 					}
 				}
 			}
@@ -92,13 +92,13 @@ namespace UE::GatherText
 			return GetAssetOwner(InSourceLocation);
 		}
 
-		// The source step writes file paths relative to its base path, followed by the line number of the text
-		if (const int32 LineNumberStart = FindLineNumberStart(InSourceLocation); LineNumberStart != INDEX_NONE)
+		// The source and Verse steps write file paths relative to their base path, followed by the location of the text
+		if (const int32 LocationStart = FindLocationStart(InSourceLocation); LocationStart != INDEX_NONE)
 		{
-			return GetFileOwner(FStringView(InSourceLocation).Left(LineNumberStart));
+			return GetFileOwner(FStringView(InSourceLocation).Left(LocationStart));
 		}
 
-		// A file path without a line number may not be relative to the base path (eg, the source step writes the file of a string table imported
+		// A file path without a location may not be relative to the base path (eg, the source step writes the file of a string table imported
 		// from a file relative to a content directory, which one isn't recorded)
 		return GetUnresolvedFileOwner(InSourceLocation);
 	}
