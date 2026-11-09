@@ -49,6 +49,7 @@
 #include "Install/UnrealCanvasInstallDecision.h"
 #include "SUnrealCanvasComponentsDialog.h"
 #include "Algo/AllOf.h"
+#include "Misc/App.h"
 #include "Misc/Paths.h"
 
 #define LOCTEXT_NAMESPACE "UnrealCanvasPanel"
@@ -1786,6 +1787,14 @@ TOptional<TArray<FString>> SUnrealCanvasPanel::PromptForAssetConsent(
 	bool bAskedFor)
 {
 	using namespace UE::UnrealCanvasBridge;
+
+	// Nobody is there to answer, and unlike FMessageDialog, which answers for itself
+	// when unattended, a modal window would hold the editor until someone does. Nothing
+	// is recorded, as for Not Now.
+	if (FApp::IsUnattended())
+	{
+		return {};
+	}
 
 	// Asked every time, never skipped on an earlier agreement for this version: that
 	// agreement covered the list shown then, and OfferedIds holds only what is
