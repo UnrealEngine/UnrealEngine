@@ -621,10 +621,11 @@ window.ueCompat = (() => {
     return steps.length ? steps : fallback;
   };
   const desktopTiers = tierSteps(setting('ue-desktop-tiers', ''), [{ ms: 0.42, preset: 'Medium' }]);
-  // The mobile renderers' first start (forward and deferred) by GPU class too. A GPU whose check reads 0.2 ms per draw or less
+  // The mobile renderers' start preset (forward and deferred) by GPU class too. A GPU whose check reads 0.2 ms per draw or less
   // (RTX 5080 0.164, L40S 0.110) starts at High (an RTX 5080 held 16.7 ms through a heavy physics scene at every preset on
-  // ES3_1); slower ones keep Low.
-  // A game applies it on the first start of a tier only, so a menu choice stands
+  // ES3_1); slower ones get no preset.
+  // A game applies it at each start until the player has chosen other scalability settings, so a menu choice stands; a start
+  // without a preset keeps the levels the game loads (its saved settings, which can be an earlier start's pick)
   // <meta name="ue-mobile-tiers">, in the same form, replaces these steps
   const mobileTiers = tierSteps(setting('ue-mobile-tiers', ''), [{ ms: 0.2, preset: 'High' }]);
   // <meta name="ue-default-tier">: auto (the default) lets the GPU class pick; deferred: no automatic desktop tier (only on
@@ -780,15 +781,15 @@ window.ueCompat = (() => {
     return forward('the desktop tier only on ?tier=desktop or the menu (ue-default-tier)');
   }
 
-  // The start arguments from the GPU check (the loader appends them before the game starts): -WebScreenPercentage=NN, applied
-  // once, on the first start, and the tier's switches (tierArgs) and -WebQualityPreset=.
+  // The start arguments from the GPU check (the loader appends them before the game starts): -WebScreenPercentage=NN, the
+  // tier's switches (tierArgs) and -WebQualityPreset=.
   // The check (a second WebGPU device, 0.5-3 s) runs only where its result is read: for the tier pick when the
   // stage has more than one tier (wasm-tiers.json) and the device is no phone or tablet, and for the starting resolution only
   // with <meta name="ue-gpucheck" content="1">
   // or ?gpucheck=1 (the 6 ms budget below was fitted to one game's scene). The check runs on a first visit only, started with the adapter probe so it overlaps the downloads;
   // the pick is kept in localStorage and passed again on later visits (a visit whose kept timing alone holds a GPU off the
-  // desktop tier checks again and keeps the faster reading; the game ignores the resolution once its settings
-  // exist, and applies the preset when the tier changes). Harness runs keep the default unless ?gpucheck=1; ?sp=NN forces a
+  // desktop tier checks again and keeps the faster reading; the game applies the resolution and the preset at each start
+  // until the player has chosen other scalability settings). Harness runs keep the default unless ?gpucheck=1; ?sp=NN forces a
   // value. pick() describes the result for the loading screen's step
   let started = null;
   let picked = { source: 'none' };
