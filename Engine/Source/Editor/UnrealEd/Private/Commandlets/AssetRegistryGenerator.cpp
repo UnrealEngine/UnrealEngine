@@ -3199,23 +3199,29 @@ void FAssetRegistryGenerator::RemovePackageAssetsThatDoNotExistInCookedPackage(F
 				return true;
 			});
 	}
-	for (const FSoftObjectPath& AssetToRemove : AssetsToRemove)
+	if (AssetsToRemove.IsEmpty())
 	{
-		bool bUnusedRemovedAssetData;
-		bool bUnusedRemovedPackageData;
-		if (bCookSucceeded)
+		return;
+	}
+	if (bCookSucceeded)
+	{
+		// Give a log message to diagnose issues in case deleting the Asset is unexpected.
+		// But the log fires frequently in some cases of __ExternalObject__ packages that are not saved; suppress
+		// it when the package is not saved since deletion of assets in the package is unimportant for the
+		// non-runtime packages.
+		constexpr int32 MaxAssetsToLog = 10;
+		const int32 NumAssetsToLog = FMath::Min(AssetsToRemove.Num(), MaxAssetsToLog);
+		for (int32 Index = 0; Index < NumAssetsToLog; ++Index)
 		{
-			// Give a log message to diagnose issues in case deleting the Asset is unexpected.
-			// But the log fires frequently in some cases of __ExternalObject__ packages that are not saved; suppress
-			// it when the package is not saved since deletion of assets in the package is unimportant for the
-			// non-runtime packages.
 			UE_LOGF(LogAssetRegistryGenerator, Log,
 				"Removing Asset %ls from the runtime AssetRegistry; it does not exist in the cooked package.",
-				*WriteToString<256>(AssetToRemove));
+				*WriteToString<256>(AssetsToRemove[Index]));
 		}
-		State.RemoveAssetData(AssetToRemove, false /* bRemoveDependencyData */,
-			bUnusedRemovedAssetData, bUnusedRemovedPackageData);
+		UE_CLOGF(AssetsToRemove.Num() > NumAssetsToLog, LogAssetRegistryGenerator, Log,
+			"... Removing %d total Assets in package %ls from the runtime AssetRegistry.",
+			AssetsToRemove.Num(), *WriteToString<256>(PackageName));
 	}
+	State.RemoveAssetDatas(AssetsToRemove, false /* bRemoveDependencyData */);
 }
 
 void FAssetRegistryGenerator::SetOverridePackageDependencies(FName PackageName, TConstArrayView<FAssetDependency> OverridePackageDependencies)

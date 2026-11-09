@@ -4137,6 +4137,73 @@ void FAssetRegistryState::RemoveAssetData(const FSoftObjectPath& AssetPath, bool
 	);
 }
 
+void FAssetRegistryState::RemoveAssetDatas(TConstArrayView<FSoftObjectPath> SoftObjectPaths,
+	bool bRemoveDependencyData)
+{
+	using namespace UE::AssetRegistry::Private;
+
+	const int32 NumPaths = SoftObjectPaths.Num();
+	if (NumPaths == 0)
+	{
+		return;
+	}
+
+	TArray<FAssetData*, TInlineAllocator<1>> AssetDatas;
+	TArray<FCachedAssetKey, TInlineAllocator<1>> Keys;
+#if UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
+	TArray<FAssetDataPtrIndex, TInlineAllocator<1>> AssetIndices;
+	AssetIndices.Reserve(NumPaths);
+#endif
+	AssetDatas.Reserve(NumPaths);
+	Keys.Reserve(NumPaths);
+	// RemoveAssetDatasImpl deletes each AssetData, so a duplicate path in the input would be a double delete.
+	TSet<FAssetData*, DefaultKeyFuncs<FAssetData*>, TInlineSetAllocator<1>> UniqueAssetDatas;
+	UniqueAssetDatas.Reserve(NumPaths);
+
+	for (const FSoftObjectPath& SoftObjectPath : SoftObjectPaths)
+	{
+		FCachedAssetKey Key(SoftObjectPath);
+#if !UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
+		FAssetData** AssetDataPtrPtr = CachedAssets.Find(Key);
+		FAssetData* AssetData = AssetDataPtrPtr ? *AssetDataPtrPtr : nullptr;
+#else
+		FAssetDataPtrIndex AssetIndex = CachedAssets.FindId(Key);
+		FAssetData* AssetData = AssetIndex != AssetDataPtrIndexInvalid ? CachedAssets[AssetIndex] : nullptr;
+#endif
+		if (!AssetData)
+		{
+			continue;
+		}
+		bool bAlreadyInSet = false;
+		UniqueAssetDatas.Add(AssetData, &bAlreadyInSet);
+		if (bAlreadyInSet)
+		{
+			continue;
+		}
+
+		AssetDatas.Add(AssetData);
+		Keys.Add(MoveTemp(Key));
+#if UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
+		AssetIndices.Add(AssetIndex);
+#endif
+	}
+
+	if (AssetDatas.IsEmpty())
+	{
+		return;
+	}
+
+	// RemoveAssetDatasImpl requires these outputs, but no caller needs them yet.
+	TBitArray<> UnusedRemovedAssetDatas(false, AssetDatas.Num());
+	TBitArray<> UnusedRemovedPackageDatas(false, AssetDatas.Num());
+	RemoveAssetDatasImpl(MakeArrayView(AssetDatas), MakeArrayView(Keys), bRemoveDependencyData,
+#if UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
+		MakeArrayView(AssetIndices),
+#endif
+		UnusedRemovedAssetDatas, UnusedRemovedPackageDatas
+	);
+}
+
 void FAssetRegistryState::RemoveAssetData(FAssetData* AssetData, const FCachedAssetKey& Key,
 	bool bRemoveDependencyData,
 #if UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
@@ -4179,33 +4246,82 @@ void FAssetRegistryState::RemoveAssetDatasImpl(TArrayView<FAssetData*> AssetData
 			TSet<FAssetIdentifier, DefaultKeyFuncs<FAssetIdentifier>, TInlineSetAllocator<1>> PackagesToRemove;
 			PackagesToRemove.Reserve(Keys.Num());
 
+			// Edit each package's asset list once with all of its removed assets. Removing them one at a time is
+			// quadratic when many assets are removed from the same package.
+			TMap<FName, TArray<int32, TInlineAllocator<1>>, TInlineSetAllocator<1>> RemovedIndicesForPackage;
 			for (int32 Index = 0; Index < Keys.Num(); Index++)
 			{
 				bOutRemovedPackageDatas[Index] = false;
-
-				FAssetData* AssetData = AssetDatas[Index];
+				RemovedIndicesForPackage.FindOrAdd(AssetDatas[Index]->PackageName).Add(Index);
+			}
 
 #if !UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
-				FAssetData* AssetIndex = AssetData;
+			using FAssetIndexType = FAssetData*;
+#else
+			using FAssetIndexType = FAssetDataPtrIndex;
+#endif
+			auto GetAssetIndex = [&](int32 Index) -> FAssetIndexType
+				{
+#if !UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
+					return AssetDatas[Index];
+#else
+					return AssetIndices[Index];
+#endif
+				};
+			TSet<FAssetIndexType> SetOfRemovedAssetIndex;
+			for (const TPair<FName, TArray<int32, TInlineAllocator<1>>>& Pair : RemovedIndicesForPackage)
+			{
+				FName PackageName = Pair.Key;
+				const TArray<int32, TInlineAllocator<1>>& RemovedIndices = Pair.Value;
 
-				TArray<FAssetData*, TInlineAllocator<1>>* OldPackageAssets = CachedAssetsByPackageName.Find(AssetData->PackageName);
-				bool bRemovedAssetFromPackageAssets = OldPackageAssets->RemoveSingleSwap(AssetIndex, EAllowShrinking::No) > 0;
-				bool bOldPackageAssetsEmpty = bRemovedAssetFromPackageAssets && OldPackageAssets->Num() == 0;
+				int32 NumRemoved;
+#if !UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
+				TArray<FAssetData*, TInlineAllocator<1>>* OldPackageAssets = CachedAssetsByPackageName.Find(PackageName);
+#endif
+				// Use the single-element removal for the common case of one asset per package, to avoid the cost of
+				// constructing a TSet.
+				if (RemovedIndices.Num() == 1)
+				{
+#if !UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
+					NumRemoved = OldPackageAssets->RemoveSingleSwap(GetAssetIndex(RemovedIndices[0]), EAllowShrinking::No);
+#else
+					NumRemoved = CachedAssetsByPackageName.Remove(PackageName, GetAssetIndex(RemovedIndices[0]));
+#endif
+				}
+				else
+				{
+					SetOfRemovedAssetIndex.Reset();
+					for (int32 Index : RemovedIndices)
+					{
+						SetOfRemovedAssetIndex.Add(GetAssetIndex(Index));
+					}
+					auto ShouldRemove = [&SetOfRemovedAssetIndex](FAssetIndexType ExistingAssetIndex)
+						{
+							return SetOfRemovedAssetIndex.Contains(ExistingAssetIndex);
+						};
+#if !UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
+					NumRemoved = OldPackageAssets->RemoveAllSwap(ShouldRemove, EAllowShrinking::No);
+#else
+					NumRemoved = CachedAssetsByPackageName.Remove(PackageName, ShouldRemove);
+#endif
+				}
+
+#if !UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
+				bool bOldPackageAssetsEmpty = NumRemoved > 0 && OldPackageAssets->Num() == 0;
 				if (bOldPackageAssetsEmpty)
 				{
-					CachedAssetsByPackageName.Remove(AssetData->PackageName);
+					CachedAssetsByPackageName.Remove(PackageName);
 				}
 #else
-				UE::AssetRegistry::Private::FAssetDataPtrIndex AssetIndex = AssetIndices[Index];
-				bool bRemovedAssetFromPackageAssets = CachedAssetsByPackageName.Remove(AssetData->PackageName, AssetIndex) > 0;
-				bool bOldPackageAssetsEmpty = bRemovedAssetFromPackageAssets && !CachedAssetsByPackageName.Contains(AssetData->PackageName);
+				bool bOldPackageAssetsEmpty = NumRemoved > 0 && !CachedAssetsByPackageName.Contains(PackageName);
 #endif
 				if (bOldPackageAssetsEmpty)
 				{
-					PackagesToRemove.Add(AssetData->PackageName);
+					PackagesToRemove.Add(PackageName);
+					// Report the package removal on the last of its assets, matching the result of removing the
+					// assets one at a time in order.
+					bOutRemovedPackageDatas[RemovedIndices.Last()] = true;
 				}
-
-				bOutRemovedPackageDatas[Index] = bOldPackageAssetsEmpty;
 			}
 
 			// Only remove dependencies and package data if there are no other known assets in the package
@@ -4238,10 +4354,15 @@ void FAssetRegistryState::RemoveAssetDatasImpl(TArrayView<FAssetData*> AssetData
 		{
 #if !UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
 			TMap<FTopLevelAssetPath, TSet<FAssetData*>> RemovedAssetsForClass;
+			TMap<FName, TSet<FAssetData*>> RemovedAssetsForPath;
 #else
 			TMap<FTopLevelAssetPath, TSet<UE::AssetRegistry::Private::FAssetDataPtrIndex>> RemovedAssetsForClass;
+			TMap<FName, TSet<UE::AssetRegistry::Private::FAssetDataPtrIndex>> RemovedAssetsForPath;
 #endif
 
+			const int32 MaxReservation = Keys.Num() * 5;
+			int32 PathReservation = 0;
+			int32 ClassReservation = 0;
 			for (int32 Index = 0; Index < Keys.Num(); Index++)
 			{
 				FAssetData* AssetData = AssetDatas[Index];
@@ -4252,11 +4373,31 @@ void FAssetRegistryState::RemoveAssetDatasImpl(TArrayView<FAssetData*> AssetData
 				UE::AssetRegistry::Private::FAssetDataPtrIndex AssetIndex = AssetIndices[Index];
 #endif
 
-				CachedAssetsByPath.Find(AssetData->PackagePath)->RemoveSingleSwap(AssetIndex);
+				auto& PathSetOfAssetIndex = RemovedAssetsForPath.FindOrAdd(AssetData->PackagePath);
+				int32 NumAssetsBeingRemoved = Keys.Num() - Index;
+				if (PathSetOfAssetIndex.IsEmpty())
+				{
+					int32 NumAssetsInPath = CachedAssetsByPath.Find(AssetData->PackagePath)->Num();
+					int32 Reservation = FMath::Min(NumAssetsBeingRemoved, NumAssetsInPath);
+					Reservation = FMath::Min(MaxReservation - PathReservation, Reservation);
+					if (Reservation > 0)
+					{
+						PathReservation += Reservation;
+						PathSetOfAssetIndex.Reserve(Reservation);
+					}
+				}
+				PathSetOfAssetIndex.Add(AssetIndex);
 				auto& ArrayOfAssetIndex = RemovedAssetsForClass.FindOrAdd(AssetData->AssetClassPath);
 				if (ArrayOfAssetIndex.IsEmpty())
 				{
-					ArrayOfAssetIndex.Reserve(CachedAssetsByClass.Find(AssetData->AssetClassPath)->Num());
+					int32 NumAssetsOfClass = CachedAssetsByClass.Find(AssetData->AssetClassPath)->Num();
+					int32 Reservation = FMath::Min(NumAssetsBeingRemoved, NumAssetsOfClass);
+					Reservation = FMath::Min(MaxReservation - ClassReservation, Reservation);
+					if (Reservation > 0)
+					{
+						ClassReservation += Reservation;
+						ArrayOfAssetIndex.Reserve(Reservation);
+					}
 				}
 				ArrayOfAssetIndex.Add(AssetIndex);
 
@@ -4268,9 +4409,18 @@ void FAssetRegistryState::RemoveAssetDatasImpl(TArrayView<FAssetData*> AssetData
 #endif
 			}
 
-			// Remove the FAssetData from their class list. We do this as one operation per class, and with the removed
-			// AssetDatas in a TSet, because the class list is a TArray and it would be expensive to find each removed
-			// AssetData in the TArray and call RemoveSwap on it.
+			// Remove the FAssetData from their path and class lists. We do this as one operation per path and per class,
+			// and with the removed AssetDatas in a TSet, because the lists are TArrays and it would be expensive to find
+			// each removed AssetData in the TArray and call RemoveSwap on it.
+			for (const auto& PackagePathAndSetOfAssetIndexPair : RemovedAssetsForPath)
+			{
+				const FName PackagePath = PackagePathAndSetOfAssetIndexPair.Key;
+				const auto& SetOfRemovedAssetIndex = PackagePathAndSetOfAssetIndexPair.Value;
+				CachedAssetsByPath.Find(PackagePath)->RemoveAllSwap([&SetOfRemovedAssetIndex](auto ExistingAssetIndex)
+					{
+						return SetOfRemovedAssetIndex.Contains(ExistingAssetIndex);
+					}, EAllowShrinking::Yes);
+			}
 			for (const auto& ClassPathAndSetOfAssetIndexPair : RemovedAssetsForClass)
 			{
 				const FTopLevelAssetPath& ClassPath = ClassPathAndSetOfAssetIndexPair.Key;

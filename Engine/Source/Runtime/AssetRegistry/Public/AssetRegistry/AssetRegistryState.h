@@ -613,6 +613,12 @@ public:
 	/** Removes a set of asset data from the lookup maps. */
 	ASSETREGISTRY_API void RemoveAssetDatas(TArrayView<FAssetData*> AssetDatas, bool bRemoveDependencyData,
 		TBitArray<>& bOutRemovedAssetData, TBitArray<>& bOutRemovedPackageData);
+	/**
+	 * Removes a set of asset data, by path, from the lookup maps. Paths that are not in the registry, and repeats of
+	 * an earlier path, are skipped.
+	 */
+	ASSETREGISTRY_API void RemoveAssetDatas(TConstArrayView<FSoftObjectPath> SoftObjectPaths,
+		bool bRemoveDependencyData);
 
 	/**
 	 * Clear all dependencies of the given category from the given AssetIdentifier (e.g. package).

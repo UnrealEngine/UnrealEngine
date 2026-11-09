@@ -257,7 +257,11 @@ public:
 	struct FIterator;
 
 	ASSETREGISTRY_API void AddElement(FAssetDataOrArrayIndex& Array, FAssetDataPtrIndex AssetIndex);
-	ASSETREGISTRY_API void RemoveElement(FAssetDataOrArrayIndex& Array, FAssetDataPtrIndex AssetIndex);
+	/** Removes every copy of AssetIndex. Returns the number removed. */
+	ASSETREGISTRY_API int32 RemoveElement(FAssetDataOrArrayIndex& Array, FAssetDataPtrIndex AssetIndex);
+	/** Removes every element for which ShouldRemove returns true, in a single pass. Returns the number removed. */
+	ASSETREGISTRY_API int32 RemoveElements(FAssetDataOrArrayIndex& Array,
+		TFunctionRef<bool(FAssetDataPtrIndex)> ShouldRemove);
 	ASSETREGISTRY_API void RemoveAllElements(FAssetDataOrArrayIndex& Array);
 	ASSETREGISTRY_API TConstArrayView<FAssetDataPtrIndex> Iterate(const FAssetDataOrArrayIndex* ArrayPtr) const;
 
@@ -294,6 +298,9 @@ private:
 
 	int32 AllocateArrayIndex();
 	void ReleaseArrayIndex(int32 Index);
+	/** Shared implementation of RemoveElement and RemoveElements; ShouldRemove is called as bool(FAssetDataPtrIndex). */
+	template <typename RemovalFuncType>
+	int32 RemoveElementsImpl(FAssetDataOrArrayIndex& Array, const RemovalFuncType& ShouldRemove);
 
 private:
 	TArray<FArrayOrNextIndex> Arrays;
@@ -328,7 +335,13 @@ public:
 
 	ASSETREGISTRY_API void Empty(int32 ReservedSize=0);
 	ASSETREGISTRY_API void Add(FName PackageName, FAssetDataPtrIndex AssetIndex);
+	/** Removes every copy of AssetIndex from PackageName's list. Returns the number removed. */
 	ASSETREGISTRY_API int32 Remove(FName PackageName, FAssetDataPtrIndex AssetIndex);
+	/**
+	 * Removes from PackageName's list every AssetIndex for which ShouldRemove returns true, in a single pass over
+	 * the list. Returns the number removed.
+	 */
+	ASSETREGISTRY_API int32 Remove(FName PackageName, TFunctionRef<bool(FAssetDataPtrIndex)> ShouldRemove);
 	ASSETREGISTRY_API void Shrink();
 
 	ASSETREGISTRY_API int32 Num() const;
@@ -381,6 +394,12 @@ private:
 	uint32 AssetOrArrayByPackageNameValueToTypeHash(FAssetDataOrArrayIndex Value) const;
 	bool AssetOrArrayByPackageNameValueMatches(FAssetDataOrArrayIndex Value, FName PackageName) const;
 	FAssetData* AssetOrArrayIndexToFirstAssetDataPtr(FAssetDataOrArrayIndex DataOrArrayIndex) const;
+	/**
+	 * Shared implementation of both Remove overloads. RemovalFunc is called as int32(FAssetDataOrArrayIndex&) on a
+	 * copy of PackageName's stored value; it removes elements and returns the number removed.
+	 */
+	template <typename RemovalFuncType>
+	int32 RemoveImpl(FName PackageName, const RemovalFuncType& RemovalFunc);
 
 private:
 	TUniquePtr<FAssetPackageNameSet> AssetOrArrayByPackageName; // TUniquePtr for implementation hiding

@@ -388,24 +388,24 @@ void FIndirectAssetDataArrays::AddElement(FAssetDataOrArrayIndex& Array, FAssetD
 	}
 }
 
-void FIndirectAssetDataArrays::RemoveElement(FAssetDataOrArrayIndex& Array, FAssetDataPtrIndex AssetIndex)
+template <typename RemovalFuncType>
+int32 FIndirectAssetDataArrays::RemoveElementsImpl(FAssetDataOrArrayIndex& Array, const RemovalFuncType& ShouldRemove)
 {
 	if (Array.IsEmptyList())
 	{
 		// Nothing to do, removing from an empty list is a noop
+		return 0;
 	}
 	else if (Array.IsAssetDataPtrIndex())
 	{
-		FAssetDataPtrIndex ExistingElement = Array.AsAssetDataPtrIndex();
-		if (ExistingElement == AssetIndex)
+		if (ShouldRemove(Array.AsAssetDataPtrIndex()))
 		{
 			// Assign an empty list into Array
 			Array = FAssetDataOrArrayIndex::CreateEmptyList();
+			return 1;
 		}
-		else
-		{
-			// Nothing to do, removing an element not in the list is a noop
-		}
+		// Nothing to do, removing an element not in the list is a noop
+		return 0;
 	}
 	else
 	{
@@ -417,32 +417,41 @@ void FIndirectAssetDataArrays::RemoveElement(FAssetDataOrArrayIndex& Array, FAss
 				Index, Arrays.Num());
 			// Assign an empty list
 			Array = FAssetDataOrArrayIndex::CreateEmptyList();
+			return 0;
 		}
-		else
+
+		TArray<FAssetDataPtrIndex>& IndirectArray = Arrays[Index].Array;
+		int32 NumRemoved = IndirectArray.RemoveAllSwap(ShouldRemove, EAllowShrinking::No);
+		if (IndirectArray.Num() <= 1)
 		{
-			TArray<FAssetDataPtrIndex>& IndirectArray = Arrays[Index].Array;
-			IndirectArray.RemoveSwap(AssetIndex, EAllowShrinking::No);
-			if (IndirectArray.Num() <= 1)
+			// Lists of 0 or 1 elements are not allowed to use an indirect array; convert to the inline form.
+			if (IndirectArray.Num() == 1)
 			{
-				if (IndirectArray.Num() == 1)
-				{
-					Array = FAssetDataOrArrayIndex::CreateAssetDataPtrIndex(IndirectArray[0]);
-				}
-				else
-				{
-					// This can happen if the same value was present multiple times in the array,
-					// and no other values were in the array.
-					Array = FAssetDataOrArrayIndex::CreateEmptyList();
-				}
-				IndirectArray.Empty();
-				ReleaseArrayIndex(Index);
+				Array = FAssetDataOrArrayIndex::CreateAssetDataPtrIndex(IndirectArray[0]);
 			}
 			else
 			{
-				// Array needs to remain as an indirect array, no further action necessary.
+				Array = FAssetDataOrArrayIndex::CreateEmptyList();
 			}
+			IndirectArray.Empty();
+			ReleaseArrayIndex(Index);
 		}
+		return NumRemoved;
 	}
+}
+
+int32 FIndirectAssetDataArrays::RemoveElement(FAssetDataOrArrayIndex& Array, FAssetDataPtrIndex AssetIndex)
+{
+	return RemoveElementsImpl(Array, [AssetIndex](FAssetDataPtrIndex ExistingElement)
+		{
+			return ExistingElement == AssetIndex;
+		});
+}
+
+int32 FIndirectAssetDataArrays::RemoveElements(FAssetDataOrArrayIndex& Array,
+	TFunctionRef<bool(FAssetDataPtrIndex)> ShouldRemove)
+{
+	return RemoveElementsImpl(Array, ShouldRemove);
 }
 
 void FIndirectAssetDataArrays::RemoveAllElements(FAssetDataOrArrayIndex& Array)
@@ -672,26 +681,45 @@ void FAssetPackageNameMap::Add(FName PackageName, FAssetDataPtrIndex AssetIndex)
 	}
 }
 
-int32 FAssetPackageNameMap::Remove(FName PackageName, FAssetDataPtrIndex AssetIndex)
+template <typename RemovalFuncType>
+int32 FAssetPackageNameMap::RemoveImpl(FName PackageName, const RemovalFuncType& RemovalFunc)
 {
 	uint32 PackageNameTypeHash = GetTypeHash(PackageName);
 	const FAssetDataOrArrayIndex* OldPtr = AssetOrArrayByPackageName->FindByHash(PackageNameTypeHash, PackageName);
-	if (OldPtr)
+	if (!OldPtr)
 	{
-		FAssetDataOrArrayIndex OldStoredValue = *OldPtr;
-		FAssetDataOrArrayIndex NewStoredValue = OldStoredValue;
-		IndirectArrays.RemoveElement(NewStoredValue, AssetIndex);
-		if (NewStoredValue != OldStoredValue)
+		return 0;
+	}
+	FAssetDataOrArrayIndex OldStoredValue = *OldPtr;
+	FAssetDataOrArrayIndex NewStoredValue = OldStoredValue;
+	int32 NumRemoved = RemovalFunc(NewStoredValue);
+	// NewStoredValue is unchanged when elements were removed from an indirect array that still has 2 or more
+	// elements; the set's stored value is still correct in that case.
+	if (NewStoredValue != OldStoredValue)
+	{
+		AssetOrArrayByPackageName->RemoveByHash(PackageNameTypeHash, OldStoredValue);
+		if (!NewStoredValue.IsEmptyList())
 		{
-			AssetOrArrayByPackageName->RemoveByHash(PackageNameTypeHash, OldStoredValue);
-			if (!NewStoredValue.IsEmptyList())
-			{
-				AssetOrArrayByPackageName->AddByHash(PackageNameTypeHash, NewStoredValue);
-			}
-			return 1;
+			AssetOrArrayByPackageName->AddByHash(PackageNameTypeHash, NewStoredValue);
 		}
 	}
-	return 0;
+	return NumRemoved;
+}
+
+int32 FAssetPackageNameMap::Remove(FName PackageName, FAssetDataPtrIndex AssetIndex)
+{
+	return RemoveImpl(PackageName, [this, AssetIndex](FAssetDataOrArrayIndex& StoredValue)
+		{
+			return IndirectArrays.RemoveElement(StoredValue, AssetIndex);
+		});
+}
+
+int32 FAssetPackageNameMap::Remove(FName PackageName, TFunctionRef<bool(FAssetDataPtrIndex)> ShouldRemove)
+{
+	return RemoveImpl(PackageName, [this, ShouldRemove](FAssetDataOrArrayIndex& StoredValue)
+		{
+			return IndirectArrays.RemoveElements(StoredValue, ShouldRemove);
+		});
 }
 
 int32 FAssetPackageNameMap::Num() const
