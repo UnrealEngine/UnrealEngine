@@ -192,8 +192,10 @@ void UConstantQNRT::GetChannelConstantQAtTime(const float InSeconds, const int32
 
 	if (ConstantQResult.IsValid())
 	{
-		// ConstantQResults should always be sorted if in UConstantQNRT
-		check(ConstantQResult->IsSortedChronologically());
+		if (!ensure(ConstantQResult->IsSortedChronologically()))
+		{
+			return;
+		}
 
 		if (!ConstantQResult->ContainsChannel(InChannel))
 		{
@@ -215,8 +217,10 @@ void UConstantQNRT::GetNormalizedChannelConstantQAtTime(const float InSeconds, c
 
 	if (ConstantQResult.IsValid())
 	{
-		// ConstantQResults should always be sorted if in UConstantQNRT
-		check(ConstantQResult->IsSortedChronologically());
+		if (!ensure(ConstantQResult->IsSortedChronologically()))
+		{
+			return;
+		}
 
 		if (!ConstantQResult->ContainsChannel(InChannelIdx))
 		{

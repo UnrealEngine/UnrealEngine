@@ -65,6 +65,12 @@ namespace Audio
 
 		// This must be overridden to return the duration of the original audio analyzed.
 		virtual float GetDurationInSeconds() const = 0;
+
+		// Returns true if the result holds no analysis data. UAudioAnalyzerNRT discards empty results on load.
+		virtual bool IsEmpty() const
+		{
+			return false;
+		}
 	};
 
 	/** IAnalyzerNRTWorker

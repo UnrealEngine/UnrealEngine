@@ -77,6 +77,11 @@ namespace Audio
 		return DurationInSeconds;
 	}
 
+	bool FConstantQNRTResult::IsEmpty() const
+	{
+		return ChannelCQTFrames.IsEmpty();
+	}
+
 	void FConstantQNRTResult::SetDurationInSeconds(float InDuration)
 	{
 		DurationInSeconds = InDuration;

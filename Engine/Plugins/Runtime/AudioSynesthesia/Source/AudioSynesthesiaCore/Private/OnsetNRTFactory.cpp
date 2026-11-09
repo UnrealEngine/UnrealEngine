@@ -86,6 +86,11 @@ namespace Audio
 		return DurationInSeconds;
 	}
 
+	bool FOnsetNRTResult::IsEmpty() const
+	{
+		return ChannelOnsets.IsEmpty();
+	}
+
 	void FOnsetNRTResult::SetDurationInSeconds(float InDuration)
 	{
 		DurationInSeconds = InDuration;

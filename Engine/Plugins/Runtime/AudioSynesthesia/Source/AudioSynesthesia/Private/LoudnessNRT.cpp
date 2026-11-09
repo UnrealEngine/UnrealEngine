@@ -119,8 +119,10 @@ void ULoudnessNRT::GetChannelLoudnessAtTime(const float InSeconds, const int32 I
 
 	if (LoudnessResult.IsValid())
 	{
-		// The loudness result should never used here if it is not already sorted.
-		check(LoudnessResult->IsSortedChronologically());
+		if (!ensure(LoudnessResult->IsSortedChronologically()))
+		{
+			return;
+		}
 
 		if (!LoudnessResult->ContainsChannel(InChannel))
 		{
@@ -147,8 +149,10 @@ void ULoudnessNRT::GetNormalizedChannelLoudnessAtTime(const float InSeconds, con
 
 	if (LoudnessResult.IsValid())
 	{
-		// The loudness result should never used here if it is not already sorted.
-		check(LoudnessResult->IsSortedChronologically());
+		if (!ensure(LoudnessResult->IsSortedChronologically()))
+		{
+			return;
+		}
 
 		if (!LoudnessResult->ContainsChannel(InChannel))
 		{

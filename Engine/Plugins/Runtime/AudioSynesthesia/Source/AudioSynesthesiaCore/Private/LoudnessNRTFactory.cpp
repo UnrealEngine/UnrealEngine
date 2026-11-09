@@ -106,6 +106,11 @@ namespace Audio
 		return DurationInSeconds;
 	}
 
+	bool FLoudnessNRTResult::IsEmpty() const
+	{
+		return ChannelLoudnessArrays.IsEmpty();
+	}
+
 	void FLoudnessNRTResult::SetDurationInSeconds(float InDuration)
 	{
 		DurationInSeconds = InDuration;

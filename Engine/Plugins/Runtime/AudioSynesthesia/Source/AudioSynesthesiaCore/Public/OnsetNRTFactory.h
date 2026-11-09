@@ -101,6 +101,8 @@ namespace Audio
 		/** Returns the duration of the analyzed audio in seconds */
 		UE_API virtual float GetDurationInSeconds() const override;
 
+		UE_API virtual bool IsEmpty() const override;
+
 		/** Sets the duration of the analyzed audio in seconds */
 		UE_API void SetDurationInSeconds(float InDuration); 
 

@@ -11,8 +11,10 @@ namespace
 	// Looks up onsets that fall between two timestamps and adds there info to the output arrays. 
 	void AddOnsetsInRange(const Audio::FOnsetNRTResult& OnsetResult, const float InStartSeconds, const float InEndSeconds, const int32 InChannel, TArray<float>& OutOnsetTimestamps, TArray<float>& OutOnsetStrengths)
 	{
-		// Onset results should always be sorted temporally within UOnsetNRT objects
-		check(OnsetResult.IsSortedChronologically());
+		if (!ensure(OnsetResult.IsSortedChronologically()))
+		{
+			return;
+		}
 
 		const TArray<Audio::FOnset>& OnsetArray = OnsetResult.GetOnsetsForChannel(InChannel);
 

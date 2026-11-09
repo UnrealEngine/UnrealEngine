@@ -272,29 +272,64 @@ void UAudioAnalyzerNRT::Serialize(FArchive& Ar)
 	// default uobject serialize
 	Super::Serialize(Ar);
 
-	// When loading object, Result pointer is invalid. Need to create a valid 
-	// result object for loading.
-	if (!Result.IsValid())
+	auto CreateEmptyResult = [this]() -> FResultSharedPtr
 	{
-		if (!GetClass()->HasAnyClassFlags(CLASS_Abstract))
+		if (GetClass()->HasAnyClassFlags(CLASS_Abstract))
 		{
-			Audio::IAnalyzerNRTFactory* Factory = Audio::GetAnalyzerNRTFactory(GetAnalyzerNRTFactoryName());
+			return nullptr;
+		}
 
-			if (nullptr != Factory)
-			{
-				// Create result and worker from factory
-				{
-					FScopeLock ResultLock(&ResultCriticalSection);
-					Result = Factory->NewResultShared<ESPMode::ThreadSafe>();
-				}
-			}
+		Audio::IAnalyzerNRTFactory* Factory = Audio::GetAnalyzerNRTFactory(GetAnalyzerNRTFactoryName());
+		if (nullptr == Factory)
+		{
+			return nullptr;
+		}
+
+		return Factory->NewResultShared<ESPMode::ThreadSafe>();
+	};
+
+	if (Ar.IsLoading())
+	{
+		// Load into a new result so threads holding the current result never see it change.
+		FResultSharedPtr LoadedResult = CreateEmptyResult();
+		if (!LoadedResult.IsValid())
+		{
+			return;
+		}
+
+		LoadedResult->Serialize(Ar);
+
+		// An analyzer saved without a result holds an empty placeholder. Keeping it would make the
+		// analyzer look analyzed, and the separately serialized DurationInSeconds may disagree with it.
+		FScopeLock ResultLock(&ResultCriticalSection);
+		if (LoadedResult->IsEmpty())
+		{
+			Result.Reset();
+			DurationInSeconds = 0.f;
+		}
+		else
+		{
+			Result = LoadedResult;
 		}
 	}
-
-	if (Result.IsValid())
+	else
 	{
-		FScopeLock ResultLock(&ResultCriticalSection);
-		Result->Serialize(Ar);
+		FResultSharedPtr SerializedResult;
+		{
+			FScopeLock ResultLock(&ResultCriticalSection);
+			SerializedResult = Result;
+		}
+
+		// Loading reads a result whenever a factory exists, so an analyzer without one saves an empty placeholder.
+		if (!SerializedResult.IsValid() && Ar.IsSaving())
+		{
+			SerializedResult = CreateEmptyResult();
+		}
+
+		if (SerializedResult.IsValid())
+		{
+			SerializedResult->Serialize(Ar);
+		}
 	}
 }
 

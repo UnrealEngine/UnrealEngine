@@ -213,6 +213,11 @@ namespace Audio
 		return Data.DurationInSeconds;
 	}
 
+	bool FLKFSNRTResult::IsEmpty() const
+	{
+		return Data.ChannelData.IsEmpty();
+	}
+
 	void FLKFSNRTResult::SetDurationInSeconds(float InDuration)
 	{
 		Data.DurationInSeconds = InDuration;

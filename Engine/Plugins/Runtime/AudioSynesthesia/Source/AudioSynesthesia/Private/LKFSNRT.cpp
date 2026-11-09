@@ -102,8 +102,10 @@ void ULKFSNRT::GetChannelLoudnessAtTime(const float InSeconds, const int32 InCha
 
 	if (LoudnessResult.IsValid())
 	{
-		// The loudness result should never used here if it is not already sorted.
-		check(LoudnessResult->IsSortedChronologically());
+		if (!ensure(LoudnessResult->IsSortedChronologically()))
+		{
+			return;
+		}
 
 		if (!LoudnessResult->ContainsChannel(InChannel))
 		{
@@ -122,8 +124,10 @@ TArray<FLKFSNRTResults> ULKFSNRT::GetLoudnessDataForChannel(int32 InChannel) con
 	TSharedPtr<const Audio::FLKFSNRTResult, ESPMode::ThreadSafe> LoudnessResult = GetResult<Audio::FLKFSNRTResult>();
 	if (LoudnessResult.IsValid())
 	{
-		// The loudness result should never used here if it is not already sorted.
-		check(LoudnessResult->IsSortedChronologically());
+		if (!ensure(LoudnessResult->IsSortedChronologically()))
+		{
+			return {};
+		}
 
 		if (!LoudnessResult->ContainsChannel(InChannel))
 		{
@@ -146,8 +150,10 @@ FLKFSNRTResults ULKFSNRT::GetLoudnessDataForChannelAtTime(const float InSeconds,
 	TSharedPtr<const Audio::FLKFSNRTResult, ESPMode::ThreadSafe> LoudnessResult = GetResult<Audio::FLKFSNRTResult>();
 	if (LoudnessResult.IsValid())
 	{
-		// The loudness result should never used here if it is not already sorted.
-		check(LoudnessResult->IsSortedChronologically());
+		if (!ensure(LoudnessResult->IsSortedChronologically()))
+		{
+			return {};
+		}
 
 		if (!LoudnessResult->ContainsChannel(InChannel))
 		{

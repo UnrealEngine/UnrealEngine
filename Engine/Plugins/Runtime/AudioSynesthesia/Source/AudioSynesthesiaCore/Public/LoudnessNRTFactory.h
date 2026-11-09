@@ -74,6 +74,8 @@ namespace Audio
 		/** Gets the duration of the analyzed audio. */
 		AUDIOSYNESTHESIACORE_API virtual float GetDurationInSeconds() const override;
 
+		AUDIOSYNESTHESIACORE_API virtual bool IsEmpty() const override;
+
 		/** Sets the duration of the analyzed audio. */
 		AUDIOSYNESTHESIACORE_API void SetDurationInSeconds(float InDuration);
 
