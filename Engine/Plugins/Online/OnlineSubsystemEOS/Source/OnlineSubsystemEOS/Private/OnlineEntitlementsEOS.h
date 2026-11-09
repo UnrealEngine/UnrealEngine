@@ -36,7 +36,7 @@ private:
 	FOnlineEntitlementsEOS() = delete;
 
 	/** List of entitlements for the player */
-	TMap<FUniqueNetIdRef, TArray<TSharedRef<FOnlineEntitlement>>> CachedEntitlementsMap;
+	TUniqueNetIdMap<TArray<TSharedRef<FOnlineEntitlement>>> CachedEntitlementsMap;
 
 	/** Reference to the main EOS subsystem */
 	FOnlineSubsystemEOS* EOSSubsystem;
