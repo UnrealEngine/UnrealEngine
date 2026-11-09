@@ -17,7 +17,7 @@ function baseHeaders(path) {
   h.set('Content-Type', TYPES[ext] || 'application/octet-stream');
   h.set('Cross-Origin-Opener-Policy', 'same-origin');
   h.set('Cross-Origin-Embedder-Policy', 'require-corp');
-  h.set('Cross-Origin-Resource-Policy', 'same-origin');
+  h.set('Cross-Origin-Resource-Policy', 'cross-origin');
   h.set('Cache-Control', 'no-cache, no-transform');
   h.set('X-Content-Type-Options', 'nosniff');
   h.set('Accept-Ranges', 'bytes');
