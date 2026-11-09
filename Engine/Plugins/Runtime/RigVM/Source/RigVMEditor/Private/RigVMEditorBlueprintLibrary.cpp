@@ -53,9 +53,23 @@ void URigVMEditorBlueprintLibrary::RequestAutoVMRecompilation(URigVMBlueprint* I
 	InBlueprint->RequestAutoVMRecompilation();
 }
 
+namespace UE::RigVMEditor::Private
+{
+	IRigVMEditorAssetInterface* FindEditorAsset(UObject* InAsset)
+	{
+		// A Blueprint Independent rig from the Content Browser or an asset picker is the runtime asset, and a Blueprint rig
+		// can arrive as its generated class; in both cases the graph lives in the editor asset.
+		if (IRigVMRuntimeAssetInterface* RuntimeAsset = Cast<IRigVMRuntimeAssetInterface>(InAsset))
+		{
+			return Cast<IRigVMEditorAssetInterface>(RuntimeAsset->GetEditorOnlyData());
+		}
+		return Cast<IRigVMEditorAssetInterface>(InAsset);
+	}
+}
+
 URigVMGraph* URigVMEditorBlueprintLibrary::GetModel(UObject* InBlueprint)
 {
-	if (const IRigVMEditorAssetInterface* EditorAsset = Cast<IRigVMEditorAssetInterface>(InBlueprint))
+	if (const IRigVMEditorAssetInterface* EditorAsset = UE::RigVMEditor::Private::FindEditorAsset(InBlueprint))
 	{
 		return EditorAsset->GetDefaultModel();
 	}
@@ -64,7 +78,7 @@ URigVMGraph* URigVMEditorBlueprintLibrary::GetModel(UObject* InBlueprint)
 
 URigVMController* URigVMEditorBlueprintLibrary::GetController(UObject* InBlueprint)
 {
-	if (const IRigVMEditorAssetInterface* EditorAsset = Cast<IRigVMEditorAssetInterface>(InBlueprint))
+	if (const IRigVMEditorAssetInterface* EditorAsset = UE::RigVMEditor::Private::FindEditorAsset(InBlueprint))
 	{
 		return EditorAsset->GetController();
 	}
@@ -379,10 +393,7 @@ TArray<FAssetData> URigVMEditorBlueprintLibrary::GetAssetsWithFilter(
 TArray<FString> URigVMEditorBlueprintLibrary::GeneratePythonCommandsFromAsset(UObject* InAsset, const FString& InNewPackagePath)
 {
 	// Use the editor asset of a runtime asset, so both asset types generate the same script
-	URigVMRuntimeAsset* RuntimeAsset = Cast<URigVMRuntimeAsset>(InAsset);
-	UObject* EditorAssetObject = RuntimeAsset ? RuntimeAsset->GetEditorAsset() : InAsset;
-
-	IRigVMEditorAssetInterface* EditorAsset = Cast<IRigVMEditorAssetInterface>(EditorAssetObject);
+	IRigVMEditorAssetInterface* EditorAsset = UE::RigVMEditor::Private::FindEditorAsset(InAsset);
 	if (!EditorAsset)
 	{
 		const FString ErrorMessage = InAsset ?
@@ -392,6 +403,7 @@ TArray<FString> URigVMEditorBlueprintLibrary::GeneratePythonCommandsFromAsset(UO
 
 		return TArray<FString>();
 	}
+	const UObject* EditorAssetObject = EditorAsset->GetObject();
 
 	static constexpr TCHAR AutoVMRecompileVariableName[] = TEXT("auto_vm_recompile");
 	const TCHAR* AssetVariableName = RigVMPythonUtils::ScriptVariableNames::Asset;
