@@ -16,6 +16,32 @@ inline bool IsMaterialPropertyCustomizedUV(EMaterialProperty Property)
 	return Property >= MP_CustomizedUVs0 && Property <= MP_LastCustomizedUVs;
 }
 
+// The entry points of a material module, declared by FModuleBuilder and stored in the module user data.
+struct FMaterialEntryPoints
+{
+	// Evaluate the material attributes in each stage.
+	int32 VertexStage = INDEX_NONE;
+	int32 PixelStage = INDEX_NONE;
+	int32 ComputeStage = INDEX_NONE;
+
+	// Vertex factories call world position offset and the custom vertex interpolators separately from the other vertex
+	// attributes, and at different times, so these are evaluated in entry points of their own.
+	int32 WorldPositionOffset = INDEX_NONE;
+	int32 VertexInterpolators = INDEX_NONE;
+
+	// Returns the entry point evaluating the material attributes in the given stage.
+	int32 GetStageEntryPoint(EStage Stage) const
+	{
+		switch (Stage)
+		{
+			case Stage_Vertex: return VertexStage;
+			case Stage_Pixel: return PixelStage;
+			case Stage_Compute: return ComputeStage;
+			default: checkNoEntry(); return INDEX_NONE;
+		}
+	}
+};
+
 // Tracks a subgraph scope opened by a UMaterialExpression. Chains form via Parent up to the root
 // (which carries a null SubgraphExpression). The (SubgraphExpression, Parent) pair uniquely
 // identifies every instantiation, including nested and duplicate subgraphs. The Outputs[] flexible

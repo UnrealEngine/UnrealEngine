@@ -200,7 +200,7 @@ enum class EDerivativeAxis : unsigned char
 template <typename T>
 uintptr_t GetTypeToken()
 {
-	static const uint8 Token = 0;
+	static uint8 Token = 0;
 	return reinterpret_cast<uintptr_t>(&Token);
 }
 
