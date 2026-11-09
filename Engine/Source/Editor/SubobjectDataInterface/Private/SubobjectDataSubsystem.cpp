@@ -1273,10 +1273,17 @@ int32 USubobjectDataSubsystem::DeleteSubobjects(const FSubobjectDataHandle& Cont
 					}
 
 					USCS_Node* SCS_Node = Data->GetSCSNode();
-					
+
 					if (SCS_Node)
 					{
-						USimpleConstructionScript* SCS = SCS_Node->GetSCS();						
+						USimpleConstructionScript* SCS = SCS_Node->GetSCS();
+						// The handle may be stale (e.g. MakeNewSceneRoot() already removed this node), so don't try to remove it again.
+						if (!SCS || !SCS->GetAllNodes().Contains(SCS_Node))
+						{
+							UE_LOGF(LogSubobjectSubsystem, Warning, "Cannot delete subobject '%ls' from '%ls': it is no longer part of the construction script.", *Data->GetDisplayString(), *BPContext->GetFullName());
+							continue;
+						}
+
 						BPContext->Modify();
 						SaveSCSCurrentState(SCS);
 					

@@ -1018,6 +1018,11 @@ void USimpleConstructionScript::RemoveNodeAndPromoteChildren(USCS_Node* Node)
 			UE_LOGF(LogBlueprint, Error, "RemoveNodeAndPromoteChildren(%ls) failed to find a parent node in Blueprint %ls, attaching children to the root", *Node->GetName(), *GetBlueprint()->GetPathName());
 #endif
 			ParentNode = GetDefaultSceneRootNode();
+			// An orphaned default scene root would otherwise try to move its children onto itself.
+			if (ParentNode == Node)
+			{
+				return;
+			}
 		}
 
 		check(ParentNode);
