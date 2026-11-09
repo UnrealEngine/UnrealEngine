@@ -15,16 +15,20 @@
 #include "Framework/Docking/TabManager.h"
 #include "GameFramework/GameModeBase.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "ImageCore.h"
 #include "ImageUtils.h"
 #include "Math/Color.h"
+#include "MediaToolsetVideo/FfmpegVideoBackends.h"
+#include "MediaToolsetVideo/VideoFileWriter.h"
 #include "MediaToolsetVideo/VideoFrameReader.h"
 #include "MediaToolsetVideo/VideoRecording.h"
 #include "Misc/App.h"
 #include "Misc/Base64.h"
 #include "Misc/Guid.h"
+#include "Misc/Optional.h"
 #include "Misc/Paths.h"
 #include "PlayInEditorDataTypes.h"
 #include "Settings/LevelEditorPlaySettings.h"
@@ -305,6 +309,8 @@ BEGIN_DEFINE_SPEC(FSceneCaptureRecordingLiveSpec, "AIAssistant.Toolsets.SceneCap
 	TSharedPtr<SWindow> MoveWindow;
 	/** Set by StartPIE, so the editor-viewport tests still fail on any error these categories log. */
 	bool bIgnorePIEStartupNoise = false;
+	/** r.MediaToolsetVideo.Backend before a test changed it, for LatentAfterEach to restore. */
+	TOptional<FString> SavedVideoBackend;
 
 	/**
 	 * Errors the host project's game instance logs whenever standalone PIE starts without a backend session.
@@ -450,6 +456,82 @@ BEGIN_DEFINE_SPEC(FSceneCaptureRecordingLiveSpec, "AIAssistant.Toolsets.SceneCap
 		Options.FrameRate = 15.f;
 		Options.MaxDurationSeconds = 60.f;
 		return Options;
+	}
+
+	/**
+	 * Records the PIE viewport for 2 s with whatever backend is selected and checks the file: its length, its frames,
+	 * the indicator border at its edge, and the PIE world in the result. With bExpectConstantRateFile, also that the
+	 * file holds a frame for every tick of the ffmpeg writer's 60 fps output over its duration, however fast the
+	 * viewport presented. Ends PIE, then calls Done.
+	 */
+	void RecordPIEViewportAndCheck(bool bExpectConstantRateFile, const FDoneDelegate& Done)
+	{
+		StartPIE([this, bExpectConstantRateFile, Done]()
+		{
+			FSceneCaptureRecordingOptions Options;
+			Options.Source = ESceneCaptureRecordingSource::GameViewport;
+			Options.World = GEditor->PlayWorld;
+			Options.MaxResolution = 640;
+			Options.FrameRate = 0.f;
+			Options.MaxDurationSeconds = 60.f;
+			Result.Reset(USceneCaptureToolset::RecordViewport(Options, 2.0f));
+			WaitUntil(TEXT("RecordViewport to complete"), [this]()
+			{
+				return Result->bIsComplete;
+			}, [this, bExpectConstantRateFile, Done]()
+			{
+				if (const TUniquePtr<UE::MediaToolsetVideo::IVideoFrameReader> Reader = OpenResultVideo())
+				{
+					const UE::MediaToolsetVideo::FVideoFileInfo& Info = Reader->GetInfo();
+					TestTrue(FString::Printf(TEXT("Duration %.3f s is in [1.5, 2.6]"), Info.DurationSeconds), Info.DurationSeconds >= 1.5 && Info.DurationSeconds <= 2.6);
+					TestTrue(FString::Printf(TEXT("FrameCount %lld is at least 10"), Info.FrameCount), Info.FrameCount >= 10);
+					if (bExpectConstantRateFile)
+					{
+						const double ConstantRateFrames = Info.DurationSeconds * 60.0;
+						TestTrue(FString::Printf(TEXT("The file's %lld frames are 60 fps over its %.3f s, %.1f, so the constant-rate ffmpeg writer made it"), Info.FrameCount, Info.DurationSeconds, ConstantRateFrames),
+							FMath::Abs(static_cast<double>(Info.FrameCount) - ConstantRateFrames) <= 2.0);
+					}
+
+					FImage Frame;
+					double ActualTime = 0.0;
+					FString Error;
+					if (TestTrue(FString::Printf(TEXT("The frame at 1.0 s decodes (error: '%s')"), *Error), Reader->ReadFrameAt(1.0, Frame, ActualTime, []()
+					{
+						return false;
+					}, Error)))
+					{
+						const TArrayView64<FColor> Pixels = Frame.AsBGRA8();
+						const int64 Width = Frame.SizeX;
+						const int64 MidRow = Frame.SizeY / 2;
+						// Column 0, not 1: downscaled 3:1 from a 1920-wide window, the 3-pixel border is one output column.
+						const FColor EdgePixel = Pixels[MidRow * Width];
+						// Column 2 is scene just past the 4:2:0 chroma pair that column 0 shares with column 1. Sharing chroma
+						// with the scene raises the border's decoded G and B with the scene's brightness, so the border is
+						// judged by how much redder it is than the scene beside it rather than by a fixed ratio.
+						const FColor BesidePixel = Pixels[MidRow * Width + 2];
+						const FColor CenterPixel = Pixels[MidRow * Width + Width / 2];
+						const int32 EdgeRedExcess = EdgePixel.R - FMath::Max(EdgePixel.G, EdgePixel.B);
+						const int32 BesideRedExcess = BesidePixel.R - FMath::Max(BesidePixel.G, BesidePixel.B);
+						// A green or blue scene beside the border has a negative excess, which must not add to the border's margin.
+						const int32 RedMargin = EdgeRedExcess - FMath::Max(BesideRedExcess, 0);
+						TestTrue(FString::Printf(TEXT("The pixel at (0, H/2) is the red indicator border: %s is redder than the scene beside it %s by %d, at least 48"),
+							*DescribeColor(EdgePixel), *DescribeColor(BesidePixel), RedMargin), EdgePixel.R >= 96 && RedMargin >= 48);
+						TestFalse(FString::Printf(TEXT("The center pixel is scene, not border %s"), *DescribeColor(CenterPixel)), IsRedDominant(CenterPixel));
+					}
+				}
+				for (const FString& Warning : Result->Value.Warnings)
+				{
+					TestFalse(FString::Printf(TEXT("No dropped-frames warning at 640 (got '%s')"), *Warning), Warning.Contains(TEXT("dropped")));
+				}
+				const TOptional<FSceneCaptureWorldInfo>& World = Result->Value.World;
+				TestTrue(TEXT("The result identifies the PIE world"), World.IsSet() && World->WorldType == EWorldType::PIE && !World->MapPath.IsEmpty());
+				TestTrue(TEXT("The result holds no pointer to the PIE world, so it can outlive PIE"), World.IsSet() && World->World == nullptr);
+				EndPIE([Done]()
+				{
+					Done.Execute();
+				}, Done);
+			}, Done);
+		}, Done);
 	}
 
 	/** Checks Result succeeded and its file decodes with the reported size. Returns the opened reader, or null. */
@@ -647,6 +729,14 @@ void FSceneCaptureRecordingLiveSpec::Define()
 		}
 		Recorder().ResetForTesting();
 		Recorder().SetHooksForTesting({});
+		if (SavedVideoBackend.IsSet())
+		{
+			if (IConsoleVariable* const BackendVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MediaToolsetVideo.Backend")))
+			{
+				BackendVariable->Set(*SavedVideoBackend.GetValue(), ECVF_SetByCode);
+			}
+			SavedVideoBackend.Reset();
+		}
 		Result.Reset();
 		LevelFrame = FImage();
 		if (const TSharedPtr<SWindow> Window = HiddenWindow.Pin())
@@ -745,66 +835,39 @@ void FSceneCaptureRecordingLiveSpec::Define()
 			Done.Execute();
 			return;
 		}
-		StartPIE([this, Done]()
-		{
-			FSceneCaptureRecordingOptions Options;
-			Options.Source = ESceneCaptureRecordingSource::GameViewport;
-			Options.World = GEditor->PlayWorld;
-			Options.MaxResolution = 640;
-			Options.FrameRate = 0.f;
-			Options.MaxDurationSeconds = 60.f;
-			Result.Reset(USceneCaptureToolset::RecordViewport(Options, 2.0f));
-			WaitUntil(TEXT("RecordViewport to complete"), [this]()
-			{
-				return Result->bIsComplete;
-			}, [this, Done]()
-			{
-				if (const TUniquePtr<UE::MediaToolsetVideo::IVideoFrameReader> Reader = OpenResultVideo())
-				{
-					const UE::MediaToolsetVideo::FVideoFileInfo& Info = Reader->GetInfo();
-					TestTrue(FString::Printf(TEXT("Duration %.3f s is in [1.5, 2.6]"), Info.DurationSeconds), Info.DurationSeconds >= 1.5 && Info.DurationSeconds <= 2.6);
-					TestTrue(FString::Printf(TEXT("FrameCount %lld is at least 10"), Info.FrameCount), Info.FrameCount >= 10);
+		RecordPIEViewportAndCheck(false, Done);
+	});
 
-					FImage Frame;
-					double ActualTime = 0.0;
-					FString Error;
-					if (TestTrue(FString::Printf(TEXT("The frame at 1.0 s decodes (error: '%s')"), *Error), Reader->ReadFrameAt(1.0, Frame, ActualTime, []()
-					{
-						return false;
-					}, Error)))
-					{
-						const TArrayView64<FColor> Pixels = Frame.AsBGRA8();
-						const int64 Width = Frame.SizeX;
-						const int64 MidRow = Frame.SizeY / 2;
-						// Column 0, not 1: downscaled 3:1 from a 1920-wide window, the 3-pixel border is one output column.
-						const FColor EdgePixel = Pixels[MidRow * Width];
-						// Column 2 is scene just past the 4:2:0 chroma pair that column 0 shares with column 1. Sharing chroma
-						// with the scene raises the border's decoded G and B with the scene's brightness, so the border is
-						// judged by how much redder it is than the scene beside it rather than by a fixed ratio.
-						const FColor BesidePixel = Pixels[MidRow * Width + 2];
-						const FColor CenterPixel = Pixels[MidRow * Width + Width / 2];
-						const int32 EdgeRedExcess = EdgePixel.R - FMath::Max(EdgePixel.G, EdgePixel.B);
-						const int32 BesideRedExcess = BesidePixel.R - FMath::Max(BesidePixel.G, BesidePixel.B);
-						// A green or blue scene beside the border has a negative excess, which must not add to the border's margin.
-						const int32 RedMargin = EdgeRedExcess - FMath::Max(BesideRedExcess, 0);
-						TestTrue(FString::Printf(TEXT("The pixel at (0, H/2) is the red indicator border: %s is redder than the scene beside it %s by %d, at least 48"),
-							*DescribeColor(EdgePixel), *DescribeColor(BesidePixel), RedMargin), EdgePixel.R >= 96 && RedMargin >= 48);
-						TestFalse(FString::Printf(TEXT("The center pixel is scene, not border %s"), *DescribeColor(CenterPixel)), IsRedDominant(CenterPixel));
-					}
-				}
-				for (const FString& Warning : Result->Value.Warnings)
-				{
-					TestFalse(FString::Printf(TEXT("No dropped-frames warning at 640 (got '%s')"), *Warning), Warning.Contains(TEXT("dropped")));
-				}
-				const TOptional<FSceneCaptureWorldInfo>& World = Result->Value.World;
-				TestTrue(TEXT("The result identifies the PIE world"), World.IsSet() && World->WorldType == EWorldType::PIE && !World->MapPath.IsEmpty());
-				TestTrue(TEXT("The result holds no pointer to the PIE world, so it can outlive PIE"), World.IsSet() && World->World == nullptr);
-				EndPIE([Done]()
-				{
-					Done.Execute();
-				}, Done);
-			}, Done);
-		}, Done);
+	LatentIt(TEXT("RecordsPIEViewportWithFfmpegBackend"), FTimespan::FromSeconds(300.0), [this](const FDoneDelegate& Done)
+	{
+		if (!bLive)
+		{
+			Done.Execute();
+			return;
+		}
+		FString UnavailableReason;
+		if (!UE::MediaToolsetVideo::IsFfmpegWriterAvailable(UnavailableReason) || !UE::MediaToolsetVideo::IsFfmpegReaderAvailable(UnavailableReason))
+		{
+			AddInfo(FString::Printf(TEXT("Skipped: the ffmpeg video backends are unavailable. %s"), *UnavailableReason));
+			Done.Execute();
+			return;
+		}
+		// Restored in LatentAfterEach, so a failure here cannot leave later tests on ffmpeg.
+		IConsoleVariable* const BackendVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MediaToolsetVideo.Backend"));
+		if (!TestNotNull(TEXT("r.MediaToolsetVideo.Backend exists"), BackendVariable))
+		{
+			Done.Execute();
+			return;
+		}
+		SavedVideoBackend = BackendVariable->GetString();
+		BackendVariable->Set(TEXT("ffmpeg"), ECVF_SetByCode);
+		FString Error;
+		if (!TestTrue(FString::Printf(TEXT("Recording is supported on the ffmpeg backend (error: '%s')"), *Error), UE::MediaToolsetVideo::IVideoFileWriter::IsSupported(Error)))
+		{
+			Done.Execute();
+			return;
+		}
+		RecordPIEViewportAndCheck(true, Done);
 	});
 
 	LatentIt(TEXT("PIEEndGivesViewportClosed"), FTimespan::FromSeconds(300.0), [this](const FDoneDelegate& Done)

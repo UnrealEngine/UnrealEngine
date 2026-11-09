@@ -12,7 +12,9 @@
 #include "MediaToolsetVideo/MediaRequest.h"
 #include "MediaToolsetVideoLog.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
+#include "VideoBackendSelection.h"
 
 static TAutoConsoleVariable<int32> CVarRecordingQueueBudgetMB(
 	TEXT("r.MediaToolsetVideo.RecordingQueueBudgetMB"),
@@ -114,6 +116,19 @@ namespace UE::MediaToolsetVideo
 		Recording->DeleteFileOverride = GetDeleteFileOverride();
 #endif
 
+		FString SelectionError;
+		const bool bSelected = SelectVideoWriter(Recording->WriterSelection, SelectionError);
+#if WITH_DEV_AUTOMATION_TESTS
+		const bool bNeedsSelection = !Recording->WriterFactory;
+#else
+		const bool bNeedsSelection = true;
+#endif
+		if (!bSelected && bNeedsSelection)
+		{
+			Recording->Settle(EVideoRecordingState::Failed, SelectionError);
+			return Recording;
+		}
+
 		if (!FPlatformProcess::SupportsMultithreading())
 		{
 			// Not run inline: a recording lasts as long as its caller keeps feeding it, which no
@@ -194,6 +209,14 @@ namespace UE::MediaToolsetVideo
 				return;
 			}
 			bDiscardRequested = true;
+		}
+		{
+			// A writer published after this point is caught instead by Run's own check of the flag set above.
+			FScopeLock WriterScopeLock(&WriterLock);
+			if (AbortableWriter)
+			{
+				AbortableWriter->RequestAbort();
+			}
 		}
 		WorkEvent->Trigger();
 	}
@@ -341,6 +364,28 @@ namespace UE::MediaToolsetVideo
 		}
 	}
 
+	void FVideoRecording::CollectWriterWarnings(IVideoFileWriter& Writer)
+	{
+		TArray<FString> NewWarnings;
+		Writer.CollectWarnings(NewWarnings);
+		const double ShortenedSeconds = Writer.GetShortenedSeconds();
+		FScopeLock ScopeLock(&Lock);
+		Progress.Warnings.Append(MoveTemp(NewWarnings));
+		Progress.ShortenedSeconds = ShortenedSeconds;
+	}
+
+	void FVideoRecording::SetAbortableWriter(IVideoFileWriter* Writer)
+	{
+		FScopeLock WriterScopeLock(&WriterLock);
+		AbortableWriter = Writer;
+	}
+
+	void FVideoRecording::ReleaseWriter(TUniquePtr<IVideoFileWriter>& Writer)
+	{
+		SetAbortableWriter(nullptr);
+		Writer.Reset();
+	}
+
 	void FVideoRecording::Settle(EVideoRecordingState Outcome, const FString& InError)
 	{
 		check(IsTerminal(Outcome));
@@ -377,22 +422,30 @@ namespace UE::MediaToolsetVideo
 	void FVideoRecording::Run()
 	{
 		TUniquePtr<IVideoFileWriter> Writer;
+		FString CreateError;
 #if WITH_DEV_AUTOMATION_TESTS
-		Writer = WriterFactory ? WriterFactory() : IVideoFileWriter::Create();
+		Writer = WriterFactory ? WriterFactory() : CreateVideoFileWriter(WriterSelection, CreateError);
 #else
-		Writer = IVideoFileWriter::Create();
+		Writer = CreateVideoFileWriter(WriterSelection, CreateError);
 #endif
 		if (!Writer)
 		{
-			Settle(EVideoRecordingState::Failed, TEXT("Video recording is not supported on this platform."));
+			Settle(EVideoRecordingState::Failed, CreateError.IsEmpty() ? FString(TEXT("Video recording is not supported on this platform.")) : CreateError);
 			return;
 		}
+		// Before the discard check below, so a Discard either is seen there or finds this writer to abort.
+		SetAbortableWriter(Writer.Get());
+		// Declared after Writer, so it runs before Writer is destroyed on any path that skips ReleaseWriter.
+		ON_SCOPE_EXIT
+		{
+			SetAbortableWriter(nullptr);
+		};
 
 		FString OpenError;
 		if (bDiscardRequested || !Writer->Open(Settings.FilesystemPath, Settings.Dimensions, Settings.NominalFrameRate, OpenError))
 		{
 			// Destroying an unfinalized writer deletes any .partial.
-			Writer.Reset();
+			ReleaseWriter(Writer);
 			Settle(EVideoRecordingState::Failed, OpenError);
 			return;
 		}
@@ -400,7 +453,7 @@ namespace UE::MediaToolsetVideo
 		const FIntPoint WriterDimensions = Writer->GetDimensions();
 		if (WriterDimensions.X > Settings.Dimensions.X || WriterDimensions.Y > Settings.Dimensions.Y)
 		{
-			Writer.Reset();
+			ReleaseWriter(Writer);
 			Settle(EVideoRecordingState::Failed, FString::Printf(TEXT("The video writer opened at %dx%d, larger than the %dx%d frames it would be given."),
 				WriterDimensions.X, WriterDimensions.Y, Settings.Dimensions.X, Settings.Dimensions.Y));
 			return;
@@ -412,7 +465,7 @@ namespace UE::MediaToolsetVideo
 		{
 			if (bDiscardRequested)
 			{
-				Writer.Reset();
+				ReleaseWriter(Writer);
 				Settle(EVideoRecordingState::Discarded);
 				return;
 			}
@@ -432,6 +485,7 @@ namespace UE::MediaToolsetVideo
 			FString WriteError;
 			const bool bWrote = Writer->WriteFrame(CropToEven(Frame->Pixels, Settings.Dimensions, WriterDimensions, CropScratch), Frame->TimeSeconds, WriteError);
 			ReleaseFrameBytes(*Frame, bWrote);
+			CollectWriterWarnings(*Writer);
 			if (!bWrote)
 			{
 				StopIntakeWithError(WriteError);
@@ -441,7 +495,7 @@ namespace UE::MediaToolsetVideo
 
 		if (bDiscardRequested)
 		{
-			Writer.Reset();
+			ReleaseWriter(Writer);
 			Settle(EVideoRecordingState::Discarded);
 			return;
 		}
@@ -449,7 +503,7 @@ namespace UE::MediaToolsetVideo
 		if (Drained.FramesWritten == 0)
 		{
 			// A first frame that failed to write has already said why there are none.
-			Writer.Reset();
+			ReleaseWriter(Writer);
 			Settle(EVideoRecordingState::Failed, Drained.Error.IsEmpty() ? FString(VideoRecordingNoFramesError) : Drained.Error);
 			return;
 		}
@@ -457,7 +511,8 @@ namespace UE::MediaToolsetVideo
 		SetFinalizing();
 		FString FinalizeError;
 		const bool bFinalized = Writer->Finalize(FinalizeError);
-		Writer.Reset();
+		CollectWriterWarnings(*Writer);
+		ReleaseWriter(Writer);
 		if (!bFinalized)
 		{
 			Settle(EVideoRecordingState::Failed, FinalizeError);

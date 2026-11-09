@@ -16,6 +16,7 @@
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/ScopeExit.h"
+#include "VideoBackendSelection.h"
 
 #include "Windows/WindowsHWrapper.h"
 #include "Windows/AllowWindowsPlatformTypes.h"
@@ -1019,7 +1020,7 @@ bool FWindowsVideoFrameReader::CopySampleToImage(IMFSample& Sample, const FOutpu
 	return true;
 }
 
-TUniquePtr<IVideoFrameReader> IVideoFrameReader::Create()
+TUniquePtr<IVideoFrameReader> CreateMediaFoundationVideoFrameReader()
 {
 	return MakeUnique<FWindowsVideoFrameReader>();
 }
@@ -1059,17 +1060,6 @@ bool GetMinimumDisplayApertureForTesting(IMFMediaType& Type, FIntPoint FrameSize
 	return GetVideoAreaInFrame(Type, MF_MT_MINIMUM_DISPLAY_APERTURE, FrameSize, OutOffset, OutSize);
 }
 #endif
-
-} // namespace UE::MediaToolsetVideo
-
-#else // MEDIATOOLSET_WITH_MEDIA_FOUNDATION
-
-namespace UE::MediaToolsetVideo
-{
-TUniquePtr<IVideoFrameReader> IVideoFrameReader::Create()
-{
-	return nullptr;
-}
 
 } // namespace UE::MediaToolsetVideo
 

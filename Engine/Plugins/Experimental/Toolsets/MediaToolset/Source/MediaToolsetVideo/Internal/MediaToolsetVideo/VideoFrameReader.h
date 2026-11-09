@@ -76,7 +76,7 @@ public:
 	virtual bool ReadFrameAt(double InTimeSeconds, FImage& OutImage,
 		double& OutActualTimeSeconds, TFunctionRef<bool()> ShouldAbort, FString& OutError) = 0;
 
-	/** Creates a reader for this platform, or nullptr where none exists. */
+	/** Creates a reader from the backend r.MediaToolsetVideo.Backend selects, read now, or nullptr where that backend does not exist. */
 	[[nodiscard]] MEDIATOOLSETVIDEO_API static TUniquePtr<IVideoFrameReader> Create();
 };
 
