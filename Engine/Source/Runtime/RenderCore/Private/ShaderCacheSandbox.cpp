@@ -16,9 +16,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogShaderCacheSandbox, Log, All);
 namespace UE::Shaders::Internal
 {
 
-// FileSetWatch group that shader-output-affecting modules register in their *.Build.cs; queried below.
-static const TCHAR* const ShaderCacheCodeGroup = TEXT("ShaderCacheCode");
-
 static int32 GShaderCacheSandboxOverride = -1;
 static FAutoConsoleVariableRef CVarShaderCacheSandbox(
 	TEXT("r.Shaders.CacheSandbox"),
@@ -49,9 +46,10 @@ bool IsCacheSandboxingActive()
 	return bActive;
 }
 
-// Report the sandboxing decision once the log system is up but before any shaders are compiled. Stays
-// silent only in the common clean+auto case (no edits, no override) to avoid noise.
-static FDelayedAutoRegisterHelper GAnnounceCacheSandbox(EDelayedRegisterRunPhase::IniSystemReady, []
+// Log the sandboxing decision before any shaders compile; silent when there are no edits and no override.
+// Not earlier than PreRHIInit: the decision is cached on first use, and r.Shaders.CacheSandbox from the
+// ini files and -dpcvars is only applied shortly before it.
+static FDelayedAutoRegisterHelper GAnnounceCacheSandbox(EDelayedRegisterRunPhase::PreRHIInit, []
 {
 	const bool bDetected = BuildSettings::IsFileSetLocallyModified(ShaderCacheCodeGroup);
 	const bool bActive = IsCacheSandboxingActive();

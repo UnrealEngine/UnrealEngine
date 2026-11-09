@@ -21,6 +21,9 @@
 namespace UE::Shaders::Internal
 {
 
+/** FileSetWatch group that shader-output-affecting modules register in their *.Build.cs. */
+inline constexpr const TCHAR* ShaderCacheCodeGroup = TEXT("ShaderCacheCode");
+
 /** Whether shader cache sandboxing is active in this build. Fixed for the process lifetime. */
 RENDERCORE_API bool IsCacheSandboxingActive();
 
