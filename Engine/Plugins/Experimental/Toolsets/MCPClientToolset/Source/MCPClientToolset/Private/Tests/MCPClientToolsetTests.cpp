@@ -17,6 +17,9 @@
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "IPAddress.h"
+#include "Sockets.h"
+#include "SocketSubsystem.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -845,6 +848,62 @@ void FMCPClientToolsetSpec::Define()
 	// OAuth callback port selection. Non-zero = bind the one allowlisted port;
 	// zero = auto-scan the ephemeral range.
 	// -------------------------------------------------------------------------
+	Describe(TEXT("AllocateOAuthPort"), [this]()
+	{
+		It(TEXT("rejects an occupied fixed port and binds it after release"), [this]()
+		{
+			ISocketSubsystem* const SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+			if (!TestNotNull(TEXT("Socket subsystem available"), SocketSubsystem))
+			{
+				return;
+			}
+			FUniqueSocket Socket = SocketSubsystem->CreateUniqueSocket(NAME_Stream, TEXT("OAuth callback regression"), NAME_None);
+			if (!TestTrue(TEXT("Socket created"), Socket.IsValid()))
+			{
+				return;
+			}
+			Socket->SetReuseAddr(false);
+			const TSharedRef<FInternetAddr> Address = SocketSubsystem->CreateInternetAddr();
+			Address->SetLoopbackAddress();
+			Address->SetPort(0);
+			if (!TestTrue(TEXT("Socket bound"), Socket->Bind(*Address)) || !TestTrue(TEXT("Socket listening"), Socket->Listen(1)))
+			{
+				return;
+			}
+			Socket->GetAddress(*Address);
+			FMCP::FConfig Config;
+			Config.OAuthCallbackPort = Address->GetPort();
+			const TSharedRef<FMCP> Toolset = MakeShared<FMCP>(FMCP::FPrivateToken{}, Config);
+			AddExpectedError(TEXT("HttpListener unable to bind"), EAutomationExpectedErrorFlags::Contains, 1);
+			AddExpectedError(TEXT("failed to start listening"), EAutomationExpectedErrorFlags::Contains, 1);
+			Toolset->AllocateOAuthPort();
+			TestEqual(TEXT("Occupied port is rejected"), Toolset->OAuthLocalPort, 0);
+			TestFalse(TEXT("Occupied port has no router"), Toolset->OAuthRouter.IsValid());
+			Socket.Reset();
+			Toolset->AllocateOAuthPort();
+			TestEqual(TEXT("Released fixed port is selected"), Toolset->OAuthLocalPort, Config.OAuthCallbackPort);
+			TestTrue(TEXT("Released port has a router"), Toolset->OAuthRouter.IsValid());
+			Socket = SocketSubsystem->CreateUniqueSocket(NAME_Stream, TEXT("OAuth callback retry regression"), NAME_None);
+			if (!TestTrue(TEXT("Retry socket created"), Socket.IsValid()))
+			{
+				return;
+			}
+			Socket->SetReuseAddr(false);
+			Address->SetPort(0);
+			if (!TestTrue(TEXT("Retry socket bound"), Socket->Bind(*Address)) || !TestTrue(TEXT("Retry socket listening"), Socket->Listen(1)))
+			{
+				return;
+			}
+			Socket->GetAddress(*Address);
+			Toolset->Config.OAuthCallbackPort = Address->GetPort();
+			AddExpectedError(TEXT("HttpListener unable to bind"), EAutomationExpectedErrorFlags::Contains, 1);
+			AddExpectedError(TEXT("failed to start listening"), EAutomationExpectedErrorFlags::Contains, 1);
+			Toolset->AllocateOAuthPort();
+			TestEqual(TEXT("Failed retry clears the previous port"), Toolset->OAuthLocalPort, 0);
+			TestFalse(TEXT("Failed retry clears the previous router"), Toolset->OAuthRouter.IsValid());
+		});
+	});
+
 	Describe(TEXT("UseFixedOAuthPort"), [this]()
 	{
 		It(TEXT("treats a non-zero port as fixed"), [this]()
