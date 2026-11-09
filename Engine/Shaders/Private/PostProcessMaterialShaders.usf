@@ -156,6 +156,14 @@ FMaterialVertexParameters GetPostProcessMaterialVSParameters(float2 UV)
 	}
 #endif
 
+#if ENABLE_NEW_HLSL_GENERATOR
+	// Custom vertex interpolators are written to Parameters by the vertex stage evaluation, and may read ResolvedView
+	// and the LWC view data (camera and view origins), like in the vertex factories.
+	ResolvedView = ResolveView();
+	Result.LWCData = MakeMaterialLWCData(Result);
+	EvaluateVertexMaterialAttributes(Result);
+#endif
+
 	return Result;
 }
 
