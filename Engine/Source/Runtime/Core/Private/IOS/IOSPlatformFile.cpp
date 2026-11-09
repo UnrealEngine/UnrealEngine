@@ -1238,7 +1238,11 @@ FString FIOSPlatformFile::GetSharedContainerPath(const TCHAR* AppGroupID)
 **/
 IPlatformFile& IPlatformFile::GetPlatformPhysical()
 {
+#if PLATFORM_USE_PLATFORM_FILE_MANAGED_STORAGE_WRAPPER
+	static TManagedStoragePlatformFile<FIOSPlatformFile> IOSPlatformSingleton;
+#else
 	static FIOSPlatformFile IOSPlatformSingleton;
+#endif //PLATFORM_USE_PLATFORM_FILE_MANAGED_STORAGE_WRAPPER
 	//static FSandboxPlatformFile CookOnTheFlySandboxSingleton(false);
 	//static FSandboxPlatformFile CookByTheBookSandboxSingleton(false);
 	//static bool bInitialized = false;
