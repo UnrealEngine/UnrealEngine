@@ -497,6 +497,33 @@ namespace AutomationTool
 		}
 
 		/// <summary>
+		/// The cultures of one localization target whose data a stage of this platform includes, from the ones the project asks for
+		/// (-CookCultures= or the packaging settings' CulturesToStage). A platform whose build cannot use some of them returns fewer;
+		/// the default returns them unchanged.
+		/// </summary>
+		/// <param name="context">The deployment context, with the stage targets' receipts</param>
+		/// <param name="localizationTarget">The localization target's folder, such as Engine/Content/Localization/Engine</param>
+		/// <param name="culturesToStage">The cultures the project asks for</param>
+		/// <returns>The cultures to stage for this target, each with its parent cultures (CopyBuildToStagingDirectory
+		/// GetCultureFolderNamesToStage); a platform returns only cultures whose folders staging of culturesToStage includes</returns>
+		public virtual List<string> GetCulturesToStageForTarget(DeploymentContext context, DirectoryReference localizationTarget, List<string> culturesToStage)
+		{
+			return culturesToStage;
+		}
+
+		/// <summary>
+		/// Whether a stage of this platform includes the ICU data (Engine/Content/Internationalization, the internationalization
+		/// preset). A platform whose build has no ICU returns false; the default is true.
+		/// </summary>
+		/// <param name="projectParams">The BuildCookRun parameters</param>
+		/// <param name="context">The deployment context, with the stage targets' receipts</param>
+		/// <returns>True to stage the ICU data</returns>
+		public virtual bool ShouldStageICUData(ProjectParams projectParams, DeploymentContext context)
+		{
+			return true;
+		}
+
+		/// <summary>
 		/// Get the files to deploy, specific to this platform, typically binaries
 		/// </summary>
 		/// <param name="Params"></param>

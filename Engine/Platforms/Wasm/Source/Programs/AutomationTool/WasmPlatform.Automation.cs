@@ -500,8 +500,57 @@ public class WasmPlatform : Platform
 	public override void PreStage(ProjectParams Params, DeploymentContext SC)
 	{
 		base.PreStage(Params, SC);
+		if (Params.SkipPak)
+		{
+			RefuseReusedPaksThatDoNotFit(Params, SC);
+		}
+		else
+		{
+			DeleteLayoutRecordBeforeNewPaks(SC);
+		}
 		StagedParams = Params;
 		DeletePageLists(SC.StageDirectory);
+	}
+
+	/// <summary>Stops a -skippak restage, before anything in the stage changes, when the paks it would reuse do not fit: a mobile tier
+	/// container's or cold shader container's chunk in Content/Paks that no staging checked and moved, or paks staged for another
+	/// localization choice (GetLocalizationChoice): a build with ICU cannot start on paks without ICU data, and a build without it
+	/// would carry cultures it does not read. A missing record, or one from before the choice was kept, describes paks with no ICU
+	/// data and every culture</summary>
+	/// <param name="Params">The command's parameters</param>
+	/// <param name="SC">The stage's deployment context</param>
+	static void RefuseReusedPaksThatDoNotFit(ProjectParams Params, DeploymentContext SC)
+	{
+		ContainerLayout Layout = ReadContainerLayout(Params, SC);
+		ContainerLayout Recorded = ReadLayoutRecord(SC.StageDirectory, SC.ShortProjectName);
+		DirectoryReference Paks = DirectoryReference.Combine(SC.StageDirectory, SC.ShortProjectName, "Content", "Paks");
+		foreach (string Chunk in (Recorded ?? Layout).TierChunks.Keys.Concat((Recorded ?? Layout).ColdChunks.Values))
+		{
+			if (DirectoryReference.Exists(Paks) && DirectoryReference.EnumerateFiles(Paks, Chunk + "-*.pak", SearchOption.TopDirectoryOnly).Any())
+			{
+				throw new AutomationException("Wasm: -skippak reuses Content/Paks/{0}-*, a mobile tier container's or cold shader container's chunk that no staging checked and moved: stage again without -skippak", Chunk);
+			}
+		}
+		string Choice = GetLocalizationChoice(SC);
+		if (Recorded?.Localization != null ? !String.Equals(Recorded.Localization, Choice, StringComparison.Ordinal) : String.Equals(Choice, "ICU", StringComparison.Ordinal))
+		{
+			throw new AutomationException("Wasm: -skippak reuses paks staged for localization \"{0}\", but this build needs \"{1}\" (its receipt's WasmICU and bStageOnlyNativeCultureWithoutICU): stage again without -skippak",
+				Recorded?.Localization ?? "all, no ICU data (a stage from before the choice was recorded)", Choice);
+		}
+	}
+
+	/// <summary>Before a stage makes new paks: a kept stage's layout record (-NoCleanStage, or a clean that keeps Content/Paks) goes,
+	/// unread, because it describes paks about to be replaced; WriteLayoutRecord writes a new one once the paks exist. A staging
+	/// that stops in between leaves no record, which a -skippak restage reads as an older stage's (no ICU data, every culture), so
+	/// a build with ICU is still refused</summary>
+	/// <param name="SC">The stage's deployment context</param>
+	static void DeleteLayoutRecordBeforeNewPaks(DeploymentContext SC)
+	{
+		FileReference Record = LayoutRecord(SC.StageDirectory, SC.ShortProjectName);
+		if (FileReference.Exists(Record))
+		{
+			FileReference.Delete(Record);
+		}
 	}
 
 	/// <summary>-deploy plans the stage's file lists, which only Package writes, so UAT's Package step runs before it when this
@@ -513,6 +562,135 @@ public class WasmPlatform : Platform
 	public override bool RequiresPackageToDeploy(ProjectParams Params)
 	{
 		return ReferenceEquals(StagedParams, Params);
+	}
+
+	/// <summary>The receipt property UnrealBuildTool's Wasm platform (UEBuildWasm.cs) adds through Core's rules: "true" when the
+	/// build has ICU (WasmTargetRules.bICU, -WasmICU), "false" otherwise</summary>
+	const string WasmICUReceiptProperty = "WasmICU";
+
+	/// <summary>FTextLocalizationResourceVersion::LocMetaMagic, the first bytes of a .locmeta file (TextLocalizationResource.cpp)</summary>
+	static readonly byte[] LocMetaMagic = [0x4F, 0xEE, 0x4C, 0xA1, 0x68, 0x48, 0x55, 0x83, 0x6C, 0x4C, 0x46, 0xBD, 0x70, 0xDA, 0x50, 0x7C];
+
+	/// <summary>Whether the stage targets' receipts say that the build has ICU</summary>
+	enum BuildICU
+	{
+		/// <summary>No receipt to read (nothing is cut)</summary>
+		Unknown,
+		/// <summary>Every receipt says false, or has no WasmICU property: a build made before the property existed, when the
+		/// platform built every Wasm target without ICU</summary>
+		Off,
+		/// <summary>A receipt says true</summary>
+		On,
+	}
+
+	/// <summary>What the stage targets' receipts say about ICU</summary>
+	/// <param name="context">The deployment context</param>
+	/// <returns>On when a receipt says true; Off when every receipt says false or has no property; Unknown without receipts</returns>
+	static BuildICU GetBuildICU(DeploymentContext context)
+	{
+		if (context.StageTargets.Count == 0)
+		{
+			return BuildICU.Unknown;
+		}
+		bool bOn = context.StageTargets.Any(x => x.Receipt.AdditionalProperties.Any(p => p.Name == WasmICUReceiptProperty && String.Equals(p.Value, "true", StringComparison.OrdinalIgnoreCase)));
+		return bOn ? BuildICU.On : BuildICU.Off;
+	}
+
+	/// <summary>Whether a stage of a build without ICU keeps only each localization target's native culture:
+	/// [/Script/WasmTargetPlatform.WasmTargetSettings] bStageOnlyNativeCultureWithoutICU (default True). False keeps every culture
+	/// the project lists, for a game that makes its own cultures (FInternationalization::AddCustomCulture)</summary>
+	/// <param name="context">The deployment context</param>
+	/// <returns>True to keep only the native cultures</returns>
+	static bool StagesOnlyNativeCultureWithoutICU(DeploymentContext context)
+	{
+		ConfigHierarchy config = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, context.ProjectRoot, UnrealTargetPlatform.Wasm, context.CustomConfig);
+		return !config.GetBool("/Script/WasmTargetPlatform.WasmTargetSettings", "bStageOnlyNativeCultureWithoutICU", out bool bValue) || bValue;
+	}
+
+	/// <inheritdoc/>
+	public override bool ShouldStageICUData(ProjectParams projectParams, DeploymentContext context)
+	{
+		// Nothing in a build without ICU reads the ICU data (Engine/Content/Internationalization, icudt78l): 4,100 files and about
+		// 8.8 MB of Brotli with the All preset. A build with ICU (-WasmICU) reads it at start, so its stage keeps it
+		if (GetBuildICU(context) != BuildICU.Off)
+		{
+			return true;
+		}
+		Logger.LogInformation("Wasm: the build has no ICU (-WasmICU builds it in), so the stage has no ICU data{Cultures}", StagesOnlyNativeCultureWithoutICU(context)
+			? ", and each localization target staged from source keeps only its native culture (bStageOnlyNativeCultureWithoutICU); cooked culture data (chunked localization targets, localized assets) follows the cook's cultures (-CookCultures)" : String.Empty);
+		return false;
+	}
+
+	/// <inheritdoc/>
+	public override List<string> GetCulturesToStageForTarget(DeploymentContext context, DirectoryReference localizationTarget, List<string> culturesToStage)
+	{
+		// A build without ICU has only the invariant culture (FLegacyInternationalization): -culture=, the browser language and a
+		// language setting change nothing, and no translation applies. The localization manager can still load a target's native
+		// culture (its native loads, for a plugin mounted after start), so each target keeps the native culture its own .locmeta
+		// names, if the project asks for it, instead of every culture (Lyra: 14, about 30 MB of Brotli in the late text pak that
+		// every first visit downloads)
+		if (GetBuildICU(context) != BuildICU.Off || !StagesOnlyNativeCultureWithoutICU(context))
+		{
+			return culturesToStage;
+		}
+		FileReference locMeta = FileReference.Combine(localizationTarget, localizationTarget.GetDirectoryName() + ".locmeta");
+		string nativeCulture = ReadLocMetaNativeCulture(locMeta);
+		if (nativeCulture.Length == 0)
+		{
+			return culturesToStage;
+		}
+		// The native culture, when the project asks for it or for a culture staged with it as a parent (en for en-US): staging's own
+		// rule (GetCultureFolderNamesToStage, compared exactly, as StageLocalizationDataForCulture compares folder names)
+		string nativeFolder = nativeCulture.Replace('-', '_');
+		return culturesToStage.Any(x => AutomationScripts.Project.GetCultureFolderNamesToStage(x).Contains(nativeFolder, StringComparer.Ordinal)) ? [nativeCulture] : [];
+	}
+
+	/// <summary>What a stage holds for localization, from the receipts: "ICU" (the ICU data and every culture asked for: a build with
+	/// ICU, or no receipt to read), "native" (no ICU data; each localization target staged from source keeps its native culture) or
+	/// "all" (no ICU data, every culture: bStageOnlyNativeCultureWithoutICU=False)</summary>
+	/// <param name="context">The deployment context</param>
+	/// <returns>The choice, as the layout record keeps it</returns>
+	static string GetLocalizationChoice(DeploymentContext context)
+	{
+		if (GetBuildICU(context) != BuildICU.Off)
+		{
+			return "ICU";
+		}
+		return StagesOnlyNativeCultureWithoutICU(context) ? "native" : "all";
+	}
+
+	/// <summary>The native culture a .locmeta file names (FTextLocalizationMetaDataResource: the magic, a version byte, then the
+	/// culture as an FString: an int32 count with the terminator, negative for UTF-16)</summary>
+	/// <param name="locMeta">The .locmeta file</param>
+	/// <returns>The culture name, such as "en"; empty when the file is missing or cannot be read</returns>
+	static string ReadLocMetaNativeCulture(FileReference locMeta)
+	{
+		byte[] data;
+		try
+		{
+			data = FileReference.ReadAllBytes(locMeta);
+		}
+		catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+		{
+			return String.Empty;
+		}
+		int offset = LocMetaMagic.Length + 1;
+		if (data.Length < offset + 4 || !data.AsSpan(0, LocMetaMagic.Length).SequenceEqual(LocMetaMagic))
+		{
+			Logger.LogWarning("Wasm: {LocMeta} is not a localization metadata file, so every culture of its target is staged", locMeta);
+			return String.Empty;
+		}
+		int count = BitConverter.ToInt32(data, offset);
+		offset += 4;
+		bool bWide = count < 0;
+		long bytes = bWide ? -(long)count * 2 : count;
+		if (bytes <= 0 || bytes > data.Length - offset)
+		{
+			Logger.LogWarning("Wasm: {LocMeta} has no readable native culture, so every culture of its target is staged", locMeta);
+			return String.Empty;
+		}
+		string culture = bWide ? Encoding.Unicode.GetString(data, offset, (int)bytes) : Encoding.ASCII.GetString(data, offset, (int)bytes);
+		return culture.TrimEnd('\0');
 	}
 
 	public override void GetFilesToDeployOrStage(ProjectParams Params, DeploymentContext SC)
@@ -661,6 +839,9 @@ public class WasmPlatform : Platform
 		/// <summary>The texture set folders -WasmAddTextureSet made below the folders of containers (AddTextureSet), so a later
 		/// package removes exactly those (RemoveSetFolders), also after a -skippak restage</summary>
 		public List<string> SetFolders = [];
+		/// <summary>What the paks hold for ICU and cultures (GetLocalizationChoice: "ICU", "native", "all"), or null in a record from
+		/// before it was kept (no ICU data, every culture)</summary>
+		public string Localization;
 
 		/// <summary>The chunk of a tier's container, or null when its section is off</summary>
 		public string TierChunk(string Tier)
@@ -989,6 +1170,7 @@ public class WasmPlatform : Platform
 		{
 			Built.ColdChunks[Cold.Key] = Cold.Value;
 		}
+		Built.Localization = GetLocalizationChoice(SC);
 		SaveLayoutRecord(Record, Built);
 		Logger.LogInformation("Wasm: container layout recorded in {Record}: late text pak {Late}, tier containers {Tiers}, cold shader containers {Cold}", Record.MakeRelativeTo(SC.StageDirectory),
 			Built.LateTextChunk ?? "none", String.Join(", ", Built.TierChunks.Select(x => x.Value + " " + x.Key + " (" + Built.TierFiles[x.Value].Count + " files)")),
@@ -996,7 +1178,7 @@ public class WasmPlatform : Platform
 	}
 
 	/// <summary>Writes a layout record: {"version": 1, "lateText", "tiers": {tier: chunk}, "tierFiles": {tier: [staged paths]}, "cold":
-	/// {tier: chunk}, "setFolders": [names]}</summary>
+	/// {tier: chunk}, "setFolders": [names], "localization": choice}</summary>
 	static void SaveLayoutRecord(FileReference Record, ContainerLayout Layout)
 	{
 		DirectoryReference.CreateDirectory(Record.Directory);
@@ -1035,6 +1217,10 @@ public class WasmPlatform : Platform
 				Writer.WriteStringValue(Folder);
 			}
 			Writer.WriteEndArray();
+			if (Layout.Localization != null)
+			{
+				Writer.WriteString("localization", Layout.Localization);
+			}
 			Writer.WriteEndObject();
 		}
 	}
@@ -1091,6 +1277,10 @@ public class WasmPlatform : Platform
 			if (Document.RootElement.TryGetProperty("setFolders", out System.Text.Json.JsonElement SetFolders) && SetFolders.ValueKind == System.Text.Json.JsonValueKind.Array)
 			{
 				Layout.SetFolders = SetFolders.EnumerateArray().Select(x => x.GetString()).ToList();
+			}
+			if (Document.RootElement.TryGetProperty("localization", out System.Text.Json.JsonElement Localization) && Localization.ValueKind == System.Text.Json.JsonValueKind.String)
+			{
+				Layout.Localization = Localization.GetString();
 			}
 		}
 		return Layout;
@@ -1193,15 +1383,8 @@ public class WasmPlatform : Platform
 			// a restage that reuses the paks: the kept containers follow the record of the staging that built and checked them, and a
 			// container in Content/Paks under a tier chunk's name was never checked (that staging stopped, or predates the layout).
 			// The tier and cold chunks are the record's, which describes the reused paks; the current rules only for a stage without a record
+			// (PreStage refused paks that do not fit: RefuseReusedPaksThatDoNotFit)
 			ContainerLayout Recorded = ReadLayoutRecord(SC.StageDirectory, SC.ShortProjectName);
-			DirectoryReference Paks = DirectoryReference.Combine(SC.StageDirectory, SC.ShortProjectName, "Content", "Paks");
-			foreach (string Chunk in (Recorded ?? Layout).TierChunks.Keys.Concat((Recorded ?? Layout).ColdChunks.Values))
-			{
-				if (DirectoryReference.Exists(Paks) && DirectoryReference.EnumerateFiles(Paks, Chunk + "-*.pak", SearchOption.TopDirectoryOnly).Any())
-				{
-					throw new AutomationException("Wasm: -skippak reuses Content/Paks/{0}-*, a mobile tier container's or cold shader container's chunk that no staging checked and moved: stage again without -skippak", Chunk);
-				}
-			}
 			Layout = Recorded ?? Layout;
 		}
 		else

@@ -334,6 +334,13 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Packaging")
 	bool bCompressContainers = true;
 
+	/** A build without ICU (the default; -WasmICU builds it in) has only the invariant culture, so its stage keeps no ICU data and,
+	 *  of each localization target staged from source, only the native culture's .locres; cooked culture data (chunked
+	 *  localization targets, localized assets) follows the cook's cultures (-CookCultures). Off stages every culture the project
+	 *  lists, for a game that makes its own cultures (FInternationalization::AddCustomCulture). Read by the web staging */
+	UPROPERTY(EditAnywhere, config, Category = "Packaging")
+	bool bStageOnlyNativeCultureWithoutICU = true;
+
 	/** The folder, relative to the project, of the shader hot lists: ShaderHotList-<format>-<platform>.txt, one 16-digit hex
 	 *  shader hash per line (the shaders the game's pipelines use). For each list, IoStore groups that format's library shaders
 	 *  listed apart from unlisted, so start-up reads touch only the listed groups; in a chunked build a mobile tier's list also
