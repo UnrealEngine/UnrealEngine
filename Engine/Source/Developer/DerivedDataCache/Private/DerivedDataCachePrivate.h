@@ -11,6 +11,7 @@ namespace UE::DerivedData { class FCacheKeyFilter; }
 namespace UE::DerivedData { class FCacheMethodFilter; }
 namespace UE::DerivedData { class FCacheOwnerRequest; }
 namespace UE::DerivedData { class FCacheVerifier; }
+namespace UE::DerivedData { class ICacheBatch; }
 namespace UE::DerivedData { class ICacheReplayWriter; }
 namespace UE::DerivedData { struct FCacheBatchRequestState; }
 namespace UE::DerivedData { struct FCacheReplayEpoch; }
@@ -37,6 +38,18 @@ public:
 		const FSharedString& Name,
 		const FCacheKey& Key,
 		FCacheRequestIndex& OutIndex) = 0;
+
+	/** Assigns the batch that owns the request, before the request starts. */
+	virtual void SetRequestBatch(FCacheRequestIndex Index, ICacheBatch& Batch) = 0;
+
+	/** Resolves the request and sends its response at most once. */
+	virtual void FinishRequest(FCacheRequestIndex Index, EStatus Status) = 0;
+
+	/** Completes traversal of the resolved request and marks it as read-only. */
+	virtual void ReleaseRequest(FCacheRequestIndex Index) = 0;
+
+	/** Completes traversal of the request and resolves it with the status if it has not been resolved. */
+	virtual void FinishAndReleaseRequest(FCacheRequestIndex Index, EStatus Status) = 0;
 
 	/** Frees a request in the request table. */
 	virtual void FreeRequest(FCacheRequestIndex Index) = 0;
@@ -68,6 +81,15 @@ class FCacheOwnerRequest : public FCacheRequest
 {
 public:
 	FCacheOwnerRequest(ECacheStoreRequestType Type, const FSharedString& Name, const FCacheKey& Key);
+
+	/** Assigns the op that the next store visit performs. */
+	void SetOp(ECacheStoreOp InOp) { Op = InOp; }
+
+	/** Assigns the policy that the next store visit uses. */
+	void SetPolicy(FCacheRecordPolicy InPolicy) { Policy = MoveTemp(InPolicy); }
+
+	TArrayView<FValueWithId> EditValues() { return Values; }
+	TConstArrayView<FValueWithId> ReadValues() const { return Values; }
 
 	/** Adds a chunk to the request and returns its index. */
 	int32 AddChunk(const FValueId& Id, uint64 RawOffset, uint64 RawSize, const FIoHash& RawHash);

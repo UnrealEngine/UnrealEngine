@@ -49,6 +49,10 @@ class FCache final : public ICacheEx, public ICachePrivate, public ICacheStoreOw
 		FCacheOwnerRequest Request;
 		/** Batch state for the request. Consider this private to the batch. */
 		FCacheBatchRequestState BatchState;
+		/** Batch that owns this request. Reset when the request is released, which makes null mean released. */
+		TRefCountPtr<ICacheBatch> Batch;
+		/** Whether the completion callback for this request has been invoked. */
+		std::atomic<bool> bResolved = false;
 	};
 
 public:
@@ -79,6 +83,12 @@ public:
 		const FSharedString& Name,
 		const FCacheKey& Key,
 		FCacheRequestIndex& OutIndex) final;
+
+	void SetRequestBatch(FCacheRequestIndex Index, ICacheBatch& Batch) final;
+
+	void FinishRequest(FCacheRequestIndex Index, EStatus Status) final;
+	void ReleaseRequest(FCacheRequestIndex Index) final;
+	void FinishAndReleaseRequest(FCacheRequestIndex Index, EStatus Status) final;
 	void FreeRequest(FCacheRequestIndex Index) final;
 
 	// Graph API
@@ -129,6 +139,12 @@ public:
 
 	void AddMaintainer(ICacheStoreMaintainer* Maintainer) final;
 	void RemoveMaintainer(ICacheStoreMaintainer* Maintainer) final;
+
+private:
+	// Private API
+
+	FRequestState& GetRequestState(const FCacheRequestIndex Index) { return RequestTable[Index.Index]; }
+	const FRequestState& GetRequestState(const FCacheRequestIndex Index) const { return RequestTable[Index.Index]; }
 
 private:
 	// Request
@@ -239,6 +255,43 @@ FCacheOwnerRequest& FCache::CreateRequest(
 	const uint32 Index = RequestTable.Emplace(SeqNo, Type, Name, Key);
 	OutIndex = FCacheRequestIndex{Index};
 	return RequestTable[Index].Request;
+}
+
+void FCache::SetRequestBatch(const FCacheRequestIndex Index, ICacheBatch& Batch)
+{
+	FRequestState& State = GetRequestState(Index);
+	State.Batch = &Batch;
+}
+
+void FCache::FinishRequest(const FCacheRequestIndex Index, const EStatus Status)
+{
+	FRequestState& State = GetRequestState(Index);
+	if (State.bResolved.exchange(true, std::memory_order_acq_rel))
+	{
+		return;
+	}
+
+	const TRefCountPtr<ICacheBatch> Batch = State.Batch;
+	Batch->SendResponse(Index, Status);
+}
+
+void FCache::ReleaseRequest(const FCacheRequestIndex Index)
+{
+	FRequestState& State = GetRequestState(Index);
+	UE_CLOGFMT(!State.bResolved.load(std::memory_order_relaxed), LogDerivedDataCache, Fatal,
+		"Attempting to release request {SeqNo:L} for {Key} from '{Name}' before it has resolved.",
+		State.SeqNo, State.Request.GetKey(), State.Request.GetName());
+	UE_CLOGFMT(!State.Batch, LogDerivedDataCache, Fatal,
+		"Attempting to release request {SeqNo:L} for {Key} from '{Name}' after it has been released.",
+		State.SeqNo, State.Request.GetKey(), State.Request.GetName());
+	State.Request.SetOp(ECacheStoreOp::Complete);
+	State.Batch.SafeRelease();
+}
+
+void FCache::FinishAndReleaseRequest(const FCacheRequestIndex Index, const EStatus Status)
+{
+	FinishRequest(Index, Status);
+	ReleaseRequest(Index);
 }
 
 void FCache::FreeRequest(const FCacheRequestIndex Index)

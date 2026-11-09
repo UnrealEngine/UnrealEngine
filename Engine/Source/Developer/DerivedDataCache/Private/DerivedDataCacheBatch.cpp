@@ -76,18 +76,22 @@ class FCacheBatch : public ICacheBatch
 public:
 	void Start();
 
-	inline void AddRef() const
+	inline void AddRef() const final
 	{
 		ReferenceCount.fetch_add(1, std::memory_order_relaxed);
 	}
 
-	inline void Release() const
+	inline void Release() const final
 	{
 		if (ReferenceCount.fetch_sub(1, std::memory_order_acq_rel) == 1)
 		{
 			delete this;
 		}
 	}
+
+	// ICacheBatch Interface
+
+	void SendResponse(FCacheRequestIndex Index, EStatus Status) final;
 
 protected:
 	explicit FCacheBatch(FCacheBatchBuilder&& Builder);
@@ -108,6 +112,10 @@ FCacheBatch::FCacheBatch(FCacheBatchBuilder&& Builder)
 	, Owner(Builder.GetOwner())
 	, Requests(Builder.TakeRequests())
 {
+	for (const FCacheRequestIndex Index : Requests)
+	{
+		Cache.SetRequestBatch(Index, *this);
+	}
 }
 
 FCacheBatch::~FCacheBatch()
@@ -122,8 +130,14 @@ void FCacheBatch::Start()
 {
 	for (const FCacheRequestIndex Index : Requests)
 	{
-		DeliverResponse(Index, EStatus::Error);
+		StartRequest(Index);
 	}
+}
+
+void FCacheBatch::SendResponse(const FCacheRequestIndex Index, const EStatus Status)
+{
+	FRequestBarrier Barrier(Owner, ERequestBarrierFlags::Priority);
+	return DeliverResponse(Index, Status);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -194,7 +208,66 @@ class FCachePutBatchBase : public FCacheBatch
 {
 public:
 	using FCacheBatch::FCacheBatch;
+
+	void StartRequest(FCacheRequestIndex Index) final;
+
+private:
+	/** Fails the request if its value data does not match the raw hash and raw size of the value. */
+	bool TryFailInvalidData(FCacheRequestIndex Index);
+
+	/** Dispatches the request to the next store. Finishes the request at the end of the graph. */
+	void DispatchRequest(FCacheRequestIndex Index);
 };
+
+void FCachePutBatchBase::StartRequest(const FCacheRequestIndex Index)
+{
+	if (TryFailInvalidData(Index))
+	{
+		return;
+	}
+	DispatchRequest(Index);
+}
+
+bool FCachePutBatchBase::TryFailInvalidData(const FCacheRequestIndex Index)
+{
+	const FCacheOwnerRequest& Request = Cache.GetRequest(Index);
+	bool bInvalidData = false;
+	for (const FValueWithId& Value : Request.ReadValues())
+	{
+		if (Value.HasData() &&
+			(Value.GetData().GetRawHash() != Value.GetRawHash() || Value.GetData().GetRawSize() != Value.GetRawSize()))
+		{
+			if (Request.GetType() == ECacheStoreRequestType::Record)
+			{
+				UE_LOGFMT(LogDerivedDataCache, Error,
+					"Put of {Key} from '{Name}' contains value {Id} with data with raw hash {DataRawHash} and "
+					"raw size {DataRawSize} that does not match its raw hash {RawHash} and raw size {RawSize}.",
+					Request.GetKey(), Request.GetName(), Value.GetId(), Value.GetData().GetRawHash(),
+					Value.GetData().GetRawSize(), Value.GetRawHash(), Value.GetRawSize());
+			}
+			else
+			{
+				UE_LOGFMT(LogDerivedDataCache, Error,
+					"Put of {Key} from '{Name}' contains a value with data with raw hash {DataRawHash} and "
+					"raw size {DataRawSize} that does not match its raw hash {RawHash} and raw size {RawSize}.",
+					Request.GetKey(), Request.GetName(), Value.GetData().GetRawHash(),
+					Value.GetData().GetRawSize(), Value.GetRawHash(), Value.GetRawSize());
+			}
+			bInvalidData = true;
+		}
+	}
+
+	if (bInvalidData)
+	{
+		Cache.FinishAndReleaseRequest(Index, EStatus::Error);
+	}
+	return bInvalidData;
+}
+
+void FCachePutBatchBase::DispatchRequest(const FCacheRequestIndex Index)
+{
+	Cache.FinishAndReleaseRequest(Index, EStatus::Error);
+}
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -256,7 +329,18 @@ class FCacheGetBatchBase : public FCacheBatch
 {
 public:
 	using FCacheBatch::FCacheBatch;
+
+	void StartRequest(FCacheRequestIndex Index) final { DispatchRequest(Index); }
+
+private:
+	/** Dispatches the request to the next store that can query. Finishes the request at the end of the graph. */
+	void DispatchRequest(FCacheRequestIndex Index);
 };
+
+void FCacheGetBatchBase::DispatchRequest(const FCacheRequestIndex Index)
+{
+	Cache.FinishAndReleaseRequest(Index, EStatus::Error);
+}
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 

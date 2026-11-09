@@ -13,6 +13,15 @@ class ICacheBatch
 {
 public:
 	virtual ~ICacheBatch() = default;
+
+	/** Dispatches the request. It must not be deferred behind an earlier request for its key. */
+	virtual void StartRequest(FCacheRequestIndex Index) = 0;
+
+	/** Sends the response for the request. Called once when it resolves. */
+	virtual void SendResponse(FCacheRequestIndex Index, EStatus Status) = 0;
+
+	virtual void AddRef() const = 0;
+	virtual void Release() const = 0;
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
