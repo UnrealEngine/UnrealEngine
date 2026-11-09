@@ -38,10 +38,11 @@ namespace UE::Niagara::AssetOperations
 	 *							lightweight module's emitter is also finished and recompiled, as the lightweight operations do.
 	 * @param Binding			The binding to change, which must be one of the owner's. Not retainable across the call: an edit to a
 	 *							containing array can move it.
-	 * @param Parameter			The parameter as the graph names it, unqualified by the emitter's name (Emitter.X), carrying the type it
-	 *							is validated against. Must be a candidate: written by a graph, or exposed where the binding allows it.
+	 * @param Parameter			The parameter as the graph names it, unqualified by the emitter's name (Emitter.X). Must match a candidate:
+	 *							written by a graph, or exposed where the binding allows it. The matching candidate is what is validated and
+	 *							bound, so a static parameter stays static when requested in its non-static form.
 	 * @param bShouldTransact	False lets a caller group several edits under its own transaction, as the other asset operations allow.
-	 * @return					Whether the binding now holds Parameter: true, without a notification, when it already did.
+	 * @return					Whether the binding now holds the matching candidate: true, without a notification, when it already did.
 	 */
 	bool SetParameterBinding(UObject& Owner, FNiagaraParameterBindingInterface& Binding, const FNiagaraVariableBase& Parameter, bool bShouldTransact = true);
 

@@ -3,11 +3,12 @@
 #pragma once
 
 #include "NiagaraCommon.h"
+#include "NiagaraParameterBindingInterface.h"
 
 #include "NiagaraParameterComponentBinding.generated.h"
 
 USTRUCT()
-struct FNiagaraParameterComponentBinding
+struct NIAGARANANITE_API FNiagaraParameterComponentBinding : public FNiagaraParameterBindingInterface
 {
 	GENERATED_BODY()
 
@@ -34,10 +35,30 @@ struct FNiagaraParameterComponentBinding
 	void OnRenameEmitter(FStringView EmitterName);
 	void OnRenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, FStringView EmitterName);
 	void OnRemoveVariable(const FNiagaraVariableBase& OldVariable, FStringView EmitterName);
+
+	virtual void GatherConstraints(const FNiagaraParameterBindingContext& Context, FNiagaraParameterBindingConstraints& OutConstraints) const override;
+
+	/** One candidate per float component, named as the panel shows them: Particles.Color.R, with the vector's type. */
+	virtual void ExpandCandidate(const FNiagaraVariableBase& InAliasedParameter, TArray<FNiagaraVariableBase>& OutCandidates) const override;
+
+	virtual FNiagaraVariableBase GetAliasedParameter() const override { return DisplayParameter; }
+	virtual FNiagaraVariableBase GetResolvedParameter() const override { return ResolvedParameter; }
+
+	/** Takes a candidate from ExpandCandidate and splits it back into the vector parameter and the component index. */
+	virtual bool SetBoundParameter(const FNiagaraVariableBase& InAliasedParameter, const FNiagaraVariableBase& InResolvedParameter, const FNiagaraParameterBindingContext& Context) override;
+
+	// Compares with a default constructed binding, as FNiagaraFloatParameterComponentBindingCustomization does.
+	virtual bool IsBindingAtDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) const override;
+	virtual bool ResetBindingToDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) override;
+
+	virtual bool AllowConstantValue() const override { return true; }
+	virtual FNiagaraTypeDefinition GetConstantTypeDef() const override { return GetTypeDef(); }
+	virtual FConstStructView GetConstantValue() const override;
+	virtual bool SetConstantValue(FConstStructView Value) override;
 #endif
 };
 
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct FNiagaraFloatParameterComponentBinding : public FNiagaraParameterComponentBinding
 {
 	GENERATED_BODY()

@@ -101,6 +101,9 @@ struct FNiagaraParameterBindingInterface
 	/** The authoritative accept test. GatherConstraints cannot express owner rules such as IsSupportedVariableForBinding. */
 	NIAGARA_API virtual bool IsSupportedParameter(const FNiagaraVariableBase& AliasedParameter, const FNiagaraParameterBindingContext& Context) const;
 
+	/** The candidates one graph parameter offers this binding: the parameter itself, or several, such as one per vector component. */
+	virtual void ExpandCandidate(const FNiagaraVariableBase& AliasedParameter, TArray<FNiagaraVariableBase>& OutCandidates) const { OutCandidates.Add(AliasedParameter); }
+
 	/** Emitter.X rather than NamedEmitter.X. */
 	virtual FNiagaraVariableBase GetAliasedParameter() const { return FNiagaraVariableBase(); }
 	virtual FNiagaraVariableBase GetResolvedParameter() const { return FNiagaraVariableBase(); }

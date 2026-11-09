@@ -114,6 +114,9 @@ namespace UE::Niagara::ParameterBindings
 	/** The parameters the binding will accept, from the system update graph, the owning emitter's graph and, unless the binding requires a graph reference, the exposed parameters. */
 	TArray<FNiagaraVariableBase> GatherParameterBindingCandidates(UObject& Owner, const FNiagaraParameterBindingInterface& Binding);
 
-	/** Whether Parameter is one of the binding's candidates, matching name and type. */
-	bool IsParameterBindingCandidate(UObject& Owner, const FNiagaraParameterBindingInterface& Binding, const FNiagaraVariableBase& Parameter);
+	/** Same name and base type. A static candidate also matches its non-static form, which is how attribute bindings report it, but a non-static candidate never matches a static request. */
+	bool IsMatchingCandidate(const FNiagaraVariableBase& Candidate, const FNiagaraVariableBase& Parameter);
+
+	/** The candidate Parameter matches, which is what a set binds: an exact match if there is one, else the static candidate a non-static request names. */
+	bool FindParameterBindingCandidate(UObject& Owner, const FNiagaraParameterBindingInterface& Binding, const FNiagaraVariableBase& Parameter, FNiagaraVariableBase& OutCandidate);
 }

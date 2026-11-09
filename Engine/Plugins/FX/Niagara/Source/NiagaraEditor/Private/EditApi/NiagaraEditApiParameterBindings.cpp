@@ -158,7 +158,7 @@ void UNiagaraEditApiParameterBindings::SetBinding(const FNiagaraParameterBinding
 	}
 
 	const TArray<FNiagaraVariableBase> Candidates = UE::Niagara::ParameterBindings::GatherParameterBindingCandidates(*Location.Owner, *Location.Binding);
-	if (!Candidates.Contains(Requested))
+	if (!Candidates.ContainsByPredicate([&Requested](const FNiagaraVariableBase& Candidate) { return UE::Niagara::ParameterBindings::IsMatchingCandidate(Candidate, Requested); }))
 	{
 		const FNiagaraVariableBase* SameName = Candidates.FindByPredicate([&Requested](const FNiagaraVariableBase& Candidate) { return Candidate.GetName() == Requested.GetName(); });
 		RaiseError<void>(SameName != nullptr

@@ -118,6 +118,10 @@ void FNiagaraParameterBindingInterfaceSpec::Define()
 			Variable(BoolType, TEXT("Emitter.Enabled")), Variable(BoolType, TEXT("Emitter.Flag")), Variable(BoolType, TEXT("Emitter.Old")), Variable(BoolType, TEXT("Emitter.Other")),
 			Variable(FNiagaraTypeDefinition(UNiagaraDataInterfaceGrid2DCollection::StaticClass()), TEXT("Emitter.Grid")),
 			Variable(IntType.ToStaticDef(), TEXT("Emitter.LOD")), Variable(IntType.ToStaticDef(), TEXT("Emitter.OtherLOD")),
+			Variable(BoolType.ToStaticDef(), TEXT("Emitter.StaticFlag")), Variable(FNiagaraTypeDefinition::GetPositionDef(), TEXT("Emitter.Position")),
+			Variable(FNiagaraTypeDefinition::GetColorDef(), TEXT("Particles.Color")), Variable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Emitter.Scalar")),
+			Variable(FNiagaraTypeDefinition::GetFloatDef().ToStaticDef(), TEXT("Emitter.StaticScalar")),
+			Variable(IntType, TEXT("Emitter.Dual")), Variable(IntType.ToStaticDef(), TEXT("Emitter.Dual")),
 		};
 		TestTrue("The fixture writers are added", NiagaraParameterBindingInterfaceTestsPrivate::AddWriters(*Source, Writes));
 		Stage = NewObject<UNiagaraSimulationStageGeneric>(Source.Get(), NAME_None, RF_Transactional);
@@ -657,6 +661,59 @@ void FNiagaraParameterBindingInterfaceSpec::Define()
 			TestFalse("Only particles", State.AllowEmitterParameters() || State.AllowUserParameters() || State.AllowSystemParameters());
 		});
 
+		It("does not report an attribute binding moved to another namespace as at its default", [this]()
+		{
+			UNiagaraMeshRendererProperties* MeshRenderer = NewObject<UNiagaraMeshRendererProperties>(Source.Get(), NAME_None, RF_Transactional);
+			TestTrue("A fresh position binding is at its default", UE::Niagara::AssetOperations::IsParameterBindingAtDefault(*MeshRenderer, MeshRenderer->PositionBinding));
+
+			TestTrue("The emitter position binds", UE::Niagara::AssetOperations::SetParameterBinding(*MeshRenderer, MeshRenderer->PositionBinding, Variable(FNiagaraTypeDefinition::GetPositionDef(), TEXT("Emitter.Position"))));
+			TestFalse("Reading emitter data is not the particle default", UE::Niagara::AssetOperations::IsParameterBindingAtDefault(*MeshRenderer, MeshRenderer->PositionBinding));
+
+			TestTrue("The reset succeeds", UE::Niagara::AssetOperations::ResetParameterBinding(*MeshRenderer, MeshRenderer->PositionBinding));
+			TestTrue("It is at its default again", UE::Niagara::AssetOperations::IsParameterBindingAtDefault(*MeshRenderer, MeshRenderer->PositionBinding));
+		});
+
+		It("round trips a static attribute candidate through get_binding and set_binding", [this]()
+		{
+			const UNiagaraEditApiSubsystem* Api = GEditor->GetEditorSubsystem<UNiagaraEditApiSubsystem>();
+			if (!TestNotNull("The subsystem exists", Api) || !TestNotNull("The binding area is created", Api->ParameterBindings.Get()))
+			{
+				return;
+			}
+			const FNiagaraVariableBase StaticFlag = Variable(FNiagaraTypeDefinition::GetBoolDef().ToStaticDef(), TEXT("Emitter.StaticFlag"));
+			const FNiagaraParameterBindingHandle EnabledHandle = Handle(TEXT("EnabledBinding"));
+
+			Api->ParameterBindings->SetBinding(EnabledHandle, FNiagaraApiVariableDescriptor::FromVariable(StaticFlag), true);
+			TestEqual("The static candidate is bound", Stage->EnabledBinding.GetAliasedParameter().GetName(), StaticFlag.GetName());
+
+			const FNiagaraApiVariableDescriptor Reported = Api->ParameterBindings->GetBinding(EnabledHandle);
+			FNiagaraVariableBase ReportedVariable;
+			FString Error;
+			TestTrue("The reported descriptor converts back", Reported.ToVariable(ReportedVariable, Error));
+			TestTrue("The reported form is accepted back", UE::Niagara::AssetOperations::CanSetParameterBinding(*Stage, Stage->EnabledBinding, ReportedVariable));
+			Api->ParameterBindings->ResetBinding(EnabledHandle, true);
+			TestFalse("The reset unbound it", Stage->EnabledBinding.GetAliasedParameter().GetName() == StaticFlag.GetName());
+			Api->ParameterBindings->SetBinding(EnabledHandle, Reported, true);
+			TestEqual("The reported form binds back through the facade", Stage->EnabledBinding.GetAliasedParameter().GetName(), StaticFlag.GetName());			TestFalse("A static request for a non-static writer is refused", UE::Niagara::AssetOperations::CanSetParameterBinding(*Stage, Stage->EnabledBinding, Variable(FNiagaraTypeDefinition::GetBoolDef().ToStaticDef(), TEXT("Emitter.Flag"))));
+		});
+
+		It("prefers an exact candidate over a same-name static one", [this]()
+		{
+			const FNiagaraVariableBase Dual = Variable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Emitter.Dual"));
+			const TArray<FNiagaraVariableBase> Candidates = UE::Niagara::ParameterBindings::GatherParameterBindingCandidates(*Stage, Stage->NumIterations);
+			TestTrue("Both forms are candidates", Candidates.Contains(Dual) && Candidates.Contains(Variable(FNiagaraTypeDefinition::GetIntDef().ToStaticDef(), TEXT("Emitter.Dual"))));
+			TestTrue("The set succeeds", UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->NumIterations, Dual));
+			TestFalse("The non-static form is bound", Stage->NumIterations.GetAliasedParameter().GetType().IsStatic());
+		});
+
+		It("binds a static parameter as static when it is requested in its non-static form", [this]()
+		{
+			UNiagaraMeshRendererProperties* MeshRenderer = NewObject<UNiagaraMeshRendererProperties>(Source.Get(), NAME_None, RF_Transactional);
+			MeshRenderer->Meshes.SetNum(1);
+			TestTrue("The set succeeds", UE::Niagara::AssetOperations::SetParameterBinding(*MeshRenderer, MeshRenderer->Meshes[0].LODLevelBinding, Variable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Emitter.LOD"))));
+			TestTrue("The stored type is the static one", MeshRenderer->Meshes[0].LODLevelBinding.GetAliasedParameter().GetType().IsStatic());
+		});
+
 		It("returns a constant view for a binding whose value fills its type", [this]()
 		{
 			const FConstStructView Value = Stage->NumIterations.GetConstantValue();
@@ -705,6 +762,80 @@ void FNiagaraParameterBindingInterfaceSpec::Define()
 			Api->ParameterBindings->ResetBinding(Handle(TEXT("NumIterations")), false);
 			TestTrue("The reset took effect", UE::Niagara::AssetOperations::IsParameterBindingAtDefault(*Stage, Stage->NumIterations));
 			TestEqual("No transaction was recorded", GEditor->Trans->GetQueueLength(), QueueLength);
+		});
+	});
+
+	Describe("Nanite per-instance bindings", [this]()
+	{
+		It("binds one entry to one component of a vector parameter, as the panel does", [this]()
+		{
+			UClass* RendererClass = FindObject<UClass>(nullptr, TEXT("/Script/NiagaraNanite.NiagaraNaniteRendererProperties"));
+			if (RendererClass == nullptr)
+			{
+				AddInfo(TEXT("Skipped: the NiagaraNanite plugin is not enabled in this project"));
+				return;
+			}
+			UObject* NaniteRenderer = NewObject<UObject>(Source.Get(), RendererClass, NAME_None, RF_Transactional);
+			const FArrayProperty* BindingsProperty = CastField<FArrayProperty>(RendererClass->FindPropertyByName(TEXT("PerInstanceDataBindings")));
+			const FStructProperty* EntryProperty = BindingsProperty != nullptr ? CastField<FStructProperty>(BindingsProperty->Inner) : nullptr;
+			if (!TestNotNull("The renderer has per-instance bindings", EntryProperty))
+			{
+				return;
+			}
+			FScriptArrayHelper(BindingsProperty, BindingsProperty->ContainerPtrToValuePtr<void>(NaniteRenderer)).Resize(2);
+
+			TArray<FString> Paths;
+			for (const UE::Niagara::ParameterBindings::FParameterBindingLocation& Location : UE::Niagara::ParameterBindings::GetParameterBindingLocations(*NaniteRenderer))
+			{
+				Paths.Add(Location.ToDisplayString());
+			}
+			TestTrue("Each entry is enumerated", Paths.Contains(TEXT("PerInstanceDataBindings[0]")) && Paths.Contains(TEXT("PerInstanceDataBindings[1]")));
+
+			auto Entry = [BindingsProperty, NaniteRenderer](int32 Index) -> FNiagaraParameterBindingInterface&
+			{
+				return *reinterpret_cast<FNiagaraParameterBindingInterface*>(FScriptArrayHelper(BindingsProperty, BindingsProperty->ContainerPtrToValuePtr<void>(NaniteRenderer)).GetRawPtr(Index));
+			};
+			auto ReadInt = [EntryProperty, &Entry](int32 Index, const TCHAR* Name)
+			{
+				return CastField<FIntProperty>(EntryProperty->Struct->FindPropertyByName(Name))->GetPropertyValue_InContainer(&Entry(Index));
+			};
+			auto ReadVariableName = [EntryProperty, &Entry](int32 Index, const TCHAR* Name)
+			{
+				return CastField<FStructProperty>(EntryProperty->Struct->FindPropertyByName(Name))->ContainerPtrToValuePtr<FNiagaraVariableBase>(&Entry(Index))->GetName();
+			};
+
+			const FNiagaraVariableBase Green = Variable(FNiagaraTypeDefinition::GetColorDef(), TEXT("Particles.Color.G"));
+			const TArray<FNiagaraVariableBase> Candidates = UE::Niagara::ParameterBindings::GatherParameterBindingCandidates(*NaniteRenderer, Entry(1));
+			TestTrue("A vector parameter is offered per component", Candidates.Contains(Green));
+			TestTrue("A float parameter is offered whole", Candidates.Contains(Variable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Emitter.Scalar"))));
+			TestFalse("The whole vector is not offered", Candidates.Contains(Variable(FNiagaraTypeDefinition::GetColorDef(), TEXT("Particles.Color"))));
+			const FNiagaraVariableBase StaticScalar = Variable(FNiagaraTypeDefinition::GetFloatDef().ToStaticDef(), TEXT("Emitter.StaticScalar"));
+			TestFalse("A static parameter is not offered, as the panel does not offer one", Candidates.Contains(StaticScalar));
+			TestFalse("A static parameter is refused", UE::Niagara::AssetOperations::SetParameterBinding(*NaniteRenderer, Entry(1), StaticScalar));
+
+			TestTrue("A component binds", UE::Niagara::AssetOperations::SetParameterBinding(*NaniteRenderer, Entry(1), Green));
+			TestTrue("It reports the component as the panel shows it", Entry(1).GetAliasedParameter() == Green);
+			TestEqual("It stores the vector parameter", ReadVariableName(1, TEXT("AliasedParameter")), FName(TEXT("Particles.Color")));
+			TestEqual("It stores the component index", ReadInt(1, TEXT("Component")), 1);
+			TestTrue("The other entry is untouched", Entry(0).GetAliasedParameter().GetName().IsNone());
+
+			TestFalse("An unknown component is refused", UE::Niagara::AssetOperations::SetParameterBinding(*NaniteRenderer, Entry(1), Variable(FNiagaraTypeDefinition::GetColorDef(), TEXT("Particles.Color.Q"))));
+			TestFalse("The whole vector is refused", UE::Niagara::AssetOperations::SetParameterBinding(*NaniteRenderer, Entry(1), Variable(FNiagaraTypeDefinition::GetColorDef(), TEXT("Particles.Color"))));
+			TestTrue("The refusals left the binding alone", Entry(1).GetAliasedParameter() == Green);
+
+			TestTrue("A float binds whole", UE::Niagara::AssetOperations::SetParameterBinding(*NaniteRenderer, Entry(1), Variable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Emitter.Scalar"))));
+			TestEqual("At component zero", ReadInt(1, TEXT("Component")), 0);
+			const FNiagaraVariableBase Renamed = Variable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Emitter.Renamed"));
+			CastChecked<UNiagaraRendererProperties>(NaniteRenderer)->RenameVariable(Variable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Emitter.Scalar")), Renamed, EmitterBase);
+			TestTrue("A renamed float reports the new name with no component suffix", Entry(1).GetAliasedParameter() == Renamed);
+
+			FNiagaraFloat Constant;
+			Constant.Value = 2.5f;
+			TestTrue("The constant is set", Entry(1).SetConstantValue(FConstStructView::Make(Constant)));
+			TestTrue("And reads back", Entry(1).GetConstantValue().IsValid() && Entry(1).GetConstantValue().Get<FNiagaraFloat>().Value == 2.5f);
+
+			TestTrue("The reset succeeds", UE::Niagara::AssetOperations::ResetParameterBinding(*NaniteRenderer, Entry(1)));
+			TestTrue("It is at its default", UE::Niagara::AssetOperations::IsParameterBindingAtDefault(*NaniteRenderer, Entry(1)));
 		});
 	});
 

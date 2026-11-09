@@ -31,7 +31,7 @@ public:
 	UFUNCTION(meta = (PythonCallable))
 	TArray<FNiagaraApiVariableDescriptor> GetCandidates(const FNiagaraParameterBindingHandle& Handle) const;
 
-	/** Raises unless Parameter matches a candidate in name and type, or when the owner's current settings make the binding inapplicable. */
+	/** Raises unless Parameter matches a candidate in name and type, or when the owner's current settings make the binding inapplicable. A static candidate also accepts its non-static form, as get_binding can report it. */
 	UFUNCTION(meta = (PythonCallable))
 	void SetBinding(const FNiagaraParameterBindingHandle& Handle, const FNiagaraApiVariableDescriptor& Parameter, bool bShouldTransact = true);
 

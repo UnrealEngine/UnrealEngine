@@ -94,7 +94,7 @@ public:
 	}
 };
 
-UCLASS(editinlinenew, MinimalAPI, meta = (DisplayName = "Nanite Renderer"))
+UCLASS(editinlinenew, MinimalAPI, meta = (DisplayName = "Nanite Renderer", PythonType))
 class UNiagaraNaniteRendererProperties : public UNiagaraRendererProperties
 {
 public:

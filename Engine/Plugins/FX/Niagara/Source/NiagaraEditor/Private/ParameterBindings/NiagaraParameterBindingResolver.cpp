@@ -92,11 +92,12 @@ namespace ResolverPrivate
 bool IsParameterBindingProperty(const FProperty& Property)
 {
 	const FStructProperty* StructProperty = CastField<const FStructProperty>(&Property);
+	const FArrayProperty* OwnerArray = Property.GetOwner<FArrayProperty>();
 	return
 		StructProperty != nullptr &&
 		StructProperty->Struct != nullptr &&
 		StructProperty->Struct->IsChildOf(FNiagaraParameterBindingInterface::StaticStruct()) &&
-		StructProperty->HasAnyPropertyFlags(CPF_Edit);
+		(OwnerArray != nullptr ? OwnerArray->HasAnyPropertyFlags(CPF_Edit) : StructProperty->HasAnyPropertyFlags(CPF_Edit));
 }
 
 FVersionedNiagaraEmitterBase ResolveBindingEmitter(const UObject& Owner)
@@ -129,6 +130,18 @@ TArray<FParameterBindingLocation> GetParameterBindingLocations(UObject& Owner)
 			FPropertyBindingPath Path;
 			Path.AddPathSegment(Property.GetFName());
 			AddLocation(Owner, Path, Locations);
+			continue;
+		}
+
+		if (const FArrayProperty* BindingArray = CastField<const FArrayProperty>(&Property); BindingArray != nullptr && BindingArray->Inner != nullptr && IsParameterBindingProperty(*BindingArray->Inner))
+		{
+			const FScriptArrayHelper ArrayHelper(BindingArray, BindingArray->ContainerPtrToValuePtr<void>(&Owner));
+			for (int32 Index = 0; Index < ArrayHelper.Num(); ++Index)
+			{
+				FPropertyBindingPath Path;
+				Path.AddPathSegment(Property.GetFName(), Index);
+				AddLocation(Owner, Path, Locations);
+			}
 			continue;
 		}
 
@@ -248,6 +261,14 @@ bool FResolvedParameterBinding::IsEditable() const
 
 const FNiagaraParameterBindingInterface* FResolvedParameterBinding::FindDefault()
 {
+	if (Location.BindingProperty->GetOwner<FArrayProperty>() != nullptr)
+	{
+		if (!DefaultContainer.IsValid())
+		{
+			DefaultContainer = MakeUnique<FStructOnScope>(Location.BindingProperty->Struct);
+		}
+		return reinterpret_cast<const FNiagaraParameterBindingInterface*>(DefaultContainer->GetStructMemory());
+	}
 	if (Location.ContainerStruct != nullptr)
 	{
 		if (!DefaultContainer.IsValid())
@@ -308,6 +329,26 @@ TArray<FNiagaraVariableBase> GatherParameterBindingCandidates(UObject& Owner, co
 	const FString EmitterName = Emitter != nullptr ? Emitter->GetUniqueEmitterName() : FString();
 
 	TSet<FNiagaraVariableBase> Visited;
+	TArray<FNiagaraVariableBase> Expanded;
+	auto AddCandidates = [&Binding, &Context, &Visited, &Expanded, &Candidates](const FNiagaraVariableBase& AliasedVariable)
+	{
+		bool bAlreadyVisited = false;
+		Visited.Add(AliasedVariable, &bAlreadyVisited);
+		if (bAlreadyVisited)
+		{
+			return;
+		}
+		Expanded.Reset();
+		Binding.ExpandCandidate(AliasedVariable, Expanded);
+		for (const FNiagaraVariableBase& Candidate : Expanded)
+		{
+			if (Binding.IsSupportedParameter(Candidate, Context))
+			{
+				Candidates.Add(Candidate);
+			}
+		}
+	};
+
 	for (const FNiagaraParameterMapHistory& History : Histories)
 	{
 		for (const FNiagaraVariable& ResolvedVariable : History.Variables)
@@ -317,12 +358,7 @@ TArray<FNiagaraVariableBase> GatherParameterBindingCandidates(UObject& Owner, co
 			{
 				AliasedVariable.ReplaceRootNamespace(EmitterName, FNiagaraConstants::EmitterNamespaceString);
 			}
-			bool bAlreadyVisited = false;
-			Visited.Add(AliasedVariable, &bAlreadyVisited);
-			if (!bAlreadyVisited && Binding.IsSupportedParameter(AliasedVariable, Context))
-			{
-				Candidates.Add(AliasedVariable);
-			}
+			AddCandidates(AliasedVariable);
 		}
 	}
 
@@ -332,20 +368,34 @@ TArray<FNiagaraVariableBase> GatherParameterBindingCandidates(UObject& Owner, co
 	{
 		for (const FNiagaraVariableBase& Variable : System->GetExposedParameters().ReadParameterVariables())
 		{
-			bool bAlreadyVisited = false;
-			Visited.Add(Variable, &bAlreadyVisited);
-			if (!bAlreadyVisited && Binding.IsSupportedParameter(Variable, Context))
-			{
-				Candidates.Add(Variable);
-			}
+			AddCandidates(Variable);
 		}
 	}
 	return Candidates;
 }
 
-bool IsParameterBindingCandidate(UObject& Owner, const FNiagaraParameterBindingInterface& Binding, const FNiagaraVariableBase& Parameter)
+bool IsMatchingCandidate(const FNiagaraVariableBase& Candidate, const FNiagaraVariableBase& Parameter)
 {
-	return GatherParameterBindingCandidates(Owner, Binding).Contains(Parameter);
+	return
+		Candidate.GetName() == Parameter.GetName() &&
+		Candidate.GetType().IsSameBaseDefinition(Parameter.GetType()) &&
+		(Candidate.GetType().IsStatic() || !Parameter.GetType().IsStatic());
+}
+
+bool FindParameterBindingCandidate(UObject& Owner, const FNiagaraParameterBindingInterface& Binding, const FNiagaraVariableBase& Parameter, FNiagaraVariableBase& OutCandidate)
+{
+	const TArray<FNiagaraVariableBase> Candidates = GatherParameterBindingCandidates(Owner, Binding);
+	const FNiagaraVariableBase* Found = Candidates.FindByKey(Parameter);
+	if (Found == nullptr)
+	{
+		Found = Candidates.FindByPredicate([&Parameter](const FNiagaraVariableBase& Candidate) { return IsMatchingCandidate(Candidate, Parameter); });
+	}
+	if (Found == nullptr)
+	{
+		return false;
+	}
+	OutCandidate = *Found;
+	return true;
 }
 
 }

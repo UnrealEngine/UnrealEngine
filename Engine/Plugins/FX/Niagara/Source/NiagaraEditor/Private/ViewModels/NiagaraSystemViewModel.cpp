@@ -2201,7 +2201,7 @@ void FNiagaraSystemViewModel::OnDataInterfacesRemoved(const UNiagaraGraph& Graph
 
 void FNiagaraSystemViewModel::OnParameterBindingChanged(UObject& Owner)
 {
-	if (Owner.GetTypedOuter<UNiagaraSystem>() == &GetSystem())
+	if (Owner.GetTypedOuter<UNiagaraSystem>() == &GetSystem() && Owner.GetTypedOuter<UNiagaraStatelessEmitter>() == nullptr)
 	{
 		NotifyDataObjectChanged({ &Owner }, ENiagaraDataObjectChange::Changed);
 	}

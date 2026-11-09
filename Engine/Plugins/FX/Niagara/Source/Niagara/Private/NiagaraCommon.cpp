@@ -787,7 +787,15 @@ bool FNiagaraVariableAttributeBinding::IsSupportedParameter(const FNiagaraVariab
 bool FNiagaraVariableAttributeBinding::IsBindingAtDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) const
 {
 	const FNiagaraVariableAttributeBinding* DefaultBinding = static_cast<const FNiagaraVariableAttributeBinding*>(Default);
-	return DefaultBinding != nullptr && MatchesDefault(*DefaultBinding, Context.SourceMode);
+	auto ResolveSource = [&Context](ENiagaraBindingSource Source)
+	{
+		if (Source != ENiagaraBindingSource::ImplicitFromSource)
+		{
+			return Source;
+		}
+		return Context.SourceMode == ENiagaraRendererSourceDataMode::Particles ? ENiagaraBindingSource::ExplicitParticles : ENiagaraBindingSource::ExplicitEmitter;
+	};
+	return DefaultBinding != nullptr && MatchesDefault(*DefaultBinding, Context.SourceMode) && ResolveSource(BindingSourceMode) == ResolveSource(DefaultBinding->BindingSourceMode);
 }
 
 bool FNiagaraVariableAttributeBinding::ResetBindingToDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context)

@@ -108,7 +108,8 @@ namespace ParameterBindingPrivate
 bool CanSetParameterBinding(UObject& Owner, const FNiagaraParameterBindingInterface& Binding, const FNiagaraVariableBase& Parameter)
 {
 	const ParameterBindings::FResolvedParameterBinding Resolved(Owner, Binding);
-	return Resolved.IsValid() && Resolved.IsEditable() && Resolved.GetBinding().IsSupportedParameter(Parameter, Resolved.GetContext()) && ParameterBindings::IsParameterBindingCandidate(Owner, Binding, Parameter);
+	FNiagaraVariableBase Candidate;
+	return Resolved.IsValid() && Resolved.IsEditable() && ParameterBindings::FindParameterBindingCandidate(Owner, Binding, Parameter, Candidate) && Resolved.GetBinding().IsSupportedParameter(Candidate, Resolved.GetContext());
 }
 
 bool SetParameterBinding(UObject& Owner, FNiagaraParameterBindingInterface& Binding, const FNiagaraVariableBase& Parameter, bool bShouldTransact)
@@ -116,14 +117,15 @@ bool SetParameterBinding(UObject& Owner, FNiagaraParameterBindingInterface& Bind
 	using namespace ParameterBindingPrivate;
 
 	const FResolvedParameterBinding Resolved(Owner, Binding);
-	if (!Resolved.IsValid() || !Resolved.IsEditable() || !Resolved.GetBinding().IsSupportedParameter(Parameter, Resolved.GetContext()) || !ParameterBindings::IsParameterBindingCandidate(Owner, Binding, Parameter))
+	FNiagaraVariableBase Candidate;
+	if (!Resolved.IsValid() || !Resolved.IsEditable() || !ParameterBindings::FindParameterBindingCandidate(Owner, Binding, Parameter, Candidate) || !Resolved.GetBinding().IsSupportedParameter(Candidate, Resolved.GetContext()))
 	{
 		return false;
 	}
 
 	FWorkingCopy WorkingCopy(Resolved);
 	FNiagaraParameterBindingInterface& Result = WorkingCopy.Get();
-	if (!Result.SetBoundParameter(Parameter, ResolveParameter(Parameter, Resolved.GetEmitter()), Resolved.GetContext()))
+	if (!Result.SetBoundParameter(Candidate, ResolveParameter(Candidate, Resolved.GetEmitter()), Resolved.GetContext()))
 	{
 		return false;
 	}
