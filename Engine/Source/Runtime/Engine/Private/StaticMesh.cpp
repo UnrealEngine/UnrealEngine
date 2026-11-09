@@ -20,6 +20,8 @@
 #include "PhysicsEngine/BoxElem.h"
 #include "UObject/FrameworkObjectVersion.h"
 #include "RenderUtils.h"
+#include "ShaderPlatformCachedIniValue.h"
+#include "Misc/DelayedAutoRegister.h"
 #include "UObject/Package.h"
 #include "SceneInterface.h"
 #include "UObject/DevObjectVersion.h"
@@ -241,46 +243,183 @@ static TAutoConsoleVariable<int32> CVarNaniteCookZeroFallbackAttributes(
 	0,
 	TEXT("A bit mask of the vertex attributes of a Nanite mesh's fallback LODs that a cook writes as zeros: 1 tangent X, ")
 	TEXT("2 tangent Z (the normal), 4 texture coordinates, 8 vertex colours (15: all four). 0 (default): written as they are. ")
-	TEXT("It applies to a static mesh with Nanite data and without bAllowCPUAccess, saved for a platform that supports Nanite, ")
-	TEXT("whose package path matches r.Nanite.Cook.ZeroFallbackAttributes.Paths and whose own materials Nanite draws. Formats, ")
+	TEXT("It applies to a static mesh with Nanite data and without bAllowCPUAccess, saved for a platform where Nanite draws (one of ")
+	TEXT("its shader formats supports Nanite, is not forward shaded and allows Nanite at the lowest material quality), whose package ")
+	TEXT("path matches r.Nanite.Cook.ZeroFallbackAttributes.Paths (never a cook-generated package) and each of whose materials, and ")
+	TEXT("each material's Nanite override, is opaque, has a shading model Nanite supports on the instance and its base, is not a sky ")
+	TEXT("material, has the Nanite usage and none of the spline mesh, Niagara mesh particle and Cascade mesh particle usages (an ")
+	TEXT("empty slot or an engine special material always keeps its attributes). Formats, ")
 	TEXT("strides and counts are unchanged. Wherever such a fallback is then drawn by the raster path (r.Nanite 0, hardware without ")
 	TEXT("Nanite, bDisallowNanite, a material Nanite cannot draw), shaded by ray tracing hit shaders or deformed by ray tracing ")
-	TEXT("world position offset, it reads zeros; inline ray tracing reads its positions and indices only."),
+	TEXT("world position offset, it reads zeros; inline ray tracing reads its positions and indices only. Readers a cook cannot see ")
+	TEXT("must be left out of the path list: meshes drawn by a spline mesh component, Niagara mesh renderer or Cascade mesh emitter ")
+	TEXT("whose material lacks the matching usage, Niagara static mesh data interfaces, components with bDisallowNanite or ")
+	TEXT("bForceDisableNanite, and component, Niagara or Cascade override materials. Read once per cook process for every platform: set it in ")
+	TEXT("DefaultEngine.ini or on the cook command line (a value from the cook host's platform ini applies to every target). ")
+	TEXT("Incremental (Zen) cooks recook what a change selects, but only for meshes cooked with this record: outputs cooked before ")
+	TEXT("it (any cooked with the option on included) need one full cook (-forcerecook or a new ProjectCookIncrementalVersion) ")
+	TEXT("first. A legacy iterative cook needs -forcerecook after every change. Limits: a platform is selected when some of its ")
+	TEXT("devices draw Nanite, even if other shader formats it targets never do; an incremental cook recooks a zeroed mesh when its ")
+	TEXT("own package, the material packages its save reads, or these settings change, but not when a material's inputs change in ")
+	TEXT("another package (a material function's shading model): recook such meshes after that change."),
 	ECVF_ReadOnly);
 
 static TAutoConsoleVariable<FString> CVarNaniteCookZeroFallbackAttributesPaths(
 	TEXT("r.Nanite.Cook.ZeroFallbackAttributes.Paths"),
 	TEXT(""),
-	TEXT("The package paths r.Nanite.Cook.ZeroFallbackAttributes applies to: prefixes separated by ';' or ',' (for example ")
-	TEXT("/Game/Environment/); a prefix that starts with '-' excludes the packages it matches (for example ")
-	TEXT("/Game/;-/Game/Architecture/). Empty (default): none."),
+	TEXT("The package paths r.Nanite.Cook.ZeroFallbackAttributes applies to: long package paths separated by ';' (for example ")
+	TEXT("/Game/Environment); a path matches the package itself and every package under it, and a path that starts with '-' ")
+	TEXT("excludes the packages it matches (for example /Game;-/Game/Architecture). On the command line use ';' only: the ")
+	TEXT("command line splits values at ','. A localized copy of a package is selected like the package. An entry that is not ")
+	TEXT("a package path turns the option off with an error; an ")
+	TEXT("entry with valid text that matches no package is not detected, so check the list of paths the cook log prints (a ")
+	TEXT("mistyped exclusion leaves zeroed the meshes it was meant to protect). Empty (default): none."),
 	ECVF_ReadOnly);
 
-/** The attributes to write as zeros in this save of a fallback LOD's buffers (0: written as they are). */
-static uint32 GetNaniteFallbackZeroMask(FArchive& Ar, const UStaticMesh* StaticMesh)
+/** The settings the zero-fallback selection reads, read once so that every save and its cook dependency see the same values. Both
+ *  cvars are read-only; the selection reads no run-time switch (see GetNaniteFallbackZeroMask). */
+struct FNaniteFallbackZeroSettings
 {
-	const uint32 Mask = uint32(CVarNaniteCookZeroFallbackAttributes.GetValueOnAnyThread()) & 15u;
-	if (Mask == 0 || StaticMesh == nullptr || !Ar.IsSaving() || !Ar.IsCooking() || Ar.IsByteSwapping())
-	{
-		return 0;
-	}
-	const ITargetPlatform* TargetPlatform = Ar.CookingTarget();
-	if (TargetPlatform == nullptr || TargetPlatform->HasEditorOnlyData() || !DoesTargetPlatformSupportNanite(TargetPlatform) || !StaticMesh->HasValidNaniteData())
-	{
-		return 0;
-	}
-
-	const FString PackageName = StaticMesh->GetPackage()->GetName();
+	uint32 Mask = 0;
 	TArray<FString> Entries;
-	CVarNaniteCookZeroFallbackAttributesPaths.GetValueOnAnyThread().Replace(TEXT(","), TEXT(";")).ParseIntoArray(Entries, TEXT(";"), true);
+	TArray<FString> Invalid;   // entries that are no package path (the option is then off)
+	uint32 ConfiguredMask = 0;   // the mask as set, before invalid entries turn it off
+};
+
+static const FNaniteFallbackZeroSettings& GetNaniteFallbackZeroSettings()
+{
+	static const FNaniteFallbackZeroSettings Settings = []()
+	{
+		FNaniteFallbackZeroSettings Result;
+		Result.Mask = uint32(CVarNaniteCookZeroFallbackAttributes.GetValueOnAnyThread()) & 15u;
+		// (',' still separates in an ini file; the command line splits a value at ',' before it gets here)
+		TArray<FString> Raw;
+		CVarNaniteCookZeroFallbackAttributesPaths.GetValueOnAnyThread().Replace(TEXT(","), TEXT(";")).ParseIntoArray(Raw, TEXT(";"), true);
+		for (const FString& RawEntry : Raw)
+		{
+			const FString Entry = RawEntry.TrimStartAndEnd();
+			const bool bExclude = Entry.StartsWith(TEXT("-"));
+			FString Path = bExclude ? Entry.RightChop(1).TrimStartAndEnd() : Entry;
+			while (Path.Len() > 1 && Path.EndsWith(TEXT("/")))
+			{
+				Path.LeftChopInline(1);
+			}
+			if (Path.IsEmpty() && !bExclude)
+			{
+				continue;
+			}
+			// ('/' alone would select every package: name the mount roots instead)
+			if (Path.Len() < 2 || !Path.StartsWith(TEXT("/")) || Path.Contains(TEXT("//")) || FPackageName::DoesPackageNameContainInvalidCharacters(Path))
+			{
+				Result.Invalid.Add(RawEntry);
+				continue;
+			}
+			Result.Entries.Add(bExclude ? TEXT("-") + Path : Path);
+		}
+		// An entry that is no package path would leave out of an exclusion the meshes it is meant to protect: the option is off
+		// then (an entry that is a path but matches no package is not detected; the help says so)
+		Result.ConfiguredMask = Result.Mask;
+		if (!Result.Invalid.IsEmpty())
+		{
+			Result.Mask = 0;
+		}
+		if (Result.Mask != 0)
+		{
+			UE_LOGF(LogStaticMesh, Display, "r.Nanite.Cook.ZeroFallbackAttributes %u on: %ls", Result.Mask, *FString::Join(Result.Entries, TEXT(";")));
+		}
+		return Result;
+	}();
+	return Settings;
+}
+
+#if WITH_EDITOR
+// The settings are read at the cook's start, outside any package's save, so a bad path list is reported once in the cook log
+// (a message logged during a save is stored as that package's cook message and replayed by later incremental cooks)
+// (ObjectSystemReady: a cook commandlet runs before EndOfEngineInit)
+static FDelayedAutoRegisterHelper GNaniteFallbackZeroCookStart(EDelayedRegisterRunPhase::ObjectSystemReady, []()
+{
+	UE::Cook::FDelegates::CookStarted.AddLambda([](UE::Cook::ICookInfo& CookInfo)
+	{
+		const FNaniteFallbackZeroSettings& Settings = GetNaniteFallbackZeroSettings();
+		if (Settings.ConfiguredMask == 0 || CookInfo.GetProcessType() == UE::Cook::EProcessType::Worker)
+		{
+			return;
+		}
+		for (const FString& Entry : Settings.Invalid)
+		{
+			UE_LOGF(LogStaticMesh, Error, "r.Nanite.Cook.ZeroFallbackAttributes.Paths: '%ls' is not a long package path, so r.Nanite.Cook.ZeroFallbackAttributes is off for this cook", *Entry);
+		}
+	});
+});
+#endif
+
+/** Nanite draws on this platform for some of its devices: one of its shader formats supports Nanite (its DDPI), and the
+ *  platform's own settings enable it for the project (r.Nanite.ProjectEnabled), do not forward shade (r.ForwardShading or the
+ *  platform's own shading mode; forward shading draws
+ *  every mesh's fallback) and allow Nanite at the lowest material quality (r.Nanite.MinMaterialQuality). The settings are read
+ *  per target platform, not per shader platform: platforms share shader platforms (Windows and Linux both cook Vulkan). The
+ *  option accepts that devices of the platform without Nanite draw zeroed fallbacks (see the cvar's help). */
+static bool DoesNaniteDrawOnTargetPlatform(const ITargetPlatform* TargetPlatform)
+{
+	static FTargetPlatformCachedIniValue<int32> ProjectEnabled(TEXT("r.Nanite.ProjectEnabled"));
+	static FTargetPlatformCachedIniValue<int32> ForwardShading(TEXT("r.ForwardShading"));
+	static FTargetPlatformCachedIniValue<int32> MinMaterialQuality(TEXT("r.Nanite.MinMaterialQuality"));
+	const FName IniPlatformName(TargetPlatform->IniPlatformName());
+	// Some platforms forward shade from a setting of their own (the target platform's UsesForwardShading reads it). The cook
+	// dependency records this function's result, so the config reads behind it are not tracked per package
+	UE::ConfigAccessTracking::FIgnoreScope IgnoreConfigTrackingScope;
+	// The cook calls this from the save and from dependency hashing on other threads; the cached values fill in lazily
+	static FCriticalSection Lock;
+	FScopeLock ScopeLock(&Lock);
+	// The save cooks the Nanite data out where the platform does not keep it; its fallback is then the mesh's only geometry
+	if (!DoesTargetPlatformSupportNanite(TargetPlatform))
+	{
+		return false;
+	}
+	if (ProjectEnabled.Get(IniPlatformName) == 0 || ForwardShading.Get(IniPlatformName) != 0 || TargetPlatform->UsesForwardShading()
+		|| MinMaterialQuality.Get(IniPlatformName) > int32(EMaterialQualityLevel::Low))
+	{
+		return false;
+	}
+	TArray<FName> Formats;
+	TargetPlatform->GetAllTargetedShaderFormats(Formats);
+	for (const FName Format : Formats)
+	{
+		if (FDataDrivenShaderPlatformInfo::GetSupportsNanite(ShaderFormatToLegacyShaderPlatform(Format)))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+/** The settings part of the selection for one package and platform: the mask when the platform and the path list select the
+ *  package, else 0. Its materials decide the rest (GetNaniteFallbackZeroMask); the cook records this value per package.
+ *  Packages a cook generates (World Partition cells and HLODs) are never selected: their recorded dependencies are evaluated
+ *  only when their generator changes, so a change of the option could not recook them. */
+static uint32 GetNaniteFallbackZeroMaskForPackage(const ITargetPlatform* TargetPlatform, const FString& PackageName, bool bCookGenerated)
+{
+	const FNaniteFallbackZeroSettings& Settings = GetNaniteFallbackZeroSettings();
+	if (Settings.Mask == 0 || TargetPlatform == nullptr || TargetPlatform->HasEditorOnlyData() || bCookGenerated
+		|| !DoesNaniteDrawOnTargetPlatform(TargetPlatform))
+	{
+		return 0;
+	}
+	// A localized copy (/Game/L10N/<culture>/...) is selected like its source package
+	const FString SourceName = FPackageName::IsLocalizedPackage(PackageName) ? FPackageName::GetSourcePackagePath(PackageName) : PackageName;
+	const auto Matches = [](const FString& Name, const FString& Path)
+	{
+		// The package itself, or a package under the path (at a '/' boundary: /Game/Env does not match /Game/EnvFX)
+		return Name.Equals(Path, ESearchCase::IgnoreCase)
+			|| (Name.StartsWith(Path, ESearchCase::IgnoreCase) && (Path.EndsWith(TEXT("/")) || Name[Path.Len()] == TEXT('/')));
+	};
 	bool bIncluded = false;
 	bool bExcluded = false;
-	for (FString& Entry : Entries)
+	for (const FString& Entry : Settings.Entries)
 	{
-		Entry.TrimStartAndEndInline();
 		const bool bExclude = Entry.StartsWith(TEXT("-"));
-		const FString Prefix = bExclude ? Entry.RightChop(1).TrimStartAndEnd() : Entry;
-		if (!Prefix.IsEmpty() && PackageName.StartsWith(Prefix))
+		const FString Path = bExclude ? Entry.RightChop(1) : Entry;
+		if (Matches(PackageName, Path) || Matches(SourceName, Path))
 		{
 			if (bExclude)
 			{
@@ -292,33 +431,60 @@ static uint32 GetNaniteFallbackZeroMask(FArchive& Ar, const UStaticMesh* StaticM
 			}
 		}
 	}
-	if (!bIncluded || bExcluded)
+	return bIncluded && !bExcluded ? Settings.Mask : 0;
+}
+
+/** The attributes to write as zeros in this save of a fallback LOD's buffers (0: written as they are). */
+static uint32 GetNaniteFallbackZeroMask(FArchive& Ar, const UStaticMesh* StaticMesh)
+{
+	if (StaticMesh == nullptr || !Ar.IsSaving() || !Ar.IsCooking() || Ar.IsByteSwapping() || !StaticMesh->HasValidNaniteData())
+	{
+		return 0;
+	}
+	const FString PackageName = StaticMesh->GetPackage()->GetName();
+	const uint32 Mask = GetNaniteFallbackZeroMaskForPackage(Ar.CookingTarget(), PackageName, StaticMesh->GetPackage()->HasAnyPackageFlags(PKG_CookGenerated));
+	if (Mask == 0)
 	{
 		return 0;
 	}
 
 	// A mesh whose own materials keep a component from creating a Nanite proxy (Nanite::FNaniteResourcesHelper::AuditMaterials:
-	// an unsupported blend mode or shading model, a sky material, a material without the Nanite usage, or masking disallowed)
-	// draws its fallback with the raster path, so it keeps its attributes. Material overrides on components cannot be seen
-	// here; the path list must leave out meshes that a component draws without Nanite (bDisallowNanite or its own materials).
-	static const IConsoleVariable* AllowMaskedCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite.AllowMaskedMaterials"));
-	const bool bMaskingAllowed = AllowMaskedCVar == nullptr || AllowMaskedCVar->GetInt() != 0;
+	// an unsupported blend mode or shading model, a sky material, a material without the Nanite usage) draws its fallback with the
+	// raster path, so it keeps its attributes; the audit reads a material's Nanite override where it has one, so both are tested.
+	// Masked and translucent materials keep them too: whether Nanite draws those is decided at run time (r.Nanite.AllowMaskedMaterials,
+	// a world's NaniteSettings, r.Nanite.AllowTranslucentMaterials), which a cook cannot see. So does a material with a usage of a
+	// reader that draws the fallback: a spline mesh component whenever r.SplineMesh.RenderNanite or r.Nanite.AllowSplineMeshes is
+	// 0, and Niagara and Cascade mesh particles always. The other readers the cook cannot see are listed in the cvar's help; the
+	// path list must leave out meshes used that way.
+	const auto IsAlwaysDrawnByNanite = [](const UMaterialInterface* Interface)
+	{
+		const UMaterial* BaseMaterial = Interface->GetMaterial_Concurrent();
+		bool bHasUsage = false;
+		const bool bNeedsUsage = Interface->NeedsSetMaterialUsage_Concurrent(bHasUsage, MATUSAGE_Nanite);
+		bool bHasFallbackReaderUsage = false;
+		for (const EMaterialUsage Usage : { MATUSAGE_SplineMesh, MATUSAGE_NiagaraMeshParticles, MATUSAGE_MeshParticles })
+		{
+			bool bHasReaderUsage = false;
+			Interface->NeedsSetMaterialUsage_Concurrent(bHasReaderUsage, Usage);
+			bHasFallbackReaderUsage |= bHasReaderUsage;
+		}
+		return IsOpaqueBlendMode(*Interface) && Nanite::IsSupportedShadingModel(Interface->GetShadingModels())
+			&& (BaseMaterial == nullptr || (Nanite::IsSupportedShadingModel(BaseMaterial->GetShadingModels()) && !BaseMaterial->bIsSky))
+			&& !bNeedsUsage && bHasUsage && !bHasFallbackReaderUsage;
+	};
 	const TCHAR* Reason = StaticMesh->bAllowCPUAccess ? TEXT("bAllowCPUAccess") : nullptr;
 	for (const FStaticMaterial& Material : StaticMesh->GetStaticMaterials())
 	{
-		const UMaterialInterface* Interface = Material.MaterialInterface;
+		// An empty slot draws the default material, as in the run-time audit
+		const UMaterialInterface* Interface = Material.MaterialInterface ? Material.MaterialInterface.Get() : UMaterial::GetDefaultMaterial(MD_Surface);
 		if (Reason != nullptr || Interface == nullptr)
 		{
 			continue;
 		}
-		const UMaterial* BaseMaterial = Interface->GetMaterial_Concurrent();
-		bool bHasUsage = false;
-		const bool bNeedsUsage = Interface->NeedsSetMaterialUsage_Concurrent(bHasUsage, MATUSAGE_Nanite);
-		if (!Nanite::IsSupportedBlendMode(*Interface) || !Nanite::IsSupportedShadingModel(Interface->GetShadingModels())
-			|| (BaseMaterial != nullptr && BaseMaterial->bIsSky) || bNeedsUsage || !bHasUsage
-			|| (!bMaskingAllowed && IsMaskedBlendMode(*Interface)))
+		const UMaterialInterface* NaniteOverride = Interface->GetNaniteOverride();
+		if (!IsAlwaysDrawnByNanite(Interface) || (NaniteOverride != nullptr && !IsAlwaysDrawnByNanite(NaniteOverride)))
 		{
-			Reason = TEXT("a material Nanite does not draw");
+			Reason = TEXT("a material Nanite may not draw");
 		}
 	}
 	if (Reason != nullptr)
@@ -8259,6 +8425,55 @@ void RecordStaticMeshRayTracingSupportForCook(UE::Cook::FCookEventContext& CookC
 		UE_COOK_DEPENDENCY_FUNCTION_CALL(HashStaticMeshRayTracingSupportForCook), Writer.Save()));
 }
 
+constexpr int32 NaniteFallbackZeroForCookVersion = 1;
+// Bump when the selection's rules change, so the meshes the option selects recook with the new rules
+constexpr uint32 NaniteFallbackZeroRulesVersion = 2;
+
+void HashNaniteFallbackZeroForCook(FCbFieldViewIterator Args, UE::Cook::FCookDependencyContext& Context)
+{
+	FCbFieldViewIterator ArgField(Args);
+	const int32 Version = (ArgField++).AsInt32();
+	if (Version != NaniteFallbackZeroForCookVersion)
+	{
+		Context.LogError(FString::Printf(TEXT("Unsupported version %d."), Version));
+		return;
+	}
+	const FString PackageName((ArgField++).AsString());
+	const bool bCookGenerated = (ArgField++).AsBool();
+	const FString PlatformName((ArgField++).AsString());
+	const ITargetPlatform* TargetPlatform = GetTargetPlatformManagerRef().FindTargetPlatform(PlatformName);
+	if (!TargetPlatform)
+	{
+		Context.LogError(FString::Printf(TEXT("Target platform %s is not available."), *PlatformName));
+		return;
+	}
+	// The settings part of the selection, and the rules while it selects. The save records the bytes of the material packages it
+	// reads as package dependencies; inputs a material derives at load from other packages (a material function's shading model)
+	// are not recorded, so a change there recooks the mesh only when its own package or the settings change
+	const uint32 Mask = GetNaniteFallbackZeroMaskForPackage(TargetPlatform, PackageName, bCookGenerated);
+	const uint32 Key[2] = { Mask, Mask != 0 ? NaniteFallbackZeroRulesVersion : 0u };
+	Context.Update(Key, sizeof(Key));
+}
+
+UE_COOK_DEPENDENCY_FUNCTION(HashNaniteFallbackZeroForCook, HashNaniteFallbackZeroForCook);
+
+void RecordNaniteFallbackZeroForCook(UE::Cook::FCookEventContext& CookContext, const UStaticMesh& StaticMesh)
+{
+	// r.Nanite.Cook.ZeroFallbackAttributes writes the fallback attributes of the meshes it selects as zeros, so the cooked bytes
+	// depend on it and on its path list. Recorded for every static mesh, its value constant while the option is off, so a mesh
+	// cooked with this record recooks when the option or the path list changes its selection. Records written before this one
+	// existed do not carry it: a cook output made without it (60072638 with the option on included) needs one full cook (or a new
+	// ProjectCookIncrementalVersion) before this takes effect. Only Zen incremental cooks read the record; a legacy iterative cook
+	// needs -forcerecook after a change of the option or its path list.
+	FCbWriter Writer;
+	Writer << NaniteFallbackZeroForCookVersion;
+	Writer << StaticMesh.GetPackage()->GetName();
+	Writer << StaticMesh.GetPackage()->HasAnyPackageFlags(PKG_CookGenerated);
+	Writer << CookContext.GetTargetPlatform()->PlatformName();
+	CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::Function(
+		UE_COOK_DEPENDENCY_FUNCTION_CALL(HashNaniteFallbackZeroForCook), Writer.Save()));
+}
+
 } // namespace UE::StaticMesh::Private
 
 void UStaticMesh::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
@@ -8267,6 +8482,7 @@ void UStaticMesh::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEve
 	if (CookEvent == UE::Cook::ECookEvent::PlatformCookDependencies && CookContext.IsCooking())
 	{
 		UE::StaticMesh::Private::RecordStaticMeshRayTracingSupportForCook(CookContext);
+		UE::StaticMesh::Private::RecordNaniteFallbackZeroForCook(CookContext, *this);
 	}
 }
 
