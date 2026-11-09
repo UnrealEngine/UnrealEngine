@@ -10,12 +10,12 @@ class FRHIRayTracingShader;
 class FSceneViewFamily;
 class FViewInfo;
 struct FLumenSceneFrameTemporaries;
+struct FShaderCompilerEnvironment;
 enum EShaderPlatform : uint16;
 
 BEGIN_SHADER_PARAMETER_STRUCT(FLumenWorldCacheCommonParameters, )
 	SHADER_PARAMETER(uint32, LumenWorldCacheMaxEntries)
 	SHADER_PARAMETER(uint32, LumenWorldCacheHashToIndexShift)
-	SHADER_PARAMETER(uint32, LumenWorldCacheMark)
 	SHADER_PARAMETER(uint32, LumenWorldCacheFilterLookup)
 	SHADER_PARAMETER(float, LumenWorldCacheCellSize)
 	SHADER_PARAMETER(float, LumenWorldCachePreExposure)
@@ -28,10 +28,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenWorldCacheCommonParameters, )
 END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FLumenWorldCacheSamplingParameters, )
-	SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWorldCacheCommonParameters, Common)
-	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWLumenWorldCacheHashKeys)
-	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint2>, RWLumenWorldCacheSurfacePoints)
-	SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWLumenWorldCacheEntryStates)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWorldCacheCommonParameters, CommonParameters)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenWorldCacheHashKeys)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float3>, LumenWorldCacheLighting)
 END_SHADER_PARAMETER_STRUCT()
 
@@ -42,21 +40,12 @@ public:
 	const FViewInfo* View = nullptr;
 
 	FRDGBufferRef HashKeys = nullptr;
-	FRDGBufferRef EntryStates = nullptr;
-	FRDGBufferRef SurfacePoints = nullptr;
+	FRDGBufferRef Header = nullptr;
 	FRDGBufferRef Lighting = nullptr;
-
-	FRDGBufferUAVRef HashKeysSamplingUAV = nullptr;
-	FRDGBufferUAVRef SurfacePointsSamplingUAV = nullptr;
-	FRDGBufferUAVRef EntryStatesSamplingUAV = nullptr;
-
-	FRDGBufferRef BrickHashKeys = nullptr;
-	FRDGBufferRef BrickMasks = nullptr;
-	FRDGBufferRef BrickPrioritySums = nullptr;
+	FRDGBufferRef Accumulation = nullptr;
 
 	uint32 MaxEntries = 0;
 	uint32 MaxEntriesLog2 = 0;
-	uint32 MaxBricksLog2 = 0;
 	float CellSize = 1.0f;
 
 	FVector CacheOrigin = FVector::ZeroVector;
