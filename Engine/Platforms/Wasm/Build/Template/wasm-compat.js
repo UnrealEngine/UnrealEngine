@@ -188,6 +188,28 @@ window.ueCompat = (() => {
       + headers + ' with the page from the server (nginx, Apache, Cloudflare Pages\' _headers, ...), or ' + option + '.'
       + fallback + ' ' + hostingHelp;
   }
+  // A page opened from disk (file://: a double-clicked index.html in a stage or an unzipped archive) loads no game file and is
+  // never isolated, and Chrome counts it a secure context, so without this test it got the isolation message above, which
+  // sends the player to server headers though no server is in use (UE-411308). The message names what serves it: the
+  // launchers UAT -archive writes beside the page's folder (WasmPlatform.Automation.cs WriteLaunchers: Play_<Project>.bat,
+  // play-<project>.sh) and serve.py
+  const fromDisk = () => location.protocol === 'file:';
+  function diskMessage() {
+    const meta = setting('ue-project', '');
+    const project = meta && !meta.includes('%') ? meta : '<Project>';
+    // the launchers carry the page folder's name when it is not the cook platform's (WasmPlatform.Automation.cs LauncherSuffix:
+    // any folder other than Wasm, or WasmClient for a client cook, gives Play_<Project>_<Folder>.bat)
+    let folder = '';
+    try { folder = decodeURIComponent(location.pathname.split('/').slice(-2, -1)[0] || ''); } catch (e) { /* a malformed path */ }
+    const suffix = folder && !/^Wasm(?:Client)?$/i.test(folder) ? '_' + folder : '';
+    // the shell command quotes a name with anything but plain characters in single quotes (a ' as '''), so it runs as shown
+    // and a folder name can't expand or substitute in the shell
+    const script = 'play-' + project.toLowerCase() + suffix + '.sh';
+    const shellName = /^[A-Za-z0-9._-]+$/.test(script) ? script : "'" + script.replace(/'/g, "'\\''") + "'";
+    return 'This page must be served over http(s): opening index.html from disk (file://) does not work. Run Play_' + project + suffix
+      + '.bat next to the game\'s folder (on Mac or Linux: sh ' + shellName + '), or serve the folder '
+      + 'that holds index.html with serve.py (python serve.py --root <that folder>), and open the address it prints.';
+  }
 
   // Each test: id, pass, and the line a player reads when it fails
   const MIN_CHROMIUM = 133;   // the oldest Chromium engine the WebGPU RHI runs on (tests(): chromium_version)
@@ -228,6 +250,7 @@ window.ueCompat = (() => {
     const chromiumOld = chromium > 0 && chromium < MIN_CHROMIUM;
     const updateChromium = b.name === 'Chrome' ? 'Update Chrome to the current version.' : 'Update ' + (b.name === 'Chromium' ? 'this browser' : b.name) + ', or try it in Chrome.';
     return [
+      { id: 'served', pass: !fromDisk(), message: fromDisk() ? diskMessage() : '' },
       { id: 'secure_context', pass: !!window.isSecureContext,
         message: 'Open the game over https or from localhost: browsers turn off WebGPU and shared memory on plain http pages.' },
       { id: 'webassembly', pass: typeof WebAssembly === 'object', message: line('This browser has no WebAssembly.') },
@@ -255,7 +278,8 @@ window.ueCompat = (() => {
     ];
   }
 
-  // null when the synchronous tests pass, else the first failure's message (secure context first: it explains the others);
+  // null when the synchronous tests pass, else the first failure's message (a page from disk first, then secure context: each
+  // explains the ones after it);
   // failed(): that test's id (wasm-play.js fail() shows the isolation stop as the site's, not the browser's)
   let failedId = null;
   function check() {
@@ -875,7 +899,7 @@ window.ueCompat = (() => {
         pool: override > 0 ? 'setting' : pool === null ? 'build' : threads === 'single' ? 'single-threaded' : 'threaded' } };
   }
 
-  return { check, failed: () => failedId, probe, report, warnings, browser, gpuBench, pickScreenPercentage, startArgs, pick, pickTier, stageHas, runningTier, advice, policy, minAppleVersion, textureSet, hasTextureSets, deviceClass, threading };
+  return { check, failed: () => failedId, fromDisk, probe, report, warnings, browser, gpuBench, pickScreenPercentage, startArgs, pick, pickTier, stageHas, runningTier, advice, policy, minAppleVersion, textureSet, hasTextureSets, deviceClass, threading };
 })();
 
 // ?bench=<kind>: a project that stages its own wasm-bench.js (the engine template has none) gets it loaded; the script sets

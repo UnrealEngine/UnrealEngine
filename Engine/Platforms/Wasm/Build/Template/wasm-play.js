@@ -72,16 +72,18 @@ function downloadOver() {
   download = 'over';
   waiting = null;
 }
-// A stop that is this browser, GPU, device or site rather than a fault of the game (stop: 'browser', 'gpu', 'device' or 'site'; the compat
+// A stop that is this browser, GPU, device or site rather than a fault of the game (stop: 'browser', 'gpu', 'device', 'site' or 'file'; the compat
 // check's stops pass one): the card takes the cover's middle under a plain headline with the reason in large type, so a player
 // does not read it as the game breaking. No cross-origin isolation is the site's stop (the host's setup, in any browser and on
-// any device: UE-411132). A browser the advice line would send to Chrome (not on iOS, where every browser is
-// WebKit, and not when the project turned the advice off) also gets a button that copies the page's link and a link to Chrome
+// any device: UE-411132); a page opened from disk (file://) is the 'file' stop, whose fix is to serve it (UE-411308). A browser
+// the advice line would send to Chrome (not on iOS, where every browser is WebKit, and not when the project turned the advice
+// off) also gets a button that copies the page's link and a link to Chrome
 const unsupportedTitles = {
   browser: "%s can't run in this browser",
   gpu: "%s can't run on this GPU",
   device: "%s can't run on this device",
   site: "%s can't run on this site",
+  file: "%s can't run from a file on disk",
 };
 function showUnsupported(stop) {
   cover.classList.add('unsupported');
@@ -95,7 +97,7 @@ function showUnsupported(stop) {
   $('error-title').textContent = T(unsupportedTitles[kind]).replace('%s', game);
   console.log('PAGE UNSUPPORTED ' + kind + ' ' + (who.name || '?') + ' ' + (who.version || '') + ' ' + (who.os || ''));
   const policy = (window.ueCompat && window.ueCompat.policy) || {};
-  if (who.name === 'Chrome' || who.os === 'iOS' || policy.browserAdvice || stop === 'site') return;
+  if (who.name === 'Chrome' || who.os === 'iOS' || policy.browserAdvice || stop === 'site' || stop === 'file') return;
   const copy = $('error-copy');
   copy.addEventListener('click', async () => {
     const link = location.href;
@@ -105,7 +107,8 @@ function showUnsupported(stop) {
 }
 function fail(message, stop) {
   if (failed || recovering) return;
-  const kind = classifyLine(String(message));
+  // a page opened from disk is a setup stop whatever its text holds (a project named OOM puts "OOM" in the launcher name)
+  const kind = stop === 'file' ? null : classifyLine(String(message));
   if (kind) { failKind(kind, String(message)); return; }
   // no cross-origin isolation (the compat check's test) is the site's to fix, on every browser and device
   if (stop === 'browser' && window.ueCompat && window.ueCompat.failed && window.ueCompat.failed() === 'cross_origin_isolated') stop = 'site';
@@ -117,6 +120,8 @@ function fail(message, stop) {
   window.dispatchEvent(new CustomEvent('ue-error', { detail }));
   if (unsupportedTitles[stop]) showUnsupported(stop);
   failQuiet(message);
+  // a page opened from disk is no crash to report
+  if (stop === 'file') return;
   // wasm traps, Emscripten aborts and script errors are the commonest crash: they reach the report too
   crashReport(/\b(Aborted|abort|RuntimeError|unreachable|trap)\b/i.test(String(message)) ? 'abort' : 'page', String(message));
 }
