@@ -1,17 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ModelContextProtocolEditor.h"
-#include "ModelContextProtocolEditorToolLibrary.h"
 #include "ModelContextProtocolModalDialogPump.h"
 #include "ModelContextProtocolSettingsCustomization.h"
 
 #include "IModelContextProtocolModule.h"
 #include "ModelContextProtocolServer.h"
 #include "ModelContextProtocolSettings.h"
-#include "ModelContextProtocolToolLibrary.h"
 
 #include "CoreGlobals.h"
-#include "KismetCompilerModule.h"
 #include "PropertyEditorModule.h"
 #include "UObject/UObjectBase.h"
 
@@ -27,10 +24,6 @@ void FModelContextProtocolEditorModule::StartupModule()
 		UModelContextProtocolSettings::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FModelContextProtocolSettingsCustomization::MakeInstance));
 	PropertyEditorModule.NotifyCustomizationModuleChanged();
-
-	IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>(KISMET_COMPILER_MODULENAME);
-	KismetCompilerModule.OverrideBPTypeForClass(UModelContextProtocolToolLibrary::StaticClass(), UModelContextProtocolToolLibraryBlueprint::StaticClass());
-	KismetCompilerModule.OverrideBPTypeForClass(UModelContextProtocolEditorToolLibrary::StaticClass(), UModelContextProtocolEditorToolLibraryBlueprint::StaticClass());
 
 	ModalDialogPump = MakeUnique<FModelContextProtocolModalDialogPump>(&FModelContextProtocolEditorModule::TickServerDuringModalLoop);
 }

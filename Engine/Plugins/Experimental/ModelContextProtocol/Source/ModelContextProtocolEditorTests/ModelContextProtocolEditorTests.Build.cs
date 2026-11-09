@@ -54,8 +54,6 @@ public class ModelContextProtocolEditorTests : ModuleRules
 					"UnrealEd",
 					"Slate",
 					"SlateCore",
-					"AssetDefinition",
-					"Blutility",
 					"ToolsetRegistry",
 					"ToolsetRegistryEditor"
 				});

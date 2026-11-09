@@ -26,16 +26,5 @@ public class ModelContextProtocolEngine : ModuleRules
 				"Json",
 				"JsonUtilities"
 			});
-
-		if (Target.bBuildEditor)
-		{
-			PrivateDependencyModuleNames.AddRange(
-				new string[]
-				{
-					"BlueprintGraph",
-					"JsonUtilitiesEditor",
-					"UnrealEd"
-				});
-		}
 	}
 }
