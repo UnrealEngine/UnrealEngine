@@ -11,6 +11,7 @@
 
 class UCustomizableObject;
 class USkeletalMesh;
+class USkeletalMeshComponent;
 class UAnimInstance;
 class UMaterialInterface;
 class FProperty;
@@ -357,7 +358,32 @@ public:
 	
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API TArray<UMaterialInterface*> GetSkeletalMeshComponentOverrideMaterials(const FName& ComponentName) const;
-	
+
+	/** Given a Mesh Component name, return its generated overlay material (nullptr if none). */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API UMaterialInterface* GetSkeletalMeshComponentOverlayMaterial(const FName& ComponentName) const;
+
+	/** Given a Mesh Component name, return its generated per material slot overlay materials (entries may be nullptr). */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API TArray<UMaterialInterface*> GetSkeletalMeshComponentMaterialSlotsOverlayMaterials(const FName& ComponentName) const;
+
+	/**
+	 * Apply to Component what Mutable manages for the given Mesh Component name. Each is set to the generated object, or to
+	 * nullptr (empty) when Mutable generated none, overriding anything set by other code:
+	 * - Skeletal mesh, override materials, overlay material, per material slot overlay materials (exactly): always.
+	 * - Anim class (and its linked anim sub-graphs): when the CO has an anim class connected to the component (the
+	 *   generated class, or nullptr if it evaluated to none). Otherwise left alone.
+	 * - Physics asset (the generated mesh's): only if SetReplacePhysicsAssets is enabled. Otherwise left alone.
+	 * Values are compared before setting, so applying an unchanged state does nothing.
+	 *
+	 * Used by the instance update on the attach parents of its usages, and by callers that manage their components
+	 * themselves. If this instance has no data for ComponentName, everything above that is managed is cleared.
+	 *
+	 * @return true if anything on Component changed. Does nothing and returns false if Component is null.
+	 */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API bool ApplyToSkeletalMeshComponent(const FName& ComponentName, USkeletalMeshComponent* Component);
+
 	/** Return true if a skeletal mesh has been generated for any component of this instance. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool HasAnySkeletalMesh() const;
@@ -740,12 +766,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API FGameplayTagContainer GetAnimationGameplayTags() const;
 	
-	/** Execute a delegate for each animation instance involved in this customizable object instance. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	CUSTOMIZABLEOBJECT_API void ForEachComponentAnimInstance(FName ComponentName, FEachComponentAnimInstanceClassDelegate Delegate) const;
-
-	CUSTOMIZABLEOBJECT_API void ForEachComponentAnimInstance(FName ComponentName, FEachComponentAnimInstanceClassNativeDelegate Delegate) const;
-
 	/** Serialize the parameter values and state of this instance.
 	 *
 	 * Backwards compatibility is not guaranteed.
@@ -764,9 +784,14 @@ public:
 	 * Compact descriptors require the same compiled Customizable Object used to save them. */
 	CUSTOMIZABLEOBJECT_API void LoadDescriptor(FArchive &CustomizableObjectDescriptor);
 
-	/** Enable physics asset replacement so that generated skeletal meshes have the merged physics assets of their skeletal mesh parts and reference mesh. */
+	/** Enable physics asset replacement so that generated skeletal meshes have the merged physics assets of their skeletal mesh parts and reference mesh.
+	 * When enabled, the physics asset of the components is always set to the generated skeletal mesh's (or none). When disabled (default), it is left alone. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API void SetReplacePhysicsAssets(bool bReplaceEnabled);
+
+	/** See SetReplacePhysicsAssets. */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API bool GetReplacePhysicsAssets() const;
 
 	/** If true, Mutable will keep the ownership of the generated resources. This means that Mutable may decide to modify or reuse them for performance considerations. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)

@@ -956,7 +956,7 @@ bool RequiresReinitPose(USkeletalMesh* CurrentSkeletalMesh, USkeletalMesh* NewSk
 /** Recursively link the tagged sub-graphs described by an FAnimClass onto AnimInstance.
  *  FAnimClass is a tree: each linked sub-graph may itself link further sub-graphs, so
  *  we descend into the instance that was just linked in and apply its links too. */
-static void LinkAnimClassSubGraphs(UAnimInstance& AnimInstance, const UE::Mutable::Private::FAnimClass& AnimClass, USkeleton* BaseSkeleton)
+void LinkAnimClassSubGraphs(UAnimInstance& AnimInstance, const UE::Mutable::Private::FAnimClass& AnimClass, USkeleton* BaseSkeleton)
 {
 	for (const TPair<FName, UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass>>& Pair : AnimClass.LinkedAnimClass)
 	{
@@ -1018,8 +1018,6 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 		CustomizableObjectInstance->PreSetSkeletalMeshNativeDelegate.Broadcast(Params);
 	}
 	
-	uint32 ParentsWithOverrideMaterialsUpdatedCount = 0;
-
 	for (UCustomizableObjectInstanceUsage* InstanceUsage : InstancePrivate->InstanceUsages)
 	{
 		if (!IsValid(InstanceUsage))
@@ -1033,6 +1031,7 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 			continue;
 		}
 #endif
+
 		USkeletalMeshComponent* Parent = Cast<USkeletalMeshComponent>(InstanceUsage->GetAttachParent());
 		if (!Parent)
 		{
@@ -1041,128 +1040,22 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 
 		MUTABLE_CPUPROFILER_SCOPE(UpdateSkeletalMesh_SetSkeletalMesh);
 
-		bool bAttachedParentUpdated = false;
-
 		InstanceUsage->GetPrivate()->bPendingSetReferenceSkeletalMesh = false;
 
-		USkeletalMesh* SkeletalMesh = CustomizableObjectInstance->GetComponentMeshSkeletalMesh(InstanceUsage->GetComponentName());
-		if (SkeletalMesh != Parent->GetSkeletalMeshAsset())
-		{
-			Parent->SetSkeletalMesh(SkeletalMesh, RequiresReinitPose(Parent->GetSkeletalMeshAsset(), SkeletalMesh));
-			bAttachedParentUpdated = true;
-		}
-
-		FCustomizableInstanceComponentData* ComponentData = CustomizableObjectInstance->GetPrivate()->GetComponentData(InstanceUsage->GetComponentName());
-		
-		if (ComponentData)
-		{
-			if (const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass>& AnimClass = ComponentData->AnimClass)
-			{
-				const TStrongObjectPtr<UClass> AnimInstanceClass = UE::Mutable::Private::GetPassthroughObject(AnimClass->PassthroughObject);
-
-				const IAnimClassInterface* AnimInstanceClassInterface = IAnimClassInterface::GetFromClass(AnimInstanceClass.Get());
-				USkeleton* TargetSkeleton = AnimInstanceClassInterface ? AnimInstanceClassInterface->GetTargetSkeleton() : nullptr;
-
-				USkeleton* CurrentSkeleton = SkeletalMesh ? SkeletalMesh->GetSkeleton() : nullptr;
-				if (CurrentSkeleton && TargetSkeleton && CurrentSkeleton != TargetSkeleton)
-				{
-					CurrentSkeleton->AddCompatibleSkeleton(TargetSkeleton);
-				}
-
-				UAnimInstance* ParentAnimInstance = Parent->GetAnimInstance();
-				UClass* ParentAnimClass = ParentAnimInstance ? ParentAnimInstance->GetClass() : nullptr;
-
-				if (AnimInstanceClass.Get() != ParentAnimClass)
-				{
-					Parent->SetAnimInstanceClass(AnimInstanceClass.Get());
-				}
-
-				if (UAnimInstance* AnimInstance = Parent->GetAnimInstance())
-				{
-					LinkAnimClassSubGraphs(*AnimInstance, *AnimClass, TargetSkeleton);
-				}
-			}
-		}
-
-		// Skip further checks since the instance did not change and the component has the correct SkeletalMesh.
-		if (!bAttachedParentUpdated && Context->bOptimizedUpdate)
-		{
-			continue;
-		}
-		
-		TArray<TObjectPtr<UMaterialInterface>> NewOverridenMaterials;
-
-		if (ComponentData)
-		{
-			NewOverridenMaterials = ComponentData->OverrideMaterials;
-		}
-
-		if (Parent->OverrideMaterials != NewOverridenMaterials)
-		{
-			// Before setting the new override materials clear the old ones set in the Skeletal Mesh Component
-			// Note : this also resets the array of overlay materials used for each one of the override materials.
-			Parent->EmptyOverrideMaterials();
-
-			// Set the new override materials
-			for (int32 Index = 0; Index < NewOverridenMaterials.Num(); ++Index)
-			{
-				Parent->SetMaterial(Index, NewOverridenMaterials[Index]);
-			}
-
-			ParentsWithOverrideMaterialsUpdatedCount++;
-			
-			bAttachedParentUpdated = true;
-		}
-
-
-		{
-			UMaterialInterface* OverlayMaterial = nullptr;
-			if (ComponentData)
-			{
-				OverlayMaterial = ComponentData->OverlayMaterial;
-			}
-
-			bAttachedParentUpdated |= Parent->GetOverlayMaterial() != OverlayMaterial;
-			Parent->SetOverlayMaterial(OverlayMaterial);
-		}
-
-		if (ComponentData)
-		{
-			for (int32 OverlayMaterialIndex = 0; OverlayMaterialIndex < ComponentData->OverlayMaterials.Num(); ++OverlayMaterialIndex)
-			{
-				UMaterialInterface* OverlayMaterial = ComponentData->OverlayMaterials[OverlayMaterialIndex]; 
-					
-				bAttachedParentUpdated |= Parent->GetOverlayMaterial(true, OverlayMaterialIndex) != OverlayMaterial;
-				Parent->SetOverlayMaterial(OverlayMaterial, true, OverlayMaterialIndex);
-			}
-		}
-		
-		if (InstancePrivate->HasCOInstanceFlags(ReplacePhysicsAssets) &&
-			SkeletalMesh &&
-			Parent->GetWorld())
-		{
-			UPhysicsAsset* PhysicsAsset = SkeletalMesh->GetPhysicsAsset();
-			if (PhysicsAsset != Parent->GetPhysicsAsset())
-			{
-				Parent->SetPhysicsAsset(PhysicsAsset, true);
-				bAttachedParentUpdated = true;
-			}
-		}
-
+		const bool bAttachedParentUpdated = CustomizableObjectInstance->ApplyToSkeletalMeshComponent(InstanceUsage->GetComponentName(), Parent);
 		if (bAttachedParentUpdated)
 		{
 			Context->AttachedParentUpdated.Add(InstanceUsage);
 		}
-		
-		for (const UCustomizableObjectExtension* Extension : ICustomizableObjectModule::Get().GetRegisteredExtensions())
-		{
-			Extension->OnCustomizableObjectInstanceUsageUpdated(*InstanceUsage, InstancePrivate->ExtensionData);
-		}
-	}
 
-	if (ParentsWithOverrideMaterialsUpdatedCount > 0)
-	{
-		UE_LOGF(LogMutable, Verbose, "A total of %u Skeletal Mesh Components got their override materials updated.", ParentsWithOverrideMaterialsUpdatedCount);
+		// Skip notifying extensions since the instance did not change and neither did the component.
+		if (bAttachedParentUpdated || !Context->bOptimizedUpdate)
+		{
+			for (const UCustomizableObjectExtension* Extension : ICustomizableObjectModule::Get().GetRegisteredExtensions())
+			{
+				Extension->OnCustomizableObjectInstanceUsageUpdated(*InstanceUsage, InstancePrivate->ExtensionData);
+			}
+		}
 	}
 }
 

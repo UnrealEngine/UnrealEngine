@@ -42,6 +42,9 @@ class FMutableUpdateImageContext;
 class FUnrealMutableResourceProvider;
 class UEditorImageProvider;
 class UCustomizableObjectSystem;
+class UAnimInstance;
+class USkeletalMesh;
+class USkeleton;
 namespace LowLevelTasks { enum class ETaskPriority : int8; }
 struct FTexturePlatformData;
 
@@ -612,6 +615,14 @@ CUSTOMIZABLEOBJECT_API TUniquePtr<FTexturePlatformData> MutableCreateImagePlatfo
 
 /** Return true if Streaming is enabled for the given Object. */
 bool IsStreamingEnabled(const UCustomizableObject& Object, int32 State);
+
+
+/** Whether switching a component from CurrentSkeletalMesh to NewSkeletalMesh requires reinitializing its pose. */
+bool RequiresReinitPose(USkeletalMesh* CurrentSkeletalMesh, USkeletalMesh* NewSkeletalMesh);
+
+
+/** Recursively link the tagged sub-graphs described by AnimClass onto AnimInstance. */
+void LinkAnimClassSubGraphs(UAnimInstance& AnimInstance, const UE::Mutable::Private::FAnimClass& AnimClass, USkeleton* BaseSkeleton);
 
 
 template<typename Type>

@@ -40,6 +40,7 @@
 #include "MuCO/LogBenchmarkUtil.h"
 
 #include "PhysicsEngine/PhysicsAsset.h"
+#include "Animation/AnimClassInterface.h"
 #include "Rendering/Texture2DResource.h"
 #include "RenderingThread.h"
 #include "SkeletalMergingLibrary.h"
@@ -3408,8 +3409,161 @@ TArray<UMaterialInterface*> UCustomizableObjectInstance::GetSkeletalMeshComponen
 	{
 		Result.Add(OverrideMaterial);
 	}
-	
+
 	return Result;
+}
+
+
+UMaterialInterface* UCustomizableObjectInstance::GetSkeletalMeshComponentOverlayMaterial(const FName& ComponentName) const
+{
+	const FCustomizableInstanceComponentData* ComponentData = PrivateData->GetComponentData(ComponentName);
+	return ComponentData ? ComponentData->OverlayMaterial.Get() : nullptr;
+}
+
+
+TArray<UMaterialInterface*> UCustomizableObjectInstance::GetSkeletalMeshComponentMaterialSlotsOverlayMaterials(const FName& ComponentName) const
+{
+	const FCustomizableInstanceComponentData* ComponentData = PrivateData->GetComponentData(ComponentName);
+	if (!ComponentData)
+	{
+		return {};
+	}
+
+	TArray<UMaterialInterface*> Result;
+	Result.Reserve(ComponentData->OverlayMaterials.Num());
+
+	for (const TObjectPtr<UMaterialInterface>& OverlayMaterial : ComponentData->OverlayMaterials)
+	{
+		Result.Add(OverlayMaterial);
+	}
+
+	return Result;
+}
+
+
+bool UCustomizableObjectInstance::ApplyToSkeletalMeshComponent(const FName& ComponentName, USkeletalMeshComponent* InComponent)
+{
+	MUTABLE_CPUPROFILER_SCOPE(ApplyToSkeletalMeshComponent);
+
+	check(IsInGameThread());
+
+	if (!InComponent)
+	{
+		return false;
+	}
+
+	USkeletalMeshComponent& Component = *InComponent;
+
+	// No data for the component means Mutable generated nothing for it: everything it manages is cleared.
+	static const FCustomizableInstanceComponentData EmptyComponentData;
+	const FCustomizableInstanceComponentData* FoundComponentData = PrivateData->GetComponentData(ComponentName);
+	const FCustomizableInstanceComponentData& ComponentData = FoundComponentData ? *FoundComponentData : EmptyComponentData;
+
+	bool bChanged = false;
+
+	// Skeletal mesh
+	USkeletalMesh* SkeletalMesh = GetSkeletalMeshComponentSkeletalMesh(ComponentName);
+	if (SkeletalMesh != Component.GetSkeletalMeshAsset())
+	{
+		Component.SetSkeletalMesh(SkeletalMesh, RequiresReinitPose(Component.GetSkeletalMeshAsset(), SkeletalMesh));
+		bChanged = true;
+	}
+
+	// Anim class (and its linked sub-graphs): only managed when the CO has an anim class connected to the component
+	// (AnimClass is set even if it evaluated to none, then the anim class is cleared). Otherwise left alone.
+	if (const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass>& AnimClass = ComponentData.AnimClass)
+	{
+		const TStrongObjectPtr<UClass> AnimInstanceClass = UE::Mutable::Private::GetPassthroughObject(AnimClass->PassthroughObject);
+
+		const IAnimClassInterface* AnimInstanceClassInterface = IAnimClassInterface::GetFromClass(AnimInstanceClass.Get());
+		USkeleton* TargetSkeleton = AnimInstanceClassInterface ? AnimInstanceClassInterface->GetTargetSkeleton() : nullptr;
+
+		USkeleton* CurrentSkeleton = SkeletalMesh ? SkeletalMesh->GetSkeleton() : nullptr;
+		if (CurrentSkeleton && TargetSkeleton && CurrentSkeleton != TargetSkeleton)
+		{
+			CurrentSkeleton->AddCompatibleSkeleton(TargetSkeleton);
+		}
+
+		// With a class, also require the anim blueprint mode: AnimClass is kept when the component switches to another
+		// animation mode (e.g. PlayAnimation), in which case the generated anim blueprint must be restored.
+		const bool bAnimClassMatches = AnimInstanceClass.Get() == Component.GetAnimClass() &&
+			(!AnimInstanceClass.IsValid() || Component.GetAnimationMode() == EAnimationMode::AnimationBlueprint);
+
+		if (!bAnimClassMatches)
+		{
+			Component.SetAnimInstanceClass(AnimInstanceClass.Get());
+			bChanged = true;
+		}
+
+		if (UAnimInstance* AnimInstance = AnimInstanceClass.IsValid() ? Component.GetAnimInstance() : nullptr)
+		{
+			LinkAnimClassSubGraphs(*AnimInstance, *AnimClass, TargetSkeleton);
+		}
+	}
+
+	// Override materials
+	if (Component.OverrideMaterials != ComponentData.OverrideMaterials)
+	{
+		// Note: this also resets the per material slot overlay materials, which are applied below.
+		Component.EmptyOverrideMaterials();
+
+		for (int32 Index = 0; Index < ComponentData.OverrideMaterials.Num(); ++Index)
+		{
+			Component.SetMaterial(Index, ComponentData.OverrideMaterials[Index]);
+		}
+
+		bChanged = true;
+	}
+
+	// Overlay material. Compare the component's own value: GetOverlayMaterial() falls back to the mesh's overlay when the
+	// component has none, which would never match a nullptr and report a change on every update.
+	if (Component.OverlayMaterial != ComponentData.OverlayMaterial)
+	{
+		Component.SetOverlayMaterial(ComponentData.OverlayMaterial);
+		bChanged = true;
+	}
+
+	// Per material slot overlay materials (exactly the generated ones, nothing left from before).
+	// Compare against what ApplyMaterialSlotsOverlayMaterial produces: it only writes slots below GetNumMaterials() and does
+	// not grow the array for null entries, so a missing entry is equivalent to a null one. Comparing the raw arrays would
+	// report a change on every update when the generated array has trailing nulls.
+	bool bMaterialSlotsOverlayMaterialsMatch = true;
+	{
+		const TArray<TObjectPtr<UMaterialInterface>>& Current = Component.GetComponentMaterialSlotsOverlayMaterial();
+		const TArray<TObjectPtr<UMaterialInterface>>& Generated = ComponentData.OverlayMaterials;
+		const int32 GeneratedNum = FMath::Min(Generated.Num(), Component.GetNumMaterials());
+
+		for (int32 Index = 0; Index < FMath::Max(Current.Num(), GeneratedNum); ++Index)
+		{
+			const UMaterialInterface* CurrentMaterial = Current.IsValidIndex(Index) ? Current[Index].Get() : nullptr;
+			const UMaterialInterface* GeneratedMaterial = Index < GeneratedNum ? Generated[Index].Get() : nullptr;
+			if (CurrentMaterial != GeneratedMaterial)
+			{
+				bMaterialSlotsOverlayMaterialsMatch = false;
+				break;
+			}
+		}
+	}
+
+	if (!bMaterialSlotsOverlayMaterialsMatch)
+	{
+		Component.EmptyMaterialSlotsOverlayMaterial();
+		Component.ApplyMaterialSlotsOverlayMaterial(ComponentData.OverlayMaterials);
+		bChanged = true;
+	}
+
+	// Physics asset: only with ReplacePhysicsAssets, then the generated mesh's (or none). Otherwise left alone.
+	if (PrivateData->HasCOInstanceFlags(ReplacePhysicsAssets) && Component.GetWorld())
+	{
+		UPhysicsAsset* PhysicsAsset = SkeletalMesh ? SkeletalMesh->GetPhysicsAsset() : nullptr;
+		if (PhysicsAsset != Component.GetPhysicsAsset())
+		{
+			Component.SetPhysicsAsset(PhysicsAsset, true);
+			bChanged = true;
+		}
+	}
+
+	return bChanged;
 }
 
 
@@ -4383,6 +4537,12 @@ void UCustomizableObjectInstance::SetReplacePhysicsAssets(bool bReplaceEnabled)
 }
 
 
+bool UCustomizableObjectInstance::GetReplacePhysicsAssets() const
+{
+	return GetPrivate()->HasCOInstanceFlags(ReplacePhysicsAssets);
+}
+
+
 void UCustomizableObjectInstance::SetKeepOwnershipOfGeneratedResources(bool bEnabled)
 {
 	GetPrivate()->bKeepOwnershipOfGeneratedResources = bEnabled;
@@ -4497,75 +4657,6 @@ FGameplayTagContainer UCustomizableObjectInstance::GetAnimationGameplayTags() co
 	}
 	
 	return Container;
-}
-
-namespace UE::Mutable::Private
-{
-	template<typename DELEGATE>
-	void InternalForEachAnimInstance(UCustomizableInstancePrivate* Private, FName ComponentName, DELEGATE Delegate)
-	{
-		// allow us to log out both bad states with one pass
-		bool bAnyErrors = false;
-
-		if (!Delegate.IsBound())
-		{
-			FString ErrorMsg = FString::Printf(TEXT("Attempting to iterate over AnimInstances with an unbound delegate for component [%s]."), *ComponentName.ToString());
-			UE_LOGF(LogMutable, Warning, "%ls", *ErrorMsg);
-#if WITH_EDITOR
-			FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
-			MessageLogModule.RegisterLogListing(FName("Mutable"), FText::FromString(FString("Mutable")));
-			FMessageLog MessageLog("Mutable");
-
-			MessageLog.Notify(FText::FromString(ErrorMsg), EMessageSeverity::Warning, true);
-#endif
-			bAnyErrors = true;
-		}
-
-		if (bAnyErrors)
-		{
-			return;
-		}
-		
-		const TObjectPtr<USkeletalMesh>* SkeletalMesh = Private->SkeletalMeshes.Find(ComponentName);
-		if (!SkeletalMesh)
-		{
-			return;
-		}
-		
-		UCustomizableObjectInstanceUserData* AssetUserData = Cast<UCustomizableObjectInstanceUserData>((*SkeletalMesh)->GetAssetUserDataOfClass(UCustomizableObjectInstanceUserData::StaticClass()));
-		if (!AssetUserData)
-		{
-			return;
-		}
-		
-		for (const FCustomizableObjectAnimationSlot& Slot :  AssetUserData->AnimationSlots)
-		{
-			const TSoftClassPtr<UAnimInstance>& AnimBP = Slot.AnimInstance;
-
-			// if this _can_ resolve to a real AnimBP
-			if (!AnimBP.IsNull())
-			{
-				// force a load right now - we don't know whether we would have loaded already - this could be called in editor
-				const TSubclassOf<UAnimInstance> LiveAnimBP = Private::LoadClass(AnimBP);
-				if (LiveAnimBP)
-				{
-					Delegate.Execute(Slot.Name, LiveAnimBP);
-				}
-			}
-		}
-	}
-}
-
-
-void UCustomizableObjectInstance::ForEachComponentAnimInstance(FName ComponentName, FEachComponentAnimInstanceClassDelegate Delegate) const
-{
-	UE::Mutable::Private::InternalForEachAnimInstance<>(GetPrivate(), ComponentName, Delegate);
-}
-
-
-void UCustomizableObjectInstance::ForEachComponentAnimInstance(FName ComponentName, FEachComponentAnimInstanceClassNativeDelegate Delegate) const
-{
-	UE::Mutable::Private::InternalForEachAnimInstance<>(GetPrivate(), ComponentName, Delegate);
 }
 
 
