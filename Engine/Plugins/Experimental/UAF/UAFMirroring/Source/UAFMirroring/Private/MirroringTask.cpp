@@ -90,30 +90,41 @@ void FAnimNextEvaluationMirroringTask::EnsureCache(const UE::UAF::FEvaluationVM&
 		const bool bShouldMirrorBones = ApplyTo.bShouldMirrorBones && EnumHasAnyFlags(VM.GetFlags(), UE::UAF::EEvaluationFlags::Bones);
 		const bool bShouldMirrorAttributes = ApplyTo.bShouldMirrorAttributes && EnumHasAnyFlags(VM.GetFlags(), UE::UAF::EEvaluationFlags::Attributes);
 		const bool bAreMirrorMapsValid = Cache.AreMirrorMapsValid(InReferencePose, Setup.MirrorDataTable, bShouldMirrorBones, bShouldMirrorAttributes);
-		const bool bIsReferencePoseDataValid = Cache.IsReferencePoseDataValid(InReferencePose, bShouldMirrorBones);
-	
-		if (bShouldMirrorBones)
+
+		if (!bAreMirrorMapsValid)
 		{
-			if (!bAreMirrorMapsValid)
+			// The cache stores the new serial number below, so the old data of a channel that is off would pass the check later.
+			// Empty that data, so its size check fails and it rebuilds when the channel turns on.
+			if (!bShouldMirrorBones)
 			{
-				Cache.MeshBoneIndexToMirroredMeshBoneIndexMap.SetNumUninitialized(NumBonesForLOD0);
-			
-				UE::UAF::BuildMeshBoneIndexMirrorMap(InReferencePose, *Setup.MirrorDataTable, Cache.MeshBoneIndexToMirroredMeshBoneIndexMap);
+				Cache.MeshBoneIndexToMirroredMeshBoneIndexMap.Reset();
+				Cache.MeshSpaceReferencePoseRotations.Reset();
+				Cache.MeshSpaceReferenceRotationCorrections.Reset();
 			}
-		
-			if (!bIsReferencePoseDataValid)
+
+			if (!bShouldMirrorAttributes)
 			{
-				Cache.MeshSpaceReferencePoseRotations.SetNumUninitialized(NumBonesForLOD0);
-				Cache.MeshSpaceReferenceRotationCorrections.SetNumUninitialized(NumBonesForLOD0);
-			
-				UE::UAF::BuildReferencePoseMirrorData(
-					InReferencePose,
-					Setup.MirrorDataTable->MirrorAxis,
-					Cache.MeshBoneIndexToMirroredMeshBoneIndexMap,
-					Cache.MeshSpaceReferencePoseRotations,
-					Cache.MeshSpaceReferenceRotationCorrections
-				);
+				Cache.CompactPoseBoneIndexToMirroredCompactPoseBoneIndexMap.Reset();
 			}
+		}
+
+		if (bShouldMirrorBones && !bAreMirrorMapsValid)
+		{
+			Cache.MeshBoneIndexToMirroredMeshBoneIndexMap.SetNumUninitialized(NumBonesForLOD0);
+
+			UE::UAF::BuildMeshBoneIndexMirrorMap(InReferencePose, *Setup.MirrorDataTable, Cache.MeshBoneIndexToMirroredMeshBoneIndexMap);
+
+			// The rotation corrections depend on the mirror map, so rebuild them with the map.
+			Cache.MeshSpaceReferencePoseRotations.SetNumUninitialized(NumBonesForLOD0);
+			Cache.MeshSpaceReferenceRotationCorrections.SetNumUninitialized(NumBonesForLOD0);
+
+			UE::UAF::BuildReferencePoseMirrorData(
+				InReferencePose,
+				Setup.MirrorDataTable->MirrorAxis,
+				Cache.MeshBoneIndexToMirroredMeshBoneIndexMap,
+				Cache.MeshSpaceReferencePoseRotations,
+				Cache.MeshSpaceReferenceRotationCorrections
+			);
 		}
 	
 		if (bShouldMirrorAttributes)
@@ -178,4 +189,5 @@ void FAnimNextEvaluationMirroringTask::EnsureCache(const UE::UAF::FEvaluationVM&
 	// Keep track of latest assets used to build the cache
 	Cache.SkeletalMesh = InReferencePose.SkeletalMesh;
 	Cache.MirrorTable = Setup.MirrorDataTable;
+	Cache.ReferencePoseSerialNumber = InReferencePose.GetSerialNumber();
 }

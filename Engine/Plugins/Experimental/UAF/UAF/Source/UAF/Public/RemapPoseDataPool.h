@@ -35,10 +35,13 @@ public:
 	/**
 	 * Get or create remap data for a source->target reference pose pair.
 	 * On first access for a given pair, FRemapPoseData::Reinit() is called to build the bone mapping. Subsequent calls with the same pair return the cached data.
-	 * If either reference pose's skeletal mesh has changed since the last Reinit, the data is refreshed.
+	 * If the skeletal mesh or the serial number of either reference pose changed since the last Reinit, the data is refreshed.
 	 * Thread safety notes: GetRemapData() returns a reference to the cached FRemapPoseData. The read lock is released before the reference is used by the caller. This is safe because:
 	 *   1. GarbageCollect() only runs from FDataRegistry::HandlePostGarbageCollect, which executes on the game thread between frames and never during animation evaluation.
-	 *   2. ShouldReinit() only returns true if the reference pose address or its skeletal mesh changed, which doesn't happen mid-frame.
+	 *   2. ShouldReinit() returns true when the address, the skeletal mesh or the serial number of a reference pose changed.
+	 *      FDataRegistry changes the serial number in place only at the start of a frame, when no evaluation runs.
+	 *      A new pose can take the address of a freed pose mid-frame.
+	 *      No evaluation still uses the freed pose, so no caller still uses its remap data.
 	 *   3. All animation evaluation completes within a single frame before GC can run. Therefore, returned references remain valid for the duration of their use during evaluation.
 	 * Do not dereference the pool key except in GetRemapData(), where both poses are known to be alive.
 	 */

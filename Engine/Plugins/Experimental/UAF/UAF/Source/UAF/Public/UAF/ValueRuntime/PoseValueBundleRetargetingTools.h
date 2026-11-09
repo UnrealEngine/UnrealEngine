@@ -83,6 +83,10 @@ namespace UE::UAF
 		const void* SourceId = nullptr;
 		TWeakObjectPtr<const USkeletalMesh> SourceMesh;
 
+		// The serial number of the source reference pose, which changes when the registry updates its skeleton bone indices in place.
+		// The entries hold the retarget modes of the source skeleton bones.
+		uint32 SourceRefPoseSerialNumber = 0;
+
 		// Null until this data has been built
 		const FNamedSetSchema* TargetNamedSet = nullptr;
 

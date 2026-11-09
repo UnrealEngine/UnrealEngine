@@ -4,12 +4,19 @@
 
 #include "CoreMinimal.h"
 #include "UAFDataRegistryTypes.h"
+#include "UObject/ObjectKey.h"
 #include "UObject/WeakObjectPtr.h"
 #include "Containers/Ticker.h"
+
+#if WITH_EDITOR
+#include "Async/SharedMutex.h"
+#endif
 
 #define UE_API UAF_API
 
 class USkeletalMeshComponent;
+class USkeleton;
+struct FAnimNextReferencePose;
 struct FReferenceSkeleton;
 
 namespace UE::UAF
@@ -21,7 +28,8 @@ struct FDataHandle;
 
 // Global registry of animation data
 // Holds ref counted data that gets released when the last DataHandle of that element goes out of scope
-// Calling public functions from multiple threads is expected. Data races are guarded by a FRWLock.
+// Public functions can run on any thread, unless the function comment says otherwise.
+// Locks guard against data races.
 // TODO : Memory management will have to be implemented to avoid fragmentation and performance reasons
 class FDataRegistry
 {
@@ -52,6 +60,31 @@ public:
 
 	// Removes a previously registered reference pose for the given SkeletalMesh
 	UE_API void RemoveReferencePose(USkeletalMesh* SkeletalMesh);
+
+#if WITH_EDITOR
+	/**
+	 * Updates in place the reference poses of the skeletons whose hierarchy changed.
+	 * Existing handles see the update.
+	 * A skeleton that an import reconstructed in place also counts as changed, and the registry subscribes to it again.
+	 * The update also registers the hierarchy change delegate with the skeletons of newly tracked poses.
+	 * A cache of skeleton bone indices compares FReferencePose::GetSerialNumber() to detect the update.
+	 * A pose that no longer matches the bones of its skeletal mesh keeps its old indices, and the registry removes it from its caches.
+	 * Call it on the game thread, when no other thread reads reference poses.
+	 */
+	UE_API void UpdateReferencePosesOfChangedSkeletons();
+
+	/**
+	 * Returns the number of reference poses that UpdateReferencePosesOfChangedSkeletons can update.
+	 * Tests use it to check that the registry stops tracking a pose before it frees the pose.
+	 */
+	UE_API int32 GetNumTrackedReferencePoses() const;
+
+	/**
+	 * Returns the number of skeletons whose hierarchy GUID the registry compares in UpdateReferencePosesOfChangedSkeletons.
+	 * Tests use it to check that the registry drops the collected skeletons.
+	 */
+	UE_API int32 GetNumSubscribedSkeletons() const;
+#endif
 
 	// --- AnimationData Storage / Retrieval  --- 
 
@@ -208,6 +241,50 @@ private:
 	// The current index of GC keys to process
 	int32 GCComponentKeysProcessedIndex = 0;
 	int32 GCMeshKeysProcessedIndex = 0;
+
+#if WITH_EDITOR
+	// Each live reference pose.
+	// The poses are not owned: a pose leaves the set when its block is freed.
+	// The registry tracks the poses instead of the cached map entries, because a system can hold a pose after the cache dropped it.
+	TSet<FAnimNextReferencePose*> TrackedReferencePoses;
+
+	// Skeletons with a hierarchy change that the tracked reference poses do not reflect yet.
+	TSet<TObjectKey<USkeleton>> SkeletonsPendingUpdate;
+
+	// Skeletons of the tracked reference poses, and the last hierarchy GUID of each skeleton that the registry saw.
+	// A skeleton that an import reconstructs in place keeps its key but loses the delegate, so only its new GUID shows the change.
+	TMap<TObjectKey<USkeleton>, FGuid> SubscribedSkeletons;
+
+	// Subscribed skeletons that do not have the hierarchy change delegate of the registry yet.
+	// UpdateReferencePosesOfChangedSkeletons registers the delegate on the game thread.
+	TSet<TObjectKey<USkeleton>> SkeletonsPendingSubscription;
+
+	// Lock for the tracked reference poses and the skeleton containers.
+	mutable UE::FSharedMutex TrackedReferencePosesLock;
+
+	// Starts to track a registered reference pose, so that it is updated when the hierarchy of its skeleton changes.
+	// SkeletonHierarchyGuid is the hierarchy GUID of the skeleton before the generation of the pose.
+	// The function can run on any thread, so it only marks a new skeleton for subscription.
+	void TrackReferencePose(FAnimNextReferencePose& ReferencePose, const FGuid& SkeletonHierarchyGuid);
+
+	// Removes the cache entries that hold one of the reference poses.
+	// Call it without TrackedReferencePosesLock, because a removal can free a pose.
+	void RemoveReferencePosesFromCaches(TConstArrayView<const FAnimNextReferencePose*> ReferencePoses);
+
+	// Registers the hierarchy change delegate of the registry with a skeleton.
+	// Call it on the game thread, because the registration waits for a broadcast of the skeleton delegate in progress.
+	// Call it without TrackedReferencePosesLock, because the handler takes the lock while the skeleton delegate broadcasts.
+	void RegisterSkeletonDelegate(USkeleton& Skeleton);
+
+	// Stops tracking a reference pose before its block is freed.
+	void UntrackReferencePose(FAnimNextReferencePose* ReferencePose);
+
+	// Called when a skeleton broadcasts a hierarchy change, which the skeleton does on the game thread.
+	void OnSkeletonHierarchyChanged(TObjectKey<USkeleton> SkeletonKey);
+
+	// Unregisters from all the skeletons and stops tracking all reference poses.
+	void UnregisterSkeletonDelegates();
+#endif
 
 	// Registers a type and sets the allocation block size
 	template<typename DataType>

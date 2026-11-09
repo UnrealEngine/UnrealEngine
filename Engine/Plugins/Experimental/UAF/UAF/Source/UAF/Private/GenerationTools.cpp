@@ -19,6 +19,9 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AnimNextStats.h"
 #include "Animation/AttributesContainer.h"
+#include "AutoRTFM.h"
+
+#include <atomic>
 
 DEFINE_STAT(STAT_AnimNext_GenerateReferencePose);
 DEFINE_STAT(STAT_AnimNext_RemapPose_FromAnimBP);
@@ -39,6 +42,53 @@ struct FCompareBoneIndexType
 		return A < B;
 	}
 };
+
+// Returns a serial number that no other reference pose has.
+// A per pose counter is not enough: a new pose for the same mesh can get the address of a freed pose, and a cache that keys on the address would then match the serial number of the old pose.
+// The function runs open, because an atomic is not allowed in a closed AutoRTFM transaction.
+// An aborted transaction only skips a number.
+AUTORTFM_OPEN static uint32 MakeReferencePoseSerialNumber()
+{
+	static std::atomic<uint32> NextSerialNumber = 1;
+
+	uint32 SerialNumber = NextSerialNumber.fetch_add(1, std::memory_order_relaxed);
+	if (SerialNumber == 0)
+	{
+		// 0 is the serial number of a pose that was never generated.
+		SerialNumber = NextSerialNumber.fetch_add(1, std::memory_order_relaxed);
+	}
+
+	return SerialNumber;
+}
+
+// Returns true if each LOD bone of a fast path pose still has the same mesh bone index and name in the skeletal mesh.
+static bool DoesReferencePoseMatchMeshBones(const FReferencePose& ReferencePose, const USkeletalMesh* SkeletalMesh)
+{
+	const FReferenceSkeleton& MeshRefSkeleton = SkeletalMesh->GetRefSkeleton();
+	const int32 NumMeshBones = MeshRefSkeleton.GetNum();
+	if (ReferencePose.MeshBoneIndexToLODBoneIndexMap.Num() != NumMeshBones)
+	{
+		return false;
+	}
+
+	const TArray<FBoneIndexType>& LODBoneIndexToMeshBoneIndexMap = ReferencePose.LODBoneIndexToMeshBoneIndexMapPerLOD[0];
+	for (int32 LODBoneIndex = 0; LODBoneIndex < LODBoneIndexToMeshBoneIndexMap.Num(); ++LODBoneIndex)
+	{
+		const FBoneIndexType MeshBoneIndex = LODBoneIndexToMeshBoneIndexMap[LODBoneIndex];
+		if (MeshBoneIndex >= NumMeshBones)
+		{
+			return false;
+		}
+
+		const FBoneIndexType* NamedLODBoneIndex = ReferencePose.BoneNameToLODBoneIndexMap.Find(MeshRefSkeleton.GetBoneName(MeshBoneIndex));
+		if (NamedLODBoneIndex == nullptr || *NamedLODBoneIndex != LODBoneIndex)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
 
 // Maps each mesh bone to the skeleton bone with the same name, or to INDEX_NONE when the skeleton does not have the bone.
 // This function only reads the skeleton, unlike the linkup cache of the skeleton.
@@ -327,12 +377,55 @@ static void BuildSkeletonBoneIndexMaps(TConstArrayView<int32> MeshToSkeletonTabl
 					CurveFlags,
 					bCanGenerateSingleBonesList);
 
+				OutAnimationReferencePose.SerialNumber = MakeReferencePoseSerialNumber();
+
 				ReferencePoseGenerated = true;
 			}
 		}
 	}
 
 	return ReferencePoseGenerated;
+}
+
+/*static*/ bool FGenerationTools::UpdateSkeletonBoneIndices(FReferencePose& InOutReferencePose)
+{
+	const USkeleton* Skeleton = InOutReferencePose.Skeleton.Get();
+	const USkeletalMesh* SkeletalMesh = InOutReferencePose.SkeletalMesh.Get();
+
+	// GenerateReferencePose only creates fast path poses, which hold a single LOD bone list for all LODs.
+	if (Skeleton == nullptr
+		|| SkeletalMesh == nullptr
+		|| !InOutReferencePose.IsFastPath()
+		|| InOutReferencePose.LODBoneIndexToMeshBoneIndexMapPerLOD.IsEmpty()
+		|| InOutReferencePose.LODBoneIndexToSkeletonBoneIndexMapPerLOD.IsEmpty())
+	{
+		return false;
+	}
+
+	// The caches of the pose read the skeleton of the mesh, so the update must not pair the mesh bones with another skeleton.
+	if (SkeletalMesh->GetSkeleton() != Skeleton)
+	{
+		return false;
+	}
+
+	// A virtual bone edit rebuilds the bones of the skeletal mesh, and can remove mesh bones or move them to other indices.
+	// The pose then holds mesh bone indices of the old bones, and an update would pair them with the wrong skeleton bones.
+	if (!DoesReferencePoseMatchMeshBones(InOutReferencePose, SkeletalMesh))
+	{
+		return false;
+	}
+
+	// The skeleton can still miss mesh bones here.
+	// Do not merge them, because the merge would change the skeleton again.
+	BuildSkeletonBoneIndexMaps(BuildMeshToSkeletonTable(Skeleton, SkeletalMesh)
+		, Skeleton->GetReferenceSkeleton().GetNum()
+		, InOutReferencePose.LODBoneIndexToMeshBoneIndexMapPerLOD[0]
+		, InOutReferencePose.LODBoneIndexToSkeletonBoneIndexMapPerLOD[0]
+		, InOutReferencePose.SkeletonBoneIndexToLODBoneIndexMap);
+
+	InOutReferencePose.SerialNumber = MakeReferencePoseSerialNumber();
+
+	return true;
 }
 
 /*static*/ void FGenerationTools::GenerateRawLODData(const USkeletalMeshComponent* SkeletalMeshComponent

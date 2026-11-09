@@ -7,6 +7,7 @@
 #include "AnimNextPoolHandle.h"
 #include "AnimNextRigVMAsset.h"
 #include "AutoRTFM.h"
+#include "UAFDataRegistry.h"
 #include "Engine/World.h"
 #include "Factory/SystemFactory.h"
 #include "Factory/UAFSystemFactoryParams.h"
@@ -765,6 +766,14 @@ UUAFEngineSubsystem::UUAFEngineSubsystem()
 	{
 #if WITH_EDITOR
 		OnCompileJobFinishedHandle = UUAFRigVMAsset::OnCompileJobFinished().AddUObject(this, &UUAFEngineSubsystem::OnCompileJobFinished);
+
+		// The engine starts a frame before any world ticks, so no other thread reads the reference poses.
+		// A world tick callback is not safe for the update, because a world can tick inside the tick of another world.
+		// For example, a UMG viewport widget ticks its preview world while the systems of the outer world can still read the poses.
+		OnBeginFrameHandle = FCoreDelegates::OnBeginFrame.AddLambda([]()
+		{
+			UE::UAF::FDataRegistry::Get()->UpdateReferencePosesOfChangedSkeletons();
+		});
 #endif
 
 		OnPreGarbageCollectHandle = FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddLambda([]()
@@ -792,6 +801,7 @@ void UUAFEngineSubsystem::BeginDestroy()
 	{
 #if WITH_EDITOR
 		UUAFRigVMAsset::OnCompileJobFinished().Remove(OnCompileJobFinishedHandle);
+		FCoreDelegates::OnBeginFrame.Remove(OnBeginFrameHandle);
 #endif
 
 		FCoreUObjectDelegates::GetPreGarbageCollectDelegate().Remove(OnPreGarbageCollectHandle);
