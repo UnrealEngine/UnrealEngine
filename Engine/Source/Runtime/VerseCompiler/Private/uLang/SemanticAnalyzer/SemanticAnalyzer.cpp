@@ -7697,9 +7697,9 @@ private:
 
         // ----------------------
         // Analyze the macro clause as a code block, and set it as the profile block body.
-        const SExprCtx BodyExprCtx = ExprCtx
+        const SExprCtx BodyExprCtx = WithControlFlowResultReferenceableContext(ExprCtx
             .AllowReturnFromLeadingStatementsAsSubexpressionOfReturn()
-            .With(ExprCtx.AllowedEffects.With(EEffect::suspends, false));       // We don't-yet support suspends effects inside of a profile block
+            .With(ExprCtx.AllowedEffects.With(EEffect::suspends, false)));      // We don't-yet support suspends effects inside of a profile block
 
         ProfileBlockAst->SetExpr(AnalyzeMacroClauseAsCodeBlock(*CodeBlockClause, ProfileBlockAst->GetMappedVstNode(), BodyExprCtx));
 
@@ -11078,6 +11078,18 @@ private:
             return nullptr;
         }
         return DecayReference(Expr);
+    }
+
+    // The result of an `if`, `case`, `block` or `profile` is a value, never a reference, even in a referenceable context.
+    // BPVM accepted (and silently ignored) `set` through such results, so older BPVM projects keep the old behavior.
+    SExprCtx WithControlFlowResultReferenceableContext(const SExprCtx& ExprCtx) const
+    {
+        if (_BuildParams._TargetVM == SBuildParams::EWhichVM::BPVM
+            && !VerseFN::UploadedAtFNVersion::DecayControlFlowResultReferences(_Context._Package->_UploadedAtFNVersion))
+        {
+            return ExprCtx;
+        }
+        return ExprCtx.With(NotInReferenceableContext).With(NotInSetContext);
     }
 
     TSPtr<CExpressionBase> AnalyzeExpressionAst(
@@ -16748,9 +16760,9 @@ private:
 
         // Analyze the then clause subexpression.
         const bool bHasBothClauses = If.GetThenClause() && If.GetElseClause();
-        const SExprCtx ClauseExprCtx = bHasBothClauses
+        const SExprCtx ClauseExprCtx = WithControlFlowResultReferenceableContext(bHasBothClauses
             ? ExprCtx
-            : ExprCtx.AllowReturnFromLeadingStatementsAsSubexpressionOfReturn().WithResultIsIgnored();
+            : ExprCtx.AllowReturnFromLeadingStatementsAsSubexpressionOfReturn().WithResultIsIgnored());
         if (If.GetThenClause())
         {
             TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, If.GetCondition()->_AssociatedScope);
@@ -17370,7 +17382,7 @@ private:
                     TSRef<CExpressionBase> Range = Callback->Range();
                     TGuardValue<CScope*> ArmScopeGuard(_Context._Scope,
                         ArmBindingScopes[Index] ? static_cast<CScope*>(ArmBindingScopes[Index].Get()) : _Context._Scope);
-                    if (TSPtr<CExpressionBase> NewRange = AnalyzeExpressionAst(Range, ExprCtx))
+                    if (TSPtr<CExpressionBase> NewRange = AnalyzeExpressionAst(Range, WithControlFlowResultReferenceableContext(ExprCtx)))
                     {
                         Range = Move(NewRange).AsRef();
                         Callback->SetRange(TSRef<CExpressionBase>(Range));
@@ -19815,7 +19827,7 @@ private:
             // the non-local function, type, and module and member variable definitions.
             TSPtr<CExprCodeBlock> CodeBlockAst = AnalyzeMacroClauseAsCodeBlock(MacroCallAst.Clauses()[0],
                                                                                MacroCallAst.GetMappedVstNode(),
-                                                                               ExprCtx,
+                                                                               WithControlFlowResultReferenceableContext(ExprCtx),
                                                                                bIsClassBlockClause);
 
             if (bIsClassBlockClause)
