@@ -285,7 +285,8 @@ public:
 
 	/**
 	 * Definitions this one references within the same package, by verse path.  Includes pathable children (e.g. data
-	 * members of a class), except a class's member functions, which are only reached by being called.
+	 * members of a class), except a class's member functions that override nothing, which are only reached by being
+	 * called.  Overrides are included because they can be called through a base type without being named.
 	 */
 	TConstArrayView<uLang::CUTF8String> GetCalls() const
 	{

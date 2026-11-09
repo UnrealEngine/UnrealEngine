@@ -44,7 +44,10 @@ namespace UE::VersePackage
 		 */
 		TArray<FSoftObjectPath> SoftObjectPaths;
 
-		/** Definitions this one references within its own package, by verse path. A class does not list its member functions. */
+		/**
+		 * Definitions this one references within its own package, by verse path. A class lists only those member
+		 * functions that override something.
+		 */
 		TArray<uLang::CUTF8String> Calls;
 
 		/** Definitions this one references in other packages, as (Verse package name, verse path). */

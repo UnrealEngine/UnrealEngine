@@ -516,14 +516,17 @@ bool FAssetUsageVisitor::TryPushUsageNode(const CDefinition& Definition, bool bI
 
 	// A usage node nested in another is linked from it, so reaching a class reaches its data members. Same package by
 	// construction (both are in the AST being visited).
-	// A class does not link its member functions: only functions that are actually called are reached. This can miss
-	// assets of functions reached only through type erasure (e.g. overrides called via a base type), but linking every
-	// member function over-includes assets.
+	// A class links only those member functions that override something.  An override can run without being directly
+	// referenced, when it is called through a base class or interface (type erasure), so reaching the class (as good as
+	// instantiating it) is taken to reach its overrides.  Its other member functions are only reached by being called
+	// directly.
 	if (!Stack.IsEmpty())
 	{
 		FNodeBuilder& Parent = Nodes[Stack.Last().Node];
-		const bool bIsMemberFunction = Stack.Last().bIsClass && Definition.GetKind() == CDefinition::EKind::Function;
-		if (Parent.Path != Path && !bIsMemberFunction)
+		const bool bIsUnlinkedMemberFunction = Stack.Last().bIsClass
+			&& Definition.GetKind() == CDefinition::EKind::Function
+			&& !Definition.GetOverriddenDefinition();
+		if (Parent.Path != Path && !bIsUnlinkedMemberFunction)
 		{
 			Parent.Calls.Add(Path);
 		}

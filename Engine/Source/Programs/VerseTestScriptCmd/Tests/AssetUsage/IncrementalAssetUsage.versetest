@@ -53,6 +53,17 @@ assert_used_assets<depends_on_library>:
                             
             Dar<epic_internal> := class(Car):
 
+            quest<epic_internal> := class:
+                IntroVoiceover():void = { MakeAsset((/Verse.org/Tests/VerseTestScriptCmd:)asset, "/TestAssetPath/quest/IntroVoiceover") }
+
+            voiced<epic_internal> := interface:
+                Voiceover():void
+
+            my_quest<epic_internal> := class(quest, voiced):
+                IntroVoiceover<override>():void = { MakeAsset((/Verse.org/Tests/VerseTestScriptCmd:)asset, "/TestAssetPath/my_quest/IntroVoiceover") }
+                Voiceover<override>():void = { MakeAsset((/Verse.org/Tests/VerseTestScriptCmd:)asset, "/TestAssetPath/my_quest/Voiceover") }
+                Outro():void = { MakeAsset((/Verse.org/Tests/VerseTestScriptCmd:)asset, "/TestAssetPath/my_quest/Outro") }
+
             CaseAssets<epic_internal> := module:
                 Asset1<epic_internal>:asset = MakeAsset((/Verse.org/Tests/VerseTestScriptCmd:)asset, "/TestAssetPath/CaseAssets/Asset1")
                 Asset2<epic_internal>:asset = MakeAsset((/Verse.org/Tests/VerseTestScriptCmd:)asset, "/TestAssetPath/CaseAssets/Asset2")
@@ -195,3 +206,18 @@ assert_used_assets<depends_on_library>:
                     LooseFuncA()
     expected_used_assets:= array:
         "/TestAssetPath/LooseFuncC"
+
+
+    # Instantiating a class reaches the member functions it overrides, of both its base class and interfaces: code that
+    # holds it as one of those types can run them without naming them. Its other member functions are only reached by
+    # being called, and so are the base class's own (here, never).
+    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "Engine/VerseTestScriptCmd")):
+        snippet:
+            using { /Verse.org/Tests/VerseTestScriptCmd }
+            using { /Verse.org/VerseTests/AssetUsage }
+            InstantiatesQuest := class:
+                Start():void =
+                    Quest := my_quest{}
+    expected_used_assets:= array:
+        "/TestAssetPath/my_quest/IntroVoiceover",
+        "/TestAssetPath/my_quest/Voiceover"

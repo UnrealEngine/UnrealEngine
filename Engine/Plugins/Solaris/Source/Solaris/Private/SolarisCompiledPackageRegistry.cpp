@@ -1026,9 +1026,9 @@ bool FCompiledPackageRegistry::GetVerseClassAssetDependencies(const UClass* Vers
 	}
 
 	// The class encloses its members, so their dependencies are the class's whether or not anything reaches them (a
-	// class doesn't link its member functions: see FAssetUsageNode::GetCalls).  The class and its members share its
-	// path as their ParentClass; classes are only defined at module scope, so a member's nearest enclosing class is the
-	// only one.
+	// class links only its overriding member functions: see FAssetUsageNode::GetCalls).  The class and its members
+	// share its path as their ParentClass; classes are only defined at module scope, so a member's nearest enclosing
+	// class is the only one.
 	TArray<FAssetUsageNodeKey> Roots;
 	for (const TPair<uLang::CUTF8String, FAssetUsageNode>& Node : Packages.FindChecked(ClassKey.GetPackage()).AssetUsage.GetNodes())
 	{
