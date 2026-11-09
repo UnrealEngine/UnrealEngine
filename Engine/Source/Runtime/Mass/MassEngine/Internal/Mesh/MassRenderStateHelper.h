@@ -258,7 +258,9 @@ public:
 
 	/**
 	 * Called by FMassRenderStateFragmentBase::ReleaseRenderStateHelper right before the helper is handed off for deferred deletion.
-	 * Nothing calls into the helper afterwards, so it drops every external registration that points back at it.
+	 * It drops every external registration that points back at the helper.
+	 * Afterwards GetStaticMesh answers nullptr for the editor object-cache drain.
+	 * The other getters still resolve the entity's fragments.
 	 */
 	UE_API virtual void OnReleased();
 

@@ -75,10 +75,10 @@ class UMassCreateRenderStateProcessor : public UMassProcessor
 public:
 	UMassCreateRenderStateProcessor(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
+	/** No work without a scene to create the proxies in, whatever the queries match. */
+	virtual bool HasPendingWork(const FMassEntityManager& EntityManager) override;
+
 protected:
-#if WITH_EDITOR
-	virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
-#endif // WITH_EDITOR
 	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext) override;
 

@@ -13,6 +13,7 @@
 #include "EngineUtils.h"
 #include "Entity.h"
 #include "EntityMassHelper.h"
+#include "ExecutionManager.h"
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
 #include "Mass/ArchetypeTypes.h"
@@ -23,6 +24,7 @@
 #include "Mass/Processor.h"
 #include "MassCommonFragments.h"
 #include "MassEntitySubsystem.h"
+#include "Mesh/MassEngineMeshFragments.h"
 #include "MeshEntityComponent.h"
 #include "SimulationEntity.h"
 #include "SimulationEntitySubsystem.h"
@@ -193,6 +195,9 @@ struct FSceneGraphGameWorldFixture
 			Test.AddError(TEXT("Failed to create the test world"));
 			return false;
 		}
+		// The engine's begin-frame step, which commits the nodes the world's subsystems registered (the Mass end-of-frame pass among them).
+		// No engine frame passes inside an automation step, so the fixture runs it itself.
+		FExecutionManager::Get().Execute(0.f);
 
 		UWorld* World = WorldWrapper.GetTestWorld();
 		RootEntity = ResolveRootSimulationEntity(Test, World);
@@ -259,6 +264,19 @@ struct FSceneGraphGameWorldFixture
 		return Count;
 	}
 
+	/**
+	 * One world tick followed by the world's end-of-frame updates, which run the Mass end-of-frame pass.
+	 * The render-state processors run from the end-of-frame pass, not from a tick group.
+	 * The harness ends no engine frame, so a tick alone reaches them only as the late pass of a second unpresented tick.
+	 * The fixture runs the engine's begin-frame step and the pass at their real points instead.
+	 */
+	void TickWorldAndSendEndOfFrameUpdates()
+	{
+		FExecutionManager::Get().Execute(0.01f);
+		WorldWrapper.TickTestWorld();
+		WorldWrapper.GetTestWorld()->SendAllEndOfFrameUpdates();
+	}
+
 	// Mass representation for SceneGraph entities is target-dependent; force it on for the test duration.
 	FScopedBoolCVar EnableMassEntities{TEXT("SceneGraph.CreateMassEntity"), true};
 	// FTestWorldWrapper destroys the world context before the world, so the simulation entity actor teardown would log "UWorld::DestroyActor: World has no context".
@@ -295,6 +313,20 @@ inline void RunProcessor(FSceneGraphGameWorldFixture& Fixture, TNotNull<UMassPro
 	UE::Mass::FProcessingContext ProcessingContext(*Fixture.EntityManager, /*InDeltaSeconds*/0.f, /*bInFlushCommandBuffer*/true);
 	UMassProcessor* Processors[] = {Processor};
 	UE::Mass::Executor::RunProcessorsView(Processors, ProcessingContext);
+}
+
+/** The matrix the entity's auto-ISM slot holds, or nullptr when the entity is not linked into a group. */
+inline const FMatrix* FindInstanceSlotMatrix(FSceneGraphGameWorldFixture& Fixture, TNotNull<const verse::entity*> Child)
+{
+	const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
+	const FMassRenderISMInstanceFragment* InstanceFragment = View.GetFragmentDataPtr<FMassRenderISMInstanceFragment>();
+	const FMassRenderISMLinkFragment* LinkFragment = View.GetConstSharedFragmentDataPtr<FMassRenderISMLinkFragment>();
+	if (!InstanceFragment || !LinkFragment || InstanceFragment->InstanceIndex == INDEX_NONE)
+	{
+		return nullptr;
+	}
+	const FMassRenderISMFragment& ISMFragment = FMassEntityView(*Fixture.EntityManager, LinkFragment->LinkedEntityHandle).GetFragmentData<FMassRenderISMFragment>();
+	return &ISMFragment.PerInstanceSMData[InstanceFragment->InstanceIndex].Transform;
 }
 
 /** The shared game world plus the transform contributions the bridge scenarios build their entities from. */

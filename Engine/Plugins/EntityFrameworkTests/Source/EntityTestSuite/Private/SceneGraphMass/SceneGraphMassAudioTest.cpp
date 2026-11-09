@@ -10,6 +10,8 @@
 #include "Entity.h"
 #include "EntityMassHelper.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/PlayerState.h"
+#include "GameFramework/WorldSettings.h"
 #include "Mass/EntityView.h"
 #include "Misc/NotNull.h"
 #include "SceneGraphMassCVarNames.h"
@@ -29,7 +31,8 @@
  * Nothing here asserts on a live sound: an automation process has no audio device to start one on,
  * and the sound asset a default sound_component points at resolves to nothing, so both presentations reach the same silence by different routes.
  * The fragments and the absence of the component are what distinguishes the two paths without a device.
- * What the passes do reach without a device is the playback state they attach and the pending tag they consume, which is what the ticked assertions below cover.
+ * What the passes do reach without a device is the playback state they attach and the pending tag they consume, which is what the assertions below cover.
+ * The audio passes run in the Apply stage of the Mass end-of-frame pass, so the tests send the end-of-frame updates each frame the way a draw would.
  */
 
 namespace SceneGraphMassAudioTests
@@ -92,7 +95,6 @@ bool FSceneGraphMassAudioEntityCarriesFragmentsTest::RunTest(const FString& Para
 	{
 		return false;
 	}
-	// The Mass processing phases, where the audio processors run, start with the world's play.
 	UTEST_TRUE(TEXT("The test world begins play"), Fixture.WorldWrapper.BeginPlayInTestWorld());
 	SceneGraphMassAudioTests::ExpectSyncLoadWarnings(*this);
 
@@ -140,9 +142,10 @@ bool FSceneGraphMassAudioEntityCarriesFragmentsTest::RunTest(const FString& Para
 		PlayEpoch = AudioFragment->PlayEpoch;
 	}
 
-	// Two ticks: the create pass defers the playback state and the pending tag, and the start pass, which runs before it in the frame, consumes the tag on the next one.
-	Fixture.WorldWrapper.TickTestWorld();
-	Fixture.WorldWrapper.TickTestWorld();
+	// Two frames: the create pass defers the playback state and the pending tag, and the start pass consumes the tag once they have landed.
+	// Both passes have run by the end of the second frame.
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
 	{
 		const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
 		UTEST_TRUE(TEXT("The entity is still live after the passes ran"), View.IsValid());
@@ -230,7 +233,6 @@ bool FSceneGraphMassAudioComponentRemovalStripsFragmentsTest::RunTest(const FStr
 	{
 		return false;
 	}
-	// The Mass processing phases, where the audio processors run, start with the world's play.
 	UTEST_TRUE(TEXT("The test world begins play"), Fixture.WorldWrapper.BeginPlayInTestWorld());
 	SceneGraphMassAudioTests::ExpectSyncLoadWarnings(*this);
 
@@ -251,8 +253,8 @@ bool FSceneGraphMassAudioComponentRemovalStripsFragmentsTest::RunTest(const FStr
 	const UScriptStruct* StateFragmentStruct = SceneGraphMassAudioTests::FindAudioStateFragmentStruct();
 	UTEST_NOT_NULL(TEXT("The playback state fragment type"), StateFragmentStruct);
 
-	// One tick for the create pass to attach the playback state and tag the entity, which it does whatever the world has for an audio device.
-	Fixture.WorldWrapper.TickTestWorld();
+	// One frame for the create pass to attach the playback state and tag the entity, which it does whatever the world has for an audio device.
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
 	{
 		const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
 		UTEST_TRUE(TEXT("The create pass has run"), View.HasTag<FMassActiveSoundCreatedTag>());
@@ -278,6 +280,67 @@ bool FSceneGraphMassAudioComponentRemovalStripsFragmentsTest::RunTest(const FStr
 		TestFalse(TEXT("The playback state is gone"), View.GetFragmentDataStruct(StateFragmentStruct).IsValid());
 	}
 
+	return TestTrue(TEXT("Removing the entity from the scene succeeds"), Child->RemoveFromParentNative());
+}
+
+/**
+ * The audio passes are presentation: they run from the Mass end-of-frame pass at the world's end-of-frame point, not from a tick group.
+ * A sound entering a paused world therefore gets its playback state and its first start from the pass alone, like a mesh gets its render state.
+ * The world is paused the way UGameplayStatics::SetGamePaused pauses, through a pauser player state, before any frame runs.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassAudioPausedWorldStartsSoundTest, UE_TEST_NAME_ROOT ".PausedWorldStartsSound"
+	, SceneGraphTestFixtures::WorldTestFlags)
+
+bool FSceneGraphMassAudioPausedWorldStartsSoundTest::RunTest(const FString& Parameters)
+{
+	using namespace SceneGraphTestFixtures;
+
+	FScopedBoolCVar EnableMassAudio{UE::SceneGraphConfig::MassAudioEnabledCVarName, true};
+	FSceneGraphGameWorldFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+	UTEST_TRUE(TEXT("The test world begins play"), Fixture.WorldWrapper.BeginPlayInTestWorld());
+	// The default sound_component names no asset, so every read of its sound after begin play retries the load and warns.
+	AddExpectedMessagePlain(TEXT("Sync loading Verse asset"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, /*Occurrences*/ 0);
+
+	UWorld* World = Fixture.WorldWrapper.GetTestWorld();
+	UTEST_NOT_NULL(TEXT("The test world"), World);
+	APlayerState* Pauser = World->SpawnActor<APlayerState>();
+	UTEST_NOT_NULL(TEXT("The pauser player state spawns"), Pauser);
+	World->GetWorldSettings()->SetPauserPlayerState(Pauser);
+	UTEST_TRUE(TEXT("The pauser player state pauses the test world"), World->IsPaused());
+
+	const UScriptStruct* StateFragmentStruct = SceneGraphMassAudioTests::FindAudioStateFragmentStruct();
+	UTEST_NOT_NULL(TEXT("The playback state fragment type"), StateFragmentStruct);
+
+	verse::entity* Child = nullptr;
+	verse::sound_component* Sound = nullptr;
+	{
+		// The Verse class is abstract.
+		// Its concrete subclasses are generated per MetaSound asset, and no test project carries one.
+		FScopedAllowAbstractClassAllocation AllowAbstract;
+		Sound = Fixture.CreateDetachedChildWith<verse::sound_component>(*this, Child);
+	}
+	if (!Sound)
+	{
+		return false;
+	}
+	UTEST_TRUE(TEXT("Adding the sound entity to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+
+	// Two frames in the paused world, where the tick groups do no work: both passes have run by the end.
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	{
+		const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
+		UTEST_TRUE(TEXT("The entity is still live after the passes ran"), View.IsValid());
+		TestTrue(TEXT("The create pass attached the playback state in the paused world"), View.GetFragmentDataStruct(StateFragmentStruct).IsValid());
+		TestTrue(TEXT("The create pass tagged the entity in the paused world"), View.HasTag<FMassActiveSoundCreatedTag>());
+		TestFalse(TEXT("The start pass consumed the pending tag in the paused world"), View.HasTag<FMassActiveSoundStartPendingTag>());
+	}
+
+	World->GetWorldSettings()->SetPauserPlayerState(nullptr);
 	return TestTrue(TEXT("Removing the entity from the scene succeeds"), Child->RemoveFromParentNative());
 }
 

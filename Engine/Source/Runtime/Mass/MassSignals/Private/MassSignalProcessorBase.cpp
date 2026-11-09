@@ -37,6 +37,17 @@ void UMassSignalProcessorBase::SubscribeToSignal(UMassSignalSubsystem& SignalSub
 	SignalSubsystem.GetSignalDelegateByName(SignalName).AddUObject(this, &UMassSignalProcessorBase::OnSignalReceived);
 }
 
+bool UMassSignalProcessorBase::HasPendingSignals() const
+{
+	UE::TRWScopeLock Lock(ReceivedSignalLock, SLT_ReadOnly);
+	return FrameReceivedSignals[CurrentFrameBufferIndex].ReceivedSignalRanges.IsEmpty() == false;
+}
+
+bool UMassSignalProcessorBase::HasPendingWork(const FMassEntityManager& EntityManager)
+{
+	return HasPendingSignals();
+}
+
 void UMassSignalProcessorBase::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(SignalEntities);

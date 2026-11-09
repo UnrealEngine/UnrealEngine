@@ -26,6 +26,14 @@ class UMassSignalProcessorBase : public UMassProcessor
 public:
 	UE_API UMassSignalProcessorBase(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
+	/**
+	 * Whether signals received since the last Execute wait to be processed.
+	 * A point-in-time answer: producers on other threads can add signals right after it returns.
+	 */
+	UE_API bool HasPendingSignals() const;
+	/** The received signals are the work, not the entities the query matches. */
+	UE_API virtual bool HasPendingWork(const FMassEntityManager& EntityManager) override;
+
 protected:
 	UE_API virtual void BeginDestroy() override;
 
@@ -103,7 +111,7 @@ private:
 	/** List of all the registered signal names*/
 	TArray<FName> RegisteredSignals;
 
-	FTransactionallySafeRWLock ReceivedSignalLock;
+	mutable FTransactionallySafeRWLock ReceivedSignalLock;
 };
 
 #undef UE_API

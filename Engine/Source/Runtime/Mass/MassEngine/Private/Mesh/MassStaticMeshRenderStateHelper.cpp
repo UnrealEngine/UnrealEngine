@@ -44,15 +44,13 @@ void FMassBaseStaticMeshRenderStateHelper::NotifyRenderStateChanged()
 
 	if (bDestroyingRenderState)
 	{
-		// This notify's queued drain re-reads GetUObject and GetStaticMesh, which by then resolve through a dead entity.
-		// DestroyRenderState follows up with NotifyStaticMeshComponentDestroyed_Concurrent, clearing the entry by key alone.
+		// The teardown needs no change notify: DestroyRenderState follows up with NotifyStaticMeshComponentDestroyed_Concurrent, which clears the entry by key alone.
 		return;
 	}
 
-	// The creation leg cannot be guarded the same way, the sink queue being a FIFO with no removal.
-	// Reaching here from CreateRenderState is safe only while that processor precedes UWorld::StartAsyncSendAllEndOfFrameUpdates,
-	// which UMassCreateRenderStateProcessor checks for itself. The other callers are unguarded, and the drain does dereference the component -
-	// NotifyStaticMeshChanged_Concurrent reads GetUObject and GetStaticMesh, the latter resolving through the entity's fragment. Closed by the payload split; see UE-389924.
+	// Inside the end-of-frame update window the sink queues this notify and drains it later, on the game thread.
+	// The drain reads GetUObject and GetStaticMesh, and it can land after this entity is gone.
+	// A released helper reports no mesh, so the drain drops the entry then (see OnReleased).
 	FObjectCacheEventSink::NotifyStaticMeshChanged_Concurrent(this);
 }
 #endif
@@ -259,7 +257,14 @@ void FMassBaseStaticMeshRenderStateHelper::PostStaticMeshCompilation()
 
 UStaticMesh* FMassBaseStaticMeshRenderStateHelper::GetStaticMesh() const
 {
-	return GetStaticMeshSceneProxyDesc().StaticMesh;
+	// The desc lives on the entity's fragment, which a released helper must not resolve.
+	return bReleased ? nullptr : GetStaticMeshSceneProxyDesc().StaticMesh;
+}
+
+void FMassBaseStaticMeshRenderStateHelper::OnReleased()
+{
+	Super::OnReleased();
+	bReleased = true;
 }
 
 void FMassBaseStaticMeshRenderStateHelper::DestroyRenderState(FMassDestroyRenderStateContext* Context)
@@ -273,8 +278,9 @@ void FMassBaseStaticMeshRenderStateHelper::DestroyRenderState(FMassDestroyRender
 
 #if WITH_EDITOR
 	// Clear this helper's entry in the editor's mesh-to-component reverse-lookup cache.
-	// The generic change notify cannot express stop-tracking for non-UObject components (its clear conditions are RF_BeginDestroyed on GetUObject or a null mesh),
-	// so use the explicit unregistration; a later recreation re-registers via the creation path's NotifyRenderStateChanged.
+	// The generic change notify clears an entry only on RF_BeginDestroyed of GetUObject (the shared owner here, not this helper) or on a null mesh.
+	// A live helper reports its mesh, so the destroy path uses the explicit key-only unregistration.
+	// A later recreation re-registers through the creation path's NotifyRenderStateChanged.
 	FObjectCacheEventSink::NotifyStaticMeshComponentDestroyed_Concurrent(this);
 #endif
 }

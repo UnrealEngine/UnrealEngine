@@ -51,3 +51,19 @@ namespace UE::Mass::ProcessorGroupNames
 	const FName SetupBatchedInitializations = FName(TEXT("SetupBatchedInitializations"));
 	const FName ProcessBatchedInitializations = FName(TEXT("ProcessBatchedInitializations"));
 }
+
+/**
+ * The two stages of the Mass end-of-frame pass, declared by the render-state processors through UMassProcessor::ProcessingPhaseName.
+ * UMassEndOfFrameSubsystem runs them from the world's end-of-frame point, so presentation is current for every drawn frame.
+ * Two stages because the Setup stage defers the derived render-state fragments through the command buffer, which is flushed at the end of each stage.
+ * The create and update passes consume them in the Apply stage.
+ * The names are stages, not processing phases.
+ * A stage is skipped unless one of its processors has work (UMassProcessor::HasPendingWork), and runs whole when one has.
+ */
+namespace UE::MassEngine::EndOfFrameStageNames
+{
+	/** Render-state setup and ISM instantiation: the passes that add the derived render-state fragments. */
+	const FName Setup = FName(TEXT("MassEndOfFrameSetup"));
+	/** Proxy creation, signal-driven updates, transform application and ISM instance updates: the passes that reach the scene. */
+	const FName Apply = FName(TEXT("MassEndOfFrameApply"));
+}

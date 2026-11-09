@@ -1,0 +1,328 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MassEndOfFrameSubsystem.h"
+
+#include "CoreGlobals.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "Mass/Debugger.h"
+#include "Mass/EntityManager.h"
+#include "Mass/EntityTrace.h"
+#include "Mass/ModuleElementLedger.h"
+#include "Mass/PhaseCoordinator.h"
+#include "Mass/ProcessingContext.h"
+#include "MassEngineTypes.h"
+#include "MassEntitySettings.h"
+#include "MassEntitySubsystem.h"
+#include "Misc/CoreDelegates.h"
+#include "ObjectTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassEndOfFrameSubsystem)
+
+void UMassEndOfFrameSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	Collection.InitializeDependency<UMassEntitySubsystem>();
+	BindDelegates();
+}
+
+void UMassEndOfFrameSubsystem::PostInitialize()
+{
+	Super::PostInitialize();
+	// Before play, like the component render state: a loading world or an editor world presents from its first draw.
+	BuildStages();
+}
+
+void UMassEndOfFrameSubsystem::Deinitialize()
+{
+	UnbindDelegates();
+	ReleaseStages();
+	Super::Deinitialize();
+}
+
+void UMassEndOfFrameSubsystem::BeginDestroy()
+{
+	// A world purged without cleanup skips Deinitialize, so the delegates come off here.
+	UnbindDelegates();
+	ReleaseStages();
+	Super::BeginDestroy();
+}
+
+void UMassEndOfFrameSubsystem::BindDelegates()
+{
+	EndOfFrameHandle = FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.AddUObject(this, &UMassEndOfFrameSubsystem::OnWorldPreSendAllEndOfFrameUpdates);
+	TickEndHandle = FWorldDelegates::OnWorldTickEnd.AddUObject(this, &UMassEndOfFrameSubsystem::OnWorldTickEnd);
+	EngineEndFrameHandle = FCoreDelegates::OnEndFrame.AddUObject(this, &UMassEndOfFrameSubsystem::OnEngineEndFrame);
+	// The stage processors are held here, outside the phase coordinator's own sweep.
+	// The ledger retires at OnPreExit and a registration after that would revive it, so none is made once the exit is requested.
+	if (IsEngineExitRequested() == false)
+	{
+		UnloadParticipantHandle = UE::Mass::ModuleElementLedger::RegisterManifestUnloadParticipant(
+			[this](const UE::Mass::FModuleUnloadContext&, const TSharedRef<const UE::Mass::FModuleUnloadManifest>& Manifest)
+			{
+				OnModulePackagesUnloaded(*Manifest);
+				return UE::Mass::EModuleUnloadDisposition::Applied;
+			}
+			// Applied in the callback, so no parked work ever reaches a deadline.
+			, [](UE::Mass::EModuleUnloadDeadline) {}
+			, TEXT("MassEndOfFrameSubsystem"));
+	}
+#if WITH_EDITOR
+	SettingsChangeHandle = GetMutableDefault<UMassEntitySettings>()->GetOnSettingsChange().AddUObject(this, &UMassEndOfFrameSubsystem::RebuildStages);
+#endif // WITH_EDITOR
+}
+
+void UMassEndOfFrameSubsystem::UnbindDelegates()
+{
+	ReleaseEndOfFramePoint();
+	FWorldDelegates::OnWorldTickEnd.Remove(TickEndHandle);
+	FCoreDelegates::OnEndFrame.Remove(EngineEndFrameHandle);
+	TickEndHandle.Reset();
+	EngineEndFrameHandle.Reset();
+	if (UnloadParticipantHandle.IsValid())
+	{
+		UE::Mass::ModuleElementLedger::UnregisterUnloadParticipant(UnloadParticipantHandle);
+	}
+#if WITH_EDITOR
+	if (SettingsChangeHandle.IsValid())
+	{
+		GetMutableDefault<UMassEntitySettings>()->GetOnSettingsChange().Remove(SettingsChangeHandle);
+		SettingsChangeHandle.Reset();
+	}
+#endif // WITH_EDITOR
+}
+
+void UMassEndOfFrameSubsystem::BuildStages()
+{
+	UMassEntitySettings* Settings = GetMutableDefault<UMassEntitySettings>();
+	if (SettingsInitializedHandle.IsValid())
+	{
+		Settings->GetOnInitialized().Remove(SettingsInitializedHandle);
+		SettingsInitializedHandle.Reset();
+	}
+	if (bStagesBuilt)
+	{
+		return;
+	}
+	// A world initialized ahead of engine init (the editor's startup world) waits for the processor list the stages are gathered from.
+	Settings->BuildProcessorListAndPhases();
+	if (Settings->HasBuiltProcessorList() == false)
+	{
+		SettingsInitializedHandle = Settings->GetOnInitialized().AddUObject(this, &UMassEndOfFrameSubsystem::BuildStages);
+		return;
+	}
+	const UWorld* World = GetWorld();
+	UMassEntitySubsystem* EntitySubsystem = World != nullptr ? World->GetSubsystem<UMassEntitySubsystem>() : nullptr;
+	if (EntitySubsystem == nullptr)
+	{
+		return;
+	}
+	EntityManager = EntitySubsystem->GetMutableEntityManager().AsShared();
+
+	BuildStage(SetupPipeline, SetupQueue, UE::MassEngine::EndOfFrameStageNames::Setup);
+	BuildStage(ApplyPipeline, ApplyQueue, UE::MassEngine::EndOfFrameStageNames::Apply);
+	bStagesBuilt = true;
+
+#if WITH_MASSENTITY_DEBUG
+	// The stage processors belong to no phase, so the debugger lists them through a provider of their own.
+	FMassDebugger::RegisterProcessorDataProvider(TEXT("EndOfFrame"), EntityManager.ToSharedRef()
+		, [WeakThis = TWeakObjectPtr<const UMassEndOfFrameSubsystem>(this)](TArray<const UMassProcessor*>& OutProcessors)
+		{
+			if (const UMassEndOfFrameSubsystem* Subsystem = WeakThis.Get())
+			{
+				for (const FMassRuntimePipeline* Pipeline : {&Subsystem->SetupPipeline, &Subsystem->ApplyPipeline})
+				{
+					for (const UMassProcessor* Processor : Pipeline->GetProcessorsView())
+					{
+						OutProcessors.Add(Processor);
+					}
+				}
+			}
+		});
+#endif // WITH_MASSENTITY_DEBUG
+}
+
+void UMassEndOfFrameSubsystem::ReleaseStages()
+{
+	if (SettingsInitializedHandle.IsValid())
+	{
+		GetMutableDefault<UMassEntitySettings>()->GetOnInitialized().Remove(SettingsInitializedHandle);
+		SettingsInitializedHandle.Reset();
+	}
+	if (bStagesBuilt == false)
+	{
+		return;
+	}
+	SetupQueue.SetProcessors({});
+	ApplyQueue.SetProcessors({});
+	SetupPipeline.Reset();
+	ApplyPipeline.Reset();
+	EntityManager.Reset();
+	bStagesBuilt = false;
+}
+
+#if WITH_EDITOR
+void UMassEndOfFrameSubsystem::RebuildStages(const FPropertyChangedEvent& /*PropertyChangedEvent*/)
+{
+	// The signal processors go with their received signals, so the pass drains them first.
+	const bool bDrained = SendEndOfFrameUpdates();
+	ensureMsgf(bDrained || bStagesBuilt == false, TEXT("Mass end-of-frame pass: the stages are rebuilt while the pass is held back, dropping the received signals"));
+	ReleaseStages();
+	BuildStages();
+}
+#endif // WITH_EDITOR
+
+void UMassEndOfFrameSubsystem::BuildStage(FMassRuntimePipeline& Pipeline, UE::Mass::FProcessingQueue& Queue, const FName StageName)
+{
+	// The same sweep that seeds a declared processing phase, so a processor joins a stage with the one ProcessingPhaseName line.
+	UE::Mass::FPhaseDescriptor Descriptor;
+	Descriptor.Name = StageName;
+	UE::Mass::Settings::AppendDeclaredProcessors(Descriptor);
+
+	Pipeline.InitializeFromArray(Descriptor.SeedProcessors, *this, EntityManager.ToSharedRef());
+	Queue.SetProcessors(Pipeline.GetProcessorsView());
+}
+
+void UMassEndOfFrameSubsystem::OnModulePackagesUnloaded(const UE::Mass::FModuleUnloadManifest& Manifest)
+{
+	check(IsInGameThread());
+	// The sweep edits the pipelines in place, with none of the parking FPhaseCoordinator does for a phase in flight.
+	ensureMsgf(bStageExecuting == false, TEXT("Mass end-of-frame pass: a module unload reached the pass while a stage was executing"));
+	const auto SweepStage = [&Manifest](FMassRuntimePipeline& Pipeline, UE::Mass::FProcessingQueue& Queue)
+	{
+		TArray<const UMassProcessor*> ProcessorsToRemove;
+		for (const UMassProcessor* Processor : Pipeline.GetProcessorsView())
+		{
+			if (Processor != nullptr && Manifest.IsAffected(Processor->GetClass()))
+			{
+				ProcessorsToRemove.Add(Processor);
+			}
+		}
+		if (ProcessorsToRemove.IsEmpty())
+		{
+			return;
+		}
+		for (const UMassProcessor* Processor : ProcessorsToRemove)
+		{
+			UE_LOGF(LogMassEngine, Verbose, "Mass end-of-frame pass: removed processor %ls (%ls)", *Processor->GetName(), *Processor->GetClass()->GetPackage()->GetName());
+			Pipeline.RemoveProcessor(*Processor);
+		}
+		Queue.SetProcessors(Pipeline.GetProcessorsView());
+	};
+	SweepStage(SetupPipeline, SetupQueue);
+	SweepStage(ApplyPipeline, ApplyQueue);
+}
+
+bool UMassEndOfFrameSubsystem::SendEndOfFrameUpdates()
+{
+	check(IsInGameThread());
+	UWorld* World = GetWorld();
+	if (bStagesBuilt == false || World == nullptr || EntityManager.IsValid() == false)
+	{
+		return false;
+	}
+	// The pass must not nest in a tick group (a scene capture from an actor tick), in a processing phase or in a command flush.
+	// The frame's own end-of-frame point, or a fallback (the engine end of frame, the next tick's end), runs it once they are over.
+	// A processing scope held open across the frame end holds back every entry point until it closes.
+	if (World->bInTick || EntityManager->IsProcessing() || EntityManager->IsFlushingCommands())
+	{
+		return false;
+	}
+	bTickedSinceLastPass = false;
+
+	// World time, so a paused or dilated world hands out the delta it shows and a fixed-step or replay run its own step.
+	const double Now = World->GetTimeSeconds();
+	const bool bFirstPass = LastPassFrame == MAX_uint64;
+	const bool bRepeatInFrame = LastPassFrame == GFrameCounter;
+	const float DeltaTime = (bFirstPass || bRepeatInFrame) ? 0.f : static_cast<float>(FMath::Max(0.0, Now - LastPassTimeSeconds));
+	if (bRepeatInFrame == false)
+	{
+		LastPassTimeSeconds = Now;
+	}
+	LastPassFrame = GFrameCounter;
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMassEndOfFrameSubsystem::SendEndOfFrameUpdates);
+#if OBJECT_TRACE_ENABLED
+	UE_TRACE_MASS_SET_RECORDING_TIME(FObjectTrace::GetWorldElapsedTime(World))
+#endif // OBJECT_TRACE_ENABLED
+
+	// A skipped stage flushes nothing, so the commands deferred since the previous pass (an entity removal in a paused world) land here, before the gate reads the entities.
+	if (EntityManager->Defer().HasPendingCommands())
+	{
+		EntityManager->FlushCommands();
+	}
+	RunStage(SetupPipeline, SetupQueue, DeltaTime);
+	RunStage(ApplyPipeline, ApplyQueue, DeltaTime);
+	return true;
+}
+
+void UMassEndOfFrameSubsystem::RunStage(const FMassRuntimePipeline& Pipeline, UE::Mass::FProcessingQueue& Queue, const float DeltaTime)
+{
+	// A queue execution launches a task and flushes commands even for processors that would touch nothing.
+	if (Pipeline.IsEmpty() || StageHasWork(Pipeline) == false)
+	{
+		return;
+	}
+	TGuardValue<bool> ExecutingGuard(bStageExecuting, true);
+	Queue.Execute(FMassProcessingContext(EntityManager.ToSharedRef(), DeltaTime), ENamedThreads::GameThread);
+}
+
+bool UMassEndOfFrameSubsystem::StageHasWork(const FMassRuntimePipeline& Pipeline) const
+{
+	for (UMassProcessor* Processor : Pipeline.GetProcessorsView())
+	{
+		if (Processor != nullptr && Processor->HasPendingWork(*EntityManager))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void UMassEndOfFrameSubsystem::ReleaseEndOfFramePoint()
+{
+	check(IsInGameThread());
+	if (EndOfFrameHandle.IsValid())
+	{
+		FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.Remove(EndOfFrameHandle);
+		EndOfFrameHandle.Reset();
+	}
+}
+
+void UMassEndOfFrameSubsystem::OnWorldPreSendAllEndOfFrameUpdates(UWorld* World)
+{
+	if (World == GetWorld())
+	{
+		SendEndOfFrameUpdates();
+	}
+}
+
+void UMassEndOfFrameSubsystem::OnWorldTickEnd(UWorld* World, ELevelTick /*TickType*/, float /*DeltaSeconds*/)
+{
+	if (World != GetWorld())
+	{
+		return;
+	}
+	// A tick of an earlier engine frame that nothing presented gets its pass now, with this tick's work.
+	// A commandlet ends no engine frame, so its world presents every other tick this way.
+	// A second tick in the same engine frame waits for the frame's end instead.
+	const uint64 EngineFrame = UEngine::GetEngineFrameCounter();
+	const bool bPreviousTickUnpresented = bTickedSinceLastPass && LastTickEngineFrame < EngineFrame;
+	bTickedSinceLastPass = true;
+	LastTickEngineFrame = EngineFrame;
+	if (bPreviousTickUnpresented)
+	{
+		SendEndOfFrameUpdates();
+	}
+}
+
+void UMassEndOfFrameSubsystem::OnEngineEndFrame()
+{
+	// A headless game or a window that stopped drawing ticks its world without reaching the world's end-of-frame point.
+	// The engine end of frame then runs the pass the tick is still owed.
+	if (bTickedSinceLastPass)
+	{
+		SendEndOfFrameUpdates();
+	}
+}

@@ -5,6 +5,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Assets/AssetTypes.h"
+#include "Components/ComponentInterfaces.h"
 #include "Engine/StaticMesh.h"
 #include "Entity.h"
 #include "EntityMassHelper.h"
@@ -15,12 +16,17 @@
 #include "Mass/TestableEnsures.h"
 #include "MassCommonFragments.h"
 #include "MassEngineTypes.h"
+#include "MassEndOfFrameSubsystem.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Mesh/MassEngineMeshFragments.h"
+#include "Mesh/MassPrimitiveRenderStateHelper.h"
 #include "MeshEntityComponent.h"
+#include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/ScopeExit.h"
+#include "ObjectCacheContext.h"
+#include "ObjectCacheEventSink.h"
 #include "SceneGraphMassCVarNames.h"
 #include "SceneGraphTestFixtures.h"
 #include "SceneTypes.h"
@@ -460,6 +466,12 @@ bool FSceneGraphMassISMTwoSidedFlipKeepsFastPathTest::RunTest(const FString& Par
 	const FMassRenderISMInstanceFragment* BatchedInstance = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassRenderISMInstanceFragment>();
 	UTEST_NOT_NULL(TEXT("The two-sided mesh batches into an ISM group"), BatchedInstance);
 	const int32 InstanceIndexBeforeFlip = BatchedInstance->InstanceIndex;
+	UTEST_TRUE(TEXT("The two-sided instance has a slot"), InstanceIndexBeforeFlip != INDEX_NONE);
+
+	// The slot the instance is drawn from, so the test proves the fast path wrote the new pose rather than skipping the instance.
+	const FMatrix* SlotBeforeFlip = FindInstanceSlotMatrix(Fixture, Child);
+	UTEST_NOT_NULL(TEXT("The two-sided instance has a drawn slot before the flip"), SlotBeforeFlip);
+	UTEST_TRUE(TEXT("The two-sided instance is drawn unmirrored before the flip"), SlotBeforeFlip->Determinant() > 0.0);
 
 	// Flip to a negative determinant and raise only TransformChanged, as a moving mirrored instance does every frame.
 	const FTransform MirroredTransform(FQuat::Identity, FVector::ZeroVector, FVector(-1.0, 1.0, 1.0));
@@ -470,6 +482,9 @@ bool FSceneGraphMassISMTwoSidedFlipKeepsFastPathTest::RunTest(const FString& Par
 	const FMassRenderISMInstanceFragment* AfterFlip = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassRenderISMInstanceFragment>();
 	UTEST_NOT_NULL(TEXT("The two-sided instance stays in its group across a sign flip"), AfterFlip);
 	UTEST_EQUAL(TEXT("The two-sided instance keeps its slot rather than re-keying"), AfterFlip->InstanceIndex, InstanceIndexBeforeFlip);
+	const FMatrix* SlotAfterFlip = FindInstanceSlotMatrix(Fixture, Child);
+	UTEST_NOT_NULL(TEXT("The two-sided instance has a drawn slot after the flip"), SlotAfterFlip);
+	UTEST_TRUE(TEXT("The two-sided instance slot is drawn with the mirrored pose"), SlotAfterFlip->Determinant() < 0.0);
 	return true;
 }
 
@@ -930,6 +945,114 @@ bool FSceneGraphMassISMGroupChunkSharingTest::RunTest(const FString& Parameters)
 	UTEST_TRUE(TEXT("The two groups share a chunk"), DoEntitiesShareAChunk(*Fixture.EntityManager, CubeLink->LinkedEntityHandle, SphereLink->LinkedEntityHandle));
 	return true;
 }
+
+#if WITH_EDITOR
+//-----------------------------------------------------------------------------
+// Inside the end-of-frame update window the editor object-cache queue defers the notify a proxy creation emits, and the drain can land after the entity is gone.
+// A released helper reports no mesh, so the drain drops its entry instead of resolving the dead entity.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassObjectCacheDrainAfterRemovalTest, TEST_NAME_ROOT ".RenderState.ObjectCacheDrainAfterRemoval", WorldTestFlags)
+bool FSceneGraphMassObjectCacheDrainAfterRemovalTest::RunTest(const FString& Parameters)
+{
+	if (!FApp::CanEverRender())
+	{
+		AddInfo(TEXT("No rendering RHI: no proxy is ever created, so nothing reaches the object cache and the test is skipped"));
+		return true;
+	}
+	// The drain under test is the permanent reverse lookup's.
+	// The other modes compute the lookup from UObject components, which the helper is not.
+	const IConsoleVariable* ReverseLookupMode = IConsoleManager::Get().FindConsoleVariable(TEXT("Editor.ObjectReverseLookupMode"));
+	if (ReverseLookupMode == nullptr || ReverseLookupMode->GetInt() != 1)
+	{
+		AddInfo(TEXT("Editor.ObjectReverseLookupMode is not the permanent mode, so there is no cached entry to drain and the test is skipped"));
+		return true;
+	}
+
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	// Pinned so the mesh takes the per-entity primitive path, whose helper registers with the editor's mesh-to-component lookup.
+	const FScopedBoolCVar EnableMassRendering{UE::SceneGraphConfig::MassRenderingEnabledCVarName, true};
+	const FScopedBoolCVar DisableAutoISM{UE::SceneGraphConfig::MassAutoISMRenderingEnabledCVarName, false};
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+	UTEST_TRUE(TEXT("The test world begins play"), Fixture.WorldWrapper.BeginPlayInTestWorld());
+
+	verse::entity* Child = nullptr;
+	verse::mesh_component* MeshComponent = Fixture.CreateDetachedMeshChild(*this, Child);
+	if (!MeshComponent)
+	{
+		return false;
+	}
+	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, SceneGraphTestFixtures::CubeMeshAssetPath);
+	UTEST_NOT_NULL(TEXT("The engine cube loads"), Mesh);
+	UTEST_TRUE(TEXT("Adding the mesh child to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+
+	// The Setup stage lands the render-state fragment on a later flush than the entity's creation, so the proxy takes a few frames.
+	constexpr int32 MaxFramesToProxy = 8;
+	FMassPrimitiveRenderStateHelper* HelperPtr = nullptr;
+	for (int32 Frame = 0; Frame < MaxFramesToProxy && HelperPtr == nullptr; ++Frame)
+	{
+		Fixture.TickWorldAndSendEndOfFrameUpdates();
+		FMassPrimitiveRenderStateFragment* RenderStateFragment = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassPrimitiveRenderStateFragment>();
+		if (RenderStateFragment != nullptr && RenderStateFragment->HasRenderStateHelper())
+		{
+			FMassPrimitiveRenderStateHelper& Candidate = RenderStateFragment->GetRenderStateHelper<FMassPrimitiveRenderStateHelper>();
+			HelperPtr = Candidate.IsRenderStateCreated() ? &Candidate : nullptr;
+		}
+	}
+	UTEST_NOT_NULL(TEXT("The end-of-frame passes gave the mesh a proxy"), HelperPtr);
+	FMassPrimitiveRenderStateHelper& Helper = *HelperPtr;
+
+	// The helper as the lookup holds it: the release queue keeps it allocated past the end of the frame after its release, so the drain-facing reads below are safe.
+	const IPrimitiveComponent* const HelperInterface = &Helper;
+	const auto FindHelperInLookup = [Mesh, HelperInterface]() -> IStaticMeshComponent*
+	{
+		FObjectCacheContextScope CacheScope;
+		for (IStaticMeshComponent* Component : CacheScope.GetContext().GetStaticMeshComponents(Mesh))
+		{
+			if (Component->GetPrimitiveComponentInterface() == HelperInterface)
+			{
+				return Component;
+			}
+		}
+		return nullptr;
+	};
+	IStaticMeshComponent* const HelperAsStaticMeshComponent = FindHelperInLookup();
+	UTEST_NOT_NULL(TEXT("The created proxy registered the helper under its mesh"), HelperAsStaticMeshComponent);
+	UTEST_EQUAL(TEXT("The registered helper reports its mesh"), HelperAsStaticMeshComponent->GetStaticMesh(), Mesh);
+
+	// The window: the queue opens, the proxy is rebuilt inside it, the entity leaves the scene and its deferred destroy flushes inside it, and the queue drains after.
+	bool bQueueOpen = true;
+	FObjectCacheEventSink::BeginQueueNotifyEvents();
+	ON_SCOPE_EXIT
+	{
+		if (bQueueOpen)
+		{
+			FObjectCacheEventSink::EndQueueNotifyEvents();
+		}
+	};
+	Helper.MarkRenderStateDirty();
+	// The pass alone: the world's own end-of-frame send would open the object-cache queue a second time.
+	UMassEndOfFrameSubsystem* EndOfFrameSubsystem = Fixture.WorldWrapper.GetTestWorld()->GetSubsystem<UMassEndOfFrameSubsystem>();
+	UTEST_NOT_NULL(TEXT("The test world has the Mass end-of-frame subsystem"), EndOfFrameSubsystem);
+	EndOfFrameSubsystem->SendEndOfFrameUpdates();
+	UTEST_TRUE(TEXT("The passes rebuilt the proxy inside the window"), Helper.IsRenderStateCreated());
+	const FMassEntityHandle EntityHandle = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetEntity();
+	UTEST_TRUE(TEXT("Removing the mesh child from the scene succeeds"), Fixture.RootEntity->RemoveEntitiesNative({ Child }));
+	// The removal defers the destroy to the next command flush, which the next end-of-frame pass's stage boundary provides.
+	EndOfFrameSubsystem->SendEndOfFrameUpdates();
+	UTEST_FALSE(TEXT("The end-of-frame pass's flush destroyed the Mass entity"), Fixture.EntityManager->IsEntityValid(EntityHandle));
+	// What the queued change notify reads at the drain, on a helper whose entity is gone.
+	UTEST_NULL(TEXT("The released helper reports no mesh"), HelperAsStaticMeshComponent->GetStaticMesh());
+	bQueueOpen = false;
+	FObjectCacheEventSink::EndQueueNotifyEvents();
+
+	UTEST_NULL(TEXT("The drain dropped the released helper from its mesh's lookup"), FindHelperInLookup());
+	return true;
+}
+#endif // WITH_EDITOR
 
 } // namespace SceneGraphMassTests::Rendering
 

@@ -6,6 +6,7 @@
 #include "EntityMassTransformQueue.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "Templates/SharedPointer.h"
+#include "UpdateConnector.h"
 
 #include "SceneGraphMassSubsystem.generated.h"
 
@@ -16,6 +17,8 @@ struct FMassEntityManager;
  * World-scoped home for SceneGraph -> Mass integration state that must live and die with its world.
  * Owns the transform publication queue and the node Initialize registers in the world's PrePhysics execution phase
  * (the UWorldExecutionSubsystem dependency initializes the phases first; without one the world gets no node and marks drop).
+ * Also drives the Mass end-of-frame pass from the exit of the EndFrame window, after the transform computation its Setup stage publishes.
+ * The window continues from the delegate UMassEndOfFrameSubsystem listens to by default, where two listeners have no order.
  * Deinitialization order between world subsystems is not guaranteed and not needed:
  * Release() unregisters at the execution manager, which stays valid after the phase itself was destroyed.
  * The publication logic lives in EntityMassHelper.cpp.
@@ -33,6 +36,7 @@ class USceneGraphMassSubsystem : public UWorldSubsystem
 public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
+	virtual void BeginDestroy() override;
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 
 	FSceneGraphMassTransformQueue& GetTransformQueue()
@@ -49,8 +53,11 @@ protected:
 	 * Waiting for begin play keeps a Game Feature Plugin that enables the cvar while activating before begin play from tripping it.
 	 */
 	void ReportDisabledSimulationTickingOnce();
+	void ReleaseEndOfFramePassNode();
 
 	FSceneGraphMassTransformQueue TransformQueue;
+	/** The Mass end-of-frame pass, in the Post sub phase of the EndFrame window. */
+	FUpdateConnector EndOfFramePassNode;
 
 	TWeakPtr<FMassEntityManager> ObservedEntityManager;
 	FDelegateHandle OnNewArchetypeHandle;

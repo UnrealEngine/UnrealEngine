@@ -69,7 +69,7 @@ static FAutoConsoleVariableRef CVarRollbackSceneGraphMassDeferWhileProcessing(
 static bool bDeferTransformPublication = true;
 static FAutoConsoleVariableRef CVarRollbackSceneGraphMassDeferTransformPublication(
 	TEXT("SceneGraph.Mass.DeferTransformPublication"), bDeferTransformPublication,
-	TEXT("Batches SceneGraph transform publication into Mass: transform changes are queued and flushed once per frame"
+	TEXT("Batches SceneGraph transform publication into Mass: transform changes are queued and flushed once per publication pass"
 		" (FTransformFragment writes plus one TransformChanged signal per world) instead of being pushed per entity."
 		"\nSet to false to roll back to the legacy immediate per-entity publication, which writes the fragment inline"
 		" and is known to race a running processor; for A-B measurement only."
@@ -1340,9 +1340,10 @@ static void PublishTransformsThroughDeferredCommand(TNotNull<UWorld*> World, FSc
 		});
 }
 
-// Publishes per world from a function node in the world's PrePhysics execution phase (see USceneGraphMassSubsystem::Initialize):
-// publication precedes the frame's TransformChanged consumers in later Mass phases, including for marks raised by the same frame's OnBeginFrame execution pass.
+// The PrePhysics execution phase node (see USceneGraphMassSubsystem::Initialize) publishes for the simulation consumers.
+// USceneGraphTransformPublicationProcessor publishes from the Setup stage of the Mass end-of-frame pass, for the render-state processors of its Apply stage.
 // Within TG_PrePhysics nothing orders this node against the Mass PrePhysics phase tick function; the deferred-command fallback below covers an overlap.
+// The presentation processor always runs inside processing, so its publication always takes that fallback and lands at the Setup stage's end flush.
 // Alternatives deliberately not taken: a SyncWorldToMass translator processor (writes during processing, solver-dependent visibility)
 // and the EndFrame phase (race-free but consumed a frame late).
 static void FlushWorldQueue(TNotNull<UWorld*> World, FSceneGraphMassTransformQueue& Queue)

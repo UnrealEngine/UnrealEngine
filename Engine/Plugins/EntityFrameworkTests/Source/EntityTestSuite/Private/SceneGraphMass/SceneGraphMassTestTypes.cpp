@@ -212,3 +212,36 @@ void UEntityMassCreationCountingTestProcessor::Execute(FMassEntityManager& Entit
 		ObservedEntityCount += ChunkContext.GetEntities().Num();
 	});
 }
+
+UEntityMassEndOfFrameRecordingTestProcessor::UEntityMassEndOfFrameRecordingTestProcessor()
+{
+	bAutoRegisterWithProcessingPhases = false;
+	bRequiresGameThreadExecution = true;
+	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
+	QueryBasedPruning = EMassQueryBasedPruning::Never;
+}
+
+void UEntityMassEndOfFrameRecordingTestProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+{
+	++ExecutionCount;
+	LastDeltaTime = Context.GetDeltaTimeSeconds();
+}
+
+UEntityMassEndOfFrameQueryTestProcessor::UEntityMassEndOfFrameQueryTestProcessor()
+	: Query(*this)
+{
+	bAutoRegisterWithProcessingPhases = false;
+	bRequiresGameThreadExecution = true;
+	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
+	QueryBasedPruning = EMassQueryBasedPruning::Never;
+}
+
+void UEntityMassEndOfFrameQueryTestProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	Query.AddRequirement<FEntityMassEndOfFrameTestFragment>(EMassFragmentAccess::ReadOnly);
+}
+
+void UEntityMassEndOfFrameQueryTestProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+{
+	++ExecutionCount;
+}

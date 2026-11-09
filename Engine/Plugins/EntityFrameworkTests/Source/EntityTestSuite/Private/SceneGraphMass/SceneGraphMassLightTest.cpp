@@ -180,7 +180,6 @@ bool FSceneGraphMassLightRadianceUpdatesInPlaceTest::RunTest(const FString& Para
 	{
 		return false;
 	}
-	// The Mass processing phases, where the light render-state processors run, start with the world's play.
 	UTEST_TRUE(TEXT("The test world begins play"), Fixture.WorldWrapper.BeginPlayInTestWorld());
 
 	verse::entity* Child = nullptr;
@@ -198,11 +197,11 @@ bool FSceneGraphMassLightRadianceUpdatesInPlaceTest::RunTest(const FString& Para
 	{
 		for (int32 Index = 0; Index < TickCount; ++Index)
 		{
-			Fixture.WorldWrapper.TickTestWorld();
+			Fixture.TickWorldAndSendEndOfFrameUpdates();
 		}
 		return UE::SceneGraphAPI::Mass::GetEntityView(Child).HasTag<FMassLightSceneProxyCreatedTag>();
 	};
-	// One tick for the setup pass to add the render-state fragment, one for the create pass to add the proxy and the tag.
+	// Two frames cover the entity's deferred creation and the pass that adds the render-state fragment, the proxy and the tag.
 	UTEST_TRUE(TEXT("The light's proxy is created"), TickAndHasProxyTag(2));
 
 	Light->SetIntensity(Eaccessor{}, 42.0);
@@ -254,7 +253,7 @@ bool FSceneGraphMassLightAssetsChangeSwapsSharedFragmentTest::RunTest(const FStr
 	{
 		for (int32 Index = 0; Index < TickCount; ++Index)
 		{
-			Fixture.WorldWrapper.TickTestWorld();
+			Fixture.TickWorldAndSendEndOfFrameUpdates();
 		}
 		return UE::SceneGraphAPI::Mass::GetEntityView(Child).HasTag<FMassLightSceneProxyCreatedTag>();
 	};
@@ -299,8 +298,8 @@ bool FSceneGraphMassLightComponentRemovalStripsFragmentsTest::RunTest(const FStr
 		return false;
 	}
 	UTEST_TRUE(TEXT("Adding the light entity to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
-	Fixture.WorldWrapper.TickTestWorld();
-	Fixture.WorldWrapper.TickTestWorld();
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
 	UTEST_TRUE(TEXT("The light's proxy is created"), UE::SceneGraphAPI::Mass::GetEntityView(Child).HasTag<FMassLightSceneProxyCreatedTag>());
 
 	// The entity stays in the scene: this is the path where the component's own removal must strip what it published.
@@ -312,7 +311,7 @@ bool FSceneGraphMassLightComponentRemovalStripsFragmentsTest::RunTest(const FStr
 	TestNull(TEXT("The influence fragment is gone"), View.GetFragmentDataPtr<FMassLightInfluenceFragment>());
 	TestNull(TEXT("The const shared assets fragment is gone"), View.GetConstSharedFragmentDataPtr<FMassLightAssetsFragment>());
 	// The destroy observers strip the render state and defer the created tag removal to the next flush.
-	Fixture.WorldWrapper.TickTestWorld();
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
 	TestFalse(TEXT("The created tag is gone with the render state"), UE::SceneGraphAPI::Mass::GetEntityView(Child).HasTag<FMassLightSceneProxyCreatedTag>());
 
 	UTEST_TRUE(TEXT("Removing the entity from the scene succeeds"), Child->RemoveFromParentNative());
@@ -448,7 +447,7 @@ bool FSceneGraphMassLightEditorWorldLateLightPublishesTypedElementTest::RunTest(
 
 	verse::sphere_light_component* Light = Child->GetOrCreateComponentByType<verse::sphere_light_component>();
 	UTEST_NOT_NULL(TEXT("The light component"), Light);
-	Fixture.WorldWrapper.TickTestWorld();
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
 
 	const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
 	UTEST_TRUE(TEXT("The entity keeps its Mass representation"), View.IsValid());

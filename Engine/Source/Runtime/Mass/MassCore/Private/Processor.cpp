@@ -416,6 +416,23 @@ bool UMassProcessor::DoesAnyArchetypeMatchOwnedQueries(const FMassEntityManager&
 	return false;
 }
 
+bool UMassProcessor::HasPendingWork(const FMassEntityManager& EntityManager)
+{
+	if (OwnedQueries.IsEmpty())
+	{
+		return true;
+	}
+	for (FMassEntityQuery* QueryPtr : OwnedQueries)
+	{
+		CA_ASSUME(QueryPtr);
+		if (QueryPtr->HasMatchingEntities())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void UMassProcessor::PostInitProperties()
 {
 	// Capture constructor-set hard deps before Super::PostInitProperties calls LoadConfig

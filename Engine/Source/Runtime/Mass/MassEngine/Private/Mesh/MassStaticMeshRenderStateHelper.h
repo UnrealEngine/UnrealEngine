@@ -75,11 +75,12 @@ public:
 	virtual UMaterialInterface* GetMaterial(int32 MaterialIndex) const override;
 	virtual int32 GetNumMaterials() const override;
 	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
+	/** Marks the helper released, after which GetStaticMesh reports no mesh (see NotifyRenderStateChanged). */
+	virtual void OnReleased() override;
 #if WITH_EDITOR
 	/**
 	 * Emits the static-mesh reverse-lookup change notify on top of the base primitive notify.
-	 * Suppressed while DestroyRenderState runs: the change notify's queued drain dereferences this helper (GetUObject / GetStaticMesh),
-	 * which a helper being torn down cannot survive - the destroy path emits the dereference-free unregistration instead.
+	 * Suppressed while DestroyRenderState runs, which emits the key-only unregistration instead.
 	 */
 	virtual void NotifyRenderStateChanged() override;
 #endif
@@ -120,8 +121,13 @@ protected:
 	TArray<FStaticMeshComponentLODInfo> LODData;
 #endif
 
+	/**
+	 * Set by OnReleased: the entity may be gone, so GetStaticMesh returns nullptr instead of resolving the fragment-backed desc.
+	 * The other desc getters are not guarded.
+	 */
+	bool bReleased = false;
 #if WITH_EDITOR
-	/** True for the duration of DestroyRenderState, so NotifyRenderStateChanged can skip the notify whose drain would dereference this dying helper. */
+	/** True for the duration of DestroyRenderState, so NotifyRenderStateChanged skips the change notify the teardown would otherwise raise. */
 	bool bDestroyingRenderState = false;
 #endif
 

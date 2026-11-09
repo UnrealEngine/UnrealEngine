@@ -332,7 +332,8 @@ bool FSceneGraphMassEditorMoveThenLevelChangeTest::RunTest(const FString& Parame
 	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(0.3f));
 
 	// Drag steps through the editor path, each removing and re-adding the entity.
-	// The editor loop runs the Mass phases in between.
+	// The editor loop runs the Mass simulation phases in between.
+	// A headless editor draws no viewport, so each step and the check below send the end-of-frame updates themselves to run the pass at a known point of the step.
 	for (int32 Step = 1; Step <= 3; ++Step)
 	{
 		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, State, Step]()
@@ -343,6 +344,11 @@ bool FSceneGraphMassEditorMoveThenLevelChangeTest::RunTest(const FString& Parame
 			{
 				AddError(FString::Printf(TEXT("The entity or its transform component is gone before move step %d"), Step));
 				return true;
+			}
+			// Send the end-of-frame updates first, so the entity the previous step re-added has its render state before this move removes it again.
+			if (UWorld* StepWorld = Entity->GetWorld())
+			{
+				StepWorld->SendAllEndOfFrameUpdates();
 			}
 			FTransform Moved = TransformComponent->GetGlobalFTransform();
 			Moved.AddToTranslation(FVector(10.0 * Step, 0.0, 0.0));
@@ -359,6 +365,10 @@ bool FSceneGraphMassEditorMoveThenLevelChangeTest::RunTest(const FString& Parame
 		{
 			AddError(TEXT("The entity is gone after the editor moves"));
 			return true;
+		}
+		if (UWorld* World = Entity->GetWorld())
+		{
+			World->SendAllEndOfFrameUpdates();
 		}
 		if (HasRunCreatePasses(*this, Entity, State->Kind))
 		{

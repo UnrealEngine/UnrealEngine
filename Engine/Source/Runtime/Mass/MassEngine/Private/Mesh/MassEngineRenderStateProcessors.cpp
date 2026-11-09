@@ -28,6 +28,12 @@
 
 namespace UE::MassEngine::RenderState::Private
 {
+	// The one predicate behind the create processor's work gate and its Execute guard.
+	static bool SceneAcceptsProxies(const FMassEntityManager& EntityManager)
+	{
+		return UE::MassEngine::GetScene(EntityManager) != nullptr && UE::MassEngine::IsScenePurged(EntityManager.GetWorld()) == false;
+	}
+
 	// Keeps stolen render state helpers alive until BeginCleanup deletes them on the game thread, once the render thread has drained.
 	// Chosen over a ticker hop because it survives engine shutdown; see the call site for what the fence does not cover.
 	class FMassRenderStateHelperCleanup : public FDeferredCleanupInterface
@@ -236,8 +242,8 @@ namespace UE::MassEngine::RenderState::Private
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
 			RenderStateFragments[*EntityIt].GetRenderStateHelper().DestroyRenderState(DestroyContext);
-			// A stolen helper outlives its entity, but its fragment getters resolve through the dead EntityHandle:
-			// Nothing on it may be called after this point.
+			// A stolen helper outlives its entity, but its fragment getters resolve through the dead EntityHandle.
+			// Only GetStaticMesh guards for that, answering nullptr once released for the editor object-cache drain (see OnReleased).
 			// It is kept alive only so the scene's raw FPrimitiveSceneInfoData pointer stays valid until the deferred delete.
 			HelpersPendingRelease.Add(RenderStateFragments[*EntityIt].ReleaseRenderStateHelper());
 			if (!bEntityDestroyed)
@@ -257,6 +263,7 @@ UMassSetupRenderStateProcessor::UMassSetupRenderStateProcessor(const FObjectInit
 	// The kinds' setups read class default objects and build render-state helpers, both game-thread state.
 	bRequiresGameThreadExecution = true;
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
+	SetProcessingPhaseName(UE::MassEngine::EndOfFrameStageNames::Setup);
 	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::SetupRenderState;
 
 	UE::MassEngine::RenderState::Private::RegisterBindingQueries(*this, BindingQueries);
@@ -303,27 +310,16 @@ UMassCreateRenderStateProcessor::UMassCreateRenderStateProcessor(const FObjectIn
 {
 	bRequiresGameThreadExecution = true; // @todo revisit if the execution is required on game thread
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
+	// The Apply stage, after Setup, whose end-of-stage command flush lands the derived render-state fragments this pass consumes.
+	SetProcessingPhaseName(UE::MassEngine::EndOfFrameStageNames::Apply);
 	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::CreateRenderState;
+	// Orders this pass after the setup group when a config override returns both to one tick-group phase.
 	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::SetupRenderState);
 	// Runs after dirty consumption and PSO-precache invalidation so per-frame state is deterministic before creation.
 	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::UpdateRenderState);
 
 	UE::MassEngine::RenderState::Private::RegisterBindingQueries(*this, BindingQueries);
 }
-
-#if WITH_EDITOR
-void UMassCreateRenderStateProcessor::InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager)
-{
-	Super::InitializeInternal(Owner, EntityManager);
-
-	// Proxy creation notifies the editor object cache with a raw helper pointer, which is only safe outside the end-of-frame queue window
-	// where it would be deferred onto a FIFO with no removal API (see FMassBaseStaticMeshRenderStateHelper::NotifyRenderStateChanged).
-	// a name-registered phase resolves to MAX and passes; whether it runs inside the end-of-frame queue window is its driver's to guarantee
-	ensureMsgf(GetResolvedProcessingPhase() != EMassProcessingPhase::FrameEnd,
-		TEXT("%s must not run in the FrameEnd processing phase: render state creation would queue editor object-cache events that can outlive the entity they point at. Move it to a phase that precedes end-of-frame updates."),
-		*GetClass()->GetName());
-}
-#endif // WITH_EDITOR
 
 void UMassCreateRenderStateProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
@@ -341,11 +337,18 @@ void UMassCreateRenderStateProcessor::ConfigureQueries(const TSharedRef<FMassEnt
 	}
 }
 
+bool UMassCreateRenderStateProcessor::HasPendingWork(const FMassEntityManager& EntityManager)
+{
+	// The entities stay untagged while the pass waits for a scene (see Execute), so the query match alone would keep the stage running.
+	return UE::MassEngine::RenderState::Private::SceneAcceptsProxies(EntityManager) && Super::HasPendingWork(EntityManager);
+}
+
 void UMassCreateRenderStateProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext)
 {
 	// The editor world keeps ticking while PIE runs with its scene purged.
 	// The placeholder scene would drop any proxy created now, so the whole pass waits for UWorld::RestoreScene with its entities untagged in the query.
-	if (UE::MassEngine::IsScenePurged(EntityManager.GetWorld()))
+	// A world without a scene never draws, so its entities stay untagged too.
+	if (UE::MassEngine::RenderState::Private::SceneAcceptsProxies(EntityManager) == false)
 	{
 		return;
 	}
@@ -382,7 +385,10 @@ UMassRenderStateDirtyUpdateProcessor::UMassRenderStateDirtyUpdateProcessor(const
 {
 	bRequiresGameThreadExecution = true; // @todo revisit if the execution is required on game thread
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
+	// The Apply stage, after Setup, so the frame's publications and the derived fragments the Setup stage landed are both in place.
+	SetProcessingPhaseName(UE::MassEngine::EndOfFrameStageNames::Apply);
 	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::UpdateRenderState;
+	// Orders this pass after the setup group when a config override returns both to one tick-group phase.
 	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::SetupRenderState);
 
 	// The base class registered EntityQuery, which serves the first binding.

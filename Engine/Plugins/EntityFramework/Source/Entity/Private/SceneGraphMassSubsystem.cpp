@@ -9,6 +9,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Mass/ArchetypeCompositionTypes.h"
 #include "Mass/EntityManager.h"
+#include "MassEndOfFrameSubsystem.h"
 #include "MassEntitySubsystem.h"
 #include "SceneGraphMassLog.h"
 
@@ -46,6 +47,22 @@ void USceneGraphMassSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 			});
 	}
 
+	// The window's last node: after the transform computation the Setup stage publishes and the component proxy updates.
+	UMassEndOfFrameSubsystem* EndOfFrameSubsystem = Collection.InitializeDependency<UMassEndOfFrameSubsystem>();
+	if (EndOfFrameSubsystem != nullptr && ExecutionSubsystem != nullptr && ExecutionSubsystem->GetEndFrame() != nullptr)
+	{
+		EndOfFramePassNode = ExecutionSubsystem->GetEndFrame()->GetPostPhase().RegisterFunction(FName(TEXT("MassEndOfFramePass"))
+			, [WeakSubsystem = TWeakObjectPtr<UMassEndOfFrameSubsystem>(EndOfFrameSubsystem)](float /*DeltaTime*/)
+			{
+				if (UMassEndOfFrameSubsystem* Subsystem = WeakSubsystem.Get())
+				{
+					// The node joins the graph at the execution manager's next Execute, so the subsystem's own listener covers the sends until this first run.
+					Subsystem->ReleaseEndOfFramePoint();
+					Subsystem->SendEndOfFrameUpdates();
+				}
+			});
+	}
+
 	// Archetype creation is the one event every SceneGraph entity build goes through, deferred or batched.
 	// It fires per world only for compositions not seen before, so the check costs one bit test per new archetype and nothing per entity.
 	if (UMassEntitySubsystem* EntitySubsystem = Collection.InitializeDependency<UMassEntitySubsystem>())
@@ -59,6 +76,7 @@ void USceneGraphMassSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 void USceneGraphMassSubsystem::Deinitialize()
 {
 	TransformQueue.Release();
+	ReleaseEndOfFramePassNode();
 
 	if (const TSharedPtr<FMassEntityManager> EntityManager = ObservedEntityManager.Pin())
 	{
@@ -68,6 +86,22 @@ void USceneGraphMassSubsystem::Deinitialize()
 	OnNewArchetypeHandle.Reset();
 
 	Super::Deinitialize();
+}
+
+void USceneGraphMassSubsystem::BeginDestroy()
+{
+	// A world purged without CleanupWorld skips Deinitialize, so the node comes off here.
+	ReleaseEndOfFramePassNode();
+	Super::BeginDestroy();
+}
+
+void USceneGraphMassSubsystem::ReleaseEndOfFramePassNode()
+{
+	// Tolerates an execution manager that is already gone at shutdown.
+	if (FExecutionManager* ExecutionManager = FExecutionManager::TryGet())
+	{
+		ExecutionManager->Unregister(EndOfFramePassNode);
+	}
 }
 
 void USceneGraphMassSubsystem::OnWorldBeginPlay(UWorld& InWorld)

@@ -145,6 +145,7 @@ UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::UMassInstantiateStat
 {
 	bRequiresGameThreadExecution = true; // @todo revisit if the execution is required on game thread
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
+	SetProcessingPhaseName(UE::MassEngine::EndOfFrameStageNames::Setup);
 	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::SetupRenderState;
 }
 
@@ -477,8 +478,8 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 #endif // WITH_EDITOR
 
 			RenderPrimitiveFragment.bIsVisible = true;
-			// Bounds are left to UMassCreateRenderStateProcessor, which computes them before building the proxy later in this same phase tick
-			// (SetupRenderState, then CreateRenderState via ExecuteAfter). Nothing reads them in between.
+			// Bounds are left to UMassCreateRenderStateProcessor, which computes them before building the proxy in the Apply stage.
+			// Nothing reads them in between.
 
 			RenderStateFragment.CreateRenderStateHelper<FMassISMRenderStateHelper>(ISMEntityHandle, &EntityManager, RenderPrimitiveFragment, Batch.OverrideMaterialsFragment, ISMDescFragment);
 		}
@@ -495,7 +496,11 @@ UMassDirtyRenderISMInstanceProcessor::UMassDirtyRenderISMInstanceProcessor(const
 	// The sibling render state processors all declare this; this one did not.
 	bRequiresGameThreadExecution = true;
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
-	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::SetupRenderState;
+	// The Apply stage, after Setup, so the frame's publications, physics-written poses included, are in place when the slots are rewritten.
+	SetProcessingPhaseName(UE::MassEngine::EndOfFrameStageNames::Apply);
+	// The create pass runs after the update group, so a group this pass re-keys is created with its slots already settled.
+	// A group the slow path tears down comes back at the next pass.
+	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::UpdateRenderState;
 }
 
 void UMassDirtyRenderISMInstanceProcessor::InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager)
@@ -651,7 +656,7 @@ void UMassDirtyRenderISMInstanceProcessor::SignalEntities(FMassEntityManager& En
 
 	// Only groups still carrying a live proxy: the bounds feed UpdateInstances through BuildSceneDesc, so they must be rebuilt on the line before it.
 	// Groups the slow path tore down are skipped instead - UpdateInstances would no-op on the null proxy, and the bounds get overwritten by
-	// UMassCreateRenderStateProcessor once the deferred tag removal flushes, which is the next phase tick rather than this one.
+	// UMassCreateRenderStateProcessor on the next end-of-frame pass, once this pass's end flush lands the deferred tag removal.
 	// Emptied groups are skipped too, their deferred destroy taking the proxy with it.
 	for (const FMassEntityHandle GroupHandle : GroupsToRefresh)
 	{

@@ -156,7 +156,9 @@ namespace UE::SceneGraphAPI::Mass
 
 	/**
 	 * Records a new global transform for the entity's FTransformFragment; marks before the flush coalesce into one write and one signal.
-	 * Published by the next pass of the world's publication node (PrePhysics execution phase, owned by USceneGraphMassSubsystem) that runs outside Mass processing.
+	 * Published by the next publication pass.
+	 * The world's PrePhysics publication node (owned by USceneGraphMassSubsystem) publishes inside the world tick.
+	 * USceneGraphTransformPublicationProcessor publishes from the Setup stage of the Mass end-of-frame pass at the world's end-of-frame point.
 	 * Dropped instead when the Mass representation is replaced or destroyed first, the archetype carries no FTransformFragment,
 	 * or the world has no live publication node (no subsystem, failed registration, or tearing down).
 	 * Before the Mass entity exists the value replaces the pending FTransformFragment initialization value when one exists;
@@ -170,8 +172,11 @@ namespace UE::SceneGraphAPI::Mass
 	/**
 	 * Publishes the world's pending transforms recorded by MarkTransformDirty:
 	 * writes each queued entity's FTransformFragment and raises a single batched TransformChanged signal.
-	 * The world's publication node calls this every PrePhysics pass; tests and manual flushes call it directly.
-	 * Entries stay queued while Mass processing is in flight; a world with no Mass entity subsystem left drops them.
+	 * The world's publication node calls this every PrePhysics pass.
+	 * USceneGraphTransformPublicationProcessor calls it at the start of the Setup stage of every Mass end-of-frame pass.
+	 * Tests and manual flushes call it directly.
+	 * While Mass is processing, the publication goes through a deferred command that the end flush of the run in flight lands.
+	 * A world with no Mass entity subsystem left drops the entries.
 	 * Game thread only.
 	 */
 	UE_API void FlushDirtyTransforms(TNotNull<UWorld*> World);

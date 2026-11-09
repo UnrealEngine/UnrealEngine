@@ -4,6 +4,7 @@
 
 #include "Mass/EntityQuery.h"
 #include "Mass/ObserverProcessor.h"
+#include "Mass/Processor.h"
 #include "SceneGraphMassTestTypes.generated.h"
 
 namespace verse
@@ -196,5 +197,64 @@ protected:
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	// Initialized as Query(*this) in the constructor; no default member initializer, it would always be discarded.
+	FMassEntityQuery Query;
+};
+
+/**
+ * Test-only end-of-frame stage processor recording every execution and the DeltaTime the pass handed out.
+ * It owns no query and answers the stage work gate with bHasPendingWork, true unless a test flips it.
+ * Declared outside WITH_DEV_AUTOMATION_TESTS because UHT cannot conditionally compile UCLASSes.
+ * It never auto-registers and is only ever appended to a stage by the tests.
+ */
+UCLASS(MinimalAPI)
+class UEntityMassEndOfFrameRecordingTestProcessor : public UMassProcessor
+{
+	GENERATED_BODY()
+
+	UEntityMassEndOfFrameRecordingTestProcessor();
+
+public:
+	int32 ExecutionCount = 0;
+	float LastDeltaTime = -1.f;
+	bool bHasPendingWork = true;
+
+	virtual bool HasPendingWork(const FMassEntityManager& EntityManager) override
+	{
+		return bHasPendingWork;
+	}
+
+protected:
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override {}
+	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+};
+
+/** Test-only fragment UEntityMassEndOfFrameQueryTestProcessor requires. */
+USTRUCT()
+struct FEntityMassEndOfFrameTestFragment : public FMassFragment
+{
+	GENERATED_BODY()
+};
+
+/**
+ * Test-only end-of-frame stage processor whose query requires FEntityMassEndOfFrameTestFragment, counting its executions.
+ * Pruning is off, so its execution proves its stage ran rather than that its query matched.
+ * Declared outside WITH_DEV_AUTOMATION_TESTS because UHT cannot conditionally compile UCLASSes.
+ * It never auto-registers and is only ever appended to a stage by the tests.
+ */
+UCLASS(MinimalAPI)
+class UEntityMassEndOfFrameQueryTestProcessor : public UMassProcessor
+{
+	GENERATED_BODY()
+
+	UEntityMassEndOfFrameQueryTestProcessor();
+
+public:
+	int32 ExecutionCount = 0;
+
+protected:
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+
+	// Initialized as Query(*this) in the constructor, since the query registers with its owning processor.
 	FMassEntityQuery Query;
 };

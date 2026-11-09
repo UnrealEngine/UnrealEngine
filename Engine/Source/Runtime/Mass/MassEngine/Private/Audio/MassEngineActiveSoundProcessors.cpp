@@ -83,6 +83,8 @@ UMassActiveSoundCreateProcessor::UMassActiveSoundCreateProcessor(const FObjectIn
 {
 	// Nothing here touches the audio device: the pass only stages a composition change, which the command buffer applies at flush time.
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
+	// The Apply stage of the Mass end-of-frame pass, with the render-state consumers of the same signals: a paused or TimeOnly world then drains the sound signals too.
+	SetProcessingPhaseName(UE::MassEngine::EndOfFrameStageNames::Apply);
 	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::CreateRenderState;
 	// Matches the light path: the update group runs first, so a change published in the same frame as the creation is already in the fragments the first start reads.
 	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::UpdateRenderState);
@@ -117,6 +119,8 @@ UMassActiveSoundStartProcessor::UMassActiveSoundStartProcessor(const FObjectInit
 	// FAudioDevice::AddNewActiveSound and the id-keyed commands hop to the audio thread themselves, but they must be called from the game thread.
 	bRequiresGameThreadExecution = true;
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
+	// The Apply stage of the Mass end-of-frame pass, with the create pass (see UMassActiveSoundCreateProcessor).
+	SetProcessingPhaseName(UE::MassEngine::EndOfFrameStageNames::Apply);
 	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::UpdateRenderState;
 	// Pinned ahead of the signal pass so a play signalled in the frame of the first start lands on a started sound.
 	ExecutionOrder.ExecuteBefore.Add(UMassActiveSoundUpdateProcessor::StaticClass()->GetFName());
@@ -177,6 +181,8 @@ UMassActiveSoundUpdateProcessor::UMassActiveSoundUpdateProcessor(const FObjectIn
 {
 	bRequiresGameThreadExecution = true;
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
+	// The Apply stage of the Mass end-of-frame pass, with the create pass (see UMassActiveSoundCreateProcessor).
+	SetProcessingPhaseName(UE::MassEngine::EndOfFrameStageNames::Apply);
 	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::UpdateRenderState;
 }
 

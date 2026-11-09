@@ -15,7 +15,8 @@ struct FMassExecutionContext;
 /**
  * Gives every entity that has audio fragments and no playback state yet the state the other audio passes address it through.
  *
- * Runs in the CreateRenderState group: the audio passes need the setup-then-create-then-update ordering the render state groups already express.
+ * Runs in the CreateRenderState group of the Apply stage of the Mass end-of-frame pass, after the update group like the render state passes.
+ * A sound in a paused or TimeOnly world therefore starts and follows its entity like a mesh does.
  * There is no separate setup pass as the light path has: an FActiveSound is built straight from the fragments,
  * with no cold desc worth deriving once and keeping.
  * Entities stay in the query until tagged, so an entity is picked up exactly once.
@@ -40,7 +41,8 @@ protected:
  *
  * Separate from the create pass because the FActiveSound must not exist before the fragment that holds the id it is stopped through:
  * the create pass defers that fragment, and a deferred add is dropped whole when the entity or its audio fragments go away in the same flush.
- * The first start therefore lands on the frame after the create pass, once the flush has put the two on the entity together.
+ * The first start therefore lands in the end-of-frame pass after the create pass, once the flush has put the two on the entity together.
+ * Runs in the UpdateRenderState group of the Apply stage of the Mass end-of-frame pass, so it also runs in paused and TimeOnly worlds.
  *
  * Separate from the update pass because that one is signal-driven and only visits entities signalled that frame,
  * while the first start has no signal: the pre-scene publish raises none, and the pending tag picks every new entity up in one batch instead.
@@ -63,6 +65,7 @@ protected:
 
 /**
  * Applies a change of the authored audio state to the live sound.
+ * Runs in the UpdateRenderState group of the Apply stage of the Mass end-of-frame pass.
  *
  * Listens for:
  * - UE::Mass::Signals::TransformChanged, which moves the sound

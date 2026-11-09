@@ -204,6 +204,13 @@ public:
 
 	UE_API void GetArchetypesMatchingOwnedQueries(const FMassEntityManager& EntityManager, TArray<FMassArchetypeHandle>& OutArchetype);
 	UE_API bool DoesAnyArchetypeMatchOwnedQueries(const FMassEntityManager& EntityManager);
+	/**
+	 * Whether an Execute now would do anything.
+	 * By default, while entities match an owned query, or always when the processor owns none.
+	 * The host calls it on the game thread, outside processing and outside a command flush, possibly every frame, and skips a stage whose processors have none.
+	 * The default refreshes the owned queries' archetype cache (FMassEntityQuery::HasMatchingEntities), hence the contract.
+	 */
+	UE_API virtual bool HasPendingWork(const FMassEntityManager& EntityManager);
 	int32 GetOwnedQueriesNum() const;
 
 	/**
