@@ -110,7 +110,7 @@ BEGIN_DEFINE_DERIVED_SPEC(FEntityPrefabConcreteSpecifierTestsFixture, FPrefabTes
 
 	FString MakeTempPackageName(const FString& Name)
 	{
-		const FString PackageName = TempPackageRoot + Name + FGuid::NewGuid().ToString(EGuidFormats::Short);
+		const FString PackageName = TempPackageRoot + Name + FGuid::NewGuid().ToString(EGuidFormats::Digits);
 		TempPackageFilenames.Add(FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension()));
 		return PackageName;
 	}

@@ -404,7 +404,7 @@ namespace FReferenceValueEditorTests
 				TedsUiOverrideCVar->Set(true, ECVF_SetByCode);
 			}
 
-			const FString Name = TEXT("ReferenceValuePrefab_") + FGuid::NewGuid().ToString(EGuidFormats::Short);
+			const FString Name = TEXT("ReferenceValuePrefab_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
 			Prefab = UE::SceneGraphUtil::CreatePrefabOfType(TSubclassOf<verse::entity>(verse::reference_value_test_entity::StaticClass()), Name, FString(TEXT("/Game")) / Name);
 			if (TestNotNull(TEXT("Prefab"), Prefab))
 			{
@@ -771,7 +771,7 @@ namespace FReferenceValueEditorTests
 
 			It("Pasting an entry from another prefab copies it", [this]()
 			{
-				const FString Name = TEXT("ReferenceValueSourcePrefab_") + FGuid::NewGuid().ToString(EGuidFormats::Short);
+				const FString Name = TEXT("ReferenceValueSourcePrefab_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
 				UEntityPrefab* SourcePrefab = UE::SceneGraphUtil::CreatePrefabOfType(TSubclassOf<verse::entity>(verse::reference_value_test_entity::StaticClass()), Name, FString(TEXT("/Game")) / Name);
 				if (!TestNotNull(TEXT("Source prefab"), SourcePrefab))
 				{
@@ -862,7 +862,7 @@ namespace FReferenceValueEditorTests
 				Chain.SetActiveMemberPropertyNode(ReferencesProperty);
 				UE::SendOverridePropertyEvent(RootComponent, FPropertyChangedEvent(ReferencesProperty, EPropertyChangeType::ValueSet), Chain);
 
-				const FString Name = TEXT("EntityReferencePrefab_") + FGuid::NewGuid().ToString(EGuidFormats::Short);
+				const FString Name = TEXT("EntityReferencePrefab_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
 				UEntityPrefab* ReferencePrefab = UE::SceneGraphUtil::CreatePrefabOfType(TSubclassOf<verse::entity>(verse::reference_value_test_entity::StaticClass()), Name, FString(TEXT("/Game")) / Name);
 				if (!TestNotNull(TEXT("Reference prefab"), ReferencePrefab))
 				{

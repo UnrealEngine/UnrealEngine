@@ -47,7 +47,7 @@ namespace FEntityOverrideOperationsTests
 	
 	static void MakeGloballyUniqueTestAssetPathName(const FString& Path, FString& PackageName, FString& Name)
 	{
-		Name = Name+FGuid::NewGuid().ToString(EGuidFormats::Short);
+		Name = Name+FGuid::NewGuid().ToString(EGuidFormats::Digits);
 		PackageName = Path / Name; 
 	}
 	
