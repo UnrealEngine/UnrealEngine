@@ -267,7 +267,8 @@ function notice(text) {
   n.textContent = n.hidden ? text : n.textContent + ' ' + text;
   n.hidden = false;
 }
-// A note for the playing page (a line under the bar is gone once the cover lifts): shown when the cover lifts, under the key hint,
+// A note for the playing page (a line under the bar is gone once the cover lifts): shown when the cover lifts, under the key hint
+// (index.html #corner stacks them, so a sound prompt that shows after it moves it down instead of covering it),
 // for 10 s or until its x is clicked; on a harness run (no cover) when the game is ready, so its captures show it. One at a
 // time: a later note replaces one not shown yet
 let toastText = '';
@@ -281,7 +282,6 @@ function showToast() {
   $('toast-text').textContent = toastText;
   console.log('PAGE TOAST ' + toastText);
   toastText = '';
-  box.style.top = hint.hidden || !hint.getBoundingClientRect ? '' : Math.round(hint.getBoundingClientRect().bottom + 8) + 'px';
   box.hidden = false;
   let timer = 0;
   const close = () => {
