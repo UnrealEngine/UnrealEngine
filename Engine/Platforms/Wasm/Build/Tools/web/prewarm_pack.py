@@ -407,13 +407,13 @@ def fresh_sibling(path: Path) -> bool:
 
 def write_sibling(path: Path, data: bytes, with_brotli: bool, vouched: bool, missing: list) -> int:
     """The Brotli sibling of a file whose bytes are now data, as the stage has them: in a stage packaged with Brotli one
-    written from data as UAT writes it (where Brotli takes the file below 90 %), or, without the brotli module, the one there
+    written from data as UAT writes it (where Brotli takes the file below 75 %), or, without the brotli module, the one there
     only where the caller vouches for it (else it goes and the file is named in missing); none in a stage without them. A
     sibling of other bytes never stays, since some hosts serve a .br in place of its file whatever its age (the .htaccess
     and nginx templates, the R2 worker). Returns the sibling's size, 0 for none."""
     sibling = path.with_name(path.name + ".br")
     compressed = brotli_bytes(data) if with_brotli else None
-    if compressed is not None and len(compressed) < len(data) * 0.9:
+    if compressed is not None and len(compressed) < len(data) * 0.75:
         replace_file(sibling, compressed)
         return len(compressed)
     if with_brotli and compressed is None:
@@ -748,7 +748,7 @@ def selftest():
             for name in (url, other, "wasm-manifest.json", "wasm-cache.json"):
                 file, sibling = stage / name, stage / (name + ".br")
                 content = file.read_bytes()
-                shrinks = len(squeeze(content)) < len(content) * 0.9
+                shrinks = len(squeeze(content)) < len(content) * 0.75
                 # the earlier install's pack keeps a sibling that holds its bytes, also without the module; nothing else does
                 expect = with_br and shrinks and (module or name == other) and name != "wasm-cache.json"
                 assert sibling.exists() == expect, f"{name}.br: expected {expect} ({old_pack}, {with_br}, {module})"
