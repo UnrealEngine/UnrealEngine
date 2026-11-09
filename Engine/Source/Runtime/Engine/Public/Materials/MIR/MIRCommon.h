@@ -137,6 +137,9 @@ enum class EGraphProperties : uint8
 
 	// Some value reads the pixel normal.
 	ReadsPixelNormal = 1 << 1,
+
+	// Some value is impure (see FInstruction::IsPure), so this value is evaluated where its users are.
+	Impure = 1 << 2,
 };
 
 ENUM_CLASS_FLAGS(EGraphProperties);

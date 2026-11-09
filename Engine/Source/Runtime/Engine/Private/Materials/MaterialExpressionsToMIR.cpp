@@ -105,6 +105,7 @@
 #include "Materials/MaterialExpressionHsvToRgb.h"
 #include "Materials/MaterialExpressionIf.h"
 #include "Materials/MaterialExpressionIfThenElse.h"
+#include "Materials/MaterialExpressionLoop.h"
 #include "Materials/MaterialExpressionInverseLinearInterpolate.h"
 #include "Materials/MaterialExpressionIsOrthographic.h"
 #include "Materials/MaterialExpressionLength.h"
@@ -1925,6 +1926,62 @@ void UMaterialExpressionIfThenElse::Build(MIR::FEmitter& Em)
 	FValueRef OutputValue = Em.Branch(ConditionValue, ThenValue, ElseValue);
 
 	Em.Output(0, OutputValue);
+}
+
+FValueRef UMaterialExpressionLoop::GetIterationValue(MIR::FEmitter& Em)
+{
+	if (MIR::FValue* const* EmittedIterationValue = MaterialToMIR::FindExpressionState<MIR::FValue*>(Em, this))
+	{
+		return *EmittedIterationValue;
+	}
+
+	// The loop has the type of the connected Init, otherwise it iterates over float4 values. Its type doesn't depend on the
+	// variant of the expression asking for it, so the default variant is read.
+	// A pending Init reads as FInvalid, which Check returns too, so the caller's UE_MIR_CHECK defers the build.
+	const FValueRef InitValue = Em.TryInput(&Init, 0);
+	if (FValueRef ErrorValue = Em.Check(InitValue))
+	{
+		return ErrorValue;
+	}
+
+	const FValueRef IterationValue = Em.LoopIterationValue(InitValue ? InitValue->Type : MIR::FType::MakeFloatVector(4));
+	MaterialToMIR::GetExpressionState<MIR::FValue*>(Em, this) = IterationValue;
+	return IterationValue;
+}
+
+void UMaterialExpressionLoop::Build(MIR::FEmitter& Em)
+{
+	const FValueRef IterationValue = GetIterationValue(Em);
+	FValueRef InitValue = Em.TryInput(&Init);
+	FValueRef CountValue = Em.TryInput(&Count);
+	FValueRef NextValue = Em.Input(&Next);
+	FValueRef ConditionValue = Em.TryInput(&Condition);
+	UE_MIR_CHECK(Em, IterationValue, InitValue, CountValue, NextValue, ConditionValue);
+
+	if (!InitValue)
+	{
+		InitValue = Em.ConstantFloat(ConstInit);
+	}
+	if (!CountValue)
+	{
+		CountValue = Em.ConstantInt(ConstCount);
+	}
+
+	Em.Output(0, Em.Loop(IterationValue, InitValue, CountValue, NextValue, ConditionValue));
+}
+
+void UMaterialExpressionLoopIteration::Build(MIR::FEmitter& Em)
+{
+	if (!IsValid(Loop))
+	{
+		UE_MIR_ERROR(Em, TEXT("Loop Iteration does not reference a loop."));
+	}
+
+	const FValueRef IterationValue = Loop->GetIterationValue(Em);
+	UE_MIR_CHECK(Em, IterationValue);
+
+	Em.Output(0, Em.LoopIterationIndex(IterationValue));
+	Em.Output(1, IterationValue);
 }
 
 void UMaterialExpressionIf::Build(MIR::FEmitter& Em)

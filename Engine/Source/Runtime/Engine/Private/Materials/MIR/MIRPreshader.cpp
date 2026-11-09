@@ -1173,6 +1173,20 @@ struct FFirstUseWalker
 				WalkBlock(Branch->FalseBlock[EntryPointIndex]);
 				WalkTree(Branch->FalseArg);
 			}
+			// Loops nest their body block.  The emitter lowers the initial value and the loop header, then the body, the exit
+			// condition and the next iteration value.
+			else if (MIR::FLoop const* Loop = MIR::As<MIR::FLoop>(Instr))
+			{
+				Visited.Add(Instr);
+				WalkTree(Loop->InitArg);
+				WalkTree(Loop->CountArg);
+				WalkBlock(Loop->BodyBlock[EntryPointIndex]);
+				if (Loop->ConditionArg)
+				{
+					WalkTree(Loop->ConditionArg);
+				}
+				WalkTree(Loop->NextArg);
+			}
 			else
 			{
 				WalkTree(Instr);

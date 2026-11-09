@@ -295,6 +295,14 @@ static FString BuildUseLabel(const FValue* Value, int32 UseIndex)
 			return Uses[UseIndex];
 		}
 	}
+	if (Value->As<FLoop>())
+	{
+		static const TCHAR* Uses[] = { TEXT("init"), TEXT("count"), TEXT("value"), TEXT("next"), TEXT("condition") };
+		if (UseIndex >= 0 && UseIndex < 5)
+		{
+			return Uses[UseIndex];
+		}
+	}
 	if (Value->As<FOperator>())
 	{
 		static const TCHAR* Uses[] = { TEXT("a"), TEXT("b"), TEXT("c") };
@@ -561,7 +569,7 @@ void DebugDumpIRUseGraph(FStringView MaterialName, const MIR::FModule& Module)
 // Operator instruction which can have one, two or three arguments.
 static bool InstrHasVariableArgCount(MIR::EValueKind Kind)
 {
-	return Kind == MIR::VK_Operator;
+	return Kind == MIR::VK_Operator || Kind == MIR::VK_Loop;
 }
 
 // Helper struct to wrap the state used during IR to text dumping.
@@ -656,6 +664,7 @@ struct FDebugDumpIRState
 	void AppendGenericInstructionUses(FInstruction* Instr, int32 Indentation)
 	{
 		bool bAddComma = false;
+		TArray<const FBlock*, TInlineAllocator<2>> AppendedBlocks;
 		TConstArrayView<FValue*> Uses = Instr->GetUsesInStage(CurrentStage);
 		for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
 		{
@@ -680,8 +689,10 @@ struct FDebugDumpIRState
 			Out.Appendf(TEXT("%s "), *Use->Type.GetSpelling());
 
 			const FBlock* UseBlock = Instr->GetTargetBlockForUse(CurrentEntryPointIndex, UseIndex);
-			if (UseBlock != Instr->GetBlock(CurrentEntryPointIndex) && UseBlock->Instructions)
+			// Several uses can share a child block (e.g. a loop's next value and exit condition), so print it once.
+			if (UseBlock != Instr->GetBlock(CurrentEntryPointIndex) && UseBlock->Instructions && !AppendedBlocks.Contains(UseBlock))
 			{
+				AppendedBlocks.Add(UseBlock);
 				Out.Append(TEXT("{\n"));
 				AppendBlock(*UseBlock, Indentation + 1);
 

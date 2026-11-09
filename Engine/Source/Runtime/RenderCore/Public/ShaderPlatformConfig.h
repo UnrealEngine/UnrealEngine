@@ -86,6 +86,12 @@ public:
 			return VirtualTextureAdapterCompressQuality;
 		}
 
+		/** Maximum total number of iterations of the loops in a material shader, an iteration of a nested loop counting once per iteration of the loops around it. */
+		uint32 GetMaxMaterialLoopIterations() const
+		{
+			return MaxMaterialLoopIterations;
+		}
+
 		bool IsValid() const
 		{
 			return bValidShaderPlatform;
@@ -105,6 +111,7 @@ public:
 		bool bRuntimeVirtualTextureCompressDynamicQuality = false;
 		uint32 RuntimeVirtualTextureCompressQuality{};
 		uint32 VirtualTextureAdapterCompressQuality{};
+		uint32 MaxMaterialLoopIterations{};
 
 	protected:
 		bool bValidShaderPlatform = false;
@@ -182,6 +189,13 @@ public:
 	{
 		check(IsValid(Platform));
 		return PlatformConfigs[Platform].GetVirtualTextureAdapterCompressQuality();
+	}
+
+	/** Maximum total number of iterations of the loops in a material shader, an iteration of a nested loop counting once per iteration of the loops around it. Materials exceeding it fail to translate. */
+	static FORCEINLINE_DEBUGGABLE const uint32 GetMaxMaterialLoopIterations(const FStaticShaderPlatform Platform)
+	{
+		check(IsValid(Platform));
+		return PlatformConfigs[Platform].GetMaxMaterialLoopIterations();
 	}
 
 

@@ -163,6 +163,10 @@ public:
 	TSharedPtr< FUICommandInfo > SelectNamedRerouteUsages;
 	TSharedPtr<FUICommandInfo> CreateRerouteUsageFromDeclaration;
 
+	/** Loop helpers */
+	TSharedPtr<FUICommandInfo> CreateLoopIteration;
+	TSharedPtr<FUICommandInfo> SelectLoop;
+
 	/** Conversion between reroute nodes and local variables */
 	TSharedPtr< FUICommandInfo > ConvertRerouteToNamedReroute;
 	TSharedPtr< FUICommandInfo > ConvertNamedRerouteToReroute;

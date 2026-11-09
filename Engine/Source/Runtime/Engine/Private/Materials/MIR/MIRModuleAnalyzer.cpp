@@ -886,11 +886,26 @@ struct MIR::Internal::FModuleAnalyzer
 	// Running counter for texture collection type-prefix indices.
 	int32 NextCollectionTypePrefix{ 0 };
 
+	// The owner of the block-scoped value given each bit of FInstructionLinkage::ScopeMask in the entry point being
+	// analyzed, by bit index. A block-scoped value takes the next bit once its owner's priority uses are analyzed, before
+	// the values in the owner's blocks (see FInstruction::GetNumPriorityUses).
+	TArray<const MIR::FInstruction*, TInlineAllocator<MIR::MaxNumBlockScopedValues>> ScopeBitOwners;
+
+	// The bits of the block-scoped values whose owner is analyzed, in the entry point being analyzed. In a valid graph
+	// nothing analyzed after an owner depends on the values it scopes, until the owner is visited again for new components.
+	uint32 ClosedScopeBits{ 0 };
+
 	// Analyzer-side shorthand: resolves the source expression and subgraph that emitted Value via the
 	// metadata builder, then forwards to the shared reporter. Keeps analyze-time call sites compact.
 	void ReportError(const FValue* Value, FString Message)
 	{
 		const FMetadataBuilder::FValueSource Source = Params.MetadataBuilder->FindValueSource(Value);
+
+		// A value analyzed again for new components may find the same error again.
+		if (Module->GetErrors().ContainsByPredicate([&](const FModule::FError& Error) { return Error.Expression == Source.Expression && Error.Message.Contains(Message); }))
+		{
+			return;
+		}
 		Internal::ReportError(Module, Source.Expression, Source.Subgraph, MoveTemp(Message));
 	}
 
@@ -1385,6 +1400,95 @@ struct MIR::Internal::FModuleAnalyzer
 		MarkPreshaderOutFringe(&Preshader, Value);
 	}
 
+	// Returns the owner of the block-scoped value with the given bit.
+	const MIR::FInstruction* GetScopeOwner(uint32 ScopeBit) const
+	{
+		return ScopeBitOwners[FMath::CountTrailingZeros(ScopeBit)];
+	}
+
+	// Called when Owner visits the value it scopes to one of its blocks, before the values in that block. Gives the scoped
+	// value its bit on the first visit, and opens it again if Owner is visited again for new components. Returns false if
+	// there are too many block scopes.
+	bool OpenScope(const MIR::FInstruction* Owner, MIR::FInstructionLinkage& ScopedLinkage)
+	{
+		if (ScopedLinkage.ScopeMask == 0)
+		{
+			if (ScopeBitOwners.Num() == MIR::MaxNumBlockScopedValues)
+			{
+				ReportError(Owner, FString::Printf(TEXT("Too many block scopes, e.g. more than %d loops in a material output."), MIR::MaxNumBlockScopedValues));
+				return false;
+			}
+			ScopedLinkage.ScopeMask = 1u << ScopeBitOwners.Add(Owner);
+		}
+		if (GetScopeOwner(ScopedLinkage.ScopeMask) == Owner)
+		{
+			ClosedScopeBits &= ~ScopedLinkage.ScopeMask;
+		}
+		return true;
+	}
+
+	// Called when the new components of Instr are committed. Propagates the block-scoped values they depend on from its uses,
+	// checks those values are used inside their blocks, and closes the blocks of the values Instr scopes.
+	void CommitScopes(MIR::FInstruction* Instr, TConstArrayView<MIR::FValue*> Uses, MIR::FComponentMask NewComponents, int32 EntryPointIndex)
+	{
+		uint32 ScopeMask = 0;
+		uint32 OwnedScopeMask = 0;
+
+		// The block-scoped values available to this value: those whose owner is being analyzed.
+		const uint32 OpenScopeBits = uint32((uint64(1) << ScopeBitOwners.Num()) - 1) & ~ClosedScopeBits;
+		for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
+		{
+			// A block-scoped use is depended on through its scope even when none of its components are read (e.g. by a loop
+			// iteration index).
+			MIR::FInstruction* UseInstr = MIR::AsInstruction(Uses[UseIndex]);
+			if (!UseInstr || (!UseInstr->IsBlockScoped() && Instr->GetMaskReadFromUse(UseIndex, NewComponents) == 0))
+			{
+				continue;
+			}
+
+			// Depending on a use means depending on the block-scoped values it depends on. The use can't come to depend on the
+			// block-scoped values unavailable here.
+			uint32 UseScopeMask = 0;
+			if (!UseInstr->Linkage.IsEmpty())
+			{
+				MIR::FInstructionLinkage& UseLinkage = UseInstr->Linkage[EntryPointIndex];
+				UseScopeMask = UseLinkage.ScopeMask;
+				UseLinkage.UnavailableScopeMask |= ~OpenScopeBits;
+			}
+			if (UseInstr->IsBlockScoped() && UseScopeMask == 0)
+			{
+				ReportError(Instr, TEXT("A value is used outside of the block defining it, e.g. a loop iteration value or index is used outside of the loop, or by the initial value or count of its own loop, or the loop is never closed."));
+			}
+			ScopeMask |= UseScopeMask;
+
+			// Through a scoping use, those are the values this instruction scopes to its own blocks (e.g. a loop's iteration value).
+			if (!Instr->IsScopingUse(UseIndex))
+			{
+				continue;
+			}
+			if (UseScopeMask && GetScopeOwner(UseScopeMask) != Instr)
+			{
+				ReportError(Instr, TEXT("A value is scoped to more than one block, e.g. a loop is closed more than once."));
+				continue;
+			}
+			OwnedScopeMask |= UseScopeMask;
+		}
+
+		// The values an instruction scopes to its blocks are only available inside those blocks, so the instruction itself
+		// doesn't depend on them.
+		ScopeMask &= ~OwnedScopeMask;
+
+		// A value depending on a block-scoped value whose owner is analyzed, or newly depending on one that was unavailable to
+		// some of its users, is used outside of the owner's block. Its users don't report it again.
+		MIR::FInstructionLinkage& Linkage = Instr->Linkage[EntryPointIndex];
+		if (ScopeMask & (ClosedScopeBits | (Linkage.UnavailableScopeMask & ~Linkage.ScopeMask)))
+		{
+			ReportError(Instr, TEXT("A value is used outside of the block defining it, e.g. a value depending on a loop iteration is used outside of the loop, rather than through the loop result."));
+		}
+		Linkage.ScopeMask |= ScopeMask & ~ClosedScopeBits;
+		ClosedScopeBits |= OwnedScopeMask;
+	}
+
 	// Starting from the output instructions of each entry point, crawl the IR graph backwards in order
 	// to let each value analyze itself. A value is analyzed only after all its dependencies (its uses)
 	// have been analyzed first, so that when a value is analyzed it is guaranteed to have all the information
@@ -1426,6 +1530,7 @@ struct MIR::Internal::FModuleAnalyzer
 		const MIR::EValueFlags StageFlag = MIR::EValueFlags(1 << (int32)Stage);
 
 		// Refer to the stack top value/component mask.
+		const int32 TopStackIndex = DependencyStack.Num() - 1;
 		MIR::FValue* TopValue = DependencyStack.Last().Key;
 		MIR::FComponentMask TopMask = DependencyStack.Last().Value;
 
@@ -1455,11 +1560,23 @@ struct MIR::Internal::FModuleAnalyzer
 			PreAnalyze(TopValue);
 		}
 
+		MIR::FInstruction* TopInstr = MIR::AsInstruction(TopValue);
+		const int32 NumPriorityUses = TopInstr ? TopInstr->GetNumPriorityUses() : 0;
+
+		// The components live in the values this instruction scopes but not yet in this instruction.
+		MIR::FComponentMask FedBackComponents = 0;
+
 		// For each use this value has in current stage, make sure the use components we're interested in
 		// have been analyzed, otherwise push the dependency on the stack and bail out.
 		TConstArrayView<MIR::FValue*> Uses = TopValue->GetUsesInStage(Stage);
 		for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
 		{
+			// The priority uses are fully analyzed before the others are visited.
+			if (UseIndex == NumPriorityUses && DependencyStack.Last().Key != TopValue)
+			{
+				break;
+			}
+
 			// Some uses may be null. Ignore them.
 			MIR::FValue* UseValue = Uses[UseIndex];
 			if (!UseValue)
@@ -1475,9 +1592,22 @@ struct MIR::Internal::FModuleAnalyzer
 			}
 
 			// Make sure the use, if it's an instruction, has a chance to allocate its per-entry-point linkage data.
-			if (MIR::FInstruction* UseInstr = MIR::AsInstruction(UseValue))
+			MIR::FInstruction* UseInstr = MIR::AsInstruction(UseValue);
+			if (UseInstr)
 			{
 				UseInstr->AllocatePerEntryPointStorage(Module->GetNumEntryPoints(), Module->GetAllocator());
+			}
+
+			if (UseInstr && TopInstr && TopInstr->IsScopingUse(UseIndex))
+			{
+				if (!OpenScope(TopInstr, UseInstr->Linkage[EntryPointIndex]))
+				{
+					DependencyStack.Reset();
+					return;
+				}
+
+				// A scoped value is defined by this instruction, so its live components must be live in it too.
+				FedBackComponents |= GetVisitedComponents(UseValue, EntryPointIndex, Stage) & ~(AllComponentsVisited | NewComponentsToVisit);
 			}
 
 			// Compute the components that we need from this use but haven't been analyzed yet.
@@ -1489,6 +1619,13 @@ struct MIR::Internal::FModuleAnalyzer
 			}
 		}
 
+		// Visit this value again with the components fed back to it.
+		if (FedBackComponents != 0)
+		{
+			DependencyStack[TopStackIndex].Value |= FedBackComponents;
+			return;
+		}
+
 		// If some new dependency were pushed, defer this entry until they all return.
 		if (DependencyStack.Last().Key != TopValue)
 		{
@@ -1497,8 +1634,6 @@ struct MIR::Internal::FModuleAnalyzer
 
 		// All dependencies are resolved; we're ready to process the requested components for this value.
 		DependencyStack.Pop();
-
-		MIR::FInstruction* TopInstr = MIR::AsInstruction(TopValue);
 
 		// In some cases (e.g. Aggregate composites) the set of uses the value has depends on its component mask, which
 		// in turn depends on its uses. This is so that we can accurately identify what components of the composites are
@@ -1531,7 +1666,13 @@ struct MIR::Internal::FModuleAnalyzer
 			}
 			if (TopInstr)
 			{
+				// An impure instruction, and the values depending on it, are evaluated where their users are (see Step_LinkInstructions).
+				if (!TopInstr->IsPure())
+				{
+					Properties |= MIR::EGraphProperties::Impure;
+				}
 				TopInstr->Linkage[EntryPointIndex].GraphProperties |= Properties;
+				CommitScopes(TopInstr, Uses, NewComponentsToVisit, EntryPointIndex);
 			}
 		}
 
@@ -1616,6 +1757,8 @@ struct MIR::Internal::FModuleAnalyzer
 
 			FMemMark MemMark { FMemStack::Get() };
 			DependencyStack.Reset();
+			ScopeBitOwners.Reset();
+			ClosedScopeBits = 0;
 
 			// Remove instructions from the given entry point outputs that, due to semantic analysis of previous other, are found not to contribute to the end result.
 			// @massimo.tristano hoist this logic out of the analyzer into the translator driver or generalize the condition that decides which outputs are removed
@@ -2224,7 +2367,7 @@ struct MIR::Internal::FModuleAnalyzer
 		PerformBackwardPrecisionPropagation(OrderedValues);
 
 		// Initialize precision flag on values that were never analyzed, such as folded operations that never ended
-		// up in the output graph.  Needed before FinalizeConnectionInsightPrecision.
+		// up in the output graph.  Needed before FinalizeConnectionInsights.
 		//
 		// TODO: this should not work this way. ConnectionInsightOutputValues is debug-only editor insight data, so a
 		// translation pass has no business reading it, and the const_cast below is a symptom of that. The set of
@@ -2245,12 +2388,12 @@ struct MIR::Internal::FModuleAnalyzer
 		// Precision is final here (forward pass, backward propagation and texture read reconciliation are all done), so
 		// the per-value Analysis_HalfOperand flag can be resolved and the half/full math mix summed for the editor's
 		// stats grid.  Must stay after every pass that can move Analysis_Half, and before the flag's consumers
-		// (FinalizeConnectionInsightPrecision below, and the HLSL translator).
+		// (FinalizeConnectionInsights below, and the HLSL translator).
 		CountPrecisionUsage(OrderedValues);
 
 		// With precision analysis done, update bIsHalf from each producing value's Analysis_Half flag,
-		// so the graph editor can color half-precision wires.
-		Params.MetadataBuilder->FinalizeConnectionInsightPrecision();
+		// so the graph editor can color half-precision wires, and bInLoop from its scopes.
+		Params.MetadataBuilder->FinalizeConnectionInsights();
 
 		// If the material isn't preview and doesn't use expression shading models, or they aren't valid, initialize the shading models to the ones from the material.
 		if (Params.bIsMaterialGraphNodePreview)
@@ -2366,16 +2509,39 @@ struct MIR::Internal::FModuleAnalyzer
 		}
 	}
 
+	// Returns whether the block is one of the divergent blocks, or nested in one.
+	static bool IsInDivergentBlock(const MIR::FBlock* Block, TConstArrayView<const MIR::FBlock*> DivergentBlocks)
+	{
+		for (; Block && !DivergentBlocks.IsEmpty(); Block = Block->Parent)
+		{
+			if (DivergentBlocks.Contains(Block))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	// The IR graph has now been been fully produced and is valid. Proceed to link instructions together,
 	// placing each instruction into its own parent block. This is done in a way to put instructions in the
 	// narrowest possible scope that still puts them in an execution order that will occur after its dependencies
-	// have occurred.
+	// have occurred, unless the block prefers them outside (e.g. a loop body) and they don't depend on its scoped values.
 	//
-	// Linearizes the IR graph into ordered instruction lists, one per entry point.
-	void Step_LinkInstructions()
+	// Linearizes the IR graph into ordered instruction lists, one per entry point. Also bounds the cost of the loops: each entry
+	// point can run at most Params.MaxLoopIterations iterations in total, an iteration of a nested loop counting once per
+	// iteration of the loops around it. Counted here, as a loop not depending on the iteration of a loop around it is placed
+	// outside of it and doesn't multiply. Also checks that screen-space derivatives aren't placed in divergent blocks. Returns
+	// false if either check fails.
+	bool Step_LinkInstructions()
 	{
 		TArray<MIR::FInstruction*> PostOrder{};
+		const uint64 MaxLoopIterations = (uint64)Params.MaxLoopIterations;
 
+		// The blocks of the entry point that may run a different number of times in neighboring pixels (see
+		// FInstruction::HasDivergentScopes). The blocks nested in them are divergent too.
+		TArray<const MIR::FBlock*, TInlineAllocator<MIR::MaxNumBlockScopedValues>> DivergentBlocks;
+
+		bool bValid = true;
 		for (int32 EntryPointIndex = 0; EntryPointIndex < Module->GetNumEntryPoints(); ++EntryPointIndex)
 		{
 			FMemMark MemMark { FMemStack::Get() };
@@ -2383,6 +2549,10 @@ struct MIR::Internal::FModuleAnalyzer
 			CollectLiveInstructionsInPostOrder(EntryPointIndex, PostOrder);
 
 			MIR::FModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(EntryPointIndex);
+
+			EntryPoint.RootBlock.NumRuns = 1;
+			uint64 NumLoopIterations = 0;
+			DivergentBlocks.Reset();
 
 			for (MIR::FValue* Output : EntryPoint.Outputs)
 			{
@@ -2401,11 +2571,39 @@ struct MIR::Internal::FModuleAnalyzer
 			for (int32 Index = PostOrder.Num() - 1; Index >= 0; --Index)
 			{
 				MIR::FInstruction* Instr = PostOrder[Index];
-				MIR::FBlock* InstrBlock = Instr->Linkage[EntryPointIndex].Block;
-				Instr->Linkage[EntryPointIndex].Next = InstrBlock->Instructions;
+				MIR::FInstructionLinkage& Linkage = Instr->Linkage[EntryPointIndex];
+
+				// Leave the blocks preferring instructions outside of them, up to the innermost one whose scoped values the
+				// instruction depends on. Only walks while inside a block whose scoped values it doesn't depend on. Impure
+				// instructions, and the ones depending on them, stay where their users are, as moving the latter would move the
+				// former with them.
+				const bool bImpure = Instr->HasAccumulatedGraphProperties(MIR::EGraphProperties::Impure, EntryPointIndex);
+				for (const MIR::FBlock* Block = Linkage.Block; !bImpure && (Block->ScopeMask & ~Linkage.ScopeMask); Block = Block->Parent)
+				{
+					if (Linkage.ScopeMask & ~Block->Parent->ScopeMask)
+					{
+						break;
+					}
+					if (Block->Placement == MIR::EBlockPlacement::Outside)
+					{
+						Linkage.Block = Block->Parent;
+					}
+				}
+				MIR::FBlock* InstrBlock = Linkage.Block;
+
+				// Neighboring pixels may stop running a divergent block at different times, leaving the derivatives inside it
+				// undefined. Checked where the instruction is placed, as an instruction not depending on the iteration of a loop
+				// may still be placed in its body (e.g. an impure one).
+				if (EntryPoint.Stage != MIR::Stage_Vertex && Instr->UsesScreenSpaceDerivatives() && IsInDivergentBlock(InstrBlock, DivergentBlocks))
+				{
+					ReportError(Instr, TEXT("Screen-space derivatives (e.g. DDX/DDY, or a texture sample with automatic mip selection) cannot be used in a loop with an exit condition, as neighboring pixels may exit at different iterations."));
+					bValid = false;
+				}
+
+				Linkage.Next = InstrBlock->Instructions;
 				InstrBlock->Instructions = Instr;
 
-				ForEachLinkedUse(Instr, EntryPointIndex, EntryPoint.Stage, [Instr, InstrBlock, EntryPointIndex](int32 UseIndex, MIR::FInstruction* UseInstr)
+				ForEachLinkedUse(Instr, EntryPointIndex, EntryPoint.Stage, [Instr, InstrBlock, EntryPointIndex, &DivergentBlocks](int32 UseIndex, MIR::FInstruction* UseInstr)
 				{
 					MIR::FBlock* TargetBlock = Instr->GetTargetBlockForUse(EntryPointIndex, UseIndex);
 
@@ -2413,7 +2611,16 @@ struct MIR::Internal::FModuleAnalyzer
 					if (TargetBlock != InstrBlock)
 					{
 						TargetBlock->Parent = InstrBlock;
-						TargetBlock->Level = InstrBlock->Level + 1;
+						TargetBlock->Level = IntCastChecked<uint16>(InstrBlock->Level + 1);
+						TargetBlock->ScopeMask |= InstrBlock->ScopeMask;
+
+						// Both arms of a branch count, as invocations that diverge run both. A loop body is counted below.
+						TargetBlock->NumRuns = InstrBlock->NumRuns;
+
+						if (Instr->HasDivergentScopes())
+						{
+							DivergentBlocks.AddUnique(TargetBlock);
+						}
 					}
 
 					// Set the dependency's block to the common block between its current block and this one.
@@ -2421,9 +2628,33 @@ struct MIR::Internal::FModuleAnalyzer
 					UseLinkage.Block = UseLinkage.Block
 						? UseLinkage.Block->FindCommonParentWith(TargetBlock)
 						: TargetBlock;
+
+					// The block a value is scoped to (e.g. a loop body) gains its bit, so the instructions placed in that block stay there
+					// only if they depend on the value, and leave it otherwise (see above).
+					if (Instr->IsScopingUse(UseIndex))
+					{
+						TargetBlock->ScopeMask |= UseLinkage.ScopeMask;
+					}
 				});
+
+				// The body of a loop runs once per iteration of the loop, each time the loop's block runs. Its instructions are
+				// placed after this one, so they see its count. Reports the loop bringing the entry point above the maximum.
+				const MIR::FLoop* Loop = Instr->As<MIR::FLoop>();
+				if (!Loop)
+				{
+					continue;
+				}
+				const uint32 NumBodyRuns = (uint32)FMath::Min((uint64)InstrBlock->NumRuns * (uint64)Loop->CountArg->As<MIR::FConstant>()->Integer, MaxLoopIterations + 1);
+				Loop->BodyBlock[EntryPointIndex].NumRuns = NumBodyRuns;
+				if (NumLoopIterations <= MaxLoopIterations && NumLoopIterations + NumBodyRuns > MaxLoopIterations)
+				{
+					ReportError(Loop, FString::Printf(TEXT("The loops run more than %d iterations in total, the MaxMaterialLoopIterations setting of the shader platform config. An iteration of a nested loop counts once per iteration of the loops around it."), Params.MaxLoopIterations));
+					bValid = false;
+				}
+				NumLoopIterations += NumBodyRuns;
 			}
 		}
+		return bValid;
 	}
 
 	// Produces the debug insight payload consumed by the material editor for diagnostics display.
@@ -2495,7 +2726,10 @@ struct MIR::Internal::FModuleAnalyzer
 			return false;
 		}
 
-		Step_LinkInstructions();
+		if (!Step_LinkInstructions())
+		{
+			return false;
+		}
 
 		if (!Step_FixupPreshader())
 		{

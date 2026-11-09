@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Materials/MIR/MIRMetadataBuilder.h"
+#include "Algo/AnyOf.h"
 
 #if WITH_EDITOR
 
@@ -156,7 +157,7 @@ void FMetadataBuilder::OnConnection(const UObject* InputObject, int32 InputIndex
 		.InputIndex = InputIndex,
 		.OutputIndex = OutputIndex,
 		.ValueType = OutputValue->Type.ToValueType(),
-		.bIsHalf = false,		// Resolved by FinalizeConnectionInsightPrecision after the analyzer's precision passes.
+		.bIsHalf = false,		// Resolved by FinalizeConnectionInsights after the analyzer's precision passes.
 	};
 
 	Insights->ConnectionInsights.Push(Insight);
@@ -218,7 +219,7 @@ static bool TryGetPrecisionFromConsumer(const MIR::FValue* Consumer, bool& bOutI
 	return true;
 }
 
-void FMetadataBuilder::FinalizeConnectionInsightPrecision()
+void FMetadataBuilder::FinalizeConnectionInsights()
 {
 	if (!Insights)
 	{
@@ -235,6 +236,13 @@ void FMetadataBuilder::FinalizeConnectionInsightPrecision()
 		if (!Producer)
 		{
 			continue;
+		}
+
+		// A value computed in a loop body depends on the scope of the loop in some entry point. Resolved through scalarization,
+		// as the splat wrapper of a scalarized operator may be dead while the operator underneath it is live.
+		if (const MIR::FInstruction* ProducerInstr = MIR::AsInstruction(ResolveScalarizedOperator(Producer)))
+		{
+			ConnectionInsights[Index].bInLoop = Algo::AnyOf(ProducerInstr->Linkage, [](const MIR::FInstructionLinkage& Linkage) { return Linkage.ScopeMask != 0; });
 		}
 
 		// A producer with no precision of its own may just be the splat wrapper a scalarized operator returned, in

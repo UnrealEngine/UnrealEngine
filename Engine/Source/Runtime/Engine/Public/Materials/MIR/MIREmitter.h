@@ -657,6 +657,11 @@ public:
 	// Returns the expression that declared the current subgraph scope, or null if at root level.
 	UE_API UMaterialExpression* GetSubgraphExpression();
 
+	// Returns the subgraph scope the current expression is being built in. An expression is built once per scope it is
+	// instantiated in (e.g. once per material function call), so state an expression shares with others across builds
+	// should be keyed by it.
+	UE_API const FSubgraphContext* GetSubgraphContext() const;
+
 	/*------------------------------- Constants emission -------------------------------*/
 
 	// Converts the given UE::Shader::FValue to a MIR constant value and returns it.
@@ -858,7 +863,28 @@ public:
 	// serve the computation of True or False within separate inner scopes, in order to
 	// avoid unnecessarily computing the inactive argument.
 	[[nodiscard]] UE_API FValueRef Branch(FValueRef Condition, FValueRef True, FValueRef False);
-		
+
+	// Opens a loop with fold semantics, whose iterations each compute the value of the next iteration from the current one.
+	// Returns the iteration value, i.e. the value at the beginning of the current iteration, which also identifies the loop.
+	// Build the loop body from it and from LoopIterationIndex(), then close the loop with Loop(). Values depending on the
+	// loop must only flow out of it through Loop(), which the analyzer verifies.
+	// Type is the type of the iteration value and of the loop result, and must be a primitive or aggregate.
+	//
+	//    FValueRef Value = Em.LoopIterationValue(FType::MakeFloatScalar());
+	//    FValueRef Sum = Em.Loop(Value, Em.ConstantFloat(0.0f), Em.ConstantInt(8), Em.Add(Value, Em.CastToFloat(Em.LoopIterationIndex(Value), 1)));
+	//
+	[[nodiscard]] UE_API FValueRef LoopIterationValue(FType Type);
+
+	// Returns the index of the current iteration of the given loop, an integer scalar in [0, Count).
+	[[nodiscard]] UE_API FValueRef LoopIterationIndex(FValueRef IterationValue);
+
+	// Closes the given loop, starting at Init and running Count iterations with Next being the value of the next iteration.
+	// Init and Next are cast to the type of the loop. Count must be a non-negative constant convertible to an integer scalar.
+	// The total number of iterations of the loops is bounded by analysis (see FAnalyzeModuleParams::MaxLoopIterations).
+	// The optional Condition, computed by the loop body and cast to a boolean scalar, stops the loop after the current
+	// iteration when false. Returns the iteration value after the last iteration.
+	[[nodiscard]] UE_API FValueRef Loop(FValueRef IterationValue, FValueRef Init, FValueRef Count, FValueRef Next, FValueRef Condition = {});
+
 	// Casts the given value to the specified target type. Returns the error value if the cast is invalid (see Error).
 	[[nodiscard]] UE_API FValueRef Cast(FValueRef Value, FType TargetType);
 	

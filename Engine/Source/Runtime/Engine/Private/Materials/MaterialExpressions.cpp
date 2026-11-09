@@ -319,6 +319,7 @@
 #include "Materials/MaterialExpressionSubstrate.h"
 #include "Materials/MaterialExpressionSamplePhysicsField.h"
 #include "Materials/MaterialExpressionIfThenElse.h"
+#include "Materials/MaterialExpressionLoop.h"
 #include "Materials/MaterialExpressionGenericConstant.h"
 #include "Materials/MaterialExpressionSparseVolumeTextureBase.h"
 #include "Materials/MaterialExpressionSparseVolumeTextureObject.h"
@@ -402,6 +403,7 @@ namespace CookDeterminism
 		FunctionOutput,
 		RerouteVariable,
 		RerouteColor,
+		Loop,
 	};
 
 	FLinearColor MakeRandomColor(FStringView Str, ESeed Seed)
@@ -23324,6 +23326,211 @@ bool UMaterialExpressionIfThenElse::IsResultMaterialAttributes(int32 OutputIndex
 }
 
 #endif
+
+///////////////////////////////////////////////////////////////////////////////
+// UMaterialExpressionLoop
+///////////////////////////////////////////////////////////////////////////////
+
+#if WITH_EDITOR
+namespace MaterialExpressionLoop
+{
+	// Returns the loop with the given GUID among Expressions, or null.
+	template <typename TExpressions>
+	static UMaterialExpressionLoop* FindLoop(const FGuid& LoopGuid, const TExpressions& Expressions, const UMaterialExpressionLoop* Excluded = nullptr)
+	{
+		for (UMaterialExpression* Expression : Expressions)
+		{
+			UMaterialExpressionLoop* Loop = Cast<UMaterialExpressionLoop>(Expression);
+			if (Loop && Loop != Excluded && Loop->LoopGuid == LoopGuid)
+			{
+				return Loop;
+			}
+		}
+		return nullptr;
+	}
+
+	// Returns the loop with the given GUID in the material or function owning Expression, or null.
+	static UMaterialExpressionLoop* FindLoopInOwner(const FGuid& LoopGuid, const UMaterialExpression* Expression, const UMaterialExpressionLoop* Excluded = nullptr)
+	{
+		if (Expression->Material)
+		{
+			return FindLoop(LoopGuid, Expression->Material->GetExpressions(), Excluded);
+		}
+		if (Expression->Function)
+		{
+			return FindLoop(LoopGuid, Expression->Function->GetExpressions(), Excluded);
+		}
+		return nullptr;
+	}
+}
+#endif // WITH_EDITOR
+
+UMaterialExpressionLoop::UMaterialExpressionLoop(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+#if WITH_EDITORONLY_DATA
+	MenuCategories.Add(LOCTEXT("Utility", "Utility"));
+#endif
+}
+
+void UMaterialExpressionLoop::PostInitProperties()
+{
+	Super::PostInitProperties();
+	UpdateLoopGuid(false, false);
+}
+
+void UMaterialExpressionLoop::PostLoad()
+{
+	Super::PostLoad();
+	UpdateLoopGuid(false, false);
+}
+
+void UMaterialExpressionLoop::PostDuplicate(bool bDuplicateForPIE)
+{
+	Super::PostDuplicate(bDuplicateForPIE);
+
+	// Not forced, as the material editor duplicates the material it edits and its loop iterations must keep matching.
+	UpdateLoopGuid(false, true);
+}
+
+void UMaterialExpressionLoop::UpdateLoopGuid(bool bForceGeneration, bool bAllowMarkingPackageDirty)
+{
+	if (!GIsEditor || IsRunningGame() || GetPackage()->HasAnyPackageFlags(PKG_PlayInEditor) || IsTemplate())
+	{
+		return;
+	}
+	if (!bForceGeneration && LoopGuid.IsValid())
+	{
+		return;
+	}
+
+	LoopGuid = CookDeterminism::NewGuid(GetPathName(), CookDeterminism::ESeed::Loop);
+	if (bAllowMarkingPackageDirty)
+	{
+		MarkPackageDirty();
+	}
+}
+
+#if WITH_EDITOR
+
+int32 UMaterialExpressionLoop::Compile(FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	return Compiler->Errorf(TEXT("Loop is only supported by the new material translator."));
+}
+
+void UMaterialExpressionLoop::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(TEXT("Loop"));
+}
+
+EMaterialValueType UMaterialExpressionLoop::GetInputValueType(int32 InputIndex)
+{
+	return MCT_Unknown;
+}
+
+EMaterialValueType UMaterialExpressionLoop::GetOutputValueType(int32 OutputIndex)
+{
+	return MCT_Unknown;
+}
+
+bool UMaterialExpressionLoop::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
+{
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
+	// The loop has the type of its initial value.
+	return Init.Expression && Init.Expression->IsResultMaterialAttributes(Init.OutputIndex, RecursionGuard);
+}
+
+void UMaterialExpressionLoop::PostCopyNode(const TArray<UMaterialExpression*>& CopiedExpressions)
+{
+	Super::PostCopyNode(CopiedExpressions);
+
+	if (!MaterialExpressionLoop::FindLoopInOwner(LoopGuid, this, this))
+	{
+		UpdateLoopGuid(false, true);
+		return;
+	}
+
+	// A copy pasted next to its original needs its own identity, which the loop iterations copied along with it follow.
+	const FGuid OldLoopGuid = LoopGuid;
+	UpdateLoopGuid(true, true);
+	for (UMaterialExpression* Expression : CopiedExpressions)
+	{
+		UMaterialExpressionLoopIteration* Iteration = Cast<UMaterialExpressionLoopIteration>(Expression);
+		if (Iteration && Iteration->LoopGuid == OldLoopGuid)
+		{
+			Iteration->SetLoop(this);
+		}
+	}
+}
+
+#endif // WITH_EDITOR
+
+///////////////////////////////////////////////////////////////////////////////
+// UMaterialExpressionLoopIteration
+///////////////////////////////////////////////////////////////////////////////
+
+UMaterialExpressionLoopIteration::UMaterialExpressionLoopIteration(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+#if WITH_EDITORONLY_DATA
+	MenuCategories.Add(LOCTEXT("Utility", "Utility"));
+
+	Outputs.Reset();
+	Outputs.Add(FExpressionOutput(TEXT("Index")));
+	Outputs.Add(FExpressionOutput(TEXT("Value")));
+	bShowOutputNameOnPin = true;
+#endif
+}
+
+void UMaterialExpressionLoopIteration::SetLoop(UMaterialExpressionLoop* InLoop)
+{
+	Loop = InLoop;
+	LoopGuid = InLoop ? InLoop->LoopGuid : FGuid();
+}
+
+#if WITH_EDITOR
+
+int32 UMaterialExpressionLoopIteration::Compile(FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	return Compiler->Errorf(TEXT("Loop Iteration is only supported by the new material translator."));
+}
+
+void UMaterialExpressionLoopIteration::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(TEXT("Loop Iteration"));
+}
+
+EMaterialValueType UMaterialExpressionLoopIteration::GetOutputValueType(int32 OutputIndex)
+{
+	return MCT_Unknown;
+}
+
+bool UMaterialExpressionLoopIteration::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
+{
+	// The iteration value has the type of the loop, while the index is an integer.
+	return OutputIndex == 1 && IsValid(Loop) && Loop->IsResultMaterialAttributes(0, RecursionGuard);
+}
+
+void UMaterialExpressionLoopIteration::PostCopyNode(const TArray<UMaterialExpression*>& CopiedExpressions)
+{
+	Super::PostCopyNode(CopiedExpressions);
+
+	// Prefer a loop copied along with this, then one in the graph this was pasted into.
+	UMaterialExpressionLoop* FoundLoop = MaterialExpressionLoop::FindLoop(LoopGuid, CopiedExpressions);
+	if (!FoundLoop)
+	{
+		FoundLoop = MaterialExpressionLoop::FindLoopInOwner(LoopGuid, this);
+	}
+	SetLoop(FoundLoop);
+	MarkPackageDirty();
+}
+
+#endif // WITH_EDITOR
 
 ///////////////////////////////////////////////////////////////////////////////
 // UMaterialExpressionSkyLightEnvMapSample

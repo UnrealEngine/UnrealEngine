@@ -60,11 +60,11 @@ struct FMetadataBuilder
 	// Follows the ScalarizedOperators remapping to the value that does the actual work, or returns Value unchanged.
 	const MIR::FValue* ResolveScalarizedOperator(const MIR::FValue* Value) const;
 
-	// Walks the recorded connection insights and sets bIsHalf from the producing values' Analysis_Half flags.
+	// Walks the recorded connection insights, setting bInLoop from the producing values' scopes, and bIsHalf from their Analysis_Half flags.
 	// Producing values that carry no precision decision of their own -- never analyzed, or constant -- fall back to
 	// the precision their consumer emits them at (setting bPrecisionInherited).  Sets bPrecisionUnresolved when
 	// even that is unavailable, so callers can identify potentially unhandled cases.
-	void FinalizeConnectionInsightPrecision();
+	void FinalizeConnectionInsights();
 
 	// Records the expression that first emitted a value alongside the subgraph scope active at the
 	// time. Both are surfaced during analysis to attribute errors and to print a subgraph callstack.
@@ -94,7 +94,7 @@ struct FMetadataBuilder
 
 	struct FConnectionInsightData
 	{
-		// The producing MIR value for each insight, captured during OnConnection.  Read by FinalizeConnectionInsightPrecision
+		// The producing MIR value for each insight, captured during OnConnection.  Read by FinalizeConnectionInsights
 		// after the analyzer's forward and backward precision passes have resolved Analysis_Half.
 		const MIR::FValue* Output;
 

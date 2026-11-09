@@ -8,6 +8,7 @@
 #if WITH_EDITOR
 
 #include "CoreGlobals.h"
+#include "ShaderPlatformConfig.h"
 #include "MaterialCachedData.h"
 #include "MaterialCompiler.h"
 #include "MaterialShader.h"
@@ -243,6 +244,11 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 		OutModule.SortErrors();
 		for (const MIR::FModule::FError& Error : OutModule.GetErrors())
 		{
+			// The material editor shows it on the node, as the legacy translator does.
+			if (Error.Expression)
+			{
+				Error.Expression->LastErrorText = Error.Message;
+			}
 			if (Params.OutErrorExpressions)
 			{
 				Params.OutErrorExpressions->Push(Error.Expression);
@@ -291,6 +297,7 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 		.bIsMaterialGraphNodePreview = Params.PreviewExpression != nullptr,
 		.NumVertexInterpolatorSlotsPerPage = FMaterialIRToHLSLTranslation::NumVertexInterpolatorSlotsPerPage,
 		.MaxNumVertexInterpolatorPages = FMaterialIRToHLSLTranslation::MaxNumVertexInterpolatorPages,
+		.MaxLoopIterations = (int32)FShaderPlatformConfig::GetMaxMaterialLoopIterations(BuildParams.ShaderPlatform),
 	};
 
 	// Analyze the graph: it is crawled backwards from the output instructions of each entry point to let

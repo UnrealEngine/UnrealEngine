@@ -314,6 +314,31 @@ UE_API MIR::FValueRef EmitCustomPrimitiveDataFloat1(MIR::FEmitter& Em, int32 Ind
 // This is equivalent to `Em.Vector(EmitCustomPrimitiveDataFloat1(Em, 10), ..., EmitCustomPrimitiveDataFloat1(Em, 13))`.
 UE_API MIR::FValueRef EmitCustomPrimitiveDataFloat4(MIR::FEmitter& Em, int32 Index, const UMaterialExpression* SourceExpression = nullptr);
 
+// State an expression keeps across builds, shared with the expressions referencing it (e.g. a loop and its loop
+// iterations). It is per subgraph context, as an expression is built once per context it is instantiated in, but shared
+// by the builds of an expression for different variants, requested outputs or Substrate positions.
+template <typename T>
+using TExpressionStates = TMap<TPair<const UMaterialExpression*, const MIR::FSubgraphContext*>, T>;
+
+// Returns the state of Owner in the current subgraph context, default constructing it on first access. The reference is
+// invalidated by the next access to a state of the same type.
+template <typename T>
+T& GetExpressionState(MIR::FEmitter& Em, const UMaterialExpression* Owner)
+{
+	TExpressionStates<T>& States = Em.BuildUserData().GetOrSetNew<TExpressionStates<T>>(FName(TEXT("MaterialToMIR.ExpressionStates")));
+	const typename TExpressionStates<T>::KeyType Key(Owner, Em.GetSubgraphContext());
+	return States.FindOrAdd(Key);
+}
+
+// Returns the state of Owner in the current subgraph context, or null if it was never accessed.
+template <typename T>
+T* FindExpressionState(MIR::FEmitter& Em, const UMaterialExpression* Owner)
+{
+	TExpressionStates<T>* States = Em.BuildUserData().Get<TExpressionStates<T>>(FName(TEXT("MaterialToMIR.ExpressionStates")));
+	const typename TExpressionStates<T>::KeyType Key(Owner, Em.GetSubgraphContext());
+	return States ? States->Find(Key) : nullptr;
+}
+
 } // MaterialToMIR
 
 #undef UE_API

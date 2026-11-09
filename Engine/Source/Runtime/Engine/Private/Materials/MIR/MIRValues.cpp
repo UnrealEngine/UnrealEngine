@@ -63,6 +63,9 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_Call: return TEXT("Call");
 		case VK_CallParameterOutput: return TEXT("CallParameterOutput");
 		case VK_PreshaderParameter: return TEXT("PreshaderParameter");
+		case VK_LoopIterationValue: return TEXT("LoopIterationValue");
+		case VK_LoopIterationIndex: return TEXT("LoopIterationIndex");
+		case VK_Loop: return TEXT("Loop");
 		/* invalid entries */
 		case VK_InstructionBegin:
 		case VK_InstructionEnd:
@@ -166,6 +169,9 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_Call: return sizeof(FCall);
 		case VK_CallParameterOutput: return sizeof(FCallParameterOutput);
 		case VK_PreshaderParameter: return sizeof(FPreshaderParameter);
+		case VK_LoopIterationValue: return sizeof(FLoopIterationValue);
+		case VK_LoopIterationIndex: return sizeof(FLoopIterationIndex);
+		case VK_Loop: return sizeof(FLoop);
 		case VK_Extern: return static_cast<const FExtern*>(this)->Impl->ByteSize;
 
 			/* invalid entries */
@@ -372,6 +378,21 @@ TConstArrayView<FValue*> FValue::GetUses() const
 			return { &This->SourceParameter, FPreshaderParameter::NumStaticUses };
 		}
 
+		case VK_LoopIterationValue:
+			return {};
+
+		case VK_LoopIterationIndex:
+		{
+			auto This = static_cast<const FLoopIterationIndex*>(this);
+			return { &This->IterationValueArg, FLoopIterationIndex::NumStaticUses };
+		}
+
+		case VK_Loop:
+		{
+			auto This = static_cast<const FLoop*>(this);
+			return { &This->InitArg, FLoop::NumStaticUses };
+		}
+
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -405,6 +426,15 @@ FComponentMask FValue::GetMaskReadFromUse(int32 UseIndex, FComponentMask Consume
 			// Use 0 is the condition (read whole); uses 1 and 2 are the arms, read with the consumer's mask.
 			return UseIndex == 0 ? AllComponentsMask : ConsumerMask;
 
+		case VK_Loop:
+			// An aggregate loop reads the attributes of its initial, iteration and next values its consumer reads. The count
+			// and condition are read whole.
+			return Type.AsAggregate() && UseIndex != 1 && UseIndex != 4 ? ConsumerMask : AllComponentsMask;
+
+		case VK_LoopIterationIndex:
+			// The index only depends on the scope of its iteration value, not on its components.
+			return 0;
+
 		default:
 			// Opaque kinds read each use as a whole.
 			return AllComponentsMask;
@@ -413,9 +443,9 @@ FComponentMask FValue::GetMaskReadFromUse(int32 UseIndex, FComponentMask Consume
 
 bool FValue::HasPerComponentUses() const
 {
-	// Aggregate Composite is the only kind whose dep set is per-output-bit; everything else has a fixed dep set
-	// regardless of which output bits are live.
-	return Kind == VK_Composite && Type.AsAggregate();
+	// Aggregate composites, branches and loops read their uses per attribute; everything else reads the same use
+	// components regardless of which output bits are live.
+	return (Kind == VK_Composite || Kind == VK_Branch || Kind == VK_Loop) && Type.AsAggregate();
 }
 
 FComponentMask FValue::GetLiveComponents(int32 EntryPointIndex) const
@@ -704,6 +734,12 @@ bool FValue::Equals(const FValue* Other) const
 		return true;
 	}
 
+	// A block-scoped value (e.g. a loop iteration value) is only equal to itself, as the values of distinct blocks have the same bytes.
+	if (const FInstruction* Instr = AsInstruction(this); Instr && Instr->IsBlockScoped())
+	{
+		return false;
+	}
+
 	// Get the size of this value in bytes. It should match that of Other, since the value kinds are the same.
 	uint32 SizeInBytes = GetSizeInBytes();
 	if (SizeInBytes != Other->GetSizeInBytes())
@@ -968,6 +1004,19 @@ void FInstruction::AllocatePerEntryPointStorage(int32 NumEntryPoints, FMemStackB
 			ZeroArray(Branch->FalseBlock);
 		}
 	}
+	else if (FLoop* Loop = As<FLoop>())
+	{
+		if (Loop->BodyBlock.IsEmpty())
+		{
+			FBlock* Data = (FBlock*)Allocator.Alloc(sizeof(FBlock) * NumEntryPoints, alignof(FBlock));
+			Loop->BodyBlock = { Data, NumEntryPoints };
+			ZeroArray(Loop->BodyBlock);
+			for (FBlock& Block : Loop->BodyBlock)
+			{
+				Block.Placement = EBlockPlacement::Outside;
+			}
+		}
+	}
 }
 
 FBlock* FInstruction::GetTargetBlockForUse(int32 EntryPointIndex, int32 UseIndex)
@@ -983,8 +1032,66 @@ FBlock* FInstruction::GetTargetBlockForUse(int32 EntryPointIndex, int32 UseIndex
 		}
 	}
 
+	// The initial value and the count are evaluated before the loop, everything else in its body.
+	if (FLoop* Loop = As<FLoop>())
+	{
+		const bool bEvaluatedBeforeLoop = UseIndex < 2;
+		return bEvaluatedBeforeLoop ? Linkage[EntryPointIndex].Block : &Loop->BodyBlock[EntryPointIndex];
+	}
+
 	// By default, dependencies can go in the same block as this instruction
 	return Linkage[EntryPointIndex].Block;
+}
+
+bool FInstruction::IsBlockScoped() const
+{
+	return Kind == VK_LoopIterationValue;
+}
+
+bool FInstruction::IsScopingUse(int32 UseIndex) const
+{
+	// A loop scopes its iteration value to its body.
+	return Kind == VK_Loop && UseIndex == 2;
+}
+
+int32 FInstruction::GetNumPriorityUses() const
+{
+	// A loop's initial value and count are evaluated before its body, so they are analyzed before its iteration value is
+	// scoped to the body and can't depend on it.
+	return Kind == VK_Loop ? 2 : 0;
+}
+
+bool FInstruction::HasDivergentScopes() const
+{
+	// A loop with an exit condition may stop at a different iteration in each pixel.
+	const FLoop* Loop = As<FLoop>();
+	return Loop && Loop->ConditionArg;
+}
+
+bool FInstruction::IsPure() const
+{
+	if (const FExtern* Extern = As<FExtern>())
+	{
+		return EnumHasAnyFlags(Extern->GetInfo().Flags, EExternFlags::Pure);
+	}
+	return Kind != VK_Call;
+}
+
+bool FInstruction::UsesScreenSpaceDerivatives() const
+{
+	if (const FPartialDerivative* PartialDerivative = As<FPartialDerivative>())
+	{
+		return PartialDerivative->bHardwareDerivative;
+	}
+	if (const FTextureRead* TextureRead = As<FTextureRead>())
+	{
+		return TextureRead->Mode == ETextureReadMode::MipAuto || TextureRead->Mode == ETextureReadMode::MipBias;
+	}
+	if (const FExtern* Extern = As<FExtern>())
+	{
+		return EnumHasAnyFlags(Extern->GetInfo().Flags, EExternFlags::UsesScreenSpaceDerivatives);
+	}
+	return false;
 }
 
 FStringView FInstruction::GetName() const

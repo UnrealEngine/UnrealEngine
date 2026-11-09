@@ -110,6 +110,14 @@ enum class EExternFlags : uint8
 	// differential is the analytical differential of that argument.  Useful for marker/wrapper externs (e.g.
 	// PotentiallyManipulatedTexCoord) whose ToHLSL just re-emits arg 0.
 	PassthroughDifferentials = 1 << 4,
+
+	// This extern has no effect other than computing its value from its arguments, so it can be evaluated anywhere its
+	// arguments are available (e.g. hoisted out of a loop). Externs without this flag are evaluated where their users are.
+	Pure = 1 << 5,
+
+	// This extern reads screen-space derivatives in its generated code (e.g. to select a mip level), which are undefined
+	// in a loop with an exit condition.
+	UsesScreenSpaceDerivatives = 1 << 6,
 };
 
 ENUM_CLASS_FLAGS(EExternFlags);

@@ -26,6 +26,7 @@ void FShaderPlatformConfig::FPlatformConfig::SetDefaultValues()
 	bRuntimeVirtualTextureCompressDynamicQuality = false;
 	RuntimeVirtualTextureCompressQuality = 0;
 	VirtualTextureAdapterCompressQuality = 2;
+	MaxMaterialLoopIterations = 256;
 }
 
 static void SetupBindlessConfiguration(EShaderPlatform ShaderPlatform, FStringView InString, ERHIBindlessConfiguration& OutBindlessConfiguration)
@@ -87,6 +88,7 @@ void FShaderPlatformConfig::FPlatformConfig::InitializeProperties(const FConfigS
 	RuntimeVirtualTextureCompressQuality = FMath::Min(RuntimeVirtualTextureCompressQuality, 2u);
 	GET_CONFIG_UINT(VirtualTextureAdapterCompressQuality);
 	VirtualTextureAdapterCompressQuality = FMath::Min(VirtualTextureAdapterCompressQuality, 2u);
+	GET_CONFIG_UINT(MaxMaterialLoopIterations);
 
 	// These Nanite Bindless Shading/Rasterization settings should only be set when Bindless is enabled.
 	if (IsBindlessEnabledForAnyGraphics(BindlessConfiguration))

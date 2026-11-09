@@ -350,7 +350,7 @@ public:
 	 * @param	bShowAllNodes           True implies all nodes should be visible.
 	 * @return	True if we updated the error state of this material during graph update.
 	 */
-	bool UpdateGraphNodeState(UEdGraph* Graph, const FMaterialResource* ErrorMaterialResource, TArray<UMaterialExpression*>& VisibleExpressions, bool bShowAllNodes);
+	bool UpdateGraphNodeState(UEdGraph* Graph, const FMaterialResource* ErrorMaterialResource, const UMaterialExpression* InLoopPreviewExpression, TArray<UMaterialExpression*>& VisibleExpressions, bool bShowAllNodes);
 	
 	// Widget Accessors
 	TSharedRef<class IDetailsView> GetDetailView() const {return MaterialDetailsView.ToSharedRef();}
@@ -628,8 +628,8 @@ protected:
 	/** Paste the contents of the clipboard */
 	void PasteNodes();
 
-	/** Handle transient properties, and other things that can't be done in PostPasteNode */
-	void PostPasteMaterialExpression(UMaterialExpression* NewExpression);
+	/** Handle transient properties, and other things that can't be done in PostPasteNode. Appends the expressions copied into its subgraphs (e.g. of a composite) to OutSubgraphExpressions. */
+	void PostPasteMaterialExpression(UMaterialExpression* NewExpression, TArray<UMaterialExpression*>& OutSubgraphExpressions);
 
 	/** Cut the currently selected nodes */
 	void CutSelectedNodes();
@@ -870,6 +870,10 @@ private:
 	void OnSelectNamedRerouteUsages();
 	/** Command to create reroute usage node from declaration */
 	void OnCreateRerouteUsageFromDeclaration();
+	/** Command to create a loop iteration node for the selected loop */
+	void OnCreateLoopIteration();
+	/** Command to select the loop of the selected loop iteration node */
+	void OnSelectLoop();
 	/** Command to convert a reroute node to local variables */
 	void OnConvertRerouteToNamedReroute();
 	/** Command to convert local variables to a reroute node */
@@ -1055,9 +1059,10 @@ private:
 	 * @param	CopyGraph, graph whose expression's need a deep copy
 	 * @param	NewSubgraphExpression, material expression that will be used as the subgraph expression for all
 	 *			deep copied expressions, and will become the graph's new subgraph expression
+	 * @param	OutCopiedExpressions, the copied expressions are appended to it, including those of nested subgraphs
 	 *
 	 */
-	void DeepCopyExpressions(UMaterialGraph* CopyGraph, UMaterialExpression* NewSubgraphExpression);
+	void DeepCopyExpressions(UMaterialGraph* CopyGraph, UMaterialExpression* NewSubgraphExpression, TArray<UMaterialExpression*>& OutCopiedExpressions);
 
 	/**
 	 * Displays a warning message to the user if the expressions to remove would cause any issues

@@ -167,6 +167,10 @@ struct FAnalyzeModuleParams
 
 	// Required. Maximum number of vertex interpolator pages available to the backend.
 	int32 MaxNumVertexInterpolatorPages{};
+
+	// The maximum number of loop iterations an entry point can run, an iteration of a nested loop counting once per
+	// iteration of the loops around it.
+	int32 MaxLoopIterations = 256;
 };
 
 // Builds the IR graph implementing the material into the module Params.Emitter was initialized on. On return the graph

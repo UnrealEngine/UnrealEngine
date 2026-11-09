@@ -667,6 +667,9 @@ struct FEntryPointCodeGen
 			case MIR::VK_SetVertexInterpolator: LowerSetVertexInterpolator(static_cast<const MIR::FSetVertexInterpolator*>(Instr)); break;
 			case MIR::VK_Call: LowerCall(static_cast<const MIR::FCall*>(Instr)); break;
 			case MIR::VK_CallParameterOutput: LowerCallOutput(static_cast<const MIR::FCallParameterOutput*>(Instr)); break;
+			case MIR::VK_LoopIterationValue: LowerLoopIterationValue(static_cast<const MIR::FLoopIterationValue*>(Instr)); break;
+			case MIR::VK_LoopIterationIndex: LowerLoopIterationIndex(static_cast<const MIR::FLoopIterationIndex*>(Instr)); break;
+			case MIR::VK_Loop: LowerLoop(static_cast<const MIR::FLoop*>(Instr)); break;
 			case MIR::VK_SubstrateDefaultSlab: LowerSubstrateDefaultSlab(static_cast<const MIR::FSubstrateDefaultSlab*>(Instr)); break;
 			case MIR::VK_SubstrateSlab: LowerSubstrateSlab(static_cast<const MIR::FSubstrateSlab*>(Instr)); break;
 			case MIR::VK_SubstrateShadingModels: LowerSubstrateShadingModel(static_cast<const MIR::FSubstrateShadingModels*>(Instr)); break;
@@ -2361,6 +2364,60 @@ struct FEntryPointCodeGen
 		Printer << TEXT('_') << ParamIndex;
 	}
 
+	// The iteration value reads the loop phi, which is the local of its loop.
+	void LowerLoopIterationValue(const MIR::FLoopIterationValue* IterationValue)
+	{
+		Printer << TEXTVIEW("_") << InstrToLocalIndex[IterationValue];
+	}
+
+	// Prints the name of the loop counter, which is derived from the phi local of the loop.
+	ENoOp LowerLoopCounter(const MIR::FValue* IterationValue)
+	{
+		Printer << TEXTVIEW("_i") << InstrToLocalIndex[static_cast<const MIR::FInstruction*>(IterationValue)];
+		return NoOp;
+	}
+
+	void LowerLoopIterationIndex(const MIR::FLoopIterationIndex* IterationIndex)
+	{
+		LowerLoopCounter(IterationIndex->IterationValueArg);
+	}
+
+	// The local of the loop is its phi: initialized before the loop, updated by each iteration and holding the loop result
+	// after it. The loop body ends by assigning the next value to the phi and, if the loop has an exit condition, breaking
+	// out of the loop when it is false.
+	void LowerLoop(const MIR::FLoop* Loop)
+	{
+		const MIR::FInstruction* IterationValue = static_cast<const MIR::FInstruction*>(Loop->IterationValueArg);
+		const uint32 PhiLocal = InstrToLocalIndex[Loop];
+		InstrToLocalIndex.Add(IterationValue, PhiLocal);
+
+		// An aggregate phi is declared on its own, as a branch result is, while a primitive one is initialized by its declaration.
+		if (InstructionUsesPhiValue(Loop))
+		{
+			Printer << TEXTVIEW("_") << PhiLocal << TEXTVIEW(" = ");
+		}
+		Printer << LowerValue(Loop->InitArg) << EndOfStatement;
+
+		Printer << TEXTVIEW("for (int ") << LowerLoopCounter(IterationValue) << TEXTVIEW(" = 0; ")
+			<< LowerLoopCounter(IterationValue) << TEXTVIEW(" < ") << LowerValue(Loop->CountArg) << TEXTVIEW("; ++")
+			<< LowerLoopCounter(IterationValue) << TEXTVIEW(")") << OpenBlock;
+		Printer << LowerBlock(Loop->BodyBlock[CurrentEntryPointIndex]);
+
+		// The condition is read before the phi is updated, as an inlined condition may read the phi itself.
+		if (Loop->ConditionArg)
+		{
+			Printer << TEXTVIEW("bool _c") << PhiLocal << TEXTVIEW(" = ") << LowerValue(Loop->ConditionArg) << EndOfStatement;
+		}
+		Printer << TEXTVIEW("_") << PhiLocal << TEXTVIEW(" = ") << LowerValue(Loop->NextArg) << EndOfStatement;
+		if (Loop->ConditionArg)
+		{
+			Printer << TEXTVIEW("if (!_c") << PhiLocal << TEXTVIEW(")") << OpenBlock;
+			Printer << TEXTVIEW("break") << EndOfStatement;
+			Printer << CloseBlock << NewLine;
+		}
+		Printer << CloseBlock;
+	}
+
 	// Returns the name of the material uniform buffer for the current stage.
 	const TCHAR* GetMaterialUBName() const
 	{
@@ -2714,7 +2771,9 @@ struct FEntryPointCodeGen
 		return Instr->Kind == MIR::VK_Subscript
 			|| Instr->Kind == MIR::VK_Scalar
 			|| Instr->Kind == MIR::VK_StageSwitch
-			|| Instr->Kind == MIR::VK_SideEffect;
+			|| Instr->Kind == MIR::VK_SideEffect
+			|| Instr->Kind == MIR::VK_LoopIterationValue
+			|| Instr->Kind == MIR::VK_LoopIterationIndex;
 	}
 
 	// Returns whether the instruction is linked into a block but not lowered into the HLSL being generated.
@@ -2813,6 +2872,7 @@ struct FEntryPointCodeGen
 			case MIR::VK_Branch:
 				return true;
 			case MIR::VK_Composite:
+			case MIR::VK_Loop:
 				return Instr->Type.AsAggregate() != nullptr;
 			default:
 				return false;

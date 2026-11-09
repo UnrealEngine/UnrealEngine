@@ -165,6 +165,7 @@
 #include "Settings/EditorExperimentalSettings.h"
 #include "Materials/MaterialExpressionBlendMaterialAttributes.h"
 #include "Materials/MaterialExpressionMaterialLayerOutput.h"
+#include "Materials/MaterialExpressionLoop.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
 #include "Materials/MaterialExpressionReroute.h"
 #include "Materials/MaterialExpressionSubstrate.h"
@@ -193,6 +194,8 @@
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
 #include "DiffTool/Widgets/SMaterialRevisionMenu.h"
+#include "Materials/MaterialInsights.h"
+#include "Algo/AnyOf.h"
 
 #define LOCTEXT_NAMESPACE "MaterialEditor"
 
@@ -3470,9 +3473,25 @@ void FMaterialEditor::UpdateMaterialPlatformStats()
 	}
 }
 
+// Returns whether the insights of the material show the output of the expression computes a value in a loop body.
+static bool IsExpressionOutputInLoop(const UMaterial* InMaterial, const UMaterialExpression* Expression, int32 OutputIndex)
+{
+	const FMaterialResource* Resource = InMaterial ? InMaterial->GetMaterialResource(GMaxRHIShaderPlatform) : nullptr;
+	const FMaterialInsights* Insights = Resource ? Resource->GetMaterialInsights() : nullptr;
+	return Insights && Algo::AnyOf(Insights->ConnectionInsights, [Expression, OutputIndex](const FMaterialInsights::FConnectionInsight& Insight)
+	{
+		return Insight.OutputExpression == Expression && Insight.OutputIndex == OutputIndex && Insight.bInLoop;
+	});
+}
+
 void FMaterialEditor::UpdateGraphNodeStates()
 {
 	const FMaterialResource* ErrorMaterialResource = PreviewExpression ? ExpressionPreviewMaterial->GetMaterialResource(GMaxRHIShaderPlatform) : Material->GetMaterialResource(GMaxRHIShaderPlatform);
+
+	// A node in a loop body can't be previewed yet. Its preview leaves the loop out and fails, so the node shows why instead
+	// of the errors of its preview.
+	const int32 PreviewSourceIndex = PreviewExpression && PreviewExpression->GraphNode ? CastChecked<UMaterialGraphNode>(PreviewExpression->GraphNode)->GetPreviewSourceIndex() : 0;
+	const UMaterialExpression* InLoopPreviewExpression = PreviewExpression && IsExpressionOutputInLoop(Material, PreviewExpression, PreviewSourceIndex) ? PreviewExpression.Get() : nullptr;
 
 	bool bUpdatedErrorState = false;
 	bool bToggledVisibleState = bPreviewFeaturesChanged;
@@ -3505,7 +3524,7 @@ void FMaterialEditor::UpdateGraphNodeStates()
 	}
 	
 	// Update main material graph and all subgraphs
-	bUpdatedErrorState |= UpdateGraphNodeState(Material->MaterialGraph, ErrorMaterialResource, VisibleExpressions, bShowAllNodes);
+	bUpdatedErrorState |= UpdateGraphNodeState(Material->MaterialGraph, ErrorMaterialResource, InLoopPreviewExpression, VisibleExpressions, bShowAllNodes);
 
 	bPreviewFeaturesChanged = false;
 
@@ -3519,7 +3538,7 @@ void FMaterialEditor::UpdateGraphNodeStates()
 	}
 }
 
-bool FMaterialEditor::UpdateGraphNodeState(UEdGraph* Graph, const FMaterialResource* ErrorMaterialResource, TArray<UMaterialExpression*>& VisibleExpressions, bool bShowAllNodes)
+bool FMaterialEditor::UpdateGraphNodeState(UEdGraph* Graph, const FMaterialResource* ErrorMaterialResource, const UMaterialExpression* InLoopPreviewExpression, TArray<UMaterialExpression*>& VisibleExpressions, bool bShowAllNodes)
 {
 	bool bUpdatedErrorState = false;
 
@@ -3532,16 +3551,25 @@ bool FMaterialEditor::UpdateGraphNodeState(UEdGraph* Graph, const FMaterialResou
 		if (MaterialNode)
 		{
 			MaterialNode->bIsPreviewExpression = (PreviewExpression == MaterialNode->MaterialExpression);
-			MaterialNode->bIsErrorExpression = (ErrorMaterialResource != nullptr) && (ErrorMaterialResource->GetErrorExpressions().Find(MaterialNode->MaterialExpression) != INDEX_NONE);
+			MaterialNode->bIsErrorExpression = InLoopPreviewExpression
+				? MaterialNode->MaterialExpression == InLoopPreviewExpression
+				: (ErrorMaterialResource != nullptr) && (ErrorMaterialResource->GetErrorExpressions().Find(MaterialNode->MaterialExpression) != INDEX_NONE);
 
-			if (MaterialNode->bIsErrorExpression && !MaterialNode->bHasCompilerMessage)
+			if (MaterialNode->bIsErrorExpression)
 			{
 				check(MaterialNode->MaterialExpression);
 
-				bUpdatedErrorState = true;
-				MaterialNode->bHasCompilerMessage = true;
-				MaterialNode->ErrorMsg = MaterialNode->MaterialExpression->LastErrorText;
-				MaterialNode->ErrorType = EMessageSeverity::Error;
+				// Also refreshed when the node already shows a message, e.g. when switching to or from the in-loop preview one.
+				const FString ErrorMsg = InLoopPreviewExpression
+					? LOCTEXT("PreviewInLoop", "Nodes inside a loop can't be previewed yet. Preview the loop instead.").ToString()
+					: MaterialNode->MaterialExpression->LastErrorText;
+				if (!MaterialNode->bHasCompilerMessage || MaterialNode->ErrorMsg != ErrorMsg)
+				{
+					bUpdatedErrorState = true;
+					MaterialNode->bHasCompilerMessage = true;
+					MaterialNode->ErrorMsg = ErrorMsg;
+					MaterialNode->ErrorType = EMessageSeverity::Error;
+				}
 			}
 			else if (!MaterialNode->bIsErrorExpression && MaterialNode->bHasCompilerMessage)
 			{
@@ -3564,7 +3592,7 @@ bool FMaterialEditor::UpdateGraphNodeState(UEdGraph* Graph, const FMaterialResou
 
 	for (UEdGraph* SubGraph : Graph->SubGraphs)
 	{
-		bUpdatedErrorState |= UpdateGraphNodeState(SubGraph, ErrorMaterialResource, VisibleExpressions, bShowAllNodes);
+		bUpdatedErrorState |= UpdateGraphNodeState(SubGraph, ErrorMaterialResource, InLoopPreviewExpression, VisibleExpressions, bShowAllNodes);
 	}
 
 	return bUpdatedErrorState;
@@ -3700,6 +3728,14 @@ void FMaterialEditor::BindCommands()
 	ToolkitCommands->MapAction(
 		Commands.CreateRerouteUsageFromDeclaration,
 		FExecuteAction::CreateSP(this, &FMaterialEditor::OnCreateRerouteUsageFromDeclaration));
+
+	ToolkitCommands->MapAction(
+		Commands.CreateLoopIteration,
+		FExecuteAction::CreateSP(this, &FMaterialEditor::OnCreateLoopIteration));
+
+	ToolkitCommands->MapAction(
+		Commands.SelectLoop,
+		FExecuteAction::CreateSP(this, &FMaterialEditor::OnSelectLoop));
 	
 	ToolkitCommands->MapAction(
 		Commands.ConvertRerouteToNamedReroute,
@@ -4914,6 +4950,62 @@ void FMaterialEditor::OnCreateRerouteUsageFromDeclaration()
 			}
 		}
 	}
+}
+
+void FMaterialEditor::OnCreateLoopIteration()
+{
+	TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin();
+	if (!FocusedGraphEd)
+	{
+		return;
+	}
+
+	const FGraphPanelSelectionSet SelectedNodes = FocusedGraphEd->GetSelectedNodes();
+	UMaterialGraphNode* GraphNode = SelectedNodes.Num() == 1 ? Cast<UMaterialGraphNode>(*SelectedNodes.CreateConstIterator()) : nullptr;
+	UMaterialExpressionLoop* Loop = GraphNode ? Cast<UMaterialExpressionLoop>(GraphNode->MaterialExpression) : nullptr;
+	if (!Loop)
+	{
+		return;
+	}
+
+	FocusedGraphEd->ClearSelectionSet();
+
+	const FScopedTransaction Transaction(LOCTEXT("CreateLoopIteration", "Create Loop Iteration"));
+
+	// Placed left of the loop, where its body usually starts.
+	UMaterialExpressionLoopIteration* Iteration = Cast<UMaterialExpressionLoopIteration>(FMaterialEditorUtilities::CreateNewMaterialExpression(
+		GraphNode->GetGraph(),
+		UMaterialExpressionLoopIteration::StaticClass(),
+		FVector2D(GraphNode->NodePosX - 300, GraphNode->NodePosY),
+		true,
+		false));
+	if (!Iteration)
+	{
+		return;
+	}
+
+	Iteration->Modify();
+	Iteration->SetLoop(Loop);
+}
+
+void FMaterialEditor::OnSelectLoop()
+{
+	TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin();
+	if (!FocusedGraphEd)
+	{
+		return;
+	}
+
+	const FGraphPanelSelectionSet SelectedNodes = FocusedGraphEd->GetSelectedNodes();
+	UMaterialGraphNode* GraphNode = SelectedNodes.Num() == 1 ? Cast<UMaterialGraphNode>(*SelectedNodes.CreateConstIterator()) : nullptr;
+	UMaterialExpressionLoopIteration* Iteration = GraphNode ? Cast<UMaterialExpressionLoopIteration>(GraphNode->MaterialExpression) : nullptr;
+	if (!Iteration || !IsValid(Iteration->Loop) || !Iteration->Loop->GraphNode)
+	{
+		return;
+	}
+
+	// Opens the loop's graph (e.g. a collapsed composite) if it isn't the focused one, then selects the loop.
+	JumpToNode(Iteration->Loop->GraphNode);
 }
 
 void FMaterialEditor::OnConvertRerouteToNamedReroute()
@@ -6863,13 +6955,13 @@ void FMaterialEditor::PasteNodes()
 	}
 }
 
-void FMaterialEditor::PostPasteMaterialExpression(UMaterialExpression* NewExpression)
+void FMaterialEditor::PostPasteMaterialExpression(UMaterialExpression* NewExpression, TArray<UMaterialExpression*>& OutSubgraphExpressions)
 {
 	// Deep copy subgraph expressions
 	if (UMaterialExpressionComposite* Composite = Cast<UMaterialExpressionComposite>(NewExpression))
 	{
 		UMaterialGraphNode_Composite* CompositeNode = Cast<UMaterialGraphNode_Composite>(Composite->GraphNode);
-		DeepCopyExpressions(CompositeNode->BoundGraph, Composite);
+		DeepCopyExpressions(CompositeNode->BoundGraph, Composite, OutSubgraphExpressions);
 
 		// We just updated all our child expressions, reconstruct node.
 		Composite->GraphNode->ReconstructNode();
@@ -6995,6 +7087,7 @@ void FMaterialEditor::PasteNodesHereFromBuffer(const FVector2D& Location, const 
 	}
 
 	TArray<UMaterialExpression*> NewMaterialExpressions;
+	TArray<UMaterialExpression*> NewSubgraphExpressions;
 	for (TSet<UEdGraphNode*>::TIterator It(PastedNodes); It; ++It)
 	{
 		UEdGraphNode* Node = *It;
@@ -7020,7 +7113,7 @@ void FMaterialEditor::PasteNodesHereFromBuffer(const FVector2D& Location, const 
 			Material->GetExpressionCollection().AddExpression(NewExpression);
 
 			ensure(NewExpression->GraphNode == GraphNode);
-			PostPasteMaterialExpression(NewExpression);
+			PostPasteMaterialExpression(NewExpression, NewSubgraphExpressions);
 		}
 		else if (UMaterialGraphNode_Comment* CommentNode = Cast<UMaterialGraphNode_Comment>(Node))
 		{
@@ -7055,6 +7148,9 @@ void FMaterialEditor::PasteNodesHereFromBuffer(const FVector2D& Location, const 
 		}
 	}
 
+	// The expressions copied into subgraphs (e.g. of a pasted composite) are fixed up along with the pasted ones, as they can
+	// reference each other (e.g. a loop and its iterations).
+	NewMaterialExpressions.Append(NewSubgraphExpressions);
 	for (auto* NewExpression : NewMaterialExpressions)
 	{
 		// For named reroute fixup: once all nodes are added to Material->Expressions, and that all their Material property are valid
@@ -8313,6 +8409,14 @@ TSharedRef<SGraphEditor> FMaterialEditor::CreateGraphEditorWidget(TSharedRef<cla
 			FExecuteAction::CreateSP(this, &FMaterialEditor::OnCreateRerouteUsageFromDeclaration)
 			);
 
+		GraphEditorCommands->MapAction( FMaterialEditorCommands::Get().CreateLoopIteration,
+			FExecuteAction::CreateSP(this, &FMaterialEditor::OnCreateLoopIteration)
+			);
+
+		GraphEditorCommands->MapAction( FMaterialEditorCommands::Get().SelectLoop,
+			FExecuteAction::CreateSP(this, &FMaterialEditor::OnSelectLoop)
+			);
+
 		GraphEditorCommands->MapAction( FMaterialEditorCommands::Get().ConvertRerouteToNamedReroute,
 			FExecuteAction::CreateSP(this, &FMaterialEditor::OnConvertRerouteToNamedReroute)
 			);
@@ -8534,7 +8638,7 @@ TArray<UMaterialGraphNode*> FMaterialEditor::GetSelectionRelatedNodes()
 	return RelatedNodes;
 }
 
-void FMaterialEditor::DeepCopyExpressions(UMaterialGraph* CopyGraph, UMaterialExpression* NewSubgraphExpression)
+void FMaterialEditor::DeepCopyExpressions(UMaterialGraph* CopyGraph, UMaterialExpression* NewSubgraphExpression, TArray<UMaterialExpression*>& OutCopiedExpressions)
 {
 	if (!CopyGraph || !NewSubgraphExpression)
 	{
@@ -8590,7 +8694,8 @@ void FMaterialEditor::DeepCopyExpressions(UMaterialGraph* CopyGraph, UMaterialEx
 			
 			// GraphNode is transient so it won't be duplicated. 
 			MaterialNode->MaterialExpression->GraphNode = MaterialNode;
-			PostPasteMaterialExpression(MaterialNode->MaterialExpression);
+			OutCopiedExpressions.Add(MaterialNode->MaterialExpression);
+			PostPasteMaterialExpression(MaterialNode->MaterialExpression, OutCopiedExpressions);
 
 		}
 		else if (UMaterialGraphNode_Comment* Comment = Cast<UMaterialGraphNode_Comment>(Node))
@@ -9077,6 +9182,10 @@ void FMaterialEditor::OnNodeDoubleClicked(class UEdGraphNode* Node)
 		else if (GraphNode->MaterialExpression->IsA<UMaterialExpressionNamedRerouteUsage>())
 		{
 			OnSelectNamedRerouteDeclaration();
+		}
+		else if (GraphNode->MaterialExpression->IsA<UMaterialExpressionLoopIteration>())
+		{
+			OnSelectLoop();
 		}
 		else if (GraphNode->MaterialExpression->IsA<UMaterialExpressionComposite>())
 		{

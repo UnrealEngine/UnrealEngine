@@ -37,6 +37,7 @@
 #include "Materials/Material.h"
 #include "HLSLMaterialTranslator.h"
 #include "MaterialTranslator.h"
+#include "ShaderPlatformConfig.h"
 #include "PSOPrecache.h"
 #include "PSOPrecacheMaterial.h"
 #include "PSOPrecacheValidation.h"
@@ -343,6 +344,11 @@ void RecordOrEmitMaterialShaderMapKey(FMaterialKeyGeneratorContext& Context,
 		if (ShaderMapId.bUsingNewHLSLGenerator)
 		{
 			AppendMaterialIRTranslationVersion(KeyGen);
+
+			// Loop iterations are validated against this setting, so whether a translation succeeds depends on it.
+			KeyGen.AppendDebugText(TEXTVIEW("_MaxLoopIterations_"));
+			KeyGen.Append(FShaderPlatformConfig::GetMaxMaterialLoopIterations(Platform));
+			KeyGen.AppendSeparator();
 		}
 	}
 }

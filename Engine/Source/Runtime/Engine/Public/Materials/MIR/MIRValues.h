@@ -135,6 +135,9 @@ enum EValueKind
 	VK_Call,
 	VK_CallParameterOutput,
 	VK_PreshaderParameter,
+	VK_LoopIterationValue,
+	VK_LoopIterationIndex,
+	VK_Loop,
 
 	VK_InstructionEnd,
 };
@@ -246,7 +249,7 @@ struct FValue : FValueAnalysisData
 	// ConsumerMask of this value's output components.
 	FComponentMask GetMaskReadFromUse(int32 UseIndex, FComponentMask ConsumerMask) const;
 
-	// Returns true iff this value's use set depends on the live components it has.
+	// Returns true iff this value's use set, or the components it reads from its uses, depend on the live components it has.
 	bool HasPerComponentUses() const;
 
 	// Returns the mask of the components live for this value, in the specified entry point.
@@ -596,10 +599,25 @@ struct FSubsurfaceColorDefault : TValue<VK_SubsurfaceColorDefault>
 
 /*------------------------------------ Instructions ------------------------------------*/
 
+// Where instruction linking prefers to place the instructions a block uses.
+enum class EBlockPlacement : uint8
+{
+	// As many instructions as possible are placed inside the block, e.g. in a branch arm, so that they are only evaluated
+	// when the block runs.
+	Inside,
+
+	// As many instructions as possible are placed outside of the block, e.g. in a loop body, so that they are evaluated
+	// once rather than each time the block runs.
+	Outside,
+};
+
 // A block of instructions.
 //
 // A block is a sequence of instructions in order of execution. Blocks are organized in a
 // tree-like structure, used to model blocks nested inside other blocks.
+//
+// Some values are scoped to a block: they are only available inside it, such as the iteration value of a loop body
+// (see FInstruction::IsBlockScoped).
 struct FBlock
 {
 	// This block's parent block, if any. If this is null, this is a *root block.
@@ -610,13 +628,28 @@ struct FBlock
 	FInstruction* Instructions;
 
 	// Depth of this block in the tree structure (root blocks have level zero).
-	int32 Level;
+	uint16 Level;
+
+	// Where the instructions this block uses are preferably placed. Instructions depending on the values scoped to this block
+	// are always placed inside of it.
+	EBlockPlacement Placement : 8;
+
+	// Bitmask of the values scoped to this block and the blocks it is nested in, as in FInstructionLinkage::ScopeMask. Set
+	// during instruction linking.
+	uint32 ScopeMask;
+
+	// The number of times this block runs per invocation of its entry point, an iteration of a loop body counting once per
+	// iteration of the loops around it. At most one above the maximum number of loop iterations. Set during instruction linking.
+	uint32 NumRuns;
 
 	// Finds and returns the common block between this and Other, if any. It returns null
 	// if no common block was found.
 	// Note: This has O(n) complexity, where n is the maximum depth of the tree structure.
 	FBlock* FindCommonParentWith(MIR::FBlock* Other);
 };
+
+// The maximum number of block-scoped values (e.g. loops) in an entry point, one per bit of FInstructionLinkage::ScopeMask.
+inline constexpr int32 MaxNumBlockScopedValues = 32;
 
 //
 struct FInstructionLinkage
@@ -633,6 +666,11 @@ struct FInstructionLinkage
 	// Whether instruction linking has reached this instruction in this entry point.
 	bool bLinkVisited;
 
+	// Bitmask of the block-scoped values that weren't available to some user of this instruction when that user was analyzed
+	// (e.g. the iteration value of a loop analyzed before or after it). This instruction coming to depend on one of them
+	// later, as more of its components are analyzed, means it is used outside of the block of that value.
+	uint32 UnavailableScopeMask;
+
 	// Bitmask of the components of this instruction that some downstream consumer requested in this entry point.
 	// Populated by the component-aware analysis pass; consumed by code generation and instruction linking to skip
 	// dead components. Bits beyond the instruction's actual component count are unused.
@@ -642,6 +680,12 @@ struct FInstructionLinkage
 	// Propagated upward as the analysis pass visits each consumer. Holds only what came from dependencies.
 	// Not to be confused with FValueAnalysisData::GraphProperties, which is what the instruction declares for itself.
 	EGraphProperties GraphProperties;
+
+	// Bitmask of the block-scoped values this instruction depends on, one bit per block-scoped value in the entry point (see
+	// FInstruction::IsBlockScoped and MaxNumBlockScopedValues). Propagated upward as the analysis pass visits each consumer,
+	// then used by instruction linking to place instructions outside of the blocks preferring it (see EBlockPlacement) whose
+	// scoped values they don't depend on.
+	uint32 ScopeMask;
 };
 
 // Base struct of an instruction value.
@@ -667,6 +711,30 @@ struct FInstruction : FValue
 
 	// Returns the block in which the dependency with specified index should execute.
 	FBlock* GetTargetBlockForUse(int32 EntryPointIndex, int32 UseIndex);
+
+	// Returns whether this instruction is block-scoped: a value only available inside the block it is scoped to, which is
+	// the target block of the scoping use of it by its owner instruction (see IsScopingUse).
+	bool IsBlockScoped() const;
+
+	// Returns whether the use with specified index scopes the value it uses to its target block, making this instruction
+	// the owner of that value. The owner defines the scoped value from its own components (e.g. a loop's iteration value
+	// is the loop's value at the previous iteration), so the live components of the scoped value are live in the owner.
+	bool IsScopingUse(int32 UseIndex) const;
+
+	// Returns the number of leading uses that must be fully analyzed before the analysis pass visits the others.
+	int32 GetNumPriorityUses() const;
+
+	// Returns whether the blocks this instruction scopes values to may run a different number of times in neighboring
+	// pixels (e.g. a loop with an exit condition), making screen-space derivatives inside them undefined.
+	bool HasDivergentScopes() const;
+
+	// Returns whether this instruction has no effect other than computing its value from its uses, so it can be evaluated
+	// anywhere they are available (e.g. hoisted out of a loop). Externs are pure only if they say so, and calls to user
+	// functions (e.g. custom HLSL) never are.
+	bool IsPure() const;
+
+	// Returns whether this instruction reads screen-space derivatives in the pixel stage, i.e. the values of neighboring pixels.
+	bool UsesScreenSpaceDerivatives() const;
 
 	// Returns the next instruction in specified entry point. 
 	FInstruction* GetNext(int32 EntryPointIndex) const { return Linkage[EntryPointIndex].Next; }
@@ -1353,6 +1421,47 @@ struct FPreshaderParameter : TInstruction<VK_PreshaderParameter, 1>
 
 	// Payload data that depends on the opcode.
 	FPreshaderParameterPayload Payload;
+};
+
+// The iteration value of a loop: the value at the beginning of the current iteration. It is the InitArg of its FLoop on
+// the first iteration, then the NextArg computed by the previous iteration.
+// It is scoped to the body block of its loop: the loop body is made of the values depending on it, which must only
+// flow out of the loop through its FLoop.
+//
+// Note: Iteration values are never deduplicated, as each identifies a distinct loop.
+struct FLoopIterationValue : TInstruction<VK_LoopIterationValue, 0>
+{
+};
+
+// The index of the current iteration of a loop, in [0, Count).
+struct FLoopIterationIndex : TInstruction<VK_LoopIterationIndex, 1>
+{
+	// The iteration value of the loop this is the index of, identifying the loop.
+	FValue* IterationValueArg;
+};
+
+// A loop with fold semantics: it runs CountArg iterations (or fewer, if it has an exit condition), each computing
+// the value of the next iteration from the current one, and evaluates to the iteration value after the last
+// iteration (or to the initial value, if the loop runs no iterations).
+struct FLoop : TInstruction<VK_Loop, 5>
+{
+	// The iteration value of the first iteration.
+	FValue* InitArg;
+
+	// The number of iterations, a constant integer scalar.
+	FValue* CountArg;
+
+	// The iteration value of this loop, scoped to its body block.
+	FValue* IterationValueArg;
+
+	// The value of the next iteration, computed by the body of the loop.
+	FValue* NextArg;
+
+	// Optional boolean scalar computed by the body of the loop. When false, the loop stops after the current iteration.
+	FValue* ConditionArg;
+
+	// The inner block (in each module entry point) the loop body is placed in, preferring instructions outside of it.
+	TArrayView<FBlock> BodyBlock;
 };
 
 

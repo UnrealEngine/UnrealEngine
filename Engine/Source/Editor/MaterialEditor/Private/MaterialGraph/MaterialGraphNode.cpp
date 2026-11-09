@@ -42,6 +42,7 @@
 #include "Materials/MaterialExpressionMaterialLayerOutput.h"
 #include "Materials/MaterialExpressionFontSampleParameter.h"
 #include "Materials/MaterialExpressionTextureObjectParameter.h"
+#include "Materials/MaterialExpressionLoop.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
 #include "Materials/MaterialExpressionReroute.h"
 #include "Materials/MaterialExpressionCurveAtlasRowParameter.h"
@@ -431,6 +432,15 @@ void UMaterialGraphNode::GetNodeContextMenuActions(UToolMenu* Menu, UGraphNodeCo
 			if (MaterialExpression->IsA(UMaterialExpressionReroute::StaticClass()))
 			{
 				NodeSection.AddMenuEntry(FMaterialEditorCommands::Get().ConvertRerouteToNamedReroute);
+			}
+
+			if (MaterialExpression->IsA(UMaterialExpressionLoop::StaticClass()))
+			{
+				NodeSection.AddMenuEntry(FMaterialEditorCommands::Get().CreateLoopIteration);
+			}
+			if (MaterialExpression->IsA(UMaterialExpressionLoopIteration::StaticClass()))
+			{
+				NodeSection.AddMenuEntry(FMaterialEditorCommands::Get().SelectLoop);
 			}
 
 			// Add local variables selection & conversion to reroute nodes

@@ -1227,6 +1227,11 @@ UMaterialExpression* FEmitter::GetSubgraphExpression()
 	return Internal::GetSubgraphExpression(ModuleBuilder);
 }
 
+const FSubgraphContext* FEmitter::GetSubgraphContext() const
+{
+	return Internal::GetCurrentSubgraph(ModuleBuilder);
+}
+
 void FEmitter::ApplySubgraphParameterOverride(FName ParameterName, FMaterialParameterMetadata& InOutMeta) const
 {
 	Internal::ApplySubgraphParameterOverride(ModuleBuilder, ParameterName, InOutMeta);
@@ -4450,6 +4455,120 @@ FValueRef FEmitter::Branch(FValueRef Condition, FValueRef True, FValueRef False)
 	return EmitBranchImpl(*this, Condition, True, False);
 }
 
+FValueRef FEmitter::LoopIterationValue(FType Type)
+{
+	if (!Type.IsPrimitive() && !Type.AsAggregate())
+	{
+		return Errorf(TEXT("Loops cannot iterate over values of type '%s'. Expected a primitive or aggregate type."), *Type.GetSpelling());
+	}
+
+	// Each iteration value identifies a distinct loop, so never deduplicate.
+	FLoopIterationValue* IterationValue = EmitNew<FLoopIterationValue>(*this, Type);
+
+	// Precision analysis doesn't follow the back edge from the loop to its iteration value, so keep both at full
+	// precision rather than risk them resolving differently.
+	IterationValue->PrecisionFlags |= EPrecisionFlags::FullRequested;
+
+	return IterationValue;
+}
+
+FValueRef FEmitter::LoopIterationIndex(FValueRef IterationValue)
+{
+	if (IterationValue.IsNullOrPoison())
+	{
+		return IterationValue;
+	}
+
+	if (!IterationValue->As<FLoopIterationValue>())
+	{
+		return Errorf(IterationValue, TEXT("Expected a loop iteration value, got a '%s' instead."), LexToString(IterationValue->Kind));
+	}
+
+	FLoopIterationIndex Proto = MakePrototype<FLoopIterationIndex>(FType::MakeIntScalar());
+	Proto.IterationValueArg = IterationValue;
+	return EmitPrototype(*this, Proto);
+}
+
+FValueRef FEmitter::Loop(FValueRef IterationValue, FValueRef Init, FValueRef Count, FValueRef Next, FValueRef Condition)
+{
+	if (IsAnyNull(IterationValue, Init, Count, Next))
+	{
+		return {};
+	}
+
+	if (FValueRef ErrorValue = Check(IterationValue))
+	{
+		return ErrorValue;
+	}
+
+	if (!IterationValue->As<FLoopIterationValue>())
+	{
+		return Errorf(IterationValue, TEXT("Expected a loop iteration value, got a '%s' instead."), LexToString(IterationValue->Kind));
+	}
+
+	// Init and Count are checked apart from the body, so an error in them doesn't keep the body alive outside of the loop.
+	Init = Cast(Init, IterationValue->Type);
+	Count = CheckIsScalar(Count);
+	if (FValueRef ErrorValue = Check(Init, Count))
+	{
+		return ErrorValue;
+	}
+
+	// Only the erroneous ones of Next and Condition are kept on error, as the other may read the iteration value too.
+	Next = Cast(Next, IterationValue->Type);
+	if (Condition)
+	{
+		Condition = Cast(Condition, FType::MakeBoolScalar());
+	}
+	if (FValueRef ErrorValue = Check(Next.IsPoison() ? Next : FValueRef{}, Condition.IsPoison() ? Condition : FValueRef{}))
+	{
+		return ErrorValue;
+	}
+
+	// A bounded, translation time known number of iterations keeps the generated shader cost predictable.
+	const FConstant* CountConstant = Count->As<FConstant>();
+	if (!CountConstant)
+	{
+		return Errorf(Count, TEXT("The loop count must be a constant."));
+	}
+
+	// Validated before converting to an integer, as converting an out of range float is undefined.
+	double NumIterations = 0.0;
+	switch (Count->Type.GetPrimitive().ScalarKind)
+	{
+		case EScalarKind::Boolean: NumIterations = CountConstant->Boolean ? 1.0 : 0.0; break;
+		case EScalarKind::Integer: NumIterations = (double)CountConstant->Integer; break;
+		case EScalarKind::Float: NumIterations = CountConstant->Float; break;
+		case EScalarKind::Double: NumIterations = CountConstant->Double; break;
+		default: UE_MIR_UNREACHABLE();
+	}
+
+	if (!(NumIterations >= 0.0 && NumIterations <= MAX_int32))
+	{
+		return Errorf(Count, TEXT("The loop count %g is out of range. It must be between 0 and %d."), NumIterations, MAX_int32);
+	}
+
+	// A condition that is always true never stops the loop early, and one that is always false stops it after the first iteration.
+	if (Condition && Condition->IsTrue())
+	{
+		Condition = {};
+	}
+	else if (Condition && Condition->IsFalse())
+	{
+		Condition = {};
+		NumIterations = FMath::Min(NumIterations, 1.0);
+	}
+
+	FLoop Proto = MakePrototype<FLoop>(IterationValue->Type);
+	Proto.InitArg = Init;
+	Proto.CountArg = ConstantInt((TInteger)NumIterations);
+	Proto.IterationValueArg = IterationValue;
+	Proto.NextArg = Next;
+	Proto.ConditionArg = Condition;
+	Proto.PrecisionFlags |= EPrecisionFlags::FullRequested;
+	return EmitPrototype(*this, Proto);
+}
+
 FValueRef FEmitter::Subscript(FValueRef Value, int32 Index)
 {
 	check(Index >= 0);
@@ -5154,8 +5273,10 @@ static void ConvertTexCoordForSampling(FEmitter& Em, FValueRef Texture, FValueRe
 {
 	const int32 NumComponents = GetTexCoordNumComponents(Texture);
 
-	// WSApplyAddressMode has no four component overload, so a cube array coordinate takes the plain conversion.
-	if (!TexCoord->Type.GetPrimitive().IsDouble() || NumComponents > 3)
+	// WSApplyAddressMode has no four component overload, so a cube array coordinate takes the plain conversion. A non primitive
+	// coordinate (e.g. material attributes) takes it too, which reports the error.
+	const TOptional<FPrimitive> TexCoordPrimitive = TexCoord->Type.AsPrimitive();
+	if (!TexCoordPrimitive || !TexCoordPrimitive->IsDouble() || NumComponents > 3)
 	{
 		TexCoord = Em.CastToFloat(TexCoord, NumComponents);
 		return;
@@ -5969,6 +6090,11 @@ static FValueRef AnalyticalPartialDerivativeImplInner(FEmitter& E, FValueRef Val
 		case VK_Call:
 		case VK_CallParameterOutput:
 		case VK_PartialDerivative:
+			return {};
+
+		// A loop iteration value depends on the previous iterations, which an analytical derivative chain cannot follow.
+		case VK_LoopIterationValue:
+		case VK_Loop:
 			return {};
 
 		// Finally, these values are uniform (constant) so their derivative is always zero.

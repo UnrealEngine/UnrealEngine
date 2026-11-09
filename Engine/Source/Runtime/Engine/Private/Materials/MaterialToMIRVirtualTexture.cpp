@@ -664,9 +664,15 @@ struct FVTPageTableExtern
 		return {
 			.Name = TEXTVIEW("VirtualTexturePageTable"),
 			.Type = MIR::FType::MakeUserType(&GVTPageTableResultType),
-			.Flags = MIR::EExternFlags::NoDifferentials,
+			.Flags = MIR::EExternFlags::NoDifferentials | (UsesScreenSpaceDerivatives() ? MIR::EExternFlags::UsesScreenSpaceDerivatives : MIR::EExternFlags::None),
 			.TextureCoordinateArgumentMask = (1u << 1) | (1u << 2) | (1u << 3),
 		};
+	}
+
+	// Whether the lookup selects its mip level from screen-space derivatives, given neither a level nor derivatives (see ToHLSL).
+	bool UsesScreenSpaceDerivatives() const
+	{
+		return MipValueMode != TMVM_MipLevel && MipValueMode != TMVM_Derivative && !bHasDerivatives;
 	}
 
 	// Allocates the uniform-expression VT stack and records its stage usage.
