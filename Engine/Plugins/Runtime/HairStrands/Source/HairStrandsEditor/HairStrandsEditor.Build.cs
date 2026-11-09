@@ -47,6 +47,12 @@ namespace UnrealBuildTool.Rules
 					"Json",
 					"ApplicationCore",
 					"ToolWidgets",
+					"CQTest",
+					"MeshDescription",
+					"SkeletalMeshDescription",
+					"StaticMeshDescription",
+					"AnimationCore",
+					"TargetPlatform",
 				});
 
 			PrivateIncludePathModuleNames.AddRange(
