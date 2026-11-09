@@ -4,6 +4,7 @@
 #include "Misc/StringBuilder.h"
 #include "UObject/Package.h"
 #include "UObject/ScriptTimeLimiter.h"
+#include "UObject/Stack.h"
 #include "VerseVM/VVMInstantiationContext.h"
 #include "VerseVM/VVMRuntimeError.h"
 #include "VerseVM/VVMVerseHangDetection.h"
@@ -125,6 +126,11 @@ FContentScopeGuard* FContentScopeGuard::GetRootScopeGuard()
 bool FContentScopeGuard::EnforceExecutionTime()
 {
 #if WITH_VERSE_BPVM
+	if (const FFrame* Frame = FFrame::GetThreadLocalTopStackFrame(); Frame && Frame->bAbortingExecution)
+	{
+		return false;
+	}
+
 	// If we already have terminated the current content scope, don't bother checking further or raising new errors.
 	if (!ContentScope->WasTerminated() && UE::FScriptTimeLimiter::Get().HasExceededTimeLimit())
 	{

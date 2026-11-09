@@ -34,8 +34,11 @@ PredictsDebugFindNamedID<epic_internal><native>(Name:string)<transacts><decides>
 PredictsDebugReplicateToClients<epic_internal><native>()<transacts>:void
 PredictsDebugCallPendingNextTickFunctions<epic_internal><native>()<transacts>:void
 PredictsDebugUseReachabilityBasedReplication<epic_internal><native>()<transacts>:void
-PredictsDebugSetClientCallLimits<epic_internal><native>(TimeoutSeconds:float, MaxLoopIterations:int)<transacts>:void
+PredictsDebugSetClientExecutionLimits<epic_internal><native>(FrameBudgetSeconds:float, MaxLoopIterations:int)<transacts>:void
 PredictsDebugSetCircuitBreakerParams<epic_internal><native>(Capacity:float, LeakRate:float)<transacts>:void
+PredictsDebugResetClientCircuitBreaker<epic_internal><native>()<transacts>:void
+PredictsDebugGetClientExecutionTimeLimit<epic_internal><native>()<predicts><transacts>:float
+PredictsDebugGetClientExecutionTimeRemaining<epic_internal><native>()<predicts><transacts>:float
 PredictsDebugSetPredictsEnabledCVar<epic_internal><native>(Enabled:logic)<transacts>:void
 
 PredictsDebugRegisterFunc<epic_internal><native>(:int, :type{_()<predicts>:void})<transacts>:int

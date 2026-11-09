@@ -23,6 +23,8 @@ namespace UnrealBuildTool.Rules
 					"CadenceInput",
 					"EnhancedInput",
 					"InputCore",
+					"VerseNative",
+					"VersePredicts",
 				}
 			);
 		}

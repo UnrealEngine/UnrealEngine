@@ -20,9 +20,13 @@ FVersePredictsNode& GetTLSPredictsClientContextNodeID()
 }
 
 TDelegate<bool(const UObject*)> FPredictsContextDelegates::IsRunnable;
+TDelegate<double(FVersePredictsNode)> FPredictsContextDelegates::GetClientExecutionTimeRemaining;
+TDelegate<void(FVersePredictsNode, double)> FPredictsContextDelegates::EndClientExecution;
+TDelegate<bool(const UWorld*)> FPredictsContextDelegates::IsClientCircuitBreakerTripped;
+TMulticastDelegate<void(const UWorld*)> FPredictsContextDelegates::OnClientCircuitBreakerChanged;
 TMulticastDelegate<void()> FPredictsContextDelegates::OnTopLevelPredictsContextExited;
 
-FScopedClientPredictsContext::FBudgetSave FScopedClientPredictsContext::ApplyBudget()
+FScopedClientPredictsContext::FBudgetSave FScopedClientPredictsContext::ApplyBudget(double RemainingBudgetSeconds)
 {
 #if WITH_VERSE_BPVM
 	FBudgetSave Saved;
@@ -30,7 +34,7 @@ FScopedClientPredictsContext::FBudgetSave FScopedClientPredictsContext::ApplyBud
 	Saved.TotalOverheadTime = 0.0;
 	UE::FScriptTimeLimiter::Get().SwapTimerState(Saved.StartingTime, Saved.TotalOverheadTime);
 
-	Saved.HangDetectionThresholdSeconds = Verse::CVarPredictsClientCallTimeoutSeconds.GetValueOnAnyThread();
+	Saved.HangDetectionThresholdSeconds = static_cast<float>(RemainingBudgetSeconds);
 	VerseHangDetection::SwapVerseHangThreshold(Saved.HangDetectionThresholdSeconds);
 
 	Saved.MaxLoopIterations = Verse::CVarPredictsClientCallMaxLoopIterations.GetValueOnAnyThread();
@@ -47,18 +51,23 @@ FScopedClientPredictsContext::FBudgetSave FScopedClientPredictsContext::ApplyBud
 #endif
 }
 
-void FScopedClientPredictsContext::RestoreBudget(FBudgetSave& Saved)
+double FScopedClientPredictsContext::RestoreBudget(FBudgetSave& Saved)
 {
 #if WITH_VERSE_BPVM
+	const double EndTime = FPlatformTime::Seconds();
 	UE::FScriptTimeLimiter::Get().SwapTimerState(Saved.StartingTime, Saved.TotalOverheadTime);
 	VerseHangDetection::SwapVerseHangThreshold(Saved.HangDetectionThresholdSeconds);
 	FBlueprintCoreDelegates::SwapScriptMaximumLoopIterations(Saved.MaxLoopIterations);
+
+	const double OverheadTime = VerseHangDetection::ShouldExcludeOverhead() ? Saved.TotalOverheadTime : 0.0;
+	return EndTime - Saved.StartingTime - OverheadTime;
 #else
 	unimplemented();
+	return 0.0;
 #endif
 }
 
-FScopedClientPredictsContext::FScopedClientPredictsContext(FVersePredictsNode Node)
+FScopedClientPredictsContext::FScopedClientPredictsContext(FVersePredictsNode Node, FContentScopeGuard&)
 {
 	if (!Node.IsClient())
 	{
@@ -72,8 +81,17 @@ FScopedClientPredictsContext::FScopedClientPredictsContext(FVersePredictsNode No
 		return;
 	}
 
+	const double RemainingBudgetSeconds = FPredictsContextDelegates::GetClientExecutionTimeRemaining.IsBound()
+		? FPredictsContextDelegates::GetClientExecutionTimeRemaining.Execute(Node)
+		: 0.0;
+	if (RemainingBudgetSeconds <= 0.0)
+	{
+		bCanExecute = false;
+		return;
+	}
+
 	verse::GetTLSPredictsClientContextNodeID() = Node;
-	BudgetSave = ApplyBudget();
+	BudgetSave = ApplyBudget(RemainingBudgetSeconds);
 	bEnteredTopLevel = true;
 }
 
@@ -84,7 +102,8 @@ FScopedClientPredictsContext::~FScopedClientPredictsContext()
 		return;
 	}
 
-	RestoreBudget(BudgetSave);
+	const double ElapsedExecutionSeconds = RestoreBudget(BudgetSave);
+	FPredictsContextDelegates::EndClientExecution.ExecuteIfBound(verse::GetTLSPredictsClientContextNodeID(), ElapsedExecutionSeconds);
 	verse::GetTLSPredictsClientContextNodeID() = PreviousPredictsClientNodeID;
 	FPredictsContextDelegates::OnTopLevelPredictsContextExited.Broadcast();
 }

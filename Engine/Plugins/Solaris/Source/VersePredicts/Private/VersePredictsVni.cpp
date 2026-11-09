@@ -5,10 +5,12 @@
 #include "IVersePredictsModule.h"
 #include "Modules/ModuleManager.h"
 #include "VerseNativeCVars.h"
+#include "VersePredictsContext.h"
 #include "VersePredictsNetTypes.h"
 #include "VerseString.h"
 #include "VerseVM/VVMContentScope.h"
 #include "VerseVM/VVMRuntimeError.h"
+#include "VerseVM/VVMVerseHangDetection.h"
 
 #include "Templates/Casts.h"
 
@@ -179,9 +181,9 @@ void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugUseReachabilityB
 #endif
 }
 
-void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugSetClientCallLimits(double TimeoutSeconds, int64 MaxLoopIterations)
+void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugSetClientExecutionLimits(double FrameBudgetSeconds, int64 MaxLoopIterations)
 {
-	Verse::CVarPredictsClientCallTimeoutSeconds->Set(static_cast<float>(TimeoutSeconds), ECVF_SetByCode);
+	Verse::CVarPredictsClientPerTickBudgetSeconds->Set(static_cast<float>(FrameBudgetSeconds), ECVF_SetByCode);
 	Verse::CVarPredictsClientCallMaxLoopIterations->Set(static_cast<int32>(MaxLoopIterations), ECVF_SetByCode);
 }
 
@@ -189,6 +191,21 @@ void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugSetCircuitBreake
 {
 	Verse::CVarPredictsCircuitBreakerCapacity->Set(static_cast<float>(Capacity), ECVF_SetByCode);
 	Verse::CVarPredictsCircuitBreakerLeakRate->Set(static_cast<float>(LeakRate), ECVF_SetByCode);
+}
+
+void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugResetClientCircuitBreaker()
+{
+	VersePredicts().ClientResetCircuitBreaker();
+}
+
+double VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugGetClientExecutionTimeLimit()
+{
+	return VerseHangDetection::VerseHangThreshold();
+}
+
+double VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugGetClientExecutionTimeRemaining()
+{
+	return verse::FPredictsContextDelegates::GetClientExecutionTimeRemaining.Execute(verse::GetTLSPredictsClientContextNodeID());
 }
 
 void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugSetPredictsEnabledCVar(bool bEnabled)
@@ -318,7 +335,7 @@ void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugResetAllDataAndC
 	{
 		CVar->Set(*CVar->GetDefaultValue(), ECVF_SetByCode);
 	};
-	Verse::CVarPredictsClientCallTimeoutSeconds->Set(9999.0f, ECVF_SetByCode);
+	Verse::CVarPredictsClientPerTickBudgetSeconds->Set(9999.0f, ECVF_SetByCode);
 	Verse::CVarPredictsClientCallMaxLoopIterations->Set(INT32_MAX, ECVF_SetByCode);
 	ResetCVarToDefault(Verse::CVarPredictsClientLoadRetryDelaySeconds.AsVariable());
 	ResetCVarToDefault(Verse::CVarPredictsCircuitBreakerCapacity.AsVariable());

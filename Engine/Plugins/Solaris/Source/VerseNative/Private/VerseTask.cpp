@@ -339,8 +339,13 @@ ECoroutineResult task::Update(int32 State)
 		return ECoroutineResult::Suspend;
 	}
 
-	verse::FScopedClientPredictsContext PredictsContext{_PredictsClientNodeID};
 	FContentScopeGuard ContentScopeGuard(_ContentScope.ToSharedRef());
+	verse::FScopedClientPredictsContext PredictsContext{_PredictsClientNodeID, ContentScopeGuard};
+	if (!PredictsContext.CanExecute())
+	{
+		// TODO: (SOL-10436) When <predicts> supports spawning tasks, reschedule budget-skipped resumes for the next engine frame.
+		return ECoroutineResult::Suspend;
+	}
 
 	// Find `Update()` function on this task's class and invoke it (TODO: Cache)
 	TGuardValue<int32> StateGuard(_State, State);
@@ -348,7 +353,7 @@ ECoroutineResult task::Update(int32 State)
 	static FName UpdateName("Update");
 	UFunction* UpdateFunction = FindFunctionChecked(UpdateName);
 
-	ECoroutineResult Result;
+	ECoroutineResult Result = ECoroutineResult::Suspend;
 
 	// Dont start a new transaction if we are already in one
 	if (AutoRTFM::IsTransactional())

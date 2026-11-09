@@ -79,10 +79,19 @@ public:
 	static void PredictsDebugUseReachabilityBasedReplication();
 
 	UFUNCTION(Verse = (verse_callable))
-	static void PredictsDebugSetClientCallLimits(double TimeoutSeconds, int64 MaxLoopIterations);
+	static void PredictsDebugSetClientExecutionLimits(double FrameBudgetSeconds, int64 MaxLoopIterations);
 
 	UFUNCTION(Verse = (verse_callable))
 	static void PredictsDebugSetCircuitBreakerParams(double Capacity, double LeakRate);
+
+	UFUNCTION(Verse = (verse_callable))
+	static void PredictsDebugResetClientCircuitBreaker();
+
+	UFUNCTION(Verse = (verse_callable))
+	static double PredictsDebugGetClientExecutionTimeLimit();
+
+	UFUNCTION(Verse = (verse_callable))
+	static double PredictsDebugGetClientExecutionTimeRemaining();
 
 	UFUNCTION(Verse = (verse_callable))
 	static void PredictsDebugSetPredictsEnabledCVar(bool bEnabled);

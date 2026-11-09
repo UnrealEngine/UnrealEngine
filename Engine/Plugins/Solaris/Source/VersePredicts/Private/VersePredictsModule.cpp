@@ -9,6 +9,7 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "Hash/CityHash.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/PackageName.h"
 #include "Misc/PathViews.h"
 #include "Misc/ScopeExit.h"
@@ -1781,6 +1782,33 @@ struct FClientCircuitBreaker
 	bool IsTripped() const { return bTripped; }
 	void Reset() { *this = {}; }
 
+	void ResetExecutionBudget()
+	{
+		ExecutionTimeThisFrame = 0.0;
+		bAbortedThisFrame = false;
+	}
+
+	double RemainingExecutionTime() const
+	{
+		if (bTripped || bAbortedThisFrame)
+		{
+			return 0.0;
+		}
+
+		return static_cast<double>(Verse::CVarPredictsClientPerTickBudgetSeconds.GetValueOnAnyThread()) - ExecutionTimeThisFrame;
+	}
+
+	bool EndExecution(double ElapsedExecutionSeconds)
+	{
+		ExecutionTimeThisFrame += ElapsedExecutionSeconds;
+		if (bAbortedThisFrame || RemainingExecutionTime() > 0.0)
+		{
+			return false;
+		}
+
+		return RecordAbort();
+	}
+
 	bool Trip()
 	{
 		if (bTripped)
@@ -1788,6 +1816,7 @@ struct FClientCircuitBreaker
 			return false;
 		}
 
+		bAbortedThisFrame = true;
 		bTripped = true;
 		return true;
 	}
@@ -1798,6 +1827,8 @@ struct FClientCircuitBreaker
 		{
 			return false;
 		}
+
+		bAbortedThisFrame = true;
 
 		const double Capacity = Verse::CVarPredictsCircuitBreakerCapacity.GetValueOnAnyThread();
 		const double LeakRate = Verse::CVarPredictsCircuitBreakerLeakRate.GetValueOnAnyThread();
@@ -1820,9 +1851,15 @@ struct FClientCircuitBreaker
 	}
 
 private:
+#if !WITH_ENGINE || (WITH_EDITOR && WITH_AUTOMATION_WORKER)
+	friend class FScopedPredictsDebugFrame;
+#endif
+
 	double Level{0.0};
 	double LastUpdateTime{0.0};
 	bool bTripped{false};
+	double ExecutionTimeThisFrame{0.0};
+	bool bAbortedThisFrame{false};
 };
 
 struct IVersePredictsModule::FClientState final : public FGCObject
@@ -1842,6 +1879,11 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 	~FClientState()
 	{
 		FBlueprintCoreDelegates::OnScriptException.Remove(_OnScriptExceptionHandle);
+
+		if (_CachedVerseScope)
+		{
+			_CachedVerseScope->Terminate();
+		}
 
 		if (AVersePredictsClientConnection* Conn = Connection.Get())
 		{
@@ -1871,16 +1913,41 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 	FClientCircuitBreaker CircuitBreaker;
 	FDelegateHandle _OnScriptExceptionHandle;
 
-	bool IsCircuitBreakerTripped() const { return CircuitBreaker.IsTripped(); }
+	void ReportCircuitBreakerTrip(const FFrame* Frame)
+	{
+		if (_CachedVerseScope)
+		{
+			_CachedVerseScope->Terminate();
+		}
 
-	void ResetCircuitBreaker() { CircuitBreaker.Reset(); }
+#if WITH_ENGINE
+		if (const UObject* Context = WorldContext.Get())
+		{
+			verse::FPredictsContextDelegates::OnClientCircuitBreakerChanged.Broadcast(Context->GetWorld());
+		}
+#endif
+
+		if (AVersePredictsClientConnection* Conn = Connection.Get())
+		{
+			VersePredictsNet::FClientErrorReport Report;
+			// TODO: carry the real diagnostic
+			Report.Diagnostic = Verse::ERuntimeDiagnostic::ErrRuntime_InfiniteLoop;
+			Report.Message = "Client <predicts> call repeatedly timed out or raised runtime errors";
+			if (Frame && IVersePredictsModule::ClientGetRuntimeErrorCallstack.IsBound())
+			{
+				Report.Callstack = FUtf8String{IVersePredictsModule::ClientGetRuntimeErrorCallstack.Execute(*Frame)};
+			}
+			Conn->Client_SendRuntimeErrorReport(::MoveTemp(Report));
+		}
+	}
 
 	void OnScriptException(
 		const UObject* Object, const FFrame& Frame, const FBlueprintExceptionInfo& ExceptionInfo)
 	{
 		// InfiniteLoop is a timed-out call; AbortExecution is the unwind of a Verse runtime error.
 		if (ExceptionInfo.GetType() != EBlueprintExceptionType::InfiniteLoop
-			&& ExceptionInfo.GetType() != EBlueprintExceptionType::AbortExecution)
+			&& ExceptionInfo.GetType() != EBlueprintExceptionType::AbortExecution
+			&& ExceptionInfo.GetType() != EBlueprintExceptionType::AccessViolation)
 		{
 			return;
 		}
@@ -1891,25 +1958,12 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 #if !WITH_ENGINE
 		TestEnv::bClientAborted = true;
 #endif
-		const bool bJustTripped = ExceptionInfo.GetType() == EBlueprintExceptionType::AbortExecution
-			? CircuitBreaker.Trip()
-			: CircuitBreaker.RecordAbort();
-		if (!bJustTripped)
+		const bool bJustTripped = ExceptionInfo.GetType() == EBlueprintExceptionType::InfiniteLoop
+			? CircuitBreaker.RecordAbort()
+			: CircuitBreaker.Trip();
+		if (bJustTripped)
 		{
-			return;
-		}
-
-		if (AVersePredictsClientConnection* Conn = Connection.Get())
-		{
-			VersePredictsNet::FClientErrorReport Report;
-			// TODO: carry the real diagnostic
-			Report.Diagnostic = Verse::ERuntimeDiagnostic::ErrRuntime_InfiniteLoop;
-			Report.Message = "Client <predicts> call repeatedly timed out or raised runtime errors";
-			if (IVersePredictsModule::ClientGetRuntimeErrorCallstack.IsBound())
-			{
-				Report.Callstack = FUtf8String{IVersePredictsModule::ClientGetRuntimeErrorCallstack.Execute(Frame)};
-			}
-			Conn->Client_SendRuntimeErrorReport(::MoveTemp(Report));
+			ReportCircuitBreakerTrip(&Frame);
 		}
 	}
 
@@ -2658,6 +2712,24 @@ void IVersePredictsModule::ResetAllDataAndCallbacks()
 #endif
 }
 
+void IVersePredictsModule::ResetClientExecutionBudgets()
+{
+	for (auto&& [NodeID, Client] : _Clients.Nodes)
+	{
+		if (Client)
+		{
+			Client->CircuitBreaker.ResetExecutionBudget();
+		}
+	}
+}
+
+#if !WITH_ENGINE || (WITH_EDITOR && WITH_AUTOMATION_WORKER)
+FScopedPredictsDebugFrame::FScopedPredictsDebugFrame()
+{
+	VersePredicts().ResetClientExecutionBudgets();
+}
+#endif
+
 void IVersePredictsModule::StartupModule()
 {
 #if WITH_VERSE_VM
@@ -2672,6 +2744,36 @@ void IVersePredictsModule::StartupModule()
 	ResetAllDataAndCallbacks();
 	verse::FPredictsContextDelegates::IsRunnable.BindLambda(
 		[this](const UObject* WorldContext) { return IsRunnable(WorldContext); });
+	verse::FPredictsContextDelegates::GetClientExecutionTimeRemaining.BindLambda([this](FVersePredictsNode Node)
+	{
+		const FClientState* Client = FindClient(Node);
+		return Client ? Client->CircuitBreaker.RemainingExecutionTime() : 0.0;
+	});
+	verse::FPredictsContextDelegates::EndClientExecution.BindLambda([this](FVersePredictsNode Node, double ElapsedExecutionSeconds)
+	{
+		if (FClientState* Client = FindClient(Node))
+		{
+			if (Client->CircuitBreaker.EndExecution(ElapsedExecutionSeconds))
+			{
+				Client->ReportCircuitBreakerTrip(nullptr);
+			}
+		}
+	});
+	verse::FPredictsContextDelegates::IsClientCircuitBreakerTripped.BindLambda([this](const UWorld* World)
+	{
+#if WITH_ENGINE
+		for (auto&& [NodeID, Client] : _Clients.Nodes)
+		{
+			const UObject* WorldContext = Client ? Client->WorldContext.Get() : nullptr;
+			if (WorldContext && WorldContext->GetWorld() == World && Client->CircuitBreaker.IsTripped())
+			{
+				return true;
+			}
+		}
+#endif
+		return false;
+	});
+	_ClientExecutionOnBeginFrameCallbackHandle = FCoreDelegates::OnBeginFrame.AddRaw(this, &IVersePredictsModule::ResetClientExecutionBudgets);
 
 #if !WITH_ENGINE
 	TestEnv::TestingModule(); // to init various testing module state
@@ -2732,6 +2834,10 @@ void IVersePredictsModule::ShutdownModule()
 	Verse::FPredictsMutation::SetFieldChangedHandler(nullptr);
 #endif
 	verse::FPredictsContextDelegates::IsRunnable.Unbind();
+	verse::FPredictsContextDelegates::GetClientExecutionTimeRemaining.Unbind();
+	verse::FPredictsContextDelegates::EndClientExecution.Unbind();
+	verse::FPredictsContextDelegates::IsClientCircuitBreakerTripped.Unbind();
+	FCoreDelegates::OnBeginFrame.Remove(_ClientExecutionOnBeginFrameCallbackHandle);
 	GVersePredictsModule = nullptr;
 	_IsVkEditHook = {};
 	ResetAllDataAndCallbacks();
@@ -2828,11 +2934,23 @@ bool IVersePredictsModule::ClientShouldAbortOnAccessOf(const UObject* Obj)
 
 void IVersePredictsModule::ClientResetCircuitBreaker()
 {
-	for (auto& [NodeID, ClientPtr] : _Clients.Nodes)
+	for (auto&& [NodeID, ClientPtr] : _Clients.Nodes)
 	{
 		if (ClientPtr)
 		{
-			ClientPtr->ResetCircuitBreaker();
+#if WITH_ENGINE
+			const bool bWasTripped = ClientPtr->CircuitBreaker.IsTripped();
+#endif
+			ClientPtr->CircuitBreaker.Reset();
+#if WITH_ENGINE
+			if (bWasTripped)
+			{
+				if (const UObject* Context = ClientPtr->WorldContext.Get())
+				{
+					verse::FPredictsContextDelegates::OnClientCircuitBreakerChanged.Broadcast(Context->GetWorld());
+				}
+			}
+#endif
 		}
 	}
 }
@@ -3374,10 +3492,6 @@ void FVersePredictsFunction::Invoke(const FVerseValue& Argument)
 	IVersePredictsModule::FClientState* Client = VersePredicts().FindClient(Node);
 	RETURN_UNLESS(Client);
 	RETURN_UNLESS(VersePredicts().IsRunnable(Client->WorldContext.Get()));
-	if (Client->IsCircuitBreakerTripped())
-	{
-		return;
-	}
 
 	TSharedRef<verse::FContentScope> Scope = Client->VerseScope().ToSharedRef();
 	if (!Scope->ShouldExecuteCodeWithThisScope())
@@ -3385,8 +3499,12 @@ void FVersePredictsFunction::Invoke(const FVerseValue& Argument)
 		return;
 	}
 
-	verse::FScopedClientPredictsContext PredictsContext{Node};
 	verse::FContentScopeGuard ContentScopeGuard{Scope};
+	verse::FScopedClientPredictsContext PredictsContext{Node, ContentScopeGuard};
+	if (!PredictsContext.CanExecute())
+	{
+		return;
+	}
 
 	UFunction* Function = Func.FindFunction();
 	if (!Function)

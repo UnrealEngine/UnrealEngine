@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Cadence/CadenceSubsystem.h"
+#include "VerseNativeCVars.h"
+#include "VersePredictsContext.h"
 
 #include "CadenceLog.h"
 #include "CadenceMemory.h"
@@ -60,6 +62,14 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CadenceSubsystem)
 
 DEFINE_LOG_CATEGORY(LogCadence);
+
+static bool ShouldStopForPredictsCircuitBreaker(const UWorld* World)
+{
+	return World
+		&& Verse::CVarPredictsEnabled.GetValueOnAnyThread()
+		&& verse::FPredictsContextDelegates::IsClientCircuitBreakerTripped.IsBound()
+		&& verse::FPredictsContextDelegates::IsClientCircuitBreakerTripped.Execute(World);
+}
 
 namespace UE::Cadence
 {
@@ -1472,6 +1482,11 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 		UE::Cadence::FCadencePerfScope WorldTickScope(&PerfCounters, UE::Cadence::EPerfPhase::WorldTick);
 		World->Tick(LEVELTICK_All, OuterDt);
 	}
+	if (ShouldStopForPredictsCircuitBreaker(World))
+	{
+		Disengage();
+		return;
+	}
 
 	/** The frame's clock on its CVD frame info: the stamp's carry, and the steps World->Tick dispatched, read off the clock again. */
 	if (FCadenceVDFrameInfo* TrackFrameInfo = UE::Cadence::VD::GetOpenFrameInfo(*World))
@@ -2005,6 +2020,11 @@ void UCadenceSubsystem::RunFixedTicks(UWorld* World, float OuterDt)
 			UE::Cadence::FCadencePerfScope WorldTickScope(&PerfCounters, UE::Cadence::EPerfPhase::WorldTick);
 			World->Tick(LEVELTICK_All, (float)WorldTickDeltaSeconds);
 		}
+		if (ShouldStopForPredictsCircuitBreaker(World))
+		{
+			Disengage();
+			return;
+		}
 		/** The step ran inline inside the physics tick group, so the result is already pulled; nothing to block on. */
 
 		/** The sub-tick's clock on its CVD frame info. */
@@ -2163,6 +2183,11 @@ void UCadenceSubsystem::RunFixedTicks(UWorld* World, float OuterDt)
 
 		/** Cadence-owned CHAOS physics resim runs after forward sub-ticks (physics thread idle); correction lands next pull with ~1 sub-tick latency. */
 		DrivePhysicsResim(World);
+		if (ShouldStopForPredictsCircuitBreaker(World))
+		{
+			Disengage();
+			return;
+		}
 
 		/** GT-native resim for tracked non-physics objects (separate layer, no solver/FRewindData). */
 		DriveGameThreadResim(World);
@@ -3969,10 +3994,20 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 	}
 }
 
+void UCadenceSubsystem::HandleClientCircuitBreakerChanged(const UWorld* World)
+{
+	if (World == GetWorld())
+	{
+		bEngagementReevaluationPending = true;
+	}
+}
+
 void UCadenceSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	LLM_SCOPE_BYTAG(Cadence_Simulation);
 	Super::Initialize(Collection);
+
+	ClientCircuitBreakerChangedHandle = verse::FPredictsContextDelegates::OnClientCircuitBreakerChanged.AddUObject(this, &UCadenceSubsystem::HandleClientCircuitBreakerChanged);
 
 	/** Engagement must be settled before FIRST tick: components query IsRunning() from OnRegister during level load. */
 	EnsureCadenceCVarHooks();
@@ -4049,6 +4084,9 @@ void UCadenceSubsystem::SweepExistingPlayerControllers()
 
 void UCadenceSubsystem::Deinitialize()
 {
+	verse::FPredictsContextDelegates::OnClientCircuitBreakerChanged.Remove(ClientCircuitBreakerChangedHandle);
+	ClientCircuitBreakerChangedHandle.Reset();
+
 	/** Clear world BEFORE reset (UWorld holds raw ptr it doesn't own). */
 	if (UWorld* World = GetWorld())
 	{
@@ -4986,6 +5024,11 @@ bool UCadenceSubsystem::TryEngage()
 	LLM_SCOPE_BYTAG(Cadence_Simulation);
 	const UWorld* World = GetWorld();
 	const bool bClientWorld = World != nullptr && World->GetNetMode() == NM_Client;
+	if (ShouldStopForPredictsCircuitBreaker(World))
+	{
+		Disengage();
+		return false;
+	}
 
 	/**
 	 * The veto is the server's: a client runs the server's config or none, and a vetoed server announces none, so a client world is never asked.
@@ -5339,6 +5382,14 @@ bool FCadenceWorldTickDriver::IsResimulatingFrame(const UWorld* World) const
 
 void FCadenceWorldTickDriver::TickWorld(UWorld* World, ELevelTick TickType, float DeltaSeconds)
 {
+	if (ShouldStopForPredictsCircuitBreaker(World))
+	{
+		if (UCadenceSubsystem* Cadence = World->GetSubsystem<UCadenceSubsystem>())
+		{
+			Cadence->Disengage();
+		}
+	}
+
 	/** Null if Cadence off/validation refused; decision per frame (not lifetime) keeps driver install free. */
 	if (UCadenceSubsystem* Cadence = UCadenceSubsystem::GetActiveFor(World))
 	{

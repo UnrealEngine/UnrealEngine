@@ -313,3 +313,16 @@ DECLARE_MULTICAST_DELEGATE_FourParams(FClientOnPredictsFieldsReceived, const UOb
 
 // Renders the Verse callstack starting at the given frame.
 DECLARE_DELEGATE_RetVal_OneParam(FString, FClientGetPredictsRuntimeErrorCallstack, const struct FFrame&);
+
+#if !WITH_ENGINE || (WITH_EDITOR && WITH_AUTOMATION_WORKER)
+class FScopedPredictsDebugFrame
+{
+public:
+	VERSEPREDICTS_API FScopedPredictsDebugFrame();
+
+	FScopedPredictsDebugFrame(const FScopedPredictsDebugFrame&) = delete;
+	FScopedPredictsDebugFrame(FScopedPredictsDebugFrame&&) = delete;
+	FScopedPredictsDebugFrame& operator=(const FScopedPredictsDebugFrame&) = delete;
+	FScopedPredictsDebugFrame& operator=(FScopedPredictsDebugFrame&&) = delete;
+};
+#endif

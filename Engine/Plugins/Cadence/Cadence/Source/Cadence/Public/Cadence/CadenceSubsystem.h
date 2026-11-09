@@ -736,6 +736,7 @@ private:
 	/** Record every body the dispatch since BeginInputDispatchCapture gave a force or torque, as input-driven at Frame. */
 	void EndInputDispatchCapture(uint64 Frame);
 
+	void HandleClientCircuitBreakerChanged(const UWorld* World);
 	void HandleRecorderBeginDispatch(const UCadencePlayerInput& PlayerInput, uint64 Frame);
 	void HandleRecorderEndDispatch(const UCadencePlayerInput& PlayerInput, uint64 Frame);
 
@@ -822,6 +823,7 @@ private:
 	/** Begin/End calls may nest (a dispatch inside a predicted tick); only the outermost pair captures. */
 	int32 InputDispatchCaptureDepth = 0;
 
+	FDelegateHandle ClientCircuitBreakerChangedHandle;
 	FDelegateHandle RecorderBeginDispatchHandle;
 	FDelegateHandle RecorderEndDispatchHandle;
 

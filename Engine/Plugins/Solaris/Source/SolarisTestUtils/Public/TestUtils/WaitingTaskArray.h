@@ -9,6 +9,10 @@
 #include "VerseVM/VVMCoroutine.h"
 #include "VerseVM/VVMExecutionContext.h"
 
+#if !WITH_ENGINE
+#include "VersePredictsTypes.h"
+#endif
+
 struct FWaitingTask
 {
 	TVerseCall<void> Awaiter; // The task that is waiting
@@ -74,6 +78,9 @@ struct FWaitingTaskArray : public FGCObject
 
 	void TickOnce()
 	{
+#if !WITH_ENGINE
+		FScopedPredictsDebugFrame PredictsFrame;
+#endif
 		verse::FExecutionContext ExecContext = verse::FExecutionContext::GetActiveContext();
 
         // Traverse waiting tasks. The loop is written defensively, as the array might grow or entries 

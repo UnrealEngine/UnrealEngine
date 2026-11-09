@@ -5,6 +5,8 @@
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
 
+class UWorld;
+
 struct FVersePredictsNode
 {
 	static inline constexpr int32 InvalidID{-1};
@@ -35,18 +37,23 @@ inline uint32 GetTypeHash(const FVersePredictsNode Node)
 namespace verse
 {
 
+class FContentScopeGuard;
+
 VERSENATIVE_API FVersePredictsNode& GetTLSPredictsClientContextNodeID();
 
 class FScopedClientPredictsContext
 {
 public:
-	VERSENATIVE_API explicit FScopedClientPredictsContext(FVersePredictsNode Node);
+	// The content guard outlives this context so budget restoration precedes its exit-time check.
+	VERSENATIVE_API explicit FScopedClientPredictsContext(FVersePredictsNode Node, FContentScopeGuard& ContentScopeGuard);
 	VERSENATIVE_API ~FScopedClientPredictsContext();
 
 	FScopedClientPredictsContext(const FScopedClientPredictsContext&) = delete;
 	FScopedClientPredictsContext(FScopedClientPredictsContext&&) = delete;
 	FScopedClientPredictsContext& operator=(const FScopedClientPredictsContext&) = delete;
 	FScopedClientPredictsContext& operator=(FScopedClientPredictsContext&&) = delete;
+
+	bool CanExecute() const { return bCanExecute; }
 
 private:
 	struct FBudgetSave
@@ -57,17 +64,22 @@ private:
 		int32 MaxLoopIterations = 0;
 	};
 
-	static FBudgetSave ApplyBudget();
-	static void RestoreBudget(FBudgetSave& Saved);
+	static FBudgetSave ApplyBudget(double RemainingBudgetSeconds);
+	static double RestoreBudget(FBudgetSave& Saved);
 
 	FVersePredictsNode PreviousPredictsClientNodeID;
 	FBudgetSave BudgetSave;
 	bool bEnteredTopLevel = false;
+	bool bCanExecute = true;
 };
 
 struct FPredictsContextDelegates
 {
 	static VERSENATIVE_API TDelegate<bool(const UObject*)> IsRunnable;
+	static VERSENATIVE_API TDelegate<double(FVersePredictsNode)> GetClientExecutionTimeRemaining;
+	static VERSENATIVE_API TDelegate<void(FVersePredictsNode, double)> EndClientExecution;
+	static VERSENATIVE_API TDelegate<bool(const UWorld*)> IsClientCircuitBreakerTripped;
+	static VERSENATIVE_API TMulticastDelegate<void(const UWorld*)> OnClientCircuitBreakerChanged;
 	static VERSENATIVE_API TMulticastDelegate<void()> OnTopLevelPredictsContextExited;
 };
 

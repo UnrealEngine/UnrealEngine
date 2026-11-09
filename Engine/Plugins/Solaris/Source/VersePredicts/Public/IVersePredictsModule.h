@@ -130,6 +130,9 @@ public:
 	friend struct VersePredictsCompilerIntrinsics;
 	friend class FVerseVMEngineEnvironment;
 	friend class FVersePredictsFunction;
+#if !WITH_ENGINE || (WITH_EDITOR && WITH_AUTOMATION_WORKER)
+	friend class FScopedPredictsDebugFrame;
+#endif
 
 	bool IsRunnable(const UObject* WorldContext) const;
 
@@ -151,6 +154,7 @@ public:
 	FServerState* Server();
 	FClientState* GetOrCreateClient(FVersePredictsNode NodeID);
 	FClientState* FindClient(FVersePredictsNode NodeID);
+	void ResetClientExecutionBudgets();
 	struct FNodeState& NodeState(FVersePredictsNode NodeID);
 	struct FNodeState* FindNodeState(FVersePredictsNode NodeID);
 
@@ -161,6 +165,7 @@ public:
 		 FVersePredictsNode,
 		 FDefaultSetAllocator,
 		 TWeakObjectPtrMapKeyFuncs<TWeakObjectPtr<UObject>, FVersePredictsNode>> _NodeFromObject;
+	FDelegateHandle _ClientExecutionOnBeginFrameCallbackHandle;
 	FDelegateHandle _PostGCDelegateHandle;
 	FDelegateHandle _PreGCDelegateHandle;
 	FDelegateHandle _ContentPathMountedHandle;

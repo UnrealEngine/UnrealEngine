@@ -13,6 +13,7 @@
 #include "GameFramework/PlayerInput.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
+#include "VersePredictsTypes.h"
 #include "WorldTickDriver.h"
 
 namespace UE::Cadence::Tests
@@ -352,6 +353,7 @@ void FFixture::TickClientWorld(const UE::Net::FTestWorldInstance::FContext& Cont
 
 void FFixture::TickOnce(float ServerSeconds, float ClientSeconds, float ObserverSeconds, const FFrameTimes::FNetworkTick& Network)
 {
+	FScopedPredictsDebugFrame PredictsFrame;
 	UE::WorldTickDriver::NotifyEngineFrameBegin();
 	/** Global systems tick once per frame, at the server's frame time. */
 	TestWorld->SetTickInSeconds(ServerSeconds);

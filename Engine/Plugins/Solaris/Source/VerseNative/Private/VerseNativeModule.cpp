@@ -741,10 +741,6 @@ void FVerseNativeModule::HandleBlueprintException(const UObject* Object, const s
 	if ((ExceptionType == EBlueprintExceptionType::AccessViolation || ExceptionType == EBlueprintExceptionType::InfiniteLoop)
 		&& verse::GetTLSPredictsClientContextNodeID().IsClient())
 	{
-		if (verse::FContentScopeGuard::IsActive())
-		{
-			verse::FContentScopeGuard::GetActiveScope()->Terminate();
-		}
 		const_cast<FFrame&>(Frame).bAbortingExecution = true;
 		Verse::Stm::StmRollbackAll();
 		return;

@@ -19,10 +19,10 @@ TAutoConsoleVariable<float> CVarPredictsClientLoadRetryDelaySeconds(
 	1.0f,
 	TEXT("Seconds to wait before retrying a client replication payload with unavailable data. 0 retries on the next tick."));
 
-TAutoConsoleVariable<float> CVarPredictsClientCallTimeoutSeconds(
-	TEXT("Verse.Predicts.ClientCallTimeoutSeconds"),
+TAutoConsoleVariable<float> CVarPredictsClientPerTickBudgetSeconds(
+	TEXT("Verse.Predicts.ClientPerTickBudgetSeconds"),
 	0.010f,
-	TEXT("Wall-clock budget in seconds for each top-level client <predicts> execution, shared by nested calls."));
+	TEXT("<predicts> code execution time budget in seconds per engine tick, shared by all <predicts> calls in the tick, including those made by every Cadence sub-tick and resimulation step."));
 
 TAutoConsoleVariable<int32> CVarPredictsClientCallMaxLoopIterations(
 	TEXT("Verse.Predicts.ClientCallMaxLoopIterations"),
