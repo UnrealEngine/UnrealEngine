@@ -485,6 +485,8 @@ namespace MaterialLoopTests
 		const MIR::FMaterialSettings MaterialSettings = {
 			.BlendMode = Resource.GetBlendMode(),
 			.MaterialDomain = Resource.GetMaterialDomain(),
+			.ShadingModels = Resource.GetShadingModels(),
+			.bIsShadingModelFromMaterialExpression = Resource.IsShadingModelFromMaterialExpression(),
 		};
 
 		MIR::FBuildModuleParams BuildParams;
