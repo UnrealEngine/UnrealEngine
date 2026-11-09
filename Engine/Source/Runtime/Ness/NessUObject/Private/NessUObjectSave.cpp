@@ -399,31 +399,62 @@ static TSet<FBindId> CollectUnsupportedStructs(FBindId Id, FUnsupportedStructCac
 	return UnsupportedStructs;
 }
 
-FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave, FUObjectPacketReport* OutReport)
+struct FExportClass
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(SaveUObjectPacket);
+	UObject*		Object;
+	const UClass*	Class;
+	FBindId			Id;
+};
+
+static TArray<FExportClass, TInlineAllocator<8>> IndexExportClasses(const FLinkerSave& LinkerSave)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(IndexExportClasses);
+
+	TArray<FExportClass, TInlineAllocator<8>> Out;
+	Out.Reserve(LinkerSave.ExportMap.Num());
+	for (const FObjectExport& Export : LinkerSave.ExportMap)
+	{
+		const UClass* Class = FindEffectiveClass(Export.Object->GetClass());
+		Out.Add({ Export.Object, Class, GIds.Indexer.IndexBindId(IndexType(Class ? Class : Export.Object->GetClass())) });
+	}
+	return Out;
+}
+
+static void BindExportClasses(TConstArrayView<FExportClass> Exports)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(BindExportClasses);
 
 	SchemaBindPendingDataDefinedTypes();
 
-	FRecordingDynamicIds DynamicIds(GetUEDynamicIds());
-	FLinkerBatchSaver BatchSaver(LinkerSave, GUE.Customs, DynamicIds);
+	for (const FExportClass& Export : Exports)
+	{
+		if (const UStruct* Struct = Cast<UStruct>(Export.Object))
+		{
+			CacheParametricProperties(Struct);
+		}
+	}
+}
+
+static void SaveExports(FLinkerBatchSaver& BatchSaver, FRecordingDynamicIds& DynamicIds, TConstArrayView<FExportClass> Exports, FUObjectPacketReport* OutReport)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(SaveExports);
+
 	FUnsupportedStructCache Cache(GUE.UnsupportedStructs, BatchSaver.GetBindings());
 
-	for (const FObjectExport& Export : LinkerSave.ExportMap)
+	for (const FExportClass& Export : Exports)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SaveExport);
 
+		const UClass* Class = Export.Class;
+		const FBindId Id = Export.Id;
 		DynamicIds.Reset();
 
 		if (UField* Field = Cast<UField>(Export.Object))
 		{
 			check(!FOverridableManager::Get().GetOverriddenProperties(Export.Object));
-			const UClass* Class = FindEffectiveClass(Field->GetClass());
 			checkf(Class, TEXT("UStruct and UEnum are custom bound so every field class has an effective class"));
-			const FBindId Id = GIds.Indexer.IndexBindId(IndexType(Class));
 			if (UStruct* Struct = Cast<UStruct>(Field))
 			{
-				CacheParametricProperties(Struct);
 				BatchSaver.SaveStructMeta(Id, Struct);
 			}
 			else
@@ -437,10 +468,8 @@ FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave, FUObjectPacketRe
 			continue;
 		}
 
-		const UClass* Class = FindEffectiveClass(Export.Object->GetClass());
 		if (!Class)
 		{
-			FBindId Id = GIds.Indexer.IndexBindId(IndexType(Export.Object->GetClass()));
 			BatchSaver.Skip(Id, Export.Object);
 			if (OutReport)
 			{
@@ -448,8 +477,7 @@ FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave, FUObjectPacketRe
 			}
 			continue;
 		}
-		FBindId Id = GIds.Indexer.IndexBindId(IndexType(Class));
-		check(GUE.Schemas.FindStruct(Id));
+		checkf(GUE.Schemas.FindStruct(Id), TEXT("'%s' has no schema for its class '%s'"), *Export.Object->GetPathName(), *Class->GetPathName());
 		const FOverriddenPropertySet* Overrides = FOverridableManager::Get().GetOverriddenProperties(Export.Object);
 		const int32 ExportIndex = Overrides
 			? BatchSaver.SaveObjectWithOverrides(Id, Export.Object, *Overrides, Export.Object->GetArchetype())
@@ -467,6 +495,18 @@ FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave, FUObjectPacketRe
 	}
 
 	BatchSaver.FinalizeSave();
+}
+
+FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave, FUObjectPacketReport* OutReport)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(SaveUObjectPacket);
+
+	TArray<FExportClass, TInlineAllocator<8>> Exports = IndexExportClasses(LinkerSave);
+	BindExportClasses(Exports);
+
+	FRecordingDynamicIds DynamicIds(GetUEDynamicIds());
+	FLinkerBatchSaver BatchSaver(LinkerSave, GUE.Customs, DynamicIds);
+	SaveExports(BatchSaver, DynamicIds, Exports, OutReport);
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(BatchWrite);
 	return BatchSaver.Write();
