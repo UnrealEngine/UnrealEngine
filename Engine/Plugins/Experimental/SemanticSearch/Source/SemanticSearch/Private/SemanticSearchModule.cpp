@@ -72,6 +72,9 @@ static TAutoConsoleVariable<bool> CVarSemanticSearchReferencedContent(
 
 static std::atomic<uint32> GSemanticSearchEnabledStateRevision{0};
 static std::atomic<bool> GSemanticSearchShuttingDown{false};
+/** Rooted scans that have not handed their assets to a batch yet. Static, since a query callback the index drops at exit
+ *  can release one after the module. */
+static std::atomic<int32> GPreparingRootScans{0};
 
 /** Version hash of each root passed to MountReferencedContent, keyed by root without the trailing slash. */
 static FRWLock GReferencedContentLock;
@@ -618,6 +621,21 @@ void FSemanticSearchModule::IndexUnindexedAssets()
 	StartIndexingPreparation(EIndexingMode::Unindexed);
 }
 
+void FSemanticSearchModule::IndexUnindexedAssets(TConstArrayView<FString> PackageRoots)
+{
+	TArray<FString> Roots;
+	Roots.Reserve(PackageRoots.Num());
+	for (FString Root : PackageRoots)
+	{
+		Root.RemoveFromEnd(TEXT("/"));
+		if (Root.StartsWith(TEXT("/")) && Root.Len() > 1)
+		{
+			Roots.Add(MoveTemp(Root));
+		}
+	}
+	IndexReferencedContent(Roots);
+}
+
 void FSemanticSearchModule::RetryFailedAssets()
 {
 	StartIndexingPreparation(EIndexingMode::RetryFailed);
@@ -788,7 +806,7 @@ FString FSemanticSearchModule::GetSavedIndexPath()
 bool FSemanticSearchModule::IsIndexingInProgress() const
 {
 	return IsEnabled() && (bIndexingInProgress.load(std::memory_order_acquire)
-		|| bPreparingIndexing.load(std::memory_order_acquire));
+		|| bPreparingIndexing.load(std::memory_order_acquire) || GPreparingRootScans.load(std::memory_order_acquire) > 0);
 }
 
 FSemanticSearchModule& FSemanticSearchModule::Get()
@@ -1388,6 +1406,19 @@ void FSemanticSearchModule::IndexReferencedContent(TConstArrayView<FString> Root
 	}
 	Filter.bRecursivePaths = true;
 
+	// Held by the scan and its query callbacks, so indexing reads as in progress until the batch starts.
+	struct FPreparingRootScan
+	{
+		FPreparingRootScan()
+		{
+			GPreparingRootScans.fetch_add(1, std::memory_order_acq_rel);
+		}
+		~FPreparingRootScan()
+		{
+			GPreparingRootScans.fetch_sub(1, std::memory_order_acq_rel);
+		}
+	};
+
 	// Like StartPreparation, query and filter off the game thread; the filter and the scope rules are copies.
 	IndexingPreparationTasks.RemoveAll([](const FGraphEventRef& Task)
 	{
@@ -1395,7 +1426,8 @@ void FSemanticSearchModule::IndexReferencedContent(TConstArrayView<FString> Root
 	});
 	IndexingPreparationTasks.Add(FFunctionGraphTask::CreateAndDispatchWhenReady(
 		[this, Filter = MoveTemp(Filter), IndexedPaths = GetIndexedPaths(), Visibility = GetVisibilityFilter(),
-			IndexId = FHybridSearchIndex::Get().GetIndexId(), Sessions = CaptureProjectSessions()]()
+			IndexId = FHybridSearchIndex::Get().GetIndexId(), Sessions = CaptureProjectSessions(),
+			Preparing = MakeShared<FPreparingRootScan>()]()
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(SemanticSearch_PrepareReferencedContent);
 			if (!IsEnabled())
@@ -1432,7 +1464,7 @@ void FSemanticSearchModule::IndexReferencedContent(TConstArrayView<FString> Root
 			Pending->Assets = MoveTemp(Assets);
 			// Query callbacks run on the game thread, where indexing starts. Canceling indexing changes the index ID, and
 			// the sessions active when the scan started keep its assets from moving to a reopened project.
-			auto OnQueryComplete = [this, Pending, IndexId, Sessions](TSet<int64>&& SkippedIDs)
+			auto OnQueryComplete = [this, Pending, IndexId, Sessions, Preparing](TSet<int64>&& SkippedIDs)
 			{
 				Pending->SkippedIDs.Append(MoveTemp(SkippedIDs));
 				if (--Pending->RemainingQueries > 0 || !IsEnabled() || !bIsInitialized
@@ -2113,7 +2145,8 @@ FSemanticSearchIndexStats FSemanticSearchModule::GetIndexStats() const
 		&& (IndexingCompleted + IndexingFailed + IndexingPreProcessorFailed) < IndexingTotal;
 	// Treat the brief "click received, async work in flight but progress not started yet" window
 	// as busy too, so buttons don't feel unresponsive while the op spins up.
-	Stats.bIsIndexing = bActivelyIndexing || bHasPendingIndexingOp || bPreparingIndexing.load(std::memory_order_acquire);
+	Stats.bIsIndexing = bActivelyIndexing || bHasPendingIndexingOp || bPreparingIndexing.load(std::memory_order_acquire)
+		|| GPreparingRootScans.load(std::memory_order_acquire) > 0;
 
 	return Stats;
 }

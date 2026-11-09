@@ -62,6 +62,7 @@ public:
 	virtual void IndexAsset(const FAssetData& AssetData) override;
 	virtual void IndexAssets(TConstArrayView<FAssetData> Assets) override;
 	virtual void IndexUnindexedAssets() override;
+	virtual void IndexUnindexedAssets(TConstArrayView<FString> PackageRoots) override;
 	virtual void RetryFailedAssets() override;
 	virtual int32 GetRetryableFailedCount() override;
 	virtual FSemanticSearchIndexStats GetIndexStats() const override;

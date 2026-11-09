@@ -89,6 +89,10 @@ namespace UE::SemanticSearch
 		/** Index supported saved assets missing from the index, excluding failures. Prepares off-thread. Game thread only. */
 		virtual void IndexUnindexedAssets() = 0;
 
+		/** Index supported saved assets under the package roots, such as a project's plugins, missing from the index,
+		 *  excluding failures. Prepares off-thread and shows no toast when nothing needs indexing. Game thread only. */
+		virtual void IndexUnindexedAssets(TConstArrayView<FString> PackageRoots) = 0;
+
 		/** Retry saved assets with retryable failures. Prepares off-thread; permanent failures remain excluded. Game thread only. */
 		virtual void RetryFailedAssets() = 0;
 
