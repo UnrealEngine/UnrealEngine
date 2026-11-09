@@ -311,9 +311,14 @@ namespace UE::NetworkPhysics::Private
 		// The frame count is serialized in CeilLogTwo(MaxNumberOfElementsToNetwork) bits
 		const int32 MaxSize = NetworkPhysicsComponentConstants::MaxNumberOfElementsToNetwork - 1;
 		const int32 IncomingEarliestFrame = IncomingInputs.GetEarliestFrame();
-		const int32 LatestFrame = IncomingInputs.GetLatestFrame();
 		const bool bJoinsSentInputs = SentInputs.HasDataInHistory() && !HasGapBetween(SentInputs, IncomingInputs);
-		const int32 EarliestFrame = bJoinsSentInputs ? FMath::Min(SentInputs.GetEarliestFrame(), IncomingEarliestFrame) : IncomingEarliestFrame;
+		// A batch that arrives out of order can end before the frames that the history already holds. A batch that ends
+		// before them with a gap adds no frame, because the incremental recording keeps the newer frame of each slot.
+		// 64-bit, because the frames come from the client
+		const bool bIsOlderWithGap = bJoinsSentInputs && static_cast<int64>(IncomingInputs.GetLatestFrame()) + 1 < SentInputs.GetEarliestFrame();
+		const int32 LatestFrame = bJoinsSentInputs ? FMath::Max(SentInputs.GetLatestFrame(), IncomingInputs.GetLatestFrame()) : IncomingInputs.GetLatestFrame();
+		const int32 EarliestFrame = bIsOlderWithGap ? SentInputs.GetEarliestFrame()
+			: (bJoinsSentInputs ? FMath::Min(SentInputs.GetEarliestFrame(), IncomingEarliestFrame) : IncomingEarliestFrame);
 		const int32 NumExisting = LatestFrame - EarliestFrame + 1;
 		const int32 NumUnsent = (LastSentFrame == INDEX_NONE) ? NumExisting : FMath::Max(LatestFrame - LastSentFrame, 0);
 		const int32 NumRedundant = MinSize - 1;
