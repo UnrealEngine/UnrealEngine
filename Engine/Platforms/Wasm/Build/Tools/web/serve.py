@@ -337,7 +337,7 @@ class Handler(SimpleHTTPRequestHandler):
     def _common_headers(self, path: Path):
         self.send_header("Cross-Origin-Opener-Policy", "same-origin")
         self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
-        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Cross-Origin-Resource-Policy", "cross-origin")
         self.send_header("Accept-Ranges", "bytes")
         if self.immutable and path.name not in NO_CACHE_NAMES:
             self.send_header("Cache-Control", "public, max-age=31536000, immutable")

@@ -11,7 +11,7 @@ credentials, after you read the plan.
 |---|---|---|
 | **HTTPS** (or `http://localhost`) | WebGPU, service workers and `SharedArrayBuffer` need a secure context | open the page; `window.isSecureContext` |
 | `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` on `index.html` (and `sw.js`) | the game runs on wasm threads, which need `SharedArrayBuffer`, which needs a cross-origin isolated page | `crossOriginIsolated` is `true` in the console; `webdoctor.py` |
-| `Cross-Origin-Resource-Policy: same-origin` (or `cross-origin` for a CDN on another origin) on every file | under COEP every subresource must opt in | `webdoctor.py` |
+| `Cross-Origin-Resource-Policy: cross-origin` on every file | under COEP every subresource must opt in; `cross-origin` (not `same-origin`) also lets a cross-origin isolated page on another origin show the game in an iframe, and a CDN on another origin serve the files | `webdoctor.py` |
 | `Content-Type`: `application/wasm` for `.wasm`, `text/javascript` for `.js`, `application/json` for `.json`, `application/octet-stream` for `.ucas`, `.utoc`, `.pak` | streaming wasm compile needs the wasm type; the browser refuses scripts with a wrong type under `nosniff` | `curl -I` |
 | **Byte ranges answered 206** with the raw bytes (`Content-Range`, no `Content-Encoding`) | the engine reads containers in ranges (IoStore); a compressed range breaks its reads | `curl -r 0-99 -I <url>/<Project>/Content/Paks/<container>.ucas` |
 | **No on-the-fly compression** of the containers, the wasm or the scripts | the host would compress ranges, and recompress big files on every request | the response to a Range request has no `Content-Encoding` |
@@ -47,7 +47,7 @@ Only Cloudflare Pages-style hosts read `_headers`; elsewhere the same two header
 | itch.io (HTML project) | **Edit game > Embed options > SharedArrayBuffer support**, save, reload. `_headers` and the service worker fallback do not help there: the game runs in an iframe on the itch.io page, and itch.io isolates both only with this option. Check that the option stayed on after saving (the new-project form has dropped it). |
 | Other portals that embed the game in an iframe | the portal's cross-origin isolation or SharedArrayBuffer option, if it has one; without one the game cannot run there |
 | A host with no header control that serves the page at the top level (GitHub Pages, a plain bucket) | **Inject isolation headers** (`bInjectIsolationHeaders`, meta `ue-sw-isolation` 1): the service worker adds the headers, and the page reloads once |
-| Your own page embedding the game in an iframe | isolate the embedding page too (COOP and COEP), and give the iframe `allow="cross-origin-isolated"` |
+| Your own page embedding the game in an iframe | isolate the embedding page too (COOP and COEP), and give the iframe `allow="cross-origin-isolated"`; the game's host must send `Cross-Origin-Resource-Policy: cross-origin` (the templates and serve.py do), or the browser blocks the frame with no message |
 
 A frame is cross-origin isolated only when the page around it is, so nothing the game's own files do (headers, `_headers`,
 the service worker fallback) isolates a game shown inside a portal's iframe. The message says when the page is in a frame,
@@ -114,5 +114,5 @@ python Engine\Platforms\Wasm\Build\Tools\web\webrun.py run --url https://game.ex
 - **Portals that take a zip** (`zip`): the portal must send COOP/COEP (itch.io: its SharedArrayBuffer support option, see
   [Cross-origin isolation by host](#cross-origin-isolation-by-host)); the isolation fallback above helps only on a page the
   portal does not show inside its own iframe.
-- **Embedding in another site:** the embedding page must be cross-origin isolated too, and the iframe needs
-  `allow="cross-origin-isolated"`.
+- **Embedding in another site:** the embedding page must be cross-origin isolated too, the iframe needs
+  `allow="cross-origin-isolated"`, and the game's files need `Cross-Origin-Resource-Policy: cross-origin` (the templates send it).
