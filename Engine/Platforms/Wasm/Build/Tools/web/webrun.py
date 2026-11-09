@@ -460,6 +460,8 @@ def one_load(args, fixture: dict, out: Path, context: dict, keep_profile: Path |
             page.append("--chrome-arg=" + switch)
         for feature in args.hide_gpu_feature:
             page.append("--hide-gpu-feature=" + feature)
+        for script in args.init_script:   # resolved in cmd_run, before any load
+            page.append("--init-script=" + script)
         steps = [f"{float(t):g}:shot=t{float(t):03.0f}s" for t in filter(None, args.shots.split(","))]
         stop_after = fixture.get("stop_after") or (args.no_page_args and min(timeout - 30, 120))
         if stop_after:
@@ -561,6 +563,16 @@ def cmd_run(args) -> int:
             print(f"webrun: {stage} is a test program stage that stage-program did not finish; stage it again", file=sys.stderr)
             return 2
         args.stage = str(stage)
+    # --init-script: a path; else a name next to this tool, else in the stage (a cloud job carries only the harness's own
+    # files). Resolved before any load folder is touched or a server started
+    scripts = []
+    for script in args.init_script:
+        found = next((p for p in (Path(script), HERE / script, *([stage / script] if stage else [])) if p.is_file()), None)
+        if found is None:
+            print(f"webrun: no init script {script} (a path, next to webrun.py, or in the stage)", file=sys.stderr)
+            return 2
+        scripts.append(str(found.resolve()))
+    args.init_script = scripts
     project = args.project or project_of(stage)
     saved = F.saved_web(data, project)
     global F_FRAME, F_MARKERS
@@ -836,6 +848,8 @@ def main(argv=None) -> int:
     run.add_argument("--chrome-arg", action="append", default=[], help="an extra Chrome switch for run_page.py (repeatable)")
     run.add_argument("--hide-gpu-feature", action="append", default=[], help="a WebGPU adapter feature run_page.py hides from "
                      "the page (repeatable)")
+    run.add_argument("--init-script", action="append", default=[], help="a script run_page.py runs in the page before the page's "
+                     "own (repeatable); a name that is not a file is looked up next to this tool, then in the stage, e.g. fault_createbuffer.js")
     run.add_argument("--trace", action="store_true")
     run.add_argument("--trace-categories", help="Chrome trace categories for --trace (default: run_page's full set; 'lean')")
     run.add_argument("--mem-every", type=float, default=0, help="sample the page's memory every this many seconds")

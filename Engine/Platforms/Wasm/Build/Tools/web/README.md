@@ -7,6 +7,7 @@ files; they do not fork them.
 | File | What |
 |---|---|
 | `webrun.py` | one measurement: serve the stage, drive Chrome, read OPFS back, write `result.json` v1 (`run`, `stage-program`, `stamp`, `verify`, `upgrade`, `fixtures`) |
+| `fault_createbuffer.js` | test only, never staged: an init script (`webrun.py run --init-script fault_createbuffer.js`) that makes the page's `GPUDevice.createBuffer` throw the browser's RangeError for one buffer mapped at creation, picked by the page's query `failCreateBuffer=size:<bytes>,usage:<bits>,nth:<k>` (size, usage or both; any other key refuses to arm); prints `FAULT createBuffer injected ...` (WebGPUHello's `-FailCreateBufferTest=<case> -FailCreateBufferVia=page`) |
 | `run_page.py` | drives one page with Playwright: markers, input steps, screenshots, memory samples, traces, OPFS reads, a hard watchdog; `--disable-cache` turns the browser's cache off through CDP (as HAR recordings do); a renderer crash ends the run as an abort (exit code 3) |
 | `serve.py` | the stage server: COOP/COEP/CORP, single byte ranges, `.br` with Content-Encoding, `--net` shaping, a byte log, the responses in flight (`/__ue/inflight`); HTTPS with a certificate you supply (`--tls-cert <pem> --tls-key <pem>`, for LAN and phone tests: a page opened from another device needs a secure context) |
 | `load_report.py` | bytes sent before READY and in total, per file, from the server's byte log |
