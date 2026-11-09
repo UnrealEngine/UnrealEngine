@@ -16,14 +16,13 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/CommandLine.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
 #include "WebGPUShaderCode.h"
 #include "WebGPURHI.h"
-#if PLATFORM_WASM
-#include "WebGPUPrivate.h"   // T15: the RHI's executor and device
-#endif
+#include "WebGPUPrivate.h"   // T15 and the Dawn probe: the RHI's executor and device
 #if PLATFORM_WASM
 #include "WasmStartup.h"
 #endif
@@ -816,6 +815,159 @@ struct GBuffer { @location(0) SceneColor : vec4f, @location(1) A : vec4f, @locat
 				bStaging, bLock, SurfaceBad[0], SurfaceBad[1], SurfaceBad[2], MappedBad[0], MappedBad[1], MappedBad[2], ClearBad));
 	}
 
+	/**
+	 * T17 (-FailCreateBufferTest=<case>, not in the default set): one RHI operation in which a buffer mapped at creation cannot
+	 * be created, as when the browser cannot allocate its mapping. The program must stop there with an out-of-memory error that
+	 * names the size this test prints, and record nothing with the missing buffer: the test's line after the operation is never
+	 * reached. Cases, each with its own size:
+	 * - write: a 1004-byte unlock written in the command buffer's order (WebGPUCreateBufferWithData, 1004 bytes);
+	 * - bufferclear: a non-zero UAV clear of a 1 MiB buffer (WebGPUCreateBufferWithPattern, 1048576 bytes);
+	 * - textureclear: a non-zero UAV clear of a 100x7 RGBA8 texture (the pattern helper by rows: 512 x 7 = 3584 bytes);
+	 * - twinclear: a non-zero UAV clear of a 4000-byte R8_UINT buffer, through its expanded twin: the twin's expand parameters
+	 *   (WebGPUCreateBufferWithData, 32 bytes) are the first create, the twin's pattern (16000 bytes) the second, the pack
+	 *   parameters (64 bytes) the third.
+	 * The failure comes from r.WebGPU.Test.FailMappedCreate, set to -FailCreateBufferNth=<n> (default 1) right before the
+	 * operation, natively and on the web; or, with -FailCreateBufferVia=page, from the page's own createBuffer, which
+	 * Build/Tools/web/fault_createbuffer.js makes throw the browser's RangeError for the size in the page's query
+	 */
+	void T17FailCreateBuffer(FRHICommandListImmediate& RHICmdList, const FString& Case)
+	{
+		int32 Nth = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("FailCreateBufferNth="), Nth);
+		FString Via = TEXT("cvar");
+		FParse::Value(FCommandLine::Get(), TEXT("FailCreateBufferVia="), Via);
+		if (Via != TEXT("cvar") && Via != TEXT("page"))
+		{
+			Report(TEXT("T17-fail-create-buffer"), false, FString::Printf(TEXT("case=%s: -FailCreateBufferVia must be cvar or page (got %s)"), *Case, *Via));
+			return;
+		}
+		const bool bViaCVar = Via == TEXT("cvar");
+		const int32 MaxNth = Case == TEXT("twinclear") ? 3 : 1;   // the mapped-at-creation creates the case's operation makes
+		if (Nth < 1 || Nth > MaxNth)
+		{
+			Report(TEXT("T17-fail-create-buffer"), false, FString::Printf(TEXT("case=%s: -FailCreateBufferNth must be 1 to %d (got %d)"), *Case, MaxNth, Nth));
+			return;
+		}
+		IConsoleVariable* FailCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.WebGPU.Test.FailMappedCreate"));
+		if (bViaCVar && !FailCVar)
+		{
+			Report(TEXT("T17-fail-create-buffer"), false, FString::Printf(TEXT("case=%s no r.WebGPU.Test.FailMappedCreate (Shipping?)"), *Case));
+			return;
+		}
+		const uint32 TwinSizes[3] = { 32, 16000, 64 };
+		uint64 Expect = 0;
+		TFunction<void()> Operation;
+		FBufferRHIRef Buffer;
+		FTextureRHIRef Texture;
+		FUnorderedAccessViewRHIRef UAV, OpenerUAV;
+		if (Case == TEXT("write"))
+		{
+			constexpr uint32 Words = 251;
+			Expect = Words * 4;
+			Buffer = RHICmdList.CreateBuffer(FRHIBufferCreateDesc::CreateStructured<uint32>(TEXT("T17Written"), Words)
+				.AddUsage(BUF_ShaderResource).SetInitialState(ERHIAccess::SRVCompute));
+			FBufferRHIRef Opener = RHICmdList.CreateBuffer(FRHIBufferCreateDesc::CreateStructured<uint32>(TEXT("T17Opener"), 64)
+				.AddUsage(BUF_ShaderResource | BUF_UnorderedAccess).SetInitialState(ERHIAccess::UAVCompute));
+			OpenerUAV = RHICmdList.CreateUnorderedAccessView(Opener, FRHIViewDesc::CreateBufferUAV().SetTypeFromBuffer(Opener));
+			// a zero clear opens the command buffer (a clearBuffer: nothing mapped), so the unlock is written in its order
+			FRHIBuffer* Written = Buffer.GetReference();
+			Operation = [&RHICmdList, Written, &OpenerUAV]()
+			{
+				RHICmdList.ClearUAVUint(OpenerUAV, FUintVector4(0, 0, 0, 0));
+				RHICmdList.EnqueueLambda(TEXT("T17Write"), [Written](FRHICommandListBase& InRHICmdList)
+				{
+					uint32* Fill = static_cast<uint32*>(GDynamicRHI->RHILockBuffer(InRHICmdList, Written, 0, Words * 4, RLM_WriteOnly));
+					for (uint32 Word = 0; Fill && Word < Words; ++Word)
+					{
+						Fill[Word] = 0x5A5A5A5Au;
+					}
+					GDynamicRHI->RHIUnlockBuffer(InRHICmdList, Written);
+				});
+			};
+		}
+		else if (Case == TEXT("bufferclear"))
+		{
+			constexpr uint32 Words = (1u << 20) / 4;
+			Expect = Words * 4;
+			Buffer = RHICmdList.CreateBuffer(FRHIBufferCreateDesc::CreateStructured<uint32>(TEXT("T17Cleared"), Words)
+				.AddUsage(BUF_ShaderResource | BUF_UnorderedAccess).SetInitialState(ERHIAccess::UAVCompute));
+			UAV = RHICmdList.CreateUnorderedAccessView(Buffer, FRHIViewDesc::CreateBufferUAV().SetTypeFromBuffer(Buffer));
+			Operation = [&RHICmdList, &UAV]() { RHICmdList.ClearUAVUint(UAV, FUintVector4(0x11223344u, 0x11223344u, 0x11223344u, 0x11223344u)); };
+		}
+		else if (Case == TEXT("textureclear"))
+		{
+			Expect = 512 * 7;
+			Texture = RHICmdList.CreateTexture(FRHITextureCreateDesc::Create2D(TEXT("T17Texture"), 100, 7, PF_R8G8B8A8)
+				.SetFlags(ETextureCreateFlags::UAV | ETextureCreateFlags::ShaderResource).SetInitialState(ERHIAccess::UAVCompute));
+			UAV = RHICmdList.CreateUnorderedAccessView(Texture, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(Texture));
+			Operation = [&RHICmdList, &UAV]() { RHICmdList.ClearUAVFloat(UAV, FVector4f(0.2f, 0.4f, 0.6f, 0.8f)); };
+		}
+		else if (Case == TEXT("twinclear"))
+		{
+			Expect = TwinSizes[Nth - 1];
+			Buffer = RHICmdList.CreateBuffer(FRHIBufferCreateDesc::CreateVertex(TEXT("T17Narrow"), 4000)
+				.AddUsage(BUF_ShaderResource | BUF_UnorderedAccess).SetInitialState(ERHIAccess::UAVCompute));
+			UAV = RHICmdList.CreateUnorderedAccessView(Buffer, FRHIViewDesc::CreateBufferUAV()
+				.SetType(FRHIViewDesc::EBufferType::Typed).SetFormat(PF_R8_UINT));
+			Operation = [&RHICmdList, &UAV]() { RHICmdList.ClearUAVUint(UAV, FUintVector4(7, 7, 7, 7)); };
+		}
+		else
+		{
+			Report(TEXT("T17-fail-create-buffer"), false, FString::Printf(TEXT("unknown case %s"), *Case));
+			return;
+		}
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+		if (bViaCVar)
+		{
+			FailCVar->Set(Nth, ECVF_SetByCode);
+		}
+		// the page route's failing create is picked by the page's query alone (its FAULT line names the size)
+		const FString Armed = bViaCVar
+			? FString::Printf(TEXT("WEBGPUHELLO T17 armed case=%s via=cvar nth=%d expect_bytes=%llu"), *Case, Nth, Expect)
+			: FString::Printf(TEXT("WEBGPUHELLO T17 armed case=%s via=page expect_bytes=page-query"), *Case);
+		FPlatformMisc::LocalPrint(*Armed);
+		UE_LOGF(LogWebGPUHello, Display, "%ls", *Armed);
+		GLog->Flush();
+		Operation();
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+		if (bViaCVar)
+		{
+			FailCVar->Set(0, ECVF_SetByCode);   // disarmed: the operation is over (the run ends after T17 anyway)
+		}
+		Report(TEXT("T17-fail-create-buffer"), false, FString::Printf(TEXT("case=%s via=%s: the operation returned"), *Case, *Via));
+	}
+
+#if !PLATFORM_WASM
+	/**
+	 * -DawnMappedCreateProbe (native only, not a test: it prints what this Dawn build does): a buffer mapped at creation of
+	 * 1 << 50 bytes, past every adapter's maxBufferSize, created directly on the executor. Prints buffer=0 when Dawn returns no
+	 * buffer (the case the RHI stops on), else buffer=1 and whether that buffer has a mapping
+	 */
+	void DawnMappedCreateProbe()
+	{
+		constexpr uint64 Bytes = 1ull << 50;
+		bool bBuffer = false, bMapping = false;
+		GWebGPUExecutor.EnqueueAndWait([&bBuffer, &bMapping]()
+		{
+			WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+			Desc.size = Bytes;
+			Desc.usage = WGPUBufferUsage_CopySrc;
+			Desc.mappedAtCreation = true;
+			WGPUBuffer Buffer = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);
+			bBuffer = Buffer != nullptr;
+			if (Buffer)
+			{
+				bMapping = wgpuBufferGetMappedRange(Buffer, 0, 4) != nullptr;
+				wgpuBufferUnmap(Buffer);
+				wgpuBufferRelease(Buffer);
+			}
+		});
+		const FString Line = FString::Printf(TEXT("WEBGPUHELLO dawn-mapped-create-probe size=%llu buffer=%d mapping=%d"), Bytes, bBuffer, bMapping);
+		FPlatformMisc::LocalPrint(*Line);
+		UE_LOGF(LogWebGPUHello, Display, "%ls", *Line);
+	}
+#endif
+
 #if PLATFORM_WASM
 	/**
 	 * The words of a read-only lock of Buffer that differ from the 0xA5 pattern (Words when the lock returned nothing). With
@@ -1100,6 +1252,26 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	FRenderResource::InitPreRHIResources();
 	FPlatformMisc::LocalPrint(*FString::Printf(TEXT("WEBGPUHELLO adapter %s"), *GRHIAdapterName));
 
+	FString FailCreateBufferCase;
+	if (FParse::Value(FCommandLine::Get(), TEXT("FailCreateBufferTest="), FailCreateBufferCase))
+	{
+		// T17 ends the run: it returns only when the RHI did not stop (a failure), and no fault it armed may reach another test
+		T17FailCreateBuffer(RHICmdList, FailCreateBufferCase);
+		FPlatformMisc::LocalPrint(*FString::Printf(TEXT("WEBGPUHELLO FAIL %s"), *GFirstFailure));
+		GLog->Flush();
+#if PLATFORM_WASM
+		FWasmStartup::ExitProcess(1);
+#else
+		FPlatformMisc::RequestExitWithStatus(true, 1, TEXT("WebGPUHello T17 done"));
+#endif
+		return 1;
+	}
+#if !PLATFORM_WASM
+	if (FParse::Param(FCommandLine::Get(), TEXT("DawnMappedCreateProbe")))
+	{
+		DawnMappedCreateProbe();
+	}
+#endif
 	CreateShaders();
 	T1Clear(RHICmdList);
 	T2Triangle(RHICmdList);

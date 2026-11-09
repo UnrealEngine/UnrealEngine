@@ -28,15 +28,53 @@
 #include "RenderThreadTimeoutControl.h"
 
 #if PLATFORM_WASM
+#include <emscripten/console.h>
 #include <emscripten/proxying.h>
 #include <emscripten/threading.h>
 #include <emscripten/html5.h>
 #include <emscripten/eventloop.h>
 #include <emscripten/em_asm.h>
 #include <emscripten/em_js.h>
+#include <stdio.h>
+#include <stdlib.h>
 #endif
 
 DEFINE_LOG_CATEGORY(LogWebGPU);
+
+#if PLATFORM_WASM
+/**
+ * Ends the program as the web's fatal error output device does (WasmPlatformOutputDevices.cpp): "Fatal error: <Message>", then
+ * the harness marker "HARNESS ABORT <Message>", then abort. Unlike it, without the stack walk, the log flush or any allocation,
+ * lock or wait, so the browser main thread can call it whatever another thread is doing. Message is one line
+ */
+[[noreturn]] static void WebGPUAbortWithoutWaiting(const char* Message)
+{
+	char Line[256];
+	snprintf(Line, sizeof(Line), "Fatal error: %s", Message);
+	emscripten_err(Line);
+	snprintf(Line, sizeof(Line), "HARNESS ABORT %s", Message);
+	emscripten_out(Line);
+	abort();
+}
+#endif
+
+void UE::WebGPU::WebGPUBufferOutOfMemory(uint64 Size)
+{
+#if PLATFORM_WASM
+	if (emscripten_is_main_runtime_thread())
+	{
+		// The browser main thread, the web's executor, must not wait here. FPlatformMemory::OnOutOfMemory runs its report once,
+		// behind a function-local static's guard, and a worker thread that ran out of memory first holds that guard while it
+		// reports and never returns: the main thread would block on it and the page would freeze without its error. UE-412389
+		// fixes that handler and then routes this branch to OnOutOfMemory too. The page's error card keys on "Ran out of memory"
+		char Message[160];
+		snprintf(Message, sizeof(Message), "Ran out of memory: the browser could not create a WebGPU buffer mapped at creation (%llu bytes)",
+			(unsigned long long)Size);
+		WebGPUAbortWithoutWaiting(Message);
+	}
+#endif
+	FPlatformMemory::OnOutOfMemory(Size, 0);
+}
 
 #if PLATFORM_WASM
 // The page's device (Build/Template/wasm-prewarm.js, Module.preinitializedWebGPUDevice): whether there is one
