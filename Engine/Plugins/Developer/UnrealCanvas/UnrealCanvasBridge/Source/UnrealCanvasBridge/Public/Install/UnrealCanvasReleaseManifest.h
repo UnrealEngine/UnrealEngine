@@ -82,7 +82,7 @@ namespace UE::UnrealCanvasBridge
 
 	/** Stage-2 items offered as one choice: everything one feature needs, such as a
 	 *  model's weights and the code that runs them. */
-	struct UNREALCANVASBRIDGE_API FUnrealCanvasAssetGroup
+	struct FUnrealCanvasAssetGroup
 	{
 		FString Id;
 		FString Label;

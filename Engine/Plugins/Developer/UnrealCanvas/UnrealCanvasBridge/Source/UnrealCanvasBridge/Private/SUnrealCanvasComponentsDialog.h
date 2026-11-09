@@ -23,6 +23,10 @@ struct FUnrealCanvasComponentsDialogRow;
 /** How the user left the components dialog. */
 struct FUnrealCanvasComponentsAnswer
 {
+	/** The dialog was shown and closed. False when Slate refused the modal outright,
+	 *  as it does in agent mode and unattended scripts: nobody saw the checkboxes. */
+	bool bAnswered = false;
+
 	/** The user chose Download, rather than closing the dialog. */
 	bool bDownload = false;
 

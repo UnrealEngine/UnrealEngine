@@ -87,7 +87,7 @@ namespace UE::UnrealCanvasBridge
 		const FUnrealCanvasAssetInvocationParams& Params);
 
 	/** One row of the consent dialog: the offered items of one group. */
-	struct UNREALCANVASBRIDGE_API FUnrealCanvasAssetChoice
+	struct FUnrealCanvasAssetChoice
 	{
 		/** The group's id, or the item's own id for an item no known group holds. */
 		FString Id;

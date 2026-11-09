@@ -1820,6 +1820,11 @@ TOptional<TArray<FString>> SUnrealCanvasPanel::PromptForAssetConsent(
 		? TSharedPtr<const SWidget>(FullscreenWindow)
 		: TSharedPtr<const SWidget>(AsShared());
 	FUnrealCanvasComponentsAnswer Answer = SUnrealCanvasComponentsDialog::Ask(Manifest, Choices, DeclinedIds, Params, DialogParent);
+	if (!Answer.bAnswered)
+	{
+		// The checkboxes still hold their defaults, which are not an answer to save.
+		return {};
+	}
 
 	// The checkboxes are kept however the dialog closed, since unticking every row and
 	// closing is how a user turns them all down. Only Download is consent.

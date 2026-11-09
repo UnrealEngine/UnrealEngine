@@ -116,10 +116,19 @@ FUnrealCanvasComponentsAnswer SUnrealCanvasComponentsDialog::Ask(
 		.OwnerWindow(Window);
 	Window->SetContent(Dialog);
 
+	// A modal Slate refuses is never added, so it never closes either: only a dialog
+	// someone saw reports a close, by its buttons or the title bar's.
+	const TSharedRef<bool> bClosed = MakeShared<bool>(false);
+	Window->SetOnWindowClosed(FOnWindowClosed::CreateLambda([bClosed](const TSharedRef<SWindow>&)
+	{
+		*bClosed = true;
+	}));
+
 	FSlateApplication::Get().AddModalWindow(Window, ParentWidget);
 
 	FUnrealCanvasComponentsAnswer Answer;
-	Answer.bDownload = Dialog->WasConfirmed();
+	Answer.bAnswered = *bClosed;
+	Answer.bDownload = Answer.bAnswered && Dialog->WasConfirmed();
 	Answer.SelectedIds = Dialog->GetSelectedIds();
 	return Answer;
 }
