@@ -32,7 +32,7 @@ public class WebGPU : ModuleRules
 			string Package = Path.Combine(EngineDirectory, "Platforms", "Wasm", "Build", "ThirdParty", "emdawnwebgpu");
 			PublicSystemIncludePaths.Add(Path.Combine(Package, "webgpu", "include"));
 			// Emscripten settings pass through to em++ (WasmToolChain): the port builds webgpu.cpp and adds the JS library
-			PublicSystemLibraries.Add("--use-port=" + Path.Combine(Package, "emdawnwebgpu.port.py").Replace('\\', '/'));
+			PublicSystemLibraries.Add("--use-port=" + Path.Combine(Package, "emdawnwebgpu.port.py").Replace(Path.DirectorySeparatorChar, '/'));
 			PublicDefinitions.Add("WITH_WEBGPU_DAWN_NATIVE=0");
 		}
 	}

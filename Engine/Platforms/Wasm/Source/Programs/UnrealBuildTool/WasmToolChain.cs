@@ -119,7 +119,7 @@ namespace UnrealBuildTool
 			{
 				throw new BuildException(WasmPlatformSDK.GetInstallHint());
 			}
-			Environment.SetEnvironmentVariable("EMSDK", Root.FullName.Replace('\\', '/'));
+			Environment.SetEnvironmentVariable("EMSDK", ToToolPath(Root.FullName));
 			Environment.SetEnvironmentVariable("EM_CONFIG", FileReference.Combine(Root, ".emscripten").FullName);
 			// A fresh emsdk's first run prints "shared:INFO: (Emscripten: Running sanity checks)" on stdout, which the --cflags query
 			// below would read as compiler inputs (and UBT would cache them in the makefile): the checks run once at install instead
@@ -341,6 +341,22 @@ namespace UnrealBuildTool
 		static bool HasPortOptionsSeparator(string value) => value.Length > 2 && value.IndexOf(':', 2) >= 0;
 
 		/// <summary>
+		/// A path as em++, clang and llvm-ar take it on this host: on Windows '\' is the separator and becomes '/'; on Linux and
+		/// Mac '\' is a character of a file name and stays
+		/// </summary>
+		/// <param name="path">The path</param>
+		/// <returns>The path for the tool</returns>
+		static string ToToolPath(string path) => ToToolPathForSeparator(path, Path.DirectorySeparatorChar);
+
+		/// <summary>
+		/// A path as em++, clang and llvm-ar take it on a host whose directory separator is the given one
+		/// </summary>
+		/// <param name="path">The path</param>
+		/// <param name="directorySeparator">The host's directory separator, such as Path.DirectorySeparatorChar</param>
+		/// <returns>The path with '/' for '\' when the separator is '\' (Windows), else the path unchanged</returns>
+		internal static string ToToolPathForSeparator(string path, char directorySeparator) => directorySeparator == '\\' ? path.Replace('\\', '/') : path;
+
+		/// <summary>
 		/// With UBA object compression (bStoreObjFilesCompressed, Target.bAllowUbaCompression), a compile or PCH action that runs in
 		/// UBA writes its .o or .gch compressed, and only a process UBA runs can read it. The link runs outside UBA (see
 		/// LinkFiles), so Wasm keeps its compiles out of UBA as well: they run on this machine, natively, and write plain
@@ -381,7 +397,7 @@ namespace UnrealBuildTool
 			Arguments.Add("--driver-mode=g++");
 			foreach (string Flag in GetEmscriptenCFlags())
 			{
-				Arguments.Add(Quote(Flag.Replace('\\', '/')));
+				Arguments.Add(Quote(ToToolPath(Flag)));
 			}
 			Arguments.Add("-pthread");
 			Arguments.Add("-mbulk-memory");
@@ -426,7 +442,7 @@ namespace UnrealBuildTool
 				foreach ((DirectoryReference Dir, string To) in Maps)
 				{
 					string Native = Dir.FullName.TrimEnd('\\', '/');
-					foreach (string From in new string[] { Native, Native.Replace('\\', '/') }.Distinct())
+					foreach (string From in new string[] { Native, ToToolPath(Native) }.Distinct())
 					{
 						Arguments.Add(Quote($"-ffile-prefix-map={From}={To}"));
 					}
@@ -553,24 +569,24 @@ namespace UnrealBuildTool
 
 			List<string> ResponseLines = [];
 			ResponseLines.AddRange(GetEmscriptenLinkArguments(LinkEnvironment));
-			ResponseLines.Add($"-o {QuoteForResponseFile(OutputFile.AbsolutePath.Replace('\\', '/'))}");
+			ResponseLines.Add($"-o {QuoteForResponseFile(ToToolPath(OutputFile.AbsolutePath))}");
 
 			foreach (FileItem InputFile in LinkEnvironment.InputFiles)
 			{
-				ResponseLines.Add(QuoteForResponseFile(InputFile.AbsolutePath.Replace('\\', '/')));
+				ResponseLines.Add(QuoteForResponseFile(ToToolPath(InputFile.AbsolutePath)));
 				LinkAction.PrerequisiteItems.Add(InputFile);
 			}
 
 			foreach (DirectoryReference LibraryPath in LinkEnvironment.SystemLibraryPaths)
 			{
-				ResponseLines.Add($"-L{QuoteForResponseFile(LibraryPath.FullName.Replace('\\', '/'))}");
+				ResponseLines.Add($"-L{QuoteForResponseFile(ToToolPath(LibraryPath.FullName))}");
 			}
 
 			// Static libraries go in one group: module order is not dependency order
 			ResponseLines.Add("-Wl,--start-group");
 			foreach (FileReference Library in LinkEnvironment.Libraries)
 			{
-				ResponseLines.Add(QuoteForResponseFile(Library.FullName.Replace('\\', '/')));
+				ResponseLines.Add(QuoteForResponseFile(ToToolPath(Library.FullName)));
 				LinkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(Library));
 			}
 			List<string> PassThrough = [];
@@ -583,7 +599,7 @@ namespace UnrealBuildTool
 				}
 				else if (Path.IsPathRooted(SystemLibrary))
 				{
-					ResponseLines.Add(QuoteForResponseFile(SystemLibrary.Replace('\\', '/')));
+					ResponseLines.Add(QuoteForResponseFile(ToToolPath(SystemLibrary)));
 				}
 				else if (SystemLibrary != "pthread" && SystemLibrary != "dl" && SystemLibrary != "rt" && SystemLibrary != "m")
 				{
@@ -604,7 +620,7 @@ namespace UnrealBuildTool
 			LinkAction.PrerequisiteItems.Add(ResponseFileItem);
 			LinkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(WasmFsFetchLibrary));
 			LinkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(UnsignedHeapOffsetsPort));
-			LinkAction.CommandArguments = $"@\"{ResponseFileName.FullName.Replace('\\', '/')}\"";
+			LinkAction.CommandArguments = $"@\"{ToToolPath(ResponseFileName.FullName)}\"";
 
 			return OutputFile;
 		}
@@ -640,12 +656,12 @@ namespace UnrealBuildTool
 				"-Wl,--error-limit=0",
 				// WasmFS's fetch backend with the 1-2 MiB file read fix and one ranged GET instead of HEAD + GET
 				// (Build/Link/wasmfs_fetch.js; a later --js-library entry replaces the system one)
-				$"--js-library={QuoteForResponseFile(WasmFsFetchLibrary.FullName.Replace('\\', '/'))}",
+				$"--js-library={QuoteForResponseFile(ToToolPath(WasmFsFetchLibrary.FullName))}",
 				// 2 GB heap addressing (emscripten's CAN_ADDRESS_2GB) for a link lowered to 32-bit memory whose maximum heap is over 2 GB;
 				// the port decides from the link's final settings (Build/Link/unsigned_heap_offsets.port.py). Quoted and relative to the
 				// link's working directory, so the engine's path is not in it: em++ splits its response file as a POSIX shell does and
 				// reads a ':' after a port path's second character as the start of the port's options
-				$"--use-port={QuoteForResponseFile(UnsignedHeapOffsetsPort.MakeRelativeTo(LinkWorkingDirectory).Replace('\\', '/'))}",
+				$"--use-port={QuoteForResponseFile(ToToolPath(UnsignedHeapOffsetsPort.MakeRelativeTo(LinkWorkingDirectory)))}",
 				// Emscripten's default list plus mainScriptUrlOrBlob, so the page can hand the Workers
 				// the glue it already holds as a Blob, and wasmMemory, so a page's device profile can give a fixed memory
 				// (Build/Template/wasm-profile.js; without one the glue makes its own, as before)
@@ -711,7 +727,9 @@ namespace UnrealBuildTool
 			// (scripts/trim_code.py wasm <wasm> --map <wasm>.map --symbols <js>.symbols)
 			if (Target.bWriteSizeReport)
 			{
-				Arguments.Add($"-Wl,-Map={QuoteForResponseFile(GetSizeReportMapFile(LinkEnvironment).FullName.Replace('\\', '/'))}");
+				// -Xlinker hands wasm-ld the next argument whole: em++ splits a -Wl, list at every ',', which a path may hold
+				Arguments.Add("-Xlinker");
+				Arguments.Add($"-Map={QuoteForResponseFile(ToToolPath(GetSizeReportMapFile(LinkEnvironment).FullName))}");
 			}
 			if (Rules.bSeparateDwarf)
 			{
@@ -750,7 +768,9 @@ namespace UnrealBuildTool
 			List<string> InputFileNames = [];
 			foreach (FileItem InputFile in LinkEnvironment.InputFiles)
 			{
-				InputFileNames.Add($"\"{InputFile.AbsolutePath.Replace('\\', '/')}\"");
+				// llvm-ar reads its response file with LLVM's GNU tokenizer on Linux and Mac and its Windows one on Windows; a
+				// Windows path holds no '\' or '"' after ToToolPath, so both read this form back exactly
+				InputFileNames.Add(QuoteForResponseFile(ToToolPath(InputFile.AbsolutePath)));
 				ArchiveAction.PrerequisiteItems.Add(InputFile);
 			}
 			FileReference ResponsePath = GetResponseFileName(LinkEnvironment, OutputFile);
@@ -759,7 +779,7 @@ namespace UnrealBuildTool
 			ArchiveAction.PrerequisiteItems.Add(ResponseFileItem);
 			// llvm-ar does not truncate an existing archive with "r": the stale one would keep removed objects
 			ArchiveAction.DeleteItems.Add(OutputFile);
-			ArchiveAction.CommandArguments = $"rcs \"{OutputFile.AbsolutePath.Replace('\\', '/')}\" @\"{ResponsePath.FullName.Replace('\\', '/')}\"";
+			ArchiveAction.CommandArguments = $"rcs \"{ToToolPath(OutputFile.AbsolutePath)}\" @\"{ToToolPath(ResponsePath.FullName)}\"";
 			return OutputFile;
 		}
 	}
