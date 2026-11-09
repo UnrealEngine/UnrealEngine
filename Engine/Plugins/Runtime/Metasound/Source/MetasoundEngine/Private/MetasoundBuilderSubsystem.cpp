@@ -1526,6 +1526,11 @@ void UMetaSoundBuilderSubsystem::RegisterSourceBuilder(FName BuilderName, UMetaS
 	}
 }
 
+FName UMetaSoundBuilderSubsystem::GetTargetPage() const
+{
+	return GetDefault<UMetaSoundSettings>()->GetTargetPageName();
+}
+
 bool UMetaSoundBuilderSubsystem::SetTargetPage(FName PageName)
 {
 	using namespace Metasound::Frontend;

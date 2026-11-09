@@ -290,6 +290,9 @@ public:
 	// Returns the currently targeted page settings.
 	UE_API const FMetaSoundPageSettings& GetTargetPageSettings() const;
 
+	// Returns the target page name set via 'SetTargetPage', else 'TargetPageName'. Ignores editor audition override.
+	UE_API FName GetTargetPageName() const;
+
 	const TArray<FMetaSoundQualitySettings>& GetQualitySettings() const { return QualitySettings; }
 
 #if WITH_EDITOR

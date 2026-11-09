@@ -3,6 +3,8 @@
 #include "EngineTestMetaSoundBuilder.h"
 
 #include "MetasoundAudioBuffer.h"
+#include "MetasoundSettings.h"
+#include "Misc/ScopeExit.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -357,6 +359,44 @@ bool FAudioMetaSoundBuilderConstructorOutputTypeValidation::RunTest(const FStrin
 	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Succeeded, TEXT("Setting Float output to reference should succeed"));
 	Builder.SetGraphOutputAccessType("FloatCtorOutput", EMetasoundFrontendVertexAccessType::Value, Result);
 	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Succeeded, TEXT("Setting Float output back to constructor should succeed"));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioMetaSoundBuilderGetTargetPage, "Audio.Metasound.Builder.GetTargetPage", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FAudioMetaSoundBuilderGetTargetPage::RunTest(const FString& Parameters)
+{
+	UMetaSoundBuilderSubsystem& Subsystem = UMetaSoundBuilderSubsystem::GetChecked();
+	const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>();
+
+	const FName OriginalPage = Subsystem.GetTargetPage();
+	AddErrorIfFalse(Settings->FindPageSettings(OriginalPage) != nullptr, FString::Printf(TEXT("Initial target page '%s' is not a page"), *OriginalPage.ToString()));
+
+	AddErrorIfFalse(!Subsystem.SetTargetPage("GetTargetPage_NotAPage"), TEXT("Unknown page should not be targeted"));
+	TestEqual(TEXT("Target page after unknown page"), Subsystem.GetTargetPage(), OriginalPage);
+
+	FName OtherPage;
+	Settings->IteratePageSettings([&OtherPage, &OriginalPage](const FMetaSoundPageSettings& PageSettings)
+	{
+		if (OtherPage.IsNone() && PageSettings.Name != OriginalPage)
+		{
+			OtherPage = PageSettings.Name;
+		}
+	});
+
+	if (OtherPage.IsNone())
+	{
+		AddInfo(TEXT("Skipped set/get round trip: project defines no page besides the target."));
+		return true;
+	}
+
+	ON_SCOPE_EXIT
+	{
+		Subsystem.SetTargetPage(OriginalPage);
+	};
+
+	AddErrorIfFalse(Subsystem.SetTargetPage(OtherPage), FString::Printf(TEXT("Failed to target page '%s'"), *OtherPage.ToString()));
+	TestEqual(TEXT("Target page after set"), Subsystem.GetTargetPage(), OtherPage);
 
 	return true;
 }
