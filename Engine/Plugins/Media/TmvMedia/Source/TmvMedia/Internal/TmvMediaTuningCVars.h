@@ -13,6 +13,9 @@ namespace UE::TmvMedia
 	/** True when r.TmvMedia.UseSharedTilePool routes virtualized buffers through the global shared pool. */
 	TMVMEDIA_API bool IsSharedTilePoolEnabled();
 
+	/** True when r.TmvMedia.VirtualizeFullMipReads keeps virtualization on for buffers whose first read asks for every tile of the mip. */
+	TMVMEDIA_API bool ShouldVirtualizeFullMipReads();
+
 	// ---------------------------------------------------------------------
 	// Sparse output media texture (D3D12 reserved-resource per-mip residency).
 	// Cuts per-clip output-texture VRAM by holding the large mips in a

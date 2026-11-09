@@ -425,6 +425,7 @@ namespace UE::ImgMedia
 		const TSharedPtr<FTmvMediaTextureSampleConverter>& InSampleConverter,
 		FTmvMediaFrameMipBufferPool& InConverterBufferPool,
 		const FTmvMediaFrameMipInfo& InTmvMipInfo,
+		FTmvOverflowHysteresis& InOutOverflowHysteresis,
 		FTmvMediaDecoderMipRequest& OutMipRequest
 		)
 	{
@@ -515,7 +516,8 @@ namespace UE::ImgMedia
 								// impossible (4 GB RHI ceiling, etc.). Skip the
 								// tile with a one-shot overflow warning.
 								++NumOverflowed;
-								if (NumOverflowed == 1)
+								// A persistent overflow hits every read; warn once, when it starts.
+								if (NumOverflowed == 1 && InOutOverflowHysteresis.ClaimOverflowWarning())
 								{
 									UE_LOGF(LogImgMedia, Warning,
 										"TmvSetupMipRequest mip=%d: AllocateSlot returned INDEX_NONE even after blocking-grow retries. Tile (%d,%d) skipped.",
@@ -1017,6 +1019,56 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FMediaTile
 	ConverterParams.TileDimWithBorders = FrameInfo.TileDimensions + FrameInfo.TileBorder * 2;
 	ConverterParams.SourceColorSettings = Loader->GetSourceColorSettings();
 
+	const int32 NumMipLevels = Loader->GetNumMipLevels();
+
+	// Force mip level to be upscaled to all higher quality mips.
+	TMap<int32, FMediaTileSelection> MipTilesCopy = InMipTiles;
+	int32 MipToUpscale = FMath::Clamp(Loader->GetMinimumLevelToUpscale(), -1, NumMipLevels - 1);
+
+	// Force MipToUpscale to the smallest mip when the shader's overflow-fallback
+	// path (discard for unmapped tiles) can fire and we have no project-supplied
+	// upscale layer. The decision (and its post-overflow hysteresis) lives in
+	// FTmvOverflowHysteresis.
+	const bool bForceUpscaleForFallback = OverflowHysteresis.ShouldForceUpscaleFallback();
+	if (bForceUpscaleForFallback && MipToUpscale < 0 && NumMipLevels > 0)
+	{
+		MipToUpscale = NumMipLevels - 1;
+	}
+
+	if (NumMipLevels > 1 && MipToUpscale >= 0)
+	{
+		ConverterParams.UpscaleMip = MipToUpscale;
+
+		FMediaTileSelection FullSelection = FMediaTileSelection::CreateForTargetMipLevel(ConverterParams.FullResolution, FrameInfo.TileDimensions, MipToUpscale, true);
+		if (MipTilesCopy.Contains(MipToUpscale))
+		{
+			MipTilesCopy[MipToUpscale] = FullSelection;
+		}
+		else
+		{
+			MipTilesCopy.Add(MipToUpscale, FullSelection);
+		}
+	}
+
+	// A read that asks for every tile of a mip gains nothing from a virtualized buffer: the buffer holds every tile
+	// anyway, and a virtualized one caps how many frames' tiles fit. Every read of a player with no tile visibility
+	// provider is one. A mip too large for one RHI buffer stays virtualized. A mip that already has a buffer keeps its
+	// layout: the tile descriptors built below must match it.
+	{
+		const bool bVirtualizeFullMipReads = UE::TmvMedia::ShouldVirtualizeFullMipReads();
+		for (FTmvMediaFrameMipInfo& Mi : MipInfos)
+		{
+			if (const FTmvMediaFrameMipBufferHandle ExistingBuffer = SampleConverter->FindMipLevelBuffer(Mi.MipLevel))
+			{
+				Mi.bAllowVirtualization = ExistingBuffer->IsAllocatedVirtualized();
+				continue;
+			}
+			const FMediaTileSelection* Selection = MipTilesCopy.Find(Mi.MipLevel);
+			const bool bReadsEveryTile = Selection && Selection->NumVisibleTiles() >= Mi.GetWorstCaseTileCount();
+			Mi.bAllowVirtualization = !bReadsEveryTile || bVirtualizeFullMipReads || Mi.GetMemorySizeInBytes() > MAX_uint32;
+		}
+	}
+
 	// Populate per-tile byte descriptors so the structured-buffer swizzle shader can
 	// look up where each tile lives inside the mip buffer (TiledPartial path) and the
 	// CPU-side partial-copy logic in FTmvMediaFrameMipStructuredBuffer::
@@ -1051,37 +1103,6 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FMediaTile
 				// residency map post-decode; non-virtualized mips are filled now.
 				FTmvTileDescriptorBuilder::BuildNaturalIndex(Mi, ConverterParams.TileInfoPerMipLevel[Mi.MipLevel]);
 			}
-		}
-	}
-
-	const int32 NumMipLevels = Loader->GetNumMipLevels();
-
-	// Force mip level to be upscaled to all higher quality mips.
-	TMap<int32, FMediaTileSelection> MipTilesCopy = InMipTiles;
-	int32 MipToUpscale = FMath::Clamp(Loader->GetMinimumLevelToUpscale(), -1, NumMipLevels - 1);
-
-	// Force MipToUpscale to the smallest mip when the shader's overflow-fallback
-	// path (discard for unmapped tiles) can fire and we have no project-supplied
-	// upscale layer. The decision (and its post-overflow hysteresis) lives in
-	// FTmvOverflowHysteresis.
-	const bool bForceUpscaleForFallback = OverflowHysteresis.ShouldForceUpscaleFallback();
-	if (bForceUpscaleForFallback && MipToUpscale < 0 && NumMipLevels > 0)
-	{
-		MipToUpscale = NumMipLevels - 1;
-	}
-
-	if (NumMipLevels > 1 && MipToUpscale >= 0)
-	{
-		ConverterParams.UpscaleMip = MipToUpscale;
-
-		FMediaTileSelection FullSelection = FMediaTileSelection::CreateForTargetMipLevel(ConverterParams.FullResolution, FrameInfo.TileDimensions, MipToUpscale, true);
-		if (MipTilesCopy.Contains(MipToUpscale))
-		{
-			MipTilesCopy[MipToUpscale] = FullSelection;
-		}
-		else
-		{
-			MipTilesCopy.Add(MipToUpscale, FullSelection);
 		}
 	}
 
@@ -1163,6 +1184,7 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FMediaTile
 			SampleConverter,
 			*FrameMipBufferPool,
 			*MipInfo,
+			OverflowHysteresis,
 			MipRequests.Emplace_GetRef());
 
 		switch (Result)
@@ -1248,12 +1270,20 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FMediaTile
 			// Use the buffer's latched decision, not Mi.IsVirtualized() (live CVars):
 			// the decode that just ran could span a CVar toggle, and the rebuild must
 			// match the buffer the decoder actually wrote into.
-			if (!MipRequest.MipBuffer.IsValid() || !MipRequest.MipBuffer->IsAllocatedVirtualized())
+			if (!MipRequest.MipBuffer.IsValid() || !ConverterParams.TileInfoPerMipLevel.IsValidIndex(Mi.MipLevel))
 			{
 				continue;
 			}
-			if (!ConverterParams.TileInfoPerMipLevel.IsValidIndex(Mi.MipLevel))
+			if (!MipRequest.MipBuffer->IsAllocatedVirtualized())
 			{
+				// Another player's read of this frame can create the buffer non-virtualized after this read zeroed
+				// the mip's descriptors for a virtualized one: fill them for the buffer's natural tile order.
+				if (Mi.IsVirtualized())
+				{
+					FTmvMediaFrameMipInfo NaturalMipInfo = Mi;
+					NaturalMipInfo.bAllowVirtualization = false;
+					FTmvTileDescriptorBuilder::BuildNaturalIndex(NaturalMipInfo, ConverterParams.TileInfoPerMipLevel[Mi.MipLevel]);
+				}
 				continue;
 			}
 
