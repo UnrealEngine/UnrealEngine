@@ -601,12 +601,14 @@ bool FSolarisRuntime::SetPackageBuildStatistics(const FName VersePackageName, co
 
 bool FSolarisRuntime::GetPackageLocalizationInfo(const FName VersePackageName, uLang::TArray<uLang::FSolLocalizationInfo>& OutLocalizationInfo, uLang::TArray<uLang::FSolLocalizationInfo>& OutStringInfo)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->GetPackageLocalizationInfo(VersePackageName, OutLocalizationInfo, OutStringInfo);
 }
 
 bool FSolarisRuntime::SetPackageLocalizationInfo(const FName VersePackageName, uLang::TArray<uLang::FSolLocalizationInfo>&& LocalizationInfo, uLang::TArray<uLang::FSolLocalizationInfo>&& StringInfo)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->SetPackageLocalizationInfo(VersePackageName, MoveTemp(LocalizationInfo), MoveTemp(StringInfo));
 }
