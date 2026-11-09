@@ -22,8 +22,13 @@
   - a container (the first listed one of at least 4 MiB, else the largest), read as the engine reads it, with
     Accept-Encoding identity as browsers send with a Range: a 4 MiB range (its body read only on a 206), a 256 KiB range
     and a 1-byte range at offset 0 each answer 206 with the right Content-Range (its size after the slash included), the
-    right number of bytes and no Content-Encoding (a compressed range breaks the engine's reads); HEAD reports the listed
-    size
+    right number of bytes and no Content-Encoding (a compressed range breaks the engine's reads); an unaligned 64 KiB range
+    inside it (IoStore reads start anywhere) answers 206 with that range and the file's bytes there; HEAD reports the
+    listed size
+  - a file the engine's fetch backend reads (a listed Content/Paks file that is not a .ucas, the first one smaller than two
+    chunks if there is one): its first read, two chunks from byte 0 (1 MiB chunks, 256 KiB for a file listed "late"),
+    answers its start: a 206 ending at the file's last byte when the file is shorter, or a 200 of the whole file (read
+    to the range and one byte, judged on its length), never a 416 for a non-empty file (the engine would read it as empty)
   - a request that fails, is cut short or answers another status than the one asked for fails every check made from it,
     with the reason
   - a <dir>//<name> URL (the engine's fetch backend asks for it) answers like the normal one
@@ -53,6 +58,13 @@ JS_TYPES = ('text/javascript', 'application/javascript', 'application/x-javascri
 # merged up to 4 MiB. Browsers send every request that has a Range with Accept-Encoding: identity (Fetch standard)
 BLOCK_BYTES = 256 * 1024
 MERGED_BYTES = 4 * 1024 * 1024
+# FetchRanges reads IoStore blocks wherever they start: the unaligned probe reads UNALIGNED_BYTES from UNALIGNED_OFFSET.
+# The fetch backend (WasmStartup.cpp) reads files in chunks of FETCH_CHUNK_BYTES (LATE_CHUNK_BYTES for late files), and
+# its first read of a file (FirstFetch) asks for two chunks from byte 0, past the end of a shorter file
+UNALIGNED_OFFSET = 128 * 1024 + 1
+UNALIGNED_BYTES = 64 * 1024
+FETCH_CHUNK_BYTES = 1024 * 1024
+LATE_CHUNK_BYTES = 256 * 1024
 RANGE_HEADERS = {'Accept-Encoding': 'identity'}
 ERROR = '(error)'   # the key request() reports a failed connection under (no header name can hold parentheses)
 # Headers the browser reads as the joined list of all their lines (Fetch's "get") and judges as one value
@@ -314,12 +326,29 @@ def doctor(base):
         add(cr.strip() == f'bytes 0-{n - 1}/{size}' and len(body) == n, 'Content-Range and length match the range',
             f'{container["url"]}: {cr} {len(body)} bytes', r)
         add(not h.get('content-encoding'), 'the range is not compressed (compressed ranges break the engine\'s reads)', h.get('content-encoding', 'identity'), r)
+        block = body if s == 206 and ERROR not in h and cr.strip() == f'bytes 0-{n - 1}/{size}' and len(body) == n and \
+            not h.get('content-encoding') else None
         # 3) FirstFetch's size read of a .ucas
         s, h, body = request(url, headers={'Range': 'bytes=0-0', **RANGE_HEADERS}, read=2)
         cr = h.get('content-range', '')
         enc = h.get('content-encoding')
         add(cr.strip() == f'bytes 0-0/{size}' and len(body) == 1 and not enc, 'the size read (bytes=0-0) answers bytes 0-0/<listed size>',
             f'{s} {cr} {len(body)} bytes Content-Encoding={enc}', (s, h, (206,)))
+        # 4) FetchRanges' reads start wherever an IoStore block starts: an unaligned range inside the container answers 206
+        # with exactly that range, and its bytes are the file's bytes there: compared with the 256 KiB read from byte 0,
+        # which covers them, when that read passed. A host that answers from byte 0 or from the wrong offset fails
+        a = UNALIGNED_OFFSET if size > UNALIGNED_OFFSET + 1 else size // 2
+        n = min(UNALIGNED_BYTES, size - a)
+        s, h, body = request(url, headers={'Range': f'bytes={a}-{a + n - 1}', **RANGE_HEADERS},
+                             read=lambda status: n + 1 if status == 206 else False)
+        cr, enc = h.get('content-range', ''), h.get('content-encoding')
+        judged = s == 206 and ERROR not in h and cr.strip() == f'bytes {a}-{a + n - 1}/{size}' and len(body) == n and not enc
+        same = not judged or block is None or body == block[a:a + n]
+        add(judged and same,
+            'an unaligned Range read (the engine\'s IoStore reads start anywhere) answers 206 with its range and the file\'s bytes there',
+            f'{container["url"]}: {s} Content-Range={cr} {len(body)} bytes Content-Encoding={enc}' +
+            ('; bytes not compared (the 256 KiB read from byte 0 did not pass)' if judged and block is None else
+             '' if same else f'; not the bytes at {a} (the 256 KiB read from byte 0 differs there)'), (s, h, (206,)))
         s, h, _ = request(url, method='HEAD', read=False)
         add(h.get('content-length') == str(size), 'HEAD reports the listed size', f'{s} {h.get("content-length")} vs {size}', (s, h, (200,)))
         parts = urllib.parse.urlsplit(url)
@@ -327,6 +356,24 @@ def doctor(base):
         double = urllib.parse.urlunsplit((parts.scheme, parts.netloc, d + '//' + name, '', ''))
         s, h, _ = request(double, headers={'Range': 'bytes=0-15', **RANGE_HEADERS}, read=False)
         add(s in (200, 206), 'a <dir>//<name> URL answers (the engine\'s fetch backend asks for it)', f'{s}', (s, h, (200, 206)))
+    # 5) the fetch backend's first read of a file it serves (FirstFetch): two chunks from byte 0. On a file shorter than
+    # that the range runs past its end, which a server answers with the file's bytes up to its end (RFC 9110, 14.1.2);
+    # FirstFetch also takes a 200 of the whole file, and reads a 416 as an empty file. The body is read to the range and
+    # one byte, whatever the status: a 200 of a longer file is judged on its length and those bytes
+    fetched = [f for f in usable(paks) if not f.get('url', '').endswith('.ucas')]
+    chunk_of = lambda f: LATE_CHUNK_BYTES if f.get('late') is True else FETCH_CHUNK_BYTES
+    first = next((f for f in fetched if f['size'] < 2 * chunk_of(f)), None) or next(iter(fetched), None)
+    if first:
+        url, size, chunk = base + first['url'], first['size'], chunk_of(first)
+        n = min(2 * chunk, size)
+        s, h, body = request(url, headers={'Range': f'bytes=0-{2 * chunk - 1}', **RANGE_HEADERS},
+                             read=lambda status: n + 1 if status in (200, 206) else False)
+        cr, enc = h.get('content-range', ''), h.get('content-encoding')
+        whole = len(body) == size if size <= n else (len(body) == n + 1 and h.get('content-length') in (None, str(size)))
+        good = not enc and ((s == 206 and cr.strip() == f'bytes 0-{n - 1}/{size}' and len(body) == n) or (s == 200 and whole))
+        add(good, 'the fetch backend\'s first read (two chunks from byte 0, past the end of a shorter file) answers the file\'s start',
+            f'{first["url"]}: bytes=0-{2 * chunk - 1}: {s} Content-Range={cr} {len(body)} bytes Content-Encoding={enc}' +
+            ('; a 416 for a non-empty file: the engine would read it as empty' if s == 416 else ''), (s, h, (200, 206)))
     return {'base': base, 'checks': out, 'pass': all(c['pass'] for c in out)}
 
 
@@ -447,8 +494,8 @@ def range_probe_test():
         return S
 
     def ranged(answer):
-        # a host whose range answers are answer(n, data): (bytes sent, Content-Length or None for chunked), the right
-        # Content-Range for the n bytes asked (clamped to the file), and the connection closed after the answer
+        # a host whose range answers are answer(n, data): (bytes sent, Content-Length or None for chunked) for the n bytes
+        # asked from the range's start (clamped to the file), the right Content-Range, and the connection closed after it
         def make(root):
             class R(make_handler(root, True)):
                 protocol_version = 'HTTP/1.1'
@@ -458,11 +505,13 @@ def range_probe_test():
                         self.close_connection = True
                         return super().do_GET()
                     with open(self.translate_path(self.path), 'rb') as f:
-                        data = f.read()
-                    z = min(int(self.headers['Range'].split('-')[1]), len(data) - 1)
-                    sent, length = answer(z + 1, data)
+                        whole = f.read()
+                    a, z = self.headers['Range'].split('=')[1].split('-')
+                    a, z = int(a), min(int(z), len(whole) - 1)
+                    data = whole[a:]
+                    sent, length = answer(z - a + 1, data)
                     self.send_response(206)
-                    self.send_header('Content-Range', f'bytes 0-{z}/{len(data)}')
+                    self.send_header('Content-Range', f'bytes {a}-{z}/{len(whole)}')
                     if length is None:
                         self.send_header('Transfer-Encoding', 'chunked')
                     else:
@@ -500,6 +549,47 @@ def range_probe_test():
             return T
         return make
 
+    def from_zero(root):
+        # a host that sends the right Content-Range for any range but the bytes from the file's start
+        class Z(make_handler(root, True)):
+            def do_GET(self):
+                if not self.headers.get('Range'):
+                    return super().do_GET()
+                with open(self.translate_path(self.path), 'rb') as f:
+                    data = f.read()
+                a, z = self.headers['Range'].split('=')[1].split('-')
+                a, z = int(a), min(int(z), len(data) - 1)
+                self.send_response(206)
+                self.send_header('Content-Range', f'bytes {a}-{z}/{len(data)}')
+                self.send_header('Content-Length', str(z - a + 1))
+                self.end_headers()
+                self.wfile.write(data[:z - a + 1])
+        return Z
+
+    def strict_end(root):
+        # a host that answers a range running past a file's end with 416 instead of the bytes up to the end
+        class E(make_handler(root, True)):
+            def do_GET(self):
+                rng = self.headers.get('Range')
+                path = self.translate_path(self.path)
+                if rng and os.path.isfile(path) and int(rng.split('-')[1]) >= os.path.getsize(path):
+                    self.send_response(416)
+                    self.send_header('Content-Range', f'bytes */{os.path.getsize(path)}')
+                    self.send_header('Content-Length', '0')
+                    self.end_headers()
+                    return
+                return super().do_GET()
+        return E
+
+    def whole_first_read(root):
+        # a host that answers the fetch backend's first read (a range of two chunks) with a 200 of the whole file
+        class W(make_handler(root, True)):
+            def do_GET(self):
+                if self.headers.get('Range', '').endswith(f'-{2 * FETCH_CHUNK_BYTES - 1}'):
+                    return http.server.SimpleHTTPRequestHandler.do_GET(self)
+                return super().do_GET()
+        return W
+
     def closing(root):
         # a host that closes the connection before answering a Range request
         class X(make_handler(root, True)):
@@ -522,7 +612,8 @@ def range_probe_test():
     K4, K206, KCR, KENC = '4 MiB Range read', 'Range read answers 206', 'Content-Range and length', 'the range is not compressed'
     KSZ, KHEAD, KDBL, KNONE = 'the size read', 'HEAD reports', '<dir>//<name>', 'a listed container can be read'
     KHTML, KISO, KIMM = 'index.html is served', 'cross-origin isolated', 'not cached as immutable'
-    ranges = (K4, K206, KCR, KENC, KSZ)
+    KUN, KFF = 'an unaligned Range read', 'the fetch backend\'s first read'
+    ranges = (K4, K206, KCR, KENC, KSZ, KUN)
     big = MERGED_BYTES + BLOCK_BYTES
     paks = 'G/Content/Paks/'
     # files: (url, bytes written, listed size; None lists the written size, MISSING lists no size)
@@ -538,6 +629,9 @@ def range_probe_test():
     wrong_total = [(paks + 'global.ucas', 16, None), (paks + 'pakchunk0.ucas', big, big + 1)]
     ucas_first = [(paks + 'global.ucas', 16, None), (paks + 's.ucas', 300 * 1024, None), (paks + 'p.pak', big, None)]
     parted = [(paks + 'global.ucas', 16, None), (paks + 'split.ucas', 0, 'parts'), (paks + 'pakchunk0.ucas', big, None)]
+    with_utoc = shipping + [(paks + 'pakchunk0.utoc', 3000, None)]
+    with_late = shipping + [(paks + 'pakchunk9.utoc', 300 * 1024, 'late')]
+    with_big_pak = shipping + [(paks + 'pakchunk1.pak', 3 * mib, None)]
     # (the stage's files, the host, {every check that must fail: words its detail must hold}, the words the Content-Range
     #  check's detail must hold when it passes, what it shows)
     cases = ((shipping, correct, {}, f'pakchunk0.ucas: bytes 0-{BLOCK_BYTES - 1}/{big} {BLOCK_BYTES} bytes',
@@ -546,22 +640,23 @@ def range_probe_test():
              (shipping, chunked, {}, 'pakchunk0.ucas', 'a correct chunked 206 (no Content-Length) passes'),
              (shipping, compressing(1, only_when_asked=True), {}, 'pakchunk0.ucas',
               'a host that compresses only when the request offers gzip passes (every range probe offers identity)'),
-             (shipping, compressing(1), {K4: 'gzip', KENC: 'gzip', KSZ: 'Content-Encoding=gzip'}, '',
-              'a host that compresses every range answer fails all three range probes'),
-             (shipping, long, {K4: f'{MERGED_BYTES + 1} bytes', KCR: f'{BLOCK_BYTES + 1} bytes', KSZ: '2 bytes'}, '',
+             (shipping, compressing(1), {K4: 'gzip', KENC: 'gzip', KSZ: 'Content-Encoding=gzip', KUN: 'Content-Encoding=gzip'}, '',
+              'a host that compresses every range answer fails all four range probes'),
+             (shipping, long, {K4: f'{MERGED_BYTES + 1} bytes', KCR: f'{BLOCK_BYTES + 1} bytes', KSZ: '2 bytes',
+                               KUN: f'{UNALIGNED_BYTES + 1} bytes'}, '',
               'answers one byte longer than asked fail every range probe (each reads one byte past its range)'),
              (shipping, compressing(mib), {K4: 'Content-Encoding=gzip'}, '',
               'a host that compresses range answers of 1 MiB or more fails the 4 MiB read'),
-             (shipping, compressing(64 * 1024), {K4: 'gzip', KENC: 'gzip'}, '',
-              'a host that compresses range answers of 64 KiB or more fails the 4 MiB and 256 KiB reads'),
+             (shipping, compressing(64 * 1024), {K4: 'gzip', KENC: 'gzip', KUN: 'gzip'}, '',
+              'a host that compresses range answers of 64 KiB or more fails the 4 MiB, 256 KiB and unaligned reads'),
              (shipping, short, {K4: f'{mib} bytes'}, '', 'a host that declares and sends at most 1 MiB fails the 4 MiB read'),
              (shipping, cut, {K4: 'IncompleteRead'}, '', 'a host that drops the 4 MiB answer after 1 MiB fails it, with the reason'),
              (shipping, ignoring, {K4: 'answered 200', K206: 'the host ignores Range', KCR: 'answered 200', KENC: 'answered 200',
-                                   KSZ: 'answered 200'}, '',
+                                   KSZ: 'answered 200', KUN: 'answered 200'}, '',
               'a host that ignores Range fails every range check, and the 256 KiB probe reads the range and one byte at most'),
              (shipping, ignoring_size_read, {KSZ: 'answered 200'}, '', 'a host that answers the 1-byte size read with the whole file fails'),
              (shipping, dropping, {K4: 'IncompleteRead', K206: 'IncompleteRead', KCR: 'IncompleteRead', KENC: 'IncompleteRead',
-                                   KSZ: 'IncompleteRead'}, '', 'range answers whose connection drops halfway fail with the reason'),
+                                   KSZ: 'IncompleteRead', KUN: 'IncompleteRead'}, '', 'range answers whose connection drops halfway fail with the reason'),
              (shipping, closing, dict.fromkeys(ranges + (KDBL,), 'the request failed'), '',
               'a host that closes before answering a Range request fails those checks with the reason, not a traceback'),
              (shipping, block_short, {KCR: f'{BLOCK_BYTES - 1} bytes'}, '', 'a 256 KiB answer one byte short fails'),
@@ -570,7 +665,7 @@ def range_probe_test():
               'a host that answers ranges with 416 fails every range check, header checks included'),
              (shipping, page_missing, {KHTML: 'answered 404', KISO: 'answered 404', KIMM: 'answered 404'}, 'pakchunk0.ucas',
               'a 404 for index.html fails its header checks too (its COOP/COEP do not count)'),
-             (wrong_total, correct, {K4: f'/{big} ', KCR: f'/{big} ', KSZ: f'/{big} ', KHEAD: f'{big} vs {big + 1}'}, '',
+             (wrong_total, correct, {K4: f'/{big} ', KCR: f'/{big} ', KSZ: f'/{big} ', KUN: f'/{big} ', KHEAD: f'{big} vs {big + 1}'}, '',
               'a size after the slash that is not the listed size fails every probe and HEAD'),
              (small, correct, {}, 'global.ucas: bytes 0-15/16 16 bytes', 'a stage with only a 16-byte container passes on bytes 0-15/16'),
              (largest, correct, {}, 'b.ucas: bytes 0-204799/204800', 'without a 4 MiB container the largest one is probed'),
@@ -579,6 +674,22 @@ def range_probe_test():
              (parted, correct, {}, 'pakchunk0.ucas', 'a container listed with parts (not served at its own URL) is never probed'),
              (odd_sizes, correct, {}, 'g.pak: bytes 0-262143/307200',
               'sizes that are a string, a bool, missing or 0 are never probed; the Content/Paks .pak is'),
+             (shipping, from_zero, {KUN: 'not the bytes at'}, '',
+              'a host that answers a range from the file\'s start (with the right Content-Range) fails the unaligned read'),
+             (with_utoc, correct, {}, (KFF, 'pakchunk0.utoc: bytes=0-2097151: 206 Content-Range=bytes 0-2999/3000 3000 bytes'),
+              'a short fetched file (a 3000-byte .utoc) passes its two-chunk first read'),
+             (with_utoc, engine_server, {}, (KFF, 'bytes 0-2999/3000 3000 bytes'),
+              'the engine\'s serve.py passes the two-chunk first read past a file\'s end'),
+             (with_utoc, strict_end, {KFF: 'the engine would read it as empty'}, '',
+              'a host that answers a range past a short file\'s end with 416 fails the fetch backend\'s first read'),
+             (with_utoc, whole_first_read, {}, (KFF, ': 200 Content-Range= 3000 bytes'),
+              'a 200 of the whole file for the first read passes (FirstFetch takes it)'),
+             (with_late, strict_end, {KFF: 'bytes=0-524287'}, '', 'a file listed late is read in 256 KiB chunks (its first read asks 512 KiB)'),
+             (with_big_pak, strict_end, {}, (KFF, f'pakchunk1.pak: bytes=0-{2 * mib - 1}: 206'),
+              'a fetched file of two chunks or more is read within its end (no 416)'),
+             (with_big_pak, ignoring, {K4: 'answered 200', K206: 'the host ignores Range', KCR: 'answered 200', KENC: 'answered 200',
+                                       KSZ: 'answered 200', KUN: 'answered 200'}, (KFF, f': 200 Content-Range= {2 * mib + 1} bytes'),
+              'a host that ignores Range: the first read of a 3 MiB .pak reads two chunks and one byte, not the file'),
              (bool_only, correct, {KNONE: 'no listed'}, '', 'a stage whose only container size is a bool fails and says why'),
              (only_empty, correct, {KNONE: 'no listed'}, '', 'a stage whose only container is empty fails and says why'))
     for files, host, want, note, what in cases:
@@ -597,6 +708,8 @@ def range_probe_test():
                 with open(path, 'wb') as f:
                     f.write(bytes(range(256)) * (size // 256) + bytes(range(size % 256)))
                 entry = {'url': url}
+                if listed == 'late':   # served by the late fetch backend (256 KiB chunks)
+                    entry['late'], listed = True, None
                 if listed is not MISSING:
                     entry['size'] = os.path.getsize(path) if listed is None else listed
                 listing.append(entry)
@@ -619,10 +732,12 @@ def range_probe_test():
         failed = [c for c in r['checks'] if not c['pass']]
         named = {k for c in failed for k in want if k in c['check']}
         hit = len(named) == len(want) == len(failed) and all(any(k in c['check'] and words in c['detail'] for c in failed) for k, words in want.items())
-        if not want:
+        if isinstance(note, tuple):   # (a check that must pass, words its detail must hold)
+            hit = (hit if want else not failed) and any(note[0] in c['check'] and c['pass'] and note[1] in c['detail'] for c in r['checks'])
+        elif not want:
             hit = not failed and note in next((c['detail'] for c in r['checks'] if c['check'].startswith(KCR)), '')
-        if host is ignoring:   # the read caps: no body for the 4 MiB probe, the range and one byte for the others
-            for key, count in ((K4, 0), (KCR, BLOCK_BYTES + 1), (KSZ, 2)):
+        if host is ignoring:   # the read caps: no body for the 4 MiB and unaligned probes, the range and one byte for the others
+            for key, count in ((K4, 0), (KCR, BLOCK_BYTES + 1), (KSZ, 2), (KUN, 0)):
                 hit &= any(key in c['check'] and f' {count} bytes' in c['detail'] for c in r['checks'])
         ok &= hit
         print(('pass ' if hit else 'FAIL ') + what + ('' if hit else f' ({[(c["check"], c["detail"]) for c in failed]})'))
