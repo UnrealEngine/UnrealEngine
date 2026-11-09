@@ -135,6 +135,7 @@ namespace AutomationScripts.Oplog
 
 		// Edge arrays: each element is an array of node indices
 		internal int[][] HardDeps;     // importedpackageids (+ optional segment) resolved to indices
+		internal int[] OptionalSegmentDepCounts; // trailing optional-segment entries in each HardDeps array
 		internal int[][] SoftDeps;     // softpackagereferences resolved to indices
 		internal int[][] RuntimeDeps;  // cook.artifacts RuntimeDependencies resolved to indices
 		internal int[][] HardRefs;     // reverse of HardDeps (who hard-imports this package)
@@ -150,6 +151,7 @@ namespace AutomationScripts.Oplog
 			NodeCount   = 0;
 			Metadata    = new PackageMetadata[capacity];
 			HardDeps    = new int[capacity][];
+			OptionalSegmentDepCounts = new int[capacity];
 			SoftDeps    = new int[capacity][];
 			RuntimeDeps = new int[capacity][];
 			HardRefs    = new int[capacity][];
@@ -233,7 +235,8 @@ namespace AutomationScripts.Oplog
 		/// By default the result also includes runtime dependencies (entries from the cook
 		/// artifacts <c>RuntimeDependencies</c> set), since callers historically treated runtime
 		/// deps as hard deps. Pass <paramref name="includeRuntimeDependencies"/> = <c>false</c>
-		/// to get only the package-store hard imports.
+		/// to leave them out. Optional-segment imports are always included; use
+		/// <see cref="GetPackageStoreDependencies"/> for package-store imports only.
 		/// </para>
 		/// </summary>
 		public IReadOnlyList<PackageNode> GetDependencies(PackageNode node, bool includeRuntimeDependencies = true)
@@ -259,6 +262,15 @@ namespace AutomationScripts.Oplog
 			Array.Copy(hard, 0, combined, 0, hard.Length);
 			Array.Copy(runtime, 0, combined, hard.Length, runtime.Length);
 			return ToNodeList(combined);
+		}
+
+		/// <summary>Returns the package-store imports (<c>importedpackageids</c>) of the given node, without optional-segment imports.</summary>
+		public IReadOnlyList<PackageNode> GetPackageStoreDependencies(PackageNode node)
+		{
+			ValidateNode(node);
+			int[] hard = _data.HardDeps[node.Index];
+			int optional = _data.OptionalSegmentDepCounts[node.Index];
+			return ToNodeList(optional == 0 ? hard : hard[..^optional]);
 		}
 
 		/// <summary>Returns only the runtime dependencies (from cook artifacts) of the given node.</summary>

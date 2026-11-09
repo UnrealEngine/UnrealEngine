@@ -104,6 +104,7 @@ namespace AutomationScripts.Oplog
 					hardRefsAccumulator[depIdx].Add(i);
 				}
 				data.HardDeps[i] = new List<int>(hardDeps).Concat(optionalHardDeps).ToArray();
+				data.OptionalSegmentDepCounts[i] = optionalHardDeps.Length;
 
 				// Runtime dependencies (from cook.artifacts) — kept in their own category.
 				var runtimeDeps = ResolveIds(entry.RuntimeDependencies, data.IndexByName);
