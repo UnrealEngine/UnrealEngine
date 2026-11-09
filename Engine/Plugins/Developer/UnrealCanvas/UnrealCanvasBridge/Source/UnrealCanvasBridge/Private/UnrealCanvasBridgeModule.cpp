@@ -7,6 +7,7 @@
 #include "UnrealCanvasRenderCommon.h"
 #include "UnrealCanvasServerClient.h"
 #include "UnrealCanvasProjectScanner.h"
+#include "UnrealCanvasProcessLaunch.h"
 #include "UnrealCanvasBridgeSettingsCustomization.h"
 #include "UnrealCanvasProjectSettings.h"
 #include "UnrealCanvasProjectSettingsCustomization.h"
@@ -1441,8 +1442,10 @@ void FUnrealCanvasBridgeModule::FinishLaunchServer(const FString& ServerExe, con
 		}
 	}
 
-	FString Args = FString::Printf(TEXT("--port %d --parent-pid %u"),
-		ServerPort, FPlatformProcess::GetCurrentProcessId());
+	TArray<FString> Args = {
+		TEXT("--port"), FString::FromInt(ServerPort),
+		TEXT("--parent-pid"), FString::Printf(TEXT("%u"), FPlatformProcess::GetCurrentProcessId()),
+	};
 
 	// Resolved through the installer's helper rather than composed here, so the
 	// launcher and the install bootstrap can never spawn different interpreters.
@@ -1451,8 +1454,7 @@ void FUnrealCanvasBridgeModule::FinishLaunchServer(const FString& ServerExe, con
 	const FString PythonExe = UE::UnrealCanvasBridge::FUnrealCanvasInstaller::GetBundledPythonPath();
 	if (!PythonExe.IsEmpty())
 	{
-		Args += FString::Printf(TEXT(" --python \"%s\""),
-			*FPaths::ConvertRelativePathToFull(PythonExe));
+		Args.Append({ TEXT("--python"), FPaths::ConvertRelativePathToFull(PythonExe) });
 	}
 	else
 	{
@@ -1468,12 +1470,12 @@ void FUnrealCanvasBridgeModule::FinishLaunchServer(const FString& ServerExe, con
 	// probe-version-gated like the flags below: the launch gate already accepted only the paired
 	// version, and a binary that lied about its version would reject these and crash-loop visibly
 	// rather than silently mis-target.
-	if (MCPServerPort != 0)      { Args += FString::Printf(TEXT(" --mcp-port %u"), static_cast<uint32>(MCPServerPort)); }
-	if (ViewportStreamPort != 0) { Args += FString::Printf(TEXT(" --viewport-port %u"), static_cast<uint32>(ViewportStreamPort)); }
+	if (MCPServerPort != 0)      { Args.Append({ TEXT("--mcp-port"), FString::Printf(TEXT("%u"), static_cast<uint32>(MCPServerPort)) }); }
+	if (ViewportStreamPort != 0) { Args.Append({ TEXT("--viewport-port"), FString::Printf(TEXT("%u"), static_cast<uint32>(ViewportStreamPort)) }); }
 
 	if (!PipSitePackages.IsEmpty())
 	{
-		Args += FString::Printf(TEXT(" --pythonpath \"%s\""), *PipSitePackages);
+		Args.Append({ TEXT("--pythonpath"), PipSitePackages });
 	}
 
 	// Forward API keys from UE plugin settings via a temp file so the Unreal Canvas
@@ -1520,7 +1522,7 @@ void FUnrealCanvasBridgeModule::FinishLaunchServer(const FString& ServerExe, con
 		Writer->Close();
 
 		FFileHelper::SaveStringToFile(Json, *KeysFile);
-		Args += FString::Printf(TEXT(" --keys-file \"%s\""), *KeysFile);
+		Args.Append({ TEXT("--keys-file"), KeysFile });
 	}
 
 	// AI models root: forward the first valid path from AIModelsSearchPaths,
@@ -1542,7 +1544,7 @@ void FUnrealCanvasBridgeModule::FinishLaunchServer(const FString& ServerExe, con
 		*AIModelsRoot, UE::UnrealCanvasBridge::LexToString(ResolvedAIModelsRoot.Source));
 	if (!AIModelsRoot.IsEmpty() && Version.IsAtLeast(0, 3, 0))
 	{
-		Args += FString::Printf(TEXT(" --ai-models-root \"%s\""), *AIModelsRoot);
+		Args.Append({ TEXT("--ai-models-root"), AIModelsRoot });
 	}
 	else if (!AIModelsRoot.IsEmpty())
 	{
@@ -1566,7 +1568,7 @@ void FUnrealCanvasBridgeModule::FinishLaunchServer(const FString& ServerExe, con
 		UnrealCanvasProjectScanner::ResolveProjectConfigPath(UnrealCanvasProjectScanner::ScanTargets());
 	if (!ProjectConfigPath.IsEmpty() && Version.IsAtLeast(0, 6, 0))
 	{
-		Args += FString::Printf(TEXT(" --project-config \"%s\""), *ProjectConfigPath);
+		Args.Append({ TEXT("--project-config"), ProjectConfigPath });
 	}
 	else if (!ProjectConfigPath.IsEmpty())
 	{
@@ -1583,16 +1585,7 @@ void FUnrealCanvasBridgeModule::FinishLaunchServer(const FString& ServerExe, con
 	const FString& ExtensionCatalog = GetDefault<UUnrealCanvasProjectSettings>()->ExtensionCatalog;
 	if (!ExtensionCatalog.IsEmpty() && Version.IsAtLeast(0, 19, 0))
 	{
-		FString CatalogArg = ExtensionCatalog;
-#if PLATFORM_WINDOWS
-		// Windows reads a backslash before the closing quote as escaping it; doubled, it stays one
-		// backslash, so a folder like C:\Catalog\ arrives as written.
-		for (int32 Index = ExtensionCatalog.Len() - 1; Index >= 0 && ExtensionCatalog[Index] == TEXT('\\'); --Index)
-		{
-			CatalogArg.AppendChar(TEXT('\\'));
-		}
-#endif
-		Args += FString::Printf(TEXT(" --plugins-catalog \"%s\""), *CatalogArg);
+		Args.Append({ TEXT("--plugins-catalog"), ExtensionCatalog });
 	}
 	else if (!ExtensionCatalog.IsEmpty())
 	{
@@ -1601,28 +1594,16 @@ void FUnrealCanvasBridgeModule::FinishLaunchServer(const FString& ServerExe, con
 			*ExtensionCatalog, Version.Major, Version.Minor, Version.Patch);
 	}
 
+	// Paths and the catalog can hold anything a folder name or URL can, so each reaches the server
+	// as one argument, as written, whatever this platform's CreateProc would make of it.
 	uint32 ProcessId = 0;
-	const bool bLaunchDetached = false;
-	const bool bLaunchHidden = true;
-	const bool bLaunchReallyHidden = true;
-
-	ServerProcess = FPlatformProcess::CreateProc(
-		*ServerExe,
-		*Args,
-		bLaunchDetached,
-		bLaunchHidden,
-		bLaunchReallyHidden,
-		&ProcessId,
-		0,    // PriorityModifier
-		nullptr, // WorkingDirectory
-		StdoutPipe.WriteHandle,
-		nullptr, // PipeReadChild (child stdin; unused)
-		StderrPipe.WriteHandle
-	);
+	ServerProcess = UE::UnrealCanvasBridge::Private::CreateProcWithArguments(
+		ServerExe, Args, &ProcessId, StdoutPipe.WriteHandle, StderrPipe.WriteHandle);
 
 	if (ServerProcess.IsValid())
 	{
-		UE_LOGF(LogUnrealCanvasBridge, Log, "[UnrealCanvasBridge] Launched %ls (PID %u): %ls %ls", UE::UnrealCanvas::ExternalNames::ServerName, ProcessId, *ServerExe, *Args);
+		UE_LOGF(LogUnrealCanvasBridge, Log, "[UnrealCanvasBridge] Launched %ls (PID %u): %ls %ls", UE::UnrealCanvas::ExternalNames::ServerName, ProcessId, *ServerExe,
+			*UE::UnrealCanvasBridge::Private::JoinCommandLine(Args));
 	}
 	else
 	{
