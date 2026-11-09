@@ -85,6 +85,12 @@ uint64 FMallocStomp2::ComputeMaxFootprint() const
 		: Align(MaxSize + sizeof(uint64), PageSize);
 }
 
+// Allocations the trap hands straight to the underlying allocator.
+static bool ShouldPassThrough(SIZE_T Size, uint32 Alignment, SIZE_T PageSize)
+{
+	return !GMallocStomp2RuntimeEnabled || Size < FMallocStomp2::MinSize || Size >= FMallocStomp2::MaxSize || Alignment > PageSize || FPlatformTLS::GetTlsValue(FMallocStomp2::DisableTlsSlot) != 0;
+}
+
 void* FMallocStomp2::Malloc(SIZE_T Size, uint32 Alignment)
 {
 	void* Result = TryMalloc(Size, Alignment);
@@ -102,7 +108,7 @@ void* FMallocStomp2::TryMalloc(SIZE_T Size, uint32 Alignment)
 	// 64-bit ABIs on x86_64 expect a 16-byte alignment
 	Alignment = FMath::Max<uint32>(Alignment, 16U);
 
-	if (!GMallocStomp2RuntimeEnabled || Size < MinSize || Size >= MaxSize || Alignment > PageSize || FPlatformTLS::GetTlsValue(FMallocStomp2::DisableTlsSlot) != 0)
+	if (ShouldPassThrough(Size, Alignment, PageSize))
 	{
 		return UsedMalloc->Malloc(Size, Alignment);
 	}
@@ -198,8 +204,8 @@ void* FMallocStomp2::TryRealloc(void* InPtr, SIZE_T NewSize, uint32 Alignment)
 		return nullptr;
 	}
 
-	// When not trapping, hand reallocs of pointers we don't own straight to the underlying allocator.
-	if (!GMallocStomp2RuntimeEnabled && (InPtr == nullptr || IsPartOf(InPtr) < 0))
+	// A block we do not own only moves into a trapped slot when its new size would be trapped. Otherwise it stays with the underlying allocator.
+	if ((InPtr == nullptr || IsPartOf(InPtr) < 0) && ShouldPassThrough(NewSize, FMath::Max<uint32>(Alignment, 16U), PageSize))
 	{
 		return UsedMalloc->TryRealloc(InPtr, NewSize, Alignment);
 	}
