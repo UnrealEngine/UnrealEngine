@@ -22,7 +22,8 @@ static TAutoConsoleVariable<int32> CVarWasmInputLog(TEXT("Wasm.InputLog"), 0,
 
 static TAutoConsoleVariable<int32> CVarWasmEscapeOnPointerLockLoss(TEXT("Wasm.EscapeOnPointerLockLoss"), 1,
 	TEXT("1: when the browser ends pointer lock while the game still has the mouse captured (the player pressed Escape, which ")
-	TEXT("the browser keeps for itself), the game gets an Escape press, so 'Escape opens the pause menu' takes one press. 0: off"));
+	TEXT("the browser keeps for itself), the game gets an Escape press, so 'Escape opens the pause menu' takes one press. So does ")
+	TEXT("a focus loss while the browser refused the game's lock (UE-411838). 0: off"));
 
 /** Canvas pixels per CSS pixel: event coordinates are CSS pixels, the canvas is sized in device pixels (index.html) */
 EM_JS(double, WasmApplication_CanvasScale, (), {
@@ -52,6 +53,8 @@ EM_JS(void, WasmApplication_SetPointerCapture, (int Enable), {
 	if (typeof Module === "undefined") { return; }
 	// Kept for a page hook installed later (index.html installs its default one on the first canvas click)
 	Module["ueWebPageWanted"] = !!Enable;
+	// a capture or a release ends a refused lock's state (WasmApplication_WatchLockLoss): the cursor is the engine's again
+	if (Module["ueWebLockRefusedEnd"]) { Module["ueWebLockRefusedEnd"](); }
 	var Page = Module["ueWebPage"];
 	if (Page) { Page.wanted = !!Enable; }
 	if (Enable) {
@@ -67,16 +70,102 @@ EM_JS(void, WasmApplication_SetPointerCapture, (int Enable), {
  * the lock itself and does not pass the key to the page), in the int at LostAddress, which the game thread reads each pump.
  * Decided here, in event order with the game's own exits (ueWebExitingLock) and its wanted flag (ueWebPageWanted), so no
  * proxied state on the game thread can be stale or matched to the wrong change.
+ * A lock the browser refuses while the game wants the mouse captured (UE-411838) left the game captured with no lock: cursor
+ * hidden, and a focus loss sent no Escape (no lock to end). Chrome refuses a lock without user activation once the player left
+ * one with Escape (Resume by key: an Escape keydown gives no activation) and for about 1.3 s after that exit (Resume clicked at
+ * once). The refusal is the rejected promise of the canvas's requestPointerLock() or a pointerlockerror, decided a task later so
+ * a retry the page makes from its rejection handler (index.html: without unadjustedMovement, which Linux and macOS reject) is
+ * waited for. Then the cursor shows, so the player sees a click is needed (the page's canvas click asks again), the refusal is
+ * logged once, and a focus loss before a lock is taken counts as a lost lock, once. The refusal itself sends no Escape: after a
+ * Resume by key every request is refused, so an Escape would reopen the pause menu each time the player closes it.
+ * A blur with no refusal is not counted: the game is also captured with no lock before the player's first click (nothing was
+ * lost), and on Alt+Tab with a lock Chrome clears the lock before blur and sends pointerlockchange after it (counted above).
  */
 EM_JS(void, WasmApplication_WatchLockLoss, (int LostAddress), {
 	if (typeof Module === "undefined" || Module["ueWebLockLossWatch"]) { return; }
 	Module["ueWebLockLossWatch"] = true;
+	var Canvas = Module["canvas"];
+	var PendingRequests = 0;
+	// a focus loss while a request was pending (or before its refusal was decided): counted if the request is refused
+	var BlurredWhilePending = false;
+	var DecisionsPending = 0;
+	// a request that returned no promise (older implementations) is pending until its pointerlockchange or pointerlockerror
+	var EventRequestPending = false;
+	// ueWebLockRefused: 0 no refusal, 1 refused (a focus loss is a lost lock), 2 refused and that loss counted
+	Module["ueWebLockRefused"] = 0;
+	// The refusal's cursor is a class over the engine's own inline cursor style (which it keeps setting and caching), so the
+	// engine's cursor needs no saving and is back as soon as the class goes
+	if (Canvas && document.head && !document.getElementById("ue-lock-refused-style")) {
+		var Style = document.createElement("style");
+		Style.id = "ue-lock-refused-style";
+		Style.textContent = "canvas.ue-lock-refused{cursor:default !important}";
+		document.head.appendChild(Style);
+	}
+	Module["ueWebLockRefusedEnd"] = function() {
+		Module["ueWebLockRefused"] = 0;
+		// a capture, a release or a lock taken also ends a blur kept for a pending request: a later refusal is a new one
+		BlurredWhilePending = false;
+		if (Canvas) { Canvas.classList.remove("ue-lock-refused"); }
+	};
+	var Refused = function(Reason) {
+		DecisionsPending++;
+		setTimeout(function() {
+			DecisionsPending--;
+			if (PendingRequests > 0 || document.pointerLockElement || !Module["ueWebPageWanted"] || Module["ueWebLockRefused"]) {
+				// no refusal to decide (a retry still pending is decided by its own rejection): a pending blur ends with the requests
+				if (PendingRequests === 0 && DecisionsPending === 0 && !EventRequestPending) { BlurredWhilePending = false; }
+				return;
+			}
+			Module["ueWebLockRefused"] = 1;
+			if (Canvas) { Canvas.classList.add("ue-lock-refused"); }
+			console.log("Wasm application: the browser refused pointer lock (" + Reason + "); the cursor shows until a click takes the lock, a focus loss before that pauses as a lost lock");
+			// the focus went while the request was pending or this decision waited (Alt+Tab right after the click; it may be back
+			// already): that blur found no refusal yet. A document that was already unfocused is no focus loss of the request's
+			var Blurred = BlurredWhilePending;
+			BlurredWhilePending = false;
+			if (Blurred) {
+				Module["ueWebLockRefused"] = 2;
+				Atomics.add(HEAP32, LostAddress >>> 2, 1);
+			}
+		}, 0);
+	};
+	if (Canvas && Canvas.requestPointerLock) {
+		var Request = Canvas.requestPointerLock;
+		Canvas.requestPointerLock = function() {
+			var Result = Request.apply(Canvas, arguments);
+			if (!(Result && typeof Result.then === "function")) {
+				if (PendingRequests === 0 && DecisionsPending === 0 && !EventRequestPending) { BlurredWhilePending = false; }
+				EventRequestPending = true;
+			}
+			else {
+				if (PendingRequests === 0 && DecisionsPending === 0 && !EventRequestPending) { BlurredWhilePending = false; }
+				PendingRequests++;
+				// a lock taken ends the refused state at once, before a focus loss could count it as well as the lock's own end
+				Result.then(function() { PendingRequests--; Module["ueWebLockRefusedEnd"](); }, function(Reason) { PendingRequests--; Refused(Reason && Reason.name ? Reason.name : "rejected"); });
+			}
+			return Result;
+		};
+	}
+	document.addEventListener("pointerlockerror", function() { EventRequestPending = false; Refused("pointerlockerror"); });
+	window.addEventListener("blur", function() {
+		if ((PendingRequests > 0 || DecisionsPending > 0 || EventRequestPending) && !Module["ueWebLockRefused"]) { BlurredWhilePending = true; }
+		if (Module["ueWebLockRefused"] === 1 && Module["ueWebPageWanted"] && !document.pointerLockElement) {
+			Module["ueWebLockRefused"] = 2;
+			Atomics.add(HEAP32, LostAddress >>> 2, 1);
+		}
+	});
 	document.addEventListener("pointerlockchange", function() {
+		EventRequestPending = false;
 		// a lock taken again (the game captured before its own exit's change came, or the browser merged them) ends that exit
-		if (document.pointerLockElement) { Module["ueWebExitingLock"] = false; return; }
+		if (document.pointerLockElement) { Module["ueWebExitingLock"] = false; Module["ueWebLockRefusedEnd"](); return; }
 		var GameEndedIt = !!Module["ueWebExitingLock"];
 		Module["ueWebExitingLock"] = false;
-		if (!GameEndedIt && Module["ueWebPageWanted"]) { Atomics.add(HEAP32, LostAddress >>> 2, 1); }
+		// a focus loss already counted for a refused lock (state 2) is this same exit: one Escape, not two
+		var CountedByBlur = Module["ueWebLockRefused"] === 2;
+		// the refused state ends with this exit, but a blur kept for a newer request still pending stays for its decision
+		Module["ueWebLockRefused"] = 0;
+		if (Canvas) { Canvas.classList.remove("ue-lock-refused"); }
+		if (!GameEndedIt && !CountedByBlur && Module["ueWebPageWanted"]) { Atomics.add(HEAP32, LostAddress >>> 2, 1); }
 	});
 });
 
@@ -478,7 +567,7 @@ void FWasmApplication::PumpMessages(const float TimeDelta)
 	// The browser ends pointer lock itself on Escape and does not pass that key press to the page, so the game never saw it:
 	// hand it the Escape press it missed for each lock the browser ended while the game had the mouse captured. Other
 	// browser-side releases (a tab switch, Alt+Tab) also blur the window, and a game that pauses on Escape pausing then is what
-	// native does on focus loss
+	// native does on focus loss. A focus loss while the browser refused the game's lock counts the same (no lock ended there)
 	const int32 LostLocks = BrowserEndedLocks.exchange(0);
 	if (LostLocks > 0 && CVarWasmEscapeOnPointerLockLoss.GetValueOnGameThread() != 0)
 	{
