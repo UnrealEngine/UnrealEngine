@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Commandlets/GatherTextCommandletBase.h"
+#include "GatherTextChangedFiles.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
 #include "Misc/Paths.h"
@@ -26,6 +27,14 @@ namespace UE::GatherText::Private
 {
 
 static constexpr int32 LocalizationLogIdentifier = 304;
+
+/** Make a path absolute and normalized, as revision control lists changed files */
+static FString NormalizeGatherPath(const FString& InPath)
+{
+	FString Path = FPaths::ConvertRelativePathToFull(InPath);
+	FPaths::NormalizeFilename(Path);
+	return Path;
+}
 
 static bool bUseOrderedPathMatcher = false;
 static FAutoConsoleVariableRef CVarUseOrderedPathMatcher(
@@ -84,6 +93,7 @@ const TCHAR* UGatherTextCommandletBase::PreviewSwitch = TEXT("Preview");
 const TCHAR* UGatherTextCommandletBase::GatherTypeParam = TEXT("GatherType");
 const TCHAR* UGatherTextCommandletBase::SkipNestedMacroPrepassSwitch = TEXT("SkipNestedMacroPrepass");
 const TCHAR* UGatherTextCommandletBase::WorkspaceRevisionParam = TEXT("WorkspaceRevision");
+const TCHAR* UGatherTextCommandletBase::IncrementalGatherSwitch = TEXT("IncrementalGather");
 
 UGatherTextCommandletBase::UGatherTextCommandletBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -295,6 +305,85 @@ void UGatherTextCommandletBase::AppendAdditionalGatherPathFilters( const FGather
 		{
 			InOutPathFilters.Emplace(MoveTemp(InjectedExcludePath), FOrderedPathMatcher::EPathFilterType::Exclude);
 		}
+	}
+}
+
+TSet<FString> UGatherTextCommandletBase::GetIncrementalGatherChangedFiles( const TArray<FString>& InFiles ) const
+{
+	check(IncrementalGatherContext && SourceControlInfo);
+
+	TSet<FString> ChangedFiles;
+
+	TArray<FGetChangedFiles::FChangedFile> ChangedFileInfos;
+	if (FText Error; !UE::GatherText::GetChangedFiles(*SourceControlInfo, IncrementalGatherContext->GatherRevision, IncrementalGatherContext->WorkspaceRevision, InFiles, ChangedFileInfos, Error))
+	{
+		UE_LOGFMT(LogGatherTextCommandletBase, Warning, "Incremental gather: {class} couldn't list the files changed since the gather revision '{gatherRevision}' ({error}), so it gathers all its {count} files again.",
+			("class", *GetClass()->GetName()),
+			("gatherRevision", *IncrementalGatherContext->GatherRevision),
+			("error", *Error.ToString()),
+			("count", InFiles.Num()),
+			("id", UE::GatherText::Private::LocalizationLogIdentifier)
+		);
+
+		return TSet<FString>(InFiles);
+	}
+
+	ChangedFiles.Reserve(ChangedFileInfos.Num());
+	for (FGetChangedFiles::FChangedFile& ChangedFileInfo : ChangedFileInfos)
+	{
+		ChangedFiles.Add(MoveTemp(ChangedFileInfo.Filename));
+	}
+	return ChangedFiles;
+}
+
+void UGatherTextCommandletBase::KeepIncrementalGatherChangedFiles( TArray<FString>& InOutFiles ) const
+{
+	check(IncrementalGatherContext);
+
+	// The files are compared and reported as absolute, normalized paths, but kept as the step had them
+	TArray<FString> Filenames;
+	Filenames.Reserve(InOutFiles.Num());
+	for (const FString& File : InOutFiles)
+	{
+		Filenames.Add(UE::GatherText::Private::NormalizeGatherPath(File));
+	}
+
+	const TSet<FString> ChangedFiles = GetIncrementalGatherChangedFiles(Filenames);
+	IncrementalGatherContext->FilteredFiles.Append(Filenames);
+	IncrementalGatherContext->GatheredFiles.Append(ChangedFiles);
+
+	// Keep the files that changed, in the order the step had them
+	const int32 NumFilteredFiles = InOutFiles.Num();
+	int32 NumKeptFiles = 0;
+	for (int32 FileIndex = 0; FileIndex < NumFilteredFiles; ++FileIndex)
+	{
+		if (ChangedFiles.Contains(Filenames[FileIndex]))
+		{
+			InOutFiles.Swap(NumKeptFiles++, FileIndex);
+		}
+	}
+	InOutFiles.SetNum(NumKeptFiles);
+
+	UE_LOGFMT(LogGatherTextCommandletBase, Display, "Incremental gather: {class} gathers again the {changedCount} of its {filteredCount} files that changed since the gather revision '{gatherRevision}'.",
+		("class", *GetClass()->GetName()),
+		("changedCount", InOutFiles.Num()),
+		("filteredCount", NumFilteredFiles),
+		("gatherRevision", *IncrementalGatherContext->GatherRevision),
+		("id", UE::GatherText::Private::LocalizationLogIdentifier)
+	);
+}
+
+void UGatherTextCommandletBase::ReportIncrementalGatherPackages( const TSet<FName>& InFilteredPackages, const TSet<FName>& InGatheredPackages ) const
+{
+	check(IncrementalGatherContext);
+
+	for (const FName FilteredPackage : InFilteredPackages)
+	{
+		IncrementalGatherContext->FilteredPackages.Add(FilteredPackage.ToString());
+	}
+	for (const FName GatheredPackage : InGatheredPackages)
+	{
+		IncrementalGatherContext->GatheredPackages.Add(GatheredPackage.ToString());
 	}
 }
 

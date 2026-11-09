@@ -25,6 +25,34 @@ struct FGatherTextContext
 	EPreferredPathType PreferredPathType = EPreferredPathType::Root;
 };
 
+/**
+ * For an incremental gather (-IncrementalGather): what the gather steps of a localization target need to only gather what changed since the
+ * target was last gathered, and what they report, which completes the new manifest with the previous one.
+ * Each gather step still filters its files as in a full gather, then only gathers again those that changed.
+ * @see UGatherTextCommandletBase::SetIncrementalGatherContext
+ */
+struct FGatherTextIncrementalGatherContext
+{
+	/** The revision the target was last gathered at, and the revision the workspace is synced to */
+	FString GatherRevision;
+	FString WorkspaceRevision;
+
+	/** The path of the previous manifest, which completes the text gathered again (it was checked to load before gathering) */
+	FString PreviousManifestPath;
+
+	/**
+	 * Reported by the steps: the long package names and the absolute, normalized paths of the files that they filtered in (as in a full gather),
+	 * and of those they gathered again. The previous text of what's filtered in but wasn't gathered again is kept.
+	 * The paths are normalized for comparing with the owners of the previous manifest's text (see UE::GatherText::GetContextOwner); they're not
+	 * saved, as the steps gather from their own paths.
+	 * Note: The steps that gather incrementally don't parallelize, so they report from the game-thread.
+	 */
+	TSet<FString> FilteredPackages;
+	TSet<FString> GatheredPackages;
+	TSet<FString> FilteredFiles;
+	TSet<FString> GatheredFiles;
+};
+
 struct FGatherTextDelegates
 {
 	/** Delegate called during a localization gather to allow code to inject new gather and exclude paths for the given localization target */
@@ -196,6 +224,33 @@ public:
 		return false;
 	}
 
+	/**
+	 * Returns true if this step can take part in an incremental gather (-IncrementalGather), ie, it can update the manifest from only the
+	 * files that changed since the gather revision.
+	 * Only steps that run up-to the UpdateManifests phase are asked: later steps work from the manifest and archives, so they're unaffected.
+	 * A target with a step that returns false is always gathered in full.
+	 */
+	virtual bool CanGatherIncrementally() const
+	{
+		return false;
+	}
+
+	/**
+	 * For an incremental gather: set what this step needs to only gather what changed since its target was last gathered, before the step
+	 * runs. Not set (null) when the target is gathered in full.
+	 */
+	void SetIncrementalGatherContext(TSharedPtr<FGatherTextIncrementalGatherContext> InIncrementalGatherContext)
+	{
+		ensureMsgf(!InIncrementalGatherContext || CanGatherIncrementally(), TEXT("%s can't gather incrementally"), *GetClass()->GetName());
+		IncrementalGatherContext = MoveTemp(InIncrementalGatherContext);
+	}
+
+	/** True when this step gathers incrementally: it can, and an incremental gather context was set */
+	bool IsGatheringIncrementally() const
+	{
+		return IncrementalGatherContext.IsValid() && CanGatherIncrementally();
+	}
+
 protected:
 	void ResolveLocalizationPath(FString& InOutPath);
 
@@ -209,6 +264,25 @@ protected:
 	 */
 	UE_INTERNAL UNREALED_API void AppendAdditionalGatherPathFilters( const FGatherTextContext& InContext, TArray<FOrderedPathMatcher::FPathFilter>& InOutPathFilters ) const;
 
+	/**
+	 * For an incremental gather: get which of the given files (absolute, normalized paths) changed since the gather revision, using the revision
+	 * control of the gather (SourceControlInfo, which an incremental gather requires).
+	 * If they can't be listed, every file is considered changed (with a warning): the step then gathers them all again, which the merge with
+	 * the previous manifest handles like a full gather of the step.
+	 * Note: Only the changes submitted between the gather revision and the workspace revision are listed; local changes in the workspace aren't,
+	 * so an incremental gather needs a workspace synced to the workspace revision, without local changes.
+	 */
+	UE_INTERNAL UNREALED_API TSet<FString> GetIncrementalGatherChangedFiles( const TArray<FString>& InFiles ) const;
+
+	/**
+	 * For an incremental gather: keep the files that changed since the gather revision, of the given files that this step filtered in, and
+	 * report both to the incremental gather context (see GetIncrementalGatherChangedFiles).
+	 */
+	UE_INTERNAL UNREALED_API void KeepIncrementalGatherChangedFiles( TArray<FString>& InOutFiles ) const;
+
+	/** For an incremental gather: report to the incremental gather context the packages that this step filtered in, and those it gathers again */
+	UE_INTERNAL UNREALED_API void ReportIncrementalGatherPackages( const TSet<FName>& InFilteredPackages, const TSet<FName>& InGatheredPackages ) const;
+
 	static FName GetSplitPlatformNameFromPath_Static(const FString& InPath, const TMap<FName, FString>& InSplitPlatforms);
 
 	TSharedPtr<const FGatherTextCommandletEmbeddedContext> EmbeddedContext;
@@ -216,6 +290,9 @@ protected:
 	TSharedPtr< FLocTextHelper > GatherManifestHelper;
 
 	TSharedPtr< FLocalizationSCC > SourceControlInfo;
+
+	/** For an incremental gather: what this step needs to only gather what changed, and reports, or null if its target is gathered in full */
+	TSharedPtr<FGatherTextIncrementalGatherContext> IncrementalGatherContext;
 
 	/** Mapping from platform name to the path marker for that platform */
 	TMap<FName, FString> SplitPlatforms;
@@ -228,6 +305,7 @@ protected:
 	static UNREALED_API const TCHAR* GatherTypeParam;
 	static UNREALED_API const TCHAR* SkipNestedMacroPrepassSwitch;
 	static UNREALED_API const TCHAR* WorkspaceRevisionParam;
+	static UNREALED_API const TCHAR* IncrementalGatherSwitch;
 
 private:
 	UNREALED_API virtual void CreateCustomEngine(const FString& Params) override ; //Disallow other text commandlets to make their own engine.	
