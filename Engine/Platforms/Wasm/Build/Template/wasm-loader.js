@@ -119,6 +119,13 @@ async function swKilled() {
 
 (async () => {
   mark('page');
+  // A page opened from disk (file://) stops here, before the isolation fallback and any fetch: the compat check's first test
+  // says to serve it, and the card is its own (wasm-play.js stop 'file'; UE-411308)
+  if (window.ueCompat && window.ueCompat.fromDisk && window.ueCompat.fromDisk()) {
+    ueSteps.set('browser', 'warn', 'opened from disk');
+    fail(window.ueCompat.check(), 'file');
+    return;
+  }
   // A host without header control (ue-sw-isolation 1): the service worker adds the isolation headers, then the
   // page reloads once under it. A second load that is still not isolated goes on to the compat check's message
   if (pageMeta('ue-sw-isolation') === '1' && !window.crossOriginIsolated && 'serviceWorker' in navigator && query.get('sw') !== '0') {
