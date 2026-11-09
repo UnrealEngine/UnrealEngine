@@ -17,6 +17,7 @@ public class MetaSoundToolset : ModuleRules
 				"AssetRegistry",
 				"AssetTools",
 				"AsyncFunctionResult",
+				"CQTest",
 				"Core",
 				"CoreUObject",
 				"EditorSubsystem",
