@@ -7,6 +7,8 @@
 #include "EntitySystem/MovieSceneSequenceInstanceHandle.h"
 #include "MovieSceneTracksComponentTypes.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/WeakObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "IAudioModulation.h"
 #include "AudioModulation.h"
 
@@ -18,7 +20,8 @@ namespace UE::MovieScene
 
 	struct AudioControlBusMixSectionData
 	{
-		TObjectPtr<USoundControlBusMix> ControlBusMix;
+		// Weak: EvaluatedBusMixes isn't GC-visible, so a strong ref here wouldn't stop the mix being freed anyway.
+		TWeakObjectPtr<USoundControlBusMix> ControlBusMix;
 		bool ControlBusMixActive;
 	};
 }

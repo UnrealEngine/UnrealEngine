@@ -271,7 +271,11 @@ void UMovieSceneAudioControlBusMixSystem::ClearBusMixes()
 				// should be left alone (matching the pre-animated DisableMixBus/EnableMixBus restore behaviour).
 				if (!BusMixPair.Value.ControlBusMixActive)
 				{
-					UAudioModulationStatics::DeactivateBusMix(GetWorld(), BusMixPair.Value.ControlBusMix.Get());
+					// Mix may already be destroyed if its owning actor was torn down mid-sequence; skip rather than deref stale memory.
+					if (USoundControlBusMix* ControlBusMix = BusMixPair.Value.ControlBusMix.Get())
+					{
+						UAudioModulationStatics::DeactivateBusMix(GetWorld(), ControlBusMix);
+					}
 				}
 			}
 		}

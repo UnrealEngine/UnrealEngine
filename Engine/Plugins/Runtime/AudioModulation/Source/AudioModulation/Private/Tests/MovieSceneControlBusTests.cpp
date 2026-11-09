@@ -903,6 +903,120 @@ namespace UE::MovieScene::Tests
 
 		return true;
 	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMovieSceneControlBusMixDestroyedCleanupTest,
+		"System.Engine.AudioModulation.ControlBusTrack.MixDestroyedBeforeCleanupTest",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+		bool FMovieSceneControlBusMixDestroyedCleanupTest::RunTest(const FString& Parameters)
+	{
+		// Regression test for a use-after-free in ClearBusMixes(). EvaluatedBusMixes tracks each mix as a
+		// TWeakObjectPtr precisely because the map isn't GC-visible: nothing stops the mix's real owning
+		// reference from disappearing before ClearBusMixes runs, e.g. when its owning actor is destroyed out
+		// of the normal teardown order. This test forces that race directly, then verifies ClearBusMixes
+		// skips the destroyed entry instead of dereferencing freed memory.
+
+		ULevelSequence* Sequence = CreateTestSequence();
+		UTEST_NOT_NULL(TEXT("Failed to create level sequence."), Sequence);
+
+		USoundControlBus* ControlBus = CreateDefaultVolumeControlBus(Sequence);
+		UTEST_NOT_NULL(TEXT("Failed to create control bus."), ControlBus);
+
+		FPreviewScene PreviewScene(FPreviewScene::ConstructionValues().AllowAudioPlayback(true));
+		UWorld* TestWorld = CreateTestWorldAndSystems(PreviewScene);
+
+		// ClearBusMixes only attempts deactivation when GetAudioDeviceFromWorldContext resolves, so a valid
+		// modulation system is a real precondition for this test to exercise anything.
+		AudioModulation::FAudioModulationManager* ModSystem = UAudioModulationStatics::GetModulation(TestWorld);
+		UTEST_NOT_NULL(TEXT("ModSystem not created"), ModSystem);
+
+		USoundControlBusMix* ControlBusMix = CreateDefaultControlBusMix(Sequence, ControlBus);
+		UTEST_NOT_NULL(TEXT("Failed to create control bus mix."), ControlBusMix);
+
+		UMovieScene* MovieScene = SetUpDefaultMovieScene(Sequence);
+		UTEST_NOT_NULL(TEXT("Failed to get MovieScene."), MovieScene);
+
+		ULevelSequencePlayer* Player = NewObject<ULevelSequencePlayer>(GetTransientPackage());
+		UTEST_NOT_NULL(TEXT("Failed to create player."), Player);
+
+		// A single mix track, active for the whole sequence, purely to link the mix system the normal way:
+		// an entity system only gets unlinked at teardown if it was actually exercised by an evaluation.
+		UMovieSceneAudioControlBusMixTrack* MixTrack = Cast<UMovieSceneAudioControlBusMixTrack>(MovieScene->AddTrack(UMovieSceneAudioControlBusMixTrack::StaticClass()));
+		UTEST_NOT_NULL(TEXT("Failed to add control bus mix track."), MixTrack);
+
+		UMovieSceneAudioControlBusMixSection* Section = Cast<UMovieSceneAudioControlBusMixSection>(MixTrack->AddNewControlBusMix(ControlBusMix));
+		UTEST_NOT_NULL(TEXT("Failed to add control bus mix section."), Section);
+
+		Section->BusValue.SetDefault(true);
+
+		// Init world and sequence
+		Player->InitializeForTick(TestWorld);
+		Player->Initialize(Sequence, TestWorld->PersistentLevel, FLevelSequenceCameraSettings{});
+
+		FMovieSceneRootEvaluationTemplateInstance& EvalTemplate = Player->GetEvaluationTemplate();
+
+		FRootInstanceHandle RootHandle = EvalTemplate.GetRootInstanceHandle();
+		TSharedPtr<FMovieSceneEntitySystemRunner> Runner = EvalTemplate.GetRunner();
+
+		// Init the manager to mark the sequence as playing so it evaluates
+		FMovieScenePlaybackManager Manager(Sequence);
+		Manager.SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
+
+		// Handles updating the sequence to a given frame and processing it
+		auto EvaluateAtDisplayFrame = [&](int32 DisplayFrame)
+			{
+				FMovieScenePlaybackManager::FContexts Contexts;
+				Manager.UpdateTo(FFrameTime(FFrameNumber(DisplayFrame)), Contexts);
+				for (const FMovieSceneContext& Ctx : Contexts)
+				{
+					Runner->QueueUpdate(Ctx, RootHandle);
+				}
+				Runner->Flush();
+			};
+
+		// Evaluate once so the mix system links and records the real section's mix the normal way.
+		EvaluateAtDisplayFrame(0);
+		ModSystem->ProcessModulators(1);
+
+		UMovieSceneEntitySystemLinker* Linker = Runner->GetLinker();
+		UTEST_NOT_NULL(TEXT("Failed to get entity system linker."), Linker);
+
+		UMovieSceneAudioControlBusMixSystem* MixSystem = Linker->FindSystem<UMovieSceneAudioControlBusMixSystem>();
+		UTEST_NOT_NULL(TEXT("Failed to find audio control bus mix system."), MixSystem);
+
+		// Inject a second mix the system tracks exactly like the real section's, but owned by nothing else,
+		// so we can destroy it deliberately below.
+		USoundControlBusMix* DoomedMix = NewObject<USoundControlBusMix>(GetTransientPackage(), NAME_None, RF_Transient);
+		UTEST_NOT_NULL(TEXT("Failed to create doomed control bus mix."), DoomedMix);
+
+		const FObjectKey DoomedKey(DoomedMix);
+		const UE::MovieScene::AudioControlBusMixSectionData* DoomedData = MixSystem->AddSectionData(DoomedKey, DoomedMix, /*bIsActive=*/false);
+		UTEST_NOT_NULL(TEXT("Failed to add doomed section data."), DoomedData);
+		UTEST_TRUE("Doomed mix should resolve while still alive", DoomedData->ControlBusMix.IsValid());
+
+		// Keep the sequence and player (and everything they reflect-own: MovieScene, the track, the section,
+		// and the real mix) alive across the forced GC pass; only DoomedMix is left unprotected.
+		Sequence->AddToRoot();
+		Player->AddToRoot();
+
+		DoomedMix = nullptr;
+		CollectGarbage(RF_NoFlags);
+
+		// The weak pointer must observe the destruction rather than keep pointing at freed memory.
+		UTEST_FALSE("ControlBusMix must report invalid once the doomed mix is destroyed", DoomedData->ControlBusMix.IsValid());
+
+		// Regression check: before the fix, ClearBusMixes (reached from OnUnlink, via TearDown) dereferenced
+		// EvaluatedBusMixes' dangling TObjectPtr here and crashed. It must now skip the destroyed entry.
+		Player->Stop();
+		EvalTemplate.TearDown();
+		ModSystem->ProcessModulators(0);
+
+		UTEST_NULL(TEXT("Section data should be cleared after teardown."), MixSystem->GetSectionData(DoomedKey));
+
+		Player->RemoveFromRoot();
+		Sequence->RemoveFromRoot();
+
+		return true;
+	}
 }
 
 #endif // WITH_EDITOR
