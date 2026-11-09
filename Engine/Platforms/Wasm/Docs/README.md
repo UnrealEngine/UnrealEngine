@@ -133,8 +133,9 @@ quote characters inside an entry are part of the argument (`-sEXPORTED_FUNCTIONS
 `--use-port` file under a folder whose name has a ':' (Linux, Mac) is passed relative to the link's working directory
 (`Engine/Source`). Shell text with its own quoting goes in the target's `WasmPlatform.ExtraLinkArgs`. A `--use-port` file
 and the files under its folder are link inputs, so keep a port in its own package folder: editing or deleting one of them
-relinks, but a file added to that folder with no other change relinks only after the port file is edited, the makefile is made
-again or the build is clean (UnrealBuildTool's makefile watches no folders yet; UE-412217).
+relinks, and UnrealBuildTool's makefile watches the folder, so adding, removing or renaming a file in it makes the makefile
+again and relinks once. A folder of more than 500 files, or one that cannot be listed, is not watched: only the port file
+is an input then, with a warning when the makefile is made.
 
 ## 3. Build, cook, package
 
