@@ -76,14 +76,16 @@ namespace
 			FString::Printf(TEXT("keys=%u chars=%u code13=%s char65=%s"), Count, CharCount, *NameOf13, *NameOfA));
 	}
 
-	// Sockets: the browser's socket subsystem has no sockets (SocketSubsystemWasm.cpp, opus-2): it exists, answers address
-	// queries with loopback and creates no socket
+	// Sockets: the browser's socket subsystem (SocketSubsystemWasm.cpp) carries datagrams over a WebSocket relay, so it reports a
+	// network device; it answers address queries with loopback and creates no stream socket (the browser has none). No datagram
+	// socket is made here: that needs the relay's WebSocket on the page
 	void CheckSockets()
 	{
 		ISocketSubsystem* Subsystem = ISocketSubsystem::Get();
 		FString HostName;
-		const bool bPass = Subsystem != nullptr && !Subsystem->HasNetworkDevice() && Subsystem->GetHostName(HostName)
-			&& Subsystem->CreateSocket(NAME_Stream, TEXT("WasmRuntimeTest"), NAME_None) == nullptr;
+		const bool bPass = Subsystem != nullptr && Subsystem->HasNetworkDevice() && Subsystem->GetHostName(HostName)
+			&& Subsystem->CreateSocket(NAME_Stream, TEXT("WasmRuntimeTest"), NAME_None) == nullptr
+			&& Subsystem->GetLastErrorCode() == SE_EPROTONOSUPPORT;
 		Report(TEXT("sockets"), bPass, FString::Printf(TEXT("platform-subsystem=%s host=%s"), Subsystem ? Subsystem->GetSocketAPIName() : TEXT("none"), *HostName));
 	}
 
