@@ -2456,19 +2456,10 @@ namespace
 			wgpuCommandEncoderClearBuffer(S.Encoder, Buffer->Buffer, Start, End - Start);
 			return;
 		}
-		WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
-		Desc.size = End - Start;
-		Desc.usage = WGPUBufferUsage_CopySrc;
-		Desc.mappedAtCreation = true;
-		WGPUBuffer Source = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);
-		uint32* Words = static_cast<uint32*>(wgpuBufferGetMappedRange(Source, 0, size_t(Desc.size)));
-		const uint64 NumWords = Desc.size / 4;
-		for (uint64 Word = 0; Words && Word < NumWords; ++Word)
-		{
-			Words[Word] = Pattern[Word % uint64(PatternWords)];   // the pattern starts at the view
-		}
-		wgpuBufferUnmap(Source);
-		wgpuCommandEncoderCopyBufferToBuffer(S.Encoder, Source, 0, Buffer->Buffer, Start, Desc.size);
+		// the pattern from the view's start, written without the web bindings' wasm-heap copy of the mapping; a buffer that
+		// could not be created is not handled here yet (UE-412222)
+		WGPUBuffer Source = WebGPUCreateBufferWithPattern(WGPUBufferUsage_CopySrc, End - Start, Pattern, uint32(PatternWords) * 4);
+		wgpuCommandEncoderCopyBufferToBuffer(S.Encoder, Source, 0, Buffer->Buffer, Start, End - Start);
 		wgpuBufferRelease(Source);   // the encoder keeps it until the copy ran
 	}
 
@@ -2655,23 +2646,12 @@ namespace
 					WGPUBufferDescriptor BufferDesc = WGPU_BUFFER_DESCRIPTOR_INIT;
 					BufferDesc.size = uint64(RowPitch) * RowsPerChunk;
 					BufferDesc.usage = WGPUBufferUsage_CopySrc;
-					BufferDesc.mappedAtCreation = !bZero;
-					Source = wgpuDeviceCreateBuffer(GWebGPU.Device, &BufferDesc);
+					// the texel's rows, written without the web bindings' wasm-heap copy of the mapping
+					Source = bZero ? wgpuDeviceCreateBuffer(GWebGPU.Device, &BufferDesc)
+						: WebGPUCreateBufferWithPattern(WGPUBufferUsage_CopySrc, BufferDesc.size, Texel, uint32(TexelBytes), Width * uint32(TexelBytes), RowPitch);
 					if (!Source)
 					{
 						return false;
-					}
-					if (!bZero)
-					{
-						if (uint8* Bytes = static_cast<uint8*>(wgpuBufferGetMappedRange(Source, 0, size_t(BufferDesc.size))))
-						{
-							for (uint32 Line = 0; Line < RowsPerChunk; ++Line)
-							{
-								uint8* At = Bytes + uint64(Line) * RowPitch;
-								for (uint32 X = 0; X < Width; ++X) { FMemory::Memcpy(At + X * TexelBytes, Texel, TexelBytes); }
-							}
-						}
-						wgpuBufferUnmap(Source);
 					}
 					ZeroSource = Source;   // every chunk copies the same rows of texels: one buffer serves them all
 				}

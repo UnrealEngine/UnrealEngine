@@ -439,7 +439,12 @@ void* FWebGPUDynamicRHI::LockBuffer_BottomOfPipe(FRHICommandListBase& RHICmdList
 	Buffer->LockOffset = Offset;
 	Buffer->LockSize = Size;
 	Buffer->LockMode = LockMode;
-	Buffer->LockMemory.SetNumUninitialized(int32(Size));
+	// A read-only lock reads the whole 4-byte aligned range the copy maps (the map's reads start at offset 0) and hands out the
+	// requested bytes inside it. Sized here, on the locking thread: the map's callback allocates nothing
+	const uint64 AlignedOffset = Offset & ~uint64(3);
+	const uint64 CopySize = Align4(uint64(Offset) + Size) - AlignedOffset;
+	const uint64 Skip = Offset - AlignedOffset;
+	Buffer->LockMemory.SetNumUninitialized(int32(LockMode == RLM_ReadOnly ? CopySize : Size));
 	if (LockMode == RLM_ReadOnly)
 	{
 		// Submit what was recorded, copy into a mappable buffer, wait for the map
@@ -447,10 +452,8 @@ void* FWebGPUDynamicRHI::LockBuffer_BottomOfPipe(FRHICommandListBase& RHICmdList
 		FEvent* Done = FPlatformProcess::GetSynchEventFromPool(true);
 		uint8* Out = Buffer->LockMemory.GetData();
 		GWebGPUExecutor.BeginAsync();
-		GWebGPUExecutor.Enqueue([Buffer, Offset, Size, Out, Done]()
+		GWebGPUExecutor.Enqueue([Buffer, AlignedOffset, CopySize, Out, Done]()
 		{
-			const uint64 AlignedOffset = Offset & ~uint64(3);
-			const uint64 CopySize = Align4(Offset + Size) - AlignedOffset;
 			WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
 			Desc.size = CopySize;
 			Desc.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
@@ -467,18 +470,24 @@ void* FWebGPUDynamicRHI::LockBuffer_BottomOfPipe(FRHICommandListBase& RHICmdList
 			wgpuQueueSubmit(GWebGPU.Queue, 1, &Commands);
 			wgpuCommandBufferRelease(Commands);
 			wgpuCommandEncoderRelease(Encoder);
-			struct FMapRequest { WGPUBuffer Staging; uint8* Out; uint64 Skip; uint32 Size; FEvent* Done; };
-			FMapRequest* Request = new FMapRequest{ Staging, Out, Offset - AlignedOffset, Size, Done };
+			struct FMapRequest { WGPUBuffer Staging; uint8* Out; uint64 Size; FEvent* Done; };
+			FMapRequest* Request = new FMapRequest{ Staging, Out, CopySize, Done };
 			WGPUBufferMapCallbackInfo Callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
 			Callback.mode = WGPUCallbackMode_AllowSpontaneous;
 			Callback.userdata1 = Request;
 			Callback.callback = [](WGPUMapAsyncStatus Status, WGPUStringView, void* User1, void*)
 			{
 				FMapRequest* Map = static_cast<FMapRequest*>(User1);
+				// ReadMappedRange copies the mapping straight into the lock's memory (the web bindings' GetConstMappedRange would
+				// first copy it into a second heap block). A failed map or read leaves zeros; no log line here
+				const bool bRead = Status == WGPUMapAsyncStatus_Success
+					&& wgpuBufferReadMappedRange(Map->Staging, 0, Map->Out, size_t(Map->Size)) == WGPUStatus_Success;
+				if (!bRead)
+				{
+					FMemory::Memzero(Map->Out, Map->Size);
+				}
 				if (Status == WGPUMapAsyncStatus_Success)
 				{
-					const uint8* Mapped = static_cast<const uint8*>(wgpuBufferGetConstMappedRange(Map->Staging, 0, WGPU_WHOLE_MAP_SIZE));
-					FMemory::Memcpy(Map->Out, Mapped + Map->Skip, Map->Size);
 					wgpuBufferUnmap(Map->Staging);
 				}
 				wgpuBufferRelease(Map->Staging);
@@ -493,6 +502,7 @@ void* FWebGPUDynamicRHI::LockBuffer_BottomOfPipe(FRHICommandListBase& RHICmdList
 		}
 		GWebGPUExecutor.EndAsync();
 		FPlatformProcess::ReturnSynchEventToPool(Done);
+		return Buffer->LockMemory.GetData() + Skip;
 	}
 	return Buffer->LockMemory.GetData();
 }

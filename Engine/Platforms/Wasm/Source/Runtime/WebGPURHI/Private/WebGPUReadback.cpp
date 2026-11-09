@@ -66,11 +66,19 @@ void FWebGPUCommandContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBuffer, FRH
 		{
 			FMapRequest* Map = static_cast<FMapRequest*>(User1);
 			FWebGPUStagingBuffer* Owner = static_cast<FWebGPUStagingBuffer*>(Map->Keep.GetReference());
+			// ReadMappedRange copies the mapping straight into Contents (the web bindings' GetConstMappedRange would first copy
+			// it into a second heap block). As before, Contents changes only after a successful map; a read that fails then
+			// leaves the bytes it was resized to zeroed, not uninitialized; no log line
 			if (Status == WGPUMapAsyncStatus_Success)
 			{
 				Owner->Contents.SetNumUninitialized(int32(Map->Size));
-				const uint8* Mapped = static_cast<const uint8*>(wgpuBufferGetConstMappedRange(Map->Buffer, 0, WGPU_WHOLE_MAP_SIZE));
-				FMemory::Memcpy(Owner->Contents.GetData(), Mapped, Owner->Contents.Num());
+				if (wgpuBufferReadMappedRange(Map->Buffer, 0, Owner->Contents.GetData(), size_t(Map->Size)) != WGPUStatus_Success)
+				{
+					FMemory::Memzero(Owner->Contents.GetData(), Owner->Contents.Num());
+				}
+			}
+			if (Status == WGPUMapAsyncStatus_Success)
+			{
 				wgpuBufferUnmap(Map->Buffer);
 			}
 			if (Owner->Buffer == Map->Buffer)
@@ -198,6 +206,56 @@ void UE::WebGPU::WebGPUStoredToTexels(EPixelFormat Format, const uint8* Stored, 
 	}
 }
 
+bool UE::WebGPU::WebGPUReadStoredRows(WGPUBuffer Mapped, EPixelFormat Format, uint32 Rows, uint32 Columns, uint32 Pitch, uint8* OutTight, uint32 TightPitch)
+{
+	// Reads stay inside the mapping and never overlap (WebGPU refuses a range that overlaps one it already returned): each
+	// starts at a multiple of 8 (Pitch and the chunk size are multiples of 256) and is a multiple of 4 long, rounded up into
+	// the row's padding
+	const FWebGPUFormatInfo& Info = WebGPUGetFormat(Format);
+	const bool bConvert = Info.bA8AsRGBA || Info.bUnorm16AsFloat || Info.bSnorm16AsFloat || Info.bUnorm16AsHalf || Info.bSnorm16AsHalf;
+	const uint32 BlockBytes = GPixelFormats[Format].BlockBytes;
+	if (!bConvert && TightPitch % 4 == 0)
+	{
+		if (TightPitch == Pitch)
+		{
+			return wgpuBufferReadMappedRange(Mapped, 0, OutTight, size_t(Pitch) * Rows) == WGPUStatus_Success;
+		}
+		for (uint32 Row = 0; Row < Rows; ++Row)
+		{
+			if (wgpuBufferReadMappedRange(Mapped, size_t(Row) * Pitch, OutTight + uint64(Row) * TightPitch, TightPitch) != WGPUStatus_Success)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+	alignas(16) uint8 Chunk[4096];
+	const uint32 StoredBytes = WebGPUStoredBlockBytes(Format);   // 1 to 16, so whole blocks fill a chunk
+	const uint32 ChunkBlocks = uint32(sizeof(Chunk)) / StoredBytes;
+	for (uint32 Row = 0; Row < Rows; ++Row)
+	{
+		for (uint32 First = 0; First < Columns; First += ChunkBlocks)
+		{
+			const uint32 Blocks = FMath::Min(ChunkBlocks, Columns - First);
+			const size_t Offset = size_t(Row) * Pitch + size_t(First) * StoredBytes;
+			if (wgpuBufferReadMappedRange(Mapped, Offset, Chunk, Align(size_t(Blocks) * StoredBytes, size_t(4))) != WGPUStatus_Success)
+			{
+				return false;
+			}
+			uint8* Out = OutTight + uint64(Row) * TightPitch + uint64(First) * BlockBytes;
+			if (bConvert)
+			{
+				WebGPUStoredToTexels(Format, Chunk, Out, Blocks);
+			}
+			else
+			{
+				FMemory::Memcpy(Out, Chunk, size_t(Blocks) * BlockBytes);
+			}
+		}
+	}
+	return true;
+}
+
 void FWebGPUDynamicRHI::ReadTextureRegion(FWebGPUTexture* Texture, FIntRect Rect, uint32 MipIndex, uint32 ArraySlice, TArray<uint8>& OutBytes, uint32& OutBytesPerPixel, uint32 Depth)
 {
 	Context->Flush();
@@ -246,10 +304,11 @@ void FWebGPUDynamicRHI::ReadTextureRegion(FWebGPUTexture* Texture, FIntRect Rect
 			FMapRequest* Map = static_cast<FMapRequest*>(User1);
 			if (Status == WGPUMapAsyncStatus_Success)
 			{
-				const uint8* Mapped = static_cast<const uint8*>(wgpuBufferGetConstMappedRange(Map->Staging, 0, WGPU_WHOLE_MAP_SIZE));
-				for (uint32 Row = 0; Row < Map->Rows; ++Row)
+				// Read without the bindings' wasm-heap copy of the mapping; a failed read leaves the whole output zeroed (rows already
+				// read included), no log line
+				if (!WebGPUReadStoredRows(Map->Staging, Map->Format, Map->Rows, Map->Columns, Map->Pitch, Map->Out, Map->TightPitch))
 				{
-					WebGPUStoredToTexels(Map->Format, Mapped + uint64(Row) * Map->Pitch, Map->Out + uint64(Row) * Map->TightPitch, Map->Columns);
+					FMemory::Memzero(Map->Out, uint64(Map->TightPitch) * Map->Rows);
 				}
 				wgpuBufferUnmap(Map->Staging);
 			}

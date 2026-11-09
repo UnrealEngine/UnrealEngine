@@ -863,6 +863,29 @@ namespace UE::WebGPU
 	uint32 WebGPUStoredBlockBytes(EPixelFormat Format);
 	/** NumBlocks blocks of Format from the WebGPU texture's layout (a copy's row) to UE's, the converted formats converted back */
 	void WebGPUStoredToTexels(EPixelFormat Format, const uint8* Stored, uint8* Out, uint32 NumBlocks);
+	/**
+	 * Reads a mapped copy's rows (Rows of Columns blocks of Format, Pitch bytes apart, a multiple of 256, as the texture stores
+	 * them) into OutTight (TightPitch bytes per row, UE's layout), with wgpuBufferReadMappedRange and no allocation: rows stored
+	 * as UE stores them and a multiple of 4 bytes long go straight into OutTight, all others through a 4 KiB stack buffer in
+	 * chunks. False when a read fails
+	 */
+	bool WebGPUReadStoredRows(WGPUBuffer Mapped, EPixelFormat Format, uint32 Rows, uint32 Columns, uint32 Pitch, uint8* OutTight, uint32 TightPitch);
+	/**
+	 * A buffer of Size bytes (a multiple of 4) created mapped at creation, so zero-filled, with DataSize bytes of Data at
+	 * DataOffset (at most 8, and Data reaching to within 8 bytes of the end), written with wgpuBufferWriteMappedRange from
+	 * Data and small stack images: on the web the bindings make no wasm-heap copy of the mapping. Unmapped; nullptr only when the
+	 * buffer could not be created (a mapped-at-creation buffer is mapped even when it is invalid)
+	 */
+	WGPUBuffer WebGPUCreateBufferWithData(WGPUBufferUsage Usage, uint64 Size, uint64 DataOffset, const void* Data, uint64 DataSize);
+	/**
+	 * A buffer of Size bytes (a multiple of 4) created mapped at creation and filled with Pattern (PatternBytes, 1 to 16,
+	 * dividing 4 or a multiple of 4) repeated from its start; with RowPitch (a multiple of 256), each RowPitch-byte row holds
+	 * RowBytes of the pattern from the row's start, rounded up to 4 bytes. When the pattern's period divides 256 the buffer is
+	 * filled in one run and the rows' padding holds pattern bytes too; otherwise the padding stays zero. Written with
+	 * wgpuBufferWriteMappedRange from a static image (executor only), no wasm-heap copy of the mapping. Unmapped; nullptr
+	 * only when the buffer could not be created
+	 */
+	WGPUBuffer WebGPUCreateBufferWithPattern(WGPUBufferUsage Usage, uint64 Size, const void* Pattern, uint32 PatternBytes, uint32 RowBytes = 0, uint32 RowPitch = 0);
 	/** The CPU wrote Buffer (initial data, unlock, arena write): its twin refills at the next typed bind, and while
 	 *  it has one the stage memos are invalidated (a memo reuses a bind group without resolving its views) */
 	void WebGPUNoteBufferWrite(FWebGPUBuffer* Buffer);
