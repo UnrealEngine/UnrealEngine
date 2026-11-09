@@ -400,6 +400,18 @@ int32 UGatherTextFromSourceCommandlet::Main( const FString& Params )
 		}
 	}
 
+	// For an incremental gather, only the files that changed since the gather revision are parsed again
+	// Note: A file that uses a nested localization macro isn't parsed again when only the macro's definition changes (eg, in a header), as which
+	// files use it is only known once they're parsed: its text keeps the previous expansion until the file itself changes or the next full gather
+	if (IsGatheringIncrementally())
+	{
+		KeepIncrementalGatherChangedFiles(FilesToProcess);
+		if (FilesToProcess.IsEmpty())
+		{
+			return 0;
+		}
+	}
+
 	// Get whether we should gather editor-only data. Typically only useful for the localization of UE itself.
 	bool ShouldGatherFromEditorOnlyData = false;
 	if (!GetBoolFromConfig(*SectionName, TEXT("ShouldGatherFromEditorOnlyData"), ShouldGatherFromEditorOnlyData, GatherTextConfigPath))
