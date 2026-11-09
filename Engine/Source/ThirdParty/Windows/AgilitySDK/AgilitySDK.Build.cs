@@ -9,7 +9,7 @@ using UnrealBuildTool;
 
 public class AgilitySDK : ModuleRules
 {
-	public static string DefaultVersion = "1.620.1";
+	public static string DefaultVersion = "1.620.2";
 
 	private string GetAgilitySDKVersion()
 	{
