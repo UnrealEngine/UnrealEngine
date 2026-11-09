@@ -248,6 +248,68 @@ TArray<FAudioActiveSoundMix> UAudioRuntimeStateSubsystem::GetActiveSoundMixes(co
 	return ActiveSoundMixes;
 }
 
+FAudioSoundMixClassOverride UAudioRuntimeStateSubsystem::GetSoundMixClassOverride(
+	const UObject* WorldContextObject,
+	USoundMix* SoundMix,
+	USoundClass* SoundClass) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+	using namespace UE::Audio::EditorScripting;
+
+	FAudioSoundMixClassOverride ClassOverride;
+
+	const TCHAR* FunctionName = TEXT("GetSoundMixClassOverride");
+	if (!SoundMix)
+	{
+		RaiseError(FunctionName, TEXT("SoundMix must not be None"));
+		return ClassOverride;
+	}
+
+	if (!SoundClass)
+	{
+		RaiseError(FunctionName, TEXT("SoundClass must not be None"));
+		return ClassOverride;
+	}
+
+	if (!CheckCanReadAsset(FunctionName, SoundMix) || !CheckCanReadAsset(FunctionName, SoundClass))
+	{
+		return ClassOverride;
+	}
+
+	FAudioDevice* AudioDevice = FindAudioDevice(FunctionName, WorldContextObject);
+	if (!AudioDevice)
+	{
+		return ClassOverride;
+	}
+
+	// Only Find with the caller's pointers: the map's own keys may belong to objects garbage collected since.
+	const FSoundMixClassOverrideMap* OverrideMap = AudioDevice->GetSoundMixClassEffectOverrides().Find(SoundMix);
+	const FSoundMixClassOverride* Override = OverrideMap ? OverrideMap->Find(SoundClass) : nullptr;
+
+	// A finished clear stays in the map until the next device update removes it.
+	if (!Override || Override->bIsCleared)
+	{
+		return ClassOverride;
+	}
+
+	ClassOverride.SoundClass = SoundClass;
+	ClassOverride.VolumeAdjuster = Override->SoundClassAdjustor.VolumeAdjuster;
+	ClassOverride.PitchAdjuster = Override->SoundClassAdjustor.PitchAdjuster;
+	ClassOverride.bApplyToChildren = Override->SoundClassAdjustor.bApplyToChildren;
+	ClassOverride.FadeTime = Override->FadeInTime;
+	ClassOverride.bIsApplied = Override->bOverrideApplied;
+	ClassOverride.bIsClearing = Override->bIsClearing;
+
+	// Popping the mix leaves the interpolated values where they were, but none of it is in effect.
+	if (Override->bOverrideApplied)
+	{
+		ClassOverride.CurrentVolume = Override->VolumeOverride.GetValue();
+		ClassOverride.CurrentPitch = Override->PitchOverride.GetValue();
+	}
+
+	return ClassOverride;
+}
+
 FSoundClassProperties UAudioRuntimeStateSubsystem::GetSoundClassCurrentProperties(const UObject* WorldContextObject, USoundClass* SoundClass) const
 {
 	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;

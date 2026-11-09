@@ -84,6 +84,48 @@ struct FAudioActiveSoundMix
 	bool bIsCurrentEQMix = false;
 };
 
+// A Sound Class override set with GameplayStatics.set_sound_mix_class_override. Read it to inspect or migrate a legacy
+// Sound Mix setup; new mixing should use AudioModulation.
+USTRUCT(meta = (PythonType))
+struct FAudioSoundMixClassOverride
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<USoundClass> SoundClass;
+
+	// The adjusters the override fades to. While it clears, the mix's own adjusters for the class, or 1 if it has none.
+	UPROPERTY(meta = (PythonReadOnly))
+	float VolumeAdjuster = 1.0f;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float PitchAdjuster = 1.0f;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bApplyToChildren = false;
+
+	// The fade time of the last set or clear.
+	UPROPERTY(meta = (PythonReadOnly))
+	float FadeTime = 0.0f;
+
+	// True while the audio device applies the override: from the first device update after the mix is pushed until the
+	// popped mix has finished fading out.
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bIsApplied = false;
+
+	// The adjusters in effect now, moving towards VolumeAdjuster and PitchAdjuster over FadeTime. 1 while not applied.
+	UPROPERTY(meta = (PythonReadOnly))
+	float CurrentVolume = 1.0f;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float CurrentPitch = 1.0f;
+
+	// True while GameplayStatics.clear_sound_mix_class_override fades it out. It's removed when the fade ends, which only
+	// happens while the mix is pushed.
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bIsClearing = false;
+};
+
 USTRUCT(meta = (PythonType))
 struct FAudioSubmixEffectChain
 {
@@ -245,6 +287,19 @@ public:
 	// doesn't play audio.
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Mix")
 	UE_API TArray<FAudioActiveSoundMix> GetActiveSoundMixes(const UObject* WorldContextObject) const;
+
+	// For inspecting legacy Sound Mix setups, such as when migrating them to AudioModulation; new mixing should use
+	// AudioModulation's Control Buses and Control Bus Mixes instead of Sound Mixes.
+	// The override GameplayStatics.set_sound_mix_class_override set for SoundClass in SoundMix on the audio device of
+	// WorldContextObject's world. SoundClass is None in the result if there's none. Overrides are kept until cleared, whether
+	// or not the mix is pushed, and fades only move as the editor ticks. There's no listing of every overridden class: the
+	// device keys overrides by raw pointer without keeping their classes alive, so only a class the caller holds is safe to
+	// look up. Raises like GetActiveSoundMixes, and if SoundMix or SoundClass is None or can't be opened.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Mix")
+	UE_API FAudioSoundMixClassOverride GetSoundMixClassOverride(
+		const UObject* WorldContextObject,
+		USoundMix* SoundMix,
+		USoundClass* SoundClass) const;
 
 	// SoundClass's properties as playback uses them, with its parent classes and every applied Sound Mix folded in. Updated
 	// as the editor ticks, so a mix pushed in the same script isn't reflected yet. Raises like GetActiveSoundMixes, and if

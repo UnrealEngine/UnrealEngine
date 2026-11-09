@@ -60,6 +60,8 @@ BEGIN_DEFINE_SPEC(
 	UWorld* World = nullptr;
 	FAudioDevice* AudioDevice = nullptr;
 	TArray<TStrongObjectPtr<USoundMix>> PushedMixes;
+	// The device keys class overrides by raw pointer and keeps them until cleared, so each case clears what it set.
+	TArray<TPair<TStrongObjectPtr<USoundMix>, TStrongObjectPtr<USoundClass>>> MixClassOverrides;
 	TArray<TStrongObjectPtr<USoundClass>> TransientClasses;
 	TArray<TStrongObjectPtr<USoundSubmix>> RegisteredSubmixes;
 	// Effect instances only hold weak pointers to their presets, and GC can run while a latent test waits.
@@ -99,6 +101,23 @@ BEGIN_DEFINE_SPEC(
 		TAsset* Asset = Cast<TAsset>(AssetTools.CreateAsset(Name, AssetFolder, TAsset::StaticClass(), NewObject<TFactory>()));
 		CreatedAssets.Add(Asset);
 		return Asset;
+	}
+
+	void SetMixClassOverride(USoundMix* SoundMix, USoundClass* SoundClass, float Volume, float Pitch, float FadeInTime)
+	{
+		MixClassOverrides.Emplace(TStrongObjectPtr<USoundMix>(SoundMix), TStrongObjectPtr<USoundClass>(SoundClass));
+		UGameplayStatics::SetSoundMixClassOverride(World, SoundMix, SoundClass, Volume, Pitch, FadeInTime, true /* bApplyToChildren */);
+	}
+
+	FAudioSoundMixClassOverride GetSoundMixClassOverride(USoundMix* SoundMix, USoundClass* SoundClass)
+	{
+		FAudioSoundMixClassOverride ClassOverride;
+		const FString Raised = CaptureErrors([this, SoundMix, SoundClass, &ClassOverride]()
+		{
+			ClassOverride = Subsystem->GetSoundMixClassOverride(World, SoundMix, SoundClass);
+		});
+		TestEqual(TEXT("Raised error"), Raised, FString());
+		return ClassOverride;
 	}
 
 	// No fade out, so clearing the mix removes it straight away.
@@ -333,7 +352,19 @@ void FAudioRuntimeStateSubsystemSpec::Define()
 			FAudioCommandFence Fence;
 			Fence.BeginFence();
 			Fence.Wait();
+
+			// PushMix mixes have no fade out, so clearing them above already marked their overrides unapplied, and an unapplied
+			// override is removed as soon as it's cleared.
+			for (const TPair<TStrongObjectPtr<USoundMix>, TStrongObjectPtr<USoundClass>>& Pair : MixClassOverrides)
+			{
+				AudioDevice->ClearSoundMixClassOverride(Pair.Key.Get(), Pair.Value.Get(), 0.0f /* FadeOutTime */);
+			}
+			for (const TPair<TStrongObjectPtr<USoundMix>, TStrongObjectPtr<USoundClass>>& Pair : MixClassOverrides)
+			{
+				TestFalse(TEXT("Class overrides left on the audio device"), AudioDevice->GetSoundMixClassEffectOverrides().Contains(Pair.Key.Get()));
+			}
 		}
+		MixClassOverrides.Reset();
 		PushedMixes.Reset();
 		TransientClasses.Reset();
 #if ENABLE_AUDIO_DEBUG
@@ -760,6 +791,121 @@ void FAudioRuntimeStateSubsystemSpec::Define()
 			};
 
 			ExpectRaise([this]() { Subsystem->GetActiveSoundMixes(World); }, FString::Printf(TEXT("world '%s' does not play audio"), *World->GetName()));
+		});
+	});
+
+	Describe(TEXT("GetSoundMixClassOverride"), [this]()
+	{
+		It(TEXT("reports an override with its targets and fade before the mix is pushed"), [this]()
+		{
+			USoundMix* SoundMix = NewObject<USoundMix>();
+			USoundClass* SoundClass = NewRegisteredSoundClass(1.0f);
+			SetMixClassOverride(SoundMix, SoundClass, 0.5f, 0.8f, 2.0f);
+
+			const FAudioSoundMixClassOverride ClassOverride = GetSoundMixClassOverride(SoundMix, SoundClass);
+			TestTrue(TEXT("Sound Class"), ClassOverride.SoundClass == SoundClass);
+			TestEqual(TEXT("Volume adjuster"), ClassOverride.VolumeAdjuster, 0.5f);
+			TestEqual(TEXT("Pitch adjuster"), ClassOverride.PitchAdjuster, 0.8f);
+			TestTrue(TEXT("Applies to children"), ClassOverride.bApplyToChildren);
+			TestEqual(TEXT("Fade time"), ClassOverride.FadeTime, 2.0f);
+			TestFalse(TEXT("Applied"), ClassOverride.bIsApplied);
+			TestEqual(TEXT("Current volume"), ClassOverride.CurrentVolume, 1.0f);
+			TestFalse(TEXT("Clearing"), ClassOverride.bIsClearing);
+		});
+
+		It(TEXT("reports no override for a class the mix doesn't override"), [this]()
+		{
+			USoundMix* SoundMix = NewObject<USoundMix>();
+			SetMixClassOverride(SoundMix, NewRegisteredSoundClass(1.0f), 0.5f, 0.8f, 0.0f);
+
+			TestNull(TEXT("Sound Class"), GetSoundMixClassOverride(SoundMix, NewRegisteredSoundClass(1.0f)).SoundClass.Get());
+			const FAudioSoundMixClassOverride OtherMix = GetSoundMixClassOverride(NewObject<USoundMix>(), NewRegisteredSoundClass(1.0f));
+			TestNull(TEXT("Sound Class for another mix"), OtherMix.SoundClass.Get());
+		});
+
+		It(TEXT("reports an override as applied while the mix is pushed, and not once it's popped"), [this]()
+		{
+			USoundMix* SoundMix = NewObject<USoundMix>();
+			SoundMix->FadeInTime = 0.0f;
+			USoundClass* SoundClass = NewRegisteredSoundClass(1.0f);
+			PushMix(SoundMix);
+			SetMixClassOverride(SoundMix, SoundClass, 0.5f, 0.8f, 0.0f);
+			UpdateAudioDevice();
+
+			const FAudioSoundMixClassOverride Applied = GetSoundMixClassOverride(SoundMix, SoundClass);
+			TestTrue(TEXT("Applied"), Applied.bIsApplied);
+			TestEqual(TEXT("Current volume"), Applied.CurrentVolume, 0.5f);
+			TestEqual(TEXT("Current pitch"), Applied.CurrentPitch, 0.8f);
+
+			UGameplayStatics::PopSoundMixModifier(World, SoundMix);
+			UpdateAudioDevice();
+
+			const FAudioSoundMixClassOverride Popped = GetSoundMixClassOverride(SoundMix, SoundClass);
+			TestTrue(TEXT("Kept after pop"), Popped.SoundClass == SoundClass);
+			TestFalse(TEXT("Applied after pop"), Popped.bIsApplied);
+			TestEqual(TEXT("Current volume after pop"), Popped.CurrentVolume, 1.0f);
+		});
+
+		It(TEXT("shows an applied override clearing, then drops it"), [this]()
+		{
+			USoundMix* SoundMix = NewObject<USoundMix>();
+			SoundMix->FadeInTime = 0.0f;
+			USoundClass* SoundClass = NewRegisteredSoundClass(1.0f);
+			PushMix(SoundMix);
+			SetMixClassOverride(SoundMix, SoundClass, 0.5f, 0.8f, 0.0f);
+			UpdateAudioDevice();
+			UGameplayStatics::ClearSoundMixClassOverride(World, SoundMix, SoundClass, 0.0f);
+
+			const FAudioSoundMixClassOverride Clearing = GetSoundMixClassOverride(SoundMix, SoundClass);
+			TestTrue(TEXT("Clearing"), Clearing.bIsClearing);
+			TestEqual(TEXT("Clears to"), Clearing.VolumeAdjuster, 1.0f);
+
+			UpdateAudioDevice();
+			TestNull(TEXT("Dropped once cleared"), GetSoundMixClassOverride(SoundMix, SoundClass).SoundClass.Get());
+		});
+
+		It(TEXT("drops an override that was never applied as soon as it is cleared"), [this]()
+		{
+			USoundMix* SoundMix = NewObject<USoundMix>();
+			USoundClass* SoundClass = NewRegisteredSoundClass(1.0f);
+			SetMixClassOverride(SoundMix, SoundClass, 0.5f, 0.8f, 1.0f);
+			UGameplayStatics::ClearSoundMixClassOverride(World, SoundMix, SoundClass, 1.0f);
+
+			TestNull(TEXT("No override"), GetSoundMixClassOverride(SoundMix, SoundClass).SoundClass.Get());
+		});
+
+		It(TEXT("rejects a null mix or class"), [this]()
+		{
+			ExpectRaise([this]() { Subsystem->GetSoundMixClassOverride(World, nullptr, NewRegisteredSoundClass(1.0f)); },
+				TEXT("GetSoundMixClassOverride: SoundMix must not be None"));
+			ExpectRaise([this]() { Subsystem->GetSoundMixClassOverride(World, NewObject<USoundMix>(), nullptr); },
+				TEXT("GetSoundMixClassOverride: SoundClass must not be None"));
+		});
+
+		It(TEXT("rejects a mix the user cannot see"), [this]()
+		{
+			USoundMix* HiddenMix = NewAsset<USoundMix, USoundMixFactory>(TEXT("Mix"));
+			DenyAssetFolder([this, HiddenMix]()
+			{
+				ExpectRaise([this, HiddenMix]() { Subsystem->GetSoundMixClassOverride(World, HiddenMix, NewRegisteredSoundClass(1.0f)); },
+					TEXT("is not accessible"));
+			});
+		});
+
+		It(TEXT("rejects a class the user cannot see"), [this]()
+		{
+			USoundClass* HiddenClass = NewAsset<USoundClass, USoundClassFactory>(TEXT("Class"));
+			DenyAssetFolder([this, HiddenClass]()
+			{
+				ExpectRaise([this, HiddenClass]() { Subsystem->GetSoundMixClassOverride(World, NewObject<USoundMix>(), HiddenClass); },
+					TEXT("is not accessible"));
+			});
+		});
+
+		It(TEXT("rejects a null world context"), [this]()
+		{
+			ExpectRaise([this]() { Subsystem->GetSoundMixClassOverride(nullptr, NewObject<USoundMix>(), NewRegisteredSoundClass(1.0f)); },
+				TEXT("GetSoundMixClassOverride: WorldContextObject must not be None"));
 		});
 	});
 
