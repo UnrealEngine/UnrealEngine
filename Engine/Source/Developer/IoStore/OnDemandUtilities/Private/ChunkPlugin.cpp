@@ -116,7 +116,19 @@ struct FChunkPluginSettings
 				return -1;
 			}
 
-			if (TSharedPtr<FJsonValue> PackageSetsValue = JsonSettingsObject->TryGetField(TEXT("PackageSets")))
+			// Package sets are in the IAD section of the settings file, older settings files have them at the top level
+			TSharedPtr<FJsonValue> PackageSetsValue;
+			const TSharedPtr<FJsonObject>* IADSettingsObject = nullptr;
+			if (JsonSettingsObject->TryGetObjectField(TEXT("IAD"), IADSettingsObject))
+			{
+				PackageSetsValue = (*IADSettingsObject)->TryGetField(TEXT("PackageSets"));
+			}
+			else
+			{
+				PackageSetsValue = JsonSettingsObject->TryGetField(TEXT("PackageSets"));
+			}
+
+			if (PackageSetsValue)
 			{
 				TSharedPtr<FJsonObject> PackageSetsObject = PackageSetsValue->AsObject();
 				if (!PackageSetsObject)
