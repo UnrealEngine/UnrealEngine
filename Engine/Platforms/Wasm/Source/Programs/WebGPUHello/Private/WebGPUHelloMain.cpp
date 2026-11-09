@@ -9,6 +9,7 @@
 #include "RHI.h"
 #include "RHICommandList.h"
 #include "RHIResourceUtils.h"
+#include "Containers/DynamicRHIResourceArray.h"
 #include "RHIStaticStates.h"
 #include "PipelineStateCache.h"
 #include "RenderResource.h"
@@ -20,6 +21,9 @@
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
 #include "WebGPUShaderCode.h"
 #include "WebGPURHI.h"
+#if PLATFORM_WASM
+#include "WebGPUPrivate.h"   // T15: the RHI's executor and device
+#endif
 #if PLATFORM_WASM
 #include "WasmStartup.h"
 #endif
@@ -690,6 +694,373 @@ struct GBuffer { @location(0) SceneColor : vec4f, @location(1) A : vec4f, @locat
 		FPlatformProcess::Sleep(1.0f);
 #endif
 	}
+
+	/** A texture of Format (1 or 4 bytes per texel), Width x Height, texel bytes (X * 7 + Y * 13 + Channel * 51) & 255 */
+	FTextureRHIRef T16MakeTexture(FRHICommandListImmediate& RHICmdList, const TCHAR* Name, EPixelFormat Format, uint32 Width, uint32 Height, ETextureCreateFlags Flags)
+	{
+		const uint32 BlockBytes = GPixelFormats[Format].BlockBytes;
+		const FRHITextureCreateDesc Desc = FRHITextureCreateDesc::Create2D(Name, Width, Height, Format)
+			.SetFlags(Flags).SetInitialState(ERHIAccess::CopyDest);
+		FTextureRHIRef Texture = RHICmdList.CreateTexture(Desc);
+		if (EnumHasAnyFlags(Flags, ETextureCreateFlags::ShaderResource))
+		{
+			TArray<uint8> Bytes;
+			Bytes.SetNumUninitialized(Width * Height * BlockBytes);
+			for (uint32 Y = 0; Y < Height; ++Y)
+			{
+				for (uint32 X = 0; X < Width * BlockBytes; ++X)
+				{
+					Bytes[Y * Width * BlockBytes + X] = uint8(((X / BlockBytes) * 7 + Y * 13 + (X % BlockBytes) * 51) & 255);
+				}
+			}
+			RHICmdList.UpdateTexture2D(Texture, 0, FUpdateTextureRegion2D(0, 0, 0, 0, Width, Height), Width * BlockBytes, Bytes.GetData());
+		}
+		return Texture;
+	}
+
+	/**
+	 * Readbacks with their content checked against known bytes, through each way the RHI reads a mapped copy:
+	 * a staging buffer copied from a 16-byte offset (read whole into the staging buffer's memory), a read-only lock at an
+	 * offset that is not 4-byte aligned (the lock hands out bytes inside its aligned read), ReadSurfaceData of a 1101-texel
+	 * wide RGBA8 texture (4404-byte rows of a 4608-byte pitch, read row by row), of an A8 one (stored as RGBA8: converted
+	 * through the chunked path) and of a G8 one (1101-byte rows, not a multiple of 4: copied through the chunked path), and the
+	 * same three textures copied into CPU-readback textures and mapped (the copy's callback); and a non-zero UAV clear of a
+	 * 1101-texel RGBA8 texture read back (the pattern buffer filled in one run)
+	 */
+	void T16Readbacks(FRHICommandListImmediate& RHICmdList)
+	{
+		constexpr uint32 Count = 64;
+		TResourceArray<uint32> Words;
+		Words.SetNumUninitialized(Count);
+		for (uint32 Index = 0; Index < Count; ++Index)
+		{
+			Words[Index] = 0x01000193u * (Index + 1) ^ 0x5A5A5A5Au;
+		}
+		const TArray<uint8> Known(reinterpret_cast<const uint8*>(Words.GetData()), Count * 4);
+		const FRHIBufferCreateDesc BufferDesc = FRHIBufferCreateDesc::CreateStructured<uint32>(TEXT("T16Buffer"), Count)
+			.AddUsage(BUF_ShaderResource).SetInitialState(ERHIAccess::SRVCompute).SetInitActionResourceArray(&Words);
+		FBufferRHIRef Buffer = RHICmdList.CreateBuffer(BufferDesc);
+
+		// staging buffer: bytes 16 to 144 of the buffer
+		FStagingBufferRHIRef Staging = RHICreateStagingBuffer();
+		RHICmdList.CopyToStagingBuffer(Buffer, Staging, 16, 128);
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+		const uint8* Staged = static_cast<const uint8*>(RHICmdList.LockStagingBuffer(Staging, nullptr, 0, 128));
+		const bool bStaging = Staged && FMemory::Memcmp(Staged, Known.GetData() + 16, 128) == 0;
+		RHICmdList.UnlockStagingBuffer(Staging);
+
+		// read-only lock: bytes 6 to 27
+		const uint8* Locked = static_cast<const uint8*>(RHICmdList.LockBuffer(Buffer, 6, 21, RLM_ReadOnly));
+		const bool bLock = Locked && FMemory::Memcmp(Locked, Known.GetData() + 6, 21) == 0;
+		RHICmdList.UnlockBuffer(Buffer);
+
+		constexpr uint32 Width = 1101, Height = 6;
+		auto Expected = [](uint32 X, uint32 Y, uint32 Channel) { return uint8((X * 7 + Y * 13 + Channel * 51) & 255); };
+		uint32 SurfaceBad[3] = { 0, 0, 0 }, MappedBad[3] = { 0, 0, 0 };
+		const EPixelFormat Formats[3] = { PF_R8G8B8A8, PF_A8, PF_G8 };
+		for (int32 Which = 0; Which < 3; ++Which)
+		{
+			const EPixelFormat Format = Formats[Which];
+			const uint32 BlockBytes = GPixelFormats[Format].BlockBytes;
+			FTextureRHIRef Source = T16MakeTexture(RHICmdList, TEXT("T16Source"), Format, Width, Height, ETextureCreateFlags::ShaderResource);
+			TArray<FColor> Pixels;
+			RHICmdList.ReadSurfaceData(Source, FIntRect(0, 0, Width, Height), Pixels, FReadSurfaceDataFlags());
+			for (uint32 Y = 0; Y < Height; ++Y)
+			{
+				for (uint32 X = 0; X < Width; ++X)
+				{
+					const FColor Got = Pixels.IsValidIndex(Y * Width + X) ? Pixels[Y * Width + X] : FColor(1, 2, 3, 4);
+					// RGBA8 reads back as its four channels; a 1-byte format as gray with alpha 255
+					const FColor Want = BlockBytes == 4 ? FColor(Expected(X, Y, 0), Expected(X, Y, 1), Expected(X, Y, 2), Expected(X, Y, 3))
+						: FColor(Expected(X, Y, 0), Expected(X, Y, 0), Expected(X, Y, 0), 255);
+					SurfaceBad[Which] += Got != Want ? 1 : 0;
+				}
+			}
+			FTextureRHIRef Readback = T16MakeTexture(RHICmdList, TEXT("T16Readback"), Format, Width, Height, ETextureCreateFlags::CPUReadback);
+			FRHICopyTextureInfo Copy;
+			Copy.Size = FIntVector(Width, Height, 1);
+			RHICmdList.CopyTexture(Source, Readback, Copy);
+			RHICmdList.SubmitAndBlockUntilGPUIdle();
+			void* Data = nullptr;
+			int32 MappedWidth = 0, MappedHeight = 0;
+			RHICmdList.MapStagingSurface(Readback, Data, MappedWidth, MappedHeight);
+			const uint8* Bytes = static_cast<const uint8*>(Data);
+			for (uint32 Y = 0; Y < Height; ++Y)
+			{
+				for (uint32 X = 0; X < Width * BlockBytes; ++X)
+				{
+					MappedBad[Which] += !Bytes || Bytes[Y * Width * BlockBytes + X] != Expected(X / BlockBytes, Y, X % BlockBytes) ? 1 : 0;
+				}
+			}
+			RHICmdList.UnmapStagingSurface(Readback);
+		}
+		// a non-zero UAV clear of the same width (its rows are written from the pattern image in one run, padding included)
+		uint32 ClearBad = 0;
+		{
+			const FRHITextureCreateDesc ClearDesc = FRHITextureCreateDesc::Create2D(TEXT("T16Clear"), Width, Height, PF_R8G8B8A8)
+				.SetFlags(ETextureCreateFlags::UAV | ETextureCreateFlags::ShaderResource).SetInitialState(ERHIAccess::UAVCompute);
+			FTextureRHIRef Cleared = RHICmdList.CreateTexture(ClearDesc);
+			FUnorderedAccessViewRHIRef UAV = RHICmdList.CreateUnorderedAccessView(Cleared, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(Cleared));
+			RHICmdList.ClearUAVFloat(UAV, FVector4f(0.2f, 0.4f, 0.6f, 0.8f));
+			RHICmdList.Transition(FRHITransitionInfo(Cleared, ERHIAccess::UAVCompute, ERHIAccess::CopySrc));
+			TArray<FColor> Pixels;
+			RHICmdList.ReadSurfaceData(Cleared, FIntRect(0, 0, Width, Height), Pixels, FReadSurfaceDataFlags());
+			for (uint32 At = 0; At < Width * Height; ++At)
+			{
+				ClearBad += !Pixels.IsValidIndex(int32(At)) || !Near(Pixels[At], FColor(51, 102, 153, 204), 1) ? 1 : 0;
+			}
+		}
+		Report(TEXT("T16-readbacks"), bStaging && bLock && SurfaceBad[0] == 0 && SurfaceBad[1] == 0 && SurfaceBad[2] == 0 && MappedBad[0] == 0
+			&& MappedBad[1] == 0 && MappedBad[2] == 0 && ClearBad == 0,
+			FString::Printf(TEXT("staging_at_16=%d lock_at_6=%d surface_rgba8_bad=%u surface_a8_bad=%u surface_g8_bad=%u mapped_rgba8_bad=%u mapped_a8_bad=%u mapped_g8_bad=%u clear_rgba8_bad=%u"),
+				bStaging, bLock, SurfaceBad[0], SurfaceBad[1], SurfaceBad[2], MappedBad[0], MappedBad[1], MappedBad[2], ClearBad));
+	}
+
+#if PLATFORM_WASM
+	/**
+	 * The words of a read-only lock of Buffer that differ from the 0xA5 pattern (Words when the lock returned nothing). With
+	 * OutHeapFull, also whether a malloc of the lock's size fails while the lock still holds its memory
+	 */
+	uint32 T15CountWrongWords(FRHICommandListImmediate& RHICmdList, FRHIBuffer* Buffer, uint32 Words, bool* OutHeapFull = nullptr, uint32* OutLargestKiB = nullptr,
+		uint32 Expected = 0xA5A5A5A5u)
+	{
+		const uint32* Data = static_cast<const uint32*>(RHICmdList.LockBuffer(Buffer, 0, Words * 4, RLM_ReadOnly));
+		if (OutHeapFull)
+		{
+			void* SecondCopy = malloc(size_t(Words) * 4);
+			*OutHeapFull = SecondCopy == nullptr;
+			free(SecondCopy);
+			for (uint32 KiB = Words * 4 / 1024; OutLargestKiB && KiB >= 16; KiB /= 2)
+			{
+				if (void* Probe = malloc(size_t(KiB) * 1024))
+				{
+					free(Probe);
+					*OutLargestKiB = KiB;
+					break;
+				}
+			}
+		}
+		uint32 Wrong = Data ? 0 : Words;
+		for (uint32 Index = 0; Data && Index < Words; ++Index)
+		{
+			Wrong += Data[Index] != Expected ? 1 : 0;
+		}
+		RHICmdList.UnlockBuffer(Buffer);
+		return Wrong;
+	}
+
+	/**
+	 * -MapOOMTest (web only): a read-only buffer lock with the heap exhausted. The heap is filled with 16 KiB blocks from the
+	 * toolchain's malloc (not FMemory, so the engine's out-of-memory handler is not involved) until malloc fails; one run of
+	 * blocks is freed for the lock's memory and every eighth block for the lock's small allocations. The lock must still
+	 * return the buffer's bytes (its copy needs no second heap block) and must not write anything over static data (checked
+	 * against a snapshot of [0x400, 0x10000)). In the same state, a non-zero UAV clear of a 1 MiB buffer (run with the
+	 * lock's hole taken) and a 256 KiB unlock written in the command buffer's order (WebGPUWriteBufferInOrder, with less
+	 * than one copy of it free) must land their bytes, read back once the blocks are freed: their staging buffers are
+	 * written without a wasm-heap copy of the mapping. heap_full and largest_free_kib report what a second 1 MiB block would have found while the lock held its
+	 * memory (information only: the same setup on the allocating path is the red case)
+	 */
+	void T15MapOutOfMemory(FRHICommandListImmediate& RHICmdList)
+	{
+		constexpr uint32 Bytes = 1u << 20;
+		constexpr uint32 Words = Bytes / 4;
+		constexpr size_t BlockBytes = 16 * 1024;
+		// the upload: a quarter of the hole, so the fillers that follow it take the rest
+		constexpr uint32 WrittenWords = Words / 4;
+		FBufferRHIRef Buffer;
+		{
+			// the pattern's memory is gone before the fill, so the fill sees the heap as the lock will
+			TResourceArray<uint32> Pattern;
+			Pattern.Init(0xA5A5A5A5u, Words);
+			const FRHIBufferCreateDesc Desc = FRHIBufferCreateDesc::CreateStructured<uint32>(TEXT("T15Mapped"), Words)
+				.AddUsage(BUF_ShaderResource).SetInitialState(ERHIAccess::SRVCompute).SetInitActionResourceArray(&Pattern);
+			Buffer = RHICmdList.CreateBuffer(Desc);
+			RHICmdList.SubmitAndBlockUntilGPUIdle();
+		}
+		const uint32 ControlWrong = T15CountWrongWords(RHICmdList, Buffer, Words);   // positive control, before the fill
+		const FRHIBufferCreateDesc ClearedDesc = FRHIBufferCreateDesc::CreateStructured<uint32>(TEXT("T15Cleared"), Words)
+			.AddUsage(BUF_ShaderResource | BUF_UnorderedAccess).SetInitialState(ERHIAccess::UAVCompute);
+		FBufferRHIRef Cleared = RHICmdList.CreateBuffer(ClearedDesc);
+		FUnorderedAccessViewRHIRef ClearedUAV = RHICmdList.CreateUnorderedAccessView(Cleared, FRHIViewDesc::CreateBufferUAV().SetTypeFromBuffer(Cleared));
+		const FRHIBufferCreateDesc WrittenDesc = FRHIBufferCreateDesc::CreateStructured<uint32>(TEXT("T15Written"), WrittenWords)
+			.AddUsage(BUF_ShaderResource).SetInitialState(ERHIAccess::SRVCompute);
+		FBufferRHIRef Written = RHICmdList.CreateBuffer(WrittenDesc);
+		const FRHIBufferCreateDesc OpenerDesc = FRHIBufferCreateDesc::CreateStructured<uint32>(TEXT("T15Opener"), 64)
+			.AddUsage(BUF_ShaderResource | BUF_UnorderedAccess).SetInitialState(ERHIAccess::UAVCompute);
+		FBufferRHIRef Opener = RHICmdList.CreateBuffer(OpenerDesc);
+		FUnorderedAccessViewRHIRef OpenerUAV = RHICmdList.CreateUnorderedAccessView(Opener, FRHIViewDesc::CreateBufferUAV().SetTypeFromBuffer(Opener));
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+
+		// The blocks are chained through their own first word, so the fill is bounded by malloc alone
+		void* Newest = nullptr;
+		int32 NumBlocks = 0;
+		while (void* Block = malloc(BlockBytes))
+		{
+			*static_cast<void**>(Block) = Newest;
+			Newest = Block;
+			++NumBlocks;
+		}
+		const int32 HoleStart = NumBlocks / 2, HoleBlocks = int32(Bytes / BlockBytes) + 8;
+		void* Kept = nullptr;
+		int32 Index = NumBlocks - 1;
+		for (void* Block = Newest; Block; --Index)
+		{
+			void* Older = *static_cast<void**>(Block);
+			if ((Index >= HoleStart && Index < HoleStart + HoleBlocks) || (Index % 8) == 0)
+			{
+				free(Block);
+			}
+			else
+			{
+				*static_cast<void**>(Block) = Kept;
+				Kept = Block;
+			}
+			Block = Older;
+		}
+		constexpr uintptr_t Low = 0x400, Span = 0x10000 - 0x400;
+		static uint8 Snapshot[Span];
+		FMemory::Memcpy(Snapshot, reinterpret_cast<const void*>(Low), Span);
+
+		bool bHeapFull = false;
+		uint32 LargestKiB = 0;
+		const uint32 Wrong = T15CountWrongWords(RHICmdList, Buffer, Words, &bHeapFull, &LargestKiB);
+
+		// The writes. The hole is held until the clear has run (its pattern buffer then has no heap block to borrow); then the
+		// unlock's own memory takes it, and a zero clear first opens the command buffer, so the unlock is written in its order
+		void* Hold = FMemory::Malloc(Bytes);
+		RHICmdList.ClearUAVUint(ClearedUAV, FUintVector4(0x11223344u, 0x11223344u, 0x11223344u, 0x11223344u));
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+		FMemory::Free(Hold);
+		// The write, recorded as the RHI runs a deferred lock at its unlock, but with one copy of the upload: inside a command
+		// list lambda the lock goes straight to the RHI (its memory takes the hole) and the unlock hands that memory to the
+		// executor's in-order write (the zero clear before it left the command buffer open). Between the two the rest of the
+		// hole is taken in 64 KiB fillers, held until the GPU is idle, so less than one copy of the upload is free while the
+		// executor writes it (the every-eighth 16 KiB blocks stay free for small allocations)
+		void* Fillers = nullptr;
+		FRHIBuffer* WrittenBuffer = Written.GetReference();
+		RHICmdList.ClearUAVUint(OpenerUAV, FUintVector4(0, 0, 0, 0));
+		RHICmdList.EnqueueLambda(TEXT("T15Write"), [WrittenBuffer, &Fillers](FRHICommandListBase& InRHICmdList)
+		{
+			uint32* Fill = static_cast<uint32*>(GDynamicRHI->RHILockBuffer(InRHICmdList, WrittenBuffer, 0, WrittenWords * 4, RLM_WriteOnly));
+			for (uint32 Word = 0; Fill && Word < WrittenWords; ++Word)
+			{
+				Fill[Word] = 0x5A5A5A5Au;
+			}
+			while (void* Filler = malloc(64 * 1024))
+			{
+				*static_cast<void**>(Filler) = Fillers;
+				Fillers = Filler;
+			}
+			GDynamicRHI->RHIUnlockBuffer(InRHICmdList, WrittenBuffer);
+		});
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+		int32 NumFillers = 0;
+		while (Fillers)
+		{
+			void* Next = *static_cast<void**>(Fillers);
+			free(Fillers);
+			Fillers = Next;
+			++NumFillers;
+		}
+		uint32 Changed = 0;
+		const uint8* Now = reinterpret_cast<const uint8*>(Low);
+		for (uintptr_t At = 0; At < Span; ++At)
+		{
+			Changed += Now[At] != Snapshot[At] ? 1 : 0;
+		}
+		while (Kept)
+		{
+			void* Next = *static_cast<void**>(Kept);
+			free(Kept);
+			Kept = Next;
+		}
+		// read back once the heap has room again (each read-only lock takes 1 MiB of its own)
+		const uint32 ClearWrong = T15CountWrongWords(RHICmdList, Cleared, Words, nullptr, nullptr, 0x11223344u);
+		const uint32 WriteWrong = T15CountWrongWords(RHICmdList, Written, WrittenWords, nullptr, nullptr, 0x5A5A5A5Au);
+		Report(TEXT("T15-map-out-of-memory"), NumBlocks > 0 && ControlWrong == 0 && Wrong == 0 && ClearWrong == 0 && WriteWrong == 0 && Changed == 0,
+			FString::Printf(TEXT("blocks=%d control_wrong_words=%u heap_full=%d largest_free_kib=%u wrong_words=%u clear_wrong_words=%u write_fillers=%d write_wrong_words=%u low_bytes_changed=%u"),
+				NumBlocks, ControlWrong, bHeapFull, LargestKiB, Wrong, ClearWrong, NumFillers, WriteWrong, Changed));
+	}
+
+	/**
+	 * -MapOOMTest (web only), the bindings leg: the RHI's remaining readers of the allocating mapped-range API (the query
+	 * readbacks, the debug dumps) rely on the bindings returning NULL when their copy of the mapping cannot be allocated.
+	 * With the heap filled with 16 KiB blocks until malloc fails and every fourth freed (room for small allocations, no
+	 * two free blocks adjacent), the executor creates two 64 KiB buffers mapped at creation and asks for their mappings
+	 * with wgpuBufferGetConstMappedRange and wgpuBufferGetMappedRange. Both must return NULL without writing from address 0:
+	 * [0x400, 0x10000) is unchanged
+	 */
+	void T15BindingsOutOfMemory(FRHICommandListImmediate& RHICmdList)
+	{
+		constexpr uint32 Bytes = 64 * 1024;
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+		void* Kept = nullptr;
+		int32 NumBlocks = 0, Index = 0;
+		{
+			void* Newest = nullptr;
+			while (void* Block = malloc(16 * 1024))
+			{
+				*static_cast<void**>(Block) = Newest;
+				Newest = Block;
+				++NumBlocks;
+			}
+			for (void* Block = Newest; Block; ++Index)
+			{
+				void* Older = *static_cast<void**>(Block);
+				if (Index % 4 == 0)
+				{
+					free(Block);
+				}
+				else
+				{
+					*static_cast<void**>(Block) = Kept;
+					Kept = Block;
+				}
+				Block = Older;
+			}
+		}
+		constexpr uintptr_t Low = 0x400, Span = 0x10000 - 0x400;
+		static uint8 Snapshot[Span];
+		FMemory::Memcpy(Snapshot, reinterpret_cast<const void*>(Low), Span);
+		int32 Created = 0, ConstNull = 0, WritableNull = 0;
+		GWebGPUExecutor.EnqueueAndWait([&Created, &ConstNull, &WritableNull]()
+		{
+			for (int32 Which = 0; Which < 2; ++Which)
+			{
+				WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+				Desc.size = Bytes;
+				Desc.usage = WGPUBufferUsage_CopySrc;
+				Desc.mappedAtCreation = true;
+				WGPUBuffer Buffer = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);
+				if (!Buffer)
+				{
+					continue;
+				}
+				++Created;
+				const void* Mapping = Which == 0 ? wgpuBufferGetConstMappedRange(Buffer, 0, Bytes) : wgpuBufferGetMappedRange(Buffer, 0, Bytes);
+				(Which == 0 ? ConstNull : WritableNull) += Mapping == nullptr ? 1 : 0;
+				wgpuBufferUnmap(Buffer);
+				wgpuBufferDestroy(Buffer);   // destroyed, not only released: the browser frees its mapping memory now
+				wgpuBufferRelease(Buffer);
+			}
+		});
+		uint32 Changed = 0;
+		const uint8* Now = reinterpret_cast<const uint8*>(Low);
+		for (uintptr_t At = 0; At < Span; ++At)
+		{
+			Changed += Now[At] != Snapshot[At] ? 1 : 0;
+		}
+		while (Kept)
+		{
+			void* Next = *static_cast<void**>(Kept);
+			free(Kept);
+			Kept = Next;
+		}
+		Report(TEXT("T15-bindings-out-of-memory"), NumBlocks > 0 && Created == 2 && ConstNull == 1 && WritableNull == 1 && Changed == 0,
+			FString::Printf(TEXT("blocks=%d created=%d const_null=%d writable_null=%d low_bytes_changed=%u"), NumBlocks, Created, ConstNull,
+				WritableNull, Changed));
+	}
+#endif
 }
 
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
@@ -744,10 +1115,18 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	T12DepthSample(RHICmdList);
 	T13GPUScene(RHICmdList);
 	T14GBuffer(RHICmdList);
+	T16Readbacks(RHICmdList);
 	if (FParse::Param(FCommandLine::Get(), TEXT("present")))
 	{
 		PresentTriangle(RHICmdList);
 	}
+#if PLATFORM_WASM
+	if (FParse::Param(FCommandLine::Get(), TEXT("MapOOMTest")))
+	{
+		T15MapOutOfMemory(RHICmdList);
+		T15BindingsOutOfMemory(RHICmdList);
+	}
+#endif
 	RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 	const int32 Errors = GWebGPUErrorCount.load();

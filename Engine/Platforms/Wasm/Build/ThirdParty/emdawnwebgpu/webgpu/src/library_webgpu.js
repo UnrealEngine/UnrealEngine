@@ -1037,6 +1037,9 @@ var LibraryWebGPU = {
       return {{{ gpu.NULLPTR }}};
     }
     var data = _memalign(16, mapped.byteLength);
+    // UE 5.9 change: with the heap exhausted memalign returns 0, and the copy would then overwrite static data from address
+    // 0 on. Return NULL, as for a failed getMappedRange; nothing to free at unmap
+    if (!data) return {{{ gpu.NULLPTR }}};
     HEAPU8.set(new Uint8Array(mapped), data);
     WebGPU.Internals.bufferOnUnmaps[bufferPtr].push(() => _free(data));
     return data;
@@ -1064,6 +1067,9 @@ var LibraryWebGPU = {
     }
 
     var data = _memalign(16, mapped.byteLength);
+    // UE 5.9 change: NULL when memalign fails (the heap is exhausted), as above; the fill and the copy back at unmap would
+    // otherwise write from address 0 on
+    if (!data) return {{{ gpu.NULLPTR }}};
     // UE 5.9 change (UE-411740): fill's third argument is an end offset, not a length (upstream passed
     // mapped.byteLength, which zeroed nothing, so bytes the app did not write were uploaded as stale heap)
     HEAPU8.fill(0, data, data + mapped.byteLength);

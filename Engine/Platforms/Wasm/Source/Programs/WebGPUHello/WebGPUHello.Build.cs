@@ -7,6 +7,8 @@ public class WebGPUHello : ModuleRules
 	public WebGPUHello(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PublicIncludePathModuleNames.Add("Launch");
-		PrivateDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "ApplicationCore", "Projects", "RHI", "RenderCore", "WebGPURHI" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "ApplicationCore", "Projects", "RHI", "RenderCore", "WebGPURHI", "WebGPU" });
+		// T15 calls the WebGPU bindings on the RHI's executor (the RHI's private header)
+		PrivateIncludePaths.Add(System.IO.Path.Join(ModuleDirectory, "..", "..", "Runtime", "WebGPURHI", "Private"));
 	}
 }

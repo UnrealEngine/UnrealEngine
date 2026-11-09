@@ -243,13 +243,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 		if (InEncoder)
 		{
 			// in the encoder's order: a parameter buffer of its own (a queue write to the shared one would land first)
-			WGPUBufferDescriptor ParamsDesc = WGPU_BUFFER_DESCRIPTOR_INIT;
-			ParamsDesc.size = 32;
-			ParamsDesc.usage = WGPUBufferUsage_Uniform;
-			ParamsDesc.mappedAtCreation = true;
-			ParamsBuffer = wgpuDeviceCreateBuffer(GWebGPU.Device, &ParamsDesc);
-			FMemory::Memcpy(wgpuBufferGetMappedRange(ParamsBuffer, 0, 32), Params, sizeof(Params));
-			wgpuBufferUnmap(ParamsBuffer);
+			// Written without the web bindings' wasm-heap copy of the mapping. A buffer mapped at creation is mapped even when it is
+			// invalid; the only failure is creation returning no buffer, not handled here yet (UE-412222)
+			ParamsBuffer = WebGPUCreateBufferWithData(WGPUBufferUsage_Uniform, 32, 0, Params, sizeof(Params));
 		}
 		else
 		{
@@ -332,15 +328,11 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 		const uint64 Base = Buffer->bArena ? Buffer->ArenaOffset : 0;
 		const uint64 BoundStart = Base & ~uint64(255);
 		const uint32 RowElems = 64 * 65535;
-		WGPUBufferDescriptor ParamsDesc = WGPU_BUFFER_DESCRIPTOR_INIT;
-		ParamsDesc.size = 64;
-		ParamsDesc.usage = WGPUBufferUsage_Uniform;
-		ParamsDesc.mappedAtCreation = true;
-		WGPUBuffer Params = wgpuDeviceCreateBuffer(GWebGPU.Device, &ParamsDesc);
 		const uint32 Values[16] = { Count, uint32(Kind), Comps, uint32((Base - BoundStart) / 4), RowElems, Elems, Range.First, Range.Mode,
 			Range.ElemFirst, Range.ElemEnd, Range.Raw[0], Range.Raw[1], 0, 0, 0, 0 };
-		FMemory::Memcpy(wgpuBufferGetMappedRange(Params, 0, 64), Values, sizeof(Values));
-		wgpuBufferUnmap(Params);
+		// Written without the web bindings' wasm-heap copy of the mapping; the only failure, creation returning no buffer, is not
+		// handled here yet (UE-412222)
+		WGPUBuffer Params = WebGPUCreateBufferWithData(WGPUBufferUsage_Uniform, 64, 0, Values, sizeof(Values));
 		WGPUBindGroupEntry Entries[3] = { WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT };
 		Entries[0].binding = 0; Entries[0].buffer = Buffer->Expanded; Entries[0].offset = 0; Entries[0].size = Buffer->ExpandedSize;
 		Entries[1].binding = 1; Entries[1].buffer = Buffer->Buffer; Entries[1].offset = BoundStart; Entries[1].size = Base - BoundStart + uint64(Words) * 4;
@@ -637,6 +629,127 @@ void WebGPURefillTwinInOrder(FWebGPUBuffer* Buffer, WGPUCommandEncoder Encoder)
 	}
 }
 
+// The mapped-at-creation writes below use wgpuBufferWriteMappedRange, whose ranges must start at a multiple of 8, be a multiple
+// of 4 long and not overlap another range of the mapping; WebGPU zero-fills a buffer mapped at creation
+WGPUBuffer WebGPUCreateBufferWithData(WGPUBufferUsage Usage, uint64 Size, uint64 DataOffset, const void* Data, uint64 DataSize)
+{
+	check(Size % 4 == 0 && DataOffset + DataSize <= Size && (Size <= 16 || (DataOffset <= 8 && DataOffset + DataSize + 8 >= Size)));
+	WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+	Desc.size = Size;
+	Desc.usage = Usage;
+	Desc.mappedAtCreation = true;
+	WGPUBuffer Buffer = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);
+	if (!Buffer)
+	{
+		return nullptr;
+	}
+	const uint8* Bytes = static_cast<const uint8*>(Data);
+	if (DataOffset == 0 && DataSize == Size)
+	{
+		wgpuBufferWriteMappedRange(Buffer, 0, Bytes, size_t(Size));
+	}
+	else
+	{
+		// an image of [Begin, End) of the buffer: zeros with the data's bytes in it
+		auto WriteImage = [Buffer, Bytes, DataOffset, DataSize](uint64 Begin, uint64 End)
+		{
+			uint8 Image[16] = {};
+			const uint64 From = FMath::Max(Begin, DataOffset), To = FMath::Min(End, DataOffset + DataSize);
+			if (From < To)
+			{
+				FMemory::Memcpy(Image + (From - Begin), Bytes + (From - DataOffset), size_t(To - From));
+			}
+			wgpuBufferWriteMappedRange(Buffer, size_t(Begin), Image, size_t(End - Begin));
+		};
+		if (Size <= 16)
+		{
+			WriteImage(0, Size);
+		}
+		else
+		{
+			// a head [0, 8) and a tail of 8 or 12 bytes from images, the body between them straight from Data
+			const uint64 TailStart = (Size - 8) & ~uint64(7);
+			WriteImage(0, 8);
+			if (TailStart > 8)
+			{
+				wgpuBufferWriteMappedRange(Buffer, 8, Bytes + (8 - DataOffset), size_t(TailStart - 8));
+			}
+			WriteImage(TailStart, Size);
+		}
+	}
+	wgpuBufferUnmap(Buffer);
+	return Buffer;
+}
+
+WGPUBuffer WebGPUCreateBufferWithPattern(WGPUBufferUsage Usage, uint64 Size, const void* Pattern, uint32 PatternBytes, uint32 RowBytes, uint32 RowPitch)
+{
+	check(Size % 4 == 0 && PatternBytes >= 1 && PatternBytes <= 16 && (PatternBytes <= 4 ? 4 % PatternBytes == 0 : PatternBytes % 4 == 0)
+		&& (RowPitch == 0 || (RowPitch % 256 == 0 && RowBytes <= RowPitch)));
+	WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+	Desc.size = Size;
+	Desc.usage = Usage;
+	Desc.mappedAtCreation = true;
+	WGPUBuffer Buffer = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);
+	if (!Buffer)
+	{
+		return nullptr;
+	}
+	// One image of the pattern, cached between calls (static: only the executor writes buffers), its length a multiple of
+	// 8 and of the pattern's period (4, 8, 12 or 16 bytes once repeated to whole words), so every write starts in phase. A
+	// call fills only as much of the image as it writes (one unit, then doubling copies) and extends it later when a larger
+	// fill needs more; 256 KiB keeps a 32 MiB fill at 128 writes
+	static uint8 Image[256 * 1024];
+	static uint8 ImagePattern[16];
+	static uint32 ImagePatternBytes = 0, ImageValid = 0;
+	const uint32 Period = PatternBytes <= 4 ? 4u : PatternBytes;
+	const uint32 Unit = Period % 8 == 0 ? Period : Period * 2;
+	const uint32 ImageBytes = uint32(sizeof(Image)) / Unit * Unit;
+	// Rows start at multiples of 256: when the period divides 256 every row starts in phase, so the whole buffer is filled
+	// in one run (the rows' padding holds pattern bytes the copy never reads); otherwise each row is filled from its start
+	const bool bByRow = RowPitch != 0 && 256 % Period != 0;
+	const uint64 Needed = bByRow ? Align(uint64(RowBytes), uint64(4)) : Size;
+	const uint32 Want = uint32(FMath::Min<uint64>(ImageBytes, AlignArbitrary(Needed, uint64(Unit))));   // Unit can be 24
+	if (ImagePatternBytes != PatternBytes || FMemory::Memcmp(ImagePattern, Pattern, PatternBytes) != 0)
+	{
+		for (uint32 At = 0; At < Unit; ++At)
+		{
+			Image[At] = static_cast<const uint8*>(Pattern)[At % PatternBytes];
+		}
+		FMemory::Memcpy(ImagePattern, Pattern, PatternBytes);
+		ImagePatternBytes = PatternBytes;
+		ImageValid = Unit;
+	}
+	while (ImageValid < Want)
+	{
+		const uint32 Copy = FMath::Min(ImageValid, Want - ImageValid);   // whole units: both are multiples of Unit
+		FMemory::Memcpy(Image + ImageValid, Image, Copy);
+		ImageValid += Copy;
+	}
+	// [Begin, Begin + Bytes) of the pattern, Begin in phase, Bytes rounded up to 4 (the round-up stays in a row's padding)
+	const uint32 Step = ImageValid;
+	auto Fill = [Buffer, Step](uint64 Begin, uint64 Bytes)
+	{
+		for (uint64 Done = 0; Done < Bytes; Done += Step)
+		{
+			const uint64 Chunk = FMath::Min<uint64>(Step, Align(Bytes - Done, uint64(4)));
+			wgpuBufferWriteMappedRange(Buffer, size_t(Begin + Done), Image, size_t(Chunk));
+		}
+	};
+	if (!bByRow)
+	{
+		Fill(0, Size);
+	}
+	else
+	{
+		for (uint64 Row = 0; Row + RowPitch <= Size; Row += RowPitch)
+		{
+			Fill(Row, RowBytes);
+		}
+	}
+	wgpuBufferUnmap(Buffer);
+	return Buffer;
+}
+
 void WebGPUWriteBufferInOrder(FWebGPUBuffer* Buffer, WGPUCommandEncoder Encoder, uint64 Offset, const void* Data, uint64 Size)
 {
 	if (Size == 0 || !Buffer->Buffer)
@@ -646,18 +759,9 @@ void WebGPUWriteBufferInOrder(FWebGPUBuffer* Buffer, WGPUCommandEncoder Encoder,
 	// whole 4-byte words, the data at its own offset in them (as WriteBufferPadded)
 	const uint64 Start = Offset & ~uint64(3);
 	const uint64 Bytes = Align(Offset + Size, 4) - Start;
-	WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
-	Desc.size = Bytes;
-	Desc.usage = WGPUBufferUsage_CopySrc;
-	Desc.mappedAtCreation = true;
-	WGPUBuffer Staging = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);
-	uint8* Mapped = static_cast<uint8*>(wgpuBufferGetMappedRange(Staging, 0, size_t(Bytes)));
-	if (Mapped)
-	{
-		FMemory::Memzero(Mapped, Bytes);
-		FMemory::Memcpy(Mapped + (Offset - Start), Data, Size);
-	}
-	wgpuBufferUnmap(Staging);
+	// the data written straight from the caller's memory (no wasm-heap copy of the mapping on the web); the words' other bytes zero
+	// a buffer that could not be created is not handled here yet (UE-412222)
+	WGPUBuffer Staging = WebGPUCreateBufferWithData(WGPUBufferUsage_CopySrc, Bytes, Offset - Start, Data, Size);
 	wgpuCommandEncoderCopyBufferToBuffer(Encoder, Staging, 0, Buffer->Buffer, Start, Bytes);
 	wgpuBufferRelease(Staging);   // the encoder keeps it until the copy ran
 	WebGPURefillTwinInOrder(Buffer, Encoder);
@@ -710,17 +814,8 @@ bool WebGPUClearTypedTwin(FWebGPUBuffer* Buffer, EPixelFormat Format, uint64 Off
 	}
 	else
 	{
-		WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
-		Desc.size = Bytes;
-		Desc.usage = WGPUBufferUsage_CopySrc;
-		Desc.mappedAtCreation = true;
-		WGPUBuffer Source = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);
-		uint32* Mapped = static_cast<uint32*>(wgpuBufferGetMappedRange(Source, 0, size_t(Bytes)));
-		for (uint64 Word = 0; Mapped && Word < Bytes / 4; ++Word)
-		{
-			Mapped[Word] = Words[Word % Comps];
-		}
-		wgpuBufferUnmap(Source);
+		// a buffer that could not be created is not handled here yet (UE-412222)
+		WGPUBuffer Source = WebGPUCreateBufferWithPattern(WGPUBufferUsage_CopySrc, Bytes, Words, Comps * 4);
 		wgpuCommandEncoderCopyBufferToBuffer(Encoder, Source, 0, Buffer->Expanded, FirstElem * Stride, Bytes);
 		wgpuBufferRelease(Source);   // the encoder keeps it until the copy ran
 	}
@@ -947,20 +1042,12 @@ void WebGPUFillTypedWindow(const FWebGPUTypedWindow& Window, WGPUCommandEncoder 
 	const uint32 Params[8] = { Window.NumElems, GPixelFormats[Window.Format].NumComponents, Window.Words, Window.FirstElem,
 		(Type == EType::Uint || Type == EType::Sint) ? 1u : 0x3f800000u, RowElems, Window.Format == PF_A8 ? 1u : 0u,
 		KindChannels(PackedKind(Window.Format)) };
-	WGPUBufferDescriptor ParamsDesc = WGPU_BUFFER_DESCRIPTOR_INIT;
-	ParamsDesc.size = sizeof(Params);
-	ParamsDesc.usage = WGPUBufferUsage_Uniform;
-	ParamsDesc.mappedAtCreation = true;
-	WGPUBuffer ParamsBuffer = wgpuDeviceCreateBuffer(GWebGPU.Device, &ParamsDesc);
-	void* Mapped = wgpuBufferGetMappedRange(ParamsBuffer, 0, sizeof(Params));
-	if (!Mapped)
+	WGPUBuffer ParamsBuffer = WebGPUCreateBufferWithData(WGPUBufferUsage_Uniform, sizeof(Params), 0, Params, sizeof(Params));
+	if (!ParamsBuffer)
 	{
-		wgpuBufferRelease(ParamsBuffer);
 		wgpuCommandEncoderClearBuffer(Encoder, Window.Window, 0, WGPU_WHOLE_SIZE);
 		return;
 	}
-	FMemory::Memcpy(Mapped, Params, sizeof(Params));
-	wgpuBufferUnmap(ParamsBuffer);
 	FRestrider& R = Restrider();
 	WGPUBindGroupEntry Entries[3] = { WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT };
 	Entries[0].binding = 0; Entries[0].buffer = Twin; Entries[0].offset = 0; Entries[0].size = TwinSize;
