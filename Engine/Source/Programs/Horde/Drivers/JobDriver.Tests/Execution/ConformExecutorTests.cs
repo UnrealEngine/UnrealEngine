@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Horde.Agents;
@@ -35,6 +36,151 @@ public class ConformDispatchTest
 		Assert.IsFalse(ConformExecutor.IsManagedWorkspace("name=Perforce&syncThreads=8"));
 		Assert.IsFalse(ConformExecutor.IsManagedWorkspace("name=Lore&branch=main"));
 		Assert.IsFalse(ConformExecutor.IsManagedWorkspace("?name=Lore&branch=main&repository=Foo"));
+	}
+}
+
+[TestClass]
+public class ConformOrphanedDirectoryTest
+{
+	/// <summary>
+	/// A materializer factory that also handles orphaned directories, answering per directory name
+	/// </summary>
+	sealed class FakeOrphanHandler(Dictionary<string, OrphanedDirectoryAction> actions, string? throwFor = null) : IWorkspaceMaterializerFactory, IOrphanedWorkspaceHandler
+	{
+		public List<string> Asked { get; } = [];
+
+		public Task<IWorkspaceMaterializer?> CreateMaterializerAsync(string name, RpcAgentWorkspace workspaceInfo, EpicGames.Core.DirectoryReference workingDir, bool forAutoSdk = false, CancellationToken cancellationToken = default)
+			=> Task.FromResult<IWorkspaceMaterializer?>(null);
+
+		public Task<OrphanedDirectoryAction> ReleaseOrphanedDirectoryAsync(EpicGames.Core.DirectoryReference directory, ILogger logger, CancellationToken cancellationToken)
+		{
+			string name = directory.GetDirectoryName();
+			Asked.Add(name);
+			if (name == throwFor)
+			{
+				throw new InvalidOperationException("cannot inspect");
+			}
+			return Task.FromResult(actions.TryGetValue(name, out OrphanedDirectoryAction action) ? action : OrphanedDirectoryAction.NotHandled);
+		}
+	}
+
+	[TestMethod]
+	public async Task ReleaseOrphanedDirectories_KeepsWhatHandlersCannotReleaseAsync()
+	{
+		EpicGames.Core.DirectoryReference workingDir = new(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ConformOrphanTest_" + Guid.NewGuid().ToString("N")));
+		try
+		{
+			foreach (string name in new[] { "Claimed", "Mounted", "Released", "Plain", "Broken" })
+			{
+				EpicGames.Core.DirectoryReference.CreateDirectory(EpicGames.Core.DirectoryReference.Combine(workingDir, name));
+			}
+
+			FakeOrphanHandler handler = new(new Dictionary<string, OrphanedDirectoryAction>
+			{
+				["Mounted"] = OrphanedDirectoryAction.Keep,
+				["Released"] = OrphanedDirectoryAction.Released,
+			}, throwFor: "Broken");
+			List<IWorkspaceMaterializerFactory> factories = [handler];
+			List<EpicGames.Core.DirectoryReference> claimed = [EpicGames.Core.DirectoryReference.Combine(workingDir, "Claimed")];
+
+			List<EpicGames.Core.DirectoryReference> keep = await ConformExecutor.ReleaseOrphanedDirectoriesAsync(factories, workingDir, claimed, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, CancellationToken.None);
+
+			CollectionAssert.AreEquivalent(new[] { "Mounted", "Broken" }, keep.Select(x => x.GetDirectoryName()).ToArray(), "A directory a handler keeps, or failed to inspect, survives conform");
+			CollectionAssert.DoesNotContain(handler.Asked, "Claimed", "Directories a workspace claims are never offered");
+		}
+		finally
+		{
+			if (EpicGames.Core.DirectoryReference.Exists(workingDir))
+			{
+				EpicGames.Core.DirectoryReference.Delete(workingDir, true);
+			}
+		}
+	}
+
+	[TestMethod]
+	public async Task ReleaseOrphanedDirectories_GuardFileKeepsDirectoryWithoutItsDriverAsync()
+	{
+		// Conform runs the driver of the workspaces the agent is moving to; the one that can release an
+		// orphaned directory may not be loaded, so the guard file alone must keep it
+		EpicGames.Core.DirectoryReference workingDir = new(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ConformGuardTest_" + Guid.NewGuid().ToString("N")));
+		try
+		{
+			EpicGames.Core.DirectoryReference guarded = EpicGames.Core.DirectoryReference.Combine(workingDir, "Guarded");
+			EpicGames.Core.DirectoryReference plain = EpicGames.Core.DirectoryReference.Combine(workingDir, "Plain");
+			EpicGames.Core.DirectoryReference.CreateDirectory(guarded);
+			EpicGames.Core.DirectoryReference.CreateDirectory(plain);
+			await System.IO.File.WriteAllTextAsync(System.IO.Path.Combine(guarded.FullName, IOrphanedWorkspaceHandler.GuardFileName), "guard");
+
+			List<IWorkspaceMaterializerFactory> noHandlers = [];
+			List<EpicGames.Core.DirectoryReference> keep = await ConformExecutor.ReleaseOrphanedDirectoriesAsync(noHandlers, workingDir, [], Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, CancellationToken.None);
+
+			CollectionAssert.AreEquivalent(new[] { "Guarded" }, keep.Select(x => x.GetDirectoryName()).ToArray());
+		}
+		finally
+		{
+			if (EpicGames.Core.DirectoryReference.Exists(workingDir))
+			{
+				EpicGames.Core.DirectoryReference.Delete(workingDir, true);
+			}
+		}
+	}
+
+	[TestMethod]
+	public async Task ReleaseOrphanedDirectories_GuardKeepsOnlyTheEntriesItNamesAsync()
+	{
+		// A stranded SWFS instance must not also strand a files-on-disk clone beside it
+		EpicGames.Core.DirectoryReference workingDir = new(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ConformGuardTest_" + Guid.NewGuid().ToString("N")));
+		try
+		{
+			EpicGames.Core.DirectoryReference workspace = EpicGames.Core.DirectoryReference.Combine(workingDir, "Workspace");
+			EpicGames.Core.DirectoryReference.CreateDirectory(EpicGames.Core.DirectoryReference.Combine(workspace, "SyncVfs"));
+			EpicGames.Core.DirectoryReference.CreateDirectory(EpicGames.Core.DirectoryReference.Combine(workspace, "Sync", "Engine"));
+			await System.IO.File.WriteAllTextAsync(System.IO.Path.Combine(workspace.FullName, "SyncVfs", "mounted.txt"), "mounted");
+			await System.IO.File.WriteAllTextAsync(System.IO.Path.Combine(workspace.FullName, "Sync", "Engine", "file.txt"), "plain");
+			await System.IO.File.WriteAllTextAsync(System.IO.Path.Combine(workspace.FullName, "State.json"), "{}");
+			await System.IO.File.WriteAllTextAsync(System.IO.Path.Combine(workspace.FullName, IOrphanedWorkspaceHandler.GuardFileName), "# comment\nSyncVfs\n../Escape\n");
+
+			List<IWorkspaceMaterializerFactory> noHandlers = [];
+			List<EpicGames.Core.DirectoryReference> keep = await ConformExecutor.ReleaseOrphanedDirectoriesAsync(noHandlers, workingDir, [], Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, CancellationToken.None);
+
+			CollectionAssert.AreEquivalent(new[] { "Workspace" }, keep.Select(x => x.GetDirectoryName()).ToArray());
+			Assert.IsTrue(System.IO.File.Exists(System.IO.Path.Combine(workspace.FullName, "SyncVfs", "mounted.txt")), "The guarded entry is untouched");
+			Assert.IsTrue(System.IO.File.Exists(System.IO.Path.Combine(workspace.FullName, IOrphanedWorkspaceHandler.GuardFileName)));
+			Assert.IsFalse(System.IO.Directory.Exists(System.IO.Path.Combine(workspace.FullName, "Sync")), "The rest is reclaimed");
+			Assert.IsFalse(System.IO.File.Exists(System.IO.Path.Combine(workspace.FullName, "State.json")));
+		}
+		finally
+		{
+			if (EpicGames.Core.DirectoryReference.Exists(workingDir))
+			{
+				EpicGames.Core.DirectoryReference.Delete(workingDir, true);
+			}
+		}
+	}
+
+	[TestMethod]
+	public async Task ReleaseOrphanedDirectories_ReleasedOverridesGuardFileAsync()
+	{
+		EpicGames.Core.DirectoryReference workingDir = new(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ConformGuardTest_" + Guid.NewGuid().ToString("N")));
+		try
+		{
+			EpicGames.Core.DirectoryReference released = EpicGames.Core.DirectoryReference.Combine(workingDir, "Released");
+			EpicGames.Core.DirectoryReference.CreateDirectory(released);
+			await System.IO.File.WriteAllTextAsync(System.IO.Path.Combine(released.FullName, IOrphanedWorkspaceHandler.GuardFileName), "guard");
+
+			FakeOrphanHandler handler = new(new Dictionary<string, OrphanedDirectoryAction> { ["Released"] = OrphanedDirectoryAction.Released });
+			List<IWorkspaceMaterializerFactory> factories = [handler];
+			List<EpicGames.Core.DirectoryReference> keep = await ConformExecutor.ReleaseOrphanedDirectoriesAsync(factories, workingDir, [], Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, CancellationToken.None);
+
+			Assert.AreEqual(0, keep.Count, "A handler that released the resource lets conform delete the directory");
+		}
+		finally
+		{
+			if (EpicGames.Core.DirectoryReference.Exists(workingDir))
+			{
+				EpicGames.Core.DirectoryReference.Delete(workingDir, true);
+			}
+		}
 	}
 }
 

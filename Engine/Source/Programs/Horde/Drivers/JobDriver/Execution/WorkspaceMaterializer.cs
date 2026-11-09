@@ -154,6 +154,57 @@ public interface IWorkspaceMaterializerFactory
 }
 
 /// <summary>
+/// What conform does with a directory under the agent's working directory that no current workspace claims
+/// </summary>
+public enum OrphanedDirectoryAction
+{
+	/// <summary>
+	/// The handler does not recognize the directory; conform deletes it as usual
+	/// </summary>
+	NotHandled,
+
+	/// <summary>
+	/// The handler released what it held in the directory; conform deletes it as usual
+	/// </summary>
+	Released,
+
+	/// <summary>
+	/// The directory holds something an ordinary delete cannot release and the handler could not
+	/// release it now; conform leaves the directory in place
+	/// </summary>
+	Keep,
+}
+
+/// <summary>
+/// Optional interface for a materializer factory whose workspaces can hold resources an ordinary
+/// recursive delete cannot release, such as a mounted virtual filesystem. Before conform deletes the
+/// directories no current workspace claims, it asks every factory implementing this about each one.
+/// </summary>
+/// <remarks>
+/// A conform runs one driver, chosen from the workspaces the agent is moving to, so the factory that
+/// created a directory may not be loaded when that directory is orphaned. A materializer holding such a
+/// resource therefore also writes <see cref="GuardFileName"/> into the workspace's base directory, and
+/// conform keeps any orphaned directory holding that file that no loaded handler released.
+/// </remarks>
+public interface IOrphanedWorkspaceHandler
+{
+	/// <summary>
+	/// File a materializer writes into a workspace base directory while the directory holds a resource
+	/// an ordinary delete cannot release, and removes once it is released
+	/// </summary>
+	public const string GuardFileName = "ReleaseBeforeDelete.txt";
+
+	/// <summary>
+	/// Releases whatever this factory's workspaces hold in a directory conform is about to delete
+	/// </summary>
+	/// <param name="directory">Directory under the agent's working directory that no current workspace claims</param>
+	/// <param name="logger">Conform logger</param>
+	/// <param name="cancellationToken">Cancellation token for the operation</param>
+	/// <returns>What conform should do with the directory</returns>
+	Task<OrphanedDirectoryAction> ReleaseOrphanedDirectoryAsync(DirectoryReference directory, ILogger logger, CancellationToken cancellationToken);
+}
+
+/// <summary>
 /// Helper class for creating workspace materializer
 /// </summary>
 /// <param name="factories">List of materializer factories</param>

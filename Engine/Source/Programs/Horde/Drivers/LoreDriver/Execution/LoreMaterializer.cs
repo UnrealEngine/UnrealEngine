@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Web;
 using EpicGames.Core;
@@ -37,6 +38,7 @@ namespace LoreDriver.Execution;
 /// <param name="UseSharedStore">Back clones with the machine-wide shared immutable store instead of a per-workspace store (CLI --use-shared-store). Content then survives workspace wipes, so the clone fallback stops costing a full re-download.</param>
 /// <param name="SharedStorePath">Shared store location override (CLI --shared-store-path). Null uses the system default. Only meaningful with <paramref name="UseSharedStore"/>.</param>
 /// <param name="CacheFragments">Cache fragment payloads fetched from remote in the local store (CLI --cache), trading disk for faster re-syncs.</param>
+/// <param name="Vfs">Raw vfs value from the workspace method: "swfs" asks for the SWFS virtual filesystem, absent or "none" for files on disk. Strictly opt-in: the materializer checks the machine first and falls back to files on disk when SWFS is unavailable (see <see cref="LoreVfsPreflight"/>).</param>
 public record LoreMaterializerOptions(
 	string DirPath,
 	RpcAgentWorkspace AgentWorkspace,
@@ -53,9 +55,10 @@ public record LoreMaterializerOptions(
 	int? CompressLimit = null,
 	bool UseSharedStore = false,
 	string? SharedStorePath = null,
-	bool CacheFragments = false)
+	bool CacheFragments = false,
+	string? Vfs = null)
 {
-	/// <inheritdoc cref="LoreMaterializerOptions(String, RpcAgentWorkspace, String, IReadOnlyDictionary{String, String}, Int32, Int32, String, String, String, Nullable{Int32}, Nullable{Int32}, Nullable{Int64}, Nullable{Int32}, Boolean, String, Boolean)"/>
+	/// <inheritdoc cref="LoreMaterializerOptions(String, RpcAgentWorkspace, String, IReadOnlyDictionary{String, String}, Int32, Int32, String, String, String, Nullable{Int32}, Nullable{Int32}, Nullable{Int64}, Nullable{Int32}, Boolean, String, Boolean, String)"/>
 	public LoreMaterializerOptions(string dirPath, RpcAgentWorkspace agentWorkspace, string? hostName = null, IReadOnlyDictionary<string, string>? envVars = null, int? maxFileConcurrency = null, int? maxFileScanConcurrency = null, string? loreExecutablePath = null, string? repository = null, string? branch = null)
 		: this(
 			  dirPath,
@@ -195,6 +198,8 @@ public record LoreMaterializerOptions(
 	///   immutable store, so content survives workspace wipes.
 	/// - cache (true/false): cache fragment payloads fetched from remote in the local store,
 	///   trading disk for faster re-syncs.
+	/// - vfs (swfs/none): materialize through the SWFS virtual filesystem where the machine
+	///   supports it, files on disk otherwise. Kept raw so an unsupported value can be logged.
 	/// </summary>
 	/// <param name="dirPath">Base directory for this workspace</param>
 	/// <param name="agentWorkspace">Workspace options</param>
@@ -246,6 +251,13 @@ public record LoreMaterializerOptions(
 			options = options with { CacheFragments = ParseBoolValue(cacheStr) };
 		}
 
+		// Virtual filesystem; validated and checked against the machine at sync time
+		string? vfs = queryParams[LoreVfsPreflight.MethodKey];
+		if (!String.IsNullOrEmpty(vfs))
+		{
+			options = options with { Vfs = vfs };
+		}
+
 		return options;
 	}
 
@@ -257,9 +269,25 @@ public record LoreMaterializerOptions(
 /// Materializer for Lore workspaces
 /// </summary>
 /// <remarks>
+/// <para>
 /// <b>macOS:</b> Lore binary must be signed with an Apple Developer ID certificate. Ad-hoc signed binaries
 /// cause macOS Gatekeeper to flag created directories as untrusted, breaking executables (SIGKILL/error 137).
 /// A workaround recreates Engine/Binaries/ThirdParty/DotNet after sync - see <see cref="RefreshDotNetDirectories"/>.
+/// </para>
+/// <para>
+/// <b>SWFS:</b> a workspace whose method carries vfs=swfs is materialized through Epic's Split Write
+/// File System where the machine supports it, and as files on disk otherwise. The two modes use
+/// separate directories (Sync and SyncVfs), so falling back never has to remove an SWFS instance the
+/// driver cannot safely remove, and <see cref="SyncDir"/> reflects the mode the last sync chose.
+/// </para>
+/// <para>
+/// An SWFS instance is never deleted from disk: it stays registered and mounted, and the Lore service
+/// remounts it at its next start. Every removal goes through 'lore repository instance delete'.
+/// Each SWFS sync replaces the instance rather than syncing it in place, because this Lore version
+/// cannot diff an SWFS working tree, so an in-place sync would keep a previous build's edits to
+/// tracked files the new revision leaves unchanged. The shared store keeps that cheap: an SWFS clone
+/// writes no files and fetches nothing already cached.
+/// </para>
 /// </remarks>
 public sealed class LoreMaterializer : IWorkspaceMaterializer
 {
@@ -269,9 +297,25 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	public const string TypeName = "Lore";
 
 	internal const int CurrentStateVersion = 4;
+	internal const string PlainSyncDirName = "Sync";
+	internal const string VfsSyncDirName = "SyncVfs";
 	internal enum TransactionStatus { Clean = 0, Dirty = 1 }
 
 	internal record WorkspaceFile(string ClientFile, string LocalFile);
+
+	/// <summary>
+	/// Workspace state persisted between syncs
+	/// </summary>
+	/// <param name="Version">State format version; older versions force a clean clone</param>
+	/// <param name="Status">Whether the last sync completed</param>
+	/// <param name="Identifier">Workspace identifier</param>
+	/// <param name="Stream">Stream the workspace syncs</param>
+	/// <param name="Changelist">Change the workspace was last synced to</param>
+	/// <param name="ShelvedChangelist">Shelved change applied on top, if any</param>
+	/// <param name="DirtyFiles">Files modified locally</param>
+	/// <param name="ViewHash">Hash of the view the workspace was synced with</param>
+	/// <param name="SwfsInstance">True while SyncVfs holds an SWFS instance this workspace created and has not released. Written before the clone starts, so an interrupted clone still leaves a marker for the next sync or conform to release. Absent in state written by older drivers.</param>
+	/// <param name="Vfs">"swfs" when the last completed sync went through SWFS. The files-on-disk workspace was not kept current then, so the next files-on-disk sync must not trust it. Absent otherwise.</param>
 	internal record State(
 		int Version,
 		TransactionStatus Status,
@@ -280,10 +324,19 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 		int Changelist,
 		int ShelvedChangelist,
 		List<WorkspaceFile> DirtyFiles,
-		string? ViewHash = null);
+		string? ViewHash = null,
+		[property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SwfsInstance = null,
+		[property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Vfs = null);
+
+	/// <summary>
+	/// The Lore CLI a command runs, and whether it relays to the Lore service
+	/// </summary>
+	/// <param name="Executable">The driver's staged binary for files on disk; the Lore service's own executable for SWFS, so client and service versions match</param>
+	/// <param name="UseService">Sets LORE_USE_SERVICE for the command. SWFS commands must relay; commands on files on disk must not, so they never depend on a service the machine may have set to be used automatically.</param>
+	internal sealed record LoreCli(string Executable, bool UseService);
 
 	/// <inheritdoc/>
-	public DirectoryReference SyncDir { get; }
+	public DirectoryReference SyncDir => _workspaceDir;
 
 	/// <inheritdoc/>
 	public DirectoryReference BaseDir { get; }
@@ -300,6 +353,11 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	/// <inheritdoc/>
 	public bool IsPerforceWorkspace => false;
 
+	/// <summary>
+	/// The mode the last sync materialized this workspace through
+	/// </summary>
+	internal LoreVfsMode Mode { get; private set; } = LoreVfsMode.None;
+
 	private static readonly JsonSerializerOptions s_jsonOptions = new() { WriteIndented = true };
 	private static readonly Regex s_tokenRedactRegex = new Regex(@"(--(?:api-key|token)\s+)\S+", RegexOptions.Compiled);
 	private static readonly Regex s_progressLineRegex = new Regex(@"^Cloning \d+ files \(", RegexOptions.Compiled);
@@ -307,9 +365,34 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	private readonly LoreMaterializerOptions _options;
 	private readonly Tracer _tracer;
 	private readonly ILogger _logger;
+	private readonly LoreVfsPreflight _preflight;
 	private readonly DirectoryReference _metadataDir;
-	private readonly DirectoryReference _workspaceDir;
+	private readonly DirectoryReference _plainDir;
+	private readonly DirectoryReference _vfsDir;
+	private DirectoryReference _workspaceDir;
+	private LoreCli? _swfsCli;
 	private SyncOptions? _lastSyncOptions;
+
+	// Whether this sync already tried to release the SWFS instance, so a failed release is not retried in the same sync
+	private bool _releaseAttempted;
+
+	/// <summary>
+	/// How long releasing an SWFS instance may take, so a stuck release cannot hang a conform that
+	/// offers several orphaned directories in turn. Only the client is stopped; the service may finish
+	/// the release later, which the next sync handles. The SWFS clone and login are not bounded: a
+	/// clone's length depends on the repository, and the lease timeout covers a stuck one.
+	/// </summary>
+	internal static readonly TimeSpan ReleaseTimeout = TimeSpan.FromMinutes(10);
+
+	/// <summary>
+	/// Exit code of Lore's RepositoryNotFound error (lore-base error.rs)
+	/// </summary>
+	internal const int RepositoryNotFoundExitCode = 89;
+
+	// Whether SyncVfs holds an unreleased SWFS instance. Null until this instance has read the
+	// workspace state, so a finalize without a sync preserves the stored marker instead of erasing it.
+	private bool? _holdsSwfsInstance;
+
 	private const string StateFilename = "State.json";
 	private const string ViewFilename = "view.txt";
 	private readonly string _stateFile;
@@ -321,20 +404,35 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	private string ViewFilePath => Path.Join(_metadataDir.FullName, ViewFilename);
 
 	/// <summary>
+	/// The CLI for files on disk: the driver's staged binary, never relaying to the service
+	/// </summary>
+	private LoreCli PlainCli => new LoreCli(_options.GetLoreExecutable(), UseService: false);
+
+	/// <summary>
 	/// Constructor
 	/// </summary>
 	public LoreMaterializer(LoreMaterializerOptions options, Tracer tracer, ILogger logger)
+		: this(options, tracer, logger, null)
+	{
+	}
+
+	/// <summary>
+	/// Constructor taking the SWFS preflight, for tests
+	/// </summary>
+	internal LoreMaterializer(LoreMaterializerOptions options, Tracer tracer, ILogger logger, LoreVfsPreflight? preflight)
 	{
 		_options = options;
 		Identifier = options.AgentWorkspace.Identifier;
 		EnvironmentVariables = options.EnvVars ?? new Dictionary<string, string>();
 		_tracer = tracer;
 		_logger = logger;
+		_preflight = preflight ?? new LoreVfsPreflight(new LoreVfsHost());
 		_metadataDir = DirectoryReference.Combine(new DirectoryReference(_options.DirPath), Identifier);
-		_workspaceDir = DirectoryReference.Combine(_metadataDir, "Sync");
+		_plainDir = DirectoryReference.Combine(_metadataDir, PlainSyncDirName);
+		_vfsDir = DirectoryReference.Combine(_metadataDir, VfsSyncDirName);
+		_workspaceDir = _plainDir;
 		_stateFile = Path.Join(_metadataDir.FullName, StateFilename);
 		_stateTempFile = Path.Join(_metadataDir.FullName, StateFilename + ".tmp");
-		SyncDir = _workspaceDir;
 		BaseDir = _metadataDir;
 	}
 
@@ -359,6 +457,7 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 		Stopwatch syncTimer = Stopwatch.StartNew();
 
 		_lastSyncOptions = options;
+		_releaseAttempted = false;
 
 		// Lore does not support Perforce-style shelving. Preflights use branch-based approach
 		// where the preflight branch is specified via the Stream field.
@@ -388,25 +487,146 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 		// Write view file before sync
 		await WriteViewFileAsync(cancellationToken);
 
-		// Log Lore version for debugging
-		await LogLoreVersionAsync(cancellationToken);
+		// Decide between SWFS and files on disk before touching the workspace
+		LoreVfsDecision decision = await DecideVfsAsync(cancellationToken);
+		SetVfsSpanAttributes(span, decision);
 
-		// Step 1: Login to Lore server
-		await LoginAsync(cancellationToken);
+		// Log the binary in use and authenticate before the state turns Dirty, so a transient login
+		// failure leaves the workspace trusted and the next sync incremental. An SWFS login failure
+		// falls back to files on disk instead of failing the lease.
+		LoreCli? swfsCli = (decision.Effective == LoreVfsMode.Swfs) ? new LoreCli(decision.ServiceBinaryPath!, UseService: true) : null;
+		if (swfsCli != null)
+		{
+			await LogLoreVersionAsync(swfsCli.Executable, cancellationToken);
+			try
+			{
+				await LoginAsync(swfsCli, cancellationToken);
+			}
+			catch (Exception ex) when (ex is not OperationCanceledException)
+			{
+				decision = decision.FallBack(LoreVfsReason.LoginFailed, ex.Message);
+				LogVfsDecision(decision);
+				SetVfsSpanAttributes(span, decision);
+				await DrainServiceMessagesAsync(swfsCli, cancellationToken);
+				swfsCli = null;
+			}
+		}
+
+		bool plainLoggedIn = false;
+		if (swfsCli == null)
+		{
+			await LogLoreVersionAsync(PlainCli.Executable, cancellationToken);
+			await LoginAsync(PlainCli, cancellationToken);
+			plainLoggedIn = true;
+		}
 
 		// Set environment variables for Lore workspace
-		EnvironmentVariables = new Dictionary<string, string>()
+		Dictionary<string, string> environmentVariables = new Dictionary<string, string>()
 		{
 			["LORE_WORKSPACE"] = Identifier,
 			["LORE_STREAM"] = _options.AgentWorkspace.Stream,
 		};
+		EnvironmentVariables = environmentVariables;
 
 		// Load previous state BEFORE saving dirty state, because SaveStateAsync
 		// overwrites the ViewHash with the current value (destroying the old one).
 		State? previousState = await LoadStateAsync(cancellationToken);
 
+		// The marker is the record, and the guard file its copy on the normal disk. Only when the state
+		// is missing altogether is the SWFS directory itself checked: a lost record must not let a live
+		// mount be mistaken for nothing, but probing the mount root otherwise risks blocking on a
+		// service whose mounts are stuck.
+		_holdsSwfsInstance = previousState?.SwfsInstance == true
+			|| File.Exists(GuardFilePath)
+			|| (previousState == null && Directory.Exists(_vfsDir.FullName));
+		SetSwfsInstanceMarker(_holdsSwfsInstance == true);
+
 		await SaveStateAsync(TransactionStatus.Dirty, changeNum, shelveChangeNum, [], cancellationToken);
 
+		if (swfsCli != null)
+		{
+			(LoreVfsReason Reason, string? Detail)? failure;
+			try
+			{
+				failure = await SyncSwfsAsync(swfsCli, cliRevision, decision, cancellationToken);
+			}
+			catch (Exception ex) when (ex is not OperationCanceledException)
+			{
+				// Such as the service executable disappearing between the preflight and the clone
+				_logger.LogWarning(ex, "SWFS sync failed: {Message}", ex.Message);
+				failure = (LoreVfsReason.CloneFailed, ex.Message);
+				if (_holdsSwfsInstance == true && !_releaseAttempted && !Directory.Exists(_vfsDir.FullName))
+				{
+					// The clone never started, so there is no instance to record or release
+					SetSwfsInstanceMarker(false);
+				}
+				await SaveStateAsync(TransactionStatus.Dirty, cancellationToken);
+			}
+
+			if (failure == null)
+			{
+				Mode = LoreVfsMode.Swfs;
+				_swfsCli = swfsCli;
+				_workspaceDir = _vfsDir;
+
+				// Tell job steps the workspace is an SWFS mount. They are not made to relay: that would send
+				// every lore command in the step - including ones on unrelated repositories - through the
+				// service. A step that runs lore in this workspace sets LORE_USE_SERVICE=1 itself.
+				environmentVariables["LORE_VFS"] = FormatMode(LoreVfsMode.Swfs);
+
+				LogVfsDecision(decision);
+				DeleteStalePlainWorkspace();
+				await DrainServiceMessagesAsync(swfsCli, cancellationToken);
+			}
+			else
+			{
+				decision = decision.FallBack(failure.Value.Reason, failure.Value.Detail);
+				LogVfsDecision(decision);
+				SetVfsSpanAttributes(span, decision);
+				await DrainServiceMessagesAsync(swfsCli, cancellationToken);
+			}
+		}
+
+		if (decision.Effective == LoreVfsMode.None)
+		{
+			Mode = LoreVfsMode.None;
+			_swfsCli = null;
+			_workspaceDir = _plainDir;
+
+			// After an SWFS fallback, the binary for files on disk has not authenticated yet
+			LoreCli plainCli = PlainCli;
+			if (!plainLoggedIn)
+			{
+				await LogLoreVersionAsync(plainCli.Executable, cancellationToken);
+				await LoginAsync(plainCli, cancellationToken);
+			}
+
+			// An instance left from an earlier SWFS sync, which this workspace no longer materializes through
+			if (_holdsSwfsInstance == true && !_releaseAttempted)
+			{
+				await TryReleaseStaleSwfsInstanceAsync(decision, cancellationToken);
+			}
+
+			await SyncPlainAsync(plainCli, cliRevision, previousState, options, cancellationToken);
+
+			// macOS workaround - Lore binary needs proper signing (see class remarks)
+			if (OperatingSystem.IsMacOS())
+			{
+				RefreshDotNetDirectories();
+			}
+		}
+
+		await SaveStateAsync(TransactionStatus.Clean, changeNum, shelveChangeNum, [], cancellationToken);
+
+		_logger.LogInformation("Lore workspace ready at {Path} through {Mode} in {Elapsed:0.0}s", _workspaceDir.FullName, FormatMode(Mode), syncTimer.Elapsed.TotalSeconds);
+		syncStatus.Progress = $"({syncTimer.Elapsed.TotalSeconds:0.0}s)";
+	}
+
+	/// <summary>
+	/// Syncs the files-on-disk workspace, incrementally when it can be trusted and by a clean clone otherwise
+	/// </summary>
+	private async Task SyncPlainAsync(LoreCli cli, string cliRevision, State? previousState, SyncOptions options, CancellationToken cancellationToken)
+	{
 		// Step 2: Check if workspace already has a valid Lore repository (the CLI is the
 		// authority). If so, use incremental sync instead of full clone
 		bool hasExistingRepo = await IsValidLoreRepositoryAsync(cancellationToken);
@@ -416,6 +636,14 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 		if (hasExistingRepo && previousState?.Status == TransactionStatus.Dirty)
 		{
 			_logger.LogInformation("Previous sync did not complete cleanly (state is Dirty). Forcing clean clone.");
+			hasExistingRepo = false;
+		}
+
+		// Step 2a1: The previous sync went through SWFS, so this directory - if anything survived the
+		// cleanup of it - was not kept current, and the state's view hash describes the SWFS instance
+		if (hasExistingRepo && previousState?.Vfs != null)
+		{
+			_logger.LogInformation("Previous sync went through {Vfs}, so the files-on-disk workspace is not current. Forcing clean clone.", previousState.Vfs);
 			hasExistingRepo = false;
 		}
 
@@ -459,54 +687,410 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 
 		if (hasExistingRepo)
 		{
+			// A conform removes untracked files first. Modified files are discarded by the sync
+			// below (--reset); untracked ones are not. "lore reset" requires a path argument; "."
+			// covers the workspace since the process runs from the workspace root, and the CLI's
+			// metadata survives, keeping the sync incremental.
+			if (options.RemoveUntracked)
+			{
+				_logger.LogInformation("Removing untracked files from Lore workspace at {Path}", _plainDir.FullName);
+				int exitCode = await ExecuteLoreAsync(cli, "reset . --purge", _plainDir.FullName, cancellationToken);
+				if (exitCode != 0)
+				{
+					// Best effort, matching PerforceMaterializer's clean: if the CLI is genuinely
+					// broken the sync below fails too, and its clone fallback rebuilds the workspace
+					_logger.LogWarning("Lore reset --purge failed with exit code {ExitCode}; continuing with sync", exitCode);
+				}
+			}
+
 			// Use incremental sync - only downloads changed files
 			_logger.LogInformation("Using incremental sync for existing Lore workspace");
-			await SyncToRevisionAsync(cliRevision, cancellationToken);
+			await SyncToRevisionAsync(cli, cliRevision, cancellationToken);
 		}
 		else
 		{
 			// First sync, corrupted workspace, or view changed - do full clone
 			{
-				_logger.LogInformation("Cleaning Lore workspace at {Path}", _workspaceDir.FullName);
+				_logger.LogInformation("Cleaning Lore workspace at {Path}", _plainDir.FullName);
 				using ILoggerProgress cleanStatus = _logger.BeginProgressScope("Cleaning workspace...");
 				Stopwatch cleanTimer = Stopwatch.StartNew();
 
-				ForceDeleteWorkspace();
+				ForceDeletePlainWorkspace();
 				cleanStatus.Progress = $"({cleanTimer.Elapsed.TotalSeconds:0.0}s)";
 			}
 
-			Directory.CreateDirectory(_workspaceDir.FullName);
+			Directory.CreateDirectory(_plainDir.FullName);
 
 			// Clone with view and specific revision
-			await CloneWithRevisionAsync(cliRevision, cancellationToken);
+			await CloneWithRevisionAsync(cli, cliRevision, cancellationToken);
 		}
-
-		// Step 3: macOS workaround - Lore binary needs proper signing (see class remarks)
-		if (OperatingSystem.IsMacOS())
-		{
-			RefreshDotNetDirectories();
-		}
-
-		await SaveStateAsync(TransactionStatus.Clean, changeNum, shelveChangeNum, [], cancellationToken);
-
-		syncStatus.Progress = $"({syncTimer.Elapsed.TotalSeconds:0.0}s)";
 	}
 
 	/// <summary>
-	/// Deletes workspace directory and all contents using parallel file deletion, matching PerforceMaterializer pattern.
+	/// Decides whether this sync goes through SWFS, and logs the decision
 	/// </summary>
-	private void ForceDeleteWorkspace()
+	private async Task<LoreVfsDecision> DecideVfsAsync(CancellationToken cancellationToken)
 	{
-		if (!Directory.Exists(_workspaceDir.FullName))
+		LoreVfsDecision decision;
+		if (String.IsNullOrEmpty(_options.Vfs))
+		{
+			decision = LoreVfsDecision.NotRequested;
+		}
+		else if (LoreVfsPreflight.TryParseMode(_options.Vfs, out LoreVfsMode requestedMode) && requestedMode == LoreVfsMode.Swfs && _options.AgentWorkspace.View.Count > 0)
+		{
+			// A mount that may not filter by the view could expose files a files-on-disk agent would not
+			// have, and enumerating tools would build from them; keep agents in a pool building one tree
+			decision = new LoreVfsDecision(_options.Vfs, LoreVfsMode.Swfs, LoreVfsMode.Swfs, LoreVfsReason.Enabled)
+				.FallBack(LoreVfsReason.ViewNotSupported, $"{_options.AgentWorkspace.View.Count} view entries");
+		}
+		else
+		{
+			try
+			{
+				decision = await _preflight.EvaluateAsync(_options.Vfs, _options.GetLoreExecutable(), _logger, cancellationToken);
+			}
+			catch (Exception ex) when (ex is not OperationCanceledException)
+			{
+				// The preflight must never fail the lease: SWFS is an option, files on disk the default.
+				// The decision line below carries the warning.
+				_logger.LogInformation(ex, "SWFS preflight failed: {Message}", ex.Message);
+				_ = LoreVfsPreflight.TryParseMode(_options.Vfs, out LoreVfsMode requested);
+				decision = new LoreVfsDecision(_options.Vfs, requested, requested, LoreVfsReason.Enabled).FallBack(LoreVfsReason.PreflightFailed, ex.Message);
+			}
+		}
+		// A decision to use SWFS is logged once the SWFS sync has succeeded or fallen back, so a sync
+		// logs exactly one line naming its outcome
+		if (decision.Effective != LoreVfsMode.Swfs)
+		{
+			LogVfsDecision(decision);
+		}
+		return decision;
+	}
+
+	/// <summary>
+	/// Logs one line naming the mode this sync uses and why: Information when the outcome is normal
+	/// for the machine, Warning with the fix when a machine set up for SWFS cannot use it
+	/// </summary>
+	private void LogVfsDecision(LoreVfsDecision decision)
+	{
+		string requested = String.IsNullOrEmpty(decision.RequestedValue) ? "none" : decision.RequestedValue;
+		string detail = String.IsNullOrEmpty(decision.Detail) ? String.Empty : $" ({decision.Detail})";
+		if (decision.IsExpected)
+		{
+			_logger.LogInformation("Lore VFS: requested={Requested} effective={Effective} reason={Reason}{Detail}",
+				requested, FormatMode(decision.Effective), decision.Reason, detail);
+		}
+		else
+		{
+			_logger.LogWarning("Lore VFS: requested={Requested} effective={Effective} reason={Reason}{Detail}. Materializing as files on disk instead. {Remediation}",
+				requested, FormatMode(decision.Effective), decision.Reason, detail, decision.Remediation ?? String.Empty);
+		}
+	}
+
+	private static string FormatMode(LoreVfsMode mode)
+		=> mode == LoreVfsMode.Swfs ? "swfs" : "none";
+
+	private static void SetVfsSpanAttributes(TelemetrySpan span, LoreVfsDecision decision)
+	{
+		span.SetAttribute("horde.lore.vfs.requested", decision.RequestedValue ?? "none");
+		span.SetAttribute("horde.lore.vfs.effective", FormatMode(decision.Effective));
+		span.SetAttribute("horde.lore.vfs.reason", decision.Reason.ToString());
+		if (decision.MountCount is int mountCount)
+		{
+			span.SetAttribute("horde.lore.vfs.mount_count", mountCount);
+		}
+	}
+
+	/// <summary>
+	/// Replaces this workspace's SWFS instance with a fresh one at the given revision
+	/// </summary>
+	/// <returns>Null on success; otherwise why the sync should fall back to files on disk</returns>
+	private async Task<(LoreVfsReason Reason, string? Detail)?> SyncSwfsAsync(LoreCli cli, string cliRevision, LoreVfsDecision decision, CancellationToken cancellationToken)
+	{
+		using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(LoreMaterializer)}.{nameof(SyncSwfsAsync)}");
+		using ILoggerProgress status = _logger.BeginProgressScope($"Creating SWFS instance at revision {cliRevision}...");
+		Stopwatch timer = Stopwatch.StartNew();
+
+		// The driver holds a fixed number of mounts machine-wide. This workspace's own instance is
+		// released below, so it does not count against the new one.
+		int mountsInUse = (decision.MountCount ?? 0) - (_holdsSwfsInstance == true ? 1 : 0);
+		if (mountsInUse >= LoreVfsPreflight.MountLimit)
+		{
+			return (LoreVfsReason.MountLimitReached, $"{decision.MountCount} of {LoreVfsPreflight.MountLimit} mounts in use");
+		}
+
+		if (_holdsSwfsInstance == true || Directory.Exists(_vfsDir.FullName))
+		{
+			if (!await ReleaseSwfsInstanceAsync(cli, cancellationToken))
+			{
+				return (LoreVfsReason.TeardownFailed, _vfsDir.FullName);
+			}
+		}
+
+		string repoUrl = GetRepositoryUrl();
+
+		// Record the instance before creating it, so an interrupted clone still leaves a marker
+		// for the next sync or conform to release. Without the guard file, a conform run by another
+		// driver would delete the mount as ordinary files, so no instance is created without it.
+		if (!SetSwfsInstanceMarker(true))
+		{
+			SetSwfsInstanceMarker(false);
+			return (LoreVfsReason.CloneFailed, $"could not write {IOrphanedWorkspaceHandler.GuardFileName}");
+		}
+		await SaveStateAsync(TransactionStatus.Dirty, cancellationToken);
+
+		// The shared store is implied by --vfs; only its location is passed through. No view: a
+		// workspace with view entries never reaches here (see LoreVfsReason.ViewNotSupported).
+		List<string> args = new List<string>
+		{
+			"repository",
+			"clone",
+			repoUrl,
+			QuoteArgument(_vfsDir.FullName),
+			"--revision", cliRevision,
+			"--vfs", "swfs"
+		};
+		if (!String.IsNullOrEmpty(_options.SharedStorePath))
+		{
+			args.Add("--shared-store-path");
+			args.Add(QuoteArgument(_options.SharedStorePath));
+		}
+
+		// Run from the metadata directory: the mount point must not be the working directory
+		int exitCode = await ExecuteLoreAsync(cli, String.Join(" ", args), _metadataDir.FullName, cancellationToken);
+		span.SetAttribute("horde.lore.vfs.clone_exit_code", exitCode);
+		if (exitCode != 0)
+		{
+			if (Directory.Exists(_vfsDir.FullName))
+			{
+				_logger.LogWarning("SWFS clone failed with exit code {ExitCode}; releasing the partial instance", exitCode);
+				await ReleaseSwfsInstanceAsync(cli, cancellationToken);
+			}
+			else
+			{
+				_logger.LogWarning("SWFS clone failed with exit code {ExitCode} and created nothing at {Path}", exitCode, _vfsDir.FullName);
+				SetSwfsInstanceMarker(false);
+			}
+			await SaveStateAsync(TransactionStatus.Dirty, cancellationToken);
+			return (LoreVfsReason.CloneFailed, $"exit code {exitCode}");
+		}
+
+		_logger.LogInformation("Created SWFS instance at {Path} ({Elapsed:0.0}s)", _vfsDir.FullName, timer.Elapsed.TotalSeconds);
+		status.Progress = $"({timer.Elapsed.TotalSeconds:0.0}s)";
+		return null;
+	}
+
+	/// <summary>
+	/// Releases this workspace's SWFS instance: unmounts it, deregisters it from the shared store and
+	/// deletes its write cache. The only safe way to remove an SWFS workspace - deleting the mounted
+	/// directory does not release the instance, and the Lore service remounts it at its next start.
+	/// Never throws for an operational failure: the result says whether anything is left behind.
+	/// </summary>
+	/// <returns>True when nothing is left for the next clone to collide with</returns>
+	private async Task<bool> ReleaseSwfsInstanceAsync(LoreCli cli, CancellationToken cancellationToken)
+	{
+		using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(LoreMaterializer)}.{nameof(ReleaseSwfsInstanceAsync)}");
+		Stopwatch timer = Stopwatch.StartNew();
+		_releaseAttempted = true;
+
+		if (!Directory.Exists(_vfsDir.FullName))
+		{
+			// Nothing at the path for the CLI to resolve. Lore may still list the instance; the next
+			// clone reports that if so, and falls back to files on disk.
+			_logger.LogWarning("State records an SWFS instance at {Path}, but the directory is gone; clearing the record. If 'lore repository instance list' still shows the instance, release it on the agent: stop the Lore service, delete its data under <global data>/external/<instance>, then run 'lore repository instance prune'.", _vfsDir.FullName);
+			SetSwfsInstanceMarker(false);
+			await SaveStateAsync(TransactionStatus.Dirty, cancellationToken);
+			return true;
+		}
+
+		_logger.LogInformation("Releasing SWFS instance at {Path}", _vfsDir.FullName);
+
+		// Run from the metadata directory: Lore refuses to delete an instance from inside it
+		int exitCode;
+		try
+		{
+			exitCode = await ExecuteLoreAsync(cli, $"repository instance delete --repository {QuoteArgument(_vfsDir.FullName)}", _metadataDir.FullName, cancellationToken, timeout: ReleaseTimeout);
+		}
+		catch (Exception ex) when (ex is not OperationCanceledException)
+		{
+			_logger.LogWarning(ex, "Could not run the Lore CLI to release the SWFS instance at {Path}: {Message}", _vfsDir.FullName, ex.Message);
+			exitCode = -1;
+		}
+		span.SetAttribute("horde.lore.vfs.release_exit_code", exitCode);
+
+		if (exitCode != 0)
+		{
+			// Lore answers RepositoryNotFound when nothing at the path is an instance it knows: a leftover
+			// mount point, or an instance it deregistered and unmounted before failing to delete its files.
+			// Only then is an empty directory safe to remove. Any other failure - an instance the service
+			// holds but is not mounting (its mount manager can fail to start while it keeps serving), or a
+			// timeout - may leave a registered instance behind the empty directory, so the record stays.
+			if (exitCode == RepositoryNotFoundExitCode && TryDeleteEmptyDirectory(_vfsDir))
+			{
+				_logger.LogWarning("Releasing the SWFS instance at {Path} found no instance there (exit code {ExitCode}) and the directory was empty; removed it.", _vfsDir.FullName, exitCode);
+				SetSwfsInstanceMarker(false);
+				await SaveStateAsync(TransactionStatus.Dirty, cancellationToken);
+				return true;
+			}
+			_logger.LogWarning("Could not release the SWFS instance at {Path} (exit code {ExitCode}). The directory is left in place, since deleting a mounted directory does not release it; the instance keeps a mount slot and its disk until released. If 'lore service status' reports mount errors, the service is running without its mounts and must be restarted.", _vfsDir.FullName, exitCode);
+			return false;
+		}
+
+		SetSwfsInstanceMarker(false);
+		TryDeleteEmptyDirectory(_vfsDir);
+
+		// Persist at once: a later failure in this sync must not leave a record of an instance that is gone
+		await SaveStateAsync(TransactionStatus.Dirty, cancellationToken);
+		_logger.LogInformation("Released SWFS instance at {Path} ({Elapsed:0.0}s)", _vfsDir.FullName, timer.Elapsed.TotalSeconds);
+		return true;
+	}
+
+	/// <summary>
+	/// Path of the guard file conform honours whichever driver runs it
+	/// </summary>
+	private string GuardFilePath => Path.Join(_metadataDir.FullName, IOrphanedWorkspaceHandler.GuardFileName);
+
+	/// <summary>
+	/// Records whether SyncVfs holds an SWFS instance: in memory for the next state save, and as the
+	/// driver-agnostic guard file conform honours whichever driver runs it. The guard file names the
+	/// one entry an ordinary delete must not touch, so a conform that cannot release the instance can
+	/// still reclaim everything else in the workspace directory.
+	/// </summary>
+	/// <returns>Whether the guard file now matches</returns>
+	private bool SetSwfsInstanceMarker(bool holdsInstance)
+	{
+		_holdsSwfsInstance = holdsInstance;
+		string guardFile = GuardFilePath;
+		try
+		{
+			if (holdsInstance)
+			{
+				if (!File.Exists(guardFile))
+				{
+					Directory.CreateDirectory(_metadataDir.FullName);
+					File.WriteAllText(guardFile,
+						$"# {VfsSyncDirName} holds a Lore SWFS instance. Deleting it does not release it: release it with{Environment.NewLine}" +
+						$"# 'lore --repository <{VfsSyncDirName}> repository instance delete' through the Lore service, or let a conform run by LoreDriver do so.{Environment.NewLine}" +
+						$"# Entries an ordinary delete must not touch, one per line:{Environment.NewLine}" +
+						$"{VfsSyncDirName}{Environment.NewLine}");
+				}
+			}
+			else if (File.Exists(guardFile))
+			{
+				File.Delete(guardFile);
+			}
+			return true;
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+		{
+			_logger.LogWarning(ex, "Could not update {GuardFile}: {Message}", guardFile, ex.Message);
+			return false;
+		}
+	}
+
+	/// <summary>
+	/// Releases an SWFS instance this workspace holds but is not materializing through this sync,
+	/// such as after the workspace type dropped vfs=swfs. Never fails the sync: an instance that
+	/// cannot be released is left in place and reported.
+	/// </summary>
+	private async Task TryReleaseStaleSwfsInstanceAsync(LoreVfsDecision decision, CancellationToken cancellationToken)
+	{
+		try
+		{
+			string? serviceBinary = decision.ServiceBinaryPath;
+			if (serviceBinary == null)
+			{
+				// Reuse what the preflight learned about the service rather than asking a wedged one again
+				LoreVfsDecision service = decision;
+				if (!decision.ServiceWasChecked)
+				{
+					LoreVfsDecision requiresService = new LoreVfsDecision(null, LoreVfsMode.Swfs, LoreVfsMode.Swfs, LoreVfsReason.Enabled);
+					service = await _preflight.EvaluateServiceAsync(requiresService, _options.GetLoreExecutable(), _logger, cancellationToken);
+				}
+				if (service.ServiceBinaryPath == null)
+				{
+					_logger.LogWarning("This workspace still holds an SWFS instance at {Path} but cannot release it: {Reason}. It keeps a mount slot and its disk until a lease with a reachable Lore service releases it. {Remediation}",
+						_vfsDir.FullName, service.Reason, service.Remediation ?? String.Empty);
+					return;
+				}
+				serviceBinary = service.ServiceBinaryPath;
+			}
+			await ReleaseSwfsInstanceAsync(new LoreCli(serviceBinary, UseService: true), cancellationToken);
+		}
+		catch (Exception ex) when (ex is not OperationCanceledException)
+		{
+			_logger.LogWarning(ex, "Failed to release the SWFS instance at {Path}: {Message}", _vfsDir.FullName, ex.Message);
+		}
+	}
+
+	/// <summary>
+	/// Copies messages the Lore service buffered (such as SWFS reads it could not complete) into the job log
+	/// </summary>
+	private async Task DrainServiceMessagesAsync(LoreCli cli, CancellationToken cancellationToken)
+	{
+		try
+		{
+			await _preflight.DrainServiceMessagesAsync(cli.Executable, _logger, cancellationToken);
+		}
+		catch (Exception ex) when (ex is not OperationCanceledException)
+		{
+			_logger.LogInformation(ex, "Could not read Lore service messages: {Message}", ex.Message);
+		}
+	}
+
+	/// <summary>
+	/// Removes the files-on-disk workspace a fallback left behind, once the workspace syncs through SWFS again
+	/// </summary>
+	private void DeleteStalePlainWorkspace()
+	{
+		if (!Directory.Exists(_plainDir.FullName))
+		{
+			return;
+		}
+		try
+		{
+			_logger.LogInformation("Removing files-on-disk workspace at {Path}, left by an earlier fallback, to reclaim disk", _plainDir.FullName);
+			ForceDeletePlainWorkspace();
+		}
+		catch (Exception ex)
+		{
+			_logger.LogWarning(ex, "Failed to remove the files-on-disk workspace at {Path}: {Message}", _plainDir.FullName, ex.Message);
+		}
+	}
+
+	private bool TryDeleteEmptyDirectory(DirectoryReference dir)
+	{
+		try
+		{
+			if (Directory.Exists(dir.FullName) && !Directory.EnumerateFileSystemEntries(dir.FullName).Any())
+			{
+				Directory.Delete(dir.FullName, recursive: false);
+				return true;
+			}
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+		{
+			_logger.LogDebug(ex, "Could not remove {Path}", dir.FullName);
+		}
+		return !Directory.Exists(dir.FullName);
+	}
+
+	/// <summary>
+	/// Deletes the files-on-disk workspace directory and all contents using parallel file deletion, matching PerforceMaterializer pattern.
+	/// Never used on the SWFS directory: see <see cref="ReleaseSwfsInstanceAsync"/>.
+	/// </summary>
+	private void ForceDeletePlainWorkspace()
+	{
+		if (!Directory.Exists(_plainDir.FullName))
 		{
 			return;
 		}
 
 		Parallel.ForEach(
-			DirectoryReference.EnumerateFiles(_workspaceDir, "*", SearchOption.AllDirectories),
+			DirectoryReference.EnumerateFiles(_plainDir, "*", SearchOption.AllDirectories),
 			new ParallelOptions { MaxDegreeOfParallelism = _options.MaxFileConcurrency },
 			f => FileUtils.ForceDeleteFile(f, usePosixFallback: true, _logger));
-		FileUtils.ForceDeleteDirectory(_workspaceDir, usePosixFallback: true, _logger);
+		FileUtils.ForceDeleteDirectory(_plainDir, usePosixFallback: true, _logger);
 	}
 
 	/// <summary>
@@ -524,11 +1108,11 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	}
 
 	/// <summary>
-	/// Checks if the workspace directory contains a valid Lore repository
+	/// Checks if the files-on-disk workspace directory contains a valid Lore repository
 	/// </summary>
 	internal async Task<bool> IsValidLoreRepositoryAsync(CancellationToken cancellationToken)
 	{
-		if (!Directory.Exists(_workspaceDir.FullName))
+		if (!Directory.Exists(_plainDir.FullName))
 		{
 			return false;
 		}
@@ -540,12 +1124,12 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 		// it rejects gets the clone path, which is also what a failed sync would fall back to.
 		try
 		{
-			int exitCode = await ExecuteLoreAsync("status --revision-only", _workspaceDir.FullName, cancellationToken);
+			int exitCode = await ExecuteLoreAsync(PlainCli, "status --revision-only", _plainDir.FullName, cancellationToken);
 			return exitCode == 0;
 		}
 		catch (Exception ex) when (ex is not OperationCanceledException)
 		{
-			_logger.LogWarning(ex, "Failed to run the Lore CLI to probe workspace validity at {Path}; falling back to the metadata directory check", _workspaceDir.FullName);
+			_logger.LogWarning(ex, "Failed to run the Lore CLI to probe workspace validity at {Path}; falling back to the metadata directory check", _plainDir.FullName);
 			return HasKnownMetadataDir();
 		}
 	}
@@ -556,8 +1140,8 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	/// </summary>
 	internal bool HasKnownMetadataDir()
 	{
-		return Directory.Exists(Path.Combine(_workspaceDir.FullName, ".lore"))
-			|| Directory.Exists(Path.Combine(_workspaceDir.FullName, ".urc"));
+		return Directory.Exists(Path.Combine(_plainDir.FullName, ".lore"))
+			|| Directory.Exists(Path.Combine(_plainDir.FullName, ".urc"));
 	}
 
 	/// <summary>
@@ -609,21 +1193,111 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	}
 
 	/// <summary>
+	/// Environment for a Lore CLI process: the driver's own, with LORE_USE_SERVICE pinned for the mode.
+	/// A non-null environment replaces the child's whole environment, so this starts from the current one.
+	/// </summary>
+	internal static Dictionary<string, string> GetCliEnvironment(LoreCli cli)
+	{
+		Dictionary<string, string> environment = ManagedProcess.GetCurrentEnvVars();
+		if (cli.UseService)
+		{
+			foreach ((string key, string value) in GetRelayEnvironment())
+			{
+				environment[key] = value;
+			}
+		}
+		else
+		{
+			environment["LORE_USE_SERVICE"] = "0";
+		}
+		return environment;
+	}
+
+	/// <summary>
+	/// Executable named to Lore as the service to start, which never exists
+	/// </summary>
+	internal static string NoServiceExecutable { get; } = Path.Combine(AppContext.BaseDirectory, "lore-service-must-already-be-running");
+
+	/// <summary>
+	/// Environment for a command that relays to the Lore service. A relayed command whose service is
+	/// gone starts one from the executable the environment or global config names; started from here
+	/// it would join this process's job object and be killed when the command's process group closes,
+	/// tearing its mounts down. Naming an executable that does not exist makes the command fail
+	/// instead (Lore's own test harness does the same). A blank value would not: Lore reads it as
+	/// unset and falls back to the config.
+	/// </summary>
+	internal static IReadOnlyDictionary<string, string> GetRelayEnvironment()
+		=> new Dictionary<string, string>
+		{
+			["LORE_USE_SERVICE"] = "1",
+			["LORE_SERVICE_EXECUTABLE"] = NoServiceExecutable,
+		};
+
+	/// <summary>
+	/// Quotes a command-line argument that contains whitespace, doubling a trailing backslash so the
+	/// Windows argument parser does not read it as escaping the closing quote
+	/// </summary>
+	internal static string QuoteArgument(string argument)
+	{
+		if (argument.Length > 0 && !argument.Any(Char.IsWhiteSpace))
+		{
+			return argument;
+		}
+		int trailingBackslashes = argument.Length - argument.TrimEnd('\\').Length;
+		return $"\"{argument}{new string('\\', trailingBackslashes)}\"";
+	}
+
+	/// <summary>
 	/// Executes the Lore CLI and returns the exit code
 	/// </summary>
+	/// <param name="cli">CLI to run</param>
+	/// <param name="arguments">Command and its arguments; global options are appended</param>
+	/// <param name="workingDirectory">Working directory for the process</param>
+	/// <param name="cancellationToken">Cancellation token</param>
+	/// <param name="extraEnvironment">Variables to add, such as a token that must not appear in arguments</param>
+	/// <param name="timeout">How long the command may run; on expiry it is killed and the result is -1</param>
 	private async Task<int> ExecuteLoreAsync(
+		LoreCli cli,
 		string arguments,
 		string? workingDirectory,
 		CancellationToken cancellationToken,
-		Dictionary<string, string>? environmentVariables = null)
+		IReadOnlyDictionary<string, string>? extraEnvironment = null,
+		TimeSpan? timeout = null)
 	{
-		string executable = _options.GetLoreExecutable();
+		string executable = cli.Executable;
+		Dictionary<string, string> environmentVariables = GetCliEnvironment(cli);
+		if (extraEnvironment != null)
+		{
+			foreach ((string key, string value) in extraEnvironment)
+			{
+				environmentVariables[key] = value;
+			}
+		}
+
+		using CancellationTokenSource timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+		if (timeout is TimeSpan limit)
+		{
+			timeoutSource.CancelAfter(limit);
+		}
+		try
+		{
+			return await ExecuteLoreCoreAsync(executable, arguments, workingDirectory, environmentVariables, cli.UseService, timeoutSource.Token);
+		}
+		catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeout != null)
+		{
+			_logger.LogWarning("Lore command did not finish within {Timeout}; stopped it: {Executable} {Arguments}", timeout, executable, RedactArguments(arguments));
+			return -1;
+		}
+	}
+
+	private async Task<int> ExecuteLoreCoreAsync(string executable, string arguments, string? workingDirectory, Dictionary<string, string> environmentVariables, bool useService, CancellationToken cancellationToken)
+	{
 
 		// Every invocation carries the global options (interactivity guards, parallelism caps)
 		arguments = $"{arguments} {_options.GetGlobalCliArguments()}";
 
 		// Redact sensitive arguments (API keys) before logging
-		_logger.LogInformation("Executing: {Executable} {Arguments}", executable, RedactArguments(arguments));
+		_logger.LogInformation("Executing: {Executable} {Arguments}{Relay}", executable, RedactArguments(arguments), useService ? " (through the Lore service)" : String.Empty);
 
 		using ManagedProcessGroup processGroup = new ManagedProcessGroup();
 		using ManagedProcess process = new ManagedProcess(
@@ -678,7 +1352,12 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 		// Exit code 2 is the CLI's argument-parse failure: the driver passed a flag this lore
 		// binary does not have. That is a driver/CLI version mismatch (a Horde bug), not an
 		// operational failure, and must not hide behind a fallback path.
-		if (process.ExitCode == 2)
+		if (process.ExitCode == 2 && useService)
+		{
+			// The service's own binary lacks a flag: SWFS falls back to files on disk, so this is not a job error
+			_logger.LogWarning("The Lore service's executable rejected the command line (exit code 2) - its version lacks a flag the driver passes: {Executable} {Arguments}", executable, RedactArguments(arguments));
+		}
+		else if (process.ExitCode == 2)
 		{
 			_logger.LogError("Lore rejected the command line (exit code 2) - driver/CLI flag mismatch: {Executable} {Arguments}", executable, RedactArguments(arguments));
 		}
@@ -692,9 +1371,8 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	/// <summary>
 	/// Logs the Lore version to help with debugging and tracking which version is being used
 	/// </summary>
-	private async Task LogLoreVersionAsync(CancellationToken cancellationToken)
+	private async Task LogLoreVersionAsync(string executable, CancellationToken cancellationToken)
 	{
-		string executable = _options.GetLoreExecutable();
 		string? resolvedPath = executable;
 		if (!Path.IsPathRooted(executable))
 		{
@@ -766,7 +1444,7 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	/// <summary>
 	/// Authenticates with the Lore server
 	/// </summary>
-	private async Task LoginAsync(CancellationToken cancellationToken)
+	private async Task LoginAsync(LoreCli cli, CancellationToken cancellationToken)
 	{
 		// Credentials are forwarded via RpcAgentWorkspace fields
 		// ServerAndPort = Lore server URL
@@ -786,14 +1464,27 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 
 		using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(LoreMaterializer)}.{nameof(LoginAsync)}");
 
+		if (cli.UseService)
+		{
+			// No shell: the service's executable may live under a path cmd /c mis-quotes. Lore reads the
+			// token from LORE_TOKEN when --token is omitted, so it stays out of the process arguments.
+			Dictionary<string, string> tokenEnvironment = new Dictionary<string, string> { ["LORE_TOKEN"] = apiKey };
+			int serviceExitCode = await ExecuteLoreAsync(cli, $"login --debug {normalizedUrl} --token-type api-key --no-browser", null, cancellationToken, tokenEnvironment);
+			if (serviceExitCode != 0)
+			{
+				throw new WorkspaceMaterializationException($"Lore login through the service failed with exit code {serviceExitCode}");
+			}
+			return;
+		}
+
 		// Pass API key via environment variable to avoid exposure in process arguments
-		Dictionary<string, string> envVars = ManagedProcess.GetCurrentEnvVars();
+		Dictionary<string, string> envVars = GetCliEnvironment(cli);
 		envVars["LORE_API_KEY"] = apiKey;
 
 		// --non-interactive guards the lease: an interactive prompt would hang until the
 		// lease timeout kills the driver.
 		string shellArgs;
-		string executable = _options.GetLoreExecutable();
+		string executable = cli.Executable;
 		if (OperatingSystem.IsWindows())
 		{
 			shellArgs = $"\"{executable}\" login --debug {normalizedUrl} --token-type api-key --token %LORE_API_KEY% --no-browser --non-interactive";
@@ -935,30 +1626,20 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 		throw new WorkspaceMaterializationException("RevisionHash is required for Lore workspaces");
 	}
 
-	private async Task CloneWithRevisionAsync(string cliRevision, CancellationToken cancellationToken)
+	private async Task CloneWithRevisionAsync(LoreCli cli, string cliRevision, CancellationToken cancellationToken)
 	{
 		using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(LoreMaterializer)}.{nameof(CloneWithRevisionAsync)}");
 		using ILoggerProgress status = _logger.BeginProgressScope($"Cloning at revision {cliRevision}...");
 		Stopwatch timer = Stopwatch.StartNew();
 
-		// Build repository URL from server + repository name
-		// ServerAndPort contains Lore server URL when Method=Lore
-		// Repository name is passed via Method query string (e.g., "repository=MyRepo")
-		string serverUrl = NormalizeServerUrl(_options.AgentWorkspace.ServerAndPort ?? String.Empty);
-
-		if (String.IsNullOrEmpty(_options.Repository))
-		{
-			throw new WorkspaceMaterializationException("Repository name is required for Lore workspaces. Ensure 'repositoryName' is set in the stream config.");
-		}
-
-		string repoUrl = $"{serverUrl}/{_options.Repository}";
+		string repoUrl = GetRepositoryUrl();
 
 		List<string> args = new List<string>
 		{
 			"repository",
 			"clone",
 			repoUrl,
-			_workspaceDir.FullName,
+			_plainDir.FullName,
 			"--revision", cliRevision
 		};
 
@@ -985,7 +1666,7 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 		string arguments = String.Join(" ", args);
 
 		// No recovery attempted on failure - workspace may be in inconsistent state after cleanup
-		int exitCode = await ExecuteLoreAsync(arguments, _metadataDir.FullName, cancellationToken);
+		int exitCode = await ExecuteLoreAsync(cli, arguments, _metadataDir.FullName, cancellationToken);
 		if (exitCode != 0)
 		{
 			throw new WorkspaceMaterializationException($"Lore clone failed with exit code {exitCode}");
@@ -995,10 +1676,26 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	}
 
 	/// <summary>
+	/// Builds the repository URL the CLI clones from: the Lore server host (ServerAndPort, when
+	/// Method names Lore) and the repository name the server appends to the Method query string
+	/// </summary>
+	private string GetRepositoryUrl()
+	{
+		string serverUrl = NormalizeServerUrl(_options.AgentWorkspace.ServerAndPort ?? String.Empty);
+
+		if (String.IsNullOrEmpty(_options.Repository))
+		{
+			throw new WorkspaceMaterializationException("Repository name is required for Lore workspaces. Ensure 'repositoryName' is set in the stream config.");
+		}
+
+		return $"{serverUrl}/{_options.Repository}";
+	}
+
+	/// <summary>
 	/// Syncs an existing Lore workspace to a specific revision using incremental sync.
 	/// This is more efficient than clone as it only downloads changed files.
 	/// </summary>
-	private async Task SyncToRevisionAsync(string cliRevision, CancellationToken cancellationToken)
+	private async Task SyncToRevisionAsync(LoreCli cli, string cliRevision, CancellationToken cancellationToken)
 	{
 		using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(LoreMaterializer)}.{nameof(SyncToRevisionAsync)}");
 		using ILoggerProgress status = _logger.BeginProgressScope($"Syncing to revision {cliRevision}...");
@@ -1018,7 +1715,7 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 
 		string arguments = String.Join(" ", args);
 
-		int exitCode = await ExecuteLoreAsync(arguments, _workspaceDir.FullName, cancellationToken);
+		int exitCode = await ExecuteLoreAsync(cli, arguments, _plainDir.FullName, cancellationToken);
 		if (exitCode != 0)
 		{
 			// If sync fails, fall back to full clone
@@ -1026,11 +1723,11 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 
 			using ILoggerProgress cleanStatus = _logger.BeginProgressScope("Cleaning workspace for fresh clone...");
 			Stopwatch cleanTimer = Stopwatch.StartNew();
-			ForceDeleteWorkspace();
+			ForceDeletePlainWorkspace();
 			cleanStatus.Progress = $"({cleanTimer.Elapsed.TotalSeconds:0.0}s)";
 
-			Directory.CreateDirectory(_workspaceDir.FullName);
-			await CloneWithRevisionAsync(cliRevision, cancellationToken);
+			Directory.CreateDirectory(_plainDir.FullName);
+			await CloneWithRevisionAsync(cli, cliRevision, cancellationToken);
 		}
 
 		status.Progress = $"({timer.Elapsed.TotalSeconds:0.0}s)";
@@ -1149,12 +1846,18 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 		if (state is { DirtyFiles.Count: > 0 })
 		{
 			_logger.LogInformation("Clearing {Count} tracked dirty files", state.DirtyFiles.Count);
-			await SaveStateAsync(TransactionStatus.Clean, state.Changelist, state.ShelvedChangelist, [], cancellationToken);
+			await SaveStateAsync(state with { Status = TransactionStatus.Clean, DirtyFiles = [] }, cancellationToken);
 		}
 
 		if (_lastSyncOptions is { RemoveUntracked: true })
 		{
 			await CleanAsync(cancellationToken);
+		}
+
+		// The job's reads went through the mount; the service buffers any it could not complete
+		if (Mode == LoreVfsMode.Swfs && _swfsCli != null)
+		{
+			await DrainServiceMessagesAsync(_swfsCli, cancellationToken);
 		}
 	}
 
@@ -1173,37 +1876,11 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 
 		_logger.LogInformation("LoreMaterializer.ConformAsync: RemoveUntracked={RemoveUntracked}", removeUntrackedFiles);
 
-		if (Directory.Exists(_workspaceDir.FullName))
-		{
-			if (await IsValidLoreRepositoryAsync(cancellationToken))
-			{
-				// Modified files are discarded by the sync below (--reset). Untracked files are
-				// not, so a full conform purges them first, preserving the CLI's metadata to keep
-				// the sync incremental. "lore reset" requires a path argument; "." covers the
-				// workspace since the process runs from the workspace root.
-				if (removeUntrackedFiles)
-				{
-					_logger.LogInformation("Removing untracked files from Lore workspace at {Path} for conform", _workspaceDir.FullName);
-					int exitCode = await ExecuteLoreAsync("reset . --purge", _workspaceDir.FullName, cancellationToken);
-					if (exitCode != 0)
-					{
-						// Best effort, matching PerforceMaterializer's clean: if the CLI is genuinely
-						// broken the sync below fails too, and its clone fallback rebuilds the workspace
-						_logger.LogWarning("Lore reset --purge failed with exit code {ExitCode}; continuing with sync", exitCode);
-					}
-				}
-			}
-			else
-			{
-				// Not a valid Lore workspace, clean it; the sync below clones from scratch
-				_logger.LogInformation("Cleaning invalid workspace at {Path} for conform", _workspaceDir.FullName);
-				ForceDeleteWorkspace();
-			}
-		}
-
-		// Sync to the branch head, matching PerforceMaterializer.ConformAsync. SyncAsync owns the
-		// state transitions and finishes Clean, so the next job sync stays incremental rather than
-		// being forced into a clean clone by a dirty conform state.
+		// Sync to the branch head, matching PerforceMaterializer.ConformAsync. The sync owns the
+		// cleaning for both modes: on disk it purges untracked files of a trusted workspace (keeping
+		// the next sync incremental) and re-clones an untrusted one; through SWFS it replaces the
+		// instance. It also owns the state transitions and finishes Clean, so the next job sync is
+		// not forced into a clean clone by a dirty conform state.
 		await SyncAsync(IWorkspaceMaterializer.LatestChangeNumber, 0, new SyncOptions { RemoveUntracked = removeUntrackedFiles }, cancellationToken);
 	}
 
@@ -1213,6 +1890,14 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 		using ILoggerProgress status = _logger.BeginProgressScope("Cleaning files...");
 		Stopwatch timer = Stopwatch.StartNew();
 
+		// This Lore version cannot purge an SWFS working tree reliably; the next sync replaces the
+		// instance, which discards everything the job wrote
+		if (Mode == LoreVfsMode.Swfs)
+		{
+			_logger.LogInformation("SWFS workspace: files the job wrote are discarded when the next sync replaces the instance");
+			return;
+		}
+
 		await SaveStateAsync(TransactionStatus.Dirty, cancellationToken);
 
 		// Use lore reset --purge to remove untracked files while preserving repository metadata
@@ -1221,19 +1906,19 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 		if (await IsValidLoreRepositoryAsync(cancellationToken))
 		{
 			_logger.LogInformation("Removing untracked files from Lore workspace using reset --purge");
-			int exitCode = await ExecuteLoreAsync("reset . --purge", _workspaceDir.FullName, cancellationToken);
+			int exitCode = await ExecuteLoreAsync(PlainCli, "reset . --purge", _plainDir.FullName, cancellationToken);
 
 			if (exitCode != 0)
 			{
 				// If reset fails, fall back to deleting all contents
 				_logger.LogWarning("Lore reset --purge failed with exit code {ExitCode}, deleting contents", exitCode);
-				ForceDeleteWorkspace();
+				ForceDeletePlainWorkspace();
 			}
 		}
-		else if (Directory.Exists(_workspaceDir.FullName))
+		else if (Directory.Exists(_plainDir.FullName))
 		{
 			_logger.LogInformation("Removing all files from invalid workspace");
-			ForceDeleteWorkspace();
+			ForceDeletePlainWorkspace();
 		}
 
 		await SaveStateAsync(TransactionStatus.Clean, cancellationToken);
@@ -1243,15 +1928,28 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	private Task SaveStateAsync(TransactionStatus status, int changelist, int shelvedChangelist, List<WorkspaceFile> dirtyFiles, CancellationToken cancellationToken)
 	{
 		string viewHash = ComputeViewHash(_options.AgentWorkspace.View);
-		State state = new(CurrentStateVersion, status, Identifier, _options.AgentWorkspace.Stream, changelist, shelvedChangelist, dirtyFiles, viewHash);
+		State state = new(CurrentStateVersion, status, Identifier, _options.AgentWorkspace.Stream, changelist, shelvedChangelist, dirtyFiles, viewHash, SwfsInstanceMarker, (Mode == LoreVfsMode.Swfs) ? FormatMode(Mode) : null);
 		return SaveStateAsync(state, cancellationToken);
 	}
+
+	/// <summary>
+	/// The marker to store: set only while an instance is held, and omitted from the file otherwise,
+	/// so state with no SWFS history keeps the shape older drivers wrote
+	/// </summary>
+	private bool? SwfsInstanceMarker => _holdsSwfsInstance == true ? true : null;
 
 	private async Task SaveStateAsync(TransactionStatus status, CancellationToken cancellationToken)
 	{
 		string viewHash = ComputeViewHash(_options.AgentWorkspace.View);
 		State state = await LoadStateAsync(cancellationToken) ?? new State(CurrentStateVersion, status, Identifier, _options.AgentWorkspace.Stream, -1, -1, [], viewHash);
-		await SaveStateAsync(state with { Status = status, ViewHash = viewHash }, cancellationToken);
+		state = state with { Status = status, ViewHash = viewHash };
+
+		// Only overwrite the marker once this instance knows it; a finalize without a sync keeps what is stored
+		if (_holdsSwfsInstance.HasValue)
+		{
+			state = state with { SwfsInstance = SwfsInstanceMarker };
+		}
+		await SaveStateAsync(state, cancellationToken);
 	}
 
 	private async Task SaveStateAsync(State state, CancellationToken cancellationToken)
@@ -1292,13 +1990,88 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	{
 		return LoadStateAsync(cancellationToken);
 	}
+
+	/// <summary>
+	/// Whether a workspace metadata directory may hold an unreleased SWFS instance: its state records
+	/// one, it holds the guard file, or it has an SWFS directory at all. Reads the raw JSON, quietly:
+	/// conform asks this of every orphaned directory, most of which are not Lore's.
+	/// </summary>
+	internal static bool RecordsSwfsInstance(DirectoryReference metadataDir)
+	{
+		if (File.Exists(Path.Join(metadataDir.FullName, IOrphanedWorkspaceHandler.GuardFileName)))
+		{
+			return true;
+		}
+
+		string stateFile = Path.Join(metadataDir.FullName, StateFilename);
+		if (!File.Exists(stateFile))
+		{
+			return Directory.Exists(Path.Join(metadataDir.FullName, VfsSyncDirName));
+		}
+		if (!File.Exists(stateFile))
+		{
+			return false;
+		}
+		try
+		{
+			using JsonDocument document = JsonDocument.Parse(File.ReadAllText(stateFile));
+			return document.RootElement.ValueKind == JsonValueKind.Object
+				&& document.RootElement.TryGetProperty(nameof(State.SwfsInstance), out JsonElement marker)
+				&& marker.ValueKind == JsonValueKind.True;
+		}
+		catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+		{
+			return false;
+		}
+	}
+
+	/// <summary>
+	/// Releases the SWFS instance of a Lore workspace that conform is about to delete because no
+	/// current workspace claims it, such as after the agent changed pool or workspace type
+	/// </summary>
+	internal static async Task<OrphanedDirectoryAction> ReleaseOrphanedWorkspaceAsync(DirectoryReference metadataDir, Tracer tracer, ILogger logger, LoreVfsPreflight? preflight, CancellationToken cancellationToken)
+	{
+		if (!RecordsSwfsInstance(metadataDir))
+		{
+			return OrphanedDirectoryAction.NotHandled;
+		}
+
+		RpcAgentWorkspace workspace = new RpcAgentWorkspace { Identifier = metadataDir.GetDirectoryName() };
+		LoreMaterializerOptions options = new LoreMaterializerOptions(metadataDir.ParentDirectory!.FullName, workspace);
+		using LoreMaterializer materializer = new LoreMaterializer(options, tracer, logger, preflight);
+		materializer._holdsSwfsInstance = true;
+
+		LoreVfsDecision requiresService = new LoreVfsDecision(null, LoreVfsMode.Swfs, LoreVfsMode.Swfs, LoreVfsReason.Enabled);
+		LoreVfsDecision service = await materializer._preflight.EvaluateServiceAsync(requiresService, options.GetLoreExecutable(), logger, cancellationToken);
+		if (service.Effective == LoreVfsMode.Swfs && await materializer.ReleaseSwfsInstanceAsync(new LoreCli(service.ServiceBinaryPath!, UseService: true), cancellationToken))
+		{
+			return OrphanedDirectoryAction.Released;
+		}
+
+		// Not released. Leave it to the guard file, which conform honours by keeping the SWFS directory
+		// and deleting everything else - such as a files-on-disk clone from a fallback - so a stranded
+		// instance does not also strand the rest of the workspace's disk.
+		if (service.Effective != LoreVfsMode.Swfs)
+		{
+			logger.LogWarning("Cannot release the SWFS instance in {Dir} ({Reason}); deleting a mounted directory does not release it. {Remediation}",
+				metadataDir, service.Reason, service.Remediation ?? String.Empty);
+		}
+		return materializer.SetSwfsInstanceMarker(true) ? OrphanedDirectoryAction.NotHandled : OrphanedDirectoryAction.Keep;
+	}
 }
 
 /// <summary>
 /// Factory for LoreMaterializer
 /// </summary>
-class LoreMaterializerFactory(IServiceProvider serviceProvider) : IWorkspaceMaterializerFactory
+class LoreMaterializerFactory(IServiceProvider serviceProvider) : IWorkspaceMaterializerFactory, IOrphanedWorkspaceHandler
 {
+	/// <inheritdoc/>
+	public Task<OrphanedDirectoryAction> ReleaseOrphanedDirectoryAsync(DirectoryReference directory, ILogger logger, CancellationToken cancellationToken)
+	{
+		Tracer tracer = serviceProvider.GetRequiredService<Tracer>();
+		return LoreMaterializer.ReleaseOrphanedWorkspaceAsync(directory, tracer, logger, null, cancellationToken);
+	}
+
 	/// <inheritdoc/>
 	public async Task<IWorkspaceMaterializer?> CreateMaterializerAsync(string name, RpcAgentWorkspace workspaceInfo, DirectoryReference workspaceDir, bool forAutoSdk, CancellationToken cancellationToken)
 	{

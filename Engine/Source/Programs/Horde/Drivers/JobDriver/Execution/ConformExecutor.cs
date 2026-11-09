@@ -62,6 +62,135 @@ namespace JobDriver.Execution
 			return name == null || String.Equals(name, ManagedWorkspaceMaterializer.TypeName, StringComparison.OrdinalIgnoreCase);
 		}
 
+		/// <summary>
+		/// Offers each directory under the working directory that no workspace claims to every
+		/// <see cref="IOrphanedWorkspaceHandler"/>, before conform deletes it. A directory holding
+		/// <see cref="IOrphanedWorkspaceHandler.GuardFileName"/> that no handler released is kept, since
+		/// the driver that can release it may not be the one running this conform.
+		/// </summary>
+		/// <returns>Directories conform must leave in place</returns>
+		internal static async Task<List<DirectoryReference>> ReleaseOrphanedDirectoriesAsync(IEnumerable<IWorkspaceMaterializerFactory> factories, DirectoryReference workingDir, IReadOnlyCollection<DirectoryReference> workspaceDirs, ILogger logger, CancellationToken cancellationToken)
+		{
+			List<DirectoryReference> keepDirs = [];
+			if (!DirectoryReference.Exists(workingDir))
+			{
+				return keepDirs;
+			}
+
+			List<IOrphanedWorkspaceHandler> handlers = factories.OfType<IOrphanedWorkspaceHandler>().ToList();
+			HashSet<DirectoryReference> claimedDirs = new HashSet<DirectoryReference>(workspaceDirs);
+			foreach (DirectoryReference dir in DirectoryReference.EnumerateDirectories(workingDir))
+			{
+				if (claimedDirs.Contains(dir))
+				{
+					continue;
+				}
+
+				OrphanedDirectoryAction action = OrphanedDirectoryAction.NotHandled;
+				foreach (IOrphanedWorkspaceHandler handler in handlers)
+				{
+					try
+					{
+						action = await handler.ReleaseOrphanedDirectoryAsync(dir, logger, cancellationToken);
+					}
+					catch (Exception ex) when (ex is not OperationCanceledException)
+					{
+						// Deleting what a handler could not inspect may be the unrecoverable outcome; keeping it is not
+						logger.LogWarning(ex, "Keeping {Dir}: {Handler} failed to inspect it: {Message}", dir, handler.GetType().Name, ex.Message);
+						action = OrphanedDirectoryAction.Keep;
+					}
+					if (action != OrphanedDirectoryAction.NotHandled)
+					{
+						break;
+					}
+				}
+
+				FileReference guardFile = FileReference.Combine(dir, IOrphanedWorkspaceHandler.GuardFileName);
+				if (action == OrphanedDirectoryAction.NotHandled && FileReference.Exists(guardFile))
+				{
+					// Keep what the guard file names and reclaim the rest of the directory
+					List<string> guardedEntries = ReadGuardedEntries(guardFile, logger);
+					logger.LogWarning("Keeping {Entries} in {Dir}: it holds a resource an ordinary delete cannot release (see {GuardFile}), and no materializer loaded by this driver released it. A conform run by the driver that created it releases it.",
+						guardedEntries.Count > 0 ? String.Join(", ", guardedEntries) : "everything", dir, IOrphanedWorkspaceHandler.GuardFileName);
+					if (guardedEntries.Count > 0)
+					{
+						DeleteUnguardedEntries(dir, guardedEntries, logger);
+					}
+					action = OrphanedDirectoryAction.Keep;
+				}
+
+				if (action == OrphanedDirectoryAction.Keep)
+				{
+					keepDirs.Add(dir);
+				}
+			}
+			return keepDirs;
+		}
+
+		/// <summary>
+		/// Reads the entry names a guard file lists: one per line, '#' starts a comment. Names with a path
+		/// separator or naming a parent are ignored, so a guard can only protect its own directory's entries.
+		/// </summary>
+		internal static List<string> ReadGuardedEntries(FileReference guardFile, ILogger logger)
+		{
+			List<string> entries = [];
+			try
+			{
+				foreach (string line in FileReference.ReadAllLines(guardFile))
+				{
+					string name = line.Trim();
+					if (name.Length == 0 || name.StartsWith('#'))
+					{
+						continue;
+					}
+					if (name is "." or ".." || name.IndexOfAny(['/', '\\']) >= 0)
+					{
+						logger.LogWarning("Ignoring entry '{Entry}' in {GuardFile}: it must name an entry of the guard file's own directory", name, guardFile);
+						continue;
+					}
+					entries.Add(name);
+				}
+			}
+			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+			{
+				// Unreadable: protect the whole directory
+				logger.LogWarning(ex, "Could not read {GuardFile}; keeping its whole directory: {Message}", guardFile, ex.Message);
+				entries.Clear();
+			}
+			return entries;
+		}
+
+		/// <summary>
+		/// Deletes every entry of an orphaned directory except the guard file and the entries it names.
+		/// Best effort: an entry that cannot be deleted is reported and left for the next conform.
+		/// </summary>
+		static void DeleteUnguardedEntries(DirectoryReference dir, List<string> guardedEntries, ILogger logger)
+		{
+			HashSet<string> keep = new HashSet<string>(guardedEntries, StringComparer.OrdinalIgnoreCase) { IOrphanedWorkspaceHandler.GuardFileName };
+			foreach (FileSystemInfo entry in dir.ToDirectoryInfo().EnumerateFileSystemInfos())
+			{
+				if (keep.Contains(entry.Name))
+				{
+					continue;
+				}
+				try
+				{
+					if (entry is DirectoryInfo subDir)
+					{
+						FileUtils.ForceDeleteDirectory(new DirectoryReference(subDir), usePosixFallback: true, logger);
+					}
+					else
+					{
+						FileUtils.ForceDeleteFile(new FileReference((FileInfo)entry), usePosixFallback: true, logger);
+					}
+				}
+				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or WrappedFileOrDirectoryException)
+				{
+					logger.LogWarning(ex, "Could not delete {Entry}: {Message}", entry.FullName, ex.Message);
+				}
+			}
+		}
+
 		async Task ExecuteInternalAsync(CancellationToken cancellationToken)
 		{
 			_logger.LogInformation("Conforming, lease {LeaseId}", _leaseId);
@@ -115,6 +244,10 @@ namespace JobDriver.Execution
 				// Run the conform task
 				if (isExecutorConformCompatible && _driverSettings.PerforceExecutor.RunConform)
 				{
+					// Both conform paths delete every directory no workspace claims. Let factories whose
+					// workspaces an ordinary delete cannot remove release them first, or keep them.
+					workspaceMetadataDirs.AddRange(await ReleaseOrphanedDirectoriesAsync(_materializerFactories, _workingDir, workspaceMetadataDirs, _logger, cancellationToken));
+
 					if (managedWorkspaces.Count > 0)
 					{
 						_logger.LogInformation("Conforming ManagedWorkspaces...");
