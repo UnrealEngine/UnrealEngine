@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MaterialBakingModule.h"
+#include "MaterialBakingReadback.h"
 #include "ContentStreaming.h"
 #include "MaterialRenderItem.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -18,6 +19,7 @@
 #include "Async/ParallelFor.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Logging/StructuredLog.h"
 #include "RenderingThread.h"
 #include "RHISurfaceDataConversion.h"
 #include "SceneView.h"
@@ -273,8 +275,13 @@ namespace
 	}
 }
 
+int32 IMaterialBakingModule::GetMaxBakeTextureSize()
+{
+	return 1 << (MAX_TEXTURE_MIP_COUNT - 1);
+}
+
 /** Helper for emissive color conversion to Output */
-static void ProcessEmissiveOutput(const FFloat16Color* Color16, int32 Color16Pitch, const FIntPoint& OutputSize, TArray<FColor>& Output, float& EmissiveScale, const FColor& BackgroundColor);
+static void ProcessEmissiveOutput(const FFloat16Color* Color16, int32 Color16Pitch, const FIntPoint& OutputSize, TArray<FColor>& Output, float& EmissiveScale, const FColor& BackgroundColor, const FFloat16Color& BackgroundColor16);
 
 void FMaterialBakingModule::StartupModule()
 {
@@ -344,8 +351,9 @@ uint32 FMaterialBakingModule::GetCRC() const
 	bool bUseEmissiveHDR = bEmissiveHDR;
 	Ar << bUseEmissiveHDR;
 
-	uint8 ColorSpace = DefaultColorSpace;
-	Ar << ColorSpace;
+	// Preserve the historical CRC encoding: Linear = 0, sRGB = 1.
+	uint8 LegacyColorSpace = GlobalLinearBakeMode == EMaterialBakeLinearMode::Corrected ? 0 : 1;
+	Ar << LegacyColorSpace;
 
 	int32 VTWarmupFrames = CVarMaterialBakingVTWarmupFrames.GetValueOnAnyThread();
 	Ar << VTWarmupFrames;
@@ -356,10 +364,35 @@ uint32 FMaterialBakingModule::GetCRC() const
 	return Ar.GetCrc();
 }
 
+static bool IsHDRBakeFormat(EPixelFormat Format)
+{
+	return Format == PF_FloatRGBA;
+}
+
+static bool IsLinearBakeForPolicy(const FMaterialPropertyEx& Property, EMaterialBakeLinearMode LinearBakeMode)
+{
+	check(LinearBakeMode != EMaterialBakeLinearMode::Default);
+	if (LinearBakeMode == EMaterialBakeLinearMode::Corrected)
+	{
+		return Property != FMaterialPropertyEx(MP_BaseColor)
+			&& Property != FMaterialPropertyEx(MP_SubsurfaceColor)
+			&& Property != FMaterialPropertyEx::TransmittanceColor;
+	}
+
+	return Property == FMaterialPropertyEx(MP_EmissiveColor)
+		|| Property == FMaterialPropertyEx(MP_Normal)
+		|| Property == FMaterialPropertyEx(MP_Refraction)
+		|| Property == FMaterialPropertyEx(MP_Opacity)
+		|| Property == FMaterialPropertyEx(MP_OpacityMask)
+		|| Property == FMaterialPropertyEx(MP_ShadingModel)
+		|| Property == FMaterialPropertyEx::ClearCoatBottomNormal;
+}
+
 FMaterialDataEx ToMaterialDataEx(const FMaterialData& MaterialData)
 {
 	FMaterialDataEx MaterialDataEx;
 	MaterialDataEx.Material = MaterialData.Material;
+	MaterialDataEx.LinearBakeMode = MaterialData.LinearBakeMode;
 	MaterialDataEx.bPerformBorderSmear = MaterialData.bPerformBorderSmear;
 	MaterialDataEx.bPerformShrinking = MaterialData.bPerformShrinking;
 	MaterialDataEx.bTangentSpaceNormal = MaterialData.bTangentSpaceNormal;
@@ -368,6 +401,10 @@ FMaterialDataEx ToMaterialDataEx(const FMaterialData& MaterialData)
 	for (const TPair<EMaterialProperty, FIntPoint>& PropertySizePair : MaterialData.PropertySizes)
 	{
 		MaterialDataEx.PropertySizes.Add(PropertySizePair.Key, PropertySizePair.Value);
+	}
+	for (const TPair<EMaterialProperty, EMaterialBakeOutputMode>& OutputModePair : MaterialData.PerPropertyOutputMode)
+	{
+		MaterialDataEx.PerPropertyOutputMode.Add(OutputModePair.Key, OutputModePair.Value);
 	}
 	return MaterialDataEx;
 }
@@ -464,7 +501,6 @@ public:
 		, MaterialSettings(InMaterialSettings)
 		, MeshSettings(InMeshSettings)
 		, bSaveIntermediateTextures(CVarSaveIntermediateTextures.GetValueOnAnyThread() == 1)
-		, bEmissiveHDR(InMaterialBakingModule.bEmissiveHDR)
 	{
 		checkf(MaterialSettings.Num() == MeshSettings.Num(), TEXT("Number of material settings does not match that of MeshSettings"));
 
@@ -545,23 +581,120 @@ public:
 protected:
 	void PrepareBakeOutput(FMaterialDataEx* InMaterialSettings, FBakeOutputEx& BakeOutput)
 	{
+		BakeOutput = FBakeOutputEx();
 		BakeOutput.PropertySizes = InMaterialSettings->PropertySizes;
 
 		for (const auto& [Property, Size] : BakeOutput.PropertySizes)
 		{
-			BakeOutput.PropertyData.Add(Property);
-			if (bEmissiveHDR && Property == MP_EmissiveColor)
+			const EMaterialBakeOutputMode OutputMode = MaterialBakingModule.GetEffectiveOutputMode(*InMaterialSettings, Property);
+
+			if (OutputMode != EMaterialBakeOutputMode::HDR)
+			{
+				BakeOutput.PropertyData.Add(Property);
+			}
+
+			if (OutputMode != EMaterialBakeOutputMode::SDR)
 			{
 				BakeOutput.HDRPropertyData.Add(Property);
 			}
 
-			BakeOutput.PropertyIsLinearColor.Add(Property, MaterialBakingModule.IsLinearBake(Property));
+			BakeOutput.PropertyIsLinearColor.Add(Property, MaterialBakingModule.IsLinearBakeForRequest(*InMaterialSettings, Property));
 		}
 	}
 
-	UTextureRenderTarget2D* CreateRenderTarget(FMaterialPropertyEx InProperty, const FIntPoint& InTargetSize, bool bInUsePooledRenderTargets, const FColor& BackgroundColor)
+	void ConvertFloatToSDR(const FMaterialDataEx& Settings, const FMaterialPropertyEx& Property, const FFloat16Color* Pixels, int32 RowPitchPixels, const FFloat16Color& BackgroundColor, FBakeOutputEx& OutBakeOutput)
 	{
-		return MaterialBakingModule.CreateRenderTarget(InProperty, InTargetSize, bInUsePooledRenderTargets, BackgroundColor);
+		TArray<FColor>& Colors = OutBakeOutput.PropertyData.FindChecked(Property);
+		const FIntPoint Size = OutBakeOutput.PropertySizes.FindChecked(Property);
+
+		// Emissive needs special handling because it legitimately outputs values greater than 1.
+		//
+		// EmissiveScale captures the full range so that it can be reconstructed by a caller.
+		if (Property.Type == MP_EmissiveColor)
+		{
+			ProcessEmissiveOutput(Pixels, RowPitchPixels, Size, Colors, OutBakeOutput.EmissiveScale, Settings.BackgroundColor, BackgroundColor);
+			return;
+		}
+
+		// Non-emissive outputs get a straightforward conversion to SDR
+		Colors.SetNumUninitialized(Size.X * Size.Y);
+		const bool bEncodeSRGB = !OutBakeOutput.PropertyIsLinearColor.FindChecked(Property);
+		for (int32 Y = 0; Y < Size.Y; ++Y)
+		{
+			for (int32 X = 0; X < Size.X; ++X)
+			{
+				const FFloat16Color& Pixel = Pixels[Y * RowPitchPixels + X];
+				Colors[Y * Size.X + X] = FLinearColor(Pixel.R.GetFloat(), Pixel.G.GetFloat(), Pixel.B.GetFloat(), Pixel.A.GetFloat()).ToFColor(bEncodeSRGB);
+			}
+		}
+	}
+
+	void CopyMappedPropertyPixels(const FMaterialDataEx& Settings, const FMaterialPropertyEx& Property, EPixelFormat Format, void* Data, int32 RowPitchPixels, const FFloat16Color& BackgroundColor, FBakeOutputEx& OutBakeOutput)
+	{
+		const FIntPoint Size = OutBakeOutput.PropertySizes.FindChecked(Property);
+		if (IsHDRBakeFormat(Format))
+		{
+			if (TArray<FFloat16Color>* HDRPixels = OutBakeOutput.HDRPropertyData.Find(Property))
+			{
+				HDRPixels->SetNumUninitialized(Size.X * Size.Y);
+				ConvertRawR16G16B16A16FDataToFFloat16Color(Size.X, Size.Y, static_cast<uint8*>(Data), RowPitchPixels * sizeof(FFloat16Color), HDRPixels->GetData());
+			}
+			else
+			{
+				ConvertFloatToSDR(Settings, Property, static_cast<const FFloat16Color*>(Data), RowPitchPixels, BackgroundColor, OutBakeOutput);
+			}
+		}
+		else
+		{
+			check(Format == PF_B8G8R8A8);
+			TArray<FColor>& Colors = OutBakeOutput.PropertyData.FindChecked(Property);
+			Colors.SetNumUninitialized(Size.X * Size.Y);
+			ConvertRawB8G8R8A8DataToFColor(Size.X, Size.Y, static_cast<uint8*>(Data), RowPitchPixels * sizeof(FColor), Colors.GetData());
+		}
+	}
+
+	void FinalizeProperty(const FMaterialDataEx& Settings, const FMaterialPropertyEx& Property, const FFloat16Color& BackgroundColor, FBakeOutputEx& OutBakeOutput)
+	{
+		FIntPoint& Size = OutBakeOutput.PropertySizes.FindChecked(Property);
+		TArray<FFloat16Color>* HDRPixels = OutBakeOutput.HDRPropertyData.Find(Property);
+
+		// When both representations are returned, HDR stays raw and only SDR is processed.
+		const bool bProcessHDR = HDRPixels && !OutBakeOutput.PropertyData.Contains(Property);
+		if (bProcessHDR)
+		{
+			if (Settings.bPerformShrinking)
+			{
+				FMaterialBakingHelpers::PerformShrinking(*HDRPixels, Size.X, Size.Y, BackgroundColor);
+			}
+
+			if (Settings.bPerformBorderSmear)
+			{
+				FMaterialBakingHelpers::PerformUVBorderSmearAndShrink(*HDRPixels, Size.X, Size.Y, BackgroundColor);
+			}
+		}
+		else
+		{
+			if (HDRPixels)
+			{
+				ConvertFloatToSDR(Settings, Property, HDRPixels->GetData(), Size.X, BackgroundColor, OutBakeOutput);
+			}
+
+			TArray<FColor>& Colors = OutBakeOutput.PropertyData.FindChecked(Property);
+			if (Settings.bPerformShrinking)
+			{
+				FMaterialBakingHelpers::PerformShrinking(Colors, Size.X, Size.Y, Settings.BackgroundColor);
+			}
+
+			if (Settings.bPerformBorderSmear)
+			{
+				FMaterialBakingHelpers::PerformUVBorderSmearAndShrink(Colors, Size.X, Size.Y, Settings.BackgroundColor);
+			}
+		}
+	}
+
+	UTextureRenderTarget2D* CreateRenderTarget(const FMaterialDataEx& InMaterialSettings, FMaterialPropertyEx InProperty, const FIntPoint& InTargetSize, bool bInUsePooledRenderTargets)
+	{
+		return MaterialBakingModule.CreateRenderTarget(InMaterialSettings, InProperty, InTargetSize, bInUsePooledRenderTargets);
 	}
 
 	void SaveIntermediateTextures(const FBakeOutputEx& BakeOutput, const FMaterialPropertyEx& Property, const FString& FilenameString)
@@ -570,7 +703,8 @@ protected:
 		// If saving intermediates is turned on
 		if (bSaveIntermediateTextures)
 		{
-			if (!BakeOutput.PropertyData[Property].IsEmpty())
+			const TArray<FColor>* Colors = BakeOutput.PropertyData.Find(Property);
+			if (Colors && !Colors->IsEmpty())
 			{
 				static int32 SaveCount = 0;
 				TRACE_CPUPROFILER_EVENT_SCOPE(SaveIntermediateTextures)
@@ -578,7 +712,7 @@ protected:
 
 				const FString DirectoryPath = FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir() + TEXT("MaterialBaking/"));
 				FString FullPath = FString::Printf(TEXT("%s%s-%d-%s.bmp"), *DirectoryPath, *FilenameString, SaveCount++, *TrimmedPropertyName);
-				FFileHelper::CreateBitmap(*FullPath, BakeOutput.PropertySizes[Property].X, BakeOutput.PropertySizes[Property].Y, BakeOutput.PropertyData[Property].GetData());
+				FFileHelper::CreateBitmap(*FullPath, BakeOutput.PropertySizes[Property].X, BakeOutput.PropertySizes[Property].Y, Colors->GetData());
 			}
 		}
 #endif
@@ -773,7 +907,6 @@ protected:
 	const TArray<FMaterialDataEx*>& MaterialSettings;
 	const TArray<FMeshData*>& MeshSettings;
 	const bool bSaveIntermediateTextures;
-	const bool bEmissiveHDR;
 
 	// Distance between the command sent to rendering and the GPU read-back of the result
 	// to minimize sync time waiting on GPU.
@@ -802,7 +935,7 @@ public:
 		{
 			FMaterialDataEx* DefaultMaterialData = MaterialSettings[0];
 
-			// Single output path can only work if all materials settings share the same properties
+			// The first material defines the shared targets; later materials may contribute to a subset.
 			for (const FMaterialDataEx* MaterialData : MaterialSettings)
 			{
 				for (const auto& [Property, Size] : MaterialData->PropertySizes)
@@ -824,7 +957,7 @@ public:
 				// Skip pooling, all materials will be baked to the same set of render targets
 				const bool bUsePooledRenderTargets = false;
 
-				UTextureRenderTarget2D* RenderTarget = CreateRenderTarget(Property, Size, bUsePooledRenderTargets, DefaultMaterialData->BackgroundColor);
+				UTextureRenderTarget2D* RenderTarget = CreateRenderTarget(*DefaultMaterialData, Property, Size, bUsePooledRenderTargets);
 				RenderTargets.Emplace(Property, RenderTarget);
 			}
 		}
@@ -843,31 +976,48 @@ public:
 			for (auto& [Property, RenderTarget] : RenderTargets)
 			{
 				FRenderTarget* RTResource = RenderTarget->GameThread_GetRenderTargetResource();
-				check(RTResource);
-
-				if (Property.Type != MP_EmissiveColor)
+				const FIntPoint Size = Output.PropertySizes.FindChecked(Property);
+				const FFloat16Color BackgroundColor(RenderTarget->ClearColor);
+				bool bSucceeded = RTResource && RTResource->GetSizeXY() == Size;
+				if (bSucceeded)
 				{
-					RTResource->ReadPixels(Output.PropertyData[Property]);
-				}
-				else
-				{
-					TArray<FFloat16Color> OutputHDRColor;
-					RTResource->ReadFloat16Pixels(OutputHDRColor);
-					
-					int32 Color16PitchPixels = Output.PropertySizes[Property].X;
-					ProcessEmissiveOutput(OutputHDRColor.GetData(), Color16PitchPixels, Output.PropertySizes[Property], Output.PropertyData[Property], Output.EmissiveScale, DefaultMaterialData->BackgroundColor);
-					
-					if (bEmissiveHDR)
+					if (IsHDRBakeFormat(RenderTarget->GetFormat()))
 					{
-						Output.HDRPropertyData[Property] = MoveTemp(OutputHDRColor);
+						const auto ReadPixels = [RTResource](TArray<FFloat16Color>& OutPixels)
+						{
+							return RTResource->ReadFloat16Pixels(OutPixels);
+						};
+						if (TArray<FFloat16Color>* HDRPixels = Output.HDRPropertyData.Find(Property))
+						{
+							bSucceeded = FMaterialBakingReadback::TryReadPixels(Size, *HDRPixels, ReadPixels);
+						}
+						else
+						{
+							TArray<FFloat16Color> Pixels;
+							bSucceeded = FMaterialBakingReadback::TryReadPixels(Size, Pixels, ReadPixels);
+							if (bSucceeded)
+							{
+								ConvertFloatToSDR(*DefaultMaterialData, Property, Pixels.GetData(), Size.X, BackgroundColor, Output);
+							}
+						}
+					}
+					else
+					{
+						check(RenderTarget->GetFormat() == PF_B8G8R8A8);
+						bSucceeded = FMaterialBakingReadback::TryReadPixels(Size, Output.PropertyData.FindChecked(Property), [RTResource](TArray<FColor>& OutPixels)
+						{
+							return RTResource->ReadPixels(OutPixels);
+						});
 					}
 				}
-
-				if (DefaultMaterialData->bPerformBorderSmear)
+				if (!bSucceeded)
 				{
-					// This will resize the output to a single pixel if the result is monochrome.
-					FMaterialBakingHelpers::PerformUVBorderSmearAndShrink(Output.PropertyData[Property], Output.PropertySizes[Property].X, Output.PropertySizes[Property].Y, DefaultMaterialData->BackgroundColor);
+					UE_LOGFMT(LogMaterialBaking, Error, "Material bake readback failed for {Property} at {Width}x{Height} in {Material}; no results were returned.", Property.ToString(), Size.X, Size.Y, GetPathNameSafe(DefaultMaterialData->Material));
+					Output = FBakeOutputEx();
+					break;
 				}
+
+				FinalizeProperty(*DefaultMaterialData, Property, BackgroundColor, Output);
 
 				SaveIntermediateTextures(Output, Property, TEXT("Final"));
 			}
@@ -933,7 +1083,7 @@ public:
 		FlushRenderingCommands();
 
 		// Wait for any remaining final processing tasks
-		while (NumTasks.Load(EMemoryOrder::Relaxed) > 0)
+		while (NumTasks.Load() > 0)
 		{
 			FPlatformProcess::Sleep(0.1f);
 		}
@@ -950,6 +1100,13 @@ public:
 
 		// Wait for StagingBufferPool clear to have executed before exiting the function
 		FlushRenderingCommands();
+
+		// If any readbacks failed, wait until the output array is no longer being written to, 
+		// and then clear it to prevent callers from seeing invalid results.
+		if (bReadbackFailed.Load())
+		{
+			Output.Reset();
+		}
 	}
 
 private:
@@ -968,51 +1125,34 @@ private:
 				// Prepare a lambda for final processing that will be executed asynchronously
 				NumTasks++;
 				auto FinalProcessing_AnyThread =
-					[this, CurrentMaterialSettings, &CurrentOutput, Property](FTextureRHIRef& StagingBuffer, void* Data, int32 DataWidth, int32 DataHeight)
+					[this, CurrentMaterialSettings, &CurrentOutput, Property, BackgroundColor = FFloat16Color(RenderTarget->ClearColor)](FTextureRHIRef& StagingBuffer, void* Data, int32 DataWidth, int32 DataHeight)
 					{
 						TRACE_CPUPROFILER_EVENT_SCOPE(FinalProcessing)
 
-						TArray<FColor>& OutputColor = CurrentOutput.PropertyData[Property];
-						FIntPoint& OutputSize = CurrentOutput.PropertySizes[Property];
+						const FIntPoint OutputSize = CurrentOutput.PropertySizes.FindChecked(Property);
+						const bool bSucceeded = StagingBuffer->GetDesc().Extent == OutputSize
+							&& FMaterialBakingReadback::TryCopyMappedPixels(OutputSize, Data, DataWidth, DataHeight,
+								[this, &CurrentMaterialSettings, &CurrentOutput, &StagingBuffer, Property, Data, DataWidth, BackgroundColor]()
+								{
+									CopyMappedPropertyPixels(CurrentMaterialSettings, Property, StagingBuffer->GetFormat(), Data, DataWidth, BackgroundColor, CurrentOutput);
+								});
 
-						OutputColor.SetNum(OutputSize.X * OutputSize.Y);
-
-						if (Property.Type == MP_EmissiveColor)
+						if (Data)
 						{
-							// Only one thread will write to CurrentOutput.EmissiveScale since there can be only one emissive channel property per FBakeOutputEx
-							ProcessEmissiveOutput((const FFloat16Color*)Data, DataWidth, OutputSize, OutputColor, CurrentOutput.EmissiveScale, CurrentMaterialSettings.BackgroundColor);
+							StagingBufferPool.ReleaseStagingBufferForUnmap_AnyThread(StagingBuffer);
+						}
 
-							if (bEmissiveHDR)
-							{
-								TArray<FFloat16Color>& OutputHDRColor = CurrentOutput.HDRPropertyData[Property];
-								OutputHDRColor.SetNum(OutputSize.X * OutputSize.Y);
-								ConvertRawR16G16B16A16FDataToFFloat16Color(OutputSize.X, OutputSize.Y, (uint8*)Data, DataWidth * sizeof(FFloat16Color), OutputHDRColor.GetData());
-							}
+						if (bSucceeded)
+						{
+							FinalizeProperty(CurrentMaterialSettings, Property, BackgroundColor, CurrentOutput);
+							SaveIntermediateTextures(CurrentOutput, Property, *CurrentMaterialSettings.Material->GetName());
 						}
 						else
 						{
-							TRACE_CPUPROFILER_EVENT_SCOPE(ConvertRawB8G8R8A8DataToFColor)
-
-							check(StagingBuffer->GetFormat() == PF_B8G8R8A8);
-							ConvertRawB8G8R8A8DataToFColor(OutputSize.X, OutputSize.Y, (uint8*)Data, DataWidth * sizeof(FColor), OutputColor.GetData());
+							bReadbackFailed.Store(true);
+							UE_LOGFMT(LogMaterialBaking, Error, "Material bake readback failed for {Property} at {Width}x{Height} in {Material}; no results were returned.", Property.ToString(), OutputSize.X, OutputSize.Y, GetPathNameSafe(CurrentMaterialSettings.Material));
 						}
 
-						// We can't unmap ourself since we're not on the render thread
-						StagingBufferPool.ReleaseStagingBufferForUnmap_AnyThread(StagingBuffer);
-
-						if (CurrentMaterialSettings.bPerformShrinking)
-						{
-							FMaterialBakingHelpers::PerformShrinking(OutputColor, OutputSize.X, OutputSize.Y, CurrentMaterialSettings.BackgroundColor);
-						}
-
-						if (CurrentMaterialSettings.bPerformBorderSmear)
-						{
-							// This will resize the output to a single pixel if the result is monochrome.
-							FMaterialBakingHelpers::PerformUVBorderSmearAndShrink(OutputColor, OutputSize.X, OutputSize.Y, CurrentMaterialSettings.BackgroundColor);
-						}
-	
-						SaveIntermediateTextures(CurrentOutput, Property, *CurrentMaterialSettings.Material->GetName());
-	
 						NumTasks--;
 					};
 
@@ -1029,7 +1169,8 @@ private:
 						TRACE_CPUPROFILER_EVENT_SCOPE(MapAndEnqueue)
 
 						void* Data = nullptr;
-						int32 Width; int32 Height;
+						int32 Width = 0;
+						int32 Height = 0;
 						RHICmdList.MapStagingSurface(StagingBufferRef, GPUFence.GetReference(), Data, Width, Height);
 
 						// Schedule the copy and processing on another thread to free up the render thread as much as possible
@@ -1057,7 +1198,7 @@ private:
 		// It is safe to reuse the same render targets for each draw pass since they all execute sequentially on the GPU and are copied to staging buffers before
 		// being reused.
 		const bool bUsePooledRenderTargets = true;
-		return CreateRenderTarget(InMaterialProperty, InRequiredSize, bUsePooledRenderTargets, InMaterialSettings.BackgroundColor);
+		return CreateRenderTarget(InMaterialSettings, InMaterialProperty, InRequiredSize, bUsePooledRenderTargets);
 	}
 
 private:
@@ -1073,16 +1214,94 @@ private:
 	FPipelineContext PipelineContext[PipelineDepth];
 
 	TAtomic<uint32>    NumTasks = 0;
+	TAtomic<bool> bReadbackFailed = false;
 	FStagingBufferPool StagingBufferPool;
 
 	TArray<FBakeOutputEx>& Output;
 };
+
+bool FMaterialBakingModule::AreMaterialSettingsValid(const TArray<FMaterialDataEx*>& MaterialSettings, bool bSingleOutput) const
+{
+	const FMaterialDataEx* SharedSettings = bSingleOutput && !MaterialSettings.IsEmpty() ? MaterialSettings[0] : nullptr;
+	for (const FMaterialDataEx* Settings : MaterialSettings)
+	{
+		if (!Settings)
+		{
+			UE_LOGFMT(LogMaterialBaking, Error, "Material baking requires non-null material settings.");
+			return false;
+		}
+		for (const TPair<FMaterialPropertyEx, FIntPoint>& PropertySize : Settings->PropertySizes)
+		{
+			if (!FMaterialBakingReadback::IsSizeValid(PropertySize.Value))
+			{
+				UE_LOGFMT(LogMaterialBaking, Error, "Invalid material bake size {Width}x{Height} for {Property}; each axis must be between 1 and {MaxSize}.",
+					PropertySize.Value.X, PropertySize.Value.Y, PropertySize.Key.ToString(), IMaterialBakingModule::GetMaxBakeTextureSize());
+				return false;
+			}
+		}
+		for (const TPair<FMaterialPropertyEx, EMaterialBakeOutputMode>& OutputMode : Settings->PerPropertyOutputMode)
+		{
+			if (OutputMode.Value != EMaterialBakeOutputMode::SDR && OutputMode.Value != EMaterialBakeOutputMode::HDR && OutputMode.Value != EMaterialBakeOutputMode::RawHDRAndSDR)
+			{
+				UE_LOGFMT(LogMaterialBaking, Error, "Unsupported material bake output mode {Mode} for {Property}; supported modes are SDR, HDR, and RawHDRAndSDR.", static_cast<int32>(OutputMode.Value), OutputMode.Key.ToString());
+				return false;
+			}
+		}
+
+		if (SharedSettings)
+		{
+			if (Settings->bPerformBorderSmear != SharedSettings->bPerformBorderSmear
+				|| Settings->bPerformShrinking != SharedSettings->bPerformShrinking
+				|| Settings->bTangentSpaceNormal != SharedSettings->bTangentSpaceNormal
+				|| Settings->BlendMode != SharedSettings->BlendMode
+				|| Settings->BackgroundColor != SharedSettings->BackgroundColor)
+			{
+				UE_LOGFMT(LogMaterialBaking, Error, "Single-output material bakes require matching processing settings.");
+				return false;
+			}
+
+			for (const TPair<FMaterialPropertyEx, FIntPoint>& PropertySize : Settings->PropertySizes)
+			{
+				const FIntPoint* SharedSize = SharedSettings->PropertySizes.Find(PropertySize.Key);
+				if (!SharedSize || *SharedSize != PropertySize.Value)
+				{
+					UE_LOGFMT(LogMaterialBaking, Error, "Single-output material bakes require requested properties and sizes to match the first material.");
+					return false;
+				}
+				
+				const EMaterialBakeOutputMode OutputMode = GetEffectiveOutputMode(*Settings, PropertySize.Key);
+				if (OutputMode != GetEffectiveOutputMode(*SharedSettings, PropertySize.Key))
+				{
+					UE_LOGFMT(LogMaterialBaking, Error, "Single-output material bakes require matching effective output modes for {Property}.", PropertySize.Key.ToString());
+					return false;
+				}
+
+				if (IsLinearBakeForRequest(*Settings, PropertySize.Key) != IsLinearBakeForRequest(*SharedSettings, PropertySize.Key))
+				{
+					const bool bReturnsSDR = OutputMode != EMaterialBakeOutputMode::HDR;
+					if (bReturnsSDR || GetEffectiveClearColor(*Settings, PropertySize.Key) != GetEffectiveClearColor(*SharedSettings, PropertySize.Key))
+					{
+						UE_LOGFMT(LogMaterialBaking, Error, "Single-output material bakes require matching effective color spaces for {Property}.", PropertySize.Key.ToString());
+						return false;
+					}
+				}
+			}
+		}
+	}
+	return true;
+}
 
 void FMaterialBakingModule::BakeMaterials(const TArray<FMaterialDataEx*>& MaterialSettings, const TArray<FMeshData*>& MeshSettings, FBakeOutputEx& Output)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialBakingModule::BakeMaterials)
 
 	TGuardValue<bool> GuardIsBaking(bIsBakingMaterials, true);
+
+	Output = FBakeOutputEx();
+	if (!AreMaterialSettingsValid(MaterialSettings, true))
+	{
+		return;
+	}
 
 	FMaterialBakingProcessorSingleOutput MaterialBakingProcessor(*this, MaterialSettings, MeshSettings, Output);
 	MaterialBakingProcessor.BakeMaterials();
@@ -1094,6 +1313,12 @@ void FMaterialBakingModule::BakeMaterials(const TArray<FMaterialDataEx*>& Materi
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialBakingModule::BakeMaterials)
 
 	TGuardValue<bool> GuardIsBaking(bIsBakingMaterials, true);
+
+	Output.Reset();
+	if (!AreMaterialSettingsValid(MaterialSettings, false))
+	{
+		return;
+	}
 
 	FMaterialBakingProcessorMultiOutput MaterialBakingProcessor(*this, MaterialSettings, MeshSettings, Output);
 	MaterialBakingProcessor.BakeMaterials();
@@ -1133,33 +1358,19 @@ void FMaterialBakingModule::SetEmissiveHDR(bool bHDR)
 
 void FMaterialBakingModule::SetLinearBake(bool bCorrectLinear)
 {
-	// PerPropertyGamma ultimately sets whether the render target is linear
-	PerPropertyColorSpace.Reset();
-	if (bCorrectLinear)
-	{
-		DefaultColorSpace = EPropertyColorSpace::Linear;
-		PerPropertyColorSpace.Add(MP_BaseColor, EPropertyColorSpace::sRGB);
-		PerPropertyColorSpace.Add(MP_SubsurfaceColor, EPropertyColorSpace::sRGB);
-		PerPropertyColorSpace.Add(FMaterialPropertyEx::TransmittanceColor, EPropertyColorSpace::sRGB);
-	}
-	else
-	{
-		DefaultColorSpace = EPropertyColorSpace::sRGB;
-		PerPropertyColorSpace.Add(MP_EmissiveColor, EPropertyColorSpace::Linear); // Always linear because it uses HDR
-		PerPropertyColorSpace.Add(MP_Normal, EPropertyColorSpace::Linear);
-		PerPropertyColorSpace.Add(MP_Refraction, EPropertyColorSpace::Linear);
-		PerPropertyColorSpace.Add(MP_Opacity, EPropertyColorSpace::Linear);
-		PerPropertyColorSpace.Add(MP_OpacityMask, EPropertyColorSpace::Linear);
-		PerPropertyColorSpace.Add(MP_ShadingModel, EPropertyColorSpace::Linear);
-		PerPropertyColorSpace.Add(FMaterialPropertyEx::ClearCoatBottomNormal, EPropertyColorSpace::Linear);
-	}
+	GlobalLinearBakeMode = bCorrectLinear ? EMaterialBakeLinearMode::Corrected : EMaterialBakeLinearMode::Legacy;
 }
 
 bool FMaterialBakingModule::IsLinearBake(FMaterialPropertyEx Property)
 {
-	const EPropertyColorSpace* OverrideColorSpace = PerPropertyColorSpace.Find(Property);
-	const EPropertyColorSpace ColorSpace = OverrideColorSpace ? *OverrideColorSpace : DefaultColorSpace;
-	return ColorSpace == EPropertyColorSpace::Linear;
+	return IsLinearBakeForPolicy(Property, GlobalLinearBakeMode);
+}
+
+bool FMaterialBakingModule::IsLinearBakeForRequest(const FMaterialDataEx& MaterialSettings, const FMaterialPropertyEx& Property) const
+{
+	const EMaterialBakeLinearMode EffectiveMode = MaterialSettings.LinearBakeMode == EMaterialBakeLinearMode::Default
+		? GlobalLinearBakeMode : MaterialSettings.LinearBakeMode;
+	return IsLinearBakeForPolicy(Property, EffectiveMode);
 }
 
 void FMaterialBakingModule::CleanupMaterialProxies()
@@ -1179,31 +1390,88 @@ void FMaterialBakingModule::CleanupRenderTargets()
 	RenderTargetPool.Empty();
 }
 
-UTextureRenderTarget2D* FMaterialBakingModule::CreateRenderTarget(FMaterialPropertyEx InProperty, const FIntPoint& InTargetSize, bool bInUsePooledRenderTargets, const FColor& BackgroundColor)
+void FMaterialBakingModule::ReleaseResources()
+{
+	// Release GPU resources now without waiting for a GC. 
+	//
+	// Callers can use this function to immediately reclaim memory, which can be significant for 
+	// large bakes.
+	//
+	// Bakes flush rendering before returning, so these targets will definitely not be in use.
+	for (TStrongObjectPtr<UTextureRenderTarget2D>& RenderTarget : RenderTargetPool)
+	{
+		if (RenderTarget.IsValid())
+		{
+			RenderTarget->ReleaseResource();
+		}
+	}
+
+	CleanupRenderTargets();
+	CleanupMaterialProxies();
+}
+
+EMaterialBakeOutputMode FMaterialBakingModule::GetEffectiveOutputMode(const FMaterialDataEx& MaterialSettings, const FMaterialPropertyEx& Property) const
+{
+	if (const EMaterialBakeOutputMode* OutputMode = MaterialSettings.PerPropertyOutputMode.Find(Property))
+	{
+		return *OutputMode;
+	}
+
+	return Property.Type == MP_EmissiveColor && bEmissiveHDR ? EMaterialBakeOutputMode::RawHDRAndSDR : EMaterialBakeOutputMode::SDR;
+}
+
+EPixelFormat FMaterialBakingModule::GetEffectivePixelFormat(const FMaterialDataEx& MaterialSettings, const FMaterialPropertyEx& Property) const
+{
+	if (GetEffectiveOutputMode(MaterialSettings, Property) != EMaterialBakeOutputMode::SDR)
+	{
+		return PF_FloatRGBA;
+	}
+
+	if (const EPixelFormat* DefaultFormat = PerPropertyFormat.Find(Property))
+	{
+		return *DefaultFormat;
+	}
+
+	return PF_B8G8R8A8;
+}
+
+FLinearColor FMaterialBakingModule::GetEffectiveClearColor(const FMaterialDataEx& MaterialSettings, const FMaterialPropertyEx& Property) const
+{
+	const bool bLinearSDR = IsLinearBakeForRequest(MaterialSettings, Property);
+	const FColor& BackgroundColor = MaterialSettings.BackgroundColor;
+	FLinearColor ClearColor = bLinearSDR ? BackgroundColor.ReinterpretAsLinear() : FLinearColor(BackgroundColor);
+	if (IsHDRBakeFormat(GetEffectivePixelFormat(MaterialSettings, Property)))
+	{
+		// Exactly representable components keep GPU clearing and CPU background comparisons consistent.
+		ClearColor = FFloat16Color(ClearColor).GetFloats();
+	}
+	return ClearColor;
+}
+
+UTextureRenderTarget2D* FMaterialBakingModule::CreateRenderTarget(const FMaterialDataEx& MaterialSettings, FMaterialPropertyEx InProperty, const FIntPoint& InTargetSize, bool bInUsePooledRenderTargets)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialBakingModule::CreateRenderTarget)
 
-	// Lookup gamma and format settings for property, if not found use default values
+	const EPixelFormat PixelFormat = GetEffectivePixelFormat(MaterialSettings, InProperty);
+	const bool bLinearSDR = IsLinearBakeForRequest(MaterialSettings, InProperty);
+	const bool bForceLinearGamma = bLinearSDR || IsHDRBakeFormat(PixelFormat);
+	const FLinearColor ClearColor = GetEffectiveClearColor(MaterialSettings, InProperty);
 
-	// Gamma
-	const EPropertyColorSpace* OverrideColorSpace = PerPropertyColorSpace.Find(InProperty);
-	const EPropertyColorSpace ColorSpace = OverrideColorSpace ? *OverrideColorSpace : DefaultColorSpace;
-	const bool bForceLinearGamma = ColorSpace == EPropertyColorSpace::Linear;
-
-	// Pixel format
-	const EPixelFormat PixelFormat = PerPropertyFormat.Contains(InProperty) ? PerPropertyFormat[InProperty] : PF_B8G8R8A8;
-
-	const int32 MaxTextureSize = 1 << (MAX_TEXTURE_MIP_COUNT - 1); // Don't use GetMax2DTextureDimension() as this is for the RHI only.
-	const FIntPoint ClampedTargetSize(FMath::Clamp(InTargetSize.X, 1, MaxTextureSize), FMath::Clamp(InTargetSize.Y, 1, MaxTextureSize));
+	check(FMaterialBakingReadback::IsSizeValid(InTargetSize));
+	const FIntPoint TargetSize = InTargetSize;
 
 	UTextureRenderTarget2D* RenderTarget = nullptr;
 
 	// First, look in pool
 	if (bInUsePooledRenderTargets)
 	{
-		auto RenderTargetComparison = [bForceLinearGamma, PixelFormat, ClampedTargetSize](const TStrongObjectPtr<UTextureRenderTarget2D>& CompareRenderTarget) -> bool
+		auto RenderTargetComparison = [bForceLinearGamma, PixelFormat, TargetSize, ClearColor](const TStrongObjectPtr<UTextureRenderTarget2D>& CompareRenderTarget) -> bool
 		{
-			return (CompareRenderTarget->SizeX == ClampedTargetSize.X && CompareRenderTarget->SizeY == ClampedTargetSize.Y && CompareRenderTarget->OverrideFormat == PixelFormat && CompareRenderTarget->bForceLinearGamma == bForceLinearGamma);
+			return CompareRenderTarget->SizeX == TargetSize.X
+				&& CompareRenderTarget->SizeY == TargetSize.Y
+				&& CompareRenderTarget->OverrideFormat == PixelFormat
+				&& CompareRenderTarget->bForceLinearGamma == bForceLinearGamma
+				&& CompareRenderTarget->ClearColor == ClearColor;
 		};
 
 		// Find any pooled render target with suitable properties.
@@ -1223,9 +1491,9 @@ UTextureRenderTarget2D* FMaterialBakingModule::CreateRenderTarget(FMaterialPrope
 		RenderTarget = NewObject<UTextureRenderTarget2D>();
 		check(RenderTarget);
 
-		RenderTarget->ClearColor = bForceLinearGamma ? BackgroundColor.ReinterpretAsLinear() : FLinearColor(BackgroundColor);
+		RenderTarget->ClearColor = ClearColor;
 		RenderTarget->TargetGamma = 0.0f;
-		RenderTarget->InitCustomFormat(ClampedTargetSize.X, ClampedTargetSize.Y, PixelFormat, bForceLinearGamma);
+		RenderTarget->InitCustomFormat(TargetSize.X, TargetSize.Y, PixelFormat, bForceLinearGamma);
 
 		if (bInUsePooledRenderTargets)
 		{
@@ -1270,26 +1538,22 @@ FExportMaterialProxy* FMaterialBakingModule::CreateMaterialProxy(const FMaterial
 	return Proxy;
 }
 
-void ProcessEmissiveOutput(const FFloat16Color* Color16, int32 Color16PitchPixels, const FIntPoint& OutputSize, TArray<FColor>& OutputColor, float& EmissiveScale, const FColor& BackgroundColor)
+void ProcessEmissiveOutput(const FFloat16Color* Color16, int32 Color16PitchPixels, const FIntPoint& OutputSize, TArray<FColor>& OutputColor, float& EmissiveScale, const FColor& BackgroundColor, const FFloat16Color& BackgroundColor16)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialBakingModule::ProcessEmissiveOutput)
 
-	const int32 NumThreads = [&]()
-	{
-		return FPlatformProcess::SupportsMultithreading() ? FPlatformMisc::NumberOfCores() : 1;
-	}();
+	const int32 NumThreads = FPlatformProcess::SupportsMultithreading() ? FPlatformMisc::NumberOfCores() : 1;
 	const int32 LinesPerThread = FMath::CeilToInt((float)OutputSize.Y / (float)NumThreads);
-	const FFloat16Color BackgroundColor16 = FFloat16Color(FLinearColor(BackgroundColor)); // Can assume emissive always uses sRGB
 	const bool bShouldNormalize = CVarMaterialBakingForceDisableEmissiveScaling.GetValueOnAnyThread() == 0;
 	float GlobalMaxValue = 1.0f;
 
 	if (bShouldNormalize)
 	{
-		float* MaxValue = new float[NumThreads];
-		FMemory::Memset(MaxValue, 0, NumThreads * sizeof(MaxValue[0]));
-		
+		TArray<float> MaxValue;
+		MaxValue.SetNumZeroed(NumThreads);
+
 		// Find maximum float value across texture
-		ParallelFor(NumThreads, [&Color16, LinesPerThread, MaxValue, OutputSize, Color16PitchPixels, BackgroundColor16](int32 Index)
+		ParallelFor(NumThreads, [Color16, LinesPerThread, &MaxValue, OutputSize, Color16PitchPixels, BackgroundColor16](int32 Index)
 		{
 			const int32 EndY = FMath::Min((Index + 1) * LinesPerThread, OutputSize.Y);			
 			float& CurrentMaxValue = MaxValue[Index];
@@ -1308,16 +1572,11 @@ void ProcessEmissiveOutput(const FFloat16Color* Color16, int32 Color16PitchPixel
 			}
 		});
 
-		GlobalMaxValue = [&MaxValue, NumThreads]
+		GlobalMaxValue = 0.0f;
+		for (int32 ThreadIndex = 0; ThreadIndex < NumThreads; ++ThreadIndex)
 		{
-			float TempValue = 0.0f;
-			for (int32 ThreadIndex = 0; ThreadIndex < NumThreads; ++ThreadIndex)
-			{
-				TempValue = FMath::Max(TempValue, MaxValue[ThreadIndex]);
-			}
-
-			return TempValue;
-		}();
+			GlobalMaxValue = FMath::Max(GlobalMaxValue, MaxValue[ThreadIndex]);
+		}
 		
 		if (GlobalMaxValue <= 0.01f)
 		{
@@ -1329,7 +1588,7 @@ void ProcessEmissiveOutput(const FFloat16Color* Color16, int32 Color16PitchPixel
 	// Now convert Float16 to Color using the scale
 	OutputColor.SetNumUninitialized(OutputSize.X * OutputSize.Y);
 	const float Scale = 255.0f / GlobalMaxValue;
-	ParallelFor(NumThreads, [&Color16, LinesPerThread, &OutputColor, OutputSize, Color16PitchPixels, Scale, BackgroundColor16, BackgroundColor](int32 Index)
+	ParallelFor(NumThreads, [Color16, LinesPerThread, &OutputColor, OutputSize, Color16PitchPixels, Scale, BackgroundColor16, BackgroundColor](int32 Index)
 	{
 		const int32 EndY = FMath::Min((Index + 1) * LinesPerThread, OutputSize.Y);
 		for (int32 PixelY = Index * LinesPerThread; PixelY < EndY; ++PixelY)

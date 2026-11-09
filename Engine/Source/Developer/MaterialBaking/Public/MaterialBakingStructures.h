@@ -14,6 +14,48 @@
 class UMaterialInterface;
 struct FMeshDescription;
 
+/** Selects the pixel format of bake output. */
+enum class EMaterialBakeOutputMode : uint8
+{
+	/**
+	 * Render directly to 8-bit SDR output.
+	 * 
+	 * Processing (border smear and shrinking) is done on SDR output.
+	 * 
+	 * Emissive is treated specially, as its output can legitimately be greater than 1. It renders 
+	 * as float16 and is normalized with EmissiveScale before processing.
+	 */
+	SDR,
+	/**
+	 * Render to float16 HDR output.
+	 * 
+	 * Processing is done on HDR output.
+	 * 
+	 * Emissive behaves the same as any other property.
+	 */
+	HDR,
+	/** 
+	 * Produces both HDR and SDR outputs.
+	 * 
+	 * Renders to HDR, converts to SDR, and then applies processing to SDR output only. HDR output 
+	 * is unprocessed.
+	 * 
+	 * As with SDR mode, Emissive is normalized with EmissiveScale before processing.
+	 */
+	RawHDRAndSDR,
+};
+
+/** Selects corrected or historical SDR encoding. */
+enum class EMaterialBakeLinearMode : uint8
+{
+	/** Use the global SetLinearBake setting. */
+	Default,
+	/** Preserve historical encoding that incorrectly encodes some properties as sRGB, as selected by SetLinearBake(false). */
+	Legacy,
+	/** Use correct linear data encoding, as selected by SetLinearBake(true). Recommended for new workflows. */
+	Corrected,
+};
+
 /** Structure containing information about the material which is being baked out */
 struct FMaterialData
 {
@@ -23,10 +65,22 @@ struct FMaterialData
 	/** Properties and the texture size at which they should be baked out */
 	TMap<EMaterialProperty, FIntPoint> PropertySizes;
 
+	/**
+	 * Select output format per property. 
+	 * 
+	 * Any properties not specified in this map will follow the default behavior, which is:
+	 * - Emissive: RawHDRAndSDR if SetEmissiveHDR(true) was called, otherwise SDR
+	 * - All other properties: SDR
+	 */
+	TMap<EMaterialProperty, EMaterialBakeOutputMode> PerPropertyOutputMode;
+
+	/** Linear vs sRGB encoding selection for SDR output */
+	EMaterialBakeLinearMode LinearBakeMode = EMaterialBakeLinearMode::Default;
+
 	/** Whether to smear borders after baking */
 	bool bPerformBorderSmear = true;
 
-	/** Whether to try to shrink the color values to a single non-magenta color value after baking */
+	/** Whether to reduce constant images to one pixel */
 	bool bPerformShrinking = true;
 
 	/** Whether to transform normals from world-space to tangent-space (does nothing if material already uses tangent-space normals) */
@@ -48,10 +102,22 @@ struct FMaterialDataEx
 	/** Extended properties and the texture size at which they should be baked out */
 	TMap<FMaterialPropertyEx, FIntPoint> PropertySizes;
 
+	/**
+	 * Select output format per property. 
+	 * 
+	 * Any properties not specified in this map will follow the default behavior, which is:
+	 * - Emissive: RawHDRAndSDR if SetEmissiveHDR(true) was called, otherwise SDR
+	 * - All other properties: SDR
+	 */
+	TMap<FMaterialPropertyEx, EMaterialBakeOutputMode> PerPropertyOutputMode;
+
+	/** Linear vs sRGB encoding selection for SDR output */
+	EMaterialBakeLinearMode LinearBakeMode = EMaterialBakeLinearMode::Default;
+
 	/** Whether to smear borders after baking */
 	bool bPerformBorderSmear = true;
 
-	/** Whether to try to shrink the color values to a single non-magenta color value after baking */
+	/** Whether to reduce constant images to one pixel */
 	bool bPerformShrinking = true;
 
 	/** Whether to transform normals from world-space to tangent-space (does nothing if material already uses tangent-space normals) */
@@ -157,16 +223,21 @@ struct FMeshData
 /** Structure containing data being processed while baking out materials*/
 struct FBakeOutput
 {
-	/** Contains the resulting texture data for baking out a material's property */
+	/** 8-bit SDR texture data */
 	TMap<EMaterialProperty, TArray<FColor>> PropertyData;
 
-	/** Contains the resulting texture size for baking out a material's property */
+	/** 
+	 * Dimensions of the returned texture data. 
+	 * 
+	 * If RawHDRAndSDR was specified, this is the size of the SDR texture. The raw HDR texture 
+	 * will be at the originally requested size, as it's not processed. 
+	 */
 	TMap<EMaterialProperty, FIntPoint> PropertySizes;
 
-	/** Contains the resulting HDR texture data for baking out a material's property, may be empty */
+	/** Float16 HDR texture data */
 	TMap<EMaterialProperty, TArray<FFloat16Color>> HDRPropertyData;
 
-	/** Wether or not a baked texture data is using a linear color or sRGB encoding. */
+	/** Whether PropertyData uses linear rather than sRGB encoding. HDRPropertyData is always linear. */
 	TMap<EMaterialProperty, bool> PropertyIsLinearColor;
 
 	/** Scale used to allow having wide ranges of emissive values in the source materials, the final proxy material will use this value to scale the emissive texture's pixel values */
@@ -176,16 +247,21 @@ struct FBakeOutput
 /** Structure containing extended data being processed while baking out materials*/
 struct FBakeOutputEx
 {
-	/** Contains the resulting texture data for baking out a extened material's property */
+	/** 8-bit SDR texture data */
 	TMap<FMaterialPropertyEx, TArray<FColor>> PropertyData;
 
-	/** Contains the resulting texture size for baking out a extened material's property */
+	/** 
+	 * Dimensions of the returned texture data. 
+	 * 
+	 * If RawHDRAndSDR was specified, this is the size of the SDR texture. The raw HDR texture 
+	 * will be at the originally requested size, as it's not processed. 
+	 */
 	TMap<FMaterialPropertyEx, FIntPoint> PropertySizes;
 
-	/** Contains the resulting HDR texture data for baking out a material's property, may be empty */
+	/** Float16 HDR texture data */
 	TMap<FMaterialPropertyEx, TArray<FFloat16Color>> HDRPropertyData;
 
-	/** Wether or not a baked texture data is using a linear color or sRGB encoding. */
+	/** Whether PropertyData uses linear rather than sRGB encoding. HDRPropertyData is always linear. */
 	TMap<FMaterialPropertyEx, bool> PropertyIsLinearColor;
 
 	/** Scale used to allow having wide ranges of emissive values in the source materials, the final proxy material will use this value to scale the emissive texture's pixel values */

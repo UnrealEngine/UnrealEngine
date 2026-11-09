@@ -1,0 +1,27 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "Material Baking Tests",
+	"Description": "Portable CPU and rendering tests for the MaterialBaking engine module.",
+	"Category": "Testing",
+	"EnabledByDefault": false,
+	"ExplicitlyLoaded": true,
+	"CanContainContent": false,
+	"TestPlugin": true,
+	"TestConfig": { "TestPlugin": "MaterialBakingTests" },
+	"Modules": [
+		{
+			"Name": "MaterialBakingTests",
+			"Type": "Editor",
+			"LoadingPhase": "Default",
+			"TargetConfigurationDenyList": [ "Shipping", "Test" ]
+		}
+	],
+	"Plugins": [
+		{ 
+			"Name": "ModularTestFramework", 
+			"Enabled": true 
+		}
+	]
+}

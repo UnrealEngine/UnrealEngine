@@ -37,9 +37,15 @@ struct FMeshData;
 struct FBakeOutput;
 struct FBakeOutputEx;
 
+/**
+ * Uses the GPU to bake material outputs and reads them back into arrays of pixels
+ */
 class IMaterialBakingModule : public IModuleInterface
 {
 public:
+	/** Returns the largest accepted width or height of a material-property bake, in texels. */
+	static MATERIALBAKING_API int32 GetMaxBakeTextureSize();
+
 	/** Bakes out material properties according to MaterialSettings using MeshSettings and stores the output in Output */
 	virtual void BakeMaterials(const TArray<FMaterialData*>& MaterialSettings, const TArray<FMeshData*>& MeshSettings, TArray<FBakeOutput>& Output) = 0;
 
@@ -55,15 +61,37 @@ public:
 	/** Promps a slate window to allow the user to populate specific material baking settings used while baking out materials */
 	virtual  bool SetupMaterialBakeSettings(TArray<TWeakObjectPtr<UObject>>& OptionObjects, int32 NumLODs) = 0;
 
-	/** Outputs true HDR version of emissive color */
+	/** 
+	 * If bHDR is true, emissive color will additionally be output as raw HDR.
+	 * 
+	 * "Raw" in this context means not processed for border smearing or shrinking.
+	 * 
+	 * This global setting can be overridden on a request by adding an Emissive entry to PerPropertyOutputMode.
+	 */
 	virtual void SetEmissiveHDR(bool bHDR) = 0;
 
-	/** Bakes all material properties to linear textures, except for colors */
+	/**
+	 * Selects the linear bake mode for requests that specify EMaterialBakeLinearMode::Default.
+	 * 
+	 * Setting false preserves the historical behavior, where outputs such as Roughness, Metallic, 
+	 * Specular and Ambient Occlusion incorrectly used sRGB space.
+	 * 
+	 * Setting true puts these outputs correctly in linear space.
+	 */
 	virtual void SetLinearBake(bool bCorrectLinear) = 0;
 
-	/** Returns whether a specific material property is baked to a linear texture or not */
+	/** Returns true if the SDR bake output of this property would be linear under the current settings. */
 	virtual bool IsLinearBake(FMaterialPropertyEx Property) = 0;
 
 	/** Obtain a CRC than can help trigger a rebake if code/global settings impacting the bake result change */
 	virtual uint32 GetCRC() const = 0;
+
+	/**
+	 * Release cached resources without requiring garbage collection. 
+	 * 
+	 * Call on the game thread after baking has completed. The next bake recreates released resources.
+	 */
+	virtual void ReleaseResources() 
+	{
+	}
 };

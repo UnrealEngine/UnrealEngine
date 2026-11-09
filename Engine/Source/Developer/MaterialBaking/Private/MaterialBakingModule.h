@@ -8,7 +8,10 @@
 #include "PixelFormat.h"
 #include "SceneTypes.h"
 #include "IMaterialBakingModule.h"
+#include "MaterialBakingStructures.h"
 #include "MaterialPropertyEx.h"
+#include "Containers/Array.h"
+#include "Math/IntPoint.h"
 
 #define UE_API MATERIALBAKING_API
 
@@ -46,23 +49,51 @@ public:
 	/** Promps a slate window to allow the user to populate specific material baking settings used while baking out materials */
 	UE_API virtual bool SetupMaterialBakeSettings(TArray<TWeakObjectPtr<UObject>>& OptionObjects, int32 NumLODs) override;
 
-	/** Outputs true HDR version of emissive color */
+	/** 
+	 * If bHDR is true, emissive color will additionally be output as raw HDR.
+	 * 
+	 * "Raw" in this context means not processed for border smearing or shrinking.
+	 * 
+	 * This global setting can be overridden on a request by adding an Emissive entry to PerPropertyOutputMode.
+	 */
 	UE_API virtual void SetEmissiveHDR(bool bHDR) override;
 
-	/** Bakes all material properties to linear textures, except for non-emissive colors */
+	/**
+	 * Selects the linear bake mode for requests that specify EMaterialBakeLinearMode::Default.
+	 * 
+	 * Setting false preserves the historical behavior, where outputs such as Roughness, Metallic, 
+	 * Specular and Ambient Occlusion incorrectly used sRGB space.
+	 * 
+	 * Setting true puts these outputs correctly in linear space.
+	 */
 	UE_API virtual void SetLinearBake(bool bCorrectLinear) override;
 
-	/** Returns whether a specific material property is baked to a linear texture or not */
+	/** Returns true if the SDR bake output of this property would be linear under the current settings. */
 	UE_API virtual bool IsLinearBake(FMaterialPropertyEx Property) override;
 
 	/** Obtain a CRC than can help trigger a rebake if code/global settings impacting the bake result change */
 	UE_API virtual uint32 GetCRC() const override;
 
+	/**
+	 * Release cached resources without requiring garbage collection. 
+	 * 
+	 * Call on the game thread after baking has completed. The next bake recreates released resources.
+	 */
+	UE_API virtual void ReleaseResources() override;
+
 protected:
 	friend class FMaterialBakingProcessor;
 
 	/* Creates and adds or reuses a RenderTarget from the pool */
-	UE_API UTextureRenderTarget2D* CreateRenderTarget(FMaterialPropertyEx InProperty, const FIntPoint& InTargetSize, bool bInUsePooledRenderTargets, const FColor& BackgroundColor);
+	UE_API UTextureRenderTarget2D* CreateRenderTarget(const FMaterialDataEx& MaterialSettings, FMaterialPropertyEx InProperty, const FIntPoint& InTargetSize, bool bInUsePooledRenderTargets);
+
+	EMaterialBakeOutputMode GetEffectiveOutputMode(const FMaterialDataEx& MaterialSettings, const FMaterialPropertyEx& Property) const;
+
+	/* Resolves the effective render target pixel format for a property. */
+	UE_API EPixelFormat GetEffectivePixelFormat(const FMaterialDataEx& MaterialSettings, const FMaterialPropertyEx& Property) const;
+
+	bool IsLinearBakeForRequest(const FMaterialDataEx& MaterialSettings, const FMaterialPropertyEx& Property) const;
+	FLinearColor GetEffectiveClearColor(const FMaterialDataEx& MaterialSettings, const FMaterialPropertyEx& Property) const;
 
 	/* Creates and adds (or reuses a ExportMaterialProxy from the pool if MaterialBaking.UseMaterialProxyCaching is set to 1) */
 	UE_API FExportMaterialProxy* CreateMaterialProxy(const FMaterialDataEx* MaterialSettings, const FMaterialPropertyEx& Property);
@@ -80,11 +111,7 @@ protected:
 	UE_API void OnPreGarbageCollect();
 
 private:
-	enum EPropertyColorSpace
-	{
-		Linear,
-		sRGB,
-	};
+	bool AreMaterialSettingsValid(const TArray<FMaterialDataEx*>& MaterialSettings, bool bSingleOutput) const;
 
 	/** Pool of available render targets, cached for re-using on consecutive property rendering */
 	TArray<TStrongObjectPtr<UTextureRenderTarget2D>> RenderTargetPool;
@@ -98,10 +125,7 @@ private:
 	/** Pixel formats to use for baking out specific material properties */
 	TMap<FMaterialPropertyEx, EPixelFormat> PerPropertyFormat;
 
-	/** Whether or not to enforce gamma correction while baking out specific material properties */
-	TMap<FMaterialPropertyEx, EPropertyColorSpace> PerPropertyColorSpace;
-
-	EPropertyColorSpace DefaultColorSpace;
+	EMaterialBakeLinearMode GlobalLinearBakeMode = EMaterialBakeLinearMode::Corrected;
 
 	bool bEmissiveHDR;
 

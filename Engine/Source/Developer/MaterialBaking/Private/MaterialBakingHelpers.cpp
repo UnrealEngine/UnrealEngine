@@ -2,17 +2,88 @@
 
 #include "MaterialBakingHelpers.h"
 #include "Math/Color.h"
+#include "Math/Float16Color.h"
 #include "Async/ParallelFor.h"
 
 namespace FMaterialBakingHelpersImpl
 {
-	static FColor BoxBlurSample(FColor* InBMP, int32 X, int32 Y, int32 InImageWidth, int32 InImageHeight, uint32 BackgroundDWColor)
+	struct FColorPixelTraits
+	{
+		struct FAccumulator
+		{
+			int32 R = 0;
+			int32 G = 0;
+			int32 B = 0;
+			int32 A = 0;
+		};
+
+		static bool ArePixelsEqual(const FColor& Pixel, const FColor& OtherPixel)
+		{
+			return Pixel.DWColor() == OtherPixel.DWColor();
+		}
+
+		static void Accumulate(FAccumulator& Accumulator, const FColor& Pixel)
+		{
+			Accumulator.R += Pixel.R;
+			Accumulator.G += Pixel.G;
+			Accumulator.B += Pixel.B;
+			Accumulator.A += Pixel.A;
+		}
+
+		static FColor UnfilledPixel()
+		{
+			return FColor::Black;
+		}
+
+		static FColor MakeAverage(const FAccumulator& Accumulator, int32 PixelsSampled)
+		{
+			return FColor(Accumulator.R / PixelsSampled, Accumulator.G / PixelsSampled, Accumulator.B / PixelsSampled, Accumulator.A / PixelsSampled);
+		}
+	};
+
+	struct FFloat16ColorPixelTraits
+	{
+		struct FAccumulator
+		{
+			float R = 0.0f;
+			float G = 0.0f;
+			float B = 0.0f;
+			float A = 0.0f;
+		};
+
+		static bool ArePixelsEqual(const FFloat16Color& Pixel, const FFloat16Color& OtherPixel)
+		{
+			return Pixel.R.GetFloat() == OtherPixel.R.GetFloat()
+				&& Pixel.G.GetFloat() == OtherPixel.G.GetFloat()
+				&& Pixel.B.GetFloat() == OtherPixel.B.GetFloat()
+				&& Pixel.A.GetFloat() == OtherPixel.A.GetFloat();
+		}
+
+		static void Accumulate(FAccumulator& Accumulator, const FFloat16Color& Pixel)
+		{
+			Accumulator.R += Pixel.R.GetFloat();
+			Accumulator.G += Pixel.G.GetFloat();
+			Accumulator.B += Pixel.B.GetFloat();
+			Accumulator.A += Pixel.A.GetFloat();
+		}
+
+		static FFloat16Color UnfilledPixel()
+		{
+			return FFloat16Color(FLinearColor::Black);
+		}
+
+		static FFloat16Color MakeAverage(const FAccumulator& Accumulator, int32 PixelsSampled)
+		{
+			const float Divisor = static_cast<float>(PixelsSampled);
+			return FFloat16Color(FLinearColor(Accumulator.R / Divisor, Accumulator.G / Divisor, Accumulator.B / Divisor, Accumulator.A / Divisor));
+		}
+	};
+
+	template <typename PixelType, typename PixelTraits>
+	static PixelType BoxBlurSample(PixelType* InBMP, int32 X, int32 Y, int32 InImageWidth, int32 InImageHeight, const PixelType& BackgroundColor)
 	{
 		int32 PixelsSampled = 0;
-		int32 CombinedColorR = 0;
-		int32 CombinedColorG = 0;
-		int32 CombinedColorB = 0;
-		int32 CombinedColorA = 0;
+		typename PixelTraits::FAccumulator Accumulator;
 
 		const int32 BaseIndex = (Y * InImageWidth) + X;
 
@@ -21,14 +92,11 @@ namespace FMaterialBakingHelpersImpl
 		{
 			for (int32 XI = 0; XI < 3; ++XI)
 			{
-				const FColor SampledColor = InBMP[SampleIndex++];
+				const PixelType SampledColor = InBMP[SampleIndex++];
 				// Check if the pixel is a rendered one (not clear color)
-				if (SampledColor.DWColor() != BackgroundDWColor)
+				if (!PixelTraits::ArePixelsEqual(SampledColor, BackgroundColor))
 				{
-					CombinedColorR += SampledColor.R;
-					CombinedColorG += SampledColor.G;
-					CombinedColorB += SampledColor.B;
-					CombinedColorA += SampledColor.A;
+					PixelTraits::Accumulate(Accumulator, SampledColor);
 					++PixelsSampled;
 				}
 			}
@@ -37,13 +105,14 @@ namespace FMaterialBakingHelpersImpl
 
 		if (PixelsSampled == 0)
 		{
-			return FColor(BackgroundDWColor);
+			return BackgroundColor;
 		}
 
-		return FColor(CombinedColorR / PixelsSampled, CombinedColorG / PixelsSampled, CombinedColorB / PixelsSampled, CombinedColorA / PixelsSampled);
+		return PixelTraits::MakeAverage(Accumulator, PixelsSampled);
 	}
 
-	static bool HasBorderingPixel(FColor* InBMP, int32 X, int32 Y, int32 InImageWidth, int32 InImageHeight, uint32 BackgroundDWColor)
+	template <typename PixelType, typename PixelTraits>
+	static bool HasBorderingPixel(PixelType* InBMP, int32 X, int32 Y, int32 InImageWidth, int32 InImageHeight, const PixelType& BackgroundColor)
 	{
 		const int32 BaseIndex = Y*InImageWidth + X;
 
@@ -52,7 +121,7 @@ namespace FMaterialBakingHelpersImpl
 		{
 			for (int32 XI = 0; XI < 3; ++XI)
 			{
-				if (InBMP[SampleIndex++].DWColor() != BackgroundDWColor)
+				if (!PixelTraits::ArePixelsEqual(InBMP[SampleIndex++], BackgroundColor))
 				{
 					return true;
 				}
@@ -62,27 +131,30 @@ namespace FMaterialBakingHelpersImpl
 		return false;
 	}
 
-	static void PerformShrinking(TArray<FColor>& InOutPixels, int32& ImageWidth, int32& ImageHeight, uint32 BackgroundDWColor)
+	template <typename PixelType, typename PixelTraits>
+	static void PerformShrinking(TArray<PixelType>& InOutPixels, int32& ImageWidth, int32& ImageHeight, const PixelType& BackgroundColor)
 	{
-		FColor* Current = InOutPixels.GetData();
+		PixelType* Current = InOutPixels.GetData();
 
 		// We can hopefully skip the entire smearing process if there is a single
 		// non-background color in the entire array since smearing that completely
 		// would lead to a monochome output.
-		uint32 SingleColor = BackgroundDWColor;
+		PixelType SingleColor = BackgroundColor;
 		bool   bHasSingleColor = true;
+		bool bFoundSingleColor = false;
 		for (int32 Index = 0, Num = InOutPixels.Num(); Index < Num; ++Index)
 		{
-			const uint32 Color = Current[Index].DWColor();
-			if (Color != BackgroundDWColor)
+			const PixelType Color = Current[Index];
+			if (!PixelTraits::ArePixelsEqual(Color, BackgroundColor))
 			{
-				if (SingleColor == BackgroundDWColor)
+				if (!bFoundSingleColor)
 				{
 					// This is the first time we stumble on a color other than background color, keep it.
 					SingleColor = Color;
+					bFoundSingleColor = true;
 				}
 				// Compare with the known non-background color
-				else if (SingleColor != Color)
+				else if (!PixelTraits::ArePixelsEqual(SingleColor, Color))
 				{
 					bHasSingleColor = false;
 					break;
@@ -97,11 +169,12 @@ namespace FMaterialBakingHelpersImpl
 			ImageWidth = ImageHeight = 1;
 			Current = InOutPixels.GetData();
 
-			InOutPixels[0] = FColor(SingleColor);
+			InOutPixels[0] = SingleColor;
 		}
 	}
 
-	static void PerformUVBorderSmear(TArray<FColor>& InOutPixels, int32& ImageWidth, int32& ImageHeight, int32 MaxIterations, uint32 BackgroundDWColor)
+	template <typename PixelType, typename PixelTraits>
+	static void PerformUVBorderSmear(TArray<PixelType>& InOutPixels, int32& ImageWidth, int32& ImageHeight, int32 MaxIterations, const PixelType& BackgroundColor)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialBakingHelpers::PerformUVBorderSmear)
 
@@ -126,26 +199,26 @@ namespace FMaterialBakingHelpersImpl
 		// This avoids needing to bounds check in inner loops.
 		//
 
-		TArray<FColor> ScratchBuffer;
+		TArray<PixelType> ScratchBuffer;
 		ScratchBuffer.SetNumUninitialized(PaddedImageWidth*PaddedImageHeight);
-		FColor* Scratch = ScratchBuffer.GetData();
+		PixelType* Scratch = ScratchBuffer.GetData();
 
 		// Set top and bottom bordering pixels to background color
 		for (int32 X = 0; X < PaddedImageWidth; ++X)
 		{
-			Scratch[X] = FColor(BackgroundDWColor);
-			Scratch[(PaddedImageHeight - 1)*PaddedImageWidth + X] = FColor(BackgroundDWColor);
+			Scratch[X] = BackgroundColor;
+			Scratch[(PaddedImageHeight - 1) * PaddedImageWidth + X] = BackgroundColor;
 		}
 
-		FColor* Current = InOutPixels.GetData();
+		PixelType* Current = InOutPixels.GetData();
 
 		// Set left and right border pixels to background color and copy image data into rows
 		for (int32 Y = 1; Y <= ImageHeight; ++Y)
 		{
 			const int32 YOffset = Y * PaddedImageWidth;
-			Scratch[YOffset] = FColor(BackgroundDWColor);
-			FMemory::Memcpy(&Scratch[YOffset + 1], &Current[(Y - 1)*ImageWidth], ImageWidth * sizeof(FColor));
-			Scratch[YOffset + ImageWidth + 1] = FColor(BackgroundDWColor);
+			Scratch[YOffset] = BackgroundColor;
+			FMemory::Memcpy(&Scratch[YOffset + 1], &Current[(Y - 1) * ImageWidth], ImageWidth * sizeof(PixelType));
+			Scratch[YOffset + ImageWidth + 1] = BackgroundColor;
 		}
 
 		//
@@ -168,10 +241,10 @@ namespace FMaterialBakingHelpersImpl
 			const int32 YOffset = Y * PaddedImageWidth;
 			for (int32 X = 1; X <= ImageWidth; ++X)
 			{
-				if (Scratch[YOffset + X].DWColor() == BackgroundDWColor)
+				if (PixelTraits::ArePixelsEqual(Scratch[YOffset + X], BackgroundColor))
 				{
 					bHasBackground = true;
-					if (HasBorderingPixel(Scratch, X, Y, PaddedImageWidth, PaddedImageHeight, BackgroundDWColor))
+					if (HasBorderingPixel<PixelType, PixelTraits>(Scratch, X, Y, PaddedImageWidth, PaddedImageHeight, BackgroundColor))
 					{
 						bBordersNonBackground = true;
 						break;
@@ -194,7 +267,7 @@ namespace FMaterialBakingHelpersImpl
 		// early-out if no valid pixels were found.
 		if (!bHasAnyData)
 		{
-			FMemory::Memzero(InOutPixels.GetData(), ImageWidth * ImageHeight * sizeof(FColor));
+			FMemory::Memzero(InOutPixels.GetData(), ImageWidth * ImageHeight * sizeof(PixelType));
 			return;
 		}
 
@@ -209,18 +282,16 @@ namespace FMaterialBakingHelpersImpl
 
 		const int32 MaxThreads = FPlatformProcess::SupportsMultithreading() ? FPlatformMisc::NumberOfCoresIncludingHyperthreads() : 1;
 
-		//
-		// Iteratively smear until all rows are filled.
-		//
-
+		// A float average can equal the background sentinel, so filling is not guaranteed to make progress.
+		const int32 LastIteration = MaxIterations > 0 ? MaxIterations : FMath::Max(ImageWidth, ImageHeight) - 1;
 		int32 LoopCount = 0;
-		while (CurrentRowsLeft->Num() && (MaxIterations <= 0 || LoopCount <= MaxIterations))
+		while (CurrentRowsLeft->Num() && LoopCount <= LastIteration)
 		{
 			const int32 NumThreads = FMath::Min(CurrentRowsLeft->Num(), MaxThreads);
 			const int32 LinesPerThread = FMath::CeilToInt((float)CurrentRowsLeft->Num() / (float)NumThreads);
 
 			// split up rows that still have background colored pixels amongst threads
-			ParallelFor(NumThreads, [ImageWidth, PaddedImageWidth, PaddedImageHeight, Current, Scratch, CurrentRowsLeft, LinesPerThread, &RowRemainingPixels, BackgroundDWColor](int32 ThreadIndex)
+			ParallelFor(NumThreads, [ImageWidth, PaddedImageWidth, PaddedImageHeight, Current, Scratch, CurrentRowsLeft, LinesPerThread, &RowRemainingPixels, BackgroundColor](int32 ThreadIndex)
 			{
 				const int32 StartY = ThreadIndex*LinesPerThread;
 				const int32 EndY = FMath::Min((ThreadIndex + 1) * LinesPerThread, CurrentRowsLeft->Num());
@@ -233,12 +304,12 @@ namespace FMaterialBakingHelpersImpl
 					int32 PixelIndex = (Y - 1) * ImageWidth;
 					for (int32 X = 1; X <= ImageWidth; X++)
 					{
-						FColor& Color = Current[PixelIndex++];
-						if (Color.DWColor() == BackgroundDWColor)
+						PixelType& Color = Current[PixelIndex++];
+						if (PixelTraits::ArePixelsEqual(Color, BackgroundColor))
 						{
-							const FColor SampledColor = BoxBlurSample(Scratch, X, Y, PaddedImageWidth, PaddedImageHeight, BackgroundDWColor);
+							const PixelType SampledColor = BoxBlurSample<PixelType, PixelTraits>(Scratch, X, Y, PaddedImageWidth, PaddedImageHeight, BackgroundColor);
 							// If it's a valid pixel
-							if (SampledColor.DWColor() != BackgroundDWColor)
+							if (!PixelTraits::ArePixelsEqual(SampledColor, BackgroundColor))
 							{
 								Color = SampledColor;
 							}
@@ -252,7 +323,7 @@ namespace FMaterialBakingHelpersImpl
 			});
 
 			// Mark all completed rows and copy data between buffers
-			const int32 RowMemorySize = ImageWidth * sizeof(FColor);
+			const int32 RowMemorySize = ImageWidth * sizeof(PixelType);
 			for (int32 RowIndex = 0; RowIndex < CurrentRowsLeft->Num(); ++RowIndex)
 			{
 				const int32 Y = (*CurrentRowsLeft)[RowIndex];
@@ -307,10 +378,10 @@ namespace FMaterialBakingHelpersImpl
 			int32 PixelIndex = (Y - 1) * ImageWidth;
 			for (int32 X = 1; X <= ImageWidth; X++)
 			{
-				FColor& Color = Current[PixelIndex++];
-				if (Color.DWColor() == BackgroundDWColor)
+				PixelType& Color = Current[PixelIndex++];
+				if (PixelTraits::ArePixelsEqual(Color, BackgroundColor))
 				{
-					Color = FColor::Black;
+					Color = PixelTraits::UnfilledPixel();
 				}
 			}
 		}
@@ -319,19 +390,36 @@ namespace FMaterialBakingHelpersImpl
 
 void FMaterialBakingHelpers::PerformUVBorderSmear(TArray<FColor>& InOutPixels, int32 ImageWidth, int32 ImageHeight, int32 MaxIterations, FColor BackgroundColor)
 {
-	FMaterialBakingHelpersImpl::PerformUVBorderSmear(InOutPixels, ImageWidth, ImageHeight, MaxIterations, BackgroundColor.DWColor());
+	FMaterialBakingHelpersImpl::PerformUVBorderSmear<FColor, FMaterialBakingHelpersImpl::FColorPixelTraits>(InOutPixels, ImageWidth, ImageHeight, MaxIterations, BackgroundColor);
 }
 
 void FMaterialBakingHelpers::PerformShrinking(TArray<FColor>& InOutPixels, int32& InOutImageWidth, int32& InOutImageHeight, FColor BackgroundColor)
 {
-	FMaterialBakingHelpersImpl::PerformShrinking(InOutPixels, InOutImageWidth, InOutImageHeight, BackgroundColor.DWColor());
+	FMaterialBakingHelpersImpl::PerformShrinking<FColor, FMaterialBakingHelpersImpl::FColorPixelTraits>(InOutPixels, InOutImageWidth, InOutImageHeight, BackgroundColor);
 }
 
 void FMaterialBakingHelpers::PerformUVBorderSmearAndShrink(TArray<FColor>& InOutPixels, int32& InOutImageWidth, int32& InOutImageHeight, FColor BackgroundColor)
 {
-	const uint32 BackgroundDWColor = BackgroundColor.DWColor();
-	FMaterialBakingHelpersImpl::PerformShrinking(InOutPixels, InOutImageWidth, InOutImageHeight, BackgroundDWColor);
+	FMaterialBakingHelpersImpl::PerformShrinking<FColor, FMaterialBakingHelpersImpl::FColorPixelTraits>(InOutPixels, InOutImageWidth, InOutImageHeight, BackgroundColor);
 
 	const int32 DefaultMaxIteration = -1; // Perform smearing over the whole image
-	FMaterialBakingHelpersImpl::PerformUVBorderSmear(InOutPixels, InOutImageWidth, InOutImageHeight, DefaultMaxIteration, BackgroundDWColor);
+	FMaterialBakingHelpersImpl::PerformUVBorderSmear<FColor, FMaterialBakingHelpersImpl::FColorPixelTraits>(InOutPixels, InOutImageWidth, InOutImageHeight, DefaultMaxIteration, BackgroundColor);
+}
+
+void FMaterialBakingHelpers::PerformUVBorderSmear(TArray<FFloat16Color>& InOutPixels, int32 ImageWidth, int32 ImageHeight, int32 MaxIterations, FFloat16Color BackgroundColor)
+{
+	FMaterialBakingHelpersImpl::PerformUVBorderSmear<FFloat16Color, FMaterialBakingHelpersImpl::FFloat16ColorPixelTraits>(InOutPixels, ImageWidth, ImageHeight, MaxIterations, BackgroundColor);
+}
+
+void FMaterialBakingHelpers::PerformShrinking(TArray<FFloat16Color>& InOutPixels, int32& InOutImageWidth, int32& InOutImageHeight, FFloat16Color BackgroundColor)
+{
+	FMaterialBakingHelpersImpl::PerformShrinking<FFloat16Color, FMaterialBakingHelpersImpl::FFloat16ColorPixelTraits>(InOutPixels, InOutImageWidth, InOutImageHeight, BackgroundColor);
+}
+
+void FMaterialBakingHelpers::PerformUVBorderSmearAndShrink(TArray<FFloat16Color>& InOutPixels, int32& InOutImageWidth, int32& InOutImageHeight, FFloat16Color BackgroundColor)
+{
+	FMaterialBakingHelpersImpl::PerformShrinking<FFloat16Color, FMaterialBakingHelpersImpl::FFloat16ColorPixelTraits>(InOutPixels, InOutImageWidth, InOutImageHeight, BackgroundColor);
+
+	const int32 DefaultMaxIteration = -1;
+	FMaterialBakingHelpersImpl::PerformUVBorderSmear<FFloat16Color, FMaterialBakingHelpersImpl::FFloat16ColorPixelTraits>(InOutPixels, InOutImageWidth, InOutImageHeight, DefaultMaxIteration, BackgroundColor);
 }
