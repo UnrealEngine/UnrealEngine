@@ -383,4 +383,44 @@ for (const level of ['log', 'warn', 'error']) {
   canvas.addEventListener('mousedown', () => { install(); if ($('cover').hidden) window.Module && Module.ueWebPage && Module.ueWebPage.lock(); });
 })();
 </script>
+<script>
+// A host that sends the page's scripts with a type other than JavaScript (application/octet-stream: a storage bucket or a
+// server without a MIME type for .js) under X-Content-Type-Options: nosniff: the browser refuses every one of them, and the
+// page stayed on "Starting..." with no card (UE-411937). This check is inline and needs nothing from those scripts (not even
+// their translated strings): when one of them did not run, it asks the host for each and, when the host sends any with
+// another type, names the files and the fix on the error card. Other causes are only logged
+(() => {
+  const ran = [window.__harness, window.ueCompat, typeof showUnsupported === 'function', typeof swUrl === 'function'];
+  if (ran.every(Boolean)) return;
+  const names = ['wasm-strings.js', 'wasm-profile.js', 'wasm-harness.js', 'wasm-compat.js', 'wasm-prewarm.js', 'wasm-play.js', 'wasm-loader.js'];
+  const script = /^\s*(text|application)\/(x-)?(javascript|ecmascript)\s*(;|$)/i;
+  Promise.all(names.map((name) => fetch(name, { cache: 'no-store' }).then((r) => {
+    if (r.body && r.body.cancel) r.body.cancel().catch(() => {});
+    return { name, status: r.status, type: r.headers.get('Content-Type') || '' };
+  }, (e) => ({ name, status: 0, type: '', error: String(e) })))).then((answers) => {
+    const wrong = answers.filter((a) => a.status >= 200 && a.status < 300 && !script.test(a.type));
+    console.log('PAGE SCRIPTS_NOT_RUN ' + JSON.stringify(answers));
+    if (!wrong.length) return;
+    const type = wrong[0].type || 'no type';
+    const message = "This site sends the game's scripts with the wrong type (" + type + ' instead of text/javascript), so the browser refuses to run them.\n\n'
+      + 'Fix (for the site): serve .js files as text/javascript (see Engine/Platforms/Wasm/Docs/Deploy.md).\n\n'
+      + 'Files: ' + wrong.map((a) => a.name + ' (' + (a.type || 'no type') + ')').join(', ');
+    console.log('UE_RUN ERROR ' + JSON.stringify({ kind: 'page', stop: 'site', message }));
+    const el = (id) => document.getElementById(id);
+    const cover = el('cover'), error = el('error'), title = el('cover-title');
+    const game = document.title && !document.title.includes('%') ? document.title : 'The game';
+    cover.hidden = false;
+    cover.classList.add('unsupported');
+    cover.setAttribute('aria-busy', 'false');
+    if (title && typeof title.after === 'function') title.after(error);
+    el('error-title').textContent = game + " can't start on this site";
+    el('error-text').textContent = message;
+    // the log and report buttons are wasm-play.js's, which did not run
+    el('log').hidden = true;
+    el('report').hidden = true;
+    el('reload').addEventListener('click', () => location.reload());
+    error.style.display = 'block';
+  });
+})();
+</script>
 </body></html>
