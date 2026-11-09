@@ -31,6 +31,10 @@ struct FMetaHumanImportOptions
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="ImportOptions")
 	bool bForceUpdate = false;
+
+	/** Explicitly accepts capability-reference warnings in unattended imports; never bypasses blocked content. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="ImportOptions")
+	bool bAcceptCapabilityWarnings = false;
 };
 
 

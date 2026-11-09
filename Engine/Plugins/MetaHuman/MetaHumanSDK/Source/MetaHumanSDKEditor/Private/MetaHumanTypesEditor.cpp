@@ -2,11 +2,16 @@
 
 #include "MetaHumanTypesEditor.h"
 
+#include "Import/MetaHumanImportLayout.h"
+#include "Import/MetaHumanImportPreflight.h"
+#include "MetaHumanSDKEditor.h"
 #include "ProjectUtilities/MetaHumanAssetManager.h"
 
+#include "Dom/JsonObject.h"
 #include "FileUtilities/ZipArchiveReader.h"
 #include "HAL/FileManager.h"
 #include "JsonObjectConverter.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -266,12 +271,15 @@ FSourceMetaHuman::FSourceMetaHuman(const FString& InCharacterPath, const FString
 
 FSourceMetaHuman::FSourceMetaHuman(FZipArchiveReader* Reader)
 {
-	TArray<uint8> FileContents;
-	Reader->TryReadFile(TEXT("Manifest.json"), FileContents);
-	FString ReadData = FString::ConstructFromPtrSize(reinterpret_cast<ANSICHAR*>(FileContents.GetData()), FileContents.Num());
-
-	FMetaHumanAssetDescription SourceDescription;
-	FJsonObjectConverter::JsonObjectStringToUStruct(ReadData, &SourceDescription);
+	// Deserializing the manifest into FMetaHumanAssetDescription would import its object properties, which can load
+	// assets named by the archive, so only the fields used here are parsed.
+	FImportManifest SourceDescription;
+	const TSharedPtr<FJsonObject> Manifest = ImportPolicy::ReadJson(*Reader, TEXT("Manifest.json"));
+	if (!Manifest || !ImportPolicy::ParseManifestIdentity(*Manifest, SourceDescription))
+	{
+		UE_LOGFMT(LogMetaHumanSDK, Warning, "The archive manifest is missing or invalid, so the source MetaHuman has no name or version.");
+		return;
+	}
 
 	// Read manifest
 	Name = SourceDescription.Name.ToString();
@@ -279,7 +287,7 @@ FSourceMetaHuman::FSourceMetaHuman(FZipArchiveReader* Reader)
 	CharacterPath = Name;
 
 	bIsUEFN = false; // Currently there is no UEFN support in mhpkg files.
-	QualityLevel = SourceDescription.Details.PlatformsIncluded.Num() ? SourceDescription.Details.PlatformsIncluded[0] : EMetaHumanQualityLevel::Cinematic;
+	QualityLevel = ImportLayout::GetArchiveQualityLevel(SourceDescription.Details);
 
 	const FString VersionFilePath = CharacterPath / TEXT("VersionInfo.txt");
 	Version = FMetaHumanVersion::ReadFromArchive(VersionFilePath, Reader);

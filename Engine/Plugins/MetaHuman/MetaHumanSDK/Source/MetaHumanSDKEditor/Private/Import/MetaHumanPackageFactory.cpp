@@ -3,6 +3,8 @@
 #include "MetaHumanPackageFactory.h"
 
 #include "Import/MetaHumanImport.h"
+#include "Import/MetaHumanImportLayout.h"
+#include "Import/MetaHumanImportPreflight.h"
 #include "MetaHumanAssetReport.h"
 #include "MetaHumanSDKEditor.h"
 #include "ProjectUtilities/MetaHumanAssetManager.h"
@@ -25,6 +27,27 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanPackageFactory)
 
 #define LOCTEXT_NAMESPACE "MetaHumanPackageFactory"
+
+namespace
+{
+void ShowImportSummary(const TArray<TSharedPtr<UE::MetaHuman::FImportResult>>& ImportResults)
+{
+	if (FSlateApplication::IsInitialized())
+	{
+		IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
+		TSharedRef<UE::MetaHuman::SImportSummary> ReportView = SNew(UE::MetaHuman::SImportSummary).ImportResults(ImportResults);
+
+		if (MainFrameModule.GetParentWindow().IsValid())
+		{
+			FSlateApplication::Get().AddWindowAsNativeChild(ReportView, MainFrameModule.GetParentWindow().ToSharedRef());
+		}
+		else
+		{
+			FSlateApplication::Get().AddWindow(ReportView);
+		}
+	}
+}
+}
 
 UMetaHumanPackageFactory::UMetaHumanPackageFactory(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -62,136 +85,54 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 	TStrongObjectPtr<UObject> Destination(InOuter);
 
 	// Read the manifest from the archive
-	IFileHandle* ArchiveFile = FPlatformFileManager::Get().GetPlatformFile().OpenRead(*Filename);
+	TSharedPtr<FZipArchiveReader> ZipReader = ImportPolicy::OpenArchive(Filename);
 
-	if (!ArchiveFile)
+	if (!ZipReader)
 	{
 		UE_LOGFMT(LogMetaHumanSDK, Error, "Can not open the requested archive file {Filename}", Filename);
 		return nullptr;
 	}
 
-	TSharedPtr<FZipArchiveReader> ZipReader = MakeShared<FZipArchiveReader>(ArchiveFile);
-	TSet<FString> UnProcessedFiles(ZipReader->GetFileNames());
-
-	TArray<uint8> FileContents;
-	FMetaHumanMultiArchiveDescription ArchiveContents;
-
-	if (ZipReader->TryReadFile(TEXT("ArchiveContents.json"), FileContents))
+	TStrongObjectPtr<UMetaHumanAssetReport> PreflightReport(NewObject<UMetaHumanAssetReport>());
+	const TSharedPtr<const FValidatedImportPlan> Plan = FValidatedImportPlan::Create(
+		ZipReader,
+		FPaths::GetPath(Destination->GetPathName()),
+		false,
+		PreflightReport.Get());
+	if (!Plan)
 	{
-		FString ReadData;
-		FFileHelper::BufferToString(ReadData, FileContents.GetData(), FileContents.Num());
-		FJsonObjectConverter::JsonObjectStringToUStruct(ReadData, &ArchiveContents);
-		UnProcessedFiles.Remove(TEXT("ArchiveContents.json"));
-		// The extra top-level Manifest.json included for Fab
-		UnProcessedFiles.Remove(TEXT("Manifest.json"));
+		ShowImportSummary({MakeShared<FImportResult>(PreflightReport, TStrongObjectPtr<UObject>(nullptr))});
+		OutCanceled = true;
+		return nullptr;
 	}
-	else
-	{
-		ArchiveContents.ContainedArchives.Add(TEXT(""));
-	}
-
-	FFormatNamedArguments Args;
 	TArray<TSharedPtr<FImportResult>> ImportResults;
 
-	if (ZipReader->GetFileNames().ContainsByPredicate([](const FString& PackageName) { return FPaths::GetBaseFilename(PackageName).StartsWith(TEXT("WI_")); }) && !FModuleManager::Get().IsModuleLoaded(TEXT("MetaHumanCharacterEditor")))
-	{
-		TStrongObjectPtr<UMetaHumanAssetReport> Report(NewObject<UMetaHumanAssetReport>());
-		Report->AddError({LOCTEXT("WardrobeItemPluginsNotLoaded", "This package contains a MetaHuman Wardrobe Item and can not be imported without the MetaHuman Creator plugin enabled. Open the Plugin Editor and enable the \"MetaHuman Creator\" plugin to allow the import of this asset.")});
-		UnProcessedFiles.Empty();
-		ArchiveContents.ContainedArchives.Empty();
-		ImportResults.Add({MakeShared<FImportResult>(Report, TStrongObjectPtr<UObject>(nullptr))});
-	}
-
 	bool bIsFirst = true;
-	for (const FString& FileRoot : ArchiveContents.ContainedArchives)
+	for (const FValidatedImportItem& Item : Plan->GetItems())
 	{
-		// Validate that FileRoot is a simple folder name, not a path
-		if (!FileRoot.IsEmpty() && FPaths::GetCleanFilename(FileRoot) != FileRoot)
-		{
-			TStrongObjectPtr<UMetaHumanAssetReport> Report(NewObject<UMetaHumanAssetReport>());
-			Args.Add(TEXT("FileRoot"), FText::FromString(FileRoot));
-			Report->AddError({FText::Format(LOCTEXT("InvalidArchiveSubFolder", "The archive contains an invalid subfolder name: '{FileRoot}'"), Args)});
-			ImportResults.Add({MakeShared<FImportResult>(Report, TStrongObjectPtr<UObject>(nullptr))});
-			UnProcessedFiles.Empty();
-			break;
-		}
-
+		const FString& FileRoot = Item.FileRoot;
 		UObject* CurrentObject = nullptr;
-		FMetaHumanAssetDescription SourceDescription;
+		const FImportManifest& SourceDescription = Item.Manifest;
 		TStrongObjectPtr<UMetaHumanAssetReport> Report(NewObject<UMetaHumanAssetReport>());
 		ON_SCOPE_EXIT
 		{
 			ImportResults.Add({MakeShared<FImportResult>(Report, TStrongObjectPtr<UObject>(CurrentObject))});
 		};
 
-		TArray<uint8> ManifestFileContents;
-		Args.Add(TEXT("ManifestPath"), FText::FromString(FileRoot / TEXT("Manifest.json")));
-		if (!ZipReader->TryReadFile(FileRoot / TEXT("Manifest.json"), ManifestFileContents))
-		{
-			Report->AddError({FText::Format(LOCTEXT("MissingManifest", "The package does not contain a valid manifest at {ManifestPath}"), Args)});
-			continue;
-		}
-
-		UnProcessedFiles.Remove(FileRoot / TEXT("Manifest.json"));
-		FString ReadData;
-		FFileHelper::BufferToString(ReadData, ManifestFileContents.GetData(), ManifestFileContents.Num());
-
-		// A compliment to EmbedVerificationReport in MetaHumanAssetManager.cpp. Required to avoid serialization errors.
-		FJsonObjectConverter::CustomImportCallback IgnoreVerificationReport = FJsonObjectConverter::CustomImportCallback::CreateLambda([](const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value) -> bool
-		{
-			if (Property->GetName() == TEXT("VerificationReport"))
-			{
-				return true;
-			}
-			return false;
-		});
-
-		if (!FJsonObjectConverter::JsonObjectStringToUStruct(ReadData, &SourceDescription,0, 0, false, nullptr, &IgnoreVerificationReport))
-		{
-			Report->AddError({FText::Format(LOCTEXT("InvalidManifest", "The manifest at {ManifestPath} can not be parsed"), Args)});
-			continue;
-		}
-
-		// Validate that the asset name is a simple name, not a path
-		const FString NameStr = SourceDescription.Name.ToString();
-		if (!NameStr.IsEmpty() && FPaths::GetCleanFilename(NameStr) != NameStr)
-		{
-			Args.Add(TEXT("AssetName"), FText::FromString(NameStr));
-			Report->AddError({FText::Format(LOCTEXT("InvalidAssetName", "The archive contains an invalid asset name: '{AssetName}'"), Args)});
-			UnProcessedFiles.Empty();
-			break;
-		}
-
 		if (bIsFirst)
 		{
+			// A target-less summary row reads as a failure, so accepted preflight warnings travel with the first item instead.
+			for (const FMetaHumanAssetReportItem& Warning : PreflightReport->Warnings)
+			{
+				Report->AddWarning(Warning);
+			}
+
 			AnalyticsEvent(TEXT("ArchiveImport"), {
 								{TEXT("AssetType"), UEnum::GetDisplayValueAsText(SourceDescription.AssetType).ToString()},
-								{TEXT("NumAssets"), ArchiveContents.ContainedArchives.Num()},
+								{TEXT("NumAssets"), Plan->GetItems().Num()},
 							});
 		}
 		bIsFirst = false;
-
-		// Ensure required plugins are loaded
-		if (SourceDescription.AssetType == EMetaHumanAssetType::Character && !FModuleManager::Get().IsModuleLoaded(TEXT("MetaHumanCharacterEditor")))
-		{
-			Report->AddError({LOCTEXT("CharacterPluginsNotLoaded", "MetaHuman Characters can not be imported without the MetaHuman Creator plugin enabled. Open the Plugin Editor and enable the \"MetaHuman Creator\" plugin to allow the import of this asset.")});
-			UnProcessedFiles.Empty();
-			break;
-		}
-
-		if (SourceDescription.AssetType == EMetaHumanAssetType::CharacterAssembly && !FModuleManager::Get().IsModuleLoaded(TEXT("LiveLink")))
-		{
-			Report->AddError({LOCTEXT("AssemblyPluginsNotLoaded", "MetaHuman Assemblies can not be imported without the Live Link plugin enabled. Open the Plugin Editor and enable the \"Live Link\" plugin to allow the import of this asset.")});
-			UnProcessedFiles.Empty();
-			break;
-		}
-
-		if (SourceDescription.AssetType == EMetaHumanAssetType::OutfitClothing && !FModuleManager::Get().IsModuleLoaded(TEXT("ChaosOutfitAssetEditor")))
-		{
-			Report->AddError({LOCTEXT("OutfitPluginsNotLoaded", "Outfit Assets can not be imported without the Chaos Outfit Asset plugin enabled. Open the Plugin Editor and enable the \"Chaos Outfit Asset\" plugin to allow the import of this asset.")});
-			UnProcessedFiles.Empty();
-			break;
-		}
 
 		if (SourceDescription.Details.NumSubstrateMaterials != 0 && !Substrate::IsSubstrateEnabled())
 		{
@@ -206,7 +147,7 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 		if (SourceDescription.AssetType == EMetaHumanAssetType::CharacterAssembly)
 		{
 			check(FileRoot.IsEmpty()); // Multi asset MH Archives not supported
-			FString SourcePath = FPaths::GetPath(FPaths::GetPath(SourceDescription.DependentPackages[0].ToString()));
+			const FString SourcePath = ImportLayout::GetArchiveSourceRootPath(SourceDescription.AssetType, SourceDescription.DependentPackages[0]);
 			FMetaHumanImportDescription ImportParams{
 				SourceDescription.Name.ToString(),
 				TEXT("Common"),
@@ -233,7 +174,7 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 			FAssetGroupImportDescription ImportParams{
 				SourceDescription.Name.ToString(),
 				FPaths::GetPath(Destination->GetPathName()),
-				FPaths::GetPath(SourceDescription.DependentPackages[0].ToString()),
+				ImportLayout::GetArchiveSourceRootPath(SourceDescription.AssetType, SourceDescription.DependentPackages[0]),
 				{ZipReader, FileRoot},
 				Report.Get(),
 				SourceDescription.PackageRedirects
@@ -245,30 +186,10 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 			}
 		}
 
-		TArray<uint8> FileListFileContents;
-		Args.Add(TEXT("FileListPath"), FText::FromString(FileRoot / TEXT("FileList.json")));
-		if (!ZipReader->TryReadFile(FileRoot / TEXT("FileList.json"), FileListFileContents))
+		if (!CurrentObject)
 		{
-			Report->AddError({FText::Format(LOCTEXT("MissingFileList", "The package does not contain a valid FileList at {FileListPath}"), Args)});
 			continue;
 		}
-		UnProcessedFiles.Remove(FileRoot / TEXT("FileList.json"));
-
-		FMetaHumanArchiveContents FilesList;
-		FString FileListReadData;
-		FFileHelper::BufferToString(FileListReadData, FileListFileContents.GetData(), FileListFileContents.Num());
-		if (!FJsonObjectConverter::JsonObjectStringToUStruct(FileListReadData, &FilesList))
-		{
-			Report->AddError({FText::Format(LOCTEXT("InvalidFileList", "The FileList at {FileListPath} can not be parsed"), Args)});
-			continue;
-		}
-
-		// Account for all files in the FileList for this package
-		for (const FMetaHumanArchiveEntry& Entry : FilesList.Files)
-		{
-			UnProcessedFiles.Remove(FileRoot / Entry.Path);
-		}
-
 		if (!MainObject)
 		{
 			MainObject = CurrentObject;
@@ -279,39 +200,7 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 		}
 	}
 
-	if (ArchiveContents.ContainedArchives.IsEmpty())
-	{
-		// We didn't find anything to import
-		TStrongObjectPtr<UMetaHumanAssetReport> Report(NewObject<UMetaHumanAssetReport>());
-		Report->AddError({LOCTEXT("MissingItems", "The package does not contain any importable items.")});
-		ImportResults.Add({MakeShared<FImportResult>(Report, TStrongObjectPtr<UObject>(nullptr))});
-	}
-
-	if (!UnProcessedFiles.IsEmpty())
-	{
-		TStrongObjectPtr<UMetaHumanAssetReport> Report(NewObject<UMetaHumanAssetReport>());
-		for (const FString& FileName : UnProcessedFiles)
-		{
-			Args.Add(TEXT("FileName"), FText::FromString(FileName));
-			Report->AddError({FText::Format(LOCTEXT("UnprocessedItem", "The package contains the file {FileName} which was not used during the import process."), Args)});
-		}
-		ImportResults.Add({MakeShared<FImportResult>(Report, TStrongObjectPtr<UObject>(nullptr))});
-	}
-
-	if (FSlateApplication::IsInitialized())
-	{
-		IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
-		TSharedRef<SImportSummary> ReportView = SNew(UE::MetaHuman::SImportSummary).ImportResults(ImportResults);
-
-		if (MainFrameModule.GetParentWindow().IsValid())
-		{
-			FSlateApplication::Get().AddWindowAsNativeChild(ReportView, MainFrameModule.GetParentWindow().ToSharedRef());
-		}
-		else
-		{
-			FSlateApplication::Get().AddWindow(ReportView);
-		}
-	}
+	ShowImportSummary(ImportResults);
 
 	if (!MainObject)
 	{

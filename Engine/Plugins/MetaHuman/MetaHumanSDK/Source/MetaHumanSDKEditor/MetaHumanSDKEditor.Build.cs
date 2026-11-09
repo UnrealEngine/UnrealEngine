@@ -29,6 +29,7 @@ public class MetaHumanSDKEditor : ModuleRules
 			new[]
 			{
 				"AssetDefinition",
+				"AssetRegistry",
 				"ApplicationCore",
 				"BlueprintGraph",
 				"ContentBrowser",

@@ -2,10 +2,10 @@
 
 #include "Import/MetaHumanImport.h"
 
+#include "Import/MetaHumanImportLayout.h"
 #include "Import/MetaHumanImportUI.h"
 #include "MetaHumanAssetReport.h"
 #include "MetaHumanSDKEditor.h"
-#include "MetaHumanSDKSettings.h"
 #include "MetaHumanTypes.h"
 #include "MetaHumanTypesEditor.h"
 #include "ProjectUtilities/MetaHumanAssetManager.h"
@@ -368,7 +368,8 @@ public:
 			for (const FAssetOperationPath& AssetToUpdate : TouchedAssets)
 			{
 				MetaDataWriteProgress.EnterProgressFrame();
-				if (!IFileManager::Get().FileExists(*AssetToUpdate.DestinationFile))
+				// Sidecar files such as VersionInfo.txt and DNA are copied too, but only packages hold references.
+				if (!AssetToUpdate.SourceFile.EndsWith(AssetExtension) || !IFileManager::Get().FileExists(*AssetToUpdate.DestinationFile))
 				{
 					continue;
 				}
@@ -383,7 +384,18 @@ public:
 
 					FSavePackageArgs SaveArgs;
 					SaveArgs.TopLevelFlags = RF_Standalone;
-					UPackage::Save(Package, nullptr, *AssetToUpdate.DestinationFile, SaveArgs);
+					// The files are already copied, so the import carries on and the steps after copying, such as UEFN
+					// sanitization, still run. Only this package keeps stale references.
+					if (UPackage::Save(Package, nullptr, *AssetToUpdate.DestinationFile, SaveArgs).Result != ESavePackageResult::Success)
+					{
+						const FText Message = LOCTEXT("ImportSaveFailed", "{0} could not be saved after import, so its references to other imported assets may not resolve.");
+						AddMessage(ELogVerbosity::Error, FText::Format(Message, FText::FromString(AssetToUpdate.DestinationPackage)));
+					}
+				}
+				else
+				{
+					const FText Message = LOCTEXT("ImportLoadFailed", "{0} could not be loaded after import, so its references to other imported assets may not resolve.");
+					AddMessage(ELogVerbosity::Error, FText::Format(Message, FText::FromString(AssetToUpdate.DestinationPackage)));
 				}
 			}
 		}
@@ -494,20 +506,11 @@ public:
 		for (const TTuple<FString, FMetaHumanAssetVersion>& SourceAssetInfo : SourceFiles)
 		{
 			AssetScanProgress.EnterProgressFrame();
-			FAssetOperationPath Paths = {
-				SourceAssetInfo.Key,
-				FPackageName::LongPackageNameToFilename(ImportDescription.TargetRootAssetPath) / SourceAssetInfo.Key,
-				ImportDescription.SourceRootAssetPath / FPaths::GetBaseFilename(SourceAssetInfo.Key, false),
-				ImportDescription.TargetRootAssetPath / FPaths::GetBaseFilename(SourceAssetInfo.Key, false)
-			};
-
-			// If this file has a package redirect (it was remapped from an external location),
-			// use the original source path so that FCoreRedirects correctly maps old -> new.
-			const FString PackageRelativePath = FPaths::GetBaseFilename(SourceAssetInfo.Key, false);
-			if (const FString* OriginalPath = ImportDescription.PackageRedirects.Find(PackageRelativePath))
-			{
-				Paths.SourcePackage = *OriginalPath;
-			}
+			const FAssetOperationPath Paths = ImportLayout::MakeAssetGroupOperationPath(
+				ImportDescription.SourceRootAssetPath,
+				ImportDescription.TargetRootAssetPath,
+				ImportDescription.PackageRedirects,
+				SourceAssetInfo.Key);
 
 			// If there is no existing asset, we add it
 			if (IFileManager::Get().FileExists(*Paths.DestinationFile))
@@ -554,20 +557,7 @@ class FMetaHumanImportContext
 		for (const TTuple<FString, FMetaHumanAssetVersion>& SourceAssetInfo : SourceVersionInfo)
 		{
 			AssetScanProgress.EnterProgressFrame();
-			FAssetOperationPath Paths = {
-				SourceAssetInfo.Key,
-				ImportPaths.GetDestinationFile(SourceAssetInfo.Key),
-				ImportPaths.GetSourcePackage(SourceAssetInfo.Key),
-				ImportPaths.GetDestinationPackage(SourceAssetInfo.Key)
-			};
-
-			// If this file has a package redirect (it was remapped from an external location),
-			// use the original source path so that FCoreRedirects correctly maps old -> new.
-			const FString PackageRelativePath = FPaths::GetBaseFilename(SourceAssetInfo.Key, false);
-			if (const FString* OriginalPath = ImportDescription.PackageRedirects.Find(PackageRelativePath))
-			{
-				Paths.SourcePackage = *OriginalPath;
-			}
+			const FAssetOperationPath Paths = ImportLayout::MakeOperationPath(ImportPaths, ImportDescription.PackageRedirects, SourceAssetInfo.Key);
 			// If there is no existing asset, we add it
 			if (!IFileManager::Get().FileExists(*Paths.DestinationFile))
 			{
@@ -669,27 +659,8 @@ public:
 		// project. Also, we can use project settings to override the destination paths for both cinematic and optimized
 		// MetaHumans
 		FString DestinationCommonAssetPath = ImportDescription.DestinationPath / FImportPaths::CommonFolderName; // At the moment this can not be changed
-		FString CharactersRootImportPath = ImportDescription.DestinationPath; // This is the location we will look for other characters in the project
-
-		// If the ImportDescription does not target a specific location (i.e. not UEFN) then look for a project-based override
-		if (ImportDescription.DestinationPath == FMetaHumanImportDescription::DefaultDestinationPath)
-		{
-			// Get overrides from settings
-			const UMetaHumanSDKSettings* ProjectSettings = GetDefault<UMetaHumanSDKSettings>();
-			if (SourceMetaHuman.GetQualityLevel() == EMetaHumanQualityLevel::Cinematic)
-			{
-				if (!ProjectSettings->CinematicImportPath.Path.IsEmpty())
-				{
-					// Use the project-configured destination path for cinematic MHs
-					CharactersRootImportPath = ProjectSettings->CinematicImportPath.Path;
-				}
-			}
-			else if (!ProjectSettings->OptimizedImportPath.Path.IsEmpty())
-			{
-				// Use the project-configured destination path for optimized MHs
-				CharactersRootImportPath = ProjectSettings->OptimizedImportPath.Path;
-			}
-		}
+		// This is the location we will look for other characters in the project
+		const FString CharactersRootImportPath = ImportLayout::GetCharactersRootPath(ImportDescription.DestinationPath, SourceMetaHuman.GetQualityLevel());
 
 		// If OnImportStartedDelegate is bound and returns false it means the import operation was canceled
 		if (OnImportStartedDelegate.IsBound() && !OnImportStartedDelegate.Execute(SourceMetaHuman))

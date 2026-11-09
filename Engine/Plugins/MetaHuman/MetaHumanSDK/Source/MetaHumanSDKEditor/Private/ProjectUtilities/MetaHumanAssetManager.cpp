@@ -4,6 +4,8 @@
 
 #include "Import/MetaHumanAssetUpdateHandler.h"
 #include "Import/MetaHumanImport.h"
+#include "Import/MetaHumanImportLayout.h"
+#include "Import/MetaHumanImportPreflight.h"
 #include "MetaHumanAssetReport.h"
 #include "MetaHumanSDKEditor.h"
 #include "ProjectUtilities/MetaHumanDependencyWalker.h"
@@ -27,6 +29,7 @@
 #include "HAL/PlatformFileManager.h"
 #include "JsonObjectConverter.h"
 #include "K2Node_Variable.h"
+#include "Logging/StructuredLog.h"
 #include "Materials/Material.h"
 #include "Misc/FileHelper.h"
 
@@ -393,6 +396,19 @@ bool UMetaHumanAssetManager::CreateArchive(const TArray<FMetaHumanAssetDescripti
 {
 	using namespace UE::MetaHuman;
 
+	// Packages become package redirects when the archive is imported, so importers only accept /Game sources.
+	for (const FMetaHumanAssetDescription& Asset : Assets)
+	{
+		for (const FName& Package : Asset.DependentPackages)
+		{
+			if (!FPaths::IsUnderDirectory(Package.ToString(), TEXT("/Game")))
+			{
+				UE_LOGFMT(LogMetaHumanSDK, Error, "Only /Game content can be packaged; {Package} is outside /Game.", ("Package", Package.ToString()));
+				return false;
+			}
+		}
+	}
+
 	// TODO - these zips are uncompressed, use Jarl's zlib support.
 	IFileHandle* ArchiveFile = FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*ArchivePath);
 	if (!ArchiveFile)
@@ -756,21 +772,36 @@ TFuture<bool> UMetaHumanAssetManager::ImportArchive(const FString& ArchivePath, 
 {
 	using namespace UE::MetaHuman;
 
-	// Read the manifest from the archive
-	IFileHandle* ArchiveFile = FPlatformFileManager::Get().GetPlatformFile().OpenRead(*ArchivePath);
-	TSharedPtr<FZipArchiveReader> ZipReader = MakeShared<FZipArchiveReader>(ArchiveFile);
-	TArray<uint8> FileContents;
-	ZipReader->TryReadFile(TEXT("Manifest.json"), FileContents);
-	FString ReadData = FString::ConstructFromPtrSize(reinterpret_cast<ANSICHAR*>(FileContents.GetData()), FileContents.Num());
-
+	if (!Report)
+	{
+		return MakeFulfilledPromise<bool>(false).GetFuture();
+	}
 	Report->SetVerbose(ImportOptions.bVerbose);
-
-	FMetaHumanAssetDescription SourceDescription;
-	FJsonObjectConverter::JsonObjectStringToUStruct(ReadData, &SourceDescription);
+	TSharedPtr<FZipArchiveReader> ZipReader = ImportPolicy::OpenArchive(ArchivePath);
+	if (!ZipReader)
+	{
+		Report->AddError({LOCTEXT("ArchiveOpenFailure", "The requested archive could not be opened.")});
+		return MakeFulfilledPromise<bool>(false).GetFuture();
+	}
+	const TSharedPtr<const FValidatedImportPlan> Plan = FValidatedImportPlan::Create(
+		ZipReader,
+		FMetaHumanImportDescription::DefaultDestinationPath,
+		ImportOptions.bAcceptCapabilityWarnings,
+		Report);
+	if (!Plan)
+	{
+		return MakeFulfilledPromise<bool>(false).GetFuture();
+	}
+	if (Plan->GetItems().Num() != 1)
+	{
+		Report->AddError({LOCTEXT("UnsupportedMultiItemImport", "This asynchronous import API supports only a single character assembly. No files were imported.")});
+		return MakeFulfilledPromise<bool>(false).GetFuture();
+	}
+	const FImportManifest& SourceDescription = Plan->GetItems()[0].Manifest;
 
 	if (SourceDescription.AssetType == EMetaHumanAssetType::CharacterAssembly)
 	{
-		FString SourcePath = FPaths::GetPath(FPaths::GetPath(SourceDescription.DependentPackages[0].ToString()));
+		const FString SourcePath = ImportLayout::GetArchiveSourceRootPath(SourceDescription.AssetType, SourceDescription.DependentPackages[0]);
 		FMetaHumanImportDescription ImportParams{
 			SourceDescription.Name.ToString(),
 			TEXT("Common"),
