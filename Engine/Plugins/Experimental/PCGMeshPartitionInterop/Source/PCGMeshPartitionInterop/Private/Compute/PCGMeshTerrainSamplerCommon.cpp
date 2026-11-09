@@ -22,8 +22,6 @@
 #include "MeshPartitionPreviewSection.h"
 #endif
 
-#include "Algo/Count.h"
-#include "Engine/StaticMesh.h"
 #include "GameFramework/Actor.h"
 #include "Math/TranslationMatrix.h"
 #include "Math/UnrealMathUtility.h"
@@ -87,33 +85,20 @@ TOptional<FSectionLayout> ComputeSectionLayout(const UPCGDataBinding* InBinding,
 	}
 
 	FVector2f UnitUVWorldSize = FVector2f::ZeroVector;
-	TArray<TObjectPtr<UStaticMesh>> Meshes;
 	const UMeshPartitionDefinition* Definition = nullptr;
 	if (ACompiledSection* Compiled = Cast<ACompiledSection>(SectionActor))
 	{
 		UnitUVWorldSize = Compiled->GetChannelTexcoordDesc();
-		Meshes = Compiled->GetStaticMeshes();
 		Definition = Compiled->GetBuildInfo().GetMegaMeshDefinition();
 	}
 #if WITH_EDITOR
 	else if (APreviewSection* Preview = Cast<APreviewSection>(SectionActor))
 	{
 		UnitUVWorldSize = Preview->GetChannelTexcoordDesc();
-		Meshes = Preview->GetMeshes();
 		const AMeshPartition* Parent = Preview->GetParent();
 		Definition = Parent ? Parent->GetMeshPartitionDefinition() : nullptr;
 	}
 #endif
-
-	const int32 NumMeshes = static_cast<int32>(Algo::CountIf(Meshes, [](const TObjectPtr<UStaticMesh>& Mesh)
-	{
-		return Mesh != nullptr;
-	}));
-
-	if (NumMeshes > 1)
-	{
-		return Skip(FText::Format(LOCTEXT("MultipleMeshes", "Skipping section '{0}': Mesh Terrain Sampler currently requires one mesh per section."), FText::FromString(SectionActor->GetName())), /*bIsError=*/false);
-	}
 
 	if (!FMath::IsFinite(UnitUVWorldSize.X) || !FMath::IsFinite(UnitUVWorldSize.Y) || UnitUVWorldSize.X <= 0.0f || UnitUVWorldSize.Y <= 0.0f)
 	{

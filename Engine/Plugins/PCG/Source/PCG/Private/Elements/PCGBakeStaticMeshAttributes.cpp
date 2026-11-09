@@ -266,7 +266,7 @@ bool FPCGBakeStaticMeshAttributesElement::ExecuteInternal(FPCGContext* InContext
 				};
 
 				check(LODRef);
-				UnwrapParams.InitFromLOD(*LODRef);
+				UnwrapParams.Meshes.Emplace(*LODRef);
 
 				if (!PCGUnwrapMesh::ValidateParams(UnwrapParams))
 				{

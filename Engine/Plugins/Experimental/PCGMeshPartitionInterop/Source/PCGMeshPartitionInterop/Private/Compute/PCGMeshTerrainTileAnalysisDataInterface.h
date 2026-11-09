@@ -3,8 +3,10 @@
 #pragma once
 
 #include "Compute/DataInterfaces/PCGComputeDataInterface.h"
+#include "PCGMeshTerrainHelpers.h"
 #include "Compute/PCGMeshTerrainSamplerCommon.h"
 
+#include "Containers/Array.h"
 #include "RenderGraphResources.h"
 #include "Templates/RefCounting.h"
 #include "Templates/SharedPointer.h"
@@ -16,7 +18,7 @@ struct FStaticMeshLODResources;
 
 namespace PCGUnwrapMesh
 {
-	struct FUnwrapParams;
+	struct FUnwrapMeshBuffers;
 }
 
 namespace UE::MeshPartition
@@ -56,22 +58,21 @@ private:
 	friend class FPCGMeshTerrainTileAnalysisDataProviderProxy;
 
 	PCGMeshTerrainSampler::FSectionLayout Layout;
-	/** Single static mesh of the section, unwrapped into the positions texture. */
-	TObjectPtr<UStaticMesh> StaticMesh;
-	/** Held by reference count across the hand-off to the render thread. */
-	TRefCountPtr<const FStaticMeshLODResources> LODResources;
+	/** Every static mesh of the section, unwrapped together into the positions texture. Subsectioned sections split one surface over several meshes that share its local space and channel UV layout. */
+	TArray<PCGMeshTerrainHelpers::FPinnedMesh> StaticMeshes;
+	/** LOD0 of each entry in StaticMeshes, held by reference count across the hand-off to the render thread. Empty if any mesh failed validation. */
+	TArray<TRefCountPtr<const FStaticMeshLODResources>> LODResources;
 #if WITH_EDITOR
 	/** Preview sections without a static mesh are unwrapped from their preview component's buffers. */
 	TObjectPtr<UPreviewMeshComponent> PreviewComponent;
 	/** Filled on the render thread from the preview scene proxy. Holds the proxy's buffers by reference count, since the proxy can be destroyed before the compute graph draws the unwrap. */
-	TSharedPtr<PCGUnwrapMesh::FUnwrapParams, ESPMode::ThreadSafe> PreviewUnwrapParams;
+	TSharedPtr<PCGUnwrapMesh::FUnwrapMeshBuffers, ESPMode::ThreadSafe> PreviewMeshBuffers;
 #endif
 	// Preparation is polled until it completes.
 	bool bHasLayout = false;
 	bool bSourceMeshSelected = false;
-	/** Set while StaticMesh's LODs are forced resident so LOD0 stays loaded for the unwrap. The previous flag value is kept in bPrevForceMipsResident and restored on release. */
+	/** Set while the LODs of StaticMeshes are forced resident so LOD0 stays loaded for the unwrap. The previous flag values are restored on release. */
 	bool bPinnedLOD0 = false;
-	bool bPrevForceMipsResident = false;
 	/** Set once preparation has finished, whether or not a source was found. */
 	bool bComplete = false;
 };
@@ -89,9 +90,9 @@ private:
 	using FParameters = FPCGMeshTerrainTileAnalysisDataInterfaceParameters;
 
 	PCGMeshTerrainSampler::FSectionLayout Layout;
-	TRefCountPtr<const FStaticMeshLODResources> LODResources;
+	TArray<TRefCountPtr<const FStaticMeshLODResources>> LODResources;
 #if WITH_EDITOR
-	TSharedPtr<const PCGUnwrapMesh::FUnwrapParams, ESPMode::ThreadSafe> PreviewUnwrapParams;
+	TSharedPtr<const PCGUnwrapMesh::FUnwrapMeshBuffers, ESPMode::ThreadSafe> PreviewMeshBuffers;
 #endif
 	FRDGTextureRef PositionsRDG = nullptr;
 };

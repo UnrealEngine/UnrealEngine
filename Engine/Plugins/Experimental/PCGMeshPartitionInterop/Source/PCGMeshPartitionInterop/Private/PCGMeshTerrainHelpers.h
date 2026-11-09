@@ -5,8 +5,10 @@
 #include "Containers/Array.h"
 #include "CoreTypes.h"
 #include "UObject/NameTypes.h"
+#include "UObject/ObjectPtr.h"
 
 class AActor;
+class UStaticMesh;
 class UTexture;
 
 namespace UE::MeshPartition
@@ -15,6 +17,14 @@ namespace UE::MeshPartition
 
 	namespace PCGMeshTerrainHelpers
 	{
+		/** A section mesh whose LODs are forced resident for an unwrap, with the flag value to restore afterwards. */
+		struct FPinnedMesh
+		{
+			TObjectPtr<UStaticMesh> Mesh;
+			/** bForceMiplevelsToBeResident of Mesh before it was pinned. */
+			bool bPrevForceMipsResident = false;
+		};
+
 		/** Returns the parent partition's definition for a compiled or editor preview section, or nullptr if unavailable. */
 		const UMeshPartitionDefinition* GetMeshPartitionDefinition(AActor* SectionActor);
 

@@ -29,7 +29,6 @@
 #include "SystemTextures.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/TextureRenderTarget2D.h"
-#include "Algo/Find.h"
 #include "GameFramework/Actor.h"
 #include "Misc/App.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
@@ -102,7 +101,10 @@ void UPCGMeshTerrainTileAnalysisDataInterface::GetHLSL(FString& OutHLSL, const F
 void UPCGMeshTerrainTileAnalysisDataProvider::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
 	UPCGMeshTerrainTileAnalysisDataProvider* This = CastChecked<UPCGMeshTerrainTileAnalysisDataProvider>(InThis);
-	Collector.AddReferencedObject(This->StaticMesh);
+	for (PCGMeshTerrainHelpers::FPinnedMesh& PinnedMesh : This->StaticMeshes)
+	{
+		Collector.AddReferencedObject(PinnedMesh.Mesh);
+	}
 #if WITH_EDITOR
 	Collector.AddReferencedObject(This->PreviewComponent);
 #endif
@@ -152,28 +154,30 @@ bool UPCGMeshTerrainTileAnalysisDataProvider::PerformPreExecuteReadbacks_GameThr
 		bHasLayout = true;
 	}
 
-	// Resolve the source mesh. Can be a static mesh or a preview mesh component.
+	// Resolve the source meshes. Either the section's static meshes or, for preview sections without any, the preview mesh component.
 	if (!bSourceMeshSelected)
 	{
-		// The layout already skipped sections with more than one mesh.
-		auto PickFirstNonNullMesh = [this](TConstArrayView<TObjectPtr<UStaticMesh>> Meshes)
+		auto CollectNonNullMeshes = [this](TConstArrayView<TObjectPtr<UStaticMesh>> Meshes)
 		{
-			if (const TObjectPtr<UStaticMesh>* Mesh = Algo::FindByPredicate(Meshes, [](const TObjectPtr<UStaticMesh>& Candidate) { return Candidate != nullptr; }))
+			for (const TObjectPtr<UStaticMesh>& Mesh : Meshes)
 			{
-				StaticMesh = *Mesh;
+				if (Mesh)
+				{
+					StaticMeshes.Add({ .Mesh = Mesh });
+				}
 			}
 		};
 
 		if (ACompiledSection* Compiled = Cast<ACompiledSection>(Actor))
 		{
-			PickFirstNonNullMesh(Compiled->GetStaticMeshes());
+			CollectNonNullMeshes(Compiled->GetStaticMeshes());
 		}
 #if WITH_EDITOR
 		else if (APreviewSection* Preview = Cast<APreviewSection>(Actor))
 		{
-			PickFirstNonNullMesh(Preview->GetMeshes());
+			CollectNonNullMeshes(Preview->GetMeshes());
 
-			if (!StaticMesh)
+			if (StaticMeshes.IsEmpty())
 			{
 				UPreviewMeshComponent* Component = Preview->GetPreviewMeshComponent();
 				TSharedPtr<const FMeshData> PreviewMeshData = Component ? Component->GetMeshData() : nullptr;
@@ -186,7 +190,7 @@ bool UPCGMeshTerrainTileAnalysisDataProvider::PerformPreExecuteReadbacks_GameThr
 		}
 #endif
 
-		bool bHasAnySource = StaticMesh != nullptr;
+		bool bHasAnySource = !StaticMeshes.IsEmpty();
 #if WITH_EDITOR
 		bHasAnySource |= PreviewComponent != nullptr;
 #endif
@@ -235,16 +239,16 @@ bool UPCGMeshTerrainTileAnalysisDataProvider::PerformPreExecuteReadbacks_GameThr
 		}
 
 		// Scene proxies are deleted by render commands queued from the game thread, so the proxy is still alive when this command runs but may be gone by the time the compute graph draws the unwrap. Take references to its buffers here.
-		PreviewUnwrapParams = MakeShared<PCGUnwrapMesh::FUnwrapParams, ESPMode::ThreadSafe>();
-		ENQUEUE_RENDER_COMMAND(PCGMeshTerrainCapturePreviewBuffers)([PreviewSceneProxy, UnwrapParams = PreviewUnwrapParams](FRHICommandListImmediate& RHICmdList)
+		PreviewMeshBuffers = MakeShared<PCGUnwrapMesh::FUnwrapMeshBuffers, ESPMode::ThreadSafe>();
+		ENQUEUE_RENDER_COMMAND(PCGMeshTerrainCapturePreviewBuffers)([PreviewSceneProxy, MeshBuffers = PreviewMeshBuffers](FRHICommandListImmediate& RHICmdList)
 		{
-			UnwrapParams->PositionBufferRHI = PreviewSceneProxy->GetPositionVertexBufferRHI();
-			UnwrapParams->TexCoordBufferRHI = PreviewSceneProxy->GetTexCoordVertexBufferRHI();
-			UnwrapParams->IndexBufferRHI = PreviewSceneProxy->GetIndexBufferRHI();
-			UnwrapParams->bFullPrecisionUVs = PreviewSceneProxy->GetUseFullPrecisionUVs();
-			UnwrapParams->NumVerts = PreviewSceneProxy->GetNumVertices();
-			UnwrapParams->NumTris = PreviewSceneProxy->GetNumTriangles();
-			UnwrapParams->NumTexCoords = PreviewSceneProxy->GetNumTexCoords();
+			MeshBuffers->PositionBufferRHI = PreviewSceneProxy->GetPositionVertexBufferRHI();
+			MeshBuffers->TexCoordBufferRHI = PreviewSceneProxy->GetTexCoordVertexBufferRHI();
+			MeshBuffers->IndexBufferRHI = PreviewSceneProxy->GetIndexBufferRHI();
+			MeshBuffers->bFullPrecisionUVs = PreviewSceneProxy->GetUseFullPrecisionUVs();
+			MeshBuffers->NumVerts = PreviewSceneProxy->GetNumVertices();
+			MeshBuffers->NumTris = PreviewSceneProxy->GetNumTriangles();
+			MeshBuffers->NumTexCoords = PreviewSceneProxy->GetNumTexCoords();
 		});
 
 		bComplete = true;
@@ -252,63 +256,96 @@ bool UPCGMeshTerrainTileAnalysisDataProvider::PerformPreExecuteReadbacks_GameThr
 	}
 #endif
 
-	UStaticMesh* Mesh = StaticMesh.Get();
-	check(Mesh);
+	for (const PCGMeshTerrainHelpers::FPinnedMesh& PinnedMesh : StaticMeshes)
+	{
+		UStaticMesh* Mesh = PinnedMesh.Mesh.Get();
+		if (!Mesh)
+		{
+			PCG_KERNEL_VALIDATION_ERR(Context, Settings, FText::Format(LOCTEXT("MeshDestroyed", "A static mesh of section '{0}' was destroyed before it could be sampled."), FText::FromString(Actor->GetName())));
+			bComplete = true;
+			return true;
+		}
 
 #if WITH_EDITOR
-	if (Mesh->IsCompiling())
-	{
-		UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' static mesh '%ls' is still compiling; deferring.", *Actor->GetName(), *Mesh->GetName());
-		return false;
-	}
+		if (Mesh->IsCompiling())
+		{
+			UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' static mesh '%ls' is still compiling; deferring.", *Actor->GetName(), *Mesh->GetName());
+			return false;
+		}
 #endif
+	}
 
-	// Pin LOD0 resident on the streamer until the compute graph has drawn the unwrap. The saved value is restored when transient resources are released.
+	// Pin LOD0 resident on the streamer until the compute graph has drawn the unwrap. The saved values are restored when transient resources are released.
 	if (!bPinnedLOD0)
 	{
-		bPrevForceMipsResident = Mesh->bForceMiplevelsToBeResident;
-		Mesh->bForceMiplevelsToBeResident = true;
+		for (PCGMeshTerrainHelpers::FPinnedMesh& PinnedMesh : StaticMeshes)
+		{
+			PinnedMesh.bPrevForceMipsResident = PinnedMesh.Mesh->bForceMiplevelsToBeResident;
+			PinnedMesh.Mesh->bForceMiplevelsToBeResident = true;
+		}
 		bPinnedLOD0 = true;
 	}
 
-	if (Mesh->HasPendingInitOrStreaming())
+	for (const PCGMeshTerrainHelpers::FPinnedMesh& PinnedMesh : StaticMeshes)
 	{
-		UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' static mesh '%ls' has GPU resources still initializing or streaming; deferring.", *Actor->GetName(), *Mesh->GetName());
-		return false;
+		UStaticMesh* Mesh = PinnedMesh.Mesh.Get();
+
+		if (Mesh->HasPendingInitOrStreaming())
+		{
+			UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' static mesh '%ls' has GPU resources still initializing or streaming; deferring.", *Actor->GetName(), *Mesh->GetName());
+			return false;
+		}
+
+		// Meshes without render data are reported by the validation below.
+		if (const FStaticMeshRenderData* RenderData = Mesh->GetRenderData(); RenderData && !RenderData->LODResources.IsEmpty())
+		{
+			const int32 CurrentFirstLOD = RenderData->GetCurrentFirstLODIdx(/*MinLODIdx=*/0);
+			if (CurrentFirstLOD != 0)
+			{
+				UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' static mesh '%ls': LOD0 not resident yet (current first LOD=%d); deferring.", *Actor->GetName(), *Mesh->GetName(), CurrentFirstLOD);
+				return false;
+			}
+		}
 	}
 
-	const FStaticMeshRenderData* RenderData = Mesh->GetRenderData();
-	if (!RenderData || RenderData->LODResources.IsEmpty())
+	// Every mesh must be valid. Unwrapping the rest would leave a hole in the surface that reads as uncovered.
+	TArray<TRefCountPtr<const FStaticMeshLODResources>> ValidLODs;
+	ValidLODs.Reserve(StaticMeshes.Num());
+	for (const PCGMeshTerrainHelpers::FPinnedMesh& PinnedMesh : StaticMeshes)
 	{
-		PCG_KERNEL_VALIDATION_ERR(Context, Settings, FText::Format(LOCTEXT("NoRenderData", "Static mesh '{0}' has no render data."), FText::FromName(Mesh->GetFName())));
-		bComplete = true;
-		return true;
+		UStaticMesh* Mesh = PinnedMesh.Mesh.Get();
+
+		const FStaticMeshRenderData* RenderData = Mesh->GetRenderData();
+		if (!RenderData || RenderData->LODResources.IsEmpty())
+		{
+			PCG_KERNEL_VALIDATION_ERR(Context, Settings, FText::Format(LOCTEXT("NoRenderData", "Static mesh '{0}' has no render data."), FText::FromName(Mesh->GetFName())));
+			break;
+		}
+
+		const FStaticMeshLODResources& LOD = RenderData->LODResources[0];
+		if (LOD.GetNumTriangles() == 0)
+		{
+			PCG_KERNEL_VALIDATION_ERR(Context, Settings, FText::Format(LOCTEXT("ZeroTris", "Static mesh '{0}' LOD0 has zero triangles (Nanite coarse fallback may be missing)."), FText::FromName(Mesh->GetFName())));
+			break;
+		}
+		else if (LOD.VertexBuffers.StaticMeshVertexBuffer.GetNumTexCoords() == 0)
+		{
+			PCG_KERNEL_VALIDATION_ERR(Context, Settings, FText::Format(LOCTEXT("NoUVs", "Static mesh '{0}' has no UV channels."), FText::FromName(Mesh->GetFName())));
+			break;
+		}
+		// A non-resident or stripped LOD can report triangles in its metadata while its vertex buffer GPU storage is empty.
+		else if (LOD.GetNumVertices() == 0 || LOD.BuffersSize == 0)
+		{
+			PCG_KERNEL_VALIDATION_ERR(Context, Settings, FText::Format(LOCTEXT("LODNotResident", "Static mesh '{0}' LOD0 buffers are not resident (NumVerts={1}, BuffersSize={2}). Likely streamed-out or stripped."), FText::FromName(Mesh->GetFName()), LOD.GetNumVertices(), LOD.BuffersSize));
+			break;
+		}
+
+		ValidLODs.Emplace(&LOD);
 	}
 
-	const int32 CurrentFirstLOD = RenderData->GetCurrentFirstLODIdx(/*MinLODIdx=*/0);
-	if (CurrentFirstLOD != 0)
+	if (ValidLODs.Num() == StaticMeshes.Num())
 	{
-		UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' static mesh '%ls': LOD0 not resident yet (current first LOD=%d); deferring.", *Actor->GetName(), *Mesh->GetName(), CurrentFirstLOD);
-		return false;
-	}
-
-	const FStaticMeshLODResources& LOD = RenderData->LODResources[0];
-	if (LOD.GetNumTriangles() == 0)
-	{
-		PCG_KERNEL_VALIDATION_ERR(Context, Settings, FText::Format(LOCTEXT("ZeroTris", "Static mesh '{0}' LOD0 has zero triangles (Nanite coarse fallback may be missing)."), FText::FromName(Mesh->GetFName())));
-	}
-	else if (LOD.VertexBuffers.StaticMeshVertexBuffer.GetNumTexCoords() == 0)
-	{
-		PCG_KERNEL_VALIDATION_ERR(Context, Settings, FText::Format(LOCTEXT("NoUVs", "Static mesh '{0}' has no UV channels."), FText::FromName(Mesh->GetFName())));
-	}
-	// A non-resident or stripped LOD can report triangles in its metadata while its vertex buffer GPU storage is empty.
-	else if (LOD.GetNumVertices() == 0 || LOD.BuffersSize == 0)
-	{
-		PCG_KERNEL_VALIDATION_ERR(Context, Settings, FText::Format(LOCTEXT("LODNotResident", "Static mesh '{0}' LOD0 buffers are not resident (NumVerts={1}, BuffersSize={2}). Likely streamed-out or stripped."), FText::FromName(Mesh->GetFName()), LOD.GetNumVertices(), LOD.BuffersSize));
-	}
-	else
-	{
-		LODResources = TRefCountPtr<const FStaticMeshLODResources>(&LOD);
+		LODResources = MoveTemp(ValidLODs);
 	}
 
 	bComplete = true;
@@ -317,23 +354,29 @@ bool UPCGMeshTerrainTileAnalysisDataProvider::PerformPreExecuteReadbacks_GameThr
 
 void UPCGMeshTerrainTileAnalysisDataProvider::ReleaseTransientResources(const TCHAR* InReason)
 {
-	// Only restore if the flag is still set. If something else explicitly unpinned the mesh while we were using it, preserve that intent rather than re-pinning.
-	if (bPinnedLOD0 && StaticMesh && StaticMesh->bForceMiplevelsToBeResident)
+	if (bPinnedLOD0)
 	{
-		StaticMesh->bForceMiplevelsToBeResident = bPrevForceMipsResident;
+		for (const PCGMeshTerrainHelpers::FPinnedMesh& PinnedMesh : StaticMeshes)
+		{
+			// Only restore if the flag is still set. If something else explicitly unpinned the mesh while we were using it, preserve that intent rather than re-pinning.
+			UStaticMesh* Mesh = PinnedMesh.Mesh.Get();
+			if (Mesh && Mesh->bForceMiplevelsToBeResident)
+			{
+				Mesh->bForceMiplevelsToBeResident = PinnedMesh.bPrevForceMipsResident;
+			}
+		}
 	}
 
 	Layout = {};
-	StaticMesh = nullptr;
-	LODResources.SafeRelease();
+	StaticMeshes.Reset();
+	LODResources.Reset();
 #if WITH_EDITOR
 	PreviewComponent = nullptr;
-	PreviewUnwrapParams.Reset();
+	PreviewMeshBuffers.Reset();
 #endif
 	bHasLayout = false;
 	bSourceMeshSelected = false;
 	bPinnedLOD0 = false;
-	bPrevForceMipsResident = false;
 	bComplete = false;
 }
 
@@ -358,7 +401,7 @@ FPCGMeshTerrainTileAnalysisDataProviderProxy::FPCGMeshTerrainTileAnalysisDataPro
 	: Layout(Provider.Layout)
 	, LODResources(Provider.LODResources)
 #if WITH_EDITOR
-	, PreviewUnwrapParams(Provider.PreviewUnwrapParams)
+	, PreviewMeshBuffers(Provider.PreviewMeshBuffers)
 #endif
 {
 }
@@ -371,27 +414,27 @@ bool FPCGMeshTerrainTileAnalysisDataProviderProxy::IsValid(const FValidationData
 void FPCGMeshTerrainTileAnalysisDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, const FAllocationData& InAllocationData)
 {
 	PCGUnwrapMesh::FUnwrapParams UnwrapParams;
-	bool bHasSource = false;
 
 #if WITH_EDITOR
-	if (PreviewUnwrapParams)
+	if (PreviewMeshBuffers)
 	{
-		UnwrapParams = *PreviewUnwrapParams;
-		bHasSource = true;
+		UnwrapParams.Meshes.Add(*PreviewMeshBuffers);
 	}
 	else
 #endif
-	if (LODResources)
 	{
-		UnwrapParams.InitFromLOD(*LODResources);
-		bHasSource = true;
+		UnwrapParams.Meshes.Reserve(LODResources.Num());
+		for (const TRefCountPtr<const FStaticMeshLODResources>& LOD : LODResources)
+		{
+			UnwrapParams.Meshes.Emplace(*LOD);
+		}
 	}
 
 	UnwrapParams.Attribute = PCGUnwrapMesh::EMeshAttribute::LocalPosition;
 	UnwrapParams.Resolution = Layout.Resolution;
 	UnwrapParams.PositionOffset = Layout.PositionOffset;
 
-	if (bHasSource && PCGUnwrapMesh::ValidateParams(UnwrapParams))
+	if (!UnwrapParams.Meshes.IsEmpty() && PCGUnwrapMesh::ValidateParams(UnwrapParams))
 	{
 		// The unwrap clears on load, so texels outside the UV charts stay (0,0,0,0) and read as uncovered.
 		// @todo_pcg: This texture and the padded Positions output are both full resolution. Padding could run in place,

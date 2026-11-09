@@ -6,8 +6,10 @@
 #include "PCGElement.h"
 #include "PCGSettings.h"
 #include "Elements/PCGMeshAttribute.h"
+#include "PCGMeshTerrainHelpers.h"
 
 #include "RendererInterface.h"
+#include "Containers/Array.h"
 
 #include "PCGBakeMeshTerrainSectionMesh.generated.h"
 
@@ -24,7 +26,8 @@ namespace PCGBakeMeshTerrainSectionMesh
 	/** Shared context for baking operations. */
 	struct FBakeContext
 	{
-		TObjectPtr<UStaticMesh> StaticMesh;
+		/** Every static mesh of the section. Subsectioned sections split one surface over several meshes that share its local space and channel UV layout. */
+		TArray<PCGMeshTerrainHelpers::FPinnedMesh> StaticMeshes;
 #if WITH_EDITOR
 		TObjectPtr<UPreviewMeshComponent> PreviewComponent;
 #endif
@@ -34,7 +37,6 @@ namespace PCGBakeMeshTerrainSectionMesh
 		bool bSourceMeshSelected = false;
 		bool bEnqueuedRenderCommand = false;
 		bool bPinnedLOD0 = false;
-		bool bPrevForceMipsResident = false;
 	};
 
 	/** Result of BakeMeshTerrainSection. bComplete matches the element return convention: true = finished (OutputData null on failure), false = deferred, call again. */

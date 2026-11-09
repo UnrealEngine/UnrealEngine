@@ -63,7 +63,7 @@ IMPLEMENT_GLOBAL_SHADER(PCGUnwrapMesh::FPCGUnwrapMeshPS, "/PCGComputeShaders/PCG
 
 namespace PCGUnwrapMesh
 {
-	static FVertexDeclarationRHIRef BuildVertexDeclaration(const FUnwrapParams& Params)
+	static FVertexDeclarationRHIRef BuildVertexDeclaration(const FUnwrapMeshBuffers& Mesh, uint32 UVChannelIndex, EMeshAttribute Attribute)
 	{
 		// Layout is invariant:
 		// * PositionVertexBuffer is packed FVector3f
@@ -71,20 +71,20 @@ namespace PCGUnwrapMesh
 		// * TangentsVertexBuffer is interleaved {TangentX, TangentZ} per vertex, PackedNormal or Short4N depending on precision.
 		//   Only bound for direction attributes, matching PCG_UNWRAP_NEEDS_NORMAL in the shader.
 
-		const uint32 UVElementSize = Params.bFullPrecisionUVs ? sizeof(FVector2f) : sizeof(FVector2DHalf);
-		const uint32 UVStride = Params.NumTexCoords * UVElementSize;
-		const uint32 UVOffset = Params.UVChannelIndex * UVElementSize;
+		const uint32 UVElementSize = Mesh.bFullPrecisionUVs ? sizeof(FVector2f) : sizeof(FVector2DHalf);
+		const uint32 UVStride = Mesh.NumTexCoords * UVElementSize;
+		const uint32 UVOffset = UVChannelIndex * UVElementSize;
 
 		FVertexDeclarationElementList Elements;
 		Elements.Add(FVertexElement(/*StreamIndex=*/0, /*Offset=*/0, VET_Float3, /*AttributeIndex=*/0, /*Stride=*/sizeof(FVector3f)));
-		Elements.Add(FVertexElement(/*StreamIndex=*/1, UVOffset, Params.bFullPrecisionUVs ? VET_Float2 : VET_Half2, /*AttributeIndex=*/1, UVStride));
+		Elements.Add(FVertexElement(/*StreamIndex=*/1, UVOffset, Mesh.bFullPrecisionUVs ? VET_Float2 : VET_Half2, /*AttributeIndex=*/1, UVStride));
 
-		if (IsDirectionAttribute(Params.Attribute))
+		if (IsDirectionAttribute(Attribute))
 		{
 			uint32 TangentStride = 0;
 			uint32 TangentZOffset = 0;
 			EVertexElementType TangentElementType = VET_None;
-			if (Params.bHighPrecisionTangents)
+			if (Mesh.bHighPrecisionTangents)
 			{
 				using FTangentSelector = TStaticMeshVertexTangentTypeSelector<EStaticMeshVertexTangentBasisType::HighPrecision>;
 				using FTangentDatum = TStaticMeshVertexTangentDatum<FTangentSelector::TangentTypeT>;
@@ -107,34 +107,45 @@ namespace PCGUnwrapMesh
 		return PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
 	}
 
-	void FUnwrapParams::InitFromLOD(const FStaticMeshLODResources& LOD)
+	FUnwrapMeshBuffers::FUnwrapMeshBuffers(const FStaticMeshLODResources& LOD)
+		: PositionBufferRHI(LOD.VertexBuffers.PositionVertexBuffer.VertexBufferRHI)
+		, TexCoordBufferRHI(LOD.VertexBuffers.StaticMeshVertexBuffer.TexCoordVertexBuffer.VertexBufferRHI)
+		, TangentBufferRHI(LOD.VertexBuffers.StaticMeshVertexBuffer.TangentsVertexBuffer.VertexBufferRHI)
+		, IndexBufferRHI(LOD.IndexBuffer.IndexBufferRHI)
+		, NumVerts(LOD.GetNumVertices())
+		, NumTris(LOD.GetNumTriangles())
+		, NumTexCoords(LOD.VertexBuffers.StaticMeshVertexBuffer.GetNumTexCoords())
+		, bFullPrecisionUVs(LOD.VertexBuffers.StaticMeshVertexBuffer.GetUseFullPrecisionUVs())
+		, bHighPrecisionTangents(LOD.VertexBuffers.StaticMeshVertexBuffer.GetUseHighPrecisionTangentBasis())
 	{
-		PositionBufferRHI = LOD.VertexBuffers.PositionVertexBuffer.VertexBufferRHI;
-		TexCoordBufferRHI = LOD.VertexBuffers.StaticMeshVertexBuffer.TexCoordVertexBuffer.VertexBufferRHI;
-		TangentBufferRHI = LOD.VertexBuffers.StaticMeshVertexBuffer.TangentsVertexBuffer.VertexBufferRHI;
-		IndexBufferRHI = LOD.IndexBuffer.IndexBufferRHI;
-		NumVerts = LOD.GetNumVertices();
-		NumTris = LOD.GetNumTriangles();
-		NumTexCoords = LOD.VertexBuffers.StaticMeshVertexBuffer.GetNumTexCoords();
-		bFullPrecisionUVs = LOD.VertexBuffers.StaticMeshVertexBuffer.GetUseFullPrecisionUVs();
-		bHighPrecisionTangents = LOD.VertexBuffers.StaticMeshVertexBuffer.GetUseHighPrecisionTangentBasis();
 	}
 
 	bool ValidateParams(const FUnwrapParams& Params)
 	{
-		const bool bNeedsTangents = IsDirectionAttribute(Params.Attribute);
-
-		if (!Params.PositionBufferRHI || !Params.TexCoordBufferRHI || (bNeedsTangents && !Params.TangentBufferRHI) || !Params.IndexBufferRHI)
+		if (Params.Meshes.IsEmpty())
 		{
-			UE_LOGF(LogPCGUnwrapMesh, Error, "ValidateParams: RHI buffer ref null.");
+			UE_LOGF(LogPCGUnwrapMesh, Error, "ValidateParams: no meshes.");
 			return false;
 		}
 
-		// FRHIBuffer can exist with zero-size GPU storage (streamed-out LOD or CPU-data-discarded mesh).
-		if (Params.PositionBufferRHI->GetSize() == 0 || Params.TexCoordBufferRHI->GetSize() == 0 || (bNeedsTangents && Params.TangentBufferRHI->GetSize() == 0) || Params.IndexBufferRHI->GetSize() == 0)
+		const bool bNeedsTangents = IsDirectionAttribute(Params.Attribute);
+
+		for (int32 MeshIndex = 0; MeshIndex < Params.Meshes.Num(); ++MeshIndex)
 		{
-			UE_LOGF(LogPCGUnwrapMesh, Error, "ValidateParams: GPU storage zero-sized.");
-			return false;
+			const FUnwrapMeshBuffers& Mesh = Params.Meshes[MeshIndex];
+
+			if (!Mesh.PositionBufferRHI || !Mesh.TexCoordBufferRHI || (bNeedsTangents && !Mesh.TangentBufferRHI) || !Mesh.IndexBufferRHI)
+			{
+				UE_LOGF(LogPCGUnwrapMesh, Error, "ValidateParams: mesh %d RHI buffer ref null.", MeshIndex);
+				return false;
+			}
+
+			// FRHIBuffer can exist with zero-size GPU storage (streamed-out LOD or CPU-data-discarded mesh).
+			if (Mesh.PositionBufferRHI->GetSize() == 0 || Mesh.TexCoordBufferRHI->GetSize() == 0 || (bNeedsTangents && Mesh.TangentBufferRHI->GetSize() == 0) || Mesh.IndexBufferRHI->GetSize() == 0)
+			{
+				UE_LOGF(LogPCGUnwrapMesh, Error, "ValidateParams: mesh %d GPU storage zero-sized.", MeshIndex);
+				return false;
+			}
 		}
 
 		return true;
@@ -149,12 +160,25 @@ namespace PCGUnwrapMesh
 	{
 		const bool bNeedsTangents = IsDirectionAttribute(Params.Attribute);
 
-		if (!Params.PositionBufferRHI || !Params.TexCoordBufferRHI || (bNeedsTangents && !Params.TangentBufferRHI) || !Params.IndexBufferRHI || Params.NumTris == 0)
+		if (Params.Meshes.IsEmpty())
 		{
-			UE_LOGF(LogPCGUnwrapMesh, Error,
-				"PCGUnwrapMesh::AddUnwrapMeshPass: invalid params (Position=%p, TexCoord=%p, Tangent=%p, Index=%p, NumTris=%u)",
-				Params.PositionBufferRHI.GetReference(), Params.TexCoordBufferRHI.GetReference(), Params.TangentBufferRHI.GetReference(), Params.IndexBufferRHI.GetReference(), Params.NumTris);
+			UE_LOGF(LogPCGUnwrapMesh, Error, "PCGUnwrapMesh::AddUnwrapMeshPass: no meshes.");
 			return false;
+		}
+
+		uint32 TotalNumTris = 0;
+		for (int32 MeshIndex = 0; MeshIndex < Params.Meshes.Num(); ++MeshIndex)
+		{
+			const FUnwrapMeshBuffers& Mesh = Params.Meshes[MeshIndex];
+			if (!Mesh.PositionBufferRHI || !Mesh.TexCoordBufferRHI || (bNeedsTangents && !Mesh.TangentBufferRHI) || !Mesh.IndexBufferRHI || Mesh.NumTris == 0)
+			{
+				UE_LOGF(LogPCGUnwrapMesh, Error,
+					"PCGUnwrapMesh::AddUnwrapMeshPass: invalid mesh %d (Position=%p, TexCoord=%p, Tangent=%p, Index=%p, NumTris=%u)",
+					MeshIndex, Mesh.PositionBufferRHI.GetReference(), Mesh.TexCoordBufferRHI.GetReference(), Mesh.TangentBufferRHI.GetReference(), Mesh.IndexBufferRHI.GetReference(), Mesh.NumTris);
+				return false;
+			}
+
+			TotalNumTris += Mesh.NumTris;
 		}
 
 		if (Params.Resolution.X <= 0 || Params.Resolution.Y <= 0)
@@ -180,13 +204,19 @@ namespace PCGUnwrapMesh
 		FPCGUnwrapMeshPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FPCGUnwrapMeshPS::FParameters>();
 		PassParameters->RenderTargets[0] = FRenderTargetBinding(OutputTexture, ERenderTargetLoadAction::EClear);
 
-		FVertexDeclarationRHIRef VertexDecl = BuildVertexDeclaration(Params);
+		// Meshes can differ in UV precision, UV channel count and tangent precision, so each needs its own declaration.
+		TArray<FVertexDeclarationRHIRef> VertexDecls;
+		VertexDecls.Reserve(Params.Meshes.Num());
+		for (const FUnwrapMeshBuffers& Mesh : Params.Meshes)
+		{
+			VertexDecls.Add(BuildVertexDeclaration(Mesh, Params.UVChannelIndex, Params.Attribute));
+		}
 
 		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("PCGBakeMeshAttr(%dx%d, %u tris)", Params.Resolution.X, Params.Resolution.Y, Params.NumTris),
+			RDG_EVENT_NAME("PCGBakeMeshAttr(%dx%d, %d meshes, %u tris)", Params.Resolution.X, Params.Resolution.Y, Params.Meshes.Num(), TotalNumTris),
 			PassParameters,
 			ERDGPassFlags::Raster,
-			[PassParameters, VertexShader, PixelShader, Params, VertexDecl, bNeedsTangents](FRHICommandList& RHICmdList)
+			[PassParameters, VertexShader, PixelShader, Params, VertexDecls = MoveTemp(VertexDecls), bNeedsTangents](FRHICommandList& RHICmdList)
 			{
 				FPCGUnwrapMeshVS::FParameters VSParams;
 				VSParams.PositionOffset = Params.PositionOffset;
@@ -197,23 +227,36 @@ namespace PCGUnwrapMesh
 				PSOInit.BlendState = TStaticBlendState<>::GetRHI();
 				PSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
 				PSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
-				PSOInit.BoundShaderState.VertexDeclarationRHI = VertexDecl;
 				PSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
 				PSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
 				PSOInit.PrimitiveType = PT_TriangleList;
-				SetGraphicsPipelineState(RHICmdList, PSOInit, /*StencilRef=*/0);
 
-				SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), VSParams);
-				SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PSParams);
-
-				RHICmdList.SetStreamSource(/*StreamIndex=*/0, Params.PositionBufferRHI, /*Offset=*/0);
-				RHICmdList.SetStreamSource(/*StreamIndex=*/1, Params.TexCoordBufferRHI, /*Offset=*/0);
-				if (bNeedsTangents)
-				{
-					RHICmdList.SetStreamSource(/*StreamIndex=*/2, Params.TangentBufferRHI, /*Offset=*/0);
-				}
 				RHICmdList.SetViewport(/*MinX=*/0, /*MinY=*/0, /*MinZ=*/0.0f, Params.Resolution.X, Params.Resolution.Y, /*MaxZ=*/1.0f);
-				RHICmdList.DrawIndexedPrimitive(Params.IndexBufferRHI, /*BaseVertexIndex=*/0, /*FirstInstance=*/0, Params.NumVerts, /*StartIndex=*/0, Params.NumTris, /*NumInstances=*/1);
+
+				FRHIVertexDeclaration* BoundVertexDecl = nullptr;
+				for (int32 MeshIndex = 0; MeshIndex < Params.Meshes.Num(); ++MeshIndex)
+				{
+					const FUnwrapMeshBuffers& Mesh = Params.Meshes[MeshIndex];
+
+					// Setting a pipeline state can drop bound shader parameters, so they are rebound with it.
+					if (VertexDecls[MeshIndex].GetReference() != BoundVertexDecl)
+					{
+						BoundVertexDecl = VertexDecls[MeshIndex].GetReference();
+						PSOInit.BoundShaderState.VertexDeclarationRHI = BoundVertexDecl;
+						SetGraphicsPipelineState(RHICmdList, PSOInit, /*StencilRef=*/0);
+
+						SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), VSParams);
+						SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PSParams);
+					}
+
+					RHICmdList.SetStreamSource(/*StreamIndex=*/0, Mesh.PositionBufferRHI, /*Offset=*/0);
+					RHICmdList.SetStreamSource(/*StreamIndex=*/1, Mesh.TexCoordBufferRHI, /*Offset=*/0);
+					if (bNeedsTangents)
+					{
+						RHICmdList.SetStreamSource(/*StreamIndex=*/2, Mesh.TangentBufferRHI, /*Offset=*/0);
+					}
+					RHICmdList.DrawIndexedPrimitive(Mesh.IndexBufferRHI, /*BaseVertexIndex=*/0, /*FirstInstance=*/0, Mesh.NumVerts, /*StartIndex=*/0, Mesh.NumTris, /*NumInstances=*/1);
+				}
 			});
 
 		return true;

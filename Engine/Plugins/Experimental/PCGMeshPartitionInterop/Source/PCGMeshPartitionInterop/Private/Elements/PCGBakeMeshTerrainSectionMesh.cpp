@@ -82,12 +82,13 @@ namespace PCGBakeMeshTerrainSectionMesh
 	{
 		if (SharedContext.bPinnedLOD0)
 		{
-			if (UStaticMesh* Mesh = SharedContext.StaticMesh.Get())
+			for (const PCGMeshTerrainHelpers::FPinnedMesh& PinnedMesh : SharedContext.StaticMeshes)
 			{
 				// Only restore if the flag is still set. If something else explicitly unpinned the mesh while we were using it, preserve that intent rather than re-pinning.
-				if (Mesh->bForceMiplevelsToBeResident)
+				UStaticMesh* Mesh = PinnedMesh.Mesh.Get();
+				if (Mesh && Mesh->bForceMiplevelsToBeResident)
 				{
-					Mesh->bForceMiplevelsToBeResident = SharedContext.bPrevForceMipsResident;
+					Mesh->bForceMiplevelsToBeResident = PinnedMesh.bPrevForceMipsResident;
 				}
 			}
 		}
@@ -95,7 +96,10 @@ namespace PCGBakeMeshTerrainSectionMesh
 
 	void AddReferencedObjects(FBakeContext& SharedContext, FReferenceCollector& Collector)
 	{
-		Collector.AddReferencedObject(SharedContext.StaticMesh);
+		for (PCGMeshTerrainHelpers::FPinnedMesh& PinnedMesh : SharedContext.StaticMeshes)
+		{
+			Collector.AddReferencedObject(PinnedMesh.Mesh);
+		}
 #if WITH_EDITOR
 		Collector.AddReferencedObject(SharedContext.PreviewComponent);
 #endif
@@ -128,33 +132,17 @@ namespace PCGBakeMeshTerrainSectionMesh
 			return { .bComplete = true };
 		}
 
-		// Resolve the source mesh. Can be a static mesh or a preview mesh component.
+		// Resolve the source meshes. Either the section's static meshes or, for preview sections without any, the preview mesh component.
 		if (!SharedContext.bSourceMeshSelected)
 		{
-			auto PickFirstNonNullMesh = [&SharedContext, Actor, Context](TConstArrayView<TObjectPtr<UStaticMesh>> Meshes)
+			auto CollectNonNullMeshes = [&SharedContext](TConstArrayView<TObjectPtr<UStaticMesh>> Meshes)
 			{
-				bool bMultiple = false;
 				for (const TObjectPtr<UStaticMesh>& Mesh : Meshes)
 				{
-					if (!Mesh)
+					if (Mesh)
 					{
-						continue;
+						SharedContext.StaticMeshes.Add({ .Mesh = Mesh });
 					}
-
-					if (!SharedContext.StaticMesh)
-					{
-						SharedContext.StaticMesh = Mesh;
-					}
-					else
-					{
-						bMultiple = true;
-						break;
-					}
-				}
-
-				if (bMultiple)
-				{
-					PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("MultipleMeshes", "Section '{0}' contains more than one mesh; only the first will be used (multiple meshes per section is not supported at this time)."), FText::FromString(Actor->GetName())), Context);
 				}
 			};
 
@@ -169,14 +157,14 @@ namespace PCGBakeMeshTerrainSectionMesh
 				}
 #endif // WITH_EDITOR
 
-				PickFirstNonNullMesh(Compiled->GetStaticMeshes());
+				CollectNonNullMeshes(Compiled->GetStaticMeshes());
 			}
 #if WITH_EDITOR
 			else if (APreviewSection* Preview = Cast<APreviewSection>(Actor))
 			{
-				PickFirstNonNullMesh(Preview->GetMeshes());
+				CollectNonNullMeshes(Preview->GetMeshes());
 
-				if (!SharedContext.StaticMesh)
+				if (SharedContext.StaticMeshes.IsEmpty())
 				{
 					UPreviewMeshComponent* PreviewComponent = Preview->GetPreviewMeshComponent();
 					TSharedPtr<const FMeshData> PreviewMeshData = PreviewComponent ? PreviewComponent->GetMeshData() : nullptr;
@@ -189,7 +177,7 @@ namespace PCGBakeMeshTerrainSectionMesh
 			}
 #endif
 
-			bool bHasAnySource = SharedContext.StaticMesh != nullptr;
+			bool bHasAnySource = !SharedContext.StaticMeshes.IsEmpty();
 #if WITH_EDITOR
 			bHasAnySource |= SharedContext.PreviewComponent != nullptr;
 #endif
@@ -203,9 +191,16 @@ namespace PCGBakeMeshTerrainSectionMesh
 			SharedContext.bSourceMeshSelected = true;
 		}
 
-		// UStaticMesh path: defer until compile + RHI streaming are complete.
-		if (UStaticMesh* Mesh = SharedContext.StaticMesh.Get())
+		// UStaticMesh path: defer until every mesh has finished compiling and streaming.
+		for (const PCGMeshTerrainHelpers::FPinnedMesh& PinnedMesh : SharedContext.StaticMeshes)
 		{
+			UStaticMesh* Mesh = PinnedMesh.Mesh.Get();
+			if (!Mesh)
+			{
+				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("MeshDestroyed", "A static mesh of section '{0}' was destroyed during the bake."), FText::FromString(Actor->GetName())), Context);
+				return { .bComplete = true };
+			}
+
 #if WITH_EDITOR
 			if (Mesh->IsCompiling())
 			{
@@ -214,14 +209,22 @@ namespace PCGBakeMeshTerrainSectionMesh
 				return { .bComplete = false };
 			}
 #endif
+		}
 
-			// Pin LOD0 resident on the streamer. The saved value is restored by CleanupPinnedLOD when the context is destroyed (success, error and cancel paths alike).
-			if (!SharedContext.bPinnedLOD0)
+		// Pin LOD0 resident on the streamer. The saved values are restored by CleanupPinnedLOD when the context is destroyed (success, error and cancel paths alike).
+		if (!SharedContext.bPinnedLOD0)
+		{
+			for (PCGMeshTerrainHelpers::FPinnedMesh& PinnedMesh : SharedContext.StaticMeshes)
 			{
-				SharedContext.bPrevForceMipsResident = Mesh->bForceMiplevelsToBeResident;
-				Mesh->bForceMiplevelsToBeResident = true;
-				SharedContext.bPinnedLOD0 = true;
+				PinnedMesh.bPrevForceMipsResident = PinnedMesh.Mesh->bForceMiplevelsToBeResident;
+				PinnedMesh.Mesh->bForceMiplevelsToBeResident = true;
 			}
+			SharedContext.bPinnedLOD0 = true;
+		}
+
+		for (const PCGMeshTerrainHelpers::FPinnedMesh& PinnedMesh : SharedContext.StaticMeshes)
+		{
+			UStaticMesh* Mesh = PinnedMesh.Mesh.Get();
 
 			if (Mesh->HasPendingInitOrStreaming())
 			{
@@ -246,8 +249,8 @@ namespace PCGBakeMeshTerrainSectionMesh
 		{
 			PCGUnwrapMesh::FUnwrapParams UnwrapParams;
 			bool bPreviewPath = false;
-			// Holds the static mesh LOD by ref-count across the GT->RT hop.
-			TRefCountPtr<const FStaticMeshLODResources> LODRef;
+			// Holds the static mesh LODs by ref-count across the GT->RT hop.
+			TArray<TRefCountPtr<const FStaticMeshLODResources>> LODRefs;
 #if WITH_EDITOR
 			bPreviewPath = SharedContext.PreviewComponent != nullptr;
 			FMegaMeshCustomPreviewSceneProxy* PreviewSceneProxy = nullptr;
@@ -296,44 +299,48 @@ namespace PCGBakeMeshTerrainSectionMesh
 			else
 #endif
 			{
-				UStaticMesh* Mesh = SharedContext.StaticMesh.Get();
-				check(Mesh);
+				LODRefs.Reserve(SharedContext.StaticMeshes.Num());
+				for (const PCGMeshTerrainHelpers::FPinnedMesh& PinnedMesh : SharedContext.StaticMeshes)
+				{
+					UStaticMesh* Mesh = PinnedMesh.Mesh.Get();
+					check(Mesh);
 
-				const FStaticMeshRenderData* RenderData = Mesh->GetRenderData();
-				if (!RenderData || RenderData->LODResources.IsEmpty())
-				{
-					PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("NoRenderData", "Static mesh '{0}' has no render data."), FText::FromName(Mesh->GetFName())), Context);
-					return { .bComplete = true };
-				}
+					const FStaticMeshRenderData* RenderData = Mesh->GetRenderData();
+					if (!RenderData || RenderData->LODResources.IsEmpty())
+					{
+						PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("NoRenderData", "Static mesh '{0}' has no render data."), FText::FromName(Mesh->GetFName())), Context);
+						return { .bComplete = true };
+					}
 
-				const FStaticMeshLODResources& LOD = RenderData->LODResources[0];
-				const uint32 NumTris = LOD.GetNumTriangles();
-				const uint32 NumTexCoords = LOD.VertexBuffers.StaticMeshVertexBuffer.GetNumTexCoords();
+					const FStaticMeshLODResources& LOD = RenderData->LODResources[0];
+					const uint32 NumTris = LOD.GetNumTriangles();
+					const uint32 NumTexCoords = LOD.VertexBuffers.StaticMeshVertexBuffer.GetNumTexCoords();
 
-				if (NumTris == 0)
-				{
-					PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("ZeroTris", "Static mesh '{0}' LOD0 has zero triangles (Nanite coarse fallback may be missing)."), FText::FromName(Mesh->GetFName())), Context);
-					return { .bComplete = true };
-				}
-				else if (NumTexCoords == 0)
-				{
-					PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("NoUVs", "Static mesh '{0}' has no UV channels."), FText::FromName(Mesh->GetFName())), Context);
-					return { .bComplete = true };
-				}
-				else if (static_cast<uint32>(BakeParams.UVChannelIndex) >= NumTexCoords)
-				{
-					PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("UVChannelOutOfRange", "Static mesh '{0}' has {1} UV channel(s); requested UVChannelIndex {2} is out of range."), FText::FromName(Mesh->GetFName()), NumTexCoords, BakeParams.UVChannelIndex), Context);
-					return { .bComplete = true };
-				}
-				// Defensive check: a non-resident or stripped LOD can have NumTriangles > 0 in metadata while VertexBuffer GPU storage is 0 bytes.
-				else if (LOD.GetNumVertices() == 0 || LOD.BuffersSize == 0)
-				{
-					PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("LODNotResident", "Static mesh '{0}' LOD0 buffers are not resident (NumVerts={1}, BuffersSize={2}). Likely streamed-out or stripped."), FText::FromName(Mesh->GetFName()), LOD.GetNumVertices(), LOD.BuffersSize), Context);
-					return { .bComplete = true };
-				}
+					if (NumTris == 0)
+					{
+						PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("ZeroTris", "Static mesh '{0}' LOD0 has zero triangles (Nanite coarse fallback may be missing)."), FText::FromName(Mesh->GetFName())), Context);
+						return { .bComplete = true };
+					}
+					else if (NumTexCoords == 0)
+					{
+						PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("NoUVs", "Static mesh '{0}' has no UV channels."), FText::FromName(Mesh->GetFName())), Context);
+						return { .bComplete = true };
+					}
+					else if (static_cast<uint32>(BakeParams.UVChannelIndex) >= NumTexCoords)
+					{
+						PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("UVChannelOutOfRange", "Static mesh '{0}' has {1} UV channel(s); requested UVChannelIndex {2} is out of range."), FText::FromName(Mesh->GetFName()), NumTexCoords, BakeParams.UVChannelIndex), Context);
+						return { .bComplete = true };
+					}
+					// Defensive check: a non-resident or stripped LOD can have NumTriangles > 0 in metadata while VertexBuffer GPU storage is 0 bytes.
+					else if (LOD.GetNumVertices() == 0 || LOD.BuffersSize == 0)
+					{
+						PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("LODNotResident", "Static mesh '{0}' LOD0 buffers are not resident (NumVerts={1}, BuffersSize={2}). Likely streamed-out or stripped."), FText::FromName(Mesh->GetFName()), LOD.GetNumVertices(), LOD.BuffersSize), Context);
+						return { .bComplete = true };
+					}
 
-				// Capture the LOD by ref-count; RHI buffer refs are pulled on the render thread (see lambda below).
-				LODRef = TRefCountPtr<const FStaticMeshLODResources>(&LOD);
+					// Capture the LOD by ref-count; RHI buffer refs are pulled on the render thread (see lambda below).
+					LODRefs.Emplace(&LOD);
+				}
 			}
 
 			const int32 PaddingIterations = (BakeParams.Attribute == EPCGMeshAttribute::Mask) ? 0 : BakeParams.Padding;
@@ -349,7 +356,7 @@ namespace PCGBakeMeshTerrainSectionMesh
 			ENQUEUE_RENDER_COMMAND(PCGBakeMeshTerrainSectionMesh)(
 				[ContextHandle = Context->GetOrCreateHandle()
 				, UnwrapParams
-				, LODRef = MoveTemp(LODRef)
+				, LODRefs = MoveTemp(LODRefs)
 				, PaddingIterations
 				, bRenormalizePadding
 				, PixelFormat
@@ -387,21 +394,26 @@ namespace PCGBakeMeshTerrainSectionMesh
 #if WITH_EDITOR
 					if (PreviewSceneProxy)
 					{
-						UnwrapParams.PositionBufferRHI = PreviewSceneProxy->GetPositionVertexBufferRHI();
-						UnwrapParams.TexCoordBufferRHI = PreviewSceneProxy->GetTexCoordVertexBufferRHI();
-						UnwrapParams.TangentBufferRHI = PreviewSceneProxy->GetTangentVertexBufferRHI();
-						UnwrapParams.IndexBufferRHI = PreviewSceneProxy->GetIndexBufferRHI();
-						UnwrapParams.bFullPrecisionUVs = PreviewSceneProxy->GetUseFullPrecisionUVs();
-						UnwrapParams.bHighPrecisionTangents = PreviewSceneProxy->GetUseHighPrecisionTangentBasis();
-						UnwrapParams.NumVerts = PreviewSceneProxy->GetNumVertices();
-						UnwrapParams.NumTris = PreviewSceneProxy->GetNumTriangles();
-						UnwrapParams.NumTexCoords = PreviewSceneProxy->GetNumTexCoords();
+						PCGUnwrapMesh::FUnwrapMeshBuffers& Mesh = UnwrapParams.Meshes.AddDefaulted_GetRef();
+						Mesh.PositionBufferRHI = PreviewSceneProxy->GetPositionVertexBufferRHI();
+						Mesh.TexCoordBufferRHI = PreviewSceneProxy->GetTexCoordVertexBufferRHI();
+						Mesh.TangentBufferRHI = PreviewSceneProxy->GetTangentVertexBufferRHI();
+						Mesh.IndexBufferRHI = PreviewSceneProxy->GetIndexBufferRHI();
+						Mesh.bFullPrecisionUVs = PreviewSceneProxy->GetUseFullPrecisionUVs();
+						Mesh.bHighPrecisionTangents = PreviewSceneProxy->GetUseHighPrecisionTangentBasis();
+						Mesh.NumVerts = PreviewSceneProxy->GetNumVertices();
+						Mesh.NumTris = PreviewSceneProxy->GetNumTriangles();
+						Mesh.NumTexCoords = PreviewSceneProxy->GetNumTexCoords();
 					}
 					else
 #endif
 					{
-						check(LODRef);
-						UnwrapParams.InitFromLOD(*LODRef);
+						check(!LODRefs.IsEmpty());
+						UnwrapParams.Meshes.Reserve(LODRefs.Num());
+						for (const TRefCountPtr<const FStaticMeshLODResources>& LODRef : LODRefs)
+						{
+							UnwrapParams.Meshes.Emplace(*LODRef);
+						}
 					}
 
 					if (!PCGUnwrapMesh::ValidateParams(UnwrapParams))

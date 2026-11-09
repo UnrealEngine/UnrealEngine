@@ -4,6 +4,7 @@
 
 #include "RHIFwd.h"
 #include "RenderGraphFwd.h"
+#include "Containers/Array.h"
 #include "Math/IntPoint.h"
 #include "Math/Vector.h"
 
@@ -30,8 +31,8 @@ namespace PCGUnwrapMesh
 		Num,
 	};
 
-	/** Inputs for a single mesh-to-texture unwrap draw. */
-	struct FUnwrapParams
+	/** GPU buffers and vertex layout of one mesh drawn by the unwrap pass. */
+	struct FUnwrapMeshBuffers
 	{
 		FBufferRHIRef PositionBufferRHI;
 		FBufferRHIRef TexCoordBufferRHI;
@@ -40,16 +41,24 @@ namespace PCGUnwrapMesh
 		uint32 NumVerts = 0;
 		uint32 NumTris = 0;
 		uint32 NumTexCoords = 1;
-		uint32 UVChannelIndex = 0;
 		bool bFullPrecisionUVs = true;
 		bool bHighPrecisionTangents = false;
+
+		FUnwrapMeshBuffers() = default;
+		PCGCOMPUTE_API explicit FUnwrapMeshBuffers(const FStaticMeshLODResources& LOD);
+	};
+
+	/** Inputs for a mesh-to-texture unwrap pass. */
+	struct FUnwrapParams
+	{
+		/** Meshes drawn into the same output. They should have a non-overlapping layout on UVChannelIndex. */
+		TArray<FUnwrapMeshBuffers> Meshes;
+		uint32 UVChannelIndex = 0;
 		EMeshAttribute Attribute = EMeshAttribute::LocalPosition;
 		FIntPoint Resolution = FIntPoint::ZeroValue;
 
 		/** Subtracted from local positions before they are written. Keeps the written values small for meshes far from their origin, so they survive low precision formats. */
 		FVector3f PositionOffset = FVector3f::ZeroVector;
-
-		PCGCOMPUTE_API void InitFromLOD(const FStaticMeshLODResources& LOD);
 	};
 
 	/** Check params are valid for rendering and log errors if not. */
@@ -59,7 +68,7 @@ namespace PCGUnwrapMesh
 	PCGCOMPUTE_API bool IsDirectionAttribute(EMeshAttribute Attribute);
 
 	/**
-	 * Adds an RDG raster pass that draws the input mesh into OutputTexture, with triangles placed in UV space
+	 * Adds an RDG raster pass that draws every input mesh into OutputTexture, with triangles placed in UV space
 	 * (UV mapped to clip space). The pixel shader writes the selected mesh attribute at every covered texel.
 	 */
 	PCGCOMPUTE_API bool AddUnwrapMeshPass(FRDGBuilder& GraphBuilder, FRDGTextureRef OutputTexture, const FUnwrapParams& Params);
