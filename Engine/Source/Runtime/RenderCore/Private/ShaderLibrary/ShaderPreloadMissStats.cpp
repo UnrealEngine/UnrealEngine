@@ -264,4 +264,42 @@ namespace UE::ShaderLibrary
 			OutStats.Misses.SetNum(FMath::Max(MaxMisses, 0));
 		}
 	}
+
+	void MergeShaderPreloadMissStats(FShaderPreloadMissStats& Total, const FShaderPreloadMissStats& Stats)
+	{
+		Total.bEnabled |= Stats.bEnabled;
+		Total.NumWaits += Stats.NumWaits;
+		Total.NumColdWaits += Stats.NumColdWaits;
+		Total.NumCritWaits += Stats.NumCritWaits;
+		// Each wait counts in the window where it ends, so the wall times add up. A wait that overlaps one ended in the previous window counts in full here, since the reset clears the overlap span.
+		Total.TotalWaitMs += Stats.TotalWaitMs;
+		Total.CritWaitMs += Stats.CritWaitMs;
+		Total.MaxWaitMs = FMath::Max(Total.MaxWaitMs, Stats.MaxWaitMs);
+		Total.NumDroppedMisses += Stats.NumDroppedMisses;
+
+		for (const FShaderPreloadMiss& Miss : Stats.Misses)
+		{
+			FShaderPreloadMiss* Entry = Total.Misses.FindByPredicate([&Miss](const FShaderPreloadMiss& Other)
+			{
+				return Other.ShaderMapHash == Miss.ShaderMapHash && Other.ShaderHash == Miss.ShaderHash;
+			});
+			if (Entry)
+			{
+				Entry->TotalWaitMs += Miss.TotalWaitMs;
+				Entry->CritWaitMs += Miss.CritWaitMs;
+				Entry->bCold |= Miss.bCold;
+			}
+			else
+			{
+				Total.Misses.Add(Miss);
+			}
+		}
+
+		Algo::Sort(Total.Misses, &Private::IsWorseMiss);
+		if (Total.Misses.Num() > Private::MaxTrackedShaderPreloadMisses)
+		{
+			Total.NumDroppedMisses += Total.Misses.Num() - Private::MaxTrackedShaderPreloadMisses;
+			Total.Misses.SetNum(Private::MaxTrackedShaderPreloadMisses);
+		}
+	}
 }

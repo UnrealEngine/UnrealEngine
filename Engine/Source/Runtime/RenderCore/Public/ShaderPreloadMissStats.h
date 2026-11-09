@@ -46,6 +46,9 @@ namespace UE::ShaderLibrary
 	 */
 	RENDERCORE_API void GetShaderPreloadMissStats(FShaderPreloadMissStats& OutStats, int32 MaxMisses, bool bReset);
 
+	/** Merges Stats into Total, e.g. to sum several GetShaderPreloadMissStats windows: counters add up, misses are merged by shader map and shader hash and the worst ones are kept like the tracked table, the rest counted in NumDroppedMisses. */
+	RENDERCORE_API void MergeShaderPreloadMissStats(FShaderPreloadMissStats& Total, const FShaderPreloadMissStats& Stats);
+
 	/**
 	 * Marks work that nothing on the frame waits for, such as PSO precache collection tasks. A shader preload wait counts as
 	 * critical (it may stall a frame) unless it happens inside this scope or on the async loading thread or its parallel tasks. Waits inside the scope still
