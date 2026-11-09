@@ -613,16 +613,18 @@ public:
 			}
 			bAdoptLinkedCamera = false;
 		}
-		const FVector Location = GetViewLocation();
+		const FVector Location = PlainViewLocation();
 		const FRotator Rotation = PlainViewRotation();
-		if (Location.Equals(LastLinkedLocation, 0.01) && Rotation.Equals(LastLinkedRotation, 0.01f) && FMath::IsNearlyEqual(ViewFOV, LastLinkedFOV))
+		const FVector LookAt = GetLookAtLocation();
+		if (Location.Equals(LastLinkedLocation, 0.01) && Rotation.Equals(LastLinkedRotation, 0.01f)
+			&& LookAt.Equals(LastLinkedLookAt, 0.01) && FMath::IsNearlyEqual(ViewFOV, LastLinkedFOV))
 		{
 			return;
 		}
 		UUnrealCanvasHolePunchBinding::FLeaderCamera Camera;
 		Camera.Location = Location;
 		Camera.Rotation = Rotation;
-		Camera.LookAt = GetLookAtLocation();
+		Camera.LookAt = LookAt;
 		Camera.FOV = ViewFOV;
 		Camera.bValid = true;
 		B->PublishLinkCamera(CurrentLink, Camera, ClientId);
@@ -650,6 +652,7 @@ public:
 		SetViewLocation(Linked->Camera.Location);
 		SetViewRotation(Linked->Camera.Rotation);
 		SetLookAtLocation(Linked->Camera.LookAt);
+		AimPivotAheadInOrbit();
 		ViewFOV = Linked->Camera.FOV;
 		AppliedLinkSeq = Linked->Seq;
 		bAdoptLinkedCamera = false;
@@ -659,8 +662,9 @@ public:
 	/** The camera the link last agreed on, so only a move of this client's own publishes. */
 	void RememberLinkedCamera()
 	{
-		LastLinkedLocation = GetViewLocation();
+		LastLinkedLocation = PlainViewLocation();
 		LastLinkedRotation = PlainViewRotation();
+		LastLinkedLookAt = GetLookAtLocation();
 		LastLinkedFOV = ViewFOV;
 	}
 
@@ -674,7 +678,7 @@ public:
 			return;
 		}
 		UUnrealCanvasHolePunchBinding::FLeaderCamera Camera;
-		Camera.Location = GetViewLocation();
+		Camera.Location = PlainViewLocation();
 		Camera.Rotation = PlainViewRotation();
 		Camera.LookAt = GetLookAtLocation();
 		Camera.FOV = ViewFOV;
@@ -695,6 +699,7 @@ public:
 		SetViewLocation(Camera.Location);
 		SetViewRotation(Camera.Rotation);
 		SetLookAtLocation(Camera.LookAt);
+		AimPivotAheadInOrbit();
 		ViewFOV = Camera.FOV;
 	}
 
@@ -1319,14 +1324,20 @@ public:
 	}
 
 	/** Navigates as the node's camera mode asks. Orbit locks the camera to orbiting
-	 *  its look-at point, the content's center once framed: left-drag orbits,
-	 *  middle-drag pans, right-drag and the wheel dolly. Fly ("" too) is the level
-	 *  viewport's navigation. EnableCameraLock would also move the camera to the
-	 *  editor's default orbit, so the lock is set here and the view kept. */
+	 *  its look-at point, the content's center once framed, or the point straight
+	 *  ahead after flying: left-drag orbits, middle-drag pans, right-drag and the
+	 *  wheel dolly. Fly ("" too) is the level viewport's navigation. EnableCameraLock
+	 *  would also move the camera to the editor's default orbit, so the lock is set
+	 *  here and the view kept. */
 	void ApplyNav()
 	{
+		const bool bWasLocked = bCameraLock;
 		bCameraLock = AppliedNav == TEXT("orbit");
 		LeaveOrbitBetweenDrags();
+		if (!bWasLocked)
+		{
+			AimPivotAheadInOrbit();
+		}
 		// Orbit does not run the flight camera, so a glide left from Fly, or a trackpad pinch
 		// made in Orbit, would wait to move the camera when Fly returns.
 		GetCameraController()->ResetVelocity();
@@ -1350,6 +1361,27 @@ public:
 	FRotator PlainViewRotation() const
 	{
 		return bUsingOrbitCamera ? GetViewTransform().ComputeOrbitMatrix().InverseFast().Rotator() : GetViewRotation();
+	}
+
+	/** The view's location in plain form, as PlainViewRotation. */
+	FVector PlainViewLocation() const
+	{
+		return bUsingOrbitCamera ? GetViewTransform().ComputeOrbitMatrix().InverseFast().GetOrigin() : GetViewLocation();
+	}
+
+	/** In Orbit the pivot is the point straight ahead, at the distance the look-at point was, as the web viewers
+	 *  carry their pivot while flying: fly navigation never moves the look-at point, so a camera left by Fly
+	 *  (switching to Orbit, a saved, linked or wipe camera taken here) would orbit wherever the view last framed. */
+	void AimPivotAheadInOrbit()
+	{
+		if (!bCameraLock)
+		{
+			return;
+		}
+		constexpr double MinPivotDistance = 1.0;
+		const FVector Location = PlainViewLocation();
+		const double Distance = FMath::Max(FVector::Dist(Location, GetLookAtLocation()), MinPivotDistance);
+		SetLookAtLocation(Location + PlainViewRotation().Vector() * Distance);
 	}
 
 	/** The editor's orbit-around-selection preference orbits around the
@@ -1561,7 +1593,7 @@ public:
 		{
 			return;
 		}
-		if (!GetViewLocation().Equals(Framing->Location, 0.01) || !PlainViewRotation().Equals(Framing->Rotation, 0.01f))
+		if (!PlainViewLocation().Equals(Framing->Location, 0.01) || !PlainViewRotation().Equals(Framing->Rotation, 0.01f))
 		{
 			Framing.Reset();
 			return;
@@ -1693,6 +1725,7 @@ private:
 			SetViewLocation(Cam->Location);
 			SetViewRotation(Cam->Rotation);
 			SetLookAtLocation(Cam->LookAt);
+			AimPivotAheadInOrbit();
 		}
 	}
 
@@ -1720,7 +1753,7 @@ private:
 			return;
 		}
 		SavedCameras.Add(CurrentSig,
-			{ GetViewLocation(), PlainViewRotation(), GetLookAtLocation(), FPlatformTime::Seconds() });
+			{ PlainViewLocation(), PlainViewRotation(), GetLookAtLocation(), FPlatformTime::Seconds() });
 		// Session-local map, but a long session browsing hundreds of results
 		// must not grow it forever: evict the LEAST-RECENTLY-SAVED entry over
 		// the cap. Revisited content re-saves on leave, so hot entries renew.
@@ -1963,6 +1996,7 @@ private:
 	bool bAdoptLinkedCamera = false;
 	FVector LastLinkedLocation = FVector::ZeroVector;
 	FRotator LastLinkedRotation = FRotator::ZeroRotator;
+	FVector LastLinkedLookAt = FVector::ZeroVector;
 	float LastLinkedFOV = 0.0f;
 	FAdvancedPreviewScene* AdvScene = nullptr; // owned by the widget, outlives the client
 
