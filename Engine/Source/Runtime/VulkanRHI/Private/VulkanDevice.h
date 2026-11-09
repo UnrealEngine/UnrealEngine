@@ -12,6 +12,7 @@
 #include "VulkanQueue.h"
 #include "VulkanQuery.h"
 #include "GPUProfiler.h"
+#include "Containers/AnsiString.h"
 #include "Misc/StringBuilder.h"
 #include <atomic>
 
@@ -713,6 +714,13 @@ public:
 		return CalibratedTimeDomains;
 	}
 
+	// Returns a copy of ExtensionName that lives as long as the device, for names whose owner can be released at the end of InitGPU while
+	// DeviceExtensions still points at them (eg extensions requested from outside the RHI).
+	const ANSICHAR* WrapExtensionName(const ANSICHAR* ExtensionName)
+	{
+		return *DeviceExtensionNames.Add_GetRef(ExtensionName);
+	}
+
 private:
 	void MapBufferFormatSupport(FPixelFormatInfo& PixelFormatInfo, EPixelFormat UEFormat, VkFormat VulkanFormat);
 	void MapImageFormatSupport(FPixelFormatInfo& PixelFormatInfo, const TArrayView<const VkFormat>& PrioritizedFormats, EPixelFormatCapabilities RequiredCapabilities);
@@ -819,6 +827,9 @@ private:
 
 	FOptionalVulkanDeviceExtensions	OptionalDeviceExtensions;
 	FOptionalVulkanDeviceExtensionProperties OptionalDeviceExtensionProperties;
+
+	// Storage for WrapExtensionName.
+	TArray<FAnsiString>				DeviceExtensionNames;
 	TArray<const ANSICHAR*>			DeviceExtensions;
 
 	void SetupFormats();

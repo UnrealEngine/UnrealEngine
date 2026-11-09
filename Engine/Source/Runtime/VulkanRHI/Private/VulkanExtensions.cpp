@@ -3492,7 +3492,7 @@ class FVulkanExternalDeviceExtensionWrapper : public FVulkanDeviceExtension
 {
 public: 
 	FVulkanExternalDeviceExtensionWrapper(FVulkanDevice* InDevice, TSharedRef<FVulkanRHIExternalDeviceExtensionBase> InExternalDeviceExtensionBase)
-		: FVulkanDeviceExtension(InDevice, *InExternalDeviceExtensionBase->ExtensionName, VULKAN_EXTENSION_ENABLED, InExternalDeviceExtensionBase->PromotedVersion)
+		: FVulkanDeviceExtension(InDevice, InDevice->WrapExtensionName(*InExternalDeviceExtensionBase->ExtensionName), VULKAN_EXTENSION_ENABLED, InExternalDeviceExtensionBase->PromotedVersion)
 		, ExternalDeviceExtensionBase(InExternalDeviceExtensionBase)
 	{
 	}
