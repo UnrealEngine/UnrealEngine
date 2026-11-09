@@ -69,6 +69,13 @@ public:
 	bool bCloseEditorOnLaunch = false;
 
 	/**
+	 * If false, launched nodes are started with -DisablePython so they cannot execute Python scripts.
+	 * Only enable this if your nodes require Python.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category="nDisplay Launch Settings")
+	bool bAllowPythonOnNodes = false;
+
+	/**
 	 * If true, this command will attempt to connect to an existing
 	 * session or create a new Multi-User session with the
 	 * options specified in the Multi-User Editing project settings.

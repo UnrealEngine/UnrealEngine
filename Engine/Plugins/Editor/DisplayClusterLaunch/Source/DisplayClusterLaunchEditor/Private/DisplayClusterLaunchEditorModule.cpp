@@ -141,11 +141,13 @@ bool AddUdpMessagingArguments(FString& ConcatenatedArguments)
 		FString Setting;
 		// Unicast endpoint setting
 		EngineConfig->GetString(TEXT("/Script/UdpMessaging.UdpMessagingSettings"), TEXT("UnicastEndpoint"), Setting);
-		// if the unicast endpoint port is bound, concatenate it
-		if (Setting != "0.0.0.0:0" && !Setting.IsEmpty())
+		// Nodes are launched on this machine, so unless an explicit unicast endpoint is configured,
+		// bind them to loopback instead of all interfaces so they are not reachable from the network.
+		if (Setting.IsEmpty() || Setting == TEXT("0.0.0.0:0"))
 		{
-			ConcatenatedArguments += TEXT(" -UDPMESSAGING_TRANSPORT_UNICAST=") + Setting;
+			Setting = TEXT("127.0.0.1:0");
 		}
+		ConcatenatedArguments += TEXT(" -UDPMESSAGING_TRANSPORT_UNICAST=") + Setting;
 		// Multicast endpoint setting
 		EngineConfig->GetString(TEXT("/Script/UdpMessaging.UdpMessagingSettings"), TEXT("MulticastEndpoint"), Setting);
 		ConcatenatedArguments += TEXT(" -UDPMESSAGING_TRANSPORT_MULTICAST=") + Setting;
@@ -557,6 +559,10 @@ void FDisplayClusterLaunchEditorModule::LaunchDisplayClusterProcess()
 					 ConcatenatedLogCommands);
 		
 		AddUdpMessagingArguments(ConcatenatedCommandLineArguments);
+		if (!ProjectSettings->bAllowPythonOnNodes)
+		{
+			ConcatenatedCommandLineArguments += TEXT(" -DisablePython");
+		}
 		// Add nDisplay node information
 		ConcatenatedCommandLineArguments += " " + ConfigActorPath;
 		ConcatenatedCommandLineArguments += FString::Printf(TEXT(" -dc_node=\"%s\""), *Node);
@@ -817,7 +823,18 @@ void FDisplayClusterLaunchEditorModule::GetProjectSettingsArguments(
 		{
 			if (!CommandLineArgument.IsEmpty())
 			{
-				ConcatenatedCommandLineArguments += FString::Printf(TEXT(" -%s "), *CommandLineArgument);
+				const FString FormattedArgument = FString::Printf(TEXT(" -%s "), *CommandLineArgument);
+
+				// -ForceEnablePython takes precedence over -DisablePython, so drop it unless Python is allowed on nodes.
+				if (!ProjectSettings->bAllowPythonOnNodes && FParse::Param(*FormattedArgument, TEXT("ForceEnablePython")))
+				{
+					UE_LOGF(LogDisplayClusterLaunchEditor, Warning,
+						"%s: Ignoring command line argument '%ls' because Python is not allowed on nDisplay nodes. Enable 'Allow Python On Nodes' in the nDisplay Launch project settings to use it.",
+						__FUNCTION__, *CommandLineArgument);
+					continue;
+				}
+
+				ConcatenatedCommandLineArguments += FormattedArgument;
 			}
 		}
 		// Remove whitespace
