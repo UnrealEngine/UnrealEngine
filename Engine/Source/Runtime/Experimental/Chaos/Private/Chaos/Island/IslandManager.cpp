@@ -491,7 +491,7 @@ namespace Chaos::Private
 
 		VisitEpoch = INDEX_NONE;
 		ContainerIndex = INDEX_NONE;
-		Level = INDEX_NONE;
+		Level = 0;
 		Flags.Reset();
 	}
 
