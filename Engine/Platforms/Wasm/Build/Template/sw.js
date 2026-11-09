@@ -54,30 +54,33 @@ const isLate = (entry) => !!(entry && entry.late);
 // tier's container (the RHI mounts both), its code (.ucas, "late") only after this page's late release (prefetchLate), and nothing
 // reads it ahead (tierStartFiles skips late files)
 const isTierContainer = (url, entry) => !!(entry && entry.tier) && /\/Content\/TierPaks\//.test(url);
-// The tier each page picked, by its bound file list (manifestFor: one map per page), for the late release that waits for that
-// tier's start files. Per page, not per worker: one worker serves every open page and its I/O workers, and another page of the
+// The tier each page picked, by its bound file list (manifestFor: one map per page), for the warm release that waits for that
+// tier's start files and for the tier-tagged late files of the page's ready release. A fallback's re-post (wasm-loader.js, the
+// RHI's 'ue-webgpu-tier' event) replaces the pick, so at ready this is the tier the RHI runs. Per page, not per worker: one worker serves every open page and its I/O workers, and another page of the
 // site may have picked another tier
 const tierPicked = new WeakMap();
-// The tiers whose late files a page's late release has loaded (prefetchLate, or a pick after it: prefetchTier)
+// The tiers whose late files a page's late release has loaded (prefetchLate at ready, or a pick or re-post after it: prefetchTier)
 const lateTiers = new WeakMap();
 const lateTiersLoaded = (map) => { if (!lateTiers.has(map)) lateTiers.set(map, new Set()); return lateTiers.get(map); };
 // The bound file lists (pages) whose late release happened: the page's 'prefetch-late', its warm release or the worker's 20 s
 // timer for it. Per page: one worker serves every page and reload of the site until it stops, and a later page's start must not
 // load its late files because an earlier page was released. lateReleased only says whether any page was (the /__sw report)
 const released = new WeakSet();
+// The bound file lists whose page sent its ready release ('prefetch-late'): the RHI has decided its tier by then
+const readyReleased = new WeakSet();
 let lateReleased = false;
 // Whether a request's page was released, for its reads: only a bound page's own list counts. A client with no binding gets the
 // newest list (manifestFor), one map shared by every unbound client, so its release would say nothing about this client's page
 const releasedPage = (map) => released.has(map) && [...bound.values()].some((b) => b.map === map);
-// A page's late files: the untagged ones and its picked tier's (another tier's late file, such as its cold shader code, is never
-// this page's); with no pick yet, the untagged ones
+// A page's late files: the untagged ones and its tier's (another tier's late file, such as its cold shader code, is never this
+// page's); with no tier, the untagged ones
 const pageLate = (map, tier) => [...map.entries()].filter(([, entry]) => isLate(entry) && (!entry.tier || entry.tier === tier));
 self.addEventListener('message', (event) => {
   indexStore();   // before the first fill queues a write
   const from = event.source && event.source.id;
   if (event.data && event.data.type === 'bind' && from) event.waitUntil(bind(from, event.data.files));
   if (event.data && event.data.type === 'prefetch') event.waitUntil(prefetch(from));
-  if (event.data && event.data.type === 'prefetch-late') event.waitUntil(prefetchLate(from));
+  if (event.data && event.data.type === 'prefetch-late') event.waitUntil(prefetchLate(from, 'page'));
   if (event.data && event.data.type === 'prefetch-tier') event.waitUntil(prefetchTier(from, event.data.tier));
   // the page's WebAssembly.Module exists: the module's downloaded chunks that page read are detached (moduleCompiled)
   if (event.data && event.data.type === 'module-compiled' && typeof event.data.url === 'string') moduleCompiled(event.data.url, from);
@@ -122,23 +125,45 @@ const isTierFile = (url, entry, tier) => !!entry && entry.tier === tier && !isTi
 const isTierBootFile = (url) => /^(?:GlobalShaderCache-|ShaderArchive-Global-|PipelinePrewarm-)/i.test(url.split('/').pop());
 // A tier's start files: its shader container (.ucas, .utoc, .pak: the engine mounts it and opens its libraries on the way to its
 // first frame) and its loose start files
-// (a late file of the tier loads after this page's late release, prefetchLate, or at a pick that comes after it)
+// (a late file of the tier loads at this page's ready release, prefetchLate, or after a release at a fallback's re-post or at a pick
+// that follows the ready release: prefetchTier)
 const tierStartFiles = (map, tier) => [...map.entries()]
   .filter(([url, entry]) => (isTierContainer(url, entry) && entry.tier === tier && !isLate(entry)) || (isTierFile(url, entry, tier) && isTierBootFile(url)));
 async function prefetchTier(clientId, posted) {
   const tier = posted === 'mobile' ? 'forward' : posted;
   if (!TIERS.includes(tier)) return;
   const map = await manifestFor(clientId);
+  // a second post is the re-post of a fallback: the tier the RHI runs
+  const repost = tierPicked.has(map);
   tierPicked.set(map, tier);
-  // a pick that arrives after the late release (it skipped this tier's late files, prefetchLate's filter): they load now, once
-  if (released.has(map) && !lateTiersLoaded(map).has(tier)) {
+  // a tier known to run that arrives after the late release (it skipped this tier's late files: a warm or 20 s release loads none,
+  // and the page's ready release only the tier it knew then): a fallback's re-post, or any post after the page's ready release (the
+  // RHI has decided by then). Its late files load now, once, and this message holds the worker until they are stored (the start
+  // files below do not wait for them). A first pick after a release before ready is a guess: its tier's late files wait for ready
+  let late = [];
+  if (released.has(map) && (repost || readyReleased.has(map)) && !lateTiersLoaded(map).has(tier)) {
     lateTiersLoaded(map).add(tier);
-    const late = [...map.entries()].filter(([url, entry]) => isLate(entry) && entry.tier === tier && cacheable(url, entry));
+    late = [...map.entries()].filter(([url, entry]) => isLate(entry) && entry.tier === tier && cacheable(url, entry));
     if (late.length) post({ type: 'log', text: `SW LATE ${tier} picked after the release: ${late.length} late files of the tier load now` });
-    late.forEach(([url, entry]) => fill(url, entry).catch(() => {}));
   }
-  // a warm visit waits for the pick to release the late containers: only then is it known which tier's start files count
-  await releaseLateIfWarm(clientId, map, tier);
+  const lateStored = Promise.all(late.map(([url, entry]) => fill(url, entry).then(() => writes.get(url + '?v=' + entry.sha1)).catch(() => {})));
+  try {
+    await prefetchTierStart(clientId, map, tier);
+  } finally {
+    await lateStored;
+  }
+}
+async function prefetchTierStart(clientId, map, tier) {
+  // a warm visit waits for the pick to release the late containers: only then is it known which tier's start files count. The
+  // release's files are held by this message too, after the start files (which never wait for them)
+  const warm = await releaseLateIfWarm(clientId, map, tier);
+  try {
+    await loadTierStart(map, tier);
+  } finally {
+    if (warm) await warm.release;
+  }
+}
+async function loadTierStart(map, tier) {
   // the game's script and wasm loads end first (Chrome failed the wasm read with net::ERR_BLOB_OUT_OF_MEMORY when these files
   // loaded alongside it); the page posts after the wasm compiled, so this only holds a page that posts earlier
   const code = [...map.entries()].filter(([url]) => /\/Binaries\/Wasm\/[^/]+\.(js|wasm)$/.test(url))
@@ -236,15 +261,22 @@ async function prefetchFile(clientId, url) {
   post({ type: 'log', text: 'SW PRIME ' + href.split('/').pop() });
   if (cacheable(href, entry) && await fits(entry.size)) await fill(href, entry);
 }
-// started: the game is ready (the page's 'prefetch-late', or the worker's own release 20 s after the boot containers); a warm
-// visit that releases the late containers at once, during the start, passes false
-async function prefetchLate(clientId, started = true) {
+// from: 'page', the game is ready (the page's 'prefetch-late'); 'timer', the worker's own release 20 s after the boot containers;
+// 'warm', a warm visit that releases the late containers at once, during the start
+async function prefetchLate(clientId, from) {
   const map = await manifestFor(clientId);
   released.add(map);
   lateReleased = true;
-  // (a late file of one tier, tagged "tier", only for the tier this page picked: another tier's file is never this start's)
-  const late = pageLate(map, tierPicked.get(map));
-  if (tierPicked.has(map)) lateTiersLoaded(map).add(tierPicked.get(map));
+  const started = from !== 'warm';
+  // A late file of one tier, tagged "tier" (its cold shader code), loads with a release only at the page's ready release, for the
+  // tier known then: the RHI has decided by ready, and a fallback's re-post has replaced the pick. A release before ready (a warm
+  // visit's, or the worker's 20 s one) loads only the untagged late files, so a start whose RHI falls back from the pick never loads
+  // the pick's cold code; the tier's late files then load at ready, or at a fallback's re-post that comes before it (prefetchTier;
+  // a first pick after such a release is a guess and loads none)
+  const tier = from === 'page' ? tierPicked.get(map) : undefined;
+  if (from === 'page') readyReleased.add(map);
+  const late = pageLate(map, tier);
+  if (tier) lateTiersLoaded(map).add(tier);
   post({ type: 'log', text: `SW LATE released: ${late.length} files (${late.map(([url]) => url.split('/').pop()).join(', ')})` });
   // The later chunks' containers (the gameplay maps) load first, and the late text pak's chunk (a late .pak: text and fonts a
   // visit rarely reads; 62 MB of Brotli on Lyra) after them: sharing the link with it, a first visit's travel to a map soon after
@@ -256,6 +288,8 @@ async function prefetchLate(clientId, started = true) {
   const wanted = late.filter(([url, entry]) => cacheable(url, entry));
   await Promise.all(wanted.filter((file) => !textPak(file)).map(([url, entry]) => fill(url, entry)));
   await Promise.all(wanted.filter(textPak).map(([url, entry]) => fill(url, entry)));
+  // the message that released holds the worker until these files are stored too
+  await Promise.all(wanted.map(([url, entry]) => writes.get(url + '?v=' + entry.sha1)).filter(Boolean).map((w) => w.catch(() => {})));
   if (started && wasmStoredAtStart) {
     await new Promise((resolve) => setTimeout(resolve, 5000));
     await fillHttpCache(map);
@@ -358,8 +392,9 @@ async function fillHttpCache(map) {
     }
   }
 }
-// The bound file lists whose start-up files were all cached at prefetch() while a late container was not: the late containers load
-// at the tier pick when that tier's start files are cached too
+// The bound file lists whose start-up files were all cached at prefetch() while an untagged late container was not: the untagged late
+// containers load at the tier pick when that tier's start files are cached too. Resolves to {release} (the release's promise, for the
+// caller's waitUntil) when it released
 const warmAtPick = new WeakSet();
 async function releaseLateIfWarm(clientId, map, tier) {
   if (!warmAtPick.has(map)) return;
@@ -373,13 +408,13 @@ async function releaseLateIfWarm(clientId, map, tier) {
       return;
     }
   }
-  // (only this page's late files count: another tier's cold code, never loaded on this device, would make every settled visit
-  // release during its start)
+  // (only the untagged late files count: a warm release loads no tier's late file, and another tier's cold code, never loaded on
+  // this device, would make every settled visit release during its start)
   let lateMissing = false;
-  for (const file of pageLate(map, tier)) if (!(await stored(file))) { lateMissing = true; break; }
+  for (const file of pageLate(map, undefined)) if (!(await stored(file))) { lateMissing = true; break; }
   if (!lateMissing || released.has(map)) return;
   post({ type: 'log', text: `SW LATE at once (every boot file is cached, the ${tier} tier's too; a late one is not)` });
-  prefetchLate(clientId, false);
+  return { release: prefetchLate(clientId, 'warm').catch(() => {}) };
 }
 async function prefetch(clientId) {
   const map = await manifestFor(clientId);
@@ -406,9 +441,9 @@ async function prefetch(clientId) {
     if (!(await store.match(key + '&parts')) && !(await store.match(key))) { warm = false; break; }
   }
   // A stage with files of one tier (its container, its loose start files, its late cold code) is warm only when the picked tier's
-  // are cached too: a forward start after deferred visits still downloads the forward container, and the late containers would
-  // share the link with it. Which tier counts, and which late files are this page's, is known at the pick (prefetchTier ->
-  // releaseLateIfWarm)
+  // start files are cached too: a forward start after deferred visits still downloads the forward container, and the late
+  // containers would share the link with it. Which tier's start files count is known at the pick (prefetchTier ->
+  // releaseLateIfWarm); a warm release loads only the untagged late files, the tier's at ready
   const tiered = [...map.values()].some((entry) => entry.tier);
   // ... unless the late containers are all cached too (+0.5 s on a settled warm visit otherwise), when they need no fill at all
   let lateMissing = false;
@@ -418,15 +453,18 @@ async function prefetch(clientId) {
       if (!(await store.match(key + '&parts')) && !(await store.match(key))) { lateMissing = true; break; }
     }
   }
+  // a release started here is held by this message too, after its own loads (which never wait for it)
+  let warmRelease = null;
   if (warm && !released.has(map)) {
     if (tiered) {
       warmAtPick.add(map);
-      if (tierPicked.has(map)) releaseLateIfWarm(clientId, map, tierPicked.get(map));
+      if (tierPicked.has(map)) warmRelease = releaseLateIfWarm(clientId, map, tierPicked.get(map)).then((w) => w && w.release);
     } else if (lateMissing) {
       post({ type: 'log', text: 'SW LATE at once (every boot file is cached, a late one is not)' });
-      prefetchLate(clientId, false);
+      warmRelease = prefetchLate(clientId, 'warm');
     }
   }
+  const heldRelease = warmRelease ? warmRelease.catch(() => {}) : null;
   await Promise.all(code.filter(([url, entry]) => cacheable(url, entry)).map(([url, entry]) => fill(url, entry)));
   // Ahead of the containers themselves, and only for one not in the cache yet (measured: every repeat visit fetched the
   // tails again, about 0.94 MB, though the whole container was already stored); a container's staged head too
@@ -452,7 +490,8 @@ async function prefetch(clientId) {
     await Promise.all(fills.map(([url, entry]) => fill(url, entry)));
   }
   // The page releases the later chunks' containers when the game is ready (wasm-loader.js: 'ue-ready' or the ready line);
-  // only if it has not 20 s after the boot containers are in does the worker release them itself
+  // only if it has not 20 s after the boot containers are in does the worker release the untagged ones itself (a tier's late files
+  // wait for the page's ready release, or a re-post, when the tier the RHI runs is known)
   // (after the picked tier's start files too: they are not start-up data above, and the first frame may still need them)
   setTimeout(async () => {
     if (released.has(map)) return;
@@ -461,8 +500,9 @@ async function prefetch(clientId) {
     if (loads.length) await Promise.all(loads.map((load) => load.catch(() => null)));
     if (released.has(map)) return;
     post({ type: 'log', text: 'SW LATE 20 s after the boot containers (the page released nothing)' + (loads.length ? `, after the ${tier} tier's start files` : '') });
-    prefetchLate(clientId);
+    prefetchLate(clientId, 'timer');
   }, 20000);
+  await heldRelease;
 }
 
 // (the mount's read of the container's end waited 918 ms for the sequential download): a container's last
