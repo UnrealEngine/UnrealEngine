@@ -7738,7 +7738,6 @@ bool URigVMController::RemoveNodes(TArray<URigVMNode*> InNodes, bool bSetupUndoR
 			Action.SetTitle(RemoveNodesTitle);
 		}
 		GetActionStack()->BeginAction(Action);
-		GetActionStack()->AddAction(FRigVMRemoveNodesAction(this, FilteredNodes));
 	}
 
 	TSet<FName> RemovedVariableNames;
@@ -7753,6 +7752,10 @@ bool URigVMController::RemoveNodes(TArray<URigVMNode*> InNodes, bool bSetupUndoR
 		}
 	}
 
+	// Eject injected nodes and rewire their links before the removal is recorded. Undo runs in reverse: the removal's
+	// undo imports the ejected nodes with the links they still have, the rewire's undo restores the links through each
+	// node, and the eject's undo finds the node through its link to the pin and injects it again. Recorded the other
+	// way around, the inject finds no node and the node comes back as a stray top-level node.
 	for(URigVMNode* InNode : FilteredNodes)
 	{
 		if (URigVMInjectionInfo* InjectionInfo = InNode->GetInjectionInfo())
@@ -7787,8 +7790,15 @@ bool URigVMController::RemoveNodes(TArray<URigVMNode*> InNodes, bool bSetupUndoR
 				}
 			}
 		}
+	}
 
-		
+	if (bSetupUndoRedo)
+	{
+		GetActionStack()->AddAction(FRigVMRemoveNodesAction(this, FilteredNodes));
+	}
+
+	for(URigVMNode* InNode : FilteredNodes)
+	{
 		if (URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(InNode))
 		{
 			// If we are removing a reference, remove the function references to this node in the function library
@@ -13086,6 +13096,11 @@ bool URigVMController::BindPinToVariable(URigVMPin* InPin, const FString& InNewB
 		BreakAllLinks(InPin, true, bSetupUndoRedo);
 	}
 
+	// AddVariableNode gives a public function an input variable pin for an asset variable it doesn't expose yet.
+	const URigVMLibraryNode* OuterFunction = Cast<URigVMLibraryNode>(GetGraph()->GetOuter());
+	const bool bKeepInputVariablePin = (InPin->IsDefinedAsInputVariable() && InPin->GetFName() == FName(*VariableName))
+		|| (OuterFunction != nullptr && OuterFunction->FindRootPinByName(FName(*VariableName)) != nullptr);
+
 	// Create variable node
 	URigVMVariableNode* VariableNode = nullptr;
 	{
@@ -13107,6 +13122,30 @@ bool URigVMController::BindPinToVariable(URigVMPin* InPin, const FString& InNewB
 	}
 	
 	URigVMPin* ValuePin = VariableNode->FindPin(URigVMVariableNode::ValueName);
+	// Canceling the action rolls the variable node back. Without an action nothing does, and the node was added
+	// without a notification, so it would stay in the graph unseen until an undo or a reload shows it - e.g. when the
+	// link or the inject below fails. Remove the node as silently as it came, but announce the removal of a
+	// link that went out with a notification. The node may also have given the function an input variable pin, as
+	// silently - remove that pin with the node. Keep the pin if the function had it before, or if InPin is the input
+	// variable pin of the same variable: InPin's node then reads the variable through it, and
+	// RemoveUnreadInputVariablePins does not count an unbound input variable pin as a read. ValuePin is captured by
+	// reference: it moves to the segment's sub-pin.
+	auto CancelBinding = [this, &Action, bSetupUndoRedo, VariableNode, &ValuePin, InPin, bKeepInputVariablePin]()
+	{
+		if (bSetupUndoRedo)
+		{
+			GetActionStack()->CancelAction(Action);
+			return;
+		}
+		if (ValuePin != nullptr && ValuePin->IsLinkedTo(InPin))
+		{
+			(void)BreakLink(ValuePin, InPin, false);
+		}
+		TGuardValue<bool> GuardNotifications(bSuspendNotifications, true);
+		TGuardValue<bool> KeepInputVariablePins(bKeepInputVariablePinsOnNodeRemoval, bKeepInputVariablePinsOnNodeRemoval || bKeepInputVariablePin);
+		(void)RemoveNode(VariableNode, false, false);
+	};
+
 	// Connect value pin to input pin
 	{
 		if (!SegmentPath.IsEmpty())
@@ -13118,10 +13157,7 @@ bool URigVMController::BindPinToVariable(URigVMPin* InPin, const FString& InNewB
 			GetGraph()->ClearAST(true, false);
 			if (!AddLink(ValuePin, InPin, bSetupUndoRedo))
 			{
-				if (bSetupUndoRedo)
-				{
-					GetActionStack()->CancelAction(Action);
-				}
+				CancelBinding();
 				return false;
 			}
 		}
@@ -13130,10 +13166,7 @@ bool URigVMController::BindPinToVariable(URigVMPin* InPin, const FString& InNewB
 	// Inject into pin
 	if (!InjectNodeIntoPin(InPin->GetPinPath(), true, FName(), ValuePin->GetFName(), bSetupUndoRedo))
 	{
-		if (bSetupUndoRedo)
-		{
-			GetActionStack()->CancelAction(Action);
-		}
+		CancelBinding();
 		return false;
 	}
 	
