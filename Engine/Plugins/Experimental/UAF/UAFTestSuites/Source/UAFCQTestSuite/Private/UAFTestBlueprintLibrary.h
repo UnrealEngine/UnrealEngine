@@ -12,9 +12,12 @@
 #include "Templates/NonNullPointer.h"
 #include "UncookedOnlyUtils.h"
 #include "Component/AnimNextComponent.h"
+#include "Entries/AnimNextSharedVariablesEntry.h"
 #include "Factories/Factory.h"
+#include "Misc/AutomationTest.h"
 #include "Module/AnimNextModule_EditorData.h"
 #include "Module/UAFSystemAssetData.h"
+#include "Tests/EnsureScope.h"
 #include "UObject/Class.h"
 #include "UAFTestBlueprintLibrary.generated.h"
 
@@ -24,6 +27,7 @@ class UUAFTestBlueprintLibrary : public UBlueprintFunctionLibrary
 	GENERATED_BODY()
 	
 public:
+
 	// Overrides a.UAF.AnimGraph.HideTraitNodes and returns the tag to pass to PopHideTraitNodesOverride.
 	// Python tests pop the override when done, which restores the previous value and priority.
 	UFUNCTION(BlueprintCallable, Category = "UAF|Test")
@@ -38,7 +42,6 @@ public:
 	{
 		UE::UAF::UncookedOnly::PopHideTraitNodesOverride(InOverrideTag);
 	}
-
 		
 	UFUNCTION(BlueprintCallable, Category="UAFTest", meta=(ScriptMethod))
 	static void ExecuteVM(UUAFSystem* InModule, const FName& InEventName, bool& bExecutionResult, TArray<FString>& OutMessages)
@@ -227,6 +230,75 @@ public:
 		return nullptr;
 	}
 
+	// Test helper: every entry of a UAF RigVM asset (the editor data's entry list is not public)
+	static TArray<UUAFRigVMAssetEntry*> GetEntries(UUAFRigVMAsset* InAsset)
+	{
+		TArray<UUAFRigVMAssetEntry*> Result;
+		UUAFRigVMAssetEditorData* EditorData = InAsset ? UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset) : nullptr;
+		if (EditorData == nullptr)
+		{
+			return Result;
+		}
+		const FArrayProperty* EntriesProperty = FindFProperty<FArrayProperty>(EditorData->GetClass(), TEXT("Entries"));
+		const FObjectPropertyBase* InnerProperty = EntriesProperty ? CastField<FObjectPropertyBase>(EntriesProperty->Inner) : nullptr;
+		if (InnerProperty == nullptr)
+		{
+			return Result;
+		}
+		FScriptArrayHelper Helper(EntriesProperty, EntriesProperty->ContainerPtrToValuePtr<void>(EditorData));
+		for (int32 Index = 0; Index < Helper.Num(); ++Index)
+		{
+			Result.Add(Cast<UUAFRigVMAssetEntry>(InnerProperty->GetObjectPropertyValue(Helper.GetRawPtr(Index))));
+		}
+		return Result;
+	}
+
+	// Test helper: path name of the Shared Variables asset referenced by every shared-variables entry of the asset ("None" for a null entry)
+	static TArray<FString> GetSharedVariablesEntryPaths(UUAFRigVMAsset* InAsset)
+	{
+		TArray<FString> Paths;
+		for (const UUAFRigVMAssetEntry* Entry : GetEntries(InAsset))
+		{
+			if (const UUAFSharedVariablesEntry* SharedEntry = Cast<UUAFSharedVariablesEntry>(Entry))
+			{
+				// The entry's asset accessor is not public
+				const FObjectPropertyBase* AssetProperty = FindFProperty<FObjectPropertyBase>(SharedEntry->GetClass(), TEXT("Asset"));
+				const UObject* Shared = AssetProperty ? AssetProperty->GetObjectPropertyValue_InContainer(SharedEntry) : nullptr;
+				Paths.Add(Shared ? Shared->GetPathName() : FString(TEXT("None")));
+			}
+		}
+		return Paths;
+	}
+
+	// Test helper: The first time a UAF System workspace opens, SUAFVerseAssetPanel
+	// hits an ensure in VerseClassTypeAdapterDetails.cpp (ViewedType != nullptr) once per session. Not UAF core, so until the running test
+	// ends a game-thread ensure handler swallows that one ensure before FDebug::EnsureFailed logs anything. Any other ensure is reported as
+	// usual and fails the test. No log patterns are needed.
+	static bool IgnoreVerseTypeAdapterEnsure()
+	{
+		FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+		if (Framework.GetCurrentTest() == nullptr || !IsInGameThread())
+		{
+			return false;
+		}
+		// The ensure handler is thread_local; the panel is built on the game thread
+		static TUniquePtr<FEnsureScope> VerseEnsureScope;
+		static FDelegateHandle TestEndHandle;
+		if (!VerseEnsureScope.IsValid())
+		{
+			VerseEnsureScope = MakeUnique<FEnsureScope>([](const FEnsureHandlerArgs& InArgs)
+			{
+				return InArgs.Expression != nullptr && FCStringAnsi::Strstr(InArgs.Expression, "ViewedType != nullptr") != nullptr;
+			});
+			TestEndHandle = Framework.OnTestEndEvent.AddLambda([](FAutomationTestBase*)
+			{
+				VerseEnsureScope.Reset();
+				// Last statement: removing the binding destroys this (capture-less) lambda
+				FAutomationTestFramework::Get().OnTestEndEvent.Remove(TestEndHandle);
+			});
+		}
+		return true;
+	}
 	// Simulates an entry whose graph creation was undone, for graphless-entry regression tests.
 	UFUNCTION(BlueprintCallable, Category = "UAF|Test")
 	static bool RemoveGraphKeepingEntry(UUAFRigVMAsset* InAsset, URigVMGraph* InGraph)

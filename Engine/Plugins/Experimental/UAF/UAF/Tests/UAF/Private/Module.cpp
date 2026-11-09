@@ -1,10 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
+
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
+
 #include "TestCommon/Initialization.h"
 #include "TestRunner.h"
+
+#include <catch2/catch_test_macros.hpp>
 
 class FUAFTestsModule : public IModuleInterface
 {
@@ -68,27 +72,23 @@ namespace
 	}
 	void TeardownUAFTests()
 	{
-		FModuleManager::Get().UnloadModule("UAFTests");
-		FModuleManager::Get().UnloadModule("UAFAnimNodeTests");
-		FModuleManager::Get().UnloadModule("UAFAnimGraphTests");
-		FModuleManager::Get().UnloadModule("UAFChooserTests");
-		FModuleManager::Get().UnloadModule("UAFControlRigTests");
-		FModuleManager::Get().UnloadModule("UAFLayeringTests");
-		FModuleManager::Get().UnloadModule("UAFMassTests");
-		FModuleManager::Get().UnloadModule("UAFMirroringTests");
-		FModuleManager::Get().UnloadModule("UAFPoseSearchTests");
-		FModuleManager::Get().UnloadModule("UAFStateTreeTests");
-		FModuleManager::Get().UnloadModule("UAFWarpingTests");
-
+		// All loaded modules are automatically unloaded at shutdown
 		CleanupAll();
 	}
-	struct FUAFTestsGlobalSetup
+
+	GROUP_BEFORE_GLOBAL(Catch::DefaultGroup)
 	{
-		FUAFTestsGlobalSetup()
-		{
-			FTestDelegates::GetGlobalSetup().BindStatic(&SetupUAFTests);
-			FTestDelegates::GetGlobalTeardown().BindStatic(&TeardownUAFTests);
-		}
-	} GUAFTestsGlobalSetup;
+		SetupUAFTests();
+	}
+	GROUP_AFTER_GLOBAL(Catch::DefaultGroup)
+	{
+		TeardownUAFTests();
+	}
 }
 #endif
+
+// UE5 Main's LowLevelTestsRunner has no LLT_MAIN and provides main itself
+#ifdef LLT_MAIN
+LLT_MAIN
+#endif
+

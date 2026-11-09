@@ -6,22 +6,22 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #if WITH_EDITOR
 
+#include "UAFVariablesTestTypes.h"
+
 #include "CQTest.h"
 #include "AnimNextTest.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "Entries/AnimNextEventGraphEntry.h"
 #include "IAnimNextRigVMGraphInterface.h"
-#include "Module/AnimNextModule.h"
-#include "Module/AnimNextModuleFactory.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
-#include "ObjectTools.h"
 #include "RigVMModel/RigVMController.h"
 #include "RigVMModel/RigVMFunctionLibrary.h"
 #include "RigVMModel/RigVMGraph.h"
 #include "RigVMModel/Nodes/RigVMLibraryNode.h"
 #include "UAFTestBlueprintLibrary.h"
-#include "UAFTestsUtilities.h"
 #include "UncookedOnlyUtils.h"
+
+using namespace UE::UAF::Coverage::VariablesSystems;
 
 TEST_CLASS(FUAFRigVMAssetLibraryTests, "Animation.UAF.Coverage.RigVMAssetLibrary")
 {
@@ -29,21 +29,8 @@ TEST_CLASS(FUAFRigVMAssetLibraryTests, "Animation.UAF.Coverage.RigVMAssetLibrary
 
 	AFTER_EACH()
 	{
-		// Delete in reverse creation order
-		for (int32 Index = Assets.Num() - 1; Index >= 0; --Index)
-		{
-			if (IsValid(Assets[Index]))
-			{
-				ObjectTools::DeleteSingleObject(Assets[Index], /*bPerformReferenceCheck*/ false);
-			}
-		}
-		Assets.Reset();
+		DeleteAssets(Assets);
 		UE::UAF::Tests::FUtils::CleanupAfterTests();
-	}
-
-	static UUAFSystem* CreateSystem(const TCHAR* InName)
-	{
-		return Cast<UUAFSystem>(UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFSystemFactory>(), UUAFSystem::StaticClass(), InName));
 	}
 
 	UUAFSystem* Track(UUAFSystem* InSystem)
