@@ -55,7 +55,7 @@ bool DoesHairStrandsSupportCompressedPosition();
 
 FString FGroomBuilder::GetVersion()
 {
-	FString Out = TEXT("v21_102031A3EE7E4570B3093414EF3956F3");
+	FString Out = TEXT("v22_859FC2AE18F24BFC8F28CE166EB65744");
 	if (IsRenderCurveEnabled())
 	{
 		Out += TEXT("_Curve4a");
@@ -2974,6 +2974,21 @@ void Decimate(
 }
 } // namespace FHairStrandsDecimation
 
+/** Grid resolution covering Extent, doubling InOutVoxelSize until no axis exceeds MaxResolution. Each axis is at least 1 so flat bounds (e.g. planar grooms) stay indexable. */
+static FIntVector ComputeVoxelResolution(const FVector3f& Extent, int32 MaxResolution, float& InOutVoxelSize)
+{
+	for (;;)
+	{
+		const FVector3f ResolutionF = Extent / InOutVoxelSize;
+		const FIntVector Resolution = FIntVector(FMath::CeilToInt(ResolutionF.X), FMath::CeilToInt(ResolutionF.Y), FMath::CeilToInt(ResolutionF.Z)).ComponentMax(FIntVector(1));
+		if (Resolution.X <= MaxResolution && Resolution.Y <= MaxResolution && Resolution.Z <= MaxResolution)
+		{
+			return Resolution;
+		}
+		InOutVoxelSize *= 2;
+	}
+}
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Hair voxelization
 namespace GroomBuilder_Voxelization
@@ -3056,22 +3071,8 @@ static void AllocateVoxels(const FBox3f& InBoundingBox, FHairGrid& Out)
 
 	// 2. Based on the bound, determine the voxel grid resolution
 	Out.VoxelSize = 0.5f; // 5mm
-	{
-		const int32 MaxResolution = FMath::Max(GHairGroupIndexBuilder_MaxVoxelResolution, 2);
-
-		bool bIsValid = false;
-		while (!bIsValid)
-		{
-			FVector3f VoxelResolutionF = (Out.MaxBound - Out.MinBound) / Out.VoxelSize;
-			Out.Resolution = FIntVector(FMath::CeilToInt(VoxelResolutionF.X), FMath::CeilToInt(VoxelResolutionF.Y), FMath::CeilToInt(VoxelResolutionF.Z));
-			bIsValid = Out.Resolution.X <= MaxResolution && Out.Resolution.Y <= MaxResolution && Out.Resolution.Z <= MaxResolution;
-			if (!bIsValid)
-			{
-				Out.VoxelSize *= 2;
-			}
-		}
-		Out.MaxBound = Out.MinBound + FVector3f(Out.Resolution) * Out.VoxelSize;
-	}
+	Out.Resolution = ComputeVoxelResolution(Out.MaxBound - Out.MinBound, FMath::Max(GHairGroupIndexBuilder_MaxVoxelResolution, 2), Out.VoxelSize);
+	Out.MaxBound = Out.MinBound + FVector3f(Out.Resolution) * Out.VoxelSize;
 	Out.Voxels.SetNum(FMath::Max(Out.Resolution.X * Out.Resolution.Y * Out.Resolution.Z, 1));
 }
 
@@ -3807,24 +3808,9 @@ static void BuildClusterData(
 
 		// Compute the voxel volume resolution, and snap the max bound to the voxel grid
 		// Iterate until voxel size are below max resolution, so that computation is not too long
-		FIntVector VoxelResolution = FIntVector::ZeroValue;
-		{
-			const int32 MaxResolution = FMath::Max(GHairClusterBuilder_MaxVoxelResolution, 2);
-
-			float ClusterWorldSize = 1.f; //cm
-			bool bIsValid = false;
-			while (!bIsValid)
-			{
-				FVector3f VoxelResolutionF = (GroupMaxBound - GroupMinBound) / ClusterWorldSize;
-				VoxelResolution = FIntVector(FMath::CeilToInt(VoxelResolutionF.X), FMath::CeilToInt(VoxelResolutionF.Y), FMath::CeilToInt(VoxelResolutionF.Z));
-				bIsValid = VoxelResolution.X <= MaxResolution && VoxelResolution.Y <= MaxResolution && VoxelResolution.Z <= MaxResolution;
-				if (!bIsValid)
-				{
-					ClusterWorldSize *= 2;
-				}
-			}
-			GroupMaxBound = GroupMinBound + FVector3f(VoxelResolution) * ClusterWorldSize;
-		}
+		float ClusterWorldSize = 1.f; //cm
+		const FIntVector VoxelResolution = ComputeVoxelResolution(GroupMaxBound - GroupMinBound, FMath::Max(GHairClusterBuilder_MaxVoxelResolution, 2), ClusterWorldSize);
+		GroupMaxBound = GroupMinBound + FVector3f(VoxelResolution) * ClusterWorldSize;
 
 		// 2. Insert all rendering curves into the voxel structure
 		FClusterGrid ClusterGrid(VoxelResolution, GroupMinBound, GroupMaxBound);
