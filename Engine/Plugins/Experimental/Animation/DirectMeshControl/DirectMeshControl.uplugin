@@ -39,6 +39,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "ControlRigSpline",
+			"Enabled": true
+		},
+		{
 			"Name": "RigVM",
 			"Enabled": true
 		},
