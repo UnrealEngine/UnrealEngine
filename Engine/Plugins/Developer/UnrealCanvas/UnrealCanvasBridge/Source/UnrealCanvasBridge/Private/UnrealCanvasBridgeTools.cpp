@@ -3520,6 +3520,11 @@ void FUnrealCanvasImportAssetTool::RunAsync(
 			SkeletalPipeline.Reset(NewObject<UInterchangeGenericAssetsPipeline>());
 			SkeletalPipeline->CommonMeshesProperties->ForceAllMeshAsType =
 				EInterchangeForceMeshType::IFMT_SkeletalMesh;
+
+			// Keep the file's normals, as the engine's glTF pipelines do. This pipeline
+			// starts from the C++ defaults, which recompute them over a mesh that glTF
+			// splits at every UV seam.
+			SkeletalPipeline->CommonMeshesProperties->bRecomputeNormals = false;
 			PipelineOverride.Reset(NewObject<UInterchangePipelineStackOverride>());
 			PipelineOverride->AddPipeline(SkeletalPipeline.Get());
 			ImportTask->Options = PipelineOverride.Get();
