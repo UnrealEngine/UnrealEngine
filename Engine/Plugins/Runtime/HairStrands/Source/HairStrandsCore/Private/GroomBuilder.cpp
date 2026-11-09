@@ -2197,6 +2197,8 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 			continue;
 		}
 
+		const bool bAddEndingControlPoint = NeedsToAddEndingControlPoint(CurveNumVertices) && bAllowAddEndControlPoint && !bIsGuide;
+
 		// Check if the current curve has invalid data
 		bool bHasInvalidPosition = false;
 		{
@@ -2224,10 +2226,13 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 			}
 		};
 
+		// The ending control point extrapolates the last segment, which a single-vertex curve does not have
+		const bool bMissingSegmentForEndingPoint = bAddEndingControlPoint && CurveNumVertices < 2;
+
 		bool bNumCurveValid = false;
-		if (bHasInvalidPosition)
+		if (bHasInvalidPosition || bMissingSegmentForEndingPoint)
 		{
-			// Remove curve with NaN positions
+			// Remove curve with NaN positions or no segment
 			GlobalVertexIndex += CurveNumVertices;
 			Group.Info.Flags |= uint32(EHairGroupInfoFlags::HasInvalidPoint);
 			SetFlag(EHairStrandsFlags::HasInvalidPoint);
@@ -2287,7 +2292,6 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 			continue;
 		}
 
-		const bool bAddEndingControlPoint = NeedsToAddEndingControlPoint(CurveNumVertices) && bAllowAddEndControlPoint && !bIsGuide;
 		CurrentHairStrandsDatas->StrandsCurves.CurvesCount.Add(FMath::Min(uint32(CurveNumVertices + (bAddEndingControlPoint ? 1u : 0u)), HAIR_MAX_NUM_POINT_PER_CURVE));
 		if (bAddEndingControlPoint)
 		{
