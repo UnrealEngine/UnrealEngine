@@ -21,7 +21,7 @@
 | Texture streaming state | console `ListStreamingTextures`, `ListTextures` | wanted vs resident sizes |
 | Unity file sizes (compile time only, not binary size: do not confuse) | UBT `-Mode=ProfileUnitySizes` | |
 
-## 2. Shipped with the 5.9 trim skill (`scripts/`; TRIM-n names the 5.9 work item that delivered it)
+## 2. Shipped with the 5.9 trim skill (`scripts/`)
 
 Each script prints `--help`; Python 3 standard library only (`brotli` is used when it imports, else the stage's `.br`
 siblings are read). If a script is missing in your engine, the measure sub-skill describes the file formats so you can do
