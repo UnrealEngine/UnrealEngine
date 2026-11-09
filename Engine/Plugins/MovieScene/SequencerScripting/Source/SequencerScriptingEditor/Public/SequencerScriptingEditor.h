@@ -16,4 +16,21 @@ public:
 
 private:
 	TOptional<UE::Toolset::FToolsetRegistration> SequencerToolsRegistration;
+
+	// The SequencerScripting extension library toolsets are registered here rather than by the runtime
+	// module: they have no AIRuntimeCallable tools, so registering them in a cooked game fails on a
+	// manifest that is never baked.
+	TOptional<UE::Toolset::FToolsetRegistration> ConditionToolsetRegistration;
+	TOptional<UE::Toolset::FToolsetRegistration> EventTrackToolsetRegistration;
+	TOptional<UE::Toolset::FToolsetRegistration> FolderToolsetRegistration;
+	TOptional<UE::Toolset::FToolsetRegistration> TrackToolsetRegistration;
+	TOptional<UE::Toolset::FToolsetRegistration> PropertyTrackToolsetRegistration;
+	TOptional<UE::Toolset::FToolsetRegistration> BindingTagToolsetRegistration;
+	TOptional<UE::Toolset::FToolsetRegistration> SectionToolsetRegistration;
+	TOptional<UE::Toolset::FToolsetRegistration> SectionEasingToolsetRegistration;
+	TOptional<UE::Toolset::FToolsetRegistration> SequenceToolsetRegistration;
+	TOptional<UE::Toolset::FToolsetRegistration> BindingToolsetRegistration;
+	TOptional<UE::Toolset::FToolsetRegistration> FloatVectorTrackToolsetRegistration;
+	TOptional<UE::Toolset::FToolsetRegistration> DoubleVectorTrackToolsetRegistration;
+	TOptional<UE::Toolset::FToolsetRegistration> TimeWarpToolsetRegistration;
 };
