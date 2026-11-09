@@ -324,6 +324,34 @@ namespace UE::NetworkPhysics::Private
 		const int32 NumRedundant = MinSize - 1;
 		return FMath::Clamp(FMath::Min(NumUnsent + NumRedundant, NumExisting), FMath::Min(MinSize, MaxSize), MaxSize);
 	}
+
+	/**
+	 * Copies received inputs into an outgoing remote input history. With bSendAllUnsent the history holds every frame after
+	 * LastSentFrame plus MinSize - 1 redundant frames, else MinSize frames.
+	 */
+	static void CopyToOutgoingRemoteInputs(const FNetworkPhysicsDataHelper& Helper, TUniquePtr<Chaos::FBaseRewindHistory>& Outgoing
+		, Chaos::FBaseRewindHistory& Incoming, const int32 LastSentFrame, const int32 MinSize, const bool bSendAllUnsent)
+	{
+		// The frames before a gap are dropped, because the gap would go out as frame 0 entries
+		const bool bDropSentInputs = bSendAllUnsent && HasGapBetween(*Outgoing, Incoming);
+		const int32 Size = bSendAllUnsent ? GetSizeForUnsentRemoteInputs(*Outgoing, Incoming, LastSentFrame, MinSize) : MinSize;
+
+		if (bDropSentInputs || Outgoing->GetHistorySize() != Size)
+		{
+			TUniquePtr<Chaos::FBaseRewindHistory> Resized = Helper.CreateUniqueRewindHistory(Size);
+			if (!bDropSentInputs)
+			{
+				// ResizeDataHistory would leave frames at the wrong index for the new size.
+				// CopyAllData copies in slot order, so incremental recording keeps the newest frame of each slot.
+				Resized->SetRecordDataIncremental(true);
+				Outgoing->CopyAllData(*Resized, /*bIncludeUnimportant*/ true, /*bIncludeImportant*/ true);
+			}
+			Outgoing = MoveTemp(Resized);
+		}
+
+		Outgoing->SetRecordDataIncremental(true); // Only record data that is newer than already cached data
+		Incoming.CopyAllData(*Outgoing, /*bIncludeUnimportant*/ true, /*bIncludeImportant*/ true);
+	}
 }
 
 bool FNetworkPhysicsRewindDataProxy::NetSerializeBase(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess
@@ -1157,6 +1185,9 @@ void UNetworkPhysicsComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 			ANetworkPhysicsSnapshotReplicator* Replicator = ANetworkPhysicsSnapshotReplicator::FindOrSpawn(GetWorld());
 			bIsInNetworkPhysicsSnapshot = Replicator && Replicator->AddComponent(this);
 			SnapshotReplicator = bIsInNetworkPhysicsSnapshot ? Replicator : nullptr;
+			// A new replicator, for example after a seamless travel, can start a new frame timeline
+			RelayInputs.Reset();
+			RelayInputsLastSentFrame = INDEX_NONE;
 		}
 		else if (!bWantsSnapshot)
 		{
@@ -1856,30 +1887,26 @@ void UNetworkPhysicsComponent::ServerReceiveInputData_Implementation(const FNetw
 
 		ClientInputs.History->CopyAllDataGrowingOrdered(*AsyncInput->InputData.Get());
 
-		const bool bSendAllUnsent = PhysicsReplicationCVars::ResimulationCVars::bRemoteInputSendAllUnsent;
-		// The frames before a gap are dropped, because the gap would go out as frame 0 entries
-		const bool bDropSentInputs = bSendAllUnsent && UE::NetworkPhysics::Private::HasGapBetween(*ReplicatedRemoteInputs.History, *ClientInputs.History);
-		const int32 RemoteInputsSize = bSendAllUnsent
-			? UE::NetworkPhysics::Private::GetSizeForUnsentRemoteInputs(*ReplicatedRemoteInputs.History, *ClientInputs.History, RemoteInputsLastSerializedFrame, InputsToNetwork_Simulated)
-			: InputsToNetwork_Simulated;
-
-		if (bDropSentInputs || ReplicatedRemoteInputs.History->GetHistorySize() != RemoteInputsSize)
-		{
-			TUniquePtr<Chaos::FBaseRewindHistory> Resized = InputHelper->CreateUniqueRewindHistory(RemoteInputsSize);
-			if (!bDropSentInputs)
-			{
-				// ResizeDataHistory would leave frames at the wrong index for the new size.
-				// CopyAllData copies in slot order, so incremental recording keeps the newest frame of each slot.
-				Resized->SetRecordDataIncremental(true);
-				ReplicatedRemoteInputs.History->CopyAllData(*Resized, /*bIncludeUnimportant*/ true, /*bIncludeImportant*/ true);
-			}
-			ReplicatedRemoteInputs.History = MoveTemp(Resized);
-		}
-
 		// Send received inputs to remote clients
-		ReplicatedRemoteInputs.History->SetRecordDataIncremental(true); // Only record data that is newer than already cached data
-		ClientInputs.History->CopyAllData(*ReplicatedRemoteInputs.History, /*bIncludeUnimportant*/ true, /*bIncludeImportant*/ true);
+		UE::NetworkPhysics::Private::CopyToOutgoingRemoteInputs(*InputHelper, ReplicatedRemoteInputs.History, *ClientInputs.History
+			, RemoteInputsLastSerializedFrame, InputsToNetwork_Simulated, PhysicsReplicationCVars::ResimulationCVars::bRemoteInputSendAllUnsent);
 		MARK_PROPERTY_DIRTY_FROM_NAME(UNetworkPhysicsComponent, ReplicatedRemoteInputs, this);
+
+		ANetworkPhysicsSnapshotReplicator* Replicator = SnapshotReplicator.Get();
+		if (bIsInNetworkPhysicsSnapshot && Replicator && UE::NetworkPhysics::IsInputRelayEnabled())
+		{
+			if (!RelayInputs)
+			{
+				RelayInputs = InputHelper->CreateUniqueRewindHistory(InputsToNetwork_Simulated);
+			}
+			// The relay sends every frame that it has not sent and no redundant frame, because the snapshot recovers lost frames
+			UE::NetworkPhysics::Private::CopyToOutgoingRemoteInputs(*InputHelper, RelayInputs, *ClientInputs.History
+				, RelayInputsLastSentFrame, /*MinSize*/ 1, /*bSendAllUnsent*/ true);
+			if (RelayInputs->HasDataInHistory() && RelayInputs->GetLatestFrame() > RelayInputsLastSentFrame)
+			{
+				Replicator->QueueInputRelay(this);
+			}
+		}
 	}
 }
 

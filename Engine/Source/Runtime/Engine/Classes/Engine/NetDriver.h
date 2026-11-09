@@ -1790,6 +1790,9 @@ public:
 	/** PostTickDispatch actions */
 	ENGINE_API virtual void PostTickDispatch();
 
+	/** Iris: writes the queued out-of-band attachments, such as RPCs with the SendImmediate policy, and flushes the connections */
+	ENGINE_API void PostDispatchSendUpdate();
+
 	/** ReplicateActors and Flush */
 	ENGINE_API virtual void TickFlush(float DeltaSeconds);
 
@@ -2565,7 +2568,6 @@ private:
 	void CreateReplicationSystem(bool bInitAsClient);
 	void UpdateIrisReplicationViews() const;
 	void SendClientMoveAdjustments();
-	void PostDispatchSendUpdate();
 	void InternalIrisUpdate(float DeltaSeconds);
 
 	/** Tell the registered NetAnalytics to send their analytics via the provider */

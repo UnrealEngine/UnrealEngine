@@ -141,7 +141,8 @@ namespace ModularQuantize
 	{
 		using Details = ModularQuantize::TCompressedFloatDetails<MaxValue, NumBits>;
 
-		uint32 CompressedValue;
+		// A reader in error leaves the value unwritten
+		uint32 CompressedValue = 0;
 		Ar.SerializeInt(CompressedValue, Details::SerIntMax);
 
 		ModularQuantize::FromCompressedFloat<MaxValue, NumBits>(CompressedValue, Value);

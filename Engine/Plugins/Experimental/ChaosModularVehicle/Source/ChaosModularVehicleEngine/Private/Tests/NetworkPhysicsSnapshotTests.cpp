@@ -777,4 +777,227 @@ bool FNetworkPhysicsSnapshotMovementTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+namespace UE::NetworkPhysics::SnapshotTests
+{
+	static FInputRelayRecord MakeRelayRecord(const uint32 SlotIndex, const uint32 TypeId, const int32 FirstFrame, const TArray<double>& Throttles)
+	{
+		FInputRelayRecord Record;
+		Record.SlotIndex = SlotIndex;
+		Record.TypeId = TypeId;
+		Record.Inputs = MakeInputHistory(FirstFrame, Throttles);
+		return Record;
+	}
+
+	/** How the reader of a relay sees each slot: the slot's type and generation */
+	struct FRelayTestSlots
+	{
+		TMap<uint32, uint32> SlotTypes;
+		TMap<uint32, uint8> SlotGenerations;
+
+		explicit FRelayTestSlots(const TArray<FInputRelayRecord>& Records)
+		{
+			for (const FInputRelayRecord& Record : Records)
+			{
+				SlotTypes.Add(Record.SlotIndex, Record.TypeId);
+				SlotGenerations.Add(Record.SlotIndex, Record.SlotGeneration);
+			}
+		}
+
+		bool GetSlot(const uint32 SlotIndex, FInputRelaySlot& OutSlot) const
+		{
+			const uint32* TypeId = SlotTypes.Find(SlotIndex);
+			if (!TypeId)
+			{
+				return false;
+			}
+			OutSlot.SlotGeneration = SlotGenerations.FindRef(SlotIndex);
+			OutSlot.TypeId = *TypeId;
+			OutSlot.QuantizationType = 0;
+			return true;
+		}
+	};
+
+	/** Returns -1 when the write fails */
+	static int32 WriteInputRelay(TArray<FInputRelayRecord>& Records, const FRelayTestSlots& Slots, FWire& OutWire)
+	{
+		FNetBitWriter Writer(0);
+		const int32 Result = Private::SerializeInputRelayForTest(Writer, Records
+			, [&Slots](const uint32 SlotIndex, FInputRelaySlot& OutSlot) { return Slots.GetSlot(SlotIndex, OutSlot); });
+		OutWire.NumBits = Writer.GetNumBits();
+		OutWire.Bytes = TArray<uint8>(Writer.GetData(), static_cast<int32>(Writer.GetNumBytes()));
+		return Writer.IsError() ? -1 : Result;
+	}
+
+	/** Returns the number of records that the read dropped */
+	static int32 ReadInputRelay(const FWire& Wire, const FRelayTestSlots& Slots, TArray<FInputRelayRecord>& OutRecords)
+	{
+		FNetBitReader Reader(nullptr, Wire.Bytes.GetData(), Wire.NumBits);
+		return Private::SerializeInputRelayForTest(Reader, OutRecords
+			, [&Slots](const uint32 SlotIndex, FInputRelaySlot& OutSlot) { return Slots.GetSlot(SlotIndex, OutSlot); });
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNetworkPhysicsInputRelayRoundTripTest, "System.Physics.NetworkPhysicsSnapshot.InputRelay.RoundTrip",
+	UE::NetworkPhysics::SnapshotTests::TestFlags)
+
+bool FNetworkPhysicsInputRelayRoundTripTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::NetworkPhysics;
+	using namespace UE::NetworkPhysics::SnapshotTests;
+
+	FScopedInputOnlyType InputOnlyType;
+	// Two types, the highest slot, and records with different first frames
+	TArray<FInputRelayRecord> Server;
+	Server.Add(MakeRelayRecord(0, GetVehicleTypeId(), 10, { 0.25, 0.25, 1.0 }));
+	Server.Add(MakeRelayRecord(ANetworkPhysicsSnapshotReplicator::MaxSlots - 1, GetInputOnlyTypeId(), 20, { -1.0, 0.5 }));
+	Server.Add(MakeRelayRecord(5, GetVehicleTypeId(), 30, { 0.0 }));
+	const FRelayTestSlots Slots(Server);
+
+	FWire Wire;
+	TestEqual(TEXT("The write succeeds"), WriteInputRelay(Server, Slots, Wire), 0);
+	TArray<FInputRelayRecord> Client;
+	if (!TestEqual(TEXT("The read drops no record"), ReadInputRelay(Wire, Slots, Client), 0) || !TestEqual(TEXT("Record count"), Client.Num(), Server.Num()))
+	{
+		return false;
+	}
+	const int32 FirstFrames[] = { 10, 20, 30 };
+	for (int32 Index = 0; Index < Server.Num(); ++Index)
+	{
+		const FString What = FString::Printf(TEXT("Record %d"), Index);
+		TestEqual(What + TEXT(" slot"), Client[Index].SlotIndex, Server[Index].SlotIndex);
+		TestEqual(What + TEXT(" type"), Client[Index].TypeId, Server[Index].TypeId);
+		TestInputsEqual(*this, What, Server[Index].Inputs.Get(), Client[Index].Inputs.Get(), FirstFrames[Index], Server[Index].Inputs->GetHistorySize());
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNetworkPhysicsInputRelayUnresolvedSlotTest, "System.Physics.NetworkPhysicsSnapshot.InputRelay.UnresolvedSlotDrops",
+	UE::NetworkPhysics::SnapshotTests::TestFlags)
+
+bool FNetworkPhysicsInputRelayUnresolvedSlotTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::NetworkPhysics;
+	using namespace UE::NetworkPhysics::SnapshotTests;
+
+	TArray<FInputRelayRecord> Server;
+	Server.Add(MakeRelayRecord(1, GetVehicleTypeId(), 10, { 0.25, 1.0 }));
+	Server.Add(MakeRelayRecord(2, GetVehicleTypeId(), 10, { -0.5 }));
+	const FRelayTestSlots ServerSlots(Server);
+	FWire Wire;
+	TestEqual(TEXT("The write succeeds"), WriteInputRelay(Server, ServerSlots, Wire), 0);
+
+	// A reader that cannot resolve the second slot keeps the first record
+	FRelayTestSlots MissingSlot(Server);
+	MissingSlot.SlotTypes.Remove(2);
+	TArray<FInputRelayRecord> Client;
+	TestEqual(TEXT("An unresolved slot drops its record"), ReadInputRelay(Wire, MissingSlot, Client), 1);
+	if (TestEqual(TEXT("The record before it is read"), Client.Num(), 1))
+	{
+		TestInputsEqual(*this, TEXT("First record"), Server[0].Inputs.Get(), Client[0].Inputs.Get(), 10, 2);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNetworkPhysicsInputRelaySlotGenerationTest, "System.Physics.NetworkPhysicsSnapshot.InputRelay.SlotGenerationDrops",
+	UE::NetworkPhysics::SnapshotTests::TestFlags)
+
+bool FNetworkPhysicsInputRelaySlotGenerationTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::NetworkPhysics;
+	using namespace UE::NetworkPhysics::SnapshotTests;
+
+	// The server gave slot 2 to another object of the same type, and the client has not received the new slots
+	TArray<FInputRelayRecord> Server;
+	Server.Add(MakeRelayRecord(1, GetVehicleTypeId(), 10, { 0.25, 1.0 }));
+	Server.Add(MakeRelayRecord(2, GetVehicleTypeId(), 10, { -0.5 }));
+	Server[1].SlotGeneration = 3;
+	const FRelayTestSlots ServerSlots(Server);
+	FWire Wire;
+	TestEqual(TEXT("The write succeeds"), WriteInputRelay(Server, ServerSlots, Wire), 0);
+
+	FRelayTestSlots OlderSlots(Server);
+	OlderSlots.SlotGenerations[2] = 2;
+	TArray<FInputRelayRecord> Client;
+	TestEqual(TEXT("A record for another object in the slot is dropped"), ReadInputRelay(Wire, OlderSlots, Client), 1);
+	if (TestEqual(TEXT("The other record is read"), Client.Num(), 1))
+	{
+		TestEqual(TEXT("The read record's slot"), Client[0].SlotIndex, 1U);
+	}
+
+	Client.Reset();
+	TestEqual(TEXT("A client with the new slots drops no record"), ReadInputRelay(Wire, ServerSlots, Client), 0);
+	if (TestEqual(TEXT("Both records are read"), Client.Num(), 2))
+	{
+		TestEqual(TEXT("The slot generation is read"), static_cast<int32>(Client[1].SlotGeneration), 3);
+		TestInputsEqual(*this, TEXT("Second record"), Server[1].Inputs.Get(), Client[1].Inputs.Get(), 10, 1);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNetworkPhysicsInputRelayEmptyTest, "System.Physics.NetworkPhysicsSnapshot.InputRelay.Empty",
+	UE::NetworkPhysics::SnapshotTests::TestFlags)
+
+bool FNetworkPhysicsInputRelayEmptyTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::NetworkPhysics;
+	using namespace UE::NetworkPhysics::SnapshotTests;
+
+	TArray<FInputRelayRecord> Server;
+	const FRelayTestSlots Slots(Server);
+	FWire Wire;
+	TestEqual(TEXT("The write succeeds"), WriteInputRelay(Server, Slots, Wire), 0);
+	TArray<FInputRelayRecord> Client;
+	Client.Add(MakeRelayRecord(1, GetVehicleTypeId(), 10, { 1.0 }));
+	TestEqual(TEXT("The read drops no record"), ReadInputRelay(Wire, Slots, Client), 0);
+	TestEqual(TEXT("The read replaces the records"), Client.Num(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNetworkPhysicsInputRelayCorruptTest, "System.Physics.NetworkPhysicsSnapshot.InputRelay.CorruptFailsRead",
+	UE::NetworkPhysics::SnapshotTests::TestFlags)
+
+bool FNetworkPhysicsInputRelayCorruptTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::NetworkPhysics;
+	using namespace UE::NetworkPhysics::SnapshotTests;
+
+	TArray<FInputRelayRecord> NoRecords;
+	const FRelayTestSlots Slots(NoRecords);
+	auto ReadStream = [&Slots](FNetBitWriter& Writer, TArray<FInputRelayRecord>& OutRecords, bool& bOutReaderError)
+	{
+		FNetBitReader Reader(nullptr, Writer.GetData(), Writer.GetNumBits());
+		const int32 NumDropped = UE::NetworkPhysics::Private::SerializeInputRelayForTest(Reader, OutRecords
+			, [&Slots](const uint32 SlotIndex, FInputRelaySlot& OutSlot) { return Slots.GetSlot(SlotIndex, OutSlot); });
+		bOutReaderError = Reader.IsError();
+		return NumDropped;
+	};
+	{
+		// A slot that the reader cannot resolve, with an empty record
+		FNetBitWriter Writer(0);
+		uint32 NumRecords = 1;
+		Writer.SerializeIntPacked(NumRecords);
+		uint32 SlotIndex = 3;
+		Writer.SerializeBits(&SlotIndex, 6);
+		uint32 SlotGeneration = 0;
+		Writer.SerializeBits(&SlotGeneration, ANetworkPhysicsSnapshotReplicator::SlotGenerationBits);
+		uint32 NumBits = 0;
+		Writer.SerializeIntPacked(NumBits);
+		TArray<FInputRelayRecord> Records;
+		bool bReaderError = false;
+		TestEqual(TEXT("An unresolved slot is dropped"), ReadStream(Writer, Records, bReaderError), 1);
+		TestEqual(TEXT("A dropped record is not read"), Records.Num(), 0);
+	}
+	{
+		// More records than the replicator has slots
+		FNetBitWriter Writer(0);
+		uint32 NumRecords = ANetworkPhysicsSnapshotReplicator::MaxSlots + 1;
+		Writer.SerializeIntPacked(NumRecords);
+		TArray<FInputRelayRecord> Records;
+		bool bReaderError = false;
+		TestTrue(TEXT("Too many records are dropped"), ReadStream(Writer, Records, bReaderError) > 0);
+		TestTrue(TEXT("Too many records set the reader error"), bReaderError);
+	}
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

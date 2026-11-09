@@ -2541,6 +2541,12 @@ protected:
 	/** Server only: the newest frame that ReplicatedRemoteInputs serialized */
 	int32 RemoteInputsLastSerializedFrame = INDEX_NONE;
 
+	/** Server only: the remote inputs that the next snapshot input relay sends, see np2.Snapshot.InputRelay */
+	TUniquePtr<Chaos::FBaseRewindHistory> RelayInputs;
+
+	/** Server only: the newest frame that the snapshot input relay sent */
+	int32 RelayInputsLastSentFrame = INDEX_NONE;
+
 public:
 	/** Client: applies the state and the remote inputs that the network physics snapshot delivered for this component */
 	ENGINE_API void ApplySnapshotRecord(Chaos::FBaseRewindHistory* State, Chaos::FBaseRewindHistory* Inputs);

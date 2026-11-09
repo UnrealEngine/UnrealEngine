@@ -8,6 +8,7 @@
 #include "RewindData.h"
 #include "Templates/Function.h"
 #include "Templates/RefCounting.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
 #include "NetworkPhysicsSnapshot.generated.h"
@@ -83,6 +84,35 @@ namespace UE::NetworkPhysics
 	/** np2.Snapshot.Enable */
 	ENGINE_API bool IsSnapshotEnabled();
 
+	/** np2.Snapshot.InputRelay, which needs np2.Snapshot.Enable */
+	ENGINE_API bool IsInputRelayEnabled();
+
+	/** The remote inputs of one object in an input relay */
+	struct FInputRelayRecord
+	{
+		uint32 SlotIndex = 0;
+		/** Changes when the server gives the slot to another object, so that a client with older slots drops the record */
+		uint8 SlotGeneration = 0;
+		uint32 TypeId = 0;
+		uint8 QuantizationType = 0;
+		TUniquePtr<Chaos::FBaseRewindHistory> Inputs;
+	};
+
+	/** The serialized relay for one connection. The receiver decodes it, because the decode needs the object in each slot. */
+	struct FInputRelayPayload
+	{
+		FSnapshotBits Bits;
+	};
+
+	/** How the reader of an input relay sees a slot: the object's type and its quantization */
+	struct FInputRelaySlot
+	{
+		/** A record with another generation was written for another object in this slot, and is dropped */
+		uint8 SlotGeneration = 0;
+		uint32 TypeId = 0;
+		uint8 QuantizationType = 0;
+	};
+
 #if WITH_DEV_AUTOMATION_TESTS
 	namespace Private
 	{
@@ -91,9 +121,35 @@ namespace UE::NetworkPhysics
 		 * Ar must be an FNetBitWriter or an FNetBitReader.
 		 */
 		ENGINE_API bool SerializeSnapshotForTest(FArchive& Ar, FSnapshotPayload& Payload, FSnapshotPayload* Base, uint32 ConnectionId);
+
+		/**
+		 * Test access: writes an input relay that holds Records, or reads one into Records. GetSlot returns false for a slot
+		 * that the reader cannot decode. Returns the number of records that the read dropped, or -1 when the write fails.
+		 */
+		ENGINE_API int32 SerializeInputRelayForTest(FArchive& Ar, TArray<FInputRelayRecord>& Records, TFunctionRef<bool(uint32 SlotIndex, FInputRelaySlot& OutSlot)> GetSlot);
 	}
 #endif
 }
+
+/** The remote inputs that the server relays right after it receives them, for all objects of one receive pass */
+USTRUCT()
+struct FNetworkPhysicsInputRelay
+{
+	GENERATED_BODY()
+
+	ENGINE_API bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
+
+	TSharedPtr<UE::NetworkPhysics::FInputRelayPayload> Payload;
+};
+
+template<>
+struct TStructOpsTypeTraits<FNetworkPhysicsInputRelay> : public TStructOpsTypeTraitsBase2<FNetworkPhysicsInputRelay>
+{
+	enum
+	{
+		WithNetSerializer = true
+	};
+};
 
 /** The network physics data of every registered object for one server frame */
 USTRUCT()
@@ -137,8 +193,17 @@ public:
 	/** The serialized record count is limited, so an object past this many slots keeps the per component properties */
 	static constexpr int32 MaxSlots = 64;
 
+	/** The bits of a slot generation, which wraps */
+	static constexpr uint32 SlotGenerationBits = 2;
+
 	/** Returns false when all slots are in use */
 	bool AddComponent(UNetworkPhysicsComponent* Component);
+
+	/** Server: sends the component's new remote inputs after the current receive pass, see np2.Snapshot.InputRelay */
+	void QueueInputRelay(UNetworkPhysicsComponent* Component);
+
+	/** Server: sends the queued input relays, one unreliable RPC per connection, and flushes them out of band */
+	void SendInputRelays();
 
 protected:
 	virtual void OnReplicationStartedForIris(const FOnReplicationStartedParams& Params) override;
@@ -147,11 +212,26 @@ private:
 	UFUNCTION()
 	void OnRep_Snapshot();
 
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastReceiveInputRelay(const FNetworkPhysicsInputRelay& Relay);
+
 	void BuildSnapshot();
+
+	/** Client: how the input relay decodes the record of a slot, or false while the slot has no object */
+	bool GetInputRelaySlot(uint32 SlotIndex, UE::NetworkPhysics::FInputRelaySlot& OutSlot) const;
+
+	uint8 GetSlotGeneration(uint32 SlotIndex) const;
+
+	TArray<TWeakObjectPtr<UNetworkPhysicsComponent>> PendingInputRelays;
+	FDelegateHandle PostTickDispatchHandle;
 
 	UPROPERTY(ReplicatedUsing = OnRep_Snapshot)
 	FNetworkPhysicsSnapshot Snapshot;
 
 	UPROPERTY(Replicated)
 	TArray<TObjectPtr<UNetworkPhysicsComponent>> Slots;
+
+	/** The generation of each slot, which the input relay sends, because a relay can arrive before the new slots */
+	UPROPERTY(Replicated)
+	TArray<uint8> SlotGenerations;
 };

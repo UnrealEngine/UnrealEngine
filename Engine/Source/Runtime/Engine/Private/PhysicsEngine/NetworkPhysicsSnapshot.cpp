@@ -18,6 +18,7 @@
 #include "Iris/Serialization/NetBitStreamWriter.h"
 #include "Iris/Serialization/NetSerializationContext.h"
 #include "Iris/Serialization/NetSerializerDelegates.h"
+#include "Iris/ReplicationSystem/ReplicationSystemTypes.h"
 #include "Misc/Crc.h"
 #include "Misc/ScopeLock.h"
 #include "Net/Core/PushModel/PushModel.h"
@@ -39,6 +40,11 @@ namespace UE::NetworkPhysics::SnapshotCVars
 	static bool bEnable = false;
 	static FAutoConsoleVariableRef CVarEnable(TEXT("np2.Snapshot.Enable"), bEnable,
 		TEXT("Server: replicate the state, movement and inputs of every legacy network physics component in one delta compressed snapshot per world."));
+
+	static bool bInputRelay = false;
+	static FAutoConsoleVariableRef CVarInputRelay(TEXT("np2.Snapshot.InputRelay"), bInputRelay,
+		TEXT("Server, with np2.Snapshot.Enable: right after each receive pass, send the new remote inputs of all objects to each connection in one unreliable RPC, ")
+		TEXT("which leaves before the next replication update. The snapshot still sends the inputs, in case the RPC is lost."));
 }
 
 namespace UE::NetworkPhysics
@@ -377,6 +383,138 @@ namespace UE::NetworkPhysics
 			}
 			return !Ar.IsError();
 		}
+
+		/** Server: one object of an input relay, with its inputs serialized once for all connections */
+		struct FInputRelayRecordBits
+		{
+			uint32 SlotIndex = 0;
+			uint8 SlotGeneration = 0;
+			/** The parent connection of the object's owner, which does not receive the object's inputs */
+			uint32 OwnerConnectionId = 0;
+			FSnapshotBits InputBits;
+		};
+
+		static constexpr uint32 InputRelaySlotIndexBits = FMath::ConstExprCeilLogTwo(static_cast<uint32>(ANetworkPhysicsSnapshotReplicator::MaxSlots));
+
+		/** A relay RPC larger than this is split, so that each RPC fits in one packet with other data */
+		static constexpr int64 MaxInputRelayBits = 4096;
+
+		/** The packed record count at the start of a relay RPC, at most */
+		static constexpr int64 MaxInputRelayHeaderBits = 8;
+
+		/** The bits that a record can add to a relay: slot, slot generation and length */
+		static int64 GetMaxInputRelayRecordBits(const FInputRelayRecordBits& Record)
+		{
+			return Record.InputBits.NumBits + InputRelaySlotIndexBits + ANetworkPhysicsSnapshotReplicator::SlotGenerationBits + 16;
+		}
+
+		/** Serializes the inputs of one relay record in the encoding of the snapshot */
+		static bool WriteInputRelayInputs(TUniquePtr<Chaos::FBaseRewindHistory>& Inputs, const FSnapshotTypeEntry& Type, const uint8 QuantizationType
+			, FInputRelayRecordBits& OutRecord)
+		{
+			FNetBitWriter Writer(0);
+			{
+				FScopedSnapshotCodec CodecScope(QuantizationType);
+				SerializeHistory(Writer, Inputs, *Type.InputHelper, nullptr);
+			}
+			if (Writer.IsError() || Writer.GetNumBits() == 0)
+			{
+				return false;
+			}
+			OutRecord.InputBits.NumBits = Writer.GetNumBits();
+			OutRecord.InputBits.Bytes = TArray<uint8>(Writer.GetData(), static_cast<int32>(Writer.GetNumBytes()));
+			// The relay copies these bytes into another writer, which ORs its later bits into the last byte
+			if (const int64 NumTailBits = OutRecord.InputBits.NumBits & 7)
+			{
+				OutRecord.InputBits.Bytes.Last() &= static_cast<uint8>((1U << NumTailBits) - 1U);
+			}
+			return true;
+		}
+
+		/** Writes one relay RPC: the record count, then the slot and inputs of each record. The reader takes each record's type from the object in the slot. */
+		static void WriteInputRelay(FArchive& Ar, TConstArrayView<const FInputRelayRecordBits*> Records)
+		{
+			uint32 NumRecords = Records.Num();
+			Ar.SerializeIntPacked(NumRecords);
+			for (const FInputRelayRecordBits* Record : Records)
+			{
+				uint32 SlotIndex = Record->SlotIndex;
+				Ar.SerializeBits(&SlotIndex, InputRelaySlotIndexBits);
+				uint32 SlotGeneration = Record->SlotGeneration;
+				Ar.SerializeBits(&SlotGeneration, ANetworkPhysicsSnapshotReplicator::SlotGenerationBits);
+				// The length lets a reader that cannot decode one record skip it and read the records after it
+				uint32 NumBits = static_cast<uint32>(Record->InputBits.NumBits);
+				Ar.SerializeIntPacked(NumBits);
+				Ar.SerializeBits(const_cast<uint8*>(Record->InputBits.Bytes.GetData()), Record->InputBits.NumBits);
+			}
+		}
+
+		/**
+		 * Reads one relay RPC. GetSlot returns the reader's view of a slot. The read skips a record whose slot it cannot
+		 * resolve or that fails to decode. Returns the number of records that the read dropped.
+		 */
+		static int32 ReadInputRelay(FArchive& Ar, TFunctionRef<bool(uint32 SlotIndex, FInputRelaySlot& OutSlot)> GetSlot, TArray<FInputRelayRecord>& OutRecords)
+		{
+			OutRecords.Reset();
+			uint32 NumRecords = 0;
+			Ar.SerializeIntPacked(NumRecords);
+			if (NumRecords > ANetworkPhysicsSnapshotReplicator::MaxSlots || Ar.IsError())
+			{
+				Ar.SetError();
+				return 1;
+			}
+			int32 NumDropped = 0;
+			for (uint32 Index = 0; Index < NumRecords; ++Index)
+			{
+				uint32 SlotIndex = 0;
+				Ar.SerializeBits(&SlotIndex, InputRelaySlotIndexBits);
+				uint32 SlotGeneration = 0;
+				Ar.SerializeBits(&SlotGeneration, ANetworkPhysicsSnapshotReplicator::SlotGenerationBits);
+				uint32 NumBits = 0;
+				Ar.SerializeIntPacked(NumBits);
+				if (Ar.IsError() || NumBits > static_cast<uint32>(MaxInputRelayBits))
+				{
+					Ar.SetError();
+					return NumDropped + static_cast<int32>(NumRecords - Index);
+				}
+				TArray<uint8> RecordBytes;
+				RecordBytes.SetNumZeroed(static_cast<int32>(FMath::DivideAndRoundUp<uint32>(NumBits, 8U)));
+				Ar.SerializeBits(RecordBytes.GetData(), NumBits);
+				if (Ar.IsError())
+				{
+					return NumDropped + static_cast<int32>(NumRecords - Index);
+				}
+
+				FInputRelaySlot Slot;
+				const FSnapshotTypeEntry* Type = nullptr;
+				if (GetSlot(SlotIndex, Slot) && Slot.SlotGeneration == SlotGeneration)
+				{
+					Type = FindSnapshotType(Slot.TypeId);
+				}
+				if (!Type || !Type->InputHelper)
+				{
+					++NumDropped;
+					continue;
+				}
+				FInputRelayRecord Record;
+				Record.SlotIndex = SlotIndex;
+				Record.SlotGeneration = static_cast<uint8>(SlotGeneration);
+				Record.TypeId = Slot.TypeId;
+				Record.QuantizationType = Slot.QuantizationType;
+				FNetBitReader RecordReader(nullptr, RecordBytes.GetData(), NumBits);
+				{
+					FScopedSnapshotCodec CodecScope(Slot.QuantizationType);
+					SerializeHistory(RecordReader, Record.Inputs, *Type->InputHelper, nullptr);
+				}
+				if (RecordReader.IsError() || RecordReader.GetBitsLeft() != 0)
+				{
+					++NumDropped;
+					continue;
+				}
+				OutRecords.Add(MoveTemp(Record));
+			}
+			return NumDropped;
+		}
 	}
 
 	void RegisterSnapshotDataType(const FString& StatesTypeName, const FString& InputsTypeName
@@ -418,11 +556,44 @@ namespace UE::NetworkPhysics
 		return SnapshotCVars::bEnable;
 	}
 
+	bool IsInputRelayEnabled()
+	{
+		return SnapshotCVars::bEnable && SnapshotCVars::bInputRelay;
+	}
+
 #if WITH_DEV_AUTOMATION_TESTS
 	bool Private::SerializeSnapshotForTest(FArchive& Ar, FSnapshotPayload& Payload, FSnapshotPayload* Base, const uint32 ConnectionId)
 	{
 		FScopeLock Lock(&SnapshotSerializationLock);
 		return SerializeSnapshot(Ar, Payload, Base, ConnectionId);
+	}
+
+	int32 Private::SerializeInputRelayForTest(FArchive& Ar, TArray<FInputRelayRecord>& Records, TFunctionRef<bool(uint32 SlotIndex, FInputRelaySlot& OutSlot)> GetSlot)
+	{
+		FScopeLock Lock(&SnapshotSerializationLock);
+		if (Ar.IsLoading())
+		{
+			return ReadInputRelay(Ar, GetSlot, Records);
+		}
+		TArray<FInputRelayRecordBits> RecordBits;
+		for (FInputRelayRecord& Record : Records)
+		{
+			const FSnapshotTypeEntry* Type = FindSnapshotType(Record.TypeId);
+			FInputRelayRecordBits& Bits = RecordBits.AddDefaulted_GetRef();
+			Bits.SlotIndex = Record.SlotIndex;
+			Bits.SlotGeneration = Record.SlotGeneration;
+			if (!Type || !Type->InputHelper || !Record.Inputs || !WriteInputRelayInputs(Record.Inputs, *Type, Record.QuantizationType, Bits))
+			{
+				return -1;
+			}
+		}
+		TArray<const FInputRelayRecordBits*> RecordPointers;
+		for (const FInputRelayRecordBits& Bits : RecordBits)
+		{
+			RecordPointers.Add(&Bits);
+		}
+		WriteInputRelay(Ar, RecordPointers);
+		return Ar.IsError() ? -1 : 0;
 	}
 #endif
 }
@@ -521,10 +692,19 @@ namespace UE::Net
 		// Game serializers may cast the archive to FNetBitWriter
 		FNetBitWriter Archive(0);
 		{
-			FScopeLock Lock(&UE::NetworkPhysics::Private::SnapshotSerializationLock);
+			// The Iris send threads of all connections share this lock
+			FCriticalSection& SerializationLock = UE::NetworkPhysics::Private::SnapshotSerializationLock;
+			{
+				CSV_SCOPED_TIMING_STAT(NetworkPhysicsSnapshot, WriteLockWait);
+				SerializationLock.Lock();
+			}
 			UE::NetworkPhysics::Private::SerializeSnapshot(Archive, *Value.Payload, Prev ? Prev->Payload : nullptr, Context.GetLocalConnectionId());
+			SerializationLock.Unlock();
 		}
 		const uint32 NumBits = static_cast<uint32>(Archive.GetNumBits());
+		// One write per connection that the snapshot is sent to, so Write divided by WriteCount is the cost per connection
+		CSV_CUSTOM_STAT(NetworkPhysicsSnapshot, WriteCount, 1, ECsvCustomStatOp::Accumulate);
+		CSV_CUSTOM_STAT(NetworkPhysicsSnapshot, WriteBits, static_cast<int32>(NumBits), ECsvCustomStatOp::Accumulate);
 		if (Archive.IsError() || NumBits > MaxSnapshotBits)
 		{
 			UE_LOGF(LogNetworkPhysicsSnapshot, Error, "Failed to write a network physics snapshot of %u bits with %d records", NumBits, Value.Payload->Records.Num());
@@ -546,6 +726,7 @@ namespace UE::Net
 		using namespace UE::NetworkPhysics;
 		FNetBitStreamReader* Reader = Context.GetBitStreamReader();
 		const uint32 NumBits = ReadPackedUint32(Reader);
+		CSV_CUSTOM_STAT(NetworkPhysicsSnapshot, ReadBits, static_cast<int32>(NumBits), ECsvCustomStatOp::Accumulate);
 		if (NumBits == 0U)
 		{
 			Assign(Target, nullptr);
@@ -662,6 +843,47 @@ namespace UE::Net
 	}
 }
 
+UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_AND_REGISTRY_DELEGATES(NetworkPhysicsInputRelay);
+
+bool FNetworkPhysicsInputRelay::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
+{
+	using namespace UE::NetworkPhysics;
+	bOutSuccess = true;
+	if (Ar.IsSaving())
+	{
+		if (Payload && Payload->Bits.NumBits > 0)
+		{
+			Ar.SerializeBits(Payload->Bits.Bytes.GetData(), Payload->Bits.NumBits);
+		}
+		else
+		{
+			// Base frame 0, no layouts and no records, for the default parameters
+			uint32 Zero = 0;
+			Ar.SerializeIntPacked(Zero);
+			Ar.SerializeIntPacked(Zero);
+			Ar.SerializeIntPacked(Zero);
+		}
+		return true;
+	}
+
+	// The decode needs the object in each slot, so the receiver decodes the bits. The last resort serializer reads them
+	// from the packet into an FNetBitReader, which this copies whole.
+	if (!Ar.IsNetArchive())
+	{
+		Ar.SetError();
+		bOutSuccess = false;
+		return true;
+	}
+	FBitReader& Reader = static_cast<FBitReader&>(Ar);
+	const int64 NumBits = Reader.GetBitsLeft();
+	TSharedPtr<FInputRelayPayload> ReadPayload = MakeShared<FInputRelayPayload>();
+	ReadPayload->Bits.NumBits = NumBits;
+	ReadPayload->Bits.Bytes.SetNumZeroed(static_cast<int32>(FMath::DivideAndRoundUp<int64>(NumBits, 8)));
+	Reader.SerializeBits(ReadPayload->Bits.Bytes.GetData(), NumBits);
+	Payload = MoveTemp(ReadPayload);
+	return true;
+}
+
 namespace UE::NetworkPhysics::Private
 {
 	static TMap<TObjectKey<UWorld>, TWeakObjectPtr<ANetworkPhysicsSnapshotReplicator>> SnapshotReplicators;
@@ -689,6 +911,7 @@ void ANetworkPhysicsSnapshotReplicator::GetLifetimeReplicatedProps(TArray<FLifet
 	FDoRepLifetimeParams SlotParams;
 	SlotParams.bIsPushBased = true;
 	DOREPLIFETIME_WITH_PARAMS_FAST(ANetworkPhysicsSnapshotReplicator, Slots, SlotParams);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ANetworkPhysicsSnapshotReplicator, SlotGenerations, SlotParams);
 }
 
 ANetworkPhysicsSnapshotReplicator* ANetworkPhysicsSnapshotReplicator::FindOrSpawn(UWorld* World)
@@ -717,7 +940,220 @@ void ANetworkPhysicsSnapshotReplicator::EndPlay(const EEndPlayReason::Type EndPl
 	{
 		SnapshotReplicators.Remove(GetWorld());
 	}
+	if (PostTickDispatchHandle.IsValid())
+	{
+		if (UWorld* World = GetWorld())
+		{
+			World->OnPostTickDispatch().Remove(PostTickDispatchHandle);
+		}
+		PostTickDispatchHandle.Reset();
+	}
+	PendingInputRelays.Reset();
 	Super::EndPlay(EndPlayReason);
+}
+
+void ANetworkPhysicsSnapshotReplicator::QueueInputRelay(UNetworkPhysicsComponent* Component)
+{
+	UWorld* World = GetWorld();
+	if (!Component || !World)
+	{
+		return;
+	}
+	if (!PostTickDispatchHandle.IsValid())
+	{
+		PostTickDispatchHandle = World->OnPostTickDispatch().AddUObject(this, &ANetworkPhysicsSnapshotReplicator::SendInputRelays);
+	}
+	PendingInputRelays.AddUnique(Component);
+}
+
+void ANetworkPhysicsSnapshotReplicator::SendInputRelays()
+{
+	using namespace UE::NetworkPhysics;
+	using namespace UE::NetworkPhysics::Private;
+	if (PendingInputRelays.IsEmpty())
+	{
+		return;
+	}
+	CSV_SCOPED_TIMING_STAT(NetworkPhysicsSnapshot, InputRelay);
+
+	UWorld* World = GetWorld();
+	UNetDriver* NetDriver = World ? World->GetNetDriver() : nullptr;
+	UReplicationSystem* ReplicationSystem = NetDriver ? NetDriver->GetReplicationSystem() : nullptr;
+	const TArray<TWeakObjectPtr<UNetworkPhysicsComponent>> Pending = MoveTemp(PendingInputRelays);
+	PendingInputRelays.Reset();
+	if (!ReplicationSystem || !IsInputRelayEnabled())
+	{
+		return;
+	}
+
+	// Each object's inputs are serialized once, then copied into the relay of each connection
+	TArray<FInputRelayRecordBits, TInlineAllocator<16>> Records;
+	{
+		FScopeLock Lock(&SnapshotSerializationLock);
+		for (const TWeakObjectPtr<UNetworkPhysicsComponent>& WeakComponent : Pending)
+		{
+			UNetworkPhysicsComponent* Component = WeakComponent.Get();
+			if (!Component || !Component->bIsInNetworkPhysicsSnapshot || !Component->RelayInputs || !Component->RelayInputs->HasDataInHistory())
+			{
+				continue;
+			}
+			const int32 SlotIndex = Slots.IndexOfByKey(Component);
+			const FSnapshotTypeEntry* Type = FindSnapshotType(Component->SnapshotTypeId);
+			AActor* ComponentOwner = Component->GetOwner();
+			if (SlotIndex == INDEX_NONE || !Type || !Type->InputHelper || !ComponentOwner)
+			{
+				continue;
+			}
+			FInputRelayRecordBits& Record = Records.AddDefaulted_GetRef();
+			Record.SlotIndex = static_cast<uint32>(SlotIndex);
+			Record.SlotGeneration = GetSlotGeneration(Record.SlotIndex);
+			if (const UNetConnection* Connection = ComponentOwner->GetNetConnection())
+			{
+				Record.OwnerConnectionId = Connection->GetConnectionHandle().GetParentConnectionId();
+			}
+			const uint8 QuantizationType = Type->GetQuantizationType ? Type->GetQuantizationType(Component->ActorComponent.Get()) : 0;
+			if (!WriteInputRelayInputs(Component->RelayInputs, *Type, QuantizationType, Record))
+			{
+				UE_LOGF(LogNetworkPhysicsSnapshot, Error, "Failed to write the input relay for slot %d", SlotIndex);
+				Records.Pop();
+				continue;
+			}
+			Component->RelayInputsLastSentFrame = FMath::Max(Component->RelayInputsLastSentFrame, Component->RelayInputs->GetLatestFrame());
+			if (Record.InputBits.NumBits > MaxInputRelayBits)
+			{
+				// A reader rejects a record this large, so the snapshot sends these frames
+				Records.Pop();
+			}
+		}
+	}
+	if (Records.IsEmpty())
+	{
+		return;
+	}
+
+	static const UFunction* RelayFunction = ANetworkPhysicsSnapshotReplicator::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(ANetworkPhysicsSnapshotReplicator, MulticastReceiveInputRelay));
+	// SendRPC reads the parameters through the function's property offsets, so the struct is the parameter block only at offset 0
+	if (!ensure(RelayFunction && RelayFunction->ChildProperties && CastField<FProperty>(RelayFunction->ChildProperties)->GetOffset_ForUFunction() == 0))
+	{
+		return;
+	}
+	// Fortnite resets the send policies when its replication system starts, so the policy is set before each send
+	ReplicationSystem->SetRPCSendPolicyFlags(RelayFunction, UE::Net::ENetObjectAttachmentSendPolicyFlags::SendImmediate);
+
+	// Iris drops the oldest queued unreliable RPCs of an object past these counts, so a connection with more chunks flushes
+	// first. SendImmediate RPCs use the out-of-band queue, whose capacity is the client to server queue size.
+	static const IConsoleVariable* UnreliableRPCQueueSize = IConsoleManager::Get().FindConsoleVariable(TEXT("net.UnreliableRPCQueueSize"));
+	static const IConsoleVariable* OutOfBandQueueSize = IConsoleManager::Get().FindConsoleVariable(TEXT("net.ClientToServerUnreliableRPCQueueSize"));
+	const int32 MaxQueuedRelays = FMath::Max(FMath::Min(UnreliableRPCQueueSize ? UnreliableRPCQueueSize->GetInt() : 10, OutOfBandQueueSize ? OutOfBandQueueSize->GetInt() : 16), 1);
+
+	int32 NumSent = 0;
+	TArray<const FInputRelayRecordBits*, TInlineAllocator<16>> ConnectionRecords;
+	for (UNetConnection* Connection : NetDriver->ClientConnections)
+	{
+		if (!IsValid(Connection))
+		{
+			continue;
+		}
+		const uint32 ConnectionId = Connection->GetConnectionHandle().GetParentConnectionId();
+		int32 NumQueuedForConnection = 0;
+		ConnectionRecords.Reset();
+		for (const FInputRelayRecordBits& Record : Records)
+		{
+			if (Record.OwnerConnectionId == 0 || Record.OwnerConnectionId != ConnectionId)
+			{
+				ConnectionRecords.Add(&Record);
+			}
+		}
+
+		for (int32 Start = 0; Start < ConnectionRecords.Num();)
+		{
+			int64 NumBits = MaxInputRelayHeaderBits + GetMaxInputRelayRecordBits(*ConnectionRecords[Start]);
+			int32 End = Start + 1;
+			while (End < ConnectionRecords.Num() && NumBits + GetMaxInputRelayRecordBits(*ConnectionRecords[End]) <= MaxInputRelayBits)
+			{
+				NumBits += GetMaxInputRelayRecordBits(*ConnectionRecords[End]);
+				++End;
+			}
+
+			FNetBitWriter Writer(0);
+			WriteInputRelay(Writer, MakeArrayView(ConnectionRecords.GetData() + Start, End - Start));
+			Start = End;
+
+			if (NumQueuedForConnection >= MaxQueuedRelays)
+			{
+				NetDriver->PostDispatchSendUpdate();
+				NumQueuedForConnection = 0;
+				NumSent = 0;
+			}
+
+			FNetworkPhysicsInputRelay Relay;
+			Relay.Payload = MakeShared<FInputRelayPayload>();
+			Relay.Payload->Bits.NumBits = Writer.GetNumBits();
+			Relay.Payload->Bits.Bytes = TArray<uint8>(Writer.GetData(), static_cast<int32>(Writer.GetNumBytes()));
+			if (ReplicationSystem->SendRPC(ConnectionId, this, nullptr, RelayFunction, &Relay))
+			{
+				++NumSent;
+				++NumQueuedForConnection;
+				CSV_CUSTOM_STAT(NetworkPhysicsSnapshot, InputRelayCount, 1, ECsvCustomStatOp::Accumulate);
+				CSV_CUSTOM_STAT(NetworkPhysicsSnapshot, InputRelayBits, static_cast<int32>(Writer.GetNumBits()), ECsvCustomStatOp::Accumulate);
+			}
+		}
+	}
+
+	// UNetDriver::PostTickDispatch registered first, so its out-of-band send ran before this callback
+	if (NumSent > 0)
+	{
+		NetDriver->PostDispatchSendUpdate();
+	}
+}
+
+void ANetworkPhysicsSnapshotReplicator::MulticastReceiveInputRelay_Implementation(const FNetworkPhysicsInputRelay& Relay)
+{
+	CSV_SCOPED_TIMING_STAT(NetworkPhysicsSnapshot, InputRelayApply);
+	// The server sends the relay to each connection, without the inputs of the objects that the connection owns
+	if (HasAuthority() || !Relay.Payload || Relay.Payload->Bits.NumBits <= 0)
+	{
+		return;
+	}
+	TArray<UE::NetworkPhysics::FInputRelayRecord> Records;
+	int32 NumDropped = 0;
+	{
+		FScopeLock Lock(&UE::NetworkPhysics::Private::SnapshotSerializationLock);
+		FNetBitReader Reader(nullptr, Relay.Payload->Bits.Bytes.GetData(), Relay.Payload->Bits.NumBits);
+		NumDropped = UE::NetworkPhysics::Private::ReadInputRelay(Reader
+			, [this](const uint32 SlotIndex, UE::NetworkPhysics::FInputRelaySlot& OutSlot)
+			{
+				return GetInputRelaySlot(SlotIndex, OutSlot);
+			}, Records);
+	}
+	// A record is dropped while this client has an older object in the slot, or when it fails to decode. The snapshot still
+	// delivers those inputs.
+	CSV_CUSTOM_STAT(NetworkPhysicsSnapshot, InputRelayDropped, NumDropped, ECsvCustomStatOp::Accumulate);
+	for (UE::NetworkPhysics::FInputRelayRecord& Record : Records)
+	{
+		UNetworkPhysicsComponent* Component = Slots.IsValidIndex(Record.SlotIndex) ? Slots[Record.SlotIndex].Get() : nullptr;
+		// The server can give a free slot to a new object before this client receives the new slots
+		if (!IsValid(Component) || Component->SnapshotTypeId != Record.TypeId)
+		{
+			continue;
+		}
+		Component->ApplySnapshotRecord(nullptr, Record.Inputs.Get());
+	}
+}
+
+bool ANetworkPhysicsSnapshotReplicator::GetInputRelaySlot(const uint32 SlotIndex, UE::NetworkPhysics::FInputRelaySlot& OutSlot) const
+{
+	using namespace UE::NetworkPhysics;
+	const UNetworkPhysicsComponent* Component = Slots.IsValidIndex(SlotIndex) ? Slots[SlotIndex].Get() : nullptr;
+	const Private::FSnapshotTypeEntry* Type = IsValid(Component) ? Private::FindSnapshotType(Component->SnapshotTypeId) : nullptr;
+	if (!Type || !Type->InputHelper)
+	{
+		return false;
+	}
+	OutSlot.SlotGeneration = GetSlotGeneration(SlotIndex);
+	OutSlot.TypeId = Component->SnapshotTypeId;
+	OutSlot.QuantizationType = Type->GetQuantizationType ? Type->GetQuantizationType(Component->ActorComponent.Get()) : 0;
+	return true;
 }
 
 bool ANetworkPhysicsSnapshotReplicator::AddComponent(UNetworkPhysicsComponent* Component)
@@ -735,17 +1171,26 @@ bool ANetworkPhysicsSnapshotReplicator::AddComponent(UNetworkPhysicsComponent* C
 	if (FreeIndex != INDEX_NONE)
 	{
 		Slots[FreeIndex] = Component;
+		SlotGenerations.SetNumZeroed(Slots.Num());
+		SlotGenerations[FreeIndex] = static_cast<uint8>((SlotGenerations[FreeIndex] + 1) & ((1U << SlotGenerationBits) - 1U));
 	}
 	else if (Slots.Num() < MaxSlots)
 	{
 		Slots.Add(Component);
+		SlotGenerations.SetNumZeroed(Slots.Num());
 	}
 	else
 	{
 		return false;
 	}
 	MARK_PROPERTY_DIRTY_FROM_NAME(ANetworkPhysicsSnapshotReplicator, Slots, this);
+	MARK_PROPERTY_DIRTY_FROM_NAME(ANetworkPhysicsSnapshotReplicator, SlotGenerations, this);
 	return true;
+}
+
+uint8 ANetworkPhysicsSnapshotReplicator::GetSlotGeneration(const uint32 SlotIndex) const
+{
+	return SlotGenerations.IsValidIndex(SlotIndex) ? SlotGenerations[SlotIndex] : 0;
 }
 
 void ANetworkPhysicsSnapshotReplicator::OnReplicationStartedForIris(const FOnReplicationStartedParams& Params)
