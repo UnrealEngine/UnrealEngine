@@ -30,7 +30,7 @@ def engine_file(*rel):
 
 
 try:
-    import brotli as _brotli  # optional (Q-69: never a new engine dependency)
+    import brotli as _brotli  # optional (never a new engine dependency)
 except ImportError:  # pragma: no cover
     _brotli = None
 
