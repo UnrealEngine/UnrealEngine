@@ -19,7 +19,7 @@ namespace Chaos::Rigids::Async
 		FRigidFactoryAsync();
 		virtual ~FRigidFactoryAsync();
 		UE_INTERNAL virtual const UE::Physics::FRigidTypeId& GetSceneTypeId() const override final;
-		UE_INTERNAL UE::Physics::FRigidSceneHandle CreateScene(const UE::Physics::FRigidDebugName& InName, const UE::Physics::IRigidSceneSettings* InSettings);
+		UE_INTERNAL virtual UE::Physics::FRigidSceneHandle CreateScene(const UE::Physics::FRigidDebugName& InName, const UE::Physics::IRigidSceneSettings* InSettings) override final;
 		UE_INTERNAL virtual void DestroyScene(const UE::Physics::FRigidSceneHandle& InSceneHandle) override final;
 
 	private:

@@ -19,7 +19,7 @@ namespace UE::Physics
 		IJointConstraint6DOF() = default;
 		virtual ~IJointConstraint6DOF() = default;
 
-		UE_INTERNAL virtual FJointConstraintHandle GetHandle() const = 0;
+		UE_INTERNAL virtual FJointConstraintHandle GetHandle() const override = 0;
 		UE_INTERNAL RIGIDPHYSICS_API FJointConstraint6DOFHandle GetTypedHandle() const;
 
 		UE_INTERNAL RIGIDPHYSICS_API virtual void Activate();
