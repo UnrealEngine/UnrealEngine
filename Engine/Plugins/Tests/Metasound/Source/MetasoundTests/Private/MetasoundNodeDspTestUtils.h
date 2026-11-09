@@ -518,6 +518,90 @@ namespace MetasoundNodeTestsPrivate
 				}
 			}
 
+			// Map Range shipped one registration per type as {MapRange, MapRange, <Type>} v1.0, collapsing onto one node whose
+			// DataType configuration property picks the type. Every row pins Clamped so both branches are covered whatever the
+			// fuzzer draws. The old Audio registration ignored Clamped and always clamped, which the replacement deliberately
+			// fixes, so Audio rows pin Clamped on and there is no unclamped Audio row.
+			auto AddMapRangeCase = [&Result](const TCHAR* InDescription, const TCHAR* InDataType, bool bInClamped) -> FNodeEquivalenceCase&
+			{
+				FNodeEquivalenceCase& Case = Result.AddDefaulted_GetRef();
+				Case.Description = InDescription;
+				Case.OldNode = AtVersion({ "MapRange", "MapRange", InDataType }, 1, 0);
+				Case.NewNode = WithConfigurationProperty(AtHighestVersion({ "UE", "MapRange", "" }), TEXT("DataType"), InDataType);
+				Case.PinnedInputs.Add({ TEXT("Clamped"), Metasound::FLiteral{ bInClamped } });
+
+				return Case;
+			};
+
+			AddMapRangeCase(TEXT("MapRangeInt32Clamped"),   TEXT("Int32"), true);
+			AddMapRangeCase(TEXT("MapRangeInt32Unclamped"), TEXT("Int32"), false);
+			AddMapRangeCase(TEXT("MapRangeFloatClamped"),   TEXT("Float"), true);
+			AddMapRangeCase(TEXT("MapRangeFloatUnclamped"), TEXT("Float"), false);
+
+			{
+				FNodeEquivalenceCase& Case = AddMapRangeCase(TEXT("MapRangeAudio"), TEXT("Audio"), true);
+				Case.Input = EEquivalenceInput::GeneratedSine;
+				Case.AudioInputVertex = TEXT("In");
+			}
+
+			// Fuzzed ranges almost always put In far outside them, so these rows pin the ranges and In to cover the interpolation
+			// itself. The Int32 rows map 33 from 0..100 onto 0..7, which is 2.31, so a replacement that rounds instead of
+			// truncating fails. The unclamped ones put In past In Range B to cover extrapolation.
+			{
+				FNodeEquivalenceCase& Case = AddMapRangeCase(TEXT("MapRangeInt32InRange"), TEXT("Int32"), true);
+				Case.PinnedInputs.Append({
+					{ TEXT("In"),          Metasound::FLiteral{ 33 } },
+					{ TEXT("In Range A"),  Metasound::FLiteral{ 0 } },
+					{ TEXT("In Range B"),  Metasound::FLiteral{ 100 } },
+					{ TEXT("Out Range A"), Metasound::FLiteral{ 0 } },
+					{ TEXT("Out Range B"), Metasound::FLiteral{ 7 } } });
+			}
+
+			{
+				FNodeEquivalenceCase& Case = AddMapRangeCase(TEXT("MapRangeInt32OutOfRangeUnclamped"), TEXT("Int32"), false);
+				Case.PinnedInputs.Append({
+					{ TEXT("In"),          Metasound::FLiteral{ 133 } },
+					{ TEXT("In Range A"),  Metasound::FLiteral{ 0 } },
+					{ TEXT("In Range B"),  Metasound::FLiteral{ 100 } },
+					{ TEXT("Out Range A"), Metasound::FLiteral{ 0 } },
+					{ TEXT("Out Range B"), Metasound::FLiteral{ 7 } } });
+			}
+
+			{
+				FNodeEquivalenceCase& Case = AddMapRangeCase(TEXT("MapRangeFloatInRange"), TEXT("Float"), true);
+				Case.PinnedInputs.Append({
+					{ TEXT("In"),          Metasound::FLiteral{ 0.25f } },
+					{ TEXT("In Range A"),  Metasound::FLiteral{ 0.f } },
+					{ TEXT("In Range B"),  Metasound::FLiteral{ 1.f } },
+					{ TEXT("Out Range A"), Metasound::FLiteral{ 10.f } },
+					{ TEXT("Out Range B"), Metasound::FLiteral{ 20.f } } });
+			}
+
+			{
+				FNodeEquivalenceCase& Case = AddMapRangeCase(TEXT("MapRangeFloatOutOfRangeUnclamped"), TEXT("Float"), false);
+				Case.PinnedInputs.Append({
+					{ TEXT("In"),          Metasound::FLiteral{ 1.5f } },
+					{ TEXT("In Range A"),  Metasound::FLiteral{ 0.f } },
+					{ TEXT("In Range B"),  Metasound::FLiteral{ 1.f } },
+					{ TEXT("Out Range A"), Metasound::FLiteral{ 10.f } },
+					{ TEXT("Out Range B"), Metasound::FLiteral{ 20.f } } });
+			}
+
+			// Narrows In Range to half the sine's amplitude so each block crosses both the clamped and the linear part, and
+			// inverts Out Range so a swapped A and B shows.
+			{
+				constexpr float MapRangeAudioInRange = AudioTest::SignalDefaults::Amplitude / 2.f;
+
+				FNodeEquivalenceCase& Case = AddMapRangeCase(TEXT("MapRangeAudioInRange"), TEXT("Audio"), true);
+				Case.Input = EEquivalenceInput::GeneratedSine;
+				Case.AudioInputVertex = TEXT("In");
+				Case.PinnedInputs.Append({
+					{ TEXT("In Range A"),  Metasound::FLiteral{ -MapRangeAudioInRange } },
+					{ TEXT("In Range B"),  Metasound::FLiteral{ MapRangeAudioInRange } },
+					{ TEXT("Out Range A"), Metasound::FLiteral{ 1.f } },
+					{ TEXT("Out Range B"), Metasound::FLiteral{ -1.f } } });
+			}
+
 			return Result;
 		}();
 

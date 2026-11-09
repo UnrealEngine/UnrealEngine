@@ -47,6 +47,10 @@ namespace Metasound::Experimental
 		const TArray<DynamicInterface::FNodeUpdateSpec>& GetNodeUpdateSpecs();
 	}
 
+	namespace ConfigurableMapRangeNode
+	{
+		const TArray<NodeUpdate::FNodeUpdateSpec>& GetNodeUpdateSpecs();
+	}
 	namespace ConfigurableDelayNode
 	{
 		const TArray<DynamicInterface::FNodeUpdateSpec>& GetNodeUpdateSpecs();
