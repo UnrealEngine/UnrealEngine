@@ -68,6 +68,7 @@ struct FVSMVisualizationAggregateData
 
 	// Context, set by the caller, not packed into the intermediate textures.
 	float NaniteOverdrawScale;
+	bool bVisualizeCachedPagesOnly;
 
 	// Pack into two uint4s for storage in VisualizationPackedDataA/B textures.
 	void Pack(out uint4 OutA, out uint4 OutB)
@@ -105,7 +106,7 @@ struct FVSMVisualizationAggregateData
 		Data.GeneralDebug = float3(0, 0, 0);
 		Data.OccluderDistance = 0.0f;
 		Data.NaniteOverdrawScale = NaniteOverdrawScale;
-		Data.bVisualizeCachedPagesOnly = false;
+		Data.bVisualizeCachedPagesOnly = bVisualizeCachedPagesOnly;
 		Data.PageOffset = (FVSMPageOffset)0;
 		return Data;
 	}
@@ -133,6 +134,7 @@ FVSMVisualizationAggregateData UnpackVSMVisualizationAggregateData(uint4 InA, ui
 	Data.AccumMaxRays = InB.w >> 8;
 
 	Data.NaniteOverdrawScale = 0.0f;
+	Data.bVisualizeCachedPagesOnly = false;
 
 	return Data;
 }
@@ -372,12 +374,14 @@ float4 GetVSMFalseColorForAggregate(uint VisualizeModeId, FVSMVisualizationAggre
 	{
 		Output.rgb *= LightScale;
 	}
-	else if (VisualizeModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_CACHED_PAGE)
+	else if (VisualizeModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_CACHED_PAGE && !Data.bOneLightVisible)
 	{
-		// Substitute the pre-accumulated cached color (already summed across lights).
-		if (Data.LightCount > 0)
+		// A single light's packed data holds that light's sample, so its sample color is kept. Across lights, substitute the
+		// pre-accumulated cached color (already summed across lights), with the average shadow factor like a single sample.
+		if (Data.CachedColor.a > 0)
 		{
-			Output.rgb = Data.CachedColor.rgb * LightScale;
+			const float ShadowAlpha = 0.1f;
+			Output.rgb = Data.CachedColor.rgb * LightScale + ShadowAlpha * Data.GetAverageShadowFactor();
 			Output.a = 0.9f;
 		}
 		else

@@ -22,6 +22,7 @@ RWTexture2D<float4> OutVisualize;
 
 int VisualizeModeId;
 float VisualizeNaniteOverdrawScale;
+uint bVisualizeCachedPagesOnly;
 
 // Min and max of the pixels to write, and the packed data they show. The packed data is point sampled.
 int4 OutputRect;
@@ -49,6 +50,7 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 	FVSMVisualizationAggregateData Data = UnpackVSMVisualizationAggregateData(DataA, DataB);
 	Data.NaniteOverdrawScale = VisualizeNaniteOverdrawScale;
+	Data.bVisualizeCachedPagesOnly = bVisualizeCachedPagesOnly != 0;
 
 	OutVisualize[PixelPos] = GetVSMFalseColorForAggregate(VisualizeModeId, Data);
 }

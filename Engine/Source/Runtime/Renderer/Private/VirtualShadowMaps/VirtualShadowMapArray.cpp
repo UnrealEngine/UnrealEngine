@@ -3853,6 +3853,7 @@ class FVSMDrawFalseColorCS : public FVirtualShadowMapGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, OutVisualize)
 		SHADER_PARAMETER(int32, VisualizeModeId)
 		SHADER_PARAMETER(float, VisualizeNaniteOverdrawScale)
+		SHADER_PARAMETER(uint32, bVisualizeCachedPagesOnly)
 		SHADER_PARAMETER(FIntVector4, OutputRect)
 		SHADER_PARAMETER(FIntVector4, InputRect)
 		SHADER_PARAMETER(FScreenTransform, OutputToInput)
@@ -3871,6 +3872,7 @@ static void AddDrawFalseColorPass(
 	const UE::Renderer::Requests::FOutputTextureMapping& Mapping)
 {
 	extern int32 GNaniteVisualizeOverdrawScale;
+	extern int32 GVisualizeCachedPagesOnly;
 
 	const FIntRect OutputRect = Mapping.Output.ViewRect;
 	const FIntRect InputRect = Mapping.Input.Rect;
@@ -3882,6 +3884,7 @@ static void AddDrawFalseColorPass(
 	PassParameters->OutVisualize = GraphBuilder.CreateUAV(Mapping.Output.Texture);
 	PassParameters->VisualizeModeId = ModeID;
 	PassParameters->VisualizeNaniteOverdrawScale = float(GNaniteVisualizeOverdrawScale);
+	PassParameters->bVisualizeCachedPagesOnly = GVisualizeCachedPagesOnly != 0 ? 1u : 0u;
 	PassParameters->OutputRect = FIntVector4(OutputRect.Min.X, OutputRect.Min.Y, OutputRect.Max.X, OutputRect.Max.Y);
 	PassParameters->InputRect = FIntVector4(InputRect.Min.X, InputRect.Min.Y, InputRect.Max.X, InputRect.Max.Y);
 	PassParameters->OutputToInput = Mapping.OutputToInput;
