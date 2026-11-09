@@ -21,6 +21,11 @@ final class HarnessServer: @unchecked Sendable {
     private(set) var tlsPort: UInt16?
     private var token = ""
     private var listenerState: [String: (ready: Bool, error: String?)] = [:]
+    /// Bumped by `reopen()`; a retry scheduled by a listener from an older generation does nothing. Server queue only.
+    private var generation = 0
+    /// Old listeners still letting go of their ports, and the work waiting for them. Server queue only.
+    private var pendingCloses = 0
+    private var afterClose: [() -> Void] = []
 
     /// Most connections kept at once per listener (each holds buffers and a socket). Separate counts, so network
     /// connections, even ones still in their TLS handshake, can never take the slots USB and simulator clients need.
@@ -43,8 +48,41 @@ final class HarnessServer: @unchecked Sendable {
         tlsPort = config.bindAny ? config.tlsPort : nil
         EventLog.shared.broadcaster = { [weak self] entry in self?.broadcast(entry) }
         queue.async {
-            self.listen(kind: "plain")
-            if self.tlsPort != nil { self.listen(kind: "tls") }
+            self.listen(kind: "plain", generation: self.generation)
+            if self.tlsPort != nil { self.listen(kind: "tls", generation: self.generation) }
+        }
+    }
+
+    /// Replaces the listeners with new ones. While the app is suspended (device locked, app in the background) iOS
+    /// defuncts its listening sockets (TN2277), and NWListener often still reports `.ready` afterwards but accepts
+    /// nothing, so the app calls this whenever it returns to the foreground. Connected clients are left alone: theirs
+    /// are defunct too and close themselves when their next read or write fails.
+    func reopen() {
+        queue.async {
+            self.generation += 1
+            let gen = self.generation
+            let old = Array(self.listeners.values)
+            for kind in self.listeners.keys { self.setState(kind, ready: false, error: nil) }
+            self.listeners.removeAll()
+            // Start the new listeners only once every old one has let go of its port (including any still closing
+            // from an earlier reopen), or the bind fails with "address in use".
+            if !old.isEmpty {
+                self.pendingCloses += 1
+                closeListeners(old, queue: self.queue) {
+                    self.pendingCloses -= 1
+                    guard self.pendingCloses == 0 else { return }
+                    let waiting = self.afterClose
+                    self.afterClose = []
+                    waiting.forEach { $0() }
+                }
+            }
+            let start = {
+                guard gen == self.generation else { return }  // a later reopen has taken over
+                self.listen(kind: "plain", generation: gen)
+                if self.tlsPort != nil { self.listen(kind: "tls", generation: gen) }
+                emit("server.reopened", ["port": Int(self.port), "tlsPort": self.tlsPort.map { Int($0) } ?? NSNull()])
+            }
+            if self.pendingCloses == 0 { start() } else { self.afterClose.append(start) }
         }
     }
 
@@ -86,7 +124,8 @@ final class HarnessServer: @unchecked Sendable {
         lock.withLock { listenerState[kind] = (ready, error) }
     }
 
-    private func listen(kind: String) {
+    private func listen(kind: String, generation gen: Int) {
+        guard gen == generation else { return }  // superseded by reopen()
         let p = kind == "tls" ? (tlsPort ?? 0) : port
         guard p != 0, let nwPort = NWEndpoint.Port(rawValue: p) else { return }
         let l: NWListener
@@ -95,7 +134,7 @@ final class HarnessServer: @unchecked Sendable {
         } catch {
             setState(kind, ready: false, error: "\(kind) port \(p): \(error.localizedDescription)")
             emit("server.error", ["message": error.localizedDescription, "port": Int(p)])
-            queue.asyncAfter(deadline: .now() + 2) { self.listen(kind: kind) }
+            queue.asyncAfter(deadline: .now() + 2) { self.listen(kind: kind, generation: gen) }
             return
         }
         l.newConnectionHandler = { [weak self] conn in self?.accept(conn, tls: kind == "tls") }
@@ -111,7 +150,7 @@ final class HarnessServer: @unchecked Sendable {
                 l?.stateUpdateHandler = nil
                 l?.newConnectionHandler = nil
                 l?.cancel()
-                self.queue.asyncAfter(deadline: .now() + 2) { self.listen(kind: kind) }
+                self.queue.asyncAfter(deadline: .now() + 2) { self.listen(kind: kind, generation: gen) }
             case .cancelled:
                 self.setState(kind, ready: false, error: nil)
             default:
@@ -195,4 +234,27 @@ final class HarnessServer: @unchecked Sendable {
     private func errorLine(id: Any, _ code: String, _ message: String) -> Data {
         JSON.line(["id": id, "ok": false, "error": ["code": code, "message": message]])
     }
+}
+
+/// Cancels `listeners` and calls `then` on `queue` once all have reached `.cancelled` (so their ports are free), or
+/// after a second if one never reports it. Their own handlers are replaced, so they report nothing else.
+func closeListeners(_ listeners: [NWListener], queue: DispatchQueue, then: @escaping () -> Void) {
+    var remaining = listeners.count
+    var finished = false
+    let finish = {
+        guard !finished else { return }
+        finished = true
+        then()
+    }
+    guard remaining > 0 else { return finish() }
+    for l in listeners {
+        l.newConnectionHandler = nil
+        l.stateUpdateHandler = { state in
+            guard case .cancelled = state else { return }
+            remaining -= 1
+            if remaining == 0 { finish() }
+        }
+        l.cancel()
+    }
+    queue.asyncAfter(deadline: .now() + 1, execute: finish)
 }

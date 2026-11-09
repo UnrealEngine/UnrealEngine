@@ -19,6 +19,10 @@ final class Harness {
     private var afterStaticStart: [() -> Void] = []
 
     private var staticFailed = false
+    /// The app has been in the background since it last came to the foreground. Kept here, for the whole process,
+    /// rather than in the scene delegate: UIKit can disconnect a background scene and connect a new one (with a new
+    /// delegate) while the servers live on.
+    private var wasInBackground = false
 
     private func staticStartFinished(failed: Bool) {
         staticFailed = failed
@@ -56,6 +60,19 @@ final class Harness {
         UIDevice.current.isBatteryMonitoringEnabled = true
 
         let nc = NotificationCenter.default
+        // Listening sockets do not survive suspension (device locked, app in the background): make new ones when the
+        // app returns. Not at launch, when they are new.
+        nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { Harness.shared.wasInBackground = true }
+        }
+        nc.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                guard Harness.shared.wasInBackground else { return }
+                Harness.shared.wasInBackground = false
+                HarnessServer.shared.reopen()
+                StaticServer.shared.reopen()
+            }
+        }
         nc.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
             emit("app.memoryWarning", ["memory": DeviceInfo.memory()])
         }

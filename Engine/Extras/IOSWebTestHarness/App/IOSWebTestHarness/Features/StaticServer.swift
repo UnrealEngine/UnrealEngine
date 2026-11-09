@@ -23,88 +23,205 @@ final class StaticServer: @unchecked Sendable {
         lock.withLock { ["enabled": _enabled, "port": Int(_port), "root": _root, "requests": _requests] }
     }
 
+    // Queue-only state.
+    /// The port and root the server should serve: set by `start`, cleared by `stop` (or a start with bad arguments).
+    /// `reopen` restores this, not whatever happens to be ready, so a listener that failed or never became ready is
+    /// retried on the next return to the foreground.
+    private var wanted: (port: UInt16, root: String)?
+    /// Bumped by `start`, `stop` and `reopen`, so a pending reopen or a start waiting for the port can tell it has been
+    /// overtaken.
+    private var changes = 0
+    /// Old listeners still letting go of the port, and the work waiting for them (see `releaseListener`).
+    private var pendingCloses = 0
+    /// `start` calls waiting for an old listener to close. Each binds a new listener once the port is free, so
+    /// `reopen` leaves them to it rather than overtaking them with the previous configuration.
+    private var startsWaiting = 0
+    private var afterClose: [() -> Void] = []
+    /// The reply of the `start` whose listener has not reported ready or failed yet. A later `start` or `stop`
+    /// answers it with an error; a `reopen` takes it over and answers it with the result of its own bind, which uses
+    /// the same configuration (`wanted`).
+    private var pendingStart: (id: Int, completion: (Error?) -> Void)?
+    private var pendingStartIds = 0
+
     /// Starts (or restarts on a different port/root). `completion` runs once the listener is ready or failed.
     func start(port: UInt16, root: String, completion: @escaping (Error?) -> Void) {
         queue.async {
+            self.changes += 1
+            let change = self.changes
             let same = self.lock.withLock { self._enabled && self._port == port && self._root == root }
             if same {
+                self.wanted = (port, root)
                 completion(nil)
                 return
             }
-            self.stopLocked()
-            let params = NWParameters.tcp
-            params.allowLocalEndpointReuse = true
-            guard port > 0, let nwPort = NWEndpoint.Port(rawValue: port) else {
-                completion(HarnessError.badRequest("bad port"))
-                return
-            }
-            // The root must be a valid Documents path (harness.json may name anything).
-            do {
-                let url = try Paths.resolve(root)
-                try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-            } catch {
-                completion(HarnessError.badPath("static root '\(root)': \(HarnessError.from(error).message)"))
-                return
-            }
-            let l: NWListener
-            do {
-                l = try NWListener(using: params, on: nwPort)
-            } catch {
-                completion(error)
-                return
-            }
-            var called = false
-            l.newConnectionHandler = { [weak self] conn in self?.accept(conn) }
-            l.stateUpdateHandler = { [weak self, weak l] state in
-                guard let self else { return }
-                switch state {
-                case .ready:
-                    self.lock.withLock {
-                        self._enabled = true
-                        self._port = port
-                        self._root = root
-                    }
-                    if !called { called = true; completion(nil) }
-                case .failed(let e):
-                    self.lock.withLock { self._enabled = false }
-                    l?.stateUpdateHandler = nil
-                    l?.newConnectionHandler = nil
-                    l?.cancel()
-                    emit("static.error", ["message": e.localizedDescription, "port": Int(port)])
-                    if !called { called = true; completion(e) }
-                case .cancelled:
-                    // static.stop or a restart cancelled this listener before it became ready.
-                    if !called { called = true; completion(HarnessError.internal("static server start was cancelled")) }
-                default:
-                    break
+            self.failPendingStart()
+            self.closeConnections()
+            self.startsWaiting += 1
+            self.releaseListener {
+                self.startsWaiting -= 1
+                guard change == self.changes else {
+                    completion(HarnessError.internal("static server start was overtaken by a later start or stop"))
+                    return
+                }
+                self.pendingStartIds += 1
+                let id = self.pendingStartIds
+                self.pendingStart = (id, completion)
+                do {
+                    let nwPort = try self.validate(port: port, root: root)
+                    self.wanted = (port, root)
+                    try self.bind(nwPort, port: port, root: root) { error in self.answerPendingStart(id: id, error) }
+                } catch {
+                    if error is HarnessError { self.wanted = nil }  // bad arguments: retrying cannot help
+                    self.answerPendingStart(id: id, error)
                 }
             }
-            self.lock.withLock {
-                self.listener = l
-                self._port = port
-                self._root = root
+        }
+    }
+
+    /// Replaces the listener with a new one on the wanted port and root, for the same reason as
+    /// `HarnessServer.reopen()`: iOS defuncts listening sockets while the app is suspended. Open HTTP connections are
+    /// left alone (if the app was not suspended they still work; if it was, they fail and close themselves). Does
+    /// nothing if the server is stopped. Retries a few times if the port is not free yet, unless a client starts or
+    /// stops the server in the meantime.
+    func reopen() {
+        queue.async {
+            guard let w = self.wanted else { return }
+            // A start in progress binds a fresh listener (with the configuration the client asked for) once the old
+            // one has closed, which is all a reopen would do.
+            guard self.startsWaiting == 0 else { return }
+            self.changes += 1
+            let change = self.changes
+            self.releaseListener { self.reopenBind(port: w.port, root: w.root, change: change, tries: 5) }
+        }
+    }
+
+    private func reopenBind(port: UInt16, root: String, change: Int, tries: Int) {
+        guard change == changes else { return }  // a client started or stopped the server since
+        let retry = {
+            self.queue.asyncAfter(deadline: .now() + 0.5) {
+                self.reopenBind(port: port, root: root, change: change, tries: tries - 1)
             }
-            l.start(queue: self.queue)
+        }
+        do {
+            let nwPort = try validate(port: port, root: root)
+            try bind(nwPort, port: port, root: root) { error in
+                // A listener that fails has already emitted static.error.
+                if error != nil, tries > 1 { return retry() }
+                self.answerPendingStart(id: nil, error)
+            }
+        } catch {
+            if tries > 1, !(error is HarnessError) { return retry() }
+            emit("static.error", ["message": "reopen failed: \(HarnessError.from(error).message)", "port": Int(port)])
+            answerPendingStart(id: nil, error)
         }
     }
 
     func stop(completion: @escaping () -> Void = {}) {
         queue.async {
-            self.stopLocked()
+            self.changes += 1
+            self.wanted = nil
+            self.failPendingStart()
+            self.closeConnections()
+            self.releaseListener {}
             completion()
         }
     }
 
-    private func stopLocked() {
-        let (l, conns) = lock.withLock { () -> (NWListener?, [HTTPConnection]) in
+    /// Checks the port and makes sure the root exists. Throws `HarnessError` for bad arguments.
+    private func validate(port: UInt16, root: String) throws -> NWEndpoint.Port {
+        guard port > 0, let nwPort = NWEndpoint.Port(rawValue: port) else { throw HarnessError.badRequest("bad port") }
+        // The root must be a valid Documents path (harness.json may name anything).
+        do {
+            let url = try Paths.resolve(root)
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        } catch {
+            throw HarnessError.badPath("static root '\(root)': \(HarnessError.from(error).message)")
+        }
+        return nwPort
+    }
+
+    /// Creates and starts a listener. Throws if it cannot be created; otherwise `completion` runs once it is ready or
+    /// has failed (a failure also emits static.error).
+    private func bind(_ nwPort: NWEndpoint.Port, port: UInt16, root: String,
+                      completion: @escaping (Error?) -> Void) throws {
+        let params = NWParameters.tcp
+        params.allowLocalEndpointReuse = true
+        let l = try NWListener(using: params, on: nwPort)
+        var called = false
+        let finish: (Error?) -> Void = { error in
+            guard !called else { return }
+            called = true
+            completion(error)
+        }
+        l.newConnectionHandler = { [weak self] conn in self?.accept(conn) }
+        l.stateUpdateHandler = { [weak self, weak l] state in
+            guard let self else { return }
+            switch state {
+            case .ready:
+                self.lock.withLock {
+                    self._enabled = true
+                    self._port = port
+                    self._root = root
+                }
+                finish(nil)
+            case .failed(let e):
+                self.lock.withLock { self._enabled = false }
+                l?.stateUpdateHandler = nil
+                l?.newConnectionHandler = nil
+                l?.cancel()
+                emit("static.error", ["message": e.localizedDescription, "port": Int(port)])
+                finish(e)
+            default:
+                break
+            }
+        }
+        lock.withLock {
+            listener = l
+            _port = port
+            _root = root
+        }
+        l.start(queue: queue)
+    }
+
+    /// Takes the listener out of service and runs `then` once every listener being closed has let go of its port, so
+    /// a new bind cannot fail with "address in use". Runs `then` at once if nothing is closing.
+    private func releaseListener(then: @escaping () -> Void) {
+        let old = lock.withLock { () -> NWListener? in
             let l = listener
             listener = nil
             _enabled = false
+            return l
+        }
+        if let old {
+            pendingCloses += 1
+            closeListeners([old], queue: queue) {
+                self.pendingCloses -= 1
+                guard self.pendingCloses == 0 else { return }
+                let waiting = self.afterClose
+                self.afterClose = []
+                waiting.forEach { $0() }
+            }
+        }
+        if pendingCloses == 0 { then() } else { afterClose.append(then) }
+    }
+
+    /// Answers the pending start, if it is still `id` (nil: whichever is pending).
+    private func answerPendingStart(id: Int?, _ error: Error?) {
+        guard let p = pendingStart, id == nil || p.id == id else { return }
+        pendingStart = nil
+        p.completion(error)
+    }
+
+    private func failPendingStart() {
+        answerPendingStart(id: nil, HarnessError.internal("static server start was cancelled by a later start or stop"))
+    }
+
+    private func closeConnections() {
+        let conns = lock.withLock { () -> [HTTPConnection] in
             let c = Array(connections.values)
             connections.removeAll()
-            return (l, c)
+            return c
         }
-        l?.cancel()
         conns.forEach { $0.close() }
     }
 
