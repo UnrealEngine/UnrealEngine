@@ -7,7 +7,6 @@
     <AssemblyName>EpicGames.BuildScripts.Automation</AssemblyName>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <OutputPath Condition="'$(ArtifactsPath)' == ''">$(EnginePath)\Binaries\DotNET\AutomationTool\AutomationScripts\EpicGames.BuildScripts</OutputPath>
   </PropertyGroup>
 

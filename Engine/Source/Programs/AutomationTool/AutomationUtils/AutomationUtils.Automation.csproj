@@ -8,7 +8,6 @@
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <!-- Legacy: Much of the public API is undocumented, so disable warnings for undocumented public APIs. -->
     <NoWarn>$(NoWarn);1591</NoWarn>
     <!-- Let a referencing publish's RuntimeIdentifier flow through to UnrealBuildTool; otherwise it is built twice and publish fails with NETSDK1152. -->

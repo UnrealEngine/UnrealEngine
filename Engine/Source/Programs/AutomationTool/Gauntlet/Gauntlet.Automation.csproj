@@ -10,7 +10,6 @@
     <WarningsNotAsErrors>612,618</WarningsNotAsErrors>
     <OutputPath Condition="'$(ArtifactsPath)' == ''">..\..\..\..\Binaries\DotNET\AutomationTool\AutomationScripts\Gauntlet</OutputPath>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
   </PropertyGroup>
 
   <!-- Needed for the Kestrel-based Gauntlet RPC relay in Framework/RpcFramework/Gauntlet.RpcExecutor.cs.
