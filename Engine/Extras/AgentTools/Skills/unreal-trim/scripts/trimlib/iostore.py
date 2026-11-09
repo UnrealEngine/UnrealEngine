@@ -317,7 +317,7 @@ class ContainerHeaderError(Exception):
 
 def container_header(rd, toc):
     """The container's header chunk -> (package ids, {package id: [hard-imported package ids]}).
-    Raises ContainerHeaderError when the header is missing or cannot be parsed (R4 T7: never an empty, plausible graph)."""
+    Raises ContainerHeaderError when the header is missing or cannot be parsed (never an empty, plausible graph)."""
     for i in range(toc.entry_count):
         if toc.chunk_type(i) == 6:
             b = rd.read(i)

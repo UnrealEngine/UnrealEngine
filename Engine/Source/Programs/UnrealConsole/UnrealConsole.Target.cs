@@ -109,7 +109,7 @@ public class UnrealConsoleTarget : TargetRules
 			// so it must stay enabled (do NOT add it back here).
 		    DisablePluginModules.Add("ModelContextProtocol", new HashSet<string> { "ModelContextProtocolEditorTests" });
 
-			// UE59_COMPAT (CON-9): these GoogleTest suites link gmock_main.lib, whose main() then wins over UnrealConsole's
+			// UE59_COMPAT: these GoogleTest suites link gmock_main.lib, whose main() then wins over UnrealConsole's
 			// wmain in the monolithic link: UnrealConsole.exe -help ran 1,372 RigLogic/DNACalib/GeneSplicer tests.
 			DisablePluginModules.Add("RigLogic", new HashSet<string> { "RigLogicLibTest" });
 			DisablePluginModules.Add("DNACalib", new HashSet<string> { "DNACalibLibTest" });

@@ -7,7 +7,7 @@ TPS
     Download Link: https://github.com/modelcontextprotocol/go-sdk
     Version: v1.8.0
         -->
-<Location>//Fortnite/Main/Engine/Plugins/Experimental/ModelContextProtocol/Extras/Proxy</Location>
+<Location>/Engine/Plugins/Experimental/ModelContextProtocol/Extras/Proxy</Location>
 <Function>Official Go client and server implementation for the Model Context Protocol</Function>
 <Eula>https://github.com/modelcontextprotocol/go-sdk/blob/v1.8.0/LICENSE</Eula>
   <RedistributeTo>

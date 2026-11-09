@@ -238,7 +238,7 @@ copy /Y "%ENGINEROOT%\Binaries\Win64\python311.dll"       "%BINOUT%\" || exit /B
 copy /Y "%ENGINEROOT%\Binaries\Win64\embree4.dll"         "%BINOUT%\" || exit /B 1
 copy /Y "%ENGINEROOT%\Binaries\Win64\oo2tex_win64_2.9.16.dll" "%BINOUT%\" || exit /B 1
 rem UE 5.9: 5.8's FBX module imports libfbxsdk.dll statically (UBT stages it beside the exe), and the
-rem app-local VC++ runtime when the engine carries one (EMA images copy AutoSDK's 14.50 CRT there); without them the
+rem app-local VC++ runtime when the engine carries one (build images copy AutoSDK's 14.50 CRT there); without them the
 rem exported exe exits 0xC0000135 before main.
 for %%D in (libfbxsdk.dll msvcp140.dll msvcp140_1.dll msvcp140_2.dll vcruntime140.dll vcruntime140_1.dll) do (
     if exist "%ENGINEROOT%\Binaries\Win64\%%D" copy /Y "%ENGINEROOT%\Binaries\Win64\%%D" "%BINOUT%\" >nul || exit /B 1

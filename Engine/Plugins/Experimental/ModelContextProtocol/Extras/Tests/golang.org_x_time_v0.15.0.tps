@@ -7,7 +7,7 @@ TPS
     Download Link: https://github.com/golang/time
     Version: v0.15.0
         -->
-<Location>//Fortnite/Main/Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests</Location>
+<Location>/Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests</Location>
 <Function>Additional Go time utilities</Function>
 <Eula>https://github.com/golang/time/blob/v0.15.0/LICENSE</Eula>
   <RedistributeTo>

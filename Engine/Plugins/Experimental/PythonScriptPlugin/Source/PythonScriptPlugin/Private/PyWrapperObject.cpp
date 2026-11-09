@@ -1013,7 +1013,7 @@ PyTypeObject InitializePyWrapperObjectType()
 			}
 
 #if UE59_COMPAT
-			// UE59 (5.9-first, PY-9 / UE-406799): renaming onto an existing object is a fatal error in UObject::Rename;
+			// UE59 (5.9-first, UE-406799): renaming onto an existing object is a fatal error in UObject::Rename;
 			// test first (REN_Test) and raise instead of taking the editor down.
 			if (!NewName.IsNone() && !InSelf->ObjectInstance->Rename(*NewName.ToString(), NewOuter, REN_Test))
 			{

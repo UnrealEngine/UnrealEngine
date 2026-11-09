@@ -304,7 +304,7 @@ static PyObject* GetEditorSubsystem(FPyScopedEditorTransaction* InSelf, PyObject
 	}
 
 #if UE59_COMPAT
-	// UE59 (5.9-first, PY-9 / UE-403151): still None (5.8's result), but say why instead of failing later on a None.
+	// UE59 (5.9-first, UE-403151): still None (5.8's result), but say why instead of failing later on a None.
 	// Editor subsystems are created when the editor starts; one whose module loads later (StaticMeshEditor under
 	// -run=pythonscript) or any of them without an editor (-game) has no instance.
 	if (!Class->HasAnyClassFlags(CLASS_Abstract))
