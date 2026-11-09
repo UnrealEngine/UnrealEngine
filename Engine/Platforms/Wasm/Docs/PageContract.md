@@ -179,6 +179,14 @@ the levels it loads, whatever saved them, an earlier start's pick included, and 
 `UE_RUN CONFIG {"web_screen_percentage":..,"web_quality_preset":..,"applied":..,"reason":..}`; the reason is
 `no player choice`, `unknown preset` or `the player chose scalability settings`.
 
+**Frame rate:** the page measures the display's refresh rate with `requestAnimationFrame` before the engine starts and leaves it
+in `window.ueDisplayHz` (rounded to a common rate; `PAGE DISPLAY_HZ` line). The engine reads it whenever the game's settings
+apply (`FWasmPlatformMisc::GetDefaultFrameRateLimit`), as the frame rate limit for a game whose `UGameUserSettings`
+FrameRateLimit is 0 (no limit set). A project's `DefaultGameUserSettings.ini`, a player's saved limit, device profiles,
+`-ExecCmds` and the console set it as on any platform; the default is never saved. A run whose command line sets `t.MaxFPS=N`
+(`-dpcvars=t.MaxFPS=0` for an uncapped measurement, an `-ini:` override) gets N as the default instead, in every configuration. A device profile's `fps=N`
+(`wasm-profile.js`) is still passed as `-WebFrameRateLimit=N`, a ceiling the page bridge keeps.
+
 ## Renderer tiers
 
 `wasm-tiers.json` at the stage root (UAT WriteTiers): `{"version": 1, "sm5": bool, "deferred": bool, "shaderPlatforms": [...]}`

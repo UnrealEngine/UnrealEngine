@@ -30,6 +30,9 @@ struct FWasmPlatformMisc : public FGenericPlatformMisc
 	 *  exit (a map that is not packaged: the box returns Cancel and UGameInstance::StartGameInstance exits), else empty.
 	 *  bOutQuestion: the box asked a question (any type but Ok) that nobody could answer */
 	static CORE_API FString GetExitMessage(bool* bOutQuestion = nullptr);
+	/** The display's refresh rate the page measured (window.ueDisplayHz), as the default when GameUserSettings sets no frame rate
+	 *  limit; 0 when the page reports none. A run whose command line sets t.MaxFPS=N (-dpcvars, -ini:) gets N */
+	static CORE_API float GetDefaultFrameRateLimit();
 	static CORE_API FString GetOSVersion();
 	static CORE_API FString GetCPUBrand();
 	static CORE_API FString GetCPUVendor();

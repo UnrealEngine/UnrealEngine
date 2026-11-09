@@ -567,10 +567,9 @@ async function swKilled() {
     });
   }
   progress(cached ? 'Downloading...' : 'Downloading the game...', 0.02, cached && total ? 'download' : undefined);
-  // Frames capped at the display's rate, measured by index.html with requestAnimationFrame (t.MaxFPS; a non-Shipping -ini
-  // override, so Shipping needs the RHI's own present pacing)
+  // The display's rate, measured by index.html with requestAnimationFrame (window.ueDisplayHz): the engine reads it whenever the game's
+  // settings apply (FWasmPlatformMisc::GetDefaultFrameRateLimit, the limit when FrameRateLimit is 0), so it is measured first
   if (window.ueDisplayHzReady) await Promise.race([window.ueDisplayHzReady, new Promise((r) => setTimeout(r, 1000))]);
-  if (window.ueDisplayHz) defaults.push('-ini:Engine:[ConsoleVariables]:t.MaxFPS=' + window.ueDisplayHz);
   // A device profile's frame cap (wasm-profile.js fps=N, the lower of it and the display's rate) becomes a ceiling on the game's
   // frame rate: the page bridge holds t.MaxFPS at or below it (WasmPageBridge.cpp ApplyWebStartSettings), so the game's own
   // settings updates cannot lift it, where a t.MaxFPS value alone was undone during start-up. Shipping too
