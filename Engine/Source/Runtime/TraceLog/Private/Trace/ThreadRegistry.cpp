@@ -176,7 +176,7 @@ const ANSICHAR* Writer_AddThreadInfo(uint32 ThreadId, uint32 SystemId, int32 Sor
 				if (AtomicCompareExchangeRelease(&GUngroupedThreadsHead, NewThread, (volatile FThreadInfoNode*)nullptr))
 				{
 					AtomicStoreRelease(&GUngroupedThreadsTail, NewThread);
-					return nullptr;
+					break;
 				}
 			}
 			else
@@ -184,10 +184,11 @@ const ANSICHAR* Writer_AddThreadInfo(uint32 ThreadId, uint32 SystemId, int32 Sor
 				if (AtomicCompareExchangeRelease(&CurrentTail->Next, NewThread, (volatile FThreadInfoNode*)nullptr))
 				{
 					AtomicStoreRelease(&GUngroupedThreadsTail, NewThread);
-					return nullptr;
+					break;
 				}
 			}
 		}
+		return nullptr;
 	}
 
 	volatile FThreadInfoNode* CurrentThread;
@@ -197,31 +198,25 @@ const ANSICHAR* Writer_AddThreadInfo(uint32 ThreadId, uint32 SystemId, int32 Sor
 		AtomicStoreRelaxed(&NewThread->Next, CurrentThread);
 	}
 	while (!AtomicCompareExchangeRelease(&CurrentGroup->ThreadInfoHead, NewThread, CurrentThread));
+
 	return (const ANSICHAR*)CurrentGroup->GroupName;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-void Writer_EnumerateThreadGroups(FThreadGroupCallback Callback)
+void Writer_EnumerateThreads(FThreadInfoCallback ThreadCallback, FThreadGroupCallback GroupCallback)
 {
-	for (volatile FThreadGroupNode* Group = AtomicLoadAcquire(&GGroupsHead); Group != nullptr; Group = AtomicLoadRelaxed(&Group->Next))
+	for (volatile FThreadInfoNode* Thread = AtomicLoadAcquire(&GUngroupedThreadsHead); Thread != nullptr; Thread = AtomicLoadAcquire(&Thread->Next))
 	{
-		Callback(Group);
+		ThreadCallback(Thread);
 	}
-}
 
-////////////////////////////////////////////////////////////////////////////////
-void Writer_EnumerateUngroupedThreads(FThreadInfoCallback Callback)
-{
-	for (volatile FThreadInfoNode* UngroupedThread = AtomicLoadAcquire(&GUngroupedThreadsHead); UngroupedThread != nullptr; UngroupedThread = AtomicLoadRelaxed(&UngroupedThread->Next))
+	for (volatile FThreadGroupNode* Group = AtomicLoadAcquire(&GGroupsHead); Group != nullptr; Group = AtomicLoadAcquire(&Group->Next))
 	{
-		Callback(UngroupedThread);
+		if (AtomicLoadAcquire(&Group->ThreadInfoHead) != nullptr)
+		{
+			GroupCallback(Group);
+		}
 	}
-}
-
-////////////////////////////////////////////////////////////////////////////////
-FThreadGroupNode* Writer_GetCurrentGroup()
-{
-	return (FThreadGroupNode*)AtomicLoadAcquire(&GCurrentGroup);
 }
 
 } // namespace UE::Trace::Private

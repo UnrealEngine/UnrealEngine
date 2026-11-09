@@ -63,24 +63,17 @@ void Writer_AddThreadGroupEnd();
  * @param SystemId Operating system thread ID.
  * @param SortHint Hint for sorting threads in analysis (-1 for default).
  * @param Name ANSI string name of the thread (max 95 chars + null terminator).
+ * @return The name of the group the thread was added to, or nullptr if ungrouped.
  */
 const ANSICHAR* Writer_AddThreadInfo(uint32 ThreadId, uint32 SystemId, int32 SortHint, const ANSICHAR* Name);
 /**
- * Enumerates over the linked list of thread groups.
+ * Enumerates the registered threads: first the ungrouped threads, then the groups
+ * with threads. A thread registering during the enumeration may be missed.
  *
- * @param Callback Pointer to the thread group node.
+ * @param ThreadCallback Called with each ungrouped thread.
+ * @param GroupCallback Called with each group that has threads.
  */
-void Writer_EnumerateThreadGroups(FThreadGroupCallback Callback);
-/**
- * Enumerates over the linked list of ungrouped threads.
- *
- * @param Callback Pointer to the thread node.
- */
-void Writer_EnumerateUngroupedThreads(FThreadInfoCallback Callback);
-/**
- * @returns the currently focused thread group
- */
-FThreadGroupNode* Writer_GetCurrentGroup();
+void Writer_EnumerateThreads(FThreadInfoCallback ThreadCallback, FThreadGroupCallback GroupCallback);
 
 
 } // namespace UE::Trace::Private

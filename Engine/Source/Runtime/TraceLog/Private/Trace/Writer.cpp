@@ -14,6 +14,7 @@
 #include "Trace/Detail/Transport.h"
 #include "Trace/Trace.inl"
 #include "WriteBufferRedirect.h"
+#include "Important/SharedBufferRedirect.h"
 
 #include <chrono>
 #include <limits.h>
@@ -46,10 +47,10 @@ void			Writer_SendData(uint32, uint8* __restrict, uint32);
 void			Writer_InitializeTail(int32);
 void			Writer_ShutdownTail();
 void			Writer_TailOnConnect(uint32 MaxSize = 0);
-#if TRACE_PRIVATE_ALLOW_IMPORTANTS
 void			Writer_InitializeSharedBuffers();
 void			Writer_ShutdownSharedBuffers();
 void			Writer_UpdateSharedBuffers();
+#if TRACE_PRIVATE_ALLOW_IMPORTANTS_CACHE
 void			Writer_InitializeCache();
 void			Writer_ShutdownCache();
 void			Writer_CacheOnConnect();
@@ -57,6 +58,7 @@ void			Writer_CacheOnConnect();
 void			Writer_CallbackOnConnect();
 void			Writer_InitializePool();
 void			Writer_ShutdownPool();
+void			Writer_ClaimNewThreadBuffers();
 void			Writer_DrainBuffers();
 void			Writer_DrainLocalBuffers();
 void			Writer_DrainBufferList(uint32, FWriteBuffer*);
@@ -86,13 +88,23 @@ struct FTraceGuid
 };
 
 ////////////////////////////////////////////////////////////////////////////////
-UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, NewTrace, NoSync)
+UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, NewTrace, NoSync|Important|Uncached)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, StartCycle)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, CycleFrequency)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint16, Endian)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint8, PointerSize)
 	UE_TRACE_MINIMAL_EVENT_FIELD(double, StartDateTime)
 UE_TRACE_MINIMAL_EVENT_END()
+
+// Static registration so the event is described on connection, before it is first
+// emitted (see Writer_SendConnectionEvents()).
+static struct FNewTraceEventRegistrator
+{
+	FNewTraceEventRegistrator()
+	{
+		F$TraceNewTraceFields::GetUid();
+	}
+} GNewTraceEventRegistrator;
 
 UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, BandwidthStats)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Cycle)
@@ -678,39 +690,51 @@ static void Writer_DescribeAnnounce()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-void EmitThreadGroups(volatile FThreadGroupNode* Group)
+uint8* Writer_AllocateActiveSharedBufferRedirect(uint32 Uid, uint32 Size)
 {
-    // Emit GroupBegin
-	Writer_LogThreadGroupBegin((const ANSICHAR*)Group->GroupName, (uint32)strlen((const ANSICHAR*)Group->GroupName) + 1);
-
-	// Emit ThreadInfo for each thread in this group
-	for (volatile FThreadInfoNode* Thread = AtomicLoadRelaxed(&Group->ThreadInfoHead); Thread != nullptr; Thread = AtomicLoadRelaxed(&Thread->Next))
-	{
-		Writer_LogThreadInfo(Thread->ThreadId, Thread->SystemId, Thread->SortHint, (const ANSICHAR*)Thread->Name, (uint32)strlen((const ANSICHAR*)Thread->Name) + 1);
-	}
-
-	// Emit GroupEnd if we know this group has ended
-	volatile FThreadGroupNode* CurrentGroup = Writer_GetCurrentGroup();
-    if (Group != CurrentGroup)
-    {
-	    Writer_LogThreadGroupEnd();
-    }
+	return (GSharedBufferRedirect != nullptr) ? GSharedBufferRedirect->Allocate(Uid, Size) : nullptr;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-void EmitUngroupedThreads(volatile FThreadInfoNode* Thread)
+static void Writer_WriteThreadInfo(volatile FThreadInfoNode* Thread)
 {
 	Writer_LogThreadInfo(Thread->ThreadId, Thread->SystemId, Thread->SortHint, (const ANSICHAR*)Thread->Name, (uint32)strlen((const ANSICHAR*)Thread->Name) + 1);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-static void Writer_EnumerateThreadEventsOnConnect()
+static void Writer_WriteThreadGroup(volatile FThreadGroupNode* Group)
 {
-	FProfilerScope _(__func__);
+	Writer_LogThreadGroupBegin((const ANSICHAR*)Group->GroupName, (uint32)strlen((const ANSICHAR*)Group->GroupName) + 1);
 
-	// Enumerate ungrouped first as the last thread group emitted may still be open.
-	Writer_EnumerateUngroupedThreads(&EmitUngroupedThreads);
-	Writer_EnumerateThreadGroups(&EmitThreadGroups);
+	for (volatile FThreadInfoNode* Thread = AtomicLoadAcquire(&Group->ThreadInfoHead); Thread != nullptr; Thread = AtomicLoadRelaxed(&Thread->Next))
+	{
+		Writer_WriteThreadInfo(Thread);
+	}
+
+	// The group is always ended, even if threads can still be added to it. The
+	// analysis would otherwise add the threads of the events that follow (ex. the
+	// ungrouped threads) to the group.
+	Writer_LogThreadGroupEnd();
+}
+
+////////////////////////////////////////////////////////////////////////////////
+static void Writer_SendBuiltInConnectionEvents()
+{
+	// The event types must be described before this is called, so the events can
+	// be analyzed as soon as they are received.
+	FSharedBufferRedirect ConnectionRedirect;
+
+	// The new trace event must be the first event analyzed, as it provides the
+	// timing of the trace. This is called before the important cache is sent, so
+	// it is the first important event.
+	UE_TRACE_MINIMAL_LOG($Trace, NewTrace, TraceLogChannel)
+		<< NewTrace.StartCycle(GStartCycle)
+		<< NewTrace.CycleFrequency(TimeGetFrequency())
+		<< NewTrace.Endian(uint16(0x524d))
+		<< NewTrace.PointerSize(uint8(sizeof(void*)))
+		<< NewTrace.StartDateTime(GStartDateTime);
+
+	Writer_EnumerateThreads(&Writer_WriteThreadInfo, &Writer_WriteThreadGroup);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -912,14 +936,22 @@ static bool Writer_UpdateConnection()
 	FEventNode::OnConnect();
 	Writer_DescribeEvents(FEventNode::ReadNew());
 
+	// Send the new trace and thread events, ahead of the important events. The
+	// threads registering from now on write their events to the shared buffers.
+	Writer_SendBuiltInConnectionEvents();
+
 	// Send cached events (i.e. importants)
-#if TRACE_PRIVATE_ALLOW_IMPORTANTS
+#if TRACE_PRIVATE_ALLOW_IMPORTANTS_CACHE
 	Writer_CacheOnConnect();
 #endif
 
 	// Issue on connection callback. This allows writing events that are
 	// not cached but important for the cache
 	Writer_CallbackOnConnect();
+
+	// The important events written by the callback (ex. uncached ones, written
+	// again on each connection) are sent ahead of the tail.
+	Writer_UpdateSharedBuffers();
 
 	// Finally write the events in the tail buffer
 	if ((SendFlags & FSendFlags::ExcludeTail) == 0)
@@ -984,39 +1016,6 @@ static bool Writer_SessionPrologue()
 	} TransportHeader;
 	bOk &= GWriterState.Write(GDataHandle, &TransportHeader, sizeof(TransportHeader));
 
-	// Transmit New Trace before any other events
-	if (bOk)
-	{
-		TBoundedRedirectScope<64> NewTraceBuffer;
-		UE_TRACE_MINIMAL_LOG($Trace, NewTrace, TraceLogChannel)
-		   << NewTrace.StartCycle(GStartCycle)
-		   << NewTrace.CycleFrequency(TimeGetFrequency())
-		   << NewTrace.Endian(uint16(0x524d))
-		   << NewTrace.PointerSize(uint8(sizeof(void*)))
-		   << NewTrace.StartDateTime(GStartDateTime);
-
-		if (uint32 Size = NewTraceBuffer.GetSize())
-		{
-			uint8* Data = NewTraceBuffer.GetData();
-
-			Data -= sizeof(FTidPacket);
-			Size += sizeof(FTidPacket);
-			FTidPacket* Packet = (FTidPacket*)Data;
-			Packet->ThreadId = uint16(Writer_GetThreadId() & FTidPacketBase::ThreadIdMask);
-			Packet->PacketSize = uint16(Size);
-
-			// Transmit as a single packet of data
-			bOk &= GWriterState.Write(GDataHandle, Data, Size);
-#if UE_TRACE_PACKET_VERIFICATION
-			if (bOk)
-			{
-				const uint64 Serial = GPacketSerial++;
-				bOk &= GWriterState.Write(GDataHandle, &Serial, sizeof(uint64));
-			}
-#endif
-		}
-	}
-
 	if (!bOk)
 	{
 		UE_TRACE_ERRORMESSAGE(WriteError, GetLastErrorCode());
@@ -1034,17 +1033,22 @@ void Writer_CallbackOnConnect()
 	{
 		return;
 	}
-
+	
 	// In order for events to appear ahead of the tail emit
 	// them on a special thread id.
 	FOnConnectRedirectScope OnConnectEvents;
 
-	// Issue callback. We assume any events emitted here are not marked as
-	// important and emitted on this thread.
-	GOnConnection();
+	{
+		// Collect uncached important events emitted during OnConnect
+		// and send directly.
+		FSharedBufferRedirect ConnectionRedirect;
+		// Issue callback. Important uncached events can be emitted,
+		// regular important events will be picked up next update.
+		GOnConnection();
 
-	// Send thread events
-	Writer_EnumerateThreadEventsOnConnect();
+		// Read any new events that appeared in OnConnect
+		Writer_DescribeEvents(FEventNode::ReadNew());
+	}
 
 	// Write the contents of the redirect buffers to the stream
 	Writer_DrainBufferList(ETransportTid::PseudoImportants, OnConnectEvents.Head);
@@ -1070,9 +1074,11 @@ static void Writer_WorkerUpdateInternal()
 	Writer_UpdateControl();
 	Writer_UpdateConnection();
 	Writer_DescribeAnnounce();
-#if TRACE_PRIVATE_ALLOW_IMPORTANTS
+	// The new threads are claimed before the shared buffers are sent, so that the
+	// thread events a thread writes to the shared buffers when it registers are
+	// sent ahead of its first events (see Writer_ClaimNewThreadBuffers()).
+	Writer_ClaimNewThreadBuffers();
 	Writer_UpdateSharedBuffers();
-#endif
 	Writer_DrainBuffers();
 	Writer_TraceStats(GTraceStatistics);
 	Writer_SendSync();
@@ -1182,9 +1188,7 @@ static void Writer_InternalInitializeImpl()
 
 	GStartCycle = TimeGetTimestamp();
 
-#if TRACE_PRIVATE_ALLOW_IMPORTANTS
 	Writer_InitializeSharedBuffers();
-#endif
 	Writer_InitializePool();
 	Writer_InitializeControl();
 
@@ -1204,8 +1208,8 @@ static void Writer_InternalShutdown()
 
 	Writer_ShutdownControl();
 	Writer_ShutdownPool();
-#if TRACE_PRIVATE_ALLOW_IMPORTANTS
 	Writer_ShutdownSharedBuffers();
+#if TRACE_PRIVATE_ALLOW_IMPORTANTS_CACHE
 	Writer_ShutdownCache();
 #endif
 	Writer_ShutdownTail();
@@ -1265,7 +1269,7 @@ void Writer_Initialize(const FInitializeDesc& Desc)
 
 	Writer_InitializeTail(Desc.TailSizeBytes);
 
-#if TRACE_PRIVATE_ALLOW_IMPORTANTS
+#if TRACE_PRIVATE_ALLOW_IMPORTANTS_CACHE
 	if (Desc.bUseImportantCache)
 	{
 		Writer_InitializeCache();
@@ -1614,8 +1618,11 @@ bool Writer_WriteSnapshot(const FSnapshotTarget& Target)
 		// The first events we will send are ones that describe the trace's events
 		Writer_DescribeEvents(FEventNode::Read());
 
+		// Send the new trace and thread events, ahead of the important events
+		Writer_SendBuiltInConnectionEvents();
+
 		// Send cached events (i.e. importants)
-#if TRACE_PRIVATE_ALLOW_IMPORTANTS
+#if TRACE_PRIVATE_ALLOW_IMPORTANTS_CACHE
 		Writer_CacheOnConnect();
 #endif
 
@@ -1623,12 +1630,16 @@ bool Writer_WriteSnapshot(const FSnapshotTarget& Target)
 		// not cached but important for the cache
 		Writer_CallbackOnConnect();
 
+		// Unlike the update loop we do not flush shared buffers here. Current
+		// cached events + tail events constitute a complete snapshot. Draining
+		// newer important events would bring in events "from next update".
+
 		// Finally write the events in the tail buffer
 		Writer_TailOnConnect(Target.MaxTailSize);
 
 		// Send sync packets to help parsers digest any out-of-order events
 		GSyncPacketCountdown = GNumSyncPackets;
-		while (GSyncPacketCountdown > 0)
+		while (GSyncPacketCountdown > 0 && GDataHandle)
 		{
 			Writer_SendSync();
 		}

@@ -98,6 +98,7 @@
 #include "ProfilingDebugging/CallstackTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "ProfilingDebugging/ModuleDiagnostics.h"
 #include "ProfilingDebugging/PlatformEvents.h"
 #include "String/ParseTokens.h"
 #include "Templates/Invoke.h"
@@ -2470,13 +2471,21 @@ bool FTraceAuxiliary::StartSecure(FSecureOptions& SecureOptions, FOptions* Optio
 ////////////////////////////////////////////////////////////////////////////////
 bool FTraceAuxiliary::SetSecureAuthValidator(FSecureAuthValidatorDelegate Validator)
 {
+#if UE_TRACE_MINIMAL_ENABLED
 	return GTraceAuxiliary.SetSecureAuthValidator(MoveTemp(Validator));
+#else
+	return false;
+#endif
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 bool FTraceAuxiliary::HasSecureAuthValidator()
 {
+#if UE_TRACE_MINIMAL_ENABLED
 	return GTraceAuxiliary.HasSecureAuthValidator();
+#else
+	return false;
+#endif
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -2494,19 +2503,29 @@ TArrayView<uint8> FTraceAuxiliary::GetSecureCertificate()
 ////////////////////////////////////////////////////////////////////////////////
 void FTraceAuxiliary::SetSecureHost(FStringView Host)
 {
+#if UE_TRACE_MINIMAL_ENABLED
 	GTraceAuxiliary.SetSecureHost(Host);
+#endif
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 FString FTraceAuxiliary::GetSecureHost()
 {
+#if UE_TRACE_MINIMAL_ENABLED
 	return GTraceAuxiliary.GetSecureHost();
+#else
+	return FString();
+#endif
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 uint16 FTraceAuxiliary::GetSecurePort()
 {
+#if UE_TRACE_MINIMAL_ENABLED
 	return GTraceAuxiliary.GetSecurePort();
+#else
+	return 0;
+#endif
 }
 
 #endif // UE_TRACE_ALLOW_SECURE_TRACING

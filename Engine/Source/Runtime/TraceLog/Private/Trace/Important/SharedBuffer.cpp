@@ -2,7 +2,7 @@
 
 #include "Trace/Detail/Important/SharedBuffer.h"
 
-#if TRACE_PRIVATE_MINIMAL_ENABLED && TRACE_PRIVATE_ALLOW_IMPORTANTS
+#if TRACE_PRIVATE_MINIMAL_ENABLED
 
 #include "CoreTypes.h"
 #include "Misc/ScopeExit.h"
@@ -18,7 +18,12 @@ namespace Private {
 ////////////////////////////////////////////////////////////////////////////////
 void*	Writer_MemoryAllocate(SIZE_T, uint32);
 void	Writer_MemoryFree(void*, uint32);
+void	Writer_SendData(uint32, uint8* __restrict, uint32);
+#if TRACE_PRIVATE_ALLOW_IMPORTANTS_CACHE
 void	Writer_CacheData(uint8*, uint32);
+#else
+static void Writer_CacheData(uint8*, uint32) {}
+#endif
 
 ////////////////////////////////////////////////////////////////////////////////
 static FSharedBuffer	GNullSharedBuffer	= { 0, FSharedBuffer::RefInit };
@@ -61,6 +66,7 @@ static FSharedBuffer* Writer_CreateSharedBuffer(uint32 SizeHint=0)
 	Buffer->Cursor = (Buffer->Size << FSharedBuffer::CursorShift) | FSharedBuffer::RefInit;
 	Buffer->Next = nullptr;
 	Buffer->Final = 0;
+	Buffer->bHasUncachedEvents = 0;
 
 	return Buffer;
 }
@@ -119,6 +125,90 @@ FNextSharedBuffer Writer_NextSharedBuffer(FSharedBuffer* Buffer, int32 RegionSta
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+#if UE_BUILD_DEBUG
+static void Writer_VerifySharedBufferData(const uint8* Data, uint32 Size)
+{
+	// The fast path below trusts FSharedBuffer::bHasUncachedEvents to skip the
+	// walk, so a buffer not flagged must not hold a mark, and the walk must land
+	// exactly on the end of the data or the marks would be read from the wrong
+	// bytes.
+	const uint8* const End = Data + Size;
+	const uint8* Cursor = Data;
+	while (Cursor + sizeof(FImportantEventHeader) <= End)
+	{
+		const auto* Header = (const FImportantEventHeader*)Cursor;
+		if (Header->Uid & FImportantEventHeader::UidFlag_Uncached)
+		{
+			// An uncached event was written to a buffer without flagging it. It
+			// would have been cached and sent with its mark set.
+			PLATFORM_BREAK();
+			return;
+		}
+		Cursor += sizeof(FImportantEventHeader) + Header->Size;
+	}
+
+	if (Cursor != End)
+	{
+		// The data is not a whole number of important events.
+		PLATFORM_BREAK();
+	}
+}
+#endif // UE_BUILD_DEBUG
+
+////////////////////////////////////////////////////////////////////////////////
+// Every byte of a shared buffer goes through here before it reaches the stream
+// or the cache, and nowhere else: the uncached marks live in the event headers
+// (see FImportantLogScope::EnterSharedBuffer()) and are only cleared here. The
+// marks are cleared before the data is sent, and only the runs of cached events
+// are copied to the cache. Buffers without uncached events are cached whole,
+// without walking the events.
+static void Writer_SendSharedBufferData(FSharedBuffer* Buffer, uint8* Data, uint32 Size)
+{
+	if (AtomicLoadRelaxed(&Buffer->bHasUncachedEvents) == 0)
+	{
+#if UE_BUILD_DEBUG
+		Writer_VerifySharedBufferData(Data, Size);
+#endif
+		Writer_CacheData(Data, Size);
+	}
+	else
+	{
+		uint8* const End = Data + Size;
+		uint8* CachedRunStart = Data;
+		uint8* Cursor = Data;
+		while (Cursor < End)
+		{
+			auto* Header = (FImportantEventHeader*)Cursor;
+			uint8* NextEvent = Cursor + sizeof(FImportantEventHeader) + Header->Size;
+			if (Header->Uid & FImportantEventHeader::UidFlag_Uncached)
+			{
+				Header->Uid &= ~FImportantEventHeader::UidFlag_Uncached;
+				if (Cursor > CachedRunStart)
+				{
+					Writer_CacheData(CachedRunStart, uint32(Cursor - CachedRunStart));
+				}
+				CachedRunStart = NextEvent;
+			}
+			Cursor = NextEvent;
+		}
+#if UE_BUILD_DEBUG
+		if (Cursor != End)
+		{
+			// The data is not a whole number of important events, so the marks
+			// were read from the wrong bytes.
+			PLATFORM_BREAK();
+		}
+#endif
+		if (End > CachedRunStart)
+		{
+			Writer_CacheData(CachedRunStart, uint32(End - CachedRunStart));
+		}
+	}
+
+	Writer_SendData(ETransportTid::Importants, Data, Size);
+}
+
+////////////////////////////////////////////////////////////////////////////////
 static void Writer_RetireSharedBufferImpl()
 {
 	// Send any unsent data.
@@ -129,7 +219,7 @@ static void Writer_RetireSharedBufferImpl()
 		AtomicAddRelaxed(&GTraceStatistics.BytesTraced, (uint64)SendSize);
 #endif
 
-		Writer_CacheData(Data, uint32(SendSize));
+		Writer_SendSharedBufferData(GTailBuffer, Data, uint32(SendSize));
 	}
 
 	FSharedBuffer* Temp = GTailBuffer->Next;
@@ -206,7 +296,7 @@ void Writer_UpdateSharedBuffers()
 		if (uint32 Sendable = PreSentBias - Cursor)
 		{
 			uint8* Data = (uint8*)(UPTRINT(HeadBuffer) - PreSentBias);
-			Writer_CacheData(Data, Sendable);
+			Writer_SendSharedBufferData(HeadBuffer, Data, Sendable);
 			GTailPreSent += Sendable;
 		}
 
@@ -234,4 +324,4 @@ void Writer_ShutdownSharedBuffers()
 } // namespace Trace
 } // namespace UE
 
-#endif // TRACE_PRIVATE_MINIMAL_ENABLED && UE_TRACE_ALLOW_IMPORTANTS
+#endif // TRACE_PRIVATE_MINIMAL_ENABLED

@@ -18,18 +18,21 @@ namespace Trace {
 ////////////////////////////////////////////////////////////////////////////////
 UE_TRACE_MINIMAL_CHANNEL_EXTERN(TraceLogChannel)
 
-UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, ThreadInfo, MaybeImportant|NoSync)
+// The thread events are uncached important events, written by the thread when it
+// registers (see ThreadRegister()) and by the writer for the threads in the
+// registry on a connection (see Writer_SendConnectionEvents()).
+UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, ThreadInfo, NoSync|Important|Uncached)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, ThreadId)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, SystemId)
 	UE_TRACE_MINIMAL_EVENT_FIELD(int32, SortHint)
 	UE_TRACE_MINIMAL_EVENT_FIELD(AnsiString, Name)
 UE_TRACE_MINIMAL_EVENT_END()
 
-UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, ThreadGroupBegin, MaybeImportant|NoSync)
+UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, ThreadGroupBegin, NoSync|Important|Uncached)
 	UE_TRACE_MINIMAL_EVENT_FIELD(AnsiString, Name)
 UE_TRACE_MINIMAL_EVENT_END()
 
-UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, ThreadGroupEnd, MaybeImportant|NoSync)
+UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, ThreadGroupEnd, NoSync|Important|Uncached)
 UE_TRACE_MINIMAL_EVENT_END()
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -43,7 +46,7 @@ struct FThreadEventsRegistrator
 	}
 };
 
-// Static registration to provoke event descriptions as these events can be first emitted after events have been described but sent in the same update loop.
+// Static registration so the events are described on connection, before they are first emitted.
 static FThreadEventsRegistrator GThreadEventsRegistrator;
 
 namespace Private
@@ -87,7 +90,7 @@ void LogStall(uint64 Start, uint64 End)
 
 void Writer_LogThreadInfo(uint32 ThreadId, uint32 SystemId, int32 SortHint, const ANSICHAR* Name, uint32 NameLen)
 {
-	UE_TRACE_MINIMAL_LOG($Trace, ThreadInfo, TraceLogChannel)
+	UE_TRACE_MINIMAL_LOG($Trace, ThreadInfo, TraceLogChannel, NameLen * sizeof(ANSICHAR))
 		<< ThreadInfo.ThreadId(ThreadId)
 		<< ThreadInfo.SystemId(SystemId)
 		<< ThreadInfo.SortHint(SortHint)
@@ -96,7 +99,7 @@ void Writer_LogThreadInfo(uint32 ThreadId, uint32 SystemId, int32 SortHint, cons
 
 void Writer_LogThreadGroupBegin(const ANSICHAR* GroupName, uint32 NameLen)
 {
-	UE_TRACE_MINIMAL_LOG($Trace, ThreadGroupBegin, TraceLogChannel)
+	UE_TRACE_MINIMAL_LOG($Trace, ThreadGroupBegin, TraceLogChannel, NameLen * sizeof(ANSICHAR))
 		<< ThreadGroupBegin.Name(GroupName, NameLen);
 }
 
@@ -335,24 +338,24 @@ void ThreadRegister(const TCHAR* Name, uint32 SystemId, int32 SortHint)
 	FProfilerScope _(__func__);
 
 	ANSICHAR NameA[96];
+	const uint32 ThreadId = Writer_GetThreadId();
+	const uint32 NameLen = ToAnsiCheap(NameA, Name);
 
-	uint32 ThreadId = Writer_GetThreadId();
-	uint32 NameLen = ToAnsiCheap(NameA, Name);
-
+	// The thread events are written to the shared buffers, so they are sent ahead
+	// of the events the thread writes from now on. They are not cached: the
+	// registry keeps the thread for the enumeration on the next connections.
 	const ANSICHAR* GroupName = Writer_AddThreadInfo(ThreadId, SystemId, SortHint, NameA);
-	if (Writer_IsTracing())
+	if (GroupName)
 	{
-		if (GroupName)
-		{
-			// We need to always emit the group the thread belongs to as we cannot guarantee thread synchronization.
-			Writer_LogThreadGroupBegin(GroupName, (uint32)strlen(GroupName) + 1);
-			Writer_LogThreadInfo(ThreadId, SystemId, SortHint, NameA, NameLen);
-			Writer_LogThreadGroupEnd();
-		}
-		else
-		{
-			Writer_LogThreadInfo(ThreadId, SystemId, SortHint, NameA, NameLen);
-		}
+		// The group is always emitted around the thread as the events of other
+		// threads can be interleaved with these in the shared buffers.
+		Writer_LogThreadGroupBegin(GroupName, (uint32)strlen(GroupName) + 1);
+		Writer_LogThreadInfo(ThreadId, SystemId, SortHint, NameA, NameLen);
+		Writer_LogThreadGroupEnd();
+	}
+	else
+	{
+		Writer_LogThreadInfo(ThreadId, SystemId, SortHint, NameA, NameLen);
 	}
 }
 

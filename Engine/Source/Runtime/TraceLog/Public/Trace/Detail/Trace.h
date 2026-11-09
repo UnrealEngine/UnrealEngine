@@ -93,6 +93,7 @@ class FChannel;
 			Important			= UE::Trace::Private::FEventInfo::Flag_Important, \
 			NoSync				= UE::Trace::Private::FEventInfo::Flag_NoSync, \
 			MaybeImportant		= UE::Trace::Private::FEventInfo::Flag_MaybeImportant, \
+			Uncached			= UE::Trace::Private::FEventInfo::Flag_Uncached, \
 			Definition8bit		= UE::Trace::Private::FEventInfo::Flag_Definition8, \
 			Definition16bit		= UE::Trace::Private::FEventInfo::Flag_Definition16, \
 			Definition32bit		= UE::Trace::Private::FEventInfo::Flag_Definition32, \
@@ -101,6 +102,7 @@ class FChannel;
 			PartialEventFlags	= (0, ##__VA_ARGS__), \
 		}; \
 		enum : bool { bIsImportant = ((0, ##__VA_ARGS__) & Important) != 0, bIsDefinition = ((0, ##__VA_ARGS__) & DefinitionBits) != 0,\
+		bIsUncached = ((0, ##__VA_ARGS__) & Uncached) != 0, \
 		bIsDefinition8 = ((0, ##__VA_ARGS__) & Definition8bit) != 0, \
 		bIsDefinition16 = ((0, ##__VA_ARGS__) & Definition16bit) != 0,\
 		bIsDefinition32 = ((0, ##__VA_ARGS__) & Definition32bit) != 0, \
@@ -163,7 +165,8 @@ class FChannel;
 		} \
 		typedef UE::Trace::TField<DefinitionId_Meta::Index + NumDefinitionFields, DefinitionId_Meta::Offset + DefinitionId_Meta::Size, UE::Trace::EventProps> EventProps_Meta; \
 		EventProps_Meta const EventProps_Private = {}; \
-		static_assert(bIsImportant == 0 || TRACE_PRIVATE_ALLOW_IMPORTANTS, "Important events are disabled in this configuration.");\
+		static_assert(bIsUncached == 0 || bIsImportant != 0, "Uncached events must be Important events.");\
+		static_assert(bIsImportant == 0 || bIsUncached != 0 || TRACE_PRIVATE_ALLOW_IMPORTANTS_CACHE, "Cached important events are disabled in this configuration. If possible, declare the event as Important|Uncached and write on every connection.");\
 		typedef std::conditional<bIsImportant != 0, UE::Trace::Private::FImportantLogScope, UE::Trace::Private::FLogScope>::type LogScopeType; \
 		explicit operator bool () const { return true; } \
 		enum { EventFlags = PartialEventFlags|((EventProps_Meta::NumAuxFields != 0) ? UE::Trace::Private::FEventInfo::Flag_MaybeHasAux : 0), }; \

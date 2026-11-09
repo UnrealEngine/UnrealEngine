@@ -9,9 +9,12 @@ namespace UE {
 namespace Trace {
 namespace Private {
 	
-#if TRACE_PRIVATE_MINIMAL_ENABLED && TRACE_PRIVATE_ALLOW_IMPORTANTS
+#if TRACE_PRIVATE_MINIMAL_ENABLED
 
 ////////////////////////////////////////////////////////////////////////////////
+// Writes events in the important events format into the shared buffers. The
+// uncached events written while the writer sends a connection's first events go
+// to its temporary buffer instead (see Writer_AllocateConnectionEvent()).
 class FImportantLogScope
 {
 public:
@@ -27,10 +30,13 @@ public:
 	struct FFieldSet;
 
 private:
-	AUTORTFM_OPEN static FImportantLogScope	EnterImpl(uint32 Uid, uint32 Size);
+	template <typename EventType>
+	AUTORTFM_OPEN static FImportantLogScope	EnterImpl(uint32 Size);
+	AUTORTFM_OPEN static FImportantLogScope	EnterSharedBuffer(uint32 Uid, uint32 Size, bool bUncached);
 	uint8*						Ptr;
 	int32						BufferOffset;
 	int32						AuxCursor;
+	bool						bInSharedBuffer;
 };
 
 #else
@@ -50,7 +56,7 @@ public:
 	struct FFieldSet;
 };
 
-#endif // TRACE_PRIVATE_MINIMAL_ENABLED && TRACE_PRIVATE_ALLOW_IMPORTANTS
+#endif // TRACE_PRIVATE_MINIMAL_ENABLED
 	
 } // namespace Private
 } // namespace Trace

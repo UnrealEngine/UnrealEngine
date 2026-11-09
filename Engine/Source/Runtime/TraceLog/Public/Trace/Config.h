@@ -113,12 +113,18 @@ static_assert(UE_TRACE_MINIMAL_ENABLED == 0 || UE_TRACE_ENABLED_SHIPPING_EXPERIM
 #endif
 
 /**
- * Control if important events are enabled.
+ * Control if important events are cached, to be sent on each new connection.
+ * Important events can always be declared; when the cache is disabled, only
+ * uncached ones (Important|Uncached), which are not stored and have to be written
+ * again for each new connection (ex. in the on-connection callback).
  */
-#if !defined(UE_TRACE_ALLOW_IMPORTANT_EVENTS)
-#	define TRACE_PRIVATE_ALLOW_IMPORTANTS TRACE_PRIVATE_FULL_ENABLED
+#if defined(UE_TRACE_ALLOW_IMPORTANT_EVENTS)
+#	error UE_TRACE_ALLOW_IMPORTANT_EVENTS has been replaced by UE_TRACE_ALLOW_IMPORTANT_EVENTS_CACHE
+#endif
+#if !defined(UE_TRACE_ALLOW_IMPORTANT_EVENTS_CACHE)
+#	define TRACE_PRIVATE_ALLOW_IMPORTANTS_CACHE TRACE_PRIVATE_FULL_ENABLED
 #else
-#	define TRACE_PRIVATE_ALLOW_IMPORTANTS UE_TRACE_ALLOW_IMPORTANT_EVENTS
+#	define TRACE_PRIVATE_ALLOW_IMPORTANTS_CACHE UE_TRACE_ALLOW_IMPORTANT_EVENTS_CACHE
 #endif
 
 /**

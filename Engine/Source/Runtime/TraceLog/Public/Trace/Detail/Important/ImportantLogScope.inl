@@ -15,13 +15,12 @@ namespace UE {
 namespace Trace {
 namespace Private {
 	
-#if TRACE_PRIVATE_MINIMAL_ENABLED && TRACE_PRIVATE_ALLOW_IMPORTANTS
+#if TRACE_PRIVATE_MINIMAL_ENABLED
 
 ////////////////////////////////////////////////////////////////////////////////
 extern TRACELOG_API FSharedBuffer* volatile GSharedBuffer;
 TRACELOG_API FNextSharedBuffer				Writer_NextSharedBuffer(FSharedBuffer*, int32, int32);
-
-
+TRACELOG_API uint8*							Writer_AllocateActiveSharedBufferRedirect(uint32 Uid, uint32 Size);
 
 ////////////////////////////////////////////////////////////////////////////////
 template <class T>
@@ -33,8 +32,7 @@ FORCENOINLINE FImportantLogScope FImportantLogScope::Enter(uint32 ArrayDataSize)
 	ArrayDataSize += 1; // for AuxDataTerminal
 
 	uint32 Size = T::GetSize();
-	uint32 Uid = T::GetUid() >> EKnownEventUids::_UidShift;
-	FImportantLogScope Ret = EnterImpl(Uid, Size + ArrayDataSize);
+	FImportantLogScope Ret = EnterImpl<T>(Size + ArrayDataSize);
 
 	Ret.AuxCursor += Size;
 	Ret.Ptr[Ret.AuxCursor] = uint8(EKnownEventUids::AuxDataTerminal);
@@ -48,12 +46,36 @@ inline FImportantLogScope FImportantLogScope::Enter()
 	static_assert(!(uint32(T::EventFlags) & uint32(FEventInfo::Flag_MaybeHasAux)), "Important trace events with array-type fields must be traced with UE_TRACE_LOG(Logger, Event, Channel, ArrayDataSize)");
 
 	uint32 Size = T::GetSize();
-	uint32 Uid = T::GetUid() >> EKnownEventUids::_UidShift;
-	return EnterImpl(Uid, Size);
+	return EnterImpl<T>(Size);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-inline FImportantLogScope FImportantLogScope::EnterImpl(uint32 Uid, uint32 Size)
+template <class T>
+inline FImportantLogScope FImportantLogScope::EnterImpl(uint32 Size)
+{
+	constexpr bool bUncached = (uint32(T::EventFlags) & uint32(FEventInfo::Flag_Uncached)) != 0;
+	const uint32 Uid = T::GetUid() >> EKnownEventUids::_UidShift;
+
+	if constexpr (bUncached)
+	{
+		// If a shared buffer redirect is active, allocate space from that ...
+		if (uint8* RedirectBufferPtr = Writer_AllocateActiveSharedBufferRedirect(Uid, Size))
+		{
+			FImportantLogScope Ret;
+			Ret.Ptr = RedirectBufferPtr;
+			Ret.BufferOffset = 0;
+			Ret.AuxCursor = 0;
+			Ret.bInSharedBuffer = false;
+			return Ret;
+		}
+	}
+
+	// ... otherwise we allocate from the regular shared buffer.
+	return EnterSharedBuffer(Uid, Size, bUncached);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+inline FImportantLogScope FImportantLogScope::EnterSharedBuffer(uint32 Uid, uint32 Size, bool bUncached)
 {
 	// Verify important event attachment can fit in transport packet.
 	constexpr uint32 MaxEventBodySize = UINT16_MAX - sizeof(FImportantEventHeader) - 4 /* sizeof(FTidPacket) */;
@@ -78,7 +100,14 @@ inline FImportantLogScope FImportantLogScope::EnterImpl(uint32 Uid, uint32 Size)
 	int32 Bias = (RegionStart >> FSharedBuffer::CursorShift);
 	uint8* Out = (uint8*)Buffer - Bias;
 
-	// Event header
+	// Event header. The uncached events are marked with the header's runtime flag
+	// for the worker, which clears it before the data is sent (see
+	// Writer_SendSharedBufferData()).
+	if (bUncached)
+	{
+		Uid |= FImportantEventHeader::UidFlag_Uncached;
+		AtomicStoreRelaxed(&(Buffer->bHasUncachedEvents), int16(1));
+	}
 	uint16 Values16[] = { uint16(Uid), uint16(Size) };
 	memcpy(Out, Values16, sizeof(Values16)); /* FImportantEventHeader::Uid,Size */
 
@@ -86,14 +115,18 @@ inline FImportantLogScope FImportantLogScope::EnterImpl(uint32 Uid, uint32 Size)
 	Ret.Ptr = Out + sizeof(FImportantEventHeader);
 	Ret.BufferOffset = int32(PTRINT(Buffer) - PTRINT(Ret.Ptr));
 	Ret.AuxCursor = 0;
+	Ret.bInSharedBuffer = true;
 	return Ret;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 inline void FImportantLogScope::operator += (const FImportantLogScope& Other) const
 {
-	auto* Buffer = (FSharedBuffer*)(Ptr + BufferOffset);
-	AtomicAddRelease(&(Buffer->Cursor), int32(FSharedBuffer::RefBit));
+	if (bInSharedBuffer)
+	{
+		auto* Buffer = (FSharedBuffer*)(Ptr + BufferOffset);
+		AtomicAddRelease(&(Buffer->Cursor), int32(FSharedBuffer::RefBit));
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -225,8 +258,8 @@ struct FImportantLogScope::FFieldSet<FieldMeta, TEventRef<DefinitionType>>
 	}
 };
 
-#else // TRACE_PRIVATE_MINIMAL_ENABLED && TRACE_PRIVATE_ALLOW_IMPORTANTS
-      
+#else // TRACE_PRIVATE_MINIMAL_ENABLED
+
 
 template <typename FieldMeta, typename Type>
 struct FImportantLogScope::FFieldSet
@@ -273,7 +306,7 @@ struct FImportantLogScope::FFieldSet<FieldMeta, TEventRef<DefinitionType>>
 };
 	
 
-#endif // TRACE_PRIVATE_MINIMAL_ENABLED && TRACE_PRIVATE_ALLOW_IMPORTANTS
+#endif // TRACE_PRIVATE_MINIMAL_ENABLED
 
 } // namespace Private
 } // namespace Trace

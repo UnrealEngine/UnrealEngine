@@ -27,6 +27,11 @@ struct FEventInfo
 		Flag_Definition32	= 1 << 5,
 		Flag_Definition64	= 1 << 6,
 		Flag_MaybeImportant	= 1 << 7,
+		// Important events that are not stored in the important cache, so they are
+		// not sent again on new connections unless their owner writes them again
+		// (ex. in the on-connection callback). Available whether the cache is
+		// enabled or not. Do not nest uncached events (e.g. emit another while writing a field)
+		Flag_Uncached		= 1 << 8,
 
 		DefinitionBits		= Flag_Definition8 | Flag_Definition16 | Flag_Definition32 | Flag_Definition64,
 	};

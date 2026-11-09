@@ -49,6 +49,7 @@ static FWriteBuffer						GNullWriteBuffer	= { {}, static_cast<uint16>(~0u), 0, 0
 thread_local FTlsState					GTlsState = {&GNullWriteBuffer, nullptr};
 static FWriteBuffer* __restrict			GActiveThreadList;	// = nullptr;
 T_ALIGN static FWriteBuffer* volatile	GNewThreadList;		// = nullptr;
+static FWriteBuffer* __restrict			GClaimedThreadList;	// = nullptr; see Writer_ClaimNewThreadBuffers()
 static FThreadBuffer*					GThreadBufferArray;	// = nullptr;
 static uint32							GThreadBufferArrayCapacity;	// = 0;
 #undef T_ALIGN
@@ -219,6 +220,30 @@ static bool Writer_DrainBuffer(uint32 ThreadId, FWriteBuffer* Buffer)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+void Writer_ClaimNewThreadBuffers()
+{
+	// Claim ownership of any new thread buffer lists. This is separate from
+	// Writer_DrainBuffers() so that it can happen before the shared buffers are
+	// sent: a thread registering before it writes its first event (see
+	// ThreadRegister()) writes its thread events to the shared buffers before its
+	// first buffer is added to the new threads list, so the thread events of a
+	// claimed thread are sent ahead of the events of its buffers.
+	FWriteBuffer* __restrict NewThreadCursor = AtomicExchangeAcquire(&GNewThreadList, (FWriteBuffer*)nullptr);
+
+	// Reverse the new threads list so they're more closely ordered by age
+	// when sent out.
+	while (NewThreadCursor != nullptr)
+	{
+		FWriteBuffer* __restrict NextThread = NewThreadCursor->NextThread;
+
+		NewThreadCursor->NextThread = GClaimedThreadList;
+		GClaimedThreadList = NewThreadCursor;
+
+		NewThreadCursor = NextThread;
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
 void Writer_DrainBuffers()
 {
 	FProfilerScope _(__func__);
@@ -236,22 +261,9 @@ void Writer_DrainBuffers()
 		}
 	};
 
-	// Claim ownership of any new thread buffer lists
-	FWriteBuffer* __restrict NewThreadList = AtomicExchangeAcquire(&GNewThreadList, (FWriteBuffer*)nullptr);
-
-	// Reverse the new threads list so they're more closely ordered by age
-	// when sent out.
-	FWriteBuffer* __restrict NewThreadCursor = NewThreadList;
-	NewThreadList = nullptr;
-	while (NewThreadCursor != nullptr)
-	{
-		FWriteBuffer* __restrict NextThread = NewThreadCursor->NextThread;
-
-		NewThreadCursor->NextThread = NewThreadList;
-		NewThreadList = NewThreadCursor;
-
-		NewThreadCursor = NextThread;
-	}
+	// The new threads claimed by Writer_ClaimNewThreadBuffers().
+	FWriteBuffer* __restrict NewThreadList = GClaimedThreadList;
+	GClaimedThreadList = nullptr;
 
 	FRetireList RetireList;
 	uint32 RetiredCount = 0;

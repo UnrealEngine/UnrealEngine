@@ -53,21 +53,31 @@ struct EKnownEventUids
 };
 
 ////////////////////////////////////////////////////////////////////////////////
+#pragma pack(push, 1)
 struct FEventHeader
 {
 	uint16		Uid;
 	uint8		Data[];
 };
+#pragma pack(pop)
 static_assert(sizeof(FEventHeader) == 2, "Struct layout assumption doesn't match expectation");
 
 ////////////////////////////////////////////////////////////////////////////////
+#pragma pack(push, 1)
 struct FImportantEventHeader
 {
+	// The top bit of Uid is reserved for the runtime, to indicate caching. 
+	// It is not written to the wire format. Readers may use mask to make sure.
+	static const uint16 UidFlag_Uncached	= 1 << 15;
+	static const uint16 UidMask				= UidFlag_Uncached - 1;
+
 	uint16		Uid;
 	uint16		Size;
 	uint8		Data[];
 };
+#pragma pack(pop)
 static_assert(sizeof(FImportantEventHeader) == 4, "Struct layout assumption doesn't match expectation");
+static_assert(EKnownEventUids::Max <= FImportantEventHeader::UidMask, "Uids must not overlap the reserved bit of FImportantEventHeader::Uid");
 
 ////////////////////////////////////////////////////////////////////////////////
 #pragma pack(push, 1)

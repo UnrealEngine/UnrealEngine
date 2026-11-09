@@ -3976,7 +3976,9 @@ int32 FProtocol5Stage::ParseImportantEvents(FStreamReader& Reader, EventDescArra
 			return 1;
 		}
 
-		uint32 Uid = Header->Uid;
+		// This is not strictly needed as the bit is stripped before
+		// going to the wire format.
+		uint32 Uid = Header->Uid & FImportantEventHeader::UidMask;
 
 		FEventDesc EventDesc;
 		EventDesc.Serial = ESerial::Ignored;

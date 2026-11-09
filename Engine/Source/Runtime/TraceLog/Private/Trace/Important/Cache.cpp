@@ -2,7 +2,7 @@
 
 #include "Trace/Config.h"
 
-#if TRACE_PRIVATE_MINIMAL_ENABLED && TRACE_PRIVATE_ALLOW_IMPORTANTS
+#if TRACE_PRIVATE_MINIMAL_ENABLED && TRACE_PRIVATE_ALLOW_IMPORTANTS_CACHE
 
 #include "Trace/Platform.h"
 #include "Trace/Detail/Atomic.h"
@@ -128,8 +128,6 @@ void Writer_CacheData(uint8* Data, uint32 Size)
 {
 	FProfilerScope _(__func__);
 
-	Writer_SendData(ETransportTid::Importants, Data, Size);
-
 	if (GCacheCollector == nullptr)
 	{
 		return;
@@ -225,4 +223,4 @@ void Writer_ShutdownCache()
 } // namespace Trace
 } // namespace UE
 
-#endif // TRACE_PRIVATE_MINIMAL_ENABLED && TRACE_PRIVATE_ALLOW_IMPORTANTS
+#endif // TRACE_PRIVATE_MINIMAL_ENABLED && TRACE_PRIVATE_ALLOW_IMPORTANTS_CACHE

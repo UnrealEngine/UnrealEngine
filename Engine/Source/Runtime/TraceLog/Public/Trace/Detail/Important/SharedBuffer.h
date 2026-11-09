@@ -5,7 +5,7 @@
 #include "HAL/Platform.h"
 #include "Trace/Config.h"
 
-#if TRACE_PRIVATE_MINIMAL_ENABLED && TRACE_PRIVATE_ALLOW_IMPORTANTS
+#if TRACE_PRIVATE_MINIMAL_ENABLED
 
 namespace UE {
 namespace Trace {
@@ -22,7 +22,8 @@ struct FSharedBuffer
 	int32 volatile	Cursor; // also packs in a ref count.
 	uint32			Size;
 	uint32			Final;
-	uint32			_Unused;
+	int16 volatile	bHasUncachedEvents; // non-zero once an uncached event has been written to the buffer
+	uint16			Unused;
 	FSharedBuffer*	Next;
 };
 
@@ -37,4 +38,4 @@ struct FNextSharedBuffer
 } // namespace Trace
 } // namespace UE
 
-#endif // TRACE_PRIVATE_MINIMAL_ENABLED && TRACE_PRIVATE_ALLOW_IMPORTANTS
+#endif // TRACE_PRIVATE_MINIMAL_ENABLED
