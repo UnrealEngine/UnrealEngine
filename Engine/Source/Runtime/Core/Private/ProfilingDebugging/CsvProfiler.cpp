@@ -4382,30 +4382,32 @@ bool FCsvProfiler::TryEndCaptureInternal(const FCsvCaptureCommand& CurrentComman
 			return false;
 		}
 
-		UE_LOGF(LogCsvProfiler, Display, "Capture Stop requested");
+		if (GCsvProfilerIsCapturing)
+		{
+			UE_LOGF(LogCsvProfiler, Display, "Capture Stop requested");
 
-		// signal external profiler that we are done
-		OnCSVProfileEndDelegate.Broadcast();
+			// signal external profiler that we are done
+			OnCSVProfileEndDelegate.Broadcast();
 
 #if CSV_PROFILER_ALLOW_DEBUG_FEATURES
-		// Run EndCaptureExecCmds inline via ProcessUserConsoleInput rather than deferring to the next frame's exec commands: the last captured frame 
-		// is complete by now and there may not be another frame if the capture ended due to engine exit.
-		// Re-entry while the file is still writing (e.g. a forced flush) must not run them again
-		if (GCsvProfilerIsCapturing && GCsvEndCaptureExecCmds)
-		{
-			for (const FString& Command : *GCsvEndCaptureExecCmds)
+			// Run EndCaptureExecCmds inline via ProcessUserConsoleInput rather than deferring to the next frame's exec commands: the last captured frame
+			// is complete by now and there may not be another frame if the capture ended due to engine exit.
+			if (GCsvEndCaptureExecCmds)
 			{
-				UE_LOGF(LogCsvProfiler, Display, "Executing CsvEndCaptureExecCommand : %ls", *Command);
-				IConsoleManager::Get().ProcessUserConsoleInput(*Command, *GLog, nullptr);
+				for (const FString& Command : *GCsvEndCaptureExecCmds)
+				{
+					UE_LOGF(LogCsvProfiler, Display, "Executing CsvEndCaptureExecCommand : %ls", *Command);
+					IConsoleManager::Get().ProcessUserConsoleInput(*Command, *GLog, nullptr);
+				}
 			}
-		}
 #endif
 
-		// Signal to the processing thread to write the file out (if we have one).
-		GCsvProfilerIsWritingFile = true;
-		GCsvProfilerIsCapturing = false;
+			// Signal to the processing thread to write the file out (if we have one).
+			GCsvProfilerIsWritingFile = true;
+			GCsvProfilerIsCapturing = false;
 
-		TRACE_CSV_PROFILER_END_CAPTURE();
+			TRACE_CSV_PROFILER_END_CAPTURE();
+		}
 
 		if (!ProcessingThread)
 		{
