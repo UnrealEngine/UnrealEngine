@@ -513,10 +513,15 @@ bool FElectraVideoDecoderCommon_Android::GetVideoInfoFromOptions(const FInputAcc
 				if (!DCR.GetSequenceParameterSets().IsEmpty() && !DCR.GetPictureParameterSets().IsEmpty())
 				{
 					CurrentCSD.CSD = DCR.GetCodecSpecificData();
-					CurrentCSD.CSD0 = DCR.GetSequenceParameterSets()[0];
-					CurrentCSD.CSD1 = DCR.GetPictureParameterSets()[0];
+					// MediaCodec expects csd-0 (SPS) and csd-1 (PPS) in Annex-B format, i.e. with a start code.
+					// The parameter sets in the DCR are raw NAL units without one, so we have to prepend it.
+					static const uint8 StartCode[4] = { 0, 0, 0, 1 };
+					CurrentCSD.CSD0.Append(StartCode, UE_ARRAY_COUNT(StartCode));
+					CurrentCSD.CSD0.Append(DCR.GetSequenceParameterSets()[0]);
+					CurrentCSD.CSD1.Append(StartCode, UE_ARRAY_COUNT(StartCode));
+					CurrentCSD.CSD1.Append(DCR.GetPictureParameterSets()[0]);
 					ElectraDecodersUtil::MPEG::H264::FSequenceParameterSet SPS;
-					if (ElectraDecodersUtil::MPEG::H264::ParseSequenceParameterSet(SPS, CurrentCSD.CSD0))
+					if (ElectraDecodersUtil::MPEG::H264::ParseSequenceParameterSet(SPS, DCR.GetSequenceParameterSets()[0]))
 					{
 						CurrentVideoInfo.Width = SPS.GetWidth();
 						CurrentVideoInfo.Height = SPS.GetHeight();

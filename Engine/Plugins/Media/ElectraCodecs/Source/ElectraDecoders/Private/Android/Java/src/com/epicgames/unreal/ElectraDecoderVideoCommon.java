@@ -231,18 +231,21 @@ public class ElectraDecoderVideoCommon
 				Format.setInteger(MediaFormat.KEY_MAX_WIDTH, MaxWidth);
 				Format.setInteger(MediaFormat.KEY_MAX_HEIGHT, MaxHeight);
 			}
-
-			// Set the given CSD in the configuration.
-			if (InCreateParams.CSD0 != null && InCreateParams.CSD0.length != 0)
+			else
 			{
-				ByteBuffer Csd0 = ByteBuffer.wrap(InCreateParams.CSD0);
-				Format.setByteBuffer("csd-0", Csd0);
-				// Set CSD1 only when it exists and we have set CSD0. This is used by H.264
-				// only, which puts the PPS there. Other codecs have everything in CSD0.
-				if (InCreateParams.CSD1 != null && InCreateParams.CSD1.length != 0)
+				// Non-adaptive decoders need the CSD set in the configuration.
+				// Adaptive decoders get the CSD inband, prepended to every sync sample.
+				if (InCreateParams.CSD0 != null && InCreateParams.CSD0.length != 0)
 				{
-					ByteBuffer Csd1 = ByteBuffer.wrap(InCreateParams.CSD1);
-					Format.setByteBuffer("csd-1", Csd1);
+					ByteBuffer Csd0 = ByteBuffer.wrap(InCreateParams.CSD0);
+					Format.setByteBuffer("csd-0", Csd0);
+					// Set CSD1 only when it exists and we have set CSD0. This is used by H.264
+					// only, which puts the PPS there. Other codecs have everything in CSD0.
+					if (InCreateParams.CSD1 != null && InCreateParams.CSD1.length != 0)
+					{
+						ByteBuffer Csd1 = ByteBuffer.wrap(InCreateParams.CSD1);
+						Format.setByteBuffer("csd-1", Csd1);
+					}
 				}
 			}
 			// Ask for low-latency.
