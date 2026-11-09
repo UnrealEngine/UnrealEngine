@@ -86,17 +86,19 @@ It is cooked only with **Target desktop tier** (`bTargetDesktopTier=True`, off b
 (`?tier=desktop`).
 
 **Target defaults (no Target.cs edits needed).** The platform turns off, for every Wasm target, what a browser tab cannot use:
-ICU, CEF, ISPC, Live Coding, AutoRTFM, perf counters, the rewind debugger, trace's secure connection, the Chaos
-Visual Debugger, Asio SSL and IoStore on demand (`UEBuildWasm.cs`). The ones after Live Coding are defaults: a game's
+CEF, ISPC, Live Coding, AutoRTFM, perf counters, the rewind debugger, trace's secure connection, the Chaos
+Visual Debugger, Asio SSL and IoStore on demand, and it builds every Wasm target without ICU (`UEBuildWasm.cs`; below). The
+ones after Live Coding are defaults: a game's
 Target.cs can turn one back on inside `if (Platform.ToString() == "Wasm")`. Server code (`bWithServerCode`) stays on, as on
 other platforms: `WITH_SERVER_CODE` also gates standalone authority code (game mode rules, damage, bots, session hosting); a
 game that runs none of it can set `bWithServerCode = false` for Wasm to save code size. These stay the game's choice: navmesh
 (`bCompileRecast`; Top Down uses it), the gameplay debugger, `bUseLoggingInShipping` (the web harness reads the log of a
 Shipping run only with it) and `UE_ALLOW_MAP_OVERRIDE_IN_SHIPPING=1` (lets the page's `?args=` pick the map in Shipping).
 A cook keeps the stationary lights' shadow maps on every tier, and mesh distance fields for a desktop-tier project only.
-Without ICU nothing reads the ICU data, so the `[WasmICUData]` rule in `Config/BaseWasmPakFileRules.ini` keeps
-`Engine/Content/Internationalization` out of the paks (about 8 MB of Brotli download with the `All` preset); a project that
-builds ICU for Wasm sets `bDisabled=true` in that section of its `Config/DefaultPakFileRules.ini`.
+Without ICU a web build has only the invariant culture: `-culture=`, the browser language and the staged .locres do not
+change its text, numbers or dates, and no translation applies ([PageContract.md](PageContract.md), Accessibility and
+language). Nothing reads the ICU data either, so a stage leaves `Engine/Content/Internationalization` out (about 8 MB of
+Brotli download with the `All` preset).
 
 **Installed (Launcher) engine.** It compiles the engine's modules once, for its own UnrealGame target with the defaults
 above, and links them into every game, so a Target.cs setting that changes how engine code compiles needs a source build of
