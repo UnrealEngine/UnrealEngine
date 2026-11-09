@@ -27,8 +27,10 @@
 #include "Input/Reply.h"
 #include "Interfaces/IEmbeddingProvider.h"
 #include "Interfaces/IVectorIndex.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Modules/ModuleManager.h"
+#include "SAssetView.h"
 #include "Settings/ContentBrowserSettings.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateColor.h"
@@ -49,7 +51,32 @@ namespace UE::SemanticSearch::ContentBrowser
 	using namespace UE::Editor::ContentBrowser::Extension;
 	using namespace UE::SemanticSearch;
 
-	static bool bIsAIActive = false;
+	/** True if the asset view has a search override and it's on. */
+	static bool IsSearchOverrideActive(const TSharedPtr<SAssetView>& AssetView)
+	{
+		if (!AssetView)
+		{
+			return false;
+		}
+		const TSharedPtr<ICBSearchOverrideInstance>& SearchOverride = AssetView->GetAssetSearchOverride();
+		return SearchOverride && SearchOverride->IsOverrideActive();
+	}
+
+	/** Editor per-project setting holding whether semantic search was last left on, which new views start with. */
+	static const TCHAR* RememberedStateSection = TEXT("SemanticSearch.ContentBrowser");
+	static const TCHAR* RememberedStateKey = TEXT("bSemanticSearchActive");
+
+	static bool WasSemanticSearchLeftActive()
+	{
+		bool bActive = false;
+		GConfig->GetBool(RememberedStateSection, RememberedStateKey, bActive, GEditorPerProjectIni);
+		return bActive;
+	}
+
+	static void RememberSemanticSearchActive(bool bActive)
+	{
+		GConfig->SetBool(RememberedStateSection, RememberedStateKey, bActive, GEditorPerProjectIni);
+	}
 
 namespace Private
 {
@@ -159,21 +186,66 @@ namespace Private
 	public:
 		virtual TSharedRef<SWidget> GetOverrideModeToggleWidget() override;
 
+		/** Starts the view in the state semantic search was last left in, or restores that state once the feature is enabled. */
+		void StartInRememberedState()
+		{
+			bActiveWhenEnabled = WasSemanticSearchLeftActive();
+			if (bActiveWhenEnabled && ISemanticSearchModule::IsEnabled())
+			{
+				ToggleOverride();
+			}
+		}
+
 		void OnFeatureEnabledChanged()
 		{
 			if (!ISemanticSearchModule::IsEnabled())
 			{
+				bActiveWhenEnabled = IsOverrideActive();
 				ActiveQuery = FText::GetEmpty();
 				OnFilteringResetImplementation();
-				bIsAIActive = false;
 				if (IsOverrideActive())
 				{
 					ToggleOverride();
 				}
 			}
+			else if (bActiveWhenEnabled && !IsOverrideActive())
+			{
+				ToggleOverride();
+			}
+		}
+
+		/** Drops the current pass's in-flight work, so nothing it returns reaches the view after the override turns off. */
+		void CancelInFlightSearch()
+		{
+			++ActiveEpoch;
+			CancelDebounce();
+			PendingQueryEmbedding.Reset();
+			bHasInFlightRequest = false;
+			bSemanticPassPending = false;
+			// The view refilters before it shows results again, so a re-enable counts as pending until that runs.
+			bAllKnownItemsAvailable = false;
+			ScoreStore->Clear();
 		}
 
 		virtual bool HasPendingResults() const override { return bHasInFlightRequest; }
+
+		// Pending while a query change waits for its filter reset, while the view is still collecting items for phase 1,
+		// while the semantic pass is out, and while phase 2's items wait to be drained and re-sorted into the view.
+		virtual bool IsSearchPending() const override
+		{
+			return bQueryChangePending
+				|| (!ActiveQuery.IsEmpty() && (!bAllKnownItemsAvailable || bSemanticPassPending || bHasInFlightRequest));
+		}
+
+		virtual TSharedPtr<SWidget> MakeItemExtraStateIcon(const FAssetData& AssetData) override
+		{
+			return MakeScoreBadgeWidget(ScoreStore, AssetData);
+		}
+
+		virtual TSharedPtr<SWidget> MakeItemExtraStateToolTip(const FAssetData& AssetData) override
+		{
+			return MakeScoreToolTipWidget(ScoreStore, AssetData);
+		}
 
 		// Live search: lexical re-runs every keystroke; the embedding call is debounced.
 		virtual void OnSearchTextChanged(const FText& NewText) override
@@ -185,6 +257,7 @@ namespace Private
 
 			bDebounceNextSemantic = true;
 			ActiveQuery = NewText;
+			bQueryChangePending = true;
 			RequestQuickFrontendListRefresh();
 		}
 
@@ -196,6 +269,7 @@ namespace Private
 			if (!NewText.EqualTo(ActiveQuery))
 			{
 				ActiveQuery = NewText;
+				bQueryChangePending = true;
 				RequestQuickFrontendListRefresh();
 				return;
 			}
@@ -367,7 +441,9 @@ namespace Private
 			ItemScoreByID.Reset();
 			PendingFinalizeTicks = 0;
 			CancelDebounce();
-			FSearchResultScoreStore::Get().Clear();
+			ScoreStore->Clear();
+			bQueryChangePending = false;
+			bSemanticPassPending = !ActiveQuery.IsEmpty();
 
 			if (ActiveQuery.IsEmpty())
 			{
@@ -459,7 +535,8 @@ namespace Private
 			LastMatchedIDs.Reset();
 			bHasActiveResults = true;
 			bHasInFlightRequest = false;
-			FSearchResultScoreStore::Get().Clear();
+			bSemanticPassPending = false;
+			ScoreStore->Clear();
 		}
 
 		void SubmitQueryAsync(FString QueryText)
@@ -496,6 +573,7 @@ namespace Private
 				// No semantic pass will run. The pass finalizes at OnAllKnownItemsAvailable, so
 				// phase-1 lexical results stand and the spinner clears on their own.
 				bHasActiveResults = true;
+				bSemanticPassPending = false;
 				return;
 			}
 
@@ -531,6 +609,7 @@ namespace Private
 						UE_LOGF(LogSemanticSearchCB, Warning, "Query embedding failed: %ls", *Response.ErrorMessage);
 						// Let the finalize branch end the pass; keep any phase-1 lexical results.
 						Self->bHasActiveResults = true;
+						Self->bSemanticPassPending = false;
 					}
 				});
 			}, nullptr);
@@ -561,6 +640,7 @@ namespace Private
 				// Nothing to publish: let the finalize branch end the pass, else the spinner
 				// sticks with bHasInFlightRequest never clearing.
 				bHasActiveResults = true;
+				bSemanticPassPending = false;
 				return;
 			}
 
@@ -782,13 +862,14 @@ namespace Private
 											{
 												GTSelf->ItemScoreByID.FindOrAdd(ScoreEntryIDs[i]) += ScoreEntryValues[i].RRFScore;
 											}
-											FSearchResultScoreStore::Get().Set(MoveTemp(ScoreEntryIDs), MoveTemp(ScoreEntryValues), MoveTemp(ScoreHashTable));
+											GTSelf->ScoreStore->Set(MoveTemp(ScoreEntryIDs), MoveTemp(ScoreEntryValues), MoveTemp(ScoreHashTable));
 
 											// Eager-fetch captions + keywords for the tooltip. DDC hits are cheap;
 											// a miss triggers a rebuild but indexed assets should be cached.
 											const FAssetIndexingContext Context = FAssetProcessorManager::Get().CaptureIndexingContext();
+											TWeakPtr<FSearchResultScoreStore> WeakScoreStore = GTSelf->ScoreStore;
 											DispatchBackgroundOrInline(
-												[Context, Scores = MoveTemp(Scores)]() mutable
+												[Context, WeakScoreStore, Scores = MoveTemp(Scores)]() mutable
 												{
 													FAssetProcessorManager& Manager = FAssetProcessorManager::Get();
 													for (FScoreEntry& Entry : Scores)
@@ -799,16 +880,19 @@ namespace Private
 														}
 														const int64 AssetID = Entry.ID;
 														Manager.GetCaptionData(Entry.AssetData, Context,
-															[AssetID](FAssetCaptionResult&& Result, FString&& Error, EAssetIndexFailureReason Reason)
+															[AssetID, WeakScoreStore](FAssetCaptionResult&& Result, FString&& Error, EAssetIndexFailureReason Reason)
 															{
 																if (!Error.IsEmpty())
 																{
 																	return;
 																}
 																AsyncTask(ENamedThreads::GameThread,
-																	[AssetID, Caption = MoveTemp(Result.Caption), Keywords = MoveTemp(Result.Keywords)]() mutable
+																	[AssetID, WeakScoreStore, Caption = MoveTemp(Result.Caption), Keywords = MoveTemp(Result.Keywords)]() mutable
 																	{
-																		FSearchResultScoreStore::Get().UpdateMetadata(AssetID, MoveTemp(Caption), MoveTemp(Keywords));
+																		if (TSharedPtr<FSearchResultScoreStore> ScoreStore = WeakScoreStore.Pin())
+																		{
+																			ScoreStore->UpdateMetadata(AssetID, MoveTemp(Caption), MoveTemp(Keywords));
+																		}
 																	});
 															});
 													}
@@ -825,6 +909,7 @@ namespace Private
 											// PublishItemsOnce returns 0, we leave the view idle, and there is no
 											// re-sort, no progress-bar cycle, and no flicker.
 											GTSelf->bHasActiveResults = true;
+											GTSelf->bSemanticPassPending = false;
 											const int32 NumNewlyPublished = GTSelf->PublishItemsOnce(HybridItems, HybridIDs);
 											if (NumNewlyPublished > 0)
 											{
@@ -1055,6 +1140,15 @@ namespace Private
 		bool bDebounceNextSemantic = false;
 		bool bIsSimilaritySearch = false;
 		bool bAllKnownItemsAvailable = false;
+		// The query changed and the filter reset that starts its pass hasn't run yet.
+		bool bQueryChangePending = false;
+		// The pass's semantic search hasn't finished (or been found to have nothing to do) yet.
+		bool bSemanticPassPending = false;
+		// Whether the override turns on when the feature is enabled: its state when the feature was last disabled,
+		// or for a view created while disabled, the remembered state.
+		bool bActiveWhenEnabled = false;
+		// Scores of this view's results, which its item badges and tooltips read.
+		TSharedRef<FSearchResultScoreStore> ScoreStore = MakeShared<FSearchResultScoreStore>();
 	};
 
 	// ---------------------------------------------------------------------------
@@ -1066,6 +1160,7 @@ namespace Private
 		{
 			TSharedRef<FSemanticSearchAssetViewOverride> Instance = MakeShared<FSemanticSearchAssetViewOverride>();
 			ISemanticSearchModule::OnEnabledChanged().AddSP(Instance, &FSemanticSearchAssetViewOverride::OnFeatureEnabledChanged);
+			Instance->StartInRememberedState();
 			return Instance;
 		}
 	};
@@ -1074,6 +1169,9 @@ namespace Private
 
 	TSharedRef<SWidget> FSemanticSearchAssetViewOverride::GetOverrideModeToggleWidget()
 	{
+		// The view that owns the instance also owns this widget, but a tooltip or focus path can keep the widget
+		// alive a little longer, so it holds the instance weakly.
+		TWeakPtr<FSemanticSearchAssetViewOverride> WeakSelf = AsShared();
 		return SNew(SButton)
 			.Visibility_Lambda([]()
 			{
@@ -1082,22 +1180,25 @@ namespace Private
 			.ButtonStyle(FAppStyle::Get(), "HoverOnlyButton")
 			.ContentPadding(FMargin(4.f, 0.f))
 			.ToolTipText(NSLOCTEXT("SemanticSearch", "ToggleButtonTooltip", "Toggle semantic search"))
-			.OnClicked_Lambda([this]()
+			.OnClicked_Lambda([WeakSelf]()
 			{
-				if (!ISemanticSearchModule::IsEnabled())
+				TSharedPtr<FSemanticSearchAssetViewOverride> Self = WeakSelf.Pin();
+				if (!Self || !ISemanticSearchModule::IsEnabled())
 				{
 					return FReply::Handled();
 				}
-				ToggleOverride();
-				bIsAIActive = IsOverrideActive();
-				if (bIsAIActive)
+				Self->ToggleOverride();
+				const bool bActive = Self->IsOverrideActive();
+				RememberSemanticSearchActive(bActive);
+				if (bActive)
 				{
-					RequestQuickFrontendListRefresh();
+					Self->RequestQuickFrontendListRefresh();
 				}
 				else
 				{
-					// Tile badges visibility-poll the store; clearing it hides them on next paint.
-					FSearchResultScoreStore::Get().Clear();
+					// The asset view stops resetting the override while it's off, so drop its pending work here.
+					// Tile badges visibility-poll the store, which this clears, so they hide on next paint.
+					Self->CancelInFlightSearch();
 				}
 				return FReply::Handled();
 			})
@@ -1105,9 +1206,10 @@ namespace Private
 				SNew(STextBlock)
 				.TextStyle(FAppStyle::Get(), "SmallText")
 				.Text(NSLOCTEXT("SemanticSearch", "ToggleButtonLabel", "AI"))
-				.ColorAndOpacity_Lambda([this]()
+				.ColorAndOpacity_Lambda([WeakSelf]()
 				{
-					return IsOverrideActive()
+					TSharedPtr<FSemanticSearchAssetViewOverride> Self = WeakSelf.Pin();
+					return Self && Self->IsOverrideActive()
 						? FSlateColor(FLinearColor(0.f, 0.8f, 1.f))
 						: FSlateColor::UseForeground();
 				})
@@ -1189,15 +1291,17 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 					};
 
 					const FSlateBrush* RefreshIcon = FAppStyle::GetBrush("SourceControl.Actions.Refresh");
+					const TWeakPtr<SAssetView> WeakAssetView = Context->AssetView;
 
 					FToolMenuEntry& Entry = InSection.AddEntry(
 						FToolMenuEntry::InitWidget(
 							"SemanticSearchStatsEntry",
 							SNew(SBox)
 							.Padding(FMargin(4.f, 0.f, 4.f, 0.f))
-							.Visibility_Lambda([]()
+							.Visibility_Lambda([WeakAssetView]()
 							{
-								return UE::SemanticSearch::ISemanticSearchModule::IsEnabled() && UE::SemanticSearch::ContentBrowser::bIsAIActive
+								return UE::SemanticSearch::ISemanticSearchModule::IsEnabled()
+									&& UE::SemanticSearch::ContentBrowser::IsSearchOverrideActive(WeakAssetView.Pin())
 									? EVisibility::Visible
 									: EVisibility::Collapsed;
 							})
@@ -1357,7 +1461,9 @@ static FDelayedAutoRegisterHelper SemanticSearchFindSimilarContextMenu(
 						return;
 					}
 
-					if (!UE::SemanticSearch::ISemanticSearchModule::IsEnabled() || !UE::SemanticSearch::ContentBrowser::bIsAIActive)
+					const TSharedPtr<SAssetView> AssetView = Context->AssetView.Pin();
+					if (!UE::SemanticSearch::ISemanticSearchModule::IsEnabled()
+						|| !UE::SemanticSearch::ContentBrowser::IsSearchOverrideActive(AssetView))
 					{
 						return;
 					}
@@ -1368,16 +1474,20 @@ static FDelayedAutoRegisterHelper SemanticSearchFindSimilarContextMenu(
 						return;
 					}
 
+					// Search in the view the menu was opened from, which may not be the primary Content Browser.
+					const TWeakPtr<UE::Editor::ContentBrowser::Extension::ICBSearchOverrideInstance> WeakSearchOverride = AssetView->GetAssetSearchOverride();
 					InSection.AddMenuEntry(
 						"FindSimilar",
 						NSLOCTEXT("SemanticSearch", "FindSimilarLabel", "Find Similar"),
 						NSLOCTEXT("SemanticSearch", "FindSimilarTooltip", "Find semantically similar assets using the embedding index"),
 						FSlateIcon(),
-						FUIAction(FExecuteAction::CreateLambda([SelectedAsset]()
+						FUIAction(FExecuteAction::CreateLambda([SelectedAsset, WeakSearchOverride]()
 						{
-							FContentBrowserModule& CBModule = FModuleManager::GetModuleChecked<FContentBrowserModule>("ContentBrowser");
-							FString Command = FString::Printf(TEXT("/find-similar %s"), *SelectedAsset.GetObjectPathString());
-							CBModule.Get().SetSearchText(FText::FromString(Command));
+							if (const TSharedPtr<UE::Editor::ContentBrowser::Extension::ICBSearchOverrideInstance> SearchOverride = WeakSearchOverride.Pin())
+							{
+								const FString Command = FString::Printf(TEXT("/find-similar %s"), *SelectedAsset.GetObjectPathString());
+								SearchOverride->RequestSearchText(FText::FromString(Command));
+							}
 						}))
 					);
 				}));

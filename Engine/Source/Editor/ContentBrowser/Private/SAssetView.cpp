@@ -5180,6 +5180,7 @@ TSharedRef<ITableRow> SAssetView::MakeListViewWidget(TSharedPtr<FAssetViewItem> 
 					.OnGetCustomAssetToolTip(OnGetCustomAssetToolTip)
 					.OnVisualizeAssetToolTip(OnVisualizeAssetToolTip)
 					.OnAssetToolTipClosing(OnAssetToolTipClosing)
+					.SearchOverride(AssetSearchOverride)
 					.ShowAssetAccessSpecifier(bShowAssetAccessSpecifier)
 			);
 	}
@@ -5265,6 +5266,7 @@ TSharedRef<ITableRow> SAssetView::MakeTileViewWidget(TSharedPtr<FAssetViewItem> 
 			.OnGetCustomAssetToolTip(OnGetCustomAssetToolTip)
 			.OnVisualizeAssetToolTip( OnVisualizeAssetToolTip )
 			.OnAssetToolTipClosing( OnAssetToolTipClosing )
+			.SearchOverride(AssetSearchOverride)
 			.ShowType(bShowTypeInTileView)
 			.ShowAssetAccessSpecifier(bShowAssetAccessSpecifier)
 			.AddMetaData<FTagMetaData>(AssetItem->GetItem().GetItemName());

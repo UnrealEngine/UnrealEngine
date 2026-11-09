@@ -18,6 +18,7 @@
 #include "CollectionManagerModule.h"
 #include "CollectionManagerTypes.h"
 #include "Experimental/ContentBrowserExtensionUtils.h"
+#include "Experimental/ContentBrowserSearchOverride.h"
 #include "CollectionViewUtils.h"
 #include "Containers/Map.h"
 #include "Containers/StringFwd.h"
@@ -420,6 +421,7 @@ void SAssetViewItem::Construct( const FArguments& InArgs )
 	OnAssetToolTipClosing = InArgs._OnAssetToolTipClosing;
 	IsSelected = InArgs._IsSelected;
 	bShowAssetAccessSpecifier = InArgs._ShowAssetAccessSpecifier;
+	SearchOverride = InArgs._SearchOverride;
 
 	AssetAccessSpecifierIconBox = SNew(SBox);
 
@@ -731,7 +733,8 @@ TSharedRef<SWidget> SAssetViewItem::GenerateSourceControlIconWidget()
 TSharedRef<SWidget> SAssetViewItem::GenerateExtraStateIconWidget(TAttribute<float> InMaxExtraStateIconWidth) const
 {
 	const TArray<FAssetViewExtraStateGenerator>& Generators = FModuleManager::GetModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser")).GetAllAssetViewExtraStateGenerators();
-	if (AssetItem && AssetItem->IsFile() && Generators.Num() > 0)
+	const TSharedPtr<UE::Editor::ContentBrowser::Extension::ICBSearchOverrideInstance> PinnedSearchOverride = SearchOverride.Pin();
+	if (AssetItem && AssetItem->IsFile() && (Generators.Num() > 0 || PinnedSearchOverride))
 	{
 		FAssetData ItemAssetData;
 		if (AssetItem->GetItem().Legacy_TryGetAssetData(ItemAssetData))
@@ -739,23 +742,33 @@ TSharedRef<SWidget> SAssetViewItem::GenerateExtraStateIconWidget(TAttribute<floa
 			// Add extra state icons
 			TSharedPtr<SHorizontalBox> Content = SNew(SHorizontalBox);
 
+			auto AddIcon = [&Content, &InMaxExtraStateIconWidth](const TSharedRef<SWidget>& WidgetIcon)
+			{
+				if (WidgetIcon != SNullWidget::NullWidget)
+				{
+					Content->AddSlot()
+						.HAlign(HAlign_Left)
+						.AutoWidth()
+						.MaxWidth(InMaxExtraStateIconWidth)
+						.Padding(4.f,4.f,0.f,0.f)
+						[
+							WidgetIcon
+						];
+				}
+			};
+
 			for (const FAssetViewExtraStateGenerator& Generator : Generators)
 			{
 				if (Generator.IconGenerator.IsBound())
 				{
-					TSharedRef<SWidget> WidgetIcon = Generator.IconGenerator.Execute(ItemAssetData);
-
-					if (WidgetIcon != SNullWidget::NullWidget)
-					{
-						Content->AddSlot()
-							.HAlign(HAlign_Left)
-							.AutoWidth()
-							.MaxWidth(InMaxExtraStateIconWidth)
-							.Padding(4.f,4.f,0.f,0.f)
-							[
-								WidgetIcon
-							];
-					}
+					AddIcon(Generator.IconGenerator.Execute(ItemAssetData));
+				}
+			}
+			if (PinnedSearchOverride)
+			{
+				if (TSharedPtr<SWidget> OverrideIcon = PinnedSearchOverride->MakeItemExtraStateIcon(ItemAssetData))
+				{
+					AddIcon(OverrideIcon.ToSharedRef());
 				}
 			}
 			return Content.ToSharedRef();
@@ -775,7 +788,8 @@ void SAssetViewItem::RefreshExtraStateIconWidget()
 TSharedRef<SWidget> SAssetViewItem::GenerateExtraStateTooltipWidget() const
 {
 	const TArray<FAssetViewExtraStateGenerator>& Generators = FModuleManager::GetModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser")).GetAllAssetViewExtraStateGenerators();
-	if (AssetItem && AssetItem->IsFile() && Generators.Num() > 0)
+	const TSharedPtr<UE::Editor::ContentBrowser::Extension::ICBSearchOverrideInstance> PinnedSearchOverride = SearchOverride.Pin();
+	if (AssetItem && AssetItem->IsFile() && (Generators.Num() > 0 || PinnedSearchOverride))
 	{
 		FAssetData ItemAssetData;
 		if (AssetItem->GetItem().Legacy_TryGetAssetData(ItemAssetData))
@@ -832,6 +846,18 @@ TSharedRef<SWidget> SAssetViewItem::GenerateExtraStateTooltipWidget() const
 						.AutoHeight()
 						[
 							ToolTipWidget
+						];
+				}
+			}
+			if (PinnedSearchOverride)
+			{
+				if (TSharedPtr<SWidget> OverrideToolTip = PinnedSearchOverride->MakeItemExtraStateToolTip(ItemAssetData))
+				{
+					Content->AddSlot()
+						.Padding(FMargin(0, 2.0F))
+						.AutoHeight()
+						[
+							OverrideToolTip.ToSharedRef()
 						];
 				}
 			}
@@ -1669,6 +1695,7 @@ void SAssetListItem::Construct( const FArguments& InArgs )
 		.OnVisualizeAssetToolTip(InArgs._OnVisualizeAssetToolTip)
 		.OnAssetToolTipClosing( InArgs._OnAssetToolTipClosing )
 		.IsSelected(InArgs._IsSelected)
+		.SearchOverride(InArgs._SearchOverride)
 		);
 
 	AssetThumbnail = InArgs._AssetThumbnail;
@@ -2127,6 +2154,7 @@ void SAssetTileItem::Construct( const FArguments& InArgs )
 		.OnAssetToolTipClosing( InArgs._OnAssetToolTipClosing )
 		.IsSelected(InArgs._IsSelected)
 		.ShowAssetAccessSpecifier(InArgs._ShowAssetAccessSpecifier)
+		.SearchOverride(InArgs._SearchOverride)
 		);
 
 	bShowType = InArgs._ShowType;
@@ -2791,6 +2819,7 @@ void SAssetColumnItem::Construct( const FArguments& InArgs )
 		.OnVisualizeAssetToolTip(InArgs._OnVisualizeAssetToolTip)
 		.OnAssetToolTipClosing(InArgs._OnAssetToolTipClosing)
 		.ShowAssetAccessSpecifier(InArgs._ShowAssetAccessSpecifier)
+		.SearchOverride(InArgs._SearchOverride)
 		);
 	
 	HighlightText = InArgs._HighlightText;

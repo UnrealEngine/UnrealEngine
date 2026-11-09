@@ -47,6 +47,7 @@
 #include "Widgets/Views/STileView.h"
 
 class FAssetViewItem;
+namespace UE::Editor::ContentBrowser::Extension { class ICBSearchOverrideInstance; }
 class FDragDropEvent;
 class FSlateRect;
 class FString;
@@ -186,6 +187,9 @@ public:
 
 		/** Delegate for getting the selection state of this item */ 
 		SLATE_ARGUMENT(FIsSelected, IsSelected)
+
+		/** Search override of the owning asset view, which can add indicators to the item */
+		SLATE_ARGUMENT(TSharedPtr<UE::Editor::ContentBrowser::Extension::ICBSearchOverrideInstance>, SearchOverride)
 
 	SLATE_END_ARGS()
 
@@ -414,6 +418,9 @@ protected:
 	/** Whether to show the icon / text for the item's EAssetAccessSpecifier */
 	bool bShowAssetAccessSpecifier = false;
 
+	/** Search override of the owning asset view */
+	TWeakPtr<UE::Editor::ContentBrowser::Extension::ICBSearchOverrideInstance> SearchOverride;
+
 	/** Widget holding the EAssetAccessSpecifier as an icon */
 	TSharedPtr<SBox> AssetAccessSpecifierIconBox;
 
@@ -517,6 +524,9 @@ public:
 
 		/** Delegate for when an item's tooltip is about to close */
 		SLATE_EVENT( FOnAssetToolTipClosing, OnAssetToolTipClosing )
+
+		/** Search override of the owning asset view, which can add indicators to the item */
+		SLATE_ARGUMENT(TSharedPtr<UE::Editor::ContentBrowser::Extension::ICBSearchOverrideInstance>, SearchOverride)
 
 	SLATE_END_ARGS()
 
@@ -816,6 +826,9 @@ public:
 		/** Delegate for when an item's tooltip is about to close */
 		SLATE_EVENT( FOnAssetToolTipClosing, OnAssetToolTipClosing )
 
+		/** Search override of the owning asset view, which can add indicators to the item */
+		SLATE_ARGUMENT(TSharedPtr<UE::Editor::ContentBrowser::Extension::ICBSearchOverrideInstance>, SearchOverride)
+
 	SLATE_END_ARGS()
 
 	/** Destructor */
@@ -977,6 +990,9 @@ public:
 
 		/** Delegate for when an item's tooltip is about to close */
 		SLATE_EVENT( FOnAssetToolTipClosing, OnAssetToolTipClosing )
+
+		/** Search override of the owning asset view, which can add indicators to the item */
+		SLATE_ARGUMENT(TSharedPtr<UE::Editor::ContentBrowser::Extension::ICBSearchOverrideInstance>, SearchOverride)
 
 	SLATE_END_ARGS()
 

@@ -559,6 +559,14 @@ void SAssetPicker::FolderEntered(const FString& FolderPath)
 
 FText SAssetPicker::GetHighlightedText() const
 {
+	// When a search override owns the query the built-in TextFilter is empty; use the search
+	// box text so result tiles still highlight the matched name.
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	if (AssetSearchOverrideInstance.IsValid() && AssetSearchOverrideInstance->IsOverrideActive() && SearchBoxPtr.IsValid())
+	{
+		return SearchBoxPtr->GetText();
+	}
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	return TextFilter->GetRawFilterText();
 }
 
@@ -601,26 +609,25 @@ void SAssetPicker::OnSearchBoxChanged(const FText& InSearchText)
 
 void SAssetPicker::OnSearchBoxCommitted(const FText& InSearchText, ETextCommit::Type CommitInfo)
 {
-	// When the override is active it owns the query; forwarding the commit and returning avoids
-	// running the standard text filter and activating the current selection on Enter.
-	bool bOverrideHandled = false;
+	// When the override is active it owns the query, so the standard text filter doesn't run. Enter activates the
+	// top result only once the override's results for this text are in; before that, Enter just runs the pending
+	// search, so the pick never lands on a list that is about to be re-ranked.
+	bool bActivateOnEnter = true;
 
 	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	if (AssetSearchOverrideInstance.IsValid() && AssetSearchOverrideInstance->IsOverrideActive())
 	{
 		AssetSearchOverrideInstance->OnSearchTextCommitted(InSearchText, CommitInfo);
-		bOverrideHandled = true;
+		// The override can publish results the asset view hasn't taken in yet, so also wait for the view.
+		bActivateOnEnter = !AssetSearchOverrideInstance->IsSearchPending() && !AssetViewPtr->HasItemsPendingFilter();
+	}
+	else
+	{
+		SetSearchBoxText( InSearchText );
 	}
 	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
-	if (bOverrideHandled)
-	{
-		return;
-	}
-
-	SetSearchBoxText( InSearchText );
-
-	if (CommitInfo == ETextCommit::OnEnter)
+	if (CommitInfo == ETextCommit::OnEnter && bActivateOnEnter)
 	{
 		TArray<FContentBrowserItem> SelectionSet = AssetViewPtr->GetSelectedFileItems();
 		if ( SelectionSet.Num() == 0 )

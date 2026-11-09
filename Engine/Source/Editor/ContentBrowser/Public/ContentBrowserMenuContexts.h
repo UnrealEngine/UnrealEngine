@@ -46,6 +46,9 @@ public:
 
 	TWeakPtr<FAssetContextMenu> AssetContextMenu;
 
+	/** The asset view the menu was opened from. */
+	TWeakPtr<SAssetView> AssetView;
+
 	UE_DEPRECATED(5.2, "IAssetTypeActions (CommonAssetTypeActions) is being phased out too much menu related stuff was built into their design that forced loading assets.  Please use UAssetDefinition (CommonAssetDefinition).")
 	TWeakPtr<IAssetTypeActions> CommonAssetTypeActions;
 	

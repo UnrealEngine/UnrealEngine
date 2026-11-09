@@ -850,6 +850,11 @@ TSharedRef<SWidget> SContentBrowser::CreateAssetView(const FContentBrowserConfig
 	{
 		LegacyContentSourceWidgets->AssetSearchOverrideInstance = ActiveOverride->MakePerViewOverride();
 		LegacyContentSourceWidgets->AssetSearchOverrideInstance->GetInternalApi().OnOverrideActiveChanged.AddSP(this, &SContentBrowser::OnSearchOverrideToggled);
+		LegacyContentSourceWidgets->AssetSearchOverrideInstance->GetInternalApi().OnRequestSetSearchText.BindSPLambda(this, [this](const FText& Text)
+		{
+			SetSearchText(Text);
+			OnSearchBoxCommitted(Text, ETextCommit::Default);
+		});
 		// Pass the instance to the asset view so it can take over the last step of the filtering and the sort.
 		LegacyContentSourceWidgets->AssetViewPtr->SetAssetSearchOverride(LegacyContentSourceWidgets->AssetSearchOverrideInstance);
 	}

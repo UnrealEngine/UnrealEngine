@@ -184,6 +184,7 @@ TSharedRef<SWidget> FAssetContextMenu::MakeContextMenu(TArrayView<const FContent
 
 	UContentBrowserAssetContextMenuContext* ContextObject = NewObject<UContentBrowserAssetContextMenuContext>();
 	ContextObject->AssetContextMenu = SharedThis(this);
+	ContextObject->AssetView = AssetView;
 
 	UToolMenus* ToolMenus = UToolMenus::Get();
 

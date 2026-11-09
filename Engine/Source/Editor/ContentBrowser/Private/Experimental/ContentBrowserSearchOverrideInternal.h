@@ -29,6 +29,9 @@ namespace UE::Editor::ContentBrowser::Extension
 		/** Executed when the override calls RequestQuickFrontendListRefresh(). */
 		FSimpleDelegate OnRequestQuickFrontendListRefresh;
 
+		/** Executed when the override calls RequestSearchText(). Bound by the widget that owns the search box. */
+		TDelegate<void(const FText&)> OnRequestSetSearchText;
+
 		/** Results set by PublishResults(); consumed by the asset view on the next tick. */
 		TArray<TSharedPtr<FAssetViewItem>> PublishedResults;
 

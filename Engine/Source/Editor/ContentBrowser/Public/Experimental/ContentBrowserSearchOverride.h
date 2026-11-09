@@ -12,6 +12,8 @@
 #include "Types/SlateEnums.h"
 
 class FAssetViewItem;
+class SWidget;
+struct FAssetData;
 
 namespace UE::Editor::ContentBrowser::Extension
 {
@@ -38,6 +40,12 @@ namespace UE::Editor::ContentBrowser::Extension
 		 * Use this when the search query changes so the filter pipeline re-runs immediately.
 		 */
 		CONTENTBROWSER_API  void RequestQuickFrontendListRefresh();
+
+		/**
+		 * Call from the override to set and commit the search text of the view that owns it, as if the user typed it.
+		 * Does nothing if the owning view doesn't support it.
+		 */
+		CONTENTBROWSER_API void RequestSearchText(const FText& Text);
 
 		virtual TSharedRef<class SWidget> GetOverrideModeToggleWidget() = 0;
 
@@ -67,6 +75,21 @@ namespace UE::Editor::ContentBrowser::Extension
 		 * have not yet been published. The asset view will keep ticking while this is true.
 		 */
 		virtual bool HasPendingResults() const { return false; }
+
+		/**
+		 * Returns true while results for the current search text are still to come, including a search that hasn't
+		 * started yet. The asset picker activates its top result on Enter only when this returns false.
+		 */
+		virtual bool IsSearchPending() const { return false; }
+
+		/**
+		 * Optional indicator for an asset in this view, shown after those of the Content Browser module's extra state
+		 * generators. Called for each file item widget the view creates, whether or not the override is active.
+		 */
+		virtual TSharedPtr<SWidget> MakeItemExtraStateIcon(const FAssetData& AssetData) { return nullptr; }
+
+		/** Optional extra state for an asset in this view, shown in the asset's tooltip. Same rules as MakeItemExtraStateIcon. */
+		virtual TSharedPtr<SWidget> MakeItemExtraStateToolTip(const FAssetData& AssetData) { return nullptr; }
 
 		/**
 		 * Call when results are ready. The asset view will inject these items into the

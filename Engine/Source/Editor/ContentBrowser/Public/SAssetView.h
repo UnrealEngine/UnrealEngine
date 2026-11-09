@@ -543,6 +543,9 @@ public:
 	 */
 	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	UE_API void SetAssetSearchOverride(TSharedPtr<UE::Editor::ContentBrowser::Extension::ICBSearchOverrideInstance> InOverride);
+
+	/** The search override instance passed to SetAssetSearchOverride, if any. EXPERIMENTAL: This API is subject to change. */
+	const TSharedPtr<UE::Editor::ContentBrowser::Extension::ICBSearchOverrideInstance>& GetAssetSearchOverride() const { return AssetSearchOverride; }
 	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	/** True if we have items pending that ProcessItemsPendingFilter still needs to process */

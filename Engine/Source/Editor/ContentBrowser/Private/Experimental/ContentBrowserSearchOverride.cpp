@@ -34,6 +34,11 @@ void ICBSearchOverrideInstance::RequestQuickFrontendListRefresh()
 	GetInternalApi().OnRequestQuickFrontendListRefresh.ExecuteIfBound();
 }
 
+void ICBSearchOverrideInstance::RequestSearchText(const FText& Text)
+{
+	GetInternalApi().OnRequestSetSearchText.ExecuteIfBound(Text);
+}
+
 void ICBSearchOverrideInstance::PublishResults(TArrayView<TSharedPtr<FAssetViewItem>> Items)
 {
 	GetInternalApi().PublishedResults.Append(Items);

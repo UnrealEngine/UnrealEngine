@@ -5,6 +5,9 @@
 #include "CoreMinimal.h"
 #include "Containers/HashTable.h"
 
+class SWidget;
+struct FAssetData;
+
 namespace UE::SemanticSearch::ContentBrowser
 {
 
@@ -18,8 +21,8 @@ struct FAssetScores
 };
 
 /**
- * Game-thread-only score store backing tooltip / badge display for content-
- * browser search results. No synchronization is needed — Slate and the search
+ * Game-thread-only score store backing tooltip / badge display for the search
+ * results of one asset view. No synchronization is needed — Slate and the search
  * override callbacks both run on the game thread.
  *
  * Storage is a parallel-array + FHashTable layout instead of TMap so the search
@@ -29,8 +32,6 @@ struct FAssetScores
 class FSearchResultScoreStore
 {
 public:
-	static FSearchResultScoreStore& Get();
-
 	void Set(TArray<int64>&& InEntryIDs, TArray<FAssetScores>&& InEntryScores, FHashTable&& InIDHashTable);
 	void Clear();
 
@@ -53,7 +54,10 @@ private:
 	FHashTable IDHashTable;
 };
 
-void RegisterScoreBadgeGenerator();
-void UnregisterScoreBadgeGenerator();
+/** Badge showing the asset's similarity and keyword match in Store, collapsed while Store has no score for it. */
+TSharedRef<SWidget> MakeScoreBadgeWidget(const TSharedRef<const FSearchResultScoreStore>& Store, const FAssetData& AssetData);
+
+/** Tooltip rows with the asset's scores, caption and keywords in Store, plus its user tags. */
+TSharedRef<SWidget> MakeScoreToolTipWidget(const TSharedRef<const FSearchResultScoreStore>& Store, const FAssetData& AssetData);
 
 }

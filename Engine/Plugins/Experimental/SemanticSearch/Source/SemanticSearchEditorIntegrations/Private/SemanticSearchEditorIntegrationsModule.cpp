@@ -3,7 +3,6 @@
 #include "ISemanticSearchEditorIntegrationsModule.h"
 
 #include "ContentBrowserModule.h"
-#include "ContentBrowser/SearchResultScoreStore.h"
 #include "ContentBrowser/SemanticSearchCB.h"
 #include "CoreGlobals.h"
 #include "ISemanticSearchModule.h"
@@ -26,18 +25,12 @@ namespace UE::SemanticSearch
 
 	private:
 		void RegisterToolsMenuEntry();
-		void UpdateEnabledState();
-		FDelegateHandle EnabledChangedHandle;
 	};
 
 	void FSemanticSearchEditorIntegrationsModule::StartupModule()
 	{
 		// Existing Content Browsers retain an inert, hidden override while disabled so live enabling works.
 		ContentBrowser::RegisterContentBrowserExtension();
-		EnabledChangedHandle = ISemanticSearchModule::OnEnabledChanged().AddRaw(
-			this, &FSemanticSearchEditorIntegrationsModule::UpdateEnabledState);
-		UpdateEnabledState();
-		ContentBrowser::RegisterScoreBadgeGenerator();
 
 		UToolMenus::RegisterStartupCallback(
 			FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FSemanticSearchEditorIntegrationsModule::RegisterToolsMenuEntry));
@@ -50,7 +43,6 @@ namespace UE::SemanticSearch
 
 	void FSemanticSearchEditorIntegrationsModule::ShutdownModule()
 	{
-		ISemanticSearchModule::OnEnabledChanged().Remove(EnabledChangedHandle);
 		UToolMenus::UnRegisterStartupCallback(this);
 		UToolMenus::UnregisterOwner(this);
 		if (UObjectInitialized() && !IsEngineExitRequested() && FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
@@ -59,16 +51,7 @@ namespace UE::SemanticSearch
 			PropertyModule.UnregisterCustomClassLayout(USemanticSearchSettings::StaticClass()->GetFName());
 		}
 
-		ContentBrowser::UnregisterScoreBadgeGenerator();
 		ContentBrowser::UnregisterContentBrowserExtension();
-	}
-
-	void FSemanticSearchEditorIntegrationsModule::UpdateEnabledState()
-	{
-		if (!ISemanticSearchModule::IsEnabled())
-		{
-			ContentBrowser::FSearchResultScoreStore::Get().Clear();
-		}
 	}
 
 	void FSemanticSearchEditorIntegrationsModule::RegisterToolsMenuEntry()
