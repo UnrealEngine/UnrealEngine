@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Math/MathFwd.h"
 #include "Misc/NotNull.h"
 #include "UObject/Object.h"
 
@@ -42,6 +43,14 @@ public:
 	 * @param bInRebuildRenderData  If true, fully rebuild render data; otherwise only update vertex positions.
 	 */
 	virtual void Update(class USkeletalMesh* InTargetMesh, bool bInRebuildRenderData) PURE_VIRTUAL(UMeshConformer::Update, );
+
+	/**
+	 * Draws diagnostics of the binding and the last update. Conformers decide what to draw, typically through console variables.
+	 *
+	 * @param PDI              Interface to draw with.
+	 * @param InLocalToWorld   Transform from the conformed mesh's space to world space.
+	 */
+	virtual void DrawDebug(class FPrimitiveDrawInterface* PDI, const FTransform& InLocalToWorld) const PURE_VIRTUAL(UMeshConformer::DrawDebug, );
 
 protected:
 	/** Reads vertex positions from a skeletal mesh's mesh description at LOD 0. @return false if the mesh description is missing. */

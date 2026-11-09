@@ -74,3 +74,11 @@ bool UConformerSkeletalMeshComponent::IsConformerBound() const
 {
 	return IsValid(Conformer) && Conformer->IsBound();
 }
+
+void UConformerSkeletalMeshComponent::DrawConformerDebug(FPrimitiveDrawInterface* PDI) const
+{
+	if (PDI && IsValid(Conformer))
+	{
+		Conformer->DrawDebug(PDI, GetComponentTransform());
+	}
+}

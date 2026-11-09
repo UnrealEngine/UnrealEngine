@@ -7,32 +7,66 @@
 
 // Engine
 #include "Engine/SkeletalMesh.h"
+#include "PrimitiveDrawInterface.h"
+#include "PrimitiveDrawingUtils.h"
 
 // GeometryCore
 #include "Spatial/PointHashGrid3.h"
 
-// UnrealEd
-#include "DrawDebugHelpers.h"
-#include "Editor/EditorEngine.h"
-
 // CharacterMeshConformer
 #include "CharacterMeshConformerLog.h"
 
-extern UNREALED_API UEditorEngine* GEditor;
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SnapConformer)
 
-static TAutoConsoleVariable<bool> CVarSnapConformerDebugDraw(
-	TEXT("MeshConformer.SnapConformer.DebugDraw"),
-	false,
-	TEXT("Enable debug drawing for USnapConformer."),
-	ECVF_Default);
+namespace
+{
+	TAutoConsoleVariable<bool> CVarSnapConformerDebugDraw(
+		TEXT("MeshConformer.SnapConformer.DebugDraw"),
+		false,
+		TEXT("Enable debug drawing for USnapConformer. In place: reference vertices (green) and bind-time vertices, snapped (red) or not (blue). ")
+		TEXT("Offset along X: target vertices (white) and conformed vertices, snapped (magenta) or not (yellow), with a silver line from each bind-time position."),
+		ECVF_Default);
 
-static TAutoConsoleVariable<bool> CVarSnapConformerDebugDrawGrid(
-	TEXT("MeshConformer.SnapConformer.DebugDraw.Grid"),
-	false,
-	TEXT("Draw the spatial hash grid used during USnapConformer::Bind."),
-	ECVF_Default);
+	TAutoConsoleVariable<bool> CVarSnapConformerDebugDrawGrid(
+		TEXT("MeshConformer.SnapConformer.DebugDraw.Grid"),
+		false,
+		TEXT("Draw the spatial hash grid used during USnapConformer::Bind."),
+		ECVF_Default);
+
+	bool IsAnyDebugViewEnabled()
+	{
+		return CVarSnapConformerDebugDraw.GetValueOnGameThread() || CVarSnapConformerDebugDrawGrid.GetValueOnGameThread();
+	}
+
+	float ComputeGridCellSize(const FBoxSphereBounds& InMeshBounds, int32 InSpatialHashDivisions)
+	{
+		const float SpatialHashDivisionsSafe = static_cast<float>(FMath::Max(InSpatialHashDivisions, 1));
+		return FMath::Max(static_cast<float>(InMeshBounds.BoxExtent.GetMax() * 2.0) / SpatialHashDivisionsSafe, UE_KINDA_SMALL_NUMBER);
+	}
+}
+
+void FSnapConformerDebugData::ResetUpdateData()
+{
+	TargetVertices.Empty();
+	ConformedVertices.Empty();
+}
+
+void USnapConformer::BeginDestroy()
+{
+	if (DebugDrawCVarChangedHandle.IsValid())
+	{
+		CVarSnapConformerDebugDraw.AsVariable()->OnChangedDelegate().Remove(DebugDrawCVarChangedHandle);
+		DebugDrawCVarChangedHandle.Reset();
+	}
+
+	if (DebugDrawGridCVarChangedHandle.IsValid())
+	{
+		CVarSnapConformerDebugDrawGrid.AsVariable()->OnChangedDelegate().Remove(DebugDrawGridCVarChangedHandle);
+		DebugDrawGridCVarChangedHandle.Reset();
+	}
+
+	Super::BeginDestroy();
+}
 
 bool USnapConformer::Bind(USkeletalMesh* InConformerMesh, USkeletalMesh* InReferenceMesh)
 {
@@ -51,8 +85,22 @@ bool USnapConformer::Bind(USkeletalMesh* InConformerMesh, USkeletalMesh* InRefer
 	}
 
 	ConformerMesh = InConformerMesh;
+
+	if (!DebugDrawCVarChangedHandle.IsValid())
+	{
+		DebugDrawCVarChangedHandle = CVarSnapConformerDebugDraw.AsVariable()->OnChangedDelegate().AddUObject(this, &USnapConformer::OnDebugDrawCVarChanged);
+	}
+
+	if (!DebugDrawGridCVarChangedHandle.IsValid())
+	{
+		DebugDrawGridCVarChangedHandle = CVarSnapConformerDebugDrawGrid.AsVariable()->OnChangedDelegate().AddUObject(this, &USnapConformer::OnDebugDrawCVarChanged);
+	}
+
 	VertexMapping.Empty();
 	OriginalVertices.Reset();
+	DebugData.Reset();
+	ReferenceMesh = InReferenceMesh;
+	LastTargetMesh.Reset();
 
 	// Read vertices from mesh description for stable ordering
 	TArray<FVector3f> ReferenceMeshVertices;
@@ -70,38 +118,13 @@ bool USnapConformer::Bind(USkeletalMesh* InConformerMesh, USkeletalMesh* InRefer
 
 	// Build a spatial hash of the reference mesh vertices for fast coincident lookup
 	const FBoxSphereBounds& MeshBounds = InReferenceMesh->GetBounds();
-	const float SpatialHashDivisionsSafe = static_cast<float>(FMath::Max(SpatialHashDivisions, 1));
-	const float CellSize = FMath::Max(static_cast<float>(MeshBounds.BoxExtent.GetMax() * 2.0) / SpatialHashDivisionsSafe, UE_KINDA_SMALL_NUMBER);
+	const float CellSize = ComputeGridCellSize(MeshBounds, SpatialHashDivisions);
 	UE::Geometry::TPointHashGrid3<int32, float> SpatialHash(CellSize, INDEX_NONE);
 	SpatialHash.Reserve(ReferenceMeshVertices.Num());
 
 	for (int32 ReferenceIndex = 0; ReferenceIndex < ReferenceMeshVertices.Num(); ++ReferenceIndex)
 	{
 		SpatialHash.InsertPointUnsafe(ReferenceIndex, ReferenceMeshVertices[ReferenceIndex]);
-	}
-
-	// Debug draw: spatial hash grid
-	if (CVarSnapConformerDebugDrawGrid.GetValueOnGameThread() && GEditor)
-	{
-		if (const UWorld* World = GEditor->GetEditorWorldContext().World())
-		{
-			constexpr bool bPersistent = true;
-			const FVector BoundsMin = MeshBounds.Origin - MeshBounds.BoxExtent;
-			const FVector BoundsMax = MeshBounds.Origin + MeshBounds.BoxExtent;
-			const FVector CellExtent(CellSize * 0.5f);
-
-			for (float X = BoundsMin.X; X <= BoundsMax.X; X += CellSize)
-			{
-				for (float Y = BoundsMin.Y; Y <= BoundsMax.Y; Y += CellSize)
-				{
-					for (float Z = BoundsMin.Z; Z <= BoundsMax.Z; Z += CellSize)
-					{
-						const FVector CellCenter(X + CellExtent.X, Y + CellExtent.Y, Z + CellExtent.Z);
-						DrawDebugBox(World, CellCenter, CellExtent, FColor::Yellow, bPersistent);
-					}
-				}
-			}
-		}
 	}
 
 	// Find coincident vertices between the conformer mesh and the reference mesh (in mesh description space)
@@ -154,25 +177,12 @@ bool USnapConformer::Bind(USkeletalMesh* InConformerMesh, USkeletalMesh* InRefer
 		}
 	}
 
-	// Debug draw: reference mesh in green, conformer mesh in blue, matched vertices in red
-	if (CVarSnapConformerDebugDraw.GetValueOnGameThread() && GEditor)
+	if (IsAnyDebugViewEnabled())
 	{
-		if (const UWorld* World = GEditor->GetEditorWorldContext().World())
-		{
-			constexpr float PointSize = 3.0f;
-			constexpr bool bPersistent = true;
-
-			for (int32 Index = 0; Index < ReferenceMeshVertices.Num(); ++Index)
-			{
-				DrawDebugPoint(World, FVector(ReferenceMeshVertices[Index]), PointSize, FColor::Green, bPersistent);
-			}
-
-			for (int32 Index = 0; Index < OriginalVertices.Num(); ++Index)
-			{
-				const FColor Color = VertexMapping.Contains(Index) ? FColor::Red : FColor::Blue;
-				DrawDebugPoint(World, FVector(OriginalVertices[Index]), PointSize, Color, bPersistent);
-			}
-		}
+		DebugData = MakeUnique<FSnapConformerDebugData>();
+		DebugData->ReferenceVertices = MoveTemp(ReferenceMeshVertices);
+		DebugData->GridBounds = MeshBounds.GetBox();
+		DebugData->GridCellSize = CellSize;
 	}
 
 	return true;
@@ -187,6 +197,56 @@ void USnapConformer::Update(USkeletalMesh* InTargetMesh, bool bInRebuildRenderDa
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(USnapConformer::Update);
 
+	LastTargetMesh = InTargetMesh;
+	UpdateInternal(InTargetMesh, bInRebuildRenderData, false);
+}
+
+void USnapConformer::OnDebugDrawCVarChanged(IConsoleVariable* InCVar)
+{
+	// Not gated on IsBound() so a bind that matched no vertices can still be diagnosed
+	if (!ReferenceMesh.IsValid())
+	{
+		return;
+	}
+
+	if (IsAnyDebugViewEnabled())
+	{
+		CaptureMissingDebugData();
+	}
+	else
+	{
+		DebugData.Reset();
+	}
+}
+
+void USnapConformer::CaptureMissingDebugData()
+{
+	if (!DebugData)
+	{
+		DebugData = MakeUnique<FSnapConformerDebugData>();
+	}
+
+	if (DebugData->ReferenceVertices.IsEmpty())
+	{
+		if (USkeletalMesh* Reference = ReferenceMesh.Get())
+		{
+			GetMeshDescriptionVertices(Reference, DebugData->ReferenceVertices);
+			DebugData->GridBounds = Reference->GetBounds().GetBox();
+			DebugData->GridCellSize = ComputeGridCellSize(Reference->GetBounds(), SpatialHashDivisions);
+		}
+	}
+
+	if (CVarSnapConformerDebugDraw.GetValueOnGameThread() && DebugData->ConformedVertices.IsEmpty())
+	{
+		if (USkeletalMesh* TargetMesh = LastTargetMesh.Get())
+		{
+			UpdateInternal(TargetMesh, false, true);
+		}
+	}
+}
+
+void USnapConformer::UpdateInternal(USkeletalMesh* InTargetMesh, bool bInRebuildRenderData, bool bInDebugRefreshOnly)
+{
 	if (!IsBound())
 	{
 		return;
@@ -259,33 +319,106 @@ void USnapConformer::Update(USkeletalMesh* InTargetMesh, bool bInRebuildRenderDa
 		}
 	}
 
-	// Write conformed positions back to the import model using MeshToImportVertexMap
-	WriteConformedVerticesToImportModel(ConformerMesh, ConformedVertices, bInRebuildRenderData);
-
-	// Debug draw: conformed vertices in yellow, snapped (mapped) vertices in magenta
-	if (CVarSnapConformerDebugDraw.GetValueOnGameThread() && GEditor)
+	if (!bInDebugRefreshOnly)
 	{
-		if (const UWorld* World = GEditor->GetEditorWorldContext().World())
+		// Write conformed positions back to the import model using MeshToImportVertexMap
+		WriteConformedVerticesToImportModel(ConformerMesh, ConformedVertices, bInRebuildRenderData);
+	}
+
+	// The snapshots are only read by DrawDebug
+	if (bInDebugRefreshOnly || CVarSnapConformerDebugDraw.GetValueOnGameThread())
+	{
+		if (!DebugData)
 		{
-			constexpr float PointSize = 3.0f;
-			constexpr bool bPersistent = true;
-			const FVector DebugOffset(20.0, 0.0, 0.0);
+			DebugData = MakeUnique<FSnapConformerDebugData>();
+		}
 
-			// Target mesh (the mesh we're conforming to) in white
-			for (const TPair<int32, FVector3f>& TargetPair : TargetFaceVertices)
-			{
-				DrawDebugPoint(World, FVector(TargetPair.Value) + DebugOffset, PointSize, FColor::White, bPersistent);
-			}
+		DebugData->TargetVertices = MoveTemp(TargetFaceVertices);
+		DebugData->ConformedVertices = MoveTemp(ConformedVertices);
+	}
+	else if (DebugData)
+	{
+		DebugData->ResetUpdateData();
+	}
+}
 
-			// Conformed vertices in yellow, snapped (mapped) vertices in magenta, with lines from original
-			for (int32 Index = 0; Index < ConformedVertices.Num(); ++Index)
+void USnapConformer::DrawDebug(FPrimitiveDrawInterface* PDI, const FTransform& InLocalToWorld) const
+{
+	const bool bDrawVertices = CVarSnapConformerDebugDraw.GetValueOnGameThread();
+	const bool bDrawGrid = CVarSnapConformerDebugDrawGrid.GetValueOnGameThread();
+	// Not gated on IsBound(): a bind that matched no vertices still has its reference vertices and grid, and drawing them is
+	// how such a bind is diagnosed. Each view below checks the data it draws.
+	if (!PDI || !DebugData || !(bDrawVertices || bDrawGrid))
+	{
+		return;
+	}
+
+	const FSnapConformerDebugData& Debug = *DebugData;
+
+	constexpr float PointSize = 3.0f;
+
+	const auto ToWorld = [&InLocalToWorld](const FVector& InPosition)
+	{
+		return InLocalToWorld.TransformPosition(InPosition);
+	};
+
+	if (bDrawGrid && Debug.GridBounds.IsValid && Debug.GridCellSize > 0.0f)
+	{
+		const FMatrix LocalToWorldMatrix = InLocalToWorld.ToMatrixWithScale();
+		const FVector CellSize(Debug.GridCellSize);
+
+		for (double X = Debug.GridBounds.Min.X; X <= Debug.GridBounds.Max.X; X += Debug.GridCellSize)
+		{
+			for (double Y = Debug.GridBounds.Min.Y; Y <= Debug.GridBounds.Max.Y; Y += Debug.GridCellSize)
 			{
-				const FColor Color = VertexMapping.Contains(Index) ? FColor::Magenta : FColor::Yellow;
-				const FVector ConformedPos = FVector(ConformedVertices[Index]) + DebugOffset;
-				const FVector OriginalPos = FVector(OriginalVertices[Index]) + DebugOffset;
-				DrawDebugPoint(World, ConformedPos, PointSize, Color, bPersistent);
-				DrawDebugLine(World, OriginalPos, ConformedPos, FColor::Silver, bPersistent);
+				for (double Z = Debug.GridBounds.Min.Z; Z <= Debug.GridBounds.Max.Z; Z += Debug.GridCellSize)
+				{
+					const FVector CellMin(X, Y, Z);
+					DrawWireBox(PDI, LocalToWorldMatrix, FBox(CellMin, CellMin + CellSize), FLinearColor::Yellow, SDPG_Foreground);
+				}
 			}
 		}
+	}
+
+	if (!bDrawVertices)
+	{
+		return;
+	}
+
+	// Bind view, in place: reference mesh in green, conformer mesh in blue, matched vertices in red
+	for (const FVector3f& ReferenceVertex : Debug.ReferenceVertices)
+	{
+		PDI->DrawPoint(ToWorld(FVector(ReferenceVertex)), FLinearColor::Green, PointSize, SDPG_Foreground);
+	}
+
+	for (int32 Index = 0; Index < OriginalVertices.Num(); ++Index)
+	{
+		const FLinearColor Color = VertexMapping.Contains(Index) ? FLinearColor::Red : FLinearColor::Blue;
+		PDI->DrawPoint(ToWorld(FVector(OriginalVertices[Index])), Color, PointSize, SDPG_Foreground);
+	}
+
+	// Update view, offset so it does not overlap the bind view
+	if (Debug.ConformedVertices.Num() != OriginalVertices.Num())
+	{
+		return;
+	}
+
+	const FVector DebugOffset(20.0, 0.0, 0.0);
+
+	// Target mesh (the mesh we're conforming to) in white
+	for (const TPair<int32, FVector3f>& TargetPair : Debug.TargetVertices)
+	{
+		PDI->DrawPoint(ToWorld(FVector(TargetPair.Value) + DebugOffset), FLinearColor::White, PointSize, SDPG_Foreground);
+	}
+
+	// Conformed vertices in yellow, snapped (mapped) vertices in magenta, with lines from original
+	const FLinearColor LineColor(FColor::Silver);
+	for (int32 Index = 0; Index < Debug.ConformedVertices.Num(); ++Index)
+	{
+		const FLinearColor Color = VertexMapping.Contains(Index) ? FLinearColor(FColor::Magenta) : FLinearColor::Yellow;
+		const FVector ConformedPos = ToWorld(FVector(Debug.ConformedVertices[Index]) + DebugOffset);
+		const FVector OriginalPos = ToWorld(FVector(OriginalVertices[Index]) + DebugOffset);
+		PDI->DrawPoint(ConformedPos, Color, PointSize, SDPG_Foreground);
+		PDI->DrawLine(OriginalPos, ConformedPos, LineColor, SDPG_Foreground);
 	}
 }

@@ -17,6 +17,7 @@ public class CharacterMeshConformer : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"ChaosCore",
 			"DynamicMesh",
 			"GeometryCore",
 			"MeshDescription",

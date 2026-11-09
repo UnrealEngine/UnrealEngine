@@ -34,6 +34,9 @@ public:
 	/** @return true if the conformer has been created and bound successfully. */
 	UE_API bool IsConformerBound() const;
 
+	/** Draws the conformer's diagnostics in this component's space; see UMeshConformer::DrawDebug. */
+	UE_API void DrawConformerDebug(class FPrimitiveDrawInterface* PDI) const;
+
 public:
 
 	/** The conformer class to instantiate when the skeletal mesh is assigned. */
