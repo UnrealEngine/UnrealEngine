@@ -8,6 +8,7 @@
 #include "GenericPlatform/GenericPlatformFile.h"
 
 template <typename FuncType> class TFunctionRef;
+@class NSError;
 
 /**
  * Mac File I/O implementation
@@ -57,6 +58,12 @@ protected:
 	virtual FString ConvertToPlatformPath(const FString& Filename, bool bForWrite, bool bIsPublicWrite) { return Filename; }
 	CORE_API virtual int32 OpenFileForMemMap(const FString& NormalizedFilename, EOpenMappedFlags OpenOptions, FString& OutFinalPath);
 	CORE_API int GetModeFlagsForOpenWrite() const;
+	/**
+	 * The errno an NSFileManager failure stands for, so an operation that goes through Foundation rather than a POSIX call can still
+	 * leave FPlatformMisc::GetLastError meaningful: the POSIX cause Foundation attaches as the underlying error when there is one,
+	 * else a mapping of the Cocoa file-write codes, else EIO. Never 0.
+	 */
+	static CORE_API int32 ErrnoFromNSError(NSError* Error);
 private:
 	bool IterateDirectoryCommon(const TCHAR* Directory, const TFunctionRef<bool(struct dirent*)>& Visitor);
 

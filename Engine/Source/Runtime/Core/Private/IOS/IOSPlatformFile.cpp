@@ -957,8 +957,14 @@ bool FIOSPlatformFile::CreateDirectory(const TCHAR* Directory)
 {
 	FString IOSDirectory = ConvertToPlatformPath(NormalizeFilename(Directory), true, bCreatePublicFiles);
 	CFStringRef CFDirectory = FPlatformString::TCHARToCFString(*IOSDirectory);
-	bool Result = [[NSFileManager defaultManager] createDirectoryAtPath:(NSString*)CFDirectory withIntermediateDirectories:true attributes:nil error:nil];
+	NSError* Error = nil;
+	bool Result = [[NSFileManager defaultManager] createDirectoryAtPath:(NSString*)CFDirectory withIntermediateDirectories:true attributes:nil error:&Error];
 	CFRelease(CFDirectory);
+	if (!Result)
+	{
+		// Foundation does not set errno; callers (IPlatformFile::CreateDirectoryTree, and whoever reads GetLastError after it) expect one.
+		errno = ErrnoFromNSError(Error);
+	}
 	return Result;
 }
 
