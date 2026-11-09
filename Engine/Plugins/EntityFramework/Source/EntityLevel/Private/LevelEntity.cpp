@@ -88,6 +88,16 @@ namespace UE::LevelEntityStatics
 		ECVF_Default);
 } // UE::LevelEntityStatics
 
+namespace
+{
+	bool IsSaveableLevelEntityComponent(TNotNull<const verse::component*> Component)
+	{
+		// The transform component holds a streamed level's transform, which SyncLevelTransform reapplies on every load.
+		// It is created along with the actor, so counting it would save every sublevel that ever had an ALevelEntity.
+		return !Component->HasAnyFlags(RF_Transient) && !Component->IsA<verse::transform_component>();
+	}
+}
+
 namespace verse
 {
 LEVEL_ENTITY_IMPL();
@@ -603,39 +613,41 @@ void ALevelEntity::RemoveAllProxies()
 #endif
 }
 
-void ALevelEntity::PreSave(FObjectPreSaveContext ObjectSaveContext)
+bool ALevelEntity::HasSaveableContent() const
 {
-	Super::PreSave(ObjectSaveContext);
+	bool bHasSaveableContent = GetLevelEntity()->GetClass() != verse::level_entity::StaticClass();
 
-	// When cooking, we need to keep the level entity actor present even if it has no owned entities (they might have been removed for streaming)
-	if (!ObjectSaveContext.IsCooking())
+#if WITH_EDITORONLY_DATA
+	bHasSaveableContent |= GetLevelEntity()->GetSaveOwnedEntitiesAsExternalFiles();
+#endif
+
+	if (!bHasSaveableContent)
 	{
-		// A level prefab instance has to be saved even without content of its own, or its class is lost on reload.
-		bool bShouldSave = GetLevelEntity()->GetClass() != verse::level_entity::StaticClass();
-
-		FForEachEntityComponentHelper::ForEachComponent(GetLevelEntity(), 
-			[&bShouldSave](TNotNull<verse::component*> Component)
+		FForEachEntityComponentHelper::ForEachComponent(GetLevelEntity(),
+			[&bHasSaveableContent](TNotNull<verse::component*> Component)
 			{
-				bShouldSave |= !Component->HasAnyFlags(RF_Transient);
-				return !bShouldSave;
+				bHasSaveableContent = IsSaveableLevelEntityComponent(Component);
+				return !bHasSaveableContent;
 			});
-
-		if (!bShouldSave)
-		{
-			FForEachEntityHelper::ForEachEntity(GetLevelEntity(), 
-				[&bShouldSave](verse::entity* Entity)
-				{
-					bShouldSave |= !Entity->HasAnyFlags(RF_Transient);
-					return !bShouldSave;
-				});
-		}
-
-		if (!bShouldSave)
-		{
-			SetFlags(RF_Transient);
-			RootComponent->SetFlags(RF_Transient);
-		}
 	}
+
+	if (!bHasSaveableContent)
+	{
+		FForEachEntityHelper::ForEachEntity(GetLevelEntity(),
+			[&bHasSaveableContent](verse::entity* Entity)
+			{
+				bHasSaveableContent = !Entity->HasAnyFlags(RF_Transient);
+				return !bHasSaveableContent;
+			});
+	}
+
+	return bHasSaveableContent;
+}
+
+void ALevelEntity::ClearTransientFlags()
+{
+	ClearFlags(RF_Transient);
+	RootComponent->ClearFlags(RF_Transient);
 }
 
 void ALevelEntity::AddEntitiesToScene()
@@ -814,12 +826,23 @@ void ALevelEntity::PreSaveFromRoot(FObjectPreSaveRootContext ObjectSaveContext)
 {
 	Super::PreSaveFromRoot(ObjectSaveContext);
 	GetLevelEntity()->PreSaveFromRoot(ObjectSaveContext);
+
+	// When cooking, we need to keep the level entity actor present even if it has no owned entities (they might have been removed for streaming)
+	if (!ObjectSaveContext.IsCooking() && !HasSaveableContent())
+	{
+		// Nothing worth saving so exclude it from the save.
+		SetFlags(RF_Transient);
+		RootComponent->SetFlags(RF_Transient);
+	}
 }
 
 void ALevelEntity::PostSaveFromRoot(FObjectPostSaveRootContext ObjectSaveContext)
 {
 	Super::PostSaveFromRoot(ObjectSaveContext);
 	GetLevelEntity()->PostSaveFromRoot(ObjectSaveContext);
+
+	// Undoes PreSaveFromRoot leaving the actor out of the save.
+	ClearTransientFlags();
 }
 
 TArray<TObjectPtr<verse::entity>> ALevelEntity::GetEntities(bool bSkipInvalid /* = false*/) const
@@ -856,11 +879,6 @@ void ALevelEntity::PostEditChangeProperty(FPropertyChangedEvent& PropertyChanged
 {
 	TGuardValue<bool> SuspendWorldNotificationScope(bSuspendWorldNotification, true);
 	Super::PostEditChangeProperty(PropertyChangedEvent);
-	if (GetLevelEntity()->HasEntities())
-	{
-		ClearFlags(RF_Transient);
-		RootComponent->ClearFlags(RF_Transient);
-	}
 }
 
 void ALevelEntity::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
@@ -879,11 +897,6 @@ void ALevelEntity::PostEditUndo()
 {
 	TGuardValue<bool> SuspendWorldNotificationScope(bSuspendWorldNotification, true);
 	Super::PostEditUndo();
-	if (GetLevelEntity()->HasEntities())
-	{
-		ClearFlags(RF_Transient);
-		RootComponent->ClearFlags(RF_Transient);
-	}
 }
 
 void ALevelEntity::SyncProxyForEntity(TNotNull<verse::entity*> Entity, const AEntityProxyActor* OwnerProxy, TNotNull<UWorld*> World, TMap<TObjectPtr<verse::entity>, TObjectPtr<AEntityProxyActor>>& ExistingEntityProxies)
@@ -1906,7 +1919,9 @@ TNotNull<ALevelEntity*> ALevelEntity::GetOrCreateLevelEntityActor(TNotNull<ULeve
 	SpawnParameters.Name = UE::LevelEntityStatics::LevelEntityName; // Use a fixed name so that dynamically created ALevelEntity's have a consistent name between the editor/server/client
 	SpawnParameters.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Required_ErrorAndReturnNull;
 	SpawnParameters.OverrideLevel = TargetLevel;
-	SpawnParameters.ObjectFlags = RF_Transient; // Transient until it contains entities and Keep the creation outside of the transaction
+	// Transient while it spawns, so the content the spawn itself adds (a streamed level's transform component) doesn't dirty the level,
+	// and keep the creation outside of the transaction
+	SpawnParameters.ObjectFlags = RF_Transient;
 #if WITH_EDITOR
 	SpawnParameters.bHideFromSceneOutliner = true;
 #endif
@@ -1915,6 +1930,9 @@ TNotNull<ALevelEntity*> ALevelEntity::GetOrCreateLevelEntityActor(TNotNull<ULeve
 
 	// Subsequent changes need to be part of the transactions, so enable it
 	LevelEntity->SetFlags(RF_Transactional);
+
+	// From here on content added to the level entity dirties the level. PreSave leaves the actor out of saves while it has none.
+	LevelEntity->ClearTransientFlags();
 
 	UE_LOGF(LogEntityLevel, Verbose, "Creation of ALevelEntity:%ls(0x%p) in Level:%ls(0x%p) with Outer:%ls(0x%p) and World:%ls(0x%p)",
 		*GetNameSafe(LevelEntity), LevelEntity,
@@ -2471,13 +2489,6 @@ TNotNull<verse::level_entity*> ALevelEntity::ReplaceLevelEntity(TNotNull<TSubcla
 	}
 	DestroyEntity(OldLevelEntity);
 
-	// The actor stays transient until it has something to save, which a level prefab instance is even without content.
-	if (NewLevelEntityClass != verse::level_entity::StaticClass() || NewLevelEntity->HasEntities())
-	{
-		ClearFlags(RF_Transient);
-		RootComponent->ClearFlags(RF_Transient);
-	}
-
 	SyncLevelTransform();
 	if (bWasInScene)
 	{
@@ -2588,20 +2599,6 @@ TNotNull<verse::entity*> ALevelEntity::CreateEntityInternal(TNotNull<const UClas
 
 void ALevelEntity::AddEntityInternal(TNotNull<verse::entity*> Entity, AEntityProxyActor* Proxy)
 {
-	if (!Entity->HasAnyFlags(RF_Transient))
-	{
-		if (HasAnyFlags(RF_Transient))
-		{
-			ClearFlags(RF_Transient);
-			RootComponent->ClearFlags(RF_Transient);
-
-			if (Entity->IsPackageExternal())
-			{
-				MarkPackageDirty();
-			}
-		}
-	}
-
 #if WITH_EDITOR
 	if (UE::SceneGraph::AreEntityProxyActorsEnabled())
 	{

@@ -118,7 +118,6 @@ public:
 	UE_API virtual void PreRegisterAllComponents() override;
 	UE_API virtual void UnregisterAllComponents(bool bForReregister = false) override;
 
-	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	UE_API virtual void Serialize(FArchive& Ar) override;
 
 	virtual bool IsNameStableForNetworking() const override
@@ -335,6 +334,10 @@ protected:
 	// ULevelEntityReregisterSubsystem needs the same guard state AActor::(Un)RegisterAllComponents itself
 	// uses, so it is a friend instead.
 	friend class ULevelEntityReregisterSubsystem;
+
+private:
+	bool HasSaveableContent() const;
+	void ClearTransientFlags();
 };
 
 UCLASS(MinimalAPI, collapsecategories, hidden, hidecategories = (Tags, Activation, Cooking, AssetUserData, Collision))

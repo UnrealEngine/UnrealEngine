@@ -10,15 +10,19 @@
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Editor/Transactor.h"
+#include "EditorLevelUtils.h"
 #include "Elements/Framework/TypedElementHandle.h"
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "Elements/Interfaces/TypedElementWorldInterface.h"
 #include "Engine/Level.h"
+#include "Engine/LevelStreaming.h"
+#include "Engine/LevelStreamingAlwaysLoaded.h"
 #include "Engine/World.h"
 #include "Entity.h"
 #include "EntityPrefab.h"
 #include "EntityTestUtils.h"
 #include "EntityTypedElementSupport.h"
+#include "FileHelpers.h"
 #include "HAL/FileManager.h"
 #include "Interfaces/IPluginManager.h"
 #include "Internationalization/Text.h"
@@ -26,6 +30,8 @@
 #include "ISolarisModule.h"
 #include "Kismet2/KismetReinstanceUtilities.h"
 #include "LevelEntity.h"
+#include "Math/Transform.h"
+#include "Math/Vector.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
@@ -37,11 +43,14 @@
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphUtil.h"
 #include "ScopedTransaction.h"
+#include "Selection.h"
 #include "Templates/SubclassOf.h"
 #include "Templates/UnrealTemplate.h"
 #include "Templates/UniquePtr.h"
+#include "TransformEntityComponent.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectHash.h"
+#include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
 #include "VerseVM/VVMVerseClass.h"
@@ -59,6 +68,107 @@ namespace FLevelEntityEditorWorkflowTests
 		UEntityPrefab* LevelPrefab = nullptr;
 		TUniquePtr<TGuardValue<bool>> AllowLevelEntityPrefabs;
 		bool bLevelEntityWasPlain = false;
+		FString SavedMapPackageName;
+		FString SavedMapFilename;
+
+		UWorld* GetEditorWorld() const
+		{
+			return GEditor->GetEditorWorldContext().World();
+		}
+
+		ALevelEntity* GetEditorLevelEntityActor() const
+		{
+			UWorld* World = GetEditorWorld();
+			return World ? ALevelEntity::GetLevelEntityActor(World->PersistentLevel) : nullptr;
+		}
+
+		bool IsLevelEntityActorSaveable(const ALevelEntity* Actor) const
+		{
+			return !Actor->HasAnyFlags(RF_Transient) && !Actor->GetRootComponent()->HasAnyFlags(RF_Transient);
+		}
+
+		// Maps are saved under a mount point in the automation transient folder rather than /Temp, which the asset registry refuses to
+		// scan when a map with entities in their own packages loads them, or /Game, which leaves files in Content if the editor dies.
+		// Content validation skips this folder and the automation controller empties it at the start of each session.
+		static constexpr const TCHAR* SavedMapMountPoint = TEXT("/LevelEntityEditorWorkflowTests/");
+
+		static FString GetSavedMapMountDir()
+		{
+			return FPaths::AutomationTransientDir() / TEXT("LevelEntityEditorWorkflowTests");
+		}
+
+		// The mount point stays registered for the rest of the session: the asset registry reports a saved package a tick or more
+		// later, and looking the package up once its mount point is gone logs a warning. FTestAssetSandbox mounts the same kind of
+		// folder but unregisters it when destroyed, which logs that warning once per spec when it is destroyed in AfterEach.
+		static void RegisterSavedMapMountPoint()
+		{
+			if (!FPackageName::MountPointExists(SavedMapMountPoint))
+			{
+				IFileManager::Get().MakeDirectory(*GetSavedMapMountDir(), /*Tree*/true);
+				FPackageName::RegisterMountPoint(SavedMapMountPoint, GetSavedMapMountDir());
+			}
+		}
+
+		// Saves the editor world under SavedMapFilename, like Save As, so no map that was loaded from disk is written.
+		bool SaveEditorMap()
+		{
+			return TestTrue(TEXT("The map was saved"), FEditorFileUtils::SaveMap(GetEditorWorld(), SavedMapFilename));
+		}
+
+		// Adds a new streamed sublevel, offset from the persistent level, and makes it the current level, as Levels > Create New does.
+		// It is saved next to the map, under the folder AfterEach deletes.
+		ULevel* AddStreamedSublevel()
+		{
+			const FString SublevelFilename = FPackageName::LongPackageNameToFilename(GetSublevelPackageName(), FPackageName::GetMapPackageExtension());
+			ULevelStreaming* LevelStreaming = UEditorLevelUtils::CreateNewStreamingLevelForWorld(*GetEditorWorld(), ULevelStreamingAlwaysLoaded::StaticClass(),
+				SublevelFilename, /*bMoveSelectedActorsIntoNewLevel*/false, /*InTemplateWorld*/nullptr, /*bInUseSaveAs*/false, /*InPreSaveLevelOperation*/{},
+				FTransform(FVector(1000.0, 0.0, 0.0)));
+			ULevel* Sublevel = LevelStreaming ? LevelStreaming->GetLoadedLevel() : nullptr;
+			TestNotNull(TEXT("Streamed sublevel"), Sublevel);
+			return Sublevel;
+		}
+
+		ULevel* GetEditorSublevel() const
+		{
+			const TArray<ULevelStreaming*>& StreamingLevels = GetEditorWorld()->GetStreamingLevels();
+			return StreamingLevels.Num() == 1 ? StreamingLevels[0]->GetLoadedLevel() : nullptr;
+		}
+
+		FString GetSublevelPackageName() const
+		{
+			return SavedMapPackageName / TEXT("Sublevel");
+		}
+
+		// Saves only the packages that are dirty, as Save All does.
+		bool SaveDirtyPackages(const TArray<UPackage*>& Packages)
+		{
+			return TestTrue(TEXT("The dirty packages were saved"), UEditorLoadingAndSavingUtils::SavePackages(Packages, /*bOnlyDirty*/true));
+		}
+
+		// Leaves the saved map and loads it again from disk.
+		bool ReloadEditorMap()
+		{
+			GEditor->NewMap();
+			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+			// If the old map were still in memory, loading would hand it back and the test would pass without reading the file
+			if (!TestNull(TEXT("The saved map is no longer in memory"), FindPackage(nullptr, *SavedMapPackageName))
+				|| !TestNull(TEXT("The saved sublevel is no longer in memory"), FindPackage(nullptr, *GetSublevelPackageName())))
+			{
+				return false;
+			}
+			return TestTrue(TEXT("The saved map was loaded"), FEditorFileUtils::LoadMap(SavedMapFilename, false, false));
+		}
+
+		bool HasChildNamed(TNotNull<verse::entity*> Parent, const FName ChildName) const
+		{
+			bool bFound = false;
+			FForEachEntityHelper::ForEachEntity(Parent, [&bFound, ChildName](TNotNull<verse::entity*> ChildEntity)
+			{
+				bFound = ChildEntity->GetFName() == ChildName;
+				return !bFound;
+			});
+			return bFound;
+		}
 
 		TTypedElement<ITypedElementWorldInterface> GetWorldElement(TNotNull<const verse::entity*> Entity)
 		{
@@ -800,6 +910,292 @@ namespace FLevelEntityEditorWorkflowTests
 				TestEqual(TEXT("After redo, the child's Initialized calls"), verse::lifecycle_counting_test_component::InitializedCount, 1);
 				TestTrue(TEXT("After redo, the new entity is in the scene"), NewEntity->IsInScene());
 				TestLevelEntityAndChildInScene(TEXT("After redo"));
+			});
+		});
+
+		// The level entity actor is left out of a save while its level entity has nothing to save, and otherwise behaves like any
+		// actor: content added to it dirties the level. These cases save a new map to a temporary file and load it back, so they
+		// check what a user sees after reopening the map.
+		Describe("Level Entity save and reload", [this]()
+		{
+			BeforeEach([this]()
+			{
+				GEditor->NewMap();
+				RegisterSavedMapMountPoint();
+				SavedMapPackageName = FString(SavedMapMountPoint) / FString::Printf(TEXT("Map_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Short));
+				SavedMapFilename = FPackageName::LongPackageNameToFilename(SavedMapPackageName, FPackageName::GetMapPackageExtension());
+
+				GetEditorWorld()->PersistentLevel->GetPackage()->SetDirtyFlag(false);
+				ALevelEntity* Actor = ALevelEntity::GetOrCreateLevelEntityActor(GetEditorWorld()->PersistentLevel);
+				TestTrue(TEXT("A new map's level entity actor is saveable"), IsLevelEntityActorSaveable(Actor));
+				TestFalse(TEXT("Creating the level entity actor did not dirty the map"), Actor->GetPackage()->IsDirty());
+			});
+
+			AfterEach([this]()
+			{
+				GEditor->NewMap();
+				CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+				if (!SavedMapFilename.IsEmpty())
+				{
+					// Only this spec's files: the map, and the folder the packages of entities saved in their own package and the sublevel go in
+					IFileManager::Get().Delete(*SavedMapFilename, /*RequireExists*/false, /*EvenReadOnly*/true, /*Quiet*/true);
+					IFileManager::Get().DeleteDirectory(*FPaths::GetBaseFilename(SavedMapFilename, /*bRemovePath*/false), /*RequireExists*/false, /*Tree*/true);
+				}
+				SavedMapPackageName.Reset();
+				SavedMapFilename.Reset();
+			});
+
+			It("A component added to the level entity of a new map is saved with the map", [this]()
+			{
+				ALevelEntity* Actor = GetEditorLevelEntityActor();
+				Actor->GetPackage()->SetDirtyFlag(false);
+				TestNotNull(TEXT("Component on the level entity"), UE::SceneGraphAPI::CreateComponent(Actor->GetLevelEntity(), verse::test_component::StaticClass()));
+				TestTrue(TEXT("Adding the component dirtied the map"), Actor->GetPackage()->IsDirty());
+
+				if (!SaveEditorMap() || !ReloadEditorMap())
+				{
+					return;
+				}
+
+				ALevelEntity* LoadedActor = GetEditorLevelEntityActor();
+				if (!TestNotNull(TEXT("The reloaded map has a level entity actor"), LoadedActor))
+				{
+					return;
+				}
+				TestTrue(TEXT("The level entity actor was loaded from the map"), LoadedActor->HasAnyFlags(RF_WasLoaded));
+				TestNotNull(TEXT("The component was saved"), LoadedActor->GetLevelEntity()->GetComponentByType<verse::test_component>());
+			});
+
+			It("A component added after the last entity was deleted and the map saved is saved with the map", [this]()
+			{
+				verse::entity* Entity = UE::SceneGraphUtil::CreateEntity(UE::SceneGraphUtil::FCreateEntityParams(GetEditorWorld()));
+				if (!TestNotNull(TEXT("Entity"), Entity) || !SaveEditorMap())
+				{
+					return;
+				}
+
+				// With nothing left to save, the save leaves the actor out, and the actor is saveable again afterwards
+				ALevelEntity* Actor = GetEditorLevelEntityActor();
+				Actor->DestroyEntity(Entity);
+				if (!SaveEditorMap()
+					|| !TestTrue(TEXT("The actor is saveable after a save without content"), IsLevelEntityActorSaveable(Actor))
+					|| !TestFalse(TEXT("The saved map is not dirty"), Actor->GetPackage()->IsDirty()))
+				{
+					return;
+				}
+
+				TestNotNull(TEXT("Component on the level entity"), UE::SceneGraphAPI::CreateComponent(Actor->GetLevelEntity(), verse::test_component::StaticClass()));
+				TestTrue(TEXT("Adding the component dirtied the map"), Actor->GetPackage()->IsDirty());
+
+				if (!SaveEditorMap() || !ReloadEditorMap())
+				{
+					return;
+				}
+
+				ALevelEntity* LoadedActor = GetEditorLevelEntityActor();
+				if (!TestNotNull(TEXT("The reloaded map has a level entity actor"), LoadedActor))
+				{
+					return;
+				}
+				TestNotNull(TEXT("The component was saved"), LoadedActor->GetLevelEntity()->GetComponentByType<verse::test_component>());
+			});
+
+			It("A component whose add was undone, the map saved, and the add redone is saved with the map", [this]()
+			{
+				// Undo only puts a component back into the scene on the level entity with the level entity shown in the outliner
+				TGuardValue<bool> ShowLevelEntity(UE::LevelEntityStatics::bShowLevelEntityInOutliner, true);
+				ALevelEntity* Actor = GetEditorLevelEntityActor();
+				TNotNull<verse::entity*> LevelEntity = Actor->GetLevelEntity();
+
+				// Saving first gives the map its name, so the saves below don't rename it
+				if (!SaveEditorMap())
+				{
+					return;
+				}
+
+				{
+					const FScopedTransaction Transaction(LOCTEXT("AddComponent", "Add Component"));
+					TestNotNull(TEXT("Component on the level entity"), UE::SceneGraphAPI::CreateComponent(LevelEntity, verse::test_component::StaticClass()));
+				}
+
+				// With nothing left after the undo, the save leaves the actor out
+				if (!TestTrue(TEXT("Undo"), GEditor->UndoTransaction())
+					|| !TestNull(TEXT("After undo, the level entity has no component"), LevelEntity->GetComponentByType<verse::test_component>())
+					|| !SaveEditorMap())
+				{
+					return;
+				}
+
+				if (!TestTrue(TEXT("Redo"), GEditor->RedoTransaction())
+					|| !TestNotNull(TEXT("After redo, the level entity has the component again"), LevelEntity->GetComponentByType<verse::test_component>()))
+				{
+					return;
+				}
+				TestTrue(TEXT("The actor is saveable after the redo"), IsLevelEntityActorSaveable(Actor));
+				TestTrue(TEXT("The redo dirtied the map"), Actor->GetPackage()->IsDirty());
+
+				if (!SaveDirtyPackages({ Actor->GetPackage() }) || !ReloadEditorMap())
+				{
+					return;
+				}
+
+				ALevelEntity* LoadedActor = GetEditorLevelEntityActor();
+				if (!TestNotNull(TEXT("The reloaded map has a level entity actor"), LoadedActor))
+				{
+					return;
+				}
+				TestTrue(TEXT("The level entity actor was loaded from the map"), LoadedActor->HasAnyFlags(RF_WasLoaded));
+				TestNotNull(TEXT("The component was saved"), LoadedActor->GetLevelEntity()->GetComponentByType<verse::test_component>());
+			});
+
+			It("An entity saved in its own package, added after the setting was turned on and saved, is saved with the map", [this]()
+			{
+				ALevelEntity* Actor = GetEditorLevelEntityActor();
+				TNotNull<verse::entity*> LevelEntity = Actor->GetLevelEntity();
+
+				// Saving first gives the map the name the entities' packages go under
+				if (!SaveEditorMap())
+				{
+					return;
+				}
+
+				// Turning the setting on is an edit to the level entity, so it dirties the map, which then saves the actor with the setting
+				UE::SceneGraphUtil::SetOwnedEntitiesAsExternalFiles(LevelEntity, true);
+				if (!TestTrue(TEXT("Turning on saving entities in their own packages dirtied the map"), Actor->GetPackage()->IsDirty())
+					|| !SaveDirtyPackages({ Actor->GetPackage() }))
+				{
+					return;
+				}
+
+				verse::entity* Entity = UE::SceneGraphUtil::CreateEntity(UE::SceneGraphUtil::FCreateEntityParams(GetEditorWorld()));
+				if (!TestNotNull(TEXT("Entity"), Entity) || !TestTrue(TEXT("The entity is saved in its own package"), Entity->IsPackageExternal()))
+				{
+					return;
+				}
+
+				// Adding the entity dirties only its own package, so Save All leaves the map alone: the actor must already be on disk
+				const FName EntityName = Entity->GetFName();
+				if (!SaveDirtyPackages({ Actor->GetPackage(), Entity->GetExternalPackage() }) || !ReloadEditorMap())
+				{
+					return;
+				}
+
+				ALevelEntity* LoadedActor = GetEditorLevelEntityActor();
+				if (!TestNotNull(TEXT("The reloaded map has a level entity actor"), LoadedActor))
+				{
+					return;
+				}
+				TestTrue(TEXT("The level entity actor was loaded from the map"), LoadedActor->HasAnyFlags(RF_WasLoaded));
+				TestTrue(TEXT("The entity was saved"), HasChildNamed(LoadedActor->GetLevelEntity(), EntityName));
+			});
+
+			It("Previewing an entity placement in a streamed sublevel leaves the sublevel unchanged", [this]()
+			{
+				ULevel* Sublevel = SaveEditorMap() ? AddStreamedSublevel() : nullptr;
+				if (!Sublevel
+					|| !TestNull(TEXT("The new sublevel has no level entity actor"), ALevelEntity::GetLevelEntityActor(Sublevel))
+					|| !TestFalse(TEXT("The new sublevel was saved clean"), Sublevel->GetPackage()->IsDirty()))
+				{
+					return;
+				}
+
+				// Dragging an entity over the viewport creates a transient preview entity in the current level (UEntityPlacementFactory),
+				// creating the level's level entity actor if it has none
+				verse::entity* PreviewEntity = UE::SceneGraphUtil::CreateEntity(UE::SceneGraphUtil::FCreateEntityParams(Sublevel).SetEntityFlags(RF_Transient));
+				ALevelEntity* Actor = ALevelEntity::GetLevelEntityActor(Sublevel);
+				if (!TestNotNull(TEXT("Preview entity"), PreviewEntity) || !TestNotNull(TEXT("The preview created the sublevel's level entity actor"), Actor))
+				{
+					return;
+				}
+
+				// When the drag ends, FLevelEditorViewportClient::DestroyDropPreviewElements deletes the preview through its world element interface
+				TTypedElement<ITypedElementWorldInterface> PreviewElement = GetWorldElement(PreviewEntity);
+				if (!TestTrue(TEXT("Preview entity world element"), PreviewElement.IsSet()))
+				{
+					return;
+				}
+				FTypedElementDeletionOptions DeletionOptions;
+				DeletionOptions
+					.SetWarnAboutReferences(false)
+					.SetWarnAboutSoftReferences(false);
+				TestTrue(TEXT("The preview entity was deleted"), PreviewElement.DeleteElement(GetEditorWorld(), GEditor->GetSelectedActors()->GetElementSelectionSet(), DeletionOptions));
+				TestFalse(TEXT("The level entity has no children left"), Actor->GetLevelEntity()->HasEntities());
+
+				TestNotNull(TEXT("The level entity has the transform component holding the sublevel's transform"), Actor->GetLevelEntity()->GetComponentByType<verse::transform_component>());
+				TestFalse(TEXT("The sublevel is not dirty"), Sublevel->GetPackage()->IsDirty());
+
+				// When the sublevel is saved for some other reason, the actor holding only the sublevel's transform is left out
+				if (!SaveEditorMap()
+					|| !TestTrue(TEXT("The sublevel was saved"), UEditorLoadingAndSavingUtils::SavePackages({ Sublevel->GetPackage() }, /*bOnlyDirty*/false))
+					|| !ReloadEditorMap())
+				{
+					return;
+				}
+
+				ULevel* LoadedSublevel = GetEditorSublevel();
+				if (!TestNotNull(TEXT("The reloaded sublevel"), LoadedSublevel))
+				{
+					return;
+				}
+				const ALevelEntity* LoadedActor = ALevelEntity::GetLevelEntityActor(LoadedSublevel);
+				TestTrue(TEXT("No level entity actor was saved with the sublevel"), !LoadedActor || !LoadedActor->HasAnyFlags(RF_WasLoaded));
+			});
+
+			It("An entity placed in a streamed sublevel is saved with the sublevel", [this]()
+			{
+				ULevel* Sublevel = SaveEditorMap() ? AddStreamedSublevel() : nullptr;
+				if (!Sublevel)
+				{
+					return;
+				}
+
+				verse::entity* Entity = UE::SceneGraphUtil::CreateEntity(UE::SceneGraphUtil::FCreateEntityParams(Sublevel));
+				ALevelEntity* Actor = ALevelEntity::GetLevelEntityActor(Sublevel);
+				if (!TestNotNull(TEXT("Entity"), Entity) || !TestNotNull(TEXT("The sublevel's level entity actor"), Actor))
+				{
+					return;
+				}
+				TestTrue(TEXT("Placing the entity dirtied the sublevel"), Sublevel->GetPackage()->IsDirty());
+
+				const FName EntityName = Entity->GetFName();
+				if (!SaveEditorMap()
+					|| !TestTrue(TEXT("The sublevel was saved"), UEditorLoadingAndSavingUtils::SavePackages({ Sublevel->GetPackage() }, /*bOnlyDirty*/false))
+					|| !ReloadEditorMap())
+				{
+					return;
+				}
+
+				ULevel* LoadedSublevel = GetEditorSublevel();
+				ALevelEntity* LoadedActor = LoadedSublevel ? ALevelEntity::GetLevelEntityActor(LoadedSublevel) : nullptr;
+				if (!TestNotNull(TEXT("The reloaded sublevel"), LoadedSublevel) || !TestNotNull(TEXT("The reloaded sublevel has a level entity actor"), LoadedActor))
+				{
+					return;
+				}
+				TestTrue(TEXT("The level entity actor was loaded from the sublevel"), LoadedActor->HasAnyFlags(RF_WasLoaded));
+				TestTrue(TEXT("The entity was saved"), HasChildNamed(LoadedActor->GetLevelEntity(), EntityName));
+			});
+
+			It("A level entity with only transient components is not saved", [this]()
+			{
+				ALevelEntity* Actor = GetEditorLevelEntityActor();
+				TNotNull<verse::entity*> LevelEntity = Actor->GetLevelEntity();
+
+				verse::component* TransientComponent = UE::SceneGraphAPI::ConstructComponent(LevelEntity, verse::test_component::StaticClass());
+				if (!TestNotNull(TEXT("Constructed component"), TransientComponent))
+				{
+					return;
+				}
+				TransientComponent->SetFlags(RF_Transient);
+				TestTrue(TEXT("The transient component was added"), LevelEntity->AddComponentsNative({ TNotNull<verse::component*>(TransientComponent) }));
+				TestFalse(TEXT("Adding a transient component did not dirty the map"), Actor->GetPackage()->IsDirty());
+
+				if (!SaveEditorMap() || !ReloadEditorMap())
+				{
+					return;
+				}
+
+				const ALevelEntity* LoadedActor = GetEditorLevelEntityActor();
+				TestTrue(TEXT("No level entity actor was saved with the map"), !LoadedActor || !LoadedActor->HasAnyFlags(RF_WasLoaded));
 			});
 		});
 	}
