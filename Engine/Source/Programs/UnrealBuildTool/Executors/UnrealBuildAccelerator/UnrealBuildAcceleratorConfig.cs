@@ -288,6 +288,7 @@ namespace UnrealBuildTool
 		/// Set to true to enable encryption when transferring files over the network.
 		/// </summary>
 		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "bUseCrypto")]
+		[ConfigFile(ConfigHierarchyType.Engine, "UbaController", "bUseCrypto")]
 		[CommandLine("-UBACrypto", Value = "true")]
 		public bool UseCrypto { get; set; } = false;
 
