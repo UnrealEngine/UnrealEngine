@@ -381,6 +381,9 @@ public:
 	virtual void Shutdown() override;
 	virtual const TCHAR* GetName() override { return TEXT("D3D12"); }
 	virtual void RHIGetDeviceAnalytics(FRHIDeviceAnalytics& OutDeviceAnalytics) const override;
+#if PLATFORM_WINDOWS
+	virtual FD3D12PSOCacheStats RHIGetPSOCacheStats() const override;
+#endif
 
 	template<typename TRHIType, typename TReturnType = typename TD3D12ResourceTraits<TRHIType>::TConcreteType>
 	static FORCEINLINE TReturnType* ResourceCast(TRHIType* Resource)

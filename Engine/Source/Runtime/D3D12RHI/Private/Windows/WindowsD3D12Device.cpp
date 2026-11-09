@@ -20,6 +20,7 @@
 #endif // WITH_ENGINE
 #include "GenericPlatform/GenericPlatformDriver.h"			// FGPUDriverInfo
 #include "RHIValidation.h"
+#include "ID3D12DynamicRHI.h"
 #include "RHIUtilities.h"
 
 #include "Windows/WindowsD3D.h"
@@ -1538,6 +1539,45 @@ static void RegisterASDApplication()
 #endif // !UE_BUILD_SHIPPING
 	ASDCore::RegisterASDApplication(*Registration, AppDesc, PSDBDir, Mode);
 #endif // D3D12RHI_USE_ASD
+}
+
+FD3D12PSOCacheStats FD3D12DynamicRHI::RHIGetPSOCacheStats() const
+{
+	check(IsInGameThread());
+
+	FD3D12PSOCacheStats Result;
+	Result.Status = ED3D12PSOCacheStatsStatus::Unavailable;
+	const FD3D12Adapter* Adapter = ChosenAdapter.Get();
+	if (!GIsRHIInitialized || !Adapter)
+	{
+		return Result;
+	}
+
+#if D3D12RHI_USE_EXPLICIT_PSDBS
+	Result.bExplicitPSDBActive = Adapter->GetExplicitPSDBSession() != nullptr;
+#endif
+
+	if (!Adapter->IsPSOCacheStatsEnabled())
+	{
+		Result.Status = ED3D12PSOCacheStatsStatus::Disabled;
+		return Result;
+	}
+
+	D3D12_STATE_OBJECT_STATISTICS Statistics = {};
+	if (Adapter->TryGetASDDeviceStatistics(Statistics))
+	{
+		Result.Status = ED3D12PSOCacheStatsStatus::Valid;
+		Result.bDefaultPSDBRegistered = Statistics.DefaultPSDBRegistered != 0;
+		Result.PipelineStateObjects.NumCreated = Statistics.PipelineStateObjectStatistics.NumCreated;
+		Result.PipelineStateObjects.NumPSDBCacheMissed = Statistics.PipelineStateObjectStatistics.NumPSDBCacheMissed;
+		Result.PipelineStateObjects.NumTotalCacheMissed = Statistics.PipelineStateObjectStatistics.NumTotalCacheMissed;
+		Result.PipelineStateObjects.NumCacheUnknown = Statistics.PipelineStateObjectStatistics.NumCacheUnknown;
+		Result.StateObjects.NumCreated = Statistics.StateObjectStatistics.NumCreated;
+		Result.StateObjects.NumPSDBCacheMissed = Statistics.StateObjectStatistics.NumPSDBCacheMissed;
+		Result.StateObjects.NumTotalCacheMissed = Statistics.StateObjectStatistics.NumTotalCacheMissed;
+		Result.StateObjects.NumCacheUnknown = Statistics.StateObjectStatistics.NumCacheUnknown;
+	}
+	return Result;
 }
 
 void FD3D12DynamicRHI::Init()

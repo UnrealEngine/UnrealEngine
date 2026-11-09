@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "CoreTypes.h"
 #include "D3D12ThirdParty.h"
 #include "RHI.h"
 #include "Templates/Function.h"
@@ -16,6 +17,46 @@ enum class ED3D12RHIRunOnQueueType
 {
 	Graphics = 0,
 	Copy,
+};
+
+/** Availability of D3D12 pipeline creation cache statistics. */
+enum class ED3D12PSOCacheStatsStatus : uint8
+{
+	/** This D3D12 platform does not expose cache statistics. */
+	Unsupported,
+	/** Collection was disabled at device initialization. */
+	Disabled,
+	/** The statistics interface is unavailable or the query failed. */
+	Unavailable,
+	Valid
+};
+
+/**
+ * D3D12 pipeline creation counters for PSDB and local driver caches, accumulated since device creation, including background precaching.
+ * Counters are updated individually, so concurrent creation can make a snapshot temporarily inconsistent.
+ */
+struct FD3D12ObjectCacheStats
+{
+	/** Successfully created objects. */
+	uint32 NumCreated = 0;
+	/** Objects not found in the PSDB; these may still hit a local driver cache. */
+	uint32 NumPSDBCacheMissed = 0;
+	/** Misses across all driver caches, not just the PSDB. */
+	uint32 NumTotalCacheMissed = 0;
+	/** Creations for which the runtime could not observe cache lookup status. */
+	uint32 NumCacheUnknown = 0;
+};
+
+/** Counters and default PSDB registration are meaningful only when Status is Valid. */
+struct FD3D12PSOCacheStats
+{
+	ED3D12PSOCacheStatsStatus Status = ED3D12PSOCacheStatsStatus::Unsupported;
+	bool bDefaultPSDBRegistered = false;
+	/** An explicit PSDB session is open; independent of statistics availability. */
+	bool bExplicitPSDBActive = false;
+	FD3D12ObjectCacheStats PipelineStateObjects;
+	/** CreateStateObject/AddToStateObject statistics, including collections and executables. */
+	FD3D12ObjectCacheStats StateObjects;
 };
 
 struct ID3D12DynamicRHI : public FDynamicRHI
@@ -72,6 +113,15 @@ struct ID3D12DynamicRHI : public FDynamicRHI
 	// per session. Returns false when explicit PSDBs are unsupported, one is already set, or the PSDB
 	// cannot be opened.
 	virtual bool                  RHISetExplicitPSDB(const FString& PSDBPath) = 0;
+
+	/**
+	 * Read cumulative D3D12 cache statistics for PSOs and state objects on the game thread while the RHI is initialized.
+	 * Does not enable collection or reset counters, and is independent of STATS and CSV profiling.
+	 */
+	virtual FD3D12PSOCacheStats RHIGetPSOCacheStats() const
+	{
+		return {};
+	}
 };
 
 inline bool IsRHID3D12()

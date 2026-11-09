@@ -1111,13 +1111,13 @@ void FD3D12Adapter::InitializeDevices(EStaticRootSignatureMode InStaticRootSigna
 		CreateRootDevice(bWithD3DDebug);
 
 #if PLATFORM_WINDOWS
-		const bool bEnableASDStats = CVarEnableASDStats.GetValueOnGameThread() != 0;
-		if (bEnableASDStats)
+		bPSOCacheStatsEnabled = CVarEnableASDStats.GetValueOnGameThread() != 0;
+		if (bPSOCacheStatsEnabled)
 		{
 			// Optional ASD cache statistics; stays null on runtimes/drivers without ID3D12DeviceStatistics.
 			RootDevice->QueryInterface(IID_PPV_ARGS(RootDeviceStatistics.GetInitReference()));
 		}
-		UE_LOGF(LogD3D12RHI, Log, "ASD cache statistics: enabled=%d, available=%d", bEnableASDStats, RootDeviceStatistics != nullptr);
+		UE_LOGF(LogD3D12RHI, Log, "ASD cache statistics: enabled=%d, available=%d", bPSOCacheStatsEnabled, RootDeviceStatistics != nullptr);
 #endif
 
 		// See if we can get any newer device interfaces (to use newer D3D12 features).

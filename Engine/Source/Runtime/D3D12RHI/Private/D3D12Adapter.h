@@ -480,6 +480,11 @@ public:
 	const FRHIMemoryStats& CollectMemoryStats();
 #if PLATFORM_WINDOWS
 	bool TryGetASDDeviceStatistics(D3D12_STATE_OBJECT_STATISTICS& OutStatistics) const;
+	/** Whether collection was enabled at device initialization. */
+	bool IsPSOCacheStatsEnabled() const
+	{
+		return bPSOCacheStatsEnabled;
+	}
 #endif
 #if D3D12RHI_USE_EXPLICIT_PSDBS
 	/** Opens PSDBPath as a read-only FILE shader-cache session that every PSO and state object created
@@ -582,6 +587,7 @@ protected:
 	TRefCountPtr<ID3D12Device> RootDevice;
 #if PLATFORM_WINDOWS
 	TRefCountPtr<ID3D12DeviceStatistics> RootDeviceStatistics;
+	bool bPSOCacheStatsEnabled = false;
 #endif
 #if D3D12RHI_USE_EXPLICIT_PSDBS
 	// Declared after RootDevice so the session is released before the device. Set at most once and
