@@ -14,6 +14,8 @@ public class SolarisLoadCompiler : ModuleRules
 				"CoreUObject",
 				"SolarisBridge",
 				"Solaris",
+				// SolarisLoadCompilerModule.h exposes UE::VersePackage::FAssetUsageNodeRecord.
+				"VerseNative",
 			}
 		);
 
@@ -22,7 +24,6 @@ public class SolarisLoadCompiler : ModuleRules
 			{
 				"AutoRTFM",
 				"Projects",
-				"VerseNative",
 				"AssetRegistry",
 				"VerseCompiler",
 				"uLangCore",

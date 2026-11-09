@@ -206,6 +206,12 @@ public:
 	virtual TSharedPtr<ISolarisRuntime> GetRuntime() const = 0;
 
 	/**
+	 * The configuration the dev-environment was made with, which is fixed for its lifetime: e.g. whether its builds
+	 * collect asset usage, whatever the CVars that chose its flags say now.
+	 */
+	virtual const FSolIdeConfig& GetConfig() const = 0;
+
+	/**
 	 * Adds script source to the program -- think of this as equivalent to
 	 * adding a new file to you VS project. "Data Sources" are used to construct a VPL from.
 	 * IMPORTANT: You (the caller) own the added data source, and must store the returned shared ref, as the Ide will _not_ hold on to it.

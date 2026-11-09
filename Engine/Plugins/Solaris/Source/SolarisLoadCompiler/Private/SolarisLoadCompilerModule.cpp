@@ -146,6 +146,7 @@ private:
 	virtual TArray<FName> GetUsedAssetDependencies(const FName PluginName) const override;
 	virtual bool IsAssetPackageReachableFrom(const FName PluginName, const FName AssetPackageName) const override;
 	virtual TSet<FPrimaryAssetId> GetPreloadAssetDependencies(const FName PluginName) const override;
+	virtual bool GetAssetUsageNodes(const FName VersePackageName, TArray<UE::VersePackage::FAssetUsageNodeRecord>& OutNodes) const override;
 	virtual void DenyBuilds() override;
 	virtual void AllowBuilds() override;
 	virtual bool IsBuildingAllowed() const override;
@@ -495,15 +496,7 @@ TArray<FName> FSolarisLoadCompilerModule::GetUsedAssetDependencies(const FName P
 
 	TArray<FName> AssetsDependencies;
 	GetWorkingRuntime()->ForEachSoftObjectPathReachableFrom(FPackageSet(GetVersePackageNameForContent(PluginName)),
-		[&AssetsDependencies](const FSoftObjectPath& Path)
-		{
-			const FName AssetPackage = Path.GetLongPackageFName();
-			// Sort: Multiple objects from the same package arrive consecutively, so checking Last is sufficient
-			if (AssetsDependencies.IsEmpty() || AssetsDependencies.Last() != AssetPackage)
-			{
-				AssetsDependencies.Add(AssetPackage);
-			}
-		});
+		[&AssetsDependencies](const FSoftObjectPath& Path) { AddAssetPackageOfSortedPath(AssetsDependencies, Path); });
 	return AssetsDependencies;
 }
 
@@ -523,6 +516,11 @@ TSet<FPrimaryAssetId> FSolarisLoadCompilerModule::GetPreloadAssetDependencies(co
 	TSet<FPrimaryAssetId> PreloadDependencies;
 	GetWorkingRuntime()->GetPackagePreloadDependencies(GetVersePackageNameForContent(PluginName), PreloadDependencies);
 	return PreloadDependencies;
+}
+
+bool FSolarisLoadCompilerModule::GetAssetUsageNodes(const FName VersePackageName, TArray<UE::VersePackage::FAssetUsageNodeRecord>& OutNodes) const
+{
+	return GetWorkingRuntime()->GetPackageAssetUsageNodes(VersePackageName, OutNodes);
 }
 
 void FSolarisLoadCompilerModule::DenyBuilds()
@@ -1239,6 +1237,7 @@ int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSol
 		BuildIde = ISolarisModule::Get().MakeDevEnvironment({});
 	}
 	BuildIde->SetSourceProject(*MaybeSourceProject);
+	BuildResults->bAssetUsageGraphed = EnumHasAnyFlags(BuildIde->GetConfig().Flags, ESolIdeFlags::WithAssetUsage);
 
 	const uLang::SBuildParams::ELinkParam LinkParam = Params.LinkMode == ELinkMode::Complete ? uLang::SBuildParams::ELinkParam::RequireComplete : uLang::SBuildParams::ELinkParam::Default;
 	
@@ -1396,6 +1395,7 @@ int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSol
 					// they should always treat subsequent builds as needing to perform builds "clean" since the user packages most likely have
 					// entirely different sources.
 					BuildResults->bIsBuildFromSnapshot = true;
+				BuildResults->bAssetUsageGraphed = EnumHasAnyFlags(EditorIdeForRollback->GetConfig().Flags, ESolIdeFlags::WithAssetUsage);
 				}
 				else
 				{
@@ -1872,6 +1872,10 @@ private:
 	virtual TSet<FPrimaryAssetId> GetPreloadAssetDependencies(const FName PluginName) const override
 	{
 		return {};
+	}
+	virtual bool GetAssetUsageNodes(const FName VersePackageName, TArray<UE::VersePackage::FAssetUsageNodeRecord>& OutNodes) const override
+	{
+		return false;
 	}
 	virtual void DenyBuilds() override
 	{

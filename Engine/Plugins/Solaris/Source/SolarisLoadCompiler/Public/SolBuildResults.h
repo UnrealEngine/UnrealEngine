@@ -84,5 +84,11 @@ struct FSolBuildResults : TSharedFromThis<FSolBuildResults>
 
 	/// This is set if the build in question is a build that was completed from a snapshot.
 	bool bIsBuildFromSnapshot : 1 = false;
+
+	// Set if the dev-environment that ran this build had the asset-usage pass on, so the packages it compiled have
+	// asset-usage graphs (ISolarisLoadCompilerModule::GetAssetUsageNodes). Without it their graphs are empty, which is
+	// indistinguishable from Verse that references no assets. Packages the build skipped as up to date keep whatever
+	// the build that compiled them recorded.
+	bool bAssetUsageGraphed : 1 = false;
 };
 

@@ -1177,6 +1177,7 @@ void FSolarisIde::UpdateCachedBuildStatistics(const uLang::CDiagnostics& Diagnos
 
 bool FSolarisIde::GetUsedAssetDependencies(TMap<FString, TArray<FName>>& OutAssetDependencyMap)
 {
+	using namespace UE::VersePackage;
 	// TODO: (yiliang.siew) Need to account for if someone did a Verse build but didn't set the asset usage flag at the appropriate time.
 	// and then this function runs - it'd give a misleading result.
 
@@ -1198,14 +1199,10 @@ bool FSolarisIde::GetUsedAssetDependencies(TMap<FString, TArray<FName>>& OutAsse
 				continue;
 			}
 
-			(*TargetRuntime)->ForEachSoftObjectPathReachableFrom(UE::VersePackage::FPackageSet(PackageName),
+			(*TargetRuntime)->ForEachSoftObjectPathReachableFrom(FPackageSet(PackageName),
 				[&AssetDependencies](const FSoftObjectPath& Path)
 				{
-					const FName AssetPackage = Path.GetLongPackageFName();
-					if (AssetDependencies.IsEmpty() || AssetDependencies.Last() != AssetPackage)
-					{
-						AssetDependencies.Add(AssetPackage);
-					}
+					AddAssetPackageOfSortedPath(AssetDependencies, Path);
 				});
 		}
 		return true;

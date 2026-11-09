@@ -62,6 +62,7 @@ public:
 	//~ Begin ISolarisIde interface
 	virtual bool SetSourceProject(const TSharedRef<ISolIdeSourceProject>& Project) override;
 	virtual TSharedPtr<ISolarisRuntime> GetRuntime() const override;
+	virtual const FSolIdeConfig& GetConfig() const override { return Config; }
 	virtual TSharedRef<ISolIdeDataSource> AddDataSource(const uLang::CUTF8String& Path) override;
 	virtual TSharedRef<ISolIdeDataSource> AddDataSource(uLang::TSRef<uLang::ISourceSnippet> InSnippet) override;
 	virtual bool BuildAll(const FSolIdeBuildSettings& Settings, const TSharedRef<ISolarisIdeDiagnostics>& IdeDiagnostics) override;

@@ -45,6 +45,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "VerseIoStoreGraph",
+			"Enabled": true
+		},
+		{
 			"Name": "Verse",
 			"Enabled": true
 		},
