@@ -101,10 +101,10 @@ namespace Gauntlet
 			}
 		}
 
-		public void ApplyConfiguration(PGOConfig Config)
+		public void ApplyConfiguration(UnrealTestRole ClientRole, PGOSettings Settings)
 		{
-			PgcFilenamePrefix = Config.PgcFilenamePrefix;
-			LocalOutputDirectory = Path.GetFullPath(Config.ProfileOutputDirectory);
+			PgcFilenamePrefix = Settings.PgcFilenamePrefix;
+			LocalOutputDirectory = Path.GetFullPath(Settings.ProfileOutputDirectory);
 			ExpectedProfrawFileName = Environment.GetEnvironmentVariable("LLVM_PROFILE_FILE");
 			if (ExpectedProfrawFileName == null && !string.IsNullOrWhiteSpace(PgcFilenamePrefix))
 			{
@@ -112,9 +112,8 @@ namespace Gauntlet
 				Environment.SetEnvironmentVariable("LLVM_PROFILE_FILE", ExpectedProfrawFileName);
 			}
 
-			UnrealTestRole ClientRole = Config.RequireRole(UnrealTargetRole.Client);
 			ClientRole.CommandLine += $" -PGOSweepToSaveDir"; // this means the PGC files will be created in the Gauntlet artifact folder
-			ClientRole.ConfigureDevice = ConfigureDevice;
+			ClientRole.ConfigureDevice += ConfigureDevice;
 		}
 
 		protected abstract string GetLocalCachePath(ITargetDevice Device);

@@ -12,6 +12,27 @@ using Gauntlet.Utils;
 
 namespace Gauntlet
 {
+	/// <summary>
+	/// What a PGO platform needs to set up a profiling run and collect its results.
+	/// </summary>
+	public class PGOSettings
+	{
+		/// <summary>
+		/// Directory the platform collects the run's profile data into.
+		/// </summary>
+		public string ProfileOutputDirectory;
+
+		/// <summary>
+		/// Optional name prefix for the collected profile files, on platforms that support it.
+		/// </summary>
+		public string PgcFilenamePrefix;
+
+		/// <summary>
+		/// Optional account sandbox for the profiled client, on platforms that support it.
+		/// </summary>
+		public string PGOAccountSandbox;
+	}
+
 	public class PGOConfig : UnrealTestConfiguration, IAutoParamNotifiable
 	{
 		/// <summary>
@@ -31,6 +52,11 @@ namespace Gauntlet
 
 		[AutoParam("")]
 		public string PgcFilenamePrefix;		
+
+		public PGOSettings GetPGOSettings()
+		{
+			return new PGOSettings { ProfileOutputDirectory = ProfileOutputDirectory, PgcFilenamePrefix = PgcFilenamePrefix, PGOAccountSandbox = PGOAccountSandbox };
+		}
 
 		public virtual void ParametersWereApplied(string[] Params)
 		{
@@ -85,8 +111,7 @@ namespace Gauntlet
 				Directory.CreateDirectory(ScreenshotDirectory);
 			}
 
-			PGOPlatform = PGOPlatformManager.GetPGOPlatform(Context.GetRoleContext(UnrealTargetRole.Client).Platform);
-			PGOPlatform.ApplyConfiguration(Config);
+			PGOPlatform = PGOPlatformManager.Configure(Context.GetRoleContext(UnrealTargetRole.Client).Platform, Config.RequireRole(UnrealTargetRole.Client), Config.GetPGOSettings());
 
 			return Config as TConfigClass;
 
@@ -260,10 +285,19 @@ namespace Gauntlet
 
 
 
-	internal interface IPGOPlatform
+	/// <summary>
+	/// Per-platform PGO profiling: client setup, screenshots, and collecting and merging the client's profile data.
+	/// </summary>
+	public interface IPGOPlatform
 	{
-		void ApplyConfiguration(PGOConfig Config);
+		/// <summary>
+		/// Sets up the client role for a profiling run. Tests should call <see cref="PGOPlatformManager.Configure"/>, which validates the settings first.
+		/// </summary>
+		void ApplyConfiguration(UnrealTestRole ClientRole, PGOSettings Settings);
 
+		/// <summary>
+		/// Collects the client's profile data into the settings' output directory, merging it where the platform does.
+		/// </summary>
 		void GatherResults(string ArtifactPath);
 
 		bool TakeScreenshot(ITargetDevice Device, string ScreenshotDirectory, out string ImageFilename);
@@ -274,8 +308,26 @@ namespace Gauntlet
 	/// <summary>
 	/// PGO platform manager
 	/// </summary>
-	internal abstract class PGOPlatformManager
+	public abstract class PGOPlatformManager
 	{
+		/// <summary>
+		/// Sets up a test's client role for a profiling run on the given platform, and returns the platform for collecting the results afterwards.
+		/// </summary>
+		public static IPGOPlatform Configure(UnrealTargetPlatform Platform, UnrealTestRole ClientRole, PGOSettings Settings)
+		{
+			if (String.IsNullOrEmpty(Settings.ProfileOutputDirectory))
+			{
+				throw new AutomationException("A PGO profile output directory must be specified");
+			}
+
+			PGOSettings ResolvedSettings = new PGOSettings { ProfileOutputDirectory = Path.GetFullPath(Settings.ProfileOutputDirectory), PgcFilenamePrefix = Settings.PgcFilenamePrefix, PGOAccountSandbox = Settings.PGOAccountSandbox };
+			Directory.CreateDirectory(ResolvedSettings.ProfileOutputDirectory);
+
+			IPGOPlatform PGOPlatform = GetPGOPlatform(Platform);
+			PGOPlatform.ApplyConfiguration(ClientRole, ResolvedSettings);
+			return PGOPlatform;
+		}
+
 		public static IPGOPlatform GetPGOPlatform(UnrealTargetPlatform Platform)
 		{
 			Type PGOPlatformType;

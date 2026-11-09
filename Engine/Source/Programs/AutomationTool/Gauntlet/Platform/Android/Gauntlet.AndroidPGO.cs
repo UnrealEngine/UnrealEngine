@@ -70,9 +70,8 @@ namespace Gauntlet
 			}
 		}
 
-		public void ApplyConfiguration(PGOConfig Config)
+		public void ApplyConfiguration(UnrealTestRole ClientRole, PGOSettings Settings)
 		{
-			UnrealTestRole ClientRole = Config.RequireRole(UnrealTargetRole.Client);
 
 			// ensure all pgo output goes to our artifactpath.
 //		ClientRole.CommandLine += string.Format(" -pgoprofileoutput=\"{0}\"", AndroidDevice.DeviceArtifactPath );
@@ -82,7 +81,7 @@ namespace Gauntlet
 				throw new AutomationException(string.Format("No llvm-profdata at \"{0}\".", AndroidLlvmProfdataPath));
 			}
 
-			LocalOutputDirectory = Config.ProfileOutputDirectory;
+			LocalOutputDirectory = Settings.ProfileOutputDirectory;
 			LocalProfDataFile = Path.Combine(LocalOutputDirectory, "profile.profdata");
 		}
 

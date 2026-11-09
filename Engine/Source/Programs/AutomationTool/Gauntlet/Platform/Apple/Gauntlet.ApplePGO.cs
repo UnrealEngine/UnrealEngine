@@ -49,14 +49,13 @@ namespace Gauntlet
 			}
 		}
 
-		public void ApplyConfiguration(PGOConfig Config)
+		public void ApplyConfiguration(UnrealTestRole ClientRole, PGOSettings Settings)
 		{
-			LocalOutputDirectory = Config.ProfileOutputDirectory;
+			LocalOutputDirectory = Settings.ProfileOutputDirectory;
 			// Distinct prefixes keep sessions from overwriting each other's profiles.
-			string ProfDataName = string.IsNullOrWhiteSpace(Config.PgcFilenamePrefix) ? "profile" : Config.PgcFilenamePrefix;
+			string ProfDataName = string.IsNullOrWhiteSpace(Settings.PgcFilenamePrefix) ? "profile" : Settings.PgcFilenamePrefix;
 			LocalProfDataFile = Path.Combine(LocalOutputDirectory, ProfDataName + ".profdata");
 
-			UnrealTestRole ClientRole = Config.RequireRole(UnrealTargetRole.Client);
 		}
 
 		public bool TakeScreenshot(ITargetDevice Device, string ScreenshotDirectory, out string ImageFilename)

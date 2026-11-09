@@ -20,7 +20,7 @@ namespace Gauntlet
 
 		}
 
-		public void ApplyConfiguration(PGOConfig Config)
+		public void ApplyConfiguration(UnrealTestRole ClientRole, PGOSettings Settings)
 		{
 
 		}
