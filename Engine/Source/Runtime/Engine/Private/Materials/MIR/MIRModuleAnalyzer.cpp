@@ -257,8 +257,8 @@ static bool ApplyTrivialTailSwizzle(FPreshaderEmitter* Preshader, MIR::FValue* V
 		}
 	}
 
-	// skip SourceAlias if never analyzed, so still at offset 0 and not a deferred Composite
-	if (SourceAlias && SourceAlias->Analysis_PreshaderOffset == 0 && !SourceAlias->IsA(MIR::VK_Composite))
+	// Skip a dead SourceAlias, which was never analyzed.
+	if (SourceAlias && !SourceAlias->IsAnalyzedInAnyStage())
 	{
 		return false;
 	}
@@ -298,13 +298,13 @@ static void MarkPreshaderOutFringe(FPreshaderEmitter* Preshader, MIR::FValue* Va
 				: 0xf;
 		}
 
-		// EmitValue stamps a non-zero Analysis_PreshaderOffset on everything it analyzes, so a use still at
-		// offset zero is a dead aggregate slot (e.g. an unused MaterialAttributes component) pruned upstream.
-		// Composites are the exception, as their emission is deferred. This skip runs after the mask update
-		// above so a uniform reached only through a pruned slot still records its used components.
+		// Live uses are analyzed before their consumer, so a use not analyzed yet is a dead slot (e.g. an unused
+		// MaterialAttributes component) pruned upstream. Materializing it would read its unanalyzed components.
+		// This skip runs after the mask update above so a uniform reached only through a pruned slot still records its
+		// used components.
 		// NOTE: for HasPerComponentUses values (aggregate composites) this continue can be transiently hit for
 		// a seemingly pruned operand that becomes live on a later iteration.
-		if (Use->Analysis_PreshaderOffset == 0 && !Use->IsA(MIR::VK_Composite))
+		if (!Use->IsAnalyzedInAnyStage())
 		{
 			continue;
 		}
@@ -623,7 +623,7 @@ static void ResolveAnalysisPrecision(MIR::FValue* Value, bool bDefaultParameters
 				continue;
 			}
 
-			if (!EnumHasAnyFlags(Use->Flags, MIR::EValueFlags::AnalyzedInAllStagesMask))
+			if (!Use->IsAnalyzedInAnyStage())
 			{
 				// Operand hasn't been analyzed in any stage yet, so its Analysis_Half will not have been
 				// initialized.  This case shows up for FStageSwitch, where the current analyzer pass only
@@ -1680,7 +1680,7 @@ struct MIR::Internal::FModuleAnalyzer
 		CurrentEntryPointIndex = EntryPointIndex;
 
 		// If value hasn't been analyzed in any stage yet, do so.
-		if ((TopValue->Flags & MIR::EValueFlags::AnalyzedInAllStagesMask) == MIR::EValueFlags::None)
+		if (!TopValue->IsAnalyzedInAnyStage())
 		{
 			Analyze(TopValue);
 		}
@@ -2066,7 +2066,7 @@ struct MIR::Internal::FModuleAnalyzer
 
 		auto GetStandardBinding = [](const MIR::FTextureRead* Read, EMaterialTextureParameterType& OutParamType, int32& OutIndex) -> bool
 		{
-			if (!EnumHasAnyFlags(Read->Flags, MIR::EValueFlags::AnalyzedInAllStagesMask) || !Read->Type.IsFloat())
+			if (!Read->IsAnalyzedInAnyStage() || !Read->Type.IsFloat())
 			{
 				return false;
 			}
@@ -2376,7 +2376,7 @@ struct MIR::Internal::FModuleAnalyzer
 		for (const MIR::FMetadataBuilder::FConnectionInsightData& InsightData : Params.MetadataBuilder->ConnectionInsightsData)
 		{
 			MIR::FValue* Value = const_cast<MIR::FValue*>(InsightData.Output);
-			if (!(Value->Flags & MIR::EValueFlags::AnalyzedInAllStagesMask))
+			if (!Value->IsAnalyzedInAnyStage())
 			{
 				ResolveAnalysisPrecision(Value, Params.bDefaultParametersHalf);
 			}

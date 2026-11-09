@@ -435,6 +435,15 @@ FComponentMask FValue::GetMaskReadFromUse(int32 UseIndex, FComponentMask Consume
 			// The index only depends on the scope of its iteration value, not on its components.
 			return 0;
 
+		case VK_SideEffect:
+			// Use 0 is the passthrough value, whose aggregate components are read with the consumer's mask; use 1 is the
+			// side effect itself, read whole.
+			return UseIndex == 0 && Type.AsAggregate() ? ConsumerMask : AllComponentsMask;
+
+		case VK_StageSwitch:
+			// Each use is the value in one stage, whose aggregate components are read with the consumer's mask.
+			return Type.AsAggregate() ? ConsumerMask : AllComponentsMask;
+
 		default:
 			// Opaque kinds read each use as a whole.
 			return AllComponentsMask;
@@ -443,9 +452,9 @@ FComponentMask FValue::GetMaskReadFromUse(int32 UseIndex, FComponentMask Consume
 
 bool FValue::HasPerComponentUses() const
 {
-	// Aggregate composites, branches and loops read their uses per attribute; everything else reads the same use
-	// components regardless of which output bits are live.
-	return (Kind == VK_Composite || Kind == VK_Branch || Kind == VK_Loop) && Type.AsAggregate();
+	// Aggregate composites, branches, loops, side effects and stage switches read their uses per attribute; everything else
+	// reads the same use components regardless of which output bits are live.
+	return (Kind == VK_Composite || Kind == VK_Branch || Kind == VK_Loop || Kind == VK_SideEffect || Kind == VK_StageSwitch) && Type.AsAggregate();
 }
 
 FComponentMask FValue::GetLiveComponents(int32 EntryPointIndex) const

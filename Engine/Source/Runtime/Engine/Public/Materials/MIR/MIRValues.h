@@ -208,6 +208,12 @@ struct FValue : FValueAnalysisData
 	// Returns whether this value has been analyzed for specified stage.
 	bool IsAnalyzed(EStage State) const;
 
+	// Returns whether this value has been analyzed in any stage. Values are analyzed after their live uses, and never if dead.
+	bool IsAnalyzedInAnyStage() const
+	{
+		return EnumHasAnyFlags(Flags, EValueFlags::AnalyzedInAllStagesMask);
+	}
+
 	// Returns whether specified flags are true for this value.
 	bool HasFlags(EValueFlags InFlags) const;
 

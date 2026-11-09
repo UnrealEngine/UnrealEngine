@@ -4578,10 +4578,10 @@ FValueRef FEmitter::Subscript(FValueRef Value, int32 Index)
 		return Value;
 	}
 
-	// Subscripting a composite by index is always possible and simply yields the i-th component.
-	if (FComposite* Composite = As<FComposite>(Value))
+	// Subscripting a composite by a valid index simply yields the i-th component. Out of range indices are reported below.
+	FComposite* Composite = As<FComposite>(Value);
+	if (Composite && Composite->GetComponents().IsValidIndex(Index))
 	{
-		check(Index < Composite->GetComponents().Num());
 		return Value.To(Composite->GetComponents()[Index]);
 	}
 
@@ -6024,6 +6024,14 @@ static FValueRef AnalyticalPartialDerivativeImplInner(FEmitter& E, FValueRef Val
 		{
 			FScalar* AsScalar = Value->As<FScalar>();
 			return E.Cast(AnalyticalPartialDerivativeImpl(E, AsScalar->Arg, Axis, bReportErrors), AsScalar->Type);
+		}
+
+		case VK_SideEffect:
+		{
+			// The derivative of the passthrough value, keeping the side effect alive.
+			FSideEffect* AsSideEffect = Value->As<FSideEffect>();
+			const FValueRef PassthroughDerivative = AnalyticalPartialDerivativeImpl(E, AsSideEffect->PassthroughValue, Axis, bReportErrors);
+			return PassthroughDerivative.IsValid() ? E.SideEffect(PassthroughDerivative, AsSideEffect->SideEffectValue) : PassthroughDerivative;
 		}
 
 		case VK_PrecisionCast:
