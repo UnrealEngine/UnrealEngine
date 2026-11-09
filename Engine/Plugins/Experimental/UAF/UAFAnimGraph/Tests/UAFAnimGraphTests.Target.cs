@@ -12,6 +12,12 @@ public class UAFAnimGraphTestsTarget : TestTargetRules
 
 		bCompileAgainstEngine = true;
 		bCompileAgainstApplicationCore = true;
+
+#if !UE_6_0_OR_LATER
+		// UE6 deprecates bTestsRequireEngine (bCompileAgainstEngine is enough there).
+		// UE5's LowLevelTestsRunner still checks it before adding its Engine dependency.
+		bTestsRequireEngine = true;
+#endif
 		
 		bWarningsAsErrors = true;
 

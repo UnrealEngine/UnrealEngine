@@ -87,4 +87,8 @@ namespace
 }
 #endif
 
+// UE5's LowLevelTestsRunner has no LLT_MAIN and provides main itself
+#ifdef LLT_MAIN
 LLT_MAIN
+#endif
+
