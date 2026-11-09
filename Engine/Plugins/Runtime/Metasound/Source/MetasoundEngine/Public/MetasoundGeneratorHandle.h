@@ -214,6 +214,9 @@ namespace Metasound
 		*/
 		UE_API double GetCPUCoreUtilization() const;
 
+		/** Graph's relative render cost, >= 1. Needs no render timing. 0 if no generator. */
+		UE_API float GetRelativeRenderCost() const;
+
 		/**
 		* Returns a text representation of this generator handle, useful for logging
 		*/
@@ -568,7 +571,11 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category="MetaSoundPerf")
 	UE_API double GetCPUCoreUtilization() const;
-	
+
+	/** Graph's relative render cost, >= 1. Needs no render timing. 0 if no generator. */
+	UFUNCTION(meta = (PythonCallable), Category="MetaSoundPerf")
+	UE_API float GetRelativeRenderCost() const;
+
 private:
 	bool InitGeneratorHandle(TWeakObjectPtr<UAudioComponent>&& AudioComponent);
 	
