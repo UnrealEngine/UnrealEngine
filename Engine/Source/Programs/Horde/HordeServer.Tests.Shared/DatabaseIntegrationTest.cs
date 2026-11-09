@@ -130,7 +130,19 @@ namespace HordeServer.Tests
 		private const bool UseExistingRedisInstance = true;
 		private const int RedisPort = 6379;
 		private int _disposed;
-		
+
+		// The thread pool minimum of Epic's production servers (ServerSettings.GlobalThreadPoolMinSize)
+		private const int ThreadPoolMinSize = 200;
+
+		static RedisInstance()
+		{
+			// Startup raises the thread pool minimum of a server to avoid Redis timeouts during bursts of traffic, but tests don't
+			// run Startup. With the default minimum (one thread per CPU), the thread pool adds threads slowly once they are all busy,
+			// so a burst of Redis calls that blocked thread-pool threads stalled the test process until every Redis call in it timed out.
+			ThreadPool.GetMinThreads(out int workerThreads, out int completionPortThreads);
+			ThreadPool.SetMinThreads(Math.Max(workerThreads, ThreadPoolMinSize), Math.Max(completionPortThreads, ThreadPoolMinSize));
+		}
+
 		private static FileStream CheckoutDatabaseRange()
 		{
 			DateTime deadline = DateTime.UtcNow + TimeSpan.FromMinutes(1);
