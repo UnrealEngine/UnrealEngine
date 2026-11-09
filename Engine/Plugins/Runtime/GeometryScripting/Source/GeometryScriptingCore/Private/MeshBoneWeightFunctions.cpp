@@ -644,6 +644,41 @@ UDynamicMesh* UGeometryScriptLibrary_MeshBoneWeightFunctions::ComputeSmoothBoneW
 		return TargetMesh;
 	}
 
+	bool bValidInputs = true;
+	TargetMesh->ProcessMesh([&](const FDynamicMesh3& ReadMesh)
+	{
+		if (Options.DistanceWeighingType == EGeometryScriptSmoothBoneWeightsType::GeodesicVoxel)
+		{
+			// The geodesic-voxel binding allocates a MaxVertexID x NumBones weight buffer with int32 indexing
+			const int64 WeightsNum = static_cast<int64>(ReadMesh.MaxVertexID()) * Skeleton->GetReferenceSkeleton().GetRawBoneNum();
+			if (WeightsNum > MAX_int32)
+			{
+				AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ComputeSmoothBoneWeights_TooManyWeights", "ComputeSmoothBoneWeights: vertex count times bone count is too large"));
+				bValidInputs = false;
+				return;
+			}
+
+			// The voxelizer grids the triangles, so unreferenced vertices don't count
+			FAxisAlignedBox3d TriangleBounds = FAxisAlignedBox3d::Empty();
+			for (const int32 VertexID : ReadMesh.VertexIndicesItr())
+			{
+				if (ReadMesh.IsReferencedVertex(VertexID))
+				{
+					TriangleBounds.Contain(ReadMesh.GetVertex(VertexID));
+				}
+			}
+			if (ReadMesh.TriangleCount() == 0 || !(TriangleBounds.MaxDim() > 0))
+			{
+				AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ComputeSmoothBoneWeights_DegenerateMesh", "ComputeSmoothBoneWeights: the GeodesicVoxel weighing type requires a mesh with triangles and non-zero bounds"));
+				bValidInputs = false;
+			}
+		}
+	});
+	if (!bValidInputs)
+	{
+		return TargetMesh;
+	}
+
 	TargetMesh->EditMesh([&](FDynamicMesh3& EditMesh)
 	{
 		FSkinBindingOp SkinBindingOp;
@@ -660,8 +695,11 @@ UDynamicMesh* UGeometryScriptLibrary_MeshBoneWeightFunctions::ComputeSmoothBoneW
 			break;
 		}
 		SkinBindingOp.Stiffness = Options.Stiffness;
-		SkinBindingOp.MaxInfluences = Options.MaxInfluences;
-		SkinBindingOp.VoxelResolution = Options.VoxelResolution;
+		// A skeletal mesh vertex holds at most MaxInlineBoneWeightCount influences
+		static_assert(UE::AnimationCore::MaxInlineBoneWeightCount == 12, "Update the MaxInfluences ClampMax in MeshBoneWeightFunctions.h");
+		SkinBindingOp.MaxInfluences = FMath::Clamp(Options.MaxInfluences, 1, UE::AnimationCore::MaxInlineBoneWeightCount);
+		// Same resolution cap as the GeometryScript voxel ops
+		SkinBindingOp.VoxelResolution = FMath::Clamp(Options.VoxelResolution, 1, 256);
 
 		SkinBindingOp.CalculateResult(nullptr);
 
