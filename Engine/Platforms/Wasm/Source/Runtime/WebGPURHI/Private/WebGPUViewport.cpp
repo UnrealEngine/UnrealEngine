@@ -5,6 +5,7 @@
 #include "RHICommandList.h"
 #include "Misc/CommandLine.h"
 #include "WebGPUQueries.h"
+#include "WebGPUBindGroups.h"
 #if PLATFORM_WASM
 #include <emscripten/em_asm.h>
 #endif
@@ -57,6 +58,27 @@ namespace
 // ----------------------------------------------------------------------------------------------------------------------
 // Viewports and present
 
+#if PLATFORM_WASM
+/**
+ * Executor, at a command boundary only (a viewport's resize or destruction): the offscreen back buffer goes, as a released
+ * texture does. A pass held open for merging ends first, and the cached bind groups that bind its view are forgotten, so a new
+ * view that reuses the handle never matches them.
+ */
+static void ReleaseOffscreen(WGPUTexture Texture, WGPUTextureView View)
+{
+	if (View)
+	{
+		UE::WebGPU::EndPassIfHeld();
+		UE::WebGPU::ForgetBindGroupsUsing(View);
+		wgpuTextureViewRelease(View);
+	}
+	if (Texture)
+	{
+		WebGPUDeferDestroy(Texture);   // destroyed after the next submit, as every texture the RHI owns (not left to a JS GC)
+	}
+}
+#endif
+
 FWebGPUViewport::~FWebGPUViewport()
 {
 	// The executor's work for this viewport (its presents, the draws into its back buffer, the first surface configure) points
@@ -75,7 +97,7 @@ FWebGPUViewport::~FWebGPUViewport()
 #if PLATFORM_WASM
 	if (Offscreen)
 	{
-		GWebGPUExecutor.Enqueue([Texture = Offscreen, View = OffscreenView]() { wgpuTextureViewRelease(View); wgpuTextureRelease(Texture); });
+		GWebGPUExecutor.Enqueue([Texture = Offscreen, View = OffscreenView]() { ReleaseOffscreen(Texture, View); });
 	}
 #endif
 }
@@ -214,16 +236,10 @@ void FWebGPUViewport::PresentOffscreen()
 WGPUTexture FWebGPUViewport::AcquireCurrentTexture()
 {
 #if PLATFORM_WASM
-	if (!Offscreen || OffscreenX != SizeX || OffscreenY != SizeY)
+	// Made at the viewport's size when first used; a resize releases it (RHIResizeViewport), so this never ends passes or
+	// forgets groups in the middle of another command
+	if (!Offscreen)
 	{
-		if (OffscreenView)
-		{
-			wgpuTextureViewRelease(OffscreenView);
-		}
-		if (Offscreen)
-		{
-			wgpuTextureRelease(Offscreen);
-		}
 		WGPUTextureDescriptor Desc = WGPU_TEXTURE_DESCRIPTOR_INIT;
 		Desc.label = WebGPUString("BackBuffer");
 		Desc.size = { SizeX, SizeY, 1 };
@@ -280,6 +296,14 @@ void FWebGPUDynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 Size
 	FWebGPUViewport* Viewport = static_cast<FWebGPUViewport*>(ViewportRHI);
 	GWebGPUExecutor.EnqueueAndWait([Viewport, SizeX, SizeY]()
 	{
+#if PLATFORM_WASM
+		if (Viewport->Offscreen && (Viewport->OffscreenX != SizeX || Viewport->OffscreenY != SizeY))
+		{
+			ReleaseOffscreen(Viewport->Offscreen, Viewport->OffscreenView);   // a command boundary: no RHI pass is open
+			Viewport->Offscreen = nullptr;
+			Viewport->OffscreenView = nullptr;
+		}
+#endif
 		Viewport->SizeX = SizeX;
 		Viewport->SizeY = SizeY;
 		Viewport->ConfigureSurface();

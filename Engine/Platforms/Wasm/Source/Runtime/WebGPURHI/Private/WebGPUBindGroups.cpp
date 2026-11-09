@@ -1261,9 +1261,11 @@ namespace UE::WebGPU
 				{
 					Texture = static_cast<FWebGPUTexture*>(static_cast<FRHIShaderResourceView*>(Bound)->GetTexture()->GetTextureBaseRHI());
 				}
-				if (Texture && Texture->bIsBackBuffer)
+				if (Texture && Texture->bIsBackBuffer && !PLATFORM_WASM)
 				{
-					Out.bNoCache = true;   // The back buffer's views are replaced every frame
+					// The native surface texture and its view are replaced every frame. On the web the back buffer is an offscreen
+					// texture whose one view lasts until a resize; RHIResizeViewport forgets the groups that bind it then
+					Out.bNoCache = true;
 				}
 				// (Firefox: "Texture 'None' (mips 0..1) used as RESOURCE and DEPTH_STENCIL_WRITE" on the first site frame,
 				// the sky capture's mobile base passes; the whole encoder was rejected and the view stayed black): a texture the open pass
