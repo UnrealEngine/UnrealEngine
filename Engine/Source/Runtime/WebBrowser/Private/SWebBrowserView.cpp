@@ -543,12 +543,18 @@ void SWebBrowserView::HandleUrlChanged( FString NewUrl )
 
 void SWebBrowserView::CloseBrowser()
 {
-	BrowserWindow->CloseBrowser(true /*force*/, true /*block until closed*/);
+	if (BrowserWindow.IsValid())
+	{
+		BrowserWindow->CloseBrowser(true /*force*/, true /*block until closed*/);
+	}
 }
 
 void SWebBrowserView::ShowFloatingCloseButton(bool bShow, bool bDraggable)
 {
-	BrowserWindow->ShowFloatingCloseButton(bShow, bDraggable);
+	if (BrowserWindow.IsValid())
+	{
+		BrowserWindow->ShowFloatingCloseButton(bShow, bDraggable);
+	}
 }
 
 TSharedPtr<IWebBrowserWindow> SWebBrowserView::GetBrowserWindow() const
@@ -817,7 +823,10 @@ void SWebBrowserView::SetParentWindow(TSharedPtr<SWindow> Window)
 
 void SWebBrowserView::SetBrowserKeyboardFocus()
 {
-	BrowserWindow->OnFocus(HasAnyUserFocusOrFocusedDescendants(), false);
+	if (BrowserWindow.IsValid())
+	{
+		BrowserWindow->OnFocus(HasAnyUserFocusOrFocusedDescendants(), false);
+	}
 }
 
 void SWebBrowserView::HandleConsoleMessage(const FString& Message, const FString& Source, int32 Line, EWebBrowserConsoleLogSeverity Serverity)
