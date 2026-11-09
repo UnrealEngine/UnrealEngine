@@ -1064,7 +1064,9 @@ var LibraryWebGPU = {
     }
 
     var data = _memalign(16, mapped.byteLength);
-    HEAPU8.fill(0, data, mapped.byteLength);
+    // UE 5.9 change (UE-411740): fill's third argument is an end offset, not a length (upstream passed
+    // mapped.byteLength, which zeroed nothing, so bytes the app did not write were uploaded as stale heap)
+    HEAPU8.fill(0, data, data + mapped.byteLength);
     WebGPU.Internals.bufferOnUnmaps[bufferPtr].push(() => {
       new Uint8Array(mapped).set(HEAPU8.subarray(data, data + mapped.byteLength));
       _free(data);
