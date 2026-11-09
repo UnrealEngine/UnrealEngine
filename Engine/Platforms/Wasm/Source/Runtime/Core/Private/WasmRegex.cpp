@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// FRegexPattern and FRegexMatcher on Wasm. The platform builds without ICU, so the browser's own regular expression engine
-// (RegExp) runs them: no regex code or data in the module. Patterns use ICU's syntax, which this file translates to RegExp's
+// FRegexPattern and FRegexMatcher on Wasm without ICU (the default; a build with -WasmICU uses ICU's): the browser's own regular
+// expression engine (RegExp) runs them, so no regex code or data is in the module. Patterns use ICU's syntax, which this file translates to RegExp's
 // unicode sets mode (flag "v") so both match alike: Unicode \w \d \s \b, ICU's line terminators for . ^ $, \A \z \Z \R \h \v,
 // \X, \Q...\E, \x{...}, octal escapes, escaped letters as literals, inline flags (?ismx-ismx) and (?i:...), set intersection
 // and subtraction, POSIX classes in sets, property names, and atomic groups and possessive quantifiers (RegExp has neither:

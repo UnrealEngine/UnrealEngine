@@ -108,6 +108,27 @@ namespace UnrealBuildTool
 		[CommandLine("-WasmAutomationTests")]
 		public bool bAutomationTests = false;
 
+		/// <summary>Build ICU into the web target (UE_ENABLE_ICU): named cultures, so -culture=, the browser language and a game's
+		/// language setting apply with their translations; locale-aware number, date and plural rules; ICU's line breaking (CJK) and
+		/// bidirectional text; ICU's regular expressions. About 0.8 MB more wasm to download (Brotli), plus the ICU data its stage
+		/// carries (Engine/Content/Internationalization, the project's InternationalizationPreset). Off by default: the invariant culture,
+		/// the engine's own formatting and the browser's RegExp, with no ICU code or data in the download. On the web this decides
+		/// bCompileICU, whatever a target or a BuildSettings config sets it to; programs never get ICU. Needs bWasm64 (the default;
+		/// the ICU library is prebuilt for wasm64, which -WasmLowerMemory64 runs on 32-bit browsers too) and an engine built from
+		/// source (without -UsePrecompiled): UBT refuses a game whose ICU choice differs from the precompiled Core it links, whatever
+		/// bOverrideBuildEnvironment says (every installed engine so far has no ICU). Pass -WasmICU on the UBT command line, or set
+		/// it in a target's constructor inside a Wasm platform check (unguarded, other platforms' shared builds see a changed
+		/// setting; with an installed engine built with -WasmICU, a Target.cs value also needs bOverrideBuildEnvironment). A
+		/// UniqueIfNeeded target that changes it in its constructor gets a unique build environment. On the web, a target's own
+		/// bCompileICU is ignored, with a warning when its constructor sets one the decision overrides</summary>
+		[CommandLine("-WasmICU")]
+		[RequiresUniqueBuildEnvironment]
+		public bool bICU = false;
+
+		/// <summary>The bCompileICU value the platform's ResetTarget wrote before the target's constructor, so ValidateTarget can tell
+		/// a constructor's own bCompileICU from it (UEBuildWasm.cs). Not a setting</summary>
+		internal bool bCompileICUAtReset = false;
+
 		/// <summary>Non-Shipping links merge identical functions (Binaryen
 		/// --duplicate-function-elimination), so a large game stays under the browser's 1,000,000-function limit at -O1, and its
 		/// code is smaller: Lyra Development 258.6 -> 209.8 MB of wasm, and in Chrome 170-190 MB less renderer memory on the mobile
@@ -172,6 +193,7 @@ namespace UnrealBuildTool
 		public bool bKeepNames => Inner.bKeepNames;
 		public bool bKeepSourcePaths => Inner.bKeepSourcePaths;
 		public bool bAutomationTests => Inner.bAutomationTests;
+		public bool bICU => Inner.bICU;
 		public bool bDuplicateFunctionElimination => Inner.bDuplicateFunctionElimination;
 		public bool bHonorSizeOptimization => Inner.bHonorSizeOptimization;
 		public string LinkOptimization => Inner.LinkOptimization;
