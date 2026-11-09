@@ -8,7 +8,8 @@
      gesture for sound and pointer lock).
      Query: ?args=<UE command line> (before the defaults: UE reads a map from the first token and a flag's first occurrence),
      ?harness=1 (no cover, no hint: Build/Tools/web), ?sw=0 (no data cache), ?swranges=wait|net, ?blob=0, ?gpucheck=1, ?compat=1, ?debug=1 (the debug overlay, wasm-debug.js),
-     ?threads=1|0 and ?sound=1|0 (threading and sound, over the ue-threads-* and ue-sound-* settings),
+     ?threads=1|0 and ?sound=1|0 (threading and sound, over the ue-threads-* and ue-sound-* settings; ?threads=1 is refused on an
+     iOS page kept single-threaded, ?threads=force starts it threaded there),
      ?memory=1 (the memory recorder, wasm-memory.js; Development stages only).
      Page settings (meta, filled by the template or a project's copy of it): ue-args (UE switches every load gets), ue-max-dpr
      (device pixels per CSS pixel, default 1), ue-start (auto|click), ue-hint ("Esc=Menu;Tab=Controls": the key hint shown while
@@ -49,7 +50,7 @@
 <!-- Threading and sound by device class (wasm-compat.js threading(), settings IOSThreadingMode, bIOSEnableSound,
      IOSPthreadPoolSize and the Android and Desktop ones): single or threaded; sound 1 or 0 (single-threaded, the mixer runs on
      the game thread and can stutter on shader compiles and long frames); the pthread pool size, 0 automatic. ?threads=1|0
-     and ?sound=1|0 override them -->
+     and ?sound=1|0 override them (not ?threads=1 on an iOS set single: ?threads=force) -->
 <meta name="ue-threads-ios" content="single">
 <meta name="ue-threads-android" content="threaded">
 <meta name="ue-threads-desktop" content="threaded">

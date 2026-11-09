@@ -1013,12 +1013,13 @@ window.ueCompat = (() => {
   // pages as a Mac with touch; ?profile=ios tries iOS on a desktop). Single-threaded, the engine runs its mixer on the game
   // thread, so sound can stutter on shader compiles and long frames.
   // Link overrides: ?threads=1 (threaded; on a single-threaded class it lifts the whole profile as it always did, sound too,
-  // unless ?sound=0), ?threads=0 (single-threaded) and ?sound=1|0. ?threads=all is the mobile tiers' Worker count (above), not this.
+  // unless ?sound=0; refused on iOS, below), ?threads=force (?threads=1 on iOS too), ?threads=0 (single-threaded) and
+  // ?sound=1|0. ?threads=all is the mobile tiers' Worker count (above), not this.
   // The result: the engine switches (-nothreading, -nosound) and the pthread pool size for the game script's PTHREAD_POOL_SIZE
   // expression (WasmTargetRules.cs PthreadPoolSize reads globalThis.ueProfile.poolSize first): the class's pool override, else a
   // size only where the choice differs from what the expression assumes from the user agent and ?threads=1 (iOS 1, or 3 with
-  // ?threads=1; Android 24; desktop W+27): 1 single-threaded off iOS, 3 on a threaded iOS without ?threads=1; else null (the
-  // expression decides)
+  // ?threads=1; Android 24; desktop W+27): 1 single-threaded off iOS or on an iOS that refused ?threads=1 (2 with the audio
+  // thread), 3 on a threaded iOS without ?threads=1; else null (the expression decides)
   const classDefaults = { ios: { threads: 'single', sound: '1' }, android: { threads: 'threaded', sound: '1' }, desktop: { threads: 'threaded', sound: '1' } };
   const appleTouchUa = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   function deviceClass() {
@@ -1033,8 +1034,16 @@ window.ueCompat = (() => {
     const setSound = setting('ue-sound-' + cls, classDefaults[cls].sound) !== '0';
     const linkThreads = query.get('threads');
     const linkSound = query.get('sound');
-    const threads = linkThreads === '1' ? 'threaded' : linkThreads === '0' ? 'single' : setThreads;
-    const liftedSound = linkThreads === '1' && setThreads === 'single';
+    // UE-411514: ?threads=1 does not lift an iOS page the project keeps single-threaded. The threaded engine starts 3 pool Workers
+    // and then a Worker per thread past the pool, 22 in all on the mobile tier (32 on the desktop tier), each with its own instance
+    // of the module (WebKit: a copy of its 360k-entry function table and data each), against a tab that dies at about 7 (Safari
+    // reloads it, "A problem repeatedly occurred", with no console line); single-threaded starts 2. The page says so and runs
+    // single-threaded. ?threads=force still starts it threaded (to test it on an iPhone); a project set threaded on iOS
+    // (ue-threads-ios) keeps its setting
+    const iosRefused = cls === 'ios' && linkThreads === '1' && setThreads === 'single';
+    const linkThreaded = linkThreads === 'force' || (linkThreads === '1' && !iosRefused);
+    const threads = linkThreaded ? 'threaded' : linkThreads === '0' ? 'single' : setThreads;
+    const liftedSound = linkThreaded && setThreads === 'single';
     // Single-threaded, the device profile's audio thread (wasm-profile.js audioThread: ?audiothread=1, <meta name="ue-audio-thread">
     // from bSingleThreadedAudioThread, or the profile's audio=thread; iOS only) renders and plays the sound on one pthread of its
     // own (-WebAudioThread, AudioMixerWebAudio.cpp) instead of the game thread, so it plays on through long frames. It applies only
@@ -1049,14 +1058,16 @@ window.ueCompat = (() => {
     // what the expression picks without the page: an iOS user agent gets 1, or 3 with ?threads=1 (its own test of the link)
     const exprIos = appleTouchUa();
     const exprThreads1 = /[?&]threads=1(?![^&])/.test(location.search);
+    // (a refused ?threads=1 is still in the link, where the expression would give its 3: the page gives the single-threaded pool)
     const pool = override > 0 ? override
-      : threads === 'single' ? (exprIos ? null : 1 + (audioThread ? 1 : 0))   // (the expression adds the audio thread's itself)
+      : threads === 'single' ? (!exprIos ? 1 + (audioThread ? 1 : 0) : exprThreads1 ? 1 + (audioThread ? 1 : 0) : null)   // (the expression adds the audio thread's itself)
       : exprIos && !exprThreads1 ? 3 : null;
     const args = (threads === 'single' ? ['-nothreading'] : []).concat(!sound ? ['-nosound'] : audioThread ? ['-WebAudioThread']
       : threads === 'single' ? ['-NoWebAudioThread'] : []);
-    const from = (link, name) => (link === '1' || link === '0' ? '?' + name + '=' + link : 'setting');
-    return { class: cls, threads, sound, audioThread, pool, args,
-      why: { threads: from(linkThreads, 'threads'), sound: linkSound === '1' || linkSound === '0' ? '?sound=' + linkSound : liftedSound ? '?threads=1' : audioThread && !soundAsked ? '?audiothread=1' : 'setting',
+    const from = (link, name) => (link === '1' || link === '0' || link === 'force' ? '?' + name + '=' + link : 'setting');
+    return { class: cls, threads, sound, audioThread, pool, args, refused: iosRefused ? '?threads=1' : null,
+      why: { threads: iosRefused ? 'setting (?threads=1 refused on ios)' : from(linkThreads, 'threads'),
+        sound: linkSound === '1' || linkSound === '0' ? '?sound=' + linkSound : liftedSound ? '?threads=' + linkThreads : audioThread && !soundAsked ? '?audiothread=1' : 'setting',
         pool: override > 0 ? 'setting' : pool === null ? 'build' : threads === 'single' ? 'single-threaded' : 'threaded' } };
   }
 

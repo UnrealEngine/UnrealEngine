@@ -20,7 +20,7 @@
 // audioThread: on iOS, where the engine runs without threads, one pthread of its own renders and plays the sound
 // (-WebAudioThread, AudioMixerWebAudio.cpp), so it plays on through long frames; the link's iOS pool grows by one for it.
 // ?audiothread=1|0, else <meta name="ue-audio-thread" content="1"> (UAT: bSingleThreadedAudioThread), else the profile's audio=thread.
-// Not with ?threads=1 (a threaded engine has its own audio threads)
+// Not with ?threads=force (a threaded engine has its own audio threads; ?threads=1 does not start one on iOS, wasm-compat.js)
 // applyMemory(Module) gives the loader's Module the fixed memory; describe() is the PAGE PROFILE line
 (() => {
   const query = new URLSearchParams(location.search);
@@ -64,7 +64,8 @@
     memoryPages,
     poolSize: pool(settings.get('pool')),
     fps: whole(settings.get('fps')),
-    audioThread: name === 'ios' && query.get('threads') !== '1' && audioWanted,
+    // (?threads=1 is refused on an iOS page kept single-threaded, wasm-compat.js threading(), so only ?threads=force rules it out)
+    audioThread: name === 'ios' && query.get('threads') !== 'force' && audioWanted,
     reserved: 0,   // the pages applyMemory reserved (0: the link's own memory)
   };
   profile.configured = memoryPages.length > 0 || !!profile.poolSize || !!profile.fps || poolRefused !== null || !!askRefused || profile.audioThread;
