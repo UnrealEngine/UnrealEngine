@@ -51,20 +51,20 @@
 	// Specifies that a function parameter may only be read from, never written.
 	// NOTE: CA_READ_ONLY is inferred automatically if your parameter is has a const qualifier.
 	// Example:  void SetValue( CA_READ_ONLY bool bReadable );
-	#define CA_READ_ONLY [Pre(Access=Read)]
+	#define CA_READ_ONLY _Const_
 
 	// Specifies that a function parameter may only be written to, never read.
 	// Example:  void FillValue( CA_WRITE_ONLY bool& bWriteable );
-	#define CA_WRITE_ONLY [Pre(Access=Write)]
+	#define CA_WRITE_ONLY _Pre_writeonly_
 
 	// Incoming pointer parameter must not be NULL and must point to a valid location in memory.
 	// Place before a function parameter's type name.
 	// Example:  void SetPointer( CA_VALID_POINTER void* Pointer );
-	#define CA_VALID_POINTER [Pre(Null=No,Valid=Yes)]
+	#define CA_VALID_POINTER _Pre_valid_
 
 	// Caller must check the return value.  Place before the return value in a function declaration.
 	// Example:  CA_CHECK_RETVAL int32 GetNumber();
-	#define CA_CHECK_RETVAL [returnvalue:Post(MustCheck=Yes)]
+	#define CA_CHECK_RETVAL _Check_return_
 
 	// Function is expected to never return
 	#define CA_NO_RETURN __declspec(noreturn)
