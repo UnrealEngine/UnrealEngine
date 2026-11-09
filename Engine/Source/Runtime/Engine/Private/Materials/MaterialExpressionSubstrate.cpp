@@ -3512,6 +3512,11 @@ int32 UMaterialExpressionSubstrateWeight::Compile(class FMaterialCompiler* Compi
 	int32 ACodeChunk = A.Compile(Compiler);
 	Compiler->SubstrateTreeStackPop();
 	int32 WeightCodeChunk = Weight.GetTracedInput().Expression ? Weight.Compile(Compiler) : Compiler->Constant(1.0f);
+	if (WeightCodeChunk != INDEX_NONE)
+	{
+		// SubstrateWeight takes a float, an LWC weight (e.g. a world height fade) would emit a struct.
+		WeightCodeChunk = CastToNonLWCType(Compiler, WeightCodeChunk);
+	}
 
 	int32 OutputCodeChunk = INDEX_NONE;
 	FSubstrateOperator& SubstrateOperator = Compiler->SubstrateCompilationGetOperator(Compiler->SubstrateTreeStackGetPathUniqueId());

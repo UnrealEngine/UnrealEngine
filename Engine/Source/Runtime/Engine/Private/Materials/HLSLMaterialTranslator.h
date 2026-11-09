@@ -671,6 +671,9 @@ public:
 	FString CoerceParameter(int32 Index, EMaterialValueType DestType, EMaterialCastFlags AdditionalCastFlags = EMaterialCastFlags::None);
 	FString CoerceValue(const FString& Code, EMaterialValueType SourceType, EMaterialValueType DestType, EMaterialCastFlags AdditionalCastFlags = EMaterialCastFlags::None);
 
+	/** Code for a parameter with any LWC type demoted to its non-LWC equivalent, for passing into raw HLSL arithmetic or float-typed helpers. */
+	FString GetParameterCodeDemoteLWC(int32 Index);
+
 	int32 CastToNonLWCIfDisabled(int32 Code);
 
 	EMaterialValueType GetArithmeticResultType(int32 A, int32 B);

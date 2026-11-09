@@ -4199,6 +4199,16 @@ FString FHLSLMaterialTranslator::CoerceParameter(int32 Index,EMaterialValueType 
 	return CoerceValue(GetParameterCode(Index), GetParameterType(Index), DestType, AdditionalCastFlags);
 }
 
+FString FHLSLMaterialTranslator::GetParameterCodeDemoteLWC(int32 Index)
+{
+	const EMaterialValueType Type = GetParameterType(Index);
+	if (IsLWCType(Type))
+	{
+		return CoerceParameter(Index, MakeNonLWCType(Type));
+	}
+	return GetParameterCode(Index);
+}
+
 // GetParameterType
 EMaterialValueType FHLSLMaterialTranslator::GetParameterType(int32 Index) const
 {
@@ -6563,6 +6573,20 @@ int32 FHLSLMaterialTranslator::DynamicBranch(int32 Condition, int32 A, int32 B)
 		AddCodeChunk(MCT_VoidStatement, TEXT("//%s"), *StaticBoolParameter->GetParameterName().ToString());
 	}
 
+	// The condition is compared against 0 with raw HLSL operators, which don't work on LWC structs. Demote it and
+	// normalize to 0/1 so the int() switch fallback (LWC branches) agrees with the != 0 select path.
+	const EMaterialValueType ConditionType = GetParameterType(Condition);
+	if (IsLWCType(ConditionType))
+	{
+		const EMaterialValueType NonLWCConditionType = MakeNonLWCType(ConditionType);
+		AddLWCFuncUsage(ELWCFunctionKind::Demote);
+		Condition = AddCodeChunk(NonLWCConditionType, TEXT("%s(%s != 0.0f)"), HLSLTypeString(NonLWCConditionType), *CoerceParameter(Condition, NonLWCConditionType));
+		if (Condition == INDEX_NONE)
+		{
+			return INDEX_NONE;
+		}
+	}
+
 	const FString ConditionCode = GetParameterCode(Condition);
 	if (ConditionCode == TEXT("true"))
 	{
@@ -8800,6 +8824,24 @@ int32 FHLSLMaterialTranslator::Switch(int32 SwitchValueInput, int32 DefaultInput
 	FString SwitchCode;
 	FString SwitchValueParameter = CoerceParameter(SwitchValueInput, MCT_Float);
 	FString DefaultParameter = CoerceParameter(DefaultInput, ResultType);
+
+	// LWC types are structs, so the step() * Input arithmetic below doesn't compile for them.
+	// Build an equivalent nested WSSelect chain instead, the conditions are mutually exclusive
+	// and anything outside [0, NumInputs) falls through to the default.
+	if (IsLWCType(ResultType))
+	{
+		SwitchCode = DefaultParameter;
+		for (int32 InputIndex = CompiledInputs.Num() - 1; InputIndex >= 0; --InputIndex)
+		{
+			FString InputParameter = CoerceParameter(CompiledInputs[InputIndex], ResultType);
+			SwitchCode = FString::Printf(TEXT("WSSelect((floor(%s) + 0.5f > %f) && (floor(%s) + 0.5f < %f), %s, %s)"),
+				*SwitchValueParameter, float(InputIndex),
+				*SwitchValueParameter, float(InputIndex) + 1.0f,
+				*InputParameter,
+				*SwitchCode);
+		}
+		return AddCodeChunk(ResultType, *SwitchCode);
+	}
 
 
 	// TODO: The following represents two potential implementations for the dynamic switch logic in HLSL.
@@ -12257,6 +12299,16 @@ int32 FHLSLMaterialTranslator::DDY( int32 A )
 	return Derivative(A, EDervativeComponent::Y);
 }
 
+static TCHAR const* GetLWCAddressModeString(TextureAddress InAddress)
+{
+	switch (InAddress)
+	{
+	case TA_Clamp: return TEXT("LWCADDRESSMODE_CLAMP");
+	case TA_Mirror: return TEXT("LWCADDRESSMODE_MIRROR");
+	default: return TEXT("LWCADDRESSMODE_WRAP");
+	}
+}
+
 int32 FHLSLMaterialTranslator::AntialiasedTextureMask(int32 Tex, int32 UV, float Threshold, uint8 Channel)
 {
 	if (Tex == INDEX_NONE || UV == INDEX_NONE)
@@ -12268,11 +12320,45 @@ int32 FHLSLMaterialTranslator::AntialiasedTextureMask(int32 Tex, int32 UV, float
 	int32 ChannelConst = Constant(Channel);
 	FString TextureName = CoerceParameter(Tex, GetParameterType(Tex));
 
+	// The HLSL helper takes a float2, so apply the address mode to LWC UVs at LWC precision first, as TextureSample does.
+	// The helper samples with the texture's own sampler, so use the asset's address modes.
+	FString UVCode;
+	const EMaterialValueType UVType = GetParameterType(UV);
+	if (IsLWCType(UVType))
+	{
+		const UTexture* Texture = nullptr;
+		FMaterialUniformExpression* Expression = (*CurrentScopeChunks)[Tex].UniformExpression;
+		const FMaterialUniformExpressionTexture* TextureExpression = Expression ? Expression->GetTextureUniformExpression() : nullptr;
+		if (TextureExpression)
+		{
+			Texture = Cast<UTexture>(Material->GetMatDefaultTextureAtIdx(TextureExpression->GetTextureIndex()));
+		}
+
+		TextureAddress StaticAddressX = TA_Wrap;
+		TextureAddress StaticAddressY = TA_Wrap;
+		TextureAddress StaticAddressZ = TA_Wrap;
+		UE::MaterialTranslatorUtils::GetTextureAddressForSamplerSource(Texture, SSM_FromTextureAsset, StaticAddressX, StaticAddressY, StaticAddressZ);
+
+		// Scalars replicate and vector3/4 truncate, all at LWC precision.
+		const int32 LWCUV = ForceCast(UV, MCT_LWCVector2, MFCF_ReplicateValue);
+		if (LWCUV == INDEX_NONE)
+		{
+			return INDEX_NONE;
+		}
+
+		AddLWCFuncUsage(ELWCFunctionKind::Other);
+		UVCode = FString::Printf(TEXT("WSApplyAddressMode(%s, %s, %s)"), *GetParameterCode(LWCUV), GetLWCAddressModeString(StaticAddressX), GetLWCAddressModeString(StaticAddressY));
+	}
+	else
+	{
+		UVCode = GetParameterCode(UV);
+	}
+
 	return AddCodeChunk(MCT_Float, 
 		TEXT("AntialiasedTextureMask(%s,%sSampler,%s,%s,%s)"), 
 		*GetParameterCode(Tex),
 		*TextureName,
-		*GetParameterCode(UV),
+		*UVCode,
 		*GetParameterCode(ThresholdConst),
 		*GetParameterCode(ChannelConst));
 }
@@ -12305,22 +12391,30 @@ int32 FHLSLMaterialTranslator::Sobol(int32 Cell, int32 Index, int32 Seed)
 {
 	AddEstimatedTextureSample(2);
 
+	// Raw HLSL arithmetic below, so LWC inputs (e.g. a world-position-derived Cell) must be demoted first.
+	const FString CellCode = GetParameterCodeDemoteLWC(Cell);
+	const FString IndexCode = GetParameterCodeDemoteLWC(Index);
+	const FString SeedCode = GetParameterCodeDemoteLWC(Seed);
+
 	return AddCodeChunk(MCT_Float2,
 		TEXT("floor(%s) + float2(SobolIndex(SobolPixel(uint2(%s)), uint(%s)) ^ uint2(%s * 0x10000) & 0xffff) / 0x10000"),
-		*GetParameterCode(Cell),
-		*GetParameterCode(Cell),
-		*GetParameterCode(Index),
-		*GetParameterCode(Seed));
+		*CellCode,
+		*CellCode,
+		*IndexCode,
+		*SeedCode);
 }
 
 int32 FHLSLMaterialTranslator::TemporalSobol(int32 Index, int32 Seed)
 {
 	AddEstimatedTextureSample(2);
 
+	const FString IndexCode = GetParameterCodeDemoteLWC(Index);
+	const FString SeedCode = GetParameterCodeDemoteLWC(Seed);
+
 	return AddCodeChunk(MCT_Float2,
 		TEXT("float2(SobolIndex(SobolPixel(uint2(Parameters.SvPosition.xy)), uint(View.StateFrameIndexMod8 + 8 * %s)) ^ uint2(%s * 0x10000) & 0xffff) / 0x10000"),
-		*GetParameterCode(Index),
-		*GetParameterCode(Seed));
+		*IndexCode,
+		*SeedCode);
 }
 
 int32 FHLSLMaterialTranslator::Noise(int32 Position, EPositionOrigin PositionOrigin, float Scale, int32 Quality, uint8 NoiseFunction, bool bTurbulence, int32 Levels, float OutputMin, float OutputMax, float LevelScale, int32 FilterWidth, bool bTiling, uint32 RepeatSize)
@@ -12357,6 +12451,17 @@ int32 FHLSLMaterialTranslator::Noise(int32 Position, EPositionOrigin PositionOri
 		Position = TransformPosition(MCB_TranslatedWorld, MCB_World, Position);
 	}
 
+	// MaterialExpressionNoise only has float3 and LWC/DF vector3 overloads. HLSL won't splat or truncate an LWC struct,
+	// so cast to LWCVector3 explicitly to keep LWC precision.
+	if (IsLWCType(GetParameterType(Position)))
+	{
+		Position = ForceCast(Position, MCT_LWCVector3, MFCF_ReplicateValue);
+		if (Position == INDEX_NONE)
+		{
+			return INDEX_NONE;
+		}
+	}
+
 	return AddCodeChunk(MCT_Float, 
 		TEXT("MaterialExpressionNoise(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)"), 
 		*GetParameterCode(Position),
@@ -12368,7 +12473,7 @@ int32 FHLSLMaterialTranslator::Noise(int32 Position, EPositionOrigin PositionOri
 		*GetParameterCode(OutputMinConst),
 		*GetParameterCode(OutputMaxConst),
 		*GetParameterCode(LevelScaleConst),
-		*GetParameterCode(FilterWidth),
+		*GetParameterCodeDemoteLWC(FilterWidth),
 		*GetParameterCode(TilingConst),
 		*GetParameterCode(RepeatSizeConst));
 }
