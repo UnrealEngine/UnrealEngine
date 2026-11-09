@@ -2809,8 +2809,7 @@ public class WasmPlatform : Platform
 		List<string> CopiedNames = new List<string>();
 		List<(FileReference File, string Relative)> ToCopy = new List<(FileReference, string)>();
 		List<string> DesktopKept = new List<string>();
-		// The files that differ between the stages. An IoStore container is a .utoc and a .ucas the runtime finds next to each
-		// other, so when either differs both get a copy per set
+		// The files that differ between the stages, widened to whole containers below
 		List<FileReference> AddedFiles = DirectoryReference.EnumerateFiles(Other, "*", SearchOption.AllDirectories).OrderBy(x => x.FullName, StringComparer.Ordinal).ToList();
 		HashSet<string> Differing = new HashSet<string>(StringComparer.Ordinal);
 		foreach (FileReference File in AddedFiles)
@@ -2822,22 +2821,29 @@ public class WasmPlatform : Platform
 				Differing.Add(Relative);
 			}
 		}
+		// An IoStore container is its .utoc and every partition the .utoc names (<container>.ucas, <container>_s<N>.ucas), which the
+		// runtime opens next to it: when one of its files differs, the set gets a copy of all of them, or the set's start opens a
+		// partition its folder lacks. The container is mounted through the .pak of the same name (the engine's pak scan for Content/Paks,
+		// FPakPlatformFile::Mount, which opens the .utoc and the .sig beside that .pak; the WebGPU RHI for a tier's container or cold
+		// container below Content/TierPaks), so the copy takes the .pak and a signed pak's signature (.sig) too: the set's start then
+		// reads all of one container's files from the set, never a mix of the set's and this stage's
 		foreach (string Relative in Differing.ToList())
 		{
-			string Pair = Relative.EndsWith(".utoc") ? Relative[..^5] + ".ucas" : Relative.EndsWith(".ucas") ? Relative[..^5] + ".utoc" : null;
-			if (Pair != null && FileReference.Exists(FileReference.Combine(Other, Pair)))
+			System.Text.RegularExpressions.Match Container = System.Text.RegularExpressions.Regex.Match(Relative, @"^(.*/)([^/]+?)(?:_s[0-9]+)?\.(ucas|utoc|pak|sig)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+			if (!Container.Success)
 			{
-				Differing.Add(Pair);
+				continue;
 			}
-			// a tier's container or cold container (below Content/TierPaks) is mounted by the WebGPU RHI through its .pak, which mounts
-			// the .utoc beside it: the set's copy needs all three, or the RHI mounts this stage's .pak and container for the set
-			string Stem = System.Text.RegularExpressions.Regex.Replace(Relative, @"\.(?:ucas|utoc|pak)$", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-			if (Stem != Relative && TierFolderOf(Relative) != null)
+			System.Text.RegularExpressions.Regex Member = new System.Text.RegularExpressions.Regex("^" + System.Text.RegularExpressions.Regex.Escape(Container.Groups[2].Value)
+				+ @"(?:(?:_s[0-9]+)?\.ucas|\.utoc|\.pak|\.sig)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+			DirectoryReference ContainerFolder = DirectoryReference.Combine(Other, Container.Groups[1].Value);
+			if (!DirectoryReference.Exists(ContainerFolder))
 			{
-				foreach (string Sibling in new[] { ".ucas", ".utoc", ".pak" }.Select(x => Stem + x).Where(x => FileReference.Exists(FileReference.Combine(Other, x))))
-				{
-					Differing.Add(Sibling);
-				}
+				continue;
+			}
+			foreach (FileReference Sibling in DirectoryReference.EnumerateFiles(ContainerFolder, "*", SearchOption.TopDirectoryOnly).Where(x => Member.IsMatch(x.GetFileName())))
+			{
+				Differing.Add(Sibling.MakeRelativeTo(Other).Replace('\\', '/'));
 			}
 		}
 		foreach (FileReference File in AddedFiles)
