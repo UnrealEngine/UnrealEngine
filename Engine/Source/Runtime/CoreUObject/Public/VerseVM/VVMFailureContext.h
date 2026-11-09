@@ -53,6 +53,10 @@ struct AUTORTFM_DISABLE VFailureContext : VCell
 	uint32 SuspensionCount{0};
 	bool bFailed{false};
 	bool bExecutedEndFailureContextOpcode{false};
+	// Set by FNativeFrame::GetFailureContextForVMEntry when a native that was given this context enters the VM,
+	// so the interpreter that called the native stops reusing it.
+	// Written in the open, so rolling back the native's transaction does not clear it.
+	bool bEnteredVMFromNative{false};
 	FTrail Trail;
 	FTransaction Transaction;
 

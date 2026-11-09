@@ -99,10 +99,11 @@ void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 		else if (Mode == EEnterVMMode::NewTransaction)
 		{
 			const FNativeFrame* NativeFrame = GetImpl()->NativeFrame();
+			// The interpreter only sees the child context created below, so take the native's own context through the VM-entry getter.
 			VFailureContext* NewFailureContext = &VFailureContext::New(
 				*this,
 				NativeFrame->Task,
-				NativeFrame->FailureContext,
+				NativeFrame->GetFailureContextForVMEntry(),
 				*VFrame::GlobalEmptyFrame.Get(),
 				/*IncomingEffectToken*/ {},
 				/*BatchedRefs*/ nullptr,

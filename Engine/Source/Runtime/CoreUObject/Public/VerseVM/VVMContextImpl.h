@@ -104,6 +104,7 @@ struct FCallstackData
 // A frame which we execute C++ from in the VM
 struct AUTORTFM_DISABLE FNativeFrame
 {
+	// Code that runs Verse under this frame must take the context from GetFailureContextForVMEntry instead.
 	VFailureContext* FailureContext = nullptr;
 	VTask* Task = nullptr;
 	VBatchedRefs* BatchedRefs = nullptr;
@@ -124,6 +125,10 @@ struct AUTORTFM_DISABLE FNativeFrame
 	// Chases VFailureContext::Parent pointers from FailureContext until
 	// reaching and returning the root VFailureContext.
 	COREUOBJECT_API VFailureContext* RootFailureContext() const;
+
+	// Returns FailureContext for Verse code about to run under this native frame (EnterVM and the FInterpreter entry points).
+	// Marks it so the CallNativeFunction that passed it to the native escapes it on return instead of reusing it.
+	COREUOBJECT_API VFailureContext* GetFailureContextForVMEntry() const;
 
 	// Walks frames in this order:
 	// - 'this' native frame if its caller is 'Frame' to handle native call's being the starting point

@@ -504,8 +504,8 @@ class AUTORTFM_DISABLE FInterpreter
 	VFailureContext* CachedFailureContexts[CachedFailureContextsCapacity];
 
 	// These fields are in service of the dynamic escape analysis we do of failure contexts.
-	// At a high level, failure contexts escape during leniency and when we call into native.
-	// If a failure context doesn't escape, we cache it for reuse. An unescaped failure context
+	// At a high level, failure contexts escape during leniency and when a native call might have captured them (see
+	// EscapeFailureContextIfCapturedByNative). If a failure context doesn't escape, we cache it for reuse. An unescaped failure context
 	// is put back in the cache if we finish executing inside that failure context or if we fail.
 	uint32 NumUnescapedFailureContexts = 0; // This represents the number of failure contexts at the top of the failure context stack that have not escaped yet.
 	VFailureContext* _FailureContext = nullptr;
@@ -514,6 +514,14 @@ class AUTORTFM_DISABLE FInterpreter
 	{
 		checkSlow(NumUnescapedFailureContexts > 0);
 		NumUnescapedFailureContexts -= 1;
+
+#if DO_GUARD_SLOW
+		V_DIE_IF(_FailureContext->SuspensionCount);
+		V_DIE_IF(_FailureContext->LastChild);
+		V_DIE_IF(_FailureContext->bExecutedEndFailureContextOpcode);
+		V_DIE_IF(_FailureContext->bEnteredVMFromNative);
+		V_DIE_IF(_FailureContext == OutermostFailureContext);
+#endif
 
 		if (NumCachedFailureContexts < CachedFailureContextsCapacity)
 		{
@@ -547,6 +555,26 @@ class AUTORTFM_DISABLE FInterpreter
 	{
 		EscapeFailureContext();
 		return _FailureContext;
+	}
+
+	// Called right after a native returns, having been given _FailureContext without escaping it. Escapes the context if the native
+	// might have retained or modified it. Each condition is required for soundness; do not remove one as redundant.
+	void EscapeFailureContextIfCapturedByNative(FOpResult::EKind ResultKind)
+	{
+		if (NumUnescapedFailureContexts
+			// HandleAutoRTFMFailure fails the context from outside without detaching it.
+			&& (_FailureContext->bFailed
+				// A native-only TransactThenEnterVM child that aborted stays attached as a child of this context.
+				|| _FailureContext->LastChild
+				// Re-entered Verse may have left suspensions or children whose trail points at this context, e.g. a committed TransactThenEnterVM child.
+				|| _FailureContext->bEnteredVMFromNative
+				// A live suspension makes the context unsafe to reuse. Natives only leave one by re-entering Verse, which the check above covers.
+				|| _FailureContext->SuspensionCount
+				// The task switches away while still inside the context.
+				|| ResultKind == FOpResult::Yield))
+		{
+			EscapeFailureContext();
+		}
 	}
 
 	V_FORCEINLINE VValue GetOperand(FValueOperand Operand)
@@ -2694,7 +2722,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 		// We do not REQUIRE_CONCRETE(IncomingEffectToken) here- the native function glue does that only when necessary.
 		FNativeCallResult Result = Context.PushNativeFrame(
-			FailureContext(),
+			_FailureContext,
 			Task,
 			CurrentBatchedRefs,
 			IncomingEffectToken,
@@ -2715,6 +2743,8 @@ class AUTORTFM_DISABLE FInterpreter
 				});
 				return NativeProcedure->CallThunk(Context, Self, Args);
 			});
+
+		EscapeFailureContextIfCapturedByNative(Result.Kind);
 
 		// We do not currently support arbitrary native functions consuming the effect token.
 		V_DIE_UNLESS(IncomingEffectToken == OpEffectToken);
@@ -6667,7 +6697,7 @@ public:
 			Context,
 			FExecutionState(Procedure.GetOpsBegin(), &Frame),
 			NativeFrame->EffectToken,
-			NativeFrame->FailureContext,
+			NativeFrame->GetFailureContextForVMEntry(),
 			NativeFrame->Task,
 			NativeFrame->BatchedRefs);
 
@@ -6722,7 +6752,7 @@ public:
 				Context,
 				FExecutionState(Procedure->GetOpsBegin(), &Frame),
 				NativeFrame->EffectToken,
-				NativeFrame->FailureContext,
+				NativeFrame->GetFailureContextForVMEntry(),
 				Task,
 				NativeFrame->BatchedRefs);
 
@@ -6754,7 +6784,7 @@ public:
 
 			VVM_PROFILE_NATIVE_CALL(*NativeCallee);
 			Context.PushNativeFrame(
-				NativeFrame->FailureContext,
+				NativeFrame->GetFailureContextForVMEntry(),
 				Task,
 				NativeFrame->BatchedRefs,
 				NativeFrame->EffectToken,
@@ -6808,7 +6838,7 @@ public:
 			Context,
 			FExecutionState{Task.ResumePC, Task.ResumeFrame.Get()},
 			NativeFrame->EffectToken,
-			NativeFrame->FailureContext,
+			NativeFrame->GetFailureContextForVMEntry(),
 			&Task,
 			NativeFrame->BatchedRefs);
 
@@ -6869,7 +6899,7 @@ public:
 			Context,
 			FExecutionState(Task.ResumePC, Task.ResumeFrame.Get()),
 			NativeFrame->EffectToken,
-			NativeFrame->FailureContext,
+			NativeFrame->GetFailureContextForVMEntry(),
 			&Task,
 			NativeFrame->BatchedRefs);
 

@@ -926,6 +926,13 @@ VFailureContext* FNativeFrame::RootFailureContext() const
 	return Context;
 }
 
+VFailureContext* FNativeFrame::GetFailureContextForVMEntry() const
+{
+	// Written in the open, so rolling back the native's transaction does not clear it.
+	FailureContext->bEnteredVMFromNative = true;
+	return FailureContext;
+}
+
 void FNativeFrame::GetStackDescription(FStringBuilderBase& StringBuilder) const
 {
 	if (Callee)
