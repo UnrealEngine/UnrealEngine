@@ -2,7 +2,6 @@
 
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.RegularExpressions;
 using Gauntlet;
 
 namespace UE
@@ -12,14 +11,12 @@ namespace UE
 		private const string IterativeCookKey = "Iterative cook enabled";
 		private const string StatisticsShownKey = "Statistics of cooked packets are shown";
 		private const string PacketsSkippedKey =
-			"The number of cooked packets at the first pass is equal to the number of iteratively skipped packets at the second pass";
-		private const string DiffTotalKey = "The number of different packages is zero";
-		private const string PacketsStatisticsPattern = "Total Packages";
-		private const string DetailedPacketsStatisticsPattern = @"Packages Cooked: (\d+), Packages Incrementally Skipped: (\d+)";
+			"The second pass cooks no packets and iteratively skips every packet cooked at the first pass";
+		private const string PreviousResultsKeptKey = "The second pass keeps the previously cooked packets";
 		private const string IterativePattern = "IsIterativeCook=true";
-		private const string DiffTotalPattern = "NumberOfDifferentPackages=0";
+		private const string PreviousResultsKeptPattern = "INCREMENTAL COOK: -legacyiterative was specified and global settings are still valid";
 
-		private List<(string Cooked, string Skipped)> PacketsStatistics;
+		private List<(int Cooked, int? Skipped)> PacketsStatistics;
 
 		public IterativeCookByTheBook(UnrealTestContext InContext) : base(InContext)
 		{
@@ -37,7 +34,11 @@ namespace UE
 
 			Checker.AddValidation(IterativeCookKey, IsIterativeCook);
 			Checker.AddValidation(StatisticsShownKey, ArePacketStatisticsShown);
-			Checker.AddValidation(DiffTotalKey, IsNumberOfDifferentPackagesZero);
+
+			if (CookRunIndex > 0)
+			{
+				Checker.AddValidation(PreviousResultsKeptKey, ArePreviousResultsKept);
+			}
 		}
 
 		public override void TickTest()
@@ -65,29 +66,28 @@ namespace UE
 			base.CleanupTest();
 		}
 
-		private bool ArePacketStatisticsShown() 
+		private bool ArePacketStatisticsShown()
 		{
-			string MatchedLine = EditorLogParser.GetLogLinesContaining(PacketsStatisticsPattern).FirstOrDefault();
-
-			if (MatchedLine == null)
+			if (GetPackageStatistics() is not { } Statistics)
 			{
 				return false;
 			}
 
-			Match Match = Regex.Match(MatchedLine, DetailedPacketsStatisticsPattern);
-
-			if (!Match.Success)
-			{
-				return false; 
-			}
-
-			PacketsStatistics.Add((Match.Groups[1].Value, Match.Groups[2].Value));
+			PacketsStatistics.Add(Statistics);
 			return true;
 		}
 
 		private bool AreCookedPacketsSkipped()
 		{
-			return PacketsStatistics.Count == 2 && PacketsStatistics.First().Cooked == PacketsStatistics.Last().Skipped;
+			if (PacketsStatistics.Count != 2)
+			{
+				return false;
+			}
+
+			(int Cooked, int? Skipped) FirstPass = PacketsStatistics.First();
+			(int Cooked, int? Skipped) SecondPass = PacketsStatistics.Last();
+
+			return FirstPass.Cooked > 0 && FirstPass.Cooked == SecondPass.Skipped && SecondPass.Cooked == 0;
 		}
 
 		private bool IsIterativeCook()
@@ -95,9 +95,10 @@ namespace UE
 			return EditorLogParser.GetLogLinesContaining(IterativePattern).Any();
 		}
 
-		private bool IsNumberOfDifferentPackagesZero()
+		// IsIterativeCook=true only echoes the -legacyiterative switch, so it prints on both passes; this line shows the second pass reused the first pass's results
+		private bool ArePreviousResultsKept()
 		{
-			return EditorLogParser.GetLogLinesContaining(DiffTotalPattern).Any();
+			return EditorLogParser.GetLogLinesContaining(PreviousResultsKeptPattern).Any();
 		}
 	}
 }

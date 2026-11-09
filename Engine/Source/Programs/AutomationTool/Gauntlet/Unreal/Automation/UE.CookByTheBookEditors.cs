@@ -2,6 +2,7 @@
 
 using Gauntlet;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace UE
 {
@@ -10,6 +11,10 @@ namespace UE
 	/// </summary>
 	public class CookByTheBookEditors : CookByTheBookEditor
 	{
+		// The cook summary line, e.g. "Packages Cooked: 3891, Packages Incrementally Skipped: 0, Packages Skipped by Platform: 232, Total Packages: 4123".
+		// The cooker leaves out the skipped count when the package writer decides what is skipped (diff and validate modes).
+		private const string PackageStatisticsPattern = @"Packages Cooked:\s*(?<Cooked>\d+),(?:\s*Packages Incrementally Skipped:\s*(?<Skipped>\d+),)?";
+
 		protected int CookRunIndex;
 
 		protected override CookRunConfig CurrentCookRun => CookRuns.ElementAtOrDefault(CookRunIndex);
@@ -60,6 +65,34 @@ namespace UE
 
 			CookRunIndex++;
 			InitTest();
+		}
+
+		/// <summary>
+		/// Reads the cooked and incrementally skipped package counts from the current editor's cook summary line.
+		/// Returns null until the line is logged, or if the cooked count can't be read; the caller's validation then
+		/// never passes and the test fails under that validation's name. Skipped is null if the cooker left the count
+		/// out or it can't be read.
+		/// </summary>
+		protected (int Cooked, int? Skipped)? GetPackageStatistics()
+		{
+			string StatisticsLine = EditorLogParser.GetLogLinesMatchingPattern(PackageStatisticsPattern).FirstOrDefault();
+
+			if (StatisticsLine is null)
+			{
+				return null;
+			}
+
+			Match StatisticsMatch = Regex.Match(StatisticsLine, PackageStatisticsPattern);
+
+			if (!int.TryParse(StatisticsMatch.Groups["Cooked"].Value, out int Cooked))
+			{
+				return null;
+			}
+
+			Group SkippedGroup = StatisticsMatch.Groups["Skipped"];
+			int? Skipped = SkippedGroup.Success && int.TryParse(SkippedGroup.Value, out int SkippedCount) ? SkippedCount : null;
+
+			return (Cooked, Skipped);
 		}
 
 		private void StopRunningRoles()

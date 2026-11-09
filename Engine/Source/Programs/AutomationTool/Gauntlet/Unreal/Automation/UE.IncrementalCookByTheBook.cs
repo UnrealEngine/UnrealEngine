@@ -84,12 +84,12 @@ namespace UE
 			if (CookRunIndex == 0)
 			{
 				Checker.AddValidation("Full cook is detected", IsFullCook);
-				Checker.AddValidation("Cooked Packages number greater then 0", AreCookedPackages);
+				Checker.AddValidation("Cooked Packages number is greater than 0", AreCookedPackages);
 			}
 			else
 			{
 				Checker.AddValidation("Incremental cook is detected", IsIncrementalCook);
-				Checker.AddValidation("Cooked Packages number is equal to 0", NoCookedPackages);
+				Checker.AddValidation("Cooked Packages number is equal to 0 and Incrementally Skipped Packages number is greater than 0", NoCookedPackages);
 			}
 		}
 
@@ -154,9 +154,10 @@ namespace UE
 		}
 
 		private bool IsClientStarted() => ClientLogParser.GetLogLinesContaining("Starting Game").Any();
-		private bool AreCookedPackages() => EditorLogParser.GetLogLinesMatchingPattern(@"Packages Cooked:\s*[1-9]\d*").Any(); // greater than 0
-		private bool NoCookedPackages() => EditorLogParser.GetLogLinesContaining("Packages Cooked: 0").Any();
-		private bool IsIncrementalCook() => EditorLogParser.GetLogLinesContaining("INCREMENTAL COOK DEPENDENCIES: Enabled").Any();
+		private bool AreCookedPackages() => GetPackageStatistics() is { Cooked: > 0 };
+		private bool NoCookedPackages() => GetPackageStatistics() is { Cooked: 0, Skipped: > 0 }; // nothing cooked, some packages skipped
+		// "INCREMENTAL COOK DEPENDENCIES: Enabled" is logged by every -cookincremental run, so match the line that confirms the previous results were kept
+		private bool IsIncrementalCook() => EditorLogParser.GetLogLinesContaining("INCREMENTAL COOK: Global settings are still valid").Any();
 		private bool IsFullCook() => EditorLogParser.GetLogLinesContaining("FULL COOK: -cookincremental was specified").Any();
 	}
 }
