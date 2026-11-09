@@ -6679,6 +6679,34 @@ bool FPlayCheckBurstManager::WriteManifestV2()
 		JsonObj->SetField(TEXT("realtime_delivered_fps"), MakeShared<FJsonValueNull>());
 	}
 
+	// Realtime: frames sent to this client's encoder that its mp4 lacks (refused, dropped while the encoder's frames in
+	// flight were full, or never returned), and frames encoded though their copy into the encoder's texture was not seen
+	// complete in time, each of which may show part of an earlier frame. A few are no harm to most recordings; whoever
+	// judges the mp4 decides. Null on the screenshot paths and when no encoder opened; a backfill republishes the filmed
+	// values.
+	const TPair<const TCHAR*, int32> EncoderCounts[] = {
+		{ TEXT("realtime_encoder_dropped_frames"), FilmedClient.RealtimeEncoderDroppedFrames },
+		{ TEXT("realtime_encoder_fence_timeouts"), FilmedClient.RealtimeEncoderFenceTimeouts },
+	};
+	for (const TPair<const TCHAR*, int32>& EncoderCount : EncoderCounts)
+	{
+		const TSharedPtr<FJsonValue> ReloadedCount = bBackfillRun && ReloadedManifestRoot.IsValid()
+			? ReloadedManifestRoot->TryGetField(EncoderCount.Key)
+			: nullptr;
+		if (ReloadedCount.IsValid())
+		{
+			JsonObj->SetField(EncoderCount.Key, ReloadedCount);
+		}
+		else if (EncoderCount.Value >= 0)
+		{
+			JsonObj->SetNumberField(EncoderCount.Key, EncoderCount.Value);
+		}
+		else
+		{
+			JsonObj->SetField(EncoderCount.Key, MakeShared<FJsonValueNull>());
+		}
+	}
+
 	// Realtime: the per-frame index of this client's published mp4, mp4_frames.jsonl beside this manifest, as decided at
 	// the top of this writer, and how many lines it holds. A sidecar rather than manifest rows: a 60 s run adds about 1800
 	// lines per client, and the manifest is read whole. A backfill republishes both keys as filmed, unless Postprocess
@@ -8360,6 +8388,10 @@ void FPlayCheckBurstManager::StopRealtimeRecorder(FPlayCheckFilmedClient& Filmed
 	FilmedClient.RealtimeMp4Path = Recorder.GetMp4Path();
 	FilmedClient.RealtimeFirstFrameWallClock = Recorder.GetFirstEncodedFrameWallClock();
 	FilmedClient.bRealtimeEncoderFailedToOpen = Recorder.DidEncoderFailToOpen();
+	// The encode size is set only when the encoder opened.
+	const bool bRealtimeEncoderOpened = Recorder.GetEncodeSize() != FIntPoint::ZeroValue;
+	FilmedClient.RealtimeEncoderDroppedFrames = bRealtimeEncoderOpened ? Recorder.GetEncoderDroppedFrameCount() : -1;
+	FilmedClient.RealtimeEncoderFenceTimeouts = bRealtimeEncoderOpened ? Recorder.GetEncoderFenceTimeoutCount() : -1;
 	FilmedClient.FrameSize = Recorder.GetFrameSize();
 	FilmedClient.Mp4Size = FilmedClient.RealtimeMp4Status == TEXT("ok") ? Recorder.GetEncodeSize() : FIntPoint::ZeroValue;
 	UE_LOGF(LogPlayCheck, Log,

@@ -3,19 +3,18 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UObject/StrongObjectPtr.h"
+#include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "PixelFormat.h"
 #include "RHIFwd.h"
 #include "HAL/CriticalSection.h"
 #include "Tasks/Task.h"
 #include <atomic>
-// Full include (not a forward decl): TStrongObjectPtr<USimpleVideoEncoder> as a member needs
-// the complete UObject type for its derivation static_assert.
-#include "Video/Encoders/SimpleVideoEncoder.h"
 
 class FPlayCheckDeckTexture;
 class FPlayCheckMp4Muxer;
+class FPlayCheckVideoEncoder;
+struct FPlayCheckVideoPacket;
 class FTextureRenderTargetResource;
 class FViewport;
 class UGameViewportClient;
@@ -143,6 +142,12 @@ public:
 	FIntPoint GetFrameSize() const { return DeliveredFrameSize; }
 	// The size the mp4 was encoded at (the capture size floored even); 0,0 when NVENC never opened. Read after Stop.
 	FIntPoint GetEncodeSize() const { return FIntPoint(EncodeWidth, EncodeHeight); }
+	// Frames sent to the encoder that the mp4 lacks: refused, dropped with the encoder's frames in flight full, or never
+	// returned as a packet. Read after Stop.
+	int32 GetEncoderDroppedFrameCount() const { return EncoderDroppedFrameCount; }
+	// Frames the encoder encoded though their copy into its texture was not seen complete within its wait; each may show
+	// part of an earlier frame. Read after Stop.
+	int32 GetEncoderFenceTimeoutCount() const { return EncoderFenceTimeoutCount; }
 
 private:
 	// Render thread: the present-hook entry point.
@@ -151,7 +156,7 @@ private:
 	// Render thread helpers (called from inside OnBackBufferReady).
 	void HarvestReadyReadbacks_RenderThread();
 	void EncodeAndDrain_RenderThread(class FRHITexture* BackBuffer, double NowSeconds);
-	void QueueEncodedPackets_RenderThread(const TArray<FSimpleVideoPacket>& Packets);
+	void QueueEncodedPackets_RenderThread(const TArray<FPlayCheckVideoPacket>& Packets);
 	// Copy/convert the region of the backbuffer at CaptureMin into EncodeTexture (B8G8R8A8_UNORM).
 	// Same-format -> fast RHI copy; format mismatch (e.g. 10-bit HDR backbuffer) -> shader draw.
 	void CopyToEncodeTexture_RenderThread(class FRHITexture* Source, const FIntPoint& CaptureMin);
@@ -272,12 +277,13 @@ private:
 	// Written on the game thread, read by the render-thread hook.
 	std::atomic<bool> bRecording = false;
 
-	// Encoder UObject is created on the game thread (Start) but opened lazily on the render
+	// The encoder is created on the game thread (Start) but opened lazily on the render
 	// thread at the FIRST present, at the capture rect resolved against the true backbuffer Extent
 	// (which differs from the viewport's reported size). Frames whose capture rect later differs in
 	// size from the opened one skip encoding (PNG sampling still happens), so a resize never crashes NVENC.
 	// Any skipped frame makes the mp4 "failed", with Mp4Error counting the footage it lost.
-	TStrongObjectPtr<USimpleVideoEncoder> Encoder;
+	// AVCodecs' hardware H.264 encoder.
+	TUniquePtr<FPlayCheckVideoEncoder> Encoder;
 	bool bEncoderOpenAttempted = false;
 	bool bEncoderOpen = false;
 	// The render thread writes these; the game thread reads them only after Stop, whose FlushRenderingCommands
@@ -288,6 +294,8 @@ private:
 	// encoder, which fall after the last frame the mp4 holds.
 	int32 EncoderDroppedFrameCount = 0;
 	int32 EncoderTailDroppedFrameCount = 0;
+	// Taken from the encoder once Stop has flushed it.
+	int32 EncoderFenceTimeoutCount = 0;
 	int32 OpenedExtentX = 0;   // capture rect size NVENC was opened against (for the match gate)
 	int32 OpenedExtentY = 0;
 	int32 EncodeWidth = 0;     // even-floored encode/mp4 dims (H.264 4:2:0 needs even extents)

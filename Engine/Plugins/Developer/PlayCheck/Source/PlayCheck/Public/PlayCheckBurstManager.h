@@ -679,6 +679,11 @@ struct FPlayCheckFilmedClient
 	// The frames a second this client's "ok" mp4 averaged between its first and last frame's present, by their wall clocks;
 	// -1 for an mp4 of fewer than two frames, one that did not come out, or a screenshot-path run.
 	double RealtimeDeliveredFps = -1.0;
+	// Frames sent to this client's encoder that its mp4 lacks, and frames it encoded though their copy into its texture was
+	// not seen complete in time (manifest realtime_encoder_dropped_frames and realtime_encoder_fence_timeouts); -1 when no
+	// encoder opened or on a screenshot-path run.
+	int32 RealtimeEncoderDroppedFrames = -1;
+	int32 RealtimeEncoderFenceTimeouts = -1;
 	// Each Realtime still's engine frame, the one it was rendered from, by clean filename, and the engine frame of the last
 	// frame the mp4 holds (-1 for none, or an mp4 that did not come out). They place shot ends, and are kept for every
 	// still, including one no readings were taken for, whose row then carries no engine clock.
