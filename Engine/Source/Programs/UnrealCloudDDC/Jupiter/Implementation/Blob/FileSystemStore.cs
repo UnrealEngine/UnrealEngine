@@ -1192,7 +1192,14 @@ namespace Jupiter.Implementation
 					cancellationToken.ThrowIfCancellationRequested();
 					if (FileSystemStore.IsCommittedBlob(file))
 					{
-						bytes = checked(bytes + file.Length);
+						try
+						{
+							bytes = checked(bytes + file.Length);
+						}
+						catch (FileNotFoundException)
+						{
+							// GC can remove a file after enumeration.
+						}
 					}
 					await yieldAsync(cancellationToken);
 				}

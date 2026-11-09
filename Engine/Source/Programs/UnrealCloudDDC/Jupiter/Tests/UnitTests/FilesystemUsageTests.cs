@@ -764,6 +764,41 @@ namespace Jupiter.Tests.Unit
 		}
 
 		[TestMethod]
+		public async Task ReconciliationContinuesWhenQueuedFilesAreDeletedAsync()
+		{
+			await using Fixture fixture = await Fixture.CreateAsync();
+			BlobId[] blobs =
+			{
+				s_blob,
+				new BlobId("0123000000000000000000000000000000000000"),
+				new BlobId("0123000000000000000000000000000000000001")
+			};
+			foreach (BlobId blob in blobs)
+			{
+				await fixture.Store.PutObjectAsync(s_namespace, new byte[17], blob);
+			}
+			int visited = 0;
+			await fixture.Backend.ReconcileLeafAsync(0x0123, async token =>
+			{
+				if (++visited == 1)
+				{
+					// The iterator already holds directory entries for the remaining files.
+					foreach (BlobId blob in blobs)
+					{
+						await fixture.Store.DeleteObjectAsync(s_namespace, blob, token);
+					}
+				}
+			}, CancellationToken.None);
+			Assert.IsTrue(fixture.Usage.HasCompleteBaseline);
+			// Platforms may cache file lengths during enumeration; either result is valid scan drift.
+			Assert.IsTrue(fixture.Usage.EstimatedBytes >= 17L);
+			Assert.IsTrue(fixture.Usage.EstimatedBytes <= fixture.Backend.Usage.ScanChurnBytes);
+			await fixture.Backend.ReconcileLeafAsync(0x0123, ContinueScanAsync, CancellationToken.None);
+			Assert.AreEqual(0L, fixture.Usage.EstimatedBytes);
+			Assert.IsTrue(fixture.Usage.HasCompleteBaseline);
+		}
+
+		[TestMethod]
 		public async Task CancellationPreservesThePreviousEstimateAndCursorAsync()
 		{
 			await using Fixture fixture = await Fixture.CreateAsync();
