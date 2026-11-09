@@ -6,6 +6,7 @@
 
 #include "GPUSkinVertexFactory.h"
 #include "Animation/MeshDeformerProvider.h"
+#include "ComponentRecreateRenderStateContext.h"
 #include "MeshBatch.h"
 #include "GPUSkinCache.h"
 #include "SkinningSceneExtensionInterface.h"
@@ -270,6 +271,28 @@ bool SupportsNoOverwriteBuffers()
 }
 
 TGlobalResource<FBoneBufferPool> GBoneBufferPool;
+
+static TAutoConsoleVariable<bool> CVarDrainBoneBufferPoolOnRecreateRenderState(
+	TEXT("r.GPUSkin.DrainBoneBufferPoolOnRecreateRenderState"),
+	false,
+	TEXT("If true, a global render state recreate frees every unused bone buffer, instead of culling them 10 per frame after 30 frames."),
+	ECVF_Default);
+
+static FDelayedAutoRegisterHelper GDrainBoneBufferPoolOnRecreateRenderState(EDelayedRegisterRunPhase::EndOfEngineInit, []()
+{
+	FGlobalComponentRecreateRenderStateContext::OnGlobalComponentRecreateRenderStateContextDestroyed().AddLambda([]()
+	{
+		if (CVarDrainBoneBufferPoolOnRecreateRenderState.GetValueOnGameThread())
+		{
+			// Enqueued after the releases of the previous render state, so they are drained too.
+			// Force drain also frees buffers still in the safe-frame buckets: the RHI defers their deletion until the GPU is done.
+			ENQUEUE_RENDER_COMMAND(DrainBoneBufferPool)([](FRHICommandListImmediate&)
+			{
+				GBoneBufferPool.DrainPool(true);
+			});
+		}
+	});
+});
 
 //////////////////////////////////////////////////////////////////////////
 
