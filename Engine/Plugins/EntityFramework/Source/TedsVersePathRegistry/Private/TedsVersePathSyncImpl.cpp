@@ -2,6 +2,7 @@
 
 #include "TedsVersePathSyncImpl.h"
 
+#include "Algo/Copy.h"
 #include "Algo/Reverse.h"
 #include "DataStorage/MapKey.h"
 #include "Elements/Columns/TedsVersePathRegistryColumns.h"
@@ -55,6 +56,13 @@ namespace
 
 		if (bSwapKindTag)
 		{
+			// Every kind tag a Verse path row can have, placeholders included.
+			const UScriptStruct* const VersePathKindTags[] = {
+				FVersePathKindDomainTag::StaticStruct(), FVersePathKindUndeterminedTag::StaticStruct(),
+				FVersePathKindModuleTag::StaticStruct(), FVersePathKindClassTag::StaticStruct(),
+				FVersePathKindInterfaceTag::StaticStruct(), FVersePathKindFunctionTag::StaticStruct(),
+				FVersePathKindFieldTag::StaticStruct(), FVersePathKindAliasTag::StaticStruct()};
+
 			const UScriptStruct* KindTag = nullptr;
 			switch (PathData.Kind)
 			{
@@ -70,9 +78,8 @@ namespace
 			if (KindTag)
 			{
 				ToAdd.Add(KindTag);
-
-				ToRemove.Add(FVersePathKindDomainTag::StaticStruct());
-				ToRemove.Add(FVersePathKindUndeterminedTag::StaticStruct());
+				// The kind can change on recompile, so every other kind tag goes.
+				Algo::CopyIf(VersePathKindTags, ToRemove, [KindTag](const UScriptStruct* Tag) { return Tag != KindTag; });
 			}
 		}
 
@@ -608,6 +615,13 @@ void UTedsVersePathRegistryFactory::FWriterImpl::OnVprAppended(
 		{
 			if (PathData.Kind == EPathKind::Function)
 			{
+				// Functions get no row, so a row left from the path's previous kind goes.
+				const FString VersePath(PathData.Path.ToString());
+				if (const RowHandle StaleRow = ResolveInternedRow(Storage, VersePath); StaleRow != InvalidRowHandle)
+				{
+					Storage.RemoveRow(StaleRow);
+					Storage.RemoveRowMapping(VersePathMappingDomain, FMapKeyView(VersePath));
+				}
 				continue;
 			}
 
