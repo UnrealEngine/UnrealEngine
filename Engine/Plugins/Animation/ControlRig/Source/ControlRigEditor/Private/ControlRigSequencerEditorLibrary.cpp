@@ -2,6 +2,9 @@
 
 #include "ControlRigSequencerEditorLibrary.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/PoseAsset.h"
+#include "ClassViewerFilter.h"
+#include "ClassViewerModule.h"
 #include "AnimSequenceLevelSequenceLink.h"
 #include "LevelSequence.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
@@ -1355,6 +1358,8 @@ bool UControlRigSequencerEditorLibrary::BlendValuesOnSelected(ULevelSequence* Le
 }
 
 static TArray<FTransform> GetComponentWorldTransforms(ISequencer* Sequencer, USceneComponent* Component, FName SocketName, const TArray<FFrameNumber>& Frames);
+static TArray<FTransform> SampleControlRigWorldTransforms(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, const TArray<FFrameNumber>& InFrames,
+	EMovieSceneTimeUnit TimeUnit, bool bRestoreCurrentTime);
 
 void UControlRigSequencerEditorLibrary::TransformControlsAboutPivot(ULevelSequence* LevelSequence, UControlRig* ControlRig, const TArray<FName>& ControlNames,
 	const TArray<FFrameNumber>& Frames, const FTransform& Delta, const FControlRigSnapperSelection& PivotObject, const FTransform& PivotTransform,
@@ -1456,7 +1461,7 @@ void UControlRigSequencerEditorLibrary::TransformControlsAboutPivot(ULevelSequen
 		Scripting::FScopedErrorCapture Capture;
 		for (const TPair<int32, FName>& DepthAndControl : DepthAndControls)
 		{
-			TArray<FTransform> WorldTransforms = GetControlRigWorldTransforms(LevelSequence, ControlRig, DepthAndControl.Value, Frames, TimeUnit);
+			TArray<FTransform> WorldTransforms = SampleControlRigWorldTransforms(LevelSequence, ControlRig, DepthAndControl.Value, Frames, TimeUnit, false);
 			if (Capture.HasErrors() || WorldTransforms.Num() != Frames.Num())
 			{
 				break;
@@ -1710,6 +1715,108 @@ TArray<UTickableConstraint*> UControlRigSequencerEditorLibrary::GetConstraintsFo
 	}
 	const FTransformableRegistry::GetHashFuncT HashFunction = FTransformableRegistry::Get().GetHashFunction(Object->GetClass());
 	return SequencerLibraryDetail::GetConstraintsWithChildHash(World, HashFunction ? HashFunction(Object, Attachment) : 0, Attachment);
+}
+
+TArray<UTickableConstraint*> UControlRigSequencerEditorLibrary::GetConstraintEvaluationOrder(UWorld* World)
+{
+	TArray<UTickableConstraint*> Constraints;
+	if (!UE::ControlRigEditor::Scripting::CheckNotNull(World, TEXT("GetConstraintEvaluationOrder"), TEXT("The world is null")))
+	{
+		return Constraints;
+	}
+	constexpr bool bSorted = true;
+	for (const TWeakObjectPtr<UTickableConstraint>& Constraint : FConstraintsManagerController::Get(World).GetAllConstraints(bSorted))
+	{
+		if (UTickableConstraint* ValidConstraint = Constraint.Get())
+		{
+			Constraints.Add(ValidConstraint);
+		}
+	}
+	return Constraints;
+}
+
+void UControlRigSequencerEditorLibrary::MoveConstraintToIndex(UWorld* World, UTickableConstraint* Constraint, int32 Index)
+{
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("MoveConstraintToIndex");
+	if (!Scripting::CheckNotNull(World, FunctionName, TEXT("The world is null")) || !Scripting::CheckNotNull(Constraint, FunctionName, TEXT("The constraint is null")))
+	{
+		return;
+	}
+	TArray<UTickableConstraint*> Order = GetConstraintEvaluationOrder(World);
+	const int32 CurrentIndex = Order.IndexOfByKey(Constraint);
+	if (CurrentIndex == INDEX_NONE)
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: Constraint '%s' is not in the world"), FunctionName, *Constraint->GetName()));
+		return;
+	}
+	if (!Order.IsValidIndex(Index))
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: Index %d is outside the evaluation order of %d constraints"), FunctionName, Index, Order.Num()));
+		return;
+	}
+
+	// Records which other constraints each constraint ticks after.
+	auto GetPrerequisiteConstraints = [World, &Order](UTickableConstraint* InConstraint)
+	{
+		TArray<UTickableConstraint*> Prerequisites;
+		for (const FTickPrerequisite& Prerequisite : InConstraint->GetTickFunction(World).GetPrerequisites())
+		{
+			for (UTickableConstraint* Other : Order)
+			{
+				if (Other != InConstraint && Prerequisite.PrerequisiteTickFunction == &Other->GetTickFunction(World))
+				{
+					Prerequisites.AddUnique(Other);
+				}
+			}
+		}
+		return Prerequisites;
+	};
+	TMap<UTickableConstraint*, TArray<UTickableConstraint*>> PrerequisitesBefore;
+	for (UTickableConstraint* Each : Order)
+	{
+		PrerequisitesBefore.Add(Each, GetPrerequisiteConstraints(Each));
+	}
+
+	// Swaps one adjacent pair at a time, as the Constraints panel does.
+	const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
+	for (int32 Step = CurrentIndex; Step > Index; --Step)
+	{
+		Controller.SetConstraintsDependencies(Order[Step]->ConstraintID, Order[Step - 1]->ConstraintID);
+		Order.Swap(Step, Step - 1);
+	}
+	for (int32 Step = CurrentIndex; Step < Index; ++Step)
+	{
+		Controller.SetConstraintsDependencies(Order[Step + 1]->ConstraintID, Order[Step]->ConstraintID);
+		Order.Swap(Step, Step + 1);
+	}
+	if (GetConstraintEvaluationOrder(World).IndexOfByKey(Constraint) == Index)
+	{
+		return;
+	}
+
+	// Restores every constraint's prerequisites on the others.
+	for (const TPair<UTickableConstraint*, TArray<UTickableConstraint*>>& Pair : PrerequisitesBefore)
+	{
+		FConstraintTickFunction& TickFunction = Pair.Key->GetTickFunction(World);
+		const TArray<UTickableConstraint*> PrerequisitesNow = GetPrerequisiteConstraints(Pair.Key);
+		for (UTickableConstraint* Added : PrerequisitesNow)
+		{
+			if (!Pair.Value.Contains(Added))
+			{
+				TickFunction.RemovePrerequisite(Added, Added->GetTickFunction(World));
+			}
+		}
+		for (UTickableConstraint* Removed : Pair.Value)
+		{
+			if (!PrerequisitesNow.Contains(Removed))
+			{
+				TickFunction.AddPrerequisite(Removed, Removed->GetTickFunction(World));
+			}
+		}
+	}
+	Controller.InvalidateEvaluationGraph();
+	Scripting::RaiseError(FString::Printf(TEXT("%s: The evaluation order cannot put constraint '%s' at index %d; the order is unchanged"), FunctionName, *Constraint->GetName(), Index));
 }
 
 TArray <UTickableConstraint*> UControlRigSequencerEditorLibrary::GetConstraintsForHandle(UWorld* InWorld, const UTransformableHandle* InChild)
@@ -2193,6 +2300,31 @@ static void ConvertFramesToTickResolution(UMovieScene* MovieScene, const TArray<
 	}
 }
 
+/** Time step for ticking skeletal mesh animation, one display rate frame. */
+static float GetSampleDeltaTime(const UMovieScene* MovieScene)
+{
+	const float DisplayRate = static_cast<float>(MovieScene->GetDisplayRate().AsDecimal());
+	return DisplayRate > 0.f ? 1.f / DisplayRate : 1.f / 30.f;
+}
+
+/** Updates the skeletal meshes of Actor and its attach parents to the evaluated scene. */
+static void UpdateSkeletalMeshes(AActor* Actor, float DeltaTime)
+{
+	for (AActor* Parent = Actor; Parent; Parent = Parent->GetAttachParentActor())
+	{
+		TArray<USkeletalMeshComponent*> MeshComponents;
+		Parent->GetComponents(MeshComponents, true);
+		for (USkeletalMeshComponent* MeshComponent : MeshComponents)
+		{
+			MeshComponent->TickAnimation(DeltaTime, false);
+			MeshComponent->RefreshBoneTransforms();
+			MeshComponent->RefreshFollowerComponents();
+			MeshComponent->UpdateComponentToWorld();
+			MeshComponent->FinalizeBoneTransform();
+		}
+	}
+}
+
 /** Evaluates Sequencer at each tick-resolution frame, updates the skeletal meshes of Actor and its attach parents, and returns Sample's transform per frame. */
 static TArray<FTransform> SampleWorldTransforms(ISequencer* Sequencer, AActor* Actor, const TArray<FFrameNumber>& Frames, TFunctionRef<FTransform()> Sample)
 {
@@ -2204,27 +2336,35 @@ static TArray<FTransform> SampleWorldTransforms(ISequencer* Sequencer, AActor* A
 	{
 		return WorldTransforms;
 	}
-	const float DisplayRate = static_cast<float>(MovieScene->GetDisplayRate().AsDecimal());
-	const float DeltaTime = DisplayRate > 0.f ? 1.f / DisplayRate : 1.f / 30.f;
+	const float DeltaTime = GetSampleDeltaTime(MovieScene);
 	MovieSceneToolHelpers::RunSequencerTask(Sequencer, Actor->GetWorld(), Frames,
 	[&WorldTransforms, Actor, &Sample, DeltaTime](int32 Index)
 	{
-		for (AActor* Parent = Actor; Parent; Parent = Parent->GetAttachParentActor())
-		{
-			TArray<USkeletalMeshComponent*> MeshComponents;
-			Parent->GetComponents(MeshComponents, true);
-			for (USkeletalMeshComponent* MeshComponent : MeshComponents)
-			{
-				MeshComponent->TickAnimation(DeltaTime, false);
-				MeshComponent->RefreshBoneTransforms();
-				MeshComponent->RefreshFollowerComponents();
-				MeshComponent->UpdateComponentToWorld();
-				MeshComponent->FinalizeBoneTransform();
-			}
-		}
+		UpdateSkeletalMeshes(Actor, DeltaTime);
 		WorldTransforms[Index] = Sample();
 	});
 	return WorldTransforms;
+}
+
+/**
+ * Evaluates Sequencer and the constraints at its current time again after sampling Frames, and updates the skeletal meshes of Actor and its
+ * attach parents to it. Does nothing when no frame or only the current frame was sampled.
+ */
+static void RestoreCurrentTime(ISequencer* Sequencer, AActor* Actor, const TArray<FFrameNumber>& Frames)
+{
+	if (Frames.IsEmpty() || (Frames.Num() == 1 && Frames[0] == Sequencer->GetLocalTime().Time.RoundToFrame()))
+	{
+		return;
+	}
+	Sequencer->ForceEvaluate();
+	const UMovieSceneSequence* FocusedSequence = Sequencer->GetFocusedMovieSceneSequence();
+	const UMovieScene* MovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
+	if (!Actor || !MovieScene)
+	{
+		return;
+	}
+	FConstraintsManagerController::Get(Actor->GetWorld()).EvaluateAllConstraints();
+	UpdateSkeletalMeshes(Actor, GetSampleDeltaTime(MovieScene));
 }
 
 /** World transforms of a component, or of a socket or bone on it, evaluating Sequencer at each tick-resolution frame. */
@@ -2295,6 +2435,7 @@ TArray<FTransform> UControlRigSequencerEditorLibrary::GetSkeletalMeshComponentWo
 			TArray<FFrameNumber> Frames;
 			ConvertFramesToTickResolution(LevelSequence->GetMovieScene(), InFrames, TimeUnit, Frames);
 			OutWorldTransforms = GetComponentWorldTransforms(WeakSequencer.Pin().Get(), SkeletalMeshComponent, SocketName, Frames);
+			RestoreCurrentTime(WeakSequencer.Pin().Get(), Actor, Frames);
 		}
 	}
 	return OutWorldTransforms;
@@ -2317,12 +2458,9 @@ FTransform UControlRigSequencerEditorLibrary::GetControlRigWorldTransform(
 	return FTransform::Identity;
 }
 
-TArray<FTransform> UControlRigSequencerEditorLibrary::GetControlRigWorldTransforms(
-	ULevelSequence* LevelSequence,
-	UControlRig* ControlRig,
-	FName ControlName,
-	const TArray<FFrameNumber>& InFrames,
-	EMovieSceneTimeUnit TimeUnit)
+/** GetControlRigWorldTransforms, evaluating Sequencer at its current time again afterwards only with bRestoreCurrentTime. */
+static TArray<FTransform> SampleControlRigWorldTransforms(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, const TArray<FFrameNumber>& InFrames,
+	EMovieSceneTimeUnit TimeUnit, bool bRestoreCurrentTime)
 {
 	using namespace UE::ControlRigEditor;
 	static const TCHAR* FunctionName = TEXT("GetControlRigWorldTransforms");
@@ -2353,9 +2491,7 @@ TArray<FTransform> UControlRigSequencerEditorLibrary::GetControlRigWorldTransfor
 	ConvertFramesToTickResolution(MovieScene, InFrames, TimeUnit, Frames);
 	OutWorldTransforms.Init(FTransform::Identity, Frames.Num());
 
-	const float DisplayRate = static_cast<float>(MovieScene->GetDisplayRate().AsDecimal());
-	const float DeltaTime = DisplayRate > 0.f ? 1.f / DisplayRate : 1.f / 30.f;
-	const UE::AIE::FControlRigWorldTransformProvider Provider(Actor, Component, ControlRig, DeltaTime);
+	const UE::AIE::FControlRigWorldTransformProvider Provider(Actor, Component, ControlRig, GetSampleDeltaTime(MovieScene));
 	
 	MovieSceneToolHelpers::RunSequencerTask(Sequencer.Get(), Actor->GetWorld(), Frames, 
 	[&OutWorldTransforms, &Provider, ControlName](int32 Index)
@@ -2366,8 +2502,21 @@ TArray<FTransform> UControlRigSequencerEditorLibrary::GetControlRigWorldTransfor
 			OutWorldTransforms[Index] = Provider.GetTransform(ControlName, bUpdateAnimation);
 		}
 	});
-		
+	if (bRestoreCurrentTime)
+	{
+		RestoreCurrentTime(Sequencer.Get(), Actor, Frames);
+	}
 	return OutWorldTransforms;
+}
+
+TArray<FTransform> UControlRigSequencerEditorLibrary::GetControlRigWorldTransforms(
+	ULevelSequence* LevelSequence,
+	UControlRig* ControlRig,
+	FName ControlName,
+	const TArray<FFrameNumber>& InFrames,
+	EMovieSceneTimeUnit TimeUnit)
+{
+	return SampleControlRigWorldTransforms(LevelSequence, ControlRig, ControlName, InFrames, TimeUnit, true);
 }
 
 
@@ -2577,8 +2726,8 @@ namespace UE::ControlRigEditor::LinkedAnimScripting
 		return true;
 	}
 
-	/** Where and from what skeleton a new linked AnimSequence is created. */
-	struct FNewLinkedAnimSequence
+	/** Where and from what skeleton a new animation asset is created. */
+	struct FNewAnimAsset
 	{
 		USkeleton* Skeleton = nullptr;
 		USkeletalMesh* SkeletalMesh = nullptr;
@@ -2587,21 +2736,22 @@ namespace UE::ControlRigEditor::LinkedAnimScripting
 	};
 
 	/**
-	 * Resolves InPackagePath and InAssetName, or when empty the mesh's folder and a "<Mesh>_Sequence" name unique in the folder, as the
-	 * editor's Create Linked Animation Sequence dialog offers, and checks the asset can be created there. Raises and returns false otherwise.
+	 * Resolves InPackagePath and InAssetName, or when empty the name base's folder and a "<NameBase><Suffix>" name unique in the folder, as the
+	 * editor's create dialogs offer, and checks the asset can be created there. The name base is the skeleton with bNameFromSkeleton, else the
+	 * skeletal mesh when the binding has one. Raises and returns false otherwise.
 	 */
-	static bool ResolveNewLinkedAnimSequence(const TSharedPtr<ISequencer>& Sequencer, const FGuid& BindingID, const FString& InPackagePath,
-		const FString& InAssetName, FNewLinkedAnimSequence& OutNew, const TCHAR* FunctionName)
+	static bool ResolveNewAnimAsset(const TSharedPtr<ISequencer>& Sequencer, const FGuid& BindingID, const FString& InPackagePath,
+		const FString& InAssetName, const TCHAR* Suffix, bool bNameFromSkeleton, FNewAnimAsset& OutNew, const TCHAR* FunctionName)
 	{
 		const USkeletalMeshComponent* Component = UE::Sequencer::FCommonAnimationTrackEditor::AcquireSkeletalMeshFromObjectGuid(BindingID, Sequencer);
 		OutNew.SkeletalMesh = Component ? Component->GetSkeletalMeshAsset() : nullptr;
 		OutNew.Skeleton = UE::Sequencer::FCommonAnimationTrackEditor::AcquireSkeletonFromObjectGuid(BindingID, Sequencer);
 		if (!OutNew.Skeleton)
 		{
-			Scripting::RaiseError(FString::Printf(TEXT("%s: The binding has no skeleton to create an AnimSequence for"), FunctionName));
+			Scripting::RaiseError(FString::Printf(TEXT("%s: The binding has no skeleton to create an animation asset for"), FunctionName));
 			return false;
 		}
-		const UObject* NameBase = OutNew.SkeletalMesh ? static_cast<const UObject*>(OutNew.SkeletalMesh) : OutNew.Skeleton;
+		const UObject* NameBase = OutNew.SkeletalMesh && !bNameFromSkeleton ? static_cast<const UObject*>(OutNew.SkeletalMesh) : OutNew.Skeleton;
 		const FString BasePackageName = NameBase->GetOutermost()->GetName();
 		OutNew.PackagePath = InPackagePath.IsEmpty() ? FPackageName::GetLongPackagePath(BasePackageName) : InPackagePath;
 		if (!FPackageName::IsValidPath(OutNew.PackagePath))
@@ -2613,7 +2763,7 @@ namespace UE::ControlRigEditor::LinkedAnimScripting
 		if (OutNew.AssetName.IsEmpty())
 		{
 			FString UniquePackageName;
-			IAssetTools::Get().CreateUniqueAssetName(OutNew.PackagePath / FPackageName::GetShortName(BasePackageName), TEXT("_Sequence"), UniquePackageName, OutNew.AssetName);
+			IAssetTools::Get().CreateUniqueAssetName(OutNew.PackagePath / FPackageName::GetShortName(BasePackageName), Suffix, UniquePackageName, OutNew.AssetName);
 		}
 		FText InvalidReason;
 		if (!FName::IsValidXName(OutNew.AssetName, INVALID_OBJECTNAME_CHARACTERS, &InvalidReason))
@@ -2646,7 +2796,7 @@ namespace UE::ControlRigEditor::LinkedAnimScripting
 	}
 
 	/** Creates the AnimSequence with the factory the editor's Create Linked Animation Sequence dialog uses. Raises and returns null on failure. */
-	static UAnimSequence* CreateNewLinkedAnimSequence(const FNewLinkedAnimSequence& New, const TCHAR* FunctionName)
+	static UAnimSequence* CreateNewLinkedAnimSequence(const FNewAnimAsset& New, const TCHAR* FunctionName)
 	{
 		UAnimSequenceFactory* Factory = NewObject<UAnimSequenceFactory>();
 		Factory->TargetSkeleton = New.Skeleton;
@@ -2659,16 +2809,22 @@ namespace UE::ControlRigEditor::LinkedAnimScripting
 		return AnimSequence;
 	}
 
-	/** Removes the AnimSequence's links to the binding, removes it from the asset registry and moves it out of its package. */
+	/** Removes a newly created asset from the asset registry and moves it out of its package. */
+	static void DiscardNewAsset(UObject* Asset)
+	{
+		UPackage* Package = Asset->GetPackage();
+		FAssetRegistryModule::AssetDeleted(Asset);
+		Asset->ClearFlags(RF_Standalone | RF_Public);
+		Asset->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+		Asset->MarkAsGarbage();
+		Package->SetDirtyFlag(false);
+	}
+
+	/** Removes the AnimSequence's links to the binding, then discards it. */
 	static void DiscardLinkedAnimSequence(const FMovieSceneBindingProxy& Binding, UAnimSequence* AnimSequence)
 	{
 		UControlRigSequencerEditorLibrary::UnlinkAnimSequence(Binding, AnimSequence);
-		UPackage* Package = AnimSequence->GetPackage();
-		FAssetRegistryModule::AssetDeleted(AnimSequence);
-		AnimSequence->ClearFlags(RF_Standalone | RF_Public);
-		AnimSequence->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
-		AnimSequence->MarkAsGarbage();
-		Package->SetDirtyFlag(false);
+		DiscardNewAsset(AnimSequence);
 	}
 
 	/** Discards the AnimSequences created for the bindings at their indices and empties Created. */
@@ -2751,8 +2907,8 @@ namespace UE::ControlRigEditor::LinkedAnimScripting
 				LinkedAnimSequences.Add(Linked);
 				continue;
 			}
-			FNewLinkedAnimSequence New;
-			if (!ResolveNewLinkedAnimSequence(Sequencer, BindingID, FString(), FString(), New, FunctionName))
+			FNewAnimAsset New;
+			if (!ResolveNewAnimAsset(Sequencer, BindingID, FString(), FString(), TEXT("_Sequence"), false, New, FunctionName))
 			{
 				return false;
 			}
@@ -2768,8 +2924,8 @@ namespace UE::ControlRigEditor::LinkedAnimScripting
 		for (const int32 Index : MissingLinks)
 		{
 			// Resolved again so each default name is unique among the AnimSequences created here.
-			FNewLinkedAnimSequence New;
-			UAnimSequence* AnimSequence = ResolveNewLinkedAnimSequence(Sequencer, Bindings[Index].BindingID, FString(), FString(), New, FunctionName)
+			FNewAnimAsset New;
+			UAnimSequence* AnimSequence = ResolveNewAnimAsset(Sequencer, Bindings[Index].BindingID, FString(), FString(), TEXT("_Sequence"), false, New, FunctionName)
 				? CreateNewLinkedAnimSequence(New, FunctionName)
 				: nullptr;
 			if (!AnimSequence)
@@ -3222,8 +3378,8 @@ UAnimSequence* UControlRigSequencerEditorLibrary::CreateLinkedAnimSequence(const
 		Scripting::RaiseError(FString::Printf(TEXT("%s: The binding already has a linked anim sequence, remove it first with UnlinkAnimSequence or DeleteLinkedAnimTrack"), FunctionName));
 		return nullptr;
 	}
-	LinkedAnimScripting::FNewLinkedAnimSequence New;
-	if (!LinkedAnimScripting::ResolveNewLinkedAnimSequence(Sequencer, Binding.BindingID, PackagePath, AssetName, New, FunctionName))
+	LinkedAnimScripting::FNewAnimAsset New;
+	if (!LinkedAnimScripting::ResolveNewAnimAsset(Sequencer, Binding.BindingID, PackagePath, AssetName, TEXT("_Sequence"), false, New, FunctionName))
 	{
 		return nullptr;
 	}
@@ -3239,6 +3395,81 @@ UAnimSequence* UControlRigSequencerEditorLibrary::CreateLinkedAnimSequence(const
 		Transaction.Cancel();
 	}
 	return AnimSequence;
+}
+
+UPoseAsset* UControlRigSequencerEditorLibrary::BakePoseAsset(const FMovieSceneBindingProxy& Binding, FFrameNumber Frame, const FString& PackagePath, const FString& AssetName,
+	EMovieSceneTimeUnit TimeUnit)
+{
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("BakePoseAsset");
+	ULevelSequence* LevelSequence = Cast<ULevelSequence>(Binding.Sequence);
+	const TSharedPtr<ISequencer> Sequencer = SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, FunctionName);
+	if (!Sequencer || !Scripting::CheckMovieScene(LevelSequence, false, FunctionName))
+	{
+		return nullptr;
+	}
+	if (!LevelSequence->GetMovieScene()->FindBinding(Binding.BindingID))
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: The binding does not belong to the level sequence"), FunctionName));
+		return nullptr;
+	}
+	USkeletalMeshComponent* SkeletalMeshComponent = UE::Sequencer::FCommonAnimationTrackEditor::AcquireSkeletalMeshFromObjectGuid(Binding.BindingID, Sequencer);
+	AActor* Actor = SkeletalMeshComponent ? SkeletalMeshComponent->GetOwner() : nullptr;
+	if (!Actor)
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: The binding has no skeletal mesh component to bake a pose from"), FunctionName));
+		return nullptr;
+	}
+	FClassViewerModule& ClassViewerModule = FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer");
+	const TSharedPtr<IClassViewerFilter>& GlobalClassFilter = ClassViewerModule.GetGlobalClassViewerFilter();
+	if (GlobalClassFilter.IsValid() && !GlobalClassFilter->IsClassAllowed(FClassViewerInitializationOptions(), UPoseAsset::StaticClass(), ClassViewerModule.CreateFilterFuncs()))
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: Pose Assets can't be created in this editor"), FunctionName));
+		return nullptr;
+	}
+	LinkedAnimScripting::FNewAnimAsset New;
+	if (!LinkedAnimScripting::ResolveNewAnimAsset(Sequencer, Binding.BindingID, PackagePath, AssetName, TEXT("_PoseAsset"), true, New, FunctionName))
+	{
+		return nullptr;
+	}
+
+	UPoseAsset* PoseAsset = Cast<UPoseAsset>(IAssetTools::Get().CreateAsset(New.AssetName, New.PackagePath, UPoseAsset::StaticClass(), nullptr));
+	if (!PoseAsset)
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: Failed to create Pose Asset '%s'"), FunctionName, *(New.PackagePath / New.AssetName)));
+		return nullptr;
+	}
+	PoseAsset->SetSkeleton(New.Skeleton);
+	if (New.SkeletalMesh)
+	{
+		PoseAsset->SetPreviewMesh(New.SkeletalMesh);
+	}
+	// Adds the pose of the binding's skeletal mesh found at the frame.
+	const FFrameNumber Tick = SequencerLibraryDetail::ToTickFrame(*LevelSequence->GetMovieScene(), Frame, TimeUnit);
+	const TArray<FFrameNumber> Ticks = { Tick };
+	const float DeltaTime = GetSampleDeltaTime(LevelSequence->GetMovieScene());
+	const FGuid BindingID = Binding.BindingID;
+	const TWeakObjectPtr<AActor> CurrentActor = Actor;
+	MovieSceneToolHelpers::RunSequencerTask(Sequencer.Get(), Actor->GetWorld(), Ticks, [&Sequencer, BindingID, PoseAsset, DeltaTime](int32)
+	{
+		if (USkeletalMeshComponent* SampledComponent = UE::Sequencer::FCommonAnimationTrackEditor::AcquireSkeletalMeshFromObjectGuid(BindingID, Sequencer))
+		{
+			FSkelMeshRecorderState RecorderState;
+			RecorderState.Init(SampledComponent);
+			UpdateSkeletalMeshes(SampledComponent->GetOwner(), DeltaTime);
+			PoseAsset->AddPoseWithUniqueName(SampledComponent);
+			RecorderState.FinishRecording();
+		}
+	});
+	RestoreCurrentTime(Sequencer.Get(), CurrentActor.Get(), Ticks);
+	if (PoseAsset->GetNumPoses() != 1)
+	{
+		LinkedAnimScripting::DiscardNewAsset(PoseAsset);
+		Scripting::RaiseError(FString::Printf(TEXT("%s: The binding has no skeletal mesh component at frame %d to bake a pose from"), FunctionName, Frame.Value));
+		return nullptr;
+	}
+	PoseAsset->MarkPackageDirty();
+	return PoseAsset;
 }
 
 void UControlRigSequencerEditorLibrary::AddAutoBake(const TArray<FMovieSceneBindingProxy>& InBindings)
@@ -7325,6 +7556,74 @@ void UControlRigSequencerEditorLibrary::InvertInputPose(bool bSelectionOnly, boo
 	}
 }
 
+void UControlRigSequencerEditorLibrary::BakeInvertedPose(ULevelSequence* LevelSequence, UControlRig* ControlRig)
+{
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("BakeInvertedPose");
+	const TSharedPtr<ISequencer> Sequencer = SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, FunctionName);
+	if (!Sequencer || !Scripting::CheckMovieScene(LevelSequence, true, FunctionName) || !Scripting::CheckNotNull(ControlRig, FunctionName, TEXT("The Control Rig is null")))
+	{
+		return;
+	}
+	UMovieSceneControlRigParameterTrack* Track = FControlRigSequencerHelpers::FindControlRigTrack(LevelSequence, ControlRig);
+	if (!Track)
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: Control Rig '%s' has no track in the level sequence"), FunctionName, *ControlRig->GetName()));
+		return;
+	}
+	if (!Scripting::CheckAccess(Track, true, FunctionName, TEXT("The Control Rig track is null")))
+	{
+		return;
+	}
+	// Checks every section a control keys into.
+	TArray<UMovieSceneSection*> SectionsToKey;
+	for (const FRigControlElement* Control : ControlRig->GetAvailableControls())
+	{
+		if (UMovieSceneSection* Section = Track->GetSectionToKey(Control->GetFName()))
+		{
+			SectionsToKey.AddUnique(Section);
+		}
+	}
+	if (UMovieSceneSection* Section = Track->GetSectionToKey())
+	{
+		SectionsToKey.AddUnique(Section);
+	}
+	if (SectionsToKey.IsEmpty())
+	{
+		SectionsToKey = Track->GetAllSections();
+	}
+	for (UMovieSceneSection* Section : SectionsToKey)
+	{
+		if (!Scripting::CheckAccess(Section, true, FunctionName, TEXT("The Control Rig section is null")))
+		{
+			return;
+		}
+	}
+	if (!ControlRig->IsAdditive())
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: Control Rig '%s' is not layered"), FunctionName, *ControlRig->GetName()));
+		return;
+	}
+	if (ControlRig->IsA<UFKControlRig>())
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: Control Rig '%s' is an FK Control Rig, which has no Bake Inverted Pose"), FunctionName, *ControlRig->GetName()));
+		return;
+	}
+	const TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig->GetObjectBinding();
+	if (!ObjectBinding || !Cast<USkeletalMeshComponent>(ObjectBinding->GetBoundObject()))
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: Control Rig '%s' is not bound to a skeletal mesh component"), FunctionName, *ControlRig->GetName()));
+		return;
+	}
+	FControlRigParameterTrackEditor* TrackEditor = FControlRigParameterTrackEditor::CurrentEditor;
+	if (!TrackEditor || TrackEditor->GetSequencer() != Sequencer)
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: The focused Sequencer has no Control Rig track editor"), FunctionName));
+		return;
+	}
+	TrackEditor->BakeInvertedPose(ControlRig, Track);
+}
+
 void UControlRigSequencerEditorLibrary::MirrorUnselectedControls()
 {
 	FControlRigEditMode* ControlRigEditMode = UE::ControlRigEditor::SequencerLibraryScripting::RequireAnimationMode(TEXT("MirrorUnselectedControls"));
@@ -9817,6 +10116,25 @@ UAsyncFunctionResultVoid* UControlRigSequencerEditorLibrary::BakeConstraintsWith
 		SequencerLibraryAsync::EditAfterWorldTick(Result, FunctionName, MoveTemp(Inputs), [World, Constraints, Settings]()
 		{
 			return BakeConstraintsWithSettings(World, Constraints, Settings);
+		});
+	}
+	return Result;
+}
+
+UAsyncFunctionResultVoid* UControlRigSequencerEditorLibrary::BakeInvertedPoseAsync(ULevelSequence* LevelSequence, UControlRig* ControlRig)
+{
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("BakeInvertedPoseAsync");
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	if (SequencerLibraryAsync::ValidateNow(Result, FunctionName, [LevelSequence, ControlRig]()
+	{
+		return Scripting::CheckMovieScene(LevelSequence, true, FunctionName) != nullptr && Scripting::CheckNotNull(ControlRig, FunctionName, TEXT("The Control Rig is null"));
+	}))
+	{
+		SequencerLibraryAsync::EditAfterWorldTick(Result, FunctionName, { LevelSequence, ControlRig }, [LevelSequence, ControlRig]()
+		{
+			BakeInvertedPose(LevelSequence, ControlRig);
+			return true;
 		});
 	}
 	return Result;

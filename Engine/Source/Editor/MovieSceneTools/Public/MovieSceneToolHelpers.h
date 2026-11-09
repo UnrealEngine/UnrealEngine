@@ -1281,6 +1281,13 @@ public:
 	/** Import an animation sequence's root transforms into a transform section */
 	static UE_API void ImportAnimSequenceTransforms(const TSharedRef<ISequencer>& Sequencer, const FAssetData& Asset, UMovieScene3DTransformTrack* TransformTrack);
 
+	/**
+	 * Import an animation sequence's root transforms into a new additive transform section, with the first key at StartFrame (tick resolution).
+	 * Returns the section, or null if the track is invalid or not in a movie scene, the animation is null or has no bone tracks, or the new
+	 * section can't be modified.
+	 */
+	static UE_API UMovieScene3DTransformSection* ImportAnimSequenceTransforms(UAnimSequence* AnimSequence, UMovieScene3DTransformTrack* TransformTrack, FFrameNumber StartFrame);
+
 	/** Import an animation sequence's root transforms into a transform section */
 	static UE_API void ImportAnimSequenceTransformsEnterPressed(const TSharedRef<ISequencer>& Sequencer, const TArray<FAssetData>& Asset, UMovieScene3DTransformTrack* TransformTrack);
 

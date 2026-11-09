@@ -306,7 +306,7 @@ void FSequencerToolsSpec::Define()
 		Options.Reset();
 	});
 
-	It("exposes exactly the ten reviewed native tools", [this]()
+	It("exposes exactly the eleven reviewed native tools", [this]()
 	{
 		UClass* LibraryClass = USequencerToolsFunctionLibrary::StaticClass();
 		TestTrue(TEXT("Provider interface"), LibraryClass->ImplementsInterface(UToolsetProvider::StaticClass()));
@@ -321,11 +321,12 @@ void FSequencerToolsSpec::Define()
 			{ "ImportLevelSequenceFCPXML", TEXT("Write") },
 			{ "ExportLevelSequenceEDL", TEXT("Write") },
 			{ "ExportLevelSequenceFCPXML", TEXT("Write") },
+			{ "ImportAnimSequenceTransforms", TEXT("Write") },
 		};
 		// Added alongside the others above as Python-only, so they carry no Blueprint surface to keep stable
 		const TSet<FName> PythonOnlyNames = {
 			"ImportLevelSequenceEDL", "ImportLevelSequenceFCPXML",
-			"ExportLevelSequenceEDL", "ExportLevelSequenceFCPXML"
+			"ExportLevelSequenceEDL", "ExportLevelSequenceFCPXML", "ImportAnimSequenceTransforms"
 		};
 		int32 ToolCount = 0;
 		for (TFieldIterator<UFunction> Function(LibraryClass, EFieldIteratorFlags::ExcludeSuper); Function; ++Function)
@@ -347,6 +348,70 @@ void FSequencerToolsSpec::Define()
 			}
 		}
 		TestEqual(TEXT("Selected tool count"), ToolCount, Expected.Num());
+	});
+
+	It("imports an anim sequence's root transforms onto a new additive Transform section", [this]()
+	{
+		UMovieScene* MovieScene = Sequence->GetMovieScene();
+		const FGuid BindingID = MovieScene->AddPossessable(TEXT("Imported"), UObject::StaticClass());
+		UMovieScene3DTransformTrack* Track = MovieScene->AddTrack<UMovieScene3DTransformTrack>(BindingID);
+		if (!TestNotNull(TEXT("The binding has a Transform track"), Track))
+		{
+			return;
+		}
+		UMovieScene3DTransformSection* Section = nullptr;
+		const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this, Track, &Section]()
+		{
+			Section = USequencerToolsFunctionLibrary::ImportAnimSequenceTransforms(Track, Anim.Get(), FFrameNumber(10));
+		});
+		TestEqual(TEXT("Importing the root transforms raises nothing"), FString::Join(Errors, TEXT(" | ")), FString());
+		TestNotNull(TEXT("Importing the root transforms returns the new section"), Section);
+		if (!Section)
+		{
+			return;
+		}
+		TestEqual(TEXT("The import adds one section"), Track->GetAllSections().Num(), 1);
+		TestTrue(TEXT("The imported section is additive"), Section->GetBlendType().Get() == EMovieSceneBlendType::Additive);
+		const FFrameNumber StartTick = FFrameRate::TransformTime(FFrameTime(10), MovieScene->GetDisplayRate(), MovieScene->GetTickResolution()).RoundToFrame();
+		TestEqual(TEXT("The imported section starts at the start frame"), Section->GetInclusiveStartFrame(), StartTick);
+		TArrayView<FMovieSceneDoubleChannel*> Channels = Section->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
+		if (TestTrue(TEXT("The imported section has location channels"), Channels.Num() > 0 && Channels[0]->GetNumKeys() > 0))
+		{
+			TestEqual(TEXT("The import keys every frame of the anim sequence"), Channels[0]->GetNumKeys(), Anim->GetDataModel()->GetNumberOfKeys());
+			TestEqual(TEXT("The first key is at the start frame"), Channels[0]->GetTimes()[0], StartTick);
+			TestEqual(TEXT("The first key has the root's first X location"), Channels[0]->GetValues()[0].Value, 5.0, 0.01);
+		}
+	});
+
+	It("rejects a null, bone-less or read-only Transform track import, adding nothing", [this]()
+	{
+		UMovieScene* MovieScene = Sequence->GetMovieScene();
+		const FGuid BindingID = MovieScene->AddPossessable(TEXT("Imported"), UObject::StaticClass());
+		UMovieScene3DTransformTrack* Track = MovieScene->AddTrack<UMovieScene3DTransformTrack>(BindingID);
+		if (!TestNotNull(TEXT("The binding has a Transform track"), Track))
+		{
+			return;
+		}
+		ExpectNullRejected(TEXT("A null track"), [this]() { return USequencerToolsFunctionLibrary::ImportAnimSequenceTransforms(nullptr, Anim.Get(), FFrameNumber(0)); },
+			TEXT("A valid Transform track and Anim Sequence are required"));
+		ExpectNullRejected(TEXT("A null anim sequence"), [Track]() { return USequencerToolsFunctionLibrary::ImportAnimSequenceTransforms(Track, nullptr, FFrameNumber(0)); },
+			TEXT("A valid Transform track and Anim Sequence are required"));
+
+		TStrongObjectPtr<UAnimSequence> NoBones(NewObject<UAnimSequence>(GetTransientPackage()));
+		NoBones->SetSkeleton(ExpectedSkeleton);
+		NoBones->GetController().InitializeModel();
+		NoBones->GetController().RemoveAllBoneTracks(false);
+		UAnimSequence* NoBonesAnim = NoBones.Get();
+		ExpectNullRejected(TEXT("An anim sequence with no bone tracks"), [Track, NoBonesAnim]()
+		{
+			return USequencerToolsFunctionLibrary::ImportAnimSequenceTransforms(Track, NoBonesAnim, FFrameNumber(0));
+		}, TEXT("has no bone tracks to import"));
+
+		MovieScene->SetReadOnly(true);
+		ExpectNullRejected(TEXT("A read-only movie scene"), [this, Track]() { return USequencerToolsFunctionLibrary::ImportAnimSequenceTransforms(Track, Anim.Get(), FFrameNumber(0)); },
+			TEXT("read-only"));
+		MovieScene->SetReadOnly(false);
+		TestEqual(TEXT("The refused imports add no section"), Track->GetAllSections().Num(), 0);
 	});
 
 	It("hides only the arbitrary-path exports from a restricted provider", [this]()

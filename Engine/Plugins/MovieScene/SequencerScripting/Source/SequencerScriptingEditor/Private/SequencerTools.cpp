@@ -7,6 +7,9 @@
 #include "UObject/Package.h"
 #include "UObject/Stack.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/AnimData/IAnimationDataModel.h"
+#include "Sections/MovieScene3DTransformSection.h"
+#include "Tracks/MovieScene3DTransformTrack.h"
 #include "Engine/SkeletalMesh.h"
 #include "Evaluation/MovieSceneSequenceHierarchy.h"
 #include "HAL/FileManager.h"
@@ -883,6 +886,40 @@ void USequencerToolsFunctionLibrary::ClearLinkedAnimSequences(ULevelSequence* Le
 			}
 		}
 	}
+}
+
+UMovieScene3DTransformSection* USequencerToolsFunctionLibrary::ImportAnimSequenceTransforms(UMovieScene3DTransformTrack* TransformTrack, UAnimSequence* AnimSequence, FFrameNumber StartFrame,
+	EMovieSceneTimeUnit TimeUnit)
+{
+	if (!IsValid(TransformTrack) || !IsValid(AnimSequence))
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("A valid Transform track and Anim Sequence are required"));
+		return nullptr;
+	}
+	if (!SequencerToolsPrivate::CheckToolAsset(TransformTrack, true) || !SequencerToolsPrivate::CheckToolAsset(AnimSequence, false))
+	{
+		return nullptr;
+	}
+	const UMovieScene* MovieScene = TransformTrack->GetTypedOuter<UMovieScene>();
+	if (!MovieScene)
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(FString::Printf(TEXT("Transform track '%s' is not in a movie scene"), *TransformTrack->GetName()));
+		return nullptr;
+	}
+	if (!AnimSequence->GetDataModel() || AnimSequence->GetDataModel()->GetNumBoneTracks() == 0)
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(FString::Printf(TEXT("Anim Sequence '%s' has no bone tracks to import"), *AnimSequence->GetName()));
+		return nullptr;
+	}
+	const FFrameNumber StartTick = TimeUnit == EMovieSceneTimeUnit::DisplayRate
+		? FFrameRate::TransformTime(FFrameTime(StartFrame), MovieScene->GetDisplayRate(), MovieScene->GetTickResolution()).RoundToFrame()
+		: StartFrame;
+	UMovieScene3DTransformSection* Section = MovieSceneToolHelpers::ImportAnimSequenceTransforms(AnimSequence, TransformTrack, StartTick);
+	if (!Section)
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(FString::Printf(TEXT("Failed to import the root transforms of Anim Sequence '%s'"), *AnimSequence->GetName()));
+	}
+	return Section;
 }
 
 bool USequencerToolsFunctionLibrary::CanLinkAnimSequence(ULevelSequence* Sequence, UAnimSequence* AnimSequence, const UAnimSeqExportOption* ExportOptions, const FMovieSceneBindingProxy& Binding, FString& OutError)
