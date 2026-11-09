@@ -22,10 +22,12 @@
 #include "GameFramework/PlayerInput.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
 #include "InputAction.h"
 #include "InputKeyEventArgs.h"
 #include "InputModifiers.h"
 #include "Internationalization/Regex.h"
+#include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/ScopeExit.h"
@@ -41,6 +43,11 @@ namespace PlayCheckDrive
 	// World clocks are doubles summed one delta at a time, so a budget of exactly N frames' worth of
 	// seconds lands a hair short of its total.
 	constexpr double SecondsTolerance = 1e-4;
+
+	// A world-seconds wait whose world clock has not moved for this long fails, rather than outlive the tool call waiting on
+	// it: play is paused, or the editor stopped ticking the world. Wall clock, which runs whether the world ticks or not. A
+	// modal dialog holds the editor, and every wait with it, until it closes.
+	constexpr double MaxStalledWaitWallSeconds = 10.0;
 
 	constexpr double MaxPitchDegrees = 89.0;
 
@@ -1429,6 +1436,9 @@ struct FPlayCheckDriveManager::FWait
 	double StartSeconds = 0.0;
 	double StartRealSeconds = 0.0;
 	double TargetSeconds = 0.0;
+	// The world clock as last seen, and the wall clock when it last moved.
+	double LastWorldSeconds = 0.0;
+	double LastWorldAdvanceWallSeconds = 0.0;
 	FOnWaitFinished OnFinished;
 };
 
@@ -2079,7 +2089,9 @@ int32 FPlayCheckDriveManager::Begin(TUniquePtr<FDrive> Drive, FString& OutError)
 	Drive->LastFrame = Drive->StartFrame;
 	Drive->StartSeconds = World->GetTimeSeconds();
 	Drive->LastWorldSeconds = Drive->StartSeconds;
-	Drive->StartRealSeconds = World->GetRealTimeSeconds();
+	// The engine's clock, not the world's real time, which stops with the world's tick: a drive on a world the editor stopped
+	// ticking must still reach its ceiling.
+	Drive->StartRealSeconds = EngineClockSeconds;
 	const double WorldDelta = World->GetDeltaSeconds();
 
 	for (const TUniquePtr<FChannel>& Channel : Drive->Channels)
@@ -2154,7 +2166,7 @@ bool FPlayCheckDriveManager::Advance(FDrive& Drive, const int64 Frame)
 	const double WorldSeconds = World->GetTimeSeconds();
 	const double WorldDelta = World->GetDeltaSeconds();
 	const double Elapsed = WorldSeconds - Drive.StartSeconds;
-	const double RealElapsed = World->GetRealTimeSeconds() - Drive.StartRealSeconds;
+	const double RealElapsed = EngineClockSeconds - Drive.StartRealSeconds;
 	const bool bPastCeiling = FramesCovered > MaxDriveFrames && RealElapsed > MaxDriveRealSeconds;
 	Drive.LastFrame = Frame;
 	Drive.LastWorldSeconds = WorldSeconds;
@@ -2565,7 +2577,9 @@ void FPlayCheckDriveManager::WaitFrames(UWorld& World, const int32 Frames, FOnWa
 	Wait->LastFrame = Wait->StartFrame;
 	Wait->TargetFrame = Wait->StartFrame + Frames;
 	Wait->StartSeconds = World.GetTimeSeconds();
-	Wait->StartRealSeconds = World.GetRealTimeSeconds();
+	Wait->StartRealSeconds = EngineClockSeconds;
+	Wait->LastWorldSeconds = Wait->StartSeconds;
+	Wait->LastWorldAdvanceWallSeconds = FPlatformTime::Seconds();
 	Wait->OnFinished = MoveTemp(OnFinished);
 	RunningWaits.Add(MoveTemp(Wait));
 	UpdateThrottleOptOut();
@@ -2579,7 +2593,9 @@ void FPlayCheckDriveManager::WaitWorldSeconds(UWorld& World, const double Second
 	Wait->StartFrame = static_cast<int64>(GFrameCounter);
 	Wait->LastFrame = Wait->StartFrame;
 	Wait->StartSeconds = World.GetTimeSeconds();
-	Wait->StartRealSeconds = World.GetRealTimeSeconds();
+	Wait->StartRealSeconds = EngineClockSeconds;
+	Wait->LastWorldSeconds = Wait->StartSeconds;
+	Wait->LastWorldAdvanceWallSeconds = FPlatformTime::Seconds();
 	Wait->TargetSeconds = Seconds;
 	Wait->OnFinished = MoveTemp(OnFinished);
 	RunningWaits.Add(MoveTemp(Wait));
@@ -2692,6 +2708,12 @@ TArray<FPlayCheckActiveDriveInfo> FPlayCheckDriveManager::GetActiveDrives() cons
 void FPlayCheckDriveManager::Tick()
 {
 	const int64 Frame = static_cast<int64>(GFrameCounter);
+	// Once per engine frame: some modal loops pump the core ticker many times inside one, with FApp's delta left from it.
+	if (Frame != EngineClockFrame)
+	{
+		EngineClockFrame = Frame;
+		EngineClockSeconds += FApp::GetDeltaTime();
+	}
 	// Destroyed in reverse: the walk ends before the deliveries and the cancels asked for during it run.
 	ON_SCOPE_EXIT
 	{
@@ -2765,7 +2787,8 @@ void FPlayCheckDriveManager::Tick()
 			continue;
 		}
 		Wait.LastFrame = Frame;
-		const double Elapsed = World->GetTimeSeconds() - Wait.StartSeconds;
+		const double WorldSeconds = World->GetTimeSeconds();
+		const double Elapsed = WorldSeconds - Wait.StartSeconds;
 		const bool bReached = Wait.TargetSeconds > 0.0
 			? Elapsed >= Wait.TargetSeconds - PlayCheckDrive::SecondsTolerance
 			: Frame >= Wait.TargetFrame;
@@ -2776,7 +2799,20 @@ void FPlayCheckDriveManager::Tick()
 			PendingDeliveries.Emplace([OnFinished = MoveTemp(Finished->OnFinished), Frame, Elapsed]() { OnFinished(Frame, Elapsed, FString()); });
 			continue;
 		}
-		if (Frame - Wait.StartFrame > MaxDriveFrames && World->GetRealTimeSeconds() - Wait.StartRealSeconds > MaxDriveRealSeconds)
+		const double WallSeconds = FPlatformTime::Seconds();
+		if (WorldSeconds != Wait.LastWorldSeconds)
+		{
+			Wait.LastWorldSeconds = WorldSeconds;
+			Wait.LastWorldAdvanceWallSeconds = WallSeconds;
+		}
+		else if (Wait.TargetSeconds > 0.0 && WallSeconds - Wait.LastWorldAdvanceWallSeconds > PlayCheckDrive::MaxStalledWaitWallSeconds)
+		{
+			FailWait(WaitIndex, FString::Printf(
+				TEXT("the wait for %g world s stopped at %.3f world s: the world clock has not moved for %.0f wall s -- play is paused or the world stopped ticking; WaitFrames counts frames while paused"),
+				Wait.TargetSeconds, Elapsed, WallSeconds - Wait.LastWorldAdvanceWallSeconds));
+			continue;
+		}
+		if (Frame - Wait.StartFrame > MaxDriveFrames && EngineClockSeconds - Wait.StartRealSeconds > MaxDriveRealSeconds)
 		{
 			FailWait(WaitIndex, FString::Printf(
 				TEXT("the wait for %g world s was cut short at %.3f world s: the world clock is paused or running below about 0.5x -- wait in frames instead"),

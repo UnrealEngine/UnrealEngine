@@ -253,9 +253,9 @@ public:
 	static bool StopShot(const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
 	/**
-	 * Reports the armed shot's facts and changes nothing: the staged camera's transform, the lens as the
-	 * camera manager resolved it, the subject and anchor, budgets and elapsed counts, the last shot at
-	 * teardown, and the framing diagnostics. Facts, never a verdict: judge a shot by looking at its frames.
+	 * Reports the armed shot's facts and changes nothing: the staged camera's transform, the lens the
+	 * player's view draws, the subject and anchor, budgets and elapsed counts, the last shot at teardown,
+	 * and the framing diagnostics. Facts, never a verdict: judge a shot by looking at its frames.
 	 * @param Players Player numbers as ListPlayers reports them; empty is the first client.
 	 * @return JSON text: the first player's status with its "player" number, and with several players a "players" array holding each one's.
 	 */

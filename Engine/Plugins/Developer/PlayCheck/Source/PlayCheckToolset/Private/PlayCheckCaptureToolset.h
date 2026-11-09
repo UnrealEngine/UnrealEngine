@@ -111,7 +111,7 @@ struct FPlayCheckCaptureSettings
 	UPROPERTY()
 	TOptional<FIntPoint> Resolution;
 
-	/** Film the viewport as shown, UI included (UMG, ShowDebug text, Slate), at its on-screen size, on every timing, instead of the game's render at Resolution. Default false. */
+	/** Film the viewport as shown, UI included (UMG, ShowDebug text, Slate), at its on-screen size, on every timing, instead of the game's render at Resolution. That size cannot exceed the monitor: a window asked for larger than its monitor is clamped to it, so UI at 3840x2160 needs a monitor that large. Default false. */
 	UPROPERTY()
 	TOptional<bool> bShowUI;
 

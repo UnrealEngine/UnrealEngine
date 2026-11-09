@@ -293,7 +293,8 @@ public:
 	// Complete OnFinished once Frames more engine frames have ticked in World.
 	UE_API void WaitFrames(UWorld& World, int32 Frames, FOnWaitFinished OnFinished);
 
-	// Complete OnFinished once World's game clock has advanced Seconds.
+	// Complete OnFinished once World's game clock has advanced Seconds; fail it once that clock has not moved for
+	// MaxStalledWaitWallSeconds of wall time.
 	UE_API void WaitWorldSeconds(UWorld& World, double Seconds, FOnWaitFinished OnFinished);
 
 	// Cancel every running drive, releasing its input now. Returns how many were running.
@@ -509,6 +510,11 @@ private:
 	FPlayCheckInputRecorder InputRecorder;
 
 	int32 NextDriveId = 1;
+
+	// The engine's own clock, summed from each engine frame's delta: wall time, or the fixed step under a Fixed capture, and
+	// still running while the editor has stopped ticking a world. The safety ceilings measure real seconds on it.
+	double EngineClockSeconds = 0.0;
+	int64 EngineClockFrame = INDEX_NONE;
 };
 
 #undef UE_API

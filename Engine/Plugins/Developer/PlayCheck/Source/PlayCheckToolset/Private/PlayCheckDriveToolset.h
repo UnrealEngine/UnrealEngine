@@ -524,7 +524,8 @@ public:
 	/**
 	 * Waits until the world's game clock has advanced this far: dilated game time, which a paused world
 	 * does not advance and which slow motion stretches. Under a Fixed capture one frame is exactly
-	 * 1/FixedFps of it.
+	 * 1/FixedFps of it. Fails once the clock has stood still for 10 wall seconds (play paused, or the world
+	 * stopped ticking); WaitFrames counts frames while paused. A modal dialog holds the wait until it closes.
 	 * @param Seconds Greater than 0, at most 120.
 	 * @param Players One player number (ListPlayers), whose world clock is waited on; empty is the first client. Several are refused.
 	 * @return The world seconds that elapsed.
