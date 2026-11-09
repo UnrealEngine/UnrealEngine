@@ -85,6 +85,14 @@ const unsupportedTitles = {
   site: "%s can't run on this site",
   file: "%s can't run from a file on disk",
 };
+// A GPU stop with no adapter (UE-411854): the headline names the browser's hardware acceleration rather than the GPU, by what
+// the compat check's WebGL probe saw (software rendering: off; no WebGL or a hidden renderer: maybe off). A WebGL that names a
+// GPU, and every other GPU stop (no BC textures, low limits), keep the GPU headline
+const accelerationTitles = {
+  software: "%s needs the browser's hardware acceleration",
+  none: "%s can't use the GPU in this browser",
+  unknown: "%s can't use the GPU in this browser",
+};
 function showUnsupported(stop) {
   cover.classList.add('unsupported');
   const title = $('cover-title');
@@ -94,7 +102,8 @@ function showUnsupported(stop) {
   const game = document.title && !document.title.includes('%') ? document.title : 'The game';
   // (on iOS the fix is the device or its system, never another browser)
   const kind = stop === 'browser' && who.os === 'iOS' ? 'device' : stop;
-  $('error-title').textContent = T(unsupportedTitles[kind]).replace('%s', game);
+  const seen = kind === 'gpu' && window.ueCompat && window.ueCompat.noAdapter ? window.ueCompat.noAdapter() : null;
+  $('error-title').textContent = T((seen && accelerationTitles[seen.rendering]) || unsupportedTitles[kind]).replace('%s', game);
   console.log('PAGE UNSUPPORTED ' + kind + ' ' + (who.name || '?') + ' ' + (who.version || '') + ' ' + (who.os || ''));
   const policy = (window.ueCompat && window.ueCompat.policy) || {};
   if (who.name === 'Chrome' || who.os === 'iOS' || policy.browserAdvice || stop === 'site' || stop === 'file') return;

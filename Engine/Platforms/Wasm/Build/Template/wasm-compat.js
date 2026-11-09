@@ -309,6 +309,74 @@ window.ueCompat = (() => {
     return null;
   }
 
+  // No adapter (UE-411854). The cause a player can fix is the browser's hardware acceleration, turned off (Chrome and Edge:
+  // "Use graphics acceleration when available", Firefox: "Use hardware acceleration when available"): it takes the GPU from
+  // WebGPU and WebGL alike, while a GPU or driver the browser blocks for WebGPU (chrome://gpu, about:support) usually still
+  // draws WebGL. So a WebGL context tells them apart, and only on this path (the normal start never makes one): a renderer
+  // that is a software rasterizer (SwiftShader, llvmpipe, softpipe, WARP: Windows' "Basic Render Driver") is software
+  // rendering; none at all is the GPU out of use (Chrome 157 with --disable-gpu gives no WebGL context: it falls back to
+  // SwiftShader only with --enable-unsafe-swiftshader) and could also be a whole-GPU blocklist; a named GPU says
+  // acceleration is on and only WebGPU has no GPU; a browser that hides the renderer ("WebKit WebGL", Firefox's resist
+  // fingerprinting) says nothing, unless it refuses a context with failIfMajorPerformanceCaveat (software). rendering:
+  // software, none, hardware or unknown; renderer: the WebGL renderer string (the console line), name: its short form (the card)
+  const softwareRenderer = /swiftshader|llvmpipe|softpipe|lavapipe|(microsoft )?basic render driver|\bwarp\b|software (rasterizer|renderer|adapter)|gdi generic/i;
+  // "ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 (0x00002684) Direct3D11 vs_5_0 ps_5_0, D3D11)": NVIDIA GeForce RTX 4090
+  const gpuName = (renderer) => {
+    const angle = /^ANGLE \((.*)\)$/.exec(renderer);
+    const device = angle ? (angle[1].split(', ')[1] || angle[1]) : renderer;
+    return device.replace(/ \(0x[0-9a-f]+\).*$/i, '').replace(/ (Direct3D|OpenGL|Vulkan|Metal)\b.*$/, '').trim() || renderer;
+  };
+  function rendering() {
+    try {
+      const context = (attributes) => {
+        const canvas = document.createElement('canvas');
+        return canvas.getContext('webgl2', attributes) || canvas.getContext('webgl', attributes);
+      };
+      const done = (gl) => { const lose = gl && gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext(); };
+      const gl = context({});
+      if (!gl) return { rendering: 'none', renderer: '', name: '' };
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      const renderer = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '').slice(0, 160);
+      done(gl);
+      const software = softwareRenderer.exec(renderer);
+      if (software) return { rendering: 'software', renderer, name: software[0] };
+      if (renderer && !/^(webkit webgl|mozilla|generic renderer)$/i.test(renderer)) return { rendering: 'hardware', renderer, name: gpuName(renderer) };
+      const fast = context({ failIfMajorPerformanceCaveat: true });
+      done(fast);
+      return { rendering: fast ? 'unknown' : 'software', renderer: '', name: '' };   // (the hidden name says nothing)
+    } catch (e) {
+      return { rendering: 'unknown', renderer: '', name: '' };
+    }
+  }
+  // How to turn hardware acceleration back on, in this browser's words
+  function accelerationSteps(b) {
+    if (b.name === 'Firefox') return 'To turn it on in Firefox: Settings > General > Performance, clear "Use recommended performance settings", '
+      + 'tick "Use hardware acceleration when available", then restart Firefox.';
+    if (b.name === 'Edge') return 'To turn it on in Edge: Settings > System and performance > "Use graphics acceleration when available", then Restart.';
+    // browser() reads desktop Opera as Chrome (its UA carries Chrome/ and OPR/): its setting lives elsewhere
+    if (/\bOPR\//.test(navigator.userAgent || '')) return 'To turn it on in Opera: Settings > Advanced > Browser > System, '
+      + 'turn on "Use hardware acceleration when available", then Relaunch.';
+    const name = /^(Chrome|Chromium)$/.test(b.name) ? b.name : 'Chrome';
+    return `To turn it on in ${name}: Settings > System > "Use graphics acceleration when available", then Relaunch.`;
+  }
+  // The card's text for no adapter on a desktop, by what the WebGL probe saw: hardware acceleration first (off when the probe
+  // shows software rendering, else maybe off), then the GPU or driver the browser blocks; a WebGL that names a GPU puts the block first
+  function noAdapterDesktop(b, page, seen) {
+    const steps = accelerationSteps(b);
+    if (seen.rendering === 'software') {
+      return 'The browser\'s hardware acceleration is off: it draws without the GPU (software rendering' + (seen.name ? ', ' + seen.name : '')
+        + '), and WebGPU needs the GPU. ' + steps + ` If it is already on, the browser has blocked the GPU or its driver (see ${page}).`;
+    }
+    if (seen.rendering === 'hardware') {
+      return `WebGPU has no GPU to use here, although the browser's hardware acceleration is on (WebGL draws with ${seen.name}): `
+        + `the GPU or its driver may be blocked for WebGPU by the browser (see ${page}). Updating the GPU driver or the browser may help.`;
+    }
+    return 'WebGPU has no GPU to use here. The browser\'s hardware acceleration may be off. ' + steps
+      + ` If it is on, the GPU or its driver may be blocked by the browser (see ${page}).`;
+  }
+  // what the probe saw when there was no adapter ({ rendering, renderer }), else null: the card's headline (wasm-play.js)
+  let noAdapterSeen = null;
+
   // The adapter, as the RHI asks for it (WebGPUDevice.cpp: high performance). Resolves to { message, adapter }; message is
   // null when the game can draw. Cached: the loader and the report share one request
   let probed = null;
@@ -331,11 +399,24 @@ window.ueCompat = (() => {
         // those switches, so only a stock browser shows this. Tested as switches on NVIDIA, not through the flags page or on AMD
         // (a GPU that fails with the flags already on gets the line for that too). kind: the card's headline says browser, as the
         // fix is the browser's settings (wasm-play.js fail)
-        if (onLinux() && /Chrome|Chromium|Edge/.test(browser().name)) {
-          return { message: linuxAdvice + ' If both are already on, the GPU or its driver may be blocked by the browser (see chrome://gpu).', adapter: null, kind: 'browser' };
-        }
         if (browser().os === 'Android') return { message: noAdapterAndroid(browser()), adapter: null };
-        return { message: `WebGPU has no GPU to use here: the GPU or its driver may be blocked by the browser (see ${page}).`, adapter: null };
+        const seen = browser().os === 'iOS' ? { rendering: 'unknown', renderer: '' } : rendering();
+        console.log('WEB_COMPAT no adapter: rendering ' + seen.rendering + (seen.renderer ? ' (' + seen.renderer + ')' : ''));
+        if (onLinux() && /Chrome|Chromium|Edge/.test(browser().name)) {
+          // software rendering there: the flags cannot help until the browser uses the GPU at all
+          const accel = seen.rendering === 'software'
+            ? 'The browser\'s hardware acceleration is off as well (it draws without the GPU: software rendering' + (seen.name ? ', ' + seen.name : '') + '). '
+              + accelerationSteps(browser()) + ' If both are already on, the GPU driver may be missing or blocked by the browser (see chrome://gpu).'
+            : 'If both are already on, the browser\'s hardware acceleration may be off (' + accelerationSteps(browser()).replace(/\.$/, '')
+              + '), or the GPU or its driver may be blocked by the browser (see chrome://gpu).';
+          return { message: linuxAdvice + ' ' + accel, adapter: null, kind: 'browser', rendering: seen.rendering };
+        }
+        // Safari has no hardware acceleration setting: the old line
+        if (browser().name === 'Safari' || browser().os === 'iOS') {
+          return { message: `WebGPU has no GPU to use here: the GPU or its driver may be blocked by the browser (see ${page}).`, adapter: null, rendering: seen.rendering };
+        }
+        noAdapterSeen = seen;
+        return { message: noAdapterDesktop(browser(), page, seen), adapter: null, rendering: seen.rendering };
       }
       let info = adapter.info || {};
       if (!adapter.info && adapter.requestAdapterInfo) {
@@ -837,6 +918,7 @@ window.ueCompat = (() => {
       screen: { width: screen.width, height: screen.height, dpr: window.devicePixelRatio || 1 },
       tests: Object.fromEntries(t.map(x => [x.id, x.pass])),
       adapter: gpu.adapter,
+      ...(gpu.rendering ? { rendering: gpu.rendering } : {}),
       gpu_bench: bench,
       screen_percentage: pickScreenPercentage(bench),
       warnings: warnings(gpu.adapter),
@@ -899,7 +981,7 @@ window.ueCompat = (() => {
         pool: override > 0 ? 'setting' : pool === null ? 'build' : threads === 'single' ? 'single-threaded' : 'threaded' } };
   }
 
-  return { check, failed: () => failedId, fromDisk, probe, report, warnings, browser, gpuBench, pickScreenPercentage, startArgs, pick, pickTier, stageHas, runningTier, advice, policy, minAppleVersion, textureSet, hasTextureSets, deviceClass, threading };
+  return { check, failed: () => failedId, fromDisk, probe, noAdapter: () => noAdapterSeen, report, warnings, browser, gpuBench, pickScreenPercentage, startArgs, pick, pickTier, stageHas, runningTier, advice, policy, minAppleVersion, textureSet, hasTextureSets, deviceClass, threading };
 })();
 
 // ?bench=<kind>: a project that stages its own wasm-bench.js (the engine template has none) gets it loaded; the script sets
