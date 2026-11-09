@@ -2035,6 +2035,22 @@ bool FLoreConnectWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 			: FText::Format(LOCTEXT("MessageConnectedCustom", "Connected to '{0}' ({1}) ({2}) on '{3}'."), FText::FromString(Repository), FText::FromString(RepositoryId), FText::FromString(RepositoryRemote), FText::FromString(BranchName));
 		OutContext.InfoMessages.Emplace(Message.ToString());
 	}
+	
+	if (!bIsAvailable)
+	{
+		const bool bHasIgnoreFile = 
+			FPaths::FileExists(FPaths::Combine(InContext.RepositoryRoot, TEXT(".loreignore"))) || 
+			FPaths::FileExists(FPaths::Combine(InContext.RepositoryRoot, TEXT(".urcignore")));
+		if (!bHasIgnoreFile)
+		{
+			const FString Repository = FPaths::GetCleanFilename(InContext.RepositoryRoot);
+			const FText Warning = FText::Format(
+				LOCTEXT("LoreProjectNoIgnoreFile", "The Lore repository '{0}' has no .loreignore file, so every file in it is tracked, including build output and caches."), FText::FromString(Repository)
+			);
+		
+			OutContext.WarningMessages.Add(Warning.ToString());
+		}	
+	}
 
 	FLoreSourceControlModule::Get().GetCheckoutStatusCache().Ensure(InContext.RepositoryRoot);
 	FLoreSourceControlModule::Get().GetCheckoutStatusCache().Invalidate(InContext.RepositoryRoot, TArray<FLoreSourceControlState>()); // In case of CLI operations outside of the editor.
