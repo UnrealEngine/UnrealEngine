@@ -4144,6 +4144,11 @@ bool FLoreGetSubmittedChangelistsWorker::ExecuteRepository(const FRepositoryInpu
 	const FString BranchHeadIdLocal = Description.IsValid() ? Description->HeadLocal : LoreSourceControlCached::GetBranchHeadIdLocal(InContext.RepositoryRoot, Branch);
 	const FString BranchHeadIdRemote = Description.IsValid() ? Description->HeadRemote : LoreSourceControlCached::GetBranchHeadIdRemote(InContext.RepositoryRoot, Branch);
 
+	// Backups reach the remote only from time to time, so the synced personal branch reads its local head to list them right away
+	const bool bIsSyncedPersonalBranch = LoreSourceControlCached::GetBranchCategory(InContext.RepositoryRoot) == ID_BranchCategory_Personal
+		&& LoreSourceControlCached::GetBranchId(InContext.RepositoryRoot, Branch) == LoreSourceControlCached::GetBranchId(InContext.RepositoryRoot);
+	const bool bUseLocal = bIsSyncedPersonalBranch && !BranchHeadIdLocal.IsEmpty();
+
 	if (RevisionOffset.Len() > 0)
 	{
 		Branch.Empty();
@@ -4155,7 +4160,6 @@ bool FLoreGetSubmittedChangelistsWorker::ExecuteRepository(const FRepositoryInpu
 	}
 
 	const uint64 Date = (DateFrom != FDateTime::MaxValue() && DateFrom != FDateTime::MinValue()) ? DateFrom.ToUnixTimestamp() * 1000 : 0;
-	const bool bUseLocal = Operation->ShouldUseLocal() && !BranchHeadIdLocal.IsEmpty();
 	if (BranchHeadIdRemote != FString() && !bUseLocal)
 	{
 		// Avoid querying the cache if we have a date filter.

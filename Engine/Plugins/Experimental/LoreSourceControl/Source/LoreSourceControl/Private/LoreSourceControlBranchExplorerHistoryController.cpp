@@ -140,10 +140,8 @@ void FLoreSourceControlBranchExplorerHistoryController::FetchHistory(const FStri
 
 	const TSharedPtr<FLoreBranchExplorerBranchData> BranchData = Owner.GetBranchData(InBranchId);
 
-	// Backups reach the remote only from time to time, so the synced personal branch is read locally to list them right away
 	TSharedRef<FGetSubmittedChangelists> Operation = ISourceControlOperation::Create<FGetSubmittedChangelists>();
 	Operation->SetBranch(InBranchId);
-	Operation->SetUseLocal(BranchData.IsValid() && BranchData->IsPersonal() && InBranchId == Owner.GetBranchId(InRepositoryRoot));
 	Operation->SetPaginationLimit(PageSize);
 	if (bInNextPage)
 	{

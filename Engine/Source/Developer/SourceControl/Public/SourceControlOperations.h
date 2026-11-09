@@ -1320,17 +1320,6 @@ public:
 		return Branch;
 	}
 
-	/** Reads the history from the local branch head, unpushed revisions included, where the provider keeps a local history */
-	void SetUseLocal(bool bInUseLocal)
-	{
-		bUseLocal = bInUseLocal;
-	}
-
-	bool ShouldUseLocal() const
-	{
-		return bUseLocal;
-	}
-
 	const TArray<FSourceControlChangelistRef>& GetSubmittedChangelists() const { return Changelists; }
 
 	void AddSubmittedChangelist(FSourceControlChangelistRef Changelist)
@@ -1343,7 +1332,6 @@ private:
 	FDateTime DateTo = FDateTime::MinValue();
 	bool Owned = false;
 	FString Branch;
-	bool bUseLocal = false;
 
 	int32 PaginationLimit = -1;
 	int32 PaginationOffset = -1;
