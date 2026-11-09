@@ -4765,7 +4765,13 @@ void SLevelViewport::PreviewActors( const TArray< AActor* >& InActorsToPreview, 
 			TSharedPtr<FLevelEditorViewportClient> ActorPreviewLevelViewportClient;
 			if (bNeedsLevelViewport)
 			{ 
+				// The constructor resets the shared base widget mode; the override is untouched
+				FEditorModeTools& SharedModeTools = GLevelEditorModeTools();
+				const UE::Widget::EWidgetMode BaseWidgetMode = SharedModeTools.GetWidgetModeWithoutOverride();
+
 				ActorPreviewLevelViewportClient = MakeShareable(new FLevelEditorViewportClient(SharedThis(this)));
+
+				SharedModeTools.SetWidgetMode(BaseWidgetMode);
 
 				// NOTE: We don't bother setting ViewLocation, ViewRotation, etc, here.  This is because we'll call
 				//       PushControllingActorDataToViewportClient() below which will do this!
