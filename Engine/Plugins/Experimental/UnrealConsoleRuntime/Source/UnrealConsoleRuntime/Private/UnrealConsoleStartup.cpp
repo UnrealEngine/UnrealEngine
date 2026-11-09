@@ -628,7 +628,7 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	UE::UnrealConsole::OnDemandModules::StartModulesForPackageLoads();
 
 	// Python's unreal.<Name> misses can start modules from here on; not before, for the reason above
-#if UC_WITH_PY_RESOLVER // UE59_COMPAT: IPythonScriptPlugin::OnResolveMissingUnrealName comes with PY-5's copy at the pin
+#if UC_WITH_PY_RESOLVER // UE59_COMPAT: IPythonScriptPlugin::OnResolveMissingUnrealName comes with the Python plugin's copy at the pin
 	IPythonScriptPlugin* Python = IPythonScriptPlugin::Get();
 	if (Python != nullptr)
 	{

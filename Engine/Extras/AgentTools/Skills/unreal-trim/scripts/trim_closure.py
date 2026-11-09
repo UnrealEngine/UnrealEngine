@@ -23,7 +23,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from trimlib import common, iostore as io  # noqa: E402
 
-unknown = []  # containers whose header could not be read (R4 T7)
+unknown = []  # containers whose header could not be read
 
 
 def find_paks(path):

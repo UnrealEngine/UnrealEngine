@@ -137,7 +137,7 @@ class Target:
             if 'editor' in os.path.basename(f):
                 self.target_type = 'Editor'
         if a.receipt:
-            # the receipt names the target type (Game, Client, Server, Editor, Program): R4 T12
+            # the receipt names the target type (Game, Client, Server, Editor, Program)
             self.target_type = load_json_lenient(a.receipt).get('TargetType', self.target_type) or self.target_type
 
     def edges(self, m):

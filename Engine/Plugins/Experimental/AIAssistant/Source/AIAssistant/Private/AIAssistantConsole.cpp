@@ -11,7 +11,7 @@ namespace UE::AIAssistant
 {
 	constexpr bool bDefaultUefnMode = false;
 
-	// IMPORTANT: Do not rename this without ensuring all references in Fortnite are updated.
+	// IMPORTANT: Do not rename this without ensuring all references in other projects are updated.
 	const FString UefnModeConsoleVariableName(TEXT("ai.assistant.uefn"));
 
 	bool bIsUefnModeConsoleVariableValue = bDefaultUefnMode;
@@ -64,7 +64,7 @@ namespace UE::AIAssistant
 		}
 	}
 
-	// IMPORTANT: Do not rename this without ensuring all references in Fortnite are updated.
+	// IMPORTANT: Do not rename this without ensuring all references in other projects are updated.
 	const FString ProjectIdConsoleVariableName(TEXT("ai.assistant.project_id"));
 
 	FString ProjectIdConsoleVariableValue;
