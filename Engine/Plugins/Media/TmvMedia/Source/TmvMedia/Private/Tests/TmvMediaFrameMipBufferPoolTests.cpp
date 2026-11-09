@@ -135,6 +135,38 @@ TEST_CLASS(FTmvMediaFrameMipBufferPoolTests, "System.Plugins.TmvMedia.MipBufferP
 		Buffer.Reset();
 		FlushRenderingCommands();
 	}
+
+	/** A mip that doesn't allow virtualization gets a local buffer for all its tiles, even with the shared tile pool on. */
+	TEST_METHOD(MipWithoutVirtualizationGetsFullLocalBuffer)
+	{
+		using namespace UE::TmvMedia::Tests;
+		FScopedCVar<int32> Virtualize(TEXT("r.TmvMedia.VirtualizeMipBuffers"), 1);
+		FScopedCVar<int32> SharedTilePool(TEXT("r.TmvMedia.UseSharedTilePool"), 1);
+		FScopedCVar<int32> BudgetBase(TEXT("r.TmvMedia.MipBudgetBase"), 2);
+		FScopedCVar<int32> BudgetMin(TEXT("r.TmvMedia.MipBudgetMin"), 1);
+
+		FTmvMediaFrameMipInfo Mip = MakeTiledMipInfo(FIntPoint(4, 4));
+		ASSERT_THAT(IsTrue(Mip.IsVirtualized()));
+		Mip.bAllowVirtualization = false;
+		ASSERT_THAT(IsFalse(Mip.IsVirtualized()));
+
+		TSharedRef<FTmvMediaFrameMipBufferPool, ESPMode::ThreadSafe> Pool = MakeShared<FTmvMediaFrameMipBufferPool, ESPMode::ThreadSafe>();
+		FTmvMediaFrameMipBufferHandle Buffer = Pool->AcquireBuffer(Mip);
+		ASSERT_THAT(IsTrue(Buffer.IsValid()));
+		if (!Buffer)
+		{
+			return;
+		}
+		Buffer->WaitAllocation();
+
+		ASSERT_THAT(IsTrue(Buffer->IsStructuredBuffer()));
+		ASSERT_THAT(IsFalse(static_cast<const FTmvMediaFrameMipStructuredBuffer*>(Buffer.Get())->IsSharedMode()));
+		ASSERT_THAT(IsFalse(Buffer->IsAllocatedVirtualized()));
+		ASSERT_THAT(AreEqual(Mip.GetMemorySizeInBytes(), Buffer->GetAllocatedBufferSize()));
+
+		Buffer.Reset();
+		FlushRenderingCommands();
+	}
 };
 
 // Reads the grown buffer back from the GPU, which the null RHI can't do.

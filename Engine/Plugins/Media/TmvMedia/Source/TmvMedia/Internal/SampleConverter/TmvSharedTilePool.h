@@ -122,7 +122,9 @@ public:
 	 * Non-blocking: enqueues the grow render command and returns immediately.
 	 * If another grow is already in flight, this is a no-op (the next call
 	 * after grow completes will see the larger pool).
-	 * Returns true if grow was initiated or already sufficient.
+	 * Returns true if grow was initiated or already sufficient, false if the
+	 * pool can't grow (the grown buffer would pass the 4 GB RHI limit). That
+	 * Error is logged once per pool.
 	 */
 	UE_API bool EnsureCapacityFor(int32 InMinCapacity);
 
@@ -358,6 +360,9 @@ private:
 
 	/** Notified each time bGrowing goes back to false; one Notify() wakes every thread in WaitForGrowComplete. */
 	UE::FEventCount GrowDoneEvent;
+
+	/** Set once the 4 GB RHI limit Error has been logged; every tile that can't get a slot asks to grow again. */
+	std::atomic<bool> bLoggedGrowLimit{false};
 
 	TArray<FSlot> Slots;
 	TMap<TPair<int32, FIntPoint>, int32> OwnerKeyToSlot;

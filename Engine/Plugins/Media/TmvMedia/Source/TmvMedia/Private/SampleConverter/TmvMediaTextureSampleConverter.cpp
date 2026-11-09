@@ -315,7 +315,20 @@ namespace UE::TmvMedia::Converter
 			const uint8 BitDepth = InMipInfo.Planes[0].BitDepth;
 			const FVector YUVOffset = FrameUtils::GetYuvOffset(ComponentType, InMipInfo.ColorInfo.YuvMatrixRange, BitDepth);
 			const float DataFactor = GetDataFactor(InDataRange, ComponentType, BitDepth);
-			const FMatrix YuvToRgbMatrix = FrameUtils::GetYuvToRgbMatrix(InMipInfo.ColorInfo.YuvMatrix, InMipInfo.ColorInfo.YuvMatrixRange);
+			FMatrix YuvToRgbMatrix = FrameUtils::GetYuvToRgbMatrix(InMipInfo.ColorInfo.YuvMatrix, InMipInfo.ColorInfo.YuvMatrixRange);
+			if (InMipInfo.NumComponents == 1)
+			{
+				// Monochrome (4:0:0): the shaders copy Y into the chroma channels, so every channel takes the luma term only.
+				// That term depends only on the range and is the same in every standard matrix; the identity matrix used for
+				// an unspecified one doesn't scale it for a limited range.
+				const double LumaScale = FrameUtils::GetYuvToRgbMatrix(ETmvMediaFrameColorMatrix::Rec709, InMipInfo.ColorInfo.YuvMatrixRange).M[0][0];
+				for (int32 Row = 0; Row < 3; ++Row)
+				{
+					YuvToRgbMatrix.M[Row][0] = LumaScale;
+					YuvToRgbMatrix.M[Row][1] = 0.0;
+					YuvToRgbMatrix.M[Row][2] = 0.0;
+				}
+			}
 			OutColorParams.YUVMatrix = static_cast<FMatrix44f>(CombineColorTransformAndOffset(YuvToRgbMatrix, YUVOffset, DataFactor));
 		}
 		else
@@ -461,12 +474,9 @@ namespace UE::TmvMedia::Converter
 	{
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, TmvMediaConverter_MipRender, "TmvMediaConverter.MipRender");
 
-		FRHIRenderPassInfo RPInfo(RenderTargetTextureRHI, ERenderTargetActions::DontLoad_Store, nullptr, TextureMipLevel);
-		RHICmdList.BeginRenderPass(RPInfo, TEXT("TmvTextureSwizzle"));
-
 		const FTmvMediaFrameMipInfo& MipInfo = BufferData->GetMipInfoRef();
 		ETmvMediaFrameComponentType ComponentType = MipInfo.Planes.IsValidIndex(0) ? MipInfo.Planes[0].Type : ETmvMediaFrameComponentType::Int;
-		
+
 		FTmvStructuredBufferSwizzlePS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FTmvStructuredBufferSwizzlePS::FNumComponents>(MipInfo.NumComponents - 1);
 		PermutationVector.Set<FTmvStructuredBufferSwizzlePS::FElementFormat>(ComponentType == ETmvMediaFrameComponentType::Float ? 0 : 1);
@@ -536,8 +546,8 @@ namespace UE::TmvMedia::Converter
 			Parameters.NumTiles = FIntPoint(FMath::CeilToInt(float(SampleSize.X) / ConverterParams.TileDimWithBorders.X), FMath::CeilToInt(float(SampleSize.Y) / ConverterParams.TileDimWithBorders.Y));
 		}
 		
-		if (ConverterParams.bHasTiles &&
-			(ConverterParams.TileInfoPerMipLevel.Num() > SampleMipLevel && ConverterParams.TileInfoPerMipLevel[SampleMipLevel].Num() > 0))
+		// The TiledPartial permutation reads TileMappingBuffer, including for a frame that fits in one tile (bHasTiles is false).
+		if (BufferLayout == ETmvSwizzleBufferLayouts::TiledPartial)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE_STR("TmvMediaConverter.TileDesc");
 
@@ -593,6 +603,10 @@ namespace UE::TmvMedia::Converter
 		TShaderMapRef<FTmvStructuredBufferSwizzlePS> SwizzleShaderPS(ShaderMap, PermutationVector);
 
 		FScreenPassPipelineState PipelineState(SwizzleShaderVS, SwizzleShaderPS, TStaticBlendState<>::GetRHI(), TStaticDepthStencilState<false, CF_Always>::GetRHI());
+
+		// Opened after the tile descriptor upload: the RHI doesn't allow locking a buffer for writing inside a render pass.
+		FRHIRenderPassInfo RPInfo(RenderTargetTextureRHI, ERenderTargetActions::DontLoad_Store, nullptr, TextureMipLevel);
+		RHICmdList.BeginRenderPass(RPInfo, TEXT("TmvTextureSwizzle"));
 
 		// If there are tiles determines if we should deliver tiles one by one or in a bulk.
 		for (const FIntRect& Viewport : MipViewports)
