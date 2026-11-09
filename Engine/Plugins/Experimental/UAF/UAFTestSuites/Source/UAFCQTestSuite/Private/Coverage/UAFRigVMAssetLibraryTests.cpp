@@ -21,7 +21,8 @@
 #include "UAFTestBlueprintLibrary.h"
 #include "UncookedOnlyUtils.h"
 
-using namespace UE::UAF::Coverage::VariablesSystems;
+namespace UE::UAF::Coverage::VariablesSystems
+{
 
 TEST_CLASS(FUAFRigVMAssetLibraryTests, "Animation.UAF.Coverage.RigVMAssetLibrary")
 {
@@ -157,6 +158,8 @@ TEST_CLASS(FUAFRigVMAssetLibraryTests, "Animation.UAF.Coverage.RigVMAssetLibrary
 		ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::Invalid, UUAFRigVMAssetLibrary::GetCompilationState(nullptr)));
 	}
 };
+
+} // namespace UE::UAF::Coverage::VariablesSystems
 
 #endif // WITH_EDITOR
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -161,9 +161,6 @@ namespace UE::UAF::Coverage::SilentFailures
 	{
 		return InDistance.Y < 0.01 && InDistance.X < 0.001;
 	}
-}
-
-using namespace UE::UAF::Coverage::SilentFailures;
 
 TEST_CLASS(FUAFSilentFailureTests, "Animation.UAF.Coverage.Debugging")
 {
@@ -222,6 +219,8 @@ TEST_CLASS(FUAFSilentFailureTests, "Animation.UAF.Coverage.Debugging")
 		ASSERT_THAT(IsTrue(IsAtRefPose(DistanceA), FString::Printf(TEXT("Mesh A is not the Output Component and should keep its ref pose (%.3fcm %.3fdeg from ref)"), DistanceA.X, DistanceA.Y)));
 	}
 };
+
+} // namespace UE::UAF::Coverage::SilentFailures
 
 #endif // WITH_EDITOR
 #endif // WITH_DEV_AUTOMATION_TESTS
