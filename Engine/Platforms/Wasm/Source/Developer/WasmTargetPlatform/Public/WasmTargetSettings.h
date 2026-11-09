@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // The Wasm project settings (Project Settings > Platforms > Wasm). One section for every web option
-// [/Script/WasmTargetPlatform.WasmTargetSettings] in the project's DefaultEngine.ini. UBT, UAT, the cooker
+// [/Script/WasmTargetPlatform.WasmTargetSettings] in the Wasm platform's Engine config: the page reads the Wasm hierarchy
+// (BaseWasmEngine.ini and the project's Platforms/Wasm/Config/WasmEngine.ini on top of DefaultEngine.ini) and saves to the
+// project's Platforms/Wasm/Config/WasmEngine.ini (GetConfigOverridePlatform). UBT, UAT, the cooker
 // and the page read the keys from config, so nothing at run time loads this class. UAT writes the page fields into the staged
 // index.html's <meta> tags (Engine/Platforms/Wasm/Docs/PageContract.md lists them); the defaults here are the template's.
 
@@ -99,12 +101,20 @@ class WASMTARGETPLATFORM_API UWasmTargetSettings : public UObject
 	GENERATED_BODY()
 
 public:
-	/** Writes these settings to the project's Config/DefaultEngine.ini (for scripts and agents: Python, MCP; the editor's
-	 *  Project Settings page saves on its own). True when the file was written */
+	/** Writes these settings to the project's Platforms/Wasm/Config/WasmEngine.ini (for scripts and agents: Python, MCP; the
+	 *  editor's Project Settings page saves on its own). True when the file was written */
 	UFUNCTION(BlueprintCallable, Category = "Wasm")
 	bool SaveToProjectConfig()
 	{
 		return TryUpdateDefaultConfigFile();
+	}
+
+	/** The Wasm platform's config hierarchy, as UBT, UAT, the cooker and the web build read these keys: without it the page showed
+	 *  the editor's Engine hierarchy (no BaseWasmEngine.ini, no Platforms/Wasm/Config/WasmEngine.ini) and saved to
+	 *  DefaultEngine.ini, where a project's Wasm platform ini overrides it */
+	virtual const TCHAR* GetConfigOverridePlatform() const override
+	{
+		return TEXT("Wasm");
 	}
 
 	// ---- Page ---------------------------------------------------------------------------------------------------------
