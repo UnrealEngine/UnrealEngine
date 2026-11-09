@@ -17,6 +17,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/TextureMipDataProviderFactory.h"
 #include "ContentStreaming.h"
+#include "Streaming/TextureStreamingHelpers.h"
 #include "EngineUtils.h"
 #include "IImageWrapper.h"
 #include "IImageWrapperModule.h"
@@ -1322,6 +1323,13 @@ void UTexture::PostLoad()
 {
 	Super::PostLoad();
 
+#if UE_WITH_TEXTURE_USAGE_CSV_STATS
+	if (!IsTemplate() && HasAnyFlags(RF_WasLoaded) && UE::TextureUsageCsvStats::IsEnabled())
+	{
+		UE::TextureUsageCsvStats::OnTextureLoaded(this);
+	}
+#endif
+
 #if WITH_EDITORONLY_DATA
 	///for testing, bump all loaded textures up to latest Oodle Texture Sdk ver:
 	//UpdateOodleTextureSdkVersionToLatest();
@@ -1379,6 +1387,14 @@ void UTexture::BeginFinalReleaseResource()
 void UTexture::BeginDestroy()
 {
 	Super::BeginDestroy();
+
+#if UE_WITH_TEXTURE_USAGE_CSV_STATS
+	// Mirror of the PostLoad registration: only textures that were loaded AND post-loaded, so objects destroyed mid-load are never unregistered.
+	if (!IsTemplate() && HasAnyFlags(RF_WasLoaded) && !HasAnyFlags(RF_NeedPostLoad) && UE::TextureUsageCsvStats::IsEnabled())
+	{
+		UE::TextureUsageCsvStats::OnTextureDestroyed(this);
+	}
+#endif
 
 	if (!HasPendingInitOrStreaming())
 	{

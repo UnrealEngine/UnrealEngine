@@ -12,6 +12,7 @@ TextureStreamingHelpers.h: Definitions of classes used for texture streaming.
 #include "Misc/MemStack.h"
 #include "Engine/TextureDefines.h"
 #include "Streaming/RenderAssetStreamingStats.h"
+#include "ProfilingDebugging/CsvProfilerConfig.h"
 
 #ifndef STREAMING_RETRY_ON_DESERIALIZATION_ERROR
 #define STREAMING_RETRY_ON_DESERIALIZATION_ERROR UE_BUILD_SHIPPING
@@ -172,3 +173,27 @@ struct FTexturePriority;
 
 // Helper to access the level bStaticComponentsRegisteredInStreamingManager flag.
 extern bool OwnerLevelHasRegisteredStaticComponentsInStreamingManager(const class AActor* Owner);
+
+// Texture usage csv stats. Kept out of shipping builds;
+#ifndef UE_WITH_TEXTURE_USAGE_CSV_STATS
+#define UE_WITH_TEXTURE_USAGE_CSV_STATS (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING)
+#endif
+
+#if UE_WITH_TEXTURE_USAGE_CSV_STATS
+class UTexture;
+
+/**
+ * Texture tracking for the TextureStreaming csv stats (implemented in StreamingManagerTexture.cpp).
+ */
+namespace UE::TextureUsageCsvStats
+{
+	/** False in the editor, commandlets, dedicated servers and -nullrhi. */
+	bool IsEnabled();
+
+	/** Registers a texture; called from UTexture::PostLoad. */
+	void OnTextureLoaded(UTexture* Texture);
+
+	/** Unregisters a texture registered by OnTextureLoaded; called from UTexture::BeginDestroy. */
+	void OnTextureDestroyed(UTexture* Texture);
+}
+#endif // UE_WITH_TEXTURE_USAGE_CSV_STATS

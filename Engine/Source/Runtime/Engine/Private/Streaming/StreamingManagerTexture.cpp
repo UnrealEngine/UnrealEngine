@@ -15,6 +15,7 @@
 #include "Engine/VolumeTexture.h"
 #include "Engine/Texture2DArray.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/StringBuilder.h"
 #include "RenderedTextureStats.h"
@@ -39,6 +40,17 @@
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(CORE_API, Basic);
 
 CSV_DEFINE_CATEGORY(TextureStreaming, true);
+
+#if UE_WITH_TEXTURE_USAGE_CSV_STATS
+static int32 GAllTexturesNeverRenderedStatPeriodFrames = 60;
+static FAutoConsoleVariableRef CVarStreamingAllTexturesNeverRenderedStatPeriod(
+	TEXT("r.Streaming.AllTexturesNeverRenderedStatPeriodFrames"),
+	GAllTexturesNeverRenderedStatPeriodFrames,
+	TEXT("Number of frames over which one full pass of the never-rendered texture check is spread.\n")
+	TEXT("Only runs while a csv capture is active; the cost is reported as the TextureNeverRenderedTracking\n")
+	TEXT("timing stat. 0 disables the check."),
+	ECVF_Default);
+#endif
 
 #ifndef UE_STREAMINGRENDERASSETS_ARRAY_DEFAULT_RESERVED_SIZE
 // The default size will reserve ~3MB, the element size is 168 bytes.
@@ -2051,6 +2063,250 @@ public:
 	}
 };
 
+#if UE_WITH_TEXTURE_USAGE_CSV_STATS
+/**
+ * Tracks package-loaded textures that have not been bound for rendering since they were loaded.
+ *
+ * The population is maintained by events: UTexture::PostLoad registers and UTexture::BeginDestroy unregisters a texture.
+ * While a csv capture is active, a slice of the not-yet-rendered list is checked every frame based on r.Streaming.AllTexturesNeverRenderedStatPeriodFrames.
+ * Textures found rendered are dropped for good, so each pass only revisits textures that still haven't rendered.
+ */
+class FNeverRenderedTextureCsvStats
+{
+public:
+	static FNeverRenderedTextureCsvStats& Get()
+	{
+		static FNeverRenderedTextureCsvStats Instance;
+		return Instance;
+	}
+
+	void OnTextureLoaded(UTexture* Texture)
+	{
+		UE::TScopeLock ScopeLock(Lock);
+		++NumLoaded;
+		if (!EntryIndices.Contains(Texture))
+		{
+			EntryIndices.Add(Texture, Entries.Num());
+			Entries.Add(FEntry{ Texture });
+		}
+	}
+
+	void OnTextureDestroyed(UTexture* Texture)
+	{
+		UE::TScopeLock ScopeLock(Lock);
+		--NumLoaded;
+		int32 EntryIndex = INDEX_NONE;
+		if (EntryIndices.RemoveAndCopyValue(Texture, EntryIndex))
+		{
+			if (bPassActive)
+			{
+				// Cleared rather than removed so the pass cursor stays valid; compacted at the end of the pass.
+				Entries[EntryIndex].Texture = nullptr;
+			}
+			else
+			{
+				// No pass in progress, so the order doesn't matter: remove it directly.
+				Entries.RemoveAtSwap(EntryIndex, EAllowShrinking::No);
+				if (Entries.IsValidIndex(EntryIndex) && Entries[EntryIndex].Texture)
+				{
+					EntryIndices.FindChecked(Entries[EntryIndex].Texture) = EntryIndex;
+				}
+			}
+		}
+	}
+
+	/** Advances the current pass and emits the csv stats. Game thread, with the streaming manager locked. */
+	void Tick(const TArray<FStreamingRenderAsset>& StreamingRenderAssets)
+	{
+		const int32 PassFrames = GAllTexturesNeverRenderedStatPeriodFrames;
+		const bool bCapturing = PassFrames > 0 && FCsvProfiler::Get()->IsCapturing();
+		if (bCapturing != bPassActive)
+		{
+			UE::TScopeLock ScopeLock(Lock);
+			if (bCapturing)
+			{
+				// New capture: restart the pass and publish nothing until it completes
+				Cursor = 0;
+				PassTotals = FTotals();
+				bHasPublishedTotals = false;
+			}
+			else
+			{
+				// Capture ended, possibly mid-pass: remove the entries cleared during it, since destroyed textures are
+				// removed directly until the next capture.
+				CompactEntries();
+			}
+			bPassActive = bCapturing;
+		}
+		if (!bCapturing)
+		{
+			return;
+		}
+
+		int32 NumLoadedNow = 0;
+		{
+			// Own exclusive scope so the cost is visible in its own column and not charged to RenderAssetStreaming.
+			CSV_SCOPED_TIMING_STAT_EXCLUSIVE(TextureNeverRenderedTracking);
+			UE::TScopeLock ScopeLock(Lock);
+			NumLoadedNow = NumLoaded;
+
+			if (Cursor == 0)
+			{
+				EntriesPerFrame = FMath::Max(1, FMath::DivideAndRoundUp(Entries.Num(), PassFrames));
+			}
+			const int32 SliceEnd = FMath::Min(Entries.Num(), Cursor + EntriesPerFrame);
+			for (; Cursor < SliceEnd; ++Cursor)
+			{
+				FEntry& Entry = Entries[Cursor];
+				UTexture* Texture = Entry.Texture;
+				if (!Texture)
+				{
+					continue;
+				}
+
+				// Never-rendered textures carry the -FLT_MAX sentinel; real render times are positive.
+				// Virtual textures are excluded: materials bind their page tables and the shared physical pool, not the
+				// texture itself, so their last render time is never set.
+				if (Texture->GetLastRenderTimeForStreaming() >= 0.0f || Texture->IsCurrentlyVirtualTextured())
+				{
+					// Rendered at least once since it was loaded, or not trackable: stop tracking it.
+					EntryIndices.Remove(Texture);
+					Entry.Texture = nullptr;
+					continue;
+				}
+
+				const int32 StreamingIndex = Texture->GetStreamingIndex();
+				if (StreamingIndex != INDEX_NONE)
+				{
+					// Streamed textures change size as mips stream: use the streamer's precomputed per-mip sizes
+					// rather than querying the RHI, falling back while the texture is still pending registration.
+					const FStreamingRenderAsset* StreamingAsset = StreamingRenderAssets.IsValidIndex(StreamingIndex) ? &StreamingRenderAssets[StreamingIndex] : nullptr;
+					const int64 SizeBytes = (StreamingAsset && StreamingAsset->RenderAsset == Texture && StreamingAsset->ResidentMips > 0)
+						? StreamingAsset->GetSize(StreamingAsset->ResidentMips)
+						: Texture->GetResourceSizeBytes(EResourceSizeMode::Exclusive);
+					PassTotals.Add(EBucket::Streaming, SizeBytes);
+				}
+				else
+				{
+					// Not streamed: fully resident and its size doesn't change, so it is only computed once.
+					PassTotals.Add(EBucket::NeverStream, GetCachedSizeBytes(Entry));
+				}
+			}
+
+			if (Cursor >= Entries.Num())
+			{
+				PublishedTotals = PassTotals;
+				bHasPublishedTotals = true;
+				PassTotals = FTotals();
+				Cursor = 0;
+				CompactEntries();
+			}
+		}
+
+		CSV_CUSTOM_STAT(TextureStreaming, TexturesLoaded, NumLoadedNow, ECsvCustomStatOp::Set);
+		if (bHasPublishedTotals)
+		{
+			const FTotals& Totals = PublishedTotals;
+			CSV_CUSTOM_STAT(TextureStreaming, StreamingTexturesNeverRendered, Totals.Num[(int32)EBucket::Streaming], ECsvCustomStatOp::Set);
+			CSV_CUSTOM_STAT(TextureStreaming, NeverStreamTexturesNeverRendered, Totals.Num[(int32)EBucket::NeverStream], ECsvCustomStatOp::Set);
+			CSV_CUSTOM_STAT(TextureStreaming, StreamingTexturesNeverRenderedMB, ToMB(Totals.Bytes[(int32)EBucket::Streaming]), ECsvCustomStatOp::Set);
+			CSV_CUSTOM_STAT(TextureStreaming, NeverStreamTexturesNeverRenderedMB, ToMB(Totals.Bytes[(int32)EBucket::NeverStream]), ECsvCustomStatOp::Set);
+		}
+	}
+
+private:
+	enum class EBucket : int32 { Streaming, NeverStream, Num };
+
+	struct FEntry
+	{
+		/** Null once the texture has rendered or been destroyed (removed at the end of the pass). */
+		UTexture* Texture = nullptr;
+		/** Resident size of textures that aren't streamed, computed on first use. */
+		int64 CachedSizeBytes = -1;
+	};
+
+	struct FTotals
+	{
+		int32 Num[(int32)EBucket::Num] = {};
+		int64 Bytes[(int32)EBucket::Num] = {};
+
+		void Add(EBucket Bucket, int64 SizeBytes)
+		{
+			++Num[(int32)Bucket];
+			Bytes[(int32)Bucket] += SizeBytes;
+		}
+	};
+
+	static int64 GetCachedSizeBytes(FEntry& Entry)
+	{
+		if (Entry.CachedSizeBytes < 0)
+		{
+			Entry.CachedSizeBytes = Entry.Texture->GetResourceSizeBytes(EResourceSizeMode::Exclusive);
+		}
+		return Entry.CachedSizeBytes;
+	}
+
+	static float ToMB(int64 Bytes)
+	{
+		return ((float)Bytes) / (1024.0f * 1024.0f);
+	}
+
+	void CompactEntries()
+	{
+		int32 WriteIndex = 0;
+		for (int32 ReadIndex = 0; ReadIndex < Entries.Num(); ++ReadIndex)
+		{
+			if (Entries[ReadIndex].Texture)
+			{
+				if (WriteIndex != ReadIndex)
+				{
+					Entries[WriteIndex] = Entries[ReadIndex];
+					EntryIndices.FindChecked(Entries[WriteIndex].Texture) = WriteIndex;
+				}
+				++WriteIndex;
+			}
+		}
+		Entries.SetNum(WriteIndex, EAllowShrinking::No);
+	}
+
+	FCriticalSection Lock;
+	/** Package-loaded textures not yet seen rendered, in pass order. */
+	TArray<FEntry> Entries;
+	/** Texture -> index in Entries. */
+	TMap<const UTexture*, int32> EntryIndices;
+	/** Package-loaded textures currently alive. */
+	int32 NumLoaded = 0;
+	/**
+	 * True while a capture is running: entries are then cleared instead of removed, to keep the pass cursor valid.
+	 * Only written on the game thread (under Lock), so Tick can read it without locking.
+	 */
+	bool bPassActive = false;
+
+	// Pass state, game thread only.
+	int32 Cursor = 0;
+	int32 EntriesPerFrame = 1;
+	FTotals PassTotals;
+	FTotals PublishedTotals;
+	bool bHasPublishedTotals = false;
+};
+
+bool UE::TextureUsageCsvStats::IsEnabled()
+{
+	static const bool bEnabled = !GIsEditor && !IsRunningCommandlet() && FApp::CanEverRender();
+	return bEnabled;
+}
+
+void UE::TextureUsageCsvStats::OnTextureLoaded(UTexture* Texture)
+{
+	FNeverRenderedTextureCsvStats::Get().OnTextureLoaded(Texture);
+}
+
+void UE::TextureUsageCsvStats::OnTextureDestroyed(UTexture* Texture)
+{
+	FNeverRenderedTextureCsvStats::Get().OnTextureDestroyed(Texture);
+}
+#endif // UE_WITH_TEXTURE_USAGE_CSV_STATS
+
 void FRenderAssetStreamingManager::UpdateResourceStreaming( float DeltaTime, bool bProcessEverything/*=false*/ )
 {
 	UE::TScopeLock ScopeLock(CriticalSection);
@@ -2119,6 +2375,14 @@ void FRenderAssetStreamingManager::UpdateResourceStreaming( float DeltaTime, boo
 	CSV_CUSTOM_STAT(TextureStreaming, SkeletalMeshesMissing4LODs, SkeletalMeshResidency.NumAssetsMissingMips[3], ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(TextureStreaming, SkeletalMeshesMissing5PlusLODs, SkeletalMeshResidency.NumAssetsMissingMips[4], ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(TextureStreaming, SkeletalMeshesBudgetLimited, SkeletalMeshResidency.NumBudgetLimited, ECsvCustomStatOp::Set);
+
+#if UE_WITH_TEXTURE_USAGE_CSV_STATS
+	if (UE::TextureUsageCsvStats::IsEnabled())
+	{
+		FNeverRenderedTextureCsvStats::Get().Tick(StreamingRenderAssets);
+	}
+#endif
+
 
 	RenderAssetInstanceAsyncWork->EnsureCompletion();
 
