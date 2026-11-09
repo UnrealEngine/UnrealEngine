@@ -824,8 +824,10 @@ void UMetasoundEditorGraphMemberDefaultFloat::PostEditChangeChainProperty(FPrope
 		}
 	}
 
-	// Only update member on non-interactive changes to avoid refreshing the details panel mid-update
-	if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
+	// Only update member on non-interactive changes to avoid refreshing the details panel mid-update.
+	// Without an editor graph (asset never opened) there are no node widgets to refresh.
+	const bool bHasEditorGraph = Cast<UMetasoundEditorGraph>(FGraphBuilder::GetOutermostConstMetaSoundChecked(*this).GetGraph()) != nullptr;
+	if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive && bHasEditorGraph)
 	{
 		UMetasoundEditorGraphMember* Member = FindMember();
 		if (ensure(Member))
