@@ -2,6 +2,7 @@
 
 #include "Cache/UnrealCanvasConvertCommandlet.h"
 
+#include "Algo/StableSort.h"
 #include "AssetCompilingManager.h"
 #include "Async/Async.h"
 #include "Async/TaskGraphInterfaces.h"
@@ -9,7 +10,9 @@
 #include "Cache/UnrealCanvasConverterProcess.h"
 #include "Containers/Ticker.h"
 #include "DerivedDataCacheInterface.h"
+#include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
@@ -39,9 +42,61 @@ namespace UE::UnrealCanvas::Converter::Private
 	constexpr int32 ExitImportTimedOut = 2;
 	constexpr int32 ExitAnswerUnwritten = 3;
 
-	/** Runs one job. False when its import did not finish in time: it may still be writing into the entry folder, so
-	 *  the converter must exit rather than answer, and the editor fails the job. */
-	bool RunJob(const FJobSpec& Spec, FString& InOutMountedDiskRoot, FJobResult& OutResult)
+	/** Where the converter saves a job's packages before they move into the entry folder: beside the cache's folder, so
+	 *  on the same volume, and outside the folder the editor watches. */
+	FString StagingRoot(const FString& DiskRoot)
+	{
+		FString CacheFolder = DiskRoot;
+		FPaths::NormalizeDirectoryName(CacheFolder);
+		return FPaths::GetPath(CacheFolder) / TEXT("unreal-cache-converting");
+	}
+
+	/** Moves a job's saved files into its entry folder, each package written out to disk first. The editor reads a
+	 *  package as soon as it appears there, unbuffered, and the OS makes that read, and the editor's load, wait while
+	 *  it writes out and drops what it still caches of the file (about 0.3 s for 650 MB). */
+	bool MoveIntoEntryFolder(const FString& StagingFolder, const FString& EntryFolder, FString& OutError)
+	{
+		IFileManager& FileManager = IFileManager::Get();
+		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+		TArray<FString> Files;
+		FileManager.FindFilesRecursive(Files, *StagingFolder, TEXT("*"), /*Files=*/true, /*Directories=*/false);
+		if (Files.IsEmpty())
+		{
+			OutError = TEXT("the import saved no files");
+			return false;
+		}
+		// Packages last, so none is in the entry folder before the files that go with it.
+		Algo::StableSortBy(Files, [](const FString& File) { return FPackageName::IsPackageFilename(File); });
+		for (const FString& File : Files)
+		{
+			if (FPackageName::IsPackageFilename(File))
+			{
+				TUniquePtr<IFileHandle> Handle(PlatformFile.OpenWrite(*File, /*bAppend=*/true, /*bAllowRead=*/true));
+				if (Handle)
+				{
+					Handle->Flush(/*bFullFlush=*/true);
+				}
+				Handle.Reset();
+				// Drops the written-out file from the OS cache, as the editor's unbuffered read otherwise would.
+				FFileOpenResult Opened = PlatformFile.OpenReadNoBuffering(*File, IPlatformFile::EOpenReadFlags::NoBuffering);
+			}
+		}
+		for (const FString& File : Files)
+		{
+			FString RelativePath = File;
+			FPaths::MakePathRelativeTo(RelativePath, *(StagingFolder + TEXT("/")));
+			if (!FileManager.Move(*(EntryFolder / RelativePath), *File, /*Replace=*/true, /*EvenIfReadOnly=*/false, /*Attributes=*/false, /*bDoNotRetryOrError=*/true))
+			{
+				OutError = FString::Printf(TEXT("could not move %s into the entry folder"), *RelativePath);
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** Runs one job. False when its import did not finish in time: it may still be writing its packages, so the
+	 *  converter must exit rather than answer, and the editor fails the job. */
+	bool RunJob(const FJobSpec& Spec, FString& InOutMountedRoot, FJobResult& OutResult)
 	{
 		FJobResult& Result = OutResult;
 		const FUnrealCanvasConversionKindDesc* Desc = UUnrealCanvasAssetConversionCache::FindConversionKind(Spec.Kind);
@@ -51,15 +106,21 @@ namespace UE::UnrealCanvas::Converter::Private
 			Result.bCannotConvert = true;
 			return true;
 		}
-		if (Spec.DiskRoot != InOutMountedDiskRoot)
+		const FString Staging = StagingRoot(Spec.DiskRoot);
+		if (Staging != InOutMountedRoot)
 		{
-			if (!InOutMountedDiskRoot.IsEmpty())
+			if (!InOutMountedRoot.IsEmpty())
 			{
-				FPackageName::UnRegisterMountPoint(UUnrealCanvasAssetConversionCache::MountRoot, InOutMountedDiskRoot);
+				FPackageName::UnRegisterMountPoint(UUnrealCanvasAssetConversionCache::MountRoot, InOutMountedRoot);
 			}
-			FPackageName::RegisterMountPoint(UUnrealCanvasAssetConversionCache::MountRoot, Spec.DiskRoot);
-			InOutMountedDiskRoot = Spec.DiskRoot;
+			FPackageName::RegisterMountPoint(UUnrealCanvasAssetConversionCache::MountRoot, Staging);
+			InOutMountedRoot = Staging;
 		}
+		const FString FolderInCache = Spec.Folder.RightChop(FCString::Strlen(UUnrealCanvasAssetConversionCache::MountRoot));
+		const FString StagingFolder = Staging / FolderInCache;
+		// What a converter stopped mid-import left behind. The editor's claim on the entry keeps other converters out.
+		IFileManager::Get().DeleteDirectory(*StagingFolder, /*RequireExists=*/false, /*Tree=*/true);
+		IFileManager::Get().MakeDirectory(*StagingFolder, /*Tree=*/true);
 
 		const double StartedAt = FPlatformTime::Seconds();
 		FUnrealCanvasPendingImport Pending;
@@ -83,8 +144,18 @@ namespace UE::UnrealCanvas::Converter::Private
 		}
 		if (Primary)
 		{
-			Result.Primary = Primary->GetPathName();
+			if (MoveIntoEntryFolder(StagingFolder, Spec.DiskRoot / FolderInCache, Result.Error))
+			{
+				Result.Primary = Primary->GetPathName();
+			}
+			else
+			{
+				// The editor imports it itself.
+				Result.Siblings.Reset();
+				Result.bCannotConvert = true;
+			}
 		}
+		IFileManager::Get().DeleteDirectory(*StagingFolder, /*RequireExists=*/false, /*Tree=*/true);
 		Result.Seconds = FPlatformTime::Seconds() - StartedAt;
 		return true;
 	}
@@ -159,7 +230,7 @@ int32 UUnrealCanvasConvertCommandlet::Main(const FString& Params)
 	UE_LOGF(LogUnrealCanvasConverter, Display, "Converting the jobs in %ls for process %u.", *JobDir, ParentId);
 
 	IFileManager& FileManager = IFileManager::Get();
-	FString MountedDiskRoot;
+	FString MountedRoot;
 	double IdleSince = FPlatformTime::Seconds();
 	while (IsEditorRunning(Parent))
 	{
@@ -193,7 +264,7 @@ int32 UUnrealCanvasConvertCommandlet::Main(const FString& Params)
 			Result.Error = TEXT("the job file is unreadable");
 			Result.bCannotConvert = true;
 		}
-		else if (!Private::RunJob(Spec, MountedDiskRoot, Result))
+		else if (!Private::RunJob(Spec, MountedRoot, Result))
 		{
 			UE_LOGF(LogUnrealCanvasConverter, Error, "%ls: the import did not finish within an hour.", *Name);
 			return Private::ExitImportTimedOut;
