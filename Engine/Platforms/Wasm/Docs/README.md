@@ -120,6 +120,13 @@ link the engine modules of their own `-precompile` run instead; UBT does not che
 run used. Link settings (memory, stack, pthread pool, `-WasmKeepNames`) and every Project Settings > Platforms > Wasm option
 work with both engines.
 
+**Emscripten link settings from modules.** A module passes em++ settings and ports as `PublicSystemLibraries` entries that
+start with `-s` or `--` (`-sUSE_ZLIB=1`, `--use-port=<file>.py`). Each entry is one em++ argument, never shell-quoted: UBT
+quotes it for em++'s response file, so an engine path with a space, an apostrophe or a backslash reaches em++ as written, and
+quote characters inside an entry are part of the argument (`-sEXPORTED_FUNCTIONS=['_main','_foo']` works as written). A
+`--use-port` file under a folder whose name has a ':' (Linux, Mac) is passed relative to the link's working directory
+(`Engine/Source`). Shell text with its own quoting goes in the target's `WasmPlatform.ExtraLinkArgs`.
+
 ## 3. Build, cook, package
 
 From the editor: **Platforms > Wasm > Package Project**. From a shell:
