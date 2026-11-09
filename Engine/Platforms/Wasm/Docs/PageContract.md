@@ -14,6 +14,7 @@ change the other settings in its own copy of the template.
 | `ue-args` | `-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1.25 -NoLogThread` | UE switches every load gets (Chrome stops at about 76 Workers; 1.25 keeps a standby worker per task queue inside the pthread pool) |
 | `ue-max-dpr` | `1` | device pixels per CSS pixel for the render target |
 | `ue-start` | `auto` | `auto`: the cover lifts when the game is ready; `click`: it waits for a click (the gesture for sound and pointer lock) |
+| `ue-start-gate` | `auto` | when the page may start loading ([The start gate](#the-start-gate-ios-link-previews)): `auto` (the gate on iPhone and iPad only), `tap` (on iPhone and iPad, always wait for one touch or key), `focus` (the gate on every device), `off`; `?startgate=` overrides it |
 | `ue-hint` | empty | key hint shown while playing, `Esc=Menu;Tab=Controls`; none by default |
 | `ue-gpucheck` | `0` | `1`: the first-visit GPU check picks a starting resolution (`-WebScreenPercentage=`) |
 | `ue-native-build` | absent | a link the compatibility message offers to players whose browser cannot run the game |
@@ -57,7 +58,7 @@ Emscripten aborts and script errors are reported (kind `abort` or `page`) as wel
 filtered by `ue-query-args`; split as a shell splits: double quotes group words and are removed, so `"-ExecCmds=a b"` and
 `-ExecCmds="a b"` are the same argument, which the engine's main quotes again for UE's parser; the same for `ue-args` and
 `UECommandLine.txt`),
-`?harness=1` (no cover, no hint), `?sw=0` (no service worker; removes a registered one), `?swranges=wait|net` (how the
+`?harness=1` (no cover, no hint; not held by the start gate unless the link also names `?startgate=`), `?startgate=auto|tap|focus|off` (overrides `ue-start-gate`), `?sw=0` (no service worker; removes a registered one), `?swranges=wait|net` (how the
 worker answers range reads before a file is in), `?blob=0` (load the game script by URL), `?poolfirst=N` (overrides `ue-pool-first`; `0` turns the staged pool load off), `?threads=1|0` (threaded or single-threaded over `ue-threads-*`; `?threads=1` on a single-threaded class turns sound on too unless `?sound=0`; on iOS set single it is refused, UE-411514: a `PAGE THREADS` line and a notice say so and the engine runs single-threaded, since the threaded engine's ~22 Workers each hold a module instance and Safari kills the tab; `?threads=force` starts it threaded anyway, for tests), `?threads=all` (the engine's own task-graph worker count instead of the mobile tiers' 2), `?sound=1|0` (over `ue-sound-*`), `?gpucheck=1`, `?compat=1` (a
 compatibility report instead of the game), `?tier=forward|deferred` (`mobile` is an alias of `forward`; `desktop` asks for the experimental desktop tier, not part
 of Preview 1), `?sp=NN`, `?tab=browser` (Tab moves the focus as usual),
@@ -118,6 +119,27 @@ follows the engine whatever the download. `UE_RUN READY` stays where it was, so 
 Holding whatever the download (`always`) made START 1.4-4.3 s later at 50-100 Mbit/s. While the cover is up the canvas under it is hidden (index.html), which brought ready
 0.3-0.85 s earlier with or without the hold.
 
+## The start gate (iOS link previews)
+
+A long press on a link in iOS opens a link preview, which runs the page in a live web view that takes no touch. Without a
+gate the page would start everything there (the service worker, the GPU device, the manifest, the whole download, the
+prewarm pack and the engine; UE-411970). `wasm-gate.js` (loaded after `wasm-harness.js`, before `wasm-compat.js`) holds
+`window.ueStartGate`, a promise the loader, the prewarm, the harness compat report and the `ue-persist` request wait for. On
+an iPhone or iPad (iPadOS asks for desktop pages as a Mac with touch) it resolves on the first of:
+
+- a touch or key (`pointerdown`, `touchstart`, `touchend`, `keydown`, `click`);
+- an earlier user activation (`navigator.userActivation.hasBeenActive`);
+- an installed home-screen app (`display-mode: standalone`, `navigator.standalone`);
+- the page visible and focused (`document.hasFocus()`) for 200 ms without a break.
+
+A preview is visible but never focused, so it stays on the cover, which shows "Tap to start" and "Seeing this in a link
+preview? Open the page in Safari to play." (translatable through `wasm-strings.js`) once the page has not started 600 ms
+after it opened. A normal Safari visit starts about 200 ms after the page opens, without that text. `ue-start-gate`: `auto`
+(the default), `tap` (on iOS wait for one touch or key even in a home-screen app or after an activation), `focus` (the
+same gate on every device: a background tab waits until it is shown and focused) and `off`. A harness run (`?harness=1`) is
+not gated unless its link names `?startgate=`. Other devices are not gated by default. A project whose own `index.html`
+does not load `wasm-gate.js` is not gated (everything treats a missing `window.ueStartGate` as open).
+
 ## Console lines
 
 | Line | Who | When |
@@ -127,6 +149,7 @@ Holding whatever the download (`always`) made START 1.4-4.3 s later at 50-100 Mb
 | `UE_RUN HOLD <ms>`, `UE_RUN SETTLED <ms> settled\|cap` | engine | the pipeline hold: just before `UE_RUN READY`, and when it ends (`BOOT settled`) |
 | `UE_RUN DONE 0` | engine | with `-UERunExitAfterReady=<s>`: that many seconds after ready, then the engine exits |
 | `UE_RUN ERROR <json>` | page | with `ue-error` |
+| `PAGE VISIT gate\|wait\|start <ms> mode=.. ios=.. ...` | page | the start gate: what the page saw at open (`gate`, with `open=0\|off\|not-ios\|harness`), when the cover asks for a tap (`wait`), and when loading starts (`start`, with `reason=tap\|key\|activation\|standalone\|focus` and `after=<ms>`); each with `visibility`, `focus`, `activation`, `standalone`, `size` (the viewport) and `screen` |
 | `LOADTIME <name> <ms>`, `LOADSTEP <step> <state> <ms>`, `WORKER <n> <ms>`, `SW ...`, `PAGE ...` | page | diagnostics |
 
 Old name read by the page for one release: `LOADING_READY`.
