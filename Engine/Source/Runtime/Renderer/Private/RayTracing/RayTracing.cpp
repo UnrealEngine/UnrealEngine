@@ -569,6 +569,11 @@ namespace RayTracing
 			{
 				EnumRemoveFlags(ActiveRayTracingProxyTypes, ERayTracingProxyType::SkeletalMesh);
 			}
+
+			if (!View.Family->EngineShowFlags.NaniteMeshes)
+			{
+				EnumRemoveFlags(ActiveRayTracingProxyTypes, ERayTracingProxyType::NaniteProxy);
+			}
 		}
 
 		FScene& Scene;
