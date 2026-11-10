@@ -6,6 +6,7 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "GatherTextLocInfo.h"
+#include "GatherTextManifestMerge.h"
 #include "HAL/Platform.h"
 #include "Internationalization/Text.h"
 #include "LocTextHelper.h"
@@ -220,6 +221,49 @@ int32 UGenerateGatherManifestCommandlet::Main( const FString& Params )
 			);
 			return -1;
 		}
+	}
+
+	// For an incremental gather, the text gathered again is completed with the previous manifest's text of what the gather steps still filter in
+	// and didn't gather again
+	if (IsGatheringIncrementally())
+	{
+		FLocTextHelper PreviousManifestHelper(GatherManifestHelper->GetTargetName(), /*InLocFileNotifies*/nullptr);
+		if (FText LoadError; !PreviousManifestHelper.LoadManifest(IncrementalGatherContext->PreviousManifestPath, ELocTextHelperLoadFlags::Load, &LoadError))
+		{
+			UE_LOGFMT(LogGenerateManifestCommandlet, Error, "Incremental gather: failed to load the previous manifest {file}: {error}",
+				("file", *IncrementalGatherContext->PreviousManifestPath),
+				("error", *LoadError.ToString()),
+				("id", GenerateGatherManifestCommandlet::LocalizationLogIdentifier)
+			);
+			return -1;
+		}
+
+		UE::GatherText::FPreviousManifestOwners PreviousManifestOwners;
+		PreviousManifestOwners.FilteredPackages = IncrementalGatherContext->FilteredPackages;
+		PreviousManifestOwners.GatheredPackages = IncrementalGatherContext->GatheredPackages;
+		PreviousManifestOwners.FilteredFiles = IncrementalGatherContext->FilteredFiles;
+		PreviousManifestOwners.GatheredFiles = IncrementalGatherContext->GatheredFiles;
+
+		// Note: A text that several files gather with the same namespace and key has one context, so one owner (one of the files): if that file is
+		// gathered again without the text, the text is dropped, even if another file that wasn't gathered again still has it, until that file
+		// changes or the next full gather
+
+		// The source paths of the previous manifest are relative to the base path that the gather steps wrote them with
+		FString GatheredSourceBasePath;
+		GetPathFromConfig(*SectionName, TEXT("GatheredSourceBasePath"), GatheredSourceBasePath, GatherTextConfigPath);
+		if (GatheredSourceBasePath.IsEmpty())
+		{
+			GatheredSourceBasePath = UGatherTextCommandletBase::GetProjectBasePath();
+		}
+
+		UE::GatherText::FMergePreviousManifestStats MergeStats;
+		UE::GatherText::MergePreviousManifest(PreviousManifestHelper, GatheredSourceBasePath, PreviousManifestOwners, *GatherManifestHelper, MergeStats);
+
+		UE_LOGFMT(LogGenerateManifestCommandlet, Display, "Incremental gather: kept {keptCount} contexts of the previous manifest, and dropped {droppedCount}.",
+			("keptCount", MergeStats.NumKeptContexts),
+			("droppedCount", MergeStats.NumDroppedContexts),
+			("id", GenerateGatherManifestCommandlet::LocalizationLogIdentifier)
+		);
 	}
 
 	// Trim the manifest to remove any entries that came from a dependency
