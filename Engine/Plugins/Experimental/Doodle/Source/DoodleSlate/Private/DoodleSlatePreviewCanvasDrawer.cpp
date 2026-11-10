@@ -15,7 +15,7 @@ namespace UE::Doodle
 
 void FSlatePreviewCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FDrawPassInputs& InInputs)
 {
-	if (!InInputs.OutputTexture || DrawParams.CanvasRect.Area() <= 0 || GeometryScene->VertexCount <= 0)
+	if (!InInputs.OutputTexture || DrawParams.ClippingRect.Area() <= 0 || GeometryScene->VertexCount <= 0)
 	{
 		return;
 	}

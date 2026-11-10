@@ -78,7 +78,7 @@ void FSlateCanvasDrawer::SetEraseMask_RenderThread(TSharedPtr<FSlateEraseMask> I
 
 void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FDrawPassInputs& InInputs)
 {
-	if (!InInputs.OutputTexture || DrawParams.CanvasRect.Area() <= 0 || GeometryScene->VertexCount <= 0)
+	if (!InInputs.OutputTexture || DrawParams.ClippingRect.Area() <= 0 || GeometryScene->VertexCount <= 0)
 	{
 		SceneCache.SafeRelease();
 		return;

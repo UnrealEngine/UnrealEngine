@@ -1038,21 +1038,23 @@ FSlateSceneDrawParams SSlateCanvasImpl::MakeDrawParams(const FGeometry& InGeomet
 	const FSlateRect LayoutRect  = InGeometry.GetLayoutBoundingRect();
 	const FSlateRect ClippedRect = LayoutRect.IntersectionWith(InCullingRect);
 
-	auto ToIntRect = [](const FSlateRect& InRect)
-		{
-			return FIntRect(
-				FMath::TruncToInt(FMath::Max(0.f, InRect.Left)),
-				FMath::TruncToInt(FMath::Max(0.f, InRect.Top)),
-				FMath::TruncToInt(FMath::Max(0.f, InRect.Right)),
-				FMath::TruncToInt(FMath::Max(0.f, InRect.Bottom)));
-		};
-
 	FSlateSceneDrawParams DrawParams;
-	DrawParams.CanvasRect   = ToIntRect(LayoutRect);
-	DrawParams.ClippingRect = ToIntRect(ClippedRect);
-	DrawParams.Viewport     = MakeViewport(InGeometry);
-	DrawParams.SizeMode     = GetSizeMode();
-	DrawParams.DPIScale     = InGeometry.Scale;
+
+	DrawParams.CanvasRect = FIntRect(
+		FMath::FloorToInt(LayoutRect.Left),
+		FMath::FloorToInt(LayoutRect.Top),
+		FMath::FloorToInt(LayoutRect.Right),
+		FMath::FloorToInt(LayoutRect.Bottom));
+
+	DrawParams.ClippingRect = FIntRect(
+		FMath::TruncToInt(FMath::Max(0.f, ClippedRect.Left)),
+		FMath::TruncToInt(FMath::Max(0.f, ClippedRect.Top)),
+		FMath::TruncToInt(FMath::Max(0.f, ClippedRect.Right)),
+		FMath::TruncToInt(FMath::Max(0.f, ClippedRect.Bottom)));
+
+	DrawParams.Viewport = MakeViewport(InGeometry);
+	DrawParams.SizeMode = GetSizeMode();
+	DrawParams.DPIScale = InGeometry.Scale;
 
 	DrawParams.SelectionOutlineColor = SelectionColor.Get(FStyleColors::Select.GetSpecifiedColor());
 	DrawParams.SelectionOutlineThickness = 1;
