@@ -617,9 +617,19 @@ void FPersistentStorageManager::FRootDirInfo::Init(TArrayView<const FPersistentS
 	// Must be last, see FRootDirInfo::GetPersistentDownloadDir
 	RootDirectories.Add(MoveTemp(PersistentDownloadDir));
 
-	SavedDir = ManagedStorageInternal::MakeAbsPath(FPaths::ProjectSavedDir());
+	const FString SavedDir = ManagedStorageInternal::MakeAbsPath(FPaths::ProjectSavedDir());
 
-	bAllowSavedDirPathsInDefaultCategory = ManagedStorageInternal::IsUnderDirectory(GetPersistentDownloadDir(), GetSavedDir());
+	// The log dir isn't always inside the saved dir, e.g. Android Shipping with bPublicLogFiles keeps logs on external
+	// storage, under the persistent download dir, while Saved is on internal storage.
+	const FString LogDir = ManagedStorageInternal::MakeAbsPath(FPaths::ProjectLogDir());
+	for (const FString& Directory : { SavedDir, LogDir })
+	{
+		// Excluding a directory that contains the persistent download dir would exclude everything
+		if (!ManagedStorageInternal::IsUnderDirectory(GetPersistentDownloadDir(), Directory))
+		{
+			DefaultCategoryExcludedDirectories.Add(Directory);
+		}
+	}
 }
 
 FPersistentStorageManager::FCategoryInfo::FCategoryInfo(TArray<FPersistentStorageCategory>&& InCategories, int32 InDefaultCategory) 

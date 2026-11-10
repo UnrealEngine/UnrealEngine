@@ -605,16 +605,12 @@ private:
 		}
 
 		// Only need to check GetPersistentDownloadDir since any other roots would convered by a category.
-		// This handles the case that the saved dir may be mapped inside the persistent download dir.
+		// This handles the case that the saved or log dir may be mapped inside the persistent download dir.
 		// We don't generally want to manage FPaths::SavedDir. Currently managing logs could lead to a crash.
-		const bool bIsUnderDefault = 
-			ManagedStorageInternal::IsUnderDirectory(OutFile.FullFilename, RootDirectories.GetPersistentDownloadDir()) 
+		const bool bIsUnderDefault =
+			ManagedStorageInternal::IsUnderDirectory(OutFile.FullFilename, RootDirectories.GetPersistentDownloadDir())
 			&&
-			(
-				AllowSavedDirPathsInDefaultCategory() 
-				|| 
-				!ManagedStorageInternal::IsUnderDirectory(OutFile.FullFilename, RootDirectories.GetSavedDir())
-			);
+			!RootDirectories.IsExcludedFromDefaultCategory(OutFile.FullFilename);
 
 		if (bIsUnderDefault)
 		{
@@ -808,8 +804,6 @@ public:
 
 	TArrayView<const FString> GetRootDirectories() const { return RootDirectories.GetRootDirectories(); }
 	const FString& GetPersistentDownloadDir() const { return RootDirectories.GetPersistentDownloadDir(); }
-	const FString& GetSavedDir() const { return RootDirectories.GetSavedDir(); }
-	bool AllowSavedDirPathsInDefaultCategory() const { return RootDirectories.AllowSavedDirPathsInDefaultCategory(); }
 
 	// Wrapper for Category Array to prevent resizing after init
 	struct FCategoryInfo
@@ -843,15 +837,20 @@ private:
 	{
 	private:
 		TArray<FString> RootDirectories;
-		FString SavedDir;
-		bool bAllowSavedDirPathsInDefaultCategory = false;
+		TArray<FString> DefaultCategoryExcludedDirectories;
 
 	public:
 		void Init(TArrayView<const FPersistentStorageCategory> Categories);
 		TArrayView<const FString> GetRootDirectories() const { return MakeArrayView(RootDirectories); }
 		const FString& GetPersistentDownloadDir() const { return RootDirectories.Last(); }
-		const FString& GetSavedDir() const { return SavedDir; }
-		bool AllowSavedDirPathsInDefaultCategory() const { return bAllowSavedDirPathsInDefaultCategory; }
+
+		bool IsExcludedFromDefaultCategory(const FString& Path) const
+		{
+			return Algo::FindByPredicate(DefaultCategoryExcludedDirectories, [&Path](const FString& Directory)
+			{
+				return ManagedStorageInternal::IsUnderDirectory(Path, Directory);
+			}) != nullptr;
+		}
 	};
 	FRootDirInfo RootDirectories;
 
