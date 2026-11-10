@@ -37,6 +37,10 @@ rem 3. Re-package the BC stage with the ASTC set merged in (no cook)
 Engine\Build\BatchFiles\RunUAT.bat BuildCookRun -project=<Project>.uproject -platform=Wasm -clientconfig=Development -skipbuild -skipcook -stage -pak -package -stagingdirectory=<out>\Bc -WasmAddTextureSet=<out>\Astc\Wasm_ASTC
 ```
 
+`-WasmAddTextureSet` can also come in `-AdditionalPackageOptions` (a UAT profile, a BuildGraph BuildCookRun): the options are split
+like a command line, so a path with spaces needs double quotes (`"-WasmAddTextureSet=C:/My Builds/Astc"`). The page template's
+`<!--UE_HEAD_INJECT-->` marker must sit on its own line inside `<head>` (a project's own `Build/Wasm/Template/index.html` too).
+
 `-cookflavor=+ASTC` (or any list with an empty entry) does **not** cook both: UAT drops empty flavor names, so it cooks
 `Wasm_ASTC` only. Step 1 and step 2 are separate cooks.
 
