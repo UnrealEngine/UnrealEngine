@@ -1,14 +1,4 @@
 {
 	"FileVersion": 3,
-	"bIsPluginExtension": true,
-	"Modules": [
-		{
-			"Name": "BinkMediaPlayer",
-			"Type": "Runtime",
-			"LoadingPhase": "PreLoadingScreen",
-			"PlatformDenyList": [
-				"Wasm"
-			]
-		}
-	]
+	"bIsPluginExtension": true
 }
