@@ -135,9 +135,9 @@ namespace
 		case EWebGPUSampleType::Depth: Format = WGPUTextureFormat_Depth32Float; break;
 		case EWebGPUSampleType::Sint: Format = WGPUTextureFormat_R32Sint; break;
 		case EWebGPUSampleType::Uint: Format = WGPUTextureFormat_R32Uint; break;
-		// A multisampled unfilterable-float slot keeps RGBA8Unorm: an unfilterable-float binding accepts it, and it is the
-		// multisampled stand-in format the float case already used
-		case EWebGPUSampleType::UnfilterableFloat: Format = bMultisampled ? WGPUTextureFormat_RGBA8Unorm : WGPUTextureFormat_R32Float; break;
+		// An unfilterable-float slot keeps RGBA8Unorm: an unfilterable-float binding accepts it, and it reads transparent black
+		// (0,0,0,0) as the float slots' stand-in and a D3D12 null view do; R32Float would read alpha 1
+		case EWebGPUSampleType::UnfilterableFloat: Format = WGPUTextureFormat_RGBA8Unorm; break;
 		default: break;
 		}
 		const bool bCube = Dim == EWebGPUTextureDim::Cube || Dim == EWebGPUTextureDim::CubeArray;
@@ -815,6 +815,12 @@ namespace UE::WebGPU
 		TArray<ANSICHAR> Scratch;
 		const FAnsiString Source(Shader->Wgsl(Scratch, TEXT("sampler pairs")));
 		const ANSICHAR* Code = *Source;
+		// Leading comment lines (the cook's '// minify rejected: ...' note quotes WGSL) are not code
+		while (Code[0] == '/' && Code[1] == '/')
+		{
+			const ANSICHAR* LineEnd = FCStringAnsi::Strchr(Code, '\n');
+			Code = LineEnd ? LineEnd + 1 : Code + FCStringAnsi::Strlen(Code);
+		}
 		auto IsIdent = [](ANSICHAR C) { return FCharAnsi::IsAlnum(C) || C == '_'; };
 		auto SkipSpace = [](const ANSICHAR* P) { while (*P == ' ' || *P == '\t' || *P == '\n' || *P == '\r') { ++P; } return P; };
 		TMap<FAnsiString, uint8> Names;   // module-scope texture and sampler names: binding
@@ -1245,7 +1251,6 @@ namespace UE::WebGPU
 			++NumDynamic;
 		};
 
-		// First pass: textures, to know whether this stage's samplers must be non-filtering
 		struct FResolved { WGPUTextureView View = nullptr; EWebGPUSampleType Type = EWebGPUSampleType::Float; WGPUBuffer Buffer = nullptr; uint64 Offset = 0; uint64 Size = 0; };
 		TArray<FResolved, TInlineAllocator<16>> Resolved;
 		Resolved.SetNum(Shader->View.Bindings.Num());
@@ -1289,7 +1294,7 @@ namespace UE::WebGPU
 						&& DepthAspectCopyView(Texture, Bound, Binding, bStencilView, R.View, R.Type))
 					{
 						const WGPUTextureSampleType CopySampleType = LayoutSampleType(Binding.SampleType, R.Type, Binding.bMultisampled != 0);
-						if (CopySampleType == WGPUTextureSampleType_UnfilterableFloat || CopySampleType == WGPUTextureSampleType_Uint || CopySampleType == WGPUTextureSampleType_Sint)
+						if (Binding.SampleType != EWebGPUSampleType::UnfilterableFloat && (CopySampleType == WGPUTextureSampleType_UnfilterableFloat || CopySampleType == WGPUTextureSampleType_Uint || CopySampleType == WGPUTextureSampleType_Sint))
 						{
 							UnfilterableBindings.Add(Binding.Binding);
 						}
@@ -1358,7 +1363,9 @@ namespace UE::WebGPU
 					// An integer texture as well: WebGPU allows only non-filtering samplers with it (Lumen's
 					// ScreenProbeTemporalReprojectionCS gathers one through View.SharedPointClampedSampler)
 					const WGPUTextureSampleType SampleType = Binding.Kind == EWebGPUBindingKind::SampledTexture ? LayoutSampleType(Binding.SampleType, R.Type, Binding.bMultisampled != 0) : WGPUTextureSampleType_Float;
-					if (SampleType == WGPUTextureSampleType_UnfilterableFloat || SampleType == WGPUTextureSampleType_Uint || SampleType == WGPUTextureSampleType_Sint)
+					// (a texture the cook declared unfilterable-float: its samplers carry the cook's mark)
+					if (Binding.SampleType != EWebGPUSampleType::UnfilterableFloat
+						&& (SampleType == WGPUTextureSampleType_UnfilterableFloat || SampleType == WGPUTextureSampleType_Uint || SampleType == WGPUTextureSampleType_Sint))
 					{
 						UnfilterableBindings.Add(Binding.Binding);
 					}
@@ -1542,8 +1549,21 @@ namespace UE::WebGPU
 			case EWebGPUBindingKind::ComparisonSampler:
 			{
 				const bool bComparison = Binding.Kind == EWebGPUBindingKind::ComparisonSampler;
-				bool bUnfilterable = false;
-				if (UnfilterableBindings.Num() && !bComparison)
+				// A sampler of a texture the cook declared unfilterable-float (ShaderFormatWGSL's M1 rule) carries the cook's mark, so the
+				// layout with nothing bound (the prewarm's and the PSO cache's) is the draw's; the textures the draw makes
+				// unfilterable (a depth view or an unfilterable format in a float slot, an integer texture) pair here
+				bool bUnfilterable = !bComparison && Binding.SampleType == EWebGPUSampleType::UnfilterableFloat;
+				// Log the first 8 bindings of a marked sampler that a draw binds (whatever its filter; not the prewarm's unbound builds)
+				static int32 LoggedMarked = 0;
+				if (bUnfilterable && LoggedMarked < 8)
+				{
+					if (StageResource(Shader, Bindings, ESlotKind::Sampler, Binding.UEIndex, Bindings.Samplers))
+					{
+						++LoggedMarked;
+						UE_LOGF(LogWebGPU, Display, "WEBGPU_NONFILTER %hs sampler b%u: non-filtering by the cook's mark (it samples a texture declared unfilterable-float or integer), whatever the bound sampler state filters", *Shader->EntryPoint, uint32(Binding.Binding));
+					}
+				}
+				if (!bUnfilterable && UnfilterableBindings.Num() && !bComparison)
 				{
 					const TArray<uint16>* Pairs = SamplerPairs(Shader);
 					bUnfilterable = !Pairs;
