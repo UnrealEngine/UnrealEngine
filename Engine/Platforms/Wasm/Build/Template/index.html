@@ -273,7 +273,11 @@ html.android #error pre,html.android .card{-webkit-user-select:text;user-select:
   #corner{max-width:calc(100vw - 32px - env(safe-area-inset-left) - env(safe-area-inset-right))}}
 td{padding:3px 6px;border-bottom:1px solid #262626;vertical-align:top}
 td:first-child{white-space:nowrap;color:var(--accent);width:1%}
-</style></head>
+</style>
+<!-- The packager's tags that come after staging (-WasmAddTextureSet's ue-texture-sets) go on the line after this marker:
+     a page template needs exactly one, in its head (WasmPlatform.Automation.cs PlaceAtHeadMarker) -->
+<!--UE_HEAD_INJECT-->
+</head>
 <body><canvas id="canvas" tabindex="0" aria-label="%UE_TITLE%"></canvas><div id="status"></div>
 <div id="corner"><div id="hint" hidden><span id="hint-keys"></span><span class="sound" id="hint-sound" hidden data-i18n>Click or press a key for sound</span></div>
 <div id="toast" role="status" hidden><span id="toast-text"></span><button id="toast-close" type="button" aria-label="Dismiss">&times;</button></div></div>

@@ -315,6 +315,14 @@ public class WasmPlatform : Platform
 		{
 			return "";
 		}
+		// The cooker reads the list's lines up to a '#' (a comment: CookCommandlet.cpp -NeverCookListFile), so a folder with '#' in
+		// its path would be cut short and dropped without a word, and the cook then fails on that plugin's content with an error
+		// that does not name the cause
+		DirectoryReference Hashed = Folders.FirstOrDefault(x => x.FullName.Contains('#'));
+		if (Hashed != null)
+		{
+			throw new AutomationException("Wasm: [Wasm.Cook] NeverCookPluginContent: the plugin content folder {0} has '#' in its path, which the cooker's never-cook list reads as a comment. Move the project or engine to a path without '#'", Hashed);
+		}
 		// One file per UAT process: two cooks of one project at once must not rewrite each other's list
 		FileReference ListFile = FileReference.Combine(Params.RawProjectPath.Directory, "Intermediate", "Wasm", $"NeverCookPluginContent-{Environment.ProcessId}.txt");
 		DirectoryReference.CreateDirectory(ListFile.Directory);
@@ -1791,7 +1799,7 @@ public class WasmPlatform : Platform
 			Layout = ReadContainerLayout(Params, SC);
 		}
 		WriteTiers(Params, SC);
-		AddTextureSet(SC);
+		AddTextureSet(Params, SC);
 		bool bContainerPieces = HasPackageSwitch(Params, "WasmContainerPieces");
 		Dictionary<string, List<ContainerPiece>> Pieces = WriteContainerPieces(SC.StageDirectory, bContainerPieces, Layout);
 		WriteManifest(SC.StageDirectory, Layout);
@@ -2485,6 +2493,58 @@ public class WasmPlatform : Platform
 			return true;
 		}
 		return Environment.GetCommandLineArgs().Any(x => x.Equals(Switch, StringComparison.OrdinalIgnoreCase));
+	}
+
+	/// <summary>The value of -(Name)=(value) in a string of options, null when it has none. The options are split into words as a
+	/// command line is, one option per word: whitespace separates words, and double quotes group (and are dropped), so
+	/// "-WasmAddTextureSet=C:/My Builds" and -WasmAddTextureSet="C:/My Builds" give the path whole. An apostrophe is an ordinary
+	/// character (C:/Users/O'Brien/ASTC), except that a value wrapped in one pair of single quotes, as a UAT profile writes it
+	/// ('C:/Builds/ASTC'), has them dropped; a path with spaces needs double quotes</summary>
+	static string OptionValue(string Options, string Name)
+	{
+		string Value = WordValue(Options, Name);
+		// (a list of options wrapped whole in one pair of double quotes, as a profile can hold it, is read as the list inside when
+		// the words as given hold no such option: a whole quoted option with a spaced path is one word and stays whole)
+		string List = Options.Trim();
+		if (Value == null && List.Length >= 2 && List[0] == '"' && List[List.Length - 1] == '"' && List.IndexOf('"', 1) == List.Length - 1)
+		{
+			Value = WordValue(List.Substring(1, List.Length - 2), Name);
+		}
+		return Value;
+	}
+
+	static string WordValue(string Options, string Name)
+	{
+		foreach (System.Text.RegularExpressions.Match Word in System.Text.RegularExpressions.Regex.Matches(Options, "(?:\"[^\"]*\"|[^\\s\"])+", System.Text.RegularExpressions.RegexOptions.CultureInvariant))
+		{
+			string Text = Word.Value.Replace("\"", "");
+			if (Text.StartsWith("-", StringComparison.Ordinal))
+			{
+				Text = Text.Substring(1);
+			}
+			if (!Text.StartsWith(Name + "=", StringComparison.OrdinalIgnoreCase))
+			{
+				continue;
+			}
+			string Value = Text.Substring(Name.Length + 1);
+			return Value.Length >= 2 && Value[0] == '\'' && Value[Value.Length - 1] == '\'' ? Value.Substring(1, Value.Length - 2) : Value;
+		}
+		return null;
+	}
+
+	/// <summary>A Wasm packaging switch's value (-WasmAddTextureSet=(stage)), from -AdditionalPackageOptions as HasPackageSwitch
+	/// reads it (a UAT profile, a BuildGraph command or the command line; a value with spaces in double quotes), else from UAT's
+	/// own command line; null when neither has it</summary>
+	static string PackageSwitchValue(ProjectParams Params, string Name)
+	{
+		string Value = OptionValue(Params.AdditionalPackageOptions ?? "", Name);
+		// an empty value there is no request of its own: the command line's still counts
+		if (!String.IsNullOrWhiteSpace(Value))
+		{
+			Logger.LogInformation("Wasm: -{Name}={Value} (from -AdditionalPackageOptions)", Name, Value);
+			return Value;
+		}
+		return ParseParamValue(Environment.GetCommandLineArgs(), Name);
 	}
 
 	static string ParseParamValue(string[] Args, string Name)
@@ -3190,9 +3250,9 @@ public class WasmPlatform : Platform
 	/// file outside Content/Paks is an error. The added stage's page names its features (ue-texture-formats); both stages must
 	/// come from the same build (the same .wasm) and from fresh cooks of the same content: only containers may differ. A package
 	/// without the switch drops any set added to this stage before (KeepTextureSets)</summary>
-	static void AddTextureSet(DeploymentContext SC)
+	static void AddTextureSet(ProjectParams Params, DeploymentContext SC)
 	{
-		string Argument = ParseParamValue(Environment.GetCommandLineArgs(), "WasmAddTextureSet");
+		string Argument = PackageSwitchValue(Params, "WasmAddTextureSet");
 		if (String.IsNullOrEmpty(Argument))
 		{
 			KeepTextureSets(SC);
@@ -3406,9 +3466,80 @@ public class WasmPlatform : Platform
 		FileReference Page = FileReference.Combine(StageDirectory, "index.html");
 		string Tag = "<meta name=\"ue-texture-sets\" content=\"" + System.Net.WebUtility.HtmlEncode(Sets) + "\">";
 		string Html = System.IO.File.ReadAllText(Page.FullName);
-		System.Text.RegularExpressions.Regex Existing = new System.Text.RegularExpressions.Regex("<meta name=\"ue-texture-sets\" content=\"[^\"]*\">");
-		Html = Existing.IsMatch(Html) ? Existing.Replace(Html, Tag, 1) : Html.Replace("</head>", Tag + "\n</head>");
+		string Warning;
+		Html = PlaceAtHeadMarker(Html, Tag, "ue-texture-sets", Page.FullName, out Warning);
+		if (Warning != null)
+		{
+			Logger.LogWarning("{Warning}", Warning);
+		}
 		System.IO.File.WriteAllText(Page.FullName, Html, new UTF8Encoding(false));
+	}
+
+	/// <summary>The marker the page template (Build/Template/index.html, or a project's Build/Wasm/Template/index.html) holds in its
+	/// head for the tags the packager adds after staging</summary>
+	public const string HeadMarker = "<!--UE_HEAD_INJECT-->";
+
+	/// <summary>The page with Tag on the line after its head marker (HeadMarker, on a line of its own), in place of an earlier
+	/// package's tag of the same name there. A project's own template from before the marker has none: Tag then goes before the page's first "</head>" (any
+	/// case), and Warning says to add the marker; a page with neither stops the package. More than one marker stops it too (which
+	/// one is the head's is not known). The manifests tag the sets' files all the same, so a page left without the tag would refuse
+	/// every device</summary>
+	public static string PlaceAtHeadMarker(string Html, string Tag, string Name, string PageName, out string Warning)
+	{
+		Warning = null;
+		// the marker counts only on a line of its own (spaces aside): one inside a script's text or another tag's line is not it
+		int First = -1;
+		int Count = 0;
+		for (int At = Html.IndexOf(HeadMarker, StringComparison.Ordinal); At >= 0; At = Html.IndexOf(HeadMarker, At + HeadMarker.Length, StringComparison.Ordinal))
+		{
+			int LineStart = Html.LastIndexOf('\n', Math.Max(At - 1, 0)) + 1;
+			int LineEnd = Html.IndexOf('\n', At);
+			string Line = Html.Substring(LineStart, (LineEnd < 0 ? Html.Length : LineEnd) - LineStart).Trim();
+			if (Line == HeadMarker)
+			{
+				First = Count == 0 ? At : First;
+				Count++;
+			}
+		}
+		if (Count > 1)
+		{
+			throw new AutomationException("Wasm: {0} has {1} {2} markers, so the {3} tag cannot be placed: its page template (Build/Template/index.html, or the project's Build/Wasm/Template/index.html) needs exactly one, inside <head>",
+				PageName, Count, HeadMarker, Name);
+		}
+		System.Text.RegularExpressions.Regex EarlierTag = new System.Text.RegularExpressions.Regex(
+			"<meta name=\"" + System.Text.RegularExpressions.Regex.Escape(Name) + "\" [^>]*>\\r?\\n");
+		if (Count == 1)
+		{
+			// an earlier package's tag of this name (this packager wrote it, on the line after the marker) is replaced
+			System.Text.RegularExpressions.Match Earlier = new System.Text.RegularExpressions.Regex(
+				"\\G\\r?\\n<meta name=\"" + System.Text.RegularExpressions.Regex.Escape(Name) + "\" [^>]*>").Match(Html, First + HeadMarker.Length);
+			if (Earlier.Success)
+			{
+				return Html.Remove(Earlier.Index, Earlier.Length).Insert(Earlier.Index, "\n" + Tag);
+			}
+			return Html.Insert(First + HeadMarker.Length, "\n" + Tag);
+		}
+		// no marker (a project's own template): before the first </head> outside an HTML comment, in place of an earlier package's
+		// tag on the line before it
+		int HeadEnd = Html.IndexOf("</head>", StringComparison.OrdinalIgnoreCase);
+		while (HeadEnd >= 0 && Html.LastIndexOf("<!--", HeadEnd, StringComparison.Ordinal) > Html.LastIndexOf("-->", HeadEnd, StringComparison.Ordinal))
+		{
+			HeadEnd = Html.IndexOf("</head>", HeadEnd + 1, StringComparison.OrdinalIgnoreCase);
+		}
+		if (HeadEnd < 0)
+		{
+			throw new AutomationException("Wasm: {0} has no {1} marker and no </head>, so the {2} tag cannot be placed: add {1} inside <head> of its page template (the project's Build/Wasm/Template/index.html)",
+				PageName, HeadMarker, Name);
+		}
+		Warning = String.Format("Wasm: {0} has no {1} marker: the {2} tag went before its first </head>. Add {1} inside <head> of its page template (the project's Build/Wasm/Template/index.html)",
+			PageName, HeadMarker, Name);
+		int Before = Html.LastIndexOf("<meta name=\"" + Name + "\" ", HeadEnd, StringComparison.Ordinal);
+		System.Text.RegularExpressions.Match Old = Before >= 0 ? EarlierTag.Match(Html, Before) : System.Text.RegularExpressions.Match.Empty;
+		if (Old.Success && Old.Index == Before && Old.Index + Old.Length == HeadEnd)
+		{
+			return Html.Remove(Old.Index, Old.Length).Insert(Old.Index, Tag + "\n");
+		}
+		return Html.Insert(HeadEnd, Tag + "\n");
 	}
 
 	/// <summary>A package without -WasmAddTextureSet drops any texture set added before (its folders, wasm-texture-sets.json and
