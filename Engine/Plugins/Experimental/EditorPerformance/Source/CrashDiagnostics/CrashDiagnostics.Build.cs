@@ -11,6 +11,7 @@ public class CrashDiagnostics : ModuleRules
 		PrivateIncludePathModuleNames.AddRange(
 			new string[]
 			{
+				"EditorPerformance",
 				"Settings",
 			}
 		);

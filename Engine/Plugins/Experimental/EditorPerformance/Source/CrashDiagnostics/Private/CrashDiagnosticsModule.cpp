@@ -12,6 +12,7 @@
 #include "SEditorCrashesPanel.h"
 #include "TedsEditorCrashDataStorageFactory.h"
 #include "ToolMenus.h"
+#include "Analytics/CrashReportsPrivacySettings.h"
 #include "Columns/TedsCrashColumns.h"
 #include "Diagnostics/EditorDiagnosticsColumns.h"
 #include "DataStorage/Features.h"
@@ -251,9 +252,11 @@ void FCrashDiagnosticsModule::AddCrashesToDataStorage(UE::Editor::DataStorage::I
 		}
 	}
 
-	// No point looking for information on the latest crash if we cannot tell the user
+	// No point looking for information on the latest crash if we cannot tell the user.
+	// Also, we do not send an automatic query if the user has opted out of sending bug report data
 	if (LatestNewCrashRow != InvalidRowHandle
 		&& Private::IsInteractiveSession()
+		&& GetDefault<UCrashReportsPrivacySettings>()->bSendUnattendedBugReports
 		&& !DataStorage.HasColumns<FEditorCrashKnownIssuesFoundTag>(LatestNewCrashRow))
 	{
 		KnownIssuesManager->QueryKnownIssues(DataStorage, LatestNewCrashRow, ECrashKnownIssuesQueryTrigger::Startup);

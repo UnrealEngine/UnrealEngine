@@ -5,6 +5,7 @@
 #include "CrashDiagnosticsLog.h"
 #include "CrashDiagnosticsModule.h"
 #include "CrashKnownIssuesProvider.h"
+#include "EditorPerformanceNames.h"
 #include "JsonObjectConverter.h"
 #include "PublicIssueGatewayProvider.h"
 #include "TedsEditorCrashDataStorageFactory.h"
@@ -14,9 +15,11 @@
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Features/IModularFeatures.h"
+#include "Framework/Docking/TabManager.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/FileHelper.h"
+#include "Misc/NamePermissionList.h"
 #include "Misc/Paths.h"
 #include "Policies/PrettyJsonPrintPolicy.h"
 #include "Templates/SharedPointer.h"
@@ -35,6 +38,12 @@ namespace UE::Editor::CrashDiagnostics::Private
 	 */
 	static void ShowKnownIssuesNotification(ECrashKnownIssuesQueryTrigger QueryTrigger, const TOptional<TArray<FEditorCrashKnownIssue>>& NewTrustedIssues)
 	{
+		// The notification can point to Editor Diagnostics > Crashes, so it shows only where the tab permission list allows the Editor Diagnostics tab
+		if (!FGlobalTabmanager::Get()->GetTabPermissionList()->PassesFilter(UE::Editor::EditorPerformance::EditorDiagnosticsTabName))
+		{
+			return;
+		}
+
 		const bool bFound = NewTrustedIssues.IsSet() && !NewTrustedIssues->IsEmpty();
 
 		// For a Startup query, only a found issue shows a notification

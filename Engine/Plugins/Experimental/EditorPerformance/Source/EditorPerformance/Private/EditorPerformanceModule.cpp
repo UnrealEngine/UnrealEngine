@@ -6,6 +6,7 @@
 #include "Interfaces/IMainFrameModule.h"
 #include "Modules/ModuleManager.h"
 #include "Toolkits/GlobalEditorCommonCommands.h"
+#include "EditorPerformanceNames.h"
 #include "SEditorDiagnosticsTab.h"
 #include "SEditorPerformanceDialogs.h"
 #include "SEditorPerformanceStatusBar.h"
@@ -148,7 +149,7 @@ float MemoryPressureKPILimit = (float)FGenericPlatformMemoryStats::EMemoryPressu
 float IdleMemoryGrowthKPILimit = 256.0f;
 float DynamicInvalidationKPILimit = 1.0f;
  
-static const FName EditorDiagnosticsTabName = FName(TEXT("EditorDiagnosticsTab"));
+using UE::Editor::EditorPerformance::EditorDiagnosticsTabName;
 
 static FString GForceBadKPIState = TEXT("");
 static FAutoConsoleVariableRef CVarForceBadKPIState(
