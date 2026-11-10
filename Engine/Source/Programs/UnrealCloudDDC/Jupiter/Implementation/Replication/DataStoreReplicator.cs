@@ -50,7 +50,8 @@ namespace Jupiter.Implementation
 		private CancellationTokenSource _replicationTokenSource = new CancellationTokenSource();
 		private bool _disposed = false;
 
-		private static Histogram<long>? s_replicatedCounter;
+		private readonly Counter<long> _replicationCompleted;
+		private readonly DataStoreReplicationProgress _progress;
 		private static Counter<long>? s_replicationAttempts;
 
 		private static readonly JsonSerializerOptions DefaultSerializerSettings = ConfigureJsonOptions();
@@ -112,8 +113,9 @@ namespace Jupiter.Implementation
 
 			Info = new ReplicatorInfo(replicatorSettings.ReplicatorName, _namespace, _replicationState);
 
-			s_replicatedCounter ??= meter.CreateHistogram<long>("datastore-replication.active");
+			_replicationCompleted = meter.CreateCounter<long>("datastore-replication.completed", description: "Newly completed DataStore segment imports or seed copies.");
 			s_replicationAttempts ??= meter.CreateCounter<long>("datastore-replication.attempts");
+			_progress = new(meter, _name, _namespace.ToString(), _tableTypes.Where(_mergeImporter.SupportsTable));
 		}
 
 		private static JsonSerializerOptions ConfigureJsonOptions()
@@ -140,6 +142,7 @@ namespace Jupiter.Implementation
 			{
 				_replicationFinishedEvent.WaitOne();
 				_replicationFinishedEvent.Dispose();
+				_progress.Dispose();
 				_replicationTokenSource.Dispose();
 
 				_httpClient.Dispose();
@@ -171,6 +174,7 @@ namespace Jupiter.Implementation
 				CancellationToken replicationToken = _replicationTokenSource.Token;
 
 				LogReplicationHeartbeat();
+				_progress.BeginSweep();
 				_replicationState.LastBucket = (await _stateStore.ReadAsync(_stateKey, replicationToken))?.LastBucket;
 				ReplicatorState previousState = new() { LastBucket = _replicationState.LastBucket };
 				newestSegmentSeen = ParseHighWaterMark(previousState.LastBucket);
@@ -220,6 +224,7 @@ namespace Jupiter.Implementation
 		private async Task<(int, long)> ReplicateTableTypeAsync(TableType type, CancellationToken replicationToken)
 		{
 			LogReplicationHeartbeat();
+			DateTimeOffset discoveryStarted = DateTimeOffset.UtcNow;
 			DataStoreReplicationPartitions discovery = await DiscoverRemotePartitionsAsync(type, replicationToken);
 			if (discovery.Partitions == null)
 			{
@@ -237,6 +242,7 @@ namespace Jupiter.Implementation
 				partitions.Add(partition);
 			}
 
+			_progress.Discover(type, partitions, discoveryStarted);
 			int completed = 0;
 			long newest = 0;
 			await Parallel.ForEachAsync(partitions,
@@ -245,6 +251,7 @@ namespace Jupiter.Implementation
 				{
 					try
 					{
+						DateTimeOffset inventoryStarted = DateTimeOffset.UtcNow;
 						DataStoreSegmentReplicationLogEvents inventory = await GetRemoteReplicationLogEventsAsync(type, partition, cancellationToken);
 						if (inventory.Events == null || inventory.Events.Any(segment => segment == null || segment.Type != type || segment.Keyspace != partition.Keyspace || segment.Prefix != partition.Prefix))
 						{
@@ -258,6 +265,7 @@ namespace Jupiter.Implementation
 								existingSegments.Add((file.Path, file.Size));
 							}
 						}
+						_progress.BeginInventory(type, partition, inventory.Events, inventoryStarted);
 						foreach (DataStoreSegmentReplicationLogEvent segment in inventory.Events.OrderBy(segment => segment.SegmentId))
 						{
 							long observed = segment.SegmentId.AsTimeOffset().ToUnixTimeSeconds();
@@ -266,23 +274,38 @@ namespace Jupiter.Implementation
 							{
 								previous = Interlocked.Read(ref newest);
 							} while (observed > previous && Interlocked.CompareExchange(ref newest, observed, previous) != previous);
+							bool complete = false;
+							bool downloadStarted = false;
+							Task<bool> DownloadAsync(FileInfo file, CancellationToken downloadToken)
+							{
+								downloadStarted = true;
+								_progress.Pending(segment);
+								return DownloadSegmentToFileAsync(segment, file, downloadToken);
+							}
 							try
 							{
 								LogReplicationHeartbeat();
 								bool replicated = _mode == DataStoreReplicationMode.Seed
-									? await SeedSegmentAsync(segment, existingSegments, cancellationToken)
-									: await _mergeImporter.ImportAsync(_source, segment,
-										(file, downloadToken) => DownloadSegmentToFileAsync(segment, file, downloadToken), cancellationToken);
+									? await SeedSegmentAsync(segment, existingSegments, DownloadAsync, cancellationToken)
+									: await _mergeImporter.ImportAsync(_source, segment, DownloadAsync, cancellationToken);
+								// A false result without a download is an already-completed segment, not a missing download.
+								complete = replicated || !downloadStarted;
 								if (replicated)
 								{
 									Interlocked.Increment(ref completed);
+									_replicationCompleted.Add(1, new KeyValuePair<string, object?>("replicator", _name), new KeyValuePair<string, object?>("namespace", _namespace));
 								}
 							}
 							catch (Exception exception) when (exception is not OperationCanceledException)
 							{
 								_logger.LogError(exception, "{Name} failed to replicate segment {Segment} for {Keyspace}/{Prefix}; the next discovery will retry it", _name, segment.SegmentId, segment.Keyspace, segment.Prefix);
 							}
+							finally
+							{
+								_progress.FinishSegment(segment, complete);
+							}
 						}
+						_progress.FinishInventory(type, partition);
 					}
 					catch (Exception exception) when (exception is not OperationCanceledException)
 					{
@@ -292,7 +315,7 @@ namespace Jupiter.Implementation
 			return (completed, newest);
 		}
 
-		private async Task<bool> SeedSegmentAsync(DataStoreSegmentReplicationLogEvent segment, HashSet<(string Path, long Size)> existingSegments, CancellationToken cancellationToken)
+		private async Task<bool> SeedSegmentAsync(DataStoreSegmentReplicationLogEvent segment, HashSet<(string Path, long Size)> existingSegments, Func<FileInfo, CancellationToken, Task<bool>> download, CancellationToken cancellationToken)
 		{
 			string fileName = $"{segment.SegmentId}.bulk";
 			if (existingSegments.Contains((fileName, segment.Size)))
@@ -303,7 +326,7 @@ namespace Jupiter.Implementation
 			FileInfo temporary = new(Path.Combine(Path.GetTempPath(), $"datastore-seed-{Guid.NewGuid():N}.bulk"));
 			try
 			{
-				if (!await DownloadSegmentToFileAsync(segment, temporary, cancellationToken))
+				if (!await download(temporary, cancellationToken))
 				{
 					return false;
 				}
@@ -500,6 +523,7 @@ namespace Jupiter.Implementation
 
 			await _replicationTokenSource.CancelAsync();
 			await _replicationFinishedEvent.WaitOneAsync();
+			_progress.Stop();
 		}
 
 		public ReplicatorState State => _replicationState;
@@ -521,6 +545,222 @@ namespace Jupiter.Implementation
 
 			LastEvent = null;
 			LastBucket = null;
+		}
+	}
+
+	/// <summary>Observes existing replication sweeps without retaining inventories or issuing storage requests.</summary>
+	internal sealed class DataStoreReplicationProgress : IDisposable
+	{
+		private readonly object _lock = new();
+		private readonly Meter _meter;
+		private readonly TimeProvider _clock;
+		private readonly Dictionary<TableType, TableProgress> _tables;
+		private bool _active;
+
+		public DataStoreReplicationProgress(Meter meter, string replicator, string ns, IEnumerable<TableType> types, TimeProvider? clock = null)
+		{
+			_clock = clock ?? TimeProvider.System;
+			_tables = types.Distinct().ToDictionary(type => type, type => new TableProgress(new[]
+			{
+				new KeyValuePair<string, object?>("replicator", replicator),
+				new KeyValuePair<string, object?>("namespace", ns),
+				new KeyValuePair<string, object?>("datastore.table_type", type.ToString()),
+			}));
+			// Observable callbacks must stop retaining the replicator when its lifetime ends.
+			_meter = new Meter(meter.Name, meter.Version, meter.Tags, meter.Scope);
+			_meter.CreateObservableGauge("datastore-replication.oldest-outstanding-age", () => Observe(Metric.OutstandingAge), "s",
+				"Age of the oldest known unresolved segment; zero is emitted only after full inventory coverage.");
+			_meter.CreateObservableGauge("datastore-replication.inventory-age", () => Observe(Metric.InventoryAge), "s",
+				"Age of the oldest discovery/listing request backing the table view; absent until all discovered partitions have an inventory baseline.");
+			_meter.CreateObservableGauge("datastore-replication.inventory-coverage", () => Observe(Metric.Coverage), "1",
+				"Fraction of discovered partitions fully examined in this sweep; zero until discovery succeeds. Segment failures still count as examined.");
+		}
+
+		public void BeginSweep()
+		{
+			lock (_lock)
+			{
+				_active = true;
+				foreach (TableProgress table in _tables.Values)
+				{
+					table.Discovered = false;
+					foreach (PartitionProgress partition in table.Partitions.Values)
+					{
+						partition.Examined = false;
+					}
+				}
+			}
+		}
+
+		public void Discover(TableType type, HashSet<DataStoreReplicationPartition> partitions, DateTimeOffset started)
+		{
+			lock (_lock)
+			{
+				TableProgress table = _tables[type];
+				foreach (DataStoreReplicationPartition removed in table.Partitions.Keys.Where(key => !partitions.Contains(key)).ToArray())
+				{
+					table.Partitions.Remove(removed);
+				}
+				foreach (DataStoreReplicationPartition key in partitions)
+				{
+					table.Partitions.TryAdd(key, new());
+				}
+				table.DiscoveryStarted = started;
+				table.Discovered = true;
+			}
+		}
+
+		public void BeginInventory(TableType type, DataStoreReplicationPartition key, IReadOnlyList<DataStoreSegmentReplicationLogEvent> inventory, DateTimeOffset started)
+		{
+			lock (_lock)
+			{
+				PartitionProgress partition = _tables[type].Partitions[key];
+				DataStoreSegmentId? previous = partition.Oldest;
+				partition.Previous = previous.HasValue && inventory.Any(segment => segment.SegmentId == previous.Value) ? previous : null;
+				partition.Failed = null;
+				partition.InFlight = null;
+				partition.Examined = false;
+				partition.InventoryStarted = started;
+			}
+		}
+
+		public void Pending(DataStoreSegmentReplicationLogEvent segment)
+		{
+			lock (_lock)
+			{
+				_tables[segment.Type].Partitions[new(segment.Keyspace, segment.Prefix)].InFlight = segment.SegmentId;
+			}
+		}
+
+		public void FinishSegment(DataStoreSegmentReplicationLogEvent segment, bool complete)
+		{
+			lock (_lock)
+			{
+				PartitionProgress partition = _tables[segment.Type].Partitions[new(segment.Keyspace, segment.Prefix)];
+				partition.InFlight = null;
+				if (complete)
+				{
+					if (partition.Previous == segment.SegmentId)
+					{
+						partition.Previous = null;
+					}
+				}
+				else
+				{
+					partition.Failed = Earlier(partition.Failed, segment.SegmentId);
+				}
+			}
+		}
+
+		public void FinishInventory(TableType type, DataStoreReplicationPartition key)
+		{
+			lock (_lock)
+			{
+				PartitionProgress partition = _tables[type].Partitions[key];
+				partition.Previous = null;
+				partition.Examined = true;
+			}
+		}
+
+		public void Stop()
+		{
+			lock (_lock)
+			{
+				_active = false;
+			}
+		}
+
+		private List<Measurement<double>> Observe(Metric metric)
+		{
+			List<Measurement<double>> measurements = new();
+			lock (_lock)
+			{
+				if (!_active)
+				{
+					return measurements;
+				}
+				DateTimeOffset now = _clock.GetUtcNow();
+				foreach (TableProgress table in _tables.Values)
+				{
+					double coverage = !table.Discovered ? 0 : table.Partitions.Count == 0 ? 1 :
+						(double)table.Partitions.Values.Count(partition => partition.Examined) / table.Partitions.Count;
+					double? value = null;
+					if (metric == Metric.Coverage)
+					{
+						value = coverage;
+					}
+					else if (metric == Metric.InventoryAge)
+					{
+						DateTimeOffset? oldestInventory = table.DiscoveryStarted;
+						foreach (PartitionProgress partition in table.Partitions.Values)
+						{
+							if (!partition.InventoryStarted.HasValue)
+							{
+								oldestInventory = null;
+								break;
+							}
+							if (partition.InventoryStarted < oldestInventory)
+							{
+								oldestInventory = partition.InventoryStarted;
+							}
+						}
+						if (oldestInventory.HasValue)
+						{
+							value = Math.Max(0, (now - oldestInventory.Value).TotalSeconds);
+						}
+					}
+					else
+					{
+						DataStoreSegmentId? oldest = null;
+						foreach (PartitionProgress partition in table.Partitions.Values)
+						{
+							oldest = Earlier(oldest, partition.Oldest);
+						}
+						if (oldest.HasValue)
+						{
+							value = Math.Max(0, (now - oldest.Value.AsTimeOffset()).TotalSeconds);
+						}
+						else if (coverage == 1)
+						{
+							value = 0;
+						}
+					}
+					if (value.HasValue)
+					{
+						measurements.Add(new(value.Value, table.Tags));
+					}
+				}
+			}
+			return measurements;
+		}
+
+		private static DataStoreSegmentId? Earlier(DataStoreSegmentId? left, DataStoreSegmentId? right)
+			=> !left.HasValue || (right.HasValue && right.Value.CompareTo(left.Value) < 0) ? right : left;
+
+		public void Dispose()
+		{
+			Stop();
+			_meter.Dispose();
+		}
+
+		private enum Metric { OutstandingAge, InventoryAge, Coverage }
+
+		private sealed class TableProgress(KeyValuePair<string, object?>[] tags)
+		{
+			public KeyValuePair<string, object?>[] Tags { get; } = tags;
+			public Dictionary<DataStoreReplicationPartition, PartitionProgress> Partitions { get; } = new();
+			public DateTimeOffset? DiscoveryStarted { get; set; }
+			public bool Discovered { get; set; }
+		}
+
+		private sealed class PartitionProgress
+		{
+			public DataStoreSegmentId? Previous { get; set; }
+			public DataStoreSegmentId? Failed { get; set; }
+			public DataStoreSegmentId? InFlight { get; set; }
+			public DateTimeOffset? InventoryStarted { get; set; }
+			public bool Examined { get; set; }
+			public DataStoreSegmentId? Oldest => Earlier(Previous, Earlier(Failed, InFlight));
 		}
 	}
 }

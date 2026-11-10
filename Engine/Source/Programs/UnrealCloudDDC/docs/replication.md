@@ -318,7 +318,12 @@ Replication metrics are exported through OTLP; see [Operations](operations.md#me
 | `replication.active` | Legacy Refs measurements; not used by Blobs. |
 | `blob-replication.active`, `blob-replication.attempts` | Blob transfer activity and attempts. Activity alone does not establish successful catch-up. |
 | `blob-replication.queue-length` | Distance in replication time buckets, not seconds or an event count. |
-| `datastore-replication.active`, `datastore-replication.attempts` | Metadata-segment replication activity. Compare retained source/destination segments and verify reads. |
+| `datastore-replication.completed` | Successful metadata-segment completion counter for Merge and Seed, tagged by `replicator` and `namespace`; use its rate for segments per second. Skips and failures are excluded. |
+| `datastore-replication.attempts` | Replicator heartbeats and segment visits, including skips; does not measure successful throughput or lag. |
+| `datastore-replication.oldest-outstanding-age` | Oldest known unresolved segment age in seconds; partial until inventory coverage reaches 1. |
+| `datastore-replication.inventory-coverage`, `datastore-replication.inventory-age` | Fraction of discovered partitions examined in the sweep, and age in seconds of the oldest discovery/listing backing the view. Use both to assess lag; missing lag is unknown, not zero. |
+
+The DataStore gauges are tagged by `replicator`, `namespace`, and `datastore.table_type` and reuse the existing replication loop. They describe retained, published segments; see [DataStore metrics](datastore.md#observability-and-routine-operation) for coverage, freshness, and retention limitations.
 
 Inspect each named replicator through the [state API](#replicator-state-control-api), compare its last processed bucket/event with the source and current time, and correlate stalls with transfer errors. For DataStore, the saved high-water mark does not limit the next pass; every retained segment is considered again. Test actual refs and payloads in the destination before declaring recovery complete.
 
