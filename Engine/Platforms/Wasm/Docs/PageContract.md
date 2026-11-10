@@ -58,6 +58,11 @@ Emscripten aborts and script errors are reported (kind `abort` or `page`) as wel
 
 **Error cards:** `device-lost` and `out-of-memory` have their own text; the page picks them from the engine's `ue-error`
 `{kind}` event, from the engine's lines (`WEBGPU ERROR device lost`, `Ran out of memory`) or from Emscripten's abort text.
+`network` (UE-411928): a page failure whose message is a browser's fetch error (`TypeError: Failed to fetch`, Firefox's
+`NetworkError when attempting to fetch resource`, Safari's `Load failed`, a body's `network error`), such as the game's module
+whose download the host or the connection cut off, gets the headline "The connection was lost." and "The connection to the
+game server was lost while the game was downloading. Reload to continue the download.", with the browser's message under it
+and a `UE_RUN ERROR {"kind":"network",...}` line. Engine lines are not matched. Both texts are `wasm-strings.js` keys.
 
 ## Query parameters
 
@@ -351,7 +356,7 @@ The page posts the `wasm-cache.json` it read to the worker (`{type: 'bind', file
 that page, and its Workers (matched to the newest live page when they first ask), from that list, keeps the bindings in its
 cache across restarts, and prunes only files that neither the current list nor a live page's list names: a tab keeps its
 build across a deploy. A file is stored as complete only when its bytes hash to the list's sha1. A list that cannot be
-fetched falls back to the last good one (one retry per 10 s). A file over 1 GiB, and every file not yet cached after a store failed for lack of room, is read from the network as ranges and never stored (`SW UNCACHED`, `SW STORE_BROKEN`, logged once). A read whose Blob cannot be read goes to the network (`SW READ_FAILED`). Every network read of a listed file, whole or a range, asks for its versioned URL (`<url>?v=<sha1>`, the URL its whole-file load asks for), never the bare one. `{"sw": "off"}` in `wasm-cache.json` turns the worker off
+fetched falls back to the last good one (one retry per 10 s). A file over 1 GiB, and every file not yet cached after a store failed for lack of room, is read from the network as ranges and never stored (`SW UNCACHED`, `SW STORE_BROKEN`, logged once). A read whose Blob cannot be read goes to the network (`SW READ_FAILED`). Every network read of a listed file, whole or a range, asks for its versioned URL (`<url>?v=<sha1>`, the URL its whole-file load asks for), never the bare one. A file whose whole-file load failed is read from the network for the rest of the worker's life, except a load the network broke (no response, or a body that stopped with a read error): the next page load (its navigation, or its `bind` after a hard reload) loads it again once (`SW RETRY`), and every read of that page joins the one load (UE-411927: a reload in the same session downloaded the module twice). A load an earlier visit cut off resumes after its stored 8 MiB pieces with a Range request (`SW RESUME`), which hosts answer without `Content-Encoding`: it resumes only when the identity bytes left are fewer than the file's whole Brotli (`br` in `wasm-cache.json`), else the `.br` loads again from byte 0 over the kept pieces (`SW RESUME_SKIPPED`). Pieces a worker stores count for its own later loads too. `SW ERROR` counts decoded bytes (`after <n> of <size> decoded bytes`) and names the response's wire size apart (`on the wire: br, the whole .br, <br> bytes` or `identity, <n> identity bytes`). `{"sw": "off"}` in `wasm-cache.json` turns the worker off
 (and the isolation fallback with it). A file split into `parts` needs the worker: without it the page stops with a message. A `"late"` file must not be split (`check_stage.py` refuses it): before the release the worker reads a late file as ranges of its own URL, which a host of its parts does not serve, until the list records where each part starts.
 A range read of a file whose whole-file load is in flight (`?swranges=net`, the default) is answered from the arriving bytes
 when they are in, or soon: it waits when the file is 4 MiB or less and loaded as one stream (no staged head, body or tail:
