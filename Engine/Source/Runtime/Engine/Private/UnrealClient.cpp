@@ -2630,6 +2630,15 @@ ENGINE_API void DrawHDRViewportDebugInfo(const FViewport& InViewport, FCanvas& C
 	}
 
 	DrawLine(TEXT("Scene HDR:"), InViewport.GetSceneHDREnabled() ? TEXT("Enabled") : TEXT("Disabled"));
+
+	// Reports the requested setting; the renderer may bypass it for unsupported views.
+	static const IConsoleVariable* const CVarHDRDisplaySDRScene = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.Display.SDRScene"));
+	if (CVarHDRDisplaySDRScene != nullptr)
+	{
+		DrawLine(TEXT("SDR Scene Request:"), FString::Printf(TEXT("%d (set by %s)"),
+			CVarHDRDisplaySDRScene->GetInt(), GetConsoleVariableSetByName(CVarHDRDisplaySDRScene->GetFlags())));
+	}
+
 	DrawLine(TEXT("Output Format:"), GetDisplayOutputFormatDebugName(InViewport.GetDisplayOutputFormat()));
 	DrawLine(TEXT("Color Gamut:"), GetDisplayColorGamutDebugName(InViewport.GetDisplayColorGamut()));
 
