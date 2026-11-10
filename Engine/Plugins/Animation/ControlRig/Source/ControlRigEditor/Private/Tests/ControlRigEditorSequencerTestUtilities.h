@@ -441,7 +441,7 @@ namespace UE::ControlRigEditor::Tests
 		return Track ? Track->GetControlRig() : nullptr;
 	}
 
-	/** Sets the current Sequencer's key interpolation in memory only while alive and restores its Sequencer settings after. */
+	/** Sets the current Sequencer's (or InSettings') key interpolation in memory only while alive and restores those Sequencer settings after. */
 	struct FScopedKeyInterpolation
 	{
 		explicit FScopedKeyInterpolation(EMovieSceneKeyInterpolation InInterpolation)
@@ -451,6 +451,22 @@ namespace UE::ControlRigEditor::Tests
 				RestoreSettings.Emplace(Sequencer->GetSequencerSettings());
 				RestoreSettings->SetTransient(TEXT("KeyInterpolation"), InInterpolation);
 			}
+		}
+
+		/** Sets InSettings' key interpolation; no Sequencer needs to be open. */
+		FScopedKeyInterpolation(USequencerSettings* InSettings, EMovieSceneKeyInterpolation InInterpolation)
+		{
+			if (InSettings)
+			{
+				RestoreSettings.Emplace(InSettings);
+				RestoreSettings->SetTransient(TEXT("KeyInterpolation"), InInterpolation);
+			}
+		}
+
+		/** The Sequencer settings every Level Sequence Editor's Sequencer uses. */
+		static USequencerSettings* GetLevelSequenceEditorSettings()
+		{
+			return USequencerSettingsContainer::GetOrCreate<USequencerSettings>(TEXT("LevelSequenceEditor"));
 		}
 
 		TOptional<FScopedConfigRestore> RestoreSettings;
