@@ -3,13 +3,11 @@
 #include "Widgets/AssetDataItemAttributeWidget.h"
 
 #include "AssetRegistry/AssetData.h"
-#include "Experimental/ContentBrowserExtensionUtils.h"
 #include "Internationalization/Text.h"
 #include "TedsAssetDataColumns.h"
 #include "TedsAssetDataHelper.h"
 #include "TedsAssetDataStructs.h"
 #include "UObject/NameTypes.h"
-#include "UObject/Object.h"
 #include "Widgets/SNullWidget.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDataItemAttributeWidget)
@@ -74,7 +72,6 @@ TSharedPtr<SWidget> FItemAttributeWidgetConstructorBase::CreateWidget(
 		{
 			AttributeBase = TextColumn;
 			ValueText = TextColumn->Value;
-			ValueString = TextColumn->Value.ToString();
 			bValueAlreadyFormatted = true;
 		}
 	}
@@ -96,12 +93,11 @@ TSharedPtr<SWidget> FItemAttributeWidgetConstructorBase::CreateWidget(
 
 	const UE::Editor::AssetData::FItemAttributeMetadata& Metadata = *AttributeBase->AttributeMetadata;
 
-	if (Metadata.TagType == UObject::FAssetRegistryTag::TT_Hidden || Metadata.DisplayName.IsEmpty())
+	if (bValueAlreadyFormatted)
 	{
-		return SNullWidget::NullWidget;
+		ValueText = TedsAssetDataHelper::GetAssetTagDisplayValue(Metadata, ValueText);
 	}
-
-	if (!bValueAlreadyFormatted)
+	else
 	{
 		FAssetData AssetDataForFallback;
 		if (const FAssetDataColumn_Experimental* AssetDataColumn = DataStorage->GetColumn<FAssetDataColumn_Experimental>(TargetRow))
@@ -109,18 +105,12 @@ TSharedPtr<SWidget> FItemAttributeWidgetConstructorBase::CreateWidget(
 			AssetDataForFallback = AssetDataColumn->AssetData;
 		}
 
-		ValueText = UE::Editor::ContentBrowser::ExtensionUtils::FormatAssetTagValueForDisplay(
-			Metadata.TagType, Metadata.DisplayFlags, ValueString, AssetDataForFallback, AttributeName);
+		ValueText = TedsAssetDataHelper::GetAssetTagDisplayValue(Metadata, ValueString, AssetDataForFallback, AttributeName);
 	}
 
 	if (ValueText.IsEmpty())
 	{
 		return SNullWidget::NullWidget;
-	}
-
-	if (!Metadata.Suffix.IsEmpty())
-	{
-		ValueText = FText::Format(LOCTEXT("DisplayTagSuffixFmt", "{0} {1}"), ValueText, Metadata.Suffix);
 	}
 
 	return MakeBody(Metadata.DisplayName, ValueText, DataStorage, WidgetRow);

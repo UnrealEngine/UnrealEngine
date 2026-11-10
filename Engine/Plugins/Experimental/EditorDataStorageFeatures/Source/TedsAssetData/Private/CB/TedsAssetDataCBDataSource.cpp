@@ -216,6 +216,11 @@ void FTedsAssetDataCBDataSource::EnableMetadataStorage(bool bEnable)
 	}
 }
 
+bool FTedsAssetDataCBDataSource::IsMetadataStorageEnabled() const
+{
+	return bPopulateMetadataColumns;
+}
+
 bool FTedsAssetDataCBDataSource::SupportsBornCompleteRows() const
 {
 	return !bPopulateMetadataColumns;

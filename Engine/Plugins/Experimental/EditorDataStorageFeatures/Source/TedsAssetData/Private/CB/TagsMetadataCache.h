@@ -10,6 +10,8 @@
 #include "UObject/TopLevelAssetPath.h"
 #include "UObject/NameTypes.h"
 
+class UClass;
+
 namespace UE::Editor::AssetData::Private
 {
 class FTagsMetadataCache
@@ -28,9 +30,13 @@ public:
 	};
 
 
-	void CacheClass(FTopLevelAssetPath InClassName);
+	/** Builds the tag cache for the class. Returns null when the class is not loaded. */
+	const FClassPropertiesCache* CacheClass(FTopLevelAssetPath InClassName);
 
 	const FClassPropertiesCache* FindCacheForClass(FTopLevelAssetPath InClassName) const;
+
+	/** Cached tags for the class, built on first request. */
+	const FClassPropertiesCache* FindOrCacheClass(FTopLevelAssetPath InClassName);
 
 	template<typename TContainer>
 	void BatchCacheClasses(const TContainer& InClasses)
@@ -44,7 +50,9 @@ public:
 	}
 
 	private:
-		TMap<FTopLevelAssetPath, FClassPropertiesCache> ClassPathToCachedClass;
+		const FClassPropertiesCache* CacheClass(const UClass* InClass);
+
+		TMap<FTopLevelAssetPath, TSharedPtr<FClassPropertiesCache>> ClassPathToCachedClass;
 };
 
 }

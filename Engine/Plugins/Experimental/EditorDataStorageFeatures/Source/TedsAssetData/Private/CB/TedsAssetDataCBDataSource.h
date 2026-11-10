@@ -37,6 +37,7 @@ public:
 
 	// Toggle the storage of the metadata from the asset registry into teds
 	void EnableMetadataStorage(bool bEnable);
+	bool IsMetadataStorageEnabled() const;
 
 	// Column values computed up front so a bulk-populated row never changes archetype after creation.
 	struct FBornCompleteAssetColumns

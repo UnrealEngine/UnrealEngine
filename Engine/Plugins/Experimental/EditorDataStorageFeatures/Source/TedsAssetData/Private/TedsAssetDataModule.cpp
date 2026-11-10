@@ -2,7 +2,9 @@
 
 #include "TedsAssetDataModule.h"
 
+#include "CB/TagsMetadataCache.h"
 #include "CB/TedsAssetDataCBDataSource.h"
+#include "CoreGlobals.h"
 #include "DataStorage/Features.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "HAL/IConsoleManager.h"
@@ -104,6 +106,11 @@ bool FTedsAssetDataModule::IsTedsAssetRegistryStorageEnabled() const
 	return AssetRegistryStorage.IsValid();
 }
 
+bool FTedsAssetDataModule::IsAssetDataMetadataStorageEnabled() const
+{
+	return AssetDataCBDataSource && AssetDataCBDataSource->IsMetadataStorageEnabled();
+}
+
 void FTedsAssetDataModule::ProcessDependentEvents()
 {
 	if (Private::FTedsAssetData* Storage = AssetRegistryStorage.Get())
@@ -143,5 +150,16 @@ void FTedsAssetDataModule::DisableAssetDataMetadataStorage()
 FSimpleMulticastDelegate& FTedsAssetDataModule::OnAssetRegistryStorageInit()
 {
 	return OnAssetRegistryStorageInitDelegate;
+}
+
+Private::FTagsMetadataCache& FTedsAssetDataModule::GetTagsMetadataCache()
+{
+	check(IsInGameThread());
+
+	if (!TagsMetadataCache)
+	{
+		TagsMetadataCache = MakeUnique<Private::FTagsMetadataCache>();
+	}
+	return *TagsMetadataCache;
 }
 }// namespace UE::Editor::AssetData

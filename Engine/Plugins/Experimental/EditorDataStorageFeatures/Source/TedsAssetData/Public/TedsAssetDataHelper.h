@@ -6,6 +6,7 @@
 #include "Containers/UnrealString.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Framework/Views/ITypedTableView.h"
+#include "Internationalization/Text.h"
 #include "Layout/Margin.h"
 #include "Misc/Attribute.h"
 #include "Styling/StyleColors.h"
@@ -13,8 +14,14 @@
 #include "UObject/NameTypes.h"
 
 class SWidget;
+struct FAssetData;
 struct FSlateBrush;
 enum class EThumbnailSize : uint8;
+
+namespace UE::Editor::AssetData
+{
+	struct FItemAttributeMetadata;
+}
 
 namespace UE::TedsAssetData
 {
@@ -62,6 +69,12 @@ namespace TedsAssetDataHelper
 
 	/** Display name for a thumbnail size. */
 	TEDSASSETDATA_API FText ThumbnailSizeToDisplayName(EThumbnailSize InThumbnailSize);
+
+	/**
+	 * Text shown for one asset registry tag value, or empty text when the tag is hidden, unnamed, or has no value to show.
+	 */
+	TEDSASSETDATA_API FText GetAssetTagDisplayValue(const UE::Editor::AssetData::FItemAttributeMetadata& Metadata, const FText& Value);
+	TEDSASSETDATA_API FText GetAssetTagDisplayValue(const UE::Editor::AssetData::FItemAttributeMetadata& Metadata, const FString& RawValue, const FAssetData& AssetData, FName TagName);
 
 	/**
 	 * Structural row builders for asset data widgets

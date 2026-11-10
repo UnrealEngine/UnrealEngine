@@ -2,8 +2,10 @@
 
 #include "TedsAssetDataHelper.h"
 
+#include "AssetRegistry/AssetData.h"
 #include "AssetThumbnail.h"
 #include "ContentBrowserModule.h"
+#include "Experimental/ContentBrowserExtensionUtils.h"
 #include "Fonts/SlateFontInfo.h"
 #include "IContentBrowserSingleton.h"
 #include "Internationalization/Text.h"
@@ -16,6 +18,7 @@
 #include "Templates/UnrealTemplate.h"
 #include "Types/SlateStructs.h"
 #include "TedsAssetDataColumns.h"
+#include "TedsAssetDataStructs.h"
 #include "TedsAssetDataStyle.h"
 #include "TedsAssetDataWidgetColumns.h"
 #include "DataStorage/Features.h"
@@ -188,6 +191,11 @@ namespace UE::TedsAssetData::Private
 	{
 		const ISlateStyle* Style = GetStyleSet();
 		return Style ? Style->GetFloat(ISlateStyle::Join(StyleName, Key), nullptr, Default) : Default;
+	}
+
+	bool IsAssetTagDisplayed(const UE::Editor::AssetData::FItemAttributeMetadata& Metadata)
+	{
+		return Metadata.TagType != UObject::FAssetRegistryTag::TT_Hidden && !Metadata.DisplayName.IsEmpty();
 	}
 
 	// Structural row builders
@@ -416,6 +424,35 @@ namespace TedsAssetDataHelper
 			StyleColor(StyleName, ".LabelColor", FTedsAssetDataStyle::GetDefaultLabelColor()),
 			FOptionalSize(StyleFloat(StyleName, ".IconSize", FTedsAssetDataStyle::GetDefaultIconSize())),
 			StyleMargin(StyleName, ".LabelPadding", FTedsAssetDataStyle::GetDefaultLabelPadding()));
+	}
+
+	FText GetAssetTagDisplayValue(const UE::Editor::AssetData::FItemAttributeMetadata& Metadata, const FText& Value)
+	{
+		if (!IsAssetTagDisplayed(Metadata) || Value.IsEmpty())
+		{
+			return FText::GetEmpty();
+		}
+
+		if (Metadata.Suffix.IsEmpty())
+		{
+			return Value;
+		}
+		return FText::Format(LOCTEXT("DisplayTagSuffixFmt", "{0} {1}"), Value, Metadata.Suffix);
+	}
+
+	FText GetAssetTagDisplayValue(const UE::Editor::AssetData::FItemAttributeMetadata& Metadata, const FString& RawValue, const FAssetData& AssetData, FName TagName)
+	{
+		if (!IsAssetTagDisplayed(Metadata))
+		{
+			return FText::GetEmpty();
+		}
+
+		FText Value;
+		if (!FTextStringHelper::IsComplexText(*RawValue) || !FTextStringHelper::ReadFromBuffer(*RawValue, Value))
+		{
+			Value = UE::Editor::ContentBrowser::ExtensionUtils::FormatAssetTagValueForDisplay(Metadata.TagType, Metadata.DisplayFlags, RawValue, AssetData, TagName);
+		}
+		return GetAssetTagDisplayValue(Metadata, Value);
 	}
 }
 

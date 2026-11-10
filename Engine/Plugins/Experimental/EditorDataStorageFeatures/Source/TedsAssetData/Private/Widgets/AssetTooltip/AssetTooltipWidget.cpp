@@ -17,12 +17,14 @@
 #include "Styling/StyleColors.h"
 #include "Styling/StyleDefaults.h"
 #include "TedsAssetDataColumns.h"
+#include "TedsAssetDataModule.h"
 #include "TedsTableViewerUtils.h"
 #include "TedsTableViewerWidgetColumns.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SNullWidget.h"
 #include "Widgets/SRowToolTip.h"
 #include "Widgets/Text/SRichTextBlock.h"
 #include "Widgets/Text/STextBlock.h"
@@ -48,6 +50,15 @@ namespace AssetTooltipWidget::Private
 			HeaderColumns.Add(TWeakObjectPtr(NativeParentClassColumn));
 		}
 		return HeaderColumns;
+	}
+
+	TConstArrayView<TWeakObjectPtr<const UScriptStruct>> GetLeadingBodyColumns()
+	{
+		static const TArray<TWeakObjectPtr<const UScriptStruct>> LeadingBodyColumns(
+		{
+			TWeakObjectPtr(FVirtualPathColumn_Experimental::StaticStruct())
+		});
+		return LeadingBodyColumns;
 	}
 
 	// Columns that never produce a tooltip cell.
@@ -113,7 +124,16 @@ namespace AssetTooltipWidget::Private
 		}
 
 		DataStorage.AddColumn(WidgetRow, FTypedElementRowReferenceColumn{ .Row = TargetRow });
-		return DataStorageUi.ConstructWidget(WidgetRow, *Cell.Constructor, Arguments);
+		TSharedPtr<SWidget> CellWidget = DataStorageUi.ConstructWidget(WidgetRow, *Cell.Constructor, Arguments);
+
+		// ConstructWidget returns the container, so an empty cell only shows as null content on the widget row.
+		const FTypedElementSlateWidgetReferenceColumn* WidgetReference = DataStorage.GetColumn<FTypedElementSlateWidgetReferenceColumn>(WidgetRow);
+		if (!CellWidget || (WidgetReference && WidgetReference->Widget.Pin() == SNullWidget::NullWidget))
+		{
+			DataStorage.RemoveRow(WidgetRow);
+			return nullptr;
+		}
+		return CellWidget;
 	}
 
 	FSlateWidgetRun::FWidgetRunInfo CreateExpandPromptKeybindWidget(const FTextRunInfo& InRunInfo, const ISlateStyle* InStyle)
@@ -181,21 +201,24 @@ TSharedPtr<SWidget> FAssetTooltipWidgetConstructor::CreateWidget(
 	const RowHandle CellPurposeRow = DataStorageUi->FindPurpose(
 		IUiProvider::FPurposeInfo("General", "Cell", "Tooltip").GeneratePurposeID());
 
-	// Partition the target row's columns: header columns are pinned to the top of the tooltip,
-	// excluded columns never render, and everything else forms the body.
+	// Partition the target row's columns: header columns are pinned to the top of the tooltip, excluded columns never render,
+	// tag columns are skipped unless metadata storage is on since the metadata section built from the asset data covers them,
+	// and everything else forms the body.
 	const TArray<TWeakObjectPtr<const UScriptStruct>> HeaderColumnOrderArray = GetHeaderColumns(*DataStorage);
 	const TConstArrayView<TWeakObjectPtr<const UScriptStruct>> HeaderColumnOrder = HeaderColumnOrderArray;
+	const bool bSkipTagColumns = !UE::Editor::AssetData::FTedsAssetDataModule::GetChecked().IsAssetDataMetadataStorageEnabled();
 	TArray<TWeakObjectPtr<const UScriptStruct>> HeaderColumns;
 	TArray<TWeakObjectPtr<const UScriptStruct>> BodyColumns;
 	DataStorage->ListColumns(TargetRow,
-		[&HeaderColumns, &BodyColumns, HeaderColumnOrder](const UScriptStruct& ColumnType)
+		[&HeaderColumns, &BodyColumns, HeaderColumnOrder, bSkipTagColumns](const UScriptStruct& ColumnType)
 		{
 			const TWeakObjectPtr<const UScriptStruct> Column(&ColumnType);
 			if (HeaderColumnOrder.Contains(Column))
 			{
 				HeaderColumns.Add(Column);
 			}
-			else if (!GetExcludedColumns().Contains(Column))
+			else if (!GetExcludedColumns().Contains(Column)
+				&& !(bSkipTagColumns && ColumnType.IsChildOf(FItemAttributeBaseColumn_Experimental::StaticStruct())))
 			{
 				BodyColumns.Add(Column);
 			}
@@ -208,6 +231,10 @@ TSharedPtr<SWidget> FAssetTooltipWidgetConstructor::CreateWidget(
 			return GetCellSortKey(Lhs, HeaderColumnOrder) < GetCellSortKey(Rhs, HeaderColumnOrder);
 		});
 	TArray<FPendingCellWidget> BodyCells = CollectCellWidgets(*DataStorageUi, CellPurposeRow, BodyColumns, Arguments);
+	BodyCells.StableSort([](const FPendingCellWidget& Lhs, const FPendingCellWidget& Rhs)
+		{
+			return GetCellSortKey(Lhs, GetLeadingBodyColumns()) < GetCellSortKey(Rhs, GetLeadingBodyColumns());
+		});
 
 	TArray<TSharedRef<SWidget>> HeaderWidgets;
 	for (const FPendingCellWidget& HeaderCell : HeaderCells)

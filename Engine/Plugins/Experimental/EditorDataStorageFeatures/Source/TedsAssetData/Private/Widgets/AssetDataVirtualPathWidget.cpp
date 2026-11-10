@@ -12,6 +12,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDataVirtualPathWidget)
 
+#define LOCTEXT_NAMESPACE "AssetDataVirtualPathWidget"
 
 namespace UE::Editor::DataStorage
 {
@@ -75,7 +76,7 @@ namespace UE::Editor::DataStorage
 
 	FText FAssetDataVirtualPathWidgetSorter::GetShortName() const
 	{
-		return NSLOCTEXT("AssetDataVirtualPathWidget", "AssetDataVirtualPathWidgetSorter", "Asset Virtual Path Sorter");
+		return LOCTEXT("AssetDataVirtualPathWidgetSorter", "Asset Virtual Path Sorter");
 	}
 
 	FName FAssetDataVirtualPathWidgetSorter::GetIdentifier() const
@@ -84,10 +85,38 @@ namespace UE::Editor::DataStorage
 	}
 }
 
+namespace AssetDataVirtualPathWidget::Private
+{
+	// Assets show their virtual path; folders show their asset path without the folder name.
+	FText GetPathText(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle TargetRow)
+	{
+		if (DataStorage.HasColumns<FAssetTag>(TargetRow))
+		{
+			if (const FVirtualPathColumn_Experimental* VirtualPathColumn = DataStorage.GetColumn<FVirtualPathColumn_Experimental>(TargetRow))
+			{
+				FString VirtualPathString = VirtualPathColumn->VirtualPath.ToString();
+				VirtualPathString = TedsAssetDataHelper::RemoveSlashFromStart(VirtualPathString);
+				return FText::FromString(VirtualPathString);
+			}
+		}
+		else if (const FAssetPathColumn_Experimental* AssetPathColumn = DataStorage.GetColumn<FAssetPathColumn_Experimental>(TargetRow))
+		{
+			FString AssetPathString = AssetPathColumn->Path.ToString();
+			AssetPathString = TedsAssetDataHelper::RemoveSlashFromStart(AssetPathString);
+			AssetPathString = TedsAssetDataHelper::RemoveAllFromLastSlash(AssetPathString);
+			return FText::FromString(AssetPathString);
+		}
+		return FText::GetEmpty();
+	}
+} // namespace AssetDataVirtualPathWidget::Private
+
 void UAssetDataVirtualPathWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	DataStorageUi.RegisterWidgetFactory<FAssetDataVirtualPathTooltipWidgetConstructor>(
+		UE::TedsAssetData::AssetWidgetFactoryHelper::FindTooltipPurpose(DataStorageUi),
+		TColumn<FVirtualPathColumn_Experimental>());
 	DataStorageUi.RegisterWidgetFactory<FAssetDataVirtualPathWidgetConstructor>(
 		DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()),
 		TColumn<FVirtualPathColumn_Experimental>() || TColumn<FAssetPathColumn_Experimental>());
@@ -104,28 +133,7 @@ TSharedPtr<SWidget> FAssetDataVirtualPathWidgetConstructor::CreateWidget(UE::Edi
 {
 	static const FMargin ColumnItemPadding(5, 0, 5, 0);
 
-	bool bIsAsset = DataStorage->HasColumns<FAssetTag>(TargetRow);
-	TAttribute<FText> PathText = FText::GetEmpty();
-
-	if (bIsAsset)
-	{
-		if (const FVirtualPathColumn_Experimental* VirtualPathColumn = DataStorage->GetColumn<FVirtualPathColumn_Experimental>(TargetRow))
-		{
-			FString VirtualPathString = VirtualPathColumn->VirtualPath.ToString();
-			VirtualPathString = TedsAssetDataHelper::RemoveSlashFromStart(VirtualPathString);
-			PathText = FText::FromString(VirtualPathString);
-		}
-	}
-	else
-	{
-		if (const FAssetPathColumn_Experimental* AssetPathColumn = DataStorage->GetColumn<FAssetPathColumn_Experimental>(TargetRow))
-		{
-			FString AssetPathString = AssetPathColumn->Path.ToString();
-			AssetPathString = TedsAssetDataHelper::RemoveSlashFromStart(AssetPathString);
-			AssetPathString = TedsAssetDataHelper::RemoveAllFromLastSlash(AssetPathString);
-			PathText = FText::FromString(AssetPathString);
-		}
-	}
+	const FText PathText = AssetDataVirtualPathWidget::Private::GetPathText(*DataStorage, TargetRow);
 
 	return SNew(SBox)
 			.Padding(ColumnItemPadding)
@@ -146,3 +154,21 @@ TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> FAsset
 			MakeShared<FAssetDataVirtualPathWidgetSorter>()
 		});
 }
+
+FAssetDataVirtualPathTooltipWidgetConstructor::FAssetDataVirtualPathTooltipWidgetConstructor()
+	: FSimpleWidgetConstructor(StaticStruct())
+{
+}
+
+TSharedPtr<SWidget> FAssetDataVirtualPathTooltipWidgetConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	static const FName TooltipStyle("Tooltip");
+	return TedsAssetDataHelper::MakeHorizontalLabelValueRow(
+		LOCTEXT("TooltipPathLabel", "Path"),
+		AssetDataVirtualPathWidget::Private::GetPathText(*DataStorage, TargetRow),
+		TooltipStyle);
+}
+
+#undef LOCTEXT_NAMESPACE

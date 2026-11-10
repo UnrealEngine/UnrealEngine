@@ -11,6 +11,7 @@ namespace UE::Editor::AssetData
 
 namespace Private
 {
+	class FTagsMetadataCache;
 	class FTedsAssetData;
 	class FTedsAssetDataCBDataSource;
 } // namespace Private
@@ -28,7 +29,11 @@ public:
 	bool IsTedsAssetRegistryStorageEnabled() const;
 	void EnableAssetDataMetadataStorage();
 	void DisableAssetDataMetadataStorage();
+	bool IsAssetDataMetadataStorageEnabled() const;
 	FSimpleMulticastDelegate& OnAssetRegistryStorageInit();
+
+	/** Per-class asset registry tag metadata. Game thread only. */
+	Private::FTagsMetadataCache& GetTagsMetadataCache();
 
 	/**
 	 * Process now any pending event that might make the Teds database out of sync with the asset registry.
@@ -41,6 +46,7 @@ private:
 
 	TUniquePtr<Private::FTedsAssetDataCBDataSource> AssetDataCBDataSource;
 	TUniquePtr<Private::FTedsAssetData> AssetRegistryStorage;
+	TUniquePtr<Private::FTagsMetadataCache> TagsMetadataCache;
 	FSimpleMulticastDelegate OnAssetRegistryStorageInitDelegate;
 };
 

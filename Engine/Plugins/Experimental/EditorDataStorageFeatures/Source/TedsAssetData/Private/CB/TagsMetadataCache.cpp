@@ -10,78 +10,104 @@
 namespace UE::Editor::AssetData::Private
 {
 
-void FTagsMetadataCache::CacheClass(FTopLevelAssetPath InClassName)
+namespace TagsMetadataCache::Private
 {
-	UClass* FoundClass = FindObject<UClass>(InClassName);
-
-	if (!FoundClass)
+/** The class may have been renamed since the asset registry recorded its path. */
+UClass* FindClassFollowingRedirects(FTopLevelAssetPath InClassName)
+{
+	if (UClass* FoundClass = FindObject<UClass>(InClassName))
 	{
-		// Look for class redirectors
-		FString NewPath = FLinkerLoad::FindNewPathNameForClass(InClassName.ToString(), false);
-		if (!NewPath.IsEmpty())
-		{
-			FoundClass = FindObject<UClass>(nullptr, *NewPath);
-		}
+		return FoundClass;
 	}
 
-	if (FoundClass)
+	const FString NewPath = FLinkerLoad::FindNewPathNameForClass(InClassName.ToString(), false);
+	return NewPath.IsEmpty() ? nullptr : FindObject<UClass>(nullptr, *NewPath);
+}
+}
+
+const FTagsMetadataCache::FClassPropertiesCache* FTagsMetadataCache::CacheClass(FTopLevelAssetPath InClassName)
+{
+	const UClass* FoundClass = TagsMetadataCache::Private::FindClassFollowingRedirects(InClassName);
+	return FoundClass ? CacheClass(FoundClass) : nullptr;
+}
+
+const FTagsMetadataCache::FClassPropertiesCache* FTagsMetadataCache::CacheClass(const UClass* FoundClass)
+{
+	TSharedRef<FClassPropertiesCache> ClassProperties = MakeShared<FClassPropertiesCache>();
+
+	const UObject* CDO = FoundClass->GetDefaultObject();
+	FAssetRegistryTagsContextData TagsContext(CDO, EAssetRegistryTagsCaller::Uncategorized);
+	CDO->GetAssetRegistryTags(TagsContext);
+
+	TMap<FName, UObject::FAssetRegistryTagMetadata> TagsMetadata;
+	CDO->GetAssetRegistryTagMetadata(TagsMetadata);
+
+	ClassProperties->TagNameToCachedProperty.Reserve(TagsContext.Tags.Num());
+
+	for (const TPair<FName, UObject::FAssetRegistryTag>& TagPair : TagsContext.Tags)
 	{
-		FClassPropertiesCache ClassProperties;
-		FTopLevelAssetPath ClassPath(FoundClass);
+		TSharedPtr< UE::Editor::AssetData::FItemAttributeMetadata> TagCache = MakeShared<UE::Editor::AssetData::FItemAttributeMetadata>();
+		ClassProperties->TagNameToCachedProperty.Add(TagPair.Key, TagCache);
+		TagCache->TagType = TagPair.Value.Type;
+		TagCache->DisplayFlags = TagPair.Value.DisplayFlags;
 
-		const UObject* CDO = FoundClass->GetDefaultObject();
-		FAssetRegistryTagsContextData TagsContext(CDO, EAssetRegistryTagsCaller::Uncategorized);
-		CDO->GetAssetRegistryTags(TagsContext);
-
-		TMap<FName, UObject::FAssetRegistryTagMetadata> TagsMetadata;
-		CDO->GetAssetRegistryTagMetadata(TagsMetadata);
-
-		ClassProperties.TagNameToCachedProperty.Reserve(TagsContext.Tags.Num());
-
-		for (const TPair<FName, UObject::FAssetRegistryTag>& TagPair : TagsContext.Tags)
+		if (const UObject::FAssetRegistryTagMetadata* TagMetaData = TagsMetadata.Find(TagPair.Key))
 		{
-			TSharedPtr< UE::Editor::AssetData::FItemAttributeMetadata> TagCache = MakeShared<UE::Editor::AssetData::FItemAttributeMetadata>();
-			ClassProperties.TagNameToCachedProperty.Add(TagPair.Key, TagCache);
-			TagCache->TagType = TagPair.Value.Type;
-			TagCache->DisplayFlags = TagPair.Value.DisplayFlags;
+			TagCache->DisplayName = TagMetaData->DisplayName;
+			TagCache->TooltipText = TagMetaData->TooltipText;
+			TagCache->Suffix = TagMetaData->Suffix;
+			TagCache->ImportantValue = TagMetaData->ImportantValue;
+		}
+		else
+		{
+			// If the tag name corresponds to a property name, use the property tooltip
+			const FProperty* Property = FindFProperty<FProperty>(FoundClass, TagPair.Key);
+			TagCache->TooltipText = Property ? Property->GetToolTipText() : FText::FromString(FName::NameToDisplayString(TagPair.Key.ToString(), false));
+		}
 
-			if (const UObject::FAssetRegistryTagMetadata* TagMetaData = TagsMetadata.Find(TagPair.Key))
+		// Ensure a display name for this tag
+		if (TagCache->DisplayName.IsEmpty())
+		{
+			if (const FProperty* TagField = FindFProperty<FProperty>(FoundClass, TagPair.Key))
 			{
-				TagCache->DisplayName = TagMetaData->DisplayName;
-				TagCache->TooltipText = TagMetaData->TooltipText;
-				TagCache->Suffix = TagMetaData->Suffix;
-				TagCache->ImportantValue = TagMetaData->ImportantValue;
+				// Take the display name from the corresponding property if possible
+				TagCache->DisplayName = TagField->GetDisplayNameText();
 			}
 			else
 			{
-				// If the tag name corresponds to a property name, use the property tooltip
-				const FProperty* Property = FindFProperty<FProperty>(FoundClass, TagPair.Key);
-				TagCache->TooltipText = Property ? Property->GetToolTipText() : FText::FromString(FName::NameToDisplayString(TagPair.Key.ToString(), false));
-			}
-
-			// Ensure a display name for this tag
-			if (TagCache->DisplayName.IsEmpty())
-			{
-				if (const FProperty* TagField = FindFProperty<FProperty>(FoundClass, TagPair.Key))
-				{
-					// Take the display name from the corresponding property if possible
-					TagCache->DisplayName = TagField->GetDisplayNameText();
-				}
-				else
-				{
-					// We have no type information by this point, so no idea if it's a bool :(
-					TagCache->DisplayName = FText::AsCultureInvariant(FName::NameToDisplayString(TagPair.Key.ToString(), /*bIsBool*/false));
-				}
+				// We have no type information by this point, so no idea if it's a bool :(
+				TagCache->DisplayName = FText::AsCultureInvariant(FName::NameToDisplayString(TagPair.Key.ToString(), /*bIsBool*/false));
 			}
 		}
-
-		ClassPathToCachedClass.Add(ClassPath, MoveTemp(ClassProperties));
 	}
+
+	return ClassPathToCachedClass.Add(FTopLevelAssetPath(FoundClass), ClassProperties).Get();
 }
 
 const FTagsMetadataCache::FClassPropertiesCache* FTagsMetadataCache::FindCacheForClass(FTopLevelAssetPath InClassName) const
 {
-	return ClassPathToCachedClass.Find(InClassName);
+	const TSharedPtr<FClassPropertiesCache>* ClassProperties = ClassPathToCachedClass.Find(InClassName);
+	return ClassProperties ? ClassProperties->Get() : nullptr;
+}
+
+const FTagsMetadataCache::FClassPropertiesCache* FTagsMetadataCache::FindOrCacheClass(FTopLevelAssetPath InClassName)
+{
+	if (const FClassPropertiesCache* ClassProperties = FindCacheForClass(InClassName))
+	{
+		return ClassProperties;
+	}
+
+	const UClass* FoundClass = TagsMetadataCache::Private::FindClassFollowingRedirects(InClassName);
+	if (!FoundClass)
+	{
+		return nullptr;
+	}
+
+	if (const FClassPropertiesCache* ClassProperties = FindCacheForClass(FTopLevelAssetPath(FoundClass)))
+	{
+		return ClassProperties;
+	}
+	return CacheClass(FoundClass);
 }
 
 TSharedPtr<UE::Editor::AssetData::FItemAttributeMetadata> FTagsMetadataCache::FClassPropertiesCache::GetCacheForTag(const FName InTagName) const
