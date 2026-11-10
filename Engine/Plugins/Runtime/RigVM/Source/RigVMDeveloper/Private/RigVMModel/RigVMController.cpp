@@ -1614,10 +1614,53 @@ TArray<FString> URigVMController::GetAddNodePythonCommands(
 				{
 					const FString PinPath = GetSchema()->GetSanitizedPinPath(Pin->GetPinPath());
 
+					// When the value holds a member the struct no longer has, the new pin refuses it without an error.
+					// Rebuild the value from the members the struct has, so the new pin accepts it.
+					FString ValueToWrite = DefaultValue;
+					UScriptStruct* ScriptStruct = Pin->GetScriptStruct();
+					const bool bIsRefusedStructValue = ScriptStruct && !Pin->IsValidDefaultValue(DefaultValue);
+					if (bIsRefusedStructValue)
+					{
+						// Import and export with the flags URigVMPin::IsValidDefaultValue imports with, and write member names as the subpins are named
+						const auto RebuildStructValue = [ScriptStruct](const FString& InValue) -> FString
+						{
+							TArray<uint8, TAlignedHeapAllocator<16>> StructBuffer;
+							StructBuffer.AddUninitialized(ScriptStruct->GetStructureSize());
+							ScriptStruct->InitializeDefaultValue(StructBuffer.GetData());
+							ScriptStruct->ImportText(*InValue, StructBuffer.GetData(), nullptr, PPF_UseDeprecatedProperties, nullptr, FString());
+
+							FString RebuiltValue;
+							ScriptStruct->ExportText(RebuiltValue, StructBuffer.GetData(), StructBuffer.GetData(), nullptr, PPF_UseDeprecatedProperties, nullptr);
+							ScriptStruct->DestroyStruct(StructBuffer.GetData());
+							return RebuiltValue;
+						};
+
+						if (Pin->IsArray())
+						{
+							// Rebuild only the elements the element pins refuse, so the other elements keep their values
+							TArray<FString> ElementValues = URigVMPin::SplitDefaultValue(DefaultValue);
+							const TArray<URigVMPin*>& ElementPins = Pin->GetSubPins();
+							for (int32 ElementIndex = 0; ElementIndex < ElementValues.Num(); ++ElementIndex)
+							{
+								const bool bIsRefusedElement = !ElementPins.IsValidIndex(ElementIndex) ||
+									!ElementPins[ElementIndex]->IsValidDefaultValue(ElementValues[ElementIndex]);
+								if (bIsRefusedElement)
+								{
+									ElementValues[ElementIndex] = RebuildStructValue(ElementValues[ElementIndex]);
+								}
+							}
+							ValueToWrite = FString::Printf(TEXT("(%s)"), *FString::Join(ElementValues, TEXT(",")));
+						}
+						else
+						{
+							ValueToWrite = RebuildStructValue(DefaultValue);
+						}
+					}
+
 					Commands.Add(FString::Printf(TEXT("%s.set_pin_default_value('%s', %s)"),
 								*InControllerExpression,
 								*PinPath,
-								*RigVMPythonUtils::StringToPythonString(DefaultValue)));
+								*RigVMPythonUtils::StringToPythonString(ValueToWrite)));
 				}
 
 				TArray<const URigVMPin*> SubPins = { Pin };
