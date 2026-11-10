@@ -23,6 +23,11 @@ public enum UhtVersePropertyTextType
 	CppType,
 
 	/// <summary>
+	/// Same as CppType but wrapped by TVal or TPtr depending on the property flags.
+	/// </summary>
+	WrappedCppType,
+
+	/// <summary>
 	/// The full declaration including UE_VERSE_FIELD, TVal, and TPtr wrapping
 	/// </summary>
 	MemberDecl,
@@ -194,14 +199,10 @@ public abstract class UhtVerseProperty(UhtVerseType outerType)
 	/// <returns>Type tokens of the declaration</returns>
 	private UhtTypeTokensRef CreateTypeTokens(IUhtMessageSite messageSite)
 	{
-		UhtPropertyExportFlags exportFlags = this.GetPropertyExportFlags();
-		string wrapper = exportFlags.HasAnyFlags(UhtPropertyExportFlags.TVal) ? "TVal" : exportFlags.HasAnyFlags(UhtPropertyExportFlags.TPtr) ? "TPtr" : String.Empty;
-		string declaration = wrapper.Length > 0 ? $"{wrapper}<{this.CppType}>" : $"{this.CppType}";
-
 		// The terminator ends the type the same way the property name or ';' does in a header
-		UhtTokenBufferReader tokenReader = new(messageSite, $"{declaration};".AsMemory());
+		UhtTokenBufferReader tokenReader = new(messageSite, $"{this.WrappedCppType};".AsMemory());
 		UhtTypeTokensRef typeTokens = new(UhtTypeTokens.Gather(tokenReader), 0);
-		return wrapper.Length > 0 ? GetWrappedType(typeTokens) : typeTokens;
+		return this.GetPropertyExportFlags().HasAnyFlags(UhtPropertyExportFlags.TVal | UhtPropertyExportFlags.TPtr) ? GetWrappedType(typeTokens) : typeTokens;
 	}
 
 	/// <summary>

@@ -38,21 +38,12 @@ public record struct UhtVersePropertyTextFormattable(UhtVerseProperty? Property,
 				{
 					string name = Property.SourceName;
 					string? initializer = Property.GetDefaultMemberPropertyInitializer();
-					UhtPropertyExportFlags verseExportFlags = Property.GetPropertyExportFlags();
-					if (verseExportFlags.HasAnyFlags(UhtPropertyExportFlags.IsWrappedInRestValue))
+					if (Property.GetPropertyExportFlags().HasAnyFlags(UhtPropertyExportFlags.IsWrappedInRestValue))
 					{
-						string cppType = Property.CppType.ToString();
-						if (verseExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVal))
+						string wrappedCppType = Property.WrappedCppType.ToString();
+						if (wrappedCppType.Contains(',', StringComparison.Ordinal))
 						{
-							cppType = $"TVal<{cppType}>";
-						}
-						else if (verseExportFlags.HasAnyFlags(UhtPropertyExportFlags.TPtr))
-						{
-							cppType = $"TPtr<{cppType}>";
-						}
-						if (cppType.Contains(',', StringComparison.Ordinal))
-						{
-							cppType = $"({cppType})";
+							wrappedCppType = $"({wrappedCppType})";
 						}
 
 						if (String.IsNullOrEmpty(initializer))
@@ -64,21 +55,27 @@ public record struct UhtVersePropertyTextFormattable(UhtVerseProperty? Property,
 							initializer = $"({initializer})";
 						}
 
-						return destination.TryWrite($"UE_VERSE_FIELD({cppType}, {name}, {initializer})", out charsWritten);
+						return destination.TryWrite($"UE_VERSE_FIELD({wrappedCppType}, {name}, {initializer})", out charsWritten);
 					}
 					else
 					{
 						initializer = initializer != null ? " " + initializer : initializer;
-						if (verseExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVal))
-						{
-							return destination.TryWrite($"TVal<{Property.CppType}> {name}{initializer}", out charsWritten);
-						}
-						if (verseExportFlags.HasAnyFlags(UhtPropertyExportFlags.TPtr))
-						{
-							return destination.TryWrite($"TPtr<{Property.CppType}> {name}{initializer}", out charsWritten);
-						}
-						return destination.TryWrite($"{Property.CppType} {name}{initializer}", out charsWritten);
+						return destination.TryWrite($"{Property.WrappedCppType} {name}{initializer}", out charsWritten);
 					}
+				}
+
+			case UhtVersePropertyTextType.WrappedCppType:
+				{
+					UhtPropertyExportFlags verseExportFlags = Property.GetPropertyExportFlags();
+					if (verseExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVal))
+					{
+						return destination.TryWrite($"TVal<{Property.CppType}>", out charsWritten);
+					}
+					if (verseExportFlags.HasAnyFlags(UhtPropertyExportFlags.TPtr))
+					{
+						return destination.TryWrite($"TPtr<{Property.CppType}>", out charsWritten);
+					}
+					return destination.TryWrite($"{Property.CppType}", out charsWritten);
 				}
 
 			default:
@@ -95,6 +92,11 @@ static class UhtVersePropertyFormattables
 		/// Format the CppType of the property
 		/// </summary>
 		public UhtVersePropertyTextFormattable CppType => new(property, UhtVersePropertyTextType.CppType);
+
+		/// <summary>
+		/// Format the CppType of the property but include the TPtr/TVal if needed
+		/// </summary>
+		public UhtVersePropertyTextFormattable WrappedCppType => new(property, UhtVersePropertyTextType.WrappedCppType);
 
 		/// <summary>
 		/// Format the CppType of the property
