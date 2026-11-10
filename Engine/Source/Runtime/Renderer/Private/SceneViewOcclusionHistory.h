@@ -20,19 +20,21 @@
 class FViewInfo;
 class FRHIGPUBufferReadback;
 
+/** The most frames of occlusion queries the occlusion history can hold: a cap on r.NumBufferedOcclusionQueries, which sets how
+ *  many are buffered. A platform whose query results arrive later than that raises it in its platform header, and in its
+ *  engine ini raises r.NumBufferedOcclusionQueries and sets r.Occlusion.ResetHoldsBufferedFrames=1, as the Wasm platform's
+ *  engine ini does. */
+#ifndef PLATFORM_MAX_BUFFERED_OCCLUSION_FRAMES
+#define PLATFORM_MAX_BUFFERED_OCCLUSION_FRAMES 4
+#endif
+
 class FOcclusionQueryHelpers
 {
 public:
 
 	enum
 	{
-#if PLATFORM_WASM
-		// Browsers return query results 4-6 frames after their submit (asynchronous readback, late completion callbacks):
-		// with 4, every query would be reused before its result arrived
-		MaxBufferedOcclusionFrames = 8
-#else
-		MaxBufferedOcclusionFrames = 4
-#endif
+		MaxBufferedOcclusionFrames = PLATFORM_MAX_BUFFERED_OCCLUSION_FRAMES
 	};
 
 	// get the system-wide number of frames of buffered occlusion queries.
