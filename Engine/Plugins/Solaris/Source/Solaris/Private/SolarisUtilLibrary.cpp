@@ -445,6 +445,21 @@ static void EnsureValidFunction(const FVerseFunction& Function, FFrame& Stack)
 	}
 }
 
+static FORCENOINLINE void CallClassVarProxyGetterWithProxy(void* const Result, CVerseClassVarProxy* Proxy, void* PropAddr)
+{
+	Proxy->MapTo(PropAddr);
+	if (!Proxy->Invoke())
+	{
+		CVerseClassVarProxy::Delete(Proxy);
+		return;
+	}
+
+	if (Result)
+	{
+		Proxy->CopyResultTo(Result);
+	}
+}
+
 DEFINE_FUNCTION(USolarisUtilLibrary::execCallClassVarProxyGetter)
 {
 	void* PropAddr = Stack.MostRecentPropertyAddress;
@@ -458,16 +473,28 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execCallClassVarProxyGetter)
 		return;
 	}
 
-	Proxy->MapTo(PropAddr);
+	CallClassVarProxyGetterWithProxy(RESULT_PARAM, Proxy, PropAddr);
+}
+
+static FORCENOINLINE void CallClassVarProxySetterWithProxy(FFrame& Stack, void* const Result, CVerseClassVarProxy* Proxy, FProperty* RHSType, void* PropAddr)
+{
+	void* RHSData = Proxy->SetSetterRHS(RHSType);
+
+	// get RHS value
+	Stack.Step(Stack.Object, RHSData);
+	P_FINISH;
+
 	if (!Proxy->Invoke())
 	{
 		CVerseClassVarProxy::Delete(Proxy);
 		return;
 	}
 
-	if (RESULT_PARAM)
+	Proxy->MapTo(PropAddr);
+
+	if (Result)
 	{
-		Proxy->CopyResultTo(RESULT_PARAM);
+		Proxy->CopyResultTo(Result);
 	}
 }
 
@@ -504,24 +531,7 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execCallClassVarProxySetter)
 		return;
 	}
 
-	void* RHSData = Proxy->SetSetterRHS(RHSType);
-
-	// get RHS value
-	Stack.Step(Stack.Object, RHSData);
-	P_FINISH;
-
-	if (!Proxy->Invoke())
-	{
-		CVerseClassVarProxy::Delete(Proxy);
-		return;
-	}
-
-	Proxy->MapTo(PropAddr);
-
-	if (RESULT_PARAM)
-	{
-		Proxy->CopyResultTo(RESULT_PARAM);
-	}
+	CallClassVarProxySetterWithProxy(Stack, RESULT_PARAM, Proxy, RHSType, PropAddr);
 }
 
 DEFINE_FUNCTION(USolarisUtilLibrary::execDidClassVarProxyCallSucceed)
@@ -828,6 +838,91 @@ static FClassVar FindClassVarInClass(const FClassVarKey& Key)
 // or adds accessors, all of which clear the cache.
 static TCallSiteCache<FClassVarKey, FClassVar, FindClassVarInClass, 2048> ClassVarCache;
 
+// The accessor branches of the class var thunks stay out of line so the storage branch, which is what runs when the var
+// has no accessors, is the whole thunk body.
+static FORCENOINLINE CVerseClassVarProxy* MakeClassVarProxyForAccessors(UObject* Obj, FProperty* VarProp, const FVerseClassVarAccessors* Accessors, bool bSetter)
+{
+	TWeakPtr<CVerseClassVarProxy, ESPMode::NotThreadSafe> SharedProxy = CVerseClassVarProxy::New(Obj, VarProp, bSetter ? &Accessors->Setters : &Accessors->Getters);
+	CVerseClassVarProxy* Proxy = SharedProxy.Pin().Get();
+	Proxy->MapTo(Proxy->GetResultAddress());
+
+	if (!AutoRTFM::IsTransactional())
+	{
+		::Verse::Stm::OnRollback([SharedProxy] { CVerseClassVarProxy::Delete(SharedProxy.Pin().Get()); });
+	}
+	return Proxy;
+}
+
+static FORCENOINLINE void ReadClassVarViaAccessors(FFrame& Stack, void* const Result, UObject* Obj, FProperty* VarProp, const FVerseClassVarAccessors* Accessors)
+{
+	TWeakPtr<CVerseClassVarProxy, ESPMode::NotThreadSafe> SharedProxy = CVerseClassVarProxy::New(Obj, VarProp, &Accessors->Getters);
+	CVerseClassVarProxy* Proxy = SharedProxy.Pin().Get();
+	if (!Proxy->Invoke())
+	{
+		CVerseClassVarProxy::Delete(Proxy);
+		return;
+	}
+
+	// A failed fallible getter leaves the proxy's default-initialized result, which is what the destination receives.
+	if (Result)
+	{
+		Proxy->CopyResultTo(Result);
+	}
+	Stack.MostRecentProperty = VarProp;
+	Stack.MostRecentPropertyAddress = reinterpret_cast<uint8*>(Result);
+	Stack.MostRecentPropertyContainer = nullptr;
+
+	CVerseClassVarProxy::Delete(Proxy);
+}
+
+static FORCENOINLINE void SetClassVarViaAccessors(FFrame& Stack, UObject* Obj, FProperty* VarProp, const FVerseClassVarAccessors* Accessors, FProperty* RHSType)
+{
+	CVerseClassVarProxy* Proxy = MakeClassVarProxyForAccessors(Obj, VarProp, Accessors, true);
+
+	void* RHSData = Proxy->SetSetterRHS(RHSType);
+	Stack.Step(Stack.Object, RHSData);
+	P_FINISH;
+
+	Proxy->Invoke();
+	CVerseClassVarProxy::Delete(Proxy);
+}
+
+static FORCENOINLINE void WriteClassVarViaAccessors(FFrame& Stack, UObject* Obj, FProperty* VarProp, const FVerseClassVarAccessors* Accessors)
+{
+	// call the level-1 setter
+	TWeakPtr<CVerseClassVarProxy, ESPMode::NotThreadSafe> SharedProxy = CVerseClassVarProxy::New(Obj, VarProp, &Accessors->Setters);
+	CVerseClassVarProxy* Proxy = SharedProxy.Pin().Get();
+
+	if (!AutoRTFM::IsTransactional())
+	{
+		::Verse::Stm::OnRollback([SharedProxy] { CVerseClassVarProxy::Delete(SharedProxy.Pin().Get()); });
+	}
+
+	void* RHSData = Proxy->SetSetterRHS(VarProp);
+	Stack.Step(Stack.Object, RHSData);
+	P_FINISH;
+
+	TFunction<void()>&& InvokeProxy = [SharedProxy] {
+		if (CVerseClassVarProxy* Proxy = SharedProxy.Pin().Get())
+		{
+			Proxy->Invoke();
+			CVerseClassVarProxy::Delete(Proxy);
+		}
+	};
+
+	// this var has a setter function; if Obj is currently initializing it means
+	// that the var is being written during Obj's archetype expression, so we defer
+	// the actual write until class-scope "block:" expressions are about to run
+	if (FObjectInitializer* ObjInitializer = FUObjectThreadContext::Get().TopInitializer();
+			ObjInitializer && Obj == ObjInitializer->GetObj())
+	{
+		ObjInitializer->AddPropertyPostInitCallback(MoveTemp(InvokeProxy));
+	}
+	else
+	{
+		InvokeProxy();
+	}
+}
 
 DEFINE_FUNCTION(USolarisUtilLibrary::execMakeClassVarProxy)
 {
@@ -867,18 +962,7 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execMakeClassVarProxy)
 	VarProp = ClassVar.Property;
 	const FVerseClassVarAccessors* Accessors = ClassVar.Accessors;
 
-	CVerseClassVarProxy* Proxy{};
-	if (Accessors)
-	{
-		TWeakPtr<CVerseClassVarProxy, ESPMode::NotThreadSafe> SharedProxy = CVerseClassVarProxy::New(Obj, VarProp, bSetter ? &Accessors->Setters : &Accessors->Getters);
-		Proxy = SharedProxy.Pin().Get();
-		Proxy->MapTo(Proxy->GetResultAddress());
-
-		if (!AutoRTFM::IsTransactional())
-		{
-			::Verse::Stm::OnRollback([SharedProxy] { CVerseClassVarProxy::Delete(SharedProxy.Pin().Get()); });
-		}
-	}
+	CVerseClassVarProxy* Proxy = Accessors ? MakeClassVarProxyForAccessors(Obj, VarProp, Accessors, bSetter != 0) : nullptr;
 
 	Stack.MostRecentProperty = VarProp;
 	Stack.MostRecentPropertyAddress = Proxy ? Proxy->GetResultAddress() : VarProp->ContainerPtrToValuePtr<uint8>(Obj);
@@ -892,6 +976,115 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execMakeClassVarProxy)
 			Proxy->MapTo(RESULT_PARAM);
 		}
 	}
+}
+
+// A whole read in one call: the getter, when there is one, is invoked and its proxy deleted before returning, so no
+// proxy outlives the call. Emitted only where the read is not followed by further proxy operations.
+DEFINE_FUNCTION(USolarisUtilLibrary::execReadClassVar)
+{
+	const uint8* CallSiteAddress = Stack.Code;
+
+	P_GET_OBJECT(UObject, Obj);
+	if (!Obj)
+	{
+		RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_InvalidVarRead, TEXT("Attempt to access a `var` out of a NULL object."));
+		return;
+	}
+
+	FName VarName;
+	Stack.Step(Stack.Object, &VarName);
+	if (VarName == FName{})
+	{
+		RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_InvalidVarRead, TEXT("Attempt to access a `var` with an empty FName."));
+		return;
+	}
+
+	FProperty* VarProp = nullptr;
+	Stack.Step(Stack.Object, &VarProp);
+	if (!VarProp)
+	{
+		RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_InvalidVarRead, TEXT("Attempt to access a `var` of a NULL `FProperty*`."));
+		return;
+	}
+	P_FINISH;
+
+	const FClassVar& ClassVar = ClassVarCache.FindOrAdd(CallSiteAddress, FClassVarKey(Obj->GetClass(), VarProp, VarName));
+	if (!ClassVar.Property)
+	{
+		RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_InvalidVarRead, TEXT("Attempt to access a `var` on an object whose class chain contains no UVerseClass."));
+		return;
+	}
+	VarProp = ClassVar.Property;
+
+	if (!ClassVar.Accessors)
+	{
+		Stack.MostRecentProperty = VarProp;
+		Stack.MostRecentPropertyAddress = VarProp->ContainerPtrToValuePtr<uint8>(Obj);
+		Stack.MostRecentPropertyContainer = reinterpret_cast<uint8*>(Obj);
+		if (RESULT_PARAM)
+		{
+			VarProp->CopyCompleteValueToScriptVM(RESULT_PARAM, Stack.MostRecentPropertyAddress);
+		}
+		return;
+	}
+
+	ReadClassVarViaAccessors(Stack, RESULT_PARAM, Obj, VarProp, ClassVar.Accessors);
+}
+
+// A whole write in one call, for a `set` whose target is the var itself. The assignment's value is the RHS, which the
+// generator stores separately, so this thunk produces no result.
+DEFINE_FUNCTION(USolarisUtilLibrary::execSetClassVar)
+{
+	const uint8* CallSiteAddress = Stack.Code;
+
+	P_GET_OBJECT(UObject, Obj);
+	if (!Obj)
+	{
+		RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_InvalidVarWrite, TEXT("Attempt to write a `var` of a NULL object."));
+		return;
+	}
+
+	FName VarName;
+	Stack.Step(Stack.Object, &VarName);
+	if (VarName == FName{})
+	{
+		RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_InvalidVarWrite, TEXT("Attempt to write a `var` with an empty FName."));
+		return;
+	}
+
+	FProperty* VarProp = nullptr;
+	Stack.Step(Stack.Object, &VarProp);
+	if (!VarProp)
+	{
+		RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_InvalidVarWrite, TEXT("Attempt to write a `var` of a NULL `FProperty*`."));
+		return;
+	}
+
+	FProperty* RHSType = nullptr;
+	Stack.Step(Stack.Object, &RHSType);
+
+	const FClassVar& ClassVar = ClassVarCache.FindOrAdd(CallSiteAddress, FClassVarKey(Obj->GetClass(), VarProp, VarName));
+	if (!ClassVar.Property)
+	{
+		RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_InvalidVarWrite, TEXT("Attempt to write a `var` of an object whose class chain contains no UVerseClass."));
+		return;
+	}
+	VarProp = ClassVar.Property;
+
+	if (!ClassVar.Accessors)
+	{
+		Stack.MostRecentProperty = VarProp;
+		Stack.MostRecentPropertyAddress = VarProp->ContainerPtrToValuePtr<uint8>(Obj);
+		Stack.MostRecentPropertyContainer = reinterpret_cast<uint8*>(Obj);
+
+		::Verse::Stm::StmSave(VarProp, Stack.MostRecentPropertyAddress, false);
+
+		Stack.Step(Stack.Object, Stack.MostRecentPropertyAddress);
+		P_FINISH;
+		return;
+	}
+
+	SetClassVarViaAccessors(Stack, Obj, VarProp, ClassVar.Accessors, RHSType);
 }
 
 DEFINE_FUNCTION(USolarisUtilLibrary::execWriteClassVar)
@@ -953,39 +1146,7 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execWriteClassVar)
 		return;
 	}
 
-	// call the level-1 setter
-	TWeakPtr<CVerseClassVarProxy, ESPMode::NotThreadSafe> SharedProxy = CVerseClassVarProxy::New(Obj, VarProp, &Accessors->Setters);
-	CVerseClassVarProxy* Proxy = SharedProxy.Pin().Get();
-	
-	if (!AutoRTFM::IsTransactional())
-	{
-		::Verse::Stm::OnRollback([SharedProxy] { CVerseClassVarProxy::Delete(SharedProxy.Pin().Get()); });
-	}
-
-	void* RHSData = Proxy->SetSetterRHS(VarProp);
-	Stack.Step(Stack.Object, RHSData);
-	P_FINISH;
-
-	TFunction<void()>&& InvokeProxy = [SharedProxy] {
-		if (CVerseClassVarProxy* Proxy = SharedProxy.Pin().Get())
-		{
-			Proxy->Invoke();
-			CVerseClassVarProxy::Delete(Proxy);
-		}
-	};
-
-	// this var has a setter function; if Obj is currently initializing it means
-	// that the var is being written during Obj's archetype expression, so we defer
-	// the actual write until class-scope "block:" expressions are about to run
-	if (FObjectInitializer* ObjInitializer = FUObjectThreadContext::Get().TopInitializer();
-			ObjInitializer && Obj == ObjInitializer->GetObj())
-	{
-		ObjInitializer->AddPropertyPostInitCallback(MoveTemp(InvokeProxy));
-	}
-	else
-	{
-		InvokeProxy();
-	}
+	WriteClassVarViaAccessors(Stack, Obj, VarProp, Accessors);
 }
 
 namespace

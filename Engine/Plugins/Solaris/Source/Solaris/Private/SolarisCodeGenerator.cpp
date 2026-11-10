@@ -4,6 +4,7 @@
 
 #include "SolarisCodeGenerator.h"
 
+#include "Algo/Reverse.h"
 #include "AutoRTFM/Defines.h"
 #include "Misc/CoreMisc.h"
 #include "HAL/IConsoleManager.h"
@@ -1675,6 +1676,14 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitIdentifierData(const uLang::CExp
 		// (maybe a) proxy var:
 		if (FClassVarAccessExpressions::FAccess* ClassVarProxyInfo = ClassVarAccessExpressions.MakeProxy.Find(Expr))
 		{
+			// When this node is also the call node, the proxy would be created, invoked, and destroyed within this one
+			// expression. Outside a failure context no success check follows either, so the whole read is one call.
+			FClassVarAccessExpressions::FAccess* CallInfo = ClassVarAccessExpressions.CallProxy.Find(Expr);
+			if (CallInfo && !CallInfo->bIsWrite && !ClassVarProxyInfo->bIsWrite && !ScriptWriter.IsInFailureContext())
+			{
+				return EmitClassVarRead(Expr, Property, ResultDestination);
+			}
+
 			// Property could be null here, if the data definition is statically known to have associated accessors
 			return EmitClassVarDynamicAccess(Expr, ResultDestination, [this, Expr, Property, ResultDestination, ClassVarProxyInfo]() {
 				return EmitClassVarProxyCreate(Expr, Property, ResultDestination, ClassVarProxyInfo->bIsWrite);
@@ -3480,6 +3489,16 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitClassVarProxyCreate(
 		ScriptWriter << int{bIsWrite};
 	}
 
+	if (auto Err = Checked(EmitClassVarOperands(Expr, VarProp)))
+	{
+		return Err;
+	}
+	ScriptWriter << EX_EndFunctionParms;
+	return EEmitResult::HasNoReturn;
+}
+
+FCodeGenerator::EEmitResult FCodeGenerator::EmitClassVarOperands(const uLang::CExprIdentifierData* Expr, FProperty* VarProp)
+{
 	if (Expr->Context())
 	{
 		if (auto Err = Checked(EmitExpression_Internal(Expr->Context(), (FProperty*)EResultDestination::Stack)))
@@ -3505,6 +3524,105 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitClassVarProxyCreate(
 		ScriptWriter << FindOrAddFPropertyForRuntimeType(Expr->GetResultType(*Program), Expr);
 	}
 
+	return EEmitResult::HasNoReturn;
+}
+
+FCodeGenerator::EEmitResult FCodeGenerator::EmitClassVarRead(const uLang::CExprIdentifierData* Expr, FProperty* VarProp, FProperty* ResultDestination)
+{
+	// A stack result goes through a temp local, as the proxy sequence does, so consumers see the same operand shape.
+	FScopedScriptLayer TempLayer;
+	if (ResultDestination == (FProperty*)EResultDestination::Stack)
+	{
+		ResultDestination = CreateLocalTemp(VarNameExprResultStack, Expr->GetResultType(*Program), Expr);
+		EmitLocal(ResultDestination);
+		TempLayer = FScopedScriptLayer(ScriptWriter);
+		EmitLetLocal(ResultDestination);
+	}
+
+	UFunction* const ReadClassVar = USolarisUtilLibrary::StaticClass()->FindFunctionByName(
+		GET_FUNCTION_NAME_CHECKED(USolarisUtilLibrary, ReadClassVar)
+	);
+	ULANG_ASSERT(ReadClassVar);
+	ScriptWriter << EX_CallMath;
+	ScriptWriter << ReadClassVar;
+
+	if (auto Err = Checked(EmitClassVarOperands(Expr, VarProp)))
+	{
+		return Err;
+	}
+	ScriptWriter << EX_EndFunctionParms;
+	return EEmitResult::HasNoReturn;
+}
+
+const uLang::CExprIdentifierData* FCodeGenerator::FindFusedClassVarSetTarget(const uLang::CExprSet& SetExpr)
+{
+	using namespace uLang;
+
+	const CExpressionBase* Operand = SetExpr.Operand();
+	if (const CExprPointerToReference* PointerToReference = AsNullable<CExprPointerToReference>(Operand))
+	{
+		Operand = PointerToReference->Operand();
+	}
+	const CExprIdentifierData* Field = AsNullable<CExprIdentifierData>(Operand);
+	if (!Field)
+	{
+		return nullptr;
+	}
+
+	// The field itself is both the proxy node and the call node, so the proxy would be created, invoked, and destroyed
+	// within this assignment. Outside a failure context no success check follows either.
+	FClassVarAccessExpressions::FAccess* MakeInfo = ClassVarAccessExpressions.MakeProxy.Find(Field);
+	FClassVarAccessExpressions::FAccess* CallInfo = ClassVarAccessExpressions.CallProxy.Find(SetExpr.Operand());
+	if (!MakeInfo || !MakeInfo->bIsWrite || !CallInfo || !CallInfo->bIsWrite || ScriptWriter.IsInFailureContext())
+	{
+		return nullptr;
+	}
+
+	// The value is evaluated before the context, so the context has to be free of effects: Self or a local.
+	if (const CExpressionBase* Context = Field->Context())
+	{
+		const CExprIdentifierData* ContextData = AsNullable<CExprIdentifierData>(Context);
+		if (!ContextData || !ContextData->_DataDefinition._EnclosingScope.IsControlScope())
+		{
+			return nullptr;
+		}
+	}
+	return Field;
+}
+
+FCodeGenerator::EEmitResult FCodeGenerator::EmitClassVarSet(const uLang::CExprAssignment* Expr, const uLang::CExprIdentifierData* Field, FProperty* ResultDestination)
+{
+	FProperty* VarProp = MaybeFindPropertyForDataDef(Field->_DataDefinition);
+
+	if (ResultDestination)
+	{
+		if (auto Err = Checked(EmitExpression_Internal(Expr->Rhs().Get(), ResultDestination)))
+		{
+			return Err;
+		}
+	}
+
+	UFunction* const SetClassVar = USolarisUtilLibrary::StaticClass()->FindFunctionByName(
+		GET_FUNCTION_NAME_CHECKED(USolarisUtilLibrary, SetClassVar)
+	);
+	ULANG_ASSERT(SetClassVar);
+	ScriptWriter << EX_CallMath;
+	ScriptWriter << SetClassVar;
+	if (auto Err = Checked(EmitClassVarOperands(Field, VarProp)))
+	{
+		return Err;
+	}
+	ScriptWriter << EX_PropertyConst;
+	ScriptWriter << FindOrAddFPropertyForRuntimeType(Expr->Rhs()->GetResultType(*Program), Expr->Rhs());
+
+	if (ResultDestination)
+	{
+		EmitLocal(ResultDestination);
+	}
+	else if (auto Err = Checked(EmitExpression_Internal(Expr->Rhs().Get(), (FProperty*)EResultDestination::Stack)))
+	{
+		return Err;
+	}
 	ScriptWriter << EX_EndFunctionParms;
 
 	return EEmitResult::HasNoReturn;
@@ -3641,6 +3759,11 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitAssignment(const uLang::CExprAss
 		AppendGlitch(Expr, uLang::EDiagnostic::ErrAssembler_Unsupported,
 			uLang::CUTF8String("An element of the reflected set field `%s` cannot be set in place; assign the whole set.", Target.Field->_DataDefinition.AsNameCString()));
 		return EEmitResult::HasError;
+	}
+
+	if (const uLang::CExprIdentifierData* FusedTarget = FindFusedClassVarSetTarget(static_cast<const uLang::CExprSet&>(*Expr->Lhs())))
+	{
+		return EmitClassVarSet(Expr, FusedTarget, ResultDestination);
 	}
 
 	if (IsMapRefCall(*SetOperand))
@@ -6377,11 +6500,34 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitStructArchetypeInstantiation(
 	}
 
 	int32 DefinitionArgumentCount = 0;
+	uLang::TArray<uLang::CSymbol> OverriddenMemberNames;
 	for (const uLang::TSRef<uLang::CExpressionBase>& Argument : Expr->Arguments())
 	{
 		if (Argument->GetNodeType() == uLang::EAstNodeType::Definition)
 		{
 			DefinitionArgumentCount++;
+			const uLang::CExprDefinition& ArgumentDefinition = static_cast<const uLang::CExprDefinition&>(*Argument);
+			const uLang::CExprIdentifierData& ArgumentElement = static_cast<const uLang::CExprIdentifierData&>(*ArgumentDefinition.Element());
+			OverriddenMemberNames.Add(ArgumentElement._DataDefinition.GetName());
+		}
+	}
+
+	// When every data member is overridden, the override factory's guarded default initializations all skip, and the
+	// member assignments below write every field, so the factory call adds nothing. Membership is taken from the
+	// semantic struct, by name, so it holds for structs from other compilation units and for parametric structs.
+	//
+	// TODO (SOL-10458): this is not safe for independent-cook because structs could retroactively
+	// gain defaulted fields, in which case we'd have to transitively recook (recompile) this verse
+	// code whenever its dependencies change. at the time of this writing, the assumption is that
+	// bpvm-verse will stop being relevant before independent-cook is. (this is also not the only
+	// known independent-cook issue.)
+	bool bAllMembersOverridden = true;
+	for (const uLang::CDataDefinition* DataMember : ResultClass.GetNormalType().AsChecked<uLang::CClass>().GetDefinitionsOfKind<uLang::CDataDefinition>())
+	{
+		if (!OverriddenMemberNames.Contains(DataMember->GetName()))
+		{
+			bAllMembersOverridden = false;
+			break;
 		}
 	}
 
@@ -6399,7 +6545,7 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitStructArchetypeInstantiation(
 		ScriptWriter << EX_EndFunctionParms;
 
 	}
-	else if (BindingData->StructOverrideFactoryFunction)
+	else if (BindingData->StructOverrideFactoryFunction && !bAllMembersOverridden)
 	{
 		// Emit call to the $OverrideFactory function with a list of overridden property names
 		UFunction* InitMapFunction = USolarisMapLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisMapLibrary, InitMap));
@@ -9849,13 +9995,31 @@ void FCodeGenerator::FScriptWriter::Finalize(TArray<uint8>& OutScriptBuffer)
 		ClassDatabase.GetUObjectGenerator().AddFunctionPatch(DeferredLink.DelayedImportAsIndex, DeferredLink.PatchFunction, PatchOffset);
 	}
 
-	// Resolve debug mapping from labels to actual byte code offsets
+	// Resolve debug mapping from labels to actual byte code offsets. Nested expressions that start at the same
+	// point resolve to the same offset when the inner one hoisted no code. The code at that offset belongs to
+	// the last location recorded, so earlier ones are dropped.
 	if (DebugMap)
 	{
-		for (FTracepoint& Tracepoint : DebugMap->Tracepoints)
+		TArray<FTracepoint>& Tracepoints = DebugMap->Tracepoints;
+		for (FTracepoint& Tracepoint : Tracepoints)
 		{
 			Tracepoint.ByteCodeOffset = Labels[Tracepoint.ByteCodeOffset].Offset;
 		}
+
+		TSet<CodeSkipSizeType> LaterOffsets;
+		TArray<FTracepoint> KeptTracepoints;
+		KeptTracepoints.Reserve(Tracepoints.Num());
+		for (int32 TracepointIndex = Tracepoints.Num() - 1; TracepointIndex >= 0; --TracepointIndex)
+		{
+			bool bAlreadyPresent = false;
+			LaterOffsets.Add(Tracepoints[TracepointIndex].ByteCodeOffset, &bAlreadyPresent);
+			if (!bAlreadyPresent)
+			{
+				KeptTracepoints.Add(Tracepoints[TracepointIndex]);
+			}
+		}
+		Algo::Reverse(KeptTracepoints);
+		Tracepoints = MoveTemp(KeptTracepoints);
 	}
 
 	// Move buffer and reset state

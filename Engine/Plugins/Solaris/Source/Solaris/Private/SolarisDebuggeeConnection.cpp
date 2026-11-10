@@ -63,54 +63,10 @@ public:
 	// Get pointer to database
 	const TWeakPtr<FSolarisDebugDatabase>& GetDatabase() const { return Database; }
 
-	// Check if a given code location is one of our breakpoints
-	bool IsActiveBreakpoint(const uint8* Code)
-	{
-		return ActiveBreakpointCodeLocations.Contains(Code);
-	}
-
-	// Add and map a breakpoint
+	// Generated Verse byte code has no instruction at a tracepoint to patch into EX_Breakpoint, so no breakpoint can be set.
 	EId AddBreakpoint(const FSolarisDebugSnippetPath& Path, const uLang::STextPosition& Locus)
 	{
-		// Check that database is still there
-		if (!ensure(Database.IsValid()))
-		{
-			return EId::Unspecified;
-		}
-
-		TSharedPtr<FSolarisDebugDatabase> DatabasePin = Database.Pin();
-
-		// Find snippet
-		FSolarisDebugDatabase::ESnippetId SnippetId = DatabasePin->FindSnippet(Path);
-		if (SnippetId == FSolarisDebugDatabase::ESnippetId::Unspecified)
-		{
-			return EId::Unspecified;
-		}
-
-		// Find tracepoint
-		FSolarisDebugDatabase::ETracepointId TracepointId = DatabasePin->FindFirstTracepointAfterSourceCodeLocus(SnippetId, Locus);
-		if (TracepointId == FSolarisDebugDatabase::ETracepointId::Unspecified)
-		{
-			return EId::Unspecified;
-		}
-
-		// Get properties of tracepoint
-		TOptional<FSolarisDebugDatabase::FTracepoint> Tracepoint = DatabasePin->GetTracepoint(TracepointId);
-		if (!Tracepoint)
-		{
-			return EId::Unspecified;
-		}
-
-		// Set the breakpoint
-		check(*Tracepoint->Code == (IsActiveBreakpoint(Tracepoint->Code) ? EX_Breakpoint : EX_Tracepoint)); // Sanity check
-		*Tracepoint->Code = EX_Breakpoint;
-
-		// Remember the mapping
-		CurrentId = EId(int32(CurrentId) + 1);
-		ActiveBreakpoints.Add(CurrentId, FBreakpoint{ { Path, Tracepoint->Locus }, TracepointId });
-		ActiveBreakpointCodeLocations.Add(Tracepoint->Code, CurrentId);
-
-		return CurrentId;
+		return EId::Unspecified;
 	}
 
 	// Remove and unmap a breakpoint
@@ -119,39 +75,7 @@ public:
 		FBreakpoint* ActiveBreakpoint = ActiveBreakpoints.Find(Id);
 		if (ensure(ActiveBreakpoint))
 		{
-			// Check that database is still there
-			if (!ensure(Database.IsValid()))
-			{
-				return false;
-			}
-
-			TSharedPtr<FSolarisDebugDatabase> DatabasePin = Database.Pin();
-
-			// Check with the database if the tracepoint is still valid
-			TOptional<FSolarisDebugDatabase::FTracepoint> Tracepoint = DatabasePin->GetTracepoint(ActiveBreakpoint->TracepointId);
-			if (Tracepoint)
-			{
-				// Tracepoint still exists - remove the breakpoint
-				ActiveBreakpointCodeLocations.Remove(Tracepoint->Code, Id);
-				if (!IsActiveBreakpoint(Tracepoint->Code))
-				{
-					check(*Tracepoint->Code == EX_Breakpoint);
-					*Tracepoint->Code = EX_Tracepoint;
-				}
-			}
-			else
-			{
-				// Remove code location for the breakpoint without attempting to access it
-				uint8 const * const * CodeKey = ActiveBreakpointCodeLocations.FindKey(Id);
-				if (ensure(CodeKey))
-				{
-					ActiveBreakpointCodeLocations.Remove(*CodeKey, Id);
-				}
-			}
-
-			// And forget it
 			ActiveBreakpoints.Remove(Id);
-
 			return true;
 		}
 
@@ -203,7 +127,6 @@ private:
 
 	// Currently set and mapped breakpoints
 	TMap<EId, FBreakpoint> ActiveBreakpoints;
-	TMultiMap<const uint8*, EId> ActiveBreakpointCodeLocations;
 
 	// The shared database of tracepoints
 	TWeakPtr<FSolarisDebugDatabase> Database;
@@ -257,22 +180,8 @@ bool FSolarisDebuggeeConnection::ProcessPackageMapping(const TArray<uint8>& Pack
 
 void FSolarisDebuggeeConnection::OnBreakpointHit(const UObject* ActiveObject, const FFrame& StackFrame)
 {
-	if (bRunning)
-	{
-		// Check if this breakpoint was set by us
-		if (Breakpoints->IsActiveBreakpoint(StackFrame.Code - 1))
-		{
-			// Capture current stack frame
-			Snapshot.Reset(new FSolarisDebugSnapshot(ActiveObject, StackFrame, 3));
-
-			// Notify client that we stopped on a breakpoint
-			Dispatcher.SendEvent("stopped", R"({"reason": "breakpoint", "threadId": 0})");
-
-			// We now no longer listen for breakpoints
-			Owner->EnableBreakpointHandling(false);
-			bRunning = false;
-		}
-	}
+	// No breakpoint can be set in generated Verse byte code, so any breakpoint event comes from other
+	// script and is not ours to stop on.
 }
 
 bool FSolarisDebuggeeConnection::SendMessage(const uLang::CUTF8String& MessageJSON) const
@@ -292,7 +201,7 @@ uLang::TOptional<uLang::CUTF8String> FSolarisDebuggeeConnection::OnInitialize(co
 #if 1
 	return uLang::CUTF8String(R"({
 	"supportsConfigurationDoneRequest": true,
-	"supportsInstructionBreakpoints": true
+	"supportsInstructionBreakpoints": false
 })");
 #else
 	return uLang::CUTF8String(R"({

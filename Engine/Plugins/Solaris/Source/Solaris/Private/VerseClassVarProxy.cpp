@@ -320,7 +320,7 @@ void* CVerseClassVarProxy::SetSetterRHS(FProperty* Type)
 	return SetterRHS.Data;
 }
 
-CVerseClassVarProxy* CVerseClassVarProxy::FindProxyOf(void* X)
+FORCENOINLINE CVerseClassVarProxy* CVerseClassVarProxy::FindProxyOfSlow(void* X)
 {
 	CVerseClassVarProxy** P = VoidPtrProxies.Find(X);
 	return P ? *P : nullptr;

@@ -144,7 +144,7 @@ using FSolarisDebugDataFactory = TFunction<UVerseDebugData*(FName /*VersePackage
 using FSolarisMapPathToClient = TFunction<uLang::CUTF8String(FName /*VersePackageName*/, const uLang::CUTF8String& /*PackageRelativePath*/)>;
 
 /**
- * Globally remember text locations for byte code offsets of inserted EX_Tracepoint instructions
+ * Globally remember text locations for byte code offsets of Verse expressions
  */
 class FSolarisDebugDatabase : public FGCObject
 {
@@ -161,7 +161,6 @@ public:
 	{
 		ESnippetId SnippetId = ESnippetId::Unspecified;
 		uLang::STextPosition Locus;
-		uint8* Code = nullptr; // Pointer to the EX_Tracepoint or EX_Breakpoint instruction representing this tracepoint
 	};
 
 	// Given a tracepoint id, get information about it

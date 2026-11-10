@@ -41,7 +41,7 @@ namespace Verse
 }
 
 /**
- * A location where a breakpoint can be set
+ * A source location mapped to the byte code offset of the code that follows it
  */
 struct FTracepoint
 {
@@ -50,7 +50,7 @@ struct FTracepoint
 };
 
 /**
- * Remember text locations for byte code offsets of inserted EX_Tracepoint instructions
+ * Remember the byte code offset of each expression's source location
  */
 struct FDebugMap
 {
@@ -368,19 +368,19 @@ private:
 			MarkedInsertOffset = ScriptBuffer->Num();
 			if (DebugMap && Expr && Expr->GetMappedVstNode())
 			{
-				// Did we already set a tracepoint at the current byte code offset?
-				if (DebugMap->Tracepoints.Num() > 0 && Labels[DebugMap->Tracepoints.Last().ByteCodeOffset].Offset == ScriptBuffer->Num())
+				// A tracepoint emits no instruction, so the previous one may sit at this same offset. Code that Expr
+				// hoists to this insert location belongs to that previous tracepoint, which therefore stays in front of
+				// the hoisted code while the new one moves behind it. Only labels of the current layer share its
+				// coordinates; a previous tracepoint in an enclosing layer is placed relative to this layer by PopLayer.
+				if (DebugMap->Tracepoints.Num() > 0)
 				{
-					// Yes, just update text position
-					DebugMap->Tracepoints.Last().TextPosition = Expr->GetMappedVstNode()->Whence().GetBegin();
+					const int32 PreviousLabelIndex = int32(DebugMap->Tracepoints.Last().ByteCodeOffset);
+					if (PreviousLabelIndex >= int32(LayerStack.Top().FirstLabel) && Labels[PreviousLabelIndex].Offset == ScriptBuffer->Num())
+					{
+						Labels[PreviousLabelIndex].Association = ELabelAssociation::Preceding;
+					}
 				}
-				else
-				{
-					// No, create new tracepoint
-					DebugMap->Tracepoints.Add({ CodeSkipSizeType(CreateLabel(ELabelAssociation::Succeeding)), Expr->GetMappedVstNode()->Whence().GetBegin() });
-					uint8 TraceCommand = EX_Tracepoint;
-					(*this) << TraceCommand;
-				}
+				DebugMap->Tracepoints.Add({ CodeSkipSizeType(CreateLabel(ELabelAssociation::Succeeding)), Expr->GetMappedVstNode()->Whence().GetBegin() });
 			}
 		}
 
@@ -579,7 +579,7 @@ private:
 		/** Class database used to access the object generator */
 		const FSolClassGenerator& ClassDatabase;
 
-		/** If non-null, insert EX_Tracepoint instructions and remember their byte code offsets here */
+		/** If non-null, remember the byte code offsets of source locations here */
 		FDebugMap* DebugMap;
 	};
 
@@ -1132,6 +1132,14 @@ private:
 		FProperty* VarProp,
 		FProperty* ResultDestination,
 		bool bIsWrite);
+	/** Emits the object, name, and property operands shared by the class var thunks, without the terminator. */
+	EEmitResult EmitClassVarOperands(const uLang::CExprIdentifierData* Expr, FProperty* VarProp);
+	/** Emits a read of a class var as one `ReadClassVar` call; used where no further proxy operation follows the read. */
+	EEmitResult EmitClassVarRead(const uLang::CExprIdentifierData* Expr, FProperty* VarProp, FProperty* ResultDestination);
+	/** The var a `set` writes, when the write can be one `SetClassVar` call; null otherwise. */
+	const uLang::CExprIdentifierData* FindFusedClassVarSetTarget(const uLang::CExprSet& SetExpr);
+	/** Emits an assignment to a class var as one `SetClassVar` call. */
+	EEmitResult EmitClassVarSet(const uLang::CExprAssignment* Expr, const uLang::CExprIdentifierData* Field, FProperty* ResultDestination);
 	EEmitResult EmitClassVarDynamicAccess(
 		const uLang::CExprIdentifierData* Expr,
 		FProperty* ResultDestination,

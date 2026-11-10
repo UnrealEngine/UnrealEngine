@@ -53,6 +53,8 @@ public:
 	UFUNCTION(CustomThunk) static void CallFinalFunctionWithContext();
 
 	UFUNCTION(CustomThunk) static void MakeClassVarProxy();
+	UFUNCTION(CustomThunk) static void ReadClassVar();
+	UFUNCTION(CustomThunk) static void SetClassVar();
 	UFUNCTION(CustomThunk) static void WriteClassVar();
 	UFUNCTION(CustomThunk) static void AccessStructMemberViaClassVarProxy();
 	UFUNCTION(CustomThunk) static void CallClassVarProxyGetter();
@@ -102,6 +104,8 @@ public:
 	DECLARE_FUNCTION(execCallVerseFunctionWithContext);
 
 	DECLARE_FUNCTION(execMakeClassVarProxy);
+	DECLARE_FUNCTION(execReadClassVar);
+	DECLARE_FUNCTION(execSetClassVar);
 	DECLARE_FUNCTION(execAccessStructMemberViaClassVarProxy);
 	DECLARE_FUNCTION(execWriteClassVar);
 	DECLARE_FUNCTION(execCallClassVarProxyGetter);

@@ -609,11 +609,6 @@ int32 FSolarisPackageDebugData::AddTracepoint(int32 SnippetIndex, const uLang::S
 {
     FSolarisPackageDebugData::FFunctionDebugInfo& FunctionInfo = Functions[FunctionIndex];
 
-    {
-        const uint8* Code = &FunctionInfo.Function->Script[ByteCodeOffset];
-        (void)ensure(*Code == EX_Tracepoint || *Code == EX_Breakpoint);
-    }
-
 	TArray<FFunctionTracepoint>& TracepointsArray = FunctionInfo.Tracepoints;
 	int32 NewTracepointIndex = TracepointsArray.Num();
 	TracepointsArray.Add({ ByteCodeOffset, SnippetIndex, Locus });
@@ -674,8 +669,7 @@ TOptional<FSolarisDebugDatabase::FTracepoint> FSolarisDebugDatabase::GetTracepoi
 		{
 			return TOptional<FTracepoint>({
 				MakeSnippetId(MakePackageId(PackageIndex), ClientTracepoint.SnippetIndex),
-				ClientTracepoint.Locus,
-				nullptr});
+				ClientTracepoint.Locus});
 		}
 		return TOptional<FTracepoint>();
 	}
@@ -696,12 +690,7 @@ TOptional<FSolarisDebugDatabase::FTracepoint> FSolarisDebugDatabase::GetTracepoi
 	}
 
 	const FSolarisPackageDebugData::FFunctionTracepoint& Tracepoint = FunctionInfo.Tracepoints[TracepointIndex];
-	uint8* Code = &FunctionInfo.Function->Script[Tracepoint.ByteCodeOffset];
-    if (ensure(*Code == EX_Tracepoint || *Code == EX_Breakpoint))
-    {
-        return TOptional<FTracepoint>({ MakeSnippetId(MakePackageId(PackageIndex), Tracepoint.SnippetIndex), Tracepoint.Locus, Code });
-    }
-    return TOptional<FTracepoint>();
+	return TOptional<FTracepoint>({ MakeSnippetId(MakePackageId(PackageIndex), Tracepoint.SnippetIndex), Tracepoint.Locus });
 }
 
 const uLang::CUTF8String& FSolarisDebugDatabase::GetSnippetPath(ESnippetId Id) const

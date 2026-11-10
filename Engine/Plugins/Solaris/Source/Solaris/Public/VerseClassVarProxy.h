@@ -23,7 +23,16 @@ public:
 	static UE_API TWeakPtr<CVerseClassVarProxy, ESPMode::NotThreadSafe> New(UObject* Obj, FProperty* ResultType, const TAccessors* Accessors);
 	static UE_API void Delete(CVerseClassVarProxy* P);
 
-	static UE_API CVerseClassVarProxy* FindProxyOf(void* Key);
+	// The common case has no live proxy anywhere; TMap::Find hashes before it checks the element count.
+	static FORCEINLINE CVerseClassVarProxy* FindProxyOf(void* Key)
+	{
+		if (VoidPtrProxies.IsEmpty())
+		{
+			return nullptr;
+		}
+		return FindProxyOfSlow(Key);
+	}
+	static UE_API CVerseClassVarProxy* FindProxyOfSlow(void* Key);
 	UE_API void MapTo(const void* X);
 
 	UObject* GetObj() { return Obj.Get(); }

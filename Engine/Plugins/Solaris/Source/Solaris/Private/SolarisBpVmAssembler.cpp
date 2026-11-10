@@ -405,9 +405,8 @@ AUTORTFM_DISABLE static void GenerateByteCodeForFunction(
 	const bool bGenerateDebugData = BuildContext._Params._bGenerateDebugData
 		&& (AlwaysGenerateVerseDebugData
 			|| (TargetRuntime && TargetRuntime->IsDebuggingAllowed() && Package._VerseScope != uLang::EVerseScope::InternalAPI));
-	const bool bGenerateTracePoints = bGenerateDebugData;
 
-	// Keep track of inserted EX_Tracepoint instructions if requested
+	// Keep track of source locations and their byte code offsets if requested
 	FDebugMap DebugMap;
 
 	// Run inside local scope so that the code generator finalizes itself before the debug database is updated
@@ -436,7 +435,7 @@ AUTORTFM_DISABLE static void GenerateByteCodeForFunction(
 			SemanticProgram,
 			ClassGenerator,
 			BuildContext,
-			bGenerateTracePoints ? &DebugMap : nullptr);
+			bGenerateDebugData ? &DebugMap : nullptr);
 
 		CodeGenerator.CodegenBeginVerseSTM();
 		CodeGenerator.EmitFunctionBody(Function);
