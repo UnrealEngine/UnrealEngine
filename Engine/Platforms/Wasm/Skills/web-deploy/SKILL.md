@@ -28,13 +28,13 @@ reading the plan. Never handle credentials. Run editor and commandlet steps head
 
 ## 1. Preflight
 
-1. emscripten 6.0.10 (emsdk). With AutoSDK (`UE_SDKS_ROOT` set, `Host<OS>/Wasm/6.0.10` synced under it) there is nothing
-   to set: leave `WASM_EMSDK_ROOT` and `EMSDK` unset (either one turns the AutoSDK emsdk off; a stale `EMSDK` from another
-   emsdk is the usual trap, `Docs/GettingStarted.md`, Install emscripten). Without AutoSDK, `WASM_EMSDK_ROOT` names an emsdk
-   with 6.0.10 installed and activated. Check: `Engine\Build\BatchFiles\RunUBT.bat -Mode=ValidatePlatforms -Platforms=Wasm`
-   prints `##PlatformValidate: Wasm VALID`. Only when neither AutoSDK nor `WASM_EMSDK_ROOT` gives one (`Wasm INVALID`),
-   stop and ask the user to sync the AutoSDK folder or install emsdk (`emsdk install 6.0.10`, `emsdk activate 6.0.10`, then
-   set `WASM_EMSDK_ROOT`).
+1. emscripten 6.0.10 (emsdk). Without AutoSDK, `WASM_EMSDK_ROOT` names an emsdk with 6.0.10 installed and activated. With
+   AutoSDK (`UE_SDKS_ROOT` set, `Host<OS>/Wasm/6.0.10` synced under it) there is nothing to set: leave `WASM_EMSDK_ROOT` and
+   `EMSDK` unset (either one turns the AutoSDK emsdk off; a stale `EMSDK` from another emsdk is the usual trap,
+   `Docs/GettingStarted.md`, Install emscripten). Check: `Engine\Build\BatchFiles\RunUBT.bat -Mode=ValidatePlatforms -Platforms=Wasm`
+   prints `##PlatformValidate: Wasm VALID`. Only when neither `WASM_EMSDK_ROOT` nor AutoSDK gives one (`Wasm INVALID`),
+   stop and ask the user to install emsdk (`emsdk install 6.0.10`, `emsdk activate 6.0.10`, then set `WASM_EMSDK_ROOT`) or
+   sync the AutoSDK folder.
 2. The project: an existing `.uproject`, or a new one from a stock template (the New Project dialog's result, made
    headless). A C++ template (TP_ThirdPerson, TP_FirstPerson, TP_TopDown, ...) gives a code project, the route for a web
    game: build its `<Name>Editor Win64 Development` and `<Name> Wasm <Config>` targets (or let `BuildCookRun -build` do it)
