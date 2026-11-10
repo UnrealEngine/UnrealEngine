@@ -37,6 +37,10 @@ A component-bound event uses `self.Component.Dispatcher`:
 
 Custom events use a bare graph-owned name. Preserve an emitted `Custom|` prefix.
 
+The disabled placeholder events the editor places in a new Blueprint (such as BeginPlay, Tick, and
+ActorBeginOverlap) do not read. Writing the event they stand for takes the placeholder over: it is
+enabled and its placeholder note is cleared. A write that leaves a placeholder out keeps it.
+
 A handler whose own name differs from the function or event dispatcher supplying its parameters
 uses `:!signature`:
 
@@ -130,7 +134,9 @@ STATEMENTS
 
 `setmembers` changes only named members. `message` is a runtime-checked interface call; a plain
 member call is direct. `elif` or `else` must end its enclosing branch. `break` exits the innermost
-breakable loop. Range stops are exclusive.
+`for` loop; a `while` has no break, so `(break)` directly in one is refused. A call that has exec
+outputs but no value, such as an IsValid macro, is a statement and is refused where a value is read.
+`(return value ...)` needs a graph with outputs. Range stops are exclusive.
 
 `_` is a no-op statement. As an argument it leaves that pin unchanged, including an unspellable
 struct default or by-reference parameter.
@@ -303,10 +309,15 @@ In addition to common metadata, Blueprint supports:
     :!label name               mark a statement as a goto target
     :!via `Pin`                enter a statement through an exec input other than its first
     :!pure true                select the pure form of a cast: no exec pins, value plus success
+    :!enabledstate State       Disabled or DevelopmentOnly; omitted means Enabled
     :!signature `Owner.Member` select the parameter source of an event entry
 
 Preserve emitted container type metadata; values alone may not replay to the same type. Type
 annotations use the pin-type spelling above. `:!signature` is valid only on an event entry head.
+Read prints `:!enabledstate` only for a node that was disabled or set development-only by hand; the
+development-only state the engine gives a call to such a function prints nothing. A write that omits
+it returns the node it takes over to its default state. A call, an operator, `select`, `not`, a
+component access, and an entry head can carry it; a `.Name` selector's state goes on its operand.
 
 COMMENT ATTACHMENT
 

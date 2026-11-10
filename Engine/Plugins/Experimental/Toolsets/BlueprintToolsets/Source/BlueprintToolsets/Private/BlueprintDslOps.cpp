@@ -3,6 +3,7 @@
 #include "BlueprintDslOps.h"
 
 #include "BlueprintDslShared.h"
+#include "BlueprintProbeScope.h"
 
 #include "Algo/Compare.h"
 #include "Algo/StableSort.h"
@@ -1931,10 +1932,7 @@ namespace UE::GraphDsl::BlueprintDsl
 	FBlueprintDslNodeInfoResult FBlueprintDslOps::GetNodeTypePins(UEdGraph* Graph, const FString& TypeId,
 		EBpMemberOpKind Kind)
 	{
-		/**
-		 * Discover a type's initial pins by creating a temporary instance. Restore the package's
-		 * dirty flag after removing the probe.
-		 */
+		/** Discover a type's initial pins by creating a temporary instance the scope removes again. */
 		FBlueprintDslNodeInfoResult Result;
 		UBlueprint* Blueprint = Graph ? Graph->GetTypedOuter<UBlueprint>() : nullptr;
 		if (!Blueprint)
@@ -1967,13 +1965,7 @@ namespace UE::GraphDsl::BlueprintDsl
 				}
 			}
 		}
-		UPackage* Package = Blueprint->GetOutermost();
-		const bool bWasDirty = Package && Package->IsDirty();
-		/** Some actions create auxiliary nodes, and an entry can create its own function graph. Record
-		 * both so the probe removes every addition before restoring the package's dirty flag. */
-		const TSet<UEdGraphNode*> Preexisting(TArray<UEdGraphNode*>(Graph->Nodes));
-		TArray<UEdGraph*> GraphsBefore;
-		Blueprint->GetAllGraphs(GraphsBefore);
+		UE::BlueprintToolsets::FBlueprintProbeScope ProbeScope(*Blueprint);
 		FString Error;
 		UEdGraphNode* Node = RouteCreate(Graph, Blueprint, TypeId, FIntPoint::ZeroValue, Kind, Error);
 		if (Node)
@@ -1984,27 +1976,6 @@ namespace UE::GraphDsl::BlueprintDsl
 		else
 		{
 			Result.Error = Error;
-		}
-		// Copied because removal mutates the graph's node array.
-		for (UEdGraphNode* Placed : TArray<UEdGraphNode*>(Graph->Nodes))
-		{
-			if (Placed != nullptr && !Preexisting.Contains(Placed))
-			{
-				FBlueprintEditorUtils::RemoveNode(Blueprint, Placed, /*bDontRecompile*/ true);
-			}
-		}
-		TArray<UEdGraph*> GraphsAfter;
-		Blueprint->GetAllGraphs(GraphsAfter);
-		for (UEdGraph* Added : GraphsAfter)
-		{
-			if (Added != nullptr && !GraphsBefore.Contains(Added))
-			{
-				FBlueprintEditorUtils::RemoveGraph(Blueprint, Added);
-			}
-		}
-		if (Package)
-		{
-			Package->SetDirtyFlag(bWasDirty);
 		}
 		return Result;
 	}

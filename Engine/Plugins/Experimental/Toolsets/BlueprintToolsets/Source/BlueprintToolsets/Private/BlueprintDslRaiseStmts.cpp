@@ -306,6 +306,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			{
 				Meta::AppendPinned(AnchorCall->Items);
 			}
+			AppendEnabledStateMeta(Info, *AnchorCall);
 		}
 
 		switch (Stmt.Kind)
@@ -612,6 +613,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		{
 			Meta::AppendPinned(Form.Items);
 		}
+		AppendEnabledStateMeta(Info, Form);
 		/** A member write, delegate add/remove/clear, interface message, struct setter, or cast
 		 *  is a verb over its reference. */
 		if (const TCHAR* Verb = EmitVerbFor(Info))

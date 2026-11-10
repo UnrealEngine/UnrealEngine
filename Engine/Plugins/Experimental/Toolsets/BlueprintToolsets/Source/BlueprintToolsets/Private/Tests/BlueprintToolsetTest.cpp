@@ -25,6 +25,7 @@
 #include "K2Node.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_CallParentFunction.h"
+#include "K2Node_Composite.h"
 #include "K2Node_CreateDelegate.h"
 #include "K2Node_CustomEvent.h"
 #include "K2Node_Event.h"
@@ -150,6 +151,51 @@ BEGIN_DEFINE_SPEC(FBlueprintToolsetSpec, "AIAssistant.Toolsets.BlueprintToolsets
 		return Cast<UK2Node_CreateDelegate>(CreateEventNode);
 	}
 
+	struct FProbeSnapshot
+	{
+		int32 NodeCount = 0;
+		int32 GraphCount = 0;
+		EBlueprintStatus Status = BS_Unknown;
+		bool bDirty = false;
+	};
+
+	FProbeSnapshot SnapshotBlueprint(UBlueprint* Blueprint)
+	{
+		FProbeSnapshot Snapshot;
+		TArray<UEdGraph*> Graphs;
+		Blueprint->GetAllGraphs(Graphs);
+		Snapshot.GraphCount = Graphs.Num();
+		for (const UEdGraph* Graph : Graphs)
+		{
+			Snapshot.NodeCount += Graph->Nodes.Num();
+		}
+		Snapshot.Status = Blueprint->Status;
+		Snapshot.bDirty = Blueprint->GetOutermost()->IsDirty();
+		return Snapshot;
+	}
+
+	// Compiles and clears the dirty flag so a probe's side effects are the only change.
+	void SettleBlueprint(UBlueprint* Blueprint)
+	{
+		FKismetEditorUtilities::CompileBlueprint(Blueprint);
+		Blueprint->GetOutermost()->SetDirtyFlag(false);
+		TestEqual(TEXT("Settled status"), Blueprint->Status, BS_UpToDate);
+		TestFalse(TEXT("Settled package clean"), Blueprint->GetOutermost()->IsDirty());
+	}
+
+	// Probes TypeId and checks the Blueprint is exactly as it was and the probe found pins.
+	void ExpectProbeLeavesNothing(UBlueprint* Blueprint, UEdGraph* Graph, const FString& TypeId)
+	{
+		const FProbeSnapshot Before = SnapshotBlueprint(Blueprint);
+		const FBlueprintNodeInfo Info = UBlueprintToolset::GetNodeTypePins(Graph, TypeId);
+		const FProbeSnapshot After = SnapshotBlueprint(Blueprint);
+		TestTrue(FString::Printf(TEXT("%s: probe reports pins"), *TypeId), Info.InputPins.Num() + Info.OutputPins.Num() > 0);
+		TestEqual(FString::Printf(TEXT("%s: node count"), *TypeId), After.NodeCount, Before.NodeCount);
+		TestEqual(FString::Printf(TEXT("%s: graph count"), *TypeId), After.GraphCount, Before.GraphCount);
+		TestEqual(FString::Printf(TEXT("%s: status"), *TypeId), After.Status, Before.Status);
+		TestEqual(FString::Printf(TEXT("%s: dirty"), *TypeId), After.bDirty, Before.bDirty);
+	}
+
 END_DEFINE_SPEC(FBlueprintToolsetSpec)
 
 void FBlueprintToolsetSpec::Define()
@@ -175,6 +221,7 @@ void FBlueprintToolsetSpec::Define()
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			if (TestNotNull(TEXT("Created"), Blueprint))
 			{
+				check(Blueprint);
 				TestNotNull(TEXT("Generated class is an Actor subclass"), Blueprint->GeneratedClass.Get());
 				TestTrue(TEXT("CDO is an Actor"), Blueprint->GeneratedClass->GetDefaultObject()->IsA<AActor>());
 			}
@@ -312,6 +359,7 @@ void FBlueprintToolsetSpec::Define()
 			});
 			if (TestNotNull(TEXT("Added difference"), Added))
 			{
+				check(Added);
 				TestEqual(TEXT("New node"), Added->NewNode.Get(), PrintNode);
 				TestNull(TEXT("No old node"), Added->OldNode.Get());
 			}
@@ -330,6 +378,7 @@ void FBlueprintToolsetSpec::Define()
 			});
 			if (TestNotNull(TEXT("Removed difference"), Removed))
 			{
+				check(Removed);
 				TestEqual(TEXT("Old node"), Removed->OldNode.Get(), PrintNode);
 				TestNull(TEXT("No new node"), Removed->NewNode.Get());
 			}
@@ -2516,6 +2565,97 @@ void FBlueprintToolsetSpec::Define()
 			UBlueprintToolset::ConnectPins(ActorPin.PinId, SelfPin.PinId);
 			const FString Message = CaptureError([&]() { UBlueprintToolset::AddMatchingDelegateFunction(CreateEventNode, TEXT("HandleForeign")); });
 			TestTrue(TEXT("Mentions self pin"), Message.Contains(TEXT("self pin")));
+		});
+	});
+
+	Describe(TEXT("GetNodeTypePins leaves the Blueprint as it was"), [this]()
+	{
+		It(TEXT("variable get and set ids on the event graph"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UBlueprintToolset::AddVariable(Blueprint, TEXT("Counter"), TEXT("int"), {});
+			SettleBlueprint(Blueprint);
+			ExpectProbeLeavesNothing(Blueprint, EventGraph(Blueprint), TEXT("Variables|GetCounter"));
+			ExpectProbeLeavesNothing(Blueprint, EventGraph(Blueprint), TEXT("Variables|SetCounter"));
+		});
+
+		It(TEXT("a make-struct id on a function graph"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UEdGraph* Graph = UBlueprintToolset::AddFunctionGraph(Blueprint, TEXT("Probed"), {});
+			const TArray<FString> Candidates = UBlueprintToolset::FindNodeTypes(Graph, TEXT("MakeMargin"), {});
+			const FString* Found = Candidates.FindByPredicate([](const FString& Id) { return Id.EndsWith(TEXT("|Struct|MakeMargin")); });
+			const FString MakeMarginId = Found ? *Found : FString();
+			if (!TestFalse(*FString::Printf(TEXT("Found a make-struct id among: %s"), *FString::Join(Candidates, TEXT(", "))), MakeMarginId.IsEmpty()))
+			{
+				return;
+			}
+			SettleBlueprint(Blueprint);
+			ExpectProbeLeavesNothing(Blueprint, Graph, MakeMarginId);
+		});
+
+		It(TEXT("an event id for an event the Blueprint lacks"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UEdGraph* Graph = EventGraph(Blueprint);
+			for (UEdGraphNode* Node : TArray<UEdGraphNode*>(Graph->Nodes))
+			{
+				const UK2Node_Event* Ghost = Cast<UK2Node_Event>(Node);
+				if (Ghost && Ghost->EventReference.GetMemberName() == TEXT("ReceiveTick"))
+				{
+					UBlueprintToolset::DeleteNode(Node);
+				}
+			}
+			const bool bHasTick = Graph->Nodes.ContainsByPredicate([](const UEdGraphNode* Node)
+			{
+				const UK2Node_Event* Event = Cast<UK2Node_Event>(Node);
+				return Event && Event->EventReference.GetMemberName() == TEXT("ReceiveTick");
+			});
+			TestFalse(TEXT("Tick is absent before the probe"), bHasTick);
+			SettleBlueprint(Blueprint);
+			ExpectProbeLeavesNothing(Blueprint, Graph, TEXT("AddEvent|EventTick"));
+		});
+
+		It(TEXT("an event id for an event the Blueprint has keeps that node and its wiring"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UEdGraph* Graph = EventGraph(Blueprint);
+			UEdGraphNode* EventNode = UBlueprintToolset::CreateNode(Graph, TEXT("AddEvent|EventBeginPlay"), FIntPoint::ZeroValue);
+			TWeakObjectPtr<UEdGraphNode> Event(EventNode);
+			UEdGraphNode* Print = UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint(400, 0));
+			UBlueprintToolset::ConnectPins(FindPin(NodeInfo(EventNode), TEXT("then"), false).PinId, FindPin(NodeInfo(Print), TEXT("execute"), true).PinId);
+			SettleBlueprint(Blueprint);
+			ExpectProbeLeavesNothing(Blueprint, Graph, TEXT("AddEvent|EventBeginPlay"));
+			if (!TestTrue(TEXT("Event node survives"), Event.IsValid() && Graph->Nodes.Contains(Event.Get())))
+			{
+				return;
+			}
+			check(Event.IsValid());
+			const UEdGraphPin* Then = Event->FindPin(TEXT("then"), EGPD_Output);
+			TestTrue(TEXT("Then link intact"), Then != nullptr && Then->LinkedTo.Num() == 1 && Then->LinkedTo[0]->GetOwningNode() == Print);
+		});
+
+		It(TEXT("a node id probed on a composite sub-graph"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UEdGraph* Graph = EventGraph(Blueprint);
+			UK2Node_Composite* Composite = NewObject<UK2Node_Composite>(Graph);
+			Graph->AddNode(Composite, false, false);
+			Composite->PostPlacedNewNode();
+			Composite->AllocateDefaultPins();
+			if (!TestNotNull(TEXT("Composite has a bound graph"), Composite->BoundGraph.Get()))
+			{
+				return;
+			}
+			SettleBlueprint(Blueprint);
+			ExpectProbeLeavesNothing(Blueprint, Composite->BoundGraph, TEXT("Development|PrintString"));
+		});
+
+		It(TEXT("a custom event id"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			SettleBlueprint(Blueprint);
+			ExpectProbeLeavesNothing(Blueprint, EventGraph(Blueprint), TEXT("AddEvent|Custom|OnProbed"));
 		});
 	});
 }

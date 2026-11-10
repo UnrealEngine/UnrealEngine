@@ -360,6 +360,81 @@ void FBlueprintDslRoundTripCommentsSpec::Define()
 		};
 
 		RoundTrip.Register(*this);
+
+		// A cold box is one the asset loads with: no registered members, found again by the nodes inside its rectangle.
+		It(TEXT("a scoped write rebuilds a cold box in place without duplicating it or touching the other entry's box"), [this]()
+		{
+			FTempBlueprints Temps;
+			ON_SCOPE_EXIT { Temps.Release(); };
+			UBlueprint* Blueprint = Temps.Make(TEXT("DslComments"), TEXT("ColdBoxScoped"));
+			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Blueprint, TEXT(
+				"(event `DslBoxA`\n"
+				"  (`KismetSystemLibrary.PrintString` \"a\"))\n"
+				"\n"
+				"(event `DslBoxB`\n"
+				"  (`KismetSystemLibrary.PrintString` \"b\"))\n"), GraphScope());
+			if (!TestFalse(TEXT("the setup write succeeds"), Written.HasError()))
+			{
+				return;
+			}
+			UEdGraph* Graph = FBlueprintEditorUtils::FindEventGraph(Blueprint);
+			TMap<FString, UEdGraphNode_Comment*> Cold;
+			for (const TCHAR* Marker : { TEXT("a"), TEXT("b") })
+			{
+				UEdGraphNode* Print = PrintOf(*Blueprint, Marker);
+				if (!TestNotNull(TEXT("the print"), Print))
+				{
+					return;
+				}
+				check(Print);
+				UEdGraphNode_Comment* Box = NewObject<UEdGraphNode_Comment>(Graph);
+				Graph->AddNode(Box, /*bFromUI*/ false, /*bSelectNewNode*/ false);
+				Box->CreateNewGuid();
+				Box->PostPlacedNewNode();
+				Box->NodeComment = FString::Printf(TEXT("Box %s"), Marker);
+				Box->NodePosX = Print->NodePosX - 50;
+				Box->NodePosY = Print->NodePosY - 50;
+				Box->NodeWidth = 500;
+				Box->NodeHeight = 250;
+				Cold.Add(Marker, Box);
+			}
+			const TValueOrError<FGraphDslResult, FGraphDslError> Read = FGraphDslService::Get().Read(
+				BlueprintDsl::FBlueprintDslDomain::Get(), Blueprint->GetPathName(), EntryScope(TEXT("DslBoxA")), /*bIncludePositions*/ false);
+			if (!TestFalse(TEXT("the read succeeds"), Read.HasError()))
+			{
+				return;
+			}
+			TestTrue(FString::Printf(TEXT("the read finds the box by position (got: %s)"), *Read.GetValue().Dsl), Read.GetValue().Dsl.Contains(TEXT("; Box a")));
+			const FIntRect OtherBefore(Cold[TEXT("b")]->NodePosX, Cold[TEXT("b")]->NodePosY,
+				Cold[TEXT("b")]->NodePosX + Cold[TEXT("b")]->NodeWidth, Cold[TEXT("b")]->NodePosY + Cold[TEXT("b")]->NodeHeight);
+			const TValueOrError<FGraphDslResult, FGraphDslError> Rewritten = WriteDoc(*Blueprint, Read.GetValue().Dsl, EntryScope(TEXT("DslBoxA")));
+			if (!TestFalse(FString::Printf(TEXT("the scoped write succeeds (%s)"), Rewritten.HasError() ? *Rewritten.GetError().FormatForModel() : TEXT("")), Rewritten.HasError()))
+			{
+				return;
+			}
+			TArray<FString> Labels;
+			for (const UEdGraphNode_Comment* Box : CommentBoxes(*Blueprint))
+			{
+				Labels.Add(Box->NodeComment);
+			}
+			Labels.Sort();
+			TestEqual(TEXT("one box per entry"), FString::Join(Labels, TEXT(", ")), TEXT("Box a, Box b"));
+			TestTrue(TEXT("the other entry's box is the same node"), CommentBoxes(*Blueprint).Contains(Cold[TEXT("b")]));
+			TestEqual(TEXT("and has not moved"), FIntRect(Cold[TEXT("b")]->NodePosX, Cold[TEXT("b")]->NodePosY,
+				Cold[TEXT("b")]->NodePosX + Cold[TEXT("b")]->NodeWidth, Cold[TEXT("b")]->NodePosY + Cold[TEXT("b")]->NodeHeight), OtherBefore);
+			const UEdGraphNode* Print = PrintOf(*Blueprint, TEXT("a"));
+			const UEdGraphNode_Comment* Rebuilt = nullptr;
+			for (const UEdGraphNode_Comment* Box : CommentBoxes(*Blueprint))
+			{
+				if (Box->NodeComment == TEXT("Box a"))
+				{
+					Rebuilt = Box;
+				}
+			}
+			TestTrue(TEXT("the rebuilt box still wraps its statement"),
+				Print && Rebuilt && Print->NodePosX >= Rebuilt->NodePosX && Print->NodePosY >= Rebuilt->NodePosY
+				&& Print->NodePosX <= Rebuilt->NodePosX + Rebuilt->NodeWidth && Print->NodePosY <= Rebuilt->NodePosY + Rebuilt->NodeHeight);
+		});
 	});
 }
 } // namespace BlueprintDslRoundTripCommentsTestScope

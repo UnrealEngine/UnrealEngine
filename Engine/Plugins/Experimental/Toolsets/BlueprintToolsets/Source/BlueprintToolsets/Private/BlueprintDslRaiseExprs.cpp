@@ -145,6 +145,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		{
 			Form.Items.RemoveAt(1);
 		}
+		AppendEnabledStateMeta(SrcInfo, Form);
 		return Form;
 	}
 
@@ -152,7 +153,9 @@ namespace UE::GraphDsl::BlueprintDsl
 	{
 		const TArray<const FBlueprintDslPinInfo*> Ins = DataIns(SrcInfo);
 		FDslForm Operand = Ins.Num() > 0 ? EmitExpr(*Ins[0], Bindings, &Visiting) : Placeholder();
-		return FDslForm::MakeList({ FDslForm::MakeSymbol(TEXT("not")), MoveTemp(Operand) });
+		FDslForm Form = FDslForm::MakeList({ FDslForm::MakeSymbol(TEXT("not")), MoveTemp(Operand) });
+		AppendEnabledStateMeta(SrcInfo, Form);
+		return Form;
 	}
 
 	namespace
@@ -204,6 +207,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			Form.Items.Add(MoveTemp(Result));
 		}
 		AppendTerminalTypeMeta(SrcInfo, Form, Bindings);
+		AppendEnabledStateMeta(SrcInfo, Form);
 		return Form;
 	}
 
@@ -211,7 +215,9 @@ namespace UE::GraphDsl::BlueprintDsl
 	{
 		const TArray<const FBlueprintDslPinInfo*> Ins = DataIns(SrcInfo);
 		FDslForm ObjExpr = Ins.Num() > 0 ? EmitExpr(*Ins[0], Bindings, &Visiting) : Placeholder();
-		return FDslForm::MakeList({ FDslForm::MakeSymbol(TEXT(".") + Attr), MoveTemp(ObjExpr) });
+		FDslForm Form = FDslForm::MakeList({ FDslForm::MakeSymbol(TEXT(".") + Attr), MoveTemp(ObjExpr) });
+		AppendEnabledStateMeta(SrcInfo, Form);
+		return Form;
 	}
 
 	FDslForm FBlueprintDslRaise::EmitSourceExprResolved(FNodeKey SrcNode, const FBlueprintDslNodeInfo& SrcInfo, int32 OutputIdx, FBindings& Bindings, TSet<FOutKey>* Visiting, bool bAsSplitSource, bool bReadsSingleOutput)
@@ -320,6 +326,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		AppendCreateDelegateMeta(SrcInfo, Form);
 		AppendTerminalTypeMeta(SrcInfo, Form, Bindings);
 		AppendPureMeta(SrcInfo, Form);
+		AppendEnabledStateMeta(SrcInfo, Form);
 		/** Select non-first outputs explicitly. Do the same for nodes with hidden optional members,
 		 *  because a fresh node may expose a different member as its first output. */
 		const TArray<const FBlueprintDslPinInfo*> Outs = DataOuts(SrcInfo);
@@ -372,6 +379,14 @@ namespace UE::GraphDsl::BlueprintDsl
 		if (CastNode && CastNode->IsNodePure())
 		{
 			Meta::AppendPure(CallForm.Items);
+		}
+	}
+
+	void FBlueprintDslRaise::AppendEnabledStateMeta(const FBlueprintDslNodeInfo& Info, FDslForm& Form)
+	{
+		if (Info.Node && Meta::SpellsEnabledState(*Info.Node))
+		{
+			Meta::AppendEnabledState(Form.Items, Info.Node->GetDesiredEnabledState());
 		}
 	}
 

@@ -1630,13 +1630,10 @@ namespace UE::GraphDsl::BlueprintDsl
 			Ctx.PendingExec = MoveTemp(JoinPending);
 		}
 
-		if (!MetaArgs.IsEmpty())
+		ApplyMetaArgs(Node, MetaArgs, TypeId, /*bAllowEvent*/ true);
+		if (bFailed)
 		{
-			ApplyMetaArgs(Node, MetaArgs, TypeId, /*bAllowEvent*/ true);
-			if (bFailed)
-			{
-				return FBlueprintDslNodeInfo();
-			}
+			return FBlueprintDslNodeInfo();
 		}
 		ApplyStmtNote(Node, StmtNote);
 		if (bFailed)
@@ -1851,7 +1848,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		return true;
 	}
 
-	void FBlueprintDslLower::ApplyMetaArgs(UEdGraphNode* Node, const TMap<FDslName, FDslForm>& MetaArgs, const FString& ContextTypeId, bool bAllowEvent)
+	void FBlueprintDslLower::ApplyMetaArgs(UEdGraphNode* Node, const TMap<FDslName, FDslForm>& MetaArgs, const FString& ContextTypeId, bool bAllowEvent, bool bOwnsNode)
 	{
 		if (bFailed)
 		{
@@ -1861,6 +1858,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		 *  Sugar forms cannot carry :!event because they create no delegate node, and only
 		 *  the create-delegate op's availability gates :!event on real calls. */
 		const bool bEventCapable = bAllowEvent && Setup.bWithCreateDelegate;
+		TOptional<ENodeEnabledState> SpelledState;
 		const TArray<FString>& Supported = bEventCapable
 			? SupportedMetaKeywords()
 			: (bAllowEvent ? CallMetaKeywords() : SugarMetaKeywords());
@@ -1900,11 +1898,97 @@ namespace UE::GraphDsl::BlueprintDsl
 				Node->NodePosY = Value.Pos.Y;
 				AuthoredPosPaths.Add(Node->GetPathName());
 			}
+			if (Value.Is(Meta::EnabledStateToken))
+			{
+				ENodeEnabledState State = ENodeEnabledState::Enabled;
+				if (Meta::ParseEnabledState(Value.Name, State))
+				{
+					SpelledState = State;
+				}
+				else
+				{
+					Fail(ErrorCodes::MalformedMeta, EGraphDslErrorKind::BadArgs, FString::Printf(
+						TEXT("(%s ...): %s takes Enabled, Disabled, or DevelopmentOnly, got `%s`"),
+						*ContextTypeId, Meta::EnabledStateToken, *Value.Name));
+					return;
+				}
+			}
 			if (bFailed)
 			{
 				return; // an operation wrapper failed while applying pinned metadata
 			}
 		}
+		if (bOwnsNode || SpelledState.IsSet())
+		{
+			ApplyEnabledState(Node, SpelledState);
+		}
+	}
+
+	void FBlueprintDslLower::ApplyEnabledState(UEdGraphNode* Node, const TOptional<ENodeEnabledState>& Spelled)
+	{
+		if (Spelled.IsSet())
+		{
+			// A user-set state is what stops a node from reading as an editor placeholder.
+			if (Node->GetDesiredEnabledState() != Spelled.GetValue() || !Node->HasUserSetTheEnabledState())
+			{
+				Node->Modify();
+				Node->SetEnabledState(Spelled.GetValue(), /*bUserAction*/ true);
+			}
+		}
+		else if (Meta::SpellsEnabledState(*Node))
+		{
+			Node->Modify();
+			Node->SetEnabledState(ENodeEnabledState::Enabled, /*bUserAction*/ false);
+		}
+	}
+
+	void FBlueprintDslLower::PlanGhostClaim(UEdGraphNode* Entry, const TOptional<ENodeEnabledState>& Spelled)
+	{
+		FGhostClaim Claim;
+		Claim.Entry = Entry;
+		Claim.Spelled = Spelled;
+		TArray<const UEdGraphNode*> Pending = { Entry };
+		while (!Pending.IsEmpty())
+		{
+			const UEdGraphNode* Node = Pending.Pop();
+			for (const UEdGraphPin* Pin : Node->Pins)
+			{
+				for (const UEdGraphPin* Linked : Pin->LinkedTo)
+				{
+					UEdGraphNode* Neighbor = Linked->GetOwningNode();
+					if (Neighbor != Entry && Neighbor->IsAutomaticallyPlacedGhostNode() && !Claim.Ghosts.Contains(Neighbor))
+					{
+						Claim.Ghosts.Add(Neighbor);
+						Pending.Add(Neighbor);
+					}
+				}
+			}
+		}
+		GhostClaims.Add(MoveTemp(Claim));
+	}
+
+	void FBlueprintDslLower::CommitGhostClaims()
+	{
+		for (const FGhostClaim& Claim : GhostClaims)
+		{
+			if (Setup.bWithDeleteNode)
+			{
+				for (UEdGraphNode* Ghost : Claim.Ghosts)
+				{
+					// A body form can take a placeholder over, which makes it the author's.
+					if (Ghost->IsAutomaticallyPlacedGhostNode() && Setup.Graph->Nodes.Contains(Ghost) && Ghost->CanUserDeleteNode())
+					{
+						OpDeleteNode(Ghost);
+					}
+				}
+			}
+			ApplyEnabledState(Claim.Entry, Claim.Spelled);
+			if (Setup.bWithNotes)
+			{
+				OpSetNodeNote(Claim.Entry, FString());
+			}
+		}
+		GhostClaims.Reset();
 	}
 
 	void FBlueprintDslLower::ApplyStmtNote(UEdGraphNode* Node, const FString* StmtNote)
@@ -2060,10 +2144,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		{
 			DrainDeferredLiterals(/*bForce*/ false);
 		}
-		if (!MetaArgs.IsEmpty())
-		{
-			ApplyMetaArgs(Node, MetaArgs, TypeId, /*bAllowEvent*/ false);
-		}
+		ApplyMetaArgs(Node, MetaArgs, TypeId, /*bAllowEvent*/ false);
 		ApplyStmtNote(Node, StmtNote);
 		const TArray<const FBlueprintDslPinInfo*> Outs = DataOuts(Info);
 		return Outs.IsEmpty() ? TOptional<FBlueprintDslPinRef>() : Outs[0]->PinId;
@@ -2115,10 +2196,7 @@ namespace UE::GraphDsl::BlueprintDsl
 				RecordStaleWire(*Operand, *Ins[0]);
 			}
 		}
-		if (!MetaArgs.IsEmpty())
-		{
-			ApplyMetaArgs(Node, MetaArgs, TypeId, /*bAllowEvent*/ false);
-		}
+		ApplyMetaArgs(Node, MetaArgs, TypeId, /*bAllowEvent*/ false);
 		ApplyStmtNote(Node, StmtNote);
 		const FBlueprintDslPinInfo* Out = PinNamed(Info.OutputPins, PinName);
 		return Out ? Out->PinId : TOptional<FBlueprintDslPinRef>();
@@ -2198,7 +2276,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		if (!MetaArgs.IsEmpty())
 		{
 			// The node owning the selected pin is the only one this form has to describe.
-			ApplyMetaArgs(SrcNode, MetaArgs, TEXT(".") + Attr, /*bAllowEvent*/ false);
+			ApplyMetaArgs(SrcNode, MetaArgs, TEXT(".") + Attr, /*bAllowEvent*/ false, /*bOwnsNode*/ false);
 			if (bFailed)
 			{
 				return {};
@@ -2380,10 +2458,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			}
 			WireWithPre(*Cases[CaseIndex].Value, *Options[OptionIndex], CasePre[CaseIndex], Bindings, Ctx);
 		}
-		if (!MetaArgs.IsEmpty())
-		{
-			ApplyMetaArgs(Node, MetaArgs, TEXT("select"), /*bAllowEvent*/ false);
-		}
+		ApplyMetaArgs(Node, MetaArgs, TEXT("select"), /*bAllowEvent*/ false);
 		ApplyStmtNote(Node, StmtNote);
 		const TArray<const FBlueprintDslPinInfo*> Outs = DataOuts(Info);
 		return Outs.IsEmpty() ? TOptional<FBlueprintDslPinRef>() : Outs[0]->PinId;
@@ -2413,10 +2488,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		{
 			WireWithPre(Operand, *Ins[0], Pre, Bindings, Ctx);
 		}
-		if (!MetaArgs.IsEmpty())
-		{
-			ApplyMetaArgs(Node, MetaArgs, *NotType, /*bAllowEvent*/ false);
-		}
+		ApplyMetaArgs(Node, MetaArgs, *NotType, /*bAllowEvent*/ false);
 		ApplyStmtNote(Node, StmtNote);
 		const TArray<const FBlueprintDslPinInfo*> Outs = DataOuts(Info);
 		return Outs.IsEmpty() ? TOptional<FBlueprintDslPinRef>() : Outs[0]->PinId;
