@@ -3202,7 +3202,7 @@ namespace AutomationScripts
 		}
 
 		// Pak file rules to apply to a list of files
-		private struct PakFileRules
+		internal struct PakFileRules
 		{
 			// Name of config section
 			public string Name;
@@ -3249,6 +3249,8 @@ namespace AutomationScripts
 			// Generated chunk name (only valid for bGenerateNewChunk = true)
 			public string GeneratedChunkName;
 
+			// Whether this rule places files into a container, as opposed to only excluding them from paks
+			public bool PlacesFilesInContainer => OverridePaks != null || bGenerateNewChunk || bOnDemand;
 
 			public static bool IsMatch(PakFileRules PakRules, KeyValuePair<string, string> StagingFile)
 			{
@@ -3467,6 +3469,12 @@ namespace AutomationScripts
 				else if (PakRules.OverridePaks == null && !PakRules.bOnDemand && !PakRules.bGenerateNewChunk)
 				{
 					Logger.LogWarning("Error in PakFileRules {Arg0}, set to include but did not specify paks!", PakRules.Name);
+					continue;
+				}
+
+				if (SC.SkipPakFileRuleChunkOverrides && PakRules.PlacesFilesInContainer)
+				{
+					Logger.LogInformation("Skipping PakFileRules section {SectionName}: the chunk assigner owns the container layout", SectionName);
 					continue;
 				}
 

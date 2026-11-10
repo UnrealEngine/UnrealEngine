@@ -437,6 +437,12 @@ public class DeploymentContext //: ProjectParams
 	/// </summary>
 	public bool UsePakFileRulesIni = true;
 
+	/// <summary>
+	/// When set PakFileRules that place files into containers
+	/// (OverridePaks, bGenerateNewChunk, bOnDemand) are skipped, bExcludeFromPaks rules still apply.
+	/// </summary>
+	public bool SkipPakFileRuleChunkOverrides = false;
+
 	public DeploymentContext(
 		FileReference RawProjectPathOrName,
 		DirectoryReference InLocalRoot,

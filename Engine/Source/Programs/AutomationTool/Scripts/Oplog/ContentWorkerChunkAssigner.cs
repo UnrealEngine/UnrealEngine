@@ -52,6 +52,13 @@ namespace AutomationScripts.Oplog
 
 		public override ChunkAssignments AssignChunks(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt? Receipt)
 		{
+			// Only 'plugin' and 'pluginondemand' may be produced, so PakFileRules must not add or redirect to
+			// containers (e.g. a platform rule that creates pakchunk<N> for the base game).
+			if (StagingContext != null)
+			{
+				StagingContext.SkipPakFileRuleChunkOverrides = true;
+			}
+
 			PackageGraph graph = PackageGraphBuilder.Build(OplogEntries);
 
 			// a selector op, when present, always decides on-demand placement (per package).
