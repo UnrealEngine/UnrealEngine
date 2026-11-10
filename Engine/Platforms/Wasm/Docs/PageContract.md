@@ -50,7 +50,7 @@ not isolated shows the compatibility message. `webdoctor.py` says whether a host
 
 **Error reports** (off by default): `ue-crash-url` (setting `CrashReportUrl`, https only) receives one JSON POST per
 page load when the game stops: kind, message, the last 60 engine lines, browser and GPU, the page path without its query, the
-binaries' sha1s; `credentials: 'omit'`. The lines carry no command line (`LogInit: Command Line`, `UE_RUN CONFIG` are
+binaries' sha1s, and `mismatches` (the files that differed from `wasm-cache.json`, with both sha1s); `credentials: 'omit'`. The lines carry no command line (`LogInit: Command Line`, `UE_RUN CONFIG` are
 replaced by `[command line removed]`); URL queries, `key=value` secrets and long token-like runs are masked. Wasm traps,
 Emscripten aborts and script errors are reported (kind `abort` or `page`) as well as the classified kinds. `ue-crash-consent` `ask` (default, `bCrashReportAsksFirst`): the error card offers
 "Send a report" and nothing leaves before the click; `always`: sent at once. Symbolizing the stack uses the
@@ -160,7 +160,7 @@ does not load `wasm-gate.js` is not gated (everything treats a missing `window.u
 | `UE_RUN READY` | engine | with `ue-ready`; a page whose build prints lifts the cover on this line, not on the event |
 | `UE_RUN HOLD <ms>`, `UE_RUN SETTLED <ms> settled\|cap` | engine | the pipeline hold: just before `UE_RUN READY`, and when it ends (`BOOT settled`) |
 | `UE_RUN DONE 0` | engine | with `-UERunExitAfterReady=<s>`: that many seconds after ready, then the engine exits |
-| `UE_RUN ERROR <json>` | page | with `ue-error` |
+| `UE_RUN ERROR <json>` | page | with `ue-error`; `{"kind":"mismatch",...}` when a game code file differs from `wasm-cache.json` |
 | `PAGE VISIT gate\|wait\|start <ms> mode=.. ios=.. ...` | page | the start gate: what the page saw at open (`gate`, with `open=0\|off\|not-ios\|harness`), when the cover asks for a tap (`wait`), and when loading starts (`start`, with `reason=tap\|key\|activation\|standalone\|focus` and `after=<ms>`); each with `visibility`, `focus`, `activation`, `standalone`, `size` (the viewport) and `screen` |
 | `LOADTIME <name> <ms>`, `LOADSTEP <step> <state> <ms>`, `WORKER <n> <ms>`, `SW ...`, `PAGE ...` | page | diagnostics |
 
@@ -355,7 +355,30 @@ whose tags break these rules (a `"tier"` outside the three values among them).
 The page posts the `wasm-cache.json` it read to the worker (`{type: 'bind', files}`) before the prefetch. The worker answers
 that page, and its Workers (matched to the newest live page when they first ask), from that list, keeps the bindings in its
 cache across restarts, and prunes only files that neither the current list nor a live page's list names: a tab keeps its
-build across a deploy. A file is stored as complete only when its bytes hash to the list's sha1. A list that cannot be
+build across a deploy. A file is stored as complete only when its bytes hash to the list's sha1. **A file that differs from
+the list** (size or sha1, over the decoded body: a host's `Content-Encoding: br` is no mismatch) is never stored, and:
+- the game's code (`<Project>/Binaries/Wasm/*.js` and `*.wasm`) is hashed as it arrives and fetched once more with
+  `cache: 'reload'` (`SW MISMATCH`); a second fetch that matches is used (`SW REFETCHED`; stored on a later visit). One that
+  still differs is not run: the module's read errors at its end (`SW MODULE_REFUSED`, no `WebAssembly.Module` from it), every
+  read of the file is refused (HTTP 502 with `X-UE-Mismatch: <json>`, `SW MISMATCH_CODE`), and each page is told
+  (`{type: 'mismatch', kind: 'code', url, size, sha1, got: {size, sha1}}`); the page stops with the error card naming the file
+  and both sizes and sha1s, and `UE_RUN ERROR {"kind":"mismatch","message":...}`. The page also checks the game script it
+  read itself (WebCrypto; the same refetch, then the same stop; a refetch that fails stops too), so `?sw=0` runs no
+  differing script; the module is checked only by the worker. Under `?sw=0` the page's check covers the script it runs
+  only where it runs the bytes it read: not with `?blob=0`, nor for a script linked without `mainScriptUrlOrBlob` (loaded
+  by URL again);
+- a data file is read from the network as before (`SW CACHE_PUT_FAILED` / `SW ERROR`) and each page is told once
+  (`kind: 'data'`): one notice under the bar and one toast for the first such file, one `PAGE MISMATCH data <file> is <n>
+  bytes, sha1 <x>; wasm-cache.json lists <n> bytes, sha1 <y>` line per file, and the files in the error report's
+  `mismatches`; the game loads on. A data file whose store fails (quota, a broken store) is not hashed, so such a
+  mismatch is not reported. A code file whose download breaks (a network error) has no verdict: its read errors and the
+  page's next load of it is read from the network unchecked, as before;
+- the worker serves every page of its scope, so each page counts a `mismatch` message only for a file its own list names
+  with the same sha1 and size (another tab may run another build), and asks for the mismatches found before its listener
+  was up (`{type: 'mismatches'}`).
+
+Not a security boundary (whoever controls the host controls the list, and `?sw=0` turns the worker off): it keeps a stale,
+half-uploaded or mixed deploy from running silently. Files over 1 GiB are not hashed. `<scope>/__sw` lists the mismatches. A list that cannot be
 fetched falls back to the last good one (one retry per 10 s). A file over 1 GiB, and every file not yet cached after a store failed for lack of room, is read from the network as ranges and never stored (`SW UNCACHED`, `SW STORE_BROKEN`, logged once). A read whose Blob cannot be read goes to the network (`SW READ_FAILED`). Every network read of a listed file, whole or a range, asks for its versioned URL (`<url>?v=<sha1>`, the URL its whole-file load asks for), never the bare one. A file whose whole-file load failed is read from the network for the rest of the worker's life, except a load the network broke (no response, or a body that stopped with a read error): the next page load (its navigation, or its `bind` after a hard reload) loads it again once (`SW RETRY`), and every read of that page joins the one load (UE-411927: a reload in the same session downloaded the module twice). A load an earlier visit cut off resumes after its stored 8 MiB pieces with a Range request (`SW RESUME`), which hosts answer without `Content-Encoding`: it resumes only when the identity bytes left are fewer than the file's whole Brotli (`br` in `wasm-cache.json`), else the `.br` loads again from byte 0 over the kept pieces (`SW RESUME_SKIPPED`). Pieces a worker stores count for its own later loads too. `SW ERROR` counts decoded bytes (`after <n> of <size> decoded bytes`) and names the response's wire size apart (`on the wire: br, the whole .br, <br> bytes` or `identity, <n> identity bytes`). `{"sw": "off"}` in `wasm-cache.json` turns the worker off
 (and the isolation fallback with it). A file split into `parts` needs the worker: without it the page stops with a message. A `"late"` file must not be split (`check_stage.py` refuses it): before the release the worker reads a late file as ranges of its own URL, which a host of its parts does not serve, until the list records where each part starts.
 A range read of a file whose whole-file load is in flight (`?swranges=net`, the default) is answered from the arriving bytes
