@@ -206,8 +206,9 @@ namespace AutomationTool.Tasks
 				.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
 				.Select(x => new TemplateId(x))];
 
-			// If a job key is not specified, check any template IDs and find a matching job to retrieve artifacts.
+			// If a job key is not specified, check any template IDs and find matching jobs to retrieve artifacts from.
 			GetJobResponse? baseJob = null;
+			List<GetJobResponse> candidateJobs = new List<GetJobResponse>();
 			if (templateIds.Count > 0 && !keys.Any(x => x.StartsWith("job:", StringComparison.OrdinalIgnoreCase)))
 			{
 				List<GetJobResponse> jobs = await hordeClient.CreateHttpClient().GetJobsAsync(
@@ -218,14 +219,11 @@ namespace AutomationTool.Tasks
 					maxCommitId,
 					includePreflight: _parameters.IncludePreflight);
 
-				baseJob = jobs.FirstOrDefault(x => x.State != JobState.Waiting);
-				if (baseJob == null)
+				candidateJobs = jobs.Where(x => x.State != JobState.Waiting).ToList();
+				if (candidateJobs.Count == 0)
 				{
 					throw new AutomationException($"No job in template IDs '{String.Join(";", templateIds)}' found in '{streamId}' within range {minCommitId}-{maxCommitId}.");
 				}
-
-				Logger.LogInformation("Template ID '{Template}' resolved to job '{JobId}'.", baseJob.TemplateId, baseJob.Id);
-				keys.Add($"job:{baseJob.Id}");
 			}
 
 			DirectoryReference outputDir = ResolveDirectory(_parameters.OutputDir);
@@ -260,36 +258,86 @@ namespace AutomationTool.Tasks
 			Logger.LogInformation("Locating artifact ({Arguments})", argumentsList);
 
 			// Find the new artifact
-			IArtifact? artifact;
-			if (_parameters.RequireContentBlock)
+			RefNameNotFoundException? refNotFound = null;
+			async Task<(IArtifact? Artifact, int MatchCount)> FindArtifactAsync(List<string> searchKeys)
 			{
-				// Multiple templates can publish an artifact with the same name/type/keys, but only one carries the
-				// actual build products. A step-output artifact that only holds tag manifests has no "block-*"
-				// content directory, so walk the matches (newest first) and pick the first one that does.
-				artifact = null;
-				int candidateCount = 0;
-				await foreach (IArtifact candidate in hordeClient.Artifacts.FindAsync(streamId, minCommitId, maxCommitId, name, type, keys))
+				IArtifact? found;
+				if (_parameters.RequireContentBlock)
 				{
-					candidateCount++;
-
-					DirectoryNode candidateRoot = await ReadContentWithRetryAsync(candidate, Logger, CancellationToken.None);
-					if (candidateRoot.Directories.Any(x => ArtifactBlockLayout.IsBlockDirectoryName(x.Name)))
+					// Skip artifacts that only hold tag manifests (no "block-*" content directory), newest first.
+					found = null;
+					int candidateCount = 0;
+					await foreach (IArtifact candidate in hordeClient.Artifacts.FindAsync(streamId, minCommitId, maxCommitId, name, type, searchKeys))
 					{
-						artifact = candidate;
-						break;
+						DirectoryNode candidateRoot;
+						try
+						{
+							candidateRoot = await ReadContentWithRetryAsync(candidate, Logger, CancellationToken.None);
+						}
+						catch (RefNameNotFoundException ex)
+						{
+							// The artifact record exists but its content was never (or not yet) uploaded; try the next match.
+							Logger.LogInformation("Skipping artifact {ArtifactId} (commit {Commit}); content is not available: {Message}", candidate.Id, candidate.CommitId, ex.Message);
+							refNotFound ??= ex;
+							continue;
+						}
+
+						candidateCount++;
+						if (candidateRoot.Directories.Any(x => ArtifactBlockLayout.IsBlockDirectoryName(x.Name)))
+						{
+							found = candidate;
+							break;
+						}
+
+						Logger.LogInformation("Skipping artifact {ArtifactId} (commit {Commit}); no 'block-*' content directory found.", candidate.Id, candidate.CommitId);
 					}
 
-					Logger.LogInformation("Skipping artifact {ArtifactId} (commit {Commit}); no 'block-*' content directory found.", candidate.Id, candidate.CommitId);
+					return (found, found == null ? candidateCount : 0);
 				}
 
-				if (artifact == null && candidateCount > 0)
+				found = await hordeClient.Artifacts.FindAsync(streamId, minCommitId, maxCommitId, name, type, searchKeys, 1).FirstOrDefaultAsync();
+				return (found, 0);
+			}
+
+			IArtifact? artifact;
+			int tagOnlyCount = 0;
+			if (candidateJobs.Count > 0)
+			{
+				// Prefer the newest job that actually has the artifact; a job still running may not have published it yet.
+				artifact = null;
+				foreach (GetJobResponse candidateJob in candidateJobs)
 				{
-					throw new AutomationException($"RequireContentBlock is set, but none of the {candidateCount} artifact(s) matching the given criteria contained a 'block-*' content directory (all were tag-only outputs).");
+					List<string> jobKeys = [.. keys, $"job:{candidateJob.Id}"];
+					IArtifact? jobArtifact;
+					int jobTagOnlyCount;
+					(jobArtifact, jobTagOnlyCount) = await FindArtifactAsync(jobKeys);
+					artifact = jobArtifact;
+					tagOnlyCount += jobTagOnlyCount;
+					if (artifact != null)
+					{
+						baseJob = candidateJob;
+						break;
+					}
+					Logger.LogInformation("No artifact from template ID '{Template}' job '{JobId}' (state {State}).", candidateJob.TemplateId, candidateJob.Id, candidateJob.State);
 				}
+
+				baseJob ??= candidateJobs[0];
+				Logger.LogInformation("Template ID '{Template}' resolved to job '{JobId}'.", baseJob.TemplateId, baseJob.Id);
+				keys.Add($"job:{baseJob.Id}");
 			}
 			else
 			{
-				artifact = await hordeClient.Artifacts.FindAsync(streamId, minCommitId, maxCommitId, name, type, keys, 1).FirstOrDefaultAsync();
+				(artifact, tagOnlyCount) = await FindArtifactAsync(keys);
+			}
+
+			if (artifact == null && refNotFound != null)
+			{
+				throw refNotFound;
+			}
+
+			if (artifact == null && tagOnlyCount > 0)
+			{
+				throw new AutomationException($"RequireContentBlock is set, but none of the {tagOnlyCount} artifact(s) matching the given criteria contained a 'block-*' content directory (all were tag-only outputs).");
 			}
 
 			if (artifact == null)
