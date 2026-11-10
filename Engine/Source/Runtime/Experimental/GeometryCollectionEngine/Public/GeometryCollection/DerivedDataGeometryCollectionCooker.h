@@ -3,43 +3,43 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#if WITH_EDITOR
-	#include "DerivedDataPluginInterface.h"
-#endif
 
 class UGeometryCollection;
 
 #if WITH_EDITOR
 
-class FDerivedDataGeometryCollectionCooker : public FDerivedDataPluginInterface
+/**
+ * Builds the simulation data for a geometry collection.
+ * The cache key is BuildLegacyCacheKey(GetPluginName(), GetVersionString(), GetPluginSpecificCacheKeySuffix()).
+ */
+class FDerivedDataGeometryCollectionCooker
 {
 public:
 	FDerivedDataGeometryCollectionCooker(UGeometryCollection& InGeometryCollection);
 
-	virtual const TCHAR* GetPluginName() const override
+	const TCHAR* GetPluginName() const
 	{
 		return TEXT("GeometryCollection");
 	}
 
-	virtual const TCHAR* GetVersionString() const override;
+	const TCHAR* GetVersionString() const;
 	
 
-	virtual FString GetPluginSpecificCacheKeySuffix() const override;
-	
+	FString GetPluginSpecificCacheKeySuffix() const;
 
-	virtual bool IsBuildThreadsafe() const override
+	bool IsBuildThreadsafe() const
 	{
 		return false;
 	}
 
-	virtual bool IsDeterministic() const override
+	bool IsDeterministic() const
 	{
 		return true;
 	}
 
-	virtual FString GetDebugContextString() const override;
+	FString GetDebugContextString() const;
 
-	virtual bool Build(TArray<uint8>& OutData) override;
+	bool Build(TArray<uint8>& OutData);
 
 	/** Return true if we can build **/
 	bool CanBuild() const
@@ -52,18 +52,22 @@ private:
 };
 
 
-class FDerivedDataGeometryCollectionRenderDataCooker : public FDerivedDataPluginInterface
+/**
+ * Builds the render data for a geometry collection.
+ * The cache key is BuildLegacyCacheKey(GetPluginName(), GetVersionString(), GetPluginSpecificCacheKeySuffix()).
+ */
+class FDerivedDataGeometryCollectionRenderDataCooker
 {
 public:
 	FDerivedDataGeometryCollectionRenderDataCooker(UGeometryCollection& InGeometryCollection) : GeometryCollection(InGeometryCollection) {}
 
-	virtual const TCHAR* GetPluginName() const override { return TEXT("GeometryCollectionRenderData"); }
-	virtual const TCHAR* GetVersionString() const override;
-	virtual FString GetPluginSpecificCacheKeySuffix() const override;
-	virtual bool IsBuildThreadsafe() const override { return false;	}
-	virtual bool IsDeterministic() const override {	return true; }
-	virtual FString GetDebugContextString() const override;
-	virtual bool Build(TArray<uint8>& OutData) override;
+	const TCHAR* GetPluginName() const { return TEXT("GeometryCollectionRenderData"); }
+	const TCHAR* GetVersionString() const;
+	FString GetPluginSpecificCacheKeySuffix() const;
+	bool IsBuildThreadsafe() const { return false;	}
+	bool IsDeterministic() const {	return true; }
+	FString GetDebugContextString() const;
+	bool Build(TArray<uint8>& OutData);
 
 	bool CanBuild() const { return true; }
 

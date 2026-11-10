@@ -47,8 +47,6 @@ namespace UnrealBuildTool.Rules
 				}
 				);
 
-			PrivateIncludePathModuleNames.Add("DerivedDataCache");
-
 			if (Target.bBuildEditor)
             {
 				DynamicallyLoadedModuleNames.Add("NaniteBuilder");
@@ -60,6 +58,7 @@ namespace UnrealBuildTool.Rules
 				PublicDependencyModuleNames.Add("EditorFramework");
 
 				PrivateDependencyModuleNames.Add("SkeletalMeshUtilitiesCommon");
+				PrivateDependencyModuleNames.Add("DerivedDataCache");
 			}
 
 			PrivateDefinitions.Add("CHAOS_INCLUDE_LEVEL_1=1");

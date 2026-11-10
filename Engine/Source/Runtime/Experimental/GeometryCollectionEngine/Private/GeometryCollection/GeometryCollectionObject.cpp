@@ -34,12 +34,16 @@
 #include "GeometryCollection/GeometryCollectionConvexUtility.h"
 #include "GeometryCollection/GeometryCollectionEngineSizeSpecificUtility.h"
 #include "GeometryCollection/GeometryCollectionComponent.h"
-#include "DerivedDataCacheInterface.h"
 #include "Serialization/MemoryReader.h"
 #include "NaniteBuilder.h"
 #include "Rendering/NaniteResources.h"
 // TODO: Temp until new asset-agnostic builder API
 #include "StaticMeshResources.h"
+#endif
+
+#if WITH_EDITORONLY_DATA
+#include "DerivedDataCache.h"
+#include "DerivedDataRequestOwner.h"
 #endif
 
 #include "GeometryCollection/GeometryCollectionSimulationCoreTypes.h"
@@ -1421,34 +1425,119 @@ void UGeometryCollection::FillAutoInstanceMeshesInstancesIfNeeded()
 
 #if WITH_EDITOR
 
+/** A render data cache fetch issued by EnsureDataIsCooked and collected by CreateRenderDataImp. */
+struct FGeometryCollectionRenderDataPrefetch
+{
+	explicit FGeometryCollectionRenderDataPrefetch(UGeometryCollection& GeometryCollection)
+		: Cooker(GeometryCollection)
+		, Name(Cooker.GetDebugContextString())
+		, Key(UE::DerivedData::BuildLegacyCacheKey(Cooker.GetPluginName(), Cooker.GetVersionString(), Cooker.GetPluginSpecificCacheKeySuffix()))
+	{
+	}
+
+	/** Builds on a miss. The cooker is not threadsafe, so the build runs on the thread that collects the fetch. */
+	FDerivedDataGeometryCollectionRenderDataCooker Cooker;
+	UE::FSharedString Name;
+	UE::DerivedData::FCacheKey Key;
+	/** Null until the fetch completes with a hit. Written only by the cache callback. */
+	FSharedBuffer Data;
+	/** Declared last so it is destroyed first: destroying it cancels and waits for the fetch before Data is destroyed. */
+	UE::DerivedData::FRequestOwner Owner{UE::DerivedData::EPriority::Normal};
+};
+
+namespace UE::GeometryCollectionEngine::Private
+{
+
+/** Fetches the value for the key into OutData, which stays null on a miss or a zero-length value. */
+static void BeginGetValue(const UE::FSharedString& Name, const UE::DerivedData::FCacheKey& Key, UE::DerivedData::IRequestOwner& Owner, FSharedBuffer& OutData)
+{
+	using namespace UE::DerivedData;
+	GetCache().GetValue({{Name, Key}}, Owner,
+		[&OutData](FCacheGetValueResponse&& Response)
+		{
+			if (Response.Status == EStatus::Ok && Response.Value.GetRawSize() > 0)
+			{
+				OutData = Response.Value.GetData().Decompress();
+			}
+		});
+}
+
+/** Builds with the cooker and stores the result without waiting for the put to complete. Returns false if the build failed. */
+template <typename CookerType>
+static bool BuildAndPutValue(CookerType& Cooker, const UE::FSharedString& Name, const UE::DerivedData::FCacheKey& Key, FSharedBuffer& OutData)
+{
+	using namespace UE::DerivedData;
+	TArray<uint8> BuiltData;
+	if (!Cooker.Build(BuiltData))
+	{
+		OutData.Reset();
+		return false;
+	}
+	OutData = MakeSharedBufferFromArray(MoveTemp(BuiltData));
+	FRequestOwner AsyncOwner(EPriority::Normal);
+	GetCache().PutValue({{Name, Key, FValue::Compress(OutData), ECachePolicy::Default}}, AsyncOwner);
+	AsyncOwner.KeepAlive();
+	return true;
+}
+
+/** Fetches the cooked data from the cache, building and storing it on a miss. Returns false if the build failed. */
+template <typename CookerType>
+static bool FetchOrBuild(CookerType& Cooker, FSharedBuffer& OutData, bool& bOutBuilt)
+{
+	using namespace UE::DerivedData;
+	const UE::FSharedString Name(Cooker.GetDebugContextString());
+	const FCacheKey Key = BuildLegacyCacheKey(Cooker.GetPluginName(), Cooker.GetVersionString(), Cooker.GetPluginSpecificCacheKeySuffix());
+	{
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		BeginGetValue(Name, Key, BlockingOwner, OutData);
+		BlockingOwner.Wait();
+	}
+	bOutBuilt = OutData.IsNull();
+	return !bOutBuilt || BuildAndPutValue(Cooker, Name, Key, OutData);
+}
+
+/** Waits for the prefetch, then builds and stores the data on this thread on a miss. Returns false if the build failed. */
+static bool FinishPrefetch(FGeometryCollectionRenderDataPrefetch& Prefetch, FSharedBuffer& OutData, bool& bOutBuilt)
+{
+	Prefetch.Owner.Wait();
+	OutData = MoveTemp(Prefetch.Data);
+	bOutBuilt = OutData.IsNull();
+	return !bOutBuilt || BuildAndPutValue(Prefetch.Cooker, Prefetch.Name, Prefetch.Key, OutData);
+}
+
+} // UE::GeometryCollectionEngine::Private
+
 void UGeometryCollection::CreateSimulationDataImp(bool bCopyFromDDC)
 {
+	using namespace UE::GeometryCollectionEngine::Private;
 	COOK_STAT(auto Timer = GeometryCollectionCookStats::UsageStats.TimeSyncWork());
 
 	// Skips the DDC fetch entirely for testing the builder without adding to the DDC
 	const static bool bSkipDDC = false;
 
 	//Use the DDC to build simulation data. If we are loading in the editor we then serialize this data into the geometry collection
-	TArray<uint8> DDCData;
-	FDerivedDataGeometryCollectionCooker* GeometryCollectionCooker = new FDerivedDataGeometryCollectionCooker(*this);
+	FSharedBuffer DDCData;
+	FDerivedDataGeometryCollectionCooker GeometryCollectionCooker(*this);
 
-	if (GeometryCollectionCooker->CanBuild())
+	if (GeometryCollectionCooker.CanBuild())
 	{
 		if (bSkipDDC)
 		{
-			GeometryCollectionCooker->Build(DDCData);
-			COOK_STAT(Timer.AddMiss(DDCData.Num()));
+			TArray<uint8> BuiltData;
+			GeometryCollectionCooker.Build(BuiltData);
+			DDCData = MakeSharedBufferFromArray(MoveTemp(BuiltData));
+			COOK_STAT(Timer.AddMiss(int64(DDCData.GetSize())));
 		}
 		else
 		{
 			bool bBuilt = false;
-			const bool bSuccess = GetDerivedDataCacheRef().GetSynchronous(GeometryCollectionCooker, DDCData, &bBuilt);
-			COOK_STAT(Timer.AddHitOrMiss(!bSuccess || bBuilt ? FCookStats::CallStats::EHitOrMiss::Miss : FCookStats::CallStats::EHitOrMiss::Hit, DDCData.Num()));
+			const bool bSuccess = FetchOrBuild(GeometryCollectionCooker, DDCData, bBuilt);
+			COOK_STAT(Timer.AddHitOrMiss(!bSuccess || bBuilt ? FCookStats::CallStats::EHitOrMiss::Miss : FCookStats::CallStats::EHitOrMiss::Hit, int64(DDCData.GetSize())));
 		}
 
 		if (bCopyFromDDC)
 		{
-			FMemoryReader Ar(DDCData, true);	// Must be persistent for BulkData to serialize
+			FMemoryReaderView Ar(DDCData.GetView(), true);	// Must be persistent for BulkData to serialize
 			Chaos::FChaosArchive ChaosAr(Ar);
 			GeometryCollection->Serialize(ChaosAr);
 		}
@@ -1470,49 +1559,51 @@ void UGeometryCollection::CreateSimulationDataIfNeeded()
 }
 
 
-void UGeometryCollection::CreateRenderDataImp(bool bCopyFromDDC, uint32 PrefetchedDDCHandle)
+void UGeometryCollection::CreateRenderDataImp(bool bCopyFromDDC, FGeometryCollectionRenderDataPrefetch* Prefetch)
 {
+	using namespace UE::GeometryCollectionEngine::Private;
 	COOK_STAT(auto Timer = GeometryCollectionCookStats::UsageStats.TimeSyncWork());
 
 	// Skips the DDC fetch entirely for testing the builder without adding to the DDC
 	const static bool bSkipDDC = false;
 
 	//Use the DDC to build render data. If we are loading in the editor we then serialize this data into the geometry collection
-	TArray<uint8> DDCData;
+	FSharedBuffer DDCData;
 	bool bCanBuild = true;
 
-	if (PrefetchedDDCHandle != 0)
+	if (Prefetch)
 	{
-		// The fetch was issued by BeginRenderDataDDCFetch (which already checked CanBuild); collect its results
-		GetDerivedDataCacheRef().WaitAsynchronousCompletion(PrefetchedDDCHandle);
+		// The fetch was issued by EnsureDataIsCooked (which already checked CanBuild); collect its results
 		bool bBuilt = false;
-		const bool bSuccess = GetDerivedDataCacheRef().GetAsynchronousResults(PrefetchedDDCHandle, DDCData, &bBuilt);
-		COOK_STAT(Timer.AddHitOrMiss(!bSuccess || bBuilt ? FCookStats::CallStats::EHitOrMiss::Miss : FCookStats::CallStats::EHitOrMiss::Hit, DDCData.Num()));
+		const bool bSuccess = FinishPrefetch(*Prefetch, DDCData, bBuilt);
+		COOK_STAT(Timer.AddHitOrMiss(!bSuccess || bBuilt ? FCookStats::CallStats::EHitOrMiss::Miss : FCookStats::CallStats::EHitOrMiss::Hit, int64(DDCData.GetSize())));
 	}
 	else
 	{
-		FDerivedDataGeometryCollectionRenderDataCooker* GeometryCollectionCooker = new FDerivedDataGeometryCollectionRenderDataCooker(*this);
+		FDerivedDataGeometryCollectionRenderDataCooker GeometryCollectionCooker(*this);
 
-		bCanBuild = GeometryCollectionCooker->CanBuild();
+		bCanBuild = GeometryCollectionCooker.CanBuild();
 		if (bCanBuild)
 		{
 			if (bSkipDDC)
 			{
-				GeometryCollectionCooker->Build(DDCData);
-				COOK_STAT(Timer.AddMiss(DDCData.Num()));
+				TArray<uint8> BuiltData;
+				GeometryCollectionCooker.Build(BuiltData);
+				DDCData = MakeSharedBufferFromArray(MoveTemp(BuiltData));
+				COOK_STAT(Timer.AddMiss(int64(DDCData.GetSize())));
 			}
 			else
 			{
 				bool bBuilt = false;
-				const bool bSuccess = GetDerivedDataCacheRef().GetSynchronous(GeometryCollectionCooker, DDCData, &bBuilt);
-				COOK_STAT(Timer.AddHitOrMiss(!bSuccess || bBuilt ? FCookStats::CallStats::EHitOrMiss::Miss : FCookStats::CallStats::EHitOrMiss::Hit, DDCData.Num()));
+				const bool bSuccess = FetchOrBuild(GeometryCollectionCooker, DDCData, bBuilt);
+				COOK_STAT(Timer.AddHitOrMiss(!bSuccess || bBuilt ? FCookStats::CallStats::EHitOrMiss::Miss : FCookStats::CallStats::EHitOrMiss::Hit, int64(DDCData.GetSize())));
 			}
 		}
 	}
 
 	if (bCanBuild && bCopyFromDDC)
 	{
-		FMemoryReader Ar(DDCData, true);	// Must be persistent for BulkData to serialize
+		FMemoryReaderView Ar(DDCData.GetView(), true);	// Must be persistent for BulkData to serialize
 		Chaos::FChaosArchive ChaosAr(Ar);
 
 		RenderData = MakeUnique<FGeometryCollectionRenderData>();
@@ -2085,32 +2176,29 @@ void UGeometryCollection::EnsureDataIsCooked(bool bInitResources, bool bIsTransa
 	// Issue the render-data cache fetch before the synchronous simulation-data fetch so the two cache
 	// round trips overlap instead of paying both latencies serially per asset.
 	const FGuid StateGuidAtPrefetch = StateGuid;
-	uint32 RenderDataPrefetchHandle = 0;
+	TUniquePtr<FGeometryCollectionRenderDataPrefetch> RenderDataPrefetch;
 	if (StateGuid != LastBuiltRenderDataGuid)
 	{
-		FDerivedDataGeometryCollectionRenderDataCooker* GeometryCollectionCooker = new FDerivedDataGeometryCollectionRenderDataCooker(*this);
-		if (GeometryCollectionCooker->CanBuild())
+		RenderDataPrefetch = MakeUnique<FGeometryCollectionRenderDataPrefetch>(*this);
+		if (RenderDataPrefetch->Cooker.CanBuild())
 		{
-			RenderDataPrefetchHandle = GetDerivedDataCacheRef().GetAsynchronous(GeometryCollectionCooker);
+			UE::GeometryCollectionEngine::Private::BeginGetValue(RenderDataPrefetch->Name, RenderDataPrefetch->Key, RenderDataPrefetch->Owner, RenderDataPrefetch->Data);
 		}
 		else
 		{
-			delete GeometryCollectionCooker;
+			RenderDataPrefetch.Reset();
 		}
 	}
 
 	EnsureSimulationDataIsCooked(bIsTransacting, bAllowCopyFromDDC);
 
-	if (RenderDataPrefetchHandle != 0 && StateGuid != StateGuidAtPrefetch)
+	if (RenderDataPrefetch && StateGuid != StateGuidAtPrefetch)
 	{
-		// The simulation cook mutated state, so the prefetched results are for a stale key; drain and discard
-		GetDerivedDataCacheRef().WaitAsynchronousCompletion(RenderDataPrefetchHandle);
-		TArray<uint8> DiscardedData;
-		GetDerivedDataCacheRef().GetAsynchronousResults(RenderDataPrefetchHandle, DiscardedData);
-		RenderDataPrefetchHandle = 0;
+		// The simulation cook mutated state, so the prefetched results are for a stale key; cancel and discard
+		RenderDataPrefetch.Reset();
 	}
 
-	EnsureRenderDataIsCooked(bInitResources, RenderDataPrefetchHandle);
+	EnsureRenderDataIsCooked(bInitResources, RenderDataPrefetch.Get());
 }
 
 void UGeometryCollection::EnsureSimulationDataIsCooked(bool bIsTransacting, bool bAllowCopyFromDDC = true)
@@ -2140,14 +2228,14 @@ void UGeometryCollection::EnsureSimulationDataIsCooked(bool bIsTransacting, bool
 	}
 }
 
-void UGeometryCollection::EnsureRenderDataIsCooked(bool bInitResources, uint32 PrefetchedDDCHandle)
+void UGeometryCollection::EnsureRenderDataIsCooked(bool bInitResources, FGeometryCollectionRenderDataPrefetch* Prefetch)
 {
 	// Render data only goes through DDC when loading and saving ( called from OnPostLoad / OnSave  )
 	// Using DDC during edits isn't worth it especially as we use a continually mutating guid instead of a state hash.
 	// That ensures that all edits are cache misses (slow) and unnecessarily fill up DDC disk space.
 	if (StateGuid != LastBuiltRenderDataGuid)
 	{
-		CreateRenderDataImp(/*bCopyFromDDC=*/ bInitResources, PrefetchedDDCHandle);
+		CreateRenderDataImp(/*bCopyFromDDC=*/ bInitResources, Prefetch);
 
 		if (FApp::CanEverRender() && bInitResources)
 		{

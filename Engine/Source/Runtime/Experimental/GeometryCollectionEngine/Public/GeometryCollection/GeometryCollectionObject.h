@@ -17,6 +17,7 @@
 
 class FGeometryCollection;
 class FGeometryCollectionRenderData;
+struct FGeometryCollectionRenderDataPrefetch;
 struct FGeometryCollectionSection;
 struct FManagedArrayCollection;
 struct FSharedSimulationParameters;
@@ -923,10 +924,10 @@ public:
 private:
 #if WITH_EDITOR
 	GEOMETRYCOLLECTIONENGINE_API void CreateSimulationDataImp(bool bCopyFromDDC);
-	GEOMETRYCOLLECTIONENGINE_API void CreateRenderDataImp(bool bCopyFromDDC, uint32 PrefetchedDDCHandle = 0);
+	GEOMETRYCOLLECTIONENGINE_API void CreateRenderDataImp(bool bCopyFromDDC, FGeometryCollectionRenderDataPrefetch* Prefetch = nullptr);
 
 	GEOMETRYCOLLECTIONENGINE_API void EnsureSimulationDataIsCooked(bool bIsTransacting, bool bAllowCopyFromDDC);
-	GEOMETRYCOLLECTIONENGINE_API void EnsureRenderDataIsCooked(bool bInitResources, uint32 PrefetchedDDCHandle = 0);
+	GEOMETRYCOLLECTIONENGINE_API void EnsureRenderDataIsCooked(bool bInitResources, FGeometryCollectionRenderDataPrefetch* Prefetch = nullptr);
 
 #endif
 
