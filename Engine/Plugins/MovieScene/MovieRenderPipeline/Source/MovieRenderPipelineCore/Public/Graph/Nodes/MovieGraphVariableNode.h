@@ -47,6 +47,13 @@ public:
 	 */
 	UE_API static bool GetResolvedVariableValue(const TObjectPtr<UMovieGraphVariable> InGraphVariable, const FMovieGraphTraversalContext* InContext, TObjectPtr<UMovieGraphValueContainer>& OutValueContainer);
 
+	/**
+	 * Brings the variable assignments on the context's job and shot up to date with the variables in the given graph and its subgraphs,
+	 * creating assignments that don't exist yet. Resolving a variable only looks up the existing assignments, so this needs to be called
+	 * once before a graph is evaluated with a context that has a job or shot.
+	 */
+	UE_API static void UpdateVariableAssignmentsForContext(UMovieGraphConfig* InRootGraph, const FMovieGraphTraversalContext& InContext);
+
 #if WITH_EDITOR
 	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
 	UE_API virtual FText GetMenuCategory() const override;
@@ -60,7 +67,10 @@ private:
 	/** Updates the output pin on the node to match the provided variable. */
 	UE_API void UpdateOutputPin(UMovieGraphMember* ChangedVariable) const;
 
-	/** Determines if the job in the given context has a valid, enabled variable assignment for the provided variable. Sets OutVariableAssignment if it does. */
+	/**
+	 * Determines if the job in the given context has a valid, enabled variable assignment for the provided variable. Sets OutVariableAssignment if it does.
+	 * Only considers assignments that already exist; see UpdateVariableAssignmentsForContext().
+	 */
 	UE_API static bool ContextHasEnabledAssignmentForVariable(const TObjectPtr<UMovieGraphVariable> InGraphVariable, const FMovieGraphTraversalContext* InContext, TObjectPtr<UMovieJobVariableAssignmentContainer>& OutVariableAssignment);
 
 private:

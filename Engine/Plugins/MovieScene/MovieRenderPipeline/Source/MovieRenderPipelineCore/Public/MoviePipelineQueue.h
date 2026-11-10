@@ -232,6 +232,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline", DisplayName = "Get or Create Variable Overrides", meta = (ScriptName = "GetOrCreateVariableOverrides"))
 	UE_API UMovieJobVariableAssignmentContainer* GetOrCreateJobVariableAssignmentsForGraph(const UMovieGraphConfig* InGraph, const bool bIsForPrimaryOverrides = false);
 
+	/**
+	 * Gets the existing variable overrides for the given graph, or nullptr if there are none. Unlike GetOrCreateJobVariableAssignmentsForGraph(),
+	 * this never creates a container and does not update the container to match the graph's current variables, so it is cheap enough to call
+	 * for every variable while a graph is being evaluated.
+	 */
+	UE_API UMovieJobVariableAssignmentContainer* FindJobVariableAssignmentsForGraph(const UMovieGraphConfig* InGraph, const bool bIsForPrimaryOverrides = false) const;
+
 	/** Returns true if the parent job is using basic configuration mode. */
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
 	UE_API bool IsUsingBasicConfiguration() const;
@@ -663,6 +670,13 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline", DisplayName = "Get or Create Variable Overrides", meta=(ScriptName ="GetOrCreateVariableOverrides"))
 	UE_API UMovieJobVariableAssignmentContainer* GetOrCreateJobVariableAssignmentsForGraph(const UMovieGraphConfig* InGraph);
+
+	/**
+	 * Gets the existing variable overrides for the given graph, or nullptr if there are none. Unlike GetOrCreateJobVariableAssignmentsForGraph(),
+	 * this never creates a container and does not update the container to match the graph's current variables, so it is cheap enough to call
+	 * for every variable while a graph is being evaluated.
+	 */
+	UE_API UMovieJobVariableAssignmentContainer* FindJobVariableAssignmentsForGraph(const UMovieGraphConfig* InGraph) const;
 
 public:
 	// UObject Interface
