@@ -285,7 +285,7 @@ namespace UE::SkinningCache
 	template <typename BufferTraits>
 	uint64 TStorage<BufferTraits>::GetCommitGranularity() const
 	{
-		return Buffer.IsReserved() ? uint64(4 * GRHIGlobals.ReservedResources.TileSizeInBytes) : (uint64(1) << 20);
+		return Buffer.IsReserved() ? 4 * uint64(GRHIGlobals.ReservedResources.TileSizeInBytes) : (uint64(1) << 20);
 	}
 
 	template <typename BufferTraits>
