@@ -30,8 +30,10 @@ struct FLocalFogVolumeGPUInstanceData
 };
 
 
-// Structured buffers cannot be sampled from the vertex shader on some mobile platforms. 
-// That is why simple Buffers are used for LocalFogVolumeInstances, because this tech needs to run on mobile platforms.
+// Parameter access modes:
+//  - LFVStruct: FLocalFogVolumeUniformParameters nested in another uniform buffer.
+//  - LFV_LOOSE_PARAMETERS: loose FLocalFogVolumeCommonParameters, without instances nor tile data (culling).
+//  - Otherwise: the LocalFogVolumeUB global uniform buffer.
 
 #if defined(LFVStruct)
 
@@ -49,7 +51,7 @@ struct FLocalFogVolumeGPUInstanceData
 #define LFVDirectionalLightColor		LFVStruct.LFV.DirectionalLightColor
 #define LFVDirectionalLightDirection	LFVStruct.LFV.DirectionalLightDirection
 
-#else
+#elif LFV_LOOSE_PARAMETERS
 
 uint2									LFV_LocalFogVolumeTileDataTextureResolution;
 uint									LFV_LocalFogVolumeInstanceCount;
@@ -62,12 +64,6 @@ float4									LFV_HalfResTextureSizeAndInvSize;
 float3									LFV_DirectionalLightColor;
 float3									LFV_DirectionalLightDirection;
 
-Buffer<float4>							LFV_LocalFogVolumeInstances;
-Texture2DArray<uint>					LFV_LocalFogVolumeTileDataTexture;
-
-#define LFVInsts						LFV_LocalFogVolumeInstances
-#define LFVTileDataTex					LFV_LocalFogVolumeTileDataTexture
-
 #define LFVTileDataResolution			LFV_LocalFogVolumeTileDataTextureResolution
 #define LFVInstcount					LFV_LocalFogVolumeInstanceCount
 #define LFVTilePixelSize				LFV_LocalFogVolumeTilePixelSize
@@ -79,61 +75,56 @@ Texture2DArray<uint>					LFV_LocalFogVolumeTileDataTexture;
 #define LFVDirectionalLightColor		LFV_DirectionalLightColor
 #define LFVDirectionalLightDirection	LFV_DirectionalLightDirection
 
+#else
+
+// Spelled out with the uniform buffer name followed by a member access, which is how the uniform buffer declaration is found and included.
+#define LFVInsts						LocalFogVolumeUB.LocalFogVolumeInstances
+#define LFVTileDataTex					LocalFogVolumeUB.LocalFogVolumeTileDataTexture
+
+#define LFVTileDataResolution			LocalFogVolumeUB.LocalFogVolumeTileDataTextureResolution
+#define LFVInstcount					LocalFogVolumeUB.LocalFogVolumeInstanceCount
+#define LFVTilePixelSize				LocalFogVolumeUB.LocalFogVolumeTilePixelSize
+#define LFVMaxDensityIntoVolumetricFog	LocalFogVolumeUB.LocalFogVolumeMaxDensityIntoVolumetricFog
+#define LFVRenderInVolumetricFog		LocalFogVolumeUB.ShouldRenderLocalFogVolumeInVolumetricFog
+#define LFVGlobalStartDistance			LocalFogVolumeUB.GlobalStartDistance
+#define LFVHalfResTextureSizeAndInvSize	LocalFogVolumeUB.HalfResTextureSizeAndInvSize
+
+#define LFVDirectionalLightColor		LocalFogVolumeUB.DirectionalLightColor
+#define LFVDirectionalLightDirection	LocalFogVolumeUB.DirectionalLightDirection
+
 #endif
 
 
+#if defined(LFVInsts)
 FLocalFogVolumeGPUInstanceData GetLocalFogVolumeGPUInstanceData(uint Index)
 {
 	FLocalFogVolumeGPUInstanceData Data;
-	uint Offset = Index * 3;
+	uint Offset = Index * 7;	// See FLocalFogVolumeGPUInstanceData and GetLocalFogVolumeViewSortingData for the layout.
 
 	float4 Data0 = LFVInsts[Offset + 0];
 	float4 Data1 = LFVInsts[Offset + 1];
 	float4 Data2 = LFVInsts[Offset + 2];
-	// See GetLocalFogVolumeViewSortingData for the packing mathod.
+	float4 Data3 = LFVInsts[Offset + 3];
+	float4 Data4 = LFVInsts[Offset + 4];
+	float4 Data5 = LFVInsts[Offset + 5];
+	float4 Data6 = LFVInsts[Offset + 6];
 
-	// Data0
-	Data.TranslatedWorlPos	= Data0.xyz;
-	Data.UniformScale		= Data0.w;
-	Data.UniformScaleInv	= 1.0f / Data.UniformScale;
-
-	// Data1
-	float3 XVec;
-	float3 YVec;
-	XVec.xy		= UnpackFloat2FromUInt(asuint(Data1.x));
-	float2 Temp	= UnpackFloat2FromUInt(asuint(Data1.y));
-	XVec.z		= Temp.x;
-	YVec.x		= Temp.y;
-	YVec.yz		= UnpackFloat2FromUInt(asuint(Data1.z));
-
-	float3 ZVec = cross(XVec, YVec);
-
-	Data.PreTranslatedInvTransform = float3x3(float3(XVec * Data.UniformScaleInv), float3(YVec * Data.UniformScaleInv), float3(ZVec * Data.UniformScaleInv));
-	Data.StartDistance		= Data1.w;		// Could be 2xfp16
-
-	// Data2
-	float3 Data2X			= UnpackR11G11B10F(asuint(Data2.x));
-	Data.RadialFogExtinction= Data2X.x;
-	Data.HeightFogExtinction= Data2X.y;
-	Data.HeightFogFalloff	= Data2X.z;
-
-	uint PackEmissiveData   = asuint(Data2.y);
-	if (PackEmissiveData > 0)
-	{
-		Data.Emissive = UnpackR11G11B10F(PackEmissiveData);
-	}
-	else
-	{
-		Data.Emissive = 0.0f.xxx;
-	}
-
-	float4 Data2Z			= UnpackRGBA8(asuint(Data2.z));
-	Data.Albedo				= Data2Z.rgb;
-	Data.PhaseG				= Data2Z.a;
-	Data.HeightFogOffset	= Data2.w;		// Could be 2xfp16
+	Data.TranslatedWorlPos = Data0.xyz;
+	Data.UniformScale = Data0.w;
+	Data.PreTranslatedInvTransform = float3x3(Data1.xyz, Data2.xyz, Data3.xyz);
+	Data.StartDistance = Data1.w;
+	Data.UniformScaleInv = Data2.w;
+	Data.HeightFogOffset = Data3.w;
+	Data.RadialFogExtinction = Data4.x;
+	Data.HeightFogExtinction = Data4.y;
+	Data.HeightFogFalloff = Data4.z;
+	Data.PhaseG = Data4.w;
+	Data.Emissive = Data5.xyz;
+	Data.Albedo = Data6.xyz;
 
 	return Data;
 }
+#endif
 
 
 
@@ -299,7 +290,8 @@ FFogData LocalFogVolumeEvaluateAnalyticalIntegral(FLocalFogVolumeGPUInstanceData
 
 float3 LocalFogVolumeEvaluateInScattering(in FLocalFogVolumeGPUInstanceData FogInstance, in FFogData FogData, in float3 RayDirWorld)
 {
-	half3 InScattering = 0.0f;
+	// Full precision: the light illuminance is not pre-exposed and the phase function peaks at ~1e5 for G close to 1, which overflows fp16.
+	float3 InScattering = 0.0f;
 
 	// Lighting equation here matches the volumetric fog.
 
@@ -327,6 +319,8 @@ float3 LocalFogVolumeEvaluateInScattering(in FLocalFogVolumeGPUInstanceData FogI
 }
 
 
+
+#if defined(LFVInsts)
 
 ///////////////////////////////////////////////////////////////////////////////
 // Local Fog Volume Instance Evaluation
@@ -434,4 +428,4 @@ float4 GetLFVContribution(
 	return GetLFVContribution(ResolvedView, TilePos, TranslatedWorldPosition, bPlatformSupportsVolumetricFogOntranslucent, OutLFVCount);
 }
 
-
+#endif // defined(LFVInsts)

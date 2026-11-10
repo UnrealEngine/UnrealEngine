@@ -5,6 +5,7 @@
 #include "PipelineStateCache.h"
 #include "RenderGraphUtils.h"
 #include "RenderUtils.h"
+#include "DataDrivenShaderPlatformInfo.h"
 #include "RHIStaticStates.h"
 #include "ScenePrivate.h"
 #include "SceneRendering.h"
@@ -106,10 +107,17 @@ static float GetLocalFogVolumeMaxDensityIntoVolumetricFog()
 	return FMath::Max(0.0f, CVarLocalFogVolumeMaxDensityIntoVolumetricFog.GetValueOnRenderThread());
 }
 
-static uint32 GetLocalFogVolumeTileMaxInstanceCount()
+// Whether the instance data is bound as a real uniform block, see UB_UNIFORM_BLOCK_DECL.
+static bool UseLocalFogVolumeInstanceUniformBlock(EShaderPlatform ShaderPlatform)
 {
-	// We do not allow more than 256 instances since culled indices might be stored a u8 values.
-	return FMath::Max(1u, FMath::Min(256u, (uint32)CVarLocalFogVolumeTileMaxInstanceCount.GetValueOnRenderThread()));
+	return FDataDrivenShaderPlatformInfo::GetSupportsUniformBufferObjects(ShaderPlatform);
+}
+
+static uint32 GetLocalFogVolumeTileMaxInstanceCount(EShaderPlatform ShaderPlatform)
+{
+	static_assert(LOCAL_FOG_VOLUME_MAX_UBO_INSTANCE_COUNT <= LOCAL_FOG_VOLUME_MAX_INSTANCE_COUNT && LOCAL_FOG_VOLUME_MAX_INSTANCE_COUNT <= 256);
+	const uint32 MaxInstanceCount = UseLocalFogVolumeInstanceUniformBlock(ShaderPlatform) ? LOCAL_FOG_VOLUME_MAX_UBO_INSTANCE_COUNT : LOCAL_FOG_VOLUME_MAX_INSTANCE_COUNT;
+	return FMath::Max(1u, FMath::Min(MaxInstanceCount, (uint32)CVarLocalFogVolumeTileMaxInstanceCount.GetValueOnRenderThread()));
 }
 
 static int32 GetLocalFogVolumeTileDebugMode(const FEngineShowFlags& EngineShowFlags)
@@ -179,8 +187,29 @@ bool IsLocalFogVolumeHalfResolution()
 
 DECLARE_GPU_STAT(LocalFogVolumeVolumes);
 
-static const uint32 SizeOfUintVec4 = sizeof(FUintVector4);
-static const uint32 UintVec4CountInLocalFogVolumeGPUInstanceData = sizeof(FLocalFogVolumeGPUInstanceData) / SizeOfUintVec4;
+IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FLocalFogVolumeUniformParameters, "LocalFogVolumeUB");
+
+static_assert(sizeof(FLocalFogVolumeGPUInstanceData) == LOCAL_FOG_VOLUME_INSTANCE_FLOAT4_COUNT * sizeof(FVector4f));
+static_assert(LOCAL_FOG_VOLUME_MAX_UBO_INSTANCE_COUNT * LOCAL_FOG_VOLUME_INSTANCE_FLOAT4_COUNT == 448, "Must match the LocalFogVolumeInstances uniform block size.");
+
+// The view of a real uniform block must cover its full declared size; the StructuredBuffer fallback only needs the instances.
+static FRDGBufferSRVRef CreateLocalFogVolumeInstanceUniformBlock(FRDGBuilder& GraphBuilder, const FLocalFogVolumeGPUInstanceData* InstanceData, uint32 InstanceCount, bool bFullUniformBlock)
+{
+	check(InstanceCount > 0 && InstanceCount <= (bFullUniformBlock ? LOCAL_FOG_VOLUME_MAX_UBO_INSTANCE_COUNT : LOCAL_FOG_VOLUME_MAX_INSTANCE_COUNT));
+	const uint32 BufferInstanceCount = bFullUniformBlock ? LOCAL_FOG_VOLUME_MAX_UBO_INSTANCE_COUNT : InstanceCount;
+	FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FVector4f), BufferInstanceCount * LOCAL_FOG_VOLUME_INSTANCE_FLOAT4_COUNT);
+	Desc.Usage |= EBufferUsageFlags::UniformBuffer;
+	FRDGBufferRef Buffer = GraphBuilder.CreateBuffer(Desc, TEXT("LocalFogVolume.GPUInstanceData"));
+	GraphBuilder.QueueBufferUpload(Buffer, InstanceData, sizeof(FLocalFogVolumeGPUInstanceData) * InstanceCount, ERDGInitialDataFlags::NoCopy);
+	return GraphBuilder.CreateSRV(Buffer);
+}
+
+static FRDGBufferSRVRef CreateDummyLocalFogVolumeInstanceUniformBlock(FRDGBuilder& GraphBuilder)
+{
+	static FLocalFogVolumeGPUInstanceData DummyData;	// Static data so ERDGInitialDataFlags::NoCopy can be used.
+	// Full size, so the dummy is valid for both uniform block forms without knowing the shader platform.
+	return CreateLocalFogVolumeInstanceUniformBlock(GraphBuilder, &DummyData, 1, true);
+}
 
 void SetDummyLocalFogVolumeUniformParametersStruct(FRDGBuilder& GraphBuilder, FLocalFogVolumeUniformParameters& UniformParametersStruct)
 {
@@ -195,25 +224,16 @@ void SetDummyLocalFogVolumeUniformParametersStruct(FRDGBuilder& GraphBuilder, FL
 	UniformParametersStruct.LocalFogVolumeCommon.HalfResTextureSizeAndInvSize = FVector4f(1.0f, 1.0f, 1.0f, 1.0f);
 
 	UniformParametersStruct.LocalFogVolumeTileDataTexture = GraphBuilder.CreateSRV(GSystemTextures.GetZeroUIntArrayDummy(GraphBuilder));
-
-	static FLocalFogVolumeGPUInstanceData DummyData;	// Static data so ERDGInitialDataFlags::NoCopy can be used. 
-	FRDGBufferRef GPUInstanceDataBuffer = CreateVertexBuffer(GraphBuilder, TEXT("DUMMYLocalFogVolumeGPUInstanceDataBuffer"),
-		FRDGBufferDesc::CreateBufferDesc(SizeOfUintVec4, UintVec4CountInLocalFogVolumeGPUInstanceData), &DummyData, sizeof(FLocalFogVolumeGPUInstanceData) * 1, ERDGInitialDataFlags::NoCopy);
-	UniformParametersStruct.LocalFogVolumeCommon.LocalFogVolumeInstances = GraphBuilder.CreateSRV(GPUInstanceDataBuffer, PF_A32B32G32R32F);
+	UniformParametersStruct.LocalFogVolumeInstances = CreateDummyLocalFogVolumeInstanceUniformBlock(GraphBuilder);
 }
 
 void SetDummyLocalFogVolumeForView(FRDGBuilder& GraphBuilder, FViewInfo& View)
 {
-	// The size of the structure must be a multiple of FUintVector4.
-	static_assert(sizeof(FLocalFogVolumeGPUInstanceData) == UintVec4CountInLocalFogVolumeGPUInstanceData * SizeOfUintVec4);
-
 	View.LocalFogVolumeViewData.GPUInstanceCount			= 0;
 	View.LocalFogVolumeViewData.DepthBoundStartDistance		= FLT_MAX;
 
-	static FLocalFogVolumeGPUInstanceData DummyData;	// Static data so ERDGInitialDataFlags::NoCopy can be used. 
-	View.LocalFogVolumeViewData.GPUInstanceDataBuffer		= CreateVertexBuffer(GraphBuilder, TEXT("DUMMYLocalFogVolumeGPUInstanceDataBuffer"),
-		FRDGBufferDesc::CreateBufferDesc(SizeOfUintVec4, UintVec4CountInLocalFogVolumeGPUInstanceData), &DummyData, sizeof(FLocalFogVolumeGPUInstanceData) * 1, ERDGInitialDataFlags::NoCopy);
-	View.LocalFogVolumeViewData.GPUInstanceDataBufferSRV	= GraphBuilder.CreateSRV(View.LocalFogVolumeViewData.GPUInstanceDataBuffer, PF_A32B32G32R32F);
+	View.LocalFogVolumeViewData.GPUInstanceDataBufferSRV = CreateDummyLocalFogVolumeInstanceUniformBlock(GraphBuilder);
+	View.LocalFogVolumeViewData.GPUInstanceDataBuffer = View.LocalFogVolumeViewData.GPUInstanceDataBufferSRV->GetParent();
 
 	static FVector4f DummyCullingData(EForceInit::ForceInitToZero);
 	View.LocalFogVolumeViewData.GPUInstanceCullingDataBuffer	= CreateVertexBuffer(GraphBuilder, TEXT("DUMMYLocalFogVolumeGPUInstanceCullingDataBuffer"),
@@ -229,7 +249,7 @@ void SetDummyLocalFogVolumeForView(FRDGBuilder& GraphBuilder, FViewInfo& View)
 	View.LocalFogVolumeViewData.UniformParametersStruct.LocalFogVolumeCommon.LocalFogVolumeTilePixelSize				= GetLocalFogVolumeTilePixelSize();
 	View.LocalFogVolumeViewData.UniformParametersStruct.LocalFogVolumeCommon.LocalFogVolumeMaxDensityIntoVolumetricFog	= GetLocalFogVolumeMaxDensityIntoVolumetricFog();
 	View.LocalFogVolumeViewData.UniformParametersStruct.LocalFogVolumeCommon.ShouldRenderLocalFogVolumeInVolumetricFog	= 0;
-	View.LocalFogVolumeViewData.UniformParametersStruct.LocalFogVolumeCommon.LocalFogVolumeInstances					= View.LocalFogVolumeViewData.GPUInstanceDataBufferSRV;
+	View.LocalFogVolumeViewData.UniformParametersStruct.LocalFogVolumeInstances											= View.LocalFogVolumeViewData.GPUInstanceDataBufferSRV;
 	View.LocalFogVolumeViewData.UniformParametersStruct.LocalFogVolumeCommon.DirectionalLightColor						= FVector3f::Zero();
 	View.LocalFogVolumeViewData.UniformParametersStruct.LocalFogVolumeCommon.DirectionalLightDirection					= FVector3f::Zero();
 	View.LocalFogVolumeViewData.UniformParametersStruct.LocalFogVolumeCommon.GlobalStartDistance						= 0.0f;
@@ -459,25 +479,12 @@ void GetLocalFogVolumeViewSortingData(const FScene* Scene, const FViewInfo& View
 			return FU.U;
 		};
 
-		auto AsFloat111110 = [](float x, float y, float z)
-		{
-			FVector2DHalf HalfXY(x, y);
-			FVector2DHalf HalfZ0(z, 0.0f);
-
-			uint32 r = (uint32(HalfXY.X.Encoded) << 17) & 0xFFE00000;
-			uint32 g = (uint32(HalfXY.Y.Encoded) <<  6) & 0x001FFC00;
-			uint32 b = (uint32(HalfZ0.X.Encoded) >>  5) & 0x000003FF;
-			return r | g | b;
-		};
-
-		auto AsUNorm8888 = [](float x, float y, float z, float w)
-		{
-			uint32 r = (uint32(FMath::Clamp(x * 255.0f, 0.0f, 255.0f)) & 0xFFu);
-			uint32 g = (uint32(FMath::Clamp(y * 255.0f, 0.0f, 255.0f)) & 0xFFu) << 8u;
-			uint32 b = (uint32(FMath::Clamp(z * 255.0f, 0.0f, 255.0f)) & 0xFFu) << 16u;
-			uint32 a = (uint32(FMath::Clamp(w * 255.0f, 0.0f, 255.0f)) & 0xFFu) << 24u;
-			return r | g | b | a;
-		};
+		// Rows of the inverse rotation, scaled to the unit sphere space.
+		const float UniformScaleInv = 1.0f / LHF->FogUniformScale;
+		const FVector3f ZVec = FVector3f::CrossProduct(XVec, YVec);
+		const FVector3f XVecU = XVec * UniformScaleInv;
+		const FVector3f YVecU = YVec * UniformScaleInv;
+		const FVector3f ZVecU = ZVec * UniformScaleInv;
 
 		// Translation and scale at fp32 for stability. Further optimization: we could use fp16 if translated/view space position would be sent.
 		LocalFogVolumeGPUInstanceDataIt->Data0[0] = AsUint32(TranslatedWorldPosition.X);
@@ -485,17 +492,36 @@ void GetLocalFogVolumeViewSortingData(const FScene* Scene, const FViewInfo& View
 		LocalFogVolumeGPUInstanceDataIt->Data0[2] = AsUint32(TranslatedWorldPosition.Z);
 		LocalFogVolumeGPUInstanceDataIt->Data0[3] = AsUint32(LHF->FogUniformScale);
 
-		// Store X and Y from the rotation matrix and recover Z in the shader.
-		LocalFogVolumeGPUInstanceDataIt->Data1[0] = FVector2DHalf(XVec.X, XVec.Y).AsUInt32();
-		LocalFogVolumeGPUInstanceDataIt->Data1[1] = FVector2DHalf(XVec.Z, YVec.X).AsUInt32();
-		LocalFogVolumeGPUInstanceDataIt->Data1[2] = FVector2DHalf(YVec.Y, YVec.Z).AsUInt32();
+		LocalFogVolumeGPUInstanceDataIt->Data1[0] = AsUint32(XVecU.X);
+		LocalFogVolumeGPUInstanceDataIt->Data1[1] = AsUint32(XVecU.Y);
+		LocalFogVolumeGPUInstanceDataIt->Data1[2] = AsUint32(XVecU.Z);
 		LocalFogVolumeGPUInstanceDataIt->Data1[3] = AsUint32(LHF->FogStartDistance);
 
-		// All the remaining data are packed as small as possible w.r.t. their range of value.
-		LocalFogVolumeGPUInstanceDataIt->Data2[0] = AsFloat111110(	LHF->RadialFogExtinction,	LHF->HeightFogExtinction,	SafeFallOff);
-		LocalFogVolumeGPUInstanceDataIt->Data2[1] = AsFloat111110(	LHF->FogEmissive.R,			LHF->FogEmissive.G,			LHF->FogEmissive.B);
-		LocalFogVolumeGPUInstanceDataIt->Data2[2] = AsUNorm8888(	LHF->FogAlbedo.R,			LHF->FogAlbedo.G,			LHF->FogAlbedo.B,		LHF->FogPhaseG);
-		LocalFogVolumeGPUInstanceDataIt->Data2[3] = AsUint32(		LHF->HeightFogOffset);
+		LocalFogVolumeGPUInstanceDataIt->Data2[0] = AsUint32(YVecU.X);
+		LocalFogVolumeGPUInstanceDataIt->Data2[1] = AsUint32(YVecU.Y);
+		LocalFogVolumeGPUInstanceDataIt->Data2[2] = AsUint32(YVecU.Z);
+		LocalFogVolumeGPUInstanceDataIt->Data2[3] = AsUint32(UniformScaleInv);
+
+		LocalFogVolumeGPUInstanceDataIt->Data3[0] = AsUint32(ZVecU.X);
+		LocalFogVolumeGPUInstanceDataIt->Data3[1] = AsUint32(ZVecU.Y);
+		LocalFogVolumeGPUInstanceDataIt->Data3[2] = AsUint32(ZVecU.Z);
+		LocalFogVolumeGPUInstanceDataIt->Data3[3] = AsUint32(LHF->HeightFogOffset);
+
+		// Positive extinctions and emissive, albedo in [0, 1]. Phase G stays below 1 (the property's ClampMax, which Blueprint setters bypass) since Henyey-Greenstein is singular at 1.
+		LocalFogVolumeGPUInstanceDataIt->Data4[0] = AsUint32(FMath::Max(LHF->RadialFogExtinction, 0.0f));
+		LocalFogVolumeGPUInstanceDataIt->Data4[1] = AsUint32(FMath::Max(LHF->HeightFogExtinction, 0.0f));
+		LocalFogVolumeGPUInstanceDataIt->Data4[2] = AsUint32(SafeFallOff);
+		LocalFogVolumeGPUInstanceDataIt->Data4[3] = AsUint32(FMath::Clamp(LHF->FogPhaseG, 0.0f, 0.999f));
+
+		LocalFogVolumeGPUInstanceDataIt->Data5[0] = AsUint32(FMath::Max(LHF->FogEmissive.R, 0.0f));
+		LocalFogVolumeGPUInstanceDataIt->Data5[1] = AsUint32(FMath::Max(LHF->FogEmissive.G, 0.0f));
+		LocalFogVolumeGPUInstanceDataIt->Data5[2] = AsUint32(FMath::Max(LHF->FogEmissive.B, 0.0f));
+		LocalFogVolumeGPUInstanceDataIt->Data5[3] = 0;
+
+		LocalFogVolumeGPUInstanceDataIt->Data6[0] = AsUint32(FMath::Clamp(LHF->FogAlbedo.R, 0.0f, 1.0f));
+		LocalFogVolumeGPUInstanceDataIt->Data6[1] = AsUint32(FMath::Clamp(LHF->FogAlbedo.G, 0.0f, 1.0f));
+		LocalFogVolumeGPUInstanceDataIt->Data6[2] = AsUint32(FMath::Clamp(LHF->FogAlbedo.B, 0.0f, 1.0f));
+		LocalFogVolumeGPUInstanceDataIt->Data6[3] = 0;
 
 		// Register the sorting data
 		Out.LocalFogVolumeCenterPos[Out.LocalFogVolumeInstanceCountFinal]					= LHF->FogTransform.GetTranslation();
@@ -541,7 +567,8 @@ void CreateViewLocalFogVolumeBufferSRV(const FScene* Scene, FViewInfo& View, FRD
 	SortingData.LocalFogVolumeSortKeys.Sort();
 
 	// We limit the instance count to the maximum of instance we can have per tile
-	const uint32 LocalFogVolumeTileMaxInstanceCount = GetLocalFogVolumeTileMaxInstanceCount();
+	const bool bInstanceUniformBlock = UseLocalFogVolumeInstanceUniformBlock(View.GetShaderPlatform());
+	const uint32 LocalFogVolumeTileMaxInstanceCount = GetLocalFogVolumeTileMaxInstanceCount(View.GetShaderPlatform());
 	const uint32 DiscardedOffset = (uint32)FMath::Max(0, int32(SortingData.LocalFogVolumeInstanceCountFinal) - int32(LocalFogVolumeTileMaxInstanceCount));
 	SortingData.LocalFogVolumeInstanceCountFinal = FMath::Min(SortingData.LocalFogVolumeInstanceCountFinal, LocalFogVolumeTileMaxInstanceCount);
 
@@ -560,16 +587,11 @@ void CreateViewLocalFogVolumeBufferSRV(const FScene* Scene, FViewInfo& View, FRD
 	}
 
 	// 3. Allocate buffer and initialize with sorted data to upload to GPU
-	const uint32 AllLocalFogVolumeInstanceBytesFinal = sizeof(FLocalFogVolumeGPUInstanceData) * SortingData.LocalFogVolumeInstanceCountFinal;
-
 	View.LocalFogVolumeViewData.GPUInstanceCount			= SortingData.LocalFogVolumeInstanceCountFinal;
 	View.LocalFogVolumeViewData.DepthBoundStartDistance		= DepthBoundStartDistance;
 
-	View.LocalFogVolumeViewData.GPUInstanceDataBuffer		= CreateVertexBuffer(
-		GraphBuilder, TEXT("LocalFogVolume.GPUInstanceDataBuffer"),
-		FRDGBufferDesc::CreateBufferDesc(SizeOfUintVec4, SortingData.LocalFogVolumeInstanceCountFinal * UintVec4CountInLocalFogVolumeGPUInstanceData),
-		LocalFogVolumeGPUSortedInstanceData, AllLocalFogVolumeInstanceBytesFinal, ERDGInitialDataFlags::NoCopy);
-	View.LocalFogVolumeViewData.GPUInstanceDataBufferSRV	= GraphBuilder.CreateSRV(View.LocalFogVolumeViewData.GPUInstanceDataBuffer, PF_A32B32G32R32F);
+	View.LocalFogVolumeViewData.GPUInstanceDataBufferSRV = CreateLocalFogVolumeInstanceUniformBlock(GraphBuilder, LocalFogVolumeGPUSortedInstanceData, SortingData.LocalFogVolumeInstanceCountFinal, bInstanceUniformBlock);
+	View.LocalFogVolumeViewData.GPUInstanceDataBuffer = View.LocalFogVolumeViewData.GPUInstanceDataBufferSRV->GetParent();
 
 	View.LocalFogVolumeViewData.GPUInstanceCullingDataBuffer = CreateVertexBuffer(
 		GraphBuilder, TEXT("LocalFogVolume.GPUInstanceCullingDataBuffer"),
@@ -604,7 +626,7 @@ void CreateViewLocalFogVolumeBufferSRV(const FScene* Scene, FViewInfo& View, FRD
 	View.LocalFogVolumeViewData.UniformParametersStruct.LocalFogVolumeCommon.LocalFogVolumeTilePixelSize				= LocalFogVolumeTilePixelSize;
 	View.LocalFogVolumeViewData.UniformParametersStruct.LocalFogVolumeCommon.LocalFogVolumeMaxDensityIntoVolumetricFog	= GetLocalFogVolumeMaxDensityIntoVolumetricFog();
 	View.LocalFogVolumeViewData.UniformParametersStruct.LocalFogVolumeCommon.ShouldRenderLocalFogVolumeInVolumetricFog	= bShouldRenderLocalFogVolumeInVolumetricFog ? 1 : 0;
-	View.LocalFogVolumeViewData.UniformParametersStruct.LocalFogVolumeCommon.LocalFogVolumeInstances					= View.LocalFogVolumeViewData.GPUInstanceDataBufferSRV;
+	View.LocalFogVolumeViewData.UniformParametersStruct.LocalFogVolumeInstances = View.LocalFogVolumeViewData.GPUInstanceDataBufferSRV;
 	View.LocalFogVolumeViewData.UniformParametersStruct.LocalFogVolumeCommon.GlobalStartDistance						= GetLocalFogVolumeGlobalStartDistance();
 	const FLightSceneProxy* ApproximatePerPixelTransmittanceProxy = nullptr; // by default ignore
 	if (IsMobilePlatform(View.GetShaderPlatform()))
@@ -736,7 +758,7 @@ class FLocalFogVolumeTiledRenderVS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_STRUCT(FLocalFogVolumeUniformParameters, LFV)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLocalFogVolumeUniformParameters, LFV)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, TileDataBuffer)
 		SHADER_PARAMETER(float, StartDepthZ)
 	END_SHADER_PARAMETER_STRUCT()
@@ -768,7 +790,7 @@ class FLocalFogVolumeTiledRenderPS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_STRUCT(FLocalFogVolumeUniformParameters, LFV)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLocalFogVolumeUniformParameters, LFV)
 		SHADER_PARAMETER(int32, LocalFogVolumeTileDebug)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -865,12 +887,12 @@ void RenderLocalFogVolumeForView(
 	FLocalFogVolumeTiledPassParameters* PassParameters = GraphBuilder.AllocParameters<FLocalFogVolumeTiledPassParameters>();
 
 	PassParameters->VS.View = GetShaderBinding(View.ViewUniformBuffer);
-	PassParameters->VS.LFV = View.LocalFogVolumeViewData.UniformParametersStruct;
+	PassParameters->VS.LFV = View.LocalFogVolumeViewData.UniformBuffer;
 	PassParameters->VS.TileDataBuffer = View.LocalFogVolumeViewData.GPUTileDataBufferSRV;
 	PassParameters->VS.StartDepthZ = DepthBoundSetup.FogClipDeviceZ;
 
 	PassParameters->PS.View = GetShaderBinding(View.ViewUniformBuffer);
-	PassParameters->PS.LFV = View.LocalFogVolumeViewData.UniformParametersStruct;
+	PassParameters->PS.LFV = View.LocalFogVolumeViewData.UniformBuffer;
 	PassParameters->PS.LocalFogVolumeTileDebug = LocalFogVolumeTileDebugMode;
 
 	PassParameters->SceneTextures = SceneTextures;
@@ -1067,7 +1089,7 @@ class FMobileLocalFogVolumeTiledRenderVS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
-		SHADER_PARAMETER_STRUCT(FLocalFogVolumeUniformParameters, LFV)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLocalFogVolumeUniformParameters, LFV)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, TileDataBuffer)
 		RDG_BUFFER_ACCESS(TileDrawIndirectBuffer, ERHIAccess::IndirectArgs)
 		SHADER_PARAMETER(float, StartDepthZ)
@@ -1103,7 +1125,7 @@ class FMobileLocalFogVolumeTiledRenderPS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileFogUniformParameters, MobileFog)
-		SHADER_PARAMETER_STRUCT(FLocalFogVolumeUniformParameters, LFV)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLocalFogVolumeUniformParameters, LFV)
 		SHADER_PARAMETER(int32, LocalFogVolumeTileDebug)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -1137,7 +1159,7 @@ class FMobileLocalFogVolumeTiledRenderHalfResPS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileFogUniformParameters, MobileFog)
-		SHADER_PARAMETER_STRUCT(FLocalFogVolumeUniformParameters, LFV)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLocalFogVolumeUniformParameters, LFV)
 		SHADER_PARAMETER(int32, LocalFogVolumeTileDebug)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
@@ -1218,7 +1240,7 @@ void RenderLocalFogVolumeMobile(
 
 	FMobileLocalFogVolumeTiledRenderVS::FParameters VSParameters;
 	VSParameters.View = View.GetShaderParameters();
-	VSParameters.LFV = View.LocalFogVolumeViewData.UniformParametersStruct;
+	VSParameters.LFV = View.LocalFogVolumeViewData.UniformBuffer;
 	VSParameters.TileDataBuffer = View.LocalFogVolumeViewData.GPUTileDataBufferSRV;
 	VSParameters.TileDrawIndirectBuffer = View.LocalFogVolumeViewData.GPUTileDrawIndirectBuffer;
 	VSParameters.StartDepthZ = DepthBoundSetup.FogClipDeviceZ;
@@ -1226,7 +1248,7 @@ void RenderLocalFogVolumeMobile(
 
 	FMobileLocalFogVolumeTiledRenderPS::FParameters PSParameters;
 	PSParameters.View = View.GetShaderParameters();
-	PSParameters.LFV = View.LocalFogVolumeViewData.UniformParametersStruct;
+	PSParameters.LFV = View.LocalFogVolumeViewData.UniformBuffer;
 	PSParameters.LocalFogVolumeTileDebug = GetLocalFogVolumeTileDebugMode(View.Family->EngineShowFlags);
 	// MobileFog is bound by the enclosing RDG pass.
 	SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PSParameters);
@@ -1246,7 +1268,7 @@ void RenderLocalFogVolumeHalfResMobile(
 	FMobileLocalFogVolumeTiledRenderHalfResPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMobileLocalFogVolumeTiledRenderHalfResPS::FParameters>();
 
 	PassParameters->View = View.GetShaderParameters();
-	PassParameters->LFV = View.LocalFogVolumeViewData.UniformParametersStruct;
+	PassParameters->LFV = View.LocalFogVolumeViewData.UniformBuffer;
 	PassParameters->LocalFogVolumeTileDebug = GetLocalFogVolumeTileDebugMode(View.Family->EngineShowFlags);
 	PassParameters->MobileFog = CreateMobileFogUniformBuffer(GraphBuilder, View, ESceneTextureSetupMode::SceneDepth);
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(View.LocalFogVolumeViewData.HalfResLocalFogVolumeView, ERenderTargetLoadAction::ENoAction);

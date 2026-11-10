@@ -734,7 +734,7 @@ class FReconstructVolumetricRenderTargetPS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
-		SHADER_PARAMETER_STRUCT(FLocalFogVolumeUniformParameters, LFV)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLocalFogVolumeUniformParameters, LFV)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FFogUniformParameters, FogStruct)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, TracingVolumetricTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SecondaryTracingVolumetricTexture)
@@ -890,7 +890,7 @@ void ReconstructVolumetricRenderTarget(
 		if (bShouldVolumetricCloudsApplyFogDuringUpsamplingForCloudOnTranslucent)
 		{
 			PassParameters->FogStruct = CreateFogUniformBuffer(GraphBuilder, ViewInfo);
-			PassParameters->LFV = ViewInfo.LocalFogVolumeViewData.UniformParametersStruct;
+			PassParameters->LFV = ViewInfo.LocalFogVolumeViewData.UniformBuffer;
 		}
 
 		const bool bVisualizeConservativeDensity = ShouldViewVisualizeVolumetricCloudConservativeDensity(ViewInfo, ViewInfo.Family->EngineShowFlags);
@@ -939,7 +939,7 @@ class FComposeVolumetricRTOverScenePS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
-		SHADER_PARAMETER_STRUCT(FLocalFogVolumeUniformParameters, LFV)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLocalFogVolumeUniformParameters, LFV)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FFogUniformParameters, FogStruct)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, VolumetricTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, VolumetricSecondaryTexture)
@@ -1159,7 +1159,7 @@ void ComposeVolumetricRenderTargetOverScene(
 		PassParameters->VolumetricTextureSizeAndInvSize = FVector4f(VolumetricTextureSize.X, VolumetricTextureSize.Y, 1.0f / VolumetricTextureSize.X, 1.0f / VolumetricTextureSize.Y);
 
 		PassParameters->FogStruct = CreateFogUniformBuffer(GraphBuilder, ViewInfo);
-		PassParameters->LFV = ViewInfo.LocalFogVolumeViewData.UniformParametersStruct;
+		PassParameters->LFV = ViewInfo.LocalFogVolumeViewData.UniformBuffer;
 
 		if (SceneSeparateColorTextureOverride)
 		{
@@ -1283,7 +1283,7 @@ void ComposeVolumetricRenderTargetOverSceneUnderWater(
 		if (bShouldVolumetricCloudsApplyFogDuringUpsampling)
 		{
 			PassParameters->FogStruct = CreateFogUniformBuffer(GraphBuilder, ViewInfo);
-			PassParameters->LFV = ViewInfo.LocalFogVolumeViewData.UniformParametersStruct;
+			PassParameters->LFV = ViewInfo.LocalFogVolumeViewData.UniformBuffer;
 		}
 
 		FVector2f DummyUVScale;

@@ -255,7 +255,7 @@ class FVolumetricFogFilteringQuality : SHADER_PERMUTATION_INT("PERMUTATION_VOLUM
 BEGIN_SHADER_PARAMETER_STRUCT(FExpFogCommonParameters, )
 	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FFogUniformParameters, FogUniformBuffer)
-	SHADER_PARAMETER_STRUCT(FLocalFogVolumeUniformParameters, LFV)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLocalFogVolumeUniformParameters, LFV)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, OcclusionTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, OcclusionSampler)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, WaterDepthTexture)
@@ -476,7 +476,7 @@ static void CreateDefaultCommonFogPassParameters(
 
 	OutFogCommon.ViewUniformBuffer = GetShaderBinding(View.ViewUniformBuffer);
 	OutFogCommon.FogUniformBuffer = FogUniformBuffer;
-	OutFogCommon.LFV = View.LocalFogVolumeViewData.UniformParametersStruct;
+	OutFogCommon.LFV = View.LocalFogVolumeViewData.UniformBuffer;
 	OutFogCommon.OcclusionTexture = LightShaftOcclusionTexture != nullptr ? LightShaftOcclusionTexture : GSystemTextures.GetWhiteDummy(GraphBuilder);
 	OutFogCommon.OcclusionSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	OutFogCommon.WaterDepthTexture = GSystemTextures.GetDepthDummy(GraphBuilder);

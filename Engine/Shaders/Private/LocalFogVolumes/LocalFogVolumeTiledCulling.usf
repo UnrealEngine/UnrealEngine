@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "../Common.ush"
 
+#define LFV_LOOSE_PARAMETERS 1
 #include "LocalFogVolumeCommon.ush"
 #include "../Nanite/NaniteHZBCull.ush"
 #include "../HZB.ush"

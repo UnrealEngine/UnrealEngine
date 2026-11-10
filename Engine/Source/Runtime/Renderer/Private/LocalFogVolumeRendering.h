@@ -19,8 +19,13 @@ struct FMinimalSceneTextures;
 	Local height fog rendering GPU data
 =============================================================================*/
 
+// A view renders at most LOCAL_FOG_VOLUME_MAX_INSTANCE_COUNT local fog volumes since culled indices might be stored as u8 values.
+// On uniform buffer object platforms the instances are stored in a uniform block, which limits a view to LOCAL_FOG_VOLUME_MAX_UBO_INSTANCE_COUNT.
+#define LOCAL_FOG_VOLUME_MAX_INSTANCE_COUNT 256u
+#define LOCAL_FOG_VOLUME_MAX_UBO_INSTANCE_COUNT 64u
+#define LOCAL_FOG_VOLUME_INSTANCE_FLOAT4_COUNT 7u
+
 BEGIN_SHADER_PARAMETER_STRUCT(FLocalFogVolumeCommonParameters, )
-	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, LocalFogVolumeInstances)
 	SHADER_PARAMETER(FUintVector2, LocalFogVolumeTileDataTextureResolution)
 	SHADER_PARAMETER(uint32, LocalFogVolumeInstanceCount)
 	SHADER_PARAMETER(uint32, LocalFogVolumeTilePixelSize)
@@ -32,10 +37,11 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLocalFogVolumeCommonParameters, )
 	SHADER_PARAMETER(FVector3f, DirectionalLightDirection)
 END_SHADER_PARAMETER_STRUCT()
 
-BEGIN_SHADER_PARAMETER_STRUCT(FLocalFogVolumeUniformParameters, )
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FLocalFogVolumeUniformParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FLocalFogVolumeCommonParameters, LocalFogVolumeCommon)
+	SHADER_PARAMETER_RDG_UNIFORM_BLOCK(float4, LocalFogVolumeInstances, 448) // LOCAL_FOG_VOLUME_MAX_UBO_INSTANCE_COUNT * LOCAL_FOG_VOLUME_INSTANCE_FLOAT4_COUNT
 	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray<uint>, LocalFogVolumeTileDataTexture)
-END_SHADER_PARAMETER_STRUCT()
+END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 /*=============================================================================
 	Local height fog rendering common data
@@ -45,9 +51,14 @@ class FLocalFogVolumeGPUInstanceData
 {
 public:
 
+	// Stored unpacked so that the per pixel evaluation does not need to decode it, see GetLocalFogVolumeGPUInstanceData.
 	uint32 Data0[4];
 	uint32 Data1[4];
 	uint32 Data2[4];
+	uint32 Data3[4];
+	uint32 Data4[4];
+	uint32 Data5[4];
+	uint32 Data6[4];
 
 	float GetUniformScale()
 	{
