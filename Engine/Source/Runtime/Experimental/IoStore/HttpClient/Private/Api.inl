@@ -279,7 +279,7 @@ FTicketStatus::FError FTicketStatus::GetError() const
 	check(GetId() == EId::Error);
 	const auto* Activity = (FActivity*)this;
 	FOutcome Error = Activity->GetError();
-	return { Error.GetMessage().GetData(), uint32(Error.GetErrorCode()) };
+	return { Error.GetMessage(), uint32(Error.GetErrorCode()) };
 }
 
 

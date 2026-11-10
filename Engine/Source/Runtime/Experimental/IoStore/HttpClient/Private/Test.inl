@@ -146,6 +146,15 @@ static void MiscTest()
 	check(FOutcome::Error(OutcomeMsg, -5).GetErrorCode() == -5);
 	check(FOutcome::Error(OutcomeMsg,  5).GetErrorCode() ==  5);
 	check(FOutcome::Error(OutcomeMsg, -5).GetMessage() == OutcomeMsg);
+	check(FOutcome::Error(OutcomeMsg, 0x12345).GetErrorCode() == 0x12345);
+	check(FOutcome::Error(OutcomeMsg, -0x12345).GetErrorCode() == -0x12345);
+
+	// On some platforms user space addresses can have bit 47 set. Never dereferenced.
+	const char* HighMsg = (const char*)UPTRINT(0xffff'8a21'f000ull);
+	check(FOutcome::Error(HighMsg, -1).IsError());
+	check(FOutcome::Error(HighMsg, -1).IsWaiting() == false);
+	check(FOutcome::Error(HighMsg, -1).IsOk() == false);
+	check(FOutcome::Error(HighMsg, -1).GetErrorCode() == -1);
 
 	check(FOutcome::Ok(  0).IsOk());
 	check(FOutcome::Ok(-13).IsWaiting() == false);

@@ -99,42 +99,45 @@ public:
 	static FOutcome WaitStream(int32 Result=0);
 	static FOutcome Error(const char* Message, int32 Code=-1);
 	static FOutcome None()				{ return Error(""); }
-	bool			IsError() const		{ return Message < 0x8000'0000'0000; }
-	bool			IsWaiting() const	{ return (Tag & WaitTag) == WaitTag; }
-	bool			IsWaitData() const	{ check(IsWaiting()); return (Tag & ~WaitTag) == 0; }
-	bool			IsWaitBuffer() const{ check(IsWaiting()); return (Tag & BufferTag) != 0; }
-	bool			IsWaitStream() const{ check(IsWaiting()); return (Tag & StreamTag) != 0; }
-	bool			IsOk() const		{ return Tag == OkTag; }
-	FAnsiStringView GetMessage() const	{ check(IsError()); return (const char*)UPTRINT(Message); }
-	int32			GetErrorCode() const{ check(IsError()); return int32(Code); }
+	bool			IsError() const		{ return Tag == ETag::Error; }
+	bool			IsWaiting() const	{ return Tag >= ETag::Wait; }
+	bool			IsWaitData() const	{ check(IsWaiting()); return Tag == ETag::Wait; }
+	bool			IsWaitBuffer() const{ check(IsWaiting()); return Tag == ETag::WaitBuffer; }
+	bool			IsWaitStream() const{ check(IsWaiting()); return Tag == ETag::WaitStream; }
+	bool			IsOk() const		{ return Tag == ETag::Ok; }
+	const char*		GetMessage() const	{ check(IsError()); return Message; }
+	int32			GetErrorCode() const{ check(IsError()); return Result; }
 	uint32			GetResult() const	{ check(!IsError()); return Result; }
 
 private:
 					FOutcome() = default;
 
-	static uint32 const OkTag		= 0x0000'8000;
-	static uint32 const WaitTag		= 0x0001'8000;
-	static uint32 const BufferTag	= 0x0002'0000;
-	static uint32 const StreamTag	= 0x0004'0000;
-
-	union {
-		struct {
-			UPTRINT	Message : 48;
-			PTRINT	Code	: 16;
-		};
-		struct {
-			int32	Result;
-			uint32	Tag;
-		};
+	enum class ETag : uint8
+	{
+		Error = 0,
+		Ok,
+		/** Only waiting entries after this point, see IsWaiting(). */
+		Wait,
+		WaitBuffer,
+		WaitStream,
 	};
+
+	/**
+	 * The tag is the discriminator. Pointer bits cannot be used for it, as user
+	 * space addresses on Linux arm64 can have bit 47 set.
+	 */
+	const char*		Message = nullptr;
+	int32			Result = 0;
+	ETag			Tag = ETag::Error;
+	uint8			_Unused[3] = {};
 };
-static_assert(sizeof(FOutcome) == sizeof(void*));
+static_assert(sizeof(FOutcome) == 16);
 
 ////////////////////////////////////////////////////////////////////////////////
 FOutcome FOutcome::Ok(int32 Result)
 {
 	FOutcome Outcome;
-	Outcome.Tag = OkTag;
+	Outcome.Tag = ETag::Ok;
 	Outcome.Result = Result;
 	return Outcome;
 }
@@ -143,7 +146,7 @@ FOutcome FOutcome::Ok(int32 Result)
 FOutcome FOutcome::Waiting(int32 Result)
 {
 	FOutcome Outcome;
-	Outcome.Tag = WaitTag;
+	Outcome.Tag = ETag::Wait;
 	Outcome.Result = Result;
 	return Outcome;
 }
@@ -153,7 +156,7 @@ FOutcome FOutcome::WaitBuffer(int32 Result)
 {
 	// Given buffer space exhausted
 	FOutcome Outcome;
-	Outcome.Tag = WaitTag|BufferTag;
+	Outcome.Tag = ETag::WaitBuffer;
 	Outcome.Result = Result;
 	return Outcome;
 }
@@ -163,7 +166,7 @@ FOutcome FOutcome::WaitStream(int32 Result)
 {
 	// Need to switch to another stream
 	FOutcome Outcome;
-	Outcome.Tag = WaitTag|StreamTag;
+	Outcome.Tag = ETag::WaitStream;
 	Outcome.Result = Result;
 	return Outcome;
 }
@@ -172,11 +175,10 @@ FOutcome FOutcome::WaitStream(int32 Result)
 FOutcome FOutcome::Error(const char* Message, int32 Code)
 {
 	check(Message != nullptr);
-	check(Code <= 0xffff && Code >= -0xffff);
 
 	FOutcome Outcome;
-	Outcome.Message = UPTRINT(Message);
-	Outcome.Code = int16(Code);
+	Outcome.Message = Message;
+	Outcome.Result = Code;
 	return Outcome;
 }
 

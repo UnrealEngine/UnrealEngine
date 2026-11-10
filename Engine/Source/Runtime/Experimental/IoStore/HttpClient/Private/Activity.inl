@@ -145,13 +145,14 @@ private:
 	uint16				PathLength;
 	uint16				HeaderCount = 0;
 	FTransactId			TransactId = 0;
+	int32				ErrorCode = 0;
 #if IAS_HTTP_WITH_PERF
 	FStopwatch			Stopwatch;
 #endif
 	union {
 		FHost*			Host;
 		FIoBuffer*		Dest;
-		UPTRINT			Error;
+		const char*		ErrorMessage;
 	};
 	UPTRINT				SinkParam;
 	FTicketSink			Sink;
@@ -288,8 +289,8 @@ void FActivity::Fail(const FOutcome& Outcome)
 		return;
 	}
 
-	static_assert(sizeof(Outcome) == sizeof(Error));
-	std::memcpy(&Error, &Outcome, sizeof(Error));
+	ErrorMessage = Outcome.GetMessage();
+	ErrorCode = Outcome.GetErrorCode();
 
 	ChangeState(EState::Failed);
 	CallSink();
@@ -409,10 +410,7 @@ uint32 FActivity::GetRemainingKiB() const
 ////////////////////////////////////////////////////////////////////////////////
 FOutcome FActivity::GetError() const
 {
-	FOutcome Outcome = FOutcome::None();
-	void* Ptr = &Outcome;
-	std::memcpy(Ptr, &Error, sizeof(Outcome));
-	return Outcome;
+	return FOutcome::Error(ErrorMessage, ErrorCode);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
