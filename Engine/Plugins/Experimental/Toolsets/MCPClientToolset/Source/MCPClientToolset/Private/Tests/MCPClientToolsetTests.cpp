@@ -17,6 +17,9 @@
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "IPAddress.h"
+#include "Sockets.h"
+#include "SocketSubsystem.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -845,6 +848,113 @@ void FMCPClientToolsetSpec::Define()
 	// OAuth callback port selection. Non-zero = bind the one allowlisted port;
 	// zero = auto-scan the ephemeral range.
 	// -------------------------------------------------------------------------
+	Describe(TEXT("AllocateOAuthPort"), [this]()
+	{
+		It(TEXT("rejects an occupied fixed port and binds it after release"), [this]()
+		{
+			ISocketSubsystem* const SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+			if (!TestNotNull(TEXT("Socket subsystem available"), SocketSubsystem))
+			{
+				return;
+			}
+			FUniqueSocket Socket = SocketSubsystem->CreateUniqueSocket(NAME_Stream, TEXT("OAuth callback regression"), NAME_None);
+			if (!TestTrue(TEXT("Socket created"), Socket.IsValid()))
+			{
+				return;
+			}
+			Socket->SetReuseAddr(false);
+			const TSharedRef<FInternetAddr> Address = SocketSubsystem->CreateInternetAddr();
+			Address->SetLoopbackAddress();
+			Address->SetPort(0);
+			if (!TestTrue(TEXT("Socket bound"), Socket->Bind(*Address)) || !TestTrue(TEXT("Socket listening"), Socket->Listen(1)))
+			{
+				return;
+			}
+			Socket->GetAddress(*Address);
+			FMCP::FConfig Config;
+			Config.OAuthCallbackPort = Address->GetPort();
+			const TSharedRef<FMCP> Toolset = MakeShared<FMCP>(FMCP::FPrivateToken{}, Config);
+			AddExpectedError(TEXT("HttpListener unable to bind"), EAutomationExpectedErrorFlags::Contains, 1);
+			AddExpectedError(TEXT("failed to start listening"), EAutomationExpectedErrorFlags::Contains, 1);
+			Toolset->AllocateOAuthPort();
+			TestEqual(TEXT("Occupied port is rejected"), Toolset->OAuthLocalPort, 0);
+			TestFalse(TEXT("Occupied port has no router"), Toolset->OAuthRouter.IsValid());
+			Socket.Reset();
+			Toolset->AllocateOAuthPort();
+			TestEqual(TEXT("Released fixed port is selected"), Toolset->OAuthLocalPort, Config.OAuthCallbackPort);
+			TestTrue(TEXT("Released port has a router"), Toolset->OAuthRouter.IsValid());
+			Socket = SocketSubsystem->CreateUniqueSocket(NAME_Stream, TEXT("OAuth callback retry regression"), NAME_None);
+			if (!TestTrue(TEXT("Retry socket created"), Socket.IsValid()))
+			{
+				return;
+			}
+			Socket->SetReuseAddr(false);
+			Address->SetPort(0);
+			if (!TestTrue(TEXT("Retry socket bound"), Socket->Bind(*Address)) || !TestTrue(TEXT("Retry socket listening"), Socket->Listen(1)))
+			{
+				return;
+			}
+			Socket->GetAddress(*Address);
+			Toolset->Config.OAuthCallbackPort = Address->GetPort();
+			AddExpectedError(TEXT("HttpListener unable to bind"), EAutomationExpectedErrorFlags::Contains, 1);
+			AddExpectedError(TEXT("failed to start listening"), EAutomationExpectedErrorFlags::Contains, 1);
+			Toolset->AllocateOAuthPort();
+			TestEqual(TEXT("Failed retry clears the previous port"), Toolset->OAuthLocalPort, 0);
+			TestFalse(TEXT("Failed retry clears the previous router"), Toolset->OAuthRouter.IsValid());
+		});
+	});
+
+	Describe(TEXT("OAuthRegisteredCallbackPort"), [this]()
+	{
+		for (int32 Scenario = 0; Scenario < 4; ++Scenario)
+		{
+			const TCHAR* const Names[] = { TEXT("replaces a cached dynamic client after port fallback"), TEXT("keeps a cached dynamic client on its registered port"), TEXT("replaces a legacy cached client without a registered port"), TEXT("keeps a configured client when loading a dynamic cache") };
+			It(Names[Scenario], [this, Scenario]()
+			{
+				const FString OriginalEditorConfig = GEditorPerProjectIni;
+				GEditorPerProjectIni = FPaths::Combine(FPaths::RootDir(), TEXT(".sandbox"), TEXT("OAuthRedirect-")) + FGuid::NewGuid().ToString() + TEXT(".ini");
+				GConfig->Add(GEditorPerProjectIni, FConfigFile());
+				FMCP::FConfig Config;
+				Config.Name = TEXT("OAuthRedirectTest");
+				const TSharedRef<FMCP> Registered = MakeShared<FMCP>(FMCP::FPrivateToken{}, Config);
+				Registered->Config.OAuthClientId = TEXT("registered-client");
+				Registered->bClientIdFromDynamicRegistration = true;
+				Registered->OAuthRegisteredPort = 49152;
+				Registered->SaveTokensToConfig();
+				TestTrue(TEXT("registration cache is written to disk"), IFileManager::Get().FileExists(*GEditorPerProjectIni));
+				GConfig->UnloadFile(GEditorPerProjectIni);
+				GConfig->LoadFile(GEditorPerProjectIni);
+				if (Scenario == 2)
+				{
+					GConfig->RemoveKey(*FMCP::GetOAuthConfigSection(Config.Name), TEXT("RegisteredCallbackPort"), GEditorPerProjectIni);
+				}
+				if (Scenario == 3)
+				{
+					Config.OAuthClientId = TEXT("configured-client");
+				}
+				const TSharedRef<FMCP> Restored = MakeShared<FMCP>(FMCP::FPrivateToken{}, Config);
+				Restored->LoadTokensFromConfig();
+				TestEqual(TEXT("registered callback port reloads with the dynamic client"), Restored->OAuthRegisteredPort, Scenario >= 2 ? 0 : 49152);
+				Restored->OAuthLocalPort = Scenario == 1 ? 49152 : 49153;
+				Restored->ResetOAuthClientForPortChange();
+				const bool ShouldReplace = Scenario == 0 || Scenario == 2;
+				TestEqual(TEXT("client identity follows registration port"), Restored->Config.OAuthClientId, FString(ShouldReplace ? TEXT("") : Scenario == 3 ? TEXT("configured-client") : TEXT("registered-client")));
+				TestEqual(TEXT("dynamic ownership follows retained client"), Restored->bClientIdFromDynamicRegistration, Scenario == 1);
+				if (ShouldReplace)
+				{
+					GConfig->UnloadFile(GEditorPerProjectIni);
+					GConfig->LoadFile(GEditorPerProjectIni);
+					const TSharedRef<FMCP> Reloaded = MakeShared<FMCP>(FMCP::FPrivateToken{}, Config);
+					Reloaded->LoadTokensFromConfig();
+					TestTrue(TEXT("obsolete client is removed from the persistent cache"), Reloaded->Config.OAuthClientId.IsEmpty());
+				}
+				GConfig->UnloadFile(GEditorPerProjectIni);
+				IFileManager::Get().Delete(*GEditorPerProjectIni);
+				GEditorPerProjectIni = OriginalEditorConfig;
+			});
+		}
+	});
+
 	Describe(TEXT("UseFixedOAuthPort"), [this]()
 	{
 		It(TEXT("treats a non-zero port as fixed"), [this]()

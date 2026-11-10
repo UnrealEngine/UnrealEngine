@@ -27,6 +27,7 @@ public class MCPClientToolset : ModuleRules
 			{
 				"CoreUObject",
 				"Json",
+				"Sockets",
 			});
 	}
 }
