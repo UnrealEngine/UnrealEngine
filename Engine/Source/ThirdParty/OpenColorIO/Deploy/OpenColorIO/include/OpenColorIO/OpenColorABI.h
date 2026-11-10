@@ -5,14 +5,14 @@
 #define INCLUDED_OCIO_OPENCOLORABI_H
 
 // Makefile configuration options
-#define OCIO_NAMESPACE OpenColorIO_v2_5
+#define OCIO_NAMESPACE OpenColorIO_v2_6
 
-#define OCIO_VERSION_STR        "2.5.1"
+#define OCIO_VERSION_STR        "2.6.0"
 #define OCIO_VERSION_STATUS_STR ""
-#define OCIO_VERSION_FULL_STR   "2.5.1"
+#define OCIO_VERSION_FULL_STR   "2.6.0"
 
 // Deprecated synonym for downstream projects that expect the 1.x name
-#define OCIO_VERSION            "2.5.1"
+#define OCIO_VERSION            "2.6.0"
 
 /* Version as a single 4-byte hex number, e.g. 0x01050200 == 1.5.2
    Use this for numeric comparisons, e.g. #if OCIO_VERSION_HEX >= ... 
@@ -20,11 +20,11 @@
    this will reflect the original API version number.
    */
 #define OCIO_VERSION_HEX ((2 << 24) | \
-                          (5 << 16) | \
-                          (1 <<  8))
+                          (6 << 16) | \
+                          (0 <<  8))
 
 #define OCIO_VERSION_MAJOR 2
-#define OCIO_VERSION_MINOR 5
+#define OCIO_VERSION_MINOR 6
 
 
 // Highlight deprecated methods or classes.

@@ -4,7 +4,7 @@
   <!-- Software Name and Version  -->
 <!-- Software Name: OpenColorIO library
     Download Link: https://github.com/AcademySoftwareFoundation/OpenColorIO/
-    Version: v2.5.1
+    Version: v2.6.0
     Notes: Third-party library
         -->
 <Location>Engine\Source\ThirdParty\OpenColorIO</Location>

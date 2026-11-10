@@ -7,8 +7,14 @@ setlocal
 
 if [%1]==[] goto usage
 
-set OCIO_VERSION=2.5.1
+set OCIO_VERSION=2.6.0
 set OCIO_LIB_NAME=OpenColorIO-%OCIO_VERSION%
+
+rem MSVC toolset matching the engine's MinimumVisualCppVersion (Engine/Config/Windows/Windows_SDK.json).
+rem Use the full side-by-side component version: CMake looks for
+rem VC/Auxiliary/Build/<version>/Microsoft.VCToolsVersion.<version>.props, which a
+rem "MSVC v143 - VS 2022 C++ build tools (v14.38-17.8)" install names 14.38.17.8.
+set MSVC_TOOLSET_VERSION=14.38.17.8
 set ARCH_NAME=%1
 set UE_MODULE_LOCATION=%cd%
 set UE_THIRD_PARTY_LOCATION=%UE_MODULE_LOCATION%\..
@@ -34,13 +40,14 @@ if exist .\%OCIO_LIB_NAME% (
 )
     
 git clone --depth 1 --branch v%OCIO_VERSION% https://github.com/AcademySoftwareFoundation/OpenColorIO.git %OCIO_LIB_NAME%
+if errorlevel 1 goto error
 
 cd /d .\%OCIO_LIB_NAME%
 set DEPLOY_FOLDER=..\Deploy\OpenColorIO
 
 rem Configure OCIO cmake and launch a release build
 echo Configuring %ARCH_NAME% build...
-cmake -S . -B build -G "Visual Studio 17 2022" -T version=14.38^
+cmake -S . -B build -G "Visual Studio 17 2022" -T version=%MSVC_TOOLSET_VERSION%^
     -A %ARCH_NAME%^
     -DCMAKE_PREFIX_PATH="%IMATH_CMAKE_LOCATION%"^
     -DZLIB_INCLUDE_DIR="%ZLIB_INCLUDE_PATH%"^
@@ -55,19 +62,27 @@ cmake -S . -B build -G "Visual Studio 17 2022" -T version=14.38^
     -DOCIO_BUILD_TESTS=OFF^
     -DOCIO_BUILD_GPU_TESTS=OFF^
     -DOCIO_BUILD_PYTHON=OFF
+if errorlevel 1 goto error
 
 echo Building %ARCH_NAME% Release build...
 cmake --build build --config Release
+if errorlevel 1 goto error
 cmake --install build --config Release
+if errorlevel 1 goto error
 
 echo Copying external static library dependencies...
 xcopy .\build\ext\dist\lib\Win64\%ARCH_NAME%\*.lib %DEPLOY_FOLDER%\lib\Win64\%ARCH_NAME%\* /Y
+if errorlevel 1 goto error
 
 endlocal
 pause
 
 echo Done.
 exit /B 0
+
+:error
+echo Build failed for %ARCH_NAME%, see the output above.
+exit /B 1
 
 :usage
 echo Arch: x64 or ARM64
