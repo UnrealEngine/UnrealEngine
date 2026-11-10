@@ -93,6 +93,86 @@ static void fixLayerConnections(rcHeightfieldLayer* layer)
 	}
 }
 
+//@UE BEGIN
+/// Returns the index of the span that span spanIndex of cell (x, y) connects to along dir, or -1 when it has no connection there.
+static int getConnectedSpan(const rcCompactHeightfield& chf, const int x, const int y, const int spanIndex, const int dir)
+{
+	const rcCompactSpan& s = chf.spans[spanIndex];
+	if (rcGetCon(s, dir) == RC_NOT_CONNECTED)
+	{
+		return -1;
+	}
+
+	const int ax = x + rcGetDirOffsetX(dir);
+	const int ay = y + rcGetDirOffsetY(dir);
+	return (int)chf.cells[ax + ay*chf.width].index + rcGetCon(s, dir);
+}
+
+/// Returns true when cell (x, y) of the compact heightfield lies in the border around the tile.
+static bool isBorderCell(const rcCompactHeightfield& chf, const rcBorderSize borderSize, const int x, const int y)
+{
+	return x < borderSize.low || y < borderSize.low || x >= chf.width - borderSize.high || y >= chf.height - borderSize.high;
+}
+
+/// Returns the height to store for span spanIndex of tile cell (x, y): the highest y among the span and the spans connected to it
+/// around the tile corner that the cell touches. The room under the ceiling of the span does not limit the result.
+/// A bit of portal is set when the side neighbor in that direction is a connected walkable span outside the layer of the span.
+static rcSpanUInt getMaxHeightAroundTileCorner(const rcCompactHeightfield& chf, const rcBorderSize borderSize, const int x, const int y
+	, const int spanIndex, const unsigned char portal)
+{
+	// A walk around a corner visits the three other cells that meet there: a side neighbor, the cell across the corner, the other side neighbor.
+	static const int cornerWalkSteps = 3;
+
+	rcSpanUInt maxY = chf.spans[spanIndex].y;
+	// A walk starts only through a portal, so a span without a portal keeps its own height.
+	if (portal == 0)
+	{
+		return maxY;
+	}
+
+	for (int dir = 0; dir < 4; ++dir)
+	{
+		// The cell touches a tile corner when its neighbors along two adjacent directions both lie in the border.
+		const int sideDir = (dir + 1) & 0x3;
+		if (!isBorderCell(chf, borderSize, x + rcGetDirOffsetX(dir), y + rcGetDirOffsetY(dir))
+			|| !isBorderCell(chf, borderSize, x + rcGetDirOffsetX(sideDir), y + rcGetDirOffsetY(sideDir)))
+		{
+			continue;
+		}
+
+		// Walk around the corner in both directions. A walk starts only through a portal and stops at the first missing connection
+		// or RC_NULL_AREA span, so the two walks together reach every span that connects to this one around the corner.
+		// A span of any other area counts, low areas included: an area modifier decides after the layer is stored whether it stays.
+		const int walks[2][cornerWalkSteps] = { { dir, sideDir, (dir + 2) & 0x3 }, { sideDir, dir, (sideDir + 2) & 0x3 } };
+		for (const int* walk : walks)
+		{
+			if ((portal & (1 << walk[0])) == 0)
+			{
+				continue;
+			}
+
+			int walkX = x;
+			int walkY = y;
+			int walkSpan = spanIndex;
+			for (int step = 0; step < cornerWalkSteps; ++step)
+			{
+				walkSpan = getConnectedSpan(chf, walkX, walkY, walkSpan, walk[step]);
+				if (walkSpan == -1 || chf.areas[walkSpan] == RC_NULL_AREA)
+				{
+					break;
+				}
+
+				walkX += rcGetDirOffsetX(walk[step]);
+				walkY += rcGetDirOffsetY(walk[step]);
+				maxY = rcMax(maxY, chf.spans[walkSpan].y);
+			}
+		}
+	}
+
+	return maxY;
+}
+//@UE END
+
 struct rcLayerSweepSpan
 {
 	unsigned short ns;	// number samples
@@ -808,6 +888,7 @@ static bool SplitAndStoreLayerRegions(rcContext* ctx, rcCompactHeightfield& chf,
 		layer->maxy = 0;
 
 		// Copy height and area from compact heighfield. 
+		unsigned short maxStoredHeight = 0;	//@UE
 		for (int y = 0; y < lh; ++y)
 		{
 			for (int x = 0; x < lw; ++x)
@@ -870,10 +951,24 @@ static bool SplitAndStoreLayerRegions(rcContext* ctx, rcCompactHeightfield& chf,
 						}
 					}
 
+					//@UE BEGIN
+					// The side neighbors above do not cover every span around a tile corner. Reading the spans that connect around it makes
+					// the tiles that meet at that corner store the same height, so they give the shared vertex the same height.
+					const rcSpanUInt cornerY = getMaxHeightAroundTileCorner(chf, borderSize, cx, cy, j, portal);
+					if (cornerY > hmin)
+						layer->heights[idx] = rcMax(layer->heights[idx], (unsigned short)(cornerY - hmin));
+					maxStoredHeight = rcMax(maxStoredHeight, layer->heights[idx]);
+					//@UE END
+
 					layer->cons[idx] |= (portal << 4) | con;
 				}
 			}
 		}
+
+		//@UE BEGIN
+		// A height raised to match a neighbor span can exceed hmax. Grow the layer bounds so they contain every stored height.
+		layer->bmax[1] = rcMax(layer->bmax[1], bmin[1] + (hmin + maxStoredHeight)*chf.ch);
+		//@UE END
 
 		fixLayerConnections(layer);
 
@@ -1463,6 +1558,7 @@ bool rcBuildHeightfieldLayers(rcContext* ctx, rcCompactHeightfield& chf,
 		layer->maxy = 0;
 
 		// Copy height and area from compact heighfield. 
+		unsigned short maxStoredHeight = 0;	//@UE
 		for (int y = 0; y < lh; ++y)
 		{
 			for (int x = 0; x < lw; ++x)
@@ -1525,10 +1621,23 @@ bool rcBuildHeightfieldLayers(rcContext* ctx, rcCompactHeightfield& chf,
 						}
 					}
 
+					//@UE BEGIN
+					// Match the height around the tile corner, see the same call in SplitAndStoreLayerRegions.
+					const rcSpanUInt cornerY = getMaxHeightAroundTileCorner(chf, borderSize, cx, cy, j, portal);
+					if (cornerY > hmin)
+						layer->heights[idx] = rcMax(layer->heights[idx], (unsigned short)(cornerY - hmin));
+					maxStoredHeight = rcMax(maxStoredHeight, layer->heights[idx]);
+					//@UE END
+
 					layer->cons[idx] = (portal << 4) | con;
 				}
 			}
 		}
+
+		//@UE BEGIN
+		// A height raised to match a neighbor span can exceed hmax. Grow the layer bounds so they contain every stored height.
+		layer->bmax[1] = rcMax(layer->bmax[1], bmin[1] + (hmin + maxStoredHeight)*chf.ch);
+		//@UE END
 
 		fixLayerConnections(layer);
 
