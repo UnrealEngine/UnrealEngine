@@ -192,6 +192,8 @@ struct FVertexFactoryIntermediates
 	FLWCVector3 VertexWorldPosition;
 	/** Last frame's position of the vertex in translated world space. */
 	FLWCVector3 PreviousVertexWorldPosition;
+	float3 VertexTranslatedWorldPosition;
+	float3 PreviousVertexTranslatedWorldPosition;
 	/** Particle translated world space position and size. */
 	float4 TranslatedWorldPositionAndSize;
 	float4 PrevTranslatedWorldPositionAndSize;
@@ -760,7 +762,7 @@ FLWCVector3 GetNiagaraParticlePosition(uint InstanceID)
 float3 GetNiagaraParticleTranslatedWorldPosition(uint InstanceID)
 {
 	FLWCVector3 WorldPos = GetNiagaraParticlePosition(InstanceID);
-	return LWCToFloat(LWCAdd(WorldPos, ResolvedView.TileOffset.PreViewTranslation));
+	return NiagaraLWCToTranslatedWorld(WorldPos, ResolvedView.PreViewTranslation);
 }
 
 FLWCVector3 GetNiagaraPreviousParticlePosition(uint InstanceID)
@@ -772,7 +774,7 @@ FLWCVector3 GetNiagaraPreviousParticlePosition(uint InstanceID)
 float3 GetNiagaraPreviousParticleTranslatedWorldPosition(uint InstanceID)
 {
 	FLWCVector3 WorldPos = GetNiagaraPreviousParticlePosition(InstanceID);
-	return LWCToFloat(LWCAdd(WorldPos, ResolvedView.TileOffset.PrevPreViewTranslation));
+	return NiagaraLWCToTranslatedWorld(WorldPos, ResolvedView.PrevPreViewTranslation);
 }
 
 float3 GetNiagaraParticleVelocity(uint InstanceID)
@@ -915,7 +917,7 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 	}
 
 	const FLWCVector3 ParticlePosition = GetNiagaraParticlePosition(ParticleID);
-	const float3 ParticleTranslatedWorldPosition = LWCToFloat(LWCAdd(ParticlePosition, ResolvedView.TileOffset.PreViewTranslation));
+	const float3 ParticleTranslatedWorldPosition = NiagaraLWCToTranslatedWorld(ParticlePosition, ResolvedView.PreViewTranslation);
 
 	const float ParticleRotation = GetNiagaraParticleRotation(ParticleID);
 	const float2 ParticleSize = GetNiagaraParticleSize(ParticleID);
@@ -1015,14 +1017,16 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 	const float3 VertexOffset = CameraOffset + mul(Size * PixelSizeRatio * (UVForPosition - PivotOffset), Tangents);
 
 	Intermediates.VertexWorldPosition = LWCAdd(ParticlePosition, VertexOffset);
-		
+	Intermediates.VertexTranslatedWorldPosition = ParticleTranslatedWorldPosition + VertexOffset;
+
 	// Prev vertex position (approximated from current velocity unless enabled)
 	FLWCVector3 PrevParticlePosition;
+	float3 PrevParticleTranslatedWorldPosition;
 	float3 PrevCameraOffset = CameraOffset;
 	if ( NiagaraSpriteVF.AccurateMotionVectors != 0 )
 	{
 		PrevParticlePosition = GetNiagaraPreviousParticlePosition(ParticleID);
-		const float3 PrevParticleTranslatedWorldPosition = LWCToFloat(LWCAdd(PrevParticlePosition, ResolvedView.TileOffset.PrevPreViewTranslation));
+		PrevParticleTranslatedWorldPosition = NiagaraLWCToTranslatedWorld(PrevParticlePosition, ResolvedView.PrevPreViewTranslation);
 		const float PrevParticleRotation = GetNiagaraPreviousParticleRotation(ParticleID);
 		const float2 PrevParticleSize = GetNiagaraPreviousParticleSize(ParticleID);
 		// Only velocity-aligned tangents consume the previous direction
@@ -1061,6 +1065,7 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 		const float3 PrevVertexOffset = PrevCameraOffset + mul(abs(PrevParticleSize) * PixelSizeRatio * (PrevUVForPosition - PrevPivotOffset), PrevTangents);
 		
 		Intermediates.PreviousVertexWorldPosition = LWCAdd(PrevParticlePosition, PrevVertexOffset);
+		Intermediates.PreviousVertexTranslatedWorldPosition = PrevParticleTranslatedWorldPosition + PrevVertexOffset;
 	}
 	else
 	{
@@ -1073,14 +1078,16 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 		}
 		Intermediates.PreviousVertexWorldPosition = LWCSubtract(Intermediates.VertexWorldPosition, LWCPromote(MotionVelocity * NiagaraSpriteVF.DeltaSeconds));
 		PrevParticlePosition = LWCSubtract(Intermediates.Position, LWCPromote(MotionVelocity * NiagaraSpriteVF.DeltaSeconds));
+		PrevParticleTranslatedWorldPosition = NiagaraLWCToTranslatedWorld(PrevParticlePosition, ResolvedView.PrevPreViewTranslation);
+		Intermediates.PreviousVertexTranslatedWorldPosition = PrevParticleTranslatedWorldPosition + VertexOffset;
 	}
 
 #if USE_PARTICLE_POSITION
 	// Do we really want the camera offset here ? What about when GENERATE_SPHERICAL_PARTICLE_NORMALS
-	Intermediates.TranslatedWorldPositionAndSize.xyz = LWCToFloat(LWCAdd(Intermediates.Position, ResolvedView.TileOffset.PreViewTranslation)) + CameraOffset;
+	Intermediates.TranslatedWorldPositionAndSize.xyz = ParticleTranslatedWorldPosition + CameraOffset;
 	Intermediates.TranslatedWorldPositionAndSize.w = .5f * min(Size.x, Size.y);
 	
-	Intermediates.PrevTranslatedWorldPositionAndSize.xyz = LWCToFloat(LWCAdd(PrevParticlePosition, ResolvedView.TileOffset.PrevPreViewTranslation)) + PrevCameraOffset;
+	Intermediates.PrevTranslatedWorldPositionAndSize.xyz = PrevParticleTranslatedWorldPosition + PrevCameraOffset;
 	Intermediates.PrevTranslatedWorldPositionAndSize.w = .5f * min(Size.x, Size.y);
 #if GENERATE_SPHERICAL_PARTICLE_NORMALS
 	// Recenter the particle position for GENERATE_SPHERICAL_PARTICLE_NORMALS to use the right center.
@@ -1139,7 +1146,7 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 
 float4 VertexFactoryGetWorldPosition(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
 {
-	return float4(LWCToFloat(LWCAdd(Intermediates.VertexWorldPosition, ResolvedView.TileOffset.PreViewTranslation)), 1.0f);
+	return float4(Intermediates.VertexTranslatedWorldPosition, 1.0f);
 }
 
 float3 VertexFactoryGetInstanceSpacePosition(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
@@ -1368,7 +1375,7 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryAssignInterpolants(FVertexFactoryR
 
 float4 VertexFactoryGetPreviousWorldPosition(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
 {
-	return float4(LWCToFloat(LWCAdd(Intermediates.PreviousVertexWorldPosition, ResolvedView.TileOffset.PrevPreViewTranslation)), 1.0f);
+	return float4(Intermediates.PreviousVertexTranslatedWorldPosition, 1.0f);
 }
 
 // local position relative to primitive

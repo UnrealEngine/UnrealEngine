@@ -214,6 +214,12 @@ float3 NiagaraWorldToSimVec(float3 InVector, NiagaraMeshParticleSRTParams Params
 	return InVector;
 }
 
+// LWCNormalize cancels catastrophically on non-normalized tiles (DFFastToTileOffset), so subtract in double-float
+float3 NiagaraCameraDirection(FLWCVector3 CameraOrigin, FLWCVector3 WorldPosition)
+{
+	return normalize(DFSubtractDemote(DFFromTileOffset(CameraOrigin), DFFromTileOffset(WorldPosition)));
+}
+
 // Helper to get decomposed velocity direction and magnitude from Niagara particle data
 float4 NiagaraGetVelocityDirMag(int VelocityDataOffset, float3 DefaultVelocity, uint ParticleIndex)
 {
@@ -252,7 +258,7 @@ float3x3 NiagaraGetMeshFacingMatrix(FLWCVector3 ParticleSimPosition, NiagaraMesh
 		case MESH_FACING_CAMERA_POSITION:
 		{
 			FLWCVector3 WorldPosition = NiagaraSimToWorldPos(ParticleSimPosition, Params);
-			float3 CameraDir = LWCNormalize(LWCSubtract(Params.CameraOrigin, WorldPosition));
+			float3 CameraDir = NiagaraCameraDirection(Params.CameraOrigin, WorldPosition);
 			FacingDir = NiagaraWorldToSimVec(CameraDir, Params);
 			break;
 		}
@@ -330,8 +336,7 @@ float3 NiagaraCalculateCameraOffset(FLWCVector3 ParticleSimPosition, NiagaraMesh
 	const FLWCVector3 WorldPosition = NiagaraSimToWorldPos(ParticleSimPosition, Params);
 	const float Offset = NiagaraSafeGetFloat(Params.CameraOffsetDataOffset, Params.ParticleIndex, Params.DefaultCameraOffset);
 
-	const FLWCVector3 CameraVec = LWCSubtract(Params.CameraOrigin, WorldPosition);
-	const float3 CameraDir = NiagaraWorldToSimVec(LWCNormalize(CameraVec), Params);
+	const float3 CameraDir = NiagaraWorldToSimVec(NiagaraCameraDirection(Params.CameraOrigin, WorldPosition), Params);
 		
 	return CameraDir * Offset;
 }

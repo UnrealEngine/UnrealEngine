@@ -2,3 +2,13 @@
 #pragma once
 
 #include "NiagaraVFParticleAccess.usf"
+
+float3 NiagaraLWCToTranslatedWorld(FLWCVector3 WorldPosition, FDFVector3 PreViewTranslation)
+{
+	return DFAddDemote(DFFromTileOffset(WorldPosition), PreViewTranslation);
+}
+
+float3 NiagaraTransformToTranslatedWorld(float3 LocalPosition, FLWCMatrix LocalToWorld, float3 TranslatedOrigin)
+{
+	return (LocalPosition.xxx * LocalToWorld.M[0].xyz + LocalPosition.yyy * LocalToWorld.M[1].xyz + LocalPosition.zzz * LocalToWorld.M[2].xyz) + TranslatedOrigin;
+}

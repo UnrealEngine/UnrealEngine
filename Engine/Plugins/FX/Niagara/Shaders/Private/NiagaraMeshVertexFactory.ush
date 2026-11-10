@@ -436,7 +436,7 @@ FMaterialVertexParameters GetMaterialVertexParameters(
 #if NEEDS_PARTICLE_POSITION
 	Result.Particle.TranslatedWorldPositionAndSize.xyz = Intermediates.ParticleTranslatedWorldPosition;
 	Result.Particle.TranslatedWorldPositionAndSize.w = 1;
-	Result.Particle.PrevTranslatedWorldPositionAndSize.xyz = LWCToFloat(LWCAdd(LWCGetOrigin(Intermediates.PrevParticleToWorld), ResolvedView.TileOffset.PrevPreViewTranslation));
+	Result.Particle.PrevTranslatedWorldPositionAndSize.xyz = NiagaraLWCToTranslatedWorld(LWCGetOrigin(Intermediates.PrevParticleToWorld), ResolvedView.PrevPreViewTranslation);
 	Result.Particle.PrevTranslatedWorldPositionAndSize.w = 1;
 #endif
 
@@ -608,9 +608,9 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 
 	// Compute transforms
 #if (VF_USE_PRIMITIVE_SCENE_DATA == 1)
-	Intermediates.ParticleToWorld = DFToTileOffset(Intermediates.SceneData.InstanceData.LocalToWorld);
+	Intermediates.ParticleToWorld = DFFastToTileOffset(Intermediates.SceneData.InstanceData.LocalToWorld);
 	Intermediates.WorldToParticle = DFToTileOffset(Intermediates.SceneData.InstanceData.WorldToLocal);
-	Intermediates.PrevParticleToWorld = DFToTileOffset(Intermediates.SceneData.InstanceData.PrevLocalToWorld);
+	Intermediates.PrevParticleToWorld = DFFastToTileOffset(Intermediates.SceneData.InstanceData.PrevLocalToWorld);
 
 	const float3 InstInvScale = Intermediates.SceneData.InstanceData.InvNonUniformScale;
 	Intermediates.ParticleToWorldNoScale = LWCToFloat3x3(Intermediates.ParticleToWorld);
@@ -661,9 +661,9 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 	Params.PrevCameraOrigin 			= ResolvedView.TileOffset.PrevWorldCameraOrigin;
 	Params.PrevCameraForwardDir			= ResolvedView.PrevViewToTranslatedWorld[2].xyz;
 	Params.PrevCameraUpDir				= ResolvedView.PrevViewToTranslatedWorld[1].xyz;
-	Params.PrimitiveLocalToWorld		= DFToTileOffset(Intermediates.SceneData.Primitive.LocalToWorld);
+	Params.PrimitiveLocalToWorld		= DFFastToTileOffset(Intermediates.SceneData.Primitive.LocalToWorld);
 	Params.PrimitiveWorldToLocal 		= DFToTileOffset(Intermediates.SceneData.Primitive.WorldToLocal);
-	Params.PrimitivePrevLocalToWorld 	= DFToTileOffset(Intermediates.SceneData.Primitive.PreviousLocalToWorld);
+	Params.PrimitivePrevLocalToWorld 	= DFFastToTileOffset(Intermediates.SceneData.Primitive.PreviousLocalToWorld);
 	Params.PrimitiveInvNonUniformScale	= Intermediates.SceneData.Primitive.InvNonUniformScale;
 
 	NiagaraMeshParticleTransforms Transforms = NiagaraCalculateMeshParticleTransforms(Params);
@@ -675,7 +675,7 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 #endif // (VF_USE_PRIMITIVE_SCENE_DATA == 1)
 
 	// Particle translated world position.
-	Intermediates.ParticleTranslatedWorldPosition = LWCToFloat(LWCAdd(LWCGetOrigin(Intermediates.ParticleToWorld), ResolvedView.TileOffset.PreViewTranslation));
+	Intermediates.ParticleTranslatedWorldPosition = NiagaraLWCToTranslatedWorld(LWCGetOrigin(Intermediates.ParticleToWorld), ResolvedView.PreViewTranslation);
 
 	const uint NumFetchTexCoords = NiagaraMeshVF.VertexFetch_Parameters[VF_NumTexcoords_Index];
 #if NUM_MATERIAL_TEXCOORDS_VERTEX
@@ -772,8 +772,7 @@ float3x3 VertexFactoryGetTangentToLocal( FVertexFactoryInput Input, FVertexFacto
 // @return translated world position
 float4 VertexFactoryGetWorldPosition(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
 {	
-	FLWCMatrix Transform = Intermediates.ParticleToWorld;
-	float3 WorldPosition = LWCToFloat(LWCAdd(LWCMultiply(Input.Position.xyz, Transform), ResolvedView.TileOffset.PreViewTranslation));
+	float3 WorldPosition = NiagaraTransformToTranslatedWorld(Input.Position.xyz, Intermediates.ParticleToWorld, Intermediates.ParticleTranslatedWorldPosition);
 	return float4(WorldPosition, Input.Position.w);
 }
 
@@ -911,8 +910,8 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 // @return previous translated world position
 float4 VertexFactoryGetPreviousWorldPosition(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
 {
-    FLWCMatrix Transform = Intermediates.PrevParticleToWorld;
-    float3 WorldPosition = LWCToFloat(LWCAdd(LWCMultiply(Input.Position.xyz, Transform), ResolvedView.TileOffset.PrevPreViewTranslation));
+    const float3 PrevParticleTranslatedWorldPosition = NiagaraLWCToTranslatedWorld(LWCGetOrigin(Intermediates.PrevParticleToWorld), ResolvedView.PrevPreViewTranslation);
+    float3 WorldPosition = NiagaraTransformToTranslatedWorld(Input.Position.xyz, Intermediates.PrevParticleToWorld, PrevParticleTranslatedWorldPosition);
     return float4(WorldPosition, Input.Position.w);
 }
 

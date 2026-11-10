@@ -578,7 +578,7 @@ FRibbonPositionIntermediates GetRibbonPositionIntermediates(
 	}
 	else
 	{
-		Facing = LWCToFloat(LWCSubtract(ResolvedView.TileOffset.WorldCameraOrigin, Intermediates.Position));
+		Facing = ResolvedView.TranslatedWorldCameraOrigin - NiagaraLWCToTranslatedWorld(Intermediates.Position, ResolvedView.PreViewTranslation);
 	}
 	Facing = SafeNormalize(Facing, float3(0, 0, 0));
 
@@ -622,7 +622,7 @@ FRibbonPositionIntermediates GetRibbonPositionIntermediates(
 	BRANCH
 	if (NiagaraRibbonVF.ShouldFlipNormalToView > 0)
 	{
-		float3 ViewNormal = SafeNormalize(LWCToFloat(LWCSubtract(ResolvedView.TileOffset.WorldCameraOrigin, Intermediates.Position)), float3(0,0,0));
+		float3 ViewNormal = SafeNormalize(ResolvedView.TranslatedWorldCameraOrigin - NiagaraLWCToTranslatedWorld(Intermediates.Position, ResolvedView.PreViewTranslation), float3(0,0,0));
 		Intermediates.TangentZ *= (dot(ViewNormal, Intermediates.TangentZ) < 0) ? -1 : 1;
 	}
 	
@@ -843,7 +843,7 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 	Intermediates.TexCoord.zw = UV1ForSegment * SegmentData.UV1Scale + SegmentData.UV1Offset;
 
 #if USE_PARTICLE_POSITION
-	Intermediates.TranslatedWorldPositionAndSize = float4(LWCToFloat(LWCAdd(Intermediates.Current.Position, ResolvedView.TileOffset.PreViewTranslation)),  .5 * Intermediates.Current.RibbonWidth);
+	Intermediates.TranslatedWorldPositionAndSize = float4(NiagaraLWCToTranslatedWorld(Intermediates.Current.Position, ResolvedView.PreViewTranslation),  .5 * Intermediates.Current.RibbonWidth);
 #endif
 
 #if USE_PARTICLE_TIME
@@ -869,23 +869,25 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 	return Intermediates;
 }
 
-FLWCVector3 ConstructWorldPositionLWC(FVertexFactoryInput Input, FRibbonPositionIntermediates Intermediates)
+float3 GetRibbonVertexOffset(FVertexFactoryInput Input, FRibbonPositionIntermediates Intermediates)
 {
 	const float2 SliceVertexPositions = UnpackParticleVertexPosition(Input.InterpVtxId);
-	const float3 Offset = ((Intermediates.GeoRight * SliceVertexPositions.xxx) + (Intermediates.GeoUp * SliceVertexPositions.yyy)) * Intermediates.RibbonWidth.xxx;
-	return LWCAdd(Intermediates.Position, LWCPromote(Offset));
+	return ((Intermediates.GeoRight * SliceVertexPositions.xxx) + (Intermediates.GeoUp * SliceVertexPositions.yyy)) * Intermediates.RibbonWidth.xxx;
 }
 
-float3 ConstructWorldPosition(FVertexFactoryInput Input, FRibbonPositionIntermediates Intermediates, FLWCVector3 PreViewTranslation)
+FLWCVector3 ConstructWorldPositionLWC(FVertexFactoryInput Input, FRibbonPositionIntermediates Intermediates)
 {
-	const FLWCVector3 WorldPosition = ConstructWorldPositionLWC(Input, Intermediates);
-	const FLWCVector3 TranslatedPosition = LWCAdd(WorldPosition, PreViewTranslation);
-	return LWCToFloat(TranslatedPosition);
+	return LWCAdd(Intermediates.Position, LWCPromote(GetRibbonVertexOffset(Input, Intermediates)));
+}
+
+float3 ConstructWorldPosition(FVertexFactoryInput Input, FRibbonPositionIntermediates Intermediates, FDFVector3 PreViewTranslation)
+{
+	return NiagaraLWCToTranslatedWorld(Intermediates.Position, PreViewTranslation) + GetRibbonVertexOffset(Input, Intermediates);
 }
 
 float4 VertexFactoryGetWorldPosition(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
 {
-	return float4(ConstructWorldPosition(Input, Intermediates.Current, ResolvedView.TileOffset.PreViewTranslation), 1);
+	return float4(ConstructWorldPosition(Input, Intermediates.Current, ResolvedView.PreViewTranslation), 1);
 }
 
 float3 VertexFactoryGetInstanceSpacePosition(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
@@ -895,7 +897,7 @@ float3 VertexFactoryGetInstanceSpacePosition(FVertexFactoryInput Input, FVertexF
 
 float4 VertexFactoryGetPreviousWorldPosition(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
 {
-	return float4(ConstructWorldPosition(Input, Intermediates.Previous, ResolvedView.TileOffset.PrevPreViewTranslation), 1);
+	return float4(ConstructWorldPosition(Input, Intermediates.Previous, ResolvedView.PrevPreViewTranslation), 1);
 }
 
 // local position relative to instance
