@@ -41,6 +41,10 @@ namespace HordeServer
 		{
 			if (settings.LogJsonToStdOut)
 			{
+				if (settings.LogJsonFormat == JsonLogFormat.OpenTelemetry)
+				{
+					return sinkConfig.Console(new OpenTelemetryJsonFormatter());
+				}
 				return sinkConfig.Console(new SizeLimitedJsonFormatter(new JsonFormatter(renderMessage: true)));
 			}
 			else

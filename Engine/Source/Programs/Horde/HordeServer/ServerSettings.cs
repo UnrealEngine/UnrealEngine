@@ -25,6 +25,22 @@ namespace HordeServer
 	}
 
 	/// <summary>
+	/// Format of json log lines written to stdout
+	/// </summary>
+	public enum JsonLogFormat
+	{
+		/// <summary>
+		/// Serilog's json format, with the event properties nested in a Properties object
+		/// </summary>
+		Serilog,
+
+		/// <summary>
+		/// One flat object per line using OpenTelemetry log record field names (SeverityText, SeverityNumber, TraceId, SpanId, Body), with the properties as top-level attributes. Meant for log shippers that forward stdout to an OpenTelemetry collector. Lines have no timestamp (the shipper's receive time is used) and are kept below 16 KiB.
+		/// </summary>
+		OpenTelemetry,
+	}
+
+	/// <summary>
 	/// Global settings for the application
 	/// </summary>
 	[ConfigDoc("Server.json", "[Horde](../../README.md) > [Deployment](../Deployment.md) > [Server](Server.md)", "Deployment/ServerSettings.md", 
@@ -493,6 +509,11 @@ namespace HordeServer
 		/// Whether to log json to stdout
 		/// </summary>
 		public bool LogJsonToStdOut { get; set; } = false;
+
+		/// <summary>
+		/// Format of the json lines written to stdout when LogJsonToStdOut is enabled
+		/// </summary>
+		public JsonLogFormat LogJsonFormat { get; set; } = JsonLogFormat.Serilog;
 
 		/// <summary>
 		/// Whether to log requests to the UpdateSession and QueryServerState RPC endpoints

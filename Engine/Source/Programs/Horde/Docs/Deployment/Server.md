@@ -248,7 +248,9 @@ To set up a self-signed certificate for testing see [Tutorials > Self Signed Cer
 Horde uses [Serilog](https://serilog.net/) for logging and is configured to generate plain text and JSON log files
 to the application directory on Linux and the `C:\ProgramData\HordeServer` folder on Windows. Plain text output
 is written to stdout by default, though Json output can be enabled using the `LogJsonToStdOut` property in
-[Server.json](ServerSettings.md).
+[Server.json](ServerSettings.md). Setting `LogJsonFormat` to `OpenTelemetry` writes those lines as flat objects with
+OpenTelemetry log record field names (`SeverityText`, `SeverityNumber`, `TraceId`, `SpanId`, `Body`) and the event
+properties as top-level attributes, for log shippers that forward stdout to an OpenTelemetry collector.
 
 Profiling and telemetry data for the server is routed through [OpenTelemetry](https://opentelemetry.io/). Settings for
 telemetry capture are [listed here](ServerSettings.md#opentelemetrysettings).

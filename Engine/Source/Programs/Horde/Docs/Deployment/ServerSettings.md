@@ -69,6 +69,7 @@ Name | Description
 `redisReadOnlyMode` | `boolean`<br>Whether to disable writes to Redis.
 `logServiceWriteCacheType` | `string`<br>Overridden settings for storage backends. Useful for running against a production server with custom backends.
 `logJsonToStdOut` | `boolean`<br>Whether to log json to stdout
+`logJsonFormat` | [JsonLogFormat](#jsonlogformat-enum)<br>Format of the json lines written to stdout when LogJsonToStdOut is enabled
 `logSessionRequests` | `boolean`<br>Whether to log requests to the UpdateSession and QueryServerState RPC endpoints
 `scheduleTimeZone` | `string`<br>Timezone for evaluating schedules
 `dashboardUrl` | `string`<br>The URl to use for generating links back to the dashboard.
@@ -120,6 +121,15 @@ Name | Description
 `nameClaims` | `string[]`<br>Claims to check, in order, for the display name of a principal from this issuer. When empty, "name" and then "preferred_username" are used.
 `authenticationScheme` | `string`<br>Name of the authentication scheme registered for this issuer
 `effectiveSubjectPrefix` | `string`<br>Prefix applied to subjects from this issuer
+
+## JsonLogFormat (Enum)
+
+Format of json log lines written to stdout
+
+Name | Description
+---- | -----------
+`Serilog` | Serilog's json format, with the event properties nested in a Properties object
+`OpenTelemetry` | One flat object per line using OpenTelemetry log record field names (SeverityText, SeverityNumber, TraceId, SpanId, Body), with the properties as top-level attributes. Meant for log shippers that forward stdout to an OpenTelemetry collector. Lines have no timestamp (the shipper's receive time is used) and are kept below 16 KiB.
 
 ## FeatureFlagSettings
 
