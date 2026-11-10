@@ -35,6 +35,11 @@ namespace UnrealBuildTool.Rules
 				}
 				);
 
+			if (Target.bBuildWithEditorOnlyData)
+			{
+				PrivateDependencyModuleNames.Add("DerivedDataCache");
+			}
+
 			SetupModulePhysicsSupport(Target);
 
             if (Target.bCompileRecast)

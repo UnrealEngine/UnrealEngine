@@ -9,12 +9,15 @@
 #include "PrimitiveDrawingUtils.h"
 #include "NavAreas/NavArea.h"
 #include "AI/NavigationSystemHelpers.h"
-#include "DerivedDataPluginInterface.h"
-#include "DerivedDataCacheInterface.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "CoreGlobals.h"
+
+#if WITH_EDITORONLY_DATA
+#include "DerivedDataCache.h"
+#include "DerivedDataRequestOwner.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NavCollision)
 
@@ -78,7 +81,7 @@ public:
 //----------------------------------------------------------------------//
 // FDerivedDataNavCollisionCooker
 //----------------------------------------------------------------------//
-class FDerivedDataNavCollisionCooker : public FDerivedDataPluginInterface
+class FDerivedDataNavCollisionCooker
 {
 private:
 	UNavCollision* NavCollisionInstance;
@@ -90,17 +93,17 @@ private:
 public:
 	FDerivedDataNavCollisionCooker(FName InFormat, UNavCollision* InInstance);
 
-	virtual const TCHAR* GetPluginName() const override
+	const TCHAR* GetPluginName() const
 	{
 		return TEXT("NavCollision");
 	}
 
-	virtual const TCHAR* GetVersionString() const override
+	const TCHAR* GetVersionString() const
 	{
 		return TEXT("8F4645C7A18B40C487C7E50E19CD6B6C");
 	}
 
-	virtual FString GetPluginSpecificCacheKeySuffix() const override
+	FString GetPluginSpecificCacheKeySuffix() const
 	{
 		const uint16 Version = 15;
 
@@ -112,13 +115,8 @@ public:
 			);
 	}
 
-	virtual bool IsBuildThreadsafe() const override
-	{
-		return false;
-	}
-
-	virtual bool Build( TArray<uint8>& OutData ) override;
-	virtual FString GetDebugContextString() const override;
+	bool Build( TArray<uint8>& OutData );
+	FString GetDebugContextString() const;
 
 	/** Return true if we can build **/
 	bool CanBuild()
@@ -179,7 +177,7 @@ FString FDerivedDataNavCollisionCooker::GetDebugContextString() const
 		}
 	}
 
-	return FDerivedDataPluginInterface::GetDebugContextString();
+	return TEXT("Unknown Context");
 }
 
 namespace
@@ -611,23 +609,71 @@ FByteBulkData* UNavCollision::GetCookedData(FName Format)
 			return nullptr;
 		}
 		
-		TArray<uint8> OutData;
-		FDerivedDataNavCollisionCooker* DerivedNavCollisionData = new FDerivedDataNavCollisionCooker(Format, this);
-		if (DerivedNavCollisionData->CanBuild())
+#if WITH_EDITORONLY_DATA
+		using namespace UE::DerivedData;
+		FDerivedDataNavCollisionCooker DerivedNavCollisionData(Format, this);
+		if (DerivedNavCollisionData.CanBuild())
 		{
-			bool bDataWasBuilt = false;
 			COOK_STAT(auto Timer = NavCollisionCookStats::UsageStats.TimeSyncWork());
-			if (GetDerivedDataCacheRef().GetSynchronous(DerivedNavCollisionData, OutData, &bDataWasBuilt))
+
+			const UE::FSharedString Name(DerivedNavCollisionData.GetDebugContextString());
+			const FCacheKey Key = BuildLegacyCacheKey(DerivedNavCollisionData.GetPluginName(), DerivedNavCollisionData.GetVersionString(), DerivedNavCollisionData.GetPluginSpecificCacheKeySuffix());
+
+			FCompressedBuffer CachedData;
 			{
-				COOK_STAT(Timer.AddHitOrMiss(bDataWasBuilt ? FCookStats::CallStats::EHitOrMiss::Miss : FCookStats::CallStats::EHitOrMiss::Hit, OutData.Num()));
-				if (OutData.Num())
+				FRequestOwner BlockingOwner(EPriority::Blocking);
+				GetCache().GetValue({{Name, Key}}, BlockingOwner,
+					[&CachedData](FCacheGetValueResponse&& Response)
+					{
+						if (Response.Status == EStatus::Ok && Response.Value.GetRawSize() > 0)
+						{
+							CachedData = Response.Value.GetData();
+						}
+					});
+				BlockingOwner.Wait();
+			}
+
+			// Decompress a hit directly into the bulk data, and build if it fails to decompress
+			bool bHit = false;
+			if (const uint64 CachedSize = CachedData.GetRawSize())
+			{
+				Result->Lock(LOCK_READ_WRITE);
+				bHit = CachedData.TryDecompressTo(MakeMemoryView(Result->Realloc(int64(CachedSize)), CachedSize));
+				if (!bHit)
 				{
-					Result->Lock(LOCK_READ_WRITE);
-					FMemory::Memcpy(Result->Realloc(OutData.Num()), OutData.GetData(), OutData.Num());
-					Result->Unlock();
+					Result->Realloc(0);
+				}
+				Result->Unlock();
+
+				if (bHit)
+				{
+					COOK_STAT(Timer.AddHit(int64(CachedSize)));
+				}
+			}
+
+			if (!bHit)
+			{
+				TArray<uint8> BuildData;
+				if (DerivedNavCollisionData.Build(BuildData))
+				{
+					const FSharedBuffer BuiltData = MakeSharedBufferFromArray(MoveTemp(BuildData));
+
+					FRequestOwner AsyncOwner(EPriority::Normal);
+					GetCache().PutValue({{Name, Key, FValue::Compress(BuiltData), ECachePolicy::Default}}, AsyncOwner);
+					AsyncOwner.KeepAlive();
+
+					const int64 BuiltDataSize = int64(BuiltData.GetSize());
+					COOK_STAT(Timer.AddMiss(BuiltDataSize));
+					if (BuiltDataSize)
+					{
+						Result->Lock(LOCK_READ_WRITE);
+						FMemory::Memcpy(Result->Realloc(BuiltDataSize), BuiltData.GetData(), BuiltDataSize);
+						Result->Unlock();
+					}
 				}
 			}
 		}
+#endif // WITH_EDITORONLY_DATA
 	}
 
 	UE_CLOGF(!Result, LogNavigation, Error, "Failed to read CoockedDataFormat for %ls.", *GetPathName());

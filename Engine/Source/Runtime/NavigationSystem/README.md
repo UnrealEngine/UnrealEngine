@@ -43,7 +43,7 @@ Production, but two build-flag decisions change which code exists:
 - `Engine` is public and the direction is one-way: Engine must never link this module. A new engine-side entry point means a new delegate in `NavigationSystemBase.h`, bound here.
 - `Navmesh` is private and gated on `bCompileRecast`; `WITH_RECAST` is public anyway (see *Status*).
 - `AIModule` must stay downstream. The crowd manager is deliberately reached by soft class path rather than by a link, so nothing here may include it.
-- `DerivedDataCache` and `TargetPlatform` are include-path-only: `UNavCollision` fetches cooked nav collision through `GetDerivedDataCacheRef().GetSynchronous` (`NavCollision.cpp`) and needs those headers without linking either module.
+- `TargetPlatform` is include-path-only. `DerivedDataCache` is include-path-only except in targets with editor-only data, which link it because `UNavCollision` fetches cooked nav collision from `UE::DerivedData::GetCache()` (`NavCollision.cpp`) when the target can load uncooked data.
 - Most consumers take this module as a *public* dependency, and for `AIModule` that is genuinely required: `ARecastNavMesh` and `FNavigationPath` both appear in its public headers. Others take it publicly without naming a navigation type in any public header of their own, so check whether yours actually needs it before copying the pattern - unlike `Navmesh`, where private is always the right answer.
 
 ## Adding new code

@@ -3,11 +3,6 @@
 #pragma once
 
 #include "CoreTypes.h"
-
-#if WITH_EDITOR
-#include "DerivedDataPluginInterface.h"
-#endif
-
 #include "Animation/AnimCompressionTypes.h"
 
 struct FDerivedDataUsageStats;
@@ -16,7 +11,7 @@ struct FDerivedDataUsageStats;
 
 //////////////////////////////////////////////////////////////////////////
 // FDerivedDataAnimationCompression
-class FDerivedDataAnimationCompression : public FDerivedDataPluginInterface
+class FDerivedDataAnimationCompression
 {
 private:
 	// The anim data to compress
@@ -30,7 +25,7 @@ private:
 
 public:
 	FDerivedDataAnimationCompression(const TCHAR* InTypeName, const FString& InAssetDDCKey);
-	virtual ~FDerivedDataAnimationCompression();
+	~FDerivedDataAnimationCompression();
 
 	void SetCompressibleData(FCompressibleAnimRef InCompressibleAnimData)
 	{
@@ -44,26 +39,21 @@ public:
 		return DataToCompressPtr.IsValid() ? DataToCompressPtr->GetApproxMemoryUsage() : 0;
 	}
 
-	virtual const TCHAR* GetPluginName() const override
+	const TCHAR* GetPluginName() const
 	{
 		return TypeName;
 	}
 
-	virtual const TCHAR* GetVersionString() const override;
+	const TCHAR* GetVersionString() const;
 
-	virtual FString GetPluginSpecificCacheKeySuffix() const override
+	FString GetPluginSpecificCacheKeySuffix() const
 	{
 		return AssetDDCKey;
 	}
 
-	virtual FString GetDebugContextString() const override;
+	FString GetDebugContextString() const;
 
-	virtual bool IsBuildThreadsafe() const override
-	{
-		return true;
-	}
-
-	virtual bool Build( TArray<uint8>& OutDataArray) override;
+	bool Build( TArray<uint8>& OutDataArray);
 
 	/** Return true if we can build **/
 	bool CanBuild()

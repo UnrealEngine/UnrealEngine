@@ -7,7 +7,7 @@
 #include "Serialization/MemoryWriter.h"
 #include "PhysicsEngine/Experimental/ChaosCooking.h"
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 #include "DerivedDataCacheKey.h"
 #endif
 
@@ -65,7 +65,7 @@ FString FChaosDerivedDataCooker::GetDebugContextString() const
 		}
 	}
 
-	return FDerivedDataPluginInterface::GetDebugContextString();
+	return TEXT("Unknown Context");
 }
 
 FString FChaosDerivedDataCooker::GetPluginSpecificCacheKeySuffix() const
@@ -99,12 +99,6 @@ void FChaosDerivedDataCooker::GatherKeyData() const
 	// b) we can remove it once we get arm64 to be consistent.
 	PluginSpecificCacheKeySuffix.Append(TEXT("_arm64"));
 #endif
-}
-
-bool FChaosDerivedDataCooker::IsBuildThreadsafe() const
-{
-	// #BG Investigate Parallel Build
-	return false;
 }
 
 bool FChaosDerivedDataCooker::Build(TArray<uint8>& OutData)

@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "DerivedDataPluginInterface.h"
 #include "UObject/GCObject.h"
 #include "Interface_CollisionDataProviderCore.h"
 #include "Templates/UniquePtr.h"
@@ -37,20 +36,18 @@ struct FChaosConvexMeshCollisionBuildParameters
 	bool bMirror;
 };
 
-class FChaosDerivedDataCooker : public FDerivedDataPluginInterface
+class FChaosDerivedDataCooker
 {
 public:
 
 	using BuildPrecision = float;
 
-	// FDerivedDataPluginInterface Interface
-	virtual const TCHAR* GetPluginName() const override;
-	virtual const TCHAR* GetVersionString() const override;
-	virtual FString GetPluginSpecificCacheKeySuffix() const override;
-	virtual bool IsBuildThreadsafe() const override;
-	virtual bool Build(TArray<uint8>& OutData) override;
-	virtual FString GetDebugContextString() const override;
-	//End FDerivedDataPluginInterface Interface
+	// Legacy cache key: PluginName_Version_Suffix
+	const TCHAR* GetPluginName() const;
+	const TCHAR* GetVersionString() const;
+	FString GetPluginSpecificCacheKeySuffix() const;
+	bool Build(TArray<uint8>& OutData);
+	FString GetDebugContextString() const;
 
 	FChaosDerivedDataCooker(UBodySetup* InSetup, FName InFormat, bool bUseRefHolder = true);
 	void GatherKeyData() const;

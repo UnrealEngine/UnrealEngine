@@ -17,7 +17,6 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/ObjectSaveContext.h"
-#include "DerivedDataCacheInterface.h"
 #include "Animation/AnimBoneCompressionSettings.h"
 #include "Animation/AnimCurveCompressionSettings.h"
 #include "Animation/AnimCurveCompressionCodec.h"
@@ -28,6 +27,11 @@
 #include "ProfilingDebugging/CookStats.h"
 #include "Animation/AnimationPoseData.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
+
+#if WITH_EDITORONLY_DATA
+#include "DerivedDataCache.h"
+#include "DerivedDataRequestOwner.h"
+#endif
 
 #include "Animation/AnimSequenceHelpers.h"
 #include "Animation/AnimSequence.h"
@@ -657,14 +661,15 @@ void UAnimStreamable::RequestCompressedDataForChunk(const FString& ChunkDDCKey, 
 {
 	// Need to unify with Anim Sequence!
 
-	TArray<uint8> OutData;
+	using namespace UE::DerivedData;
+
+	FSharedBuffer CompressedData;
 	{
 		COOK_STAT(auto Timer = AnimStreamableCookStats::UsageStats.TimeSyncWork());
 
-		bool bNeedToCleanUpAnimCompressor = true;
-		FDerivedDataAnimationCompression* AnimCompressor = new FDerivedDataAnimationCompression(TEXT("StreamAnim"), ChunkDDCKey);
+		FDerivedDataAnimationCompression AnimCompressor(TEXT("StreamAnim"), ChunkDDCKey);
 
-		const FString FinalDDCKey = FDerivedDataCacheInterface::BuildCacheKey(AnimCompressor->GetPluginName(), AnimCompressor->GetVersionString(), *AnimCompressor->GetPluginSpecificCacheKeySuffix());
+		const FCacheKey FinalDDCKey = BuildLegacyCacheKey(AnimCompressor.GetPluginName(), AnimCompressor.GetVersionString(), AnimCompressor.GetPluginSpecificCacheKeySuffix());
 
 		// For debugging DDC/Compression issues		
 		bool bSkipDDC = false;
@@ -674,9 +679,23 @@ void UAnimStreamable::RequestCompressedDataForChunk(const FString& ChunkDDCKey, 
 		Chunk.SequenceLength = SamplingFrameRate.AsSeconds(ChunkNumFrames);
 		Chunk.NumFrames = ChunkNumFrames;
 
-		if (!bSkipDDC && GetDerivedDataCacheRef().GetSynchronous(*FinalDDCKey, OutData, GetPathName()))
+		if (!bSkipDDC)
 		{
-			COOK_STAT(Timer.AddHit(OutData.Num()));
+			FRequestOwner BlockingOwner(EPriority::Blocking);
+			GetCache().GetValue({{{GetPathName()}, FinalDDCKey}}, BlockingOwner,
+				[&CompressedData](FCacheGetValueResponse&& Response)
+				{
+					if (Response.Status == EStatus::Ok && Response.Value.GetRawSize() > 0)
+					{
+						CompressedData = Response.Value.GetData().Decompress();
+					}
+				});
+			BlockingOwner.Wait();
+		}
+
+		if (CompressedData)
+		{
+			COOK_STAT(Timer.AddHit(int64(CompressedData.GetSize())));
 		}
 		else
 		{
@@ -726,36 +745,38 @@ void UAnimStreamable::RequestCompressedDataForChunk(const FString& ChunkDDCKey, 
 
 			// Data is manually populated above, so skip AnimationCompression builds/fetch data steps
 			CompressibleData->bDataFetched = true;
-			AnimCompressor->SetCompressibleData(CompressibleData);
+			AnimCompressor.SetCompressibleData(CompressibleData);
 
 			if (bSkipDDC)
 			{
-				AnimCompressor->Build(OutData);
-				COOK_STAT(Timer.AddMiss(OutData.Num()));
+				TArray<uint8> BuiltData;
+				AnimCompressor.Build(BuiltData);
+				CompressedData = MakeSharedBufferFromArray(MoveTemp(BuiltData));
+				COOK_STAT(Timer.AddMiss(int64(CompressedData.GetSize())));
 			}
-			else if (AnimCompressor->CanBuild())
+			else if (AnimCompressor.CanBuild())
 			{
-				bNeedToCleanUpAnimCompressor = false; // GetSynchronous will handle this
-				bool bBuilt = false;
-				const bool bSuccess = GetDerivedDataCacheRef().GetSynchronous(AnimCompressor, OutData, &bBuilt);
-				COOK_STAT(Timer.AddHitOrMiss(!bSuccess || bBuilt ? FCookStats::CallStats::EHitOrMiss::Miss : FCookStats::CallStats::EHitOrMiss::Hit, OutData.Num()));
+				// The cache was already queried above, so build and store without querying again
+				TArray<uint8> BuiltData;
+				if (AnimCompressor.Build(BuiltData))
+				{
+					CompressedData = MakeSharedBufferFromArray(MoveTemp(BuiltData));
+					FRequestOwner AsyncOwner(EPriority::Normal);
+					GetCache().PutValue({{{AnimCompressor.GetDebugContextString()}, FinalDDCKey, FValue::Compress(CompressedData), ECachePolicy::Default}}, AsyncOwner);
+					AsyncOwner.KeepAlive();
+				}
+				COOK_STAT(Timer.AddMiss(int64(CompressedData.GetSize())));
 			}
 			else
 			{
 				COOK_STAT(Timer.TrackCyclesOnly());
 			}
 		}
-
-		if (bNeedToCleanUpAnimCompressor)
-		{
-			delete AnimCompressor; // Would really like to do auto mem management but GetDerivedDataCacheRef().GetSynchronous expects a point it can delete, every
-			AnimCompressor = nullptr;
-		}
 	}
 
-	check(OutData.Num() > 0); // Should always have "something"
+	check(CompressedData.GetSize() > 0); // Should always have "something"
 	{
-		FMemoryReader MemAr(OutData);
+		FMemoryReaderView MemAr(CompressedData.GetView());
 
 		if (!Chunk.CompressedAnimSequence)
 		{

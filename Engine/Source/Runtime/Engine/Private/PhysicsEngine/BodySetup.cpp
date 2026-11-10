@@ -15,12 +15,16 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Animation/AnimStats.h"
-#include "DerivedDataCacheInterface.h"
 #include "Physics/PhysicsInterfaceTypes.h"
 #include "UObject/UObjectIterator.h"
 #include "Components/SplineMeshComponent.h"
 #include "PhysicsEngine/BoxElem.h"
 #include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
+
+#if WITH_EDITORONLY_DATA
+#include "DerivedDataCache.h"
+#include "DerivedDataRequestOwner.h"
+#endif
 
 #include "Chaos/Convex.h"
 
@@ -1429,7 +1433,7 @@ UE_TRACE_EVENT_END()
 
 UBodySetup::EBodySetupCookResult TryGetDDCBuiltData(FByteBulkData* OutResult, TUniquePtr<FChaosDerivedDataCooker>&& InBuilder, UBodySetup* InSetup, bool bInIsRuntime)
 {
-	TArray<uint8> OutData;
+	FSharedBuffer CookedData;
 	check(InBuilder);
 
 	if (InBuilder->CanBuild())
@@ -1439,9 +1443,6 @@ UBodySetup::EBodySetupCookResult TryGetDDCBuiltData(FByteBulkData* OutResult, TU
 		// Debugging switch, force builder to always run
 		bool bSkipDDC = false;
 
-		bool bDataWasBuilt = false;
-		bool bDDCHit = false;
-
 		FString FetchReason;
 		if(!bSkipDDC && !ShouldSkipDDC(InSetup, FetchReason))
 		{
@@ -1449,22 +1450,68 @@ UBodySetup::EBodySetupCookResult TryGetDDCBuiltData(FByteBulkData* OutResult, TU
 			UE_TRACE_LOG_SCOPED_T(Cpu, BodySetupDDCFetch, CpuChannel)
 				<< BodySetupDDCFetch.FetchReason(*FetchReason);
 #endif
-			// GetSynchronous takes ownership of and will delete the ReleasedBuilder
-			FChaosDerivedDataCooker* ReleasedBuilder = InBuilder.Release();
-			bDDCHit = GetDerivedDataCacheRef().GetSynchronous(ReleasedBuilder, OutData, &bDataWasBuilt);
+			using namespace UE::DerivedData;
+			const UE::FSharedString Name(InBuilder->GetDebugContextString());
+			const FCacheKey Key = BuildLegacyCacheKey(InBuilder->GetPluginName(), InBuilder->GetVersionString(), InBuilder->GetPluginSpecificCacheKeySuffix());
+			FCompressedBuffer CachedData;
+			{
+				FRequestOwner BlockingOwner(EPriority::Blocking);
+				GetCache().GetValue({{Name, Key}}, BlockingOwner,
+					[&CachedData](FCacheGetValueResponse&& Response)
+					{
+						if (Response.Status == EStatus::Ok && Response.Value.GetRawSize() > 0)
+						{
+							CachedData = Response.Value.GetData();
+						}
+					});
+				BlockingOwner.Wait();
+			}
 
+			// Decompress a hit directly into the bulk data, and build if it fails to decompress
+			if (const uint64 CachedSize = CachedData.GetRawSize())
+			{
+				if (OutResult->IsLocked())
+				{
+					COOK_STAT(Timer.AddHit(int64(CachedSize)));
+					return UBodySetup::EBodySetupCookResult::FailedToLock;
+				}
+
+				OutResult->Lock(LOCK_READ_WRITE);
+				const bool bDecompressed = CachedData.TryDecompressTo(MakeMemoryView(OutResult->Realloc(int64(CachedSize)), CachedSize));
+				if (!bDecompressed)
+				{
+					OutResult->Realloc(0);
+				}
+				OutResult->Unlock();
+
+				if (bDecompressed)
+				{
+					COOK_STAT(Timer.AddHit(int64(CachedSize)));
+					return UBodySetup::EBodySetupCookResult::NoError;
+				}
+			}
+
+			TArray<uint8> BuiltData;
+			if (InBuilder->Build(BuiltData))
+			{
+				CookedData = MakeSharedBufferFromArray(MoveTemp(BuiltData));
+				FRequestOwner AsyncOwner(EPriority::Normal);
+				GetCache().PutValue({{Name, Key, FValue::Compress(CookedData), ECachePolicy::Default}}, AsyncOwner);
+				AsyncOwner.KeepAlive();
+			}
 			// Only compute hit/miss if DDC was not skipped
-			COOK_STAT(Timer.AddHitOrMiss(!bDDCHit || bDataWasBuilt ? FCookStats::CallStats::EHitOrMiss::Miss : FCookStats::CallStats::EHitOrMiss::Hit, OutData.Num()));
+			COOK_STAT(Timer.AddMiss(int64(CookedData.GetSize())));
 		}
 		else
 		{
-			bDataWasBuilt = true;
-			InBuilder->Build(OutData);
+			TArray<uint8> BuiltData;
+			InBuilder->Build(BuiltData);
+			CookedData = MakeSharedBufferFromArray(MoveTemp(BuiltData));
 			COOK_STAT(Timer.TrackCyclesOnly());
 		}
 	}
 
-	if (OutData.Num())
+	if (CookedData.GetSize() > 0)
 	{
 		if(OutResult->IsLocked())
 		{
@@ -1472,7 +1519,7 @@ UBodySetup::EBodySetupCookResult TryGetDDCBuiltData(FByteBulkData* OutResult, TU
 		}
 
 		OutResult->Lock(LOCK_READ_WRITE);
-		FMemory::Memcpy(OutResult->Realloc(OutData.Num()), OutData.GetData(), OutData.Num());
+		FMemory::Memcpy(OutResult->Realloc(int64(CookedData.GetSize())), CookedData.GetData(), CookedData.GetSize());
 		OutResult->Unlock();
 	}
 	else if(!bInIsRuntime)	//only want to warn if DDC cooking failed - if it's really trying to use runtime and we can't, the runtime cooker code will catch it
