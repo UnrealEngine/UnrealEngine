@@ -485,6 +485,11 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 	}
 }
 
+bool WebGPUFormatUsesTwin(EPixelFormat Format)
+{
+	return PackedKind(Format) != EPacked::None;
+}
+
 bool WebGPUExpandedTypedView(FWebGPUBuffer* Buffer, EPixelFormat Format, uint64 OffsetInBytes, uint64 SizeInBytes,
 	WGPUBuffer& OutBuffer, uint64& OutOffset, uint64& OutSize, WGPUCommandEncoder InOrder)
 {

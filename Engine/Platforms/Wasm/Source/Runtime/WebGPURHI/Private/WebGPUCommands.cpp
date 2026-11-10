@@ -2430,6 +2430,13 @@ namespace
 	 * pattern. Zero is a clearBuffer; anything else copies from a temporary buffer filled at creation, so the clear stays in
 	 * order with the encoder's other commands (a queue write would land before all of them). Non-zero clears were skipped
 	 * before (logged at Verbose only), leaving whatever the buffer held.
+	 *
+	 * The clear writes the packed bytes (a raw, structured or 32-bit typed view). When the buffer already has a typed twin
+	 * (WebGPUTypedBuffers.cpp), both sides stay equal in the encoder's order: the twin refills from the cleared bytes right
+	 * after the clear, and because that refill rewrites the whole twin from the packed bytes, twin writes not packed yet are
+	 * packed first (else the refill would drop them). A buffer without a twin gets none here: its first narrow bind makes it
+	 * from the bytes as they are then. Not covered here: raw or 32-bit writes after a twin exists, and a twin first made at a
+	 * bind in the same command buffer as the clear (filled outside the encoder's order).
 	 */
 	void ClearBufferUAV(FRHIUnorderedAccessView* UAV, const uint32 (&Pattern)[4], int32 PatternWords)
 	{
@@ -2444,17 +2451,32 @@ namespace
 		EndPassIfOpen();
 		EnsureEncoder();
 		FExecState& S = Exec();
+		// typed UAV writes of narrow formats not yet in the packed bytes (a pixel shader's) land before the clear: the refill
+		// below rewrites the twin from the packed bytes
+		if (WebGPUHasTwinWrites())
+		{
+			WebGPUPackTwinWrites(S.Encoder);
+		}
 		bool bZero = true;
 		for (int32 Word = 0; Word < PatternWords; ++Word) { bZero &= Pattern[Word] == 0; }
 		if (bZero)
 		{
 			wgpuCommandEncoderClearBuffer(S.Encoder, Buffer->Buffer, Start, End - Start);
-			return;
 		}
-		// the pattern from the view's start, written without the web bindings' wasm-heap copy of the mapping
-		WGPUBuffer Source = WebGPUCreateBufferWithPattern(WGPUBufferUsage_CopySrc, End - Start, Pattern, uint32(PatternWords) * 4);
-		wgpuCommandEncoderCopyBufferToBuffer(S.Encoder, Source, 0, Buffer->Buffer, Start, End - Start);
-		wgpuBufferRelease(Source);   // the encoder keeps it until the copy ran
+		else
+		{
+			// the pattern from the view's start, written without the web bindings' wasm-heap copy of the mapping
+			WGPUBuffer Source = WebGPUCreateBufferWithPattern(WGPUBufferUsage_CopySrc, End - Start, Pattern, uint32(PatternWords) * 4);
+			wgpuCommandEncoderCopyBufferToBuffer(S.Encoder, Source, 0, Buffer->Buffer, Start, End - Start);
+			wgpuBufferRelease(Source);   // the encoder keeps it until the copy ran
+		}
+		// and a narrow typed view reads the cleared bytes: an existing twin refills in this order. Left alone it would hold the
+		// bytes before the clear, and its next pack would write them back over the clear. No twin is made here: one made from
+		// the cleared bytes would miss every later raw write, which no refill follows, for as long as it lived
+		if (Buffer->Expanded)
+		{
+			WebGPURefillTwinInOrder(Buffer, S.Encoder);
+		}
 	}
 
 	/**
