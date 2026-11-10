@@ -11,15 +11,27 @@
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "WebBrowserModule.h"
+#include "WebBrowserSingleton.h"
 
 namespace UE::WebBrowser::Private::ByteResourceTest
 {
-	/** The post data and response objects below come out of the CEF DLLs, so there is nothing to test without them. */
-	bool HasCEFLoaded(FAutomationTestBase& Test)
+	/**
+	 * The post data and response objects below come out of the CEF DLLs, which need CefInitialize() to have run before
+	 * they can make any. Getting the singleton starts CEF in a process that has not used the browser yet.
+	 */
+	bool IsCEFInitialized(FAutomationTestBase& Test)
 	{
-		if (!IWebBrowserModule::Get().IsWebModuleAvailable())
+		IWebBrowserModule& WebBrowserModule = IWebBrowserModule::Get();
+		if (!WebBrowserModule.IsWebModuleAvailable() || WebBrowserModule.GetSingleton() == nullptr)
 		{
 			Test.AddInfo(TEXT("The CEF libraries are not loaded in this process; skipped."));
+			return false;
+		}
+
+		// The singleton exists even when CEF is switched off or never started, and then the DLLs cannot be used.
+		if (!static_cast<FWebBrowserSingleton*>(WebBrowserModule.GetSingleton())->IsCEFInitialized())
+		{
+			Test.AddInfo(TEXT("CEF is off or did not start in this process; skipped."));
 			return false;
 		}
 		return true;
@@ -49,7 +61,7 @@ bool FWebBrowserByteResourceReadsInChunksTest::RunTest(const FString&)
 {
 	using namespace UE::WebBrowser::Private::ByteResourceTest;
 
-	if (!HasCEFLoaded(*this))
+	if (!IsCEFInitialized(*this))
 	{
 		return true;
 	}
@@ -100,7 +112,7 @@ bool FWebBrowserByteResourceHandlesEmptyPostDataTest::RunTest(const FString&)
 {
 	using namespace UE::WebBrowser::Private::ByteResourceTest;
 
-	if (!HasCEFLoaded(*this))
+	if (!IsCEFInitialized(*this))
 	{
 		return true;
 	}
