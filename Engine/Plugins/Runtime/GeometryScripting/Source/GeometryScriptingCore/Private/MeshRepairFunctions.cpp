@@ -17,6 +17,8 @@
 #include "Selections/GeometrySelection.h"
 #include "Selections/MeshConnectedComponents.h"
 #include "Selections/MeshFaceSelection.h"
+#include "Parameterization/PatchBasedMeshUVGenerator.h"
+#include "Parameterization/UVOverlapRepair.h"
 #include "UDynamicMesh.h"
 #include "MeshSimplification.h"
 #include "MeshConstraintsUtil.h"
@@ -496,6 +498,148 @@ UDynamicMesh* UGeometryScriptLibrary_MeshRepairFunctions::RepairMeshDegenerateGe
 		}
 
 	}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, false);
+
+	return TargetMesh;
+}
+
+
+
+namespace UE::Private::MeshRepairUVOverlapLocals
+{
+	static bool IsValidSampleSpacing(double SampleSpacing)
+	{
+		// Matches the core grid builder, which rejects subnormal spacing
+		return SampleSpacing >= TNumericLimits<double>::Min() && FMath::IsFinite(SampleSpacing);
+	}
+
+	static bool HasUVChannel(UDynamicMesh* TargetMesh, int32 UVChannel)
+	{
+		bool bHasUVChannel = false;
+		TargetMesh->ProcessMesh([UVChannel, &bHasUVChannel](const FDynamicMesh3& ReadMesh)
+		{
+			bHasUVChannel = ReadMesh.HasAttributes() && ReadMesh.Attributes()->GetUVLayer(UVChannel) != nullptr;
+		});
+		return bHasUVChannel;
+	}
+
+	// Same option mapping as AutoGeneratePatchBuilderMeshUVs, minus packing and group constraints
+	static FPatchBasedMeshUVGenerator MakePatchSettings(const FGeometryScriptPatchBuilderOptions& Options)
+	{
+		FPatchBasedMeshUVGenerator PatchSettings;
+		PatchSettings.TargetPatchCount = FMath::Max(1, Options.InitialPatchCount);
+		PatchSettings.bNormalWeightedPatches = true;
+		PatchSettings.PatchNormalWeight = FMath::Clamp(Options.PatchCurvatureAlignmentWeight, 0.0, 999999.0);
+		PatchSettings.MinPatchSize = FMath::Max(1, Options.MinPatchSize);
+		PatchSettings.MergingThreshold = FMath::Clamp(Options.PatchMergingMetricThresh, 0.001, 9999.0);
+		PatchSettings.MaxNormalDeviationDeg = FMath::Clamp(Options.PatchMergingAngleThresh, 0.0, 180.0);
+		PatchSettings.NormalSmoothingRounds = FMath::Clamp(Options.ExpMapOptions.NormalSmoothingRounds, 0, 9999);
+		PatchSettings.NormalSmoothingAlpha = FMath::Clamp(Options.ExpMapOptions.NormalSmoothingAlpha, 0.0, 1.0);
+		return PatchSettings;
+	}
+}
+
+
+UDynamicMesh* UGeometryScriptLibrary_MeshRepairFunctions::FindSelfOverlappingUVIslands(
+	UDynamicMesh* TargetMesh,
+	int32 UVChannel,
+	TArray<FGeometryScriptIndexList>& IslandTriangles,
+	FGeometryScriptMeshSelection& TriangleSelection,
+	double SampleSpacing,
+	UGeometryScriptDebug* Debug)
+{
+	using namespace UE::Private::MeshRepairUVOverlapLocals;
+
+	IslandTriangles.Reset();
+	// Not ClearSelection(), which keeps the previous selection type
+	TriangleSelection.SetSelection(FGeometrySelection());
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("FindSelfOverlappingUVIslands_InvalidInput", "FindSelfOverlappingUVIslands: TargetMesh is Null"));
+		return TargetMesh;
+	}
+	if (!IsValidSampleSpacing(SampleSpacing))
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("FindSelfOverlappingUVIslands_InvalidSpacing", "FindSelfOverlappingUVIslands: SampleSpacing must be positive"));
+		return TargetMesh;
+	}
+	if (!HasUVChannel(TargetMesh, UVChannel))
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("FindSelfOverlappingUVIslands_InvalidUVChannel", "FindSelfOverlappingUVIslands: UVChannel does not exist on TargetMesh"));
+		return TargetMesh;
+	}
+
+	TargetMesh->ProcessMesh([UVChannel, SampleSpacing, &IslandTriangles, &TriangleSelection](const FDynamicMesh3& ReadMesh)
+	{
+		const FDynamicMeshUVOverlay* const UVOverlay = ReadMesh.Attributes()->GetUVLayer(UVChannel);
+		FGeometrySelection NewSelection;
+		for (const TArray<int32>& Island : UE::Geometry::FindSelfOverlappingUVIslands(ReadMesh, *UVOverlay, SampleSpacing))
+		{
+			FGeometryScriptIndexList& IslandList = IslandTriangles.Emplace_GetRef();
+			IslandList.Reset(EGeometryScriptIndexType::Triangle);
+			IslandList.List->Append(Island);
+			for (const int32 TriangleID : Island)
+			{
+				NewSelection.Selection.Add(FGeoSelectionID::MeshTriangle(TriangleID).Encoded());
+			}
+		}
+		TriangleSelection.SetSelection(MoveTemp(NewSelection));
+	});
+
+	return TargetMesh;
+}
+
+
+UDynamicMesh* UGeometryScriptLibrary_MeshRepairFunctions::RepairSelfOverlappingUVIslands(
+	UDynamicMesh* TargetMesh,
+	int32 UVChannel,
+	FGeometryScriptUVOverlapRepairOptions Options,
+	int32& NumRepaired,
+	UGeometryScriptDebug* Debug)
+{
+	using namespace UE::Private::MeshRepairUVOverlapLocals;
+
+	NumRepaired = 0;
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("RepairSelfOverlappingUVIslands_InvalidInput", "RepairSelfOverlappingUVIslands: TargetMesh is Null"));
+		return TargetMesh;
+	}
+	if (!IsValidSampleSpacing(Options.SampleSpacing))
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("RepairSelfOverlappingUVIslands_InvalidSpacing", "RepairSelfOverlappingUVIslands: SampleSpacing must be positive"));
+		return TargetMesh;
+	}
+	if (!HasUVChannel(TargetMesh, UVChannel))
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("RepairSelfOverlappingUVIslands_InvalidUVChannel", "RepairSelfOverlappingUVIslands: UVChannel does not exist on TargetMesh"));
+		return TargetMesh;
+	}
+
+	bool bUVChannelLost = false;
+	TargetMesh->EditMesh([UVChannel, &Options, &NumRepaired, &bUVChannelLost](FDynamicMesh3& EditMesh)
+	{
+		// Recheck: a pre-change listener can modify the mesh after the outer validation
+		FDynamicMeshUVOverlay* const UVOverlay = EditMesh.HasAttributes() ? EditMesh.Attributes()->GetUVLayer(UVChannel) : nullptr;
+		if (UVOverlay == nullptr)
+		{
+			bUVChannelLost = true;
+			return;
+		}
+		if (Options.Method == EGeometryScriptUVOverlapRepairMethod::Recompute)
+		{
+			const FPatchBasedMeshUVGenerator PatchSettings = MakePatchSettings(Options.PatchBuilderOptions);
+			NumRepaired = UE::Geometry::RecomputeUVsOfSelfOverlappingIslands(EditMesh, *UVOverlay, Options.SampleSpacing, PatchSettings, Options.GrowRings);
+		}
+		else
+		{
+			NumRepaired = UE::Geometry::SplitSelfOverlappingUVIslands(EditMesh, *UVOverlay, Options.SampleSpacing);
+		}
+	}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, false);
+
+	if (bUVChannelLost)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("RepairSelfOverlappingUVIslands_InvalidUVChannel", "RepairSelfOverlappingUVIslands: UVChannel does not exist on TargetMesh"));
+	}
 
 	return TargetMesh;
 }

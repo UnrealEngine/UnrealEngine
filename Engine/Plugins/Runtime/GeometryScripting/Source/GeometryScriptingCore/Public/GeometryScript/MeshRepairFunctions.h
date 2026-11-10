@@ -6,6 +6,7 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "GeometryScript/GeometryScriptTypes.h"
 #include "GeometryScript/GeometryScriptSelectionTypes.h"
+#include "GeometryScript/MeshUVFunctions.h"
 #include "MeshRepairFunctions.generated.h"
 
 #define UE_API GEOMETRYSCRIPTINGCORE_API
@@ -253,6 +254,51 @@ public:
 };
 
 
+UENUM(BlueprintType)
+enum class EGeometryScriptUVOverlapRepairMethod : uint8
+{
+	/** Split each self-overlapping UV island into islands that don't overlap themselves. UVs are not moved. */
+	Split = 0,
+	/** Give the self-overlapping islands new PatchBuilder UVs, then split any overlap that remains. */
+	Recompute = 1
+};
+
+
+USTRUCT(BlueprintType)
+struct FGeometryScriptUVOverlapRepairOptions
+{
+	GENERATED_BODY()
+public:
+	/** How to repair self-overlapping islands */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	EGeometryScriptUVOverlapRepairMethod Method = EGeometryScriptUVOverlapRepairMethod::Split;
+
+	/**
+	 * Spacing of the overlap test grid, in UV units. Overlaps smaller than this can be missed, and very large islands use a coarser grid.
+	 * The default is half a texel at 4096x4096 for UVs in the unit square. Finer spacing finds smaller overlaps, but the cost grows quickly with island size.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (ClampMin = "0.000001"))
+	double SampleSpacing = 1.0 / 8192.0;
+
+	/** Rings of neighboring triangles around the overlapping triangles that also get new UVs. Negative recomputes each whole island. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (EditCondition = "Method == EGeometryScriptUVOverlapRepairMethod::Recompute"))
+	int32 GrowRings = -1;
+
+	/**
+	 * Settings for the new UVs. Auto Pack, Packing Options, Respect Input Groups and Group Layer are ignored.
+	 * Merging thresholds default higher than for AutoGeneratePatchBuilderMeshUVs, for fewer new islands.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (EditCondition = "Method == EGeometryScriptUVOverlapRepairMethod::Recompute"))
+	FGeometryScriptPatchBuilderOptions PatchBuilderOptions;
+
+	FGeometryScriptUVOverlapRepairOptions()
+	{
+		PatchBuilderOptions.PatchMergingMetricThresh = 3.0f;
+		PatchBuilderOptions.PatchMergingAngleThresh = 75.0f;
+	}
+};
+
+
 
 UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_MeshRepair"))
 class UGeometryScriptLibrary_MeshRepairFunctions : public UBlueprintFunctionLibrary
@@ -384,6 +430,38 @@ public:
 	RepairMeshDegenerateGeometry(  
 		UDynamicMesh* TargetMesh, 
 		FGeometryScriptDegenerateTriangleOptions Options,
+		UGeometryScriptDebug* Debug = nullptr);
+
+	/**
+	 * Finds UV islands that overlap themselves in the given UV Channel. Overlaps between different islands are not reported.
+	 * @param IslandTriangles Triangle IDs of each self-overlapping island
+	 * @param TriangleSelection All triangles of the self-overlapping islands
+	 * @param SampleSpacing Spacing of the overlap test grid, in UV units. Overlaps smaller than this can be missed, and very large islands use a coarser grid.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta = (ScriptMethod, HidePin = "Debug", KeyWords = "UV Overlap Fold"))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	FindSelfOverlappingUVIslands(
+		UDynamicMesh* TargetMesh,
+		UPARAM(DisplayName = "UV Channel") int32 UVChannel,
+		TArray<FGeometryScriptIndexList>& IslandTriangles,
+		FGeometryScriptMeshSelection& TriangleSelection,
+		// 0.5 / 4096: half a texel at 4096x4096 (UHT only accepts a literal here)
+		double SampleSpacing = 0.0001220703125,
+		UGeometryScriptDebug* Debug = nullptr);
+
+	/**
+	 * Repairs UV islands that overlap themselves in the given UV Channel, by splitting them or by giving them new UVs.
+	 * Overlaps between different islands are not repaired. Splitting adds UV seams.
+	 * The result is not packed: split islands keep their overlapping positions and new UVs are not placed, so follow with RepackMeshUVs.
+	 * @param NumRepaired Number of islands split for the Split method, or number of regions given new UVs for the Recompute method
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta = (ScriptMethod, HidePin = "Debug", KeyWords = "UV Overlap Fold"))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	RepairSelfOverlappingUVIslands(
+		UDynamicMesh* TargetMesh,
+		UPARAM(DisplayName = "UV Channel") int32 UVChannel,
+		FGeometryScriptUVOverlapRepairOptions Options,
+		int32& NumRepaired,
 		UGeometryScriptDebug* Debug = nullptr);
 };
 
