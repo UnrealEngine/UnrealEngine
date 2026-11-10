@@ -2623,6 +2623,7 @@ public class WasmPlatform : Platform
 			("bAndroidEnableSound", "ue-sound-android", BoolMeta),
 			("bDesktopEnableSound", "ue-sound-desktop", BoolMeta),
 			("bSingleThreadedAudioThread", "ue-audio-thread", BoolMeta),
+			("bUseAudioThreadOnIOS26AndBelow", "ue-audio-thread-ios26", BoolMeta),
 			("IOSPthreadPoolSize", "ue-pool-ios", PoolMeta),
 			("AndroidPthreadPoolSize", "ue-pool-android", PoolMeta),
 			("DesktopPthreadPoolSize", "ue-pool-desktop", PoolMeta),

@@ -1060,12 +1060,15 @@ window.ueCompat = (() => {
     const linkThreaded = linkThreads === 'force' || (linkThreads === '1' && !iosRefused);
     const threads = linkThreaded ? 'threaded' : linkThreads === '0' ? 'single' : setThreads;
     const liftedSound = linkThreaded && setThreads === 'single';
-    // Single-threaded, the device profile's audio thread (wasm-profile.js audioThread: ?audiothread=1, <meta name="ue-audio-thread">
-    // from bSingleThreadedAudioThread, or the profile's audio=thread; iOS only) renders and plays the sound on one pthread of its
-    // own (-WebAudioThread, AudioMixerWebAudio.cpp) instead of the game thread, so it plays on through long frames. It applies only
-    // where there is sound (the project's sound setting, ?sound=1, or an explicit ?audiothread=1, which turns the sound on);
-    // ?sound=0 still turns it off. Sound without it on a single-threaded engine is the game thread's mixer, and the page always
-    // says so (-NoWebAudioThread), since the engine's own setting (bSingleThreadedAudioThread) is on by default
+    // Single-threaded, the device profile's audio thread (wasm-profile.js audioThread; iOS only; the order of its inputs is in
+    // Docs/PageContract.md, ue-audio-thread: ?audiothread=1|0, else <meta name="ue-audio-thread"> from bSingleThreadedAudioThread
+    // or the profile's audio=thread, those two only with <meta name="ue-audio-thread-ios26"> 1 on WebKit 26 or earlier)
+    // renders and plays the sound on one pthread of its own (-WebAudioThread, AudioMixerWebAudio.cpp)
+    // instead of the game thread, so it plays on through long frames. It applies only where there is sound (the project's sound
+    // setting, ?sound=1, or an explicit ?audiothread=1, which turns the sound on); ?sound=0 still turns it off. Sound without it on
+    // a single-threaded engine is the game thread's mixer, and the page always says so (-NoWebAudioThread), since the engine's own
+    // setting (bSingleThreadedAudioThread) is on by default. On iOS why.audioThread names what decided: wasm-profile.js's audioWhy,
+    // or ?sound=0 or sound (the sound setting) when the profile asked for it but there is no sound (Docs/PageContract.md lists them)
     const soundAsked = linkSound === '1' ? true : linkSound === '0' ? false : liftedSound ? true : setSound;
     const audioThread = threads === 'single' && !!(window.ueProfile && window.ueProfile.audioThread) && linkSound !== '0'
       && (soundAsked || query.get('audiothread') === '1');
@@ -1084,7 +1087,9 @@ window.ueCompat = (() => {
     return { class: cls, threads, sound, audioThread, pool, args, refused: iosRefused ? '?threads=1' : null,
       why: { threads: iosRefused ? 'setting (?threads=1 refused on ios)' : from(linkThreads, 'threads'),
         sound: linkSound === '1' || linkSound === '0' ? '?sound=' + linkSound : liftedSound ? '?threads=' + linkThreads : audioThread && !soundAsked ? '?audiothread=1' : 'setting',
-        pool: override > 0 ? 'setting' : pool === null ? 'build' : threads === 'single' ? 'single-threaded' : 'threaded' } };
+        pool: override > 0 ? 'setting' : pool === null ? 'build' : threads === 'single' ? 'single-threaded' : 'threaded',
+        ...(cls === 'ios' && threads === 'single' && window.ueProfile && window.ueProfile.audioWhy
+          ? { audioThread: window.ueProfile.audioThread && !audioThread ? (linkSound === '0' ? '?sound=0' : 'sound') : window.ueProfile.audioWhy } : {}) } };
   }
 
   return { check, failed: () => failedId, fromDisk, probe, noAdapter: () => noAdapterSeen, report, warnings, browser, gpuBench, benchMs, pickScreenPercentage, startArgs, pick, pickTier, stageHas, runningTier, advice, policy, minAppleVersion, textureSet, hasTextureSets, deviceClass, threading };
