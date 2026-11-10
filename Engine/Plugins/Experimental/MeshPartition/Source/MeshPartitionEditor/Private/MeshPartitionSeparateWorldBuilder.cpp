@@ -762,7 +762,7 @@ bool FSeparateWorldBuilder::LaunchCompiledSectionBuild(FPendingSectionBuild& InO
 		BuilderSettings.FilterBounds = { Geometry::FOrientedBox3d(FBox3d(SectionBounds)) };
 		BuilderSettings.FilterBoundsMode = MeshPartition::EFilterBoundsMode::InclusiveCut;
 		BuilderSettings.MaxSectionComplexity = BuildVariant.MaxSectionComplexity;
-		BuilderSettings.bRecomputeNormals = false;
+		BuilderSettings.bRecomputeNormals = true;
 		BuilderSettings.bRecomputeTangents = false;		// not yet supported
 		BuilderSettings.bCacheResult = true;
 		BuilderSettings.bBuildSpatial = false;

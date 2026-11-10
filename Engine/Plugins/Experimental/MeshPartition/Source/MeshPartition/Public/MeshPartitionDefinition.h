@@ -167,7 +167,7 @@ struct FVolumetricUVLayoutSettings
 * It should be bumped whenever code behavior changes in a way that affects how existing sections would be built.
 * NOTE: Changing the MegaMeshClassVersion here invalidates ALL compiled sections (they all use this class).
 */
-UCLASS(MinimalAPI, meta=(MegaMeshClassVersion = "1"))
+UCLASS(MinimalAPI, meta=(MegaMeshClassVersion = "2"))
 class UMeshPartitionDefinition : public UDataAsset, public IMaterialEnumerationProvider
 {
 	GENERATED_BODY()
