@@ -63,6 +63,9 @@ namespace UnrealBuildTool.Rules
 
 			// sqlite3.inl(138836,15) error C4191: 'type cast': unsafe conversion from 'void (__cdecl *)(void)' to 'sqlite3_loadext_entry'
 			CppCompileWarningSettings.CastFunctionTypeMismatchWarningLevel = WarningLevel.Off;
+
+			// sqlite3.inl is third-party code we do not edit, and MSVC static analysis reports C6239, C6001 and C6387 in it
+			bDisableStaticAnalysis = true;
 		}
 	}
 }
