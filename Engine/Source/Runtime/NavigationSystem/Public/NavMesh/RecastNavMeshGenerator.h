@@ -368,6 +368,17 @@ struct FGeneratedNavigationLink : public FNavigationLink
 };
 typedef TArray<FGeneratedNavigationLink, TInlineAllocator<64>> TInlineGeneratedNavLinkArray;
 
+/** Generated segment link: segment A is the start of the jump along the edge, segment B the landing. Only filled with WITH_NAVMESH_SEGMENT_LINKS. */
+struct FGeneratedNavigationSegmentLink : public FNavigationSegmentLink
+{
+	/// User defined flags assigned to the polys of off-mesh connections
+	unsigned short generatedLinkPolyFlag = 0;
+
+	/// User defined area ids assigned to the off-mesh connections
+	unsigned char generatedLinkArea = 0;
+};
+typedef TArray<FGeneratedNavigationSegmentLink, TInlineAllocator<16>> TInlineGeneratedNavSegmentLinkArray;
+
 
 /**
  * Class handling generation of a single tile, caching data that can speed up subsequent tile generations
@@ -491,7 +502,7 @@ protected:
 
 	/** Builds navigation links */
 	dtStatus BuildTileCacheLinks(FNavMeshBuildContext& BuildContext, struct dtTileCacheAlloc* alloc, const dtTileCacheLayer& layer,
-		const struct dtTileCacheContourSet& lcset, const float DefaultSnapHeight, TInlineGeneratedNavLinkArray& OutGeneratedLinks) const;
+		const struct dtTileCacheContourSet& lcset, const float DefaultSnapHeight, TInlineGeneratedNavLinkArray& OutGeneratedLinks, TInlineGeneratedNavSegmentLinkArray& OutGeneratedSegmentLinks) const;
 
 	/** Reconstructs minimal SolidHF and CompactHF from a decompressed tile cache layer.
 	 *  Used by the modifier-only update path (e.g. DynamicModifiersOnly) to provide

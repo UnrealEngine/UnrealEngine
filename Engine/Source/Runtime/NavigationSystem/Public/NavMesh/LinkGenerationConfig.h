@@ -18,6 +18,9 @@ enum class ENavLinkBuilderFlags : uint16
 {
 	CreateCenterPointLink		= 1 << 0,
 	CreateExtremityLink			= 1 << 1,
+	/** Creates a segment link covering the whole jumpable range along the edge. Falls back to CreateCenterPointLink for ranges not longer than the agent radius
+	 *  (e.g. reduced to a single jump trajectory at the ends of short edges), and without WITH_NAVMESH_SEGMENT_LINKS. */
+	CreateSegmentLink			= 1 << 2,
 };
 ENUM_CLASS_FLAGS(ENavLinkBuilderFlags);
 

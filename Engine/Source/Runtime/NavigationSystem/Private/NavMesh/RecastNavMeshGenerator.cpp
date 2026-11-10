@@ -1604,7 +1604,31 @@ struct FOffMeshData
 		}
 	}
 
-#if WITH_NAVMESH_SEGMENT_LINKS	
+#if WITH_NAVMESH_SEGMENT_LINKS
+	void AddSegmentLink(const FNavigationSegmentLink& Link, const FTransform& LocalToWorld, float DefaultSnapHeight, TFunctionRef<void(dtOffMeshLinkCreateParams&)> AddAreaID)
+	{
+		dtOffMeshLinkCreateParams NewInfo;
+		FMemory::Memzero(NewInfo);
+
+		// not doing anything to link's points order - should be already ordered properly by link processor
+		StoreUnrealPoint(NewInfo.vertsA0, LocalToWorld.TransformPosition(Link.LeftStart));
+		StoreUnrealPoint(NewInfo.vertsA1, LocalToWorld.TransformPosition(Link.LeftEnd));
+		StoreUnrealPoint(NewInfo.vertsB0, LocalToWorld.TransformPosition(Link.RightStart));
+		StoreUnrealPoint(NewInfo.vertsB1, LocalToWorld.TransformPosition(Link.RightEnd));
+
+		NewInfo.type = DT_OFFMESH_CON_SEGMENT
+			| (Link.Direction == ENavLinkDirection::BothWays ? DT_OFFMESH_CON_BIDIR : 0)
+			| (Link.bIsGenerated ? DT_OFFMESH_CON_GENERATED : 0)
+			| (Link.Direction == ENavLinkDirection::RightToLeft ? DT_OFFMESH_CON_REVERSED : 0);
+		NewInfo.snapRadius = Link.SnapRadius;
+		NewInfo.snapHeight = Link.bUseSnapHeight ? Link.SnapHeight : DefaultSnapHeight;
+		NewInfo.userID = Link.NavLinkId.GetId();
+
+		AddAreaID(NewInfo);
+
+		LinkParams.Add(NewInfo);
+	}
+
 	void AddSegmentLinks(const TArray<FNavigationSegmentLink>& Links, const FTransform& LocalToWorld, int32 AgentIndex, float DefaultSnapHeight)
 	{
 		for (int32 LinkIndex = 0; LinkIndex < Links.Num(); ++LinkIndex)
@@ -1615,35 +1639,39 @@ struct FOffMeshData
 				continue;
 			}
 
-			dtOffMeshLinkCreateParams NewInfo;
-			FMemory::Memzero(NewInfo);
-
-			// not doing anything to link's points order - should be already ordered properly by link processor
-			StoreUnrealPoint(NewInfo.vertsA0, LocalToWorld.TransformPosition(Link.LeftStart));
-			StoreUnrealPoint(NewInfo.vertsA1, LocalToWorld.TransformPosition(Link.LeftEnd));
-			StoreUnrealPoint(NewInfo.vertsB0, LocalToWorld.TransformPosition(Link.RightStart));
-			StoreUnrealPoint(NewInfo.vertsB1, LocalToWorld.TransformPosition(Link.RightEnd));
-
-			NewInfo.type = DT_OFFMESH_CON_SEGMENT
-				| (Link.Direction == ENavLinkDirection::BothWays ? DT_OFFMESH_CON_BIDIR : 0)
-				| (Link.Direction == ENavLinkDirection::RightToLeft ? DT_OFFMESH_CON_REVERSED : 0);
-			NewInfo.snapRadius = Link.SnapRadius;
-			NewInfo.snapHeight = Link.bUseSnapHeight ? Link.SnapHeight : DefaultSnapHeight;
-			NewInfo.userID = Link.NavLinkId.GetId();
-
-			UClass* AreaClass = Link.GetAreaClass();
-			const int32* AreaID = AreaClassToIdMap->Find(AreaClass);
-			if (AreaID != NULL)
+			AddSegmentLink(Link, LocalToWorld, DefaultSnapHeight, [&] (dtOffMeshLinkCreateParams& NewInfo)
 			{
-				NewInfo.area = IntCastChecked<unsigned char>(*AreaID);
-				NewInfo.polyFlag = FlagsPerArea[*AreaID];
-			}
-			else
+				UClass* AreaClass = Link.GetAreaClass();
+				const int32* AreaID = AreaClassToIdMap->Find(AreaClass);
+				if (AreaID != NULL)
+				{
+					NewInfo.area = IntCastChecked<unsigned char>(*AreaID);
+					NewInfo.polyFlag = FlagsPerArea[*AreaID];
+				}
+				else
+				{
+					UE_LOGF(LogNavigation, Warning, "FRecastTileGenerator: Trying to use undefined area class while defining Off-Mesh links! (%ls)", *GetNameSafe(AreaClass));
+				}
+			});
+		}
+	}
+
+	void AddSegmentLinks(const TInlineGeneratedNavSegmentLinkArray& Links, const FTransform& LocalToWorld, int32 AgentIndex, float DefaultSnapHeight)
+	{
+		for (int32 LinkIndex = 0; LinkIndex < Links.Num(); ++LinkIndex)
+		{
+			const FGeneratedNavigationSegmentLink& Link = Links[LinkIndex];
+			if (!Link.SupportedAgents.Contains(AgentIndex))
 			{
-				UE_LOGF(LogNavigation, Warning, "FRecastTileGenerator: Trying to use undefined area class while defining Off-Mesh links! (%ls)", *GetNameSafe(AreaClass));
+				continue;
 			}
 
-			LinkParams.Add(NewInfo);
+			AddSegmentLink(Link, LocalToWorld, DefaultSnapHeight, [&] (dtOffMeshLinkCreateParams& NewInfo)
+			{
+				// area and polyFlag have already been resolved for generated links, just copy them
+				NewInfo.area = Link.generatedLinkArea;
+				NewInfo.polyFlag = Link.generatedLinkPolyFlag;
+			});
 		}
 	}
 #endif // WITH_NAVMESH_SEGMENT_LINKS
@@ -4384,6 +4412,7 @@ struct FTileGenerationContext
 
 static void AddGeneratedLinks(
 	TInlineGeneratedNavLinkArray& OutGeneratedLinks,
+	TInlineGeneratedNavSegmentLinkArray& OutGeneratedSegmentLinks,
 	const dtLinkBuilderConfig& linkBuilderConfig,
 	const dtNavLinkBuilder& linkBuilder,
 	const dtReal* TileBoundsMin,
@@ -4477,6 +4506,54 @@ static void AddGeneratedLinks(
 		}
 	};
 
+#if WITH_NAVMESH_SEGMENT_LINKS
+	auto AddSegmentLinkSharedLambda = [&OutGeneratedSegmentLinks](const dtNavLinkBuilderJumpConfig& config, const dtReal* startA, const dtReal* endA, const dtReal* startB, const dtReal* endB) -> FGeneratedNavigationSegmentLink&
+	{
+		FGeneratedNavigationSegmentLink& NewLink = OutGeneratedSegmentLinks.Emplace_GetRef();
+		NewLink.bIsGenerated = true;
+		NewLink.NavLinkId = FNavLinkId(config.linkUserId);
+		NewLink.LeftStart = Recast2UnrealPoint(startA);
+		NewLink.LeftEnd = Recast2UnrealPoint(endA);
+		NewLink.RightStart = Recast2UnrealPoint(startB);
+		NewLink.RightEnd = Recast2UnrealPoint(endB);
+		return NewLink;
+	};
+
+	// Segment A is the start of the jump, along the edge of this tile, and segment B the landing.
+	// Unlike point links, A and B are never swapped: the generated link is stored by the tile generating it, along whose edge segment A lies,
+	// and each segment link part is created by the tile containing the start of its range on segment A.
+	// One way links going from B to A use RightToLeft, which sets DT_OFFMESH_CON_REVERSED.
+	auto AddSegmentLinksLambda = [&AddSegmentLinkSharedLambda](const dtNavLinkBuilderJumpConfig& config, const dtReal* startA, const dtReal* endA, const dtReal* startB, const dtReal* endB)
+	{
+		if (config.downDirArea == config.upDirArea)
+		{
+			FGeneratedNavigationSegmentLink& NewLink = AddSegmentLinkSharedLambda(config, startA, endA, startB, endB);
+			NewLink.generatedLinkArea = config.downDirArea;
+			NewLink.generatedLinkPolyFlag = config.downDirPolyFlag;
+			NewLink.Direction = ENavLinkDirection::BothWays;
+			return;
+		}
+
+		const bool bABDown = (startA[1] + endA[1]) > (startB[1] + endB[1]);
+
+		if (config.downDirArea != RECAST_NULL_AREA)
+		{
+			FGeneratedNavigationSegmentLink& DownLink = AddSegmentLinkSharedLambda(config, startA, endA, startB, endB);
+			DownLink.generatedLinkArea = config.downDirArea;
+			DownLink.generatedLinkPolyFlag = config.downDirPolyFlag;
+			DownLink.Direction = bABDown ? ENavLinkDirection::LeftToRight : ENavLinkDirection::RightToLeft;
+		}
+
+		if (config.upDirArea != RECAST_NULL_AREA)
+		{
+			FGeneratedNavigationSegmentLink& UpLink = AddSegmentLinkSharedLambda(config, startA, endA, startB, endB);
+			UpLink.generatedLinkArea = config.upDirArea;
+			UpLink.generatedLinkPolyFlag = config.upDirPolyFlag;
+			UpLink.Direction = bABDown ? ENavLinkDirection::RightToLeft : ENavLinkDirection::LeftToRight;
+		}
+	};
+#endif // WITH_NAVMESH_SEGMENT_LINKS
+
 	// Make FGeneratedNavigationLinks
 	for (const dtNavLinkBuilder::JumpLink& link : linkBuilder.m_links)
 	{
@@ -4492,8 +4569,31 @@ static void AddGeneratedLinks(
 			bBidirectionalJumpDownLinks ?
 				TFunctionRef<void(const dtNavLinkBuilderJumpConfig&, const dtReal*, const dtReal*)>(AddBidirectionalLinkLambda) :
 				TFunctionRef<void(const dtNavLinkBuilderJumpConfig&, const dtReal*, const dtReal*)>(AddDirectionalLinksLambda);
-		
-		if (jumpConfig.linkBuilderFlags & DT_NAVLINK_CREATE_CENTER_POINT_LINK)
+
+		bool bCreatedSegmentLink = false;
+#if WITH_NAVMESH_SEGMENT_LINKS
+		// A range not longer than minSegmentLength (e.g. reduced to a single trajectory) falls back to a center point link.
+		// Segment B is segment A translated along the jump (dtNavLinkBuilder::sampleEdge), so both have the same horizontal length and testing A is enough.
+		const dtReal minSegmentLength = linkBuilderConfig.agentRadius;
+		if ((jumpConfig.linkBuilderFlags & DT_NAVLINK_CREATE_SEGMENT_LINK) && dtVdist2DSqr(&link.spine0[0], &link.spine1[0]) > dtSqr(minSegmentLength))
+		{
+			// Make a link covering the whole range: segment A joins the starts of the two trajectories and segment B their ends.
+			dtReal startA[3], endA[3], startB[3], endB[3];
+			dtVcopy(startA, &link.spine0[0]);
+			dtVcopy(endA, &link.spine1[0]);
+			dtVcopy(startB, &link.spine0[(link.nspine-1)*3]);
+			dtVcopy(endB, &link.spine1[(link.nspine-1)*3]);
+			startA[1] -= linkBuilderConfig.agentClimb;
+			endA[1] -= linkBuilderConfig.agentClimb;
+			startB[1] -= linkBuilderConfig.agentClimb;
+			endB[1] -= linkBuilderConfig.agentClimb;
+			AddSegmentLinksLambda(jumpConfig, startA, endA, startB, endB);
+			bCreatedSegmentLink = true;
+		}
+#endif // WITH_NAVMESH_SEGMENT_LINKS
+
+		const bool bSegmentLinkFallback = (jumpConfig.linkBuilderFlags & DT_NAVLINK_CREATE_SEGMENT_LINK) && !bCreatedSegmentLink;
+		if ((jumpConfig.linkBuilderFlags & DT_NAVLINK_CREATE_CENTER_POINT_LINK) || bSegmentLinkFallback)
 		{
 			// Make a link using the center of the range.
 			dtReal midA[3];
@@ -4526,7 +4626,7 @@ static void AddGeneratedLinks(
 }
 
 dtStatus FRecastTileGenerator::BuildTileCacheLinks(FNavMeshBuildContext& BuildContext, dtTileCacheAlloc* alloc, const dtTileCacheLayer& layer,
-                                                   const dtTileCacheContourSet& lcset, const float DefaultSnapHeight, TInlineGeneratedNavLinkArray& OutGeneratedLinks) const
+                                                   const dtTileCacheContourSet& lcset, const float DefaultSnapHeight, TInlineGeneratedNavLinkArray& OutGeneratedLinks, TInlineGeneratedNavSegmentLinkArray& OutGeneratedSegmentLinks) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRecastTileGenerator::BuildTileCacheLinks);
 	BuildContext.log(RC_LOG_PROGRESS, "Building Links:");
@@ -4644,7 +4744,7 @@ dtStatus FRecastTileGenerator::BuildTileCacheLinks(FNavMeshBuildContext& BuildCo
 	const FVector RcTileMin(RcTileBB.Min);
 	const FVector RcTileMax(RcTileBB.Max);
 
-	AddGeneratedLinks(OutGeneratedLinks, linkBuilderConfig, linkBuilder, &RcTileMin.X, &RcTileMax.X);
+	AddGeneratedLinks(OutGeneratedLinks, OutGeneratedSegmentLinks, linkBuilderConfig, linkBuilder, &RcTileMin.X, &RcTileMax.X);
 
 	LogOnExit();
 	return DT_SUCCESS;
@@ -4989,6 +5089,7 @@ bool FRecastTileGenerator::GenerateNavigationDataLayer(FNavMeshBuildContext& Bui
 
 	// Build Links
 	TInlineGeneratedNavLinkArray GeneratedLinks;
+	TInlineGeneratedNavSegmentLinkArray GeneratedSegmentLinks;
 	if (InLinkBuilderData.generatingLinks)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_Navigation_RecastBuildLinks);
@@ -5021,7 +5122,7 @@ bool FRecastTileGenerator::GenerateNavigationDataLayer(FNavMeshBuildContext& Bui
 
 		if (SolidHF && CompactHF)
 		{
-			status = BuildTileCacheLinks(BuildContext, &GenNavAllocator, *GenerationContext.Layer, *GenerationContext.ContourSet, DefaultSnapHeight, GeneratedLinks);
+			status = BuildTileCacheLinks(BuildContext, &GenNavAllocator, *GenerationContext.Layer, *GenerationContext.ContourSet, DefaultSnapHeight, GeneratedLinks, GeneratedSegmentLinks);
 
 			if (dtStatusFailed(status))
 			{
@@ -5054,11 +5155,11 @@ bool FRecastTileGenerator::GenerateNavigationDataLayer(FNavMeshBuildContext& Bui
 
 		// if we didn't fail already then it's high time we created data for off-mesh links
 		FOffMeshData OffMeshData;
-		if (!OffmeshLinks.IsEmpty() || !GeneratedLinks.IsEmpty())
+		if (!OffmeshLinks.IsEmpty() || !GeneratedLinks.IsEmpty() || !GeneratedSegmentLinks.IsEmpty())
 		{
 			SCOPE_CYCLE_COUNTER(STAT_Navigation_RecastGatherOffMeshData);
 
-			OffMeshData.Reserve(OffmeshLinks.Num() + GeneratedLinks.Num());
+			OffMeshData.Reserve(OffmeshLinks.Num() + GeneratedLinks.Num() + GeneratedSegmentLinks.Num());
 			OffMeshData.AreaClassToIdMap = &AdditionalCachedData.AreaClassToIdMap;
 			OffMeshData.FlagsPerArea = AdditionalCachedData.FlagsPerOffMeshLinkArea;
 			const FSimpleLinkNavModifier* LinkModifier = OffmeshLinks.GetData();
@@ -5072,6 +5173,9 @@ bool FRecastTileGenerator::GenerateNavigationDataLayer(FNavMeshBuildContext& Bui
 			}
 
 			OffMeshData.AddLinks(GeneratedLinks, FTransform::Identity, TileConfig.AgentIndex, DefaultSnapHeight);
+#if WITH_NAVMESH_SEGMENT_LINKS
+			OffMeshData.AddSegmentLinks(GeneratedSegmentLinks, FTransform::Identity, TileConfig.AgentIndex, DefaultSnapHeight);
+#endif // WITH_NAVMESH_SEGMENT_LINKS
 		}
 
 		// fill flags, or else detour won't be able to find polygons

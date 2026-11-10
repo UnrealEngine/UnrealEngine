@@ -7,6 +7,7 @@ enum dtNavLinkBuilderFlags : unsigned short
 {
 	DT_NAVLINK_CREATE_CENTER_POINT_LINK = 1 << 0,
 	DT_NAVLINK_CREATE_EXTREMITY_LINKS	= 1 << 1,
+	DT_NAVLINK_CREATE_SEGMENT_LINK		= 1 << 2,
 };
 
 /** Configuration for generated jump links. */

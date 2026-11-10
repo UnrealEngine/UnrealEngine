@@ -1954,6 +1954,9 @@ public:
 
 	const TArray<FNavLinkGenerationJumpConfig>& GetNavLinkJumpConfigs() const { return NavLinkJumpConfigs; }
 
+	/** Returns true if bGenerateNavLinks is enabled and link generation is allowed (ai.nav.AllowLinkGeneration). */
+	NAVIGATIONSYSTEM_API bool IsGeneratingLinks() const;
+
 protected:
 
 	NAVIGATIONSYSTEM_API void UpdatePolyRefBitsPreview();
@@ -1966,8 +1969,7 @@ protected:
 	NAVIGATIONSYSTEM_API virtual FRecastNavMeshGenerator* CreateGeneratorInstance();
 
 	NAVIGATIONSYSTEM_API void CheckToDiscardSubLevelNavData(const UNavigationSystemBase& NavSys);
-	
-	bool IsGeneratingLinks() const;
+
 	void RegisterGeneratedLinksProxy(FNavLinkGenerationJumpConfig& InOutNavLinkJumpConfig);
 	void UnregisterGeneratedLinksProxy(FNavLinkGenerationJumpConfig& InOutNavLinkJumpConfig);
 
