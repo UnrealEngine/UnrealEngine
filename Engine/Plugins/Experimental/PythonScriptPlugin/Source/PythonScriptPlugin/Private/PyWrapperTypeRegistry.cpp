@@ -1402,6 +1402,7 @@ void FPyWrapperTypeRegistry::UpdateGenerateWrappedTypeForRename(const FSoftObjec
 void FPyWrapperTypeRegistry::RemoveGenerateWrappedTypeForDelete(const FSoftObjectPath& InTypeRegistryName)
 {
 	TSharedPtr<PyGenUtil::FGeneratedWrappedType> GeneratedWrappedType = GeneratedWrappedTypes.FindRef(InTypeRegistryName);
+	check(GeneratedWrappedType.IsValid());
 	const FString PythonTypeName = UTF8_TO_TCHAR(GeneratedWrappedType->TypeName.GetData());
 
 	// Python must not keep instances of a deleted class alive, but GC only drops our references to them if it eliminates references to garbage
@@ -1411,6 +1412,9 @@ void FPyWrapperTypeRegistry::RemoveGenerateWrappedTypeForDelete(const FSoftObjec
 	{
 		FPyReferenceCollector::Get().PurgeWrappedObjectInstancesOfType(&GeneratedWrappedType->PyType);
 	}
+
+	// The stub must not keep the registry entry, as a new asset can reuse the path later in the session (by creation or by rename).
+	OrphanWrappedType(InTypeRegistryName);
 
 	GeneratedWrappedType->Reset();
 
