@@ -10,6 +10,13 @@
 
 class UGameSettingRegistry;
 
+ULyraSettingScreen::ULyraSettingScreen(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	// Restore focus after closing a modal.
+	bAutoRestoreFocus = true;
+}
+
 void ULyraSettingScreen::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();

@@ -17,6 +17,7 @@ class ULyraSettingScreen : public UGameSettingScreen
 	GENERATED_BODY()
 
 public:
+	ULyraSettingScreen(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 protected:
 	virtual void NativeOnInitialized() override;
