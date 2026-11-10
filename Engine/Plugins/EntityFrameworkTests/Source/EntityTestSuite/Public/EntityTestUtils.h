@@ -7,6 +7,7 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopedCVar.h"
 
 #include "EntityTestSuite.test_component.gen.h"
 #include "EntityTestSuite.test_component_2.gen.h"
@@ -37,12 +38,22 @@
 #include "SimulationEntity.h"
 #endif // WITH_AUTOMATION_WORKER
 
+class FBoolProperty;
 class UEntityPrefab;
 
 namespace FEntityTestHelpers
 {
 	ENTITYTESTSUITE_API void RemoveTedsEntityData(verse::entity* Entity);
 	bool ENTITYTESTSUITE_API ShouldDebugBreakAndReturnOnFailure();
+
+	/** The logic field of Object named VerseFieldName in Verse, looked up by its Verse name since the UE property name is mangled. Reports an error on Test when there is none. */
+	ENTITYTESTSUITE_API FBoolProperty* FindVerseLogicField(FAutomationTestBase& Test, TNotNull<UObject*> Object, const FString& VerseFieldName);
+
+	/** Writes a replicated logic field the way a network deserialize leaves it, without running its RepNotify. */
+	ENTITYTESTSUITE_API void SetReplicatedLogicField(FAutomationTestBase& Test, TNotNull<UObject*> Object, const FString& VerseFieldName, bool bValue);
+
+	/** Runs a replicated field's RepNotify the way the replication layer does: through the function its property names. */
+	ENTITYTESTSUITE_API void NotifyReplicatedLogicField(FAutomationTestBase& Test, TNotNull<UObject*> Object, const FString& VerseFieldName);
 
 	// To avoid pulling in editor context it is usually a good idea to create a fresh text context for each test! 
 	// Optionally set this world as the GWorld during the scope of the test if your situation requires it.
@@ -59,7 +70,27 @@ namespace FEntityTestHelpers
 		TObjectPtr<UWorld> OldGWorld = nullptr;
 	};
 
-	/** 
+#if WITH_EDITOR
+	/**
+	 * Forces async static mesh compilation on for its lifetime and restores the previous setting on destruction, so a
+	 * spec that rebuilds a mesh and inspects the in-flight compile does not depend on the editor's configuration (off,
+	 * or paused for debugging). Check IsActive() and skip when the platform cannot compile asynchronously at all.
+	 */
+	class FScopedAsyncStaticMeshCompilation
+	{
+	public:
+		ENTITYTESTSUITE_API FScopedAsyncStaticMeshCompilation();
+		ENTITYTESTSUITE_API ~FScopedAsyncStaticMeshCompilation();
+
+		/** False when static mesh compilation stays synchronous even with the console variable forced on. */
+		ENTITYTESTSUITE_API bool IsActive() const;
+
+	private:
+		FScopedCVar<int32> AsyncCompilationCVar;
+	};
+#endif // WITH_EDITOR
+
+	/**
 	 * Load a prefab asset file so it can be used to create entities from its template 
 	 * @param PackagePath: The path where the uasset is located in
 	 * @param PrefabAssetName: The name of the uasset containing the Prefab
@@ -135,6 +166,13 @@ struct FEntityAutomationAccess
 		{
 			SimulationEntity->OwnedEntities.Remove(Entity);
 		}
+	}
+
+	/** Ends the simulation's hold on Entity without uninitializing it, leaving its components initialized for the garbage collector to destroy. */
+	static void ReleaseWithoutUninitialize(TNotNull<verse::entity*> Entity, TNotNull<UWorld*> World)
+	{
+		TNotNull<verse::simulation_entity*> SimulationEntity = ASimulationEntity::GetRootSimulationEntity(World);
+		SimulationEntity->OwnedEntities.Remove(Entity);
 	}
 
 	static void Shutdown(verse::entity* Entity, TNotNull<UWorld*> World)

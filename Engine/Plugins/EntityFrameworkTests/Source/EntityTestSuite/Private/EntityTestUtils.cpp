@@ -13,10 +13,13 @@
 #include "SimulationEntity.h"
 
 #include "UObject/UObjectGlobals.h"
+#include "UObject/UnrealType.h"
+#include "VerseVM/VVMNames.h"
 
 #if WITH_EDITOR
 #include "AssetToolsModule.h"
 #include "DataStorage/Features.h"
+#include "StaticMeshCompiler.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 
@@ -90,6 +93,72 @@ namespace FEntityTestHelpers
 		}
 #endif
 	}
+
+	FBoolProperty* FindVerseLogicField(FAutomationTestBase& Test, TNotNull<UObject*> Object, const FString& VerseFieldName)
+	{
+		for (TFieldIterator<FProperty> It(Object->GetClass()); It; ++It)
+		{
+			const FString VerseName = Verse::Names::UEPropToVerseFName(It->GetFName()).ToString();
+			if (VerseName == VerseFieldName || VerseName.EndsWith(TEXT(")") + VerseFieldName))
+			{
+				FBoolProperty* BoolProperty = CastField<FBoolProperty>(*It);
+				Test.TestNotNull(FString::Printf(TEXT("%s is a logic field (found %s)"), *VerseFieldName, *It->GetClass()->GetName()), BoolProperty);
+				return BoolProperty;
+			}
+		}
+		Test.AddError(FString::Printf(TEXT("No field named %s on %s"), *VerseFieldName, *Object->GetClass()->GetName()));
+		return nullptr;
+	}
+
+	void SetReplicatedLogicField(FAutomationTestBase& Test, TNotNull<UObject*> Object, const FString& VerseFieldName, bool bValue)
+	{
+		if (FBoolProperty* Property = FindVerseLogicField(Test, Object, VerseFieldName))
+		{
+			UObject* Container = Object;
+			Property->SetPropertyValue_InContainer(Container, bValue);
+		}
+	}
+
+	void NotifyReplicatedLogicField(FAutomationTestBase& Test, TNotNull<UObject*> Object, const FString& VerseFieldName)
+	{
+		FBoolProperty* Property = FindVerseLogicField(Test, Object, VerseFieldName);
+		if (Property == nullptr)
+		{
+			return;
+		}
+		UFunction* RepNotify = Object->FindFunction(Property->RepNotifyFunc);
+		if (!Test.TestNotNull(FString::Printf(TEXT("%s names a RepNotify function (%s)"), *VerseFieldName, *Property->RepNotifyFunc.ToString()), RepNotify))
+		{
+			return;
+		}
+		// The Verse-bound RepNotify reports a one-byte parameter, where the replication layer passes the property's
+		// previous value. The native OnRep does not read it, so a zeroed frame stands in; null would crash.
+		TArray<uint8> Parms;
+		Parms.SetNumZeroed(RepNotify->ParmsSize);
+		if (RepNotify->ParmsSize > 0)
+		{
+			RepNotify->InitializeStruct(Parms.GetData());
+		}
+		Object->ProcessEvent(RepNotify, RepNotify->ParmsSize > 0 ? Parms.GetData() : nullptr);
+		if (RepNotify->ParmsSize > 0)
+		{
+			RepNotify->DestroyStruct(Parms.GetData());
+		}
+	}
+
+#if WITH_EDITOR
+	FScopedAsyncStaticMeshCompilation::FScopedAsyncStaticMeshCompilation()
+		: AsyncCompilationCVar(TEXT("Editor.AsyncStaticMeshCompilation"), 1)
+	{
+	}
+
+	FScopedAsyncStaticMeshCompilation::~FScopedAsyncStaticMeshCompilation() = default;
+
+	bool FScopedAsyncStaticMeshCompilation::IsActive() const
+	{
+		return FStaticMeshCompilingManager::Get().IsAsyncStaticMeshCompilationEnabled();
+	}
+#endif // WITH_EDITOR
 
 	FEntityTestContext::FEntityTestContext(EWorldType::Type TestWorldType, bool bSetAsGWorld, bool bBeginPlay)
 	{
