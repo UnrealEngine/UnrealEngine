@@ -3,7 +3,9 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
+using EpicGames.UHT.Verse.Types.Properties;
 using EpicGames.UHT.Verse.Utils;
 
 namespace EpicGames.UHT.Verse.Types;
@@ -120,6 +122,27 @@ public sealed class UhtVerseData(UhtVerseType outer, string name, int lineNumber
 
 		List<UhtVerseData> datum = outerClass.FindInheritedMembers<UhtVerseData>(NameIndex);
 		OverriddenDefinition = datum.Count == 1 ? datum[0] : null;
+	}
+
+	/// <summary>
+	/// Given the collection of resolvables, try to locate the matching property
+	/// </summary>
+	/// <param name="resolvables"></param>
+	/// <returns></returns>
+	public UhtProperty? FindBoundVerseProperty(UhtResolvableTypes<UhtProperty, UhtVerseData> resolvables)
+	{
+		UhtValueFastList<UhtProperty> properties = resolvables.FindCppType(Name);
+
+		if (properties.Count == 0 && Property is UhtVerseBoolProperty)
+		{
+			properties = resolvables.FindCppType($"b{Name}");
+		}
+
+		if (properties.Count == 0 && !this.IsNative)
+		{
+			properties = resolvables.FindCppType($"{UhtNames.VerseNotNativePrefix}{Name}");
+		}
+		return properties.Count == 1 ? properties[0] : null;
 	}
 
 	/// <inheritdoc/>

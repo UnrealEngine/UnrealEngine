@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.Json.Serialization;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
 
@@ -100,6 +101,22 @@ public sealed class UhtVerseModule : UhtVerseModuleBase
 	/// <param name="part"></param>
 	private UhtVerseModule(UhtVerseType outer, UhtVerseModulePart part) : base(part.ModuleKind, outer, part.Name, part.LineNumber)
 	{
+	}
+
+	/// <inheritdoc/>
+	[JsonIgnore]
+	public override IEnumerable<UhtVerseType> Members
+	{
+		get
+		{
+			foreach (UhtVerseModulePart part in Parts)
+			{
+				foreach (UhtVerseType child in part.Children)
+				{
+					yield return child;
+				}
+			}
+		}
 	}
 
 	/// <summary>
@@ -199,26 +216,6 @@ public sealed class UhtVerseModule : UhtVerseModuleBase
 			{
 				BindToUEType(sourceSymbolTable, package, ueSourceName);
 			}
-		}
-	}
-	#endregion
-
-	#region UE type validation
-	/// <inheritdoc/>
-	public override void ValidateMemberProperties(UhtStruct structObj, UhtResolvableTypes<UhtProperty, UhtVerseData> resolvables)
-	{
-		foreach (UhtVerseModulePart part in Parts)
-		{
-			part.ValidateMemberProperties(structObj, resolvables);
-		}
-	}
-
-	/// <inheritdoc/>
-	public override void ValidateFunctions(UhtClass classObj, UhtResolvableTypes<UhtFunction, UhtVerseFunction> resolvables)
-	{
-		foreach (UhtVerseModulePart part in Parts)
-		{
-			part.ValidateFunctions(classObj, resolvables);
 		}
 	}
 	#endregion

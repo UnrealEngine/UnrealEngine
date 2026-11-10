@@ -1864,37 +1864,8 @@ namespace EpicGames.UHT.Types
 				}
 			}
 
-			// Perform some verse tests
-			if (IsVerseField)
-			{
-
-				// Validate that all the expected verse functions are there
-				if (Module.ValidateVerseTypes || Module.ApplyVerseTypes)
-				{
-					UhtResolvableTypes<UhtFunction, UhtVerseFunction> resolvables = CollectVerseFunctionsByName();
-					VerseType?.ValidateFunctions(this, resolvables);
-
-					if (Module.ApplyVerseTypes)
-					{
-						foreach (KeyValuePair<UhtFunction, UhtVerseFunction> kvp in resolvables.ResolvedTypes)
-						{
-							kvp.Key.VerseName = kvp.Value.BaseOverriddenFunction.GetDecoratedName(UhtVerseFunctionStringFlags.QualifiedParams);
-						}
-					}
-					else if (Module.ValidateVerseTypes)
-					{
-						foreach (KeyValuePair<UhtFunction, UhtVerseFunction> kvp in resolvables.ResolvedTypes)
-						{
-							string verseName = kvp.Value.BaseOverriddenFunction.GetDecoratedName();
-							string ueName = kvp.Key.BaseOverrideFunction.GetVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithSlashes);
-							if (!verseName.Equals(ueName, StringComparison.Ordinal))
-							{
-								kvp.Key.LogError($"The function '{kvp.Key.SourceName}' has an incorrect decorated name.  Got '{ueName}' but expected '{verseName}'");
-							}
-						}
-					}
-				}
-			}
+			// Make sure the verse functions match up
+			ValidateVerseFunctions();
 
 			// If we have a super class
 			if (SuperClass != null)
@@ -2137,6 +2108,83 @@ namespace EpicGames.UHT.Types
 			}
 
 			return options |= UhtValidationOptions.Shadowing | UhtValidationOptions.Deprecated;
+		}
+
+		/// <summary>
+		/// Make sure 
+		/// </summary>
+		private void ValidateVerseFunctions()
+		{
+			// Skip if not a verse field of validation isn't enable
+			if (!IsVerseField || !(Module.ValidateVerseTypes || Module.ApplyVerseTypes))
+			{
+				return;
+			}
+
+			// If we don't have a verse type, then skip. This would have already generated an error
+			if (VerseType == null)
+			{
+				return;
+			}
+
+			// Collect the functions 
+			UhtResolvableTypes<UhtFunction, UhtVerseFunction> resolvables = CollectVerseFunctionsByName();
+
+			// Loop through the verse functions
+			foreach (UhtVerseType verseChild in VerseType.Members)
+			{
+				if (verseChild is not UhtVerseFunction verseFunction)
+				{
+					continue;
+				}
+
+				if (!verseFunction.IsExported)
+				{
+					continue;
+				}
+
+				UhtResolvedType<UhtFunction> resolved = verseFunction.FindBoundVerseFunction(resolvables);
+				UhtFunction? function = resolved.Matches.Count == 1 ? resolved.Matches[0] : null;
+				resolvables.AddResolution(function, verseFunction);
+
+				if (function != null)
+				{
+					if (Module.ApplyVerseTypes)
+					{
+						function.VerseName = verseFunction.BaseOverriddenFunction.GetDecoratedName(UhtVerseFunctionStringFlags.QualifiedParams);
+					}
+					else if (Module.ValidateVerseTypes)
+					{
+						string verseName = verseFunction.BaseOverriddenFunction.GetDecoratedName();
+						string ueName = function.BaseOverrideFunction.GetVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithSlashes);
+						if (!verseName.Equals(ueName, StringComparison.Ordinal))
+						{
+							function.LogError($"The function '{function.SourceName}' has an incorrect decorated name.  Got '{ueName}' but expected '{verseName}'");
+						}
+					}
+				}
+				else if (resolved.Matches.Count == 0)
+				{
+					using Lock.Scope scope = Session.MessageLock.EnterScope();
+					if (resolved.Mismatches.Count > 0)
+					{
+						foreach ((UhtFunction mismatchFunction, string reason) in resolved.Mismatches)
+						{
+							mismatchFunction.LogError($"Failed to match with C++ function because {reason}");
+						}
+					}
+					verseFunction.LogError($"Unable to find a match for verse function '{verseFunction.Name}'.  Expected the following code: {verseFunction.GetUHTDeclaration()}");
+				}
+				else
+				{
+					using Lock.Scope scope = Session.MessageLock.EnterScope();
+					foreach (UhtFunction matchedFunction in resolved.Matches)
+					{
+						matchedFunction.LogError($"Matched with function '{verseFunction.Name}'");
+					}
+					verseFunction.LogError($"Multiple possibilities looking for a match for '{verseFunction.Name}'.  Expected the following code: {verseFunction.GetUHTDeclaration()}");
+				}
+			}
 		}
 
 		internal static void ValidateBlueprintPropertyGetter(UhtProperty property, string functionName, UhtFunction? targetFunction)
