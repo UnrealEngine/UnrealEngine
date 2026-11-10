@@ -175,3 +175,13 @@ class UMTFGFPSH_ClaimedNeverLoadedDropIsQuiet : public UMTFGFPSH_LifecycleTestBa
 public:
 	virtual void RunTest_Implementation(UModularTestSuite* Suite) override;
 };
+
+/** IsPluginReferencedByStateHandle answers per handle, ignores URL options, follows TakeOwnership, and clears on release. */
+UCLASS()
+class UMTFGFPSH_PerHandleReferenceQuery : public UModularTest
+{
+	GENERATED_BODY()
+
+public:
+	virtual void RunTest_Implementation(UModularTestSuite* Suite) override;
+};

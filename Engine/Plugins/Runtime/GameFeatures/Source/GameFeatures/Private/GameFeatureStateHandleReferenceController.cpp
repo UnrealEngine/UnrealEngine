@@ -350,6 +350,19 @@ bool FGameFeatureStateHandleReferenceController::GetMinimumRequiredStateForGameF
 	return false;
 }
 
+bool FGameFeatureStateHandleReferenceController::IsPluginReferencedByStateHandle(const FGameFeatureStateHandle& StateHandle, const FString& GameFeaturePluginURL) const
+{
+	if (!StateHandle.IsValid())
+	{
+		return false;
+	}
+
+	UE::TScopeLock Lock(Internal->StateHandlesLock);
+	const FGameFeatureStateHandleInternal* InternalHandle = Internal->StateHandles.Find(StateHandle.GetUniqueId());
+	EGameFeaturePluginState PluginState;
+	return InternalHandle && InternalHandle->FindPluginRequiredState(GetPluginNameFromURL(GameFeaturePluginURL), PluginState);
+}
+
 bool FGameFeatureStateHandleReferenceController::GetDowngradedTargetState(const FString& PluginURL, EGameFeaturePluginState& OutTransitionState) const
 {
 	const FGameFeatureStateRefCount* RefCount = Internal->GFPReferenceCount.Find(GetPluginNameFromURL(PluginURL));

@@ -536,3 +536,42 @@ void UMTFGFPSH_ClaimedNeverLoadedDropIsQuiet::RunTest_Implementation(UModularTes
 	EGameFeaturePluginState MinState = EGameFeaturePluginState::Uninitialized;
 	TEST_ASSERT_FALSE(TEXT("Refs cleared after claimed-only drop"), Controller.GetMinimumRequiredStateForGameFeaturePlugin(URL, MinState));
 }
+
+void UMTFGFPSH_PerHandleReferenceQuery::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	FGameFeatureStateHandleReferenceController& Controller = FGameFeatureStateHandleReferenceController::Get();
+	FGameFeatureStateHandle Incoming;
+	FGameFeatureStateHandle Current;
+	FGameFeatureStateHandle Unrelated;
+	Incoming.InitAndRegister(TEXT("MTFGFPSH_PerHandleQuery_Incoming"));
+	Current.InitAndRegister(TEXT("MTFGFPSH_PerHandleQuery_Current"));
+	Unrelated.InitAndRegister(TEXT("MTFGFPSH_PerHandleQuery_Unrelated"));
+
+	const bool bCollectDepends = false;
+	Controller.AddOrUpdateReference(Incoming, GFakeSoloURL, EGameFeaturePluginState::Installed, bCollectDepends);
+	Controller.AddOrUpdateReference(Current, GFakeSharedURL, EGameFeaturePluginState::Installed, bCollectDepends);
+	Controller.AddOrUpdateReference(Unrelated, GFakeSharedURL, EGameFeaturePluginState::Installed, bCollectDepends);
+
+	const FString SoloURLWithOptions = FString(GFakeSoloURL) + TEXT("?Bundles=MTFGFPSHFakeBundle");
+
+	TEST_ASSERT_TRUE(TEXT("Incoming holds its own plugin"), Controller.IsPluginReferencedByStateHandle(Incoming, GFakeSoloURL));
+	TEST_ASSERT_TRUE(TEXT("URL options do not affect the match"), Controller.IsPluginReferencedByStateHandle(Incoming, SoloURLWithOptions));
+	TEST_ASSERT_FALSE(TEXT("Current does not hold Incoming's plugin"), Controller.IsPluginReferencedByStateHandle(Current, GFakeSoloURL));
+	TEST_ASSERT_FALSE(TEXT("Incoming does not hold a plugin only other handles hold"), Controller.IsPluginReferencedByStateHandle(Incoming, GFakeSharedURL));
+
+	Current.TakeOwnership(MoveTemp(Incoming));
+
+	TEST_ASSERT_TRUE(TEXT("Merged plugin is held by the receiving handle"), Controller.IsPluginReferencedByStateHandle(Current, SoloURLWithOptions));
+	TEST_ASSERT_TRUE(TEXT("Receiving handle keeps its own plugin"), Controller.IsPluginReferencedByStateHandle(Current, GFakeSharedURL));
+	TEST_ASSERT_FALSE(TEXT("Merged-from handle no longer holds the plugin"), Controller.IsPluginReferencedByStateHandle(Incoming, GFakeSoloURL));
+
+	Current.ReleaseAndUnregister();
+
+	TEST_ASSERT_FALSE(TEXT("Released handle holds nothing"), Controller.IsPluginReferencedByStateHandle(Current, GFakeSharedURL));
+	TEST_ASSERT_TRUE(TEXT("Other handle keeps its reference after a peer release"), Controller.IsPluginReferencedByStateHandle(Unrelated, GFakeSharedURL));
+
+	Unrelated.ReleaseAndUnregister();
+	Incoming.ReleaseAndUnregister();
+
+	TEST_ASSERT_FALSE(TEXT("Invalid handle holds nothing"), Controller.IsPluginReferencedByStateHandle(Unrelated, GFakeSharedURL));
+}
