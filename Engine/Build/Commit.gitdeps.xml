@@ -89835,6 +89835,7 @@
     <File Name="Engine/Plugins/Experimental/ColorCorrectRegions/Resources/Template_CCW_64.svg" Hash="408842a61cd442e091f5864cd54bd3da5a8138e0" />
     <File Name="Engine/Plugins/Experimental/CommonConversation/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/ControlFlows/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
+    <File Name="Engine/Plugins/Experimental/ControlRigKnowledgeBase/Source/ControlRigKnowledgeBase/BugHawk.rules" Hash="6589a28faaf5e1c52fea4d7cf54d0918609bfb8a" />
     <File Name="Engine/Plugins/Experimental/ControlRigPhysics/Content/Slate/BodyMultipleDefault_16.svg" Hash="d73aff14487d3a7892dfe77bbe7712a0ae4bfb49" />
     <File Name="Engine/Plugins/Experimental/ControlRigPhysics/Content/Slate/BodyMultipleKinematic_16.svg" Hash="159eec523e38c3fc44e76c070f0913717f00c822" />
     <File Name="Engine/Plugins/Experimental/ControlRigPhysics/Content/Slate/BodyMultipleSimulated_16.svg" Hash="7e9729fb8e32c2dfc913b5f2db7e870dca7a2445" />
@@ -90229,6 +90230,7 @@
     <File Name="Engine/Plugins/Experimental/InterchangeAxF/Runtime/Content/Materials_AxFTranslator.uasset" Hash="4b82ba25f9cee1dc80afac567d7bf544957ca2dc" />
     <File Name="Engine/Plugins/Experimental/InterchangeAxF/Runtime/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/JOULE/Source/JOULECore/Private/ThirdParty/earcut.hpp_vv3.2.3 (3db5fed0-0476-4b07-a397-e09629c460eb).license" Hash="1d3dd7522b017a5c05fd28ed9fa5f7cafd67deab" />
+    <File Name="Engine/Plugins/Experimental/KnowledgeBase/Source/KnowledgeBase/BugHawk.rules" Hash="ed1f2869ccf131ede9840699f80f333fb68e4ca8" />
     <File Name="Engine/Plugins/Experimental/Landmass/Content/DistanceFields/Blueprints/JumpFlood_Component2D.uasset" Hash="aab12703aa9e2f732fa5cf550fb9286b72d5d631" />
     <File Name="Engine/Plugins/Experimental/Landmass/Content/DistanceFields/Materials/BlurEdges.uasset" Hash="5857e9a6b33f14e2f0a9a3be26be01207a4f0e86" />
     <File Name="Engine/Plugins/Experimental/Landmass/Content/DistanceFields/Materials/DebugDF.uasset" Hash="0b517b5381813c7a3eb118198ed903b1dbcd3b4e" />
@@ -171593,6 +171595,7 @@
     <Blob Hash="65891bca628548d5dfa2e42edb7d3273717706c5" Size="149392" PackHash="0927dc7cd06479909a2d504c55689a095cd4c412" PackOffset="549842" />
     <Blob Hash="658951ee6b823c01fe678ee523c4b148cf3beb5c" Size="1607" PackHash="cdaceeb18f07892924c07186638d4ae21ce6e029" PackOffset="1718093" />
     <Blob Hash="6589669a357bd64ec552f19fa5884993d1055606" Size="754" PackHash="e48d2cbcdc86432ef16277ce88a3e14455c9357e" PackOffset="564293" />
+    <Blob Hash="6589a28faaf5e1c52fea4d7cf54d0918609bfb8a" Size="681" PackHash="f621fa567bd4782569fe9a5fbe8f088dddad673e" PackOffset="8" />
     <Blob Hash="6589cde3b512bd9cd91eb23186c477a77a6130df" Size="394" PackHash="015adc64cfbaecfa357cacd8ba80b70de10c7ed9" PackOffset="1735775" />
     <Blob Hash="658a43e234df5dff866fa790a4b71d2e45d3f960" Size="1806" PackHash="3078b8e991ec46bd043a66d4f6828412da9c1008" PackOffset="2091988" />
     <Blob Hash="658ba071863f632ff793f49c4d86fd0784b17bc5" Size="350" PackHash="f9ef753e823feb16b2050195f44765bd8f7aeb07" PackOffset="595341" />
@@ -219289,6 +219292,7 @@
     <Blob Hash="ed1de34389d5b9974a63c3c91758891d0aa90ea0" Size="1392" PackHash="48d24e2982f6d98825baced1b4ff4d71c7aecf7a" PackOffset="2076812" />
     <Blob Hash="ed1ed7ba73eb287d2c8807c4f8ef3efa516f5a68" Size="190" PackHash="5de66bb7c2516ca89b472980b0a58ed9e0bfae1b" PackOffset="1825265" />
     <Blob Hash="ed1f0235c5b606171c490dd60ff2458aca35e6a2" Size="1489" PackHash="7aca32b23ab401eea816ab1346dd0f04e3acce1c" PackOffset="1785897" />
+    <Blob Hash="ed1f2869ccf131ede9840699f80f333fb68e4ca8" Size="436" PackHash="f621fa567bd4782569fe9a5fbe8f088dddad673e" PackOffset="689" />
     <Blob Hash="ed209f9cbacd8809e1dccfd2782920b4c8953dfd" Size="1311923" PackHash="0a4e869501a165e686195df80454e9590d62ebcd" PackOffset="8" />
     <Blob Hash="ed212009c2bed135d4306cac3de1d645403159b3" Size="33152" PackHash="b760958e0d915ac82eeb0a2e3e7863f4f10efc3d" PackOffset="98604" />
     <Blob Hash="ed22233a615b775db528053807858a0b69e9d4fb" Size="2347" PackHash="5de66bb7c2516ca89b472980b0a58ed9e0bfae1b" PackOffset="2086916" />
@@ -237604,6 +237608,7 @@
     <Pack Hash="f61124f7eca11bd02bf92e07db2974895533fa4f" Size="2366" CompressedSize="1006" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="f6115cb4f0d1974831ed5548f2975bc2d58c1c3e" Size="48031" CompressedSize="8703" RemotePath="UnrealEngine-40068608" />
     <Pack Hash="f612b9d735df373dda18f3283336295e42f8c6f8" Size="182651" CompressedSize="79340" RemotePath="UnrealEngine-25357016" />
+    <Pack Hash="f621fa567bd4782569fe9a5fbe8f088dddad673e" Size="1125" CompressedSize="591" RemotePath="UnrealEngine-60436792" />
     <Pack Hash="f62366294d8f8e3e4685191f1636ba79fe6c67a9" Size="2047727" CompressedSize="2026479" RemotePath="UnrealEngine-55866068" />
     <Pack Hash="f6240a1009043db1f0fb87d2bfc7ecbb695fde5e" Size="1079231" CompressedSize="321653" RemotePath="UnrealEngine-45320064" />
     <Pack Hash="f627f603b671b389346e764df7974c701c9d4811" Size="1433" CompressedSize="365" RemotePath="UnrealEngine-59198227" />

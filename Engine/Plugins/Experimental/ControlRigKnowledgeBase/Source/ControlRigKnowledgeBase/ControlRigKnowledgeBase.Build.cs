@@ -21,6 +21,7 @@ namespace UnrealBuildTool.Rules
 					"AssetRegistry",
 					"ControlRig",
 					"ControlRigDeveloper",
+					"DeveloperSettings",
 					"Engine",
 					"Json",
 					"RigVM",

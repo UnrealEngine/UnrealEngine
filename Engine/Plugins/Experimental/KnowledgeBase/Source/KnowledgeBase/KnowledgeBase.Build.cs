@@ -18,6 +18,8 @@ public class KnowledgeBase : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AssetRegistry",
+				"DerivedDataCache",
 				"Json",
 				"Projects",
 				"SQLiteCore",
