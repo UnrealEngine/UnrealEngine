@@ -11,6 +11,7 @@
 #include "ObjectChooserWidgetFactories.h"
 #include "ObjectChooser_Asset.h"
 #include "ObjectChooser_Class.h"
+#include "ObjectTools.h"
 #include "PropertyCustomizationHelpers.h"
 #include "SClassViewer.h"
 #include "ScopedTransaction.h"
@@ -239,7 +240,7 @@ TSharedRef<SWidget> CreateNestedChooserWidget(bool bReadOnly, UObject* Transacti
 												if (InCommitType == ETextCommit::OnEnter)
 												{
 													FSlateApplication::Get().DismissAllMenus();
-													FName NewChooserName = FName(InText.ToString());
+													FName NewChooserName = FName(ObjectTools::SanitizeObjectName(InText.ToString()));
 													UChooserTable* ParentChooser = Cast<UChooserTable>(TransactionObject);
 													UChooserTable* RootChooser = nullptr;
 
