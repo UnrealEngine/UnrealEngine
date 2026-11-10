@@ -7,6 +7,7 @@
 #include "HAL/UnrealMemory.h"
 #include "Misc/NoopCounter.h"
 #include "Containers/LockFreeList.h"
+#include "Templates/AlignmentTemplates.h"
 
 /**
 * Thread safe, lock free pooling allocator of fixed size blocks that
@@ -214,6 +215,7 @@ public:
 	/**
 	 * Allocates a memory block of size SIZE.
 	 *
+	 * @param Alignment Minimum alignment of the returned block. Free blocks that don't meet it are released to the heap.
 	 * @return Pointer to the allocated memory.
 	 * @see Free
 	 */
@@ -227,13 +229,18 @@ public:
 		UE_AUTORTFM_OPEN
 		{
 			NumUsed.Increment();
-			if (Alignment <= 4096)
+			Memory = FreeList.Pop();
+			if (Memory)
 			{
-				// Pop from a free list only if Alignment is not large than a memory page size
-				Memory = FreeList.Pop();
-				if (Memory)
+				NumFree.Decrement();
+
+				// The free list mixes blocks allocated with different alignments. A block that doesn't satisfy this
+				// request goes back to the heap rather than the free list: every Free() pushes a block, so if an
+				// aligned Allocate() skipped the list instead of consuming an entry the list would grow without bound.
+				if (Alignment > MIN_ALIGNMENT && !IsAligned(Memory, Alignment))
 				{
-					NumFree.Decrement();
+					FMemory::Free(Memory);
+					Memory = nullptr;
 				}
 			}
 			if (!Memory)
