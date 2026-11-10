@@ -6,6 +6,7 @@
 #include "ITakeRecorderModule.h"
 #include "TakeRecorderSettings.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "TakeRecorderTracing.h"
 #include "UObject/Package.h"
 
 #include "Modules/ModuleManager.h"
@@ -134,6 +135,7 @@ void UTakeRecorderBlueprintLibrary::CancelRecording()
 
 UTakeRecorderPanel* UTakeRecorderBlueprintLibrary::OpenTakeRecorderPanel()
 {
+	SCOPED_TAKERECORDER_TRACE(UTakeRecorderBlueprintLibrary::OpenTakeRecorderPanel);
 	UTakeRecorderPanel* Existing = GetTakeRecorderPanel();
 	if (Existing)
 	{

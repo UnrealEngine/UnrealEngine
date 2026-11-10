@@ -26,6 +26,7 @@
 #include "NamingTokenData.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "TakesCoreLog.h"
+#include "TakeRecorderTracing.h"
 
 #if WITH_EDITOR
 #include "Dialog/SMessageDialog.h"
@@ -86,6 +87,7 @@ bool UTakeRecorderSubsystemImplementation::IsTickableInEditor() const
 
 void UTakeRecorderSubsystemImplementation::Tick(float DeltaTime)
 {
+	SCOPED_TAKERECORDER_TRACE(UTakeRecorderSubsystemImplementation::Tick);
 	CacheMetaData();
 }
 
@@ -96,6 +98,7 @@ TStatId UTakeRecorderSubsystemImplementation::GetStatId() const
 
 void UTakeRecorderSubsystemImplementation::InitializeImplementation(UTakeRecorderSubsystem* OwningSubsystem)
 {
+	SCOPED_TAKERECORDER_TRACE(UTakeRecorderSubsystemImplementation::InitializeImplementation);
 	check(OwningSubsystem);
 	OwningSubsystemWeakPtr = OwningSubsystem;
 	
@@ -160,6 +163,7 @@ void UTakeRecorderSubsystemImplementation::DeinitializeImplementation()
 
 void UTakeRecorderSubsystemImplementation::SetTargetSequence(const FTakeRecorderSequenceParameters& InData)
 {
+	SCOPED_TAKERECORDER_TRACE(UTakeRecorderSubsystemImplementation::SetTargetSequence);
 	{
 		const int32 NumTargets = (InData.BasePreset ? 1 : 0) + (InData.BaseSequence ? 1 : 0) + (InData.RecordIntoSequence ? 1 : 0) + (InData.SequenceToView ? 1 : 0);
 		if (NumTargets > 1)
@@ -301,6 +305,7 @@ bool UTakeRecorderSubsystemImplementation::ReviewLastRecording()
 
 bool UTakeRecorderSubsystemImplementation::StartRecording(bool bOpenSequencer, bool bShowErrorMessage)
 {
+	SCOPED_TAKERECORDER_TRACE(UTakeRecorderSubsystemImplementation::StartRecording);
 	if (!EnsureTargetSequence())
 	{
 		return false;
@@ -388,6 +393,7 @@ void UTakeRecorderSubsystemImplementation::StopRecording()
 
 void UTakeRecorderSubsystemImplementation::CancelRecording(bool bShowConfirmMessage)
 {
+	SCOPED_TAKERECORDER_TRACE(UTakeRecorderSubsystemImplementation::CancelRecording);
 	if (UTakeRecorder* CurrentRecording = UTakeRecorder::GetActiveRecorder())
 	{
 	#if WITH_EDITOR
@@ -456,6 +462,7 @@ void UTakeRecorderSubsystemImplementation::ResetToPendingTake()
 
 void UTakeRecorderSubsystemImplementation::ClearPendingTake()
 {
+	SCOPED_TAKERECORDER_TRACE(UTakeRecorderSubsystemImplementation::ClearPendingTake);
 	if (!bHasTargetSequenceBeenSet)
 	{
 		// Nothing pending to clear; do not create a pending take just to discard it.
@@ -863,6 +870,7 @@ void UTakeRecorderSubsystemImplementation::ImportPreset(const FAssetData& InPres
 
 bool UTakeRecorderSubsystemImplementation::ImportPreset(UTakePreset* InPreset)
 {
+	SCOPED_TAKERECORDER_TRACE(UTakeRecorderSubsystemImplementation::ImportPreset);
 	if (!InPreset)
 	{
 		// Script-only sideband: callers without a script frame see only the return value.
@@ -901,6 +909,7 @@ bool UTakeRecorderSubsystemImplementation::ImportPreset(UTakePreset* InPreset)
 
 UTakePreset* UTakeRecorderSubsystemImplementation::CreatePreset(const FString& InPackagePath)
 {
+	SCOPED_TAKERECORDER_TRACE(UTakeRecorderSubsystemImplementation::CreatePreset);
 	if (!EnsureTargetSequence())
 	{
 		return nullptr;
@@ -1240,6 +1249,7 @@ bool UTakeRecorderSubsystemImplementation::EnsureTargetSequence()
 
 void UTakeRecorderSubsystemImplementation::CacheMetaData()
 {
+	SCOPED_TAKERECORDER_TRACE(UTakeRecorderSubsystemImplementation::CacheMetaData);
 	UTakeMetaData* NewMetaDataThisTick = nullptr;
 
 	if (const ULevelSequence* LevelSequence = GetLevelSequence())
@@ -1339,6 +1349,7 @@ void UTakeRecorderSubsystemImplementation::OnAssetRegistryFilesLoaded()
 
 void UTakeRecorderSubsystemImplementation::OnRecordingInitialized(UTakeRecorder* Recorder)
 {
+	SCOPED_TAKERECORDER_TRACE(UTakeRecorderSubsystemImplementation::OnRecordingInitialized);
 	// Bound only between Initialize and Deinitialize, so this cannot fail; kept symmetrical with the script entry points.
 	if (!EnsureTargetSequence())
 	{
@@ -1374,6 +1385,7 @@ void UTakeRecorderSubsystemImplementation::OnRecordingStopped(UTakeRecorder* Rec
 
 void UTakeRecorderSubsystemImplementation::OnRecordingFinished(UTakeRecorder* Recorder)
 {
+	SCOPED_TAKERECORDER_TRACE(UTakeRecorderSubsystemImplementation::OnRecordingFinished);
 	LastRecordedLevelSequence = RecordingLevelSequence;
 	RecordingLevelSequence = nullptr;
 

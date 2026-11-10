@@ -500,7 +500,7 @@ FTakeRecorderParameters AccumulateParamsOverride(const FTakeRecorderParameters& 
 
 bool UTakeRecorder::Initialize ( ULevelSequence* LevelSequenceBase, UTakeRecorderSources* Sources, UTakeMetaData* MetaData, const FTakeRecorderParameters& InParameters, FText* OutError )
 {
-	SCOPED_TAKERECORDER_TRACE(UTakeRecorder_Initialize);
+	SCOPED_TAKERECORDER_TRACE(UTakeRecorder::Initialize);
 	FGCObjectScopeGuard GCGuard(this);
 
 	if (GetActiveRecorder())
@@ -665,6 +665,7 @@ bool UTakeRecorder::Initialize ( ULevelSequence* LevelSequenceBase, UTakeRecorde
 
 void UTakeRecorder::DiscoverSourceWorld()
 {
+	SCOPED_TAKERECORDER_TRACE(UTakeRecorder::DiscoverSourceWorld);
 	WeakWorld = TakesUtils::DiscoverSourceWorld();
 
 	bool bPlayInGame = WeakWorld->WorldType == EWorldType::PIE || WeakWorld->WorldType == EWorldType::Game;
@@ -701,6 +702,7 @@ void UTakeRecorder::DiscoverSourceWorld()
 
 bool UTakeRecorder::CreateDestinationAsset(const TCHAR* AssetPathFormat, ULevelSequence* LevelSequenceBase, UTakeRecorderSources* Sources, UTakeMetaData* MetaData, FText* OutError, bool bOpenSequencer)
 {
+	SCOPED_TAKERECORDER_TRACE(UTakeRecorder::CreateDestinationAsset);
 	check(LevelSequenceBase && Sources && MetaData);
 
 	FString   PackageName;
@@ -770,6 +772,7 @@ bool UTakeRecorder::CreateDestinationAsset(const TCHAR* AssetPathFormat, ULevelS
 
 bool UTakeRecorder::SetupDestinationAsset(const FTakeRecorderParameters& InParameters, ULevelSequence* LevelSequenceBase, UTakeRecorderSources* Sources, UTakeMetaData* MetaData, FText* OutError, bool bOpenSequencer)
 {
+	SCOPED_TAKERECORDER_TRACE(UTakeRecorder::SetupDestinationAsset);
 	check(LevelSequenceBase && Sources && MetaData);
 
 	SequenceAsset = LevelSequenceBase;
@@ -826,6 +829,7 @@ bool UTakeRecorder::SetupDestinationAsset(const FTakeRecorderParameters& InParam
 
 void UTakeRecorder::InitializeFromParameters()
 {
+	SCOPED_TAKERECORDER_TRACE(UTakeRecorder::InitializeFromParameters);
 	// Initialize the countdown delay
 	CountdownSeconds = Parameters.User.CountdownSeconds;
 
@@ -874,6 +878,7 @@ bool UTakeRecorder::ShouldShowNotifications()
 
 void UTakeRecorder::ApplyRecordScopedCVars()
 {
+	SCOPED_TAKERECORDER_TRACE(UTakeRecorder::ApplyRecordScopedCVars);
 	ScopedCVars = MakeUnique<UE::TakeRecorder::FScopedCVars>();
 
 	for (const TPair<FName, FString>& Override : Parameters.User.RecordScopedCVars.CVars)
@@ -889,6 +894,7 @@ UWorld* UTakeRecorder::GetWorld() const
 
 void UTakeRecorder::Tick(float DeltaTime)
 {
+	SCOPED_TAKERECORDER_TRACE(UTakeRecorder::Tick);
 	// If the recording world has been destroyed (e.g. sandbox switch, map change), cancel gracefully.
 	if (!GetWorld())
 	{
@@ -927,6 +933,7 @@ void UTakeRecorder::Tick(float DeltaTime)
 
 FQualifiedFrameTime UTakeRecorder::GetRecordTime() const
 {
+	SCOPED_TAKERECORDER_TRACE(UTakeRecorder::GetRecordTime);
 	float TimeDilation = 1.f;
 
 #if WITH_EDITOR
@@ -981,7 +988,7 @@ static void ShowRolloverNotification()
 
 void UTakeRecorder::InternalTick(float DeltaTime)
 {
-	SCOPED_TAKERECORDER_TRACE(UTakeRecorder_InternalTick);
+	SCOPED_TAKERECORDER_TRACE(UTakeRecorder::InternalTick);
 	using namespace UE::MovieScene;
 
 	using namespace UE::TakeRecorder;
@@ -1038,7 +1045,7 @@ void UTakeRecorder::InternalTick(float DeltaTime)
 
 void UTakeRecorder::PreRecord()
 {
-	SCOPED_TAKERECORDER_TRACE(UTakeRecorder_PreRecord);
+	SCOPED_TAKERECORDER_TRACE(UTakeRecorder::PreRecord);
 	
 	State = ETakeRecorderState::PreRecord;
 
@@ -1174,7 +1181,7 @@ void UTakeRecorder::PreRecord()
 
 void UTakeRecorder::Start()
 {
-	SCOPED_TAKERECORDER_TRACE(UTakeRecorder_Start);
+	SCOPED_TAKERECORDER_TRACE(UTakeRecorder::Start);
 	using namespace UE::MovieScene;
 
 	FTimecode Timecode = FApp::GetTimecode();
@@ -1256,7 +1263,7 @@ void UTakeRecorder::Start()
 
 	if (!Parameters.bDisableRecordingAndSave)
 	{
-		SCOPED_TAKERECORDER_TRACE(UTakeRecorder_StartRecordingSources);
+		SCOPED_TAKERECORDER_TRACE(UTakeRecorder::StartRecordingSources);
 		
 		FQualifiedFrameTime RecordTime = GetRecordTime();
 
@@ -1299,7 +1306,7 @@ void UTakeRecorder::Cancel()
 
 void UTakeRecorder::StopInternal(const bool bCancelled)
 {
-	SCOPED_TAKERECORDER_TRACE(UTakeRecorder_StopInternal);
+	SCOPED_TAKERECORDER_TRACE(UTakeRecorder::StopInternal);
 	static bool bStoppedRecording = false;
 
 	if (bStoppedRecording)

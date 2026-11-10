@@ -2,5 +2,7 @@
 
 #include "TakeRecorderTracing.h"
 
+#if UE_TAKES_TRACE_ENABLED
 UE_TRACE_CHANNEL_DEFINE(TakeRecorderChannel, "Traces take recording operations for virtual production workflows. Used to track recording sessions, \
 playback operations, and take management activities.");
+#endif // UE_TAKES_TRACE_ENABLED
