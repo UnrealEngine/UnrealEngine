@@ -92,7 +92,6 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Appium.WebDriver" />
-    <PackageReference Include="Magick.NET-Q16-HDRI-AnyCPU" />
     <PackageReference Include="Microsoft.IdentityModel.Tokens" />
     <PackageReference Include="MySql.Data" />
     <PackageReference Include="Newtonsoft.Json" />

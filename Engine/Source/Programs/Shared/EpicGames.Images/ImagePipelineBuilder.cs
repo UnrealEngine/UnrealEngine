@@ -1,14 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using EpicGames.Core;
-using ImageMagick;
-using Microsoft.Extensions.Logging;
 using System;
+using System.IO;
+using EpicGames.Core;
+using Microsoft.Extensions.Logging;
+using SkiaSharp;
 
 namespace EpicGames.Images;
 
 /// <summary>
-/// Performs a set of operations on an existing image
+/// Performs a set of operations on an existing image, with 8 bits per channel, so a 16-bit PNG is saved with 8.
 /// </summary>
 /// <remarks>
 /// Sealed because it owns a disposable image and implements Dispose() without an overridable
@@ -18,7 +19,9 @@ public sealed class ImagePipelineBuilder : IDisposable
 {
 	private static ILogger Logger => Log.Logger;
 
-	private MagickImage? _image = null;
+	private DecodedImage? _image = null;
+	private SKEncodedImageFormat? _format = null;
+	private int? _quality = null;
 
 	/// <summary>
 	/// Opens the image to operate on. If it cannot be read, every subsequent operation is a no-op and the
@@ -29,11 +32,11 @@ public sealed class ImagePipelineBuilder : IDisposable
 	{
 		try
 		{
-			_image = new MagickImage(imagePath);
+			_image = DecodedImage.Load(imagePath);
 		}
-		catch (MagickException ex)
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
 		{
-			Logger.LogError(ex, "Failed to create new MagickImage from {Path}", imagePath);
+			Logger.LogError(ex, "Failed to load an image from {Path}", imagePath);
 		}
 	}
 
@@ -45,13 +48,20 @@ public sealed class ImagePipelineBuilder : IDisposable
 	}
 
 	/// <summary>
-	/// Rotates an image clockwise
+	/// Rotates an image clockwise by a multiple of 90 degrees. Other angles log an error and leave the image unchanged.
 	/// </summary>
 	/// <param name="degrees">Degrees to rotate the image by</param>
 	/// <returns>A reference to <see cref="ImagePipelineBuilder"/></returns>
 	public ImagePipelineBuilder Rotate(double degrees)
 	{
-		_image?.Rotate(degrees);
+		try
+		{
+			_image?.Rotate(degrees);
+		}
+		catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+		{
+			Logger.LogError(ex, "Unable to rotate the image by {Degrees} degrees", degrees);
+		}
 		return this;
 	}
 
@@ -61,7 +71,7 @@ public sealed class ImagePipelineBuilder : IDisposable
 	/// <returns>A reference to <see cref="ImagePipelineBuilder"/></returns>
 	public ImagePipelineBuilder FlipVertically()
 	{
-		_image?.Flip();
+		_image?.FlipVertically();
 		return this;
 	}
 
@@ -71,7 +81,7 @@ public sealed class ImagePipelineBuilder : IDisposable
 	/// <returns>A reference to <see cref="ImagePipelineBuilder"/></returns>
 	public ImagePipelineBuilder FlipHorizontally()
 	{
-		_image?.Flop();
+		_image?.FlipHorizontally();
 		return this;
 	}
 
@@ -89,9 +99,9 @@ public sealed class ImagePipelineBuilder : IDisposable
 
 		try
 		{
-			_image.Scale((uint)(_image.Width * scale), (uint)(_image.Height * scale));
+			_image.Scale(scale);
 		}
-		catch (MagickException ex)
+		catch (InvalidOperationException ex)
 		{
 			Logger.LogError(ex, "Exception encountered when trying to scale the image {Width}x{Height} by {Scale}", _image.Width, _image.Height, scale);
 		}
@@ -105,7 +115,7 @@ public sealed class ImagePipelineBuilder : IDisposable
 	/// <returns>A reference to <see cref="ImagePipelineBuilder"/></returns>
 	public ImagePipelineBuilder CompressionLevel(uint quality)
 	{
-		_image?.Quality = quality;
+		_quality = (int)quality;
 
 		return this;
 	}
@@ -122,7 +132,7 @@ public sealed class ImagePipelineBuilder : IDisposable
 			return false;
 		}
 
-		_image.Format = MagickFormat.Jpeg;
+		_format = SKEncodedImageFormat.Jpeg;
 		return Save(outputPath);
 	}
 
@@ -138,12 +148,13 @@ public sealed class ImagePipelineBuilder : IDisposable
 			return false;
 		}
 
-		_image.Format = MagickFormat.Png;
+		_format = SKEncodedImageFormat.Png;
 		return Save(outputPath);
 	}
 
 	/// <summary>
-	/// Saves the image using it's current format
+	/// Saves the image in the format last chosen by <see cref="SaveAsJpeg"/> or <see cref="SaveAsPng"/>, otherwise the
+	/// one the output extension selects, otherwise its source format.
 	/// </summary>
 	/// <param name="outputPath">Absolute path of the image output</param>
 	/// <returns>True if the image was able to be successfully saved, false otherwise</returns>
@@ -156,10 +167,11 @@ public sealed class ImagePipelineBuilder : IDisposable
 
 		try
 		{
-			_image.Write(outputPath);
+			SKEncodedImageFormat format = _format ?? (DecodedImage.TryGetFormatFromExtension(outputPath, out SKEncodedImageFormat extensionFormat) ? extensionFormat : _image.SourceFormat);
+			_image.Save(outputPath, format, _quality);
 			return true;
 		}
-		catch (MagickException ex)
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
 		{
 			Logger.LogError(ex, "Failed to save image to {Path}", outputPath);
 		}

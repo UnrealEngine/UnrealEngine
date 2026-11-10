@@ -954,7 +954,7 @@ namespace Gauntlet
 
 					SessionRole.MapOverride = TestRole.MapOverride;
 					SessionRole.CompressScreenshots = TestRole.CompressScreenshots;
-					SessionRole.CreateGifFromScreenshots = TestRole.CreateGifFromScreenshots;
+					SessionRole.CreateAnimatedWebPFromScreenshots = TestRole.CreateAnimatedWebPFromScreenshots;
 					SessionRole.RespawnProcessOnUnexpectedExit = TestRole.RespawnProcessOnUnexpectedExit;
 					SessionRole.OnTryToRestoreProcess = TestRole.OnTryToRestoreProcess;
 					SessionRoles.Add(SessionRole);

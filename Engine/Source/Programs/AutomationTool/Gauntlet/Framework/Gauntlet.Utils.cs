@@ -2,8 +2,8 @@
 
 using AutomationTool;
 using EpicGames.Core;
+using EpicGames.Images;
 using Gauntlet.TestTracking;
-using ImageMagick;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
@@ -1880,54 +1880,38 @@ namespace Gauntlet
 			}
 
 
-			public static bool SaveImagesAsGif(IEnumerable<string> FilePaths, string OutPath, uint Delay=100)
+			/// <summary>
+			/// Writes the images as a looping animated WebP.
+			/// </summary>
+			/// <param name="FilePaths">Frames in display order</param>
+			/// <param name="OutPath">Path of the .webp to write</param>
+			/// <param name="Delay">How long each frame shows, in hundredths of a second</param>
+			/// <returns>False if any frame couldn't be read or the file couldn't be written</returns>
+			public static bool SaveImagesAsAnimatedWebP(IEnumerable<string> FilePaths, string OutPath, uint Delay=100)
 			{
 				Log.Verbose("Turning {0} files into {1}", FilePaths.Count(), OutPath);
 				try
 				{
-					using (MagickImageCollection Collection = new MagickImageCollection())
-					{
-						foreach (string File in FilePaths)
-						{
-							int Index = Collection.Count();
-							Collection.Add(File);
-							Collection[Index].AnimationDelay = Delay;
-						}
-
-						// Optionally reduce colors
-						/*QuantizeSettings settings = new QuantizeSettings();
-						settings.Colors = 256;
-						Collection.Quantize(settings);*/
-
-						foreach (MagickImage image in Collection)
-						{
-							image.Resize(640, 0);
-						}
-
-						// Optionally optimize the images (images should have the same size).
-						Collection.Optimize();
-
-						// Save gif
-						Collection.Write(OutPath);
-
-						Log.Verbose("Saved {0}", OutPath);
-					}
+					ImageUtils.SaveImagesAsAnimatedWebP(FilePaths, OutPath, 640, TimeSpan.FromMilliseconds(Delay * 10.0), 90);
+					Log.Verbose("Saved {0}", OutPath);
 				}
 				catch (System.Exception Ex)
 				{
-					Log.Warning("SaveAsGif failed: {0}", Ex);
+					Log.Warning("SaveImagesAsAnimatedWebP failed: {0}", Ex);
 					return false;
 				}
 
 				return true;
 			}
 
-			public static bool SaveImagesAsGif(string InDirectory, string OutPath)
+			/// <summary>
+			/// Writes supported image files directly in a directory, oldest first, as a looping animated WebP.
+			/// </summary>
+			/// <remarks>
+			/// Supported file formats are .jpg, .jpeg, .png and .bmp. Animates at 1FPS.
+			/// </remarks>
+			public static bool SaveImagesAsAnimatedWebP(string InDirectory, string OutPath)
 			{
-				string[] Extensions = new[] { ".jpg", ".jpeg", ".png", ".bmp" };
-
-				DirectoryInfo Di = new DirectoryInfo(InDirectory);
-
 				var Files = GetSupportedFilesAtPath(InDirectory);
 
 				// sort by creation time
@@ -1935,16 +1919,20 @@ namespace Gauntlet
 
 				if (Files.Count() == 0)
 				{
-					Log.Info("Could not find files at {0} to Gif-ify", InDirectory);
+					Log.Info("Could not find files at {0} to animate", InDirectory);
 					return false;
 				}
 
-				return SaveImagesAsGif(Files.Select(F => F.FullName), OutPath);
+				return SaveImagesAsAnimatedWebP(Files.Select(F => F.FullName), OutPath);
 			}
 
+			/// <summary>
+			/// Shrinks the .jpg, .jpeg and .png files directly in a directory to the given width, in place, keeping their
+			/// aspect ratio. BMPs are left alone, since they can be read but not written.
+			/// </summary>
 			public static bool ResizeImages(string InDirectory, uint MaxWidth)
 			{
-				var Files = GetSupportedFilesAtPath(InDirectory);
+				var Files = GetSupportedFilesAtPath(InDirectory).Where(F => !F.Extension.Equals(".bmp", StringComparison.OrdinalIgnoreCase));
 
 				if (Files.Count() == 0)
 				{
@@ -1958,15 +1946,8 @@ namespace Gauntlet
 				{
 					foreach (FileInfo File in Files)
 					{
-						using (MagickImage Image = new MagickImage(File.FullName))
-						{
-							if (Image.Width > MaxWidth)
-							{
-								Image.Resize(MaxWidth, 0);
-								Image.Write(File);
-							}
-						}
-					}				
+						ImageUtils.ResizeImageToMaxWidth(File.FullName, (int)MaxWidth);
+					}
 				}
 				catch (System.Exception Ex)
 				{
@@ -1978,6 +1959,15 @@ namespace Gauntlet
 			}
 
 
+			/// <summary>
+			/// Rewrites the image files directly in a directory in the format OutExtension selects.
+			/// </summary>
+			/// <remarks>
+			/// Supported file formats for inputs are .jpg, .jpeg, .png and .bmp.
+			/// JPEGs are written at quality 92 with full-resolution chroma.
+			/// </remarks>
+			/// <param name="OutExtension">Any of <c>jpg</c>, <c>jpeg</c>, <c>png</c>, or <c>webp</c>.</param>
+			/// <exception cref="NotSupportedException">OutExtension isn't one of the supported formats; no files are deleted.</exception>
 			public static bool ConvertImages(string InDirectory, string OutDirectory, string OutExtension, bool DeleteOriginals)
 			{
 				var Files = GetSupportedFilesAtPath(InDirectory);
@@ -1995,18 +1985,15 @@ namespace Gauntlet
 					List<FileInfo> FilesToCleanUp = new List<FileInfo>();
 					foreach (FileInfo File in Files)
 					{
-						using (MagickImage Image = new MagickImage(File.FullName))
+						string OutFile = Path.Combine(OutDirectory, File.Name);
+						OutFile = Path.ChangeExtension(OutFile, OutExtension);
+						// If we're trying to convert something to itself in place, skip the step.
+						if (OutFile != File.FullName)
 						{
-							string OutFile = Path.Combine(OutDirectory, File.Name);
-							OutFile = Path.ChangeExtension(OutFile, OutExtension);
-							// If we're trying to convert something to itself in place, skip the step.
-							if (OutFile != File.FullName)
+							ImageUtils.ConvertImage(File.FullName, OutFile);
+							if (DeleteOriginals)
 							{
-								Image.Write(OutFile);
-								if (DeleteOriginals)
-								{
-									FilesToCleanUp.Add(File);
-								}
+								FilesToCleanUp.Add(File);
 							}
 						}
 					}
@@ -2015,6 +2002,10 @@ namespace Gauntlet
 					{
 						SystemHelpers.Delete(File);
 					}
+				}
+				catch (NotSupportedException)
+				{
+					throw;
 				}
 				catch (Exception Ex)
 				{

@@ -10,7 +10,7 @@ using System.Net;
 using System.Threading;
 using System.Drawing;
 using UnrealBuildTool;
-using ImageMagick;
+using EpicGames.Images;
 
 namespace Gauntlet.SelfTest
 {
@@ -260,7 +260,7 @@ namespace Gauntlet.SelfTest
 
 			Client.AdditionalArtifactDirectories.Add(EIntendedBaseCopyDirectory.Build);
 
-			// Create a couple images for the client - these should get converted to a .gif
+			// Create a couple images for the client - these should get converted to .jpgs and an animated .webp
 			DirectoryInfo ScreenshotDirectory = new(Path.Combine(ClientArtifactSource.FullName, "Screenshots", "Windows"));
 			FileInfo RedImage = CreateDummyPNGInDirectory("Red", ScreenshotDirectory);
 			FileInfo BlueImage = CreateDummyPNGInDirectory("Blue", ScreenshotDirectory);
@@ -298,11 +298,11 @@ namespace Gauntlet.SelfTest
 			FileInfo ClientBasicFile = new(Path.Combine(ClientDirectory.FullName, ClientDummyFileName));
 			FileInfo ClientBuildFile = new(Path.Combine(ClientDirectory.FullName, "Build", ClientBuildFileName));
 
-			// We should see the .pngs were converted to .jpgs and a .gif file in the root directory
+			// We should see the .pngs were converted to .jpgs and a .webp file in the root directory
 			DirectoryInfo ScreenshotDirectory = new(Path.Combine(ClientDirectory.FullName, "Screenshots", "Windows"));
 			FileInfo RedImage = new(Path.Combine(ScreenshotDirectory.FullName, "Red.jpg"));
 			FileInfo BlueImage = new(Path.Combine(ScreenshotDirectory.FullName, "Blue.jpg"));
-			FileInfo TestGif = new(Path.Combine(ClientDirectory.FullName, "ClientTest.gif"));
+			FileInfo TestAnimation = new(Path.Combine(ClientDirectory.FullName, "ClientTest.webp"));
 
 			FileInfo ServerCrashReporterFile = new(Path.Combine(ServerDirectory.FullName, TruncatedCrashReporterPath, ServerCrashReporterFileName));
 			FileInfo ServerBasicFile = new(Path.Combine(ServerDirectory.FullName, ServerDummyFileName));
@@ -316,7 +316,7 @@ namespace Gauntlet.SelfTest
 			{
 				ClientCrashReporterFile, ClientBasicFile, ClientBuildFile, ClientLog,
 				ServerCrashReporterFile, ServerBasicFile, ServerBuildFile, ServerLog,
-				RedImage, BlueImage, TestGif,
+				RedImage, BlueImage, TestAnimation,
 			};
 
 			bool bSucceeded = true;
@@ -379,11 +379,7 @@ namespace Gauntlet.SelfTest
 
 			string ImagePath = Path.Combine(Directory.FullName, BrushColor + ".png");
 			Color NamedColor = Color.FromName(BrushColor);
-			using (MagickImage Image = new MagickImage(MagickColor.FromRgb(NamedColor.R, NamedColor.G, NamedColor.B), 16, 16))
-			{
-				Image.Format = MagickFormat.Png;
-				Image.Write(ImagePath);
-			}
+			ImageUtils.SaveSolidColorImage(ImagePath, 16, 16, NamedColor.R, NamedColor.G, NamedColor.B);
 
 			return new FileInfo(ImagePath);
 		}

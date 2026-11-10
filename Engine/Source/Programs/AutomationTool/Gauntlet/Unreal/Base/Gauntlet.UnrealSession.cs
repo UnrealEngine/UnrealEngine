@@ -160,9 +160,9 @@ namespace Gauntlet
 		public bool CompressScreenshots { get; set; }
 		
 		/// <summary>
-		/// Whether this role will create a gif from screenshots produced as artifacts
+		/// Whether this role will create an animated WebP from screenshots produced as artifacts.
 		/// </summary>
-		public bool CreateGifFromScreenshots { get; set; }
+		public bool CreateAnimatedWebPFromScreenshots { get; set; }
 
 		/// <summary>
 		/// Whether or not this role should skip the cleaning of its device's artifact between each test run
@@ -211,7 +211,7 @@ namespace Gauntlet
 		/// <param name="InConfiguration"></param>
 		/// <param name="InCommandLine"></param>
 		/// <param name="InOptions"></param>
-		public UnrealSessionRole(UnrealTargetRole InType, UnrealTargetPlatform? InPlatform, UnrealTargetConfiguration InConfiguration, string InCommandLine = null, IConfigOption<UnrealAppConfig> InOptions = null, bool CompressScreenshots = true, bool CreateGifFromScreenshots = true)
+		public UnrealSessionRole(UnrealTargetRole InType, UnrealTargetPlatform? InPlatform, UnrealTargetConfiguration InConfiguration, string InCommandLine = null, IConfigOption<UnrealAppConfig> InOptions = null, bool CompressScreenshots = true, bool CreateAnimatedWebPFromScreenshots = true)
 		{
 			RoleType = InType;
 
@@ -274,7 +274,7 @@ namespace Gauntlet
 			CommandLineParams = new GauntletCommandLine();
 			RoleModifier = ERoleModifier.None;
 			this.CompressScreenshots = CompressScreenshots;
-			this.CreateGifFromScreenshots = CreateGifFromScreenshots;
+			this.CreateAnimatedWebPFromScreenshots = CreateAnimatedWebPFromScreenshots;
 		}
 
         /// <summary>
@@ -1494,10 +1494,10 @@ namespace Gauntlet
 					// Perform the copy
 					try
 					{
-						// Save screenshots and create a gif when not running a server
+						// Save screenshots and create an animated WebP when not running a server
 						if (!InRunningRole.Role.RoleType.IsServer())
 						{
-							SaveScreenshots(RoleName, SourceDirectory.FullName, DestinationDirectory.FullName, InRunningRole.Role.CompressScreenshots, InRunningRole.Role.CreateGifFromScreenshots);
+							SaveScreenshots(RoleName, SourceDirectory.FullName, DestinationDirectory.FullName, InRunningRole.Role.CompressScreenshots, InRunningRole.Role.CreateAnimatedWebPFromScreenshots);
 						}
 						
 						// Copy remaining artifacts
@@ -2339,7 +2339,7 @@ namespace Gauntlet
 			return new UnrealSessionInstance(RoleInstances.ToArray(), DeferredRolesToInstalls);
 		}
 
-		private void SaveScreenshots(string RoleName, string SourceDirectory, string DestinationDirectory, bool bCompressImages, bool bCreateGif)
+		private void SaveScreenshots(string RoleName, string SourceDirectory, string DestinationDirectory, bool bCompressImages, bool bCreateAnimation)
 		{
 			try
 			{
@@ -2347,7 +2347,7 @@ namespace Gauntlet
 
 				if (string.IsNullOrEmpty(ScreenshotPath) || !Directory.Exists(ScreenshotPath))
 				{
-					Log.Verbose("Could not locate Screenshots subdirectory in artifact path {ArtifactPath}. Skipping GIF creation", SourceDirectory);
+					Log.Verbose("Could not locate Screenshots subdirectory in artifact path {ArtifactPath}. Skipping animated WebP creation", SourceDirectory);
 					return;
 				}
 
@@ -2369,7 +2369,7 @@ namespace Gauntlet
 					.EnumerateDirectories()
 					.Concat(Enumerable.Repeat(ImageStage, 1));
 
-				// Compress the images and convert them to a gif
+				// Compress the images and convert them to an animated WebP
 				foreach (DirectoryInfo ImageDirectory in ImageDirectories)
 				{
 					FileInfo[] Files = ImageDirectory.GetFiles();
@@ -2380,12 +2380,12 @@ namespace Gauntlet
 							Image.ConvertImages(ImageDirectory.FullName, ImageDirectory.FullName, "jpg", true);
 						}
 
-						string GifPath = GenerateNotTakenFilePath(Path.Combine(DestinationDirectory, RoleName + "Test.gif"));
-						if (bCreateGif)
+						string AnimationPath = GenerateNotTakenFilePath(Path.Combine(DestinationDirectory, RoleName + "Test.webp"));
+						if (bCreateAnimation)
 						{
-							if (Image.SaveImagesAsGif(ImageDirectory.FullName, GifPath))
+							if (Image.SaveImagesAsAnimatedWebP(ImageDirectory.FullName, AnimationPath))
 							{
-								Log.Info("Saved gif to {0}", GifPath);
+								Log.Info("Saved animated WebP to {0}", AnimationPath);
 							}
 						}
 					}
@@ -2402,7 +2402,7 @@ namespace Gauntlet
 			}
 			catch (Exception Ex)
 			{
-				Log.Info("Failed to downsize and gif-ify images! {0}", Ex.Message);
+				Log.Info("Failed to compress and animate screenshots! {0}", Ex.Message);
 			}
 		}
 

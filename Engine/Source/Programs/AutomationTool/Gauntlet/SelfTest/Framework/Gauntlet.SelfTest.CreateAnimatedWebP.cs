@@ -10,22 +10,22 @@ using System.Threading.Tasks;
 namespace Gauntlet.SelfTest
 {
 	[TestGroup("Framework")]
-	class CreateGif : BaseTestNode
+	class CreateAnimatedWebP : BaseTestNode
 	{
 		public override void TickTest()
 		{
 			string ImagePath = Path.Combine(Environment.CurrentDirectory, @"Engine\Source\Programs\AutomationTool\Gauntlet\SelfTest\TestData\GifTest");
 
-			string OutPath = Path.Combine(Path.GetTempPath(), "Test.gif");
+			string OutPath = Path.Combine(Path.GetTempPath(), "Test.webp");
 
-			bool Success = Utils.Image.SaveImagesAsGif(ImagePath, OutPath);
+			bool Success = Utils.Image.SaveImagesAsAnimatedWebP(ImagePath, OutPath);
 
 			if (Success)
 			{
 				File.Delete(OutPath);
 			}
 
-			MarkComplete(Success ? TestResult.Passed : TestResult.Failed);		
+			MarkComplete(Success ? TestResult.Passed : TestResult.Failed);
 		}
 	}
 }
