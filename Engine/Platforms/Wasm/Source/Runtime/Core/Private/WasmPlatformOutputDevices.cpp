@@ -9,10 +9,13 @@
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformStackWalk.h"
 #include "HAL/PlatformTime.h"
+#include "Logging/StructuredLog.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/CommandLine.h"
 #include "Misc/OutputDeviceError.h"
+#include "Misc/OutputDeviceHelper.h"
 #include "Misc/OutputDeviceRedirector.h"
+#include "Misc/OutputDeviceStdOut.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include <emscripten/emscripten.h>
@@ -62,6 +65,78 @@ namespace
 			GLogConsole = nullptr;
 		}
 	};
+
+#if UE_ALLOW_ENGINE_STDIO_OUTPUT
+	/**
+	 * -stdout on the web. The engine loop installs FOutputDeviceStdOutput for -stdout only on desktop platforms (and, in an
+	 * engine target, for a run that is not a regular client: a commandlet), while GWarn stops its console echo whenever
+	 * -stdout is given. Other non-desktop platforms keep FOutputDeviceDebug, which then still prints every line; the
+	 * web compiles it out (USE_DEBUG_LOGGING 0), so a game or program started with -stdout printed nothing to the console.
+	 * This prints what FOutputDeviceStdOutput prints in text mode (OutputDeviceStdOut.cpp): lines up to Display, up to
+	 * Log with -AllowStdOutLogVerbosity, every verbosity with -FullStdOutLogOutput, formatted by AppendFormatLogLine with
+	 * GPrintLogTimes. It writes through LocalPrint instead of stdout: a worker's stdout reaches the browser console through
+	 * the browser main thread, which during long main-thread work delivers it seconds late. Unbuffered, so lines print on
+	 * the thread that logs, in order with the other LocalPrint output. FOutputDeviceStdOutput itself is final.
+	 */
+	class FWasmStdOutputDevice final : public FOutputDevice
+	{
+	public:
+		FWasmStdOutputDevice()
+		{
+			if (FParse::Param(FCommandLine::Get(), TEXT("AllowStdOutLogVerbosity")))
+			{
+				AllowedLogVerbosity = ELogVerbosity::Log;
+			}
+			if (FParse::Param(FCommandLine::Get(), TEXT("FullStdOutLogOutput")))
+			{
+				AllowedLogVerbosity = ELogVerbosity::All;
+			}
+		}
+
+		virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override
+		{
+			Serialize(V, Verbosity, Category, -1.0);
+		}
+
+		virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category, double Time) override
+		{
+			// As FOutputDeviceStdOutput: the verbosity as given (SetColor is above every allowed level)
+			if (Verbosity <= AllowedLogVerbosity)
+			{
+				TStringBuilder<512> Line;
+				FOutputDeviceHelper::AppendFormatLogLine(Line, Verbosity, Category, V, GPrintLogTimes, Time);
+				FPlatformMisc::LocalPrint(*Line);
+			}
+		}
+
+		virtual void SerializeRecord(const UE::FLogRecord& Record) override
+		{
+			// Checked before the record is formatted; the base formats it and calls Serialize, as FOutputDeviceStdOutput does
+			if (Record.GetVerbosity() <= AllowedLogVerbosity)
+			{
+				FOutputDevice::SerializeRecord(Record);
+			}
+		}
+
+		virtual bool CanBeUsedOnAnyThread() const override
+		{
+			return true;
+		}
+
+		virtual bool CanBeUsedOnMultipleThreads() const override
+		{
+			return true;
+		}
+
+		virtual bool CanBeUsedOnPanicThread() const override
+		{
+			return true;
+		}
+
+	private:
+		ELogVerbosity::Type AllowedLogVerbosity = ELogVerbosity::Display;
+	};
+#endif
 
 	/** The chosen log file's probe handle, kept open for the process: on OPFS it holds the file's one writer slot */
 	int GHeldLogFd = -1;
@@ -170,6 +245,31 @@ FString FWasmOutputDevices::GetAbsoluteLogFilename()
 		return Result;
 	}();
 	return Chosen;
+}
+
+void FWasmOutputDevices::SetupOutputDevices()
+{
+	FGenericPlatformOutputDevices::SetupOutputDevices();
+#if UE_ALLOW_ENGINE_STDIO_OUTPUT
+	// One stdout device per run: the engine loop's own fallback (engine targets only) installs FOutputDeviceStdOutput for a
+	// commandlet, so a commandlet gets nothing here; a game or a program gets this one (a commandlet named only by a bare
+	// token is found after this point, so it would get both)
+	if (FParse::Param(FCommandLine::Get(), TEXT("stdout")) && !IsRunningCommandlet())
+	{
+		const FString JsonEnv = FPlatformMisc::GetEnvironmentVariable(TEXT("UE_LOG_JSON_TO_STDOUT"));
+		if (FParse::Param(FCommandLine::Get(), TEXT("JsonStdOut")) || (!JsonEnv.IsEmpty() && FCString::Atoi(*JsonEnv) != 0))
+		{
+			// JSON lines are for a reader of stdout, not the console: FOutputDeviceStdOutput writes them as on desktop
+			static FOutputDeviceStdOutput JsonStdOut;
+			GLog->AddOutputDevice(&JsonStdOut);
+		}
+		else
+		{
+			static FWasmStdOutputDevice StdOut;
+			GLog->AddOutputDevice(&StdOut);
+		}
+	}
+#endif
 }
 
 FOutputDeviceError* FWasmOutputDevices::GetError()
