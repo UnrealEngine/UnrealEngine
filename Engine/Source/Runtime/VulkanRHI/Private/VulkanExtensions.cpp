@@ -1361,31 +1361,42 @@ public:
 		AddToPNext(PhysicalDeviceFeatures2, BufferDeviceAddressFeatures);
 	}
 
-	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	bool AreRequirementsPassed(bool bSupportsBufferDeviceAddress, bool bSupportsBufferDeviceAddressCaptureReplay)
 	{
-		bRequirementsPassed = (BufferDeviceAddressFeatures.bufferDeviceAddress == VK_TRUE);
-
 		// GFXReconstruct capture requires this feature, and it is otherwise invisible until gfxrecon-replay aborts.
-		const bool bCaptureReplaySupported = (BufferDeviceAddressFeatures.bufferDeviceAddressCaptureReplay == VK_TRUE);
 		UE_LOGF(LogVulkanRHI, Display,
-			"VK_KHR_buffer_device_address: bufferDeviceAddress=%d bufferDeviceAddressCaptureReplay=%d "
-			"(r.Vulkan.AllowBufferDeviceAddress=%d)",
-			(int32)BufferDeviceAddressFeatures.bufferDeviceAddress, (int32)bCaptureReplaySupported,
+			"VK_KHR_buffer_device_address: bufferDeviceAddress=%d bufferDeviceAddressCaptureReplay=%d (r.Vulkan.AllowBufferDeviceAddress=%d)",
+			bSupportsBufferDeviceAddress ? 1 : 0, bSupportsBufferDeviceAddressCaptureReplay ? 1 : 0,
 			GVulkanAllowBufferDeviceAddressCVar.GetValueOnAnyThread());
+
+		if (!bSupportsBufferDeviceAddress)
+		{
+			return false;
+		}
 
 		const int32 AllowMode = GVulkanAllowBufferDeviceAddressCVar.GetValueOnAnyThread();
 		if (AllowMode == 0)
 		{
-			bRequirementsPassed = false;
+			return false;
 		}
-		else if (AllowMode == 2 && bRequirementsPassed && !bCaptureReplaySupported)
+		else if (AllowMode == 2 && !bSupportsBufferDeviceAddressCaptureReplay)
 		{
 			// Requested capture-replay-safe operation but the driver cannot provide it.
 			UE_LOGF(LogVulkanRHI, Warning,
 				"Declining VK_KHR_buffer_device_address: r.Vulkan.AllowBufferDeviceAddress=2 requires "
 				"bufferDeviceAddressCaptureReplay, which this driver does not support.");
-			bRequirementsPassed = false;
+			return false;
 		}
+
+		return true;
+	}
+
+	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		bRequirementsPassed = AreRequirementsPassed(
+			(BufferDeviceAddressFeatures.bufferDeviceAddress == VK_TRUE), 
+			(BufferDeviceAddressFeatures.bufferDeviceAddressCaptureReplay == VK_TRUE)
+		);
 
 		ExtensionFlags.HasBufferDeviceAddress = bRequirementsPassed;
 	}
@@ -1400,12 +1411,24 @@ public:
 
 	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		bRequirementsPassed = (PhysicalDeviceFeatures.GetCore12().bufferDeviceAddress == VK_TRUE);
+		bRequirementsPassed = AreRequirementsPassed(
+			(PhysicalDeviceFeatures.GetCore12().bufferDeviceAddress == VK_TRUE),
+			(PhysicalDeviceFeatures.GetCore12().bufferDeviceAddressCaptureReplay == VK_TRUE)
+		);
+
 		ExtensionFlags.HasBufferDeviceAddress = bRequirementsPassed;
 
 		if (ExtensionFlags.HasBufferDeviceAddress)
 		{
 			SET_CORE_FUNCTION_POINTER_FOR_KHR(vkGetBufferDeviceAddress);
+		}
+		else
+		{
+			// Disable the bits if we disable it
+			VkPhysicalDeviceVulkan12Features& Vulkan12Features = const_cast<VkPhysicalDeviceVulkan12Features&>(PhysicalDeviceFeatures.GetCore12());
+			Vulkan12Features.bufferDeviceAddress = VK_FALSE;
+			Vulkan12Features.bufferDeviceAddressCaptureReplay = VK_FALSE;
+			Vulkan12Features.bufferDeviceAddressMultiDevice = VK_FALSE;
 		}
 	}
 
