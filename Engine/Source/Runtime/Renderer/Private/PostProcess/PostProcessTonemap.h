@@ -39,6 +39,29 @@ struct FSDRSceneToHDRInputs
 
 FScreenPassTexture AddSDRSceneToHDRPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FSDRSceneToHDRInputs& Inputs);
 
+/** HDR output where after-tonemap post-process materials see SDR-referred values; see r.HDR.SDRReferredAfterTonemapMaterials. */
+bool IsSDRReferredAfterTonemapMaterials(const FSceneViewFamily& Family);
+
+/** Converts the HDR tonemapper output to extended nonlinear sRGB (sRGB primaries, 1 = paper white) in a float target. In mode 1, also writes the per-pixel cap to OutClipCeiling when given. */
+FScreenPassTexture AddAfterTonemapMaterialsToSDRPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& SceneColor, FScreenPassTexture* OutClipCeiling = nullptr);
+
+struct FAfterTonemapMaterialsToHDRInputs
+{
+	// [Optional] Render to the specified output. If invalid, a new texture is created and returned.
+	FScreenPassRenderTarget OverrideOutput;
+
+	// [Required] Output of the after-tonemap material chain, in extended nonlinear sRGB.
+	FScreenPassTexture SceneColor;
+
+	// [Optional] Mode 1 per-pixel cap from AddAfterTonemapMaterialsToSDRPass. If invalid, the output is not capped.
+	FScreenPassTexture ClipCeiling;
+
+	// [Required] Format of the display-encoded target the tonemapper wrote, used when no override output is given.
+	EPixelFormat OutputFormat = PF_Unknown;
+};
+
+FScreenPassTexture AddAfterTonemapMaterialsToHDRPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FAfterTonemapMaterialsToHDRInputs& Inputs);
+
 static void GrainRandomFromFrame(FVector3f* RESTRICT const Constant, uint32 FrameNumber)
 {
 	Constant->X = Halton(FrameNumber & 1023, 2);

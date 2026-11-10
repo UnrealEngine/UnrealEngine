@@ -582,6 +582,7 @@ void AddPostProcessingPasses(
 		FXAA,
 		SMAA,
 		PostProcessMaterialAfterTonemapping,
+		AfterTonemapMaterialsToHDR,
 		SDRSceneToHDR,
 		VisualizeLumenScene,
 		VisualizeMegaLights,
@@ -647,6 +648,7 @@ void AddPostProcessingPasses(
 		TEXT("FXAA"),
 		TEXT("SMAA"),
 		TEXT("PostProcessMaterial (SceneColorAfterTonemapping)"),
+		TEXT("AfterTonemapMaterialsToHDR"),
 		TEXT("SDRSceneToHDR"),
 		TEXT("VisualizeLumenScene"),
 		TEXT("VisualizeMegaLights"),
@@ -882,6 +884,7 @@ void AddPostProcessingPasses(
 		PassSequence.SetEnabled(EPass::FXAA, AntiAliasingMethod == AAM_FXAA);
 		PassSequence.SetEnabled(EPass::SMAA, AntiAliasingMethod == AAM_SMAA);
 		PassSequence.SetEnabled(EPass::PostProcessMaterialAfterTonemapping, PostProcessMaterialAfterTonemappingChain.Num() != 0 || bVisualizeGBuffer);
+		PassSequence.SetEnabled(EPass::AfterTonemapMaterialsToHDR, bTonemapEnabled && !PostProcessMaterialAfterTonemappingChain.IsEmpty() && !bVisualizeGBuffer && IsSDRReferredAfterTonemapMaterials(*View.Family));
 		PassSequence.SetEnabled(EPass::SDRSceneToHDR, bTonemapEnabled && IsSDRSceneInHDROutput(*View.Family));
 		PassSequence.SetEnabled(EPass::VisualizeDepthOfField, bVisualizeDepthOfField);
 		PassSequence.SetEnabled(EPass::VisualizeLocalExposure, EngineShowFlags.VisualizeLocalExposure);
@@ -1775,16 +1778,40 @@ void AddPostProcessingPasses(
 		SceneColor = AddAfterPass(EPass::SMAA, SceneColor);
 
 		// Post Process Material Chain - After Tonemapping
+		FScreenPassTexture AfterTonemapMaterialsClipCeiling;
+		FScreenPassTexture PostTonemapHDRColorInput = SceneColorAfterTonemap;
+		EPixelFormat AfterTonemapMaterialsOutputFormat = PF_Unknown;
+		if (PassSequence.IsEnabled(EPass::AfterTonemapMaterialsToHDR))
+		{
+			const bool bSceneColorIsTonemapOutput = SceneColor.Texture == SceneColorAfterTonemap.Texture;
+			AfterTonemapMaterialsOutputFormat = SceneColor.Texture->Desc.Format;
+			SceneColor = AddAfterTonemapMaterialsToSDRPass(GraphBuilder, View, SceneColor, &AfterTonemapMaterialsClipCeiling);
+
+			// RDG culls this conversion when no material in the chain reads PostTonemapHDRColor.
+			PostTonemapHDRColorInput = bSceneColorIsTonemapOutput ? SceneColor : AddAfterTonemapMaterialsToSDRPass(GraphBuilder, View, SceneColorAfterTonemap);
+		}
+
 		if (PassSequence.IsEnabled(EPass::PostProcessMaterialAfterTonemapping))
 		{
 			FScreenPassTextureSlice InSceneColorSlice = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor);
 			FPostProcessMaterialInputs PassInputs = GetPostProcessMaterialInputs(InSceneColorSlice);
 			PassSequence.AcceptOverrideIfLastPass(EPass::PostProcessMaterialAfterTonemapping, PassInputs.OverrideOutput);
 			PassInputs.SetInput(GraphBuilder, EPostProcessMaterialInput::PreTonemapHDRColor, FScreenPassTexture::CopyFromSlice(GraphBuilder, SceneColorBeforeTonemapSlice));
-			PassInputs.SetInput(GraphBuilder, EPostProcessMaterialInput::PostTonemapHDRColor, SceneColorAfterTonemap);
+			PassInputs.SetInput(GraphBuilder, EPostProcessMaterialInput::PostTonemapHDRColor, PostTonemapHDRColorInput);
 			PassInputs.SceneTextures = GetSceneTextureShaderParameters(Inputs.SceneTextures);
 
 			SceneColor = ApplyPostProcessMaterials(BL_SceneColorAfterTonemapping, PassInputs, PostProcessMaterialAfterTonemappingChain, SceneColor);
+		}
+
+		if (PassSequence.IsEnabled(EPass::AfterTonemapMaterialsToHDR))
+		{
+			FAfterTonemapMaterialsToHDRInputs PassInputs;
+			PassSequence.AcceptOverrideIfLastPass(EPass::AfterTonemapMaterialsToHDR, PassInputs.OverrideOutput);
+			PassInputs.SceneColor = SceneColor;
+			PassInputs.ClipCeiling = AfterTonemapMaterialsClipCeiling;
+			PassInputs.OutputFormat = AfterTonemapMaterialsOutputFormat;
+
+			SceneColor = AddAfterTonemapMaterialsToHDRPass(GraphBuilder, View, PassInputs);
 		}
 
 		if (PassSequence.IsEnabled(EPass::SDRSceneToHDR))
@@ -1842,6 +1869,7 @@ void AddPostProcessingPasses(
 		PassSequence.SetEnabled(EPass::FXAA, false);
 		PassSequence.SetEnabled(EPass::SMAA, false);
 		PassSequence.SetEnabled(EPass::PostProcessMaterialAfterTonemapping, false);
+		PassSequence.SetEnabled(EPass::AfterTonemapMaterialsToHDR, false);
 		PassSequence.SetEnabled(EPass::SDRSceneToHDR, false);
 		PassSequence.SetEnabled(EPass::VisualizeDepthOfField, false);
 		PassSequence.SetEnabled(EPass::VisualizeLocalExposure, false);
@@ -2885,6 +2913,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 		FXAA,
 		SMAA,
 		PostProcessMaterialAfterTonemapping,
+		AfterTonemapMaterialsToHDR,
 		SDRSceneToHDR,
 		VisualizeHDR,
 		HighResolutionScreenshotMask,
@@ -2934,6 +2963,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 		TEXT("Tonemap"),
 		TEXT("PostProcessMaterial (AfterTonemapping)"),
 		TEXT("FXAA"),
+		TEXT("AfterTonemapMaterialsToHDR"),
 		TEXT("SDRSceneToHDR"),
 		TEXT("VisualizeHDR"),
 		TEXT("HighResolutionScreenshotMask"),
@@ -3149,6 +3179,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 		PassSequence.SetEnabled(EPass::FXAA, View.AntiAliasingMethod == AAM_FXAA);
 		PassSequence.SetEnabled(EPass::SMAA, View.AntiAliasingMethod == AAM_SMAA);
 		PassSequence.SetEnabled(EPass::PostProcessMaterialAfterTonemapping, PostProcessMaterialAfterTonemappingChain.Num() != 0);
+		PassSequence.SetEnabled(EPass::AfterTonemapMaterialsToHDR, bUseToneMapper && !PostProcessMaterialAfterTonemappingChain.IsEmpty() && !bVisualizeGBuffer && IsSDRReferredAfterTonemapMaterials(*View.Family));
 		PassSequence.SetEnabled(EPass::SDRSceneToHDR, bUseToneMapper && IsSDRSceneInHDROutput(*View.Family));
 		PassSequence.SetEnabled(EPass::VisualizeHDR, bVisualizeHDR);
 
@@ -3653,6 +3684,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 		PassSequence.SetEnabled(EPass::FXAA, false);
 		PassSequence.SetEnabled(EPass::SMAA, false);
 		PassSequence.SetEnabled(EPass::PostProcessMaterialAfterTonemapping, false);
+		PassSequence.SetEnabled(EPass::AfterTonemapMaterialsToHDR, false);
 		PassSequence.SetEnabled(EPass::SDRSceneToHDR, false);
 		PassSequence.SetEnabled(EPass::VisualizeHDR, false);
 		PassSequence.Finalize();
@@ -3776,9 +3808,28 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 
 		SceneColor = AddAfterPass(EPass::SMAA, SceneColor);
 
+		FScreenPassTexture AfterTonemapMaterialsClipCeiling;
+		EPixelFormat AfterTonemapMaterialsOutputFormat = PF_Unknown;
+		if (PassSequence.IsEnabled(EPass::AfterTonemapMaterialsToHDR))
+		{
+			AfterTonemapMaterialsOutputFormat = SceneColor.Texture->Desc.Format;
+			SceneColor = AddAfterTonemapMaterialsToSDRPass(GraphBuilder, View, SceneColor, &AfterTonemapMaterialsClipCeiling);
+		}
+
 		if (PassSequence.IsEnabled(EPass::PostProcessMaterialAfterTonemapping))
 		{
 			AddPostProcessMaterialPass(BL_SceneColorAfterTonemapping);
+		}
+
+		if (PassSequence.IsEnabled(EPass::AfterTonemapMaterialsToHDR))
+		{
+			FAfterTonemapMaterialsToHDRInputs PassInputs;
+			PassSequence.AcceptOverrideIfLastPass(EPass::AfterTonemapMaterialsToHDR, PassInputs.OverrideOutput);
+			PassInputs.SceneColor = SceneColor;
+			PassInputs.ClipCeiling = AfterTonemapMaterialsClipCeiling;
+			PassInputs.OutputFormat = AfterTonemapMaterialsOutputFormat;
+
+			SceneColor = AddAfterTonemapMaterialsToHDRPass(GraphBuilder, View, PassInputs);
 		}
 
 		if (PassSequence.IsEnabled(EPass::SDRSceneToHDR))

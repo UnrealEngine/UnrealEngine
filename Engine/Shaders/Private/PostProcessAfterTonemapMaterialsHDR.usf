@@ -1,0 +1,92 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Common.ush"
+#include "ScreenPass.ush"
+#include "TonemapCommon.ush"
+
+#ifndef WRITE_CLIP_CEILING
+#define WRITE_CLIP_CEILING 0
+#endif
+
+#ifndef CLIP_TO_SDR_WHITE
+#define CLIP_TO_SDR_WHITE 0
+#endif
+
+SCREEN_PASS_TEXTURE_VIEWPORT(Input)
+SCREEN_PASS_TEXTURE_VIEWPORT(ClipCeiling)
+
+Texture2D Input_Texture;
+SamplerState Input_Sampler;
+
+Texture2D ClipCeiling_Texture;
+SamplerState ClipCeiling_Sampler;
+
+FScreenTransform SvPositionToInputTextureUV;
+FScreenTransform SvPositionToClipCeilingTextureUV;
+float PaperWhiteNits;
+uint OutputGamut;
+uint bOutputScRGB;
+
+// Preserve negative values and values above paper white.
+float3 LinearToExtendedSRGB(float3 LinearColor)
+{
+	const float3 Magnitude = abs(LinearColor);
+	return sign(LinearColor) * select(Magnitude > .0031308, 1.055 * pow(Magnitude, 1. / 2.4) - .055, Magnitude * 12.92);
+}
+
+float3 ExtendedSRGBToLinear(float3 EncodedColor)
+{
+	const float3 Magnitude = abs(EncodedColor);
+	return sign(EncodedColor) * select(Magnitude > .04045, pow((Magnitude + .055) / 1.055, 2.4), Magnitude / 12.92);
+}
+
+float3x3 OutputGamutToSRGBMatrix(uint InOutputGamut)
+{
+	const float3x3 OutputWhite_2_D65 = (GetWhiteStandard(InOutputGamut) == WhiteStandard_D60) ? D60_2_D65_CAT : float3x3(1, 0, 0, 0, 1, 0, 0, 0, 1);
+	return mul(XYZ_2_sRGB_MAT, mul(OutputWhite_2_D65, RGBtoXYZMatrix(InOutputGamut)));
+}
+
+void ToSDRPS(
+	float4 SvPosition : SV_POSITION,
+	out float4 OutColor : SV_Target0
+#if WRITE_CLIP_CEILING
+	, out float OutClipCeiling : SV_Target1
+#endif
+	)
+{
+	const float2 UV = ApplyScreenTransform(SvPosition.xy, SvPositionToInputTextureUV);
+	const float4 SceneColor = Texture2DSample(Input_Texture, Input_Sampler, UV);
+
+	// Tonemapper dithering can push PQ black below 0, which the PQ curve turns into NaN.
+	const float3 OutputGamutNits = (bOutputScRGB != 0) ? SceneColor.rgb * UE_SCRGB_WHITE_NITS : ST2084ToLinear(max(SceneColor.rgb, 0.));
+	const float3 LinearSRGBNits = mul(OutputGamutToSRGBMatrix(OutputGamut), OutputGamutNits);
+
+	const float3 Linear = LinearSRGBNits / PaperWhiteNits;
+	OutColor.rgb = LinearToExtendedSRGB(Linear);
+	OutColor.a = SceneColor.a;
+
+#if WRITE_CLIP_CEILING
+	// Cap the final output at paper white or the original pixel's brightest channel.
+	// Highlights moved onto darker pixels may clip.
+	OutClipCeiling = max(max3(Linear.r, Linear.g, Linear.b), 1.);
+#endif
+}
+
+void ToHDRPS(
+	float4 SvPosition : SV_POSITION,
+	out float4 OutColor : SV_Target0)
+{
+	const float2 UV = ApplyScreenTransform(SvPosition.xy, SvPositionToInputTextureUV);
+	const float4 SceneColor = Texture2DSample(Input_Texture, Input_Sampler, UV);
+
+	float3 Linear = ExtendedSRGBToLinear(SceneColor.rgb);
+
+#if CLIP_TO_SDR_WHITE
+	const float2 ClipCeilingUV = ApplyScreenTransform(SvPosition.xy, SvPositionToClipCeilingTextureUV);
+	Linear = min(Linear, Texture2DSample(ClipCeiling_Texture, ClipCeiling_Sampler, ClipCeilingUV).r);
+#endif
+
+	const float3 OutputGamutNits = mul(sRGBToOutputGamutMatrix(OutputGamut), Linear * PaperWhiteNits);
+	OutColor.rgb = (bOutputScRGB != 0) ? OutputGamutNits / UE_SCRGB_WHITE_NITS : LinearToST2084(max(OutputGamutNits, 0.));
+	OutColor.a = SceneColor.a;
+}

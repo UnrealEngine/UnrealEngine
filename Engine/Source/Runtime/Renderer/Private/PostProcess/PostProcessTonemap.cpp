@@ -84,6 +84,16 @@ TAutoConsoleVariable<int32> CVarHDRDisplaySDRScene(
 	TEXT("1: On"),
 	ECVF_RenderThreadSafe);
 
+TAutoConsoleVariable<int32> CVarHDRSDRReferredAfterTonemapMaterials(
+	TEXT("r.HDR.SDRReferredAfterTonemapMaterials"),
+	0,
+	TEXT("With HDR output, post-process materials after tonemapping read and write extended nonlinear sRGB (sRGB primaries, 1 = paper white) instead of the display encoding.\n")
+	TEXT("Materials that preserve scene color need Allow Negative Emissive Color to retain colors outside the sRGB gamut. User Scene Textures carrying those colors also need a signed floating-point format.\n")
+	TEXT("0: Off (default)\n")
+	TEXT("1: On, caps the final chain output at paper white or the original pixel's brightest channel\n")
+	TEXT("2: On, no cap"),
+	ECVF_RenderThreadSafe);
+
 const int32 GTonemapComputeTileSizeX = 8;
 const int32 GTonemapComputeTileSizeY = 8;
 
@@ -285,6 +295,34 @@ bool IsSDRSceneInHDROutput(const FSceneViewFamily& Family)
 	}
 
 	return IsMobileHDR() && !IsMobileTonemapSubpassEnabled(Family.GetShaderPlatform(), Family.bRequireMultiView);
+}
+
+bool IsSDRReferredAfterTonemapMaterials(const FSceneViewFamily& Family)
+{
+	const FEngineShowFlags& ShowFlags = Family.EngineShowFlags;
+	if (CVarHDRSDRReferredAfterTonemapMaterials.GetValueOnRenderThread() == 0
+		|| UE::StereoRenderUtils::FStereoShaderAspects(Family.GetShaderPlatform()).IsMobileMultiViewEnabled()
+		|| Family.SceneCaptureSource != SCS_FinalColorLDR
+		|| !Family.RenderTarget
+		|| !Family.RenderTarget->GetSceneHDREnabled()
+		|| !ShowFlags.PostProcessing
+		|| !ShowFlags.Tonemapper
+		|| ShowFlags.ShaderComplexity
+		|| Family.UseDebugViewPS()
+		|| IsSDRSceneInHDROutput(Family))
+	{
+		return false;
+	}
+
+	const EDisplayOutputFormat OutputFormat = Family.RenderTarget->GetDisplayOutputFormat();
+	if (OutputFormat != EDisplayOutputFormat::HDR_ST2084 && OutputFormat != EDisplayOutputFormat::HDR_scRGB)
+	{
+		return false;
+	}
+
+	// The mobile tonemapper writes gamma-only output without mobile HDR, and none in the post-process chain with the tonemap subpass.
+	return Family.GetFeatureLevel() >= ERHIFeatureLevel::SM5
+		|| (IsMobileHDR() && !IsMobileTonemapSubpassEnabled(Family.GetShaderPlatform(), Family.bRequireMultiView));
 }
 
 static float GetOutputMaxLuminance(const FSceneViewFamily& Family, bool bIsHDR)
@@ -1388,6 +1426,135 @@ FScreenPassTexture AddSDRSceneToHDRPass(FRDGBuilder& GraphBuilder, const FViewIn
 
 	TShaderMapRef<FSDRSceneToHDRPS> PixelShader(View.ShaderMap);
 	FPixelShaderUtils::AddFullscreenPass(GraphBuilder, View.ShaderMap, RDG_EVENT_NAME("SDRSceneToHDR"), PixelShader, PassParameters, Output.ViewRect);
+
+	return MoveTemp(Output);
+}
+
+class FAfterTonemapMaterialsToSDRPS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FAfterTonemapMaterialsToSDRPS);
+	SHADER_USE_PARAMETER_STRUCT(FAfterTonemapMaterialsToSDRPS, FGlobalShader);
+
+	class FWriteClipCeilingDim : SHADER_PERMUTATION_BOOL("WRITE_CLIP_CEILING");
+	using FPermutationDomain = TShaderPermutationDomain<FWriteClipCeilingDim>;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
+		SHADER_PARAMETER(FScreenTransform, SvPositionToInputTextureUV)
+		SHADER_PARAMETER(float, PaperWhiteNits)
+		SHADER_PARAMETER(uint32, OutputGamut)
+		SHADER_PARAMETER(uint32, bOutputScRGB)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+};
+
+IMPLEMENT_GLOBAL_SHADER(FAfterTonemapMaterialsToSDRPS, "/Engine/Private/PostProcessAfterTonemapMaterialsHDR.usf", "ToSDRPS", SF_Pixel);
+
+class FAfterTonemapMaterialsToHDRPS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FAfterTonemapMaterialsToHDRPS);
+	SHADER_USE_PARAMETER_STRUCT(FAfterTonemapMaterialsToHDRPS, FGlobalShader);
+
+	class FClipToSDRWhiteDim : SHADER_PERMUTATION_BOOL("CLIP_TO_SDR_WHITE");
+	using FPermutationDomain = TShaderPermutationDomain<FClipToSDRWhiteDim>;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, ClipCeiling)
+		SHADER_PARAMETER(FScreenTransform, SvPositionToInputTextureUV)
+		SHADER_PARAMETER(FScreenTransform, SvPositionToClipCeilingTextureUV)
+		SHADER_PARAMETER(float, PaperWhiteNits)
+		SHADER_PARAMETER(uint32, OutputGamut)
+		SHADER_PARAMETER(uint32, bOutputScRGB)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+};
+
+IMPLEMENT_GLOBAL_SHADER(FAfterTonemapMaterialsToHDRPS, "/Engine/Private/PostProcessAfterTonemapMaterialsHDR.usf", "ToHDRPS", SF_Pixel);
+
+static FScreenTransform GetSvPositionToTextureUV(const FScreenPassRenderTarget& Output, const FScreenPassTexture& Input)
+{
+	return FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
+		FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Input), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV);
+}
+
+static float GetAfterTonemapMaterialsPaperWhiteNits(const FViewInfo& View)
+{
+	return FMath::Min(View.Family->RenderTarget->GetHDRPaperWhiteInNits(), GetOutputMaxLuminance(*View.Family, true));
+}
+
+FScreenPassTexture AddAfterTonemapMaterialsToSDRPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& SceneColor, FScreenPassTexture* OutClipCeiling)
+{
+	check(SceneColor.IsValid());
+
+	// Values above paper white need a float target.
+	FRDGTextureDesc OutputDesc = SceneColor.Texture->Desc;
+	OutputDesc.Reset();
+	OutputDesc.Format = PF_FloatRGBA;
+	OutputDesc.Flags = GFastVRamConfig.Tonemap | TexCreate_ShaderResource | TexCreate_RenderTargetable;
+	OutputDesc.ClearValue = FClearValueBinding::Black;
+	FScreenPassRenderTarget Output(GraphBuilder.CreateTexture(OutputDesc, TEXT("AfterTonemapMaterialsSDR")), SceneColor.ViewRect, View.GetOverwriteLoadAction());
+
+	FAfterTonemapMaterialsToSDRPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FAfterTonemapMaterialsToSDRPS::FParameters>();
+	PassParameters->Input = GetScreenPassTextureInput(SceneColor, TStaticSamplerState<SF_Point>::GetRHI());
+	PassParameters->SvPositionToInputTextureUV = GetSvPositionToTextureUV(Output, SceneColor);
+	PassParameters->PaperWhiteNits = GetAfterTonemapMaterialsPaperWhiteNits(View);
+	PassParameters->OutputGamut = static_cast<uint32>(View.Family->RenderTarget->GetDisplayColorGamut());
+	PassParameters->bOutputScRGB = View.Family->RenderTarget->GetDisplayOutputFormat() == EDisplayOutputFormat::HDR_scRGB ? 1 : 0;
+	PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
+
+	// Keep the cap separate so materials can reuse scene color and preserve alpha.
+	const bool bWriteClipCeiling = OutClipCeiling && CVarHDRSDRReferredAfterTonemapMaterials.GetValueOnRenderThread() == 1;
+	if (bWriteClipCeiling)
+	{
+		OutputDesc.Format = PF_R16F;
+		const FScreenPassRenderTarget ClipCeiling(GraphBuilder.CreateTexture(OutputDesc, TEXT("AfterTonemapMaterialsClipCeiling")), SceneColor.ViewRect, View.GetOverwriteLoadAction());
+		PassParameters->RenderTargets[1] = ClipCeiling.GetRenderTargetBinding();
+		*OutClipCeiling = ClipCeiling;
+	}
+
+	FAfterTonemapMaterialsToSDRPS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FAfterTonemapMaterialsToSDRPS::FWriteClipCeilingDim>(bWriteClipCeiling);
+	TShaderMapRef<FAfterTonemapMaterialsToSDRPS> PixelShader(View.ShaderMap, PermutationVector);
+	FPixelShaderUtils::AddFullscreenPass(GraphBuilder, View.ShaderMap, RDG_EVENT_NAME("AfterTonemapMaterialsToSDR"), PixelShader, PassParameters, Output.ViewRect);
+
+	return MoveTemp(Output);
+}
+
+FScreenPassTexture AddAfterTonemapMaterialsToHDRPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FAfterTonemapMaterialsToHDRInputs& Inputs)
+{
+	check(Inputs.SceneColor.IsValid());
+
+	FScreenPassRenderTarget Output = Inputs.OverrideOutput;
+	if (!Output.IsValid())
+	{
+		FRDGTextureDesc OutputDesc = Inputs.SceneColor.Texture->Desc;
+		OutputDesc.Reset();
+		OutputDesc.Format = Inputs.OutputFormat;
+		OutputDesc.Flags = GFastVRamConfig.Tonemap | TexCreate_ShaderResource | TexCreate_RenderTargetable;
+		OutputDesc.ClearValue = FClearValueBinding::Black;
+		Output = FScreenPassRenderTarget(GraphBuilder.CreateTexture(OutputDesc, TEXT("AfterTonemapMaterialsHDR")), Inputs.SceneColor.ViewRect, View.GetOverwriteLoadAction());
+	}
+
+	const bool bClipToSDRWhite = Inputs.ClipCeiling.IsValid();
+	const FScreenPassTexture ClipCeiling = bClipToSDRWhite ? Inputs.ClipCeiling : FScreenPassTexture(GSystemTextures.GetBlackDummy(GraphBuilder));
+
+	FAfterTonemapMaterialsToHDRPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FAfterTonemapMaterialsToHDRPS::FParameters>();
+	PassParameters->Input = GetScreenPassTextureInput(Inputs.SceneColor, TStaticSamplerState<SF_Point>::GetRHI());
+	PassParameters->ClipCeiling = GetScreenPassTextureInput(ClipCeiling, TStaticSamplerState<SF_Point>::GetRHI());
+	PassParameters->SvPositionToInputTextureUV = GetSvPositionToTextureUV(Output, Inputs.SceneColor);
+	PassParameters->SvPositionToClipCeilingTextureUV = GetSvPositionToTextureUV(Output, ClipCeiling);
+	PassParameters->PaperWhiteNits = GetAfterTonemapMaterialsPaperWhiteNits(View);
+	PassParameters->OutputGamut = static_cast<uint32>(View.Family->RenderTarget->GetDisplayColorGamut());
+	PassParameters->bOutputScRGB = View.Family->RenderTarget->GetDisplayOutputFormat() == EDisplayOutputFormat::HDR_scRGB ? 1 : 0;
+	PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
+
+	FAfterTonemapMaterialsToHDRPS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FAfterTonemapMaterialsToHDRPS::FClipToSDRWhiteDim>(bClipToSDRWhite);
+	TShaderMapRef<FAfterTonemapMaterialsToHDRPS> PixelShader(View.ShaderMap, PermutationVector);
+	FPixelShaderUtils::AddFullscreenPass(GraphBuilder, View.ShaderMap, RDG_EVENT_NAME("AfterTonemapMaterialsToHDR"), PixelShader, PassParameters, Output.ViewRect);
 
 	return MoveTemp(Output);
 }
