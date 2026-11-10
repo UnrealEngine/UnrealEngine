@@ -5,25 +5,47 @@
 #include "Algo/Sort.h"
 #include "Animation/DebugSkelMeshComponent.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/AnimData/IAnimationDataModel.h"
+#include "Animation/Skeleton.h"
 #include "Animation/MeshDeformer.h"
+#include "Animation/MeshDeformerInstance.h"
 #include "AssetToolsModule.h"
+#include "Async/Async.h"
+#include "AsyncFunctionResult/AsyncFunctionResultString.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
+#include "Misc/NamePermissionList.h"
+#include "Misc/ScopeExit.h"
+#include "ReferenceSkeleton.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Components/ExternalMorphSet.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Containers/StringView.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Editor.h"
 #include "Editor/EditorPerformanceSettings.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "SMLDeformerDebugSelectionWidget.h"
 #include "GeometryCache.h"
 #include "GeometryCacheMeshData.h"
 #include "GeometryCacheTrack.h"
 #include "Containers/BitArray.h"
 #include "FileHelpers.h"
+#include "ScopedTransaction.h"
 #include "HAL/PlatformTime.h"
+#include "HAL/IConsoleManager.h"
+#include "Materials/MaterialInterface.h"
 #include "IAssetTools.h"
 #include "JsonObjectConverter.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "MLDeformerAsset.h"
+#include "MLDeformerTrainingControl.h"
+#include "HAL/FileManager.h"
+#include "Misc/Guid.h"
+#include "Misc/Paths.h"
 #include "MLDeformerAssetFactory.h"
 #include "MLDeformerComponent.h"
 #include "MLDeformerEditorActor.h"
@@ -33,8 +55,10 @@
 #include "MLDeformerGeomCacheHelpers.h"
 #include "MLDeformerGeomCacheModel.h"
 #include "MLDeformerGeomCacheTrainingInputAnim.h"
+#include "MLDeformerGeomCacheVizSettings.h"
 #include "MLDeformerInputInfo.h"
 #include "MLDeformerModel.h"
+#include "MLDeformerModelInstance.h"
 #include "MLDeformerModelRegistry.h"
 #include "MLDeformerMorphModel.h"
 #include "MLDeformerMorphModelEditorModel.h"
@@ -42,6 +66,7 @@
 #include "MLDeformerPerfCounter.h"
 #include "MLDeformerSampler.h"
 #include "MLDeformerTestHelpers.h"
+#include "MLDeformerTrainingDataProcessorSettings.h"
 #include "MLDeformerVizSettings.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
@@ -52,12 +77,14 @@
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
 #include "RHIGPUReadback.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "SkeletalMeshDeformerHelpers.h"
 #include "SkeletalRenderPublic.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "Tools/TrainingDataProcessor/TrainingDataProcessor.h"
 #include "UObject/Stack.h"
 #include "UObject/UnrealType.h"
 
@@ -97,11 +124,15 @@ namespace UE::MLDeformer::Scripting
 		return Output;
 	}
 
-	static TSharedRef<FJsonObject> MakeErrorObject(const FString& Code, const FString& Message)
+	static TSharedRef<FJsonObject> MakeErrorObject(const FString& Code, const FString& Message, const FString& PropertyPath = FString())
 	{
 		TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
 		Object->SetStringField(TEXT("code"), Code);
 		Object->SetStringField(TEXT("message"), Message);
+		if (!PropertyPath.IsEmpty())
+		{
+			Object->SetStringField(TEXT("property_path"), PropertyPath);
+		}
 		return Object;
 	}
 
@@ -119,6 +150,42 @@ namespace UE::MLDeformer::Scripting
 		}
 		return true;
 	}
+
+	static bool CanAccessAsset(const UObject* Object, bool bWrite, FString& OutError)
+	{
+		if (!Object)
+		{
+			OutError = TEXT("The requested asset is unavailable.");
+			return false;
+		}
+		if (Object->GetOutermost() == GetTransientPackage())
+		{
+			return true;
+		}
+		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+		const FString PackagePath = Object->GetOutermost()->GetName();
+		if (!AssetTools.GetFolderPermissionList()->PassesStartsWithFilter(PackagePath) ||
+			(bWrite && !AssetTools.AllPassWritableFolderFilter({PackagePath})))
+		{
+			OutError = TEXT("The asset folder does not permit this operation.");
+			return false;
+		}
+		return true;
+	}
+
+	struct FTrainingDataGeneration
+	{
+		TStrongObjectPtr<UMLDeformerAsset> Asset;
+		TStrongObjectPtr<UMLDeformerTrainingDataProcessorSettings> Settings;
+		TStrongObjectPtr<USkeleton> Skeleton;
+		TStrongObjectPtr<UAnimSequence> Output;
+		TStrongObjectPtr<UAsyncFunctionResultString> Result;
+		TrainingDataProcessor::FTrainingDataProcessor Processor;
+		TFuture<bool> Processing;
+		FReferenceSkeleton RefSkeleton;
+		double StartTime = FPlatformTime::Seconds();
+		bool bSaveOutput = false;
+	};
 
 	static UClass* FindModelClass(const FString& ModelTypeName)
 	{
@@ -184,16 +251,202 @@ namespace UE::MLDeformer::Scripting
 		return Result;
 	}
 
-	static FProperty* FindPropertyCaseInsensitive(UClass* Class, const FString& Name)
+
+	static TArray<TSharedPtr<FJsonValue>> GetInactiveModelSettings(const UMLDeformerModel* Model, const FJsonObject& Settings)
+	{
+		TArray<TSharedPtr<FJsonValue>> Inactive;
+		if (!Model)
+		{
+			return Inactive;
+		}
+		Inactive.Reserve(Settings.Values.Num());
+		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Setting : Settings.Values)
+		{
+			if (!Model->IsSettingActive(FName(*Setting.Key)))
+			{
+				Inactive.Add(MakeShared<FJsonValueString>(FString(MakeStringView(Setting.Key))));
+			}
+		}
+		return Inactive;
+	}
+
+
+	static TSharedRef<FJsonObject> ExportInputInfo(const UMLDeformerInputInfo* InputInfo)
+	{
+		TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
+		Result->SetBoolField(TEXT("available"), InputInfo != nullptr);
+		if (!InputInfo)
+		{
+			return Result;
+		}
+		Result->SetStringField(TEXT("class"), InputInfo->GetClass()->GetName());
+		TSharedRef<FJsonObject> Properties = MakeShared<FJsonObject>();
+		TArray<TSharedPtr<FJsonValue>> Omitted;
+		for (TFieldIterator<FProperty> PropertyIterator(InputInfo->GetClass()); PropertyIterator; ++PropertyIterator)
+		{
+			FProperty* Property = *PropertyIterator;
+			if (Property->HasAnyPropertyFlags(CPF_Deprecated | CPF_Transient))
+			{
+				continue;
+			}
+			const void* Value = Property->ContainerPtrToValuePtr<void>(InputInfo);
+			if (Property->GetFName() == FName("InputItemMaskBuffer"))
+			{
+				TSharedRef<FJsonObject> Field = MakeShared<FJsonObject>();
+				Field->SetStringField(TEXT("property"), Property->GetName());
+				Field->SetStringField(TEXT("reason"), TEXT("Per-vertex mask data is omitted from this input summary."));
+				const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property);
+				if (ArrayProperty)
+				{
+					Field->SetNumberField(TEXT("num_values"), FScriptArrayHelper(ArrayProperty, Value).Num());
+				}
+				Omitted.Add(MakeShared<FJsonValueObject>(Field));
+				continue;
+			}
+			TSharedPtr<FJsonValue> JsonValue = FJsonObjectConverter::UPropertyToJsonValue(Property, Value, 0, 0);
+			if (JsonValue)
+			{
+				Properties->SetField(Property->GetName(), JsonValue);
+			}
+			else
+			{
+				Omitted.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("InputInfoPropertyInaccessible"),
+					TEXT("The input info property cannot be represented as JSON."), Property->GetName())));
+			}
+		}
+		Result->SetObjectField(TEXT("properties"), Properties);
+		Result->SetArrayField(TEXT("omitted_fields"), Omitted);
+		return Result;
+	}
+
+	static TSharedRef<FJsonObject> BuildTrainingInputReport(const UMLDeformerModel* Model, const UMLDeformerInputInfo* EditorInputInfo)
+	{
+		TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
+		if (!Model)
+		{
+			return Result;
+		}
+		const UMLDeformerInputInfo* StoredInputInfo = Model->GetInputInfo();
+		const TSharedRef<FJsonObject> Stored = ExportInputInfo(StoredInputInfo);
+		const TSharedRef<FJsonObject> Current = ExportInputInfo(EditorInputInfo);
+		Result->SetBoolField(TEXT("is_trained"), Model->IsTrained());
+		Result->SetObjectField(TEXT("stored_input_info"), Stored);
+		Result->SetObjectField(TEXT("effective_editor_input_info"), Current);
+		Result->SetBoolField(TEXT("training_dataset_history_available"), false);
+		Result->SetStringField(TEXT("history_limit"), TEXT("InputInfo does not retain a complete training animation/cache, frame-range or hyperparameter history."));
+		const TSharedPtr<FJsonObject>* StoredProperties = nullptr;
+		const TSharedPtr<FJsonObject>* CurrentProperties = nullptr;
+		TArray<TSharedPtr<FJsonValue>> Differences;
+		bool bActiveDifference = false;
+		if (Stored->TryGetObjectField(TEXT("properties"), StoredProperties) && StoredProperties && *StoredProperties &&
+			Current->TryGetObjectField(TEXT("properties"), CurrentProperties) && CurrentProperties && *CurrentProperties)
+		{
+			for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Property : (*CurrentProperties)->Values)
+			{
+				const TSharedPtr<FJsonValue> StoredValue = (*StoredProperties)->TryGetField(Property.Key);
+				if (Property.Value && (!StoredValue || !FJsonValue::CompareEqual(*StoredValue, *Property.Value)))
+				{
+					const bool bActive = Model->IsSettingActive(FName(*Property.Key));
+					TSharedRef<FJsonObject> Difference = MakeShared<FJsonObject>();
+					Difference->SetStringField(TEXT("property_path"), Property.Key);
+					Difference->SetBoolField(TEXT("active_in_current_configuration"), bActive);
+					Difference->SetField(TEXT("stored"), StoredValue ? StoredValue : MakeShared<FJsonValueNull>());
+					Difference->SetField(TEXT("current"), Property.Value);
+					Differences.Add(MakeShared<FJsonValueObject>(Difference));
+					bActiveDifference |= bActive;
+				}
+			}
+		}
+		Result->SetArrayField(TEXT("differences"), Differences);
+		Result->SetBoolField(TEXT("matches_current_effective_input_info"), StoredInputInfo && EditorInputInfo && !bActiveDifference);
+		return Result;
+	}
+
+	static FProperty* FindPropertyCaseInsensitive(UStruct* Class, FStringView Name)
 	{
 		for (TFieldIterator<FProperty> It(Class); It; ++It)
 		{
-			if (It->GetName().Equals(Name, ESearchCase::IgnoreCase))
+			if (MakeStringView(It->GetName()).Equals(Name, ESearchCase::IgnoreCase))
 			{
 				return *It;
 			}
 		}
 		return nullptr;
+	}
+
+	static bool HasCompatibleJsonType(const FProperty* Property, const TSharedPtr<FJsonValue>& Value)
+	{
+		if (!Property || !Value)
+		{
+			return false;
+		}
+		const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property);
+		const FNumericProperty* NumericProperty = CastField<FNumericProperty>(Property);
+		const UEnum* Enum = EnumProperty ? EnumProperty->GetEnum() :
+			(NumericProperty ? NumericProperty->GetIntPropertyEnum() : nullptr);
+		if (Enum)
+		{
+			FString Name;
+			return Value->TryGetString(Name) && Enum->GetValueByNameString(Name) != INDEX_NONE;
+		}
+		if (NumericProperty)
+		{
+			double Number = 0.0;
+			return Value->Type == EJson::Number && Value->TryGetNumber(Number) && FMath::IsFinite(Number) &&
+				(!Property->IsA<FFloatProperty>() || FMath::Abs(Number) <= MAX_flt) &&
+				(!NumericProperty->IsInteger() || (Number == FMath::FloorToDouble(Number) && NumericProperty->CanHoldValue(Number)));
+		}
+		if (Property->IsA<FBoolProperty>())
+		{
+			return Value->Type == EJson::Boolean;
+		}
+		if (Property->IsA<FObjectPropertyBase>() || Property->IsA<FSoftObjectProperty>())
+		{
+			return Value->Type == EJson::String || Value->Type == EJson::Null;
+		}
+		if (Property->IsA<FStrProperty>() || Property->IsA<FNameProperty>() || Property->IsA<FTextProperty>())
+		{
+			return Value->Type == EJson::String;
+		}
+		const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property);
+		const FSetProperty* SetProperty = CastField<FSetProperty>(Property);
+		if (ArrayProperty || SetProperty)
+		{
+			const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
+			if (!Value->TryGetArray(Values) || !Values)
+			{
+				return false;
+			}
+			const FProperty* Element = ArrayProperty ? ArrayProperty->Inner : SetProperty->ElementProp;
+			for (const TSharedPtr<FJsonValue>& Entry : *Values)
+			{
+				if (!HasCompatibleJsonType(Element, Entry))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+		const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
+		const FMapProperty* MapProperty = CastField<FMapProperty>(Property);
+		if (StructProperty || MapProperty)
+		{
+			const TSharedPtr<FJsonObject>* Object = nullptr;
+			if (!Value->TryGetObject(Object) || !Object || !*Object)
+			{
+				return false;
+			}
+			for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Pair : (*Object)->Values)
+			{
+				const FProperty* Member = StructProperty ? FindPropertyCaseInsensitive(StructProperty->Struct, MakeStringView(Pair.Key)) : MapProperty->ValueProp;
+				if (!HasCompatibleJsonType(Member, Pair.Value))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+		return false;
 	}
 
 	static void NotifyPropertyChanged(UMLDeformerModel* Model, FProperty* Property)
@@ -302,11 +555,11 @@ namespace UE::MLDeformer::Scripting
 		return static_cast<double>(Cycles) * FPlatformTime::GetSecondsPerCycle() * 1000000.0;
 	}
 
-	static void AddErrorIfAny(TArray<TSharedPtr<FJsonValue>>& Errors, const TCHAR* Code, const FText& Text)
+	static void AddErrorIfAny(TArray<TSharedPtr<FJsonValue>>& Errors, const TCHAR* Code, const FText& Text, const FString& PropertyPath = FString())
 	{
 		if (!Text.IsEmpty())
 		{
-			Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(Code, Text.ToString())));
+			Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(Code, Text.ToString(), PropertyPath)));
 		}
 	}
 
@@ -744,7 +997,9 @@ FString UMLDeformerScriptingSubsystem::GetConfiguration(UMLDeformerAsset* Asset)
 	Result->SetStringField(TEXT("model_class"), Model->GetClass()->GetName());
 	Result->SetStringField(TEXT("model_object"), Model->GetPathName());
 	Result->SetBoolField(TEXT("is_trained"), Model->IsTrained());
-	Result->SetObjectField(TEXT("model"), ExportObjectSettings(Model));
+	const TSharedRef<FJsonObject> ModelSettings = ExportObjectSettings(Model);
+	Result->SetObjectField(TEXT("model"), ModelSettings);
+	Result->SetArrayField(TEXT("inactive_model_settings"), GetInactiveModelSettings(Model, *ModelSettings));
 	Result->SetObjectField(TEXT("viz_settings"), ExportObjectSettings(Model->GetVizSettings()));
 	if (Model->GetVizSettings())
 	{
@@ -753,129 +1008,286 @@ FString UMLDeformerScriptingSubsystem::GetConfiguration(UMLDeformerAsset* Asset)
 	return ToJsonString(Result);
 }
 
-FString UMLDeformerScriptingSubsystem::ApplyConfiguration(UMLDeformerAsset* Asset, const FString& JsonConfig)
+
+FString UMLDeformerScriptingSubsystem::GetTrainingInputInfo(UMLDeformerAsset* Asset)
 {
 	if (!ValidateAsset(Asset, TEXT("Asset")))
 	{
 		return FString();
 	}
-	TSharedPtr<FJsonObject> Config;
-	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JsonConfig);
-	if (!FJsonSerializer::Deserialize(Reader, Config) || !Config.IsValid())
+	UMLDeformerModel* Model = Asset->GetModel();
+	if (!Model)
 	{
-		RaiseError(ErrorCode::InvalidArgument, TEXT("JsonConfig"), TEXT("JsonConfig is not a JSON object."));
+		return FString();
+	}
+	FMLDeformerEditorModel* EditorModel = GetOrOpenEditorModel(Asset, nullptr);
+	if (!EditorModel)
+	{
+		return FString();
+	}
+	EditorModel->UpdateEditorInputInfo();
+	const TSharedRef<FJsonObject> Result = BuildTrainingInputReport(Model, EditorModel->GetEditorInputInfo());
+	Result->SetStringField(TEXT("asset"), Asset->GetPathName());
+	Result->SetObjectField(TEXT("configured_model"), ExportObjectSettings(Model));
+	return ToJsonString(Result);
+}
+
+FString UMLDeformerScriptingSubsystem::ApplyConfiguration(UMLDeformerAsset* Asset, const FString& JsonConfig)
+{
+	if (!Asset || !ValidateAsset(Asset, TEXT("Asset")))
+	{
 		return FString();
 	}
 	UMLDeformerModel* Model = Asset->GetModel();
-	UMLDeformerVizSettings* VizSettings = Model->GetVizSettings();
-	TArray<TSharedPtr<FJsonValue>> Applied;
-	TArray<TSharedPtr<FJsonValue>> Errors;
-	Asset->Modify();
-	Model->Modify();
-
-	for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Pair : Config->Values)
+	if (!Model)
 	{
-		const FString Key(Pair.Key);
-		if (Key.Equals(TEXT("viz_settings"), ESearchCase::IgnoreCase))
+		return FString();
+	}
+	TSharedPtr<FJsonObject> Config;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(JsonConfig), Config) || !Config)
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("JsonConfig"), TEXT("Expected a JSON object."));
+		return FString();
+	}
+	const TSharedPtr<FJsonObject>* WrappedModel = nullptr;
+	if (Config->TryGetObjectField(TEXT("model"), WrappedModel) && WrappedModel && *WrappedModel)
+	{
+		TSharedRef<FJsonObject> Flat = MakeShared<FJsonObject>();
+		Flat->Values = (*WrappedModel)->Values;
+		const TSharedPtr<FJsonValue>* Viz = Config->Values.Find(TEXT("viz_settings"));
+		if (Viz)
 		{
-			const TSharedPtr<FJsonObject>* VizObject = nullptr;
-			if (!Pair.Value->TryGetObject(VizObject) || !VizSettings)
-			{
-				Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("InvalidValue"), TEXT("viz_settings must be an object and the model must have visualization settings."))));
-				continue;
-			}
-			VizSettings->Modify();
-			for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& VizPair : (*VizObject)->Values)
-			{
-				const FString VizKey(VizPair.Key);
-				FProperty* Property = FindPropertyCaseInsensitive(VizSettings->GetClass(), VizKey);
-				if (!Property)
-				{
-					Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("UnknownProperty"), FString::Printf(TEXT("viz_settings.%s is not a property of %s."), *VizKey, *VizSettings->GetClass()->GetName()))));
-					continue;
-				}
-				FString Error;
-				if (ImportProperty(VizSettings, Model, Property, VizPair.Value, Error))
-				{
-					Applied.Add(MakeShared<FJsonValueString>(TEXT("viz_settings.") + Property->GetName()));
-				}
-				else
-				{
-					Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("InvalidValue"), FString::Printf(TEXT("viz_settings.%s: %s"), *VizKey, *Error))));
-				}
-			}
-			continue;
+			Flat->SetField(TEXT("viz_settings"), *Viz);
 		}
-		if (Key.Equals(TEXT("bone_include_list"), ESearchCase::IgnoreCase) || Key.Equals(TEXT("curve_include_list"), ESearchCase::IgnoreCase))
+		Config = Flat;
+	}
+	struct FPendingProperty
+	{
+		UObject* Target = nullptr;
+		FProperty* Property = nullptr;
+		void* Value = nullptr;
+		FString Name;
+		int32 Order = 0;
+	};
+	TArray<FPendingProperty> Pending;
+	Pending.Reserve(Config->Values.Num() + 32);
+	ON_SCOPE_EXIT
+	{
+		for (FPendingProperty& Item : Pending)
+		{
+			if (Item.Property && Item.Value)
+			{
+				Item.Property->DestroyAndFreeValue(Item.Value);
+			}
+		}
+	};
+	TArray<TSharedPtr<FJsonValue>> Errors;
+	TArray<TSharedPtr<FJsonValue>> Applied;
+	const auto Prepare = [&Pending, &Errors, Model](UObject* Target, FStringView Name, const TSharedPtr<FJsonValue>& Input, bool bViz)
+	{
+		FString Key(Name);
+		const bool bBoneAlias = Key == TEXT("bone_include_list");
+		const bool bCurveAlias = Key == TEXT("curve_include_list");
+		if (bBoneAlias || bCurveAlias)
+		{
+			Key = bBoneAlias ? TEXT("BoneIncludeList") : TEXT("CurveIncludeList");
+		}
+		FProperty* Property = Target ? FindPropertyCaseInsensitive(Target->GetClass(), Key) : nullptr;
+		const FString QualifiedName = bViz ? TEXT("viz_settings.") + Key : Key;
+		if (!Target || !Property || IsGeneratedDataProperty(Property))
+		{
+			Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("UnsupportedProperty"),
+				FString::Printf(TEXT("Setting %s is unavailable or not configurable on %s."), *QualifiedName,
+					Target ? *Target->GetClass()->GetName() : TEXT("the missing settings object")), QualifiedName)));
+			return;
+		}
+		if (Pending.ContainsByPredicate([Target, Property](const FPendingProperty& Item)
+		{
+			return Item.Target == Target && Item.Property == Property;
+		}))
+		{
+			Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("DuplicateProperty"), QualifiedName)));
+			return;
+		}
+		TSharedPtr<FJsonValue> Value = Input;
+		if ((bBoneAlias || bCurveAlias) && Input)
 		{
 			const TArray<TSharedPtr<FJsonValue>>* Names = nullptr;
-			if (!Pair.Value->TryGetArray(Names))
+			if (!Input->TryGetArray(Names) || !Names)
 			{
-				Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("InvalidValue"), Key + TEXT(" must be an array of names."))));
+				Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("InvalidValue"), QualifiedName)));
+				return;
+			}
+			TArray<TSharedPtr<FJsonValue>> References;
+			References.Reserve(Names->Num());
+			for (const TSharedPtr<FJsonValue>& Entry : *Names)
+			{
+				FString ReferenceName;
+				if (!Entry || !Entry->TryGetString(ReferenceName))
+				{
+					Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("InvalidValue"), QualifiedName)));
+					return;
+				}
+				TSharedRef<FJsonObject> Reference = MakeShared<FJsonObject>();
+				Reference->SetStringField(bBoneAlias ? TEXT("BoneName") : TEXT("CurveName"), ReferenceName);
+				References.Add(MakeShared<FJsonValueObject>(Reference));
+			}
+			Value = MakeShared<FJsonValueArray>(References);
+		}
+		if (!HasCompatibleJsonType(Property, Value))
+		{
+			Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("InvalidValue"), QualifiedName + TEXT(": incompatible JSON type or enum value."))));
+			return;
+		}
+		Key = Property->GetName();
+		FPendingProperty& Item = Pending.AddDefaulted_GetRef();
+		Item.Target = Target;
+		Item.Property = Property;
+		Item.Name = bViz ? TEXT("viz_settings.") + Property->GetName() : Property->GetName();
+		Item.Order = bViz ? 60 : 20;
+		if (Key.Equals(TEXT("SkeletalMesh"), ESearchCase::IgnoreCase))
+		{
+			Item.Order = 0;
+		}
+		else if (Key.Equals(TEXT("Mode"), ESearchCase::IgnoreCase))
+		{
+			Item.Order = 10;
+		}
+		else if (Key.Contains(TEXT("IncludeList")))
+		{
+			Item.Order = 30;
+		}
+		else if (Key == TEXT("BoneGroups") || Key == TEXT("CurveGroups"))
+		{
+			Item.Order = 40;
+		}
+		else if (Key.Contains(TEXT("MaskInfoMap")))
+		{
+			Item.Order = 50;
+		}
+		Item.Value = Property->AllocateAndInitializeValue();
+		Property->CopyCompleteValue(Item.Value, Property->ContainerPtrToValuePtr<void>(Target));
+		FText Failure;
+		if (!FJsonObjectConverter::JsonValueToUProperty(NormalizeObjectPaths(Property, Value), Property, Item.Value, 0, 0, false, &Failure))
+		{
+			Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("InvalidValue"), Item.Name + TEXT(": ") + Failure.ToString())));
+			return;
+		}
+		if (Target == Model)
+		{
+			const FString ValueError = Model->GetSettingValueError(Property->GetFName(), Item.Value);
+			if (!ValueError.IsEmpty())
+			{
+				Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("UnsupportedValue"), ValueError, Item.Name)));
+			}
+		}
+	};
+	for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Pair : Config->Values)
+	{
+		if (MakeStringView(Pair.Key).Equals(TEXT("viz_settings"), ESearchCase::IgnoreCase))
+		{
+			const TSharedPtr<FJsonObject>* Viz = nullptr;
+			if (!Pair.Value || !Pair.Value->TryGetObject(Viz) || !Viz || !*Viz)
+			{
+				Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("InvalidValue"), TEXT("viz_settings must be an object."))));
 				continue;
 			}
-			const bool bBones = Key.Equals(TEXT("bone_include_list"), ESearchCase::IgnoreCase);
-			FProperty* Property = FindPropertyCaseInsensitive(Model->GetClass(), bBones ? TEXT("BoneIncludeList") : TEXT("CurveIncludeList"));
-			Model->PreEditChange(Property);
-			if (bBones)
+			for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& VizPair : (*Viz)->Values)
 			{
-				Model->SetBoneIncludeList(MakeBoneReferences(*Names));
+				Prepare(Model->GetVizSettings(), MakeStringView(VizPair.Key), VizPair.Value, true);
 			}
-			else
-			{
-				TArray<FMLDeformerCurveReference> Curves;
-				Curves.Reserve(Names->Num());
-				for (const TSharedPtr<FJsonValue>& Name : *Names)
-				{
-					FString CurveName;
-					if (Name.IsValid() && Name->TryGetString(CurveName))
-					{
-						Curves.AddDefaulted_GetRef().CurveName = FName(*CurveName);
-					}
-				}
-				Model->SetCurveIncludeList(Curves);
-			}
-			if (Property)
-			{
-				NotifyPropertyChanged(Model, Property);
-			}
-			Applied.Add(MakeShared<FJsonValueString>(Key));
-			continue;
-		}
-		FProperty* Property = FindPropertyCaseInsensitive(Model->GetClass(), Key);
-		if (!Property)
-		{
-			Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("UnknownProperty"), FString::Printf(TEXT("%s is not a property of %s."), *Key, *Model->GetClass()->GetName()))));
-			continue;
-		}
-		if (IsGeneratedDataProperty(Property))
-		{
-			Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("ReadOnly"), FString::Printf(TEXT("%s holds generated data and cannot be set."), *Key))));
-			continue;
-		}
-		FString Error;
-		if (ImportProperty(Model, Model, Property, Pair.Value, Error))
-		{
-			Applied.Add(MakeShared<FJsonValueString>(Property->GetName()));
 		}
 		else
 		{
-			Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("InvalidValue"), FString::Printf(TEXT("%s: %s"), *Key, *Error))));
+			Prepare(Model, MakeStringView(Pair.Key), Pair.Value, false);
 		}
 	}
-
+	TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
+	Result->SetArrayField(TEXT("errors"), Errors);
+	Result->SetBoolField(TEXT("success"), Errors.IsEmpty());
+	Result->SetBoolField(TEXT("atomic_validation"), true);
+	if (!Errors.IsEmpty())
+	{
+		Result->SetArrayField(TEXT("applied"), Applied);
+		return ToJsonString(Result);
+	}
+	Pending.Sort([](const FPendingProperty& Left, const FPendingProperty& Right)
+	{
+		return Left.Order == Right.Order ? Left.Name < Right.Name : Left.Order < Right.Order;
+	});
+	const TSharedRef<FJsonObject> Before = ExportObjectSettings(Model);
+	const TSharedRef<FJsonObject> BeforeViz = ExportObjectSettings(Model->GetVizSettings());
+	FScopedTransaction Transaction(NSLOCTEXT("MLDeformerScripting", "ApplyConfiguration", "Configure ML Deformer"));
+	Asset->Modify();
+	Model->Modify();
+	if (Model->GetVizSettings())
+	{
+		Model->GetVizSettings()->Modify();
+	}
+	for (const FPendingProperty& Item : Pending)
+	{
+		if (!Item.Target || !Item.Property || !Item.Value)
+		{
+			continue;
+		}
+		void* Destination = Item.Property->ContainerPtrToValuePtr<void>(Item.Target);
+		if (!Item.Property->Identical(Destination, Item.Value))
+		{
+			Item.Target->PreEditChange(Item.Property);
+			Item.Property->CopyCompleteValue(Destination, Item.Value);
+			NotifyPropertyChanged(Model, Item.Property);
+		}
+		Applied.Add(MakeShared<FJsonValueString>(Item.Name));
+	}
 	if (Model->GetSkeletalMesh())
 	{
 		Model->UpdateNumBaseMeshVertices();
 		Model->InitVertexMap();
 	}
 	Asset->MarkPackageDirty();
-
-	TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
+	const TSharedRef<FJsonObject> After = ExportObjectSettings(Model);
+	TArray<TSharedPtr<FJsonValue>> Changed;
+	TArray<TSharedPtr<FJsonValue>> Reset;
+	const TSharedRef<FJsonObject> AfterViz = ExportObjectSettings(Model->GetVizSettings());
+	const auto RecordChanges = [&Pending, &Changed, &Reset](
+		const TSharedRef<FJsonObject>& PreviousSettings,
+		const TSharedRef<FJsonObject>& CurrentSettings,
+		const FString& Prefix)
+	{
+		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Pair : CurrentSettings->Values)
+		{
+			const TSharedPtr<FJsonValue> Previous = PreviousSettings->TryGetField(Pair.Key);
+			if (!Previous || !Pair.Value || !FJsonValue::CompareEqual(*Previous, *Pair.Value))
+			{
+				const FString Name = Prefix + Pair.Key;
+				Changed.Add(MakeShared<FJsonValueString>(Name));
+				if (!Pending.ContainsByPredicate([&Name](const FPendingProperty& Item)
+				{
+					return Item.Name.Equals(Name, ESearchCase::IgnoreCase);
+				}))
+				{
+					Reset.Add(MakeShared<FJsonValueString>(Name));
+				}
+			}
+		}
+	};
+	TArray<TSharedPtr<FJsonValue>> Inactive;
+	Inactive.Reserve(Pending.Num());
+	for (const FPendingProperty& Item : Pending)
+	{
+		if (Item.Target == Model && Item.Property && !Model->IsSettingActive(Item.Property->GetFName()))
+		{
+			Inactive.Add(MakeShared<FJsonValueString>(Item.Name));
+		}
+	}
+	Result->SetArrayField(TEXT("inactive_settings"), Inactive);
+	RecordChanges(Before, After, FString());
+	RecordChanges(BeforeViz, AfterViz, TEXT("viz_settings."));
 	Result->SetArrayField(TEXT("applied"), Applied);
-	Result->SetArrayField(TEXT("errors"), Errors);
-	Result->SetBoolField(TEXT("success"), Errors.IsEmpty());
-	Result->SetObjectField(TEXT("configuration"), ExportObjectSettings(Model));
+	Result->SetArrayField(TEXT("changed"), Changed);
+	Result->SetArrayField(TEXT("reset"), Reset);
+	Result->SetObjectField(TEXT("configuration"), After);
+	Result->SetObjectField(TEXT("viz_settings"), AfterViz);
 	return ToJsonString(Result);
 }
 
@@ -954,6 +1366,379 @@ FString UMLDeformerScriptingSubsystem::AddAnimatedBones(UMLDeformerAsset* Asset)
 	return ToJsonString(Result);
 }
 
+FString UMLDeformerScriptingSubsystem::GetExternalMorphSets(
+	USkeletalMeshComponent* Component,
+	int32 LOD,
+	int32 StartMorph,
+	int32 MaxMorphs)
+{
+	if (!IsValid(Component) || LOD < INDEX_NONE || StartMorph < 0 || MaxMorphs < 1 || MaxMorphs > 4096)
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("Component/LOD/Range"), TEXT("A live skeletal mesh component, LOD >= -1, nonnegative start and 1 to 4096 morphs are required."));
+		return FString();
+	}
+	const TArray<FExternalMorphSets>& ExternalSets = Component->GetExternalMorphSetsArray();
+	if (LOD >= ExternalSets.Num())
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("LOD"), TEXT("The requested LOD has no external morph set storage."));
+		return FString();
+	}
+	const int32 FirstLOD = LOD == INDEX_NONE ? 0 : LOD;
+	const int32 EndLOD = LOD == INDEX_NONE ? ExternalSets.Num() : LOD + 1;
+	TArray<TSharedPtr<FJsonValue>> LODs;
+	LODs.Reserve(EndLOD - FirstLOD);
+	for (int32 LODIndex = FirstLOD; LODIndex < EndLOD; ++LODIndex)
+	{
+		const FExternalMorphSets& Sets = ExternalSets[LODIndex];
+		const FExternalMorphWeightData* WeightData = Component->IsValidExternalMorphSetLODIndex(LODIndex)
+			? &Component->GetExternalMorphWeights(LODIndex) : nullptr;
+		TArray<int32> SetIDs;
+		Sets.GenerateKeyArray(SetIDs);
+		SetIDs.Sort();
+		TArray<TSharedPtr<FJsonValue>> SetResults;
+		SetResults.Reserve(SetIDs.Num());
+		for (int32 SetID : SetIDs)
+		{
+			const TSharedPtr<FExternalMorphSet>* SetPointer = Sets.Find(SetID);
+			const FExternalMorphSet* Set = SetPointer ? SetPointer->Get() : nullptr;
+			const FExternalMorphSetWeights* Weights = WeightData ? WeightData->MorphSets.Find(SetID) : nullptr;
+			TSharedRef<FJsonObject> SetResult = MakeShared<FJsonObject>();
+			SetResult->SetNumberField(TEXT("id"), SetID);
+			SetResult->SetStringField(TEXT("name"), Set ? Set->Name.ToString() : FString());
+			SetResult->SetBoolField(TEXT("resource_present"), Set != nullptr);
+			SetResult->SetNumberField(TEXT("num_morphs"), Set ? Set->MorphBuffers.GetNumMorphs() : 0);
+			SetResult->SetBoolField(TEXT("resource_initialized"), Set && Set->MorphBuffers.IsInitialized());
+			SetResult->SetBoolField(TEXT("weights_present"), Weights != nullptr);
+			SetResult->SetNumberField(TEXT("num_weights"), Weights ? Weights->Weights.Num() : 0);
+			SetResult->SetNumberField(TEXT("num_active_morphs"), Weights ? Weights->NumActiveMorphTargets : 0);
+			TArray<TSharedPtr<FJsonValue>> WeightValues;
+			int32 NumNonfiniteWeights = 0;
+			if (Weights)
+			{
+				if (FMath::IsFinite(Weights->ActiveWeightThreshold))
+				{
+					SetResult->SetNumberField(TEXT("active_weight_threshold"), Weights->ActiveWeightThreshold);
+				}
+				const int32 FirstMorph = FMath::Min(StartMorph, Weights->Weights.Num());
+				const int32 EndMorph = FirstMorph + FMath::Min(MaxMorphs, Weights->Weights.Num() - FirstMorph);
+				WeightValues.Reserve(EndMorph - FirstMorph);
+				for (int32 MorphIndex = FirstMorph; MorphIndex < EndMorph; ++MorphIndex)
+				{
+					const float Weight = Weights->Weights[MorphIndex];
+					if (FMath::IsFinite(Weight))
+					{
+						WeightValues.Add(MakeShared<FJsonValueNumber>(Weight));
+					}
+					else
+					{
+						WeightValues.Add(MakeShared<FJsonValueNull>());
+						++NumNonfiniteWeights;
+					}
+				}
+				SetResult->SetNumberField(TEXT("start_morph"), FirstMorph);
+				SetResult->SetBoolField(TEXT("has_more_weights"), EndMorph < Weights->Weights.Num());
+			}
+			SetResult->SetNumberField(TEXT("num_nonfinite_sampled_weights"), NumNonfiniteWeights);
+			SetResult->SetArrayField(TEXT("weights"), WeightValues);
+			SetResults.Add(MakeShared<FJsonValueObject>(SetResult));
+		}
+		TSharedRef<FJsonObject> LODResult = MakeShared<FJsonObject>();
+		LODResult->SetNumberField(TEXT("lod"), LODIndex);
+		LODResult->SetArrayField(TEXT("sets"), SetResults);
+		LODs.Add(MakeShared<FJsonValueObject>(LODResult));
+	}
+	TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
+	Result->SetStringField(TEXT("component"), Component->GetPathName());
+	Result->SetNumberField(TEXT("predicted_lod"), Component->GetPredictedLODLevel());
+	Result->SetStringField(TEXT("snapshot"), TEXT("Current CPU resources and weights. Animation and active counts are not advanced or recomputed."));
+	Result->SetArrayField(TEXT("lods"), LODs);
+	return ToJsonString(Result);
+}
+
+FString UMLDeformerScriptingSubsystem::ValidateComponent(UMLDeformerComponent* Component)
+{
+	if (!IsValid(Component))
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("Component"), TEXT("A live ML Deformer component is required."));
+		return FString();
+	}
+
+	TArray<TSharedPtr<FJsonValue>> Errors;
+	TArray<TSharedPtr<FJsonValue>> Warnings;
+	Errors.Reserve(12);
+	Warnings.Reserve(8);
+	const auto AddDiagnostic = [](
+		TArray<TSharedPtr<FJsonValue>>& Findings,
+		const TCHAR* Code,
+		const TCHAR* Message,
+		const TCHAR* PropertyPath)
+	{
+		Findings.Add(MakeShared<FJsonValueObject>(MakeErrorObject(Code, Message, PropertyPath)));
+	};
+
+	UMLDeformerAsset* Asset = Component->GetDeformerAsset();
+	UMLDeformerModel* Model = Asset ? Asset->GetModel() : nullptr;
+	UMLDeformerInputInfo* InputInfo = Model ? Model->GetInputInfo() : nullptr;
+	UMLDeformerModelInstance* Instance = Component->GetModelInstance();
+	USkeletalMeshComponent* MeshComponent = Component->GetSkeletalMeshComponent();
+	USkeletalMesh* Mesh = MeshComponent ? MeshComponent->GetSkeletalMeshAsset() : nullptr;
+	const bool bTrained = Model && Model->IsTrained();
+	if (!Asset)
+	{
+		AddDiagnostic(Errors, TEXT("ComponentAssetMissing"), TEXT("No ML Deformer asset is assigned."), TEXT("DeformerAsset"));
+	}
+	else if (!Model)
+	{
+		AddDiagnostic(Errors, TEXT("ComponentModelMissing"), TEXT("The assigned asset has no model."), TEXT("DeformerAsset.Model"));
+	}
+	else if (!bTrained)
+	{
+		AddDiagnostic(Errors, TEXT("ComponentModelUntrained"), TEXT("The assigned model has no trained payload."), TEXT("DeformerAsset.Model"));
+	}
+	if (Model && !InputInfo)
+	{
+		AddDiagnostic(Errors, TEXT("ComponentInputInfoMissing"), TEXT("The model has no runtime input information."), TEXT("DeformerAsset.Model.InputInfo"));
+	}
+	if (!MeshComponent)
+	{
+		AddDiagnostic(Errors, TEXT("ComponentMeshBindingMissing"), TEXT("No skeletal mesh component is bound to the ML Deformer component."), TEXT("SkelMeshComponent"));
+	}
+	else if (!Mesh)
+	{
+		AddDiagnostic(Errors, TEXT("ComponentSkeletalMeshMissing"), TEXT("The bound component has no skeletal mesh."), TEXT("SkelMeshComponent.SkeletalMesh"));
+	}
+	if (!IsValid(Instance))
+	{
+		Instance = nullptr;
+		AddDiagnostic(Errors, TEXT("ComponentInstanceMissing"), TEXT("The component has no initialized runtime model instance."), TEXT("ModelInstance"));
+	}
+
+	bool bInstanceMatches = false;
+	bool bCompatible = false;
+	bool bTransformsValid = false;
+	bool bDataProviderReady = false;
+	bool bPostInitialized = false;
+	USkeletalMeshComponent* SourceComponent = nullptr;
+	if (Instance)
+	{
+		bInstanceMatches = Model && Instance->GetModel() == Model && Instance->GetMLDeformerComponent() == Component &&
+			Instance->GetSkeletalMeshComponent() == MeshComponent;
+		if (!bInstanceMatches)
+		{
+			AddDiagnostic(Errors, TEXT("ComponentInstanceBindingMismatch"), TEXT("The runtime instance does not match the component's asset or skeletal mesh binding."), TEXT("ModelInstance"));
+		}
+		if (bInstanceMatches && InputInfo)
+		{
+			Instance->UpdateCompatibilityStatus(false);
+			bCompatible = Instance->IsCompatible();
+			const FString& CompatibilityError = Instance->GetCompatibilityErrorText();
+			if (!CompatibilityError.IsEmpty())
+			{
+				Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("ComponentIncompatible"), CompatibilityError, TEXT("SkelMeshComponent"))));
+			}
+			SourceComponent = Instance->GetFinalSkeletalMeshComponent();
+			if (SourceComponent && SourceComponent->GetSkeletalMeshAsset())
+			{
+				if (!InputInfo->IsCompatible(SourceComponent))
+				{
+					Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("ComponentSourceIncompatible"),
+						InputInfo->GenerateCompatibilityErrorString(SourceComponent), TEXT("ModelInstance.SourceComponent"))));
+				}
+				bTransformsValid = Instance->HasValidTransforms();
+			}
+			bDataProviderReady = Instance->IsValidForDataProvider();
+			bPostInitialized = Instance->HasPostInitialized();
+			if (!bTransformsValid)
+			{
+				AddDiagnostic(Warnings, TEXT("ComponentTransformsUnavailable"), TEXT("The current source or leader has no usable pose, or its mesh binding has changed."), TEXT("ModelInstance.SourceComponent"));
+			}
+			if (!bDataProviderReady)
+			{
+				AddDiagnostic(Errors, TEXT("ComponentDataProviderNotReady"), TEXT("The model instance is not ready for its deformer graph data provider."), TEXT("ModelInstance"));
+			}
+		}
+	}
+
+	const bool bRegistered = Component->IsRegistered();
+	const bool bActive = Component->IsActive();
+	const bool bTickEnabled = Component->IsComponentTickEnabled();
+	const bool bMeshRegistered = MeshComponent && MeshComponent->IsRegistered();
+	const float EffectiveWeight = Component->GetFinalMLDeformerWeight();
+	const bool bWeightEnabled = FMath::IsFinite(EffectiveWeight) && EffectiveWeight > 0.0001f;
+	const int32 EffectiveLOD = MeshComponent ? MeshComponent->GetPredictedLODLevel() : INDEX_NONE;
+	const int32 MaxNumLODs = Model ? Model->GetMaxNumLODs() : 0;
+	const bool bLODSupported = EffectiveLOD >= 0 && EffectiveLOD < MaxNumLODs;
+	if (!bRegistered || !bMeshRegistered)
+	{
+		AddDiagnostic(Warnings, TEXT("ComponentNotRegistered"), TEXT("The ML Deformer or its bound skeletal mesh component is not registered."), TEXT("Component"));
+	}
+	if (!bActive)
+	{
+		AddDiagnostic(Warnings, TEXT("ComponentInactive"), TEXT("The ML Deformer component is inactive."), TEXT("Component"));
+	}
+	if (!bTickEnabled)
+	{
+		AddDiagnostic(Warnings, TEXT("ComponentTickDisabled"), TEXT("The ML Deformer component tick is disabled."), TEXT("PrimaryComponentTick"));
+	}
+	if (!FMath::IsFinite(EffectiveWeight))
+	{
+		AddDiagnostic(Errors, TEXT("ComponentWeightInvalid"), TEXT("The effective ML Deformer weight is not finite."), TEXT("Weight"));
+	}
+	else if (!bWeightEnabled)
+	{
+		AddDiagnostic(Warnings, TEXT("ComponentWeightDisabled"), TEXT("The effective weight, including console overrides, disables deformation."), TEXT("Weight"));
+	}
+	if (Model && MeshComponent && !bLODSupported)
+	{
+		AddDiagnostic(Warnings, TEXT("ComponentLODUnsupported"), TEXT("The current predicted LOD is outside the model's supported LOD range."), TEXT("SkelMeshComponent.PredictedLODLevel"));
+	}
+	const UMLDeformerMorphModelInstance* MorphInstance = Cast<UMLDeformerMorphModelInstance>(Instance);
+	const bool bMorphInstance = MorphInstance != nullptr;
+	if (MorphInstance && MeshComponent && bTrained && bLODSupported && bPostInitialized)
+	{
+		const int32 SetID = MorphInstance->GetExternalMorphSetID();
+		if (!MeshComponent->HasExternalMorphSet(EffectiveLOD, SetID))
+		{
+			AddDiagnostic(Errors, TEXT("ComponentExternalMorphSetMissing"), TEXT("The instance's external morph set is not registered on the current LOD."), TEXT("ModelInstance.ExternalMorphSetID"));
+		}
+		if (!MorphInstance->FindWeightData(EffectiveLOD))
+		{
+			AddDiagnostic(Errors, TEXT("ComponentExternalMorphWeightsMissing"), TEXT("The current LOD has no weight storage for the instance's external morph set."), TEXT("ModelInstance.ExternalMorphSetID"));
+		}
+	}
+	if (bMorphInstance && !bPostInitialized)
+	{
+		AddDiagnostic(Warnings, TEXT("ComponentInitializationPending"), TEXT("The morph instance has not completed resource registration."), TEXT("ModelInstance"));
+	}
+	if (Model && MeshComponent && !Model->GetDefaultDeformerGraphAssetPath().IsEmpty() && bLODSupported && !MeshComponent->HasMeshDeformer(EffectiveLOD))
+	{
+		AddDiagnostic(Errors, TEXT("ComponentDeformerGraphMissing"), TEXT("This model requires a mesh deformer, but the bound skeletal mesh component has none."), TEXT("SkelMeshComponent.MeshDeformer"));
+	}
+
+	TSharedRef<FJsonObject> Lighting = MakeShared<FJsonObject>();
+	const UMLDeformerMorphModel* MorphModel = Cast<UMLDeformerMorphModel>(Model);
+	const bool bIncludeNormals = MorphModel && MorphModel->GetIncludeMorphTargetNormals();
+	Lighting->SetBoolField(TEXT("include_morph_normals"), bIncludeNormals);
+	Lighting->SetBoolField(TEXT("normal_recompute_verified"), false);
+	if (bIncludeNormals)
+	{
+		AddDiagnostic(Warnings, TEXT("ComponentMorphNormalsQuality"), TEXT("Morph normal deltas can reduce lighting quality and use more memory than recomputing normals and tangents from the final deformed surface."), TEXT("DeformerAsset.Model.bIncludeNormals"));
+	}
+	const auto ReadConsoleInt = [](const TCHAR* Name)
+	{
+		const IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name);
+		return Variable ? Variable->GetInt() : INDEX_NONE;
+	};
+	const int32 RecomputeTangents = ReadConsoleInt(TEXT("r.SkinCache.RecomputeTangents"));
+	Lighting->SetNumberField(TEXT("skin_cache_recompute_tangents"), RecomputeTangents);
+	Lighting->SetNumberField(TEXT("skin_cache_compile_shaders"), ReadConsoleInt(TEXT("r.SkinCache.CompileShaders")));
+	Lighting->SetNumberField(TEXT("skin_cache_mode"), ReadConsoleInt(TEXT("r.SkinCache.Mode")));
+	Lighting->SetNumberField(TEXT("skin_cache_allow"), ReadConsoleInt(TEXT("r.SkinCache.Allow")));
+	bool bGraphWritesTangents = false;
+	bool bHasActiveGraph = false;
+	if (MeshComponent && EffectiveLOD >= 0)
+	{
+		const UMeshDeformerInstance* GraphInstance = MeshComponent->GetMeshDeformerInstanceForLOD(EffectiveLOD);
+		if (GraphInstance)
+		{
+			bHasActiveGraph = true;
+			const EMeshDeformerOutputBuffer Outputs = GraphInstance->GetOutputBuffers();
+			bGraphWritesTangents = EnumHasAnyFlags(Outputs, EMeshDeformerOutputBuffer::SkinnedMeshTangents);
+			Lighting->SetNumberField(TEXT("graph_output_buffers"), static_cast<uint8>(Outputs));
+			if (!bGraphWritesTangents)
+			{
+				AddDiagnostic(Warnings, TEXT("ComponentGraphTangentsMissing"), TEXT("The active deformer does not declare tangent output. Verify that normals and tangents are updated after its final position deformation."), TEXT("SkelMeshComponent.MeshDeformer"));
+			}
+		}
+	}
+	Lighting->SetBoolField(TEXT("has_active_graph"), bHasActiveGraph);
+	Lighting->SetBoolField(TEXT("graph_writes_tangents"), bGraphWritesTangents);
+	TArray<TSharedPtr<FJsonValue>> Sections;
+	const FSkeletalMeshRenderData* RenderData = Mesh ? Mesh->GetResourceForRendering() : nullptr;
+	if (MeshComponent && RenderData && RenderData->LODRenderData.IsValidIndex(EffectiveLOD))
+	{
+		const TArray<FSkelMeshRenderSection>& RenderSections = RenderData->LODRenderData[EffectiveLOD].RenderSections;
+		Sections.Reserve(RenderSections.Num());
+		Warnings.Reserve(Warnings.Num() + RenderSections.Num() * 2);
+		TSet<int32> CheckedMaterialSlots;
+		CheckedMaterialSlots.Reserve(RenderSections.Num());
+		for (int32 SectionIndex = 0; SectionIndex < RenderSections.Num(); ++SectionIndex)
+		{
+			const FSkelMeshRenderSection& Section = RenderSections[SectionIndex];
+			if (Section.bDisabled)
+			{
+				continue;
+			}
+			const FString SectionPath = FString::Printf(TEXT("SkelMeshComponent.LODs[%d].Sections[%d]"), EffectiveLOD, SectionIndex);
+			TSharedRef<FJsonObject> SectionResult = MakeShared<FJsonObject>();
+			SectionResult->SetNumberField(TEXT("index"), SectionIndex);
+			SectionResult->SetNumberField(TEXT("material_slot"), Section.MaterialIndex);
+			SectionResult->SetBoolField(TEXT("recompute_tangents"), Section.bRecomputeTangent);
+			SectionResult->SetNumberField(TEXT("tangent_mask_channel"), static_cast<uint8>(Section.RecomputeTangentsVertexMaskChannel));
+			const UMaterialInterface* Material = MeshComponent->GetMaterial(Section.MaterialIndex);
+			SectionResult->SetStringField(TEXT("material"), GetPathNameSafe(Material));
+			if (MorphModel && Material)
+			{
+				const bool bMorphUsage = Material->GetUsageByFlag(MATUSAGE_MorphTargets);
+				SectionResult->SetBoolField(TEXT("material_morph_usage"), bMorphUsage);
+				if (!bMorphUsage && !CheckedMaterialSlots.Contains(Section.MaterialIndex))
+				{
+					Warnings.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("ComponentMaterialMorphUsageMissing"),
+						TEXT("The material does not enable Used with Morph Targets. Missing shader usage can cause incorrect or black rendering."),
+						FString::Printf(TEXT("SkelMeshComponent.Materials[%d]"), Section.MaterialIndex))));
+				}
+				CheckedMaterialSlots.Add(Section.MaterialIndex);
+			}
+			if (!bHasActiveGraph && MorphModel && !bIncludeNormals && RecomputeTangents != 1 && !Section.bRecomputeTangent)
+			{
+				Warnings.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("ComponentNormalUpdateMissing"),
+					TEXT("Morph normals are excluded, no active deformer graph is present, and this section does not request tangent recomputation."), SectionPath)));
+			}
+			else if (!bGraphWritesTangents && Section.bRecomputeTangent && RecomputeTangents == 0)
+			{
+				Warnings.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("ComponentTangentRecomputeDisabled"),
+					TEXT("This section requests tangent recomputation, but r.SkinCache.RecomputeTangents disables it."), SectionPath)));
+			}
+			Sections.Add(MakeShared<FJsonValueObject>(SectionResult));
+		}
+	}
+	Lighting->SetArrayField(TEXT("sections"), Sections);
+
+	UWorld* World = Component->GetWorld();
+	TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
+	Result->SetStringField(TEXT("component"), Component->GetPathName());
+	Result->SetStringField(TEXT("actor"), GetPathNameSafe(Component->GetOwner()));
+	Result->SetStringField(TEXT("world"), GetPathNameSafe(World));
+	Result->SetBoolField(TEXT("is_pie"), World && World->WorldType == EWorldType::PIE);
+	Result->SetStringField(TEXT("asset"), GetPathNameSafe(Asset));
+	Result->SetStringField(TEXT("model_class"), Model ? Model->GetClass()->GetName() : FString());
+	Result->SetStringField(TEXT("skeletal_mesh_component"), GetPathNameSafe(MeshComponent));
+	Result->SetStringField(TEXT("skeletal_mesh"), GetPathNameSafe(Mesh));
+	Result->SetStringField(TEXT("source_component"), GetPathNameSafe(SourceComponent));
+	Result->SetBoolField(TEXT("is_trained"), bTrained);
+	Result->SetBoolField(TEXT("is_compatible"), bCompatible);
+	Result->SetBoolField(TEXT("is_registered"), bRegistered);
+	Result->SetBoolField(TEXT("is_active"), bActive);
+	Result->SetBoolField(TEXT("tick_enabled"), bTickEnabled);
+	Result->SetBoolField(TEXT("transforms_valid"), bTransformsValid);
+	Result->SetBoolField(TEXT("data_provider_ready"), bDataProviderReady);
+	Result->SetBoolField(TEXT("post_initialized"), bPostInitialized);
+	Result->SetNumberField(TEXT("external_morph_set_id"), MorphInstance ? MorphInstance->GetExternalMorphSetID() : INDEX_NONE);
+	if (FMath::IsFinite(EffectiveWeight))
+	{
+		Result->SetNumberField(TEXT("effective_weight"), EffectiveWeight);
+	}
+	Result->SetNumberField(TEXT("effective_lod"), EffectiveLOD);
+	Result->SetNumberField(TEXT("max_num_lods"), MaxNumLODs);
+	Result->SetBoolField(TEXT("is_ready_for_deformation"), Errors.IsEmpty() && bTrained && bCompatible && bTransformsValid &&
+		bDataProviderReady && bRegistered && bMeshRegistered && bActive && bTickEnabled && bWeightEnabled && bLODSupported &&
+		(!bMorphInstance || bPostInitialized));
+	Result->SetObjectField(TEXT("lighting"), Lighting);
+	Result->SetArrayField(TEXT("errors"), Errors);
+	Result->SetArrayField(TEXT("warnings"), Warnings);
+	return ToJsonString(Result);
+}
+
 FString UMLDeformerScriptingSubsystem::Validate(UMLDeformerAsset* Asset)
 {
 	if (!ValidateAsset(Asset, TEXT("Asset")))
@@ -966,6 +1751,11 @@ FString UMLDeformerScriptingSubsystem::Validate(UMLDeformerAsset* Asset)
 		return FString();
 	}
 	UMLDeformerModel* Model = Asset->GetModel();
+	if (!Model)
+	{
+		RaiseError(ErrorCode::Failed, TEXT("Asset"), TEXT("The asset has no model."));
+		return FString();
+	}
 	EditorModel->UpdateEditorInputInfo();
 	EditorModel->UpdateIsReadyForTrainingState();
 
@@ -981,6 +1771,40 @@ FString UMLDeformerScriptingSubsystem::Validate(UMLDeformerAsset* Asset)
 		Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("SkeletalMeshMissing"), TEXT("No skeletal mesh is set."))));
 	}
 
+	USkeletalMesh* SkeletalMesh = Model->GetSkeletalMesh();
+	const UMLDeformerInputInfo* InputInfo = EditorModel->GetEditorInputInfo();
+	TSet<FName> AvailableCurves;
+	if (SkeletalMesh)
+	{
+		TArray<FName> CurveNames;
+		UMLDeformerInputInfo::BuildCurveList(SkeletalMesh, CurveNames);
+		AvailableCurves.Reserve(CurveNames.Num());
+		AvailableCurves.Append(CurveNames);
+		const FReferenceSkeleton& RefSkeleton = SkeletalMesh->GetRefSkeleton();
+		const TArray<FBoneReference>& BoneList = Model->GetBoneIncludeList();
+		for (int32 BoneIndex = 0; BoneIndex < BoneList.Num(); ++BoneIndex)
+		{
+			const FName BoneName = BoneList[BoneIndex].BoneName;
+			if (BoneName.IsNone() || !BoneName.IsValid() || RefSkeleton.FindBoneIndex(BoneName) == INDEX_NONE)
+			{
+				Warnings.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("InputBoneMissing"),
+					FString::Printf(TEXT("Input bone '%s' does not exist in skeletal mesh '%s' and is ignored."), *BoneName.ToString(), *SkeletalMesh->GetPathName()),
+					FString::Printf(TEXT("BoneIncludeList[%d].boneName"), BoneIndex))));
+			}
+		}
+		const TArray<FMLDeformerCurveReference>& CurveList = Model->GetCurveIncludeList();
+		for (int32 CurveIndex = 0; CurveIndex < CurveList.Num(); ++CurveIndex)
+		{
+			const FName CurveName = CurveList[CurveIndex].CurveName;
+			if (CurveName.IsNone() || !CurveName.IsValid() || !AvailableCurves.Contains(CurveName))
+			{
+				Warnings.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("InputCurveMissing"),
+					FString::Printf(TEXT("Input curve '%s' does not exist in the skeleton or skeletal mesh curve metadata for '%s'."), *CurveName.ToString(), *SkeletalMesh->GetPathName()),
+					FString::Printf(TEXT("CurveIncludeList[%d].curveName"), CurveIndex))));
+			}
+		}
+	}
+
 	TArray<TSharedPtr<FJsonValue>> Inputs;
 	UMLDeformerGeomCacheModel* GeomCacheModel = Cast<UMLDeformerGeomCacheModel>(Model);
 	if (GeomCacheModel)
@@ -989,6 +1813,7 @@ FString UMLDeformerScriptingSubsystem::Validate(UMLDeformerAsset* Asset)
 		for (int32 InputIndex = 0; InputIndex < TrainingInputs.Num(); ++InputIndex)
 		{
 			const FMLDeformerGeomCacheTrainingInputAnim& Input = TrainingInputs[InputIndex];
+			const FString InputPath = FString::Printf(TEXT("TrainingInputAnims[%d]"), InputIndex);
 			TSharedRef<FJsonObject> InputObject = MakeShared<FJsonObject>();
 			InputObject->SetNumberField(TEXT("index"), InputIndex);
 			InputObject->SetBoolField(TEXT("enabled"), Input.IsEnabled());
@@ -1017,7 +1842,18 @@ FString UMLDeformerScriptingSubsystem::Validate(UMLDeformerAsset* Asset)
 			TArray<TSharedPtr<FJsonValue>> InputWarnings;
 			if (GeomCache && Anim)
 			{
-				AddErrorIfAny(InputWarnings, TEXT("GeometryCacheAnimMismatch"), GetGeomCacheAnimSequenceErrorText(GeomCache, Anim));
+				AddErrorIfAny(InputWarnings, TEXT("GeometryCacheAnimMismatch"), GetGeomCacheAnimSequenceErrorText(GeomCache, Anim), InputPath);
+			}
+			for (const TSharedPtr<FJsonValue>& InputError : InputErrors)
+			{
+				if (InputError && InputError->Type == EJson::Object)
+				{
+					const TSharedPtr<FJsonObject> ErrorObject = InputError->AsObject();
+					if (ErrorObject)
+					{
+						ErrorObject->SetStringField(TEXT("property_path"), InputPath);
+					}
+				}
 			}
 			InputObject->SetArrayField(TEXT("errors"), InputErrors);
 			InputObject->SetArrayField(TEXT("warnings"), InputWarnings);
@@ -1039,19 +1875,194 @@ FString UMLDeformerScriptingSubsystem::Validate(UMLDeformerAsset* Asset)
 		}
 	}
 
-	const UMLDeformerInputInfo* InputInfo = EditorModel->GetEditorInputInfo();
+	const TSharedRef<FJsonObject> Settings = ExportObjectSettings(Model);
+	const auto CheckGroups = [&Errors, &Settings, Model, SkeletalMesh, InputInfo, &AvailableCurves](
+		const TCHAR* Field,
+		const TCHAR* Members,
+		bool bBoneGroups)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* Groups = nullptr;
+		if (!Model->IsSettingActive(FName(Field)) || !Settings->TryGetArrayField(Field, Groups) || !Groups)
+		{
+			return;
+		}
+		for (int32 GroupIndex = 0; GroupIndex < Groups->Num(); ++GroupIndex)
+		{
+			const FString GroupPath = FString::Printf(TEXT("%s[%d]"), Field, GroupIndex);
+			const TSharedPtr<FJsonValue>& GroupValue = (*Groups)[GroupIndex];
+			const TSharedPtr<FJsonObject>* Group = nullptr;
+			if (!GroupValue || !GroupValue->TryGetObject(Group) || !Group || !*Group)
+			{
+				continue;
+			}
+			FString GroupName;
+			(*Group)->TryGetStringField(TEXT("groupName"), GroupName);
+			const TArray<TSharedPtr<FJsonValue>>* Names = nullptr;
+			if (!(*Group)->TryGetArrayField(Members, Names) || !Names)
+			{
+				Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("GroupEmpty"), TEXT("The group has no members."), GroupPath)));
+				continue;
+			}
+			if (Names->Num() <= 1)
+			{
+				Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(Names->IsEmpty() ? TEXT("GroupEmpty") : TEXT("GroupTooSmall"),
+					FString::Printf(TEXT("Group '%s' requires at least two members."), *GroupName), GroupPath)));
+			}
+			for (int32 MemberIndex = 0; MemberIndex < Names->Num(); ++MemberIndex)
+			{
+				const TSharedPtr<FJsonValue>& NameValue = (*Names)[MemberIndex];
+				const TSharedPtr<FJsonObject>* NameObject = nullptr;
+				if (!NameValue || !NameValue->TryGetObject(NameObject) || !NameObject || !*NameObject)
+				{
+					continue;
+				}
+				FString Name;
+				(*NameObject)->TryGetStringField(bBoneGroups ? TEXT("boneName") : TEXT("curveName"), Name);
+				const FName MemberName(*Name);
+				const FString MemberPath = FString::Printf(TEXT("%s.%s[%d]"), *GroupPath, Members, MemberIndex);
+				if (MemberName.IsNone() || !MemberName.IsValid())
+				{
+					Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("GroupMemberInvalid"),
+						FString::Printf(TEXT("Group '%s' contains an invalid or None member."), *GroupName), MemberPath)));
+					continue;
+				}
+				const bool bExists = SkeletalMesh && (bBoneGroups
+					? SkeletalMesh->GetRefSkeleton().FindBoneIndex(MemberName) != INDEX_NONE
+					: AvailableCurves.Contains(MemberName));
+				if (!bExists)
+				{
+					Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(bBoneGroups ? TEXT("GroupBoneMissing") : TEXT("GroupCurveMissing"),
+						FString::Printf(TEXT("Group '%s' member '%s' does not exist on the skeletal mesh or its skeleton."), *GroupName, *Name), MemberPath)));
+				}
+				const bool bIncluded = InputInfo && (bBoneGroups
+					? InputInfo->GetBoneNames().Contains(MemberName)
+					: InputInfo->GetCurveNames().Contains(MemberName));
+				if (!bIncluded)
+				{
+					Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("GroupMemberMissing"),
+						FString::Printf(TEXT("Group '%s' member '%s' is not a valid model input."), *GroupName, *Name), MemberPath)));
+				}
+			}
+		}
+	};
+	CheckGroups(TEXT("BoneGroups"), TEXT("boneNames"), true);
+	CheckGroups(TEXT("CurveGroups"), TEXT("curveNames"), false);
+	for (const TCHAR* Field : {TEXT("BoneMaskInfoMap"), TEXT("BoneGroupMaskInfoMap")})
+	{
+		const TSharedPtr<FJsonObject>* Masks = nullptr;
+		if (!Model->IsSettingActive(FName(Field)) || !Settings->TryGetObjectField(Field, Masks) || !Masks || !*Masks)
+		{
+			continue;
+		}
+		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Pair : (*Masks)->Values)
+		{
+			const TSharedPtr<FJsonObject>* Mask = nullptr;
+			if (!Pair.Value || !Pair.Value->TryGetObject(Mask) || !Mask || !*Mask)
+			{
+				continue;
+			}
+			FString Mode;
+			FString Attribute;
+			(*Mask)->TryGetStringField(TEXT("maskMode"), Mode);
+			(*Mask)->TryGetStringField(TEXT("vertexAttributeName"), Attribute);
+			if (Mode == TEXT("VertexAttribute") && !EditorModel->FindVertexAttributes(FName(*Attribute)).IsValid())
+			{
+				Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("VertexAttributeMissing"), FString::Printf(TEXT("%s: %s"), *Pair.Key, *Attribute))));
+			}
+		}
+	}
+	FString MaskChannel;
+	FString GlobalAttribute;
+	Settings->TryGetStringField(TEXT("MaskChannel"), MaskChannel);
+	Settings->TryGetStringField(TEXT("VertexAttributeName"), GlobalAttribute);
+	if (MaskChannel == TEXT("VertexAttribute") && !EditorModel->FindVertexAttributes(FName(*GlobalAttribute)).IsValid())
+	{
+		Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("VertexAttributeMissing"), GlobalAttribute)));
+	}
+	for (const TCHAR* Field : {TEXT("DetailPosesAnimSequence"), TEXT("DetailPosesGeomCache")})
+	{
+		FString Reference;
+		if (Settings->TryGetStringField(Field, Reference) && (Reference.IsEmpty() || Reference == TEXT("None")))
+		{
+			Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(FString(Field) + TEXT("Missing"), TEXT("A Detail Pose input reference is required."))));
+		}
+	}
+
+
+	const FSoftObjectProperty* DetailAnimProperty = FindFProperty<FSoftObjectProperty>(Model->GetClass(), TEXT("DetailPosesAnimSequence"));
+	const FSoftObjectProperty* DetailCacheProperty = FindFProperty<FSoftObjectProperty>(Model->GetClass(), TEXT("DetailPosesGeomCache"));
+	if (DetailAnimProperty && DetailCacheProperty)
+	{
+		UAnimSequence* DetailAnim = Cast<UAnimSequence>(DetailAnimProperty->GetPropertyValue_InContainer(Model).LoadSynchronous());
+		UGeometryCache* DetailCache = Cast<UGeometryCache>(DetailCacheProperty->GetPropertyValue_InContainer(Model).LoadSynchronous());
+		if (SkeletalMesh && DetailAnim)
+		{
+			AddErrorIfAny(Errors, TEXT("DetailPoseIncompatibleSkeleton"),
+				EditorModel->GetIncompatibleSkeletonErrorText(SkeletalMesh, DetailAnim), TEXT("DetailPosesAnimSequence"));
+		}
+		if (SkeletalMesh && DetailCache)
+		{
+			AddErrorIfAny(Errors, TEXT("DetailPoseGeometryCacheMismatch"),
+				GetGeomCacheErrorText(SkeletalMesh, DetailCache), TEXT("DetailPosesGeomCache"));
+			AddErrorIfAny(Errors, TEXT("DetailPoseGeometryCacheMeshMapping"),
+				GetGeomCacheMeshMappingErrorText(SkeletalMesh, DetailCache), TEXT("DetailPosesGeomCache"));
+		}
+		if (DetailCache && DetailAnim)
+		{
+			AddErrorIfAny(Warnings, TEXT("DetailPoseGeometryCacheAnimMismatch"),
+				GetGeomCacheAnimSequenceErrorText(DetailCache, DetailAnim), TEXT("DetailPosesGeomCache"));
+		}
+	}
+
+	TArray<TSharedPtr<FJsonValue>> VizWarnings;
+	UMLDeformerVizSettings* VizSettings = Model->GetVizSettings();
+	if (VizSettings)
+	{
+		UAnimSequence* TestAnim = VizSettings->GetTestAnimSequence();
+		if (SkeletalMesh && TestAnim)
+		{
+			AddErrorIfAny(VizWarnings, TEXT("VizIncompatibleSkeleton"),
+				EditorModel->GetIncompatibleSkeletonErrorText(SkeletalMesh, TestAnim), TEXT("viz_settings.TestAnimSequence"));
+		}
+		if (!VizSettings->GetDeformerGraph() && !Model->GetDefaultDeformerGraphAssetPath().IsEmpty())
+		{
+			VizWarnings.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("VizDeformerGraphMissing"),
+				TEXT("This model requires a deformer graph. Without it linear skinning is used."), TEXT("viz_settings.DeformerGraph"))));
+		}
+		const UMLDeformerGeomCacheVizSettings* GeomCacheVizSettings = Cast<UMLDeformerGeomCacheVizSettings>(VizSettings);
+		if (GeomCacheVizSettings)
+		{
+			UGeometryCache* TestCache = GeomCacheVizSettings->GetTestGroundTruth();
+			if (TestCache && TestAnim)
+			{
+				AddErrorIfAny(VizWarnings, TEXT("VizGeometryCacheAnimMismatch"),
+					GetGeomCacheAnimSequenceErrorText(TestCache, TestAnim), TEXT("viz_settings.GroundTruth"));
+			}
+			if (SkeletalMesh && TestCache)
+			{
+				AddErrorIfAny(VizWarnings, TEXT("VizGeometryCacheMismatch"),
+					GetGeomCacheErrorText(SkeletalMesh, TestCache), TEXT("viz_settings.GroundTruth"));
+				AddErrorIfAny(VizWarnings, TEXT("VizGeometryCacheMeshMapping"),
+					GetGeomCacheMeshMappingErrorText(SkeletalMesh, TestCache), TEXT("viz_settings.GroundTruth"));
+			}
+		}
+	}
+	Warnings.Append(VizWarnings);
 	TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
 	Result->SetStringField(TEXT("asset"), Asset->GetPathName());
 	Result->SetStringField(TEXT("model_class"), Model->GetClass()->GetName());
-	Result->SetBoolField(TEXT("is_ready_for_training"), EditorModel->IsReadyForTraining());
+	Result->SetBoolField(TEXT("is_ready_for_training"), EditorModel->IsReadyForTraining() && Errors.IsEmpty());
 	Result->SetBoolField(TEXT("is_trained"), EditorModel->IsTrained());
 	Result->SetNumberField(TEXT("num_training_frames"), EditorModel->GetNumTrainingFrames());
 	Result->SetNumberField(TEXT("num_input_bones"), InputInfo ? InputInfo->GetNumBones() : 0);
 	Result->SetNumberField(TEXT("num_input_curves"), InputInfo ? InputInfo->GetNumCurves() : 0);
 	Result->SetNumberField(TEXT("num_bone_include_list"), Model->GetBoneIncludeList().Num());
+	Result->SetArrayField(TEXT("inactive_model_settings"), GetInactiveModelSettings(Model, *Settings));
+	Result->SetObjectField(TEXT("training_input_info"), BuildTrainingInputReport(Model, InputInfo));
 	Result->SetArrayField(TEXT("errors"), Errors);
 	Result->SetArrayField(TEXT("warnings"), Warnings);
 	Result->SetArrayField(TEXT("training_inputs"), Inputs);
+	Result->SetArrayField(TEXT("viz_warnings"), VizWarnings);
 	if (!EditorModel->IsReadyForTraining() && Errors.IsEmpty())
 	{
 		Result->SetStringField(TEXT("not_ready_reason"), TEXT("The editor reports the model as not ready although no error text applies; check that the bone include list is not empty and that the geometry caches match the mesh."));
@@ -1059,11 +2070,18 @@ FString UMLDeformerScriptingSubsystem::Validate(UMLDeformerAsset* Asset)
 	return ToJsonString(Result);
 }
 
-FString UMLDeformerScriptingSubsystem::RunTrainingNow(UMLDeformerAsset* Asset, bool bSaveAfterTraining)
+FString UMLDeformerScriptingSubsystem::RunTrainingNow(UMLDeformerAsset* Asset, bool bSaveAfterTraining, TSharedPtr<FMLDeformerTrainingControl> Control)
 {
 	FMLDeformerEditorToolkit* Toolkit = nullptr;
 	FMLDeformerEditorModel* EditorModel = GetOrOpenEditorModel(Asset, &Toolkit);
 	TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
+	if (!Asset)
+	{
+		Result->SetBoolField(TEXT("success"), false);
+		Result->SetBoolField(TEXT("training_started"), false);
+		Result->SetStringField(TEXT("error"), TEXT("An asset is required."));
+		return ToJsonString(Result);
+	}
 	Result->SetStringField(TEXT("asset"), Asset->GetPathName());
 	if (!EditorModel || !Toolkit)
 	{
@@ -1071,13 +2089,21 @@ FString UMLDeformerScriptingSubsystem::RunTrainingNow(UMLDeformerAsset* Asset, b
 		Result->SetStringField(TEXT("error"), TEXT("Could not open the asset editor."));
 		return ToJsonString(Result);
 	}
-	EditorModel->UpdateEditorInputInfo();
-	EditorModel->UpdateIsReadyForTrainingState();
-	if (!EditorModel->IsReadyForTraining())
+	TSharedPtr<FJsonObject> Diagnostics;
+	bool bReadyForTraining = false;
+	if (FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Validate(Asset)), Diagnostics) && Diagnostics)
+	{
+		Diagnostics->TryGetBoolField(TEXT("is_ready_for_training"), bReadyForTraining);
+	}
+	if (!bReadyForTraining)
 	{
 		Result->SetBoolField(TEXT("success"), false);
 		Result->SetBoolField(TEXT("training_started"), false);
-		Result->SetStringField(TEXT("error"), TEXT("The model is not ready for training. Call Validate for the reasons."));
+		Result->SetStringField(TEXT("error"), TEXT("The model is not ready for training."));
+		if (Diagnostics)
+		{
+			Result->SetObjectField(TEXT("validation"), Diagnostics);
+		}
 		return ToJsonString(Result);
 	}
 	UMLDeformerModel* Model = Asset->GetModel();
@@ -1085,6 +2111,11 @@ FString UMLDeformerScriptingSubsystem::RunTrainingNow(UMLDeformerAsset* Asset, b
 	const int32 NumDeltasBefore = MorphModel ? MorphModel->GetMorphTargetDeltas().Num() : 0;
 	const bool bWasTrained = EditorModel->IsTrained();
 	const double StartTime = FPlatformTime::Seconds();
+	EditorModel->SetTrainingControl(Control);
+	ON_SCOPE_EXIT
+	{
+		EditorModel->SetTrainingControl(nullptr);
+	};
 	const bool bSuccess = Toolkit->Train(true);
 	const double Duration = FPlatformTime::Seconds() - StartTime;
 	const bool bIsTrained = EditorModel->IsTrained();
@@ -1103,6 +2134,294 @@ FString UMLDeformerScriptingSubsystem::RunTrainingNow(UMLDeformerAsset* Asset, b
 	Result->SetNumberField(TEXT("num_morph_delta_values_before"), NumDeltasBefore);
 	Result->SetNumberField(TEXT("num_morph_delta_values_after"), MorphModel ? MorphModel->GetMorphTargetDeltas().Num() : 0);
 	Result->SetBoolField(TEXT("saved"), bSaved);
+	if (Control)
+	{
+		Result->SetNumberField(TEXT("trainer_result"), Control->TrainerResult);
+		Result->SetNumberField(TEXT("completed_iterations"), Control->CompletedIterations);
+		Result->SetNumberField(TEXT("total_iterations"), Control->TotalIterations);
+		Result->SetBoolField(TEXT("output_committed"), Control->bOutputCommitted);
+		Result->SetBoolField(TEXT("cancel_requested"), Control->bCancelRequested);
+		Result->SetStringField(TEXT("prior_payload_disposition"), Control->bOutputCommitted ? TEXT("Replaced") : TEXT("Preserved"));
+	}
+	return ToJsonString(Result);
+}
+
+UMLDeformerTrainingDataProcessorSettings* UMLDeformerScriptingSubsystem::GetOrCreateTrainingDataSettings(UMLDeformerAsset* Asset)
+{
+	if (!ValidateAsset(Asset, TEXT("Asset")) || !Asset)
+	{
+		return nullptr;
+	}
+	UMLDeformerModel* Model = Asset->GetModel();
+	if (!Model)
+	{
+		return nullptr;
+	}
+	FString Error;
+	if (!CanAccessAsset(Asset, !Model->GetTrainingDataProcessorSettings(), Error))
+	{
+		RaiseError(TEXT("PermissionDenied"), TEXT("Asset"), Error);
+		return nullptr;
+	}
+	if (!Model->GetTrainingDataProcessorSettings())
+	{
+		Model->Modify();
+		Model->SetTrainingDataProcessorSettings(NewObject<UMLDeformerTrainingDataProcessorSettings>(Model, NAME_None, RF_Transactional));
+	}
+	return Model->GetTrainingDataProcessorSettings();
+}
+
+UAsyncFunctionResultString* UMLDeformerScriptingSubsystem::GenerateTrainingData(UMLDeformerAsset* Asset, bool bSaveOutput)
+{
+	using UE::AsyncFunctionResult::MakeErrorResult;
+	if (!Asset)
+	{
+		return MakeErrorResult<UAsyncFunctionResultString>(TEXT("[InvalidArgument:Asset] Asset is null."));
+	}
+	UMLDeformerModel* Model = Asset->GetModel();
+	if (!Model)
+	{
+		return MakeErrorResult<UAsyncFunctionResultString>(TEXT("[InvalidArgument:Asset] The asset has no model."));
+	}
+	const UMLDeformerTrainingDataProcessorSettings* Settings = Model->GetTrainingDataProcessorSettings();
+	USkeletalMesh* Mesh = Model->GetSkeletalMesh();
+	if (!Settings || !Mesh || !Mesh->GetSkeleton())
+	{
+		return MakeErrorResult<UAsyncFunctionResultString>(TEXT("[InvalidArgument:Asset] Processor settings and a skeletal mesh with a skeleton are required."));
+	}
+	FString Error;
+	if (!CanAccessAsset(Asset, false, Error) || !CanAccessAsset(Mesh, false, Error) || !CanAccessAsset(Mesh->GetSkeleton(), false, Error))
+	{
+		return MakeErrorResult<UAsyncFunctionResultString>(TEXT("[PermissionDenied:Asset] ") + Error);
+	}
+	const TSharedRef<FTrainingDataGeneration, ESPMode::ThreadSafe> State = MakeShared<FTrainingDataGeneration, ESPMode::ThreadSafe>();
+	State->Asset.Reset(Asset);
+	State->Settings.Reset(DuplicateObject<UMLDeformerTrainingDataProcessorSettings>(Settings, GetTransientPackage()));
+	State->Skeleton.Reset(Mesh->GetSkeleton());
+	State->Result.Reset(NewObject<UAsyncFunctionResultString>());
+	State->bSaveOutput = bSaveOutput;
+	const TWeakObjectPtr<UMLDeformerScriptingSubsystem> WeakSubsystem(this);
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([State, WeakSubsystem](float)
+	{
+		UAsyncFunctionResultString* AsyncResult = State->Result.Get();
+		UMLDeformerTrainingDataProcessorSettings* Snapshot = State->Settings.Get();
+		USkeleton* Skeleton = State->Skeleton.Get();
+		if (!AsyncResult)
+		{
+			return false;
+		}
+		if (State->Processing.IsValid() && !State->Processing.IsReady())
+		{
+			return true;
+		}
+		if (!Snapshot || !Skeleton || !WeakSubsystem.IsValid() || AsyncResult->IsCanceled())
+		{
+			AsyncResult->SetError(TEXT("[Canceled:Generation] Generation was canceled or its editor context is unavailable."));
+			return false;
+		}
+		if (!State->Processing.IsValid())
+		{
+			const FString ValidationError = TrainingDataProcessor::FTrainingDataProcessor::ValidateSettings(*Snapshot, Skeleton);
+			if (!ValidationError.IsEmpty())
+			{
+				AsyncResult->SetError(TEXT("[InvalidArgument:Settings] ") + ValidationError);
+				return false;
+			}
+			UAnimSequence* Output = Snapshot->OutputAnimSequence.Get();
+			FString AccessError;
+			if (!Output || !CanAccessAsset(Output, true, AccessError))
+			{
+				AsyncResult->SetError(TEXT("[PermissionDenied:Output] ") + AccessError);
+				return false;
+			}
+			for (const FMLDeformerTrainingDataProcessorAnim& Input : Snapshot->AnimList)
+			{
+				if (Input.bEnabled && !CanAccessAsset(Input.AnimSequence.Get(), false, AccessError))
+				{
+					AsyncResult->SetError(TEXT("[PermissionDenied:Input] ") + AccessError);
+					return false;
+				}
+			}
+			State->Output.Reset(Output);
+			State->RefSkeleton = Skeleton->GetReferenceSkeleton();
+			if (!State->Processor.Sample(*Snapshot, *Skeleton))
+			{
+				AsyncResult->SetError(TEXT("[Failed:Sampling] Could not sample the configured input animations."));
+				return false;
+			}
+			State->Processing = Async(EAsyncExecution::ThreadPool, [State]()
+			{
+				const UMLDeformerTrainingDataProcessorSettings* WorkerSettings = State->Settings.Get();
+				if (!WorkerSettings)
+				{
+					return false;
+				}
+				return State->Processor.ProcessSamples(*WorkerSettings, State->RefSkeleton);
+			});
+			return true;
+		}
+		UAnimSequence* Output = State->Output.Get();
+		FString AccessError;
+		if (!Output || Output->GetSkeleton() != Skeleton || !CanAccessAsset(Output, true, AccessError))
+		{
+			AsyncResult->SetError(TEXT("[Failed:Output] The output changed or is no longer writable."));
+			return false;
+		}
+		if (!State->Processing.Get())
+		{
+			AsyncResult->SetError(TEXT("[Failed:Processing] The configured poses could not be processed."));
+			return false;
+		}
+		const bool bCaptureOpened = AsyncResult->BeginCaptureStep();
+		ON_SCOPE_EXIT
+		{
+			if (bCaptureOpened)
+			{
+				AsyncResult->EndCaptureStep();
+			}
+		};
+		Output->Modify();
+		if (!State->Processor.Write(*Snapshot, State->RefSkeleton))
+		{
+			AsyncResult->SetError(TEXT("[Failed:Output] Could not write the output animation."));
+			return false;
+		}
+		bool bSaved = false;
+		if (State->bSaveOutput)
+		{
+			TArray<UPackage*> Packages = {Output->GetOutermost()};
+			bSaved = UEditorLoadingAndSavingUtils::SavePackages(Packages, false);
+			if (!bSaved)
+			{
+				AsyncResult->SetError(TEXT("[Failed:Save] Generation succeeded, but the output package could not be saved."));
+				return false;
+			}
+		}
+		const IAnimationDataModel* DataModel = Output->GetDataModel();
+		if (!DataModel)
+		{
+			AsyncResult->SetError(TEXT("[Failed:Output] The generated animation has no data model."));
+			return false;
+		}
+		TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
+		Result->SetBoolField(TEXT("success"), true);
+		Result->SetBoolField(TEXT("saved"), bSaved);
+		Result->SetStringField(TEXT("output_animation"), Output->GetPathName());
+		Result->SetNumberField(TEXT("num_frames"), DataModel->GetNumberOfFrames());
+		Result->SetNumberField(TEXT("frame_rate"), Output->GetSamplingFrameRate().AsDecimal());
+		Result->SetNumberField(TEXT("random_seed"), Snapshot->RandomSeed);
+		Result->SetBoolField(TEXT("reduce_frames"), Snapshot->bReduceFrames);
+		Result->SetBoolField(TEXT("remix_poses"), Snapshot->bRemixPoses);
+		Result->SetNumberField(TEXT("duration_seconds"), FPlatformTime::Seconds() - State->StartTime);
+		AsyncResult->SetValue(ToJsonString(Result));
+		return false;
+	}));
+	return State->Result.Get();
+}
+
+FString UMLDeformerScriptingSubsystem::ReadMaskWeights(
+	UMLDeformerAsset* Asset,
+	FName InputType,
+	FName InputName,
+	int32 StartVertex,
+	int32 MaxVertices)
+{
+	if (!ValidateAsset(Asset, TEXT("Asset")) || !Asset)
+	{
+		return FString();
+	}
+	if (StartVertex < 0 || MaxVertices < 1 || MaxVertices > 4096)
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("VertexRange"), TEXT("StartVertex must be nonnegative and MaxVertices must be between 1 and 4096."));
+		return FString();
+	}
+	UMLDeformerMorphModel* Model = Cast<UMLDeformerMorphModel>(Asset->GetModel());
+	if (!Model)
+	{
+		RaiseError(ErrorCode::NotSupported, TEXT("Asset"), TEXT("Mask readback requires a morph model."));
+		return FString();
+	}
+	FString AccessError;
+	if (!CanAccessAsset(Asset, false, AccessError) || !CanAccessAsset(Model->GetSkeletalMesh(), false, AccessError))
+	{
+		RaiseError(TEXT("PermissionDenied"), TEXT("Asset"), AccessError);
+		return FString();
+	}
+	FMLDeformerEditorModel* EditorModel = GetOrOpenEditorModel(Asset, nullptr);
+	if (!EditorModel)
+	{
+		return FString();
+	}
+	FMLDeformerMorphModelEditorModel* MorphEditor = static_cast<FMLDeformerMorphModelEditorModel*>(EditorModel);
+	TArray<float> GlobalWeights;
+	TArray<int32> VertexMap;
+	FString Error;
+	if (!MorphEditor->GetCurrentGlobalMaskWeights(GlobalWeights, VertexMap, Error))
+	{
+		RaiseError(ErrorCode::Failed, TEXT("Mesh"), Error);
+		return FString();
+	}
+	TArray<float> InputWeights;
+	if (InputType == FName("global"))
+	{
+		InputWeights.Init(1.0f, Model->GetNumBaseMeshVerts());
+	}
+	else if (!MorphEditor->GetCurrentInputMaskWeights(InputType, InputName, InputWeights, Error))
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("Input"), Error);
+		return FString();
+	}
+	if (StartVertex >= VertexMap.Num())
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("StartVertex"), TEXT("StartVertex is outside the LOD0 render vertex range."));
+		return FString();
+	}
+	const int32 NumVertices = FMath::Min(MaxVertices, VertexMap.Num() - StartVertex);
+	TArray<TSharedPtr<FJsonValue>> InputValues;
+	TArray<TSharedPtr<FJsonValue>> GlobalValues;
+	TArray<TSharedPtr<FJsonValue>> EffectiveValues;
+	TArray<TSharedPtr<FJsonValue>> ImportedIndices;
+	InputValues.Reserve(NumVertices);
+	GlobalValues.Reserve(NumVertices);
+	EffectiveValues.Reserve(NumVertices);
+	ImportedIndices.Reserve(NumVertices);
+	for (int32 VertexIndex = StartVertex; VertexIndex < StartVertex + NumVertices; ++VertexIndex)
+	{
+		const int32 ImportedIndex = VertexMap[VertexIndex];
+		if (!InputWeights.IsValidIndex(ImportedIndex) || !GlobalWeights.IsValidIndex(VertexIndex))
+		{
+			RaiseError(ErrorCode::Failed, TEXT("Mesh"), TEXT("The mask buffers do not match the LOD0 vertex mapping."));
+			return FString();
+		}
+		const float InputWeight = InputWeights[ImportedIndex];
+		const float GlobalWeight = GlobalWeights[VertexIndex];
+		const float EffectiveWeight = InputWeight * GlobalWeight;
+		if (!FMath::IsFinite(InputWeight) || !FMath::IsFinite(GlobalWeight) || !FMath::IsFinite(EffectiveWeight))
+		{
+			RaiseError(ErrorCode::Failed, TEXT("Mask"), TEXT("The mask contains nonfinite weights."));
+			return FString();
+		}
+		InputValues.Add(MakeShared<FJsonValueNumber>(InputWeight));
+		GlobalValues.Add(MakeShared<FJsonValueNumber>(GlobalWeight));
+		EffectiveValues.Add(MakeShared<FJsonValueNumber>(EffectiveWeight));
+		ImportedIndices.Add(MakeShared<FJsonValueNumber>(ImportedIndex));
+	}
+	TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
+	Result->SetStringField(TEXT("asset"), Asset->GetPathName());
+	Result->SetStringField(TEXT("source"), TEXT("current_authoring"));
+	Result->SetStringField(TEXT("vertex_domain"), TEXT("render"));
+	Result->SetStringField(TEXT("input_type"), InputType.ToString());
+	Result->SetStringField(TEXT("input_name"), InputName.ToString());
+	Result->SetNumberField(TEXT("lod"), 0);
+	Result->SetNumberField(TEXT("num_render_vertices"), VertexMap.Num());
+	Result->SetNumberField(TEXT("num_imported_vertices"), Model->GetNumBaseMeshVerts());
+	Result->SetNumberField(TEXT("start_vertex"), StartVertex);
+	Result->SetNumberField(TEXT("num_vertices"), NumVertices);
+	Result->SetNumberField(TEXT("next_vertex"), StartVertex + NumVertices < VertexMap.Num() ? StartVertex + NumVertices : INDEX_NONE);
+	Result->SetArrayField(TEXT("imported_vertex_indices"), ImportedIndices);
+	Result->SetArrayField(TEXT("input_weights"), InputValues);
+	Result->SetArrayField(TEXT("global_weights"), GlobalValues);
+	Result->SetArrayField(TEXT("effective_weights"), EffectiveValues);
 	return ToJsonString(Result);
 }
 
@@ -1170,13 +2489,22 @@ FString UMLDeformerScriptingSubsystem::StartTraining(UMLDeformerAsset* Asset, bo
 			FoundJob->EndTime = FPlatformTime::Seconds();
 			return false;
 		}
-		const FString ResultJson = RunTrainingNow(JobAsset, FoundJob->bSaveAfterTraining);
+		const FString ResultJson = RunTrainingNow(JobAsset, FoundJob->bSaveAfterTraining, FoundJob->TrainingControl);
 		FoundJob = Jobs.Find(JobId);
 		if (FoundJob)
 		{
 			FoundJob->ResultJson = ResultJson;
 			FoundJob->Status = ResultJson.Contains(TEXT("\"success\":true")) ? TEXT("Succeeded") : TEXT("Failed");
 			FoundJob->EndTime = FPlatformTime::Seconds();
+			if (FoundJob->TrainingControl)
+			{
+				if (FoundJob->TrainingControl->TrainerResult == static_cast<int32>(ETrainingResult::Aborted) ||
+					FoundJob->TrainingControl->TrainerResult == static_cast<int32>(ETrainingResult::AbortedCantUse))
+				{
+					FoundJob->Status = TEXT("Cancelled");
+				}
+				FoundJob->TrainingControl->Publish(FoundJob->Status);
+			}
 		}
 		return false;
 	}), 0.0f);
@@ -1185,6 +2513,103 @@ FString UMLDeformerScriptingSubsystem::StartTraining(UMLDeformerAsset* Asset, bo
 	Result->SetStringField(TEXT("status"), Job.Status);
 	Result->SetStringField(TEXT("note"), TEXT("Training runs on the next editor tick and blocks the game thread until it finishes; poll GetJobStatus."));
 	return ToJsonString(Result);
+}
+
+FString UMLDeformerScriptingSubsystem::StartTrainingWithOptions(UMLDeformerAsset* Asset, const FString& JsonOptions)
+{
+	TSharedPtr<FJsonObject> Options;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(JsonOptions), Options) || !Options)
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("JsonOptions"), TEXT("Expected a JSON object."));
+		return FString();
+	}
+	for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Pair : Options->Values)
+	{
+		const EJson ExpectedType = MakeStringView(Pair.Key) == TEXT("cancellation_policy") ? EJson::String :
+			(MakeStringView(Pair.Key) == TEXT("save_after_training") ? EJson::Boolean :
+			(MakeStringView(Pair.Key) == TEXT("cancel_after_iterations") ? EJson::Number : EJson::None));
+		if (!Pair.Value || ExpectedType == EJson::None || Pair.Value->Type != ExpectedType)
+		{
+			RaiseError(ErrorCode::InvalidArgument, TEXT("JsonOptions"), FString::Printf(TEXT("Unknown option or incorrect type: %s"), *Pair.Key));
+			return FString();
+		}
+	}
+	FString Policy = TEXT("Discard");
+	Options->TryGetStringField(TEXT("cancellation_policy"), Policy);
+	if (Policy != TEXT("Discard") && Policy != TEXT("KeepUsable"))
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("cancellation_policy"), TEXT("Use Discard or KeepUsable."));
+		return FString();
+	}
+	bool bSave = false;
+	Options->TryGetBoolField(TEXT("save_after_training"), bSave);
+	TSharedPtr<FMLDeformerTrainingControl> Control = MakeShared<FMLDeformerTrainingControl>();
+	Control->Policy = Policy == TEXT("KeepUsable") ? EMLDeformerTrainingCancellationPolicy::KeepUsable : EMLDeformerTrainingCancellationPolicy::Discard;
+	double CancelAfter = INDEX_NONE;
+	Options->TryGetNumberField(TEXT("cancel_after_iterations"), CancelAfter);
+	if (!FMath::IsFinite(CancelAfter) || CancelAfter < -1.0 || CancelAfter > MAX_int32 || CancelAfter != FMath::FloorToDouble(CancelAfter))
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("cancel_after_iterations"), TEXT("Use a nonnegative integer or -1."));
+		return FString();
+	}
+	Control->CancelAfterIterations = static_cast<int32>(CancelAfter);
+	for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Pair : Options->Values)
+	{
+		if (MakeStringView(Pair.Key) != TEXT("cancellation_policy") && MakeStringView(Pair.Key) != TEXT("save_after_training") && MakeStringView(Pair.Key) != TEXT("cancel_after_iterations"))
+		{
+			RaiseError(ErrorCode::InvalidArgument, TEXT("JsonOptions"), FString::Printf(TEXT("Unknown training option: %s"), *Pair.Key));
+			return FString();
+		}
+	}
+	const FString Directory = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("MLDeformer/Jobs") / FGuid::NewGuid().ToString(EGuidFormats::Digits));
+	if (!IFileManager::Get().MakeDirectory(*Directory, true))
+	{
+		RaiseError(ErrorCode::Failed, TEXT("ProgressPath"), TEXT("Could not create the training control directory."));
+		return FString();
+	}
+	Control->ProgressPath = Directory / TEXT("progress.json");
+	Control->CancelPath = Directory / TEXT("cancel.request");
+	TSharedPtr<FJsonObject> Started;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(StartTraining(Asset, bSave)), Started) || !Started)
+	{
+		return FString();
+	}
+	const FString JobId = Started->GetStringField(TEXT("job_id"));
+	FJob* Job = Jobs.Find(JobId);
+	if (!Job)
+	{
+		return FString();
+	}
+	Control->JobId = JobId;
+	Job->TrainingControl = Control;
+	if (!Control->Publish(TEXT("Queued")))
+	{
+		FTSTicker::RemoveTicker(Job->TickerHandle);
+		Job->TickerHandle.Reset();
+		Job->Status = TEXT("Failed");
+		Job->EndTime = FPlatformTime::Seconds();
+		RaiseError(ErrorCode::Failed, TEXT("ProgressPath"), TEXT("Could not publish initial training progress."));
+		return FString();
+	}
+	Started->SetStringField(TEXT("progress_path"), Control->ProgressPath);
+	Started->SetStringField(TEXT("cancel_path"), Control->CancelPath);
+	Started->SetStringField(TEXT("cancellation_policy"), Policy);
+	return ToJsonString(Started.ToSharedRef());
+}
+
+FString UMLDeformerScriptingSubsystem::CancelTraining(const FString& JobId)
+{
+	FJob* Job = Jobs.Find(JobId);
+	if (!Job || !Job->TrainingControl)
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("JobId"), TEXT("A controlled training job is required."));
+		return FString();
+	}
+	if (Job->EndTime == 0.0)
+	{
+		Job->TrainingControl->bCancelRequested = true;
+	}
+	return GetJobStatus(JobId);
 }
 
 FString UMLDeformerScriptingSubsystem::GetJobStatus(const FString& JobId)
@@ -1198,6 +2623,13 @@ FString UMLDeformerScriptingSubsystem::GetJobStatus(const FString& JobId)
 	TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
 	Result->SetStringField(TEXT("job_id"), JobId);
 	Result->SetStringField(TEXT("type"), Job->Type);
+	if (Job->TrainingControl)
+	{
+		Result->SetStringField(TEXT("progress_path"), Job->TrainingControl->ProgressPath);
+		Result->SetStringField(TEXT("cancel_path"), Job->TrainingControl->CancelPath);
+		Result->SetNumberField(TEXT("completed_iterations"), Job->TrainingControl->CompletedIterations);
+		Result->SetBoolField(TEXT("cancel_requested"), Job->TrainingControl->bCancelRequested);
+	}
 	Result->SetStringField(TEXT("status"), Job->Status);
 	const double EndTime = Job->EndTime > 0.0 ? Job->EndTime : FPlatformTime::Seconds();
 	Result->SetNumberField(TEXT("elapsed_seconds"), EndTime - Job->StartTime);
@@ -1288,6 +2720,180 @@ FString UMLDeformerScriptingSubsystem::GetRuntimeStats(UMLDeformerAsset* Asset)
 	Result->SetNumberField(TEXT("min_us"), CyclesToMicroseconds(Counter.GetCyclesMin()));
 	Result->SetNumberField(TEXT("max_us"), CyclesToMicroseconds(Counter.GetCyclesMax()));
 	Result->SetStringField(TEXT("window"), TEXT("average over the ring history; min and max reset at history block boundaries"));
+	return ToJsonString(Result);
+}
+
+FString UMLDeformerScriptingSubsystem::GetMorphActivityStats(UMLDeformerAsset* Asset)
+{
+	if (!ValidateAsset(Asset, TEXT("Asset")) || !Asset)
+	{
+		return FString();
+	}
+	if (!Cast<UMLDeformerMorphModel>(Asset->GetModel()))
+	{
+		RaiseError(ErrorCode::NotSupported, TEXT("Asset"), TEXT("Activity readback requires a morph model."));
+		return FString();
+	}
+	FString AccessError;
+	if (!CanAccessAsset(Asset, false, AccessError))
+	{
+		RaiseError(TEXT("PermissionDenied"), TEXT("Asset"), AccessError);
+		return FString();
+	}
+	FMLDeformerEditorModel* EditorModel = GetOrOpenEditorModel(Asset, nullptr);
+	if (!EditorModel)
+	{
+		return FString();
+	}
+	FMorphActivityStats Stats;
+	const FMLDeformerMorphModelEditorModel* MorphEditor = static_cast<FMLDeformerMorphModelEditorModel*>(EditorModel);
+	if (!MorphEditor->GetMorphActivityStats(Stats))
+	{
+		RaiseError(*Stats.ErrorCode, TEXT("Preview"), Stats.Error);
+		return FString();
+	}
+	TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
+	Result->SetStringField(TEXT("asset"), Asset->GetPathName());
+	Result->SetStringField(TEXT("source"), TEXT("tracked_preview_instance"));
+	Result->SetNumberField(TEXT("active_count"), Stats.ActiveCount);
+	Result->SetNumberField(TEXT("total_count"), Stats.TotalCount);
+	Result->SetNumberField(TEXT("percentage"), Stats.Percentage);
+	Result->SetNumberField(TEXT("effective_lod"), Stats.EffectiveLOD);
+	Result->SetNumberField(TEXT("activity_threshold"), Stats.ActivityThreshold);
+	Result->SetStringField(TEXT("activity_rule"), TEXT("abs(weight) >= activity_threshold"));
+	Result->SetStringField(TEXT("component"), Stats.ComponentPath);
+	Result->SetStringField(TEXT("animation"), Stats.AnimationPath);
+	Result->SetNumberField(TEXT("animation_time_seconds"), Stats.AnimationTime);
+	Result->SetBoolField(TEXT("is_playing"), Stats.bIsPlaying);
+	Result->SetStringField(TEXT("sampling"), TEXT("Current game-thread weight snapshot, without advancing playback"));
+	return ToJsonString(Result);
+}
+
+FString UMLDeformerScriptingSubsystem::ReadMorphTargetDeltas(
+	UMLDeformerAsset* Asset,
+	int32 MorphTargetIndex,
+	int32 LOD,
+	int32 StartVertex,
+	int32 MaxVertices)
+{
+	if (!ValidateAsset(Asset, TEXT("Asset")) || !Asset)
+	{
+		return FString();
+	}
+	if (LOD != 0)
+	{
+		RaiseError(TEXT("UnsupportedLOD"), TEXT("LOD"), TEXT("Stored delta readback supports only LOD0. Transferred or compressed LODs are not reconstructed."));
+		return FString();
+	}
+	if (MorphTargetIndex < 0 || StartVertex < 0 || MaxVertices < 1 || MaxVertices > 4096)
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("VertexRange"), TEXT("Target and start indices must be nonnegative and MaxVertices must be between 1 and 4096."));
+		return FString();
+	}
+	const UMLDeformerMorphModel* Model = Cast<UMLDeformerMorphModel>(Asset->GetModel());
+	if (!Model)
+	{
+		RaiseError(ErrorCode::NotSupported, TEXT("Asset"), TEXT("Delta readback requires a morph model."));
+		return FString();
+	}
+	FString AccessError;
+	if (!CanAccessAsset(Asset, false, AccessError) || !CanAccessAsset(Model->GetSkeletalMesh(), false, AccessError))
+	{
+		RaiseError(TEXT("PermissionDenied"), TEXT("Asset"), AccessError);
+		return FString();
+	}
+	const int32 NumImportedVertices = Model->GetNumBaseMeshVerts();
+	const int32 NumDeltas = Model->GetMorphTargetDeltas().Num();
+	if (NumImportedVertices <= 0 || NumDeltas == 0 || NumDeltas % NumImportedVertices != 0)
+	{
+		RaiseError(TEXT("MorphDataUnavailable"), TEXT("Asset"), TEXT("Stored LOD0 deltas are absent or inconsistent with the imported vertex count."));
+		return FString();
+	}
+	if (MorphTargetIndex >= NumDeltas / NumImportedVertices)
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("MorphTargetIndex"), TEXT("MorphTargetIndex is outside the stored target range."));
+		return FString();
+	}
+	FMLDeformerEditorToolkit* Toolkit = nullptr;
+	FMLDeformerEditorModel* EditorModel = GetOrOpenEditorModel(Asset, &Toolkit);
+	if (!EditorModel || !Toolkit)
+	{
+		return FString();
+	}
+	if (Toolkit->IsTraining())
+	{
+		RaiseError(TEXT("Busy"), TEXT("Asset"), TEXT("Training is in progress."));
+		return FString();
+	}
+	FMorphTargetDeltaPage Page;
+	FString Error;
+	const FMLDeformerMorphModelEditorModel* MorphEditor = static_cast<FMLDeformerMorphModelEditorModel*>(EditorModel);
+	if (!MorphEditor->GetMorphTargetDeltaPage(MorphTargetIndex, StartVertex, MaxVertices, Page, Error))
+	{
+		RaiseError(TEXT("InconsistentMorphData"), TEXT("Target"), Error);
+		return FString();
+	}
+	TArray<TSharedPtr<FJsonValue>> RenderIndices;
+	TArray<TSharedPtr<FJsonValue>> ImportedIndices;
+	TArray<TSharedPtr<FJsonValue>> ValidVertices;
+	TArray<TSharedPtr<FJsonValue>> PositionDeltas;
+	TArray<TSharedPtr<FJsonValue>> DebugDeltas;
+	TArray<TSharedPtr<FJsonValue>> MaskWeights;
+	TArray<TSharedPtr<FJsonValue>> DebugIncluded;
+	const int32 NumVertices = Page.Vertices.Num();
+	RenderIndices.Reserve(NumVertices);
+	ImportedIndices.Reserve(NumVertices);
+	ValidVertices.Reserve(NumVertices);
+	PositionDeltas.Reserve(NumVertices);
+	DebugDeltas.Reserve(NumVertices);
+	MaskWeights.Reserve(NumVertices);
+	DebugIncluded.Reserve(NumVertices);
+	const auto MakeDeltaValue = [](const FVector3f& Delta)
+	{
+		TArray<TSharedPtr<FJsonValue>> Components;
+		Components.Reserve(3);
+		Components.Add(MakeShared<FJsonValueNumber>(Delta.X));
+		Components.Add(MakeShared<FJsonValueNumber>(Delta.Y));
+		Components.Add(MakeShared<FJsonValueNumber>(Delta.Z));
+		return MakeShared<FJsonValueArray>(MoveTemp(Components));
+	};
+	for (int32 PageIndex = 0; PageIndex < NumVertices; ++PageIndex)
+	{
+		const FMorphTargetDeltaSample& Sample = Page.Vertices[PageIndex];
+		RenderIndices.Add(MakeShared<FJsonValueNumber>(StartVertex + PageIndex));
+		ImportedIndices.Add(MakeShared<FJsonValueNumber>(Sample.ImportedVertexIndex));
+		ValidVertices.Add(MakeShared<FJsonValueBoolean>(Sample.ImportedVertexIndex != INDEX_NONE));
+		PositionDeltas.Add(MakeDeltaValue(Sample.PositionDelta));
+		DebugDeltas.Add(MakeDeltaValue(Sample.DebugPositionDelta));
+		MaskWeights.Add(MakeShared<FJsonValueNumber>(Sample.InputMaskWeight));
+		DebugIncluded.Add(MakeShared<FJsonValueBoolean>(Sample.bDebugIncluded));
+	}
+	TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
+	Result->SetStringField(TEXT("asset"), Asset->GetPathName());
+	Result->SetStringField(TEXT("source"), TEXT("stored_uncompressed"));
+	Result->SetStringField(TEXT("vertex_domain"), TEXT("render"));
+	Result->SetStringField(TEXT("coordinate_space"), TEXT("skeletal_mesh_local_reference"));
+	Result->SetStringField(TEXT("unit"), TEXT("centimeters"));
+	Result->SetStringField(TEXT("compression_semantics"), TEXT("No compressed reconstruction. Generated render targets additionally apply global masks, filtering, LOD transfer and quantization."));
+	Result->SetStringField(TEXT("debug_semantics"), TEXT("Stored deltas with the Editor debug input mask and global weight 1, before skinning, without runtime morph weights."));
+	Result->SetNumberField(TEXT("lod"), 0);
+	Result->SetNumberField(TEXT("morph_target_index"), MorphTargetIndex);
+	Result->SetNumberField(TEXT("num_stored_targets"), Page.NumStoredTargets);
+	Result->SetNumberField(TEXT("num_generated_targets"), Model->GetNumMorphTargets(0));
+	Result->SetNumberField(TEXT("num_render_vertices"), Page.NumRenderVertices);
+	Result->SetNumberField(TEXT("num_imported_vertices"), Page.NumImportedVertices);
+	Result->SetNumberField(TEXT("start_vertex"), StartVertex);
+	Result->SetNumberField(TEXT("num_vertices"), NumVertices);
+	Result->SetNumberField(TEXT("next_vertex"), StartVertex + NumVertices < Page.NumRenderVertices ? StartVertex + NumVertices : INDEX_NONE);
+	Result->SetNumberField(TEXT("delta_zero_threshold"), Page.DeltaZeroThreshold);
+	Result->SetNumberField(TEXT("morph_compression_level"), Model->GetMorphCompressionLevel());
+	Result->SetArrayField(TEXT("render_vertex_indices"), MoveTemp(RenderIndices));
+	Result->SetArrayField(TEXT("imported_vertex_indices"), MoveTemp(ImportedIndices));
+	Result->SetArrayField(TEXT("valid_vertices"), MoveTemp(ValidVertices));
+	Result->SetArrayField(TEXT("position_deltas"), MoveTemp(PositionDeltas));
+	Result->SetArrayField(TEXT("debug_position_deltas"), MoveTemp(DebugDeltas));
+	Result->SetArrayField(TEXT("input_mask_weights"), MoveTemp(MaskWeights));
+	Result->SetArrayField(TEXT("debug_included"), MoveTemp(DebugIncluded));
 	return ToJsonString(Result);
 }
 
@@ -1709,7 +3315,10 @@ FString UMLDeformerScriptingSubsystem::EvaluateAgainstGroundTruth(UMLDeformerAss
 	Result->SetNumberField(TEXT("coverage"), PossibleSamples > 0 ? static_cast<double>(ErrorLengths.Num()) / static_cast<double>(PossibleSamples) : 0.0);
 	Result->SetStringField(TEXT("unit"), TEXT("centimeters"));
 	Result->SetStringField(TEXT("stage"), TEXT("CPU reconstruction of the runtime morph weights (from the editor's test ML Deformer component, including clamping and Detail Pose blending with sequential frame order) applied to the uncompressed stored morph deltas, compared with the sampler's ground truth deltas in the model's training delta space; GPU morph compression is not included"));
-	Result->SetStringField(TEXT("linear_skinning_error_definition"), TEXT("length of the ground truth delta, the error of plain linear skinning"));
+	Result->SetStringField(TEXT("linear_skinning_error_definition"), TEXT("Length of the inverse-skinned ground truth delta in training space."));
+	Result->SetStringField(TEXT("coordinate_space"), TEXT("pre_skinning_training_deltas"));
+	Result->SetStringField(TEXT("ml_error_definition"), TEXT("Length of reconstructed minus ground truth deltas before skinning and GPU compression."));
+	Result->SetStringField(TEXT("metric_limitation"), TEXT("Inverse skinning can amplify errors near singular blended transforms. Use final GPU positions for component-space surface error."));
 	Result->SetObjectField(TEXT("ml_error"), MakeDistributionObject(ErrorLengths, ErrorSum, ErrorSumSquares, ErrorMax));
 	Result->SetObjectField(TEXT("linear_skinning_error"), MakeDistributionObject(LinearSkinErrorLengths, LinearSum, LinearSumSquares, LinearMax));
 	Result->SetObjectField(TEXT("correction_magnitude"), MakeDistributionObject(CorrectionLengths, CorrectionSum, CorrectionSumSquares, CorrectionMax));
@@ -2099,5 +3708,162 @@ FString UMLDeformerScriptingSubsystem::ReadGroundTruthPositions(
 	{
 		Result->SetStringField(TEXT("error"), TEXT("The cache did not provide complete finite ground truth for this mesh and frame."));
 	}
+	return ToJsonString(Result);
+}
+
+
+namespace UE::MLDeformer::Scripting
+{
+	static TSharedRef<FJsonObject> DescribeDebugActor(AActor* Actor)
+	{
+		TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
+		UWorld* World = Actor ? Actor->GetWorld() : nullptr;
+		Result->SetStringField(TEXT("actor"), GetPathNameSafe(Actor));
+		Result->SetStringField(TEXT("world"), GetPathNameSafe(World));
+		const FWorldContext* Context = World && GEngine ? GEngine->GetWorldContextFromWorld(World) : nullptr;
+		Result->SetNumberField(TEXT("pie_instance"), Context ? Context->PIEInstance : INDEX_NONE);
+		Result->SetNumberField(TEXT("net_mode"), World ? static_cast<int32>(World->GetNetMode()) : INDEX_NONE);
+		return Result;
+	}
+
+	static TArray<TSharedPtr<FJsonValue>> DebugPoseToJson(const TArray<FTransform>& Transforms)
+	{
+		TArray<TSharedPtr<FJsonValue>> Poses;
+		Poses.Reserve(Transforms.Num());
+		for (const FTransform& Transform : Transforms)
+		{
+			const FVector Translation = Transform.GetTranslation();
+			const FQuat Rotation = Transform.GetRotation();
+			const FVector Scale = Transform.GetScale3D();
+			TArray<TSharedPtr<FJsonValue>> Values;
+			Values.Reserve(10);
+			for (double Value : {Translation.X, Translation.Y, Translation.Z, Rotation.X, Rotation.Y, Rotation.Z, Rotation.W, Scale.X, Scale.Y, Scale.Z})
+			{
+				Values.Add(MakeShared<FJsonValueNumber>(Value));
+			}
+			Poses.Add(MakeShared<FJsonValueArray>(MoveTemp(Values)));
+		}
+		return Poses;
+	}
+}
+
+FString UMLDeformerScriptingSubsystem::ListDebugSources(UMLDeformerAsset* Asset)
+{
+	FMLDeformerEditorToolkit* Toolkit = nullptr;
+	FMLDeformerEditorModel* EditorModel = GetOrOpenEditorModel(Asset, &Toolkit);
+	if (!EditorModel || !Toolkit)
+	{
+		return FString();
+	}
+	TSharedPtr<SMLDeformerDebugSelectionWidget> Widget = Toolkit->GetDebugWidget();
+	if (!Widget)
+	{
+		RaiseError(ErrorCode::NotFound, TEXT("Asset"), TEXT("The debug selector is unavailable."));
+		return FString();
+	}
+	Widget->Refresh();
+	TArray<TSharedPtr<FJsonValue>> Sources;
+	for (const TSharedPtr<FMLDeformerDebugActor>& Item : Widget->GetActors())
+	{
+		AActor* Actor = Item ? Item->Actor.Get() : nullptr;
+		if (Actor)
+		{
+			Sources.Add(MakeShared<FJsonValueObject>(DescribeDebugActor(Actor)));
+		}
+	}
+	TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
+	Result->SetArrayField(TEXT("sources"), Sources);
+	return ToJsonString(Result);
+}
+
+FString UMLDeformerScriptingSubsystem::SetDebugSource(UMLDeformerAsset* Asset, AActor* Actor)
+{
+	FMLDeformerEditorToolkit* Toolkit = nullptr;
+	FMLDeformerEditorModel* EditorModel = GetOrOpenEditorModel(Asset, &Toolkit);
+	if (!EditorModel || !Toolkit)
+	{
+		return FString();
+	}
+	TSharedPtr<SMLDeformerDebugSelectionWidget> Widget = Toolkit->GetDebugWidget();
+	if (!Widget || (Actor && !IsValid(Actor)))
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("Actor"), TEXT("The debug selector or actor is unavailable."));
+		return FString();
+	}
+	if (!Widget->SelectDebugActor(Actor))
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("Actor"), TEXT("The actor is not a compatible live PIE source."));
+		return FString();
+	}
+	if (Actor)
+	{
+		Toolkit->SwitchVizMode(EMLDeformerVizMode::TestData);
+	}
+	return GetDebugSourceState(Asset);
+}
+
+FString UMLDeformerScriptingSubsystem::GetDebugSourceState(UMLDeformerAsset* Asset)
+{
+	FMLDeformerEditorToolkit* Toolkit = nullptr;
+	FMLDeformerEditorModel* EditorModel = GetOrOpenEditorModel(Asset, &Toolkit);
+	if (!EditorModel || !Toolkit)
+	{
+		return FString();
+	}
+	TSharedPtr<SMLDeformerDebugSelectionWidget> Widget = Toolkit->GetDebugWidget();
+	if (Widget)
+	{
+		Widget->Refresh();
+	}
+	AActor* Actor = Toolkit->GetDebugActor();
+	TSharedRef<FJsonObject> Result = DescribeDebugActor(Actor);
+	Result->SetBoolField(TEXT("active"), Actor != nullptr);
+	Result->SetArrayField(TEXT("source_pose"), DebugPoseToJson(Toolkit->GetDebugActorComponentSpaceTransforms()));
+	TArray<TSharedPtr<FJsonValue>> Previews;
+	Previews.Reserve(EditorModel->GetEditorActors().Num());
+	for (const FMLDeformerEditorActor* Preview : EditorModel->GetEditorActors())
+	{
+		if (!Preview)
+		{
+			continue;
+		}
+		const USkeletalMeshComponent* Component = Preview->GetSkeletalMeshComponent();
+		TSharedRef<FJsonObject> Item = MakeShared<FJsonObject>();
+		Item->SetNumberField(TEXT("role"), Preview->GetTypeID());
+		Item->SetStringField(TEXT("actor"), GetPathNameSafe(Preview->GetActor()));
+		Item->SetStringField(TEXT("component"), GetPathNameSafe(Component));
+		Item->SetNumberField(TEXT("mesh_offset_factor"), Preview->GetMeshOffsetFactor());
+		Item->SetBoolField(TEXT("visible"), Preview->IsVisible());
+		if (Component)
+		{
+			Item->SetArrayField(TEXT("pose"), DebugPoseToJson(Component->GetComponentSpaceTransforms()));
+		}
+		Previews.Add(MakeShared<FJsonValueObject>(Item));
+	}
+	Result->SetArrayField(TEXT("previews"), Previews);
+	return ToJsonString(Result);
+}
+
+FString UMLDeformerScriptingSubsystem::RegenerateDefaultMasks(UMLDeformerAsset* Asset, int32 HierarchyDepth)
+{
+	if (HierarchyDepth < 1 || HierarchyDepth > 64)
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("HierarchyDepth"), TEXT("Use a depth between 1 and 64."));
+		return FString();
+	}
+	FMLDeformerEditorModel* EditorModel = GetOrOpenEditorModel(Asset, nullptr);
+	if (!EditorModel)
+	{
+		return FString();
+	}
+	if (!EditorModel->RegenerateDefaultMasks(HierarchyDepth))
+	{
+		RaiseError(ErrorCode::NotSupported, TEXT("Asset"), TEXT("The model does not support generated authoring masks."));
+		return FString();
+	}
+	TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
+	Result->SetBoolField(TEXT("success"), true);
+	Result->SetNumberField(TEXT("hierarchy_depth"), HierarchyDepth);
+	Result->SetObjectField(TEXT("model"), ExportObjectSettings(Asset ? Asset->GetModel() : nullptr));
 	return ToJsonString(Result);
 }

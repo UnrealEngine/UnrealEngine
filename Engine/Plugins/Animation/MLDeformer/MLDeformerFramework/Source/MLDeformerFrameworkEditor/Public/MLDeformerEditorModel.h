@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "MLDeformerTrainingControl.h"
+
 #include "CoreTypes.h"
 #include "UObject/GCObject.h"
 #include "UObject/ObjectMacros.h"
@@ -167,6 +169,24 @@ namespace UE::MLDeformer
 		 * @return The training result.
 		 */
 		UE_API virtual ETrainingResult Train();
+		/** Replace authoring masks with defaults for a hierarchy depth. Generated model payload is unaffected. */
+		virtual bool RegenerateDefaultMasks(int32 HierarchyDepth)
+		{
+			return false;
+		}
+
+	private:
+		TSharedPtr<FMLDeformerTrainingControl> TrainingControl;
+	public:
+		void SetTrainingControl(TSharedPtr<FMLDeformerTrainingControl> InControl)
+		{
+			TrainingControl = MoveTemp(InControl);
+		}
+		TSharedPtr<FMLDeformerTrainingControl> GetTrainingControl() const
+		{
+			return TrainingControl;
+		}
+
 
 		// Optional overrides.
 		/**
@@ -1261,8 +1281,14 @@ namespace UE::MLDeformer
 		// This will trigger the Python class train function to be called.
 		EditorModel->TriggerInputAssetChanged(false);
 		TrainingModelClass* TrainingModel = Cast<TrainingModelClass>(TrainingModels.Last()->GetDefaultObject());
+		if (!TrainingModel)
+		{
+			return ETrainingResult::FailPythonError;
+		}
 		TrainingModel->Init(EditorModel);
+		TrainingModel->SetTrainingControl(EditorModel->GetTrainingControl());
 		const int32 ReturnCode = TrainingModel->Train();
+		TrainingModel->Release();
 		return static_cast<ETrainingResult>(ReturnCode);
 	}
 }	// namespace UE::MLDeformer

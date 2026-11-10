@@ -139,7 +139,6 @@ namespace UE::MLDeformer
 			SceneInterface = SkinnedMeshComponent->GetScene();
 			ComponentId = SkinnedMeshComponent->GetPrimitiveSceneId();
 		}
-		BoneRevisionNumber = SkinnedMeshComponent != nullptr ? SkinnedMeshComponent->GetBoneTransformRevisionNumber() : 0;
 	}
 
 	bool FDeformerGraphSkeletonWithWeightedQuatsDataProviderProxy::IsValid(FValidationData const& InValidationData) const

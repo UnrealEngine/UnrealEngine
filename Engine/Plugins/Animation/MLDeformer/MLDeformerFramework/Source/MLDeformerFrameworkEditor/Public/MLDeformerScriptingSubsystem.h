@@ -16,12 +16,18 @@
 
 #define UE_API MLDEFORMERFRAMEWORKEDITOR_API
 
+struct FMLDeformerTrainingControl;
+class AActor;
 class UMLDeformerAsset;
+class UMLDeformerComponent;
 class UMLDeformerModel;
+class UMLDeformerTrainingDataProcessorSettings;
+class UAsyncFunctionResultString;
 class USkeletalMeshComponent;
 
 namespace UE::MLDeformer
 {
+	struct FMLDeformerEvaluation;
 	class FMLDeformerEditorModel;
 	class FMLDeformerEditorToolkit;
 }
@@ -59,6 +65,10 @@ public:
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "ML Deformer")
 	UE_API FString ListModelTypes();
 
+	/** Versioned signatures, units, plugin availability and optional asset setting schemas and readiness diagnostics. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "ML Deformer")
+	UE_API FString GetCapabilities(UMLDeformerAsset* Asset = nullptr);
+
 	/** Creates a new ML Deformer asset with the given model type (for example "NeuralMorphModel" or "DetailPoseModel") and returns it. */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "ML Deformer")
 	UE_API UMLDeformerAsset* CreateAsset(const FString& PackagePath, const FString& AssetName, const FString& ModelTypeName);
@@ -75,6 +85,22 @@ public:
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "ML Deformer")
 	UE_API FString GetConfiguration(UMLDeformerAsset* Asset);
 
+	/** Separates stored runtime input info from current configured and effective editor inputs, including ordered differences. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "ML Deformer")
+	UE_API FString GetTrainingInputInfo(UMLDeformerAsset* Asset);
+
+	/** Refresh compatible live PIE sources with actor paths, world paths, instance IDs and network modes. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "ML Deformer")
+	UE_API FString ListDebugSources(UMLDeformerAsset* Asset);
+
+	/** Select a compatible PIE actor through the native debug path. Pass nullptr to restore normal preview playback. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "ML Deformer")
+	UE_API FString SetDebugSource(UMLDeformerAsset* Asset, AActor* Actor);
+
+	/** Refresh stale source selection and read current component-space poses, visibility and offsets without advancing animation. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "ML Deformer")
+	UE_API FString GetDebugSourceState(UMLDeformerAsset* Asset);
+
 	/** Applies a JSON object of model settings (property names as keys, optional "viz_settings" sub-object) in one edit and reports the result. */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "ML Deformer")
 	UE_API FString ApplyConfiguration(UMLDeformerAsset* Asset, const FString& JsonConfig);
@@ -83,9 +109,22 @@ public:
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "ML Deformer")
 	UE_API FString AddAnimatedBones(UMLDeformerAsset* Asset);
 
-	/** Runs the editor's own readiness and input checks and returns readiness, errors and warnings with stable codes as JSON. */
+	/** Returns training readiness and input, group and visualization diagnostics with stable codes and property paths as JSON.
+	 * Visualization warnings do not affect training readiness. */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "ML Deformer")
 	UE_API FString Validate(UMLDeformerAsset* Asset);
+
+	/** Refreshes runtime compatibility and reports component setup, current execution gates and diagnostics without running inference. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "ML Deformer")
+	UE_API FString ValidateComponent(UMLDeformerComponent* Component);
+
+	/** Reads registered external morph set IDs, resources and paged CPU weight snapshots. LOD -1 selects all stored LODs without advancing playback. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "ML Deformer")
+	UE_API FString GetExternalMorphSets(USkeletalMeshComponent* Component, int32 LOD = -1, int32 StartMorph = 0, int32 MaxMorphs = 64);
+
+	/** Replaces authoring bone and group masks with generated defaults, using an explicit hierarchy depth. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "ML Deformer")
+	UE_API FString RegenerateDefaultMasks(UMLDeformerAsset* Asset, int32 HierarchyDepth = 1);
 
 	/** Trains the asset synchronously with dialogs suppressed, optionally saves it, and returns the explicit result as JSON. */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Execute"), Category = "ML Deformer")
@@ -94,6 +133,32 @@ public:
 	/** Schedules training on the next editor tick and returns a job id for GetJobStatus. Training itself still blocks the game thread. */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Execute"), Category = "ML Deformer")
 	UE_API FString StartTraining(UMLDeformerAsset* Asset, bool bSaveAfterTraining);
+	/** Options: cancellation_policy (Discard or KeepUsable), save_after_training and optional cancel_after_iterations. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Execute"), Category = "ML Deformer")
+	UE_API FString StartTrainingWithOptions(UMLDeformerAsset* Asset, const FString& JsonOptions);
+
+	/** Requests cancellation. A returned cancel_path also accepts an empty file from a host while the game thread is busy. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Execute"), Category = "ML Deformer")
+	UE_API FString CancelTraining(const FString& JobId);
+
+
+	/** Await completion of the Training Data Processor without dialogs. Snapshots settings, overwrites the configured output, and optionally saves it. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Execute"), Category = "ML Deformer")
+	UE_API UAsyncFunctionResultString* GenerateTrainingData(UMLDeformerAsset* Asset, bool bSaveOutput = false);
+
+	/** Creates settings on first use. Edit the returned object's properties and save the owning asset to persist them. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "ML Deformer")
+	UE_API UMLDeformerTrainingDataProcessorSettings* GetOrCreateTrainingDataSettings(UMLDeformerAsset* Asset);
+
+	/** Reads current authoring masks in render LOD0 order with imported indices. InputType: global, bone, curve, bone_group or curve_group.
+	 * Returns up to 4096 input, global and effective weights per call. Stored trained masks and model outputs are not read. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "ML Deformer")
+	UE_API FString ReadMaskWeights(
+		UMLDeformerAsset* Asset,
+		FName InputType,
+		FName InputName,
+		int32 StartVertex = 0,
+		int32 MaxVertices = 256);
 
 	/** Returns the state and result of a job started by StartTraining or StartRuntimeProfile as JSON. */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "ML Deformer")
@@ -110,6 +175,19 @@ public:
 	/** Returns the asset editor's live CPU tick counters of the test ML Deformer component in microseconds, with sample counts. */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "ML Deformer")
 	UE_API FString GetRuntimeStats(UMLDeformerAsset* Asset);
+
+	/** Returns the tracked preview's active count, total, percentage, effective LOD and actual magnitude threshold without advancing playback. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "ML Deformer")
+	UE_API FString GetMorphActivityStats(UMLDeformerAsset* Asset);
+
+	/** Reads stored mesh local deltas in centimeters with paired render/imported indices and debug mask scaling. Only LOD0 is supported. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "ML Deformer")
+	UE_API FString ReadMorphTargetDeltas(
+		UMLDeformerAsset* Asset,
+		int32 MorphTargetIndex,
+		int32 LOD = 0,
+		int32 StartVertex = 0,
+		int32 MaxVertices = 256);
 
 	/** Profiles fixed animation steps with playback paused, excluding warmup. Returns a job id. At most 1000000 total steps are allowed. */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Execute"), Category = "ML Deformer")
@@ -135,6 +213,14 @@ public:
 	 * The component must be drawn in a viewport for its skinning and deformer output to be current, which was_recently_rendered reports. */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Execute"), Category = "ML Deformer")
 	UE_API FString ReadDeformedMesh(USkeletalMeshComponent* Component, const FString& OutputFilePath);
+	/** Options: animation, frame, lod, weight, output_file, optional deformer_graph and animation_data (raw or compressed, default compressed). Owns an offscreen scene until fresh GPU output is read. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Execute"), Category = "ML Deformer")
+	UE_API FString StartEvaluation(UMLDeformerAsset* Asset, const FString& JsonOptions);
+
+	/** Cancels an offscreen evaluation and releases its scene without writing output. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Execute"), Category = "ML Deformer")
+	UE_API FString CancelEvaluation(const FString& JobId);
+
 
 	/** Waits for a new rendered frame before reading component output. Poll GetJobStatus. Fails after 10 seconds without rendering. */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Execute"), Category = "ML Deformer")
@@ -155,6 +241,8 @@ public:
 private:
 	struct FJob
 	{
+		TSharedPtr<UE::MLDeformer::FMLDeformerEvaluation> Evaluation;
+		TSharedPtr<FMLDeformerTrainingControl> TrainingControl;
 		FString Type;
 		FString Status;
 		double StartTime = 0.0;
@@ -175,7 +263,8 @@ private:
 	};
 
 	UE::MLDeformer::FMLDeformerEditorModel* GetOrOpenEditorModel(UMLDeformerAsset* Asset, UE::MLDeformer::FMLDeformerEditorToolkit** OutToolkit);
-	FString RunTrainingNow(UMLDeformerAsset* Asset, bool bSaveAfterTraining);
+	FString RunTrainingNow(UMLDeformerAsset* Asset, bool bSaveAfterTraining, TSharedPtr<FMLDeformerTrainingControl> Control = nullptr);
+	bool TickEvaluation(float DeltaTime, FString JobId);
 	bool TickRuntimeProfile(float DeltaTime, FString JobId);
 	FString NewJobId();
 	void PushUnthrottledEditor();

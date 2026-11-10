@@ -44,7 +44,7 @@ private:
 	void SetNumGlobalMorphTargets(int32 Num)		{ NumGlobalMorphTargets = Num; }
 
 private:
-	/** The number of morph targets the training process generated. This excludes the morph target that contains the means. */
+	/** The number of neural network output morph targets, excluding the mean and detail pose morphs. */
 	UPROPERTY()
 	int32 NumGlobalMorphTargets = 0;
 };

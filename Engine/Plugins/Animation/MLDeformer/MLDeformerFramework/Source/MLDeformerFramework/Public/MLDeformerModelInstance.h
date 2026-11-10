@@ -93,12 +93,7 @@ public:
 	 */
 	UE_API virtual FString CheckCompatibility(USkeletalMeshComponent* InSkelMeshComponent, bool bLogIssues=false);
 
-	/**
-	 * Check if we are in a valid state for the deformer graph's data provider.
-	 * In the base class this will check whether the neural network is valid, if the vertex map buffer is valid
-	 * and whether the neural network instance handle is valid.
-	 * @return Returns true if the data provider in would be in a valid state, otherwise false is returned.
-	 */
+	/** Checks readiness for the deformer graph data provider. The base implementation returns true. */
 	UE_API virtual bool IsValidForDataProvider() const;
 
 #if WITH_EDITOR
@@ -150,8 +145,8 @@ public:
 	 */
 	UE_API USkeletalMeshComponent* GetSkeletalMeshComponent() const;
 
-	/** Update the compatibility status, as returned by IsCompatible() and GetCompatibilityErrorText(). */
-	UE_API void UpdateCompatibilityStatus();
+	/** Refreshes IsCompatible() and GetCompatibilityErrorText(). Set bLogIssues to false for silent diagnostic queries. */
+	UE_API void UpdateCompatibilityStatus(bool bLogIssues = true);
 
 	/** Get the model that this is an instance of. */
 	UE_API UMLDeformerModel* GetModel() const;
@@ -159,10 +154,10 @@ public:
 	/** Set the deformer model that this is an instance of. */
 	UE_API void SetModel(UMLDeformerModel* InModel);
 
-	/** Set whether we had a successful call to UMLDeformerModel::PostMLDeformerComponentInit. */
+	/** Sets whether this instance completed PostMLDeformerComponentInit successfully. */
 	UE_API void SetHasPostInitialized(bool bHasInitialized);
 
-	/** Check whether we already called UMLDeformerModel::PostMLDeformerComponentInit. */
+	/** Returns whether this instance completed PostMLDeformerComponentInit successfully. */
 	UE_API bool HasPostInitialized() const;
 
 	/**
@@ -178,6 +173,9 @@ public:
 	 * @return The skeletal mesh component to grab input data from.
 	 */
 	UE_API USkeletalMeshComponent* GetFinalSkeletalMeshComponent() const;
+
+	/** Checks current source or leader transform buffers and the trained mesh binding without advancing animation. */
+	UE_API bool HasValidTransforms() const;
 
 protected:
 	/**
@@ -245,12 +243,6 @@ protected:
 	 */
 	UE_API void UpdateBoneTransforms();
 
-	/** 
-	 * Check whether we have valid transforms in the skeletal mesh component.
-	 * When this returns false, we can't really execute the deformer.
-	 * @return Returns true if the skeletal mesh component, or its leader component has non-empty transform buffers.
-	 */
-	UE_API bool HasValidTransforms() const;
 
 protected:
 	/** The fence that let's us wait for all render commands to finish, before we continue. */
@@ -279,7 +271,7 @@ protected:
 	/** Are the deformer asset and the used skeletal mesh component compatible? */
 	bool bIsCompatible = false;
 
-	/** Has this instance had a successful UMLDeformerModel::PostMLDeformerComponentInit call? */
+	/** Whether this instance completed PostMLDeformerComponentInit successfully. */
 	bool bHasPostInitialized = false;
 
 #if WITH_EDITOR

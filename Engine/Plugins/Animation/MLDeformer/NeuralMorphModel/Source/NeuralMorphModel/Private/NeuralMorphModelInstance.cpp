@@ -75,7 +75,6 @@ void UNeuralMorphModelInstance::FillNetworkInputs()
 		// Write the bone transforms.
 		int32 Offset = 0;
 		float* GroupNetworkInputs = NetworkInstance->GetGroupInputs().GetData();
-		const int32 NumBoneGroups = BoneGroupIndices.Num();
 		for (int32 Index = 0; Index < BoneGroupIndices.Num(); ++Index)
 		{
 			const int32 BoneIndex = BoneGroupIndices[Index];
@@ -302,7 +301,7 @@ void UNeuralMorphModelInstance::Execute(float ModelWeight)
 	// Perform inference on the neural network, this updates its output values.
 	NetworkInstance->Run();
 
-	// Set the first morph target, which represents the means, to a weight of 1.0, as it always needs to be fully active.
+	// The mean morph follows the overall deformer weight rather than a neural network output.
 	WeightData->Weights[0] = ModelWeight;
 
 	// Update all generated morph target weights with the values calculated by our neural network.
@@ -315,9 +314,7 @@ void UNeuralMorphModelInstance::Execute(float ModelWeight)
 	// This can prevent 'exploding' weight values when we have network inputs that are far away from inputs we seen during training.
 	if (MorphModel->IsMorphWeightClampingEnabled())
 	{
-		// Start at weights[1], because the first item contains the morph weight that represents the mean.
-		// And we don't want to clamp that one as it cannot go out of bounds, as it is basically always 1.0 if the deformer is fully active.
-		// The ClampMorphTargetWeights method will modify the values in the array.
+		// The mean morph follows ModelWeight rather than a learned range, so only network outputs are clamped.
 		TArrayView<float> WeightsArray(&WeightData->Weights[1], NumNetworkWeights);
 		MorphModel->ClampMorphTargetWeights(WeightsArray);
 	}

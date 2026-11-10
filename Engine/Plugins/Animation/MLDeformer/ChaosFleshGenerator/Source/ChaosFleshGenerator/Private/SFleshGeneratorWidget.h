@@ -31,7 +31,5 @@ namespace UE::Chaos::FleshGenerator
 	public:
 		static TSharedRef<IDetailCustomization> MakeInstance();
 		virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
-	private:
-		TWeakObjectPtr<UFleshGeneratorProperties> GetProperties(IDetailLayoutBuilder& DetailBuilder) const;
 	};
 };

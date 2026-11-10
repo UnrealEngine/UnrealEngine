@@ -51,6 +51,52 @@ UMLDeformerInputInfo* UNeuralMorphModel::CreateInputInfo()
 	return NewObject<UNeuralMorphInputInfo>(this, NAME_None, RF_Transactional);
 }
 
+#if WITH_EDITOR
+
+FString UNeuralMorphModel::GetSettingValueError(FName PropertyName, const void* Value) const
+{
+	if (!Value)
+	{
+		return TEXT("The setting value is unavailable.");
+	}
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UNeuralMorphModel, Mode) && SupportsGlobalModeOnly() &&
+		*static_cast<const ENeuralMorphMode*>(Value) != ENeuralMorphMode::Global)
+	{
+		return TEXT("This model supports only Global mode.");
+	}
+	return Super::GetSettingValueError(PropertyName, Value);
+}
+
+bool UNeuralMorphModel::IsSettingActive(FName PropertyName) const
+{
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UNeuralMorphModel, Mode))
+	{
+		return !SupportsGlobalModeOnly();
+	}
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UNeuralMorphModel, LocalNumMorphTargetsPerBone) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UNeuralMorphModel, LocalNumHiddenLayers) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UNeuralMorphModel, LocalNumNeuronsPerLayer) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UNeuralMorphModel, BoneGroups) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UNeuralMorphModel, CurveGroups) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UNeuralMorphModel, bEnableBoneMasks))
+	{
+		return GetModelMode() == ENeuralMorphMode::Local;
+	}
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UNeuralMorphModel, GlobalNumMorphTargets) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UNeuralMorphModel, GlobalNumHiddenLayers) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UNeuralMorphModel, GlobalNumNeuronsPerLayer))
+	{
+		return GetModelMode() == ENeuralMorphMode::Global;
+	}
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UNeuralMorphModel, BoneMaskInfoMap) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UNeuralMorphModel, BoneGroupMaskInfoMap))
+	{
+		return GetModelMode() == ENeuralMorphMode::Local && IsBoneMaskingEnabled();
+	}
+	return Super::IsSettingActive(PropertyName);
+}
+#endif
+
 namespace
 {
 	int32 FindVirtualParentIndex(const FReferenceSkeleton& RefSkel, int32 BoneIndex, const TArray<FName>& IncludedBoneNames)
@@ -204,8 +250,7 @@ void UNeuralMorphModel::Serialize(FArchive& Archive)
  	}
 
 	#if WITH_EDITORONLY_DATA
-		// Since 5.5 we removed the FNeuralMorphMaskInfo and use the FMLDeformerMaskInfo type instead.
-		// We need to convert the masks.
+		// Older assets require conversion of legacy mask maps to the framework mask type.
 		if (Archive.IsLoading() && 
 			Archive.CustomVer(UE::MLDeformer::FMLDeformerObjectVersion::GUID) < UE::MLDeformer::FMLDeformerObjectVersion::MaskInfoMovedToFramework)
 		{
@@ -255,9 +300,7 @@ void UNeuralMorphModel::PostLoad()
 	Super::PostLoad();
 	
 #if WITH_EDITORONLY_DATA
-	// Since 5.4 (when LOD was added), we modified the way the bone masks are generated.
-	// In UE 5.3 we added some extra bones to the mask. To keep the same behavior, we will upgrade the mask to include those bones again to ensure we get the same results when training.
-	// Newer assets will not do this.
+	// Older mask membership must survive the LOD upgrade to preserve the asset's training behavior.
 	const int32 Version = GetLinkerCustomVersion(UE::MLDeformer::FMLDeformerObjectVersion::GUID);
 	if (Version < UE::MLDeformer::FMLDeformerObjectVersion::LODSupportAdded)
 	{
@@ -272,7 +315,10 @@ void UNeuralMorphModel::PostLoad()
 #endif
 	
 	UpdateMissingGroupNames();
-	check(SupportsGlobalModeOnly() ? Mode == ENeuralMorphMode::Global : true);
+	if (SupportsGlobalModeOnly())
+	{
+		Mode = ENeuralMorphMode::Global;
+	}
 }
 
 void UNeuralMorphModel::SetNeuralMorphNetwork(UNeuralMorphNetwork* Net)

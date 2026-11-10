@@ -51,6 +51,17 @@ UMLDeformerInputInfo* UDetailPoseModel::CreateInputInfo()
 	return NewObject<UDetailPoseModelInputInfo>(this, NAME_None, RF_Transactional);
 }
 
+#if WITH_EDITOR
+bool UDetailPoseModel::IsSettingActive(FName PropertyName) const
+{
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UDetailPoseModel, RBFRange))
+	{
+		return GetUseRBFBlending();
+	}
+	return Super::IsSettingActive(PropertyName);
+}
+#endif
+
 #if WITH_EDITORONLY_DATA
 	UAnimSequence* UDetailPoseModel::GetDetailPosesAnimSequence() const
 	{ 

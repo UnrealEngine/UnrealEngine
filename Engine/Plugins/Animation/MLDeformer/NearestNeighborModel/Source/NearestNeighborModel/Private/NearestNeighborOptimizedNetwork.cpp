@@ -113,7 +113,10 @@ void UNearestNeighborOptimizedNetwork::PostLoad()
 	// using additional memory if we are loading from the legacy format.
 
 #if !WITH_EDITOR
-	ModelData->ClearFileDataAndFileType();
+	if (ModelData)
+	{
+		ModelData->ClearFileDataAndFileType();
+	}
 #endif
 }
 

@@ -33,8 +33,6 @@ namespace UE::Chaos::FleshGenerator
 
 		TArray<int32> Range(int32 End);
 
-		TArray<uint32> Range(uint32 Start, uint32 End);
-
 		TOptional<TArray<int32>> GetMeshImportVertexMap(const USkinnedAsset& SkinnedMeshAsset, const UFleshAsset& FleshAsset);
 	};
 };

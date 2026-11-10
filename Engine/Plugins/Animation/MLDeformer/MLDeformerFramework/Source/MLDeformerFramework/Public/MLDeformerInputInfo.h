@@ -255,6 +255,9 @@ protected:
 	/** Number of imported target mesh vertices, so not render vertices. */
 	UPROPERTY()
 	int32 NumTargetMeshVertices = 0;
+
+private:
+	FString GenerateMeshCompatibilityErrorString(USkeletalMesh* InSkeletalMesh) const;
 };
 
 #undef UE_API

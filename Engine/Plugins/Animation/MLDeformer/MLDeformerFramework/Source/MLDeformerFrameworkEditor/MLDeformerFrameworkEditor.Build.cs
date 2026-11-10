@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.IO;
-
 namespace UnrealBuildTool.Rules
 {
 	public class MLDeformerFrameworkEditor : ModuleRules
@@ -39,6 +37,7 @@ namespace UnrealBuildTool.Rules
 					"EditorFramework",
 					"UnrealEd",
 					"AssetTools",
+					"AsyncFunctionResult",
 					"Engine",
 					"Slate",
 					"SlateCore",

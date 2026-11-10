@@ -46,6 +46,9 @@ public:
 	FString GetDisplayName() const override final						{ return "Detail Pose Model"; }
 	UE_API UMLDeformerModelInstance* CreateModelInstance(UMLDeformerComponent* Component) override final;
 	UE_API UMLDeformerInputInfo* CreateInputInfo() override final;
+#if WITH_EDITOR
+	UE_API virtual bool IsSettingActive(FName PropertyName) const override final;
+#endif
 	// ~END UMLDeformerModel overrides.
 
 	// UNeuralMorphModel overrides.

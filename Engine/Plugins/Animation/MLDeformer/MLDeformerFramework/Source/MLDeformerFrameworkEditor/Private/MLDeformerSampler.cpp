@@ -285,10 +285,21 @@ namespace UE::MLDeformer
 			return;
 		}
 
-		FSkeletalMeshLODRenderData& SkelMeshLODData = Mesh->GetResourceForRendering()->LODRenderData[LODIndex];
+		const FSkeletalMeshRenderData* RenderData = Mesh->GetResourceForRendering();
+		const FSkeletalMeshModel* SkeletalMeshModel = Mesh->GetImportedModel();
+		if (!RenderData || !SkeletalMeshModel)
+		{
+			return;
+		}
+		if (!RenderData->LODRenderData.IsValidIndex(LODIndex) ||
+			!SkeletalMeshModel->LODModels.IsValidIndex(LODIndex))
+		{
+			return;
+		}
+
+		const FSkeletalMeshLODRenderData& SkelMeshLODData = RenderData->LODRenderData[LODIndex];
 		const FPositionVertexBuffer& RenderPositions = SkelMeshLODData.StaticVertexBuffers.PositionVertexBuffer;
 		const int32 NumRenderVerts = RenderPositions.GetNumVertices();
-		const FSkeletalMeshModel* SkeletalMeshModel = Mesh->GetImportedModel();
 		const TArray<int32>& ImportedVertexNumbers = SkeletalMeshModel->LODModels[LODIndex].MeshToImportVertexMap;
 
 		// Get the originally imported vertex numbers from the DCC.
@@ -325,12 +336,28 @@ namespace UE::MLDeformer
 			return;
 		}
 
-		FSkeletalMeshLODRenderData& SkelMeshLODData = Mesh->GetResourceForRendering()->LODRenderData[LODIndex];
-		FSkinWeightVertexBuffer* SkinWeightBuffer = SkeletalMeshComponent->GetSkinWeightBuffer(LODIndex);
+		const FSkeletalMeshRenderData* RenderData = Mesh->GetResourceForRendering();
+		const FSkeletalMeshModel* SkeletalMeshModel = Mesh->GetImportedModel();
+		if (!RenderData || !SkeletalMeshModel)
+		{
+			return;
+		}
+		if (!RenderData->LODRenderData.IsValidIndex(LODIndex) ||
+			!SkeletalMeshModel->LODModels.IsValidIndex(LODIndex))
+		{
+			return;
+		}
+
+		const FSkinWeightVertexBuffer* SkinWeightBuffer = SkeletalMeshComponent->GetSkinWeightBuffer(LODIndex);
+		if (!SkinWeightBuffer)
+		{
+			return;
+		}
+
+		const FSkeletalMeshLODRenderData& SkelMeshLODData = RenderData->LODRenderData[LODIndex];
 		USkeletalMeshComponent::ComputeSkinnedPositions(SkeletalMeshComponent, TempPositions, InBoneMatrices, SkelMeshLODData, *SkinWeightBuffer);
 
 		// Get the originally imported vertex numbers from the DCC.
-		const FSkeletalMeshModel* SkeletalMeshModel = Mesh->GetImportedModel();
 		const TArray<int32>& ImportedVertexNumbers = SkeletalMeshModel->LODModels[LODIndex].MeshToImportVertexMap;
 		if (ImportedVertexNumbers.Num() > 0)
 		{

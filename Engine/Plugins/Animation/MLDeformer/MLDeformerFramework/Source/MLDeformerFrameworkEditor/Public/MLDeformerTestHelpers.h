@@ -3,7 +3,7 @@
 
 #include "CoreTypes.h"
 #include "Containers/UnrealString.h"
-#include "Misc/AutomationTest.h"
+#include "UObject/NameTypes.h"
 
 #define UE_API MLDEFORMERFRAMEWORKEDITOR_API
 

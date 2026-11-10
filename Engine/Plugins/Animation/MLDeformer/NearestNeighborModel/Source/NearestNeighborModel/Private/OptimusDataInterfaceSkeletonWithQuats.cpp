@@ -143,7 +143,6 @@ FOptimusSkeletonWithQuatsDataProviderProxy::FOptimusSkeletonWithQuatsDataProvide
 		SceneInterface = SkinnedMeshComponent->GetScene();
 		ComponentId = SkinnedMeshComponent->GetPrimitiveSceneId();
 	}
-	BoneRevisionNumber = SkinnedMeshComponent != nullptr ? SkinnedMeshComponent->GetBoneTransformRevisionNumber() : 0;
 }
 
 bool FOptimusSkeletonWithQuatsDataProviderProxy::IsValid(FValidationData const& InValidationData) const

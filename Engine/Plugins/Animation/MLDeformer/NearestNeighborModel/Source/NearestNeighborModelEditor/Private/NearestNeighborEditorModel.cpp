@@ -345,7 +345,6 @@ namespace UE::NearestNeighborModel
 						TConstArrayView<float> VertexWeights = NearestNeighborModel->GetSection(SectionIndex).GetVertexWeights();
 						for (int32 Index = 0; Index < VertexMap.Num(); ++Index)
 						{
-							const int32 ArrayIndex = 3 * VertexMap[Index];
 							const float Weight = VertexWeights[Index];
 							const FLinearColor VertsColor = FMath::Lerp(VertsColor0, VertsColor1, Weight);
 							const FVector VertexPos = (FVector)LinearSkinnedPositions[VertexMap[Index]];
@@ -498,7 +497,7 @@ namespace UE::NearestNeighborModel
 	EOpFlag FNearestNeighborEditorModel::Update()
 	{
 		UNearestNeighborModel* const NearestNeighborModel = GetCastModel();
-		if (!NearestNeighborModel)
+		if (!NearestNeighborModel || !NearestNeighborActor)
 		{
 			return EOpFlag::Error;
 		}
@@ -633,7 +632,9 @@ namespace UE::NearestNeighborModel
 		}
 		TrainingModel->Init(this);
 
-		return ToOpFlag(TrainingModel->UpdateNearestNeighborData());
+		const EOpFlag Result = ToOpFlag(TrainingModel->UpdateNearestNeighborData());
+		TrainingModel->Release();
+		return Result;
 	}
 
 	EOpFlag FNearestNeighborEditorModel::UpdateMorphDeltas()

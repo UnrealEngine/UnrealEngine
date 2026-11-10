@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NearestNeighborModel.h"
+#include "Serialization/ObjectWriter.h"
+#include "Misc/SecureHash.h"
 #include "Algo/Copy.h"
 #include "BoneWeights.h"
 #include "Components/ExternalMorphSet.h"
@@ -245,7 +247,6 @@ namespace UE::NearestNeighborModel
 		TArray<int32> GetIncludedFrames(TConstArrayView<int32> ExcludedFrames, int32 NumFrames)
 		{
 			TArray<int32> IncludedFrames;
-			TArray<int32> FrameMap;
 			IncludedFrames.Reserve(NumFrames);
 			for (int32 Frame = 0; Frame < NumFrames; Frame++)
 			{
@@ -1681,7 +1682,14 @@ const FString& UNearestNeighborModel::GetFileCacheDirectory() const
 
 void UNearestNeighborModel::SetFileCacheDirectory(const FString& InFileCacheDirectory)
 {
-	FileCacheDirectory = InFileCacheDirectory;
+	if (InFileCacheDirectory.IsEmpty())
+	{
+		return;
+	}
+	Modify();
+	FileCacheDirectory = FPaths::ConvertRelativePathToFull(InFileCacheDirectory);
+	FPaths::NormalizeDirectoryName(FileCacheDirectory);
+	UpdateFileCache();
 }
 
 void UNearestNeighborModel::UpdateSectionNumBasis()
@@ -1955,3 +1963,15 @@ int32 UNearestNeighborModel::GetNumNetworkOutputs() const
 }
 
 #undef LOCTEXT_NAMESPACE
+
+FString UNearestNeighborModel::GetNetworkPayloadHash() const
+{
+	const UNearestNeighborOptimizedNetwork* Network = GetOptimizedNetwork().Get();
+	if (!Network)
+	{
+		return FString();
+	}
+	TArray<uint8> Bytes;
+	FObjectWriter Writer(const_cast<UNearestNeighborOptimizedNetwork*>(Network), Bytes);
+	return FMD5::HashBytes(Bytes.GetData(), Bytes.Num());
+}

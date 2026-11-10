@@ -24,7 +24,7 @@ TRefCountPtr<FRDGPooledBuffer> UVertexDeltaModelInstance::GetOutputRDGBuffer() c
 
 FString UVertexDeltaModelInstance::CheckCompatibility(USkeletalMeshComponent* InSkelMeshComponent, bool bLogIssues)
 {
-	FString ErrorString = Super::CheckCompatibility(InSkelMeshComponent, bLogIssues);
+	Super::CheckCompatibility(InSkelMeshComponent, bLogIssues);
 
 	// Verify the number of inputs versus the expected number of inputs.	
 	const UE::NNE::IModelInstanceRDG* RDGModelInstance = GetNNEModelInstanceRDG();
@@ -44,7 +44,7 @@ FString UVertexDeltaModelInstance::CheckCompatibility(USkeletalMeshComponent* In
 		}
 	}
 
-	return ErrorString;
+	return ErrorText;
 }
 
 bool UVertexDeltaModelInstance::IsValidForDataProvider() const
@@ -178,7 +178,7 @@ void UVertexDeltaModelInstance::CreateNNEModel()
 				const TSharedPtr<UE::NNE::IModelRDG> ModelRDG = RuntimeRDG->CreateModelRDG(ModelData);
 				if (ModelRDG.IsValid())
 				{
-					ModelInstanceRDG = RuntimeRDG->CreateModelRDG(ModelData)->CreateModelInstanceRDG();
+					ModelInstanceRDG = ModelRDG->CreateModelInstanceRDG();
 					if (ModelInstanceRDG)
 					{
 						// Setup inputs.

@@ -164,7 +164,7 @@ namespace UE::MLDeformer
 
 	bool SMLDeformerDebugSelectionWidget::IsDebuggingDisabled() const
 	{
-		return Actors.IsEmpty() || !ActiveDebugActor.IsValid() || !IsValid(ActiveDebugActor->Actor);
+		return Actors.IsEmpty() || !ActiveDebugActor.IsValid() || !ActiveDebugActor->Actor.IsValid();
 	}
 
 	void SMLDeformerDebugSelectionWidget::Refresh()
@@ -175,7 +175,7 @@ namespace UE::MLDeformer
 
 	AActor* SMLDeformerDebugSelectionWidget::GetDebugActor() const
 	{
-		return !DebugActorName.IsEmpty() && ActiveDebugActor.IsValid() && IsValid(ActiveDebugActor->Actor) ? ActiveDebugActor->Actor.Get() : nullptr;
+		return !DebugActorName.IsEmpty() && ActiveDebugActor.IsValid() && ActiveDebugActor->Actor.IsValid() ? ActiveDebugActor->Actor.Get() : nullptr;
 	}
 
 	TSharedRef<SWidget> SMLDeformerDebugSelectionWidget::OnGenerateActorComboBoxItemWidget(TSharedPtr<FMLDeformerDebugActor> Item)
@@ -270,7 +270,7 @@ namespace UE::MLDeformer
 				(
 					[this, Item, ActiveColor]() 
 					{ 
-						const TObjectPtr<AActor> ItemActor = Item.IsValid() ? Item->Actor : nullptr;
+						const AActor* ItemActor = Item.IsValid() ? Item->Actor.Get() : nullptr;
 						return (ActiveDebugActor.IsValid() && ActiveDebugActor->Actor == ItemActor) || (!ItemActor && DebugActorName.IsEmpty()) ? ActiveColor : FSlateColor::UseForeground();
 					}
 				)
@@ -282,21 +282,36 @@ namespace UE::MLDeformer
 	void SMLDeformerDebugSelectionWidget::OnActorSelectionChanged(TSharedPtr<FMLDeformerDebugActor> Item, ESelectInfo::Type SelectInfo)
 	{
 		ActiveDebugActor = Item;
-		if (!Item.IsValid() || !IsValid(Item->Actor))
+		AActor* Actor = Item.IsValid() ? Item->Actor.Get() : nullptr;
+		DebugActorName = Actor ? FText::FromString(Actor->GetName()) : FText();
+		FMLDeformerEditorModel* EditorModel = MLDeformerEditor ? MLDeformerEditor->GetActiveModel() : nullptr;
+		if (EditorModel)
 		{
-			DebugActorName = FText();
+			EditorModel->OnDebugActorChanged(Actor);
 		}
-		else
+	}
+
+	bool SMLDeformerDebugSelectionWidget::SelectDebugActor(AActor* Actor)
+	{
+		RefreshActorList();
+		for (const TSharedPtr<FMLDeformerDebugActor>& Item : Actors)
 		{
-			if (IsValid(Item->Actor))
+			if (Item.IsValid() && Item->Actor.Get() == Actor)
 			{
-				DebugActorName = IsValid(Item->Actor) ? FText::FromString(Item->Actor->GetName()) : FText();
+				ActorComboBox->SetSelectedItem(Item);
+				return true;
 			}
 		}
+		return false;
+	}
 
-		if (MLDeformerEditor && MLDeformerEditor->GetActiveModel())
+	void SMLDeformerDebugSelectionWidget::Tick(const FGeometry& AllottedGeometry, double CurrentTime, float DeltaTime)
+	{
+		SCompoundWidget::Tick(AllottedGeometry, CurrentTime, DeltaTime);
+		AActor* Actor = ActiveDebugActor.IsValid() ? ActiveDebugActor->Actor.Get() : nullptr;
+		if (!DebugActorName.IsEmpty() && (!Actor || !IsValidDebugWorld(Actor->GetWorld())))
 		{
-			MLDeformerEditor->GetActiveModel()->OnDebugActorChanged(ActiveDebugActor.IsValid() ? ActiveDebugActor->Actor : nullptr);
+			SelectDebugActor(nullptr);
 		}
 	}
 

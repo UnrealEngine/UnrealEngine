@@ -970,6 +970,10 @@ namespace UE::MLDeformer
 			{
 				USkeletalMesh* CompareSkelMesh = Model->GetSkeletalMesh();
 				const int32 InstanceIndex = EditorActor->GetActorTypeInstanceIndex();
+				if (!VizSettings->GetCompareActors().IsValidIndex(InstanceIndex))
+				{
+					continue;
+				}
 				const FMLDeformerCompareActor& CompareActor = VizSettings->GetCompareActors()[InstanceIndex];
 				UMLDeformerAsset* DeformerAsset = CompareActor.DeformerAsset.LoadSynchronous();
 				if (!IsCompatibleDeformer(DeformerAsset))
@@ -1019,7 +1023,6 @@ namespace UE::MLDeformer
 		float PlayOffset = static_cast<float>(NewScrubTime);
 
 		UMLDeformerVizSettings* VizSettings = Model->GetVizSettings();
-		bool bFrameChanged = true;
 		if (VizSettings->GetVisualizationMode() == EMLDeformerVizMode::TrainingData)
 		{
 			const int32 TargetFrame = GetTrainingFrameAtTime(NewScrubTime);
@@ -1237,7 +1240,13 @@ namespace UE::MLDeformer
 					AddCompareActor(ArrayIndex);
 					break;
 				}
-				default:;
+				default:
+				{
+					RemoveAllCompareActors();
+					CreateTestCompareActors(GetWorld());
+					UpdateMeshOffsetFactors();
+					break;
+				}
 			};
 
 			TriggerInputAssetChanged(true);
@@ -1405,7 +1414,6 @@ namespace UE::MLDeformer
 		const FMLDeformerEditorActor* BaseActor = GetVisualizationModeBaseActor();
 		const bool bIsPlaying = (BaseActor && BaseActor->IsPlaying());
 		const UMLDeformerVizSettings* VizSettings = Model->GetVizSettings();
-		const bool bInTestMode = (VizSettings->GetVisualizationMode() == EMLDeformerVizMode::TestData);
 
 		if (bIsPlaying && VizSettings->GetHeatMapMode() == EMLDeformerHeatMapMode::GroundTruth)
 		{
@@ -1623,7 +1631,13 @@ namespace UE::MLDeformer
 		FText Result;
 		if (InSkelMesh && InAnimSeq)
 		{
-			if (!InSkelMesh->GetSkeleton()->IsCompatibleForEditor(InAnimSeq->GetSkeleton()))
+			const USkeleton* MeshSkeleton = InSkelMesh->GetSkeleton();
+			const USkeleton* AnimSkeleton = InAnimSeq->GetSkeleton();
+			if (!MeshSkeleton || !AnimSkeleton)
+			{
+				return LOCTEXT("SkeletonMissing", "The skeletal mesh or animation sequence has no skeleton.");
+			}
+			if (!MeshSkeleton->IsCompatibleForEditor(AnimSkeleton))
 			{
 				Result = LOCTEXT("SkeletonMismatch", "The base skeletal mesh and anim sequence use incompatible skeletons. The animation might not play correctly.");
 			}
@@ -1979,6 +1993,10 @@ namespace UE::MLDeformer
 					// Render a delta for every render vertex in this LOD.
 					if (!Mapping.IsEmpty()) // If we have LOD mapping data.
 					{
+						if (SkinnedPositions.IsEmpty())
+						{
+							return;
+						}
 						const TArray<int32>& MeshToImportVertexMap = SkelMesh->GetImportedModel()->LODModels[0].MeshToImportVertexMap;
 						for (int32 RenderVertexIndex = 0; RenderVertexIndex < Mapping.Num(); ++RenderVertexIndex)
 						{
@@ -2025,24 +2043,23 @@ namespace UE::MLDeformer
 			TSharedPtr<SMLDeformerDebugSelectionWidget> DebugWidget = Editor->GetDebugWidget();
 			for (TSharedPtr<FMLDeformerDebugActor> DebuggableActor : DebugWidget->GetActors())
 			{
-				if (!DebuggableActor.IsValid() || 
-					!IsValid(DebuggableActor->Actor) || 
-					!DebuggableActor->Actor->GetOuter())
+				const AActor* Actor = DebuggableActor.IsValid() ? DebuggableActor->Actor.Get() : nullptr;
+				if (!Actor || !Actor->GetOuter())
 				{
 					continue;
 				}
 
 				// Get the actor's bounding box.
-				const UWorld* World = DebuggableActor->Actor->GetWorld();
+				const UWorld* World = Actor->GetWorld();
 				FVector Center;
 				FVector Extents;
-				DebuggableActor->Actor->GetActorBounds(true, Center, Extents, false);
+				Actor->GetActorBounds(true, Center, Extents, false);
 
-				const FVector TextStart = DebuggableActor->Actor->GetTransform().GetTranslation();
-				Name = DebuggableActor->Actor->GetName();
+				const FVector TextStart = Actor->GetTransform().GetTranslation();
+				Name = Actor->GetName();
 				FColor TextColor;
 				FColor BoxColor;
-				if (DebuggableActor->Actor == ActiveDebugActor)
+				if (Actor == ActiveDebugActor)
 				{
 					TextColor = FColor::Yellow;
 					BoxColor = FColor::Green;

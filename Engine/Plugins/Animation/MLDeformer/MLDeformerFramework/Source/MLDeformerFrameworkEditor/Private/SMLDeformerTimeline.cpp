@@ -228,9 +228,6 @@ namespace UE::MLDeformer
 
 		/** Geometry on mouse down. */
 		FGeometry MouseDownGeometry;
-
-		/** Range stack. */
-		TArray<TRange<double>> ViewRangeStack;
 	};
 
 	/** Utility struct for converting between scrub range space and local/absolute screen space. */
@@ -1486,7 +1483,6 @@ namespace UE::MLDeformer
 			FillCoefficient_1.Bind(TAttribute<float>::FGetter::CreateSP(this, &SMLDeformerTimeline::GetColumnFillCoefficient, 1));
 		}
 
-		const float CommonPadding = 3.0f;
 		const FMargin ResizeBarPadding(4.0f, 0, 0, 0);
 
 		ChildSlot

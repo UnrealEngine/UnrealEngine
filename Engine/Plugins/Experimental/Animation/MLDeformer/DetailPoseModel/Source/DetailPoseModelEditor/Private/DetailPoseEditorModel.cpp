@@ -331,6 +331,10 @@ namespace UE::DetailPoseModel
 		FActorSpawnParameters SpawnParams;
 		SpawnParams.Name = MakeUniqueObjectName(World, AActor::StaticClass(), ActorName);
 		AActor* Actor = World->SpawnActor<AActor>(SpawnParams);
+		if (!Actor)
+		{
+			return nullptr;
+		}
 		Actor->SetFlags(RF_Transient);
 		
 		// Create the Geometry Cache Component.
@@ -425,6 +429,10 @@ namespace UE::DetailPoseModel
 			DetailPoseActor = nullptr;
 		}
 		DetailPoseActor = CreateDetailPoseActor(World);
+		if (!DetailPoseActor)
+		{
+			return;
+		}
 		UpdateDetailPoseActor(*DetailPoseActor);
 
 		EditorActors.Add(DetailPoseActor);

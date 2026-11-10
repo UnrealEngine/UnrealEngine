@@ -86,14 +86,6 @@ namespace UE::Chaos::FleshGenerator
 		void DoWork();
 
 	private:
-		using FPipe = ::UE::Tasks::FPipe;
-
-		enum class ESaveType
-		{
-			LastStep,
-			EveryStep,
-		};
-
 		void Simulate(FSimResource& SimResource, int32 AnimFrame, int32 CacheFrame) const;
 		void PrepareAnimationSequence();
 		void RestoreAnimationSequence();
