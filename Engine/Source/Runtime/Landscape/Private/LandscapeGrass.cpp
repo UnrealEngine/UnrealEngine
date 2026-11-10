@@ -1024,7 +1024,7 @@ static void GrassCVarSinkFunction()
 			{
 				if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
 				{
-					LandscapeSubsystem->RegenerateGrass(/*bInFlushGrass = */true, /*bInForceSync = */true);
+					LandscapeSubsystem->RegenerateGrass(ULandscapeSubsystem::FRegenerateGrassParams{ .bFlushGrass = true, .bForceSync = true });
 				}
 			}
 		}
@@ -1333,7 +1333,7 @@ bool ALandscape::EnableGrass(bool bInEnableGrass, bool bInRegenerateGrass)
 		{
 			if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
 			{
-				LandscapeSubsystem->RegenerateGrass(/*bInFlushGrass = */true, /*bInForceSync = */true);
+				LandscapeSubsystem->RegenerateGrass(ULandscapeSubsystem::FRegenerateGrassParams{ .bFlushGrass = true, .bForceSync = true });
 			}
 		}
 	}
@@ -1357,7 +1357,7 @@ bool ALandscapeProxy::EnableGrass(bool bInEnableGrass, bool bInRegenerateGrass)
 		{
 			if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
 			{
-				LandscapeSubsystem->RegenerateGrass(/*bInFlushGrass = */true, /*bInForceSync = */true);
+				LandscapeSubsystem->RegenerateGrass(ULandscapeSubsystem::FRegenerateGrassParams{ .bFlushGrass = true, .bForceSync = true });
 			}
 		}
 	}
@@ -3034,7 +3034,9 @@ void ALandscapeProxy::UpdateGrass(const TArray<FVector>& Cameras, int32& InOutNu
 			for (ULandscapeComponent* Component : LandscapeComponents)
 			{
 				// skip if we have no data and no way to generate it
-				if (Component == nullptr || !Component->GrassData->HasValidData() || !Component->GrassData->HasWeightData())
+				if ((Component == nullptr )
+					|| !ensure(Component->IsRegistered())
+					|| !Component->GrassData->HasValidData() || !Component->GrassData->HasWeightData())
 				{
 					continue;
 				}
