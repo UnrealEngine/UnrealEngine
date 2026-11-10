@@ -364,8 +364,14 @@ namespace UnrealBuildTool
 
 				if (FailPaths.Count > 0)
 				{
+					// A path outside the engine's root (a project's or an external plugin folder's Intermediate) isn't shortened by moving the engine
+					bool bAnyUnderRoot = FailPaths.Any(x => x.IsUnderDirectory(Unreal.RootDirectory));
+					bool bAnyOutsideRoot = FailPaths.Any(x => !x.IsUnderDirectory(Unreal.RootDirectory));
+					string Advice = !bAnyOutsideRoot ? "Please move the engine to a directory with a shorter path."
+						: !bAnyUnderRoot ? "Please move the project (or the plugin folder) these paths are under to a directory with a shorter path."
+						: "Please move the engine, and the project (or the plugin folder) the other paths are under, to directories with shorter paths.";
 					StringBuilder Message = new StringBuilder();
-					Message.Append($"The following action paths are longer than {MAX_PATH} characters. Please move the engine to a directory with a shorter path.");
+					Message.Append($"The following action paths are longer than {MAX_PATH} characters. {Advice}");
 					foreach (FileReference Path in FailPaths.OrderBy(x => x.FullName))
 					{
 						Message.Append($"\n[{Path.FullName.Length.ToString()} characters] {Path}");
