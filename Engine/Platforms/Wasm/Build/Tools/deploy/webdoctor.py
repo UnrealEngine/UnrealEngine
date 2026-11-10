@@ -271,42 +271,66 @@ def gunzip(data, limit=None):
             return out
 
 
+def coded_bound(limit):
+    """How many coded bytes webdoctor reads for a body of at most limit bytes: the bytes on the wire of a part read whole,
+    and each Content-Encoding layer before the last. Twice limit + 1 and 1 MiB is far above any coding's overhead (deflate
+    grows incompressible data by about 0.1 % and a few bytes, gzip adds 18 bytes a member), so a coded stream of a body
+    within the cap is never cut, while a decompression bomb stops at the bound."""
+    return 2 * (limit + 1) + (1 << 20)
+
+
+# decode_body()'s outcomes besides a decoded body ('')
+NOT_OFFERED = 'not offered'   # a coding webdoctor did not offer and does not decode: noted, never failed
+UNDECODABLE = 'does not decode'   # the body does not decode under its stated codings: the browser fails it too
+BOUND = 'bound'   # an earlier layer is longer than coded_bound(limit): webdoctor stops there, as at the wire's bound
+
+
 def decode_body(body, h, limit=None):
-    """(the bytes the browser hands the page, '') after HTTP Content-Encoding decoding, as fetch() and a script load decode
-    them: gzip (every member, gunzip()) and deflate (zlib, or raw as browsers also take it), each coding in order. limit: decode at most limit + 1
-    bytes of output (a longer body shows as limit + 1). (None, 'contents not hashed (served with Content-Encoding: <coding>,
-    not offered)') for a coding webdoctor did not offer: browsers offer br and zstd too, so the page reads it, and it is
-    noted, never failed; (None, 'does not decode ...') for a body that does not decode under its stated coding, which the
-    browser fails too."""
+    """(the bytes the browser hands the page, '', '') after HTTP Content-Encoding decoding, as fetch() and a script load
+    decode them: gzip (every member, gunzip()) and deflate (zlib, or raw as browsers also take it), each coding in order.
+    limit: decode at most limit + 1 bytes of the body, the last layer decoded (a longer body shows as limit + 1); each
+    earlier layer, the next layer's coded stream, at most coded_bound(limit) bytes. Else (None, why, kind): NOT_OFFERED for
+    a coding webdoctor did not offer ('contents not hashed (served with Content-Encoding: <coding>, not offered)'): browsers
+    offer br and zstd too, so the page reads it, and it is noted, never failed; UNDECODABLE ('does not decode as
+    Content-Encoding: <coding> (<error>)') for a body that does not decode under its stated coding, which the browser fails
+    too; BOUND for an earlier layer longer than coded_bound(limit), which the caller judges as it judges the bytes on the
+    wire past that bound: a read stopped there, the body longer than it may be."""
     stated = h.get('content-encoding', '')
     codings = [c.strip().lower() for c in stated.split(',') if c.strip() and c.strip().lower() != 'identity']
     if any(c not in ('gzip', 'x-gzip', 'deflate') for c in codings):
-        return None, f'contents not hashed (served with Content-Encoding: {stated}, not offered)'
+        return None, f'contents not hashed (served with Content-Encoding: {stated}, not offered)', NOT_OFFERED
     data = body
+    layers = list(reversed(codings))
     try:
-        for c in reversed(codings):
+        for k, c in enumerate(layers):
+            # only the last layer decoded is the body and takes its cap; an earlier one is the next layer's coded stream, which
+            # can be longer than the body it decodes to (incompressible data and each coding's framing), so it takes coded_bound()
+            cap = limit if limit is None or k == len(layers) - 1 else coded_bound(limit)
             if c != 'deflate':   # gzip: every member, as browsers decode it
-                data = gunzip(data, limit)
-                continue
-            tries = (15, -15)
-            for n, wbits in enumerate(tries):
-                try:
-                    d = zlib.decompressobj(wbits)
-                    out = d.decompress(data, (limit + 1) if limit is not None else 0)
-                    if limit is None or len(out) <= limit:   # read to its end: a stream cut short does not decode
-                        out += d.flush()
-                        if not d.eof:
-                            raise zlib.error('the stream ends early')
-                    data = out
-                    break
-                except zlib.error:
-                    if n == len(tries) - 1:
-                        raise
+                out = gunzip(data, cap)
+            else:
+                tries = (15, -15)
+                for n, wbits in enumerate(tries):
+                    try:
+                        d = zlib.decompressobj(wbits)
+                        out = d.decompress(data, (cap + 1) if cap is not None else 0)
+                        if cap is None or len(out) <= cap:   # read to its end: a stream cut short does not decode
+                            out += d.flush()
+                            if not d.eof:
+                                raise zlib.error('the stream ends early')
+                        break
+                    except zlib.error:
+                        if n == len(tries) - 1:
+                            raise
+            if k < len(layers) - 1 and cap is not None and len(out) > cap:
+                return None, (f"its coded stream is longer than webdoctor's bound ({cap} bytes: Content-Encoding {stated}, "
+                              f"layer {k + 1} of {len(layers)} decoded, {c})"), BOUND
+            data = out
         if limit is not None:
             data = data[:limit + 1]
     except Exception as e:
-        return None, f'does not decode as Content-Encoding: {stated} ({type(e).__name__})'
-    return data, ''
+        return None, f'does not decode as Content-Encoding: {stated} ({type(e).__name__})', UNDECODABLE
+    return data, '', ''
 
 
 def cors_refused(final, h, page_origin):
@@ -580,13 +604,13 @@ def doctor(base, hash_containers=False):
                                                 headers={'Origin': page_origin, 'Accept-Encoding': OFFERED_ENCODINGS})
         js_type = js_h.get('content-type', '').split(';')[0].strip()
         # the bytes the page gets: fetch() and the script load decode its Content-Encoding (decode_body())
-        js_data, js_coding = decode_body(js_body, js_h) if js_s == 200 else (js_body, '')
+        js_data, js_coding, js_kind = decode_body(js_body, js_h) if js_s == 200 else (js_body, '', '')
         js_text, quote = (js_data or b'').decode('utf-8', 'replace'), "[\"']"   # the page's readsBlob test (none on bytes it cannot read)
         blob = bool(re.search(r'Module\[' + quote + r'mainScriptUrlOrBlob' + quote + r'\]|Module\.mainScriptUrlOrBlob\b', js_text)) and \
             not re.search(r'ignoredModuleProp\(' + quote + r'mainScriptUrlOrBlob' + quote + r'\)', js_text)
         cross = origin(js_final) != page_origin
         acao = js_h.get('access-control-allow-origin', '').strip()
-        if js_data is None and js_coding and not js_coding.startswith('does not decode'):
+        if js_kind == NOT_OFFERED:
             # a coding webdoctor did not offer (a host that sends br regardless; browsers offer it): its text cannot be read,
             # so the mainScriptUrlOrBlob test is skipped and the route judged from the headers: on the page's origin a route
             # is open either way; from another origin only the Blob route can work, which needs CORS
@@ -603,7 +627,7 @@ def doctor(base, hash_containers=False):
                                 f') and Access-Control-Allow-Origin * or the page\'s origin ({acao or "none"})')
         else:
             ok, route = js_type in JS_TYPES, 'by URL' + ('' if js_type in JS_TYPES else ', which needs a JavaScript type')
-        bad_coding = js_coding.startswith('does not decode')
+        bad_coding = js_kind == UNDECODABLE
         add(js_s == 200 and ok and not bad_coding, what, f'{script}: {js_s} {js_h.get("content-type")} {len(js_body)} bytes' + fallback +
             (f'; loads {route}' if js_s == 200 and not bad_coding else '') + (f'; {js_coding}' if js_coding else ''), (js_s, js_h, (200,)))
         # A listed script read whole is hashed as the .wasm's parts are (the decoded bytes, a 40-hex sha1 only): a stale copy
@@ -686,19 +710,24 @@ def doctor(base, hash_containers=False):
                 cap = min(caps) if caps else True
                 # the decoded output is capped at what the part may hold and one byte (a longer one fails by name); the bytes on
                 # the wire are bounded generously, only to limit memory, so no coding's overhead fails a part of the right size
-                wire = True if cap is True else 2 * cap + (1 << 20)
+                wire = True if cap is True else coded_bound(cap - 1)
                 s, h, body, final = request(purl, page=page_url, read=wire, final_url=True,
                                             headers={'Origin': page_origin, 'Accept-Encoding': OFFERED_ENCODINGS})
                 wire_cut = wire is not True and len(body) >= wire
-                data, coding = decode_body(body, h, None if cap is True else cap - 1) if s == 200 and not wire_cut else (body, '')
-                got = len(data) if data is not None else len(body)
-                unsized = wire_cut or (cap is not True and data is not None and got >= cap)   # longer than it may be
-                size_text = f'more than {cap - 1} bytes' if unsized else f'{got} bytes'
-                if coding.startswith('does not decode'):
+                data, coding, kind = decode_body(body, h, None if cap is True else cap - 1) if s == 200 and not wire_cut else (body, '', '')
+                # one outcome for a read stopped at coded_bound(), on the wire or in an earlier Content-Encoding layer: the part
+                # is longer than it may be (more than its cap), and not read to its end
+                stopped = wire_cut or kind == BOUND
+                if wire_cut:
+                    coding = f"its bytes on the wire are longer than webdoctor's bound ({wire} bytes)"
+                got = cap if stopped else len(data) if data is not None else len(body)
+                unsized = stopped or (cap is not True and data is not None and got >= cap)   # longer than it may be
+                size_text = f'more than {cap - 1} bytes ({coding})' if stopped else f'more than {cap - 1} bytes' if unsized else f'{got} bytes'
+                if kind == UNDECODABLE:
                     bad_codings.append(f'part {i}: {coding}')
-                elif data is None:
+                elif kind == NOT_OFFERED:
                     unjudged.append(f'part {i}: {coding}')
-                else:
+                elif not stopped:
                     digest.update(data)
             else:   # the first two bytes, and the part's size from the answer
                 s, h, body, final = request(purl, page=page_url, headers={'Range': 'bytes=0-1', **RANGE_HEADERS, 'Origin': page_origin},
@@ -781,9 +810,9 @@ def doctor(base, hash_containers=False):
             'same origin' if same else f'{wasm_url}: Access-Control-Allow-Origin={h.get("access-control-allow-origin")}' +
             ('; it contains multiple values' if ',' in acao else ''), r)
         enc = h.get('content-encoding', '')
-        data, coding = decode_body(body, h) if s == 200 else (body, '')
+        data, coding, kind = decode_body(body, h) if s == 200 else (body, '', '')
         expect = listed_size(wasm)[0]
-        bad = coding.startswith('does not decode')
+        bad = kind == UNDECODABLE
         add(not bad and (data is None or not expect or len(data) == expect), f'the whole-file .wasm GET is complete ({enc or "identity"})',
             (f'{len(data)} bytes, expected {expect}' if data is not None else coding) + ('; contents not hashed' if data is not None else ''), r)
         if s == 200:
@@ -1864,6 +1893,27 @@ def listing_test():
                     coding = coding[:-len('-if-asked')] if 'br' in self.headers.get('Accept-Encoding', '') else None
                 elif coding == 'gzip-or-stale-br':   # on the fly: gzip to a request without br, a different br copy to one with it
                     coding = 'stale-br-stub' if 'br' in self.headers.get('Accept-Encoding', '') else 'gzip'
+                stacked = {   # two codings (deflate then gzip, or gzip twice), and bombs in either layer of deflate, gzip
+                    'deflate,gzip': ('deflate, gzip', lambda b: gzip.compress(zlib.compress(b))),
+                    'gzip,gzip': ('gzip, gzip', lambda b: gzip.compress(gzip.compress(b))),
+                    # its gzip layer: a valid deflate stream past the bound (2 MiB of zeros in stored blocks), which decodes to 2 MiB
+                    'bomb-layer1': ('deflate, gzip', lambda b: gzip.compress(zlib.compress(bytes(2 << 20), 0))),
+                    'bomb-layer2': ('deflate, gzip', lambda b: gzip.compress(zlib.compress(bytes(8 << 20)))),   # its body: 8 MiB
+                    'gzip,deflate': ('gzip, deflate', lambda b: zlib.compress(gzip.compress(b))),   # deflate decoded first
+                    # its deflate layer: a valid gzip stream past the bound (2 MiB of zeros, stored), which decodes to 2 MiB
+                    'bomb-deflate-layer1': ('gzip, deflate', lambda b: zlib.compress(gzip.compress(bytes(2 << 20), compresslevel=0))),
+                    'wire-past-bound': ('', lambda b: b + bytes(2 << 20)),   # no coding, its bytes on the wire past the bound
+                }.get(coding)
+                if stacked and 'Range' not in self.headers:
+                    data = stacked[1](open(self.translate_path(path), 'rb').read())
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/octet-stream')
+                    if stacked[0]:
+                        self.send_header('Content-Encoding', stacked[0])
+                    self.send_header('Content-Length', str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
                 if coding and 'Range' not in self.headers:
                     # the file with this Content-Encoding: gzip; br-stub (zlib bytes, which the test's stub decoder reads as br);
                     # stale-br-stub (another file's bytes as such a sibling); br (raw bytes no decoder reads); bad-gzip (not gzip)
@@ -2091,6 +2141,38 @@ def listing_test():
               ([noisy, pak_entry], None, {W + '.0': noise[:nh], W + '.1': noise[nh:]}, {'coded': {'/G.wasm.0': 'gzip', '/G.wasm.1': 'gzip'}}, {},
                (KHASH, f'sha1 {sha(noise)}, listed {sha(noise)}'),
                'incompressible .wasm parts served gzip (larger on the wire than listed) pass: the cap counts decoded bytes'),
+              ([noisy, pak_entry], None, {W + '.0': noise[:nh], W + '.1': noise[nh:]}, {'coded': {'/G.wasm.0': 'deflate,gzip', '/G.wasm.1': 'deflate,gzip'}}, {},
+               (KHASH, f'sha1 {sha(noise)}, listed {sha(noise)}'),
+               'pins the body\'s cap on the last layer only: incompressible .wasm parts served deflate, gzip pass (the coded layer under '
+               'the body is longer than the body)'),
+              ([noisy, pak_entry], None, {W + '.0': noise[:nh], W + '.1': noise[nh:]}, {'coded': {'/G.wasm.0': 'gzip,gzip', '/G.wasm.1': 'gzip,gzip'}}, {},
+               (KHASH, f'sha1 {sha(noise)}, listed {sha(noise)}'),
+               'pins the body\'s cap on the last layer only: incompressible .wasm parts served gzip, gzip pass'),
+              ([noisy, pak_entry], None, {W + '.0': noise[:nh], W + '.1': noise[nh:]}, {'coded': {'/G.wasm.0': 'gzip,deflate', '/G.wasm.1': 'gzip,deflate'}}, {},
+               (KHASH, f'sha1 {sha(noise)}, listed {sha(noise)}'),
+               'pins the body\'s cap on the last layer only, for deflate as the earlier layer: incompressible .wasm parts served gzip, deflate pass'),
+              ([noisy, pak_entry], None, {W + '.0': noise[:nh], W + '.1': noise[nh:]}, {'coded': {'/G.wasm.1': 'bomb-layer1'}},
+               {KWP: f"part 1 G/Binaries/Wasm/G.wasm.1: 200 more than {len(noise) - nh} bytes (its coded stream is longer than webdoctor's bound "
+                     f"({2 * (len(noise) - nh + 1) + (1 << 20)} bytes: Content-Encoding deflate, gzip, layer 1 of 2 decoded, gzip))",
+                KWSUM: 'at least'}, None,
+               'pins one outcome at coded_bound(): a gzip layer under deflate that decodes past the bound stops there, the part is '
+               'longer than it may be and cut, as at the wire\'s bound'),
+              ([noisy, pak_entry], None, {W + '.0': noise[:nh], W + '.1': noise[nh:]}, {'coded': {'/G.wasm.1': 'bomb-deflate-layer1'}},
+               {KWP: f"part 1 G/Binaries/Wasm/G.wasm.1: 200 more than {len(noise) - nh} bytes (its coded stream is longer than webdoctor's bound "
+                     f"({2 * (len(noise) - nh + 1) + (1 << 20)} bytes: Content-Encoding gzip, deflate, layer 1 of 2 decoded, deflate))",
+                KWSUM: 'at least'}, None,
+               'pins one outcome at coded_bound(), for deflate as the earlier layer: a deflate layer under gzip that decodes past the '
+               'bound stops there and the part is cut'),
+              ([noisy, pak_entry], None, {W + '.0': noise[:nh], W + '.1': noise[nh:]}, {'coded': {'/G.wasm.1': 'wire-past-bound'}},
+               {KWP: f"part 1 G/Binaries/Wasm/G.wasm.1: 200 more than {len(noise) - nh} bytes (its bytes on the wire are longer than "
+                     f"webdoctor's bound ({2 * (len(noise) - nh + 1) + (1 << 20)} bytes))",
+                KWSUM: 'at least'}, None,
+               'pins one outcome at coded_bound(), on the wire: a part whose bytes on the wire run past the bound stops there, the '
+               'same size failure, cut part and "at least" sum as a stop in an earlier layer'),
+              ([noisy, pak_entry], None, {W + '.0': noise[:nh], W + '.1': noise[nh:]}, {'coded': {'/G.wasm.1': 'bomb-layer2'}},
+               {KWP: f'more than {len(noise) - nh} bytes', KWSUM: 'at least'}, None,
+               'a part whose body under deflate, gzip decodes past its listed size (a bomb in the last layer) stops at the cap and fails by '
+               'name (as on the previous code: a regression check, no rule of its own)'),
               ([wasm_entry(), pak_entry], None, {W + '.1': wasm_body[cut:] + bytes(5000)}, {'coded': {'/G.wasm.1': 'gzip'}},
                {KWP: f'more than {len(wasm_body) - cut} bytes', KWSUM: 'at least'}, None,
                'a part served gzip whose decoded bytes are longer than listed fails by name'),
