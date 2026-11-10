@@ -34,7 +34,6 @@ public class Solaris : ModuleRules
 			{
 				"Json",
 				"SolarisBridge",
-				"uLangDAP",
 				"uLangJSON",
 				"uLangUE"
 			}

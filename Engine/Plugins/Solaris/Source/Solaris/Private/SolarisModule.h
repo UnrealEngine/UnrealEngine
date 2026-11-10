@@ -238,7 +238,6 @@ private:
 
 	AUTORTFM_DISABLE virtual void AllowDebugging(bool bAllow) override;
 	virtual bool IsDebuggingAllowed() const override;
-	AUTORTFM_DISABLE virtual TSharedPtr<ISolarisDebuggee> GetDebuggee() const override;
 	virtual void AddPluginToDenyList(const FString& PluginName) override;
 	virtual void RemovePluginFromDenyList(const FString& PluginName) override;
 	virtual void SetIsDuplicatingPlugin(const bool bIsDuplicatingPlugin) override;

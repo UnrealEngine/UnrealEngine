@@ -23,7 +23,6 @@
 class ISolarisLeaderboards;
 class ISolIdeDataSource;
 class ISolIdeSourceProject;
-class ISolarisDebuggee;
 class ISolarisIde;
 class ISolarisRuntime;
 class IVersaTilesIde;
@@ -318,19 +317,14 @@ public:
 	virtual FOnEntitlementsLinkedEvent& OnEntitlementsLinked() = 0;
 
 	/**
-	 * Switches the generation of debug data on/off
+	 * Legacy API enabling diagnostic debug-data generation. Once enabled, false does not disable it.
 	 */
 	AUTORTFM_DISABLE virtual void AllowDebugging(bool bAllow) = 0;
 
 	/**
-	 * Finds out if debugging is currently allowed
+	 * Finds out if diagnostic debug-data generation has been enabled
 	 */
 	virtual bool IsDebuggingAllowed() const = 0;
-
-	/**
-	 * Gets the local/default debuggee
-	 */
-	AUTORTFM_DISABLE virtual TSharedPtr<ISolarisDebuggee> GetDebuggee() const = 0;
 
 	/**
 	 * Gets the current Verse debug callstack

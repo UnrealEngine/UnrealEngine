@@ -1118,11 +1118,6 @@ bool FSolarisModule::IsDebuggingAllowed() const
 	return SolRuntime->IsDebuggingAllowed();
 }
 
-TSharedPtr<ISolarisDebuggee> FSolarisModule::GetDebuggee() const
-{
-	return SolRuntime->GetDebuggee();
-}
-
 bool FSolarisModule::GetDebugCallstack(
 	TArray<FSolMethodDiagnosticLocus>& OutDiagnostics,
 	const Verse::EDebugCallstackOptions Options,

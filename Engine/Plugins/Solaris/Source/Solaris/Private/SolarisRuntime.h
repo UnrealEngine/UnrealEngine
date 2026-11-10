@@ -25,9 +25,7 @@ class UPackage;
 class UVerseClass;
 class UVerseDebugData;
 class UVerseDigest;
-class ISolarisDebuggee;
 struct FCompiledPackageRegistry;
-class FSolarisDebuggee;
 class FSolarisDebugDatabase;
 enum class EVerseDigestVariant : uint8;
 struct FCoreRedirect;
@@ -176,7 +174,6 @@ public:
 #endif // WITH_VERSE_COMPILER
 	void ReleaseDebugData(FName VersePackageName);
 	bool IsDebuggingAllowed() const;
-	AUTORTFM_DISABLE TSharedPtr<ISolarisDebuggee> GetDebuggee();
 	TSharedPtr<FSolarisDebugDatabase> GetDebugDatabase();
 	AUTORTFM_DISABLE TSharedRef<FSolarisDebugDatabase> GetOrCreateDebugDatabase();
 	bool GetDebugCallstack(
@@ -225,10 +222,10 @@ private:
 	static TCHAR const* const EpicInternalDigestName;
 	static TCHAR const* GetVariantDigestName(EVerseDigestVariant Variant);
 
-	// Debugging support
+	// Diagnostic debug-data support
 	static TCHAR const* const DebugDataName;
 	TSharedPtr<FSolarisDebugDatabase> DebugDatabase;
-	TSharedPtr<FSolarisDebuggee> Debuggee;
+	bool bDebuggingAllowed = false;
 
 	// Debug data add/remove listeners
 	FDelegateHandle OnContentPathDismountedHandle;

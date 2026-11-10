@@ -13,7 +13,6 @@
 #include "VerseVM/VVMVerseClass.h"
 #include "VerseVM/VVMVerseEnum.h"
 #include "VerseVM/VVMVerseStruct.h"
-#include "SolarisDebuggee.h"
 #include "VerseContentScope.h"
 #include "VerseDigest.h"
 #include "VerseDebugData.h"
@@ -914,18 +913,10 @@ void FSolarisRuntime::EnsureCompiledPackageRegistryExists()
 
 void FSolarisRuntime::AllowDebugging(bool bAllow)
 {
+	// Legacy API for diagnostic debug-data generation; enabling remains sticky.
 	if (bAllow)
 	{
-		// Make sure we got a debuggee
-		if (!Debuggee.IsValid())
-		{
-			Debuggee = MakeShared<FSolarisDebuggee>();
-		}
-	}
-	else
-	{
-		// Do not kill debuggee here as other objects might point to it
-		//Debuggee.Reset();
+		bDebuggingAllowed = true;
 	}
 }
 
@@ -1052,12 +1043,7 @@ void FSolarisRuntime::GatherCookedVersePackagesForHotReload(TSet<FName>* InExclu
 
 void FSolarisRuntime::ResetDebugDatabase()
 {
-	// The debuggee holds its own reference; GetOrCreateDebugDatabase() hands it the new one.
 	DebugDatabase.Reset();
-	if (Debuggee)
-	{
-		Debuggee->SetDatabase(nullptr);
-	}
 }
 
 bool FSolarisRuntime::HasDebugDatabase() const
@@ -1077,20 +1063,7 @@ void FSolarisRuntime::ReleaseDebugData(FName VersePackageName)
 
 bool FSolarisRuntime::IsDebuggingAllowed() const
 {
-	return Debuggee.IsValid();
-}
-
-TSharedPtr<ISolarisDebuggee> FSolarisRuntime::GetDebuggee()
-{
-	if (Debuggee)
-	{
-		if (DebugDatabase)
-		{
-			Debuggee->SetDatabase(DebugDatabase);
-		}
-	}
-
-	return Debuggee;
+	return bDebuggingAllowed;
 }
 
 TSharedPtr<FSolarisDebugDatabase> FSolarisRuntime::GetDebugDatabase()
@@ -1109,9 +1082,6 @@ TSharedRef<FSolarisDebugDatabase> FSolarisRuntime::GetOrCreateDebugDatabase()
 				DebugData->DebugData = MakeShared<FSolarisPackageDebugData>();
 				return DebugData;
 			});
-
-		// Update database in debuggee if it exists
-		GetDebuggee();
 	}
 
 	return DebugDatabase.ToSharedRef();

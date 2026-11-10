@@ -118,7 +118,6 @@ TOptional<const CNominalType*> CFunction::GetMaybeContextType() const
 
 CUTF8String CFunction::GetDecoratedName(uint16_t StrFlags) const
 {
-    // See corresponding demangling code in FSolarisDebuggeeConnection::DemangleFunctionName() in SolarisDebugeeConnection.cpp
     const CFunction* BaseOverriddenFunction = GetBaseOverriddenDefinition().GetPrototypeDefinition();
     const CFunction* BaseCoercedOverriddenFunction = GetBaseCoercedOverriddenFunction().GetPrototypeDefinition();
     CUTF8StringBuilder Builder;
