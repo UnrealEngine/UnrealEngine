@@ -134,6 +134,17 @@ static TAutoConsoleVariable<int32> GVulkanAllowGraphicPipelineLibraryCVar(
 	ECVF_ReadOnly
 );
 
+TAutoConsoleVariable<int32> GVulkanAllowBufferDeviceAddressCVar(
+	TEXT("r.Vulkan.AllowBufferDeviceAddress"),
+	1,
+	TEXT("Controls the use of VK_KHR_buffer_device_address.\n")
+	TEXT("0: Never enable it.\n")
+	TEXT("1: Enable it when the device supports bufferDeviceAddress (default).\n")
+	TEXT("2: Enable it only when the device ALSO supports bufferDeviceAddressCaptureReplay.\n")
+	TEXT("   Note 0 and 2 also disable raytracing and device generated commands (shader bundle dispatch), which require bufferDeviceAddress."),
+	ECVF_ReadOnly
+);
+
 static TAutoConsoleVariable<int32> GVulkanAllowDeviceGeneratedCommandsCVar(
 	TEXT("r.Vulkan.AllowDeviceGeneratedCommands"),
 	1,
@@ -1350,9 +1361,32 @@ public:
 		AddToPNext(PhysicalDeviceFeatures2, BufferDeviceAddressFeatures);
 	}
 
-	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final 
+	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
 		bRequirementsPassed = (BufferDeviceAddressFeatures.bufferDeviceAddress == VK_TRUE);
+
+		// GFXReconstruct capture requires this feature, and it is otherwise invisible until gfxrecon-replay aborts.
+		const bool bCaptureReplaySupported = (BufferDeviceAddressFeatures.bufferDeviceAddressCaptureReplay == VK_TRUE);
+		UE_LOGF(LogVulkanRHI, Display,
+			"VK_KHR_buffer_device_address: bufferDeviceAddress=%d bufferDeviceAddressCaptureReplay=%d "
+			"(r.Vulkan.AllowBufferDeviceAddress=%d)",
+			(int32)BufferDeviceAddressFeatures.bufferDeviceAddress, (int32)bCaptureReplaySupported,
+			GVulkanAllowBufferDeviceAddressCVar.GetValueOnAnyThread());
+
+		const int32 AllowMode = GVulkanAllowBufferDeviceAddressCVar.GetValueOnAnyThread();
+		if (AllowMode == 0)
+		{
+			bRequirementsPassed = false;
+		}
+		else if (AllowMode == 2 && bRequirementsPassed && !bCaptureReplaySupported)
+		{
+			// Requested capture-replay-safe operation but the driver cannot provide it.
+			UE_LOGF(LogVulkanRHI, Warning,
+				"Declining VK_KHR_buffer_device_address: r.Vulkan.AllowBufferDeviceAddress=2 requires "
+				"bufferDeviceAddressCaptureReplay, which this driver does not support.");
+			bRequirementsPassed = false;
+		}
+
 		ExtensionFlags.HasBufferDeviceAddress = bRequirementsPassed;
 	}
 
@@ -3261,6 +3295,8 @@ public:
 
 	virtual void PostPhysicalDeviceProperties(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
+		// Generated-command and preprocess buffers are passed by VkDeviceAddress, so this needs buffer device address enabled.
+		bRequirementsPassed = bRequirementsPassed && ExtensionFlags.HasBufferDeviceAddress && (DeviceGeneratedCommandsProperties.maxIndirectCommandsTokenCount >= 32);
 		bRequirementsPassed = bRequirementsPassed && VKHasAllFlags(DeviceGeneratedCommandsProperties.supportedIndirectCommandsShaderStagesShaderBinding, VK_SHADER_STAGE_COMPUTE_BIT);
 		ExtensionFlags.HasEXTDeviceGeneratedCommands = bRequirementsPassed;
 		if (bRequirementsPassed)
