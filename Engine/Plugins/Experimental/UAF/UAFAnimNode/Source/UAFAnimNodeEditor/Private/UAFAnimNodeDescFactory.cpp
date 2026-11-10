@@ -109,6 +109,7 @@ FTopLevelAssetPath FUAFAnimNodeDataFactory::RegisterAssetWithChosenDesc(TSubScri
 
 	FInitializerInfo& InitializerInfo = AssetInitializers.FindChecked(ClassPathName);
 	InitializerInfo.Initializer = MoveTemp(Initializer);
+	InitializerInfo.bChoosesDescPerAsset = true;
 	InitializerInfo.AssetFilter = MoveTemp(AssetFilter);
 	if (bKeepLoadedAssetFilter)
 	{
@@ -290,7 +291,10 @@ TInstancedStruct<FUAFAnimNodeDesc> FUAFAnimNodeDataFactory::CreateUAFAnimNodeDes
 	// makes a Sequence Player and a Sequence Sampler takes a sequence. The author chose the current type, so it keeps
 	// its type and settings and only its asset changes. Only when the asset made a node: a slot that refuses the asset
 	// still refuses it.
+	// A class registered with RegisterAssetWithChosenDesc picks the type for each asset, so the node takes the picked type.
+	// For example, an Anim Tree node can hold any anim tree, but only a Modifier Tree node can play a modifier tree.
 	if (NewStruct != nullptr && CurrentDesc.IsValid() && CurrentDesc.GetScriptStruct() != NewStruct
+		&& !FindAssetInitializer(Asset->GetClass())->bChoosesDescPerAsset
 		&& IsDescTypeAllowed(CurrentDesc.GetScriptStruct(), Context))
 	{
 		TInstancedStruct<FUAFAnimNodeDesc> KeptDesc = CurrentDesc;

@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Modules/ModuleManager.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
+#include "UAF/AnimNodes/UAFModifierInputNode.h"
 #include "UObject/Class.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
@@ -13,8 +14,16 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph
 {
 	namespace Private
 	{
-		// Label for base node descs etc that can't be created directly
+		// Meta data that keeps a desc out of the desc pickers, for example a base desc that cannot be created directly.
 		static const FName NAME_Hidden("Hidden");
+
+		// Hidden descs that only this graph may place.
+		// A Modifier Input node reads the input pose of the Modifier Tree node that plays its tree.
+		// So it is Hidden, which keeps it out of every other desc picker.
+		static bool IsPlaceableInGraphOnly(const UScriptStruct* Struct)
+		{
+			return Struct == FUAFModifierInputNodeDesc::StaticStruct();
+		}
 
 		/**
 		 * Memoises the placeable descriptor list, since building it walks every UScriptStruct in memory. Dropped when
@@ -37,7 +46,7 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph
 					for (TObjectIterator<UScriptStruct> StructIt; StructIt; ++StructIt)
 					{
 						const UScriptStruct* Struct = *StructIt;
-						if (Struct->IsChildOf(FUAFAnimNodeDesc::StaticStruct()) && !Struct->HasMetaData(NAME_Hidden))
+						if (Struct->IsChildOf(FUAFAnimNodeDesc::StaticStruct()) && (!Struct->HasMetaData(NAME_Hidden) || IsPlaceableInGraphOnly(Struct)))
 						{
 							Structs.Add(Struct);
 						}

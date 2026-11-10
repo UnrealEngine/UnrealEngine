@@ -4,12 +4,38 @@
 
 #include "AnimNode/UAFAnimTreeEdGraph.h"
 #include "AnimNode/UAFAnimTreeEdGraphNode.h"
+#include "AnimNode/UAFAnimTreeEdGraphOutputNode.h"
+#include "AnimNode/UAFAnimTreeEdGraphSchema.h"
 #include "EdGraph/EdGraph.h"
+#include "EdGraph/EdGraphPin.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
+#include "UAF/AnimNodeCore/UAFAnimTree.h"
+#include "UObject/Package.h"
 
 namespace UE::UAF::AnimNode::Tests
 {
+	/** A transient anim tree and a transient graph that holds only the output node. */
+	struct FTestAnimTree
+	{
+		UUAFAnimTree* Asset = nullptr;
+		UUAFAnimTreeEdGraph* Graph = nullptr;
+
+		FTestAnimTree()
+		{
+			Asset = NewObject<UUAFAnimTree>(GetTransientPackage(), NAME_None, RF_Transient);
+			Graph = NewObject<UUAFAnimTreeEdGraph>(Asset, TEXT("TestGraph"), RF_Transient);
+			Graph->Schema = UUAFAnimTreeEdGraphSchema::StaticClass();
+			Graph->GetSchema()->CreateDefaultNodesForGraph(*Graph);
+		}
+
+		/** Returns the input pin of the output node of Graph. */
+		UEdGraphPin* GetOutputNodePin() const
+		{
+			return Graph->FindOutputNode()->GetInputPin();
+		}
+	};
+
 	/**
 	 * Adds a graph node carrying Desc to Graph.
 	 *
@@ -29,5 +55,11 @@ namespace UE::UAF::AnimNode::Tests
 		Node->NodeData = TInstancedStruct<FUAFAnimNodeDesc>::Make<DescType>(Desc);
 		NodeCreator.Finalize();
 		return Node;
+	}
+
+	/** Links the output pin of Child to ParentInputPin. */
+	inline void Link(UUAFAnimTreeEdGraphNode& Child, UEdGraphPin* ParentInputPin)
+	{
+		ParentInputPin->MakeLinkTo(Child.GetOutputPin());
 	}
 }

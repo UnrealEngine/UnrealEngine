@@ -22,6 +22,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimNodeCore/UAFAnimTree.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/AnimNodes/Montage/UAFMontageSlotNode.h"
 #include "UAF/AnimNodes/UAFMakeAndCacheAdditivePoseNode.h"
@@ -33,6 +34,7 @@
 #include "UAF/AnimOps/UAFTranslationRetargetAnimOp.h"
 #include "UAF/UAFAssetFactory.h"
 #include "UAFAnimNodeDescFactory.h"
+#include "UAFAnimTreeTestHelpers.h"
 #include "UAFAssetDataTests.h"
 #include "UAFLayerStack.h"
 #include "UAFLayerStack_EditorData.h"
@@ -436,6 +438,17 @@ TEST_CLASS(FUAFLayerAdditiveSpaceTests, "Animation.UAF.Layering")
 	}
 };
 
+namespace LayerStackHelpers
+{
+	// The mode is a private property that the details panel edits.
+	static void SetGenerationMode(UUAFLayerStack_EditorData& EditorData, Layering::ELayerDataGenerationMode Mode)
+	{
+		const FProperty* Property = UUAFLayerStack_EditorData::StaticClass()->FindPropertyByName(TEXT("GenerationMode"));
+		check(Property != nullptr);
+		*Property->ContainerPtrToValuePtr<Layering::ELayerDataGenerationMode>(&EditorData) = Mode;
+	}
+}
+
 // The picker and SetLayerAsset apply one rule. A class can be known to the anim node factory and to the trait data
 // factory, and the filter of the trait data factory can refuse an asset that the anim node factory takes. No class has
 // such rules today, so a test class stands in for one
@@ -467,14 +480,6 @@ TEST_CLASS(FUAFLayerAssetProviderFilterTests, "Animation.UAF.Layering")
 	{
 		FAssetDataFactory::UnregisterAsset(TraitDataClassPath);
 		FUAFAnimNodeDataFactory::UnregisterAsset(AnimNodeClassPath);
-	}
-
-	// The mode is a private property that the details panel edits
-	static void SetGenerationMode(UUAFLayerStack_EditorData& EditorData, Layering::ELayerDataGenerationMode Mode)
-	{
-		const FProperty* Property = UUAFLayerStack_EditorData::StaticClass()->FindPropertyByName(TEXT("GenerationMode"));
-		check(Property != nullptr);
-		*Property->ContainerPtrToValuePtr<Layering::ELayerDataGenerationMode>(&EditorData) = Mode;
 	}
 
 	TEST_METHOD(CanUseAsLayerAsset_AgreesWithSetLayerAsset_WhenTheTraitDataFilterRefuses)
@@ -511,7 +516,7 @@ TEST_CLASS(FUAFLayerAssetProviderFilterTests, "Animation.UAF.Layering")
 			ASSERT_THAT(IsNotNull(LayerStack));
 			UUAFLayerStack_EditorData* EditorData = Cast<UUAFLayerStack_EditorData>(UncookedOnly::FUtils::GetEditorData(LayerStack));
 			ASSERT_THAT(IsNotNull(EditorData));
-			SetGenerationMode(*EditorData, Case.Mode);
+			LayerStackHelpers::SetGenerationMode(*EditorData, Case.Mode);
 			UUAFLayer* Layer = EditorData->AddDefaultAssetBasedLayer(FAssetData());
 			ASSERT_THAT(IsNotNull(Layer));
 
@@ -528,6 +533,81 @@ TEST_CLASS(FUAFLayerAssetProviderFilterTests, "Animation.UAF.Layering")
 
 		// Without editor data, the trait data factory decides
 		ASSERT_THAT(IsFalse(FUAFLayerAssetProvider::CanUseAsLayerAsset(AssetData, nullptr)));
+	}
+};
+
+// The layer content is the base of a node list, and the base gets no input pose.
+// So a layer refuses an anim tree that only a Modifier Tree node can play, and an anim tree that no node can play.
+TEST_CLASS(FUAFLayerAssetProviderTests, "Animation.UAF.Layering")
+{
+	TEST_METHOD(CanUseAsLayerAsset_RefusesModifierAndInvalidTrees)
+	{
+		using UE::UAF::EUAFAnimTreeInputKind;
+
+		// A layer stack that creates anim node data, which is the default generation mode.
+		UUAFLayerStack* LayerStack = NewObject<UUAFLayerStack>(GetTransientPackage(), NAME_None, RF_Transient);
+		UUAFLayerStack_EditorData* EditorData = NewObject<UUAFLayerStack_EditorData>(LayerStack, NAME_None, RF_Transient);
+		ASSERT_THAT(IsTrue(EditorData->ShouldCreateAnimNodeData()));
+
+		const FAssetData StandaloneTree(MakeAnimTreeOfKind(EUAFAnimTreeInputKind::Standalone));
+		const FAssetData ModifierTree(MakeAnimTreeOfKind(EUAFAnimTreeInputKind::Modifier));
+		const FAssetData InvalidTree(MakeAnimTreeOfKind(EUAFAnimTreeInputKind::Invalid));
+
+		ASSERT_THAT(IsTrue(FUAFLayerAssetProvider::CanUseAsLayerAsset(StandaloneTree, EditorData)));
+		ASSERT_THAT(IsFalse(FUAFLayerAssetProvider::CanUseAsLayerAsset(ModifierTree, EditorData)));
+		ASSERT_THAT(IsFalse(FUAFLayerAssetProvider::CanUseAsLayerAsset(InvalidTree, EditorData)));
+
+		// The trait data factory plays an anim tree in an Anim Tree node too.
+		// So the same rule holds for a stack that only creates trait data.
+		UUAFLayerStack_EditorData* TraitEditorData = NewObject<UUAFLayerStack_EditorData>(LayerStack, NAME_None, RF_Transient);
+		LayerStackHelpers::SetGenerationMode(*TraitEditorData, Layering::ELayerDataGenerationMode::TraitOnly);
+		ASSERT_THAT(IsFalse(TraitEditorData->ShouldCreateAnimNodeData()));
+
+		ASSERT_THAT(IsTrue(FUAFLayerAssetProvider::CanUseAsLayerAsset(StandaloneTree, TraitEditorData)));
+		ASSERT_THAT(IsFalse(FUAFLayerAssetProvider::CanUseAsLayerAsset(ModifierTree, TraitEditorData)));
+		ASSERT_THAT(IsFalse(FUAFLayerAssetProvider::CanUseAsLayerAsset(InvalidTree, TraitEditorData)));
+
+		// The same rule holds without editor data, where the trait data factory also decides.
+		ASSERT_THAT(IsTrue(FUAFLayerAssetProvider::CanUseAsLayerAsset(StandaloneTree, nullptr)));
+		ASSERT_THAT(IsFalse(FUAFLayerAssetProvider::CanUseAsLayerAsset(ModifierTree, nullptr)));
+		ASSERT_THAT(IsFalse(FUAFLayerAssetProvider::CanUseAsLayerAsset(InvalidTree, nullptr)));
+	}
+
+	TEST_METHOD(SetLayerAsset_RefusesModifierAndInvalidTrees)
+	{
+		using UE::UAF::EUAFAnimTreeInputKind;
+
+		// The module exports only the provider functions that the test calls, so the test makes the provider through reflection.
+		const UScriptStruct* ProviderStruct = FindObject<UScriptStruct>(nullptr, TEXT("/Script/UAFLayeringUncookedOnly.UAFLayerAssetProvider"));
+		ASSERT_THAT(IsNotNull(ProviderStruct));
+
+		UUAFAnimTree* StandaloneTree = MakeAnimTreeOfKind(EUAFAnimTreeInputKind::Standalone);
+		UUAFAnimTree* ModifierTree = MakeAnimTreeOfKind(EUAFAnimTreeInputKind::Modifier);
+		UUAFAnimTree* InvalidTree = MakeAnimTreeOfKind(EUAFAnimTreeInputKind::Invalid);
+
+		const Layering::ELayerDataGenerationMode Modes[] = { Layering::ELayerDataGenerationMode::AnimNodeOnly, Layering::ELayerDataGenerationMode::TraitOnly };
+		for (const Layering::ELayerDataGenerationMode Mode : Modes)
+		{
+			// SetLayerAsset broadcasts a change, which needs an asset with its editor data, as the factory makes it.
+			UUAFLayerStack* LayerStack = Cast<UUAFLayerStack>(UAFTestsUtilities::CreateFactoryObject(
+				NewObject<UUAFLayerStackFactory>(GetTransientPackage()), UUAFLayerStack::StaticClass(),
+				*FString::Printf(TEXT("LayerAnimTreeTest_%d_%s"), static_cast<int32>(Mode), *FGuid::NewGuid().ToString())));
+			ASSERT_THAT(IsNotNull(LayerStack));
+			UUAFLayerStack_EditorData* EditorData = Cast<UUAFLayerStack_EditorData>(UncookedOnly::FUtils::GetEditorData(LayerStack));
+			ASSERT_THAT(IsNotNull(EditorData));
+			LayerStackHelpers::SetGenerationMode(*EditorData, Mode);
+			UUAFLayer* Layer = EditorData->AddDefaultAssetBasedLayer(FAssetData());
+			ASSERT_THAT(IsNotNull(Layer));
+
+			FInstancedStruct ProviderInstance;
+			ProviderInstance.InitializeAs(ProviderStruct);
+			FUAFLayerAssetProvider& Provider = *reinterpret_cast<FUAFLayerAssetProvider*>(ProviderInstance.GetMutableMemory());
+			Provider.SetOwningLayer(Layer);
+
+			ASSERT_THAT(IsFalse(Provider.SetLayerAsset(ModifierTree), TEXT("SetLayerAsset refuses a modifier tree")));
+			ASSERT_THAT(IsFalse(Provider.SetLayerAsset(InvalidTree), TEXT("SetLayerAsset refuses an invalid tree")));
+			ASSERT_THAT(IsTrue(Provider.SetLayerAsset(StandaloneTree), TEXT("SetLayerAsset takes a standalone tree")));
+		}
 	}
 };
 
