@@ -177,12 +177,38 @@ public:
 			}
 			if (bIsOutermostList)
 			{
-				if (UE::CommonUI::ShouldUseOptInEntryReveal() && !this->bNavigateOnScrollIntoView && this->PendingProximateNavType == EUINavigation::Invalid && ShouldForceAlignmentScrollForFocus(NewWidgetPath, InFocusEvent))
+				const bool bRevealIdle = UE::CommonUI::ShouldUseOptInEntryReveal() && !this->bNavigateOnScrollIntoView && this->PendingProximateNavType == EUINavigation::Invalid;
+				typename TListTypeTraits<ItemType>::NullableType NewRowItem = typename TListTypeTraits<ItemType>::NullableType();
+				TSharedPtr<ITableRow> NewRow;
+				const bool bEnteredRow = bRevealIdle && EnteredDifferentRowForFocus(PreviousFocusPath, NewWidgetPath, InFocusEvent, NewRowItem, NewRow);
+				if (bEnteredRow)
+				{
+					// The hop bypassed the list's own navigation, so the selector would otherwise still point at the old row,
+					// and a request or reveal queued from another row would scroll away. A request for this row keeps its callback.
+					// IntraEntrySourceWidget was cached above from the focused widget. A row that is not the selector's row has
+					// always been cached as itself, so this sync leaves that cache alone.
+					this->SelectorItem = NewRowItem;
+					if (this->ItemToScrollIntoView != NewRowItem)
+					{
+						this->CancelScrollIntoView();
+					}
+					this->PendingScrollContextWidget.Reset();
+				}
+
+				if (bRevealIdle && ShouldForceAlignmentScrollForFocus(NewWidgetPath, InFocusEvent))
 				{
 					// Entry opted in: queue the alignment scroll even when the focused widget is not clipped.
 					UE_LOGF(LogListScroll, Verbose, "OptQueue: list=%p widget=%ls@%p cur=%.3f des=%.3f",
 						this, *NewWidget->GetTypeAsString(), NewWidget.Get(), this->CurrentScrollOffset, this->DesiredScrollOffset);
 					this->QueueNestedRevealWidget(NewWidget.ToSharedRef());
+				}
+				else if (bEnteredRow && EntryFitsViewport(*NewRow))
+				{
+					// Focus moved into another entry without a navigate scroll (direct focus or an explicit nav rule),
+					// so align that entry the way the list's own navigation would. The opt-in only adds the inner-item case.
+					UE_LOGF(LogListScroll, Verbose, "EntryAlign: list=%p widget=%ls@%p cur=%.3f des=%.3f",
+						this, *NewWidget->GetTypeAsString(), NewWidget.Get(), this->CurrentScrollOffset, this->DesiredScrollOffset);
+					this->RequestScrollIntoView(TListTypeTraits<ItemType>::NullableItemTypeConvertToItemType(NewRowItem), InFocusEvent.GetUser());
 				}
 				else
 				{
@@ -366,7 +392,7 @@ public:
 								UE_LOGF(LogListScroll, Verbose, "XEntryClipped: list=%p child=%ls@%p deltaPx=%.2f cur=%.3f des=%.3f",
 									this, *ProximateChild->GetTypeAsString(), ProximateChild.Get(), ScrollDelta, this->CurrentScrollOffset, this->DesiredScrollOffset);
 								// The delta comes from painted geometry, so it must land from the painted offset even mid-glide
-								this->ScrollByPaintedPixelDelta(ListGeo, ScrollDelta);
+								const typename SListView<ItemType>::EPixelWalkResult WalkResult = this->ScrollByPaintedPixelDelta(ListGeo, ScrollDelta);
 
 								// Focus before clearing the navigate flag so the OnFocusChanging clip-scroll early-returns.
 								FSlateApplication::Get().SetUserFocus(
@@ -375,6 +401,27 @@ public:
 									EFocusCause::Navigation);
 
 								this->CancelScrollIntoView();
+								if (WalkResult != SListView<ItemType>::EPixelWalkResult::Exact)
+								{
+									// The walk outran the generated rows, so the landing is an estimate. Hand the widget that actually
+									// took focus (SetUserFocus may redirect to a desired descendant) to the reveal queue to converge.
+									const TSharedPtr<SWidget> LandedWidget = FSlateApplication::Get().GetUserFocusedWidget(InNavigationEvent.GetUserIndex());
+									bool bLandedInList = false;
+									for (TSharedPtr<SWidget> Widget = LandedWidget; Widget.IsValid(); Widget = Widget->GetParentWidget())
+									{
+										if (Widget.Get() == this)
+										{
+											bLandedInList = true;
+											break;
+										}
+									}
+									// Focus that was redirected out of this list has nothing here to converge on, so the estimate stands.
+									if (bLandedInList)
+									{
+										UE_LOGF(LogListScroll, Verbose, "XEntryRetry: list=%p widget=%ls@%p walk=%d", this, *LandedWidget->GetTypeAsString(), LandedWidget.Get(), (int32)WalkResult);
+										this->QueueNestedRevealWidget(LandedWidget.ToSharedRef());
+									}
+								}
 							}
 						}
 						else
@@ -517,6 +564,60 @@ protected:
 			}
 		}
 		return false;
+	}
+
+	/** Finds this list's own generated row on a focus path. False when the path holds none. */
+	bool FindOwnRowOnFocusPath(const FWidgetPath& Path, typename TListTypeTraits<ItemType>::NullableType& OutItem, TSharedPtr<ITableRow>& OutRow) const
+	{
+		bool bFoundSelf = false;
+		for (int32 i = 0; i < Path.Widgets.Num(); ++i)
+		{
+			const TSharedRef<SWidget>& Candidate = Path.Widgets[i].Widget;
+			if (!bFoundSelf)
+			{
+				bFoundSelf = (&Candidate.Get() == this);
+				continue;
+			}
+
+			for (const TPair<ItemType, TSharedRef<ITableRow>>& GeneratedRow : this->WidgetGenerator.ItemToWidgetMap)
+			{
+				if (GeneratedRow.Value->AsWidget() == Candidate)
+				{
+					OutItem = GeneratedRow.Key;
+					OutRow = GeneratedRow.Value;
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/** True when a navigation or direct focus change lands in a different entry of this list than the one it left. */
+	bool EnteredDifferentRowForFocus(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent, typename TListTypeTraits<ItemType>::NullableType& OutNewItem, TSharedPtr<ITableRow>& OutNewRow) const
+	{
+		if (InFocusEvent.GetCause() != EFocusCause::Navigation && InFocusEvent.GetCause() != EFocusCause::SetDirectly)
+		{
+			return false;
+		}
+
+		if (!FindOwnRowOnFocusPath(NewWidgetPath, OutNewItem, OutNewRow))
+		{
+			return false;
+		}
+
+		typename TListTypeTraits<ItemType>::NullableType PreviousItem = typename TListTypeTraits<ItemType>::NullableType();
+		TSharedPtr<ITableRow> PreviousRow;
+		FindOwnRowOnFocusPath(PreviousFocusPath.ToWidgetPath(), PreviousItem, PreviousRow);
+		return OutNewRow != PreviousRow;
+	}
+
+	/** An entry taller than the viewport only top-aligns, which can leave its focused descendant clipped;
+	 * the clipped reveal of that descendant is the better scroll for it. */
+	bool EntryFitsViewport(ITableRow& Row) const
+	{
+		const float RowSize = FTableViewDimensions(this->Orientation, Row.AsWidget()->GetCachedGeometry().GetLocalSize()).ScrollAxis;
+		const float PanelSize = FTableViewDimensions(this->Orientation, this->PanelGeometryLastTick.GetLocalSize()).ScrollAxis;
+		return RowSize <= PanelSize;
 	}
 
 	/** Last sub-widget that held focus within an entry. Written by OnFocusChanging;

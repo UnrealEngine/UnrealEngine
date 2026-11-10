@@ -2182,6 +2182,8 @@ public:
 		UE_LOGF(LogListScroll, Verbose, "RequestScrollIntoView: list=%p user=%u navigate=%d", this, UserIndex, bNavigateOnScrollIntoView ? 1 : 0);
 		ItemToScrollIntoView = ItemToView;
 		UserRequestingScrollIntoView = UserIndex;
+		ItemAlignRetriesRemaining = ItemAlignBudget;
+		ItemAlignHoldsRemaining = ItemAlignBudget;
 		RequestLayoutRefresh();
 	}
 
@@ -2492,7 +2494,40 @@ protected:
 							UE_LOGF(LogListScroll, Verbose, "ItemAlignPixel: list=%p idx=%d deltaPx=%.2f widgetStartPx=%.0f cur=%.3f des=%.3f navigate=%d",
 								this, IndexOfItem, ScrollDelta, WidgetOriginPx.ScrollAxis - ListOriginPx.ScrollAxis, CurrentScrollOffset, DesiredScrollOffset, bNavigateOnScrollIntoView ? 1 : 0);
 						}
-						ScrollByPaintedPixelDelta(ListViewGeometry, ScrollDelta);
+						// Processing a request replaces the pending notification, so a deferred pass must not leave the previous one armed.
+						TListTypeTraits<ItemType>::ResetPtr(ItemToNotifyWhenInView);
+						const bool bFirstAlignPass = ItemAlignRetriesRemaining == ItemAlignBudget;
+						const bool bOwnGlideInFlight = !bFirstAlignPass && !FMath::IsNearlyEqual(CurrentScrollOffset, DesiredScrollOffset, 0.001);
+						// A navigate request keeps its focus handoff armed while pending, so it completes in one pass as before.
+						const bool bMayDefer = !bNavigateOnScrollIntoView;
+						if (bMayDefer && ItemAlignHoldsRemaining > 0 && bEnableScrolling && !FixedLineScrollOffset.IsSet() && STableViewBase::ShouldUseNestedRevealCorrectness() && !IsPixelScrollAtListBoundary(ScrollDelta))
+						{
+							EPixelWalkResult Probe = EPixelWalkResult::Exact;
+							ComputeOffsetAfterPixelDelta(ScrollDelta, Probe);
+							if (Probe == EPixelWalkResult::UnsettledRow || (Probe == EPixelWalkResult::OutranGeneratedRows && bOwnGlideInFlight))
+							{
+								// A row generated last pass has no trustworthy size yet, or this request's own estimate is still gliding
+								// and generating rows. Waiting a pass costs no retry; a glide from elsewhere is pinned so it cannot evict the row.
+								if (bFirstAlignPass)
+								{
+									DesiredScrollOffset = CurrentScrollOffset;
+								}
+								--ItemAlignHoldsRemaining;
+								UE_LOGF(LogListScroll, Verbose, "ItemAlignHold: list=%p idx=%d holds=%d cur=%.3f des=%.3f",
+									this, IndexOfItem, (int32)ItemAlignHoldsRemaining, CurrentScrollOffset, DesiredScrollOffset);
+								return EScrollIntoViewResult::Deferred;
+							}
+						}
+						const EPixelWalkResult WalkResult = ScrollByPaintedPixelDelta(ListViewGeometry, ScrollDelta);
+						if (bMayDefer && WalkResult != EPixelWalkResult::Exact && ItemAlignRetriesRemaining > 0)
+						{
+							// An upward walk outran generation; the applied estimate generates the missing rows, so walk again next pass.
+							// Passes spent gliding toward that estimate are held above for free; when the retries run out the estimate stands.
+							--ItemAlignRetriesRemaining;
+							UE_LOGF(LogListScroll, Verbose, "ItemAlignRetry: list=%p idx=%d walk=%d retries=%d cur=%.3f des=%.3f",
+								this, IndexOfItem, (int32)WalkResult, (int32)ItemAlignRetriesRemaining, CurrentScrollOffset, DesiredScrollOffset);
+							return EScrollIntoViewResult::Deferred;
+						}
 						bHandledByPixelAlignment = true;
 					}
 				}
@@ -3369,12 +3404,14 @@ bool IsPixelScrollAtListBoundary(float ScrollDelta) const
 }
 
 /** Scrolls by a pixel delta measured on screen (see ComputeScrollDeltaForAlignment), starting from the painted offset.
- * ScrollBy starts from the desired offset, so mid-glide it would count the glide twice and overshoot. */
-void ScrollByPaintedPixelDelta(const FGeometry& ListViewGeometry, float ScrollDelta)
+ * ScrollBy starts from the desired offset, so mid-glide it would count the glide twice and overshoot.
+ * Returns the walk result so callers can retry once an inexact landing has generated the rows it ran past. */
+EPixelWalkResult ScrollByPaintedPixelDelta(const FGeometry& ListViewGeometry, float ScrollDelta)
 {
+	EPixelWalkResult WalkResult = EPixelWalkResult::Exact;
 	if (ScrollDelta == 0.f)
 	{
-		return;
+		return WalkResult;
 	}
 
 	if (FixedLineScrollOffset.IsSet())
@@ -3387,14 +3424,13 @@ void ScrollByPaintedPixelDelta(const FGeometry& ListViewGeometry, float ScrollDe
 		{
 			EndInertialScrolling();
 		}
-		return;
+		return WalkResult;
 	}
 
 	// The list cannot move past either end; ScrollBy refuses those deltas, so leave them to it.
 	const bool bAtBoundary = IsPixelScrollAtListBoundary(ScrollDelta);
 	if (bEnableScrolling && !bAtBoundary && STableViewBase::ShouldUseNestedRevealCorrectness())
 	{
-		EPixelWalkResult WalkResult = EPixelWalkResult::Exact;
 		const double NewOffset = ComputeOffsetAfterPixelDelta(ScrollDelta, WalkResult);
 		UE_LOGF(LogListScroll, Verbose, "PaintedDeltaApply: list=%p from=%.3f des=%.3f deltaPx=%.2f newOffset=%.3f walk=%d",
 			this, CurrentScrollOffset, DesiredScrollOffset, ScrollDelta, NewOffset, (int32)WalkResult);
@@ -3407,7 +3443,7 @@ void ScrollByPaintedPixelDelta(const FGeometry& ListViewGeometry, float ScrollDe
 			// out to differ a lot in size from the rows the rate was averaged over.
 			EndInertialScrolling();
 			SetScrollOffset((float)NewOffset);
-			return;
+			return WalkResult;
 		}
 	}
 
@@ -3426,6 +3462,7 @@ void ScrollByPaintedPixelDelta(const FGeometry& ListViewGeometry, float ScrollDe
 	{
 		DesiredScrollOffset = PrevDesiredScrollOffset;
 	}
+	return WalkResult;
 }
 
 /** Pixel scroll delta in list-local space required to honor ScrollIntoViewAlignment.
@@ -3560,6 +3597,15 @@ protected:
 
 	/** Passes a nested reveal may wait on a freshly generated row; each generated batch needs at most one. */
 	int8 NestedRevealHoldsRemaining = 0;
+
+	/** Passes granted to each of the item alignment budgets below by RequestScrollIntoView. */
+	static constexpr int8 ItemAlignBudget = 3;
+
+	/** Convergence budget for an item alignment whose exact walk outran the generated rows. */
+	int8 ItemAlignRetriesRemaining = 0;
+
+	/** Passes an item alignment may wait on a freshly generated row or its own glide before applying an estimate. */
+	int8 ItemAlignHoldsRemaining = 0;
 
 	/** A widget generator component */
 	FWidgetGenerator WidgetGenerator;
