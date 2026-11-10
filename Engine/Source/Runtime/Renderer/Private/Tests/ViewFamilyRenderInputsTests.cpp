@@ -193,8 +193,8 @@ bool FViewFamilyRenderInputsReplacedTextureTest::RunTest(const FString& Paramete
 		return true;
 	}
 
-	static const IConsoleVariable* CVarFilmGrain = IConsoleManager::Get().FindConsoleVariable(TEXT("r.FilmGrain"));
-	if (CVarFilmGrain && CVarFilmGrain->GetInt() == 0)
+	static const IConsoleVariable* FilmGrainCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.FilmGrain"));
+	if (FilmGrainCVar && FilmGrainCVar->GetInt() == 0)
 	{
 		AddInfo(TEXT("Film grain is disabled by r.FilmGrain, skipping"));
 		return true;
