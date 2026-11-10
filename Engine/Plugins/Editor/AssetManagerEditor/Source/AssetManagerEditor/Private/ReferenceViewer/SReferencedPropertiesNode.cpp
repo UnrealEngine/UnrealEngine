@@ -300,11 +300,36 @@ FText SReferencedPropertyNode::GetTooltipText() const
 {
 	if (TSharedPtr<FReferencingPropertyDescription> PropertyDescriptionPinned = PropertyDescription.Pin())
 	{
-		FFormatNamedArguments Arguments;
-		Arguments.Add(TEXT("0"), FText::FromString(PropertyDescriptionPinned->GetReferencedNodeName()));
-		Arguments.Add(TEXT("1"), FText::FromString(PropertyDescriptionPinned->GetTypeAsString()));
+		const FText ReferencedNodeName = FText::FromString(PropertyDescriptionPinned->GetReferencedNodeName());
 
-		return FText::Format(LOCTEXT("ReferenceNameTooltip", "Reference to {0} used as {1}"), Arguments);
+		switch (PropertyDescriptionPinned->GetType())
+		{
+		case FReferencingPropertyDescription::EAssetReferenceType::Property:
+			// The variable Door of type BP_Door, in the Blueprint BP_Player: "Variable of type BP_Door"
+			return FText::Format(LOCTEXT("VariableTypeTooltip", "Variable of type {0}"), ReferencedNodeName);
+		case FReferencingPropertyDescription::EAssetReferenceType::Component:
+			// A component of class BP_DoorComponent, in the Blueprint BP_House: "Component of class BP_DoorComponent"
+			return FText::Format(LOCTEXT("ComponentClassTooltip", "Component of class {0}"), ReferencedNodeName);
+		default:
+			break;
+		}
+
+		FFormatNamedArguments Arguments;
+		Arguments.Add(TEXT("0"), ReferencedNodeName);
+		Arguments.Add(TEXT("1"), FText::FromString(PropertyDescriptionPinned->GetTypeAsString()));
+		const FText ReferenceText = FText::Format(LOCTEXT("ReferenceNameTooltip", "Reference to {0} used as {1}"), Arguments);
+
+		if (PropertyDescriptionPinned->GetPropertyPath().IsEmpty())
+		{
+			// A Value reference made without a property path by code other than RetrieveReferencingProperties: "Reference to SM_Rock used as Property Value"
+			return ReferenceText;
+		}
+
+		// The static mesh SM_Rock in MyArray[0].MyStaticMesh: "Reference to SM_Rock used as Property Value", then "Property path: MyArray[0].MyStaticMesh"
+		return FText::Format(
+			LOCTEXT("PropertyPathTooltip", "{0}\nProperty path: {1}"),
+			ReferenceText,
+			FText::FromString(PropertyDescriptionPinned->GetPropertyPath()));
 	}
 
 	return UE::ReferenceViewer::Private::GetInvalidReferenceDescription();
@@ -316,9 +341,11 @@ FText SReferencedPropertyNode::GetIndirectReferenceTooltipText() const
 	{
 		FFormatNamedArguments Arguments;
 		Arguments.Add(TEXT("0"), FText::FromString(PropertyDescriptionPinned->GetName()));
-		Arguments.Add(TEXT("1"), FText::FromString(PropertyDescriptionPinned->GetReferencedNodeName()));
+		Arguments.Add(TEXT("1"), FText::FromString(PropertyDescriptionPinned->GetReferencerName()));
 
-		return FText::Format(LOCTEXT("IndirectReferenceTooltip", "Indirect reference: {0} is referencing {1}"), Arguments);
+		return FText::Format(
+			LOCTEXT("IndirectReferenceTooltip", "Indirect reference: {0} is a property of an object inside {1}"),
+			Arguments);
 	}
 
 	return UE::ReferenceViewer::Private::GetInvalidReferenceDescription();

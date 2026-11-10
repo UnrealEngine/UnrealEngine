@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UObject/UnrealType.h"
+#include "Misc/UObjectToken.h"
 #include "UObject/PropertyOptional.h"
+#include "UObject/SoftObjectPath.h"
 #include "Serialization/ArchiveUObjectFromStructuredArchive.h"
 #include "StructUtils/InstancedStruct.h"
+#include "Templates/Function.h"
 
 DEFINE_LOG_CATEGORY(LogType);
 
@@ -259,9 +262,108 @@ void FPropertyValueIterator::GetPropertyChain(TArray<const FProperty*>& Property
 	}
 }
 
+namespace UE::CoreUObject::Private
+{
+	/**
+	 * Return the map key as text, such as "(Number=3)" for a struct key or
+	 * "/Script/Engine.StaticMesh'/Game/Meshes/SM_Rock.SM_Rock'" for a mesh key
+	 */
+	FString GetKeyExportText(const FProperty* KeyProperty, const void* Key)
+	{
+		FString KeyText;
+		KeyProperty->ExportTextItem_Direct(KeyText, Key, /*DefaultValue=*/ nullptr, /*Parent=*/ nullptr, PPF_None);
+		return KeyText;
+	}
+
+#if WITH_EDITORONLY_DATA
+	/** Return the name of Object to show to the user: the label of an actor in the editor, else the object name */
+	FString GetObjectDisplayName(const UObject* Object)
+	{
+		// The editor binds this delegate to IAssetTools::GetUserFacingName: the label of an actor, or of the owner
+		// actor of a component, else the object name
+		const FUObjectToken::FOnGetDisplayName& GetDisplayName = FUObjectToken::DefaultOnGetObjectDisplayName();
+		if (Object && GetDisplayName.IsBound())
+		{
+			return GetDisplayName.Execute(Object, /*bFullPath=*/ false).ToString();
+		}
+		return GetNameSafe(Object);
+	}
+
+	/** Return the name of the object at SoftObjectPath to show to the user, without loading it */
+	FString GetSoftObjectDisplayName(const FSoftObjectPath& SoftObjectPath)
+	{
+		if (SoftObjectPath.IsNull())
+		{
+			return GetObjectDisplayName(/*Object=*/ nullptr);
+		}
+		if (const UObject* Object = SoftObjectPath.ResolveObject())
+		{
+			return GetObjectDisplayName(Object);
+		}
+
+		// The last name of "PersistentLevel.StaticMeshActor_3" is the name of the sub-object
+		const FString SubPath = SoftObjectPath.GetSubPathString();
+		int32 DotIndex = INDEX_NONE;
+		if (SubPath.FindLastChar(TEXT('.'), DotIndex))
+		{
+			return SubPath.RightChop(DotIndex + 1);
+		}
+		return SubPath.IsEmpty() ? SoftObjectPath.GetAssetName() : SubPath;
+	}
+
+	/** Return the map key as text to show to the user: the name of an object key, else GetKeyExportText */
+	FString GetKeyDisplayText(const FProperty* KeyProperty, const void* Key)
+	{
+		// FSoftObjectProperty derives from FObjectPropertyBase, but GetObjectPropertyValue returns null for an object
+		// which is not loaded
+		if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(KeyProperty))
+		{
+			return GetSoftObjectDisplayName(SoftObjectProperty->GetPropertyValue(Key).ToSoftObjectPath());
+		}
+		if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(KeyProperty))
+		{
+			return GetObjectDisplayName(ObjectProperty->GetObjectPropertyValue(Key));
+		}
+		if (const FStructProperty* StructProperty = CastField<FStructProperty>(KeyProperty);
+			StructProperty && StructProperty->Struct->IsChildOf(TBaseStructure<FSoftObjectPath>::Get()))
+		{
+			return GetSoftObjectDisplayName(*static_cast<const FSoftObjectPath*>(Key));
+		}
+		return GetKeyExportText(KeyProperty, Key);
+	}
+#endif // WITH_EDITORONLY_DATA
+}
+
 FString FPropertyValueIterator::GetPropertyPathDebugString() const
 {
+	return GetPropertyPath(
+		[](const FProperty* Property)
+		{
+			return Property->GetAuthoredName();
+		},
+		&UE::CoreUObject::Private::GetKeyExportText);
+}
+
+#if WITH_EDITORONLY_DATA
+FString FPropertyValueIterator::GetPropertyPathDisplayString() const
+{
+	return GetPropertyPath(
+		[](const FProperty* Property)
+		{
+			return Property->GetDisplayNameText().ToString();
+		},
+		&UE::CoreUObject::Private::GetKeyDisplayText);
+}
+#endif // WITH_EDITORONLY_DATA
+
+FString FPropertyValueIterator::GetPropertyPath(
+	TFunctionRef<FString(const FProperty*)> GetPropertyName,
+	TFunctionRef<FString(const FProperty* KeyProperty, const void* Key)> GetKeyText) const
+{
 	TStringBuilder<FName::StringBufferSize> PropertyPath;
+
+	bool bSkipPropertyName = false;
+
 	for (int32 StackIndex = 0; StackIndex < PropertyIteratorStack.Num(); StackIndex++)
 	{
 		const FPropertyValueStackEntry& Entry = PropertyIteratorStack[StackIndex];
@@ -271,16 +373,28 @@ FString FPropertyValueIterator::GetPropertyPathDebugString() const
 		const FProperty* Property = PropertyAndValue.Key;
 		const void* ValuePtr = PropertyAndValue.Value;
 
-		PropertyPath.Append(Property->GetAuthoredName());
+		if (!bSkipPropertyName)
+		{
+			PropertyPath.Append(GetPropertyName(Property));
 
-		int32 NextStackIndex = StackIndex + 1;
+			// The stack holds no index for a fixed size array, so we get the index from ValuePtr
+			if (Property->ArrayDim > 1)
+			{
+				const uint8* const FirstValuePtr = static_cast<const uint8*>(Property->ContainerPtrToValuePtr<void>(Entry.Owner, /*ArrayIndex=*/ 0));
+				const int32 StaticIndex = static_cast<int32>((static_cast<const uint8*>(ValuePtr) - FirstValuePtr) / Property->GetElementSize());
+				PropertyPath.Appendf(TEXT("[%d]"), StaticIndex);
+			}
+		}
+		bSkipPropertyName = false;
+
+		const int32 NextStackIndex = StackIndex + 1;
 
 		if (NextStackIndex < PropertyIteratorStack.Num())
 		{
 			if (CastField<FOptionalProperty>(Property))
 			{
 				PropertyPath.Append(TEXT("?"));
-				StackIndex++;
+				bSkipPropertyName = true;
 			}
 			else if (CastField<FArrayProperty>(Property))
 			{
@@ -290,30 +404,49 @@ FString FPropertyValueIterator::GetPropertyPathDebugString() const
 				PropertyPath.Appendf(TEXT("%d"), NextEntry.ValueIndex);
 				PropertyPath.Append(TEXT("]"));
 
-				StackIndex++;
+				bSkipPropertyName = true;
 			}
 			else if (CastField<FSetProperty>(Property))
 			{
-			
+				const FPropertyValueStackEntry& NextEntry = PropertyIteratorStack[StackIndex+1];
+
+				PropertyPath.Append(TEXT("["));
+				PropertyPath.Appendf(TEXT("%d"), NextEntry.ValueIndex);
+				PropertyPath.Append(TEXT("]"));
+
+				bSkipPropertyName = true;
 			}
-			else if (CastField<FMapProperty>(Property))
+			else if (const FMapProperty* MapProperty = CastField<FMapProperty>(Property))
 			{
 				const FPropertyValueStackEntry& NextEntry = PropertyIteratorStack[StackIndex+1];
 
 				const FProperty* NextProperty = NextEntry.GetPropertyValue().Key;
 				const void* NextValuePtr = NextEntry.GetPropertyValue().Value;
 
-				FString KeyStr;
-				NextProperty->ExportText_Direct(KeyStr, NextValuePtr, nullptr, nullptr, PPF_None);
-				
+				const FProperty* KeyProperty = MapProperty->GetKeyProperty();
+				const FProperty* ValueProperty = MapProperty->GetValueProperty();
+				const bool bIsMapKey = NextProperty == KeyProperty;
+				check(bIsMapKey || NextProperty == ValueProperty);
+
+				const void* KeyPtr = bIsMapKey
+					? NextValuePtr
+					: static_cast<const uint8*>(NextValuePtr) - ValueProperty->GetOffset_ForInternal() + KeyProperty->GetOffset_ForInternal();
+
 				PropertyPath.Append(TEXT("["));
-				PropertyPath.Append(KeyStr);
+				PropertyPath.Append(GetKeyText(KeyProperty, KeyPtr));
 				PropertyPath.Append(TEXT("]"));
+
+				// We write ".Key" for a key and no name for a value, as C++ and BP name the key and value properties
+				// differently: (MyMap_Key, MyMap) in C++ and (MyMap, MyMap_Value) in BP
+				if (bIsMapKey)
+				{
+					PropertyPath.Append(TEXT(".Key"));
+				}
+
+				bSkipPropertyName = true;
 			}
 
-			NextStackIndex = StackIndex + 1;
-
-			if (NextStackIndex < PropertyIteratorStack.Num())
+			if (!bSkipPropertyName)
 			{
 				PropertyPath.Append(TEXT("."));
 			}

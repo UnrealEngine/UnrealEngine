@@ -1,0 +1,33 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "Asset Manager Editor Tests",
+	"Description": "Modular Test Framework tests for the Asset Manager Editor plugin. Companion declared by AssetManagerEditor's TestConfig.",
+	"Category": "Testing",
+	"CreatedBy": "Epic Games, Inc.",
+	"CreatedByURL": "https://epicgames.com",
+	"IsExperimentalVersion": true,
+	"CanContainContent": false,
+	"EnabledByDefault": false,
+	"ExplicitlyLoaded": true,
+	"TestPlugin": true,
+	"Modules": [
+		{
+			"Name": "AssetManagerEditorTests",
+			"Type": "Editor",
+			"LoadingPhase": "Default",
+			"TargetConfigurationDenyList": [ "Shipping" ]
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "AssetManagerEditor",
+			"Enabled": true
+		},
+		{
+			"Name": "ModularTestFramework",
+			"Enabled": true
+		}
+	]
+}

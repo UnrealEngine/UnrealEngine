@@ -143,16 +143,15 @@ public:
 	UE_API void SetSettings(UReferenceViewerSettings* InSettings);
 	UE_API const UReferenceViewerSettings* GetSettings() const;
 
-private:
-
 	/**
 	 * Retrieves the list of properties/values of a specified Referencer Object which reference the specified Referenced Asset
 	 * @param InReferencer: the Object referencing the Asset
 	 * @param InReferencedAsset: the asset referenced by the specified Object
-	 * @return the list of properties of the input Referencer, referencing the specified Asset.
+	 * @return the list of properties of the input Referencer, or of an object inside it, referencing the specified Asset.
 	 */
-	UE_API TArray<FReferencingPropertyDescription> RetrieveReferencingProperties(UObject* InReferencer, UObject* InReferencedAsset);
+	UE_API static TArray<FReferencingPropertyDescription> RetrieveReferencingProperties(UObject* InReferencer, UObject* InReferencedAsset);
 
+private:
 	UE_API TWeakPtr<SReferenceViewer> GetReferenceViewer() const;
 	UE_API void SetReferenceViewer(TSharedPtr<SReferenceViewer> InViewer);
 	UE_API UEdGraphNode_Reference* ConstructNodes(const TArray<FAssetIdentifier>& GraphRootIdentifiers, const FIntPoint& GraphRootOrigin);

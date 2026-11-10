@@ -20,7 +20,7 @@ struct FReferencingPropertyDescription
 		Component,
 		/** Reference comes from a BP Variable Type */
 		Property,
-		/** Reference comes from a BP Variable property Value */
+		/** Reference comes from a property Value, in the asset or in an object inside it */
 		Value,
 		None
 	};
@@ -29,13 +29,32 @@ struct FReferencingPropertyDescription
 		const FReferencingPropertyDescription& InPropertyDescription
 	);
 
-	FReferencingPropertyDescription(const FString& InName, const FString& InReferencerName, const FString& InReferencedNodeName, const EAssetReferenceType& InType, const UClass* InClass, bool bInIsIndirect = false) :
+	/**
+	 * Describe one reference listed by Resolve Referencing Properties
+	 * @param InName The name of the property or the component, or for a Value, the path with the display name of each property, such as My Array[0].My Static Mesh
+	 * @param InReferencerName The name of the asset which holds the property
+	 * @param InReferencedNodeName The name of the referenced asset
+	 * @param InType How the referencer uses the referenced asset: as a component class, a variable type or a property value
+	 * @param InClass The class of the referenced asset, which gives the icon of the reference
+	 * @param bInIsIndirectReference True when the property is in an object inside the referencer, such as a component template of a Blueprint
+	 * @param InPropertyPath The path with the name in code of each property, such as MyArray[0].MyStaticMesh, or an empty string
+	 */
+	FReferencingPropertyDescription(
+		const FString& InName,
+		const FString& InReferencerName,
+		const FString& InReferencedNodeName,
+		const EAssetReferenceType& InType,
+		const UClass* InClass,
+		bool bInIsIndirectReference = false,
+		const FString& InPropertyPath = FString()
+	) :
 		Name(InName),
 		ReferencerName(InReferencerName),
 		ReferencedNodeName(InReferencedNodeName),
 		Type(InType),
 		PropertyClass(InClass),
-		bIsIndirectReference(bInIsIndirect)
+		bIsIndirectReference(bInIsIndirectReference),
+		PropertyPath(InPropertyPath)
 	{
 	}
 
@@ -43,10 +62,11 @@ struct FReferencingPropertyDescription
 	{
 		return Name == InOther.Name
 			&& ReferencerName == InOther.ReferencerName
-			&& Type == InOther.Type;
+			&& Type == InOther.Type
+			&& PropertyPath == InOther.PropertyPath;
 	}
 
-	/** Returns the name of the property */
+	/** Returns the name of the property or the component, or for a Value, the path with the display name of each property, such as My Array[0].My Static Mesh */
 	const FString& GetName() const { return Name; }
 
 	/** Returns the name of the property referencer */
@@ -71,7 +91,11 @@ struct FReferencingPropertyDescription
 		return nullptr;
 	}
 
+	/** Returns true if the property is in an object inside the referencer, such as a component template of a Blueprint, rather than in the referencer itself */
 	bool IsIndirect() const { return bIsIndirectReference; }
+
+	/** Returns the path with the name in code of each property, such as MyArray[0].MyStaticMesh, or an empty string */
+	const FString& GetPropertyPath() const { return PropertyPath; }
 
 private:
 	friend class SReferencedPropertyNode;
@@ -84,6 +108,9 @@ private:
 
 	TWeakObjectPtr<const UClass> PropertyClass = nullptr;
 	bool bIsIndirectReference = false;
+
+	/** Path with the name in code of each property, while Name holds the path with the display names */
+	FString PropertyPath;
 };
 using FReferencingPropertyDescriptionPtr = TSharedPtr<FReferencingPropertyDescription>;
 

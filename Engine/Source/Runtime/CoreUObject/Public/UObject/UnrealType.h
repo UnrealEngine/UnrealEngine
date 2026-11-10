@@ -7426,6 +7426,14 @@ public:
 	 */
 	COREUOBJECT_API FString GetPropertyPathDebugString() const;
 
+#if WITH_EDITORONLY_DATA
+	/**
+	 * Return the path of GetPropertyPathDebugString with the display name of each property and the name of each object key,
+	 * such as "Action Info.Action Power" or "Mesh Map[SM_Rock].Key"
+	 */
+	COREUOBJECT_API FString GetPropertyPathDisplayString() const;
+#endif // WITH_EDITORONLY_DATA
+
 private:
 	enum class EPropertyValueFlags : uint8
 	{
@@ -7501,6 +7509,14 @@ private:
 
 	/** Fills the Entry.ValueArray with all relevant properties found in Struct */
 	void FillStructProperties(const UStruct* Struct, FPropertyValueStackEntry& Entry);
+
+	/**
+	 * Return the path of the property chain, with the name given by GetPropertyName for each property and the text
+	 * given by GetKeyText for each map key
+	 */
+	FString GetPropertyPath(
+		TFunctionRef<FString(const FProperty*)> GetPropertyName,
+		TFunctionRef<FString(const FProperty* KeyProperty, const void* Key)> GetKeyText) const;
 
 	/**
 	 * Goes to the next Property/value pair.
