@@ -16,7 +16,6 @@
 #include "UAF/AbstractSkeleton/LabelBinding.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
-#include "Variables/AnimNextVariableReference.h"
 
 #include "UAFPoseHistoryNode.generated.h"
 
@@ -126,9 +125,8 @@ struct FUAFPoseHistoryNodeDesc : public FUAFModifierAnimNodeDesc
 	UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode, BindableStructType = "/Script/PoseSearch.PoseHistoryReference"))
 	FBindableOutputStruct PoseHistory = FBindableOutputStruct(FPoseHistoryReference::StaticStruct());
 
-	// todo: this should be some sort of input binding when we build that system
 	UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
-	FAnimNextVariableReference Trajectory;
+	FBindableStruct Trajectory = FBindableStruct(FTransformTrajectory::StaticStruct());
 
 	// The maximum amount of poses that can be stored
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "2"))
