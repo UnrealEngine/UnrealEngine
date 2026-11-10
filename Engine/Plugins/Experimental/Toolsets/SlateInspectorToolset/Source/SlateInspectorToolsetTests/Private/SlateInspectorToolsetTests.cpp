@@ -76,6 +76,20 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 		SlateComponent.Reset();
 	}
 
+	/**
+	 * True, after saying why, when Slate cannot paint (eg: -nullrhi). Pointer input is hit-tested against painted widgets,
+	 * and screenshots and snapshot rects read painted geometry, so tests that need them return early instead of failing.
+	 */
+	bool SkipWithoutPainting()
+	{
+		if (!FApp::CanEverRender())
+		{
+			TestRunner->AddInfo(TEXT("Skipped: needs Slate painting, which -nullrhi turns off."));
+			return true;
+		}
+		return false;
+	}
+
 	// -- Snapshot tests ----------------------------------------------
 
 	TEST_METHOD(Snapshot_ReturnsWidgetTree)
@@ -139,6 +153,11 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 
 	TEST_METHOD(Snapshot_SkipsListRowsWaitingForRefresh)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TArray<TSharedPtr<FString>> Items = { MakeShared<FString>(TEXT("Stale Row")) };
 		TSharedPtr<SListView<TSharedPtr<FString>>> ListView;
 		const TSharedRef<SWindow> Window = AddContentWindow(
@@ -164,6 +183,11 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 
 	TEST_METHOD(Snapshot_SizeIsInDesktopPixelsUnderDPIScale)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TSharedPtr<SButton> ScaledButton;
 		const TSharedRef<SWindow> Window = AddContentWindow(
 			SNew(SDPIScaler)
@@ -190,6 +214,11 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 
 	TEST_METHOD(Snapshot_RectIsBoundsOfRotatedWidget)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TSharedPtr<SButton> RotatedButton;
 		const TSharedRef<SWindow> Window = AddContentWindow(
 			SNew(SCanvas)
@@ -266,6 +295,11 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 
 	TEST_METHOD(Observer_KeepsRefsAlive)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		const FString Snapshot = SnapshotTestWindow();
 		const FString ButtonRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Test Button"));
 		ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
@@ -288,6 +322,11 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 
 	TEST_METHOD(Click_PressesButton)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -305,6 +344,11 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 
 	TEST_METHOD(Click_MultipleButtons)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -327,6 +371,11 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 
 	TEST_METHOD(Click_DoubleClick)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -344,6 +393,11 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 
 	TEST_METHOD(Click_RightClick)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -386,6 +440,11 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 
 	TEST_METHOD(HitTestAndClick_HiddenTargetRefused)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -477,6 +536,11 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 
 	TEST_METHOD(Click_WithShiftModifier)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -495,6 +559,11 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 
 	TEST_METHOD(Click_WithCtrlModifier)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -512,6 +581,11 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 
 	TEST_METHOD(Click_WithMultipleModifiers)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -533,6 +607,11 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 
 	TEST_METHOD(Drag_BetweenButtons)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -550,6 +629,11 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 
 	TEST_METHOD(Drag_WithModifiers)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -573,6 +657,11 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 
 	TEST_METHOD(Drag_SliderChangesValue)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -602,6 +691,11 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 
 	TEST_METHOD(Click_TogglesCheckbox)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -834,6 +928,11 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 
 	TEST_METHOD(Hover_ReturnsTrue)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -893,6 +992,11 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 
 	TEST_METHOD(SelectOption_ChangesCombobox)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -948,6 +1052,11 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 
 	TEST_METHOD(FillForm_Checkbox)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
