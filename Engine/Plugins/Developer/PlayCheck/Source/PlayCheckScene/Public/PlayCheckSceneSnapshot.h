@@ -49,7 +49,10 @@ namespace UE::PlayCheckScene
 	/** A file name for a snapshot of World taken now: map, net mode, PIE instance and frame number. */
 	PLAYCHECKSCENE_API FString SnapshotFileBaseName(const UWorld& World);
 
-	/** Writes text under <Project>/Saved/PlayCheck/Scene/ and returns the full path, or an error. */
+	/**
+	 * Writes text to BaseName.json under <Project>/Saved/PlayCheck/Scene/ and returns the full path, or an error. When
+	 * that file exists, as for two commands in one frame, the new one is BaseName_2.json (_3, ...) rather than replacing it.
+	 */
 	PLAYCHECKSCENE_API TValueOrError<FString, FString> WriteSceneFile(const FString& BaseName, const FString& Text);
 
 	/** Condensed JSON of a reflected struct value, as the console commands and JSON Lines files write it. */

@@ -25,6 +25,9 @@ namespace UE::PlayCheckScene::Private
 	/** Blueprint classes read better without the generated class suffix: BP_Crate rather than BP_Crate_C. */
 	FString ClassDisplayName(const UClass& Class);
 
+	/** The object name when it differs from the label, which is what PlayCheck's camera and drive tools match; else empty. */
+	FString ObjectIdIfDifferent(const AActor& Actor, const FString& Label);
+
 	const UClass* FirstNativeClass(const UClass* Class);
 
 	/** A world's description; Spec is the world spec ResolveWorld takes for it. */

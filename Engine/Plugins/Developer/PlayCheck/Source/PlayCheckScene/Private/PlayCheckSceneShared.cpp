@@ -43,6 +43,11 @@ FString ClassDisplayName(const UClass& Class)
 	return Name;
 }
 
+FString ObjectIdIfDifferent(const AActor& Actor, const FString& Label)
+{
+	return Actor.GetName() != Label ? Actor.GetName() : FString();
+}
+
 const UClass* FirstNativeClass(const UClass* Class)
 {
 	while (Class != nullptr && !Class->HasAnyClassFlags(CLASS_Native))

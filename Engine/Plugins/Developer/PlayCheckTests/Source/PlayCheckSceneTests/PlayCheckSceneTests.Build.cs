@@ -24,7 +24,11 @@ public class PlayCheckSceneTests : ModuleRules
 				"Json",
 				"JsonUtilities",
 				"ModularTestFramework",
+				// FChaosScene::Flush: the trace tests query a transient world that never ticks physics.
+				"PhysicsCore",
 				"PlayCheckScene",
+				// Bodies whose collision the ground tests choose shape by shape: complex as simple, or two boxes in one.
+				"ProceduralMeshComponent",
 			}
 		);
 

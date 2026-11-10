@@ -26,6 +26,8 @@ public class PlayCheckScene : ModuleRules
 				"Json",
 				// FJsonObjectConverter: the console commands' files and JSON Lines are written from the same structs the tools return.
 				"JsonUtilities",
+				// UBodySetupCore::GetCollisionTraceFlag: the ground probe sweeps only bodies of simple collision.
+				"PhysicsCore",
 			}
 		);
 	}

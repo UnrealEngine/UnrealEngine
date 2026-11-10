@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "PlayCheckSceneTraceTypes.h"
 #include "PlayCheckSceneTypes.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 
@@ -15,7 +16,10 @@
  * records the game's log lines (UE_LOG, Print String; Log verbosity and above by default) and each Blueprint script
  * exception, once, with its class.function site and call stack, stamped with the engine frame they happened in and that
  * frame's world time; read them back with GetRecordedFrames and GetRecordedLogs, or the JSON Lines file it writes, for a
- * script. GetSceneSnapshot lists actors near or around the player right now. Reads the PIE or -game world (by default
+ * script. GetSceneSnapshot lists actors near or around the player right now. For collision questions, use the trace
+ * queries instead of hand-written Python traces: TraceScene (what a line or sphere hits), CheckLineOfSight (who a point
+ * can see, and how much of each, for cover), ProbeGround (what is under an actor, its height above it and slope) and
+ * OverlapScene (who is inside a radius or box, optionally with line of sight from its centre). Reads the PIE or -game world (by default
  * the play world with a local player: a client under multiplayer PIE; NavMeshToolset defaults to the authority world
  * instead), each process of a multiplayer PIE session, or the editor world. Loads on Win64 dedicated servers too. Every
  * actor in a result carries an Actor reference for tools that take one (EditorToolset.ActorToolset, NavMeshToolset), a
@@ -61,6 +65,101 @@ public:
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
 	static TArray<FPlayCheckSceneWorldInfo> ListSceneWorlds();
+
+	/**
+	 * Traces a line, or sweeps a sphere, through the world and lists what it hits, nearest first: each hit's actor,
+	 * component, point, normal, distance, slope, physical material and whether it blocks the channel. Use it for what the
+	 * player is aiming at (From player, no To), whether a path or a throw is clear, or what is between two things (To an
+	 * actor: bReachedTarget says whether anything else is in the way). Use instead of hand-written Python line traces.
+	 * Changes nothing.
+	 * @param From Where the trace starts: player (the viewing player's pawn, from its eyes, along its aim), player:N, camera (the player's view point and view), point:X,Y,Z or point:X,Y,Z,Yaw, or an actor's label or name (a pawn's eyes, else its bounds centre). From's own actor is never hit.
+	 * @param To Where it ends: point:X,Y,Z, or an actor's label or name (its bounds centre). Empty to trace Distance along Direction.
+	 * @param Direction The direction to trace when To is empty, in world space; unset for where From faces.
+	 * @param Distance How far to trace when To is empty, in centimetres.
+	 * @param Radius 0 for a line; above 0, sweep a sphere of this radius.
+	 * @param Channel The collision channel: Visibility (what blocks sight), Camera, WorldStatic, WorldDynamic, Pawn, PhysicsBody, or a project channel.
+	 * @param bAllHits List everything along the whole path, through walls, each marked with whether it blocks Channel. Off: stop at the first thing that blocks.
+	 * @param bTraceComplex Trace against meshes' render triangles instead of their simple collision.
+	 * @param MaxHits Most hits to list; 1..100.
+	 * @param World Which world, as for GetSceneSnapshot.
+	 * @return The hits, and where the trace started and ended.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	static FPlayCheckSceneTrace TraceScene(const FString& From, const FString& To, TOptional<FVector> Direction, double Distance = 10000.0, double Radius = 0.0,
+		ECollisionChannel Channel = ECC_Visibility, bool bAllHits = false, bool bTraceComplex = false, int32 MaxHits = 20, const FString& World = TEXT(""));
+
+	/**
+	 * Tests whether a point can see each matching actor, from rays to its bounds centre, top, bottom and both sides:
+	 * bVisible, VisibleFraction (1 in the open, 0 fully behind cover, in between partly covered) and what blocks the view
+	 * and how far away. Use it for cover, who can see whom, and whether a blast or a sound reaches someone (From the blast
+	 * point). Nearest first. Changes nothing.
+	 * @param From Where sight is measured from, as TraceScene's From: player (its eyes), camera, point:X,Y,Z, or an actor's label or name.
+	 * @param Classes Only targets of these classes or their subclasses, as class paths; unset or empty for any.
+	 * @param Tags Only targets carrying at least one of these tags; unset or empty for any.
+	 * @param NamePattern Only targets whose label or name matches: a case-insensitive substring, or /regex/. Empty for any.
+	 * @param Radius Only targets whose bounds come within this many centimetres of From; 0 for no limit.
+	 * @param MaxTargets Most targets to test, nearest first; 1..200.
+	 * @param Channel The channel that blocks sight: Visibility by default.
+	 * @param bIncludeEnvironment Also test lights, volumes and other non-gameplay actors.
+	 * @param bTraceComplex Trace against meshes' render triangles instead of their simple collision.
+	 * @param World Which world, as for GetSceneSnapshot.
+	 * @param bIgnoreOtherTargets The other matching actors do not block sight, only the rest of the scene: for cover, where a dummy in front of another is not cover. Off by default (the physical answer).
+	 * @return Each target's visibility, nearest first.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	static FPlayCheckSceneSight CheckLineOfSight(const FString& From, TOptional<TArray<TSubclassOf<AActor>>> Classes, TOptional<TArray<FName>> Tags,
+		const FString& NamePattern = TEXT(""), double Radius = 0.0, int32 MaxTargets = 50, ECollisionChannel Channel = ECC_Visibility, bool bIncludeEnvironment = false,
+		bool bTraceComplex = false, const FString& World = TEXT(""), bool bIgnoreOtherTargets = false);
+
+	/**
+	 * Says what is under the player, an actor or a point, or under every matching actor: whether there is ground within
+	 * MaxDepth, the height of the actor's bottom above it (0 standing on it, positive in the air, negative sunk in),
+	 * bGrounded, the ground's actor, slope and physical material, and whether the slope is walkable for a character.
+	 * For characters it also reports what their movement component thinks (MovementMode, bMovementOnGround), so a
+	 * mismatch shows. Use it for landing, resting, floating or falling-through checks. Changes nothing.
+	 * @param Subject What to probe when no filter is set: player, player:N, point:X,Y,Z, or an actor's label or name.
+	 * @param Classes Probe every actor of these classes or their subclasses instead of Subject.
+	 * @param Tags Probe every actor carrying one of these tags instead of Subject.
+	 * @param NamePattern Probe every actor whose label or name matches (a case-insensitive substring, or /regex/) instead of Subject.
+	 * @param MaxDepth How far below to look for ground, in centimetres.
+	 * @param GroundedTolerance An actor at most this many centimetres above the ground counts as grounded.
+	 * @param Channel The channel the ground blocks: Visibility by default; Pawn for what a character stands on.
+	 * @param MaxActors Most actors to probe when a filter is set, nearest the viewing player first; 1..200.
+	 * @param World Which world, as for GetSceneSnapshot.
+	 * @return What is under each.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	static FPlayCheckSceneGround ProbeGround(const FString& Subject, TOptional<TArray<TSubclassOf<AActor>>> Classes, TOptional<TArray<FName>> Tags,
+		const FString& NamePattern = TEXT(""), double MaxDepth = 10000.0, double GroundedTolerance = 5.0, ECollisionChannel Channel = ECC_Visibility, int32 MaxActors = 50,
+		const FString& World = TEXT(""));
+
+	/**
+	 * Lists the actors whose collision is inside a sphere, box or capsule, nearest bounds first, with the components
+	 * inside it. With bCheckLineOfSight, also whether the centre can see each one, as CheckLineOfSight does: who a
+	 * blast of that radius reaches, and who is behind cover. Use it for area-of-effect, trigger-volume and pickup-range
+	 * checks. Changes nothing.
+	 * @param Center The shape's centre: player (the pawn's location), camera, point:X,Y,Z[,Yaw], or an actor's label or name (its location). Its own actor is left out unless bIncludeCenterActor.
+	 * @param Shape Sphere, Box (Extent on each world axis, not rotated) or Capsule (upright).
+	 * @param Radius The sphere's or capsule's radius, in centimetres.
+	 * @param Extent The box's half size on each axis; unset for 100 cm.
+	 * @param HalfHeight The capsule's half height, centre to each end, at least Radius; 0 for Radius.
+	 * @param Classes Only actors of these classes or their subclasses, as class paths; unset or empty for any.
+	 * @param Tags Only actors carrying at least one of these tags; unset or empty for any.
+	 * @param NamePattern Only actors whose label or name matches: a case-insensitive substring, or /regex/. Empty for any.
+	 * @param bCheckLineOfSight Also test line of sight from the centre to each listed actor.
+	 * @param SightChannel The channel that blocks line of sight.
+	 * @param bIncludeCenterActor Also list the centre's own actor.
+	 * @param bIncludeEnvironment Also list lights, volumes and other non-gameplay actors.
+	 * @param MaxActors Most actors to list; 1..200.
+	 * @param World Which world, as for GetSceneSnapshot.
+	 * @param bIgnoreOtherTargets With bCheckLineOfSight, the other listed actors do not block sight, only the rest of the scene: who a blast reaches when only walls and props are cover.
+	 * @return The actors inside the shape.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	static FPlayCheckSceneOverlap OverlapScene(const FString& Center, EPlayCheckSceneOverlapShape Shape, double Radius, TOptional<FVector> Extent, double HalfHeight,
+		TOptional<TArray<TSubclassOf<AActor>>> Classes, TOptional<TArray<FName>> Tags, const FString& NamePattern = TEXT(""), bool bCheckLineOfSight = false,
+		ECollisionChannel SightChannel = ECC_Visibility, bool bIncludeCenterActor = false, bool bIncludeEnvironment = false, int32 MaxActors = 50,
+		const FString& World = TEXT(""), bool bIgnoreOtherTargets = false);
 
 	/**
 	 * Starts recording the scene every frame, like video but data: each tracked actor's location, rotation and velocity,

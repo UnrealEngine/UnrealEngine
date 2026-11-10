@@ -13,6 +13,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
 #include "JsonObjectConverter.h"
 #include "Misc/DefaultValueHelper.h"
@@ -99,12 +100,6 @@ namespace
 			}
 		}
 		return Info;
-	}
-
-	// The object name when it differs from the label, which is what PlayCheck's camera and drive tools match; else empty.
-	FString ObjectIdIfDifferent(const AActor& Actor, const FString& Label)
-	{
-		return Actor.GetName() != Label ? Actor.GetName() : FString();
 	}
 
 	FPlayCheckSceneActor DescribeActor(const UWorld& World, const FActorRecord& Record, const FSubject& Subject, const EPlayCheckSceneDetail Detail)
@@ -619,7 +614,14 @@ FString SnapshotFileBaseName(const UWorld& World)
 TValueOrError<FString, FString> WriteSceneFile(const FString& BaseName, const FString& Text)
 {
 	const FString Directory = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("PlayCheck"), TEXT("Scene"));
-	const FString Path = FPaths::ConvertRelativePathToFull(FPaths::Combine(Directory, FPaths::MakeValidFileName(BaseName, TEXT('_')) + TEXT(".json")));
+	const FString Stem = FPaths::ConvertRelativePathToFull(FPaths::Combine(Directory, FPaths::MakeValidFileName(BaseName, TEXT('_'))));
+	// Names carry the frame number, so two commands in one frame, or a later run reaching the same frame, would share
+	// one: number the later file instead of overwriting the earlier one.
+	FString Path = Stem + TEXT(".json");
+	for (int32 Suffix = 2; IFileManager::Get().FileExists(*Path); ++Suffix)
+	{
+		Path = FString::Printf(TEXT("%s_%d.json"), *Stem, Suffix);
+	}
 	if (!FFileHelper::SaveStringToFile(Text, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 	{
 		return MakeError(FString::Printf(TEXT("Could not write '%s'."), *Path));

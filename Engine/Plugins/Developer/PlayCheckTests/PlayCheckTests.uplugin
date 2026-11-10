@@ -32,6 +32,10 @@
 		{
 			"Name": "PlayCheck",
 			"Enabled": true
+		},
+		{
+			"Name": "ProceduralMeshComponent",
+			"Enabled": true
 		}
 	]
 }

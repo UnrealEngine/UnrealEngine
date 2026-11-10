@@ -4,6 +4,7 @@
 #include "Engine/World.h"
 #include "PlayCheckSceneRecorder.h"
 #include "PlayCheckSceneSnapshot.h"
+#include "PlayCheckSceneTrace.h"
 #include "PlayCheckToolError.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SceneQueryToolset)
@@ -77,6 +78,98 @@ FPlayCheckSceneSnapshot USceneQueryToolset::GetSceneSnapshot(TOptional<TArray<TS
 TArray<FPlayCheckSceneWorldInfo> USceneQueryToolset::ListSceneWorlds()
 {
 	return UE::PlayCheckScene::DescribeWorlds();
+}
+
+FPlayCheckSceneTrace USceneQueryToolset::TraceScene(const FString& From, const FString& To, TOptional<FVector> Direction, const double Distance, const double Radius,
+	const ECollisionChannel Channel, const bool bAllHits, const bool bTraceComplex, const int32 MaxHits, const FString& World)
+{
+	UWorld* const Resolved = UE::PlayCheckSceneToolset::RequireWorld(World);
+	if (Resolved == nullptr)
+	{
+		return FPlayCheckSceneTrace();
+	}
+	FPlayCheckSceneTraceQuery Query;
+	Query.From = From.TrimStartAndEnd().IsEmpty() ? FString(TEXT("player")) : From.TrimStartAndEnd();
+	Query.To = To.TrimStartAndEnd();
+	Query.Direction = Direction.Get(FVector::ZeroVector);
+	Query.Distance = Distance;
+	Query.Radius = Radius;
+	Query.Channel = Channel;
+	Query.bAllHits = bAllHits;
+	Query.bTraceComplex = bTraceComplex;
+	Query.MaxHits = MaxHits;
+	return UE::PlayCheckSceneToolset::ValueOrToolError(UE::PlayCheckScene::TraceScene(*Resolved, Query));
+}
+
+FPlayCheckSceneSight USceneQueryToolset::CheckLineOfSight(const FString& From, TOptional<TArray<TSubclassOf<AActor>>> Classes, TOptional<TArray<FName>> Tags,
+	const FString& NamePattern, const double Radius, const int32 MaxTargets, const ECollisionChannel Channel, const bool bIncludeEnvironment, const bool bTraceComplex,
+	const FString& World, const bool bIgnoreOtherTargets)
+{
+	UWorld* const Resolved = UE::PlayCheckSceneToolset::RequireWorld(World);
+	if (Resolved == nullptr)
+	{
+		return FPlayCheckSceneSight();
+	}
+	FPlayCheckSceneSightQuery Query;
+	Query.From = From.TrimStartAndEnd().IsEmpty() ? FString(TEXT("player")) : From.TrimStartAndEnd();
+	Query.Classes = Classes.Get({});
+	Query.Tags = Tags.Get({});
+	Query.NamePattern = NamePattern.TrimStartAndEnd();
+	Query.Radius = Radius;
+	Query.MaxTargets = MaxTargets;
+	Query.Channel = Channel;
+	Query.bIncludeEnvironment = bIncludeEnvironment;
+	Query.bTraceComplex = bTraceComplex;
+	Query.bIgnoreOtherTargets = bIgnoreOtherTargets;
+	return UE::PlayCheckSceneToolset::ValueOrToolError(UE::PlayCheckScene::CheckLineOfSight(*Resolved, Query));
+}
+
+FPlayCheckSceneGround USceneQueryToolset::ProbeGround(const FString& Subject, TOptional<TArray<TSubclassOf<AActor>>> Classes, TOptional<TArray<FName>> Tags,
+	const FString& NamePattern, const double MaxDepth, const double GroundedTolerance, const ECollisionChannel Channel, const int32 MaxActors, const FString& World)
+{
+	UWorld* const Resolved = UE::PlayCheckSceneToolset::RequireWorld(World);
+	if (Resolved == nullptr)
+	{
+		return FPlayCheckSceneGround();
+	}
+	FPlayCheckSceneGroundQuery Query;
+	Query.Subject = Subject.TrimStartAndEnd().IsEmpty() ? FString(TEXT("player")) : Subject.TrimStartAndEnd();
+	Query.Classes = Classes.Get({});
+	Query.Tags = Tags.Get({});
+	Query.NamePattern = NamePattern.TrimStartAndEnd();
+	Query.MaxDepth = MaxDepth;
+	Query.GroundedTolerance = GroundedTolerance;
+	Query.Channel = Channel;
+	Query.MaxActors = MaxActors;
+	return UE::PlayCheckSceneToolset::ValueOrToolError(UE::PlayCheckScene::ProbeGround(*Resolved, Query));
+}
+
+FPlayCheckSceneOverlap USceneQueryToolset::OverlapScene(const FString& Center, const EPlayCheckSceneOverlapShape Shape, const double Radius, TOptional<FVector> Extent,
+	const double HalfHeight, TOptional<TArray<TSubclassOf<AActor>>> Classes, TOptional<TArray<FName>> Tags, const FString& NamePattern, const bool bCheckLineOfSight,
+	const ECollisionChannel SightChannel, const bool bIncludeCenterActor, const bool bIncludeEnvironment, const int32 MaxActors, const FString& World,
+	const bool bIgnoreOtherTargets)
+{
+	UWorld* const Resolved = UE::PlayCheckSceneToolset::RequireWorld(World);
+	if (Resolved == nullptr)
+	{
+		return FPlayCheckSceneOverlap();
+	}
+	FPlayCheckSceneOverlapQuery Query;
+	Query.Center = Center.TrimStartAndEnd().IsEmpty() ? FString(TEXT("player")) : Center.TrimStartAndEnd();
+	Query.Shape = Shape;
+	Query.Radius = Radius;
+	Query.Extent = Extent.Get(Query.Extent);
+	Query.HalfHeight = HalfHeight;
+	Query.Classes = Classes.Get({});
+	Query.Tags = Tags.Get({});
+	Query.NamePattern = NamePattern.TrimStartAndEnd();
+	Query.bCheckLineOfSight = bCheckLineOfSight;
+	Query.SightChannel = SightChannel;
+	Query.bIncludeCenterActor = bIncludeCenterActor;
+	Query.bIncludeEnvironment = bIncludeEnvironment;
+	Query.MaxActors = MaxActors;
+	Query.bIgnoreOtherTargets = bIgnoreOtherTargets;
+	return UE::PlayCheckSceneToolset::ValueOrToolError(UE::PlayCheckScene::OverlapScene(*Resolved, Query));
 }
 
 FPlayCheckSceneRecordingStatus USceneQueryToolset::StartSceneRecording(TOptional<TArray<TSubclassOf<AActor>>> Classes, TOptional<TArray<FName>> Tags,

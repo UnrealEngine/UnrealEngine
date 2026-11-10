@@ -7,6 +7,7 @@
 #include "PlayCheckSceneParsing.h"
 #include "PlayCheckSceneRecorder.h"
 #include "PlayCheckSceneSnapshot.h"
+#include "PlayCheckSceneTrace.h"
 #include "UObject/UnrealType.h"
 
 // Console access for builds with no editor scripting: cooked clients and dedicated servers. Arguments are the fields
@@ -18,6 +19,7 @@ namespace
 {
 	// The tag a harness greps for; the full file path follows it.
 	constexpr const TCHAR* SnapshotFileTag = TEXT("[PlayCheckScene] snapshot_file=");
+	constexpr const TCHAR* TraceFileTag = TEXT("[PlayCheckScene] trace_file=");
 
 	TArray<FString> SplitList(const FString& Value)
 	{
@@ -155,6 +157,11 @@ namespace
 				UE_LOGF(LogPlayCheckScene, Error, "%ls: '%ls' is not key=value; see 'help %ls'", Verb, *Arg, Verb);
 				return false;
 			}
+			// The console keeps the quotes of Key="a value" (only a token that starts with a quote loses them).
+			if (Text.Len() >= 2 && Text.StartsWith(TEXT("\"")) && Text.EndsWith(TEXT("\"")))
+			{
+				Text.MidInline(1, Text.Len() - 2);
+			}
 			if (Extras.ContainsByPredicate([&Key](const FString& Extra) { return Extra.Equals(Key, ESearchCase::IgnoreCase); }))
 			{
 				OutExtras.Add(Key.ToLower(), Text);
@@ -243,6 +250,69 @@ namespace
 		}
 	}
 
+	// scene.trace, scene.sight, scene.ground and scene.overlap: a query struct from key=value arguments, run on the world,
+	// written as JSON with its path logged after TraceFileTag.
+	template <typename QueryType, typename ResultType>
+	void RunTraceCommand(const TCHAR* Verb, const TCHAR* FileSuffix, const TArray<FString>& Args, UWorld* HandedWorld,
+		TValueOrError<ResultType, FString> (*Run)(UWorld&, const QueryType&))
+	{
+		QueryType Query;
+		TMap<FString, FString> Extras;
+		if (!ApplyArgs(Verb, *QueryType::StaticStruct(), &Query, Args, { TEXT("world"), TEXT("log") }, Extras))
+		{
+			return;
+		}
+		bool bLog = false;
+		if (const FString* const Log = Extras.Find(TEXT("log")); Log != nullptr && !ParseFlag(*Log, bLog))
+		{
+			UE_LOGF(LogPlayCheckScene, Error, "%ls: log takes 0, 1, true or false", Verb);
+			return;
+		}
+		UWorld* const World = FindWorld(Verb, Extras, HandedWorld);
+		if (World == nullptr)
+		{
+			return;
+		}
+		TValueOrError<ResultType, FString> Result = Run(*World, Query);
+		if (Result.HasError())
+		{
+			UE_LOGF(LogPlayCheckScene, Error, "%ls: %ls", Verb, *Result.GetError());
+			return;
+		}
+		const FString Text = ToJson(Result.GetValue());
+		TValueOrError<FString, FString> Path = WriteSceneFile(SnapshotFileBaseName(*World) + FileSuffix, Text);
+		if (Path.HasError())
+		{
+			UE_LOGF(LogPlayCheckScene, Error, "%ls: %ls", Verb, *Path.GetError());
+			return;
+		}
+		UE_LOGF(LogPlayCheckScene, Display, "%ls%ls", TraceFileTag, *Path.GetValue());
+		if (bLog)
+		{
+			UE_LOGF(LogPlayCheckScene, Display, "%ls", *Text);
+		}
+	}
+
+	void OnTraceCommand(const TArray<FString>& Args, UWorld* HandedWorld)
+	{
+		RunTraceCommand(TEXT("scene.trace"), TEXT("_trace"), Args, HandedWorld, &TraceScene);
+	}
+
+	void OnSightCommand(const TArray<FString>& Args, UWorld* HandedWorld)
+	{
+		RunTraceCommand(TEXT("scene.sight"), TEXT("_sight"), Args, HandedWorld, &CheckLineOfSight);
+	}
+
+	void OnGroundCommand(const TArray<FString>& Args, UWorld* HandedWorld)
+	{
+		RunTraceCommand(TEXT("scene.ground"), TEXT("_ground"), Args, HandedWorld, &ProbeGround);
+	}
+
+	void OnOverlapCommand(const TArray<FString>& Args, UWorld* HandedWorld)
+	{
+		RunTraceCommand(TEXT("scene.overlap"), TEXT("_overlap"), Args, HandedWorld, &OverlapScene);
+	}
+
 	void OnWorldsCommand(const TArray<FString>& Args, UWorld* HandedWorld)
 	{
 		for (const FPlayCheckSceneWorldInfo& Info : DescribeWorlds())
@@ -306,6 +376,38 @@ namespace
 		TEXT("Radius=<cm>, Classes=A,B, Tags=A,B, NamePattern=<substring or /regex/>, IncludeEnvironment=0|1, BearingFromView=0|1, MaxActors=N, Properties=Health,Comp.Value. ")
 		TEXT("world takes auto, editor, server, client, pie:N or a world name, and defaults to the world the console runs in. log=1 also logs the JSON."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&OnSnapshotCommand));
+
+	// The trace commands share the snapshot's world= and log= keys; vectors take (X=..,Y=..,Z=..) and channels their
+	// enum name (ECC_Visibility, ECC_Pawn, ECC_GameTraceChannel1).
+	FAutoConsoleCommandWithWorldAndArgs TraceCommand(
+		TEXT("scene.trace"),
+		TEXT("scene.trace [Key=Value ...] [world=<spec>] [log=0|1]\n")
+		TEXT("Trace a line or sphere and write what it hits as JSON under <Project>/Saved/PlayCheck/Scene/, logging its path after '[PlayCheckScene] trace_file='. ")
+		TEXT("Keys are FPlayCheckSceneTraceQuery's fields: From=player|camera|point:X,Y,Z|<actor>, To=point:X,Y,Z|<actor> (empty: along Direction), ")
+		TEXT("Direction=(X=1,Y=0,Z=0), Distance=<cm>, Radius=<cm, 0 for a line>, Channel=ECC_Visibility, AllHits=0|1, TraceComplex=0|1, MaxHits=N."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&OnTraceCommand));
+
+	FAutoConsoleCommandWithWorldAndArgs SightCommand(
+		TEXT("scene.sight"),
+		TEXT("scene.sight [Key=Value ...] [world=<spec>] [log=0|1]\n")
+		TEXT("Test line of sight from a point to every matching actor (rays to its bounds centre, top, bottom and sides), written as JSON like scene.trace. ")
+		TEXT("Keys are FPlayCheckSceneSightQuery's fields: From, Classes=A,B, Tags=A,B, NamePattern, IncludeEnvironment, Radius, MaxTargets, Channel, TraceComplex."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&OnSightCommand));
+
+	FAutoConsoleCommandWithWorldAndArgs GroundCommand(
+		TEXT("scene.ground"),
+		TEXT("scene.ground [Key=Value ...] [world=<spec>] [log=0|1]\n")
+		TEXT("Probe the ground under a subject or every matching actor: height above it, slope, walkable, grounded; written as JSON like scene.trace. ")
+		TEXT("Keys are FPlayCheckSceneGroundQuery's fields: Subject, Classes, Tags, NamePattern, MaxDepth, GroundedTolerance, Channel, MaxActors."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&OnGroundCommand));
+
+	FAutoConsoleCommandWithWorldAndArgs OverlapCommand(
+		TEXT("scene.overlap"),
+		TEXT("scene.overlap [Key=Value ...] [world=<spec>] [log=0|1]\n")
+		TEXT("List the actors inside a sphere, box or capsule, optionally with line of sight from its centre; written as JSON like scene.trace. ")
+		TEXT("Keys are FPlayCheckSceneOverlapQuery's fields: Center, Shape=Sphere|Box|Capsule, Radius, Extent=(X=..,Y=..,Z=..), HalfHeight, Classes, Tags, ")
+		TEXT("NamePattern, IncludeEnvironment, IncludeCenterActor, CheckLineOfSight, SightChannel, MaxActors."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&OnOverlapCommand));
 
 	FAutoConsoleCommandWithWorldAndArgs WorldsCommand(
 		TEXT("scene.worlds"),
