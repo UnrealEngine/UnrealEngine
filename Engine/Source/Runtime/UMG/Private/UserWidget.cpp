@@ -53,11 +53,11 @@ namespace UE::UMG::Private
 {
 	static thread_local uint32 InitializingFromWidgetTree = 0;
 
-	static bool GReregisterQueuedAnimationsOnTick = false;
+	static bool GReregisterQueuedAnimationsOnTick = true;
 	static FAutoConsoleVariableRef CVarReregisterQueuedAnimationsOnTick(
 		TEXT("UMG.ReregisterQueuedAnimationsOnTick"),
 		GReregisterQueuedAnimationsOnTick,
-		TEXT("(Default: false) Whether a ticking widget with queued animation transitions re-registers with the animation tick manager after being dropped by it, such as when the animations were queued before the widget was constructed."),
+		TEXT("(Default: true) Whether a ticking widget with queued animation transitions re-registers with the animation tick manager after being dropped by it, such as when the animations were queued before the widget was constructed."),
 		ECVF_Default
 	);
 }
