@@ -610,3 +610,38 @@ assert:
 
 assert:
     not FromJson["\{\"(/Verse.org/VerseTests/NonConcrete/class1:)X\":true\}", NonConcrete.class1]
+
+# Types with no possible value are rejected, so a response can never need one
+Uninhabited := module:
+    enum0<public> := enum:
+    emptyint<public> := type{_X:int where _X > 100, _X < 100}
+    emptyfloat<public> := type{_X:float where _X > 1.0, _X < 1.0}
+    with_enum0<public> := struct:
+        E<public>:enum0
+    with_false<public> := struct:
+        F<public>:false
+    with_emptyint<public> := struct:
+        I<public>:emptyint
+    with_emptyfloat<public> := struct:
+        F<public>:emptyfloat
+    in_option<public> := struct:
+        O<public>:?enum0
+    in_array<public> := struct:
+        A<public>:[]emptyint
+    in_map<public> := struct:
+        M<public>:[int]false
+    in_nested<public> := struct:
+        N<public>:with_enum0
+    # A plain ToJson[false] picks the []type overload, so false is passed as a type here
+    SchemaOf<public>(T:type)<transacts><decides>:string = ToJson[T]
+
+assert:
+    not ToJson[Uninhabited.with_enum0]
+    not ToJson[Uninhabited.with_false]
+    not ToJson[Uninhabited.with_emptyint]
+    not ToJson[Uninhabited.with_emptyfloat]
+    not ToJson[Uninhabited.in_option]
+    not ToJson[Uninhabited.in_array]
+    not ToJson[Uninhabited.in_map]
+    not ToJson[Uninhabited.in_nested]
+    not Uninhabited.SchemaOf[false]

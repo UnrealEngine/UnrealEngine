@@ -360,6 +360,11 @@ static TSharedPtr<FJsonObject> ToJson(FCustomToJson CustomToJson, FProperty* Pro
 	if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
 	{
 		TObjectPtr<UEnum> Enum = EnumProperty->GetEnum();
+		// Verse's false is an enum with a placeholder value
+		if (Enum == StaticEnum<EVerseFalse>())
+		{
+			return nullptr;
+		}
 		TArray<TSharedPtr<FJsonValue>> Values;
 		Values.Reserve(Enum->NumEnums());
 		// Ignore the _MAX enum added by `UEnum::SetEnums`.
@@ -435,6 +440,65 @@ static TSharedPtr<FJsonObject> ToJson(FCustomToJson CustomToJson, FProperty* Pro
 	}
 	return nullptr;
 }
+
+static bool EveryTypeAdmitsValue(const FJsonValue& Schema)
+{
+	const TSharedPtr<FJsonObject>* Object = nullptr;
+	// The VerseVM writes the type false as a JSON false instead of an object
+	if (!Schema.TryGetObject(Object))
+	{
+		return false;
+	}
+	// An enum with no enumerators
+	const TArray<TSharedPtr<FJsonValue>>* Enum = nullptr;
+	if ((*Object)->TryGetArrayField(EnumString, Enum) && Enum->IsEmpty())
+	{
+		return false;
+	}
+	// An int or float range whose minimum is above its maximum
+	TSharedPtr<FJsonValue> Minimum = (*Object)->TryGetField(MinimumString);
+	TSharedPtr<FJsonValue> Maximum = (*Object)->TryGetField(MaximumString);
+	if (Minimum && Maximum)
+	{
+		FString Type;
+		(*Object)->TryGetStringField(TypeString, Type);
+		// Int bounds are compared as int64 because a double loses precision past 2^53
+		if (Type == IntegerString)
+		{
+			int64 Min;
+			int64 Max;
+			if (!Minimum->TryGetNumber(Min) || !Maximum->TryGetNumber(Max) || Min > Max)
+			{
+				return false;
+			}
+		}
+		else
+		{
+			// Float bounds are compared in Verse's float order
+			double Min;
+			double Max;
+			if (!Minimum->TryGetNumber(Min) || !Maximum->TryGetNumber(Max) || uLang::CMath::FloatRanking(Min) > uLang::CMath::FloatRanking(Max))
+			{
+				return false;
+			}
+		}
+	}
+	// The field types of a struct, class, tuple or map entry
+	const TSharedPtr<FJsonObject>* Properties = nullptr;
+	if ((*Object)->TryGetObjectField(PropertiesString, Properties))
+	{
+		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Property : (*Properties)->Values)
+		{
+			if (!EveryTypeAdmitsValue(*Property.Value))
+			{
+				return false;
+			}
+		}
+	}
+	// The element type of an array, which is also how a map is written
+	TSharedPtr<FJsonValue> Items = (*Object)->TryGetField(ItemsString);
+	return !Items || EveryTypeAdmitsValue(*Items);
+}
 }
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
@@ -478,7 +542,7 @@ TOptional<string> Persona::ToJson(FCustomToJson CustomToJson, type Type)
 	TSharedRef<FJsonObject> Defs = MakeShared<FJsonObject>(); // unused atm, left in place to make re-implementing $defs/$ref easier
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	TSharedPtr<FJsonValue> Value = verse::ToJson(CustomToJson, Type, VisitedObjects, *Defs);
-	if (!Value)
+	if (!Value || !verse::EveryTypeAdmitsValue(*Value))
 	{
 		return {};
 	}
@@ -489,7 +553,7 @@ TOptional<string> Persona::ToJson(FCustomToJson CustomToJson, type Type)
 	{
 		return {};
 	}
-	if (!verse::ToJson(CustomToJson, *Struct, VisitedObjects, *Defs, *Result))
+	if (!verse::ToJson(CustomToJson, *Struct, VisitedObjects, *Defs, *Result) || !verse::EveryTypeAdmitsValue(FJsonValueObject(Result)))
 	{
 		return {};
 	}
@@ -526,7 +590,7 @@ TOptional<string> Persona::ToJson(FCustomToJson CustomToJson, const TArray<type>
 	{
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 		TSharedPtr<FJsonValue> Value = verse::ToJson(CustomToJson, Type, VisitedObjects, *Defs);
-		if (!Value)
+		if (!Value || !verse::EveryTypeAdmitsValue(*Value))
 		{
 			return {};
 		}
@@ -538,7 +602,7 @@ TOptional<string> Persona::ToJson(FCustomToJson CustomToJson, const TArray<type>
 			return {};
 		}
 		TSharedRef<FJsonObject> Property = MakeShared<FJsonObject>();
-		if (!verse::ToJson(CustomToJson, *Struct, VisitedObjects, *Defs, *Property))
+		if (!verse::ToJson(CustomToJson, *Struct, VisitedObjects, *Defs, *Property) || !verse::EveryTypeAdmitsValue(FJsonValueObject(Property)))
 		{
 			return {};
 		}
