@@ -168,6 +168,7 @@ public:
 	int32 ErrorOnStage = 1;
 	int32 ErrorOnFrame = 1;
 	int32 ErrorCode = 1;
+	bool bSetOutputOnError = true; // Real nodes typically bail before writing their output pins when they fail
 
 	virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
 	virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;

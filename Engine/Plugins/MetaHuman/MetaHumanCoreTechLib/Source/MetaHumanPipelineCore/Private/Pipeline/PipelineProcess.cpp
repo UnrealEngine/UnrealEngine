@@ -588,7 +588,12 @@ bool FPipelineProcess::ProcessNode(const TSharedPtr<FNode>& InNode)
 		{
 			FScopeLock ScopeLock(&ExitMutex);
 
-			if (ExitFrame == FPipelineProcess::NotExited)
+			// A node may also fail on an earlier frame that was still in flight when the pipeline exited.
+			// That frame becomes the exit frame instead, so it is not processed by downstream nodes
+			// with missing outputs or reported as complete, and the frames after it are dropped.
+			// A frame already marked as dropped is never passed on, so there is nothing downstream to
+			// protect and the original exit frame is kept so its end frame marker still reaches the sync node.
+			if (ExitFrame == FPipelineProcess::NotExited || (PipelineData->GetFrameNumber() < ExitFrame && !PipelineData->GetDropFrame()))
 			{
 				// Flag the pipeline data as being the end frame.
 				// Stop the internal source node producing new frames
