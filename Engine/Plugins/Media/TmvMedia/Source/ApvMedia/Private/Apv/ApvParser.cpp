@@ -79,7 +79,16 @@ namespace UE::ApvMedia
 				ParserFrameHeader.PbuStartOffset = PbuStartOffset;
 				ParserFrameHeader.PbuSize = PbuSize;
 				ParserFrameHeader.GroupId = PbuHeader.GroupId;
-				ParserFrameHeader.FrameHeader.Read(InStream);
+				ParserFrameHeader.FrameHeader.Read(InStream, PbuStartOffset + PbuSize);
+
+				// Tile indices are int32 downstream, and the decoder rejects larger grids too.
+				const FApvFrameHeader& FrameHeader = ParserFrameHeader.FrameHeader;
+				const FIntPoint NumTiles = FrameHeader.TileInfo.GetNumTiles(FrameHeader.FrameInfo);
+				if (static_cast<int64>(NumTiles.X) * NumTiles.Y > MAX_int32)
+				{
+					UE_LOGF(LogApvMedia, Error, "FApvParser::ParseFrameInfo: Unsupported tile grid (%dx%d).", NumTiles.X, NumTiles.Y);
+					return false;
+				}
 				OutFrameHeaders.Add(MoveTemp(ParserFrameHeader));
 			}
 			

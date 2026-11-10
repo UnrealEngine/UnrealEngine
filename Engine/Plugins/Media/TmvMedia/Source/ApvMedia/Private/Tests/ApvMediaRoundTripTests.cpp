@@ -129,7 +129,7 @@ TEST_CLASS(FApvMediaRoundTripTests, "System.Plugins.TmvMedia.ApvMedia.RoundTrip"
 
 		oapvd_stat_t DecodeStat;
 		FMemory::Memzero(&DecodeStat, sizeof(DecodeStat));
-		const int DecodeResult = oapvd_decode(Decoder.did, &AccessUnit, &DecodedFrames, Decoder.mid, &DecodeStat);
+		const int DecodeResult = oapvd_decode(Decoder.did, &AccessUnit, &DecodedFrames, nullptr, &DecodeStat);
 		ASSERT_THAT(IsTrue(OAPV_SUCCEEDED(DecodeResult), GetApvErrorString(DecodeResult)));
 
 		const oapv_imgb_t& Source = *SourceFrames.frm[0].imgb;
