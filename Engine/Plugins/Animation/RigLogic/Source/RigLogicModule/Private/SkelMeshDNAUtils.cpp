@@ -377,8 +377,12 @@ void USkelMeshDNAUtils::RebuildRenderData(USkeletalMesh* InSkelMesh)
 				ModelSection.CalcUse16BitBoneIndex();
 			}
 
+			// Match the normalization used when the mesh's render data was cached, see FSkeletalMeshRenderData::Cache.
+			FSkeletalMeshLODRenderData::FBuildSettings BuildSettings;
+			BuildSettings.bNormalizeEightBitSkinWeights = InSkelMesh->GetBuildVersion() >= ESkeletalMeshBuildVersion::NormalizedEightBitSkinWeights;
+
 			const FSkeletalMeshLODModel* LODModelPtr = &LODModelRef;
-			LODRenderData.BuildFromLODModel(LODModelPtr);
+			LODRenderData.BuildFromLODModel(LODModelPtr, {}, BuildSettings);
 			LODIndex++;
 		}
 	}

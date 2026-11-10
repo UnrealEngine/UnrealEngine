@@ -157,7 +157,10 @@ enum class ESkeletalMeshBuildVersion
 	
 	// Added support for wireframe display of polygons
 	PolygonWireframe					= 1,
-	
+
+	// Sort and properly normalize skin weights when storing them as 8 bits, instead of biasing the first influence
+	NormalizedEightBitSkinWeights		= 2,
+
 	// -----< New versions should be added before this line >------
 	BuildVersionPlusOne,
 	Latest = BuildVersionPlusOne - 1

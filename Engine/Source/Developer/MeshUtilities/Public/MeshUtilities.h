@@ -405,13 +405,23 @@ public:
 
 	virtual void FindOverlappingCorners(FOverlappingCorners& OutOverlappingCorners, const TArray<FVector3f>& InVertices, const TArray<uint32>& InIndices, float ComparisonThreshold) const = 0;
 
-	/** Used to generate runtime skin weight data from Editor-only data */
+	/**
+	 * Used to generate runtime skin weight data from Editor-only data.
+	 * Only vertices whose weights differ from the LOD model's base weights get an override entry.
+	 * @param ImportedModel The LOD model the skin weight profile belongs to, providing the base weights to compare against.
+	 * @param InRawSkinWeights The profile's per-vertex skin weights. Must contain one entry per vertex of ImportedModel, otherwise no data is generated.
+	 * @param bInUseHighPrecisionWeights Store the override weights as 16 bits instead of 8 bits.
+	 * @param InOutSkinWeightOverrideData Receives the unique override bone indices and weights, and the vertex to override mapping.
+	 * @param UnifiedBoneIndices Optional unified bone map, used when the LOD shares a single bone map across sections.
+	 * @param bInNormalizeEightBitWeights When storing 8-bit weights, use FSkeletalMeshLODRenderData::NormalizeEightBitSkinWeights instead of the legacy normalization.
+	 */
 	virtual void GenerateRuntimeSkinWeightData(
 		const FSkeletalMeshLODModel* ImportedModel,
 		const TArray<FRawSkinWeight>& InRawSkinWeights,
 		bool bInUseHighPrecisionWeights,
 		struct FRuntimeSkinWeightProfileData& InOutSkinWeightOverrideData,
-		const FSkeletalMeshUnifiedBoneIndices* UnifiedBoneIndices = nullptr) const = 0;
+		const FSkeletalMeshUnifiedBoneIndices* UnifiedBoneIndices = nullptr,
+		bool bInNormalizeEightBitWeights = false) const = 0;
 
 	/*
 	 * This function create the import data using the LODModel. You can call this function if you load an asset that was not re-import since the build refactor and the chunking is more agressive than the bake data in the LODModel.

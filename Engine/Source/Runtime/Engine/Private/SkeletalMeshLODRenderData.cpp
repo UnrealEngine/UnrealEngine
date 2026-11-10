@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Rendering/SkeletalMeshLODRenderData.h"
+
+#include "Algo/Sort.h"
+#include "BoneWeights.h"
 #include "RenderUtils.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Engine/SkinnedAsset.h"
@@ -438,6 +441,93 @@ void FSkeletalMeshLODRenderData::DecrementMemoryStats()
 }
 
 #if WITH_EDITOR
+void FSkeletalMeshLODRenderData::NormalizeEightBitSkinWeights(TArrayView<FBoneIndexType> InOutInfluenceBones, TArrayView<uint16> InOutInfluenceWeights, int32 InMaxInfluences)
+{
+	const int32 NumInfluences = InOutInfluenceWeights.Num();
+	check(InOutInfluenceBones.Num() == NumInfluences && NumInfluences <= MAX_TOTAL_INFLUENCES);
+	if (NumInfluences == 0)
+	{
+		return;
+	}
+
+	// See FBoneWeightsSettings::SetMaxWeightCount
+	const int32 MaxInfluences = FMath::Clamp(InMaxInfluences, 1, NumInfluences);
+
+	using FBoneWeight = UE::AnimationCore::FBoneWeight;
+	FBoneWeight BoneWeights[MAX_TOTAL_INFLUENCES] = {};
+
+	bool bNeedResort = false;
+	uint16 LastWeight = FBoneWeight::GetMaxRawWeight();
+	for (int32 Index = 0; Index < NumInfluences; Index++)
+	{
+		BoneWeights[Index].SetBoneIndex(InOutInfluenceBones[Index]);
+
+		const uint16 Weight = InOutInfluenceWeights[Index];
+		BoneWeights[Index].SetRawWeight(Weight);
+
+		if (Weight > LastWeight)
+		{
+			bNeedResort = true;
+		}
+		LastWeight = Weight;
+	}
+
+	if (bNeedResort)
+	{
+		Algo::Sort(TArrayView<FBoneWeight>(BoneWeights, NumInfluences), FBoneWeight::DescSortByWeightPredicate);
+	}
+
+	int64 TotalInfluenceWeight = 0;
+	int32 MaxInfluenceIndex = 0;
+	// Weights are sorted, so this discards the weakest influences past MaxInfluences
+	for (; MaxInfluenceIndex < MaxInfluences && BoneWeights[MaxInfluenceIndex].GetRawWeight(); MaxInfluenceIndex++)
+	{
+		TotalInfluenceWeight += BoneWeights[MaxInfluenceIndex].GetRawWeight();
+	}
+
+	FMemory::Memzero(InOutInfluenceWeights.GetData(), InOutInfluenceWeights.NumBytes());
+
+	if (MaxInfluenceIndex <= 1)
+	{
+		InOutInfluenceWeights[0] = TNumericLimits<uint16>::Max();
+		InOutInfluenceBones[0] = BoneWeights[0].GetBoneIndex();
+	}
+	else
+	{
+		// see TBoneWeights<ContainerAdapter>::NormalizeWeights
+
+		LastWeight = TNumericLimits<uint16>::Max();
+		bNeedResort = false;
+		int64 Correction = 0;
+		for (int32 Index = 0; Index < MaxInfluenceIndex; Index++)
+		{
+			const int64 ScaledWeight = static_cast<int64>(BoneWeights[Index].GetRawWeight()) * 255 + Correction;
+			const uint8 NewWeight    = static_cast<uint8>(FMath::Min(ScaledWeight / TotalInfluenceWeight, static_cast<int64>(255)));
+			Correction               = ScaledWeight - static_cast<int64>(NewWeight) * TotalInfluenceWeight;
+			// Map from 8-bit range to 16-bit range.
+			BoneWeights[Index].SetRawWeight((static_cast<uint16>(NewWeight) << 8) | NewWeight);
+
+			// Due to error distribution, we can end up with weights out of order again.
+			if (BoneWeights[Index].GetRawWeight() > LastWeight)
+			{
+				bNeedResort = true;
+			}
+			LastWeight = BoneWeights[Index].GetRawWeight();
+		}
+
+		if (bNeedResort)
+		{
+			Algo::Sort(TArrayView<FBoneWeight>(BoneWeights, MaxInfluenceIndex), FBoneWeight::DescSortByWeightPredicate);
+		}
+
+		for (int32 Index = 0; Index < MaxInfluenceIndex; Index++)
+		{
+			InOutInfluenceBones[Index] = BoneWeights[Index].GetBoneIndex();
+			InOutInfluenceWeights[Index] = BoneWeights[Index].GetRawWeight();
+		}
+	}
+}
+
 void FSkeletalMeshLODRenderData::BuildFromLODModel(
 	const FSkeletalMeshLODModel* InLODModel,
 	TConstArrayView<FSkeletalMeshVertexAttributeInfo> InVertexAttributeInfos,
@@ -516,10 +606,19 @@ void FSkeletalMeshLODRenderData::BuildFromLODModel(
 		}
 	}
 
-	if (!bUseHighPrecisionWeights)
+	if (!bUseHighPrecisionWeights && InBuildSettings.bNormalizeEightBitSkinWeights)
 	{
+		for (FSoftSkinVertex& Vertex: Vertices)
+		{
+			NormalizeEightBitSkinWeights(Vertex.InfluenceBones, Vertex.InfluenceWeights);
+		}
+	}
+	else if (!bUseHighPrecisionWeights)
+	{
+		// Legacy path, kept for meshes whose build version predates ESkeletalMeshBuildVersion::NormalizedEightBitSkinWeights.
 		// Re-normalize the weights for 8-bits to ensure that they are distributed using the old algorithm
-		// from MeshUtilities.cpp
+		// from MeshUtilities.cpp.
+		// Note that this biases the first influence when the total weight isn't 255.
 		uint8 InfluenceWeights[MAX_TOTAL_INFLUENCES] = {0};
 
 		for (FSoftSkinVertex& Vertex: Vertices)
@@ -599,7 +698,13 @@ void FSkeletalMeshLODRenderData::BuildFromLODModel(
 	for (const auto& Pair : InLODModel->SkinWeightProfiles)
 	{
 		FRuntimeSkinWeightProfileData& Override = SkinWeightProfilesData.AddOverrideData(Pair.Key);
-		MeshUtilities.GenerateRuntimeSkinWeightData(InLODModel, Pair.Value.SkinWeights, bUseHighPrecisionWeights, Override, &UnifiedBoneIndices);
+		MeshUtilities.GenerateRuntimeSkinWeightData(
+			InLODModel,
+			Pair.Value.SkinWeights,
+			bUseHighPrecisionWeights,
+			Override,
+			&UnifiedBoneIndices,
+			InBuildSettings.bNormalizeEightBitSkinWeights);
 	}
 
 	for (const FSkeletalMeshVertexAttributeInfo& VertexAttributeInfo: InVertexAttributeInfos)

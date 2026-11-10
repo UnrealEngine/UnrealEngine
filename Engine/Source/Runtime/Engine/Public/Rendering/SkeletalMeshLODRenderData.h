@@ -283,6 +283,11 @@ public:
 		TConstArrayView<uint16> UnifiedBoneMap;
 		ESkeletalMeshVertexFlags BuildFlags = ESkeletalMeshVertexFlags::None;
 		bool bBuildHalfEdgeBuffers = false;
+		/**
+		 * Sort and normalize skin weights when storing them as 8 bits (see ESkeletalMeshBuildVersion::NormalizedEightBitSkinWeights)
+		 * Off by default to preserve the legacy behavior.
+		 */
+		bool bNormalizeEightBitSkinWeights = false;
 	};
 	
 	/**
@@ -296,6 +301,14 @@ public:
 		TConstArrayView<FSkeletalMeshVertexAttributeInfo> InVertexAttributeInfos = {},
 		const FBuildSettings& InBuildSettings = FBuildSettings{}
 		);
+
+	/**
+	 * Sort skin weights by descending weight and normalize them to 8 bits, distributing the rounding error so that they sum to exactly 255.
+	 * The normalized weights are written back mapped to the 16-bit range. Used when bNormalizeEightBitSkinWeights is set.
+	 * Both views must have the same size, no larger than MAX_TOTAL_INFLUENCES.
+	 * Like FBoneWeights, only the InMaxInfluences strongest influences are kept, and the others are discarded before normalizing.
+	 */
+	static ENGINE_API void NormalizeEightBitSkinWeights(TArrayView<FBoneIndexType> InOutInfluenceBones, TArrayView<uint16> InOutInfluenceWeights, int32 InMaxInfluences = MAX_TOTAL_INFLUENCES);
 #endif // WITH_EDITOR
 
 	inline bool HasUnifiedBoneMap() const

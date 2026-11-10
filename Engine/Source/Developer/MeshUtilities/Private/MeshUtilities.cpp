@@ -5510,7 +5510,8 @@ void FMeshUtilities::GenerateRuntimeSkinWeightData(
 	const TArray<FRawSkinWeight>& InRawSkinWeights,
 	bool bInUseHighPrecisionWeights,
 	FRuntimeSkinWeightProfileData& InOutSkinWeightOverrideData,
-	const FSkeletalMeshUnifiedBoneIndices* UnifiedBoneIndices) const
+	const FSkeletalMeshUnifiedBoneIndices* UnifiedBoneIndices,
+	bool bInNormalizeEightBitWeights) const
 {
 	const FSkeletalMeshLODModel& TargetLODModel = *ImportedModel;
 
@@ -5618,8 +5619,17 @@ void FMeshUtilities::GenerateRuntimeSkinWeightData(
 				int32 OverrideIndex;
 				if (OverrideIndexPtr == nullptr)
 				{
-					// When writing out 8-bit weights, we want to collect the resulting deviation from fully normalized
-					// weight sum. Once all values are copied, we alter the first, and most prominent, weight, by the 
+					// Normalize the same way as the base skin weight buffer, see FSkeletalMeshLODRenderData::BuildFromLODModel.
+					const bool bNormalizeEightBitWeights = !bInUseHighPrecisionWeights && bInNormalizeEightBitWeights;
+					FRawSkinWeight NormalizedSkinWeight = SourceSkinWeight;
+					if (bNormalizeEightBitWeights)
+					{
+						FSkeletalMeshLODRenderData::NormalizeEightBitSkinWeights(NormalizedSkinWeight.InfluenceBones, NormalizedSkinWeight.InfluenceWeights, NumInfluences);
+					}
+					const FRawSkinWeight& OutputSkinWeight = bNormalizeEightBitWeights ? NormalizedSkinWeight : SourceSkinWeight;
+
+					// Legacy path: when writing out 8-bit weights, we want to collect the resulting deviation from fully normalized
+					// weight sum. Once all values are copied, we alter the first, and most prominent, weight, by the
 					// deviation value so that we end up with completely normalized 8-bit weights.
 					const int32 FirstWeightOffset = InOutSkinWeightOverrideData.BoneWeights.Num();
 					int32 Accumulated8BitDeviation = 255;
@@ -5627,8 +5637,8 @@ void FMeshUtilities::GenerateRuntimeSkinWeightData(
 					// Write out non-zero weighted influences only
 					for (int32 InfluenceIndex = 0; InfluenceIndex < NumInfluences; ++InfluenceIndex)
 					{
-						const FBoneIndexType Index = SourceSkinWeight.InfluenceBones[InfluenceIndex];
-						const uint16 Weight = SourceSkinWeight.InfluenceWeights[InfluenceIndex];
+						const FBoneIndexType Index = OutputSkinWeight.InfluenceBones[InfluenceIndex];
+						const uint16 Weight = OutputSkinWeight.InfluenceWeights[InfluenceIndex];
 						TArray<uint8> &BoneIDs = InOutSkinWeightOverrideData.BoneIDs;
 						TArray<uint8> &BoneWeights = InOutSkinWeightOverrideData.BoneWeights;
 
@@ -5658,7 +5668,7 @@ void FMeshUtilities::GenerateRuntimeSkinWeightData(
 					UniqueWeights.Add({SourceSkinWeight, NumInfluences}, OverrideCount);
 					OverrideCount++;
 
-					if (!bInUseHighPrecisionWeights)
+					if (!bInUseHighPrecisionWeights && !bNormalizeEightBitWeights)
 					{
 						InOutSkinWeightOverrideData.BoneWeights[FirstWeightOffset] += Accumulated8BitDeviation;
 					}

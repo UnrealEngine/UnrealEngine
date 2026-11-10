@@ -627,6 +627,7 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 				BuildSettings.UnifiedBoneMap = UnifiedBoneMap;
 				BuildSettings.BuildFlags = VertexBufferBuildFlags;
 				BuildSettings.bBuildHalfEdgeBuffers = Owner->HasHalfEdgeBuffer(LODIndex);
+				BuildSettings.bNormalizeEightBitSkinWeights = SkelMeshBuildVersion >= ESkeletalMeshBuildVersion::NormalizedEightBitSkinWeights;
 
 				LODData->BuildFromLODModel(LODModel, LODInfo->VertexAttributes, BuildSettings);
 			}
