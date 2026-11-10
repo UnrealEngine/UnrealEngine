@@ -137,7 +137,8 @@ stays in the engine for testing:
      set `WASM_EMSDK_ROOT` for your login in one of two ways: add `export WASM_EMSDK_ROOT=<absolute emsdk path>` to
      `~/.profile`, or put the line `WASM_EMSDK_ROOT=<absolute emsdk path>` in a file under `~/.config/environment.d/`
      whose name ends in `.conf` (`KEY=VALUE` lines without `export`; `${HOME}` is expanded there, `~` is not). Editors
-     started from the desktop see it after the next login.
+     started from the desktop see it after the next login. `environment.d` works on GNOME and KDE Plasma; on other desktops
+     use `~/.profile`, then log out and back in.
 
 **If you use AutoSDK** (`UE_SDKS_ROOT` is set):
 
