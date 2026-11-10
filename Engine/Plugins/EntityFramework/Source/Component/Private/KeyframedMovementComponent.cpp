@@ -38,6 +38,8 @@ DECLARE_STATS_GROUP(TEXT("Verse Keyframed Movement Component"), STATGROUP_VerseK
 DECLARE_CYCLE_STAT(TEXT("Verse keyframed_movement_component KeyframeReachedCallback"), STAT_keyframed_movement_component_KeyframeReachedCallback, STATGROUP_VerseKeyframedMovementComponent);
 DECLARE_CYCLE_STAT(TEXT("Verse keyframed_movement_component MovementCompleteCallback"), STAT_keyframed_movement_component_MovementCompleteCallback, STATGROUP_VerseKeyframedMovementComponent);
 
+DEFINE_LOG_CATEGORY_STATIC(LogKeyframedMovement, Log, All);
+
 namespace KeyframedMovementComponent
 {
 	static bool bIgnoreInitialStateHaltTransform = true;
@@ -361,7 +363,15 @@ bool keyframed_movement_component::SetKeyframesInternal(TArray<TNonNullPtr<keyfr
 	// Copy all the existing keyframes
 	for (const TNonNullPtr<keyframed_movement_delta>& RelativeKeyFrame : RelativeKeyframes)
 	{
-		Keyframes.Add(RelativeKeyFrame->CreateNativeKeyframe());
+		keyframed_movement_delta_native& NativeKeyframe = Keyframes.Add_GetRef(RelativeKeyFrame->CreateNativeKeyframe());
+
+		// Verse code can bypass Duration's editor MinValue. Clamp to 0.0
+		if (!(NativeKeyframe.Duration >= 0.0))
+		{
+			UE_LOGF(LogKeyframedMovement, Warning, "keyframed_movement_component on '%ls': keyframe %d has invalid duration %f, using 0.0 instead.",
+				*GetPathName(), Keyframes.Num() - 1, NativeKeyframe.Duration);
+			NativeKeyframe.Duration = 0.0;
+		}
 	}
 
 	// Convert the rest of the relative keyframes [1..N) into absolute keyframes
@@ -573,7 +583,12 @@ void keyframed_movement_component::OnPrePhysics(float DeltaTime)
 		else
 		{
 			double WrappedCurrentAnimationTimestamp = ScaledCurrentAnimationTimestamp;
-			if (PlaybackMode == Ekeyframed_movement_playback_mode_native::Loop)
+			const bool bIsRepeatingMode = PlaybackMode == Ekeyframed_movement_playback_mode_native::Loop || PlaybackMode == Ekeyframed_movement_playback_mode_native::PingPong;
+			if (bIsRepeatingMode && !(SingleDirectionAnimationDuration > 0.0))
+			{
+				WrappedCurrentAnimationTimestamp = 0.0;
+			}
+			else if (PlaybackMode == Ekeyframed_movement_playback_mode_native::Loop)
 			{
 				WrappedCurrentAnimationTimestamp = fmod(ScaledCurrentAnimationTimestamp, SingleDirectionAnimationDuration);
 			}

@@ -78,11 +78,11 @@ BEGIN_DEFINE_SPEC(FEntityReplication_KeyframedMovementComponent, "SceneGraph.Rep
 		return Result;
 	}
 
-	TArray<TNonNullPtr<verse::keyframed_movement_delta>> MakeForwardKeyframes(verse::entity* Owner) const
+	TArray<TNonNullPtr<verse::keyframed_movement_delta>> MakeForwardKeyframes(verse::entity* Owner, double DurationSeconds = KeyframeDurationSeconds) const
 	{
 		verse::keyframed_movement_delta* Delta = NewObject<verse::keyframed_movement_delta>(Owner);
 		Delta->Transform.Init(VerseSpatialMath::CreateFromFTransform(FTransform(FQuat::Identity, FVector(1000.0, 0.0, 0.0), FVector::ZeroVector)), Delta);
-		Delta->Duration.Init(KeyframeDurationSeconds, Delta);
+		Delta->Duration.Init(DurationSeconds, Delta);
 		Delta->Easing.Init(NewObject<verse::linear_easing_function>(Delta), Delta);
 
 		TArray<TNonNullPtr<verse::keyframed_movement_delta>> Keyframes;
@@ -96,6 +96,44 @@ BEGIN_DEFINE_SPEC(FEntityReplication_KeyframedMovementComponent, "SceneGraph.Rep
 
 		ServerEntity.KeyframedMovementComponent->SetKeyframes(MakeForwardKeyframes(ServerEntity.Entity), TNonNullPtr<verse::keyframed_movement_playback_mode>(PlaybackMode));
 		ServerEntity.KeyframedMovementComponent->Play();
+	}
+
+	template<typename PlaybackModeType>
+	void PlayWithKeyframeDuration(const FTestEntity& ServerEntity, double DurationSeconds)
+	{
+		PlaybackModeType* PlaybackMode = NewObject<PlaybackModeType>(ServerEntity.Entity);
+
+		ServerEntity.KeyframedMovementComponent->SetKeyframes(MakeForwardKeyframes(ServerEntity.Entity, DurationSeconds), TNonNullPtr<verse::keyframed_movement_playback_mode>(PlaybackMode));
+		ServerEntity.KeyframedMovementComponent->Play();
+	}
+
+	/**
+	 * Plays a single keyframe of the given duration and checks that the server and the client both keep playing
+	 * and hold ExpectedTransform. A zero-length repeating animation holds a single pose rather than advancing.
+	 */
+	template<typename PlaybackModeType>
+	void TestAnimationWithKeyframeDuration(double DurationSeconds, const FTransform& ExpectedTransform)
+	{
+		FTestEntity ServerEntity = CreateServerEntity(ServerSimulation, StartTransform);
+
+		TestWorld->TickAll();
+
+		FTestEntity ClientEntity = FindClientEntity(ServerEntity, ClientId);
+		ENTITY_TEST_NOT_NULL(TEXT("Client entity exists"), ClientEntity.Entity);
+		ENTITY_TEST_NOT_NULL(TEXT("Client transform component exists"), ClientEntity.TransformComponent);
+		ENTITY_TEST_NOT_NULL(TEXT("Client keyframed movement component exists"), ClientEntity.KeyframedMovementComponent);
+
+		// From here on only the client's own animation tick can move the client entity.
+		ServerEntity.TransformComponent->DisableTransformReplication();
+
+		PlayWithKeyframeDuration<PlaybackModeType>(ServerEntity, DurationSeconds);
+
+		TestWorld->TickAll(TicksWhilePlaying);
+
+		ENTITY_TEST_TRUE(TEXT("Server animation is still playing"), ServerEntity.KeyframedMovementComponent->IsPlaying().IsSet());
+		ENTITY_TEST_TRUE(TEXT("Client animation is playing"), ClientEntity.KeyframedMovementComponent->IsPlaying().IsSet());
+		ENTITY_TEST_TRUE(TEXT("Server holds the expected pose"), ServerEntity.GetLocalTransform().Equals(ExpectedTransform));
+		ENTITY_TEST_TRUE(TEXT("Client holds the expected pose"), ClientEntity.GetLocalTransform().Equals(ExpectedTransform));
 	}
 
 	FTransform PlayThenStop(const FTestEntity& ServerEntity)
@@ -351,6 +389,27 @@ void FEntityReplication_KeyframedMovementComponent::Define()
 			TestWorld->TickAll(TicksWhilePlaying);
 
 			ENTITY_TEST_FALSE(TEXT("Client is still animating"), ClientEntity.GetLocalTransform().Equals(AfterCycle));
+		});
+	});
+
+	Describe("Invalid keyframe durations", [this]()
+	{
+		// Zero-length animations hold one pose: a loop the end of its first keyframe, a ping-pong the start pose.
+		const FTransform EndOfFirstKeyframe(StartTransform.GetTranslation() + FVector(1000.0, 0.0, 0.0));
+
+		It("Loops keyframes whose durations are all zero", [this, EndOfFirstKeyframe]()
+		{
+			TestAnimationWithKeyframeDuration<verse::loop_keyframed_movement_playback_mode>(0.0, EndOfFirstKeyframe);
+		});
+
+		It("Loops keyframes with a negative total duration", [this, EndOfFirstKeyframe]()
+		{
+			TestAnimationWithKeyframeDuration<verse::loop_keyframed_movement_playback_mode>(-1.0, EndOfFirstKeyframe);
+		});
+
+		It("Ping-pongs keyframes with a negative total duration", [this]()
+		{
+			TestAnimationWithKeyframeDuration<verse::pingpong_keyframed_movement_playback_mode>(-1.0, StartTransform);
 		});
 	});
 }
