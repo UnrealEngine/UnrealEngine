@@ -954,6 +954,13 @@ IMAGECORE_API bool DetectAlphaChannel(const FImageView & InImage);
 IMAGECORE_API void SetAlphaOpaque(const FImageView & InImage);
 
 /**
+ * Invert the alpha channel in place, if present: A becomes 1 - A (255 - A, 65535 - A for integer formats).
+ *
+ * @param InImage - The image to modify. (the FImageView is const but what it points at is not)
+ */
+IMAGECORE_API void InvertAlpha(const FImageView & InImage);
+
+/**
 	* Copies and resizes the image to a destination image with the specified size and format.
 	* Resize is done using bilinear filtering; gamma correct (light linear) by converting through RGBA32F.
 	*

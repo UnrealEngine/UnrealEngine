@@ -178,54 +178,14 @@ struct TAsyncAlphaWrite<FLinearColor> // prefer AddPreProcessorToSetAlphaOpaque
 };
 
 /**
- * A pixel preprocessor for use with FImageWriteTask::PixelPreProcessor that inverts the alpha channel as part of the threaded work
- *
- * DEPRECATED.  This is not used that I can see; if it is, make something like AddPreProcessorToSetAlphaOpaque where the implementation
- *   is in a C file and handles all formats, not a template in a header.
+ * A pixel preprocessor for use with FImageWriteTask::PixelPreProcessor that inverts the alpha channel as part of the threaded work.
+ * Handles every pixel data format through FImageCore::InvertAlpha; PixelType is ignored.
  */
-template<typename PixelType> struct TAsyncAlphaInvert;
-
-template<>
-struct TAsyncAlphaInvert<FColor>
+template<typename PixelType>
+struct UE_DEPRECATED(6.0, "TAsyncAlphaInvert is deprecated. Add a pixel preprocessor that calls FImageCore::InvertAlpha(PixelData->GetImageView()) instead.") TAsyncAlphaInvert
 {
 	void operator()(FImagePixelData* PixelData)
 	{
-		check(PixelData->GetType() == EImagePixelType::Color);
-
-		TImagePixelData<FColor>* ColorData = static_cast<TImagePixelData<FColor>*>(PixelData);
-		for (FColor& Pixel : static_cast<TImagePixelData<FColor>*>(PixelData)->Pixels)
-		{
-			Pixel.A = 255 - Pixel.A;
-		}
-	}
-};
-
-template<>
-struct TAsyncAlphaInvert<FFloat16Color>
-{
-	void operator()(FImagePixelData* PixelData)
-	{
-		check(PixelData->GetType() == EImagePixelType::Float16);
-
-		TImagePixelData<FFloat16Color>* Float16ColorData = static_cast<TImagePixelData<FFloat16Color>*>(PixelData);
-		for (FFloat16Color& Pixel : Float16ColorData->Pixels)
-		{
-			Pixel.A = FFloat16(1.f - Pixel.A.GetFloat());
-		}
-	}
-};
-
-template<>
-struct TAsyncAlphaInvert<FLinearColor>
-{
-	void operator()(FImagePixelData* PixelData)
-	{
-		check(PixelData->GetType() == EImagePixelType::Float32);
-
-		TImagePixelData<FLinearColor>* LinearColorData = static_cast<TImagePixelData<FLinearColor>*>(PixelData);
-		for (FLinearColor& Pixel : LinearColorData->Pixels)
-		{
-			Pixel.A = 1.f - Pixel.A;
-		}
+		FImageCore::InvertAlpha(PixelData->GetImageView());
 	}
 };

@@ -1742,6 +1742,56 @@ void FImageCore::SetAlphaOpaque(const FImageView & InImage)
 	} );
 }
 
+static void InvertAlpha_SingleThreaded(const FImageView & InImage)
+{
+	switch (InImage.Format)
+	{
+	case ERawImageFormat::BGRA8:
+		for (FColor & Pixel : InImage.AsBGRA8())
+		{
+			Pixel.A = 255 - Pixel.A;
+		}
+		break;
+	case ERawImageFormat::RGBA16:
+	{
+		TArrayView64<uint16> Channels = InImage.AsRGBA16();
+		for (int64 Index = 3; Index < Channels.Num(); Index += 4)
+		{
+			Channels[Index] = 0xFFFF - Channels[Index];
+		}
+		break;
+	}
+	case ERawImageFormat::RGBA16F:
+		for (FFloat16Color & Pixel : InImage.AsRGBA16F())
+		{
+			Pixel.A = FFloat16(1.f - Pixel.A.GetFloat());
+		}
+		break;
+	case ERawImageFormat::RGBA32F:
+		for (FLinearColor & Pixel : InImage.AsRGBA32F())
+		{
+			Pixel.A = 1.f - Pixel.A;
+		}
+		break;
+	default:
+		// HasAlphaChannel is checked by the caller; a new format with alpha needs a case here.
+		check(0);
+		break;
+	}
+}
+
+void FImageCore::InvertAlpha(const FImageView & InImage)
+{
+	if ( ! HasAlphaChannel(InImage.Format) )
+	{
+		return;
+	}
+
+	ImageParallelFor(TEXT("PF.InvertAlpha"),InImage,[](const FImageView & Part,int64 Row) {
+		InvertAlpha_SingleThreaded(Part);
+	} );
+}
+
 void FImageCore::TransformToWorkingColorSpace(const FImageView& InLinearImage, const FVector2d& SourceRedChromaticity, const FVector2d& SourceGreenChromaticity, const FVector2d& SourceBlueChromaticity, const FVector2d& SourceWhiteChromaticity, UE::Color::EChromaticAdaptationMethod Method, double EqualityTolerance)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Texture.TransformToWorkingColorSpace);
