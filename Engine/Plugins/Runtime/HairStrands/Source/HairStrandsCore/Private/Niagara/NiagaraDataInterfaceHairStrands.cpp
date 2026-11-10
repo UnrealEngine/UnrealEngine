@@ -540,7 +540,7 @@ void FNDIHairStrandsData::Update(
 		GlobalInterpolation = false;
 		// GetHairGroupResources() blocks on an async binding build, so skip while compiling
 		const UGroomBindingAsset* Binding = bHasValidBindingAsset ? Interface->SourceComponent->BindingAsset.Get() : nullptr;
-		if (Binding && !Binding->IsCompiling() && GroomAsset->IsGlobalInterpolationEnable(InData.GroupIndex, InData.LODIndex))
+		if (Binding && GroomAsset && !Binding->IsCompiling() && GroomAsset->IsGlobalInterpolationEnable(InData.GroupIndex, InData.LODIndex))
 		{
 			const UGroomBindingAsset::FHairGroupResources& BindingResources = Binding->GetHairGroupResources();
 			GlobalInterpolation = BindingResources.IsValidIndex(InData.GroupIndex) && BindingResources[InData.GroupIndex].SimRootResources && BindingResources[InData.GroupIndex].SimRootResources->HasAnyRBFSamples();
