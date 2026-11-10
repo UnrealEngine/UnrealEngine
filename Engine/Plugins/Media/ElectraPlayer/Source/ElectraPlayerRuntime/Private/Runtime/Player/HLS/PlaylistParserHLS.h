@@ -168,9 +168,15 @@ public:
 	bool Validate_EXT_X_DEFINE(FErrorDetail& OutError, const TUniquePtr<FElement>& InElement);
 
 private:
+	/** Returns the current character, or '\0' if the iterator is at the end of the string. */
+	static TCHAR Peek(const StringHelpers::FStringIterator& InOutIt)
+	{
+		return InOutIt ? *InOutIt : TCHAR('\0');
+	}
 	static bool IsNewline(const StringHelpers::FStringIterator& InOutIt)
 	{
-		return *InOutIt == TCHAR('\n') || *InOutIt == TCHAR('\r');
+		const TCHAR c = Peek(InOutIt);
+		return c == TCHAR('\n') || c == TCHAR('\r');
 	}
 	static bool SkipWhitespace(StringHelpers::FStringIterator& InOutIt)
 	{

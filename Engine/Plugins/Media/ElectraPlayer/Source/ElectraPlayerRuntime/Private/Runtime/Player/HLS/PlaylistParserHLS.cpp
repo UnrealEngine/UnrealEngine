@@ -237,10 +237,14 @@ FPlaylistParserHLS::EParseState FPlaylistParserHLS::ParseEXTINF(FErrorDetail& Ou
 	{
 		return EParseState::Failed;
 	}
-	const TCHAR* Remainder = InOutIt.GetRemainder();
-	int32 RemainingLength = InOutIt.GetRemainingLength();
-	SkipUntilEOL(InOutIt);
-	Title.Value = FString::ConstructFromPtrSize(Remainder, RemainingLength - InOutIt.GetRemainingLength());
+	// The iterator may already be at the end of the playlist if there is no title and no trailing newline.
+	if (InOutIt)
+	{
+		const TCHAR* Remainder = InOutIt.GetRemainder();
+		int32 RemainingLength = InOutIt.GetRemainingLength();
+		SkipUntilEOL(InOutIt);
+		Title.Value = FString::ConstructFromPtrSize(Remainder, RemainingLength - InOutIt.GetRemainingLength());
+	}
 
 	TUniquePtr<FElement> Element = MakeUnique<FElement>(EExtTag::EXTINF);
 	bHaveVariantTag = true;
@@ -313,14 +317,15 @@ FPlaylistParserHLS::EParseState FPlaylistParserHLS::ParseEXT_X_PROGRAM_DATE_TIME
 
 FPlaylistParserHLS::EParseState FPlaylistParserHLS::ParseEXT_X_STREAM_INF(FErrorDetail& OutErr, StringHelpers::FStringIterator& InOutIt)
 {
-	const TCHAR * const LineStart = InOutIt.GetRemainder();
+	// The iterator may be at the end of the playlist if there is no trailing newline, so GetRemainder() must not be called then.
+	const TCHAR * const LineStart = InOutIt ? InOutIt.GetRemainder() : nullptr;
+	const int32 LineStartRemainingLength = InOutIt.GetRemainingLength();
 	EParseState State = ParseEXT_X_Common(OutErr, InOutIt, EAttrType::List, EExtTag::EXT_X_STREAM_INF, EPlaylistTagType::MultiVariantOnly);
-	if (State != EParseState::Failed)
+	if (State != EParseState::Failed && LineStart)
 	{
 		// For the `EXT-X-STREAM-INF` tag we also store the full line (sans tag). This helps in identifying some older multivariant
 		// playlists giving the same stream inf repeatedly with different URIs, which was probably intended to indicate different CDNs.
-		const TCHAR * const LineEnd = InOutIt.GetRemainder();
-		Elements.Last()->FullLineAfterTag = FString::ConstructFromPtrSize(LineStart, LineEnd-LineStart);
+		Elements.Last()->FullLineAfterTag = FString::ConstructFromPtrSize(LineStart, LineStartRemainingLength - InOutIt.GetRemainingLength());
 	}
 	return State;
 }
@@ -429,7 +434,7 @@ bool FPlaylistParserHLS::ParseOneAttribute(FErrorDetail& OutErr, FString& OutVal
 				return false;
 			}
 			OutValue = FString::ConstructFromPtrSize(Remainder, RemainingLength - InOutIt.GetRemainingLength());
-			if (*InOutIt == TCHAR(','))
+			if (Peek(InOutIt) == TCHAR(','))
 			{
 				++InOutIt;
 			}
@@ -440,7 +445,8 @@ bool FPlaylistParserHLS::ParseOneAttribute(FErrorDetail& OutErr, FString& OutVal
 			--RemainingLength;
 			++Remainder;
 			++InOutIt;
-			const TCHAR* Str = InOutIt.GetRemainder();
+			// Do not use InOutIt.GetRemainder() here since the opening quote may have been the last character.
+			const TCHAR* Str = Remainder;
 			int32 VarSubstDepth = 0;
 			const TCHAR* SubstStart = nullptr;
 			while(InOutIt && !IsNewline(InOutIt) && *InOutIt != TCHAR('"'))
@@ -477,12 +483,12 @@ bool FPlaylistParserHLS::ParseOneAttribute(FErrorDetail& OutErr, FString& OutVal
 				return false;
 			}
 			OutValue = FString::ConstructFromPtrSize(Remainder, RemainingLength - InOutIt.GetRemainingLength());
-			if (*InOutIt == TCHAR('"'))
+			if (Peek(InOutIt) == TCHAR('"'))
 			{
 				++InOutIt;
 			}
 			SkipWhitespace(InOutIt);
-			if (*InOutIt == TCHAR(','))
+			if (Peek(InOutIt) == TCHAR(','))
 			{
 				++InOutIt;
 			}
@@ -534,7 +540,7 @@ bool FPlaylistParserHLS::ParseAttributes(FErrorDetail& OutErr, TUniquePtr<FEleme
 			}
 			Attribute.Name = FString::ConstructFromPtrSize(Remainder, RemainingLength - InOutIt.GetRemainingLength());
 			SkipWhitespace(InOutIt);
-			if (*InOutIt != TCHAR('='))
+			if (Peek(InOutIt) != TCHAR('='))
 			{
 				OutErr.SetFacility(Facility::EFacility::HLSParser).SetCode(1).SetMessage(FString::Printf(TEXT("Failed to parse attribute name")));
 				return false;
