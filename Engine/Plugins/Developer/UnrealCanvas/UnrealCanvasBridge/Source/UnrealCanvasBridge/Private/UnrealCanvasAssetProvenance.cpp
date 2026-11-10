@@ -49,6 +49,15 @@ namespace UE::UnrealCanvasBridge::Provenance::Private
 		return Standard.ImportSidecar(*Content, *Manifest, Format);
 	}
 
+	/** @return Where AssetProvenance puts File's sidecar, or empty when no provenance standard is registered. */
+	static FString SidecarPathOf(const FString& File)
+	{
+		using namespace UE::AssetProvenance;
+
+		const TOptional<FProvenanceStandardRef> Standard = IAssetProvenanceModule::Get().GetDefaultStandard();
+		return Standard ? FPaths::SetExtension(File, Standard->Standard->GetSidecarInfo().FileExtension) : FString();
+	}
+
 	static int32 AttachFromManifest(
 		const FString& ManifestFile,
 		const FString& ContentFile,
@@ -125,23 +134,14 @@ namespace UE::UnrealCanvasBridge::Provenance
 
 	bool CopySidecar(const FString& SourceFile, const FString& CopiedFile)
 	{
-		using namespace UE::AssetProvenance;
-
-		const TOptional<FProvenanceStandardRef> Standard = IAssetProvenanceModule::Get().GetDefaultStandard();
-		if (!Standard)
-		{
-			return false;
-		}
-
 		// Named as AssetProvenance names a sidecar, so its import listener finds the copy's.
-		const FString Extension = Standard->Standard->GetSidecarInfo().FileExtension;
-		const FString Sidecar = FPaths::SetExtension(SourceFile, Extension);
+		const FString Sidecar = Private::SidecarPathOf(SourceFile);
 		IFileManager& FileManager = IFileManager::Get();
-		if (!FileManager.FileExists(*Sidecar))
+		if (Sidecar.IsEmpty() || !FileManager.FileExists(*Sidecar))
 		{
 			return false;
 		}
-		if (FileManager.Copy(*FPaths::SetExtension(CopiedFile, Extension), *Sidecar) != COPY_OK)
+		if (FileManager.Copy(*Private::SidecarPathOf(CopiedFile), *Sidecar) != COPY_OK)
 		{
 			UE_LOGF(LogUnrealCanvasBridge, Warning,
 				"[UnrealCanvasProvenance] Could not copy the sidecar '%ls' for its import, so its provenance is not attached from it.",
@@ -149,6 +149,34 @@ namespace UE::UnrealCanvasBridge::Provenance
 			return false;
 		}
 		return true;
+	}
+
+	void RemoveSidecar(const FString& File)
+	{
+		const FString Sidecar = Private::SidecarPathOf(File);
+		IFileManager& FileManager = IFileManager::Get();
+		if (Sidecar.IsEmpty() || !FileManager.FileExists(*Sidecar))
+		{
+			return;
+		}
+
+		const FString Stem = FPaths::GetBaseFilename(File);
+		const FString FileName = FPaths::GetCleanFilename(File);
+		const FString SidecarName = FPaths::GetCleanFilename(Sidecar);
+		TArray<FString> SameName;
+		FileManager.FindFiles(SameName, *FPaths::Combine(FPaths::GetPath(File), Stem + TEXT(".*")), /*Files*/ true, /*Directories*/ false);
+		const bool bHasSibling = SameName.ContainsByPredicate([&Stem, &FileName, &SidecarName](const FString& Name)
+		{
+			return FPaths::GetBaseFilename(Name).Equals(Stem, ESearchCase::IgnoreCase)
+				&& !Name.Equals(FileName, ESearchCase::IgnoreCase)
+				&& !Name.Equals(SidecarName, ESearchCase::IgnoreCase);
+		});
+		if (!bHasSibling && !FileManager.Delete(*Sidecar, /*bRequireExists*/ false, /*bEvenReadOnly*/ true, /*bQuiet*/ true))
+		{
+			UE_LOGF(LogUnrealCanvasBridge, Warning,
+				"[UnrealCanvasProvenance] Could not delete the sidecar '%ls' of an earlier export, so it stays beside '%ls', whose new bytes it does not bind.",
+				*Sidecar, *File);
+		}
 	}
 
 	int32 AttachFromManifest(

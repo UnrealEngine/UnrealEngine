@@ -34,6 +34,14 @@ namespace UE::UnrealCanvasBridge::Provenance
 	bool CopySidecar(const FString& SourceFile, const FString& CopiedFile);
 
 	/**
+	 * Deletes the provenance sidecar beside File, named as AssetProvenance names a sidecar, when no other file in that
+	 * folder shares File's name: File is then the only file it can describe. A tool that has just written File calls
+	 * this, so the sidecar of its earlier bytes does not sit beside the new ones. A sibling (Chair.fbx beside Chair.glb)
+	 * may own the sidecar, so it is left.
+	 */
+	void RemoveSidecar(const FString& File);
+
+	/**
 	 * Attaches the provenance in ManifestFile to each of Assets, replacing any they carry.
 	 *
 	 * @param ManifestFile The tool's ProvenancePath argument. Empty attaches nothing.

@@ -4861,6 +4861,8 @@ FString FUnrealCanvasExportAssetTool::GetDescription() const
 	return TEXT("Exports a Static or Skeletal mesh asset from the content browser to a .glb file on disk and "
 		"returns the file path. Used by the Unreal Canvas Mesh Input node to bring an existing Unreal mesh into the "
 		"canvas (e.g. to feed the Auto-Rig node). Skeletal meshes export with skeleton + skin weights embedded. "
+		"The asset's provenance, if it has any, may be written beside the file as a .c2pa sidecar with the same name, "
+		"when the editor's export provenance is on and signing is set up. "
 		"Runs on the game thread; completes asynchronously.");
 }
 
@@ -4944,7 +4946,7 @@ void FUnrealCanvasExportAssetTool::RunAsync(
 		const FString OutPath = FPaths::Combine(OutDir, BaseName + TEXT(".glb"));
 
 		FString ErrText;
-		if (!UE::UnrealCanvasBridge::ExportMeshToGlb(Asset, OutPath, ErrText))
+		if (!UE::UnrealCanvasBridge::ExportAssetToGlb(*Asset, OutPath, ErrText))
 		{
 			// Plain-text error — the WebUI's parseExportResponse falls back to the
 			// raw text when the result isn't the success JSON, so no escaping needed.
