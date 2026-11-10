@@ -6,12 +6,16 @@ import dashboard from "horde/backend/Dashboard";
 import { testIssueColor } from "./testAutomationIssueList";
 import { handleLinkClick } from "./testAutomationLinks";
 
-export const TestIssuesTrackerButton: React.FC<{ knownIssueCount: number, unacknowledgedCount: number, onClick: () => void, href?: string }> = ({ knownIssueCount, unacknowledgedCount, onClick, href }) => {
+type TrackerButtonProps = { knownIssueCount: number, unacknowledgedCount: number, onClick: () => void, href?: string, tooltip?: string };
+
+export const TestIssuesTrackerButton: React.FC<TrackerButtonProps> = ({ knownIssueCount, unacknowledgedCount, onClick, href, tooltip }) => {
 
     const failureButtonTextColor = "#F9F9FB";
 
     const chip =
-        <TooltipHost content={`Open test issue tracker (${` ${unacknowledgedCount > 0 ? unacknowledgedCount + ' new ':''}`}${knownIssueCount > 0? knownIssueCount + ' known ':''})`}>
+        <TooltipHost content={tooltip ??
+            `Open test issue tracker (${` ${unacknowledgedCount > 0 ? unacknowledgedCount + ' new ':''}`}${knownIssueCount > 0
+                ? knownIssueCount + ' known ' : ''})`}>
             <Stack key={`ts-${knownIssueCount}-${unacknowledgedCount}`} horizontal verticalAlign='center'
                 style={{ height: 28, borderRadius: 4, overflow: 'hidden', cursor: 'pointer' }}
                 onClick={href ? undefined : onClick}>

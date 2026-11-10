@@ -2,6 +2,7 @@
 
 import { getHordeTheme } from "horde/styles/theme";
 import { getJobParams, PhaseComparisonContext } from "./phaseCompare";
+import { nearestBaseRun } from "./preflightFailures";
 import { MetadataRef, PhaseSessionResult, TestDataHandler, TestNameRef, TestPhaseStatus, TestSessionStatus } from "./testData";
 import { observer } from "mobx-react-lite";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
@@ -18,6 +19,16 @@ import { testIssueHandler, TestIssueType } from "./testIssue";
 import { ENV_PARAM, ENV_STREAM_PARAM, getTrackerUrl, ISSUES_PARAM, ISSUE_PARAM, metaKeyOf, metaLabelOf } from "./testAutomationTracker";
 
 export const comparisonContext = new PhaseComparisonContext();
+
+// the context commit's own run, else the closest earlier one
+const selectCommitRun = (history: readonly PhaseSessionResult[]): boolean => {
+    const exact = history.find(s => s.commitId === comparisonContext.commitId);
+    const run = exact ?? (comparisonContext.commitOrder !== undefined ? nearestBaseRun(history, comparisonContext.commitOrder)?.run : undefined);
+    if (!run) return false;
+    comparisonContext.setTestSesssionId(run.sessionId);
+    comparisonContext.setPhaseStatus(undefined);
+    return true;
+};
 
 const onClickItem = (session: PhaseSessionResult) => {
     comparisonContext.setTestSesssionId(session.sessionId);
@@ -116,14 +127,7 @@ export const PhaseComparisonPane: React.FC<{ test: TestNameRef, meta?: MetadataR
         const selectedMetaHistory = handler.getStatusStream(comparisonContext.streamId!)?.tests.get(test)?.sessions.get(selectedMeta)?.getPhaseSessions(phaseKey);
         if (!!selectedMetaHistory && selectedMetaHistory.length > 0) {
             // select matching commit Id
-            if (!!comparisonContext.commitId) {
-                const commitIndex = selectedMetaHistory.findIndex(s => s.commitId === comparisonContext.commitId);
-                if (commitIndex !== -1) {
-                    comparisonContext.setTestSesssionId(selectedMetaHistory[commitIndex].sessionId);
-                    comparisonContext.setPhaseStatus(undefined);
-                    return;
-                }
-            }
+            if (!!comparisonContext.commitId && selectCommitRun(selectedMetaHistory)) return;
             // select latest
             comparisonContext.setTestSesssionId(selectedMetaHistory[0].sessionId)
             return;
@@ -202,6 +206,7 @@ export const PhaseComparisonPane: React.FC<{ test: TestNameRef, meta?: MetadataR
                         if (!!test) {
                             comparisonContext.jobParams = getJobParams(test, handler);
                             comparisonContext.commitId = test.commitId;
+                            comparisonContext.commitOrder = test.commitOrder;
                             const phase = test.phases.find(p => p.key === phaseKey);
                             if (!!phase) {
                                 handler.queryPhaseSessions([phase], comparisonContext.streamId!, true)
@@ -241,15 +246,7 @@ export const PhaseComparisonPane: React.FC<{ test: TestNameRef, meta?: MetadataR
             const selectedMeta = options.find(o => o.key === comparisonContext.metaKey)!.data!.ref as MetadataRef;
             const selectedMetaHistory = streamStatus?.tests.get(test)?.sessions.get(selectedMeta)?.getPhaseSessions(phaseKey);
             if (!!selectedMetaHistory && selectedMetaHistory.length > 0) {
-                if (!!comparisonContext.commitId) {
-                    // get matching commit
-                    const commitIndex = selectedMetaHistory.findIndex(s => s.commitId === comparisonContext.commitId);
-                    if (commitIndex !== -1) {
-                        comparisonContext.setTestSesssionId(selectedMetaHistory[commitIndex].sessionId)
-                        comparisonContext.setPhaseStatus(undefined);
-                        return;
-                    }
-                }
+                if (!!comparisonContext.commitId && selectCommitRun(selectedMetaHistory)) return;
                 if (!!focusedSessionId) {
                     const focusedIndex = selectedMetaHistory.findIndex(s => s.id === focusedSessionId);
                     if (focusedIndex !== -1) {

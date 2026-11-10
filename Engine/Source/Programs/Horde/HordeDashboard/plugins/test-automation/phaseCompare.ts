@@ -30,6 +30,7 @@ export class PhaseComparisonContext {
     reset() {
         this.isEnable = false;
         this.commitId = undefined;
+        this.commitOrder = undefined;
         this.metaKey = undefined;
         this.streamId = undefined;
         this.isLoadingPhase = false;
@@ -69,7 +70,9 @@ export class PhaseComparisonContext {
     }
 
     setEnable() {
+        if (this.isEnable) return;
         this.isEnable = true;
+        this.setUpdated();
     }
 
     @action
@@ -87,6 +90,7 @@ export class PhaseComparisonContext {
     isEnable: boolean = false;
     isLoadingPhase: boolean = false;
     commitId?: string;
+    commitOrder?: number;
     metaKey?: string;
     streamId?: string;
     phaseStatus?: TestPhaseStatus;

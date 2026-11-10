@@ -459,6 +459,10 @@ export abstract class TestPhaseStatus implements IPhaseFilter {
         return this._sessionDetails.commitId;
     }
 
+    get commitOrder() {
+        return this._sessionDetails.commitOrder;
+    }
+
     get streamId() {
         return this._sessionDetails.streamId;
     }

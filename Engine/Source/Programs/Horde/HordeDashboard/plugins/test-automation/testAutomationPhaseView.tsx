@@ -1,19 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { IconButton, Stack, Text, Spinner, SpinnerSize, Link, FontIcon, DefaultButton, TooltipHost, Icon, ITag, TagPicker, IPickerItemProps, Label, List } from "@fluentui/react";
-import { useState, useEffect, useCallback, useRef, memo, useMemo } from "react";
+import { useState, useEffect, useCallback, useRef, memo, useMemo, ReactNode } from "react";
 import { observer } from "mobx-react-lite";
+import { reaction } from "mobx";
 import { TestDataHandler, TestSessionDetails, TestPhaseStatus, MetadataRef, TestNameRef } from "./testData";
 import { TestNameHoverCard } from "./testNameHoverCard";
 import { TestPhaseOutcome } from './api';
-import { getSessionHref, handleLinkClick } from "./testAutomationLinks";
-import { getSummaryUrl, getTrackerUrl, ISSUES_PARAM, ISSUE_PARAM } from "./testAutomationTracker";
+import { getPhaseViewUrl, getSessionHref, handleLinkClick } from "./testAutomationLinks";
+import { COMPARE_PARAM, getSummaryUrl, getTrackerUrl, ISSUES_PARAM, ISSUE_PARAM, PREFLIGHT_FAILURE_PARAM, PREFLIGHT_FAILURES_PARAM, sessionTrackerTarget } from "./testAutomationTracker";
 import dashboard from "horde/backend/Dashboard";
 import { ChangeButton } from "horde/components/ChangeButton";
 import { getShortNiceTime, msecToElapsed } from "horde/base/utilities/timeUtils";
 import { getHordeTheme } from "horde/styles/theme";
 import { GetArtifactResponse } from "horde/backend/Api";
-import { CheckListOption, CircularList, getPhaseSessionStatusColor, phaseFiltersContext, PhaseHistoryGraphWidget, PhasesStatusPie, styles, tagColors, testViewIcons, TestViewType } from "./testAutomationCommon";
+import { CheckListOption, CircularList, getPhaseSessionStatusColor, phaseFiltersContext, PhaseHistoryGraphWidget, PhasesStatusPie, styles, tagColors, testViewIcons, TestViewType, isFailureOutcome } from "./testAutomationCommon";
 import { projectStore } from "horde/backend/ProjectStore";
 import { JobArtifactsModal } from "horde/components/artifacts/ArtifactsModal";
 import { getJobParams, JobContext } from "./phaseCompare";
@@ -23,6 +24,18 @@ import { EventEntry } from "./testEventsModel";
 import { KnownTestIssueHoverCard, testIssueColor } from "./testAutomationIssueList";
 import { testIssueHandler } from "./testIssue";
 import { TestIssuesTrackerButton } from "./testIssuesTrackerButton";
+import { PreflightFailuresModal, toPreflightPhaseInputs, useTestPhases } from "./testAutomationPreflightFailures";
+import { groupPreflightFailures, summarizePreflightFailures } from "./preflightFailures";
+
+export const sessionTitle = (name: string, meta?: string): string => meta ? `${name} - ${meta}` : name;
+
+// minWidth 0 lets the flex column shrink below its nowrap content so the ellipsis can engage
+export const PhaseViewTitle = ({ title, children }: { title: string, children?: ReactNode }) => {
+    return <Stack style={{ paddingLeft: 8, minWidth: 0 }} tokens={{ childrenGap: 5 }}>
+        <Text title={title} style={{ fontSize: 16, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{title}</Text>
+        {children}
+    </Stack>;
+};
 
 const PhaseHistoryPane: React.FC<{ test: TestNameRef, meta?: MetadataRef, phaseKey: string, streamId?: string, sessionId?: string, handler: TestDataHandler, onClickCompare: () => void }> = memo(observer(({test, meta, phaseKey, streamId, sessionId, handler, onClickCompare}) => {
 
@@ -70,24 +83,50 @@ const PhaseHistoryPane: React.FC<{ test: TestNameRef, meta?: MetadataRef, phaseK
             </Stack>
 }));
 
+const consumeCompareFlag = (handler: TestDataHandler) => {
+    if (!handler.getSearchParam(COMPARE_PARAM)) return;
+    comparisonContext.setEnable();
+    // one-shot flag, so a reload after closing the pane does not reopen it
+    handler.removeSearchParam(COMPARE_PARAM, true);
+};
+
+// phases whose load effect finished; a flag seen before that is consumed by the load itself
+const loadedPhases = new WeakSet<TestPhaseStatus>();
+
 const TestPhaseExpandPane: React.FC<{ phase: TestPhaseStatus, onEventsLoaded?: (events: EventEntry[]) => void, handler: TestDataHandler }> = memo(observer(({ phase, onEventsLoaded, handler }) => {
     const [loadingPhaseSession, setLoadingPhaseSession] = useState<boolean>(false);
     const [comparison, setComparison] = useState<boolean>(comparisonContext.isEnable);
 
     useEffect(() => {
+        // an open phase never reruns this effect, so react to the flag and to an in-memory enable too
+        const stopFlag = reaction(() => { handler.subscribeToSearch(); return !!handler.getSearchParam(COMPARE_PARAM); }, flag => {
+            if (flag && loadedPhases.has(phase)) {
+                consumeCompareFlag(handler);
+                setComparison(true);
+            }
+        });
+        const stopEnable = reaction(() => { comparisonContext.subscribe(); return comparisonContext.isEnable; }, enabled => {
+            if (enabled) setComparison(true);
+        });
         // query phase data
         if (!handler.queryLoading && !handler.subQueryLoading) {
             setLoadingPhaseSession(true);
             handler.queryPhaseSessions([phase], phase.streamId).then(() => {
-                if (!phase.testSession && !comparisonContext.isEnable) {
+                // an open compare pane keeps the user's choice; a closed one is refreshed for this preflight
+                if (!phase.testSession && (!comparisonContext.isEnable || !comparisonContext.commitId)) {
                     // if no test session associated with this phase in history, it should be a preflight.
                     // we are going to prefill the commitId in the comparison context with the preflight base commit id.
                     comparisonContext.commitId = phase.commitId;
+                    // commit order lets the compare pane fall back to the nearest earlier run
+                    comparisonContext.commitOrder = phase.commitOrder;
                 }
+                consumeCompareFlag(handler);
                 setComparison(comparisonContext.isEnable);
                 setLoadingPhaseSession(false);
+                loadedPhases.add(phase);
             });
         }
+        return () => { stopFlag(); stopEnable(); };
     }, [phase, handler.subQueryLoading, handler.queryLoading]);
 
     return <Stack style={{overflow: 'hidden'}} grow>
@@ -330,7 +369,7 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
     handler.subscribeToSearch();
 
     const updateFilter = useCallback((phases: TestPhaseStatus[]) => {
-        const failures = phases.filter((p) => p.outcome !== TestPhaseOutcome.Success && p.outcome !== TestPhaseOutcome.NotRun && p.outcome !== TestPhaseOutcome.Skipped).map((p) => p.key) ?? [];
+        const failures = phases.filter((p) => isFailureOutcome(p.outcome)).map((p) => p.key) ?? [];
         failureCursor.current = new CircularList(failures);
         failureCursor.current.setCursor(selectedPhase.current?.key);
         const interrupted = phases.filter((p) => p.outcome === TestPhaseOutcome.Interrupted).map((p) => p.key) ?? [];
@@ -386,6 +425,11 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
         return { knownIssueCount: knownIssues.length, unacknowledgedCount: unacknowledged.length };
     })();
 
+    const onDismissPreflight = useCallback(() => {
+        handler.removeSearchParam(PREFLIGHT_FAILURES_PARAM);
+        handler.removeSearchParam(PREFLIGHT_FAILURE_PARAM);
+    }, [handler]);
+
     const onPagesUpdated = useCallback(() => {
         if (!focusPhase) return;
         const phaseIndex = filteredPhases.findIndex((phase) => phase.key === focusPhase);
@@ -436,9 +480,42 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
     const failureText = failureEnabled ? failureCursor.current!.length.toString() : "No";
 
     const interruptedEnabled = !!interruptedCursor.current?.length;
+
+    const issueIndex = testIssueHandler.indexUpdated;
+    // the chip needs the phase refs without the pane having been opened
+    const phasesLoadedTick = useTestPhases(handler, sessionDetails?.preflightCommitId ? sessionDetails : undefined);
+    const testPhases = sessionDetails?.test?.phases;
+    const preflightCounts = useMemo(() => {
+        void issueIndex;
+        void testPhases;
+        void phasesLoadedTick;
+        if (!sessionDetails?.preflightCommitId) return { knownIssueCount: 0, unacknowledgedCount: 0 };
+        const issues = sessionDetails.test ? testIssueHandler.getAllIssuesByTestId(sessionDetails.test.id) : [];
+        const counts = summarizePreflightFailures(groupPreflightFailures(toPreflightPhaseInputs(sessionDetails.phases, sessionDetails.test), issues));
+        return { knownIssueCount: counts.knownIssueCount, unacknowledgedCount: counts.newCount };
+    }, [sessionDetails, issueIndex, testPhases, phasesLoadedTick]);
+
+    // the preflight pane copes without a test, so only CI needs one for the chip
+    const showTracker = !!sessionDetails?.test || !!sessionDetails?.preflightCommitId;
+    const trackerTarget = showTracker && sessionDetails ? sessionTrackerTarget({
+        preflight: !!sessionDetails.preflightCommitId,
+        hasFailure: failureEnabled || interruptedEnabled,
+        historyCounts: trackerCounts,
+        preflightCounts
+    }) : undefined;
     const warningEnabled = !!warningCursor.current?.length;
 
     const testId = sessionDetails?.test?.id ?? testDataId;
+
+    const chip = sessionDetails?.preflightCommitId ? {
+        tooltip: 'Open preflight issue tracker',
+        href: `${getPhaseViewUrl(testDataId)}&${PREFLIGHT_FAILURES_PARAM}=1`,
+        onClick: () => handler.setSearchParam(PREFLIGHT_FAILURES_PARAM, '1')
+    } : {
+        tooltip: undefined,
+        href: sessionDetails?.test ? getTrackerUrl({ testId: sessionDetails.test.id, sessionId: testDataId }) : undefined,
+        onClick: () => sessionDetails?.test && handler.setSearchParam(ISSUES_PARAM, sessionDetails.test.id)
+    };
 
     return <Stack style={{width: '100%', height: '100%'}}>
                 {!!jobArtifacts && jobContext?.job?.id && jobContext?.step?.id &&
@@ -448,6 +525,9 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
                             setJobArtifacts(undefined);
                             handler.removeSearchParam('artifactPath');
                         }}/>
+                }
+                {!!sessionDetails?.preflightCommitId && !!handler.getSearchParam(PREFLIGHT_FAILURES_PARAM) &&
+                    <PreflightFailuresModal sessionDetails={sessionDetails} handler={handler} onDismiss={onDismissPreflight} />
                 }
                 {!sessionDetails && handler.testDataQueryLoading &&
                         <Stack horizontalAlign='center' style={{ padding: 12 }} tokens={{ childrenGap: 10 }}>
@@ -465,8 +545,7 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
                 {!!sessionDetails &&
                     <Stack grow tokens={{childrenGap: 3}} style={{height: '100%'}}>
                         <Stack horizontal verticalAlign="start" tokens={{childrenGap: 10}}>
-                            <Stack style={{ paddingLeft: 8}} tokens={{childrenGap: 5}}>
-                                <Text style={{ fontSize: 16, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{`${sessionDetails.name} - ${metaString}`}</Text>
+                            <PhaseViewTitle title={sessionTitle(sessionDetails.name, metaString)}>
                                 <Stack style={{ paddingLeft: 8 }} horizontal verticalAlign="center" tokens={{childrenGap: 8}}>
                                     <a href={getSummaryUrl(sessionDetails.streamId)} title="Open the summary for this stream" style={{ textDecoration: 'none', color: 'inherit' }}
                                         onClick={(ev) => handleLinkClick(ev, () => {
@@ -500,7 +579,7 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
                                         </Link></TestNameHoverCard>
                                     }
                                 </Stack>
-                            </Stack>
+                            </PhaseViewTitle>
 
                             <Stack grow />
 
@@ -558,10 +637,12 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
                                 </Stack>
                             }
 
-                            {!!sessionDetails.test && (failureEnabled || interruptedEnabled) &&
+                            {showTracker && !!trackerTarget &&
                                 <Stack horizontal verticalAlign='center' style={{ height: '100%' }}>
                                     <Stack horizontal verticalAlign='center' style={{}}>
-                                        <TestIssuesTrackerButton knownIssueCount={trackerCounts.knownIssueCount} unacknowledgedCount={trackerCounts.unacknowledgedCount} href={getTrackerUrl({ testId: sessionDetails.test.id, sessionId: testDataId })} onClick={() => handler.setSearchParam(ISSUES_PARAM, sessionDetails.test!.id)} />
+                                        <TestIssuesTrackerButton knownIssueCount={trackerTarget.knownIssueCount}
+                                            unacknowledgedCount={trackerTarget.unacknowledgedCount}
+                                            tooltip={chip.tooltip} href={chip.href} onClick={chip.onClick} />
                                     </Stack>
                                 </Stack>
                             }

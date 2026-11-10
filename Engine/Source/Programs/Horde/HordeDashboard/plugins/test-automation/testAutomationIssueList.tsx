@@ -22,7 +22,7 @@ import { TestIssueContext, issueStyles, getCustomClasses, issueListHeaderHeight,
 import { settlePending } from "./issuePins";
 import { planIssueRowClick } from "./issueRowClick";
 
-const onRenderDetailsHeader: IRenderFunction<IDetailsHeaderProps> = (props, defaultRender) => {
+export const onRenderDetailsHeader: IRenderFunction<IDetailsHeaderProps> = (props, defaultRender) => {
     if (!props || !defaultRender) {
         return null;
     }
@@ -48,21 +48,21 @@ const findScrollableAncestor = (from: HTMLElement, boundary: HTMLElement): HTMLE
     return null;
 };
 
-const onRenderRowFactory = (
-    isSelected: (item: TestIssueType) => boolean,
-    onClick?: (item?: TestIssueType) => void,
+export const onRenderRowFactory = <T extends { key?: string | number } = TestIssueType>(
+    isSelected: (item: T) => boolean,
+    onClick?: (item?: T) => void,
     registerRow?: (key: string, el: HTMLElement | null) => void
 ) => {
     const onRenderRow: IRenderFunction<IDetailsRowProps> = (props, defaultRender) => {
         if (!props || !defaultRender) {
             return null;
         }
-        const item = props.item as TestIssueType;
+        const item = props.item as T;
         const isAlt = props.itemIndex % 2 === 0;
         const theme = getHordeTheme();
         const highlightColor = isAlt? theme.palette.neutralLighter:theme.palette.themeLight;
         return (
-            <div ref={(el) => { registerRow?.(item.key, el); }}>
+            <div ref={(el) => { registerRow?.(item.key as string, el); }}>
                 <Stack onClick={(ev: React.MouseEvent) => {
                     const el = ev.target as HTMLElement;
                     const plan = planIssueRowClick({

@@ -19,6 +19,10 @@ import { NO_OTHER_STREAM_TEXT, streamMenuItems } from "./streamMenu";
 
 import * as d3 from "d3";
 
+// fingerprints on passed phases are stale and must not count
+export const isFailureOutcome = (outcome: TestPhaseOutcome) =>
+    outcome !== TestPhaseOutcome.Success && outcome !== TestPhaseOutcome.NotRun && outcome !== TestPhaseOutcome.Skipped;
+
 export type PhaseSessionCallback = (session: PhaseSessionResult) => void;
 
 export const styles = {

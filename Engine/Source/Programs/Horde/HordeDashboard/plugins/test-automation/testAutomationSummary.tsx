@@ -228,7 +228,7 @@ type ChipTagProps = {
     chipRef?: (el: HTMLElement | null) => void, onMouseEnter?: () => void, onMouseLeave?: () => void, href?: string
 };
 
-const ChipTag: React.FC<ChipTagProps> = observer(({ text, cueColor, outcomeColor, title, onClick, style, chipRef, onMouseEnter, onMouseLeave, href }) => {
+export const ChipTag: React.FC<ChipTagProps> = observer(({ text, cueColor, outcomeColor, title, onClick, style, chipRef, onMouseEnter, onMouseLeave, href }) => {
     // left border = new/known cue, tinted background = outcome, with a gap between them
     const tone: React.CSSProperties = {
         ...(cueColor ? { borderColor: cueColor } : {}),

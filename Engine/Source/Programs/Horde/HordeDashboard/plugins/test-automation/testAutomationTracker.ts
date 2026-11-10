@@ -1,10 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+import type { PreflightNavInfo } from './testAutomationUserStorage';
+
 export const ISSUES_PARAM = 'issues';
 export const ISSUE_PARAM = 'issue';
+export const PREFLIGHT_FAILURES_PARAM = 'failures';
+export const PREFLIGHT_FAILURE_PARAM = 'failure';
+export const COMPARE_PARAM = 'compare';
 export const ENV_PARAM = 'env';
 export const ENV_STREAM_PARAM = 'envstream';
 export const LEGACY_ISSUES_FLAG = '1';
+
+// the search params decoder splits on '~', so a key containing one comes back as an array
+export const searchParamString = (value: string | string[] | null | undefined): string | undefined =>
+    Array.isArray(value) ? value.join('~') : value ?? undefined;
 
 export type IssuesParamResolution = { issues?: string, changed: boolean };
 
@@ -68,6 +77,13 @@ export const trackerHostKind = (input: { sessionId?: string, sessionLoaded: bool
     return input.grid ? 'grid' : 'summary';
 };
 
+export type Counts = { knownIssueCount: number, unacknowledgedCount: number };
+
+export const sessionTrackerTarget = (input: { preflight: boolean, hasFailure: boolean, historyCounts: Counts, preflightCounts: Counts }): Counts | undefined => {
+    if (!input.hasFailure) return undefined;
+    return input.preflight ? input.preflightCounts : input.historyCounts;
+};
+
 // a URL key is external unless the panel shows it or it is the pre-write key the panel's own write has yet to replace
 export const initialIssueKeyFor = (input: { urlKey?: string, selectedKey?: string, staleKey?: { key?: string } }): string | undefined => {
     if (input.urlKey === undefined || input.urlKey === input.selectedKey) return undefined;
@@ -87,3 +103,9 @@ export const savedFilterValues = (current: ReadonlyMap<string, Set<string>>, see
     });
     return saved;
 };
+
+// URL wins; the saved key only applies to the session it was saved for
+export function initialFailureKey(urlKey: string | undefined, saved: PreflightNavInfo | undefined, testDataId: string): string | undefined {
+    if (urlKey) return urlKey;
+    return saved?.testDataId === testDataId ? saved.failureKey : undefined;
+}
