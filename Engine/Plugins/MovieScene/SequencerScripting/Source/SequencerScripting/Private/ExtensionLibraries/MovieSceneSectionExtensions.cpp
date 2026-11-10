@@ -24,6 +24,7 @@
 #include "KeysAndChannels/MovieSceneScriptingActorReference.h"
 #include "KeysAndChannels/MovieSceneScriptingObjectPath.h"
 #include "KeysAndChannels/MovieSceneScriptingParticle.h"
+#include "KeysAndChannels/MovieSceneScriptingAudioTrigger.h"
 #include "Math/Range.h"
 #include "Misc/FrameNumber.h"
 #include "Misc/FrameRate.h"
@@ -1205,7 +1206,7 @@ TArray<UMovieSceneScriptingChannel*> UMovieSceneSectionExtensions::GetAllChannel
 
 	// ToDo: This isn't a great way of collecting all of the channel types and instantiating the correct UObject for it
 	// but given that we're already hard-coding the UObject implementations... We currently support the following channel
-	// types: Bool, Byte, Float, Double, Integer, String, Text, Event, ActorReference
+	// types: Bool, Byte, Float, Double, Integer, String, Text, Event, ActorReference, AudioTrigger
 	TWeakObjectPtr<UMovieSceneSequence> Sequence = Section->GetTypedOuter<UMovieSceneSequence>();
 	GetScriptingChannelsForChannel<FMovieSceneBoolChannel, UMovieSceneScriptingBoolChannel>(ChannelProxy, Sequence, Section, Channels);
 	GetScriptingChannelsForChannel<FMovieSceneByteChannel, UMovieSceneScriptingByteChannel>(ChannelProxy, Sequence, Section, Channels);
@@ -1219,6 +1220,7 @@ TArray<UMovieSceneScriptingChannel*> UMovieSceneSectionExtensions::GetAllChannel
 	GetScriptingChannelsForChannel<FMovieSceneObjectPathChannel, UMovieSceneScriptingObjectPathChannel>(ChannelProxy, Sequence, Section, Channels);
 	GetScriptingChannelsForChannel<FMovieSceneParticleChannel, UMovieSceneScriptingParticleChannel>(ChannelProxy, Sequence, Section, Channels);
 	GetScriptingChannelsForChannel<FMovieSceneCameraShakeSourceTriggerChannel, UMovieSceneScriptingCameraShakeSourceTriggerChannel>(ChannelProxy, Sequence, Section, Channels);
+	GetScriptingChannelsForChannel<FMovieSceneAudioTriggerChannel, UMovieSceneScriptingAudioTriggerChannel>(ChannelProxy, Sequence, Section, Channels);
 	// A time warp channel is a double channel with a time domain, so it is keyed through the double wrapper.
 	GetScriptingChannelsForChannel<FMovieSceneTimeWarpChannel, UMovieSceneScriptingDoubleChannel>(ChannelProxy, Sequence, Section, Channels);
 	
@@ -1271,6 +1273,7 @@ TArray<UMovieSceneScriptingChannel*> UMovieSceneSectionExtensions::GetChannelsBy
 	else if (ChannelType == UMovieSceneScriptingObjectPathChannel::StaticClass()) { GetScriptingChannelsForChannel<FMovieSceneObjectPathChannel, UMovieSceneScriptingObjectPathChannel>(ChannelProxy, Sequence, Section, Channels); }
 	else if (ChannelType == UMovieSceneScriptingParticleChannel::StaticClass()) { GetScriptingChannelsForChannel<FMovieSceneParticleChannel, UMovieSceneScriptingParticleChannel>(ChannelProxy, Sequence, Section, Channels); }
 	else if (ChannelType == UMovieSceneScriptingCameraShakeSourceTriggerChannel::StaticClass()) { GetScriptingChannelsForChannel<FMovieSceneCameraShakeSourceTriggerChannel, UMovieSceneScriptingCameraShakeSourceTriggerChannel>(ChannelProxy, Sequence, Section, Channels); }
+	else if (ChannelType == UMovieSceneScriptingAudioTriggerChannel::StaticClass()) { GetScriptingChannelsForChannel<FMovieSceneAudioTriggerChannel, UMovieSceneScriptingAudioTriggerChannel>(ChannelProxy, Sequence, Section, Channels); }
 	else
 	{
 		FFrame::KismetExecutionMessage(TEXT("Unsupported ChannelType for FindChannelsByType!"), ELogVerbosity::Error);
@@ -1345,6 +1348,10 @@ UMovieSceneScriptingChannel* UMovieSceneSectionExtensions::GetChannel(UMovieScen
 	else if (ChanneHandle.GetChannelTypeName() == FMovieSceneCameraShakeSourceTriggerChannel::StaticStruct()->GetFName())
 	{
 		return GetScriptingChannelForChannel<FMovieSceneCameraShakeSourceTriggerChannel, UMovieSceneScriptingCameraShakeSourceTriggerChannel>(MovieSceneChannel, ChannelProxy, ChanneHandle, Sequence, Section, ChannelName);
+	}
+	else if (ChanneHandle.GetChannelTypeName() == FMovieSceneAudioTriggerChannel::StaticStruct()->GetFName())
+	{
+		return GetScriptingChannelForChannel<FMovieSceneAudioTriggerChannel, UMovieSceneScriptingAudioTriggerChannel>(MovieSceneChannel, ChannelProxy, ChanneHandle, Sequence, Section, ChannelName);
 	}
 	else if (ChanneHandle.GetChannelTypeName() == FMovieSceneTimeWarpChannel::StaticStruct()->GetFName())
 	{
