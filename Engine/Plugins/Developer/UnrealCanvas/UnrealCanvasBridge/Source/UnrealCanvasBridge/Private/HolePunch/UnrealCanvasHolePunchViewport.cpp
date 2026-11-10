@@ -7,6 +7,7 @@
 #include "Animation/DebugSkelMeshComponent.h"
 #include "Cache/UnrealCanvasAssetConversionCache.h"
 #include "CameraController.h"
+#include "CanvasTypes.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/MeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -572,6 +573,13 @@ public:
 		{
 			RequestRealTimeFrames(2);
 		}
+		// A viewport that cannot draw (never sized, every window hidden) must not hold its content back for good.
+		if (IsFirstDrawPending() && FPlatformTime::Seconds() - PendingReadySinceSeconds > FirstDrawWaitSeconds)
+		{
+			UE_LOGF(LogUnrealCanvasHolePunchView, Log, "punch: no frame drawn %.0f ms after content was ready, showing it anyway",
+				(FPlatformTime::Seconds() - PendingReadySinceSeconds) * 1000.0);
+			PublishContentReady();
+		}
 		FEditorViewportClient::Tick(DeltaSeconds);
 		ProcessContent(DeltaSeconds);
 		RefitOnResize();
@@ -587,6 +595,18 @@ public:
 		FollowLeaderCamera();
 		FollowLinkedCamera();
 		FEditorViewportClient::Draw(InViewport, Canvas);
+		// The render target now holds this content, so the punch may show it. Revealed any earlier, it shows the
+		// last frame drawn, which is the previous content (a card showing the mesh of the card selected before it).
+		// A hit-proxy pass (mouse picking) or a draw into another viewport (a high-resolution screenshot) leaves
+		// that target as it was.
+		if (InViewport == Viewport && !Canvas->IsHitTesting())
+		{
+			bContentDrawn = true;
+			if (IsFirstDrawPending())
+			{
+				PublishContentReady();
+			}
+		}
 	}
 
 	/** Linked surfaces (same link key) share one camera with no leader: a
@@ -722,6 +742,8 @@ public:
 	 *  too, so an earlier failure of the same signature no longer stands. */
 	void ResetContentReady()
 	{
+		PendingReadySig.Reset();
+		bContentDrawn = false;
 		if (UUnrealCanvasHolePunchBinding* B = OwnedBinding())
 		{
 			B->ClearContentReady();
@@ -731,6 +753,13 @@ public:
 		{
 			EB->SetSlotContentState(Slot, ClientId, CurrentSig, false);
 		}
+	}
+
+	/** Content is applied and waits for its first frame before it counts as ready. The viewport keeps drawing
+	 *  meanwhile, hidden or not (SUnrealCanvasHolePunchViewport::IsVisible). */
+	bool IsFirstDrawPending() const
+	{
+		return !PendingReadySig.IsEmpty();
 	}
 
 	/** All content reaction lives here, invoked from Tick AND from the
@@ -1541,6 +1570,12 @@ public:
 				return;
 			}
 		}
+		// The no-draw fallback reports content ready with no frame of it in the render target yet.
+		if (!bContentDrawn)
+		{
+			Done(FString());
+			return;
+		}
 		// Scene RT pixels (Slate widget screenshots crop wrong inside the
 		// punch's constraint-canvas geometry). The toolbar is not in the RT —
 		// which is fine because inline punches hide the toolbar entirely, so
@@ -1702,22 +1737,20 @@ private:
 		}
 	}
 
-	/** Mark the binding's content-ready channel for the current signature:
-	 *  the curtain and punch visibility gate on it. Also the single restore
+	/** The current signature's content is applied: the binding's content-ready
+	 *  channel, which the curtain and punch visibility gate on, says so once a
+	 *  frame of it is drawn (PublishContentReady). Also the single restore
 	 *  point for per-content camera memory: every content-becomes-ready site
 	 *  passes through here AFTER its default framing, so a remembered camera
 	 *  (the user's own, saved when they navigated away) wins over it. */
 	void MarkContentReady()
 	{
 		bAdoptLinkedCamera = true;
-		if (UUnrealCanvasHolePunchBinding* B = OwnedBinding())
-		{
-			B->SetContentReadySignature(CurrentSig);
-		}
-		else if (UUnrealCanvasHolePunchBinding* EB = ExtraBinding())
-		{
-			EB->SetSlotContentState(Slot, ClientId, CurrentSig, true);
-		}
+		PendingReadySig = CurrentSig;
+		PendingReadySinceSeconds = FPlatformTime::Seconds();
+		bContentDrawn = false;
+		// The content may land while the punch is hidden, and with the app in the background realtime is off.
+		Invalidate();
 		if (const FSavedCamera* Cam = SavedCameras.Find(CurrentSig))
 		{
 			// A saved camera is a plain view, also when content lands during an orbit drag.
@@ -1727,6 +1760,30 @@ private:
 			SetLookAtLocation(Cam->LookAt);
 			AimPivotAheadInOrbit();
 		}
+	}
+
+	/** The pending content's first frame is drawn, or it waited too long: mark the binding's content-ready
+	 *  channel. Content that newer content replaced is dropped instead: not every signature change goes through
+	 *  ResetContentReady (an unknown view kind is marked failed). */
+	void PublishContentReady()
+	{
+		const bool bSuperseded = PendingReadySig != CurrentSig;
+		PendingReadySig.Reset();
+		if (bSuperseded)
+		{
+			return;
+		}
+		if (UUnrealCanvasHolePunchBinding* B = OwnedBinding())
+		{
+			B->SetContentReadySignature(CurrentSig);
+		}
+		else if (UUnrealCanvasHolePunchBinding* EB = ExtraBinding())
+		{
+			EB->SetSlotContentState(Slot, ClientId, CurrentSig, true);
+		}
+		// It shows from now on, so what streams in over its first frames (Nanite pages, a splat's GPU data) keeps
+		// drawing after the reveal too.
+		NewContentDrawUntilSeconds = FPlatformTime::Seconds() + NewContentDrawSeconds;
 	}
 
 	/** The page keeps the camera of the still it shows for this content, and
@@ -2006,6 +2063,13 @@ private:
 	/** How long new content keeps the viewport drawing when it is not realtime, and until when. */
 	static constexpr double NewContentDrawSeconds = 1.0;
 	double NewContentDrawUntilSeconds = 0.0;
+	/** The signature whose content is applied and waits for its first frame (MarkContentReady), and since when. */
+	FString PendingReadySig;
+	double PendingReadySinceSeconds = 0.0;
+	/** How long applied content waits for a frame before it is reported ready anyway. */
+	static constexpr double FirstDrawWaitSeconds = 0.5;
+	/** A frame of the current content is in the render target, which CaptureFrame reads. */
+	bool bContentDrawn = false;
 	UStaticMeshComponent* MeshComponent = nullptr; // PLACEHOLDER ball only (content components are handler-owned)
 	/** Display handlers, registry-built (Topic 2). Content components and
 	 *  keep-alive references live inside them. */
@@ -2142,6 +2206,11 @@ FMargin SUnrealCanvasHolePunchViewport::GetRenderInsets() const
 	return FMargin(
 		FMath::Max(0.0, TopLeft.X), FMath::Max(0.0, TopLeft.Y),
 		FMath::Max(0.0, Size.X - BottomRight.X), FMath::Max(0.0, Size.Y - BottomRight.Y));
+}
+
+bool SUnrealCanvasHolePunchViewport::IsVisible() const
+{
+	return SEditorViewport::IsVisible() || (Client.IsValid() && Client->IsFirstDrawPending());
 }
 
 void SUnrealCanvasHolePunchViewport::OnFocusViewportToSelection()

@@ -80,6 +80,10 @@ public:
 	virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual FReply OnKeyChar(const FGeometry& MyGeometry, const FCharacterEvent& InCharacterEvent) override;
 
+	/** Also while the client's new content waits for its first frame: the editor ticks and draws only visible
+	 *  viewports, and the punch stays hidden until that frame is drawn. */
+	virtual bool IsVisible() const override;
+
 protected:
 	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
 
