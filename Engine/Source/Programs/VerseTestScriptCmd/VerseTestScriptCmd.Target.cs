@@ -64,8 +64,6 @@ public class VerseTestScriptCmdTarget : TargetRules
 			GlobalDefinitions.Add("ALLOW_LOG_FILE=1");
 		}
 		
-		GlobalDefinitions.Add("PROPERTY_INIT_STATE_TRACKING_ENABLE_DEFAULT=0");
-
 		GlobalDefinitions.Add("UNIX_PLATFORM_FILE_SPEEDUP_FILE_OPERATIONS=1");
 
 		// Disable crashreporter to improve startup time.

@@ -128,13 +128,8 @@ static FAutoConsoleVariableRef CVarAllowParseObjectLoading(
 	ECVF_Default
 );
 
-#ifndef PROPERTY_INIT_STATE_TRACKING_ENABLE_DEFAULT
-#define PROPERTY_INIT_STATE_TRACKING_ENABLE_DEFAULT 1
-#endif
 #if WITH_EDITORONLY_DATA
-// We disable the activation of property initialization tracking when PROPERTY_INIT_STATE_TRACKING_ENABLE_DEFAULT is 0.
-// This is a workaround for an AutoRTFM issue with the lifetime of static local variables.
-bool bUseAnnotationsForPropertyInitializedStateTracking = PROPERTY_INIT_STATE_TRACKING_ENABLE_DEFAULT;
+bool bUseAnnotationsForPropertyInitializedStateTracking = true;
 FAutoConsoleVariableRef CVarUseAnnotationBasedPropertyInitializedStateTracking(
 	TEXT("AnnotationBasedPropertyInitStateTracking"),
 	bUseAnnotationsForPropertyInitializedStateTracking,
