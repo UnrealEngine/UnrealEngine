@@ -1797,6 +1797,9 @@ void FGeometryCollection::Init(FGeometryCollection* Collection, const TArray<flo
 		for (int32 Idx = 0; Idx < NumNewVertices; ++Idx)
 		{
 			Normals[Idx] = (VertexNormals[Idx] / 3.f).GetSafeNormal();
+			// Vertices without a triangle get no tangent below
+			TangentU[Idx] = FVector3f::ZeroVector;
+			TangentV[Idx] = FVector3f::ZeroVector;
 		}
 
 		for (int IndexIdx = 0; IndexIdx < NumNewIndices; IndexIdx++)
