@@ -533,6 +533,9 @@ namespace MenuExtension_StaticMesh
 						UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteRemoveVertexColors);
 						InSection.AddMenuEntry("ObjectContext_ClearVertexColors", Label, ToolTip, Icon, UIAction);
 					}
+					// When r.Nanite.ForceEnableMeshes is set, every mesh builds Nanite regardless of its
+					// enabled flag, so toggling that flag from here would have no effect.
+					if (!GetDefault<UStaticMesh>()->IsNaniteForceEnabled())
 					{
 						InSection.AddSubMenu(
 							"StaticMesh_NaniteMenu",
