@@ -1548,6 +1548,10 @@ void ARecastNavMesh::OnNavAreaChanged()
 	{
 		RecastNavMeshImpl->OnAreaCostChanged();
 	}
+
+#if !UE_BUILD_SHIPPING
+	RequestDrawingUpdate();
+#endif // !UE_BUILD_SHIPPING
 }
 
 int32 ARecastNavMesh::GetNewAreaID(const UClass* AreaClass) const
