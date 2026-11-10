@@ -3341,10 +3341,10 @@ namespace UnrealBuildTool
 				// Make radlinkers aware of each other to not over saturate with threads
 				arguments.Add("/RAD_SHARED_THREAD_POOL");
 
-				if (Target.WindowsPlatform.bAllowRadObj)
-				{
-					arguments.Add("/RAD_COBJ_ONE_SHOT:NO"); // This often actually makes it take longer to shutdown because of kernel releasing mappings etc
-				}
+				// Linker spwans two processes and does linking in the child process,
+				// and when the outputs are ready signals parent to exit. Build system
+				// can continue while kernel reclaims child memory.
+				arguments.Add("/RAD_FAST_EXIT");
 
 				// Speeds up linking. We don't want this enabled on shipping since it will affect security
 				if (!linkEnvironment.IsBuildingDLL && !linkEnvironment.IsBuildingLibrary && linkEnvironment.Configuration != CppConfiguration.Shipping)

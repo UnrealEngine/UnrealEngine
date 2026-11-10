@@ -20,7 +20,7 @@ namespace UnrealBuildTool
 		protected bool AllowUbaCompression = false;
 		protected ReadOnlyTargetRules? TargetRules = null;
 		protected static string MergeModulesAdditionalOptions = "/EXTRACTEXPORTS4";
-		public static string RadObjAdditionalOptions = "/radobj";
+		public static string RadObjAdditionalOptions = "/radobj2";
 
 		/// <inheritdoc/>
 		public override void GetVersionInfo(List<string> lines)
