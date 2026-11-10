@@ -162,6 +162,7 @@ private:
 
 #if WITH_EDITOR
 	friend class FPCGGraphExecutorTaskInputTest;
+	friend class FPCGGraphExecutorInputWarningTest;
 #endif
 
 	IPCGBaseSubsystem* GetSubsystem() const;
@@ -233,6 +234,9 @@ private:
 	void PrepareForExecute(FPCGGraphTask& Task, FCachedResult*& OutCachedResult, bool bLiveTasksLockAlreadyLocked);
 
 #if WITH_EDITOR
+	/** Resolves the original node and pin label for input diagnostics; preserves the task node and label if unavailable. */
+	const UPCGNode* ResolveNodeForTaskInput(const FPCGGraphTask& Task, FName& InOutPinLabel);
+
 	static void DebugDisplayTask(TWeakPtr<FGameThreadHandler> GameThreadHandler, TSharedPtr<FPCGGraphActiveTask> ActiveTaskPtr);
 #endif
 

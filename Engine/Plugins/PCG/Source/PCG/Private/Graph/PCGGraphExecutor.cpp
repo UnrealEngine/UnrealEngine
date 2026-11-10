@@ -34,8 +34,10 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Compute/PCGComputeGraph.h"
 #include "Editor/IPCGEditorModule.h"
 #include "Modules/ModuleManager.h"
+#include "Compute/Elements/PCGComputeGraphElement.h"
 #else
 #include "GameFramework/Actor.h"
 #endif
@@ -2535,11 +2537,57 @@ void FPCGGraphExecutor::RemoveTaskFromInputSuccessorsNoLock(FPCGTaskId Cancelled
 	}
 }
 
+#if WITH_EDITOR
+const UPCGNode* FPCGGraphExecutor::ResolveNodeForTaskInput(const FPCGGraphTask& Task, FName& InOutPinLabel)
+{
+	// Input diagnostics run before lazy element creation, so cooked tasks may only have settings available.
+	int32 ComputeGraphIndex = INDEX_NONE;
+	if (Task.Element && Task.Element->IsComputeGraphElement())
+	{
+		ComputeGraphIndex = static_cast<const FPCGComputeGraphElement&>(*Task.Element).ComputeGraphIndex;
+	}
+	else if (const UPCGComputeGraphSettings* Settings = Cast<UPCGComputeGraphSettings>(Task.CookedSettings))
+	{
+		ComputeGraphIndex = Settings->ComputeGraphIndex;
+	}
+
+	if (ComputeGraphIndex == INDEX_NONE)
+	{
+		return Task.Node;
+	}
+
+	const IPCGGraphExecutionSource* Source = Task.ExecutionSource.Get();
+	const UPCGGraph* TopGraph = Source ? Source->GetExecutionState().GetGraph() : nullptr;
+	if (!TopGraph)
+	{
+		return Task.Node;
+	}
+
+	// Dynamic subgraphs disable hierarchical generation; match the graph/grid key used by compute execution.
+	const FPCGStack* Stack = Task.GetStack();
+	const UPCGGraph* DynamicSubgraph = Stack ? Stack->GetNearestDynamicSubgraphForCurrentFrame() : nullptr;
+	const uint32 GridSize = TopGraph->IsHierarchicalGenerationEnabled() && !DynamicSubgraph
+		? Source->GetExecutionState().GetGenerationGridSize() : PCGHiGenGrid::UninitializedGridSize();
+
+	// A collapsed task represents several nodes; its virtual input identifies the original consumer to attach the warning to.
+	if (const UPCGComputeGraph* ComputeGraph = GraphCompiler.GetComputeGraph(DynamicSubgraph ? DynamicSubgraph : TopGraph, GridSize, ComputeGraphIndex))
+	{
+		if (const UPCGNode* OriginalNode = ComputeGraph->GetNodeForVirtualInputPin(InOutPinLabel, InOutPinLabel))
+		{
+			return OriginalNode;
+		}
+	}
+
+	return Task.Node;
+}
+
+#endif
+
 void FPCGGraphExecutor::BuildTaskInput(FPCGGraphTask& Task, FTaskIds& ResultsToMarkAsRead)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::BuildTaskInput);
 
-	auto LogDiscardedData = [&Task](const TOptional<FPCGPinProperties>& DownstreamPin)
+	auto LogDiscardedData = [this, &Task](const TOptional<FPCGPinProperties>& DownstreamPin)
 	{
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST) || USE_LOGGING_IN_SHIPPING
 		// Turn off eventual errors/warnings when the node is disabled, as this is irrelevant.
@@ -2549,14 +2597,24 @@ void FPCGGraphExecutor::BuildTaskInput(FPCGGraphTask& Task, FTaskIds& ResultsToM
 			return;
 		}
 
+		const UPCGNode* LogNode = Task.Node;
+		FName LogPinLabel = DownstreamPin.IsSet() ? DownstreamPin->Label : FName("NoPin");
+
+#if WITH_EDITOR
+		if (DownstreamPin.IsSet())
+		{
+			LogNode = ResolveNodeForTaskInput(Task, LogPinLabel);
+		}
+#endif
+
 		const FString Message = FString::Printf(
 			TEXT("[%s] %s - BuildTaskInput - too many data items arriving on single data pin '%s', only first data item will be used"),
 			Task.ExecutionSource.Get() ? *Task.ExecutionSource->GetExecutionState().GetDebugName() : TEXT("Missing Execution Source"),
-			Task.Node ? *Task.Node->GetNodeTitle(EPCGNodeTitleType::ListView).ToString() : TEXT("MissingNode"),
-			DownstreamPin.IsSet() ? *DownstreamPin.GetValue().Label.ToString() : TEXT("NoPin"));
+			LogNode ? *LogNode->GetNodeTitle(EPCGNodeTitleType::ListView).ToString() : TEXT("MissingNode"),
+			*LogPinLabel.ToString());
 
 #if WITH_EDITOR
-		Task.LogVisual(ELogVerbosity::Warning, FText::FromString(Message));
+		Task.LogVisual(ELogVerbosity::Warning, FText::FromString(Message), LogNode);
 #endif // WITH_EDITOR
 
 		UE_LOGF(LogPCG, Warning, "%ls", *Message);

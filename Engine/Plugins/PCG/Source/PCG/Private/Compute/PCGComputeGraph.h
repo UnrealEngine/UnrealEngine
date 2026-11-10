@@ -81,6 +81,9 @@ public:
 	/** Get the information associated with the virtual input pin label. */
 	const FPCGVirtualInputPinInfo* GetVirtualInputPinInfo(FName InVirtualInputPinLabel) const { return VirtualInputPins.Find(InVirtualInputPinLabel); }
 
+	/** Resolves a virtual input to its original consuming node and kernel pin label. Leaves OutPinLabel unchanged if unavailable. */
+	const UPCGNode* GetNodeForVirtualInputPin(FName InVirtualInputPinLabel, FName& OutPinLabel) const;
+
 	/** Populates an array with all of the kernel pins in the compute graph. */
 	void GetKernelPins(TArray<FPCGKernelPin>& OutKernelPins) const;
 

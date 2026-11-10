@@ -3,9 +3,19 @@
 #if WITH_EDITOR
 
 #include "PCGComponent.h"
+#include "PCGGraph.h"
+#include "PCGModule.h"
+#include "PCGNode.h"
+#include "Compute/PCGComputeGraph.h"
 #include "Data/PCGPointArrayData.h"
+#include "Editor/IPCGEditorModule.h"
 #include "Graph/PCGGraphExecutor.h"
 #include "Tests/PCGTestsCommon.h"
+#include "Utils/PCGNodeVisualLogs.h"
+#include "Compute/Elements/PCGComputeGraphElement.h"
+#include "Compute/Elements/PCGCustomHLSL.h"
+
+#include "Misc/ScopeExit.h"
 
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGGraphExecutorTests, FPCGTestBaseClass, "Plugins.PCG.GraphExecutor.Tests", PCGTestsCommon::TestFlags | EAutomationTestFlags::Disabled)
 
@@ -396,6 +406,187 @@ bool FPCGGraphExecutorTaskInputTest::RunTest(const FString& Parameters)
 		}
 	}
 
+	return true;
+}
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGGraphExecutorInputWarningTest, FPCGTestBaseClass, "Plugins.PCG.GraphExecutor.InputWarning", PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGGraphExecutorInputWarningTest::RunTest(const FString& Parameters)
+{
+	if (FPCGModule::IsCPUOnlyExecution())
+	{
+		AddInfo(TEXT("Skipping GPU input warning test because PCG CPU-only execution is enabled."));
+		return true;
+	}
+
+	PCGTestsCommon::FTestData TestData;
+	IPCGEditorModule* EditorModule = IPCGEditorModule::Get();
+	TestNotNull(TEXT("PCG editor module"), EditorModule);
+	TestNotNull(TEXT("Execution source"), TestData.TestPCGComponent);
+	if (EditorModule == nullptr || TestData.TestPCGComponent == nullptr)
+	{
+		return false;
+	}
+
+	UPCGGraph* Graph = TestData.TestPCGComponent->GetGraph();
+	TestNotNull(TEXT("Graph"), Graph);
+	if (Graph == nullptr)
+	{
+		return false;
+	}
+
+	FPCGNodeVisualLogs& VisualLogs = EditorModule->GetNodeVisualLogsMutable();
+	ON_SCOPE_EXIT { VisualLogs.ClearLogs(TestData.TestPCGComponent); };
+
+	UPCGPointArrayData* PointData = NewObject<UPCGPointArrayData>();
+	TestNotNull(TEXT("Input point data"), PointData);
+	UPCGNode* OutputNode = Graph->GetOutputNode();
+	TestNotNull(TEXT("Output node"), OutputNode);
+	if (PointData == nullptr || OutputNode == nullptr)
+	{
+		return false;
+	}
+
+	const FTransform Transform = FTransform::Identity;
+	UPCGNode* SourceNode = PCGTestsCommon::AddCreatePointsNode(Graph, MakeArrayView(&Transform, 1));
+	TestNotNull(TEXT("Source node"), SourceNode);
+	if (SourceNode == nullptr)
+	{
+		return false;
+	}
+
+	TArray<UPCGNode*> Consumers;
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		UPCGCustomHLSLSettings* Settings = nullptr;
+		UPCGNode* Node = Graph->AddNodeOfType<UPCGCustomHLSLSettings>(Settings);
+		TestNotNull(TEXT("Consumer node"), Node);
+		TestNotNull(TEXT("Consumer settings"), Settings);
+		if (Node == nullptr || Settings == nullptr)
+		{
+			return false;
+		}
+
+		Node->NodeTitle = FName(*FString::Printf(TEXT("Consumer%d"), Index));
+		Settings->InputPins[0].bAllowMultipleData = false;
+		if (Index == 1)
+		{
+			Settings->InputPins.Emplace(FName("Previous"), FPCGDataTypeIdentifier{EPCGDataType::Point});
+		}
+
+		Node->UpdateAfterSettingsChangeDuringCreation();
+		Graph->AddEdge(SourceNode, PCGPinConstants::DefaultOutputLabel, Node, PCGPinConstants::DefaultInputLabel);
+		Consumers.Add(Node);
+	}
+
+	// Keep both consumers in the same GPU island, each with a separate virtual input named In.
+	Graph->AddEdge(Consumers[0], PCGPinConstants::DefaultOutputLabel, Consumers[1], FName("Previous"));
+	Graph->AddEdge(Consumers[1], PCGPinConstants::DefaultOutputLabel, OutputNode, PCGPinConstants::DefaultOutputLabel);
+
+	FPCGGraphExecutor Executor;
+	TSharedRef<FPCGStackContext> StackContext = MakeShared<FPCGStackContext>();
+	const TArray<FPCGGraphTask> CompiledTasks = Executor.GetCompiler()->GetCompiledTasks(Graph, PCGHiGenGrid::UninitializedGridSize(), *StackContext);
+	FPCGStack ParentStack;
+	ParentStack.PushFrame(TestData.TestPCGComponent);
+	StackContext->PrependParentStack(&ParentStack);
+
+	auto CheckWarning = [this, &Executor, &VisualLogs, &TestData, PointData](FPCGGraphTask Task, const UPCGNode* ExpectedNode, FName ExpectedPin)
+	{
+		VisualLogs.ClearLogs(TestData.TestPCGComponent);
+		Task.ExecutionSource = TestData.TestPCGComponent;
+		const FPCGGraphTaskInput& Input = Task.Inputs[0];
+		FPCGDataCollection& SourceData = Executor.TaskOutputs.FindOrAdd(Input.TaskId).DataCollection;
+		SourceData = FPCGDataCollection();
+		for (int32 Index = 0; Index < 2; ++Index)
+		{
+			FPCGTaggedData& Data = SourceData.TaggedData.Emplace_GetRef();
+			Data.Data = PointData;
+			Data.Pin = Input.UpstreamPin->Label;
+		}
+
+		const FString ExpectedMessage = FString::Printf(TEXT("%s - BuildTaskInput - too many data items arriving on single data pin '%s'"),
+			ExpectedNode ? *ExpectedNode->GetNodeTitle(EPCGNodeTitleType::ListView).ToString() : TEXT("MissingNode"), *ExpectedPin.ToString());
+		AddExpectedMessage(ExpectedMessage, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		FPCGGraphExecutor::FTaskIds ReadResults;
+		Executor.BuildTaskInput(Task, ReadResults);
+		TestEqual(TEXT("Single-data input still keeps only one item"), Task.TaskInput.TaggedData.Num(), 1);
+
+		const FPCGStack* BaseStack = Task.GetStack();
+		TestNotNull(TEXT("Task stack"), BaseStack);
+		if (BaseStack == nullptr)
+		{
+			return;
+		}
+
+		FPCGStack ExpectedStack = *BaseStack;
+		if (ExpectedNode)
+		{
+			ExpectedStack.PushFrame(ExpectedNode);
+		}
+
+		const FPCGPerNodeVisualLogs Logs = VisualLogs.GetLogs(ExpectedStack);
+		TestEqual(TEXT("Warning attached to the original node's execution stack"), Logs.Num(), 1);
+		if (!Logs.IsEmpty())
+		{
+			TestTrue(TEXT("Visual warning uses the original pin label"), Logs[0].Message.ToString().Contains(ExpectedMessage));
+		}
+	};
+
+	int32 TestedInputs = 0;
+	FPCGGraphTask FallbackTask;
+	for (const FPCGGraphTask& CompiledTask : CompiledTasks)
+	{
+		if (!CompiledTask.IsComputeGraphElement())
+		{
+			continue;
+		}
+
+		for (const FPCGGraphTaskInput& Input : CompiledTask.Inputs)
+		{
+			if (!Input.UpstreamPin || !Input.DownstreamPin || Input.DownstreamPin->bAllowMultipleData)
+			{
+				continue;
+			}
+
+			FPCGGraphTask Task = CompiledTask;
+			Task.Inputs = {Input};
+			Task.StackContext = StackContext;
+			const int32 ComputeGraphIndex = static_cast<const FPCGComputeGraphElement&>(*Task.Element).ComputeGraphIndex;
+			const UPCGComputeGraph* ComputeGraph = Executor.GetCompiler()->GetComputeGraph(Graph, PCGHiGenGrid::UninitializedGridSize(), ComputeGraphIndex);
+			TestNotNull(TEXT("Compiled compute graph"), ComputeGraph);
+			if (ComputeGraph == nullptr)
+			{
+				return false;
+			}
+
+			for (int32 KernelIndex = 0; KernelIndex < ComputeGraph->KernelToNode.Num(); ++KernelIndex)
+			{
+				const FName* VirtualPin = ComputeGraph->GetVirtualPinLabelFromKernelInputPin(FPCGKernelPin(KernelIndex, PCGPinConstants::DefaultInputLabel, true));
+				if (VirtualPin && *VirtualPin == Input.DownstreamPin->Label)
+				{
+					const UPCGNode* ExpectedNode = ComputeGraph->KernelToNode[KernelIndex].Get();
+					TestTrue(TEXT("Virtual input belongs to an original consumer"), Consumers.Contains(ExpectedNode));
+					CheckWarning(Task, ExpectedNode, PCGPinConstants::DefaultInputLabel);
+					++TestedInputs;
+				}
+			}
+
+			FallbackTask = Task;
+		}
+	}
+
+	TestEqual(TEXT("Both consumers tested"), TestedInputs, 2);
+	if (TestedInputs != 2)
+	{
+		return false;
+	}
+
+	Executor.GetCompiler()->ClearCache();
+	CheckWarning(FallbackTask, nullptr, FallbackTask.Inputs[0].DownstreamPin->Label);
+	FallbackTask.Element.Reset();
+	FallbackTask.Node = SourceNode;
+	FallbackTask.Inputs[0].DownstreamPin->Label = PCGPinConstants::DefaultInputLabel;
+	CheckWarning(FallbackTask, SourceNode, PCGPinConstants::DefaultInputLabel);
 	return true;
 }
 

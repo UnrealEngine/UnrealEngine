@@ -61,16 +61,16 @@ bool FPCGGraphTask::IsComputeGraphElement() const
 }
 
 #if WITH_EDITOR
-void FPCGGraphTask::LogVisual(ELogVerbosity::Type InVerbosity, const FText& InMessage) const
+void FPCGGraphTask::LogVisual(ELogVerbosity::Type InVerbosity, const FText& InMessage, const UPCGNode* InNodeOverride) const
 {
 	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 	{
 		const FPCGStack* TaskStack = GetStack();
 		FPCGStack StackWithNode = TaskStack ? FPCGStack(*TaskStack) : FPCGStack();
 
-		if (Node)
+		if (const UPCGNode* LogNode = InNodeOverride ? InNodeOverride : Node)
 		{
-			StackWithNode.PushFrame(Node);
+			StackWithNode.PushFrame(LogNode);
 		}
 
 		PCGEditorModule->GetNodeVisualLogsMutable().Log(StackWithNode, InVerbosity, InMessage);

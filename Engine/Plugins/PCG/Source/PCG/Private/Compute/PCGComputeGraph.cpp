@@ -356,6 +356,21 @@ void UPCGComputeGraph::DebugLogDataDescriptions(const UPCGDataBinding* InBinding
 #endif
 }
 
+const UPCGNode* UPCGComputeGraph::GetNodeForVirtualInputPin(FName InVirtualInputPinLabel, FName& OutPinLabel) const
+{
+	const FPCGKernelPin* KernelPin = KernelPinToVirtualPinLabel.FindKey(InVirtualInputPinLabel);
+	if (KernelPin && KernelToNode.IsValidIndex(KernelPin->KernelIndex))
+	{
+		if (const UPCGNode* Node = KernelToNode[KernelPin->KernelIndex].Get())
+		{
+			OutPinLabel = KernelPin->PinLabel;
+			return Node;
+		}
+	}
+
+	return nullptr;
+}
+
 const UPCGNode* UPCGComputeGraph::GetKernelNode(const UComputeKernel* InKernel) const
 {
 	const int FoundIndex = KernelInvocations.IndexOfByPredicate([InKernel](const TObjectPtr<UComputeKernel>& Kernel) { return Kernel.Get() == InKernel; });
