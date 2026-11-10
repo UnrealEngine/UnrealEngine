@@ -4,6 +4,7 @@
 // directory is /<Project>/Binaries/Wasm/ and RootDir resolves to "/". Saved data lives in /<Project>/Saved (OPFS).
 
 #include "WasmPlatformProcess.h"
+#include "Async/Fundamental/Oversubscription.h"
 #include "Containers/StringConv.h"
 #include "CoreGlobals.h"
 #include "HAL/PlatformMisc.h"
@@ -349,10 +350,44 @@ bool FWasmPlatformProcess::SupportsMultithreading()
 	return FGenericPlatformProcess::SupportsMultithreading();
 }
 
+// UE-411827: FPThreadEvent::Wait opens a task worker's oversubscription scope while it holds the event mutex. On Wasm that
+// scope can start a standby thread past Emscripten's pthread pool, whose new Worker only the browser main thread can load,
+// while the main thread waits for this mutex in Trigger, and the page freezes. Every pthread platform has this lock order,
+// but only on Wasm can the started thread depend on a thread blocked on the event mutex; elsewhere Trigger callers stall
+// briefly at most, so the fix for every platform (opening the scope before the lock, as FEventWin::Wait does) is left to Core.
+// FWasmEvent polls the event first and opens the scope, with no lock held, only when the poll finds the event untriggered and
+// the thread can oversubscribe; the base's own scopes are switched off for that wait.
+// - The poll's answer can be stale by the time the base takes its lock: a trigger that lands while the scope opens still
+//   ends the wait at once, after the scope has opened and may have woken or started a standby thread.
+// - The waiter isn't counted in WaitingThreads while the scope opens (the members are private). That is stock's window
+//   between entering Wait and taking the lock, made longer; pooled events are never destroyed under a waiter.
+// - The time the scope takes to open isn't counted in a timed wait. The poll is a wait of 0, which records no CSV wait, and
+//   it passes true for bIgnoreThreadIdleStats, so it records no idle time; in stats or named-event builds it adds one short
+//   event-wait sample.
+// - FOversubscriptionTls and FOversubscriptionAllowedScope are in LowLevelTasks::Private; this file is in the Core module.
+class FWasmEvent final : public FPThreadEvent
+{
+public:
+	virtual bool Wait(uint32 WaitTime, const bool bIgnoreThreadIdleStats = false) override
+	{
+		if (WaitTime == 0 || !LowLevelTasks::Private::FOversubscriptionTls::IsOversubscriptionAllowed())
+		{
+			return FPThreadEvent::Wait(WaitTime, bIgnoreThreadIdleStats); // a poll, or no scope can open: stock
+		}
+		if (FPThreadEvent::Wait(0, true)) // the poll: a wait of 0 that passes true, so it records no idle time
+		{
+			return true; // already triggered: no scope, as in stock
+		}
+		LowLevelTasks::FOversubscriptionScope OversubscriptionScope; // opened with no lock held
+		LowLevelTasks::Private::FOversubscriptionAllowedScope NoScopeUnderLock(false); // destroyed first, restores the flag
+		return FPThreadEvent::Wait(WaitTime, bIgnoreThreadIdleStats);
+	}
+};
+
 FEvent* FWasmPlatformProcess::CreateSynchEvent(bool bIsManualReset)
 {
 	// Real events even with -nothreading: the engine runs on a pthread and waits on the browser main thread (WebGPU, page calls)
-	FEvent* Event = new FPThreadEvent();
+	FEvent* Event = new FWasmEvent();
 	// the platform's event factory (as FWindowsPlatformProcess::CreateSynchEvent): FEvent::Create is deprecated only for callers
 	// outside the event pool
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
