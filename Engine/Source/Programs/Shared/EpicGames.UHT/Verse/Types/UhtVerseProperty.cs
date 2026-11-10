@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using EpicGames.Core;
+using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
 using EpicGames.UHT.Verse.Types.Properties;
@@ -160,15 +161,100 @@ public abstract class UhtVerseProperty(UhtVerseType outerType)
 
 	/// <summary>
 	/// Create the UHT property for the C++ type that VNI generates for this Verse property.  The property is not
+	/// added to the outer.  Like the header parser, the type tokens of the property are gathered from the C++ type of
+	/// the declaration, including any TVal or TPtr wrapper (i.e. TVal&lt;verse::string&gt; for
+	/// UE_VERSE_FIELD((TVal&lt;verse::string&gt;), __VerseOnly_X, ({}))).
+	/// </summary>
+	/// <param name="outer">Class, structure, or function that will contain the property</param>
+	/// <param name="sourceName">Source name of the property</param>
+	/// <returns>The new property or null for Verse properties without a UHT equivalent or when a referenced Verse type
+	/// isn't bound to a UE type.</returns>
+	public UhtProperty? CreateProperty(UhtType outer, string sourceName)
+	{
+		return CreateProperty(outer, sourceName, CreateTypeTokens(outer));
+	}
+
+	/// <summary>
+	/// Create the UHT property for the C++ type that VNI generates for this Verse property.  The property is not
 	/// added to the outer.
 	/// </summary>
 	/// <param name="outer">Class, structure, or function that will contain the property</param>
 	/// <param name="sourceName">Source name of the property</param>
+	/// <param name="typeTokens">Type tokens where the declaration segment is the C++ type of this property</param>
 	/// <returns>The new property.  The default implementation returns null for Verse properties without a UHT
 	/// equivalent or when a referenced Verse type isn't bound to a UE type.</returns>
-	public virtual UhtProperty? CreateProperty(UhtType outer, string sourceName)
+	protected internal abstract UhtProperty? CreateProperty(UhtType outer, string sourceName, UhtTypeTokensRef typeTokens);
+
+	/// <summary>
+	/// Gather the type tokens for the C++ type of the declaration of this property the way the header parser does
+	/// (UhtTypeTokens.Gather).  Like UhtPropertyResolveArgs.ParseWrappedType, a TVal or TPtr wrapper doesn't create a
+	/// property, so the declaration segment is the wrapped type while the full declaration segment includes the wrapper.
+	/// </summary>
+	/// <param name="messageSite">Message site for errors</param>
+	/// <returns>Type tokens of the declaration</returns>
+	private UhtTypeTokensRef CreateTypeTokens(IUhtMessageSite messageSite)
 	{
-		return null;
+		UhtPropertyExportFlags exportFlags = this.GetPropertyExportFlags();
+		string wrapper = exportFlags.HasAnyFlags(UhtPropertyExportFlags.TVal) ? "TVal" : exportFlags.HasAnyFlags(UhtPropertyExportFlags.TPtr) ? "TPtr" : String.Empty;
+		string declaration = wrapper.Length > 0 ? $"{wrapper}<{this.CppType}>" : $"{this.CppType}";
+
+		// The terminator ends the type the same way the property name or ';' does in a header
+		UhtTokenBufferReader tokenReader = new(messageSite, $"{declaration};".AsMemory());
+		UhtTypeTokensRef typeTokens = new(UhtTypeTokens.Gather(tokenReader), 0);
+		return wrapper.Length > 0 ? GetWrappedType(typeTokens) : typeTokens;
+	}
+
+	/// <summary>
+	/// Return the type tokens of a template argument of the declaration (i.e. V in TArray&lt;V&gt;).  Like
+	/// UhtPropertyResolveArgs.ParseTemplateParam, the argument is the declaration of the property created for it.
+	/// </summary>
+	/// <param name="typeTokens">Type tokens of the template</param>
+	/// <param name="argumentIndex">Index of the template argument</param>
+	/// <returns>Type tokens of the argument</returns>
+	protected static UhtTypeTokensRef GetTemplateArgument(UhtTypeTokensRef typeTokens, int argumentIndex)
+	{
+		return new(typeTokens, GetTemplateArgumentSegmentIndex(typeTokens, argumentIndex));
+	}
+
+	/// <summary>
+	/// Return the type tokens of the type wrapped by the declaration (i.e. C in TNonNullPtr&lt;C&gt;).  Like
+	/// UhtPropertyResolveArgs.ParseWrappedType, the wrapper doesn't create a property, so the wrapped type becomes the
+	/// declaration while the full declaration still includes the wrapper.
+	/// </summary>
+	/// <param name="typeTokens">Type tokens of the wrapper</param>
+	/// <returns>Type tokens of the wrapped type</returns>
+	protected static UhtTypeTokensRef GetWrappedType(UhtTypeTokensRef typeTokens)
+	{
+		return new(typeTokens, GetTemplateArgumentSegmentIndex(typeTokens, 0), typeTokens.FullDeclarationSegmentIndex);
+	}
+
+	/// <summary>
+	/// Find the segment of a template argument of the declaration.  UhtTypeTokens.Gather adds the segments in the order the
+	/// arguments appear, with the segments of an argument's own template arguments immediately following the argument.
+	/// </summary>
+	/// <param name="typeTokens">Type tokens of the template</param>
+	/// <param name="argumentIndex">Index of the template argument</param>
+	/// <returns>Index of the argument's segment</returns>
+	/// <exception cref="UhtIceException">Thrown if the declaration doesn't have the argument</exception>
+	private static int GetTemplateArgumentSegmentIndex(UhtTypeTokensRef typeTokens, int argumentIndex)
+	{
+		ReadOnlySpan<UhtTypeSegment> segments = typeTokens.Segments.Span;
+		int templateEnd = segments[typeTokens.DeclarationSegmentIndex].End;
+		int index = typeTokens.DeclarationSegmentIndex + 1;
+		for (int argument = 0; index < segments.Length && segments[index].Start < templateEnd; ++argument)
+		{
+			if (argument == argumentIndex)
+			{
+				return index;
+			}
+
+			// Skip the segments of the argument's own template arguments
+			int argumentEnd = segments[index].End;
+			for (++index; index < segments.Length && segments[index].Start < argumentEnd; ++index)
+			{
+			}
+		}
+		throw new UhtIceException($"The type \"{typeTokens}\" doesn't have template argument {argumentIndex}");
 	}
 
 	/// <summary>
@@ -176,13 +262,36 @@ public abstract class UhtVerseProperty(UhtVerseType outerType)
 	/// </summary>
 	/// <param name="outer">Class, structure, or function that will contain the property</param>
 	/// <param name="sourceName">Source name of the property</param>
+	/// <param name="typeTokens">Type tokens where the declaration segment is the C++ type of the property</param>
+	/// <param name="defaultValue">Default value</param>
 	/// <returns>Property settings</returns>
-	protected UhtPropertySettings CreatePropertySettings(UhtType outer, string sourceName)
+	protected UhtPropertySettings CreatePropertySettings(UhtType outer, string sourceName, UhtTypeTokensRef typeTokens, IEnumerable<string>? defaultValue)
 	{
+
+		// Strip the "__VerseOnly_" prefix off the name
+		string strippedSourceName = sourceName.StartsWith(UhtNames.VerseNotNativePrefix, StringComparison.Ordinal) ?
+			sourceName[(UhtNames.VerseNotNativePrefix.Length)..] : sourceName;
+
 		UhtPropertySettings settings = new();
 		settings.Reset(outer, outer.LineNumber, UhtPropertyCategory.Member, EPropertyFlags.None);
 		settings.SourceName = sourceName;
-		settings.EngineName = sourceName;
+		settings.EngineName = VerseNameMangling.MangleCasedName(outer, strippedSourceName).Result;
+
+		defaultValue ??= ["{", "}"];
+		settings.DefaultValueTokens = [];
+		foreach (string value in defaultValue)
+		{
+			if (value.Length == 0)
+			{
+				continue;
+			}
+			char c = value[0];
+			UhtToken token = new(UhtFCString.IsAlpha(c) || c == '_' ? UhtTokenType.Identifier : UhtTokenType.Symbol);
+			token.Value = value;
+			settings.DefaultValueTokens.Add(token);
+		}
+
+		settings.TypeTokens = typeTokens;
 		settings.PropertyFlags |= EPropertyFlags.NativeAccessSpecifierPublic;
 		settings.PropertyExportFlags = this.GetPropertyExportFlags();
 		if (settings.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.IsWrappedInRestValue))

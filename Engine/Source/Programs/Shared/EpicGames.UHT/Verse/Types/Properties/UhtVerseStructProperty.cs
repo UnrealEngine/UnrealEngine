@@ -3,6 +3,7 @@
 using System;
 using System.Text;
 using EpicGames.UHT.Types;
+using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Verse.Types.Properties;
 
@@ -35,7 +36,7 @@ public sealed class UhtVerseStructProperty(UhtVerseType outerType, UhtStructCppF
 	{
 		return textType switch
 		{
-			UhtVersePropertyTextType.CppType => destination.TryWrite($"{Class.UEFieldSourceName}", out charsWritten),
+			UhtVersePropertyTextType.CppType => destination.TryWrite($"{Class.UEFieldFullyQualifiedSourceName}", out charsWritten),
 			_ => throw new NotImplementedException("Unexpected property text type"),
 		};
 	}
@@ -53,8 +54,8 @@ public sealed class UhtVerseStructProperty(UhtVerseType outerType, UhtStructCppF
 	}
 
 	/// <inheritdoc/>
-	public override UhtProperty? CreateProperty(UhtType outer, string sourceName)
+	protected internal override UhtProperty? CreateProperty(UhtType outer, string sourceName, UhtTypeTokensRef typeTokens)
 	{
-		return Class.UEFieldType is UhtScriptStruct scriptStruct ? new UhtStructProperty(CreatePropertySettings(outer, sourceName), CppForm, scriptStruct) : null;
+		return Class.UEFieldType is UhtScriptStruct scriptStruct ? new UhtStructProperty(CreatePropertySettings(outer, sourceName, typeTokens, null), CppForm, scriptStruct) : null;
 	}
 }

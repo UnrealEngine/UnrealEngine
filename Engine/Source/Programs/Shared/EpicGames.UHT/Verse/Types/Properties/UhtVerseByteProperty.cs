@@ -3,6 +3,7 @@
 using System;
 using System.Text;
 using EpicGames.UHT.Types;
+using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Verse.Types.Properties;
 
@@ -38,5 +39,6 @@ public sealed class UhtVerseByteProperty(UhtVerseType outerType, UhtByteCppForm 
 	protected override bool IsExpectedPropertyInternal(UhtProperty property) => property is UhtByteProperty byteProperty && byteProperty.CppForm == CppForm && byteProperty.Enum == null;
 
 	/// <inheritdoc/>
-	public override UhtProperty? CreateProperty(UhtType outer, string sourceName) => new UhtByteProperty(CreatePropertySettings(outer, sourceName), CppForm);
+	protected internal override UhtProperty? CreateProperty(UhtType outer, string sourceName, UhtTypeTokensRef typeTokens) => 
+		new UhtByteProperty(CreatePropertySettings(outer, sourceName, typeTokens, null), CppForm, null);
 }

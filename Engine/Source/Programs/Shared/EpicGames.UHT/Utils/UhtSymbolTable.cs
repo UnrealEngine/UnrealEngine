@@ -170,6 +170,10 @@ namespace EpicGames.UHT.Utils
 		/// <param name="symbolIndex">Index of the symbol name</param>
 		public void Add(TTypeRef typeRef, int symbolIndex)
 		{
+			if (symbolIndex == 0)
+			{
+				throw new UhtIceException("Attempt to add a symbol with a zero index");
+			}
 			ref UhtValueFastList<TTypeRef> list = ref CollectionsMarshal.GetValueRefOrAddDefault(_dictionary, symbolIndex, out bool _);
 			list.Add(typeRef);
 		}

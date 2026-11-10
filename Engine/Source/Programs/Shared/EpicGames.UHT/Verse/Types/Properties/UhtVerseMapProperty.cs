@@ -3,6 +3,7 @@
 using System;
 using System.Text;
 using EpicGames.UHT.Types;
+using EpicGames.UHT.Utils;
 using EpicGames.UHT.Verse.Utils;
 
 namespace EpicGames.UHT.Verse.Types.Properties;
@@ -76,10 +77,10 @@ public sealed class UhtVerseMapProperty : UhtVerseContainerBaseProperty
 	}
 
 	/// <inheritdoc/>
-	public override UhtProperty? CreateProperty(UhtType outer, string sourceName)
+	protected internal override UhtProperty? CreateProperty(UhtType outer, string sourceName, UhtTypeTokensRef typeTokens)
 	{
-		UhtProperty? keyProperty = KeyProperty.CreateProperty(outer, sourceName);
-		UhtProperty? valueProperty = ValueProperty.CreateProperty(outer, sourceName);
-		return keyProperty != null && valueProperty != null ? new UhtMapProperty(CreatePropertySettings(outer, sourceName), keyProperty, valueProperty) : null;
+		UhtProperty? keyProperty = KeyProperty.CreateProperty(outer, sourceName, GetTemplateArgument(typeTokens, 0));
+		UhtProperty? valueProperty = ValueProperty.CreateProperty(outer, sourceName, GetTemplateArgument(typeTokens, 1));
+		return keyProperty != null && valueProperty != null ? new UhtMapProperty(CreatePropertySettings(outer, sourceName, typeTokens, null), keyProperty, valueProperty) : null;
 	}
 }

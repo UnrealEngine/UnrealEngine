@@ -36,33 +36,48 @@ public record struct UhtVersePropertyTextFormattable(UhtVerseProperty? Property,
 		{
 			case UhtVersePropertyTextType.MemberDecl:
 				{
+					string name = Property.SourceName;
+					string? initializer = Property.GetDefaultMemberPropertyInitializer();
 					UhtPropertyExportFlags verseExportFlags = Property.GetPropertyExportFlags();
 					if (verseExportFlags.HasAnyFlags(UhtPropertyExportFlags.IsWrappedInRestValue))
 					{
-						string name = Property.SourceName;
-						string initializer = Property.GetDefaultMemberPropertyInitializer() ?? "{}";
-
+						string cppType = Property.CppType.ToString();
 						if (verseExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVal))
 						{
-							return destination.TryWrite($"UE_VERSE_FIELD((TVal<{Property.CppType}>), {name}, ({initializer}))", out charsWritten);
+							cppType = $"TVal<{cppType}>";
 						}
-						if (verseExportFlags.HasAnyFlags(UhtPropertyExportFlags.TPtr))
+						else if (verseExportFlags.HasAnyFlags(UhtPropertyExportFlags.TPtr))
 						{
-							return destination.TryWrite($"UE_VERSE_FIELD((TPtr<{Property.CppType}>), {name}, ({initializer}))", out charsWritten);
+							cppType = $"TPtr<{cppType}>";
 						}
-						return destination.TryWrite($"UE_VERSE_FIELD(({Property.CppType}), {name}, ({initializer}))", out charsWritten);
+						if (cppType.Contains(',', StringComparison.Ordinal))
+						{
+							cppType = $"({cppType})";
+						}
+
+						if (String.IsNullOrEmpty(initializer))
+						{
+							initializer = "{}";
+						}
+						else if (initializer.Contains(',', StringComparison.Ordinal))
+						{
+							initializer = $"({initializer})";
+						}
+
+						return destination.TryWrite($"UE_VERSE_FIELD({cppType}, {name}, {initializer})", out charsWritten);
 					}
 					else
 					{
+						initializer = initializer != null ? " " + initializer : initializer;
 						if (verseExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVal))
 						{
-							return destination.TryWrite($"TVal<{Property.CppType}>", out charsWritten);
+							return destination.TryWrite($"TVal<{Property.CppType}> {name}{initializer}", out charsWritten);
 						}
 						if (verseExportFlags.HasAnyFlags(UhtPropertyExportFlags.TPtr))
 						{
-							return destination.TryWrite($"TPtr<{Property.CppType}>", out charsWritten);
+							return destination.TryWrite($"TPtr<{Property.CppType}> {name}{initializer}", out charsWritten);
 						}
-						return Property.TryFormatText(UhtVersePropertyTextType.CppType, destination, out charsWritten);
+						return destination.TryWrite($"{Property.CppType} {name}{initializer}", out charsWritten);
 					}
 				}
 

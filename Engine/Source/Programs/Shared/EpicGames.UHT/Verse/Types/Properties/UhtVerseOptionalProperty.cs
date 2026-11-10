@@ -3,6 +3,7 @@
 using System;
 using System.Text;
 using EpicGames.UHT.Types;
+using EpicGames.UHT.Utils;
 using EpicGames.UHT.Verse.Utils;
 
 namespace EpicGames.UHT.Verse.Types.Properties;
@@ -37,9 +38,9 @@ public sealed class UhtVerseOptionalProperty(UhtVerseType outerType, UhtVersePro
 	protected override bool IsExpectedPropertyInternal(UhtProperty property) => property is UhtOptionalProperty optionalProperty && ValueProperty.IsExpectedProperty(optionalProperty.ValueProperty);
 
 	/// <inheritdoc/>
-	public override UhtProperty? CreateProperty(UhtType outer, string sourceName)
+	protected internal override UhtProperty? CreateProperty(UhtType outer, string sourceName, UhtTypeTokensRef typeTokens)
 	{
-		UhtProperty? valueProperty = ValueProperty.CreateProperty(outer, sourceName);
-		return valueProperty != null ? new UhtOptionalProperty(CreatePropertySettings(outer, sourceName), valueProperty) : null;
+		UhtProperty? valueProperty = ValueProperty.CreateProperty(outer, sourceName, GetTemplateArgument(typeTokens, 0));
+		return valueProperty != null ? new UhtOptionalProperty(CreatePropertySettings(outer, sourceName, typeTokens, null), valueProperty) : null;
 	}
 }

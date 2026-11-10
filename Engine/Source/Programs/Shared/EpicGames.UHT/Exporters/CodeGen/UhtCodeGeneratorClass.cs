@@ -408,7 +408,8 @@ static class UhtCodeGeneratorClass
 						}
 						if (property.MacroType == UhtPropertyMacroType.None)
 						{
-							builder.Append($"\t{property.TypeTokens} {property.SourceName}");
+							// The full declaration includes wrappers such as TVal, TPtr, and TNonNullPtr, which don't create properties
+							builder.Append('\t').AppendTokens(property.TypeTokens.FullDeclarationTokens).Append($" {property.SourceName}");
 							if (!String.IsNullOrEmpty(property.ArrayDimensions))
 							{
 								builder.Append($"[{property.ArrayDimensions}]");
@@ -422,7 +423,7 @@ static class UhtCodeGeneratorClass
 						}
 						else
 						{
-							builder.Append($"\t{property.MacroType.MacroName}(({property.TypeTokens}), {property.SourceName}");
+							builder.Append($"\t{property.MacroType.MacroName}((").AppendTokens(property.TypeTokens.FullDeclarationTokens).Append($"), {property.SourceName}");
 							if (property.MacroType.IsArray)
 							{
 								builder.Append($", {property.ArrayDimensions}");

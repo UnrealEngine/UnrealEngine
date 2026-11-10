@@ -3,6 +3,7 @@
 using System;
 using System.Text;
 using EpicGames.UHT.Types;
+using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Verse.Types.Properties;
 
@@ -23,7 +24,7 @@ public sealed class UhtVerseEnumProperty(UhtVerseType outerType, UhtVerseEnum en
 	{
 		return textType switch
 		{
-			UhtVersePropertyTextType.CppType => destination.TryWrite($"{Enum.UEFieldSourceName}", out charsWritten),
+			UhtVersePropertyTextType.CppType => destination.TryWrite($"{Enum.UEFieldFullyQualifiedSourceName}", out charsWritten),
 			_ => throw new NotImplementedException("Unexpected property text type"),
 		};
 	}
@@ -41,8 +42,8 @@ public sealed class UhtVerseEnumProperty(UhtVerseType outerType, UhtVerseEnum en
 	}
 
 	/// <inheritdoc/>
-	public override UhtProperty? CreateProperty(UhtType outer, string sourceName)
+	protected internal override UhtProperty? CreateProperty(UhtType outer, string sourceName, UhtTypeTokensRef typeTokens)
 	{
-		return Enum.UEFieldType is UhtEnum enumObj ? new UhtEnumProperty(CreatePropertySettings(outer, sourceName), enumObj) : null;
+		return Enum.UEFieldType is UhtEnum enumObj ? new UhtEnumProperty(CreatePropertySettings(outer, sourceName, typeTokens, null), enumObj) : null;
 	}
 }

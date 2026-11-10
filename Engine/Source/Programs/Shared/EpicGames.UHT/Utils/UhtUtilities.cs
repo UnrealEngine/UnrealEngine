@@ -9,6 +9,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using EpicGames.Core;
+using EpicGames.UHT.Types;
 
 namespace EpicGames.UHT.Utils
 {
@@ -592,6 +593,25 @@ namespace EpicGames.UHT.Utils
 		private static bool ShouldMangleCasedName(string name)
 		{
 			return !s_internalNames.Any(x => name.StartsWith(x, StringComparison.Ordinal));
+		}
+
+		/// <summary>
+		/// If required, generate the mangled name for a cased name
+		/// </summary>
+		/// <param name="outer">Outer type containing the element with the name</param>
+		/// <param name="name">Name to mangle</param>
+		/// <returns>True if the name needed to be mangled, false if not.</returns>
+		public static (bool WasMangled, string Result) MangleCasedName(UhtType outer, string name)
+		{
+			if (outer is UhtClass classObj && classObj.ClassType == UhtClassType.Interface)
+			{
+				string fullName = $"{classObj.GetVerseScopeAndName(UhtVerseNameMode.AsScopeWithSlashes)}{name}";
+				return VerseNameMangling.MangleCasedName(name, fullName);
+			}
+			else
+			{
+				return VerseNameMangling.MangleCasedName(name);
+			}
 		}
 
 		/// <summary>

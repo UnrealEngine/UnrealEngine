@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 using System.Text;
 using EpicGames.UHT.Utils;
@@ -143,5 +144,19 @@ public sealed class UhtVerseData(UhtVerseType outer, string name, int lineNumber
 			int newLine = value.IndexOfAny(['\r', '\n']);
 			builder.Append(" value=").Append(newLine < 0 ? value : value[..newLine] + "...");
 		}
+	}
+
+	/// <inheritdoc/>
+	public override string GetUHTDeclaration()
+	{
+		if (Property == null)
+		{
+			throw new UhtIceException("Attempt to generate UHT declaration on data without a property");
+		}
+
+		using BorrowStringBuilder borrow = new(StringBuilderCache.Small);
+		StringBuilder builder = borrow.StringBuilder;
+		builder.Append($"{Environment.NewLine}\tUPROPERTY(){Environment.NewLine}\t{Property.MemberDecl};{Environment.NewLine}");
+		return builder.ToString();
 	}
 }

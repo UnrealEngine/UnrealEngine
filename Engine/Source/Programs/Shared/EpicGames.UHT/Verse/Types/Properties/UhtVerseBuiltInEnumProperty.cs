@@ -49,10 +49,10 @@ public sealed class UhtVerseBuiltInEnumProperty(UhtVerseType outerType, bool isT
 	}
 
 	/// <inheritdoc/>
-	public override UhtProperty? CreateProperty(UhtType outer, string sourceName)
+	protected internal override UhtProperty? CreateProperty(UhtType outer, string sourceName, UhtTypeTokensRef typeTokens)
 	{
 		UhtEnum? enumObj = GetEnum(outer.Session);
-		return enumObj != null ? new UhtEnumProperty(CreatePropertySettings(outer, sourceName), enumObj) : null;
+		return enumObj != null ? new UhtEnumProperty(CreatePropertySettings(outer, sourceName, typeTokens, null), enumObj) : null;
 	}
 
 	private UhtEnum? GetEnum(UhtSession session)

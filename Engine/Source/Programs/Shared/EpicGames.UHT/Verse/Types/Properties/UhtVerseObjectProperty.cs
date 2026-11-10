@@ -4,6 +4,7 @@ using System;
 using System.Text;
 using EpicGames.Core;
 using EpicGames.UHT.Types;
+using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Verse.Types.Properties;
 
@@ -39,13 +40,13 @@ public sealed class UhtVerseObjectProperty(UhtVerseType outerType, UhtObjectCppF
 			case UhtVersePropertyTextType.CppType:
 				if (CppForm == UhtObjectCppForm.TInterfaceInstance)
 				{
-					return destination.TryWrite($"TInterfaceInstance<{Class.UEFieldSourceName}>", out charsWritten);
+					return destination.TryWrite($"TInterfaceInstance<{Class.UEFieldFullyQualifiedVerseProxyName}>", out charsWritten);
 				}
 				if (IsNonNullable)
 				{
-					return destination.TryWrite($"TNonNullPtr<{Class.UEFieldSourceName}>", out charsWritten);
+					return destination.TryWrite($"TNonNullPtr<{Class.UEFieldFullyQualifiedSourceName}>", out charsWritten);
 				}
-				return destination.TryWrite($"{Class.UEFieldSourceName}*", out charsWritten);
+				return destination.TryWrite($"{Class.UEFieldFullyQualifiedSourceName}*", out charsWritten);
 
 			default:
 				throw new NotImplementedException("Unexpected property text type");
@@ -69,14 +70,16 @@ public sealed class UhtVerseObjectProperty(UhtVerseType outerType, UhtObjectCppF
 	}
 
 	/// <inheritdoc/>
-	public override UhtProperty? CreateProperty(UhtType outer, string sourceName)
+	protected internal override UhtProperty? CreateProperty(UhtType outer, string sourceName, UhtTypeTokensRef typeTokens)
 	{
 		if (Class.UEFieldType is not UhtClass classObj)
 		{
 			return null;
 		}
 
-		UhtPropertySettings settings = CreatePropertySettings(outer, sourceName);
+		// Like the header parser, TNonNullPtr<c> is a wrapper (UhtPropertyResolveArgs.ParseWrappedType), so c declares the property
+		bool isWrapped = CppForm == UhtObjectCppForm.NativeObject && IsNonNullable;
+		UhtPropertySettings settings = CreatePropertySettings(outer, sourceName, isWrapped ? GetWrappedType(typeTokens) : typeTokens, ["{", "EDefaultConstructNonNullPtr", "::", "UnsafeDoNotUse", "}"]);
 		if (CppForm == UhtObjectCppForm.NativeObject)
 		{
 			// TNonNullPtr<c> only contributes flags to the native pointer to the class

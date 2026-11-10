@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using EpicGames.UHT.Types;
+using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Verse.Types.Properties;
 
@@ -77,5 +78,11 @@ public sealed class UhtVerseTupleProperty(UhtVerseType outerType) : UhtVerseProp
 			}
 		}
 		return true;
+	}
+
+	/// <inheritdoc/>
+	protected internal override UhtProperty? CreateProperty(UhtType outer, string sourceName, UhtTypeTokensRef typeTokens)
+	{
+		throw new NotImplementedException();
 	}
 }

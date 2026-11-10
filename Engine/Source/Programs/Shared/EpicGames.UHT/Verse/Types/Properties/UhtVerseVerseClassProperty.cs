@@ -37,10 +37,10 @@ public sealed class UhtVerseVerseClassProperty(UhtVerseType outerType, UhtObject
 					UhtObjectCppForm.VerseCastableType => destination.TryWrite($"verse::castable_type", out charsWritten),
 					UhtObjectCppForm.VerseConcreteType => destination.TryWrite($"verse::concrete_type", out charsWritten),
 					UhtObjectCppForm.VerseCastableConcreteType => destination.TryWrite($"verse::castable_concrete_type", out charsWritten),
-					UhtObjectCppForm.VerseSubtype => destination.TryWrite($"verse::subtype<{Class!.UEFieldSourceName}>", out charsWritten),
-					UhtObjectCppForm.VerseCastableSubtype => destination.TryWrite($"verse::castable_subtype<{Class!.UEFieldSourceName}>", out charsWritten),
-					UhtObjectCppForm.VerseConcreteSubtype => destination.TryWrite($"verse::concrete_subtype<{Class!.UEFieldSourceName}>", out charsWritten),
-					UhtObjectCppForm.VerseCastableConcreteSubtype => destination.TryWrite($"verse::castable_concrete_subtype<{Class!.UEFieldSourceName}>", out charsWritten),
+					UhtObjectCppForm.VerseSubtype => destination.TryWrite($"verse::subtype<{Class!.UEFieldFullyQualifiedSourceName}>", out charsWritten),
+					UhtObjectCppForm.VerseCastableSubtype => destination.TryWrite($"verse::castable_subtype<{Class!.UEFieldFullyQualifiedSourceName}>", out charsWritten),
+					UhtObjectCppForm.VerseConcreteSubtype => destination.TryWrite($"verse::concrete_subtype<{Class!.UEFieldFullyQualifiedSourceName}>", out charsWritten),
+					UhtObjectCppForm.VerseCastableConcreteSubtype => destination.TryWrite($"verse::castable_concrete_subtype<{Class!.UEFieldFullyQualifiedSourceName}>", out charsWritten),
 					_ => throw new UhtIceException($"Unexpected Verse class form {CppForm}"),
 				};
 
@@ -84,9 +84,9 @@ public sealed class UhtVerseVerseClassProperty(UhtVerseType outerType, UhtObject
 	}
 
 	/// <inheritdoc/>
-	public override UhtProperty? CreateProperty(UhtType outer, string sourceName)
+	protected internal override UhtProperty? CreateProperty(UhtType outer, string sourceName, UhtTypeTokensRef typeTokens)
 	{
 		UhtClass? referencedClass = Class == null ? outer.Session.UObject : Class.UEFieldType as UhtClass;
-		return referencedClass != null ? new UhtVerseClassProperty(CreatePropertySettings(outer, sourceName), CppForm, referencedClass) : null;
+		return referencedClass != null ? new UhtVerseClassProperty(CreatePropertySettings(outer, sourceName, typeTokens, [ "{", "EDefaultConstructNativeType", "::", "UnsafeDoNotUse", "}" ]), CppForm, referencedClass) : null;
 	}
 }

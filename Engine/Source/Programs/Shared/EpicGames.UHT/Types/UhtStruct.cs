@@ -176,8 +176,20 @@ namespace EpicGames.UHT.Types
 				//	  are read only.
 				if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.Cloned))
 				{
-					_sourceNameTable.Add(property.ToTypeRef(), Session.SourceSymbolTable.FindName(property.SourceName));
-					_engineNameTable.Add(property.ToTypeRef(), Session.EngineSymbolTable.FindName(property.EngineName));
+					// ATM - a zero index can be generated from verse types being added.
+					// Switching the to a shared name table and adding the name during the
+					// symbol table populating phase will resolve this issue.
+					int sourceNameIndex = Session.SourceSymbolTable.FindName(property.SourceName);
+					if (sourceNameIndex != 0)
+					{
+						_sourceNameTable.Add(property.ToTypeRef(), sourceNameIndex);
+					}
+
+					int engineNameIndex = Session.EngineSymbolTable.FindName(property.EngineName);
+					if (engineNameIndex != 0)
+					{
+						_engineNameTable.Add(property.ToTypeRef(), engineNameIndex);
+					}
 				}
 			}
 			else if (child is UhtFunction function)
@@ -342,6 +354,82 @@ namespace EpicGames.UHT.Types
 		protected void ResolveProperties(UhtPropertyParseOptions options)
 		{
 			base.ResolveProperties(_properties, options);
+			ResolveVerseProperties();
+		}
+
+		/// <summary>
+		/// Depending on the mode of the module, validate that the required verse properties exist.
+		/// For non-native properties, add them when when we are applying verse instead of just validating
+		/// </summary>
+		private void ResolveVerseProperties()
+		{
+
+			// If this isn't a verse field or we aren't validating or applying verse types, then skip
+			if (!IsVerseField || !(Module.ValidateVerseTypes || Module.ApplyVerseTypes) || VerseType == null)
+			{
+				return;
+			}
+
+			// Collect the properties we define an do general validation
+			UhtResolvableTypes<UhtProperty, UhtVerseData> resolvables = new();
+			foreach (UhtProperty property in Properties)
+			{
+				resolvables.AddCppType(property.SourceName, property);
+			}
+			VerseType.ValidateMemberProperties(this, resolvables);
+
+			// For all the unresolved verse properties, generate errors and/or add them
+			foreach (UhtVerseType unresolvedType in resolvables.GetUnresolvedVerseTypes())
+			{
+
+				// Skip verse data where we couldn't generate properties.  Errors would have
+				// already been generated.
+				UhtVerseData verseData = (UhtVerseData)unresolvedType;
+				if (verseData.Property == null)
+				{
+					continue;
+				}
+
+				// Native types aways generate errors if missing.  We also generate errors if we aren't applying verse types
+				if (verseData.IsNative || !Module.ApplyVerseTypes)
+				{
+					this.LogError($"The Verse {verseData.TypeKind.Name} '{verseData.Outer!.Name}' defines the member '{verseData.Name}' that isn't present.  Add the following code: {verseData.GetUHTDeclaration()}");
+				}
+
+				// This handles the application of non-native verse types.
+				else if (Module.ApplyVerseTypes)
+				{
+					UhtProperty? property = verseData.Property!.CreateProperty(this, $"{UhtNames.VerseNotNativePrefix}{verseData.Name}");
+					if (property == null)
+					{
+						continue;
+					}
+
+					property.PropertyExportFlags |= UhtPropertyExportFlags.Cloned;
+					if (!verseData.Property.IsNativeRepresentation)
+					{
+						property.PropertyExportFlags |= UhtPropertyExportFlags.IsWrappedInRestValue;
+					}
+					if (verseData.Outer is UhtVerseClass verseClass && verseClass.ClassKind == UhtVerseClassKind.Interface)
+					{
+						property.PropertyFlags |= EPropertyFlags.Virtual;
+					}
+
+					AddChild(property);
+				}
+			}
+
+			// If we are applying verse types, then generate errors for any non-native types present in the C++ definition
+			if (Module.ApplyVerseTypes)
+			{
+				foreach (KeyValuePair<UhtProperty, UhtVerseData> resolvedType in resolvables.ResolvedTypes)
+				{
+					if (!resolvedType.Value.IsNative)
+					{
+						resolvedType.Key.LogDeprecation($"Please remove '{resolvedType.Key.SourceName}' since it isn't native");
+					}
+				}
+			}
 		}
 		#endregion
 
@@ -397,17 +485,6 @@ namespace EpicGames.UHT.Types
 		{
 			options = base.Validate(options);
 			ValidateSparseClassData();
-
-			// Validate that all the expected verse properties are there
-			if (IsVerseField && (Module.ValidateVerseTypes || Module.ApplyVerseTypes))
-			{
-				UhtResolvableTypes<UhtProperty, UhtVerseData> resolvables = new();
-				foreach (UhtProperty property in Properties)
-				{
-					resolvables.AddCppType(property.SourceName, property);
-				}
-				VerseType?.ValidateMemberProperties(this, resolvables);
-			}
 			return options;
 		}
 

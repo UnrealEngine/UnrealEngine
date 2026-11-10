@@ -195,4 +195,10 @@ public sealed class UhtVerseVerseFunctionProperty : UhtVerseProperty
 	{
 		return ReturnProperty != null ? ReturnProperty.AppendCppType(builder) : builder.Append("void");
 	}
+
+	/// <inheritdoc/>
+	protected internal override UhtProperty? CreateProperty(UhtType outer, string sourceName, UhtTypeTokensRef typeTokens)
+	{
+		throw new NotImplementedException();
+	}
 }

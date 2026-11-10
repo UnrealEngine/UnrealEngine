@@ -4,6 +4,7 @@ using System;
 using System.Globalization;
 using System.Text;
 using EpicGames.UHT.Types;
+using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Verse.Types.Properties;
 
@@ -80,5 +81,5 @@ public sealed class UhtVerseDoubleProperty(UhtVerseType outerType, double min, d
 	protected override bool IsExpectedPropertyInternal(UhtProperty property) => property is UhtDoubleProperty;
 
 	/// <inheritdoc/>
-	public override UhtProperty? CreateProperty(UhtType outer, string sourceName) => new UhtDoubleProperty(CreatePropertySettings(outer, sourceName));
+	protected internal override UhtProperty? CreateProperty(UhtType outer, string sourceName, UhtTypeTokensRef typeTokens) => new UhtDoubleProperty(CreatePropertySettings(outer, sourceName, typeTokens, null));
 }
