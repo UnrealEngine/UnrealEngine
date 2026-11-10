@@ -4,6 +4,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.Loader;
 using System.Text;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -275,6 +277,88 @@ public sealed class PluginAssemblyGraphTests
 		Assert.HasCount(1, graph.Conflicts, "only Divergent should be reported as a conflict");
 		Assert.Contains("Wrapper", graph.PrivateAssemblies[first], "Wrapper must be private by closure");
 		Assert.IsFalse(graph.PrivateAssemblies.ContainsKey(second));
+		Assert.IsTrue(graph.SharedAssemblies.ContainsKey("Wrapper"));
+	}
+
+	[TestMethod]
+	public void AssemblyBuiltOnlyForARuntimeIsShared()
+	{
+		FileReference first = WritePluginAssembly("First", [RuntimeSpecificPackage("PerRuntime", "1.0.0", "1.0.0.0", s_thisRuntime)]);
+		FileReference second = WritePluginAssembly("Second", [RuntimeSpecificPackage("PerRuntime", "1.0.0", "1.0.0.0", s_thisRuntime)]);
+
+		PluginAssemblyGraph graph = Analyse([first, second]);
+
+		Assert.IsEmpty(graph.Conflicts);
+		Assert.IsTrue(graph.SharedAssemblies.ContainsKey("PerRuntime"));
+	}
+
+	[TestMethod]
+	public void AssemblyBuiltOnlyForAnotherRuntimeIsIgnored()
+	{
+		FileReference plugin = WritePluginAssembly("Plugin", [RuntimeSpecificPackage("ElsewhereOnly", "1.0.0", "1.0.0.0", s_otherRuntime)]);
+
+		// Nothing resolves, as nothing would for an assembly built for another runtime.
+		PluginAssemblyGraph graph = PluginAssemblyGraph.Create([plugin], null, [], [], (_, _) => null);
+
+		Assert.IsEmpty(graph.UnresolvedDependencies);
+		Assert.IsFalse(graph.SharedAssemblies.ContainsKey("ElsewhereOnly"));
+	}
+
+	[TestMethod]
+	public void RuntimeSpecificBuildIsComparedRatherThanTheRuntimeAgnosticOne()
+	{
+		// First's package has a build for this runtime at the version Second uses, which the runtime loads instead of
+		// the runtime-agnostic one.
+		FileReference first = WritePluginAssembly("First", [PackageWithRuntimeSpecificBuild("Divergent", "1.0.0", "1.0.0.0", s_thisRuntime, "2.0.0.0")]);
+		FileReference second = WritePluginAssembly("Second", [Package("Divergent", "2.0.0", "2.0.0.0")]);
+
+		PluginAssemblyGraph graph = Analyse([first, second]);
+
+		Assert.IsEmpty(graph.Conflicts);
+		Assert.IsEmpty(graph.PrivateAssemblies);
+	}
+
+	[TestMethod]
+	public void RuntimeSpecificBuildIsTheOneTheRuntimeChooses()
+	{
+		// Each runtime's build of Divergent has its own version, and Second uses the version of the build the runtime's
+		// own resolver chooses for First, so the two only agree if the analysis chooses the same build. Removing each
+		// choice in turn compares the whole order in which this machine falls back through runtimes.
+		string[] runtimeIdentifiers = ["win-x64", "win-arm64", "win", "osx-x64", "osx-arm64", "osx", "linux-x64", "linux-arm64",
+			"linux-musl-x64", "linux-musl-arm64", "linux-musl", "linux", "unix-x64", "unix-arm64", "unix", "any"];
+		List<string> remaining = [.. runtimeIdentifiers];
+		while (true)
+		{
+			FileReference first = WriteRuntimeSpecificPluginAssembly("First", runtimeIdentifiers, remaining);
+			string? resolved = new AssemblyDependencyResolver(first.FullName).ResolveAssemblyToPath(new AssemblyName("Divergent"));
+			string? chosen = remaining.FirstOrDefault(x => resolved?.Contains(
+				$"{Path.DirectorySeparatorChar}runtimes{Path.DirectorySeparatorChar}{x}{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase) == true);
+			string chosenVersion = chosen == null ? RuntimeAgnosticVersion : RuntimeSpecificVersion(runtimeIdentifiers, chosen);
+			FileReference second = WritePluginAssembly("Second", [Package("Divergent", "1.0.0", chosenVersion)]);
+
+			PluginAssemblyGraph graph = Analyse([first, second]);
+
+			Assert.IsEmpty(graph.Conflicts, $"the runtime chose the build for {chosen ?? "any runtime"}");
+			if (chosen == null)
+			{
+				break;
+			}
+			remaining.Remove(chosen);
+		}
+	}
+
+	[TestMethod]
+	public void ConflictIsClosedUpwardThroughAssembliesBuiltOnlyForARuntime()
+	{
+		// As in ConflictIsClosedUpwardThroughReferences, but Wrapper is only built for a particular runtime.
+		FileReference first = WritePluginAssembly("First",
+			[Package("Divergent", "3.3.0", "3.3.0.0"), RuntimeSpecificPackage("Wrapper", "1.0.0", "1.0.0.0", s_thisRuntime, dependencies: ["Divergent"])]);
+		FileReference second = WritePluginAssembly("Second",
+			[Package("Divergent", "4.0.1", "4.0.0.0"), RuntimeSpecificPackage("Wrapper", "1.0.0", "1.0.0.0", s_thisRuntime, dependencies: ["Divergent"])]);
+
+		PluginAssemblyGraph graph = Analyse([first, second]);
+
+		Assert.Contains("Wrapper", graph.PrivateAssemblies[first], "Wrapper must be private by closure");
 		Assert.IsTrue(graph.SharedAssemblies.ContainsKey("Wrapper"));
 	}
 
@@ -892,6 +976,13 @@ public sealed class PluginAssemblyGraphTests
 	// Two real assemblies, standing in for two builds of one assembly. They are different compilations, so
 	// their MVIDs differ, and they carry different assembly versions, so the tests that read versions from
 	// disk see a real difference too.
+	// A runtime identifier whose assets this process uses, and one whose assets it never does
+	private static readonly string s_thisRuntime = OperatingSystem.IsWindows() ? "win" : "unix";
+	private static readonly string s_otherRuntime = OperatingSystem.IsWindows() ? "linux-x64" : "win-x64";
+	/// <summary>
+	/// The version of the runtime-agnostic build WriteRuntimeSpecificPluginAssembly writes.
+	/// </summary>
+	private const string RuntimeAgnosticVersion = "1.0.0.0";
 	private static readonly FileReference s_oneBuild = new(typeof(PluginAssemblyGraphTests).Assembly.Location);
 	private static readonly Version s_oneBuildVersion = typeof(PluginAssemblyGraphTests).Assembly.GetName().Version!;
 	private static readonly FileReference s_anotherBuild = new(typeof(NullLogger).Assembly.Location);
@@ -945,6 +1036,24 @@ public sealed class PluginAssemblyGraphTests
 		return new LibraryFixture(name, version, assemblyVersion, dependencies ?? [], "package");
 	}
 
+	/// <summary>
+	/// A package whose assembly is only built for a particular runtime, which .deps.json lists under runtimeTargets.
+	/// </summary>
+	private static LibraryFixture RuntimeSpecificPackage(
+		string name, string version, string assemblyVersion, string runtimeIdentifier, string[]? dependencies = null)
+	{
+		return new LibraryFixture(name, version, null, dependencies ?? [], "package", runtimeIdentifier, assemblyVersion);
+	}
+
+	/// <summary>
+	/// A package with a runtime-agnostic assembly and a build of it for a particular runtime at another assembly version.
+	/// </summary>
+	private static LibraryFixture PackageWithRuntimeSpecificBuild(
+		string name, string version, string assemblyVersion, string runtimeIdentifier, string runtimeAssemblyVersion)
+	{
+		return new LibraryFixture(name, version, assemblyVersion, [], "package", runtimeIdentifier, runtimeAssemblyVersion);
+	}
+
 	private static LibraryFixture Project(string name, string[]? dependencies = null)
 	{
 		return new LibraryFixture(name, "1.0.0", "6.0.0.0", dependencies ?? [], "project");
@@ -989,16 +1098,27 @@ public sealed class PluginAssemblyGraphTests
 					"{{name}}/1.0.0": { "type": "project", "serviceable": false, "sha512": "" }
 			""");
 
-		foreach ((string packageName, string packageVersion, string? assemblyVersion, string[] dependencies, string type) in packages)
+		static string VersionProperties(string? assemblyVersion) => assemblyVersion == null
+			? String.Empty
+			: $"\"assemblyVersion\": \"{assemblyVersion}\", \"fileVersion\": \"{assemblyVersion}\"";
+
+		foreach ((string packageName, string packageVersion, string? assemblyVersion, string[] dependencies, string type, string? runtimeIdentifier, string? runtimeAssemblyVersion) in packages)
 		{
 			string dependencyProperty = dependencies.Length == 0
 				? String.Empty
 				: $"\"dependencies\": {{ {String.Join(", ", dependencies.Select(x => $"\"{x}\": \"1.0.0\""))} }}, ";
-			string assemblyVersionAttribute = assemblyVersion == null
-				? "{}"
-				: $"{{ \"assemblyVersion\": \"{assemblyVersion}\", \"fileVersion\": \"{assemblyVersion}\" }}";
 			bool isPackage = type == "package";
 			string runtimeAssetPath = isPackage ? $"lib/net10.0/{packageName}.dll" : $"{packageName}.dll";
+			List<string> assetProperties = [];
+			if (runtimeIdentifier == null || assemblyVersion != null)
+			{
+				assetProperties.Add($"\"runtime\": {{ \"{runtimeAssetPath}\": {{ {VersionProperties(assemblyVersion)} }} }}");
+			}
+			if (runtimeIdentifier != null)
+			{
+				assetProperties.Add($"\"runtimeTargets\": {{ \"runtimes/{runtimeIdentifier}/lib/net10.0/{packageName}.dll\": {{ \"rid\": \"{runtimeIdentifier}\", \"assetType\": \"runtime\", {VersionProperties(runtimeAssemblyVersion)} }} }}");
+			}
+			string assetProperty = String.Join(", ", assetProperties);
 			string libraryProperties = isPackage
 				? $"\"type\": \"package\", \"serviceable\": true, \"sha512\": \"\", \"path\": \"{packageName}/{packageVersion}\""
 				: $"\"type\": \"{type}\", \"serviceable\": false, \"sha512\": \"\"";
@@ -1006,7 +1126,7 @@ public sealed class PluginAssemblyGraphTests
 			targets.Append(",\n");
 			targets.Append($$"""
 						"{{packageName}}/{{packageVersion}}": {
-							{{dependencyProperty}}"runtime": { "{{runtimeAssetPath}}": {{assemblyVersionAttribute}} }
+							{{dependencyProperty}}{{assetProperty}}
 						}
 				""");
 			libraries.Append(",\n");
@@ -1035,7 +1155,74 @@ public sealed class PluginAssemblyGraphTests
 	}
 
 	/// <summary>
-	/// A library to write into a fixture .deps.json: a package, a project, or a raw assembly reference.
+	/// The version of the build for a runtime that <see cref="WriteRuntimeSpecificPluginAssembly"/> writes, distinct for
+	/// each runtime and from the runtime-agnostic build's.
 	/// </summary>
-	private readonly record struct LibraryFixture(string Name, string Version, string? AssemblyVersion, string[] Dependencies, string Type);
+	private static string RuntimeSpecificVersion(string[] runtimeIdentifiers, string runtimeIdentifier)
+	{
+		return $"1.0.0.{Array.IndexOf(runtimeIdentifiers, runtimeIdentifier) + 1}";
+	}
+
+	/// <summary>
+	/// Writes a real plugin assembly whose <c>.deps.json</c> lists package Divergent with a runtime-agnostic build and a
+	/// build for each of the given runtimes.
+	/// </summary>
+	private FileReference WriteRuntimeSpecificPluginAssembly(string name, string[] allRuntimeIdentifiers, IEnumerable<string> runtimeIdentifiers)
+	{
+		FileReference pluginAssembly = FileReference.Combine(_scratchDir, name, $"{name}.dll");
+		DirectoryReference.CreateDirectory(pluginAssembly.Directory);
+		FileReference.Copy(s_oneBuild, pluginAssembly, true);
+		FileReference.Copy(s_oneBuild, FileReference.Combine(pluginAssembly.Directory, "Divergent.dll"), true);
+
+		List<string> runtimeTargets = [];
+		foreach (string runtimeIdentifier in runtimeIdentifiers)
+		{
+			string assetPath = $"runtimes/{runtimeIdentifier}/lib/net10.0/Divergent.dll";
+			FileReference asset = FileReference.Combine(pluginAssembly.Directory, assetPath);
+			DirectoryReference.CreateDirectory(asset.Directory);
+			FileReference.Copy(s_oneBuild, asset, true);
+			runtimeTargets.Add($"\"{assetPath}\": {{ \"rid\": \"{runtimeIdentifier}\", \"assetType\": \"runtime\", \"assemblyVersion\": \"{RuntimeSpecificVersion(allRuntimeIdentifiers, runtimeIdentifier)}\" }}");
+		}
+
+		string depsJson = $$"""
+			{
+				"runtimeTarget": { "name": ".NETCoreApp,Version=v10.0", "signature": "" },
+				"compilationOptions": {},
+				"targets": {
+					".NETCoreApp,Version=v10.0": {
+						"{{name}}/1.0.0": { "dependencies": { "Divergent": "1.0.0" }, "runtime": { "{{name}}.dll": {} } },
+						"Divergent/1.0.0": {
+							"runtime": { "lib/net10.0/Divergent.dll": { "assemblyVersion": "{{RuntimeAgnosticVersion}}" } },
+							"runtimeTargets": { {{String.Join(", ", runtimeTargets)}} }
+						}
+					}
+				},
+				"libraries": {
+					"{{name}}/1.0.0": { "type": "project", "serviceable": false, "sha512": "" },
+					"Divergent/1.0.0": { "type": "package", "serviceable": true, "sha512": "", "path": "Divergent/1.0.0" }
+				}
+			}
+			""";
+		FileReference.WriteAllText(pluginAssembly.ChangeExtension(".deps.json"), depsJson);
+		return pluginAssembly;
+	}
+
+	/// <summary>
+	/// A library to write into a fixture <c>.deps.json</c>.
+	/// </summary>
+	/// <param name="Name">Library name, which is also its assembly's simple name.</param>
+	/// <param name="Version">Library version.</param>
+	/// <param name="AssemblyVersion">Null if there's no non-RID-specific assembly.</param>
+	/// <param name="Dependencies">Names of the libraries it depends on.</param>
+	/// <param name="Type">The .deps.json library type: package, project or reference.</param>
+	/// <param name="RuntimeIdentifier">Null if there's no RID-specific assembly. If set, <see cref="RuntimeAssemblyVersion"/> must also be set.</param>
+	/// <param name="RuntimeAssemblyVersion">Null if there's no RID-specific assembly. If set, <see cref="RuntimeIdentifier"/> must also be set.</param>
+	private readonly record struct LibraryFixture(
+		string Name,
+		string Version,
+		string? AssemblyVersion,
+		string[] Dependencies,
+		string Type,
+		string? RuntimeIdentifier = null,
+		string? RuntimeAssemblyVersion = null);
 }

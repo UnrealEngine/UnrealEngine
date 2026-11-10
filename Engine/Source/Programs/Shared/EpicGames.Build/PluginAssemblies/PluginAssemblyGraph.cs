@@ -3,12 +3,14 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 using System.Threading.Tasks;
 using EpicGames.Core;
@@ -497,29 +499,88 @@ public sealed class PluginAssemblyGraph
 	}
 
 	/// <summary>
-	/// Lists every managed assembly a dependency context supplies, with the library that supplies it. Only
-	/// the runtime-agnostic asset group is read: nothing here binds by runtime-specific assets.
+	/// Lists every managed assembly a dependency context supplies to this process, with the library that supplies it. Each
+	/// library's assemblies are the ones the runtime would load: see <see cref="SelectRuntimeAssemblyGroup"/>.
 	/// </summary>
 	internal static IEnumerable<RuntimeAssembly> GetRuntimeAssemblies(DependencyContext context)
 	{
 		foreach (RuntimeLibrary library in context.RuntimeLibraries)
 		{
-			foreach (RuntimeAssetGroup group in library.RuntimeAssemblyGroups.Where(x => String.IsNullOrEmpty(x.Runtime)))
+			RuntimeAssetGroup? group = SelectRuntimeAssemblyGroup(library.RuntimeAssemblyGroups);
+			if (group == null)
 			{
-				foreach (RuntimeFile file in group.RuntimeFiles)
-				{
-					// Placeholder entries mark a package that supplies no assembly for this target framework.
-					if (file.Path.EndsWith("_._", StringComparison.Ordinal))
-					{
-						continue;
-					}
+				continue;
+			}
 
-					// Every library records its assembly's version, except a plugin assembly's entry for itself.
-					Version? assemblyVersion = Version.TryParse(file.AssemblyVersion, out Version? parsedVersion) ? parsedVersion : null;
-					yield return new RuntimeAssembly(Path.GetFileNameWithoutExtension(file.Path), assemblyVersion, library);
+			foreach (RuntimeFile file in group.RuntimeFiles)
+			{
+				// Placeholder entries mark a package that supplies no assembly for this target framework or runtime.
+				if (file.Path.EndsWith("_._", StringComparison.Ordinal))
+				{
+					continue;
 				}
+
+				// Every library records its assembly's version, except a plugin assembly's entry for itself.
+				Version? assemblyVersion = Version.TryParse(file.AssemblyVersion, out Version? parsedVersion) ? parsedVersion : null;
+				yield return new RuntimeAssembly(Path.GetFileNameWithoutExtension(file.Path), assemblyVersion, library);
 			}
 		}
+	}
+
+	/// <summary>
+	/// This process's runtime identifier and the ones it falls back to, most specific first.
+	/// </summary>
+	private static readonly ImmutableArray<string> s_runtimeIdentifierFallbacks = GetRuntimeIdentifierFallbacks();
+
+	/// <summary>
+	/// Chooses a library's assemblies as the runtime does: the group for the most specific runtime identifier this process
+	/// falls back to, or the runtime-agnostic group if it has none, so a build for another runtime is never chosen.
+	/// </summary>
+	private static RuntimeAssetGroup? SelectRuntimeAssemblyGroup(IReadOnlyList<RuntimeAssetGroup> groups)
+	{
+		RuntimeAssetGroup? selected = null;
+		int selectedRank = Int32.MaxValue;
+		foreach (RuntimeAssetGroup group in groups)
+		{
+			int rank = String.IsNullOrEmpty(group.Runtime)
+				? s_runtimeIdentifierFallbacks.Length
+				: s_runtimeIdentifierFallbacks.FindIndex(x => String.Equals(x, group.Runtime, StringComparison.OrdinalIgnoreCase));
+			if (rank >= 0 && rank < selectedRank)
+			{
+				selected = group;
+				selectedRank = rank;
+			}
+		}
+		return selected;
+	}
+
+	/// <summary>
+	/// The runtime identifiers whose runtime-specific assets this process can use, most specific first.
+	/// </summary>
+	private static ImmutableArray<string> GetRuntimeIdentifierFallbacks()
+	{
+		// Runtime identifiers always end in the architecture e.g. win-x64, ubuntu.22.04-x64 or linux-musl-x64
+		string runtimeIdentifier = RuntimeInformation.RuntimeIdentifier;
+		string architecture = runtimeIdentifier[(runtimeIdentifier.LastIndexOf('-') + 1)..];
+		List<string> runtimeIdentifiers = [runtimeIdentifier];
+		if (OperatingSystem.IsWindows())
+		{
+			runtimeIdentifiers.AddRange([$"win-{architecture}", "win"]);
+		}
+		else if (OperatingSystem.IsMacOS())
+		{
+			runtimeIdentifiers.AddRange([$"osx-{architecture}", "osx", $"unix-{architecture}", "unix"]);
+		}
+		else
+		{
+			if (runtimeIdentifier.Contains("musl", StringComparison.OrdinalIgnoreCase))
+			{
+				runtimeIdentifiers.AddRange([$"linux-musl-{architecture}", "linux-musl"]);
+			}
+			runtimeIdentifiers.AddRange([$"linux-{architecture}", "linux", $"unix-{architecture}", "unix"]);
+		}
+		runtimeIdentifiers.Add("any");
+		return [.. runtimeIdentifiers.Distinct(StringComparer.OrdinalIgnoreCase)];
 	}
 
 	/// <summary>
