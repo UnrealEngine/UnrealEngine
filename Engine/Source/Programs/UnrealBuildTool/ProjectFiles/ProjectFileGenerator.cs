@@ -644,7 +644,10 @@ namespace UnrealBuildTool
 					}
 					else
 					{
-						folder.ChildProjects.Add(project);
+						lock (folder)
+						{
+							folder.ChildProjects.Add(project);
+						}
 					}
 
 					if (createPropsFile)
@@ -674,7 +677,11 @@ namespace UnrealBuildTool
 					}
 					if (projectFiles.Count > 0)
 					{
-						PrimaryProjectFolder folder = programsFolder.AddSubFolder("Shared");
+						PrimaryProjectFolder folder;
+						lock (programsFolder)
+						{
+							folder = programsFolder.AddSubFolder("Shared");
+						}
 						foreach (FileInfo projectFile in projectFiles)
 						{
 							// Don't add Shared Test projects unless all engine programs are included
@@ -1715,7 +1722,11 @@ namespace UnrealBuildTool
 					dotnetProjectTasks.Add(Task.Run(() => DiscoverCSharpProgramProjectsAsync(allEngineDirectories, allGameProjects, programsFolder, logger)));
 				}
 
-				PrimaryProjectFolder rulesFolder = RootFolder.AddSubFolder("Rules");
+				PrimaryProjectFolder rulesFolder;
+				lock (RootFolder)
+				{
+					rulesFolder = RootFolder.AddSubFolder("Rules");
+				}
 				foreach (KeyValuePair<RulesAssembly, DirectoryReference> rulesAssemblyEntry in rulesAssemblies)
 				{
 					if (rulesAssemblyEntry.Key.GetSimpleAssemblyName() != null)
