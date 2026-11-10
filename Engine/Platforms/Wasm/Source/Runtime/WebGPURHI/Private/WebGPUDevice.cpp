@@ -1783,20 +1783,14 @@ void FWebGPUDynamicRHI::Init()
 			ShadingPath = bDeferredPath ? TEXT("deferred") : TEXT("forward");
 		}
 		const FString TierLine = FString::Printf(TEXT("WebGPU tier: %s (shader platform %s; asked %s; %s; mobile shading path %s)"), Tier, *LexToString(GMaxRHIShaderPlatform), Asked, *TierReason, ShadingPath);
+		// Testers read this line on the browser's console (PrintConsoleLine, WebGPURenderBundles.h, says where it appears)
+		UE::WebGPU::PrintConsoleLine(TierLine);
 #if PLATFORM_WASM
-		// Testers read this line on the browser's console in every configuration, and a log line reaches it only when it is
-		// logged at Display and echoed (Test and Shipping compile logging out unless the target sets bUseLoggingInShipping;
-		// the echo is off with -stdout). So it is printed there directly, in the log line's form, and the log file gets it at
-		// Log, which the web never echoes to the console: one console line in every build
-		FPlatformMisc::LocalPrint(*(TEXT("LogWebGPU: Display: ") + TierLine));
-		UE_LOGF(LogWebGPU, Log, "%ls", *TierLine);
 		// the page's event, on the browser main thread (the RHI starts on the game thread)
 		static int32 GTierForPage = 0;
 		GTierForPage = GWebGPU.bSM5 ? 2 : GWebGPU.bMobileDeferred ? 1 : 0;
 		emscripten_proxy_async(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
 			[](void* Tier) { WebGPUTellPageTier(*static_cast<int32*>(Tier)); }, &GTierForPage);
-#else
-		UE_LOGF(LogWebGPU, Display, "%ls", *TierLine);
 #endif
 	}
 #if PLATFORM_WASM

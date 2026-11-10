@@ -94,16 +94,6 @@ namespace UE::WebGPU
 			int32 ErrorType = 0;        // the type a pop reported first (emdawnwebgpu also reports a rejected pop as 5)
 		};
 
-		/** One line on the browser's console in every configuration, printed as the tier line is (WebGPUDevice.cpp) */
-		void PrintReadOnlyCheck(const FString& Line)
-		{
-#if PLATFORM_WASM
-			FPlatformMisc::LocalPrint(*(TEXT("LogWebGPU: Display: ") + Line));
-			UE_LOGF(LogWebGPU, Log, "%ls", *Line);
-#else
-			UE_LOGF(LogWebGPU, Display, "%ls", *Line);
-#endif
-		}
 
 		/**
 		 * Executor, from StartReadOnlyCheckIfNeeded: executes an empty bundle made with depthReadOnly and
@@ -216,7 +206,7 @@ namespace UE::WebGPU
 					: !Checked.bRan ? FString(TEXT("the check could not be encoded"))
 					: Checked.FailedStatus != 0 ? FString::Printf(TEXT("a pop failed, status %d"), Checked.FailedStatus)
 					: FString::Printf(TEXT("the check failed, type %d"), Checked.ErrorType);
-				PrintReadOnlyCheck(FString::Printf(TEXT("WebGPU render bundles in passes with read-only depth or stencil: %s (%s; check %.0f us on the executor, answered in %.1f ms)%s"),
+				PrintConsoleLine(FString::Printf(TEXT("WebGPU render bundles in passes with read-only depth or stencil: %s (%s; check %.0f us on the executor, answered in %.1f ms)%s"),
 					bHonoured ? TEXT("on") : TEXT("off"), *Why, Checked.SetupMicros, AnswerMs,
 					bHonoured ? TEXT("") : TEXT("; those passes encode their draws directly")));
 			};
@@ -1040,5 +1030,22 @@ namespace UE::WebGPU
 		{
 			DropEntry(Key);
 		}
+	}
+
+	// The RHI's console-line helper (WebGPURenderBundles.h)
+	void PrintConsoleLine(const FString& Line)
+	{
+#if PLATFORM_WASM
+		// Printed directly only where no console route prints the log line: without engine stdio nothing echoes it, and
+		// UE_LOG_ACTIVE (the log macro's own gate: compiled-in minimum, the category's compile-time and current levels; 0
+		// without logging) is false where it is not logged. Read per call
+#if UE_ALLOW_ENGINE_STDIO_OUTPUT
+		if (!UE_LOG_ACTIVE(LogWebGPU, Display))
+#endif
+		{
+			FPlatformMisc::LocalPrint(*(TEXT("LogWebGPU: Display: ") + Line));
+		}
+#endif
+		UE_LOGF(LogWebGPU, Display, "%ls", *Line);
 	}
 }
