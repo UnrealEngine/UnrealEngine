@@ -762,13 +762,17 @@ struct AUTORTFM_DISABLE FDefaultInstancedAsset : public Verse::AssetReflection::
 namespace
 {
 	// -1 where an asset or module is not gated at all.
-	int32 GetAssetAvailableVersion(const FGeneratorContext& Context, const FAssetData& AssetData)
+	// We consider both when the asset should start being reflected and the minimum uploaded-at FN version of its type,
+	// since both influence when user code can see it.
+	int32 GetAssetAvailableVersion(const FGeneratorContext& Context, const Verse::AssetReflection::FAsset& Asset)
 	{
 		if (!Context.AllowlistSettings)
 		{
 			return -1;
 		}
-		return Context.AllowlistSettings->GetAllowlistedAssetVersion(AssetData.GetSoftObjectPath());
+		const int32 AllowlistedVersion = Context.AllowlistSettings->GetAllowlistedAssetVersion(Asset.Data.GetSoftObjectPath());
+		const int32 TypeVersion = Asset.AssetTypeConfig ? static_cast<int32>(Asset.AssetTypeConfig->MinUploadedAtFNVersion) : 0;
+		return AllowlistedVersion > 0 ? FMath::Max(AllowlistedVersion, TypeVersion) : AllowlistedVersion;
 	}
 
 	// A module is reachable as soon as any one of its assets is, so it takes the lowest version among them.
@@ -790,7 +794,7 @@ namespace
 				continue;
 			}
 
-			const int32 AssetVersion = GetAssetAvailableVersion(Context, KV.Value.Asset.Data);
+			const int32 AssetVersion = GetAssetAvailableVersion(Context, KV.Value.Asset);
 			if (AssetVersion < 0)
 			{
 				return 0;
@@ -836,7 +840,7 @@ namespace
 
 // Bump GAssetManifestCacheVersion whenever verse asset manifest generation logic changes.
 // Bump GTypeSystemCacheVersion whenever KnownAssetTypes registration/type system changes.
-static constexpr FGuid GAssetManifestCacheVersion(0xD6495B69, 0xA8404471, 0x69061D79, 0x9436AE18);
+static constexpr FGuid GAssetManifestCacheVersion(0x23C3E51E, 0x625C49A1, 0xA90481C0, 0x2FA94944);
 static constexpr FGuid GTypeSystemCacheVersion(0x1E3F9B47, 0xC6A28D50, 0x73E4012C, 0xB95D8A67);
 
 // Per-asset payload stored in DDC. Captures everything Fragment.Function() writes for one asset.
@@ -1363,6 +1367,16 @@ uLang::CUTF8String FKnownAssetTypesImpl::GenerateAssetManifest(
 					SiblingContextBuilder.Update(*Prefix, Prefix.Len() * sizeof(TCHAR));
 				}
 
+				// The default MakeAsset fragment writes the `@available` gate from each asset type's config into the cached output.
+				for (const FVerseAssetConfig& AssetConfig : Ctx.AssetsConfig->GetAssetConfigList())
+				{
+					if (AssetConfig.MinUploadedAtFNVersion > 0)
+					{
+						SiblingContextBuilder.Update(*AssetConfig.AssetType, AssetConfig.AssetType.Len() * sizeof(TCHAR));
+						SiblingContextBuilder.Update(&AssetConfig.MinUploadedAtFNVersion, sizeof(AssetConfig.MinUploadedAtFNVersion));
+					}
+				}
+
 				SiblingContextHash = FIoHash(SiblingContextBuilder.Finalize());
 			}
 
@@ -1635,7 +1649,7 @@ void FKnownAssetTypesImpl::ReflectAssetsForModule(
 				const FString ObjectPath = ModuleAsset.Asset.Data.GetObjectPathString();
 				if (const FPerAssetDDCPayload* Cached = CachedPayloads.FindByHash(GetTypeHash(ObjectPath), FStringView(ObjectPath)))
 				{
-					AppendAvailableAttribute(Ctx, Ctx.Manifest, ChildrenIndent, GetAssetAvailableVersion(Ctx, ModuleAsset.Asset.Data));
+					AppendAvailableAttribute(Ctx, Ctx.Manifest, ChildrenIndent, GetAssetAvailableVersion(Ctx, ModuleAsset.Asset));
 					Ctx.Manifest.Append(TCHAR_TO_UTF8(*Cached->VerseDefinition));
 					Ctx.Redirectors.Append(TCHAR_TO_UTF8(*Cached->RedirectorCode));
 					for (const FString& Path : Cached->UsingPaths)
@@ -1698,7 +1712,7 @@ void FKnownAssetTypesImpl::ReflectAssetsForModule(
 				Fragment.Function(Output, Input);
 			}
 
-			AppendAvailableAttribute(Ctx, Ctx.Manifest, ChildrenIndent, GetAssetAvailableVersion(Ctx, ModuleAsset.Asset.Data));
+			AppendAvailableAttribute(Ctx, Ctx.Manifest, ChildrenIndent, GetAssetAvailableVersion(Ctx, ModuleAsset.Asset));
 			Ctx.Manifest.Append(LocalManifest);
 			Ctx.Redirectors.Append(LocalRedirectors);
 			Ctx.DigestNotesText.Append(LocalDigestNotes);

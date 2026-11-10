@@ -538,6 +538,8 @@ TestPhysicsHook<epic_internal> := module:
                 set TimePassed += Timestep
         SuccessCountGoal:int = 5 # How many Timestep frames does the body have to be at rest before we consider it to be at rest?
         Epsilon:float = 0.01 
+        # Depends on `/Verse.org/SceneGraph/has_dynamics`, which is gated at `41.00`.
+        @available{MinUploadedAtFNVersion := 4100}
         Dyn<internal>:has_dynamics
         Timestep<override>:float = 0.2
         Timeout<override>:float
@@ -583,10 +585,16 @@ TestPhysicsHook<epic_internal> := module:
             if (Target.GetParent[]) then false else true
 
     @experimental
+    # Depends on `/Verse.org/SceneGraph/has_dynamics`, which is gated at `41.00`.
+    @available{MinUploadedAtFNVersion := 4100}
     HasDynamicsGetLinearVelocityLeftAxis<internal>(Dyn:has_dynamics):float = Dyn.GetLinearVelocity().Left
     @experimental
+    # Depends on `/Verse.org/SceneGraph/has_dynamics`, which is gated at `41.00`.
+    @available{MinUploadedAtFNVersion := 4100}
     HasDynamicsGetLinearVelocityUpAxis<internal>(Dyn:has_dynamics):float = Dyn.GetLinearVelocity().Up
     @experimental
+    # Depends on `/Verse.org/SceneGraph/has_dynamics`, which is gated at `41.00`.
+    @available{MinUploadedAtFNVersion := 4100}
     HasDynamicsGetLinearVelocityForwardAxis<internal>(Dyn:has_dynamics):float = Dyn.GetLinearVelocity().Forward
 
     # Succeeds when every component of V is finite and within AbsoluteTolerance of Expected.

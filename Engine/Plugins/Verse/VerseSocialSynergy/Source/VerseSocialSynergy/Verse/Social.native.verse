@@ -22,4 +22,6 @@ party_member_info<native><public> := class<epic_internal>(member_info_interface)
 (InPlayer:player).GetLocalParty<native><public>()<reads>:agent_group_interface(party_member_info)
 
 # Internal native class that implements `agent_group_interface(party_member_info)`.
+# Inherits `/Verse.org/AgentGroup/agent_group` and `/UnrealEngine.com/Social/party_member_info`, which are gated at `40.00` and `42.10`.
+@available{MinUploadedAtFNVersion := 4210}
 agent_group_party<internal><native> := class<epic_internal>(agent_group(party_member_info)):

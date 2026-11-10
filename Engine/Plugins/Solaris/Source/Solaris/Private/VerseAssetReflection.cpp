@@ -250,6 +250,12 @@ void FInstancedAssetQueryOutput::AddRedirectorFragment(ERedirectorType Redirecto
 			const TCHAR* SourceType = RedirectorType == ERedirectorType::AssetAlias ? Input.Asset.Type.ClassDesc.VerseScopeName : TEXT("");
 
 			Output.Redirectors << '\n';
+			if (Input.Asset.AssetTypeConfig && Input.Asset.AssetTypeConfig->MinUploadedAtFNVersion > 0)
+			{
+				Output.Redirectors.AppendFormat("%s@available{MinUploadedAtFNVersion := %u}\n", *Input.Indent, Input.Asset.AssetTypeConfig->MinUploadedAtFNVersion);
+				Output.UsingPaths.Add("/Verse.org/Native");
+				Output.DependencyPackages.Add("Verse/Verse");
+			}
 			Output.Redirectors << *Input.Indent << "@deprecated{Message := \"This asset has been renamed or moved.\"}\n";
 			Output.Redirectors
 				<< *Input.Indent << TId(*Input.GetFullPath(), *Input.Asset.Data.AssetName.ToString(), Suffix) << Input.AccessFmt() << ':' << SourceType << "= ";
@@ -322,6 +328,13 @@ void FInstancedAssetQueryOutput::AddMakeAssetFragment(
 		{
 			check(Input.Definitions.Num() == 1);
 			const FDefinition& Definition = Input.Definitions[0];
+
+			if (Input.Asset.AssetTypeConfig && Input.Asset.AssetTypeConfig->MinUploadedAtFNVersion > 0)
+			{
+				Output.Manifest.AppendFormat("%s@available{MinUploadedAtFNVersion := %u}\n", *Input.Indent, Input.Asset.AssetTypeConfig->MinUploadedAtFNVersion);
+				Output.UsingPaths.Add("/Verse.org/Native");
+				Output.DependencyPackages.Add("Verse/Verse");
+			}
 
 			Output.Manifest
 				<< *Input.Indent

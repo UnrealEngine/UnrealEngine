@@ -562,10 +562,7 @@ assert_valid:
             @available{MinUploadedAtFNVersion := 2}
             child<public> := interface(parent) {}
 
-# Transitive inheritance: the digest emitter walks past parents that aren't in the consumer's
-# digest scope and references the nearest visible ancestor, so the check must follow the same
-# path. Here b is internal (skipped by the emitter), so c's emitted parent is a, and c must be
-# at-least as restricted as a.
+# Checks that dependees must mark themselves `@available` if the dependency they depend on is also marked `@available` transitively, otherwise it's an error.
 assert_semantic_error(3593):
     vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
         snippet:
@@ -575,8 +572,8 @@ assert_semantic_error(3593):
             b<internal> := class(a) {}
             c<public> := class(b) {}
 
-# Same setup with c annotated to match a -- valid.
-assert_valid:
+# Same setup with only c annotated to match a -- b is still an error.
+assert_semantic_error(3593):
     vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
         snippet:
             using { /Verse.org/Native }
@@ -585,6 +582,49 @@ assert_valid:
             b<internal> := class(a) {}
             @available{MinUploadedAtFNVersion := 2}
             c<public> := class(b) {}
+
+# Same setup with b and c annotated to match a.
+assert_valid:
+    vpackage(P,/Verse.org/A,?Scope:=PublicAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            a<public> := class {}
+            @available{MinUploadedAtFNVersion := 2}
+            b<internal> := class(a) {}
+            @available{MinUploadedAtFNVersion := 2}
+            c<public> := class(b) {}
+
+# The type arguments of a parent are checked as well as the parent itself.
+assert_semantic_error(3593):
+    vpackage(P,/Verse.org/A,?Scope:=PublicAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            c<public> := class {}
+            base<public>(t:type) := class {}
+            child<internal> := class(base(c)) {}
+
+# Same setup with child annotated to match the type argument.
+assert_valid:
+    vpackage(P,/Verse.org/A,?Scope:=PublicAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            c<public> := class {}
+            base<public>(t:type) := class {}
+            @available{MinUploadedAtFNVersion := 2}
+            child<internal> := class(base(c)) {}
+
+# The type arguments of a parent interface are checked as well.
+assert_semantic_error(3593):
+    vpackage(P,/Verse.org/A,?Scope:=PublicAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            c<public> := class {}
+            base<public>(t:type) := interface {}
+            child<internal> := class(base(c)) {}
 
 # Cascade: once the child class is annotated, the existing data-member type walk catches a
 # down-stream member whose declared type is the (now-restricted) child class.
@@ -654,9 +694,8 @@ assert_semantic_error(3593):
             i<public> := interface {}
             c<epic_internal> := class(i) {}
 
-# Scope-restricted definitions (private/scoped) do not ship in any digest, so the @available
-# check should not fire for them.
-assert_valid:
+# Non-public definitions are in the unfiltered digests so we need to check their signatures.
+assert_semantic_error(3593):
     vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
         snippet:
             using { /Verse.org/Native }
@@ -665,9 +704,16 @@ assert_valid:
             container<public> := class:
                 Field<private>:?c = false
 
-# Internal-scope definitions are not visible in any digest, so their supertype reference can
-# never dangle for a consumer. Covers both interface-base and class-base variants.
-assert_valid:
+assert_semantic_error(3593):
+    vpackage(P,/Verse.org/A,?Scope:=PublicAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            c<public> := class {}
+            container<public> := class:
+                Method<private>(X:c):void = {}
+
+assert_semantic_error(3593):
     vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
         snippet:
             using { /Verse.org/Native }
@@ -675,10 +721,121 @@ assert_valid:
             base<public> := interface {}
             child<internal> := class(base) {}
 
-assert_valid:
+assert_semantic_error(3593):
     vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
         snippet:
             using { /Verse.org/Native }
             @available{MinUploadedAtFNVersion := 2}
             base<public> := class {}
             child<internal> := class(base) {}
+
+# Referring to `@available`-gated definitions within function bodies within the same package is still allowed
+assert_valid:
+    vpackage(P,/Verse.org/A,?Scope:=PublicAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            c<public> := class {}
+            container<public> := class:
+                Method<public>():void =
+                    Local:?c = false
+                    LocalFunction(X:c):void = {}
+
+# Same for function bodies with a single expression, whose definitions are scoped directly to the function.
+assert_valid:
+    vpackage(P,/Verse.org/A,?Scope:=PublicAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            c<public> := class {}
+            container<public> := class:
+                Method<public>():void =
+                    Local:?c = false
+                OtherMethod<public>():void =
+                    LocalFunction(X:c):void = {}
+
+# Members of a parametric class are still checked, even though the class is defined in a function's scope.
+assert_semantic_error(3593):
+    vpackage(P,/Verse.org/A,?Scope:=PublicAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            c<public> := class {}
+            container<public>(t:type) := class:
+                Method<private>(X:c):void = {}
+
+# Annotating a function type alias is enough; the `_` inside its `type{...}` doesn't need to be gated.
+assert_valid:
+    vpackage(P,/Verse.org/A,?Scope:=PublicAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            c<public> := class {}
+            @available{MinUploadedAtFNVersion := 2}
+            filter<public> := type{_(:c):void}
+
+# Same function type alias without the annotation.
+assert_semantic_error(3593):
+    vpackage(P,/Verse.org/A,?Scope:=PublicAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            c<public> := class {}
+            filter<public> := type{_(:c):void}
+
+# A `type{...}` written directly in a signature is still checked as part of that signature.
+assert_semantic_error(3593):
+    vpackage(P,/Verse.org/A,?Scope:=PublicAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            c<public> := class {}
+            container<public> := class:
+                Method<private>(Callback:type{_(:c):void}):void = {}
+# Overriding a gated member requires the override to be gated as well.
+assert_semantic_error(3593):
+    vpackage(P,/Verse.org/A,?Scope:=PublicAPI):
+        snippet:
+            using { /Verse.org/Native }
+            base<public> := class:
+                @available{MinUploadedAtFNVersion := 2}
+                F<internal>:?int = false
+            child<public> := class(base):
+                F<override>:?int = false
+
+# Same override annotated to match the member it overrides.
+assert_valid:
+    vpackage(P,/Verse.org/A,?Scope:=PublicAPI):
+        snippet:
+            using { /Verse.org/Native }
+            base<public> := class:
+                @available{MinUploadedAtFNVersion := 2}
+                F<internal>:?int = false
+            child<public> := class(base):
+                @available{MinUploadedAtFNVersion := 2}
+                F<override>:?int = false
+
+# Using a gated attribute requires the definition it is written on to be gated as well.
+assert_semantic_error(3593):
+    vpackage(P,/Verse.org/A,?Scope:=PublicAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            @attribscope_data
+            my_attr<public> := class<computes>(attribute):
+            s<internal> := struct:
+                @my_attr
+                X<public>:int = 0
+
+# Same attribute use with the field annotated to match the attribute.
+assert_valid:
+    vpackage(P,/Verse.org/A,?Scope:=PublicAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            @attribscope_data
+            my_attr<public> := class<computes>(attribute):
+            s<internal> := struct:
+                @available{MinUploadedAtFNVersion := 2}
+                @my_attr
+                X<public>:int = 0

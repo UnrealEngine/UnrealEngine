@@ -12,6 +12,8 @@ result<public><native>(success_type:type, error_type:type) := interface<internal
     GetError<public><native_callable>()<computes><decides>:error_type
 
 @doc("Result class that holds the success data.")
+# Inherits `/Verse.org/Verse/result`, which is gated at `38.00`.
+@available{MinUploadedAtFNVersion := 3800}
 @cpp_name("verse::success_result")
 success_result<native><internal>(success_type:type) := class<computes>(result(success_type, false)):
     Success<native>:success_type
@@ -23,6 +25,8 @@ success_result<native><internal>(success_type:type) := class<computes>(result(su
         Err("unreachable")
 
 @doc("Result class that holds the failure data.")
+# Inherits `/Verse.org/Verse/result`, which is gated at `38.00`.
+@available{MinUploadedAtFNVersion := 3800}
 @cpp_name("verse::error_result")
 error_result<native><internal>(error_type:type) := class<computes>(result(false, error_type)):
     Error<native>:error_type

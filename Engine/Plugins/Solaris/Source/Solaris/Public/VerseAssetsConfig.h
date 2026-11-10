@@ -38,6 +38,9 @@ struct FVerseAssetConfig
 	uint32 ParameterizedVersion = UINT32_MAX;
 
 	UPROPERTY()
+	uint32 MinUploadedAtFNVersion = 0;
+
+	UPROPERTY()
 	TArray<FVerseAssetParameterConfig> ParameterConfigs;
 };
 
@@ -46,6 +49,8 @@ class UVerseAssetsConfig : public UObject
 {
 public:
 	GENERATED_BODY()
+
+	virtual void PostInitProperties() override;
 
 	const TArray<FVerseAssetConfig>& GetAssetConfigList() const { return AssetConfigs; }
 	const FVerseAssetConfig* GetAssetConfig(const FString& AssetType) const

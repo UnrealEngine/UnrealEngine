@@ -1351,26 +1351,12 @@ public:
     }
 
     //-------------------------------------------------------------------------------------------------
-    // Fire a glitch if Dependency carries an @available constraint that Dependee does not at-least
-    // match. An unannotated Dependee is treated as more permissive than any constraint, so it
-    // trips whenever Dependency has @available.
-    //
-    // The two early-exit gates -- Dependee's package must be PublicAPI/InternalAPI, and Dependee
-    // must be visible in some digest -- are inside the helper rather than at each call site. The
-    // mismatch this checks for can only harm a consumer if the signature actually reaches that
-    // consumer through a digest, so a definition that never ships in any digest produces no
-    // observable mismatch and flagging it would be noise.
+    // Check that dependencies of something marked `@available` are gated appropriately.
     // DependeeExpressionAvailableAtVersion specifies the available-at version of the expression that
     // defines the dependency (such as a super-type expression).
     void DetectAvailableMismatch(const CDefinition& Dependee, const CDefinition& Dependency, const Vst::Node* GlitchNode, uint64_t DependeeExpressionAvailableAtVersion = 0)
     {
-        const CAstPackage* DependeePackage = Dependee._EnclosingScope.GetPackage();
-        ULANG_ASSERTF(DependeePackage, "Definitions reaching this check are expected to live in a package.");
-        if (DependeePackage->_VerseScope != Cases<EVerseScope::PublicAPI, EVerseScope::InternalAPI>)
-        {
-            return;
-        }
-        if (!GetAccessibilityScope(Dependee).IsVisibleInDigest(SDigestScope{.bEpicInternal = true}))
+        if (!ShouldDetectAvailableMismatch(Dependee))
         {
             return;
         }
@@ -1393,85 +1379,98 @@ public:
                 DependencyVersion / 100, DependencyVersion % 100));
     }
 
-    // Apply DetectAvailableMismatch to the parents that the digest emitter will actually emit for
-    // this class or interface. References to super-types are part of the digest signature but are
-    // not reached by the type walk in DetectInaccessibleTypeDependencies (which visits the child's
-    // own type, not its parents'), so the per-super-type check would otherwise never see them.
-    //
-    // The digest emitter skips parents that are not visible in the consumer's digest scope and
-    // walks up to the next accessible ancestor. This mirrors that traversal: when a direct parent
-    // is not visible in the dependee's digest, we recurse into its parents instead so the check
-    // runs against whatever the digest will actually reference.
+    //-------------------------------------------------------------------------------------------------
+    bool ShouldDetectAvailableMismatch(const CDefinition& Dependee) const
+    {
+        const CAstPackage* DependeePackage = Dependee._EnclosingScope.GetPackage();
+        ULANG_ASSERTF(DependeePackage, "Definitions reaching this check are expected to live in a package.");
+        if (DependeePackage->_VerseScope != Cases<EVerseScope::PublicAPI, EVerseScope::InternalAPI>)
+        {
+            return false;
+        }
+        for (const CScope* Scope = &Dependee._EnclosingScope; Scope; Scope = Scope->GetParentScope())
+        {
+            // NOTE: (yiliang.siew) Checks it's not inside a function body because function bodies don't go in digests.
+            if (Scope->GetKind() == CScope::EKind::ControlScope
+                || (Scope->GetKind() == CScope::EKind::Function && !Scope->_bIsParametricTypeScope))
+            {
+                return false;
+            }
+            if (Scope->GetKind() == CScope::EKind::Type)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // NOTE: (yiliang.siew) Checks that a class/interface and the type arguments passed to it (e.g. `child := class(base(t))` where `base` and/or `t` are gated by `@available`) that depend on other gated definitions are also gated similarly as well.
     void DetectAvailableMismatchInInheritance(
         const CClass& Class,
         const Vst::Node* GlitchNode)
     {
         const CDefinition& Dependee = *Class._Generalized;
-
-        // Use the most-restrictive digest the dependee appears in: PublicAPI for Universal-scope
-        // dependees, InternalAPI for EpicInternal-scope ones. That digest's filter is what the
-        // emitter uses when deciding whether to walk past a parent.
-        const SDigestScope DigestScope = GetAccessibilityScope(Dependee).IsVisibleInDigest(SDigestScope{})
-            ? SDigestScope{}
-            : SDigestScope{.bEpicInternal = true};
-
-        TSet<const CDefinition*> Visited;
+        auto DetectAvailableMismatchInSuperType = [this, &Class, &Dependee, GlitchNode](const CClass& SuperType)
+        {
+            const uint64_t SuperTypeAvailableAtVersion = Class.GetSuperTypeAvailableAtVersion(SuperType);
+            TSet<const CDefinition*> VisitedDependencies;
+            SemanticTypeUtils::VisitAllDefinitions(&SuperType, Dependee._EnclosingScope.GetPackage(), [this, &Dependee, GlitchNode, SuperTypeAvailableAtVersion, &VisitedDependencies](const CDefinition& Dependency, const CSymbol&)
+            {
+                if (!VisitedDependencies.Contains(&Dependency))
+                {
+                    VisitedDependencies.Insert(&Dependency);
+                    DetectAvailableMismatch(Dependee, Dependency, GlitchNode, SuperTypeAvailableAtVersion);
+                }
+            });
+        };
         if (Class._Superclass)
         {
-            const uint64_t SuperAvailablAt = Class.GetSuperTypeAvailableAtVersion(*Class._Superclass);
-
-            CheckInheritedClassInDigest(Dependee, *Class._Superclass, SuperAvailablAt, DigestScope, Visited, GlitchNode);
+            DetectAvailableMismatchInSuperType(*Class._Superclass);
         }
         for (const CClass* SuperInterface : Class._SuperInterfaces)
         {
             if (SuperInterface)
             {
-                const uint64_t SuperAvailablAt = Class.GetSuperTypeAvailableAtVersion(*SuperInterface);
-
-                CheckInheritedClassInDigest(Dependee, *SuperInterface, SuperAvailablAt, DigestScope, Visited, GlitchNode);
+                DetectAvailableMismatchInSuperType(*SuperInterface);
             }
         }
     }
 
-    void CheckInheritedClassInDigest(
-        const CDefinition& Dependee,
-        const CClass& Class,
-        uint64_t InheritedTypeAvailableAtVersion,
-        SDigestScope DigestScope,
-        TSet<const CDefinition*>& Visited,
-        const Vst::Node* GlitchNode)
+    //-------------------------------------------------------------------------------------------------
+    // A digest also carries what a definition overrides and the attributes written on it, so those need gating like its type.
+    void DetectAvailableMismatchInOverrideAndAttributes(const CDefinition& Dependee, const Vst::Node* GlitchNode)
     {
-        const CClass* ClassDefinition = Class._Generalized;
-        if (!ClassDefinition || Visited.Contains(ClassDefinition))
+        if (!ShouldDetectAvailableMismatch(Dependee))
         {
             return;
         }
-        Visited.Insert(ClassDefinition);
-        if (GetAccessibilityScope(*ClassDefinition).IsVisibleInDigest(DigestScope))
+        if (const CDefinition* OverriddenDefinition = Dependee.GetOverriddenDefinition())
         {
-            // The emitter writes this class into the digest, so this is what the consumer sees.
-            DetectAvailableMismatch(Dependee, *ClassDefinition, GlitchNode, InheritedTypeAvailableAtVersion);
-            return;
-        }
-        // The class itself is not visible so check its super class and interfaces,
-        //      accumulating their @available versions as we go using the max available version so that
-        //      the most restrictive version in the originating hierarchy is used for version checks.
-        if (Class._Superclass)
-        {
-            const uint64_t MaxSuperAvailableAt = CMath::Max(InheritedTypeAvailableAtVersion,
-                Class.GetSuperTypeAvailableAtVersion(*Class._Superclass));
-
-            CheckInheritedClassInDigest(Dependee, *Class._Superclass, MaxSuperAvailableAt, DigestScope, Visited, GlitchNode);
-        }
-        for (const CClass* SuperInterface : Class._SuperInterfaces)
-        {
-            if (SuperInterface)
+            // It still overrides something wherever any definition further up its override chain is available.
+            const CDefinition* LeastGatedOverriddenDefinition = OverriddenDefinition;
+            uint64_t LeastVersion = GetCachedCombinedAvailableAttributeVersion(*OverriddenDefinition).Get(0);
+            for (const CDefinition* Next = OverriddenDefinition->GetOverriddenDefinition(); Next; Next = Next->GetOverriddenDefinition())
             {
-                const uint64_t MaxSuperAvailableAt = CMath::Max(InheritedTypeAvailableAtVersion,
-                    Class.GetSuperTypeAvailableAtVersion(*SuperInterface));
-
-                CheckInheritedClassInDigest(Dependee, *SuperInterface, MaxSuperAvailableAt, DigestScope, Visited, GlitchNode);
+                const uint64_t NextVersion = GetCachedCombinedAvailableAttributeVersion(*Next).Get(0);
+                if (NextVersion < LeastVersion)
+                {
+                    LeastVersion = NextVersion;
+                    LeastGatedOverriddenDefinition = Next;
+                }
             }
+            DetectAvailableMismatch(Dependee, *LeastGatedOverriddenDefinition, GlitchNode);
+        }
+        TSet<const CDefinition*> VisitedDependencies;
+        for (const SAttribute& Attribute : Dependee.GetAttributes()._Attributes)
+        {
+            VisitAllDefinitions(*Attribute._Expression, Dependee._EnclosingScope.GetPackage(), [this, &Dependee, GlitchNode, &VisitedDependencies](const CDefinition& Dependency)
+            {
+                if (!VisitedDependencies.Contains(&Dependency))
+                {
+                    VisitedDependencies.Insert(&Dependency);
+                    DetectAvailableMismatch(Dependee, Dependency, GlitchNode);
+                }
+            });
         }
     }
 
@@ -1507,24 +1506,12 @@ public:
             return;
         }
 
-        // The accessibility check half of DetectInaccessibleDependency is a cross-scope-leak
-        // concern, which correctly applies only to Public/Protected definitions. The @available
-        // check half has a different scope. At digest-resolution time, every consumer filters the
-        // digest it imports by its own UploadedAtFNVersion. Any signature reference whose dependency
-        // is filtered out at a version where the dependee is still visible becomes a dangling
-        // reference for that consumer. That risk applies to anything that ships in any digest --
-        // including EpicInternal definitions in the InternalAPI digest -- so the @available half
-        // needs to walk those signatures too.
-        //
-        // The type walk below therefore runs for any definition visible in some digest. The full
-        // accessibility check still only fires for Public/Protected.
-        const SAccessibilityScope Accessibility = GetAccessibilityScope(Definition);
-        const bool bIsVisibleInAnyDigest = Accessibility.IsVisibleInDigest(SDigestScope{.bEpicInternal = true});
-        if (!bIsVisibleInAnyDigest)
+        const bool bRunFullAccessibilityCheck = Definition.DerivedAccessLevel()._Kind == Cases<SAccessLevel::EKind::Public, SAccessLevel::EKind::Protected>
+            && GetAccessibilityScope(Definition).IsVisibleInDigest(SDigestScope{.bEpicInternal = true});
+        if (!bRunFullAccessibilityCheck && !ShouldDetectAvailableMismatch(Definition))
         {
             return;
         }
-        const bool bRunFullAccessibilityCheck = Definition.DerivedAccessLevel()._Kind == Cases<SAccessLevel::EKind::Public, SAccessLevel::EKind::Protected>;
 
         SemanticTypeUtils::VisitAllDefinitions(DefinitionType, Definition._EnclosingScope.GetPackage(), [this, &Definition, VstNode, &VisitedDependencies, bRunFullAccessibilityCheck](const CDefinition& Dependency, const CSymbol& /*DependencyName*/)
         {
@@ -1541,6 +1528,8 @@ public:
                 VisitedDependencies.Insert(&Dependency);
             }
         });
+
+        DetectAvailableMismatchInOverrideAndAttributes(Definition, VstNode);
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -6141,6 +6130,7 @@ private:
             EnqueueDeferredTask(Deferred_FinalValidation, [this, DefinitionAst, Class]()
             {
                 DetectAvailableMismatchInInheritance(*Class, DefinitionAst->GetMappedVstNode());
+                DetectAvailableMismatchInOverrideAndAttributes(*Class, DefinitionAst->GetMappedVstNode());
             });
 
             EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DefinitionAst, Class, ExprCtx, Kind]
