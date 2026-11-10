@@ -1590,7 +1590,11 @@ void FCacheStoreHierarchy::TGetBatch<Params>::CompleteRequest(FGetResponse&& Res
 			if (CanStore(GetCombinedPolicy(State.Policy), PutNode.GetCacheFlags()))
 			{
 				FRequestBarrier AsyncBarrier(AsyncOwner);
-				Invoke(Put(), PutNode.Cache, MakeArrayView(&PutRequest, 1), AsyncOwner, [](auto&&) {});
+				Hierarchy.AddToAsyncTaskCounter(1);
+				Invoke(Put(), PutNode.Cache, MakeArrayView(&PutRequest, 1), AsyncOwner, [&Hierarchy = Hierarchy](auto&&)
+				{
+					Hierarchy.AddToAsyncTaskCounter(-1);
+				});
 			}
 		}
 	}
