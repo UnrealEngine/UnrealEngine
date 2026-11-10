@@ -177,7 +177,11 @@ private:
 enum class EPersistentStorageManagerFileSizeFlags : uint8
 {
 	None = 0,
-	OnlyUpdateIfLess = (1 << 0),
+	/**
+	 * Only apply growth; a shrink is left for a later update. Use when reserving space before an operation: applying
+	 * a shrink early would let concurrent writes claim space the operation has not freed yet.
+	 */
+	OnlyUpdateIfMore = (1 << 0),
 	RespectQuota = (1 << 1)
 };
 ENUM_CLASS_FLAGS(EPersistentStorageManagerFileSizeFlags);
@@ -239,6 +243,27 @@ public:
 		return GetAvailableSize() <= 0;
 	}
 
+	/** Whether the category is full not counting Filename's tracked size, e.g. because the file is about to be truncated. */
+	bool IsCategoryFullExcludingFile(const FString& Filename) const
+	{
+		const int64 Quota = GetCategoryQuota();
+		if (Quota < 0)
+		{
+			return false;
+		}
+
+		int64 FileSize = 0;
+		{
+			FReadScopeLock ScopeLock(FileSizesLock);
+			if (const int64* pFileSize = FileSizes.Find(Filename))
+			{
+				FileSize = *pFileSize;
+			}
+		}
+
+		return UsedQuota - FileSize >= Quota;
+	}
+
 	EPersistentStorageManagerFileSizeFlags AddOrUpdateFile(const FString& Filename, const int64 FileSize, EPersistentStorageManagerFileSizeFlags Flags)
 	{
 		uint32 KeyHash = GetTypeHash(Filename);
@@ -283,6 +308,29 @@ public:
 
 		FileSizesLock.WriteUnlock();
 		return false;
+	}
+
+	/**
+	 * Transfers From's entry to To, which takes FileSize and releases any size it was already tracking, as a single quota update.
+	 * FileSize is the size measured on disk rather than From's tracked size, which can be missing or stale (e.g. the async
+	 * startup scan has not reached From yet), so the move corrects the category's accounting instead of propagating drift.
+	 */
+	void MoveFile(const FString& From, const FString& To, const int64 FileSize)
+	{
+		check(FileSize >= 0);
+
+		int64 OldFromSize = 0;
+		int64 OldToSize = 0;
+		{
+			FWriteScopeLock ScopeLock(FileSizesLock);
+			FileSizes.RemoveAndCopyValue(From, OldFromSize);
+			FileSizes.RemoveAndCopyValue(To, OldToSize);
+			FileSizes.Add(To, FileSize);
+		}
+
+		UsedQuota += FileSize - OldFromSize - OldToSize;
+
+		UE_LOGF(LogPlatformFileManagedStorage, Verbose, "File %ls is moved to %ls in category %ls", *From, *To, *CategoryName);
 	}
 
 	void ForEachFile(TFunctionRef<void(const FString&)> Function) const
@@ -362,13 +410,13 @@ private:
 
 		if (NewFileSize <= OldFileSize)
 		{
+			if (EnumHasAnyFlags(Flags, EPersistentStorageManagerFileSizeFlags::OnlyUpdateIfMore))
+			{
+				return EPersistentStorageManagerFileSizeFlags::OnlyUpdateIfMore;
+			}
+
 			UsedQuota -= (OldFileSize - NewFileSize);
 			return EPersistentStorageManagerFileSizeFlags::None;
-		}
-
-		if (EnumHasAnyFlags(Flags, EPersistentStorageManagerFileSizeFlags::OnlyUpdateIfLess))
-		{
-			return EPersistentStorageManagerFileSizeFlags::OnlyUpdateIfLess;
 		}
 
 		const int64 Quota = GetCategoryQuota();
@@ -524,7 +572,9 @@ public:
 									UE_LOGF(LogPlatformFileManagedStorage, Error, "Invalid File Size for %ls!", FilenameOrDirectory);
 								}
 								
-								Man.AddOrUpdateFile(File, StatData.FileSize);
+								// A file already tracked larger is being rewritten through a truncating open that holds its old
+								// size until the handle closes; shrinking it here would release that space to other writers.
+								Man.AddOrUpdateFile(File, StatData.FileSize, EPersistentStorageManagerFileSizeFlags::OnlyUpdateIfMore);
 							}
 							else
 							{
@@ -640,6 +690,18 @@ public:
 		return Categories.GetCategories()[File.Category].RemoveFile(File.FullFilename);
 	}
 
+	/**
+	 * Updates tracking after From was moved to To within the same category. Unlike RemoveFileFromManager followed by
+	 * AddOrUpdateFile, the category's used size never transiently drops, so concurrent quota-respecting writes can't
+	 * claim space that the move has not freed.
+	 */
+	void MoveFileInCategory(const FPersistentManagedFile& From, const FPersistentManagedFile& To, const int64 FileSize)
+	{
+		check(From && To && From.Category == To.Category);
+
+		Categories.GetCategories()[From.Category].MoveFile(From.FullFilename, To.FullFilename, FileSize);
+	}
+
 	int64 GetTotalUsedSize() const
 	{
 		int64 TotalUsedSize = 0LL;
@@ -752,6 +814,16 @@ public:
 		}
 
 		return Categories.GetCategories()[File.Category].IsCategoryFull();
+	}
+
+	bool IsCategoryForFileFullExcludingFile(const FPersistentManagedFile& File) const
+	{
+		if (!File)
+		{
+			return false;
+		}
+
+		return Categories.GetCategories()[File.Category].IsCategoryFullExcludingFile(File.FullFilename);
 	}
 
 	TMap<FString, FPersistentStorageCategory::CategoryStat> GenerateCategoryStats() const
@@ -980,8 +1052,9 @@ public:
 
 		int64 NewSize = FMath::Max(FileHandle->Tell() + BytesToWrite, FileHandle->Size());
 
-		EPersistentStorageManagerFileSizeFlags Result = Manager.AddOrUpdateFile(File, NewSize, EPersistentStorageManagerFileSizeFlags::RespectQuota);
-		bool bIsFileCategoryFull = Result != EPersistentStorageManagerFileSizeFlags::None;
+		// Space a truncating open freed stays held until the handle closes, so writes only reserve growth past it
+		EPersistentStorageManagerFileSizeFlags Result = Manager.AddOrUpdateFile(File, NewSize, EPersistentStorageManagerFileSizeFlags::OnlyUpdateIfMore | EPersistentStorageManagerFileSizeFlags::RespectQuota);
+		bool bIsFileCategoryFull = EnumHasAnyFlags(Result, EPersistentStorageManagerFileSizeFlags::RespectQuota);
 		if (bIsFileCategoryFull)
 		{
 			UE_LOGF(LogPlatformFileManagedStorage, Error, "Failed to write to file %ls.  The category of the file has reach quota limit in persistent storage.", *File.FullFilename);
@@ -1240,18 +1313,30 @@ public:
 			return false;
 		}
 
-		EPersistentStorageManagerFileSizeFlags Result = Manager.AddOrUpdateFile(ManagedTo, SizeFrom, EPersistentStorageManagerFileSizeFlags::OnlyUpdateIfLess | EPersistentStorageManagerFileSizeFlags::RespectQuota);
-		if (EnumHasAnyFlags(Result, EPersistentStorageManagerFileSizeFlags::RespectQuota))
+		// A move within one category can't grow it (To takes From's size and releases its own), so there is nothing to reserve.
+		const bool bIsMoveWithinCategory = ManagedFrom && ManagedTo && ManagedFrom.Category == ManagedTo.Category;
+		if (!bIsMoveWithinCategory)
 		{
-			UE_LOGF(LogPlatformFileManagedStorage, Error, "Failed to move file to %ls.  The target category of the destination has reach quota limit in peristent storage.", To);
-			return false;
+			EPersistentStorageManagerFileSizeFlags Result = Manager.AddOrUpdateFile(ManagedTo, SizeFrom, EPersistentStorageManagerFileSizeFlags::OnlyUpdateIfMore | EPersistentStorageManagerFileSizeFlags::RespectQuota);
+			if (EnumHasAnyFlags(Result, EPersistentStorageManagerFileSizeFlags::RespectQuota))
+			{
+				UE_LOGF(LogPlatformFileManagedStorage, Error, "Failed to move file to %ls.  The target category of the destination has reach quota limit in peristent storage.", To);
+				return false;
+			}
 		}
 
 		bool bSuccess = BaseClass::MoveFile(To, From);
 		if (bSuccess)
 		{
-			Manager.RemoveFileFromManager(ManagedFrom);
-			Manager.AddOrUpdateFile(ManagedTo, SizeFrom);
+			if (bIsMoveWithinCategory)
+			{
+				Manager.MoveFileInCategory(ManagedFrom, ManagedTo, SizeFrom);
+			}
+			else
+			{
+				Manager.RemoveFileFromManager(ManagedFrom);
+				Manager.AddOrUpdateFile(ManagedTo, SizeFrom);
+			}
 		}
 		else
 		{
@@ -1319,13 +1404,15 @@ public:
 
 			FPersistentManagedFile ManagedFile = Manager.TryManageFile(Filename);
 
-			if (Manager.IsCategoryForFileFull(ManagedFile))
+			FManagedStorageScopeFileLock ScopeFileLock(ManagedFile);
+
+			// A truncating open releases the file's current size, so only space used by other files counts.
+			const bool bIsCategoryFull = bAppend ? Manager.IsCategoryForFileFull(ManagedFile) : Manager.IsCategoryForFileFullExcludingFile(ManagedFile);
+			if (bIsCategoryFull)
 			{
 				UE_LOGF(LogPlatformFileManagedStorage, Error, "Failed to open file %ls for write.  The category of the file has reach quota limit in peristent storage.", Filename);
 				return nullptr;
 			}
-
-			FManagedStorageScopeFileLock ScopeFileLock(ManagedFile);
 
 			IFileHandle* InnerHandle = BaseClass::OpenWrite(Filename, bAppend, bAllowRead);
 			if (!InnerHandle)
@@ -1333,7 +1420,9 @@ public:
 				return nullptr;
 			}
 
-			Manager.AddOrUpdateFile(ManagedFile, InnerHandle->Size());
+			// Keep the size a truncation freed until the handle closes, so a rewrite (e.g. a copy's reservation) can't
+			// lose its space to other writers partway through.
+			Manager.AddOrUpdateFile(ManagedFile, InnerHandle->Size(), EPersistentStorageManagerFileSizeFlags::OnlyUpdateIfMore);
 			if (ManagedFile)
 			{
 				return new FManagedStorageFileWriteHandle(InnerHandle, MoveTemp(ManagedFile));
@@ -1379,13 +1468,15 @@ public:
 
 			FPersistentManagedFile ManagedFile = Manager.TryManageFile(Filename);
 
-			if (Manager.IsCategoryForFileFull(ManagedFile))
+			FManagedStorageScopeFileLock ScopeFileLock(ManagedFile);
+
+			// A truncating open releases the file's current size, so only space used by other files counts.
+			const bool bIsCategoryFull = EnumHasAnyFlags(Flags, IPlatformFile::EOpenWriteFlags::Append) ? Manager.IsCategoryForFileFull(ManagedFile) : Manager.IsCategoryForFileFullExcludingFile(ManagedFile);
+			if (bIsCategoryFull)
 			{
 				UE_LOGF(LogPlatformFileManagedStorage, Error, "Failed to open file %ls for write. The category of the file has reach quota limit in peristent storage.", Filename);
 				return MakeError(FString::Printf(TEXT("Failed to open file %s for write. The category of the file has reach quota limit in peristent storage."), Filename));
 			}
-
-			FManagedStorageScopeFileLock ScopeFileLock(ManagedFile);
 
 			FFileOpenResult Result = BaseClass::OpenWrite(Filename, Flags);
 			if (Result.HasError())
@@ -1393,7 +1484,9 @@ public:
 				return Result;
 			}
 
-			Manager.AddOrUpdateFile(ManagedFile, Result.GetValue()->Size());
+			// Keep the size a truncation freed until the handle closes, so a rewrite (e.g. a copy's reservation) can't
+			// lose its space to other writers partway through.
+			Manager.AddOrUpdateFile(ManagedFile, Result.GetValue()->Size(), EPersistentStorageManagerFileSizeFlags::OnlyUpdateIfMore);
 			if (ManagedFile)
 			{
 				IFileHandle* ManagedHandle = new FManagedStorageFileWriteHandle(Result.GetValue().Release(), MoveTemp(ManagedFile));
@@ -1542,6 +1635,14 @@ public:
 		FPersistentManagedFile ManagedTo = Manager.TryManageFile(To);
 		FPersistentManagedFile ManagedFrom = Manager.TryManageFile(From);
 
+		// The generic IPlatformFile::CopyFile would truncate the source while reading it, and a truncating OpenWrite
+		// doesn't count the file's own size against the quota, so nothing else would stop it.
+		if (ManagedTo && ManagedTo.FullFilename == ManagedFrom.FullFilename)
+		{
+			UE_LOGF(LogPlatformFileManagedStorage, Error, "Failed to copy file %ls onto itself.", To);
+			return false;
+		}
+
 		FManagedStorageScopeFileLock ScopeFileLockTo(ManagedTo);
 		FManagedStorageScopeFileLock ScopeFileLockFrom(ManagedFrom);
 
@@ -1551,7 +1652,7 @@ public:
 			return false;
 		}
 
-		EPersistentStorageManagerFileSizeFlags Result = Manager.AddOrUpdateFile(ManagedTo, SizeFrom, EPersistentStorageManagerFileSizeFlags::OnlyUpdateIfLess | EPersistentStorageManagerFileSizeFlags::RespectQuota);
+		EPersistentStorageManagerFileSizeFlags Result = Manager.AddOrUpdateFile(ManagedTo, SizeFrom, EPersistentStorageManagerFileSizeFlags::OnlyUpdateIfMore | EPersistentStorageManagerFileSizeFlags::RespectQuota);
 		if (EnumHasAnyFlags(Result, EPersistentStorageManagerFileSizeFlags::RespectQuota))
 		{
 			UE_LOGF(LogPlatformFileManagedStorage, Error, "Failed to copy file to %ls. The category of the destination has reach quota limit in peristent storage.", To);
