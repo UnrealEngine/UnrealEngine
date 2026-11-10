@@ -110,6 +110,7 @@ public:
 	//~ End UCommandlet Interface
 	//~ Begin UGatherTextCommandletBase  Interface
 	virtual bool ShouldRunInPreview(const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals) const override;
+	virtual bool CanGatherIncrementally() const override { return true; }
 	//~ End UGatherTextCommandletBase  Interface
 
 	/** Localization cache states of a package */
@@ -142,6 +143,15 @@ private:
 	void RemoveExistingExternalPackages(TArray<FAssetData>& InOutAssetDataArray, const TSet<FName>* WorldPackageFilter, TSet<FName>& OutExternalActorsWorldPackageNames, TSet<FName>& OutGameFeatureDataPackageNames) const;
 
 	void ExtractPackageNamesToGather(const TArray<FAssetData>& InAssetDataArray, TSet<FName>& OutPackageNames, TMap<FName, FName>& OutExternalToOuterPackages) const;
+
+	/**
+	 * For an incremental gather: keep the packages to gather again, of those filtered in, and report both (see UGatherTextCommandletBase::ReportIncrementalGatherPackages).
+	 * A package is gathered again when its outermost package (eg, the world of an external actor) or one of the external packages of its outermost
+	 * package changed, as the text of external objects is named under their outermost object.
+	 * The outermost packages are reported too, as the merge with the previous manifest finds the text by them, even when they aren't in this gather
+	 * (eg, the world of the actors that a game feature adds to a world owned by another localization target).
+	 */
+	void KeepIncrementalGatherChangedPackages(TSet<FName>& InOutPackageNames, TMap<FName, FName>& InOutExternalToOuterPackages) const;
 	void PopulatePackagesPendingGather(TSet<FName> PackageNamesToGather);
 	void ProcessAndRemoveCachedPackages(const TMap<FName, FName>& ExternalToOuterPackages, TMap<FName, TSet<FGuid>>& OutExternalActorsWithStaleOrMissingCaches, TMap<FName, TSet<FName>>& OutExternalPackagesWithStaleOrMissingCaches);
 	void MergeInExternalPackagesWithStaleOrMissingCaches(TMap<FName, TSet<FGuid>>& ExternalActorsWithStaleOrMissingCaches, TMap<FName, TSet<FName>>& ExternalPackagesWithStaleOrMissingCaches);

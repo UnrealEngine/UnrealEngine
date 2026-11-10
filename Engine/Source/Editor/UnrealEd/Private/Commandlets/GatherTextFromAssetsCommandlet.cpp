@@ -39,6 +39,7 @@
 #include "Misc/Optional.h"
 #include "Misc/OutputDeviceHelper.h"
 #include "Misc/PackageName.h"
+#include "Misc/PackagePath.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/StringOutputDevice.h"
@@ -1424,6 +1425,102 @@ void UGatherTextFromAssetsCommandlet::ExtractPackageNamesToGather(const TArray<F
 	}
 }
 
+void UGatherTextFromAssetsCommandlet::KeepIncrementalGatherChangedPackages(TSet<FName>& InOutPackageNames, TMap<FName, FName>& InOutExternalToOuterPackages) const
+{
+	// The outermost package of an external package, following its outer packages (which can be external too, eg, an entity in a prefab)
+	auto GetOutermostPackageName = [&InOutExternalToOuterPackages](FName InPackageName)
+	{
+		for (int32 Depth = 0; Depth < InOutExternalToOuterPackages.Num(); ++Depth)
+		{
+			const FName* OuterPackageName = InOutExternalToOuterPackages.Find(InPackageName);
+			if (!OuterPackageName || *OuterPackageName == InPackageName)
+			{
+				break;
+			}
+			InPackageName = *OuterPackageName;
+		}
+		return InPackageName;
+	};
+
+	// Changes are listed by file, so find the file of each package (its extension is in the asset registry)
+	TArray<FName> PackageNames = InOutPackageNames.Array();
+	const TArray<TOptional<FAssetPackageData>> PackageDatas = IAssetRegistry::GetChecked().GetAssetPackageDatasCopy(PackageNames);
+
+	TSet<FName> ChangedOutermostPackageNames;
+	TArray<FString> PackageFilenames;
+	TMap<FString, FName> PackageFilenameToNames;
+	PackageFilenames.Reserve(PackageNames.Num());
+	PackageFilenameToNames.Reserve(PackageNames.Num());
+	for (int32 PackageIndex = 0; PackageIndex < PackageNames.Num(); ++PackageIndex)
+	{
+		const FString PackageName = PackageNames[PackageIndex].ToString();
+		const TCHAR* PackageExtension = PackageDatas[PackageIndex] ? LexToString(PackageDatas[PackageIndex]->Extension) : TEXT("");
+
+		FString PackageFilename;
+		const bool bHasPackageFilename = *PackageExtension
+			? FPackageName::TryConvertLongPackageNameToFilename(PackageName, PackageFilename, PackageExtension)
+			: FPackageName::DoesPackageExist(PackageName, &PackageFilename);
+		if (!bHasPackageFilename)
+		{
+			// Gathered again, as it can't be told whether it changed
+			ChangedOutermostPackageNames.Add(GetOutermostPackageName(PackageNames[PackageIndex]));
+			continue;
+		}
+
+		PackageFilename = FPaths::ConvertRelativePathToFull(MoveTemp(PackageFilename));
+		FPaths::NormalizeFilename(PackageFilename);
+		PackageFilenameToNames.Add(PackageFilename, PackageNames[PackageIndex]);
+		PackageFilenames.Add(MoveTemp(PackageFilename));
+	}
+
+	for (const FString& ChangedFilename : GetIncrementalGatherChangedFiles(PackageFilenames))
+	{
+		if (const FName* ChangedPackageName = PackageFilenameToNames.Find(ChangedFilename))
+		{
+			ChangedOutermostPackageNames.Add(GetOutermostPackageName(*ChangedPackageName));
+		}
+	}
+
+	// Gather again every package under a changed outermost package, so that the text named under it is complete
+	TSet<FName> GatheredPackageNames;
+	for (const FName PackageName : InOutPackageNames)
+	{
+		if (ChangedOutermostPackageNames.Contains(GetOutermostPackageName(PackageName)))
+		{
+			GatheredPackageNames.Add(PackageName);
+		}
+	}
+
+	// The merge with the previous manifest keeps or drops the previous text by its owner, the outermost package of the object it's named under (eg,
+	// the world of an external actor), which may not be in this gather (eg, the actors that a game feature adds to a world owned by another
+	// localization target), so the outermost packages are reported too: filtered in for every package, and gathered again for those that changed
+	TSet<FName> FilteredOwnerPackageNames = InOutPackageNames;
+	for (const FName PackageName : InOutPackageNames)
+	{
+		FilteredOwnerPackageNames.Add(GetOutermostPackageName(PackageName));
+	}
+	TSet<FName> GatheredOwnerPackageNames = GatheredPackageNames;
+	GatheredOwnerPackageNames.Append(ChangedOutermostPackageNames);
+
+	ReportIncrementalGatherPackages(FilteredOwnerPackageNames, GatheredOwnerPackageNames);
+
+	UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Display, "Incremental gather: gathering again {gatheredCount} of the {filteredCount} packages, as they or the external packages of their outermost package changed since the gather revision '{gatherRevision}'.",
+		("gatheredCount", GatheredPackageNames.Num()),
+		("filteredCount", InOutPackageNames.Num()),
+		("gatherRevision", *IncrementalGatherContext->GatherRevision),
+		("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier)
+	);
+
+	for (auto It = InOutExternalToOuterPackages.CreateIterator(); It; ++It)
+	{
+		if (!GatheredPackageNames.Contains(It.Key()))
+		{
+			It.RemoveCurrent();
+		}
+	}
+	InOutPackageNames = MoveTemp(GatheredPackageNames);
+}
+
 void UGatherTextFromAssetsCommandlet::PopulatePackagesPendingGather(TSet<FName> PackageNamesToGather)
 {
 	const double PopulationStartTime = FPlatformTime::Seconds();
@@ -2095,6 +2192,10 @@ int32 UGatherTextFromAssetsCommandlet::Main(const FString& Params)
 	TMap<FName, FName> ExternalToOuterPackages;
 	ExtractPackageNamesToGather(AssetDataArray, PackageNamesToGather, ExternalToOuterPackages);
 	AssetDataArray.Empty();
+	if (IsGatheringIncrementally())
+	{
+		KeepIncrementalGatherChangedPackages(PackageNamesToGather, ExternalToOuterPackages);
+	}
 	PopulatePackagesPendingGather(MoveTemp(PackageNamesToGather));
 
 	UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Discovering assets to gather took %.2f seconds.", FPlatformTime::Seconds() - DiscoveringAssetsStartTime);
