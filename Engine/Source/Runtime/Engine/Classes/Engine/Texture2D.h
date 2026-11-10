@@ -103,24 +103,24 @@ protected:
 public:
 
 	//~ Begin UObject Interface.
-	virtual void Serialize(FArchive& Ar) override;	
+	ENGINE_API virtual void Serialize(FArchive& Ar) override;	
 #if WITH_EDITOR
-	virtual void PostLinkerChange() override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual bool IsDefaultTexture() const override;
+	ENGINE_API virtual void PostLinkerChange() override;
+	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	ENGINE_API virtual bool IsDefaultTexture() const override;
 #endif // WITH_EDITOR
-	virtual void BeginDestroy() override;
-	virtual bool IsReadyForAsyncPostLoad() const override;
-	virtual void PostLoad() override;
-	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	ENGINE_API virtual void BeginDestroy() override;
+	ENGINE_API virtual bool IsReadyForAsyncPostLoad() const override;
+	ENGINE_API virtual void PostLoad() override;
+	ENGINE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 #if WITH_EDITOR
-	virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
+	ENGINE_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
 #endif
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	ENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 #if WITH_EDITOR
-	virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
+	ENGINE_API virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
 #endif
-	virtual FString GetDesc() override;
+	ENGINE_API virtual FString GetDesc() override;
 	//~ End UObject Interface.
 
 	//~ Begin UTexture Interface.
@@ -131,11 +131,11 @@ public:
 	virtual uint32 GetSurfaceArraySize() const override { return 0; }
 	virtual TextureAddress GetTextureAddressX() const override { return AddressX; }
 	virtual TextureAddress GetTextureAddressY() const override { return AddressY; }
-	virtual FTextureResource* CreateResource() override;
-	virtual EMaterialValueType GetMaterialType() const override;
-	virtual void UpdateResourceWithParams(EUpdateResourceFlags InFlags) override;
-	virtual float GetAverageBrightness(bool bIgnoreTrueBlack, bool bUseGrayscale) override;
-	virtual FTexturePlatformData** GetRunningPlatformData() final override;
+	ENGINE_API virtual FTextureResource* CreateResource() override;
+	ENGINE_API virtual EMaterialValueType GetMaterialType() const override;
+	ENGINE_API virtual void UpdateResourceWithParams(EUpdateResourceFlags InFlags) override;
+	ENGINE_API virtual float GetAverageBrightness(bool bIgnoreTrueBlack, bool bUseGrayscale) override;
+	ENGINE_API virtual FTexturePlatformData** GetRunningPlatformData() final override;
 #if WITH_EDITOR
 	virtual TMap<FString,FTexturePlatformData*>* GetCookedPlatformData() override { return &CookedPlatformData; }
 #endif
@@ -217,7 +217,7 @@ public:
 	 *						Upon successful return, each element contains the size of the corresponding mip's data buffer.
 	 * @returns true if the requested mip data has been successfully returned.
 	 */
-	virtual bool GetInitialMipData(int32 InFirstMipToLoad, TArrayView<void*> OutMipData, TArrayView<int64> OutMipSize);
+	ENGINE_API virtual bool GetInitialMipData(int32 InFirstMipToLoad, TArrayView<void*> OutMipData, TArrayView<int64> OutMipSize);
 
 	/**
 	 * Calculates the size of this texture in bytes if it had MipCount miplevels streamed in.
@@ -225,7 +225,7 @@ public:
 	 * @param	MipCount	Number of mips to calculate size for, counting from the smallest 1x1 mip-level and up.
 	 * @return	Size of MipCount mips in bytes
 	 */
-	int32 CalcTextureMemorySize( int32 MipCount ) const;
+	ENGINE_API int32 CalcTextureMemorySize( int32 MipCount ) const;
 
 	/**
 	 * Calculates the size of this texture if it had MipCount miplevels streamed in.
@@ -233,7 +233,7 @@ public:
 	 * @param	Enum	Which mips to calculate size for.
 	 * @return	Total size of all specified mips, in bytes
 	 */
-	virtual uint32 CalcTextureMemorySizeEnum( ETextureMipCount Enum ) const override;
+	ENGINE_API virtual uint32 CalcTextureMemorySizeEnum( ETextureMipCount Enum ) const override;
 
 	/**
 	 *	Get the CRC of the source art pixels.
@@ -263,7 +263,7 @@ public:
 	 *
 	 * @return size of resource as to be displayed to artists/ LDs in the Editor.
 	 */
-	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+	ENGINE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 
 	/**
 	 * Returns the global mip map bias applied as an offset for 2d textures.
@@ -291,7 +291,7 @@ public:
 
 	/** Called after an editor or undo operation is formed on texture
 	*/
-	virtual void PostEditUndo() override;
+	ENGINE_API virtual void PostEditUndo() override;
 
 #endif // WITH_EDITOR
 
@@ -355,7 +355,7 @@ public:
 	 * Update the offset for mip map lod bias.
 	 * This is added to any existing mip bias values.
 	 */
-	virtual void RefreshSamplerStates();
+	ENGINE_API virtual void RefreshSamplerStates();
 
 	/**
 	 * Returns if the texture is actually being rendered using virtual texturing right now.
@@ -363,7 +363,7 @@ public:
 	 * this reflects the actual current state on the renderer depending on the platform, VT
 	 * data being built, project settings, ....
 	 */
-	virtual bool IsCurrentlyVirtualTextured() const override;
+	ENGINE_API virtual bool IsCurrentlyVirtualTextured() const override;
 
 	/**
 	 * Returns true if this virtual texture requests round-robin updates of the virtual texture pages. 

@@ -29,6 +29,8 @@
 #include "MuCO/DescriptorWrapper.h"
 #include "MuCO/CustomizableObjectExtension.h"
 #include "MuCO/CustomizableObjectMipDataProvider.h"
+#include "MuCO/CustomizableObjectMaterialInstanceDynamic.h"
+#include "MuCO/CustomizableObjectTexture2D.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectInstanceUsage.h"
 #include "MuCO/CustomizableObjectInstanceAssetUserData.h"
@@ -91,20 +93,6 @@ static FAutoConsoleVariableRef CVarDisableNotifyComponentsOfTextureUpdates(
 
 const FString NUM_LAYERS_PARAMETER_POSTFIX = FString("_NumLayers");
 const FString POSE_PARAMETER_POSTFIX = FString("_SelectedPoses");
-
-
-UTexture2D* CreateTexture(const FName& TextureName)
-{
-	UTexture2D* NewTexture = NewObject<UTexture2D>(
-		GetTransientPackage(),
-		TextureName,
-		RF_Transient
-		);
-	UCustomizableObjectSystem::GetInstance()->GetPrivate()->LogBenchmarkUtil.AddTexture(*NewTexture);
-	NewTexture->SetPlatformData( nullptr );
-
-	return NewTexture;
-}
 
 
 void UCustomizableInstancePrivate::InvalidateGeneratedData()
@@ -3665,24 +3653,29 @@ void ReuseTexture(UTexture2D* Texture, TUniquePtr<FTexturePlatformData> Platform
 
 
 
-FName TextureName(const FInstanceUpdateData::FImage& Image, bool bBake)
+UTexture2D* CreateTexture(const FInstanceUpdateData::FImage& Image, bool bBake)
 {
-	FString MutableTextureName;
-	{
-		const uint32 MutableImageHash = UE::Mutable::Private::GetTypeHashPersistent(Image.ImageID);
-		MutableTextureName = FString::Printf(TEXT("T_%s_h%u"), *Image.ParameterName.ToString(), MutableImageHash);
-		MutableTextureName.ReplaceInline(TEXT(" "), TEXT("_"));
+	FString MutableTextureName = FString::Printf(TEXT("T_%s_h%u"), *Image.ParameterName.ToString(), UE::Mutable::Private::GetTypeHashPersistent(Image.ImageID));
+	MutableTextureName.ReplaceInline(TEXT(" "), TEXT("_"));
 
 #if WITH_EDITOR
-		if (bBake)
-		{
-			// If this is a bake operation just add the baked prefix to make the name unique for all baked instances of this resource
-			MutableTextureName = FBakingConfiguration::BakedResourcePrefix + MutableTextureName;
-		}
-#endif
+	if (bBake)
+	{
+		// If this is a bake operation just add the baked prefix to make the name unique for all baked instances of this resource
+		MutableTextureName = FBakingConfiguration::BakedResourcePrefix + MutableTextureName;
 	}
-		
-	return MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), *MutableTextureName);
+#endif
+
+	const FName TextureName = MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), *MutableTextureName);
+
+	// Mutable-owned type so code outside Mutable can tell it must not modify this texture (see
+	// UCustomizableObjectTexture2D). Baked textures become regular assets and never enter Mutable's caches (bUseCaches
+	// is off when baking), so they are plain UTexture2D.
+	UClass* TextureClass = bBake ? UTexture2D::StaticClass() : UCustomizableObjectTexture2D::StaticClass();
+	UTexture2D* NewTexture = NewObject<UTexture2D>(GetTransientPackage(), TextureClass, TextureName, RF_Transient);
+	UCustomizableObjectSystem::GetInstance()->GetPrivate()->LogBenchmarkUtil.AddTexture(*NewTexture);
+
+	return NewTexture;
 }
 
 
@@ -3788,9 +3781,8 @@ FBuildTextureOut BuildTexture(const TSharedRef<FUpdateContextPrivate>& Context, 
 			else
 			{
 				ReusedTexture = nullptr;
-				
-				const FName Name = TextureName(Image.Get(), Context->bBake);
-				Texture = CreateTexture(Name);
+
+				Texture = CreateTexture(Image.Get(), Context->bBake);
 #if WITH_EDITOR
 				UE_LOGF(LogMutable, Warning,
 					"Tried to reuse an uncompressed texture with name %ls. Make sure the selected Mutable state disables texture compression/streaming, that one of the state's runtime parameters affects the texture and that the CO is compiled with max. optimization settings.",
@@ -3800,8 +3792,7 @@ FBuildTextureOut BuildTexture(const TSharedRef<FUpdateContextPrivate>& Context, 
 		}
 		else
 		{
-			const FName Name = TextureName(Image.Get(), Context->bBake);
-			Texture = CreateTexture(Name);
+			Texture = CreateTexture(Image.Get(), Context->bBake);
 		}
 
 		if (!Context->ImageToPlatformDataMap.Contains(Image->ImageID))
@@ -3893,6 +3884,26 @@ FBuildTextureOut BuildTexture(const TSharedRef<FUpdateContextPrivate>& Context, 
 }
 
 
+UMaterialInstanceDynamic* CreateMaterial(UMaterialInterface* MaterialTemplate, const FInstanceUpdateData::FMaterial& Material, bool bBake)
+{
+	if (bBake)
+	{
+		// Add a "tag" to better identify this asset during the bake
+		FString BakeName = FString::Printf(TEXT("%sMID_h%lu"), *FBakingConfiguration::BakedResourcePrefix, UE::Mutable::Private::GetTypeHashPersistent(Material.MaterialId));
+		const FName Name = MakeUniqueObjectName(GetTransientPackage(), UMaterialInstanceDynamic::StaticClass(), *BakeName);
+
+		// Baked materials become regular assets and never enter Mutable's caches (bUseCaches is off when baking), so
+		// they are plain MIDs.
+		return UMaterialInstanceDynamic::Create(MaterialTemplate, GetTransientPackage(), Name);
+	}
+	else
+	{
+		// Mutable-owned type so code outside Mutable can tell it must not modify this material (see UCustomizableObjectMaterialInstanceDynamic).
+		return UCustomizableObjectMaterialInstanceDynamic::Create(MaterialTemplate, GetTransientPackage());
+	}
+}
+
+
 struct FBuildMaterialOut
 {
 	UMaterialInterface* Material = nullptr;
@@ -3980,16 +3991,7 @@ FBuildMaterialOut BuildMaterial(const TSharedRef<FUpdateContextPrivate>& Context
 	if (!MaterialInterface &&
 		bHasParameters)
 	{
-		FName Name = NAME_None;
-
-		if (Context->bBake)
-		{
-			// Add a "tag" to better identify this asset during the bake
-			FString BakeName = FString::Printf(TEXT("%sMID_h%lu"), *FBakingConfiguration::BakedResourcePrefix, UE::Mutable::Private::GetTypeHashPersistent(Material->MaterialId));
-			Name = MakeUniqueObjectName(GetTransientPackage(), UMaterialInstanceDynamic::StaticClass(), *BakeName);
-		}
-
-		MaterialInterface = UMaterialInstanceDynamic::Create(MaterialTemplate.Get(), GetTransientPackage(), Name);
+		MaterialInterface = CreateMaterial(MaterialTemplate.Get(), Material.Get(), Context->bBake);
 	}
 	
 	if (!MaterialInterface)
