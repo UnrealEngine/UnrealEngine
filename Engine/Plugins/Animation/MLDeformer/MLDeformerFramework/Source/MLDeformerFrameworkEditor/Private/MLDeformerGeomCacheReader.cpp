@@ -12,6 +12,7 @@
 #include "HAL/UnrealMemory.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/EngineVersionComparison.h"
 #include "Misc/ScopeExit.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/BulkData.h"
@@ -184,7 +185,11 @@ namespace UE::MLDeformer
 			{
 				return false;
 			}
+#if UE_VERSION_OLDER_THAN(6, 0, 0)
+			FBulkDataIORequestCallBack* CompletionCallback = nullptr;
+#else
 			FBulkDataIoCompletionCallback* CompletionCallback = nullptr;
+#endif
 			TUniquePtr<IBulkDataIORequest> ReadRequest(Chunk.BulkData.CreateStreamingRequest(AIOP_BelowNormal, CompletionCallback, ReadBuffer));
 			IBulkDataIORequest* Request = ReadRequest.Get();
 			if (!Request)
