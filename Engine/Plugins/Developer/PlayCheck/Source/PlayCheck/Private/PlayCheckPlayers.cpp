@@ -335,7 +335,8 @@ APawn* FindPlayerPawnInWorld(const int32 PlayerNumber, const UWorld& FilmingWorl
 	}
 	if (SubjectPlayer.Role == EPlayCheckPlayerRole::DedicatedServer)
 	{
-		OutError = FString::Printf(TEXT("player %d is the dedicated server and has no pawn"), PlayerNumber);
+		OutError = FString::Printf(TEXT("player %d is the dedicated server and has no pawn; name a client's number instead (%s)"), PlayerNumber,
+			*SummarizeLivePlayers(ListLivePlayers()));
 		return nullptr;
 	}
 	const APlayerController* const SubjectController = SubjectPlayer.Controller.Get();
@@ -353,15 +354,49 @@ APawn* FindPlayerPawnInWorld(const int32 PlayerNumber, const UWorld& FilmingWorl
 	for (TActorIterator<APawn> Iterator(&FilmingWorld); Iterator; ++Iterator)
 	{
 		const APlayerState* const CandidateState = Iterator->GetPlayerState();
-		if (CandidateState != nullptr && CandidateState->GetPlayerId() == PlayerId)
+		if (CandidateState != nullptr && !CandidateState->IsABot() && CandidateState->GetPlayerId() == PlayerId)
 		{
 			UE_LOGF(LogPlayCheck, Verbose, "FindPlayerPawnInWorld: player %d (player id %d) is %ls in %ls", PlayerNumber, PlayerId, *Iterator->GetName(), *FilmingName);
 			return *Iterator;
 		}
 	}
-	OutError = FString::Printf(TEXT("player %d's pawn (player id %d) has not replicated into %s yet, or player %d has no pawn right now"),
-		PlayerNumber, PlayerId, *FilmingName, PlayerNumber);
+	const APawn* const OwnPawn = SubjectController->GetPawn();
+	if (OwnPawn == nullptr)
+	{
+		OutError = FString::Printf(TEXT("player %d possesses no pawn right now"), PlayerNumber);
+	}
+	else if (OwnPawn->GetWorld() == &FilmingWorld)
+	{
+		OutError = FString::Printf(TEXT("player %d's pawn %s has no player state yet, so it cannot be told from any other"), PlayerNumber, *OwnPawn->GetName());
+	}
+	else
+	{
+		OutError = FString::Printf(TEXT("player %d's pawn (%s in its own world, player id %d) is not in %s yet%s; player %d's own world always holds it"),
+			PlayerNumber, *OwnPawn->GetName(), PlayerId, *FilmingName,
+			FilmingWorld.GetNetMode() == NM_Client ? TEXT(", or is too far from that client to be network-relevant to it") : TEXT(""), PlayerNumber);
+	}
+	UE_LOGF(LogPlayCheck, Verbose, "FindPlayerPawnInWorld: %ls", *OutError);
 	return nullptr;
+}
+
+int32 FindPlayerNumberForPawn(const APawn& Pawn)
+{
+	// A bot's player state never went through a login, so its player id can repeat an unregistered player's.
+	const APlayerState* const PawnState = Pawn.GetPlayerState();
+	if (PawnState == nullptr || PawnState->IsABot())
+	{
+		return INDEX_NONE;
+	}
+	for (const FPlayCheckPlayer& LivePlayer : ListLivePlayers())
+	{
+		const APlayerController* const LiveController = LivePlayer.Controller.Get();
+		const APlayerState* const LiveState = LiveController != nullptr ? LiveController->PlayerState.Get() : nullptr;
+		if (LiveState != nullptr && LiveState->GetPlayerId() == PawnState->GetPlayerId())
+		{
+			return LivePlayer.Number;
+		}
+	}
+	return INDEX_NONE;
 }
 
 FString DescribePlayer(const FPlayCheckPlayer& Player)

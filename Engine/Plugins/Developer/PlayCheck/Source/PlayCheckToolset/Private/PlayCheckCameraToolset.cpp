@@ -196,6 +196,26 @@ namespace
 		return Component;
 	}
 
+	// ResolveSubject's record of what one player's world resolved; Component is null when nothing matched there.
+	FPlayCheckSubjectInfo DescribeResolvedSubject(const FPlayCheckPlayer& Player, const USceneComponent* const Component)
+	{
+		FPlayCheckSubjectInfo Info;
+		Info.Player = UE::PlayCheck::MakePlayerRef(Player);
+		Info.bResolved = Component != nullptr;
+		if (Info.bResolved)
+		{
+			const AActor* const Owner = Component->GetOwner();
+			check(Owner);
+			const APawn* const Pawn = Cast<APawn>(Owner);
+			Info.Component = Component->GetName();
+			Info.ComponentClass = Component->GetClass()->GetName();
+			Info.Actor = Owner->GetName();
+			Info.ActorClass = Owner->GetClass()->GetName();
+			Info.PawnOfPlayer = Pawn != nullptr ? UE::PlayCheck::FindPlayerNumberForPawn(*Pawn) : INDEX_NONE;
+		}
+		return Info;
+	}
+
 	// The first targeted player's JSON object with its "player" number, and with several players a "players"
 	// array holding every player's object, each with its own "player" key.
 	FString CombineShotJson(const TArray<FPlayerDirector>& Directors, const TFunctionRef<FString(const UPlayCheckCameraDirectorSubsystem&)> ReadJson)
@@ -231,56 +251,57 @@ namespace
 }
 }
 
-FPlayCheckSubjectInfo UPlayCheckCameraToolset::ResolveSubject(const TSubclassOf<AActor> ActorClass, const FString& NameFilter, const FString& SocketName,
+FPlayCheckResolvedSubjects UPlayCheckCameraToolset::ResolveSubject(const TSubclassOf<AActor> ActorClass, const FString& NameFilter, const FString& SocketName,
 	const int32 SubjectPlayer, const TOptional<TArray<int32>>& Players)
 {
-	FPlayCheckSubjectInfo Info;
+	FPlayCheckResolvedSubjects Result;
 	if (ActorClass == nullptr)
 	{
 		UE::PlayCheckToolset::RaiseToolError(TEXT("ActorClass must name an actor class, e.g. /Script/Engine.Character."));
-		return Info;
+		return Result;
 	}
 	if (!UE::PlayCheckToolset::RequireSubjectPlayer(SubjectPlayer))
 	{
-		return Info;
+		return Result;
 	}
 	if (SubjectPlayer >= 0 && !NameFilter.IsEmpty())
 	{
 		UE::PlayCheckToolset::RaiseToolError(FString::Printf(TEXT("NameFilter must be empty with SubjectPlayer %d: the subject is that player's own pawn."), SubjectPlayer));
-		return Info;
+		return Result;
 	}
-	FPlayCheckPlayer Player;
-	if (!UE::PlayCheckToolset::RequireOnePlayer(Players, TEXT("ResolveSubject"), Player))
+	TArray<UE::PlayCheckToolset::FPlayerDirector> Targets;
+	if (!UE::PlayCheckToolset::RequireDirectors(Players, Targets))
 	{
-		return Info;
+		return Result;
 	}
-	UPlayCheckCameraDirectorSubsystem* const Director = UE::PlayCheckToolset::RequireDirector(Player);
-	if (Director == nullptr)
-	{
-		return Info;
-	}
-	Info.Player = UE::PlayCheck::MakePlayerRef(Player);
+
+	// Each player's subject is resolved in its own world, the way StageCamera resolves it for that player's shot.
 	const FName Socket(*SocketName);
-	const USceneComponent* Component = nullptr;
-	if (SubjectPlayer >= 0)
+	TArray<FPlayCheckSubjectInfo> Subjects;
+	for (const UE::PlayCheckToolset::FPlayerDirector& Target : Targets)
 	{
-		Component = UE::PlayCheckToolset::ResolvePlayerSubject(Player, *Director, ActorClass, SubjectPlayer, Socket);
-		if (Component == nullptr)
+		const USceneComponent* Component = nullptr;
+		if (SubjectPlayer >= 0)
 		{
-			return Info;
+			Component = UE::PlayCheckToolset::ResolvePlayerSubject(Target.Player, *Target.Director, ActorClass, SubjectPlayer, Socket);
+			if (Component == nullptr)
+			{
+				return Result;
+			}
 		}
+		else
+		{
+			Component = Target.Director->ResolveSubjectComponent(ActorClass, NameFilter, Socket);
+		}
+		const FPlayCheckSubjectInfo& Subject = Subjects.Add_GetRef(UE::PlayCheckToolset::DescribeResolvedSubject(Target.Player, Component));
+		const FString WhosePawn = Subject.PawnOfPlayer != INDEX_NONE ? FString::Printf(TEXT("player %d's pawn"), Subject.PawnOfPlayer) : FString(TEXT("no live player's pawn"));
+		const FString Outcome = Subject.bResolved ? FString::Printf(TEXT("%s.%s, %s"), *Subject.Actor, *Subject.Component, *WhosePawn) : FString(TEXT("nothing matched"));
+		UE_LOGF(LogPlayCheckToolset, Log, "ResolveSubject: class %ls, name filter '%ls', subject player %d, socket '%ls' in player %d's world: %ls",
+			*ActorClass->GetName(), *NameFilter, SubjectPlayer, *SocketName, Target.Player.Number, *Outcome);
 	}
-	else
-	{
-		Component = Director->ResolveSubjectComponent(ActorClass, NameFilter, Socket);
-	}
-	const AActor* const Owner = Component != nullptr ? Component->GetOwner() : nullptr;
-	Info.bResolved = Component != nullptr;
-	Info.Component = Component != nullptr ? Component->GetName() : FString();
-	Info.ComponentClass = Component != nullptr ? Component->GetClass()->GetName() : FString();
-	Info.Actor = Owner != nullptr ? Owner->GetName() : FString();
-	Info.ActorClass = Owner != nullptr ? Owner->GetClass()->GetName() : FString();
-	return Info;
+	Result.bResolved = !Subjects.ContainsByPredicate([](const FPlayCheckSubjectInfo& Subject) { return !Subject.bResolved; });
+	Result.Subjects = MoveTemp(Subjects);
+	return Result;
 }
 
 FPlayCheckStagedShots UPlayCheckCameraToolset::StageCamera(const TSubclassOf<AActor> ActorClass, const FVector Offset, const FString& NameFilter,

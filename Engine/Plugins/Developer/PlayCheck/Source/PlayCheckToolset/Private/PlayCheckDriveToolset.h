@@ -363,8 +363,9 @@ public:
 /**
  * Plays the player in the running game through the project's own input (Enhanced Input actions, keys, legacy mappings)
  * for a budget of frames or world seconds, on one or several players, so a PlayCheck capture shows real gameplay.
- * Also waits on frames, checks a clear path, plays montages and sets time dilation. Prefer it to InputToolset when
- * filming: captures record what it sends. In the editor, read the PlayCheck skill (AgentSkillToolset) first.
+ * Also aims the view at a target, waits on frames, checks a clear path, plays montages and sets time dilation. Prefer
+ * it to InputToolset when filming: captures record what it sends. In the editor, read the PlayCheck skill
+ * (AgentSkillToolset) first.
  */
 UCLASS(MinimalAPI)
 class UPlayCheckDriveToolset : public UToolsetDefinition
@@ -484,6 +485,28 @@ public:
 	static FPlayCheckDriveStarted DriveDirect(float MoveRight = 0.0f, float MoveForward = 0.0f, float YawPerSecond = 0.0f,
 		float PitchPerSecond = 0.0f, bool bJump = false, float Seconds = 0.0f, int32 Frames = 0,
 		const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
+
+	/**
+	 * Turns a player's view onto an actor or a world location through the project's own look input, in a closed loop:
+	 * each tick it drives the action the look role resolves to (or, for a look still on legacy Turn/LookUp axes, the
+	 * MouseX and MouseY keys), measures how far the view actually turned, and adapts the value's sign and scale to the
+	 * game's response, until the view is within Tolerance of the target or Frames run out. It never sets the control
+	 * rotation. Starts on the next tick and returns at once; WaitForDrive waits, and its result's AimErrorDegrees is the
+	 * angle left and a note gives the degrees per unit of look it measured, the scale a later HoldInput look turns by.
+	 * Running out of frames off target fails it, naming the angle left. An actor is aimed at the middle of its root shape
+	 * (a character's capsule), and followed and led as it moves. A look a running drive holds is refused (WaitForDrive or
+	 * ReleaseInputs first), and so is a drive on the look an aim steers.
+	 * @param Actor An actor's object name, matched case-insensitively in each player's own world, not its editor label (for a SceneQueryToolset result, the last segment of its Actor reference). Set exactly one of Actor and Location.
+	 * @param Location A world location in Unreal units, e.g. {x: 0, y: 0, z: 100}.
+	 * @param Tolerance Degrees between the view and the target that count as on target, 0.1..30.
+	 * @param Frames Ticks to aim for at most, 1..7200; the drive ends as soon as the view is on target and has stopped turning.
+	 * @param Action The look action to drive, when ListInputActions says the look role is ambiguous; empty resolves the look role.
+	 * @param Players Player numbers as ListPlayers reports them; empty aims the first client.
+	 * @return The started drive, one per player.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Location = "", CPP_Default_Players = ""), Category = "PlayCheck")
+	static FPlayCheckDriveStarted AimAt(const FString& Actor = TEXT(""), const TOptional<FVector>& Location = TOptional<FVector>(), float Tolerance = 1.0f,
+		int32 Frames = 120, const FString& Action = TEXT(""), const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
 	/**
 	 * Completes once a drive's last input frame has ticked -- at once when it already finished. Fails if the

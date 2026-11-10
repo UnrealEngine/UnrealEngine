@@ -15,6 +15,7 @@
 #include "Engine/LevelScriptActor.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
@@ -64,6 +65,26 @@ namespace PlayCheckDrive
 	constexpr double ClearanceMaxDrop = 60.0;
 	// CharacterMovement's own floor distance.
 	constexpr double ClearanceFloorSkin = 2.4;
+
+	// An aim's closed loop. How far a look value turns the view is unknown until measured: an axis is probed at AimFirstProbe, toward
+	// the target and then away from it, growing AimProbeGrowth-fold each time neither turns the view AimMinVisibleTurnDegrees, up to
+	// AimMaxLookValue, which is tried too. Once measured, each tick asks for AimLoopGain of the angle left, at most AimMaxTurnDegrees: a
+	// brisk turn that reads as a person's on film (half a turn in about 30 ticks), and keeps the values near the range the scale was
+	// measured in. An axis within half the tolerance is left alone.
+	constexpr double AimFirstProbe = 1.0;
+	constexpr double AimProbeGrowth = 8.0;
+	constexpr double AimMaxLookValue = 100000.0;
+	constexpr double AimMinVisibleTurnDegrees = 0.05;
+	constexpr double AimLoopGain = 0.8;
+	constexpr double AimMaxTurnDegrees = 6.0;
+
+	// Ticks in a row an axis asked for a visible turn and the view did not turn, after which it counts as held (a pitch clamp).
+	constexpr int32 AimStalledTicks = 3;
+
+	double DegreesBetween(const FVector& FirstDirection, const FVector& SecondDirection)
+	{
+		return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FirstDirection | SecondDirection, -1.0, 1.0)));
+	}
 
 	const TCHAR* const PlayEndedError = TEXT("play ended, or the world changed, before it finished");
 
@@ -515,6 +536,9 @@ struct FPlayCheckDriveManager::FChannel
 	// The key this channel holds in HeldInputs; a second drive on the same key takes the input over, or is refused.
 	FString HeldKey;
 
+	// An aim sets the value every tick, before Sustain sends it; such an input is neither taken over nor handed over.
+	bool bSteered = false;
+
 	// True when the input is applied as the tick consumes it rather than queued for the next tick.
 	bool bReassertedAtConsumeTime = false;
 
@@ -585,7 +609,28 @@ namespace PlayCheckDrive
 						TEXT("no longer drives %s"), *Name, *LiveController->GetName(), *GetNameSafe(LivePawn));
 				return false;
 			}
-			return VerifyStillInjected(OutError);
+			if (!VerifyStillInjected(OutError))
+			{
+				return false;
+			}
+			SendSteeredValue();
+			return true;
+		}
+
+		// Steered, the slot holds zero and only marks the action as this drive's, and the value, which changes every tick, goes as a
+		// one-shot: the next tick reads it beside the slot's zero, whether forced input is applied at consume time or queued ahead.
+		void SendSteeredValue()
+		{
+			if (!bSteered || Value.IsZero())
+			{
+				return;
+			}
+			UEnhancedInputLocalPlayerSubsystem* const LiveSubsystem = Subsystem.Get();
+			const UInputAction* const LiveAction = Action.Get();
+			check(LiveSubsystem);
+			check(LiveAction);
+			LiveSubsystem->InjectInputForAction(LiveAction, FInputActionValue(LiveAction->ValueType, Value), {}, {});
+			bOneShotQueued = true;
 		}
 
 		// Whether the slot is still the one this drive started: the copy Enhanced Input made of its ownership token is the
@@ -645,12 +690,16 @@ namespace PlayCheckDrive
 			const UInputAction* const LiveAction = Action.Get();
 			check(LiveSubsystem);
 			check(LiveAction);
-			InjectedValue = FInputActionValue(LiveAction->ValueType, Value);
+			InjectedValue = FInputActionValue(LiveAction->ValueType, bSteered ? FVector::ZeroVector : Value);
 			// Re-asserted at consume time, the continuous injection already drives N+1; a one-shot beside
 			// it would be applied twice there, doubling an action that accumulates. Taken over queued ahead,
 			// Enhanced Input has already queued the old drive's value from the slot for N+1, and a one-shot
 			// would merge with it.
-			if (bSingleFrame || (!bReassertedAtConsumeTime && !bNextTickTakenOver))
+			if (bSteered)
+			{
+				SendSteeredValue();
+			}
+			else if (bSingleFrame || (!bReassertedAtConsumeTime && !bNextTickTakenOver))
 			{
 				LiveSubsystem->InjectInputForAction(LiveAction, InjectedValue, {}, {});
 				bOneShotQueued = true;
@@ -685,6 +734,11 @@ namespace PlayCheckDrive
 					return false;
 				}
 				Notes.Add(FString::Printf(TEXT("%s -- during its last tick, which may still have carried it"), *Interference));
+			}
+			// Queued ahead, the slot's zero already carries the final tick, which a steered value joins.
+			if (!bReassertedAtConsumeTime)
+			{
+				SendSteeredValue();
 			}
 			ReleaseContinuous();
 			return true;
@@ -1134,8 +1188,10 @@ namespace PlayCheckDrive
 			FChannel::GetNotes(OutNotes);
 			if (MismatchedSamples > 0)
 			{
-				OutNotes.Add(FString::Printf(TEXT("%s: the key state read something other than the %g sent on %d of %d ticks -- other input on the same ")
-					TEXT("key (a person moving the mouse, a connected pad) adds to it"), *Name, Value, MismatchedSamples, CheckedSamples));
+				// A steered key's value changes every tick, so no one value was sent.
+				const FString Sent = bSteered ? FString(TEXT("value")) : FString::Printf(TEXT("%g"), Value);
+				OutNotes.Add(FString::Printf(TEXT("%s: the key state read something other than the %s sent on %d of %d ticks -- other input on the same ")
+					TEXT("key (a person moving the mouse, a connected pad) adds to it"), *Name, *Sent, MismatchedSamples, CheckedSamples));
 			}
 		}
 
@@ -1384,6 +1440,106 @@ namespace PlayCheckDrive
 }
 
 // ============================================================================
+// Aims: the look steered every tick until the view is on its target.
+// ============================================================================
+
+struct FPlayCheckDriveManager::FAim
+{
+	// Yaw or pitch: how far a unit of its look value turns the view, as measured, and the value set for the next tick.
+	struct FAxis
+	{
+		const TCHAR* Name = TEXT("");
+
+		// What the axis's value is to the game: the action's x or y, or the key's name.
+		FString InputName;
+
+		// Signed: an inverted axis turns the view against its value. 0 until measured.
+		double DegreesPerUnit = 0.0;
+		double Probe = PlayCheckDrive::AimFirstProbe;
+
+		// The probe goes against the angle left: each size is tried both ways before it grows.
+		bool bProbeReversed = false;
+
+		// Probed both ways up to AimMaxLookValue without the view turning: the axis is left alone from then on.
+		bool bUnresponsive = false;
+
+		// The value the next tick carries, and so, at the next advance, the value the tick that just ran carried.
+		double Value = 0.0;
+		int32 StalledTicks = 0;
+	};
+
+	// Reads the view and the target as the last tick left them. False, with the reason, once there is nothing to aim with or at.
+	bool Measure(FRotator& OutViewRotation, FString& OutError);
+
+	// Learns each axis's degrees per unit from the turn the view made for the value the tick that just ran carried.
+	void Learn(const FRotator& ViewRotation);
+
+	// Sets the values the next tick carries, on the axes and on the channels that send them.
+	void Steer();
+	void SetValues(double YawValue, double PitchValue);
+
+	// Called by Advance once the tick has been recorded and before any channel sends its next value. False, with the reason, when
+	// the aim cannot go on; bStopping says it is on target and its channels stop now.
+	bool Advance(const FDrive& Drive, int64 Frame, FString& OutError);
+
+	bool IsOnTarget() const { return ErrorDegrees >= 0.0 && ErrorDegrees <= ToleranceDegrees; }
+
+	// On target, and still within the tolerance a tick from now, with the target moving on as it did over the last tick, were the view
+	// to turn on as it did (input a game smooths, or a camera that lags, carries it on after the look stops); and, when a tick follows
+	// the stop before the drive ends, were the view to stop there.
+	bool IsSettledOnTarget(const FRotator& ViewRotation) const;
+
+	// Why a drive that ended off target failed, FramesUsed ticks after it started.
+	FString DescribeMiss(int64 FramesUsed) const;
+
+	// Why an axis is no use: probed up to AimMaxLookValue without the view turning.
+	FString DescribeUnresponsive(const FAxis& Axis) const;
+
+	// What the aim measured of the game's look, for the result's notes.
+	FString DescribeResponse() const;
+
+	TWeakObjectPtr<APlayerController> Controller;
+	TWeakObjectPtr<const AActor> TargetActor;
+	bool bTargetsActor = false;
+	FVector TargetLocation = FVector::ZeroVector;
+	FString TargetName;
+	double ToleranceDegrees = 1.0;
+
+	// The channels steered: the look action, whose x and y are yaw and pitch, or the MouseX and MouseY keys.
+	PlayCheckDrive::FInjectedActionInput* LookAction = nullptr;
+	PlayCheckDrive::FKeyInput* YawKey = nullptr;
+	PlayCheckDrive::FKeyInput* PitchKey = nullptr;
+
+	FAxis Axes[2];
+	FRotator LastViewRotation = FRotator::ZeroRotator;
+
+	// The yaw and pitch the view turned over the tick that just ran.
+	double LastTurn[2] = { 0.0, 0.0 };
+
+	// The angle between the view and the target as last measured, its yaw and pitch still to turn, and the rotation that looks at it.
+	double ErrorDegrees = -1.0;
+	double AngleLeft[2] = { 0.0, 0.0 };
+	FRotator WantedRotation = FRotator::ZeroRotator;
+
+	// The point aimed at and the pawn's location as last measured, and the yaw and pitch the target moved across the view over the
+	// last tick by its own motion and the pawn's, which the next value leads it by.
+	TOptional<FVector> LastAimPoint;
+	TOptional<FVector> LastPawnLocation;
+	double TargetTurn[2] = { 0.0, 0.0 };
+
+	// The drive's last advance comes a tick after the stop, when the look's input queues a tick ahead (a key, or forced input queued
+	// after the world tick), so the result reads the view a tick later.
+	bool bTrailingTick = true;
+
+	// The world's real clock at the last advance: a frame the world did not tick (play paused in the editor) carries no turn to learn from.
+	double LastWorldRealSeconds = 0.0;
+
+	// On target: the channels stop, and the frame it was first found there.
+	bool bStopping = false;
+	int64 OnTargetFrame = INDEX_NONE;
+};
+
+// ============================================================================
 // Drives and waits
 // ============================================================================
 
@@ -1411,6 +1567,9 @@ struct FPlayCheckDriveManager::FDrive
 	// The player the drive runs on, recorded when it is prepared so a result names it after the session has gone.
 	FPlayCheckPlayerRef Player;
 	TArray<TUniquePtr<FChannel>> Channels;
+
+	// Set for an aim, which steers every channel the drive holds.
+	TUniquePtr<FAim> Aim;
 	int64 StartFrame = 0;
 	int64 LastFrame = 0;
 	double StartSeconds = 0.0;
@@ -1459,6 +1618,295 @@ struct FPlayCheckDriveManager::FDeferredRelease
 	FString HeldKey;
 	bool bSent = false;
 };
+
+bool FPlayCheckDriveManager::FAim::Measure(FRotator& OutViewRotation, FString& OutError)
+{
+	const APlayerController* const LiveController = Controller.Get();
+	if (LiveController == nullptr)
+	{
+		OutError = TEXT("the player controller it aimed went away");
+		return false;
+	}
+	FVector AimPoint = TargetLocation;
+	if (bTargetsActor)
+	{
+		const AActor* const Actor = TargetActor.Get();
+		if (!IsValid(Actor))
+		{
+			OutError = FString::Printf(TEXT("%s, the actor it aimed at, is gone (destroyed, or its level streamed out)"), *TargetName);
+			return false;
+		}
+		// The middle of its root shape (a character's capsule, a mesh), which animation does not move; for a root with no shape, the
+		// middle of all its parts; for an actor with none, its location.
+		const UPrimitiveComponent* const RootShape = Cast<UPrimitiveComponent>(Actor->GetRootComponent());
+		if (RootShape != nullptr && !RootShape->Bounds.BoxExtent.IsNearlyZero())
+		{
+			AimPoint = RootShape->Bounds.Origin;
+		}
+		else
+		{
+			FVector BoundsOrigin;
+			FVector BoundsExtent;
+			Actor->GetActorBounds(false, BoundsOrigin, BoundsExtent);
+			AimPoint = BoundsExtent.IsNearlyZero() ? Actor->GetActorLocation() : BoundsOrigin;
+		}
+	}
+	// The view as the camera manager last updated it: where the player's window looks from, which a camera rig may offset from the pawn.
+	FVector ViewLocation;
+	LiveController->GetPlayerViewPoint(ViewLocation, OutViewRotation);
+	const FVector ToTarget = AimPoint - ViewLocation;
+	if (ToTarget.IsNearlyZero(1.0))
+	{
+		OutError = FString::Printf(TEXT("%s is at the player's view point itself (%s), so there is no direction to aim in"), *TargetName,
+			*ViewLocation.ToCompactString());
+		return false;
+	}
+	WantedRotation = ToTarget.Rotation();
+	ErrorDegrees = PlayCheckDrive::DegreesBetween(OutViewRotation.Vector(), ToTarget.GetSafeNormal());
+	AngleLeft[0] = FRotator::NormalizeAxis(WantedRotation.Yaw - OutViewRotation.Yaw);
+	AngleLeft[1] = WantedRotation.Pitch - FRotator::NormalizeAxis(OutViewRotation.Pitch);
+	// Where the target was, seen from where the view would be had only the pawn moved: what the view's own turning moves (a camera
+	// boom swinging round) is left out, and what the target and the pawn moved is led.
+	const APawn* const Pawn = LiveController->GetPawnOrSpectator();
+	const FVector PawnLocation = Pawn != nullptr ? Pawn->GetActorLocation() : ViewLocation;
+	const FVector PawnMove = PawnLocation - LastPawnLocation.Get(PawnLocation);
+	const FRotator WantedBefore = (LastAimPoint.Get(AimPoint) - (ViewLocation - PawnMove)).Rotation();
+	TargetTurn[0] = FRotator::NormalizeAxis(WantedRotation.Yaw - WantedBefore.Yaw);
+	TargetTurn[1] = WantedRotation.Pitch - WantedBefore.Pitch;
+	LastAimPoint = AimPoint;
+	LastPawnLocation = PawnLocation;
+	return true;
+}
+
+bool FPlayCheckDriveManager::FAim::IsSettledOnTarget(const FRotator& ViewRotation) const
+{
+	if (!IsOnTarget())
+	{
+		return false;
+	}
+	const FVector TargetNext = FRotator(WantedRotation.Pitch + TargetTurn[1], WantedRotation.Yaw + TargetTurn[0], 0.0).Vector();
+	const FVector ViewTurnedOn = FRotator(ViewRotation.Pitch + LastTurn[1], ViewRotation.Yaw + LastTurn[0], 0.0).Vector();
+	return (!bTrailingTick || PlayCheckDrive::DegreesBetween(ViewRotation.Vector(), TargetNext) <= ToleranceDegrees)
+		&& PlayCheckDrive::DegreesBetween(ViewTurnedOn, TargetNext) <= ToleranceDegrees;
+}
+
+void FPlayCheckDriveManager::FAim::Learn(const FRotator& ViewRotation)
+{
+	const double Turned[2] = { FRotator::NormalizeAxis(ViewRotation.Yaw - LastViewRotation.Yaw), FRotator::NormalizeAxis(ViewRotation.Pitch - LastViewRotation.Pitch) };
+	LastViewRotation = ViewRotation;
+	LastTurn[0] = Turned[0];
+	LastTurn[1] = Turned[1];
+	for (int32 AxisIndex = 0; AxisIndex < 2; ++AxisIndex)
+	{
+		FAxis& Axis = Axes[AxisIndex];
+		if (Axis.Value == 0.0)
+		{
+			Axis.StalledTicks = 0;
+			continue;
+		}
+		const bool bVisible = FMath::Abs(Turned[AxisIndex]) >= PlayCheckDrive::AimMinVisibleTurnDegrees;
+		if (Axis.DegreesPerUnit == 0.0)
+		{
+			if (bVisible)
+			{
+				Axis.DegreesPerUnit = Turned[AxisIndex] / Axis.Value;
+				UE_LOGF(LogPlayCheck, Log, "aim at %ls: %ls %g turned the view %.3f degrees of %ls, so %.4g degrees per unit", *TargetName, *Axis.InputName,
+					Axis.Value, Turned[AxisIndex], Axis.Name, Axis.DegreesPerUnit);
+				continue;
+			}
+			// The other way next: before its direction is known, an axis can push a view held at a limit (a pitch clamp, an inverted
+			// pitch) further into it, and only the other way turns it.
+			if (!Axis.bProbeReversed)
+			{
+				Axis.bProbeReversed = true;
+				continue;
+			}
+			Axis.bProbeReversed = false;
+			if (Axis.Probe >= PlayCheckDrive::AimMaxLookValue)
+			{
+				Axis.bUnresponsive = true;
+				UE_LOGF(LogPlayCheck, Log, "aim at %ls: %ls; the axis is left alone", *TargetName, *DescribeUnresponsive(Axis));
+				continue;
+			}
+			Axis.Probe = FMath::Min(Axis.Probe * PlayCheckDrive::AimProbeGrowth, PlayCheckDrive::AimMaxLookValue);
+			UE_LOGF(LogPlayCheck, Verbose, "aim at %ls: %ls %g turned the view %.3f degrees of %ls, too little to measure; probing with %g", *TargetName,
+				*Axis.InputName, Axis.Value, Turned[AxisIndex], Axis.Name, Axis.Probe);
+			continue;
+		}
+		// A value asking for less than a visible turn says nothing the noise of a moving camera would not drown.
+		if (FMath::Abs(Axis.Value * Axis.DegreesPerUnit) < PlayCheckDrive::AimMinVisibleTurnDegrees)
+		{
+			Axis.StalledTicks = 0;
+			continue;
+		}
+		if (!bVisible)
+		{
+			++Axis.StalledTicks;
+			continue;
+		}
+		Axis.StalledTicks = 0;
+		const double Measured = Turned[AxisIndex] / Axis.Value;
+		Axis.DegreesPerUnit = Measured * Axis.DegreesPerUnit > 0.0 ? 0.5 * (Axis.DegreesPerUnit + Measured) : Measured;
+	}
+}
+
+void FPlayCheckDriveManager::FAim::Steer()
+{
+	double Values[2] = { 0.0, 0.0 };
+	for (int32 AxisIndex = 0; AxisIndex < 2; ++AxisIndex)
+	{
+		const FAxis& Axis = Axes[AxisIndex];
+		if (Axis.bUnresponsive)
+		{
+			continue;
+		}
+		const double Left = AngleLeft[AxisIndex];
+		const bool bNeedsTurn = FMath::Abs(Left) > 0.5 * ToleranceDegrees;
+		if (Axis.DegreesPerUnit == 0.0)
+		{
+			Values[AxisIndex] = bNeedsTurn ? FMath::Sign(Left) * (Axis.bProbeReversed ? -1.0 : 1.0) * Axis.Probe : 0.0;
+			continue;
+		}
+		// A moving target is led by the turn it made over the last tick, so the view keeps up with it rather than trailing it.
+		const double Turn = FMath::Clamp((bNeedsTurn ? Left * PlayCheckDrive::AimLoopGain : 0.0) + TargetTurn[AxisIndex], -PlayCheckDrive::AimMaxTurnDegrees,
+			PlayCheckDrive::AimMaxTurnDegrees);
+		Values[AxisIndex] = FMath::Clamp(Turn / Axis.DegreesPerUnit, -PlayCheckDrive::AimMaxLookValue, PlayCheckDrive::AimMaxLookValue);
+	}
+	SetValues(Values[0], Values[1]);
+}
+
+void FPlayCheckDriveManager::FAim::SetValues(const double YawValue, const double PitchValue)
+{
+	Axes[0].Value = YawValue;
+	Axes[1].Value = PitchValue;
+	if (LookAction != nullptr)
+	{
+		LookAction->Value = FVector(YawValue, PitchValue, 0.0);
+		return;
+	}
+	check(YawKey && PitchKey);
+	YawKey->Value = YawValue;
+	PitchKey->Value = PitchValue;
+}
+
+bool FPlayCheckDriveManager::FAim::Advance(const FDrive& Drive, const int64 Frame, FString& OutError)
+{
+	FRotator ViewRotation;
+	if (!Measure(ViewRotation, OutError))
+	{
+		return false;
+	}
+	const bool bSteering = LookAction != nullptr
+		? LookAction->State == FChannel::EState::Running
+		: YawKey->State == FChannel::EState::Running || PitchKey->State == FChannel::EState::Running;
+	// The world did not tick (play paused in the editor), or ticked paused, which runs no look bindings: nothing sent was read, so
+	// nothing is learned, and no value is held over it, or the ones sent meanwhile would pile up for the tick that reads them.
+	const UWorld* const World = Drive.World.Get();
+	check(World);
+	const double WorldRealSeconds = World->GetRealTimeSeconds();
+	const bool bWorldTicked = WorldRealSeconds != LastWorldRealSeconds && !World->IsPaused();
+	LastWorldRealSeconds = WorldRealSeconds;
+	if (!bWorldTicked)
+	{
+		if (bSteering && !bStopping)
+		{
+			SetValues(0.0, 0.0);
+		}
+		return true;
+	}
+	Learn(ViewRotation);
+	if (bStopping || !bSteering)
+	{
+		return true;
+	}
+	if (IsSettledOnTarget(ViewRotation))
+	{
+		SetValues(0.0, 0.0);
+		bStopping = true;
+		OnTargetFrame = Frame;
+		UE_LOGF(LogPlayCheck, Log, "drive %d on player %d: on target on frame %lld, %.2f degrees from %ls after %lld frame(s)", Drive.Id, Drive.Player.Number,
+			Frame, ErrorDegrees, *TargetName, Frame - Drive.StartFrame);
+		return true;
+	}
+	// An axis that does not turn the view is left alone while the other closes the angle; with none left that can, the aim fails now.
+	const FAxis* Unresponsive = nullptr;
+	bool bAnyAxisTurns = false;
+	for (int32 AxisIndex = 0; AxisIndex < 2; ++AxisIndex)
+	{
+		if (FMath::Abs(AngleLeft[AxisIndex]) <= 0.5 * ToleranceDegrees)
+		{
+			continue;
+		}
+		if (Axes[AxisIndex].bUnresponsive)
+		{
+			Unresponsive = &Axes[AxisIndex];
+		}
+		else
+		{
+			bAnyAxisTurns = true;
+		}
+	}
+	if (Unresponsive != nullptr && !bAnyAxisTurns)
+	{
+		OutError = FString::Printf(TEXT("%s; it stopped %.2f degrees from %s (yaw %.2f, pitch %.2f left, tolerance %g)"), *DescribeUnresponsive(*Unresponsive),
+			ErrorDegrees, *TargetName, AngleLeft[0], AngleLeft[1], ToleranceDegrees);
+		return false;
+	}
+	Steer();
+	UE_LOGF(LogPlayCheck, Verbose, "drive %d on player %d: frame %lld, %.2f degrees from %ls (yaw %.2f, pitch %.2f left); next %ls %g, %ls %g", Drive.Id,
+		Drive.Player.Number, Frame, ErrorDegrees, *TargetName, AngleLeft[0], AngleLeft[1], *Axes[0].InputName, Axes[0].Value, *Axes[1].InputName, Axes[1].Value);
+	return true;
+}
+
+FString FPlayCheckDriveManager::FAim::DescribeMiss(const int64 FramesUsed) const
+{
+	if (OnTargetFrame != INDEX_NONE)
+	{
+		return FString::Printf(TEXT("it was on target on frame %lld, but the view was %.2f degrees from %s (yaw %.2f, pitch %.2f) once its look input ")
+			TEXT("stopped -- the target moved on, or something other than the look turns the view (camera lag or smoothing, the game itself)"), OnTargetFrame,
+			ErrorDegrees, *TargetName, AngleLeft[0], AngleLeft[1]);
+	}
+	FString Stalled;
+	for (const FAxis& Axis : Axes)
+	{
+		if (Axis.bUnresponsive)
+		{
+			Stalled += FString::Printf(TEXT("; %s"), *DescribeUnresponsive(Axis));
+		}
+		else if (Axis.StalledTicks >= PlayCheckDrive::AimStalledTicks)
+		{
+			Stalled += FString::Printf(TEXT("; the view stopped turning in %s, as at a limit the game holds it to"), Axis.Name);
+		}
+	}
+	return FString::Printf(TEXT("its %lld frame(s) ran out %.2f degrees from %s (yaw %.2f, pitch %.2f left, tolerance %g)%s -- give it more frames or a ")
+		TEXT("wider tolerance"), FramesUsed, ErrorDegrees, *TargetName, AngleLeft[0], AngleLeft[1], ToleranceDegrees, *Stalled);
+}
+
+FString FPlayCheckDriveManager::FAim::DescribeUnresponsive(const FAxis& Axis) const
+{
+	const APlayerController* const LiveController = Controller.Get();
+	check(LiveController);
+	const APawn* const Pawn = LiveController->GetPawn();
+	const AActor* const ViewTarget = LiveController->GetViewTarget();
+	const FString ViewHint = Pawn != nullptr && ViewTarget != Pawn
+		? FString::Printf(TEXT("; the view is %s's, not the possessed pawn's (FrameActor moves it)"), *GetNameSafe(ViewTarget))
+		: FString();
+	return FString::Printf(TEXT("the view did not turn in %s for %s values up to %g either way (it is at pitch %.1f) -- the game does not turn ")
+		TEXT("the view with this input%s%s, or holds it at a limit"), Axis.Name, *Axis.InputName, Axis.Probe, FRotator::NormalizeAxis(LastViewRotation.Pitch),
+		LiveController->IsLookInputIgnored() ? TEXT("; the controller ignores look input (IgnoreLookInput)") : TEXT(""), *ViewHint);
+}
+
+FString FPlayCheckDriveManager::FAim::DescribeResponse() const
+{
+	TArray<FString> Measured;
+	for (const FAxis& Axis : Axes)
+	{
+		Measured.Add(Axis.DegreesPerUnit != 0.0
+			? FString::Printf(TEXT("%s %.4g degrees per unit of %s"), Axis.Name, Axis.DegreesPerUnit, *Axis.InputName)
+			: FString::Printf(TEXT("%s not measured (%s)"), Axis.Name, *Axis.InputName));
+	}
+	return FString::Printf(TEXT("look response measured: %s"), *FString::Join(Measured, TEXT(", ")));
+}
 
 FPlayCheckDriveManager::FPlayCheckDriveManager() = default;
 FPlayCheckDriveManager::~FPlayCheckDriveManager()
@@ -1781,6 +2229,117 @@ bool FPlayCheckDriveManager::PrepareDirect(UWorld& World, APlayerController& Con
 	return true;
 }
 
+bool FPlayCheckDriveManager::ValidateAimTolerance(const double ToleranceDegrees, FString& OutError)
+{
+	if (!FMath::IsFinite(ToleranceDegrees) || ToleranceDegrees < MinAimToleranceDegrees || ToleranceDegrees > MaxAimToleranceDegrees)
+	{
+		OutError = FString::Printf(TEXT("the tolerance must be %g..%g degrees, got %g"), MinAimToleranceDegrees, MaxAimToleranceDegrees, ToleranceDegrees);
+		return false;
+	}
+	return true;
+}
+
+bool FPlayCheckDriveManager::PrepareAim(UWorld& World, APlayerController& Controller, const FAimRequest& Request, const FString& Description,
+	FPreparedDrive& OutDrive, FString& OutError)
+{
+	FString ToleranceError;
+	if (!ValidateAimTolerance(Request.ToleranceDegrees, ToleranceError))
+	{
+		OutError = FString::Printf(TEXT("%s: %s"), *Description, *ToleranceError);
+		return false;
+	}
+	const UInputAction* const LookAction = Request.LookAction;
+	if (LookAction != nullptr && LookAction->ValueType != EInputActionValueType::Axis2D && LookAction->ValueType != EInputActionValueType::Axis3D)
+	{
+		OutError = FString::Printf(TEXT("%s: %s is %s %s action, and an aim turns the view's yaw with a look action's x and its pitch with its y -- name a 2D look action"),
+			*Description, *LookAction->GetName(), LookAction->ValueType == EInputActionValueType::Boolean ? TEXT("a") : TEXT("an"), GetValueTypeName(*LookAction));
+		return false;
+	}
+	// A weak pointer never set aims at the location; one set to an actor since destroyed is refused.
+	const bool bTargetsActor = !Request.Actor.IsExplicitlyNull();
+	if (bTargetsActor && !Request.Actor.IsValid())
+	{
+		OutError = FString::Printf(TEXT("%s: the actor to aim at is gone"), *Description);
+		return false;
+	}
+	if (!bTargetsActor && Request.Location.ContainsNaN())
+	{
+		OutError = FString::Printf(TEXT("%s: the location must be finite, got %s"), *Description, *Request.Location.ToString());
+		return false;
+	}
+
+	TArray<FInjectionRequest> Requests;
+	if (LookAction != nullptr)
+	{
+		FInjectionRequest& Look = Requests.AddDefaulted_GetRef();
+		Look.Action = LookAction;
+		Look.Frames = Request.Frames;
+		Look.AskedName = Request.AskedName;
+	}
+	else
+	{
+		for (const FKey& Key : { EKeys::MouseX, EKeys::MouseY })
+		{
+			FInjectionRequest& Look = Requests.AddDefaulted_GetRef();
+			Look.Key = Key;
+			Look.Frames = Request.Frames;
+			Look.AskedName = Key.GetFName().ToString();
+		}
+	}
+	if (!PrepareInjection(World, Controller, Requests, Description, OutDrive, OutError))
+	{
+		return false;
+	}
+
+	FDrive& Drive = *OutDrive.Drive;
+	TUniquePtr<FAim> Aim = MakeUnique<FAim>();
+	Aim->Controller = &Controller;
+	Aim->TargetActor = Request.Actor;
+	Aim->bTargetsActor = bTargetsActor;
+	Aim->TargetLocation = Request.Location;
+	Aim->TargetName = bTargetsActor ? Request.Actor->GetName() : Request.Location.ToCompactString();
+	Aim->ToleranceDegrees = Request.ToleranceDegrees;
+	Aim->LastWorldRealSeconds = World.GetRealTimeSeconds();
+	for (const TUniquePtr<FChannel>& Channel : Drive.Channels)
+	{
+		Channel->bSteered = true;
+	}
+	// PrepareInjection makes one channel per request, in order.
+	if (LookAction != nullptr)
+	{
+		check(Drive.Channels.Num() == 1);
+		Aim->LookAction = static_cast<PlayCheckDrive::FInjectedActionInput*>(Drive.Channels[0].Get());
+		Aim->bTrailingTick = !Aim->LookAction->bReassertedAtConsumeTime;
+		Aim->Axes[0] = { .Name = TEXT("yaw"), .InputName = FString::Printf(TEXT("%s x"), *LookAction->GetName()) };
+		Aim->Axes[1] = { .Name = TEXT("pitch"), .InputName = FString::Printf(TEXT("%s y"), *LookAction->GetName()) };
+	}
+	else
+	{
+		check(Drive.Channels.Num() == 2);
+		Aim->YawKey = static_cast<PlayCheckDrive::FKeyInput*>(Drive.Channels[0].Get());
+		Aim->PitchKey = static_cast<PlayCheckDrive::FKeyInput*>(Drive.Channels[1].Get());
+		Aim->Axes[0] = { .Name = TEXT("yaw"), .InputName = Aim->YawKey->Name };
+		Aim->Axes[1] = { .Name = TEXT("pitch"), .InputName = Aim->PitchKey->Name };
+	}
+
+	FRotator ViewRotation;
+	FString MeasureError;
+	if (!Aim->Measure(ViewRotation, MeasureError))
+	{
+		OutError = FString::Printf(TEXT("player %d: %s: %s"), Drive.Player.Number, *Description, *MeasureError);
+		OutDrive = FPreparedDrive();
+		return false;
+	}
+	Aim->LastViewRotation = ViewRotation;
+	// Whether it is on target is decided once a tick has run: a view on target now may not be once a moving target has moved on.
+	Aim->Steer();
+	UE_LOGF(LogPlayCheck, Log, "player %d: %ls: the view (%ls) is %.2f degrees from the target, %.2f of yaw and %.2f of pitch, steered through %ls and %ls",
+		Drive.Player.Number, *Description, *ViewRotation.ToCompactString(), Aim->ErrorDegrees, Aim->AngleLeft[0], Aim->AngleLeft[1], *Aim->Axes[0].InputName,
+		*Aim->Axes[1].InputName);
+	Drive.Aim = MoveTemp(Aim);
+	return true;
+}
+
 FString FPlayCheckDriveManager::DescribeHeldInput(const FDrive& Drive, const FChannel& Channel, int32& OutHolderId) const
 {
 	OutHolderId = 0;
@@ -1823,6 +2382,10 @@ FString FPlayCheckDriveManager::DescribeHeldInput(const FDrive& Drive, const FCh
 		if ((*Held)->State != FChannel::EState::Running)
 		{
 			Reason = TEXT("its last tick is already queued, and the release follows it");
+		}
+		else if ((*Held)->bSteered || Channel.bSteered)
+		{
+			Reason = TEXT("an aim steers its look every tick, so it neither takes over a held look nor hands its own over");
 		}
 		else if ((*Held)->CanHandOverTo(Channel, Reason))
 		{
@@ -2188,6 +2751,13 @@ bool FPlayCheckDriveManager::Advance(FDrive& Drive, const int64 Frame)
 		CloseRecordedInputs(Drive, Frame + 1, true);
 	};
 
+	// An aim reads the turn the tick made and sets what its channels send next, or stops them on target.
+	if (Drive.Aim.IsValid() && !Drive.Aim->Advance(Drive, Frame, Drive.Failure))
+	{
+		return true;
+	}
+	const bool bAimStops = Drive.Aim.IsValid() && Drive.Aim->bStopping;
+
 	// A channel that queued nothing for the next tick is done the moment it stops.
 	const auto StopChannel = [&Drive](FChannel& Channel)
 	{
@@ -2213,9 +2783,9 @@ bool FPlayCheckDriveManager::Advance(FDrive& Drive, const int64 Frame)
 		}
 		else if (Channel->State == FChannel::EState::Running)
 		{
-			const bool bBudgetEnds = Channel->bReassertedAtConsumeTime
+			const bool bBudgetEnds = bAimStops || (Channel->bReassertedAtConsumeTime
 				? Channel->IsBudgetSpent(FramesCovered - 1, Elapsed)
-				: Channel->IsLastFrame(FramesCovered, Elapsed, WorldDelta);
+				: Channel->IsLastFrame(FramesCovered, Elapsed, WorldDelta));
 			if (bBudgetEnds)
 			{
 				if (!StopChannel(*Channel))
@@ -2257,8 +2827,14 @@ bool FPlayCheckDriveManager::Advance(FDrive& Drive, const int64 Frame)
 			UE_LOGF(LogPlayCheck, Verbose, "drive %d released %ls on frame %lld; the rest of the drive runs on", Drive.Id, *Channel->Name, Frame);
 		}
 	}
-	return Drive.Channels.ContainsByPredicate([](const TUniquePtr<FChannel>& Channel) { return Channel->State == FChannel::EState::Finished; })
+	const bool bFinished = Drive.Channels.ContainsByPredicate([](const TUniquePtr<FChannel>& Channel) { return Channel->State == FChannel::EState::Finished; })
 		&& !Drive.Channels.ContainsByPredicate([](const TUniquePtr<FChannel>& Channel) { return Channel->State != FChannel::EState::Finished; });
+	// The view as the aim's last tick left it decides: off target, its frames ran out, or the view turned away once its look stopped.
+	if (bFinished && Drive.Aim.IsValid() && !Drive.Aim->IsOnTarget())
+	{
+		Drive.Failure = Drive.Aim->DescribeMiss(Frame - Drive.StartFrame);
+	}
+	return bFinished;
 }
 
 void FPlayCheckDriveManager::RecordTicks(const FDrive& Drive, const int64 Frame)
@@ -2448,6 +3024,15 @@ void FPlayCheckDriveManager::Finish(const int32 DriveIndex, const EOutcome Outco
 	Finished.Result.Notes.Append(ChannelNotes);
 	// Logged when the input was handed over.
 	Finished.Result.Notes.Append(Drive->HandOverNotes);
+	// What the aim measured tells a later look how far a value turns the view in this game.
+	if (Drive->Aim.IsValid())
+	{
+		Finished.Result.AimErrorDegrees = Drive->Aim->ErrorDegrees;
+		const FString Response = Drive->Aim->DescribeResponse();
+		UE_LOGF(LogPlayCheck, Log, "drive %d (%ls) on player %d ended %.2f degrees from its target; %ls", Drive->Id, *Drive->Description, Drive->Player.Number,
+			Drive->Aim->ErrorDegrees, *Response);
+		Finished.Result.Notes.Add(Response);
+	}
 	// A drive that did not complete reaches its watchers as the error alone, so its notes travel with it.
 	if (!Finished.Error.IsEmpty() && !Finished.Result.Notes.IsEmpty())
 	{
@@ -2458,6 +3043,12 @@ void FPlayCheckDriveManager::Finish(const int32 DriveIndex, const EOutcome Outco
 	{
 		UE_LOGF(LogPlayCheck, Log, "drive %d (%ls) on player %d finished: %d frames (%lld..%lld), %.4f world s", Drive->Id, *Drive->Description,
 			Drive->Player.Number, Finished.Result.Frames, Drive->StartFrame + 1, Drive->LastFrame, Finished.Result.WorldSeconds);
+	}
+	// Asked for, not a failure of the drive: its watchers still get the error.
+	else if (Outcome == EOutcome::Cancelled)
+	{
+		UE_LOGF(LogPlayCheck, Log, "drive %d (%ls) on player %d was cancelled after %d frames; its input was released", Drive->Id, *Drive->Description,
+			Drive->Player.Number, Finished.Result.Frames);
 	}
 	else
 	{
@@ -2647,7 +3238,6 @@ int32 FPlayCheckDriveManager::CancelWhere(const TFunctionRef<bool(const FDrive&)
 			}
 			else
 			{
-				UE_LOGF(LogPlayCheck, Log, "drive %d (%ls) on player %d cancelled; its input was released", Drive.Id, *Drive.Description, Drive.Player.Number);
 				Finish(DriveIndex, EOutcome::Cancelled, FString::Printf(TEXT("%s was cancelled"), *Drive.Description));
 			}
 			++CancelledCount;

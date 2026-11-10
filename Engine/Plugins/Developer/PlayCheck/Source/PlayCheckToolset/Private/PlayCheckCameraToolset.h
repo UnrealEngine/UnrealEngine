@@ -33,13 +33,13 @@ enum class EPlayCheckTrackAnchor : uint8
 	ActorOrigin,
 };
 
-/** What a subject query resolved to. Every field is present whether or not it resolved. */
+/** What a subject query resolved to in one player's world. Every field is present whether or not it resolved. */
 USTRUCT()
 struct FPlayCheckSubjectInfo
 {
 	GENERATED_BODY()
 
-	/** Whether any actor matched. */
+	/** Whether any actor matched in this player's world. */
 	UPROPERTY()
 	bool bResolved = false;
 
@@ -51,7 +51,7 @@ struct FPlayCheckSubjectInfo
 	UPROPERTY()
 	FString ComponentClass;
 
-	/** The matched actor's name. */
+	/** The matched actor's name, as this player's world names it. */
 	UPROPERTY()
 	FString Actor;
 
@@ -59,9 +59,28 @@ struct FPlayCheckSubjectInfo
 	UPROPERTY()
 	FString ActorClass;
 
+	/** The player whose pawn the matched actor is, the same number in every world (what SubjectPlayer takes); -1 when it is no live player's pawn (a bot, a prop, a player in another process) or nothing matched. */
+	UPROPERTY()
+	int32 PawnOfPlayer = INDEX_NONE;
+
 	/** The player in whose world the query ran. */
 	UPROPERTY()
 	FPlayCheckPlayerRef Player;
+};
+
+/** What ResolveSubject resolved: one subject per player whose world it queried. */
+USTRUCT()
+struct FPlayCheckResolvedSubjects
+{
+	GENERATED_BODY()
+
+	/** True when a subject resolved in every queried player's world. */
+	UPROPERTY()
+	bool bResolved = false;
+
+	/** One per queried player, ascending by player number: what StageCamera with the same arguments films for that player. */
+	UPROPERTY()
+	TArray<FPlayCheckSubjectInfo> Subjects;
 };
 
 /** One player's staged shot. */
@@ -138,17 +157,20 @@ class UPlayCheckCameraToolset : public UToolsetDefinition
 
 public:
 	/**
-	 * Reports what a subject query resolves to right now, and changes nothing. Call it before
-	 * StageCamera: a query that matches the wrong thing produces perfectly framed footage of it.
+	 * Reports what a subject query resolves to right now in each player's world, and changes nothing. Call it before
+	 * StageCamera, with the same arguments: a query that matches the wrong thing produces perfectly framed footage of it.
+	 * Each client names the actors it holds itself, so in a multi-client session one name or class can match a different
+	 * character in each player's world: PawnOfPlayer says whose character each match is, and SubjectPlayer picks the same
+	 * character in every world.
 	 * @param ActorClass The actor class to match, e.g. /Script/Engine.Character or a Blueprint class path.
-	 * @param NameFilter Case-insensitive substring of the actor's name; empty matches any actor of the class.
+	 * @param NameFilter Case-insensitive substring of the actor's name as each queried world names it; empty matches any actor of the class.
 	 * @param SocketName Socket or bone on the matched component (a foot, a muzzle); empty for the component itself.
-	 * @param SubjectPlayer 0 or more to resolve that player's pawn, as the queried player's world replicates it; ActorClass then filters it (/Script/Engine.Pawn accepts any) and NameFilter must be empty. -1 matches by class and name.
-	 * @param Players One player number (ListPlayers), whose world is queried; empty is the first client. Several are refused.
-	 * @return What resolved.
+	 * @param SubjectPlayer 0 or more to resolve that player's pawn, as each queried player's world replicates it, refusing the call (with the reason) when a queried world does not hold it; ActorClass then filters it (/Script/Engine.Pawn accepts any) and NameFilter must be empty. -1 matches by class and name.
+	 * @param Players Player numbers (ListPlayers) whose worlds are queried, each on its own, as StageCamera's Players are; empty is the first client.
+	 * @return One subject per queried player.
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read", CPP_Default_Players = ""), Category = "PlayCheck")
-	static FPlayCheckSubjectInfo ResolveSubject(TSubclassOf<AActor> ActorClass, const FString& NameFilter = TEXT(""), const FString& SocketName = TEXT(""),
+	static FPlayCheckResolvedSubjects ResolveSubject(TSubclassOf<AActor> ActorClass, const FString& NameFilter = TEXT(""), const FString& SocketName = TEXT(""),
 		int32 SubjectPlayer = -1, const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
 	/**
@@ -166,7 +188,7 @@ public:
 	 * frames after.
 	 * @param ActorClass The subject's actor class.
 	 * @param Offset Offset from the subject in its own frame, in cm: with SocketName empty the actor's (x forward, y right, z up), e.g. {x:-400, y:0, z:80} for behind and above. With SocketName, the socket's or bone's own frame, which rarely matches the actor's (a character's mesh is usually turned 90 degrees, and each bone has its own); place the lens with OrbitSubject instead.
-	 * @param NameFilter Case-insensitive substring of the subject actor's name, or empty for any.
+	 * @param NameFilter Case-insensitive substring of the subject actor's name as each filming player's world names it, or empty for any.
 	 * @param SocketName Socket or bone on the subject, or empty.
 	 * @param Frames Ticks to film for, at most 7200, or 0 to budget on seconds alone.
 	 * @param Seconds World seconds to film for, at most 120, or 0 to budget on frames alone. One of the two must be positive; whichever runs out first ends the shot.

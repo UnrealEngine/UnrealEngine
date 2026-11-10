@@ -10,6 +10,7 @@
 
 #define UE_API PLAYCHECK_API
 
+class AActor;
 class APawn;
 class APlayerController;
 class UEnhancedInputLocalPlayerSubsystem;
@@ -73,6 +74,10 @@ struct FPlayCheckDriveResult
 	// as the drive ended, a key reading that disagreed with what was sent.
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Drive")
 	TArray<FString> Notes;
+
+	// An aim's angle in degrees between the player's view and its target as the drive ended; -1 for every other drive.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Drive")
+	double AimErrorDegrees = -1.0;
 };
 
 // A running drive as GetActiveDrives reports it.
@@ -192,6 +197,11 @@ struct FPlayCheckDebugBinding
 // after and covering one tick less than the budget, which a start note of the new drive says. A
 // one-frame input cannot take over a held one, and an input whose release is already queued cannot be
 // taken over.
+//
+// An aim steers the look it holds every tick instead of holding one value: it reads how far the view turned for
+// the value the tick that just ran carried, learns the game's degrees per unit of look from that, sign included,
+// and sets the next value to close the angle left, until the view is within its tolerance of the target or its
+// frames run out. It never writes the control rotation. Its look is neither taken over nor handed over.
 class FPlayCheckDriveManager
 {
 public:
@@ -199,6 +209,8 @@ public:
 	static constexpr int32 MaxDriveFrames = 7200;
 	static constexpr double MaxDriveRealSeconds = 2.0 * MaxDriveSeconds;
 	static constexpr double MaxClearanceDistance = 20000.0;
+	static constexpr double MinAimToleranceDegrees = 0.1;
+	static constexpr double MaxAimToleranceDegrees = 30.0;
 
 	// Called once, on the game thread, when a drive or a wait ends. Error is empty on success.
 	using FOnDriveFinished = TFunction<void(const FPlayCheckDriveResult& Result, const FString& Error)>;
@@ -222,6 +234,24 @@ public:
 
 		// The action's own name, or the key's as the engine names it.
 		UE_API FString GetInputName() const;
+	};
+
+	struct FAimRequest
+	{
+		// The look action to steer, its X turning the view's yaw and its Y its pitch; null steers the MouseX and MouseY keys
+		// instead, for a look a legacy axis mapping or key binding reads.
+		const UInputAction* LookAction = nullptr;
+
+		// What the agent asked for, as the input record labels the action.
+		FString AskedName;
+
+		// The actor to aim at, followed as it moves: the middle of its root shape, else of all its parts, else its location. Unset
+		// aims at Location.
+		TWeakObjectPtr<const AActor> Actor;
+		FVector Location = FVector::ZeroVector;
+
+		double ToleranceDegrees = 1.0;
+		int32 Frames = 0;
 	};
 
 	struct FDrive;
@@ -273,6 +303,15 @@ public:
 	// Character is refused here). False with the reason in OutError.
 	UE_API bool PrepareDirect(UWorld& World, APlayerController& Controller, APawn& Pawn, const FVector2D& Move,
 		const FVector2D& Turn, bool bJump, double Seconds, int32 Frames, FPreparedDrive& OutDrive, FString& OutError);
+
+	// An aim (see the class comment): PrepareInjection's checks and channels for the look, and the view measured now, with the first
+	// value it sends. A look action that is not 2D or 3D, a tolerance out of range, a target at the view point itself and a target
+	// actor already gone are refused. False with the reason in OutError.
+	UE_API bool PrepareAim(UWorld& World, APlayerController& Controller, const FAimRequest& Request, const FString& Description,
+		FPreparedDrive& OutDrive, FString& OutError);
+
+	// Validates an aim's tolerance the way PrepareAim does.
+	static UE_API bool ValidateAimTolerance(double ToleranceDegrees, FString& OutError);
 
 	// Start every prepared drive on this tick, or none of them: every input each one holds is checked against
 	// the inputs running drives hold and against the rest of the batch before any input is applied or handed
@@ -406,6 +445,7 @@ private:
 	struct FWait;
 	struct FFinishedDrive;
 	struct FDeferredRelease;
+	struct FAim;
 
 	// Records the player World belongs to on a drive being prepared, for its errors and its result.
 	static void RecordPlayer(FDrive& Drive, UWorld& World, APlayerController& Controller);

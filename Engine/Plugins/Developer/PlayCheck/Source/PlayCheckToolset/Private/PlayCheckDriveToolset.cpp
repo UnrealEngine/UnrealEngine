@@ -332,6 +332,65 @@ namespace
 		return Started;
 	}
 
+	// The actor FrameActor and AimAt name: by object name, which FString compares case-insensitively.
+	AActor* FindActorNamed(UWorld& World, const FString& ActorName)
+	{
+		for (TActorIterator<AActor> Iterator(&World); Iterator; ++Iterator)
+		{
+			if (Iterator->GetName() == ActorName)
+			{
+				return *Iterator;
+			}
+		}
+		return nullptr;
+	}
+
+	// Whether the player's input reads both mouse axes the legacy way, through an axis mapping its input binds or a key binding.
+	bool ReadsLegacyMouseLook(const APlayerController& Controller)
+	{
+		const TArray<FPlayCheckLegacyMapping> Mappings = FPlayCheckDriveManager::GetLegacyMappings(Controller);
+		const TArray<FKey> BoundKeys = FPlayCheckDriveManager::GetBoundKeys(Controller);
+		const auto IsRead = [&Mappings, &BoundKeys](const FKey& Key)
+		{
+			return BoundKeys.Contains(Key) || Mappings.ContainsByPredicate([&Key](const FPlayCheckLegacyMapping& Mapping)
+			{
+				return Mapping.bAxis && Mapping.bBound
+					&& Mapping.Keys.ContainsByPredicate([&Key](const FPlayCheckLegacyKeyMapping& KeyMapping) { return KeyMapping.Key == Key; });
+			});
+		};
+		return IsRead(EKeys::MouseX) && IsRead(EKeys::MouseY);
+	}
+
+	// The look an aim steers for the player: Action when named, else the look role; with no look action at all, the mouse keys a
+	// legacy look reads (LookAction left null). False, having raised the tool error, when there is neither or the role is ambiguous.
+	bool ResolveAimLook(const FPlayCheckPlayer& Player, const APlayerController& Controller, const FString& Action,
+		FPlayCheckDriveManager::FAimRequest& OutRequest)
+	{
+		const FString Role = Action.IsEmpty() ? FString(TEXT("look")) : Action;
+		FString Error;
+		OutRequest.LookAction = FPlayCheckDriveManager::ResolveAction(Role, FPlayCheckDriveManager::GetActiveInputActions(Controller), Error);
+		OutRequest.AskedName = Role;
+		if (OutRequest.LookAction != nullptr)
+		{
+			return true;
+		}
+		if (!Action.IsEmpty() || Error.Contains(TEXT("is ambiguous")))
+		{
+			RaiseToolError(FString::Printf(TEXT("AimAt: player %d: %s -- no player was driven."), Player.Number, *Error));
+			return false;
+		}
+		if (ReadsLegacyMouseLook(Controller))
+		{
+			UE_LOGF(LogPlayCheckToolset, Log, "AimAt: player %d has no look action (%ls), but its input reads MouseX and MouseY the legacy way, so the aim steers those keys",
+				Player.Number, *Error);
+			return true;
+		}
+		RaiseToolError(FString::Printf(TEXT("AimAt: player %d: %s; and no legacy axis mapping or key binding its input binds reads both MouseX and MouseY, so ")
+			TEXT("there is no look to steer -- turn the view with HoldKey on the keys its look reads (ListInputActions lists them) -- no player was driven."),
+			Player.Number, *Error));
+		return false;
+	}
+
 	// To the viewing controller by name: with no player given, the engine picks the world's first, which in
 	// a dedicated-server PIE world can be a remote client's with no HUD to draw the overlay.
 	void ExecuteConsoleCommand(APlayerController& Controller, const FString& Command)
@@ -811,6 +870,95 @@ FPlayCheckDriveStarted UPlayCheckDriveToolset::DriveDirect(const float MoveRight
 	return UE::PlayCheckToolset::StartDrives(TEXT("DriveDirect"), PendingDrives);
 }
 
+FPlayCheckDriveStarted UPlayCheckDriveToolset::AimAt(const FString& Actor, const TOptional<FVector>& Location, const float Tolerance, const int32 Frames,
+	const FString& Action, const TOptional<TArray<int32>>& Players)
+{
+	if (Actor.IsEmpty() != Location.IsSet())
+	{
+		UE::PlayCheckToolset::RaiseToolError(TEXT("AimAt: set exactly one of Actor (an actor's object name in the player's world) and Location (a world location, e.g. {x: 0, y: 0, z: 100})."));
+		return FPlayCheckDriveStarted();
+	}
+	if (Location.IsSet() && Location->ContainsNaN())
+	{
+		UE::PlayCheckToolset::RaiseToolError(FString::Printf(TEXT("AimAt: Location must be finite, got %s."), *Location->ToString()));
+		return FPlayCheckDriveStarted();
+	}
+	FString Error;
+	if (!FPlayCheckDriveManager::ValidateAimTolerance(Tolerance, Error))
+	{
+		UE::PlayCheckToolset::RaiseToolError(FString::Printf(TEXT("AimAt: %s."), *Error));
+		return FPlayCheckDriveStarted();
+	}
+	if (Frames < 1 || Frames > FPlayCheckDriveManager::MaxDriveFrames)
+	{
+		UE::PlayCheckToolset::RaiseToolError(FString::Printf(TEXT("AimAt: Frames must be 1..%d, got %d."), FPlayCheckDriveManager::MaxDriveFrames, Frames));
+		return FPlayCheckDriveStarted();
+	}
+	TArray<FPlayCheckPlayer> Targets;
+	if (!UE::PlayCheckToolset::RequirePlayers(Players, Targets))
+	{
+		return FPlayCheckDriveStarted();
+	}
+	// Every player's target and look are resolved in its own world before any drive starts.
+	TArray<UE::PlayCheckToolset::FPendingDrive> PendingDrives;
+	for (const FPlayCheckPlayer& Player : Targets)
+	{
+		APlayerController* const Controller = UE::PlayCheckToolset::RequirePlayerController(Player);
+		if (Controller == nullptr)
+		{
+			return FPlayCheckDriveStarted();
+		}
+		FPlayCheckDriveManager::FAimRequest Request;
+		Request.ToleranceDegrees = Tolerance;
+		Request.Frames = Frames;
+		if (Location.IsSet())
+		{
+			Request.Location = Location.GetValue();
+		}
+		else
+		{
+			const AActor* const TargetActor = UE::PlayCheckToolset::FindActorNamed(UE::PlayCheckToolset::GetPlayerWorld(Player), Actor);
+			if (TargetActor == nullptr)
+			{
+				UE::PlayCheckToolset::RaiseToolError(FString::Printf(TEXT("AimAt: no actor named %s exists in player %d's world -- no player was driven."), *Actor, Player.Number));
+				return FPlayCheckDriveStarted();
+			}
+			// The view can never turn onto what turns with it.
+			const APawn* const OwnPawn = Controller->GetPawn();
+			if (TargetActor == OwnPawn || TargetActor == Controller->GetViewTarget() || (OwnPawn != nullptr && TargetActor->IsAttachedTo(OwnPawn)))
+			{
+				UE::PlayCheckToolset::RaiseToolError(FString::Printf(TEXT("AimAt: %s moves with player %d's view (it is the player's own pawn, something attached to ")
+					TEXT("it, or its view target) -- aim at another actor or a location."), *Actor, Player.Number));
+				return FPlayCheckDriveStarted();
+			}
+			Request.Actor = TargetActor;
+		}
+		if (!UE::PlayCheckToolset::ResolveAimLook(Player, *Controller, Action, Request))
+		{
+			return FPlayCheckDriveStarted();
+		}
+		UE::PlayCheckToolset::FPendingDrive Pending;
+		Pending.Player = Player;
+		if (Request.LookAction != nullptr)
+		{
+			Pending.Inputs.Add(Request.LookAction->GetName());
+		}
+		else
+		{
+			Pending.Inputs = { EKeys::MouseX.GetFName().ToString(), EKeys::MouseY.GetFName().ToString() };
+		}
+		const FString Description = FString::Printf(TEXT("aim at %s within %g degrees"), Location.IsSet() ? *Location->ToCompactString() : *Request.Actor->GetName(),
+			Tolerance);
+		if (!FPlayCheckModule::GetDriveManager().PrepareAim(UE::PlayCheckToolset::GetPlayerWorld(Player), *Controller, Request, Description, Pending.Prepared, Error))
+		{
+			UE::PlayCheckToolset::RaiseToolError(FString::Printf(TEXT("AimAt: %s -- no player was driven."), *Error));
+			return FPlayCheckDriveStarted();
+		}
+		PendingDrives.Add(MoveTemp(Pending));
+	}
+	return UE::PlayCheckToolset::StartDrives(TEXT("AimAt"), PendingDrives);
+}
+
 UPlayCheckDriveAsyncResult* UPlayCheckDriveToolset::WaitForDrive(const int32 DriveId)
 {
 	UPlayCheckDriveAsyncResult* const Result = NewObject<UPlayCheckDriveAsyncResult>();
@@ -992,15 +1140,7 @@ bool UPlayCheckDriveToolset::FrameActor(const FString& ActorName, const float Bl
 		{
 			return false;
 		}
-		AActor* TargetActor = nullptr;
-		for (TActorIterator<AActor> Iterator(&UE::PlayCheckToolset::GetPlayerWorld(Player)); Iterator; ++Iterator)
-		{
-			if (Iterator->GetName() == ActorName)
-			{
-				TargetActor = *Iterator;
-				break;
-			}
-		}
+		AActor* const TargetActor = UE::PlayCheckToolset::FindActorNamed(UE::PlayCheckToolset::GetPlayerWorld(Player), ActorName);
 		if (TargetActor == nullptr)
 		{
 			UE::PlayCheckToolset::RaiseToolError(FString::Printf(TEXT("No actor named %s exists in player %d's world."), *ActorName, Player.Number));

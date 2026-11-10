@@ -2,6 +2,9 @@
 
 #include "Misc/AutomationTest.h"
 #include "Components/InputComponent.h"
+#include "Components/SceneComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
@@ -174,6 +177,78 @@ namespace PlayCheckDriveKeyTest
 	{
 		return Result.Notes.ContainsByPredicate([DriveId](const FString& Note) { return Note.Contains(FString::Printf(TEXT("handed to drive %d"), DriveId)); });
 	}
+
+	// An aim on the test player, whose look is legacy: with no Enhanced Input, it steers the MouseX and MouseY keys.
+	int32 StartAim(FPlayCheckDriveManager& Manager, UWorld& World, APlayerController& Controller, const FVector& Target, const int32 Frames, FString& OutError)
+	{
+		FPlayCheckDriveManager::FAimRequest Request;
+		Request.Location = Target;
+		Request.Frames = Frames;
+		TArray<FPlayCheckDriveManager::FPreparedDrive> Batch;
+		if (!Manager.PrepareAim(World, Controller, Request, FString::Printf(TEXT("aim at %s"), *Target.ToCompactString()), Batch.AddDefaulted_GetRef(), OutError))
+		{
+			return 0;
+		}
+		const TArray<int32> DriveIds = Manager.BeginBatch(MoveTemp(Batch), OutError);
+		return DriveIds.IsEmpty() ? 0 : DriveIds[0];
+	}
+
+	// The game an aim plays against, since nothing ticks the test world: it turns the view (the controller's own rotation, which its
+	// view point reads while the camera manager has never updated) by the mouse samples the drive sent, at its own degrees per unit,
+	// and leaves the key state and the world's real clock as a world tick would. The control rotation is never touched, so it shows what the aim wrote.
+	struct FSimulatedLook
+	{
+		double YawPerUnit = 0.0;
+		double PitchPerUnit = 0.0;
+
+		void Tick(UWorld& World, APlayerController& Controller) const
+		{
+			World.RealTimeSeconds += 1.0 / 60.0;
+			USceneComponent* const ViewComponent = Controller.GetRootComponent();
+			check(ViewComponent);
+			FRotator View = ViewComponent->GetComponentRotation();
+			for (const FKey& Key : { EKeys::MouseX, EKeys::MouseY })
+			{
+				FKeyState* const KeyState = Controller.PlayerInput->GetKeyState(Key);
+				check(KeyState);
+				const double Sample = KeyState->RawValueAccumulator.X;
+				if (Key == EKeys::MouseX)
+				{
+					View.Yaw += Sample * YawPerUnit;
+				}
+				else
+				{
+					View.Pitch += Sample * PitchPerUnit;
+				}
+				KeyState->RawValue.X = Sample;
+				KeyState->RawValueAccumulator = FVector::ZeroVector;
+				KeyState->SampleCountAccumulator = 0;
+			}
+			View.Pitch = FMath::Clamp(FRotator::NormalizeAxis(View.Pitch), -89.0, 89.0);
+			ViewComponent->SetWorldRotation(View);
+		}
+	};
+
+	// Ticks the game and the manager until the drive ends, or MaxTicks have run.
+	FWatchedDrive RunAim(FPlayCheckDriveManager& Manager, UWorld& World, APlayerController& Controller, const FSimulatedLook& Look, const int32 DriveId, const int32 MaxTicks)
+	{
+		FWatchedDrive Watched;
+		for (int32 TickNumber = 0; TickNumber < MaxTicks && !Watched.bFinished; ++TickNumber)
+		{
+			Look.Tick(World, Controller);
+			Watched = TickAndWatch(Manager, DriveId);
+		}
+		return Watched;
+	}
+
+	// The angle between the controller's view and Target, as the aim measures it.
+	double ViewAngleTo(const APlayerController& Controller, const FVector& Target)
+	{
+		FVector ViewLocation;
+		FRotator ViewRotation;
+		Controller.GetPlayerViewPoint(ViewLocation, ViewRotation);
+		return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(ViewRotation.Vector() | (Target - ViewLocation).GetSafeNormal(), -1.0, 1.0)));
+	}
 }
 
 // A cancel lands while the press it sent is still queued for the next tick, so the release waits until that tick has run, and
@@ -192,7 +267,6 @@ bool FPlayCheckDriveKeyCancelDefersReleaseTest::RunTest(const FString& Parameter
 	const FScopedTestPlayer TestPlayer(TestWorld.Get());
 	APlayerController& Controller = *TestPlayer.Controller;
 	FPlayCheckDriveManager Manager;
-	AddExpectedMessagePlain(TEXT("was cancelled"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
 
 	FString Error;
 	const int32 ButtonDrive = Manager.StartInjection(*TestWorld.Get(), Controller, { MakeKeyRequest(HeldButton, 1.0, 10) }, TEXT("hold F6"), Error);
@@ -441,7 +515,6 @@ bool FPlayCheckDriveHandOverBeforeAdvanceTest::RunTest(const FString& Parameters
 	APlayerController& Controller = *TestPlayer.Controller;
 	UWorld& World = *TestWorld.Get();
 	FPlayCheckDriveManager Manager;
-	AddExpectedMessagePlain(TEXT("was cancelled"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 
 	const int64 StartFrame = static_cast<int64>(GFrameCounter);
 	FString Error;
@@ -505,7 +578,6 @@ bool FPlayCheckDriveCancelAfterHandOverTest::RunTest(const FString& Parameters)
 	APlayerController& Controller = *TestPlayer.Controller;
 	UWorld& World = *TestWorld.Get();
 	FPlayCheckDriveManager Manager;
-	AddExpectedMessagePlain(TEXT("was cancelled"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
 
 	const int64 StartFrame = static_cast<int64>(GFrameCounter);
 	FString Error;
@@ -580,7 +652,6 @@ bool FPlayCheckDrivePartialHandOverTest::RunTest(const FString& Parameters)
 	UWorld& World = *TestWorld.Get();
 	FPlayCheckDriveManager Manager;
 	AddExpectedMessagePlain(TEXT("something other than PlayCheck released the key"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("was cancelled"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 
 	FString Error;
 	const int32 BothDrive = Manager.StartInjection(World, Controller, { MakeKeyRequest(HeldButton, 1.0, 10), MakeKeyRequest(OtherButton, 1.0, 10) },
@@ -686,7 +757,6 @@ bool FPlayCheckDriveKeyRecordDescriptionTest::RunTest(const FString& Parameters)
 	const FScopedTestPlayer TestPlayer(TestWorld.Get());
 	APlayerController& Controller = *TestPlayer.Controller;
 	FPlayCheckDriveManager Manager;
-	AddExpectedMessagePlain(TEXT("was cancelled"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 
 	FString Error;
 	const int32 DriveId = Manager.StartInjection(*TestWorld.Get(), Controller,
@@ -884,7 +954,6 @@ bool FPlayCheckDriveDebugBindingNoteTest::RunTest(const FString& Parameters)
 	}
 
 	AddExpectedMessagePlain(TEXT("has the debug exec binding 'PlayCheckDriveKeyTestCommand'"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("was cancelled"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
 	for (int32 DriveNumber = 1; DriveNumber <= 2; ++DriveNumber)
 	{
 		FString Error;
@@ -1112,6 +1181,242 @@ bool FPlayCheckDriveHandOverDrivesBoundedTest::RunTest(const FString& Parameters
 	TestEqual(TEXT("the hold is one press"), Record->Events.Num(), 1);
 	Recorder.CloseInput(1, HoldingDrive, InputIndex, HandOvers + 2);
 	TestEqual(TEXT("which the holding drive still closes"), Record->Events.Num(), 2);
+	return true;
+}
+
+// An aim learns the game's look from how the view turns, whatever its scale and sign, and stops once on target: a mouse that
+// turns 1.4 degrees a unit with its pitch inverted, one that turns 0.032 degrees a unit, a turn of almost 90 degrees of pitch, and
+// an inverted pitch starting at the top limit, which a probe toward the target only pushes further into.
+// The view ends within tolerance, the result says how close and what the look measured, and the control rotation is never written.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckDriveAimSteersTheViewTest, "PlayCheck.Drive.AimSteersTheView", PlayCheckDriveKeyTest::Flags)
+
+bool FPlayCheckDriveAimSteersTheViewTest::RunTest(const FString& Parameters)
+{
+	using namespace PlayCheckDriveKeyTest;
+	if (RefuseWhileSomethingIsLive(*this))
+	{
+		return false;
+	}
+	const FScopedTestGameWorld TestWorld(7);
+	const FScopedTestPlayer TestPlayer(TestWorld.Get());
+	APlayerController& Controller = *TestPlayer.Controller;
+	UWorld& World = *TestWorld.Get();
+	FPlayCheckDriveManager Manager;
+
+	struct FAimCase
+	{
+		const TCHAR* Name;
+		FSimulatedLook Look;
+		FVector Target;
+		const TCHAR* ExpectedResponse;
+		FRotator Start = FRotator::ZeroRotator;
+	};
+	const FAimCase Cases[] = {
+		{ TEXT("an inverted pitch, behind and above"), { 1.4, -1.4 }, FVector(-600.0, 400.0, 900.0), TEXT("pitch -1.4") },
+		{ TEXT("a small scale, ahead and below"), { 0.032, 0.032 }, FVector(800.0, -300.0, -500.0), TEXT("yaw 0.032") },
+		{ TEXT("almost straight up"), { 1.4, 1.4 }, FVector(50.0, 0.0, 2000.0), TEXT("pitch 1.4") },
+		{ TEXT("an inverted pitch at the top limit, aiming well below"), { 1.4, -1.4 }, FVector(1000.0, 200.0, -577.0), TEXT("pitch -1.4"), FRotator(89.0, 0.0, 0.0) },
+	};
+	constexpr int32 Budget = 120;
+	for (const FAimCase& Case : Cases)
+	{
+		Controller.GetRootComponent()->SetWorldRotation(Case.Start);
+		FString Error;
+		const int32 DriveId = StartAim(Manager, World, Controller, Case.Target, Budget, Error);
+		if (!TestTrue(FString::Printf(TEXT("%s: the aim starts (error: %s)"), Case.Name, *Error), DriveId > 0))
+		{
+			Manager.Shutdown();
+			return false;
+		}
+		const FWatchedDrive Aimed = RunAim(Manager, World, Controller, Case.Look, DriveId, Budget + 2);
+		TestTrue(FString::Printf(TEXT("%s: the aim completes (error: %s)"), Case.Name, *Aimed.Error), Aimed.bFinished && Aimed.Error.IsEmpty());
+		TestTrue(FString::Printf(TEXT("%s: well inside its budget (%d frames)"), Case.Name, Aimed.Result.Frames), Aimed.Result.Frames > 0 && Aimed.Result.Frames < Budget / 2);
+		TestTrue(FString::Printf(TEXT("%s: its result is within the tolerance (%g degrees)"), Case.Name, Aimed.Result.AimErrorDegrees),
+			Aimed.Result.AimErrorDegrees >= 0.0 && Aimed.Result.AimErrorDegrees <= 1.0);
+		const double ViewAngle = ViewAngleTo(Controller, Case.Target);
+		TestTrue(FString::Printf(TEXT("%s: the view is on the target (%g degrees off)"), Case.Name, ViewAngle), ViewAngle <= 1.0);
+		TestTrue(FString::Printf(TEXT("%s: the notes give the response measured (%s)"), Case.Name, *FString::Join(Aimed.Result.Notes, TEXT("; "))),
+			Aimed.Result.Notes.ContainsByPredicate([&Case](const FString& Note) { return Note.Contains(Case.ExpectedResponse); }));
+		TestTrue(FString::Printf(TEXT("%s: it steered both mouse keys (%s)"), Case.Name, *FString::Join(Aimed.Result.Inputs, TEXT(", "))),
+			Aimed.Result.Inputs == TArray<FString>({ TEXT("MouseX"), TEXT("MouseY") }));
+		// The keys' last release is read on the tick after.
+		Case.Look.Tick(World, Controller);
+		TickAndWatch(Manager, DriveId);
+	}
+	TestTrue(TEXT("the control rotation was never written"), Controller.GetControlRotation().IsNearlyZero());
+	Manager.Shutdown();
+	return true;
+}
+
+// An aim at an actor follows it as it moves, leading it by its own motion, so it settles on a target crossing the view and ends on it;
+// an aim that starts on the moving target does not stop there, since the target has moved on by the time its first tick has run; and a
+// target crossing faster than the tolerance a tick is still caught and tracked, the drive ending on it when its frames run out.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckDriveAimLeadsAMovingTargetTest, "PlayCheck.Drive.AimLeadsAMovingTarget", PlayCheckDriveKeyTest::Flags)
+
+bool FPlayCheckDriveAimLeadsAMovingTargetTest::RunTest(const FString& Parameters)
+{
+	using namespace PlayCheckDriveKeyTest;
+	if (RefuseWhileSomethingIsLive(*this))
+	{
+		return false;
+	}
+	const FScopedTestGameWorld TestWorld(7);
+	const FScopedTestPlayer TestPlayer(TestWorld.Get());
+	APlayerController& Controller = *TestPlayer.Controller;
+	UWorld& World = *TestWorld.Get();
+	FPlayCheckDriveManager Manager;
+
+	// 1000 units out at 60 degrees of yaw, crossing the view at 0.7 degrees a tick.
+	AStaticMeshActor* const Target = World.SpawnActor<AStaticMeshActor>(FVector(500.0, 866.0, 0.0), FRotator::ZeroRotator);
+	if (!TestNotNull(TEXT("the target spawns"), Target))
+	{
+		return false;
+	}
+	Target->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+	const FVector Crossing(-10.4, 6.0, 0.0);
+	const FVector FastCrossing(-52.0, 30.0, 0.0);
+	const FSimulatedLook Look{ 1.4, 1.4 };
+	const auto AimAtTheCrossingTarget = [this, &Manager, &World, &Controller, Target, &Look](const TCHAR* const What, const FVector& Step, const int32 MaxFrames)
+	{
+		FPlayCheckDriveManager::FAimRequest Request;
+		Request.Actor = Target;
+		Request.Frames = 120;
+		TArray<FPlayCheckDriveManager::FPreparedDrive> Batch;
+		FString Error;
+		if (!TestTrue(FString::Printf(TEXT("%s: the aim prepares (error: %s)"), What, *Error), Manager.PrepareAim(World, Controller, Request, TEXT("aim at the crossing target"),
+			Batch.AddDefaulted_GetRef(), Error)))
+		{
+			return;
+		}
+		const TArray<int32> DriveIds = Manager.BeginBatch(MoveTemp(Batch), Error);
+		if (!TestEqual(FString::Printf(TEXT("%s: the aim starts (error: %s)"), What, *Error), DriveIds.Num(), 1))
+		{
+			return;
+		}
+		FWatchedDrive Aimed;
+		for (int32 TickNumber = 0; TickNumber < 130 && !Aimed.bFinished; ++TickNumber)
+		{
+			Target->SetActorLocation(Target->GetActorLocation() + Step);
+			Look.Tick(World, Controller);
+			Aimed = TickAndWatch(Manager, DriveIds[0]);
+		}
+		TestTrue(FString::Printf(TEXT("%s: the aim completes (error: %s)"), What, *Aimed.Error), Aimed.bFinished && Aimed.Error.IsEmpty());
+		TestTrue(FString::Printf(TEXT("%s: within %d frames (%d)"), What, MaxFrames, Aimed.Result.Frames), Aimed.Result.Frames > 0 && Aimed.Result.Frames <= MaxFrames);
+		const double ViewAngle = ViewAngleTo(Controller, Target->GetActorLocation());
+		TestTrue(FString::Printf(TEXT("%s: the view ends on the moving target (%g degrees off, the result says %g)"), What, ViewAngle, Aimed.Result.AimErrorDegrees),
+			ViewAngle <= 1.0 && Aimed.Result.AimErrorDegrees <= 1.0);
+		// The keys' last release is read on the tick after.
+		Target->SetActorLocation(Target->GetActorLocation() + Step);
+		Look.Tick(World, Controller);
+		TickAndWatch(Manager, DriveIds[0]);
+	};
+	Controller.GetRootComponent()->SetWorldRotation(FRotator::ZeroRotator);
+	AimAtTheCrossingTarget(TEXT("from 60 degrees off"), Crossing, 40);
+	Controller.GetRootComponent()->SetWorldRotation(Target->GetActorLocation().Rotation());
+	AimAtTheCrossingTarget(TEXT("starting on it"), Crossing, 40);
+	Controller.GetRootComponent()->SetWorldRotation(FRotator::ZeroRotator);
+	AimAtTheCrossingTarget(TEXT("crossing at 3.4 degrees a tick"), FastCrossing, 120);
+	Manager.Shutdown();
+	return true;
+}
+
+// An aim fails, naming what it found, when the view does not turn for any value it tries, and when its frames run out off target.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckDriveAimFailsOffTargetTest, "PlayCheck.Drive.AimFailsOffTarget", PlayCheckDriveKeyTest::Flags)
+
+bool FPlayCheckDriveAimFailsOffTargetTest::RunTest(const FString& Parameters)
+{
+	using namespace PlayCheckDriveKeyTest;
+	if (RefuseWhileSomethingIsLive(*this))
+	{
+		return false;
+	}
+	const FScopedTestGameWorld TestWorld(7);
+	const FScopedTestPlayer TestPlayer(TestWorld.Get());
+	APlayerController& Controller = *TestPlayer.Controller;
+	UWorld& World = *TestWorld.Get();
+	FPlayCheckDriveManager Manager;
+	AddExpectedMessagePlain(TEXT("the view did not turn in yaw for MouseX values up to"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	AddExpectedMessagePlain(TEXT("its 3 frame(s) ran out"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+
+	FString Error;
+	const FVector Left(0.0, -1000.0, 0.0);
+	Controller.GetRootComponent()->SetWorldRotation(FRotator::ZeroRotator);
+	const int32 DeafDrive = StartAim(Manager, World, Controller, Left, 120, Error);
+	if (!TestTrue(FString::Printf(TEXT("the aim at a view that never turns starts (error: %s)"), *Error), DeafDrive > 0))
+	{
+		return false;
+	}
+	const FWatchedDrive Deaf = RunAim(Manager, World, Controller, FSimulatedLook(), DeafDrive, 20);
+	TestTrue(FString::Printf(TEXT("it fails once its probe has grown past the largest value it sends (error: %s)"), *Deaf.Error),
+		Deaf.bFinished && Deaf.Error.Contains(TEXT("did not turn in yaw")));
+	TestTrue(FString::Printf(TEXT("once every probe has been tried both ways (%d frames)"), Deaf.Result.Frames), Deaf.Result.Frames > 0 && Deaf.Result.Frames < 20);
+	FSimulatedLook().Tick(World, Controller);
+	TickAndWatch(Manager, DeafDrive);
+
+	const FVector Behind(-1000.0, 10.0, 0.0);
+	const FSimulatedLook Look{ 1.4, 1.4 };
+	const int32 ShortDrive = StartAim(Manager, World, Controller, Behind, 3, Error);
+	if (!TestTrue(FString::Printf(TEXT("the aim with too few frames starts (error: %s)"), *Error), ShortDrive > 0))
+	{
+		Manager.Shutdown();
+		return false;
+	}
+	const FWatchedDrive Short = RunAim(Manager, World, Controller, Look, ShortDrive, 10);
+	TestTrue(FString::Printf(TEXT("it fails as its frames run out, saying how far off it is (error: %s)"), *Short.Error),
+		Short.bFinished && Short.Error.Contains(TEXT("its 3 frame(s) ran out")) && Short.Error.Contains(TEXT("degrees from")));
+	Manager.Shutdown();
+	return true;
+}
+
+// An aim's look is neither taken over nor handed over: a drive on a mouse key it steers is refused, and an aim on a key another drive
+// holds is too. Cancelling an aim releases its keys and is no failure: nothing is logged as a warning.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckDriveAimKeepsItsLookTest, "PlayCheck.Drive.AimKeepsItsLook", PlayCheckDriveKeyTest::Flags)
+
+bool FPlayCheckDriveAimKeepsItsLookTest::RunTest(const FString& Parameters)
+{
+	using namespace PlayCheckDriveKeyTest;
+	if (RefuseWhileSomethingIsLive(*this))
+	{
+		return false;
+	}
+	const FScopedTestGameWorld TestWorld(7);
+	const FScopedTestPlayer TestPlayer(TestWorld.Get());
+	APlayerController& Controller = *TestPlayer.Controller;
+	UWorld& World = *TestWorld.Get();
+	FPlayCheckDriveManager Manager;
+
+	FString Error;
+	const FVector Behind(-1000.0, 10.0, 0.0);
+	const FSimulatedLook Look{ 1.4, 1.4 };
+	Controller.GetRootComponent()->SetWorldRotation(FRotator::ZeroRotator);
+	const int32 AimDrive = StartAim(Manager, World, Controller, Behind, 60, Error);
+	if (!TestTrue(FString::Printf(TEXT("the aim starts (error: %s)"), *Error), AimDrive > 0))
+	{
+		return false;
+	}
+	Look.Tick(World, Controller);
+	TickAndWatch(Manager, AimDrive);
+	const int32 TakingDrive = Manager.StartInjection(World, Controller, { MakeKeyRequest(EKeys::MouseX, 2.0, 10) }, TEXT("hold MouseX"), Error);
+	TestTrue(FString::Printf(TEXT("a drive on a key the aim steers is refused (got: %s)"), *Error), TakingDrive == 0 && Error.Contains(TEXT("an aim steers its look")));
+
+	TestEqual(TEXT("Cancel ends the aim"), Manager.Cancel({ AimDrive }), 1);
+	const FWatchedDrive Cancelled = WatchNow(Manager, AimDrive);
+	TestTrue(FString::Printf(TEXT("its watchers hear it was cancelled (error: %s)"), *Cancelled.Error), Cancelled.bFinished && Cancelled.Error.Contains(TEXT("was cancelled")));
+	Look.Tick(World, Controller);
+	TickAndWatch(Manager, AimDrive);
+	Look.Tick(World, Controller);
+	TickAndWatch(Manager, AimDrive);
+
+	const int32 HoldDrive = Manager.StartInjection(World, Controller, { MakeKeyRequest(EKeys::MouseY, 1.0, 10) }, TEXT("hold MouseY"), Error);
+	if (!TestTrue(FString::Printf(TEXT("a key hold starts once the aim's release is read (error: %s)"), *Error), HoldDrive > 0))
+	{
+		Manager.Shutdown();
+		return false;
+	}
+	const int32 RefusedAim = StartAim(Manager, World, Controller, Behind, 60, Error);
+	TestTrue(FString::Printf(TEXT("an aim on a key another drive holds is refused (got: %s)"), *Error), RefusedAim == 0 && Error.Contains(TEXT("an aim steers its look")));
+	TestEqual(TEXT("Cancel ends the hold"), Manager.Cancel({ HoldDrive }), 1);
+	Manager.Shutdown();
 	return true;
 }
 

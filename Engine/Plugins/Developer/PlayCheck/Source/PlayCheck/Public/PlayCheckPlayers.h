@@ -244,8 +244,12 @@ namespace UE::PlayCheck
 	// Player PlayerNumber's pawn as FilmingWorld holds it: its own pawn in its own world, the copy replicated
 	// to every other client's world. Matched by APlayerState::GetPlayerId(), which is replicated and unique per
 	// player, so a bot of the same pawn class never matches. Null, with the reason, for the dedicated server,
-	// a player with no player state yet, or a pawn not (yet) in that world.
+	// a player with no player state yet or no pawn, or a pawn not (yet) in that world.
 	UE_API APawn* FindPlayerPawnInWorld(int32 PlayerNumber, const UWorld& FilmingWorld, FString& OutError);
+
+	// The live player whose pawn this is, in whichever world holds this copy of it: FindPlayerPawnInWorld's match
+	// the other way round. INDEX_NONE for a pawn no player possesses (a bot, an empty vehicle).
+	UE_API int32 FindPlayerNumberForPawn(const APawn& Pawn);
 
 	// "player 2 (client, /Game/Maps/UEDPIE_2_<Map>, controller ..., pawn ..., viewport 1280x720)", for log lines.
 	UE_API FString DescribePlayer(const FPlayCheckPlayer& Player);
