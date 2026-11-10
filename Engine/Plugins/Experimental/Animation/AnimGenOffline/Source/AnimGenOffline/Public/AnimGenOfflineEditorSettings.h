@@ -109,19 +109,19 @@ private:
 
 	// Automatically rewind sequencer to the start of the section that has been generated?
 	UPROPERTY(Config, EditAnywhere, Category="")
-	bool bAutoRewindAfterGenerate = true;
+	bool bAutoRewindAfterGenerate = false;
 
 	// Automatically adjust the sequencer play range after generating?
 	UPROPERTY(Config, EditAnywhere, Category="")
-	bool bAutoAdjustPlayRange = true;
+	bool bAutoAdjustPlayRange = false;
 
 	// Automatically focus on the sequencer window after generating? This allows you to directly press space bar to play.
 	UPROPERTY(Config, EditAnywhere, Category="")
-	bool bAutoFocusSequencer = true;
+	bool bAutoFocusSequencer = false;
 
 	// Automatically zoom to fit the sequencer play range after generate?
 	UPROPERTY(Config, EditAnywhere, Category="")
-	bool bAutoZoomSequencerPlayRange = true;
+	bool bAutoZoomSequencerPlayRange = false;
 
 	// How long the animation generation results notification stays on screen before it fades out, in seconds.
 	UPROPERTY(Config, EditAnywhere, Category="", meta=(ClampMin="1.0", UIMin="1.0", UIMax="60.0", Units="s"))
@@ -147,7 +147,7 @@ private:
 
 	// Disabling this keeps the Control Rig inactive in view mode. The keyframe button can still capture target poses.
 	UPROPERTY(Config, EditAnywhere, Category="", meta=(DisplayName="Allow Posing in View Mode"))
-	bool bAllowPosingInViewMode = true;
+	bool bAllowPosingInViewMode = false;
 };
 
 // Per-user editor state for the AnimGenOffline framework, split from the DefaultConfig settings
@@ -192,7 +192,7 @@ public:
 
 private:
 	UPROPERTY(Config)
-	bool bLiveUpdateEnabled = true;
+	bool bLiveUpdateEnabled = false;
 
 	UPROPERTY(Config)
 	bool bDrawingEnabled = true;
