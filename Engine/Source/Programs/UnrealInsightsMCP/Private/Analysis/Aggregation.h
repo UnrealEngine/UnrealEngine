@@ -48,8 +48,8 @@ enum class EAverageBasis
 // their existing results; the two agree on real (strictly positive) data.
 enum class EMinSeedPolicy
 {
-	// Server: min seeded with TNumericLimits<double>::Max(), max with Lowest(), then FMath::Min/Max each
-	// value.
+	// Server: min seeded with std::numeric_limits<double>::max(), max with std::numeric_limits::lowest(),
+	// then FMath::Min/Max each value.
 	NumericLimits,
 	// CLI: min/max seeded 0; while min is still <= 0 it takes the current value outright, otherwise
 	// FMath::Min -- the "first strictly-positive value" trick.

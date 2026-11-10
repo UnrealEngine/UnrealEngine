@@ -8,12 +8,13 @@
 #include "Containers/Map.h"
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
-#include "Math/NumericLimits.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 #include "TraceServices/Model/TimingProfiler.h"
 
 #include "GpuSessionRecords.h"
+
+#include <limits>
 
 namespace TraceAnalysisCore
 {
@@ -77,8 +78,8 @@ private:
 		// Running values of Intervals, updated as each interval is added.
 		uint32 NumWorkIntervals = 0;
 		uint32 NumWaitIntervals = 0;
-		double EarliestStartTime = TNumericLimits<double>::Max();
-		double LatestEndTime = TNumericLimits<double>::Lowest();
+		double EarliestStartTime = std::numeric_limits<double>::max();
+		double LatestEndTime = std::numeric_limits<double>::lowest();
 
 		// The begin and end events the analyzer sent, also those of dropped intervals; not the ends CloseOpenScopes adds.
 		uint32 NumEvents = 0;

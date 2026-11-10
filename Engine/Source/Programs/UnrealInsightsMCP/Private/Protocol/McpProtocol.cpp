@@ -14,7 +14,6 @@
 #include "HAL/PlatformMemory.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
-#include "Math/NumericLimits.h"
 #include "Misc/Char.h"
 #include "Misc/CString.h"
 #include "HAL/Thread.h"
@@ -28,6 +27,7 @@
 #include <iostream>
 #include <string>
 #include <stdio.h>
+#include <limits>
 
 /** A client of FMcpServer: a connection plus the settings it brought. */
 class FMcpClient
@@ -491,7 +491,7 @@ void FMcpServer::EvictOverCaps(TArray<FMcpEvictedSession>& OutEvicted)
 
 		// The least recently used trace that no live conversation has as its current one.
 		FString Victim;
-		double OldestUse = TNumericLimits<double>::Max();
+		double OldestUse = std::numeric_limits<double>::max();
 		for (const TPair<FString, FTraceSessionEntry>& Entry : Sessions)
 		{
 			if (Entry.Value.LastUsedSeconds < OldestUse && !IsHeldAsCurrent(Entry.Key, /*bLiveOnly*/ true))

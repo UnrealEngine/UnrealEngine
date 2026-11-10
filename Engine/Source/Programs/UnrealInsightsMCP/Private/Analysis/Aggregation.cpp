@@ -4,6 +4,8 @@
 
 #include "TraceSession.h"
 
+#include <limits>
+
 namespace TraceAnalysisCore
 {
 
@@ -58,8 +60,8 @@ FDurationAggregate AggregateDurations(const TArray<double>& Values, EAverageBasi
 
 	if (MinSeed == EMinSeedPolicy::NumericLimits)
 	{
-		Min = TNumericLimits<double>::Max();
-		Max = TNumericLimits<double>::Lowest();
+		Min = std::numeric_limits<double>::max();
+		Max = std::numeric_limits<double>::lowest();
 		for (double Value : Values)
 		{
 			Total += Value;
@@ -187,8 +189,8 @@ FFrameStats ComputeFrameStats(const TArray<double>& StartTimes, double HitchThre
 	FrameTimesMs.Reserve(StartTimes.Num() - 1);
 
 	double TotalMs = 0.0;
-	double MinMs = TNumericLimits<double>::Max();
-	double MaxMs = TNumericLimits<double>::Lowest();
+	double MinMs = std::numeric_limits<double>::max();
+	double MaxMs = std::numeric_limits<double>::lowest();
 	int32 HitchCount = 0;
 
 	for (int32 i = 1; i < StartTimes.Num(); ++i)

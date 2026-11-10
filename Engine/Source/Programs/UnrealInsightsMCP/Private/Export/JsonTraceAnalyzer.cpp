@@ -8,6 +8,7 @@
 #include "TraceServices/Utils.h"
 
 #include <stdio.h>
+#include <limits>
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // FJsonTraceAnalyzer
@@ -259,17 +260,16 @@ void FJsonTraceAnalyzer::OnDiagnosticsSession2(const FOnEventContext& Context)
 	uint8 TargetType        = EventData.GetValue<uint8>("TargetType");
 
 	FPendingSessionInfo& S = PendingSession.Emplace();
-	EventData.GetString("Platform",     S.Platform);
-	EventData.GetString("AppName",      S.AppName);
-	EventData.GetString("ProjectName",  S.ProjectName);
+	EventData.GetString("Platform",       S.Platform);
+	EventData.GetString("AppName",        S.AppName);
+	EventData.GetString("ProjectName",    S.ProjectName);
 	EventData.GetString("Branch",         S.Branch);
 	EventData.GetString("BuildVersion",   S.BuildVersion);
 	EventData.GetString("EngineVersion",  S.EngineVersion);
 	S.Changelist     = EventData.GetValue<uint32>("Changelist", 0);
 	S.Configuration  = ANSI_TO_TCHAR((ConfigurationType < UE_ARRAY_COUNT(ConfigNames)) ? ConfigNames[ConfigurationType] : "Unknown");
-	S.TargetType     = ANSI_TO_TCHAR((TargetType       < UE_ARRAY_COUNT(TargetNames)) ? TargetNames[TargetType]        : "Unknown");
+	S.TargetType     = ANSI_TO_TCHAR((TargetType        < UE_ARRAY_COUNT(TargetNames)) ? TargetNames[TargetType]        : "Unknown");
 }
-
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Stats
@@ -407,48 +407,50 @@ void FJsonTraceAnalyzer::EmitMemoryTags(const TraceServices::IMemoryProvider& Me
 	MemProvider.BeginRead();
 
 	const double StartTime = (Options.TimeA >= 0.0) ? Options.TimeA : 0.0;
-	const double EndTime   = (Options.TimeB   >= 0.0) ? Options.TimeB   : 1e30;
+	const double EndTime = (Options.TimeB >= 0.0) ? Options.TimeB : 1e30;
 
 	// First pass: collect tags that pass the filter and emit their definitions.
 	TArray<TraceServices::FMemoryTagInfo> MatchingTags;
-	MemProvider.EnumerateTags([&](const TraceServices::FMemoryTagInfo& Tag)
-	{
-		if (!Options.MemoryTagFilter.IsEmpty())
+	MemProvider.EnumerateTags(
+		[&](const TraceServices::FMemoryTagInfo& Tag)
 		{
-			if (!Tag.Name.Contains(Options.MemoryTagFilter, ESearchCase::IgnoreCase))
+			if (!Options.MemoryTagFilter.IsEmpty())
 			{
-				return;
+				if (!Tag.Name.Contains(Options.MemoryTagFilter, ESearchCase::IgnoreCase))
+				{
+					return;
+				}
 			}
-		}
-		MatchingTags.Add(Tag);
+			MatchingTags.Add(Tag);
 
-		FString Line = FString::Printf(
-			TEXT("{\"type\":\"mem_tag\",\"tagId\":%lld,\"parentId\":%lld,\"name\":\"%s\"}"),
-			Tag.Id, Tag.ParentId, *JsonEscape(Tag.Name));
-		EmitJsonLine(Line);
-	});
+			FString Line = FString::Printf(
+				TEXT("{\"type\":\"mem_tag\",\"tagId\":%lld,\"parentId\":%lld,\"name\":\"%s\"}"),
+				Tag.Id, Tag.ParentId, *JsonEscape(Tag.Name));
+			EmitJsonLine(Line);
+		});
 
 	// Second pass: emit time-series samples for each matching tag x tracker.
-	MemProvider.EnumerateTrackers([&](const TraceServices::FMemoryTrackerInfo& Tracker)
-	{
-		for (const TraceServices::FMemoryTagInfo& Tag : MatchingTags)
+	MemProvider.EnumerateTrackers(
+		[&](const TraceServices::FMemoryTrackerInfo& Tracker)
 		{
-			if (MemProvider.GetTagSampleCount(Tracker.Id, Tag.Id) == 0)
+			for (const TraceServices::FMemoryTagInfo& Tag : MatchingTags)
 			{
-				continue;
-			}
-
-			MemProvider.EnumerateTagSamples(Tracker.Id, Tag.Id, StartTime, EndTime,
-				/*bIncludeRangeNeighbors=*/false,
-				[&](double Time, double /*Duration*/, const TraceServices::FMemoryTagSample& Sample)
+				if (MemProvider.GetTagSampleCount(Tracker.Id, Tag.Id) == 0)
 				{
-					FString Line = FString::Printf(
-						TEXT("{\"type\":\"mem_tag_sample\",\"tagId\":%lld,\"name\":\"%s\",\"trackerId\":%d,\"time\":%.6f,\"value_bytes\":%lld}"),
-						Tag.Id, *JsonEscape(Tag.Name), (int32)Tracker.Id, Time, (int64)Sample.Value);
-					EmitJsonLine(Line);
-				});
-		}
-	});
+					continue;
+				}
+
+				MemProvider.EnumerateTagSamples(Tracker.Id, Tag.Id, StartTime, EndTime,
+					/*bIncludeRangeNeighbors=*/false,
+					[&](double Time, double /*Duration*/, const TraceServices::FMemoryTagSample& Sample)
+					{
+						FString Line = FString::Printf(
+							TEXT("{\"type\":\"mem_tag_sample\",\"tagId\":%lld,\"name\":\"%s\",\"trackerId\":%d,\"time\":%.6f,\"value_bytes\":%lld}"),
+							Tag.Id, *JsonEscape(Tag.Name), (int32)Tracker.Id, Time, (int64)Sample.Value);
+						EmitJsonLine(Line);
+					});
+			}
+		});
 
 	MemProvider.EndRead();
 }
@@ -511,22 +513,23 @@ void FJsonTraceAnalyzer::EmitAllocationTags(const TraceServices::IAllocationsPro
 {
 	AllocProvider.BeginRead();
 
-	AllocProvider.EnumerateTags([this](const TCHAR* Name, const TCHAR* FullPath, TraceServices::TagIdType TagId, TraceServices::TagIdType ParentTagId)
-	{
-		// Skip tags with no name
-		if (!Name || *Name == TEXT('\0'))
+	AllocProvider.EnumerateTags(
+		[this](const TCHAR* Name, const TCHAR* FullPath, TraceServices::TagIdType TagId, TraceServices::TagIdType ParentTagId)
 		{
-			return;
-		}
+			// Skip tags with no name
+			if (!Name || *Name == TEXT('\0'))
+			{
+				return;
+			}
 
-		FString NameStr(Name);
-		FString FullPathStr(FullPath ? FullPath : Name);
+			FString NameStr(Name);
+			FString FullPathStr(FullPath ? FullPath : Name);
 
-		FString Line = FString::Printf(
-			TEXT("{\"type\":\"alloc_tag\",\"tagId\":%u,\"parentTagId\":%u,\"name\":\"%s\",\"fullPath\":\"%s\"}"),
-			TagId, ParentTagId, *JsonEscape(NameStr), *JsonEscape(FullPathStr));
-		EmitJsonLine(Line);
-	});
+			FString Line = FString::Printf(
+				TEXT("{\"type\":\"alloc_tag\",\"tagId\":%u,\"parentTagId\":%u,\"name\":\"%s\",\"fullPath\":\"%s\"}"),
+				TagId, ParentTagId, *JsonEscape(NameStr), *JsonEscape(FullPathStr));
+			EmitJsonLine(Line);
+		});
 
 	AllocProvider.EndRead();
 }
@@ -571,7 +574,7 @@ void FJsonTraceAnalyzer::EmitPackageMemory(
 
 	TraceServices::IAllocationsProvider::FQueryParams Params{};
 	Params.TimeA = Query.TimeA;
-	Params.TimeB = (Query.TimeB >= 0.0) ? Query.TimeB : TNumericLimits<double>::Max();
+	Params.TimeB = (Query.TimeB >= 0.0) ? Query.TimeB : std::numeric_limits<double>::max();
 	Params.TimeC = Query.TimeC;
 	Params.TimeD = Query.TimeD;
 	Params.Rule  = Query.Rule;
@@ -693,9 +696,9 @@ void FJsonTraceAnalyzer::EmitPackageMemory(
 	TArray<FString> TagNames;
 	TagTotals.GetKeys(TagNames);
 	TagNames.Sort([&TagTotals](const FString& A, const FString& B)
-	{
-		return TagTotals[A] > TagTotals[B];
-	});
+		{
+			return TagTotals[A] > TagTotals[B];
+		});
 
 	// Emit one JSONL record per (LLM tag, package) with an inline classes array.
 	// Field "llm_tag" carries the tag full path so consumers can reconstruct the hierarchy.
@@ -706,9 +709,9 @@ void FJsonTraceAnalyzer::EmitPackageMemory(
 		TArray<FString> PackageNames;
 		PkgTotals.GetKeys(PackageNames);
 		PackageNames.Sort([&PkgTotals](const FString& A, const FString& B)
-		{
-			return PkgTotals[A] > PkgTotals[B];
-		});
+			{
+				return PkgTotals[A] > PkgTotals[B];
+			});
 
 		for (const FString& PkgName : PackageNames)
 		{
@@ -734,9 +737,9 @@ void FJsonTraceAnalyzer::EmitPackageMemory(
 			for (int32 CI = 0; CI < ClassNames.Num(); ++CI)
 			{
 				if (CI > 0)
-			{
-				ClassesArray += TEXT(",");
-			}
+				{
+					ClassesArray += TEXT(",");
+				}
 				const FString& CN = ClassNames[CI];
 				ClassesArray += FString::Printf(
 					TEXT("{\"name\":\"%s\",\"size_bytes\":%llu,\"alloc_count\":%u}"),
@@ -770,27 +773,28 @@ void FJsonTraceAnalyzer::EmitLogMessages(const TraceServices::IAnalysisSession& 
 	// Enumerate log messages within the requested time range (or full trace if no filter).
 	// Each record: {"type":"log_msg","time_s":N.NNN,"category":"LogFort","verbosity":"Warning","message":"..."}
 	const double StartS = (Options.TimeA >= 0.0) ? Options.TimeA : 0.0;
-	const double EndS   = (Options.TimeB   >= 0.0) ? Options.TimeB   : TNumericLimits<double>::Max();
+	const double EndS = (Options.TimeB >= 0.0) ? Options.TimeB : std::numeric_limits<double>::max();
 
 	TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
-	LogProvider.EnumerateMessages(StartS, EndS, [&](const TraceServices::FLogMessageInfo& Msg)
-	{
-		if (!Msg.Message || !*Msg.Message)
+	LogProvider.EnumerateMessages(StartS, EndS,
+		[&](const TraceServices::FLogMessageInfo& Msg)
 		{
-			return;
-		}
+			if (!Msg.Message || !*Msg.Message)
+			{
+				return;
+			}
 
-		const TCHAR* CategoryName = (Msg.Category && Msg.Category->Name) ? Msg.Category->Name : TEXT("");
-		const TCHAR* VerbosityStr = ::ToString(Msg.Verbosity);
+			const TCHAR* CategoryName = (Msg.Category && Msg.Category->Name) ? Msg.Category->Name : TEXT("");
+			const TCHAR* VerbosityStr = ::ToString(Msg.Verbosity);
 
-		FString Line = FString::Printf(
-			TEXT("{\"type\":\"log_msg\",\"time_s\":%.6f,\"category\":\"%s\",\"verbosity\":\"%s\",\"message\":\"%s\"}"),
-			Msg.Time,
-			*JsonEscape(FString(CategoryName)),
-			*JsonEscape(FString(VerbosityStr)),
-			*JsonEscape(FString(Msg.Message)));
-		EmitJsonLine(Line);
-	});
+			FString Line = FString::Printf(
+				TEXT("{\"type\":\"log_msg\",\"time_s\":%.6f,\"category\":\"%s\",\"verbosity\":\"%s\",\"message\":\"%s\"}"),
+				Msg.Time,
+				*JsonEscape(FString(CategoryName)),
+				*JsonEscape(FString(VerbosityStr)),
+				*JsonEscape(FString(Msg.Message)));
+			EmitJsonLine(Line);
+		});
 }
 
 void FJsonTraceAnalyzer::EmitRegions(const TraceServices::IRegionProvider& RegionProvider)
@@ -803,30 +807,30 @@ void FJsonTraceAnalyzer::EmitRegions(const TraceServices::IRegionProvider& Regio
 	const TraceServices::IRegionTimeline& Timeline = RegionProvider.GetDefaultTimeline();
 	Timeline.EnumerateLanes([&](const TraceServices::FRegionLane& Lane, const int32 /*Depth*/)
 	{
-		Lane.EnumerateRegions(0.0, TNumericLimits<double>::Max(),
+		Lane.EnumerateRegions(0.0, std::numeric_limits<double>::max(),
 			[&](const TraceServices::FTimeRegion& Region) -> bool
-		{
-			const TCHAR* Name = Region.Timer ? Region.Timer->Name : nullptr;
-			if (!Name || !*Name)
 			{
+				const TCHAR* Name = Region.Timer ? Region.Timer->Name : nullptr;
+				if (!Name || !*Name)
+				{
+					return true;
+				}
+
+				const double BeginS = Region.BeginTime;
+				const bool bOpen = !FMath::IsFinite(Region.EndTime) || Region.EndTime >= 1e29;
+				const double EndS = bOpen ? -1.0 : Region.EndTime;
+
+				if (!PassesTimeFilter(BeginS))
+				{
+					return true;
+				}
+
+				FString Line = FString::Printf(
+					TEXT("{\"type\":\"region\",\"name\":\"%s\",\"begin_s\":%.6f,\"end_s\":%.6f}"),
+					*JsonEscape(FString(Name)), BeginS, EndS);
+				EmitJsonLine(Line);
 				return true;
-			}
-
-			const double BeginS = Region.BeginTime;
-			const bool bOpen    = !FMath::IsFinite(Region.EndTime) || Region.EndTime >= 1e29;
-			const double EndS   = bOpen ? -1.0 : Region.EndTime;
-
-			if (!PassesTimeFilter(BeginS))
-			{
-				return true;
-			}
-
-			FString Line = FString::Printf(
-				TEXT("{\"type\":\"region\",\"name\":\"%s\",\"begin_s\":%.6f,\"end_s\":%.6f}"),
-				*JsonEscape(FString(Name)), BeginS, EndS);
-			EmitJsonLine(Line);
-			return true;
-		});
+			});
 	});
 
 	RegionProvider.EndRead();

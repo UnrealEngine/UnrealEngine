@@ -6,7 +6,8 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
-#include "Math/NumericLimits.h"
+
+#include <limits>
 
 /**
  * Session-side GPU record types: the GPU data that FGpuEditableProvider writes into the session-owned FGpuData.
@@ -125,8 +126,8 @@ struct FGpuData
 	// interval.
 	uint64 NumWorkIntervals = 0;
 	uint64 NumWaitIntervals = 0;
-	double EarliestStartTime = TNumericLimits<double>::Max();
-	double LatestEndTime = TNumericLimits<double>::Lowest();
+	double EarliestStartTime = std::numeric_limits<double>::max();
+	double LatestEndTime = std::numeric_limits<double>::lowest();
 	uint64 NumWorkEvents = 0;         // GpuWork and GpuWait begin and end events, also those of dropped intervals
 	uint64 NumFrameZeroIntervals = 0; // GpuWork and GpuWait intervals of GPU frame 0, dropped (see MakeNoKeptIntervalsWarning)
 	// Queue id --> the work, wait and breadcrumb begin and end events of a queue with no QueueSpec in the trace, dropped.

@@ -14,7 +14,6 @@
 #include "HAL/PlatformTime.h"
 #include "JsonDomBuilder.h"
 #include "Logging/LogVerbosity.h"
-#include "Math/NumericLimits.h"
 #include "Misc/Parse.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Tasks/Task.h"
