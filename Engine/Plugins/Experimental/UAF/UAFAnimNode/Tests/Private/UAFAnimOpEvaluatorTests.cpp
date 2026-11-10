@@ -91,3 +91,23 @@ TEST_CASE("FUAFAnimOpEvaluator.GetOrCreateStackReturnsExistingStack", "[UAF][UAF
 
 	CHECK(NumAlive == 0);
 }
+
+TEST_CASE("FUAFAnimOpEvaluator.FindStackReturnsNullForMissingStack", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	const FName StackName(TEXT("LiveInstanceStack"));
+	const FName MissingStackName(TEXT("MissingStack"));
+
+	FUAFNotifyEvaluationResult Result;
+	FUAFAnimOpNotifyEvaluator Evaluator(nullptr, Result);
+	const FUAFAnimOpNotifyEvaluator& ConstEvaluator = Evaluator;
+
+	// No stack exists yet
+	CHECK(Evaluator.FindStack<FLiveInstanceCounter>(MissingStackName) == nullptr);
+	CHECK(ConstEvaluator.FindStack<FLiveInstanceCounter>(MissingStackName) == nullptr);
+
+	// Other stacks exist, but not the one we look for
+	TUAFStack<FLiveInstanceCounter>& CreatedStack = Evaluator.GetOrCreateStack<FLiveInstanceCounter>(StackName);
+	CHECK(Evaluator.FindStack<FLiveInstanceCounter>(MissingStackName) == nullptr);
+	CHECK(ConstEvaluator.FindStack<FLiveInstanceCounter>(MissingStackName) == nullptr);
+	CHECK(ConstEvaluator.FindStack<FLiveInstanceCounter>(StackName) == &CreatedStack);
+}

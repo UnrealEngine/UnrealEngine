@@ -89,7 +89,7 @@ namespace UE::UAF
 	{
 		TUniquePtr<FUAFStack>* Stack = UserDefinedStacks.FindByHash(StackName.GetNameHash(), StackName.GetName());
 		checkf(Stack == nullptr || Stack->Get()->GetTypeID() == GetStackTypeID<ValueType>(), TEXT("Type mismatch! This stack is being queried with a different type than it was created with."));
-		return static_cast<TUAFStack<ValueType>*>(Stack->Get());
+		return Stack != nullptr ? static_cast<TUAFStack<ValueType>*>(Stack->Get()) : nullptr;
 	}
 
 	template<typename ValueType>
@@ -97,7 +97,7 @@ namespace UE::UAF
 	{
 		const TUniquePtr<FUAFStack>* Stack = UserDefinedStacks.FindByHash(StackName.GetNameHash(), StackName.GetName());
 		checkf(Stack == nullptr || Stack->Get()->GetTypeID() == GetStackTypeID<ValueType>(), TEXT("Type mismatch! This stack is being queried with a different type than it was created with."));
-		return static_cast<const TUAFStack<ValueType>*>(Stack->Get());
+		return Stack != nullptr ? static_cast<const TUAFStack<ValueType>*>(Stack->Get()) : nullptr;
 	}
 
 #if UE_ENABLE_DEBUG_DRAWING
