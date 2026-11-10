@@ -142,6 +142,13 @@ namespace UE::AIAssistant
 		static void SetPageLoaded(SAIAssistantWebBrowser& Browser) { Browser.PageLoadState = SAIAssistantWebBrowser::EPageLoadState::Loaded; }
 		static void SetPageLoading(SAIAssistantWebBrowser& Browser) { Browser.PageLoadState = SAIAssistantWebBrowser::EPageLoadState::Loading; }
 		static void HandlePageLoadCompleted(SAIAssistantWebBrowser& Browser, EWebBrowserDocumentState DocumentState) { Browser.HandlePageLoadCompleted(DocumentState); }
+		/** Calls the browser's navigation handling directly, not through an embedded browser callback. */
+		static bool HandleBeforeNavigation(SAIAssistantWebBrowser& Browser, const FString& Url, const FWebNavigationRequest& Request) { return Browser.HandleBeforeNavigation(Url, Request); }
+		static void SetAgentProcessBridgeConfig(SAIAssistantWebBrowser& Browser, const TSharedPtr<const FConfig>& Config)
+		{
+			UE::TUniqueLock WebApplicationLock(Browser.WebApplicationMutex);
+			Browser.AgentProcessBridgeConfig = Config;
+		}
 		/** Calls the browser's page load error handling directly, not through an embedded browser callback. */
 		static void HandlePageLoadError(SAIAssistantWebBrowser& Browser) { Browser.OnPageLoadError(); }
 		/** Handles a queued page load error for the browser window's current state. */
@@ -758,6 +765,31 @@ void FAIAssistantWebBrowserSelectionSpec::Define()
 		FWebBrowserSelectionTestAccessor::InstallWebApplication(*Browser, SecondWebApplication);
 		TestEqual(TEXT("a new web application is reported once"), ReplacedCount, 1);
 		TestTrue(TEXT("the browser uses the new web application"), FWebBrowserSelectionTestAccessor::GetWebApplication(*Browser) == SecondWebApplication);
+	});
+
+	It("reports a main-frame navigation that it allows as a replaced page", [this]()
+	{
+		FWebBrowserSelectionTestAccessor::InstallWebApplication(*Browser, MakeShared<FPagelessWebApplication>());
+		int32 ReplacedCount = 0;
+		Browser->OnPageReplaced.AddLambda([&ReplacedCount]() { ++ReplacedCount; });
+		FWebBrowserSelectionTestAccessor::SetPageLoaded(*Browser);
+		const bool bWasPageLoadTimerRunning = FWebBrowserSelectionTestAccessor::IsPageLoadTimerRunning(*Browser);
+		FWebNavigationRequest SubFrameRequest{};
+		TestFalse(TEXT("a sub-frame navigation is allowed"), FWebBrowserSelectionTestAccessor::HandleBeforeNavigation(*Browser, TEXT("https://assistant.example/frame"), SubFrameRequest));
+		TestEqual(TEXT("a sub-frame navigation keeps the page"), ReplacedCount, 0);
+		TestEqual(TEXT("a sub-frame navigation keeps the page loaded"), FWebBrowserSelectionTestAccessor::DescribePageLoadState(*Browser), FString(TEXT("Loaded")));
+		TestEqual(TEXT("a sub-frame navigation leaves the page load timer as it was"), FWebBrowserSelectionTestAccessor::IsPageLoadTimerRunning(*Browser), bWasPageLoadTimerRunning);
+		FConfig BridgeConfig;
+		BridgeConfig.MainUrl = TEXT("https://assistant.example/embed");
+		BridgeConfig.Agent.Emplace().Command = TEXT("run-agent");
+		FWebBrowserSelectionTestAccessor::SetAgentProcessBridgeConfig(*Browser, MakeShared<const FConfig>(BridgeConfig));
+		FWebNavigationRequest MainFrameRequest{};
+		MainFrameRequest.bIsMainFrame = true;
+		AddExpectedMessage(TEXT("Refused to load"), ELogVerbosity::Warning);
+		TestTrue(TEXT("a main-frame navigation outside main_url is blocked"), FWebBrowserSelectionTestAccessor::HandleBeforeNavigation(*Browser, TEXT("custom-scheme:elsewhere"), MainFrameRequest));
+		TestEqual(TEXT("a blocked navigation keeps the page"), ReplacedCount, 0);
+		TestFalse(TEXT("a main-frame navigation inside main_url is allowed"), FWebBrowserSelectionTestAccessor::HandleBeforeNavigation(*Browser, TEXT("https://assistant.example/embed"), MainFrameRequest));
+		TestEqual(TEXT("an allowed main-frame navigation replaces the page once"), ReplacedCount, 1);
 	});
 
 	It("keeps a selection that has not finished when a new web application replaces the previous one", [this]()

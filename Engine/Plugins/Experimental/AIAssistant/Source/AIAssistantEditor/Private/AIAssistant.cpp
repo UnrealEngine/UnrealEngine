@@ -332,6 +332,7 @@ void FAIAssistantModule::RemoveWebBrowserListeners()
 	{
 		AIAssistantWebBrowserWidget->OnConversationUpdated.Remove(ConversationUpdatedHandle);
 		AIAssistantWebBrowserWidget->OnWebApplicationReplaced.Remove(WebApplicationReplacedHandle);
+		AIAssistantWebBrowserWidget->OnPageReplaced.Remove(PageReplacedHandle);
 	}
 }
 
@@ -650,6 +651,16 @@ TSharedRef<SAIAssistantWebBrowser> FAIAssistantModule::CreateWebBrowserWidget()
 				WebBrowserExternalAgent = CurrentConfig->GetLoadedExternalAgent();
 			}
 		});
+	// A navigation keeps the web application but closes the replaced page's agent channels, and the new page never
+	// reports the replaced page's turns.
+	PageReplacedHandle = WebBrowser->OnPageReplaced.AddLambda(
+		[this, WeakWebBrowser = WebBrowser.ToWeakPtr()]() -> void
+		{
+			if (WeakWebBrowser.Pin() == AIAssistantWebBrowserWidget)
+			{
+				ExternalAgentSwitchWait.Reset();
+			}
+		});
 	return WebBrowser;
 }
 
@@ -744,10 +755,13 @@ void FAIAssistantModule::RefreshExternalAgent()
 		return;
 	}
 	// A page with an agent selector switches in place and keeps its conversations. The wait for a running turn still
-	// applies, because the switch closes the agent channels. The page goes on reporting turns, so the wait is kept.
+	// applies, because the switch closes the agent channels. The wait lets a switch through with a turn still tracked
+	// only after it times out on that turn. Forgetting the turn keeps it from delaying each later switch by the full
+	// timeout.
 	if (AIAssistantWebBrowserWidget.IsValid() && AIAssistantWebBrowserWidget->SwitchExternalAgentInPlace())
 	{
 		WebBrowserExternalAgent = LoadedAgent;
+		ExternalAgentSwitchWait.Reset();
 		return;
 	}
 	// The engine's browser view queues game thread tasks that use it after a URL change. Game

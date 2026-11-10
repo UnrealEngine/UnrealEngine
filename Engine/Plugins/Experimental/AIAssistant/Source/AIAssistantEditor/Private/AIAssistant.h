@@ -156,6 +156,7 @@ private:
 	// The current browser's listeners, which capture this module.
 	FDelegateHandle ConversationUpdatedHandle;
 	FDelegateHandle WebApplicationReplacedHandle;
+	FDelegateHandle PageReplacedHandle;
 	// Valid from startup to shutdown while the plugin is enabled. Shared with each web browser
 	// widget, and weakly with the status bar button's badge attributes.
 	TSharedPtr<UE::AIAssistant::FConversationNotifications> ConversationNotifications;

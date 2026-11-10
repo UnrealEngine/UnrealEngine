@@ -180,6 +180,9 @@ public:
 	// previous one. Not for the first instance. An unfinished SelectConversation stays desired and is retried on the new
 	// instance; a finished one is not repeated.
 	FSimpleMulticastDelegate OnWebApplicationReplaced;
+	// Broadcast on the game thread when a main-frame navigation that the browser allows starts. The web application is
+	// kept, but any previous page's agent channels close and its state is reset, so none of its turns still replies.
+	FSimpleMulticastDelegate OnPageReplaced;
 
 	// Add a message to the existing conversation.
 	// If a new conversation is being currently being created, clear enqueued messages and
@@ -239,6 +242,8 @@ private:
 	void OnPageLoadError(bool bTimedOut = false);
 	void HandlePageLoadError(EWebBrowserDocumentState DocumentState);
 	void HandlePageLoadCompleted(EWebBrowserDocumentState DocumentState);
+	// Applies the navigation policy. Returns true to block the navigation.
+	bool HandleBeforeNavigation(const FString& Url, const FWebNavigationRequest& Request);
 
 	// Initialize this object to its initial state.
 	// This is used on construction and when reloading the page after the system has gone offline.
