@@ -1673,6 +1673,11 @@ static bool IndexDatabase(const UPoseSearchDatabase* DependentDatabase, const UP
 				UE_LOGF(LogPoseSearch, Error, "%ls - %ls BuildIndex Failed because '%ls' referenced asset '%ls' which has an invalid (null) Skeleton", *LexToString(FullIndexKey.Hash), *GetDatabaseAndOuterName(MainDatabase), *DependentDatabaseName, *DatabaseAsset->GetAnimationAsset()->GetName());
 				return false;
 			}
+			else if (DatabaseAsset->IsEnabled() && !DatabaseAsset->IsAnimationAssetSupported())
+			{
+				UE_LOGF(LogPoseSearch, Error, "%ls - %ls BuildIndex Failed because '%ls' referenced asset '%ls' of class %ls can't be sampled. Only UAnimSequenceBase, UBlendSpace and UMultiAnimAsset assets are supported", *LexToString(FullIndexKey.Hash), *GetDatabaseAndOuterName(MainDatabase), *DependentDatabaseName, *DatabaseAsset->GetAnimationAsset()->GetName(), *DatabaseAsset->GetAnimationAsset()->GetClass()->GetName());
+				return false;
+			}
 			else if (!IsSchemaCompatible(DatabaseAsset, MainDatabase->Schema))
 			{
 				UE_LOGF(LogPoseSearch, Warning, "OnGetComplete - %ls is not compatible with the schema %ls", *DatabaseAsset->GetName(), *GetNameSafe(MainDatabase->Schema));

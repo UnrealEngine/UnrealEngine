@@ -68,6 +68,8 @@ struct FPoseSearchDatabaseAnimationAssetBase
 	UE_API virtual FTransform GetRootTransformOriginForRole(const UE::PoseSearch::FRole& Role) const;
 #if WITH_EDITOR
 	UE_API virtual bool IsSkeletonCompatible(TObjectPtr<const UPoseSearchSchema> InSchema) const;
+	// True when every role resolves to an asset FAnimationAssetSampler can index (or when no asset is assigned yet). Indexing fails on enabled entries that aren't
+	UE_API virtual bool IsAnimationAssetSupported() const;
 	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
 	UE_API virtual bool IsMirrorOptionCompatible(TObjectPtr<const UPoseSearchSchema> InSchema) const;
 	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
@@ -147,7 +149,7 @@ struct FPoseSearchDatabaseAnimationAsset : public FPoseSearchDatabaseAnimationAs
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (DisplayPriority = 0))
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (DisplayPriority = 0, AllowedClasses = "/Script/Engine.AnimSequenceBase,/Script/Engine.BlendSpace,/Script/PoseSearch.MultiAnimAsset"))
 	TObjectPtr<UObject> AnimAsset;
 
 #if WITH_EDITORONLY_DATA
@@ -204,6 +206,9 @@ struct FPoseSearchDatabaseAnimationAsset : public FPoseSearchDatabaseAnimationAs
 #if WITH_EDITOR
 	UE_EXPERIMENTAL_OVERRIDE(5.8, "This feature might be removed without warning, not for production use")
 	UE_API USkeletalMesh* GetPreviewMeshForRole(const UE::PoseSearch::FRole& Role) const override;
+
+	// Classes AnimAsset accepts: UAnimSequenceBase, UBlendSpace and UMultiAnimAsset. Mirrors the AllowedClasses meta of AnimAsset for asset pickers filtering on FAssetData
+	UE_API static bool IsAnimAssetClassSupported(const UClass* AnimAssetClass);
 #endif // WITH_EDITOR
 
 	UE_API virtual UObject* GetAnimationAsset() const override;

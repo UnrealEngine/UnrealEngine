@@ -46,7 +46,13 @@ namespace UE::PoseSearch
 		{
 			return LOCTEXT("ErrorNoAsset", "No asset has been selected.");
 		}
-		
+
+		if (!InDatabaseAsset.IsAnimationAssetSupported())
+		{
+			return FText::Format(LOCTEXT("ErrorUnsupportedAssetClass", "{0} is a {1}, which can't be sampled. Only Animation Sequences, Composites, Montages, Blend Spaces and Multi Anim Assets are supported."),
+				FText::FromString(InDatabaseAsset.GetName()), InDatabaseAsset.GetAnimationAsset()->GetClass()->GetDisplayNameText());
+		}
+
 		if (!InDatabaseAsset.IsSkeletonCompatible(InDatabase.Schema))
 		{
 			return FText::Format(LOCTEXT("ErrorIncompatibleSkeleton", "{0}'s skeleton is not compatible with the schema's skeleton(s)."), FText::FromString(InDatabaseAsset.GetName()));

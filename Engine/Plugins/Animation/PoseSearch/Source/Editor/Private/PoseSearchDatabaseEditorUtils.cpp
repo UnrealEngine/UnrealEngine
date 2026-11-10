@@ -31,6 +31,7 @@ namespace UE::PoseSearch
 		if (RoledSkeletons.Num() == 1)
 		{
 			if (RoledSkeletons[0].Skeleton && InAssetDataClass->IsChildOf(UAnimationAsset::StaticClass()) &&
+				FPoseSearchDatabaseAnimationAsset::IsAnimAssetClassSupported(InAssetDataClass) &&
 				RoledSkeletons[0].Skeleton->IsCompatibleForEditor(InAssetData))
 			{
 				// We found a compatible skeleton in the schema.

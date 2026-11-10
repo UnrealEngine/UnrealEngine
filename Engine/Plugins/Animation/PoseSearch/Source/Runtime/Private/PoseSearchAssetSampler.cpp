@@ -254,7 +254,11 @@ FAnimationAssetSampler::~FAnimationAssetSampler() = default;
 void FAnimationAssetSampler::Init(const UAnimationAsset* InAnimationAsset, const FTransform& InRootTransformOrigin, const FVector& InBlendParameters, int32 InRootTransformSamplingRate, bool bPreProcessRootTransform, bool bInEnforceCompressedDataSampling)
 {
 	check(!InAnimationAsset || (InAnimationAsset->GetPackage() && !InAnimationAsset->HasAnyFlags(RF_MirroredGarbage)));
-	
+	if (InAnimationAsset && !IsSupportedAnimationAsset(InAnimationAsset))
+	{
+		UE_LOGF(LogPoseSearch, Error, "FAnimationAssetSampler::Init: '%ls' of class %ls is not a supported animation asset. Only UAnimSequenceBase and UBlendSpace assets can be sampled", *InAnimationAsset->GetName(), *InAnimationAsset->GetClass()->GetName());
+	}
+
 	AnimationAssetPtr = InAnimationAsset;
 	RootTransformOrigin = InRootTransformOrigin;
 	BlendParameters = InBlendParameters;
@@ -325,6 +329,11 @@ float FAnimationAssetSampler::WrapOrClampTime(float Time, float PlayLength, bool
 	}
 		
 	return FMath::Clamp(Time, 0.f, PlayLength);
+}
+
+bool FAnimationAssetSampler::IsSupportedAnimationAsset(const UAnimationAsset* AnimAsset)
+{
+	return AnimAsset && (AnimAsset->IsA<UAnimSequenceBase>() || AnimAsset->IsA<UBlendSpace>());
 }
 
 const UAnimationAsset* FAnimationAssetSampler::GetAsset() const
@@ -697,8 +706,8 @@ void FAnimationAssetSampler::ExtractAnimNotifyContext(float Time, FAnimNotifyCon
 	}
 	else
 	{
+		// null for unsupported asset classes (UPoseAsset for instance), already reported by Init: they carry no notifies
 		SequenceBase = Cast<UAnimSequenceBase>(AnimationAssetPtr.Get());
-		check(SequenceBase);
 	}
 
 	if (SequenceBase)

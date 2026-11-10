@@ -6,8 +6,10 @@
 
 #include "Animation/AnimData/IAnimationDataController.h"
 #include "Animation/AnimNotifies/AnimNotifyState_DisableRootMotion.h"
+#include "Animation/AnimNotifyQueue.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimTypes.h"
+#include "Animation/PoseAsset.h"
 #include "Animation/Skeleton.h"
 #include "Chooser.h"
 #include "Containers/Array.h"
@@ -26,6 +28,7 @@
 #include "PoseSearch/Chooser/PoseSearchChooserColumn.h"
 #include "PoseSearch/Chooser/PoseSearchChooserColumnMapping.h"
 #include "PoseSearch/PoseSearchAnimNotifies.h"
+#include "PoseSearch/PoseSearchAssetSampler.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchDefines.h"
 #include "PoseSearch/PoseSearchIndex.h"
@@ -426,6 +429,57 @@ bool FPoseSearchIndexingNoAnimationAssetsTest::RunTest(const FString& Parameters
 			Database->PostEditChange();
 			TestEqual(TEXT("Rebuild after adding an asset"), LexToString(BuildIndexAndWait(Database)), LexToString(EAsyncBuildIndexResult::Success));
 			TestTrue(TEXT("Index has poses after adding an asset"), Database->GetSearchIndex().GetNumPoses() > 0);
+		});
+	return true;
+}
+
+// UPoseAsset is a UAnimationAsset the sampler can't extract from: the asset picker used to offer it and indexing asserted on it (UE-411407)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPoseSearchIndexingUnsupportedAssetTest, "Animation.PoseSearch.Indexing.Failure.UnsupportedAnimationAssetFailsUntilDisabled", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FPoseSearchIndexingUnsupportedAssetTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::PoseSearch;
+	using namespace UE::PoseSearch::Private;
+
+	TSharedRef<FIndexingTestFixture> Fixture = MakeShared<FIndexingTestFixture>();
+	if (!TestNotNull(TEXT("SkeletalCube skeleton"), Fixture->Skeleton))
+	{
+		return false;
+	}
+
+	UPoseAsset* PoseAsset = Fixture->Keep(NewObject<UPoseAsset>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UPoseAsset::StaticClass(), TEXT("PA_Unsupported"))));
+	PoseAsset->SetSkeleton(Fixture->Skeleton);
+
+	TestFalse(TEXT("Sampler rejects UPoseAsset"), FAnimationAssetSampler::IsSupportedAnimationAsset(PoseAsset));
+	TestFalse(TEXT("Asset picker filter rejects UPoseAsset"), FPoseSearchDatabaseAnimationAsset::IsAnimAssetClassSupported(UPoseAsset::StaticClass()));
+	TestTrue(TEXT("Asset picker filter accepts UAnimSequence"), FPoseSearchDatabaseAnimationAsset::IsAnimAssetClassSupported(UAnimSequence::StaticClass()));
+
+	AddExpectedError(TEXT("is not a supported animation asset"), EAutomationExpectedErrorFlags::Contains, 1);
+	const FAnimationAssetSampler Sampler(PoseAsset);
+	FAnimNotifyContext NotifyContext;
+	Sampler.ExtractAnimNotifyContext(0.f, NotifyContext);
+	TestTrue(TEXT("No notifies sampled from an unsupported asset"), NotifyContext.ActiveNotifies.IsEmpty());
+
+	UPoseSearchDatabase* Database = Fixture->MakeDatabase(Fixture->MakeSchema(), { Fixture->MakeSequence(TEXT("Seq_Supported")) });
+	FPoseSearchDatabaseAnimationAsset Entry;
+	Entry.AnimAsset = PoseAsset;
+	Database->AddAnimationAsset(Entry);
+	TestFalse(TEXT("Database entry reports the unsupported asset"), Database->GetDatabaseAnimationAsset(1)->IsAnimationAssetSupported());
+	TestTrue(TEXT("Database entry accepts the sequence"), Database->GetDatabaseAnimationAsset(0)->IsAnimationAssetSupported());
+
+	AddExpectedError(TEXT("BuildIndex Failed because"), EAutomationExpectedErrorFlags::Contains, 1);
+	TestEqual(TEXT("Build with an unsupported asset"), LexToString(BuildIndexAndWait(Database)), LexToString(EAsyncBuildIndexResult::Failed));
+
+	WaitFrames(1);
+	Then([this, Fixture, Database]()
+		{
+			// disabling the entry is the workaround the asset list warning points at, and it must not keep the build failing
+			FPoseSearchDatabaseAnimationAsset DisabledEntry = *Database->GetDatabaseAnimationAsset(1);
+			DisabledEntry.SetIsEnabled(false);
+			Database->Modify();
+			Database->SetAnimationAssetAt(DisabledEntry, 1);
+			Database->PostEditChange();
+			TestEqual(TEXT("Rebuild after disabling the unsupported asset"), LexToString(BuildIndexAndWait(Database)), LexToString(EAsyncBuildIndexResult::Success));
+			TestTrue(TEXT("Index has poses from the supported asset"), Database->GetSearchIndex().GetNumPoses() > 0);
 		});
 	return true;
 }
