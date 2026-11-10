@@ -3,6 +3,7 @@
 #include "TmvImgMediaReader.h"
 
 #include "TmvImgMediaTextureSample.h"
+#include "Async/MappedFileHandle.h"
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
 #include "Decoder/ITmvMediaDecoder.h"
@@ -10,6 +11,8 @@
 #include "Decoder/ITmvMediaDemuxer.h"
 #include "Decoder/ITmvMediaDemuxerFactory.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
+#include "IImgMediaModule.h"
 #include "ITmvMediaModule.h"
 #include "ImgMediaPrivate.h"
 #include "Loader/ImgMediaLoader.h"
@@ -45,6 +48,96 @@ namespace UE::ImgMedia
 		TEXT("each other in one session."),
 		ECVF_Default);
 
+	static TAutoConsoleVariable<int32> CVarTmvReaderMapAccessUnits(
+		TEXT("r.TmvReader.MapAccessUnits"),
+		1,
+		TEXT("If 1 (default), TMV frame files are memory mapped and the decoder reads only the pages ")
+		TEXT("of the tiles it needs. On Mac and Linux, truncating a frame file while it is being played ")
+		TEXT("can then crash the process. Set to 0 to read each frame file into memory instead. ")
+		TEXT("Applies to frames read after the change."),
+		ECVF_Default);
+
+	/**
+	 * Memory mapping over an access unit's file, held for the lifetime of the access unit.
+	 *
+	 * The decoder reads each selected tile straight out of this mapping, touching only the
+	 * pages those tiles occupy.
+	 *
+	 * Mapping is a hint, not a guarantee: r.TmvReader.MapAccessUnits can turn it off, and
+	 * OpenMappedEx2 fails on platforms without support and for files that cannot be mapped
+	 * (a compressed or encrypted pak entry, for instance), so every user has to cope with
+	 * GetPtr() returning nullptr and let the decoder buffer the access unit instead. The whole file is mapped and callers offset
+	 * from the base rather than mapping a sub-range, which sidesteps any region alignment
+	 * requirement.
+	 *
+	 * Note that preloading through the mapping is deliberately not used:
+	 * IMappedFileRegion::PreloadHint() touches one byte per page on a single thread, which
+	 * measured slower than faulting lazily across the decode workers, and MapRegion()
+	 * ignores EPreloadHint on Windows in any case.
+	 */
+	class FAccessUnitFileMapping
+	{
+	public:
+		explicit FAccessUnitFileMapping(const FString& InFilename)
+		{
+			if (CVarTmvReaderMapAccessUnits.GetValueOnAnyThread() == 0)
+			{
+				return;
+			}
+
+			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+			FOpenMappedResult Result = PlatformFile.OpenMappedEx2(*InFilename, IPlatformFile::EOpenMappedFlags::None);
+			if (Result.HasError())
+			{
+				UE_LOGF(LogImgMedia, Verbose, "FAccessUnitFileMapping: cannot map %ls (%ls), the decoder will buffer it instead",
+					*InFilename, *Result.GetError().GetMessage());
+				return;
+			}
+
+			Handle = Result.StealValue();
+			if (!Handle || Handle->GetFileSize() <= 0)
+			{
+				// An empty file has nothing to map, and some mapped file implementations assert on it.
+				Handle.Reset();
+				return;
+			}
+
+			Region.Reset(Handle->MapRegion(0, MAX_int64, EMappedFileFlags::ENone));
+			if (!Region)
+			{
+				UE_LOGF(LogImgMedia, Verbose, "FAccessUnitFileMapping: MapRegion failed for %ls, the decoder will buffer it instead", *InFilename);
+				Handle.Reset();
+				return;
+			}
+
+			// Mapping succeeding is the whole precondition for the zero-copy decode path, and
+			// it is silent otherwise, so say so once per process at Display.
+			UE_CALL_ONCE([this]
+			{
+				UE_LOGF(LogImgMedia, Display,
+					"FAccessUnitFileMapping: memory mapped access units are active (first mapping %.2f MB). "
+					"The decoder will read tile bytes in place.",
+					Region->GetMappedSize() / (1024.0 * 1024.0));
+			});
+		}
+
+		/** Base of the mapping, or nullptr when the file could not be mapped. */
+		const uint8* GetPtr() const
+		{
+			return Region ? Region->GetMappedPtr() : nullptr;
+		}
+
+		int64 GetSize() const
+		{
+			return Region ? Region->GetMappedSize() : 0;
+		}
+
+	private:
+		// Declared in this order so the region is destroyed before the handle it came from.
+		TUniquePtr<IMappedFileHandle> Handle;
+		TUniquePtr<IMappedFileRegion> Region;
+	};
+
 	/**
 	 * Implementation of an access unit interface that is backed by a single file.
 	 */
@@ -55,6 +148,7 @@ namespace UE::ImgMedia
 		: FrameId(InFrameId)
 		, Filename(InFilename)
 		, FileReader(IFileManager::Get().CreateFileReader(*InFilename))
+		, Mapping(InFilename)
 		{
 		}
 
@@ -119,6 +213,18 @@ namespace UE::ImgMedia
 		{
 			return FileReader.Get();
 		}
+
+		virtual const uint8* GetMappedData() const override
+		{
+			// The file holds exactly this access unit, so the mapping's base is the
+			// access unit's first byte. The mapping is opened separately from the reader,
+			// so reject one that does not cover what the reader reports.
+			if (Mapping.GetSize() < GetTotalSize())
+			{
+				return nullptr;
+			}
+			return Mapping.GetPtr();
+		}
 		//~ End ITmvMediaDecoder
 
 	private:
@@ -129,6 +235,9 @@ namespace UE::ImgMedia
 
 		/** File reader */
 		TUniquePtr<FArchive> FileReader;
+
+		/** Optional mapping over the same file, null when mapping is off or unsupported. */
+		FAccessUnitFileMapping Mapping;
 	};
 
 	/**
@@ -145,6 +254,7 @@ namespace UE::ImgMedia
 		, BaseOffset(InBaseOffset)
 		, SampleSize(InSampleSize)
 		, FileReader(IFileManager::Get().CreateFileReader(*InContainerPath))
+		, Mapping(InContainerPath)
 		{
 			if (FileReader)
 			{
@@ -221,6 +331,19 @@ namespace UE::ImgMedia
 		{
 			return FileReader.Get();
 		}
+
+		virtual const uint8* GetMappedData() const override
+		{
+			// The whole container is mapped, so bias to where this sample starts. Reject a
+			// mapping that does not actually cover the sample rather than hand back a
+			// pointer the decoder would read past the end of.
+			const uint8* Base = Mapping.GetPtr();
+			if (!Base || Mapping.GetSize() < BaseOffset + SampleSize)
+			{
+				return nullptr;
+			}
+			return Base + BaseOffset;
+		}
 		//~ End ITmvMediaDecoderAccessUnit
 
 	private:
@@ -229,6 +352,9 @@ namespace UE::ImgMedia
 		int64 BaseOffset = 0;
 		int64 SampleSize = 0;
 		TUniquePtr<FArchive> FileReader;
+
+		/** Optional mapping over the container, null when mapping is off or unsupported. */
+		FAccessUnitFileMapping Mapping;
 	};
 
 	/**
@@ -1319,6 +1445,17 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FMediaTile
 			UE_LOGF(LogImgMedia, Verbose, "TmvImgMediaReader: Failed tile/mip decoding request for mip %d, frame %d.", MipLevel, InFrameId);
 		}
 	}
+
+	// Tiles and mips actually decoded for this frame, emitted to the CSV profiler so an A/B
+	// can show the two runs did the same work. Two variants that resolved to different tile
+	// residency have decoded different workloads and their frame times are not comparable,
+	// which is the easiest way for a playback comparison to be quietly wrong.
+	// Global category so the stat is captured without needing -csvCategories; the ImgMedia
+	// category is registered default-off.
+	// Accumulate rather than Set: several access units can complete within one CSV frame
+	// (decoding runs on workers), and Set would keep only the last, understating the work.
+	CSV_CUSTOM_STAT_GLOBAL(TmvTilesDecoded, OutFrame->NumTilesRead, ECsvCustomStatOp::Accumulate);
+	CSV_CUSTOM_STAT_GLOBAL(TmvFramesDecoded, 1, ECsvCustomStatOp::Accumulate);
 
 	// Create viewport(s) with all mip/tiles present in the frame.
 	UpdateTmvConverterViewports(ConverterParams, SampleConverter, OutFrame, ConverterParams.Viewports);
