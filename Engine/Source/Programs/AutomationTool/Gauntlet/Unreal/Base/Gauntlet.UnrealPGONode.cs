@@ -306,6 +306,22 @@ namespace Gauntlet
 	}
 
 	/// <summary>
+	/// Implemented by PGO platforms that can merge indexed profiles, using the platform toolchain's own merge tool.
+	/// </summary>
+	public interface IPGOProfileMerger
+	{
+		/// <summary>
+		/// Merges the given indexed profiles into one.
+		/// </summary>
+		void MergeProfiles(IReadOnlyList<string> InputProfiles, string OutputProfile);
+
+		/// <summary>
+		/// The merge tool's version, or null if it can't be determined.
+		/// </summary>
+		EpicGames.Core.VersionNumber GetMergeToolVersion();
+	}
+
+	/// <summary>
 	/// PGO platform manager
 	/// </summary>
 	public abstract class PGOPlatformManager
@@ -337,6 +353,11 @@ namespace Gauntlet
 			}
 
 			return Activator.CreateInstance(PGOPlatformType) as IPGOPlatform;
+		}
+
+		public static IPGOProfileMerger GetProfileMerger(UnrealTargetPlatform Platform)
+		{
+			return GetPGOPlatform(Platform) as IPGOProfileMerger ?? throw new AutomationException("Merging PGO profiles is not supported on {0}", Platform);
 		}
 
 		protected static void RegisterPGOPlatform(UnrealTargetPlatform Platform, Type PGOPlatformType)
