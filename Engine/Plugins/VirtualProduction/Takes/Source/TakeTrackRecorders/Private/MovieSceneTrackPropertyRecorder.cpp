@@ -21,6 +21,7 @@
 #include "Sections/MovieSceneStringSection.h"
 #include "Tracks/MovieSceneStringTrack.h"
 #include "Channels/MovieSceneChannelProxy.h"
+#include "Trace/TakeTrackRecordersTracing.h"
 
 // current set of compiled-in property types
 
@@ -35,6 +36,7 @@ bool FMovieSceneTrackPropertyRecorder<bool>::ShouldAddNewKey(const bool& InNewVa
 template <>
 UMovieSceneSection* FMovieSceneTrackPropertyRecorder<bool>::AddSection(const FString& TrackDisplayName, UMovieScene* InMovieScene, const FGuid& InGuid, bool bSetDefault )
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<bool>::AddSection);
 	FName TrackName = *Binding.GetPropertyPath();
 	UMovieSceneBoolTrack* Track = InMovieScene->FindTrack<UMovieSceneBoolTrack>(InGuid, TrackName);
 	if (!Track)
@@ -84,6 +86,7 @@ void FMovieSceneTrackPropertyRecorder<bool>::PostCreate(IMovieSceneTrackRecorder
 template <>
 void FMovieSceneTrackPropertyRecorder<bool>::AddKeysToSection(UMovieSceneSection* InSection, const TArray<FPropertyKey<bool>>& InKeys)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<bool>::AddKeysToSection);
 	TArray<FFrameNumber> Times;
 	Times.SetNum(InKeys.Num());
 	TArray<bool> Values;
@@ -130,6 +133,7 @@ void FMovieSceneTrackPropertyRecorder<bool>::SetDefaultValue(UMovieSceneSection*
 template<>
 bool FMovieSceneTrackPropertyRecorder<bool>::OpenSerializer(const FString& InObjectName, const FName& InPropertyName, const FString& InTrackDisplayName, const FGuid& InGuid)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<bool>::OpenSerializer);
 	FName SerializedType("Property");
 	FFrameRate   TickResolution = MovieSceneSection->GetTypedOuter<UMovieScene>()->GetTickResolution();
 	FPropertyFileHeader Header(TickResolution, SerializedType, InGuid);
@@ -150,6 +154,7 @@ bool FMovieSceneTrackPropertyRecorder<bool>::OpenSerializer(const FString& InObj
 template <>
 bool FMovieSceneTrackPropertyRecorder<bool>::LoadRecordedFile(const FString& FileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap, TFunction<void()> InCompletionCallback)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<bool>::LoadRecordedFile);
 	bool bFileExists = Serializer.DoesFileExist(FileName);
 	if (bFileExists)
 	{
@@ -216,6 +221,7 @@ bool FMovieSceneTrackPropertyRecorder<uint8>::ShouldAddNewKey(const uint8& InNew
 template <>
 UMovieSceneSection* FMovieSceneTrackPropertyRecorder<uint8>::AddSection(const FString& TrackDisplayName, UMovieScene* InMovieScene, const FGuid& InGuid, bool bSetDefault)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<uint8>::AddSection);
 	FName TrackName = *Binding.GetPropertyPath();
 	UMovieSceneByteTrack* Track = InMovieScene->FindTrack<UMovieSceneByteTrack>(InGuid, TrackName);
 	if (!Track)
@@ -252,6 +258,7 @@ UMovieSceneSection* FMovieSceneTrackPropertyRecorder<uint8>::AddSection(const FS
 template <>
 void FMovieSceneTrackPropertyRecorder<uint8>::PostCreate(IMovieSceneTrackRecorderHost* InRecordingHost, UObject* InObjectToRecord, class UMovieScene* InMovieScene, const FGuid& InGuid, bool bOpenSerializer)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<uint8>::PostCreate);
 	UMovieSceneByteTrack* Track = Cast<UMovieSceneByteTrack>(MovieSceneSection->GetOuter());
 	if (Track && !Track->GetEnum())
 	{
@@ -273,6 +280,7 @@ void FMovieSceneTrackPropertyRecorder<uint8>::PostCreate(IMovieSceneTrackRecorde
 template <>
 void FMovieSceneTrackPropertyRecorder<uint8>::AddKeysToSection(UMovieSceneSection* InSection, const TArray<FPropertyKey<uint8>>& InKeys)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<uint8>::AddKeysToSection);
 	TArray<FFrameNumber> Times;
 	Times.SetNum(InKeys.Num());
 	TArray<uint8> Values;
@@ -319,6 +327,7 @@ void FMovieSceneTrackPropertyRecorder<uint8>::SetDefaultValue(UMovieSceneSection
 template<>
 bool FMovieSceneTrackPropertyRecorder<uint8>::OpenSerializer(const FString& InObjectName, const FName& InPropertyName, const FString& InTrackDisplayName, const FGuid& InGuid)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<uint8>::OpenSerializer);
 	FName SerializedType("Property");
 	FFrameRate   TickResolution = MovieSceneSection->GetTypedOuter<UMovieScene>()->GetTickResolution();
 	FPropertyFileHeader Header(TickResolution, SerializedType, InGuid);
@@ -339,6 +348,7 @@ bool FMovieSceneTrackPropertyRecorder<uint8>::OpenSerializer(const FString& InOb
 template <>
 bool FMovieSceneTrackPropertyRecorder<uint8>::LoadRecordedFile(const FString& FileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap, TFunction<void()> InCompletionCallback)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<uint8>::LoadRecordedFile);
 	bool bFileExists = Serializer.DoesFileExist(FileName);
 	if (bFileExists)
 	{
@@ -398,6 +408,7 @@ bool FMovieSceneTrackPropertyRecorder<double>::ShouldAddNewKey(const double& InN
 template <>
 UMovieSceneSection* FMovieSceneTrackPropertyRecorder<double>::AddSection(const FString& TrackDisplayName, UMovieScene* InMovieScene, const FGuid& InGuid, bool bSetDefault)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<double>::AddSection);
 	FName TrackName = *Binding.GetPropertyPath();
 	UMovieSceneDoubleTrack* Track = InMovieScene->FindTrack<UMovieSceneDoubleTrack>(InGuid, TrackName);
 	if (!Track)
@@ -439,6 +450,7 @@ void FMovieSceneTrackPropertyRecorder<double>::PostCreate(IMovieSceneTrackRecord
 template <>
 void FMovieSceneTrackPropertyRecorder<double>::AddKeysToSection(UMovieSceneSection* InSection, const TArray<FPropertyKey<double>>& InKeys)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<double>::AddKeysToSection);
 	TArray<FFrameNumber> Times;
 	Times.SetNum(InKeys.Num());
 	TArray<FMovieSceneDoubleValue> Values;
@@ -456,6 +468,7 @@ void FMovieSceneTrackPropertyRecorder<double>::AddKeysToSection(UMovieSceneSecti
 template <>
 void FMovieSceneTrackPropertyRecorder<double>::ReduceKeys(UMovieSceneSection* InSection, float ReduceKeysTolerance)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<double>::ReduceKeys);
 	FKeyDataOptimizationParams Params;
 	Params.bAutoSetInterpolation = true;
 	Params.Tolerance = ReduceKeysTolerance;
@@ -488,6 +501,7 @@ void FMovieSceneTrackPropertyRecorder<double>::SetDefaultValue(UMovieSceneSectio
 template<>
 bool FMovieSceneTrackPropertyRecorder<double>::OpenSerializer(const FString& InObjectName, const FName& InPropertyName, const FString& InTrackDisplayName, const FGuid& InGuid)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<double>::OpenSerializer);
 	FName SerializedType("Property");
 	FFrameRate   TickResolution = MovieSceneSection->GetTypedOuter<UMovieScene>()->GetTickResolution();
 	FPropertyFileHeader Header(TickResolution, SerializedType, InGuid);
@@ -508,6 +522,7 @@ bool FMovieSceneTrackPropertyRecorder<double>::OpenSerializer(const FString& InO
 template <>
 bool FMovieSceneTrackPropertyRecorder<double>::LoadRecordedFile(const FString& FileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap,  TFunction<void()> InCompletionCallback)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<double>::LoadRecordedFile);
 	bool bFileExists = Serializer.DoesFileExist(FileName);
 	if (bFileExists)
 	{
@@ -567,6 +582,7 @@ bool FMovieSceneTrackPropertyRecorder<float>::ShouldAddNewKey(const float& InNew
 template <>
 UMovieSceneSection* FMovieSceneTrackPropertyRecorder<float>::AddSection(const FString& TrackDisplayName, UMovieScene* InMovieScene, const FGuid& InGuid, bool bSetDefault)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<float>::AddSection);
 	FName TrackName = *Binding.GetPropertyPath();
 	UMovieSceneFloatTrack* Track = InMovieScene->FindTrack<UMovieSceneFloatTrack>(InGuid, TrackName);
 	if (!Track)
@@ -608,6 +624,7 @@ void FMovieSceneTrackPropertyRecorder<float>::PostCreate(IMovieSceneTrackRecorde
 template <>
 void FMovieSceneTrackPropertyRecorder<float>::AddKeysToSection(UMovieSceneSection* InSection, const TArray<FPropertyKey<float>>& InKeys)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<float>::AddKeysToSection);
 	TArray<FFrameNumber> Times;
 	Times.SetNum(InKeys.Num());
 	TArray<FMovieSceneFloatValue> Values;
@@ -625,6 +642,7 @@ void FMovieSceneTrackPropertyRecorder<float>::AddKeysToSection(UMovieSceneSectio
 template <>
 void FMovieSceneTrackPropertyRecorder<float>::ReduceKeys(UMovieSceneSection* InSection, float ReduceKeysTolerance)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<float>::ReduceKeys);
 	FKeyDataOptimizationParams Params;
 	Params.bAutoSetInterpolation = true;
 	Params.Tolerance = ReduceKeysTolerance;
@@ -657,6 +675,7 @@ void FMovieSceneTrackPropertyRecorder<float>::SetDefaultValue(UMovieSceneSection
 template<>
 bool FMovieSceneTrackPropertyRecorder<float>::OpenSerializer(const FString& InObjectName, const FName& InPropertyName, const FString& InTrackDisplayName, const FGuid& InGuid)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<float>::OpenSerializer);
 	FName SerializedType("Property");
 	FFrameRate   TickResolution = MovieSceneSection->GetTypedOuter<UMovieScene>()->GetTickResolution();
 	FPropertyFileHeader Header(TickResolution, SerializedType, InGuid);
@@ -677,6 +696,7 @@ bool FMovieSceneTrackPropertyRecorder<float>::OpenSerializer(const FString& InOb
 template <>
 bool FMovieSceneTrackPropertyRecorder<float>::LoadRecordedFile(const FString& FileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap,  TFunction<void()> InCompletionCallback)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<float>::LoadRecordedFile);
 	bool bFileExists = Serializer.DoesFileExist(FileName);
 	if (bFileExists)
 	{
@@ -736,6 +756,7 @@ bool FMovieSceneTrackPropertyRecorder<FColor>::ShouldAddNewKey(const FColor& InN
 template <>
 UMovieSceneSection* FMovieSceneTrackPropertyRecorder<FColor>::AddSection(const FString& TrackDisplayName, UMovieScene* InMovieScene, const FGuid& InGuid, bool bSetDefault)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<FColor>::AddSection);
 	FName TrackName = *Binding.GetPropertyPath();
 	UMovieSceneColorTrack* Track = InMovieScene->FindTrack<UMovieSceneColorTrack>(InGuid, TrackName);
 	if (!Track)
@@ -781,6 +802,7 @@ void FMovieSceneTrackPropertyRecorder<FColor>::PostCreate(IMovieSceneTrackRecord
 template <>
 void FMovieSceneTrackPropertyRecorder<FColor>::AddKeysToSection(UMovieSceneSection* InSection, const TArray<FPropertyKey<FColor>>& InKeys)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<FColor>::AddKeysToSection);
 	TArray<FFrameNumber> Times;
 	Times.SetNum(InKeys.Num());
 	TArray<FMovieSceneFloatValue> RedValues, GreenValues, BlueValues, AlphaValues;
@@ -808,6 +830,7 @@ void FMovieSceneTrackPropertyRecorder<FColor>::AddKeysToSection(UMovieSceneSecti
 template <>
 void FMovieSceneTrackPropertyRecorder<FColor>::ReduceKeys(UMovieSceneSection* InSection, float ReduceKeysTolerance)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<FColor>::ReduceKeys);
 	TArrayView<FMovieSceneFloatChannel*> FloatChannels = InSection->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
 
 	FKeyDataOptimizationParams Params;
@@ -879,6 +902,7 @@ void FMovieSceneTrackPropertyRecorder<FColor>::SetDefaultValue(UMovieSceneSectio
 template<>
 bool FMovieSceneTrackPropertyRecorder<FColor>::OpenSerializer(const FString& InObjectName, const FName& InPropertyName, const FString& InTrackDisplayName, const FGuid& InGuid)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<FColor>::OpenSerializer);
 	FName SerializedType("Property");
 	FFrameRate   TickResolution = MovieSceneSection->GetTypedOuter<UMovieScene>()->GetTickResolution();
 	FPropertyFileHeader Header(TickResolution, SerializedType, InGuid);
@@ -899,6 +923,7 @@ bool FMovieSceneTrackPropertyRecorder<FColor>::OpenSerializer(const FString& InO
 template <>
 bool FMovieSceneTrackPropertyRecorder<FColor>::LoadRecordedFile(const FString& FileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap, TFunction<void()> InCompletionCallback)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<FColor>::LoadRecordedFile);
 	bool bFileExists = Serializer.DoesFileExist(FileName);
 	if (bFileExists)
 	{
@@ -958,6 +983,7 @@ bool FMovieSceneTrackPropertyRecorder<FLinearColor>::ShouldAddNewKey(const FLine
 template <>
 UMovieSceneSection* FMovieSceneTrackPropertyRecorder<FLinearColor>::AddSection(const FString& TrackDisplayName, UMovieScene* InMovieScene, const FGuid& InGuid, bool bSetDefault)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<FLinearColor>::AddSection);
 	FName TrackName = *Binding.GetPropertyPath();
 	UMovieSceneColorTrack* Track = InMovieScene->FindTrack<UMovieSceneColorTrack>(InGuid, TrackName);
 	if (!Track)
@@ -1003,6 +1029,7 @@ void FMovieSceneTrackPropertyRecorder<FLinearColor>::PostCreate(IMovieSceneTrack
 template <>
 void FMovieSceneTrackPropertyRecorder<FLinearColor>::AddKeysToSection(UMovieSceneSection* InSection, const TArray<FPropertyKey<FLinearColor>>& InKeys)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<FLinearColor>::AddKeysToSection);
 	TArray<FFrameNumber> Times;
 	Times.SetNum(InKeys.Num());
 	TArray<FMovieSceneFloatValue> RedValues, GreenValues, BlueValues, AlphaValues;
@@ -1028,6 +1055,7 @@ void FMovieSceneTrackPropertyRecorder<FLinearColor>::AddKeysToSection(UMovieScen
 template <>
 void FMovieSceneTrackPropertyRecorder<FLinearColor>::ReduceKeys(UMovieSceneSection* InSection, float ReduceKeysTolerance)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<FLinearColor>::ReduceKeys);
 	TArrayView<FMovieSceneFloatChannel*> FloatChannels = InSection->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
 
 	FKeyDataOptimizationParams Params;
@@ -1121,6 +1149,7 @@ bool FMovieSceneTrackPropertyRecorder<FLinearColor>::OpenSerializer(const FStrin
 template <>
 bool FMovieSceneTrackPropertyRecorder<FLinearColor>::LoadRecordedFile(const FString& FileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap, TFunction<void()> InCompletionCallback)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<FLinearColor>::LoadRecordedFile);
 /*
 	bool bFileExists = Serializer.DoesFileExist(FileName);
 	if (bFileExists)
@@ -1182,6 +1211,7 @@ bool FMovieSceneTrackPropertyRecorder<FVector3f>::ShouldAddNewKey(const FVector3
 template <>
 UMovieSceneSection* FMovieSceneTrackPropertyRecorder<FVector3f>::AddSection(const FString& TrackDisplayName, UMovieScene* InMovieScene, const FGuid& InGuid, bool bSetDefault)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<FVector3f>::AddSection);
 	FName TrackName = *Binding.GetPropertyPath();
 	UMovieSceneFloatVectorTrack* Track = InMovieScene->FindTrack<UMovieSceneFloatVectorTrack>(InGuid, TrackName);
 	if (!Track)
@@ -1226,6 +1256,7 @@ void FMovieSceneTrackPropertyRecorder<FVector3f>::PostCreate(IMovieSceneTrackRec
 template <>
 void FMovieSceneTrackPropertyRecorder<FVector3f>::AddKeysToSection(UMovieSceneSection* InSection, const TArray<FPropertyKey<FVector3f>>& InKeys)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<FVector3f>::AddKeysToSection);
 	TArray<FFrameNumber> Times;
 	Times.SetNum(InKeys.Num());
 	TArray<FMovieSceneFloatValue> XValues, YValues, ZValues;
@@ -1248,6 +1279,7 @@ void FMovieSceneTrackPropertyRecorder<FVector3f>::AddKeysToSection(UMovieSceneSe
 template <>
 void FMovieSceneTrackPropertyRecorder<FVector3f>::ReduceKeys(UMovieSceneSection* InSection, float ReduceKeysTolerance)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<FVector3f>::ReduceKeys);
 	TArrayView<FMovieSceneFloatChannel*> FloatChannels = InSection->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
 
 	FKeyDataOptimizationParams Params;
@@ -1292,6 +1324,7 @@ void FMovieSceneTrackPropertyRecorder<FVector3f>::SetDefaultValue(UMovieSceneSec
 template<>
 bool FMovieSceneTrackPropertyRecorder<FVector3f>::OpenSerializer(const FString& InObjectName, const FName& InPropertyName, const FString& InTrackDisplayName, const FGuid& InGuid)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<FVector3f>::OpenSerializer);
 	FName SerializedType("Property");
 	FFrameRate   TickResolution = MovieSceneSection->GetTypedOuter<UMovieScene>()->GetTickResolution();
 	FPropertyFileHeader Header(TickResolution, SerializedType, InGuid);
@@ -1313,6 +1346,7 @@ bool FMovieSceneTrackPropertyRecorder<FVector3f>::OpenSerializer(const FString& 
 template <>
 bool FMovieSceneTrackPropertyRecorder<FVector3f>::LoadRecordedFile(const FString& FileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap, TFunction<void()> InCompletionCallback)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<FVector3f>::LoadRecordedFile);
 	bool bFileExists = Serializer.DoesFileExist(FileName);
 	if (bFileExists)
 	{
@@ -1372,6 +1406,7 @@ bool FMovieSceneTrackPropertyRecorder<FVector3d>::ShouldAddNewKey(const FVector3
 template <>
 UMovieSceneSection* FMovieSceneTrackPropertyRecorder<FVector3d>::AddSection(const FString& TrackDisplayName, UMovieScene* InMovieScene, const FGuid& InGuid, bool bSetDefault)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<FVector3d>::AddSection);
 	FName TrackName = *Binding.GetPropertyPath();
 	UMovieSceneDoubleVectorTrack* Track = InMovieScene->FindTrack<UMovieSceneDoubleVectorTrack>(InGuid, TrackName);
 	if (!Track)
@@ -1416,6 +1451,7 @@ void FMovieSceneTrackPropertyRecorder<FVector3d>::PostCreate(IMovieSceneTrackRec
 template <>
 void FMovieSceneTrackPropertyRecorder<FVector3d>::AddKeysToSection(UMovieSceneSection* InSection, const TArray<FPropertyKey<FVector3d>>& InKeys)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<FVector3d>::AddKeysToSection);
 	TArray<FFrameNumber> Times;
 	Times.SetNum(InKeys.Num());
 	TArray<FMovieSceneDoubleValue> XValues, YValues, ZValues;
@@ -1438,6 +1474,7 @@ void FMovieSceneTrackPropertyRecorder<FVector3d>::AddKeysToSection(UMovieSceneSe
 template <>
 void FMovieSceneTrackPropertyRecorder<FVector3d>::ReduceKeys(UMovieSceneSection* InSection, float ReduceKeysTolerance)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<FVector3d>::ReduceKeys);
 	TArrayView<FMovieSceneDoubleChannel*> DoubleChannels = InSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
 
 	FKeyDataOptimizationParams Params;
@@ -1482,6 +1519,7 @@ void FMovieSceneTrackPropertyRecorder<FVector3d>::SetDefaultValue(UMovieSceneSec
 template<>
 bool FMovieSceneTrackPropertyRecorder<FVector3d>::OpenSerializer(const FString& InObjectName, const FName& InPropertyName, const FString& InTrackDisplayName, const FGuid& InGuid)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<FVector3d>::OpenSerializer);
 	FName SerializedType("Property");
 	FFrameRate   TickResolution = MovieSceneSection->GetTypedOuter<UMovieScene>()->GetTickResolution();
 	FPropertyFileHeader Header(TickResolution, SerializedType, InGuid);
@@ -1503,6 +1541,7 @@ bool FMovieSceneTrackPropertyRecorder<FVector3d>::OpenSerializer(const FString& 
 template <>
 bool FMovieSceneTrackPropertyRecorder<FVector3d>::LoadRecordedFile(const FString& FileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap, TFunction<void()> InCompletionCallback)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<FVector3d>::LoadRecordedFile);
 	bool bFileExists = Serializer.DoesFileExist(FileName);
 	if (bFileExists)
 	{
@@ -1562,6 +1601,7 @@ bool FMovieSceneTrackPropertyRecorder<int32>::ShouldAddNewKey(const int32& InNew
 template <>
 UMovieSceneSection* FMovieSceneTrackPropertyRecorder<int32>::AddSection(const FString& TrackDisplayName, UMovieScene* InMovieScene, const FGuid& InGuid, bool bSetDefault)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<int32>::AddSection);
 	FName TrackName = *Binding.GetPropertyPath();
 	UMovieSceneIntegerTrack* Track = InMovieScene->FindTrack<UMovieSceneIntegerTrack>(InGuid, TrackName);
 	if (!Track)
@@ -1611,6 +1651,7 @@ void FMovieSceneTrackPropertyRecorder<int32>::PostCreate(IMovieSceneTrackRecorde
 template <>
 void FMovieSceneTrackPropertyRecorder<int32>::AddKeysToSection(UMovieSceneSection* InSection, const TArray<FPropertyKey<int32>>& InKeys)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<int32>::AddKeysToSection);
 	TArray<FFrameNumber> Times;
 	Times.SetNum(InKeys.Num());
 	TArray<int32> Values;
@@ -1657,6 +1698,7 @@ void FMovieSceneTrackPropertyRecorder<int32>::SetDefaultValue(UMovieSceneSection
 template<>
 bool FMovieSceneTrackPropertyRecorder<int32>::OpenSerializer(const FString& InObjectName, const FName& InPropertyName, const FString& InTrackDisplayName, const FGuid& InGuid)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<int32>::OpenSerializer);
 	FName SerializedType("Property");
 	FFrameRate   TickResolution = MovieSceneSection->GetTypedOuter<UMovieScene>()->GetTickResolution();
 	FPropertyFileHeader Header(TickResolution, SerializedType, InGuid);
@@ -1677,6 +1719,7 @@ bool FMovieSceneTrackPropertyRecorder<int32>::OpenSerializer(const FString& InOb
 template <>
 bool FMovieSceneTrackPropertyRecorder<int32>::LoadRecordedFile(const FString& FileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap, TFunction<void()> InCompletionCallback)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<int32>::LoadRecordedFile);
 	bool bFileExists = Serializer.DoesFileExist(FileName);
 	if (bFileExists)
 	{
@@ -1741,6 +1784,7 @@ bool FMovieSceneTrackPropertyRecorder<FString>::ShouldAddNewKey(const FString& I
 template <>
 UMovieSceneSection* FMovieSceneTrackPropertyRecorder<FString>::AddSection(const FString& TrackDisplayName, UMovieScene* InMovieScene, const FGuid& InGuid, bool bSetDefault)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<FString>::AddSection);
 	FName TrackName = *Binding.GetPropertyPath();
 	UMovieSceneStringTrack* Track = InMovieScene->FindTrack<UMovieSceneStringTrack>(InGuid, TrackName);
 	if (!Track)
@@ -1790,6 +1834,7 @@ void FMovieSceneTrackPropertyRecorder<FString>::PostCreate(IMovieSceneTrackRecor
 template <>
 void FMovieSceneTrackPropertyRecorder<FString>::AddKeysToSection(UMovieSceneSection* InSection, const TArray<FPropertyKey<FString>>& InKeys)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<FString>::AddKeysToSection);
 	TArray<FFrameNumber> Times;
 	Times.SetNum(InKeys.Num());
 	TArray<FString> Values;
@@ -1836,6 +1881,7 @@ void FMovieSceneTrackPropertyRecorder<FString>::SetDefaultValue(UMovieSceneSecti
 template<>
 bool FMovieSceneTrackPropertyRecorder<FString>::OpenSerializer(const FString& InObjectName, const FName& InPropertyName, const FString& InTrackDisplayName, const FGuid& InGuid)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<FString>::OpenSerializer);
 	FName SerializedType("Property");
 	FFrameRate   TickResolution = MovieSceneSection->GetTypedOuter<UMovieScene>()->GetTickResolution();
 	FPropertyFileHeader Header(TickResolution, SerializedType, InGuid);
@@ -1856,6 +1902,7 @@ bool FMovieSceneTrackPropertyRecorder<FString>::OpenSerializer(const FString& In
 template <>
 bool FMovieSceneTrackPropertyRecorder<FString>::LoadRecordedFile(const FString& FileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap, TFunction<void()> InCompletionCallback)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(FMovieSceneTrackPropertyRecorder<FString>::LoadRecordedFile);
 	bool bFileExists = Serializer.DoesFileExist(FileName);
 	if (bFileExists)
 	{

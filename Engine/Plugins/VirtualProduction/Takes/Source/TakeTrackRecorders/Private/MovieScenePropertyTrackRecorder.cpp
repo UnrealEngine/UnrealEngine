@@ -3,6 +3,7 @@
 #include "TrackRecorders/MovieScenePropertyTrackRecorder.h"
 #include "UObject/UnrealType.h"
 #include "MovieSceneCommonHelpers.h"
+#include "Trace/TakeTrackRecordersTracing.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieScenePropertyTrackRecorder)
 
@@ -111,6 +112,7 @@ UMovieSceneTrackRecorder* FMovieScenePropertyTrackRecorderFactory::CreateTrackRe
 
 void UMovieScenePropertyTrackRecorder::CreateTrackImpl()
 {
+ 	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieScenePropertyTrackRecorder::CreateTrackImpl);
  	FTrackInstancePropertyBindings Binding(PropertyToRecord, PropertyToRecord.ToString());
  	FProperty* Property = Binding.GetProperty(*ObjectToRecord);
  	if (Property != nullptr)
@@ -172,21 +174,25 @@ void UMovieScenePropertyTrackRecorder::CreateTrackImpl()
 
 void UMovieScenePropertyTrackRecorder::SetSectionStartTimecodeImpl(const FTimecode& InSectionStartTimecode, const FFrameNumber& InSectionFirstFrame)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieScenePropertyTrackRecorder::SetSectionStartTimecodeImpl);
 	PropertyRecorder->SetSectionStartTimecode(InSectionStartTimecode, InSectionFirstFrame);
 }
 
 void UMovieScenePropertyTrackRecorder::FinalizeTrackImpl()
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieScenePropertyTrackRecorder::FinalizeTrackImpl);
 	PropertyRecorder->Finalize(ObjectToRecord.Get());
 }
 
 void UMovieScenePropertyTrackRecorder::RecordSampleImpl(const FQualifiedFrameTime& CurrentTime)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieScenePropertyTrackRecorder::RecordSampleImpl);
 	PropertyRecorder->Record(ObjectToRecord.Get(), CurrentTime);
 }
 
 bool UMovieScenePropertyTrackRecorder::LoadRecordedFile(const FString& InFileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap, TFunction<void()> InCompletionCallback)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieScenePropertyTrackRecorder::LoadRecordedFile);
 	if (PropertyRecorder)
 	{
 		return PropertyRecorder->LoadRecordedFile(InFileName, InMovieScene, ActorGuidToActorMap, InCompletionCallback);

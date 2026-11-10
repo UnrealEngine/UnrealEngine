@@ -10,6 +10,7 @@
 #include "TakeRecorderSource.h"
 #include "TakeRecorderSources.h"
 #include "TakesCoreLog.h"
+#include "Trace/TakeTrackRecordersTracing.h"
 #include "TakesUtils.h"
 #include "Tracks/MovieSceneActorReferenceTrack.h"
 #include "ITakeRecorderSourcesManager.h"
@@ -51,6 +52,7 @@ void UMovieSceneActorReferenceTrackRecorder::CreateBinding(const FName& InProper
 
 void UMovieSceneActorReferenceTrackRecorder::CreateTrackImpl()
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneActorReferenceTrackRecorder::CreateTrackImpl);
 	bSetFirstKey = true;
 
 	check(PropertyBinding.IsValid())
@@ -100,6 +102,7 @@ void UMovieSceneActorReferenceTrackRecorder::CreateTrackImpl()
 
 void UMovieSceneActorReferenceTrackRecorder::RecordSampleImpl(const FQualifiedFrameTime& CurrentTime)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneActorReferenceTrackRecorder::RecordSampleImpl);
 	if (!MovieSceneSection.IsValid())
 	{
 		return;
@@ -145,6 +148,7 @@ void UMovieSceneActorReferenceTrackRecorder::RecordSampleImpl(const FQualifiedFr
 
 void UMovieSceneActorReferenceTrackRecorder::FinalizeTrackImpl()
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneActorReferenceTrackRecorder::FinalizeTrackImpl);
 	bIsRecording = false;
 	
 	if (!MovieSceneSection.IsValid())
@@ -167,6 +171,7 @@ void UMovieSceneActorReferenceTrackRecorder::FinalizeTrackImpl()
 
 void UMovieSceneActorReferenceTrackRecorder::RemoveRedundantTracks()
 {
+		UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneActorReferenceTrackRecorder::RemoveRedundantTracks);
 		if (!ObjectToRecord.IsValid() || !MovieSceneSection.IsValid() || !PropertyBinding.IsValid() || !MovieScene.IsValid())
 		{
 			return;
@@ -247,6 +252,7 @@ void UMovieSceneActorReferenceTrackRecorder::RemoveRedundantTracks()
 
 FMovieSceneActorReferenceKey UMovieSceneActorReferenceTrackRecorder::ActorToReferenceKey(AActor* InActor) const
 {	
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneActorReferenceTrackRecorder::ActorToReferenceKey);
 	if (InActor != nullptr)
 	{
 		ULevelSequence* RootLevelSequence = OwningTakeRecorderSource->GetRootLevelSequence();

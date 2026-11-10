@@ -2,6 +2,7 @@
 
 #include "TrackRecorders/MovieSceneVisibilityTrackRecorder.h"
 #include "TakesCoreLog.h"
+#include "Trace/TakeTrackRecordersTracing.h"
 #include "Components/SceneComponent.h"
 #include "GameFramework/Actor.h"
 #include "KeyParams.h"
@@ -38,6 +39,7 @@ UMovieSceneTrackRecorder* FMovieSceneVisibilityTrackRecorderFactory::CreateTrack
 
 void UMovieSceneVisibilityTrackRecorder::CreateTrackImpl()
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneVisibilityTrackRecorder::CreateTrackImpl);
 	bSetFirstKey = true;
 
 	UMovieSceneVisibilityTrack* VisibilityTrack = MovieScene->FindTrack<UMovieSceneVisibilityTrack>(ObjectGuid);
@@ -86,6 +88,7 @@ void UMovieSceneVisibilityTrackRecorder::CreateTrackImpl()
 
 void UMovieSceneVisibilityTrackRecorder::RecordSampleImpl(const FQualifiedFrameTime& CurrentTime)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneVisibilityTrackRecorder::RecordSampleImpl);
 	if (!MovieSceneSection.IsValid())
 	{
 		return;
@@ -129,6 +132,7 @@ void UMovieSceneVisibilityTrackRecorder::RecordSampleImpl(const FQualifiedFrameT
 
 void UMovieSceneVisibilityTrackRecorder::FinalizeTrackImpl()
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneVisibilityTrackRecorder::FinalizeTrackImpl);
 	if (!MovieSceneSection.IsValid())
 	{
 		return;
@@ -151,6 +155,7 @@ void UMovieSceneVisibilityTrackRecorder::FinalizeTrackImpl()
 
 void UMovieSceneVisibilityTrackRecorder::RemoveRedundantTracks()
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneVisibilityTrackRecorder::RemoveRedundantTracks);
 	FTrackRecorderSettings TrackRecorderSettings = OwningTakeRecorderSource->GetTrackRecorderSettings();
 
 	FMovieSceneBoolChannel* Channel = MovieSceneSection.Get()->GetChannelProxy().GetChannel<FMovieSceneBoolChannel>(0);

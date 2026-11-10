@@ -5,12 +5,14 @@
 #include "GameFramework/Actor.h"
 #include "Components/SceneComponent.h"
 #include "UObject/NameTypes.h"
+#include "Trace/TakeTrackRecordersTracing.h"
 
 namespace UE::TakeTrackRecordersUtils::Private
 {
 
 USceneComponent* GetAttachment(USceneComponent* InComponent, FName& SocketName, FName& ComponentName)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(TakeTrackRecordersUtils::GetAttachment);
 	USceneComponent* AttachedComponent = nullptr;
 	SocketName = NAME_None;
 	ComponentName = NAME_None;

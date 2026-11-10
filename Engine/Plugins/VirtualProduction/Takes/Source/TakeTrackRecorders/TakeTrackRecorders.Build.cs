@@ -17,7 +17,8 @@ public class TakeTrackRecorders : ModuleRules
 				"TimeManagement",
 				"SequenceRuntimeRecorder", // For FTimecodeBoneMethod and ETimecodeBoneMode
 				"SerializedRecorderInterface",
-				"LevelSequence"
+				"LevelSequence",
+				"TraceLog"
             }
         );
 

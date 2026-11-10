@@ -28,6 +28,7 @@
 #include "UObject/UObjectBaseUtility.h"
 #include "NamingTokenData.h"
 #include "NamingTokens/TakeRecorderNamingTokensContext.h"
+#include "Trace/TakeTrackRecordersTracing.h"
 
 #if WITH_EDITOR
 #include "AnimationRecorder.h"
@@ -162,6 +163,7 @@ UMovieSceneTrackRecorder* FMovieSceneAnimationTrackRecorderFactory::CreateTrackR
 
 UAnimSequence* UMovieSceneAnimationTrackRecorder::CreateAnimationAssetAndSequence(const AActor* Actor, const FDirectoryPath& AnimationDirectory)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneAnimationTrackRecorder::CreateAnimationAssetAndSequence);
 	TStrongObjectPtr<USkeletalMeshComponent> StrongSkeletalMeshComponent = SkeletalMeshComponent.Pin();
 	if (!StrongSkeletalMeshComponent.IsValid())
 	{
@@ -282,6 +284,7 @@ FFrameNumber UMovieSceneAnimationTrackRecorder::ToDisplayFrame(FFrameNumber InTi
 
 void UMovieSceneAnimationTrackRecorder::CreateTrackImpl()
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneAnimationTrackRecorder::CreateTrackImpl);
 	if (MovieScene.IsValid())
 	{
 		if (TStrongObjectPtr<UObject> StrongObjectToRecord = ObjectToRecord.Pin())
@@ -364,6 +367,7 @@ void UMovieSceneAnimationTrackRecorder::CreateTrackImpl()
 
 void UMovieSceneAnimationTrackRecorder::StopRecordingImpl()
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneAnimationTrackRecorder::StopRecordingImpl);
 	AnimationSerializer.Close();
 
 	const UMovieSceneSection* const Section = GetMovieSceneSection();
@@ -382,6 +386,7 @@ void UMovieSceneAnimationTrackRecorder::StopRecordingImpl()
 
 EMovieSceneTrackRecorderPauseResult UMovieSceneAnimationTrackRecorder::PauseRecordingImpl(const FTimecode& InPauseTimecode, const FFrameNumber& InPauseFrame)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneAnimationTrackRecorder::PauseRecordingImpl);
 	// The animation serializer is deliberately left open across the pause: only the opening section recording
 	// uses it, and reopening it would truncate everything written before the pause.
 	StopSectionRecording(InPauseFrame);
@@ -420,6 +425,7 @@ bool UMovieSceneAnimationTrackRecorder::HandleTargetReplacedOnResume(UObject* In
 
 void UMovieSceneAnimationTrackRecorder::FinalizeTrackImpl()
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneAnimationTrackRecorder::FinalizeTrackImpl);
 	for (FSkeletalAnimationSectionRecording& SectionRecording : SectionRecordings)
 	{
 		UMovieSceneSkeletalAnimationSection* const Section = SectionRecording.Section.Get();
@@ -505,6 +511,7 @@ void UMovieSceneAnimationTrackRecorder::FinalizeTrackImpl()
 
 void UMovieSceneAnimationTrackRecorder::CancelTrackImpl()
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneAnimationTrackRecorder::CancelTrackImpl);
 	TArray<UObject*> AssetsToCleanUp;
 	for (const FSkeletalAnimationSectionRecording& SectionRecording : SectionRecordings)
 	{
@@ -535,6 +542,7 @@ void UMovieSceneAnimationTrackRecorder::CancelTrackImpl()
 
 void UMovieSceneAnimationTrackRecorder::RecordSampleImpl(const FQualifiedFrameTime& CurrentTime)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneAnimationTrackRecorder::RecordSampleImpl);
 	// The animation recorder does most of the work here
 	//  Note we wait for first tick so that we can make sure all of the attach tracks are set up .
 	float CurrentSeconds = CurrentTime.AsSeconds();
@@ -667,6 +675,7 @@ void UMovieSceneAnimationTrackRecorder::RecordSampleImpl(const FQualifiedFrameTi
 
 bool UMovieSceneAnimationTrackRecorder::CreateSectionRecording(FFrameNumber InStartFrame)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneAnimationTrackRecorder::CreateSectionRecording);
 	if (!MovieScene.IsValid() || !AnimTrack.IsValid() || !SkeletalMeshComponent.IsValid())
 	{
 		return false;
@@ -724,6 +733,7 @@ bool UMovieSceneAnimationTrackRecorder::CreateSectionRecording(FFrameNumber InSt
 
 void UMovieSceneAnimationTrackRecorder::StartSectionRecording(FFrameNumber InStartFrame)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneAnimationTrackRecorder::StartSectionRecording);
 	if (SectionRecordings.Num() == 0)
 	{
 		return;
@@ -907,6 +917,7 @@ void UMovieSceneAnimationTrackRecorder::StartSectionRecording(FFrameNumber InSta
 
 void UMovieSceneAnimationTrackRecorder::StopSectionRecording(FFrameNumber InEndFrame)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneAnimationTrackRecorder::StopSectionRecording);
 	const int32 SectionIndex = GetActiveSectionRecordingIndex();
 	if (SectionIndex == INDEX_NONE)
 	{
@@ -925,6 +936,7 @@ void UMovieSceneAnimationTrackRecorder::StopSectionRecording(FFrameNumber InEndF
 
 void UMovieSceneAnimationTrackRecorder::FinishSectionRecorder(FSkeletalAnimationSectionRecording& SectionRecording)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneAnimationTrackRecorder::FinishSectionRecorder);
 	// Finishing is what restores the component's LOD and animation tick overrides that Init cached. Skipping it leaks those onto a live component.
 	if (!SectionRecording.Recorder.IsValid())
 	{
@@ -977,6 +989,7 @@ bool UMovieSceneAnimationTrackRecorder::CanStartSectionRecording() const
 
 bool UMovieSceneAnimationTrackRecorder::HasRecordingBecomeInvalid(FFrameNumber InCurrentFrame) const
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneAnimationTrackRecorder::HasRecordingBecomeInvalid);
 	// Early-out if there is no active section recording to avoid unnecessarily checking for skeleton changes
 	const int32 SectionIndex = GetActiveSectionRecordingIndex();
 	if (SectionIndex == INDEX_NONE)
@@ -1039,6 +1052,7 @@ bool UMovieSceneAnimationTrackRecorder::HasRecordingBecomeInvalid(FFrameNumber I
 
 void UMovieSceneAnimationTrackRecorder::CreateAnimTrack()
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneAnimationTrackRecorder::CreateAnimTrack);
 	UMovieSceneAnimationTrackRecorderSettings* AnimSettings = CastChecked<UMovieSceneAnimationTrackRecorderSettings>(Settings.Get());
 
 	// Find or create the track up front: every recorded section is added to this one track.
@@ -1079,6 +1093,7 @@ void UMovieSceneAnimationTrackRecorder::CreateAnimTrack()
 
 void UMovieSceneAnimationTrackRecorder::RemoveRootMotion()
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneAnimationTrackRecorder::RemoveRootMotion);
 	for (const FSkeletalAnimationSectionRecording& SectionRecording : SectionRecordings)
 	{
 		// A section that kept its root bone plays its own root motion, which root lock would discard.
@@ -1113,6 +1128,7 @@ void UMovieSceneAnimationTrackRecorder::ProcessRecordedTimes(const FString& Hour
 }
 void UMovieSceneAnimationTrackRecorder::ProcessRecordedTimes(const FProcessRecordedTimeParams& InParams)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneAnimationTrackRecorder::ProcessRecordedTimes);
 	UMovieSceneAnimationTrackRecorderSettings* AnimSettings = CastChecked<UMovieSceneAnimationTrackRecorderSettings>(Settings.Get());
 
 	// Each section carries its own recorded times, so each needs its own timecode pass.
@@ -1127,6 +1143,7 @@ void UMovieSceneAnimationTrackRecorder::ProcessRecordedTimes(const FProcessRecor
 
 bool UMovieSceneAnimationTrackRecorder::LoadRecordedFile(const FString& FileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap,  TFunction<void()> InCompletionCallback)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneAnimationTrackRecorder::LoadRecordedFile);
 	bool bFileExists = AnimationSerializer.DoesFileExist(FileName);
 	if (bFileExists)
 	{

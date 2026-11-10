@@ -12,6 +12,7 @@
 #include "MovieSceneSequence.h"
 #include "MovieSceneSpawnableAnnotation.h"
 #include "TrackRecorders/IMovieSceneTrackRecorderHost.h"
+#include "Trace/TakeTrackRecordersTracing.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneSpawnTrackRecorder)
 
@@ -51,6 +52,7 @@ bool FMovieSceneSpawnTrackRecorderFactory::CanRecordObject(UObject* InObjectToRe
 
 void UMovieSceneSpawnTrackRecorder::CreateTrackImpl()
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneSpawnTrackRecorder::CreateTrackImpl);
 	UMovieSceneSequence* Sequence = MovieScene->GetTypedOuter<UMovieSceneSequence>();
 	if (!Sequence)
 	{
@@ -113,6 +115,7 @@ void UMovieSceneSpawnTrackRecorder::CreateTrackImpl()
 
 void UMovieSceneSpawnTrackRecorder::FinalizeTrackImpl()
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneSpawnTrackRecorder::FinalizeTrackImpl);
 	if (!MovieSceneSection.IsValid())
 	{
 		return;
@@ -143,6 +146,7 @@ void UMovieSceneSpawnTrackRecorder::FinalizeTrackImpl()
 
 void UMovieSceneSpawnTrackRecorder::RecordSampleImpl(const FQualifiedFrameTime& CurrentTime)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneSpawnTrackRecorder::RecordSampleImpl);
 	if (!MovieSceneSection.IsValid())
 	{
 		return;
@@ -174,6 +178,7 @@ void UMovieSceneSpawnTrackRecorder::RecordSampleImpl(const FQualifiedFrameTime& 
 
 bool UMovieSceneSpawnTrackRecorder::LoadRecordedFile(const FString& FileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap, TFunction<void()> InCompletionCallback)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneSpawnTrackRecorder::LoadRecordedFile);
 	bool bFileExists = SpawnSerializer.DoesFileExist(FileName);
 	if (bFileExists)
 	{
@@ -243,6 +248,7 @@ bool UMovieSceneSpawnTrackRecorder::LoadRecordedFile(const FString& FileName, UM
 
 EMovieSceneTrackRecorderPauseResult UMovieSceneSpawnTrackRecorder::PauseRecordingImpl(const FTimecode& InPauseTimecode, const FFrameNumber& InPauseFrame)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneSpawnTrackRecorder::PauseRecordingImpl);
 	if (ShouldDespawnOnPause())
 	{
 		AddSpawnKey(InPauseFrame, false);
@@ -252,6 +258,7 @@ EMovieSceneTrackRecorderPauseResult UMovieSceneSpawnTrackRecorder::PauseRecordin
 
 void UMovieSceneSpawnTrackRecorder::ResumeRecordingImpl(const FTimecode& InResumeTimecode, const FFrameNumber& InResumeFrame)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneSpawnTrackRecorder::ResumeRecordingImpl);
 	// Only add a resume key if one or more spawn keys have been added this take. The cvar and setting are deliberately not checked here, so a change
 	// to either during a pause cannot leave the actor recorded as despawned.
 	if (bHasSpawnKey)
@@ -277,6 +284,7 @@ bool UMovieSceneSpawnTrackRecorder::ShouldDespawnOnPause() const
 
 void UMovieSceneSpawnTrackRecorder::AddSpawnKey(const FFrameNumber& InFrame, bool bInSpawnValue)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneSpawnTrackRecorder::AddSpawnKey);
 	if (!MovieSceneSection.IsValid())
 	{
 		return;

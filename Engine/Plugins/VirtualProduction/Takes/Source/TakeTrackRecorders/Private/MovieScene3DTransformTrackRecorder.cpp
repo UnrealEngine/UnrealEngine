@@ -25,6 +25,7 @@
 #include "Engine/SkinnedAsset.h"
 #include "Sections/MovieSceneSkeletalAnimationSection.h"
 #include "UObject/StrongObjectPtr.h"
+#include "Trace/TakeTrackRecordersTracing.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieScene3DTransformTrackRecorder)
 
@@ -214,6 +215,7 @@ UMovieSceneTrackRecorder* FMovieScene3DTransformTrackRecorderFactory::CreateTrac
 
 void UMovieScene3DTransformTrackRecorder::CreateTrackImpl()
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieScene3DTransformTrackRecorder::CreateTrackImpl);
 	bWasAttached = false;
 	bSetFirstKey = true;
 	static const FName Transform("Transform");
@@ -270,6 +272,7 @@ bool UMovieScene3DTransformTrackRecorder::ShouldAddNewKey(const FTransform& Tran
 
 void UMovieScene3DTransformTrackRecorder::StopRecordingImpl()
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieScene3DTransformTrackRecorder::StopRecordingImpl);
 	TransformSerializer.Close();
 
 	// Close the final section here rather than at finalize so that PostProcessAnimationData sees every section's keys
@@ -279,6 +282,7 @@ void UMovieScene3DTransformTrackRecorder::StopRecordingImpl()
 
 void UMovieScene3DTransformTrackRecorder::FinalizeTrackImpl()
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieScene3DTransformTrackRecorder::FinalizeTrackImpl);
 	// Normally a no-op, as StopRecordingImpl closes the final section. Covers any path that finalizes without stopping.
 	CloseActiveSection();
 
@@ -356,6 +360,7 @@ void UMovieScene3DTransformTrackRecorder::FinalizeTrackImpl()
 
 void UMovieScene3DTransformTrackRecorder::FinalizeSection(FTransformSectionRecording& InOutSectionRecording, const FTrackRecorderSettings& InTrackRecorderSettings)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieScene3DTransformTrackRecorder::FinalizeSection);
 	TStrongObjectPtr<UMovieScene3DTransformSection> StrongSection = InOutSectionRecording.Section.Pin();
 	if (!StrongSection.IsValid())
 	{
@@ -536,6 +541,7 @@ void UMovieScene3DTransformTrackRecorder::FinalizeSection(FTransformSectionRecor
 
 void UMovieScene3DTransformTrackRecorder::RecordSampleImpl(const FQualifiedFrameTime& CurrentTime)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieScene3DTransformTrackRecorder::RecordSampleImpl);
 	// IsPaused guards against a direct call, as RecordSample already skips a paused recorder.
 	if (IsPaused() || !MovieSceneTrack.IsValid())
 	{
@@ -711,6 +717,7 @@ bool UMovieScene3DTransformTrackRecorder::ResolveTransformToRecord(FTransform& O
 //  Move root from animation from animation sequence to transform track IF we are removing root animation (which doesn't happen with dynamic spawned skelmeshes)
 void UMovieScene3DTransformTrackRecorder::PostProcessAnimationData(UMovieSceneAnimationTrackRecorder* AnimTrackRecorder)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieScene3DTransformTrackRecorder::PostProcessAnimationData);
 	// Post processing of animation data is only done at editor time.
 	// Runtime recording will handle this separately as it cannot use the FBufferedTransformKeys.
 #if WITH_EDITOR
@@ -762,6 +769,7 @@ void UMovieScene3DTransformTrackRecorder::PostProcessAnimationData(UMovieSceneAn
 
 TArray<UMovieScene3DTransformTrackRecorder::FRootMotionKey> UMovieScene3DTransformTrackRecorder::BuildAnimationRootMotionKeys(const UMovieSceneAnimationTrackRecorder& InAnimTrackRecorder) const
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieScene3DTransformTrackRecorder::BuildAnimationRootMotionKeys);
 	TArray<FRootMotionKey> RootMotionKeys;
 
 	if (!MovieScene.IsValid())
@@ -843,6 +851,7 @@ TArray<UMovieScene3DTransformTrackRecorder::FRootMotionKey> UMovieScene3DTransfo
 
 void UMovieScene3DTransformTrackRecorder::ApplyRootMotionToSection(FTransformSectionRecording& InOutSectionRecording, const TArray<FRootMotionKey>& InRootMotionKeys, const TRange<FFrameNumber>& InKeyRange) const
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieScene3DTransformTrackRecorder::ApplyRootMotionToSection);
 	// @todo: Known limitation. The recorded keys are replaced, or layered on, across the whole of InKeyRange. An animation section that kept
 	// its root bone provides no root motion, so if root removal changes between animation sections within one transform section, the recorded
 	// keys over the span that kept its root are lost. Root motion should only be applied over the spans that removed it.
@@ -913,6 +922,7 @@ void UMovieScene3DTransformTrackRecorder::ApplyRootMotionToSection(FTransformSec
 
 EMovieSceneTrackRecorderPauseResult UMovieScene3DTransformTrackRecorder::PauseRecordingImpl(const FTimecode& InPauseTimecode, const FFrameNumber& InPauseFrame)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieScene3DTransformTrackRecorder::PauseRecordingImpl);
 	// Flush the key held back by the ShouldAddNewKey de-duplication to avoid dropping the last sample before pause.
 	if (MovieSceneSection.IsValid() && PreviousFrame.IsSet())
 	{
@@ -925,6 +935,7 @@ EMovieSceneTrackRecorderPauseResult UMovieScene3DTransformTrackRecorder::PauseRe
 
 void UMovieScene3DTransformTrackRecorder::ResumeRecordingImpl(const FTimecode& InResumeTimecode, const FFrameNumber& InResumeFrame)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieScene3DTransformTrackRecorder::ResumeRecordingImpl);
 	if (!MovieSceneTrack.IsValid())
 	{
 		return;
@@ -964,6 +975,7 @@ bool UMovieScene3DTransformTrackRecorder::HandleTargetReplacedOnResume(UObject* 
 
 void UMovieScene3DTransformTrackRecorder::CancelTrackImpl()
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieScene3DTransformTrackRecorder::CancelTrackImpl);
 	if (TStrongObjectPtr<UMovieScene3DTransformTrack> StrongTrack = MovieSceneTrack.Pin())
 	{
 		// Every recorded section has been closed by now, so CancelTrack() has no current section to remove. Sections that were on the track
@@ -1000,6 +1012,7 @@ void UMovieScene3DTransformTrackRecorder::CloseActiveSection()
 
 bool UMovieScene3DTransformTrackRecorder::LoadRecordedFile(const FString& FileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap,  TFunction<void()> InCompletionCallback)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieScene3DTransformTrackRecorder::LoadRecordedFile);
 	bool bFileExists = TransformSerializer.DoesFileExist(FileName);
 	if (bFileExists)
 	{

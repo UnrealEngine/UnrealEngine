@@ -10,7 +10,7 @@
 #include "ActorSequenceInformation.h"
 #include "Components/SceneComponent.h"
 #include "HAL/IConsoleManager.h"
-#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Trace/TakeTrackRecordersTracing.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieScene3DAttachTrackRecorder)
 
@@ -104,17 +104,18 @@ bool FMovieScene3DAttachTrackRecorderFactory::CanCreateTrackRecorderForHost(cons
 
 void UMovieScene3DAttachTrackRecorder::RecordSampleImpl(const FQualifiedFrameTime& CurrentTime)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieScene3DAttachTrackRecorder::RecordSampleImpl);
 	const FFrameNumber CurrentFrame = CurrentTime.ConvertTo(MovieScene->GetTickResolution()).FloorToFrame();
 
 	// Separate scopes, as component recorders are far more numerous than actor ones.
 	if (IsRecordingComponent())
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UMovieScene3DAttachTrackRecorder::RecordComponentSample);
+		UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieScene3DAttachTrackRecorder::RecordComponentSample);
 		RecordAttachmentAtFrame(CurrentFrame, /* bInIsResume */ false);
 	}
 	else
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UMovieScene3DAttachTrackRecorder::RecordActorSample);
+		UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieScene3DAttachTrackRecorder::RecordActorSample);
 		RecordAttachmentAtFrame(CurrentFrame, /* bInIsResume */ false);
 	}
 }
@@ -136,6 +137,7 @@ void UMovieScene3DAttachTrackRecorder::EndCurrentSectionAtFrame(const FFrameNumb
 
 void UMovieScene3DAttachTrackRecorder::RecordAttachmentAtFrame(const FFrameNumber& InFrame, bool bInIsResume)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieScene3DAttachTrackRecorder::RecordAttachmentAtFrame);
 	USceneComponent* SceneComp = GetRecordRootComponent();
 
 	if (!SceneComp && bInIsResume)
@@ -271,8 +273,7 @@ void UMovieScene3DAttachTrackRecorder::RecordAttachmentAtFrame(const FFrameNumbe
 
 void UMovieScene3DAttachTrackRecorder::FinalizeTrackImpl()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UMovieScene3DAttachTrackRecorder::FinalizeTrackImpl);
-
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieScene3DAttachTrackRecorder::FinalizeTrackImpl);
 	FinalizeActiveSection();
 
 	for (const TWeakObjectPtr<UMovieScene3DAttachSection>& WeakSection : RecordedSections)
@@ -286,6 +287,7 @@ void UMovieScene3DAttachTrackRecorder::FinalizeTrackImpl()
 
 void UMovieScene3DAttachTrackRecorder::CancelTrackImpl()
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieScene3DAttachTrackRecorder::CancelTrackImpl);
 	// The base track recorder has no section of this recorder to remove, as GetMovieSceneSection is not implemented here.
 	UMovieScene3DAttachTrack* Track = AttachTrack.Get();
 	if (Track)
@@ -306,6 +308,7 @@ void UMovieScene3DAttachTrackRecorder::CancelTrackImpl()
 
 void UMovieScene3DAttachTrackRecorder::ResumeRecordingImpl(const FTimecode& InResumeTimecode, const FFrameNumber& InResumeFrame)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieScene3DAttachTrackRecorder::ResumeRecordingImpl);
 	RecordAttachmentAtFrame(InResumeFrame, /* bInIsResume */ true);
 }
 
@@ -354,6 +357,7 @@ void UMovieScene3DAttachTrackRecorder::SetCurrentSectionBinding(AActor* InAttach
 
 void UMovieScene3DAttachTrackRecorder::FinalizeActiveSection()
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieScene3DAttachTrackRecorder::FinalizeActiveSection);
 	USceneComponent* SceneComp = GetRecordRootComponent();
 	if (SceneComp)
 	{

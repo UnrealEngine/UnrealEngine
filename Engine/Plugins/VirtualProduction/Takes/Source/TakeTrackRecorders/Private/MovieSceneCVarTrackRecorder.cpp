@@ -6,6 +6,7 @@
 #include "MovieSceneFolder.h"
 #include "MovieSceneSection.h"
 #include "Sections/MovieSceneCVarSection.h"
+#include "Trace/TakeTrackRecordersTracing.h"
 #include "Templates/UnrealTemplate.h"
 #include "Tracks/MovieSceneCVarTrack.h"
 
@@ -57,12 +58,14 @@ void UMovieSceneCVarTrackRecorder::AddTrackToFolder(UMovieSceneFolder* InFolder)
 
 void UMovieSceneCVarTrackRecorder::PauseRecording()
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneCVarTrackRecorder::PauseRecording);
 	// Passing the cached start timecode back keeps it unchanged, as these callers have no timecode of their own to supply.
 	PauseRecording(StartTimecode.Timecode, LastSampledFrame);
 }
 
 void UMovieSceneCVarTrackRecorder::ResumeRecording()
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneCVarTrackRecorder::ResumeRecording);
 	ResumeRecording(StartTimecode.Timecode, LastSampledFrame);
 }
 
@@ -74,6 +77,7 @@ void UMovieSceneCVarTrackRecorder::SetValueGetter(FCVarValueGetter InValueGetter
 
 void UMovieSceneCVarTrackRecorder::CreateTrackImpl()
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneCVarTrackRecorder::CreateTrackImpl);
 	// The CVar to Record must be set before CreateTrack is called.
 	if (CVarPtr == nullptr)
 	{
@@ -95,6 +99,7 @@ void UMovieSceneCVarTrackRecorder::CreateTrackImpl()
 
 void UMovieSceneCVarTrackRecorder::RecordSampleImpl(const FQualifiedFrameTime& CurrentTime)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneCVarTrackRecorder::RecordSampleImpl);
 	if (!CVarTrack.IsValid() || !MovieScene.IsValid() || CVarPtr == nullptr)
 	{
 		return;
@@ -135,6 +140,7 @@ void UMovieSceneCVarTrackRecorder::RecordSampleImpl(const FQualifiedFrameTime& C
 
 EMovieSceneTrackRecorderPauseResult UMovieSceneCVarTrackRecorder::PauseRecordingImpl(const FTimecode& InPauseTimecode, const FFrameNumber& InPauseFrame)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneCVarTrackRecorder::PauseRecordingImpl);
 	// The open section already ends at the last sample. Dropping it here makes the first sample after resuming open a new
 	// section, so the paused period is left as a gap rather than holding the value across it.
 	ActiveCVarSection.Reset();
@@ -143,11 +149,13 @@ EMovieSceneTrackRecorderPauseResult UMovieSceneCVarTrackRecorder::PauseRecording
 
 void UMovieSceneCVarTrackRecorder::FinalizeTrackImpl()
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneCVarTrackRecorder::FinalizeTrackImpl);
 	FinalizeRecording(/*bCancelled*/ false);
 }
 
 void UMovieSceneCVarTrackRecorder::CancelTrackImpl()
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneCVarTrackRecorder::CancelTrackImpl);
 	FinalizeRecording(/*bCancelled*/ true);
 }
 
@@ -165,6 +173,7 @@ void UMovieSceneCVarTrackRecorder::BeginDestroy()
 
 void UMovieSceneCVarTrackRecorder::FinalizeRecording(bool bCancelled)
 {
+	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieSceneCVarTrackRecorder::FinalizeRecording);
 	if (TStrongObjectPtr<UMovieSceneCVarTrack> StrongTrack = CVarTrack.Pin())
 	{
 		// Copied because RemoveSection mutates the track's section array.
