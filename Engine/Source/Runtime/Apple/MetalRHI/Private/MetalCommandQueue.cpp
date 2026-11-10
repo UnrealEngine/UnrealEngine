@@ -365,6 +365,32 @@ static void SignalSharedEventsForFailedCommandBuffer(FMetalCommandBuffer* Comman
 	}
 }
 
+namespace UE::Metal::Private
+{
+#if !UE_BUILD_SHIPPING
+	static int32 GSimulateCommandBufferError = 0;
+	static FAutoConsoleVariableRef CVarSimulateCommandBufferError(
+		TEXT("rhi.Metal.Debug.SimulateCommandBufferError"),
+		GSimulateCommandBufferError,
+		TEXT("Fakes this error code of the active Metal API on the next successful command buffer."),
+		ECVF_Default);
+#endif
+
+	static NS::Error* GetCommandBufferError(NS::Error* Error)
+	{
+#if !UE_BUILD_SHIPPING
+		if (!Error && GSimulateCommandBufferError != 0)
+		{
+			if (const int32 Code = FPlatformAtomics::InterlockedExchange(&GSimulateCommandBufferError, 0))
+			{
+				return NS::Error::error(NS::String::string("MTLCommandBufferErrorDomain", NS::UTF8StringEncoding), Code, nullptr);
+			}
+		}
+#endif
+		return Error;
+	}
+}
+
 #pragma mark - Public C++ Boilerplate -
 
 FMetalCommandQueueBase::FMetalCommandQueueBase(FMetalDevice& MetalDevice, bool bInIsMetal4)
@@ -533,11 +559,11 @@ void FMetal3CommandQueue::CommitCommandBuffer(FMetalCommandBuffer* CommandBuffer
 	// valid once it fires. Completion callbacks run in ProcessPendingCommandBuffers after that gate.
 	MTL::HandlerFunction FeedbackHandler = [CommandBuffer](MTL::CommandBuffer* MTLCommandBuffer)
 	{
-		if(MTLCommandBuffer->error())
+		if(NS::Error* Error = UE::Metal::Private::GetCommandBufferError(MTLCommandBuffer->error()))
 		{
-			CommandBuffer->CompletionError = NS::RetainPtr(MTLCommandBuffer->error());
+			CommandBuffer->CompletionError = NS::RetainPtr(Error);
 			// Report every carried error, matching the Metal 4 handlers; a status-Error buffer was previously stored without being reported.
-			FMetalCommandQueueBase::HandleMetalCommandBufferFailure(MTLCommandBuffer->error(), CommandBuffer);
+			FMetalCommandQueueBase::HandleMetalCommandBufferFailure(Error, CommandBuffer);
 			SignalSharedEventsForFailedCommandBuffer(CommandBuffer);
 		}
 
@@ -840,12 +866,12 @@ void FMetal4CommandQueue::CommitCommandBuffer(FMetalCommandBuffer* CommandBuffer
 	{
 		AccumulateFeedbackGPUTime(CommitSeq, Feedback->GPUStartTime(), Feedback->GPUEndTime());
 
-		if(Feedback->error())
+		if(NS::Error* Error = UE::Metal::Private::GetCommandBufferError(Feedback->error()))
 		{
-			CommandBuffer->CompletionError = NS::RetainPtr(Feedback->error());
-			if(Feedback->error()->code() != MTL4::CommandQueueErrorNone)
+			CommandBuffer->CompletionError = NS::RetainPtr(Error);
+			if(Error->code() != MTL4::CommandQueueErrorNone)
 			{
-				FMetalCommandQueueBase::HandleMetal4CommandQueueError(Feedback->error(), CommandBuffer);
+				FMetalCommandQueueBase::HandleMetal4CommandQueueError(Error, CommandBuffer);
 				SignalSharedEventsForFailedCommandBuffer(CommandBuffer);
 			}
 		}
@@ -937,7 +963,7 @@ void FMetal4CommandQueue::CommitCommandBufferBatch(TConstArrayView<FMetalCommand
 			// One feedback per batch, so the batch's envelope is recorded once.
 			AccumulateFeedbackGPUTime(CommitSeq, Feedback->GPUStartTime(), Feedback->GPUEndTime());
 
-			NS::Error* const ErrorPtr = Feedback->error();
+			NS::Error* const ErrorPtr = UE::Metal::Private::GetCommandBufferError(Feedback->error());
 
 			for (FMetalCommandBuffer* CB : CBsForHandler)
 			{
@@ -946,7 +972,10 @@ void FMetal4CommandQueue::CommitCommandBufferBatch(TConstArrayView<FMetalCommand
 					CB->CompletionError = NS::RetainPtr(ErrorPtr);
 					if (ErrorPtr->code() != MTL4::CommandQueueErrorNone)
 					{
-						FMetalCommandQueueBase::HandleMetal4CommandQueueError(ErrorPtr, CB);
+						if (CB == CBsForHandler[0])
+						{
+							FMetalCommandQueueBase::HandleMetal4CommandQueueError(ErrorPtr, CB);
+						}
 						SignalSharedEventsForFailedCommandBuffer(CB);
 					}
 				}

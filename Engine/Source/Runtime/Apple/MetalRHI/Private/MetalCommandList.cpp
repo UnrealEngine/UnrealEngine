@@ -10,12 +10,73 @@
 #include "MetalCommandQueue.h"
 #include "MetalProfiler.h"
 #include "MetalCommandBuffer.h"
+#include "GenericPlatform/GenericPlatformCrashContext.h"
 
 #pragma mark - Public C++ Boilerplate -
 
 #if PLATFORM_IOS
 extern bool GIsSuspended;
 #endif
+
+namespace UE::Metal::Private
+{
+	static int32 GCommandBufferErrorIgnoreMaskMetal3 = PLATFORM_IOS ? (1 << MTL::CommandBufferErrorNotPermitted) : 0;
+	static FAutoConsoleVariableRef CVarCommandBufferErrorIgnoreMaskMetal3(
+		TEXT("rhi.Metal.CommandBufferErrorIgnoreMask.Metal3"),
+		GCommandBufferErrorIgnoreMaskMetal3,
+		TEXT("Decimal bitmask of MTLCommandBufferError codes (bit N = code N) logged instead of fatal on Metal 3. iOS default 128 (NotPermitted)."),
+		ECVF_Default);
+
+	static int32 GCommandBufferErrorIgnoreMaskMetal4 = PLATFORM_IOS ? (1 << MTL4::CommandQueueErrorNotPermitted) : 0;
+	static FAutoConsoleVariableRef CVarCommandBufferErrorIgnoreMaskMetal4(
+		TEXT("rhi.Metal.CommandBufferErrorIgnoreMask.Metal4"),
+		GCommandBufferErrorIgnoreMaskMetal4,
+		TEXT("Decimal bitmask of MTL4CommandQueueError codes (bit N = code N) logged instead of fatal on Metal 4. iOS default 4 (NotPermitted)."),
+		ECVF_Default);
+
+	struct FCommandBufferErrorContext
+	{
+		static constexpr int32 MaxCode = 32;
+
+		std::atomic<uint32> Ignored[MaxCode];
+		std::atomic<uint32> Suspended[MaxCode];
+
+		static FString Format(const std::atomic<uint32> (&Counts)[MaxCode], int32 Api)
+		{
+			TStringBuilder<256> Result;
+			for (int32 Code = 0; Code < MaxCode; ++Code)
+			{
+				if (const uint32 Count = Counts[Code].load(std::memory_order_relaxed))
+				{
+					if (Result.Len() > 0)
+					{
+						Result << TEXT(',');
+					}
+					Result << TEXT('M') << Api << TEXT('.');
+					if (Code)
+					{
+						Result << Code;
+					}
+					else
+					{
+						Result << TEXT("other");
+					}
+					Result << TEXT('=') << Count;
+				}
+			}
+			return FString(Result.ToView());
+		}
+
+		void Publish(int32 Api) const
+		{
+			FGenericCrashContext::SetEngineData(TEXT("RHI.MetalCBErrorsIgnored"), Format(Ignored, Api));
+			FGenericCrashContext::SetEngineData(TEXT("RHI.MetalCBErrorsSuspended"), Format(Suspended, Api));
+		}
+	};
+
+	static FCommandBufferErrorContext GCommandBufferErrorContext;
+}
+
 	
 #pragma mark - Public Command List Mutators -
 
@@ -95,9 +156,9 @@ static FString DescribeMetalUnderlyingErrors(NS::Error* Error)
 }
 
 extern CORE_API bool GIsGPUCrashed;
-static void ReportMetalCommandBufferFailure(NS::Error* Error, TCHAR const* ErrorType, FMetalCommandBuffer* CommandBuffer = nullptr, bool bDoCheck=true)
+static void ReportMetalCommandBufferFailure(NS::Error* Error, TCHAR const* ErrorType, FMetalCommandBuffer* CommandBuffer = nullptr, bool bMaskable = true)
 {
-	GIsGPUCrashed = true;
+	using namespace UE::Metal::Private;
 
 	int32 Code = Error->code();
 	NS::String* Domain = Error->domain();
@@ -164,15 +225,42 @@ static void ReportMetalCommandBufferFailure(NS::Error* Error, TCHAR const* Error
 	}
 #endif // METAL_DEBUG_OPTIONS
 
+	const int32 Api = CommandBuffer && CommandBuffer->IsMetal4() ? 4 : 3;
+	const NS::Integer RawCode = Error->code();
+	const int32 CountIndex = bMaskable && RawCode > 0 && RawCode < FCommandBufferErrorContext::MaxCode ? (int32)RawCode : 0;
+
 #if PLATFORM_IOS
-	if (bDoCheck && !GIsSuspended)
+	if (GIsSuspended)
+	{
+		GCommandBufferErrorContext.Suspended[CountIndex].fetch_add(1, std::memory_order_relaxed);
+		GCommandBufferErrorContext.Publish(Api);
+		return;
+	}
 #endif
+
+	const uint32 IgnoreMask = Api == 4 ? GCommandBufferErrorIgnoreMaskMetal4 : GCommandBufferErrorIgnoreMaskMetal3;
+	const bool bIgnored = CountIndex && ((IgnoreMask >> CountIndex) & 1u);
+	if (bIgnored)
+	{
+		const uint32 Count = GCommandBufferErrorContext.Ignored[CountIndex].fetch_add(1, std::memory_order_relaxed) + 1;
+		GCommandBufferErrorContext.Publish(Api);
+		if (Count > 3)
+		{
+			return;
+		}
+		UE_LOGF(LogMetal, Warning, "Metal Command Buffer Error Ignored: api=%d code=%d count=%u domain=%ls desc=%ls", Api, Code, Count, *DomainString, *ErrorString);
+	}
+	else
+	{
+		GIsGPUCrashed = true;
+	}
+
     {
 		// Dump GPU fault information for the GPU encoders
 		if (&MTLCommandBufferEncoderInfoErrorKey != nullptr)
 		{
 			NS::Dictionary* ErrorDict = Error->userInfo();
-			NS::Array* EncoderInfoArray = (NS::Array*)ErrorDict->object(MTL::CommandBufferEncoderInfoErrorKey);
+			NS::Array* EncoderInfoArray = ErrorDict ? (NS::Array*)ErrorDict->object(MTL::CommandBufferEncoderInfoErrorKey) : nullptr;
 			if (EncoderInfoArray)
 			{
 				UE_LOGF(LogMetal, Warning, "GPU Encoder Crash Info:");
@@ -194,6 +282,10 @@ static void ReportMetalCommandBufferFailure(NS::Error* Error, TCHAR const* Error
 			}
 		}
 
+		if (bIgnored)
+		{
+			return;
+		}
 #if WITH_RHI_BREADCRUMBS
 		DumpMetalActiveBreadcrumbs(CommandBuffer);
 #endif
@@ -216,7 +308,7 @@ static __attribute__ ((optnone)) void MetalCommandBufferFailureInternal(NS::Erro
 
 static __attribute__ ((optnone)) void MetalCommandBufferFailureTimeout(NS::Error* Error, FMetalCommandBuffer* CommandBuffer)
 {
-	ReportMetalCommandBufferFailure(Error, TEXT("Timeout"), CommandBuffer, PLATFORM_IOS);
+	ReportMetalCommandBufferFailure(Error, TEXT("Timeout"), CommandBuffer);
 }
 
 static __attribute__ ((optnone)) void MetalCommandBufferFailurePageFault(NS::Error* Error, FMetalCommandBuffer* CommandBuffer)
@@ -231,8 +323,7 @@ static __attribute__ ((optnone)) void MetalCommandBufferFailureAccessRevoked(NS:
 
 static __attribute__ ((optnone)) void MetalCommandBufferFailureNotPermitted(NS::Error* Error, FMetalCommandBuffer* CommandBuffer)
 {
-	// when iOS goes into the background, it can get a delayed NotPermitted error, so we can't crash in this case, just allow it to not be submitted
-	ReportMetalCommandBufferFailure(Error, TEXT("NotPermitted"), CommandBuffer, !PLATFORM_IOS);
+	ReportMetalCommandBufferFailure(Error, TEXT("NotPermitted"), CommandBuffer);
 }
 
 static __attribute__ ((optnone)) void MetalCommandBufferFailureOutOfMemory(NS::Error* Error, FMetalCommandBuffer* CommandBuffer)
@@ -319,6 +410,6 @@ void FMetalCommandQueueBase::HandleMetalCommandBufferFailure(NS::Error* Error, F
 	}
 	else
 	{
-		ReportMetalCommandBufferFailure(Error, TEXT("Unknown"), CommandBuffer);
+		ReportMetalCommandBufferFailure(Error, TEXT("Unknown"), CommandBuffer, false);
 	}
 }
