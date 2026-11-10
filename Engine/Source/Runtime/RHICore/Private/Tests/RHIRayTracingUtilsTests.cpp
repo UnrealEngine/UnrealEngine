@@ -380,6 +380,13 @@ bool FRHIPersistentSBTConcurrentNotifyTest::RunTest(const FString&)
 {
 	using namespace UE::RHICore::PersistentSBT::Tests;
 
+	// Without multithreading Async runs the notifier loop inline, and it never sees bStop
+	if (!FPlatformProcess::SupportsMultithreading())
+	{
+		AddInfo(TEXT("Skipped: needs multithreading."));
+		return true;
+	}
+
 	FPersistentSBTTestFixture F;
 	const uint32 BaseRefs = F.A->GetRefCount();
 	FRHIUniformBuffer* UniformBuffers[] = { F.A, F.B };
