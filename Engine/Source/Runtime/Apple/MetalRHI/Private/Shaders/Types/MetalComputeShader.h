@@ -35,7 +35,8 @@ class FMetalComputeShader : public TMetalBaseShader<FRHIComputeShader, SF_Comput
 public:
 	FMetalComputeShader(FMetalDevice& Device, const FRHICreateShaderDesc& CreateShaderDesc, MTLLibraryPtr InLibrary);
 
-	FMetalShaderPipelinePtr GetPipeline(const FSpecializationContainerType& SpecConstants = {});
+	/** With bAllowFailure, a failed compile returns null instead of being fatal. */
+	FMetalShaderPipelinePtr GetPipeline(const FSpecializationContainerType& SpecConstants = {}, bool bAllowFailure = false);
 
 	// thread group counts
 	int32 NumThreadsX;

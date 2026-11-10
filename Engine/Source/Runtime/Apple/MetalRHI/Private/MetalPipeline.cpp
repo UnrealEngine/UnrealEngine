@@ -1110,7 +1110,7 @@ enum class CacheMode
 
 static CacheMode GPSOCacheMode = CacheMode::Uninitialized;
 static MTL::BinaryArchive* GPSOBinaryArchive = nullptr;
-static uint32_t GPSOHarvestCount = 0;
+static std::atomic<uint32> GPSOHarvestCount = 0;
 
 static NS::URL* PipelineCacheSaveLocation()
 {
@@ -1124,7 +1124,7 @@ static NS::URL* PipelineCacheSaveLocation()
 	return NativeURL;
 }
 
-static void InitializeMetalPipelineCache(FMetalDevice& Device)
+void InitializeMetalPipelineCache(FMetalDevice& Device)
 {
 	// MTL4 pipeline descriptors have no binaryArchives, so nothing is ever harvested — saving
 	// would serialize an empty archive over a valid one.
@@ -1196,7 +1196,7 @@ static void RelatePipelineStateToCache(const MTL::RenderPipelineDescriptor* Pipe
                 GPSOHarvestCount++;
                 if(GMetalBinaryCacheDebugOutput && GPSOHarvestCount % 100)
                 {
-                    UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: Harvested PSO count: %d", GPSOHarvestCount);
+                    UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: Harvested PSO count: %d", GPSOHarvestCount.load());
                 }
             }
 		}
@@ -1220,7 +1220,7 @@ static void RelatePipelineStateToCache(const MTL::ComputePipelineDescriptor* Pip
                 GPSOHarvestCount++;
                 if(GMetalBinaryCacheDebugOutput && GPSOHarvestCount % 100)
                 {
-                    UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: Harvested PSO count: %d", GPSOHarvestCount);
+                    UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: Harvested PSO count: %d", GPSOHarvestCount.load());
                 }
             }
 		}
@@ -1262,7 +1262,7 @@ void MetalConsoleCommandSavePipelineFileCache()
 		{
 			NS::URL* url = PipelineCacheSaveLocation();
 			UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: Serialize harvested PSOs to: %s", url->fileSystemRepresentation());
-            UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: Serialized PSO Count: %d", GPSOHarvestCount);
+            UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: Serialized PSO Count: %d", GPSOHarvestCount.load());
             
 			NS::Error* err = nullptr;
 			GPSOBinaryArchive->serializeToURL(url, &err);
@@ -1281,10 +1281,7 @@ static FAutoConsoleCommand SavePipelineCacheCmd(
 
 static FMetalShaderPipelinePtr CreateMTLRenderPipeline(FMetalDevice& Device, bool const bSync, FMetalGraphicsPipelineKey const& Key, const FGraphicsPipelineStateInitializer& Init, FMetalGraphicsPipelineState const* State)
 {
-	if (GPSOCacheMode == CacheMode::Uninitialized)
-	{
-		InitializeMetalPipelineCache(Device);
-	}
+	check(GPSOCacheMode != CacheMode::Uninitialized);
 
     FMetalVertexShader* VertexShader = (FMetalVertexShader*)Init.BoundShaderState.VertexShaderRHI;
     FMetalPixelShader* PixelShader = (FMetalPixelShader*)Init.BoundShaderState.PixelShaderRHI;

@@ -185,6 +185,9 @@ public:
 /** Get the global binary archive harvester for PSO caching. */
 extern IMetalBinaryArchiveHarvester* GetMetalBinaryArchiveHarvester();
 
+/** Sets up the PSO binary archive. Call once at device init, before any pipeline compiles. */
+extern void InitializeMetalPipelineCache(FMetalDevice& Device);
+
 struct FMetalCompilationResult
 {
 	MTLLibraryPtr Library;

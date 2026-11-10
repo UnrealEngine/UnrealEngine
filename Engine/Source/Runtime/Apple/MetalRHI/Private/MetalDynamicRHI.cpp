@@ -106,7 +106,13 @@ FGraphicsPipelineStateRHIRef FMetalDynamicRHI::RHICreateGraphicsPipelineState(co
 TRefCountPtr<FRHIComputePipelineState> FMetalDynamicRHI::RHICreateComputePipelineState(const FComputePipelineStateInitializer& Initializer)
 {
 	MTL_SCOPED_AUTORELEASE_POOL;
+
 	FMetalComputePipelineState* State = new FMetalComputePipelineState(Initializer.ComputeShader, Initializer.SpecializationConstants);
+
+	// Compile now rather than at first dispatch. A failure is reported via IsValid() but not cached, so a later dispatch retries and is fatal.
+	const bool bCompiled = !!ResourceCast(Initializer.ComputeShader)->GetPipeline(Initializer.SpecializationConstants, true);
+	State->SetValid(bCompiled);
+
 	return State;
 }
 

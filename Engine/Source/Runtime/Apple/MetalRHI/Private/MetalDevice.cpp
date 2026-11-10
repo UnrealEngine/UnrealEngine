@@ -465,6 +465,9 @@ FMetalDevice::~FMetalDevice()
 
 void FMetalDevice::PostInit()
 {
+	// Before any PSO compiles, so precached compute PSOs are harvested too.
+	InitializeMetalPipelineCache(*this);
+
 	// Created here rather than the ctor so the table sizing sees the resolved bindless config.
 	if (IsMetal4Device())
 	{
