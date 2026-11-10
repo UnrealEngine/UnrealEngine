@@ -115,22 +115,6 @@
         },
         "scope": "shared",
         "summary": "The model's Python code, at the reviewed version. ~23 MB."
-      },
-      {
-        "id": "dexined-edge-detection",
-        "kind": "file",
-        "label": "DexiNed edge detection",
-        "license": "MIT",
-        "platforms": {
-          "all": {
-            "dest": "DexiNed/dexined.onnx",
-            "sha256": "a50d01dc8481549c7dedb9eb3e0123b810a016520df75e4669a504609982cdd0",
-            "size": 47235563,
-            "url": "https://huggingface.co/opencv/edge_detection_dexined/resolve/01a752eb4006688376e576dc24941c54608f6dd0/edge_detection_dexined_2024sep.onnx"
-          }
-        },
-        "scope": "shared",
-        "summary": "ONNX perceptual-edge model. ~45 MB."
       }
     ]
   },
