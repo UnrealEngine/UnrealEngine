@@ -3535,8 +3535,8 @@ entity::EOperationResult entity::RemoveComponentsInternal(TArrayView<const TNotN
 #if WITH_EDITOR
 		if (UE::EntityEditor::VerseFields::IsEnabled())
 		{
-			// Retire the Field row whose value-side child is this component. Must run before
-			// the data-side RemoveComponent so the row mapping is still resolvable.
+			// Destroy or keep the field this component is the value of. Must run before the
+			// data-side RemoveComponent so the row mapping is still resolvable.
 			if (UE::Editor::DataStorage::ICoreProvider* Storage = UE::Editor::DataStorage::GetMutableDataStorageFeature<UE::Editor::DataStorage::ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName))
 			{
 				if (UE::Editor::DataStorage::ICompatibilityProvider* Compat = UE::Editor::DataStorage::GetMutableDataStorageFeature<UE::Editor::DataStorage::ICompatibilityProvider>(UE::Editor::DataStorage::CompatibilityFeatureName))
@@ -3544,7 +3544,7 @@ entity::EOperationResult entity::RemoveComponentsInternal(TArrayView<const TNotN
 				const UE::Editor::DataStorage::RowHandle ComponentRow = Compat->FindRowWithCompatibleObject(Component);
 				if (Storage->IsRowAssigned(ComponentRow))
 				{
-					UE::EntityEditor::VerseFields::SeverVerseFieldValueOfRelations(*Storage, ComponentRow);
+					UE::EntityEditor::VerseFields::RemoveFieldValue(*Storage, ComponentRow, *Component);
 				}
 				}
 			}
@@ -3856,6 +3856,22 @@ void entity::PreEditUndo()
 void entity::PostEditUndo()
 {
 	Super::PostEditUndo();
+
+	// Undo can re-add this entity's or a component's value row after CleanUp dropped its field link, so let both owners rescan.
+	if (UE::EntityEditor::VerseFields::IsEnabled())
+	{
+		using namespace UE::Editor::DataStorage;
+		ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		ICompatibilityProvider* Compat = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+		if (Storage && Compat)
+		{
+			UE::EntityEditor::VerseFields::MarkFieldOwnerMayHaveOrphans(*Storage, Compat->FindRowWithCompatibleObject(this));
+			if (const entity* ParentEntity = GetParentNative())
+			{
+				UE::EntityEditor::VerseFields::MarkFieldOwnerMayHaveOrphans(*Storage, Compat->FindRowWithCompatibleObject(ParentEntity));
+			}
+		}
+	}
 
 	OnPostEditChange(FChangeInfo());
 }
@@ -4770,8 +4786,8 @@ bool UE::SceneGraphAPI::RemoveOwnedEntity(TNotNull<verse::entity*> Entity, TNotN
 			FPropertyChangedChainEvent ChangedChainEvent(Chain, Event);
 			Entity->PostEditChangeChainProperty(ChangedChainEvent);
 
-			// Retire the Field row that EntityToRemove was the value of. Synchronous and idempotent
-			// Relations CleanUp deferred to the next Mass tick.
+			// Destroy or keep the field EntityToRemove is the value of. Relation CleanUp would
+			// only drop its value link, and not until the next Mass tick.
 			if (UE::EntityEditor::VerseFields::IsEnabled())
 			{
 				if (UE::Editor::DataStorage::ICoreProvider* Storage = UE::Editor::DataStorage::GetMutableDataStorageFeature<UE::Editor::DataStorage::ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName))
@@ -4781,7 +4797,7 @@ bool UE::SceneGraphAPI::RemoveOwnedEntity(TNotNull<verse::entity*> Entity, TNotN
 					const UE::Editor::DataStorage::RowHandle EntityRow = Compat->FindRowWithCompatibleObject(EntityToRemove);
 					if (Storage->IsRowAssigned(EntityRow))
 					{
-						UE::EntityEditor::VerseFields::SeverVerseFieldValueOfRelations(*Storage, EntityRow);
+						UE::EntityEditor::VerseFields::RemoveFieldValue(*Storage, EntityRow, *EntityToRemove);
 					}
 					}
 				}

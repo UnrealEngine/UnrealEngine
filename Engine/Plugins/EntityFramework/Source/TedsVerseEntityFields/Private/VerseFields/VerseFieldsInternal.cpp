@@ -4,7 +4,9 @@
 
 #include "VerseFields/VerseFieldsAPI.h"
 #include "VerseFieldsFactory.h"
+#include "Containers/Array.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Misc/MemStack.h"
 #include "VerseFields/VerseFieldsColumns.h"
 
 namespace UE::EntityEditor::VerseFields
@@ -15,9 +17,11 @@ namespace UE::EntityEditor::VerseFields
 
 	const FName VerseFieldPendingDomain = FName(VerseFieldPendingDomainStr);
 	
-	static void DestroyFieldRowAndItsRelations(Editor::DataStorage::ICoreProvider& Storage, RowHandle FieldRow)
+	void DestroyFieldRowAndItsRelations(Editor::DataStorage::ICoreProvider& Storage, RowHandle FieldRow)
 	{
 		using namespace Editor::DataStorage;
+		ReleasePendingFieldRow(Storage, FieldRow);
+
 		const UVerseEntityFieldsFactory* Factory = Storage.FindFactory<UVerseEntityFieldsFactory>();
 		if (!ensureMsgf(Factory, TEXT("Missing VerseEntityFieldsFactory")))
 		{
@@ -77,6 +81,8 @@ namespace UE::EntityEditor::VerseFields
 		{
 			Storage.DestroyRelation(VerseFieldValueOfHandle, OldValueRow, FieldRow);
 		}
+		// A pass may leave this entry unclaimed, so the owner must still find the field by name.
+		MarkFieldRowOwnersMayHaveOrphans(Storage, Factory->VerseFieldOfRelationHandle, MakeArrayView(&FieldRow, 1));
 
 		// Guard against double-registration for the same NewRow key.
 		const RowHandle ExistingFieldRow = Storage.LookupMappedRow(VerseFieldPendingDomain, FMapKeyView(NewRow.AsNumber()));
@@ -115,5 +121,57 @@ namespace UE::EntityEditor::VerseFields
 		Storage.RemoveRowMapping(VerseFieldPendingDomain, FMapKeyView(NewRow.AsNumber()));
 		Storage.RemoveColumn(FieldRow, FVerseFieldPendingReinstancingColumn::StaticStruct());
 		return FieldRow;
+	}
+
+	void ReleasePendingFieldRow(Editor::DataStorage::ICoreProvider& Storage, RowHandle FieldRow)
+	{
+		using namespace Editor::DataStorage;
+		if (!IsEnabled())
+		{
+			return;
+		}
+
+		const FVerseFieldPendingReinstancingColumn* PendingColumn = Storage.GetColumn<FVerseFieldPendingReinstancingColumn>(FieldRow);
+		if (!PendingColumn)
+		{
+			return;
+		}
+
+		const FMapKeyView PendingKey(RowHandle(PendingColumn->NewRow).AsNumber());
+		if (Storage.LookupMappedRow(VerseFieldPendingDomain, PendingKey) == FieldRow)
+		{
+			Storage.RemoveRowMapping(VerseFieldPendingDomain, PendingKey);
+		}
+		Storage.RemoveColumn(FieldRow, FVerseFieldPendingReinstancingColumn::StaticStruct());
+	}
+
+	void MarkFieldRowOwnersMayHaveOrphans(Editor::DataStorage::ICoreProvider& Storage, Editor::DataStorage::RelationTypeHandle VerseFieldOfHandle, TConstArrayView<RowHandle> FieldRows)
+	{
+		using namespace Editor::DataStorage;
+		if (VerseFieldOfHandle == InvalidRelationTypeHandle)
+		{
+			return;
+		}
+
+		// Collect first so the relation isn't iterated while the owners' columns change.
+		FMemMark Mark(FMemStack::Get());
+		TArray<RowHandle, TMemStackAllocator<>> Owners;
+		for (const RowHandle FieldRow : FieldRows)
+		{
+			Storage.ForEachRelationObject(VerseFieldOfHandle, FieldRow,
+				[&Owners, &Storage](RowHandle OwnerRow)
+				{
+					if (Storage.IsRowAssigned(OwnerRow))
+					{
+						Owners.AddUnique(OwnerRow);
+					}
+				});
+		}
+		if (Owners.IsEmpty())
+		{
+			return;
+		}
+		const UScriptStruct* const ColumnsToAdd[] = { FVerseFieldMayHaveOrphansTag::StaticStruct() };
+		Storage.BatchAddRemoveColumns(Owners, ColumnsToAdd, {});
 	}
 }

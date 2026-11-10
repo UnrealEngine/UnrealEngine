@@ -43,6 +43,21 @@ struct FVerseIsFinalTag : public FEditorDataStorageTag
 };
 
 /**
+ * Tag on an owner (entity) row, never on a Field row. A field owned by this row may have lost its value link (reinstance
+ * parking in AddPendingFieldRow, an inherited value removed through RemoveFieldValue, or entity::PostEditUndo through
+ * MarkFieldOwnerMayHaveOrphans), so the next field resolution under this owner must run the value-name scan to relink it.
+ * An inherited field whose value was removed is a legitimate absent optional field, not a leak: it stays unlinked until a
+ * restore or undo brings the value back. A removed value declared here destroys its field and never sets the tag. Absent
+ * means every field of this owner is linked and the scan is skipped. A scan clears the tag once every field under the owner
+ * is linked again, so an owner with an absent field keeps scanning.
+ */
+USTRUCT(meta = (DisplayName = "Verse field owner may have unlinked fields"))
+struct FVerseFieldMayHaveOrphansTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+/**
  * Transient column placed on a Field row when its entity/component was being reinstanced but the
  * new row was not yet assigned. Stores the available (reserved) new row handle so the UVerseEntityFieldsFactory cleanup
  * processor can retire the Field row if the new entity is never assigned (deleted before adoption).
@@ -74,7 +89,10 @@ struct FObjectValueNameColumn : public FEditorDataStorageColumn
 // back to Public only if it yields nothing (see FindFieldDeclaration). Paying for that walk on read is
 // what makes editing a declaration take effect everywhere with no propagation step.
 //
-// Only FVerseReadAccessColumn is seeded today; write and constructor have no serialized source yet.
+// Field rows are a cache of serialized state: don't author a column here unless it has a serialized
+// source and is seeded when the row is created (FindOrCreateFieldRowInternal). Today only
+// FVerseReadAccessColumn is seeded; write and constructor have no serialized source yet.
+// An unlinked field row exists exactly when its owner has a Remove override for that field.
 
 /** Read access specifier on a Verse Field row. */
 USTRUCT(meta = (DisplayName = "Verse Read Access"))

@@ -37,6 +37,7 @@ namespace UE::EntityEditor::VerseFields::Private
 	struct FPendingSwap
 	{
 		RowHandle OldRow;
+		const UObject* OldObj;
 		UObject*  NewObj;
 	};
 
@@ -148,6 +149,151 @@ namespace UE::EntityEditor::VerseFields::Private
 		return Oldest;
 	}
 
+	FTedsRowHandle FindLinkedFieldRow(
+		const ICoreProvider& Storage,
+		RelationTypeHandle VerseFieldOfHandle,
+		RelationTypeHandle VerseFieldValueOfHandle,
+		FTedsRowHandle ParentRow,
+		FTedsRowHandle ChildRow)
+	{
+		FTedsRowHandle Oldest{};
+		Storage.ForEachRelationObject(VerseFieldValueOfHandle, ChildRow,
+			[&Storage, &Oldest, VerseFieldOfHandle, ParentRow](RowHandle FieldRow)
+			{
+				if (Oldest != FTedsRowHandle{} && Oldest < FieldRow)
+				{
+					return;
+				}
+
+				bool bOwnedByParent = false;
+				Storage.ForEachRelationObject(VerseFieldOfHandle, FieldRow,
+					[&bOwnedByParent, ParentRow](RowHandle OwnerRow)
+					{
+						bOwnedByParent = bOwnedByParent || OwnerRow == ParentRow;
+					});
+				if (bOwnedByParent)
+				{
+					Oldest = FieldRow;
+				}
+			});
+		return Oldest;
+	}
+
+	/** Removes FVerseFieldMayHaveOrphansTag from ParentRow once every field it owns has a value link again. */
+	void ClearOrphansTagIfAllFieldsLinked(
+		ICoreProvider& Storage,
+		RelationTypeHandle VerseFieldOfHandle,
+		RelationTypeHandle VerseFieldValueOfHandle,
+		FTedsRowHandle ParentRow)
+	{
+		bool bHasUnlinkedField = false;
+		Storage.ForEachRelationSubject(VerseFieldOfHandle, ParentRow,
+			[&Storage, &bHasUnlinkedField, VerseFieldValueOfHandle](RowHandle FieldRow)
+			{
+				if (bHasUnlinkedField)
+				{
+					return;
+				}
+
+				bool bHasValue = false;
+				Storage.ForEachRelationSubject(VerseFieldValueOfHandle, FieldRow,
+					[&Storage, &bHasValue](RowHandle SubjectRow)
+					{
+						// Relation cleanup can lag row removal; a dead value row is not a link.
+						if (Storage.IsRowAssigned(SubjectRow))
+						{
+							bHasValue = true;
+						}
+					});
+				bHasUnlinkedField = !bHasValue;
+			});
+		if (!bHasUnlinkedField)
+		{
+			Storage.RemoveColumns<FVerseFieldMayHaveOrphansTag>(ParentRow);
+		}
+	}
+
+	/**
+	 * Destroys every Field row ValueRow is the value of, except KeepFieldRow. A value has exactly one parent, so it is the value
+	 * of exactly one field and any other is stale. Undo and redo of a reparent restore the hierarchy without RemoveOwnedEntity,
+	 * which leaves the field under the other parent still linked to the value.
+	 */
+	void RemoveOtherFieldsForValue(
+		ICoreProvider& Storage,
+		RelationTypeHandle VerseFieldValueOfHandle,
+		FTedsRowHandle ValueRow,
+		FTedsRowHandle KeepFieldRow)
+	{
+		// Collect first so the relation isn't mutated while it is being iterated.
+		TArray<FTedsRowHandle, TInlineAllocator<4>> StaleFieldRows;
+		Storage.ForEachRelationObject(VerseFieldValueOfHandle, ValueRow,
+			[&Storage, &StaleFieldRows, KeepFieldRow](FTedsRowHandle FieldRow)
+			{
+				// VerseFieldValueOf also links module instances to their Verse path rows; leave those alone.
+				if (FieldRow != KeepFieldRow && IsFieldRow(Storage, FieldRow))
+				{
+					StaleFieldRows.Add(FieldRow);
+				}
+			});
+		for (const FTedsRowHandle FieldRow : StaleFieldRows)
+		{
+			DestroyFieldRowAndItsRelations(Storage, FieldRow);
+		}
+	}
+
+	/** RemoveFieldValue with the declared-here decision already made, for callers that may no longer reach the value object. */
+	ERemovedFieldValue RemoveFieldValue(ICoreProvider& Storage, FTedsRowHandle ValueRow, bool bDeclaredHere)
+	{
+		if (!IsEnabled() || !Storage.IsRowAssigned(ValueRow))
+		{
+			return ERemovedFieldValue::NoField;
+		}
+
+		const UVerseEntityFieldsFactory* Factory = Storage.FindFactory<UVerseEntityFieldsFactory>();
+		if (!ensureMsgf(Factory, TEXT("Missing VerseEntityFieldsFactory")))
+		{
+			return ERemovedFieldValue::NoField;
+		}
+		const RelationTypeHandle VerseFieldValueOfHandle = Factory->VerseFieldValueOfRelationHandle;
+		if (VerseFieldValueOfHandle == InvalidRelationTypeHandle)
+		{
+			return ERemovedFieldValue::NoField;
+		}
+
+		// Collect first so the relation isn't mutated while it is being iterated.
+		FMemMark Mark(FMemStack::Get());
+		TArray<FTedsRowHandle, TMemStackAllocator<>> FieldRows;
+		Storage.ForEachRelationObject(VerseFieldValueOfHandle, ValueRow,
+			[&Storage, &FieldRows](FTedsRowHandle FieldRow)
+			{
+				// Non-field rows (module instance links to Verse path rows) are not ours to remove.
+				if (IsFieldRow(Storage, FieldRow))
+				{
+					FieldRows.Add(FieldRow);
+				}
+			});
+		if (FieldRows.IsEmpty())
+		{
+			return ERemovedFieldValue::NoField;
+		}
+
+		if (bDeclaredHere)
+		{
+			for (const FTedsRowHandle FieldRow : FieldRows)
+			{
+				DestroyFieldRowAndItsRelations(Storage, FieldRow);
+			}
+			return ERemovedFieldValue::FieldDestroyed;
+		}
+
+		for (const FTedsRowHandle FieldRow : FieldRows)
+		{
+			Storage.DestroyRelation(VerseFieldValueOfHandle, ValueRow, FieldRow);
+		}
+		MarkFieldRowOwnersMayHaveOrphans(Storage, Factory->VerseFieldOfRelationHandle, FieldRows);
+		return ERemovedFieldValue::FieldKept;
+	}
+
 	RowHandle FindOrCreateFieldRowInternal(
 		ICoreProvider& Storage,
 		RowHandle ParentRow,
@@ -186,9 +332,9 @@ namespace UE::EntityEditor::VerseFields::Private
 		//    that was replaced.
 		
 		// 3. The happy path - we are creating a field for a new value for the first time.
-		
-		// TODO: We should probably see if there is a way to tag the ChildRow on the reinstancing path to opt into the first two situations
-		// as they aren't very cheap and are not the common path
+
+		// Order: claim a pending row (1), reuse the field ChildRow is already linked to under ParentRow, run the
+		// name scan (2) only when ParentRow has FVerseFieldMayHaveOrphansTag, then create (3).
 
 		// Situation 1
 		const RowHandle PendingFieldRow = ClaimPendingFieldRow(Storage, ChildRow);
@@ -224,13 +370,26 @@ namespace UE::EntityEditor::VerseFields::Private
 			{
 				Storage.CreateRelation(VerseFieldValueOfHandle, ChildRow, PendingFieldRow);
 			}
-			
+
+			RemoveOtherFieldsForValue(Storage, VerseFieldValueOfHandle, ChildRow, PendingFieldRow);
 			return PendingFieldRow;
 		}
 
-		// Situation 2
-		if (const RowHandle ExistingFieldRow = TryAdoptExistingField(Storage, ParentRow, ChildFName); ExistingFieldRow != InvalidRowHandle)
+		if (const FTedsRowHandle LinkedFieldRow = FindLinkedFieldRow(Storage, VerseFieldOfHandle, VerseFieldValueOfHandle, ParentRow, ChildRow);
+			LinkedFieldRow != FTedsRowHandle{})
 		{
+			RemoveOtherFieldsForValue(Storage, VerseFieldValueOfHandle, ChildRow, LinkedFieldRow);
+			return LinkedFieldRow;
+		}
+
+		// Situation 2
+		const bool bMayHaveOrphans = Storage.HasColumns<FVerseFieldMayHaveOrphansTag>(ParentRow);
+		if (const RowHandle ExistingFieldRow = bMayHaveOrphans ? TryAdoptExistingField(Storage, ParentRow, ChildFName) : InvalidRowHandle;
+			ExistingFieldRow != InvalidRowHandle)
+		{
+			// A field adopted while parked would be destroyed by the stale-pending processor.
+			ReleasePendingFieldRow(Storage, ExistingFieldRow);
+
 			TArray<RowHandle> PriorSubjects;
 			Storage.ForEachRelationSubject(VerseFieldValueOfHandle, ExistingFieldRow,
 				[&PriorSubjects, ChildRow](RowHandle SubjectRow)
@@ -258,8 +417,14 @@ namespace UE::EntityEditor::VerseFields::Private
 			{
 				Storage.CreateRelation(VerseFieldValueOfHandle, ChildRow, ExistingFieldRow);
 			}
-			
+
+			RemoveOtherFieldsForValue(Storage, VerseFieldValueOfHandle, ChildRow, ExistingFieldRow);
+			ClearOrphansTagIfAllFieldsLinked(Storage, VerseFieldOfHandle, VerseFieldValueOfHandle, ParentRow);
 			return ExistingFieldRow;
+		}
+		if (bMayHaveOrphans)
+		{
+			ClearOrphansTagIfAllFieldsLinked(Storage, VerseFieldOfHandle, VerseFieldValueOfHandle, ParentRow);
 		}
 
 		// Situation 3
@@ -299,6 +464,7 @@ namespace UE::EntityEditor::VerseFields::Private
 		Storage.CreateRelation(VerseFieldOfHandle, FieldRow, ParentRow);
 		Storage.CreateRelation(VerseFieldValueOfHandle, ChildRow, FieldRow);
 
+		RemoveOtherFieldsForValue(Storage, VerseFieldValueOfHandle, ChildRow, FieldRow);
 		return FieldRow;
 	}
 }
@@ -658,7 +824,7 @@ namespace UE::EntityEditor::VerseFields
 				continue;
 			}
 
-			Pending.AddElement(Private::FPendingSwap{ OldRow, New });
+			Pending.AddElement(Private::FPendingSwap{ OldRow, Old, New });
 		}
 
 		if (Pending.Num() == 0)
@@ -682,7 +848,8 @@ namespace UE::EntityEditor::VerseFields
 
 			if (!New)
 			{
-				SeverVerseFieldValueOfRelations(*Storage, OldRow);
+				// The map's old object stays valid here even when garbage; the row's weak pointer would read null.
+				Private::RemoveFieldValue(*Storage, OldRow, Swap.OldObj != nullptr && IsFieldDeclaredHere(*Swap.OldObj));
 				continue;
 			}
 
@@ -700,9 +867,13 @@ namespace UE::EntityEditor::VerseFields
 				FMemMark InnerMark(FMemStack::Get());
 				TArray<RowHandle, TMemStackAllocator<>> SelfFieldRows;
 				Storage->ForEachRelationObject(VerseFieldValueOfHandle, OldRow,
-					[&SelfFieldRows](RowHandle FieldRow)
+					[Storage, &SelfFieldRows](RowHandle FieldRow)
 					{
-						SelfFieldRows.Add(FieldRow);
+						// VerseFieldValueOf also links module instances to their Verse path rows; leave those alone.
+						if (IsFieldRow(*Storage, FieldRow))
+						{
+							SelfFieldRows.Add(FieldRow);
+						}
 					});
 
 				for (const RowHandle SelfFieldRow : SelfFieldRows)
@@ -774,40 +945,16 @@ namespace UE::EntityEditor::VerseFields
 		}
 	}
 
-	void SeverVerseFieldValueOfRelations(ICoreProvider& Storage, RowHandle ValueRow)
+	ERemovedFieldValue RemoveFieldValue(ICoreProvider& Storage, FTedsRowHandle ValueRow, const UObject& ValueObject)
 	{
-		if (!IsEnabled())
-		{
-			return;
-		}
-		if (!Storage.IsRowAssigned(ValueRow))
-		{
-			return;
-		}
+		return Private::RemoveFieldValue(Storage, ValueRow, IsFieldDeclaredHere(ValueObject));
+	}
 
-		const UVerseEntityFieldsFactory* Factory = Storage.FindFactory<UVerseEntityFieldsFactory>();
-		if (!ensureMsgf(Factory, TEXT("Missing VerseEntityFieldsFactory")))
+	void MarkFieldOwnerMayHaveOrphans(ICoreProvider& Storage, FTedsRowHandle OwnerRow)
+	{
+		if (IsEnabled() && Storage.IsRowAssigned(OwnerRow))
 		{
-			return;
-		}
-		const RelationTypeHandle VerseFieldValueOfHandle = Factory->VerseFieldValueOfRelationHandle;
-		if (VerseFieldValueOfHandle == InvalidRelationTypeHandle)
-		{
-			return;
-		}
-
-		FMemMark Mark(FMemStack::Get());
-		TArray<RowHandle, TMemStackAllocator<>> FieldsToSever;
-		Storage.ForEachRelationObject(VerseFieldValueOfHandle, ValueRow,
-			[&FieldsToSever](RowHandle FieldRow)
-			{
-				FieldsToSever.Add(FieldRow);
-			});
-
-		for (RowHandle FieldRow : FieldsToSever)
-		{
-			Storage.DestroyRelation(VerseFieldValueOfHandle, ValueRow, FieldRow);
-			// Field row is NOT removed; VerseFieldOf parent link is NOT touched.
+			Storage.AddColumn<FVerseFieldMayHaveOrphansTag>(OwnerRow);
 		}
 	}
 

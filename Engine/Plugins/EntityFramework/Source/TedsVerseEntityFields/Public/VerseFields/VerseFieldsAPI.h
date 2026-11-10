@@ -205,14 +205,39 @@ namespace UE::EntityEditor::VerseFields
 	UE_API void OnObjectsReinstancedForVerseRows(
 		const TMap<UObject*, UObject*>& OldToNewMap);
 
+	/** What RemoveFieldValue did with the field a removed value belonged to. */
+	enum class ERemovedFieldValue : uint8
+	{
+		/** The value had no field, ValueRow is unassigned or the CVar is disabled. */
+		NoField,
+		/** The value was declared here, so its field row was destroyed. */
+		FieldDestroyed,
+		/** The value was inherited, so its field row was kept without a value link. */
+		FieldKept,
+	};
+
 	/**
-	 * Severs only the VerseFieldValueOf relations where ValueRow is the Subject (value-child).
-	 * The Field row itself is left alive (its VerseFieldOf parent link survives).
-	 * Safe to call with an unassigned or invalid row. No-op when CVar disabled.
+	 * Call before a component or entity value is really removed (a delete, a reinstance with no replacement). A component or
+	 * entity field models a Verse optional field (?Mesh), which TEDS represents virtually until Verse supports optional fields.
+	 * When IsFieldDeclaredHere(ValueObject) holds, the value was added on this object and deleting it deletes the declaration, so
+	 * the field row is destroyed with both relations and any pending-reinstancing state; undo restores the value with its
+	 * serialized read access, and the field created for it re-seeds that access. When the value came from an archetype or parent
+	 * prefab, deleting it records an absence (?Mesh<override> := false) and the field still exists, so the row is kept: only its
+	 * VerseFieldValueOf link is severed and its owner is tagged with FVerseFieldMayHaveOrphansTag, so a restore or undo relinks
+	 * the same row by name.
 	 */
-	UE_API void SeverVerseFieldValueOfRelations(
-		UE::Editor::DataStorage::ICoreProvider& DataStorage,
-		RowHandle ValueRow);
+	UE_API ERemovedFieldValue RemoveFieldValue(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		FTedsRowHandle ValueRow,
+		const UObject& ValueObject);
+
+	/**
+	 * Tells the next field resolution under OwnerRow to look for a field that lost its value link. Call it when a value row is
+	 * removed and may come back, such as on undo/redo. No-op when the CVar is disabled or OwnerRow is unassigned.
+	 */
+	UE_INTERNAL UE_API void MarkFieldOwnerMayHaveOrphans(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		FTedsRowHandle OwnerRow);
 
 	/**
 	 * The VerseFieldValueOf relation type (Subject = value row, Object = Field row). Module-level Verse instances also use it to link their value
