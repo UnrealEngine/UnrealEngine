@@ -7,6 +7,7 @@
 #include "Animation/Skeleton.h"
 #include "BoneWeights.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
 #include "GroomAsset.h"
 #include "GroomBindingAsset.h"
 #include "GroomBindingCompiler.h"
@@ -164,6 +165,15 @@ namespace UE::Groom::Test
 
 		Mesh->PostEditChange();
 		FSkinnedAssetCompilingManager::Get().FinishCompilation({ Mesh });
+		return Mesh;
+	}
+
+	UStaticMesh* CreateStaticMesh()
+	{
+		UStaticMesh* Mesh = NewObject<UStaticMesh>(GetTransientPackage(), NAME_None, RF_Transient);
+		Mesh->GetStaticMaterials().Add(FStaticMaterial(nullptr, MaterialSlotName, MaterialSlotName));
+		const FMeshDescription MeshDescription = MakeGridMeshDescription(2, 4.0f, MakeDDCSalt());
+		Mesh->BuildFromMeshDescriptions({ &MeshDescription });
 		return Mesh;
 	}
 

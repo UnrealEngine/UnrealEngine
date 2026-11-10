@@ -398,6 +398,11 @@ struct FHairStreamingRequest
 		void Release();
 	};
 
+	FHairStreamingRequest();
+	~FHairStreamingRequest();
+	FHairStreamingRequest(FHairStreamingRequest&&);
+	FHairStreamingRequest& operator=(FHairStreamingRequest&&);
+
 	void Request(uint32 InRequestedCurveCount, uint32 InRequestedPointCount, FHairStrandsBulkCommon& In,
 		bool bWait=false, bool bFillBulkData=false, bool bWarmCache=false, const FName& InOwnerName = NAME_None,
 		bool* bWaitResult = nullptr);

@@ -366,6 +366,11 @@ void FHairStrandsBulkCommon::FQuery::Add(FHairBulkContainer& In, const TCHAR* In
 /////////////////////////////////////////////////////////////////////////////////////////
 // IO/DDC request
 
+FHairStreamingRequest::FHairStreamingRequest() = default;
+FHairStreamingRequest::~FHairStreamingRequest() = default;
+FHairStreamingRequest::FHairStreamingRequest(FHairStreamingRequest&&) = default;
+FHairStreamingRequest& FHairStreamingRequest::operator=(FHairStreamingRequest&&) = default;
+
 bool FHairStreamingRequest::IsNone() const
 { 
 #if !WITH_EDITORONLY_DATA

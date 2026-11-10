@@ -12,6 +12,7 @@
 class UGroomAsset;
 class UGroomBindingAsset;
 class USkeletalMesh;
+class UStaticMesh;
 
 namespace UE::Groom::Test
 {
@@ -39,6 +40,9 @@ namespace UE::Groom::Test
 
 	/** Transient one-bone skeletal mesh; each LOD is a flat grid at Z = 0 covering the hair roots, DDC-salted. Built synchronously. */
 	USkeletalMesh* CreateSkeletalMesh(int32 NumLODs);
+
+	/** Transient static mesh: a small flat grid at Z = 0, render data built. */
+	UStaticMesh* CreateStaticMesh();
 
 	UGroomBindingAsset* CreateBinding(UGroomAsset* Groom, USkeletalMesh* TargetMesh);
 
