@@ -4,6 +4,7 @@
 
 #include "ChaosVDEngine.h"
 #include "Actors/ChaosVDSolverInfoActor.h"
+#include "Algo/HeapPush.h"
 #include "ChaosVDScene.h"
 #include "ChaosVDStyle.h"
 #include "ChaosVDTabsIDs.h"
@@ -433,7 +434,8 @@ void SChaosVDSceneQueryBrowser::UpdateBrowserContents()
 				SolverQueries = MakeShared<FTempQueryItemsArray>();
 			}
 
-			SolverQueries->HeapPush(TreeItem, [](const TSharedPtr<FChaosVDSceneQueryTreeItem>& ItemA, const TSharedPtr<FChaosVDSceneQueryTreeItem>& ItemB)
+			SolverQueries->Add(TreeItem);
+			Algo::HeapPush(*SolverQueries, [](const TSharedPtr<FChaosVDSceneQueryTreeItem>& ItemA, const TSharedPtr<FChaosVDSceneQueryTreeItem>& ItemB)
 			{
 				return ItemA && ItemB && ItemA->QueryID < ItemB->QueryID;
 			});

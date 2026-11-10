@@ -2,6 +2,8 @@
 
 #include "MassActorSpawnerSubsystem.h"
 
+#include "Algo/Heapify.h"
+#include "Algo/HeapPop.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "MassActorPoolableInterface.h"
@@ -395,7 +397,7 @@ void UMassActorSpawnerSubsystem::ProcessPendingSpawningRequest(const double MaxT
 		// Heap-ordering is owned here rather than required of SelectRequestsToSpawn overrides, which can return
 		// candidates in any order. Heapify instead of a full sort: only as many candidates get popped as the time
 		// slice allows, so O(N + ConsumedCount * log N) beats O(N * log N).
-		Candidates.Heapify();
+		Algo::Heapify(Candidates);
 	}
 
 	if (Candidates.Num() > 0)
@@ -408,8 +410,8 @@ void UMassActorSpawnerSubsystem::ProcessPendingSpawningRequest(const double MaxT
 		// candidate that fails revalidation still counts.
 		for (int32 AttemptIndex = 0; Candidates.Num() > 0 && (AttemptIndex == 0 || FPlatformTime::Seconds() < TimeSliceEnd); ++AttemptIndex)
 		{
-			FSpawnRequestCandidate Candidate;
-			Candidates.HeapPop(Candidate, EAllowShrinking::No);
+			Algo::HeapPop(Candidates);
+			FSpawnRequestCandidate Candidate = Candidates.Pop(EAllowShrinking::No);
 			const FMassActorSpawnRequestHandle SpawnRequestHandle = Candidate.Handle;
 
 			// Delegates fired while processing earlier candidates can remove or mutate any request, so every candidate

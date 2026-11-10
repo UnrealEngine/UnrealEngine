@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PoseSearch/PoseSearchResult.h"
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "Animation/BlendSpace.h"
 #include "Animation/AnimationAsset.h"
 #include "PoseSearch/MultiAnimAsset.h"
@@ -513,7 +515,7 @@ void FSearchResults_AssetBests::Shrink(int32 MaxNumResults)
 		{
 			bool operator()(const FSearchResult& A, const FSearchResult& B) const
 			{
-				// using > to create a max heap where BestSearchResults.HeapTop().Cost is the greatest Cost (to behave like the std::priority_queue)
+				// using > to create a max heap where BestSearchResults[0].Cost is the greatest Cost (to behave like the std::priority_queue)
 				return A.PoseCost > B.PoseCost;
 			}
 		};
@@ -529,14 +531,16 @@ void FSearchResults_AssetBests::Shrink(int32 MaxNumResults)
 				const FSearchResult& SearchResult = SourceAssetIdxToBestSearchResultPair.Value;
 				if (BestSearchResults.Num() < MaxNumResults)
 				{
-					BestSearchResults.HeapPush(SearchResult, FSearchResultHeapCompare());
+					BestSearchResults.Add(SearchResult);
+					Algo::HeapPush(BestSearchResults, FSearchResultHeapCompare());
 				}
-				else if (SearchResult.PoseCost < BestSearchResults.HeapTop().PoseCost)
+				else if (SearchResult.PoseCost < BestSearchResults[0].PoseCost)
 				{
 					// popping the max heap (BestSearchResults) head since it costs more than the FSearchResult we're about to insert
-					FSearchResult PoppedSearchResult;
-					BestSearchResults.HeapPop(PoppedSearchResult, FSearchResultHeapCompare(), EAllowShrinking::No);
-					BestSearchResults.HeapPush(SearchResult, FSearchResultHeapCompare());
+					Algo::HeapPop(BestSearchResults, FSearchResultHeapCompare());
+					BestSearchResults.Pop(EAllowShrinking::No);
+					BestSearchResults.Add(SearchResult);
+					Algo::HeapPush(BestSearchResults, FSearchResultHeapCompare());
 				}
 			}
 		}

@@ -10,6 +10,9 @@
 #include "InstancedActorsSettings.h"
 #include "ActorPartition/ActorPartitionSubsystem.h"
 #include "Algo/Find.h"
+#include "Algo/Heapify.h"
+#include "Algo/HeapPush.h"
+#include "Algo/HeapRemoveAt.h"
 #include "Algo/IndexOf.h"
 #include "DataRegistry.h"
 #include "DataRegistrySubsystem.h"
@@ -1005,8 +1008,10 @@ void UInstancedActorsSubsystem::UpdateAndResetTickTime(TConstStructView<FInstanc
 				FNextTickSharedFragment TickFragment = SortedSharedFragments[Index];
 				// setting to 0 will force update the very next time Batch LOD is being calculated. 
 				TickFragment.NextTickTime = 0;
-				SortedSharedFragments.HeapRemoveAt(Index, EAllowShrinking::No);
-				SortedSharedFragments.HeapPush(MoveTemp(TickFragment));
+				Algo::HeapRemoveAt(SortedSharedFragments, Index);
+				SortedSharedFragments.Pop(EAllowShrinking::No);
+				SortedSharedFragments.Add(MoveTemp(TickFragment));
+				Algo::HeapPush(SortedSharedFragments);
 				break;
 			}
 		}
@@ -1045,7 +1050,7 @@ bool UInstancedActorsSubsystem::RegisterNewSharedFragmentsInternal(TConstStructV
 			SortedSharedFragments[NewIndex].SharedStruct = AllSharedFragmentsOfType[StartingIndex + NewIndex];
 			bParamStructFound = bParamStructFound || (AllSharedFragmentsOfType[StartingIndex + NewIndex] == InstancedActorsDataSharedFragment);
 		}
-		SortedSharedFragments.Heapify();
+		Algo::Heapify(SortedSharedFragments);
 	}
 	check(SortedSharedFragments.Num() == AllSharedFragmentsOfType.Num());
 

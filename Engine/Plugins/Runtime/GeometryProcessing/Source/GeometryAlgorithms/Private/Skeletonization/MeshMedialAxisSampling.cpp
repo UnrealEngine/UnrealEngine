@@ -5,6 +5,9 @@
 
 #include <atomic>
 
+#include "Algo/Heapify.h"
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "Algo/RemoveIf.h"
 #include "Algo/MaxElement.h"
 #include "Algo/MinElement.h"
@@ -1273,7 +1276,8 @@ namespace MeshMedialAxisSamplingLocals
 			{
 				if (bHeapPush)
 				{
-					EdgeQ.HeapPush(Info);
+					EdgeQ.Add(Info);
+					Algo::HeapPush(EdgeQ);
 				}
 				else
 				{
@@ -1403,7 +1407,7 @@ namespace MeshMedialAxisSamplingLocals
 			return false;
 		};
 
-		EdgeQ.Heapify();
+		Algo::Heapify(EdgeQ);
 		int32 NumClusters = InitialNumClusters;
 
 		auto ProcessEdgeQueue = [&EdgeQ, &NumClusters, &Simplifier, &ClusterVersion, &ClusterMergeParent, &ShouldSkipEdge, &UpdateClusterIndexFromMerge, &ComputeMergeError, &Skeleton, &MeshBVH, &CollapseEdge, &WouldIntersect, &Partners]()
@@ -1464,8 +1468,8 @@ namespace MeshMedialAxisSamplingLocals
 
 			while (!EdgeQ.IsEmpty() && NumClusters > Simplifier.MinSpheres)
 			{
-				FEdgeInfo EdgeInfo;
-				EdgeQ.HeapPop(EdgeInfo, EAllowShrinking::No);
+				Algo::HeapPop(EdgeQ);
+				FEdgeInfo EdgeInfo = EdgeQ.Pop(EAllowShrinking::No);
 
 				FIndex2i& Edge = EdgeInfo.Edge;
 				FIndex2i& Version = EdgeInfo.Version;
@@ -1492,11 +1496,12 @@ namespace MeshMedialAxisSamplingLocals
 						continue;
 					}
 
-					if (!EdgeQ.IsEmpty() && (EdgeQ.HeapTop().Error) < EdgeInfo.Error) // Parenthesis is to work around compiler bug
+					if (!EdgeQ.IsEmpty() && (EdgeQ[0].Error) < EdgeInfo.Error) // Parenthesis is to work around compiler bug
 					{
 						// after updating error, there's a cheaper edge on top of heap --
 						// need just re-insert this one and continue to pick up the smaller edge instead
-						EdgeQ.HeapPush(EdgeInfo);
+						EdgeQ.Add(EdgeInfo);
+						Algo::HeapPush(EdgeQ);
 						continue;
 					}
 				}
@@ -2528,9 +2533,9 @@ namespace UE::Geometry::MedialAxis
 			{
 				break;
 			}
-			ClusterIndicesToSplitHeap.Heapify(MaxHeapPred);
+			Algo::Heapify(ClusterIndicesToSplitHeap, MaxHeapPred);
 			int32 NumSplits = 0;
-			double MinErrorToSplit = MaxErrInCluster[ClusterIndicesToSplitHeap.HeapTop()] * MinFractionOfMaxErrorToSplit;
+			double MinErrorToSplit = MaxErrInCluster[ClusterIndicesToSplitHeap[0]] * MinFractionOfMaxErrorToSplit;
 			// Target half the split fraction under exact symmetry, since we will also almost-always add cluster pairs in this case (except for fixed-plane clusters)
 			const double SplitFraction = bExactSymmetry ? 0.5 * MaxSplitFractionPerIteration : MaxSplitFractionPerIteration;
 			int32 MaxNumSplits = FMath::Max(MaxSplitPerIteration, FMath::CeilToInt32(Result.Spheres.Num() * SplitFraction));
@@ -2540,8 +2545,8 @@ namespace UE::Geometry::MedialAxis
 			}
 			while (!ClusterIndicesToSplitHeap.IsEmpty() && NumSplits < MaxNumSplits)
 			{
-				int32 ClusterToSplit;
-				ClusterIndicesToSplitHeap.HeapPop(ClusterToSplit, MaxHeapPred, EAllowShrinking::No);
+				Algo::HeapPop(ClusterIndicesToSplitHeap, MaxHeapPred);
+				int32 ClusterToSplit = ClusterIndicesToSplitHeap.Pop(EAllowShrinking::No);
 				if (MaxErrInCluster[ClusterToSplit] < MinErrorToSplit)
 				{
 					break;

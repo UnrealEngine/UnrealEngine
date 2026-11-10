@@ -2,6 +2,9 @@
 
 #include "SpatialAlgo/PCGAStar.h"
 
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
+#include "Algo/HeapRemoveAt.h"
 #include "Helpers/PCGHelpers.h"
 #include "SpatialAlgo/PCGOctreeQueries.h"
 
@@ -173,8 +176,8 @@ ESearchResult ExecuteSearchIteration(const FSearchSettings& SearchSettings, FSea
 	auto HeapPredicate = [&SearchState](int32 Index1, int32 Index2) { return Helpers::CompareNodes(SearchState.InternalSearchData->NodeList[Index1], SearchState.InternalSearchData->NodeList[Index2]); };
 
 	// Get the lowest cost point on the list, which has been binary heap sorted.
-	int32 CurrentNodeIndex;
-	SearchState.InternalSearchData->OpenIndexList.HeapPop(CurrentNodeIndex, HeapPredicate, EAllowShrinking::No);
+	Algo::HeapPop(SearchState.InternalSearchData->OpenIndexList, HeapPredicate);
+	int32 CurrentNodeIndex = SearchState.InternalSearchData->OpenIndexList.Pop(EAllowShrinking::No);
 
 	TTuple<int32, double> GoalInfo = Helpers::GetNearestGoalToLocation(SearchState, *NodeList[CurrentNodeIndex].PointDescription);
 	const int32 CurrentGoalIndex = (GoalInfo.Get<0>());
@@ -214,7 +217,8 @@ ESearchResult ExecuteSearchIteration(const FSearchSettings& SearchSettings, FSea
 			NodeList.Emplace(PointDescription, CurrentNodeIndex, TentativeNewLocalCost, TentativeNewLocalCost + HeuristicCost);
 
 			const int32 NewNodeIndex = NodeList.Num() - 1;
-			SearchState.InternalSearchData->OpenIndexList.HeapPush(NewNodeIndex, HeapPredicate);
+			SearchState.InternalSearchData->OpenIndexList.Add(NewNodeIndex);
+			Algo::HeapPush(SearchState.InternalSearchData->OpenIndexList, HeapPredicate);
 			SearchState.InternalSearchData->PointDescriptionToNodeIndexMap.Emplace(PointDescription, NewNodeIndex);
 
 			return;
@@ -229,14 +233,16 @@ ESearchResult ExecuteSearchIteration(const FSearchSettings& SearchSettings, FSea
 			check(CurrentOpenListIndex != INDEX_NONE);
 
 			// The priority may have changed, so remove the index and add it again.
-			SearchState.InternalSearchData->OpenIndexList.HeapRemoveAt(CurrentOpenListIndex, HeapPredicate, EAllowShrinking::No);
+			Algo::HeapRemoveAt(SearchState.InternalSearchData->OpenIndexList, CurrentOpenListIndex, HeapPredicate);
+			SearchState.InternalSearchData->OpenIndexList.Pop(EAllowShrinking::No);
 
 			const double HeuristicCost = GetHeuristicCost(PointDescription->GetLocation(), CurrentGoal);
 			Neighbor.PreviousNodeIndex = CurrentNodeIndex;
 			Neighbor.LocalCost = TentativeNewLocalCost;
 			Neighbor.EstimatedGoalCost = TentativeNewLocalCost + HeuristicCost;
 
-			SearchState.InternalSearchData->OpenIndexList.HeapPush(NeighborIndex, HeapPredicate);
+			SearchState.InternalSearchData->OpenIndexList.Add(NeighborIndex);
+			Algo::HeapPush(SearchState.InternalSearchData->OpenIndexList, HeapPredicate);
 		}
 	};
 

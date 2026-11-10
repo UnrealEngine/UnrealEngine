@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "InstancedActorsStationaryLODBatchProcessor.h"
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "GameFramework/PlayerController.h"
 
 #include "InstancedActorsSettingsTypes.h"
@@ -405,15 +407,16 @@ void UInstancedActorsStationaryLODBatchProcessor::Execute(FMassEntityManager& En
 		TArray<UInstancedActorsSubsystem::FNextTickSharedFragment>& SortedSharedFragments = InstancedActorSubsystem->GetTickableSharedFragments();
 		if (SortedSharedFragments.Num() > 0)
 		{
-			while (SortedSharedFragments.HeapTop().NextTickTime < CurrentTime)
+			while (SortedSharedFragments[0].NextTickTime < CurrentTime)
 			{
-				UInstancedActorsSubsystem::FNextTickSharedFragment WrappedSharedFragment;
-				SortedSharedFragments.HeapPop(WrappedSharedFragment, EAllowShrinking::No);
+				Algo::HeapPop(SortedSharedFragments);
+				UInstancedActorsSubsystem::FNextTickSharedFragment WrappedSharedFragment = SortedSharedFragments.Pop(EAllowShrinking::No);
 				FInstancedActorsDataSharedFragment& ManagerSharedFragment = WrappedSharedFragment.SharedStruct.Get<FInstancedActorsDataSharedFragment>();
 				
 				ManagerSharedFragment.LastTickTime = CurrentTime;
 				WrappedSharedFragment.NextTickTime = ExecutionFunction(ManagerSharedFragment);
-				SortedSharedFragments.HeapPush(MoveTemp(WrappedSharedFragment));
+				SortedSharedFragments.Add(MoveTemp(WrappedSharedFragment));
+				Algo::HeapPush(SortedSharedFragments);
 			}
 		}
 

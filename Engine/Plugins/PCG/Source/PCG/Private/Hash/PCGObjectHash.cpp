@@ -7,6 +7,7 @@
 #include "PCGModule.h"
 
 #include "Algo/Copy.h"
+#include "Algo/HeapPop.h"
 #include "Serialization/ArchiveUObject.h"
 #include "UObject/UObjectAnnotation.h"
 
@@ -46,8 +47,8 @@ namespace PCGObjectHash
 			}
 
 			TArray<FString> Args(InArgs);
-			FString ObjectPath;
-			Args.HeapPop(ObjectPath);
+			Algo::HeapPop(Args);
+			FString ObjectPath = Args.Pop();
 			FSoftObjectPath SoftObjectPath(ObjectPath);
 
 			UObject* ResolvedObject = SoftObjectPath.TryLoad();

@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "Algo/Reverse.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
@@ -696,8 +698,8 @@ namespace UE::NavDrivablePath
 
 			// At scale 1 every key is a lower bound on the chains through its entry, so a meeting no key undercuts is the shortest; a
 			// larger scale inflates the keys and stops sooner, within the scale.
-			const double ForwardTop = bForwardEmpty ? EmptyTop : Forward.Open.HeapTop().EstimatedTotalCost;
-			const double BackwardTop = bBackwardEmpty ? EmptyTop : Backward.Open.HeapTop().EstimatedTotalCost;
+			const double ForwardTop = bForwardEmpty ? EmptyTop : Forward.Open[0].EstimatedTotalCost;
+			const double BackwardTop = bBackwardEmpty ? EmptyTop : Backward.Open[0].EstimatedTotalCost;
 			if (Best.Cost <= FMath::Max(ForwardTop, BackwardTop))
 			{
 				break;
@@ -775,7 +777,8 @@ namespace UE::NavDrivablePath
 	void TStationLatticePlanner<FreeSpaceType>::Push(FSearchFront& Front, const FSearchFront& OtherFront, FOpenEntry Entry) const
 	{
 		Entry.EstimatedTotalCost = GetEstimatedTotalCost(Front, OtherFront, Entry);
-		Front.Open.HeapPush(Entry, FLowerEstimate());
+		Front.Open.Add(Entry);
+		Algo::HeapPush(Front.Open, FLowerEstimate());
 	}
 
 	template <typename FreeSpaceType>
@@ -785,7 +788,8 @@ namespace UE::NavDrivablePath
 		constexpr double CostGrowthEpsilon = 1e-9;
 		const TConstArrayView<FJunction> Junctions = Lattice.GetJunctions();
 		FOpenEntry Entry;
-		Front.Open.HeapPop(Entry, FLowerEstimate(), EAllowShrinking::No);
+		Algo::HeapPop(Front.Open, FLowerEstimate());
+		Entry = Front.Open.Pop(EAllowShrinking::No);
 		++Stats.NumOpenListPops;
 		if (Front.HasClosed(Entry.Junction))
 		{
@@ -821,7 +825,8 @@ namespace UE::NavDrivablePath
 				if (Estimate > Entry.EstimatedTotalCost + CostGrowthEpsilon)
 				{
 					Entry.EstimatedTotalCost = Estimate;
-					Front.Open.HeapPush(Entry, FLowerEstimate());
+					Front.Open.Add(Entry);
+					Algo::HeapPush(Front.Open, FLowerEstimate());
 					return;
 				}
 			}

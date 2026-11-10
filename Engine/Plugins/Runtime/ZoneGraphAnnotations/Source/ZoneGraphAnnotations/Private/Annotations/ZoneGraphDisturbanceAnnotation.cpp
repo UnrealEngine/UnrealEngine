@@ -1,6 +1,9 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Annotations/ZoneGraphDisturbanceAnnotation.h"
+#include "Algo/Heapify.h"
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "Engine/Engine.h"
 #include "ZoneGraphAnnotationSubsystem.h"
 #include "ZoneGraphSubsystem.h"
@@ -345,12 +348,13 @@ void UZoneGraphDisturbanceAnnotation::CalculateEscapeGraph(FZoneGraphDataEscapeG
 	static constexpr float DangerPenalty = 10.0f;	// Additional penalty to prefer lanes with less danger.
 	static constexpr float AdjacentPenalty = 2.0f;	// Additional penalty for choosing adjacent lane.
 
-	DisturbanceHeap.Heapify();
+	Algo::Heapify(DisturbanceHeap);
 
 	while (DisturbanceHeap.Num() > 0)
 	{
-		FEscapeNode Node = DisturbanceHeap.HeapTop();
-		DisturbanceHeap.HeapPopDiscard();
+		FEscapeNode Node = DisturbanceHeap[0];
+		Algo::HeapPop(DisturbanceHeap);
+		DisturbanceHeap.Pop();
 
 		FZoneGraphEscapeLaneAction& EscapeLane = EscapeGraph.LanesToEscape[Node.EscapeLaneIndex];
 		FZoneGraphEscapeLaneSpan& Span = EscapeLane.Spans[Node.SpanIndex];
@@ -377,7 +381,8 @@ void UZoneGraphDisturbanceAnnotation::CalculateEscapeGraph(FZoneGraphDataEscapeG
 					NextSpan.bReverseLaneDirection = Node.ExitLinkType == EZoneLaneLinkType::Incoming;
 					NextSpan.ExitLinkType = Node.ExitLinkType;
 					NextSpan.ExitLaneIndex = Node.ExitLaneIndex;
-					DisturbanceHeap.HeapPush(FEscapeNode(Node.EscapeLaneIndex, NextCost, NextSpanIndex, Node.ExitLaneIndex, Node.ExitLinkType));
+					DisturbanceHeap.Add(FEscapeNode(Node.EscapeLaneIndex, NextCost, NextSpanIndex, Node.ExitLaneIndex, Node.ExitLinkType));
+					Algo::HeapPush(DisturbanceHeap);
 				}
 			}
 			else
@@ -402,7 +407,8 @@ void UZoneGraphDisturbanceAnnotation::CalculateEscapeGraph(FZoneGraphDataEscapeG
 					NextSpan.bReverseLaneDirection = true;
 					NextSpan.ExitLinkType = Node.ExitLinkType;
 					NextSpan.ExitLaneIndex = Node.ExitLaneIndex;
-					DisturbanceHeap.HeapPush(FEscapeNode(Node.EscapeLaneIndex, NextCost, NextSpanIndex, Node.ExitLaneIndex, Node.ExitLinkType));
+					DisturbanceHeap.Add(FEscapeNode(Node.EscapeLaneIndex, NextCost, NextSpanIndex, Node.ExitLaneIndex, Node.ExitLinkType));
+					Algo::HeapPush(DisturbanceHeap);
 				}
 			}
 			
@@ -419,7 +425,8 @@ void UZoneGraphDisturbanceAnnotation::CalculateEscapeGraph(FZoneGraphDataEscapeG
 					NextSpan.bReverseLaneDirection = false;
 					NextSpan.ExitLinkType = Node.ExitLinkType;
 					NextSpan.ExitLaneIndex = Node.ExitLaneIndex;
-					DisturbanceHeap.HeapPush(FEscapeNode(Node.EscapeLaneIndex, NextCost, NextSpanIndex, Node.ExitLaneIndex, Node.ExitLinkType));
+					DisturbanceHeap.Add(FEscapeNode(Node.EscapeLaneIndex, NextCost, NextSpanIndex, Node.ExitLaneIndex, Node.ExitLinkType));
+					Algo::HeapPush(DisturbanceHeap);
 				}
 			}
 
@@ -469,7 +476,8 @@ void UZoneGraphDisturbanceAnnotation::CalculateEscapeGraph(FZoneGraphDataEscapeG
 							NextSpan.bReverseLaneDirection = ExitLinkType == EZoneLaneLinkType::Incoming;
 							NextSpan.ExitLinkType = ExitLinkType;
 							NextSpan.ExitLaneIndex = EscapeLane.LaneIndex;
-							DisturbanceHeap.HeapPush(FEscapeNode(*DestEscapeLaneIndex, NextCost, NextSpanIndex, EscapeLane.LaneIndex, ExitLinkType));
+							DisturbanceHeap.Add(FEscapeNode(*DestEscapeLaneIndex, NextCost, NextSpanIndex, EscapeLane.LaneIndex, ExitLinkType));
+							Algo::HeapPush(DisturbanceHeap);
 						}
 					}
 				}
@@ -504,7 +512,8 @@ void UZoneGraphDisturbanceAnnotation::CalculateEscapeGraph(FZoneGraphDataEscapeG
 							NextSpan.bReverseLaneDirection = false;
 							NextSpan.ExitLinkType = EZoneLaneLinkType::Adjacent;
 							NextSpan.ExitLaneIndex = EscapeLane.LaneIndex;
-							DisturbanceHeap.HeapPush(FEscapeNode(*DestEscapeLaneIndex, NextCost, NextSpanIndex, EscapeLane.LaneIndex, EZoneLaneLinkType::Adjacent));
+							DisturbanceHeap.Add(FEscapeNode(*DestEscapeLaneIndex, NextCost, NextSpanIndex, EscapeLane.LaneIndex, EZoneLaneLinkType::Adjacent));
+							Algo::HeapPush(DisturbanceHeap);
 						}
 					}
 				}

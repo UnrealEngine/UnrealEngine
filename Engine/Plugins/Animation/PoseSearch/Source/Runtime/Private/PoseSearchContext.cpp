@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PoseSearch/PoseSearchContext.h"
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "AnimationRuntime.h"
 #include "BoneContainer.h"
@@ -834,16 +836,18 @@ void FSearchContext::FBestPoseCandidates::Add(int32 PoseIdx, EPoseCandidateFlags
 	else if (TransientPoseCandidates.Num() < MaxNumberOfCollectedPoseCandidatesPerDatabase)
 	{
 		const FPoseCandidate PoseCandidate(PoseIdx, Cost, PoseCandidateFlags);
-		TransientPoseCandidates.HeapPush(PoseCandidate, FPoseCandidateHeapCompare());
+		TransientPoseCandidates.Add(PoseCandidate);
+		Algo::HeapPush(TransientPoseCandidates, FPoseCandidateHeapCompare());
 	}
-	else if (Cost < TransientPoseCandidates.HeapTop().Cost)
+	else if (Cost < TransientPoseCandidates[0].Cost)
 	{
 		// popping the max heap (TransientPoseCandidates) head since it costs more than the candidate we're about to insert
-		FPoseCandidate PoppedPoseCandidate;
-		TransientPoseCandidates.HeapPop(PoppedPoseCandidate, FPoseCandidateHeapCompare(), EAllowShrinking::No);
+		Algo::HeapPop(TransientPoseCandidates, FPoseCandidateHeapCompare());
+		TransientPoseCandidates.Pop(EAllowShrinking::No);
 
 		const FPoseCandidate PoseCandidate(PoseIdx, Cost, PoseCandidateFlags);
-		TransientPoseCandidates.HeapPush(PoseCandidate, FPoseCandidateHeapCompare());
+		TransientPoseCandidates.Add(PoseCandidate);
+		Algo::HeapPush(TransientPoseCandidates, FPoseCandidateHeapCompare());
 	}
 }
 

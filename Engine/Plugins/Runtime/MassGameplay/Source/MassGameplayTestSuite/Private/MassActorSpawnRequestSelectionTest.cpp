@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AITestsCommon.h"
+#include "Algo/Heapify.h"
+#include "Algo/HeapPop.h"
 #include "MassActorSpawnerSubsystem.h"
 #include "StructUtils/InstancedStruct.h"
 
@@ -36,14 +38,14 @@ struct FSelectionTestBase : FAITestBase
 	TArray<FSpawnRequestCandidate> RunSelectionAndPopAll()
 	{
 		UMassActorSpawnerSubsystem::BuildSpawnCandidateList(Handles, SpawnRequests, Candidates);
-		Candidates.Heapify();
+		Algo::Heapify(Candidates);
 
 		TArray<FSpawnRequestCandidate> PoppedInOrder;
 		PoppedInOrder.Reserve(Candidates.Num());
 		while (Candidates.Num() > 0)
 		{
-			FSpawnRequestCandidate Candidate;
-			Candidates.HeapPop(Candidate, EAllowShrinking::No);
+			Algo::HeapPop(Candidates);
+			FSpawnRequestCandidate Candidate = Candidates.Pop(EAllowShrinking::No);
 			PoppedInOrder.Add(Candidate);
 		}
 		return PoppedInOrder;

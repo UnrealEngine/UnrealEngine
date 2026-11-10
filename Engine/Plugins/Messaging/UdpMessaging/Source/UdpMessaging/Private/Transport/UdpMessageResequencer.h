@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "Transport/UdpReassembledMessage.h"
 
 
@@ -43,12 +45,13 @@ public:
 	 */
 	bool Pop(TSharedPtr<FUdpReassembledMessage, ESPMode::ThreadSafe>& OutMessage)
 	{
-		if (MessageHeap.HeapTop()->GetSequence() != NextSequence)
+		if (MessageHeap[0]->GetSequence() != NextSequence)
 		{
 			return false;
 		}
 
-		MessageHeap.HeapPop(OutMessage, FSequenceComparer());
+		Algo::HeapPop(MessageHeap, FSequenceComparer());
+		OutMessage = MessageHeap.Pop();
 		NextSequence++;
 
 		return true;
@@ -62,7 +65,8 @@ public:
 	 */
 	bool Resequence(const TSharedPtr<FUdpReassembledMessage, ESPMode::ThreadSafe>& Message)
 	{
-		MessageHeap.HeapPush(Message, FSequenceComparer());
+		MessageHeap.Add(Message);
+		Algo::HeapPush(MessageHeap, FSequenceComparer());
 
 		return (Message->GetSequence() == NextSequence);
 	}

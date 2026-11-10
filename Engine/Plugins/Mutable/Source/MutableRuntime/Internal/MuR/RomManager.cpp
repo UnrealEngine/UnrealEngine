@@ -2,6 +2,8 @@
 
 #include "RomManager.h"
 
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "Model.h"
 
 #define UE_API MUTABLERUNTIME_API
@@ -46,8 +48,8 @@ namespace UE::Mutable::Private
 				break;
 			}
 			
-			FRomWeight RomWeight;
-			RomWeights.HeapPop(RomWeight, EAllowShrinking::No);
+			Algo::HeapPop(RomWeights);
+			FRomWeight RomWeight = RomWeights.Pop(EAllowShrinking::No);
 
 			switch (static_cast<ERomDataType>(Model.GetProgram().Roms[RomWeight.RomIndex].ResourceType))
 			{
@@ -233,7 +235,8 @@ namespace UE::Mutable::Private
 		RomWeight.RomIndex = RomIndex;
 		RomWeight.RomTick = FSystem::RomTick++;
 		
-		RomWeights.HeapPush(RomWeight);
+		RomWeights.Add(RomWeight);
+		Algo::HeapPush(RomWeights);
 	}
 
 	
@@ -324,7 +327,8 @@ namespace UE::Mutable::Private
 		RomWeight.RomIndex = RomIndex;
 		RomWeight.RomTick = FSystem::RomTick++;
 				
-		RomWeights.HeapPush(RomWeight);
+		RomWeights.Add(RomWeight);
+		Algo::HeapPush(RomWeights);
 			
 		if constexpr  (std::is_same<Type, FImage>::value)
 		{

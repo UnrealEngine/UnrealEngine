@@ -14,6 +14,8 @@
 #include "MuR/Ptr.h"
 #include "MuR/Raster.h"
 
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "Async/ParallelFor.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
@@ -2411,7 +2413,8 @@ void MeshProject_Optimised_Wrapping(const FMesh* pMesh, int32 LayoutIndex,
         neighborFace.numUVIslandChanges = 0;
         neighborFace.step = 0;
         neighborFace.changesUVIsland = false;
-        pendingFaces.HeapPush(neighborFace);
+        pendingFaces.Add(neighborFace);
+        Algo::HeapPush(pendingFaces);
         pendingFacesUnique[intersectedFace] = true;
 
         int32 step = 0;
@@ -2421,8 +2424,8 @@ void MeshProject_Optimised_Wrapping(const FMesh* pMesh, int32 LayoutIndex,
 
         while (!pendingFaces.IsEmpty())
         {
-			NeighborFace currentFaceStruct;
-			pendingFaces.HeapPop(currentFaceStruct);
+			Algo::HeapPop(pendingFaces);
+			NeighborFace currentFaceStruct = pendingFaces.Pop();
             int32 currentFace = currentFaceStruct.neighborFace;
 #ifdef DEBUG_PROJECTION
             int32 newVertexFromQueue = currentFaceStruct.newVertex;

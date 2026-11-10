@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NavDrivablePathTestNavMesh.h"
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "Algo/Reverse.h"
 #include "Containers/Map.h"
 #include "Math/UnrealMathUtility.h"
@@ -203,12 +205,14 @@ namespace UE::NavDrivablePath::Test
 		TArray<FOpenEntry> Open;
 		const FCrossing StartCrossing{ INDEX_NONE, StartPoly };
 		Reached.Add(StartCrossing, FReached{});
-		Open.HeapPush(FOpenEntry{ FVector2D::Distance(Start, Goal), 0., StartCrossing }, Closer);
+		Open.Add(FOpenEntry{ FVector2D::Distance(Start, Goal), 0., StartCrossing });
+		Algo::HeapPush(Open, Closer);
 		FCrossing GoalCrossing;
 		while (Open.Num() > 0)
 		{
 			FOpenEntry Node;
-			Open.HeapPop(Node, Closer, EAllowShrinking::No);
+			Algo::HeapPop(Open, Closer);
+			Node = Open.Pop(EAllowShrinking::No);
 			if (Node.CostSoFar > Reached[Node.Crossing].CostSoFar)
 			{
 				continue;
@@ -238,7 +242,8 @@ namespace UE::NavDrivablePath::Test
 				}
 
 				Reached.Add(Next, FReached{ NextCost, Node.Crossing });
-				Open.HeapPush(FOpenEntry{ NextCost + FVector2D::Distance(Midpoint, Goal), NextCost, Next }, Closer);
+				Open.Add(FOpenEntry{ NextCost + FVector2D::Distance(Midpoint, Goal), NextCost, Next });
+				Algo::HeapPush(Open, Closer);
 			}
 		}
 

@@ -484,7 +484,7 @@ public:
 		{
 			bool operator()(const FPoseCandidate& A, const FPoseCandidate& B) const
 			{
-				// using > to create a max heap where TransientPoseCandidates.HeapTop().Cost is the greatest Cost (to behave like the std::priority_queue)
+				// using > to create a max heap where TransientPoseCandidates[0].Cost is the greatest Cost (to behave like the std::priority_queue)
 				return A.Cost > B.Cost;
 			}
 		};

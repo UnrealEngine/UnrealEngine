@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Announcement/ScreenReaderAnnouncementChannel.h"
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "GenericPlatform/ScreenReaderReply.h"
 #include "ScreenReaderLog.h"
 #include "Announcement/ScreenReaderWidgetAnnouncementBuilder.h"
@@ -52,14 +54,16 @@ FScreenReaderReply FScreenReaderAnnouncementChannel::RequestSpeak(FScreenReaderA
 		{
 			if (CurrentAnnouncement.GetAnnouncementInfo().ShouldQueue())
 			{
-				AnnouncementQueue.HeapPush(MoveTemp(CurrentAnnouncement), FScreenReaderAnnouncement::FDefaultComparator());
+				AnnouncementQueue.Add(MoveTemp(CurrentAnnouncement));
+				Algo::HeapPush(AnnouncementQueue, FScreenReaderAnnouncement::FDefaultComparator());
 			}
 			CurrentAnnouncement = MoveTemp(InAnnouncement);
 			TextToSpeech->Speak(CurrentAnnouncement.GetAnnouncementString());
 		}
 		else if (InAnnouncement.GetAnnouncementInfo().ShouldQueue())
 		{
-			AnnouncementQueue.HeapPush(MoveTemp(InAnnouncement), FScreenReaderAnnouncement::FDefaultComparator());
+			AnnouncementQueue.Add(MoveTemp(InAnnouncement));
+			Algo::HeapPush(AnnouncementQueue, FScreenReaderAnnouncement::FDefaultComparator());
 		}
 	}
 	else
@@ -149,8 +153,8 @@ void FScreenReaderAnnouncementChannel::OnTextToSpeechFinishSpeaking()
 	{
 		UE_LOGF(LogScreenReaderAnnouncement, VeryVerbose, "Announcing next queued announcement.");
 		// @TODOAccessibility: We create a temp to ensure the RequestSpeak)() algorithm continues to work. Optimize in future 
-		FScreenReaderAnnouncement NextAnnouncement;
-		AnnouncementQueue.HeapPop(NextAnnouncement, FScreenReaderAnnouncement::FDefaultComparator());
+		Algo::HeapPop(AnnouncementQueue, FScreenReaderAnnouncement::FDefaultComparator());
+		FScreenReaderAnnouncement NextAnnouncement = AnnouncementQueue.Pop();
 		RequestSpeak(MoveTemp(NextAnnouncement));
 	 }
 }

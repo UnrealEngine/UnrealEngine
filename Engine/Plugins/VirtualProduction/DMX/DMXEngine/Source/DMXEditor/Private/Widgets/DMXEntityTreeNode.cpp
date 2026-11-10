@@ -2,6 +2,7 @@
 
 #include "Widgets/DMXEntityTreeNode.h"
 
+#include "Algo/HeapSort.h"
 #include "DMXRuntimeUtils.h"
 #include "Library/DMXEntity.h"
 
@@ -64,7 +65,7 @@ void FDMXEntityTreeNodeBase::ClearChildren()
 
 void FDMXEntityTreeNodeBase::SortChildren()
 {
-	Children.HeapSort([](const TSharedPtr<FDMXEntityTreeNodeBase>& Left, const TSharedPtr<FDMXEntityTreeNodeBase>& Right)->bool
+	Algo::HeapSort(Children, [](const TSharedPtr<FDMXEntityTreeNodeBase>& Left, const TSharedPtr<FDMXEntityTreeNodeBase>& Right)->bool
 		{
 			if (Left.IsValid() && Right.IsValid())
 			{

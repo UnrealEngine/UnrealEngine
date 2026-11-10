@@ -15,6 +15,9 @@
 //   and can be specialized for runtime calls at FindNeighbors to laverage vectorized code with aliged and padded data
 // - the result set struct (typename TVPTreeResultSet), see struct FVPTreeResultSet below as example
 
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
+#include "Algo/IsHeap.h"
 #include "Containers/ArrayView.h"
 #include "Math/RandomStream.h"
 #include "PoseSearch/PoseSearchDefines.h"
@@ -89,7 +92,7 @@ struct FVPTreeResultSet
 
     VPTreeScalar GetWorstDistance() const
     {
-        return Heap.HeapTop().Distance;
+        return Heap[0].Distance;
     }
         
     bool IsFull() const
@@ -105,30 +108,32 @@ struct FVPTreeResultSet
     {
 		if (!IsFull())
 		{
-			Heap.HeapPush(FIndexDistance(Index, Distance), HeapCompare());
+			Heap.Add(FIndexDistance(Index, Distance));
+			Algo::HeapPush(Heap, HeapCompare());
 
 #if VALIDATE_FINDNEIGHBORS
-			Heap.VerifyHeap(HeapCompare());
+			check(Algo::IsHeap(Heap, HeapCompare()));
 #endif // VALIDATE_FINDNEIGHBORS
 		}
         else if (Distance < GetWorstDistance())
         {
 			// popping the worst FIndexDistance
-			FIndexDistance Removed;
-            Heap.HeapPop(Removed, HeapCompare());
+            Algo::HeapPop(Heap, HeapCompare());
 			
 #if VALIDATE_FINDNEIGHBORS
-			if (BestIndex != INDEX_NONE && Removed.Index == BestIndex)
+			if (BestIndex != INDEX_NONE && Heap.Last().Index == BestIndex)
 			{
 				UE_LOGF(LogPoseSearch, Error, "FVPTreeResultSet::AddPoint - we removed the best node from the ResultSet...");
 			}
 #endif // VALIDATE_FINDNEIGHBORS
+			Heap.Pop();
 
 			// and replacing it with FIndexDistance(Index, Distance) 
-			Heap.HeapPush(FIndexDistance(Index, Distance), HeapCompare());
+			Heap.Add(FIndexDistance(Index, Distance));
+			Algo::HeapPush(Heap, HeapCompare());
 
 #if VALIDATE_FINDNEIGHBORS
-			Heap.VerifyHeap(HeapCompare());
+			check(Algo::IsHeap(Heap, HeapCompare()));
 #endif // VALIDATE_FINDNEIGHBORS
         }
     }
@@ -141,7 +146,8 @@ struct FVPTreeResultSet
 		int32 Index = 0;
         while (!Heap.IsEmpty())
         {
-            Heap.HeapPop(Results[Index++], HeapCompare());
+            Algo::HeapPop(Heap, HeapCompare());
+            Results[Index++] = Heap.Pop();
         }
 		return Results;
     }
@@ -161,7 +167,7 @@ private:
 	{
 		bool operator()(const FIndexDistance& A, const FIndexDistance& B) const
 		{
-			// using > to create a heap where Heap.HeapTop().Distance is the greater Distance (to behave like the std::priority_queue)
+			// using > to create a heap where Heap[0].Distance is the greater Distance (to behave like the std::priority_queue)
 			return A.Distance > B.Distance;
 		}
 	};

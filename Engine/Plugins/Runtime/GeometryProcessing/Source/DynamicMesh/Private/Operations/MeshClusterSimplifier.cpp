@@ -3,6 +3,8 @@
 //#include "Operations/UniformTessellate.h"
 #include "Operations/MeshClusterSimplifier.h"
 
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "Algo/MinElement.h"
 #include "Async/ParallelFor.h"
 #include "Curve/CurveUtil.h"
@@ -280,7 +282,8 @@ namespace UE::MeshClusterSimplifyLocals
 									if (NewDist < UseMaxDist && NewDist < SourceDist[ToVID])
 									{
 										// Viable candidate distance; add to heap
-										HeapV.HeapPush(FWalk{ ToVID, NewDist });
+										HeapV.Add(FWalk{ ToVID, NewDist });
+										Algo::HeapPush(HeapV);
 									}
 								}
 							);
@@ -295,8 +298,8 @@ namespace UE::MeshClusterSimplifyLocals
 
 					while (!HeapV.IsEmpty())
 					{
-						FWalk CurWalk;
-						HeapV.HeapPop(CurWalk, EAllowShrinking::No);
+						Algo::HeapPop(HeapV);
+						FWalk CurWalk = HeapV.Pop(EAllowShrinking::No);
 
 						// If we have smaller TargetLengths elsewhere, test if we are walking over
 						// a smaller length and clamp max dist + stop walking if needed

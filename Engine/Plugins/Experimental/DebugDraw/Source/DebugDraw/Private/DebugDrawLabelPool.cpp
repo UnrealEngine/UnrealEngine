@@ -4,6 +4,8 @@
 
 #if UE_DEBUG_RENDERING_ENABLED
 
+#include "Algo/Heapify.h"
+#include "Algo/HeapPop.h"
 #include "AutoRTFM.h"
 #include "Containers/Array.h"
 #include "DebugDraw.h"
@@ -337,14 +339,14 @@ void FLabelPool::EndFrameSnapshot(const FFrameContext& FrameContext, const int32
 		const bool bCapBinds = MaxLabelsKept > 0 && Candidates.Num() > MaxLabelsKept;
 		if (bCapBinds)
 		{
-			Candidates.Heapify(LessByDistSq);
+			Algo::Heapify(Candidates, LessByDistSq);
 
 			KeptScratch.Reset();
 			KeptScratch.Reserve(MaxLabelsKept);
 			for (int32 Idx = 0; Idx < MaxLabelsKept; ++Idx)
 			{
-				TPair<double, int32> Top;
-				Candidates.HeapPop(Top, LessByDistSq, EAllowShrinking::No);
+				Algo::HeapPop(Candidates, LessByDistSq);
+				TPair<double, int32> Top = Candidates.Pop(EAllowShrinking::No);
 				KeptScratch.Add(MoveTemp(Top));
 			}
 			Staging.Append(KeptScratch);

@@ -2,6 +2,8 @@
 
 #include "NavDrivablePathFreeSpace.h"
 #include "AI/Navigation/NavQueryFilter.h"
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "Algo/Sort.h"
 #include "Containers/Set.h"
 #include "CoreGlobals.h"
@@ -791,7 +793,8 @@ namespace UE::NavDrivablePath
 			}
 
 			const int32 PolyIndex = AddPoly(MoveTemp(Candidate), Seed);
-			Open.HeapPush(FCandidate{ 0., Seed, PolyIndex }, Nearer);
+			Open.Add(FCandidate{ 0., Seed, PolyIndex });
+			Algo::HeapPush(Open, Nearer);
 		}
 
 		// A neighbor is kept when its parent pops, so the kept set grows in the parents' distance order; a polygon that
@@ -799,7 +802,8 @@ namespace UE::NavDrivablePath
 		while (Open.Num() > 0)
 		{
 			FCandidate Current;
-			Open.HeapPop(Current, Nearer, EAllowShrinking::No);
+			Algo::HeapPop(Open, Nearer);
+			Current = Open.Pop(EAllowShrinking::No);
 			Portals.Reset();
 			if (!GetNeighborPortals(Current.NodeRef, Portals))
 			{
@@ -841,7 +845,8 @@ namespace UE::NavDrivablePath
 				}
 
 				const int32 PolyIndex = AddPoly(MoveTemp(Candidate), Portal.ToRef);
-				Open.HeapPush(FCandidate{ Distance, Portal.ToRef, PolyIndex }, Nearer);
+				Open.Add(FCandidate{ Distance, Portal.ToRef, PolyIndex });
+				Algo::HeapPush(Open, Nearer);
 			}
 		}
 

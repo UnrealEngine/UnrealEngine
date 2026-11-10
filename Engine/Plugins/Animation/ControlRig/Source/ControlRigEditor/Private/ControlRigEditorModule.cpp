@@ -2,6 +2,7 @@
 
 #include "ControlRigEditorModule.h"
 
+#include "Algo/HeapPop.h"
 #include "AnimDetails/Customizations/AnimDetailsProxyDetails.h"
 #include "BlueprintActionDatabaseRegistrar.h"
 #include "BlueprintNodeSpawner.h"
@@ -671,8 +672,8 @@ void FControlRigEditorModule::GetNodeContextMenuActions(TScriptInterface<IRigVMC
 
 						while(!PropertyNames.IsEmpty())
 						{
-							FString PropertyName;
-							PropertyNames.HeapPop(PropertyName);
+							Algo::HeapPop(PropertyNames);
+							FString PropertyName = PropertyNames.Pop();
 							
 							const FProperty* Property = ScriptStruct->FindPropertyByName(*PropertyName);
 							if(Property == nullptr)
@@ -690,7 +691,8 @@ void FControlRigEditorModule::GetNodeContextMenuActions(TScriptInterface<IRigVMC
 							
 							if(const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
 							{
-								PropertyNames.HeapPop(PropertyName);
+								Algo::HeapPop(PropertyNames);
+								PropertyName = PropertyNames.Pop();
 
 								int32 ArrayIndex = FCString::Atoi(*PropertyName);
 								FScriptArrayHelper Helper(ArrayProperty, Memory);
