@@ -137,23 +137,53 @@ DoWork()
 			fi    
 	
 			if [[ -f "$line/embedded.mobileprovision" ]]; then
+				# The app groups of a profile passed on the command line are kept as that profile grants them
+				PROFILE_SUPPLIED=""
+				if [[ "$line" == "$TARGET" ]] && [[ ! -z "$MOBILEPROV" ]]; then
+					PROFILE_SUPPLIED=1
+				fi
+
 				# find the correct mobileprovision file
 				for profile in "${(@k)EXT_PROFILES}"; do
 					if [[ ! -z "$BUNDLE" ]] && [[ "$line" == *".appex"* ]] && [[ "$line" == *"$profile"* ]]; then
 						PROFILE_PATH="${EXT_PROFILES[$profile]}"
 						echo "Copying appex $PROFILE_PATH profile into $line.."
 						cp "$PROFILE_PATH" "$line/embedded.mobileprovision"
+						PROFILE_SUPPLIED=1
 					fi
 				done
 
 				if [[ ! -z "$BUNDLE" ]] && [[ "$line" == *".appex"* ]] && [[ ! -z "$MOBILEAPPEXPROV" ]]; then
 					echo "Copying appex $MOBILEAPPEXPROV profile into $line.."
 					cp "$MOBILEAPPEXPROV" "$line/embedded.mobileprovision"
+					PROFILE_SUPPLIED=1
 				fi
 
 				security cms -D -i "$line/embedded.mobileprovision" > t_entitlements_full.plist
 				/usr/libexec/PlistBuddy -x -c 'Print:Entitlements' t_entitlements_full.plist > t_entitlements.plist
 				TEAMID=$(/usr/libexec/PlistBuddy -c 'Print:com.apple.developer.team-identifier' t_entitlements.plist)
+
+				# The app group named after the app's bundle id follows the new bundle id, both in the app and its extensions
+				if [[ -z "$KEEP_APP_GROUPS" ]] && [[ -z "$PROFILE_SUPPLIED" ]] && [[ ! -z "$BUNDLE" ]] && [[ "$BUNDLE" != "$oldbundleid" ]]; then
+					APPGROUPS=$(/usr/libexec/PlistBuddy -c "Print:com.apple.security.application-groups" t_entitlements.plist 2>/dev/null || true)
+					if /usr/libexec/PlistBuddy -c "Print:com.apple.security.application-groups:0" t_entitlements.plist >/dev/null 2>&1 \
+						&& ! printf '%s\n' "$APPGROUPS" | sed 's/^[[:space:]]*//' | grep -qxF "group.$oldbundleid"; then
+						echo "Warning: $line has app groups but not group.$oldbundleid, its app groups are not changed to follow the new bundle ID"
+					fi
+					GROUPINDEX=0
+					while APPGROUP=$(/usr/libexec/PlistBuddy -c "Print:com.apple.security.application-groups:$GROUPINDEX" t_entitlements.plist 2>/dev/null); do
+						if [[ "$APPGROUP" == "group.$oldbundleid" ]]; then
+							if printf '%s\n' "$APPGROUPS" | sed 's/^[[:space:]]*//' | grep -qxF "group.$BUNDLE"; then
+								echo "Removing app group group.$oldbundleid, group.$BUNDLE is already present"
+								/usr/libexec/PlistBuddy -c "Delete:com.apple.security.application-groups:$GROUPINDEX" t_entitlements.plist
+								continue
+							fi
+							echo "Changing app group group.$oldbundleid to group.$BUNDLE"
+							/usr/libexec/PlistBuddy -c "Set:com.apple.security.application-groups:$GROUPINDEX group.$BUNDLE" t_entitlements.plist
+						fi
+						GROUPINDEX=$((GROUPINDEX + 1))
+					done
+				fi
 
 				if [[ ! -z "$BUNDLE" ]] && [[ "$line" == *".appex"* ]]; then
 					echo "Updating .appex embedded.mobileprovision bundleID with : $TEAMID.$EXTAPPBUNDLEID"
@@ -254,6 +284,11 @@ Help()
 	echo "       ie: '-px NotifService=/Users/auser/notifservice.mobileprovision'"
 	echo "  -b | --bundleid"
 	echo "     Bundle ID to use in the app, repleacing existing bundle ID"
+	echo "     The app group named after the existing bundle ID (group.<existing bundle ID>), if present in the entitlements, is"
+	echo "     replaced with one named after the new bundle ID in the app and extensions. The provisioning profiles must grant it"
+	echo "     Bundles signed with a profile passed with -p, -pe or -px keep the app groups that profile grants"
+	echo "  -kg | --keepappgroups"
+	echo "     Used with -b, keeps the app groups of the entitlements as they are instead of following the new bundle ID"
 	echo "  -mv | --marketingversion"
 	echo "     Marketing version for the app. This is the version TestFlight/AppStoreConnect uses to manage builds"
 	echo "  -bv | --bundleversion"
@@ -321,6 +356,10 @@ while [[ $# -gt 0 ]]; do
 	  BUNDLE="$2"
 	  shift # past argument
 	  shift # past value
+	  ;;
+	-kg|--keepappgroups)
+	  KEEP_APP_GROUPS=1
+	  shift # past argument
 	  ;;
 	-mv|--marketingversion)
 	  MARKETING_VERSION="$2"
