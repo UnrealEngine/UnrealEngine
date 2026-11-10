@@ -502,6 +502,12 @@ window.ueCompat = (() => {
   // on a device of its own while the game downloads, and is destroyed before the game asks for its device. ms is the fastest
   // sample per draw (benchMs); median_ms the median, for the logs; mpix_per_ms the throughput. The resolution pick maps ms to a
   // screen percentage (pickScreenPercentage)
+  // A timestamp span longer than the round's wall time (submit to onSubmittedWorkDone, plus staleMarginMs for Chrome's 0.1 ms
+  // rounding) cannot be the pass's own: on an Intel Arc A770 (Chrome and Edge, Dawn D3D12) the begin timestamp kept one value
+  // in every round while the end advanced, so the check read 15-29 s per draw and started a deferred-class GPU on forward
+  // (UE-411822). Such a round takes its wall time, as on an adapter without timestamp queries; timer says so ('wall (stale
+  // timestamps)'), and the page logs it once
+  const staleMarginMs = 1;
   const benchShader = `
     @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
       let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
@@ -542,6 +548,7 @@ window.ueCompat = (() => {
         const resolve = timed ? device.createBuffer({ size: 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }) : null;
         const read = timed ? device.createBuffer({ size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }) : null;
         const samples = [];
+        let staleLogged = false, staleSamples = 0;
         // No long warm-up: data-center GPUs were at boost clocks during the check and a 400 ms warm-up only pushed one into
         // its power limit, about 10 % slower; round 0 below warms the pipeline
         const warmStart = performance.now();
@@ -560,10 +567,14 @@ window.ueCompat = (() => {
           let ms = wall;
           if (timed) {
             await read.mapAsync(GPUMapMode.READ);
-            const t = new BigUint64Array(read.getMappedRange());
-            const span = Number(t[1] - t[0]) / 1e6;
+            const [begin, end] = new BigUint64Array(read.getMappedRange());
+            const span = Number(end - begin) / 1e6;
             read.unmap();
-            if (span > 0) ms = span;
+            if (span > wall + staleMarginMs) {
+              if (!staleLogged) console.warn(`GPU check: rejected the GPU timestamps (begin ${begin}, end ${end}: ${span.toFixed(2)} ms in ${wall.toFixed(2)} ms of wall time); timing by the wall time`);
+              staleLogged = true;
+              if (round > 0) staleSamples++;
+            } else if (span > 0) ms = span;
           }
           if (round > 0) samples.push(ms / draws); // round 0 is the first with timestamps
         }
@@ -572,7 +583,7 @@ window.ueCompat = (() => {
         const ms = benchMs(samples);
         const median = samples[Math.floor(samples.length / 2)];
         return { ms: +ms.toFixed(3), median_ms: +median.toFixed(3), total_ms: Math.round(performance.now() - warmStart), mpix_per_ms: +(width * height / 1e6 / ms).toFixed(2),
-          timer: timed ? 'timestamp' : 'wall', samples: samples.map(x => +x.toFixed(3)) };
+          timer: staleSamples ? 'wall (stale timestamps)' : timed ? 'timestamp' : 'wall', samples: samples.map(x => +x.toFixed(3)) };
       } catch (e) {
         return { error: String(e) };
       }
@@ -599,7 +610,8 @@ window.ueCompat = (() => {
     const sp = baseSp * Math.sqrt(budgetMs / (sceneFactor * bench.ms));
     let pick = resolutionSteps[0];
     for (const step of resolutionSteps) if (step <= sp) pick = step;
-    const floor = (timed ?? bench.timer === 'timestamp') ? resolutionSteps.find((s) => s >= timedFloor) : null;
+    // (a check whose stale timestamps fell back to wall time still ran on a timestamp-query adapter: the floor applies to it too)
+    const floor = (timed ?? (bench.timer === 'timestamp' || bench.timer === 'wall (stale timestamps)')) ? resolutionSteps.find((s) => s >= timedFloor) : null;
     return floor && timedFloor > 0 && floor > pick ? floor : pick;
   }
 
@@ -805,6 +817,9 @@ window.ueCompat = (() => {
   // value. pick() describes the result for the loading screen's step
   let started = null;
   let picked = { source: 'none' };
+  // The stored check's version: 2 from UE-411822 on (gpuBench rejects stale timestamps; the record names its timer). A record
+  // without it, kept on an adapter with timestamp-query, was timed by unchecked timestamps, so it is checked once again
+  const checkVersion = 2;
   // Every pick names its tier in full, since the engine starts a tier by itself when the project targets it
   // (bTargetDesktopTier, bTargetMobileDeferredTier, WebGPUDevice.cpp): without -WebGPUNoSM5 a mobile pick on a two-tier stage
   // still ran SM5 (?tier=mobile logged "-WebGPUSM5: the desktop tier runs"). Forward: -WebGPUNoMobileDeferred -WebGPUNoSM5;
@@ -924,13 +939,25 @@ window.ueCompat = (() => {
       let stored = null;
       if (!benchMode) { try { stored = JSON.parse(localStorage.getItem(storageKey('gpucheck')) || 'null'); } catch (e) { stored = null; } }
       const gpu = await probe();
+      let fresh = null;
+      if (stored && stored.ms && !(stored.version >= checkVersion) && !gpu.message && gpu.adapter && gpu.adapter.features.includes('timestamp-query')) {
+        fresh = await gpuBench();
+        // (the faster of the two readings is kept, as the recheck below keeps its faster one: a busy GPU reads slower)
+        if (fresh && fresh.ms > 0 && fresh.ms <= stored.ms) {
+          stored = { screen_percentage: pickScreenPercentage(fresh, true) || stored.screen_percentage, ms: fresh.ms, at: Date.now(), version: checkVersion, timer: fresh.timer };
+          try { localStorage.setItem(storageKey('gpucheck'), JSON.stringify(stored)); } catch (e) { /* private window */ }
+        } else if (fresh && fresh.ms > 0) {
+          stored = { ...stored, at: Date.now(), version: checkVersion };
+          try { localStorage.setItem(storageKey('gpucheck'), JSON.stringify(stored)); } catch (e) { /* private window */ }
+        }
+      }
       if (stored && stored.ms) {
         let ms = stored.ms;
         let tier = pickTier(gpu.adapter, ms, stage);
         // One slow reading (the first check overlaps the downloads, and a busy GPU reads slower) must not keep a GPU off the
         // desktop tier on every later visit: when only the stored timing keeps it off, check again and keep the faster reading
         // (the recheck reads its fastest sample too, benchMs; a reading stored before that rule was a median)
-        let recheck = null;
+        let recheck = fresh;
         let keptSp = stored.screen_percentage;
         if (tier.byTiming && !gpu.message) {
           recheck = await gpuBench();
@@ -957,7 +984,7 @@ window.ueCompat = (() => {
       console.log('WEB_GPU_CHECK ' + JSON.stringify({ bench, screen_percentage: sp, tier }));
       console.log('WEB_TIER ' + JSON.stringify(picked));
       if (sp && !benchMode && !forced) {
-        try { localStorage.setItem(storageKey('gpucheck'), JSON.stringify({ screen_percentage: sp, ms: bench.ms, at: Date.now() })); } catch (e) { /* private window */ }
+        try { localStorage.setItem(storageKey('gpucheck'), JSON.stringify({ screen_percentage: sp, ms: bench.ms, at: Date.now(), version: checkVersion, timer: bench.timer })); } catch (e) { /* private window */ }
       }
       return spArgs(sp).concat(tierArgs(tier, stage));
     })().then((args) => textureArgs(args));
