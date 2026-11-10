@@ -5,10 +5,15 @@
 | Configuration | Use | Page `?args=` from links | Release scan |
 |---|---|---|---|
 | Development | daily work, profiling, the harness | all (`QueryArgs` default) | blocked: source paths and asserts with file names are in the wasm |
-| Test | measuring a near-final build | safe list only | as Shipping |
-| Shipping | anything public | safe list only (a `/Game/` map, `-culture=`, `-WebQualityPreset=`, `-WebScreenPercentage=`) | must pass |
+| Test | measuring a near-final build, from a source build (the installed engine builds DebugGame, Development and Shipping only) | safe list only | as Shipping |
+| Shipping | anything public; phones with the installed engine | safe list only (a `/Game/` map, `-culture=`, `-WebQualityPreset=`, `-WebScreenPercentage=`; the engine ignores the map) | must pass |
 
 Package a public build with `-clientconfig=Shipping`. Development stages are blocked by `deploy.py` on purpose.
+
+With the installed engine, test on phones with Shipping. Moving from Test to Shipping loses the map on the command line (Shipping ignores it, so set the **Game Default Map** in
+**Project Settings > Maps & Modes**) and the console (unless the target sets `bUseConsoleInShipping`). Logging is off in
+both Test and Shipping unless the target sets `bUseLoggingInShipping`; the `WebGPU tier:` line prints in every
+configuration.
 
 ## What UAT stages
 
