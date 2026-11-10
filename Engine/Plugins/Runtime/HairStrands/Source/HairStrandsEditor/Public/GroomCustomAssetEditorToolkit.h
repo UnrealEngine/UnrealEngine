@@ -39,6 +39,9 @@ public:
 	/** Set preview of a particular binding. */
 	virtual void PreviewBinding(int32 BindingIndex) = 0;
 
+	/** Return true if the binding can be previewed, false for a binding that has no target skeletal mesh. */
+	virtual bool CanPreviewBinding(int32 BindingIndex) const = 0;
+
 	virtual int32 GetActiveBindingIndex() const =0;
 
 	virtual FGroomEditorStyle* GetSlateStyle() const { return nullptr; };
@@ -84,6 +87,9 @@ public:
 
 	/** Set preview of a particular binding. */
 	UE_API virtual void PreviewBinding(int32 BindingIndex) override;
+
+	/** Return true if the binding can be previewed, false for a binding that has no target skeletal mesh. */
+	UE_API virtual bool CanPreviewBinding(int32 BindingIndex) const override;
 
 	/** Return the index of the active binding. */
 	UE_API virtual int32 GetActiveBindingIndex() const override;
