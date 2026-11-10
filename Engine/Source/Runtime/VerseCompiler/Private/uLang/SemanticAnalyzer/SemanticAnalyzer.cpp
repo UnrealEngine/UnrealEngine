@@ -47,6 +47,7 @@
 #include "uLang/Semantics/VisitSet.h"
 #include "uLang/SourceProject/PackageRole.h"
 #include "uLang/SourceProject/UploadedAtFNVersion.h"
+#include "uLang/SourceProject/VerseScope.h"
 #include "uLang/SourceProject/VerseVersion.h"
 #include "uLang/Syntax/VstNode.h"
 
@@ -1404,61 +1405,13 @@ public:
         return true;
     }
 
-    // NOTE: (yiliang.siew) Checks that a class/interface and the type arguments passed to it (e.g. `child := class(base(t))` where `base` and/or `t` are gated by `@available`) that depend on other gated definitions are also gated similarly as well.
-    void DetectAvailableMismatchInInheritance(
-        const CClass& Class,
-        const Vst::Node* GlitchNode)
-    {
-        const CDefinition& Dependee = *Class._Generalized;
-        auto DetectAvailableMismatchInSuperType = [this, &Class, &Dependee, GlitchNode](const CClass& SuperType)
-        {
-            const uint64_t SuperTypeAvailableAtVersion = Class.GetSuperTypeAvailableAtVersion(SuperType);
-            TSet<const CDefinition*> VisitedDependencies;
-            SemanticTypeUtils::VisitAllDefinitions(&SuperType, Dependee._EnclosingScope.GetPackage(), [this, &Dependee, GlitchNode, SuperTypeAvailableAtVersion, &VisitedDependencies](const CDefinition& Dependency, const CSymbol&)
-            {
-                if (!VisitedDependencies.Contains(&Dependency))
-                {
-                    VisitedDependencies.Insert(&Dependency);
-                    DetectAvailableMismatch(Dependee, Dependency, GlitchNode, SuperTypeAvailableAtVersion);
-                }
-            });
-        };
-        if (Class._Superclass)
-        {
-            DetectAvailableMismatchInSuperType(*Class._Superclass);
-        }
-        for (const CClass* SuperInterface : Class._SuperInterfaces)
-        {
-            if (SuperInterface)
-            {
-                DetectAvailableMismatchInSuperType(*SuperInterface);
-            }
-        }
-    }
-
     //-------------------------------------------------------------------------------------------------
-    // A digest also carries what a definition overrides and the attributes written on it, so those need gating like its type.
-    void DetectAvailableMismatchInOverrideAndAttributes(const CDefinition& Dependee, const Vst::Node* GlitchNode)
+    // A digest also carries the attributes written on a definition, so those need gating like its type.
+    void DetectAvailableMismatchInAttributes(const CDefinition& Dependee, const Vst::Node* GlitchNode)
     {
         if (!ShouldDetectAvailableMismatch(Dependee))
         {
             return;
-        }
-        if (const CDefinition* OverriddenDefinition = Dependee.GetOverriddenDefinition())
-        {
-            // It still overrides something wherever any definition further up its override chain is available.
-            const CDefinition* LeastGatedOverriddenDefinition = OverriddenDefinition;
-            uint64_t LeastVersion = GetCachedCombinedAvailableAttributeVersion(*OverriddenDefinition).Get(0);
-            for (const CDefinition* Next = OverriddenDefinition->GetOverriddenDefinition(); Next; Next = Next->GetOverriddenDefinition())
-            {
-                const uint64_t NextVersion = GetCachedCombinedAvailableAttributeVersion(*Next).Get(0);
-                if (NextVersion < LeastVersion)
-                {
-                    LeastVersion = NextVersion;
-                    LeastGatedOverriddenDefinition = Next;
-                }
-            }
-            DetectAvailableMismatch(Dependee, *LeastGatedOverriddenDefinition, GlitchNode);
         }
         TSet<const CDefinition*> VisitedDependencies;
         for (const SAttribute& Attribute : Dependee.GetAttributes()._Attributes)
@@ -1489,6 +1442,136 @@ public:
         TOptional<uint64_t> Computed = CalculateCombinedAvailableAttributeVersion(Definition, *_Program);
         _CombinedAvailableCache.FindOrInsert(&Definition, Computed);
         return Computed;
+    }
+
+    //-------------------------------------------------------------------------------------------------
+    // A type in an API package that user packages can subclass or implement: not final, nameable and
+    // constructible from the public digest.
+    bool IsSubclassableFromUserPackages(const CClass& Class) const
+    {
+        return !Class._EffectAttributable.HasAttributeClass(_Program->_finalClass, *_Program)
+            && IsAPIScope(Class.GetPackage()->_VerseScope)
+            && GetAccessibilityScope(*Class._Generalized).IsVisibleInDigest(SDigestScope{})
+            && GetConstructorAccessibilityScope(Class).IsVisibleInDigest(SDigestScope{});
+    }
+
+    // A type whose bodiless functions a user subclass may be the one to implement. A concrete class
+    // implements every inherited bodiless function itself.
+    bool LeavesBodilessFunctionsToUserPackages(const CClass& Class) const
+    {
+        return (Class.IsInterface() || Class.IsAbstract()) && IsSubclassableFromUserPackages(Class);
+    }
+
+    //-------------------------------------------------------------------------------------------------
+    // An upload can implement a type from the version at which it can name it, so a bodiless function
+    // gated later than that is one the implementer can neither see nor implement. The gate of a bodiless
+    // function may not exceed the gate of its type, nor the gate of the path by which a public type inherits it.
+    void DetectAvailableAbstractFunctions(const CClass& Class, const CAstNode& ClassAst)
+    {
+        if (!LeavesBodilessFunctionsToUserPackages(Class))
+        {
+            return;
+        }
+        const uint64_t TypeVersion = GetCachedCombinedAvailableAttributeVersion(*Class._Generalized).Get(0);
+        for (const CClass::SClassAtVersion& Ancestor : Class.GetInheritanceClosureAtVersion(~uint64_t(0)))
+        {
+            const bool bEnclosing = Ancestor._Class->_Generalized == Class._Generalized;
+            const uint64_t ReachableAt = CMath::Max(TypeVersion, Ancestor._AvailableAtVersion);
+            for (const CFunction* Function : Ancestor._Class->GetDefinitionsOfKind<CFunction>())
+            {
+                Function = Function->GetPrototypeDefinition();
+                if (Function->HasImplementation() || IsDefinitionAvailableAtVersion(*Function, ReachableAt, *_Program))
+                {
+                    continue;
+                }
+                const uint64_t FunctionVersion = CalculateLookupAvailableAttributeVersion(*Function, *_Program).Get(0);
+                if (bEnclosing)
+                {
+                    const CUTF8String TypeGate = TypeVersion
+                        ? CUTF8String("gate version (%" PRIu64 ".%02" PRIu64 ")", TypeVersion / 100, TypeVersion % 100)
+                        : CUTF8String("gate version (none, the type is available in every version)");
+                    AppendGlitch(
+                        *Function->GetAstNode(),
+                        EDiagnostic::ErrSemantic_AvailableAbstractFunctionLaterThanType,
+                        CUTF8String(
+                            "Function `%s` has an @available attribute with a gate version (%" PRIu64 ".%02" PRIu64 ") larger than the %s of the type `%s` that encloses it. Give it a default body, or gate the type to the same version.",
+                            Function->AsNameCString(),
+                            FunctionVersion / 100, FunctionVersion % 100,
+                            TypeGate.AsCString(),
+                            Class.AsNameCString()));
+                    continue;
+                }
+                // The ancestor reports a function gated later than itself, so only the path is at issue here.
+                const uint64_t AncestorVersion = GetCachedCombinedAvailableAttributeVersion(*Ancestor._Class->_Generalized).Get(0);
+                if (LeavesBodilessFunctionsToUserPackages(*Ancestor._Class) && !IsDefinitionAvailableAtVersion(*Function, AncestorVersion, *_Program))
+                {
+                    continue;
+                }
+                const CUTF8String PathGate = ReachableAt
+                    ? CUTF8String("gate version (%" PRIu64 ".%02" PRIu64 ")", ReachableAt / 100, ReachableAt % 100)
+                    : CUTF8String("gate version (none, they are available in every version)");
+                AppendGlitch(
+                    ClassAst,
+                    EDiagnostic::ErrSemantic_AvailableAbstractFunctionLaterThanInheritancePath,
+                    CUTF8String(
+                        "%s `%s` inherits function `%s` from `%s`, which is gated at version (%" PRIu64 ".%02" PRIu64 "), larger than the %s at which `%s` and its inheritance path to `%s` become available. Gate the inheritance edge to the same version, give `%s` a default body, or give it an @available attribute with a gate version the path reaches.",
+                        ClassKindAsCString(Class.GetClassKind()),
+                        Class.AsNameCString(),
+                        Function->AsNameCString(),
+                        Ancestor._Class->AsNameCString(),
+                        FunctionVersion / 100, FunctionVersion % 100,
+                        PathGate.AsCString(),
+                        Class.AsNameCString(),
+                        Ancestor._Class->AsNameCString(),
+                        Function->AsNameCString()));
+            }
+        }
+    }
+
+    //-------------------------------------------------------------------------------------------------
+    // An override is a definition of the subtype, so an upload that can name the subtype reaches the
+    // override even when the overridden member is gated later. The override states with its own
+    // @available whether that is intended, as when an already public member is retrofitted onto a gated
+    // interface, or carries the gate of the overridden member.
+    void DetectAvailableOverrides(const CClass& Class)
+    {
+        if (!IsAPIScope(Class.GetPackage()->_VerseScope)
+            || !GetAccessibilityScope(*Class._Generalized).IsVisibleInDigest(SDigestScope{}))
+        {
+            return;
+        }
+        for (const TSRef<CDefinition>& Definition : Class.GetDefinitions())
+        {
+            const CDefinition* Overridden = Definition->GetOverriddenDefinition();
+            if (!Overridden
+                || GetAvailableAttributeVersion(*Definition, *_Program)
+                || !GetAccessibilityScope(*Definition).IsVisibleInDigest(SDigestScope{}))
+            {
+                continue;
+            }
+            const uint64_t OverrideVersion = CalculateLookupAvailableAttributeVersion(*Definition, *_Program).Get(0);
+            const uint64_t OverriddenVersion = CalculateLookupAvailableAttributeVersion(*Overridden->GetPrototypeDefinition(), *_Program).Get(0);
+            if (OverriddenVersion <= OverrideVersion)
+            {
+                continue;
+            }
+            const CDefinition* OverriddenOwner = Overridden->_EnclosingScope.ScopeAsDefinition();
+            const CUTF8String TypeGate = OverrideVersion
+                ? CUTF8String("from version (%" PRIu64 ".%02" PRIu64 ")", OverrideVersion / 100, OverrideVersion % 100)
+                : CUTF8String("in every version");
+            AppendGlitch(
+                *Definition->GetAstNode(),
+                EDiagnostic::ErrSemantic_AvailableOverrideEarlierThanOverridden,
+                CUTF8String(
+                    "`%s` overrides a member of `%s` that is gated at version (%" PRIu64 ".%02" PRIu64 "), but `%s` is available %s, so older uploads reach the override through `%s`. Give the override an @available attribute with the gate version from which it may be reached, or gate `%s` to the same version.",
+                    Definition->AsNameCString(),
+                    OverriddenOwner ? OverriddenOwner->AsNameCString() : "its super type",
+                    OverriddenVersion / 100, OverriddenVersion % 100,
+                    Class.AsNameCString(),
+                    TypeGate.AsCString(),
+                    Class.AsNameCString(),
+                    Class.AsNameCString()));
+        }
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -1529,7 +1612,7 @@ public:
             }
         });
 
-        DetectAvailableMismatchInOverrideAndAttributes(Definition, VstNode);
+        DetectAvailableMismatchInAttributes(Definition, VstNode);
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -6122,15 +6205,11 @@ private:
                 }
             });
 
-            // A class's or interface's supertype and super-interfaces are part of its digest
-            // signature, so a consumer resolving it must also resolve them. Require the combined
-            // @available to be at-least as restrictive as each parent's. Deferred to
-            // Deferred_FinalValidation so the cycle-breaking pass (which may clear _Superclass)
-            // has already run.
             EnqueueDeferredTask(Deferred_FinalValidation, [this, DefinitionAst, Class]()
             {
-                DetectAvailableMismatchInInheritance(*Class, DefinitionAst->GetMappedVstNode());
-                DetectAvailableMismatchInOverrideAndAttributes(*Class, DefinitionAst->GetMappedVstNode());
+                DetectAvailableMismatchInAttributes(*Class, DefinitionAst->GetMappedVstNode());
+                DetectAvailableAbstractFunctions(*Class, *DefinitionAst);
+                DetectAvailableOverrides(*Class);
             });
 
             EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DefinitionAst, Class, ExprCtx, Kind]

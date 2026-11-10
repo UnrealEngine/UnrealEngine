@@ -189,14 +189,65 @@ TOptional<uint64_t> CalculateCombinedAvailableAttributeVersion(const CDefinition
     }
     return CombinedResult;
 }
+
+// The lookup view. A member without its own @available takes the gate of the nearest enclosing class or
+// interface that has one, so a member added to a gated type is hidden from older uploads however they
+// reach it. An explicit gate on the member wins even when lower: that is how a member of a gated type is
+// exposed through a subtype that older uploads can name. Enclosing modules gate everything inside them.
+TOptional<uint64_t> CalculateLookupAvailableAttributeVersion(const CDefinition& Definition, const CSemanticProgram& SemanticProgram)
+{
+    TOptional<uint64_t> Result = GetAvailableAttributeVersion(Definition, SemanticProgram);
+    for (const CScope* Scope = &Definition._EnclosingScope; Scope != nullptr; Scope = Scope->GetParentScope())
+    {
+        const CDefinition* ScopeDefinition = Scope->ScopeAsDefinition();
+        if (!ScopeDefinition)
+        {
+            continue;
+        }
+        TOptional<uint64_t> ScopeVersion = GetAvailableAttributeVersion(*ScopeDefinition, SemanticProgram);
+        if (!ScopeVersion)
+        {
+            continue;
+        }
+        if (Scope->GetKind() == CScope::EKind::Class)
+        {
+            if (!Result)
+            {
+                Result = ScopeVersion;
+            }
+        }
+        else
+        {
+            Result = CMath::Max(Result.Get(0), ScopeVersion.GetValue());
+        }
+    }
+    return Result;
+}
+
 bool IsDefinitionAvailableAtVersion(const CDefinition& Definition, uint64_t Version, const CSemanticProgram& SemanticProgram)
 {
-    if (TOptional<uint64_t> AttributeVersion = CalculateCombinedAvailableAttributeVersion(Definition, SemanticProgram))
+    if (TOptional<uint64_t> AttributeVersion = CalculateLookupAvailableAttributeVersion(Definition, SemanticProgram))
     {
         return AttributeVersion.GetValue() <= Version;
     }
     // Not version-filtered
     return true;
+}
+
+bool IsDefinitionVisibleFromPackage(const CDefinition& Definition, const CAstPackage& Package, const CSemanticProgram& SemanticProgram)
+{
+    // API packages see every definition, availability restricts user packages alone.
+    if (IsAPIScope(Package._VerseScope))
+    {
+        return true;
+    }
+    // A package sees its own definitions whatever their gate, so a gated function reaches its parameters and
+    // same-named definitions are still compared.
+    if (Definition._EnclosingScope.GetPackage() == &Package)
+    {
+        return true;
+    }
+    return IsDefinitionAvailableAtVersion(Definition, Package._UploadedAtFNVersion, SemanticProgram);
 }
 
 } // namespace uLang

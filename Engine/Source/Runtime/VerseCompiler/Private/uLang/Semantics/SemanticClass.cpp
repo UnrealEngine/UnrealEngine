@@ -519,7 +519,8 @@ SmallDefinitionArray CClass::FindInstanceMember(const CSymbol& Name, EMemberOrig
     // Super-types can be hidden if the package's version is below their @available version.
     // In this case, all of their members are also hidden in order to prevent new code from introducing
     // ambiguous symbol lookups
-    const uint64_t ContextVersion = ContextPackage ? ContextPackage->_UploadedAtFNVersion : ~uint64_t(0);
+    // API packages see every super type, availability restricts user packages alone.
+    const uint64_t ContextVersion = (ContextPackage && !IsAPIScope(ContextPackage->_VerseScope)) ? ContextPackage->_UploadedAtFNVersion : ~uint64_t(0);
 
     SmallDefinitionArray Result;
 

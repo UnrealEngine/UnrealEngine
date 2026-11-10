@@ -53,10 +53,10 @@ assert_digest_generated
                 Subscribe<override>():void = external {}
 }
 
-# Case 2: Test that a digest generated for a package that includes future @available versions prunes those from the digest entirely
+# Case 2: Test that a digest generated for a package that includes future @available versions keeps them with their attributes
 assert_digest_generated
 {
-    vpackage(P0, /A, ?Scope := InternalUser, ?UploadedAtFNVersion := 4299):
+    vpackage(P0, /Verse.org/A, ?Scope := InternalAPI, ?UploadedAtFNVersion := 4299):
         snippet:
             using {/Verse.org/Native}
             Module<public> := module:
@@ -78,9 +78,10 @@ assert_digest_generated
                     Subscribe<override>():void = {}
 
     expected_digest(Package := P0, ?Variant := PublicAndEpicInternal):
-        # Verse path: /A
-        # Module import path: /A/Module
+        # Verse path: /Verse.org/A
+        # Module import path: /Verse.org/A/Module
         Module<public> := module:
+            using {/Verse.org/Native}
 
             test_base<public> := interface:
 
@@ -90,9 +91,15 @@ assert_digest_generated
 
                 Subscribe<public>():void
 
-            test_listenable<public>(t:type) := interface:
+            test_listenable<public>(t:type) := interface(@available {MinUploadedAtFNVersion := 4300} test_subscribable(t)):
 
-            test_event<public>(t:type) := class:
+            test_event<public>(t:type) := class(@available {MinUploadedAtFNVersion := 4300} test_base, @available {MinUploadedAtFNVersion := 4300} test_listenable(t)):
+
+                @available {MinUploadedAtFNVersion := 4300}
+                Ping<override>():void = external {}
+
+                @available {MinUploadedAtFNVersion := 4300}
+                Subscribe<override>():void = external {}
 }
 
 # Case 3: Test that compiling against a package with @available on a super type works correctly for different versions.
@@ -151,15 +158,14 @@ assert_valid
                 X.Subscribe()
                 TestFunction(X)
 
-    # New version importing pruned
+    # New version importing a package built at the legacy version: availability follows the user's version, so the 4300 members are visible and must be overridden
     vpackage(UserBuiltAgainstLegacy, /UserBuiltAgainstLegacy, ?Dependencies := (EngineLegacy), ?Scope := PublicUser, ?UploadedAtFNVersion := 4300):
         snippet:
             using {/Verse.org/EngineLegacy}
 
-            # We can define Ping and Subscribe because they should be pruned from test_event
             my_event := class(test_event(int)):
-                Ping():void = {}
-                Subscribe():void =  {}
+                Ping<override>():void = {}
+                Subscribe<override>():void =  {}
 
     # old version importing pruned
     vpackage(LegacyUserBuiltAgainstLegacy, /LegacyUserBuiltAgainstLegacy, ?Dependencies := (EngineLegacy), ?Scope := PublicUser, ?UploadedAtFNVersion := 4299):
@@ -230,15 +236,14 @@ assert_valid
                 X.Subscribe()
                 TestFunction(X)
 
-    # New version importing pruned
+    # New version importing a package built at the legacy version: availability follows the user's version, so the 4300 members are visible and must be overridden
     vpackage(UserBuiltAgainstLegacy, /UserBuiltAgainstLegacy, ?Dependencies := (EngineLegacy), ?Scope := PublicUser, ?UploadedAtFNVersion := 4300):
         snippet:
             using {/Verse.org/EngineLegacy}
 
-            # We can define Ping and Subscribe because they should be pruned from test_event
             my_event := class(test_event(int)):
-                Ping():void = {}
-                Subscribe():void =  {}
+                Ping<override>():void = {}
+                Subscribe<override>():void =  {}
 
     # old version importing pruned
     vpackage(LegacyUserBuiltAgainstLegacy, /LegacyUserBuiltAgainstLegacy, ?Dependencies := (EngineLegacy), ?Scope := PublicUser, ?UploadedAtFNVersion := 4299):
@@ -289,15 +294,17 @@ assert_valid
                 Ping<override>():void = {}
 }
 
-# Case 8: A super-type whose attached version is *below* the parent's own availability is still
-# visible to packages that cannot see the parent, and is rejected like any other @available mismatch.
-assert_semantic_error(3593)
+# Case 8: A super-type entry may carry a version below the parent's own availability. The edge is the
+# opt-in that exposes the parent to older uploads, and each member they are to reach opts in with a
+# gate of its own, so it is not an @available mismatch.
+assert_valid
 {
     vpackage(Engine, /Verse.org/Engine, ?Scope := PublicAPI, ?UploadedAtFNVersion := 4300):
         snippet:
             using {/Verse.org/Native}
             @available{MinUploadedAtFNVersion:=4300}
             new_base<public> := interface:
+                @available{MinUploadedAtFNVersion:=4299}
                 Ping<public>():void
 
             test_event<public> := class<abstract>(@available{MinUploadedAtFNVersion:=4299} new_base):

@@ -18,7 +18,6 @@
 #include "uLang/Parser/ParserPass.h"
 #include "uLang/SemanticAnalyzer/IRGeneratorPass.h"
 #include "uLang/SemanticAnalyzer/SemanticAnalyzerPass.h"
-#include "uLang/Toolchain/AvailableAttributeVstFilter.h"
 #include "uLang/HostServices/CmdLineUtils.h"
 
 #include "uLang/Toolchain/CommandLine.h"
@@ -135,7 +134,6 @@ AUTORTFM_DISABLE int main(int ArgC, char* ArgV[])
 
         //
         TModularFeatureRegHandle<CParserPass> DefaultParser;
-        TModularFeatureRegHandle<CAvailableAttributeVstFilter> DefaultAvailableAttributeVstFilter;
         TModularFeatureRegHandle<CSemanticAnalyzerPass> DefaultSemAnalyzer;
         TModularFeatureRegHandle<CIrGeneratorPass> DefaultIrGenerator;
 

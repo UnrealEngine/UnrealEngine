@@ -57,7 +57,6 @@
 #include "uLang/SourceProject/VerseVersion.h"
 #include "uLang/Syntax/VstNode.h"
 #include "uLang/Syntax/vsyntax_types.h"
-#include "uLang/Toolchain/AvailableAttributeVstFilter.h"
 #include "uLang/Toolchain/CommandLine.h"
 #include "uLang/Toolchain/ModularFeatureManager.h"
 #include "uLang/Toolchain/ProgramBuildManager.h"
@@ -2314,11 +2313,6 @@ AUTORTFM_DISABLE bool AnalyzeAssertValidOrInvalid(const Verse::SLocus& AssertLoc
     TOptional<TSRef<CSemanticProgram>> Program;
     const int32 UserCodeStart = AssertProject->GetChildCount();
     ProcessTopLevelModules(*AssertSnippet, BuildContext);
-    // FIXME! This should be applied as a VST filter from the toolchain snippet handler We're doing this
-    // FIXME! here because ProcessTopLevelModules can rearrange the VST tree substantially and needs to
-    // FIXME! happen *before* the version attribute filter, but this is filter also applies the SemanticAnalyzer
-    // FIXME! that needs to happen *after* the version filter.
-    CAvailableAttributeVstFilter::StaticFilter(AssertProject, BuildContext);
     ECompilerResult CompilerResult = PBM->SemanticAnalyzeVst(Program, AssertProject, BuildContext);
     if (!IsCompilerResultSuccess(CompilerResult))
     {
@@ -2571,11 +2565,6 @@ AUTORTFM_DISABLE bool CompileWithAutoQualification(const Verse::SLocus& AssertLo
         return false;
     }
 
-    // FIXME! This should be applied as a VST filter from the toolchain snippet handler We're doing this
-    // FIXME! here because ProcessTopLevelModules can rearrange the VST tree substantially and needs to
-    // FIXME! happen *before* the version attribute filter, but this is filter also applies the SemanticAnalyzer
-    // FIXME! that needs to happen *after* the version filter.
-    CAvailableAttributeVstFilter::StaticFilter(AssertProject, BuildContext);
     ECompilerResult CompilerResult = PBM->SemanticAnalyzeVst(Program, AssertProject, BuildContext);
     if (!IsCompilerResultSuccess(CompilerResult))
     {
@@ -5864,28 +5853,35 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
                 };
 
-                // FIXME! This should be applied as a VST filter from the toolchain snippet handler We're doing this
-                // FIXME! here because ProcessTopLevelModules can rearrange the VST tree substantially and needs to
-                // FIXME! happen *before* the version attribute filter, but this is filter also applies the
-                // FIXME! SemanticAnalyzer that needs to happen *after* the version filter.
-                CAvailableAttributeVstFilter::StaticFilter(AssertProject, BuildContext);
+                // A compile failure here is a failed assertion, the digest comparison below never runs.
+                auto ReportCompileFailure = [&BuildContext, &MacroNode]()
+                {
+                    ++GState.NumErrors;
+                    BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                      CUTF8String("`assert_digest_generated` failed to compile its packages.")),
+                        SGlitchLocus(&MacroNode));
+                };
 
                 ECompilerResult CompileResult =
                     ProgramBuildManager->SemanticAnalyzeVst(Program, AssertProject, TempContext);
                 if (!CheckCompileResultAndReportDiagnostics(CompileResult, TempContext) || !Program)
                 {
+                    ReportCompileFailure();
                     return;
                 }
 
                 CompileResult = ProgramBuildManager->IrGenerateProgram(*Program, TempContext);
                 if (!CheckCompileResultAndReportDiagnostics(CompileResult, TempContext))
                 {
+                    ReportCompileFailure();
                     return;
                 }
 
                 CompileResult = ProgramBuildManager->AssembleProgram(*Program, TempContext);
                 if (!CheckCompileResultAndReportDiagnostics(CompileResult, TempContext))
                 {
+                    ReportCompileFailure();
                     return;
                 }
 
@@ -7405,14 +7401,6 @@ void CTestScriptVstFilter::Filter(const Verse::Vst::TNodeRef<Verse::Vst::Snippet
 
     // Also look for module definitions and extract those
     ProcessTopLevelModules(*VstSnippet, BuildContext);
-    if (SnippetProject != nullptr)
-    {
-        // FIXME! Same as above - this call should happen by way of a registered VST filter, but there
-        // FIXME! is a strict order of filters that needs to happen but isn't always possible without these
-        // FIXME! kinds of hacks
-        CAvailableAttributeVstFilter::StaticFilter(SnippetProject->GetSharedSelf().As<Project>(), BuildContext);
-    }
-
     if (_bPrintVst)
     {
         AlwaysLog("%s", Verse::PrettyPrintVst(VstSnippet).AsCString());

@@ -24,7 +24,6 @@
 #include "Containers/Set.h"
 #include "SolFileSystemBroker.h"
 #include "uLang/Toolchain/ModularFeatureManager.h"
-#include "uLang/Toolchain/AvailableAttributeVstFilter.h"
 #include "uLang/Parser/ParserPass.h"
 #include "uLang/SemanticAnalyzer/IRGeneratorPass.h"
 #include "uLang/SemanticAnalyzer/SemanticAnalyzerPass.h"
@@ -65,7 +64,6 @@ struct AUTORTFM_DISABLE FSolarisUEToolchain
 	explicit FSolarisUEToolchain(TSharedPtr<FSolarisRuntime> InRuntime);
 
 	uLang::TModularFeatureRegHandle<uLang::CParserPass>                    Parser;
-	uLang::TModularFeatureRegHandle<uLang::CAvailableAttributeVstFilter>   AvailableAttributeVstFilter;
 	uLang::TModularFeatureRegHandle<uLang::CSemanticAnalyzerPass>          SemanticAnalyzer;
 	uLang::TModularFeatureRegHandle<uLang::CIrGeneratorPass>               IrGenerator;
 #if WITH_VERSE_BPVM

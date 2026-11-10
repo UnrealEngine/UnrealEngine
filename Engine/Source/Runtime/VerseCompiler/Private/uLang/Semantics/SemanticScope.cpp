@@ -587,7 +587,7 @@ SResolvedDefinitionArray CScope::ResolveDefinition(const CSymbol& Name, const SQ
 
                 // Note that each call to `FindInstanceMember()` uses a new visit set and it returns
                 // an array - so if a match is not found it only appends an empty array
-                ResolvedDefnsAppendWithContext(&Result, ContextNormalValueType->FindInstanceMember(Name, EMemberOrigin::InheritedOrOriginal, Qualifier), UsingContext);
+                ResolvedDefnsAppendWithContext(&Result, ContextNormalValueType->FindInstanceMember(Name, EMemberOrigin::InheritedOrOriginal, Qualifier, ContextPackage), UsingContext);
             }
         }
     }
@@ -942,7 +942,7 @@ SmallDefinitionArray CLogicalScope::FindDefinitions(const CSymbol& Name, EMember
                 if (Qualifier.IsUnspecified() ||
                     Qualifier == Definition->GetBaseOverriddenDefinition().GetPrototypeDefinition()->GetImplicitQualifier())
                 {
-                    if (ContextPackage && !IsDefinitionAvailableAtVersion(*Definition, ContextPackage->_UploadedAtFNVersion, _Program))
+                    if (ContextPackage && !IsDefinitionVisibleFromPackage(*Definition, *ContextPackage, _Program))
                     {
                         continue;
                     }

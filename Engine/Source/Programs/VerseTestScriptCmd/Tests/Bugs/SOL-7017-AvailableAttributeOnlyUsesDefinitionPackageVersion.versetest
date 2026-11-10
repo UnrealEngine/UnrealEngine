@@ -102,8 +102,8 @@ assert_valid:
             F2(D:item_granter_device_thingy, A:someAgent, I:int):void=D.GrantThatItemIndex(A, I)
             F3(D:item_granter_device_thingy, I:int):void=D.GrantThatItemIndex(I)
 
-# The version checking now looks at parent-scope versions as well and takes the maximum min-version
-assert_valid:
+# @available does not remove a definition, so the second item_granter_device and its members are duplicates
+assert_semantic_error(3532, 3532, 3532):
     vpackage(P0, /Verse.org/Simulation, ?Scope:=PublicAPI, ?UploadedAtFNVersion:=3200):
         snippet:
             agent<public> := class<unique>{}

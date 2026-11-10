@@ -98,15 +98,17 @@ assert_valid:
             using { /Verse.org/SceneGraph/UI }
             my_widget_entity<public> := class<final>(umg_widget){}
 
-# D: the base must sit in an UNGATED module. With it inside the gated one the ungated deprecated
-#    leaf inherits the gate, which is the mistake this whole arrangement exists to avoid.
-assert_semantic_error(3593):
+# D: the base may sit inside the gated module and the deprecated leaf's open inheritance edge
+#    reaches it, but the module's gate covers the members, so a below-gate manifest cannot call
+#    them. That is why production keeps widget_base in the ungated UICore module.
+assert_semantic_error(3506):
     vpackage(P_LIVE, /Verse.org/SceneGraph, ?Scope:=PublicAPI):
         snippet:
             using { /Verse.org/Native }
             @available{MinUploadedAtFNVersion := 4400}
             UI<public> := module:
-                widget_base<epic_internal> := class{}
+                widget_base<epic_internal> := class:
+                    GetPreferredMinSize<protected>()<reads>:int = 0
 
     vpackage(P_DEP, /UnrealEngine.com/Temporary, ?Scope:=PublicAPI, ?Dependencies:=(P_LIVE)):
         snippet:
@@ -114,6 +116,25 @@ assert_semantic_error(3593):
             using { /Verse.org/SceneGraph/UI }
             DeprecatedSceneGraphUI<epic_internal> := module:
                 widget<epic_internal> := class(widget_base){}
+
+    vpackage(P_ASSET, /invaliddomain/MyProject, ?Scope:=InternalUser, ?UploadedAtFNVersion:=4300, ?Dependencies:=(P_LIVE, P_DEP)):
+        snippet:
+            using { /UnrealEngine.com/Temporary/DeprecatedSceneGraphUI }
+            my_widget_entity<public> := class<final>(widget):
+                MinSize<public>()<reads>:int = GetPreferredMinSize()
+
+assert_semantic_error(3506):
+    vpackage(P_LIVE, /Verse.org/SceneGraph, ?Scope:=PublicAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 4400}
+            UI<public> := module:
+                widget_base<epic_internal> := class{}
+
+    vpackage(P_ASSET, /invaliddomain/MyProject, ?Scope:=InternalUser, ?UploadedAtFNVersion:=4300, ?Dependencies:=(P_LIVE)):
+        snippet:
+            using { /Verse.org/SceneGraph/UI }
+            my_widget_entity<public> := class<final>(widget_base){}
 
 # E: <internal> is scoped to the enclosing MODULE, not the package, so a member the gated leaves
 #    override has to be at least <protected> once it lives in UICore. This is the 45-error wall the

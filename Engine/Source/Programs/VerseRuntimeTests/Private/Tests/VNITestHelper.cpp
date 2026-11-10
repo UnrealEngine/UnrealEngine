@@ -22,7 +22,6 @@
 #include "uLang/SemanticAnalyzer/SemanticAnalyzerPass.h"
 #include "uLang/SourceProject/SourceFileProject.h"
 #include "uLang/SourceProject/SourceProjectWriter.h"
-#include "uLang/Toolchain/AvailableAttributeVstFilter.h"
 #include "uLang/Toolchain/ModularFeatureManager.h"
 #include "uLang/Toolchain/ProgramBuildManager.h"
 
@@ -49,7 +48,6 @@ void FVNITestHelper::Begin()
 
 	// Register the tool chain passes
 	const uLang::TModularFeatureRegHandle<uLang::CParserPass> Parser;
-	const uLang::TModularFeatureRegHandle<CAvailableAttributeVstFilter> AvailableAttributeVstFilter;
 	const uLang::TModularFeatureRegHandle<uLang::CSemanticAnalyzerPass> SemanticAnalyzer;
 	const uLang::TModularFeatureRegHandle<uLang::CIrGeneratorPass> IrGenerator;
 	const uLang::TModularFeatureRegHandle<FVerseVmAssembler> Assembler;

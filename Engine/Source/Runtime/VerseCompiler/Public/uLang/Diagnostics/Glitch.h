@@ -302,7 +302,10 @@ enum class EDiagnosticSeverity : uint8_t
     v(3697, Error,   ErrSemantic_ExportMetadataFieldContainsDelimiter, "@export_metadata field must not contain the reserved '|' character.") \
     v(3698, Error,   ErrSemantic_ExportMetadataMalformed,             "@export_metadata archetype instantiation is malformed.") \
     v(3699, Error,   ErrSemantic_TypeArgumentsForNonParametricType, "A type that is not parametric cannot be given type arguments.") \
+    v(3700, Error,   ErrSemantic_AvailableAbstractFunctionLaterThanType, "") \
     v(3701, Error,   ErrSemantic_ReturnAtScriptTopLevel,            "`return` is not allowed at the top level of a script. Use `Exit()` to end the script.") \
+    v(3702, Error,   ErrSemantic_AvailableAbstractFunctionLaterThanInheritancePath, "") \
+    v(3703, Error,   ErrSemantic_AvailableOverrideEarlierThanOverridden, "") \
     /* Assembler errors */ \
     v(9000, Error,   ErrAssembler_Internal,                         "Assembler encountered an internal error") \
     v(9001, Error,   ErrAssembler_Unsupported,                      "Assembler cannot generate code because target architecture does not allow it") \
