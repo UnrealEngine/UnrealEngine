@@ -201,6 +201,8 @@ private:
 	void CreateSimCallback();
 	void DestroySimCallback();
 
+	void OnWaterPhysicsStateChanged(UActorComponent* Component);
+
 	// Self explanatory function name :D
 	void UpdateAllAsyncInputs();
 
@@ -265,8 +267,7 @@ private:
 
 struct FBuoyancySubsystemSimCallbackInput : public Chaos::FSimCallbackInput
 {
-	// If this ptr is set, then we have a new spline data manager...
-	// That should only probably happen one time
+	// Set when the spline data manager is created or its contents are rebuilt.
 	TOptional<FBuoyancyWaterSplineDataManager*> SplineData;
 
 	// Here we use a unique ptr so that it is possible to provide an async

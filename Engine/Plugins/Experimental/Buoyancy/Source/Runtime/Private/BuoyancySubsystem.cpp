@@ -12,6 +12,7 @@
 #include "Chaos/MassProperties.h"
 #include "DrawDebugHelpers.h"
 #include "WaterBodyActor.h"
+#include "Components/ActorComponent.h"
 #include "Components/SplineComponent.h"
 #include "WaterSubsystem.h"
 #include "WaterBodyManager.h"
@@ -275,6 +276,9 @@ void UBuoyancySubsystem::PostInitialize()
 		bWaterObjectsChanged = true;
 	}
 
+	UActorComponent::GlobalCreatePhysicsDelegate.AddUObject(this, &UBuoyancySubsystem::OnWaterPhysicsStateChanged);
+	UActorComponent::GlobalDestroyPhysicsDelegate.AddUObject(this, &UBuoyancySubsystem::OnWaterPhysicsStateChanged);
+
 	// Set up callback for when runtime settings change in editor
 #if WITH_EDITOR
 	GetDefault<UBuoyancyRuntimeSettings>()->OnSettingsChange.AddUObject(this, &UBuoyancySubsystem::ApplyRuntimeSettings);
@@ -283,6 +287,9 @@ void UBuoyancySubsystem::PostInitialize()
 
 void UBuoyancySubsystem::Deinitialize()
 {
+	UActorComponent::GlobalCreatePhysicsDelegate.RemoveAll(this);
+	UActorComponent::GlobalDestroyPhysicsDelegate.RemoveAll(this);
+
 	DestroySimCallback();
 
 	Super::Deinitialize();
@@ -658,6 +665,15 @@ void UBuoyancySubsystem::UpdateSplineData()
 			SplineData->SetData_GT(WaterProxy->GetGameThreadAPI(), WaterSplineData);
 		}
 	}
+
+	if (SimCallback)
+	{
+		// The manager is unchanged, but rebuilt spline objects invalidate physics-thread caches.
+		if (FBuoyancySubsystemSimCallbackInput* AsyncInput = SimCallback->GetProducerInputData_External())
+		{
+			AsyncInput->SplineData = SplineData;
+		}
+	}
 }
 
 TSharedPtr<FBuoyancyWaterSplineData> UBuoyancySubsystem::BuildSplineDataForWaterBody(UWaterBodyComponent* WaterBodyComponent)
@@ -896,6 +912,15 @@ void UBuoyancySubsystem::OnWaterBodyRemoved(UWaterBodyComponent* WaterBodyCompon
 	bWaterObjectsChanged = true;
 }
 
+void UBuoyancySubsystem::OnWaterPhysicsStateChanged(UActorComponent* Component)
+{
+	if (Component->GetWorld() == GetWorld() && Component->GetOwner<AWaterBody>())
+	{
+		// Collision changes can replace a water particle without re-registering its water body.
+		bWaterObjectsChanged = true;
+	}
+}
+
 Chaos::FPhysicsSolver* UBuoyancySubsystem::GetSolver() const
 {
 	if (UWorld* World = GetWorld())
@@ -955,26 +980,21 @@ void FBuoyancySubsystemSimCallback::OnPreSimulate_Internal()
 
 		if (Input->SplineData.IsSet())
 		{
+			const bool bManagerChanged = SplineData != *Input->SplineData;
 			SplineData = *Input->SplineData;
 
 			// New spline data means we need to reset our spline key cache
-			if (!bUseAccurateIntegrationForSplines)
-			{
-				SplineKeyCache.Reset();
-			}
+			SplineKeyCache.Reset();
 
-			// New spline data also means that any internal storage of water particles
-			// might be out of date. Clear all data that potentially contains references
-			// to old water particles.
-			//
-			// NOTE: This may cause new-submersion events to trigger on already submerged
-			// objects when water splines are added/removed, depending on velocity-
-			// filtering options. It might be desirable to instead add a mechanism to
-			// suppress events for one frame instead, or to remove only the data which
-			// relate to water particles which have been removed.
+			// Interactions reference rebuilt spline data, but contact history is needed
+			// to generate Continue/End events. GenerateCallbackData validates retained
+			// particle references using their sync timestamps before dereferencing them.
 			BuoyancyParticleData.Interactions.Reset();
-			BuoyancyParticleData.SubmersionMetaData.Reset();
-			BuoyancyParticleData.PrevSubmersionMetaData.Reset();
+			if (bManagerChanged)
+			{
+				BuoyancyParticleData.SubmersionMetaData.Reset();
+				BuoyancyParticleData.PrevSubmersionMetaData.Reset();
+			}
 		}
 
 		if (Input->BuoyancySettings.IsValid())
