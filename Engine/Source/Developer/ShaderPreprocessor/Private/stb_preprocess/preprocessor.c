@@ -11,20 +11,8 @@
 #include "cond_expr.h"
 #include "stb_common.h"
 
-#ifdef PPTEST
-#define STB_DS_IMPLEMENTATION
-#define STB_ALLOC_IMPLEMENTATION
-#endif
-
 #include "stb_alloc.h"
 #include "stb_ds.h"
-
-#if 0
-#include <crtdbg.h>
-#define MDBG() _CrtCheckMemory()
-#else
-#define MDBG()
-#endif
 
 #ifndef PREPROCESSOR_USE_SSE4_2
 // User did not explicitly request or disable SSE4.2 support, ask compiler if it is available.
@@ -524,11 +512,6 @@ void pp_set_warning_mode(int result_code, int result_mode)
 }
 
 static int did_you_mean_threshold = PP_RESULT_MODE_warning;
-
-void pp_set_did_you_mean_threshold(int mode)
-{
-	did_you_mean_threshold = mode;
-}
 
 void fill_where(parse_state* stack, pp_diagnostic* diagnostic, int* line_number)
 {
@@ -1432,7 +1415,6 @@ static int copy_to_action_point(parse_state* cs)
 	out = cs->dest;
 
 	state = cs->in_leading_whitespace ? PP_STATE_in_leading_whitespace : PP_STATE_ready;
-	MDBG();
 
 	for (;;)
 	{
@@ -2312,12 +2294,10 @@ static void preprocess_string_inner(parse_state* cs, int in_macro_expansion, con
 		{
 			case PP_STATE_saw_leading_hash:
 			{
-				MDBG();
 				process_directive(cs, &cons);
 				if (c->stop)
 					return;
 				cs->in_leading_whitespace = 1;
-				MDBG();
 				break;
 			}
 
@@ -2434,8 +2414,6 @@ static void preprocess_string_inner(parse_state* cs, int in_macro_expansion, con
 				STB_COMMON_ASSERT(0);
 				break;
 		}
-
-		MDBG();
 	}
 }
 
@@ -2866,80 +2844,6 @@ error_exit:
 	return NULL;
 }
 }
-
-#if 0
-// originally, we tried to use a fast argument scanner that didn't make a copy.
-// however, we need to append a NUL to the end of the argument so that we can
-// feed it to the macro scanner, and arguments can come from the input file.
-// (we can't overwrite that in the middle with the NUL since it will be memory-mapped
-// in the common case)
-//
-// so instead we always copy the argument. might be worth coming back to this and
-// seeing if it's better to never memory map and instead apply this logic!
-static char *parse_argument(char *text, int *line_number, int *needs_copying)
-{
-  int num_parens=0;
-  char *p = text;
-  for(;;) {
-    while (!char_is_argument_parse_action((uint8) *p))
-      ++p;
-    switch (*p) {
-      case '\n': case '\r':
-        p += newline_char_count(p[0],p[1]);
-        ++*line_number;
-        break;
-      case ',':
-        if (num_parens == 0)
-          return p;
-        ++p;
-        break;
-      case ')':
-        if (num_parens == 0)
-          return p;
-        --num_parens;
-        ++p;
-        break;
-      case '(':
-        ++num_parens;
-        ++p;
-        break;
-      case '\'':
-      case '\"': {
-        char ch = *p++;
-        for(;;) {
-          while (!char_is_special_string_contents(*p))
-            ++p;
-          if (*p == ch || *p == 0)
-            break;
-          if (*p == '\\')
-            ++p; // skip character after backslash in case it's a quote mark
-          ++p;
-        }
-        if (*p == 0) {
-          return p;
-        }
-        STB_COMMON_ASSERT(*p == ch);
-        ++p;
-        break;
-      }
-      case '\\':
-        *needs_copying = 1;
-        return p;
-      case '/':
-        if (p[1] == '/' || p[1] == '*') {
-          *needs_copying = 1;
-          return p;
-        } else
-          p += 1;
-        break;
-      default:
-        STB_COMMON_ASSERT(0);
-      case 0:
-        return p;
-    }
-  }
-}
-#endif
 
 static const char* copy_argument(const char* text, int* line_number, char** p_out)
 {
@@ -3526,12 +3430,6 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 		// consume all the scanned characters
 		p = s + 1;
 
-#if 0
-	// WHAT?!?
-	// undo '(' from output
-	arrsetlen(cs->dest, arrlen(cs->dest)-1);
-#endif
-
 		//////////////////////////////////////////////////////////////////
 		//
 		//   2. parse arguments into arguments[] array
@@ -3752,8 +3650,6 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 		//       for each stringified or concatenated argument just copy it
 		//       for other arguments, perform an expansion now
 		//
-
-		MDBG();
 
 		// once we build the concatenated temp buffer, we will rescan that.
 		// so that temp buffer is stored in 'ncs'
