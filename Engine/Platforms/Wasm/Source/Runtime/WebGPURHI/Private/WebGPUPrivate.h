@@ -902,6 +902,9 @@ namespace UE::WebGPU
 	/** Buffer's packed bytes changed in Encoder (no pass open; an in-order write, a GPU copy): its twin, made from the typed
 	 *  view's format if it has none yet, refills there, in the same order */
 	void WebGPURefillTwinInOrder(FWebGPUBuffer* Buffer, WGPUCommandEncoder Encoder);
+	/** Whether a typed view of Format can use an expanded twin (a narrow format the twin shader packs; a buffer whose twin would
+	 *  exceed a storage binding still gets none): a property of the format alone, never of whether the buffer has a twin yet */
+	bool WebGPUFormatUsesTwin(EPixelFormat Format);
 	/** RHIClearUAV on a typed view of a sub-32-bit format (the view's byte range): writes the clear value into the twin's
 	 *  elements and packs the words they cover, in Encoder (no pass open); false when the buffer has no twin (too large for a
 	 *  storage binding) */

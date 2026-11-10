@@ -1675,6 +1675,12 @@ namespace UE::WebGPU
 						if (Info.BufferType == FRHIViewDesc::EBufferType::Typed && Info.Format != PF_Unknown
 							&& GPixelFormats[Info.Format].BlockBytes != 4 * GPixelFormats[Info.Format].NumComponents)
 						{
+							// never kept for the stage skip (a correctness exclusion from that optimization): a stage-skip hit skips this
+							// build and with it the note below, so a draw after any pack of the pending twin writes would never have its
+							// writes packed. Keyed on the format, so a group with a twin-format view is never kept even when the twin
+							// cannot be made (it would exceed a storage binding); such a group writes the packed bytes and is merely
+							// not skipped
+							if (GRecording && WebGPUFormatUsesTwin(Info.Format)) { GRecording->bEligible = false; }
 							WGPUBuffer Twin = nullptr; uint64 TwinOffset = 0, TwinSize = 0;
 							if (WebGPUExpandedTypedView(Buffer, Info.Format, Info.OffsetInBytes, Info.SizeInBytes, Twin, TwinOffset, TwinSize))
 							{
