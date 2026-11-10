@@ -75,6 +75,22 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph
 		static UE_API TInstancedStruct<FUAFAnimNodeDesc> MakeDesc(UObject* Asset, const TInstancedStruct<FUAFAnimNodeDesc>& CurrentDesc);
 	};
 
+	/** Why CompileGraphToNodeDesc runs. */
+	enum class ECompileReason : uint8
+	{
+		/**
+		 * A compile job, or a direct call of CompileGraphToNodeDesc.
+		 * A compile job rebuilds the editor preview when it finishes, and a direct call does not.
+		 */
+		Compile,
+
+		/**
+		 * The bake in PreSave, before the save writes the package.
+		 * An autosave does not write the asset registry tags.
+		 */
+		Save,
+	};
+
 	/**
 	 * Editor-side presentation hooks, bound by UAFAnimNodeEditor on startup.
 	 */
@@ -83,9 +99,19 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph
 		DECLARE_DELEGATE_OneParam(FOnCompilerMessagesChanged, const UUAFAnimTreeEdGraph&);
 		DECLARE_DELEGATE_OneParam(FLayoutGraph, UUAFAnimTreeEdGraph&);
 		DECLARE_DELEGATE_OneParam(FLayoutSubtreeInPlace, UEdGraphNode&);
+		DECLARE_MULTICAST_DELEGATE_TwoParams(FOnInputKindChanged, UUAFAnimTree&, ECompileReason);
 
 		/** Called after a compile has replaced every node's messages. */
 		static UE_API FOnCompilerMessagesChanged OnCompilerMessagesChanged;
+
+		/**
+		 * Called when CompileGraphToNodeDesc finds a new input kind.
+		 * The kind is new when it differs from the previous kind of the anim tree, or from the kind in its asset registry tag.
+		 * UUAFAnimTree::InputKind holds the new kind, and the compile can also have reported errors.
+		 * The reason tells a listener whether a save is about to write the package.
+		 * Broadcast on the game thread only.
+		 */
+		static UE_API FOnInputKindChanged OnInputKindChanged;
 
 		/**
 		 * The auto layout, which measures node widgets and so lives in the editor module. The schema's context menu
@@ -165,9 +191,18 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph
 	 * Problems are reported to Log against the offending node and mirrored onto the node itself so it shows a badge.
 	 * A partial tree is still written on failure.
 	 *
+	 * Also sets the input kind of Asset from its Modifier Input nodes, even on failure, because the nodes that play the tree check the kind again.
+	 * On the game thread, broadcasts FUAFAnimTreeGraphEditorHooks::OnInputKindChanged with Reason when the kind changes, or when the asset registry tag holds another kind.
+	 *
 	 * @return true if the graph compiled without errors.
 	 */
-	UE_API bool CompileGraphToNodeDesc(UUAFAnimTreeEdGraph& Graph, UUAFAnimTree& Asset, FCompilerResultsLog& Log);
+	UE_API bool CompileGraphToNodeDesc(UUAFAnimTreeEdGraph& Graph, UUAFAnimTree& Asset, FCompilerResultsLog& Log, ECompileReason Reason);
+
+	/**
+	 * Returns true if the asset registry entry of Asset holds another input kind than Asset.
+	 * Returns false off the game thread, for an object that is not an asset, and for an asset that the registry does not know yet.
+	 */
+	UE_API bool IsRegistryInputKindStale(const UUAFAnimTree& Asset);
 }
 
 #undef UE_API

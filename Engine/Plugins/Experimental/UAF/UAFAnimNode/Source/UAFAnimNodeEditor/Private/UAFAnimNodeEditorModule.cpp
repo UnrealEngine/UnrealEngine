@@ -24,6 +24,7 @@
 #include "Styling/SlateIconFinder.h"
 #include "UAF/AnimNodeCore/UAFAnimTree.h"
 #include "UAF/AnimNodes/UAFAnimTreeNode.h"
+#include "UAF/AnimNodes/UAFModifierTreeNode.h"
 #include "Workspace/AnimNextWorkspaceEditorMode.h"
 #include "AnimNode/UAFAnimTreeEdGraph.h"
 #include "AnimNode/UAFAnimTreeEdGraphNode.h"
@@ -31,6 +32,8 @@
 #include "AnimNode/UAFAnimTreeEdGraphSchema.h"
 #include "AnimNode/UAFAnimTree_EditorData.h"
 #include "AnimNode/UAFAnimTreeGraphUtils.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "EdGraphNode_Comment.h"
 #include "EdGraphUtilities.h"
 #include "GraphEditor.h"
@@ -117,6 +120,140 @@ namespace Private
 		return FUAFAnimNodeDataFactory::IsAssetAllowed(Asset, FUAFAnimNodeDataFactory::FAssetFilterContext());
 	}
 
+	// Makes the desc of the node that plays the anim tree in Object.
+	// A modifier tree plays in the Modifier Tree node, because that node gives the tree an input pose.
+	// The factory refuses the Modifier Tree node for a slot that gives no input pose.
+	// The asset registry tag that the pickers read can be older than the loaded asset, for example after an undo.
+	// So the kind of the loaded asset decides here.
+	static TInstancedStruct<FUAFAnimNodeDesc> MakeAnimTreeDesc(UObject* Object, const FUAFAnimNodeDataFactory::FAssetFilterContext&)
+	{
+		UUAFAnimTree* AnimTree = CastChecked<UUAFAnimTree>(Object);
+
+		TInstancedStruct<FUAFAnimNodeDesc> NodeDesc;
+		switch (GetAnimTreePlayer(AnimTree->InputKind))
+		{
+		case EUAFAnimTreePlayer::AnimTreeNode:
+			NodeDesc.InitializeAs<FUAFAnimTreeNodeDesc>().AnimTree = AnimTree;
+			break;
+
+		case EUAFAnimTreePlayer::ModifierTreeNode:
+			NodeDesc.InitializeAs<FUAFModifierTreeNodeDesc>().AnimTree.SetConstantValue(AnimTree);
+			break;
+
+		case EUAFAnimTreePlayer::None:
+		default:
+			break;
+		}
+
+		return NodeDesc;
+	}
+
+	// Returns whether a slot can hold an anim tree of the specified kind.
+	// Writes the reason for a refusal to OutReason, which can be null.
+	static bool IsAnimTreeKindAllowedInSlot(EUAFAnimTreeInputKind InputKind, const FUAFAnimNodeDataFactory::FAssetFilterContext& Context, FText* OutReason)
+	{
+		switch (GetAnimTreePlayer(InputKind))
+		{
+		case EUAFAnimTreePlayer::AnimTreeNode:
+			return true;
+
+		case EUAFAnimTreePlayer::ModifierTreeNode:
+			// The Modifier Tree node is a modifier.
+			// A modifier needs a slot that gives it an input pose.
+			if (Context.bAllowModifiers)
+			{
+				return true;
+			}
+
+			if (OutReason != nullptr)
+			{
+				*OutReason = LOCTEXT("ModifierTreeNeedsInput", "This anim tree modifies an input pose, and this slot gives no input pose. Play it with a Modifier Tree node.");
+			}
+
+			return false;
+
+		case EUAFAnimTreePlayer::None:
+		default:
+			if (OutReason != nullptr)
+			{
+				*OutReason = LOCTEXT("InvalidTreeRefused", "This anim tree has Modifier Input nodes but is not a chain of modifiers that ends at one of them, so no node can play it. Correct the tree, then compile it.");
+			}
+
+			return false;
+		}
+	}
+
+	// The AssetFilter of the anim tree class.
+	// A picker reads the asset registry data of each asset in its list.
+	static bool IsAnimTreeAllowedInSlot(const FAssetData& AssetData, const FUAFAnimNodeDataFactory::FAssetFilterContext& Context, FText* OutReason)
+	{
+		return IsAnimTreeKindAllowedInSlot(UUAFAnimTree::GetInputKind(AssetData), Context, OutReason);
+	}
+
+	// The LoadedAssetFilter of the anim tree class, for example for a drag hover.
+	// The kind of the loaded asset can be more recent than its asset registry tag.
+	static bool IsLoadedAnimTreeAllowedInSlot(const UObject* Asset, const FUAFAnimNodeDataFactory::FAssetFilterContext& Context, FText* OutReason)
+	{
+		return IsAnimTreeKindAllowedInSlot(CastChecked<UUAFAnimTree>(Asset)->InputKind, Context, OutReason);
+	}
+
+	static void RefreshAnimTreeRegistryTags(UUAFAnimTree& AnimTree)
+	{
+		if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+		{
+			// Do a full update, as a save does, so that the update keeps the expensive tags of the asset.
+			AssetRegistry->AssetUpdateTags(&AnimTree, EAssetRegistryTagsCaller::FullUpdate);
+		}
+	}
+
+}
+
+void FModule::HandleInputKindChanged(UUAFAnimTree& AnimTree, UncookedOnly::AnimTreeGraph::ECompileReason Reason)
+{
+	// A transient object has no asset registry entry.
+	if (!AnimTree.IsAsset())
+	{
+		return;
+	}
+
+	// A compile from RecompileVM writes the tags when the compile ends.
+	// A save writes the tags after it writes the package, but an autosave does not.
+	// A direct call of CompileGraphToNodeDesc writes no tags.
+	// So the next tick checks the tag for every reason, and refreshes only a stale tag.
+	AnimTreesToCheck.AddUnique(&AnimTree);
+	if (!RegistryTagCheckHandle.IsValid())
+	{
+		RegistryTagCheckHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FModule::CheckAnimTreeRegistryTags));
+	}
+}
+
+bool FModule::CheckAnimTreeRegistryTags(float DeltaTime)
+{
+	RegistryTagCheckHandle.Reset();
+
+	// The loop works on a moved copy, so a check that a refresh queues runs on the next tick.
+	const TArray<TWeakObjectPtr<UUAFAnimTree>> AnimTrees = MoveTemp(AnimTreesToCheck);
+	for (const TWeakObjectPtr<UUAFAnimTree>& WeakAnimTree : AnimTrees)
+	{
+		UUAFAnimTree* AnimTree = WeakAnimTree.Get();
+		if (AnimTree != nullptr && UncookedOnly::AnimTreeGraph::IsRegistryInputKindStale(*AnimTree))
+		{
+			Private::RefreshAnimTreeRegistryTags(*AnimTree);
+		}
+	}
+
+	return false;
+}
+
+void FModule::CancelAnimTreeRegistryTagChecks()
+{
+	if (RegistryTagCheckHandle.IsValid())
+	{
+		FTSTicker::RemoveTicker(RegistryTagCheckHandle);
+		RegistryTagCheckHandle.Reset();
+	}
+
+	AnimTreesToCheck.Reset();
 }
 
 void FModule::StartupModule()
@@ -145,13 +282,15 @@ void FModule::StartupModule()
 				return BlendSpacePlayer;
 			});
 	
-	UAFAnimTreeClassPath = FUAFAnimNodeDataFactory::RegisterAsset<FUAFAnimTreeNodeDesc, UUAFAnimTree>(
-	[](UUAFAnimTree* Asset)
-		{
-			FUAFAnimTreeNodeDesc NodeDesc;
-			NodeDesc.AnimTree = Asset;
-			return NodeDesc;
-		});
+	// A standalone tree plays in the Anim Tree node, and a modifier tree plays in the Modifier Tree node.
+	// The two descs share only FUAFAnimNodeDesc, so the registration declares FUAFAnimNodeDesc for the class.
+	// MakeAnimTreeDesc picks the desc for each asset, and the filters pick the slots for each asset.
+	UAFAnimTreeClassPath = FUAFAnimNodeDataFactory::RegisterAssetWithChosenDesc(
+		FUAFAnimNodeDesc::StaticStruct(),
+		UUAFAnimTree::StaticClass(),
+		&Private::MakeAnimTreeDesc,
+		&Private::IsAnimTreeAllowedInSlot,
+		&Private::IsLoadedAnimTreeAllowedInSlot);
 
 	{
 		FUAFSystemFactoryParams Params;
@@ -289,6 +428,7 @@ void FModule::RegisterAnimTreeGraphEditor()
 	// The compile also lives in uncooked only, and calls this callback to update node widgets
 	using FEditorHooks = UncookedOnly::AnimTreeGraph::FUAFAnimTreeGraphEditorHooks;
 	FEditorHooks::OnCompilerMessagesChanged.BindStatic(&AnimTreeGraph::RefreshNodeCompilerMessageWidgets);
+	InputKindChangedHandle = FEditorHooks::OnInputKindChanged.AddRaw(this, &FModule::HandleInputKindChanged);
 
 	// The schema's auto layout context menu entries reach the layout - which measures node widgets - the same way.
 	FEditorHooks::LayoutGraph.BindStatic(&AnimTreeGraph::LayoutGraph);
@@ -636,6 +776,9 @@ void FModule::UnregisterAnimTreeGraphEditor()
 
 	using FEditorHooks = UncookedOnly::AnimTreeGraph::FUAFAnimTreeGraphEditorHooks;
 	FEditorHooks::OnCompilerMessagesChanged.Unbind();
+	FEditorHooks::OnInputKindChanged.Remove(InputKindChangedHandle);
+	InputKindChangedHandle.Reset();
+	CancelAnimTreeRegistryTagChecks();
 	FEditorHooks::LayoutGraph.Unbind();
 	FEditorHooks::LayoutSubtreeInPlace.Unbind();
 	FEditorHooks::GetSelectionBounds.Unbind();
