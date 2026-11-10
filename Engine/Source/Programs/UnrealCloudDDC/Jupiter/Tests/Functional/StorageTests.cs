@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -537,9 +536,7 @@ namespace Jupiter.FunctionalTests.Storage
 
 			FileInfo[] results = fsStore.GetObjectsOlderThen(DateTime.Now.AddDays(-7), _fooNamespace).ToArray();
 			Assert.AreEqual(3, results.Length);
-			Assert.AreEqual(fooFiles[8].LastAccessTime.ToString(CultureInfo.InvariantCulture), results[0].LastAccessTime.ToString(CultureInfo.InvariantCulture));
-			Assert.AreEqual(fooFiles[9].LastAccessTime.ToString(CultureInfo.InvariantCulture), results[1].LastAccessTime.ToString(CultureInfo.InvariantCulture));
-			Assert.AreEqual(fooFiles[7].LastAccessTime.ToString(CultureInfo.InvariantCulture), results[2].LastAccessTime.ToString(CultureInfo.InvariantCulture));
+			CollectionAssert.AreEquivalent(fooFiles.Skip(7).Select(file => file.FullName).ToArray(), results.Select(file => file.FullName).ToArray());
 		}
 		[TestMethod]
 		public async Task CalculateUsedDiskSpaceAsync()

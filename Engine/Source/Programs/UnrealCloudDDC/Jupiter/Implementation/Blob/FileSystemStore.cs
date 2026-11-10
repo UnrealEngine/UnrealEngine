@@ -30,6 +30,7 @@ namespace Jupiter.Implementation
 		private readonly Tracer _tracer;
 		private readonly ILogger<FileSystemStore> _logger;
 		private readonly string _rootDir;
+		private readonly string _usageMetadataPath;
 		private readonly string _usageMetadataPrefix;
 		private readonly object[] _mutationGates = new object[256];
 		private readonly ConcurrentDictionary<NamespaceId, Lazy<FileStorageBackend>> _backends = new ConcurrentDictionary<NamespaceId, Lazy<FileStorageBackend>>();
@@ -40,7 +41,8 @@ namespace Jupiter.Implementation
 			_timeProvider = timeProvider ?? TimeProvider.System;
 			ValidateUsageSettings(settings.CurrentValue.UsageTracking);
 			_rootDir = Path.GetFullPath(PathUtil.ResolvePath(settings.CurrentValue.RootDir));
-			_usageMetadataPrefix = Path.Combine(_rootDir, UsageDirectoryName) + Path.DirectorySeparatorChar;
+			_usageMetadataPath = Path.Combine(_rootDir, UsageDirectoryName);
+			_usageMetadataPrefix = _usageMetadataPath + Path.DirectorySeparatorChar;
 			for (int index = 0; index < _mutationGates.Length; index++)
 			{
 				_mutationGates[index] = new object();
@@ -327,64 +329,80 @@ namespace Jupiter.Implementation
 
 				foreach (DateTime cutoff in cutoffPeriods)
 				{
-					IEnumerable<FileInfo> fileInfos = GetObjectsOlderThen(cutoff, ns);
-
-					foreach (FileInfo fi in fileInfos)
+					long scanStart = Stopwatch.GetTimestamp();
+					ulong removedBeforeScan = countOfBlobsRemoved;
+					long bytesBeforeScan = totalBytesDeleted;
+					CleanupScanStatistics statistics = new CleanupScanStatistics();
+					_logger.LogInformation("Filesystem cleanup scanning. Namespace: '{Namespace}'. Cutoff: {Cutoff}", nsString, cutoff);
+					try
 					{
-						cancellationToken.ThrowIfCancellationRequested();
-						if (failedDeletes.Contains(fi.FullName) || FileStorageBackend.IsTemporaryFileActive(fi.FullName))
+						IEnumerable<FileInfo> fileInfos = GetObjectsOlderThen(cutoff, ns, statistics, cancellationToken);
+
+						foreach (FileInfo fi in fileInfos)
 						{
-							continue;
-						}
-						hadFiles = true;
-						try
-						{
-							long? removedBytes;
-							if (IsCommittedBlob(fi))
-							{
-								NamespaceId candidateNamespace = ns ?? new NamespaceId(fi.Directory!.Parent!.Parent!.Name);
-								string relativePath = Path.GetRelativePath(GetFilesystemPath(candidateNamespace).FullName, fi.FullName);
-								removedBytes = GetBackend(candidateNamespace).DeleteIfOlder(relativePath, cutoff, cancellationToken);
-							}
-							else
-							{
-								// Legacy quota cleanup also reclaims abandoned uploads inside the cache.
-								// They consume space but must not change committed-blob accounting.
-								fi.Refresh();
-								if (!fi.Exists || fi.LastWriteTime >= cutoff)
-								{
-									continue;
-								}
-								long length = fi.Length;
-								fi.Delete();
-								removedBytes = length;
-							}
-							if (removedBytes == null)
+							cancellationToken.ThrowIfCancellationRequested();
+							if (failedDeletes.Contains(fi.FullName) || FileStorageBackend.IsTemporaryFileActive(fi.FullName))
 							{
 								continue;
 							}
-							totalBytesDeleted += removedBytes.Value;
-							++countOfBlobsRemoved;
-
-							long currentSize = size - totalBytesDeleted;
-							if (currentSize <= targetSize || cancellationToken.IsCancellationRequested)
+							hadFiles = true;
+							try
 							{
-								return countOfBlobsRemoved;
+								long? removedBytes;
+								if (IsCommittedBlob(fi))
+								{
+									NamespaceId candidateNamespace = ns ?? new NamespaceId(fi.Directory!.Parent!.Parent!.Name);
+									string relativePath = Path.GetRelativePath(GetFilesystemPath(candidateNamespace).FullName, fi.FullName);
+									removedBytes = GetBackend(candidateNamespace).DeleteIfOlder(relativePath, cutoff, cancellationToken);
+								}
+								else
+								{
+									// Legacy quota cleanup also reclaims abandoned uploads inside the cache.
+									// They consume space but must not change committed-blob accounting.
+									fi.Refresh();
+									if (!fi.Exists || fi.LastWriteTime >= cutoff)
+									{
+										continue;
+									}
+									long length = fi.Length;
+									fi.Delete();
+									removedBytes = length;
+								}
+								if (removedBytes == null)
+								{
+									continue;
+								}
+								totalBytesDeleted += removedBytes.Value;
+								++countOfBlobsRemoved;
+								if (countOfBlobsRemoved == removedBeforeScan + 1)
+								{
+									_logger.LogInformation("Filesystem cleanup first deletion. Namespace: '{Namespace}'. Cutoff: {Cutoff}. Files scanned: {FilesScanned}. Time to first deletion: {FirstDeletionSeconds} seconds", nsString, cutoff, statistics.FilesScanned, Stopwatch.GetElapsedTime(scanStart).TotalSeconds);
+								}
+
+								long currentSize = size - totalBytesDeleted;
+								if (currentSize <= targetSize || cancellationToken.IsCancellationRequested)
+								{
+									return countOfBlobsRemoved;
+								}
+							}
+							catch (FileNotFoundException)
+							{
+								// if the file was gced while running we can just ignore it
+							}
+							catch (DirectoryNotFoundException)
+							{
+								// Namespace deletion can invalidate an enumerated candidate.
+							}
+							catch (IOException)
+							{
+								// Active readers may prevent unlinking on Windows. Retry on a later sweep.
+								failedDeletes.Add(fi.FullName);
 							}
 						}
-						catch (FileNotFoundException)
-						{
-							// if the file was gced while running we can just ignore it
-						}
-						catch (DirectoryNotFoundException)
-						{
-							// Namespace deletion can invalidate an enumerated candidate.
-						}
-						catch (IOException)
-						{
-							// Active readers may prevent unlinking on Windows. Retry on a later sweep.
-							failedDeletes.Add(fi.FullName);
-						}
+					}
+					finally
+					{
+						_logger.LogInformation("Filesystem cleanup scan finished. Namespace: '{Namespace}'. Cutoff: {Cutoff}. Files scanned: {FilesScanned}. Files deleted: {FilesDeleted}. Bytes deleted: {BytesDeleted}. Duration: {ScanSeconds} seconds", nsString, cutoff, statistics.FilesScanned, countOfBlobsRemoved - removedBeforeScan, totalBytesDeleted - bytesBeforeScan, Stopwatch.GetElapsedTime(scanStart).TotalSeconds);
 					}
 				}
 
@@ -420,15 +438,101 @@ namespace Jupiter.Implementation
 			}
 		}
 
-		public IEnumerable<FileInfo> GetObjectsOlderThen(DateTime cutoff, NamespaceId? ns = null)
+		public IEnumerable<FileInfo> GetObjectsOlderThen(DateTime cutoff, NamespaceId? ns = null, CancellationToken cancellationToken = default)
+		{
+			return GetObjectsOlderThen(cutoff, ns, statistics: null, cancellationToken);
+		}
+
+		private sealed class CleanupScanStatistics
+		{
+			public long FilesScanned { get; set; }
+		}
+
+		private IEnumerable<FileInfo> GetObjectsOlderThen(DateTime cutoff, NamespaceId? ns, CleanupScanStatistics? statistics, CancellationToken cancellationToken)
 		{
 			string path = ns != null ? Path.Combine(GetRootDir(), ns.ToString()!) : GetRootDir();
-			DirectoryInfo di = new DirectoryInfo(path);
-			if (!di.Exists)
+			foreach (FileInfo file in EnumerateCleanupFiles(new DirectoryInfo(path), cancellationToken))
 			{
-				return Array.Empty<FileInfo>();
+				if (statistics != null)
+				{
+					statistics.FilesScanned++;
+				}
+				if (file.LastWriteTime < cutoff)
+				{
+					yield return file;
+				}
 			}
-			return EnumerateCacheFiles(di).Where(x => x.LastWriteTime < cutoff);
+		}
+
+		private IEnumerable<FileInfo> EnumerateCleanupFiles(DirectoryInfo directory, CancellationToken cancellationToken)
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+			StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+			if (directory.FullName.Equals(_usageMetadataPath, comparison) || directory.FullName.StartsWith(_usageMetadataPrefix, comparison))
+			{
+				yield break;
+			}
+
+			IEnumerator<FileSystemInfo> entries;
+			try
+			{
+				entries = directory.EnumerateFileSystemInfos("*", SearchOption.TopDirectoryOnly).GetEnumerator();
+			}
+			catch (DirectoryNotFoundException)
+			{
+				// A namespace or prefix can disappear between discovery and enumeration.
+				yield break;
+			}
+
+			List<DirectoryInfo>? directories = null;
+			using (entries)
+			{
+				while (MoveNextCleanupEntry(entries, cancellationToken))
+				{
+					if (entries.Current is DirectoryInfo child)
+					{
+						(directories ??= new List<DirectoryInfo>()).Add(child);
+					}
+					else if (entries.Current is FileInfo file && !IsUsageIdentity(file))
+					{
+						yield return file;
+					}
+				}
+			}
+
+			if (directories == null)
+			{
+				yield break;
+			}
+
+			// Only buffer immediate child directories (normally 256 hash prefixes), never files.
+			// Visit each child depth first so an early stop need not discover the entire tree.
+			for (int index = directories.Count - 1; index > 0; index--)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				int other = Random.Shared.Next(index + 1);
+				(directories[index], directories[other]) = (directories[other], directories[index]);
+			}
+			foreach (DirectoryInfo child in directories)
+			{
+				foreach (FileInfo file in EnumerateCleanupFiles(child, cancellationToken))
+				{
+					yield return file;
+				}
+			}
+		}
+
+		private static bool MoveNextCleanupEntry(IEnumerator<FileSystemInfo> entries, CancellationToken cancellationToken)
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+			try
+			{
+				return entries.MoveNext();
+			}
+			catch (DirectoryNotFoundException)
+			{
+				return false;
+			}
 		}
 
 		/// <summary>
