@@ -249,7 +249,6 @@ namespace Metasound::Editor
 						
 						if (AssetManager.ReassignClassName(DocInterface))
 						{
-							SelectedObject->MarkPackageDirty();
 							PackagesToCheckout.Emplace(SelectedObject->GetPackage());
 
 							// Replace references in objects referencing the asset
