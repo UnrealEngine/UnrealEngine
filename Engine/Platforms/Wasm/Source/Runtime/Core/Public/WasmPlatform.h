@@ -53,6 +53,11 @@ typedef FWasmPlatformTypes FPlatformTypes;
 #define PLATFORM_USE_ANSI_POSIX_MALLOC					1
 #define PLATFORM_SUPPORTS_BINDLESS_RENDERING			0
 #define PLATFORM_SUPPORTS_MESH_SHADERS					0
+// The most frames of occlusion queries the renderer's occlusion history can hold (4 elsewhere). Browsers return query results
+// 4-6 frames after their submit, so BaseWasmEngine.ini reads them 8 frames late (r.NumBufferedOcclusionQueries=8), which
+// needs this cap (and sets r.Occlusion.ResetHoldsBufferedFrames=1): with 4, every query would be reused before its result
+// arrived
+#define PLATFORM_MAX_BUFFERED_OCCLUSION_FRAMES			8
 #define PLATFORM_SUPPORTS_LLM							0
 // No sockets in the browser
 #define PLATFORM_HAS_BSD_SOCKETS						0

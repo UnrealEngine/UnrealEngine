@@ -289,10 +289,11 @@ static FAutoConsoleVariableRef CVarForceSceneHasDecals(
 // UE59: results read N frames late (r.NumBufferedOcclusionQueries) are from before a cut for N-1 frames after it
 static TAutoConsoleVariable<int32> CVarOcclusionResetHoldsBufferedFrames(
 	TEXT("r.Occlusion.ResetHoldsBufferedFrames"),
-	PLATFORM_WASM ? 1 : 0,
+	0,
 	TEXT("After a camera cut or a large camera move, keep ignoring occlusion query results until every result read was begun after it\n")
 	TEXT("(the buffered frames of r.NumBufferedOcclusionQueries), not for one frame only. Without it, results from before the move\n")
-	TEXT("keep objects that came into view hidden for those frames. 1 on the web, where results arrive several frames late."),
+	TEXT("keep objects that came into view hidden for those frames. For platforms that buffer several frames of queries because\n")
+	TEXT("their results arrive several frames late. 0 (default): only the frame of the cut or move ignores them."),
 	ECVF_RenderThreadSafe
 );
 
