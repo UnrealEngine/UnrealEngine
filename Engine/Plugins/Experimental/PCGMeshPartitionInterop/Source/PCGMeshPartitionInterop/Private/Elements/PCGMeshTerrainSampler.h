@@ -19,10 +19,11 @@ struct FPCGMeshTerrainSamplerChannel
 {
 	GENERATED_BODY()
 
+	/** Name of the baked terrain channel to sample, as defined in the Mesh Partition Definition asset. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	FName ChannelName;
 
-	/** Leave empty to use the channel name. */
+	/** Float attribute receiving the sampled weight. Leave empty to use Channel Name. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	FName OutputAttributeName;
 };
@@ -82,7 +83,10 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Attributes", meta = (EditCondition = "bOutputSurfaceNormal"))
 	FName SurfaceNormalAttributeName = FName("SurfaceNormal");
 
-	/** Baked channel weights sampled with bilinear filtering at mip 0. Channels absent from a section produce zero. */
+	/**
+	 * Baked channel weights sampled with bilinear filtering at mip 0. Channels absent from a section produce zero.
+	 * Adding a channel does not filter points; use its output attribute in a downstream filter to restrict placement to that channel.
+	 */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Attributes", meta = (TitleProperty = "ChannelName"))
 	TArray<FPCGMeshTerrainSamplerChannel> Channels;
 };
