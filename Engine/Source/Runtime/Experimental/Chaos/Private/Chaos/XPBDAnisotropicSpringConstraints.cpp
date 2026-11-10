@@ -450,6 +450,7 @@ void FXPBDAnisotropicEdgeSpringConstraints::InitColor(const SolverParticlesOrRan
 		WarpWeftBiasBaseMultipliers = MoveTemp(ReorderedWarpWeftBiasBaseMultipliers);
 		WarpWeftScaleBaseMultipliers = MoveTemp(ReorderedWarpWeftScaleBaseMultipliers);
 		Stiffness.ReorderIndices(OrigToReorderedIndices);
+		StiffnessWarp.ReorderIndices(OrigToReorderedIndices);
 		StiffnessWeft.ReorderIndices(OrigToReorderedIndices);
 		StiffnessBias.ReorderIndices(OrigToReorderedIndices);
 		DampingRatio.ReorderIndices(OrigToReorderedIndices);
@@ -1479,6 +1480,7 @@ void FXPBDAnisotropicAxialSpringConstraints::InitColor(const SolverParticlesOrRa
 		WarpWeftBiasBaseMultipliers = MoveTemp(ReorderedWarpWeftBiasBaseMultipliers);
 		WarpWeftScaleBaseMultipliers = MoveTemp(ReorderedWarpWeftScaleBaseMultipliers);
 		Stiffness.ReorderIndices(OrigToReorderedIndices);
+		StiffnessWarp.ReorderIndices(OrigToReorderedIndices);
 		StiffnessWeft.ReorderIndices(OrigToReorderedIndices);
 		StiffnessBias.ReorderIndices(OrigToReorderedIndices);
 		DampingRatio.ReorderIndices(OrigToReorderedIndices);
