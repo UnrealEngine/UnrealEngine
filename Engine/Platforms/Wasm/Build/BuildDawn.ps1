@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Rebuild the Wasm kit's Dawn pieces: webgpu_dawn.dll/.lib and tint.exe for Win64, and the emdawnwebgpu
+  Rebuild the Wasm kit's Dawn pieces: webgpu_dawn.dll/.lib and ue_tint.lib for Win64, libue_tint.a for Linux, and the emdawnwebgpu
   package for the web, from Dawn chromium/8059 (42d0e90fe355) with the Tint patches in Build/ThirdPartySource/dawn-tint-*.patch.
   Every machine path is a parameter.
 
@@ -13,7 +13,8 @@
                    third_party/spirv-tools/src. After every Configure: its dependency fetch checks each dependency out at
                    its DEPS revision, which undoes them (Build refuses a checkout without them); then configures again without the
                    fetch, so the version stamp names the patched SPIRV-Tools tree and no later CMake run fetches again
-    Build          build webgpu_dawn, tint_cmd_tint_cmd (and the HelloTriangle sample)
+    Build          build webgpu_dawn (and the HelloTriangle sample); -Targets names others (ue_tint_harness_static,
+                   tint_cmd_tint_cmd for PGO training)
     PgoMerge       merge an instrumented build's .profraw files (-ProfRaw) into -Pgo, and record -DawnRoot beside it
     ConfigureWasm  emcmake configure of the wasm build (out/wasm) with -Emsdk
     BuildWasm      build the emdawnwebgpu package
@@ -58,16 +59,12 @@
   no profile (it would have to be trained on Linux), from the same patched checkout (after -Stage Patch, T:\dawn-8059):
     -Stage ConfigureLinux; -Stage BuildLinux; -Stage StageLinux
 
-  tint-sm5.exe (the desktop tier's Tint, patch 3's --allow-non-uniform-subgroups), with MSVC:
-    -Stage Patch; -Stage Configure; -Stage PatchDeps; -Stage Build -Targets tint_cmd_tint_cmd; -Stage Stage -TintName tint-sm5.exe -TintOnly
-  tint.exe: the same with every dawn-tint patch but 0003 (git am by hand in place of -Stage Patch). The tracked executables
-  were built from dawn-tint 0001-0018; a rebuild now also takes the later patches. dawn-tint-0020 (mimalloc behind the tint
-  executable's operator new/delete) only acts when the TINT_MIMALLOC_DIR environment variable is set at configure time;
-  this script clears it, so neither the executables nor ue_tint.lib link mimalloc.
+  UE 5.9: no Tint executable is staged; the shader format runs only the in-process ue_tint. dawn-tint-0020 (mimalloc behind
+  the tint command's operator new/delete) only acts when the TINT_MIMALLOC_DIR environment variable is set at configure time;
+  this script clears it, so ue_tint.lib links no mimalloc.
   Both compilers get prefix maps (MSVC /d1trimfile, clang -ffile-prefix-map): no machine path in the binaries' __FILE__.
 
-  Status: run for UE 5.9 (Win64 host): ue_tint.lib as staged, and the tracked tint.exe and tint-sm5.exe.
-  The kit's tint.exe is Tint rev b; tint-sm5.exe is the build with patch 3.
+  Status: run for UE 5.9 (Win64 host): ue_tint.lib as staged.
 
 .EXAMPLE
   powershell -File Engine/Platforms/Wasm/Build/BuildDawn.ps1 -Stage Patch -DawnRoot <Dawn checkout>
@@ -82,15 +79,10 @@ param(
     [string]$CMake = 'cmake',
     [string]$Ninja = 'ninja',
     [int]$Jobs = 24,
-    [string[]]$Targets = @('webgpu_dawn', 'tint_cmd_tint_cmd', 'HelloTriangle'),
+    [string[]]$Targets = @('webgpu_dawn', 'HelloTriangle'),
     [string]$DawnBase = '42d0e90fe355',
     # UE 5.9: the SPIRV-Tools revision chromium/8059's DEPS pins; PatchDeps applies the dawn-spirv-tools patches onto it
     [string]$SpirvToolsBase = 'd6f63db7031c',
-    # UE 5.9: the kit name the built tint.exe is staged as. With all three patches applied (Patch) the build is the
-    # desktop tier's Tint: -Stage Stage -TintName tint-sm5.exe -TintOnly. With patches 1-2 only it is the kit's tint.exe
-    [ValidateSet('tint.exe', 'tint-sm5.exe')][string]$TintName = 'tint.exe',
-    # Stage only the Tint (not webgpu_dawn.dll/.lib or the emdawnwebgpu package)
-    [switch]$TintOnly,
     # UE 5.9: the native compiler; clang-cl is AutoSDK LLVM 20.1.8 with the MSVC headers and libraries of -MsvcRoot
     [ValidateSet('cl', 'clang-cl')][string]$Compiler = 'cl',
     [string]$LlvmBin = $(if ($env:UE_SDKS_ROOT) { Join-Path $env:UE_SDKS_ROOT 'HostWin64\Win64\LLVM\20.1.8\bin' } else { '' }),
@@ -257,8 +249,8 @@ switch ($Stage) {
             '-DTINT_BUILD_CMD_TOOLS=ON', '-DDAWN_BUILD_SAMPLES=ON', '-DTINT_BUILD_TESTS=OFF', '-DDAWN_BUILD_TESTS=OFF',
             '-DDAWN_BUILD_PROTOBUF=OFF',
             # UE 5.9: __FILE__ relative to the checkout. Tint's ICE messages quote it and ShaderFormatWGSL cooks them into
-            # stub shaders (the release scan found absolute Dawn/Tint source paths in shader libraries; the tracked tint.exe
-            # and tint-sm5.exe hold their build machines' absolute paths). _INIT keeps CMake's own MSVC defaults
+            # stub shaders (the release scan found absolute Dawn/Tint source paths in shader libraries). _INIT keeps CMake's
+            # own MSVC defaults
             "-DCMAKE_C_FLAGS_INIT=$cFlags", "-DCMAKE_CXX_FLAGS_INIT=$cFlags",
             # UE 5.9: an 8 MB stack reserve. Tint recurses per nesting level, and MSVC's frames overflow the default 1 MB on
             # deeply nested shaders (RenderSkyAtmosphereEditorHudPS/0: 418 selection merges, 0xC00000FD)
@@ -387,23 +379,20 @@ switch ($Stage) {
             break
         }
         $lib = Join-Path $Wasm 'Source\ThirdParty\WebGPU\lib\Win64'
-        Copy-Item (Join-Path $Native 'tint.exe') (Join-Path $lib $TintName) -Force
         $dst = Join-Path $Wasm 'Build\ThirdParty\emdawnwebgpu'
-        if (-not $TintOnly) {
-            foreach ($f in @('webgpu_dawn.dll', 'webgpu_dawn.lib')) {
-                Copy-Item (Join-Path $Native $f) (Join-Path $lib $f) -Force
-            }
-            $pkg = Join-Path $WasmOut 'emdawnwebgpu_pkg'
-            if (Test-Path $pkg) {
-                # UE 5.9: the kit's emdawnwebgpu.port.py carries a UE change (it links the kit archive); keep it, then
-                # rebuild that archive from the new webgpu.cpp: python Build/BuildThirdParty.py --arch wasm64 emdawnwebgpu
-                $port = Join-Path $dst 'emdawnwebgpu.port.py'
-                $kept = if (Test-Path $port) { [System.IO.File]::ReadAllBytes($port) } else { $null }
-                Copy-Item (Join-Path $pkg '*') $dst -Recurse -Force
-                if ($kept) {
-                    [System.IO.File]::WriteAllBytes($port, $kept)
-                    Write-Host "kept the kit's emdawnwebgpu.port.py; merge the package's by hand if it changed, then run BuildThirdParty.py emdawnwebgpu"
-                }
+        foreach ($f in @('webgpu_dawn.dll', 'webgpu_dawn.lib')) {
+            Copy-Item (Join-Path $Native $f) (Join-Path $lib $f) -Force
+        }
+        $pkg = Join-Path $WasmOut 'emdawnwebgpu_pkg'
+        if (Test-Path $pkg) {
+            # UE 5.9: the kit's emdawnwebgpu.port.py carries a UE change (it links the kit archive); keep it, then
+            # rebuild that archive from the new webgpu.cpp: python Build/BuildThirdParty.py --arch wasm64 emdawnwebgpu
+            $port = Join-Path $dst 'emdawnwebgpu.port.py'
+            $kept = if (Test-Path $port) { [System.IO.File]::ReadAllBytes($port) } else { $null }
+            Copy-Item (Join-Path $pkg '*') $dst -Recurse -Force
+            if ($kept) {
+                [System.IO.File]::WriteAllBytes($port, $kept)
+                Write-Host "kept the kit's emdawnwebgpu.port.py; merge the package's by hand if it changed, then run BuildThirdParty.py emdawnwebgpu"
             }
         }
         if (-not (Test-Path $dst)) { $dst = $lib }
