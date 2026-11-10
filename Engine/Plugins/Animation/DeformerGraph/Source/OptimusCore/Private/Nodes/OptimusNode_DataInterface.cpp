@@ -3,6 +3,7 @@
 #include "Nodes/OptimusNode_DataInterface.h"
 
 #include "OptimusCoreModule.h"
+#include "OptimusHelpers.h"
 #include "OptimusNodePin.h"
 #include "OptimusDataTypeRegistry.h"
 #include "OptimusDeformer.h"
@@ -114,6 +115,14 @@ void UOptimusNode_DataInterface::PostLoadNodeSpecificData()
 	{
 		DataInterfaceData = NewObject<UOptimusComputeDataInterface>(this, DataInterfaceClass);
 		DataInterfaceData->SetFlags(RF_Transactional);
+	}
+
+	// Older graphs own the data interface themselves instead of leaving it to the node
+	// so make sure we move it back, otherwise duplicating the graph copies it under the copied graph
+	// and the check in PostDuplicate fails
+	if (DataInterfaceData && DataInterfaceData->GetOuter() != this)
+	{
+		Optimus::RenameObject(DataInterfaceData, nullptr, this);
 	}
 
 	// Add in the component pin.
@@ -447,8 +456,19 @@ FText UOptimusNode_DataInterface::GetDisplayName() const
 
 void UOptimusNode_DataInterface::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 {
-	check(DataInterfaceData);
-	check(DataInterfaceData->GetOuter() == this);
+	Super::PostDuplicate(DuplicateMode);
+
+	if (!ensure(DataInterfaceData))
+	{
+		return;
+	}
+
+	// the data interface should have been moved under the node on load
+	// but make sure we repair it here as well rather than bringing the editor down on a duplicate
+	if (!ensure(DataInterfaceData->GetOuter() == this))
+	{
+		Optimus::RenameObject(DataInterfaceData, nullptr, this);
+	}
 }
 
 
