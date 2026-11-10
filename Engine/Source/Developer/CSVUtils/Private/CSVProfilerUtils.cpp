@@ -206,15 +206,29 @@ bool SerializeText(TConstArrayView<FString> Lines, FCsvProfilerCapture& OutCaptu
 	// Samples
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Private::SerializeText::Samples);
-		ParallelFor(NumSamples, [&](int32 Index)
+		ParallelFor(NumSamples, [Lines, EventsHeadingIndex, &SampleData, &EventStrings](int32 Index)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(Private::SerializeText::Samples::Work);
-			// Split the metadata line into segments at commas
 			const TCHAR* LinePtr = *Lines[Index];
 			FString Token;
-			int32 ColumnIndex = 0;
-			while (FParse::Token(LinePtr, Token, false, TEXT(',')))
+			for (int32 ColumnIndex = 0; *LinePtr && ColumnIndex < SampleData.Num(); ++ColumnIndex)
 			{
+				// TODO: Add this handling optionally into FParse::Token
+				// Empty cells still occupy a column; leave their zero-initialized sample or event intact.
+				if (*LinePtr == TEXT(','))
+				{
+					++LinePtr;
+					continue;
+				}
+
+				const bool bQuoted = *LinePtr == TEXT('"');
+				FParse::Token(LinePtr, Token, false, TEXT(','));
+				// Unlike unquoted tokens, fully quoted tokens leave their delimiter unconsumed.
+				if (bQuoted && *LinePtr == TEXT(','))
+				{
+					++LinePtr;
+				}
+
 				if (LIKELY(ColumnIndex != EventsHeadingIndex))
 				{
 					LexFromString(SampleData[ColumnIndex][Index], Token);
@@ -223,8 +237,6 @@ bool SerializeText(TConstArrayView<FString> Lines, FCsvProfilerCapture& OutCaptu
 				{
 					EventStrings[Index] = MoveTemp(Token);
 				}
-
-				++ColumnIndex;
 			}
 		});
 	}

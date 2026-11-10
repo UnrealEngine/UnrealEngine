@@ -336,6 +336,135 @@ END_DEFINE_SPEC(FCsvProfilerToolsetSpec)
 
 void FCsvProfilerToolsetSpec::Define()
 {
+	Describe("ColumnAlignment", [this]()
+	{
+		BeforeEach([this]()
+		{
+			IFileManager::Get().MakeDirectory(*FixtureAbsDir(), true);
+		});
+
+		It(TEXT("preserves empty cells and quoted tokens in the shared reader"), [this]()
+		{
+			struct FCase
+			{
+				const TCHAR* Name;
+				const TCHAR* Contents;
+				TArray<float> Values;
+				TArray<FString> Events;
+			};
+			const FCase Cases[] =
+			{
+				{ TEXT("events first"), TEXT("EVENTS,A,B,C\n,10,100,1000\n"), { 10.f, 100.f, 1000.f }, {} },
+				{ TEXT("events middle"), TEXT("A,eVeNtS,B,C\n10,,100,1000\n"), { 10.f, 100.f, 1000.f }, {} },
+				{ TEXT("events last"), TEXT("A,B,C,events\n10,100,1000,\n"), { 10.f, 100.f, 1000.f }, {} },
+				{ TEXT("no events"), TEXT("A,B,C\n,100,1000\n"), { 0.f, 100.f, 1000.f }, {} },
+				{ TEXT("consecutive gaps"), TEXT("EVENTS,A,B,C\n,,,1000\n"), { 0.f, 0.f, 1000.f }, {} },
+				{ TEXT("numeric gap"), TEXT("EVENTS,A,B,C\nGap,40,,4000\n"), { 40.f, 0.f, 4000.f }, { TEXT("Gap") } },
+				{ TEXT("trailing gaps"), TEXT("EVENTS,A,B,C\nTail,50,,\n"), { 50.f, 0.f, 0.f }, { TEXT("Tail") } },
+				{ TEXT("all empty"), TEXT("EVENTS,A,B,C\n,,,\n"), { 0.f, 0.f, 0.f }, {} },
+				{ TEXT("quoted empty events"), TEXT("EVENTS,A,B,C\n\"\",60,600,6000\n"), { 60.f, 600.f, 6000.f }, {} },
+				{ TEXT("quoted numeric gaps"), TEXT("EVENTS,A,B,C\nMark,\"\",600,\"\"\n"), { 0.f, 600.f, 0.f }, { TEXT("Mark") } },
+				{ TEXT("quoted populated cells"), TEXT("EVENTS,A,B,C\n\"Load,Map;C:\\Capture\",\"60\",600,6000\n"), { 60.f, 600.f, 6000.f }, { TEXT("Load,Map"), TEXT("C:\\Capture") } },
+				{ TEXT("quoted cell before gap"), TEXT("EVENTS,A,B,C\n\"Mark\",,600,6000\n"), { 0.f, 600.f, 6000.f }, { TEXT("Mark") } },
+				{ TEXT("embedded quoted part"), TEXT("EVENTS,A,B,C\nTag=\"Load,Map\",60,600,6000\n"), { 60.f, 600.f, 6000.f }, { TEXT("Tag=\"Load,Map\"") } },
+				{ TEXT("final header and CRLF"), TEXT("EVENTS,OldA,OldB,OldC\r\n,10,100,1000\r\nEVENTS,A,B,C\r\n[hasheaderrowatend],1,[platform],Windows\r\n"), { 10.f, 100.f, 1000.f }, {} },
+			};
+			const FString Path = FixtureVirtualPath(TEXT("CsvProfilerColumnAlignment.csv"));
+			ON_SCOPE_EXIT { DeleteFixture(Path); };
+			const TCHAR* StatNames[] = { TEXT("A"), TEXT("B"), TEXT("C") };
+			for (const FCase& Case : Cases)
+			{
+				const FString Label(Case.Name);
+				if (!TestTrue(Label + TEXT(" fixture saved"), FFileHelper::SaveStringToFile(Case.Contents, *ToAbsolute(Path))))
+				{
+					continue;
+				}
+				CsvUtils::FCsvProfilerCapture Capture;
+				if (!TestTrue(Label + TEXT(" read succeeds"), CsvUtils::ReadFromCsv(Capture, *ToAbsolute(Path))))
+				{
+					continue;
+				}
+				TestEqual(Label + TEXT(" stat count"), Capture.Samples.Num(), 3);
+				for (int32 StatIndex = 0; StatIndex < UE_ARRAY_COUNT(StatNames); ++StatIndex)
+				{
+					const FString StatLabel = Label + TEXT(" ") + StatNames[StatIndex];
+					const CsvUtils::FCsvProfilerSample* Sample = Capture.Samples.Find(StatNames[StatIndex]);
+					if (TestNotNull(StatLabel, Sample))
+					{
+						TestEqual(StatLabel + TEXT(" values"), Sample->Values, TArray<float>{ Case.Values[StatIndex] });
+					}
+				}
+				TestEqual(Label + TEXT(" event count"), Capture.Events.Num(), Case.Events.Num());
+				for (int32 EventIndex = 0; EventIndex < FMath::Min(Capture.Events.Num(), Case.Events.Num()); ++EventIndex)
+				{
+					TestEqual(Label + TEXT(" event name"), Capture.Events[EventIndex].Name, Case.Events[EventIndex]);
+					TestEqual(Label + TEXT(" event frame"), Capture.Events[EventIndex].Frame, 0);
+				}
+			}
+		});
+
+		It(TEXT("reads and reduces the correct columns across empty and populated events"), [this]()
+		{
+			const FString Path = FixtureVirtualPath(TEXT("CsvProfilerColumnAlignmentTools.csv"));
+			ON_SCOPE_EXIT { DeleteFixture(Path); };
+			const FString Contents = TEXT("EVENTS,A,B,C\n,10,100,1000\nMark,20,200,2000\n,30,300,3000\n");
+			if (!TestTrue(TEXT("fixture saved"), FFileHelper::SaveStringToFile(Contents, *ToAbsolute(Path))))
+			{
+				return;
+			}
+			CsvUtils::FCsvProfilerCapture Capture;
+			if (TestTrue(TEXT("shared read succeeds"), CsvUtils::ReadFromCsv(Capture, *ToAbsolute(Path))))
+			{
+				TestEqual(TEXT("only the populated event is recorded"), Capture.Events.Num(), 1);
+				if (Capture.Events.Num() == 1)
+				{
+					TestEqual(TEXT("event name"), Capture.Events[0].Name, FString(TEXT("Mark")));
+					TestEqual(TEXT("event frame"), Capture.Events[0].Frame, 1);
+				}
+			}
+			const FCsvProfilerReduceResult Reduced = UCsvProfilerToolset::ReduceStat(Path, { TEXT("A"), TEXT("B"), TEXT("C") }, 0, -1);
+			struct FExpectedStat
+			{
+				const TCHAR* Name;
+				TArray<float> Values;
+				double Total;
+			};
+			const FExpectedStat ExpectedStats[] =
+			{
+				{ TEXT("A"), { 10.f, 20.f, 30.f }, 60.0 },
+				{ TEXT("B"), { 100.f, 200.f, 300.f }, 600.0 },
+				{ TEXT("C"), { 1000.f, 2000.f, 3000.f }, 6000.0 },
+			};
+			for (const FExpectedStat& Expected : ExpectedStats)
+			{
+				const FString Name(Expected.Name);
+				const CsvUtils::FCsvProfilerSample* Sample = Capture.Samples.Find(Name);
+				if (TestNotNull(Name + TEXT(" shared column"), Sample))
+				{
+					TestEqual(Name + TEXT(" shared values"), Sample->Values, Expected.Values);
+				}
+				const FCsvProfilerStatValues Values = UCsvProfilerToolset::ReadStatValues(Path, Name, 0, -1);
+				TestEqual(Name + TEXT(" values"), Values.Values, Expected.Values);
+				TestEqual(Name + TEXT(" start"), Values.FrameStart, 0);
+				TestEqual(Name + TEXT(" end"), Values.FrameEnd, 3);
+				const FCsvProfilerStatValues Control = UCsvProfilerToolset::ReadStatValues(Path, Name, 1, 1);
+				TestEqual(Name + TEXT(" populated-event control"), Control.Values, TArray<float>{ Expected.Values[1] });
+				const FCsvProfilerStatReduction* Reduction = Reduced.Stats.Find(Name);
+				if (TestNotNull(Name + TEXT(" reduction"), Reduction))
+				{
+					TestEqual(Name + TEXT(" total"), Reduction->Total, Expected.Total);
+					TestEqual(Name + TEXT(" average"), Reduction->Average, double(Expected.Values[1]));
+					TestEqual(Name + TEXT(" min"), Reduction->Min, Expected.Values[0]);
+					TestEqual(Name + TEXT(" max"), Reduction->Max, Expected.Values[2]);
+					TestEqual(Name + TEXT(" p50"), Reduction->P50, Expected.Values[1]);
+					TestEqual(Name + TEXT(" p90"), Reduction->P90, Expected.Values[2]);
+					TestEqual(Name + TEXT(" p95"), Reduction->P95, Expected.Values[2]);
+					TestEqual(Name + TEXT(" p99"), Reduction->P99, Expected.Values[2]);
+				}
+			}
+		});
+	});
+
 	Describe("GetCsvInfo", [this]()
 	{
 		It(TEXT("returns count, group histogram, and event names but no stat names by default"), [this]()
