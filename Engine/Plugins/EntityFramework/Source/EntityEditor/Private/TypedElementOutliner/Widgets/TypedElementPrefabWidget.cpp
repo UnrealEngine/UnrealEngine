@@ -36,13 +36,14 @@ namespace TypedElementPrefabWidgetHelpers
 {
 	using namespace UE::Editor::DataStorage;
 
-	const UClass* GetPrefabSuperclass(TObjectPtr<const UClass> Prefab)
+	const UClass* GetPrefabSuperclass(const TWeakObjectPtr<const UClass>& Prefab)
 	{
-		return IsValid(Prefab) ? Prefab->GetSuperClass() : nullptr;
+		const UClass* PrefabClass = Prefab.Get();
+		return PrefabClass ? PrefabClass->GetSuperClass() : nullptr;
 	}
 
 	// Root rows link to the superclass, since the prefab itself is already open
-	const UClass* GetPrefabClassToOpen(TObjectPtr<const UClass> Prefab, bool bIsRootRow)
+	const UClass* GetPrefabClassToOpen(const TWeakObjectPtr<const UClass>& Prefab, bool bIsRootRow)
 	{
 		return bIsRootRow ? GetPrefabSuperclass(Prefab) : Prefab.Get();
 	}
@@ -88,9 +89,9 @@ namespace TypedElementPrefabWidgetHelpers
 			const FTypedElementTypeInfoDisplayOverrideColumn* DisplayOverride, const FTypedElementClassTypeInfoColumn* TypeInfoColumn) const
 		{
 			// We don't need to consider the root superclass case here since it won't be sorted against other rows
-			if (PrefabColumn && IsValid(PrefabColumn->Prefab))
+			if (const UClass* PrefabClass = PrefabColumn ? PrefabColumn->Prefab.Get() : nullptr)
 			{
-				return UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(PrefabColumn->Prefab).ToString();
+				return UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(PrefabClass).ToString();
 			}
 			if (DisplayOverride)
 			{
@@ -226,24 +227,25 @@ TSharedRef<SWidget> FTypedElementPrefabWidgetConstructor::CreatePrefabHyperlinkW
 						return PrefabColumn
 							&& UE::SceneGraphEditorUtil::CanOpenPrefabClassEditor(TypedElementPrefabWidgetHelpers::GetPrefabClassToOpen(PrefabColumn->Prefab, IsRootRow()));
 					}))
-				.Text(Binder.BindData(&FPrefabColumn::Prefab, [IsRootRow](TObjectPtr<const UClass> Prefab) -> FText
+				.Text(Binder.BindData(&FPrefabColumn::Prefab, [IsRootRow](const TWeakObjectPtr<const UClass>& Prefab) -> FText
 					{
-						if (!IsValid(Prefab))
+						const UClass* PrefabClass = Prefab.Get();
+						if (!PrefabClass)
 						{
 							return LOCTEXT("PrefabTypeText", "Prefab");
 						}
 						if (IsRootRow())
 						{
 							// Root: show the superclass type since the prefab itself is already open
-							if (const UClass* SuperClass = Prefab->GetSuperClass())
+							if (const UClass* SuperClass = PrefabClass->GetSuperClass())
 							{
 								return UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(SuperClass);
 							}
 							return LOCTEXT("PrefabTypeText", "Prefab");
 						}
-						return UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(Prefab);
+						return UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(PrefabClass);
 					}))
-				.ToolTipText(Binder.BindData(&FPrefabColumn::Prefab, [IsRootRow](TObjectPtr<const UClass> Prefab) -> FText
+				.ToolTipText(Binder.BindData(&FPrefabColumn::Prefab, [IsRootRow](const TWeakObjectPtr<const UClass>& Prefab) -> FText
 					{
 						const bool bIsRootRow = IsRootRow();
 						const UClass* PrefabToOpen = TypedElementPrefabWidgetHelpers::GetPrefabClassToOpen(Prefab, bIsRootRow);

@@ -1750,7 +1750,7 @@ void FEntityEditorModule::OnPreForceDeleteObjects(const TArray<UObject*>& Object
 					// ... and the prefab is in the set that is being force destroyed
 					for (TNotNull<const UClass*> PrefabBlueprint : PrefabBlueprints)
 					{
-						if (PrefabColumns[Index].Prefab == PrefabBlueprint)
+						if (PrefabColumns[Index].Prefab.Get() == PrefabBlueprint)
 						{
 							// Add that entity to a list to be destroyed
 							if (verse::entity* Entity = Cast<verse::entity>(UObjectColumns[Index].Object.Get()))

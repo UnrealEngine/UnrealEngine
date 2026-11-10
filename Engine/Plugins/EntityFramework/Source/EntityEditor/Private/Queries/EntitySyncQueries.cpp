@@ -869,7 +869,7 @@ void UEntitySyncQueries::SetupQueries_SyncTypeInfoName(UE::Editor::DataStorage::
 			FObserver::OnAdd<FPrefabColumn>().SetExecutionMode(EExecutionMode::GameThread),
 			[](IQueryContext& Context, RowHandle Row, const FPrefabColumn& PrefabColumn)
 			{
-				if (const UClass* PrefabClass = PrefabColumn.Prefab)
+				if (const UClass* PrefabClass = PrefabColumn.Prefab.Get())
 				{
 					Context.AddColumn(Row, FTypedElementTypeInfoDisplayOverrideColumn{
 						.TypeDisplayName = UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(PrefabClass) });

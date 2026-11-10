@@ -62,8 +62,7 @@ struct FPrefabColumn final : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 
-	UPROPERTY(meta = (IgnoreForMemberInitializationTest))
-	TObjectPtr<const UClass> Prefab;
+	TWeakObjectPtr<const UClass> Prefab;
 
 	UPROPERTY(meta = (IgnoreForMemberInitializationTest))
 	ECorePrefabType Type;
