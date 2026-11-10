@@ -2,6 +2,8 @@
 
 #include "NaniteEncodeSkinning.h"
 
+#include "Algo/Heapify.h"
+#include "Algo/HeapPop.h"
 #include "Math/UnrealMath.h"
 #include "Cluster.h"
 #include "NaniteDefinitions.h"
@@ -69,13 +71,13 @@ void QuantizeWeights(const uint32 N, const uint32 TargetTotalQuantizedWeight, TA
 				}
 			};
 
-		ErrorHeap.Heapify(Predicate);
+		Algo::Heapify(ErrorHeap, Predicate);
 			
 		while (TotalQuantizedWeight != TargetTotalQuantizedWeight)
 		{
 			check(ErrorHeap.Num() > 0);
-			FHeapEntry Entry;
-			ErrorHeap.HeapPop(Entry, Predicate, EAllowShrinking::No);
+			Algo::HeapPop(ErrorHeap, Predicate);
+			FHeapEntry Entry = ErrorHeap.Pop(EAllowShrinking::No);
 				
 			QuantizedWeights[Entry.Index] += Diff;
 			TotalQuantizedWeight += Diff;

@@ -63,7 +63,7 @@ void FTestPipeline::operator()(const IOnlineServicesPtr& Services)
 		return;
 	}
 
-	FStepPtr& CurrentStep = TestSteps.HeapTop();
+	FStepPtr& CurrentStep = TestSteps[0];
 	switch (CurrentStep->Tick(Services))
 	{
 
@@ -89,7 +89,7 @@ void FTestPipeline::operator()(const IOnlineServicesPtr& Services)
 				// Mark all remaining steps as timed out.
 				while (!TestSteps.IsEmpty())
 				{
-					FTestPipeline::FStepPtr& ExistingStep = TestSteps.HeapTop();
+					FTestPipeline::FStepPtr& ExistingStep = TestSteps[0];
 					// Retain the timed-out steps since the callback may not have been handled.
 					TimedoutSteps.Emplace(MoveTemp(ExistingStep));
 					TestSteps.RemoveAt(0);

@@ -4,7 +4,10 @@
 #include "Model/RegionsPrivate.h"
 
 #include "Algo/ForEach.h"
+#include "Algo/Heapify.h"
+#include "Algo/HeapPop.h"
 #include "Internationalization/Internationalization.h"
+#include "Templates/Greater.h"
 
 // TraceServices
 #include "AnalysisServicePrivate.h"
@@ -83,14 +86,11 @@ bool FRegionTimeline::EnumerateRegions(double IntervalStart, double IntervalEnd,
 		}
 	}
 
-	SearchLanes.Heapify([](const FLaneEnumeration& A, const FLaneEnumeration& B)
-	{
-		return A < B;
-	});
+	Algo::Heapify(SearchLanes);
 
 	while (SearchLanes.Num() > 0)
 	{
-		FLaneEnumeration& TopLane = SearchLanes.HeapTop();
+		FLaneEnumeration& TopLane = SearchLanes[0];
 
 		if (!Callback(TopLane.Lane.Regions[TopLane.IntervalStart]))
 		{
@@ -99,15 +99,13 @@ bool FRegionTimeline::EnumerateRegions(double IntervalStart, double IntervalEnd,
 
 		if (TopLane.IntervalStart >= TopLane.IntervalEnd)
 		{
-			SearchLanes.HeapPopDiscard();
+			Algo::HeapPop(SearchLanes);
+			SearchLanes.Pop();
 		}
 		else
 		{
 			TopLane.IntervalStart++;
-			SearchLanes.Heapify([](const FLaneEnumeration& A, const FLaneEnumeration& B)
-			{
-				return A < B;
-			});
+			Algo::Heapify(SearchLanes);
 		}
 	}
 
@@ -140,14 +138,11 @@ bool FRegionTimeline::EnumerateRegionsBackwards(double IntervalEnd, double Inter
 		}
 	}
 
-	SearchLanes.Heapify([](const FLaneEnumeration& A, const FLaneEnumeration& B)
-	{
-		return A > B;
-	});
+	Algo::Heapify(SearchLanes, TGreater<>{});
 
 	while (SearchLanes.Num() > 0)
 	{
-		FLaneEnumeration& TopLane = SearchLanes.HeapTop();
+		FLaneEnumeration& TopLane = SearchLanes[0];
 
 		if (!Callback(TopLane.Lane.Regions[TopLane.IntervalEnd]))
 		{
@@ -156,15 +151,13 @@ bool FRegionTimeline::EnumerateRegionsBackwards(double IntervalEnd, double Inter
 
 		if (TopLane.IntervalEnd <= TopLane.IntervalStart)
 		{
-			SearchLanes.HeapPopDiscard();
+			Algo::HeapPop(SearchLanes);
+			SearchLanes.Pop();
 		}
 		else
 		{
 			TopLane.IntervalEnd--;
-			SearchLanes.Heapify([](const FLaneEnumeration& A, const FLaneEnumeration& B)
-			{
-				return A > B;
-			});
+			Algo::Heapify(SearchLanes, TGreater<>{});
 		}
 	}
 

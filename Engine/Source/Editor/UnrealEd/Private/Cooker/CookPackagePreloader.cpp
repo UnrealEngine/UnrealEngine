@@ -2,6 +2,9 @@
 
 #include "Cooker/CookPackagePreloader.h"
 
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
+#include "Algo/HeapRemoveAt.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "CookOnTheSide/CookLog.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
@@ -842,7 +845,8 @@ bool FPackagePreloaderPriorityQueue::IsEmpty() const
 
 void FPackagePreloaderPriorityQueue::Add(TRefCountPtr<FPackagePreloader> Preloader)
 {
-	Heap.HeapPush(FPackagePreloaderPriorityWrapper{ MoveTemp(Preloader) });
+	Heap.Add(FPackagePreloaderPriorityWrapper{ MoveTemp(Preloader) });
+	Algo::HeapPush(Heap);
 }
 
 void FPackagePreloaderPriorityQueue::Remove(const TRefCountPtr<FPackagePreloader>& Preloader)
@@ -853,14 +857,15 @@ void FPackagePreloaderPriorityQueue::Remove(const TRefCountPtr<FPackagePreloader
 		});
 	if (Index != INDEX_NONE)
 	{
-		Heap.HeapRemoveAt(Index, EAllowShrinking::No);
+		Algo::HeapRemoveAt(Heap, Index);
+		Heap.Pop(EAllowShrinking::No);
 	}
 }
 
 TRefCountPtr<FPackagePreloader> FPackagePreloaderPriorityQueue::PopFront()
 {
-	FPackagePreloaderPriorityWrapper Wrapper;
-	Heap.HeapPop(Wrapper, EAllowShrinking::No);
+	Algo::HeapPop(Heap);
+	FPackagePreloaderPriorityWrapper Wrapper = Heap.Pop(EAllowShrinking::No);
 	return MoveTemp(Wrapper.Payload);
 }
 

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PackageStoreOptimizer.h"
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "Serialization/BufferWriter.h"
 #include "Serialization/LargeMemoryWriter.h"
@@ -937,17 +939,17 @@ TArray<FPackageStorePackage::FExportGraphNode*> FPackageStoreOptimizer::SortExpo
 		++ToNode->IncomingEdgeCount;
 	}
 
-	auto NodeSorter = [](const FPackageStorePackage::FExportGraphNode& A, const FPackageStorePackage::FExportGraphNode& B)
+	auto NodeSorter = [](const FPackageStorePackage::FExportGraphNode* A, const FPackageStorePackage::FExportGraphNode* B)
 	{
-		if (A.bIsPublic != B.bIsPublic)
+		if (A->bIsPublic != B->bIsPublic)
 		{
-			return A.bIsPublic;
+			return A->bIsPublic;
 		}
-		if (A.BundleEntry.CommandType != B.BundleEntry.CommandType)
+		if (A->BundleEntry.CommandType != B->BundleEntry.CommandType)
 		{
-			return A.BundleEntry.CommandType < B.BundleEntry.CommandType;
+			return A->BundleEntry.CommandType < B->BundleEntry.CommandType;
 		}
-		return A.BundleEntry.LocalExportIndex < B.BundleEntry.LocalExportIndex;
+		return A->BundleEntry.LocalExportIndex < B->BundleEntry.LocalExportIndex;
 	};
 
 	TArray<FPackageStorePackage::FExportGraphNode*> NodesWithNoIncomingEdges;
@@ -956,7 +958,8 @@ TArray<FPackageStorePackage::FExportGraphNode*> FPackageStoreOptimizer::SortExpo
 	{
 		if (Node.IncomingEdgeCount == 0)
 		{
-			NodesWithNoIncomingEdges.HeapPush(&Node, NodeSorter);
+			NodesWithNoIncomingEdges.Add(&Node);
+			Algo::HeapPush(NodesWithNoIncomingEdges, NodeSorter);
 		}
 	}
 
@@ -964,8 +967,8 @@ TArray<FPackageStorePackage::FExportGraphNode*> FPackageStoreOptimizer::SortExpo
 	LoadOrder.Reserve(NodeCount);
 	while (NodesWithNoIncomingEdges.Num())
 	{
-		FPackageStorePackage::FExportGraphNode* RemovedNode;
-		NodesWithNoIncomingEdges.HeapPop(RemovedNode, NodeSorter, EAllowShrinking::No);
+		Algo::HeapPop(NodesWithNoIncomingEdges, NodeSorter);
+		FPackageStorePackage::FExportGraphNode* RemovedNode = NodesWithNoIncomingEdges.Pop(EAllowShrinking::No);
 		LoadOrder.Add(RemovedNode);
 		for (auto EdgeIt = Edges.CreateKeyIterator(RemovedNode); EdgeIt; ++EdgeIt)
 		{
@@ -973,7 +976,8 @@ TArray<FPackageStorePackage::FExportGraphNode*> FPackageStoreOptimizer::SortExpo
 			check(ToNode->IncomingEdgeCount > 0);
 			if (--ToNode->IncomingEdgeCount == 0)
 			{
-				NodesWithNoIncomingEdges.HeapPush(ToNode, NodeSorter);
+				NodesWithNoIncomingEdges.Add(ToNode);
+				Algo::HeapPush(NodesWithNoIncomingEdges, NodeSorter);
 			}
 		}
 	}

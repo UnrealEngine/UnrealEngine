@@ -9,6 +9,10 @@
 #include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
 #include "Algo/Find.h"
+#include "Algo/Heapify.h"
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
+#include "Algo/HeapRemoveAt.h"
 #include "Algo/RandomShuffle.h"
 #include "Algo/Unique.h"
 #include "Async/EventCount.h"
@@ -1994,13 +1998,15 @@ void UCookOnTheFlyServer::FPollable::TriggerInternal(UCookOnTheFlyServer& COTFS)
 		// Note that the top of the heap might be this. Otherwise put this at the top of the
 		// heap by setting its time to CurrentTime
 		double CurrentTime = FPlatformTime::Seconds();
-		double TimeAfterHeapTop = COTFS.Pollables.HeapTop().NextTimeSeconds + .001f;
+		double TimeAfterHeapTop = COTFS.Pollables[0].NextTimeSeconds + .001f;
 		LocalQueueKey.NextTimeSeconds = FMath::Min(CurrentTime, TimeAfterHeapTop);
 		this->NextTimeIdleSeconds = LocalQueueKey.NextTimeSeconds;
 
 		int32 Index = UE_PTRDIFF_TO_INT32(KeyInQueue - COTFS.Pollables.GetData());
-		COTFS.Pollables.HeapRemoveAt(Index, EAllowShrinking::No);
-		COTFS.Pollables.HeapPush(MoveTemp(LocalQueueKey));
+		Algo::HeapRemoveAt(COTFS.Pollables, Index);
+		COTFS.Pollables.Pop(EAllowShrinking::No);
+		COTFS.Pollables.Add(MoveTemp(LocalQueueKey));
+		Algo::HeapPush(COTFS.Pollables);
 		COTFS.PollNextTimeSeconds = 0;
 		COTFS.PollNextTimeIdleSeconds = 0;
 	}
@@ -2041,8 +2047,10 @@ void UCookOnTheFlyServer::FPollable::RunNowInternal(UCookOnTheFlyServer & COTFS,
 		int32 Index = UE_PTRDIFF_TO_INT32(KeyInQueue - COTFS.Pollables.GetData());
 		COTFS.PollNextTimeSeconds = FMath::Min(LocalQueueKey.NextTimeSeconds, COTFS.PollNextTimeSeconds);
 		COTFS.PollNextTimeIdleSeconds = FMath::Min(this->NextTimeIdleSeconds, COTFS.PollNextTimeIdleSeconds);
-		COTFS.Pollables.HeapRemoveAt(Index, EAllowShrinking::No);
-		COTFS.Pollables.HeapPush(MoveTemp(LocalQueueKey));
+		Algo::HeapRemoveAt(COTFS.Pollables, Index);
+		COTFS.Pollables.Pop(EAllowShrinking::No);
+		COTFS.Pollables.Add(MoveTemp(LocalQueueKey));
+		Algo::HeapPush(COTFS.Pollables);
 	}
 }
 
@@ -2076,10 +2084,10 @@ void UCookOnTheFlyServer::PumpPollables(UE::Cook::FTickStackData& StackData, boo
 		// To avoid an infinite loop, we keep the popped pollables in a separate list to readd afterwards
 		// rather than readding them as soon as we know their new time
 		TArray<FPollableQueueKey, TInlineAllocator<UE::Cook::Pollable::ExpectedMaxNum>> PoppedQueueKeys;
-		while (!Pollables.IsEmpty() && Pollables.HeapTop().NextTimeSeconds <= CurrentTime)
+		while (!Pollables.IsEmpty() && Pollables[0].NextTimeSeconds <= CurrentTime)
 		{
-			FPollableQueueKey QueueKey;
-			Pollables.HeapPop(QueueKey, EAllowShrinking::No);
+			Algo::HeapPop(Pollables);
+			FPollableQueueKey QueueKey = Pollables.Pop(EAllowShrinking::No);
 			QueueKey.Pollable->RunDuringPump(StackData, CurrentTime, QueueKey.NextTimeSeconds);
 			PoppedQueueKeys.Add(MoveTemp(QueueKey));
 			if (StackData.Timer.IsActionTimeUp(CurrentTime))
@@ -2089,9 +2097,10 @@ void UCookOnTheFlyServer::PumpPollables(UE::Cook::FTickStackData& StackData, boo
 		}
 		for (FPollableQueueKey& QueueKey: PoppedQueueKeys)
 		{
-			Pollables.HeapPush(MoveTemp(QueueKey));
+			Pollables.Add(MoveTemp(QueueKey));
+			Algo::HeapPush(Pollables);
 		}
-		PollNextTimeSeconds = Pollables.HeapTop().NextTimeSeconds;
+		PollNextTimeSeconds = Pollables[0].NextTimeSeconds;
 		// We don't know the real value of PollNextTimeIdleSeconds because we didn't look at the entire heap.
 		// Mark that it needs to run next time we're idle, which will also make it recalculate PollNextTimeIdleSeconds
 		PollNextTimeIdleSeconds = 0;
@@ -2127,7 +2136,7 @@ void UCookOnTheFlyServer::PumpPollables(UE::Cook::FTickStackData& StackData, boo
 		}
 		if (bUpdated)
 		{
-			Pollables.Heapify();
+			Algo::Heapify(Pollables);
 		}
 	}
 
@@ -2322,7 +2331,7 @@ void UCookOnTheFlyServer::InitializePollables()
 	{
 		Pollables.Emplace(new FPollable(TEXT("CookWorkerClient"), 1.0f, 1.0f, [this](FTickStackData& StackData) { CookWorkerClient->TickFromSchedulerThread(StackData); }));
 	}
-	Pollables.Heapify();
+	Algo::Heapify(Pollables);
 
 	PollNextTimeSeconds = 0.;
 	PollNextTimeIdleSeconds = 0.;

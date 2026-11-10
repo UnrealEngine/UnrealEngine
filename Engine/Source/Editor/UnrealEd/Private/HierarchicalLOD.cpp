@@ -15,6 +15,7 @@
 #include "Misc/MapErrors.h"
 #include "HLOD/HLODSetup.h"
 
+#include "Algo/HeapSort.h"
 #include "Algo/Transform.h"
 #include "EditorLevelUtils.h"
 #include "Modules/ModuleManager.h"
@@ -640,7 +641,7 @@ void FHierarchicalLODBuilder::FindMST()
 			}
 		};
 
-		Clusters.HeapSort(FCompareCluster());
+		Algo::HeapSort(Clusters, FCompareCluster());
 	}
 }
 

@@ -58,7 +58,7 @@ struct FFriendsEnsureFriendshipStep : public FTestPipeline::FStep
 		OnlineFriendsPtr = OnlineSubsystem->GetFriendsInterface();
 		REQUIRE(OnlineFriendsPtr != nullptr);
 
-		CurrentStepContinuanceResult = InnerSteps.HeapTop()->Tick(OnlineSubsystem);
+		CurrentStepContinuanceResult = InnerSteps[0]->Tick(OnlineSubsystem);
 
 		if (CurrentStepContinuanceResult == FStep::EContinuance::Done)
 		{

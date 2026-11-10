@@ -5,8 +5,11 @@
 #include "TriangleUtil.h"
 #include "LerpVert.h"
 #include "Algo/BinarySearch.h"
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "Algo/ParallelSort.h"
 #include "Async/ParallelFor.h"
+#include "Templates/Greater.h"
 
 #include "EngineLogs.h"
 #include "HAL/IConsoleManager.h"
@@ -589,11 +592,8 @@ void FAdaptiveTessellator::FindSplitBVH( uint32 TriIndex )
 				}
 				else
 				{
-					Candidates.HeapPush( ChildNode,
-						[&]( const FNode& Node0, const FNode& Node1 )
-						{
-							return Node0.ErrorMax > Node1.ErrorMax;
-						} );
+					Candidates.Add( ChildNode );
+					Algo::HeapPushBy( Candidates, &FNode::ErrorMax, TGreater<>{} );
 				}
 			}
 		}
@@ -601,11 +601,8 @@ void FAdaptiveTessellator::FindSplitBVH( uint32 TriIndex )
 		if( Candidates.IsEmpty() )
 			break;
 
-		Candidates.HeapPop( Node,
-			[&]( const FNode& Node0, const FNode& Node1 )
-			{
-				return Node0.ErrorMax > Node1.ErrorMax;
-			}, EAllowShrinking::No );
+		Algo::HeapPopBy( Candidates, &FNode::ErrorMax, TGreater<>{} );
+		Node = Candidates.Pop( EAllowShrinking::No );
 	}
 
 	if( BestError > TargetError )

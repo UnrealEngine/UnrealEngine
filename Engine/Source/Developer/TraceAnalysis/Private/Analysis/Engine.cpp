@@ -3,6 +3,9 @@
 #include "Analysis/Engine.h"
 
 #include "Algo/BinarySearch.h"
+#include "Algo/Heapify.h"
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "Algo/Sort.h"
 #include "Algo/StableSort.h"
 #include "Containers/ArrayView.h"
@@ -4332,12 +4335,12 @@ int32 FProtocol5Stage::DispatchNormalEvents(const FMachineContext& Context, TArr
 	}
 
 	// A min-heap is used to peel off groups of events by lowest serial
-	EventDescHeap.Heapify(FSerialDistancePredicate{NextSerial});
+	Algo::Heapify(EventDescHeap, FSerialDistancePredicate{NextSerial});
 
 #if UE_TRACE_ANALYSIS_DEBUG
 	if (UE::Trace::Analysis::GDebugLevel >= 2)
 	{
-		const FEventDescStream& TopStream = EventDescHeap.HeapTop();
+		const FEventDescStream& TopStream = EventDescHeap[0];
 		UE_TRACE_ANALYSIS_DEBUG_LOG("NextSerial=%u LowestSerial=%d (Tid=%u)", NextSerial, TopStream.EventDescs[0].Serial, TopStream.ThreadId);
 	}
 #endif
@@ -4345,7 +4348,7 @@ int32 FProtocol5Stage::DispatchNormalEvents(const FMachineContext& Context, TArr
 	// Events must be consumed contiguously.
 	if (bSkipSerial)
 	{
-		uint32 LowestSerial = EventDescHeap.HeapTop().EventDescs[0].Serial;
+		uint32 LowestSerial = EventDescHeap[0].EventDescs[0].Serial;
 		if (LowestSerial != NextSerial)
 		{
 #if UE_TRACE_ANALYSIS_DEBUG
@@ -4359,7 +4362,7 @@ int32 FProtocol5Stage::DispatchNormalEvents(const FMachineContext& Context, TArr
 	else
 	if (NextSerial == ~0u)
 	{
-		uint32 LowestSerial = EventDescHeap.HeapTop().EventDescs[0].Serial;
+		uint32 LowestSerial = EventDescHeap[0].EventDescs[0].Serial;
 		if (Transport.GetSyncCount() || LowestSerial == 0)
 		{
 			NextSerial = LowestSerial;
@@ -4394,12 +4397,15 @@ int32 FProtocol5Stage::DispatchEvents(const FMachineContext& Context, TArray<FEv
 			FEventDescStream Next = Stream;
 			Next.EventDescs = EventDesc;
 			// We can now discard the top stream from the heap and push the updated stream to the heap.
-			EventDescHeap.HeapPopDiscard(FSerialDistancePredicate{ NextSerial }, EAllowShrinking::No);
-			EventDescHeap.HeapPush(Next, FSerialDistancePredicate{ NextSerial });
+			Algo::HeapPop(EventDescHeap, FSerialDistancePredicate{ NextSerial });
+			EventDescHeap.Pop(EAllowShrinking::No);
+			EventDescHeap.Add(Next);
+			Algo::HeapPush(EventDescHeap, FSerialDistancePredicate{ NextSerial });
 		}
 		else
 		{
-			EventDescHeap.HeapPopDiscard(FSerialDistancePredicate{ NextSerial }, EAllowShrinking::No);
+			Algo::HeapPop(EventDescHeap, FSerialDistancePredicate{ NextSerial });
+			EventDescHeap.Pop(EAllowShrinking::No);
 		}
 	};
 
@@ -4407,7 +4413,7 @@ int32 FProtocol5Stage::DispatchEvents(const FMachineContext& Context, TArray<FEv
 
 	do
 	{
-		const FEventDescStream& Stream = EventDescHeap.HeapTop();
+		const FEventDescStream& Stream = EventDescHeap[0];
 		const FEventDesc* StartDesc = Stream.EventDescs;
 		const FEventDesc* EndDesc = StartDesc;
 
@@ -4510,8 +4516,8 @@ int32 FProtocol5Stage::DispatchEvents(const FMachineContext& Context, TArray<FEv
 
 #if 0
 			int32 MinSerial = EndDesc->Serial;
-			EventDescHeap.Heapify(FSerialDistancePredicate{NextSerial});
-			const FEventDescStream& MinStream = EventDescHeap.HeapTop();
+			Algo::Heapify(EventDescHeap, FSerialDistancePredicate{NextSerial});
+			const FEventDescStream& MinStream = EventDescHeap[0];
 			const FEventDesc* MinDesc = MinStream.EventDescs;
 			if (MinDesc->Serial < MinSerial)
 			{
@@ -4829,7 +4835,7 @@ template <typename Callback>
 void FProtocol5Stage::ForEachSerialGap(const TArray<FEventDescStream>& EventDescHeap, Callback&& InCallback)
 {
 	TArray<FEventDescStream> HeapCopy(EventDescHeap);
-	int Serial = HeapCopy.HeapTop().EventDescs[0].Serial;
+	int Serial = HeapCopy[0].EventDescs[0].Serial;
 
 	// There might be a gap at the beginning of the heap if some events have
 	// already been consumed.
@@ -4845,7 +4851,7 @@ void FProtocol5Stage::ForEachSerialGap(const TArray<FEventDescStream>& EventDesc
 	// numbered event.
 	do
 	{
-		const FEventDescStream& Stream = HeapCopy.HeapTop();
+		const FEventDescStream& Stream = HeapCopy[0];
 		const FEventDesc* EventDesc = Stream.EventDescs;
 
 		// If the next lowest serial number doesn't match where we got up to in
@@ -4878,7 +4884,8 @@ void FProtocol5Stage::ForEachSerialGap(const TArray<FEventDescStream>& EventDesc
 			auto& Out = HeapCopy.Add_GetRef({Stream.ThreadId, Stream.TransportIndex});
 			Out.EventDescs = EventDesc;
 		}
-		HeapCopy.HeapPopDiscard(FSerialDistancePredicate{NextSerial}, EAllowShrinking::No);
+		Algo::HeapPop(HeapCopy, FSerialDistancePredicate{NextSerial});
+		HeapCopy.Pop(EAllowShrinking::No);
 	}
 	while (!HeapCopy.IsEmpty());
 }
@@ -4990,7 +4997,8 @@ void FProtocol5Stage::DetectSerialGaps(TArray<FEventDescStream>& EventDescHeap)
 		FEventDescStream Out = EventDescHeap[0];
 		Out.ThreadId = FEventDescStream::GapThreadId;
 		Out.EventDescs = SerialGaps.GetData();
-		EventDescHeap.HeapPush(Out, FSerialDistancePredicate{NextSerial});
+		EventDescHeap.Add(Out);
+		Algo::HeapPush(EventDescHeap, FSerialDistancePredicate{NextSerial});
 	}
 }
 

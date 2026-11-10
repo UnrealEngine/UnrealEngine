@@ -2,6 +2,9 @@
 
 #include "GraphLoadBalance.h"
 
+#include "Algo/Heapify.h"
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "Algo/MinElement.h"
 #include "Algo/Sort.h"
 #include "Algo/Transform.h"
@@ -694,7 +697,7 @@ TArray<FLoadBalanceBuilder::FCluster> FLoadBalanceBuilder::SplitCluster(FCluster
 				UpdateMergeDataReductionValue(Cluster, MergeData);
 			}
 		}
-		MergeDatas.Heapify(FRootAndClusterMergeData::IsBetter);
+		Algo::Heapify(MergeDatas, FRootAndClusterMergeData::IsBetter);
 	}
 
 	// The main loop: on each iteration of the loop find and execute the best move of a root into a cluster,
@@ -737,9 +740,9 @@ TArray<FLoadBalanceBuilder::FCluster> FLoadBalanceBuilder::SplitCluster(FCluster
 		for (FMergeCluster& Cluster : Clusters)
 		{
 			// The root that gives the best reduction (shares the highest number of vertices with the cluster's
-			// existing vertices) has been placed into Cluster.MergeDatas.HeapTop. Add a selection data that records
+			// existing vertices) has been placed into Cluster.MergeDatas[0]. Add a selection data that records
 			// the values relevant to our selection metric (Reduction and SizeSpread) if we take it.
-			FRootAndClusterMergeData& MergeData = Cluster.MergeDatas.HeapTop();
+			FRootAndClusterMergeData& MergeData = Cluster.MergeDatas[0];
 			FClusterMergeSelectionData& SelectionData = SelectionDatas.Emplace_GetRef();
 			SelectionData.Root = MergeData.Root;
 			SelectionData.Cluster = &Cluster;
@@ -829,9 +832,10 @@ void FLoadBalanceBuilder::UpdateClusterMergeDatas(FMergeCluster& Cluster, TBitAr
 	for (;;)
 	{
 		// Pop mergedatas for completed roots off the top as we encounter them.
-		while (RootAssigned[MergeDatas.HeapTop().Root])
+		while (RootAssigned[MergeDatas[0].Root])
 		{
-			MergeDatas.HeapPopDiscard(FRootAndClusterMergeData::IsBetter, EAllowShrinking::No);
+			Algo::HeapPop(MergeDatas, FRootAndClusterMergeData::IsBetter);
+			MergeDatas.Pop(EAllowShrinking::No);
 			check(!MergeDatas.IsEmpty()); // We only update when there are remaining roots, so it should never be empty
 		}
 
@@ -840,7 +844,7 @@ void FLoadBalanceBuilder::UpdateClusterMergeDatas(FMergeCluster& Cluster, TBitAr
 		// or better than their exact value, it is therefore as good or better than all the exact values as well. We
 		// thus have an exact value for the best root.
 		{
-			const FRootAndClusterMergeData& Top = MergeDatas.HeapTop();
+			const FRootAndClusterMergeData& Top = MergeDatas[0];
 			if (Top.IsExact(Cluster))
 			{
 				return;
@@ -848,8 +852,8 @@ void FLoadBalanceBuilder::UpdateClusterMergeDatas(FMergeCluster& Cluster, TBitAr
 		}
 
 		// Pop the old top
-		FRootAndClusterMergeData Candidate;
-		MergeDatas.HeapPop(Candidate, FRootAndClusterMergeData::IsBetter, EAllowShrinking::No);
+		Algo::HeapPop(MergeDatas, FRootAndClusterMergeData::IsBetter);
+		FRootAndClusterMergeData Candidate = MergeDatas.Pop(EAllowShrinking::No);
 
 		// Find the exact value of the old top, if not already exact.
 		UpdateMergeDataReductionValue(Cluster, Candidate);
@@ -859,7 +863,8 @@ void FLoadBalanceBuilder::UpdateClusterMergeDatas(FMergeCluster& Cluster, TBitAr
 		// push down into the heap may be temporary, because it might turn out that the new top has a smaller exact
 		// value than its upper bound as well, and so once we calculate its new exact value it might go back down
 		// beneath the old top.
-		MergeDatas.HeapPush(MoveTemp(Candidate), FRootAndClusterMergeData::IsBetter);
+		MergeDatas.Add(MoveTemp(Candidate));
+		Algo::HeapPush(MergeDatas, FRootAndClusterMergeData::IsBetter);
 	}
 }
 

@@ -7,6 +7,8 @@
 #include "NaniteRayTracingScene.h"
 #include "BVHCluster.h"
 #include "MeshSimplify.h"
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "Algo/Partition.h"
 #include "Clustering/KMeans.h"
 
@@ -1683,7 +1685,7 @@ void FClusterDAG::FindCut(
 	while( true )
 	{
 		// Grab highest error cluster to replace to reduce cut error
-		const FClusterRef ClusterRef = SelectedClusters.HeapTop();
+		const FClusterRef ClusterRef = SelectedClusters[0];
 		const FCluster& Cluster = ClusterRef.GetCluster( *this );
 
 		if( Cluster.MipLevel == 0 )
@@ -1712,7 +1714,8 @@ void FClusterDAG::FindCut(
 		if( bHitTarget && LODError < MinError )
 			break;
 		
-		SelectedClusters.HeapPopDiscard( LargestError, EAllowShrinking::No );
+		Algo::HeapPop( SelectedClusters, LargestError );
+		SelectedClusters.Pop( EAllowShrinking::No );
 		NumTris -= Cluster.NumTris;
 
 		check(LODError <= MinError );
@@ -1748,7 +1751,8 @@ void FClusterDAG::FindCut(
 
 				check( ChildCluster.MipLevel < Cluster.MipLevel );
 				check( ChildLODError <= MinError );
-				SelectedClusters.HeapPush( Child, LargestError );
+				SelectedClusters.Add( Child );
+				Algo::HeapPush( SelectedClusters, LargestError );
 				NumTris += ChildCluster.NumTris;
 			}
 		}

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Widgets/Console/SSessionConsole.h"
+#include "Algo/HeapPush.h"
 #include "DesktopPlatformModule.h"
 #include "Misc/MessageDialog.h"
 #include "HAL/FileManager.h"
@@ -244,7 +245,8 @@ void SSessionConsole::ReloadLog(bool FullyReload)
 
 			for (const auto& LogMessage : InstanceLog)
 			{
-				AvailableLogs.HeapPush(LogMessage, FSessionLogMessage::TimeComparer());
+				AvailableLogs.Add(LogMessage);
+				Algo::HeapPush(AvailableLogs, FSessionLogMessage::TimeComparer());
 			}
 		}
 
