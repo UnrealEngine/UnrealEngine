@@ -9444,6 +9444,8 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 		TSet<FName> CookedPackageNames;
 		TArray<FPackageData*> CookedPackageDatas;
 		TArray<FPackageData*> IgnorePackageDatas;
+		/** Packages in IgnorePackageDatas that were cooked but are excluded from staging by TargetPlatformReachability. */
+		TSet<FName> CookedNotStagedPackageNames;
 	};
 	TArray<FEndCookPlatformData> EndCookPlatformDatas;
 	EndCookPlatformDatas.SetNum(PlatformManager->GetSessionPlatforms().Num());
@@ -9499,6 +9501,7 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 					{
 						Iter.RemoveCurrentSwap();
 						IgnorePackageDatas.Add(PackageData);
+						EndCookPlatformData.CookedNotStagedPackageNames.Add(PackageData->GetPackageName());
 					}
 				}
 			}
@@ -9678,7 +9681,8 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 		{
 			{
 				UE_SCOPED_HIERARCHICAL_COOKTIMER(BuildChunkManifest);
-				Generator.FinalizeChunkIDs(CookedPackageNames, IgnorePackageNames, *SandboxFile,
+				Generator.FinalizeChunkIDs(CookedPackageNames, IgnorePackageNames,
+					EndCookPlatformData.CookedNotStagedPackageNames, *SandboxFile,
 					CookByTheBookOptions->bGenerateStreamingInstallManifests, CookByTheBookOptions->StartupPackages,
 					PlatformData->AssetRegistryDevelopmentSaveOptions);
 			}

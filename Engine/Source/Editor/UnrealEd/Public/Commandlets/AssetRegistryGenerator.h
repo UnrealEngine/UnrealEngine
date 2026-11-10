@@ -158,7 +158,10 @@ public:
 	 * on assignment rules defined by the AssetManager
 	 *
 	 * @param CookedPackages list of packages which were cooked
-	 * @param DevelopmentOnlyPackages list of packages that were specifically not cooked, but to add to the development asset registry
+	 * @param DevelopmentOnlyPackages list of packages that are not staged, but to add to the development asset registry.
+	 *        Most were not cooked; CookedNotStagedPackages lists the ones that were.
+	 * @param CookedNotStagedPackages subset of DevelopmentOnlyPackages that were cooked but are not staged. Their DiskSize from
+	 *        the cook is kept, so that whether a package is referenced does not change the artifacts recorded for it.
 	 * @param InSandboxFile sandbox to load/save data
 	 * @param bGenerateStreamingInstallManifest should we build a streaming install manifest
 	 *        If false, no manifest is written and all packages are implicitly assigned to chunk 0 by the automation tool.
@@ -168,7 +171,7 @@ public:
 	 *        These packages have special chunk rules.
 	 */
 	void FinalizeChunkIDs(const TSet<FName>& CookedPackages, const TSet<FName>& DevelopmentOnlyPackages,
-		UE::Cook::FCookSandbox& InSandboxFile, bool bGenerateStreamingInstallManifest,
+		const TSet<FName>& CookedNotStagedPackages, UE::Cook::FCookSandbox& InSandboxFile, bool bGenerateStreamingInstallManifest,
 		const TSet<FName>& StartupPackages, const FAssetRegistrySerializationOptions& DevelopmentSaveOptions);
 
 	/**

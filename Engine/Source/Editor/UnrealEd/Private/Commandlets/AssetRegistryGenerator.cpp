@@ -1972,8 +1972,8 @@ void FAssetRegistryGenerator::AddGlobalsToCookedAssetRegistry(UCookOnTheFlyServe
 }
 
 void FAssetRegistryGenerator::FinalizeChunkIDs(const TSet<FName>& CookedPackages,
-	const TSet<FName>& DevelopmentOnlyPackages, UE::Cook::FCookSandbox& InSandboxFile,
-	bool bGenerateStreamingInstallManifest, const TSet<FName>& StartupPackages,
+	const TSet<FName>& DevelopmentOnlyPackages, const TSet<FName>& CookedNotStagedPackages,
+	UE::Cook::FCookSandbox& InSandboxFile, bool bGenerateStreamingInstallManifest, const TSet<FName>& StartupPackages,
 	const FAssetRegistrySerializationOptions& DevelopmentSaveOptions)
 {
 	LLM_SCOPE_BYTAG(Cooker_GeneratedAssetRegistry);
@@ -1996,9 +1996,14 @@ void FAssetRegistryGenerator::FinalizeChunkIDs(const TSet<FName>& CookedPackages
 	// force encrypted asset registry to be generated even while cooking with noGenerateChunks
 	bForceGenerateEncryptedAssetRegistry = FParse::Param(FCommandLine::Get(), TEXT("ForceGenerateEncryptedAssetRegistry"));
 
-	// Development only packages should have been marked via UpdateAssetRegistryData with a negative size indicating why they were not cooked 
+	// Development only packages should have been marked via UpdateAssetRegistryData with a negative size indicating why they were not cooked
+	// CookedNotStagedPackages were cooked, so they legitimately have a non-negative DiskSize; keep it.
 	for (FName DevelopmentOnlyPackage : DevelopmentOnlyPackages)
 	{
+		if (CookedNotStagedPackages.Contains(DevelopmentOnlyPackage))
+		{
+			continue;
+		}
 		FAssetPackageData* PackageData = State.GetAssetPackageData(DevelopmentOnlyPackage);
 		if (PackageData && PackageData->DiskSize >= 0)
 		{
