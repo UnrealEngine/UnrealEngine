@@ -10,6 +10,7 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Notifications/INotificationWidget.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Docking/TabManager.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateTypes.h"
@@ -18,6 +19,7 @@
 #include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Widgets/Docking/SDockTab.h"
 #include "AnimGenOfflineEditorHelpers.h"
 #include "AnimGenOfflineEditorSettings.h"
 #include "AnimGenOfflineGeneratorSection.h"
@@ -1645,8 +1647,7 @@ namespace UE::AnimGenOffline
 
 	void FAnimGenOfflineMenuActions::OnOpenAnimGenOfflineSettings()
 	{
-		// UAnimGenOfflineEditorSettings declares container=Editor, category=Plugins, section=AnimGenOffline,
-		// so ShowViewer with those three names opens the page directly without scrolling.
+		// Opening preferences can refresh the registered settings, so select the page again after the window initializes.
 		ISettingsModule* SettingsModule = FModuleManager::LoadModulePtr<ISettingsModule>("Settings");
 		if (!SettingsModule)
 		{
@@ -1654,7 +1655,27 @@ namespace UE::AnimGenOffline
 				TEXT("Settings module is not available; cannot open Editor Preferences."));
 			return;
 		}
-		SettingsModule->ShowViewer(TEXT("Editor"), TEXT("Plugins"), TEXT("AnimGenOffline"));
+		const UAnimGenOfflineEditorSettings* Settings = GetDefault<UAnimGenOfflineEditorSettings>();
+		if (!Settings)
+		{
+			return;
+		}
+		SettingsModule->ShowViewer(Settings->GetContainerName(), Settings->GetCategoryName(), Settings->GetSectionName());
+		const TSharedPtr<SDockTab> SettingsTab = FGlobalTabmanager::Get()->FindExistingLiveTab(FTabId(FName("EditorSettings")));
+		if (!SettingsTab)
+		{
+			return;
+		}
+		SettingsTab->RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateLambda([](double CurrentTime, float DeltaTime)
+		{
+			ISettingsModule* ActiveSettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
+			const UAnimGenOfflineEditorSettings* ActiveSettings = GetDefault<UAnimGenOfflineEditorSettings>();
+			if (ActiveSettingsModule && ActiveSettings)
+			{
+				ActiveSettingsModule->ShowViewer(ActiveSettings->GetContainerName(), ActiveSettings->GetCategoryName(), ActiveSettings->GetSectionName());
+			}
+			return EActiveTimerReturnType::Stop;
+		}));
 	}
 
 } // namespace UE::AnimGenOffline
