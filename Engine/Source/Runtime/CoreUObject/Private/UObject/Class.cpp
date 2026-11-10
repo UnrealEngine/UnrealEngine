@@ -5980,7 +5980,8 @@ bool UClass::IsSafeToSerializeToStructuredArchives(UClass* InClass)
 {
 	while (InClass)
 	{
-		if (!InClass->HasAnyClassFlags(CLASS_MatchedSerializers))
+		// Native classes are guaranteed to have matching Serialize overloads by the static_assert in TCppClassTypeTraits
+		if (!InClass->HasAnyClassFlags(CLASS_Native))
 		{
 			return false;
 		}
