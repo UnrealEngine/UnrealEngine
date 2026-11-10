@@ -66,6 +66,9 @@ enum class ETestMode : int
 extern int32 NodeID;
 extern bool bUseReachabilityBasedReplication; // = false by default
 extern bool bClientAborted;
+// when non-negative, every top-level client call and coroutine resume is charged this many seconds
+// against the per-tick budget instead of its measured wall time.
+extern double ClientExecutionTimeOverrideSeconds;
 
 ETestMode GetTestMode();
 FString TestModeString();

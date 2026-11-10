@@ -109,6 +109,7 @@ namespace Verse::Predicts::Testing
 int32 NodeID{0};
 bool bUseReachabilityBasedReplication{false};
 bool bClientAborted{false};
+double ClientExecutionTimeOverrideSeconds{-1.0};
 
 FVersePredictsTestingModule& TestingModule()
 {

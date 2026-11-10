@@ -2709,6 +2709,7 @@ void IVersePredictsModule::ResetAllDataAndCallbacks()
 	TestEnv::bUseReachabilityBasedReplication = false;
 	DebugIsObjectRelevantForClient = {};
 	TestEnv::bClientAborted = false;
+	TestEnv::ClientExecutionTimeOverrideSeconds = -1.0;
 #endif
 }
 
@@ -2753,6 +2754,12 @@ void IVersePredictsModule::StartupModule()
 	{
 		if (FClientState* Client = FindClient(Node))
 		{
+#if !WITH_ENGINE
+			if (TestEnv::ClientExecutionTimeOverrideSeconds >= 0.0)
+			{
+				ElapsedExecutionSeconds = TestEnv::ClientExecutionTimeOverrideSeconds;
+			}
+#endif
 			if (Client->CircuitBreaker.EndExecution(ElapsedExecutionSeconds))
 			{
 				Client->ReportCircuitBreakerTrip(nullptr);
@@ -2931,6 +2938,7 @@ bool IVersePredictsModule::ClientShouldAbortOnAccessOf(const UObject* Obj)
 
 	return Client->ShouldAbortOnAccessOf(Obj);
 }
+
 
 void IVersePredictsModule::ClientResetCircuitBreaker()
 {

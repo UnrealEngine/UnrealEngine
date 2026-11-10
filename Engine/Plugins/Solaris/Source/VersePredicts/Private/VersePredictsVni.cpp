@@ -187,6 +187,15 @@ void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugSetClientExecuti
 	Verse::CVarPredictsClientCallMaxLoopIterations->Set(static_cast<int32>(MaxLoopIterations), ECVF_SetByCode);
 }
 
+void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugSetClientExecutionTimeOverride(double Seconds)
+{
+#if WITH_ENGINE
+	unimplemented();
+#else
+	Verse::Predicts::Testing::ClientExecutionTimeOverrideSeconds = Seconds;
+#endif
+}
+
 void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugSetCircuitBreakerParams(double Capacity, double LeakRate)
 {
 	Verse::CVarPredictsCircuitBreakerCapacity->Set(static_cast<float>(Capacity), ECVF_SetByCode);

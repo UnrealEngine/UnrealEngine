@@ -35,6 +35,9 @@ PredictsDebugReplicateToClients<epic_internal><native>()<transacts>:void
 PredictsDebugCallPendingNextTickFunctions<epic_internal><native>()<transacts>:void
 PredictsDebugUseReachabilityBasedReplication<epic_internal><native>()<transacts>:void
 PredictsDebugSetClientExecutionLimits<epic_internal><native>(FrameBudgetSeconds:float, MaxLoopIterations:int)<transacts>:void
+# charges every client call and coroutine resume `Seconds` against the frame budget instead of its wall time;
+# a negative value restores wall-time charging
+PredictsDebugSetClientExecutionTimeOverride<epic_internal><native>(Seconds:float)<transacts>:void
 PredictsDebugSetCircuitBreakerParams<epic_internal><native>(Capacity:float, LeakRate:float)<transacts>:void
 PredictsDebugResetClientCircuitBreaker<epic_internal><native>()<transacts>:void
 PredictsDebugGetClientExecutionTimeLimit<epic_internal><native>()<predicts><transacts>:float

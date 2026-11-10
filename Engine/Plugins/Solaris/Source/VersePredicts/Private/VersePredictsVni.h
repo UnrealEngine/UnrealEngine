@@ -82,6 +82,9 @@ public:
 	static void PredictsDebugSetClientExecutionLimits(double FrameBudgetSeconds, int64 MaxLoopIterations);
 
 	UFUNCTION(Verse = (verse_callable))
+	static void PredictsDebugSetClientExecutionTimeOverride(double Seconds);
+
+	UFUNCTION(Verse = (verse_callable))
 	static void PredictsDebugSetCircuitBreakerParams(double Capacity, double LeakRate);
 
 	UFUNCTION(Verse = (verse_callable))
