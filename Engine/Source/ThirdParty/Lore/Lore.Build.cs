@@ -40,7 +40,9 @@ public class Lore : ModuleRules
 		string LoreDllDir = Path.Combine(ModuleDirectory, "SDK", "Bin", PlatformDir);
 
 		bool bSupportedPlatform = Target.Platform == UnrealTargetPlatform.Win64 || Target.Platform == UnrealTargetPlatform.Linux || Target.Platform == UnrealTargetPlatform.Mac;
-		bool bSupportedArchitecture = Target.Platform != UnrealTargetPlatform.Mac || !Target.Architectures.Contains(UnrealArch.X64); // Our lore module is arm64 there, so universal/intel builds are unsupported.
+		bool bSupportedArchitecture = Target.Platform == UnrealTargetPlatform.Mac // Lore binaries are arm64-only on Mac and x64-only elsewhere.
+			? !Target.Architectures.Contains(UnrealArch.X64)
+			: !Target.Architectures.Contains(UnrealArch.Arm64);
 		if (bSupportedPlatform && bSupportedArchitecture)
 		{
 			string LoreLibDir = Path.Combine(ModuleDirectory, "SDK", "Lib", PlatformDir);
