@@ -3353,8 +3353,11 @@ static void BuildMorphTargetsInternal(
 						// Temporarily set the async flag on it so that it doesn't vanish once we leave the GC scope.
 						MorphTarget->SetInternalFlags(EInternalObjectFlags::Async);
 						
-						// Eviscerate this morph target for 
-						MorphTarget->GetMorphLODModels().Reset();
+						// Eviscerate this morph target for re-use. 
+						MorphTarget->EmptyMorphLODModels();
+						
+						// Ensure we clear the garbage flag, in case it was scheduled for cleanup on the next GC call.
+						MorphTarget->ClearGarbage();
 					}
 					else
 					{
