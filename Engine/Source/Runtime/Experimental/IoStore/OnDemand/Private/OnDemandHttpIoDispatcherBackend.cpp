@@ -195,7 +195,8 @@ void FHttpIoDispatcherBackend::ResolveIoRequests(FIoRequestList Requests, FIoReq
 
 		if (Request->Options.GetOffset() > ChunkInfo.RawSize())
 		{
-			// Mark the request as failed (FIoRequestImpl::SetFailed) but with a specific error code.
+			UE_LOGF(LogIas, Warning, "Trying to read past the end of chunk, ChunkId='%ls', Offset=%llu, Container='%ls'",
+				*LexToString(Request->ChunkId), Request->Options.GetOffset(), *ChunkInfo.ContainerName());
 			Request->SetLastBackendError(EIoErrorCode::InvalidParameter);
 
 			{
