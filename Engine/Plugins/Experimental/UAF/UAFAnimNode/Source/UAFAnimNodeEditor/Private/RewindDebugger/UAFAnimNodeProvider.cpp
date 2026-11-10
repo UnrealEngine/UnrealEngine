@@ -80,16 +80,8 @@ void FUAFAnimNodeProvider::AppendAnimNodeValue(double ProfileTime, double Record
 	ValueData.NodeId = NodeId;
 	ValueData.NameId = NameId;
 	ValueData.Type = Type;
-	if (StructType != 0)
-	{
-		if (const IGameplayProvider* GameplayProvider = Session.ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName))
-		{
-			GameplayProvider->BeginRead();
-			const FClassInfo& StructInfo = GameplayProvider->GetClassInfo(StructType);
-			GameplayProvider->EndRead();
-			ValueData.StructType = FindObject<UScriptStruct>(nullptr, StructInfo.PathName);
-		}
-	}
+	ValueData.StructTypeId = StructType;
+
 	ValueData.Value = Value;
 
 	(*Data)->NodeValueTimeline.AppendEvent(ProfileTime, ValueData);
