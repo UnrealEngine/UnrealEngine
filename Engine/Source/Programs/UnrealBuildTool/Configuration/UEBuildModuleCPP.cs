@@ -664,7 +664,7 @@ namespace UnrealBuildTool
 			Graph.AddHeaderFiles(InputFiles.AllHeaderFiles.ToArray());
 
 			// A module that skips compilation (ModuleRules.bSkipCompilation) compiles nothing, neither its sources nor its UHT output
-			// (UEBuildTarget.ValidateBuildOnlyOptions refuses it wherever the module could be loaded by name)
+			// (UEBuildTarget.ValidateBuildOnlyOptions refuses it wherever UBT can see the module being loaded by name)
 			if (Rules.bSkipCompilation)
 			{
 				// Its generated files are still written, as on the compile path below (which also compiles the .cpp ones): the headers
