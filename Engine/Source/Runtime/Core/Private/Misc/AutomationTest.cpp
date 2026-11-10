@@ -682,6 +682,126 @@ bool FAutomationTestFramework::StopTest( FAutomationTestExecutionInfo& OutExecut
 	return bSuccessful;
 }
 
+bool FAutomationTestFramework::BeginHostedTest(const FString& InTestToRun, const FString& InFullTestPath)
+{
+	// The worker sets GIsAutomationTesting before it hands a test to an executor and clears it when the executor reports, so this pair never writes it.
+	if (!GIsAutomationTesting)
+	{
+		UE_LOGF(LogAutomationTest, Error, "BeginHostedTest refused %ls: no automation session is running.", *InFullTestPath);
+		return false;
+	}
+
+	if (CurrentTest != nullptr)
+	{
+		UE_LOGF(LogAutomationTest, Error, "BeginHostedTest refused %ls: test %ls is already current.", *InFullTestPath, *CurrentTest->GetTestFullName());
+		return false;
+	}
+
+	// Routing already installed means a native run owns GWarn; installing it again would point the message filter at itself.
+	if (OriginalGWarn != nullptr)
+	{
+		UE_LOGF(LogAutomationTest, Error, "BeginHostedTest refused %ls: the framework's log routing is already installed.", *InFullTestPath);
+		return false;
+	}
+
+	FString TestName;
+	FString TestParameters;
+	if (!AutomationTest::GetTestClassAndParameters(InTestToRun, &TestName, &TestParameters))
+	{
+		TestName = InTestToRun;
+	}
+
+	if (!ContainsTest(TestName))
+	{
+		UE_LOGF(LogAutomationTest, Error, "BeginHostedTest refused %ls: test %ls is not registered.", *InFullTestPath, *TestName);
+		return false;
+	}
+
+	BeginTestLogRouting();
+
+	InternalStartTest(InTestToRun, InFullTestPath);
+	HostedTest = CurrentTest;
+	HostedTestStartCount = TestStartCount;
+	HostedTestFullPath = InFullTestPath;
+
+	return true;
+}
+
+bool FAutomationTestFramework::EndHostedTest(FAutomationTestExecutionInfo& OutExecutionInfo)
+{
+	if (HostedTest == nullptr)
+	{
+		UE_LOGF(LogAutomationTest, Error, "EndHostedTest refused: no hosted test is active.");
+		return false;
+	}
+
+	const FString EndedTestPath = MoveTemp(HostedTestFullPath);
+
+	// Identity of the run, not the object: another caller can stop this test, or start its own over it, even this test again.
+	const bool bSameRun = CurrentTest == HostedTest && TestStartCount == HostedTestStartCount;
+	HostedTest = nullptr;
+
+	if (!bSameRun || !GIsAutomationTesting)
+	{
+		// Another caller's test owns the log routing while it runs, so an error logged now would be charged to it.
+		if (!bSameRun && CurrentTest != nullptr)
+		{
+			UE_LOGF(LogAutomationTest, Display, "EndHostedTest: %ls was replaced by another test before it could be judged.", *EndedTestPath);
+		}
+		else
+		{
+			UE_LOGF(LogAutomationTest, Error, "EndHostedTest: %ls was abandoned before it could be judged.", *EndedTestPath);
+		}
+
+		// Still current with no session left to stop it; detach it so the next test is not refused forever.
+		if (bSameRun)
+		{
+			DequeueAllCommands();
+			PrependInsertionIndex = -1;
+
+			if (!CurrentTestRegionName.IsEmpty())
+			{
+				TRACE_END_REGION(*CurrentTestRegionName);
+				CurrentTestRegionName.Empty();
+			}
+
+#if CSV_PROFILER
+			UE::AutomationTest::PerfCapture::Abandon();
+#endif
+
+			AutomationTestOutputDevice.SetCurrentAutomationTest(nullptr);
+			AutomationTestMessageFilter.SetCurrentAutomationTest(nullptr);
+			CurrentTest = nullptr;
+
+			EndTestLogRouting();
+		}
+
+		return false;
+	}
+
+	// The caller decides when a hosted test ends, so work it queued and never ran must fail it rather than vanish. The verdict
+	// is cleared directly as well: an expected-error pattern the test registered could otherwise absorb the error.
+	if (!IsLatentCommandQueueEmpty() || !NetworkCommands.IsEmpty())
+	{
+		CurrentTest->AddError(TEXT("The test ended with queued latent commands or network commands that never ran."));
+		bTestSuccessful = false;
+	}
+
+	// InternalStopTest requires an empty queue; whatever the test left behind must not run under the next one.
+	DequeueAllCommands();
+	PrependInsertionIndex = -1;
+
+	const bool bSuccessful = InternalStopTest(OutExecutionInfo);
+
+	EndTestLogRouting();
+
+	return bSuccessful;
+}
+
+bool FAutomationTestFramework::IsHostedTestActive() const
+{
+	return HostedTest != nullptr;
+}
 
 bool FAutomationTestFramework::ExecuteLatentCommands()
 {
@@ -832,6 +952,25 @@ void FAutomationTestFramework::RegisterExecutor(TSharedRef<IAutomationTestExecut
 	for (const FAutomationTestInfo& TestInfo : ExecutorTests)
 	{
 		TestPathToExecutor.Add(TestInfo.GetFullTestPath(), WeakExecutor);
+	}
+}
+
+void FAutomationTestFramework::ForgetExecutorTestPaths(const TSharedRef<IAutomationTestExecutor>& Owner, TConstArrayView<FString> FullTestPaths)
+{
+	for (const FString& FullTestPath : FullTestPaths)
+	{
+		TWeakPtr<IAutomationTestExecutor>* MappedExecutor = TestPathToExecutor.Find(FullTestPath);
+		if (MappedExecutor == nullptr)
+		{
+			continue;
+		}
+
+		// A path another executor has claimed since is that executor's to route; an expired one belongs to nobody.
+		TSharedPtr<IAutomationTestExecutor> Mapped = MappedExecutor->Pin();
+		if (!Mapped.IsValid() || Mapped == Owner)
+		{
+			TestPathToExecutor.Remove(FullTestPath);
+		}
 	}
 }
 
@@ -1367,6 +1506,14 @@ void FAutomationTestFramework::PrepForAutomationTests()
 {
 	check(!GIsAutomationTesting);
 
+	BeginTestLogRouting();
+
+	// Mark that unit testing has begun
+	GIsAutomationTesting = true;
+}
+
+void FAutomationTestFramework::BeginTestLogRouting()
+{
 	// Fire off callback signifying that unit testing is about to begin. This allows
 	// other systems to prepare themselves as necessary without the unit testing framework having to know
 	// about them.
@@ -1376,9 +1523,6 @@ void FAutomationTestFramework::PrepForAutomationTests()
 	AutomationTestMessageFilter.SetDestinationContext(GWarn);
 	GWarn = &AutomationTestMessageFilter;
 	GLog->AddOutputDevice(&AutomationTestOutputDevice);
-
-	// Mark that unit testing has begun
-	GIsAutomationTesting = true;
 }
 
 void FAutomationTestFramework::ConcludeAutomationTests()
@@ -1388,6 +1532,11 @@ void FAutomationTestFramework::ConcludeAutomationTests()
 	// Mark that unit testing is over
 	GIsAutomationTesting = false;
 
+	EndTestLogRouting();
+}
+
+void FAutomationTestFramework::EndTestLogRouting()
+{
 	GLog->RemoveOutputDevice(&AutomationTestOutputDevice);
 	GWarn = OriginalGWarn;
 	AutomationTestMessageFilter.SetDestinationContext(nullptr);
@@ -1447,6 +1596,7 @@ void FAutomationTestFramework::InternalStartTest( const FString& InTestToRun, co
 	{
 		CurrentTest = *( AutomationTestClassNameToInstanceMap.Find( TestName ) );
 		check( CurrentTest );
+		++TestStartCount;
 
 		// Clear any execution info from the test in case it has been run before
 		CurrentTest->ClearExecutionInfo();

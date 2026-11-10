@@ -1247,6 +1247,27 @@ public:
 	CORE_API bool StopTest( FAutomationTestExecutionInfo& OutExecutionInfo );
 
 	/**
+	 * Start a registered test for an external executor that already holds GIsAutomationTesting: the framework's log routing,
+	 * PreTestingEvent and InternalStartTest, without StartTestByName's network role and slow-task or PIE checks. Game thread only.
+	 *
+	 * @return	false, leaving the framework untouched, when GIsAutomationTesting is not set, the log routing is already
+	 *			installed, a test is already current, or the test is not registered; each refusal logs why
+	 */
+	CORE_API bool BeginHostedTest(const FString& InTestToRun, const FString& InFullTestPath);
+
+	/**
+	 * End the test BeginHostedTest started: fail it if it left latent or network commands that never ran, drop them, apply
+	 * the framework's verdict and restore log routing.
+	 * Game thread only.
+	 *
+	 * @return	the verdict; false when no hosted test is active, or when another caller replaced or stopped it first
+	 */
+	CORE_API bool EndHostedTest(FAutomationTestExecutionInfo& OutExecutionInfo);
+
+	/** True between a successful BeginHostedTest and its EndHostedTest */
+	CORE_API bool IsHostedTestActive() const;
+
+	/**
 	 * Execute all latent functions that complete during update
 	 *
 	 * @return - true if the latent command queue is now empty and the test is complete
@@ -1272,6 +1293,10 @@ public:
 
 	/** Return the executor owning FullTestPath, or nullptr. Prunes expired weak refs on miss. */
 	CORE_API TSharedPtr<IAutomationTestExecutor> FindExecutorFor(const FString& FullTestPath);
+
+	/** Paths Owner no longer owns: later dispatches of them take the framework's own route. Owner stays registered, and a path
+	 *  another executor has since claimed is left alone. */
+	CORE_API void ForgetExecutorTestPaths(const TSharedRef<IAutomationTestExecutor>& Owner, TConstArrayView<FString> FullTestPaths);
 
 	/**
 	 * Whether there is no latent command in queue
@@ -1561,6 +1586,12 @@ private:
 	/** Helper method called after automation testing is complete to restore settings to how they should be */
 	CORE_API void ConcludeAutomationTests();
 
+	/** Routes GWarn and GLog to the current test and fires PreTestingEvent; shared by PrepForAutomationTests and BeginHostedTest */
+	void BeginTestLogRouting();
+
+	/** Undoes BeginTestLogRouting and fires PostTestingEvent; shared by ConcludeAutomationTests and EndHostedTest */
+	void EndTestLogRouting();
+
 	/**
 	 * Helper method to dump the contents of the provided test name to execution info map to the provided feedback context
 	 *
@@ -1644,6 +1675,19 @@ private:
 
 	/** Pointer to the current test being run */
 	FAutomationTestBase* CurrentTest;
+
+	/** The test an external executor started with BeginHostedTest, or null. Compared by address only and dereferenced only
+	 *  while still current: another caller may have stopped it since, and its module may have unloaded. */
+	FAutomationTestBase* HostedTest = nullptr;
+
+	/** TestStartCount when BeginHostedTest started its test; any later start moves TestStartCount past it. */
+	uint64 HostedTestStartCount = 0;
+
+	/** The path BeginHostedTest started, for EndHostedTest's diagnostics once the test itself may be gone. */
+	FString HostedTestFullPath;
+
+	/** Bumped by every InternalStartTest, so one run of a test is told apart from a later run of the same test object. */
+	uint64 TestStartCount = 0;
 
 	/** Copy of the parameters for the active test */
 	FString Parameters;
