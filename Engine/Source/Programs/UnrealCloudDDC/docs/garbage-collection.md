@@ -185,6 +185,13 @@ GC uses inventory fallback. A checkpoint-write failure during uptime does
 not invalidate otherwise fresh live accounting. Both age limits must be positive.
 
 The sizing trace records `filesystem.usage.source` as `estimate` or `scan`.
+Filesystem GC decision logs also carry a structured `UsageSource` property with
+those same values, paired with `UsedDiskSize`. This applies when cleanup starts,
+skips a pass below the trigger, or reports reaching the target. Existing message
+templates are preserved. The source describes the sizing decision; a log saying
+cleanup is running indicates eviction was triggered. The separate
+`Ran blob cleanup` summary reports the number deleted across the whole invocation
+and has no single source because namespaces or passes can use different sources.
 Existing GC disk-usage logs contain the selected value, so in Tracked mode a
 dashboard based on those logs is no longer an independent measurement of actual
 usage. Diagnostic callers can request `CalculateDiskSpaceUsedAsync(forceScan: true)`

@@ -1,13 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
+using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Jupiter.Common;
 using Jupiter.Implementation;
+using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Serilog;
+using Serilog.Core;
+using Serilog.Events;
+using Serilog.Extensions.Logging;
+using Serilog.Formatting.Json;
 using Fixture = Jupiter.Tests.Unit.FilesystemUsageTests.Fixture;
 
 namespace Jupiter.Tests.Unit
@@ -16,6 +25,59 @@ namespace Jupiter.Tests.Unit
 	public class FilesystemTrackedGcTests
 	{
 		private static readonly NamespaceId s_namespace = new NamespaceId("accounting");
+
+		private sealed class CapturingSink : ILogEventSink
+		{
+			internal ConcurrentQueue<LogEvent> Events { get; } = new ConcurrentQueue<LogEvent>();
+			public void Emit(LogEvent logEvent) => Events.Enqueue(logEvent);
+		}
+
+		[TestMethod]
+		[DataRow(FilesystemUsageTrackingMode.Tracked, true, "estimate")]
+		[DataRow(FilesystemUsageTrackingMode.Tracked, false, "scan")]
+		[DataRow(FilesystemUsageTrackingMode.Observe, true, "scan")]
+		[DataRow(FilesystemUsageTrackingMode.Legacy, true, "scan")]
+		public async Task GcLogsSerializeTheSelectedSourceWithoutChangingTemplatesAsync(FilesystemUsageTrackingMode mode, bool trackedWrites, string expectedSource)
+		{
+			CapturingSink sink = new CapturingSink();
+			await using Logger logger = new LoggerConfiguration().Enrich.FromLogContext().WriteTo.Sink(sink).CreateLogger();
+			using SerilogLoggerFactory logging = new SerilogLoggerFactory(logger, dispose: false);
+			await using Fixture fixture = new Fixture(mode, logging.CreateLogger<FileSystemStore>());
+			fixture.Settings.MaxSizeBytes = 100;
+			await SeedAsync(fixture, s_namespace, 1, tracked: trackedWrites);
+			Assert.AreEqual(0UL, await fixture.Store.CleanupInternalAsync());
+
+			fixture.Settings.MaxSizeBytes = 10;
+			Assert.AreEqual(1UL, await fixture.Store.CleanupInternalAsync());
+
+			await SeedAsync(fixture, s_namespace, 1, tracked: trackedWrites);
+			fixture.Settings.TriggerThresholdPercentage = 1;
+			fixture.Settings.TargetThresholdPercentage = 1;
+			Assert.AreEqual(0UL, await fixture.Store.CleanupInternalAsync());
+
+			fixture.Backend.Usage.MarkUncertain(0xabcd);
+			fixture.Settings.MaxSizeBytes = 100;
+			Assert.AreEqual(0UL, await fixture.Store.CleanupInternalAsync());
+			logger.Information("Outside filesystem GC");
+
+			LogEvent[] decisions = sink.Events.Where(entry => entry.Properties.ContainsKey("UsedDiskSize")).ToArray();
+			Assert.AreEqual(4, decisions.Length);
+			Assert.AreEqual("Filesystem cleanup not running. Disksize used: '{UsedDiskSize}'. Namespace: '{Namespace}'. Trigger size was {TriggerSize}", decisions[0].MessageTemplate.Text);
+			Assert.AreEqual("Filesystem cleanup running. Disksize used: '{UsedDiskSize}'.Namespace: '{Namespace}'. Trigger size was {TriggerSize}", decisions[1].MessageTemplate.Text);
+			Assert.AreEqual("Filesystem cleanup reached target size. Disksize used: '{UsedDiskSize}'. Namespace: '{Namespace}'. Target size was {TargetSize}", decisions[2].MessageTemplate.Text);
+			Assert.AreEqual(decisions[0].MessageTemplate.Text, decisions[3].MessageTemplate.Text);
+			for (int index = 0; index < decisions.Length; index++)
+			{
+				using StringWriter output = new StringWriter(CultureInfo.InvariantCulture);
+				new JsonFormatter().Format(decisions[index], output);
+				using JsonDocument document = JsonDocument.Parse(output.ToString());
+				JsonElement properties = document.RootElement.GetProperty("Properties");
+				Assert.AreEqual(index == 3 ? "scan" : expectedSource, properties.GetProperty("UsageSource").GetString());
+				Assert.AreEqual(10L, properties.GetProperty("UsedDiskSize").GetInt64());
+				Assert.AreEqual("All", properties.GetProperty("Namespace").GetString());
+			}
+			Assert.IsFalse(sink.Events.Last().Properties.ContainsKey("UsageSource"), "The pass scope must not leak into later logs.");
+		}
 
 		private sealed class TestClock : TimeProvider
 		{

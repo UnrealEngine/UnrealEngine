@@ -287,7 +287,12 @@ namespace Jupiter.Implementation
 			// Perform a maximum of 5 clean up runs
 			for (int i = 0; i < 5; i++)
 			{
-				long size = await CalculateDiskSpaceUsedAsync(ns);
+				(long size, string usageSource) = await MeasureDiskSpaceUsageAsync(ns, forceScan: false);
+				// Keep the existing message templates so dashboard queries continue to match.
+				using IDisposable? usageScope = _logger.BeginScope(new Dictionary<string, object>
+				{
+					["UsageSource"] = usageSource
+				});
 				string nsString = ns != null ? ns.ToString()! : "All";
 				// first check to see if we should trigger at all, this happens for each run but only really matters for the first attempt
 				if (size < triggerSize)
@@ -455,6 +460,11 @@ namespace Jupiter.Implementation
 		/// <returns>Committed blob bytes when estimated; all cache file bytes, including upload temporary files, when scanned</returns>
 		public async Task<long> CalculateDiskSpaceUsedAsync(NamespaceId? ns = null, bool forceScan = false)
 		{
+			return (await MeasureDiskSpaceUsageAsync(ns, forceScan)).Bytes;
+		}
+
+		private async Task<(long Bytes, string Source)> MeasureDiskSpaceUsageAsync(NamespaceId? ns, bool forceScan)
+		{
 			using TelemetrySpan scope = _tracer.StartActiveSpan("gc.filesystem.calc_disc_usage")
 				.SetAttribute("operation.name", "gc.filesystem.calc_disc_usage");
 
@@ -465,7 +475,7 @@ namespace Jupiter.Implementation
 				if (estimate.HasValue)
 				{
 					scope.SetAttribute("filesystem.usage.source", "estimate");
-					return estimate.Value;
+					return (estimate.Value, "estimate");
 				}
 			}
 			scope.SetAttribute("filesystem.usage.source", "scan");
@@ -474,10 +484,10 @@ namespace Jupiter.Implementation
 			DirectoryInfo di = new DirectoryInfo(path);
 			if (!di.Exists)
 			{
-				return 0;
+				return (0, "scan");
 			}
 
-			return await Task.Run(() => EnumerateCacheFiles(di).Sum(x =>
+			long bytes = await Task.Run(() => EnumerateCacheFiles(di).Sum(x =>
 			{
 				try
 				{
@@ -489,6 +499,7 @@ namespace Jupiter.Implementation
 					return 0;
 				}
 			}));
+			return (bytes, "scan");
 		}
 
 		private async Task<long?> GetEligibleUsageEstimateAsync(NamespaceId? ns)
