@@ -62,7 +62,7 @@ void EmitAssemblyInstanceRuns(FPrimitiveSceneData PrimitiveData, uint SourceGrou
 		return;
 	}
 
-	const uint RootPageIndex = PrimitiveData.NaniteResourceID & NANITE_MAX_GPU_PAGES_MASK;
+	const uint RootPageIndex = GetRootPageIndex(PrimitiveData.NaniteResourceID);
 	const FNaniteRayTracingResourceData ResourceData = LoadElement<FNaniteRayTracingResourceData>(ResourceDataBuffer, RootPageIndex);
 
 	if (ResourceData.ActiveBLASIndexEnd <= 1)

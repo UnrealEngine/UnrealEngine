@@ -24,6 +24,7 @@
 #include "NaniteCullingQueue.ush"
 #include "NaniteCullingCommon.ush"
 #include "NaniteStreaming.ush"
+#include "NaniteRayTracingCommon.ush"
 
 RWStructuredBuffer<FStreamingRequest> OutStreamingRequests;			// First entry holds count
 
@@ -225,8 +226,8 @@ struct FNaniteTraversalRayTracingStreamingCallback
 				ErrorScale = GetAssemblyLODErrorScale(RequestData.AssemblyTransformOffset, HierarchyAssemblyTransformIndex);
 			}
 
-			const float ReferenceError = asfloat(ReferenceErrors[RequestData.RuntimeResourceID & NANITE_MAX_GPU_PAGES_MASK]);
-			bVisible = ReferenceError < HierarchyNodeSlice.MaxParentLODError * ErrorScale;
+			const float ReferenceError = asfloat(LoadReferenceErrorUint(ReferenceErrors, RequestData.RuntimeResourceID));
+			bVisible = IsGeometryReferenced(ReferenceErrors, RequestData.RuntimeResourceID) && ReferenceError < HierarchyNodeSlice.MaxParentLODError * ErrorScale;
 			StreamingPriorityCategory = 2; // TODO
 #else
 			FInstanceDynamicData DynamicData = CalculateInstanceDynamicData(NaniteView, InstanceData);
@@ -442,7 +443,7 @@ void CalculateReferenceErrorCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : 
 
 	const uint ErrorUint = asuint(Error);
 	
-	const uint RootPageIndex = PrimitiveData.NaniteResourceID & NANITE_MAX_GPU_PAGES_MASK;
+	const uint RootPageIndex = GetRootPageIndex(PrimitiveData.NaniteResourceID);
 	uint Current = RWReferenceErrors[RootPageIndex];
 	
 	// Branch trying to avoid unnecessary atomic operations

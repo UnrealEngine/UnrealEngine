@@ -1584,7 +1584,7 @@ namespace Nanite
 			Data->SegmentMappingOffset = SegmentMappingAllocator.Allocate(Data->SegmentMapping.Num());
 			Data->NumAssemblyTransforms = MeshInfo.NumAssemblyTransforms;
 
-			if (Data->NumAssemblyTransforms > 0)
+			if (Data->IsAssembly())
 			{
 				const TArray<uint32>& AssemblyPartFirstTransforms = MeshInfo.AssemblyPartFirstTransforms;
 				checkf(!AssemblyPartFirstTransforms.IsEmpty(), TEXT("Nanite assembly %s has no assembly part layout. Rebuild its Nanite data."), *MeshInfo.DebugName.ToString());
@@ -2072,8 +2072,7 @@ namespace Nanite
 	{
 		FRDGBufferRef ReferenceErrorsBufferRDG = ResizeStructuredBufferIfNeeded(GraphBuilder, ReferenceErrorsBuffer, sizeof(uint32), MaxRootPageIndex + 1, TEXT("NaniteRayTracing.ReferenceErrorsBuffer"), /*bCopy*/ false, EAllowShrinking::Yes);
 
-		// MAX_uint32 means no instance needs the resource's BLAS this frame.
-		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ReferenceErrorsBufferRDG), MAX_uint32);
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ReferenceErrorsBufferRDG), uint32(NANITE_RAYTRACING_UNREFERENCED_ERROR));
 
 		return ReferenceErrorsBufferRDG;
 	}
@@ -2213,7 +2212,7 @@ namespace Nanite
  				//check(Data.NumResidentClustersUpdate <= Data.NumClusters); // Temporary workaround: NumClusters from cooked data is not always correct for Geometry Collections: UE-194917
 
 				// TODO: Investigate a more conservative MaxNumTriangles for assemblies
-				const uint32 MaxNumTriangles = Data.NumAssemblyTransforms > 0 ? Data.NumTriangles : (Data.NumResidentClustersUpdate * NANITE_MAX_CLUSTER_TRIANGLES);
+				const uint32 MaxNumTriangles = Data.IsAssembly() ? Data.NumTriangles : (Data.NumResidentClustersUpdate * NANITE_MAX_CLUSTER_TRIANGLES);
 				const uint64 MaxNumAuxiliaryDataEntries = CalculateAuxiliaryDataSizeInUints(MaxNumTriangles);
 				const uint64 NewNumAuxiliaryDataEntries = NumAuxiliaryDataEntries + MaxNumAuxiliaryDataEntries;
 				const uint64 NewAuxiliaryDataBufferSize = NewNumAuxiliaryDataEntries * AuxiliaryEntrySize;
@@ -2583,7 +2582,7 @@ namespace Nanite
 					auto Header = (const FStreamOutMeshDataHeader*)(MeshDataReadbackBufferPtr + Data.BaseMeshDataOffset);
 					auto Segments = (const FStreamOutMeshDataSegment*)(Header + 1);
 
-					if (Data.NumAssemblyTransforms == 0)
+					if (!Data.IsAssembly())
 					{
 						check(Header->NumClusters <= Data.NumResidentClusters);
 					}
@@ -4172,19 +4171,23 @@ namespace Nanite
 
 		const bool bUseMeasuredCutCapacities = GNaniteRayTracingMeasuredCutCapacities;
 
-		auto GetMaxEmittedClusters = [bUseMeasuredCutCapacities](const FInternalData& Data, uint32 CutRequestIndex) -> uint32
+		// The cluster count a cut request emitted in a previous frame plus headroom, at least MinClusters and capped by its cut bound.
+		auto GetMeasuredCutCapacity = [](const FInternalData& Data, uint32 CutRequestIndex, uint32 MinClusters) -> uint32
 			{
-				const uint32 CutClusterBound = Data.GetCutClusterBound(CutRequestIndex);
+				const uint32 ExpectedNumberOfClusters = Data.BLASClusterCapacities[CutRequestIndex];
+				const uint32 Headroom = FMath::Max(8u, ExpectedNumberOfClusters / 4u);
+				return FMath::Min(FMath::Max(ExpectedNumberOfClusters + Headroom, MinClusters), Data.GetCutClusterBound(CutRequestIndex));
+			};
 
-				if (CutRequestIndex == 0 || !bUseMeasuredCutCapacities)
+		auto GetMaxEmittedClusters = [bUseMeasuredCutCapacities, &GetMeasuredCutCapacity](const FInternalData& Data, uint32 CutRequestIndex) -> uint32
+			{
+				if (Data.GetCutRequestKind(CutRequestIndex) == ECutRequestKind::Base || !bUseMeasuredCutCapacities)
 				{
-					return CutClusterBound;
+					return Data.GetCutClusterBound(CutRequestIndex);
 				}
 				else
 				{
-					const uint32 ExpectedNumberOfClusters = Data.BLASClusterCapacities[CutRequestIndex];
-					const uint32 Headroom = FMath::Max(8u, ExpectedNumberOfClusters / 4u);
-					return FMath::Min(ExpectedNumberOfClusters + Headroom, CutClusterBound);
+					return GetMeasuredCutCapacity(Data, CutRequestIndex, 0u);
 				}
 			};
 
@@ -4215,7 +4218,7 @@ namespace Nanite
 				MaxEmittedClusters += MaxClusters;
 				MaxCLASPerBLASCount = FMath::Max(MaxCLASPerBLASCount, MaxClusters);
 
-				if (CutRequestIndex > 0)
+				if (Data->GetCutRequestKind(CutRequestIndex) == ECutRequestKind::AssemblyPart)
 				{
 					TotalAssemblyPartReservedClusters += MaxClusters;
 					TotalAssemblyPartCutClusterBounds += Data->GetCutClusterBound(CutRequestIndex);
@@ -4318,7 +4321,7 @@ namespace Nanite
 					{
 						Request.AssemblyPartDataOffset = Data->AssemblyPartDataOffset;
 						Request.NumAssemblyParts = Data->NumAssemblyParts;
-						Request.AssemblyPartIndex = CutRequestIndex > 0 ? Data->GetCutRequestAssemblyPartIndex(CutRequestIndex) : NANITE_RAYTRACING_INVALID_OFFSET;
+						Request.AssemblyPartIndex = Data->GetCutRequestKind(CutRequestIndex) == ECutRequestKind::AssemblyPart ? Data->GetCutRequestAssemblyPartIndex(CutRequestIndex) : NANITE_RAYTRACING_INVALID_OFFSET;
 					}
 					else
 					{

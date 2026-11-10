@@ -13,6 +13,9 @@
 #define NANITE_RAYTRACING_CUT_REQUEST_INDEX_BITS	32
 #define NANITE_RAYTRACING_CLUSTER_COUNT_NOT_EMITTED (~0U)
 
+// Reference error of a resource no instance needs this frame. Real errors are positive floats, whose bits are always lower.
+#define NANITE_RAYTRACING_UNREFERENCED_ERROR (~0U)
+
 // --- Stats ---------------------------------------------------------------------------------------------------------
 
 #define NANITERT_STAT_BLAS_BUILD_COUNT		0
