@@ -71,8 +71,9 @@ static const FName NAME_SF_WEBGPU_ES3_1_DEFERRED(TEXT("SF_WEBGPU_ES3_1_DEFERRED"
 // names (--short-internal-names); ...10 (...0E and ...0F were only ever in shelves): a stub's first line names the compile
 // input's source file and entry point, not the job's shader name, so cached stubs drop the name that varied between cooks;
 // ...11: a function declared to return RWBuffer<T> returns each ?: (as if/else) and each other return that is not a plain
-// reference through a local (ReturnChosenRWBuffersThroughIf: Niagara's GPU data channel writes were stubs)
-static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A000000011");
+// reference through a local (ReturnChosenRWBuffersThroughIf: Niagara's GPU data channel writes were stubs); ...12: a dynamic
+// store into a local vector or small array that leaves a loop stores through constant element addresses (SelectDynamicLocalStores)
+static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A000000012");
 // Change to recompile every SF_WEBGPU_ES3_1 shader (and only those); ...01: the mobile tier's compute shaders over 8 or 10
 // storage buffers carry a gathered variant for devices with fewer than 16 per stage (Chrome on Apple GPUs has 10); ...03:
 // no dual-source blending slots in this tier again (...02 had them); ...05: stencil reads use the .x component
@@ -2418,6 +2419,341 @@ namespace WGSL
 		return Changed + NeedFlat.Num();
 	}
 
+	/**
+	 * A store through a dynamic index into one element of a function variable's vector or small array, in a block that leaves a
+	 * loop (a break to an enclosing loop's merge, or a return inside a loop), becomes a store with constant element addresses
+	 * only: the whole vector (each lane selects its old value or the stored one), or every element of the array (each selects
+	 * its old value or the stored one). Dawn's D3D12 backend compiles the WGSL with DXC -O3, which unrolls such a loop: each
+	 * unrolled iteration's exit then carries its own element pointer to one shared store, and DXC merges the stores behind a
+	 * pointer phi into the local array (%p = phi i32* [ %e0, ... ], ...; store i32 %v, i32* %p; the replace-and-break loop of
+	 * AddToObjectGridCell in GlobalDistanceFieldObjectGrid.ush). AMD's DX12 driver compiler crashes on that DXIL (amdxc64.dll;
+	 * the GPU process is lost seconds after load, UE-411441). The index is clamped to the last element as Tint's robustness
+	 * clamps the original store (min(u32(index), N - 1)), so each lane and element ends with the value the original store gave
+	 * it, in range or not. Vectors, and arrays of 2 to MaxArrayElements scalars or vectors. Returns the stores rewritten.
+	 */
+	int32 SelectDynamicLocalStores(TArray<uint32>& Spirv)
+	{
+		constexpr uint32 MaxArrayElements = 8;
+		constexpr uint32 StorageFunction = 7;
+		struct FComposite { uint32 Element; uint32 Count; bool bVector; };
+		struct FStore { int32 Word; int32 Chain; uint32 Container; };
+		TMap<uint32, uint32> IntSigned;                  // 32-bit OpTypeInt -> signedness
+		TSet<uint32> Scalars;                            // OpTypeBool, OpTypeInt, OpTypeFloat
+		TMap<uint32, FComposite> Composites;             // OpTypeVector, OpTypeArray of a constant length
+		TMap<uint32, TArray<uint32>> Structs;            // OpTypeStruct -> member types
+		TMap<uint32, TPair<uint32, uint32>> Pointers;    // OpTypePointer -> storage class, pointee
+		TMap<TPair<uint32, uint32>, uint32> PointerOf;   // storage class, pointee -> OpTypePointer
+		TMap<uint32, uint32> Constants;                  // 32-bit integer OpConstant -> value
+		TMap<TPair<uint32, uint32>, uint32> ConstantOf;  // type, value -> OpConstant
+		TMap<TPair<uint32, uint32>, uint32> VectorOf;    // component, count -> OpTypeVector
+		uint32 Bool = 0, Uint = 0;
+		TMap<uint32, uint32> ResultType;                 // function-body result -> its type
+		TMap<uint32, int32> Chains;                      // OpAccessChain / OpInBoundsAccessChain result -> its word
+		TArray<FStore> Stores;
+		TArray<FStore> BlockStores;                      // the current block's candidates, kept if the block leaves a loop
+		TArray<uint32> OpenLoops;                        // merge labels of the loops the current block is laid out in
+		int32 FirstFunction = INDEX_NONE;
+		for (int32 Word = 5; Word < Spirv.Num();)
+		{
+			const uint32 Count = Spirv[Word] >> 16, Opcode = Spirv[Word] & 0xFFFF;
+			if (Count == 0 || Word + int32(Count) > Spirv.Num())
+			{
+				return 0;
+			}
+			if (Opcode == 54 /* OpFunction */)
+			{
+				FirstFunction = FirstFunction == INDEX_NONE ? Word : FirstFunction;
+				OpenLoops.Reset();
+			}
+			else if (FirstFunction == INDEX_NONE)
+			{
+				switch (Opcode)
+				{
+				case 20: // OpTypeBool
+					Bool = Spirv[Word + 1];
+					Scalars.Add(Spirv[Word + 1]);
+					break;
+				case 21: // OpTypeInt: result, width, signedness
+					Scalars.Add(Spirv[Word + 1]);
+					if (Spirv[Word + 2] == 32)
+					{
+						IntSigned.Add(Spirv[Word + 1], Spirv[Word + 3]);
+						Uint = Spirv[Word + 3] == 0 ? Spirv[Word + 1] : Uint;
+					}
+					break;
+				case 22: // OpTypeFloat
+					Scalars.Add(Spirv[Word + 1]);
+					break;
+				case 23: // OpTypeVector: result, component, count
+					Composites.Add(Spirv[Word + 1], { Spirv[Word + 2], Spirv[Word + 3], true });
+					VectorOf.Add({ Spirv[Word + 2], Spirv[Word + 3] }, Spirv[Word + 1]);
+					break;
+				case 28: // OpTypeArray: result, element, length
+					if (const uint32* Length = Constants.Find(Spirv[Word + 3]))
+					{
+						Composites.Add(Spirv[Word + 1], { Spirv[Word + 2], *Length, false });
+					}
+					break;
+				case 30: // OpTypeStruct: result, members
+					Structs.Add(Spirv[Word + 1], TArray<uint32>(&Spirv[Word + 2], int32(Count) - 2));
+					break;
+				case 32: // OpTypePointer: result, storage class, pointee
+					if (Count == 4)
+					{
+						Pointers.Add(Spirv[Word + 1], { Spirv[Word + 2], Spirv[Word + 3] });
+						PointerOf.Add({ Spirv[Word + 2], Spirv[Word + 3] }, Spirv[Word + 1]);
+					}
+					break;
+				case 43: // OpConstant: type, result, value
+					if (Count == 4 && IntSigned.Contains(Spirv[Word + 1]))
+					{
+						Constants.Add(Spirv[Word + 2], Spirv[Word + 3]);
+						ConstantOf.Add({ Spirv[Word + 1], Spirv[Word + 3] }, Spirv[Word + 2]);
+					}
+					break;
+				default:
+					break;
+				}
+			}
+			else if (Opcode == 248 /* OpLabel */ && Count == 2)
+			{
+				// A loop's blocks are laid out after its header and before its merge block (SPIR-V's structured order)
+				OpenLoops.Remove(Spirv[Word + 1]);
+				BlockStores.Reset();
+			}
+			else if (Opcode == 249 /* OpBranch */ || Opcode == 253 /* OpReturn */ || Opcode == 254 /* OpReturnValue */)
+			{
+				// The block leaves a loop: a branch to an enclosing loop's merge (a break), or a return inside a loop
+				if (Opcode != 249 || (Count == 2 && OpenLoops.Contains(Spirv[Word + 1])))
+				{
+					Stores.Append(BlockStores);
+				}
+				BlockStores.Reset();
+			}
+			else if (Opcode == 246 /* OpLoopMerge */ && Count >= 3)
+			{
+				OpenLoops.Add(Spirv[Word + 1]);
+			}
+			else if (Opcode == 62 /* OpStore */ && Count >= 3)
+			{
+				const int32* Chain = Chains.Find(Spirv[Word + 1]);
+				if (!Chain || OpenLoops.Num() == 0)
+				{
+					Word += Count;
+					continue;
+				}
+				const int32 ChainWord = *Chain;
+				const uint32* BaseType = ResultType.Find(Spirv[ChainWord + 3]);
+				const TPair<uint32, uint32>* Base = BaseType ? Pointers.Find(*BaseType) : nullptr;
+				const int32 Indices = int32(Spirv[ChainWord] >> 16) - 4;
+				if (!Base || Base->Key != StorageFunction || Indices < 1)
+				{
+					Word += Count;
+					continue;
+				}
+				// The composite the last index selects in, through the chain's other indices (struct members by constant)
+				uint32 Container = Base->Value;
+				for (int32 Index = 0; Index + 1 < Indices && Container != 0; ++Index)
+				{
+					if (const FComposite* Outer = Composites.Find(Container))
+					{
+						Container = Outer->Element;
+					}
+					else if (const TArray<uint32>* Members = Structs.Find(Container))
+					{
+						const uint32* Member = Constants.Find(Spirv[ChainWord + 4 + Index]);
+						Container = Member && *Member < uint32(Members->Num()) ? (*Members)[*Member] : 0;
+					}
+					else
+					{
+						Container = 0;
+					}
+				}
+				const uint32 Last = Spirv[ChainWord + 4 + Indices - 1];
+				const uint32* LastType = ResultType.Find(Last);
+				const FComposite* Composite = Composites.Find(Container);
+				const FComposite* ElementVector = Composite ? Composites.Find(Composite->Element) : nullptr;
+				const bool bElement = Composite && (Composite->bVector || (Composite->Count >= 2 && Composite->Count <= MaxArrayElements
+					&& (Scalars.Contains(Composite->Element) || (ElementVector && ElementVector->bVector))));
+				// A dynamic 32-bit integer index (a constant one already addresses its element)
+				if (bElement && LastType && IntSigned.Contains(*LastType) && !Constants.Contains(Last))
+				{
+					BlockStores.Add({ Word, ChainWord, Container });
+				}
+			}
+			else if (!HasNoTypedResult(Opcode) && Count >= 3)
+			{
+				ResultType.Add(Spirv[Word + 2], Spirv[Word + 1]);
+				if ((Opcode == 65 /* OpAccessChain */ || Opcode == 66 /* OpInBoundsAccessChain */) && Count >= 5)
+				{
+					Chains.Add(Spirv[Word + 2], Word);
+				}
+			}
+			Word += Count;
+		}
+		if (FirstFunction == INDEX_NONE || Stores.Num() == 0)
+		{
+			return 0;
+		}
+
+		// Types and constants the rewrite needs, declared before the first function when the module has none
+		uint32 Bound = Spirv[3];
+		TArray<uint32> Globals;
+		auto GetUint = [&]() -> uint32
+		{
+			if (Uint == 0)
+			{
+				Uint = Bound++;
+				AppendInstruction(Globals, 21 /* OpTypeInt */, { Uint, 32u, 0u });
+			}
+			return Uint;
+		};
+		auto GetBool = [&]() -> uint32
+		{
+			if (Bool == 0)
+			{
+				Bool = Bound++;
+				AppendInstruction(Globals, 20 /* OpTypeBool */, { Bool });
+			}
+			return Bool;
+		};
+		auto GetVector = [&](uint32 Component, uint32 Lanes) -> uint32
+		{
+			uint32& Vector = VectorOf.FindOrAdd({ Component, Lanes });
+			if (Vector == 0)
+			{
+				Vector = Bound++;
+				AppendInstruction(Globals, 23 /* OpTypeVector */, { Vector, Component, Lanes });
+			}
+			return Vector;
+		};
+		auto GetConstant = [&](uint32 Value) -> uint32
+		{
+			const uint32 Type = GetUint();
+			uint32& Constant = ConstantOf.FindOrAdd({ Type, Value });
+			if (Constant == 0)
+			{
+				Constant = Bound++;
+				AppendInstruction(Globals, 43 /* OpConstant */, { Type, Constant, Value });
+			}
+			return Constant;
+		};
+		auto GetPointer = [&](uint32 Pointee) -> uint32
+		{
+			uint32& Pointer = PointerOf.FindOrAdd({ StorageFunction, Pointee });
+			if (Pointer == 0)
+			{
+				Pointer = Bound++;
+				AppendInstruction(Globals, 32 /* OpTypePointer */, { Pointer, StorageFunction, Pointee });
+			}
+			return Pointer;
+		};
+		TMap<uint32, uint32> Iotas; // lanes -> OpConstantComposite (0, 1, ...) of a uint vector
+
+		TMap<int32, TArray<uint32>> Replace; // store word -> its replacement
+		for (const FStore& Store : Stores)
+		{
+			const int32 ChainWord = Store.Chain;
+			const int32 Indices = int32(Spirv[ChainWord] >> 16) - 4;
+			const uint32 Base = Spirv[ChainWord + 3], Last = Spirv[ChainWord + 4 + Indices - 1], Value = Spirv[Store.Word + 2];
+			const FComposite& Composite = Composites[Store.Container];
+			TArray<uint32>& Out = Replace.Add(Store.Word);
+			// The index as Tint's robustness clamps it: min(u32(index), N - 1)
+			const uint32 Max = GetConstant(Composite.Count - 1);
+			uint32 Index = Last;
+			if (IntSigned[ResultType[Last]] != 0)
+			{
+				Index = Bound++;
+				AppendInstruction(Out, 124 /* OpBitcast */, { GetUint(), Index, Last });
+			}
+			const uint32 InRange = Bound++, Clamped = Bound++;
+			AppendInstruction(Out, 176 /* OpULessThan */, { GetBool(), InRange, Index, Max });
+			AppendInstruction(Out, 169 /* OpSelect */, { GetUint(), Clamped, InRange, Index, Max });
+			// The chain's indices before the last one, which name the vector or array
+			TArray<uint32> Prefix(&Spirv[ChainWord + 4], Indices - 1);
+			if (Composite.bVector)
+			{
+				uint32 Vector = Base;
+				if (Indices > 1)
+				{
+					Vector = Bound++;
+					Out.Add((uint32(4 + Prefix.Num()) << 16) | 65 /* OpAccessChain */);
+					Out.Append({ GetPointer(Store.Container), Vector, Base });
+					Out.Append(Prefix);
+				}
+				const uint32 Lanes = Composite.Count, UintVector = GetVector(GetUint(), Lanes), BoolVector = GetVector(GetBool(), Lanes);
+				uint32& Iota = Iotas.FindOrAdd(Lanes);
+				if (Iota == 0)
+				{
+					TArray<uint32> Lane;
+					for (uint32 Element = 0; Element < Lanes; ++Element)
+					{
+						Lane.Add(GetConstant(Element));
+					}
+					Iota = Bound++;
+					Globals.Add((uint32(3 + Lanes) << 16) | 44 /* OpConstantComposite */);
+					Globals.Append({ UintVector, Iota });
+					Globals.Append(Lane);
+				}
+				const uint32 Old = Bound++, Splat = Bound++, Lane = Bound++, Values = Bound++, New = Bound++;
+				AppendInstruction(Out, 61 /* OpLoad */, { Store.Container, Old, Vector });
+				Out.Add((uint32(3 + Lanes) << 16) | 80 /* OpCompositeConstruct */);
+				Out.Append({ UintVector, Splat });
+				for (uint32 Element = 0; Element < Lanes; ++Element) { Out.Add(Clamped); }
+				AppendInstruction(Out, 170 /* OpIEqual */, { BoolVector, Lane, Splat, Iota });
+				Out.Add((uint32(3 + Lanes) << 16) | 80 /* OpCompositeConstruct */);
+				Out.Append({ Store.Container, Values });
+				for (uint32 Element = 0; Element < Lanes; ++Element) { Out.Add(Value); }
+				AppendInstruction(Out, 169 /* OpSelect */, { Store.Container, New, Lane, Values, Old });
+				AppendInstruction(Out, 62 /* OpStore */, { Vector, New });
+			}
+			else
+			{
+				// Before SPIR-V 1.4 a vector select takes a vector condition: an element vector selects with the test splatted
+				const FComposite* ElementVector = Composites.Find(Composite.Element);
+				const uint32 ElementPointer = Spirv[ChainWord + 1];
+				for (uint32 Element = 0; Element < Composite.Count; ++Element)
+				{
+					const uint32 Constant = GetConstant(Element);
+					const uint32 Pointer = Bound++, Old = Bound++, Hit = Bound++, New = Bound++;
+					Out.Add((uint32(5 + Prefix.Num()) << 16) | 65 /* OpAccessChain */);
+					Out.Append({ ElementPointer, Pointer, Base });
+					Out.Append(Prefix);
+					Out.Add(Constant);
+					AppendInstruction(Out, 61 /* OpLoad */, { Composite.Element, Old, Pointer });
+					AppendInstruction(Out, 170 /* OpIEqual */, { GetBool(), Hit, Clamped, Constant });
+					uint32 Condition = Hit;
+					if (ElementVector)
+					{
+						Condition = Bound++;
+						Out.Add((uint32(3 + ElementVector->Count) << 16) | 80 /* OpCompositeConstruct */);
+						Out.Append({ GetVector(GetBool(), ElementVector->Count), Condition });
+						for (uint32 Lane = 0; Lane < ElementVector->Count; ++Lane) { Out.Add(Hit); }
+					}
+					AppendInstruction(Out, 169 /* OpSelect */, { Composite.Element, New, Condition, Value, Old });
+					AppendInstruction(Out, 62 /* OpStore */, { Pointer, New });
+				}
+			}
+		}
+
+		TArray<uint32> Result;
+		Result.Reserve(Spirv.Num() + Globals.Num() + 64 * Stores.Num());
+		Result.Append(Spirv.GetData(), FirstFunction);
+		Result.Append(Globals);
+		for (int32 Word = FirstFunction; Word < Spirv.Num(); Word += int32(Spirv[Word] >> 16))
+		{
+			if (const TArray<uint32>* Instead = Replace.Find(Word))
+			{
+				Result.Append(*Instead);
+				continue;
+			}
+			Result.Append(&Spirv[Word], int32(Spirv[Word] >> 16));
+		}
+		Spirv = MoveTemp(Result);
+		Spirv[3] = Bound;
+		return Stores.Num();
+	}
+
 	/** Whether the module takes a pointer to a texel (OpTypePointer of storage class Image: an Interlocked* call on a RWTexture).
 	 *  WGSL has no texture atomics, and Tint's SPIR-V reader stops at the type ("unhandled SPIR-V storage class: Image"). */
 	bool UsesTextureAtomics(const TArray<uint32>& Spirv)
@@ -3792,6 +4128,8 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 	WGSL::NormalizeFragmentInterpolation(Spirv);
 	// Both tiers: without it every storage image DXC left without a format is a stub (Substrate's specular profiles)
 	WGSL::GiveStorageImagesAFormat(Spirv);
+	// Both tiers: no store through a pointer phi into a local array after DXC unrolls a replace-and-break loop (AMD, UE-411441)
+	WGSL::SelectDynamicLocalStores(Spirv);
 	if (WGSL::UsesTextureAtomics(Spirv))
 	{
 		Output.Errors.Add(FShaderCompilerError(TEXT("WGSL: texture atomics (Interlocked* on a RWTexture) have no WGSL equivalent: use a buffer, or a COMPILER_WGSL path without them")));
