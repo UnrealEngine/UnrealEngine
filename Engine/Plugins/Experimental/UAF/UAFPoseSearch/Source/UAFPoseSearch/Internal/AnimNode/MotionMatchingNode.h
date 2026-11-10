@@ -20,7 +20,6 @@
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 #include "UAF/AnimNodes/UAFBlendStackNode.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
-#include "Variables/AnimNextVariableReference.h"
 
 #include "MotionMatchingNode.generated.h"
 
@@ -100,8 +99,10 @@ namespace UE::UAF
 		void SetDesc(const FMotionMatchingNodeDesc& InDesc) { Data = &InDesc; }
 
 	private:
-		// Resolves the pose history from the input variable, returns nullptr if not available
-		const UE::PoseSearch::IPoseHistory* GetPoseHistory(FUAFAnimGraphUpdateContext& Context) const;
+		// Resolves the pose history from the binding, or from the nearest Pose History node above.
+		// Returns nullptr when neither is available.
+		// OutBoundReference keeps a bound history alive, so it must outlive the returned pointer.
+		const UE::PoseSearch::IPoseHistory* GetPoseHistory(FUAFAnimGraphUpdateContext& Context, FPoseHistoryReference& OutBoundReference) const;
 
 		// Performs the search, transitions to the selected animation and resolves the warp AnimOp values
 		void UpdateSearch(FUAFAnimGraphUpdateContext& Context);
@@ -141,11 +142,11 @@ namespace UE::UAF
 		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 		FBindableContainer Databases = FBindableContainer::Make<TArray<TObjectPtr<UObject>>>();
 
-		// Variable reference to read the pose history from, written by a Pose History node. Only needed to
-		// reach a collector this node does not sit under: left unset, the node takes the history off the
-		// nearest Pose History node above it through IUAFAnimNodePoseHistory.
+		// Binding to read the pose history from, written by a Pose History node.
+		// Set it only to reach a collector this node does not sit under.
+		// Left unbound, the node uses the nearest Pose History node above it through IUAFAnimNodePoseHistory.
 		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
-		FAnimNextVariableReference PoseHistory;
+		FBindableStruct PoseHistory = FBindableStruct(FPoseHistoryReference::StaticStruct());
 
 		// @todo: let the node make its own transition node for the blend stack. This needs FUAFBlendStackNode::TransitionTo
 		// to accept a FUAFAnimNodePtr as the transition. Until then, the node uses the Transition property below.

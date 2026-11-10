@@ -135,6 +135,7 @@ namespace UE::UAF::Private
  * Declares ImportTextItem on a concrete FBindableXxx type.
  * Also grants friend access to UE::UAF::Private::GetConstantValueProperty (uses GET_MEMBER_NAME_CHECKED on ConstantValue).
  * Place inside the struct body. Implementation is provided by IMPLEMENT_BINDABLE_TEXT_SERIALIZATION in the .cpp.
+ * FBindableStruct is the exception: it defines ImportTextItem by hand to convert legacy variable reference text.
  */
 #define DECLARE_BINDABLE_TEXT_SERIALIZATION(StructType) \
 	template<typename TBindable> \
@@ -590,8 +591,21 @@ struct FBindableStruct : public FBindableValueBase
 		GetValueToMem(Instance, TBaseStructure<T>::Get(), &OutValue);
 	}
 
+	/**
+	 * Resolves the binding into OutValue without the ConstantValue fallback.
+	 * Returns false when there is no binding, Instance is null or the binding does not resolve. OutValue is then unspecified.
+	 */
+	template<typename T>
+	bool TryGetBoundValue(FUAFAssetInstance* Instance, T& OutValue) const
+	{
+		return TryGetBoundValueToMem(Instance, TBaseStructure<T>::Get(), &OutValue);
+	}
+
 	/** Non-templated resolve for callers that only know the struct type at runtime; also called by GetValue<T>. */
 	UAF_API void GetValueToMem(FUAFAssetInstance* Instance, const UScriptStruct* ExpectedStruct, void* OutMem) const;
+
+	/** Non-templated TryGetBoundValue; also called by GetValueToMem. */
+	UAF_API bool TryGetBoundValueToMem(FUAFAssetInstance* Instance, const UScriptStruct* ExpectedStruct, void* OutMem) const;
 
 	const FInstancedStruct& GetConstantValue() const { return ConstantValue; }
 	void SetConstantValue(const FInstancedStruct& InValue) { ConstantValue = InValue; }

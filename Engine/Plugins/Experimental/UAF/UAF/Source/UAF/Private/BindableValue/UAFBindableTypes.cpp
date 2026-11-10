@@ -17,6 +17,7 @@
 #include "Templates/Function.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/UnrealType.h"
+#include "Variables/AnimNextVariableReference.h"
 #include "Variables/UAFVariableTypeConversion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFBindableTypes)
@@ -150,27 +151,23 @@ namespace UE::UAF::Private
 
 	// Reads a struct variable into OutMem, an already-constructed instance of ExpectedStruct.
 	// A variable of a struct derived from ExpectedStruct is read as its ExpectedStruct part.
+	// The instance resolves the reference, so bare-name and stale references still find their variable.
 	static bool ResolveStructVariableToMem(
 		const FAnimNextVariableReference& SourceVariable,
 		const UScriptStruct*              ExpectedStruct,
 		void*                             OutMem,
 		FUAFAssetInstance&                Instance)
 	{
-		const FStructProperty* SourceStructProp = CastField<FStructProperty>(SourceVariable.ResolveProperty());
-		if (SourceStructProp == nullptr)
-		{
-			return false;
-		}
-
 		const FAnimNextParamType ParamType(EPropertyBagPropertyType::Struct, EPropertyBagContainerType::None, ExpectedStruct);
 		const EPropertyBagResult Result = Instance.GetVariable(SourceVariable, ParamType,
 			TArrayView<uint8>(static_cast<uint8*>(OutMem), ExpectedStruct->GetStructureSize()));
 		if (Result == EPropertyBagResult::TypeMismatch)
 		{
+			const FStructProperty* SourceStructProp = CastField<FStructProperty>(SourceVariable.ResolveProperty());
 			UE_LOGF(LogAnimation, Warning,
-				"FBindableStruct: variable '%ls' in '%ls' holds %ls, which can't be read as %ls, so the constant is used.",
+				"FBindableStruct: variable '%ls' in '%ls' holds %ls, which can't be read as %ls.",
 				*SourceVariable.GetName().ToString(), *GetNameSafe(SourceVariable.GetObject()),
-				*GetNameSafe(SourceStructProp->Struct), *ExpectedStruct->GetName());
+				SourceStructProp ? *GetNameSafe(SourceStructProp->Struct) : TEXT("a non-struct value"), *ExpectedStruct->GetName());
 		}
 		return Result == EPropertyBagResult::Success;
 	}
@@ -436,37 +433,43 @@ int32 FBindableEnum::GetValue(FUAFAssetInstance* Instance) const
 // FBindableStruct
 //------------------------------------------------------------------------------
 
-void FBindableStruct::GetValueToMem(
+bool FBindableStruct::TryGetBoundValueToMem(
 	FUAFAssetInstance*   Instance,
 	const UScriptStruct* ExpectedStruct,
 	void*                OutMem) const
 {
 	const FUAFPropertyBinding* OptBinding = GetBinding();
-	if (OptBinding && Instance)
+	if (!OptBinding || !Instance)
 	{
-		bool bResolved = false;
-		switch (OptBinding->SourceType)
-		{
-		case EUAFBindingSourceType::Variable:
-			bResolved = !OptBinding->SourceVariable.IsNone()
-				&& UE::UAF::Private::ResolveStructVariableToMem(OptBinding->SourceVariable, ExpectedStruct, OutMem, *Instance);
-			break;
-		case EUAFBindingSourceType::SubProperty:
-			bResolved = !OptBinding->SourceVariable.IsNone()
-				&& UE::UAF::Private::ResolveSubStructPropertyToMem(*OptBinding, ExpectedStruct, OutMem, *Instance);
-			break;
-		case EUAFBindingSourceType::Function:
-			bResolved = !OptBinding->FunctionCall.IsNone()
-				&& UE::UAF::Private::TryResolveFunctionBinding(*OptBinding, *Instance, UE::UAF::FFunctionArg::StructReturnValue(ExpectedStruct, OutMem));
-			break;
-		default:
-			checkNoEntry();
-		}
+		return false;
+	}
 
-		if (bResolved)
-		{
-			return;
-		}
+	switch (OptBinding->SourceType)
+	{
+	case EUAFBindingSourceType::Variable:
+		return !OptBinding->SourceVariable.IsNone()
+			&& UE::UAF::Private::ResolveStructVariableToMem(OptBinding->SourceVariable, ExpectedStruct, OutMem, *Instance);
+	case EUAFBindingSourceType::SubProperty:
+		return !OptBinding->SourceVariable.IsNone()
+			&& UE::UAF::Private::ResolveSubStructPropertyToMem(*OptBinding, ExpectedStruct, OutMem, *Instance);
+	case EUAFBindingSourceType::Function:
+		return !OptBinding->FunctionCall.IsNone()
+			&& UE::UAF::Private::TryResolveFunctionBinding(*OptBinding, *Instance, UE::UAF::FFunctionArg::StructReturnValue(ExpectedStruct, OutMem));
+	default:
+		checkNoEntry();
+	}
+
+	return false;
+}
+
+void FBindableStruct::GetValueToMem(
+	FUAFAssetInstance*   Instance,
+	const UScriptStruct* ExpectedStruct,
+	void*                OutMem) const
+{
+	if (TryGetBoundValueToMem(Instance, ExpectedStruct, OutMem))
+	{
+		return;
 	}
 
 	// Without a constant, OutMem is reset to ExpectedStruct's default value.
@@ -1254,24 +1257,24 @@ static const TCHAR* ImportPlainValueText(FBindableEnum& Bindable, TNotNull<const
 }
 
 // ImportPlainValueText overload for FBindableStruct.
-// An old struct value has no type name, which the FInstancedStruct ConstantValue property needs, so it is imported as StructClass.
-// Unlike SerializeFromMismatchedTag, this cannot detect that the struct type has changed, so StructClass must already be the saved type.
+// An old struct value has no type name, which the FInstancedStruct ConstantValue property needs, so it is imported as the value struct.
+// Unlike SerializeFromMismatchedTag, this cannot detect that the struct type has changed, so the value struct must already be the saved type.
 // Structs with a native ImportTextItem, such as FGuid, read their own text even when it has no brackets.
 static const TCHAR* ImportPlainValueText(FBindableStruct& Bindable, TNotNull<const FProperty*>,
 	const TCHAR* Buffer, UObject* Parent, int32 PortFlags, TNotNull<FOutputDevice*> ErrorText)
 {
 	Buffer = FAsciiSet::Skip(Buffer, WhitespaceCharacters);
 
-	UScriptStruct* StructClass = Bindable.GetStructClass();
-	if (StructClass == nullptr)
+	const UScriptStruct* ValueStruct = Bindable.GetValueStruct();
+	if (ValueStruct == nullptr)
 	{
 		ErrorText->Logf(ELogVerbosity::Warning, TEXT("ImportText (FBindableStruct): No StructClass to resolve plain value"));
 		return nullptr;
 	}
 
 	FInstancedStruct Value;
-	Value.InitializeAs(StructClass);
-	const TCHAR* Result = StructClass->ImportText(Buffer, Value.GetMutableMemory(), Parent, PortFlags, ErrorText, StructClass->GetName());
+	Value.InitializeAs(ValueStruct);
+	const TCHAR* Result = ValueStruct->ImportText(Buffer, Value.GetMutableMemory(), Parent, PortFlags, ErrorText, ValueStruct->GetName());
 	if (Result != nullptr)
 	{
 		Bindable.SetConstantValue(MoveTemp(Value));
@@ -1354,7 +1357,95 @@ IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableVector)
 IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableQuat)
 IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableTransform)
 IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableEnum)
-IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableStruct)
+// Matches text exported from a FAnimNextVariableReference property: its first field is one of the reference's properties.
+// The names are listed because CachedGuid is editor-only data and is missing from the struct in other builds.
+// Returns false when the value struct is the reference itself, because its plain text looks identical.
+// Returns false when the value struct has a field of the same name, because the text is then a plain value of that struct.
+static bool IsLegacyVariableReferenceText(const FBindableStruct& Bindable, const TCHAR* Buffer)
+{
+	const UScriptStruct* ValueStruct = Bindable.GetValueStruct();
+	if (ValueStruct == FAnimNextVariableReference::StaticStruct())
+	{
+		return false;
+	}
+
+	Buffer = FAsciiSet::Skip(Buffer, WhitespaceCharacters);
+	if (*Buffer != TCHAR('('))
+	{
+		return false;
+	}
+
+	const TCHAR* FieldNameStart = FAsciiSet::Skip(Buffer + 1, WhitespaceCharacters);
+	TStringBuilder<64> FieldNameText;
+	const TCHAR* FieldNameEnd = FPropertyHelpers::ReadToken(FieldNameStart, FieldNameText);
+	if (FieldNameEnd == nullptr || FieldNameEnd == FieldNameStart || *FAsciiSet::Skip(FieldNameEnd, WhitespaceCharacters) != TCHAR('='))
+	{
+		return false;
+	}
+
+	const FStringView FieldNameView = FieldNameText.ToView();
+	const bool bIsReferenceField = FieldNameView.Equals(TEXT("Name"), ESearchCase::IgnoreCase)
+		|| FieldNameView.Equals(TEXT("Object"), ESearchCase::IgnoreCase)
+		|| FieldNameView.Equals(TEXT("CachedGuid"), ESearchCase::IgnoreCase);
+	if (!bIsReferenceField)
+	{
+		return false;
+	}
+
+	const FName FieldName(FieldNameView, FNAME_Find);
+	return ValueStruct == nullptr || FieldName.IsNone() || ValueStruct->FindPropertyByName(FieldName) == nullptr;
+}
+
+bool FBindableStruct::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText)
+{
+	// "()" is an empty reference exported against its defaults, or a bindable with every field at its default.
+	// The default struct import would keep an existing binding, so clear it here.
+	const TCHAR* EmptyTextStart = FAsciiSet::Skip(Buffer, WhitespaceCharacters);
+	if (*EmptyTextStart == TCHAR('('))
+	{
+		const TCHAR* EmptyTextEnd = FAsciiSet::Skip(EmptyTextStart + 1, WhitespaceCharacters);
+		if (*EmptyTextEnd == TCHAR(')'))
+		{
+			ClearBinding();
+			Buffer = EmptyTextEnd + 1;
+			return true;
+		}
+	}
+
+	if (IsLegacyVariableReferenceText(*this, Buffer))
+	{
+		FAnimNextVariableReference Previous;
+		const TCHAR* End = FAnimNextVariableReference::StaticStruct()->ImportText(FAsciiSet::Skip(Buffer, WhitespaceCharacters), &Previous, Parent, PortFlags, ErrorText, TEXT("LegacyVariableReference"));
+		if (End == nullptr)
+		{
+			return false;
+		}
+		ClearBinding();
+		if (!Previous.IsNone())
+		{
+			FUAFPropertyBinding Source;
+			Source.SourceVariable = Previous;
+			SetBinding(Source);
+		}
+		Buffer = End;
+		return true;
+	}
+
+	if (IsPlainValueText(FBindableStruct::StaticStruct(), Buffer))
+	{
+		static const FProperty* ConstantValueProperty = UE::UAF::Private::GetConstantValueProperty<FBindableStruct>();
+		FOutputDeviceNull NullErrorText;
+		const TCHAR* Result = ImportPlainValueText(*this, ConstantValueProperty, Buffer, Parent, PortFlags, ErrorText ? ErrorText : &NullErrorText);
+		if (Result == nullptr)
+		{
+			return false;
+		}
+		Binding.Reset();
+		Buffer = Result;
+		return true;
+	}
+	return ImportBindableText(FBindableStruct::StaticStruct(), Buffer, PortFlags, Parent, ErrorText);
+}
 IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableObject)
 
 #undef IMPLEMENT_BINDABLE_TEXT_SERIALIZATION
@@ -1707,6 +1798,24 @@ bool FBindableEnum::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructu
 
 bool FBindableStruct::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
 {
+	// Keep the old variable as a binding.
+	// Leave StructClass as the owner set it.
+	// A property that holds the reference itself keeps it as a constant, like the text import does.
+	if (GetValueStruct() != FAnimNextVariableReference::StaticStruct()
+		&& Tag.GetType().IsStruct(FAnimNextVariableReference::StaticStruct()->GetFName()))
+	{
+		FAnimNextVariableReference Previous;
+		FAnimNextVariableReference::StaticStruct()->SerializeItem(Slot, &Previous, nullptr);
+		ClearBinding();
+		if (!Previous.IsNone())
+		{
+			FUAFPropertyBinding Source;
+			Source.SourceVariable = Previous;
+			SetBinding(Source);
+		}
+		return true;
+	}
+
 	if (Tag.Type == NAME_StructProperty)
 	{
 		UScriptStruct* OldStructType = UE::UAF::Private::ResolveTypeFromPropertyTag<UScriptStruct>(Tag);

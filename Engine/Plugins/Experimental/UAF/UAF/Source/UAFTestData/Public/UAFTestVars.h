@@ -89,6 +89,19 @@ struct FUAFPackedByteStruct
 	float FloatVal = 0.0f;
 };
 
+/** Struct whose first field shares a name with FAnimNextVariableReference, for FBindableStruct legacy text tests. */
+USTRUCT()
+struct FUAFNameFirstTestStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName Name;
+
+	UPROPERTY()
+	int32 Value = 0;
+};
+
 /** Nested struct for FBindableStruct SubProperty binding tests. */
 USTRUCT()
 struct FUAFNestedTestStruct
