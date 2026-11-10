@@ -136,7 +136,7 @@ namespace
 			SetPointActor(Origin.Point, *Subject.Actor);
 			AddWithAttached(*Subject.Actor, Origin.Ignored);
 		}
-		const APawn* const ViewingPawn = Subject.PlayerController != nullptr ? Subject.PlayerController->GetPawn() : nullptr;
+		const APawn* const ViewingPawn = Subject.PlayerController != nullptr ? Subject.PlayerController->GetPawn<APawn>() : nullptr;
 		if (ViewingPawn != nullptr)
 		{
 			AddWithAttached(*ViewingPawn, Origin.Ignored);
@@ -804,7 +804,7 @@ TValueOrError<FPlayCheckSceneGround, FString> ProbeGround(UWorld& World, const F
 		const bool bCamera = Subject.Kind == EPlayCheckSceneSubjectKind::Camera;
 		const AActor* const Actor = bCamera ? nullptr : Subject.Actor;
 		TArray<const AActor*> AlsoIgnored;
-		if (const APawn* const ViewingPawn = bCamera && Subject.PlayerController != nullptr ? Subject.PlayerController->GetPawn() : nullptr)
+		if (const APawn* const ViewingPawn = bCamera && Subject.PlayerController != nullptr ? Subject.PlayerController->GetPawn<APawn>() : nullptr)
 		{
 			AddWithAttached(*ViewingPawn, AlsoIgnored);
 		}
@@ -815,7 +815,7 @@ TValueOrError<FPlayCheckSceneGround, FString> ProbeGround(UWorld& World, const F
 	{
 		// Nearest the viewing player first, so the list stays about what the player is near; by name without one.
 		const APlayerController* const Viewer = FindViewingPlayerController(World);
-		const APawn* const ViewerPawn = Viewer != nullptr ? Viewer->GetPawn() : nullptr;
+		const APawn* const ViewerPawn = Viewer != nullptr ? Viewer->GetPawn<APawn>() : nullptr;
 		const TOptional<FVector> From = ViewerPawn != nullptr ? TOptional<FVector>(ViewerPawn->GetActorLocation()) : TOptional<FVector>();
 		const FActorFilter Filter(Query.Classes, Query.Tags, NamePattern, /*bInIncludeEnvironment=*/false);
 		TArray<const AActor*> Candidates;
