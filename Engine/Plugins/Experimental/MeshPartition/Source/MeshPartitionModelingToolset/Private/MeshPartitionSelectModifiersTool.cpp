@@ -298,6 +298,9 @@ namespace MeshPartitionSelectModifiersToolLocals
 			
 			return ((DeltaX * DeltaX) + (DeltaY * DeltaY)) <= RadiusSquared;
 		}
+		case EMeshPartitionSelectionShape::Point:
+			return InModifierBounds.IsInsideOrOn(InCenter);
+
 		case EMeshPartitionSelectionShape::Box:
 		default:
 			return InModifierBounds.Intersect(InQueryBounds);
@@ -324,7 +327,16 @@ namespace MeshPartitionSelectModifiersToolLocals
 
 	bool ShapeIntersectsAnyBox(const FVector& InCenter, const USelectModifiersToolProperties& InProperties, const FBox& InQueryBounds, const TConstArrayView<Geometry::FOrientedBox3d> InBoxes)
 	{
-		// Every selection shape is world-axis-aligned, so a rotated box is tested by its world AABB.
+		// A point is tested against the box itself, so only the modifiers whose tinted region is under the cursor are picked.
+		if (InProperties.SelectionShape == EMeshPartitionSelectionShape::Point)
+		{
+			return Algo::AnyOf(InBoxes, [&InCenter](const Geometry::FOrientedBox3d& InBox)
+			{
+				return InBox.Contains(InCenter);
+			});
+		}
+
+		// Every other selection shape is world-axis-aligned, so a rotated box is tested by its world AABB.
 		return Algo::AnyOf(InBoxes, [&InCenter, &InProperties, &InQueryBounds](const Geometry::FOrientedBox3d& InBox)
 		{
 			return ShapeIntersectsBounds(InCenter, InProperties, InQueryBounds, FBox(InBox));
@@ -794,6 +806,9 @@ FBox USelectModifiersTool::GetQueryBounds() const
 		const FVector Extents(Properties->Radius, Properties->Radius, Properties->CylinderHeight * 0.5);
 		return FBox(CurrentBoxCenter - Extents, CurrentBoxCenter + Extents);
 	}
+	case EMeshPartitionSelectionShape::Point:
+		return FBox(CurrentBoxCenter, CurrentBoxCenter);
+
 	case EMeshPartitionSelectionShape::Box:
 	default:
 	{
@@ -973,7 +988,8 @@ bool USelectModifiersTool::CommitPendingSelection()
 
 void USelectModifiersTool::Render(IToolsContextRenderAPI* InRenderAPI)
 {
-	if (!bHasValidPosition || !InRenderAPI || !Properties)
+	// A point has no volume to draw: the hovered modifiers' tint is its only feedback.
+	if (!bHasValidPosition || !InRenderAPI || !Properties || (Properties->SelectionShape == EMeshPartitionSelectionShape::Point))
 	{
 		return;
 	}
@@ -1165,7 +1181,7 @@ void USelectModifiersTool::StepSelectionTarget(const bool bInForward)
 
 void USelectModifiersTool::ApplyUniformResize(bool bInGrow)
 {
-	if (!Properties)
+	if (!Properties || (Properties->SelectionShape == EMeshPartitionSelectionShape::Point))
 	{
 		return;
 	}

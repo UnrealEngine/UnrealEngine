@@ -31,6 +31,7 @@ enum class EMeshPartitionSelectionShape : uint8
 	Box = 0,
 	Sphere = 1,
 	Cylinder = 2,
+	Point = 3,
 };
 
 // -------------------------------------------------------------------------------------------------------------------------
@@ -150,7 +151,7 @@ public:
 // -------------------------------------------------------------------------------------------------------------------------
 
 /**
-* Selection tool for Mesh Terrain Mode: a world-axis-aligned selection volume (box, sphere or cylinder) follows the mouse
+* Selection tool for Mesh Terrain Mode: a world-axis-aligned selection volume (box, sphere, cylinder or point) follows the mouse
 * cursor and, on click, picks every modifier of the chosen stack layer or cluster whose bounds intersect it. A click
 * replaces the pending selection, Shift + click adds to it, and Accept makes it the editor selection. The edit regions of
 * the pending modifiers and of the hovered ones are tinted on the preview sections, in two colors.

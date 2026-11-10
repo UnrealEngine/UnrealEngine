@@ -1110,7 +1110,12 @@ TArray<Geometry::FOrientedBox3d> UProjectMeshLayersModifier::GetBoundsForEdit() 
 {
 	FTransform ProjectionTransform = GetProjectionTransform();
 	Geometry::FAxisAlignedBox3d ProjectionSpaceBounds = GetProjectionEditBounds();
-	Geometry::FOrientedBox3d GlobalBounds(Geometry::FFrame3d(ProjectionTransform), ProjectionSpaceBounds.Extents() * ProjectionTransform.GetScale3D());
+	// Unequal vertical extents offset the box from the component origin; TransformPosition keeps a mirrored scale's flip.
+	Geometry::FFrame3d BoundsFrame(ProjectionTransform);
+
+	BoundsFrame.Origin = ProjectionTransform.TransformPosition(ProjectionSpaceBounds.Center());
+
+	Geometry::FOrientedBox3d GlobalBounds(BoundsFrame, ProjectionSpaceBounds.Extents() * ProjectionTransform.GetScale3D().GetAbs());
 	return { GlobalBounds };
 }
 
