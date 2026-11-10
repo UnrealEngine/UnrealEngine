@@ -1,12 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ActorSequenceInformation.h"
-#include "TakesUtils.h"
 #include "Bindings/MovieSceneSpawnableBinding.h"
 #include "Compilation/MovieSceneCompiledDataManager.h"
-#include "MovieSceneSpawnableAnnotation.h"
-#include "MovieSceneCommonHelpers.h"
 #include "Evaluation/MovieSceneEvaluationState.h"
+#include "MovieSceneCommonHelpers.h"
+#include "MovieSceneSpawnableAnnotation.h"
+#include "TakesUtils.h"
+#include "Trace/TakesCoreTracing.h"
 
 namespace UE::TakesCore
 {
@@ -16,6 +17,7 @@ FActorSequenceInformation::FActorSequenceInformation(ULevelSequence* InLevelSequ
 	, WeakTargetLevelSequence(InLevelSequence)
 	, SharedPlaybackState(nullptr)
 {
+	UE_SCOPED_TAKESCORE_TRACE(FActorSequenceInformation::Constructor);
 	if (InActor != nullptr && InLevelSequence != nullptr)
 	{
 	#if WITH_EDITOR
@@ -46,6 +48,7 @@ FActorSequenceInformation::FActorSequenceInformation(ULevelSequence* InLevelSequ
 
 void FActorSequenceInformation::Init()
 {
+	UE_SCOPED_TAKESCORE_TRACE(FActorSequenceInformation::Init);
 	TStrongObjectPtr<AActor> StrongTargetActor = WeakTargetActor.Pin();
 	TStrongObjectPtr<ULevelSequence> StrongTargetLevelSequence = WeakTargetLevelSequence.Pin();
 
@@ -71,6 +74,7 @@ void FActorSequenceInformation::Init()
 
 void FActorSequenceInformation::InitFromCompiledData(ULevelSequence* InLevelSequence, AActor* InActor)
 {
+	UE_SCOPED_TAKESCORE_TRACE(FActorSequenceInformation::InitFromCompiledData);
 	// The actor wasn't found in the root sequence — search all sub-sequences using
 	// the pre-compiled hierarchy, which gives us the FMovieSceneSequenceID directly.
 	UMovieSceneCompiledDataManager* CompiledDataManager = UMovieSceneCompiledDataManager::GetPrecompiledData();
@@ -104,6 +108,7 @@ void FActorSequenceInformation::InitFromCompiledData(ULevelSequence* InLevelSequ
 
 bool FActorSequenceInformation::ResolveBindingFromSequence(AActor* InActor, ULevelSequence* InLevelSequence)
 {
+	UE_SCOPED_TAKESCORE_TRACE(FActorSequenceInformation::ResolveBindingFromSequence);
 	if (TOptional<FMovieSceneSpawnableAnnotation> SpawnableAnnotation = FMovieSceneSpawnableAnnotation::Find(InActor))
 	{
 		bIsControlledBySequence = true;
@@ -127,6 +132,7 @@ bool FActorSequenceInformation::ResolveBindingFromSequence(AActor* InActor, ULev
 
 bool FActorSequenceInformation::IsPossessableBinding(ULevelSequence* InLevelSequence, const FGuid& InBindingGuid) const
 {
+	UE_SCOPED_TAKESCORE_TRACE(FActorSequenceInformation::IsPossessableBinding);
 	if (InLevelSequence == nullptr || !InBindingGuid.IsValid())
 	{
 		return false;
@@ -174,6 +180,7 @@ bool FActorSequenceInformation::IsPossessableBinding(ULevelSequence* InLevelSequ
 
 bool FActorSequenceInformation::TryFindSequenceID(ULevelSequence* ForSequence)
 {
+	UE_SCOPED_TAKESCORE_TRACE(FActorSequenceInformation::TryFindSequenceID);
 	if (TSharedPtr<const UE::MovieScene::FSharedPlaybackState> PinnedPlaybackState = SharedPlaybackState.Pin())
 	{
 		if (FMovieSceneEvaluationState* EvalState = PinnedPlaybackState->FindCapability<FMovieSceneEvaluationState>())

@@ -5,6 +5,7 @@
 #include "LevelSequence.h"
 #include "TakeRecorderSource.h"
 #include "TakeRecorderSources.h"
+#include "Trace/TakeSourcesTracing.h"
 
 void UTakeRecorderSourcesManagerImpl::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -17,6 +18,7 @@ void UTakeRecorderSourcesManagerImpl::Deinitialize()
 
 UTakeRecorderSources* UTakeRecorderSourcesManagerImpl::CopySources(ULevelSequence* FromSequence, ULevelSequence* ToSequence)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderSourcesManagerImpl::CopySources);
 	if (!IsValid(FromSequence) || !IsValid(ToSequence))
 	{
 		return nullptr;
@@ -39,6 +41,7 @@ UTakeRecorderSources* UTakeRecorderSourcesManagerImpl::CopySources(ULevelSequenc
 
 UTakeRecorderSources* UTakeRecorderSourcesManagerImpl::CopySources(UTakeRecorderSources* InSources, ULevelSequence* ToSequence)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderSourcesManagerImpl::CopySources_FromSources);
 	if (!IsValid(ToSequence))
 	{
 		return nullptr;
@@ -56,6 +59,7 @@ UTakeRecorderSources* UTakeRecorderSourcesManagerImpl::CopySources(UTakeRecorder
 
 UTakeRecorderSources* UTakeRecorderSourcesManagerImpl::FindSources(const ULevelSequence* InSequence) const
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderSourcesManagerImpl::FindSources);
 	if (!IsValid(InSequence))
 	{
 		return nullptr;
@@ -80,6 +84,7 @@ UTakeRecorderSources* UTakeRecorderSourcesManagerImpl::FindSources(const ULevelS
 
 UTakeRecorderSources* UTakeRecorderSourcesManagerImpl::FindOrAddSources(ULevelSequence* InSequence)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderSourcesManagerImpl::FindOrAddSources);
 	if (!IsValid(InSequence))
 	{
 		return nullptr;

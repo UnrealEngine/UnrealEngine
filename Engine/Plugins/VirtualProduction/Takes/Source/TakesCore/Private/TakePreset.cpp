@@ -9,6 +9,7 @@
 #endif // WITH_EDITOR
 
 #include "TakePresetSettings.h"
+#include "Trace/TakesCoreTracing.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "UObject/Package.h"
 
@@ -22,6 +23,7 @@ UTakePreset::UTakePreset(const FObjectInitializer& ObjInit)
 
 ULevelSequence* UTakePreset::GetOrCreateLevelSequence()
 {
+	UE_SCOPED_TAKESCORE_TRACE(UTakePreset::GetOrCreateLevelSequence);
 	if (!LevelSequence)
 	{
 		CreateLevelSequence();
@@ -36,6 +38,7 @@ FSimpleMulticastDelegate& UTakePreset::OnTakePresetAllocated()
 
 UTakePreset* UTakePreset::AllocateTransientPreset(UTakePreset* TemplatePreset)
 {
+	UE_SCOPED_TAKESCORE_TRACE(UTakePreset::AllocateTransientPreset);
 	static const TCHAR* PackageName = TEXT("/Temp/TakeRecorder/PendingTake");
 
 	UTakePreset* ExistingPreset = FindObject<UTakePreset>(nullptr, TEXT("/Temp/TakeRecorder/PendingTake.PendingTake"));
@@ -71,6 +74,7 @@ UTakePreset* UTakePreset::AllocateTransientPreset(UTakePreset* TemplatePreset)
 
 void UTakePreset::CreateLevelSequence()
 {
+	UE_SCOPED_TAKESCORE_TRACE(UTakePreset::CreateLevelSequence);
 	if (LevelSequence)
 	{
 		LevelSequence->Modify();
@@ -114,6 +118,7 @@ void UTakePreset::CreateLevelSequence()
 
 void UTakePreset::CopyFrom(UTakePreset* TemplatePreset)
 {
+	UE_SCOPED_TAKESCORE_TRACE(UTakePreset::CopyFrom);
 	Modify();
 
 	if (TemplatePreset && TemplatePreset->LevelSequence)
@@ -128,6 +133,7 @@ void UTakePreset::CopyFrom(UTakePreset* TemplatePreset)
 
 void UTakePreset::CopyFrom(ULevelSequence* TemplateLevelSequence)
 {
+	UE_SCOPED_TAKESCORE_TRACE(UTakePreset::CopyFrom_FromLevelSequence);
 	Modify();
 
 	// Always call the sequence the same as the owning preset

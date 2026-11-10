@@ -26,6 +26,7 @@
 #include "TakeMetaData.h"
 #include "TakeRecorderSource.h"
 #include "TakesCoreLog.h"
+#include "Trace/TakeSourcesTracing.h"
 #include "TakesUtils.h"
 #include "TrackRecorders/IMovieSceneTrackRecorderHost.h"
 #include "Tracks/MovieSceneSubTrack.h"
@@ -65,6 +66,7 @@ UTakeRecorderSources::UTakeRecorderSources(const FObjectInitializer& ObjInit)
 
 UTakeRecorderSource* UTakeRecorderSources::AddSource(TSubclassOf<UTakeRecorderSource> InSourceType)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderSources::AddSource);
 	UTakeRecorderSource* NewSource = nullptr;
 
 	if (UClass* Class = InSourceType.Get())
@@ -86,6 +88,7 @@ UTakeRecorderSource* UTakeRecorderSources::AddSource(TSubclassOf<UTakeRecorderSo
 
 void UTakeRecorderSources::RemoveSource(UTakeRecorderSource* InSource)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderSources::RemoveSource);
 	// A source only in PreRecordedSources has had PreRecording called, so it still goes through PreRemove below.
 	const bool bIsKnownSource = InSource && (Sources.Contains(InSource) || PreRecordedSources.Contains(InSource));
 	if (!bIsKnownSource)
@@ -125,6 +128,7 @@ void UTakeRecorderSources::RemoveSource(UTakeRecorderSource* InSource)
 
 void UTakeRecorderSources::ClearSources()
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderSources::ClearSources);
 	if (Sources.IsEmpty())
 	{
 		return;
@@ -196,6 +200,7 @@ UTakeRecorderSources::FOnActorBindingAdded& UTakeRecorderSources::OnAddSourceFor
 
 ULevelSequence* UTakeRecorderSources::AddSourceForActorBinding(AActor* InActor, ULevelSequence* InLevelSequence)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderSources::AddSourceForActorBinding);
 	// Communicate to the actor sources module we're adding a new binding.
 	check(OnAddSourceForActorBinding().IsBound());
 	UTakeRecorderSource* NewSource = OnAddSourceForActorBinding().Execute(InActor, InLevelSequence);
@@ -258,6 +263,7 @@ void UTakeRecorderSources::InvalidateRecordedActorsCache()
 
 void UTakeRecorderSources::RebuildRecordedActorsCache()
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderSources::RebuildRecordedActorsCache);
 	// Reset rather than Empty, to keep the allocation between rebuilds.
 	RecordedActors.Reset();
 
@@ -310,6 +316,7 @@ void UTakeRecorderSources::PostEditUndo()
 void UTakeRecorderSources::StartPreRecordingRecursive(const TArray<UTakeRecorderSource*>& InSources, ULevelSequence* InRootSequence,
 	TArray<UTakeRecorderSource*>& NewSourcesOut, FManifestSerializer* InManifestSerializer)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderSources::StartPreRecordingRecursive);
 	PreRecordingRecursive(InSources, InRootSequence, NewSourcesOut, InManifestSerializer, UsedSubSequenceTrackNames);
 	
 	TSet<UTakeRecorderSource*> AllSources(InSources);
@@ -327,6 +334,7 @@ void UTakeRecorderSources::StartPreRecordingRecursive(const TArray<UTakeRecorder
 void UTakeRecorderSources::PreRecordingRecursive(TArray<UTakeRecorderSource*> InSources, ULevelSequence* InRootSequence,
                                                  TArray<UTakeRecorderSource*>& NewSourcesOut, FManifestSerializer* InManifestSerializer, TSet<FString>& UsedTrackNames)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderSources::PreRecordingRecursive);
 
 	TArray<UTakeRecorderSource*> NewSources;
 
@@ -517,12 +525,14 @@ void UTakeRecorderSources::PreRecordingRecursive(TArray<UTakeRecorderSource*> In
 
 void UTakeRecorderSources::StartRecordingPreRecordedSources(const FQualifiedFrameTime& CurrentFrameTime)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderSources::StartRecordingPreRecordedSources);
 	StartRecordingTheseSources(PreRecordedSources, CurrentFrameTime);
 	PreRecordedSources.Reset(0);
 }
 
 void UTakeRecorderSources::PreRecordSources(TArray<UTakeRecorderSource*> InSources)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderSources::PreRecordSources);
 	PreRecordedSources.Reset(0);
 
 	// Collected separately from PreRecordedSources, which StartRecordingSource appends to when it re-enters this pass.
@@ -539,6 +549,7 @@ void UTakeRecorderSources::PreRecordSources(TArray<UTakeRecorderSource*> InSourc
 
 void UTakeRecorderSources::StartRecordingSource(TArray<UTakeRecorderSource*> InSources, const FQualifiedFrameTime& CurrentFrameTime)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderSources::StartRecordingSource);
 	// This calls PreRecording recursively on every source so that all sources that get added by another source
 	// have had PreRecording called.
 	TArray<UTakeRecorderSource*> NewSources;
@@ -568,6 +579,7 @@ void UTakeRecorderSources::StartRecordingSource(TArray<UTakeRecorderSource*> InS
 
 void UTakeRecorderSources::StartRecordingTheseSources(const TArray<UTakeRecorderSource*>& InSources, const FQualifiedFrameTime& CurrentFrameTime)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderSources::StartRecordingTheseSources);
 	const FTimecode CurrentTimecode = FTimecode::FromFrameNumber(FFrameRate::TransformTime(CurrentFrameTime.Time, TargetLevelSequenceTickResolution, TargetLevelSequenceDisplayRate).FloorToFrame(), TargetLevelSequenceDisplayRate);
 
 	for (UTakeRecorderSource* Source : InSources)
@@ -635,6 +647,7 @@ void UTakeRecorderSources::AdvanceRecordingSerial()
 
 void UTakeRecorderSources::PreRecording(class ULevelSequence* InSequence, const FQualifiedFrameTime& InCurrentFrameTime, FManifestSerializer* InManifestSerializer)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderSources::PreRecording);
 	// Reset here rather than in StartPreRecordingRecursive, which StartRecordingSource re-enters part way through this pass.
 	UsedSubSequenceTrackNames.Reset();
 	AddedActorPossessableBindings.Empty();
@@ -646,6 +659,7 @@ void UTakeRecorderSources::PreRecording(class ULevelSequence* InSequence, const 
 
 void UTakeRecorderSources::StartRecording(class ULevelSequence* InSequence, const FQualifiedFrameTime& InCurrentFrameTime, FManifestSerializer* InManifestSerializer)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderSources::StartRecording);
 	CachedFrameTime = InCurrentFrameTime;
 	bIsRecording = true;
 
@@ -668,6 +682,7 @@ FFrameTime UTakeRecorderSources::AdvanceTime(const FQualifiedFrameTime& CurrentF
 
 FFrameTime UTakeRecorderSources::TickRecording(class ULevelSequence* InSequence, const FQualifiedFrameTime& CurrentFrameTime, float DeltaTime)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderSources::TickRecording);
 	CachedFrameTime = CurrentFrameTime;
 
 	// Drop the cache so the first query this tick rebuilds it, picking up anything that set a source's bEnabled or recorded
@@ -717,6 +732,7 @@ FFrameTime UTakeRecorderSources::TickRecording(class ULevelSequence* InSequence,
 
 void UTakeRecorderSources::StopRecording(class ULevelSequence* InSequence, const bool bCancelled)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderSources::StopRecording);
 	UE_LOGF(LogTakesCore, Log, "StopRecording");
 
 	bIsRecording = false;
@@ -886,6 +902,7 @@ void UTakeRecorderSources::StopRecording(class ULevelSequence* InSequence, const
 
 ULevelSequence* UTakeRecorderSources::FindExistingSubSequence(const ULevelSequence* InRootSequence, const FString& InSubSequenceAssetName)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderSources::FindExistingSubSequence);
 	if (const UMovieSceneSubTrack* SubTrack = InRootSequence->GetMovieScene()->FindTrack<UMovieSceneSubTrack>())
 	{
 		// Look at each section in the track to see if it has the same name as our new SubSequence name.
@@ -905,6 +922,7 @@ ULevelSequence* UTakeRecorderSources::FindExistingSubSequence(const ULevelSequen
 ULevelSequence* UTakeRecorderSources::CreateSubSequenceForSource(ULevelSequence* InRootSequence, const FString& SubSequenceTrackName,
 	const FString& SubSequenceAssetName, const FTakeRecorderSourcesSettings& InSettings)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderSources::CreateSubSequenceForSource);
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
 
 	// We want to sanitize the object names because sometimes they come from names with spaces and other invalid characters in them.
@@ -983,6 +1001,7 @@ ULevelSequence* UTakeRecorderSources::CreateSubSequenceForSource(ULevelSequence*
 
 UMovieSceneFolder* UTakeRecorderSources::AddFolderForSource(const UTakeRecorderSource* InSource, UMovieScene* InMovieScene)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderSources::AddFolderForSource);
 	check(InSource);
 	check(InMovieScene);
 
@@ -1034,6 +1053,7 @@ UMovieSceneFolder* UTakeRecorderSources::AddFolderForSource(const UTakeRecorderS
 
 void UTakeRecorderSources::RemoveRedundantTracks()
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderSources::RemoveRedundantTracks);
 	TArray<FGuid> ReferencedBindings;
 	for (auto SourceSubSequence : SourceSubSequenceMap)
 	{
@@ -1106,6 +1126,7 @@ void UTakeRecorderSources::RemoveRedundantTracks()
 
 int32 UTakeRecorderSources::RenderStatTakeSources(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation, const FRotator* ViewRotation)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderSources::RenderStatTakeSources);
 	check(GEngine);
 	UFont* Font = FPlatformProperties::SupportsWindowedMode() ? GEngine->GetSmallFont() : GEngine->GetMediumFont();
 	const int32 RowHeight = FMath::TruncToInt(Font->GetMaxCharHeight());

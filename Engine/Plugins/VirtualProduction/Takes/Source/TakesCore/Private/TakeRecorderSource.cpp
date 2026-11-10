@@ -4,6 +4,7 @@
 #include "Styling/SlateIconFinder.h"
 #include "MovieSceneSequenceID.h"
 #include "TakeRecorderSources.h"
+#include "Trace/TakeSourcesTracing.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderSource)
 
@@ -55,6 +56,7 @@ bool UTakeRecorderSource::IsPaused() const
 
 bool UTakeRecorderSource::PauseRecording()
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderSource::PauseRecording);
 	if (IsPaused())
 	{
 		return true;
@@ -85,6 +87,7 @@ bool UTakeRecorderSource::PauseRecording()
 
 bool UTakeRecorderSource::ResumeRecording()
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderSource::ResumeRecording);
 	// We do not check pausability or whether the source is enabled here, so that a change to either after it was paused cannot
 	// leave it stuck in a paused state. We therefore simply check the paused state.
 	if (!IsPaused())

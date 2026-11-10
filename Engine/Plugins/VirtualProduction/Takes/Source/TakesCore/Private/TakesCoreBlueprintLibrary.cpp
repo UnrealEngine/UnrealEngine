@@ -2,6 +2,7 @@
 
 #include "TakesCoreBlueprintLibrary.h"
 #include "TakeMetaData.h"
+#include "Trace/TakesCoreTracing.h"
 #include "LevelSequence.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 
@@ -15,6 +16,7 @@ namespace
 
 int32 UTakesCoreBlueprintLibrary::ComputeNextTakeNumber(const FString& Slate)
 {
+	UE_SCOPED_TAKESCORE_TRACE(UTakesCoreBlueprintLibrary::ComputeNextTakeNumber);
 	int32 MaxTake = 0;
 
 	for (const FAssetData& Asset : FindTakes(Slate))
@@ -33,6 +35,7 @@ int32 UTakesCoreBlueprintLibrary::ComputeNextTakeNumber(const FString& Slate)
 
 TArray<FAssetData> UTakesCoreBlueprintLibrary::FindTakes(const FString& Slate, int32 TakeNumber)
 {
+	UE_SCOPED_TAKESCORE_TRACE(UTakesCoreBlueprintLibrary::FindTakes);
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName).Get();
 
 	FARFilter Filter;

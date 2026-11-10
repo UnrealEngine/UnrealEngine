@@ -7,6 +7,7 @@
 #include "MovieSceneTakeSection.h"
 #include "MovieSceneTakeTrack.h"
 #include "TakeMetaData.h"
+#include "Trace/TakesCoreTracing.h"
 #include "Channels/MovieSceneFloatChannel.h"
 #include "Curves/RealCurve.h"
 
@@ -15,6 +16,7 @@ namespace UE::TakesCore
 void ProcessRecordedTimes(ULevelSequence* InSequence, UMovieSceneTakeTrack* TakeTrack, const TOptional<TRange<FFrameNumber>>& FrameRange,
 	const FArrayOfRecordedTimePairs& RecordedTimes)
 {
+	UE_SCOPED_TAKESCORE_TRACE(TakesCore::ProcessRecordedTimes);
 	check(TakeTrack);
 	UMovieScene* MovieScene = InSequence->GetMovieScene();
 
@@ -81,6 +83,7 @@ FTimecodeExtractionData ExtractIntoTimecodeArrays(
 	ETimecodeExtractionFlags InFlags
 	)
 {
+	UE_SCOPED_TAKESCORE_TRACE(TakesCore::ExtractIntoTimecodeArrays);
 	const int32 Num = InRecordedTimes.Num();
 	const auto Reserve = [InFlags, Num](auto& Array, ETimecodeExtractionFlags RequiredFlag)
 	{

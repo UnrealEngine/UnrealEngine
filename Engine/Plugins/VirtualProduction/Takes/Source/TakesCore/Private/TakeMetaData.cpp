@@ -12,6 +12,7 @@
 #include "TakePreset.h"
 #include "TakesCoreBlueprintLibrary.h"
 #include "TakesCoreLog.h"
+#include "Trace/TakesCoreTracing.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/Package.h"
 #include "Utils/NamingTokenUtils.h"
@@ -63,6 +64,7 @@ UTakeMetaData* UTakeMetaData::GetConfigInstance()
 
 UTakeMetaData* UTakeMetaData::CreateFromDefaults(UObject* Outer, FName Name)
 {
+	UE_SCOPED_TAKESCORE_TRACE(UTakeMetaData::CreateFromDefaults);
 	if (Name != NAME_None)
 	{
 		check(!FindObject<UObject>(Outer, *Name.ToString()));
@@ -144,6 +146,7 @@ void UTakeMetaData::Unlock()
 
 FString UTakeMetaData::GenerateAssetPath(const FString& PathFormatString, UTakeRecorderNamingTokensContext* InContext) const
 {
+	UE_SCOPED_TAKESCORE_TRACE(UTakeMetaData::GenerateAssetPath);
 	const FNamingTokenResultData Result = ProcessTokens(FText::FromString(PathFormatString), InContext);
 	return Result.EvaluatedText.ToString();
 }
@@ -151,6 +154,7 @@ FString UTakeMetaData::GenerateAssetPath(const FString& PathFormatString, UTakeR
 bool UTakeMetaData::TryGenerateRootAssetPath(const FString& PathFormatString, FString& OutGeneratedAssetPath,
 	FText* OutErrorMessage, UTakeRecorderNamingTokensContext* InContext) const
 {
+	UE_SCOPED_TAKESCORE_TRACE(UTakeMetaData::TryGenerateRootAssetPath);
 	const FString TakeNameToken = TEXT("takeName");
 	if (UE::NamingTokens::Utils::IsTokenInString(TakeNameToken, PathFormatString))
 	{
@@ -170,6 +174,7 @@ bool UTakeMetaData::TryGenerateRootAssetPath(const FString& PathFormatString, FS
 
 FNamingTokenResultData UTakeMetaData::ProcessTokens(const FText& InText, UTakeRecorderNamingTokensContext* InContext) const
 {
+	UE_SCOPED_TAKESCORE_TRACE(UTakeMetaData::ProcessTokens);
 	if (!ensure(GEngine))
 	{
 		return FNamingTokenResultData();

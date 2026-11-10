@@ -2,6 +2,7 @@
 
 #include "TakeRecorderSourceProperty.h"
 #include "Algo/Accumulate.h"
+#include "Trace/TakesCoreTracing.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderSourceProperty)
 
@@ -21,6 +22,7 @@ void UActorRecorderPropertyMap::PostEditChangeProperty(struct FPropertyChangedEv
 
 void UActorRecorderPropertyMap::UpdateCachedValues()
 {
+	UE_SCOPED_TAKESCORE_TRACE(UActorRecorderPropertyMap::UpdateCachedValues);
 	for (UActorRecorderPropertyMap* Child: Children)
 	{
 		Child->Parent = this;
@@ -46,6 +48,7 @@ int32 UActorRecorderPropertyMap::NumberOfPropertiesRecordedOnThis() const
 
 void UActorRecorderPropertyMap::ChildChanged()
 {
+	UE_SCOPED_TAKESCORE_TRACE(UActorRecorderPropertyMap::ChildChanged);
 	RecordingInfo = {NumberOfPropertiesRecordedOnThis(), NumberOfComponentsRecordedOnThis()};
 	for (UActorRecorderPropertyMap* Child: Children)
 	{

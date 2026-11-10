@@ -18,6 +18,7 @@
 #include "Tracks/MovieSceneCameraCutTrack.h"
 #include "UObject/SavePackage.h"
 #include "ITakeRecorderSourcesManager.h"
+#include "Trace/TakesCoreTracing.h"
 #include "MovieSceneCommonHelpers.h"
 #include "Bindings/MovieSceneSpawnableBinding.h"
 #include "MovieSceneBindingReferences.h"
@@ -191,6 +192,7 @@ UWorld* GetFirstPIEWorld()
 
 void ClampPlaybackRangeToEncompassAllSections(UMovieScene* InMovieScene, bool bUpperBoundOnly)
 {
+	UE_SCOPED_TAKESCORE_TRACE(TakesUtils::ClampPlaybackRangeToEncompassAllSections);
 	check(InMovieScene);
 
 	TOptional < TRange<FFrameNumber> > PlayRange;
@@ -228,6 +230,7 @@ void ClampPlaybackRangeToEncompassAllSections(UMovieScene* InMovieScene, bool bU
 
 void ResetViewAndWorkRange(UMovieScene* InMovieScene)
 {
+	UE_SCOPED_TAKESCORE_TRACE(TakesUtils::ResetViewAndWorkRange);
 	TRange<FFrameNumber> PlayRange = InMovieScene->GetPlaybackRange();
 
 	// Initialize the working and view range with a little bit more space
@@ -245,6 +248,7 @@ void ResetViewAndWorkRange(UMovieScene* InMovieScene)
 
 void CleanupExternalReferences(UObject* InObject, UPackage* InPackage)
 {
+	UE_SCOPED_TAKESCORE_TRACE(TakesUtils::CleanupExternalReferences);
 	// We want to remove any external references before calling package save because those references will
 	// prevent users from saving because of checks in the package save system. 
 	// FArchiveReplaceOrClearExternalReferences handles recursively serializing subobjects, such as components.
@@ -260,6 +264,7 @@ void CleanupExternalReferences(UObject* InObject)
 	
 void SaveAsset(UObject* InObject, bool bAlwaysKeepExternalReferences)
 {
+	UE_SCOPED_TAKESCORE_TRACE(TakesUtils::SaveAsset);
 	if (!InObject)
 	{
 		return;
@@ -332,6 +337,7 @@ void SaveAsset(UObject* InObject, bool bAlwaysKeepExternalReferences)
 
 void CreateCameraCutTrack(ULevelSequence* LevelSequence, const FGuid& RecordedCameraGuid, const FMovieSceneSequenceID& SequenceID, const TRange<FFrameNumber>& InRange)
 {
+	UE_SCOPED_TAKESCORE_TRACE(TakesUtils::CreateCameraCutTrack);
 	if (!RecordedCameraGuid.IsValid() || !LevelSequence)
 	{
 		return;
@@ -383,6 +389,7 @@ UWorld* DiscoverSourceWorld()
 #if WITH_EDITOR
 TSharedPtr<ISequencer> OpenSequencer(ULevelSequence* LevelSequence, FText* OutError)
 {
+	UE_SCOPED_TAKESCORE_TRACE(TakesUtils::OpenSequencer);
 	TSharedPtr<ISequencer> Sequencer;
 	if ( GEditor != nullptr )
 	{
@@ -418,6 +425,7 @@ FQualifiedFrameTime GetRecordTime(TSharedPtr<ISequencer> Sequencer, ULevelSequen
 
 TSharedPtr<const UE::MovieScene::FSharedPlaybackState> FindSequencerSharedPlaybackState(ULevelSequence* LevelSequence)
 {
+	UE_SCOPED_TAKESCORE_TRACE(TakesUtils::FindSequencerSharedPlaybackState);
 	if (GEditor != nullptr)
 	{
 		if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
@@ -439,6 +447,7 @@ TSharedPtr<const UE::MovieScene::FSharedPlaybackState> FindSequencerSharedPlayba
 FQualifiedFrameTime GetRecordTime(ULevelSequence* SequenceAsset,
 	const FTimecode& TimecodeAtStart, bool bStartAtCurrentTimecode, float TimeDilation)
 {
+	UE_SCOPED_TAKESCORE_TRACE(TakesUtils::GetRecordTime);
 	FQualifiedFrameTime RecordTime;
 
 	if (SequenceAsset)
@@ -471,6 +480,7 @@ FQualifiedFrameTime GetRecordTime(ULevelSequence* SequenceAsset,
 
 FGuid ResolveActorFromSequence(const AActor* InActor, const ULevelSequence* CurrentSequence)
 {
+	UE_SCOPED_TAKESCORE_TRACE(TakesUtils::ResolveActorFromSequence);
 	UMovieScene* MovieScene = CurrentSequence->GetMovieScene();
 
 	// Look through all Possessables in the sequence to see if there's one with the same name as the actor. We purposely do not look at 
@@ -498,6 +508,7 @@ FGuid ResolveActorFromSequence(const AActor* InActor, const ULevelSequence* Curr
 
 FGuid ResolveActorFromSequence(const AActor* InActor, const ULevelSequence* CurrentSequence, TSharedPtr<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState)
 {
+	UE_SCOPED_TAKESCORE_TRACE(TakesUtils::ResolveActorFromSequence_WithPlaybackState);
 	if (InActor == nullptr || CurrentSequence == nullptr)
 	{
 		return FGuid();
@@ -558,6 +569,7 @@ bool IsSourcePossessable(const UTakeRecorderSource* InSource)
 
 bool DoesTrackHaveAnyKeys(UMovieSceneTrack& Track)
 {
+	UE_SCOPED_TAKESCORE_TRACE(TakesUtils::DoesTrackHaveAnyKeys);
 	for (UMovieSceneSection* Section : Track.GetAllSections())
 	{
 		if (!Section)
