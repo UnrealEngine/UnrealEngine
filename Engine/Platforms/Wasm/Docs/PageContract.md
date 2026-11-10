@@ -318,8 +318,11 @@ Notes:
 Wasm builds use emscripten 6.0.10 (emsdk). The editor (Platforms menu, Launch On) and UBT look for it in the same order:
 `WASM_EMSDK_ROOT`, then `EMSDK`, then `$(UE_SDKS_ROOT)/HostWin64/Wasm/6.0.10` (an AutoSDK folder; the emsdk is that folder or
 its `Emscripten` subfolder, whichever holds `.emscripten`).
-To install one: clone emsdk, run `emsdk install 6.0.10` and `emsdk activate 6.0.10`, and set `WASM_EMSDK_ROOT` to that
-folder (restart the editor so it sees the variable).
+To install one: clone emsdk and run `emsdk install 6.0.10`, then either `emsdk activate 6.0.10 --permanent` (on Windows: writes
+`EMSDK` to your user environment) or `emsdk activate 6.0.10` with `WASM_EMSDK_ROOT` set to that folder (if `EMSDK` names another
+emscripten version for other projects). If you use AutoSDK: sync `Host<OS>/Wasm/6.0.10` and leave `WASM_EMSDK_ROOT` and
+`EMSDK` unset, since either one turns off the AutoSDK setup script. Restart the editor so it sees the change; on Mac and Linux, start the editor from a terminal that ran `source ./emsdk_env.sh` (or exported `WASM_EMSDK_ROOT`)
+([GettingStarted.md](GettingStarted.md#install-emscripten), section 2).
 
 ## Launch on Web
 
