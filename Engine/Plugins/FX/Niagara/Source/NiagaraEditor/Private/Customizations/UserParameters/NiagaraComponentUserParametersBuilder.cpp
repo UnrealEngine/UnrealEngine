@@ -110,6 +110,7 @@ public:
 			{
 				PropertyHandle->NotifyPreChange();
 			}
+			bPreChangePending = true;
 		}
 	}
 
@@ -131,15 +132,21 @@ public:
 			return;
 		}
 		
-		FScopedTransaction ScopedTransaction(FNiagaraUserParameterNodeBuilder::ChangedUserParameterTransactionText);
-		
-		bool bCancelTransaction = true;
-		// with 'BroadcastValueChangesPerKey' enabled, this function can get called even when just clicking in or out of the value without modifying it. We don't want that to create a transaction.
-		if(FMemory::Memcmp(DisplayData->GetStructMemory(), ParameterEditorData.GetMemory(), DisplayStruct->GetStructureSize()) != 0)
+		if(FMemory::Memcmp(DisplayData->GetStructMemory(), ParameterEditorData.GetMemory(), DisplayStruct->GetStructureSize()) == 0)
 		{
-			bCancelTransaction = false;
-		    Component->Modify();
+			if (bPreChangePending)
+			{
+				for (TSharedPtr<IPropertyHandle> PropertyHandle : OverridePropertyHandles)
+				{
+					PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
+				}
+				bPreChangePending = false;
+			}
+			return;
 		}
+
+		FScopedTransaction ScopedTransaction(FNiagaraUserParameterNodeBuilder::ChangedUserParameterTransactionText);
+		Component->Modify();
 
 		ParameterValue.SetBytes(ParameterEditorData.GetMemory(), DisplayStruct->GetStructureSize());
 
@@ -148,11 +155,6 @@ public:
 		// NotifyPostChange will trigger 'OnParameterPostChange', actually setting up the override on the component & calling NotifyPostChange on the override handles, triggering PostEditChangeProperty on the component
 		DisplayDataPropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
 		DisplayDataPropertyHandle->NotifyFinishedChangingProperties();
-		
-		if(bCancelTransaction == true)
-		{
-			ScopedTransaction.Cancel();
-		}
 	}
 	
 	void OnParameterPostChange(const FPropertyChangedEvent& PropertyChangedEvent)
@@ -183,6 +185,7 @@ public:
 			{
 				PropertyHandle->NotifyPostChange(PropertyChangedEvent.ChangeType);
 			}
+			bPreChangePending = false;
 		}
 	}
 
@@ -262,6 +265,7 @@ private:
 	FNiagaraVariant ParameterValue;
 	FSimpleDelegate OnRebuild;
 	bool bResettingToDefault;
+	bool bPreChangePending = false;
 	TSharedPtr<SNiagaraParameterEditor> ParameterEditor;
 	TSharedPtr<FStructOnScope> DisplayData;
 	TSharedPtr<IPropertyHandle> DisplayDataPropertyHandle;
