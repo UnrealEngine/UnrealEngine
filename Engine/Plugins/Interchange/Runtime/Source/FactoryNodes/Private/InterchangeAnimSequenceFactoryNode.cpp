@@ -48,6 +48,18 @@ namespace UE::Interchange
 		return AttributeKey;
 	}
 
+	const FAttributeKey& FAnimSequenceNodeStaticData::GetSceneNodeAnimationAttributeNodeUidsKey()
+	{
+		static FAttributeKey AttributeKey(TEXT("__SceneNodeAnimationAttributeNodeUids__"));
+		return AttributeKey;
+	}
+
+	const FAttributeKey& FAnimSequenceNodeStaticData::GetSceneNodeAnimationAttributeNamesKey()
+	{
+		static FAttributeKey AttributeKey(TEXT("__SceneNodeAnimationAttributeNames__"));
+		return AttributeKey;
+	}
+
 	const FAttributeKey& FAnimSequenceNodeStaticData::GetSceneNodeAnimationPayloadKeyUidMapKey()
 	{
 		static FAttributeKey AttributeKey(TEXT("__SceneNodeAnimationPayloadKeyUidMap__"));
@@ -80,6 +92,8 @@ UInterchangeAnimSequenceFactoryNode::UInterchangeAnimSequenceFactoryNode()
 	AnimatedAttributeCurveNames.Initialize(Attributes, UE::Interchange::FAnimSequenceNodeStaticData::GetAnimatedAttributeCurveNamesKey().ToString());
 	AnimatedAttributeStepCurveNames.Initialize(Attributes, UE::Interchange::FAnimSequenceNodeStaticData::GetAnimatedAttributeStepCurveNamesKey().ToString());
 	AnimatedMaterialCurveSuffixes.Initialize(Attributes, UE::Interchange::FAnimSequenceNodeStaticData::GetAnimatedMaterialCurveSuffixesKey().ToString());
+	SceneNodeAnimationAttributeNodeUids.Initialize(Attributes, UE::Interchange::FAnimSequenceNodeStaticData::GetSceneNodeAnimationAttributeNodeUidsKey().ToString());
+	SceneNodeAnimationAttributeNames.Initialize(Attributes, UE::Interchange::FAnimSequenceNodeStaticData::GetSceneNodeAnimationAttributeNamesKey().ToString());
 
 	SceneNodeAnimationPayLoadKeyUidMap.Initialize(Attributes.ToSharedRef(), UE::Interchange::FAnimSequenceNodeStaticData::GetSceneNodeAnimationPayloadKeyUidMapKey().ToString());
 	SceneNodeAnimationPayLoadKeyTypeMap.Initialize(Attributes.ToSharedRef(), UE::Interchange::FAnimSequenceNodeStaticData::GetSceneNodeAnimationPayloadKeyTypeMapKey().ToString());
@@ -147,6 +161,24 @@ FString UInterchangeAnimSequenceFactoryNode::GetKeyDisplayName(const UE::Interch
 	else if (KeyDisplayName.StartsWith(UE::Interchange::FAnimSequenceNodeStaticData::GetAnimatedMaterialCurveSuffixesKey().ToString()))
 	{
 		return KeyDisplayName = UE::Interchange::BuildDisplayNameForArrayKey(TEXT("Animated Material Curve Suffixes Index "), KeyDisplayName);
+	}
+	else if (NodeAttributeKey == UE::Interchange::FAnimSequenceNodeStaticData::GetSceneNodeAnimationAttributeNodeUidsKey())
+	{
+		KeyDisplayName = TEXT("Scene Node Animation Attribute Node Uids Count");
+		return KeyDisplayName;
+	}
+	else if (KeyDisplayName.StartsWith(UE::Interchange::FAnimSequenceNodeStaticData::GetSceneNodeAnimationAttributeNodeUidsKey().ToString()))
+	{
+		return KeyDisplayName = UE::Interchange::BuildDisplayNameForArrayKey(TEXT("Scene Node Animation Attribute Node Uids Index "), KeyDisplayName);
+	}
+	else if (NodeAttributeKey == UE::Interchange::FAnimSequenceNodeStaticData::GetSceneNodeAnimationAttributeNamesKey())
+	{
+		KeyDisplayName = TEXT("Scene Node Animation Attribute Names Count");
+		return KeyDisplayName;
+	}
+	else if (KeyDisplayName.StartsWith(UE::Interchange::FAnimSequenceNodeStaticData::GetSceneNodeAnimationAttributeNamesKey().ToString()))
+	{
+		return KeyDisplayName = UE::Interchange::BuildDisplayNameForArrayKey(TEXT("Scene Node Animation Attribute Names Index "), KeyDisplayName);
 	}
 	else if (NodeAttributeKey == UE::Interchange::FAnimSequenceNodeStaticData::GetSceneNodeAnimationPayloadKeyUidMapKey())
 	{
@@ -285,6 +317,11 @@ FString UInterchangeAnimSequenceFactoryNode::GetAttributeCategory(const UE::Inte
 	else if (NodeAttributeKeyString.StartsWith(UE::Interchange::FAnimSequenceNodeStaticData::GetAnimatedMaterialCurveSuffixesKey().ToString()))
 	{
 		return TEXT("Animated Material Curve Suffixes");
+	}
+	else if (NodeAttributeKeyString.StartsWith(UE::Interchange::FAnimSequenceNodeStaticData::GetSceneNodeAnimationAttributeNodeUidsKey().ToString())
+		|| NodeAttributeKeyString.StartsWith(UE::Interchange::FAnimSequenceNodeStaticData::GetSceneNodeAnimationAttributeNamesKey().ToString()))
+	{
+		return TEXT("Scene Node Animation Attributes");
 	}
 	else if (NodeAttributeKeyString.StartsWith(UE::Interchange::FAnimSequenceNodeStaticData::GetSceneNodeAnimationPayloadKeyUidMapKey().ToString())
 		|| NodeAttributeKeyString.StartsWith(UE::Interchange::FAnimSequenceNodeStaticData::GetSceneNodeAnimationPayloadKeyTypeMapKey().ToString()))
@@ -538,6 +575,29 @@ bool UInterchangeAnimSequenceFactoryNode::SetAnimatedAttributeStepCurveName(cons
 bool UInterchangeAnimSequenceFactoryNode::RemoveAnimatedAttributeStepCurveName(const FString& AttributeStepCurveName)
 {
 	return AnimatedAttributeStepCurveNames.RemoveItem(AttributeStepCurveName);
+}
+
+int32 UInterchangeAnimSequenceFactoryNode::GetSceneNodeAnimationAttributesCount() const
+{
+	return SceneNodeAnimationAttributeNodeUids.GetCount();
+}
+
+void UInterchangeAnimSequenceFactoryNode::GetSceneNodeAnimationAttributes(TArray<FString>& OutSceneNodeUids, TArray<FString>& OutAttributeNames) const
+{
+	SceneNodeAnimationAttributeNodeUids.GetItems(OutSceneNodeUids);
+	SceneNodeAnimationAttributeNames.GetItems(OutAttributeNames);
+	//SetSceneNodeAnimationAttribute adds to both arrays together
+	if (!ensure(OutSceneNodeUids.Num() == OutAttributeNames.Num()))
+	{
+		const int32 PairCount = FMath::Min(OutSceneNodeUids.Num(), OutAttributeNames.Num());
+		OutSceneNodeUids.SetNum(PairCount);
+		OutAttributeNames.SetNum(PairCount);
+	}
+}
+
+bool UInterchangeAnimSequenceFactoryNode::SetSceneNodeAnimationAttribute(const FString& SceneNodeUid, const FString& AttributeName)
+{
+	return SceneNodeAnimationAttributeNodeUids.AddItem(SceneNodeUid) && SceneNodeAnimationAttributeNames.AddItem(AttributeName);
 }
 
 

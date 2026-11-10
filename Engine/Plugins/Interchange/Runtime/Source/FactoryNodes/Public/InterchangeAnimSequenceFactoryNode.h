@@ -24,6 +24,8 @@ namespace UE::Interchange
 		static UE_API const FAttributeKey& GetAnimatedAttributeCurveNamesKey();
 		static UE_API const FAttributeKey& GetAnimatedAttributeStepCurveNamesKey();
 		static UE_API const FAttributeKey& GetAnimatedMaterialCurveSuffixesKey();
+		static UE_API const FAttributeKey& GetSceneNodeAnimationAttributeNodeUidsKey();
+		static UE_API const FAttributeKey& GetSceneNodeAnimationAttributeNamesKey();
 		static UE_API const FAttributeKey& GetSceneNodeAnimationPayloadKeyUidMapKey();
 		static UE_API const FAttributeKey& GetSceneNodeAnimationPayloadKeyTypeMapKey();
 		static UE_API const FAttributeKey& GetMorphTargetNodePayloadKeyUidMapKey();
@@ -248,7 +250,11 @@ public:
 	 * Attribute curve API Begin
 	 * 
 	 * Note - Attribute curve payload information can be retrieve via the UInterchangeUserDefinedAttributesAPI.
-	 *        Attribute curves are import has float FRichCurve
+	 *        Each attribute curve name is imported as a float FRichCurve, from the attribute of that name on every skeleton node.
+	 *        Its keys are shifted so that the first one is at time 0.
+	 *        A name can also be an attribute step curve name: the attribute is then imported both ways.
+	 *        The animation payload type the translator set for an attribute only says how its payload is decoded.
+	 *        Neither name list applies to an attribute added through the scene node Animation Attribute API.
 	 */
 
 	 /** Return the number of animated attribute curve names this anim sequence drives. Curves are FRichCurve of type float. */
@@ -329,8 +335,12 @@ public:
 	 * Attribute step curve API Begin
 	 * 
 	 * Note - Attribute step curve payload information can be retrieved via the UInterchangeUserDefinedAttributesAPI.
-	 *        Imported attribute step curves have a TArray<float> for the key times and a TArray<ValueType> for the values.
-	 *        Supported value type are: int32, float, FString.
+	 *        Each attribute step curve name is imported as a typed Animation Attribute on its bone, from the animated attribute of
+	 *        that name on every skeleton node: integer values (bool included) as int32, decimal values as float, strings as FString.
+	 *        Its keys are shifted so that the first one is at time 0, as attribute curves are.
+	 *        A name can also be an attribute curve name: the attribute is then imported both ways.
+	 *        The animation payload type the translator set for an attribute only says how its payload is decoded.
+	 *        Neither name list applies to an attribute added through the scene node Animation Attribute API.
 	 */
 
 	 /** Return the number of animated attribute step curve names this anim sequence drives. */
@@ -355,6 +365,36 @@ public:
 
 	/**
 	 * Attribute step curve API End
+	 *********************************************************************************************************/
+
+
+
+	/*********************************************************************************************************
+	 * Scene node Animation Attribute API Begin
+	 *
+	 * Note - A user-defined attribute of one skeleton node, imported as an Animation Attribute on that node's bone and as nothing
+	 *        else: integer values (bool included) as int32, decimal values as float, strings as FString.
+	 *        An animated attribute is imported from its animation payload, with its keys shifted so that the first one is at time 0.
+	 *        An attribute without an animation payload is imported as a single key at time 0 holding its value.
+	 *        Other value types, and integer values that don't fit in an int32, can't be imported.
+	 *        Unlike the attribute curve and step curve names, which apply to every skeleton node that has an attribute of that
+	 *        name, an entry applies to one skeleton node, and neither name list applies to that node's attribute.
+	 */
+
+	/** Return the number of scene node Animation Attributes this anim sequence imports. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimSequence")
+	UE_API int32 GetSceneNodeAnimationAttributesCount() const;
+
+	/** Get all scene node Animation Attributes, as the uids of their skeleton nodes and their attribute names, at the same index in both arrays. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimSequence")
+	UE_API void GetSceneNodeAnimationAttributes(TArray<FString>& OutSceneNodeUids, TArray<FString>& OutAttributeNames) const;
+
+	/** Import the user-defined attribute of the specified name on the specified skeleton node as an Animation Attribute only. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimSequence")
+	UE_API bool SetSceneNodeAnimationAttribute(const FString& SceneNodeUid, const FString& AttributeName);
+
+	/**
+	 * Scene node Animation Attribute API End
 	 *********************************************************************************************************/
 
 
@@ -457,6 +497,8 @@ private:
 	UE::Interchange::TArrayAttributeHelper<FString> AnimatedAttributeCurveNames;
 	UE::Interchange::TArrayAttributeHelper<FString> AnimatedAttributeStepCurveNames;
 	UE::Interchange::TArrayAttributeHelper<FString> AnimatedMaterialCurveSuffixes;
+	UE::Interchange::TArrayAttributeHelper<FString> SceneNodeAnimationAttributeNodeUids;
+	UE::Interchange::TArrayAttributeHelper<FString> SceneNodeAnimationAttributeNames;
 
 	UE::Interchange::TMapAttributeHelper<FString, FString>	SceneNodeAnimationPayLoadKeyUidMap;
 	UE::Interchange::TMapAttributeHelper<FString, uint8>	SceneNodeAnimationPayLoadKeyTypeMap;

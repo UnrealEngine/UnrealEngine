@@ -1102,6 +1102,11 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 
 		const TArray<FString> CustomAttributeNamesToImport = UAnimationSettings::Get()->GetBoneCustomAttributeNamesToImport();
 
+		//Route the user-defined attributes like the Legacy FBX importer (FFbxImporter::ImportAnimationCustomAttribute): the attributes
+		// the project's Animation settings name, or all the attributes of a bone they name, become Animation Attributes on their bone,
+		// constant ones included; the other animated attributes become float curves.
+		//The curve type the translator set for an attribute only says how its payload is encoded, which the factory decodes either way,
+		// so it decides where an attribute goes only when the project settings don't.
 		BaseNodeContainer->IterateNodeChildren(RootJointUid, [&AnimSequenceFactoryNode, &CustomAttributeNamesToImport](const UInterchangeBaseNode* Node)
 			{
 				//Accept any skeleton scene node (UInterchangeTransformNode), not just UInterchangeBoneNode: 
@@ -1117,40 +1122,45 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 					UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttributeInfos(JointNode, AttributeInfos);
 					for (const FInterchangeUserDefinedAttributeInfo& AttributeInfo : AttributeInfos)
 					{
-						if (AttributeInfo.PayloadKey.IsSet())
+						if (bImportAllAttributesOnBone || CustomAttributeNamesToImport.Contains(AttributeInfo.Name))
 						{
-							bool bDecimalType = AttributeInfo.Type == EAttributeTypes::Float ||
+							//Recorded for this node: the name lists apply to every bone that has an attribute of that name, including bones the settings don't name
+							AnimSequenceFactoryNode->SetSceneNodeAnimationAttribute(JointNode->GetUniqueID(), AttributeInfo.Name);
+							continue;
+						}
+
+						if (!AttributeInfo.PayloadKey.IsSet())
+						{
+							continue;
+						}
+
+						EInterchangeAnimationPayLoadType AnimationPayloadType = EInterchangeAnimationPayLoadType::NONE;
+						if (JointNode->GetAnimationCurveTypeForCurveName(AttributeInfo.Name, AnimationPayloadType))
+						{
+							if (AnimationPayloadType == EInterchangeAnimationPayLoadType::CURVE)
+							{
+								AnimSequenceFactoryNode->SetAnimatedAttributeCurveName(AttributeInfo.Name);
+							}
+							else if (AnimationPayloadType == EInterchangeAnimationPayLoadType::STEPCURVE)
+							{
+								//Stepped keys are imported as an Animation Attribute, plus a float curve when the values are numbers
+								AnimSequenceFactoryNode->SetAnimatedAttributeStepCurveName(AttributeInfo.Name);
+								if (AttributeInfo.Type != EAttributeTypes::String)
+								{
+									AnimSequenceFactoryNode->SetAnimatedAttributeCurveName(AttributeInfo.Name);
+								}
+							}
+						}
+						else
+						{
+							//Material attribute curve
+							const bool bDecimalType = AttributeInfo.Type == EAttributeTypes::Float ||
 								AttributeInfo.Type == EAttributeTypes::Float16 ||
 								AttributeInfo.Type == EAttributeTypes::Double;
-
-							const bool bForceImportBoneCustomAttribute = CustomAttributeNamesToImport.Contains(AttributeInfo.Name);
-							
-							EInterchangeAnimationPayLoadType AnimationPayloadType = EInterchangeAnimationPayLoadType::NONE;
-							if (JointNode->GetAnimationCurveTypeForCurveName(AttributeInfo.Name, AnimationPayloadType))
+							if (bDecimalType)
 							{
-								if (AnimationPayloadType == EInterchangeAnimationPayLoadType::CURVE)
-								{
-									AnimSequenceFactoryNode->SetAnimatedAttributeCurveName(AttributeInfo.Name);
-								}
-								else if (AnimationPayloadType == EInterchangeAnimationPayLoadType::STEPCURVE)
-								{
-									AnimSequenceFactoryNode->SetAnimatedAttributeStepCurveName(AttributeInfo.Name);
-								}
+								AnimSequenceFactoryNode->SetAnimatedAttributeCurveName(AttributeInfo.Name);
 							}
-							else
-							{
-								//Material attribute curve
-								if (!bImportAllAttributesOnBone && bDecimalType && !bForceImportBoneCustomAttribute)
-								{
-									AnimSequenceFactoryNode->SetAnimatedAttributeCurveName(AttributeInfo.Name);
-								}
-								else if (bForceImportBoneCustomAttribute || bImportAllAttributesOnBone)
-								{
-									AnimSequenceFactoryNode->SetAnimatedAttributeStepCurveName(AttributeInfo.Name);
-								}
-							}
-
-							
 						}
 					}
 				}

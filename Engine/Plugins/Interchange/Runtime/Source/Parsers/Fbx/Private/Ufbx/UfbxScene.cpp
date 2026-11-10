@@ -515,7 +515,8 @@ namespace UE::Interchange::Private
 										AnimTrackNode->SetCustomPropertyTrack(PropertyTrack);
 									}
 
-									TransformNode->SetAnimationCurveTypeForCurveName(CurveName, PayloadType);
+									//Keyed by the name ConvertProperty gives the user-defined attribute, which is what the pipeline and factory look it up by
+									TransformNode->SetAnimationCurveTypeForCurveName(Convert::ToUnrealString(Prop.name), PayloadType);
 								}
 							}
 							break;

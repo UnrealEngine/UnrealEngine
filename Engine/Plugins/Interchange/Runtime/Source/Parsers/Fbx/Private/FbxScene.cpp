@@ -486,7 +486,8 @@ namespace UE
 									AddAnimationTrackNode(PropertyTrack, CurveNodeName, *PayloadKey, PayloadType);
 								}
 
-								UnrealNode->SetAnimationCurveTypeForCurveName(CurveNodeName, PayloadType);
+								//Keyed by the name ProcessCustomAttribute gives the user-defined attribute, which is what the pipeline and factory look it up by
+								UnrealNode->SetAnimationCurveTypeForCurveName(Parser.GetFbxHelper()->GetFbxPropertyName(Property), PayloadType);
 							}
 						}
 

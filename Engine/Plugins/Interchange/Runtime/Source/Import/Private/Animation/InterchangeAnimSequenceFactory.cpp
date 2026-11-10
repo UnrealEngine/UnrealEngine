@@ -88,6 +88,15 @@ namespace UE::Interchange::Private
 		return true;
 	}
 
+	//Leaves OutRichCurve empty for a step curve whose values aren't numbers (strings)
+	bool ConvertStepCurveToRichCurve(const FInterchangeStepCurve& StepCurve, FRichCurve& OutRichCurve)
+	{
+		return ConvertToRichCurve(StepCurve.FloatKeyValues, StepCurve.KeyTimes, OutRichCurve)
+			|| ConvertToRichCurve(StepCurve.IntegerKeyValues, StepCurve.KeyTimes, OutRichCurve)
+			|| ConvertToRichCurve(StepCurve.ByteKeyValues, StepCurve.KeyTimes, OutRichCurve)
+			|| ConvertToRichCurve(StepCurve.BooleanKeyValues, StepCurve.KeyTimes, OutRichCurve);
+	}
+
 	TArray<FString> BuildPerChannelCurveNames(const FString& CurveName, int32 CurveCount, const TArray<FString>& ChannelNames)
 	{
 		TArray<FString> PerChannelNames;
@@ -203,14 +212,10 @@ namespace UE::Interchange::Private
 	}
 
 	bool CreateAttributeStepCurve(UAnimSequence* TargetSequence
-		, TArray<FInterchangeStepCurve>& StepCurves
+		, const TArray<FInterchangeStepCurve>& StepCurves
 		, const TArray<FString>& CurveNames
 		, const FString& BoneName
-		, const int32 CurveFlags
 		, const bool bDoNotImportCurveWithZero
-		, const bool bAddCurveMetadataToSkeleton
-		, const bool bIsMorphTargetCurve
-		, const bool bIsMaterialCurve
 		, const bool bShouldTransact)
 	{
 		if (!TargetSequence || StepCurves.Num() == 0 || CurveNames.Num() != StepCurves.Num())
@@ -263,10 +268,6 @@ namespace UE::Interchange::Private
 			}
 		}
 
-		TArray<FRichCurve> RichCurves;
-		TArray<FString> RichCurveNames;
-		RichCurves.Reserve(StepCurves.Num());
-
 		bool bResult = false;
 		for (int32 ChannelIdx = 0; ChannelIdx < StepCurves.Num(); ++ChannelIdx)
 		{
@@ -282,7 +283,8 @@ namespace UE::Interchange::Private
 					, FName(BoneName)
 					, TargetSequence
 					, MakeArrayView(StepCurve.KeyTimes)
-					, MakeArrayView(StepCurve.FloatKeyValues.GetValue()));
+					, MakeArrayView(StepCurve.FloatKeyValues.GetValue())
+					, bShouldTransact);
 			}
 			else if (StepCurve.IntegerKeyValues.IsSet())
 			{
@@ -290,7 +292,8 @@ namespace UE::Interchange::Private
 					, FName(BoneName)
 					, TargetSequence
 					, MakeArrayView(StepCurve.KeyTimes)
-					, MakeArrayView(StepCurve.IntegerKeyValues.GetValue()));
+					, MakeArrayView(StepCurve.IntegerKeyValues.GetValue())
+					, bShouldTransact);
 			}
 			else if (StepCurve.StringKeyValues.IsSet())
 			{
@@ -298,28 +301,146 @@ namespace UE::Interchange::Private
 					, FName(BoneName)
 					, TargetSequence
 					, MakeArrayView(StepCurve.KeyTimes)
-					, MakeArrayView(StepCurve.StringKeyValues.GetValue()));
+					, MakeArrayView(StepCurve.StringKeyValues.GetValue())
+					, bShouldTransact);
 			}
-
-			FRichCurve RichCurve;
-			bool bRichCurveConverted = ConvertToRichCurve(StepCurve.FloatKeyValues, StepCurve.KeyTimes, RichCurve)
-				|| ConvertToRichCurve(StepCurve.IntegerKeyValues, StepCurve.KeyTimes, RichCurve)
-				|| ConvertToRichCurve(StepCurve.ByteKeyValues, StepCurve.KeyTimes, RichCurve)
-				|| ConvertToRichCurve(StepCurve.BooleanKeyValues, StepCurve.KeyTimes, RichCurve);
-
-			if (bRichCurveConverted)
-			{
-				RichCurves.Add(RichCurve);
-				RichCurveNames.Add(ChannelCurveName);
-			}
-		}
-
-		if (RichCurves.Num() > 0)
-		{
-			bResult = InternalCreateCurve(TargetSequence, RichCurves, RichCurveNames, CurveFlags, bDoNotImportCurveWithZero, bAddCurveMetadataToSkeleton, bIsMorphTargetCurve, bIsMaterialCurve, bShouldTransact);
 		}
 
 		return bResult;
+	}
+
+	//The attribute an Animation Attribute is imported from. Payloads map to it by <NodeUid, PayloadUid>: an attribute name is not unique,
+	// several bones can have it.
+	struct FAttributePayloadInfo
+	{
+		FString AttributeName;
+		FString BoneName;
+		UE::Interchange::EAttributeTypes ValueType;
+	};
+
+	bool IsIntegralType(UE::Interchange::EAttributeTypes Type)
+	{
+		switch (Type)
+		{
+		case UE::Interchange::EAttributeTypes::Bool:
+		case UE::Interchange::EAttributeTypes::Int8:
+		case UE::Interchange::EAttributeTypes::Int16:
+		case UE::Interchange::EAttributeTypes::Int32:
+		case UE::Interchange::EAttributeTypes::Int64:
+		case UE::Interchange::EAttributeTypes::UInt8:
+		case UE::Interchange::EAttributeTypes::UInt16:
+		case UE::Interchange::EAttributeTypes::UInt32:
+		case UE::Interchange::EAttributeTypes::UInt64:
+			return true;
+		}
+		return false;
+	}
+
+	//Integer attributes stored as FRichCurve payloads come back as floats: round them so they import as FIntegerAnimationAttribute.
+	// Returns false, and changes nothing, when a value doesn't fit in an int32.
+	bool ConvertStepCurveValuesToIntegers(TArray<FInterchangeStepCurve>& StepCurves)
+	{
+		for (const FInterchangeStepCurve& StepCurve : StepCurves)
+		{
+			//Written so that NaN doesn't fit either
+			if (StepCurve.FloatKeyValues.IsSet() && StepCurve.FloatKeyValues.GetValue().ContainsByPredicate([](float Value)
+				{
+					return !(Value >= static_cast<double>(MIN_int32) && Value <= static_cast<double>(MAX_int32));
+				}))
+			{
+				return false;
+			}
+		}
+
+		for (FInterchangeStepCurve& StepCurve : StepCurves)
+		{
+			if (StepCurve.FloatKeyValues.IsSet())
+			{
+				TArray<int32> IntegerValues;
+				Algo::Transform(StepCurve.FloatKeyValues.GetValue(), IntegerValues, [](float Value)
+					{
+						//Not RoundToInt32: its SSE version doubles the value first, which overflows from 2^30
+						return static_cast<int32>(FMath::RoundToInt64(Value));
+					});
+				StepCurve.IntegerKeyValues = MoveTemp(IntegerValues);
+				StepCurve.FloatKeyValues.Reset();
+			}
+		}
+		return true;
+	}
+
+	template<typename IntegerType>
+	bool IsInInt32Range(IntegerType Value)
+	{
+		if constexpr (std::is_signed_v<IntegerType>)
+		{
+			return static_cast<int64>(Value) >= MIN_int32 && static_cast<int64>(Value) <= MAX_int32;
+		}
+		else
+		{
+			return static_cast<uint64>(Value) <= static_cast<uint64>(MAX_int32);
+		}
+	}
+
+	enum class EConstantAttributeKey : uint8
+	{
+		Made,
+		//The attribute has no value of the type its info says, which doesn't happen for an attribute the node lists
+		NotRead,
+		//Not an integer, a decimal or a string (vectors...)
+		UnsupportedType,
+		//An integer that doesn't fit in the int32 of FIntegerAnimationAttribute
+		IntegerOutOfRange,
+	};
+
+	//Reads a user-defined attribute stored as StoredType (the read fails on any other type) into a single key value.
+	template<typename StoredType, typename KeyType>
+	EConstantAttributeKey GetConstantKeyValue(const UInterchangeBaseNode* Node, const FString& AttributeName, TOptional<TArray<KeyType>>& OutKeyValues)
+	{
+		StoredType Value{};
+		TOptional<FString> PayloadKey;
+		if (!UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute(Node, AttributeName, Value, PayloadKey))
+		{
+			return EConstantAttributeKey::NotRead;
+		}
+		if constexpr (std::is_integral_v<StoredType>)
+		{
+			if (!IsInInt32Range(Value))
+			{
+				return EConstantAttributeKey::IntegerOutOfRange;
+			}
+		}
+		OutKeyValues = TArray<KeyType>{ static_cast<KeyType>(Value) };
+		return EConstantAttributeKey::Made;
+	}
+
+	//A non-animated attribute as a single key at time 0, typed like Legacy's ImportCustomAttributeToBone: integers (bool included)
+	// as int32, decimals as float, strings as FString.
+	EConstantAttributeKey MakeConstantStepCurve(const UInterchangeBaseNode* Node, const FInterchangeUserDefinedAttributeInfo& AttributeInfo, FInterchangeStepCurve& OutStepCurve)
+	{
+		using UE::Interchange::EAttributeTypes;
+		EConstantAttributeKey Result = EConstantAttributeKey::UnsupportedType;
+		switch (AttributeInfo.Type)
+		{
+		case EAttributeTypes::Bool: Result = GetConstantKeyValue<bool>(Node, AttributeInfo.Name, OutStepCurve.IntegerKeyValues); break;
+		case EAttributeTypes::Int8: Result = GetConstantKeyValue<int8>(Node, AttributeInfo.Name, OutStepCurve.IntegerKeyValues); break;
+		case EAttributeTypes::Int16: Result = GetConstantKeyValue<int16>(Node, AttributeInfo.Name, OutStepCurve.IntegerKeyValues); break;
+		case EAttributeTypes::Int32: Result = GetConstantKeyValue<int32>(Node, AttributeInfo.Name, OutStepCurve.IntegerKeyValues); break;
+		case EAttributeTypes::Int64: Result = GetConstantKeyValue<int64>(Node, AttributeInfo.Name, OutStepCurve.IntegerKeyValues); break;
+		case EAttributeTypes::UInt8: Result = GetConstantKeyValue<uint8>(Node, AttributeInfo.Name, OutStepCurve.IntegerKeyValues); break;
+		case EAttributeTypes::UInt16: Result = GetConstantKeyValue<uint16>(Node, AttributeInfo.Name, OutStepCurve.IntegerKeyValues); break;
+		case EAttributeTypes::UInt32: Result = GetConstantKeyValue<uint32>(Node, AttributeInfo.Name, OutStepCurve.IntegerKeyValues); break;
+		case EAttributeTypes::UInt64: Result = GetConstantKeyValue<uint64>(Node, AttributeInfo.Name, OutStepCurve.IntegerKeyValues); break;
+		case EAttributeTypes::Float16: Result = GetConstantKeyValue<FFloat16>(Node, AttributeInfo.Name, OutStepCurve.FloatKeyValues); break;
+		case EAttributeTypes::Float: Result = GetConstantKeyValue<float>(Node, AttributeInfo.Name, OutStepCurve.FloatKeyValues); break;
+		case EAttributeTypes::Double: Result = GetConstantKeyValue<double>(Node, AttributeInfo.Name, OutStepCurve.FloatKeyValues); break;
+		case EAttributeTypes::String: Result = GetConstantKeyValue<FString>(Node, AttributeInfo.Name, OutStepCurve.StringKeyValues); break;
+		}
+		if (Result == EConstantAttributeKey::Made)
+		{
+			OutStepCurve.KeyTimes = { 0.0f };
+		}
+		return Result;
 	}
 
 	void ResolveWeightsForBlendShape(const TArray<float>& InbetweenFullWeights, float InWeight, float& OutMainWeight, TArray<float>& OutInbetweenWeights)
@@ -899,12 +1020,30 @@ namespace UE::Interchange::Private
 					return false;
 				};
 
-				//Get if the SkeletonSceneNode has a _AnimationPayloadType attribute set, and if so, does it equal to input
-				auto DoesSourceAnimationAllowCurve = [](const FString& AttibuteName, const UInterchangeTransformNode* JointNode, EInterchangeAnimationPayLoadType AnimationPayloadTypeToCheck) -> bool
+				//How the translator encoded an attribute's animation payload, which is the type the payload must be queried with: the curve type
+				// the translator set for the attribute, otherwise a FRichCurve for decimal values and a step curve for the others.
+				auto GetSourcePayloadType = [&IsDecimalType](const FInterchangeUserDefinedAttributeInfo& AttributeInfo, const UInterchangeTransformNode* JointNode)
 					{
 						EInterchangeAnimationPayLoadType AnimationPayloadType = EInterchangeAnimationPayLoadType::NONE;
-						return JointNode->GetAnimationCurveTypeForCurveName(AttibuteName, AnimationPayloadType) && (AnimationPayloadType == AnimationPayloadTypeToCheck);
+						if (JointNode->GetAnimationCurveTypeForCurveName(AttributeInfo.Name, AnimationPayloadType)
+							&& (AnimationPayloadType == EInterchangeAnimationPayLoadType::CURVE || AnimationPayloadType == EInterchangeAnimationPayLoadType::STEPCURVE))
+						{
+							return AnimationPayloadType;
+						}
+						return IsDecimalType(AttributeInfo.Type) ? EInterchangeAnimationPayLoadType::CURVE : EInterchangeAnimationPayLoadType::STEPCURVE;
 					};
+
+				//Attributes of specific skeleton nodes, imported as Animation Attributes only: the name lists don't apply to them
+				TSet<TPair<FString, FString>> SceneNodeAnimationAttributes; // <NodeUid, AttributeName>
+				{
+					TArray<FString> SceneNodeAnimationAttributeNodeUids;
+					TArray<FString> SceneNodeAnimationAttributeNames;
+					AnimSequenceFactoryNode->GetSceneNodeAnimationAttributes(SceneNodeAnimationAttributeNodeUids, SceneNodeAnimationAttributeNames);
+					for (int32 AttributeIndex = 0; AttributeIndex < SceneNodeAnimationAttributeNodeUids.Num(); ++AttributeIndex)
+					{
+						SceneNodeAnimationAttributes.Add(TPair<FString, FString>(SceneNodeAnimationAttributeNodeUids[AttributeIndex], SceneNodeAnimationAttributeNames[AttributeIndex]));
+					}
+				}
 
 				//Import Attribute curves (FRichCurve)
 				{
@@ -918,24 +1057,27 @@ namespace UE::Interchange::Private
 						// rigid-mesh animation produces an AnimSequence whose skeleton node keeps its SceneNode specialization.
 						if (const UInterchangeTransformNode* JointNode = Cast<UInterchangeTransformNode>(NodeContainer->GetNode(NodeUid)))
 						{
-							//Import material parameter curves (FRichCurve)
-							TMap<FString, FString> CurveNamePayloads;
 							TArray<FInterchangeUserDefinedAttributeInfo> AttributeInfos = UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttributeInfos(JointNode);
 							for (const FInterchangeUserDefinedAttributeInfo& AttributeInfo : AttributeInfos)
 							{
-								//Material curve must be convertible to float since we need a FRichCurve
-								if (AttributeInfo.PayloadKey.IsSet() && (IsDecimalType(AttributeInfo.Type) || DoesSourceAnimationAllowCurve(AttributeInfo.Name, JointNode, EInterchangeAnimationPayLoadType::CURVE)) && AttributeCurveNames.Contains(AttributeInfo.Name))
+								if (!AttributeInfo.PayloadKey.IsSet() || !AttributeCurveNames.Contains(AttributeInfo.Name)
+									|| SceneNodeAnimationAttributes.Contains(TPair<FString, FString>(NodeUid, AttributeInfo.Name)))
 								{
-									CurveNamePayloads.Add(AttributeInfo.Name, AttributeInfo.PayloadKey.GetValue());
+									continue;
 								}
-							}
-							for (const TPair<FString, FString>& CurveNamePayload : CurveNamePayloads)
-							{
+
+								//A FRichCurve needs numbers, which a step curve of strings doesn't have
+								const EInterchangeAnimationPayLoadType PayloadType = GetSourcePayloadType(AttributeInfo, JointNode);
+								if (PayloadType == EInterchangeAnimationPayLoadType::STEPCURVE && AttributeInfo.Type == UE::Interchange::EAttributeTypes::String)
+								{
+									continue;
+								}
+
 								//This goes slightly against the intent of the Type / FInterchangeAnimationPayLoadKey usage as we set the Type here, outside of the Translator
 								// this is due to the nature of the Attribute curves.
 								// Could be potentially reworked so that with the AttributeInfos we store the Type as well.
-								PayloadQueries.Add(FAnimationPayloadQuery(NodeUid, FInterchangeAnimationPayLoadKey(CurveNamePayload.Value, EInterchangeAnimationPayLoadType::CURVE)));
-								CurveNames.Add(TPair<FString, FString>(NodeUid, CurveNamePayload.Value), CurveNamePayload.Key);
+								PayloadQueries.Add(FAnimationPayloadQuery(NodeUid, FInterchangeAnimationPayLoadKey(AttributeInfo.PayloadKey.GetValue(), PayloadType)));
+								CurveNames.Add(TPair<FString, FString>(NodeUid, AttributeInfo.PayloadKey.GetValue()), AttributeInfo.Name);
 							}
 						}
 					}
@@ -946,7 +1088,21 @@ namespace UE::Interchange::Private
 						FString* CurveNamePtr = CurveNames.Find(TPair<FString, FString>(CurvePayloadData.NodeUniqueID, CurvePayloadData.PayloadKey.UniqueId));
 						FString CurveName = CurveNamePtr ? *CurveNamePtr : TEXT("Unknown");
 
-						if (bRemoveCurveRedundantKeys)
+						if (CurvePayloadData.PayloadKey.Type == EInterchangeAnimationPayLoadType::STEPCURVE)
+						{
+							//Stepped values become constant keys. The redundant keys removed are the step curve's, as for the Animation
+							// Attribute made from the same payload, so both keep the same keys.
+							CurvePayloadData.Curves.Reset(CurvePayloadData.StepCurves.Num());
+							for (FInterchangeStepCurve& StepCurve : CurvePayloadData.StepCurves)
+							{
+								if (bRemoveCurveRedundantKeys)
+								{
+									StepCurve.RemoveRedundantKeys(SMALL_NUMBER);
+								}
+								ConvertStepCurveToRichCurve(StepCurve, CurvePayloadData.Curves.AddDefaulted_GetRef());
+							}
+						}
+						else if (bRemoveCurveRedundantKeys)
 						{
 							for (FRichCurve& RichCurve : CurvePayloadData.Curves)
 							{
@@ -969,99 +1125,151 @@ namespace UE::Interchange::Private
 					}
 				}
 
-				//Import attribute step curves (step curves, only time and value array, no FRichCurve. The anim API expect the value array is of the type of the translated attribute)
+				//Import attribute step curves as Animation Attributes (only time and value arrays, no FRichCurve: the anim API expects the
+				// values in the type of the attribute)
 				{
 					TArray<FString> AttributeStepCurveNames;
 					AnimSequenceFactoryNode->GetAnimatedAttributeStepCurveNames(AttributeStepCurveNames);
-					TMap<TPair<FString, FString>, FString> CurveNames; // <<NodeUid,PayloadUID>, Name>
-					TMap<TPair<FString, FString>, FString> StepCurveNames; // <<NodeUid,PayloadUID>, Name>
+					TMap<TPair<FString, FString>, FAttributePayloadInfo> PayloadInfos; // <<NodeUid,PayloadUID>, Info>
 
 					TArray<FAnimationPayloadQuery> CurvePayloadQueries;
 					TArray<FAnimationPayloadQuery> StepCurvePayloadQueries;
 
-					TMap<FString, FString> AnimationBoneNames;
-					for (const FString& NodeUid : SkeletonNodes)
+					auto AddAttributeToAnimSequence = [bRemoveCurveRedundantKeys, bShouldTransact, &AnimSequence](TArray<FInterchangeStepCurve>& StepCurves, const TArray<FString>& ChannelNames, const FAttributePayloadInfo& PayloadInfo, bool bDoNotImportWithZero)
 					{
-						if (const UInterchangeTransformNode* SkeletonSceneNode = Cast<UInterchangeTransformNode>(NodeContainer->GetNode(NodeUid)))
+						for (FInterchangeStepCurve& StepCurve : StepCurves)
 						{
-							FString BoneName = SkeletonSceneNode->GetDisplayLabel();
-							//Import material parameter curves (FRichCurve)
-							TMap<FString, FString> CurveNameFloatPayloads;
-							TMap<FString, FString> CurveNameStepCurvePayloads;
-							TArray<FInterchangeUserDefinedAttributeInfo> AttributeInfos = UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttributeInfos(SkeletonSceneNode);
-							for (const FInterchangeUserDefinedAttributeInfo& AttributeInfo : AttributeInfos)
+							//Keys start at time 0, as for attribute curves (InternalCreateCurve)
+							if (StepCurve.KeyTimes.Num() > 0 && StepCurve.KeyTimes[0] > UE_SMALL_NUMBER)
 							{
-								//Material curve must be convertible to float since we need a FRichCurve
-								if (AttributeInfo.PayloadKey.IsSet() && AttributeStepCurveNames.Contains(AttributeInfo.Name))
+								const float StartTime = StepCurve.KeyTimes[0];
+								for (float& KeyTime : StepCurve.KeyTimes)
 								{
-									if (IsDecimalType(AttributeInfo.Type) && !(DoesSourceAnimationAllowCurve(AttributeInfo.Name, SkeletonSceneNode, EInterchangeAnimationPayLoadType::STEPCURVE)))
-									{
-										CurveNameFloatPayloads.Add(AttributeInfo.Name, AttributeInfo.PayloadKey.GetValue());
-									}
-									else
-									{
-										CurveNameStepCurvePayloads.Add(AttributeInfo.Name, AttributeInfo.PayloadKey.GetValue());
-									}
+									KeyTime -= StartTime;
 								}
 							}
-							for (const TPair<FString, FString>& CurveNamePayload : CurveNameFloatPayloads)
-							{
-								//This goes slightly against the intent of the Type / FInterchangeAnimationPayLoadKey usage as we set the Type here, outside of the Translator
-								// this is due to the nature of the Attribute curves.
-								// Could be potentially reworked so that with the AttributeInfos we store the Type as well.
-								CurvePayloadQueries.Add(FAnimationPayloadQuery(NodeUid, FInterchangeAnimationPayLoadKey(CurveNamePayload.Value, EInterchangeAnimationPayLoadType::CURVE)));
-								AnimationBoneNames.Add(CurveNamePayload.Key, BoneName);
-								CurveNames.Add(TPair<FString, FString>(NodeUid, CurveNamePayload.Value), CurveNamePayload.Key);
-							}
-							for (const TPair<FString, FString>& StepCurveNamePayload : CurveNameStepCurvePayloads)
-							{
-								//This goes slightly against the intent of the Type / FInterchangeAnimationPayLoadKey usage as we set the Type here, outside of the Translator
-								// this is due to the nature of the Attribute curves.
-								// Could be potentially reworked so that with the AttributeInfos we store the Type as well.
-								StepCurvePayloadQueries.Add(FAnimationPayloadQuery(NodeUid, FInterchangeAnimationPayLoadKey(StepCurveNamePayload.Value, EInterchangeAnimationPayLoadType::STEPCURVE)));
-								AnimationBoneNames.Add(StepCurveNamePayload.Key, BoneName);
-								StepCurveNames.Add(TPair<FString, FString>(NodeUid, StepCurveNamePayload.Value), StepCurveNamePayload.Key);
-							}
-						}
-					}
 
-					auto AddAttributeCurveToAnimSequence = [bRemoveCurveRedundantKeys, bDoNotImportCurveWithZero, bAddCurveMetadataToSkeleton, bShouldTransact, &AnimSequence](FAnimationPayloadData& StepCurvePayload, const FString& CurveName, const FString& BoneName)
-					{
-						if (bRemoveCurveRedundantKeys)
-						{
-							for (FInterchangeStepCurve& StepCurve : StepCurvePayload.StepCurves)
+							//Float attributes interpolate between keys, so dropping a key that repeats the previous value would change them.
+							// Integer and string attributes step from key to key.
+							if (bRemoveCurveRedundantKeys && !StepCurve.FloatKeyValues.IsSet())
 							{
 								StepCurve.RemoveRedundantKeys(SMALL_NUMBER);
 							}
 						}
 
-						TArray<FString> PerChannelNames = BuildPerChannelCurveNames(CurveName, StepCurvePayload.StepCurves.Num(), StepCurvePayload.ChannelNames);
-
-						constexpr bool bIsMorphTargetCurve = false;
-						constexpr bool bIsMaterialCurve = false;
-
-						constexpr int32 CurveFlags = 0;
-						CreateAttributeStepCurve(AnimSequence, StepCurvePayload.StepCurves, PerChannelNames, BoneName, CurveFlags, bDoNotImportCurveWithZero, bAddCurveMetadataToSkeleton, bIsMorphTargetCurve, bIsMaterialCurve, bShouldTransact);
+						TArray<FString> PerChannelNames = BuildPerChannelCurveNames(PayloadInfo.AttributeName, StepCurves.Num(), ChannelNames);
+						CreateAttributeStepCurve(AnimSequence, StepCurves, PerChannelNames, PayloadInfo.BoneName, bDoNotImportWithZero, bShouldTransact);
 					};
 
+					auto AddAttributeNotImportedWarning = [Factory, &AssetName](const FAttributePayloadInfo& PayloadInfo, const FText& Reason)
+					{
+						UInterchangeResultWarning_Generic* Message = Factory->AddMessage<UInterchangeResultWarning_Generic>();
+						Message->DestinationAssetName = AssetName;
+						Message->AssetType = UAnimSequence::StaticClass();
+						Message->Text = FText::Format(NSLOCTEXT("UInterchangeAnimSequenceFactory", "AttributeNotImported", "Attribute {0} on bone {1} can't be imported as an Animation Attribute: {2}")
+							, FText::FromString(PayloadInfo.AttributeName)
+							, FText::FromString(PayloadInfo.BoneName)
+							, Reason);
+					};
+					const FText IntegerOutOfRangeReason = NSLOCTEXT("UInterchangeAnimSequenceFactory", "AttributeIntegerOutOfRange", "it has integer values that don't fit in 32 bits.");
+
+					auto QueryAttributePayload = [&GetSourcePayloadType, &CurvePayloadQueries, &StepCurvePayloadQueries, &PayloadInfos](const FString& NodeUid, const UInterchangeTransformNode* SkeletonSceneNode, const FInterchangeUserDefinedAttributeInfo& AttributeInfo)
+					{
+						//This goes slightly against the intent of the Type / FInterchangeAnimationPayLoadKey usage as we set the Type here, outside of the Translator
+						// this is due to the nature of the Attribute curves.
+						// Could be potentially reworked so that with the AttributeInfos we store the Type as well.
+						const EInterchangeAnimationPayLoadType PayloadType = GetSourcePayloadType(AttributeInfo, SkeletonSceneNode);
+						TArray<FAnimationPayloadQuery>& PayloadQueries = PayloadType == EInterchangeAnimationPayLoadType::CURVE ? CurvePayloadQueries : StepCurvePayloadQueries;
+						PayloadQueries.Add(FAnimationPayloadQuery(NodeUid, FInterchangeAnimationPayLoadKey(AttributeInfo.PayloadKey.GetValue(), PayloadType)));
+						PayloadInfos.Add(TPair<FString, FString>(NodeUid, AttributeInfo.PayloadKey.GetValue()), FAttributePayloadInfo{ AttributeInfo.Name, SkeletonSceneNode->GetDisplayLabel(), AttributeInfo.Type });
+					};
+
+					for (const FString& NodeUid : SkeletonNodes)
+					{
+						if (const UInterchangeTransformNode* SkeletonSceneNode = Cast<UInterchangeTransformNode>(NodeContainer->GetNode(NodeUid)))
+						{
+							TArray<FInterchangeUserDefinedAttributeInfo> AttributeInfos = UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttributeInfos(SkeletonSceneNode);
+							for (const FInterchangeUserDefinedAttributeInfo& AttributeInfo : AttributeInfos)
+							{
+								if (!AttributeInfo.PayloadKey.IsSet() || !AttributeStepCurveNames.Contains(AttributeInfo.Name)
+									|| SceneNodeAnimationAttributes.Contains(TPair<FString, FString>(NodeUid, AttributeInfo.Name)))
+								{
+									continue;
+								}
+								QueryAttributePayload(NodeUid, SkeletonSceneNode, AttributeInfo);
+							}
+						}
+					}
+
+					//Attributes of specific skeleton nodes: an animated one is queried like the ones above, a constant one gets a single key holding
+					// its value. Like Legacy, a zero value is imported too.
+					for (const TPair<FString, FString>& NodeUidAndAttributeName : SceneNodeAnimationAttributes)
+					{
+						const FString& NodeUid = NodeUidAndAttributeName.Key;
+						const UInterchangeTransformNode* SkeletonSceneNode = SkeletonNodes.Contains(NodeUid) ? Cast<UInterchangeTransformNode>(NodeContainer->GetNode(NodeUid)) : nullptr;
+						if (!SkeletonSceneNode)
+						{
+							continue;
+						}
+
+						const FString& AttributeName = NodeUidAndAttributeName.Value;
+						const TArray<FInterchangeUserDefinedAttributeInfo> AttributeInfos = UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttributeInfos(SkeletonSceneNode);
+						const FInterchangeUserDefinedAttributeInfo* AttributeInfo = AttributeInfos.FindByPredicate([&AttributeName](const FInterchangeUserDefinedAttributeInfo& Info)
+							{
+								return Info.Name == AttributeName;
+							});
+						if (!AttributeInfo)
+						{
+							continue;
+						}
+
+						if (AttributeInfo->PayloadKey.IsSet())
+						{
+							QueryAttributePayload(NodeUid, SkeletonSceneNode, *AttributeInfo);
+							continue;
+						}
+
+						const FAttributePayloadInfo PayloadInfo{ AttributeInfo->Name, SkeletonSceneNode->GetDisplayLabel(), AttributeInfo->Type };
+						TArray<FInterchangeStepCurve> StepCurves;
+						const EConstantAttributeKey ConstantKey = MakeConstantStepCurve(SkeletonSceneNode, *AttributeInfo, StepCurves.AddDefaulted_GetRef());
+						if (ConstantKey == EConstantAttributeKey::Made)
+						{
+							constexpr bool bDoNotImportConstantWithZero = false;
+							AddAttributeToAnimSequence(StepCurves, {}, PayloadInfo, bDoNotImportConstantWithZero);
+						}
+						else if (ConstantKey == EConstantAttributeKey::UnsupportedType)
+						{
+							AddAttributeNotImportedWarning(PayloadInfo, NSLOCTEXT("UInterchangeAnimSequenceFactory", "AttributeTypeNotSupported", "its value isn't an integer, a decimal or a string."));
+						}
+						else if (ConstantKey == EConstantAttributeKey::IntegerOutOfRange)
+						{
+							AddAttributeNotImportedWarning(PayloadInfo, IntegerOutOfRangeReason);
+						}
+					}
+
+					//FRichCurve payloads: their key values become step curve values, rounded back to integers for an integer attribute
 					TArray<FAnimationPayloadData> CurvePayloads = AnimSequenceTranslatorPayloadInterface->GetAnimationPayloadData(CurvePayloadQueries);
 					for (FAnimationPayloadData& CurvePayloadData : CurvePayloads)
 					{
-						CurvePayloadData.CalculateDataFor(EInterchangeAnimationPayLoadType::STEPCURVE);
-
-						FString* CurveNamePtr = CurveNames.Find(TPair<FString, FString>(CurvePayloadData.NodeUniqueID, CurvePayloadData.PayloadKey.UniqueId));
-						FString CurveName = CurveNamePtr ? *CurveNamePtr : TEXT("Unknown");
-
-						AddAttributeCurveToAnimSequence(CurvePayloadData, CurveName, AnimationBoneNames.FindChecked(CurveName));
+						if (const FAttributePayloadInfo* PayloadInfo = PayloadInfos.Find(TPair<FString, FString>(CurvePayloadData.NodeUniqueID, CurvePayloadData.PayloadKey.UniqueId)))
+						{
+							CurvePayloadData.CalculateDataFor(EInterchangeAnimationPayLoadType::STEPCURVE);
+							if (IsIntegralType(PayloadInfo->ValueType) && !ConvertStepCurveValuesToIntegers(CurvePayloadData.StepCurves))
+							{
+								AddAttributeNotImportedWarning(*PayloadInfo, IntegerOutOfRangeReason);
+								continue;
+							}
+							AddAttributeToAnimSequence(CurvePayloadData.StepCurves, CurvePayloadData.ChannelNames, *PayloadInfo, bDoNotImportCurveWithZero);
+						}
 					}
 
 					TArray<FAnimationPayloadData> StepCurvePayloads = AnimSequenceTranslatorPayloadInterface->GetAnimationPayloadData(StepCurvePayloadQueries);
 					for (FAnimationPayloadData& StepCurvePayloadData : StepCurvePayloads)
 					{
-						FString* CurveNamePtr = StepCurveNames.Find(TPair<FString, FString>(StepCurvePayloadData.NodeUniqueID, StepCurvePayloadData.PayloadKey.UniqueId));
-						FString CurveName = CurveNamePtr ? *CurveNamePtr : TEXT("Unknown");
-
-						AddAttributeCurveToAnimSequence(StepCurvePayloadData, CurveName, AnimationBoneNames.FindChecked(CurveName));
+						if (const FAttributePayloadInfo* PayloadInfo = PayloadInfos.Find(TPair<FString, FString>(StepCurvePayloadData.NodeUniqueID, StepCurvePayloadData.PayloadKey.UniqueId)))
+						{
+							AddAttributeToAnimSequence(StepCurvePayloadData.StepCurves, StepCurvePayloadData.ChannelNames, *PayloadInfo, bDoNotImportCurveWithZero);
+						}
 					}
 				}
 			}
@@ -1078,12 +1286,47 @@ namespace UE::Interchange::Private
 				}
 			}
 		}
+
+		//The timecode functions (UE::Anim::TimecodeUtils) only read the Animation Attributes of a bone that has a bone track. Legacy
+		// gives every bone a track, while here a bone only has one when it's animated, or when its bind pose differs from its local
+		// transform. A bone with attributes but no track gets one, with a single key holding the skeleton's reference pose. On a mesh
+		// whose reference pose differs from the skeleton's, the bone then holds the skeleton's pose instead of following the mesh's,
+		// as every bone tracked by Legacy does.
+		if (bImportBoneTracks)
+		{
+			const IAnimationDataModel* DataModel = AnimSequence->GetDataModel();
+			const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
+
+			TSet<FName> AttributeBoneNames;
+			for (const FAnimatedBoneAttribute& Attribute : DataModel->GetAttributes())
+			{
+				AttributeBoneNames.Add(Attribute.Identifier.GetBoneName());
+			}
+
+			for (const FName& BoneName : AttributeBoneNames)
+			{
+				//A bone track can't have a name longer than 92 characters, as with the animated bones above
+				const int32 BoneIndex = RefSkeleton.FindBoneIndex(BoneName);
+				if (BoneIndex == INDEX_NONE || BoneName.GetStringLength() > 92 || DataModel->IsValidBoneTrackName(BoneName))
+				{
+					continue;
+				}
+
+				const FTransform3f RefPoseTransform = static_cast<FTransform3f>(RefSkeleton.GetRefBonePose()[BoneIndex]);
+				FRawAnimSequenceTrack RawTrack;
+				RawTrack.ScaleKeys.Add(RefPoseTransform.GetScale3D());
+				RawTrack.PosKeys.Add(RefPoseTransform.GetLocation());
+				RawTrack.RotKeys.Add(RefPoseTransform.GetRotation());
+				Controller.AddBoneCurve(BoneName, bShouldTransact);
+				Controller.SetBoneTrackKeys(BoneName, RawTrack.PosKeys, RawTrack.RotKeys, RawTrack.ScaleKeys, bShouldTransact);
+			}
+		}
 	}
 
-	// Curves are written into the data model via SetCurveKeys, which never resizes the sequence.
-	// Bone tracks set the play length from their sampled range; a curve-only import leaves the
-	// sequence at its default minimum length, and a curve running past the bone range would be
-	// clipped. Extend (never shrink) the play length so it covers the longest imported curve.
+	// Curves and Animation Attributes are written into the data model via SetCurveKeys and SetTypedAttributeKeys,
+	// which never resize the sequence. Bone tracks set the play length from their sampled range; a curve-only import
+	// leaves the sequence at its default minimum length, and a curve running past the bone range would be clipped.
+	// Extend (never shrink) the play length so it covers the longest imported curve or attribute.
 	void EnsurePlayLengthIncludesCurves(UAnimSequence* AnimSequence, bool bShouldTransact)
 	{
 		const IAnimationDataModel* DataModel = AnimSequence ? AnimSequence->GetDataModel() : nullptr;
@@ -1118,6 +1361,15 @@ namespace UE::Interchange::Private
 		for (const FFloatCurve& FloatCurve : DataModel->GetFloatCurves())
 		{
 			AccumulateRichCurveEndTime(FloatCurve.FloatCurve);
+		}
+
+		//Animation Attributes, whose keys are ordered by time.
+		for (const FAnimatedBoneAttribute& Attribute : DataModel->GetAttributes())
+		{
+			if (Attribute.Curve.GetNumKeys() > 0)
+			{
+				MaxCurveTime = FMath::Max<double>(MaxCurveTime, Attribute.Curve.GetConstRefOfKeys().Last().Time);
+			}
 		}
 
 		//Transform curves. Interchange does not author these, but they can pre-exist on a reimport
@@ -1653,7 +1905,19 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::End
 		Controller.InitializeModel();
 		
 		IAnimationDataModel::FReimportScope ReimportScope(AnimSequence->GetDataModel());	
+		//The source file's frame rate, as Legacy sets it: the timecode functions (UE::Anim::TimecodeUtils) fall back on it when the
+		// animation has no timecode rate attribute. The bones are sampled at ImportResampleFramerate.
 		AnimSequence->ImportFileFramerate = SampleRate;
+		if (const UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::GetUniqueInstance(Arguments.NodeContainer))
+		{
+			int32 SourceFrameRateNumerator = 0;
+			int32 SourceFrameRateDenominator = 0;
+			if (SourceNode->GetCustomSourceFrameRateNumerator(SourceFrameRateNumerator) && SourceNode->GetCustomSourceFrameRateDenominator(SourceFrameRateDenominator)
+				&& SourceFrameRateNumerator > 0 && SourceFrameRateDenominator > 0)
+			{
+				AnimSequence->ImportFileFramerate = static_cast<float>(static_cast<double>(SourceFrameRateNumerator) / static_cast<double>(SourceFrameRateDenominator));
+			}
+		}
 		AnimSequence->ImportResampleFramerate = SampleRate;
 		Controller.SetFrameRate(FrameRate, bShouldTransact);
 
@@ -1679,8 +1943,8 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::End
 			}
 		}
 
-		//Curves are applied via SetCurveKeys, which does not resize the sequence. Grow the play
-		//length so it covers the longest imported curve (e.g. curve/morph-only animations).
+		//Curves and attributes are applied via SetCurveKeys and SetTypedAttributeKeys, which do not resize the sequence. Grow the play
+		//length so it covers the longest imported curve or attribute (e.g. curve/morph/attribute-only animations).
 		UE::Interchange::Private::EnsurePlayLengthIncludesCurves(AnimSequence, bShouldTransact);
 
 		Controller.NotifyPopulated();
