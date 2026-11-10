@@ -306,7 +306,7 @@ namespace UE::AIAssistant
 		FDateTime UpdatedAt;
 
 		BEGIN_JSON_SERIALIZER
-			JSON_SERIALIZE_OPTIONAL_OBJECT_SERIALIZABLE("conversationId", ConversationId);
+			JSON_SERIALIZE_OPTIONAL_OBJECT_SERIALIZABLE("id", ConversationId);
 			JSON_SERIALIZE("displayName", DisplayName);
 			JSON_SERIALIZE_ARRAY("labels", Labels);
 			JSON_SERIALIZE("createdAt", CreatedAt);

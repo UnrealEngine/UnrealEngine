@@ -524,6 +524,10 @@ namespace UE::AIAssistant
 		// Set of conversation IDs that the user has cancelled via "Stop Generating".
 		// Guarded by StateMutex.
 		TSet<FString> CancelledConversationIds;
+		// The current ID of each conversation a lookup by an earlier ID returned, keyed by
+		// that earlier ID, so a stop by the earlier ID also reaches the current one.
+		// Guarded by StateMutex.
+		TMap<FString, FString> CurrentConversationIdsByEarlierId;
 
 		// Guards:
 		// * MaybeWebApi
@@ -534,6 +538,7 @@ namespace UE::AIAssistant
 		// * LoadState
 		// * PageStateGeneration
 		// * CancelledConversationIds
+		// * CurrentConversationIdsByEarlierId
 		mutable UE::FRecursiveMutex StateMutex;
 
 		// Interface for the assistant web application.

@@ -62,6 +62,15 @@ namespace UE::AIAssistant
 	namespace
 	{
 		/**
+		 * Whether a getConversation error reports that the page has no conversation with the
+		 * requested ID, as `Model {"id":...,"type":"ConversationId"} not found.` does.
+		 */
+		bool IsConversationNotFoundError(const FString& Error)
+		{
+			return Error.Contains(TEXT("ConversationId")) && Error.Contains(TEXT("} not found."));
+		}
+
+		/**
 		 * Parse the dev options JSON, warning once when a non-empty string is not valid JSON.
 		 *
 		 * @param DevOptionsRawJson The raw dev options string; may be empty.
@@ -778,6 +787,10 @@ namespace UE::AIAssistant
 							return;
 						}
 						const auto& Conversation = Result.GetValue();
+						// A lookup by an earlier ID returns the conversation under its current ID.
+						// A stop and the agent's tools for its calls look calls up by that ID.
+						const FString& CurrentConversationId =
+							Conversation.Descriptor.ConversationId.Get(ConversationId).Id;
 						// Track tool calls that have already been handled.
 						This->TrackToolResponses(Conversation.Messages);
 						// A new conversation update means a new generation round;
@@ -785,11 +798,16 @@ namespace UE::AIAssistant
 						{
 							UE::TUniqueLock StateLock(This->StateMutex);
 							This->CancelledConversationIds.Remove(ConversationId.Id);
+							if (CurrentConversationId != ConversationId.Id)
+							{
+								This->CurrentConversationIdsByEarlierId.Add(
+									ConversationId.Id, CurrentConversationId);
+							}
 						}
 						// Process each message in the conversation.
 						for (const FMessage& Message : Conversation.Messages)
 						{
-							This->ProcessMessage(Message, ConversationId.Id);
+							This->ProcessMessage(Message, CurrentConversationId);
 						}
 						Promise->SetValue(MakeValue());
 					});
@@ -1696,7 +1714,8 @@ namespace UE::AIAssistant
 							case EAIAssistantConversationUpdateType::MessagesUpdated:
 							{
 								This->OnConversationUpdate(Event.ConversationId).Next(
-									[WeakThis](const auto& Result) {
+									[WeakThis, ConversationId = Event.ConversationId](
+										const auto& Result) {
 										auto This = WeakThis.Pin();
 										if (!This) return;
 										// A "canceled" result means the frontend aborted the
@@ -1706,6 +1725,30 @@ namespace UE::AIAssistant
 										if (Result.HasError() && Result.GetError() ==
 											UAIAssistantWebJavaScriptResultDelegate::CanceledError)
 										{
+											return;
+										}
+										// A lookup can arrive after the page removed the
+										// conversation, such as one the user deleted. Its
+										// queued tool calls would otherwise still start.
+										if (Result.HasError() &&
+											IsConversationNotFoundError(Result.GetError()))
+										{
+											UE_LOGF(LogAIAssistant, Display,
+												"Stopping a conversation the page no longer "
+												"has: %ls",
+												*Result.GetError());
+											This->OnStopGenerating(ConversationId);
+											FString CurrentId;
+											{
+												UE::TUniqueLock StateLock(This->StateMutex);
+												CurrentId = This->CurrentConversationIdsByEarlierId
+													.FindRef(ConversationId.Id);
+											}
+											if (!CurrentId.IsEmpty())
+											{
+												This->OnStopGenerating(
+													MakeConversationId(CurrentId));
+											}
 											return;
 										}
 										(void)This->HandleErrorResult(
@@ -2155,6 +2198,7 @@ namespace UE::AIAssistant
 		// dropping it on a reload would destroy the only copy while leaving the message
 		// promising it sitting in a conversation that survives.
 		CancelledConversationIds.Empty();
+		CurrentConversationIdsByEarlierId.Empty();
 		MaybeWebApi.Reset();
 		StagingBackend.Reset();
 		bAgentEnvironmentIsUefn.Reset();
