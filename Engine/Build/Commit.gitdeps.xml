@@ -80316,7 +80316,7 @@
     <File Name="Engine/Content/Slate/Starship/SourceControl/RC_Promote.svg" Hash="16641bc63256844e3cb90c3702d7bef5d739ce30" />
     <File Name="Engine/Content/Slate/Starship/SourceControl/RC_Promote_Large.svg" Hash="b3ebc4d8a34ec713865f841e0004c305aae135ec" />
     <File Name="Engine/Content/Slate/Starship/SourceControl/RC_Removed.svg" Hash="256d1fdcf6fc303a56c27c8e44b4c837dbe16871" />
-    <File Name="Engine/Content/Slate/Starship/SourceControl/RC_RevisionSwitchView.svg" Hash="c41a79e19597b41e8c39aedada5e2ce2f41878d3" />
+    <File Name="Engine/Content/Slate/Starship/SourceControl/RC_RevisionChangeView.svg" Hash="c41a79e19597b41e8c39aedada5e2ce2f41878d3" />
     <File Name="Engine/Content/Slate/Starship/SourceControl/RC_Rewind.svg" Hash="69df199472532d12641829793082a93e54fef102" />
     <File Name="Engine/Content/Slate/Starship/SourceControl/RC_Rewound.svg" Hash="165935c3d7d5da51f44fdd60782a0c849cc76090" />
     <File Name="Engine/Content/Slate/Starship/SourceControl/RC_SidePanelLeftClose.svg" Hash="521e618a98e5547fbb475597b4265763b3a7450e" />

@@ -252,7 +252,7 @@ TSharedRef<SWidget> SLoreSourceControlBranchExplorerRevisionDetails::MakeSummary
 				})
 				[
 					SNew(SImage)
-					.Image(FRevisionControlStyleManager::Get().GetBrush("RevisionControl.BranchExplorer.RevisionSwitchView"))
+					.Image(FRevisionControlStyleManager::Get().GetBrush("RevisionControl.BranchExplorer.RevisionChangeView"))
 				]
 			]
 			+ SHorizontalBox::Slot()
