@@ -119,6 +119,9 @@ public:
 	static DerivedData::FCacheKey GenerateQuantizedCacheKey(const DerivedData::FCacheKey& BaseCacheKey, const FIoHash& CodebookHash);
 	static DerivedData::FCacheBucket GetCacheKeyBucket(const TSharedRef<IAssetProcessor>& InAssetProcessor);
 
+	/** Number of builds started in this process, one per asset built after a cache miss. Any thread. */
+	static int32 GetNumBuildsStarted();
+
 	/** Fetch embedding + caption for one batch prepared by AssetProcessorManager. Falls back to per-asset GetRecordData on miss. */
 	static void BatchGetRecordData(
 		TArray<FBatchDDCEntry>&& Entries,
@@ -179,6 +182,8 @@ private:
 	std::atomic<bool> HasActiveCaptionRequest = false;
 	std::atomic<bool> HasActiveQuantizedRequest = false;
 	std::atomic<bool> HasActiveRecordRequest = false;
+
+	static inline std::atomic<int32> NumBuildsStarted{0};
 };
 }
 }

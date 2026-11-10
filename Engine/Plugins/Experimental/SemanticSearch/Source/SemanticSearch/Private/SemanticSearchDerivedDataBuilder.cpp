@@ -456,6 +456,11 @@ DerivedData::FCacheBucket FSemanticSearchBuildCacheTask::GetCacheKeyBucket(const
 }
 
 
+int32 FSemanticSearchBuildCacheTask::GetNumBuildsStarted()
+{
+	return NumBuildsStarted.load(std::memory_order_relaxed);
+}
+
 void FSemanticSearchBuildCacheTask::BuildDerivedData()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::BuildDerivedData");
@@ -468,6 +473,7 @@ void FSemanticSearchBuildCacheTask::BuildDerivedData()
 
 		bIsBuildingDerivedData = true;
 	}
+	NumBuildsStarted.fetch_add(1, std::memory_order_relaxed);
 
 	DispatchBuildAttempt(AssetProcessor->SupportsSlowPath() ? Context.SlowPathMode : ESlowPathMode::Disabled);
 }

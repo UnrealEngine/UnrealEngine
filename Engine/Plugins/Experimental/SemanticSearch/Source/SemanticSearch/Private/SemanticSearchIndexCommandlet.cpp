@@ -6,6 +6,7 @@
 #include "AssetProcessors/AssetProcessorUtils.h"
 #include "HybridSearchIndex.h"
 #include "ISemanticSearchModule.h"
+#include "SemanticSearchDerivedDataBuilder.h"
 #include "SemanticSearchModule.h"
 #include "ShippedSearchIndex.h"
 #include "VectorIndex/PQVectorIndex.h"
@@ -274,6 +275,9 @@ USemanticSearchIndexCommandlet::USemanticSearchIndexCommandlet()
 	IsEditor = true;
 	IsServer = false;
 	LogToConsole = true;
+
+	// Indexing loads every asset, which logs errors from content unrelated to indexing. Main() reports its own failures.
+	UseCommandletResultAsExitCode = true;
 }
 
 int32 USemanticSearchIndexCommandlet::Main(const FString& Params)
@@ -339,6 +343,7 @@ int32 USemanticSearchIndexCommandlet::Main(const FString& Params)
 
 	// 2. Kick off full indexing
 	Module.Initialize();
+	const int32 NumBuildsBefore = UE::SemanticSearch::Private::FSemanticSearchBuildCacheTask::GetNumBuildsStarted();
 	Module.IndexAllAssets(/*bForceBuild=*/true);
 
 	// 3. Pump engine systems until indexing completes or timeout
@@ -358,10 +363,20 @@ int32 USemanticSearchIndexCommandlet::Main(const FString& Params)
 
 	// Log final stats
 	FSemanticSearchIndexStats Stats = FHybridSearchIndex::Get().GetCachedIndexStats();
-	UE_LOGF(LogSemanticSearchCommandlet, Log, "Indexing complete in %.1fs (vector: %d, BM25: %d, failed: %d, preprocessor-rejected: %d)",
-		ElapsedTotal, Stats.VectorCount, Stats.BM25Count, Stats.FailedCount, Stats.PreProcessorFailedCount);
+	// Failures aren't cached, so every failure counted here comes from a build this run rather than a cache hit
+	const int32 NumBuilt = UE::SemanticSearch::Private::FSemanticSearchBuildCacheTask::GetNumBuildsStarted() - NumBuildsBefore;
+	UE_LOGF(LogSemanticSearchCommandlet, Log, "Indexing complete in %.1fs (vector: %d, BM25: %d, built: %d, failed: %d, preprocessor-rejected: %d)",
+		ElapsedTotal, Stats.VectorCount, Stats.BM25Count, NumBuilt, Stats.FailedCount, Stats.PreProcessorFailedCount);
 
 	// 4. Drain the command queue and shut down
 	FHybridSearchIndex::Get().StopCommandQueue();
+
+	// Too few builds to judge by a fraction: a handful of bad assets would fail the run
+	constexpr int32 MinBuildsForFailureCheck = 100;
+	if (NumBuilt >= MinBuildsForFailureCheck && int64(Stats.FailedCount) * 2 > NumBuilt)
+	{
+		UE_LOGF(LogSemanticSearchCommandlet, Error, "Indexing failed for %d of the %d assets built, more than half", Stats.FailedCount, NumBuilt);
+		return 1;
+	}
 	return 0;
 }
