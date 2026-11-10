@@ -11,6 +11,7 @@
 #include "AudioOutputDeviceTestReceiver.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
 BEGIN_DEFINE_SPEC(
