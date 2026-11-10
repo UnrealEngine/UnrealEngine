@@ -148,6 +148,10 @@ public:
 	GRIDSAMPLEGRASSSCENEGRAPH_API void SetHalfDepthCm(Eaccessor, double Value);
 	GRIDSAMPLEGRASSSCENEGRAPH_API bool GetUseLandscapeHeight(Eaccessor);
 	GRIDSAMPLEGRASSSCENEGRAPH_API void SetUseLandscapeHeight(Eaccessor, bool Value);
+	GRIDSAMPLEGRASSSCENEGRAPH_API bool GetHideBelowField(Eaccessor);
+	GRIDSAMPLEGRASSSCENEGRAPH_API void SetHideBelowField(Eaccessor, bool Value);
+	GRIDSAMPLEGRASSSCENEGRAPH_API double GetHideBelowFieldOffsetCm(Eaccessor);
+	GRIDSAMPLEGRASSSCENEGRAPH_API void SetHideBelowFieldOffsetCm(Eaccessor, double Value);
 
 #if WITH_EDITOR
 	bool HasPresetReference() const { return _Preset.Get().IsSet(); }
@@ -155,6 +159,7 @@ public:
 	GRIDSAMPLEGRASSSCENEGRAPH_API FText GetPlacementIssue() const;
 	GRIDSAMPLEGRASSSCENEGRAPH_API FText GetShapeSource() const;
 	bool UsesManualDimensions() const { return _Outline.Get().Points.IsEmpty() && (!_UseOwnerBounds.Get() || !OwnerBounds.IsValid); }
+	bool IsHideBelowFieldEnabled() const { return _HideBelowField.Get(); }
 	GRIDSAMPLEGRASSSCENEGRAPH_API virtual void SetHiddenInEditor(bool bHidden) override;
 	GRIDSAMPLEGRASSSCENEGRAPH_API virtual void PostEditUndo() override;
 	GRIDSAMPLEGRASSSCENEGRAPH_API virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
@@ -186,6 +191,10 @@ private:
 	void OnRep__HalfDepthCm();
 	TPtr<bool> _UseLandscapeHeight;
 	void OnRep__UseLandscapeHeight();
+	TPtr<bool> _HideBelowField;
+	void OnRep__HideBelowField();
+	TPtr<double> _HideBelowFieldOffsetCm;
+	void OnRep__HideBelowFieldOffsetCm();
 	void GatherFieldMember(FGridSampleGrassMemberData& Data);
 	void SetMemberIssue(EGridSampleGrassMemberIssue Issue) { MemberIssue = Issue; }
 	EGridSampleGrassMemberIssue MemberIssue = EGridSampleGrassMemberIssue::None;

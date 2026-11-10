@@ -103,6 +103,8 @@ struct FGridSampleGrassMemberData
 	EGridSampleGrassMemberIssue Issue = EGridSampleGrassMemberIssue::None;
 	bool bEnabled = false;
 	bool bLandscape = false;
+	bool bHideBelowField = false;
+	float HideBelowFieldOffsetCm = 0.0f;
 };
 
 DECLARE_DELEGATE_OneParam(FGridSampleGrassGatherMember, FGridSampleGrassMemberData&);
@@ -149,11 +151,22 @@ private:
 		bool bLandscape = false;
 		/** Separate fields for stacked surfaces and for preset groups that cannot share the coverage budget. */
 		int32 Layer = 0;
+		/** A field hides as a whole, judged by the patch nearest the camera, so patches that hide differently never share one. Like patches of different presets, their overlaps draw twice and their exclusion splines don't cut each other. */
+		bool bHideBelowField = false;
+		float HideBelowFieldOffsetCm = 0.0f;
+
+		/** The key without its layer. Patches in one group are stacked into layers together. */
+		FFieldKey GetGroup() const
+		{
+			FFieldKey Group = *this;
+			Group.Layer = 0;
+			return Group;
+		}
 
 		bool operator==(const FFieldKey&) const = default;
 		friend uint32 GetTypeHash(const FFieldKey& Key)
 		{
-			return HashCombineFast(GetTypeHash(Key.Preset), (uint32)Key.Layer * 2u + (uint32)Key.bLandscape);
+			return HashCombineFast(HashCombineFast(GetTypeHash(Key.Preset), (uint32)Key.Layer * 4u + (uint32)Key.bLandscape * 2u + (uint32)Key.bHideBelowField), GetTypeHash(Key.HideBelowFieldOffsetCm));
 		}
 	};
 
@@ -169,8 +182,8 @@ private:
 
 	UGridSampleGrassPreset* FindOrAddSharedPreset(UGridSampleGrassPreset& Source);
 	void UpdateFields();
-	/** Shares compatible patches without adding coverage overflow or hiding stacked surfaces. */
-	void AssignLayers(const UGridSampleGrassPreset& Preset, bool bLandscape);
+	/** Stacks the patches of one group into layers without adding coverage overflow or hiding stacked surfaces. */
+	void AssignLayers(const FFieldKey& Group);
 	void RebuildField(const FFieldKey& Key, double NowSeconds);
 	UGridSampleGrassComponent* FindField(const FFieldKey& Key) const;
 	void DestroyFieldsWhere(TFunctionRef<bool(const UGridSampleGrassComponent&)> Predicate);

@@ -1397,6 +1397,8 @@ void UGridSampleGrassComponent::GatherFieldMember(FGridSampleGrassMemberData& Da
 	Data.Preset = Preset;
 	Data.bEnabled = IsRegistered() && IsPresetMember() && ShouldRender();
 	Data.bLandscape = IsLandscapeHeightEnabled();
+	Data.bHideBelowField = bHideBelowField;
+	Data.HideBelowFieldOffsetCm = HideBelowFieldOffsetCm;
 	for (USplineComponent* Spline : ExclusionSplines)
 	{
 		Data.ExclusionSplines.Add(Spline);
@@ -3123,7 +3125,7 @@ void UGridSampleGrassComponent::PublishExclusions()
 	}
 }
 
-void UGridSampleGrassComponent::InitChunkField(UGridSampleGrassPreset& FieldPresetAsset, bool bLandscape, FGridSampleGrassChunkShapes&& Shapes)
+void UGridSampleGrassComponent::InitChunkField(UGridSampleGrassPreset& FieldPresetAsset, bool bLandscape, bool bHideBelow, float HideBelowOffsetCm, FGridSampleGrassChunkShapes&& Shapes)
 {
 	check(!IsRegistered());
 	// Designers select the grass actors, never the hidden field.
@@ -3132,6 +3134,8 @@ void UGridSampleGrassComponent::InitChunkField(UGridSampleGrassPreset& FieldPres
 	Preset = &FieldPresetAsset;
 	Tuning = FieldPresetAsset.Tuning;
 	bLandscapeHeightEnabled = bLandscape;
+	bHideBelowField = bHideBelow;
+	HideBelowFieldOffsetCm = HideBelowOffsetCm;
 	ChunkShapes = MoveTemp(Shapes);
 }
 

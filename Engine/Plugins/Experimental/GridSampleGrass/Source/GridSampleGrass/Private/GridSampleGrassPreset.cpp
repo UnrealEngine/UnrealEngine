@@ -290,7 +290,7 @@ UGridSampleGrassComponent* UGridSampleGrassFieldSubsystem::FindField(const FFiel
 	const UGridSampleGrassPreset* Preset = Key.Preset.Get();
 	for (const TPair<TObjectPtr<UGridSampleGrassComponent>, int32>& Pair : Fields)
 	{
-		if (Preset && Pair.Key && Pair.Key->Preset == Preset && Pair.Key->IsLandscapeHeightEnabled() == Key.bLandscape && Pair.Value == Key.Layer)
+		if (Preset && Pair.Key && FFieldKey{ Pair.Key->Preset.Get(), Pair.Key->IsLandscapeHeightEnabled(), Pair.Value, Pair.Key->bHideBelowField, Pair.Key->HideBelowFieldOffsetCm } == Key)
 		{
 			return Pair.Key;
 		}
@@ -484,7 +484,11 @@ void UGridSampleGrassFieldSubsystem::UpdateFields()
 		}
 		if (Issue == EGridSampleGrassMemberIssue::None || Issue == EGridSampleGrassMemberIssue::NoLandscape)
 		{
-			Entry->Key = FFieldKey{ FindOrAddSharedPreset(*Preset), bLandscape };
+			// Landscape fields ignore the hide, so it must not split them.
+			const bool bHideBelow = Entry->Data.bHideBelowField && !bLandscape;
+			// A NaN offset never equals itself, so the patch would never find its field.
+			const float HideBelowOffsetCm = bHideBelow && FMath::IsFinite(Entry->Data.HideBelowFieldOffsetCm) ? Entry->Data.HideBelowFieldOffsetCm : 0.0f;
+			Entry->Key = FFieldKey{ FindOrAddSharedPreset(*Preset), bLandscape, 0, bHideBelow, HideBelowOffsetCm };
 			DirtyFields.Add(Entry->Key);
 		}
 		const FGridSampleGrassReportIssue ReportIssue = Entry->ReportIssue;
@@ -496,12 +500,12 @@ void UGridSampleGrassFieldSubsystem::UpdateFields()
 	{
 		if (Key.Preset.IsValid())
 		{
-			GroupsToAssign.Add(FFieldKey{Key.Preset, Key.bLandscape});
+			GroupsToAssign.Add(Key.GetGroup());
 		}
 	}
 	for (const FFieldKey& Group : GroupsToAssign)
 	{
-		AssignLayers(*Group.Preset, Group.bLandscape);
+		AssignLayers(Group);
 	}
 
 	TSet<FFieldKey> FieldsToUpdate = MoveTemp(DirtyFields);
@@ -550,8 +554,10 @@ void UGridSampleGrassFieldSubsystem::UpdateFields()
 	}
 }
 
-void UGridSampleGrassFieldSubsystem::AssignLayers(const UGridSampleGrassPreset& Preset, bool bLandscape)
+void UGridSampleGrassFieldSubsystem::AssignLayers(const FFieldKey& Group)
 {
+	const UGridSampleGrassPreset& Preset = *Group.Preset;
+	const bool bLandscape = Group.bLandscape;
 	float MaxBladeHeightCm = 0.0f;
 	for (const FGridSampleGrassTypeDesc& Type : Preset.Tuning.GrassTypes)
 	{
@@ -561,7 +567,7 @@ void UGridSampleGrassFieldSubsystem::AssignLayers(const UGridSampleGrassPreset& 
 	int64 NumVertices = 0;
 	for (TPair<TWeakObjectPtr<UObject>, FMember>& Pair : Members)
 	{
-		if (Pair.Value.Key.Preset == &Preset && Pair.Value.Key.bLandscape == bLandscape)
+		if (Pair.Value.Key.GetGroup() == Group)
 		{
 			Patches.Add(&Pair.Value);
 			NumVertices += Pair.Value.Data.Outline.PolygonCm.Num();
@@ -775,7 +781,7 @@ void UGridSampleGrassFieldSubsystem::RebuildField(const FFieldKey& Key, double N
 	const FString FieldName = Preset->GetName() + (Key.bLandscape ? TEXT("_Landscape") : TEXT("")) + (Key.Layer > 0 ? FString::Printf(TEXT("_Layer%d"), Key.Layer) : FString());
 	UGridSampleGrassComponent* Field = NewObject<UGridSampleGrassComponent>(this, MakeUniqueObjectName(this, UGridSampleGrassComponent::StaticClass(), FName(FieldName)), RF_Transient);
 	Field->ExclusionSplines = MoveTemp(ExclusionSplines);
-	Field->InitChunkField(*Preset, Key.bLandscape, MoveTemp(Shapes));
+	Field->InitChunkField(*Preset, Key.bLandscape, Key.bHideBelowField, Key.HideBelowFieldOffsetCm, MoveTemp(Shapes));
 	Field->RegisterComponentWithWorld(GetWorld());
 	Fields.Add(Field, Key.Layer);
 }

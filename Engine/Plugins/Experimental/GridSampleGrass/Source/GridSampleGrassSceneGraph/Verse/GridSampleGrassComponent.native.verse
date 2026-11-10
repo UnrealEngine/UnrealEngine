@@ -110,3 +110,25 @@ GridSampleGrass<epic_internal> := module:
         @replicated("RepNotify")
         var _UseLandscapeHeight<private><native>:logic = false
         OnRep__UseLandscapeHeight<native>():void
+
+        @doc("Hides this patch for any camera below the field, for example a replay camera under a pitch. Ignored on Landscape terrain.")
+        var HideBelowField<epic_internal><getter(GetHideBelowField)><setter(SetHideBelowField)>:logic = external{}
+        GetHideBelowField<private><native>(:accessor)<transacts>:logic
+        SetHideBelowField<private><native>(:accessor, Value:logic)<transacts>:void
+        @editable{EditorIgnoreAccessSpecifiers := true}
+        @display_name("Hide Below Field")
+        @tool_tip("Hide this grass for any camera below the field. Ignored on Landscape terrain.")
+        @replicated("RepNotify")
+        var _HideBelowField<private><native>:logic = false
+        OnRep__HideBelowField<native>():void
+
+        @doc("The grass hides once the camera drops below this height, in centimeters, above the nearest grass surface. Negative lets the camera dip under the surface first.")
+        var HideBelowFieldOffsetCm<epic_internal><getter(GetHideBelowFieldOffsetCm)><setter(SetHideBelowFieldOffsetCm)>:float = external{}
+        GetHideBelowFieldOffsetCm<private><native>(:accessor)<transacts>:float
+        SetHideBelowFieldOffsetCm<private><native>(:accessor, Value:float)<transacts>:void
+        @editable{EditorIgnoreAccessSpecifiers := true}
+        @display_name("Hide Below Field Offset (cm)")
+        @tool_tip("The grass hides once the camera drops below this height above the nearest grass surface. Negative lets the camera dip under the surface first.")
+        @replicated("RepNotify")
+        var _HideBelowFieldOffsetCm<private><native>:float = 0.0
+        OnRep__HideBelowFieldOffsetCm<native>():void

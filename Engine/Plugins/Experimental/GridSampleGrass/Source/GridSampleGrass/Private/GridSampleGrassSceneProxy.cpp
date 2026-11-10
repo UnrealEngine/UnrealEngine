@@ -376,6 +376,9 @@ FGridSampleGrassSceneProxy::FGridSampleGrassSceneProxy(UGridSampleGrassComponent
 	const auto RectHalfExtent = [](double HalfExtentCm) { return HalfExtentCm > 0.0 ? (float)HalfExtentCm : TNumericLimits<float>::Max(); };
 	Config.PlaneHalfExtentCm = FVector2f(RectHalfExtent(Component->PlaneHalfExtentCm.X), RectHalfExtent(Component->PlaneHalfExtentCm.Y));
 	Config.PlaneZCm = (float)Location.Z;
+	// Landscape fields have no plane to compare against, only a height window that follows the camera.
+	Config.bHideBelowField = Component->bHideBelowField && !Component->IsLandscapeHeightEnabled();
+	Config.HideBelowFieldOffsetCm = FMath::IsFinite(Component->HideBelowFieldOffsetCm) ? Component->HideBelowFieldOffsetCm : 0.0f;
 	if (bChunkField)
 	{
 		SetChunkPlaneRect(ChunkShapes.BoundsCm, Config);
@@ -1006,6 +1009,12 @@ void FGridSampleGrassSceneProxy::GetDynamicMeshElements(const TArray<const FScen
 		{
 			continue;
 		}
+		// Captures draw the main view's grass, so one under the field needs its own test. Planar reflections keep the grass, their mirrored camera sits under the field it reflects.
+		const FSceneView& DrawView = *Views[ViewIndex];
+		if ((DrawView.bIsSceneCapture || DrawView.bIsReflectionCapture) && !DrawView.bIsPlanarReflection && IsBelowField(DrawView.ViewMatrices.GetViewOrigin()))
+		{
+			continue;
+		}
 		// Per view, not the family: one call can span families with different show flags.
 		const bool bWireframe = bAllowDebugViewmodes && Views[ViewIndex]->Family->EngineShowFlags.Wireframe;
 		if (bWireframe && !WireframeMaterialProxy && GEngine->WireframeMaterial)
@@ -1071,6 +1080,44 @@ bool FGridSampleGrassSceneProxy::IsInReach(const FVector& ViewOrigin) const
 		return IsBoxInReach(CenterCm - FVector2D(Config.PlaneHalfExtentCm), CenterCm + FVector2D(Config.PlaneHalfExtentCm));
 	}
 	return ChunkShapes.Outlines.Shapes.ContainsByPredicate([&IsBoxInReach](const GridSampleGrassExclusion::FPackedShape& Shape) { return IsBoxInReach(FVector2D(Shape.BoundsMinCm), FVector2D(Shape.BoundsMaxCm)); });
+}
+
+bool FGridSampleGrassSceneProxy::IsBelowField(const FVector& ViewOrigin) const
+{
+	if (!Config.bHideBelowField)
+	{
+		return false;
+	}
+	// The render origin, the same camera position a material sees, which orthographic views move along their view direction.
+	const float ViewZCm = (float)ViewOrigin.Z - Config.HideBelowFieldOffsetCm;
+	if (!bChunkField)
+	{
+		return ViewZCm < Config.PlaneZCm;
+	}
+	// The patch nearest the camera decides, measured at the closest point of its outline so a slope never extends past its own edge.
+	const FVector2f ViewXYCm((float)ViewOrigin.X, (float)ViewOrigin.Y);
+	const int32 NumPatches = FMath::Min(ChunkShapes.Planes.Num(), ChunkShapes.Outlines.Shapes.Num());
+	float NearestDistanceSqr = TNumericLimits<float>::Max();
+	float SurfaceZCm = TNumericLimits<float>::Max();
+	for (int32 Index = 0; Index < NumPatches; ++Index)
+	{
+		const GridSampleGrassExclusion::FPackedShape& Shape = ChunkShapes.Outlines.Shapes[Index];
+		// An outline is never nearer than its bounds, so a patch whose bounds are already farther is skipped without walking its edges.
+		if (FVector2f::DistSquared(FBox2f(Shape.BoundsMinCm, Shape.BoundsMaxCm).GetClosestPointTo(ViewXYCm), ViewXYCm) > NearestDistanceSqr)
+		{
+			continue;
+		}
+		const FVector2f ClosestCm = ChunkShapes.Outlines.GetClosestPointCm(Index, ViewXYCm);
+		const float DistanceSqr = FVector2f::DistSquared(ClosestCm, ViewXYCm);
+		const float HeightCm = ChunkShapes.Planes[Index].GetHeightCm(ClosestCm);
+		// Patches equally near, such as one the camera is over, keep the lowest so the camera must be under all of them.
+		if (DistanceSqr < NearestDistanceSqr || (DistanceSqr == NearestDistanceSqr && HeightCm < SurfaceZCm))
+		{
+			NearestDistanceSqr = DistanceSqr;
+			SurfaceZCm = HeightCm;
+		}
+	}
+	return NumPatches > 0 && ViewZCm < SurfaceZCm;
 }
 
 float FGridSampleGrassSceneProxy::UpdateDynamicDensityScale(FGridSampleGrassView& GrassView, const FSceneView& View)
@@ -1301,8 +1348,8 @@ void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& Grap
 
 	const FVector ViewOrigin = View.ViewMatrices.GetViewOrigin();
 	const double NowSeconds = FPlatformTime::Seconds();
-	// Out of reach, skip all compute and draws, and free the memory if the camera stays away.
-	if ((bChunkField && ChunkShapes.IsEmpty()) || (GridSampleGrassCVars::IsSkipOutOfReachEnabled() && !IsInReach(ViewOrigin)))
+	// Out of reach or under the field, skip all compute and draws, and free the memory if the camera stays away. Captures borrow this view's grass, so they draw none meanwhile.
+	if ((bChunkField && ChunkShapes.IsEmpty()) || (GridSampleGrassCVars::IsSkipOutOfReachEnabled() && !IsInReach(ViewOrigin)) || IsBelowField(ViewOrigin))
 	{
 		constexpr double OutOfReachReleaseSeconds = 2.0;
 		if (!GrassView.bOutOfReach)

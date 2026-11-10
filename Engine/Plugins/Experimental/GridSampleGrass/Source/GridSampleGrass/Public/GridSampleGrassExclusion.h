@@ -110,6 +110,32 @@ namespace GridSampleGrassExclusion
 			VerticesCm.Append(PolygonCm.GetData(), PolygonCm.Num());
 		}
 
+		/** The point of a shape's outline nearest to PointCm, or PointCm itself when it lies inside. */
+		FVector2f GetClosestPointCm(int32 ShapeIndex, const FVector2f& PointCm) const
+		{
+			const FPackedShape& Shape = Shapes[ShapeIndex];
+			bool bInside = false;
+			float NearestDistanceSqr = TNumericLimits<float>::Max();
+			FVector2f NearestCm = FBox2f(Shape.BoundsMinCm, Shape.BoundsMaxCm).GetClosestPointTo(PointCm);
+			for (uint32 Index = 0, Previous = Shape.VertexCount - 1; Index < Shape.VertexCount; Previous = Index++)
+			{
+				const FVector2f& A = VerticesCm[Shape.VertexOffset + Previous];
+				const FVector2f& B = VerticesCm[Shape.VertexOffset + Index];
+				if ((A.Y > PointCm.Y) != (B.Y > PointCm.Y) && PointCm.X < A.X + (PointCm.Y - A.Y) * (B.X - A.X) / (B.Y - A.Y))
+				{
+					bInside = !bInside;
+				}
+				const FVector2f OnEdgeCm = FMath::ClosestPointOnSegment2D(PointCm, A, B);
+				const float DistanceSqr = FVector2f::DistSquared(OnEdgeCm, PointCm);
+				if (DistanceSqr < NearestDistanceSqr)
+				{
+					NearestDistanceSqr = DistanceSqr;
+					NearestCm = OnEdgeCm;
+				}
+			}
+			return bInside ? PointCm : NearestCm;
+		}
+
 		bool operator==(const FPackedShapes&) const = default;
 	};
 

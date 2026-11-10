@@ -458,6 +458,8 @@ void grid_sample_grass_component::GatherFieldMember(FGridSampleGrassMemberData& 
 	MemberIssue = Preset.IsSet() && !Data.Preset.IsValid() ? EGridSampleGrassMemberIssue::PresetUnavailable : EGridSampleGrassMemberIssue::None;
 	Data.bEnabled = _Enabled.Get() && IsInScene().IsSet();
 	Data.bLandscape = _UseLandscapeHeight.Get();
+	Data.bHideBelowField = _HideBelowField.Get();
+	Data.HideBelowFieldOffsetCm = (float)_HideBelowFieldOffsetCm.Get();
 #if WITH_EDITOR
 	Data.bEnabled &= GetWorld()->IsGameWorld() || !bHiddenInEditor;
 #endif
@@ -698,6 +700,22 @@ void grid_sample_grass_component::SetUseLandscapeHeight(Eaccessor, bool Value)
 	RefreshGrass();
 }
 void grid_sample_grass_component::OnRep__UseLandscapeHeight() { RefreshGrass(); }
+
+bool grid_sample_grass_component::GetHideBelowField(Eaccessor) { return _HideBelowField.Get(); }
+void grid_sample_grass_component::SetHideBelowField(Eaccessor, bool Value)
+{
+	_HideBelowField.Set(Value, this);
+	RefreshGrass();
+}
+void grid_sample_grass_component::OnRep__HideBelowField() { RefreshGrass(); }
+
+double grid_sample_grass_component::GetHideBelowFieldOffsetCm(Eaccessor) { return _HideBelowFieldOffsetCm.Get(); }
+void grid_sample_grass_component::SetHideBelowFieldOffsetCm(Eaccessor, double Value)
+{
+	_HideBelowFieldOffsetCm.Set(Value, this);
+	RefreshGrass();
+}
+void grid_sample_grass_component::OnRep__HideBelowFieldOffsetCm() { RefreshGrass(); }
 
 #if WITH_EDITOR
 FText grid_sample_grass_component::GetPlacementIssue() const
@@ -1022,7 +1040,7 @@ namespace
 				+ SHorizontalBox::Slot().AutoWidth().Padding(4, 0)[SNew(SButton).Text(NSLOCTEXT("GridSampleGrass", "AddOutlinePoint", "Add Point")).ToolTipText(NSLOCTEXT("GridSampleGrass", "AddOutlinePointTip", "Split the longest edge, then drag the new point into place.")).OnClicked_Lambda([ChangeOutline]() { return ChangeOutline(EOutlineAction::AddPoint); })]
 				+ SHorizontalBox::Slot().AutoWidth()[SNew(SButton).Text(NSLOCTEXT("GridSampleGrass", "ClearOutline", "Clear Outline")).OnClicked_Lambda([ChangeOutline]() { return ChangeOutline(EOutlineAction::Clear); })]
 			];
-			for (const TCHAR* Name : { TEXT("_Enabled"), TEXT("_Outline"), TEXT("_UseOwnerBounds"), TEXT("_HalfWidthCm"), TEXT("_HalfDepthCm"), TEXT("_UseLandscapeHeight"), TEXT("_Tuning") })
+			for (const TCHAR* Name : { TEXT("_Enabled"), TEXT("_Outline"), TEXT("_UseOwnerBounds"), TEXT("_HalfWidthCm"), TEXT("_HalfDepthCm"), TEXT("_UseLandscapeHeight"), TEXT("_HideBelowField"), TEXT("_HideBelowFieldOffsetCm"), TEXT("_Tuning") })
 			{
 				if (FCString::Strcmp(Name, TEXT("_Tuning")) == 0 && !bHasLocalTuning)
 				{
@@ -1034,15 +1052,17 @@ namespace
 					IDetailPropertyRow& Row = Category.AddProperty(Property);
 					const bool bOwnerBounds = FCString::Strcmp(Name, TEXT("_UseOwnerBounds")) == 0;
 					const bool bDimensions = FCString::Strcmp(Name, TEXT("_HalfWidthCm")) == 0 || FCString::Strcmp(Name, TEXT("_HalfDepthCm")) == 0;
-					if (bOwnerBounds || bDimensions)
+					// Grey the offset out while the hide is off, like the actor's edit condition.
+					const bool bHideOffset = FCString::Strcmp(Name, TEXT("_HideBelowFieldOffsetCm")) == 0;
+					if (bOwnerBounds || bDimensions || bHideOffset)
 					{
-						Row.IsEnabled(TAttribute<bool>::CreateLambda([Objects, bOwnerBounds]()
+						Row.IsEnabled(TAttribute<bool>::CreateLambda([Objects, bOwnerBounds, bHideOffset]()
 						{
 							for (const TWeakObjectPtr<UObject>& Object : Objects)
 							{
 								if (const verse::grid_sample_grass_component* Grass = Cast<verse::grid_sample_grass_component>(Object.Get()))
 								{
-									if (bOwnerBounds ? !Grass->GetOutline().Points.IsEmpty() : !Grass->UsesManualDimensions())
+									if (bOwnerBounds ? !Grass->GetOutline().Points.IsEmpty() : bHideOffset ? !Grass->IsHideBelowFieldEnabled() : !Grass->UsesManualDimensions())
 									{
 										return false;
 									}

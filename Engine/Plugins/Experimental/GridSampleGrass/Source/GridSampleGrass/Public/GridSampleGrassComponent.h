@@ -127,6 +127,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Grass", meta = (ClampMin = 0.0))
 	FVector2D PlaneHalfExtentCm = FVector2D(10000.0, 10000.0);
 
+	/** Hides this grass for any camera below the field, for example a replay camera under a stadium pitch. Ignored on Landscape terrain. */
+	UPROPERTY(EditAnywhere, Category = "Grass")
+	bool bHideBelowField = false;
+
+	/** The grass hides once the camera drops below this height, in cm, above the nearest grass surface. Negative lets the camera dip under the surface first. */
+	UPROPERTY(EditAnywhere, Category = "Grass", meta = (EditCondition = "bHideBelowField"))
+	float HideBelowFieldOffsetCm = 0.0f;
+
 	/** Optional closed outline, grass grows inside it. The grass actor re-bakes when a drag ends; press Rebuild Coverage Mask when driving this component from elsewhere. */
 	UPROPERTY(EditAnywhere, Category = "Grass")
 	TObjectPtr<USplineComponent> CoverageSpline;
@@ -175,7 +183,7 @@ public:
 	bool IsChunkField() const { return bRegistryField; }
 	const FGridSampleGrassChunkShapes& GetChunkShapes() const { return ChunkShapes; }
 	/** Called by the field registry with an immutable settings copy before registering. */
-	void InitChunkField(UGridSampleGrassPreset& FieldPresetAsset, bool bLandscape, FGridSampleGrassChunkShapes&& Shapes);
+	void InitChunkField(UGridSampleGrassPreset& FieldPresetAsset, bool bLandscape, bool bHideBelow, float HideBelowOffsetCm, FGridSampleGrassChunkShapes&& Shapes);
 	/** Called by the preset registry when grass actors change. Updates the proxy without rebuilding it. */
 	void SetChunkShapes(FGridSampleGrassChunkShapes&& Shapes);
 	/** True when this grass joins its preset's shared field. Unbounded grass has no outline, so it keeps its own field with the preset's look. */
@@ -211,7 +219,7 @@ public:
 	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif
 	//~ End UPrimitiveComponent Interface
-	/** Runtime blade material. Parameter changes affect every patch in this shared field, including identical presets. */
+	/** Runtime blade material, shared by every patch in this field, including identical presets. A patch that changes field, for example through its preset, layer or hide settings, uses the new field's material. */
 	UFUNCTION(BlueprintPure, Category = "Grass")
 	GRIDSAMPLEGRASS_API UMaterialInstanceDynamic* GetBladeMaterial() const;
 	/** The name r.GridSampleGrass.DebugField matches and r.GridSampleGrass.ListFields prints: the actor's name, or the field's name for a preset field. */
@@ -223,7 +231,7 @@ public:
 	FVector2f GetSplineMaskHalfExtentCm() const { return SplineMaskHalfExtentCm; }
 	float GetSplineMaskFeatherRangeCm() const { return SplineMaskFeatherRangeCm; }
 	float GetSplineMaskFalloffRangeCm() const { return SplineMaskFalloffRangeCm; }
-	/** Runtime card material, shared by every patch in the field. Null until a card ring exists. */
+	/** Runtime card material, shared by every patch in the field and swapped like the blade material when a patch changes field. Null until a card ring exists. */
 	UFUNCTION(BlueprintPure, Category = "Grass")
 	GRIDSAMPLEGRASS_API UMaterialInstanceDynamic* GetImpostorMaterial() const;
 	UTexture2DDynamic* GetImpostorAtlas() const { return ImpostorAtlasRT; }

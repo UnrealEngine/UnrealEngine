@@ -408,6 +408,8 @@ public:
 		FVector2f PlaneCenterCm = FVector2f::ZeroVector;
 		FVector2f PlaneHalfExtentCm = FVector2f(1000.0f, 1000.0f);
 		float PlaneZCm = 0.0f;
+		bool bHideBelowField = false;
+		float HideBelowFieldOffsetCm = 0.0f;
 		uint32 NumTypes = 1;
 		uint32 NumAzimuths = 8;
 		/** Full artist tuning snapshot. */
@@ -514,6 +516,8 @@ private:
 	float UpdateDynamicDensityScale(FGridSampleGrassView& GrassView, const FSceneView& View);
 	/** False when no part of the field is within ReachCm of the camera. */
 	bool IsInReach(const FVector& ViewOrigin) const;
+	/** True when the hide is on and the camera is below the patch nearest to it, which hides the whole field. */
+	bool IsBelowField(const FVector& ViewOrigin) const;
 
 	/** Clump mesh buffers indexed [Type * GridSampleGrassMeshSlotsPerType + mesh slot]. */
 	TArray<FGridSampleGrassClumpBuffers> ClumpBuffers;
