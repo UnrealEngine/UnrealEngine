@@ -15,6 +15,7 @@
 #include "JsonDomBuilder.h"
 #include "Logging/LogVerbosity.h"
 #include "Math/NumericLimits.h"
+#include "Misc/Parse.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Tasks/Task.h"
 
@@ -132,6 +133,62 @@ static void SetUnanalyzedVerseHint(FJsonDomBuilder::FObject& Json, const FInsigh
 		Json.Set(TEXT("verse_samples_present"), static_cast<double>(Samples))
 			.Set(TEXT("verse_hint"), TEXT("This trace contains Verse sampling. Call trace_open again with include_verse=true to analyze it with the trace-verse tools."));
 	}
+}
+
+// For GPU queues without GPU scopes (FGpuData::HasNoGpuScopes): the queues, that there is no GPU time, and, for a process
+// that ran with -nullrhi, why. Empty for any other GPU data.
+static FString MakeNoGpuScopesText(const FInsightsTraceSession& Session)
+{
+	const FGpuData& GpuData = Session.GetGpuData();
+	if (!GpuData.HasNoGpuScopes())
+	{
+		return FString();
+	}
+
+	TArray<FString> QueueNames;
+	for (const FGpuQueueInfo& Queue : GpuData.Queues)
+	{
+		QueueNames.Add(Queue.GetDisplayName());
+	}
+	FString Text = FString::Printf(TEXT("GPU: the trace declares GPU queues (%s) but has no GPU work, wait or breadcrumb scope on them, so it has no GPU times."),
+		*FString::Join(QueueNames, TEXT(", ")));
+	if (FParse::Param(*Session.GetSessionMetadata().CommandLine, TEXT("nullrhi")))
+	{
+		Text += TEXT(" The process ran with -nullrhi: the null RHI declares one graphics queue and sends only frame boundaries. Capture without -nullrhi to measure the GPU.");
+	}
+	return Text;
+}
+
+// For GPU data with no GPU time: queues without GPU scopes (MakeNoGpuScopesText), or no interval kept
+// (FGpuData::MakeNoKeptIntervalsWarning). With GPU events dropped while loading, that warning refers to the load
+// warnings before it, so they all come, it last. Empty for any other GPU data.
+static TArray<FString> MakeNoGpuTimesWarnings(const FInsightsTraceSession& Session)
+{
+	FString NoGpuScopes = MakeNoGpuScopesText(Session);
+	if (!NoGpuScopes.IsEmpty())
+	{
+		return { MoveTemp(NoGpuScopes) };
+	}
+	const FGpuData& GpuData = Session.GetGpuData();
+	FString NoKeptIntervals = GpuData.MakeNoKeptIntervalsWarning();
+	if (NoKeptIntervals.IsEmpty())
+	{
+		return {};
+	}
+	return GpuData.HasDroppedGpuEvents() ? GpuData.MakeLoadWarnings() : TArray<FString>{ MoveTemp(NoKeptIntervals) };
+}
+
+// The warnings of trace_open about its GPU data, which trace_gpu_overview repeats: the problems found while loading it
+// (no interval kept too), then GPU queues without GPU scopes. Empty for good GPU data, and without GPU analysis.
+static TArray<FString> MakeGpuLoadWarnings(const FInsightsTraceSession& Session)
+{
+	TArray<FString> Warnings = Session.GetGpuData().MakeLoadWarnings();
+	FString NoGpuScopes = MakeNoGpuScopesText(Session);
+	if (!NoGpuScopes.IsEmpty())
+	{
+		Warnings.Add(MoveTemp(NoGpuScopes));
+	}
+	return Warnings;
 }
 
 static int32 CountCountersWithSamples(const FInsightsTraceSession& Session)
@@ -262,7 +319,7 @@ FString TraceOpen(FInsightsTraceSession& Session, const FString& SessionId, TArr
 	}
 
 	// Set only when the GPU data has problems, so the result for a good trace keeps its key set.
-	const TArray<FString> Warnings = Session.GetGpuData().MakeLoadWarnings();
+	const TArray<FString> Warnings = MakeGpuLoadWarnings(Session);
 	if (!Warnings.IsEmpty())
 	{
 		FJsonDomBuilder::FArray WarningsArr;
@@ -1336,10 +1393,12 @@ namespace
 
 	// The not-loaded / not-enabled preconditions shared by the GPU tools. With bNeedsGpuData, a trace with no GPU
 	// queue is an error too. With bNeedsGpuWork, a trace with no GPU queue and a trace with queues but no GpuWork
-	// events are errors.
+	// events are errors; for queues without any GPU scope or with no interval kept, the error says so, with the load
+	// warnings for dropped events (MakeNoGpuTimesWarnings, joined), and names -nullrhi when it applies.
 	bool CheckGpuSession(const FInsightsTraceSession& Session, bool bNeedsGpuData, bool bNeedsGpuWork, FString& OutErrorJson)
 	{
 		const TCHAR* Error = nullptr;
+		FString NoGpuTimes; // owns the text Error points to
 		if (!Session.IsLoaded())
 		{
 			Error = TEXT("No trace loaded. Use trace_open first.");
@@ -1354,7 +1413,8 @@ namespace
 		}
 		else if (bNeedsGpuWork && !Session.GetGpuData().HasGpuWork())
 		{
-			Error = NoGpuWorkError;
+			NoGpuTimes = FString::Join(MakeNoGpuTimesWarnings(Session), TEXT(" "));
+			Error = NoGpuTimes.IsEmpty() ? NoGpuWorkError : *NoGpuTimes;
 		}
 		if (Error != nullptr)
 		{
@@ -1506,6 +1566,19 @@ FString TraceGpuQueues(const FInsightsTraceSession& Session, double StartTime, d
 		.Set(TEXT("queue_count"), GpuData.Queues.Num())
 		.Set(TEXT("queues"), QueueArr);
 
+	// Set only for GPU data with no GPU time (queues without GPU scopes, no interval kept), whose values are all 0, so
+	// the result for a trace with GPU times keeps its key set.
+	const TArray<FString> NoGpuTimes = MakeNoGpuTimesWarnings(Session);
+	if (!NoGpuTimes.IsEmpty())
+	{
+		FJsonDomBuilder::FArray NoGpuTimesArr;
+		for (const FString& Warning : NoGpuTimes)
+		{
+			NoGpuTimesArr.Add(Warning);
+		}
+		Json.Set(TEXT("warnings"), NoGpuTimesArr);
+	}
+
 	return Json.ToString<TCondensedJsonPrintPolicy>();
 }
 
@@ -1610,13 +1683,20 @@ FString TraceGpuOverview(const FInsightsTraceSession& Session, double BudgetMs, 
 		return ErrorJson;
 	}
 
-	// This tool says which GPU data the trace has, so missing data is an answer, not an error.
+	// This tool says which GPU data the trace has, so missing data is an answer, not an error. The trace_open warnings
+	// come too: GPU events on queues the trace never declares were dropped, and leave no queue.
 	const FGpuData& GpuData = Session.GetGpuData();
 	if (GpuData.Queues.IsEmpty())
 	{
+		FJsonDomBuilder::FArray NoQueueWarnings;
+		NoQueueWarnings.Add(NoGpuDataError);
+		for (const FString& Warning : MakeGpuLoadWarnings(Session))
+		{
+			NoQueueWarnings.Add(Warning);
+		}
 		return FJsonDomBuilder::FObject()
 			.Set(TEXT("gpu_data"), TEXT("none"))
-			.Set(TEXT("warnings"), FJsonDomBuilder::FArray().Add(NoGpuDataError))
+			.Set(TEXT("warnings"), NoQueueWarnings)
 			.ToString<TCondensedJsonPrintPolicy>();
 	}
 
@@ -1635,8 +1715,9 @@ FString TraceGpuOverview(const FInsightsTraceSession& Session, double BudgetMs, 
 			.Set(TEXT("busy_pct"), Round2(Values.BusyPct)));
 	}
 
+	// "empty": the trace declares GPU queues, but there is no GPU scope on them (a -nullrhi run).
 	FJsonDomBuilder::FObject Json;
-	Json.Set(TEXT("gpu_data"), TEXT("available"))
+	Json.Set(TEXT("gpu_data"), GpuData.HasNoGpuScopes() ? TEXT("empty") : TEXT("available"))
 		.Set(TEXT("configuration"), FString(ConfigName))
 		.Set(TEXT("capabilities"), FJsonDomBuilder::FObject()
 			.Set(TEXT("gpu_work"), GpuData.HasGpuWork())
@@ -1699,7 +1780,7 @@ FString TraceGpuOverview(const FInsightsTraceSession& Session, double BudgetMs, 
 	}
 	Json.Set(TEXT("gpu_counters"), CounterArr);
 
-	for (const FString& Warning : GpuData.MakeLoadWarnings())
+	for (const FString& Warning : MakeGpuLoadWarnings(Session))
 	{
 		WarningsArr.Add(Warning);
 	}

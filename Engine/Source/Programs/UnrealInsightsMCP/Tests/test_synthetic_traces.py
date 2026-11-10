@@ -3,7 +3,11 @@ without checks; the first counter, without samples, found by trace_counter_value
 ids of their own past 10,000 counters; a trace with more than 65,536 counters; Stats batches with a varint
 longer than 10 bytes or an op the decoder does not know; trace_object_metrics on a snapshot without objects; the CSV
 frame of a Frame scope that ends before its metadata event, in trace_csv_frames and the CLI's CsvFrames records;
-trace_net_huge_object_breakdown at depths 1, 2 and past the deepest level. No trace file needed. Any platform."""
+trace_net_huge_object_breakdown at depths 1, 2 and past the deepest level; a GPU queue without GPU scopes, as a
+-nullrhi run traces it, also with an end without its begin, and one with GPU work only in GPU frame 0 (which the
+GPU tools leave out), before the first frame boundary and after one that ends the engine's frame 0, in trace_open
+and the trace-gpu tools; GPU scopes before their queue's QueueSpec, on a queue without one (also next to work only in GPU frame 0) and in a
+trace without any, in trace_open and the trace-gpu tools. No trace file needed. Any platform."""
 import itertools
 import os
 
@@ -22,6 +26,19 @@ STAT_SET_INTEGER, STAT_UNKNOWN_OP = 3, 6
 CPU_EVENT_SPEC = [("Id", UINT32), ("Name", WIDE_STRING)]
 CPU_METADATA = [("Id", UINT32), ("SpecId", UINT32), ("Metadata", UINT8_ARRAY)]
 CPU_BATCH = [("Data", UINT8_ARRAY)]
+SESSION2 = [("ConfigurationType", UINT8), ("TargetType", UINT8), ("Changelist", UINT32), ("Platform", ANSI_STRING),
+            ("AppName", ANSI_STRING), ("ProjectName", WIDE_STRING), ("Branch", WIDE_STRING),
+            ("BuildVersion", WIDE_STRING), ("CommandLine", WIDE_STRING)]
+GPU_QUEUE_SPEC = [("QueueId", UINT32), ("TypeString", WIDE_STRING)]
+GPU_FRAME_BOUNDARY = [("QueueId", UINT32), ("FrameNumber", UINT32)]
+GPU_BEGIN_WORK = [("QueueId", UINT32), ("GPUTimestampTOP", UINT64), ("CPUTimestamp", UINT64)]
+GPU_END_WORK = [("QueueId", UINT32), ("GPUTimestampBOP", UINT64)]
+GPU_WAIT = [("QueueId", UINT32), ("StartTime", UINT64), ("EndTime", UINT64)]
+
+# Frame boundaries (10 bytes each) that put a QueueSpec past the analysis engine's first read of a trace, 4 MiB: it
+# passes the important events of each read before the others, so a QueueSpec in the same read as the work before it
+# still reaches the analyzer first.
+GPU_QUEUE_SPEC_PADDING = 500_000
 
 # The Id of a Counters.Spec event is 16-bit: a trace's Counters channel has ids 1-65535.
 TRACE_COUNTER_IDS = 65536
@@ -168,6 +185,74 @@ def write_net_trace(path):
                     GameInstanceId=1, ConnectionId=1, PacketType=0)
 
 
+def write_gpu_queue_trace(path, command_line, orphan_end=False, frame_zero_work=False):
+    """The GPU data of a -nullrhi run: the null RHI declares one graphics queue, GPU0-Graphics0, and sends only its frame
+    boundaries, no GPU work, wait or breadcrumb. The session's command line is command_line. With orphan_end, the trace
+    starts inside a GpuWork scope: an end without its begin, which TraceServices' analyzer drops. With frame_zero_work,
+    the boundaries start at 0, the engine's first frame, as in a trace from the engine's start: a GpuWork interval
+    before the first boundary, and a GpuWait and a GpuWork interval after it, all in GPU frame 0."""
+    with TraceWriter(path) as trace:
+        trace.declare("Diagnostics", "Session2", SESSION2, important=True)
+        trace.event("Diagnostics", "Session2", ConfigurationType=3, TargetType=1, Platform="Win64", AppName="SynthGame",
+                    ProjectName="Synth", CommandLine=command_line)
+        trace.declare("GpuProfiler", "Init", [("Version", UINT8)], important=True)
+        trace.declare("GpuProfiler", "QueueSpec", GPU_QUEUE_SPEC, important=True)
+        trace.declare("GpuProfiler", "EventFrameBoundary", GPU_FRAME_BOUNDARY)
+        trace.event("GpuProfiler", "Init", Version=2)
+        # The queue id holds the type (Graphics is 0), the GPU and the index: 0 is GPU0-Graphics0.
+        trace.event("GpuProfiler", "QueueSpec", QueueId=0, TypeString="Graphics")
+        trace.declare("GpuProfiler", "EventBeginWork", GPU_BEGIN_WORK)
+        trace.declare("GpuProfiler", "EventEndWork", GPU_END_WORK)
+        trace.declare("GpuProfiler", "EventWait", GPU_WAIT)
+
+        def work(start, end):
+            trace.event("GpuProfiler", "EventBeginWork", QueueId=0, GPUTimestampTOP=trace.cycle(start),
+                        CPUTimestamp=trace.cycle(start))
+            trace.event("GpuProfiler", "EventEndWork", QueueId=0, GPUTimestampBOP=trace.cycle(end))
+
+        if orphan_end:
+            trace.event("GpuProfiler", "EventEndWork", QueueId=0, GPUTimestampBOP=trace.cycle(0.010))
+        if frame_zero_work:
+            work(0.010, 0.012)
+            trace.event("GpuProfiler", "EventFrameBoundary", QueueId=0, FrameNumber=0)
+            trace.event("GpuProfiler", "EventWait", QueueId=0, StartTime=trace.cycle(0.012),
+                        EndTime=trace.cycle(0.013))
+            work(0.013, 0.015)
+        for frame in range(1, 11):
+            trace.event("GpuProfiler", "EventFrameBoundary", QueueId=0, FrameNumber=frame)
+
+
+def write_gpu_queue_spec_trace(path, spec):
+    """A GpuWork interval with no QueueSpec before it. With spec "late", on queue 0, GPU0-Graphics0, whose QueueSpec
+    comes after GPU_QUEUE_SPEC_PADDING frame boundaries; with "other", on queue 1, which the trace never declares, next
+    to queue 0 without GPU scopes; with "frame_zero", the same next to a GpuWork interval of queue 0 in its GPU frame 0,
+    before its first frame boundary; with "none", on queue 1 of a trace without any QueueSpec."""
+    with TraceWriter(path) as trace:
+        trace.declare("GpuProfiler", "Init", [("Version", UINT8)], important=True)
+        trace.declare("GpuProfiler", "QueueSpec", GPU_QUEUE_SPEC, important=True)
+        trace.declare("GpuProfiler", "EventFrameBoundary", GPU_FRAME_BOUNDARY)
+        trace.declare("GpuProfiler", "EventBeginWork", GPU_BEGIN_WORK)
+        trace.declare("GpuProfiler", "EventEndWork", GPU_END_WORK)
+        trace.event("GpuProfiler", "Init", Version=2)
+        if spec in ("other", "frame_zero"):
+            trace.event("GpuProfiler", "QueueSpec", QueueId=0, TypeString="Graphics")
+        if spec == "frame_zero":
+            trace.event("GpuProfiler", "EventBeginWork", QueueId=0, GPUTimestampTOP=trace.cycle(0.005),
+                        CPUTimestamp=trace.cycle(0.005))
+            trace.event("GpuProfiler", "EventEndWork", QueueId=0, GPUTimestampBOP=trace.cycle(0.007))
+        queue = 0 if spec == "late" else 1
+        trace.event("GpuProfiler", "EventFrameBoundary", QueueId=queue, FrameNumber=1)
+        trace.event("GpuProfiler", "EventBeginWork", QueueId=queue, GPUTimestampTOP=trace.cycle(0.010),
+                    CPUTimestamp=trace.cycle(0.010))
+        trace.event("GpuProfiler", "EventEndWork", QueueId=queue, GPUTimestampBOP=trace.cycle(0.012))
+        if spec == "late":
+            for _ in range(GPU_QUEUE_SPEC_PADDING):
+                trace.event("GpuProfiler", "EventFrameBoundary", QueueId=0, FrameNumber=1)
+            trace.event("GpuProfiler", "QueueSpec", QueueId=0, TypeString="Graphics")
+        for frame in range(2, 5):
+            trace.event("GpuProfiler", "EventFrameBoundary", QueueId=0, FrameNumber=frame)
+
+
 def open_trace(proxy, rid, path, **options):
     """trace_open path: its answer for a status ok, else None."""
     opened = proxy.tool_result(rid, "trace_open", {"file_path": path, **options}, timeout=300)
@@ -206,13 +291,40 @@ many_trace = os.path.join(state, "synthetic_many_counters.utrace")
 snapshot_trace = os.path.join(state, "synthetic_snapshot.utrace")
 csv_frames_trace = os.path.join(state, "synthetic_csv_frames.utrace")
 net_trace = os.path.join(state, "synthetic_net.utrace")
+# The same GPU data, from a -nullrhi run, from a run without it, and with an end without its begin: (trace, its run,
+# its command line, -nullrhi, an orphan end).
+gpu_traces = ((os.path.join(state, "synthetic_gpu_nullrhi.utrace"), "a -nullrhi run",
+               " -trace=default -nullrhi -unattended", True, False),
+              (os.path.join(state, "synthetic_gpu_queue.utrace"), "a run without -nullrhi",
+               " -trace=default -unattended", False, False),
+              (os.path.join(state, "synthetic_gpu_orphan_end.utrace"), "a trace that starts inside a GpuWork scope",
+               " -trace=default -unattended", False, True))
+gpu_frame_zero_trace = os.path.join(state, "synthetic_gpu_frame_zero.utrace")
+# GPU work the analyzer drops, as its queue has no QueueSpec yet: (trace, the case, the end of the warning, the
+# QueueSpec: "late", "other", "frame_zero" or "none", as in write_gpu_queue_spec_trace).
+gpu_queue_spec_traces = ((os.path.join(state, "synthetic_gpu_late_queue_spec.utrace"), "before their queue's QueueSpec",
+                          "they came before their queue was declared (GPU0-Graphics0: 2)", "late"),
+                         (os.path.join(state, "synthetic_gpu_undeclared_queue.utrace"), "on a queue without a QueueSpec",
+                          "their queue is not declared in the trace (queue id 1: 2)", "other"),
+                         (os.path.join(state, "synthetic_gpu_undeclared_queue_frame_zero.utrace"),
+                          "on a queue without a QueueSpec, next to work only in GPU frame 0",
+                          "their queue is not declared in the trace (queue id 1: 2)", "frame_zero"),
+                         (os.path.join(state, "synthetic_gpu_no_queue_spec.utrace"), "in a trace without any QueueSpec",
+                          "their queue is not declared in the trace (queue id 1: 2)", "none"))
 write_main_trace(main_trace)
 write_many_counters_trace(many_trace)
 write_snapshot_trace(snapshot_trace)
 write_csv_frames_trace(csv_frames_trace)
 write_net_trace(net_trace)
+for gpu_trace, _, command_line, _, orphan_end in gpu_traces:
+    write_gpu_queue_trace(gpu_trace, command_line, orphan_end=orphan_end)
+write_gpu_queue_trace(gpu_frame_zero_trace, " -trace=default -unattended", frame_zero_work=True)
+for gpu_trace, _, _, spec in gpu_queue_spec_traces:
+    write_gpu_queue_spec_trace(gpu_trace, spec)
 info(f"traces written: {os.path.getsize(main_trace)}, {os.path.getsize(many_trace)}, "
-     f"{os.path.getsize(snapshot_trace)}, {os.path.getsize(csv_frames_trace)}, {os.path.getsize(net_trace)} bytes")
+     f"{os.path.getsize(snapshot_trace)}, {os.path.getsize(csv_frames_trace)}, {os.path.getsize(net_trace)}, "
+     f"{', '.join(str(os.path.getsize(trace[0])) for trace in gpu_traces)}, {os.path.getsize(gpu_frame_zero_trace)}, "
+     f"{', '.join(str(os.path.getsize(trace[0])) for trace in gpu_queue_spec_traces)} bytes")
 
 rids = itertools.count(1)
 p = Proxy(env_for(state, "synthetic-traces"), mode_args=())
@@ -277,6 +389,106 @@ for depth, expected in ((1, ["SynthComponent"]), (2, ["SynthProperty"]), (257, [
              if isinstance(types, list) else None)
     check(found == [("SynthVehicle", expected)],
           f"depth {depth}: SynthVehicle with components {expected} ({str(breakdown)[:200]})")
+
+# The queue is GPU data (has_gpu_data), but with no GPU time in it: each answer says so, with the same text.
+for gpu_trace, run, _, nullrhi, _ in gpu_traces:
+    section(f"gpu queues without GPU scopes, from {run}: trace_open warns, trace_gpu_overview answers gpu_data empty, "
+            f"trace_gpu_queues and trace_gpu_frame_summary give the warning too; it names -nullrhi only for a -nullrhi "
+            f"run")
+    opened = need(open_trace(p, next(rids), gpu_trace, include_gpu=True), f"the GPU queue trace of {run} loads")
+    warnings = opened.get("warnings")
+    warning = warnings[0] if isinstance(warnings, list) and len(warnings) == 1 else ""
+    check(opened.get("has_gpu_data") is True and "GPU0-Graphics0" in warning
+          and "no GPU work, wait or breadcrumb scope" in warning and ("-nullrhi" in warning) == nullrhi,
+          f"trace_open: has_gpu_data true, one warning, naming the queue{' and -nullrhi' if nullrhi else ''} "
+          f"(has_gpu_data {opened.get('has_gpu_data')}, warnings {warnings})")
+    overview = call(p, next(rids), "trace-gpu", "trace_gpu_overview", {})
+    capabilities = overview.get("capabilities") if isinstance(overview, dict) else None
+    check(isinstance(capabilities, dict) and overview.get("gpu_data") == "empty"
+          and [capabilities.get(key) for key in ("gpu_work", "gpu_wait", "breadcrumbs")] == [False, False, False]
+          and bool(warning) and overview.get("warnings") == [warning],
+          f"trace_gpu_overview: gpu_data empty, no work, wait or breadcrumbs, the trace_open warning "
+          f"({str(overview)[:300]})")
+    queues = call(p, next(rids), "trace-gpu", "trace_gpu_queues", {})
+    rows = queues.get("queues") if isinstance(queues, dict) else None
+    check(isinstance(rows, list) and [(row.get("name"), row.get("work_count"), row.get("wait_ms")) for row in rows]
+          == [("GPU0-Graphics0", 0, 0)] and bool(warning) and queues.get("warnings") == [warning],
+          f"trace_gpu_queues: GPU0-Graphics0 with no work or wait, and the trace_open warning ({str(queues)[:300]})")
+    summary = call(p, next(rids), "trace-gpu", "trace_gpu_frame_summary", {"budget_ms": 16.7})
+    check(bool(warning) and isinstance(summary, dict) and summary.get("error") == warning,
+          f"trace_gpu_frame_summary: the trace_open warning as its error ({str(summary)[:300]})")
+
+# Frame 0 is left out (it is not one whole frame), so work only there leaves no GPU time; but the queue has GPU scopes,
+# so the answers must not say it has none.
+section("gpu work only in GPU frame 0, before the first frame boundary and after one that ends the engine's frame 0: "
+        "trace_open warns that the trace has no GPU times because of it, not that it has no GPU scopes; "
+        "trace_gpu_overview answers gpu_data available, trace_gpu_queues and trace_gpu_frame_summary give the warning "
+        "too")
+opened = need(open_trace(p, next(rids), gpu_frame_zero_trace, include_gpu=True), "the frame-0 GPU trace loads")
+warnings = opened.get("warnings")
+warning = warnings[0] if isinstance(warnings, list) and len(warnings) == 1 else ""
+check(opened.get("has_gpu_data") is True and "3 work and wait intervals are in GPU frame 0" in warning
+      and "or before its second when the trace starts with the engine" in warning
+      and "no GPU work, wait or breadcrumb" not in warning,
+      f"trace_open: has_gpu_data true, one warning, about the 3 intervals in frame 0 (has_gpu_data "
+      f"{opened.get('has_gpu_data')}, warnings {warnings})")
+overview = call(p, next(rids), "trace-gpu", "trace_gpu_overview", {})
+capabilities = overview.get("capabilities") if isinstance(overview, dict) else None
+check(isinstance(capabilities, dict) and overview.get("gpu_data") == "available"
+      and [capabilities.get(key) for key in ("gpu_work", "gpu_wait", "breadcrumbs")] == [False, False, False]
+      and bool(warning) and overview.get("warnings") == [warning],
+      f"trace_gpu_overview: gpu_data available, no work, wait or breadcrumbs kept, the trace_open warning "
+      f"({str(overview)[:300]})")
+queues = call(p, next(rids), "trace-gpu", "trace_gpu_queues", {})
+rows = queues.get("queues") if isinstance(queues, dict) else None
+check(isinstance(rows, list) and [(row.get("name"), row.get("work_count"), row.get("wait_ms")) for row in rows]
+      == [("GPU0-Graphics0", 0, 0)] and bool(warning) and queues.get("warnings") == [warning],
+      f"trace_gpu_queues: GPU0-Graphics0 with no work or wait, and the trace_open warning ({str(queues)[:300]})")
+summary = call(p, next(rids), "trace-gpu", "trace_gpu_frame_summary", {"budget_ms": 16.7})
+check(bool(warning) and isinstance(summary, dict) and summary.get("error") == warning,
+      f"trace_gpu_frame_summary: the trace_open warning as its error ({str(summary)[:300]})")
+
+# The analyzer drops the GPU scopes of a queue it has no QueueSpec for (it gets no timeline for them); they are GPU
+# scopes all the same, so the answers must not say the trace has none. No interval is kept, so a second warning says
+# the trace has no GPU times, and does not blame frame 0 alone when it holds some. With no QueueSpec at all, the trace
+# has no GPU queue: the overview answers gpu_data none, and the warnings come after the no-GPU-data one.
+for gpu_trace, case, expected, spec in gpu_queue_spec_traces:
+    has_queues = spec != "none"
+    gpu_data = "available" if has_queues else "none"
+    section(f"gpu scopes {case}: trace_open warns that they were dropped and that no interval was kept, not that the "
+            f"trace has no GPU scopes; trace_gpu_overview answers gpu_data {gpu_data}, with the warnings"
+            f"{'; trace_gpu_queues gives them too, and trace_gpu_frame_summary as its error' if has_queues else ''}")
+    opened = need(open_trace(p, next(rids), gpu_trace, include_gpu=True), f"the GPU trace with work {case} loads")
+    warnings = opened.get("warnings")
+    dropped, no_kept = warnings if isinstance(warnings, list) and len(warnings) == 2 else ("", "")
+    hint = " (its QueueSpec must be past the first 4 MiB the analysis engine reads)" if spec == "late" else ""
+    check(opened.get("has_gpu_data") is has_queues
+          and f"2 work, wait and breadcrumb begin and end events were dropped: {expected}" in dropped,
+          f"trace_open: has_gpu_data {str(has_queues).lower()}, two warnings, the first that the 2 events were dropped: "
+          f"{expected}{hint} (has_gpu_data {opened.get('has_gpu_data')}, warnings {warnings})")
+    frame_zero = "1 work and wait intervals are in GPU frame 0" if spec == "frame_zero" else ""
+    check(no_kept.startswith("GPU: the trace has no GPU times: no GPU work or wait interval was kept")
+          and "GPU events were dropped while loading, as the GPU warnings before this one say" in no_kept
+          and "all its" not in no_kept and (frame_zero in no_kept if frame_zero else "frame 0" not in no_kept),
+          f"trace_open: the second warning, that no interval was kept and events were dropped"
+          f"{', with the 1 interval in frame 0' if frame_zero else ''}, not that all are in frame 0 ({no_kept})")
+    overview = call(p, next(rids), "trace-gpu", "trace_gpu_overview", {})
+    got = overview.get("warnings") if isinstance(overview, dict) else None
+    leading = [] if has_queues else ["This trace contains no GPU data."]
+    check(isinstance(got, list) and overview.get("gpu_data") == gpu_data and bool(no_kept)
+          and (has_queues or set(overview) == {"gpu_data", "warnings"})
+          and len(got) == len(leading) + 2 and all(str(text).startswith(start) for text, start in zip(got, leading))
+          and got[len(leading):] == warnings,
+          f"trace_gpu_overview: gpu_data {gpu_data}, "
+          f"{'the trace_open warnings' if has_queues else 'only the no-GPU-data warning, then the trace_open ones'} "
+          f"({str(overview)[:400]})")
+    if has_queues:
+        queues = call(p, next(rids), "trace-gpu", "trace_gpu_queues", {})
+        check(isinstance(queues, dict) and bool(no_kept) and queues.get("warnings") == warnings,
+              f"trace_gpu_queues: the trace_open warnings ({str(queues)[:400]})")
+        summary = call(p, next(rids), "trace-gpu", "trace_gpu_frame_summary", {"budget_ms": 16.7})
+        check(isinstance(summary, dict) and bool(no_kept) and summary.get("error") == " ".join(warnings),
+              f"trace_gpu_frame_summary: the trace_open warnings, joined, as its error ({str(summary)[:400]})")
 p.close()
 result = run_exe([EXE, csv_frames_trace, "-logger=CsvFrames"], timeout=120)
 records = [(o.get("time_s"), o.get("csv_frame")) for o in json_lines(result.stdout)[0]

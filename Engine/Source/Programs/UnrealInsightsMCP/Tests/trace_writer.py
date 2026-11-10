@@ -107,7 +107,7 @@ class TraceWriter:
             for index, (field_name, kind) in enumerate(fields):
                 if kind in _FIXED:
                     continue
-                data = values.get(field_name, b"")
+                data = values.get(field_name, "" if kind in (ANSI_STRING, WIDE_STRING) else b"")
                 if kind == ANSI_STRING:
                     data = data.encode("ascii")
                 elif kind == WIDE_STRING:
