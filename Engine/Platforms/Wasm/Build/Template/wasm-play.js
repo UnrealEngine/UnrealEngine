@@ -119,6 +119,13 @@ function fail(message, stop) {
   // a page opened from disk is a setup stop whatever its text holds (a project named OOM puts "OOM" in the launcher name)
   const kind = stop === 'file' ? null : classifyLine(String(message));
   if (kind) { failKind(kind, String(message)); return; }
+  // (a stop's own card wins: a page opened from disk fails its fetches too)
+  if (!stop && networkLost(String(message))) {
+    // (the page's error event too, as for every page failure below)
+    window.dispatchEvent(new CustomEvent('ue-error', { detail: { kind: 'network', message: String(message) } }));
+    failKind('network', String(message));
+    return;
+  }
   // no cross-origin isolation (the compat check's test) is the site's to fix, on every browser and device
   if (stop === 'browser' && window.ueCompat && window.ueCompat.failed && window.ueCompat.failed() === 'cross_origin_isolated') stop = 'site';
   // on iOS the fix is the device or its system, never another browser: a browser stop there is a device stop in the
@@ -153,10 +160,22 @@ const errorCards = {
   'device-lost': 'The graphics device stopped (the GPU driver reset or the browser took the GPU back). Reload the page to play on.',
   'out-of-memory': 'The game ran out of memory in this tab. Close other tabs or programs and reload; a computer with more memory helps.',
   'abort': 'The game stopped with an error.',
+  // UE-411928: the download's connection went away (the card said only "The game could not start: TypeError: Failed to fetch").
+  // The data cache keeps what arrived and loads the rest on the next load (sw.js retryBroken, RESUME)
+  'network': 'The connection to the game server was lost while the game was downloading. Reload to continue the download.',
 };
+const errorTitles = {
+  'network': 'The connection was lost.',
+};
+// A load the network broke (the host or the connection went away), as a page's fetch reports it in Chrome, Firefox and Safari:
+// the request failed, or its body stopped with a read error. Only the page's own messages (fail) are matched, not engine lines
+function networkLost(message) {
+  return /\bTypeError: (?:Failed to fetch|NetworkError when attempting to fetch resource|Load failed|network error|Error in input stream)/i.test(message);
+}
 function failKind(kind, detail) {
   if (failed || recovering) return;
   const text = T(errorCards[kind] || errorCards.abort);
+  if (errorTitles[kind]) $('error-title').textContent = T(errorTitles[kind]);
   console.log('UE_RUN ERROR ' + JSON.stringify({ kind, message: String(detail || '') }));
   failQuiet(text + (detail ? '\n\n' + detail : ''));
   crashReport(kind, String(detail || ''));

@@ -79,6 +79,8 @@ const pageLate = (map, tier) => [...map.entries()].filter(([, entry]) => isLate(
 self.addEventListener('message', (event) => {
   indexStore();   // before the first fill queues a write
   const from = event.source && event.source.id;
+  // a page this worker did not see navigate (a hard reload it then claimed) binds before it reads: the same retry as a navigation
+  if (event.data && event.data.type === 'bind') retryBroken();
   if (event.data && event.data.type === 'bind' && from) event.waitUntil(bind(from, event.data.files));
   if (event.data && event.data.type === 'prefetch') event.waitUntil(prefetch(from));
   // the ready release names the tier the page's game runs (wasm-loader.js postLate: the RHI's, else the pick)
@@ -924,7 +926,9 @@ async function fetchPieces(key, entry, url) {
     dropBody();
     const fallback = await whole(failure).catch(() => null);
     if (!fallback || !fallback.ok || !fallback.body) {
-      controller.error(new Error(`${failure}; the whole file failed too (${fallback ? 'HTTP ' + fallback.status : 'no response'})`));
+      const error = new Error(`${failure}; the whole file failed too (${fallback ? 'HTTP ' + fallback.status : 'no response'})`);
+      error.http = !!fallback;   // the host answered (an HTTP error): no network break, so no retry on the next page load
+      controller.error(error);
       return;
     }
     wholeReader = fallback.body.getReader();
@@ -975,8 +979,21 @@ function post(message) {
 function report(url, loaded, cached) { post({ type: 'progress', url, loaded, cached }); }
 // A file whose whole-file load failed is read from the network for the rest of this worker's life (no retry loop)
 const failed = new Set();
-function problem(key, text) {
+// ... except a load the network broke (the host or the connection went away: fetch rejected, or the body stopped with a read
+// error), which the next page load tries again once (retryBroken). UE-411927: a reload in the same session still found the
+// .wasm failed in this worker, so the page's early compile read it whole from the network while the prefetch's fill loaded it
+// again (two whole .br GETs within 2 ms). Now the reload's reads join that one fill
+const broken = new Set();
+function retryBroken() {
+  if (!broken.size) return;
+  post({ type: 'log', text: `SW RETRY ${broken.size} load(s) the network broke: ${[...broken].map((key) => key.split('?')[0].split('/').pop()).join(', ')}` });
+  for (const key of broken) failed.delete(key);
+  broken.clear();
+}
+function problem(key, text, network = false) {
   failed.add(key);
+  if (network) broken.add(key);
+  else broken.delete(key);   // (the latest failure decides: one that is not the network's is not tried again)
   errors.push(key + ': ' + text);
   post({ type: 'log', text: 'SW ERROR ' + key + ': ' + text });
 }
@@ -986,7 +1003,7 @@ function problem(key, text) {
 // Resumable fills: pieces are exactly CACHE_PART_BYTES (the last one shorter), so a fill cut off by the end of
 // a visit resumes at its first missing piece with a ranged GET
 const CACHE_PART_BYTES = 8 * 1024 * 1024;
-const baseKey = (url) => url.replace(/&(?:parts|part=\d+|bytes=\d+-\d+)$/, '');
+const baseKey = (url) => url.replace(/&(?:parts|part=\d+|bytes=\d+-\d+|skipped|brotli)$/, '');
 // The whole pieces 0..n-1 of a file that a previous visit stored before it ended (no index), in order
 async function storedPieces(cache, key) {
   const pieces = [];
@@ -1053,7 +1070,7 @@ function indexStore() {
         const bytes = /&bytes=(\d+)-(\d+)$/.exec(request.url);
         if (bytes) (ranges.get(key) || ranges.set(key, []).get(key)).push([Number(bytes[1]), Number(bytes[2])]);
         else if (/&part=\d+$/.test(request.url)) pieces.add(key);
-        else stored.add(key);
+        else if (!/&(?:skipped|brotli)$/.test(request.url)) stored.add(key);   // (a resume decision's marks are no stored file)
       }
       return { stored, pieces, ranges };
     }).catch(() => null);   // no index: every read asks Cache Storage, as before
@@ -1310,8 +1327,11 @@ function moduleRetire(module) {
 // A load an earlier visit cut off resumes with a Range request from resumeAt. When the container has a usable staged tail that
 // this worker holds (loaded ahead, or arriving within PIECE_STALL_MS), the request stops before the tail and the tail's bytes
 // follow it, so the tail does not cross the link twice; else the range runs to the end of the file, as before
+const resumeSkipped = new Set();   // the files whose kept pieces one load passed over for the whole .br (see fill)
+const sentBrotli = new Map();   // key -> whether the host sent that file's whole load with Brotli (see fill; <key>&brotli: it did)
 async function resumeFetch(url, entry, resumeAt) {
-  const range = (to) => fetch(url, { cache: 'no-store', headers: { Range: 'bytes=' + resumeAt + '-' + to } });
+  // (by the versioned URL, the one the whole-file load asks for: the rest is asked of the listed build, not of the bare URL)
+  const range = (to) => fetch(url + '?v=' + entry.sha1, { cache: 'no-store', headers: { Range: 'bytes=' + resumeAt + '-' + to } });
   if (!entry.tail || piecedLayoutProblem(entry) !== null || resumeAt >= entry.tail.offset) return range('');
   const tail = await Promise.race([loadPiece(url, entry, 'tail'), new Promise((resolve) => setTimeout(() => resolve(null), PIECE_STALL_MS))]);
   if (!tail || tail.offset !== entry.tail.offset || tail.offset + tail.bytes.byteLength !== entry.size) return range('');
@@ -1356,12 +1376,50 @@ function fill(url, entry) {
     }
     // the pieces an earlier visit stored are kept, and only the rest is fetched (raw bytes, by range)
     const fetchStarted = performance.now();
-    const kept = entry.parts || !entry.size || !lookup ? [] : await storedPieces(cache, key);
+    let kept = entry.parts || !entry.size || !lookup ? [] : await storedPieces(cache, key);
+    // A resume is a Range request, which serve.py and most hosts answer without Content-Encoding: the rest crosses the link
+    // as identity bytes. It goes ahead only when those are fewer than the whole file's Brotli (the list's br); else the .br
+    // loads again from byte 0, over the kept pieces (UE-411927: a Lyra-size module resumed at 72 MB took 64.1 MB of identity
+    // bytes where its whole .br is 25.6 MB)
+    // (once per file: a .br load that is cut off again resumes from its kept pieces, so a link that keeps breaking at the same
+    // point still moves the stored prefix forward. Only for a file whose whole load the host is known to send with Brotli (seen
+    // in a same-origin answer's Content-Encoding): one sent without it, or whose encoding a cross-origin answer hides, resumes,
+    // since its whole file may be identity bytes too. Not for a file staged in pieces (entry.body: its whole load is the staged
+    // pieces, not the .br). Both facts are kept beside the pieces (<key>&skipped, <key>&brotli), written before the load goes
+    // on, so a worker restart between the visits keeps them)
+    const marked = async (mark) => !!(await cache.match(key + mark).catch(() => null));
+    const skippedBefore = kept.length > 0 && (resumeSkipped.has(key) || await marked('&skipped'));
+    const brotliHost = kept.length > 0 && (sentBrotli.get(key) === true || (sentBrotli.get(key) !== false && await marked('&brotli')));
+    let skipping = false;   // this load passes over the kept pieces: recorded (&skipped) once its .br brings its first bytes
+    // (not for a container with a staged tail either: a resume stops before its held tail, so the rest is not all identity bytes)
+    if (kept.length && entry.br > 0 && !entry.body && !entry.tail && brotliHost && entry.size - kept.length * CACHE_PART_BYTES >= entry.br && !skippedBefore) {
+      skipping = true;
+      post({ type: 'log', text: `SW RESUME_SKIPPED ${url.split('/').pop()}: the rest after ${kept.length} kept pieces is ` +
+        `${entry.size - kept.length * CACHE_PART_BYTES} identity bytes, the whole .br ${entry.br}: loading the .br from 0` });
+      kept = [];
+    }
     const resumeAt = kept.length * CACHE_PART_BYTES;
     const resuming = resumeAt > 0 && resumeAt < entry.size;
-    const response = resuming ? await resumeFetch(url, entry, resumeAt) : await fetchWhole(key, entry, url);
+    let response = null;
+    try {
+      response = resuming ? await resumeFetch(url, entry, resumeAt) : await fetchWhole(key, entry, url);
+    } catch (e) {
+      problem(key, `${e} (no response: the host or the connection is gone)`, true);
+      return null;
+    }
     if (!response.ok || (resuming && response.status !== 206)) { problem(key, 'HTTP ' + response.status); return null; }
+    // (a successful answer with no body is a failed load too: its reads, the module's streamed one included, go to the network)
+    if (!response.body) { problem(key, 'HTTP ' + response.status + ' with no body'); return null; }
     if (resuming) post({ type: 'log', text: 'SW RESUME ' + url.split('/').pop() + ' at ' + resumeAt + ' (' + kept.length + ' pieces kept)' });
+    // what the host sends this file's whole load as, when the list gives it a .br size: Brotli or not (a same-origin answer's
+    // Content-Encoding; a cross-origin one does not show it, and says nothing)
+    else if (entry.br > 0 && !entry.parts && !entry.body) {
+      const encoding = response.headers.get('Content-Encoding');
+      const brotli = encoding ? /\bbr\b/i.test(encoding) : response.type === 'basic' ? false : null;
+      if (brotli !== null) sentBrotli.set(key, brotli);
+      if (brotli === true) await cache.put(key + '&brotli', new Response('')).catch(() => {});
+      else if (brotli === false) await cache.delete(key + '&brotli').catch(() => {});
+    }
     // the body is read once, in pieces (the page's progress bar), into chunks that answer reads as soon as the download
     // ends (memoryFile); the cache write takes its pieces from the same chunks alongside (queuedPut).
     // (Measured: reads answered only after the cache write put the runtime 0.34 s and pakchunk0's mount 0.53 s later.) When
@@ -1406,7 +1464,12 @@ function fill(url, entry) {
         chunks.length = 0;
         if (module && module.pieces) module.pieces[index] = body;
         return body;
-      }).then(() => { if (module) { ++piecesStored; moduleEarly(); } }));
+      }).then(() => {
+        // the store index this worker read at its start learns the piece, so a load this worker starts again after a cut
+        // sees the pieces it kept (resume or not: see above), as a new worker would
+        indexStore().then((stored) => { if (stored) stored.pieces.add(key); }).catch(() => {});
+        if (module) { ++piecesStored; moduleEarly(); }
+      }));
       ++pieceIndex;
       partChunks = [];
       partBytes = 0;
@@ -1433,6 +1496,11 @@ function fill(url, entry) {
         const { done, value } = await reader.read();
         if (progress.stalled) throw new TypeError(`stalled: no byte for ${RANGE_WAIT_STALL_MS} ms`);
         if (done) break;
+        if (skipping && value.byteLength) {
+          skipping = false;
+          resumeSkipped.add(key);
+          await cache.put(key + '&skipped', new Response('')).catch(() => {});
+        }
         parts.push(value);
         for (let at = 0; at < value.byteLength;) {   // exact piece boundaries
           const take = Math.min(value.byteLength - at, CACHE_PART_BYTES - partBytes);
@@ -1449,9 +1517,15 @@ function fill(url, entry) {
       }
     } catch (e) {
       progress.failed = true;
-      // say where a whole-file load broke (one cold load in 16 on the live host, not reproduced with net logs)
-      throw new Error(`${e} after ${loaded} of ${entry.br || entry.size} bytes (${response.headers.get('Content-Encoding') || 'identity'}, ` +
+      // say where a whole-file load broke (one cold load in 16 on the live host, not reproduced with net logs). The counts
+      // are decoded bytes (what the reader got, kept pieces included); the wire size is the response's own as the list
+      // states it: the whole .br, or the identity bytes a resume asked for (UE-411927: "112386350 of 25622250" mixed them)
+      const encoding = response.headers.get('Content-Encoding') || 'identity';
+      const wire = encoding === 'br' && entry.br ? `the whole .br, ${entry.br} bytes` : `${entry.size - resumeAt} identity bytes${resuming ? ' from ' + resumeAt : ''}`;
+      const error = new Error(`${e} after ${loaded} of ${entry.size} decoded bytes (on the wire: ${encoding}, ${wire}; ` +
         `${Math.round(performance.now() - fetchStarted)} ms in, ${pending.size} loads in flight)`);
+      error.network = !(e && e.http);   // (a staged file's fallback that the host refused is no network break)
+      throw error;
     } finally {
       // a broken or short download is failed before its readers wake (the module's read then errors, moduleStream), so the
       // page's next load of it, and any read that comes after, goes to the network
@@ -1525,7 +1599,7 @@ function fill(url, entry) {
       deleteCached(cache, key).catch(() => {});
     });
     return stored;
-  })().catch((e) => { problem(key, String(e)); return null; }).finally(() => {
+  })().catch((e) => { problem(key, String(e), !!(e && e.network)); return null; }).finally(() => {
     if (loadEnds.has(key)) { endLoad(key); loadEnds.delete(key); }   // no read waits on a piece of a load that has ended
     // the container's staged pieces served this load only: their buffers go with it (reads now take the loaded or stored file)
     for (const piece of [...tails.keys()]) if (piece.startsWith(key + '#')) tails.delete(piece);
@@ -1702,6 +1776,8 @@ self.addEventListener('fetch', (event) => {
   }
   if (request.mode === 'navigate') {   // a new page load reads the current file list
     manifestPromise = null;
+    // ... and loads again what the network broke for an earlier page (before any of its reads comes in)
+    retryBroken();
     // the new list now, and with it a prune of what no open page's build names any more
     const listing = manifest().catch(() => {});
     if (event.waitUntil) event.waitUntil(listing);
