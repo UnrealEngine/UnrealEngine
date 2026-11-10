@@ -2373,8 +2373,9 @@ public class WasmPlatform : Platform
 	/// limits, the switch, rollback and cleanup steps, and the host's configuration snippet, written to
 	/// (Project)/Saved/Wasm/Deploy/(prefix). It never uploads and reads no credentials: publishing stays a person's step.
 	/// -WasmHost=static|pages|r2worker|s3cf|netlify|zip (default static), -WasmDeployPrefix=(id) (default the UTC time),
-	/// -WasmDeployPrevious=(id) (the prefix live now, for the rollback step), -WasmDeployOut=(folder).
-	/// A blocked plan (scan findings, host limits) fails the command</summary>
+	/// -WasmDeployPrevious=(id) (the prefix live now, for the rollback step), -WasmDeployOut=(folder),
+	/// -WasmDeployAllowNonShipping (plan a Development, Debug or Test stage for an internal host).
+	/// A blocked plan (a non-Shipping stage, scan findings, host limits) fails the command</summary>
 	public override void Deploy(ProjectParams Params, DeploymentContext SC)
 	{
 		string[] Args = Environment.GetCommandLineArgs();
@@ -2404,12 +2405,14 @@ public class WasmPlatform : Platform
 		}
 		// The plan reads the stage's file lists
 		RequirePageLists(Params, SC, "-deploy");
-		string ToolArgs = String.Format("-I -B \"{0}\" --stage \"{1}\" --host {2} --prefix {3} --out \"{4}\"{5}", Tool.FullName,
-			SC.StageDirectory.FullName, Host, Prefix, Out.FullName, Previous == null ? "" : " --previous " + Previous);
+		bool bAllowNonShipping = Args.Any(x => x.Equals("-WasmDeployAllowNonShipping", StringComparison.OrdinalIgnoreCase));
+		string ToolArgs = String.Format("-I -B \"{0}\" --stage \"{1}\" --host {2} --prefix {3} --out \"{4}\"{5}{6}", Tool.FullName,
+			SC.StageDirectory.FullName, Host, Prefix, Out.FullName, Previous == null ? "" : " --previous " + Previous,
+			bAllowNonShipping ? " --allow-non-shipping" : "");
 		IProcessResult Result = Run(GetPythonExe(), ToolArgs, null, ERunOptions.Default);
 		if (Result.ExitCode == 1)
 		{
-			throw new AutomationException("Wasm: -deploy: the plan is blocked (release scan findings or host limits); see {0}", Out);
+			throw new AutomationException("Wasm: -deploy: the plan is blocked (a non-Shipping stage, which -WasmDeployAllowNonShipping allows for an internal host; release scan findings; or host limits); see the deploy.py output above and {0}", Out);
 		}
 		if (Result.ExitCode != 0)
 		{
