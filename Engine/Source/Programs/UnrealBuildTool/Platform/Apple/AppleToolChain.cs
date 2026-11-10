@@ -43,14 +43,11 @@ namespace UnrealBuildTool
 				Version AppleVersion = new Version(ApplePlatformSDK.InstalledXcodeVersion.Value ?? "0.0");
 
 				// now look up this version in mappings
-				for (int MappingIndex = AppleVersionToLLVMVersion.Length - 1; MappingIndex >= 0; MappingIndex--)
+				Version? LLVMVersion = MapAppleVersionToLLVMVersion(AppleVersion, AppleVersionToLLVMVersion);
+				if (LLVMVersion != null)
 				{
-					if (AppleVersion >= AppleVersionToLLVMVersion[MappingIndex].Item1)
-					{
-						Version LLVMVersion = AppleVersionToLLVMVersion[MappingIndex].Item2;
-						Logger.LogDebug("Converted Apple version {AppleVersion} to LLVM version {LLVMVersion}", AppleVersion, LLVMVersion);
-						return LLVMVersion;
-					}
+					Logger.LogDebug("Converted Apple version {AppleVersion} to LLVM version {LLVMVersion}", AppleVersion, LLVMVersion);
+					return LLVMVersion;
 				}
 
 				throw new BuildException($"Failed to find mapping of Apple clang version {AppleVersion} in Apple_SDK.json");
@@ -58,6 +55,21 @@ namespace UnrealBuildTool
 
 			// get the actual Apple version, not the LLVM version (only Apple platform code should use this)
 			public VersionNumber AppleClangVersion => VersionNumber.Parse(base.QueryClangVersion().ToString());
+		}
+
+		/// <summary>
+		/// Finds the LLVM version for an Xcode version in the AppleVersionToLLVMVersions mapping (the last entry it is at or above)
+		/// </summary>
+		internal static Version? MapAppleVersionToLLVMVersion(Version AppleVersion, Tuple<Version, Version>[] AppleVersionToLLVMVersion)
+		{
+			for (int MappingIndex = AppleVersionToLLVMVersion.Length - 1; MappingIndex >= 0; MappingIndex--)
+			{
+				if (AppleVersion >= AppleVersionToLLVMVersion[MappingIndex].Item1)
+				{
+					return AppleVersionToLLVMVersion[MappingIndex].Item2;
+				}
+			}
+			return null;
 		}
 
 		private readonly Lazy<AppleToolChainSettings> ToolChainSettings;
