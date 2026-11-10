@@ -82,4 +82,15 @@ namespace UE::WebGPU
 		uint64 IndexOffset = 0;
 	};
 	void GetPassBindingState(FPassBindingState& Out);
+
+	/**
+	 * The RHI's console-line helper. The line is logged at Display, so the log file gets it wherever LogWebGPU logs Display.
+	 * - Web: one text line on the browser's console in every build, or one JSON record under -stdout -JsonStdOut when
+	 *   LogWebGPU logs Display. With engine stdio, a Display line of an active category reaches the console once by every
+	 *   route (GWarn's echo without -stdout, the -stdout device with it); where none prints it (Test and Shipping without
+	 *   logging, LogWebGPU set below Display, no engine stdio) it is printed to the console directly, in the log line's form.
+	 * - Other platforms: one Display log line, which reaches a console only where LogWebGPU logs Display.
+	 * Any thread
+	 */
+	void PrintConsoleLine(const FString& Line);
 }

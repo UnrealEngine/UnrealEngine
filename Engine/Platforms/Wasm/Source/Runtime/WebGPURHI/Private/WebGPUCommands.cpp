@@ -75,8 +75,8 @@ namespace UE::WebGPU
 
 	/** Whether passes forced writable continue each other: the pass merge lever (-WebGPUSubmit) and r.WebGPU.MergeForcedDepthPasses,
 	 *  or -WebGPUMergeForcedDepthPasses=<bool> when given with a value it recognizes. The decision and what decided it are printed
-	 *  on the browser's console in every configuration, as the tier line is (WebGPUDevice.cpp), at the first forced pass and
-	 *  again whenever they change. Executor */
+	 *  as a console line (PrintConsoleLine, WebGPURenderBundles.h), at the first forced pass and again whenever they change.
+	 *  Executor */
 	bool MergeForcedDepthPasses()
 	{
 		static FString Ignored;   // a switch value it does not recognize
@@ -109,12 +109,7 @@ namespace UE::WebGPU
 			Printed = int8(bMerge);
 			const FString Line = FString::Printf(TEXT("WebGPU forced depth pass merge: %ls (%ls)%ls"), bMerge ? TEXT("on") : TEXT("off"), Source,
 				Ignored.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("; -WebGPUMergeForcedDepthPasses %ls ignored: not 0/1, true/false, on/off or yes/no"), *Ignored));
-#if PLATFORM_WASM
-			FPlatformMisc::LocalPrint(*(TEXT("LogWebGPU: Display: ") + Line));
-			UE_LOGF(LogWebGPU, Log, "%ls", *Line);
-#else
-			UE_LOGF(LogWebGPU, Display, "%ls", *Line);
-#endif
+			UE::WebGPU::PrintConsoleLine(Line);
 		}
 		return bMerge;
 	}
