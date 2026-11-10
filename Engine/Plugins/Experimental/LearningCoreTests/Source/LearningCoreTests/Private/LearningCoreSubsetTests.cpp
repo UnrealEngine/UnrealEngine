@@ -18,7 +18,7 @@ IMPLEMENT_MODULE(FDefaultModuleImpl, LearningCoreTests)
 namespace UE::Learning::SubsetTests
 {
 	// A continuous leaf whose values all differ from every other leaf's, so a misplaced index reads a wrong value
-	struct FLeaf
+	struct FTestLeaf
 	{
 		const TCHAR* Name = nullptr;
 		int32 Num = 0;
@@ -33,7 +33,7 @@ namespace UE::Learning::SubsetTests
 		return Json;
 	}
 
-	static TArray<float> MakeValues(const FLeaf& Leaf, const float Offset = 0.0f)
+	static TArray<float> MakeValues(const FTestLeaf& Leaf, const float Offset = 0.0f)
 	{
 		TArray<float> Values;
 		for (int32 Idx = 0; Idx < Leaf.Num; Idx++)
@@ -43,9 +43,9 @@ namespace UE::Learning::SubsetTests
 		return Values;
 	}
 
-	static const FLeaf& FindLeaf(const TArrayView<const FLeaf> Leaves, const FName Name)
+	static const FTestLeaf& FindLeaf(const TArrayView<const FTestLeaf> Leaves, const FName Name)
 	{
-		const FLeaf* Leaf = Leaves.FindByPredicate([Name](const FLeaf& Other) { return FName(Other.Name) == Name; });
+		const FTestLeaf* Leaf = Leaves.FindByPredicate([Name](const FTestLeaf& Other) { return FName(Other.Name) == Name; });
 		check(Leaf);
 		return *Leaf;
 	}
@@ -79,13 +79,13 @@ namespace UE::Learning::SubsetTests
 		TArray<Observation::FSchemaElement>& OutSchemaElements,
 		TArray<Observation::FObjectElement>& OutObjectElements,
 		FObservationBuild& Build,
-		const TArrayView<const FLeaf> Leaves,
+		const TArrayView<const FTestLeaf> Leaves,
 		const TArrayView<const FName> Names,
 		const float Offset = 0.0f)
 	{
 		for (const FName Name : Names)
 		{
-			const FLeaf& Leaf = FindLeaf(Leaves, Name);
+			const FTestLeaf& Leaf = FindLeaf(Leaves, Name);
 			const TArray<float> Values = MakeValues(Leaf, Offset);
 			OutSchemaElements.Add(Build.Schema.CreateContinuous({ Leaf.Num }));
 			OutObjectElements.Add(Build.Object.CreateContinuous({ Values }));
@@ -138,12 +138,12 @@ namespace UE::Learning::SubsetTests
 		TArray<Action::FSchemaElement>& OutSchemaElements,
 		TArray<Action::FObjectElement>& OutObjectElements,
 		FActionBuild& Build,
-		const TArrayView<const FLeaf> Leaves,
+		const TArrayView<const FTestLeaf> Leaves,
 		const TArrayView<const FName> Names)
 	{
 		for (const FName Name : Names)
 		{
-			const FLeaf& Leaf = FindLeaf(Leaves, Name);
+			const FTestLeaf& Leaf = FindLeaf(Leaves, Name);
 			const TArray<float> Values = MakeValues(Leaf);
 			OutSchemaElements.Add(Build.Schema.CreateContinuous({ Leaf.Num }));
 			OutObjectElements.Add(Build.Object.CreateContinuous({ Values }));
@@ -187,7 +187,7 @@ namespace UE::Learning::SubsetTests
 		CheckProjectedVector(What, RecordedVector, CurrentVector, Indices);
 	}
 
-	static const FLeaf Leaves[] = { { TEXT("A"), 2, 10.0f }, { TEXT("B"), 3, 20.0f }, { TEXT("C"), 1, 30.0f }, { TEXT("Query"), 2, 40.0f } };
+	static const FTestLeaf Leaves[] = { { TEXT("A"), 2, 10.0f }, { TEXT("B"), 3, 20.0f }, { TEXT("C"), 1, 30.0f }, { TEXT("Query"), 2, 40.0f } };
 }
 
 void ULearningCoreSubsetIndicesSpec::Define()
@@ -278,7 +278,7 @@ void ULearningCoreSubsetIndicesSpec::Define()
 				TArray<Observation::FObjectElement> ObjectElements;
 				AddObservationLeaves(SchemaElements, ObjectElements, Build, Leaves, Names);
 
-				const FLeaf& QueryLeaf = FindLeaf(Leaves, TEXT("Query"));
+				const FTestLeaf& QueryLeaf = FindLeaf(Leaves, TEXT("Query"));
 				const TArray<float> QueryValues = MakeValues(QueryLeaf);
 
 				Observation::FSchemaOrInclusiveCrossAttentionParameters Parameters;
@@ -305,7 +305,7 @@ void ULearningCoreSubsetIndicesSpec::Define()
 				AddObservationLeaves(SchemaElements, UnusedObjectElements, Build, Leaves, Names);
 				Build.SchemaElement = Build.Schema.CreateOrExclusive({ Names, SchemaElements });
 
-				const FLeaf& Leaf = FindLeaf(Leaves, TEXT("B"));
+				const FTestLeaf& Leaf = FindLeaf(Leaves, TEXT("B"));
 				const TArray<float> Values = MakeValues(Leaf);
 				Build.ObjectElement = Build.Object.CreateOrExclusive({ TEXT("B"), Build.Object.CreateContinuous({ Values }) });
 			});
