@@ -16,6 +16,7 @@
 #include "RigMapperGraph/RigMapperDefinitionEditorGraphSchema.h"
 #include "RigMapperGraphService.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 
 #include <limits>
 
@@ -706,6 +707,21 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperGraphEditLayoutKeepsCommentsTest,
 bool FRigMapperGraphEditLayoutKeepsCommentsTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::RigMapper::EditorGraph::Tests::GraphEdit;
+	if (!GEditor || GEditor->IsTransactionActive())
+	{
+		AddWarning(TEXT("SKIPPED comment layout: an idle editor is required."));
+		return true;
+	}
+	// Comment edits transact; keep them, and the undo checked below, out of the editor's undo history.
+	const TStrongObjectPtr<UTransactor> PreviousTrans(GEditor->Trans);
+	const TStrongObjectPtr<UTransBuffer> PrivateUndo(NewObject<UTransBuffer>());
+	PrivateUndo->Initialize(4 * 1024 * 1024);
+	GEditor->Trans = PrivateUndo.Get();
+	ON_SCOPE_EXIT
+	{
+		GEditor->Trans = PreviousTrans.Get();
+		PrivateUndo->Reset(FText::FromString(TEXT("Comment layout test")));
+	};
 	URigMapperDefinition* Definition = MakeEmptyDefinition();
 	Definition->Inputs = { TEXT("A"), TEXT("B") };
 	Definition->Outputs.Add(TEXT("Y"), TEXT("A"));
@@ -756,8 +772,180 @@ bool FRigMapperGraphEditLayoutKeepsCommentsTest::RunTest(const FString& Paramete
 	}
 	TestTrue(TEXT("The rebuild recreated the node away from the dragged position"), RebuiltNodes[0]->NodePosX < DragOffset);
 	TestTrue(TEXT("The comment encloses the recreated node after the rebuild"), IsEnclosed(RebuiltNodes[0]));
+	{
+		const auto GetRebuiltEnclosedNames = [&Definition, &CommentResult]()
+		{
+			const FRigMapperScriptCommentList List = URigMapperGraphService::ListComments(Definition);
+			const FRigMapperScriptCommentInfo* Info = List.Comments.FindByPredicate([&CommentResult](const FRigMapperScriptCommentInfo& InInfo)
+			{
+				return InInfo.Guid == CommentResult.AffectedNodeGuid;
+			});
+			return Info ? Info->EnclosedNodeNames : TArray<FString>();
+		};
+		// The rebuild places the recreated nodes itself, so without any layout call the comment encloses only
+		// what it held before, not nodes stacked at default positions under its box.
+		TestEqual(TEXT("Right after the rebuild the comment encloses what it held before"), GetRebuiltEnclosedNames(),
+			TArray<FString>({ TEXT("A") }));
+		// Membership follows the graph editor, which moves only nodes wholly inside the box at their current size:
+		// a node now larger than the box is not enclosed, however it was fitted.
+		const FVector2D FittedSize = RebuiltNodes[0]->GetDimensions();
+		RebuiltNodes[0]->SetDimensions(FittedSize + FVector2D(400.0, 200.0));
+		TestTrue(TEXT("A node larger than the box is not enclosed"), GetRebuiltEnclosedNames().IsEmpty());
+		RebuiltNodes[0]->SetDimensions(FittedSize);
+		TestEqual(TEXT("Back at its fitted size the node is enclosed again"), GetRebuiltEnclosedNames(),
+			TArray<FString>({ TEXT("A") }));
+		// A widget can measure the recreated node only after the rebuild fitted the box around it. The next layout
+		// refits the box around what the rebuild put in it rather than dropping the node that outgrew it.
+		RebuiltNodes[0]->SetDimensions(FittedSize + FVector2D(400.0, 200.0));
+		TestTrue(TEXT("Arrange after the node was measured"), URigMapperGraphService::LayoutNodes(Definition).bSucceeded);
+		TestEqual(TEXT("The layout refits the comment around the measured node"), GetRebuiltEnclosedNames(),
+			TArray<FString>({ TEXT("A") }));
+		RebuiltNodes[0]->SetDimensions(FittedSize);
+	}
 	TestTrue(TEXT("Arrange the rebuilt graph"), URigMapperGraphService::LayoutNodes(Definition).bSucceeded);
 	TestTrue(TEXT("The comment encloses the recreated node after layout"), IsEnclosed(RebuiltNodes[0]));
+
+	// Moving the comment off its nodes after a rebuild means the nodes it held then no longer describe it.
+	InputNode = RebuiltNodes[0];
+	InputNode->NodePosX += DragOffset;
+	CommentNode->NodePosX += DragOffset;
+	Definition->Outputs.Add(TEXT("W"), TEXT("B"));
+	Graph->SyncGraphFromDefinition();
+	// Resizing the comment in place after a rebuild also means the nodes it held then no longer describe it.
+	FRigMapperScriptCommentUpdate Shrink;
+	Shrink.bSetBounds = true;
+	Shrink.X = CommentNode->NodePosX;
+	Shrink.Y = CommentNode->NodePosY;
+	Shrink.Width = 10.0;
+	Shrink.Height = 10.0;
+	TestTrue(TEXT("Shrink the comment in place"), URigMapperGraphService::UpdateComment(Definition, CommentResult.AffectedNodeGuid, Shrink).bSucceeded);
+	// Undoing the resize restores the fitted bounds but not what the rebuild put in the box: a node that has since
+	// outgrown the box must not make the layout refit it.
+	TestTrue(TEXT("Undo the shrink"), PrivateUndo->Undo());
+	const TArray<URigMapperDefinitionEditorGraphNode*> ShrinkNodes = Graph->GetNodesByName({ TEXT("A") }, {}, {}, {});
+	if (TestEqual(TEXT("A found after the rebuild before the shrink"), ShrinkNodes.Num(), 1))
+	{
+		const FVector2D ShrinkFittedSize = ShrinkNodes[0]->GetDimensions();
+		const int32 RestoredWidth = CommentNode->NodeWidth;
+		TestNotEqual(TEXT("Undo restores the fitted width"), RestoredWidth, 10);
+		ShrinkNodes[0]->SetDimensions(ShrinkFittedSize + FVector2D(400.0, 200.0));
+		TestTrue(TEXT("Arrange after undoing the shrink"), URigMapperGraphService::LayoutNodes(Definition).bSucceeded);
+		TestEqual(TEXT("Layout does not refit the restored comment around a node that outgrew it"), CommentNode->NodeWidth, RestoredWidth);
+		ShrinkNodes[0]->SetDimensions(ShrinkFittedSize);
+	}
+	TestTrue(TEXT("Shrink the comment in place again"),
+		URigMapperGraphService::UpdateComment(Definition, CommentResult.AffectedNodeGuid, Shrink).bSucceeded);
+	TestTrue(TEXT("Arrange after shrinking the comment"), URigMapperGraphService::LayoutNodes(Definition).bSucceeded);
+	TestEqual(TEXT("Layout leaves the shrunk comment's width"), CommentNode->NodeWidth, 10);
+	FRigMapperScriptCommentUpdate EncloseA;
+	EncloseA.bSetEnclosedNodes = true;
+	EncloseA.EncloseNames = { TEXT("A") };
+	TestTrue(TEXT("Fit the comment around A again"), URigMapperGraphService::UpdateComment(Definition, CommentResult.AffectedNodeGuid, EncloseA).bSucceeded);
+	Definition->Outputs.Add(TEXT("V"), TEXT("B"));
+	Graph->SyncGraphFromDefinition();
+	FRigMapperScriptCommentUpdate MoveAway;
+	MoveAway.bSetBounds = true;
+	MoveAway.X = -100000.0;
+	MoveAway.Y = -100000.0;
+	MoveAway.Width = 120.0;
+	MoveAway.Height = 80.0;
+	TestTrue(TEXT("Move the comment away"), URigMapperGraphService::UpdateComment(Definition, CommentResult.AffectedNodeGuid, MoveAway).bSucceeded);
+	const FRigMapperScriptCommentList Listed = URigMapperGraphService::ListComments(Definition);
+	const FRigMapperScriptCommentInfo* MovedInfo = Listed.Comments.FindByPredicate([&CommentResult](const FRigMapperScriptCommentInfo& Info)
+	{
+		return Info.Guid == CommentResult.AffectedNodeGuid;
+	});
+	if (TestNotNull(TEXT("The moved comment is listed"), MovedInfo))
+	{
+		TestEqual(TEXT("The moved comment encloses nothing"), MovedInfo->EnclosedNodeNames.Num(), 0);
+	}
+	TestTrue(TEXT("Arrange after moving the comment"), URigMapperGraphService::LayoutNodes(Definition).bSucceeded);
+	TestEqual(TEXT("Layout leaves the moved comment where it was put"), CommentNode->NodePosX, -100000);
+
+	// Membership is the box alone, as the graph editor sees it: a box fitted around B also takes in A beneath it.
+	const auto GetEnclosedNames = [&Definition, &CommentResult]()
+	{
+		const FRigMapperScriptCommentList List = URigMapperGraphService::ListComments(Definition);
+		const FRigMapperScriptCommentInfo* Info = List.Comments.FindByPredicate([&CommentResult](const FRigMapperScriptCommentInfo& InInfo)
+		{
+			return InInfo.Guid == CommentResult.AffectedNodeGuid;
+		});
+		return Info ? Info->EnclosedNodeNames : TArray<FString>();
+	};
+	const TArray<URigMapperDefinitionEditorGraphNode*> NodeA = Graph->GetNodesByName({ TEXT("A") }, {}, {}, {});
+	const TArray<URigMapperDefinitionEditorGraphNode*> NodeB = Graph->GetNodesByName({ TEXT("B") }, {}, {}, {});
+	if (!TestEqual(TEXT("A found"), NodeA.Num(), 1) || !TestEqual(TEXT("B found"), NodeB.Num(), 1))
+	{
+		return false;
+	}
+	NodeB[0]->NodePosX = NodeA[0]->NodePosX;
+	NodeB[0]->NodePosY = NodeA[0]->NodePosY;
+	const FIntRect BoundsBeforeRefit(CommentNode->NodePosX, CommentNode->NodePosY, CommentNode->NodeWidth, CommentNode->NodeHeight);
+	FRigMapperScriptCommentUpdate EncloseB;
+	EncloseB.bSetEnclosedNodes = true;
+	EncloseB.EncloseNames = { TEXT("B") };
+	const FRigMapperScriptGraphEditResult RefitB = URigMapperGraphService::UpdateComment(Definition, CommentResult.AffectedNodeGuid, EncloseB);
+	TestTrue(TEXT("Refit the comment around B"), RefitB.bSucceeded);
+	TestTrue(*FString::Printf(TEXT("The refit names the node beneath B: %s"), *RefitB.Status), RefitB.Status.Contains(TEXT("also covers A")));
+	TestTrue(TEXT("The refit comment encloses B and the A beneath it"), GetEnclosedNames() == TArray<FString>({ TEXT("A"), TEXT("B") }));
+
+	// Undo restores the box, and the membership with it; there is no other state to restore.
+	TestTrue(TEXT("Undo the refit around B"), PrivateUndo->Undo());
+	TestTrue(TEXT("Undoing the refit restores the box"),
+		FIntRect(CommentNode->NodePosX, CommentNode->NodePosY, CommentNode->NodeWidth, CommentNode->NodeHeight) == BoundsBeforeRefit);
+	TestEqual(TEXT("Undoing the refit restores the empty membership"), GetEnclosedNames().Num(), 0);
+	TestTrue(TEXT("Redo the refit around B"), PrivateUndo->Redo());
+	TestTrue(TEXT("Redoing the refit encloses A and B again"), GetEnclosedNames() == TArray<FString>({ TEXT("A"), TEXT("B") }));
+
+	TestTrue(TEXT("Rename B"), URigMapperGraphService::RenameNode(Definition, TEXT("B"), TEXT("RenamedB")).bSucceeded);
+	TestTrue(TEXT("A renamed node stays enclosed"), GetEnclosedNames() == TArray<FString>({ TEXT("A"), TEXT("RenamedB") }));
+	TestTrue(TEXT("Move the renamed node away"),
+		URigMapperGraphService::SetNodePosition(Definition, TEXT("RenamedB"), CommentNode->NodePosX - 100000.0, 0.0).bSucceeded);
+	TestTrue(TEXT("A node moved out of the box is no longer enclosed"), GetEnclosedNames() == TArray<FString>({ TEXT("A") }));
+
+	// A second rebuild before the deferred layout keeps what the first put in the box, even once a widget measured
+	// the node larger than the box.
+	{
+		URigMapperDefinition* Twice = MakeEmptyDefinition();
+		Twice->Inputs = { TEXT("A"), TEXT("B") };
+		Twice->Outputs.Add(TEXT("Y"), TEXT("A"));
+		URigMapperDefinitionEditorGraph* TwiceGraph = UE::RigMapper::EditorGraph::GetOrCreateInitializedGraph(Twice, false);
+		if (!TestNotNull(TEXT("Second graph created"), TwiceGraph))
+		{
+			return false;
+		}
+		const FRigMapperScriptGraphEditResult TwiceComment = URigMapperGraphService::AddComment(Twice, TEXT("Around A"), { TEXT("A") });
+		TestTrue(TEXT("Add the comment around A"), TwiceComment.bSucceeded);
+		Twice->Outputs.Add(TEXT("Z"), TEXT("B"));
+		TwiceGraph->SyncGraphFromDefinition();
+		const TArray<URigMapperDefinitionEditorGraphNode*> FirstRebuild = TwiceGraph->GetNodesByName({ TEXT("A") }, {}, {}, {});
+		if (!TestEqual(TEXT("A after the first rebuild"), FirstRebuild.Num(), 1))
+		{
+			return false;
+		}
+		FirstRebuild[0]->SetDimensions(FirstRebuild[0]->GetDimensions() + FVector2D(400.0, 200.0));
+		// The second rebuild must still know A belongs in the box, so the layout after A's widget measures it again
+		// refits the box around A instead of finding A outgrowing it.
+		Twice->Outputs.Add(TEXT("W"), TEXT("B"));
+		TwiceGraph->SyncGraphFromDefinition();
+		const TArray<URigMapperDefinitionEditorGraphNode*> SecondRebuild = TwiceGraph->GetNodesByName({ TEXT("A") }, {}, {}, {});
+		if (!TestEqual(TEXT("A after the second rebuild"), SecondRebuild.Num(), 1))
+		{
+			return false;
+		}
+		SecondRebuild[0]->SetDimensions(SecondRebuild[0]->GetDimensions() + FVector2D(400.0, 200.0));
+		TestTrue(TEXT("Arrange after both rebuilds"), URigMapperGraphService::LayoutNodes(Twice).bSucceeded);
+		const FRigMapperScriptCommentList TwiceList = URigMapperGraphService::ListComments(Twice);
+		const FRigMapperScriptCommentInfo* TwiceInfo = TwiceList.Comments.FindByPredicate([&TwiceComment](const FRigMapperScriptCommentInfo& Info)
+		{
+			return Info.Guid == TwiceComment.AffectedNodeGuid;
+		});
+		if (TestNotNull(TEXT("The comment survives both rebuilds"), TwiceInfo))
+		{
+			TestEqual(TEXT("After both rebuilds and a layout the comment still encloses A"), TwiceInfo->EnclosedNodeNames,
+				TArray<FString>({ TEXT("A") }));
+		}
+	}
 	return true;
 }
 
@@ -857,6 +1045,173 @@ bool FRigMapperGraphEditSchemaLoopsAndRepeatedDriversTest::RunTest(const FString
 			Schema->DropPinOnNode(Blend, InputA->GetOutputPin()->PinName, InputA->GetOutputPin()->PinType, EGPD_Output));
 		Schema->SetPinBeingDroppedOnNode(nullptr);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperGraphEditDuplicateFeatureNamesTest,
+	"RigMapper.GraphEdit.DuplicateFeatureNames",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperGraphEditDuplicateFeatureNamesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::RigMapper::EditorGraph::Tests::GraphEdit;
+	// The patches and comment edits below are transacted; keep them out of the user's undo history. Swapping the
+	// transactor mid-transaction would strand that transaction, so an idle editor is required.
+	if (!GEditor || GEditor->IsTransactionActive())
+	{
+		AddWarning(TEXT("SKIPPED duplicate feature name coverage: an idle editor is required."));
+		return true;
+	}
+	// The displaced transactor is held strongly, as nothing else may reference it until it is restored.
+	const TStrongObjectPtr<UTransactor> PreviousTrans(GEditor->Trans.Get());
+	const TStrongObjectPtr<UTransBuffer> PrivateUndo(NewObject<UTransBuffer>());
+	PrivateUndo->Initialize(4 * 1024 * 1024);
+	GEditor->Trans = PrivateUndo.Get();
+	ON_SCOPE_EXIT
+	{
+		PrivateUndo->Reset(FText::FromString(TEXT("Duplicate feature names test")));
+		GEditor->Trans = PreviousTrans.Get();
+	};
+	// Two features share a name. The runtime evaluates the last of them, so the graph, which holds one node per
+	// name, must show that one: writing the graph back then drops only the feature that never had an effect.
+	URigMapperDefinition* Definition = MakeEmptyDefinition();
+	Definition->Inputs = { TEXT("A") };
+	FRigMapperWsFeature Shadowed(TEXT("Dup"));
+	Shadowed.Inputs.Add(TEXT("A"), 1.0);
+	// Differing only in case still collides: the runtime keys features by FName.
+	FRigMapperWsFeature Evaluated(TEXT("dup"));
+	Evaluated.Inputs.Add(TEXT("A"), 2.0);
+	Definition->Features.WeightedSums = { Shadowed, Evaluated };
+	Definition->Outputs.Add(TEXT("Y"), TEXT("Dup"));
+
+	FRigMapperScriptSample SampleA;
+	SampleA.Name = TEXT("A");
+	SampleA.Value = 1.0;
+	// Evaluates the graph once there is one, else the definition.
+	const auto EvaluateY = [this, &SampleA](URigMapperDefinition* InDefinition, const TCHAR* InWhat)
+	{
+		const FRigMapperScriptEvaluateResult Result = URigMapperDefinitionService::EvaluateDefinition(InDefinition, { SampleA });
+		TestTrue(*FString::Printf(TEXT("%s: evaluation succeeds: %s"), InWhat, *Result.Status), Result.bSucceeded);
+		const FRigMapperScriptSample* Y = Result.Outputs.FindByPredicate([](const FRigMapperScriptSample& Sample)
+		{
+			return Sample.Name == TEXT("Y");
+		});
+		TestNotNull(*FString::Printf(TEXT("%s: Y is evaluated"), InWhat), Y);
+		return Y ? Y->Value : 0.0;
+	};
+	const double RuntimeY = EvaluateY(Definition, TEXT("The definition"));
+	TestTrue(*FString::Printf(TEXT("The runtime evaluates the last same-named feature, got %f"), RuntimeY), FMath::IsNearlyEqual(RuntimeY, 2.0));
+
+	{
+		// Without a graph, a patch edits the definition directly; it must edit the feature the runtime evaluates.
+		URigMapperDefinition* Patched = MakeEmptyDefinition();
+		Patched->Inputs = { TEXT("A") };
+		FRigMapperWsFeature PatchedShadowed(TEXT("Dup"));
+		PatchedShadowed.Inputs.Add(TEXT("A"), 1.0);
+		FRigMapperWsFeature PatchedEvaluated(TEXT("Dup"));
+		PatchedEvaluated.Inputs.Add(TEXT("A"), 2.0);
+		Patched->Features.WeightedSums = { PatchedShadowed, PatchedEvaluated };
+		Patched->Outputs.Add(TEXT("Y"), TEXT("Dup"));
+		FRigMapperGraphPatch WeightPatch;
+		WeightPatch.Op = ERigMapperGraphPatchOp::SetNodeWeight;
+		WeightPatch.NodeName = TEXT("Dup");
+		WeightPatch.InputWeights.Add(TEXT("A"), 5.0);
+		FRigMapperGraphPatchBatch Batch;
+		Batch.Patches.Add(WeightPatch);
+		const FRigMapperGraphPatchBatchResult PatchResult = URigMapperGraphService::ApplyPatchBatch(Patched, Batch);
+		TestTrue(TEXT("The weight patch succeeds"), PatchResult.bSucceeded);
+		TestNull(TEXT("The patch does not create a graph"), Patched->EditorGraph.Get());
+		const double* ShadowedWeight = Patched->Features.WeightedSums[0].Inputs.Find(TEXT("A"));
+		const double* EvaluatedWeight = Patched->Features.WeightedSums[1].Inputs.Find(TEXT("A"));
+		TestTrue(TEXT("The patch leaves the shadowed feature"), ShadowedWeight && FMath::IsNearlyEqual(*ShadowedWeight, 1.0));
+		TestTrue(TEXT("The patch edits the evaluated feature"), EvaluatedWeight && FMath::IsNearlyEqual(*EvaluatedWeight, 5.0));
+
+		FRigMapperGraphPatch RemovePatch;
+		RemovePatch.Op = ERigMapperGraphPatchOp::RemoveNode;
+		RemovePatch.NodeName = TEXT("Dup");
+		FRigMapperGraphPatchBatch RemoveBatch;
+		RemoveBatch.Patches.Add(RemovePatch);
+		TestFalse(TEXT("Removing one of several same-named features is refused"),
+			URigMapperGraphService::ApplyPatchBatch(Patched, RemoveBatch).bSucceeded);
+		if (!TestEqual(TEXT("The refused removal keeps both features"), Patched->Features.WeightedSums.Num(), 2))
+		{
+			return false;
+		}
+
+		// A case variant shadows the exact name too: the runtime keys features by FName.
+		Patched->Features.WeightedSums[1].Name = TEXT("dup");
+		TestFalse(TEXT("A patch on a feature a case variant shadows is refused"),
+			URigMapperGraphService::ApplyPatchBatch(Patched, Batch).bSucceeded);
+		const double* StillShadowedWeight = Patched->Features.WeightedSums[0].Inputs.Find(TEXT("A"));
+		TestTrue(TEXT("The refused patch leaves the shadowed feature"), StillShadowedWeight && FMath::IsNearlyEqual(*StillShadowedWeight, 1.0));
+
+		// Adding a case variant would take over every reference to the existing feature.
+		FRigMapperGraphPatch AddPatch;
+		AddPatch.Op = ERigMapperGraphPatchOp::AddNode;
+		AddPatch.NodeName = TEXT("DUP");
+		AddPatch.NodeType = ERigMapperFeatureType::WeightedSum;
+		AddPatch.InputWeights.Add(TEXT("A"), 1.0);
+		FRigMapperGraphPatchBatch AddBatch;
+		AddBatch.Patches.Add(AddPatch);
+		TestFalse(TEXT("Adding a case variant of a feature name is refused"),
+			URigMapperGraphService::ApplyPatchBatch(Patched, AddBatch).bSucceeded);
+		TestEqual(TEXT("The refused add leaves the features"), Patched->Features.WeightedSums.Num(), 2);
+	}
+
+	URigMapperDefinitionEditorGraph* Graph = UE::RigMapper::EditorGraph::GetOrCreateInitializedGraph(Definition, false);
+	if (!TestNotNull(TEXT("Graph created"), Graph))
+	{
+		return false;
+	}
+	const TArray<URigMapperDefinitionEditorGraphNode*> DupNodes = Graph->GetNodesByName({}, { TEXT("Dup") }, {}, {});
+	if (!TestEqual(TEXT("One node holds the shared name"), DupNodes.Num(), 1))
+	{
+		return false;
+	}
+	const URigMapperDefinitionEditorGraphNode_WeightedSum* DupNode = Cast<URigMapperDefinitionEditorGraphNode_WeightedSum>(DupNodes[0]);
+	if (TestNotNull(TEXT("The node is a weighted sum"), DupNode) && TestEqual(TEXT("The node has one input"), DupNode->WeightedInputs.Num(), 1))
+	{
+		TestEqual(TEXT("The node shows the evaluated feature"), DupNode->WeightedInputs[0].Weight, 2.0);
+	}
+	TestTrue(TEXT("The graph evaluates as the definition does"), FMath::IsNearlyEqual(EvaluateY(Definition, TEXT("The graph")), RuntimeY));
+
+	// Undoing a comment edit recomputes the sync state. The graph cannot hold the shadowed feature, but that alone
+	// must not mark it out of sync, or a save would apply it and drop the feature without any mapping edit. The
+	// names match exactly here: a node takes the referenced spelling, so a case variant is a real rename.
+	{
+		URigMapperDefinition* Exact = MakeEmptyDefinition();
+		Exact->Inputs = { TEXT("A") };
+		FRigMapperWsFeature ExactEvaluated(TEXT("Dup"));
+		ExactEvaluated.Inputs.Add(TEXT("A"), 2.0);
+		Exact->Features.WeightedSums = { Shadowed, ExactEvaluated };
+		Exact->Outputs.Add(TEXT("Y"), TEXT("Dup"));
+		const URigMapperDefinitionEditorGraph* ExactGraph = UE::RigMapper::EditorGraph::GetOrCreateInitializedGraph(Exact, false);
+		const FRigMapperScriptGraphEditResult Added = URigMapperGraphService::AddComment(Exact, TEXT("Note"), { TEXT("Dup") });
+		if (TestNotNull(TEXT("Exact graph created"), ExactGraph)
+			&& TestTrue(*FString::Printf(TEXT("AddComment succeeds: %s"), *Added.Status), Added.bSucceeded))
+		{
+			TestTrue(TEXT("RemoveComment succeeds"), URigMapperGraphService::RemoveComment(Exact, Added.AffectedNodeGuid).bSucceeded);
+			// The buffer itself, not the editor command, which would first commit any pending edit elsewhere.
+			TestTrue(TEXT("The removal is undone"), PrivateUndo->Undo());
+			TestTrue(TEXT("Undo restores the comment"), ExactGraph->Nodes.ContainsByPredicate([&Added](const UEdGraphNode* InNode)
+			{
+				return InNode && InNode->NodeGuid == Added.AffectedNodeGuid;
+			}));
+			TestFalse(TEXT("Undoing a comment removal leaves the graph in sync"), ExactGraph->IsDefinitionOutOfSync());
+			TestEqual(TEXT("The definition keeps the shadowed feature"), Exact->Features.WeightedSums.Num(), 2);
+		}
+	}
+
+	Graph->ApplyToDefinition();
+	if (TestEqual(TEXT("Writing the graph back keeps one feature"), Definition->Features.WeightedSums.Num(), 1))
+	{
+		const double* Weight = Definition->Features.WeightedSums[0].Inputs.Find(TEXT("A"));
+		TestTrue(TEXT("The kept feature is the evaluated one"), Weight && FMath::IsNearlyEqual(*Weight, 2.0));
+	}
+	// A copy without the graph, so the written definition itself is evaluated.
+	URigMapperDefinition* Written = DuplicateObject<URigMapperDefinition>(Definition, GetTransientPackage());
+	Written->EditorGraph = nullptr;
+	TestTrue(TEXT("The written definition evaluates as before"), FMath::IsNearlyEqual(EvaluateY(Written, TEXT("The written definition")), RuntimeY));
 	return true;
 }
 

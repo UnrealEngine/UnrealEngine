@@ -3,6 +3,8 @@
 #pragma once
 
 #include "Containers/UnrealString.h"
+#include "Misc/Guid.h"
+#include "RigMapperDefinition.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/SoftObjectPath.h"
@@ -265,4 +267,66 @@ struct FRigMapperScriptSelectedAsset
 
 	UPROPERTY(BlueprintReadOnly, Category = "RigMapperAuthoring")
 	bool bIsRigMapperDefinition = false;
+};
+
+/** One output of a Pose Pairs proposal and the proposed feature that would drive it. */
+USTRUCT(MinimalAPI, BlueprintType)
+struct FRigMapperScriptProposalOutput
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperAuthoring")
+	FString Output;
+
+	/** Name of the feature in Features (or of an input) that drives Output. */
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperAuthoring")
+	FString Driver;
+};
+
+/** The reviewed Pose Pairs proposal of one definition, as the data CommitProposal would add to the graph. */
+USTRUCT(MinimalAPI, BlueprintType)
+struct FRigMapperScriptProposalInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperAuthoring")
+	bool bSucceeded = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperAuthoring")
+	FString Status;
+
+	/** Session revision this proposal belongs to; pass it as CommitProposal's ExpectedRevision. -1 without a session. */
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperAuthoring")
+	int64 Revision = -1;
+
+	/** True once ReviewProposal built a proposal, even if comparing it then failed; see bCanCommit. */
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperAuthoring")
+	bool bHasProposal = false;
+
+	/**
+	 * True when the proposal has been compared against the target and may be committed. CommitProposal still
+	 * refuses it if the graph changed after review.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperAuthoring")
+	bool bCanCommit = false;
+
+	/** Mapping group the proposal's nodes are tagged with. */
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperAuthoring")
+	FGuid GroupId;
+
+	/** The fit and its largest difference, as shown in the Pose Pairs panel. */
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperAuthoring")
+	FString Summary;
+
+	/** Input channels the proposal reads. */
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperAuthoring")
+	TArray<FString> Inputs;
+
+	/** Features the proposal adds: weighted sums with their weights and ranges, SDKs with their keys. */
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperAuthoring")
+	FRigMapperFeatureDefinitions Features;
+
+	/** Sorted by output name. */
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperAuthoring")
+	TArray<FRigMapperScriptProposalOutput> Outputs;
 };

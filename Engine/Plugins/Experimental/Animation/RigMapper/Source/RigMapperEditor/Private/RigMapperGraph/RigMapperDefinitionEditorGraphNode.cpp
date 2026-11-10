@@ -9,10 +9,77 @@
 #include "PropertyEditorModule.h"
 #include "EdGraph/EdGraphPin.h"
 #include "SGraphNodeComment.h"
+#include "Editor.h"
+#include "Editor/Transactor.h"
+#include "Editor/TransBuffer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigMapperDefinitionEditorGraphNode)
 
 #define LOCTEXT_NAMESPACE "RigMapperDefinitionEditorGraphNode"
+
+namespace UE::RigMapper::GraphNode::Private
+{
+	/** Graphs whose nodes the undo or redo in progress restored, the buffer applying it, and the binding that recomputes them. */
+	static TArray<TWeakObjectPtr<URigMapperDefinitionEditorGraph>> PendingUndoGraphs;
+	static TWeakObjectPtr<UTransBuffer> PendingUndoBuffer;
+	static FDelegateHandle PendingUndoHandle;
+
+	static void RecomputePendingUndoGraphs()
+	{
+		if (UTransBuffer* Buffer = PendingUndoBuffer.Get())
+		{
+			Buffer->OnTransactionStateChanged().Remove(PendingUndoHandle);
+		}
+		PendingUndoHandle.Reset();
+		PendingUndoBuffer.Reset();
+		const TArray<TWeakObjectPtr<URigMapperDefinitionEditorGraph>> Graphs = MoveTemp(PendingUndoGraphs);
+		PendingUndoGraphs.Reset();
+		for (const TWeakObjectPtr<URigMapperDefinitionEditorGraph>& WeakGraph : Graphs)
+		{
+			if (URigMapperDefinitionEditorGraph* Graph = WeakGraph.Get())
+			{
+				Graph->RecomputeDefinitionOutOfSync();
+			}
+		}
+	}
+
+	/**
+	 * Recomputes InGraph's sync state once InBuffer finishes the undo or redo it is applying, rather than once per
+	 * restored node: each recompute compiles the whole graph. Every restored object's PostEditUndo, which resolves
+	 * pin links, has run by then.
+	 */
+	static void RecomputeWhenUndoFinishes(URigMapperDefinitionEditorGraph& InGraph, UTransBuffer& InBuffer)
+	{
+		PendingUndoGraphs.AddUnique(&InGraph);
+		if (PendingUndoHandle.IsValid() && PendingUndoBuffer.Get() == &InBuffer)
+		{
+			return;
+		}
+		if (UTransBuffer* StaleBuffer = PendingUndoBuffer.Get())
+		{
+			StaleBuffer->OnTransactionStateChanged().Remove(PendingUndoHandle);
+		}
+		PendingUndoBuffer = &InBuffer;
+		PendingUndoHandle = InBuffer.OnTransactionStateChanged().AddLambda(
+			[](const FTransactionContext&, const ETransactionStateEventType InEventType)
+			{
+				if (InEventType == ETransactionStateEventType::UndoRedoFinalized)
+				{
+					RecomputePendingUndoGraphs();
+				}
+			});
+	}
+}
+
+void URigMapperDefinitionEditorGraphNode::CancelPendingUndoRecompute(const URigMapperDefinitionEditorGraph* InGraph)
+{
+	// The binding stays until the undo finishes, which then finds nothing to recompute for this graph.
+	UE::RigMapper::GraphNode::Private::PendingUndoGraphs.RemoveAll(
+		[InGraph](const TWeakObjectPtr<URigMapperDefinitionEditorGraph>& InPendingGraph)
+		{
+			return InPendingGraph.Get() == InGraph;
+		});
+}
 
 TSharedPtr<SGraphNode> URigMapperDefinitionEditorGraphNode::NodeFactory::CreateNode(UEdGraphNode* Node) const
 {
@@ -249,6 +316,29 @@ void URigMapperDefinitionEditorGraphNode::PostEditUndo()
 	Super::PostEditUndo();
 	// NodeTitle is a cached FText, not a UPROPERTY, so undo restores NodeName without it.
 	UpdateNodeFields();
+	// A transaction that recorded only nodes does not run the graph's PostEditUndo, which would recompute this. One that
+	// recorded the graph does, once, rather than once per node.
+	URigMapperDefinitionEditorGraph* RigMapperGraph = Cast<URigMapperDefinitionEditorGraph>(GetGraph());
+	if (!RigMapperGraph || !RigMapperGraph->Nodes.Contains(this))
+	{
+		return;
+	}
+	UTransactor* Transactor = GIsTransacting && GEditor ? GEditor->Trans.Get() : nullptr;
+	if (Transactor && Transactor->IsObjectTransacting(RigMapperGraph))
+	{
+		return;
+	}
+	// Applied by the editor's undo buffer: recompute once when it finishes. Anything else applying a transaction
+	// gives no such notification.
+	UTransBuffer* Buffer = Cast<UTransBuffer>(Transactor);
+	if (Buffer && Buffer->IsObjectTransacting(this))
+	{
+		UE::RigMapper::GraphNode::Private::RecomputeWhenUndoFinishes(*RigMapperGraph, *Buffer);
+	}
+	else
+	{
+		RigMapperGraph->RecomputeDefinitionOutOfSync();
+	}
 }
 
 void URigMapperDefinitionEditorGraphNode::PostEditChangeChainProperty(FPropertyChangedChainEvent& Event)

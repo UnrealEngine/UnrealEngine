@@ -137,6 +137,10 @@ struct FRigMapperScriptPreviewInfo
 	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
 	bool bIsolateEnabled = false;
 
+	/** Value, in [0,1], isolate drives the selected inputs to. */
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	double IsolateValue = 1.0;
+
 	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
 	TArray<FString> IsolatedInputNames;
 
@@ -184,4 +188,107 @@ struct FRigMapperScriptSelectionResult
 
 	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
 	FRigMapperScriptDocumentInfo Document;
+};
+
+/** One comment box of a definition graph. Comments are graph-only: the definition does not store them. */
+USTRUCT(MinimalAPI, BlueprintType)
+struct FRigMapperScriptCommentInfo
+{
+	GENERATED_BODY()
+
+	/** Stable identity; pass it to UpdateComment and RemoveComment. */
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	FGuid Guid;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	FString Text;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	double X = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	double Y = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	double Width = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	double Height = 0.0;
+
+	/** Nodes wholly inside the box, which the graph editor moves with it, sorted by name. */
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	TArray<FString> EnclosedNodeNames;
+};
+
+USTRUCT(MinimalAPI, BlueprintType)
+struct FRigMapperScriptCommentList
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	bool bSucceeded = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	FString Status;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	TArray<FRigMapperScriptCommentInfo> Comments;
+};
+
+/** Which parts of a comment UpdateComment changes. Bounds and enclosed nodes both size the box, so set at most one. */
+USTRUCT(MinimalAPI, BlueprintType)
+struct FRigMapperScriptCommentUpdate
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, Category = "RigMapperGraph")
+	bool bSetText = false;
+
+	UPROPERTY(BlueprintReadWrite, Category = "RigMapperGraph")
+	FString Text;
+
+	/** Place the box at (X, Y) with the given size. */
+	UPROPERTY(BlueprintReadWrite, Category = "RigMapperGraph")
+	bool bSetBounds = false;
+
+	UPROPERTY(BlueprintReadWrite, Category = "RigMapperGraph")
+	double X = 0.0;
+
+	UPROPERTY(BlueprintReadWrite, Category = "RigMapperGraph")
+	double Y = 0.0;
+
+	UPROPERTY(BlueprintReadWrite, Category = "RigMapperGraph")
+	double Width = 400.0;
+
+	UPROPERTY(BlueprintReadWrite, Category = "RigMapperGraph")
+	double Height = 100.0;
+
+	/** Resize the box around EncloseNames. */
+	UPROPERTY(BlueprintReadWrite, Category = "RigMapperGraph")
+	bool bSetEnclosedNodes = false;
+
+	/** Exact node names, as for AddComment: a name an input or feature shares with an output surrounds both. */
+	UPROPERTY(BlueprintReadWrite, Category = "RigMapperGraph")
+	TArray<FString> EncloseNames;
+};
+
+/** Focus Connected Nodes state of an open definition editor. */
+USTRUCT(MinimalAPI, BlueprintType)
+struct FRigMapperScriptFocusState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	bool bSucceeded = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	FString Status;
+
+	/** True while the graph dims everything outside one node's connected chain. */
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	bool bFocusMode = false;
+
+	/** Nodes of the focused chain, sorted by name; empty when bFocusMode is false. */
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	TArray<FString> FocusedNames;
 };

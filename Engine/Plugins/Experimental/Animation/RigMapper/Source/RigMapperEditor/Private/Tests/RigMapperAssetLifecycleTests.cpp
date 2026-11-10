@@ -4,14 +4,21 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Algo/AllOf.h"
+#include "Algo/Reverse.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/Skeleton.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "ContentBrowserModule.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
+#include "EdGraphNode_Comment.h"
 #include "Engine/ObjectLibrary.h"
 #include "Engine/PrimaryAssetLabel.h"
 #include "Engine/SkeletalMesh.h"
+#include "Framework/Docking/TabManager.h"
 #include "HAL/FileManager.h"
+#include "IContentBrowserSingleton.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/PackageName.h"
@@ -25,6 +32,8 @@
 #include "RigMapperEditorGraphUtils.h"
 #include "RigMapperEditorSubsystem.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraph.h"
+#include "RigMapperGraph/RigMapperDefinitionEditorGraphNode.h"
+#include "RigMapperGraph/SRigMapperDefinitionGraphEditor.h"
 #include "RigMapperGraphScriptTypes.h"
 #include "RigMapperGraphService.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -32,6 +41,8 @@
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/UObjectHash.h"
+#include "Widgets/Docking/SDockTab.h"
 
 namespace UE::RigMapper::EditorGraph::Tests::AssetLifecycle
 {
@@ -69,6 +80,17 @@ namespace UE::RigMapper::EditorGraph::Tests::AssetLifecycle
 			return Private.IsValid() ? Private->GetQueueLength() : 0;
 		}
 
+		// The private buffer directly: the editor's undo first commits any pending widget edit into it.
+		bool Undo()
+		{
+			return Private.IsValid() && Private->Undo();
+		}
+
+		bool Redo()
+		{
+			return Private.IsValid() && Private->Redo();
+		}
+
 		void Restore()
 		{
 			if (!Private.IsValid())
@@ -98,6 +120,32 @@ namespace UE::RigMapper::EditorGraph::Tests::AssetLifecycle
 	{
 		const FString Filename = FPackageName::LongPackageNameToFilename(InPackageName, FPackageName::GetAssetPackageExtension());
 		IFileManager::Get().Delete(*Filename, false, true, true);
+	}
+
+	/**
+	 * Lets the next garbage collection reclaim a test package. Its assets are standalone, which the editor's keep
+	 * flags would otherwise preserve, so the flag is cleared on every object in it, not only on the package.
+	 */
+	static void ReleaseTestPackage(const FString& InPackageName)
+	{
+		if (UPackage* Package = FindPackage(nullptr, *InPackageName))
+		{
+			// Collected first: deletion subscribers may create or destroy objects, which the iteration forbids.
+			TArray<UObject*> Objects;
+			GetObjectsWithPackage(Package, Objects, EGetObjectsFlags::None);
+			IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
+			for (UObject* Object : Objects)
+			{
+				// A test that returns before deleting its asset would otherwise leave the registry listing it.
+				if (AssetRegistry && Object->IsAsset() && AssetRegistry->GetAssetByObjectPath(FSoftObjectPath(Object)).IsValid())
+				{
+					AssetRegistry->AssetDeleted(Object);
+				}
+				Object->ClearFlags(RF_Standalone);
+			}
+			Package->ClearFlags(RF_Standalone);
+			Package->MarkAsGarbage();
+		}
 	}
 
 	static FRigMapperScriptNodeSpec Spec(ERigMapperFeatureType InType, const FString& InName)
@@ -205,11 +253,7 @@ bool FRigMapperAssetLifecycleWorkflowTest::RunTest(const FString& Parameters)
 		{
 			GEditor->Trans = PreviousTrans;
 		}
-		if (UPackage* ToUnload = FindPackage(nullptr, *PackageName))
-		{
-			ToUnload->ClearFlags(RF_Standalone);
-			ToUnload->MarkAsGarbage();
-		}
+		ReleaseTestPackage(PackageName);
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 		DeleteSavedFile(PackageName);
 	};
@@ -242,6 +286,7 @@ bool FRigMapperAssetLifecycleWorkflowTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	TestTrue(TEXT("SaveDefinition validates the valid chain it saves"), Definition->WasDefinitionValidated());
 	TestFalse(TEXT("Saved package is not dirty"), Saved.bPackageDirty);
 
 	const FString CreatedObjectPath = Created.AssetPath;
@@ -311,11 +356,7 @@ bool FRigMapperAssetLifecycleGuardsTest::RunTest(const FString& Parameters)
 	const FString AssetPath = MakeAssetPath(TEXT("RM_Guards"));
 	ON_SCOPE_EXIT
 	{
-		if (UPackage* ToUnload = FindPackage(nullptr, *AssetPath))
-		{
-			ToUnload->ClearFlags(RF_Standalone);
-			ToUnload->MarkAsGarbage();
-		}
+		ReleaseTestPackage(AssetPath);
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 		DeleteSavedFile(AssetPath);
 	};
@@ -343,6 +384,8 @@ bool FRigMapperAssetLifecycleGuardsTest::RunTest(const FString& Parameters)
 
 	const FRigMapperScriptSelectionResult SelectClosed = URigMapperGraphService::SelectNodes(Created.Definition, { TEXT("A") });
 	TestFalse(TEXT("Select without an open editor fails"), SelectClosed.bSucceeded);
+	TestFalse(TEXT("GetFocusState without an open editor fails"), URigMapperGraphService::GetFocusState(Created.Definition).bSucceeded);
+	TestFalse(TEXT("RefreshPreview without an open editor fails"), URigMapperGraphService::RefreshPreview(Created.Definition).bSucceeded);
 
 	const FString DuplicatePath = MakeAssetPath(TEXT("RM_GuardsDup"));
 	ON_SCOPE_EXIT
@@ -380,11 +423,7 @@ bool FRigMapperAssetLifecyclePresentationTest::RunTest(const FString& Parameters
 	ON_SCOPE_EXIT
 	{
 		PrivateUndo.Restore();
-		if (UPackage* ToUnload = FindPackage(nullptr, *AssetPath))
-		{
-			ToUnload->ClearFlags(RF_Standalone);
-			ToUnload->MarkAsGarbage();
-		}
+		ReleaseTestPackage(AssetPath);
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 		DeleteSavedFile(AssetPath);
 	};
@@ -414,9 +453,17 @@ bool FRigMapperAssetLifecyclePresentationTest::RunTest(const FString& Parameters
 			URigMapperAssetService::CloseDefinition(Definition, true);
 		}
 	};
+	// A restored layout can have the graph tab closed; the selection and focus calls below need it open.
+	if (FRigMapperDefinitionEditorToolkit* OpenedToolkit = UE::RigMapper::EditorGraph::FindDefinitionToolkit(Definition))
+	{
+		if (const TSharedPtr<FTabManager> OpenedTabs = OpenedToolkit->GetTabManager())
+		{
+			OpenedTabs->TryInvokeTab(FTabId(TEXT("RigMapperEditor_DefinitionGraphView")));
+		}
+	}
 
 	const FRigMapperScriptSelectionResult Selected = URigMapperGraphService::SelectNodes(Definition, { TEXT("Remap") });
-	TestTrue(TEXT("SelectNodes succeeds"), Selected.bSucceeded);
+	TestTrue(*FString::Printf(TEXT("SelectNodes succeeds: %s"), *Selected.Status), Selected.bSucceeded);
 	TestTrue(TEXT("Selection contains Remap"), Selected.SelectedNames.Contains(TEXT("Remap")));
 
 	const FRigMapperScriptSelectionResult Missing = URigMapperGraphService::SelectNodes(Definition, { TEXT("NoSuchNode") });
@@ -430,13 +477,120 @@ bool FRigMapperAssetLifecyclePresentationTest::RunTest(const FString& Parameters
 	TestTrue(TEXT("FocusNode succeeds"), Focused.bSucceeded);
 	TestTrue(TEXT("Focus selects the focused node"), Focused.SelectedNames.Contains(TEXT("Blend")));
 
+	const FRigMapperScriptFocusState FocusState = URigMapperGraphService::GetFocusState(Definition);
+	TestTrue(TEXT("GetFocusState succeeds"), FocusState.bSucceeded);
+	TestTrue(TEXT("Focus mode is on after FocusNode"), FocusState.bFocusMode);
+	TestTrue(TEXT("The focused chain runs from A through Blend and Remap to Y"),
+		FocusState.FocusedNames == TArray<FString>({ TEXT("A"), TEXT("Blend"), TEXT("Remap"), TEXT("Y") }));
+	const FRigMapperScriptFocusState Cleared = URigMapperGraphService::ClearFocus(Definition);
+	TestTrue(TEXT("ClearFocus succeeds"), Cleared.bSucceeded);
+	TestFalse(TEXT("ClearFocus leaves focus mode"), Cleared.bFocusMode);
+	TestFalse(TEXT("GetFocusState agrees focus mode is off"), URigMapperGraphService::GetFocusState(Definition).bFocusMode);
+	TestTrue(TEXT("ClearFocus with focus mode off still succeeds"), URigMapperGraphService::ClearFocus(Definition).bSucceeded);
+
+	// A rebuild replaces the focused nodes, so focus mode must not stay on with an empty chain.
+	TestTrue(TEXT("Refocus Blend"), URigMapperGraphService::FocusNode(Definition, TEXT("Blend")).bSucceeded);
+	// Unlinking a node takes it out of the focused chain; linking it again brings it back.
+	TestTrue(TEXT("Disconnect Remap from Y"), URigMapperGraphService::Disconnect(Definition, TEXT("Y"), 0).bSucceeded);
+	TestTrue(TEXT("The unlinked output leaves the focused chain"), URigMapperGraphService::GetFocusState(Definition).FocusedNames
+		== TArray<FString>({ TEXT("A"), TEXT("Blend"), TEXT("Remap") }));
+	TestTrue(TEXT("Reconnect Remap to Y"), URigMapperGraphService::Connect(Definition, Link(TEXT("Remap"), TEXT("Y"))).bSucceeded);
+	TestTrue(TEXT("The relinked output rejoins the focused chain"), URigMapperGraphService::GetFocusState(Definition).FocusedNames
+		== TArray<FString>({ TEXT("A"), TEXT("Blend"), TEXT("Remap"), TEXT("Y") }));
+	if (URigMapperDefinitionEditorGraph* FocusGraph = UE::RigMapper::EditorGraph::FindInitializedGraph(Definition))
+	{
+		// Unlinked as the graph panel does it, through the schema, which raises no structure update.
+		URigMapperDefinitionEditorGraphNode* OutputY = FocusGraph->FindOutputNodeByName(TEXT("Y"));
+		UEdGraphPin* OutputPin = OutputY && OutputY->Pins.Num() > 0 ? OutputY->Pins[0] : nullptr;
+		if (!OutputPin)
+		{
+			AddError(TEXT("Y has an input pin"));
+		}
+		else
+		{
+			FocusGraph->GetSchema()->BreakPinLinks(*OutputPin, true);
+			TestTrue(TEXT("A panel unlink leaves the focused chain"), URigMapperGraphService::GetFocusState(Definition).FocusedNames
+				== TArray<FString>({ TEXT("A"), TEXT("Blend"), TEXT("Remap") }));
+			TestTrue(TEXT("Reconnect Remap to Y after the panel unlink"),
+				URigMapperGraphService::Connect(Definition, Link(TEXT("Remap"), TEXT("Y"))).bSucceeded);
+		}
+		// Applied first: the rebuild recreates the nodes from the definition, and the rest of the test needs the chain.
+		FocusGraph->ApplyToDefinition();
+		FocusGraph->RebuildGraph();
+		const FRigMapperScriptFocusState Rebuilt = URigMapperGraphService::GetFocusState(Definition);
+		TestTrue(TEXT("GetFocusState after a rebuild succeeds"), Rebuilt.bSucceeded);
+		TestFalse(TEXT("A rebuild ends focus mode"), Rebuilt.bFocusMode);
+	}
+
+	const FRigMapperScriptPreviewInfo IsolateValue = URigMapperGraphService::SetPreviewIsolateValue(Definition, 0.25);
+	TestTrue(*FString::Printf(TEXT("SetPreviewIsolateValue succeeds: %s"), *IsolateValue.Status), IsolateValue.bSucceeded);
+	TestEqual(TEXT("The preview reports the isolate value"), IsolateValue.IsolateValue, 0.25);
+	const FRigMapperScriptPreviewInfo BadIsolateValue = URigMapperGraphService::SetPreviewIsolateValue(Definition, 1.5);
+	TestFalse(TEXT("An isolate value outside [0,1] is rejected"), BadIsolateValue.bSucceeded);
+	TestEqual(TEXT("A rejected isolate value keeps the previous one"), BadIsolateValue.IsolateValue, 0.25);
+	const FRigMapperScriptPreviewInfo Refreshed = URigMapperGraphService::RefreshPreview(Definition);
+	TestTrue(*FString::Printf(TEXT("RefreshPreview succeeds: %s"), *Refreshed.Status), Refreshed.bSucceeded);
+	TestEqual(TEXT("Refreshing keeps the isolate value"), Refreshed.IsolateValue, 0.25);
+
 	const FRigMapperScriptAssetInfo PosePairs = URigMapperAssetService::OpenPosePairs(Definition);
 	TestTrue(*FString::Printf(TEXT("OpenPosePairs succeeds: %s"), *PosePairs.Status), PosePairs.bSucceeded);
 	TestTrue(TEXT("OpenPosePairs keeps the editor open"), PosePairs.bEditorOpen);
-	// Headless there is no Content Browser selection; the read must still succeed and load nothing.
-	TestEqual(TEXT("No Content Browser selection headless"), URigMapperAssetService::GetContentBrowserSelection().Num(), 0);
+	// Compared with the Content Browser's own selection: an interactive editor can have assets selected, and the
+	// read must report exactly those, while headless both are empty.
+	TArray<FAssetData> BrowserSelection;
+	if (FContentBrowserModule* ContentBrowser = FModuleManager::GetModulePtr<FContentBrowserModule>(TEXT("ContentBrowser")))
+	{
+		ContentBrowser->Get().GetSelectedAssets(BrowserSelection);
+	}
+	const TArray<FRigMapperScriptSelectedAsset> ReportedSelection = URigMapperAssetService::GetContentBrowserSelection();
+	if (TestEqual(TEXT("The selection read matches the Content Browser"), ReportedSelection.Num(), BrowserSelection.Num()))
+	{
+		for (int32 Index = 0; Index < BrowserSelection.Num(); ++Index)
+		{
+			TestEqual(TEXT("Selected asset path matches"), ReportedSelection[Index].AssetPath, BrowserSelection[Index].GetObjectPathString());
+		}
+	}
+
+	// The toolkit keeps its graph widget after the graph tab closes; the graph verbs must still see it closed.
+	// Layout saving stays off until the editor is closed, so the closed tab never reaches the user's saved layout.
+	const TSharedRef<FGlobalTabmanager> GlobalTabs = FGlobalTabmanager::Get();
+	const bool bCouldSaveLayouts = GlobalTabs->CanSavePersistentLayouts();
+	GlobalTabs->SetCanSavePersistentLayouts(false);
+	{
+		// Scoped so the tab and its graph widget are released before the asset is deleted.
+		FRigMapperDefinitionEditorToolkit* GraphToolkit = UE::RigMapper::EditorGraph::FindDefinitionToolkit(Definition);
+		const TSharedPtr<FTabManager> ToolkitTabs = GraphToolkit ? GraphToolkit->GetTabManager() : nullptr;
+		const TSharedPtr<SDockTab> GraphDockTab = ToolkitTabs
+			? ToolkitTabs->FindExistingLiveTab(FTabId(TEXT("RigMapperEditor_DefinitionGraphView")))
+			: nullptr;
+		TestNotNull(TEXT("The graph tab is open"), GraphDockTab.Get());
+		if (GraphToolkit && GraphDockTab.IsValid())
+		{
+			TestTrue(TEXT("Select A before closing the graph tab"), URigMapperGraphService::SelectNodes(Definition, { TEXT("A") }).bSucceeded);
+			GraphDockTab->RequestCloseTab();
+			TestTrue(TEXT("The toolkit keeps its graph widget"), GraphToolkit->GetGraphEditorWidget().IsValid());
+			// Otherwise an isolating preview would keep driving the selection no longer shown.
+			TestTrue(TEXT("Closing the graph tab clears its selection"), GraphToolkit->GetGraphEditorWidget().IsValid()
+				&& GraphToolkit->GetGraphEditorWidget()->GetSelectedNodes().IsEmpty());
+			TestFalse(TEXT("GetFocusState with the graph tab closed fails"), URigMapperGraphService::GetFocusState(Definition).bSucceeded);
+			TestFalse(TEXT("ClearFocus with the graph tab closed fails"), URigMapperGraphService::ClearFocus(Definition).bSucceeded);
+			TestFalse(TEXT("Select with the graph tab closed fails"),
+				URigMapperGraphService::SelectNodes(Definition, { TEXT("A") }).bSucceeded);
+			TestEqual(TEXT("Nothing is reported selected after the graph tab closes"),
+				URigMapperGraphService::GetSelectedNodes(Definition).SelectedNames.Num(), 0);
+			// The Structure panel selects through the retained graph editor while the graph tab is closed.
+			if (GraphToolkit->GetGraphEditorWidget().IsValid())
+			{
+				GraphToolkit->GetGraphEditorWidget()->SelectNodes({ TEXT("A") }, {}, {}, {});
+				TestTrue(TEXT("A Structure panel selection is reported with the graph tab closed"),
+					URigMapperGraphService::GetSelectedNodes(Definition).SelectedNames == TArray<FString>({ TEXT("A") }));
+				GraphToolkit->GetGraphEditorWidget()->SelectNodes({}, {}, {}, {});
+			}
+		}
+	}
 
 	const FRigMapperScriptAssetInfo Closed = URigMapperAssetService::CloseDefinition(Definition, false);
+	GlobalTabs->SetCanSavePersistentLayouts(bCouldSaveLayouts);
 	TestTrue(TEXT("CloseDefinition succeeds"), Closed.bSucceeded);
 	TestFalse(TEXT("Editor is closed"), UE::RigMapper::EditorGraph::IsDefinitionEditorOpen(Definition));
 
@@ -474,11 +628,7 @@ bool FRigMapperAssetLifecycleSessionCloseTest::RunTest(const FString& Parameters
 			URigMapperAssetService::DeleteDefinition(Definition, true, true);
 		}
 		PrivateUndo.Restore();
-		if (UPackage* ToUnload = FindPackage(nullptr, *AssetPath))
-		{
-			ToUnload->ClearFlags(RF_Standalone);
-			ToUnload->MarkAsGarbage();
-		}
+		ReleaseTestPackage(AssetPath);
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 		DeleteSavedFile(AssetPath);
 	};
@@ -553,11 +703,7 @@ bool FRigMapperAssetLifecycleConflictCloseTest::RunTest(const FString& Parameter
 			URigMapperAssetService::DeleteDefinition(Definition, true, true);
 		}
 		PrivateUndo.Restore();
-		if (UPackage* ToUnload = FindPackage(nullptr, *AssetPath))
-		{
-			ToUnload->ClearFlags(RF_Standalone);
-			ToUnload->MarkAsGarbage();
-		}
+		ReleaseTestPackage(AssetPath);
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 		DeleteSavedFile(AssetPath);
 	};
@@ -622,11 +768,7 @@ bool FRigMapperAssetLifecycleUnsavedReferencerTest::RunTest(const FString& Param
 		ReferencerPackage->SetDirtyFlag(false);
 		ReferencerPackage->MarkAsGarbage();
 		ReferencerPackage.Reset();
-		if (UPackage* ToUnload = FindPackage(nullptr, *AssetPath))
-		{
-			ToUnload->ClearFlags(RF_Standalone);
-			ToUnload->MarkAsGarbage();
-		}
+		ReleaseTestPackage(AssetPath);
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 		DeleteSavedFile(AssetPath);
 	};
@@ -731,6 +873,461 @@ bool FRigMapperAssetLifecycleFailedConversionTest::RunTest(const FString& Parame
 	TestTrue(TEXT("Failed conversion leaves no dirty package to save"), !Package || !Package->IsDirty());
 	// The creation was announced to the asset registry, so the discard must announce the removal too.
 	TestTrue(TEXT("Failed conversion tells the asset registry the asset is gone"), bAnnouncedDeleted);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperAssetLifecycleCommentsTest,
+	"RigMapper.AssetLifecycle.Comments",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperAssetLifecycleCommentsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::RigMapper::EditorGraph::Tests::AssetLifecycle;
+	if (!GEditor || GEditor->IsTransactionActive())
+	{
+		AddWarning(TEXT("SKIPPED comments: an idle editor is required for undo."));
+		return true;
+	}
+
+	FScopedPrivateUndo PrivateUndo;
+	const FString AssetPath = MakeAssetPath(TEXT("RM_Comments"));
+	ON_SCOPE_EXIT
+	{
+		PrivateUndo.Restore();
+		ReleaseTestPackage(AssetPath);
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		DeleteSavedFile(AssetPath);
+	};
+
+	const FRigMapperScriptAssetInfo Created = URigMapperAssetService::CreateDefinition(AssetPath, false);
+	if (!TestTrue(TEXT("CreateDefinition succeeds"), Created.bSucceeded) || !TestNotNull(TEXT("Created definition"), Created.Definition.Get()))
+	{
+		return false;
+	}
+	URigMapperDefinition* Definition = Created.Definition;
+	const FRigMapperScriptCommentList NoGraph = URigMapperGraphService::ListComments(Definition);
+	TestTrue(TEXT("ListComments without a graph succeeds"), NoGraph.bSucceeded);
+	TestEqual(TEXT("A definition without a graph has no comments"), NoGraph.Comments.Num(), 0);
+	TestNull(TEXT("ListComments does not create a graph"), UE::RigMapper::EditorGraph::FindInitializedGraph(Definition));
+	FRigMapperScriptCommentUpdate NoGraphUpdate;
+	NoGraphUpdate.bSetText = true;
+	NoGraphUpdate.Text = TEXT("Missing");
+	TestFalse(TEXT("UpdateComment without a graph fails"), URigMapperGraphService::UpdateComment(Definition, FGuid::NewGuid(), NoGraphUpdate).bSucceeded);
+	TestFalse(TEXT("RemoveComment without a graph fails"), URigMapperGraphService::RemoveComment(Definition, FGuid::NewGuid()).bSucceeded);
+	TestNull(TEXT("A failed comment edit does not create a graph"), UE::RigMapper::EditorGraph::FindInitializedGraph(Definition));
+	if (!BuildDemoChain(Definition, *this))
+	{
+		return false;
+	}
+
+	const FRigMapperScriptGraphEditResult Added = URigMapperGraphService::AddComment(Definition, TEXT("Chain"), { TEXT("Blend"), TEXT("Remap") });
+	if (!TestTrue(*FString::Printf(TEXT("AddComment succeeds: %s"), *Added.Status), Added.bSucceeded))
+	{
+		return false;
+	}
+	const FGuid CommentGuid = Added.AffectedNodeGuid;
+	const auto FindComment = [this, Definition, CommentGuid](FRigMapperScriptCommentInfo& OutInfo)
+	{
+		const FRigMapperScriptCommentList List = URigMapperGraphService::ListComments(Definition);
+		TestTrue(TEXT("ListComments succeeds"), List.bSucceeded);
+		const FRigMapperScriptCommentInfo* Found = List.Comments.FindByPredicate([CommentGuid](const FRigMapperScriptCommentInfo& Info)
+		{
+			return Info.Guid == CommentGuid;
+		});
+		if (Found)
+		{
+			OutInfo = *Found;
+		}
+		return Found != nullptr;
+	};
+
+	FRigMapperScriptCommentInfo Info;
+	if (!TestTrue(TEXT("ListComments reports the added comment"), FindComment(Info)))
+	{
+		return false;
+	}
+	TestEqual(TEXT("Listed text"), Info.Text, FString(TEXT("Chain")));
+	TestTrue(TEXT("Listed comment encloses Blend and Remap"),
+		Info.EnclosedNodeNames.Contains(TEXT("Blend")) && Info.EnclosedNodeNames.Contains(TEXT("Remap")));
+	TestTrue(TEXT("Listed comment has a size"), Info.Width > 0.0 && Info.Height > 0.0);
+
+	FRigMapperScriptCommentUpdate TextUpdate;
+	TextUpdate.bSetText = true;
+	TextUpdate.Text = TEXT("Remapped chain");
+	TestTrue(TEXT("UpdateComment sets the text"), URigMapperGraphService::UpdateComment(Definition, CommentGuid, TextUpdate).bSucceeded);
+
+	FRigMapperScriptCommentUpdate BoundsUpdate;
+	BoundsUpdate.bSetBounds = true;
+	BoundsUpdate.X = -5000.0;
+	BoundsUpdate.Y = -5000.0;
+	BoundsUpdate.Width = 120.0;
+	BoundsUpdate.Height = 80.0;
+	TestTrue(TEXT("UpdateComment sets the bounds"), URigMapperGraphService::UpdateComment(Definition, CommentGuid, BoundsUpdate).bSucceeded);
+	if (TestTrue(TEXT("The comment is still listed"), FindComment(Info)))
+	{
+		TestEqual(TEXT("Updated text"), Info.Text, FString(TEXT("Remapped chain")));
+		TestEqual(TEXT("Updated X"), Info.X, -5000.0);
+		TestEqual(TEXT("Updated width"), Info.Width, 120.0);
+		TestEqual(TEXT("Updated height"), Info.Height, 80.0);
+		TestEqual(TEXT("The moved box encloses nothing"), Info.EnclosedNodeNames.Num(), 0);
+	}
+
+	FRigMapperScriptCommentUpdate EncloseUpdate;
+	EncloseUpdate.bSetEnclosedNodes = true;
+	EncloseUpdate.EncloseNames = { TEXT("A") };
+	TestTrue(TEXT("UpdateComment refits around nodes"), URigMapperGraphService::UpdateComment(Definition, CommentGuid, EncloseUpdate).bSucceeded);
+	if (TestTrue(TEXT("The refit comment is listed"), FindComment(Info)))
+	{
+		TestTrue(TEXT("The refit comment encloses A only"), Info.EnclosedNodeNames == TArray<FString>({ TEXT("A") }));
+	}
+
+	// Membership is the box, as the graph editor sees it when the comment is dragged.
+	const URigMapperDefinitionEditorGraph* CommentGraph = UE::RigMapper::EditorGraph::FindInitializedGraph(Definition);
+	if (!TestNotNull(TEXT("The comments graph exists"), CommentGraph))
+	{
+		return false;
+	}
+	const URigMapperDefinitionEditorGraphNode* NodeA = nullptr;
+	for (const UEdGraphNode* Node : CommentGraph->Nodes)
+	{
+		const URigMapperDefinitionEditorGraphNode* RigMapperNode = Cast<URigMapperDefinitionEditorGraphNode>(Node);
+		if (RigMapperNode && RigMapperNode->NodeName == TEXT("A"))
+		{
+			NodeA = RigMapperNode;
+		}
+	}
+	// A plain check: TestNotNull does not tell static analysis that NodeA is set afterwards.
+	if (!NodeA)
+	{
+		AddError(TEXT("Node A exists"));
+		return false;
+	}
+	// A box holding only A's center is not enough: the graph editor would not move A with it either.
+	FRigMapperScriptCommentUpdate PartialBounds = BoundsUpdate;
+	PartialBounds.X = NodeA->NodePosX + 1.0;
+	PartialBounds.Y = NodeA->NodePosY - 100.0;
+	PartialBounds.Width = NodeA->GetDimensions().X;
+	PartialBounds.Height = NodeA->GetDimensions().Y + 200.0;
+	TestTrue(TEXT("Place the box over part of A"), URigMapperGraphService::UpdateComment(Definition, CommentGuid, PartialBounds).bSucceeded);
+	if (TestTrue(TEXT("The partly covering comment is listed"), FindComment(Info)))
+	{
+		TestFalse(TEXT("A node partly outside the box is not enclosed"), Info.EnclosedNodeNames.Contains(TEXT("A")));
+	}
+	TestTrue(TEXT("Place Blend on A"), URigMapperGraphService::SetNodePosition(Definition, TEXT("Blend"), NodeA->NodePosX, NodeA->NodePosY).bSucceeded);
+	const FRigMapperScriptGraphEditResult RefitOverBlend = URigMapperGraphService::UpdateComment(Definition, CommentGuid, EncloseUpdate);
+	TestTrue(TEXT("Refit around A over Blend"), RefitOverBlend.bSucceeded);
+	TestTrue(*FString::Printf(TEXT("The refit names the other node it covers: %s"), *RefitOverBlend.Status),
+		RefitOverBlend.Status.Contains(TEXT("also covers Blend")));
+	const auto EnclosesOnly = [this, &FindComment, &Info](const TCHAR* InWhat, const TArray<FString>& InExpected)
+	{
+		if (TestTrue(*FString::Printf(TEXT("%s: the comment is listed"), InWhat), FindComment(Info)))
+		{
+			TestTrue(*FString::Printf(TEXT("%s: encloses %s, got %s"), InWhat, *FString::Join(InExpected, TEXT(",")),
+				*FString::Join(Info.EnclosedNodeNames, TEXT(","))), Info.EnclosedNodeNames == InExpected);
+		}
+	};
+	EnclosesOnly(TEXT("Refit over another node"), { TEXT("A"), TEXT("Blend") });
+	TestTrue(TEXT("Rename A"), URigMapperGraphService::RenameNode(Definition, TEXT("A"), TEXT("A2")).bSucceeded);
+	EnclosesOnly(TEXT("After a rename"), { TEXT("A2"), TEXT("Blend") });
+	TestTrue(TEXT("Rename A back"), URigMapperGraphService::RenameNode(Definition, TEXT("A2"), TEXT("A")).bSucceeded);
+	TestTrue(TEXT("LayoutNodes succeeds"), URigMapperGraphService::LayoutNodes(Definition).bSucceeded);
+	if (TestTrue(TEXT("After a layout: the comment is listed"), FindComment(Info)))
+	{
+		TestTrue(TEXT("After a layout the comment still encloses A and Blend"),
+			Info.EnclosedNodeNames.Contains(TEXT("A")) && Info.EnclosedNodeNames.Contains(TEXT("Blend")));
+	}
+	TestTrue(TEXT("The layout undoes"), PrivateUndo.Undo());
+	EnclosesOnly(TEXT("After undoing the layout"), { TEXT("A"), TEXT("Blend") });
+	const int32 AX = NodeA->NodePosX;
+	const int32 AY = NodeA->NodePosY;
+	TestTrue(TEXT("Move A out of the box"), URigMapperGraphService::SetNodePosition(Definition, TEXT("A"), -9000.0, -9000.0).bSucceeded);
+	if (TestTrue(TEXT("The comment is listed after A moves"), FindComment(Info)))
+	{
+		TestFalse(TEXT("A moved out of the box is no longer enclosed"), Info.EnclosedNodeNames.Contains(TEXT("A")));
+	}
+	TestTrue(TEXT("Move A back"), URigMapperGraphService::SetNodePosition(Definition, TEXT("A"), AX, AY).bSucceeded);
+
+	FRigMapperScriptCommentUpdate Conflicting = BoundsUpdate;
+	Conflicting.bSetEnclosedNodes = true;
+	Conflicting.EncloseNames = { TEXT("A") };
+	TestFalse(TEXT("Bounds and enclosed nodes together are rejected"),
+		URigMapperGraphService::UpdateComment(Definition, CommentGuid, Conflicting).bSucceeded);
+	FRigMapperScriptCommentUpdate BadSize = BoundsUpdate;
+	BadSize.Width = 0.0;
+	TestFalse(TEXT("A zero width is rejected"), URigMapperGraphService::UpdateComment(Definition, CommentGuid, BadSize).bSucceeded);
+	TestFalse(TEXT("An empty update is rejected"),
+		URigMapperGraphService::UpdateComment(Definition, CommentGuid, FRigMapperScriptCommentUpdate()).bSucceeded);
+	TestFalse(TEXT("An unknown GUID is rejected"),
+		URigMapperGraphService::UpdateComment(Definition, FGuid::NewGuid(), TextUpdate).bSucceeded);
+	const FRigMapperScriptGraphEditResult AddedNode = URigMapperGraphService::AddNode(Definition, Spec(ERigMapperFeatureType::Input, TEXT("B")));
+	if (TestTrue(TEXT("AddNode B succeeds"), AddedNode.bSucceeded && AddedNode.AffectedNodeGuid.IsValid()))
+	{
+		TestFalse(TEXT("A node GUID is not a comment GUID"),
+			URigMapperGraphService::RemoveComment(Definition, AddedNode.AffectedNodeGuid).bSucceeded);
+	}
+
+	// Applied first, so a removal that wrongly marks the graph out of sync is caught.
+	URigMapperDefinitionEditorGraph* Graph = UE::RigMapper::EditorGraph::FindInitializedGraph(Definition);
+	if (!TestNotNull(TEXT("The comments graph exists"), Graph))
+	{
+		return false;
+	}
+	Graph->ApplyToDefinition();
+	TestFalse(TEXT("The applied graph is in sync"), Graph->IsDefinitionOutOfSync());
+	TestTrue(TEXT("RemoveComment succeeds"), URigMapperGraphService::RemoveComment(Definition, CommentGuid).bSucceeded);
+	TestFalse(TEXT("The removed comment is no longer listed"), FindComment(Info));
+	TestFalse(TEXT("Removing a comment leaves the graph in sync"), Graph->IsDefinitionOutOfSync());
+
+	TestTrue(TEXT("The comment removal undoes"), PrivateUndo.Undo());
+	if (TestTrue(TEXT("Undo restores the removed comment"), FindComment(Info)))
+	{
+		TestEqual(TEXT("The restored comment keeps its text"), Info.Text, FString(TEXT("Remapped chain")));
+	}
+	TestTrue(TEXT("The comment removal redoes"), PrivateUndo.Redo());
+	TestFalse(TEXT("Redo removes the comment again"), FindComment(Info));
+
+	// Outputs have their own namespace, so a feature and an output can share a name; a comment takes both.
+	TestTrue(TEXT("Add an output named like a feature"),
+		URigMapperGraphService::AddNode(Definition, Spec(ERigMapperFeatureType::Output, TEXT("Remap"))).bSucceeded);
+	const FRigMapperScriptGraphEditResult Shared = URigMapperGraphService::AddComment(Definition, TEXT("Shared"), { TEXT("Remap") });
+	if (TestTrue(*FString::Printf(TEXT("A shared name can be enclosed: %s"), *Shared.Status), Shared.bSucceeded))
+	{
+		const FRigMapperScriptCommentList List = URigMapperGraphService::ListComments(Definition);
+		const FRigMapperScriptCommentInfo* SharedInfo = List.Comments.FindByPredicate([&Shared](const FRigMapperScriptCommentInfo& CommentInfo)
+		{
+			return CommentInfo.Guid == Shared.AffectedNodeGuid;
+		});
+		if (TestNotNull(TEXT("The shared-name comment is listed"), SharedInfo))
+		{
+			// EnclosedNodeNames lists each name once, so count the nodes the graph's own rule encloses.
+			int32 RemapCount = 0;
+			for (const TPair<UEdGraphNode_Comment*, TArray<UEdGraphNode*>>& Content : Graph->CollectCommentContents())
+			{
+				if (Content.Key->NodeGuid != Shared.AffectedNodeGuid)
+				{
+					continue;
+				}
+				for (const UEdGraphNode* Node : Content.Value)
+				{
+					const URigMapperDefinitionEditorGraphNode* RigMapperNode = Cast<URigMapperDefinitionEditorGraphNode>(Node);
+					RemapCount += RigMapperNode && RigMapperNode->NodeName == TEXT("Remap") ? 1 : 0;
+				}
+			}
+			TestEqual(TEXT("Both nodes named Remap are enclosed"), RemapCount, 2);
+		}
+	}
+	TestTrue(TEXT("Add an output named like a feature but for case"),
+		URigMapperGraphService::AddNode(Definition, Spec(ERigMapperFeatureType::Output, TEXT("blend"))).bSucceeded);
+	const FRigMapperScriptGraphEditResult CaseOnly = URigMapperGraphService::AddComment(Definition, TEXT("Case"), { TEXT("Blend"), TEXT("blend") });
+	if (TestTrue(*FString::Printf(TEXT("Names differing in case can be enclosed: %s"), *CaseOnly.Status), CaseOnly.bSucceeded))
+	{
+		const FRigMapperScriptCommentList List = URigMapperGraphService::ListComments(Definition);
+		const FRigMapperScriptCommentInfo* CaseInfo = List.Comments.FindByPredicate([&CaseOnly](const FRigMapperScriptCommentInfo& CommentInfo)
+		{
+			return CommentInfo.Guid == CaseOnly.AffectedNodeGuid;
+		});
+		if (TestNotNull(TEXT("The case comment is listed"), CaseInfo))
+		{
+			const auto HasExactName = [CaseInfo](const TCHAR* InName)
+			{
+				return CaseInfo->EnclosedNodeNames.ContainsByPredicate([InName](const FString& Name)
+				{
+					return Name.Equals(InName, ESearchCase::CaseSensitive);
+				});
+			};
+			TestTrue(TEXT("ListComments keeps both spellings"), HasExactName(TEXT("Blend")) && HasExactName(TEXT("blend")));
+		}
+	}
+
+	URigMapperAssetService::DeleteDefinition(Definition, true, true);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperAssetLifecycleScriptDiagnosticsTest,
+	"RigMapper.AssetLifecycle.ScriptDiagnostics",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperAssetLifecycleScriptDiagnosticsTest::RunTest(const FString& Parameters)
+{
+	// Linked-chain diagnostics.
+	URigMapperDefinition* Source = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+	const FString Json = TEXT(R"({
+		"inputs": ["In"],
+		"features": {
+			"Sum": { "type": "weighted_sum", "input_features": ["In"], "params": { "weights": [0.5] } }
+		},
+		"outputs": { "Out": "Sum" }
+	})");
+	if (!TestTrue(TEXT("Source definition loads"), Source->LoadFromJsonString(Json)))
+	{
+		return false;
+	}
+	// Baking needs at least two layers; the second reads the first's output.
+	URigMapperDefinition* Layer = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+	const FString LayerJson = TEXT(R"({
+		"inputs": ["Out"],
+		"features": {
+			"Scale": { "type": "weighted_sum", "input_features": ["Out"], "params": { "weights": [2.0] } },
+			"Half": { "type": "weighted_sum", "input_features": ["Out"], "params": { "weights": [0.5] } }
+		},
+		"outputs": { "Final": "Scale", "Halved": "Half" }
+	})");
+	if (!TestTrue(TEXT("Second layer loads"), Layer->LoadFromJsonString(LayerJson)))
+	{
+		return false;
+	}
+	URigMapperLinkedDefinitions* Linked = NewObject<URigMapperLinkedDefinitions>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+	Linked->SourceDefinitions = { Source, Layer };
+
+	// The runtime logs this warning whenever the baked definition fails, alongside the context it fills.
+	AddExpectedMessage(TEXT("Failed to validate the baked definition"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+	const FRigMapperScriptValidationReport NoBaked = URigMapperDefinitionService::ValidateLinkedDefinitions(Linked);
+	TestTrue(TEXT("ValidateLinkedDefinitions runs without a baked definition"), NoBaked.bSucceeded);
+	TestFalse(TEXT("A chain without a baked definition is invalid"), NoBaked.bValid);
+	TestTrue(*FString::Printf(TEXT("Status names the missing baked definition: %s"), *NoBaked.Status),
+		NoBaked.Status.Contains(TEXT("No baked definition")));
+	TestTrue(TEXT("Context names the missing baked definition"),
+		NoBaked.Context.Messages.ContainsByPredicate([](const FRigMapperValidationMessage& Message)
+		{
+			return Message.Message.Contains(TEXT("No baked definition"));
+		}));
+
+	Linked->BakedDefinition = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+	const FRigMapperScriptValidationReport Unbaked = URigMapperDefinitionService::ValidateLinkedDefinitions(Linked);
+	TestFalse(TEXT("An unbaked chain is invalid"), Unbaked.bValid);
+	TestTrue(*FString::Printf(TEXT("Status says to bake: %s"), *Unbaked.Status), Unbaked.Status.Contains(TEXT("BakeDefinitions")));
+	TestTrue(TEXT("The unbaked chain reports errors in Context"), Unbaked.Context.HasErrors());
+
+	if (TestTrue(TEXT("The chain bakes"), Linked->BakeDefinitions()))
+	{
+		const FRigMapperScriptValidationReport Baked = URigMapperDefinitionService::ValidateLinkedDefinitions(Linked);
+		TestTrue(*FString::Printf(TEXT("A baked chain is valid: %s"), *Baked.Status), Baked.bValid);
+		TestFalse(TEXT("A valid chain reports no errors"), Baked.Context.HasErrors());
+		const auto HasStaleWarning = [](const FRigMapperScriptValidationReport& InReport)
+		{
+			return InReport.Context.Messages.ContainsByPredicate([](const FRigMapperValidationMessage& Message)
+			{
+				return Message.Message.Contains(TEXT("differs from baking the current source definitions"));
+			});
+		};
+		TestFalse(TEXT("A fresh bake is not reported out of date"), HasStaleWarning(Baked));
+
+		// The order a bake lists features in follows the final source's outputs and does not change the mapping.
+		FRigMapperFeatureDefinitions& BakedFeatures = Linked->BakedDefinition->Features;
+		if (TestTrue(TEXT("The bake has features to reorder"), BakedFeatures.WeightedSums.Num() > 1))
+		{
+			const FRigMapperFeatureDefinitions FreshFeatures = BakedFeatures;
+			Algo::Reverse(BakedFeatures.WeightedSums);
+			TestFalse(TEXT("A bake with its features reordered is not reported out of date"),
+				HasStaleWarning(URigMapperDefinitionService::ValidateLinkedDefinitions(Linked)));
+			BakedFeatures = FreshFeatures;
+		}
+
+		// A source edit without a rebake leaves both bakes valid, but the runtime still evaluates the stored one.
+		Source->Features.WeightedSums[0].Inputs[TEXT("In")] = 0.25;
+		const FRigMapperScriptValidationReport Stale = URigMapperDefinitionService::ValidateLinkedDefinitions(Linked);
+		TestTrue(TEXT("A stale bake is reported out of date"), HasStaleWarning(Stale));
+		TestTrue(*FString::Printf(TEXT("Status says the bake is out of date: %s"), *Stale.Status), Stale.Status.Contains(TEXT("out of date")));
+		Source->Features.WeightedSums[0].Inputs[TEXT("In")] = 0.5;
+
+		// Graph edits applied on save leave a definition's earlier validated state set.
+		Source->bValidated = true;
+		Source->Outputs.Add(TEXT("Broken"), TEXT("MissingFeature"));
+		TestFalse(TEXT("A definition validated before its latest edit is rechecked"),
+			URigMapperDefinitionService::ValidateLinkedDefinitions(Linked).bValid);
+		Source->Outputs.Remove(TEXT("Broken"));
+
+		// A layer that no longer reads the previous layer's output still leaves the stored bake valid, and the
+		// chain check only warns about it; baking the current layers would drop every output.
+		URigMapperDefinition* StoredBake = Linked->BakedDefinition;
+		const TArray<FString> StoredBakeOutputs = [StoredBake]()
+		{
+			TArray<FString> Keys;
+			StoredBake->Outputs.GetKeys(Keys);
+			return Keys;
+		}();
+		Layer->Inputs = { TEXT("Unconnected") };
+		// Every feature moves to the new input, so the layer itself stays valid and only the bake can fail.
+		for (FRigMapperWsFeature& Feature : Layer->Features.WeightedSums)
+		{
+			Feature.Inputs = { { TEXT("Unconnected"), 2.0 } };
+		}
+		TestTrue(TEXT("The disconnected layer is itself valid"), Layer->IsDefinitionValid(nullptr, false, true));
+		const FRigMapperScriptValidationReport Disconnected = URigMapperDefinitionService::ValidateLinkedDefinitions(Linked);
+		TestFalse(TEXT("A chain whose current layers no longer bake is invalid"), Disconnected.bValid);
+		TestTrue(TEXT("The bake is what fails"), Disconnected.Context.Messages.ContainsByPredicate([](const FRigMapperValidationMessage& Message)
+		{
+			return Message.Message.Contains(TEXT("Baking the current source definitions gives an invalid definition"));
+		}));
+		TestTrue(TEXT("The failed bake is reported in Context"), Disconnected.Context.HasErrors());
+		TestTrue(TEXT("The check leaves the stored bake in place"), Linked->BakedDefinition == StoredBake);
+		TArray<FString> OutputsAfter;
+		StoredBake->Outputs.GetKeys(OutputsAfter);
+		TestEqual(TEXT("The check leaves the stored bake unchanged"), OutputsAfter, StoredBakeOutputs);
+	}
+	TestFalse(TEXT("ValidateLinkedDefinitions rejects null"), URigMapperDefinitionService::ValidateLinkedDefinitions(nullptr).bSucceeded);
+
+	// Rig channel discovery.
+	TestFalse(TEXT("ListRigChannels rejects a null mesh"), URigMapperDefinitionService::ListRigChannels(nullptr, {}, FString()).bSucceeded);
+	USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr,
+		TEXT("/Engine/Tutorial/SubEditors/TutorialAssets/Character/TutorialTPP.TutorialTPP"));
+	if (!TestNotNull(TEXT("Test mesh loads"), Mesh))
+	{
+		return false;
+	}
+	TestFalse(TEXT("ListRigChannels rejects bones"),
+		URigMapperDefinitionService::ListRigChannels(Mesh, { ERigMapperRigElementSource::Bone }, FString()).bSucceeded);
+	const FRigMapperScriptRigChannelList All = URigMapperDefinitionService::ListRigChannels(Mesh, {}, FString());
+	TestTrue(*FString::Printf(TEXT("ListRigChannels succeeds: %s"), *All.Status), All.bSucceeded);
+	// Otherwise the filter checks below would be skipped by a discovery that lost every channel.
+	// Curve metadata, which discovery lists; morph targets alone are not channels.
+	const bool bMeshHasCurves = Mesh->GetSkeleton() && Mesh->GetSkeleton()->GetNumCurveMetaData() > 0;
+	if (bMeshHasCurves)
+	{
+		TestTrue(TEXT("A mesh with curves lists channels"), All.Channels.Num() > 0);
+	}
+	bool bSorted = true;
+	bool bAllDrivable = true;
+	for (int32 Index = 0; Index < All.Channels.Num(); ++Index)
+	{
+		bAllDrivable &= All.Channels[Index].IsDrivable();
+		if (Index > 0 && All.Channels[Index - 1].Name.Compare(All.Channels[Index].Name, ESearchCase::CaseSensitive) > 0)
+		{
+			bSorted = false;
+		}
+	}
+	TestTrue(TEXT("Channels are sorted by name"), bSorted);
+	TestTrue(TEXT("Only drivable channels are listed"), bAllDrivable);
+	const FRigMapperScriptRigChannelList None = URigMapperDefinitionService::ListRigChannels(Mesh, {}, TEXT("NoChannelHasThisName_7f3a"));
+	TestTrue(TEXT("A filter matching nothing still succeeds"), None.bSucceeded);
+	TestEqual(TEXT("A filter matching nothing lists nothing"), None.Channels.Num(), 0);
+	if (!All.Channels.IsEmpty())
+	{
+		const FRigMapperRigElement& First = All.Channels[0];
+		const FRigMapperScriptRigChannelList Filtered = URigMapperDefinitionService::ListRigChannels(Mesh, { First.Source },
+			First.Name.ToUpper());
+		TestTrue(TEXT("The name filter is case-insensitive and the source filter keeps the channel"), Filtered.Channels.Contains(First));
+		TestTrue(TEXT("The source filter excludes other kinds"), Algo::AllOf(Filtered.Channels, [&First](const FRigMapperRigElement& Element)
+		{
+			return Element.Source == First.Source;
+		}));
+	}
+	else
+	{
+		AddInfo(TEXT("The test mesh exposes no curves; filter checks were skipped."));
+	}
+
+	// A default rig that loads but provides no hierarchy lists no Control Rig channels, so discovery must not succeed.
+	const TSoftObjectPtr<UObject> OriginalRig = Mesh->GetDefaultAnimatingRig();
+	Mesh->SetDefaultAnimatingRig(TSoftObjectPtr<UObject>(Mesh->GetSkeleton()));
+	const FRigMapperScriptRigChannelList NoHierarchy = URigMapperDefinitionService::ListRigChannels(Mesh,
+		{ ERigMapperRigElementSource::ControlRigControl }, FString());
+	const FRigMapperScriptRigChannelList CurvesOnly = URigMapperDefinitionService::ListRigChannels(Mesh,
+		{ ERigMapperRigElementSource::SkeletonCurve }, FString());
+	Mesh->SetDefaultAnimatingRig(OriginalRig);
+	TestFalse(TEXT("A default rig without a hierarchy fails Control Rig discovery"), NoHierarchy.bSucceeded);
+	TestTrue(*FString::Printf(TEXT("Discovery that skips the Control Rig still succeeds: %s"), *CurvesOnly.Status),
+		CurvesOnly.bSucceeded);
 	return true;
 }
 

@@ -12,11 +12,195 @@
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphNode_Comment.h"
 #include "Algo/StableSort.h"
+#include "Hash/CityHash.h"
+#include "Misc/Crc.h"
+#include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigMapperDefinitionEditorGraph)
 
 namespace UE::RigMapper::Graph::Private
 {
+	using FNodeKey = TPair<ERigMapperFeatureType, FString>;
+
+	static TArray<FNodeKey> MakeNodeKeys(const TArray<UEdGraphNode*>& InNodes)
+	{
+		TArray<FNodeKey> Keys;
+		for (const UEdGraphNode* Node : InNodes)
+		{
+			if (const URigMapperDefinitionEditorGraphNode* RigMapperNode = Cast<URigMapperDefinitionEditorGraphNode>(Node))
+			{
+				Keys.Emplace(RigMapperNode->GetNodeType(), RigMapperNode->NodeName);
+			}
+		}
+		return Keys;
+	}
+
+	static uint32 HashPropertyValue(const FProperty& InProperty, const void* InValue, uint32 InHash);
+
+	/**
+	 * The hashes below are saved as sync baselines and compared after a reload, so they use CRCs, which are fixed,
+	 * rather than GetTypeHash and HashCombineFast, which may change between engine versions.
+	 */
+	static uint32 HashCount(const int32 InCount, const uint32 InHash)
+	{
+		return FCrc::MemCrc32(&InCount, sizeof(InCount), InHash);
+	}
+
+	static uint32 HashStructValue(const UStruct& InStruct, const void* InContainer, uint32 InHash)
+	{
+		for (TFieldIterator<FProperty> It(&InStruct); It; ++It)
+		{
+			for (int32 Index = 0; Index < It->ArrayDim; ++Index)
+			{
+				InHash = HashPropertyValue(**It, It->ContainerPtrToValuePtr<void>(InContainer, Index), InHash);
+			}
+		}
+		return InHash;
+	}
+
+	/**
+	 * Folds InValue into InHash. Exported text formats doubles with six fractional digits, which would hide smaller
+	 * edits, so floating-point values are hashed by their bits and containers are walked to reach them.
+	 */
+	static uint32 HashPropertyValue(const FProperty& InProperty, const void* InValue, uint32 InHash)
+	{
+		if (const FNumericProperty* Numeric = CastField<FNumericProperty>(&InProperty); Numeric && Numeric->IsFloatingPoint())
+		{
+			return FCrc::MemCrc32(InValue, InProperty.GetElementSize(), InHash);
+		}
+		if (const FStructProperty* Struct = CastField<FStructProperty>(&InProperty))
+		{
+			return HashStructValue(*Struct->Struct, InValue, InHash);
+		}
+		if (const FArrayProperty* Array = CastField<FArrayProperty>(&InProperty))
+		{
+			FScriptArrayHelper Helper(Array, InValue);
+			InHash = HashCount(Helper.Num(), InHash);
+			for (int32 Index = 0; Index < Helper.Num(); ++Index)
+			{
+				InHash = HashPropertyValue(*Array->Inner, Helper.GetRawPtr(Index), InHash);
+			}
+			return InHash;
+		}
+		if (const FMapProperty* Map = CastField<FMapProperty>(&InProperty))
+		{
+			// In iteration order, as exported text is.
+			FScriptMapHelper Helper(Map, InValue);
+			InHash = HashCount(Helper.Num(), InHash);
+			for (FScriptMapHelper::FIterator It(Helper); It; ++It)
+			{
+				InHash = HashPropertyValue(*Map->KeyProp, Helper.GetKeyPtr(It), InHash);
+				InHash = HashPropertyValue(*Map->ValueProp, Helper.GetValuePtr(It), InHash);
+			}
+			return InHash;
+		}
+		if (const FSetProperty* Set = CastField<FSetProperty>(&InProperty))
+		{
+			FScriptSetHelper Helper(Set, InValue);
+			InHash = HashCount(Helper.Num(), InHash);
+			for (FScriptSetHelper::FIterator It(Helper); It; ++It)
+			{
+				InHash = HashPropertyValue(*Set->ElementProp, Helper.GetElementPtr(It), InHash);
+			}
+			return InHash;
+		}
+		FString Text;
+		InProperty.ExportText_Direct(Text, InValue, InValue, nullptr, PPF_None);
+		return FCrc::StrCrc32(*Text, InHash);
+	}
+
+	/** Folds the values of InObject's editable properties, except InSkipFlags ones, into InHash. */
+	static uint32 HashEditableProperties(const UObject& InObject, EPropertyFlags InSkipFlags, uint32 InHash)
+	{
+		for (TFieldIterator<FProperty> It(InObject.GetClass()); It; ++It)
+		{
+			if (It->HasAnyPropertyFlags(CPF_Edit) && !It->HasAnyPropertyFlags(InSkipFlags))
+			{
+				for (int32 Index = 0; Index < It->ArrayDim; ++Index)
+				{
+					InHash = HashPropertyValue(**It, It->ContainerPtrToValuePtr<void>(&InObject, Index), InHash);
+				}
+			}
+		}
+		return InHash;
+	}
+
+	static bool IsKeyOf(const FNodeKey& InKey, const UEdGraphNode* InNode)
+	{
+		const URigMapperDefinitionEditorGraphNode* RigMapperNode = Cast<URigMapperDefinitionEditorGraphNode>(InNode);
+		return RigMapperNode && InKey.Key == RigMapperNode->GetNodeType() && InKey.Value.Equals(RigMapperNode->NodeName, ESearchCase::CaseSensitive);
+	}
+
+	/**
+	 * The feature the runtime evaluates for InName. FRigMapper::LoadDefinition keys features by name in this type
+	 * order, so the last of several same-named features wins and the others are never reached. The graph shows
+	 * that one: applying the graph then drops only features that never had an effect.
+	 */
+	static FRigMapperFeature* FindEvaluatedFeature(FRigMapperFeatureDefinitions& InFeatures, const FString& InName,
+		ERigMapperFeatureType& OutFeatureType)
+	{
+		FRigMapperFeature* Found = nullptr;
+		const auto FindLast = [&InName, &Found, &OutFeatureType](auto& InArray, ERigMapperFeatureType InType)
+		{
+			for (FRigMapperFeature& Feature : InArray)
+			{
+				// Case-insensitive, as the runtime's FName keys are.
+				if (Feature.Name == InName)
+				{
+					Found = &Feature;
+					OutFeatureType = InType;
+				}
+			}
+		};
+		FindLast(InFeatures.Multiply, ERigMapperFeatureType::Multiply);
+		FindLast(InFeatures.WeightedSums, ERigMapperFeatureType::WeightedSum);
+		FindLast(InFeatures.SDKs, ERigMapperFeatureType::SDK);
+		FindLast(InFeatures.MathOps, ERigMapperFeatureType::MathOp);
+		return Found;
+	}
+
+	/**
+	 * Drops every feature another one shadows (see FindEvaluatedFeature), leaving what the graph can represent. A
+	 * definition holding shadowed features then compares equal to the graph built from it.
+	 */
+	static void RemoveShadowedFeatures(FRigMapperFeatureDefinitions& InOutFeatures)
+	{
+		// FString keys hash and compare ignoring case, as the runtime's FName keys do. Visiting the arrays in
+		// FindEvaluatedFeature's order leaves each name mapped to the feature that wins.
+		TMap<FString, TPair<int32, int32>> Evaluated;
+		int32 ArrayIndex = 0;
+		const auto Record = [&Evaluated, &ArrayIndex](const auto& InArray)
+		{
+			for (int32 Index = 0; Index < InArray.Num(); ++Index)
+			{
+				Evaluated.Add(InArray[Index].Name, TPair<int32, int32>(ArrayIndex, Index));
+			}
+			++ArrayIndex;
+		};
+		Record(InOutFeatures.Multiply);
+		Record(InOutFeatures.WeightedSums);
+		Record(InOutFeatures.SDKs);
+		Record(InOutFeatures.MathOps);
+
+		ArrayIndex = 0;
+		const auto Filter = [&Evaluated, &ArrayIndex](auto& InOutArray)
+		{
+			int32 Index = 0;
+			InOutArray.RemoveAll([&Evaluated, &Index, ArrayIndex](const FRigMapperFeature& InFeature)
+			{
+				const TPair<int32, int32>* Winner = Evaluated.Find(InFeature.Name);
+				const bool bShadowed = !Winner || Winner->Key != ArrayIndex || Winner->Value != Index;
+				++Index;
+				return bShadowed;
+			});
+			++ArrayIndex;
+		};
+		Filter(InOutFeatures.Multiply);
+		Filter(InOutFeatures.WeightedSums);
+		Filter(InOutFeatures.SDKs);
+		Filter(InOutFeatures.MathOps);
+	}
+
 	static bool IsNameLess(const FString& Left, const FString& Right)
 	{
 		return Left.Compare(Right, ESearchCase::CaseSensitive) < 0;
@@ -37,6 +221,27 @@ namespace UE::RigMapper::Graph::Private
 		Definition.Features.WeightedSums.Sort(IsFeatureNameLess);
 		Definition.Features.SDKs.Sort(IsFeatureNameLess);
 		Definition.Features.MathOps.Sort(IsFeatureNameLess);
+	}
+
+	/**
+	 * Hash of the features in full. The content hash is their JSON form, which leaves out values such as a
+	 * disabled bound; inputs and outputs are names only, which JSON holds completely. Features are taken in name
+	 * order, as the graph compiles them in traversal order rather than the definition's array order.
+	 */
+	static uint32 HashFeatureState(const URigMapperDefinition& InDefinition)
+	{
+		FRigMapperFeatureDefinitions Features = InDefinition.Features;
+		// Stable, so same-named features keep their relative order and the hash stays deterministic.
+		Algo::StableSort(Features.Multiply, IsFeatureNameLess);
+		Algo::StableSort(Features.WeightedSums, IsFeatureNameLess);
+		Algo::StableSort(Features.SDKs, IsFeatureNameLess);
+		Algo::StableSort(Features.MathOps, IsFeatureNameLess);
+		// A map iterates in slot order, which depends on insertion history; the JSON form sorts these keys too.
+		for (FRigMapperWsFeature& WeightedSum : Features.WeightedSums)
+		{
+			WeightedSum.Inputs.KeySort(IsNameLess);
+		}
+		return HashStructValue(*FRigMapperFeatureDefinitions::StaticStruct(), &Features, 0);
 	}
 }
 
@@ -63,11 +268,21 @@ URigMapperDefinitionEditorGraph::URigMapperDefinitionEditorGraph(const FObjectIn
 void URigMapperDefinitionEditorGraph::Initialize(URigMapperDefinition* InDefinition)
 {
 	WeakDefinition = InDefinition;
+	// A graph saved before the state hash existed takes the definition it opens with as that baseline. Earlier changes
+	// to values the content hash omits cannot be detected either way; later ones then are.
+	if (InDefinition && SyncedDefinitionStateHash == 0 && SyncedDefinitionContentHash != 0
+		&& InDefinition->ComputeContentHash() == SyncedDefinitionContentHash)
+	{
+		SyncedDefinitionStateHash = UE::RigMapper::Graph::Private::HashFeatureState(*InDefinition);
+	}
 }
 
 void URigMapperDefinitionEditorGraph::PostEditUndo()
 {
 	Super::PostEditUndo();
+	// The graph can receive its undo callback before UEdGraphNode::PostEditUndo, which normally resolves restored pin
+	// links. Everything below, and the focus refresh the broadcast triggers, follows those links.
+	UEdGraphPin::ResolveAllPinReferences();
 	// These lookup maps are not serialized. Headless edits have no toolkit undo client to repair them.
 	RebuildNodeMaps();
 	RecomputeDefinitionOutOfSync();
@@ -77,7 +292,9 @@ void URigMapperDefinitionEditorGraph::PostEditUndo()
 
 bool URigMapperDefinitionEditorGraph::TryReconcileMatchingDefinition()
 {
-	if (!WeakDefinition.IsValid() || bIsRebuildingGraph)
+	// Reconciling would let a later rebuild discard pin state the comparison below cannot see. A clean graph's applied
+	// state already dropped it, and reconciling keeps the graph, so a harmless external reorder does not rebuild it.
+	if (!WeakDefinition.IsValid() || bIsRebuildingGraph || HoldsUnappliedDroppedPinState())
 	{
 		return false;
 	}
@@ -96,6 +313,8 @@ bool URigMapperDefinitionEditorGraph::TryReconcileMatchingDefinition()
 		CanonicalDefinition->NullOutputs = WeakDefinition->NullOutputs;
 		CanonicalDefinition->Outputs = WeakDefinition->Outputs;
 		CanonicalDefinition->Features = WeakDefinition->Features;
+		// The graph holds one node per name, so a definition with shadowed features never compiles back in full.
+		UE::RigMapper::Graph::Private::RemoveShadowedFeatures(CanonicalDefinition->Features);
 		UE::RigMapper::Graph::Private::SortDefinitionArrays(*Scratch);
 		UE::RigMapper::Graph::Private::SortDefinitionArrays(*CanonicalDefinition);
 		if (Scratch->ComputeContentHash() != CanonicalDefinition->ComputeContentHash())
@@ -103,11 +322,106 @@ bool URigMapperDefinitionEditorGraph::TryReconcileMatchingDefinition()
 			return false;
 		}
 	}
+	// The JSON form leaves out values such as a disabled bound; applying this graph would overwrite those.
+	URigMapperDefinition* EvaluatedDefinition = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+	EvaluatedDefinition->Features = WeakDefinition->Features;
+	UE::RigMapper::Graph::Private::RemoveShadowedFeatures(EvaluatedDefinition->Features);
+	if (UE::RigMapper::Graph::Private::HashFeatureState(*Scratch) != UE::RigMapper::Graph::Private::HashFeatureState(*EvaluatedDefinition))
+	{
+		return false;
+	}
 	// A transaction can restore graph and definition together, but not this baseline. Keep the
 	// restored nodes and links instead of rebuilding them and damaging a subsequent redo.
-	SyncedDefinitionContentHash = DefinitionHash;
+	RecordSyncBaseline(*WeakDefinition);
+	MarkEpochsCurrent();
 	SetDefinitionOutOfSync(false);
 	return true;
+}
+
+bool URigMapperDefinitionEditorGraph::HasWeightedInputsCompilingDrops() const
+{
+	for (const UEdGraphNode* Node : Nodes)
+	{
+		const URigMapperDefinitionEditorGraphNode_WeightedSum* WeightedSum = Cast<URigMapperDefinitionEditorGraphNode_WeightedSum>(Node);
+		if (!WeightedSum)
+		{
+			continue;
+		}
+		TSet<FString> DriverNames;
+		for (const FRigMapperWsInput& Input : WeightedSum->WeightedInputs)
+		{
+			bool bRepeated = false;
+			DriverNames.Add(Input.Name, &bRepeated);
+			if (Input.Name.IsEmpty() || bRepeated)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+bool URigMapperDefinitionEditorGraph::HoldsUnappliedDroppedPinState() const
+{
+	// Not gated on the out-of-sync flag: undo restores pin state without writing that nontransactional flag. Compared
+	// even when the graph holds no such state, as removing applied state is a change too: otherwise a reconcile would
+	// record its absence, and undoing the removal would then read as unapplied.
+	if (!bSyncedDroppedPinStateRecorded)
+	{
+		return HasWeightedInputsCompilingDrops();
+	}
+	return HashDroppedPinState() != SyncedDroppedPinStateHash;
+}
+
+uint32 URigMapperDefinitionEditorGraph::HashDroppedPinState() const
+{
+	// Case-sensitive, as a rename by case is still an edit. Nodes are taken in NodeGuid order, so node order does not
+	// matter; chaining one CRC through them, rather than combining per-node CRCs with XOR, keeps identical edits to
+	// two nodes from cancelling out, as CRC changes are linear.
+	TArray<const URigMapperDefinitionEditorGraphNode_WeightedSum*> DroppingNodes;
+	for (const UEdGraphNode* Node : Nodes)
+	{
+		const URigMapperDefinitionEditorGraphNode_WeightedSum* WeightedSum = Cast<URigMapperDefinitionEditorGraphNode_WeightedSum>(Node);
+		if (!WeightedSum)
+		{
+			continue;
+		}
+		bool bCompilingDrops = false;
+		TSet<FString> DriverNames;
+		for (const FRigMapperWsInput& Input : WeightedSum->WeightedInputs)
+		{
+			bool bRepeated = false;
+			DriverNames.Add(Input.Name, &bRepeated);
+			bCompilingDrops |= Input.Name.IsEmpty() || bRepeated;
+		}
+		if (bCompilingDrops)
+		{
+			DroppingNodes.Add(WeightedSum);
+		}
+	}
+	if (DroppingNodes.IsEmpty())
+	{
+		return 0;
+	}
+	DroppingNodes.Sort([](const URigMapperDefinitionEditorGraphNode_WeightedSum& Left, const URigMapperDefinitionEditorGraphNode_WeightedSum& Right)
+	{
+		return Left.NodeGuid < Right.NodeGuid;
+	});
+	// Saved as a baseline, so built from CRCs (see HashCount).
+	uint32 Hash = 0;
+	for (const URigMapperDefinitionEditorGraphNode_WeightedSum* WeightedSum : DroppingNodes)
+	{
+		Hash = FCrc::MemCrc32(&WeightedSum->NodeGuid, sizeof(FGuid), Hash);
+		Hash = UE::RigMapper::Graph::Private::HashCount(WeightedSum->WeightedInputs.Num(), Hash);
+		for (const FRigMapperWsInput& Input : WeightedSum->WeightedInputs)
+		{
+			Hash = UE::RigMapper::Graph::Private::HashCount(Input.Name.Len(), Hash);
+			Hash = FCrc::StrCrc32(*Input.Name, Hash);
+			Hash = FCrc::MemCrc32(&Input.Weight, sizeof(Input.Weight), Hash);
+		}
+	}
+	// Zero means no such state, as the empty case returns.
+	return Hash == 0 ? 1 : Hash;
 }
 
 void URigMapperDefinitionEditorGraph::ApplyToDefinition()
@@ -146,14 +460,17 @@ void URigMapperDefinitionEditorGraph::ApplyToDefinition(URigMapperDefinition* In
 	// Same for the out-of-sync flag: only a write to the asset definition clears it.
 	if (InTargetDefinition == WeakDefinition.Get())
 	{
-		SyncedDefinitionContentHash = InTargetDefinition->ComputeContentHash();
+		RecordSyncBaseline(*InTargetDefinition);
+		MarkEpochsCurrent();
 		SetDefinitionOutOfSync(false);
 	}
 }
 
 void URigMapperDefinitionEditorGraph::NormalizeInputNodeOrder()
 {
-	if (!WeakDefinition.IsValid() || bDefinitionOutOfSync)
+	// IsDefinitionOutOfSync, not the flag: a definition undo restored from before KeepGraph leaves the flag clear,
+	// and reordering the kept graph to match it would let the sync reconcile away the content KeepGraph preserved.
+	if (!WeakDefinition.IsValid() || IsDefinitionOutOfSync())
 	{
 		return;
 	}
@@ -200,36 +517,141 @@ void URigMapperDefinitionEditorGraph::RebuildGraph()
 	// Construction links pins through the same code paths as user edits; without the guard they would
 	// mark the rebuilt graph as holding unapplied changes when it exactly matches the definition.
 	// Comments survive the rebuild but the nodes they enclose are recreated elsewhere, so remember each
-	// comment's contents by node identity until the next layout can refit it.
-	TMap<TWeakObjectPtr<UEdGraphNode_Comment>, TArray<FRebuiltNodeKey>> CommentKeys;
-	for (const TPair<UEdGraphNode_Comment*, TArray<UEdGraphNode*>>& CommentContent : CollectCommentContents())
+	// comment's contents by type and name, then lay the recreated nodes out at once and fit each comment around
+	// its own. Placing them here, not on a later tick, means no caller ever sees them stacked at default
+	// positions, where a box would cover nodes it never held.
+	using namespace UE::RigMapper::Graph::Private;
+	TArray<TPair<TWeakObjectPtr<UEdGraphNode_Comment>, TArray<FNodeKey>>> CommentKeys;
+	// With the previous rebuild's members, which a second rebuild before the deferred layout would otherwise lose.
+	for (const TPair<UEdGraphNode_Comment*, TArray<UEdGraphNode*>>& Content : CollectCommentContentsWithRebuildMembers())
 	{
-		TArray<FRebuiltNodeKey>& Keys = CommentKeys.Add(CommentContent.Key);
-		for (const UEdGraphNode* Node : CommentContent.Value)
-		{
-			const URigMapperDefinitionEditorGraphNode* RigMapperNode = CastChecked<URigMapperDefinitionEditorGraphNode>(Node);
-			Keys.Emplace(RigMapperNode->GetNodeType(), RigMapperNode->NodeName);
-		}
+		CommentKeys.Emplace(Content.Key, MakeNodeKeys(Content.Value));
 	}
-	RebuiltCommentContents = MoveTemp(CommentKeys);
 
 	bIsRebuildingGraph = true;
 	RemoveDefinitionNodes();
 	ConstructNodes();
 	bIsRebuildingGraph = false;
-	// Fit now as well, in case no layout runs before the graph is shown or read.
-	for (const TPair<UEdGraphNode_Comment*, TArray<UEdGraphNode*>>& CommentContent : CollectCommentContents())
+
+	TArray<TPair<UEdGraphNode_Comment*, TArray<UEdGraphNode*>>> RecreatedContents;
+	for (const TPair<TWeakObjectPtr<UEdGraphNode_Comment>, TArray<FNodeKey>>& Keys : CommentKeys)
 	{
-		URigMapperDefinitionEditorGraphSchema::FitCommentAroundNodes(CommentContent.Key, CommentContent.Value);
+		UEdGraphNode_Comment* Comment = Keys.Key.Get();
+		if (!Comment)
+		{
+			continue;
+		}
+		TArray<UEdGraphNode*> Recreated = Nodes.FilterByPredicate([&Keys](const UEdGraphNode* Node)
+		{
+			return Keys.Value.ContainsByPredicate([Node](const FNodeKey& Key)
+			{
+				return IsKeyOf(Key, Node);
+			});
+		});
+		// A comment whose nodes are all gone keeps its place, as it does when they are deleted in the graph.
+		if (!Recreated.IsEmpty())
+		{
+			RecreatedContents.Emplace(Comment, MoveTemp(Recreated));
+		}
 	}
+	LayoutNodes(RecreatedContents);
+	RebuildCommentMembers.Reset();
+	for (const TPair<UEdGraphNode_Comment*, TArray<UEdGraphNode*>>& Content : RecreatedContents)
+	{
+		FRebuildCommentMembers& Fitted = RebuildCommentMembers.AddDefaulted_GetRef();
+		Fitted.Comment = { Content.Key, FIntPoint(Content.Key->NodePosX, Content.Key->NodePosY) };
+		Fitted.Size = FIntPoint(Content.Key->NodeWidth, Content.Key->NodeHeight);
+		for (UEdGraphNode* Node : Content.Value)
+		{
+			Fitted.Members.Add({ Node, FIntPoint(Node->NodePosX, Node->NodePosY) });
+		}
+	}
+	// Written without Modify(): a transaction must not restore the advanced epoch along with old nodes. The rebuild
+	// replaced the graph outside undo, so undoing a transaction that recorded the graph earlier restores nodes from
+	// before it; their older epoch reports them as a conflict rather than edits a save would apply.
+	++ResolutionEpoch;
+	MarkEpochsCurrent();
 	SetDefinitionOutOfSync(false);
 	if (WeakDefinition.IsValid())
 	{
-		SyncedDefinitionContentHash = WeakDefinition->ComputeContentHash();
+		RecordSyncBaseline(*WeakDefinition);
 	}
 	NotifyGraphChanged();
 	RequestRefreshLayout(true);
 	OnGraphStructureUpdated.Broadcast();
+}
+
+void URigMapperDefinitionEditorGraph::RebuildGraphKeepingDefinition()
+{
+	// RebuildGraph advances ResolutionEpoch, which is what reports undone edits from before this as a conflict.
+	RebuildGraph();
+}
+
+void URigMapperDefinitionEditorGraph::ApplyToDefinitionKeepingGraph()
+{
+	if (URigMapperDefinition* Definition = WeakDefinition.Get())
+	{
+		// Written without Modify(), as ResolutionEpoch is: a transaction must not undo the advance itself. Undo can
+		// still move the definition's value back, so new values come from one session-wide counter: a value
+		// reached again after undo would make a snapshot from before the earlier KeepGraph look current.
+		static int32 LastKeepEpoch = 0;
+		Definition->EditorGraphKeepEpoch = ++LastKeepEpoch;
+		ApplyToDefinition(Definition);
+	}
+}
+
+void URigMapperDefinitionEditorGraph::MarkEpochsCurrent()
+{
+	GraphResolutionEpoch = ResolutionEpoch;
+	if (const URigMapperDefinition* Definition = WeakDefinition.Get())
+	{
+		DefinitionKeepEpoch = Definition->EditorGraphKeepEpoch;
+	}
+}
+
+void URigMapperDefinitionEditorGraph::RecordSyncBaseline(const URigMapperDefinition& InDefinition)
+{
+	SyncedDefinitionContentHash = InDefinition.ComputeContentHash();
+	SyncedDefinitionStateHash = UE::RigMapper::Graph::Private::HashFeatureState(InDefinition);
+	SyncedDroppedPinStateHash = HashDroppedPinState();
+	bSyncedDroppedPinStateRecorded = true;
+}
+
+bool URigMapperDefinitionEditorGraph::IsAtSyncBaseline(const URigMapperDefinition& InDefinition) const
+{
+	// A zero state hash comes from a graph saved before it was recorded; the content hash alone is its baseline.
+	return InDefinition.ComputeContentHash() == SyncedDefinitionContentHash
+		&& (SyncedDefinitionStateHash == 0 || UE::RigMapper::Graph::Private::HashFeatureState(InDefinition) == SyncedDefinitionStateHash);
+}
+
+bool URigMapperDefinitionEditorGraph::IsDefinitionRestoredFromBeforeKeepGraph() const
+{
+	// Restored content equal to what the graph was synced with discards nothing, so it is not a conflict.
+	const URigMapperDefinition* Definition = WeakDefinition.Get();
+	return Definition && Definition->EditorGraphKeepEpoch != DefinitionKeepEpoch && !IsAtSyncBaseline(*Definition);
+}
+
+void URigMapperDefinitionEditorGraph::ClearStaleRestoredDefinitionConflict()
+{
+	// Only for a flag set by RecordRestoredDefinitionConflict, and only at the baseline: reconciling compiles the
+	// graph, too costly to repeat on every sync of unapplied edits.
+	const URigMapperDefinition* Definition = WeakDefinition.Get();
+	if (bOutOfSyncFromRestoredDefinition && Definition && IsAtSyncBaseline(*Definition))
+	{
+		TryReconcileMatchingDefinition();
+	}
+}
+
+void URigMapperDefinitionEditorGraph::RecordRestoredDefinitionConflict()
+{
+	// The epochs are transient, but the flag and the sync baseline are saved, so after a reload
+	// HasSyncConflictWithDefinition still reports the definition differing from the baseline. Not transacted, like
+	// every other write of the flag.
+	if (IsDefinitionRestoredFromBeforeKeepGraph() && !bDefinitionOutOfSync)
+	{
+		SetDefinitionOutOfSync(true);
+		bOutOfSyncFromRestoredDefinition = true;
+	}
 }
 
 void URigMapperDefinitionEditorGraph::MarkDefinitionOutOfSync()
@@ -261,7 +683,8 @@ void URigMapperDefinitionEditorGraph::RecomputeDefinitionOutOfSync()
 		NAME_None,
 		RF_Transient);
 	ApplyToDefinition(Scratch);
-	SetDefinitionOutOfSync(Scratch->ComputeContentHash() != SyncedDefinitionContentHash);
+	// A matching compile says nothing about pin state compiling drops.
+	SetDefinitionOutOfSync(HoldsUnappliedDroppedPinState() || !IsAtSyncBaseline(*Scratch));
 }
 
 void URigMapperDefinitionEditorGraph::SetDefinitionOutOfSync(bool bOutOfSync)
@@ -271,18 +694,95 @@ void URigMapperDefinitionEditorGraph::SetDefinitionOutOfSync(bool bOutOfSync)
 		return;
 	}
 	bDefinitionOutOfSync = bOutOfSync;
+	bOutOfSyncFromRestoredDefinition = false;
 	OnDefinitionDirtyStateChanged.Broadcast();
 }
 
 bool URigMapperDefinitionEditorGraph::HasSyncConflictWithDefinition() const
 {
+	if (IsDefinitionRestoredFromBeforeKeepGraph())
+	{
+		return true;
+	}
 	if (!WeakDefinition.IsValid() || !bDefinitionOutOfSync)
 	{
 		return false;
 	}
 	// D != S while the graph holds unapplied work: an external mutation happened after the artist
 	// started editing. Inspection is allowed to report this without compiling or mutating state.
-	return WeakDefinition->ComputeContentHash() != SyncedDefinitionContentHash;
+	// An older graph epoch means undo restored edits that RebuildGraphKeepingDefinition discarded.
+	return GraphResolutionEpoch != ResolutionEpoch || !IsAtSyncBaseline(*WeakDefinition);
+}
+
+int64 URigMapperDefinitionEditorGraph::ComputeSyncConflictStamp()
+{
+	if (!HasSyncConflictWithDefinition())
+	{
+		return INDEX_NONE;
+	}
+	URigMapperDefinition* Scratch = NewObject<URigMapperDefinition>(
+		(UObject*)GetTransientPackage(),
+		URigMapperDefinition::StaticClass(),
+		NAME_None,
+		RF_Transient);
+	ApplyToDefinition(Scratch);
+	// Compiling drops graph state such as the weight of an input with no name or which pin a link uses, and
+	// KeepDefinition discards that too, so the stamp also covers every node's editable properties and links,
+	// compared case-sensitively.
+	using namespace UE::RigMapper::Graph::Private;
+	uint32 NodeStateHash = 0;
+	for (const UEdGraphNode* Node : Nodes)
+	{
+		if (const UEdGraphNode_Comment* Comment = Cast<UEdGraphNode_Comment>(Node))
+		{
+			// Comments survive KeepDefinition, but it refits each one around its recreated nodes, discarding a
+			// move or resize.
+			const int32 Bounds[] = { Comment->NodePosX, Comment->NodePosY, Comment->NodeWidth, Comment->NodeHeight };
+			NodeStateHash = FCrc::MemCrc32(Bounds, sizeof(Bounds), NodeStateHash);
+			continue;
+		}
+		const URigMapperDefinitionEditorGraphNode* RigMapperNode = Cast<URigMapperDefinitionEditorGraphNode>(Node);
+		if (!RigMapperNode)
+		{
+			continue;
+		}
+		NodeStateHash = FCrc::StrCrc32(*RigMapperNode->GetClass()->GetName(), NodeStateHash);
+		// KeepDefinition recreates the node, so a move is discarded too.
+		const int32 Position[] = { RigMapperNode->NodePosX, RigMapperNode->NodePosY };
+		NodeStateHash = FCrc::MemCrc32(Position, sizeof(Position), NodeStateHash);
+		NodeStateHash = HashEditableProperties(*RigMapperNode, CPF_None, NodeStateHash);
+		// The comment bubble is not an editable property, and KeepDefinition recreates the node without it.
+		NodeStateHash = FCrc::StrCrc32(*RigMapperNode->NodeComment, NodeStateHash);
+		const uint8 BubbleState[] = { RigMapperNode->bCommentBubbleVisible, RigMapperNode->bCommentBubblePinned };
+		NodeStateHash = FCrc::MemCrc32(BubbleState, sizeof(BubbleState), NodeStateHash);
+		for (const UEdGraphPin* Pin : RigMapperNode->Pins)
+		{
+			// Pasted pin data that fails to import leaves a null entry.
+			if (!Pin)
+			{
+				continue;
+			}
+			NodeStateHash = FCrc::StrCrc32(*Pin->PinName.ToString(), NodeStateHash);
+			for (const UEdGraphPin* Linked : Pin->LinkedTo)
+			{
+				const URigMapperDefinitionEditorGraphNode* LinkedNode = Linked ? Cast<URigMapperDefinitionEditorGraphNode>(Linked->GetOwningNode()) : nullptr;
+				if (LinkedNode)
+				{
+					const uint8 LinkedType = static_cast<uint8>(LinkedNode->GetNodeType());
+					NodeStateHash = FCrc::MemCrc32(&LinkedType, sizeof(LinkedType), NodeStateHash);
+					NodeStateHash = FCrc::StrCrc32(*LinkedNode->NodeName, NodeStateHash);
+					NodeStateHash = FCrc::StrCrc32(*Linked->PinName.ToString(), NodeStateHash);
+				}
+			}
+		}
+	}
+	// The content hash is the JSON form, which leaves out values JSON cannot hold, such as a disabled bound;
+	// the editable properties cover those. EditConst skips bValidated, which validating changes on its own.
+	const uint32 DefinitionStateHash = HashEditableProperties(*WeakDefinition, CPF_EditConst, 0);
+	const uint32 Hashes[] = { WeakDefinition->ComputeContentHash(), Scratch->ComputeContentHash(), NodeStateHash, DefinitionStateHash };
+	// AI tools carry the stamp as a JSON number, a double, which holds integers exactly only up to 2^53.
+	constexpr uint64 JsonExactIntegerMask = (uint64(1) << 53) - 1;
+	return static_cast<int64>(CityHash64(reinterpret_cast<const char*>(Hashes), sizeof(Hashes)) & JsonExactIntegerMask);
 }
 
 void URigMapperDefinitionEditorGraph::SyncGraphFromDefinition()
@@ -294,8 +794,25 @@ void URigMapperDefinitionEditorGraph::SyncGraphFromDefinition()
 
 	// Definition notifications can arrive before this graph's PostEditUndo. A stale baseline does
 	// not require a rebuild when the transaction restored both representations to matching content.
-	if (WeakDefinition->ComputeContentHash() == SyncedDefinitionContentHash || TryReconcileMatchingDefinition())
+	if (IsAtSyncBaseline(*WeakDefinition))
 	{
+		// Undo can restore an older definition epoch with the same content; adopt it so a later external edit is
+		// not mistaken for content from before a KeepGraph. The graph's own epoch is left to report its conflict.
+		DefinitionKeepEpoch = WeakDefinition->EditorGraphKeepEpoch;
+		ClearStaleRestoredDefinitionConflict();
+		return;
+	}
+	if (TryReconcileMatchingDefinition())
+	{
+		return;
+	}
+	if (IsDefinitionRestoredFromBeforeKeepGraph())
+	{
+		UE_LOGF(LogRigMapperEditor, Warning,
+			"Undo restored RigMapper definition %ls to content from before its graph was kept; keeping the graph. Resolve the conflict before saving.",
+			*WeakDefinition->GetPathName());
+		// IsDefinitionOutOfSync now holds without its flag changing, so report it for the unapplied indicator.
+		OnDefinitionDirtyStateChanged.Broadcast();
 		return;
 	}
 	if (bDefinitionOutOfSync)
@@ -699,7 +1216,7 @@ URigMapperDefinitionEditorGraphNode* URigMapperDefinitionEditorGraph::ConstructF
 {
 	ERigMapperFeatureType FeatureType;
 
-	if (const FRigMapperFeature* Feature = Definition->Features.Find(NodeName, FeatureType))
+	if (const FRigMapperFeature* Feature = UE::RigMapper::Graph::Private::FindEvaluatedFeature(Definition->Features, NodeName, FeatureType))
 	{
 		if (URigMapperDefinitionEditorGraphNode* Node = ConstructGraphNode(NodeName, FeatureType))
 		{
@@ -1032,7 +1549,59 @@ void URigMapperDefinitionEditorGraph::LayoutNodeRec(URigMapperDefinitionEditorGr
 	InNode->SetMargin(Margin);
 }
 
+void URigMapperDefinitionEditorGraph::ForgetRebuildCommentMembers(const UEdGraphNode_Comment* InComment)
+{
+	RebuildCommentMembers.RemoveAll([InComment](const FRebuildCommentMembers& InRebuilt)
+	{
+		return InRebuilt.Comment.Node.Get() == InComment;
+	});
+}
+
 void URigMapperDefinitionEditorGraph::LayoutNodes() const
+{
+	// Comments are sized around nodes only when created, so record what each one encloses now and
+	// refit it after the nodes move; otherwise the boxes stay put while their contents are rearranged.
+	const TArray<TPair<UEdGraphNode_Comment*, TArray<UEdGraphNode*>>> CommentContents = CollectCommentContentsWithRebuildMembers();
+	RebuildCommentMembers.Reset();
+	LayoutNodes(CommentContents);
+}
+
+TArray<TPair<UEdGraphNode_Comment*, TArray<UEdGraphNode*>>> URigMapperDefinitionEditorGraph::CollectCommentContentsWithRebuildMembers() const
+{
+	TArray<TPair<UEdGraphNode_Comment*, TArray<UEdGraphNode*>>> CommentContents = CollectCommentContents(true);
+	for (const FRebuildCommentMembers& Rebuilt : RebuildCommentMembers)
+	{
+		UEdGraphNode_Comment* Comment = Cast<UEdGraphNode_Comment>(Rebuilt.Comment.Node.Get());
+		if (!Comment || !Rebuilt.Comment.IsUnmoved() || Rebuilt.Size != FIntPoint(Comment->NodeWidth, Comment->NodeHeight)
+			|| !Nodes.Contains(Comment))
+		{
+			continue;
+		}
+		int32 ContentIndex = CommentContents.IndexOfByPredicate([Comment](const TPair<UEdGraphNode_Comment*, TArray<UEdGraphNode*>>& Content)
+		{
+			return Content.Key == Comment;
+		});
+		if (ContentIndex == INDEX_NONE)
+		{
+			ContentIndex = CommentContents.Emplace(Comment, TArray<UEdGraphNode*>());
+		}
+		for (const FRebuildPlacedNode& Member : Rebuilt.Members)
+		{
+			UEdGraphNode* Node = Member.Node.Get();
+			if (Member.IsUnmoved() && Nodes.Contains(Node))
+			{
+				CommentContents[ContentIndex].Value.AddUnique(Node);
+			}
+		}
+		if (CommentContents[ContentIndex].Value.IsEmpty())
+		{
+			CommentContents.RemoveAt(ContentIndex);
+		}
+	}
+	return CommentContents;
+}
+
+void URigMapperDefinitionEditorGraph::LayoutNodes(const TArray<TPair<UEdGraphNode_Comment*, TArray<UEdGraphNode*>>>& InCommentContents) const
 {
 	// Layout works off cached node dimensions. Widgets measure themselves, but only once created and
 	// visible - until then a node holds the default size and a long title overlaps its neighbors.
@@ -1056,11 +1625,6 @@ void URigMapperDefinitionEditorGraph::LayoutNodes() const
 			}
 		}
 	}
-
-	// Comments are sized around nodes only when created, so record what each one encloses now and
-	// refit it after the nodes move; otherwise the boxes stay put while their contents are rearranged.
-	const TArray<TPair<UEdGraphNode_Comment*, TArray<UEdGraphNode*>>> CommentContents = CollectCommentContents();
-	RebuiltCommentContents.Reset();
 
 	double InputsMaxWidth = 0;
 
@@ -1134,13 +1698,15 @@ void URigMapperDefinitionEditorGraph::LayoutNodes() const
 	LayoutOrphanNodes(InputNodes);
 	LayoutOrphanNodes(NullOutputNodes, MaxPosX + OutputMarginX);
 
-	for (const TPair<UEdGraphNode_Comment*, TArray<UEdGraphNode*>>& CommentContent : CommentContents)
+	// The refit box can also cover nodes the layout placed between the comment's nodes; those are then enclosed
+	// too, which is what the graph editor shows and moves with the comment.
+	for (const TPair<UEdGraphNode_Comment*, TArray<UEdGraphNode*>>& CommentContent : InCommentContents)
 	{
 		URigMapperDefinitionEditorGraphSchema::FitCommentAroundNodes(CommentContent.Key, CommentContent.Value);
 	}
 }
 
-TArray<TPair<UEdGraphNode_Comment*, TArray<UEdGraphNode*>>> URigMapperDefinitionEditorGraph::CollectCommentContents() const
+TArray<TPair<UEdGraphNode_Comment*, TArray<UEdGraphNode*>>> URigMapperDefinitionEditorGraph::CollectCommentContents(bool bIncludeFittedNodes) const
 {
 	TArray<TPair<UEdGraphNode_Comment*, TArray<UEdGraphNode*>>> CommentContents;
 	for (UEdGraphNode* Node : Nodes)
@@ -1150,9 +1716,6 @@ TArray<TPair<UEdGraphNode_Comment*, TArray<UEdGraphNode*>>> URigMapperDefinition
 		{
 			continue;
 		}
-		const TArray<FRebuiltNodeKey>* RebuiltKeys = RebuiltCommentContents.Find(CommentNode);
-		const FSlateRect CommentRect(CommentNode->NodePosX, CommentNode->NodePosY,
-			CommentNode->NodePosX + CommentNode->NodeWidth, CommentNode->NodePosY + CommentNode->NodeHeight);
 		TArray<UEdGraphNode*> EnclosedNodes;
 		for (UEdGraphNode* OtherNode : Nodes)
 		{
@@ -1161,21 +1724,9 @@ TArray<TPair<UEdGraphNode_Comment*, TArray<UEdGraphNode*>>> URigMapperDefinition
 			{
 				continue;
 			}
-			bool bEnclosed = false;
-			if (RebuiltKeys)
-			{
-				// Positions after a rebuild say nothing about the comment, so match the recorded nodes by identity.
-				bEnclosed = RebuiltKeys->ContainsByPredicate([RigMapperNode](const FRebuiltNodeKey& Key)
-				{
-					return Key.Key == RigMapperNode->GetNodeType() && Key.Value.Equals(RigMapperNode->NodeName, ESearchCase::CaseSensitive);
-				});
-			}
-			else
-			{
-				const FVector2D NodeCenter = FVector2D(RigMapperNode->NodePosX, RigMapperNode->NodePosY) + RigMapperNode->GetDimensions() * 0.5;
-				bEnclosed = CommentRect.ContainsPoint(FVector2f(NodeCenter));
-			}
-			if (bEnclosed)
+			const bool bFitted = bIncludeFittedNodes
+				&& URigMapperDefinitionEditorGraphSchema::IsRectUnderComment(*CommentNode, *OtherNode, RigMapperNode->GetDimensions());
+			if (bFitted || URigMapperDefinitionEditorGraphSchema::IsNodeUnderComment(*CommentNode, *OtherNode))
 			{
 				EnclosedNodes.Add(OtherNode);
 			}

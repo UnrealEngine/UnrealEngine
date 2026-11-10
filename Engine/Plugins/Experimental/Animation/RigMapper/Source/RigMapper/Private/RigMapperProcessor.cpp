@@ -20,6 +20,13 @@ void FRigMapperDefinitionsSingleton::ClearFromCache(const TObjectPtr<const URigM
 {
 	// remove the rig mapper from the cache if it exists
 	RigMappers.Remove(InDefinition);
+	if (InDefinition)
+	{
+		++InDefinition->CacheRevision;
+		// The next compile can come from other content, so validating again must advance the revision too.
+		InDefinition->ValidatedContentHash.Reset();
+		InDefinition->CompiledContentHash.Reset();
+	}
 }
 
 bool FRigMapperDefinitionsSingleton::GetRigMapper(const TObjectPtr<const URigMapperDefinition>& InDefinition, FacialRigMapping::FRigMapper& OutRigMapper)
@@ -39,6 +46,14 @@ bool FRigMapperDefinitionsSingleton::GetRigMapper(const TObjectPtr<const URigMap
 			UE_LOGF(LogRigMapper, Error, "Could not load definition (%ls)", *InDefinition->GetPathName())
 			return false;
 		}
+		// This compiles the content as it is now, which can differ from what was last validated after a direct edit, so
+		// the next Validate must clear the cache unless it validates this content. Hashed in the editor only, where
+		// definitions are edited; elsewhere the next Validate always clears.
+#if WITH_EDITOR
+		InDefinition->CompiledContentHash = InDefinition->ComputeContentHash();
+#else
+		InDefinition->ValidatedContentHash.Reset();
+#endif
 		if (!InDefinition->WasDefinitionValidated())
 		{
 			UE_LOGF(LogRigMapper, Warning, "RigMapper definition asset (%ls) was not validated please ensure that all RigMapper node definitions have been set to validated assets.", *InDefinition->GetPathName())

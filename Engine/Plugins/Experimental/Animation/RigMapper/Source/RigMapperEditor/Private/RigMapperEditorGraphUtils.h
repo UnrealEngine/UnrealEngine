@@ -18,7 +18,7 @@ namespace UE::RigMapper::EditorGraph
 {
 	/**
 	 * The definition's existing editor graph, initialized for this definition; never creates one. A graph
-	 * without unapplied edits first adopts external definition changes through the hash-gated sync.
+	 * without unapplied edits or a sync conflict first adopts external definition changes through the hash-gated sync.
 	 */
 	URigMapperDefinitionEditorGraph* FindInitializedGraph(URigMapperDefinition* InDefinition);
 

@@ -2,6 +2,8 @@
 
 #include "CrossRig/RigMapperPoseAuthoringViewModel.h"
 
+#include <atomic>
+
 #include "Animation/DebugSkelMeshComponent.h"
 #include "CrossRig/RigMapperAuthoringSetupResolver.h"
 #include "CrossRig/RigMapperCrossRigTypes.h"
@@ -128,6 +130,14 @@ void FRigMapperPoseAuthoringScene::Tick(float InDeltaTime)
 void FRigMapperPoseAuthoringScene::SetActive(bool bInActive)
 {
 	bActive = bInActive;
+}
+
+uint64 FRigMapperPoseAuthoringViewModel::MakeSessionRevisionBase()
+{
+	// Each session counts within its own 2^32 block. Scripts carry revisions as JSON numbers, doubles, which hold
+	// integers exactly up to 2^53, leaving 2^21 sessions per editor run.
+	static std::atomic<uint64> SessionCount = 0;
+	return (++SessionCount) << 32;
 }
 
 FRigMapperPoseAuthoringViewModel::FRigMapperPoseAuthoringViewModel(URigMapperDefinitionEditorGraph* InGraph)
@@ -989,10 +999,15 @@ bool FRigMapperPoseAuthoringViewModel::SampleAnimation(bool bSource, double InTi
 	{
 		return SetError(Error);
 	}
+	// The driver clamps to the animation's length, so report the time it sampled, not the one asked for.
+	const double SampledTimeSeconds = NewSide.Settings.TimeSeconds;
 	(bSource ? Session.Source : Session.Target) = MoveTemp(NewSide);
 	InvalidateChannelIndex();
 	++(bSource ? SourceSideRevision : TargetSideRevision);
 	MarkEdited(false);
+	// Set before the mapped refresh so a comparison message from it takes precedence.
+	Status = FString::Printf(TEXT("Sampled the %s frame at %.3f s. Earlier curve edits on that side were replaced."),
+		bSource ? TEXT("source") : TEXT("target"), SampledTimeSeconds);
 	if (bShowingMapped)
 	{
 		if (!bSource)
@@ -1579,9 +1594,14 @@ bool FRigMapperPoseAuthoringViewModel::RefreshMappedPose()
 		return SetError(TEXT("Mapped target: ") + Error);
 	}
 	bComparisonValid = true;
-	Status = FString::Printf(TEXT("Left: source. Center: desired target. Right: proposed mapping. %d targets compared; largest difference %.6g."),
-		ComparedCount, LargestError);
+	ComparisonSummary = FString::Printf(TEXT("%d targets compared; largest difference %.6g."), ComparedCount, LargestError);
+	Status = TEXT("Left: source. Center: desired target. Right: proposed mapping. ") + ComparisonSummary;
 	return true;
+}
+
+FString FRigMapperPoseAuthoringViewModel::GetComparisonSummary() const
+{
+	return CanCommitProposal() ? ComparisonSummary : FString();
 }
 
 bool FRigMapperPoseAuthoringViewModel::CommitProposal(bool bReplaceExistingOutputs)
@@ -1623,7 +1643,9 @@ void FRigMapperPoseAuthoringViewModel::NotifyGraphEdited()
 	// even without a proposal; revision readers must not see new readiness under an old revision.
 	++Revision;
 	bReadinessValid = false;
-	if (bHasProposal)
+	// The same test CommitProposal applies: an edit that compiles to the same mapping, such as undoing a
+	// comment removal, leaves the reviewed proposal valid.
+	if (bHasProposal && ComputeGraphHash() != ProposalGraphHash)
 	{
 		InvalidateProposal();
 		Status = TEXT("Graph changed. Review the mapping again before committing.");

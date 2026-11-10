@@ -8,6 +8,7 @@
 
 #define UE_API RIGMAPPEREDITOR_API
 
+class URigHierarchy;
 class USkeletalMesh;
 enum class ERigControlType : uint8;
 
@@ -67,6 +68,12 @@ public:
 	 * against a real body ControlRig curve export before trusting it for a solver run.
 	 */
 	static UE_API void AppendControlChannelNames(const FString& InControlName, ERigControlType InControlType, TArray<FString>& OutChannelNames);
+
+	/**
+	 * @returns the hierarchy of the mesh's default animating rig, loading it synchronously, or nullptr when the mesh has
+	 * none, it fails to load, or it provides no hierarchy. BuildDescriptor lists no Control Rig elements in those cases.
+	 */
+	static UE_API const URigHierarchy* GetDefaultRigHierarchy(USkeletalMesh& InSkeletalMesh);
 
 private:
 	// InOutSeenNames is an FRigMapperNameSet rather than a TSet<FString> because dedup here must be

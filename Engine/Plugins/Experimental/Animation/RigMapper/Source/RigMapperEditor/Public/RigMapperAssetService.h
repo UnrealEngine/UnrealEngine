@@ -86,10 +86,28 @@ public:
 	 * Apply any unapplied editor graph and save the definition package to disk. Restricted to /Game
 	 * and /Temp. Refused while the definition changed outside the graph and the graph holds unapplied
 	 * edits (resolve the conflict first), and refused for transient definitions that were never created
-	 * as assets.
+	 * as assets. An unvalidated definition is validated first, as the editor's save does.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Execute"), Category = "RigMapperAsset")
 	static UE_API FRigMapperScriptAssetInfo SaveDefinition(URigMapperDefinition* Definition);
+
+	/**
+	 * Resolve a sync conflict (GetDocument reports it): the definition changed outside the graph (bake, JSON
+	 * import) while the graph holds unapplied edits. Not undoable, like applying on save; the package is left
+	 * dirty and unsaved. Works with or without an open editor and leaves any Pose Pairs session untouched.
+	 * Refused when there is no conflict.
+	 *
+	 * @param Resolution KeepGraph writes the graph over the external change and leaves the definition
+	 *                   unvalidated, so anim nodes using it rebuild, until SaveDefinition validates it;
+	 *                   KeepDefinition rebuilds the graph from the definition, discarding the graph's
+	 *                   unapplied edits.
+	 * @param ExpectedConflictStamp GetDocument's ConflictStamp the decision was based on, or -1 to skip the
+	 *                   check. Refused when either side changed since, so neither side's newer content is
+	 *                   discarded unseen.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperAsset")
+	static UE_API FRigMapperScriptAssetInfo ResolveSyncConflict(URigMapperDefinition* Definition,
+		ERigMapperScriptConflictResolution Resolution, int64 ExpectedConflictStamp = -1);
 
 	/**
 	 * Copy the asset to a new, unsaved package. The copy includes the editor graph; any unapplied

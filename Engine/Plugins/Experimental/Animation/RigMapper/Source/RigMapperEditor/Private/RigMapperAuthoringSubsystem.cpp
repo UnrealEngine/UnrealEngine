@@ -877,6 +877,64 @@ FRigMapperScriptSessionInfo URigMapperAuthoringSubsystem::ReviewProposal(URigMap
 	return FinishWrite(Definition, *Session, bReviewed);
 }
 
+FRigMapperScriptProposalInfo URigMapperAuthoringSubsystem::GetProposal(URigMapperDefinition* Definition)
+{
+	FRigMapperScriptProposalInfo Info;
+	if (!Definition)
+	{
+		Info.Status = TEXT("No RigMapper definition was given.");
+		UKismetSystemLibrary::RaiseScriptError(Info.Status);
+		return Info;
+	}
+	Info.bSucceeded = true;
+	const TSharedPtr<FRigMapperPoseAuthoringViewModel> Session = FindSession(Definition);
+	if (!Session)
+	{
+		Info.Status = TEXT("No authoring session is open. Call OpenSession to create one.");
+		return Info;
+	}
+	Info.Revision = static_cast<int64>(Session->GetRevision());
+	if (!Session->HasProposal())
+	{
+		Info.Status = TEXT("There is no reviewed proposal. Call ReviewProposal first.");
+		return Info;
+	}
+	const FRigMapperPoseMappingProposal& Proposal = Session->GetProposal();
+	Info.bHasProposal = true;
+	Info.bCanCommit = Session->CanCommitProposal();
+	Info.GroupId = Proposal.GroupId;
+	Info.Summary = Proposal.Summary;
+	const FString ComparisonSummary = Session->GetComparisonSummary();
+	if (!ComparisonSummary.IsEmpty())
+	{
+		Info.Summary += (Info.Summary.IsEmpty() ? TEXT("") : TEXT(" ")) + ComparisonSummary;
+	}
+	Info.Inputs = Proposal.Inputs;
+	Info.Features = Proposal.Features;
+	Info.Outputs.Reserve(Proposal.Outputs.Num());
+	for (const TPair<FString, FString>& Output : Proposal.Outputs)
+	{
+		FRigMapperScriptProposalOutput& ScriptOutput = Info.Outputs.AddDefaulted_GetRef();
+		ScriptOutput.Output = Output.Key;
+		ScriptOutput.Driver = Output.Value;
+	}
+	Info.Outputs.Sort([](const FRigMapperScriptProposalOutput& InA, const FRigMapperScriptProposalOutput& InB)
+	{
+		return InA.Output.Compare(InB.Output, ESearchCase::CaseSensitive) < 0;
+	});
+	if (!Info.bCanCommit)
+	{
+		// The session status is the last action's message: after a failed comparison it says why it failed.
+		Info.Status = FString::Printf(TEXT("The proposal has not been compared against the target successfully, so it cannot be ")
+			TEXT("committed. Last status: %s"), *Session->GetStatus());
+	}
+	else
+	{
+		Info.Status = Info.Summary.IsEmpty() ? TEXT("Read the proposal.") : Info.Summary;
+	}
+	return Info;
+}
+
 FRigMapperScriptSessionInfo URigMapperAuthoringSubsystem::CommitProposal(URigMapperDefinition* Definition, bool bReplaceExistingOutputs,
 	int64 ExpectedRevision)
 {

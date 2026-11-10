@@ -182,15 +182,16 @@ void FRigMapperDefinitionEditorToolkit::OnClose()
 		// Sync graph state back to Definition before closing
 		if (URigMapperDefinitionEditorGraph* Graph = Cast<URigMapperDefinitionEditorGraph>(Definition->EditorGraph))
 		{
-			// Same rule as the save hook: never write unapplied graph work over an external definition change.
-			// The graph keeps its edits, so the conflict is still there to resolve on the next open.
+			// Same rules as the save hook: never write unapplied graph work over an external definition change, and
+			// leave a graph without unapplied edits alone. The graph cannot hold everything a definition can, such
+			// as features sharing a name, so writing back an unedited graph could still change the definition.
 			if (Graph->HasSyncConflictWithDefinition())
 			{
 				UE_LOGF(LogRigMapperEditor, Warning,
 					"Skipped applying the unapplied RigMapper graph of %ls on close: the definition also changed outside the graph. Resolve the conflict before saving.",
 					*Definition->GetPathName());
 			}
-			else
+			else if (Graph->IsDefinitionOutOfSync())
 			{
 				Graph->ApplyToDefinition();
 			}
@@ -332,6 +333,19 @@ FLinearColor FRigMapperDefinitionEditorToolkit::GetWorldCentricTabColorScale() c
 	return FLinearColor( 0.0f, 0.1f, 0.2f, 0.5f );
 }
 
+void FRigMapperDefinitionEditorToolkit::ShowValidationResult(const FRigMapperValidationContext& InContext)
+{
+	if (!GraphEditor.IsValid())
+	{
+		return;
+	}
+	if (TSharedPtr<SRigMapperValidationBanner> Banner = GraphEditor->GetValidationBanner())
+	{
+		Banner->SetValidationResult(InContext);
+		BannerValidatedContentHash = Definition ? Definition->ComputeContentHash() : TOptional<uint32>();
+	}
+}
+
 void FRigMapperDefinitionEditorToolkit::SaveAsset_Execute()
 {
 	if (GraphEditor)
@@ -339,7 +353,11 @@ void FRigMapperDefinitionEditorToolkit::SaveAsset_Execute()
 		if (URigMapperDefinitionEditorGraph* Graph =
 			Cast<URigMapperDefinitionEditorGraph>(GraphEditor->GetEditorGraphObject()))
 		{
-			Graph->ApplyToDefinition();
+			// Same rules as OnClose. A conflict is logged by the save hook, which the standard save below reaches.
+			if (Graph->IsDefinitionOutOfSync() && !Graph->HasSyncConflictWithDefinition())
+			{
+				Graph->ApplyToDefinition();
+			}
 
 			if (Definition)
 			{
@@ -349,10 +367,7 @@ void FRigMapperDefinitionEditorToolkit::SaveAsset_Execute()
 
 				// Log to output log
 				Definition->LogAll(Context);
-				if (TSharedPtr<SRigMapperValidationBanner> Banner = GraphEditor->GetValidationBanner())
-				{
-					Banner->SetValidationResult(Context);
-				}
+				ShowValidationResult(Context);
 			}
 		}
 	}
@@ -379,9 +394,18 @@ TSharedRef<SDockTab> FRigMapperDefinitionEditorToolkit::SpawnGraphTab(const FSpa
 	GraphTab = SNew(SDockTab)
 	.TabColorScale(GetTabColorScale())
 	.Label(LOCTEXT("RigMapperDefinitionEditorToolkitGraphTab", "Graph"))
+	.OnTabClosed_Lambda([WeakToolkit = SharedThis(this).ToWeakPtr()](TSharedRef<SDockTab>)
+	{
+		if (const TSharedPtr<FRigMapperDefinitionEditorToolkit> Toolkit = WeakToolkit.Pin())
+		{
+			Toolkit->bGraphTabOpen = false;
+			Toolkit->ClearSelection();
+		}
+	})
 	[
 		GraphEditor.ToSharedRef()
 	];
+	bGraphTabOpen = true;
 
 	return GraphTab.ToSharedRef();
 }
@@ -438,6 +462,9 @@ void FRigMapperDefinitionEditorToolkit::HandleGraphStructureUpdated()
 			Graph->SyncGraphFromDefinition();
 		}
 	}
+	// A conflict resolution can end the conflict without changing the out-of-sync flag, so no dirty-state change is
+	// broadcast; recheck the banner, which may describe content the resolution replaced.
+	HandleDefinitionDirtyStateChanged();
 
 	if (StructureView)
 	{
@@ -477,6 +504,12 @@ void FRigMapperDefinitionEditorToolkit::HandleDefinitionDirtyStateChanged()
 		const URigMapperDefinitionEditorGraph* Graph = Definition
 			? Cast<URigMapperDefinitionEditorGraph>(Definition->EditorGraph)
 			: nullptr;
+		if (BannerValidatedContentHash.IsSet() && (!Definition || Definition->ComputeContentHash() != *BannerValidatedContentHash))
+		{
+			// Applying the graph or resolving a conflict replaced the content that result describes.
+			Banner->Clear();
+			BannerValidatedContentHash.Reset();
+		}
 		if (Graph && Graph->IsDefinitionOutOfSync())
 		{
 			Banner->SetUnapplied();
@@ -635,6 +668,8 @@ TArray<FRigMapperInjectionNode> FRigMapperDefinitionEditorToolkit::MakeInjection
 
 TArray<FRigMapperInjectionNode> FRigMapperDefinitionEditorToolkit::HandleRequestGraphSelection() const
 {
+	// Not gated on the graph tab: closing it clears the selection, and the Structure panel, which can stay
+	// open, selects through the retained graph editor.
 	if (!GraphEditor.IsValid())
 	{
 		return TArray<FRigMapperInjectionNode>();
@@ -661,11 +696,21 @@ void FRigMapperDefinitionEditorToolkit::InvokePosePairsTab()
 	}
 }
 
-bool FRigMapperDefinitionEditorToolkit::SelectNodesByName(const TArray<FString>& InNames, FString& OutError)
+SRigMapperDefinitionGraphEditor* FRigMapperDefinitionEditorToolkit::GetOpenGraphEditor(FString& OutError) const
 {
-	if (!GraphEditor.IsValid() || !Definition)
+	if (!bGraphTabOpen || !GraphEditor.IsValid() || !Definition)
 	{
 		OutError = TEXT("The definition graph tab is not open.");
+		return nullptr;
+	}
+	return GraphEditor.Get();
+}
+
+bool FRigMapperDefinitionEditorToolkit::SelectNodesByName(const TArray<FString>& InNames, FString& OutError)
+{
+	SRigMapperDefinitionGraphEditor* OpenGraphEditor = GetOpenGraphEditor(OutError);
+	if (!OpenGraphEditor)
+	{
 		return false;
 	}
 	URigMapperDefinitionEditorGraph* Graph = Cast<URigMapperDefinitionEditorGraph>(Definition->EditorGraph);
@@ -719,15 +764,15 @@ bool FRigMapperDefinitionEditorToolkit::SelectNodesByName(const TArray<FString>&
 		}
 	}
 
-	GraphEditor->SelectNodes(Inputs, Features, Outputs, NullOutputs);
+	OpenGraphEditor->SelectNodes(Inputs, Features, Outputs, NullOutputs);
 	return true;
 }
 
 bool FRigMapperDefinitionEditorToolkit::FocusNodeByName(const FString& InName, FString& OutError)
 {
-	if (!GraphEditor.IsValid() || !Definition)
+	SRigMapperDefinitionGraphEditor* OpenGraphEditor = GetOpenGraphEditor(OutError);
+	if (!OpenGraphEditor)
 	{
-		OutError = TEXT("The definition graph tab is not open.");
 		return false;
 	}
 	URigMapperDefinitionEditorGraph* Graph = Cast<URigMapperDefinitionEditorGraph>(Definition->EditorGraph);
@@ -750,12 +795,14 @@ bool FRigMapperDefinitionEditorToolkit::FocusNodeByName(const FString& InName, F
 		OutError = FString::Printf(TEXT("No node named '%s'."), *InName);
 		return false;
 	}
-	GraphEditor->FocusNode(Node);
+	OpenGraphEditor->FocusNode(Node);
 	return true;
 }
 
 TArray<FString> FRigMapperDefinitionEditorToolkit::GetSelectedNodeNames() const
 {
+	// Read from the retained graph editor even while its tab is closed: the Structure panel still selects through
+	// it, and closing the tab clears it (see ClearSelection), so it never holds a selection no panel shows.
 	TArray<FString> Names;
 	if (!GraphEditor.IsValid())
 	{
@@ -770,6 +817,29 @@ TArray<FString> FRigMapperDefinitionEditorToolkit::GetSelectedNodeNames() const
 		}
 	}
 	return Names;
+}
+
+bool FRigMapperDefinitionEditorToolkit::GetFocusState(bool& bOutFocusMode, TArray<FString>& OutFocusedNames, FString& OutError) const
+{
+	const SRigMapperDefinitionGraphEditor* OpenGraphEditor = GetOpenGraphEditor(OutError);
+	if (!OpenGraphEditor)
+	{
+		return false;
+	}
+	bOutFocusMode = OpenGraphEditor->IsFocusModeActive();
+	OutFocusedNames = OpenGraphEditor->GetFocusedNodeNames();
+	return true;
+}
+
+bool FRigMapperDefinitionEditorToolkit::ClearFocus(FString& OutError)
+{
+	SRigMapperDefinitionGraphEditor* OpenGraphEditor = GetOpenGraphEditor(OutError);
+	if (!OpenGraphEditor)
+	{
+		return false;
+	}
+	OpenGraphEditor->ClearFocus();
+	return true;
 }
 
 bool FRigMapperDefinitionEditorToolkit::HandleIsPropertyVisible(const FPropertyAndParent& PropertyAndParent)
@@ -851,6 +921,30 @@ void FRigMapperDefinitionEditorToolkit::HandleGraphSelectionChanged(const TSet<U
 	}
 }
 
+void FRigMapperDefinitionEditorToolkit::ClearSelection()
+{
+	// SelectNodes does not raise the graph's selection callback, so every view it would update is cleared here:
+	// the Structure panel and Details view would otherwise keep showing nodes that are no longer selected, and an
+	// isolating preview does not poll.
+	if (GraphEditor.IsValid())
+	{
+		GraphEditor->SelectNodes({}, {}, {}, {});
+	}
+	if (StructureView)
+	{
+		StructureView->ClearSelection();
+	}
+	if (DetailsView)
+	{
+		DetailsView->SetObject(nullptr);
+	}
+	SelectedGraphNode = nullptr;
+	if (PreviewViewModel.IsValid())
+	{
+		PreviewViewModel->SetInjectionSelection(TArray<FRigMapperInjectionNode>());
+	}
+}
+
 void FRigMapperDefinitionEditorToolkit::HandleStructureSelectionChanged(ESelectInfo::Type SelectInfo, TArray<FString> SelectedInputs, TArray<FString> SelectedFeatures, TArray<FString> SelectedOutputs, TArray<FString> SelectedNullOutputs)
 {
 	if (GraphEditor && SelectInfo != ESelectInfo::Direct)
@@ -917,6 +1011,8 @@ void FRigMapperDefinitionEditorToolkit::PostUndo(bool bSuccess)
 			Graph->RebuildNodeMaps();
 			Graph->NotifyGraphChanged();
 			Graph->RecomputeDefinitionOutOfSync();
+			// Every restored node has run PostEditUndo by now, so the recompute a node deferred would repeat this one.
+			URigMapperDefinitionEditorGraphNode::CancelPendingUndoRecompute(Graph);
 		}
 		SelectedGraphNode = nullptr;
 		if (DetailsView)

@@ -12,8 +12,10 @@ enum class ERigMapperMathOperation : uint8;
 class URigMapperDefinition;
 class URigMapperDefinitionEditorGraph;
 class URigMapperDefinitionEditorGraphNode;
+class UEdGraphNode_Comment;
 struct FRigMapperFeatureRange;
 struct FRigMapperSdkKey;
+struct FRigMapperScriptCommentUpdate;
 struct FRigMapperScriptLinkSpec;
 struct FRigMapperScriptMathOperand;
 struct FRigMapperScriptNodeSpec;
@@ -57,6 +59,10 @@ public:
 	 */
 	static FResult AddComment(URigMapperDefinition* InDefinition, const FString& InText,
 		const TArray<FString>& InEncloseNames, double InX, double InY);
+	/** Change a comment's text, bounds or enclosed nodes. Visual only, like AddComment. */
+	static FResult UpdateComment(URigMapperDefinition* InDefinition, const FGuid& InCommentGuid, const FRigMapperScriptCommentUpdate& InUpdate);
+	/** Delete a comment box; the nodes it enclosed stay. Visual only, like AddComment. */
+	static FResult RemoveComment(URigMapperDefinition* InDefinition, const FGuid& InCommentGuid);
 
 	/** True when linking InFrom's output into InTo would make InFrom depend on itself. Shared with the graph schema. */
 	static bool WouldCreateCycle(const URigMapperDefinitionEditorGraphNode& InFrom,
@@ -66,6 +72,8 @@ private:
 	static FResult Fail(const FString& InError);
 	static FResult Ok(URigMapperDefinitionEditorGraphNode* InNode, const FString& InStatus);
 	static URigMapperDefinitionEditorGraph* PrepareWrite(URigMapperDefinition* InDefinition, FResult& OutFailure);
+	/** As PrepareWrite, but fails instead of creating a graph: for edits of a comment, which only an existing graph holds. */
+	static URigMapperDefinitionEditorGraph* PrepareCommentWrite(URigMapperDefinition* InDefinition, FResult& OutFailure);
 	static URigMapperDefinitionEditorGraphNode* FindNodeExact(URigMapperDefinitionEditorGraph& InGraph,
 		const FString& InName, FString& OutError);
 	/** Connection sources: feature/input namespace only (outputs have no output pin). */
@@ -75,4 +83,5 @@ private:
 	static URigMapperDefinitionEditorGraphNode* FindDestinationNode(URigMapperDefinitionEditorGraph& InGraph,
 		const FString& InName, FString& OutError);
 	static void Notify(URigMapperDefinitionEditorGraph& InGraph);
+	static UEdGraphNode_Comment* FindComment(URigMapperDefinitionEditorGraph& InGraph, const FGuid& InGuid, FString& OutError);
 };

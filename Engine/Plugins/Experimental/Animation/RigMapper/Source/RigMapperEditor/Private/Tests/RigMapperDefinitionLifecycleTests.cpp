@@ -6,6 +6,7 @@
 
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
+#include "EdGraphNode_Comment.h"
 #include "Engine/SkeletalMesh.h"
 #include "HAL/FileManager.h"
 #include "Misc/Guid.h"
@@ -13,10 +14,13 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "RigMapperDefinition.h"
+#include "RigMapperAssetService.h"
 #include "RigMapperDefinitionService.h"
 #include "RigMapperEditorGraphUtils.h"
+#include "RigMapperGraphService.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraph.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraphNode.h"
+#include "ScopedTransaction.h"
 #include "UObject/Linker.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
@@ -46,6 +50,22 @@ namespace UE::RigMapper::EditorGraph::Tests::Lifecycle
 		Definition->Features.WeightedSums.Add(Blend);
 		Definition->Outputs.Add(TEXT("TargetBlend"), TEXT("Blend"));
 		return Definition;
+	}
+
+	/** MakeDefinition's objects are standalone; release them so repeated runs do not accumulate them. */
+	static void DiscardTestPackages(const TArray<UPackage*>& InPackages)
+	{
+		for (UPackage* Package : InPackages)
+		{
+			ForEachObjectWithPackage(Package, [](UObject* Object)
+			{
+				Object->ClearFlags(RF_Standalone);
+				return true;
+			}, EGetObjectsFlags::None);
+			Package->ClearFlags(RF_Standalone);
+			Package->MarkAsGarbage();
+		}
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 	}
 }
 
@@ -165,6 +185,326 @@ bool FRigMapperDefinitionSyncConflictTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("A conflicting save keeps the external definition edit"), Definition->Inputs.Contains(TEXT("ExternalInput")));
 	TestFalse(TEXT("A conflicting save does not apply the unapplied graph over it"), Definition->Inputs.Contains(TEXT("ArtistInput")));
 	TestNotNull(TEXT("A conflicting save keeps the unapplied artist node"), Graph->FindFeatureNodeByName(TEXT("ArtistInput")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperDefinitionResolveSyncConflictTest,
+	"RigMapper.DefinitionLifecycle.ResolveSyncConflict",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperDefinitionResolveSyncConflictTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::RigMapper::EditorGraph::Tests::Lifecycle;
+	if (!GEditor || GEditor->IsTransactionActive())
+	{
+		AddWarning(TEXT("SKIPPED conflict resolution coverage: an idle editor is required."));
+		return true;
+	}
+
+	TStrongObjectPtr<UTransactor> PreviousTransactor(GEditor->Trans);
+	TStrongObjectPtr<UTransBuffer> PrivateBuffer(NewObject<UTransBuffer>());
+	PrivateBuffer->Initialize(4 * 1024 * 1024);
+	GEditor->Trans = PrivateBuffer.Get();
+	ON_SCOPE_EXIT
+	{
+		PrivateBuffer->Reset(FText::FromString(TEXT("Conflict resolution test")));
+		GEditor->Trans = PreviousTransactor.Get();
+	};
+	TArray<UPackage*> TestPackages;
+	ON_SCOPE_EXIT
+	{
+		// Released first, so the collection inside DiscardTestPackages can reclaim what its transactions hold.
+		PrivateBuffer->Reset(FText::FromString(TEXT("Conflict resolution test")));
+		DiscardTestPackages(TestPackages);
+	};
+
+	// Same conflict shape as SyncConflict: an unapplied artist input, then an external definition input.
+	const auto MakeConflict = [this, &TestPackages](const TCHAR* InSuffix, URigMapperDefinitionEditorGraph*& OutGraph)
+	{
+		UPackage* Package = CreatePackage(*(TestRoot + TEXT("/RM_Resolve") + InSuffix + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+		TestPackages.Add(Package);
+		URigMapperDefinition* Definition = MakeDefinition(Package);
+		OutGraph = UE::RigMapper::EditorGraph::GetOrCreateInitializedGraph(Definition);
+		TestFalse(TEXT("A fresh graph has nothing to resolve"),
+			URigMapperAssetService::ResolveSyncConflict(Definition, ERigMapperScriptConflictResolution::KeepGraph).bSucceeded);
+		OutGraph->CreateGraphNode(ERigMapperFeatureType::Input, nullptr, FVector2f::ZeroVector, false, TEXT("ArtistInput"));
+		Definition->Inputs.Add(TEXT("ExternalInput"));
+		TestTrue(TEXT("The fixture is in conflict"), URigMapperDefinitionService::GetDocument(Definition).bInSyncConflict);
+		return Definition;
+	};
+
+	URigMapperDefinitionEditorGraph* KeepGraphGraph = nullptr;
+	URigMapperDefinition* KeepGraphDefinition = MakeConflict(TEXT("Graph_"), KeepGraphGraph);
+
+	// A decision read before either side changed again must not discard the newer content it never saw.
+	const int64 DefinitionStaleStamp = URigMapperDefinitionService::GetDocument(KeepGraphDefinition).ConflictStamp;
+	TestNotEqual(TEXT("A conflict reports a stamp"), DefinitionStaleStamp, static_cast<int64>(INDEX_NONE));
+	// AI tools pass the stamp back as a JSON number, which is a double.
+	TestEqual(TEXT("The stamp survives a round trip through double"),
+		static_cast<int64>(static_cast<double>(DefinitionStaleStamp)), DefinitionStaleStamp);
+	KeepGraphDefinition->Inputs.Add(TEXT("LaterExternalInput"));
+	TestFalse(TEXT("A stamp read before a later definition change is refused"),
+		URigMapperAssetService::ResolveSyncConflict(KeepGraphDefinition, ERigMapperScriptConflictResolution::KeepGraph,
+			DefinitionStaleStamp).bSucceeded);
+	TestTrue(TEXT("The refused resolution keeps the later definition change"),
+		KeepGraphDefinition->Inputs.Contains(TEXT("LaterExternalInput")));
+	const int64 GraphStaleStamp = URigMapperDefinitionService::GetDocument(KeepGraphDefinition).ConflictStamp;
+	TestNotEqual(TEXT("A definition change moves the stamp"), GraphStaleStamp, DefinitionStaleStamp);
+	KeepGraphGraph->CreateGraphNode(ERigMapperFeatureType::Input, nullptr, FVector2f::ZeroVector, false, TEXT("LaterArtistInput"));
+	TestFalse(TEXT("A stamp read before a later graph edit is refused"),
+		URigMapperAssetService::ResolveSyncConflict(KeepGraphDefinition, ERigMapperScriptConflictResolution::KeepDefinition,
+			GraphStaleStamp).bSucceeded);
+	TestNotNull(TEXT("The refused resolution keeps the later graph edit"), KeepGraphGraph->FindFeatureNodeByName(TEXT("LaterArtistInput")));
+
+	// Compiling skips a weighted input with no name, but KeepDefinition would still discard its weight.
+	URigMapperDefinitionEditorGraphNode_WeightedSum* UnnamedDriverNode = Cast<URigMapperDefinitionEditorGraphNode_WeightedSum>(
+		KeepGraphGraph->CreateGraphNode(ERigMapperFeatureType::WeightedSum, nullptr, FVector2f::ZeroVector, false, TEXT("UnnamedDriver")));
+	if (TestNotNull(TEXT("The weighted sum node was created"), UnnamedDriverNode))
+	{
+		UnnamedDriverNode->WeightedInputs.Add(FRigMapperWsInput(FString(), 1.0));
+		const int64 BeforeWeightEdit = URigMapperDefinitionService::GetDocument(KeepGraphDefinition).ConflictStamp;
+		UnnamedDriverNode->WeightedInputs.Last().Weight = 2.0;
+		TestNotEqual(TEXT("An unnamed input's weight edit moves the stamp"),
+			URigMapperDefinitionService::GetDocument(KeepGraphDefinition).ConflictStamp, BeforeWeightEdit);
+		TestFalse(TEXT("A stamp read before an unnamed input's weight edit is refused"),
+			URigMapperAssetService::ResolveSyncConflict(KeepGraphDefinition, ERigMapperScriptConflictResolution::KeepDefinition,
+				BeforeWeightEdit).bSucceeded);
+		// KeepDefinition recreates the nodes, so it would discard a move as well.
+		const int64 BeforeMove = URigMapperDefinitionService::GetDocument(KeepGraphDefinition).ConflictStamp;
+		UnnamedDriverNode->NodePosX += 100;
+		TestNotEqual(TEXT("A node move moves the stamp"),
+			URigMapperDefinitionService::GetDocument(KeepGraphDefinition).ConflictStamp, BeforeMove);
+		// Nor does it keep a node's comment bubble, which is no editable property.
+		const int64 BeforeBubbleEdit = URigMapperDefinitionService::GetDocument(KeepGraphDefinition).ConflictStamp;
+		UnnamedDriverNode->NodeComment = TEXT("Bubble");
+		TestNotEqual(TEXT("A comment bubble edit moves the stamp"),
+			URigMapperDefinitionService::GetDocument(KeepGraphDefinition).ConflictStamp, BeforeBubbleEdit);
+		// KeepDefinition refits a comment around the recreated nodes, discarding a box edit. The editor resizes a
+		// box during a conflict; the graph service refuses edits then, so the comment is added directly.
+		UEdGraphNode_Comment* Comment = NewObject<UEdGraphNode_Comment>(KeepGraphGraph);
+		KeepGraphGraph->AddNode(Comment, false, false);
+		const int64 BeforeResize = URigMapperDefinitionService::GetDocument(KeepGraphDefinition).ConflictStamp;
+		Comment->NodeWidth += 100;
+		TestNotEqual(TEXT("A comment resize moves the stamp"),
+			URigMapperDefinitionService::GetDocument(KeepGraphDefinition).ConflictStamp, BeforeResize);
+	}
+
+	// The JSON form leaves out a disabled bound, but KeepGraph would still overwrite it.
+	FRigMapperWsFeature& Bounded = KeepGraphDefinition->Features.WeightedSums.Add_GetRef(FRigMapperWsFeature(TEXT("BoundedSum")));
+	Bounded.Inputs.Add(TEXT("ExternalInput"), 1.0);
+	const int64 BeforeBoundEdit = URigMapperDefinitionService::GetDocument(KeepGraphDefinition).ConflictStamp;
+	KeepGraphDefinition->Features.WeightedSums.Last().Range.LowerBound = -0.5;
+	TestNotEqual(TEXT("A disabled bound edit moves the stamp"),
+		URigMapperDefinitionService::GetDocument(KeepGraphDefinition).ConflictStamp, BeforeBoundEdit);
+
+	// As a live anim node would see it, so only a cleared validated state makes it rebuild.
+	KeepGraphDefinition->bValidated = true;
+	const uint32 RevisionBeforeKeepGraph = KeepGraphDefinition->GetCacheRevision();
+	const FRigMapperScriptAssetInfo KeptGraph = URigMapperAssetService::ResolveSyncConflict(KeepGraphDefinition,
+		ERigMapperScriptConflictResolution::KeepGraph, URigMapperDefinitionService::GetDocument(KeepGraphDefinition).ConflictStamp);
+	TestTrue(*FString::Printf(TEXT("KeepGraph succeeds: %s"), *KeptGraph.Status), KeptGraph.bSucceeded);
+	TestTrue(TEXT("KeepGraph writes the artist input"), KeepGraphDefinition->Inputs.Contains(TEXT("ArtistInput")));
+	TestFalse(TEXT("KeepGraph drops the external input"), KeepGraphDefinition->Inputs.Contains(TEXT("ExternalInput")));
+	TestFalse(TEXT("KeepGraph leaves no conflict"), KeepGraphGraph->HasSyncConflictWithDefinition());
+	TestFalse(TEXT("KeepGraph leaves no unapplied edits"), KeepGraphGraph->IsDefinitionOutOfSync());
+	TestEqual(TEXT("No conflict reports no stamp"), URigMapperDefinitionService::GetDocument(KeepGraphDefinition).ConflictStamp,
+		static_cast<int64>(INDEX_NONE));
+	TestTrue(TEXT("KeepGraph leaves the package dirty to save"), KeepGraphDefinition->GetPackage()->IsDirty());
+	TestFalse(TEXT("KeepGraph clears the validated state so anim nodes rebuild"), KeepGraphDefinition->WasDefinitionValidated());
+	// A save validates again before an anim node may update; the revision still tells the node to rebuild.
+	TestNotEqual(TEXT("KeepGraph advances the cache revision"), KeepGraphDefinition->GetCacheRevision(), RevisionBeforeKeepGraph);
+
+	// An undoable external edit, then KeepGraph: undoing that edit restores definition content that never held the
+	// kept graph's edits. A clean graph must not be rebuilt from it, or the kept edits would be lost.
+	URigMapperDefinitionEditorGraph* UndoKeepGraphGraph = nullptr;
+	URigMapperDefinition* UndoKeepGraphDefinition = MakeConflict(TEXT("GraphUndo_"), UndoKeepGraphGraph);
+	{
+		const FScopedTransaction Transaction(FText::FromString(TEXT("External edit before resolution")));
+		UndoKeepGraphDefinition->Modify();
+		UndoKeepGraphDefinition->Inputs.Add(TEXT("UndoableExternalInput"));
+	}
+	TestTrue(TEXT("KeepGraph after an undoable external edit succeeds"),
+		URigMapperAssetService::ResolveSyncConflict(UndoKeepGraphDefinition, ERigMapperScriptConflictResolution::KeepGraph).bSucceeded);
+	TestTrue(TEXT("The external edit can be undone"), PrivateBuffer->Undo());
+	TestFalse(TEXT("The undone definition lacks the kept artist input"), UndoKeepGraphDefinition->Inputs.Contains(TEXT("ArtistInput")));
+	TestTrue(TEXT("Undoing an edit from before KeepGraph reports a conflict"), UndoKeepGraphGraph->HasSyncConflictWithDefinition());
+	URigMapperDefinitionService::ListNodes(UndoKeepGraphDefinition, FString());
+	TestNotNull(TEXT("A read does not rebuild the kept graph from the undone definition"),
+		UndoKeepGraphGraph->FindFeatureNodeByName(TEXT("ArtistInput")));
+	TestFalse(TEXT("A save refuses the undone definition while in conflict"), URigMapperAssetService::SaveDefinition(UndoKeepGraphDefinition).bSucceeded);
+	// The pre-save hook keeps the conflict in the saved flag; a redo that restores the kept definition must clear it.
+	UndoKeepGraphGraph->RecordRestoredDefinitionConflict();
+	TestTrue(TEXT("The external edit can be redone"), PrivateBuffer->Redo());
+	// With no editor open, the next read is what notices.
+	URigMapperDefinitionService::ListNodes(UndoKeepGraphDefinition, FString());
+	TestFalse(TEXT("Redoing back to the kept definition leaves no conflict"), UndoKeepGraphGraph->HasSyncConflictWithDefinition());
+	TestFalse(TEXT("Redoing back to the kept definition clears the recorded conflict"), UndoKeepGraphGraph->IsDefinitionOutOfSync());
+	TestTrue(TEXT("The external edit can be undone again"), PrivateBuffer->Undo());
+	TestTrue(TEXT("KeepGraph resolves it again"),
+		URigMapperAssetService::ResolveSyncConflict(UndoKeepGraphDefinition, ERigMapperScriptConflictResolution::KeepGraph).bSucceeded);
+	TestTrue(TEXT("Keeping the graph again writes the artist input"), UndoKeepGraphDefinition->Inputs.Contains(TEXT("ArtistInput")));
+	TestFalse(TEXT("No conflict is left"), UndoKeepGraphGraph->HasSyncConflictWithDefinition());
+
+	URigMapperDefinitionEditorGraph* KeepDefinitionGraph = nullptr;
+	URigMapperDefinition* KeepDefinitionDefinition = MakeConflict(TEXT("Definition_"), KeepDefinitionGraph);
+	{
+		const FScopedTransaction Transaction(FText::FromString(TEXT("Artist edit before resolution")));
+		KeepDefinitionGraph->Modify();
+		KeepDefinitionGraph->CreateGraphNode(ERigMapperFeatureType::Input, nullptr, FVector2f::ZeroVector, false, TEXT("UndoableArtistInput"));
+	}
+	TestFalse(TEXT("An unknown resolution is rejected"), URigMapperAssetService::ResolveSyncConflict(
+		KeepDefinitionDefinition, static_cast<ERigMapperScriptConflictResolution>(2)).bSucceeded);
+	TestNotNull(TEXT("An unknown resolution keeps the artist node"), KeepDefinitionGraph->FindFeatureNodeByName(TEXT("ArtistInput")));
+	const int32 QueueLengthBeforeResolution = PrivateBuffer->GetQueueLength();
+	// As a live anim node would see it: KeepDefinition must clear it, or a save would skip validating the kept content.
+	KeepDefinitionDefinition->bValidated = true;
+	FRigMapperScriptAssetInfo KeptDefinition;
+	{
+		// Script can run inside an editor transaction, which must not record the rebuild either.
+		const FScopedTransaction Enclosing(FText::FromString(TEXT("Script transaction around the resolution")));
+		KeptDefinition = URigMapperAssetService::ResolveSyncConflict(KeepDefinitionDefinition, ERigMapperScriptConflictResolution::KeepDefinition);
+	}
+	TestTrue(*FString::Printf(TEXT("KeepDefinition succeeds: %s"), *KeptDefinition.Status), KeptDefinition.bSucceeded);
+	TestTrue(TEXT("KeepDefinition keeps the external input"), KeepDefinitionDefinition->Inputs.Contains(TEXT("ExternalInput")));
+	TestNotNull(TEXT("KeepDefinition adopts the external input in the graph"), KeepDefinitionGraph->FindFeatureNodeByName(TEXT("ExternalInput")));
+	TestNull(TEXT("KeepDefinition discards the artist node"), KeepDefinitionGraph->FindFeatureNodeByName(TEXT("ArtistInput")));
+	TestFalse(TEXT("KeepDefinition leaves no conflict"), KeepDefinitionGraph->HasSyncConflictWithDefinition());
+	TestFalse(TEXT("KeepDefinition clears the validated state"), KeepDefinitionDefinition->WasDefinitionValidated());
+	// Undo would restore both sides while the out-of-transaction sync baseline reported them in sync.
+	// The enclosing transaction recorded nothing, so the buffer drops it.
+	TestEqual(TEXT("Resolutions do not enter undo"), PrivateBuffer->GetQueueLength(), QueueLengthBeforeResolution);
+
+	// That undo still holds the pre-resolution graph; restoring it must not leave edits a save would apply.
+	// The private buffer directly: the editor's undo first commits any pending widget edit into it.
+	TestTrue(TEXT("The artist edit can be undone"), PrivateBuffer->Undo());
+	TestTrue(TEXT("Undoing an edit from before KeepDefinition reports a conflict"),
+		KeepDefinitionGraph->HasSyncConflictWithDefinition());
+	TestFalse(TEXT("A save does not apply the restored graph"), URigMapperAssetService::SaveDefinition(KeepDefinitionDefinition).bSucceeded);
+	TestTrue(TEXT("The definition keeps the external input"), KeepDefinitionDefinition->Inputs.Contains(TEXT("ExternalInput")));
+
+	// Pins sharing a driver compile to their summed weight, which can equal the definition's. An undo that recomputes
+	// the sync state must not then report unapplied work holding them as applied, or a rebuild would discard them.
+	UPackage* SplitPackage = CreatePackage(*(TestRoot + TEXT("/RM_ResolveSplit_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+	TestPackages.Add(SplitPackage);
+	URigMapperDefinition* SplitDefinition = MakeDefinition(SplitPackage);
+	URigMapperDefinitionEditorGraph* SplitGraph = UE::RigMapper::EditorGraph::GetOrCreateInitializedGraph(SplitDefinition);
+	URigMapperDefinitionEditorGraphNode_WeightedSum* SplitBlend = SplitGraph
+		? Cast<URigMapperDefinitionEditorGraphNode_WeightedSum>(SplitGraph->FindFeatureNodeByName(TEXT("Blend")))
+		: nullptr;
+	TestNotNull(TEXT("The split fixture has a Blend node"), SplitBlend);
+	if (SplitGraph && SplitBlend)
+	{
+		SplitBlend->WeightedInputs = { FRigMapperWsInput(TEXT("SourceA"), 0.5), FRigMapperWsInput(TEXT("SourceA"), 0.5) };
+		// Any graph edit reports unapplied work; removing the node again leaves only the split pins differing.
+		URigMapperDefinitionEditorGraphNode* Extra = SplitGraph->CreateGraphNode(ERigMapperFeatureType::Input, nullptr,
+			FVector2f::ZeroVector, false, TEXT("SplitExtra"));
+		SplitGraph->RemoveNodes({ Extra });
+		TestTrue(TEXT("The split graph holds unapplied work"), SplitGraph->IsDefinitionOutOfSync());
+		const FRigMapperScriptGraphEditResult Added = URigMapperGraphService::AddComment(SplitDefinition, TEXT("Split"), { TEXT("Blend") });
+		if (TestTrue(*FString::Printf(TEXT("AddComment succeeds: %s"), *Added.Status), Added.bSucceeded))
+		{
+			TestTrue(TEXT("RemoveComment succeeds"), URigMapperGraphService::RemoveComment(SplitDefinition, Added.AffectedNodeGuid).bSucceeded);
+			TestTrue(TEXT("The comment removal can be undone"), PrivateBuffer->Undo());
+			TestTrue(TEXT("Undo keeps the split pins reported as unapplied work"), SplitGraph->IsDefinitionOutOfSync());
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperDefinitionScriptPatchBatchTest,
+	"RigMapper.DefinitionLifecycle.ScriptPatchBatch",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperDefinitionScriptPatchBatchTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::RigMapper::EditorGraph::Tests::Lifecycle;
+	if (!GEditor || GEditor->IsTransactionActive())
+	{
+		AddWarning(TEXT("SKIPPED patch batch coverage: an idle editor is required."));
+		return true;
+	}
+	// A successful batch transacts; keep it out of the editor's undo history.
+	const TStrongObjectPtr<UTransactor> PreviousTransactor(GEditor->Trans);
+	const TStrongObjectPtr<UTransBuffer> PrivateBuffer(NewObject<UTransBuffer>());
+	PrivateBuffer->Initialize(4 * 1024 * 1024);
+	GEditor->Trans = PrivateBuffer.Get();
+	ON_SCOPE_EXIT
+	{
+		PrivateBuffer->Reset(FText::FromString(TEXT("Patch batch test")));
+		GEditor->Trans = PreviousTransactor.Get();
+	};
+
+	const auto MakeWeightPatch = [](double InWeight)
+	{
+		FRigMapperGraphPatch Patch;
+		Patch.Op = ERigMapperGraphPatchOp::SetNodeWeight;
+		Patch.NodeName = TEXT("Blend");
+		Patch.InputWeights.Add(TEXT("SourceA"), InWeight);
+		return Patch;
+	};
+	const auto GetBlendWeight = [](const URigMapperDefinition* InDefinition)
+	{
+		const FRigMapperWsFeature* Blend = InDefinition->Features.WeightedSums.FindByPredicate([](const FRigMapperWsFeature& Feature)
+		{
+			return Feature.Name == TEXT("Blend");
+		});
+		const double* Weight = Blend ? Blend->Inputs.Find(TEXT("SourceA")) : nullptr;
+		return Weight ? *Weight : -1.0;
+	};
+
+	TestFalse(TEXT("A batch without a definition is refused"),
+		URigMapperGraphService::ApplyPatchBatch(nullptr, FRigMapperGraphPatchBatch()).bSucceeded);
+
+	UPackage* Package = CreatePackage(*(TestRoot + TEXT("/RM_ScriptBatch_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+	ON_SCOPE_EXIT
+	{
+		// Released first, so the collection inside DiscardTestPackages can reclaim what the batch transaction holds.
+		PrivateBuffer->Reset(FText::FromString(TEXT("Patch batch test")));
+		DiscardTestPackages({ Package });
+	};
+	URigMapperDefinition* Definition = MakeDefinition(Package);
+	FRigMapperGraphPatchBatch Batch;
+	Batch.Patches.Add(MakeWeightPatch(0.5));
+	const uint32 RevisionBeforeBatch = Definition->GetCacheRevision();
+	const FRigMapperGraphPatchBatchResult Applied = URigMapperGraphService::ApplyPatchBatch(Definition, Batch);
+	TestTrue(*FString::Printf(TEXT("A headless batch applies: %s"), *Applied.ToString()), Applied.bSucceeded);
+	TestEqual(TEXT("The headless batch edits the definition"), GetBlendWeight(Definition), 0.5);
+	// The batch leaves the definition validated, so live anim nodes rely on the revision to rebuild.
+	TestNotEqual(TEXT("The headless batch advances the cache revision"), Definition->GetCacheRevision(), RevisionBeforeBatch);
+
+	FRigMapperGraphPatch Rejected = MakeWeightPatch(0.9);
+	Rejected.NodeName = TEXT("Missing");
+	Batch.Patches = { MakeWeightPatch(0.75), Rejected };
+	Batch.bStopOnFirstFailure = false;
+	const FRigMapperGraphPatchBatchResult RejectedBatch = URigMapperGraphService::ApplyPatchBatch(Definition, Batch);
+	TestFalse(TEXT("A batch with a failing patch is rejected"), RejectedBatch.bSucceeded);
+	TestEqual(TEXT("Every attempted patch is reported"), RejectedBatch.Results.Num(), 2);
+	TestEqual(TEXT("A rejected batch changes nothing"), GetBlendWeight(Definition), 0.5);
+
+	URigMapperDefinitionEditorGraph* Graph = UE::RigMapper::EditorGraph::GetOrCreateInitializedGraph(Definition);
+	Graph->CreateGraphNode(ERigMapperFeatureType::Input, nullptr, FVector2f::ZeroVector, false, TEXT("ArtistInput"));
+	Definition->Inputs.Add(TEXT("ExternalInput"));
+	Batch.Patches = { MakeWeightPatch(0.25) };
+	const FRigMapperGraphPatchBatchResult Conflicted = URigMapperGraphService::ApplyPatchBatch(Definition, Batch);
+	TestFalse(TEXT("A batch is refused during a sync conflict"), Conflicted.bSucceeded);
+	FString Messages;
+	for (const FRigMapperValidationMessage& Message : Conflicted.Validation.Messages)
+	{
+		Messages += Message.Message + TEXT(" | ");
+	}
+	for (const FRigMapperGraphPatchResult& Result : Conflicted.Results)
+	{
+		for (const FRigMapperValidationMessage& Message : Result.Validation.Messages)
+		{
+			Messages += Message.Message + TEXT(" | ");
+		}
+	}
+	TestTrue(*FString::Printf(TEXT("The refusal points at conflict resolution: %s"), *Messages),
+		Conflicted.Validation.Messages.ContainsByPredicate([](const FRigMapperValidationMessage& Message)
+		{
+			return Message.Message.Contains(TEXT("ResolveSyncConflict"));
+		}));
+	TestEqual(TEXT("A refused batch changes nothing"), GetBlendWeight(Definition), 0.5);
 	return true;
 }
 
@@ -376,6 +716,81 @@ bool FRigMapperDefinitionPreviewMeshReferencesTest::RunTest(const FString& Param
 		FindObject<USkeletalMesh>(nullptr, *SourcePath.ToString()));
 	TestNull(TEXT("Reloading the definition still does not load the target mesh"),
 		FindObject<USkeletalMesh>(nullptr, *TargetPath.ToString()));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperDefinitionDisabledBoundSyncTest,
+	"RigMapper.DefinitionLifecycle.DisabledBoundSync",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperDefinitionDisabledBoundSyncTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::RigMapper::EditorGraph::Tests::Lifecycle;
+	if (!GEditor || GEditor->IsTransactionActive())
+	{
+		AddWarning(TEXT("SKIPPED disabled bound sync coverage: an idle editor is required."));
+		return true;
+	}
+	// Graph initialization and edits call Modify; keep the fixture out of the user's undo history.
+	TStrongObjectPtr<UTransactor> PreviousTransactor(GEditor->Trans);
+	TStrongObjectPtr<UTransBuffer> PrivateBuffer(NewObject<UTransBuffer>());
+	PrivateBuffer->Initialize(4 * 1024 * 1024);
+	GEditor->Trans = PrivateBuffer.Get();
+	ON_SCOPE_EXIT
+	{
+		PrivateBuffer->Reset(FText::FromString(TEXT("Disabled bound sync test")));
+		GEditor->Trans = PreviousTransactor.Get();
+	};
+
+	// A disabled bound keeps its value in both the graph and the definition, though the JSON form leaves it out.
+	UPackage* Package = CreatePackage(*(TestRoot + TEXT("/RM_DisabledBound_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+	ON_SCOPE_EXIT
+	{
+		// The buffer's records would keep the fixture alive through the collection.
+		PrivateBuffer->Reset(FText::FromString(TEXT("Disabled bound sync test")));
+		DiscardTestPackages({ Package });
+	};
+	URigMapperDefinition* Definition = MakeDefinition(Package);
+	URigMapperDefinitionEditorGraph* Graph = UE::RigMapper::EditorGraph::GetOrCreateInitializedGraph(Definition, false);
+	if (!TestNotNull(TEXT("The graph is initialized"), Graph))
+	{
+		return false;
+	}
+	const auto GetBlendNode = [Graph]() -> URigMapperDefinitionEditorGraphNode_WeightedSum*
+	{
+		const TArray<URigMapperDefinitionEditorGraphNode*> Nodes = Graph->GetNodesByName({}, { TEXT("Blend") }, {}, {});
+		return Nodes.Num() == 1 ? Cast<URigMapperDefinitionEditorGraphNode_WeightedSum>(Nodes[0]) : nullptr;
+	};
+	URigMapperDefinitionEditorGraphNode_WeightedSum* BlendNode = GetBlendNode();
+	if (!TestNotNull(TEXT("The Blend node exists"), BlendNode))
+	{
+		return false;
+	}
+	Graph->RecomputeDefinitionOutOfSync();
+	TestFalse(TEXT("A freshly built graph matches its definition"), Graph->IsDefinitionOutOfSync());
+
+	BlendNode->Range.LowerBound = -0.5;
+	Graph->RecomputeDefinitionOutOfSync();
+	TestTrue(TEXT("A disabled bound edit in the graph is unapplied work"), Graph->IsDefinitionOutOfSync());
+	Graph->ApplyToDefinition();
+	TestEqual(TEXT("Applying writes the disabled bound"), Definition->Features.WeightedSums[0].Range.LowerBound, -0.5);
+	TestFalse(TEXT("The graph is applied"), Graph->IsDefinitionOutOfSync());
+
+	// With no unapplied graph work, a disabled bound changed outside the graph is taken into it.
+	Definition->Features.WeightedSums[0].Range.LowerBound = 0.25;
+	Graph->SyncGraphFromDefinition();
+	BlendNode = GetBlendNode();
+	if (TestNotNull(TEXT("The Blend node exists after the sync"), BlendNode))
+	{
+		TestEqual(TEXT("The sync takes the disabled bound into the graph"), BlendNode->Range.LowerBound, 0.25);
+
+		// With unapplied graph work, the same outside change is a conflict rather than silently overwritten.
+		BlendNode->Range.UpperBound = 0.75;
+		Graph->MarkDefinitionOutOfSync();
+		Definition->Features.WeightedSums[0].Range.LowerBound = 0.125;
+		TestTrue(TEXT("A disabled bound changed outside the graph conflicts with unapplied work"),
+			Graph->HasSyncConflictWithDefinition());
+	}
 	return true;
 }
 

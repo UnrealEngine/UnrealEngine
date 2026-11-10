@@ -44,6 +44,7 @@ namespace UE::RigMapper::AIToolTests::Private
 					{ TEXT("OpenDefinitionAtPath"), Write },
 					{ TEXT("CloseDefinition"), Write },
 					{ TEXT("SaveDefinition"), Execute },
+					{ TEXT("ResolveSyncConflict"), Write },
 					{ TEXT("DuplicateDefinition"), Write },
 					{ TEXT("DeleteDefinition"), Execute },
 				}
@@ -57,6 +58,8 @@ namespace UE::RigMapper::AIToolTests::Private
 					{ TEXT("ValidateDefinition"), Read },
 					{ TEXT("EvaluateDefinition"), Read },
 					{ TEXT("ListDefinitions"), Read },
+					{ TEXT("ValidateLinkedDefinitions"), Read },
+					{ TEXT("ListRigChannels"), Read },
 				}
 			},
 			{
@@ -76,11 +79,19 @@ namespace UE::RigMapper::AIToolTests::Private
 					{ TEXT("GetSelectedNodes"), Read },
 					{ TEXT("LayoutNodes"), Write },
 					{ TEXT("AddComment"), Write },
+					{ TEXT("ListComments"), Read },
+					{ TEXT("UpdateComment"), Write },
+					{ TEXT("RemoveComment"), Write },
+					{ TEXT("GetFocusState"), Read },
+					{ TEXT("ClearFocus"), Write },
+					{ TEXT("ApplyPatchBatch"), Write },
 					{ TEXT("GetPreviewState"), Read },
 					{ TEXT("SetPreviewAnimation"), Write },
 					{ TEXT("SetPreviewPlaying"), Write },
 					{ TEXT("SetPreviewPosition"), Write },
 					{ TEXT("SetPreviewIsolate"), Write },
+					{ TEXT("SetPreviewIsolateValue"), Write },
+					{ TEXT("RefreshPreview"), Write },
 				}
 			},
 			{
@@ -114,6 +125,7 @@ namespace UE::RigMapper::AIToolTests::Private
 					{ TEXT("RecallExample"), Write },
 					{ TEXT("StartNewMappingGroup"), Write },
 					{ TEXT("ReviewProposal"), Write },
+					{ TEXT("GetProposal"), Read },
 					{ TEXT("CommitProposal"), Write },
 					{ TEXT("SaveSession"), Execute },
 					{ TEXT("LoadSession"), Write },
@@ -268,7 +280,7 @@ bool FRigMapperAIToolSurfaceTest::RunTest(const FString& Parameters)
 		TestEqual(*FString::Printf(TEXT("%s exposes exactly the reviewed tools"), *ClassName), ToolCount, Expected.Tools.Num());
 		TotalToolCount += ToolCount;
 	}
-	TestEqual(TEXT("Total RigMapper AI tool count"), TotalToolCount, 66);
+	TestEqual(TEXT("Total RigMapper AI tool count"), TotalToolCount, 78);
 
 	// Defaults are part of the tool contract: the registry makes defaulted parameters optional.
 	const UFunction* CreateDefinition = URigMapperAssetService::StaticClass()->FindFunctionByName(TEXT("CreateDefinition"));

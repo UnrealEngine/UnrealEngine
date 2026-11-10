@@ -387,6 +387,18 @@ public:
 	UE_API FRigMapperScriptSessionInfo ReviewProposal(URigMapperDefinition* Definition, int64 ExpectedRevision = -1);
 
 	/**
+	 * The reviewed proposal as structured data: inputs, the features to add (weights, ranges, SDK keys) and
+	 * which feature drives each output. Read-only; bHasProposal is true once ReviewProposal built a proposal, even
+	 * when its comparison against the target then failed, and false again after any edit invalidates it. Only
+	 * bCanCommit says the review succeeded. Pass Revision to CommitProposal so a proposal read here cannot be
+	 * committed after the session changed.
+	 *
+	 * @param Definition The definition being authored.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "RigMapperAuthoring")
+	UE_API FRigMapperScriptProposalInfo GetProposal(URigMapperDefinition* Definition);
+
+	/**
 	 * Add the reviewed mapping to the definition's graph as one undo step. Rejected if the graph changed
 	 * since review. Does not save the definition asset.
 	 *

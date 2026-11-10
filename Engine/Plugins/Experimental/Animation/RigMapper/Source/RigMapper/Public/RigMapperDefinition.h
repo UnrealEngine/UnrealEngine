@@ -338,7 +338,7 @@ struct FRigMapperWsFeature : public FRigMapperFeature
 	GENERATED_BODY()
 
 public:
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category="Animation|Rig Mapper")
 	TMap<FString, double> Inputs;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Animation|Rig Mapper", meta=(DisplayPriority=1))
@@ -525,6 +525,15 @@ public:
 	/** Graph used by the definition editor. */
 	UPROPERTY()
 	TObjectPtr<UEdGraph> EditorGraph;
+
+	/**
+	 * Advanced, outside undo, each time the editor graph overwrites this definition to resolve a sync conflict.
+	 * Transactions still capture it, so undoing an edit made before that restores an older value: the editor
+	 * graph then knows the restored content predates the resolution and must not be rebuilt from it.
+	 * Transient: only compared within an editor session.
+	 */
+	UPROPERTY(Transient)
+	int32 EditorGraphKeepEpoch = 0;
 #endif
 	
 private:
@@ -586,6 +595,32 @@ private:
 	bool LoadNullOutputsFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject);
 	void SetDefinitionValid(bool bValid);
 
+public:
+	/**
+	 * Advances each time the definition is cleared from the rig mapper cache, which every content edit does,
+	 * including a JSON reload at runtime. Live anim nodes compare it to rebuild their mapping: the validated state
+	 * cannot tell them, as an edit can be validated again before the node next updates.
+	 */
+	uint32 GetCacheRevision() const
+	{
+		return CacheRevision;
+	}
+
+private:
+	friend class FRigMapperDefinitionsSingleton;
+	/** Mutable because the cache is cleared through const definitions. */
+	mutable uint32 CacheRevision = 0;
+	/**
+	 * Content hash at the last Validate, so validating unchanged content does not make anim nodes rebuild. Reset when
+	 * the cache is cleared, as the next compile may then come from other content. Mutable for that reason.
+	 */
+	mutable TOptional<uint32> ValidatedContentHash;
+	/**
+	 * Content hash the cached mapping was compiled from, as a direct edit can be compiled without being validated.
+	 * Validating other content then clears the cache. Editor only; mutable as it is set when compiling a const definition.
+	 */
+	mutable TOptional<uint32> CompiledContentHash;
+
 #if WITH_EDITOR
 public:
 	/**
@@ -640,7 +675,11 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category="Animation|Rig Mapper")
 	UE_API bool AreLinkedDefinitionsValid() const;
-	UE_API bool AreLinkedDefinitionsValid(FRigMapperValidationContext* OutContext) const;
+	/**
+	 * @param bForce Recheck every definition's content instead of trusting a definition that validated before.
+	 * @param bWarn Also report each definition's warnings, such as a high total weight.
+	 */
+	UE_API bool AreLinkedDefinitionsValid(FRigMapperValidationContext* OutContext, bool bForce = false, bool bWarn = false) const;
 
 	UE_API bool GetBakedInputRec(const FString& InputName, const int32 DefinitionIndex, FRigMapperFeature::FBakedInput& OutBakedInput, bool& bOutMissingIsNotNullOutput, FRigMapperValidationContext* OutContext);
 	/** Name of the baked copy of a source feature, kept distinct from the baked definition's raw input names. */
@@ -648,7 +687,30 @@ public:
 	UE_API void LogAll(const FRigMapperValidationContext& InContext) const;
 
 private:
+	bool GetBakedInputRecUncached(const FString& InputName, const int32 DefinitionIndex, FRigMapperFeature::FBakedInput& OutBakedInput, bool& bOutMissingIsNotNullOutput, FRigMapperValidationContext* OutContext);
 	bool AddBakedInputFeature(const TSharedPtr<FRigMapperFeature>& Feature) const;
+
+	struct FBakedInputMemo
+	{
+		bool bInProgress = true;
+		bool bBaked = false;
+		FRigMapperFeature::FBakedInput BakedInput;
+	};
+	/**
+	 * Each input the running BakeDefinitions has baked, by name and layer. A feature several drivers share is baked
+	 * once, and its sub-feature list holds each feature once, so baking stays polynomial in the size of the chain
+	 * instead of growing with the number of paths through it. Empty outside BakeDefinitions.
+	 */
+	TMap<TPair<FString, int32>, FBakedInputMemo> BakedInputMemos;
+	bool bBakingDefinitions = false;
+	/** Set when the running BakeDefinitions reaches an input that depends on itself; the whole bake then fails. */
+	bool bBakeFoundCycle = false;
+	/**
+	 * Set when the running BakeDefinitions reaches a product too large to flatten. Like a cycle it fails the whole bake:
+	 * a weighted sum skipping that product would bake into a mapping that silently differs.
+	 */
+	bool bBakeExceededOperandLimit = false;
+	friend struct FRigMapperMultiplyFeature;
 	
 	void AddBakedInputs(const TArray<FRigMapperFeature::FBakedInput>& BakedInputs, const TArray<int32>& BakedOutputIndices, const TArray<TPair<FString, FString>>& PairedOutputs) const;
 	// todo: helper functions to bake to new / existing asset

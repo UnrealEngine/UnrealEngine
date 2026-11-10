@@ -48,8 +48,15 @@ public:
 	bool CanCommitProposal() const;
 	bool IsShowingMapped() const;
 	const FString& GetStatus() const;
+	/** Targets compared and the largest difference of the last successful comparison; empty until one succeeds. */
+	FString GetComparisonSummary() const;
 	const FString& GetSessionFilename() const;
 	const FString& GetProposalSummary() const;
+	/** The reviewed proposal; meaningful only while HasProposal(). */
+	const FRigMapperPoseMappingProposal& GetProposal() const
+	{
+		return Proposal;
+	}
 	const FReadiness& GetReadiness() const;
 	/** Whether a multi-source blend rule can be selected for the current draft or recorded evidence. */
 	bool CanUseManualBlendWeights() const;
@@ -139,6 +146,7 @@ public:
 	FSimpleMulticastDelegate OnPlacementChanged;
 
 private:
+	static uint64 MakeSessionRevisionBase();
 	bool SetError(const FString& InError);
 	void NormalizeRuleForBlendEligibility();
 	void ClearExampleSelection();
@@ -186,6 +194,7 @@ private:
 	bool bHasProposal = false;
 	bool bShowingMapped = false;
 	bool bComparisonValid = false;
+	FString ComparisonSummary;
 	bool bClosed = false;
 	FRigMapperPoseSnapshot SourceRestNeutral;
 	FRigMapperPoseSnapshot TargetRestNeutral;
@@ -211,7 +220,8 @@ private:
 	mutable bool bChannelIndexValid = false;
 	mutable uint64 LastMissRebuildFrame = MAX_uint64;
 	uint32 ChannelRevision = 0;
-	uint64 Revision = 0;
+	/** Starts at a base no other session in this editor run uses, so a revision read from a closed session never matches. */
+	uint64 Revision = MakeSessionRevisionBase();
 	uint64 ConfigurationRevision = 0;
 	uint64 SourceSideRevision = 0;
 	uint64 TargetSideRevision = 0;

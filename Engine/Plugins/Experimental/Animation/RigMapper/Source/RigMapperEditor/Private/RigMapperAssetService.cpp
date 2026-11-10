@@ -186,9 +186,12 @@ namespace UE::RigMapper::AssetService::Private
 
 	static void DiscardUnappliedGraph(URigMapperDefinition* InDefinition)
 	{
-		if (URigMapperDefinitionEditorGraph* Graph = UE::RigMapper::EditorGraph::FindInitializedGraph(InDefinition))
+		// Only a graph with something to discard is rebuilt: the rebuild marks every earlier graph snapshot as
+		// predating it, so an unneeded one would make an ordinary later undo report a conflict.
+		URigMapperDefinitionEditorGraph* Graph = UE::RigMapper::EditorGraph::FindInitializedGraph(InDefinition);
+		if (Graph && (Graph->IsDefinitionOutOfSync() || Graph->HasSyncConflictWithDefinition()))
 		{
-			Graph->RebuildGraph();
+			Graph->RebuildGraphKeepingDefinition();
 		}
 	}
 
@@ -508,13 +511,25 @@ FRigMapperScriptAssetInfo URigMapperAssetService::SaveDefinition(URigMapperDefin
 		return Fail(Error);
 	}
 
+	bool bAppliedGraph = false;
 	if (URigMapperDefinitionEditorGraph* Graph = UE::RigMapper::EditorGraph::FindInitializedGraph(Definition))
 	{
 		if (Graph->IsDefinitionOutOfSync())
 		{
 			Graph->ApplyToDefinition();
 			Definition->InvalidateCache();
+			bAppliedGraph = true;
 		}
+	}
+	// Applying the graph rewrites the content without clearing an earlier validated state, so applied
+	// content is always validated again; otherwise invalid content could be saved as validated.
+	if (bAppliedGraph || !Definition->WasDefinitionValidated())
+	{
+		// As the editor's save does, so an edit that cleared the validated state (ResolveSyncConflict,
+		// a details edit) is not persisted unvalidated, which would rebuild anim nodes every update. The
+		// context only keeps the messages out of the log: ValidateDefinition reports them.
+		FRigMapperValidationContext Context;
+		Definition->Validate(&Context);
 	}
 
 	const FString Filename = FPackageName::LongPackageNameToFilename(Package->GetName(), FPackageName::GetAssetPackageExtension());
@@ -525,6 +540,58 @@ FRigMapperScriptAssetInfo URigMapperAssetService::SaveDefinition(URigMapperDefin
 		return Fail(FString::Printf(TEXT("Failed to save '%s'."), *Package->GetName()));
 	}
 	return MakeInfo(Definition, TEXT("Saved the definition package."));
+}
+
+FRigMapperScriptAssetInfo URigMapperAssetService::ResolveSyncConflict(URigMapperDefinition* Definition,
+	ERigMapperScriptConflictResolution Resolution, int64 ExpectedConflictStamp)
+{
+	using namespace UE::RigMapper::AssetService::Private;
+	if (!Definition)
+	{
+		return Fail(TEXT("No RigMapper definition was given."));
+	}
+	// Script can pass any underlying value, and anything but KeepGraph would otherwise discard the graph's edits.
+	if (Resolution != ERigMapperScriptConflictResolution::KeepGraph && Resolution != ERigMapperScriptConflictResolution::KeepDefinition)
+	{
+		return Fail(FString::Printf(TEXT("Unknown conflict resolution %d."), static_cast<int32>(Resolution)));
+	}
+	URigMapperDefinitionEditorGraph* Graph = UE::RigMapper::EditorGraph::FindInitializedGraph(Definition);
+	if (!Graph || !Graph->HasSyncConflictWithDefinition())
+	{
+		return Fail(TEXT("There is no sync conflict to resolve: the graph and the definition have not both changed."));
+	}
+	if (ExpectedConflictStamp != INDEX_NONE && ExpectedConflictStamp != Graph->ComputeSyncConflictStamp())
+	{
+		return Fail(TEXT("The graph or the definition changed since ConflictStamp was read. Call GetDocument and decide again."));
+	}
+
+	// Not transacted, like applying on save and discarding on close: the graph's sync baseline is kept out
+	// of undo, so undoing a resolution would restore both sides but report them as in sync, and the next
+	// save or sync would then silently drop one of them. Graph node removal calls Modify, which an enclosing
+	// transaction would otherwise record.
+	TGuardValue<ITransaction*> NoUndo(GUndo, nullptr);
+	const bool bKeepGraph = Resolution == ERigMapperScriptConflictResolution::KeepGraph;
+	if (bKeepGraph)
+	{
+		Graph->ApplyToDefinitionKeepingGraph();
+		// Clears the validated state, not only the shared cache: anim nodes holding this definition rebuild
+		// their compiled mapping only when the pointer changes or the definition is unvalidated, so they
+		// would otherwise keep evaluating the pre-resolution content. SaveDefinition validates again.
+		Definition->BroadcastDefinitionModified();
+		Definition->MarkPackageDirty();
+	}
+	else
+	{
+		Graph->RebuildGraphKeepingDefinition();
+		// The graph is saved in the definition's package, and a rebuild that only adds nodes dirties nothing.
+		Definition->MarkPackageDirty();
+		// The definition is now authoritative, but script may have edited it without clearing anything. As for
+		// KeepGraph, clearing the validated state makes anim nodes rebuild from it and SaveDefinition validate it.
+		Definition->BroadcastDefinitionModified();
+	}
+	return MakeInfo(Definition, bKeepGraph
+		? TEXT("Kept the graph: its edits replaced the external definition change. Call SaveDefinition to persist.")
+		: TEXT("Kept the definition: the graph was rebuilt from it and its unapplied edits were discarded."));
 }
 
 FRigMapperScriptAssetInfo URigMapperAssetService::DuplicateDefinition(URigMapperDefinition* Definition, const FString& NewAssetPath)

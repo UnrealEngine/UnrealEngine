@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CrossRig/RigMapperCrossRigTypes.h"
 #include "RigMapperGraphScriptTypes.h"
 #include "ToolsetCore/ToolsetProvider.h"
 #include "UObject/Object.h"
@@ -108,16 +109,69 @@ public:
 	/**
 	 * Add a comment box, as one undo step. Visual only. With EncloseNames it is sized around those nodes;
 	 * otherwise it is placed at (X, Y) with the default size. Returns the comment's GUID in AffectedNodeGuid.
+	 * A comment encloses every node wholly inside its box, as the graph editor does; Status names any other
+	 * nodes the sized box also covers.
 	 *
 	 * @param Definition The definition whose graph to annotate.
 	 * @param Text Comment text; empty keeps the default.
-	 * @param EncloseNames Exact names of nodes to surround. Unknown names reject the call.
+	 * @param EncloseNames Exact names of nodes to surround. Unknown names reject the call; a name an input or
+	 *                     feature shares with an output surrounds both.
 	 * @param X Position when EncloseNames is empty; finite and within +/-16777216.
 	 * @param Y Position when EncloseNames is empty; finite and within +/-16777216.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperGraph")
 	static UE_API FRigMapperScriptGraphEditResult AddComment(URigMapperDefinition* Definition, const FString& Text,
 		const TArray<FString>& EncloseNames, double X = 0.0, double Y = 0.0);
+
+	/**
+	 * Every comment box of the definition's graph, with text, bounds and enclosed nodes: those wholly inside the
+	 * box, which the graph editor moves with it. Never creates a graph: a definition without one has no comments.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "RigMapperGraph")
+	static UE_API FRigMapperScriptCommentList ListComments(URigMapperDefinition* Definition);
+
+	/**
+	 * Change a comment's text, bounds or enclosed nodes, as one undo step. Visual only, like AddComment. Enclosing
+	 * nodes sizes the box around them; Status names any other nodes it also covers, which it then encloses too.
+	 *
+	 * @param Definition The definition whose graph to annotate.
+	 * @param CommentGuid From AddComment or ListComments.
+	 * @param Update Which fields to change; bounds and enclosed nodes are mutually exclusive.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperGraph")
+	static UE_API FRigMapperScriptGraphEditResult UpdateComment(URigMapperDefinition* Definition, const FGuid& CommentGuid,
+		const FRigMapperScriptCommentUpdate& Update);
+
+	/** Delete a comment box, as one undo step. The nodes it enclosed stay. Visual only, like AddComment. */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperGraph")
+	static UE_API FRigMapperScriptGraphEditResult RemoveComment(URigMapperDefinition* Definition, const FGuid& CommentGuid);
+
+	/** Whether the open editor is in Focus Connected Nodes mode (see FocusNode), and the nodes it shows. */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "RigMapperGraph")
+	static UE_API FRigMapperScriptFocusState GetFocusState(URigMapperDefinition* Definition);
+
+	/**
+	 * Leave Focus Connected Nodes mode in the open editor. Fails if the editor or its graph tab is not open;
+	 * succeeds when focus mode is already off.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperGraph")
+	static UE_API FRigMapperScriptFocusState ClearFocus(URigMapperDefinition* Definition);
+
+	/**
+	 * Apply several edits as one undo step. The whole batch is staged first: if any patch fails, nothing
+	 * changes and Results reports every attempted patch (all of them when bStopOnFirstFailure is false).
+	 * Rejections are returned in the result instead of raised, so those diagnostics reach the caller.
+	 * Refused while the definition and an unapplied graph conflict.
+	 * An editor graph without unapplied edits is first resynced with the definition, as every reader does, even if
+	 * the batch then fails: patches are staged from the graph, so a stale graph would revert external changes.
+	 *
+	 * With an editor graph only parameter edits are accepted (weights, ranges, SDK keys), preserving
+	 * unapplied work; use AddNode, Connect and the other verbs for structure. Without one the batch edits
+	 * the definition directly. A successful batch does not guarantee a valid definition; see
+	 * RigMapperDefinitionService.ValidateDefinition.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperGraph")
+	static UE_API FRigMapperGraphPatchBatchResult ApplyPatchBatch(URigMapperDefinition* Definition, const FRigMapperGraphPatchBatch& Batch);
 
 	/** Playback, isolate, setup warning and last evaluation statistics of the open definition editor's live preview. */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "RigMapperGraph")
@@ -146,6 +200,22 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperGraph")
 	static UE_API FRigMapperScriptPreviewInfo SetPreviewIsolate(URigMapperDefinition* Definition, bool bEnabled);
+
+	/**
+	 * Set the value isolate drives the selected inputs to, like the Preview tab's isolate slider. Allowed
+	 * while isolate is off; it applies the next time isolate is turned on.
+	 *
+	 * @param Value In [0,1].
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperGraph")
+	static UE_API FRigMapperScriptPreviewInfo SetPreviewIsolateValue(URigMapperDefinition* Definition, double Value);
+
+	/**
+	 * Recompile the preview from the current graph, like the Preview tab's Refresh button. Needed after edits
+	 * the preview does not track on its own, such as changing a node's parameters.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperGraph")
+	static UE_API FRigMapperScriptPreviewInfo RefreshPreview(URigMapperDefinition* Definition);
 };
 
 #undef UE_API

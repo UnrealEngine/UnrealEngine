@@ -111,6 +111,14 @@ public:
 	/** Moves and resizes a comment so it encloses the given nodes with padding and room for its title. */
 	static UE_API void FitCommentAroundNodes(UEdGraphNode_Comment* InCommentNode, const TArray<UEdGraphNode*>& InNodes);
 
+	/** A node's size in the graph: its widget's measured size when the graph is shown, else the size it stores. */
+	static UE_API FVector2D GetNodeSize(const UEdGraphNode& InNode);
+
+	/** Whether InNode lies wholly inside InComment: the nodes the graph editor moves with a dragged comment. */
+	static UE_API bool IsNodeUnderComment(const UEdGraphNode_Comment& InComment, const UEdGraphNode& InNode);
+	/** IsNodeUnderComment for InNode at InNodeSize rather than its measured size. */
+	static UE_API bool IsRectUnderComment(const UEdGraphNode_Comment& InComment, const UEdGraphNode& InNode, const FVector2D& InNodeSize);
+
 private:
 	/** The name of the owning node of the pin that is being dropped on another node during a drag-drop operation. Controlled by SupportsDropPinOnNode(). */
 	mutable FString PinBeingDroppedNodeName = TEXT("");

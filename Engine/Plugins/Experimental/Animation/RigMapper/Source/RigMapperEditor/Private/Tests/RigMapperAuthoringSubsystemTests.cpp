@@ -4,7 +4,9 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Animation/AnimCurveMetadata.h"
 #include "Animation/AnimInstance.h"
+#include "Animation/MirrorDataTable.h"
 #include "Animation/Skeleton.h"
 #include "CrossRig/RigMapperAuthoringSetupResolver.h"
 #include "CrossRig/RigMapperPoseAuthoringViewModel.h"
@@ -18,10 +20,13 @@
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
 #include "RigMapperDefinition.h"
+#include "RigMapperProcessor.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraph.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraphNode.h"
 #include "ScopedTransaction.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectIterator.h"
 
 #include <limits>
 
@@ -164,9 +169,15 @@ bool FRigMapperAuthoringSubsystemSessionTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Consented invalid load reports file failure, not discard refusal"),
 		!LoadFailed.bSucceeded && !LoadFailed.Status.Contains(TEXT("bDiscardExisting")));
 
+	const int64 RevisionBeforeClose = Subsystem->GetSession(Definition).Revision;
 	TestTrue(TEXT("A session no editor shows can be explicitly discarded and closed"), Subsystem->CloseSession(Definition, true));
 	TestFalse(TEXT("Reading after close does not reopen the session"), Subsystem->GetSession(Definition).bExists);
-	TestTrue(TEXT("A closed session is replaced only by explicit open"), Subsystem->OpenSession(Definition).bSucceeded);
+	const FRigMapperScriptSessionInfo ReopenedInfo = Subsystem->OpenSession(Definition);
+	TestTrue(TEXT("A closed session is replaced only by explicit open"), ReopenedInfo.bSucceeded);
+	// Otherwise a revision read from the closed session could be accepted by the new one once it reached that count.
+	TestTrue(TEXT("A reopened session's revisions do not reach the closed session's"), ReopenedInfo.Revision > RevisionBeforeClose);
+	TestEqual(TEXT("A revision from the closed session is rejected"),
+		Subsystem->StartNewMappingGroup(Definition, RevisionBeforeClose).bSucceeded, false);
 	const TSharedPtr<FRigMapperPoseAuthoringViewModel> Reopened = Subsystem->GetOrCreateSession(Definition);
 	TestTrue(TEXT("Explicit reopen creates a fresh session"), Reopened != First);
 	// Synthetic persisted evidence isolates the example-loss guard without loading real meshes or
@@ -643,6 +654,7 @@ bool FRigMapperAuthoringSubsystemPythonTest::RunTest(const FString& Parameters)
 		TEXT("RecallExample"),
 		TEXT("StartNewMappingGroup"),
 		TEXT("ReviewProposal"),
+		TEXT("GetProposal"),
 		TEXT("CommitProposal"),
 		TEXT("SaveSession"),
 		TEXT("LoadSession"),
@@ -697,6 +709,201 @@ bool FRigMapperAuthoringSubsystemRigSetupTest::RunTest(const FString& Parameters
 	Explicit.PostProcessAnimBlueprint = FSoftObjectPath(TEXT("/Game/Test/Explicit.Explicit"));
 	TestEqual(TEXT("A field the caller set is kept"),
 		Subsystem->ResolveRigSetup(Explicit).Settings.PostProcessAnimBlueprint.ToString(), Explicit.PostProcessAnimBlueprint.ToString());
+	return true;
+}
+
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperAuthoringSubsystemEndToEndTest,
+	"RigMapper.CrossRig.Authoring.Subsystem.EndToEnd",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperAuthoringSubsystemEndToEndTest::RunTest(const FString& Parameters)
+{
+	if (!GEditor)
+	{
+		AddWarning(TEXT("SKIPPED end-to-end session: GEditor is required."));
+		return true;
+	}
+	URigMapperAuthoringSubsystem* Subsystem = GEditor->GetEditorSubsystem<URigMapperAuthoringSubsystem>();
+	USkeletalMesh* SourceMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube"));
+	USkeletalMesh* TargetMesh = LoadObject<USkeletalMesh>(nullptr,
+		TEXT("/Engine/Tutorial/SubEditors/TutorialAssets/Character/TutorialTPP.TutorialTPP"));
+	if (!TestNotNull(TEXT("Authoring subsystem exists in the editor"), Subsystem)
+		|| !TestTrue(TEXT("Engine source mesh loads with a skeleton"), SourceMesh && SourceMesh->GetSkeleton())
+		|| !TestTrue(TEXT("Engine target mesh loads with a skeleton"), TargetMesh && TargetMesh->GetSkeleton()))
+	{
+		return false;
+	}
+
+	USkeleton* SourceSkeleton = SourceMesh->GetSkeleton();
+	USkeleton* TargetSkeleton = TargetMesh->GetSkeleton();
+	// A loaded mirror data table for either skeleton can add rows for the test curves that removing the curves
+	// does not take out again, so the test would leave that table changed.
+	for (TObjectIterator<UMirrorDataTable> It; It; ++It)
+	{
+		if (It->Skeleton == SourceSkeleton || It->Skeleton == TargetSkeleton)
+		{
+			AddWarning(FString::Printf(TEXT("SKIPPED end-to-end session: mirror data table %s uses an engine test skeleton."),
+				*It->GetPathName()));
+			return true;
+		}
+	}
+	if (GEditor->IsTransactionActive())
+	{
+		AddWarning(TEXT("SKIPPED end-to-end session: an idle editor is required."));
+		return true;
+	}
+	// The commit and the curve metadata removal both transact; keep them out of the interactive editor's undo
+	// history, where undoing would bring the test curves back onto the engine skeletons. The displaced buffer is
+	// no longer referenced by GEditor, so hold it until it is restored.
+	const TStrongObjectPtr<UTransactor> Previous(GEditor->Trans);
+	const TStrongObjectPtr<UTransBuffer> Buffer(NewObject<UTransBuffer>());
+	Buffer->Initialize(4 * 1024 * 1024);
+	GEditor->Trans = Buffer.Get();
+
+	// Raw-curve rigs expose the skeleton's curve metadata. The engine skeletons have none, so add it in memory and
+	// remove it again, leaving the packages as clean as they were.
+	const FString SourceCurve = TEXT("RigMapperTestSrcJawOpen");
+	const FString TargetCurve = TEXT("RigMapperTestTgtJawOpen");
+	const bool bSourceWasDirty = SourceSkeleton->GetPackage()->IsDirty();
+	const bool bTargetWasDirty = TargetSkeleton->GetPackage()->IsDirty();
+	// Only metadata this test added is removed; an existing entry is someone else's. Adding a curve also attaches a
+	// metadata object to a skeleton without one, which must be detached again.
+	const bool bSourceHadMetaData = SourceSkeleton->GetAssetUserData<UAnimCurveMetaData>() != nullptr;
+	const bool bTargetHadMetaData = TargetSkeleton->GetAssetUserData<UAnimCurveMetaData>() != nullptr;
+	const bool bAddedSourceCurve = SourceSkeleton->AddCurveMetaData(FName(*SourceCurve), false);
+	const bool bAddedTargetCurve = TargetSkeleton->AddCurveMetaData(FName(*TargetCurve), false);
+	URigMapperDefinition* Definition = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+	ON_SCOPE_EXIT
+	{
+		Subsystem->CloseSession(Definition, true);
+		if (bAddedSourceCurve)
+		{
+			SourceSkeleton->RemoveCurveMetaData(FName(*SourceCurve));
+		}
+		if (bAddedTargetCurve)
+		{
+			TargetSkeleton->RemoveCurveMetaData(FName(*TargetCurve));
+		}
+		if (!bSourceHadMetaData)
+		{
+			SourceSkeleton->RemoveUserDataOfClass(UAnimCurveMetaData::StaticClass());
+		}
+		if (!bTargetHadMetaData && TargetSkeleton != SourceSkeleton)
+		{
+			TargetSkeleton->RemoveUserDataOfClass(UAnimCurveMetaData::StaticClass());
+		}
+		SourceSkeleton->GetPackage()->SetDirtyFlag(bSourceWasDirty);
+		TargetSkeleton->GetPackage()->SetDirtyFlag(bTargetWasDirty);
+		GEditor->Trans = Previous.Get();
+		Buffer->Reset(NSLOCTEXT("RigMapperAuthoringSubsystemTests", "DiscardEndToEndUndo", "Discard test undo history"));
+	};
+
+	FRigMapperScriptRigSettings Source;
+	Source.Mesh = FSoftObjectPath(SourceMesh);
+	FRigMapperScriptRigSettings Target;
+	Target.Mesh = FSoftObjectPath(TargetMesh);
+	TestTrue(TEXT("Open the session"), Subsystem->OpenSession(Definition).bSucceeded);
+	const FRigMapperScriptSessionInfo Configured = Subsystem->ConfigureRigs(Definition, Source, Target, -1, true);
+	if (!TestTrue(*FString::Printf(TEXT("Raw-curve rigs configure: %s"), *Configured.Status), Configured.bSucceeded))
+	{
+		return false;
+	}
+	const auto HasChannel = [](const TArray<FRigMapperScriptChannelInfo>& Channels, const FString& Name)
+	{
+		return Channels.ContainsByPredicate([&Name](const FRigMapperScriptChannelInfo& Channel)
+		{
+			return Channel.Name == Name;
+		});
+	};
+	TestTrue(TEXT("The source lists the skeleton curve"), HasChannel(Subsystem->ListChannels(Definition, true), SourceCurve));
+	TestTrue(TEXT("The target lists the skeleton curve"), HasChannel(Subsystem->ListChannels(Definition, false), TargetCurve));
+
+	const auto MakeValue = [](const FString& Name, double Value)
+	{
+		FRigMapperScriptChannelValue ChannelValue;
+		ChannelValue.Name = Name;
+		ChannelValue.Value = Value;
+		return TArray<FRigMapperScriptChannelValue>({ ChannelValue });
+	};
+	// AddExample clears the selection for the next example, so each example selects its channels again.
+	const auto AddPosedExample = [&](const FString& Label, double SourceValue, double TargetValue)
+	{
+		Subsystem->SetChannelsIncluded(Definition, true, { SourceCurve }, true);
+		Subsystem->SetChannelsIncluded(Definition, false, { TargetCurve }, true);
+		TestTrue(*FString::Printf(TEXT("Pose the source for %s"), *Label),
+			Subsystem->SetChannelValues(Definition, true, MakeValue(SourceCurve, SourceValue)).bSucceeded);
+		TestTrue(*FString::Printf(TEXT("Pose the target for %s"), *Label),
+			Subsystem->SetChannelValues(Definition, false, MakeValue(TargetCurve, TargetValue)).bSucceeded);
+		return Subsystem->AddExample(Definition, Label);
+	};
+	TestTrue(TEXT("Set the mapping label"), Subsystem->SetMappingLabel(Definition, TEXT("Jaw")).bSucceeded);
+	TestTrue(TEXT("Add the first example"), AddPosedExample(TEXT("Open"), 1.0, 0.8).bSucceeded);
+	TestTrue(TEXT("Add a second example"), AddPosedExample(TEXT("Temp"), 0.5, 0.4).bSucceeded);
+	TestTrue(TEXT("Rename an example"), Subsystem->RenameExample(Definition, TEXT("Temp"), TEXT("Temp2")).bSucceeded);
+	const FRigMapperScriptSessionInfo Removed = Subsystem->RemoveExample(Definition, TEXT("Temp2"));
+	TestTrue(TEXT("Remove an example"), Removed.bSucceeded);
+	TestTrue(TEXT("Only the first example remains"), Removed.ExampleLabels == TArray<FString>({ TEXT("Open") }));
+	TestTrue(TEXT("Recall an example"), Subsystem->RecallExample(Definition, TEXT("Open")).bSucceeded);
+	TestFalse(TEXT("The neutral is locked while examples exist"), Subsystem->SetCurrentPoseAsNeutral(Definition).bSucceeded);
+	TestFalse(TEXT("A manual blend needs more than one source candidate"),
+		Subsystem->SetRule(Definition, ERigMapperScriptRule::CombinedExpression).bSucceeded);
+
+	TestFalse(TEXT("No proposal before review"), Subsystem->GetProposal(Definition).bHasProposal);
+	const FRigMapperScriptSessionInfo Reviewed = Subsystem->ReviewProposal(Definition);
+	TestTrue(*FString::Printf(TEXT("Review proposes a mapping: %s"), *Reviewed.Status), Reviewed.bSucceeded && Reviewed.bHasProposal);
+	const FRigMapperScriptProposalInfo Proposal = Subsystem->GetProposal(Definition);
+	TestTrue(*FString::Printf(TEXT("GetProposal returns the reviewed proposal: %s"), *Proposal.Status),
+		Proposal.bSucceeded && Proposal.bHasProposal);
+	TestTrue(TEXT("The proposal can be committed"), Proposal.bCanCommit);
+	TestEqual(TEXT("The proposal carries the session revision"), Proposal.Revision, Reviewed.Revision);
+	TestTrue(TEXT("The proposal has a mapping group"), Proposal.GroupId.IsValid());
+	TestTrue(TEXT("The proposal reads the source curve"), Proposal.Inputs.Contains(SourceCurve));
+	const FRigMapperScriptProposalOutput* ProposedOutput = Proposal.Outputs.FindByPredicate(
+		[&TargetCurve](const FRigMapperScriptProposalOutput& Output)
+		{
+			return Output.Output == TargetCurve;
+		});
+	if (TestNotNull(TEXT("The proposal drives the target curve"), ProposedOutput))
+	{
+		const FString& Driver = ProposedOutput->Driver;
+		const bool bDriverIsProposed = Proposal.Inputs.Contains(Driver)
+			|| Proposal.Features.WeightedSums.ContainsByPredicate([&Driver](const FRigMapperWsFeature& Feature)
+			{
+				return Feature.Name == Driver;
+			})
+			|| Proposal.Features.SDKs.ContainsByPredicate([&Driver](const FRigMapperSdkFeature& Feature)
+			{
+				return Feature.Name == Driver;
+			})
+			|| Proposal.Features.MathOps.ContainsByPredicate([&Driver](const FRigMapperMathFeature& Feature)
+			{
+				return Feature.Name == Driver;
+			});
+		TestTrue(*FString::Printf(TEXT("The target's driver '%s' is part of the proposal"), *Driver), bDriverIsProposed);
+	}
+	const FRigMapperScriptSessionInfo Committed = Subsystem->CommitProposal(Definition, true, Proposal.Revision);
+	TestTrue(*FString::Printf(TEXT("Commit succeeds: %s"), *Committed.Status), Committed.bSucceeded);
+	TestTrue(TEXT("The committed definition reads the source curve"), Definition->Inputs.Contains(SourceCurve));
+	TestTrue(TEXT("The committed definition drives the target curve"), Definition->Outputs.Contains(TargetCurve));
+	// A connected but wrong mapping would pass the checks above; it must reproduce the recorded example.
+	TestTrue(TEXT("The committed definition validates"), Definition->Validate());
+	FRigMapperProcessor Processor(Definition);
+	if (TestTrue(TEXT("The committed definition compiles"), Processor.IsValid()))
+	{
+		TArray<FName> OutputNames;
+		FRigMapperProcessor::FPoseValues OutputValues;
+		TestTrue(TEXT("The committed definition evaluates"),
+			Processor.EvaluateFrame({ FName(*SourceCurve) }, { 1.0f }, OutputNames, OutputValues));
+		const int32 TargetIndex = OutputNames.IndexOfByKey(FName(*TargetCurve));
+		if (TestTrue(TEXT("The evaluation outputs the target curve"), OutputValues.IsValidIndex(TargetIndex)
+			&& OutputValues[TargetIndex].IsSet()))
+		{
+			TestEqual(TEXT("The committed mapping reproduces the recorded example"), OutputValues[TargetIndex].GetValue(), 0.8f, 1.e-3f);
+		}
+	}
+	// The compiled mapping is cached by path, which would outlive this transient definition.
+	Definition->InvalidateCache();
 	return true;
 }
 

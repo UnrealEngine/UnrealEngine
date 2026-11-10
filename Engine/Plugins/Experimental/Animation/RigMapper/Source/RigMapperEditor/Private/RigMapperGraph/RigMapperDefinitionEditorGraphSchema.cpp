@@ -495,39 +495,16 @@ void URigMapperDefinitionEditorGraphSchema::FitCommentAroundNodes(UEdGraphNode_C
 		return;
 	}
 
-	// Get the live graph panel so we can query actual rendered widget sizes
-	SGraphPanel* GraphPanel = nullptr;
-	if (TSharedPtr<SGraphEditor> GraphEditor = SGraphEditor::FindGraphEditorForGraph(InCommentNode->GetGraph()))
-	{
-		GraphPanel = GraphEditor->GetGraphPanel();
-	}
-
 	FSlateRect Bounds(FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX);
 	for (UEdGraphNode* Node : InNodes)
 	{
 		const float NodeX = static_cast<float>(Node->NodePosX);
 		const float NodeY = static_cast<float>(Node->NodePosY);
-
-		// Prefer the actual rendered size from the Slate widget; fall back to the node's stored size.
-		// RigMapper nodes keep their size in Dimensions rather than NodeWidth/NodeHeight.
-		FVector2D NodeSize(
-			FMath::Max(Node->NodeWidth, 100),
-			FMath::Max(Node->NodeHeight, 50));
-		if (const URigMapperDefinitionEditorGraphNode* RigMapperNode = Cast<URigMapperDefinitionEditorGraphNode>(Node))
+		const FVector2D NodeSize = GetNodeSize(*Node);
+		// Kept with the node, so the box still encloses it when its size is read without a widget, as after a reload.
+		if (URigMapperDefinitionEditorGraphNode* RigMapperNode = Cast<URigMapperDefinitionEditorGraphNode>(Node))
 		{
-			NodeSize = RigMapperNode->GetDimensions();
-		}
-
-		if (GraphPanel)
-		{
-			if (TSharedPtr<SGraphNode> NodeWidget = GraphPanel->GetNodeWidgetFromGuid(Node->NodeGuid))
-			{
-				const FVector2D DesiredSize = NodeWidget->GetDesiredSize();
-				if (DesiredSize.X > 0.0f && DesiredSize.Y > 0.0f)
-				{
-					NodeSize = DesiredSize;
-				}
-			}
+			RigMapperNode->SetDimensions(NodeSize);
 		}
 
 		Bounds.Left = FMath::Min(Bounds.Left, NodeX);
@@ -544,6 +521,67 @@ void URigMapperDefinitionEditorGraphSchema::FitCommentAroundNodes(UEdGraphNode_C
 	InCommentNode->NodePosY = static_cast<int32>(Bounds.Top - VerticalPadding - TitleBarHeight);
 	InCommentNode->NodeWidth = static_cast<int32>((Bounds.Right - Bounds.Left) + HorizontalPadding * 2.0f);
 	InCommentNode->NodeHeight = static_cast<int32>((Bounds.Bottom - Bounds.Top) + VerticalPadding * 2.0f + TitleBarHeight);
+
+	// SGraphNodeComment reads the node's size only when constructed, so a live widget would keep drawing, and moving,
+	// the old box. A generic graph change makes the panel recreate its widgets; it is not a definition edit.
+	const TSharedPtr<SGraphEditor> GraphEditor = SGraphEditor::FindGraphEditorForGraph(InCommentNode->GetGraph());
+	SGraphPanel* GraphPanel = GraphEditor.IsValid() ? GraphEditor->GetGraphPanel() : nullptr;
+	if (GraphPanel && GraphPanel->GetNodeWidgetFromGuid(InCommentNode->NodeGuid).IsValid())
+	{
+		// Until the panel recreates them, node sizes fall back to Dimensions; keep those at the measured sizes so
+		// membership checks made meanwhile agree with what the widgets show.
+		for (UEdGraphNode* Node : InCommentNode->GetGraph()->Nodes)
+		{
+			URigMapperDefinitionEditorGraphNode* RigMapperNode = Cast<URigMapperDefinitionEditorGraphNode>(Node);
+			if (RigMapperNode && GraphPanel->GetNodeWidgetFromGuid(RigMapperNode->NodeGuid).IsValid())
+			{
+				RigMapperNode->SetDimensions(GetNodeSize(*RigMapperNode));
+			}
+		}
+		InCommentNode->GetGraph()->NotifyGraphChanged();
+	}
+}
+
+
+FVector2D URigMapperDefinitionEditorGraphSchema::GetNodeSize(const UEdGraphNode& InNode)
+{
+	// Prefer the actual rendered size from the Slate widget; fall back to the node's stored size.
+	// RigMapper nodes keep their size in Dimensions rather than NodeWidth/NodeHeight.
+	FVector2D NodeSize(FMath::Max(InNode.NodeWidth, 100), FMath::Max(InNode.NodeHeight, 50));
+	if (const URigMapperDefinitionEditorGraphNode* RigMapperNode = Cast<URigMapperDefinitionEditorGraphNode>(&InNode))
+	{
+		NodeSize = RigMapperNode->GetDimensions();
+	}
+	const TSharedPtr<SGraphEditor> GraphEditor = SGraphEditor::FindGraphEditorForGraph(InNode.GetGraph());
+	SGraphPanel* GraphPanel = GraphEditor.IsValid() ? GraphEditor->GetGraphPanel() : nullptr;
+	if (GraphPanel)
+	{
+		if (const TSharedPtr<SGraphNode> NodeWidget = GraphPanel->GetNodeWidgetFromGuid(InNode.NodeGuid))
+		{
+			const FVector2D DesiredSize = NodeWidget->GetDesiredSize();
+			if (DesiredSize.X > 0.0f && DesiredSize.Y > 0.0f)
+			{
+				NodeSize = DesiredSize;
+			}
+		}
+	}
+	return NodeSize;
+}
+
+bool URigMapperDefinitionEditorGraphSchema::IsNodeUnderComment(const UEdGraphNode_Comment& InComment, const UEdGraphNode& InNode)
+{
+	// The graph editor's rule (SGraphNodeComment::IsNodeUnderComment), which picks the nodes a dragged comment moves.
+	return IsRectUnderComment(InComment, InNode, GetNodeSize(InNode));
+}
+
+bool URigMapperDefinitionEditorGraphSchema::IsRectUnderComment(const UEdGraphNode_Comment& InComment, const UEdGraphNode& InNode,
+	const FVector2D& InNodeSize)
+{
+	const FSlateRect CommentRect(InComment.NodePosX, InComment.NodePosY,
+		InComment.NodePosX + InComment.NodeWidth, InComment.NodePosY + InComment.NodeHeight);
+	const FSlateRect NodeRect(InNode.NodePosX, InNode.NodePosY,
+		static_cast<float>(InNode.NodePosX + InNodeSize.X), static_cast<float>(InNode.NodePosY + InNodeSize.Y));
+	return FSlateRect::IsRectangleContained(CommentRect, NodeRect);
 }
 
 #undef LOCTEXT_NAMESPACE

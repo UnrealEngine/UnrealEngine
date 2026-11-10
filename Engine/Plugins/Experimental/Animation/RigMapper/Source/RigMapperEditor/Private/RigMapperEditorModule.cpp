@@ -29,8 +29,6 @@
 #include "RigMapperGraph/RigMapperDefinitionEditorGraph.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraphNode.h"
 #include "RigMapperGraph/RigMapperGraphCommands.h"
-#include "RigMapperGraph/SRigMapperDefinitionGraphEditor.h"
-#include "RigMapperGraph/SRigMapperValidationBanner.h"
 #include "RigMapperDefinitionEditorToolkit.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
@@ -88,6 +86,8 @@ namespace UE::RigMapper::EditorModule::Private
 		{
 			return;
 		}
+		// Kept in the saved flag, so a reload does not rebuild the graph from the restored definition.
+		Graph->RecordRestoredDefinitionConflict();
 		if (Graph->HasSyncConflictWithDefinition())
 		{
 			UE_LOGF(LogRigMapperEditor, Warning,
@@ -651,13 +651,7 @@ void FRigMapperEditorModule::ValidateDefinition(const FToolMenuContext& ToolMenu
 		FRigMapperDefinitionEditorToolkit* Toolkit = UE::RigMapper::Editor::Private::FindDefinitionToolkit(AssetEditorSubsystem, Definition);
 		if (Toolkit)
 		{
-			if (TSharedPtr<SRigMapperDefinitionGraphEditor> GraphEditor = Toolkit->GetGraphEditorWidget())
-			{
-				if (TSharedPtr<SRigMapperValidationBanner> Banner = GraphEditor->GetValidationBanner())
-				{
-					Banner->SetValidationResult(Context);
-				}
-			}
+			Toolkit->ShowValidationResult(Context);
 		}
 
 		// Open MessageLog for errors, if any

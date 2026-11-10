@@ -56,6 +56,17 @@ public:
 	/** Focus the node and its connected chain (the graph's Focus Connected Nodes command). */
 	UE_API void FocusNode(URigMapperDefinitionEditorGraphNode* InNode);
 
+	/** Leave focus mode, restoring every node's opacity. Does nothing when focus mode is off. */
+	UE_API void ClearFocus();
+
+	bool IsFocusModeActive() const
+	{
+		return bFocusMode;
+	}
+
+	/** Names of the nodes in the focused chain; empty when focus mode is off. */
+	UE_API TArray<FString> GetFocusedNodeNames() const;
+
 private:
 	UE_API void ZoomToFitNodes(const TArray<URigMapperDefinitionEditorGraphNode*>& SelectedNodes) const;
 	static UE_API void GetAllLinkedNodes(const URigMapperDefinitionEditorGraphNode* BaseNode, TArray<URigMapperDefinitionEditorGraphNode*>& LinkedNodes, bool bDescend);
@@ -69,6 +80,12 @@ private:
 	void SetFocusOnNode(URigMapperDefinitionEditorGraphNode* InNode);
 	void ClearFocusMode();
 	void ApplyFocusOpacity();
+	/** Follows the focused node's links again, or leaves focus mode once the graph no longer holds that node. */
+	void HandleGraphStructureUpdated();
+	/** Hash of the graph's nodes, pin links and node widget count: what the focus chain and its opacity depend on. */
+	uint32 ComputeFocusGraphSignature() const;
+	/** InRoot and every node linked to it, upstream and downstream. */
+	static TArray<URigMapperDefinitionEditorGraphNode*> CollectFocusChain(URigMapperDefinitionEditorGraphNode* InRoot);
 	void OnToggleFocusMode();
 	void OnCreateComment();
 
@@ -86,6 +103,10 @@ private:
 	bool bFocusMode = false;
 	/** Nodes connected in the single chain focused by the user*/
 	TSet<URigMapperDefinitionEditorGraphNode*> FocusedNodes;
+	/** The node the user focused; its chain is followed again when the graph's links change. */
+	URigMapperDefinitionEditorGraphNode* FocusRoot = nullptr;
+	/** ComputeFocusGraphSignature when focus mode last refreshed from Tick. */
+	uint32 FocusGraphSignature = 0;
 
 	bool bSelectingNodes = false;
 

@@ -45,6 +45,9 @@ public:
 	UE_API void PostRedo(bool bSuccess) override;
 	//~ FSelfRegisteringEditorUndoClient Interface
 
+	/** Shows a validation of the definition in the banner, tracked so resolving a sync conflict can clear it. */
+	UE_API void ShowValidationResult(const FRigMapperValidationContext& InContext);
+
 	TSharedPtr<SRigMapperDefinitionGraphEditor> GetGraphEditorWidget() const
 	{
 		return GraphEditor;
@@ -79,7 +82,14 @@ public:
 	/** Focus the named node and its connected chain. Unknown names leave the selection unchanged. */
 	UE_API bool FocusNodeByName(const FString& InName, FString& OutError);
 
+	/** Names of the selected nodes, also while the graph tab is closed and the Structure panel selects them. */
 	UE_API TArray<FString> GetSelectedNodeNames() const;
+
+	/** Whether focus mode is on and which nodes it shows. Fails only when the graph tab is not open. */
+	UE_API bool GetFocusState(bool& bOutFocusMode, TArray<FString>& OutFocusedNames, FString& OutError) const;
+
+	/** Leave focus mode. Fails only when the graph tab is not open. */
+	UE_API bool ClearFocus(FString& OutError);
 
 	/** The live Preview tab's model; valid from Initialize until the editor closes, whether or not the tab is shown. */
 	TSharedPtr<FRigMapperPreviewViewModel> GetPreviewViewModel() const
@@ -111,11 +121,19 @@ private:
 	UE_API TSharedRef<SDockTab> SpawnPreviewTab(const FSpawnTabArgs& SpawnTabArgs);
 	UE_API TSharedRef<SDockTab> SpawnPosePairsTab(const FSpawnTabArgs& SpawnTabArgs);
 
+	/**
+	 * GraphEditor while the graph tab is open, else null with OutError set. GraphEditor itself outlives a
+	 * closed tab (save, undo and validation still reach it), so it alone does not mean the tab is shown.
+	 */
+	UE_API SRigMapperDefinitionGraphEditor* GetOpenGraphEditor(FString& OutError) const;
+
 	UE_API bool HandleIsPropertyVisible(const FPropertyAndParent& PropertyAndParent);
 	UE_API void HandleNodePropertyChanged(const FPropertyChangedEvent& PropertyChangedEvent);
 	UE_API void HandleGraphStructureUpdated();
 	UE_API void HandleDefinitionDirtyStateChanged();
 	UE_API void HandleGraphSelectionChanged(const TSet<UObject*>& Nodes);
+	/** Deselects everything in the graph, Structure panel, Details view and preview together. */
+	void ClearSelection();
 
 	// Rebuilds graph, tree and preview after FRigMapperGraphPatchService edits this asset behind the
 	// editor's back. Filters on the patched definition - the delegate is global to the module.
@@ -146,6 +164,16 @@ private:
 	TSharedPtr<IDetailsView> DetailsView;
 	TSharedPtr<SRigMapperDefinitionStructureView> StructureView;
 	TSharedPtr<SDockTab> GraphTab;
+	/**
+	 * Set when the graph tab spawns, cleared when it closes. A tab moved to a sidebar stays open, as does one
+	 * behind another tab: the graph is still live and one click from view.
+	 */
+	bool bGraphTabOpen = false;
+	/**
+	 * Content hash of the definition whose validation the banner shows. Applying the graph or resolving a sync conflict
+	 * can replace that content; HandleDefinitionDirtyStateChanged then clears the result.
+	 */
+	TOptional<uint32> BannerValidatedContentHash;
 	TWeakObjectPtr<URigMapperDefinitionEditorGraphNode> SelectedGraphNode;
 
 	// The cross-rig live preview. Constructed alongside the graph in Initialize() so the Preview

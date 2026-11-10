@@ -324,21 +324,28 @@ bool FRigMapperDefinitionTest::RunTest(const FString& InParameters)
 	DupNameDef->Features.WeightedSums.Add(WS1);
 	DupNameDef->Features.Multiply.Add(Mul1);
 
-	DupNameDef->Outputs = {};
+	// An output, so that only the duplicate name is left to report.
+	DupNameDef->Outputs = { { TEXT("Out1"), TEXT("DupName") } };
 	DupNameDef->NullOutputs = {};
 
 	FRigMapperValidationContext DupContext;
 	const bool bIsValid = DupNameDef->IsDefinitionValid(&DupContext, /*bWarn=*/false, /*bForce=*/true);
 
-	if (bIsValid)
+	// Saved definitions keep their validated state, so duplicates warn rather than fail existing assets.
+	if (!bIsValid || DupContext.HasErrors())
 	{
-		UE_LOGF(LogRigMapperTest, Error, "Definition with duplicate feature names should not validate")
+		UE_LOGF(LogRigMapperTest, Error, "Duplicate feature names should not fail validation")
 		return false;
 	}
 
-	if (!DupContext.HasErrors())
+	const int32 DuplicateWarningCount = DupContext.Messages.FilterByPredicate([](const FRigMapperValidationMessage& Message)
 	{
-		UE_LOGF(LogRigMapperTest, Error, "Duplicate feature names should populate errors in the validation context")
+		return Message.Severity == ERigMapperValidationSeverity::Warning
+			&& Message.Message.Contains(TEXT("Duplicate feature name: DupName"));
+	}).Num();
+	if (DuplicateWarningCount != 1)
+	{
+		UE_LOGF(LogRigMapperTest, Error, "Duplicate feature names should add one warning per name, got %d", DuplicateWarningCount)
 		return false;
 	}
 
@@ -1257,6 +1264,66 @@ bool FRigMapperLinkedDefinitionsMathOpBakeTest::RunTest(const FString& InParamet
 				TestEqual(TEXT("The baked sum keeps its range"), *CappedValue, 1.0, UE_DOUBLE_KINDA_SMALL_NUMBER);
 			}
 		}
+	}
+
+	// Each product reuses the previous one twice, so flattening would double its operands at every level.
+	{
+		URigMapperDefinition* DeepLayer0 = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		DeepLayer0->Inputs = { TEXT("x") };
+		FString Previous = TEXT("x");
+		for (int32 Level = 0; Level < 24; ++Level)
+		{
+			FRigMapperMultiplyFeature Product(FString::Printf(TEXT("mult:%d"), Level));
+			Product.Inputs = { Previous, Previous };
+			DeepLayer0->Features.Multiply.Add(Product);
+			Previous = Product.Name;
+		}
+		DeepLayer0->Outputs = { { TEXT("deep"), Previous }, { TEXT("plain"), TEXT("x") } };
+
+		URigMapperDefinition* DeepLayer1 = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		DeepLayer1->Inputs = { TEXT("deep"), TEXT("plain") };
+		DeepLayer1->Outputs = { { TEXT("outDeep"), TEXT("deep") }, { TEXT("outPlain"), TEXT("plain") } };
+
+		URigMapperLinkedDefinitions* DeepLinked = NewObject<URigMapperLinkedDefinitions>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		DeepLinked->BakedDefinition = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		DeepLinked->SourceDefinitions = { DeepLayer0, DeepLayer1 };
+		FRigMapperValidationContext DeepContext;
+		TestFalse(TEXT("A product too large to flatten fails the bake"), DeepLinked->BakeDefinitions(&DeepContext));
+		TestTrue(TEXT("An exponentially flattening product is reported instead of baked"),
+			DeepContext.Messages.ContainsByPredicate([](const FRigMapperValidationMessage& InMessage)
+			{
+				return InMessage.Message.Contains(TEXT("flattens to more than"));
+			}));
+		// Not a partial bake: a sum reading the product would otherwise bake as if the product were absent.
+		TestTrue(TEXT("The failed bake leaves the baked definition unchanged"), DeepLinked->BakedDefinition->Outputs.IsEmpty());
+	}
+
+	// A product reusing one wide sum many times has few operands, though each use lists the sum's whole dependency list.
+	{
+		URigMapperDefinition* WideLayer0 = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		FRigMapperWsFeature WideSum(TEXT("wide"));
+		for (int32 Index = 0; Index < 256; ++Index)
+		{
+			const FString InputName = FString::Printf(TEXT("in%d"), Index);
+			WideLayer0->Inputs.Add(InputName);
+			WideSum.Inputs.Add(InputName, 1.0);
+		}
+		WideLayer0->Features.WeightedSums.Add(WideSum);
+		FRigMapperMultiplyFeature Reused(TEXT("reused"));
+		Reused.Inputs.Init(TEXT("wide"), 256);
+		WideLayer0->Features.Multiply.Add(Reused);
+		WideLayer0->Outputs = { { TEXT("product"), TEXT("reused") } };
+
+		URigMapperDefinition* WideLayer1 = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		WideLayer1->Inputs = { TEXT("product") };
+		WideLayer1->Outputs = { { TEXT("outProduct"), TEXT("product") } };
+
+		URigMapperLinkedDefinitions* WideLinked = NewObject<URigMapperLinkedDefinitions>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		WideLinked->BakedDefinition = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		WideLinked->SourceDefinitions = { WideLayer0, WideLayer1 };
+		FRigMapperValidationContext WideContext;
+		TestTrue(TEXT("A product with few operands bakes however its dependencies repeat"), WideLinked->BakeDefinitions(&WideContext));
+		TestTrue(TEXT("The reused product is baked"), WideLinked->BakedDefinition->Outputs.Contains(TEXT("outProduct")));
 	}
 	return true;
 }
@@ -2327,6 +2394,179 @@ bool FRigMapperDependencyCycleTest::RunTest(const FString& InParameters)
 		Features.MathOps[0].Inputs[0].ConstantValue = 1.0;
 		TestTrue(TEXT("A link behind a nonzero Multiply prefix is a cycle"), Features.FindDependencyCycle(Cycle));
 	}
+
+	// Bakes Layer0 into a second layer that passes Mid through to Out, then evaluates Out for In.
+	const auto BakeAndEvaluate = [this](URigMapperDefinition* InLayer0, const TCHAR* InWhat, double InValue, double& OutValue)
+	{
+		URigMapperDefinition* Layer1 = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		Layer1->Inputs = { TEXT("Mid") };
+		FRigMapperWsFeature Pass(TEXT("Pass"));
+		Pass.Inputs.Add(TEXT("Mid"), 1.0);
+		Layer1->Features.WeightedSums.Add(Pass);
+		Layer1->Outputs = { { TEXT("Out"), TEXT("Pass") } };
+		URigMapperLinkedDefinitions* Linked = NewObject<URigMapperLinkedDefinitions>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		Linked->BakedDefinition = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		Linked->SourceDefinitions = { InLayer0, Layer1 };
+		FRigMapperValidationContext Context;
+		if (!TestTrue(*FString::Printf(TEXT("%s bakes"), InWhat), Linked->BakeDefinitions(&Context)))
+		{
+			Context.LogAll();
+			return false;
+		}
+		TArray<TSharedPtr<FacialRigMapping::FRigMapper>> Mappers;
+		TArray<FRigMapperIndexMap> IndexMaps;
+		if (!TestTrue(*FString::Printf(TEXT("%s: the bake initializes"), InWhat), InitializeRigMapping({ Linked->BakedDefinition }, Mappers, IndexMaps)))
+		{
+			return false;
+		}
+		TMap<FString, double> Outputs;
+		EvaluateRigMapping({ { TEXT("In"), InValue } }, IndexMaps, Mappers, Outputs);
+		const double* Value = Outputs.Find(TEXT("Out"));
+		if (!TestNotNull(*FString::Printf(TEXT("%s: the bake evaluates Out"), InWhat), Value))
+		{
+			return false;
+		}
+		OutValue = *Value;
+		return true;
+	};
+	{
+		// The runtime evaluates the last of two same-named features, so the bake must follow that one. The shadowed
+		// one reads Y, which reads X: a bake following the shadowed X would recurse until the stack overflows.
+		URigMapperDefinition* Layer0 = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		Layer0->Inputs = { TEXT("In") };
+		FRigMapperWsFeature Shadowed(TEXT("X"));
+		Shadowed.Inputs.Add(TEXT("Y"), 1.0);
+		FRigMapperWsFeature Evaluated(TEXT("X"));
+		Evaluated.Inputs.Add(TEXT("In"), 2.0);
+		FRigMapperWsFeature Y(TEXT("Y"));
+		Y.Inputs.Add(TEXT("X"), 1.0);
+		Layer0->Features.WeightedSums = { Shadowed, Evaluated, Y };
+		Layer0->Outputs = { { TEXT("Mid"), TEXT("Y") } };
+		double Value = 0.0;
+		if (BakeAndEvaluate(Layer0, TEXT("A layer with a shadowed self-reading feature"), 0.25, Value))
+		{
+			TestEqual(TEXT("The bake follows the evaluated feature"), Value, 0.5, UE_DOUBLE_KINDA_SMALL_NUMBER);
+		}
+	}
+	{
+		// Each feature reads the previous two, so the number of paths to In grows exponentially with depth; the bake
+		// must visit each feature once rather than once per path.
+		URigMapperDefinition* Layer0 = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		Layer0->Inputs = { TEXT("In") };
+		constexpr int32 Depth = 40;
+		for (int32 Index = 0; Index < Depth; ++Index)
+		{
+			FRigMapperWsFeature Feature(FString::Printf(TEXT("F%d"), Index));
+			if (Index == 0)
+			{
+				Feature.Inputs.Add(TEXT("In"), 1.0);
+			}
+			else if (Index == 1)
+			{
+				Feature.Inputs.Add(TEXT("F0"), 1.0);
+			}
+			else
+			{
+				Feature.Inputs.Add(FString::Printf(TEXT("F%d"), Index - 1), 0.5);
+				Feature.Inputs.Add(FString::Printf(TEXT("F%d"), Index - 2), 0.5);
+			}
+			Layer0->Features.WeightedSums.Add(Feature);
+		}
+		Layer0->Outputs = { { TEXT("Mid"), FString::Printf(TEXT("F%d"), Depth - 1) } };
+		double Value = 0.0;
+		if (BakeAndEvaluate(Layer0, TEXT("A layer with shared dependencies"), 0.25, Value))
+		{
+			TestEqual(TEXT("The shared-dependency bake evaluates the chain"), Value, 0.25, UE_DOUBLE_KINDA_SMALL_NUMBER);
+		}
+	}
+	{
+		// Script can repair a rejected definition's properties directly; validating it must advance the revision so
+		// an anim node that failed on the old content retries.
+		FRigMapperFeatureDefinitions Features;
+		FRigMapperWsFeature Loop(TEXT("Loop"));
+		Loop.Inputs.Add(TEXT("Loop"), 1.0);
+		Features.WeightedSums.Add(Loop);
+		URigMapperDefinition* Definition = MakeDefinition(Features, TEXT("Loop"));
+		FRigMapperValidationContext RejectContext;
+		TestFalse(TEXT("The self-reading definition fails validation"), Definition->Validate(&RejectContext));
+		const uint32 RevisionWhenRejected = Definition->GetCacheRevision();
+		Definition->Features.WeightedSums[0].Inputs.Reset();
+		Definition->Features.WeightedSums[0].Inputs.Add(TEXT("In"), 1.0);
+		FRigMapperValidationContext RepairContext;
+		TestTrue(TEXT("The repaired definition validates"), Definition->Validate(&RepairContext));
+		TestNotEqual(TEXT("Validating the repair advances the revision"), Definition->GetCacheRevision(), RevisionWhenRejected);
+		// An edit that keeps it valid must advance it too, though the validated state does not change.
+		const uint32 RevisionBeforeValidEdit = Definition->GetCacheRevision();
+		Definition->Features.WeightedSums[0].Inputs[TEXT("In")] = 0.5;
+		FRigMapperValidationContext ValidEditContext;
+		TestTrue(TEXT("The edited definition stays valid"), Definition->Validate(&ValidEditContext));
+		TestNotEqual(TEXT("Validating a valid edit advances the revision"), Definition->GetCacheRevision(), RevisionBeforeValidEdit);
+		// Validating unchanged content must not, or every Validate call would rebuild the nodes using it.
+		const uint32 RevisionAfterValidEdit = Definition->GetCacheRevision();
+		FRigMapperValidationContext UnchangedContext;
+		TestTrue(TEXT("The unchanged definition stays valid"), Definition->Validate(&UnchangedContext));
+		TestEqual(TEXT("Validating unchanged content keeps the revision"), Definition->GetCacheRevision(), RevisionAfterValidEdit);
+		// Edited directly and compiled with no cache clear, then edited back: the cached mapping is the other content's.
+		Definition->Features.WeightedSums[0].Inputs[TEXT("In")] = 0.25;
+		const FRigMapperProcessor Compiled(Definition);
+		TestTrue(TEXT("The directly edited definition compiles"), Compiled.IsValid());
+		Definition->Features.WeightedSums[0].Inputs[TEXT("In")] = 0.5;
+		const uint32 RevisionBeforeCompiledEditBack = Definition->GetCacheRevision();
+		FRigMapperValidationContext CompiledEditBackContext;
+		TestTrue(TEXT("The definition edited back after a compile stays valid"), Definition->Validate(&CompiledEditBackContext));
+		TestNotEqual(TEXT("Validating content edited back after a compile advances the revision"),
+			Definition->GetCacheRevision(), RevisionBeforeCompiledEditBack);
+		// Compiled from the validated content: validating it again must not make the nodes using it rebuild.
+		const FRigMapperProcessor Recompiled(Definition);
+		TestTrue(TEXT("The validated definition compiles"), Recompiled.IsValid());
+		const uint32 RevisionAfterRecompile = Definition->GetCacheRevision();
+		FRigMapperValidationContext RecompiledContext;
+		TestTrue(TEXT("The recompiled definition stays valid"), Definition->Validate(&RecompiledContext));
+		TestEqual(TEXT("Validating the content just compiled keeps the revision"), Definition->GetCacheRevision(), RevisionAfterRecompile);
+		// Changed and recompiled in between, as after a JSON reload, then edited back: the cached mapping is the other
+		// content's, so validating the matching content must advance the revision all the same.
+		Definition->Features.WeightedSums[0].Inputs[TEXT("In")] = 0.25;
+		Definition->InvalidateCache();
+		Definition->Features.WeightedSums[0].Inputs[TEXT("In")] = 0.5;
+		const uint32 RevisionBeforeEditBack = Definition->GetCacheRevision();
+		FRigMapperValidationContext EditBackContext;
+		TestTrue(TEXT("The edited-back definition stays valid"), Definition->Validate(&EditBackContext));
+		TestNotEqual(TEXT("Validating content edited back after a cache clear advances the revision"),
+			Definition->GetCacheRevision(), RevisionBeforeEditBack);
+		// Breaking it again the same way must advance it too, or the node keeps evaluating the old mapping.
+		const uint32 RevisionWhenRepaired = Definition->GetCacheRevision();
+		Definition->Features.WeightedSums[0].Inputs.Add(TEXT("Loop"), 1.0);
+		FRigMapperValidationContext BreakContext;
+		TestFalse(TEXT("The broken definition fails validation"), Definition->Validate(&BreakContext));
+		TestNotEqual(TEXT("Validating the break advances the revision"), Definition->GetCacheRevision(), RevisionWhenRepaired);
+	}
+	{
+		// JSON loading can mark a cyclic layer validated. Dropping only the cyclic term would bake A from In alone, a
+		// mapping that silently differs, so the bake must fail and leave the baked definition untouched.
+		URigMapperDefinition* Layer0 = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		Layer0->Inputs = { TEXT("In") };
+		FRigMapperWsFeature A(TEXT("A"));
+		A.Inputs.Add(TEXT("B"), 1.0);
+		A.Inputs.Add(TEXT("In"), 1.0);
+		FRigMapperWsFeature B(TEXT("B"));
+		B.Inputs.Add(TEXT("A"), 1.0);
+		Layer0->Features.WeightedSums = { A, B };
+		Layer0->Outputs = { { TEXT("Mid"), TEXT("A") } };
+		Layer0->bValidated = true;
+		URigMapperDefinition* Layer1 = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		Layer1->Inputs = { TEXT("Mid") };
+		FRigMapperWsFeature Pass(TEXT("Pass"));
+		Pass.Inputs.Add(TEXT("Mid"), 1.0);
+		Layer1->Features.WeightedSums.Add(Pass);
+		Layer1->Outputs = { { TEXT("Out"), TEXT("Pass") } };
+		URigMapperLinkedDefinitions* Linked = NewObject<URigMapperLinkedDefinitions>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		Linked->BakedDefinition = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		Linked->SourceDefinitions = { Layer0, Layer1 };
+		FRigMapperValidationContext Context;
+		TestFalse(TEXT("A bake through a cycle fails"), Linked->BakeDefinitions(&Context));
+		TestTrue(TEXT("The failed bake leaves the baked definition empty"), Linked->BakedDefinition->Outputs.IsEmpty()
+			&& Linked->BakedDefinition->Features.WeightedSums.IsEmpty());
+	}
 	return true;
 }
 
@@ -2359,6 +2599,34 @@ bool FRigMapperWeightedSumDuplicateInputTest::RunTest(const FString& InParameter
 	{
 		TestEqual(TEXT("Repeated driver weights are summed"), *Weight, 0.75);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperExportUnsupportedMathOpTest, "RigMapper.RigMapperExportUnsupportedMathOp",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperExportUnsupportedMathOpTest::RunTest(const FString& Parameters)
+{
+	URigMapperDefinition* Definition = NewObject<URigMapperDefinition>(GetTransientPackage(), NAME_None, RF_Transient);
+	Definition->Inputs = { TEXT("A"), TEXT("B") };
+	FRigMapperMathFeature MathOp(TEXT("Smallest"));
+	MathOp.Operation = ERigMapperMathOperation::Min;
+	MathOp.Inputs.AddDefaulted_GetRef().NodeName = TEXT("A");
+	MathOp.Inputs.AddDefaulted_GetRef().NodeName = TEXT("B");
+	Definition->Features.MathOps.Add(MathOp);
+	Definition->Outputs.Add(TEXT("Out"), TEXT("Smallest"));
+	FRigMapperValidationContext Context;
+	if (!TestTrue(TEXT("The math definition validates"), Definition->Validate(&Context)))
+	{
+		return false;
+	}
+	FString Json;
+	TestTrue(TEXT("A supported operation exports"), Definition->ExportAsJsonString(Json));
+
+	// Edited directly, so the validated flag predates it.
+	Definition->Features.MathOps[0].Operation = static_cast<ERigMapperMathOperation>(MAX_uint8);
+	TestTrue(TEXT("The flag still reports the old validation"), Definition->WasDefinitionValidated());
+	TestFalse(TEXT("An operation the importer rejects is not exported"), Definition->ExportAsJsonString(Json));
 	return true;
 }
 

@@ -16,75 +16,77 @@
 
 namespace UE::RigMapper::CrossRig::Private
 {
+	/** The number of features named InName, compared with InSearchCase. */
+	static int32 CountFeaturesNamed(const FRigMapperFeatureDefinitions& InFeatures, const FString& InName, ESearchCase::Type InSearchCase)
+	{
+		int32 Count = 0;
+		const auto CountIn = [&InName, InSearchCase, &Count](const auto& InArray)
+		{
+			for (const auto& Feature : InArray)
+			{
+				Count += Feature.Name.Equals(InName, InSearchCase) ? 1 : 0;
+			}
+		};
+		CountIn(InFeatures.WeightedSums);
+		CountIn(InFeatures.SDKs);
+		CountIn(InFeatures.Multiply);
+		CountIn(InFeatures.MathOps);
+		return Count;
+	}
+
 	/**
 	 * Locate a feature by name across all four feature arrays and report which array it was in.
 	 *
 	 * Hand-rolled rather than FRigMapperFeatureDefinitions::Find because the payload edits below need
 	 * the CONCRETE type, and Find only hands back an FRigMapperFeature*. Returning the index alongside
 	 * the type lets the caller reach the typed element without a second scan.
+	 *
+	 * Duplicate names are allowed, so this finds the feature the evaluator uses for the name: it keys features
+	 * by FName, which ignores case, and keeps the last one, adding Multiply, WeightedSums, SDKs then MathOps.
+	 * Patches still address it case-sensitively: these names leave the engine as JSON and as solver input, where
+	 * casing is significant (see FRigMapperNameKeyFuncs). So a feature another one shadows is not found.
 	 */
 	static bool FindFeature(const FRigMapperFeatureDefinitions& InFeatures, const FString& InName, ERigMapperFeatureType& OutType, int32& OutIndex)
 	{
-		// Case-sensitive throughout: these names leave the engine as JSON and as solver input, where
-		// casing is significant. See FRigMapperNameKeyFuncs for the same decision made in the containers.
-		const TFunction<bool(const FString&)> MatchName = [&InName](const FString& InCandidate)
+		OutType = ERigMapperFeatureType::Invalid;
+		OutIndex = INDEX_NONE;
+		const FString* EvaluatedName = nullptr;
+		const auto FindLast = [&InName, &OutType, &OutIndex, &EvaluatedName](const auto& InArray, ERigMapperFeatureType InType)
 		{
-			return InCandidate.Equals(InName, ESearchCase::CaseSensitive);
+			for (int32 Index = InArray.Num() - 1; Index >= 0; --Index)
+			{
+				if (InArray[Index].Name.Equals(InName, ESearchCase::IgnoreCase))
+				{
+					OutType = InType;
+					OutIndex = Index;
+					EvaluatedName = &InArray[Index].Name;
+					return true;
+				}
+			}
+			return false;
 		};
-
-		for (int32 Index = 0; Index < InFeatures.WeightedSums.Num(); ++Index)
+		const bool bFound = FindLast(InFeatures.MathOps, ERigMapperFeatureType::MathOp)
+			|| FindLast(InFeatures.SDKs, ERigMapperFeatureType::SDK)
+			|| FindLast(InFeatures.WeightedSums, ERigMapperFeatureType::WeightedSum)
+			|| FindLast(InFeatures.Multiply, ERigMapperFeatureType::Multiply);
+		if (bFound && EvaluatedName->Equals(InName, ESearchCase::CaseSensitive))
 		{
-			if (MatchName(InFeatures.WeightedSums[Index].Name))
-			{
-				OutType = ERigMapperFeatureType::WeightedSum;
-				OutIndex = Index;
-				return true;
-			}
+			return true;
 		}
-
-		for (int32 Index = 0; Index < InFeatures.SDKs.Num(); ++Index)
-		{
-			if (MatchName(InFeatures.SDKs[Index].Name))
-			{
-				OutType = ERigMapperFeatureType::SDK;
-				OutIndex = Index;
-				return true;
-			}
-		}
-
-		for (int32 Index = 0; Index < InFeatures.Multiply.Num(); ++Index)
-		{
-			if (MatchName(InFeatures.Multiply[Index].Name))
-			{
-				OutType = ERigMapperFeatureType::Multiply;
-				OutIndex = Index;
-				return true;
-			}
-		}
-
-		for (int32 Index = 0; Index < InFeatures.MathOps.Num(); ++Index)
-		{
-			if (MatchName(InFeatures.MathOps[Index].Name))
-			{
-				OutType = ERigMapperFeatureType::MathOp;
-				OutIndex = Index;
-				return true;
-			}
-		}
-
 		OutType = ERigMapperFeatureType::Invalid;
 		OutIndex = INDEX_NONE;
 		return false;
 	}
 
 	// True when the name is already taken by an Input or by any feature. Both namespaces matter: the
-	// definition's own validation rejects a feature that collides with an input name.
+	// definition's own validation rejects a feature that collides with an input name. Ignoring case, as the runtime's
+	// FName keys do: a feature named as a case variant of an input would take over every reference to that input.
 	static bool IsNameTaken(const URigMapperDefinition& InDefinition, const FString& InName)
 	{
 		const bool bIsInput = InDefinition.Inputs.ContainsByPredicate(
 			[&InName](const FString& InInput)
 			{
-				return InInput.Equals(InName, ESearchCase::CaseSensitive);
+				return InInput.Equals(InName, ESearchCase::IgnoreCase);
 			});
 
 		if (bIsInput)
@@ -92,9 +94,8 @@ namespace UE::RigMapper::CrossRig::Private
 			return true;
 		}
 
-		ERigMapperFeatureType FoundType = ERigMapperFeatureType::Invalid;
-		int32 FoundIndex = INDEX_NONE;
-		return FindFeature(InDefinition.Features, InName, FoundType, FoundIndex);
+		// Any feature, including one another feature shadows, for the same reason.
+		return CountFeaturesNamed(InDefinition.Features, InName, ESearchCase::IgnoreCase) > 0;
 	}
 
 	static FRigMapperGraphPatchResult MakeFailure(const FRigMapperGraphPatch& InPatch, const FString& InMessage)
@@ -125,9 +126,18 @@ namespace UE::RigMapper::CrossRig::Private
 	 */
 	static void RemoveReferencesToFeature(URigMapperDefinition& InDefinition, const FString& InName)
 	{
+		// The runtime resolves references by FName, ignoring case, so every spelling points at nothing once the
+		// feature is gone. With an input of that name every spelling resolves to the input instead, so none dangles.
+		if (InDefinition.Inputs.ContainsByPredicate([&InName](const FString& InInput)
+			{
+				return InInput.Equals(InName, ESearchCase::IgnoreCase);
+			}))
+		{
+			return;
+		}
 		const TFunction<bool(const FString&)> MatchName = [&InName](const FString& InCandidate)
 		{
-			return InCandidate.Equals(InName, ESearchCase::CaseSensitive);
+			return InCandidate.Equals(InName, ESearchCase::IgnoreCase);
 		};
 
 		for (FRigMapperWsFeature& Feature : InDefinition.Features.WeightedSums)
@@ -599,6 +609,8 @@ FRigMapperGraphPatchBatchResult FRigMapperGraphPatchService::ApplyPatchBatch(
 		FScopedTransaction Transaction(TransactionText);
 		if (Graph)
 		{
+			// Nodes only: recording the graph would let undo restore its node list after a resync replaced it.
+			// Each restored node's PostEditUndo recomputes the graph's sync state instead.
 			CommitGraphParameters(*Graph, *Staged, InBatch);
 		}
 		else
@@ -638,6 +650,21 @@ FRigMapperGraphPatchResult FRigMapperGraphPatchService::ApplySinglePatch_Interna
 	ERigMapperFeatureType FoundType = ERigMapperFeatureType::Invalid;
 	int32 FoundIndex = INDEX_NONE;
 	const bool bExists = FindFeature(InDefinition.Features, InPatch.NodeName, FoundType, FoundIndex);
+	const int32 SameNameCount = CountFeaturesNamed(InDefinition.Features, InPatch.NodeName, ESearchCase::IgnoreCase);
+	if (InPatch.Op != ERigMapperGraphPatchOp::AddNode
+		&& !bExists && CountFeaturesNamed(InDefinition.Features, InPatch.NodeName, ESearchCase::CaseSensitive) > 0)
+	{
+		// Editing it would report success and change nothing the runtime evaluates.
+		return MakeFailure(InPatch, FString::Printf(TEXT("A later feature with the name '%s', compared ignoring case, shadows this one; "
+			"the runtime evaluates that one instead."), *InPatch.NodeName));
+	}
+	if (InPatch.Op == ERigMapperGraphPatchOp::RemoveNode && bExists && SameNameCount > 1)
+	{
+		// The references to the name would then resolve to another of these features, which can have other
+		// inputs, even a cycle. Applying the definition's graph keeps only the evaluated feature of each name.
+		return MakeFailure(InPatch, FString::Printf(TEXT("%d features use the name '%s', compared ignoring case; removing one would make "
+			"another the evaluated one. Remove the duplicates by applying the definition's graph instead."), SameNameCount, *InPatch.NodeName));
+	}
 
 	switch (InPatch.Op)
 	{

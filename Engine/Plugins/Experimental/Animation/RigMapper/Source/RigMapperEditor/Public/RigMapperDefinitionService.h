@@ -13,6 +13,8 @@
 #define UE_API RIGMAPPEREDITOR_API
 
 class URigMapperDefinition;
+class URigMapperLinkedDefinitions;
+class USkeletalMesh;
 
 /**
  * Read and inspect the current RigMapper definition document from Python and AI assistants.
@@ -86,6 +88,27 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "RigMapperDefinition")
 	static UE_API FRigMapperScriptAssetList ListDefinitions(const FString& PathFilter);
+
+	/**
+	 * Full diagnostics for a linked definition chain: every source definition, each layer's outputs against
+	 * the next layer's inputs, and the baked definition. Reads saved definitions; unapplied graph edits are
+	 * not included. An empty baked definition fails until BakeDefinitions has run; Status says so.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "RigMapperDefinition")
+	static UE_API FRigMapperScriptValidationReport ValidateLinkedDefinitions(URigMapperLinkedDefinitions* LinkedDefinitions);
+
+	/**
+	 * The channels a skeletal mesh exposes for Input and Output nodes, the same list the Populate
+	 * Inputs/Outputs picker shows. Bones are never listed: a definition cannot drive them. Create nodes
+	 * from the result with RigMapperGraphService.AddNode.
+	 *
+	 * @param Mesh       Skeletal mesh whose skeleton curves, mesh curves and default Control Rig to read.
+	 * @param Sources    Channel kinds to include; empty includes every drivable kind. Bone is rejected.
+	 * @param NameFilter Case-insensitive substring; empty matches all.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "RigMapperDefinition")
+	static UE_API FRigMapperScriptRigChannelList ListRigChannels(USkeletalMesh* Mesh,
+		const TArray<ERigMapperRigElementSource>& Sources, const FString& NameFilter);
 };
 
 #undef UE_API

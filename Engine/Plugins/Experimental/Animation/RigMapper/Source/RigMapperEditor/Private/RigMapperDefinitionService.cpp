@@ -4,6 +4,8 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "CrossRig/RigMapperGraphPatchService.h"
+#include "CrossRig/RigMapperRigDescriptorBuilder.h"
+#include "Engine/SkeletalMesh.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Math/UnrealMathUtility.h"
 #include "RigMapper.h"
@@ -15,6 +17,28 @@
 
 namespace UE::RigMapper::DefinitionService::Private
 {
+	/**
+	 * A bake lists inputs, features and null outputs in the order it reaches them from the final source's outputs,
+	 * which the evaluation does not depend on, so reordering those outputs must not make a stored bake look stale.
+	 */
+	static uint32 ComputeBakeOrderIndependentHash(const URigMapperDefinition& InDefinition)
+	{
+		URigMapperDefinition* Canonical = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		Canonical->Inputs = InDefinition.Inputs;
+		Canonical->Features = InDefinition.Features;
+		Canonical->Outputs = InDefinition.Outputs;
+		Canonical->NullOutputs = InDefinition.NullOutputs;
+		// Stable, so features sharing a name keep the order that decides which of them a link reaches.
+		const auto ByName = [](const auto& A, const auto& B) { return A.Name < B.Name; };
+		Canonical->Features.Multiply.StableSort(ByName);
+		Canonical->Features.WeightedSums.StableSort(ByName);
+		Canonical->Features.SDKs.StableSort(ByName);
+		Canonical->Features.MathOps.StableSort(ByName);
+		Canonical->Inputs.Sort();
+		Canonical->NullOutputs.Sort();
+		return Canonical->ComputeContentHash();
+	}
+
 	static bool MatchesNameFilter(const FString& InName, const FString& InFilter)
 	{
 		if (InFilter.IsEmpty())
@@ -195,6 +219,7 @@ FRigMapperScriptDocumentInfo URigMapperDefinitionService::GetDocument(URigMapper
 		Info.bHasUnappliedGraphChanges = Graph->IsDefinitionOutOfSync();
 		Info.GraphGuid = Graph->GraphGuid;
 		Info.bInSyncConflict = Graph->HasSyncConflictWithDefinition();
+		Info.ConflictStamp = Graph->ComputeSyncConflictStamp();
 	}
 	if (Info.bInSyncConflict)
 	{
@@ -395,5 +420,152 @@ FRigMapperScriptAssetList URigMapperDefinitionService::ListDefinitions(const FSt
 	}
 	Result.bSucceeded = true;
 	Result.Status = FString::Printf(TEXT("Found %d RigMapper definition(s)."), Result.Assets.Num());
+	return Result;
+}
+
+FRigMapperScriptValidationReport URigMapperDefinitionService::ValidateLinkedDefinitions(URigMapperLinkedDefinitions* LinkedDefinitions)
+{
+	FRigMapperScriptValidationReport Report;
+	if (!LinkedDefinitions)
+	{
+		Report.Status = TEXT("No RigMapper linked definitions were given.");
+		UKismetSystemLibrary::RaiseScriptError(Report.Status);
+		return Report;
+	}
+	Report.bSucceeded = true;
+	// AreLinkedDefinitionsValid, not Validate: Validate writes each definition's bValidated through Modify(),
+	// which would dirty assets from a Read verb. Forced, like ValidateDefinition: saving applies graph edits
+	// without clearing a definition's earlier validated state. With warnings, as ValidateDefinition reports them.
+	Report.bValid = LinkedDefinitions->AreLinkedDefinitionsValid(&Report.Context, true, true);
+	// The asset-level check accepts any source count, but a chain BakeDefinitions refuses is not valid here.
+	const int32 SourceCount = LinkedDefinitions->SourceDefinitions.Num();
+	if (SourceCount < 2)
+	{
+		Report.Context.AddError(FString::Printf(
+			TEXT("BakeDefinitions needs at least two source definitions; this chain has %d."), SourceCount));
+		Report.bValid = false;
+	}
+	bool bStaleBake = false;
+	if (SourceCount >= 2)
+	{
+		// The checks above judge the stored bake, and only warn about layers that do not connect; the current
+		// layers can still fail to bake any output. Bake them into a transient copy to find out without
+		// touching the stored bake. Tried even when the stored bake is invalid or empty, as a rebake would be.
+		URigMapperLinkedDefinitions* Trial = NewObject<URigMapperLinkedDefinitions>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		Trial->SourceDefinitions = LinkedDefinitions->SourceDefinitions;
+		Trial->BakedDefinition = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		FRigMapperValidationContext TrialContext;
+		if (!Trial->BakeDefinitions(&TrialContext))
+		{
+			Report.Context.AddError(TEXT("Baking the current source definitions gives an invalid definition:"));
+			Report.bValid = false;
+		}
+		else if (LinkedDefinitions->BakedDefinition
+			&& UE::RigMapper::DefinitionService::Private::ComputeBakeOrderIndependentHash(*Trial->BakedDefinition)
+				!= UE::RigMapper::DefinitionService::Private::ComputeBakeOrderIndependentHash(*LinkedDefinitions->BakedDefinition))
+		{
+			// Both can be valid, but the runtime evaluates the stored one.
+			bStaleBake = true;
+			Report.Context.AddWarning(TEXT("The baked definition differs from baking the current source definitions; run BakeDefinitions to update it."));
+		}
+		// A bake that succeeds can still drop outputs, which only its messages report. The chain check above
+		// already reported some of the same messages. An error there, such as a product too large to bake,
+		// leaves the chain invalid even though the rest baked.
+		if (TrialContext.GetErrorCount() > 0)
+		{
+			Report.bValid = false;
+		}
+		for (const FRigMapperValidationMessage& Message : TrialContext.Messages)
+		{
+			const bool bAlreadyReported = Report.Context.Messages.ContainsByPredicate([&Message](const FRigMapperValidationMessage& Reported)
+			{
+				// The same text from another layer is a separate problem to fix.
+				return Reported.Message == Message.Message && Reported.DefinitionIndex == Message.DefinitionIndex;
+			});
+			if (!bAlreadyReported)
+			{
+				Report.Context.Messages.Add(Message);
+			}
+		}
+	}
+	const URigMapperDefinition* Baked = LinkedDefinitions->BakedDefinition;
+	const bool bBakedEmpty = !Baked || (Baked->Inputs.IsEmpty() && Baked->Outputs.IsEmpty() && Baked->NullOutputs.IsEmpty());
+	if (Report.bValid)
+	{
+		Report.Status = bStaleBake
+			? TEXT("The linked chain and its baked definition are valid, but the baked definition is out of date.")
+			: TEXT("The linked chain and its baked definition are valid.");
+	}
+	else if (bBakedEmpty)
+	{
+		Report.Status = Baked
+			? TEXT("The baked definition is empty; BakeDefinitions fills it. Other errors in Context still apply.")
+			: TEXT("No baked definition is set. Other errors in Context still apply.");
+	}
+	else
+	{
+		Report.Status = TEXT("The linked chain has validation errors.");
+	}
+	return Report;
+}
+
+FRigMapperScriptRigChannelList URigMapperDefinitionService::ListRigChannels(USkeletalMesh* Mesh,
+	const TArray<ERigMapperRigElementSource>& Sources, const FString& NameFilter)
+{
+	FRigMapperScriptRigChannelList Result;
+	if (!Mesh)
+	{
+		Result.Status = TEXT("No skeletal mesh was given.");
+		UKismetSystemLibrary::RaiseScriptError(Result.Status);
+		return Result;
+	}
+	if (Sources.Contains(ERigMapperRigElementSource::Bone))
+	{
+		Result.Status = TEXT("Bones cannot be listed: a RigMapper definition cannot drive them.");
+		UKismetSystemLibrary::RaiseScriptError(Result.Status);
+		return Result;
+	}
+
+	// Only the requested sources are gathered: the ControlRig ones load the mesh's default rig synchronously.
+	// Elements deduplicate per source, so leaving a source out does not change the others.
+	const auto IsRequested = [&Sources](ERigMapperRigElementSource InSource)
+	{
+		return Sources.IsEmpty() || Sources.Contains(InSource);
+	};
+	FRigMapperRigDescriptorBuilder::FOptions Options;
+	Options.bIncludeBones = false;
+	Options.bIncludeSkeletonCurves = IsRequested(ERigMapperRigElementSource::SkeletonCurve);
+	Options.bIncludeMeshCurves = IsRequested(ERigMapperRigElementSource::MeshCurve);
+	Options.bIncludeControlRigElements = IsRequested(ERigMapperRigElementSource::ControlRigCurve)
+		|| IsRequested(ERigMapperRigElementSource::ControlRigControl);
+	const FRigMapperRigDescriptor Descriptor = FRigMapperRigDescriptorBuilder::BuildDescriptor(Mesh, Options);
+	// The builder skips a default rig that fails to load or has no hierarchy, which would make an incomplete list look
+	// complete. The builder has loaded the rig by now, so this lookup does not load it again.
+	const TSoftObjectPtr<UObject> DefaultAnimatingRig = Mesh->GetDefaultAnimatingRig();
+	if (Options.bIncludeControlRigElements && !DefaultAnimatingRig.IsNull()
+		&& !FRigMapperRigDescriptorBuilder::GetDefaultRigHierarchy(*Mesh))
+	{
+		Result.Status = FString::Printf(
+			TEXT("The mesh's default Control Rig %s could not be loaded or has no hierarchy, so its channels cannot be listed."),
+			*DefaultAnimatingRig.ToString());
+		UKismetSystemLibrary::RaiseScriptError(Result.Status);
+		return Result;
+	}
+	for (const FRigMapperRigElement& Element : Descriptor.Elements)
+	{
+		// Same rules as the picker: IsDrivable is the authority, and the filter is a human search string.
+		if (Element.IsDrivable()
+			&& IsRequested(Element.Source)
+			&& (NameFilter.IsEmpty() || Element.Name.Contains(NameFilter, ESearchCase::IgnoreCase)))
+		{
+			Result.Channels.Add(Element);
+		}
+	}
+	Result.Channels.Sort([](const FRigMapperRigElement& InA, const FRigMapperRigElement& InB)
+	{
+		return InA.Name.Compare(InB.Name, ESearchCase::CaseSensitive) < 0;
+	});
+	Result.bSucceeded = true;
+	Result.Status = FString::Printf(TEXT("Listed %d channels."), Result.Channels.Num());
 	return Result;
 }

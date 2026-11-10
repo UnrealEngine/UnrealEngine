@@ -41,9 +41,11 @@ namespace UE::RigMapper::EditorGraph
 			return nullptr;
 		}
 		// With no editor open nothing adopts definition changes (bake, JSON import), so readers would see
-		// a stale graph. A graph holding unapplied edits is left alone: the sync would keep it anyway, and
-		// skipping it avoids a conflict warning per read.
-		if (!Graph->IsDefinitionOutOfSync())
+		// a stale graph. A graph holding unapplied edits or in conflict is left alone: the sync would keep it
+		// anyway, and skipping it avoids a conflict warning per read.
+		// Nothing else clears that flag after a redo while no editor is open to sync the graph.
+		Graph->ClearStaleRestoredDefinitionConflict();
+		if (!Graph->IsDefinitionOutOfSync() && !Graph->HasSyncConflictWithDefinition())
 		{
 			// The rebuild's Modify calls dirty the package, but the graph is derived from the definition and
 			// Read verbs must not dirty assets. A stale saved graph is simply resynced again after the next load.

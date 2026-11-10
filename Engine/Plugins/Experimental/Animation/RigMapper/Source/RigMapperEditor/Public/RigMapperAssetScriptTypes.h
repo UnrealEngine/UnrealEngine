@@ -9,6 +9,16 @@
 
 class URigMapperDefinition;
 
+/** Which side wins when unapplied graph edits conflict with a definition changed outside the graph. */
+UENUM(BlueprintType)
+enum class ERigMapperScriptConflictResolution : uint8
+{
+	/** Write the graph over the external definition change. */
+	KeepGraph,
+	/** Rebuild the graph from the definition, discarding its unapplied edits. */
+	KeepDefinition,
+};
+
 /** Result of a definition asset operation (create/open/save/close/duplicate/delete). */
 USTRUCT(MinimalAPI, BlueprintType)
 struct FRigMapperScriptAssetInfo

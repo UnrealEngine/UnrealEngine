@@ -3,6 +3,8 @@
 #include "RigMapperGraph/RigMapperGraphEditService.h"
 
 #include "EdGraph/EdGraphPin.h"
+#include "EdGraphNode_Comment.h"
+#include "GraphEditor.h"
 #include "RigMapperDefinition.h"
 #include "RigMapperEditorGraphUtils.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraph.h"
@@ -44,6 +46,74 @@ namespace UE::RigMapper::GraphEdit::Private
 		}
 		const bool bLinked = InSchema.TryCreateConnection(InSource->GetOutputPin(), &InPin);
 		ensureMsgf(bLinked, TEXT("RigMapper schema refused a preflighted link from '%s' into '%s'."), *InSource->NodeName, *InNode.NodeName);
+	}
+
+	/**
+	 * Adds every node named InName to InOutNodes. An input or feature may share its name with an output; a
+	 * comment encloses both rather than refusing the name, since either node alone cannot be named.
+	 */
+	static bool AddNodesToEnclose(const URigMapperDefinitionEditorGraph& InGraph, const FString& InName, TArray<UEdGraphNode*>& InOutNodes,
+		FString& OutError)
+	{
+		// Checked first: a definition may hold an unnamed input, which the scan below would otherwise match.
+		if (InName.IsEmpty())
+		{
+			OutError = TEXT("Node name is empty.");
+			return false;
+		}
+		bool bFound = false;
+		for (UEdGraphNode* Node : InGraph.Nodes)
+		{
+			const URigMapperDefinitionEditorGraphNode* RigMapperNode = Cast<URigMapperDefinitionEditorGraphNode>(Node);
+			if (RigMapperNode && RigMapperNode->NodeName.Equals(InName, ESearchCase::CaseSensitive))
+			{
+				InOutNodes.AddUnique(Node);
+				bFound = true;
+			}
+		}
+		if (!bFound)
+		{
+			OutError = FString::Printf(TEXT("No node named '%s'."), *InName);
+		}
+		return bFound;
+	}
+
+	/**
+	 * InStatus, naming any nodes the box fitted around InRequested also covers. Membership is the box, as the graph
+	 * editor sees it when the comment is dragged, so those nodes are enclosed too.
+	 */
+	static FString DescribeFittedComment(const URigMapperDefinitionEditorGraph& InGraph, const UEdGraphNode_Comment& InComment,
+		const TArray<UEdGraphNode*>& InRequested, const TCHAR* InStatus)
+	{
+		TArray<FString> CoveredNames;
+		for (const UEdGraphNode* Node : InGraph.Nodes)
+		{
+			const URigMapperDefinitionEditorGraphNode* RigMapperNode = Cast<URigMapperDefinitionEditorGraphNode>(Node);
+			if (!RigMapperNode || InRequested.Contains(Node)
+				|| !URigMapperDefinitionEditorGraphSchema::IsNodeUnderComment(InComment, *RigMapperNode))
+			{
+				continue;
+			}
+			// Case-sensitive, as EncloseNames matches.
+			const bool bListed = CoveredNames.ContainsByPredicate([RigMapperNode](const FString& Name)
+			{
+				return Name.Equals(RigMapperNode->NodeName, ESearchCase::CaseSensitive);
+			});
+			if (!bListed)
+			{
+				CoveredNames.Add(RigMapperNode->NodeName);
+			}
+		}
+		if (CoveredNames.IsEmpty())
+		{
+			return InStatus;
+		}
+		CoveredNames.Sort([](const FString& InA, const FString& InB)
+		{
+			return InA.Compare(InB, ESearchCase::CaseSensitive) < 0;
+		});
+		return FString::Printf(TEXT("%s The box also covers %s, so they are enclosed too; move them out with SetNodePosition to exclude them."),
+			InStatus, *FString::Join(CoveredNames, TEXT(", ")));
 	}
 }
 
@@ -87,6 +157,17 @@ URigMapperDefinitionEditorGraph* FRigMapperGraphEditService::PrepareWrite(URigMa
 		return nullptr;
 	}
 	return Graph;
+}
+
+URigMapperDefinitionEditorGraph* FRigMapperGraphEditService::PrepareCommentWrite(URigMapperDefinition* InDefinition, FResult& OutFailure)
+{
+	// Creating the graph here would outlive a failed lookup and switch later patch batches to the graph-backed path.
+	if (InDefinition && !UE::RigMapper::EditorGraph::FindInitializedGraph(InDefinition))
+	{
+		OutFailure = Fail(TEXT("The definition has no editor graph, so it has no comments."));
+		return nullptr;
+	}
+	return PrepareWrite(InDefinition, OutFailure);
 }
 
 URigMapperDefinitionEditorGraphNode* FRigMapperGraphEditService::FindNodeExact(
@@ -851,12 +932,10 @@ FRigMapperGraphEditService::FResult FRigMapperGraphEditService::AddComment(URigM
 	for (const FString& Name : InEncloseNames)
 	{
 		FString Error;
-		URigMapperDefinitionEditorGraphNode* Node = FindNodeExact(*Graph, Name, Error);
-		if (!Node)
+		if (!UE::RigMapper::GraphEdit::Private::AddNodesToEnclose(*Graph, Name, Enclosed, Error))
 		{
 			return Fail(Error);
 		}
-		Enclosed.AddUnique(Node);
 	}
 	// The schema helper opens its own transaction; this outer one keeps the text change in the same undo step.
 	FScopedTransaction Transaction(LOCTEXT("AddComment", "Add RigMapper Comment"));
@@ -869,9 +948,138 @@ FRigMapperGraphEditService::FResult FRigMapperGraphEditService::AddComment(URigM
 		Comment->OnRenameNode(InText);
 	}
 	Graph->NotifyGraphChanged();
-	FResult Result = Ok(nullptr, TEXT("Added comment."));
+	FResult Result = Ok(nullptr, Enclosed.IsEmpty() ? FString(TEXT("Added comment."))
+		: UE::RigMapper::GraphEdit::Private::DescribeFittedComment(*Graph, *Comment, Enclosed, TEXT("Added comment.")));
 	Result.NodeGuid = Comment->NodeGuid;
 	Result.NodeName = Comment->NodeComment;
+	return Result;
+}
+
+UEdGraphNode_Comment* FRigMapperGraphEditService::FindComment(URigMapperDefinitionEditorGraph& InGraph, const FGuid& InGuid,
+	FString& OutError)
+{
+	for (UEdGraphNode* Node : InGraph.Nodes)
+	{
+		UEdGraphNode_Comment* Comment = Cast<UEdGraphNode_Comment>(Node);
+		if (Comment && Comment->NodeGuid == InGuid)
+		{
+			return Comment;
+		}
+	}
+	OutError = FString::Printf(TEXT("No comment with GUID %s. Use ListComments to find comment GUIDs."), *InGuid.ToString());
+	return nullptr;
+}
+
+FRigMapperGraphEditService::FResult FRigMapperGraphEditService::UpdateComment(URigMapperDefinition* InDefinition, const FGuid& InCommentGuid,
+	const FRigMapperScriptCommentUpdate& InUpdate)
+{
+	using namespace UE::RigMapper::GraphEdit::Private;
+	if (!InUpdate.bSetText && !InUpdate.bSetBounds && !InUpdate.bSetEnclosedNodes)
+	{
+		return Fail(TEXT("Nothing to update: set bSetText, bSetBounds or bSetEnclosedNodes."));
+	}
+	if (InUpdate.bSetBounds && InUpdate.bSetEnclosedNodes)
+	{
+		return Fail(TEXT("bSetBounds and bSetEnclosedNodes both size the comment; set only one."));
+	}
+	if (InUpdate.bSetBounds)
+	{
+		const bool bValidSize = FMath::IsFinite(InUpdate.Width) && FMath::IsFinite(InUpdate.Height)
+			&& InUpdate.Width >= 1.0 && InUpdate.Height >= 1.0
+			&& InUpdate.Width <= MaxNodeCoordinate && InUpdate.Height <= MaxNodeCoordinate;
+		if (!IsValidNodePosition(InUpdate.X, InUpdate.Y) || !bValidSize)
+		{
+			return Fail(TEXT("Comment bounds must be finite and within +/-16777216, with a width and height of at least 1."));
+		}
+	}
+	if (InUpdate.bSetEnclosedNodes && InUpdate.EncloseNames.IsEmpty())
+	{
+		return Fail(TEXT("EncloseNames is empty. To place the comment explicitly, use bSetBounds."));
+	}
+	FResult Failure;
+	URigMapperDefinitionEditorGraph* Graph = PrepareCommentWrite(InDefinition, Failure);
+	if (!Graph)
+	{
+		return Failure;
+	}
+	FString Error;
+	UEdGraphNode_Comment* Comment = FindComment(*Graph, InCommentGuid, Error);
+	if (!Comment)
+	{
+		return Fail(Error);
+	}
+	TArray<UEdGraphNode*> Enclosed;
+	if (InUpdate.bSetEnclosedNodes)
+	{
+		for (const FString& Name : InUpdate.EncloseNames)
+		{
+			if (!AddNodesToEnclose(*Graph, Name, Enclosed, Error))
+			{
+				return Fail(Error);
+			}
+		}
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("UpdateComment", "Edit RigMapper Comment"));
+	Comment->Modify();
+	if (InUpdate.bSetBounds || InUpdate.bSetEnclosedNodes)
+	{
+		Graph->ForgetRebuildCommentMembers(Comment);
+	}
+	// Fitted first: renaming notifies the graph, whose panel then recreates the node widgets the fit measures.
+	if (InUpdate.bSetBounds)
+	{
+		Comment->NodePosX = FMath::RoundToInt32(InUpdate.X);
+		Comment->NodePosY = FMath::RoundToInt32(InUpdate.Y);
+		Comment->NodeWidth = FMath::RoundToInt32(InUpdate.Width);
+		Comment->NodeHeight = FMath::RoundToInt32(InUpdate.Height);
+	}
+	else if (InUpdate.bSetEnclosedNodes)
+	{
+		URigMapperDefinitionEditorGraphSchema::FitCommentAroundNodes(Comment, Enclosed);
+	}
+	if (InUpdate.bSetText)
+	{
+		Comment->OnRenameNode(InUpdate.Text);
+	}
+	// NotifyGraphChanged, not Notify: as with AddComment, the definition cannot see a comment, so this must
+	// not mark the graph out of sync or invalidate proposals and previews.
+	Graph->NotifyGraphChanged();
+	FResult Result = Ok(nullptr, InUpdate.bSetEnclosedNodes
+		? DescribeFittedComment(*Graph, *Comment, Enclosed, TEXT("Updated comment.")) : FString(TEXT("Updated comment.")));
+	Result.NodeGuid = Comment->NodeGuid;
+	Result.NodeName = Comment->NodeComment;
+	return Result;
+}
+
+FRigMapperGraphEditService::FResult FRigMapperGraphEditService::RemoveComment(URigMapperDefinition* InDefinition, const FGuid& InCommentGuid)
+{
+	FResult Failure;
+	URigMapperDefinitionEditorGraph* Graph = PrepareCommentWrite(InDefinition, Failure);
+	if (!Graph)
+	{
+		return Failure;
+	}
+	FString Error;
+	UEdGraphNode_Comment* Comment = FindComment(*Graph, InCommentGuid, Error);
+	if (!Comment)
+	{
+		return Fail(Error);
+	}
+	// The graph panel drops a removed node's widget but not its selection, which the Details view would keep
+	// showing; deselecting reports the change as the editor's own delete does.
+	const TSharedPtr<SGraphEditor> GraphEditor = SGraphEditor::FindGraphEditorForGraph(Graph);
+	if (GraphEditor && GraphEditor->GetSelectedNodes().Contains(Comment))
+	{
+		GraphEditor->SetNodeSelection(Comment, false);
+	}
+	FScopedTransaction Transaction(LOCTEXT("RemoveComment", "Remove RigMapper Comment"));
+	Comment->Modify();
+	// UEdGraph::RemoveNode, not the graph's RemoveNodes: that one broadcasts a structure change, which would
+	// invalidate proposals and previews over a node the definition never sees.
+	Graph->RemoveNode(Comment);
+	FResult Result = Ok(nullptr, TEXT("Removed comment."));
+	Result.NodeGuid = InCommentGuid;
 	return Result;
 }
 

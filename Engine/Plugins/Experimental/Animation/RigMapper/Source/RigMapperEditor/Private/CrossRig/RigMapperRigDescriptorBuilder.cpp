@@ -162,17 +162,12 @@ void FRigMapperRigDescriptorBuilder::AppendMeshCurves(
 	}
 }
 
-void FRigMapperRigDescriptorBuilder::AppendControlRigElements(
-	USkeletalMesh& InSkeletalMesh,
-	TArray<FRigMapperRigElement>& OutElements,
-	FRigMapperNameSet& InOutSeenNames)
+const URigHierarchy* FRigMapperRigDescriptorBuilder::GetDefaultRigHierarchy(USkeletalMesh& InSkeletalMesh)
 {
-	using namespace UE::RigMapper::CrossRig::Private;
-
 	UObject* DefaultAnimatingRig = InSkeletalMesh.GetDefaultAnimatingRig().LoadSynchronous();
 	if (!DefaultAnimatingRig)
 	{
-		return;
+		return nullptr;
 	}
 
 	// The default animating rig is a Control Rig Blueprint, a Blueprint Independent editor asset, or a runtime asset.
@@ -185,7 +180,17 @@ void FRigMapperRigDescriptorBuilder::AppendControlRigElements(
 	{
 		Hierarchy = TScriptInterface<IControlRigRuntimeAssetInterface>(DefaultAnimatingRig)->GetHierarchy();
 	}
+	return Hierarchy;
+}
 
+void FRigMapperRigDescriptorBuilder::AppendControlRigElements(
+	USkeletalMesh& InSkeletalMesh,
+	TArray<FRigMapperRigElement>& OutElements,
+	FRigMapperNameSet& InOutSeenNames)
+{
+	using namespace UE::RigMapper::CrossRig::Private;
+
+	const URigHierarchy* Hierarchy = GetDefaultRigHierarchy(InSkeletalMesh);
 	if (!Hierarchy)
 	{
 		return;

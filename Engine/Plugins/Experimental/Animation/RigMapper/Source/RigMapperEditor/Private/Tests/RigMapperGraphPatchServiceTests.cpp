@@ -10,6 +10,7 @@
 #include "RigMapperProcessor.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraph.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraphNode.h"
+#include "RigMapperGraph/RigMapperGraphEditService.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "UObject/Package.h"
@@ -362,6 +363,12 @@ bool FRigMapperGraphPatchServiceTest::RunTest(const FString& InParameters)
 
 		TestFalse(TEXT("A feature cannot take an input's name"), Result.bSucceeded);
 		TestEqual(TEXT("Nothing was added"), Definition->Features.WeightedSums.Num(), 0);
+
+		// The runtime keys names ignoring case, so a case variant would take over every reference to the input.
+		const FRigMapperGraphPatchResult CaseVariant =
+			FRigMapperGraphPatchService::ApplyPatch(Definition, MakeAddWeightedSum(TEXT("sourceb"), TEXT("SourceA"), 1.0));
+		TestFalse(TEXT("A feature cannot take a case variant of an input's name"), CaseVariant.bSucceeded);
+		TestEqual(TEXT("No case variant was added"), Definition->Features.WeightedSums.Num(), 0);
 	}
 
 	// Removing a node also unwires it. Without this the survivor fails validation with an error naming
@@ -389,6 +396,44 @@ bool FRigMapperGraphPatchServiceTest::RunTest(const FString& InParameters)
 
 		TestFalse(TEXT("The orphaned Output no longer claims a driver"), Definition->Outputs.Contains(TEXT("TargetA")));
 		TestTrue(TEXT("The orphaned Output was demoted to a NullOutput"), Definition->NullOutputs.Contains(TEXT("TargetA")));
+	}
+
+	// The runtime resolves references ignoring case, so a reference spelled differently is unwired too, unless an
+	// input shares the name: such a reference resolves to the input once the feature is gone.
+	{
+		URigMapperDefinition* Definition = MakeDefinition();
+		TestTrue(TEXT("Fixture adds WsA"),
+			FRigMapperGraphPatchService::ApplyPatch(Definition, MakeAddWeightedSum(TEXT("WsA"), TEXT("SourceA"), 1.0)).bSucceeded);
+		TestTrue(TEXT("Fixture adds WsB"),
+			FRigMapperGraphPatchService::ApplyPatch(Definition, MakeAddWeightedSum(TEXT("WsB"), TEXT("SourceA"), 1.0)).bSucceeded);
+		if (!TestEqual(TEXT("Fixture has both weighted sums"), Definition->Features.WeightedSums.Num(), 2))
+		{
+			return false;
+		}
+		Definition->Outputs.Add(TEXT("TargetA"), TEXT("wsa"));
+		Definition->Features.WeightedSums.Last().Inputs.Add(TEXT("WSA"), 1.0);
+		FRigMapperGraphPatch Remove;
+		Remove.Op = ERigMapperGraphPatchOp::RemoveNode;
+		Remove.NodeName = TEXT("WsA");
+		TestTrue(TEXT("Removing a node referenced in another case succeeds"), FRigMapperGraphPatchService::ApplyPatch(Definition, Remove).bSucceeded);
+		TestFalse(TEXT("An Output referencing it in another case is unwired"), Definition->Outputs.Contains(TEXT("TargetA")));
+		TestTrue(TEXT("That Output is demoted to a NullOutput"), Definition->NullOutputs.Contains(TEXT("TargetA")));
+		if (TestEqual(TEXT("Only WsB survives"), Definition->Features.WeightedSums.Num(), 1))
+		{
+			TestFalse(TEXT("A survivor's input in another case is unwired"), Definition->Features.WeightedSums[0].Inputs.Contains(TEXT("WSA")));
+		}
+
+		// Validation rejects a feature named as a case variant of an input, and so does AddNode, but a definition edited
+		// directly can hold one.
+		FRigMapperWsFeature CaseVariant(TEXT("sourceb"));
+		CaseVariant.Inputs.Add(TEXT("SourceA"), 1.0);
+		Definition->Features.WeightedSums.Add(CaseVariant);
+		Definition->Outputs.Add(TEXT("TargetB"), TEXT("SourceB"));
+		Definition->Outputs.Add(TEXT("TargetC"), TEXT("sourceb"));
+		Remove.NodeName = TEXT("sourceb");
+		TestTrue(TEXT("Removing a feature sharing an input's name succeeds"), FRigMapperGraphPatchService::ApplyPatch(Definition, Remove).bSucceeded);
+		TestEqual(TEXT("A reference spelled as the input keeps resolving to it"), Definition->Outputs.FindRef(TEXT("TargetB")), FString(TEXT("SourceB")));
+		TestEqual(TEXT("A reference spelled as the feature now resolves to the input"), Definition->Outputs.FindRef(TEXT("TargetC")), FString(TEXT("sourceb")));
 	}
 
 	/**
@@ -646,6 +691,55 @@ bool FRigMapperGraphPatchPreservationTest::RunTest(const FString& InParameters)
 	Graph->ApplyToDefinition();
 	TestEqual(TEXT("Only explicit apply updates the live definition"), Definition->ComputeContentHash(), PatchedHash);
 	TestFalse(TEXT("Explicit apply clears the dirty indicator"), Graph->IsDefinitionOutOfSync());
+	TestTrue(TEXT("The saved batch can be undone"), Transactions.Get()->Undo());
+	TestTrue(TEXT("Undoing a saved batch leaves the reverted graph unapplied"), Graph->IsDefinitionOutOfSync());
+	TestTrue(TEXT("The saved batch can be redone"), Transactions.Get()->Redo());
+	TestFalse(TEXT("Redoing the saved batch matches the definition again"), Graph->IsDefinitionOutOfSync());
+
+	// A resync replaces the nodes outside undo. Undoing the earlier batch restores the replaced nodes but not the
+	// graph's node list, so the graph keeps the resynced content.
+	Definition->Inputs.Add(TEXT("ExternalInput"));
+	Graph->SyncGraphFromDefinition();
+	TestNotNull(TEXT("The resync adopts the external input"), Graph->FindFeatureNodeByName(TEXT("ExternalInput")));
+	TestTrue(TEXT("The batch from before the resync can be undone"), Transactions.Get()->Undo());
+	TestNotNull(TEXT("Undo keeps the resynced nodes"), Graph->FindFeatureNodeByName(TEXT("ExternalInput")));
+	TestFalse(TEXT("Undo leaves nothing a save would apply"), Graph->IsDefinitionOutOfSync());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FRigMapperGraphUndoAcrossResyncTest,
+	"RigMapper.CrossRig.GraphUndoAcrossResync",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperGraphUndoAcrossResyncTest::RunTest(const FString& InParameters)
+{
+	using namespace UE::RigMapper::CrossRig::PatchServiceTests;
+	FScopedTestTransactor Transactions;
+	if (!Transactions.Get())
+	{
+		AddError(TEXT("Requires an idle editor transactor; no user undo history was touched."));
+		return false;
+	}
+	URigMapperDefinition* Definition = MakeDefinition();
+	URigMapperDefinitionEditorGraph* Graph = MakeGraph(Definition);
+	const FRigMapperGraphEditService::FResult Added = FRigMapperGraphEditService::AddComment(Definition, TEXT("Note"), {}, 0.0, 0.0);
+	if (!TestTrue(TEXT("AddComment succeeds"), Added.bSucceeded)
+		|| !TestTrue(TEXT("RemoveComment succeeds"), FRigMapperGraphEditService::RemoveComment(Definition, Added.NodeGuid).bSucceeded))
+	{
+		return false;
+	}
+
+	// A bake or JSON import changes the definition, and the clean graph resyncs by rebuilding outside undo.
+	Definition->Inputs.Add(TEXT("ExternalInput"));
+	Graph->SyncGraphFromDefinition();
+	TestNotNull(TEXT("The resync adopts the external input"), Graph->FindFeatureNodeByName(TEXT("ExternalInput")));
+	TestFalse(TEXT("The resynced graph is not in conflict"), Graph->HasSyncConflictWithDefinition());
+
+	// Removing the comment recorded the graph, so undo restores its nodes from before the resync.
+	TestTrue(TEXT("The comment removal can be undone"), Transactions.Get()->Undo());
+	TestNull(TEXT("Undo restores the nodes from before the resync"), Graph->FindFeatureNodeByName(TEXT("ExternalInput")));
+	TestTrue(TEXT("The restored nodes are a conflict, not edits a save would apply"), Graph->HasSyncConflictWithDefinition());
 	return true;
 }
 

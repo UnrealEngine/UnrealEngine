@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CrossRig/RigMapperCrossRigTypes.h"
 #include "Misc/Guid.h"
 #include "RigMapperDefinition.h"
 
@@ -80,6 +81,10 @@ struct FRigMapperScriptDocumentInfo
 	UPROPERTY(BlueprintReadOnly, Category = "RigMapperDefinition")
 	bool bInSyncConflict = false;
 
+	/** While in sync conflict, identifies both conflicting sides; pass it as ResolveSyncConflict's ExpectedConflictStamp. -1 otherwise. */
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperDefinition")
+	int64 ConflictStamp = -1;
+
 	/** Guid of the editor graph, for generation checks across reopen. */
 	UPROPERTY(BlueprintReadOnly, Category = "RigMapperDefinition")
 	FGuid GraphGuid;
@@ -126,4 +131,21 @@ struct FRigMapperScriptValidationReport
 	/** True when Context describes the unsaved editor graph rather than the saved definition. */
 	UPROPERTY(BlueprintReadOnly, Category = "RigMapperDefinition")
 	bool bFromEditorGraph = false;
+};
+
+/** Drivable channel names a skeletal mesh exposes, as offered by the Populate Inputs/Outputs picker. */
+USTRUCT(MinimalAPI, BlueprintType)
+struct FRigMapperScriptRigChannelList
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperDefinition")
+	bool bSucceeded = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperDefinition")
+	FString Status;
+
+	/** Sorted by name, case-sensitively. Name and Source together identify a channel. */
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperDefinition")
+	TArray<FRigMapperRigElement> Channels;
 };
