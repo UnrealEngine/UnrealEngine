@@ -45,8 +45,9 @@ namespace BuildPatchServices
 		 * This will prevent the default URL concatenation from occuring and allow the shutdown logic to complete in a timely
 		 * fashion.
 		 *
-		 * For internally initiated cancellations (due to errors) there's nothing to be done; shutdown just waits for
-		 * the requests to all complete.
+		 * For internally initiated cancellations (due to errors) shutdown waits for the requests to all complete.
+		 * On application exit, Close answers the requests that are still queued, but a request already passed to
+		 * a handler must still be answered by that handler.
 		 *
 		 * As a result, it's highly advisable to make this as immediate as possible, e.g. caching auth tokens up front
 		 * before installation launch.
@@ -81,6 +82,15 @@ namespace BuildPatchServices
 		 * NOTE: PumpMessages, RegisterMessageHandler, and UnregisterMessageHandler MUST all be called from the same thread.
 		 */
 		virtual void UnregisterMessageHandler(FMessageHandler* MessageHandler) = 0;
+
+		/**
+		 * Called once messages will no longer be pumped, e.g. on application exit. Answers queued requests as
+		 * failed, and later requests immediately on the calling thread.
+		 * NOTE: Must be called from the PumpMessages thread.
+		 */
+		virtual void Close()
+		{
+		}
 	};
 
 	/**

@@ -268,6 +268,7 @@ namespace BuildPatchServices
 		virtual bool StartInstallation() override;
 		virtual bool IsComplete() const override;
 		virtual bool IsCanceled() const override;
+		virtual bool IsAborting() const override;
 		virtual bool IsPaused() const override;
 		virtual bool IsResumable() const override;
 		virtual bool IsUpdate() const override;

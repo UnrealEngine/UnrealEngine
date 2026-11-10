@@ -3,6 +3,7 @@
 #include "Installer/MessagePump.h"
 #include "Containers/Union.h"
 #include "Containers/Queue.h"
+#include "Misc/ScopeLock.h"
 #include <atomic>
 
 namespace BuildPatchServices
@@ -60,6 +61,7 @@ namespace BuildPatchServices
 		virtual void PumpMessages() override;
 		virtual void RegisterMessageHandler(FMessageHandler* MessageHandler) override;
 		virtual void UnregisterMessageHandler(FMessageHandler* MessageHandler) override;
+		virtual void Close() override;
 		// IMessagePump interface end.
 
 	private:
@@ -73,6 +75,9 @@ namespace BuildPatchServices
 		TArray<FMessageHandler*> Handlers;
 		// std::atomic will not expose integral operations with enum types.
 		std::atomic<uint32> MessageRequests{0};
+		// Guards bClosed so no request is queued after Close has emptied the request queues.
+		FCriticalSection RequestCS;
+		bool bClosed = false;
 	};
 
 	void FMessagePump::SendMessage(FGenericMessage Message)
@@ -92,12 +97,23 @@ namespace BuildPatchServices
 
 	bool FMessagePump::SendRequest(FChunkUriRequest Request, TFunction<void(FChunkUriResponse)> OnResponse)
 	{
-		if (EnumHasAllFlags(static_cast<EMessageRequests>(MessageRequests.load()), EMessageRequests::ChunkUriRequest))
+		const bool bHasHandler = EnumHasAllFlags(static_cast<EMessageRequests>(MessageRequests.load()), EMessageRequests::ChunkUriRequest);
 		{
-			ChunkUriRequestQueue.Enqueue(FChunkUriRequestResponse(MoveTemp(Request), MoveTemp(OnResponse)));
-			return true;
+			FScopeLock Lock(&RequestCS);
+			if (!bClosed)
+			{
+				if (bHasHandler)
+				{
+					ChunkUriRequestQueue.Enqueue(FChunkUriRequestResponse(MoveTemp(Request), MoveTemp(OnResponse)));
+				}
+				return bHasHandler;
+			}
 		}
-		return false;
+		// Closed: answered as failed, so the caller does not fall back to downloading from the default URL.
+		FChunkUriResponse Response;
+		Response.bFailed = true;
+		OnResponse(Response);
+		return true;
 	}
 
 	template<typename FResponse, typename FRequest>
@@ -155,7 +171,43 @@ namespace BuildPatchServices
 
 	void FMessagePump::SendRequest(FDeltaUriRequest Request, TFunction<void(FExpiratedUrisResponse)> OnResponse)
 	{
-		DeltaUriRequestQueue.Enqueue(FDeltaUriRequestResponse(MoveTemp(Request), MoveTemp(OnResponse)));
+		{
+			FScopeLock Lock(&RequestCS);
+			if (!bClosed)
+			{
+				DeltaUriRequestQueue.Enqueue(FDeltaUriRequestResponse(MoveTemp(Request), MoveTemp(OnResponse)));
+				return;
+			}
+		}
+		FExpiratedUrisResponse Response;
+		Response.bNeedRetry = false;
+		OnResponse(Response);
+	}
+
+	void FMessagePump::Close()
+	{
+		{
+			FScopeLock Lock(&RequestCS);
+			bClosed = true;
+		}
+
+		// Nothing can be queued any more, and Close runs on the pumping thread, so drain without the lock.
+		// An answer may send a new request, which is answered immediately.
+		FChunkUriRequestResponse ChunkRequest;
+		while (ChunkUriRequestQueue.Dequeue(ChunkRequest))
+		{
+			FChunkUriResponse Response;
+			Response.bFailed = true;
+			ChunkRequest.Get<1>()(Response);
+		}
+
+		FDeltaUriRequestResponse DeltaRequest;
+		while (DeltaUriRequestQueue.Dequeue(DeltaRequest))
+		{
+			FExpiratedUrisResponse Response;
+			Response.bNeedRetry = false;
+			DeltaRequest.Get<1>()(Response);
+		}
 	}
 
 	void FMessagePump::RegisterMessageHandler(FMessageHandler* InHandler)

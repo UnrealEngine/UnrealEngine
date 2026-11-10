@@ -58,6 +58,8 @@ public:
 		CloudDirectoryIndex = (CloudDirectoryIndex + 1) % CloudDirectories.Num();
 		EndpointIndex = 0;
 
+		// Set before sending: on a closed pump the response arrives inside SendRequest.
+		bRequestInProgress = true;
 		MessagePump->SendRequest(DeltaUriRequest, [WeakThisPtr = TWeakPtr<UriProvider, ESPMode::ThreadSafe>(SharedThis(this)), OnCompleteDelegate = MoveTemp(OnCompleteDelegate)](FExpiratedUrisResponse InReceivedUris)
 		{
 			if (TSharedPtr<UriProvider, ESPMode::ThreadSafe> PinnedSharedPtr = WeakThisPtr.Pin())
@@ -78,8 +80,6 @@ public:
 			}
 
 		});
-
-		bRequestInProgress = true;
 	}
 
 private:

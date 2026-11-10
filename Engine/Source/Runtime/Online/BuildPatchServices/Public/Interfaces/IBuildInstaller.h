@@ -573,6 +573,16 @@ public:
 	* for everything else.
 	*/
 	virtual void SetPerFileSubdirectories(TMap<FString, FString>&& InOldPerFileSubdirectories, TMap<FString, FString>&& InNewPerFileSubdirectories) = 0;
+
+	/**
+	 * Get whether the current install attempt has hit an error, including a cancel. Unlike HasError, this is
+	 * valid while the install runs; a retry clears it when its attempt starts.
+	 * @return	true if the current attempt is aborting
+	 */
+	virtual bool IsAborting() const
+	{
+		return false;
+	}
 };
 
 static_assert((uint32)EBuildPatchInstallError::InvalidOrMax == 13, "Please add support for the extra values to the Lex functions below.");

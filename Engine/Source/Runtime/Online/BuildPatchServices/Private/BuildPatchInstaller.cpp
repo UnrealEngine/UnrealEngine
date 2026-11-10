@@ -665,11 +665,16 @@ namespace BuildPatchServices
 
 	void FBuildPatchInstaller::PreExit()
 	{
-		// Set shutdown error so any running threads will exit if no error has already been set.
-		if (bIsRunning)
+		// Set shutdown error so any running threads will exit if no error has already been set. Includes a started
+		// install still waiting to run, which would otherwise run once the pump below is closed.
+		if (Thread != nullptr && !IsComplete())
 		{
 			InstallerError->SetError(EBuildPatchInstallError::ApplicationClosing, ApplicationClosedErrorCodes::ApplicationClosed);
 		}
+
+		// Messages are no longer pumped: fail the URI requests an abort would wait on forever. Unconditional,
+		// as a started install may not be running yet.
+		MessagePump->Close();
 
 		CleanupThread();
 
@@ -3145,6 +3150,11 @@ namespace BuildPatchServices
 	bool FBuildPatchInstaller::IsCanceled() const
 	{
 		return InstallerError->IsCancelled();
+	}
+
+	bool FBuildPatchInstaller::IsAborting() const
+	{
+		return InstallerError->HasError();
 	}
 
 	bool FBuildPatchInstaller::IsPaused() const
