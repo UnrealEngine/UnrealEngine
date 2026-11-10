@@ -369,7 +369,8 @@ TVec4<TVector<FSolverReal, 3>> FXPBDCorotatedTetrahedralConstraints::GetDetermin
 void FXPBDCorotatedTetrahedralConstraints::ModifyDmInverseFromMuscleLength(const int32 ElemIdx, const FSolverReal FiberLengthRatio, const PMatrix<FSolverReal, 3, 3>& FiberDir, const FSolverReal ContractionVolumeScale) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(STAT_ChaosXPBDCorotatedModifyDmInverseFromMuscleLength);
-	PMatrix<FSolverReal, 3, 3> DmInv = ElementDmInvSave(ElemIdx);
+	const int32 ElementIndex = GetReorderedIndex(ElemIdx);
+	PMatrix<FSolverReal, 3, 3> DmInv = ElementDmInvSave(ElementIndex);
 	if (FiberLengthRatio < 1)
 	{
 		const PMatrix<FSolverReal, 3, 3> D(1 / FiberLengthRatio, FMath::Pow(FiberLengthRatio, ContractionVolumeScale/FSolverReal(2)), FMath::Pow(FiberLengthRatio, ContractionVolumeScale/FSolverReal(2)));
@@ -380,14 +381,15 @@ void FXPBDCorotatedTetrahedralConstraints::ModifyDmInverseFromMuscleLength(const
 	{
 		for (int32 Column = 0; Column < 3; Column++)
 		{
-			DmInverse[(3 * 3) * ElemIdx + 3 * Row + Column] = DmInv.GetAt(Row, Column);
+			DmInverse[(3 * 3) * ElementIndex + 3 * Row + Column] = DmInv.GetAt(Row, Column);
 		}
 	}
 }
 
 void FXPBDCorotatedTetrahedralConstraints::ModifyDmInverseSaveFromInflationVolumeScale(const int32 ElemIdx, const FSolverReal InflationVolumeScale, const PMatrix<FSolverReal, 3, 3>& FiberDir)
 {
-	PMatrix<FSolverReal, 3, 3> DmInv = ElementDmInvSave(ElemIdx);
+	const int32 ElementIndex = GetReorderedIndex(ElemIdx);
+	PMatrix<FSolverReal, 3, 3> DmInv = ElementDmInvSave(ElementIndex);
 	if (FMath::Abs(InflationVolumeScale - 1) > UE_SMALL_NUMBER)
 	{
 		const FSolverReal InvSqrt = FMath::InvSqrt(InflationVolumeScale);
@@ -399,8 +401,8 @@ void FXPBDCorotatedTetrahedralConstraints::ModifyDmInverseSaveFromInflationVolum
 	{
 		for (int32 Column = 0; Column < 3; Column++)
 		{
-			DmInverseSave[(3 * 3) * ElemIdx + 3 * Row + Column] = DmInv.GetAt(Row, Column);
-			DmInverse[(3 * 3) * ElemIdx + 3 * Row + Column] = DmInv.GetAt(Row, Column);
+			DmInverseSave[(3 * 3) * ElementIndex + 3 * Row + Column] = DmInv.GetAt(Row, Column);
+			DmInverse[(3 * 3) * ElementIndex + 3 * Row + Column] = DmInv.GetAt(Row, Column);
 		}
 	}
 }
@@ -409,40 +411,46 @@ void FXPBDCorotatedTetrahedralConstraints::InitColor(const FSolverParticlesRange
 {
 	const TArray<TArray<int32>> ConstraintsPerColor = FGraphColoring::ComputeGraphColoringParticlesOrRange(MeshConstraints, Particles, 0, Particles.Size());
 
-	TArray<TVec4<int32>> ReorderedConstraints;
-	TArray<FSolverReal> ReorderedMeasure;
-	TArray<FSolverReal> ReorderedDmInverse;
-	TArray<int32> OrigToReorderedIndices;
-	ReorderedConstraints.SetNumUninitialized(MeshConstraints.Num());
-	ReorderedMeasure.SetNumUninitialized(Measure.Num());
-	ReorderedDmInverse.SetNumUninitialized(DmInverse.Num());
 	OrigToReorderedIndices.SetNumUninitialized(MeshConstraints.Num());
-
 	ConstraintsPerColorStartIndex.Reset(ConstraintsPerColor.Num() + 1);
 
 	int32 ReorderedIndex = 0;
 	for (const TArray<int32>& ConstraintsBatch : ConstraintsPerColor)
 	{
 		ConstraintsPerColorStartIndex.Add(ReorderedIndex);
-		for (const int32& BatchConstraint : ConstraintsBatch)
+		for (const int32 OrigIndex : ConstraintsBatch)
 		{
-			const int32 OrigIndex = BatchConstraint;
-			ReorderedConstraints[ReorderedIndex] = MeshConstraints[OrigIndex];
-			ReorderedMeasure[ReorderedIndex] = Measure[OrigIndex];
-			for (int32 FlatIdx = 0; FlatIdx < 9; FlatIdx++)
-			{
-				ReorderedDmInverse[9 * ReorderedIndex + FlatIdx] = DmInverse[9 * OrigIndex + FlatIdx];
-			}
-			OrigToReorderedIndices[OrigIndex] = ReorderedIndex;
-
-			++ReorderedIndex;
+			OrigToReorderedIndices[OrigIndex] = ReorderedIndex++;
 		}
 	}
 	ConstraintsPerColorStartIndex.Add(ReorderedIndex);
 
-	MeshConstraints = MoveTemp(ReorderedConstraints);
-	Measure = MoveTemp(ReorderedMeasure);
-	DmInverse = MoveTemp(ReorderedDmInverse);
+	// Every per-element array must follow the reorder; arrays a constructor leaves unsized are skipped
+	auto Reorder = [this]<typename ElementType>(TArray<ElementType>& Values, const int32 Stride)
+	{
+		if (Values.Num() != Stride * OrigToReorderedIndices.Num())
+		{
+			return;
+		}
+		TArray<ElementType> ReorderedValues;
+		ReorderedValues.SetNumUninitialized(Values.Num());
+		for (int32 OrigIndex = 0; OrigIndex < OrigToReorderedIndices.Num(); ++OrigIndex)
+		{
+			for (int32 Offset = 0; Offset < Stride; ++Offset)
+			{
+				ReorderedValues[Stride * OrigToReorderedIndices[OrigIndex] + Offset] = Values[Stride * OrigIndex + Offset];
+			}
+		}
+		Values = MoveTemp(ReorderedValues);
+	};
+	Reorder(MeshConstraints, 1);
+	Reorder(Measure, 1);
+	Reorder(DmInverse, 9);
+	Reorder(DmInverseSave, 9);
+	Reorder(MuElementArray, 1);
+	Reorder(LambdaElementArray, 1);
+	Reorder(AlphaJArray, 1);
+	Reorder(LambdaArray, 2);
 }
 
 TVec4<TVector<FSolverReal, 3>> FXPBDCorotatedTetrahedralConstraints::GetDeterminantDelta(const FSolverParticlesRange& Particles, const FSolverReal Dt, const int32 ElementIndex, const FSolverReal Tol) const

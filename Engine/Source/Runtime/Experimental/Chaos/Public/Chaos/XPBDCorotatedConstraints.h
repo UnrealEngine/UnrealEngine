@@ -87,11 +87,18 @@ namespace Chaos::Softs
 			ApplyInParallel(Particles, Dt);
 		}
 
+		/** ElemIdx is the element index in the input mesh, before any coloring reorder. */
 		CHAOS_API void ModifyDmInverseFromMuscleLength(const int32 ElemIdx, const FSolverReal FiberLengthRatio, const PMatrix<FSolverReal, 3, 3>& FiberDir, const FSolverReal ContractionVolumeScale) const;
 
+		/** ElemIdx is the element index in the input mesh, before any coloring reorder. */
 		CHAOS_API void ModifyDmInverseSaveFromInflationVolumeScale(const int32 ElemIdx, const FSolverReal InflationVolumeScale, const PMatrix<FSolverReal, 3, 3>& FiberDir);
 
 	protected:
+
+		int32 GetReorderedIndex(const int32 MeshElementIndex) const
+		{
+			return OrigToReorderedIndices.IsEmpty() ? MeshElementIndex : OrigToReorderedIndices[MeshElementIndex];
+		}
 
 		PMatrix<FSolverReal, 3, 3> ElementDmInv(const int32 ElemIdx) const
 		{
@@ -166,6 +173,7 @@ namespace Chaos::Softs
 		mutable TArray<FSolverReal> Measure;
 		FSolverParticles RestParticles;
 		TArray<int32> ConstraintsPerColorStartIndex; // Constraints are ordered so each batch is contiguous. This is ColorNum + 1 length so it can be used as start and end.
+		TArray<int32> OrigToReorderedIndices; // Input mesh element index to colored element index, empty when not colored
 		mutable TArray<FSolverReal> GError;
 	};
 
