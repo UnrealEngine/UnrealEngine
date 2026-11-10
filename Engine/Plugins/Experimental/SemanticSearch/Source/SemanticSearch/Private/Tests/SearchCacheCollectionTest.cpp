@@ -75,7 +75,7 @@ bool FSearchCacheAsyncSaveTest::RunTest(const FString& Parameters)
 	};
 	Collection.SaveAsync(Session->Path, [Saving, Resume, Checks = 0]() mutable
 	{
-		if (++Checks == 2)
+		if (++Checks == 2) //-V547 The mutable capture persists across calls; static analysis assumes each call starts at zero.
 		{
 			Saving->Trigger();
 			return !Resume->Wait(10000);
