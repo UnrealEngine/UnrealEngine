@@ -949,6 +949,17 @@ FToolsetImage USlateInspectorToolset::Screenshot(const FString& Ref)
 		return Result;
 	}
 
+	// With rendering disabled (-nullrhi, servers, commandlets) Slate draws through FSlateNullRenderer, which answers a
+	// screenshot request with a zero-filled buffer, so TakeScreenshot succeeds with an all-black image. Refuse instead:
+	// there are no pixels to read back, whatever the target.
+	if (!FApp::CanEverRender())
+	{
+		UE::SlateInspectorToolset::Private::RaiseToolError(TEXT(
+			"Screenshot needs rendering, and this process renders nothing (it runs with -nullrhi, or as a server or commandlet). "
+			"Restart the editor without -nullrhi (add -RenderOffscreen to run without a visible window), or use Snapshot to read the widget tree."));
+		return Result;
+	}
+
 	TSharedPtr<SWidget> Widget;
 	if (!Ref.IsEmpty())
 	{
