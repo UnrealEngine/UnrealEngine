@@ -8714,7 +8714,22 @@ FString GetRevisionCompatibilityVersion(const FString& InRepositoryRoot, const F
 
 uint64 GetRevisionNumber(const FString& InRevisionId)
 {
-	return FLoreSourceControlModule::Get().GetGuidCache().Get(InRevisionId, 0llu);
+	const uint64 CachedRevisionNumber = FLoreSourceControlModule::Get().GetGuidCache().Get(InRevisionId, 0llu);
+	if (CachedRevisionNumber != 0)
+	{
+		return CachedRevisionNumber;
+	}
+
+	if (InRevisionId.IsNumeric())
+	{
+		const uint64 ParsedRevisionNumber = FCString::Strtoui64(*InRevisionId, nullptr, 10);
+		if (ParsedRevisionNumber != 0)
+		{
+			return ParsedRevisionNumber;
+		}
+	}
+	
+	return 0llu;
 }
 
 } // namespace LoreSourceControlCached
