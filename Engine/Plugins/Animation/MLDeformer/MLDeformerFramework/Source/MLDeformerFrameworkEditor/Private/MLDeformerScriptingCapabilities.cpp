@@ -148,10 +148,12 @@ FString UMLDeformerScriptingSubsystem::GetCapabilities(UMLDeformerAsset* Asset)
 			for (const FModuleDescriptor& Descriptor : Plugin->GetDescriptor().Modules)
 			{
 				TSharedRef<FJsonObject> Module = MakeShared<FJsonObject>();
-				const FString FileName = FModuleManager::Get().GetModuleFilename(Descriptor.Name);
-				Module->SetStringField(TEXT("name"), Descriptor.Name.ToString());
+				const FString ModuleName = Descriptor.Name.ToString();
+				FString FileName;
+				const bool bModuleExists = FModuleManager::Get().ModuleExists(*ModuleName, &FileName);
+				Module->SetStringField(TEXT("name"), ModuleName);
 				Module->SetBoolField(TEXT("loaded"), FModuleManager::Get().IsModuleLoaded(Descriptor.Name));
-				Module->SetBoolField(TEXT("binary_exists"), IFileManager::Get().FileExists(*FileName));
+				Module->SetBoolField(TEXT("binary_exists"), bModuleExists && (FileName.IsEmpty() || IFileManager::Get().FileExists(*FileName)));
 				Module->SetStringField(TEXT("binary"), FileName);
 				Modules.Add(MakeShared<FJsonValueObject>(Module));
 			}
