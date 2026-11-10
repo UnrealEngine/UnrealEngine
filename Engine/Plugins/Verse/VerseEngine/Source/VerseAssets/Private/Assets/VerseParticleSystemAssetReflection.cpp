@@ -39,7 +39,7 @@ namespace verse::ParticleReflection
 		ECVF_ReadOnly
 	);
 
-	int32 GEnableVerseClassEditorReflection = 0;
+	int32 GEnableVerseClassEditorReflection = 1;
 	FAutoConsoleVariableRef CVarEnableVerseClassEditorReflection(
 		TEXT("Valkyrie.ParticleReflection.EnableVerseClassEditorReflection"),
 		GEnableVerseClassEditorReflection,
