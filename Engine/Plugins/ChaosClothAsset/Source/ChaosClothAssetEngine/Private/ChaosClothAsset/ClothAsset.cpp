@@ -14,6 +14,7 @@
 #include "Animation/Skeleton.h"
 #if WITH_EDITORONLY_DATA
 #include "Animation/AnimationAsset.h"
+#include "DerivedDataCacheKey.h"
 #endif
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
@@ -26,7 +27,6 @@
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "EngineUtils.h"
 #if WITH_EDITOR
-#include "DerivedDataCacheInterface.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #endif
 
@@ -771,10 +771,10 @@ FString UChaosClothAsset::BuildDerivedDataKey(const ITargetPlatform* TargetPlatf
 
 	AppendBuildSettingsToDDCKey(KeySuffix, TargetPlatform);
 
-	return FDerivedDataCacheInterface::BuildCacheKey(
+	return UE::DerivedData::BuildLegacyCacheKeyString(
 		GetDerivedDataPrefix(),
 		GetDerivedDataVersion(),
-		*KeySuffix);
+		KeySuffix);
 }
 #endif // WITH_EDITOR
 

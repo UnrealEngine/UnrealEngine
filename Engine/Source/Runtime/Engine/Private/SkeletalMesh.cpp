@@ -88,8 +88,6 @@
 #include "MeshUtilities.h"
 #include "NaniteBuilder.h"
 #include "Engine/SkeletalMeshEditorData.h"
-#include "DerivedDataCacheInterface.h"
-#include "DerivedDataCacheKey.h"
 #include "Engine/RendererSettings.h"
 #include "Misc/DataValidation.h"
 #include "Hash/xxhash.h"
@@ -97,6 +95,10 @@
 #else
 #include "Interfaces/ITargetPlatform.h"
 #endif // #if WITH_EDITOR
+
+#if WITH_EDITORONLY_DATA
+#include "DerivedDataCacheKey.h"
+#endif
 
 #if RHI_RAYTRACING
 #include "RayTracingInstance.h"
@@ -6228,10 +6230,10 @@ FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform
 #endif
 
 	static UE::DerivedData::FCacheBucket LegacyBucket(TEXTVIEW("LegacySKELETALMESH"), TEXTVIEW("SkeletalMesh"));
-	return FDerivedDataCacheInterface::BuildCacheKey(
+	return UE::DerivedData::BuildLegacyCacheKeyString(
 		TEXT("SKELETALMESH"),
-		*GetSkeletalMeshDerivedDataVersion(),
-		*KeySuffix
+		GetSkeletalMeshDerivedDataVersion(),
+		KeySuffix
 	);
 }
 

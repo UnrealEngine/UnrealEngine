@@ -16,10 +16,13 @@
 #if WITH_EDITOR
 #include "ChaosOutfitAsset/OutfitAssetBuilder.h"
 #include "CoreGlobals.h"
-#include "DerivedDataCacheInterface.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
+#endif
+
+#if WITH_EDITORONLY_DATA
+#include "DerivedDataCacheKey.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OutfitAsset)
@@ -398,10 +401,10 @@ FString UChaosOutfitAsset::BuildDerivedDataKey(const ITargetPlatform* TargetPlat
 	// Build settings (GPU bone limits, bone influences, LODInfo GUIDs)
 	AppendBuildSettingsToDDCKey(KeySuffix, TargetPlatform);
 
-	return FDerivedDataCacheInterface::BuildCacheKey(
+	return UE::DerivedData::BuildLegacyCacheKeyString(
 		GetDerivedDataPrefix(),
 		GetDerivedDataVersion(),
-		*KeySuffix);
+		KeySuffix);
 }
 
 void UChaosOutfitAsset::BeginPostLoadAssetImpl(FSkinnedAssetPostLoadContext& Context)

@@ -14,11 +14,15 @@
 #include "Algo/Unique.h"
 #include "SkeletalMeshAttributes.h"
 
+#if WITH_EDITORONLY_DATA
+#include "DerivedDataCache.h"
+#include "DerivedDataRequestOwner.h"
+#endif
+
 #if WITH_EDITOR
 #include "MeshUtilities.h"
 #include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/CookStats.h"
-#include "DerivedDataCacheInterface.h"
 #include "Editor/IEditorMeshBuilderProvider.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
@@ -66,19 +70,44 @@ namespace DDCUtils64Bit
 		int32 NumChunks;
 	};
 
-	/** The same as calling GetDerivedDataCacheRef().GetSynchronous(...) but with a TArray64 as the output parameter. */
+	/** Fetches the value stored under the legacy cache key. Returns a null buffer on a miss or a zero-length value. */
+	FSharedBuffer GetValue(FStringView DerivedDataKey, const UE::FSharedString& Name)
+	{
+		using namespace UE::DerivedData;
+		FSharedBuffer Data;
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		GetCache().GetValue({{Name, ConvertLegacyCacheKey(DerivedDataKey)}}, BlockingOwner,
+			[&Data](FCacheGetValueResponse&& Response)
+			{
+				if (Response.Status == EStatus::Ok && Response.Value.GetRawSize() > 0)
+				{
+					Data = Response.Value.GetData().Decompress();
+				}
+			});
+		BlockingOwner.Wait();
+		return Data;
+	}
+
+	/** Stores the value under the legacy cache key without waiting for the put to complete. */
+	void PutValue(FStringView DerivedDataKey, const UE::FSharedString& Name, FMemoryView Data)
+	{
+		using namespace UE::DerivedData;
+		FRequestOwner AsyncOwner(EPriority::Normal);
+		GetCache().PutValue({{Name, ConvertLegacyCacheKey(DerivedDataKey), FValue::Compress(FSharedBuffer::MakeView(Data)), ECachePolicy::Default}}, AsyncOwner);
+		AsyncOwner.KeepAlive();
+	}
+
+	/** Fetches data stored by Put, either as a single value or as a header and chunks. */
 	bool GetSynchronous(const FString& DerivedDataKey, USkinnedAsset* Owner, TArray64<uint8>& OutDerivedData)
 	{
 		TStringBuilder<512> OwnerPathName;
 		Owner->GetPathName(nullptr, OwnerPathName);
+		const UE::FSharedString Name(OwnerPathName);
 
-		TArray<uint8> Data32Bit;
-		if (GetDerivedDataCacheRef().GetSynchronous(*DerivedDataKey, Data32Bit, OwnerPathName) && Data32Bit.Num() > 0)
+		if (FSharedBuffer Data = GetValue(DerivedDataKey, Name))
 		{
-			// Note that currently the MoveTemp does nothing and the data is being copied although 
-			// at some point this might be optimized and the TArray64 will just assume ownership of
-			// the TArrays allocation instead.
-			OutDerivedData = MoveTemp(Data32Bit);
+			OutDerivedData.Reset(int64(Data.GetSize()));
+			OutDerivedData.Append(static_cast<const uint8*>(Data.GetData()), int64(Data.GetSize()));
 			return true;
 		}
 		else
@@ -86,42 +115,42 @@ namespace DDCUtils64Bit
 			TStringBuilder<512> HeaderKey;
 			HeaderKey << DerivedDataKey << TEXT("Header");
 
-			TArray<uint8> HeaderData;
-			HeaderData.Reserve(sizeof(FDDCChunkingHeader));
-
-			// Early out if we cannot find the header or that it is the wrong size (in which case we cannot cast it)
-			if (!GetDerivedDataCacheRef().GetSynchronous(HeaderKey.ToString(), HeaderData, Owner->GetPathName()) || HeaderData.Num() != sizeof(FDDCChunkingHeader))
+			// Early out if we cannot find the header or that it is the wrong size (in which case we cannot read it)
+			const FSharedBuffer HeaderData = GetValue(HeaderKey, Name);
+			if (HeaderData.GetSize() != sizeof(FDDCChunkingHeader))
 			{
 				return false;
 			}
 
-			FDDCChunkingHeader* Header = (FDDCChunkingHeader*)HeaderData.GetData();
-			OutDerivedData.Reserve(Header->TotalSize);
+			FDDCChunkingHeader Header;
+			FMemory::Memcpy(&Header, HeaderData.GetData(), sizeof(FDDCChunkingHeader));
+			OutDerivedData.Reserve(Header.TotalSize);
 
-			for (int32 ChunkIndex = 0; ChunkIndex < Header->NumChunks; ChunkIndex++)
+			for (int32 ChunkIndex = 0; ChunkIndex < Header.NumChunks; ChunkIndex++)
 			{
 				TStringBuilder<512> ChunkKey;
 				ChunkKey << DerivedDataKey << TEXT("Chunk") << ChunkIndex;
 
-				TArray<uint8> ChunkData;
-				if (!GetDerivedDataCacheRef().GetSynchronous(ChunkKey.ToString(), ChunkData, OwnerPathName))
+				const FSharedBuffer ChunkData = GetValue(ChunkKey, Name);
+				if (ChunkData.IsNull())
 				{
 					OutDerivedData.Empty(); // Get rid of any partial results we might have
 					return false;
 				}
 
-				OutDerivedData.Append(ChunkData);
+				OutDerivedData.Append(static_cast<const uint8*>(ChunkData.GetData()), int64(ChunkData.GetSize()));
 			}
 
 			return true;
 		}
 	}
 
-	/** The same as calling GetDerivedDataCacheRef().Put(...) but with a TArrayView64 as the input data. */
+	/** Stores data as a single value, or as a header and chunks when it exceeds the signed 32-bit size limit. */
 	void Put(const FString& DerivedDataKey, USkinnedAsset* Owner, TArrayView64<const uint8> DerivedData)
 	{
 		TStringBuilder<512> OwnerPathName;
 		Owner->GetPathName(nullptr, OwnerPathName);
+		const UE::FSharedString Name(OwnerPathName);
 
 		// We don't use the full 32 bit range as internally the DDC might append info to the end of 
 		// the chunk, so we reserve 4kb for this, which is more than enough space to be safe.
@@ -129,8 +158,7 @@ namespace DDCUtils64Bit
 		const int64 ChunkSize = MAX_int32 - (4 * 1024);
 		if (DerivedData.Num() <= ChunkSize)
 		{
-			TArrayView<const uint8> DerivedData32Bit(DerivedData.GetData(), (int32)DerivedData.Num());
-			GetDerivedDataCacheRef().Put(*DerivedDataKey, DerivedData32Bit, OwnerPathName);
+			PutValue(DerivedDataKey, Name, MakeMemoryView(DerivedData));
 		}
 		else
 		{
@@ -142,9 +170,7 @@ namespace DDCUtils64Bit
 				TStringBuilder<512> HeaderKey;
 				HeaderKey << DerivedDataKey << TEXT("Header");
 
-				TArrayView<const uint8> HeaderView((uint8*)&Header, sizeof(FDDCChunkingHeader));
-
-				GetDerivedDataCacheRef().Put(HeaderKey.ToString(), HeaderView, OwnerPathName);
+				PutValue(HeaderKey, Name, MakeMemoryView(&Header, sizeof(FDDCChunkingHeader)));
 			}
 
 			for (int32 ChunkIndex = 0; ChunkIndex < NumChunks; ++ChunkIndex)
@@ -152,11 +178,9 @@ namespace DDCUtils64Bit
 				const int64 ChunkStart = ChunkIndex * ChunkSize;
 				const uint64 BytesInChunk = FMath::Min(ChunkSize, DerivedData.Num() - ChunkStart);
 
-				TArrayView<const uint8> ChunkData(DerivedData.GetData() + ChunkStart, (int32)BytesInChunk);
-
 				TStringBuilder<512> ChunkKey;
 				ChunkKey << DerivedDataKey << TEXT("Chunk") << ChunkIndex;
-				GetDerivedDataCacheRef().Put(ChunkKey.ToString(), ChunkData, OwnerPathName);
+				PutValue(ChunkKey, Name, MakeMemoryView(DerivedData.GetData() + ChunkStart, BytesInChunk));
 			}
 		}
 	}

@@ -47,6 +47,11 @@ public class ChaosClothAssetEngine : ModuleRules
 			);
 		}
 
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.Add("DerivedDataCache");
+		}
+
 		PrivateIncludePathModuleNames.AddRange([
 			"DerivedDataCache",
 			"MeshBuilder",

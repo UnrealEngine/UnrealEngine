@@ -12,8 +12,12 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StaticMeshSourceData)
 
 #if WITH_EDITOR
-#include "DerivedDataCacheInterface.h"
 #include "RawMesh.h"
+#endif
+
+#if WITH_EDITORONLY_DATA
+#include "DerivedDataCache.h"
+#include "DerivedDataRequestOwner.h"
 #endif
 
 
@@ -497,10 +501,8 @@ void FStaticMeshSourceModel::FillMaterialName(TMap<int32, FName>& OutMaterialMap
 // In case of merge conflicts with DDC versions, you MUST generate a new GUID and set this new GUID as the version.
 #define MESHDATAKEY_STATICMESH_DERIVEDDATA_VER TEXT("FF50B08BF5961A71C7C1BD9D2AA6BD34")
 
-static bool GetMeshDataKey(FString& OutKey, const FRawMeshBulkData* RawMeshBulkData, int LodIndex)
+static bool GetMeshDataKey(UE::DerivedData::FCacheKey& OutKey, const FRawMeshBulkData* RawMeshBulkData, int LodIndex)
 {
-	OutKey.Empty();
-
 	FSHA1 Sha;
 
 	check(!RawMeshBulkData->IsEmpty());
@@ -517,10 +519,10 @@ static bool GetMeshDataKey(FString& OutKey, const FRawMeshBulkData* RawMeshBulkD
 	FGuid Guid = FGuid(Hash[0] ^ Hash[4], Hash[1], Hash[2], Hash[3]);
 	FString MeshLodData = Guid.ToString(EGuidFormats::Digits);
 
-	OutKey = FDerivedDataCacheInterface::BuildCacheKey(
+	OutKey = UE::DerivedData::BuildLegacyCacheKey(
 		TEXT("MESHDATAKEY_STATICMESH"),
 		MESHDATAKEY_STATICMESH_DERIVEDDATA_VER,
-		*MeshLodData
+		MeshLodData
 	);
 	return true;
 }
@@ -546,20 +548,34 @@ void FStaticMeshSourceModel::ConvertRawMesh(int32 LodIndex)
 
 	if (!RawMeshBulkData->IsEmpty() && !StaticMeshDescriptionBulkData->IsBulkDataValid())
 	{
-		FString MeshDataKey;
+		using namespace UE::DerivedData;
+		FCacheKey MeshDataKey;
 		if (GetMeshDataKey(MeshDataKey, RawMeshBulkData, LodIndex))
 		{
 			COOK_STAT(auto Timer = StaticMeshConvertStats::UsageStats.TimeSyncWork());
 
-			TArray<uint8> DerivedData;
-
-			if (GetDerivedDataCacheRef().GetSynchronous(*MeshDataKey, DerivedData, StaticMesh->GetPathName()))
+			const UE::FSharedString Name(StaticMesh->GetPathName());
+			FSharedBuffer CachedData;
 			{
-				COOK_STAT(Timer.AddHit(DerivedData.Num()));
+				FRequestOwner BlockingOwner(EPriority::Blocking);
+				GetCache().GetValue({{Name, MeshDataKey}}, BlockingOwner,
+					[&CachedData](FCacheGetValueResponse&& Response)
+					{
+						if (Response.Status == EStatus::Ok && Response.Value.GetRawSize() > 0)
+						{
+							CachedData = Response.Value.GetData().Decompress();
+						}
+					});
+				BlockingOwner.Wait();
+			}
+
+			if (CachedData)
+			{
+				COOK_STAT(Timer.AddHit(int64(CachedData.GetSize())));
 
 				// Load from the DDC
 				const bool bIsPersistent = true;
-				FMemoryReader Ar(DerivedData, bIsPersistent);
+				FMemoryReaderView Ar(CachedData.GetView(), bIsPersistent);
 				StaticMeshDescriptionBulkData->GetBulkData().Serialize(Ar, StaticMesh);
 
 				check(GetCachedMeshDescription() == nullptr);
@@ -583,11 +599,15 @@ void FStaticMeshSourceModel::ConvertRawMesh(int32 LodIndex)
 				StaticMeshDescriptionBulkData->GetBulkData().SaveMeshDescription(*MeshDescription);
 
 				// Write the DDC cache
+				TArray<uint8> DerivedData;
 				const bool bIsPersistent = true;
 				FMemoryWriter Ar(DerivedData, bIsPersistent);
 				StaticMeshDescriptionBulkData->GetBulkData().Serialize(Ar, StaticMesh);
-				GetDerivedDataCacheRef().Put(*MeshDataKey, DerivedData, StaticMesh->GetPathName());
-				COOK_STAT(Timer.AddMiss(DerivedData.Num()));
+				const int64 DerivedDataSize = DerivedData.Num();
+				FRequestOwner AsyncOwner(EPriority::Normal);
+				GetCache().PutValue({{Name, MeshDataKey, FValue::Compress(MakeSharedBufferFromArray(MoveTemp(DerivedData))), ECachePolicy::Default}}, AsyncOwner);
+				AsyncOwner.KeepAlive();
+				COOK_STAT(Timer.AddMiss(DerivedDataSize));
 			}
 		}
 

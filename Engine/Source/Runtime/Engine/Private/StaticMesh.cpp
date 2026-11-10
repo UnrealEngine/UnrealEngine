@@ -51,6 +51,13 @@
 #include "UObject/UObjectIterator.h"
 #include "IO/IoStatus.h"
 
+#if WITH_EDITORONLY_DATA
+#include "DerivedDataCache.h"
+#include "DerivedDataCacheKey.h"
+#include "DerivedDataCacheKeyBuilder.h"
+#include "DerivedDataRequestOwner.h"
+#endif
+
 #if WITH_EDITOR
 #include "MeshUtilities.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -58,7 +65,6 @@
 #include "MeshBudgetProjectSettings.h"
 #include "NaniteBuilder.h"
 #include "MeshUtilitiesCommon.h"
-#include "DerivedDataCacheInterface.h"
 #include "PlatformInfo.h"
 #include "ScopedTransaction.h"
 #include "Cooker/CookDependency.h"
@@ -77,9 +83,6 @@
 #include "Engine/Texture2D.h"
 #include "Hash/xxhash.h"
 
-#include "DerivedDataCache.h"
-#include "DerivedDataCacheKeyBuilder.h"
-#include "DerivedDataRequestOwner.h"
 #include "Serialization/CompactBinary.h"
 #include "StaticMeshDescriptionCache.h"
 #include "StaticMeshLODCache.h"
@@ -3975,10 +3978,10 @@ namespace StaticMeshDerivedDataTimings
 
 static FString BuildStaticMeshDerivedDataKey(const FString& KeySuffix)
 {
-	return FDerivedDataCacheInterface::BuildCacheKey(
+	return UE::DerivedData::BuildLegacyCacheKeyString(
 		TEXT("STATICMESH"),
-		*GetStaticMeshDerivedDataVersion(),
-		*KeySuffix);
+		GetStaticMeshDerivedDataVersion(),
+		KeySuffix);
 }
 
 /** The bUsesNaniteBuild gate: whether the cached payload for this platform depends on the Nanite build. */
@@ -4453,10 +4456,10 @@ FString BuildStaticMeshDerivedDataKey(const ITargetPlatform* TargetPlatform, USt
 
 static FString BuildStaticMeshLODDerivedDataKey(const FString& KeySuffix, int32 LODIdx)
 {
-	return FDerivedDataCacheInterface::BuildCacheKey(
+	return UE::DerivedData::BuildLegacyCacheKeyString(
 		TEXT("STATICMESH"),
-		*GetStaticMeshDerivedDataVersion(),
-		*FString::Printf(TEXT("%s_LOD%d"), *KeySuffix, LODIdx));
+		GetStaticMeshDerivedDataVersion(),
+		FString::Printf(TEXT("%s_LOD%d"), *KeySuffix, LODIdx));
 }
 
 void FStaticMeshRenderData::ComputeUVDensities(UStaticMesh* Mesh)

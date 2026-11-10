@@ -31,6 +31,11 @@ public class ChaosOutfitAssetEngine : ModuleRules
 			}
 		);
 
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.Add("DerivedDataCache");
+		}
+
 		PrivateIncludePathModuleNames.AddRange(
 			new string[]
 			{
