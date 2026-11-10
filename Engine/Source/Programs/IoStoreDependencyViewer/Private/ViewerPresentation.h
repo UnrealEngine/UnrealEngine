@@ -133,4 +133,81 @@ namespace IoStoreViewer
 	 *         not change anything.
 	 */
 	EVariantRefresh DecideVariantRefresh(bool bHasSelection, EGraphViewMode ViewMode);
+
+	/**
+	 * One kind of edge, as indices into the node array that owns the nodes, so a per-frame walk
+	 * can reach an endpoint without pinning a weak pointer.
+	 *
+	 * Targets[Offsets[N] + I] is edge I of node N, in the order of that node's edge array, so a
+	 * parallel per-edge array (such as a count) can still be indexed by I. INDEX_NONE marks an
+	 * edge whose target is gone or is not in the array. An invalid node has an empty range.
+	 */
+	struct FEdgeIndexCache
+	{
+		TArray<int32> Targets;
+		/** Nodes.Num() + 1 entries once built. */
+		TArray<int32> Offsets;
+
+		bool IsBuiltFor(int32 NodeCount) const { return Offsets.Num() == NodeCount + 1; }
+	};
+
+	/** Index of each valid node by address, shared by every BuildEdgeIndexCache over the same array. */
+	template <typename NodeType>
+	TMap<const NodeType*, int32> MakeNodeIndex(const TArray<TSharedPtr<NodeType>>& Nodes)
+	{
+		TMap<const NodeType*, int32> IndexOf;
+		IndexOf.Reserve(Nodes.Num());
+		for (int32 Index = 0; Index < Nodes.Num(); ++Index)
+		{
+			if (Nodes[Index].IsValid())
+			{
+				IndexOf.Add(Nodes[Index].Get(), Index);
+			}
+		}
+		return IndexOf;
+	}
+
+	/**
+	 * Fill Out with the edges GetEdges returns for each node.
+	 *
+	 * Out's allocations are sized to this graph, so rebuilding for a smaller one releases the memory
+	 * a larger one needed.
+	 *
+	 * @return the number of edges whose target is alive but missing from Nodes. Those are recorded
+	 *         as INDEX_NONE, so a caller drawing from the cache will not draw them.
+	 */
+	template <typename NodeType, typename EdgesOfFn>
+	int32 BuildEdgeIndexCache(const TArray<TSharedPtr<NodeType>>& Nodes, const TMap<const NodeType*, int32>& IndexOf,
+		EdgesOfFn GetEdges, FEdgeIndexCache& Out)
+	{
+		int32 EdgeCount = 0;
+		for (const TSharedPtr<NodeType>& Node : Nodes)
+		{
+			EdgeCount += Node.IsValid() ? GetEdges(*Node).Num() : 0;
+		}
+
+		Out.Targets.Empty(EdgeCount);
+		Out.Offsets.Empty(Nodes.Num() + 1);
+		int32 Unresolved = 0;
+		for (const TSharedPtr<NodeType>& Node : Nodes)
+		{
+			Out.Offsets.Add(Out.Targets.Num());
+			if (!Node.IsValid())
+			{
+				continue;
+			}
+			for (const TWeakPtr<NodeType>& Edge : GetEdges(*Node))
+			{
+				const TSharedPtr<NodeType> Target = Edge.Pin();
+				const int32* Found = Target.IsValid() ? IndexOf.Find(Target.Get()) : nullptr;
+				if (Target.IsValid() && !Found)
+				{
+					++Unresolved;
+				}
+				Out.Targets.Add(Found ? *Found : INDEX_NONE);
+			}
+		}
+		Out.Offsets.Add(Out.Targets.Num());
+		return Unresolved;
+	}
 }

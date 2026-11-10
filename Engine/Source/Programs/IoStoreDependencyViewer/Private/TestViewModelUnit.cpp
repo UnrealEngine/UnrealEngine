@@ -430,6 +430,93 @@ namespace ViewModelTest
 		Result.Report(TEXT("Expand cannot inflate an empty view into a visible one"),
 			!IsBoxVisible(10, 10, 50, 50, 0, 0, 0, 0, 1000.0f));
 	}
+
+	struct FTestEdgeNode
+	{
+		TArray<TWeakPtr<FTestEdgeNode>> Edges;
+	};
+
+	FEdgeIndexCache BuildTestCache(const TArray<TSharedPtr<FTestEdgeNode>>& Nodes, int32& OutUnresolved)
+	{
+		FEdgeIndexCache Cache;
+		OutUnresolved = BuildEdgeIndexCache(Nodes, MakeNodeIndex(Nodes),
+			[](const FTestEdgeNode& Node) -> const TArray<TWeakPtr<FTestEdgeNode>>& { return Node.Edges; }, Cache);
+		return Cache;
+	}
+
+	FString DescribeCache(const FEdgeIndexCache& Cache)
+	{
+		auto Join = [](const TArray<int32>& Values)
+		{
+			return FString::JoinBy(Values, TEXT(","), [](int32 Value) { return FString::FromInt(Value); });
+		};
+		return FString::Printf(TEXT("offsets [%s] targets [%s]"), *Join(Cache.Offsets), *Join(Cache.Targets));
+	}
+
+	void RunEdgeIndexCacheTests(FTestResult& Result)
+	{
+		// The graph panel draws from this cache instead of pinning each edge, so a wrong index
+		// draws a line to the wrong node, and a shifted slot misreads the per-edge count arrays.
+		TSharedPtr<FTestEdgeNode> A = MakeShared<FTestEdgeNode>();
+		TSharedPtr<FTestEdgeNode> B = MakeShared<FTestEdgeNode>();
+		TSharedPtr<FTestEdgeNode> C = MakeShared<FTestEdgeNode>();
+		A->Edges = { B, C };
+		C->Edges = { A };
+
+		int32 Unresolved = 0;
+		{
+			const FEdgeIndexCache Cache = BuildTestCache({ A, B, C }, Unresolved);
+			Result.Report(TEXT("Edge cache targets follow each node's edges in order"),
+				Cache.Offsets == TArray<int32>{ 0, 2, 2, 3 } && Cache.Targets == TArray<int32>{ 1, 2, 0 } && Unresolved == 0,
+				DescribeCache(Cache));
+			Result.Report(TEXT("Edge cache reports which node count it was built for"),
+				Cache.IsBuiltFor(3) && !Cache.IsBuiltFor(2) && !Cache.IsBuiltFor(4));
+		}
+
+		{
+			TSharedPtr<FTestEdgeNode> Gone = MakeShared<FTestEdgeNode>();
+			A->Edges = { B, Gone, C };
+			Gone.Reset();
+			const FEdgeIndexCache Cache = BuildTestCache({ A, B, C }, Unresolved);
+			Result.Report(TEXT("A dead edge keeps its slot as INDEX_NONE"),
+				Cache.Targets == TArray<int32>{ 1, INDEX_NONE, 2, 0 } && Unresolved == 0,
+				DescribeCache(Cache));
+		}
+
+		{
+			TSharedPtr<FTestEdgeNode> Outsider = MakeShared<FTestEdgeNode>();
+			A->Edges = { Outsider, B };
+			const FEdgeIndexCache Cache = BuildTestCache({ A, B, C }, Unresolved);
+			Result.Report(TEXT("An edge leaving the node array is INDEX_NONE and counted"),
+				Cache.Targets == TArray<int32>{ INDEX_NONE, 1, 0 } && Unresolved == 1,
+				FString::Printf(TEXT("%s, unresolved %d"), *DescribeCache(Cache), Unresolved));
+		}
+
+		{
+			A->Edges = { B };
+			const FEdgeIndexCache Cache = BuildTestCache({ A, nullptr, B }, Unresolved);
+			Result.Report(TEXT("An empty node slot gets an empty range and shifts nothing"),
+				Cache.Offsets == TArray<int32>{ 0, 1, 1, 1 } && Cache.Targets == TArray<int32>{ 2 },
+				DescribeCache(Cache));
+		}
+
+		{
+			const TArray<TSharedPtr<FTestEdgeNode>> Nodes = { A, B };
+			const TMap<const FTestEdgeNode*, int32> IndexOf = MakeNodeIndex(Nodes);
+			auto EdgesOf = [](const FTestEdgeNode& Node) -> const TArray<TWeakPtr<FTestEdgeNode>>& { return Node.Edges; };
+
+			FEdgeIndexCache Cache;
+			A->Edges.Init(B, 1000);
+			BuildEdgeIndexCache(Nodes, IndexOf, EdgesOf, Cache);
+			const int32 LargeCapacity = Cache.Targets.Max();
+
+			A->Edges = { B };
+			BuildEdgeIndexCache(Nodes, IndexOf, EdgesOf, Cache);
+			Result.Report(TEXT("Rebuilding for a smaller graph releases the larger one's memory"),
+				LargeCapacity >= 1000 && Cache.Targets.Max() < 100,
+				FString::Printf(TEXT("capacity %d after 1000 edges, %d after 1"), LargeCapacity, Cache.Targets.Max()));
+		}
+	}
 }
 
 bool RunTestViewModelUnit()
@@ -445,6 +532,7 @@ bool RunTestViewModelUnit()
 	ViewModelTest::RunAssetGraphTests(Result);
 	ViewModelTest::RunEdgeThicknessTests(Result);
 	ViewModelTest::RunVisibilityTests(Result);
+	ViewModelTest::RunEdgeIndexCacheTests(Result);
 
 	UE_LOGF(LogViewModelTest, Display, "========================================");
 	UE_LOGF(LogViewModelTest, Display, "Summary: %d passed, %d failed", Result.NumPassed, Result.NumFailed);

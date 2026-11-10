@@ -2,6 +2,7 @@
 
 #include "SDependencyGraphPanel.h"
 #include "ContainerGraph.h"
+#include "IoStoreDependencyViewer.h"
 #include "Rendering/DrawElements.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
@@ -34,6 +35,7 @@ SDependencyGraphPanel::~SDependencyGraphPanel()
 {
 	// Clear all node references
 	AllNodes.Empty();
+	bEdgeCacheDirty = true;
 	RootNode.Reset();
 	SelectedNode.Reset();
 	HoveredNode.Reset();
@@ -48,6 +50,7 @@ void SDependencyGraphPanel::RebuildGraph(TSharedPtr<FIoStoreAssetInfo> RootAsset
 	bShowingAllAssets = false;
 	// Clear existing graph
 	AllNodes.Empty();
+	bEdgeCacheDirty = true;
 	RootNode.Reset();
 	SelectedNode.Reset();
 	HoveredNode.Reset();
@@ -326,6 +329,7 @@ void SDependencyGraphPanel::RebuildGraphAllAssets(const TArray<TSharedPtr<FIoSto
 	bShowingAllAssets = true;
 	// Clear existing graph
 	AllNodes.Empty();
+	bEdgeCacheDirty = true;
 	RootNode.Reset();
 	SelectedNode.Reset();
 	HoveredNode.Reset();
@@ -415,6 +419,7 @@ void SDependencyGraphPanel::RebuildGraphAllAssets(const TArray<TSharedPtr<FIoSto
 void SDependencyGraphPanel::RebuildGraphContainers()
 {
 	AllNodes.Empty();
+	bEdgeCacheDirty = true;
 	RootNode.Reset();
 	SelectedNode.Reset();
 	HoveredNode.Reset();
@@ -1175,9 +1180,31 @@ void SDependencyGraphPanel::ZoomToFit()
 	ViewOffset = (ViewSize * 0.5f) - ((MinBounds + GraphSize * 0.5f) * ZoomLevel);
 }
 
-FVector2D SDependencyGraphPanel::GetNodeScreenPosition(TSharedPtr<FGraphNode> Node) const
+FVector2D SDependencyGraphPanel::GetNodeScreenPosition(const TSharedPtr<FGraphNode>& Node) const
 {
 	return Node->Position * ZoomLevel + ViewOffset;
+}
+
+void SDependencyGraphPanel::RefreshEdgeCache() const
+{
+	if (!bEdgeCacheDirty && HardEdgeCache.IsBuiltFor(AllNodes.Num()) && SoftEdgeCache.IsBuiltFor(AllNodes.Num()))
+	{
+		return;
+	}
+
+	const TMap<const FGraphNode*, int32> IndexOf = IoStoreViewer::MakeNodeIndex(AllNodes);
+	const int32 Unresolved =
+		IoStoreViewer::BuildEdgeIndexCache(AllNodes, IndexOf,
+			[](const FGraphNode& Node) -> const TArray<TWeakPtr<FGraphNode>>& { return Node.HardDependencies; }, HardEdgeCache)
+		+ IoStoreViewer::BuildEdgeIndexCache(AllNodes, IndexOf,
+			[](const FGraphNode& Node) -> const TArray<TWeakPtr<FGraphNode>>& { return Node.SoftDependencies; }, SoftEdgeCache);
+	bEdgeCacheDirty = false;
+
+	// Every rebuild only links nodes it has added to AllNodes, so this should never fire.
+	if (Unresolved > 0)
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Log, "%d graph edges lead outside the panel's nodes and will not be drawn", Unresolved);
+	}
 }
 
 int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
@@ -1202,9 +1229,12 @@ int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 		FLinearColor(0.02f, 0.02f, 0.02f)
 	);
 
+	RefreshEdgeCache();
+
 	// Draw connections first (below nodes)
-	for (const TSharedPtr<FGraphNode>& Node : AllNodes)
+	for (int32 NodeIndex = 0; NodeIndex < AllNodes.Num(); ++NodeIndex)
 	{
+		const TSharedPtr<FGraphNode>& Node = AllNodes[NodeIndex];
 		if (!Node.IsValid())
 		{
 			continue; // Skip invalid nodes (defensive check matching later rendering code)
@@ -1213,14 +1243,21 @@ int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 		FVector2D StartPos = GetNodeScreenPosition(Node);
 		StartPos += Node->Size * ZoomLevel * 0.5f; // Center of node
 
+		// Endpoints are reached through AllNodes, which owns them, instead of by pinning the weak
+		// edges: that was a refcount pair per edge per frame at build scale, mostly for culled edges.
+		const TConstArrayView<int32> HardTargets = MakeArrayView(HardEdgeCache.Targets).Slice(
+			HardEdgeCache.Offsets[NodeIndex], HardEdgeCache.Offsets[NodeIndex + 1] - HardEdgeCache.Offsets[NodeIndex]);
+		const TConstArrayView<int32> SoftTargets = MakeArrayView(SoftEdgeCache.Targets).Slice(
+			SoftEdgeCache.Offsets[NodeIndex], SoftEdgeCache.Offsets[NodeIndex + 1] - SoftEdgeCache.Offsets[NodeIndex]);
+
 		// Draw hard dependencies
-		for (int32 DepIndex = 0; DepIndex < Node->HardDependencies.Num(); ++DepIndex)
+		for (int32 DepIndex = 0; DepIndex < HardTargets.Num(); ++DepIndex)
 		{
-			TSharedPtr<FGraphNode> DepNode = Node->HardDependencies[DepIndex].Pin();
-			if (!DepNode.IsValid())
+			if (HardTargets[DepIndex] == INDEX_NONE)
 			{
 				continue;
 			}
+			const TSharedPtr<FGraphNode>& DepNode = AllNodes[HardTargets[DepIndex]];
 
 			FVector2D EndPos = GetNodeScreenPosition(DepNode);
 			EndPos += DepNode->Size * ZoomLevel * 0.5f;
@@ -1271,9 +1308,9 @@ int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 			int32 PairedSoftCount = 0;
 			if (Node->bIsContainer)
 			{
-				for (int32 SoftIndex = 0; SoftIndex < Node->SoftDependencies.Num(); ++SoftIndex)
+				for (int32 SoftIndex = 0; SoftIndex < SoftTargets.Num(); ++SoftIndex)
 				{
-					if (Node->SoftDependencies[SoftIndex].Pin() == DepNode)
+					if (SoftTargets[SoftIndex] == HardTargets[DepIndex])
 					{
 						PairedSoftCount = SoftIndex < Node->SoftDependencyCounts.Num()
 							? Node->SoftDependencyCounts[SoftIndex] : 0;
@@ -1310,17 +1347,16 @@ int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 		}
 
 		// Draw soft dependencies
-		for (int32 DepIndex = 0; DepIndex < Node->SoftDependencies.Num(); ++DepIndex)
+		for (int32 DepIndex = 0; DepIndex < SoftTargets.Num(); ++DepIndex)
 		{
-			TSharedPtr<FGraphNode> DepNode = Node->SoftDependencies[DepIndex].Pin();
-			if (!DepNode.IsValid())
+			if (SoftTargets[DepIndex] == INDEX_NONE)
 			{
 				continue;
 			}
+			const TSharedPtr<FGraphNode>& DepNode = AllNodes[SoftTargets[DepIndex]];
 
 			// Already drawn, with both counts, by the hard pass above.
-			if (Node->bIsContainer && Node->HardDependencies.ContainsByPredicate(
-				[&DepNode](const TWeakPtr<FGraphNode>& Weak) { return Weak.Pin() == DepNode; }))
+			if (Node->bIsContainer && HardTargets.Contains(SoftTargets[DepIndex]))
 			{
 				continue;
 			}

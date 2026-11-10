@@ -311,7 +311,7 @@ private:
 		bool bArrowhead = false) const;
 
 	/** Get screen space position for a node */
-	FVector2D GetNodeScreenPosition(TSharedPtr<FGraphNode> Node) const;
+	FVector2D GetNodeScreenPosition(const TSharedPtr<FGraphNode>& Node) const;
 
 	/**
 	 * Node label for an asset. Following the .uondemandtoc variant would otherwise show
@@ -341,6 +341,16 @@ private:
 
 	/** All nodes in the graph */
 	TArray<TSharedPtr<FGraphNode>> AllNodes;
+
+	/**
+	 * OnPaint's view of the edges. Set dirty wherever AllNodes is emptied for a rebuild, which
+	 * is the only place the node set or its edges change; layout moves positions only.
+	 */
+	mutable IoStoreViewer::FEdgeIndexCache HardEdgeCache;
+	mutable IoStoreViewer::FEdgeIndexCache SoftEdgeCache;
+	mutable bool bEdgeCacheDirty = true;
+
+	void RefreshEdgeCache() const;
 
 public:
 	/** Node count, for scripted UI state dumps -- it is how a test sees that a rebuild happened. */
