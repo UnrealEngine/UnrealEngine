@@ -27,13 +27,14 @@
 #include "Rendering/NaniteResources.h"
 
 #if WITH_EDITOR
-#include "DerivedDataCacheInterface.h"
-#include "DerivedDataCacheKey.h"
 #include "MeshUtilities.h"
 #include "StaticMeshCompiler.h"
 #endif
 
 #if WITH_EDITORONLY_DATA
+#include "DerivedDataCache.h"
+#include "DerivedDataCacheKey.h"
+#include "DerivedDataRequestOwner.h"
 #include "Editor/IEditorMeshBuilderProvider.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
@@ -170,9 +171,9 @@ FString BuildDistanceFieldDerivedDataKey(const FString& InMeshKey)
 	const FString VoxelDensityString = VoxelDensity == .1f ? TEXT("") : FString::Printf(TEXT("_%.3f"), VoxelDensity);
 
 	static UE::DerivedData::FCacheBucket LegacyBucket(TEXTVIEW("LegacyDIST"), TEXTVIEW("DistanceField"));
-	return FDerivedDataCacheInterface::BuildCacheKey(
+	return UE::DerivedData::BuildLegacyCacheKeyString(
 		TEXT("DIST"),
-		*FString::Printf(TEXT("%s_%s%s%s"), *InMeshKey, DISTANCEFIELD_DERIVEDDATA_VER, *PerMeshMaxString, *VoxelDensityString),
+		FString::Printf(TEXT("%s_%s%s%s"), *InMeshKey, DISTANCEFIELD_DERIVEDDATA_VER, *PerMeshMaxString, *VoxelDensityString),
 		TEXT(""));
 }
 
@@ -285,12 +286,25 @@ void FDistanceFieldVolumeData::CacheDerivedData(UStaticMesh* Mesh, UStaticMesh* 
 		}
 	}
 
-	TArray<uint8> DerivedData;
-
-	if (GetDerivedDataCacheRef().GetSynchronous(*DistanceFieldKey, DerivedData, Mesh->GetPathName()))
+	FSharedBuffer DerivedData;
 	{
-		COOK_STAT(Timer.AddHit(DerivedData.Num()));
-		FMemoryReader Ar(DerivedData, /*bIsPersistent=*/ true);
+		using namespace UE::DerivedData;
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		GetCache().GetValue({{{Mesh->GetPathName()}, ConvertLegacyCacheKey(DistanceFieldKey)}}, BlockingOwner,
+			[&DerivedData](FCacheGetValueResponse&& Response)
+			{
+				if (Response.Status == EStatus::Ok && Response.Value.GetRawSize() > 0)
+				{
+					DerivedData = Response.Value.GetData().Decompress();
+				}
+			});
+		BlockingOwner.Wait();
+	}
+
+	if (DerivedData)
+	{
+		COOK_STAT(Timer.AddHit(int64(DerivedData.GetSize())));
+		FMemoryReaderView Ar(DerivedData.GetView(), /*bIsPersistent=*/ true);
 		Serialize(Ar, Mesh);
 
 		BeginCacheMeshCardRepresentation(Mesh, *Mesh->GetRenderData(), DistanceFieldKey);
@@ -491,8 +505,13 @@ void FDistanceFieldAsyncQueue::FinalizeAsyncTask(FAsyncDistanceFieldTask* InTask
 			// Save built distance field volume to DDC
 			FMemoryWriter Ar(DerivedData, /*bIsPersistent=*/ true);
 			InTask->StaticMesh->GetRenderData()->LODResources[0].DistanceFieldData->Serialize(Ar, InTask->StaticMesh);
-			GetDerivedDataCacheRef().Put(*InTask->DDCKey, DerivedData, InTask->StaticMesh->GetPathName());
-			COOK_STAT(Timer.AddMiss(DerivedData.Num()));
+			const int64 DerivedDataSize = DerivedData.Num();
+			using namespace UE::DerivedData;
+			FRequestOwner AsyncOwner(EPriority::Normal);
+			GetCache().PutValue({{{InTask->StaticMesh->GetPathName()}, ConvertLegacyCacheKey(InTask->DDCKey),
+				FValue::Compress(MakeSharedBufferFromArray(MoveTemp(DerivedData))), ECachePolicy::Default}}, AsyncOwner);
+			AsyncOwner.KeepAlive();
+			COOK_STAT(Timer.AddMiss(DerivedDataSize));
 		}
 
 		if (!InTask->bGeneratedCardRepresentation)

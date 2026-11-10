@@ -20,8 +20,6 @@
 #include "AssetCompilingManager.h"
 
 #if WITH_EDITOR
-#include "DerivedDataCacheInterface.h"
-#include "DerivedDataCacheKey.h"
 #include "StaticMeshCompiler.h"
 #include "MeshDescription.h"
 #include "MeshUtilities.h"
@@ -30,6 +28,9 @@
 #define LOCTEXT_NAMESPACE "MeshCardRepresentation"
 
 #if WITH_EDITORONLY_DATA
+#include "DerivedDataCache.h"
+#include "DerivedDataCacheKey.h"
+#include "DerivedDataRequestOwner.h"
 #include "Editor/IEditorMeshBuilderProvider.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
@@ -217,9 +218,9 @@ FString BuildCardRepresentationDerivedDataKey(const FString& InMeshKey, int32 Ma
 	const bool bDebugMode = MeshCardRepresentation::IsDebugMode();
 
 	static UE::DerivedData::FCacheBucket LegacyBucket(TEXTVIEW("LegacyCARD"), TEXTVIEW("CardRepresentation"));
-	return FDerivedDataCacheInterface::BuildCacheKey(
+	return UE::DerivedData::BuildLegacyCacheKeyString(
 		TEXT("CARD"),
-		*FString::Printf(TEXT("%s_%s%s%.3f_%.3f_%d"), *InMeshKey, CARDREPRESENTATION_DERIVEDDATA_VER, bDebugMode ? TEXT("_DEBUG_") : TEXT(""),
+		FString::Printf(TEXT("%s_%s%s%.3f_%.3f_%d"), *InMeshKey, CARDREPRESENTATION_DERIVEDDATA_VER, bDebugMode ? TEXT("_DEBUG_") : TEXT(""),
 			MinDensity, NormalTreshold, MaxLumenMeshCards),
 		TEXT(""));
 }
@@ -308,14 +309,29 @@ FAsyncCardRepresentationTask* CreateCardRepresentationTask(
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FCardRepresentationData::CacheDerivedData);
 
-	TArray<uint8> DerivedData;
+	FSharedBuffer DerivedData;
 
 	COOK_STAT(auto Timer = CardRepresentationCookStats::UsageStats.TimeSyncWork());
 
-	if (!MeshCardRepresentation::IsDebugMode() && GetDerivedDataCacheRef().GetSynchronous(*InDDCKey, DerivedData, Mesh->GetPathName()))
+	if (!MeshCardRepresentation::IsDebugMode())
 	{
-		COOK_STAT(Timer.AddHit(DerivedData.Num()));
-		FMemoryReader Ar(DerivedData, /*bIsPersistent=*/ true);
+		using namespace UE::DerivedData;
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		GetCache().GetValue({{{Mesh->GetPathName()}, ConvertLegacyCacheKey(InDDCKey)}}, BlockingOwner,
+			[&DerivedData](FCacheGetValueResponse&& Response)
+			{
+				if (Response.Status == EStatus::Ok && Response.Value.GetRawSize() > 0)
+				{
+					DerivedData = Response.Value.GetData().Decompress();
+				}
+			});
+		BlockingOwner.Wait();
+	}
+
+	if (DerivedData)
+	{
+		COOK_STAT(Timer.AddHit(int64(DerivedData.GetSize())));
+		FMemoryReaderView Ar(DerivedData.GetView(), /*bIsPersistent=*/ true);
 		Ar << OutRenderData;
 
 		if (Ar.IsError())
@@ -1201,8 +1217,13 @@ void FCardRepresentationAsyncQueue::FinalizeAndDeleteTask(FAsyncCardRepresentati
 			// Save built data to DDC
 			FMemoryWriter Ar(DerivedData, /*bIsPersistent=*/ true);
 			Ar << *(InTask->StaticMesh->GetRenderData()->LODResources[0].CardRepresentationData);
-			GetDerivedDataCacheRef().Put(*InTask->DDCKey, DerivedData, InTask->StaticMesh->GetPathName());
-			COOK_STAT(Timer.AddMiss(DerivedData.Num()));
+			const int64 DerivedDataSize = DerivedData.Num();
+			using namespace UE::DerivedData;
+			FRequestOwner AsyncOwner(EPriority::Normal);
+			GetCache().PutValue({{{InTask->StaticMesh->GetPathName()}, ConvertLegacyCacheKey(InTask->DDCKey),
+				FValue::Compress(MakeSharedBufferFromArray(MoveTemp(DerivedData))), ECachePolicy::Default}}, AsyncOwner);
+			AsyncOwner.KeepAlive();
+			COOK_STAT(Timer.AddMiss(DerivedDataSize));
 		}
 	}
 
