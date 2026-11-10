@@ -513,7 +513,7 @@ private:
 	/** Origin of the last register attempt, so RefreshUnrealCanvasToolset can retry it. Empty until then. */
 	FString LastMcpOrigin;
 
-	/** Monotonic counter bumped on every LaunchServer / ShutdownModule. The async probe
+	/** Monotonic counter bumped on every LaunchServer dispatch, RestartServer and ShutdownModule. The async probe
 	 *  continuation captures its value at dispatch time and bails if it no longer matches,
 	 *  so a restart or shutdown mid-probe cleanly supersedes the in-flight result. Only
 	 *  read/written on the game thread. */

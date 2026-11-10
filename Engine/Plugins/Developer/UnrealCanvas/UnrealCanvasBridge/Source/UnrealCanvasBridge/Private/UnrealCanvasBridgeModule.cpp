@@ -1473,6 +1473,16 @@ void FUnrealCanvasBridgeModule::FinishLaunchServer(const FString& ServerExe, con
 	if (MCPServerPort != 0)      { Args.Append({ TEXT("--mcp-port"), FString::Printf(TEXT("%u"), static_cast<uint32>(MCPServerPort)) }); }
 	if (ViewportStreamPort != 0) { Args.Append({ TEXT("--viewport-port"), FString::Printf(TEXT("%u"), static_cast<uint32>(ViewportStreamPort)) }); }
 
+	// This module restarts the server when it prints `restart-requested`
+	// (HandleStructuredEvent), so the page may offer a restart. Gated on
+	// Version.IsAtLeast(0, 23, 0), the first server with the flag: older builds
+	// use clap's strict parser and exit(2) on unknown args, which would put the
+	// launcher into a respawn loop.
+	if (Version.IsAtLeast(0, 23, 0))
+	{
+		Args.Add(TEXT("--host-handles-restart"));
+	}
+
 	if (!PipSitePackages.IsEmpty())
 	{
 		Args.Append({ TEXT("--pythonpath"), PipSitePackages });
@@ -1690,6 +1700,11 @@ void FUnrealCanvasBridgeModule::RestartServer()
 	RestartTimestamps.Reset();
 	LastStderrLine.Reset();
 	UE_LOGF(LogUnrealCanvasBridge, Log, "[UnrealCanvasBridge] Restarting %ls...", UE::UnrealCanvas::ExternalNames::ServerName);
+
+	// Bumped here as well as in LaunchServer, which only bumps once it gets as far
+	// as dispatching a launch. A relaunch that fails earlier (e.g. on a version
+	// mismatch) would otherwise let a queued restart-requested restart again.
+	++LaunchGeneration;
 	StopServer();
 	LaunchServer();
 
@@ -3022,6 +3037,28 @@ void FUnrealCanvasBridgeModule::HandleStructuredEvent(const FString& JsonStr)
 		FSlateNotificationManager::Get().AddNotification(Info);
 
 		SetServerState(EUnrealCanvasServerState::Failed, Reason);
+	}
+	else if (Event == TEXT("restart-requested"))
+	{
+		FString Reason;
+		Obj->TryGetStringField(TEXT("reason"), Reason);
+		UE_LOGF(LogUnrealCanvasBridge, Log, "[UnrealCanvasBridge] %ls requested a restart (reason: '%ls')",
+			UE::UnrealCanvas::ExternalNames::ServerName, *Reason);
+
+		// Deferred to the next game-thread tick: this runs inside TickOnePipe, and
+		// RestartServer closes the very pipe that loop is still reading. The
+		// generation check drops a second request from the same server, which
+		// would otherwise restart the fresh one too. The panel reloads the page once
+		// the new server serves (OnServerStateChanged).
+		const uint64 ThisLaunchGeneration = LaunchGeneration;
+		AsyncTask(ENamedThreads::GameThread, [ThisLaunchGeneration]()
+		{
+			FUnrealCanvasBridgeModule* Module = FModuleManager::GetModulePtr<FUnrealCanvasBridgeModule>("UnrealCanvasBridge");
+			if (Module && Module->LaunchGeneration == ThisLaunchGeneration)
+			{
+				Module->RestartServer();
+			}
+		});
 	}
 	else
 	{
