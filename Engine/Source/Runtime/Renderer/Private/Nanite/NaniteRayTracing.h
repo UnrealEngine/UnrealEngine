@@ -518,6 +518,9 @@ namespace Nanite
 		FRDGBufferRef StatsBufferRDG = nullptr;
 		FRDGBufferUAVRef StatsBufferUAV = nullptr;
 
+		// Instance buffer builds added this frame, which the overlay's assembly stats are summed over.
+		uint32 NumInstanceBufferBuilds = 0;
+
 		// Only kept for the deprecated GetPublicGlobalRayTracingUniformBuffer().
 		TRDGUniformBufferRef<FNaniteRayTracingUniformParameters> LastUniformBuffer;
 

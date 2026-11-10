@@ -26,7 +26,12 @@
 #define NANITERT_STAT_BLAS_STAGING_SIZE		5
 #define NANITERT_STAT_CLAS_BUILD_COUNT		6
 #define NANITERT_STAT_APPEND_INSTANCE_PEAK	7
-#define NANITERT_STAT_NUM					8
+#define NANITERT_STAT_ASSEMBLY_RUN_PEAK     8
+// Assembly instances, summed over every instance buffer build of the frame.
+#define NANITERT_STAT_ASSEMBLY_INSTANCE_COUNT       9   // Visible assembly instances.
+#define NANITERT_STAT_ASSEMBLY_PARTS_COUNT          10  // Appending part instances.
+#define NANITERT_STAT_ASSEMBLY_MAX_PART_SLOTS       11  // Largest part slot range (ActiveBLASIndexEnd - 1) of an appending instance.
+#define NANITERT_STAT_NUM                           12
 
 // --- Cluster Operations API Structures -----------------------------------------------------------------------------
 

@@ -47,6 +47,19 @@ uint MaxAssemblyInstanceRuns;
 
 #ifdef NaniteRayTracingBuildInstanceBufferCS
 
+// Debug counters (NANITERT_STAT_ASSEMBLY_*), only written with r.RayTracing.Nanite.Debug.
+uint WriteAssemblyStats;
+RWStructuredBuffer<uint> RWAssemblyStats;
+
+void AssemblyStatsAdd(uint StatIndex, uint Value)
+{
+	BRANCH
+	if (WriteAssemblyStats != 0u)
+	{
+		InterlockedAdd(RWAssemblyStats[StatIndex], Value);
+	}
+}
+
 #if APPEND_ASSEMBLY_INSTANCES
 
 ByteAddressBuffer ResourceDataBuffer;
@@ -73,6 +86,13 @@ void EmitAssemblyInstanceRuns(FPrimitiveSceneData PrimitiveData, uint SourceGrou
 	// BLAS 0 already has a TLAS instance written by the caller, so only the part instances are appended.
 	const uint AssemblyTransformEnd = ResourceData.ActiveBLASIndexEnd - 1;
 	const uint NumRuns = DivideAndRoundUp(AssemblyTransformEnd, (uint)THREADGROUP_SIZE);
+
+	BRANCH
+	if (WriteAssemblyStats != 0u)
+	{
+		InterlockedAdd(RWAssemblyStats[NANITERT_STAT_ASSEMBLY_PARTS_COUNT], 1u);
+		InterlockedMax(RWAssemblyStats[NANITERT_STAT_ASSEMBLY_MAX_PART_SLOTS], AssemblyTransformEnd);
+	}
 
 	// Reserve every run of the instance in one atomic so they stay contiguous.
 	uint BaseRunIndex;
@@ -157,6 +177,11 @@ void NaniteRayTracingBuildInstanceBufferCS(uint GroupThreadIndex : SV_GroupIndex
 	if (InputDesc.OutputDescriptorIndex >= MaxNumInstances)
 	{
 		return;
+	}
+
+	if (!bCulled && PrimitiveData.NaniteAssemblyTransformCount > 0)
+	{
+		AssemblyStatsAdd(NANITERT_STAT_ASSEMBLY_INSTANCE_COUNT, 1u);
 	}
 
 	const uint2 BlasAddress = bCulled ? uint2(0, 0) : LoadNaniteBLASAddress(PrimitiveData, 0);
@@ -278,22 +303,30 @@ void NaniteRayTracingInitIndirectArgsCS(uint3 DispatchThreadId : SV_DispatchThre
 #include "NaniteClusterRayTracingStats.ush"
 
 StructuredBuffer<uint> AppendInstanceAllocator;
+StructuredBuffer<uint> AssemblyInstanceRunAllocator;
+uint MaxAssemblyInstanceRuns;
 
 uint StatusMessageId;
 
 [numthreads(1, 1, 1)]
 void NaniteRayTracingAppendInstancesFeedbackCS()
 {
-	// The allocator keeps counting past the budget (see AllocateRayTracingAppendInstanceOutputSlot),
-	// so this is how many slots were requested, not how many were granted.
+	// Both allocators keep counting past their budget (see AllocateRayTracingAppendInstanceOutputSlot and EmitAssemblyInstanceRuns),
+	// so these are how many entries were requested, not how many were granted.
 	const uint NumAppendInstances = AppendInstanceAllocator[0];
 
-	// One dispatch runs per layer/view, each with its own allocator, so the overlay tracks the worst of them.
-	StatsBufferInterlockedMax(NANITERT_STAT_APPEND_INSTANCE_PEAK, NumAppendInstances);
+	// Overflowing runs silently drops the parts of whole instances even while the append instances fit, so they are reported separately.
+	const uint NumAssemblyInstanceRuns = AssemblyInstanceRunAllocator[0];
 
-	FGPUMessageWriter Mw = GPUMessageBegin(StatusMessageId, 2U);
+	// One dispatch runs per layer/view, each with its own allocators, so the overlay tracks the worst of them.
+	StatsBufferInterlockedMax(NANITERT_STAT_APPEND_INSTANCE_PEAK, NumAppendInstances);
+	StatsBufferInterlockedMax(NANITERT_STAT_ASSEMBLY_RUN_PEAK, NumAssemblyInstanceRuns);
+
+	FGPUMessageWriter Mw = GPUMessageBegin(StatusMessageId, 4U);
 	GPUMessageWriteItem(Mw, NumAppendInstances);
 	GPUMessageWriteItem(Mw, MaxAppendInstances);
+	GPUMessageWriteItem(Mw, NumAssemblyInstanceRuns);
+	GPUMessageWriteItem(Mw, MaxAssemblyInstanceRuns);
 }
 
 #endif // NaniteRayTracingAppendInstancesFeedbackCS
