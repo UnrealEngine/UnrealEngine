@@ -18,6 +18,8 @@ MTF_DEFINE_SERVER_OPERATION(UMTFVerseTaskOps, FMTFVerseTaskResult, GetVerseTaskR
 
 void UMTFVerseTaskOps::ReleaseContentScope()
 {
+	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
+
 	// Deferred rather than dropped: letting the last reference go terminates inside the scope's destructor, which on a
 	// GC purge runs the task-group teardown from a UObject destructor instead of the path every other owner uses.
 	if (ContentScope.IsValid())
@@ -38,6 +40,10 @@ void UMTFVerseTaskOps::AddReferencedObjects(UObject* InThis, FReferenceCollector
 {
 	UMTFVerseTaskOps* This = CastChecked<UMTFVerseTaskOps>(InThis);
 	This->CurrentTask.AddReferencedObjects(Collector);
+	if (This->CompletedResult.IsSet())
+	{
+		This->CompletedResult->TypedPayload.AddStructReferencedObjects(Collector);
+	}
 	Super::AddReferencedObjects(InThis, Collector);
 }
 
@@ -67,6 +73,36 @@ bool UMTFVerseTaskOps::StartVerseTask_Impl(const FMTFObjectHandle& Component, FN
 	{
 		ReleaseContentScope();
 		ContentScope = verse::MakeContentScope(ScopeOuter);
+
+		// Cached handlers survive travel; a retained task frame must not keep the departing world's content alive.
+		// A worldless outer still runs in the handler's world, so that world's cleanup releases it.
+		const TWeakObjectPtr<UWorld> CleanupWorld = TaskWorld != nullptr ? TaskWorld : GetHandlerWorld();
+		FWorldDelegates::OnWorldCleanup.AddWeakLambda(this,
+			[this, CleanupWorld](UWorld* World, bool /*bSessionEnded*/, bool /*bCleanupResources*/)
+			{
+				if (!ContentScope.IsValid() || World == nullptr || CleanupWorld.Get() != World)
+				{
+					return;
+				}
+
+				// A task that finished since the last poll keeps its result. bTaskStarted stays set so a wait still polling an
+				// unfinished task ends with a failed result instead of running to its timeout.
+				CaptureCompletedResult();
+
+				// The typed payload can reference the departing world's content; the success flag and message stay readable.
+				if (CompletedResult.IsSet())
+				{
+					CompletedResult->TypedPayload.Reset();
+				}
+
+				AutoRTFM::Transact([this]
+				{
+					CurrentTask = FVerseTask{};
+					CurrentTaskName = NAME_None;
+				});
+
+				ReleaseContentScope();
+			});
 	}
 
 	verse::FContentScopeGuard ScopeGuard(ContentScope.ToSharedRef());
@@ -81,9 +117,25 @@ bool UMTFVerseTaskOps::StartVerseTask_Impl(const FMTFObjectHandle& Component, FN
 	{
 		CurrentTask = NewTask;
 		CurrentTaskName = TaskName;
+		CompletedResult.Reset();
 		bTaskStarted = true;
 	});
 	return true;
+}
+
+void UMTFVerseTaskOps::CaptureCompletedResult()
+{
+	if (!CurrentTask || !CurrentTask.Completed().IsSet())
+	{
+		return;
+	}
+
+	CompletedResult = MarshalResult(CurrentTask, CurrentTaskName);
+
+	AutoRTFM::Transact([this]
+	{
+		CurrentTask = FVerseTask{};
+	});
 }
 
 bool UMTFVerseTaskOps::IsVerseTaskComplete_Impl()
@@ -93,17 +145,21 @@ bool UMTFVerseTaskOps::IsVerseTaskComplete_Impl()
 		return false;
 	}
 
-	return !CurrentTask || CurrentTask.Completed().IsSet();
+	CaptureCompletedResult();
+
+	// A task released by world cleanup before it finished also counts as complete, with no result.
+	return !CurrentTask;
 }
 
 FMTFVerseTaskResult UMTFVerseTaskOps::GetVerseTaskResult_Impl()
 {
-	if (!bTaskStarted || !CurrentTask)
+	if (!bTaskStarted)
 	{
 		return FMTFVerseTaskResult{};
 	}
 
-	return MarshalResult(CurrentTask, CurrentTaskName);
+	CaptureCompletedResult();
+	return CompletedResult.Get(FMTFVerseTaskResult{});
 }
 
 #endif // WITH_AUTOMATION_WORKER

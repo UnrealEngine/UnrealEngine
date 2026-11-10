@@ -2,6 +2,7 @@
 
 #include "MTFVerseTaskOpsAcceptanceTests.h"
 
+#include "E2E/MTFBuiltInOps.h"
 #include "E2E/MTFEnv.h"
 #include "E2E/MTFObjectHandle.h"
 #include "E2E/MTFRoles.h"
@@ -13,6 +14,7 @@
 #include "Modules/ModuleManager.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MTFVerseTaskOpsAcceptanceTests)
 
@@ -26,6 +28,7 @@ namespace verse
 namespace
 {
 	TStrongObjectPtr<UVerseTestTaskHelper> GServerVerseHelper;
+	TWeakObjectPtr<UVerseTestTaskHelper> GDroppedServerVerseHelper;
 
 	FMTFObjectHandle CreateServerVerseHelper(UMTFServerRole* Server)
 	{
@@ -44,6 +47,7 @@ namespace
 			[](UWorld* /*World*/)
 			{
 				GServerVerseHelper.Reset();
+				GDroppedServerVerseHelper.Reset();
 			});
 	}
 }
@@ -156,4 +160,40 @@ void UMTFVerseTaskOpsAcceptance_UnknownTaskRejected::RunTest_E2E_Implementation(
 	UTestVerseTaskOps* VerseOps = Server->GetOps<UTestVerseTaskOps>();
 	const bool bStarted = VerseOps->StartVerseTask(Handle, FName(TEXT("BogusTaskNameThatDoesNotExist")));
 	TEST_ASSERT_FALSE(TEXT("StartVerseTask returns false on unknown task name"), bStarted);
+}
+
+void UMTFVerseTaskOpsAcceptance_FinishedTaskReleasesComponent::RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* /*Client*/)
+{
+	const FMTFObjectHandle Handle = CreateServerVerseHelper(Server);
+
+	UTestVerseTaskOps* VerseOps = Server->GetOps<UTestVerseTaskOps>();
+	TEST_REQUIRE_TRUE(TEXT("StartVerseTask RunSuccess"),
+		VerseOps->StartVerseTask(Handle, FName(TEXT("RunSuccess"))));
+
+	const bool bDone = Env->TickUntil(TEXT("RunSimpleSuccessTask completes"),
+		[VerseOps]() -> bool
+		{
+			return VerseOps->IsVerseTaskComplete();
+		});
+	TEST_REQUIRE_TRUE(TEXT("TickUntil saw completion"), bDone);
+
+	// After the test drops its own reference, only the handler could still keep the helper alive.
+	Server->RunInline(MTF_OP(TEXT("DropServerVerseHelper")),
+		[](UWorld* /*World*/)
+		{
+			GDroppedServerVerseHelper = GServerVerseHelper.Get();
+			GServerVerseHelper.Reset();
+		});
+
+	Server->GetOps<UMTFBuiltInServerOps>()->CollectGarbageNow();
+
+	const bool bHelperAlive = Server->RunInline(MTF_OP(TEXT("IsDroppedServerVerseHelperAlive")),
+		[](UWorld* /*World*/) -> bool
+		{
+			return GDroppedServerVerseHelper.IsValid();
+		});
+	TEST_ASSERT_FALSE(TEXT("Helper is collected once its finished task is complete"), bHelperAlive);
+
+	const FMTFVerseTaskResult Result = VerseOps->GetVerseTaskResult();
+	TEST_ASSERT_TRUE(TEXT("Result stays readable after the task is released"), Result.bSuccess);
 }

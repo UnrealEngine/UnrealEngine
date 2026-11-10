@@ -97,3 +97,14 @@ class UMTFVerseTaskOpsAcceptance_UnknownTaskRejected : public UMTFVerseTaskOpsAc
 public:
 	virtual void RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client) override;
 };
+
+// The handler outlives each test, so once a task finishes it must not keep the object the task ran against reachable.
+// A retained task frame keeps that object's world or plugin content alive, which fails world teardown.
+UCLASS()
+class UMTFVerseTaskOpsAcceptance_FinishedTaskReleasesComponent : public UMTFVerseTaskOpsAcceptanceTestBase
+{
+	GENERATED_BODY()
+
+public:
+	virtual void RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client) override;
+};

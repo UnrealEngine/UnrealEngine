@@ -51,11 +51,17 @@ public:
 protected:
 	// C++-only override points; Verse/Python/BP op handlers must subclass UMTFServerOpHandler directly.
 	virtual bool DispatchStart(UObject* Component, FName TaskName, FVerseTask& OutTask);
+	// The handler caches the result until the next task, a matching world cleanup or its destruction. A game feature plugin
+	// can unload without a world cleanup, so a TypedPayload must not reference that plugin's content.
 	virtual FMTFVerseTaskResult MarshalResult(const FVerseTask& Task, FName TaskName);
 
 private:
 	// Terminates the scope through the deferred path instead of letting the last reference drop inside a GC purge.
 	void ReleaseContentScope();
+
+	// A finished task's frame still references the objects it ran against, so a handler that outlives the test would keep an
+	// unloading plugin's content reachable. Marshal the result once and drop the task.
+	void CaptureCompletedResult();
 
 	bool StartVerseTask_Impl(const FMTFObjectHandle& Component, FName TaskName);
 	bool IsVerseTaskComplete_Impl();
@@ -66,5 +72,6 @@ private:
 
 	FVerseTask CurrentTask;
 	FName CurrentTaskName;
+	TOptional<FMTFVerseTaskResult> CompletedResult;
 	bool bTaskStarted = false;
 };
