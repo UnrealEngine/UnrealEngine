@@ -587,6 +587,19 @@ ${saveName ? '<script src="/js/save-log.js"></script>' : ''}
 		}
 	}
 
+	// Write tags for the caller's ops.submitShelf; with ?view=detail, the stand-ins that decide
+	// whether the caller could read a blocked change
+	private async getStatusQuery() {
+		const query = this.getQueryFromSecure()
+		const access = await this.callerAccess()
+		query.writeTags = [...access.writeTags].join(',')
+		query.readOnly = access.readOnly ? 'true' : ''
+		if (query.view === 'detail') {
+			query.p4Users = (await this.currentP4Users()).join(',')
+		}
+		return query
+	}
+
 	private async getLogQuery() {
 		const query = this.getQueryFromSecure()
 		query.p4Users = (await this.currentP4Users()).join(',')
@@ -999,10 +1012,7 @@ ${saveName ? '<script src="/js/save-log.js"></script>' : ''}
 
 		// Status might be null if sendMessage fails, in which case we send only auth data
 		// The bot process caches the write tags for Slack actions, which have no session.
-		const query = this.getQueryFromSecure()
-		const access = await this.callerAccess()
-		query.writeTags = [...access.writeTags].join(',')
-		query.readOnly = access.readOnly ? 'true' : ''
+		const query = await this.getStatusQuery()
 		const status: any | null = await this.sendMessage('getBranches', [query])
 		const onlyAuthData = {
 			branches: [], started: false,
@@ -1056,11 +1066,7 @@ ${saveName ? '<script src="/js/save-log.js"></script>' : ''}
 			throw new Error('Secure call but no auth data?')
 		}
 
-		// for the caller's ops.submitShelf
-		const query = this.getQueryFromSecure()
-		const access = await this.callerAccess()
-		query.writeTags = [...access.writeTags].join(',')
-		query.readOnly = access.readOnly ? 'true' : ''
+		const query = await this.getStatusQuery()
 		const branchStatus: OperationReturnType | null = await this.sendMessage('getBranch', [botname, branchname, query])
 
 		if (branchStatus && branchStatus.statusCode !== 200) {
@@ -1201,7 +1207,7 @@ ${saveName ? '<script src="/js/save-log.js"></script>' : ''}
 		return this.sendMessage('sendTestDirectMessage', [user])
 	}
 
-	@SecureHandler('GET', '/debug/persistence/*', {requiredTags: ['fte']})
+	@SecureHandler('GET', '/debug/persistence/*', {requiredTags: ['admin']})
 	async getPersistence(botname: string) {
 		// hack in query here
 		if (botname === 'branches-requests') {
@@ -1597,7 +1603,7 @@ ${saveName ? '<script src="/js/save-log.js"></script>' : ''}
 		// bot process (separate process) so tag-based approver filters can authorize the web
 		// user. Overwrite after the loop so a client can't inject its own tags.
 		queryObj.tags = [...this.authData.tags].join(',')
-		// Same for the default Perforce accounts; only the log handlers fill them in (getLogQuery).
+		// Same for the default Perforce accounts; only getLogQuery and getStatusQuery fill them in.
 		queryObj.p4Users = ''
 		// whoEmail is a trusted, server-derived value only (set by the Slack dispatcher to
 		// map a Slack user to a P4 identity). A web client must never supply it, or it could

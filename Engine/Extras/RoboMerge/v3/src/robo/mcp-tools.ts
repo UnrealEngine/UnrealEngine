@@ -61,23 +61,27 @@ export const EDGE_OP_REQUIRES: {[op: string]: string[]} = {
 	remove_temp_gate: ['reason']
 }
 
+const STATUS_VIEW_TEXT = "By default a blockage's additionalInfo holds counts only (fileCount, conflictCount, hasUnknownConflicts, exclusiveFileCount), lockHolders (the Perforce users holding the locked files) and roboMergeHoldsLocks (true when any of them is open in a workspace RoboMerge itself merges in: it releases those itself, so wait for its retry rather than execute_unlock; left out when some holders could not be looked up and none of the others is RoboMerge's); its message is the failure kind. A Commit failure also has commitError, the submit trigger's error (as posted to the blockage's Slack thread). A refused shelfSubmit's message goes only to the one who asked for it."
+const viewArg = {type: 'string', enum: ['ux', 'detail', 'full'], description: "Optional. ux (the default): as above. detail: also each blockage's file-level detail (the merge's description and file list, the conflicted files, every locked file and its holder), lists capped at 100 with how many were left out, and RoboMerge's notes in the message (such as a partial merge, or no retry). It is given only if the caller's Perforce account could read the change (admins always); otherwise the default. Workspace names and p4's own output (the resolve text, the integrate errors; commitError aside) are for admins only. full: the whole stored status, uncapped, for admins only."}
+
 export const MCP_TOOLS: MCPTool[] = [
 	{
 		name: 'get_branches',
-		description: 'List all RoboMerge bots and their monitored branches with status. Returns each branch\'s active state, pause state, conflicts, and edges. Results are filtered to the branches the calling user is permitted to see.',
-		inputSchema: {type: 'object', properties: {}, additionalProperties: false},
+		description: 'List all RoboMerge bots and their monitored branches with status. Returns each branch\'s active state, pause state, conflicts, and edges. Results are filtered to the branches the calling user is permitted to see. ' + STATUS_VIEW_TEXT,
+		inputSchema: {type: 'object', properties: {view: viewArg}, additionalProperties: false},
 		annotations: READ
 	},
 	{
 		name: 'get_branch',
-		description: 'Get detailed status for a specific branch including conflicts, edges, queue, and pause state. Pass edge to get only that edge and its conflicts, without the branch definition: a much smaller answer for a caller watching one edge.',
+		description: 'Get detailed status for a specific branch including conflicts, edges, queue, and pause state. Pass edge to get only that edge and its conflicts, without the branch definition: a much smaller answer for a caller watching one edge. ' + STATUS_VIEW_TEXT,
 		inputSchema: {
 			type: 'object',
 			properties: {
 				bot: botArg,
 				branch: {type: 'string', description: "Branch/node name within the bot (e.g. 'Main')."},
 				edge: {type: 'string', description: "Optional target branch name (e.g. 'Dev-AI-Experiments'): return only this edge and the conflicts that target it."},
-				brief: {type: 'boolean', description: "Optional: a blockage's detail as counts only (fileCount, conflictCount, and the locked files) instead of the change's file list, the conflicts and the resolve output. Without it those lists are capped at 100 entries each, with how many were left out."}
+				view: viewArg,
+				brief: {type: 'boolean', description: 'No longer needed: counts only is now the default. Accepted and ignored.'}
 			},
 			required: ['bot', 'branch'],
 			additionalProperties: false

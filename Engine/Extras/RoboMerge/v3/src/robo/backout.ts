@@ -14,6 +14,7 @@ import {
 	PerforceContext, Workspace
 } from '../common/perforce'
 import * as p4util from '../common/p4util'
+import { rememberOwnWorkspace } from './own-workspaces'
 import { findSourceTag, isSourceTagLine, originCL } from './source-tags'
 
 // --------------------------------------------------------------------------
@@ -505,6 +506,7 @@ export async function acquireCommitWorkspace(
 	else {
 		await p4.newGraphBotWorkspace(workspaceName, { Stream: stream }, edgeServer)
 	}
+	rememberOwnWorkspace(workspaceName)
 	return workspace
 }
 

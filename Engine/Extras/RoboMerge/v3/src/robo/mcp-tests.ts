@@ -294,19 +294,15 @@ export async function runTests(parentLogger: ContextualLogger) {
 	const allEdges = await dispatch('get_branch', {bot: 'PUBLIC', branch: 'Main'}, ctxFor([]))
 	assert(Object.keys(allEdges.data.branch.edges).length === 2 && 'def' in allEdges.data.branch, 'without edge the whole branch is returned')
 
-	testName = 'a blockage\'s detail is capped, and brief leaves only counts'
-	const capped = (oneEdge.data.branch.edges['DEV-A'].blockage.additionalInfo)
-	assert(capped.describeResult.entries.length === 100 && capped.describeResult.entriesOmitted === 50, 'the change\'s file list is capped at 100, saying how many were left out')
-	assert(capped.resolveResult.remainingConflicts.length === 100 && capped.resolveResult.remainingConflictsOmitted === 20, 'the conflicts are capped at 100')
-	assert(capped.resolveResult.conflictsText.length === 10000 && capped.resolveResult.conflictsTextTruncated === true, 'the resolve text is cut at 10000 characters')
-	const brief = await dispatch('get_branch', {bot: 'PUBLIC', branch: 'Main', edge: 'Dev-A', brief: true}, ctxFor([]))
-	const counts = brief.data.branch.edges['DEV-A'].blockage.additionalInfo
-	assert(counts.fileCount === 150 && counts.conflictCount === 120, 'brief gives the counts')
-	assert(!('describeResult' in counts) && !('resolveResult' in counts), 'brief leaves the lists out')
-	assert(counts.exclusiveFiles.length === 1, 'brief keeps the locked files')
-	const everything = await dispatch('get_branches', {}, ctxFor([]))
-	const publicBranch = everything.data.branches.find((b: any) => b.bot === 'PUBLIC')
-	assert(publicBranch.edges['DEV-A'].blockage.additionalInfo.describeResult.entries.length === 100, 'get_branches caps the lists too')
+	testName = 'the status view is passed to the bot process'
+	await dispatch('get_branch', {bot: 'PUBLIC', branch: 'Main', view: 'detail'}, ctxFor([], ['user:stand.in']))
+	assert(lastCall!.args[2].view === 'detail' && lastCall!.args[2].p4Users === 'user:stand.in', 'get_branch forwards the view, with the stand-ins that decide it')
+	await dispatch('get_branches', {view: 'full'}, ctxFor(['admin']))
+	assert(lastCall!.args[0].view === 'full', 'get_branches forwards the view')
+	await dispatch('get_branch', {bot: 'PUBLIC', branch: 'Main', brief: true}, ctxFor([]))
+	assert(lastCall!.args[2].view === undefined, 'brief is still accepted, and asks for the default')
+	const badView = await dispatch('get_branch', {bot: 'PUBLIC', branch: 'Main', view: 'ux2'}, ctxFor([]))
+	assert(badView.statusCode === 400, 'a view the tool does not list is refused')
 
 	testName = 'edge_op acknowledgeAs is forwarded for acknowledge only'
 	await dispatch('edge_op', {bot: 'UE5', node: 'Main', edge: 'Dev', operation: 'acknowledge', cl: 7, acknowledgeAs: '<@U0CCRP80DGR|Robomerge ART>'}, ctx())

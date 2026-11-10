@@ -28,7 +28,8 @@ export const DUMMY_SLACK_DOMAIN = `http://${ROBOMERGE_DOMAIN_NAME}:8811`
 // export const BOT_NAME = 'FUNCTIONALTEST'
 export const OPERATION_URL_TEMPLATE = ROBOMERGE_DOMAIN + `/api/op/bot/<bot>/node/<node>/op/<op>`
 export const EDGE_OPERATION_URL_TEMPLATE = ROBOMERGE_DOMAIN + `/api/op/bot/<bot>/node/<node>/edge/<edge>/op/<op>`
-export const BRANCH_INFO_URL_TEMPLATE = ROBOMERGE_DOMAIN + `/api/bot/<bot>/branch/<branch>`
+// detail: tests read the whole blockage message and the reason a shelf was refused
+export const BRANCH_INFO_URL_TEMPLATE = ROBOMERGE_DOMAIN + `/api/bot/<bot>/branch/<branch>?view=detail`
 
 export const DEFAULT_BOT_SETTINGS = {
 	defaultStreamDepot: 'depot',

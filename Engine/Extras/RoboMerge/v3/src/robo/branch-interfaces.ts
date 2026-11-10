@@ -271,6 +271,7 @@ export interface Failure {
 	description: string		// detailed description (can be very long - don't want to store this)
 	details?: string
 	additionalInfo?: any
+	commitError?: string	// a failed submit's stderr: the submit trigger's error
 }
 
 export interface Blockage {

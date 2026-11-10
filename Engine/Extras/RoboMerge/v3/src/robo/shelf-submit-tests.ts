@@ -8,6 +8,7 @@ import { canSubmitShelfAs, checkShelfDescription, checkShelfOwnerName, checkShel
 	shelfAsMergeDescription, shelfAsUserDescription, shelfSubmitUnavailable } from './shelf-submit'
 import { nodesHolding, nodesParsing } from './shelf-submit-as-user'
 import { parseDescription } from './targets'
+import { publicQueuedChange } from './status-types'
 
 const colors = require('colors')
 colors.enable()
@@ -54,6 +55,13 @@ export async function runTests(parentLogger: ContextualLogger) {
 		}
 		++assertions
 	}
+
+	testName = 'a queued submit_shelf in status'
+	const queuedRequest: any = { cl: 7, who: 'ai-robomerge-art-p', timestamp: 1, additionalFlags: ['submitshelf'], targetBranchName: 'Target',
+		shelfCl: 70, resolvedBy: 'ART', resolverDescription: 'Restricted project details', description: 'stomp text', commandOverride: '#robomerge x', workspace: 'someone_ws' }
+	const shown = publicQueuedChange(queuedRequest)
+	assert(JSON.stringify(shown) === JSON.stringify({ cl: 7, who: 'ai-robomerge-art-p', timestamp: 1, targetBranchName: 'Target', additionalFlags: ['submitshelf'], shelfCl: 70, resolvedBy: 'ART' }),
+		`only what identifies the request (got ${JSON.stringify(shown)})`)
 
 	// ---- R1: every edge takes a shelf unless it has disallowShelfSubmit ----
 	testName = 'which edges take a shelf'

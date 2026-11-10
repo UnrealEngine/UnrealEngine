@@ -754,6 +754,19 @@ export async function runTests(parentLogger: ContextualLogger) {
 			assert(refused.statusCode === 400 && acknowledgers.length === 0, `anything but one Slack user mention is refused: ${bad}`)
 		}
 	}
+
+	testName = 'branch status views'
+	const uxBranch = branchesIn(await ipc.handle({name: 'getBranch', args: ['PUBLIC', 'Main', queryFor('')]}))[0]
+	assert(uxBranch && uxBranch.def.name === 'Main' && !('parent' in uxBranch.def) && !('branch_spec_cl' in uxBranch),
+		`the default view keeps only the listed def fields (got ${JSON.stringify(uxBranch)})`)
+	const fullRefused = await ipc.handle({name: 'getBranch', args: ['PUBLIC', 'Main', {...queryFor('fte'), view: 'full'}]})
+	assert(fullRefused.statusCode === 403 && !fullRefused.data, `the full view is refused to a non-admin (got ${fullRefused.statusCode})`)
+	const fullBranches = await ipc.handle({name: 'getBranches', args: [{...queryFor('admin'), view: 'full'}]})
+	assert(fullBranches.statusCode === 200 && branchesIn(fullBranches).some((b: any) => 'parent' in b.def && b.branch_spec_cl === -1),
+		'an admin gets the full view')
+	const badView = await ipc.handle({name: 'getBranches', args: [{...queryFor(''), view: 'everything'}]})
+	assert(badView.statusCode === 400, `an unknown view is a 400 (got ${badView.statusCode})`)
+
 	if (fails === 0) {
 		logger.info(`IPC visibility tests passed (${assertions} assertions)`)
 	}

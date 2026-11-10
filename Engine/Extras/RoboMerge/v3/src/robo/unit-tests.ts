@@ -21,6 +21,7 @@ import { runTests as notifications_runTests } from './notifications';
 import { runTests as pauseState_runTests } from './pause-state-tests';
 import { runTests as macro_runTests } from './macro-tests';
 import { runTests as sourceTags_runTests } from './source-tags-tests';
+import { runTests as statusViews_runTests } from './status-views-tests';
 import { runTests as targets_runTests } from './targets';
 import { runTests as trackChange_runTests } from './trackchange-tests';
 import { runTests as tweakables_runTests } from './tweakables-tests';
@@ -60,7 +61,8 @@ const tests = [
 	logAccess_runTests,
 	logRedact_runTests,
 	allowlistFilter_runTests,
-	perforceGroupFilter_runTests
+	perforceGroupFilter_runTests,
+	statusViews_runTests
 ]
 
 async function run() {

@@ -25,75 +25,6 @@ export interface MCPContext {
 type Args = {[key: string]: any}
 type Query = {[key: string]: string}
 
-// A blockage's additionalInfo carries RoboMerge's whole describe and resolve output: on a big merge every
-// file of the change, every conflict and the raw resolve text, hundreds of KB per blockage. MCP callers get
-// the lists capped, with how many were left out; with brief, only the counts (and the locked files).
-const MAX_BLOCKAGE_LIST = 100
-const MAX_CONFLICTS_TEXT = 10000
-
-function capList(holder: any, key: string): any {
-	const list = holder[key]
-	return Array.isArray(list) && list.length > MAX_BLOCKAGE_LIST
-		? {...holder, [key]: list.slice(0, MAX_BLOCKAGE_LIST), [`${key}Omitted`]: list.length - MAX_BLOCKAGE_LIST}
-		: holder
-}
-
-export function trimBlockageInfo(info: any, brief: boolean): any {
-	if (!info || typeof info !== 'object') {
-		return info
-	}
-	const describe = info.describeResult
-	const resolve = info.resolveResult
-	let out: any = capList({...info}, 'exclusiveFiles')
-	if (brief) {
-		delete out.describeResult
-		delete out.resolveResult
-		if (describe && Array.isArray(describe.entries)) {
-			out.fileCount = describe.entries.length
-		}
-		if (resolve && Array.isArray(resolve.remainingConflicts)) {
-			out.conflictCount = resolve.remainingConflicts.length
-		}
-		if (resolve && resolve.hasUnknownConflicts) {
-			out.hasUnknownConflicts = true
-		}
-		return out
-	}
-	if (describe && typeof describe === 'object') {
-		out.describeResult = capList(describe, 'entries')
-	}
-	if (resolve && typeof resolve === 'object') {
-		let r = capList(resolve, 'remainingConflicts')
-		if (typeof r.conflictsText === 'string' && r.conflictsText.length > MAX_CONFLICTS_TEXT) {
-			r = {...r, conflictsText: r.conflictsText.slice(0, MAX_CONFLICTS_TEXT), conflictsTextTruncated: true}
-		}
-		out.resolveResult = r
-	}
-	return out
-}
-
-function trimBlockage(holder: any, brief: boolean): any {
-	return holder && holder.blockage && holder.blockage.additionalInfo
-		? {...holder, blockage: {...holder.blockage, additionalInfo: trimBlockageInfo(holder.blockage.additionalInfo, brief)}}
-		: holder
-}
-
-/** A branch status with its blockages' detail trimmed (the node's own and each edge's). */
-export function trimBranchStatus(branch: any, brief: boolean): any {
-	if (!branch || typeof branch !== 'object') {
-		return branch
-	}
-	const out = trimBlockage(branch, brief)
-	if (out.edges && typeof out.edges === 'object') {
-		const edges: any = {}
-		for (const key of Object.keys(out.edges)) {
-			edges[key] = trimBlockage(out.edges[key], brief)
-		}
-		return {...out, edges}
-	}
-	return out
-}
-
 function badRequest(message: string): OperationReturnType {
 	return {statusCode: 400, message}
 }
@@ -222,7 +153,7 @@ export async function dispatchTool(
 	switch (name) {
 		case 'get_branches': {
 			// The bot process caches the write tags for Slack actions, as for the web's getBranches.
-			const query = {...baseQuery(ctx), writeTags: [...(ctx.writeTags || ctx.tags)].join(','), readOnly: ctx.readOnly ? 'true' : ''}
+			const query = withArgs({...baseQuery(ctx), writeTags: [...(ctx.writeTags || ctx.tags)].join(','), readOnly: ctx.readOnly ? 'true' : ''}, args, ['view'])
 			const raw = await ctx.sendMessage('getBranches', [query])
 			const filtered = filterStatusForUser(raw, ctx)
 			if (!filtered) {
@@ -233,15 +164,12 @@ export async function dispatchTool(
 			if (filtered.data && filtered.data.insufficientPrivelege) {
 				return badRequest('RoboMerge has branches, but none this user is permitted to see')
 			}
-			if (filtered.data && Array.isArray(filtered.data.branches)) {
-				return {...filtered, data: {...filtered.data, branches: filtered.data.branches.map((b: any) => trimBranchStatus(b, false))}}
-			}
 			return filtered
 		}
 
 		case 'get_branch': {
 			// write tags for the caller's ops.submitShelf
-			const query = {...baseQuery(ctx), writeTags: [...(ctx.writeTags || ctx.tags)].join(','), readOnly: ctx.readOnly ? 'true' : ''}
+			const query = withArgs({...baseQuery(ctx), writeTags: [...(ctx.writeTags || ctx.tags)].join(','), readOnly: ctx.readOnly ? 'true' : ''}, args, ['view'])
 			const raw = await ctx.sendMessage('getBranch', [args.bot, args.branch, query])
 			if (raw && raw.statusCode !== 200) {
 				return raw
@@ -260,7 +188,6 @@ export async function dispatchTool(
 				branch = {...branch, edges: {[key]: branch.edges[key]}, conflicts: (branch.conflicts || []).filter((c: any) => c.target === key)}
 				delete branch.def
 			}
-			branch = trimBranchStatus(branch, args.brief === true)
 			return {
 				statusCode: 200,
 				message: 'OK',

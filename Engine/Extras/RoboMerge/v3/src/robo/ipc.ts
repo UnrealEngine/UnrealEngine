@@ -24,7 +24,8 @@ import * as p4util from '../common/p4util';
 import { applyTweakable, getTweakableView } from './tweakables';
 import { getBackoutRestoreLog } from './backout-restore-log';
 import { getIntegrationCollisionLog } from './integration-collision-log';
-import { listLogSources, listP4Tasks, planLogQuery, viewerRedactor } from './log-access';
+import { ADMIN_TAG, listLogSources, listP4Tasks, planLogQuery, viewerRedactor } from './log-access';
+import { STATUS_VIEWS, StatusView } from './status-views';
 import { LogEntry } from '../common/log-store';
 import { createPathGate, perforceProtectionSource } from './log-protects';
 import { postMessageToChannel } from './notifications';
@@ -170,6 +171,29 @@ export class IPC {
 
 		status.restrictToUser(IPC.tagsFromQuery(query!))
 
+		return await this.statusForView(status, query!)
+	}
+
+	// The caller's view of status (see status-views.ts): ux unless the query asks for detail, or full,
+	// which only an admin gets
+	private async statusForView(status: Status, query: Query): Promise<OperationReturnType> {
+		const view = (query.view || 'ux') as StatusView
+		if (!STATUS_VIEWS.includes(view)) {
+			return {statusCode: 400, message: `Unknown view '${query.view}'. Try one of: ${STATUS_VIEWS.join(', ')}`}
+		}
+		const isAdmin = IPC.tagsFromQuery(query).has(ADMIN_TAG)
+		if (view === 'full') {
+			return isAdmin
+				? { ...OPERATION_SUCCESS, data: status }
+				: {statusCode: 403, message: 'The full view is for admins only'}
+		}
+		await status.project(view, {
+			who: query.who || '',
+			isAdmin,
+			canSee: view === 'detail' && query.who
+				? createPathGate(perforceProtectionSource(this.logGateLogger), query.who, IPC.p4UsersFromQuery(query))
+				: undefined
+		})
 		return { ...OPERATION_SUCCESS, data: status }
 	}
 
@@ -216,7 +240,7 @@ export class IPC {
 
 		status.restrictToUser(IPC.tagsFromQuery(query!))
 
-		return { ...OPERATION_SUCCESS, data: status }
+		return await this.statusForView(status, query!)
 	}
 
 	// Handles a Slack interactive payload that arrived at a peer instance and was

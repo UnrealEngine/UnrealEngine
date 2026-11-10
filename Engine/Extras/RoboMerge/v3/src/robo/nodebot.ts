@@ -8,7 +8,7 @@ import { Mailer, MailParams, Recipients } from '../common/mailer';
 import { Change, ConflictedResolveNFile, DescribeResult, EdgeServer, ExclusiveFileDetails, PerforceContext, RoboWorkspace, coercePerforceWorkspace } from '../common/perforce';
 import { IPCControls, NodeBotInterface, QueuedChange, ReconsiderArgs } from './bot-interfaces';
 import { ApprovalOptions, BotConfig, EdgeOptions, NodeOptions } from './branchdefs'
-import { BlockagePauseInfo, BranchStatus, computeBlockageOps, FailureKind } from './status-types';
+import { BlockagePauseInfo, BranchStatus, commitErrorOf, computeBlockageOps, FailureKind, publicQueuedChange } from './status-types';
 import { AlreadyIntegrated, Blockage, Branch, BranchArg, BranchGraphInterface, ChangeInfo, EditableBranch, EndIntegratingToGateEvent, Failure } from './branch-interfaces';
 import { GetStompVerificationResult, MergeConflictAdditionalInformation, MergeAction, OperationResult, PendingChange, ShelfSubmitResult }  from './branch-interfaces';
 import { resolveBranchArg, ResolveResultAdditionalInfo, StompedRevision, StompVerification, StompVerificationFile, UnlockVerification }  from './branch-interfaces';
@@ -2093,6 +2093,11 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			failure.additionalInfo
 		)
 
+		const triggerError = commitErrorOf(failure)
+		if (triggerError) {
+			pauseInfo.commitError = triggerError
+		}
+
 		// Check to see if this conflict has been acknowledged
 		if (existingConflict && existingConflict.acknowledger) {
 			pauseInfo.acknowledger = existingConflict.acknowledger
@@ -2204,7 +2209,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		status.is_blocked = this.isBlocked
 		status.is_paused = this.isManuallyPaused
 		
-		status.queue = this.queuedChanges
+		status.queue = this.queuedChanges.map(publicQueuedChange)
 		if (this.headCL !== -1) {
 			status.headCL = this.headCL
 		}
