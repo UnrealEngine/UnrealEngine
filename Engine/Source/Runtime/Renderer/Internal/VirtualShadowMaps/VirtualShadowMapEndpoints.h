@@ -39,6 +39,9 @@ struct FVirtualShadowMapStatsResponseData
  */
 namespace UE::Renderer::VirtualShadowMap::Endpoints
 {
+	/** The names of all virtual shadow map endpoints start with it. */
+	inline constexpr FStringView Prefix = TEXTVIEW("Shadow.Virtual.");
+
 	// Overview endpoints.
 	inline const FLazyName Mask(TEXT("Shadow.Virtual.Mask"));
 	inline const FLazyName Mip(TEXT("Shadow.Virtual.Mip"));

@@ -382,12 +382,8 @@ namespace UE::Renderer::VisualizeTexture
 			Ar.Logf(TEXT(""));
 		}
 
-		/** Lists the RDG.Texture.* endpoints renders offered recently. */
-		void DisplayResourceList(FOutputDevice& Ar, const TOptional<FWildcardString>& Wildcard)
+		void PrintResourceList(TConstArrayView<Requests::FEndpointAdvertisement> Endpoints, const TOptional<FWildcardString>& Wildcard)
 		{
-			TArray<Requests::FEndpointAdvertisement> Endpoints;
-			Requests::FindEndpoints(Endpoints, ERenderEndpointAccess::Private);
-
 			TArray<FString> Entries;
 			for (const Requests::FEndpointAdvertisement& Endpoint : Endpoints)
 			{
@@ -407,11 +403,11 @@ namespace UE::Renderer::VisualizeTexture
 
 			if (Entries.IsEmpty())
 			{
-				Ar.Logf(TEXT("No textures were listed: no render wrote any recently."));
+				UE_LOGF(LogConsoleResponse, Log, "No textures were listed: no render of the last frame wrote any.");
 				return;
 			}
 
-			Ar.Logf(TEXT("RDGResourceName (what was rendered recently, use <RDGResourceName>@<Version> to get intermediate versions):"));
+			UE_LOGF(LogConsoleResponse, Log, "RDGResourceName (what the last frame rendered, use <RDGResourceName>@<Version> to get intermediate versions):");
 
 			// Magic number works well with the name length we have
 			const int32 MaxColumnCount = 5;
@@ -446,9 +442,22 @@ namespace UE::Renderer::VisualizeTexture
 					ColumnAlignment += SpaceBetweenColumns + ColumnWidths[ColumnId];
 				}
 
-				Ar.Logf(TEXT("   %s"), *Line);
+				UE_LOGF(LogConsoleResponse, Log, "   %ls", *Line);
 			}
-			Ar.Logf(TEXT(""));
+			UE_LOGF(LogConsoleResponse, Log, "");
+		}
+
+		/** Lists the RDG.Texture.* endpoints the renders of the next frame offer, to the log once that frame ends. */
+		void DisplayResourceList(const TOptional<FWildcardString>& Wildcard)
+		{
+			Requests::ListEndpoints(ERenderEndpointAccess::Private).Next([Wildcard](TArray<Requests::FEndpointAdvertisement> Endpoints)
+			{
+				// Listings still open at exit resolve during static destruction, after the log is gone.
+				if (GLog)
+				{
+					PrintResourceList(Endpoints, Wildcard);
+				}
+			});
 		}
 
 		void DisplayViewList(FOutputDevice& Ar)
@@ -943,7 +952,7 @@ namespace UE::Renderer::VisualizeTexture
 		if (FirstParameter.IsEmpty())
 		{
 			DisplayHelp(Ar);
-			DisplayResourceList(Ar, {});
+			DisplayResourceList({});
 		}
 		else if (FChar::IsDigit(**FirstParameter))
 		{
@@ -1020,7 +1029,7 @@ namespace UE::Renderer::VisualizeTexture
 
 			if (Name.Contains(TEXT("*")))
 			{
-				DisplayResourceList(Ar, FWildcardString(Name));
+				DisplayResourceList(FWildcardString(Name));
 				return;
 			}
 

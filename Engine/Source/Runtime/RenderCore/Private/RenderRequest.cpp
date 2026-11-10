@@ -2,53 +2,158 @@
 
 #include "RenderRequest.h"
 
-#include "Async/Mutex.h"
-#include "Async/UniqueLock.h"
-#include "Containers/Map.h"
+#include "Containers/Set.h"
+#include "Misc/App.h"
+#include "Misc/CoreDelegates.h"
 #include "RenderingThread.h"
 
 namespace UE::Renderer::Requests::Private
 {
 #if UE_WITH_RENDER_ENDPOINT_DISCOVERY
-	static UE::FMutex RecentEndpointsMutex;
-	/** The endpoints the last render of each context offered, by context. */
-	static TMap<FName, TArray<FEndpointOffer>> RecentEndpoints;
+	/** The listings ListEndpoints started. Only touched on the rendering thread, which also broadcasts the frame delegates. */
+	class FEndpointDiscovery
+	{
+	public:
+		~FEndpointDiscovery()
+		{
+			// Listings no frame finished before exit resolve empty: a broken promise asserts.
+			for (FListing& Listing : PendingListings)
+			{
+				Listing.Promise.SetValue({});
+			}
+			for (FListing& Listing : GatheringListings)
+			{
+				Listing.Promise.SetValue({});
+			}
+		}
+
+		void AddListing(TPromise<TArray<FEndpointAdvertisement>>&& Promise, ERenderEndpointAccess MostPrivate)
+		{
+			check(IsInRenderingThread());
+
+			if (!BeginFrameHandle.IsValid())
+			{
+				BeginFrameHandle = FCoreDelegates::OnBeginFrameRT.AddRaw(this, &FEndpointDiscovery::BeginFrame);
+				FCoreDelegates::OnEndFrameRT.AddRaw(this, &FEndpointDiscovery::EndFrame);
+			}
+
+			// Waits for the next frame, so the listing covers all of its renders.
+			PendingListings.Add({ MoveTemp(Promise), MostPrivate });
+		}
+
+		void AddOffers(FName Context, TArray<FEndpointOffer>&& Offers)
+		{
+			check(IsInRenderingThread());
+
+			if (!bGathering)
+			{
+				return;
+			}
+
+			for (FEndpointOffer& Offer : Offers)
+			{
+				// Several renders of a context, e.g. one per view family, offer many of the same endpoints.
+				bool bAlreadyGathered = false;
+				GatheredEndpoints.Add({ Context, Offer.EndpointName }, &bAlreadyGathered);
+				if (!bAlreadyGathered)
+				{
+					FEndpointAdvertisement& Advertisement = Gathered.AddDefaulted_GetRef();
+					static_cast<FEndpointOffer&>(Advertisement) = MoveTemp(Offer);
+					Advertisement.Context = Context;
+				}
+			}
+		}
+
+		bool IsGathering() const
+		{
+			return bGathering;
+		}
+
+	private:
+		struct FListing
+		{
+			TPromise<TArray<FEndpointAdvertisement>> Promise;
+			ERenderEndpointAccess MostPrivate = ERenderEndpointAccess::Public;
+		};
+
+		void BeginFrame()
+		{
+			GatheringListings.Append(MoveTemp(PendingListings));
+			PendingListings.Reset();
+			bGathering = !GatheringListings.IsEmpty();
+		}
+
+		void EndFrame()
+		{
+			if (!bGathering)
+			{
+				return;
+			}
+
+			for (FListing& Listing : GatheringListings)
+			{
+				TArray<FEndpointAdvertisement> Endpoints;
+				for (const FEndpointAdvertisement& Advertisement : Gathered)
+				{
+					if (Advertisement.Access <= Listing.MostPrivate)
+					{
+						Endpoints.Add(Advertisement);
+					}
+				}
+				Listing.Promise.SetValue(MoveTemp(Endpoints));
+			}
+
+			GatheringListings.Reset();
+			Gathered.Reset();
+			GatheredEndpoints.Reset();
+			bGathering = false;
+		}
+
+		TArray<FListing> PendingListings;
+		TArray<FListing> GatheringListings;
+
+		/** The endpoints this frame's renders offered, while gathering. */
+		TArray<FEndpointAdvertisement> Gathered;
+		TSet<TPair<FName, FName>> GatheredEndpoints;
+
+		bool bGathering = false;
+		FDelegateHandle BeginFrameHandle;
+	};
+
+	static FEndpointDiscovery GEndpointDiscovery;
+
+	bool IsGatheringEndpoints()
+	{
+		check(IsInParallelRenderingThread());
+		return GEndpointDiscovery.IsGathering();
+	}
 #endif // UE_WITH_RENDER_ENDPOINT_DISCOVERY
 
 	void PublishOffers(FName Context, TArray<FEndpointOffer>&& Offers)
 	{
 #if UE_WITH_RENDER_ENDPOINT_DISCOVERY
-		TArray<FEndpointOffer> PreviousOffers;
-		UE::TUniqueLock Lock(RecentEndpointsMutex);
-		TArray<FEndpointOffer>& ContextOffers = RecentEndpoints.FindOrAdd(Context);
-		PreviousOffers = MoveTemp(ContextOffers);
-		ContextOffers = MoveTemp(Offers);
+		GEndpointDiscovery.AddOffers(Context, MoveTemp(Offers));
 #endif // UE_WITH_RENDER_ENDPOINT_DISCOVERY
 	}
 } // UE::Renderer::Requests::Private
 
 namespace UE::Renderer::Requests
 {
-	int32 FindEndpoints(TArray<FEndpointAdvertisement>& OutEndpoints, ERenderEndpointAccess MostPrivate)
+	TFuture<TArray<FEndpointAdvertisement>> ListEndpoints(ERenderEndpointAccess MostPrivate)
 	{
-		OutEndpoints.Reset();
 #if UE_WITH_RENDER_ENDPOINT_DISCOVERY
-		UE::TUniqueLock Lock(Private::RecentEndpointsMutex);
-
-		for (const TPair<FName, TArray<FEndpointOffer>>& ContextOffers : Private::RecentEndpoints)
+		if (FApp::CanEverRender())
 		{
-			for (const FEndpointOffer& Offer : ContextOffers.Value)
+			TPromise<TArray<FEndpointAdvertisement>> Promise;
+			TFuture<TArray<FEndpointAdvertisement>> Future = Promise.GetFuture();
+			ENQUEUE_RENDER_COMMAND(ListRenderEndpoints)([Promise = MoveTemp(Promise), MostPrivate](FRHICommandListImmediate&) mutable
 			{
-				if (Offer.Access <= MostPrivate)
-				{
-					FEndpointAdvertisement& Advertisement = OutEndpoints.AddDefaulted_GetRef();
-					static_cast<FEndpointOffer&>(Advertisement) = Offer;
-					Advertisement.Context = ContextOffers.Key;
-				}
-			}
+				Private::GEndpointDiscovery.AddListing(MoveTemp(Promise), MostPrivate);
+			});
+			return Future;
 		}
 #endif // UE_WITH_RENDER_ENDPOINT_DISCOVERY
-		return OutEndpoints.Num();
+		return MakeFulfilledPromise<TArray<FEndpointAdvertisement>>().GetFuture();
 	}
 	
 	FResponseHandle& FResponseHandle::operator=(FResponseHandle&& Other)

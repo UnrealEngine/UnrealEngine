@@ -170,6 +170,15 @@ namespace UE::Renderer::Requests
 
 		bool HasRequestForEndpointStartingWith(FStringView Prefix) const;
 
+		/**
+		 * Whether this render gathers the endpoints offered to it, for ListEndpoints. Rendering thread.
+		 * When false, producers can skip work that only serves discovery, e.g. offering endpoints nobody requested.
+		 */
+		bool IsGatheringEndpoints() const
+		{
+			return Private::IsGatheringEndpoints();
+		}
+
 		explicit FBroker(const FSceneViewFamily& InViewFamily);
 
 		/**

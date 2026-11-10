@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Async/Future.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/SpscQueue.h"
@@ -25,7 +26,7 @@
  * the renderer answer them.
  *
  * 1. The client creates an FRequest and adds it to FSceneViewFamily::RenderRequests of every render that should answer it.
- *    In non-shipping builds, FindEndpoints lists the endpoints the last render of each context offered, with their parameter schema.
+ *    In non-shipping builds, ListEndpoints lists the endpoints the renders of the next frame offer, with their parameter schema.
  *    The request's response pool bounds the responses in flight; clients that want the outputs drawn into their own
  *    textures fill it with responses holding those textures with SetResponsePool.
  * 2. The scene renderer's FBroker takes the family's requests whose context matches the family's RenderContext.
@@ -379,17 +380,27 @@ namespace UE::Renderer::Requests
 	};
 
 	/**
-	 * The endpoints the last render of each render context offered.
-	 * This list is no guarantee on availability. The list of endpoints, and their specification may change over frames.
-	 * Replaces the contents of OutEndpoints. Returns the number of endpoints.
+	 * Resolves with the endpoints offered in the next frame, on the rendering thread once that frame ends. Callable from any thread.
+	 * The list is no guarantee on availability: the endpoints, and their specification, may change over frames.
 	 * MostPrivate is the most private access listed, as for FRequest::AcceptedAccess.
+	 * Without UE_WITH_RENDER_ENDPOINT_DISCOVERY, or if the application can't render (FApp::CanEverRender), resolves right away with no endpoints.
 	 */
-	RENDERCORE_API int32 FindEndpoints(TArray<FEndpointAdvertisement>& OutEndpoints, ERenderEndpointAccess MostPrivate = ERenderEndpointAccess::Public);
+	RENDERCORE_API TFuture<TArray<FEndpointAdvertisement>> ListEndpoints(ERenderEndpointAccess MostPrivate = ERenderEndpointAccess::Public);
 }
 
 namespace UE::Renderer::Requests::Private
 {
-	/** Replaces the endpoints listed for the context with the ones a render offered. Called by the renderer at the end of each render. */
+	/** Whether the renders of this frame gather the endpoints they offer, for ListEndpoints. Rendering thread. See FBroker::IsGatheringEndpoints. */
+#if UE_WITH_RENDER_ENDPOINT_DISCOVERY
+	RENDERCORE_API bool IsGatheringEndpoints();
+#else
+	inline bool IsGatheringEndpoints()
+	{
+		return false;
+	}
+#endif
+
+	/** Adds the endpoints a render offered to the frame's listing. Called by the renderer at the end of each render that gathers them. */
 	RENDERCORE_API void PublishOffers(FName Context, TArray<FEndpointOffer>&& Offers);
 }
 

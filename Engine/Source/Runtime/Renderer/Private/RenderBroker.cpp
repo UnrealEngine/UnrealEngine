@@ -149,11 +149,6 @@ namespace UE::Renderer::Requests
 	FBroker::FBroker(const FSceneViewFamily& InViewFamily)
 		: ViewFamily(InViewFamily)
 	{
-#if UE_WITH_RENDER_ENDPOINT_DISCOVERY
-		Offers.Reserve(256);
-		OfferedEndpoints.Reserve(256);
-#endif
-
 		for (const TSharedRef<const FRequest>& Request : ViewFamily.RenderRequests)
 		{
 			// Requests for other render contexts are left to renders of those contexts. The same request may be added twice,
@@ -246,11 +241,14 @@ namespace UE::Renderer::Requests
 		const uint32 EndpointHash = GetTypeHash(Endpoint);
 
 #if UE_WITH_RENDER_ENDPOINT_DISCOVERY
-		bool bAlreadyOffered = false;
-		OfferedEndpoints.AddByHash(EndpointHash, Endpoint, &bAlreadyOffered);
-		if (!bAlreadyOffered)
+		if (IsGatheringEndpoints())
 		{
-			Offers.Add(EndpointOffer);
+			bool bAlreadyOffered = false;
+			OfferedEndpoints.AddByHash(EndpointHash, Endpoint, &bAlreadyOffered);
+			if (!bAlreadyOffered)
+			{
+				Offers.Add(EndpointOffer);
+			}
 		}
 #endif
 
@@ -1388,7 +1386,10 @@ namespace UE::Renderer::Requests
 		}
 
 #if UE_WITH_RENDER_ENDPOINT_DISCOVERY
-		UE::Renderer::Requests::Private::PublishOffers(ViewFamily.RenderContext, MoveTemp(Offers));
+		if (IsGatheringEndpoints())
+		{
+			UE::Renderer::Requests::Private::PublishOffers(ViewFamily.RenderContext, MoveTemp(Offers));
+		}
 #endif
 	}
 }

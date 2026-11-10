@@ -53,14 +53,14 @@ namespace UE::Renderer::RDGEndpoints
 			return nullptr;
 		}
 
-#if !UE_WITH_RENDER_ENDPOINT_DISCOVERY
-		// Without discovery, the endpoints are only offered to requests, so observing the graph is wasted without any.
+		// Unless a listing gathers them, the endpoints are only offered to requests, so observing the graph is wasted without any.
 		const Requests::FBroker& Broker = *Renderer.RenderBroker;
-		if (!Broker.HasRequestForEndpointStartingWith(TexturePrefix) && !Broker.HasRequestForEndpointStartingWith(BufferPrefix))
+		if (!Broker.IsGatheringEndpoints()
+			&& !Broker.HasRequestForEndpointStartingWith(TexturePrefix)
+			&& !Broker.HasRequestForEndpointStartingWith(BufferPrefix))
 		{
 			return nullptr;
 		}
-#endif
 
 		return MakeUnique<FResourceEndpointProvider>(Renderer);
 	}

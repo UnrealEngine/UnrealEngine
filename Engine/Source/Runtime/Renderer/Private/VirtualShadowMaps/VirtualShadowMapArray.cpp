@@ -3949,10 +3949,21 @@ void FVirtualShadowMapArray::OfferVisualizations(TConstArrayView<FViewInfo> View
 	ViewDebugData.Reset(Views.Num());
 	ViewDebugData.AddDefaulted(Views.Num());
 
+	if (Views.IsEmpty())
+	{
+		return;
+	}
+
+	// Unless they are gathered for a listing, endpoints are only offered when there are requests.
+	FBroker& Broker = FBroker::Get(Views[0]);
+	if (!Broker.IsGatheringEndpoints() && !Broker.HasRequestForEndpointStartingWith(UE::Renderer::VirtualShadowMap::Endpoints::Prefix))
+	{
+		return;
+	}
+
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
 		const FViewInfo& View = Views[ViewIndex];
-		FBroker& Broker = FBroker::Get(View);
 		FViewVSMDebugData& Debug = ViewDebugData[ViewIndex];
 
 		for (const FVisualizationEndpoint& Endpoint : GetVisualizationEndpoints())
