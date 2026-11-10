@@ -38,6 +38,7 @@ private:
 	ERHIFeatureLevel::Type FeatureLevel;
 	ERayTracingType RayTracingType;
 	bool bSimplifiedMaterialMode;
+	bool bPlatformCompileRayTracingShaders;
 
 	bool Process(
 		const FMeshBatch& RESTRICT MeshBatch,
@@ -63,7 +64,7 @@ private:
 
 		SetupRayTracingMeshCommand(SharedCommand, MeshBatch, MaterialResource);
 
-		if (GRHISupportsRayTracingShaders)
+		if (GRHISupportsRayTracingShaders && bPlatformCompileRayTracingShaders)
 		{
 			SharedCommand.SetShader(RayTracingShader);
 		}

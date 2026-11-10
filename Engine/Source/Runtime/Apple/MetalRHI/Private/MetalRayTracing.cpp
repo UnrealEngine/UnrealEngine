@@ -1972,11 +1972,41 @@ FMetalRayTracingGeometry::FMetalRayTracingGeometry(FMetalDevice& InDevice, FRHIC
 
 FMetalRayTracingGeometry::~FMetalRayTracingGeometry()
 {
-	ReleaseUnderlyingResource();
-	ReleaseBindlessHandles();
+	ReleaseOwnership();
 }
 
-void FMetalRayTracingGeometry::ReleaseUnderlyingResource()
+void FMetalRayTracingGeometry::TakeOwnership(FMetalRayTracingGeometry& Other)
+{
+	// Clean up any resource this geometry already owns
+	ReleaseOwnership();
+
+	checkf(!Other.bHasPendingCompactionRequests, TEXT("Cannot take ownership of ray tracing geometry (%s) with a pending compaction request."), *Other.Initializer.DebugName.ToString());
+
+	// Transfer ownership of Other's resources to this instance
+	AccelerationStructure = Other.AccelerationStructure;
+	Other.AccelerationStructure = nullptr;
+
+	AccelerationStructureIndex = Other.AccelerationStructureIndex;
+	Other.AccelerationStructureIndex = 0;
+
+	SizeInfo = Other.SizeInfo;
+	Other.SizeInfo = {};
+
+	// Like buffers, this geometry keeps its own names
+	const FDebugName InitializerDebugName = Initializer.DebugName;
+	const FName InitializerOwnerName = Initializer.OwnerName;
+	Initializer = MoveTemp(Other.Initializer);
+	Initializer.DebugName = InitializerDebugName;
+	Initializer.OwnerName = InitializerOwnerName;
+	Initializer.Type = ERayTracingGeometryInitializerType::Rendering;
+
+	Other.ReleaseOwnership();
+
+	SetupHitGroupSystemParameters();
+	RebuildDescriptors();
+}
+
+void FMetalRayTracingGeometry::ReleaseOwnership()
 {
 	RemoveCompactionRequest();
 	
@@ -1985,8 +2015,18 @@ void FMetalRayTracingGeometry::ReleaseUnderlyingResource()
 		FMetalDynamicRHI::Get().DeferredDelete(AccelerationStructure);
 	}
 	AccelerationStructure = nullptr;
+	AccelerationStructureIndex = 0;
 	
 	ReleaseDescriptors();
+	ReleaseBindlessHandles();
+	HitGroupSystemParameters.Reset();
+
+	FRayTracingGeometryInitializer PlaceholderInitializer;
+	PlaceholderInitializer.Type = ERayTracingGeometryInitializerType::StreamingDestination;
+	PlaceholderInitializer.DebugName = Initializer.DebugName;
+	PlaceholderInitializer.OwnerName = Initializer.OwnerName;
+	Initializer = MoveTemp(PlaceholderInitializer);
+	SizeInfo = {};
 }
 
 void FMetalRayTracingGeometry::ReleaseDescriptors()
@@ -1997,21 +2037,6 @@ void FMetalRayTracingGeometry::ReleaseDescriptors()
 		AccelerationStructureDescriptor->release();
 		AccelerationStructureDescriptor = nullptr;
 	}
-}
-
-void FMetalRayTracingGeometry::Swap(FMetalRayTracingGeometry& Other)
-{
-	::Swap(AccelerationStructureDescriptor, Other.AccelerationStructureDescriptor);
-	
-	::Swap(AccelerationStructure, Other.AccelerationStructure);
-	::Swap(AccelerationStructureIndex, Other.AccelerationStructureIndex);
-
-	Initializer = Other.Initializer;
-
-	SetupHitGroupSystemParameters();
-	RebuildDescriptors();
-	
-	SizeInfo = CalcRayTracingGeometrySize(Device, AccelerationStructureDescriptor);
 }
 
 void FMetalRayTracingGeometry::RemoveCompactionRequest()
@@ -2324,7 +2349,7 @@ void FMetalRayTracingGeometry::SetupHitGroupSystemParameters()
 	
 	if(IndexBuffer)
 	{
-		HitGroupSystemIndexView = GetBindlessHandle(IndexBuffer, 0);
+		HitGroupSystemIndexView = GetBindlessHandle(IndexBuffer, Initializer.IndexBufferOffset);
 		check(HitGroupSystemIndexView.GetIndex());
 	}
 	
@@ -2343,7 +2368,7 @@ void FMetalRayTracingGeometry::SetupHitGroupSystemParameters()
 		if (bIsTriangles && (IndexBuffer != nullptr))
 		{
 			SystemParameters.BindlessHitGroupSystemIndexBuffer = HitGroupSystemIndexView.GetIndex();
-			SystemParameters.RootConstants.IndexBufferOffsetInBytes = Initializer.IndexBufferOffset + IndexStride * Segment.FirstPrimitive * FMetalRayTracingGeometry::IndicesPerPrimitive;
+			SystemParameters.RootConstants.IndexBufferOffsetInBytes = IndexStride * Segment.FirstPrimitive * FMetalRayTracingGeometry::IndicesPerPrimitive;
 			SystemParameters.RootConstants.FirstPrimitive = Segment.FirstPrimitive;
 		}
 	}

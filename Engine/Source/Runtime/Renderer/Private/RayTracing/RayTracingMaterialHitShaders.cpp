@@ -448,6 +448,7 @@ FRayTracingMeshProcessor::FRayTracingMeshProcessor(FRayTracingMeshCommandContext
 	RayTracingType(InRayTracingType)
 {
 	const EShaderPlatform ShaderPlatform = InScene ? InScene->GetShaderPlatform() : GMaxRHIShaderPlatform;
+	bPlatformCompileRayTracingShaders = ShouldCompileRayTracingShadersForProject(ShaderPlatform, /*bSupportsSimplifiedMaterial*/ true);
 	bSimplifiedMaterialMode = IsRayTracingSimplifiedMaterialPlatform(ShaderPlatform);
 }
 
@@ -462,7 +463,7 @@ bool FRayTracingMeshProcessor::Process(
 	const FUniformLightMapPolicy& RESTRICT LightMapPolicy)
 {
 	TShaderRef<FMaterialCHS> RayTracingShader;
-	if (GRHISupportsRayTracingShaders)
+	if (GRHISupportsRayTracingShaders && bPlatformCompileRayTracingShaders)
 	{
 		if (!GetRayTracingMeshProcessorShaders(LightMapPolicy, MeshBatch.VertexFactory, MaterialResource, Scene->GetShaderPlatform(), bSimplifiedMaterialMode, RayTracingShader))
 		{
@@ -887,10 +888,12 @@ void FDeferredShadingSceneRenderer::SetupMaterialRayTracingHitGroupBindings(FRDG
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FRHIUniformBuffer* NaniteRayTracingUB = Nanite::GetRayTracingUniformBufferRHI(GraphBuilder);
 
+	const bool bWritesPersistentSBT = !View.bTransientShaderBindingTables && Scene->RayTracingSBT.IsPersistent();
+
 	// material hit groups
-	AddRayTracingLocalShaderBindingWriterTasks(GraphBuilder, RayTracingShaderBindings, View.MaterialRayTracingData.MaterialBindings, 
+	AddRayTracingLocalShaderBindingWriterTasks(GraphBuilder, RayTracingShaderBindings, View.MaterialRayTracingData.MaterialBindings,
 		[&View, PipelineState, OpaqueShadowMaterialIndex, HiddenMaterialIndex, OpaqueMeshDecalHitGroupIndex, HiddenMeshDecalHitGroupIndex, SceneUB, NaniteRayTracingUB, bIsPathTracing, bSupportMeshDecals,
-		bEnableMaterials, bEnableShadowMaterials, &RayTracingSBT = Scene->RayTracingSBT, &RayTracingMeshCommands = Scene->CachedRayTracingMeshCommands](const FRayTracingShaderBindingData& DirtyShaderBinding, FRayTracingLocalShaderBindingWriter* BindingWriter)
+		bEnableMaterials, bEnableShadowMaterials, bWritesPersistentSBT, &RayTracingSBT = Scene->RayTracingSBT, &RayTracingMeshCommands = Scene->CachedRayTracingMeshCommands](const FRayTracingShaderBindingData& DirtyShaderBinding, FRayTracingLocalShaderBindingWriter* BindingWriter)
 	{
 		const FRayTracingMeshCommand& MeshCommand = DirtyShaderBinding.GetRayTracingMeshCommand(RayTracingMeshCommands);
 	
@@ -923,10 +926,10 @@ void FDeferredShadingSceneRenderer::SetupMaterialRayTracingHitGroupBindings(FRDG
 			{
 				HitGroupIndex = FoundIndex;
 			}
-			else if (RayTracingSBT.IsPersistent())
+			else if (bWritesPersistentSBT)
 			{
-				check(DirtyShaderBinding.BindingType == ERayTracingLocalShaderBindingType::Transient);
-				check(RayTracingSBT.IsDirty(DirtyShaderBinding.SBTRecordIndex));
+				checkf(DirtyShaderBinding.BindingType == ERayTracingLocalShaderBindingType::Transient, TEXT("SBT record %u has no hit group in the fallback pipeline but is bound as %u, not Transient (GetDirtyBindings skipped the fallback conversion?)."), DirtyShaderBinding.SBTRecordIndex, uint32(DirtyShaderBinding.BindingType));
+				checkf(RayTracingSBT.IsDirty(DirtyShaderBinding.SBTRecordIndex), TEXT("SBT record %u has no hit group in the fallback pipeline but isn't dirty, so the real hit group would never be written."), DirtyShaderBinding.SBTRecordIndex);
 			}
 		}
 	

@@ -150,10 +150,9 @@ static FAutoConsoleVariableRef CRayTracingExcludeSky(
 	TEXT(" 1: Sky objects excluded from the ray tracing scene (default)"),
 	ECVF_RenderThreadSafe);
 
-static int32 GRayTracingExcludeDecals = 0;
-static FAutoConsoleVariableRef CRayTracingExcludeDecals(
+static TAutoConsoleVariable<int32> CVarRayTracingExcludeDecals(
 	TEXT("r.RayTracing.ExcludeDecals"),
-	GRayTracingExcludeDecals,
+	0,
 	TEXT("A toggle that modifies the inclusion of decals in the ray tracing BVH.\n")
 	TEXT(" 0: Decals included in the ray tracing BVH (default)\n")
 	TEXT(" 1: Decals excluded from the ray tracing BVH"),
@@ -520,6 +519,9 @@ namespace RayTracing
 		// Must run after AddInstancesToScene.
 		void EmitShaderBindings();
 
+		// Hands the references collected by Finish and AddInstancesToScene to the geometry manager. Must run after AddInstancesToScene.
+		void ApplyGeometryReferences(FRayTracingGeometryManager& GeometryManager);
+
 		void CollectRDGResources(FRDGBuilder& RDGBuilder);
 
 		void SetRenderThreadDynamicPrimitives(TArray<FDynamicPrimitiveIndex, SceneRenderingAllocator>&& InDynamicPrimitives);
@@ -550,6 +552,8 @@ namespace RayTracing
 		// Sized once in KickMeshBatchTasks so that the tasks can safely hold views into it.
 		TArray<FDynamicRayTracingInstanceWorkItem, SceneRenderingAllocator> WorkItems;
 
+		TArray<const FRayTracingGeometry*, SceneRenderingAllocator> ReferencedGeometries;
+
 		TArray<UE::Tasks::FTask, TInlineAllocator<4>> MeshBatchTasks;
 	};
 
@@ -570,6 +574,11 @@ namespace RayTracing
 			if (!View.Family->EngineShowFlags.SkeletalMeshes)
 			{
 				EnumRemoveFlags(ActiveRayTracingProxyTypes, ERayTracingProxyType::SkeletalMesh);
+			}
+
+			if (!View.Family->EngineShowFlags.NaniteMeshes)
+			{
+				EnumRemoveFlags(ActiveRayTracingProxyTypes, ERayTracingProxyType::NaniteProxy);
 			}
 		}
 
@@ -647,10 +656,6 @@ namespace RayTracing
 		UE::Tasks::FTask VisibleRayTracingShaderBindingsFinalizeTask;
 		FRayTracingShaderBindingDataOneFrameArray VisibleShaderBindings;
 
-#if DO_CHECK
-		UE::Tasks::FTask ValidateGeometryGroupReferencesTask;
-#endif
-
 		// Indicates that this object has been fully produced (for validation)
 		bool bValid = false;
 	};
@@ -720,7 +725,10 @@ namespace RayTracing
 			bUpdateCachedRayTracingState = true;
 		}
 
+		const bool bExcludeDecals = ShouldExcludeDecals();
+
 		if (CurrentType != Scene.CachedRayTracingMeshCommandsType
+			|| bExcludeDecals != Scene.bCachedRayTracingExcludeDecals
 			|| bNaniteRayTracingModeChanged
 			|| bUpdateCachedRayTracingState)
 		{
@@ -733,6 +741,7 @@ namespace RayTracing
 			FMaterialRenderProxy::UpdateDeferredCachedUniformExpressions();
 
 			Scene.CachedRayTracingMeshCommandsType = CurrentType;
+			Scene.bCachedRayTracingExcludeDecals = bExcludeDecals;
 			Scene.RefreshCachedRayTracingData();
 			bUpdateCachedRayTracingState = false;
 		}
@@ -780,14 +789,10 @@ namespace RayTracing
 
 	const FShaderBindingLayout* GetShaderBindingLayout(EShaderPlatform ShaderPlatform)
 	{
-		if (RHIGetStaticShaderBindingLayoutSupport(ShaderPlatform) != ERHIStaticShaderBindingLayoutSupport::Unsupported)
+		// The layout is bindless-only, so without bindless ray tracing the uniform buffers stay in the shader records
+		if (RHIGetStaticShaderBindingLayoutSupport(ShaderPlatform) != ERHIStaticShaderBindingLayoutSupport::Unsupported
+			&& IsBindlessEnabledForRayTracing(FShaderPlatformConfig::GetBindlessConfiguration(ShaderPlatform)))
 		{
-			// Should support bindless for raytracing at least
-			// NOTE: checks disable checks because GConfig which is used to check 
-			// runtime binding config can be modified in another thread at the same time
-			//check(RHIGetRuntimeBindlessResourcesConfiguration(ShaderPlatform) != ERHIBindlessConfiguration::Disabled);
-			//check(RHIGetRuntimeBindlessSamplersConfiguration(ShaderPlatform) != ERHIBindlessConfiguration::Disabled);
-
 			// Retrieve the bindless shader binding table
 			return &FRaytracingShaderBindingLayout::GetInstance(FShaderBindingLayoutContainer::EBindingType::Bindless);
 		}
@@ -1013,18 +1018,8 @@ namespace RayTracing
 
 		RayTracingInstanceCollector.RayTracingGeometriesToUpdate.Empty();
 
-		if (bTrackReferencedGeometry)
-		{
-			// TODO: Could run in parallel thread if properly synchronized with static ray tracing instances tasks
-			((FRayTracingGeometryManager*)GRayTracingGeometryManager)->AddReferencedGeometries(RayTracingInstanceCollector.ReferencedGeometries);
-			((FRayTracingGeometryManager*)GRayTracingGeometryManager)->AddReferencedGeometryGroups(RayTracingInstanceCollector.ReferencedGeometryGroups);
-			((FRayTracingGeometryManager*)GRayTracingGeometryManager)->AddReferencedGeometryGroupsForDynamicUpdate(RayTracingInstanceCollector.ReferencedGeometryGroupsForDynamicUpdate);
-
-			RayTracingInstanceCollector.ReferencedGeometries.Empty();
-			RayTracingInstanceCollector.ReferencedGeometryGroups.Reset();
-			RayTracingInstanceCollector.ReferencedGeometryGroupsForDynamicUpdate.Reset();
-		}
-		else
+		// The collected references are handed to the geometry manager later, in ApplyGeometryReferences.
+		if (!bTrackReferencedGeometry)
 		{
 			check(RayTracingInstanceCollector.ReferencedGeometries.IsEmpty());
 			check(!RayTracingInstanceCollector.ReferencedGeometryGroups.HasAnyReference());
@@ -1220,7 +1215,10 @@ namespace RayTracing
 
 					const FRayTracingGeometry* Geometry = Instance.Geometry;
 
-					((FRayTracingGeometryManager*)GRayTracingGeometryManager)->AddReferencedGeometry(Geometry);
+					if (bTrackReferencedGeometry)
+					{
+						ReferencedGeometries.Add(Geometry);
+					}
 
 					FDynamicRayTracingInstanceWorkItem& WorkItem = WorkItems[DynamicInstanceIndex];
 
@@ -1400,6 +1398,28 @@ namespace RayTracing
 
 		// Instances are fully processed at this point so can be freed.
 		RayTracingInstanceCollector.RayTracingInstances.Empty();
+	}
+
+	void FDynamicRayTracingInstancesContext::ApplyGeometryReferences(FRayTracingGeometryManager& GeometryManager)
+	{
+		if (!bTrackReferencedGeometry)
+		{
+			return;
+		}
+
+		GeometryManager.AddReferencedGeometries(RayTracingInstanceCollector.ReferencedGeometries);
+		GeometryManager.AddReferencedGeometryGroups(RayTracingInstanceCollector.ReferencedGeometryGroups);
+		GeometryManager.AddReferencedGeometryGroupsForDynamicUpdate(RayTracingInstanceCollector.ReferencedGeometryGroupsForDynamicUpdate);
+
+		for (const FRayTracingGeometry* Geometry : ReferencedGeometries)
+		{
+			GeometryManager.AddReferencedGeometry(Geometry);
+		}
+
+		RayTracingInstanceCollector.ReferencedGeometries.Empty();
+		RayTracingInstanceCollector.ReferencedGeometryGroups.Reset();
+		RayTracingInstanceCollector.ReferencedGeometryGroupsForDynamicUpdate.Reset();
+		ReferencedGeometries.Empty();
 	}
 
 	void FDynamicRayTracingInstancesContext::EmitShaderBindings()
@@ -2148,8 +2168,6 @@ namespace RayTracing
 				{
 					FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 					TRACE_CPUPROFILER_EVENT_SCOPE(FinalizeGatherRelevantPrimitives);
-
-					((FRayTracingGeometryManager*)GRayTracingGeometryManager)->AddReferencedGeometryGroups(ViewTaskData.ReferencedGeometryGroups);
 				}, ViewTaskData.GatherRelevantPrimitivesTask);
 
 			ViewTaskData.GatherRelevantStaticPrimitivesTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&ViewTaskData, LODScaleCVarValue, ForcedLODLevel, bUsingReferenceBasedResidency]
@@ -2259,8 +2277,6 @@ namespace RayTracing
 		for (FGatherInstancesViewTaskData& ViewTaskData : TaskData.ViewTaskDatas)
 		{
 			// Ensure the finalize tasks have completed before continuing.
-			// They register this frame's referenced geometry groups with GRayTracingGeometryManager, which reference-based residency consumes later on the render thread.
-			// It must also be done before FDynamicRayTracingInstancesContext::Finish(...) which runs below.
 			ViewTaskData.FinalizeGatherRelevantPrimitivesTask.Wait();
 		}
 
@@ -2368,6 +2384,31 @@ namespace RayTracing
 		AddInstancesTaskEvent.AddPrerequisites(AddDynamicInstancesTask);
 
 		AddInstancesTaskEvent.Trigger();
+
+		// This frame's geometry references are written to GRayTracingGeometryManager only here, after FScene::Update's proxy delete
+		// task: proxy destructors can release ray tracing geometry, and the manager must not be modified from two threads at once.
+		// The per-view group references are final once the finalize tasks complete (waited above), the dynamic ones once
+		// AddDynamicInstancesTask completes. RDG waits for this task before the graph executes, which keeps TaskData alive until
+		// it finishes and orders it before FRayTracingGeometryManager::Tick consumes the references.
+		UE::Tasks::FTask ApplyGeometryReferencesTask = GraphBuilder.AddSetupTask(
+			[&TaskData]
+			{
+				FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
+				TRACE_CPUPROFILER_EVENT_SCOPE(RayTracing_ApplyGeometryReferences);
+
+				FRayTracingGeometryManager& GeometryManager = *(FRayTracingGeometryManager*)GRayTracingGeometryManager;
+
+				for (const FGatherInstancesViewTaskData& ViewTaskData : TaskData.ViewTaskDatas)
+				{
+					GeometryManager.AddReferencedGeometryGroups(ViewTaskData.ReferencedGeometryGroups);
+				}
+
+				for (FDynamicRayTracingInstancesContext* DynamicRayTracingInstancesContext : TaskData.DynamicRayTracingInstancesContexts)
+				{
+					DynamicRayTracingInstancesContext->ApplyGeometryReferences(GeometryManager);
+				}
+			},
+			TArray<UE::Tasks::FTask, TInlineAllocator<2>>{ AddDynamicInstancesTask, TaskData.Scene.GetDeletePrimitiveSceneInfoTask() });
 		
 		TaskData.DynamicShaderBindingsTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
 			[&TaskData]()
@@ -2390,8 +2431,16 @@ namespace RayTracing
 			}, AddInstancesTaskEvent);
 
 #if DO_CHECK
-		// Wait for static gathering and dynamic reference registration without blocking scene initialization.
-		TaskData.ValidateGeometryGroupReferencesTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
+		// Runs after static gathering (which collects the groups to check) and after the references are applied.
+		TArray<UE::Tasks::FTask, TInlineAllocator<4>> ValidatePrerequisites;
+		ValidatePrerequisites.Add(ApplyGeometryReferencesTask);
+
+		for (const FGatherInstancesViewTaskData& ViewTaskData : TaskData.ViewTaskDatas)
+		{
+			ValidatePrerequisites.Add(ViewTaskData.GatherRelevantStaticPrimitivesTask);
+		}
+
+		GraphBuilder.AddSetupTask(
 			[&TaskData]()
 			{
 				FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
@@ -2407,7 +2456,8 @@ namespace RayTracing
 						}
 					}
 				}
-			}, AddInstancesTaskEvent);
+			},
+			MoveTemp(ValidatePrerequisites));
 #endif
 
 		// Finalizing VisibleRayTracingShaderBindings can run only when all pre-init tasks are complete (including culling tasks that are spawned while adding instances)
@@ -2491,11 +2541,6 @@ namespace RayTracing
 		TaskData.AddInstancesPipe.WaitUntilEmpty();
 		TaskData.FinalizeGatherRelevantPrimitivesPipe.WaitUntilEmpty();
 
-#if DO_CHECK
-		// Complete validation before its captured task data is released or the reference mask is reset.
-		TaskData.ValidateGeometryGroupReferencesTask.Wait();
-#endif
-
 		return true;
 	}
 
@@ -2506,7 +2551,8 @@ namespace RayTracing
 
 	bool ShouldExcludeDecals()
 	{
-		return GRayTracingExcludeDecals != 0;
+		// Called on the game thread (FScene construction) as well as the render thread and its tasks
+		return CVarRayTracingExcludeDecals.GetValueOnAnyThread() != 0;
 	}
 }
 

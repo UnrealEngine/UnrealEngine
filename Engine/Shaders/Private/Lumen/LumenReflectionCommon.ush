@@ -211,13 +211,15 @@ Buffer<uint> CompactedTraceTexelData;
 struct FTraceMaterialId
 {
 	bool bNeedsHitLightingPass;
+	bool bFarField;
 	uint MaterialId;
 };
 
-uint PackTraceMaterialId(bool bNeedsHitLightingPass, uint MaterialShaderIndex)
+uint PackTraceMaterialId(bool bNeedsHitLightingPass, bool bFarField, uint MaterialShaderIndex)
 {
-	uint PackedMaterialId = MaterialShaderIndex & 0x7FFF;
-	PackedMaterialId |= bNeedsHitLightingPass ? 0x8000 : false;
+	uint PackedMaterialId = MaterialShaderIndex & 0x3FFF;
+	PackedMaterialId |= bFarField ? 0x4000 : 0;
+	PackedMaterialId |= bNeedsHitLightingPass ? 0x8000 : 0;
 	return PackedMaterialId;
 }
 
@@ -225,7 +227,8 @@ FTraceMaterialId UnpackTraceMaterialId(uint PackedMaterialId)
 {
 	FTraceMaterialId TraceMaterialId;
 	TraceMaterialId.bNeedsHitLightingPass = PackedMaterialId & 0x8000 ? true : false;
-	TraceMaterialId.MaterialId = PackedMaterialId & 0x7FFF;
+	TraceMaterialId.bFarField = PackedMaterialId & 0x4000 ? true : false;
+	TraceMaterialId.MaterialId = PackedMaterialId & 0x3FFF;
 	return TraceMaterialId;
 }
 

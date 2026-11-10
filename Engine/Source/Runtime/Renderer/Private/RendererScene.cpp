@@ -118,6 +118,7 @@
 
 #if RHI_RAYTRACING
 #include "Nanite/NaniteRayTracing.h"
+#include "RayTracing/RayTracing.h"
 #include "RayTracing/RayTracingScene.h"
 #include "RayTracing/RayTracingSceneExtension.h"
 #include "RayTracing/RayTracingInstanceMask.h"
@@ -1148,6 +1149,7 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 ,   PathTracingInvalidationCounter(0)
 #if RHI_RAYTRACING
 ,   CachedRayTracingMeshCommandsType(ERayTracingType::RayTracing)
+,	bCachedRayTracingExcludeDecals(RayTracing::ShouldExcludeDecals())
 #endif
 ,	SkyLight(NULL)
 ,	ConvolvedSkyRenderTargetReadyIndex(-1)
@@ -6844,7 +6846,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		SkinningUpdater->PerformSkinningSceneUpdate(GraphBuilder, Parameters.ViewUpdateChangeSet ? &Parameters.ViewUpdateChangeSet->CurrentTime : nullptr);
 	}
 
-	GraphBuilder.AddSetupTask([DeletedPrimitiveSceneInfos = MoveTemp(DeletedPrimitiveSceneInfos)]
+	DeletePrimitiveSceneInfoTask = GraphBuilder.AddSetupTask([DeletedPrimitiveSceneInfos = MoveTemp(DeletedPrimitiveSceneInfos)]
 	{
 		SCOPED_NAMED_EVENT(FScene_DeletePrimitiveSceneInfo, FColor::Red);
 		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : DeletedPrimitiveSceneInfos)

@@ -244,7 +244,7 @@ FD3D12Buffer* FD3D12Adapter::CreateRHIBuffer(
 	const FRHIBufferCreateDesc& CreateDesc,
 	ED3D12ResourceStateMode InResourceStateMode,
 	ED3D12Access InCreateD3D12Access,
-	bool bKeepUnlocked,
+	bool bKeepLocked,
 	ID3D12ResourceAllocator* ResourceAllocator)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(D3D12RHI::CreateRHIBuffer);
@@ -300,7 +300,7 @@ FD3D12Buffer* FD3D12Adapter::CreateRHIBuffer(
 
 		
 		// Unlock immediately if there is no initial data
-		if (!bDynamic && !bKeepUnlocked)
+		if (!bDynamic && !bKeepLocked)
 		{
 			NewBuffer->ResourceLocation.UnlockPoolData();
 		}

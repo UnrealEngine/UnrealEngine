@@ -1705,11 +1705,11 @@ void FD3D12DynamicRHI::RHIReplaceResources(FRHICommandListBase& RHICmdList, TArr
 
 						if (Src)
 						{
-							Dst->Swap(*Src);
+							Dst->TakeOwnership(*Src);
 						}
 						else
 						{
-							Dst->ReleaseUnderlyingResource();
+							Dst->ReleaseOwnership();
 						}
 					}
 					break;

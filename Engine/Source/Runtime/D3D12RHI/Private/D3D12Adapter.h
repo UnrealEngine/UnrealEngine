@@ -424,7 +424,7 @@ public:
 		const FRHIBufferCreateDesc& CreateDesc,
 		ED3D12ResourceStateMode InResourceStateMode,
 		ED3D12Access InCreateD3D12Access,
-		bool bKeepUnlocked = false,
+		bool bKeepLocked = false,
 		ID3D12ResourceAllocator* ResourceAllocator = nullptr
 	);
 

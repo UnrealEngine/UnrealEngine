@@ -572,6 +572,24 @@ bool FDeferredShadingSceneRenderer::ShouldRenderNanite() const
 	return UseNanite(ShaderPlatform) && ViewFamily.EngineShowFlags.NaniteMeshes && Nanite::GStreamingManager.HasResourceEntries();
 }
 
+bool FDeferredShadingSceneRenderer::ShouldUpdateNaniteStreaming() const
+{
+	if (ShouldRenderNanite())
+	{
+		return true;
+	}
+
+#if RHI_RAYTRACING
+	// Nanite ray tracing consumes the streaming update (new resources, page installs) even when the family doesn't render Nanite meshes
+	if (FamilyPipelineState[&FFamilyPipelineState::bRayTracing] && Nanite::GRayTracingManager.GetCurrentMode() != Nanite::ERayTracingMode::Fallback)
+	{
+		return UseNanite(ShaderPlatform) && Nanite::GStreamingManager.HasResourceEntries();
+	}
+#endif // RHI_RAYTRACING
+
+	return false;
+}
+
 bool FDeferredShadingSceneRenderer::RenderHzb(FRDGBuilder& GraphBuilder, FRDGTextureRef SceneDepthTexture, const FBuildHZBAsyncComputeParams* AsyncComputeParams, Froxel::FRenderer& FroxelRenderer)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, HZB, "HZB");
@@ -856,8 +874,7 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 
 			// Allocate persistent SBT RHI if necessary
 			// (only when shader binding layout is enabled which is required to be able to share SBT between views)
-			if (RHIGetStaticShaderBindingLayoutSupport(ShaderPlatform) != ERHIStaticShaderBindingLayoutSupport::Unsupported
-				&& SBT->ID == INDEX_NONE)
+			if (RayTracing::GetShaderBindingLayout(ShaderPlatform) && SBT->ID == INDEX_NONE)
 			{
 				SBT->ID = Scene->RayTracingSBT.AllocatePersistentSBTID(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO);
 			}
@@ -903,7 +920,7 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 	{
 		Scene->RayTracingSBT.CheckPersistentRHI(GraphBuilder.RHICmdList, MaxLocalBindingDataSize);
 
-		if (RHIGetStaticShaderBindingLayoutSupport(ShaderPlatform) != ERHIStaticShaderBindingLayoutSupport::Unsupported)
+		if (RayTracing::GetShaderBindingLayout(ShaderPlatform))
 		{
 			// share persistent SBT across all views
 
@@ -1146,7 +1163,8 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 
 				check(View.MaterialRayTracingData.PipelineState || View.MaterialRayTracingData.MaterialBindings.Num() == 0);
 
-				if (View.MaterialRayTracingData.PipelineState && (View.MaterialRayTracingData.MaterialBindings.Num() || View.MaterialRayTracingData.CallableBindings.Num()))
+				// Persistent tables commit even with nothing to write, so records whose uniform buffers or geometry changed are rebound before dispatch
+				if (View.MaterialRayTracingData.PipelineState && (View.MaterialRayTracingData.MaterialBindings.Num() || View.MaterialRayTracingData.CallableBindings.Num() || !View.bTransientShaderBindingTables))
 				{
 					SetRayTracingShaderBindings(RHICmdList, Allocator, View.MaterialRayTracingData);
 
@@ -1933,12 +1951,17 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 	UE::SVT::GetStreamingManager().BeginAsyncUpdate(GraphBuilder);
 
-	bool bVisualizeNanite = false;
-	if (bNaniteEnabled)
+	const bool bNaniteStreamingUpdate = ShouldUpdateNaniteStreaming();
+
+	if (bNaniteStreamingUpdate)
 	{
 		Nanite::GGlobalResources.Update(GraphBuilder);
 		Nanite::GStreamingManager.BeginAsyncUpdate(GraphBuilder);
+	}
 
+	bool bVisualizeNanite = false;
+	if (bNaniteEnabled)
+	{
 		FNaniteVisualizationData& NaniteVisualization = GetNaniteVisualizationData();
 		if (Views.Num() > 0)
 		{
@@ -2261,7 +2284,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		AddDitheredStencilFillPass(GraphBuilder, Views, SceneTextures.Depth.Target, DepthPass);
 	}
 
-	if (bNaniteEnabled)
+	if (bNaniteStreamingUpdate)
 	{
 		// Must happen before any Nanite rendering in the frame
 		Nanite::GStreamingManager.EndAsyncUpdate(GraphBuilder);

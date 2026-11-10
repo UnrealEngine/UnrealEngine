@@ -1846,6 +1846,9 @@ public:
 #if RHI_RAYTRACING
 	/** What mode was the cached RT commands prepared for last? */
 	ERayTracingType CachedRayTracingMeshCommandsType;
+
+	/** Value of r.RayTracing.ExcludeDecals the cached SBT allocations were built with (decides whether they have a Decals layer). */
+	bool bCachedRayTracingExcludeDecals;
 #endif
 
 	/** The scene's sky light, if any. */
@@ -2656,6 +2659,11 @@ public:
 	void LumenInvalidateSurfaceCacheForPrimitive(FPrimitiveSceneInfo* InPrimitive);
 	void LumenRemovePrimitive(FPrimitiveSceneInfo* InPrimitive, int32 PrimitiveIndex);
 
+	const UE::Tasks::FTask& GetDeletePrimitiveSceneInfoTask() const
+	{
+		return DeletePrimitiveSceneInfoTask;
+	}
+
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	void DebugRender(TArrayView<FViewInfo> Views);
 #endif
@@ -2856,6 +2864,8 @@ private:
 #if RHI_RAYTRACING
 	UE::Tasks::FTask CacheRayTracingPrimitivesTask;
 #endif
+	// Deletes the proxies removed by the last Update; their destructors can release render resources (e.g. ray tracing geometry).
+	UE::Tasks::FTask DeletePrimitiveSceneInfoTask;
 
 	FSceneLightInfoUpdates *SceneLightInfoUpdates;
 

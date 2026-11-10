@@ -2146,15 +2146,13 @@ void FVulkanDynamicRHI::RHIReplaceResources(FRHICommandListBase& RHICmdList, TAr
 						FVulkanRayTracingGeometry* Src = ResourceCast(Info.GetRTGeometry().Src);
 						FVulkanRayTracingGeometry* Dst = ResourceCast(Info.GetRTGeometry().Dst);
 
-						if (!Src)
+						if (Src)
 						{
-							TRefCountPtr<FVulkanRayTracingGeometry> DeletionProxy = new FVulkanRayTracingGeometry(NoInit);
-							Dst->RemoveCompactionRequest();
-							Dst->Swap(*DeletionProxy);
+							Dst->TakeOwnership(*Src);
 						}
 						else
 						{
-							Dst->Swap(*Src);
+							Dst->ReleaseOwnership();
 						}
 					}
 					break;

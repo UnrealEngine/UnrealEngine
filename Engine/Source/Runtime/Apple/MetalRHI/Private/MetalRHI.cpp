@@ -1697,13 +1697,13 @@ void FMetalDynamicRHI::RHIReplaceResources(FRHICommandListBase& RHICmdList, TArr
 						FMetalRayTracingGeometry* Dst = ResourceCast(Info.GetRTGeometry().Dst);
 						FMetalRayTracingGeometry* Src = ResourceCast(Info.GetRTGeometry().Src);
 
-						if (!Src)
+						if (Src)
 						{
-							Dst->ReleaseUnderlyingResource();
+							Dst->TakeOwnership(*Src);
 						}
 						else
 						{
-							Dst->Swap(*Src);
+							Dst->ReleaseOwnership();
 						}
 					}
 					break;

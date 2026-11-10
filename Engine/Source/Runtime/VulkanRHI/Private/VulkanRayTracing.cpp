@@ -395,14 +395,9 @@ struct FVulkanRayTracingGeometryParameters
 	uint64 VertexBuffer = 0;
 };
 
-FVulkanRayTracingGeometry::FVulkanRayTracingGeometry(ENoInit)
-{}
-
 FVulkanRayTracingGeometry::FVulkanRayTracingGeometry(FRHICommandListBase& RHICmdList, const FRayTracingGeometryInitializer& InInitializer, FVulkanDevice* InDevice)
 	: FRHIRayTracingGeometry(InInitializer), Device(InDevice)
 {
-	INC_DWORD_STAT(STAT_VulkanRayTracingAllocatedBLAS);
-
 	DebugName = !Initializer.DebugName.IsNone() ? Initializer.DebugName : FDebugName(FName("BLAS"));
 	OwnerName = Initializer.OwnerName;
 
@@ -454,17 +449,57 @@ FVulkanRayTracingGeometry::FVulkanRayTracingGeometry(FRHICommandListBase& RHICmd
 	DeviceAddressInfo.accelerationStructure = Handle;
 	Address = VulkanDynamicAPI::vkGetAccelerationStructureDeviceAddressKHR(NativeDevice, &DeviceAddressInfo);
 
+	// Geometry stats follow the acceleration structure, which TakeOwnership() moves between objects (see ReleaseOwnership).
+	INC_DWORD_STAT(STAT_VulkanRayTracingAllocatedBLAS);
 	INC_DWORD_STAT_BY(STAT_VulkanRayTracingTrianglesBLAS, Initializer.TotalPrimitiveCount);
 }
 
 FVulkanRayTracingGeometry::~FVulkanRayTracingGeometry()
 {
-	ReleaseBindlessHandles();
+	ReleaseOwnership();
+}
 
-	DEC_DWORD_STAT(STAT_VulkanRayTracingAllocatedBLAS);
-	DEC_DWORD_STAT_BY(STAT_VulkanRayTracingTrianglesBLAS, Initializer.TotalPrimitiveCount);
+void FVulkanRayTracingGeometry::TakeOwnership(FVulkanRayTracingGeometry& Other)
+{
+	// Clean up any resource this geometry already owns
+	ReleaseOwnership();
+
+	checkf(!Other.bHasPendingCompactionRequests, TEXT("Cannot take ownership of ray tracing geometry (%s) with a pending compaction request."), *Other.DebugName.ToString());
+
+	// Transfer ownership of Other's resources to this instance
+	Handle = Other.Handle;
+	Other.Handle = VK_NULL_HANDLE;
+
+	Address = Other.Address;
+	AccelerationStructureBuffer = MoveTemp(Other.AccelerationStructureBuffer);
+	AccelerationStructureCompactedSize = Other.AccelerationStructureCompactedSize;
+	SizeInfo = Other.SizeInfo;
+
+	// Like buffers, this geometry keeps its own names
+	const FDebugName InitializerDebugName = Initializer.DebugName;
+	const FName InitializerOwnerName = Initializer.OwnerName;
+	Initializer = MoveTemp(Other.Initializer);
+	Initializer.DebugName = InitializerDebugName;
+	Initializer.OwnerName = InitializerOwnerName;
+	Initializer.Type = ERayTracingGeometryInitializerType::Rendering;
+
+	// Other no longer owns any memory, so this only resets it to an empty placeholder
+	Other.ReleaseOwnership();
+
+	SetupHitGroupSystemParameters();
+}
+
+void FVulkanRayTracingGeometry::ReleaseOwnership()
+{
+	RemoveCompactionRequest();
+	ReleaseBindlessHandles();
+	HitGroupSystemParameters.Reset();
+
 	if (Handle != VK_NULL_HANDLE)
 	{
+		DEC_DWORD_STAT(STAT_VulkanRayTracingAllocatedBLAS);
+		DEC_DWORD_STAT_BY(STAT_VulkanRayTracingTrianglesBLAS, Initializer.TotalPrimitiveCount);
+
 		DEC_MEMORY_STAT_BY(STAT_VulkanRayTracingUsedVideoMemory, AccelerationStructureBuffer->GetSize());
 		DEC_MEMORY_STAT_BY(STAT_VulkanRayTracingBLASMemory, AccelerationStructureBuffer->GetSize());
 
@@ -479,22 +514,19 @@ FVulkanRayTracingGeometry::~FVulkanRayTracingGeometry()
 		}
 
 		Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::AccelerationStructure, Handle);
+		Handle = VK_NULL_HANDLE;
 	}	
 
-	RemoveCompactionRequest();
-}
+	AccelerationStructureBuffer.SafeRelease();
+	Address = 0;
+	AccelerationStructureCompactedSize = 0;
 
-void FVulkanRayTracingGeometry::Swap(FVulkanRayTracingGeometry& Other)
-{
-	::Swap(Handle, Other.Handle);
-	::Swap(Address, Other.Address);
-	::Swap(AccelerationStructureCompactedSize, Other.AccelerationStructureCompactedSize);
-
-	::Swap(AccelerationStructureBuffer, Other.AccelerationStructureBuffer);
-
-	Initializer = Other.Initializer;
-
-	SetupHitGroupSystemParameters();
+	FRayTracingGeometryInitializer PlaceholderInitializer;
+	PlaceholderInitializer.Type = ERayTracingGeometryInitializerType::StreamingDestination;
+	PlaceholderInitializer.DebugName = Initializer.DebugName;
+	PlaceholderInitializer.OwnerName = Initializer.OwnerName;
+	Initializer = MoveTemp(PlaceholderInitializer);
+	SizeInfo = {};
 }
 
 void FVulkanRayTracingGeometry::RemoveCompactionRequest()
@@ -592,7 +624,7 @@ void FVulkanRayTracingGeometry::SetupHitGroupSystemParameters()
 
 	FVulkanBuffer* IndexBuffer = ResourceCast(Initializer.IndexBuffer.GetReference());
 	const uint32 IndexStride = IndexBuffer ? Initializer.GetIndexBufferStride() : 0;
-	HitGroupSystemIndexView = GetBindlessHandle(IndexBuffer, 0);
+	HitGroupSystemIndexView = GetBindlessHandle(IndexBuffer, Initializer.IndexBufferOffset);
 
 	for (const FRayTracingGeometrySegment& Segment : Initializer.Segments)
 	{
@@ -608,7 +640,7 @@ void FVulkanRayTracingGeometry::SetupHitGroupSystemParameters()
 		if (bIsTriangles && (IndexBuffer != nullptr))
 		{
 			SystemParameters.BindlessHitGroupSystemIndexBuffer = HitGroupSystemIndexView.GetIndex();
-			SystemParameters.RootConstants.IndexBufferOffsetInBytes = Initializer.IndexBufferOffset + IndexStride * Segment.FirstPrimitive * FVulkanRayTracingGeometry::IndicesPerPrimitive;
+			SystemParameters.RootConstants.IndexBufferOffsetInBytes = IndexStride * Segment.FirstPrimitive * FVulkanRayTracingGeometry::IndicesPerPrimitive;
 			SystemParameters.RootConstants.FirstPrimitive = Segment.FirstPrimitive;
 		}
 	}
@@ -648,8 +680,8 @@ void FVulkanRayTracingGeometry::SetupInlineGeometryParameters(uint32 GeometrySeg
 	Parameters.Config.VertexStride = Segment.VertexBufferStride;
 	if (IndexStride)
 	{
-		Parameters.IndexBufferOffsetInBytes = IndexOffsetInBytes + IndexStride * Segment.FirstPrimitive * 3;
-		Parameters.IndexBuffer = static_cast<uint64>(IndexBufferAddress);
+		Parameters.IndexBufferOffsetInBytes = IndexStride * Segment.FirstPrimitive * 3;
+		Parameters.IndexBuffer = static_cast<uint64>(IndexBufferAddress) + IndexOffsetInBytes;
 	}
 	else
 	{

@@ -184,7 +184,6 @@ class FVulkanRayTracingGeometry : public FRHIRayTracingGeometry
 public:
 	static constexpr uint32 IndicesPerPrimitive = 3; // Only triangle meshes are supported
 
-	FVulkanRayTracingGeometry(ENoInit);
 	FVulkanRayTracingGeometry(FRHICommandListBase& RHICmdList, const FRayTracingGeometryInitializer& Initializer, FVulkanDevice* InDevice);
 	~FVulkanRayTracingGeometry();
 
@@ -194,7 +193,11 @@ public:
 	virtual FRayTracingAccelerationStructureAddress GetAccelerationStructureAddress(uint64 GPUIndex) const final override { return GetDeviceAddress(); }
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	void Swap(FVulkanRayTracingGeometry& Other);
+	// Moves Other's resources into this geometry (see RHIReplaceResources). Like buffers, this geometry keeps its own names and Other is left as an empty placeholder.
+	void TakeOwnership(FVulkanRayTracingGeometry& Other);
+
+	// Releases owned resources, leaving this as an empty placeholder (ERayTracingGeometryInitializerType::StreamingDestination).
+	void ReleaseOwnership();
 
 	using FRHIRayTracingGeometry::Initializer;
 	using FRHIRayTracingGeometry::SizeInfo;

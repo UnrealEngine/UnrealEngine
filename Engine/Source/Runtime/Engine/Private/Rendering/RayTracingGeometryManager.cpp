@@ -985,6 +985,10 @@ void FRayTracingGeometryManager::Update(FRHICommandList& RHICmdList)
 	ReferenceBasedResidencyTask.Wait();
 	ReferenceBasedResidencyTask = {};
 
+	// The residency lists were built from the state captured in the last Tick(), so fold in the geometry changes made since then before
+	// acting on them. The task has completed, so the residency state can be modified here.
+	ApplyPendingGeometryChanges();
+
 	ProcessReferenceBasedResidency(RHICmdList);
 }
 
@@ -1101,7 +1105,7 @@ void FRayTracingGeometryManager::Tick(FRHICommandList& RHICmdList)
 
 		SET_MEMORY_STAT(STAT_RayTracingGeometryReferencedMemory, 0);
 		SET_MEMORY_STAT(STAT_RayTracingGeometryRequestedMemory, TotalResidentSize);
-		CSV_CUSTOM_STAT(RayTracingGeometry, ReferencedSizeMB, 0, ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(RayTracingGeometry, ReferencedSizeMB, 0.0f, ECsvCustomStatOp::Set);
 		CSV_CUSTOM_STAT(RayTracingGeometry, RequestedSizeMB, TotalResidentSize / 1024.0f / 1024.0f, ECsvCustomStatOp::Set);
 	}
 
@@ -1148,7 +1152,14 @@ void FRayTracingGeometryManager::UpdateReferenceBasedResidencyState()
 	ReferenceBasedResidencyState->TotalAlwaysResidentSize = TotalAlwaysResidentSize;
 	ReferenceBasedResidencyState->TotalStreamingSize = TotalStreamingSize;
 
-	// Remove metadata for geometries/groups released during the previous frame
+	ApplyPendingGeometryChanges();
+}
+
+void FRayTracingGeometryManager::ApplyPendingGeometryChanges()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FRayTracingGeometryManager::ApplyPendingGeometryChanges);
+
+	// Remove metadata for geometries/groups released since the last call
 	for (RayTracing::FGeometryHandle Handle : ReleasedGeometries)
 	{
 		const uint32 GeometryIndex = GetHandleIndex(Handle);
@@ -1173,7 +1184,7 @@ void FRayTracingGeometryManager::UpdateReferenceBasedResidencyState()
 	}
 	ReleasedGroups.Empty();
 
-	// Add/update metadata for geometries/groups added/modified during the previous frame.
+	// Add/update metadata for geometries/groups added/modified since the last call.
 	for (RayTracing::FGeometryHandle Handle : ModifiedGeometries)
 	{
 		const FRegisteredGeometry& RegisteredGeometry = GetRegisteredGeometry(Handle);
@@ -1243,13 +1254,15 @@ void FRayTracingGeometryManager::ProcessReferenceBasedResidency(FRHICommandList&
 		{
 			RayTracing::FGeometryHandle GeometryHandle = GeometriesToEvict[Index];
 
-			if (IsHandleValid(GeometryHandle))
+			// Update() applied the changes made since the list was built, so skip geometries that are no longer evictable
+			if (IsHandleValid(GeometryHandle) && ReferenceBasedResidencyState->EvictableGeometries.Contains(GeometryHandle))
 			{
 				FRegisteredGeometry& RegisteredGeometry = GetRegisteredGeometry(GeometryHandle);
 
-				// Can't check RegisteredGeometry.Geometry->IsValid() here since geometry might have been streamed out
-				// between UpdateReferenceBasedResidencyState() which ran on the previous frame and now in a different code path.
-				check(!RegisteredGeometry.Geometry->IsEvicted());
+				// Evictable geometries were last refreshed while valid and resident, so anything else means the geometry
+				// changed state without calling FRayTracingGeometryManager::RefreshRegisteredGeometry().
+				checkf(RegisteredGeometry.Geometry->IsValid() && !RegisteredGeometry.Geometry->IsEvicted(),
+					TEXT("Evictable ray tracing geometry '%s' is invalid or already evicted (state changed without RefreshRegisteredGeometry?)."), *RegisteredGeometry.Geometry->GetInitializer().DebugName.ToString());
 
 				EvictGeometry(RHICmdList, RegisteredGeometry);
 			}
@@ -1504,7 +1517,12 @@ void FRayTracingGeometryManager::CheckIntegrity() const
 			check(Metadata.CurrentFirstLODIdx == RegisteredGroup.CurrentFirstLODIdx);
 		}
 
-		if (!bIsRayTracingEnabled)
+		if (bHasRayTracingEnableChanged)
+		{
+			// Tick() calls CheckIntegrity() before EvictAllGeometries()/MakeResidentAllGeometries() handle the toggle,
+			// so residency only matches the new state from the next frame
+		}
+		else if (!bIsRayTracingEnabled)
 		{
 			// check that everything is evicted
 			for (const FRegisteredGeometry& RegisteredGeometry : RegisteredGeometries)

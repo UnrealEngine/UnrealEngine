@@ -76,6 +76,12 @@ namespace Nanite
 
 		bool CheckModeChanged();
 
+		/** Ray tracing mode for the current frame, latched by CheckModeChanged() in RayTracing::OnRenderBegin. */
+		ERayTracingMode GetCurrentMode() const
+		{
+			return bCurrentMode;
+		}
+
 		void OnModeChanged();
 
 		// Fills the scene independent part of the uniform parameters.
