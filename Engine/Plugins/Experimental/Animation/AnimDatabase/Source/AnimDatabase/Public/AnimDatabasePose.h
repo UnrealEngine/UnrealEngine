@@ -166,7 +166,9 @@ namespace UE::AnimDatabase
 		UE_API int32 GetFrameNum() const;
 		UE_API int32 GetBoneNum() const;
 
+		UE_API FPoseGlobalBoneDataConstView ConstView() const;
 		UE_API FPoseGlobalBoneDataView Slice(const int32 FrameStart, const int32 FrameNum) const;
+		UE_API FPoseGlobalBoneDataConstView ConstSlice(const int32 FrameStart, const int32 FrameNum) const;
 
 		TLearningArrayView<2, FVector> BoneLocations;
 		TLearningArrayView<2, FQuat4f> BoneRotations;
@@ -424,6 +426,9 @@ namespace UE::AnimDatabase
 		/** Copy one pose to another */
 		UE_API void Copy(const FPoseDataView& OutPoseData, const FPoseDataConstView& InPoseData);
 
+		/** Copy global pose data */
+		UE_API void Copy(const FPoseGlobalBoneDataView& OutPoseGlobalBoneData, const FPoseGlobalBoneDataConstView& InPoseGlobalBoneData);
+
 		/**
 		 * Compute Forward Kinematics on a subset of bones to produce global transforms from local transforms.
 		 * 
@@ -651,11 +656,25 @@ namespace UE::AnimDatabase
 
 		/** Makes the provided pose data loop seamlessly */
 		UE_API void MakeLooped(
-			const FPoseDataView& InOutPoseData, 
+			const FPoseDataView& InOutPoseData,
 			const FFrameRate FrameRate,
 			const float StartEndRatio,
 			const float BlendInTime,
 			const float BlendOutTime);
+
+		/**
+		 * Adds a decaying offset to the provided pose data so that it hits the given single-frame target pose at either the start or the end of the
+		 * range. When bBlendToEnd is true the offset is applied at the last frame and decays towards the start over BlendTime; when false the offset is
+		 * applied at the first frame and decays towards the end. The TargetLocalBoneData must contain the same number of bones as InOutPoseData, and both
+		 * the target local bone data and target root data must contain at least one frame (the first frame is used as the target).
+		 */
+		UE_API void BlendToPose(
+			const FPoseDataView& InOutPoseData,
+			const FPoseLocalBoneDataConstView& TargetLocalBoneData,
+			const FPoseRootDataConstView& TargetRootData,
+			const FFrameRate FrameRate,
+			const float BlendTime,
+			const bool bBlendToEnd);
 
 		/** Replaces the given bones in the data in the middle with an interpolation between the first and last frames */
 		UE_API void PatchInterpolate(const FPoseDataView& InOutPoseData, const FFrameRate FrameRate, const bool bApplyToRoot, const UE::Learning::FIndexSet Bones);
@@ -810,6 +829,28 @@ namespace UE::AnimDatabase
 			const FPoseAttributeDataConstView& InTargetAttributes,
 			const float DeltaTime,
 			const float SmoothingTime);
+
+		/** Removes Foot sliding */
+		UE_API void RemoveFootSliding(
+			const FPoseLocalBoneDataView& InOutPoseLocalBoneData,
+			const FPoseGlobalBoneDataView& InOutPoseGlobalBoneData,
+			const FPoseRootDataConstView& InPoseRootData,
+			const FPoseAttributeDataConstView& InPoseAttributeData,
+			const TArrayView<const FName> ContactAttributeNames,
+			const TArrayView<const int32> InBoneParents,
+			const TArrayView<const int32> PelvisBoneIndices,
+			const TArrayView<const int32> HipBoneIndices,
+			const TArrayView<const int32> KneeBoneIndices,
+			const TArrayView<const int32> AnkleBoneIndices,
+			const TArrayView<const int32> ToeBoneIndices,
+			const TArrayView<const FVector3f> KneeSideVectors,
+			const TArrayView<const FVector3f> ToeForwardVectors,
+			const float MinToeHeight = 0.0f,
+			const float MinAnkleHeight = 7.0f,
+			const float ToeLength = 5.0f,
+			const float HyperExtensionLimit = 0.5f,
+			const int32 Iterations = 10000,
+			const float Stiffness = 0.25f);
 
 		/** Helper functions for performing contact pinning */
 		namespace ContactPinning

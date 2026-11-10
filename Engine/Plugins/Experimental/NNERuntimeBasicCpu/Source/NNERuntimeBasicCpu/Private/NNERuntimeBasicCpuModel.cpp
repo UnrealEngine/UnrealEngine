@@ -38,6 +38,8 @@
 
 namespace UE::NNE::RuntimeBasic
 {
+	static constexpr float ExpMinInput = -87.0f;
+
 	namespace Private
 	{
 		//--------------------------------------------------------------------------
@@ -486,7 +488,7 @@ namespace UE::NNE::RuntimeBasic
 								{
 								case FModelBuilder::EPaddingMode::Circular:
 								{
-									Idx = Idx % static_cast<int32_t>(InputLength);
+									Idx = (InputLength > 0) ? (Idx % static_cast<int32_t>(InputLength)) : 0;
 									if (Idx < 0)
 									{
 										Idx += static_cast<int32_t>(InputLength);
@@ -621,7 +623,7 @@ namespace UE::NNE::RuntimeBasic
 			NNE_RUNTIME_BASIC_CHECK_ALIASING_SIZES(Output, Input, OutputSize, InputSize);
 
 #if NNE_RUNTIME_BASIC_ENABLE_ISPC
-			ispc::NNERuntimeBasicCPUOperatorLinear(
+			ispc::NNERuntimeBasicCPUOperatorLinearOptimized(
 				Output,
 				Input,
 				Weights,
@@ -673,7 +675,7 @@ namespace UE::NNE::RuntimeBasic
 			NNE_RUNTIME_BASIC_CHECK_ALIASING_SIZES(Output, Input, OutputSize, InputSize);
 
 #if NNE_RUNTIME_BASIC_ENABLE_ISPC
-			ispc::NNERuntimeBasicCPUOperatorCompressedLinear(
+			ispc::NNERuntimeBasicCPUOperatorCompressedLinearOptimized(
 				Output,
 				Input,
 				Weights,
@@ -728,9 +730,19 @@ namespace UE::NNE::RuntimeBasic
 
 			NNE_RUNTIME_BASIC_CHECK_ALIASING_SIZES(Output, Input, OutputSize, InputSize);
 
-			// For this function ispc generates slightly less efficient code than the naive C++ implementation so we
-			// don't bother calling out to the ispc version even if it is available
-
+#if NNE_RUNTIME_BASIC_ENABLE_ISPC
+			ispc::NNERuntimeBasicCPUOperatorMultiLinearOptimized(
+				Output,
+				Input,
+				Weights,
+				Biases,
+				BatchSize,
+				BlockNum,
+				OutputSize,
+				InputSize,
+				OutputStride,
+				InputStride);
+#else
 			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
 			{
 				for (uint32 BlockIdx = 0; BlockIdx < BlockNum; BlockIdx++)
@@ -754,6 +766,7 @@ namespace UE::NNE::RuntimeBasic
 					}
 				}
 			}
+#endif
 		}
 
 		static inline void OperatorReLU(
@@ -1364,6 +1377,8 @@ namespace UE::NNE::RuntimeBasic
 				AttentionEncodingSize,
 				AttentionHeadNum);
 #else
+			const float Rescale = 1.0f / FMath::Sqrt((float)AttentionEncodingSize);
+
 			for (uint32 ElementIdx = 0; ElementIdx < ElementNum; ElementIdx++)
 			{
 				for (uint32 HeadIdx = 0; HeadIdx < AttentionHeadNum; HeadIdx++)
@@ -1377,7 +1392,7 @@ namespace UE::NNE::RuntimeBasic
 							Queries[ElementIdx * AttentionHeadNum * AttentionEncodingSize + HeadIdx * AttentionEncodingSize + Idx]);
 					}
 
-					Attention[ElementIdx * AttentionHeadNum + HeadIdx] /= FMath::Sqrt((float)AttentionEncodingSize);
+					Attention[ElementIdx * AttentionHeadNum + HeadIdx] *= Rescale;
 				}
 			}
 #endif
@@ -1409,6 +1424,8 @@ namespace UE::NNE::RuntimeBasic
 				AttentionEncodingSize,
 				AttentionHeadNum);
 #else
+			const float Rescale = 1.0f / FMath::Sqrt((float)AttentionEncodingSize);
+
 			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
 			{
 				const uint32 ElementNum = ElementNums[BatchIdx];
@@ -1427,7 +1444,7 @@ namespace UE::NNE::RuntimeBasic
 								Queries[BatchIdx * AttentionHeadNum * AttentionEncodingSize + HeadIdx * AttentionEncodingSize + Idx]);
 						}
 
-						Attention[ElementIdx * AttentionHeadNum + HeadIdx] /= FMath::Sqrt((float)AttentionEncodingSize);
+						Attention[ElementIdx * AttentionHeadNum + HeadIdx] *= Rescale;
 					}
 				}
 			}
@@ -1443,7 +1460,7 @@ namespace UE::NNE::RuntimeBasic
 		{
 			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
 			{
-				OutputBuffer[BatchIdx * OutputStride] = (float)ElementNums[BatchIdx] / (float)MaxElementNum;
+				OutputBuffer[BatchIdx * OutputStride] = MaxElementNum > 0 ? (float)ElementNums[BatchIdx] / (float)MaxElementNum : 0.0f;
 			}
 		}
 
@@ -1837,24 +1854,71 @@ namespace UE::NNE::RuntimeBasic
 				OutputStride,
 				InputStride);
 #else
+			const float InvInputOutputSize = 1.0f / InputOutputSize;
+
 			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
 			{
 				float Mean = 0.0f;
 				for (uint32 Idx = 0; Idx < InputOutputSize; Idx++)
 				{
-					Mean += Input[BatchIdx * InputStride + Idx] / InputOutputSize;
+					Mean += Input[BatchIdx * InputStride + Idx];
 				}
+				Mean *= InvInputOutputSize;
 
-				float Std = 0.0f;
+				float Var = 0.0f;
 				for (uint32 Idx = 0; Idx < InputOutputSize; Idx++)
 				{
-					Std += FMath::Square(Input[BatchIdx * InputStride + Idx] - Mean) / InputOutputSize;
+					Var += FMath::Square(Input[BatchIdx * InputStride + Idx] - Mean);
 				}
-				Std = FMath::Sqrt(Std + Epsilon);
+				const float InvStd = 1.0f / FMath::Sqrt(Var * InvInputOutputSize + Epsilon);
 
 				for (uint32 Idx = 0; Idx < InputOutputSize; Idx++)
 				{
-					Output[BatchIdx * OutputStride + Idx] = ((Input[BatchIdx * InputStride + Idx] - Mean) / Std) * Scale[Idx] + Offset[Idx];
+					Output[BatchIdx * OutputStride + Idx] = ((Input[BatchIdx * InputStride + Idx] - Mean) * InvStd) * Scale[Idx] + Offset[Idx];
+				}
+			}
+#endif
+		}
+
+		static inline void OperatorRMSNorm(
+			float* RESTRICT Output,
+			const float* RESTRICT Input,
+			const float* RESTRICT Scale,
+			const float Epsilon,
+			const uint32 BatchSize,
+			const uint32 InputOutputSize,
+			const uint32 OutputStride,
+			const uint32 InputStride)
+		{
+			NNE_RUNTIME_BASIC_TRACE_SCOPE(NNE::RuntimeBasic::Private::OperatorRMSNorm);
+
+			NNE_RUNTIME_BASIC_CHECK_ALIASING_SIZE(Output, Input, InputOutputSize);
+
+#if NNE_RUNTIME_BASIC_ENABLE_ISPC
+			ispc::NNERuntimeBasicCPUOperatorRMSNorm(
+				Output,
+				Input,
+				Scale,
+				Epsilon,
+				BatchSize,
+				InputOutputSize,
+				OutputStride,
+				InputStride);
+#else
+			const float InvInputOutputSize = 1.0f / InputOutputSize;
+
+			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
+			{
+				float RMS = 0.0f;
+				for (uint32 Idx = 0; Idx < InputOutputSize; Idx++)
+				{
+					RMS += FMath::Square(Input[BatchIdx * InputStride + Idx]);
+				}
+				const float InvRMS = 1.0f / FMath::Sqrt(RMS * InvInputOutputSize + Epsilon);
+
+				for (uint32 Idx = 0; Idx < InputOutputSize; Idx++)
+				{
+					Output[BatchIdx * OutputStride + Idx] = (Input[BatchIdx * InputStride + Idx] * InvRMS) * Scale[Idx];
 				}
 			}
 #endif
@@ -1935,6 +1999,8 @@ namespace UE::NNE::RuntimeBasic
 			Softmax = 31,
 			AggregateSetCrossAttention = 32,
 			AggregateOrInclusiveCrossAttention = 33,
+			RMSNorm = 34,
+			AggregateSetPool = 35,
 		};
 
 		//--------------------------------------------------------------------------
@@ -2030,7 +2096,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FSequenceLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FSequenceLayerInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FSequenceLayerInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::Sequence; }
 			virtual uint32 GetInputSize() const override final { return Layers.Num() > 0 ? Layers[0]->GetInputSize() : 0; }
 			virtual uint32 GetOutputSize() const override final { return Layers.Num() > 0 ? Layers.Last()->GetOutputSize() : 0; }
@@ -2850,7 +2916,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FMemoryCellLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FMemoryCellInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FMemoryCellInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::MemoryCell; }
 			virtual uint32 GetInputSize() const override final { return InputSize + MemorySize; }
 			virtual uint32 GetOutputSize() const override final { return OutputSize + MemorySize; }
@@ -3108,7 +3174,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FConcatLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FConcatLayerInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FConcatLayerInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::Concat; }
 			virtual uint32 GetInputSize() const override final { return TotalInputSize; }
 			virtual uint32 GetOutputSize() const override final { return TotalOutputSize; }
@@ -3253,7 +3319,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FArrayLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FArrayLayerInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FArrayLayerInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::Array; }
 			virtual uint32 GetInputSize() const override final { return ElementNum * ElementInputSize; }
 			virtual uint32 GetOutputSize() const override final { return ElementNum * ElementOutputSize; }
@@ -3412,7 +3478,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FAggregateSetLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FAggregateSetLayerInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FAggregateSetLayerInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::AggregateSet; }
 			virtual uint32 GetInputSize() const override final { return MaxElementNum * ElementInputSize + MaxElementNum; }
 			virtual uint32 GetOutputSize() const override final { return AttentionHeadNum * OutputEncodingSize + 1; }
@@ -3637,6 +3703,368 @@ namespace UE::NNE::RuntimeBasic
 
 		//--------------------------------------------------------------------------
 
+		struct FAggregateSetPoolLayer;
+
+		struct FAggregateSetPoolLayerInstance : public ILayerInstance
+		{
+			FAggregateSetPoolLayerInstance(const FAggregateSetPoolLayer& InAggregateSetPoolLayer);
+
+			virtual void SetMaxBatchSize(const uint32 MaxBatchSize) override final;
+			virtual ELayerType GetLayerType() const override final { return ELayerType::AggregateSetPool; }
+
+			const FAggregateSetPoolLayer& AggregateSetPoolLayer;
+			TSharedPtr<ILayerInstance> SubLayerInstance;
+
+			uint32 TotalElementNum = 0;
+			TArray<uint32, TInlineAllocator<32>> ElementNums;
+			TArray<uint32, TInlineAllocator<32>> ElementOffsets;
+
+			TArray<float> InputElementBuffer;
+			TArray<float> OutputElementBuffer;
+		};
+
+		static inline void OperatorAggregatePoolMax(
+			float* RESTRICT OutputBuffer,
+			const float* RESTRICT EncodedElementBuffer,
+			const uint32* RESTRICT ElementNums,
+			const uint32* RESTRICT ElementOffsets,
+			const uint32 BatchSize,
+			const uint32 ElementOutputSize,
+			const uint32 OutputStride)
+		{
+			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
+			{
+				const uint32 Count = ElementNums[BatchIdx];
+				const uint32 Offset = ElementOffsets[BatchIdx];
+				float* RESTRICT Out = OutputBuffer + BatchIdx * OutputStride;
+
+				if (Count == 0)
+				{
+					for (uint32 d = 0; d < ElementOutputSize; d++) { Out[d] = 0.0f; }
+					continue;
+				}
+
+				for (uint32 d = 0; d < ElementOutputSize; d++)
+				{
+					float MaxVal = EncodedElementBuffer[Offset * ElementOutputSize + d];
+					for (uint32 e = 1; e < Count; e++)
+					{
+						MaxVal = FMath::Max(MaxVal, EncodedElementBuffer[(Offset + e) * ElementOutputSize + d]);
+					}
+					Out[d] = MaxVal;
+				}
+			}
+		}
+
+		static inline void OperatorAggregatePoolMean(
+			float* RESTRICT OutputBuffer,
+			const float* RESTRICT EncodedElementBuffer,
+			const uint32* RESTRICT ElementNums,
+			const uint32* RESTRICT ElementOffsets,
+			const uint32 BatchSize,
+			const uint32 ElementOutputSize,
+			const uint32 OutputStride)
+		{
+			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
+			{
+				const uint32 Count = ElementNums[BatchIdx];
+				const uint32 Offset = ElementOffsets[BatchIdx];
+				float* RESTRICT Out = OutputBuffer + BatchIdx * OutputStride;
+
+				if (Count == 0)
+				{
+					for (uint32 d = 0; d < ElementOutputSize; d++) { Out[d] = 0.0f; }
+					continue;
+				}
+
+				const float InvCount = 1.0f / (float)Count;
+				for (uint32 d = 0; d < ElementOutputSize; d++)
+				{
+					float Mean = 0.0f;
+					for (uint32 e = 0; e < Count; e++)
+					{
+						Mean += EncodedElementBuffer[(Offset + e) * ElementOutputSize + d] * InvCount;
+					}
+					Out[d] = Mean;
+				}
+			}
+		}
+
+		static inline void OperatorAggregatePoolSum(
+			float* RESTRICT OutputBuffer,
+			const float* RESTRICT EncodedElementBuffer,
+			const uint32* RESTRICT ElementNums,
+			const uint32* RESTRICT ElementOffsets,
+			const uint32 BatchSize,
+			const uint32 ElementOutputSize,
+			const uint32 OutputStride)
+		{
+			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
+			{
+				const uint32 Count = ElementNums[BatchIdx];
+				const uint32 Offset = ElementOffsets[BatchIdx];
+				float* RESTRICT Out = OutputBuffer + BatchIdx * OutputStride;
+
+				if (Count == 0)
+				{
+					for (uint32 d = 0; d < ElementOutputSize; d++) { Out[d] = 0.0f; }
+					continue;
+				}
+
+				for (uint32 d = 0; d < ElementOutputSize; d++)
+				{
+					float Sum = 0.0f;
+					for (uint32 e = 0; e < Count; e++)
+					{
+						Sum += EncodedElementBuffer[(Offset + e) * ElementOutputSize + d];
+					}
+					Out[d] = Sum;
+				}
+			}
+		}
+
+		static inline void OperatorAggregatePoolMin(
+			float* RESTRICT OutputBuffer,
+			const float* RESTRICT EncodedElementBuffer,
+			const uint32* RESTRICT ElementNums,
+			const uint32* RESTRICT ElementOffsets,
+			const uint32 BatchSize,
+			const uint32 ElementOutputSize,
+			const uint32 OutputStride)
+		{
+			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
+			{
+				const uint32 Count = ElementNums[BatchIdx];
+				const uint32 Offset = ElementOffsets[BatchIdx];
+				float* RESTRICT Out = OutputBuffer + BatchIdx * OutputStride;
+
+				if (Count == 0)
+				{
+					for (uint32 d = 0; d < ElementOutputSize; d++) { Out[d] = 0.0f; }
+					continue;
+				}
+
+				for (uint32 d = 0; d < ElementOutputSize; d++)
+				{
+					float MinVal = EncodedElementBuffer[Offset * ElementOutputSize + d];
+					for (uint32 e = 1; e < Count; e++)
+					{
+						MinVal = FMath::Min(MinVal, EncodedElementBuffer[(Offset + e) * ElementOutputSize + d]);
+					}
+					Out[d] = MinVal;
+				}
+			}
+		}
+
+		static inline void OperatorAggregatePoolLogSumExp(
+			float* RESTRICT OutputBuffer,
+			const float* RESTRICT EncodedElementBuffer,
+			const uint32* RESTRICT ElementNums,
+			const uint32* RESTRICT ElementOffsets,
+			const uint32 BatchSize,
+			const uint32 ElementOutputSize,
+			const uint32 OutputStride)
+		{
+			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
+			{
+				const uint32 Count = ElementNums[BatchIdx];
+				const uint32 Offset = ElementOffsets[BatchIdx];
+				float* RESTRICT Out = OutputBuffer + BatchIdx * OutputStride;
+
+				if (Count == 0)
+				{
+					for (uint32 d = 0; d < ElementOutputSize; d++) { Out[d] = 0.0f; }
+					continue;
+				}
+
+				for (uint32 d = 0; d < ElementOutputSize; d++)
+				{
+					float MaxVal = EncodedElementBuffer[Offset * ElementOutputSize + d];
+					for (uint32 e = 1; e < Count; e++)
+					{
+						MaxVal = FMath::Max(MaxVal, EncodedElementBuffer[(Offset + e) * ElementOutputSize + d]);
+					}
+					float SumExp = 0.0f;
+					for (uint32 e = 0; e < Count; e++)
+					{
+						SumExp += FMath::Exp(FMath::Max(EncodedElementBuffer[(Offset + e) * ElementOutputSize + d] - MaxVal, ExpMinInput));
+					}
+					Out[d] = MaxVal + FMath::Loge(FMath::Max(SumExp, UE_SMALL_NUMBER));
+				}
+			}
+		}
+
+		static inline void OperatorAggregatePool(
+			float* RESTRICT OutputBuffer,
+			const float* RESTRICT EncodedElementBuffer,
+			const uint32* RESTRICT ElementNums,
+			const uint32* RESTRICT ElementOffsets,
+			const uint32 BatchSize,
+			const uint32 ElementOutputSize,
+			const uint32 PoolingMethod,
+			const uint32 OutputStride)
+		{
+			NNE_RUNTIME_BASIC_TRACE_SCOPE(NNE::RuntimeBasic::Private::OperatorAggregatePool);
+
+			switch (PoolingMethod)
+			{
+#if NNE_RUNTIME_BASIC_ENABLE_ISPC
+			case 0: ispc::NNERuntimeBasicCPUOperatorAggregatePoolMax(OutputBuffer, EncodedElementBuffer, ElementNums, ElementOffsets, BatchSize, ElementOutputSize, OutputStride); break;
+			case 1: ispc::NNERuntimeBasicCPUOperatorAggregatePoolMean(OutputBuffer, EncodedElementBuffer, ElementNums, ElementOffsets, BatchSize, ElementOutputSize, OutputStride); break;
+			case 2: ispc::NNERuntimeBasicCPUOperatorAggregatePoolSum(OutputBuffer, EncodedElementBuffer, ElementNums, ElementOffsets, BatchSize, ElementOutputSize, OutputStride); break;
+			case 3: ispc::NNERuntimeBasicCPUOperatorAggregatePoolMin(OutputBuffer, EncodedElementBuffer, ElementNums, ElementOffsets, BatchSize, ElementOutputSize, OutputStride); break;
+			case 4: ispc::NNERuntimeBasicCPUOperatorAggregatePoolLogSumExp(OutputBuffer, EncodedElementBuffer, ElementNums, ElementOffsets, BatchSize, ElementOutputSize, OutputStride); break;
+#else
+			case 0: OperatorAggregatePoolMax(OutputBuffer, EncodedElementBuffer, ElementNums, ElementOffsets, BatchSize, ElementOutputSize, OutputStride); break;
+			case 1: OperatorAggregatePoolMean(OutputBuffer, EncodedElementBuffer, ElementNums, ElementOffsets, BatchSize, ElementOutputSize, OutputStride); break;
+			case 2: OperatorAggregatePoolSum(OutputBuffer, EncodedElementBuffer, ElementNums, ElementOffsets, BatchSize, ElementOutputSize, OutputStride); break;
+			case 3: OperatorAggregatePoolMin(OutputBuffer, EncodedElementBuffer, ElementNums, ElementOffsets, BatchSize, ElementOutputSize, OutputStride); break;
+			case 4: OperatorAggregatePoolLogSumExp(OutputBuffer, EncodedElementBuffer, ElementNums, ElementOffsets, BatchSize, ElementOutputSize, OutputStride); break;
+#endif
+			default: checkf(false, TEXT("Unknown PoolingMethod %u"), PoolingMethod); break;
+			}
+		}
+
+		struct FAggregateSetPoolLayer : public ILayer
+		{
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FAggregateSetPoolLayerInstance>(*this); };
+			virtual ELayerType GetLayerType() const override final { return ELayerType::AggregateSetPool; }
+			virtual uint32 GetInputSize() const override final { return MaxElementNum * ElementInputSize + MaxElementNum; }
+			virtual uint32 GetOutputSize() const override final { return ElementOutputSize + 1; }
+
+			virtual void SerializationSize(uint64& InOutOffset) const override final
+			{
+				Serialization::Size(InOutOffset, MaxElementNum);
+				Serialization::Size(InOutOffset, ElementInputSize);
+				Serialization::Size(InOutOffset, ElementOutputSize);
+				Serialization::Size(InOutOffset, PoolingMethod);
+				Serialization::Size(InOutOffset, SubLayer);
+			}
+
+			virtual void SerializationLoad(uint64& InOutOffset, TConstArrayView<uint8> Data) override final
+			{
+				Serialization::Load(InOutOffset, MaxElementNum, Data);
+				Serialization::Load(InOutOffset, ElementInputSize, Data);
+				Serialization::Load(InOutOffset, ElementOutputSize, Data);
+				Serialization::Load(InOutOffset, PoolingMethod, Data);
+				Serialization::Load(InOutOffset, SubLayer, Data);
+			}
+
+			virtual void SerializationSave(uint64& InOutOffset, TArrayView<uint8> Data) const override final
+			{
+				Serialization::Save(InOutOffset, MaxElementNum, Data);
+				Serialization::Save(InOutOffset, ElementInputSize, Data);
+				Serialization::Save(InOutOffset, ElementOutputSize, Data);
+				Serialization::Save(InOutOffset, PoolingMethod, Data);
+				Serialization::Save(InOutOffset, SubLayer, Data);
+			}
+
+			virtual void Evaluate(
+				ILayerInstance* Instance,
+				float* OutputBuffer,
+				const float* InputBuffer,
+				const uint32 BatchSize,
+				const uint32 OutputBufferSize,
+				const uint32 InputBufferSize,
+				const uint32 OutputBufferStride,
+				const uint32 InputBufferStride) override final
+			{
+				NNE_RUNTIME_BASIC_TRACE_SCOPE(NNE::RuntimeBasic::Private::FAggregateSetPoolLayer::Evaluate);
+				check(OutputBufferSize == GetOutputSize() && InputBufferSize == GetInputSize());
+				check(OutputBufferStride >= GetOutputSize() && InputBufferStride >= GetInputSize());
+				check(Instance && Instance->GetLayerType() == GetLayerType());
+
+				FAggregateSetPoolLayerInstance* PoolInstance = StaticCast<FAggregateSetPoolLayerInstance*>(Instance);
+
+				OperatorNanCheck(InputBuffer, BatchSize, InputBufferSize, InputBufferStride);
+
+				// Count the number of elements for each item in the batch
+
+				OperatorAggregateCountElementNum(
+					PoolInstance->TotalElementNum,
+					PoolInstance->ElementNums.GetData(),
+					PoolInstance->ElementOffsets.GetData(),
+					InputBuffer + MaxElementNum * ElementInputSize,
+					BatchSize,
+					MaxElementNum,
+					InputBufferStride);
+
+				// Gather Elements from all batches into one large tightly packed buffer
+
+				OperatorAggregateGatherElements(
+					PoolInstance->InputElementBuffer.GetData(),
+					InputBuffer,
+					PoolInstance->ElementNums.GetData(),
+					PoolInstance->ElementOffsets.GetData(),
+					BatchSize,
+					ElementInputSize,
+					InputBufferStride);
+
+				// Evaluate Sublayer on all elements
+
+				SubLayer->Evaluate(
+					PoolInstance->SubLayerInstance.Get(),
+					PoolInstance->OutputElementBuffer.GetData(),
+					PoolInstance->InputElementBuffer.GetData(),
+					PoolInstance->TotalElementNum,
+					ElementOutputSize,
+					ElementInputSize,
+					ElementOutputSize,
+					ElementInputSize);
+
+				// Pool across elements per batch item
+
+				OperatorAggregatePool(
+					OutputBuffer,
+					PoolInstance->OutputElementBuffer.GetData(),
+					PoolInstance->ElementNums.GetData(),
+					PoolInstance->ElementOffsets.GetData(),
+					BatchSize,
+					ElementOutputSize,
+					PoolingMethod,
+					OutputBufferStride);
+
+				// Append Element Nums
+
+				OperatorEncodeElementNums(
+					OutputBuffer + ElementOutputSize,
+					PoolInstance->ElementNums.GetData(),
+					MaxElementNum,
+					BatchSize,
+					OutputBufferStride);
+
+				OperatorNanCheck(OutputBuffer, BatchSize, OutputBufferSize, OutputBufferStride);
+			}
+
+			uint32 MaxElementNum = 0;
+			uint32 ElementInputSize = 0;
+			uint32 ElementOutputSize = 0;
+			uint32 PoolingMethod = 0;
+
+			TSharedPtr<ILayer> SubLayer;
+		};
+
+		FAggregateSetPoolLayerInstance::FAggregateSetPoolLayerInstance(const FAggregateSetPoolLayer& InAggregateSetPoolLayer)
+			: AggregateSetPoolLayer(InAggregateSetPoolLayer)
+		{
+			SubLayerInstance = AggregateSetPoolLayer.SubLayer->MakeInstance();
+		}
+
+		void FAggregateSetPoolLayerInstance::SetMaxBatchSize(const uint32 MaxBatchSize)
+		{
+			NNE_RUNTIME_BASIC_TRACE_SCOPE(NNE::RuntimeBasic::Private::FAggregateSetPoolLayerInstance::SetMaxBatchSize);
+
+			if (SubLayerInstance) { SubLayerInstance->SetMaxBatchSize(MaxBatchSize * AggregateSetPoolLayer.MaxElementNum); }
+
+			ElementNums.SetNumUninitialized(MaxBatchSize, EAllowShrinking::No);
+			ElementOffsets.SetNumUninitialized(MaxBatchSize, EAllowShrinking::No);
+
+			InputElementBuffer.SetNumUninitialized(MaxBatchSize * AggregateSetPoolLayer.MaxElementNum * AggregateSetPoolLayer.ElementInputSize, EAllowShrinking::No);
+			OutputElementBuffer.SetNumUninitialized(MaxBatchSize * AggregateSetPoolLayer.MaxElementNum * AggregateSetPoolLayer.ElementOutputSize, EAllowShrinking::No);
+		}
+
+		//--------------------------------------------------------------------------
+
 		struct FAggregateSetCrossAttentionLayer;
 
 		struct FAggregateSetCrossAttentionLayerInstance : public ILayerInstance
@@ -3670,7 +4098,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FAggregateSetCrossAttentionLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FAggregateSetCrossAttentionLayerInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FAggregateSetCrossAttentionLayerInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::AggregateSetCrossAttention; }
 			virtual uint32 GetInputSize() const override final { return MaxElementNum * ElementInputSize + MaxElementNum + QueryInputSize; }
 			virtual uint32 GetOutputSize() const override final { return AttentionHeadNum * OutputEncodingSize + 1 + QueryEncodedSize; }
@@ -3937,7 +4365,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FAggregateOrExclusiveLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FAggregateOrExclusiveLayerInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FAggregateOrExclusiveLayerInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::AggregateOrExclusive; }
 			virtual uint32 GetInputSize() const override final { return MaxSubLayerInputSize + SubLayers.Num(); }
 			virtual uint32 GetOutputSize() const override final { return OutputEncodingSize + SubLayers.Num(); }
@@ -4162,7 +4590,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FAggregateOrInclusiveLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FAggregateOrInclusiveLayerInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FAggregateOrInclusiveLayerInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::AggregateOrInclusive; }
 			virtual uint32 GetInputSize() const override final { return TotalSubLayerInputSize + SubLayers.Num(); }
 			virtual uint32 GetOutputSize() const override final { return AttentionHeadNum * OutputEncodingSize + SubLayers.Num(); }
@@ -4502,7 +4930,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FAggregateOrInclusiveCrossAttentionLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FAggregateOrInclusiveCrossAttentionLayerInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FAggregateOrInclusiveCrossAttentionLayerInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::AggregateOrInclusiveCrossAttention; }
 			virtual uint32 GetInputSize() const override final { return TotalSubLayerInputSize + SubLayers.Num() + QueryInputSize; }
 			virtual uint32 GetOutputSize() const override final { return AttentionHeadNum * OutputEncodingSize + SubLayers.Num() + QueryEncodedSize; }
@@ -4932,7 +5360,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FSparseMixtureOfExpertsLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FSparseMixtureOfExpertsLayerInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FSparseMixtureOfExpertsLayerInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::SparseMixtureOfExperts; }
 			virtual uint32 GetInputSize() const override final { return InputSize; }
 			virtual uint32 GetOutputSize() const override final { return OutputSize; }
@@ -5186,6 +5614,69 @@ namespace UE::NNE::RuntimeBasic
 
 		//--------------------------------------------------------------------------
 
+		struct FRMSNormLayer : public ILayer
+		{
+			virtual ELayerType GetLayerType() const override final { return ELayerType::RMSNorm; }
+			virtual uint32 GetInputSize() const override final { return InputOutputSize; }
+			virtual uint32 GetOutputSize() const override final { return InputOutputSize; }
+
+			virtual void SerializationSize(uint64& InOutOffset) const override final
+			{
+				Serialization::Size(InOutOffset, InputOutputSize);
+				Serialization::Size(InOutOffset, Scale);
+				Serialization::Size(InOutOffset, Epsilon);
+			}
+
+			virtual void SerializationLoad(uint64& InOutOffset, TConstArrayView<uint8> Data) override final
+			{
+				Serialization::Load(InOutOffset, InputOutputSize, Data);
+				Serialization::Load(InOutOffset, Scale, Data, InputOutputSize);
+				Serialization::Load(InOutOffset, Epsilon, Data);
+			}
+
+			virtual void SerializationSave(uint64& InOutOffset, TArrayView<uint8> Data) const override final
+			{
+				Serialization::Save(InOutOffset, InputOutputSize, Data);
+				Serialization::Save(InOutOffset, Scale, Data);
+				Serialization::Save(InOutOffset, Epsilon, Data);
+			}
+
+			virtual void Evaluate(
+				ILayerInstance* Instance,
+				float* OutputBuffer,
+				const float* InputBuffer,
+				const uint32 BatchSize,
+				const uint32 OutputBufferSize,
+				const uint32 InputBufferSize,
+				const uint32 OutputBufferStride,
+				const uint32 InputBufferStride) override final
+			{
+				NNE_RUNTIME_BASIC_TRACE_SCOPE(NNE::RuntimeBasic::Private::FRMSNormLayer::Evaluate);
+				check(OutputBufferSize == GetOutputSize() && InputBufferSize == GetInputSize());
+				check(OutputBufferStride >= GetOutputSize() && InputBufferStride >= GetInputSize());
+				check(Instance == nullptr);
+				OperatorNanCheck(InputBuffer, BatchSize, InputBufferSize, InputBufferStride);
+
+				OperatorRMSNorm(
+					OutputBuffer,
+					InputBuffer,
+					Scale.GetData(),
+					Epsilon,
+					BatchSize,
+					InputOutputSize,
+					OutputBufferStride,
+					InputBufferStride);
+
+				OperatorNanCheck(OutputBuffer, BatchSize, OutputBufferSize, OutputBufferStride);
+			}
+
+			uint32 InputOutputSize = 0;
+			TConstArrayView<float> Scale;
+			float Epsilon = 1e-5f;
+		};
+
+		//--------------------------------------------------------------------------
+
 		struct FLipschiztLinearLayer : public ILayer
 		{
 			virtual ELayerType GetLayerType() const override final { return ELayerType::LipschiztLinear; }
@@ -5328,7 +5819,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FSpreadLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FSpreadLayerInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FSpreadLayerInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::Spread; }
 			virtual uint32 GetInputSize() const override final { return InputSize; }
 			virtual uint32 GetOutputSize() const override final { return TotalOutputSize; }
@@ -5515,7 +6006,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FResidualLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return SubLayer->MakeInstance(); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return SubLayer->MakeInstance(); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::Residual; }
 			virtual uint32 GetInputSize() const override final { return InputOutputSize; }
 			virtual uint32 GetOutputSize() const override final { return InputOutputSize; }
@@ -5601,7 +6092,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FFiLMLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FFiLMInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FFiLMInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::FiLM; }
 			virtual uint32 GetInputSize() const override final { return PrefixInputSize + ConditionInputSize; }
 			virtual uint32 GetOutputSize() const override final { return PostfixOutputSize; }
@@ -5763,7 +6254,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FGRUCellLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FGRUCellInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FGRUCellInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::GRUCell; }
 			virtual uint32 GetInputSize() const override final { return InputSize + OutputSize; }
 			virtual uint32 GetOutputSize() const override final { return OutputSize + OutputSize; }
@@ -5929,7 +6420,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FConv1dLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FConv1dInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FConv1dInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::Conv1d; }
 			virtual uint32 GetInputSize() const override final { return SubLayer->GetInputSize(); }
 			virtual uint32 GetOutputSize() const override final 
@@ -6066,7 +6557,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FConv2dLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FConv2dInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FConv2dInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::Conv2d; }
 			virtual uint32 GetInputSize() const override final { return SubLayer->GetInputSize(); }
 			virtual uint32 GetOutputSize() const override final
@@ -6310,6 +6801,8 @@ namespace UE::NNE::RuntimeBasic
 					case ELayerType::Softmax: OutLayer = MakeShared<FSoftmaxLayer>(); break;
 					case ELayerType::AggregateSetCrossAttention: OutLayer = MakeShared<FAggregateSetCrossAttentionLayer>(); break;
 					case ELayerType::AggregateOrInclusiveCrossAttention: OutLayer = MakeShared<FAggregateOrInclusiveCrossAttentionLayer>(); break;
+					case ELayerType::RMSNorm: OutLayer = MakeShared<FRMSNormLayer>(); break;
+					case ELayerType::AggregateSetPool: OutLayer = MakeShared<FAggregateSetPoolLayer>(); break;
 					default: checkf(false, TEXT("Unknown Layer Id %i"), LayerTypeId);
 					}
 				}
@@ -7336,6 +7829,21 @@ namespace UE::NNE::RuntimeBasic
 		return StaticCastSharedPtr<Private::ILayer>(SetLayer);
 	}
 
+	FModelBuilderElement FModelBuilder::MakeAggregateSetPool(
+		const uint32 MaxElementNum,
+		const EPoolingMethod PoolingMethod,
+		const FModelBuilderElement& SubLayer)
+	{
+		const TSharedPtr<Private::FAggregateSetPoolLayer> Layer = MakeShared<Private::FAggregateSetPoolLayer>();
+		Layer->MaxElementNum = MaxElementNum;
+		Layer->ElementInputSize = SubLayer.GetInputSize();
+		Layer->ElementOutputSize = SubLayer.GetOutputSize();
+		Layer->PoolingMethod = (uint32)PoolingMethod;
+		Layer->SubLayer = SubLayer.Layer;
+
+		return StaticCastSharedPtr<Private::ILayer>(Layer);
+	}
+
 	FModelBuilderElement FModelBuilder::MakeAggregateSetCrossAttention(
 		const uint32 MaxElementNum,
 		const uint32 OutputEncodingSize,
@@ -7549,6 +8057,21 @@ namespace UE::NNE::RuntimeBasic
 		LayerNormLayer->Epsilon = Epsilon;
 
 		return StaticCastSharedPtr<Private::ILayer>(LayerNormLayer);
+	}
+
+	FModelBuilderElement FModelBuilder::MakeRMSNorm(
+		const uint32 InputOutputSize,
+		const TConstArrayView<float> Scales,
+		const float Epsilon)
+	{
+		check(Scales.Num() == InputOutputSize);
+
+		const TSharedPtr<Private::FRMSNormLayer> RMSNormLayer = MakeShared<Private::FRMSNormLayer>();
+		RMSNormLayer->InputOutputSize = InputOutputSize;
+		RMSNormLayer->Scale = Scales;
+		RMSNormLayer->Epsilon = Epsilon;
+
+		return StaticCastSharedPtr<Private::ILayer>(RMSNormLayer);
 	}
 
 	FModelBuilderElement FModelBuilder::MakeTile(const uint32 InputSize, const uint32 Repeats)
@@ -7831,10 +8354,14 @@ namespace UE::NNE::RuntimeBasic
 
 		// Find Scale and Offset
 
-		TArray<float>& WeightOffsets = WeightsPool.AddDefaulted_GetRef();
+		// Add both entries before taking references as adding to the pool may reallocate it
+
+		const int32 WeightOffsetsIdx = WeightsPool.AddDefaulted(2);
+
+		TArray<float>& WeightOffsets = WeightsPool[WeightOffsetsIdx + 0];
 		WeightOffsets.SetNumUninitialized(InputSize);
 
-		TArray<float>& WeightScales = WeightsPool.AddDefaulted_GetRef();
+		TArray<float>& WeightScales = WeightsPool[WeightOffsetsIdx + 1];
 		WeightScales.SetNumUninitialized(InputSize);
 
 		for (uint32 RowIdx = 0; RowIdx < InputSize; RowIdx++)
@@ -7909,10 +8436,14 @@ namespace UE::NNE::RuntimeBasic
 
 		// Find Scale and Offset
 
-		TArray<float>& WeightOffsets = WeightsPool.AddDefaulted_GetRef();
+		// Add both entries before taking references as adding to the pool may reallocate it
+
+		const int32 WeightOffsetsIdx = WeightsPool.AddDefaulted(2);
+
+		TArray<float>& WeightOffsets = WeightsPool[WeightOffsetsIdx + 0];
 		WeightOffsets.SetNumUninitialized(InputSize);
 
-		TArray<float>& WeightScales = WeightsPool.AddDefaulted_GetRef();
+		TArray<float>& WeightScales = WeightsPool[WeightOffsetsIdx + 1];
 		WeightScales.SetNumUninitialized(InputSize);
 
 		for (uint32 RowIdx = 0; RowIdx < InputSize; RowIdx++)

@@ -295,6 +295,27 @@ namespace UE::Learning::Trainer
 			break;
 		}
 
+		case Observation::EType::SetPool:
+		{
+			const Observation::FSchemaSetPoolParameters Parameters = ObservationSchema.GetSetPool(ObservationSchemaElement);
+
+			Object->SetStringField(TEXT("Type"), TEXT("SetPool"));
+			Object->SetNumberField(TEXT("MaxNum"), Parameters.MaxNum);
+
+			switch (Parameters.PoolingMethod)
+			{
+			case Observation::ESetPoolingMethod::Max: Object->SetStringField(TEXT("PoolingMethod"), TEXT("Max")); break;
+			case Observation::ESetPoolingMethod::Mean: Object->SetStringField(TEXT("PoolingMethod"), TEXT("Mean")); break;
+			case Observation::ESetPoolingMethod::Sum: Object->SetStringField(TEXT("PoolingMethod"), TEXT("Sum")); break;
+			case Observation::ESetPoolingMethod::Min: Object->SetStringField(TEXT("PoolingMethod"), TEXT("Min")); break;
+			case Observation::ESetPoolingMethod::LogSumExp: Object->SetStringField(TEXT("PoolingMethod"), TEXT("LogSumExp")); break;
+			default: checkNoEntry(); break;
+			}
+
+			Object->SetObjectField(TEXT("Element"), ConvertObservationSchemaToJSON(ObservationSchema, Parameters.Element));
+			break;
+		}
+
 		case Observation::EType::Encoding:
 		{
 			const Observation::FSchemaEncodingParameters Parameters = ObservationSchema.GetEncoding(ObservationSchemaElement);
@@ -751,8 +772,10 @@ namespace UE::Learning::Trainer
 		case Observation::EType::Set:
 		{
 			const Observation::FSchemaSetParameters Parameters = ObservationSchema.GetSet(ObservationSchemaElement);
+			const FString RecordedType = Object->GetStringField(TEXT("Type"));
 
-			if (Object->GetStringField(TEXT("Type")) != TEXT("Set") ||
+			// Set and SetPool share identical observation vector layouts
+			if ((RecordedType != TEXT("Set") && RecordedType != TEXT("SetPool")) ||
 				Object->GetNumberField(TEXT("MaxNum")) != Parameters.MaxNum)
 			{
 				return false;
@@ -807,6 +830,21 @@ namespace UE::Learning::Trainer
 			}
 
 			return IsObservationSchemaSubsetCompatible(Object->GetObjectField(TEXT("QueryElement")).ToSharedRef(), ObservationSchema, Parameters.QueryElement);
+		}
+
+		case Observation::EType::SetPool:
+		{
+			const Observation::FSchemaSetPoolParameters Parameters = ObservationSchema.GetSetPool(ObservationSchemaElement);
+			const FString RecordedType = Object->GetStringField(TEXT("Type"));
+
+			// Set and SetPool share identical observation vector layouts
+			if ((RecordedType != TEXT("Set") && RecordedType != TEXT("SetPool")) ||
+				Object->GetNumberField(TEXT("MaxNum")) != Parameters.MaxNum)
+			{
+				return false;
+			}
+
+			return IsObservationSchemaSubsetCompatible(Object->GetObjectField(TEXT("Element")).ToSharedRef(), ObservationSchema, Parameters.Element);
 		}
 
 		case Observation::EType::Encoding:
@@ -1124,13 +1162,34 @@ namespace UE::Learning::Trainer
 
 			return;
 		}
-		else if (Object->GetStringField(TEXT("Type")) == TEXT("Set"))
+		else if (Object->GetStringField(TEXT("Type")) == TEXT("Set") || Object->GetStringField(TEXT("Type")) == TEXT("SetPool"))
 		{
-			const Observation::FSchemaSetParameters Parameters = ObservationSchema.GetSet(ObservationSchemaElement);
+			// Set and SetPool share identical observation vector layouts
+			int32 MaxNum;
+			Observation::FSchemaElement ChildElement;
 
-			for (int i = 0; i < Parameters.MaxNum; i++)
+			if (ObservationSchema.GetType(ObservationSchemaElement) == Observation::EType::Set)
 			{
-				ComputeObservationSchemaSubsetIndices(NextIndex, Indices, Object->GetObjectField(TEXT("Element")).ToSharedRef(), ObservationSchema, Parameters.Element);
+				const Observation::FSchemaSetParameters Parameters = ObservationSchema.GetSet(ObservationSchemaElement);
+				MaxNum = Parameters.MaxNum;
+				ChildElement = Parameters.Element;
+			}
+			else
+			{
+				const Observation::FSchemaSetPoolParameters Parameters = ObservationSchema.GetSetPool(ObservationSchemaElement);
+				MaxNum = Parameters.MaxNum;
+				ChildElement = Parameters.Element;
+			}
+
+			for (int i = 0; i < MaxNum; i++)
+			{
+				ComputeObservationSchemaSubsetIndices(NextIndex, Indices, Object->GetObjectField(TEXT("Element")).ToSharedRef(), ObservationSchema, ChildElement);
+			}
+
+			for (int i = 0; i < MaxNum; i++)
+			{
+				Indices.Add(NextIndex);
+				NextIndex++;
 			}
 
 			return;
@@ -1143,14 +1202,17 @@ namespace UE::Learning::Trainer
 			TArray<FJsonObject::FStringType> ElementNames;
 			SubObject->Values.GetKeys(ElementNames);
 
-			for (const FJsonObject::FStringType& ElementName : ElementNames)
+			TArray<bool> SourceElementMatched;
+			SourceElementMatched.SetNumZeroed(ElementNames.Num());
+
+			for (int32 SourceIdx = 0; SourceIdx < ElementNames.Num(); SourceIdx++)
 			{
-				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementName);
+				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementNames[SourceIdx]);
 
 				bool bFound = false;
 				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
 				{
-					if (ElementName == Parameters.ElementNames[ElementIdx])
+					if (ElementNames[SourceIdx] == Parameters.ElementNames[ElementIdx])
 					{
 						bFound = true;
 						ComputeObservationSchemaSubsetIndices(NextIndex, Indices, SubElement.ToSharedRef(), ObservationSchema, Parameters.Elements[ElementIdx]);
@@ -1158,11 +1220,22 @@ namespace UE::Learning::Trainer
 					}
 				}
 
+				SourceElementMatched[SourceIdx] = bFound;
+
 				if (!bFound)
 				{
 					int32 VectorSize = SubElement->GetNumberField(TEXT("VectorSize"));
 					NextIndex += VectorSize;
 				}
+			}
+
+			for (int32 SourceIdx = 0; SourceIdx < ElementNames.Num(); SourceIdx++)
+			{
+				if (SourceElementMatched[SourceIdx])
+				{
+					Indices.Add(NextIndex);
+				}
+				NextIndex++;
 			}
 
 			ComputeObservationSchemaSubsetIndices(NextIndex, Indices, Object->GetObjectField(TEXT("QueryElement")).ToSharedRef(), ObservationSchema, Parameters.QueryElement);
@@ -1176,6 +1249,12 @@ namespace UE::Learning::Trainer
 			for (int i = 0; i < Parameters.MaxNum; i++)
 			{
 				ComputeObservationSchemaSubsetIndices(NextIndex, Indices, Object->GetObjectField(TEXT("Element")).ToSharedRef(), ObservationSchema, Parameters.Element);
+			}
+
+			for (int i = 0; i < Parameters.MaxNum; i++)
+			{
+				Indices.Add(NextIndex);
+				NextIndex++;
 			}
 
 			ComputeObservationSchemaSubsetIndices(NextIndex, Indices, Object->GetObjectField(TEXT("QueryElement")).ToSharedRef(), ObservationSchema, Parameters.QueryElement);

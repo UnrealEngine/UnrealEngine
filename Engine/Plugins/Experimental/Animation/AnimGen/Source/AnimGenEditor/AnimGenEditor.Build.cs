@@ -50,6 +50,7 @@ public class AnimGenEditor : ModuleRules
 				"LevelEditor",
 				"DetailCustomizations",
 				"EditorStyle",
+				"EditorViewport",
 				"Projects",
 				"AssetDefinition",
 				"EditorWidgets",

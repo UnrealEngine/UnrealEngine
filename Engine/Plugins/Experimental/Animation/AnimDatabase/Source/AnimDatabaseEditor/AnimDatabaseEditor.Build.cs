@@ -46,6 +46,7 @@ public class AnimDatabaseEditor : ModuleRules
 				"LevelEditor",
 				"DetailCustomizations",
 				"EditorStyle",
+				"EditorViewport",
 				"Projects",
 				"AssetDefinition",
 				"EditorWidgets",
