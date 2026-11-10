@@ -7,7 +7,7 @@
 #include "AnimMixerNodes/MovieSceneLegacyEvalTaskNode.h"
 #include "AnimMixerStandaloneEvaluation.h"
 #include "Animation/SkeletalMeshActor.h"
-#include "DataRegistry.h"
+#include "UAFDataRegistry.h"
 #include "Graph/AnimNext_LODPose.h"
 #include "Misc/ScopeExit.h"
 #include "ReferencePose.h"

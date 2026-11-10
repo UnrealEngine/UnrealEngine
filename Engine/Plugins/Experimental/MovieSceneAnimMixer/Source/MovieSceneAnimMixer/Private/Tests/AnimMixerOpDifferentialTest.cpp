@@ -9,7 +9,7 @@
 #include "Animation/BuiltInAttributeTypes.h"
 #include "Animation/AnimRootMotionProvider.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "DataRegistry.h"
+#include "UAFDataRegistry.h"
 #include "Engine/SkeletalMesh.h"
 #include "EvaluationVM/EvaluationProgram.h"
 #include "EvaluationVM/Tasks/ApplyAdditiveKeyframe.h"

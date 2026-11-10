@@ -4,7 +4,7 @@
 #include "AnimNextTest.h"
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
-#include "DataRegistry.h"
+#include "UAFDataRegistry.h"
 #include "ReferencePose.h"
 #include <chrono>
 #if WITH_EDITOR
