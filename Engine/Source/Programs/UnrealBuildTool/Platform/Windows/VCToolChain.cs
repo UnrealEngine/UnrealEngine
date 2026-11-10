@@ -3346,6 +3346,12 @@ namespace UnrealBuildTool
 				// can continue while kernel reclaims child memory.
 				arguments.Add("/RAD_FAST_EXIT");
 
+				if (Target.WindowsPlatform.Compiler == WindowsCompiler.EpicClang)
+				{
+					// EpicClang's ASan libraries are supplied explicitly
+					arguments.Add("/INFERASANLIBS:NO");
+				}
+
 				// Speeds up linking. We don't want this enabled on shipping since it will affect security
 				if (!linkEnvironment.IsBuildingDLL && !linkEnvironment.IsBuildingLibrary && linkEnvironment.Configuration != CppConfiguration.Shipping)
 				{
