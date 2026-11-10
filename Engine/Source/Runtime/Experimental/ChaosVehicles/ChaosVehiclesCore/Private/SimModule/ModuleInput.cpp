@@ -380,6 +380,38 @@ void FModuleInputValue::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutS
 	bOutSuccess = true;
 }
 
+void FModuleInputValue::SerializeNonZeroPayload(FArchive& Ar, EModuleInputQuantizationType InInputQuantizationType)
+{
+	// The same payload and component order as Serialize
+	switch (GetValueType())
+	{
+	case EModuleInputValueType::MBoolean:
+		if (Ar.IsLoading())
+		{
+			ValueInt = 1;
+		}
+		break;
+
+	case EModuleInputValueType::MInteger:
+		Ar.SerializeIntPacked((uint32&)ValueInt);
+		break;
+
+	case EModuleInputValueType::MAxis3D:
+		SerializeQuantized(Value.Z, Ar, InInputQuantizationType);
+		[[fallthrough]];
+	case EModuleInputValueType::MAxis2D:
+		SerializeQuantized(Value.Y, Ar, InInputQuantizationType);
+		[[fallthrough]];
+	case EModuleInputValueType::MAxis1D:
+		SerializeQuantized(Value.X, Ar, InInputQuantizationType);
+		break;
+
+	default:
+		Ar.SetError();
+		break;
+	}
+}
+
 void FModuleInputValue::DeltaNetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess, const FModuleInputValue& PreviousInputValue, EModuleInputQuantizationType InInputQuantizationType)
 {
 	bool bHasSamePreviousValue = Value == PreviousInputValue.Value;

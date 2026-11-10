@@ -90,6 +90,9 @@ struct FNetworkModularVehicleInputs : public FNetworkPhysicsData
 	/**  Serialize data function that will be used to transfer the struct across the network */
 	UE_API bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
 
+	/** The hash of the layout that the compact input relay encoding assumes: the quantization, the count, and per value the type and the flags */
+	static uint16 GetRelayLayoutHash(const FNetworkPhysicsData& Layout, uint8 QuantizationType);
+
 	/** Interpolate the data in between two inputs */
 	UE_API virtual void InterpolateData(const FNetworkPhysicsData& MinData, const FNetworkPhysicsData& MaxData) override;
 

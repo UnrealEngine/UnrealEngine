@@ -31,7 +31,8 @@ class FChaosModularVehicleEnginePlugin : public IChaosModularVehicleEnginePlugin
 				const UModularVehicleBaseComponent* VehicleComponent = Cast<UModularVehicleBaseComponent>(Component);
 				return VehicleComponent ? static_cast<uint8>(VehicleComponent->InputQuantizationType) : 0;
 			}
-			, /*bReplicateMovement*/ true);
+			, /*bReplicateMovement*/ true
+			, &FNetworkModularVehicleInputs::GetRelayLayoutHash);
 	}
 
 	virtual void ShutdownModule() override

@@ -210,7 +210,7 @@ public:
 	FModuleInputValue(MAxis2D InValue) : bHasValue(true), Value(InValue.X, InValue.Y, 0.f), ValueInt(0), ValueType(EModuleInputValueType::MAxis2D) {}
 	FModuleInputValue(MAxis3D InValue) : bHasValue(true), Value(InValue), ValueInt(0), ValueType(EModuleInputValueType::MAxis3D) {}
 
-	FModuleInputValue ReturnQuantized(EModuleInputQuantizationType InInputQuantizationType) const;
+	UE_API FModuleInputValue ReturnQuantized(EModuleInputQuantizationType InInputQuantizationType) const;
 
 	static void Quantize(double& InOutValue, EModuleInputQuantizationType InInputQuantizationType);
 	
@@ -339,6 +339,23 @@ public:
 	UE_API void Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess, EModuleInputQuantizationType InInputQuantizationType);
 	UE_API void NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess, EModuleInputQuantizationType InInputQuantizationType);
 	UE_API void DeltaNetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess,const FModuleInputValue& PreviousInputValue, EModuleInputQuantizationType InInputQuantizationType);
+
+	/**
+	 * The quantized payload of a non-zero value, without the type, flags and presence that Serialize writes, for a stream
+	 * whose reader knows them. The caller sets the type before a load. A Boolean writes nothing, because non-zero is true.
+	 */
+	UE_API void SerializeNonZeroPayload(FArchive& Ar, EModuleInputQuantizationType InInputQuantizationType);
+
+	/** Clears the value and keeps the type, the flags and the presence */
+	void SetZeroValue()
+	{
+		Value = FVector::ZeroVector;
+		ValueInt = 0;
+	}
+
+	/** Whether the value was set, which Serialize also sends */
+	bool HasValue() const { return bHasValue; }
+	void SetHasValue(const bool bInHasValue) { bHasValue = bInHasValue; }
 
 	UE_API void Set(const FModuleInputValue& In);
 

@@ -300,6 +300,7 @@ namespace UE::NetworkPhysics::SnapshotTests
 				Test.TestEqual(ValueWhat + TEXT(" decay"), ActualValues[Index].ShouldApplyInputDecay(), ExpectedValues[Index].ShouldApplyInputDecay());
 				Test.TestEqual(ValueWhat + TEXT(" inverse decay"), ActualValues[Index].ShouldInverseInputDecay(), ExpectedValues[Index].ShouldInverseInputDecay());
 				Test.TestEqual(ValueWhat + TEXT(" clear after consumed"), ActualValues[Index].ShouldClearAfterConsumed(), ExpectedValues[Index].ShouldClearAfterConsumed());
+				Test.TestEqual(ValueWhat + TEXT(" presence"), ActualValues[Index].HasValue(), ExpectedValues[Index].HasValue());
 				Test.TestEqual(ValueWhat + TEXT(" value"), GetExactValue(ActualValues[Index]), GetExactValue(QuantizedValues[Index]), /*Tolerance*/ 0.0);
 			}
 		}
@@ -788,11 +789,26 @@ namespace UE::NetworkPhysics::SnapshotTests
 		return Record;
 	}
 
-	/** How the reader of a relay sees each slot: the slot's type and generation */
+	/** One frame per entry, every entry the same input */
+	static TUniquePtr<Chaos::FBaseRewindHistory> MakeHeldInputHistory(const int32 FirstFrame, const int32 NumFrames, const double Throttle)
+	{
+		TUniquePtr<Chaos::FBaseRewindHistory> History = FInputsHelper().CreateUniqueRewindHistory(NumFrames);
+		for (int32 Index = 0; Index < NumFrames; ++Index)
+		{
+			FNetworkModularVehicleInputs Inputs = MakeInputs(FirstFrame + Index, Throttle, /*bBrake*/ true);
+			History->RecordData(FirstFrame + Index, &Inputs);
+		}
+		return History;
+	}
+
+	/** How one end of the relay sees each slot: the slot's type and the layout that the end assumes */
 	struct FRelayTestSlots
 	{
+		FNetworkModularVehicleInputs Layout = MakeInputs(0, 0.0, /*bBrake*/ false);
 		TMap<uint32, uint32> SlotTypes;
 		TMap<uint32, uint8> SlotGenerations;
+		/** False for a client that has received no snapshot input for the slots */
+		bool bHasLayout = true;
 
 		explicit FRelayTestSlots(const TArray<FInputRelayRecord>& Records)
 		{
@@ -813,16 +829,21 @@ namespace UE::NetworkPhysics::SnapshotTests
 			OutSlot.SlotGeneration = SlotGenerations.FindRef(SlotIndex);
 			OutSlot.TypeId = *TypeId;
 			OutSlot.QuantizationType = 0;
+			if (bHasLayout)
+			{
+				OutSlot.Layout = &Layout;
+				OutSlot.LayoutHash = GetInputRelayLayoutHash(*TypeId, 0, Layout);
+			}
 			return true;
 		}
 	};
 
 	/** Returns -1 when the write fails */
-	static int32 WriteInputRelay(TArray<FInputRelayRecord>& Records, const FRelayTestSlots& Slots, FWire& OutWire)
+	static int32 WriteInputRelay(TArray<FInputRelayRecord>& Records, const FRelayTestSlots& Slots, FWire& OutWire, const bool bCompact = true)
 	{
 		FNetBitWriter Writer(0);
 		const int32 Result = Private::SerializeInputRelayForTest(Writer, Records
-			, [&Slots](const uint32 SlotIndex, FInputRelaySlot& OutSlot) { return Slots.GetSlot(SlotIndex, OutSlot); });
+			, [&Slots](const uint32 SlotIndex, FInputRelaySlot& OutSlot) { return Slots.GetSlot(SlotIndex, OutSlot); }, bCompact);
 		OutWire.NumBits = Writer.GetNumBits();
 		OutWire.Bytes = TArray<uint8>(Writer.GetData(), static_cast<int32>(Writer.GetNumBytes()));
 		return Writer.IsError() ? -1 : Result;
@@ -846,35 +867,77 @@ bool FNetworkPhysicsInputRelayRoundTripTest::RunTest(const FString& Parameters)
 	using namespace UE::NetworkPhysics::SnapshotTests;
 
 	FScopedInputOnlyType InputOnlyType;
-	// Two types, the highest slot, and records with different first frames
+	// Two types with the same layout, the highest slot, and records whose frames start below and above the base frame
 	TArray<FInputRelayRecord> Server;
 	Server.Add(MakeRelayRecord(0, GetVehicleTypeId(), 10, { 0.25, 0.25, 1.0 }));
 	Server.Add(MakeRelayRecord(ANetworkPhysicsSnapshotReplicator::MaxSlots - 1, GetInputOnlyTypeId(), 20, { -1.0, 0.5 }));
 	Server.Add(MakeRelayRecord(5, GetVehicleTypeId(), 30, { 0.0 }));
 	const FRelayTestSlots Slots(Server);
 
-	FWire Wire;
-	TestEqual(TEXT("The write succeeds"), WriteInputRelay(Server, Slots, Wire), 0);
-	TArray<FInputRelayRecord> Client;
-	if (!TestEqual(TEXT("The read drops no record"), ReadInputRelay(Wire, Slots, Client), 0) || !TestEqual(TEXT("Record count"), Client.Num(), Server.Num()))
+	for (const bool bCompact : { true, false })
 	{
-		return false;
-	}
-	const int32 FirstFrames[] = { 10, 20, 30 };
-	for (int32 Index = 0; Index < Server.Num(); ++Index)
-	{
-		const FString What = FString::Printf(TEXT("Record %d"), Index);
-		TestEqual(What + TEXT(" slot"), Client[Index].SlotIndex, Server[Index].SlotIndex);
-		TestEqual(What + TEXT(" type"), Client[Index].TypeId, Server[Index].TypeId);
-		TestInputsEqual(*this, What, Server[Index].Inputs.Get(), Client[Index].Inputs.Get(), FirstFrames[Index], Server[Index].Inputs->GetHistorySize());
+		const FString Encoding = bCompact ? TEXT("Compact: ") : TEXT("Snapshot encoding: ");
+		FWire Wire;
+		TestEqual(Encoding + TEXT("the write succeeds"), WriteInputRelay(Server, Slots, Wire, bCompact), 0);
+		TArray<FInputRelayRecord> Client;
+		if (!TestEqual(Encoding + TEXT("the read drops no record"), ReadInputRelay(Wire, Slots, Client), 0)
+			|| !TestEqual(Encoding + TEXT("record count"), Client.Num(), Server.Num()))
+		{
+			return false;
+		}
+		const int32 FirstFrames[] = { 10, 20, 30 };
+		for (int32 Index = 0; Index < Server.Num(); ++Index)
+		{
+			const FString What = Encoding + FString::Printf(TEXT("record %d"), Index);
+			TestEqual(What + TEXT(" slot"), Client[Index].SlotIndex, Server[Index].SlotIndex);
+			TestEqual(What + TEXT(" type"), Client[Index].TypeId, Server[Index].TypeId);
+			TestInputsEqual(*this, What, Server[Index].Inputs.Get(), Client[Index].Inputs.Get(), FirstFrames[Index], Server[Index].Inputs->GetHistorySize());
+		}
 	}
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNetworkPhysicsInputRelayUnresolvedSlotTest, "System.Physics.NetworkPhysicsSnapshot.InputRelay.UnresolvedSlotDrops",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNetworkPhysicsInputRelayCompactTest, "System.Physics.NetworkPhysicsSnapshot.InputRelay.CompactSize",
 	UE::NetworkPhysics::SnapshotTests::TestFlags)
 
-bool FNetworkPhysicsInputRelayUnresolvedSlotTest::RunTest(const FString& Parameters)
+bool FNetworkPhysicsInputRelayCompactTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::NetworkPhysics;
+	using namespace UE::NetworkPhysics::SnapshotTests;
+
+	auto RecordBits = [this](const int32 NumFrames)
+	{
+		TArray<FInputRelayRecord> Records;
+		FInputRelayRecord& Record = Records.AddDefaulted_GetRef();
+		Record.SlotIndex = 4;
+		Record.TypeId = GetVehicleTypeId();
+		Record.Inputs = MakeHeldInputHistory(100, NumFrames, 0.5);
+		const FRelayTestSlots Slots(Records);
+		FWire Wire;
+		TestEqual(TEXT("The write succeeds"), WriteInputRelay(Records, Slots, Wire), 0);
+		TArray<FInputRelayRecord> Client;
+		TestEqual(TEXT("The read drops no record"), ReadInputRelay(Wire, Slots, Client), 0);
+		if (TestEqual(TEXT("Record count"), Client.Num(), 1))
+		{
+			TestInputsEqual(*this, FString::Printf(TEXT("%d held frames"), NumFrames), Records[0].Inputs.Get(), Client[0].Inputs.Get(), 100, NumFrames);
+		}
+		return Wire.NumBits;
+	};
+	const int64 OneFrame = RecordBits(1);
+	const int64 FourFrames = RecordBits(4);
+	// A held entry costs the compact bit, the +1 frame bit and the repeat bit
+	TestEqual(TEXT("Each held frame costs 3 bits"), FourFrames - OneFrame, int64(3 * 3) + 4);
+	// The layout is not on the wire. RPC: encoding 1, base frame 8, layout count 8, layout hash 16, record count 8. Record: slot
+	// 6, slot generation 2, length 8, history 1, compact 1, frame offset 10, Reverse and KeepAwake 2, presence 2 for the 2
+	// inputs, no flag differences 1, non-zero mask 3, a 16-bit throttle, and nothing for the true brake.
+	TestEqual(TEXT("A one-frame relay with its header"), OneFrame, int64(1 + 8 + 8 + 16 + 8 + 6 + 2 + 8 + 1 + 1 + 10 + 2 + 2 + 1 + 3 + 16));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNetworkPhysicsInputRelayLayoutTest, "System.Physics.NetworkPhysicsSnapshot.InputRelay.LayoutMismatchDrops",
+	UE::NetworkPhysics::SnapshotTests::TestFlags)
+
+bool FNetworkPhysicsInputRelayLayoutTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::NetworkPhysics;
 	using namespace UE::NetworkPhysics::SnapshotTests;
@@ -886,10 +949,44 @@ bool FNetworkPhysicsInputRelayUnresolvedSlotTest::RunTest(const FString& Paramet
 	FWire Wire;
 	TestEqual(TEXT("The write succeeds"), WriteInputRelay(Server, ServerSlots, Wire), 0);
 
+	// A reader whose layout has another decay flag
+	FRelayTestSlots OtherLayout(Server);
+	OtherLayout.Layout = MakeInputs(0, 0.0, /*bBrake*/ false, /*bThrottleDecay*/ false);
+	TArray<FInputRelayRecord> Client;
+	TestEqual(TEXT("A different layout drops every record"), ReadInputRelay(Wire, OtherLayout, Client), 2);
+	TestEqual(TEXT("No record is read"), Client.Num(), 0);
+
+	// The encoding of the snapshot carries the layout, so the reader's layout does not matter
+	FWire SnapshotEncodingWire;
+	TestEqual(TEXT("The write in the encoding of the snapshot succeeds"), WriteInputRelay(Server, ServerSlots, SnapshotEncodingWire, /*bCompact*/ false), 0);
+	Client.Reset();
+	TestEqual(TEXT("The encoding of the snapshot reads with a different layout"), ReadInputRelay(SnapshotEncodingWire, OtherLayout, Client), 0);
+	TestEqual(TEXT("Both records are read"), Client.Num(), 2);
+	TestTrue(FString::Printf(TEXT("The compact relay is smaller (%lld against %lld bits)"), Wire.NumBits, SnapshotEncodingWire.NumBits), Wire.NumBits < SnapshotEncodingWire.NumBits);
+
+	// A reader without a layout drops the compact records and reads the encoding of the snapshot
+	FRelayTestSlots NoLayout(Server);
+	NoLayout.bHasLayout = false;
+	Client.Reset();
+	TestEqual(TEXT("A reader without a layout drops every compact record"), ReadInputRelay(Wire, NoLayout, Client), 2);
+	Client.Reset();
+	TestEqual(TEXT("A reader without a layout reads the encoding of the snapshot"), ReadInputRelay(SnapshotEncodingWire, NoLayout, Client), 0);
+	TestEqual(TEXT("Both records are read without a layout"), Client.Num(), 2);
+
+	// The presence is not part of the layout, because it changes during play
+	FRelayTestSlots OtherPresence(Server);
+	OtherPresence.Layout.VehicleInputs.Container.AccessInputValues()[1].SetHasValue(false);
+	Client.Reset();
+	TestEqual(TEXT("A layout with another presence drops no record"), ReadInputRelay(Wire, OtherPresence, Client), 0);
+	if (TestEqual(TEXT("Both records are read with another presence"), Client.Num(), 2))
+	{
+		TestInputsEqual(*this, TEXT("Other presence"), Server[0].Inputs.Get(), Client[0].Inputs.Get(), 10, 2);
+	}
+
 	// A reader that cannot resolve the second slot keeps the first record
 	FRelayTestSlots MissingSlot(Server);
 	MissingSlot.SlotTypes.Remove(2);
-	TArray<FInputRelayRecord> Client;
+	Client.Reset();
 	TestEqual(TEXT("An unresolved slot drops its record"), ReadInputRelay(Wire, MissingSlot, Client), 1);
 	if (TestEqual(TEXT("The record before it is read"), Client.Num(), 1))
 	{
@@ -934,6 +1031,76 @@ bool FNetworkPhysicsInputRelaySlotGenerationTest::RunTest(const FString& Paramet
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNetworkPhysicsInputRelayFlagChangeTest, "System.Physics.NetworkPhysicsSnapshot.InputRelay.FlagChange",
+	UE::NetworkPhysics::SnapshotTests::TestFlags)
+
+bool FNetworkPhysicsInputRelayFlagChangeTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::NetworkPhysics;
+	using namespace UE::NetworkPhysics::SnapshotTests;
+
+	// The middle entry's flags differ from the layout and from the entry before it, so it and the entry after it carry
+	// flag differences
+	TArray<FInputRelayRecord> Server;
+	FInputRelayRecord& Record = Server.AddDefaulted_GetRef();
+	Record.SlotIndex = 3;
+	Record.TypeId = GetVehicleTypeId();
+	Record.Inputs = FInputsHelper().CreateUniqueRewindHistory(3);
+	const bool BrakeFlags[] = { false, true, false };
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		FNetworkModularVehicleInputs Inputs = MakeInputs(20 + Index, 0.25 * Index, /*bBrake*/ true, /*bThrottleDecay*/ true, BrakeFlags[Index]);
+		Record.Inputs->RecordData(20 + Index, &Inputs);
+	}
+	const FRelayTestSlots Slots(Server);
+	FWire Wire;
+	TestEqual(TEXT("The write succeeds"), WriteInputRelay(Server, Slots, Wire), 0);
+	TArray<FInputRelayRecord> Client;
+	TestEqual(TEXT("The read drops no record"), ReadInputRelay(Wire, Slots, Client), 0);
+	if (TestEqual(TEXT("Record count"), Client.Num(), 1))
+	{
+		TestInputsEqual(*this, TEXT("Flag change"), Server[0].Inputs.Get(), Client[0].Inputs.Get(), 20, 3);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNetworkPhysicsInputRelayPresenceChangeTest, "System.Physics.NetworkPhysicsSnapshot.InputRelay.PresenceChange",
+	UE::NetworkPhysics::SnapshotTests::TestFlags)
+
+bool FNetworkPhysicsInputRelayPresenceChangeTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::NetworkPhysics;
+	using namespace UE::NetworkPhysics::SnapshotTests;
+
+	// A consume-once brake that the first and the last entry clear, as ClearConsumedInputs does, against a reader whose
+	// layout has the brake present
+	TArray<FInputRelayRecord> Server;
+	FInputRelayRecord& Record = Server.AddDefaulted_GetRef();
+	Record.SlotIndex = 6;
+	Record.TypeId = GetVehicleTypeId();
+	Record.Inputs = FInputsHelper().CreateUniqueRewindHistory(3);
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		FNetworkModularVehicleInputs Inputs = MakeInputs(40 + Index, 0.5, /*bBrake*/ true, /*bThrottleDecay*/ true, /*bBrakeFlags*/ true);
+		if (Index != 1)
+		{
+			Inputs.VehicleInputs.Container.AccessInputValues()[1].Reset();
+		}
+		Record.Inputs->RecordData(40 + Index, &Inputs);
+	}
+	FRelayTestSlots Slots(Server);
+	Slots.Layout = MakeInputs(0, 0.0, /*bBrake*/ true, /*bThrottleDecay*/ true, /*bBrakeFlags*/ true);
+	FWire Wire;
+	TestEqual(TEXT("The write succeeds"), WriteInputRelay(Server, Slots, Wire), 0);
+	TArray<FInputRelayRecord> Client;
+	TestEqual(TEXT("The read drops no record"), ReadInputRelay(Wire, Slots, Client), 0);
+	if (TestEqual(TEXT("Record count"), Client.Num(), 1))
+	{
+		TestInputsEqual(*this, TEXT("Presence change"), Server[0].Inputs.Get(), Client[0].Inputs.Get(), 40, 3);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNetworkPhysicsInputRelayEmptyTest, "System.Physics.NetworkPhysicsSnapshot.InputRelay.Empty",
 	UE::NetworkPhysics::SnapshotTests::TestFlags)
 
@@ -971,11 +1138,35 @@ bool FNetworkPhysicsInputRelayCorruptTest::RunTest(const FString& Parameters)
 		bOutReaderError = Reader.IsError();
 		return NumDropped;
 	};
+	auto WriteHeader = [](FNetBitWriter& Writer, uint32 NumLayouts, uint32 NumRecords)
+	{
+		bool bCompact = true;
+		Writer.SerializeBits(&bCompact, 1);
+		uint32 BaseFrame = 10;
+		Writer.SerializeIntPacked(BaseFrame);
+		Writer.SerializeIntPacked(NumLayouts);
+		for (uint32 Index = 0; Index < NumLayouts; ++Index)
+		{
+			uint32 LayoutHash = 0x1234;
+			Writer.SerializeBits(&LayoutHash, 16);
+		}
+		Writer.SerializeIntPacked(NumRecords);
+	};
+
+	{
+		// A record without a layout table
+		FNetBitWriter Writer(0);
+		WriteHeader(Writer, 0, 1);
+		TArray<FInputRelayRecord> Records;
+		bool bReaderError = false;
+		TestTrue(TEXT("A record without layouts is dropped"), ReadStream(Writer, Records, bReaderError) > 0);
+		TestTrue(TEXT("A record without layouts sets the reader error"), bReaderError);
+		TestEqual(TEXT("A failed read has no records"), Records.Num(), 0);
+	}
 	{
 		// A slot that the reader cannot resolve, with an empty record
 		FNetBitWriter Writer(0);
-		uint32 NumRecords = 1;
-		Writer.SerializeIntPacked(NumRecords);
+		WriteHeader(Writer, 1, 1);
 		uint32 SlotIndex = 3;
 		Writer.SerializeBits(&SlotIndex, 6);
 		uint32 SlotGeneration = 0;
@@ -990,8 +1181,7 @@ bool FNetworkPhysicsInputRelayCorruptTest::RunTest(const FString& Parameters)
 	{
 		// More records than the replicator has slots
 		FNetBitWriter Writer(0);
-		uint32 NumRecords = ANetworkPhysicsSnapshotReplicator::MaxSlots + 1;
-		Writer.SerializeIntPacked(NumRecords);
+		WriteHeader(Writer, 1, ANetworkPhysicsSnapshotReplicator::MaxSlots + 1);
 		TArray<FInputRelayRecord> Records;
 		bool bReaderError = false;
 		TestTrue(TEXT("Too many records are dropped"), ReadStream(Writer, Records, bReaderError) > 0);

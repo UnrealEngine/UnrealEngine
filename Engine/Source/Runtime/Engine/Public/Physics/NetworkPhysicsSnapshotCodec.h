@@ -7,6 +7,8 @@
 #include "CoreTypes.h"
 #include "Misc/CoreMiscDefines.h"
 
+struct FNetworkPhysicsData;
+
 namespace UE::NetworkPhysics
 {
 	/** The full serialization of one object */
@@ -34,6 +36,13 @@ namespace UE::NetworkPhysics
 		/** Server only: the caches of the record that is written and of its base record. Null when there is no cache. */
 		FSnapshotBitCache* RecordBitCache = nullptr;
 		FSnapshotBitCache* BaseBitCache = nullptr;
+		/**
+		 * Input relay: an input of the object's type whose layout both ends assume, so the data can leave the layout out.
+		 * The writer and the reader each use their own template, and the relay drops a record whose layout hashes differ.
+		 */
+		const FNetworkPhysicsData* RelayLayout = nullptr;
+		/** Input relay: the first frame of each record is an offset from this frame */
+		int32 RelayBaseFrame = 0;
 	};
 
 	ENGINE_API FSnapshotCodecContext& GetSnapshotCodecContext();
@@ -49,6 +58,8 @@ namespace UE::NetworkPhysics
 			Context.RecordBitCache = InRecordBitCache;
 			// The two caches must differ, because an add to one map can move the entries that the other lookup returned
 			Context.BaseBitCache = InBaseBitCache != InRecordBitCache ? InBaseBitCache : nullptr;
+			Context.RelayLayout = nullptr;
+			Context.RelayBaseFrame = 0;
 		}
 		~FScopedSnapshotCodec()
 		{

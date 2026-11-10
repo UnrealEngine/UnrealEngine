@@ -45,6 +45,11 @@ namespace UE::NetworkPhysics::SnapshotCVars
 	static FAutoConsoleVariableRef CVarInputRelay(TEXT("np2.Snapshot.InputRelay"), bInputRelay,
 		TEXT("Server, with np2.Snapshot.Enable: right after each receive pass, send the new remote inputs of all objects to each connection in one unreliable RPC, ")
 		TEXT("which leaves before the next replication update. The snapshot still sends the inputs, in case the RPC is lost."));
+
+	static bool bInputRelayCompact = true;
+	static FAutoConsoleVariableRef CVarInputRelayCompact(TEXT("np2.Snapshot.InputRelayCompact"), bInputRelayCompact,
+		TEXT("Server, with np2.Snapshot.InputRelay: relay the inputs of a type that has a layout hash without their layout, and only their non-zero or changed values. ")
+		TEXT("Off relays the encoding of the snapshot. Clients read both."));
 }
 
 namespace UE::NetworkPhysics
@@ -57,6 +62,7 @@ namespace UE::NetworkPhysics
 			TUniquePtr<FNetworkPhysicsDataHelper> InputHelper;
 			TFunction<uint8(const UActorComponent*)> GetQuantizationType;
 			bool bReplicateMovement = false;
+			TFunction<uint16(const FNetworkPhysicsData& Layout, uint8 QuantizationType)> GetInputLayoutHash;
 		};
 
 		// Written at module startup, read during serialization
@@ -389,6 +395,7 @@ namespace UE::NetworkPhysics
 		{
 			uint32 SlotIndex = 0;
 			uint8 SlotGeneration = 0;
+			uint16 LayoutHash = 0;
 			/** The parent connection of the object's owner, which does not receive the object's inputs */
 			uint32 OwnerConnectionId = 0;
 			FSnapshotBits InputBits;
@@ -399,22 +406,40 @@ namespace UE::NetworkPhysics
 		/** A relay RPC larger than this is split, so that each RPC fits in one packet with other data */
 		static constexpr int64 MaxInputRelayBits = 4096;
 
-		/** The packed record count at the start of a relay RPC, at most */
-		static constexpr int64 MaxInputRelayHeaderBits = 8;
+		/** The encoding bit, the packed base frame and the counts at the start of a relay RPC, at most */
+		static constexpr int64 MaxInputRelayHeaderBits = 1 + 40 + 8 + 8;
 
-		/** The bits that a record can add to a relay: slot, slot generation and length */
+		/** The bits that a record can add to a relay: slot, slot generation, layout index, length, and a new layout table entry */
 		static int64 GetMaxInputRelayRecordBits(const FInputRelayRecordBits& Record)
 		{
-			return Record.InputBits.NumBits + InputRelaySlotIndexBits + ANetworkPhysicsSnapshotReplicator::SlotGenerationBits + 16;
+			return Record.InputBits.NumBits + InputRelaySlotIndexBits + ANetworkPhysicsSnapshotReplicator::SlotGenerationBits + 8 + 16 + 16;
 		}
 
-		/** Serializes the inputs of one relay record in the encoding of the snapshot */
+		static uint32 GetInputRelayLayoutIndexBits(const uint32 NumLayouts)
+		{
+			return NumLayouts > 1 ? FMath::CeilLogTwo(NumLayouts) : 0U;
+		}
+
+		static uint16 ComputeInputRelayLayoutHash(const FSnapshotTypeEntry& Type, const uint8 QuantizationType, const FNetworkPhysicsData& Layout)
+		{
+			return Type.GetInputLayoutHash ? Type.GetInputLayoutHash(Layout, QuantizationType) : 0;
+		}
+
+		/**
+		 * Serializes the inputs of one relay record. With a Layout, the compact encoding leaves out the layout, which both ends
+		 * take from Layout: the first entry's frame is an offset from BaseFrame, and each later entry deltas against the entry
+		 * before it. Without a Layout, the record has the encoding of the snapshot.
+		 */
 		static bool WriteInputRelayInputs(TUniquePtr<Chaos::FBaseRewindHistory>& Inputs, const FSnapshotTypeEntry& Type, const uint8 QuantizationType
-			, FInputRelayRecordBits& OutRecord)
+			, const FNetworkPhysicsData* Layout, const int32 BaseFrame, FInputRelayRecordBits& OutRecord)
 		{
 			FNetBitWriter Writer(0);
 			{
 				FScopedSnapshotCodec CodecScope(QuantizationType);
+				FSnapshotCodecContext& Codec = GetSnapshotCodecContext();
+				// A type without a layout hash relays the encoding of the snapshot
+				Codec.RelayLayout = Type.GetInputLayoutHash ? Layout : nullptr;
+				Codec.RelayBaseFrame = BaseFrame;
 				SerializeHistory(Writer, Inputs, *Type.InputHelper, nullptr);
 			}
 			if (Writer.IsError() || Writer.GetNumBits() == 0)
@@ -431,17 +456,44 @@ namespace UE::NetworkPhysics
 			return true;
 		}
 
-		/** Writes one relay RPC: the record count, then the slot and inputs of each record. The reader takes each record's type from the object in the slot. */
-		static void WriteInputRelay(FArchive& Ar, TConstArrayView<const FInputRelayRecordBits*> Records)
+		/**
+		 * Writes one relay RPC: the encoding bit, then for the compact encoding the base frame and a table of the record layout
+		 * hashes, then the slot, layout and inputs of each record. The reader takes each record's type from the object in the slot.
+		 */
+		static void WriteInputRelay(FArchive& Ar, bool bCompact, const int32 BaseFrame, TConstArrayView<const FInputRelayRecordBits*> Records)
 		{
+			Ar.SerializeBits(&bCompact, 1);
+			TArray<uint16, TInlineAllocator<4>> Layouts;
+			if (bCompact)
+			{
+				uint32 BaseFrameValue = static_cast<uint32>(FMath::Max(BaseFrame, 0));
+				Ar.SerializeIntPacked(BaseFrameValue);
+				for (const FInputRelayRecordBits* Record : Records)
+				{
+					Layouts.AddUnique(Record->LayoutHash);
+				}
+				uint32 NumLayouts = Layouts.Num();
+				Ar.SerializeIntPacked(NumLayouts);
+				for (const uint16 LayoutHash : Layouts)
+				{
+					uint32 Value = LayoutHash;
+					Ar.SerializeBits(&Value, 16);
+				}
+			}
 			uint32 NumRecords = Records.Num();
 			Ar.SerializeIntPacked(NumRecords);
+			const uint32 NumLayoutIndexBits = GetInputRelayLayoutIndexBits(Layouts.Num());
 			for (const FInputRelayRecordBits* Record : Records)
 			{
 				uint32 SlotIndex = Record->SlotIndex;
 				Ar.SerializeBits(&SlotIndex, InputRelaySlotIndexBits);
 				uint32 SlotGeneration = Record->SlotGeneration;
 				Ar.SerializeBits(&SlotGeneration, ANetworkPhysicsSnapshotReplicator::SlotGenerationBits);
+				if (NumLayoutIndexBits > 0)
+				{
+					uint32 LayoutIndex = static_cast<uint32>(Layouts.IndexOfByKey(Record->LayoutHash));
+					Ar.SerializeBits(&LayoutIndex, NumLayoutIndexBits);
+				}
 				// The length lets a reader that cannot decode one record skip it and read the records after it
 				uint32 NumBits = static_cast<uint32>(Record->InputBits.NumBits);
 				Ar.SerializeIntPacked(NumBits);
@@ -451,18 +503,42 @@ namespace UE::NetworkPhysics
 
 		/**
 		 * Reads one relay RPC. GetSlot returns the reader's view of a slot. The read skips a record whose slot it cannot
-		 * resolve or that fails to decode. Returns the number of records that the read dropped.
+		 * resolve, whose layout hash differs from the reader's, or that fails to decode. Returns the number of records that
+		 * the read dropped.
 		 */
 		static int32 ReadInputRelay(FArchive& Ar, TFunctionRef<bool(uint32 SlotIndex, FInputRelaySlot& OutSlot)> GetSlot, TArray<FInputRelayRecord>& OutRecords)
 		{
 			OutRecords.Reset();
-			uint32 NumRecords = 0;
-			Ar.SerializeIntPacked(NumRecords);
-			if (NumRecords > ANetworkPhysicsSnapshotReplicator::MaxSlots || Ar.IsError())
+			bool bCompact = false;
+			Ar.SerializeBits(&bCompact, 1);
+			uint32 BaseFrame = 0;
+			uint32 NumLayouts = 0;
+			if (bCompact)
+			{
+				Ar.SerializeIntPacked(BaseFrame);
+				Ar.SerializeIntPacked(NumLayouts);
+			}
+			if (NumLayouts > ANetworkPhysicsSnapshotReplicator::MaxSlots || Ar.IsError())
 			{
 				Ar.SetError();
 				return 1;
 			}
+			TArray<uint16, TInlineAllocator<4>> Layouts;
+			Layouts.SetNum(NumLayouts);
+			for (uint16& LayoutHash : Layouts)
+			{
+				uint32 Value = 0;
+				Ar.SerializeBits(&Value, 16);
+				LayoutHash = static_cast<uint16>(Value);
+			}
+			uint32 NumRecords = 0;
+			Ar.SerializeIntPacked(NumRecords);
+			if (NumRecords > ANetworkPhysicsSnapshotReplicator::MaxSlots || (bCompact && NumRecords > 0 && NumLayouts == 0) || Ar.IsError())
+			{
+				Ar.SetError();
+				return 1;
+			}
+			const uint32 NumLayoutIndexBits = GetInputRelayLayoutIndexBits(NumLayouts);
 			int32 NumDropped = 0;
 			for (uint32 Index = 0; Index < NumRecords; ++Index)
 			{
@@ -470,6 +546,11 @@ namespace UE::NetworkPhysics
 				Ar.SerializeBits(&SlotIndex, InputRelaySlotIndexBits);
 				uint32 SlotGeneration = 0;
 				Ar.SerializeBits(&SlotGeneration, ANetworkPhysicsSnapshotReplicator::SlotGenerationBits);
+				uint32 LayoutIndex = 0;
+				if (NumLayoutIndexBits > 0)
+				{
+					Ar.SerializeBits(&LayoutIndex, NumLayoutIndexBits);
+				}
 				uint32 NumBits = 0;
 				Ar.SerializeIntPacked(NumBits);
 				if (Ar.IsError() || NumBits > static_cast<uint32>(MaxInputRelayBits))
@@ -490,6 +571,12 @@ namespace UE::NetworkPhysics
 				if (GetSlot(SlotIndex, Slot) && Slot.SlotGeneration == SlotGeneration)
 				{
 					Type = FindSnapshotType(Slot.TypeId);
+					// Only the compact encoding of a type with a layout hash leaves the layout out of the record
+					if (bCompact && Type && Type->GetInputLayoutHash
+						&& !(LayoutIndex < NumLayouts && Slot.Layout && Slot.LayoutHash == Layouts[LayoutIndex]))
+					{
+						Type = nullptr;
+					}
 				}
 				if (!Type || !Type->InputHelper)
 				{
@@ -504,6 +591,9 @@ namespace UE::NetworkPhysics
 				FNetBitReader RecordReader(nullptr, RecordBytes.GetData(), NumBits);
 				{
 					FScopedSnapshotCodec CodecScope(Slot.QuantizationType);
+					FSnapshotCodecContext& Codec = GetSnapshotCodecContext();
+					Codec.RelayLayout = (bCompact && Type->GetInputLayoutHash) ? Slot.Layout : nullptr;
+					Codec.RelayBaseFrame = static_cast<int32>(BaseFrame);
 					SerializeHistory(RecordReader, Record.Inputs, *Type->InputHelper, nullptr);
 				}
 				if (RecordReader.IsError() || RecordReader.GetBitsLeft() != 0)
@@ -519,7 +609,8 @@ namespace UE::NetworkPhysics
 
 	void RegisterSnapshotDataType(const FString& StatesTypeName, const FString& InputsTypeName
 		, TUniquePtr<FNetworkPhysicsDataHelper>&& StateHelper, TUniquePtr<FNetworkPhysicsDataHelper>&& InputHelper
-		, TFunction<uint8(const UActorComponent*)>&& GetQuantizationType, const bool bReplicateMovement)
+		, TFunction<uint8(const UActorComponent*)>&& GetQuantizationType, const bool bReplicateMovement
+		, TFunction<uint16(const FNetworkPhysicsData& Layout, uint8 QuantizationType)>&& GetInputLayoutHash)
 	{
 		const uint32 TypeId = GetSnapshotTypeId(StatesTypeName, InputsTypeName);
 		ensureMsgf(!Private::GetSnapshotTypeRegistry().Contains(TypeId), TEXT("Snapshot data type %s / %s is registered twice, or its type ID collides with another type"), *StatesTypeName, *InputsTypeName);
@@ -528,6 +619,7 @@ namespace UE::NetworkPhysics
 		Entry.InputHelper = MoveTemp(InputHelper);
 		Entry.GetQuantizationType = MoveTemp(GetQuantizationType);
 		Entry.bReplicateMovement = bReplicateMovement;
+		Entry.GetInputLayoutHash = MoveTemp(GetInputLayoutHash);
 	}
 
 	void UnregisterSnapshotDataType(const FString& StatesTypeName, const FString& InputsTypeName)
@@ -561,6 +653,12 @@ namespace UE::NetworkPhysics
 		return SnapshotCVars::bEnable && SnapshotCVars::bInputRelay;
 	}
 
+	uint16 GetInputRelayLayoutHash(const uint32 TypeId, const uint8 QuantizationType, const FNetworkPhysicsData& Layout)
+	{
+		const Private::FSnapshotTypeEntry* Type = Private::FindSnapshotType(TypeId);
+		return (Type && Type->InputHelper) ? Private::ComputeInputRelayLayoutHash(*Type, QuantizationType, Layout) : 0;
+	}
+
 #if WITH_DEV_AUTOMATION_TESTS
 	bool Private::SerializeSnapshotForTest(FArchive& Ar, FSnapshotPayload& Payload, FSnapshotPayload* Base, const uint32 ConnectionId)
 	{
@@ -568,31 +666,44 @@ namespace UE::NetworkPhysics
 		return SerializeSnapshot(Ar, Payload, Base, ConnectionId);
 	}
 
-	int32 Private::SerializeInputRelayForTest(FArchive& Ar, TArray<FInputRelayRecord>& Records, TFunctionRef<bool(uint32 SlotIndex, FInputRelaySlot& OutSlot)> GetSlot)
+	int32 Private::SerializeInputRelayForTest(FArchive& Ar, TArray<FInputRelayRecord>& Records, TFunctionRef<bool(uint32 SlotIndex, FInputRelaySlot& OutSlot)> GetSlot
+		, const bool bCompact)
 	{
 		FScopeLock Lock(&SnapshotSerializationLock);
 		if (Ar.IsLoading())
 		{
 			return ReadInputRelay(Ar, GetSlot, Records);
 		}
+		int32 BaseFrame = MAX_int32;
+		for (const FInputRelayRecord& Record : Records)
+		{
+			if (Record.Inputs && Record.Inputs->HasDataInHistory())
+			{
+				BaseFrame = FMath::Min(BaseFrame, Record.Inputs->GetEarliestFrame());
+			}
+		}
+		BaseFrame = Records.IsEmpty() ? 0 : FMath::Max(BaseFrame, 0);
 		TArray<FInputRelayRecordBits> RecordBits;
 		for (FInputRelayRecord& Record : Records)
 		{
 			const FSnapshotTypeEntry* Type = FindSnapshotType(Record.TypeId);
+			FInputRelaySlot Slot;
 			FInputRelayRecordBits& Bits = RecordBits.AddDefaulted_GetRef();
 			Bits.SlotIndex = Record.SlotIndex;
 			Bits.SlotGeneration = Record.SlotGeneration;
-			if (!Type || !Type->InputHelper || !Record.Inputs || !WriteInputRelayInputs(Record.Inputs, *Type, Record.QuantizationType, Bits))
+			if (!Type || !Type->InputHelper || !Record.Inputs || !GetSlot(Record.SlotIndex, Slot) || (bCompact && !Slot.Layout)
+				|| !WriteInputRelayInputs(Record.Inputs, *Type, Record.QuantizationType, bCompact ? Slot.Layout : nullptr, BaseFrame, Bits))
 			{
 				return -1;
 			}
+			Bits.LayoutHash = bCompact ? ComputeInputRelayLayoutHash(*Type, Record.QuantizationType, *Slot.Layout) : 0;
 		}
 		TArray<const FInputRelayRecordBits*> RecordPointers;
 		for (const FInputRelayRecordBits& Bits : RecordBits)
 		{
 			RecordPointers.Add(&Bits);
 		}
-		WriteInputRelay(Ar, RecordPointers);
+		WriteInputRelay(Ar, bCompact, BaseFrame, RecordPointers);
 		return Ar.IsError() ? -1 : 0;
 	}
 #endif
@@ -857,10 +968,10 @@ bool FNetworkPhysicsInputRelay::NetSerialize(FArchive& Ar, UPackageMap* Map, boo
 		}
 		else
 		{
-			// Base frame 0, no layouts and no records, for the default parameters
+			// The encoding of the snapshot and no records, for the default parameters
+			bool bCompact = false;
+			Ar.SerializeBits(&bCompact, 1);
 			uint32 Zero = 0;
-			Ar.SerializeIntPacked(Zero);
-			Ar.SerializeIntPacked(Zero);
 			Ar.SerializeIntPacked(Zero);
 		}
 		return true;
@@ -883,6 +994,15 @@ bool FNetworkPhysicsInputRelay::NetSerialize(FArchive& Ar, UPackageMap* Map, boo
 	Payload = MoveTemp(ReadPayload);
 	return true;
 }
+
+/** Client: the layout that the input relay assumes for one slot, from the newest snapshot input of the slot */
+struct FNetworkPhysicsInputRelayLayout
+{
+	/** The snapshot that the layout was last checked against; the reference keeps its address unique */
+	TRefCountPtr<UE::NetworkPhysics::FSnapshotPayload> CheckedPayload;
+	TUniquePtr<FNetworkPhysicsPayload> Layout;
+	UE::NetworkPhysics::FInputRelaySlot Slot;
+};
 
 namespace UE::NetworkPhysics::Private
 {
@@ -949,6 +1069,7 @@ void ANetworkPhysicsSnapshotReplicator::EndPlay(const EEndPlayReason::Type EndPl
 		PostTickDispatchHandle.Reset();
 	}
 	PendingInputRelays.Reset();
+	InputRelayLayouts.Reset();
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -985,11 +1106,25 @@ void ANetworkPhysicsSnapshotReplicator::SendInputRelays()
 	{
 		return;
 	}
+	const bool bCompact = SnapshotCVars::bInputRelayCompact;
 
-	// Each object's inputs are serialized once, then copied into the relay of each connection
+	// Each object's inputs are serialized once, then copied into the relay of each connection. The serialization needs the
+	// flush's base frame, so a first pass collects the objects and their layouts.
+	struct FPendingRelay
+	{
+		UNetworkPhysicsComponent* Component = nullptr;
+		const FSnapshotTypeEntry* Type = nullptr;
+		int32 SlotIndex = INDEX_NONE;
+		uint8 QuantizationType = 0;
+		uint32 OwnerConnectionId = 0;
+		TUniquePtr<FNetworkPhysicsPayload> Layout;
+	};
+	TArray<FPendingRelay, TInlineAllocator<16>> Relays;
 	TArray<FInputRelayRecordBits, TInlineAllocator<16>> Records;
+	int32 RelayBaseFrame = 0;
 	{
 		FScopeLock Lock(&SnapshotSerializationLock);
+		int32 BaseFrame = MAX_int32;
 		for (const TWeakObjectPtr<UNetworkPhysicsComponent>& WeakComponent : Pending)
 		{
 			UNetworkPhysicsComponent* Component = WeakComponent.Get();
@@ -1004,17 +1139,38 @@ void ANetworkPhysicsSnapshotReplicator::SendInputRelays()
 			{
 				continue;
 			}
-			FInputRelayRecordBits& Record = Records.AddDefaulted_GetRef();
-			Record.SlotIndex = static_cast<uint32>(SlotIndex);
-			Record.SlotGeneration = GetSlotGeneration(Record.SlotIndex);
+			// The newest input gives the layout; the client takes its layout from the newest snapshot input of the slot
+			TUniquePtr<FNetworkPhysicsPayload> Layout = ExtractLatest(*Type->InputHelper, Component->RelayInputs.Get());
+			if (!Layout)
+			{
+				continue;
+			}
+			FPendingRelay& Relay = Relays.AddDefaulted_GetRef();
+			Relay.Component = Component;
+			Relay.Type = Type;
+			Relay.SlotIndex = SlotIndex;
+			Relay.QuantizationType = Type->GetQuantizationType ? Type->GetQuantizationType(Component->ActorComponent.Get()) : 0;
 			if (const UNetConnection* Connection = ComponentOwner->GetNetConnection())
 			{
-				Record.OwnerConnectionId = Connection->GetConnectionHandle().GetParentConnectionId();
+				Relay.OwnerConnectionId = Connection->GetConnectionHandle().GetParentConnectionId();
 			}
-			const uint8 QuantizationType = Type->GetQuantizationType ? Type->GetQuantizationType(Component->ActorComponent.Get()) : 0;
-			if (!WriteInputRelayInputs(Component->RelayInputs, *Type, QuantizationType, Record))
+			Relay.Layout = MoveTemp(Layout);
+			BaseFrame = FMath::Min(BaseFrame, Component->RelayInputs->GetEarliestFrame());
+		}
+		RelayBaseFrame = FMath::Max(BaseFrame, 0);
+
+		for (FPendingRelay& Relay : Relays)
+		{
+			UNetworkPhysicsComponent* Component = Relay.Component;
+			const FNetworkPhysicsData& Layout = *static_cast<const FNetworkPhysicsData*>(Relay.Layout.Get());
+			FInputRelayRecordBits& Record = Records.AddDefaulted_GetRef();
+			Record.SlotIndex = static_cast<uint32>(Relay.SlotIndex);
+			Record.SlotGeneration = GetSlotGeneration(Record.SlotIndex);
+			Record.OwnerConnectionId = Relay.OwnerConnectionId;
+			Record.LayoutHash = bCompact ? ComputeInputRelayLayoutHash(*Relay.Type, Relay.QuantizationType, Layout) : 0;
+			if (!WriteInputRelayInputs(Component->RelayInputs, *Relay.Type, Relay.QuantizationType, bCompact ? &Layout : nullptr, RelayBaseFrame, Record))
 			{
-				UE_LOGF(LogNetworkPhysicsSnapshot, Error, "Failed to write the input relay for slot %d", SlotIndex);
+				UE_LOGF(LogNetworkPhysicsSnapshot, Error, "Failed to write the input relay for slot %d", Relay.SlotIndex);
 				Records.Pop();
 				continue;
 			}
@@ -1076,7 +1232,7 @@ void ANetworkPhysicsSnapshotReplicator::SendInputRelays()
 			}
 
 			FNetBitWriter Writer(0);
-			WriteInputRelay(Writer, MakeArrayView(ConnectionRecords.GetData() + Start, End - Start));
+			WriteInputRelay(Writer, bCompact, RelayBaseFrame, MakeArrayView(ConnectionRecords.GetData() + Start, End - Start));
 			Start = End;
 
 			if (NumQueuedForConnection >= MaxQueuedRelays)
@@ -1126,8 +1282,8 @@ void ANetworkPhysicsSnapshotReplicator::MulticastReceiveInputRelay_Implementatio
 				return GetInputRelaySlot(SlotIndex, OutSlot);
 			}, Records);
 	}
-	// A record is dropped while this client has an older object in the slot, or when it fails to decode. The snapshot still
-	// delivers those inputs.
+	// A record is dropped while this client has no snapshot input for the slot, or when its layout differs from the
+	// server's. The snapshot still delivers those inputs.
 	CSV_CUSTOM_STAT(NetworkPhysicsSnapshot, InputRelayDropped, NumDropped, ECsvCustomStatOp::Accumulate);
 	for (UE::NetworkPhysics::FInputRelayRecord& Record : Records)
 	{
@@ -1141,18 +1297,58 @@ void ANetworkPhysicsSnapshotReplicator::MulticastReceiveInputRelay_Implementatio
 	}
 }
 
-bool ANetworkPhysicsSnapshotReplicator::GetInputRelaySlot(const uint32 SlotIndex, UE::NetworkPhysics::FInputRelaySlot& OutSlot) const
+bool ANetworkPhysicsSnapshotReplicator::GetInputRelaySlot(const uint32 SlotIndex, UE::NetworkPhysics::FInputRelaySlot& OutSlot)
 {
 	using namespace UE::NetworkPhysics;
-	const UNetworkPhysicsComponent* Component = Slots.IsValidIndex(SlotIndex) ? Slots[SlotIndex].Get() : nullptr;
+	UNetworkPhysicsComponent* Component = Slots.IsValidIndex(SlotIndex) ? Slots[SlotIndex].Get() : nullptr;
 	const Private::FSnapshotTypeEntry* Type = IsValid(Component) ? Private::FindSnapshotType(Component->SnapshotTypeId) : nullptr;
 	if (!Type || !Type->InputHelper)
 	{
 		return false;
 	}
-	OutSlot.SlotGeneration = GetSlotGeneration(SlotIndex);
+
+	TSharedPtr<FNetworkPhysicsInputRelayLayout>& Entry = InputRelayLayouts.FindOrAdd(SlotIndex);
+	const uint8 SlotGeneration = GetSlotGeneration(SlotIndex);
+	if (Entry.IsValid() && Entry->Slot.SlotGeneration != SlotGeneration)
+	{
+		// The layout of another object in the slot
+		Entry.Reset();
+	}
+	FSnapshotPayload* Current = Snapshot.Payload.GetReference();
+	if (!Entry.IsValid() || Entry->CheckedPayload.GetReference() != Current)
+	{
+		// A newer snapshot with inputs for the slot replaces the layout; one without keeps the layout of the older snapshot
+		FSnapshotRecord* Record = Private::FindRecord(Current, SlotIndex);
+		if (Record && Record->TypeId == Component->SnapshotTypeId && Record->Inputs.IsValid() && Record->Inputs->HasDataInHistory())
+		{
+			if (TUniquePtr<FNetworkPhysicsPayload> Layout = Private::ExtractLatest(*Type->InputHelper, Record->Inputs.Get()))
+			{
+				if (!Entry.IsValid())
+				{
+					Entry = MakeShared<FNetworkPhysicsInputRelayLayout>();
+				}
+				Entry->Layout = MoveTemp(Layout);
+				Entry->Slot.SlotGeneration = SlotGeneration;
+				Entry->Slot.TypeId = Component->SnapshotTypeId;
+				Entry->Slot.QuantizationType = Type->GetQuantizationType ? Type->GetQuantizationType(Component->ActorComponent.Get()) : 0;
+				Entry->Slot.Layout = static_cast<const FNetworkPhysicsData*>(Entry->Layout.Get());
+				Entry->Slot.LayoutHash = Private::ComputeInputRelayLayoutHash(*Type, Entry->Slot.QuantizationType, *Entry->Slot.Layout);
+			}
+		}
+		if (Entry.IsValid())
+		{
+			Entry->CheckedPayload = Current;
+		}
+	}
+	// A slot without a layout still reads the encoding of the snapshot, which carries the layout
+	OutSlot.SlotGeneration = SlotGeneration;
 	OutSlot.TypeId = Component->SnapshotTypeId;
 	OutSlot.QuantizationType = Type->GetQuantizationType ? Type->GetQuantizationType(Component->ActorComponent.Get()) : 0;
+	if (Entry.IsValid() && Entry->Slot.Layout && Entry->Slot.TypeId == Component->SnapshotTypeId)
+	{
+		OutSlot.Layout = Entry->Slot.Layout;
+		OutSlot.LayoutHash = Entry->Slot.LayoutHash;
+	}
 	return true;
 }
 

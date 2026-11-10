@@ -16,6 +16,7 @@
 class UActorComponent;
 class UNetworkPhysicsComponent;
 struct FNetworkPhysicsDataHelper;
+struct FNetworkPhysicsInputRelayLayout;
 
 namespace UE::NetworkPhysics
 {
@@ -68,10 +69,13 @@ namespace UE::NetworkPhysics
 	 * For a component that UNetworkPhysicsComponent::CreateInputHistory sets up, pass an empty StatesTypeName and a null StateHelper.
 	 * The data types' NetSerialize must work without a package map, and should delta against DeltaSourceData.
 	 * With bReplicateMovement the snapshot carries the owner's ReplicatedMovement, and the property is inactive for that actor.
+	 * GetInputLayoutHash returns the hash of an input's layout, which the input relay compares at both ends. A type without
+	 * it relays its inputs in the full encoding.
 	 */
 	ENGINE_API void RegisterSnapshotDataType(const FString& StatesTypeName, const FString& InputsTypeName
 		, TUniquePtr<FNetworkPhysicsDataHelper>&& StateHelper, TUniquePtr<FNetworkPhysicsDataHelper>&& InputHelper
-		, TFunction<uint8(const UActorComponent*)>&& GetQuantizationType, bool bReplicateMovement);
+		, TFunction<uint8(const UActorComponent*)>&& GetQuantizationType, bool bReplicateMovement
+		, TFunction<uint16(const FNetworkPhysicsData& Layout, uint8 QuantizationType)>&& GetInputLayoutHash = nullptr);
 
 	/** Call it at module shutdown in the module that registered the type, because the entry holds that module's code */
 	ENGINE_API void UnregisterSnapshotDataType(const FString& StatesTypeName, const FString& InputsTypeName);
@@ -104,14 +108,22 @@ namespace UE::NetworkPhysics
 		FSnapshotBits Bits;
 	};
 
-	/** How the reader of an input relay sees a slot: the object's type and its quantization */
+	/**
+	 * How one end of the input relay sees a slot: the object's type, its quantization, and an input whose layout the
+	 * relay assumes. The relay leaves the layout out, and a record whose layout hash differs from the reader's is dropped.
+	 */
 	struct FInputRelaySlot
 	{
 		/** A record with another generation was written for another object in this slot, and is dropped */
 		uint8 SlotGeneration = 0;
 		uint32 TypeId = 0;
 		uint8 QuantizationType = 0;
+		const FNetworkPhysicsData* Layout = nullptr;
+		uint16 LayoutHash = 0;
 	};
+
+	/** The hash of the layout of Layout, an input of type TypeId, or 0 for a type without GetInputLayoutHash */
+	ENGINE_API uint16 GetInputRelayLayoutHash(uint32 TypeId, uint8 QuantizationType, const FNetworkPhysicsData& Layout);
 
 #if WITH_DEV_AUTOMATION_TESTS
 	namespace Private
@@ -125,8 +137,10 @@ namespace UE::NetworkPhysics
 		/**
 		 * Test access: writes an input relay that holds Records, or reads one into Records. GetSlot returns false for a slot
 		 * that the reader cannot decode. Returns the number of records that the read dropped, or -1 when the write fails.
+		 * bCompact selects the encoding of a write, see np2.Snapshot.InputRelayCompact. A read takes it from the stream.
 		 */
-		ENGINE_API int32 SerializeInputRelayForTest(FArchive& Ar, TArray<FInputRelayRecord>& Records, TFunctionRef<bool(uint32 SlotIndex, FInputRelaySlot& OutSlot)> GetSlot);
+		ENGINE_API int32 SerializeInputRelayForTest(FArchive& Ar, TArray<FInputRelayRecord>& Records, TFunctionRef<bool(uint32 SlotIndex, FInputRelaySlot& OutSlot)> GetSlot
+			, bool bCompact = true);
 	}
 #endif
 }
@@ -217,13 +231,16 @@ private:
 
 	void BuildSnapshot();
 
-	/** Client: how the input relay decodes the record of a slot, or false while the slot has no object */
-	bool GetInputRelaySlot(uint32 SlotIndex, UE::NetworkPhysics::FInputRelaySlot& OutSlot) const;
+	/** Client: how the input relay sees a slot. The layout is from the newest snapshot input that the slot received, and is null before the first one. */
+	bool GetInputRelaySlot(uint32 SlotIndex, UE::NetworkPhysics::FInputRelaySlot& OutSlot);
 
 	uint8 GetSlotGeneration(uint32 SlotIndex) const;
 
 	TArray<TWeakObjectPtr<UNetworkPhysicsComponent>> PendingInputRelays;
 	FDelegateHandle PostTickDispatchHandle;
+
+	/** Client: the input relay layout of each slot, see GetInputRelaySlot */
+	TMap<uint32, TSharedPtr<FNetworkPhysicsInputRelayLayout>> InputRelayLayouts;
 
 	UPROPERTY(ReplicatedUsing = OnRep_Snapshot)
 	FNetworkPhysicsSnapshot Snapshot;

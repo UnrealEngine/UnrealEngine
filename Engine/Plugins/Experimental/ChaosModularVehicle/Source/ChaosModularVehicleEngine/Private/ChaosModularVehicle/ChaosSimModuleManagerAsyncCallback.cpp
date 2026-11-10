@@ -15,6 +15,7 @@
 #include "SimModule/ModuleFactoryRegister.h"
 #include "Chaos/ClusterUnionManager.h"
 #include "Chaos/PBDRigidsEvolutionGBF.h"
+#include "Misc/Crc.h"
 #include "Net/Core/NetBitArray.h"
 #include "Net/Iris/ReplicationSystem/StructNetTokenDataStoreHelper.h"
 #include "Physics/NetworkPhysicsSnapshotCodec.h"
@@ -241,6 +242,166 @@ namespace ChaosModularVehicleBatchDelta
 		}
 		return true;
 	}
+}
+
+/**
+ * The compact encoding of the input relay. Both ends assume the layout of a template input: the count, and per value
+ * the type and the flags. An entry carries only which values are non-zero or changed, and their payloads.
+ */
+namespace ChaosModularVehicleRelayCodec
+{
+	static TArray<FModuleInputValue>& GetValues(const FNetworkModularVehicleInputs& Inputs)
+	{
+		// The container has no const accessor; the callers only read
+		return const_cast<FNetworkModularVehicleInputs&>(Inputs).VehicleInputs.Container.AccessInputValues();
+	}
+
+	static bool HasLayoutOf(const FModuleInputValue& Value, const FModuleInputValue& LayoutValue, const bool bWithPresence)
+	{
+		return Value.GetValueType() == LayoutValue.GetValueType() && (!bWithPresence || Value.HasValue() == LayoutValue.HasValue())
+			&& ChaosModularVehicleBatchDelta::HasSameFlags(Value, LayoutValue);
+	}
+
+	/** The count and the types, which the compact encoding requires. The flags go out as differences. */
+	static bool HasSameTypes(const TArray<FModuleInputValue>& Values, const TArray<FModuleInputValue>& LayoutValues)
+	{
+		if (Values.Num() != LayoutValues.Num())
+		{
+			return false;
+		}
+		for (int32 Index = 0; Index < Values.Num(); ++Index)
+		{
+			if (Values[Index].GetValueType() != LayoutValues[Index].GetValueType())
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	static void SerializeIndexSet(FArchive& Ar, TArray<int32>& Indices, const int32 NumValues);
+
+	/**
+	 * Writes or reads the values whose flags, and with bWithPresence the presence, differ from Base: one bit when none
+	 * differ, else their indices and the bits of each. On load, Values holds a copy of Base and takes the differences.
+	 */
+	static void SerializeLayoutDifferences(FArchive& Ar, TArray<FModuleInputValue>& Values, const TArray<FModuleInputValue>& Base, const bool bWithPresence)
+	{
+		TArray<int32> Indices;
+		if (Ar.IsSaving())
+		{
+			for (int32 Index = 0; Index < Values.Num(); ++Index)
+			{
+				if (!HasLayoutOf(Values[Index], Base[Index], bWithPresence))
+				{
+					Indices.Add(Index);
+				}
+			}
+		}
+		bool bHasDifferences = !Indices.IsEmpty();
+		Ar.SerializeBits(&bHasDifferences, 1);
+		if (!bHasDifferences)
+		{
+			return;
+		}
+		SerializeIndexSet(Ar, Indices, Values.Num());
+		if (Ar.IsError())
+		{
+			return;
+		}
+		for (const int32 Index : Indices)
+		{
+			FModuleInputValue& Value = Values[Index];
+			uint32 Bits = (Value.ShouldApplyInputDecay() ? 1U : 0U) | (Value.ShouldInverseInputDecay() ? 2U : 0U)
+				| (Value.ShouldClearAfterConsumed() ? 4U : 0U) | (Value.HasValue() ? 8U : 0U);
+			if (Ar.IsLoading())
+			{
+				Bits = 0;
+			}
+			Ar.SerializeBits(&Bits, bWithPresence ? 4 : 3);
+			if (Ar.IsLoading())
+			{
+				Value.SetApplyInputDecay((Bits & 1U) != 0);
+				Value.SetInverseInputDecay((Bits & 2U) != 0);
+				Value.SetClearAfterConsumed((Bits & 4U) != 0);
+				if (bWithPresence)
+				{
+					Value.SetHasValue((Bits & 8U) != 0);
+				}
+			}
+		}
+	}
+
+	/** Writes or reads a set of value indices: a bit per value, or a count and the indices when that is shorter */
+	static void SerializeIndexSet(FArchive& Ar, TArray<int32>& Indices, const int32 NumValues)
+	{
+		const uint32 IndexBits = FMath::CeilLogTwo(static_cast<uint32>(FMath::Max(NumValues, 2)));
+		const uint32 CountBits = FMath::CeilLogTwo(static_cast<uint32>(NumValues + 1));
+		bool bSparse = Ar.IsSaving() && CountBits + Indices.Num() * IndexBits < static_cast<uint32>(NumValues);
+		Ar.SerializeBits(&bSparse, 1);
+		if (bSparse)
+		{
+			uint32 Count = Indices.Num();
+			if (Ar.IsLoading())
+			{
+				Count = 0;
+			}
+			Ar.SerializeBits(&Count, CountBits);
+			if (Ar.IsLoading())
+			{
+				if (Count > static_cast<uint32>(NumValues))
+				{
+					Ar.SetError();
+					return;
+				}
+				Indices.SetNum(Count);
+			}
+			for (int32& Index : Indices)
+			{
+				uint32 Value = Ar.IsLoading() ? 0U : static_cast<uint32>(Index);
+				Ar.SerializeBits(&Value, IndexBits);
+				if (Ar.IsLoading())
+				{
+					if (Value >= static_cast<uint32>(NumValues))
+					{
+						Ar.SetError();
+						return;
+					}
+					Index = static_cast<int32>(Value);
+				}
+			}
+			return;
+		}
+		if (Ar.IsLoading())
+		{
+			Indices.Reset();
+		}
+		for (int32 Index = 0; Index < NumValues; ++Index)
+		{
+			bool bInSet = Ar.IsSaving() && Indices.Contains(Index);
+			Ar.SerializeBits(&bInSet, 1);
+			if (Ar.IsLoading() && bInSet)
+			{
+				Indices.Add(Index);
+			}
+		}
+	}
+}
+
+uint16 FNetworkModularVehicleInputs::GetRelayLayoutHash(const FNetworkPhysicsData& Layout, const uint8 QuantizationType)
+{
+	const TArray<FModuleInputValue>& Values = ChaosModularVehicleRelayCodec::GetValues(static_cast<const FNetworkModularVehicleInputs&>(Layout));
+	TArray<uint8, TInlineAllocator<64>> Bytes;
+	Bytes.Add(QuantizationType);
+	for (const FModuleInputValue& Value : Values)
+	{
+		// Not the presence, which changes during play and which the first entry of a record sends
+		const uint32 Bits = static_cast<uint32>(Value.GetValueType())
+			| (Value.ShouldApplyInputDecay() ? 1U << 3 : 0U) | (Value.ShouldInverseInputDecay() ? 1U << 4 : 0U)
+			| (Value.ShouldClearAfterConsumed() ? 1U << 5 : 0U);
+		Bytes.Add(static_cast<uint8>(Bits));
+	}
+	return static_cast<uint16>(FCrc::MemCrc32(Bytes.GetData(), Bytes.Num()));
 }
 
 UE_NET_IMPLEMENT_NAMED_NETTOKEN_STRUCT_SERIALIZERS(ModuleInputNetTokenData)
@@ -733,6 +894,132 @@ bool FNetworkModularVehicleInputs::NetSerialize(FArchive& Ar, class UPackageMap*
 		DeltaSourceData = &LocalDefaultDeltaSource;
 	}
 
+	if (const FNetworkModularVehicleInputs* RelayLayout = SnapshotCodec.bActive ? static_cast<const FNetworkModularVehicleInputs*>(SnapshotCodec.RelayLayout) : nullptr)
+	{
+		using namespace ChaosModularVehicleRelayCodec;
+		TArray<FModuleInputValue>& LayoutValues = GetValues(*RelayLayout);
+		TArray<FModuleInputValue>& Values = VehicleInputs.Container.AccessInputValues();
+		const bool bFirstEntry = DeltaSourceData == &LocalDefaultDeltaSource;
+		const FNetworkModularVehicleInputs* Previous = bFirstEntry ? nullptr : static_cast<const FNetworkModularVehicleInputs*>(DeltaSourceData);
+		// The compact entry needs the template's count and types; a later entry deltas against the entry before it
+		bool bCompact = Ar.IsSaving() && HasSameTypes(Values, LayoutValues) && (!Previous || HasSameTypes(GetValues(*Previous), LayoutValues));
+		Ar.SerializeBits(&bCompact, 1);
+		if (bCompact)
+		{
+			// The writer chose the compact form with an entry before it that has the template's count and types. A corrupt
+			// stream can mark an entry compact after one that differs, and the indices below would pass its end.
+			if (Ar.IsLoading() && Previous && !HasSameTypes(GetValues(*Previous), LayoutValues))
+			{
+				Ar.SetError();
+				bOutSuccess = false;
+				return bOutSuccess;
+			}
+
+			// The first entry's frame is an offset from the relay's base frame
+			FNetworkModularVehicleInputs BaseFrameSource;
+			if (bFirstEntry)
+			{
+				BaseFrameSource.ServerFrame = SnapshotCodec.RelayBaseFrame;
+				DeltaSourceData = &BaseFrameSource;
+			}
+			FNetworkPhysicsData::SerializeFrames(Ar);
+			if (bFirstEntry)
+			{
+				DeltaSourceData = &LocalDefaultDeltaSource;
+			}
+
+			if (Previous)
+			{
+				// The reader copies a repeat whole, so a repeat also needs the same flags
+				bool bIsRepeat = Ar.IsSaving() && ChaosModularVehicleBatchDelta::HasSameValues(VehicleInputs, const_cast<FNetworkModularVehicleInputs*>(Previous)->VehicleInputs)
+					&& ChaosModularVehicleBatchDelta::HasSameFlags(Values, GetValues(*Previous));
+				Ar.SerializeBits(&bIsRepeat, 1);
+				if (bIsRepeat)
+				{
+					if (Ar.IsLoading())
+					{
+						VehicleInputs.Reverse = Previous->VehicleInputs.Reverse;
+						VehicleInputs.KeepAwake = Previous->VehicleInputs.KeepAwake;
+						Values = GetValues(*Previous);
+					}
+					bOutSuccess = !Ar.IsError();
+					return bOutSuccess;
+				}
+			}
+			Ar.SerializeBits(&VehicleInputs.Reverse, 1);
+			Ar.SerializeBits(&VehicleInputs.KeepAwake, 1);
+
+			// The first entry lists its non-zero values; a later entry lists the values that differ from the entry before it
+			TArray<int32> Indices;
+			if (Ar.IsSaving())
+			{
+				for (int32 Index = 0; Index < Values.Num(); ++Index)
+				{
+					const bool bListed = Previous ? !Values[Index].IsSameForDeltaNetSerialize(GetValues(*Previous)[Index]) : Values[Index].IsQuantizedNonZero(InputQuantizationType);
+					if (bListed)
+					{
+						Indices.Add(Index);
+					}
+				}
+			}
+			else
+			{
+				Values = Previous ? GetValues(*Previous) : LayoutValues;
+				if (!Previous)
+				{
+					for (FModuleInputValue& Value : Values)
+					{
+						Value.SetZeroValue();
+					}
+				}
+			}
+			if (!Previous)
+			{
+				// The template's presence can differ at the two ends, so the first entry sends the presence of every value
+				for (FModuleInputValue& Value : Values)
+				{
+					bool bHasValue = Ar.IsSaving() && Value.HasValue();
+					Ar.SerializeBits(&bHasValue, 1);
+					if (Ar.IsLoading())
+					{
+						Value.SetHasValue(bHasValue);
+					}
+				}
+			}
+			SerializeLayoutDifferences(Ar, Values, Previous ? GetValues(*Previous) : LayoutValues, /*bWithPresence*/ Previous != nullptr);
+			SerializeIndexSet(Ar, Indices, LayoutValues.Num());
+			if (Ar.IsError())
+			{
+				bOutSuccess = false;
+				return bOutSuccess;
+			}
+			for (const int32 Index : Indices)
+			{
+				FModuleInputValue& Value = Values[Index];
+				bool bIsNonZero = !Previous || (Ar.IsSaving() && Value.IsQuantizedNonZero(InputQuantizationType));
+				if (Previous)
+				{
+					Ar.SerializeBits(&bIsNonZero, 1);
+				}
+				if (Ar.IsLoading())
+				{
+					Value.SetZeroValue();
+				}
+				if (bIsNonZero)
+				{
+					Value.SerializeNonZeroPayload(Ar, InputQuantizationType);
+				}
+				if (Ar.IsError())
+				{
+					break;
+				}
+			}
+			bOutSuccess = !Ar.IsError();
+			return bOutSuccess;
+		}
+		// A layout that differs from the template goes out in the full encoding below
+	}
+
 	FNetworkPhysicsData::SerializeFrames(Ar);
 
 	FNetworkModularVehicleInputs* DeltaSource = static_cast<FNetworkModularVehicleInputs*>(DeltaSourceData);
@@ -856,7 +1143,7 @@ bool FNetworkModularVehicleInputs::NetSerialize(FArchive& Ar, class UPackageMap*
 	{
 		VehicleInputs.Container.Serialize(Ar, Map, bOutSuccess, InputQuantizationType);
 	}
-	
+
 	return bOutSuccess;
 }
 
