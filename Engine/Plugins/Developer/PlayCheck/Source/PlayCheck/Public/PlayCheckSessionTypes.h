@@ -125,7 +125,22 @@ struct FPlayCheckAddClientOptions
 	float TimeoutSeconds = 120.0f;
 };
 
-/** What a started session holds, or a session AddClient added a client to. */
+/** Everything one RemoveClient call sets up. */
+USTRUCT(BlueprintType, MinimalAPI)
+struct FPlayCheckRemoveClientOptions
+{
+	GENERATED_BODY()
+
+	/** The client to take out, by its PIE window title number as ListPlayers reports it. Never the dedicated server or the listen host. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck|Session")
+	int32 Player = INDEX_NONE;
+
+	/** Seconds from the request until RemoveClient gives up, naming whether the server had logged the client out and whether the client had left. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck|Session")
+	float TimeoutSeconds = 30.0f;
+};
+
+/** What a started session holds, or a session AddClient added a client to or RemoveClient took one out of. */
 USTRUCT(BlueprintType, MinimalAPI)
 struct FPlayCheckSessionResult
 {
@@ -139,9 +154,13 @@ struct FPlayCheckSessionResult
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Session")
 	TArray<int32> UnappliedClientSetups;
 
-	/** The number of the client AddClient added, as its PIE window title shows it; INDEX_NONE from StartSession. */
+	/** The number of the client AddClient added, as its PIE window title shows it; INDEX_NONE otherwise. */
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Session")
 	int32 AddedPlayer = INDEX_NONE;
+
+	/** The number of the client RemoveClient took out, which Players still lists as a Standalone player of its own; INDEX_NONE otherwise. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Session")
+	int32 RemovedPlayer = INDEX_NONE;
 };
 
 /** One window change for ArrangeWindows. */
@@ -222,8 +241,8 @@ struct FPlayCheckDesktop
 };
 
 // Session control (PlayCheckSessionControl.h, private to this module): starting and stopping a play session with every
-// client's net mode, render mode and window set up, adding a late-joining client, and placing client windows live.
-// Starting, stopping, adding and arranging need the editor and refuse in -game, saying so.
+// client's net mode, render mode and window set up, adding a late-joining client, taking a client out, and placing client
+// windows live. Starting, stopping, adding, removing and arranging need the editor and refuse in -game, saying so.
 namespace UE::PlayCheck
 {
 	// Starts a Play In Editor session as Options describes, in the editor's own process. OnDone runs on the game thread
@@ -240,6 +259,14 @@ namespace UE::PlayCheck
 	// StartSession, StopSession or AddClient still pending, a capture filming, invalid options, a client that joined as
 	// something else, or a timeout naming the player number it waited for.
 	UE_API void AddClient(const FPlayCheckAddClientOptions& Options, TFunction<void(const FPlayCheckSessionResult& Result, const FString& Error)> OnDone);
+
+	// Takes one client out of the running Play In Editor session, as a player leaving does, while the server and every other
+	// client play on: its drives are cancelled, then it disconnects. OnDone runs on the game thread once the server has logged
+	// it out and the client plays on its own in the game's default map, with every player and the removed client's number;
+	// or with an error: no single-process Play As Client or Listen Server session running, another session request pending,
+	// a player that is not a connected client (the listen host, the dedicated server, one that has left or is still joining
+	// or travelling), the server travelling, invalid options, or a timeout naming what it waited for.
+	UE_API void RemoveClient(const FPlayCheckRemoveClientOptions& Options, TFunction<void(const FPlayCheckSessionResult& Result, const FString& Error)> OnDone);
 
 	// Ends the running play session; OnDone runs once it has shut down, with an empty error, or with the reason it could not.
 	UE_API void StopSession(TFunction<void(const FString& Error)> OnDone);

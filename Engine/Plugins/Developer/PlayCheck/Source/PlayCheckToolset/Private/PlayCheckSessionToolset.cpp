@@ -62,6 +62,25 @@ UPlayCheckSessionAsyncResult* UPlayCheckSessionToolset::AddClient(const FPlayChe
 	return Result;
 }
 
+UPlayCheckSessionAsyncResult* UPlayCheckSessionToolset::RemoveClient(const FPlayCheckRemoveClientOptions& Options)
+{
+	UPlayCheckSessionAsyncResult* const Result = NewObject<UPlayCheckSessionAsyncResult>();
+	UE::PlayCheck::RemoveClient(Options,
+		[StrongResult = TStrongObjectPtr<UPlayCheckSessionAsyncResult>(Result)](const FPlayCheckSessionResult& SessionResult, const FString& Error)
+		{
+			if (Error.IsEmpty())
+			{
+				UE_LOGF(LogPlayCheckToolset, Log, "RemoveClient: player %d left; %d player(s) live", SessionResult.RemovedPlayer, SessionResult.Players.Num());
+				StrongResult->SetValue(SessionResult);
+			}
+			else
+			{
+				StrongResult->SetError(Error);
+			}
+		});
+	return Result;
+}
+
 UAsyncFunctionResultVoid* UPlayCheckSessionToolset::StopSession()
 {
 	UAsyncFunctionResultVoid* const Result = NewObject<UAsyncFunctionResultVoid>();

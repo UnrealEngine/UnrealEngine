@@ -167,8 +167,11 @@ UWorld* ResolveDefaultPlayWorld()
 	check(GEngine);
 	// A PIE context can exist before its world does, and under multi-client PIE the first context can be a
 	// dedicated-server instance with no local player to take a view target from. Skip the former outright,
-	// and prefer a world with a local player over one without.
-	UWorld* FirstPlayWorldWithoutLocalPlayer = nullptr;
+	// and prefer a world with a local player over one without. A client that has left a networked session
+	// plays on its own in the default map: while a networked world with a local player remains, it is the default.
+	UWorld* FirstNetworkedWorldWithLocalPlayer = nullptr;
+	UWorld* FirstPlayWorldWithLocalPlayer = nullptr;
+	UWorld* FirstPlayWorld = nullptr;
 	for (const FWorldContext& WorldContext : GEngine->GetWorldContexts())
 	{
 		if (!IsPlayContext(WorldContext))
@@ -176,17 +179,28 @@ UWorld* ResolveDefaultPlayWorld()
 			continue;
 		}
 		UWorld* const ContextWorld = WorldContext.World();
-		if (WorldContext.OwningGameInstance != nullptr
-			&& WorldContext.OwningGameInstance->GetFirstLocalPlayerController(ContextWorld) != nullptr)
+		check(ContextWorld);
+		if (FirstPlayWorld == nullptr)
 		{
-			return ContextWorld;
+			FirstPlayWorld = ContextWorld;
 		}
-		if (FirstPlayWorldWithoutLocalPlayer == nullptr)
+		if (WorldContext.OwningGameInstance == nullptr
+			|| WorldContext.OwningGameInstance->GetFirstLocalPlayerController(ContextWorld) == nullptr)
 		{
-			FirstPlayWorldWithoutLocalPlayer = ContextWorld;
+			continue;
+		}
+		if (FirstPlayWorldWithLocalPlayer == nullptr)
+		{
+			FirstPlayWorldWithLocalPlayer = ContextWorld;
+		}
+		if (ContextWorld->GetNetMode() != NM_Standalone)
+		{
+			FirstNetworkedWorldWithLocalPlayer = ContextWorld;
+			break;
 		}
 	}
-	return FirstPlayWorldWithoutLocalPlayer;
+	return FirstNetworkedWorldWithLocalPlayer != nullptr ? FirstNetworkedWorldWithLocalPlayer
+		: FirstPlayWorldWithLocalPlayer != nullptr ? FirstPlayWorldWithLocalPlayer : FirstPlayWorld;
 }
 
 bool FindPlayerForWorld(const UWorld& World, FPlayCheckPlayer& OutPlayer)
@@ -267,10 +281,11 @@ UWorld* ResolveTimeDilationWorld(UWorld* const CaptureWorld)
 	{
 		return CaptureWorld;
 	}
+	// A server, never a client that has left the session and plays on its own.
 	for (const FWorldContext& WorldContext : GEngine->GetWorldContexts())
 	{
 		UWorld* const ContextWorld = WorldContext.World();
-		if (IsPlayContext(WorldContext) && ContextWorld->GetNetMode() != NM_Client)
+		if (IsPlayContext(WorldContext) && (ContextWorld->GetNetMode() == NM_DedicatedServer || ContextWorld->GetNetMode() == NM_ListenServer))
 		{
 			return ContextWorld;
 		}

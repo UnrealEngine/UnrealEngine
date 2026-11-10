@@ -31,7 +31,7 @@ struct FPlayCheckPlayerList
 
 class UAsyncFunctionResultVoid;
 
-/** What StartSession and AddClient return: the session's players. */
+/** What StartSession, AddClient and RemoveClient return: the session's players. */
 UCLASS(BlueprintType)
 class UPlayCheckSessionAsyncResult : public UAsyncFunctionResult
 {
@@ -49,12 +49,12 @@ public:
 };
 
 /**
- * Starts, stops and lays out Play In Editor sessions for PlayCheck, multiplayer included, and adds late-joining clients:
- * net mode, client count, each client's window size (the on-screen size, which a bShowUI capture films; others film at
- * its Resolution) and render mode (Light or Headless to save video memory). Lists
+ * Starts, stops and lays out Play In Editor sessions for PlayCheck, multiplayer included, adds late-joining clients and
+ * takes clients out as players leaving do: net mode, client count, each client's window size (the on-screen size, which a
+ * bShowUI capture films; others film at its Resolution) and render mode (Light or Headless to save video memory). Lists
  * players by their PIE window title number ("Client 2" is 2; 0 is the server or listen host), the number PlayCheck
- * tools take; none means the first client (the host in a Listen Server session). Starting, stopping, adding clients and
- * arranging need the editor.
+ * tools take; none means the first client (the host in a Listen Server session). Starting, stopping, adding and removing
+ * clients and arranging need the editor.
  */
 UCLASS(MinimalAPI)
 class UPlayCheckSessionToolset : public UToolsetDefinition
@@ -117,6 +117,26 @@ public:
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write"), Category = "PlayCheck")
 	static UPlayCheckSessionAsyncResult* AddClient(const FPlayCheckAddClientOptions& Options);
+
+	/**
+	 * Takes one client out of the running Play In Editor session as a player leaving does, while the server and every other
+	 * client play on (editor only): the client disconnects, as the disconnect console command does (a game's own quit flow,
+	 * such as a menu's leave button, can do more), and the server logs it out. Its running drives are cancelled first, and a
+	 * capture filming it ends with world_teardown. Every instance shares the editor's process, so the client's load of the
+	 * default map holds the whole session for that moment. Closing any Play In Editor window ends the whole session, so the
+	 * client's window stays open: it plays on its own in the game's default map under the same number, which ListPlayers
+	 * reports as Standalone, and an empty selector no longer picks it while another player with a local controller is in the
+	 * session. A new client joins only through AddClient, under the next number. Completes once the server has logged the
+	 * client out and the client has arrived in the default map; fails once TimeoutSeconds have passed, naming which of the
+	 * two had happened. Refused for the listen host or the dedicated
+	 * server (StopSession ends the session), a player that is not a connected client (one that has left, or is still joining
+	 * or travelling), while the server travels, for a Standalone, Simulate In Editor or multi-process session, and while a
+	 * StartSession, StopSession, AddClient or another RemoveClient is pending.
+	 * @param Options The client's player number and the timeout.
+	 * @return Every player as ListPlayers reports them, the removed client among them as Standalone, and RemovedPlayer naming it.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write"), Category = "PlayCheck")
+	static UPlayCheckSessionAsyncResult* RemoveClient(const FPlayCheckRemoveClientOptions& Options);
 
 	/**
 	 * Ends whatever Play In Editor session is running, whoever started it, and completes once it has shut down (editor only). A

@@ -372,6 +372,22 @@ void FPlayCheckToolsetSpec::Define()
 			TestTrue(TEXT("drive complete"), Drive->bIsComplete);
 			TestTrue(TEXT("drive error"), Drive->Error.Contains(TEXT("No running or recently finished drive")));
 		});
+
+		It("refuses RemoveClient at once with no play session running", [this]()
+		{
+			// With a session live it would really take the client out.
+			if (!UE::PlayCheck::ListLivePlayers().IsEmpty())
+			{
+				AddError(FString::Printf(TEXT("a play session is live (%s) -- run this with no PIE session open"), *UE::PlayCheck::DescribeLivePlayers()));
+				return;
+			}
+			FPlayCheckRemoveClientOptions Options;
+			Options.Player = 1;
+			AddExpectedMessagePlain(TEXT("RemoveClient: refused"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+			const UPlayCheckSessionAsyncResult* const Removed = UPlayCheckSessionToolset::RemoveClient(Options);
+			TestTrue(TEXT("remove complete"), Removed->bIsComplete);
+			TestTrue(FString::Printf(TEXT("remove error names the missing session (got: %s)"), *Removed->Error), Removed->Error.Contains(TEXT("no Play In Editor session is running")));
+		});
 	});
 }
 

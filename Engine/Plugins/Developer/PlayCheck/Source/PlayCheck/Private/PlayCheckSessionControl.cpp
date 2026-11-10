@@ -10,11 +10,14 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "GameFramework/GameModeBase.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "PlayCheckDriveManager.h"
 #include "PlayCheckModule.h"
 #include "PlayCheckPlayers.h"
 #include "PlayCheckRenderModes.h"
@@ -164,6 +167,32 @@ namespace UE::PlayCheck::SessionControlPrivate
 		}
 		return nullptr;
 	}
+
+	// The server's controller for a client, in the dedicated server's or listen host's PIE world: the one whose player state
+	// has the player id the server gave the client, which the client's own player state replicates.
+	APlayerController* FindServerController(const APlayerState& ClientPlayerState)
+	{
+		check(GEngine);
+		for (const FWorldContext& WorldContext : GEngine->GetWorldContexts())
+		{
+			const UWorld* const ServerWorld = WorldContext.World();
+			if (WorldContext.WorldType != EWorldType::PIE || ServerWorld == nullptr
+				|| (ServerWorld->GetNetMode() != NM_DedicatedServer && ServerWorld->GetNetMode() != NM_ListenServer))
+			{
+				continue;
+			}
+			for (FConstPlayerControllerIterator Iterator = ServerWorld->GetPlayerControllerIterator(); Iterator; ++Iterator)
+			{
+				APlayerController* const ServerController = Iterator->Get();
+				if (ServerController != nullptr && !ServerController->IsLocalController() && ServerController->PlayerState != nullptr
+					&& ServerController->PlayerState->GetPlayerId() == ClientPlayerState.GetPlayerId())
+				{
+					return ServerController;
+				}
+			}
+		}
+		return nullptr;
+	}
 #endif
 }
 
@@ -205,6 +234,11 @@ FPlayCheckSessionControl::~FPlayCheckSessionControl()
 	{
 		FTSTicker::GetCoreTicker().RemoveTicker(AddClientTickHandle);
 		CompleteAddClient(FPlayCheckSessionResult(), TEXT("the PlayCheck module is shutting down"));
+	}
+	if (RemoveClientRequest.IsSet())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(RemoveClientTickHandle);
+		CompleteRemoveClient(FPlayCheckSessionResult(), TEXT("the PlayCheck module is shutting down"));
 	}
 	RestoreWindowFields();
 #endif
@@ -388,6 +422,11 @@ void FPlayCheckSessionControl::AddClient(const FPlayCheckAddClientOptions& Optio
 		Refuse(FString::Printf(TEXT("another AddClient is still waiting for player %d to join"), AddClientRequest->ExpectedPlayer));
 		return;
 	}
+	if (RemoveClientRequest.IsSet())
+	{
+		Refuse(FString::Printf(TEXT("a RemoveClient is still taking player %d out of the session"), RemoveClientRequest->Options.Player));
+		return;
+	}
 	if (StartRequest.IsSet())
 	{
 		Refuse(TEXT("a StartSession is still starting its session; add the client once it has completed"));
@@ -471,6 +510,143 @@ void FPlayCheckSessionControl::AddClient(const FPlayCheckAddClientOptions& Optio
 	GEditor->RequestLateJoin();
 #else
 	Refuse(TEXT("AddClient needs the editor"));
+#endif
+}
+
+void FPlayCheckSessionControl::RemoveClient(const FPlayCheckRemoveClientOptions& Options, TFunction<void(const FPlayCheckSessionResult&, const FString&)> OnDone)
+{
+	check(IsInGameThread());
+	using namespace UE::PlayCheck::SessionControlPrivate;
+	const auto Refuse = [&OnDone](const FString& Error)
+	{
+		UE_LOGF(LogPlayCheck, Warning, "RemoveClient: refused -- %ls", *Error);
+		OnDone(FPlayCheckSessionResult(), Error);
+	};
+#if WITH_EDITOR
+	if (GEditor == nullptr)
+	{
+		Refuse(TEXT("RemoveClient needs the editor"));
+		return;
+	}
+	if (RemoveClientRequest.IsSet())
+	{
+		Refuse(FString::Printf(TEXT("another RemoveClient is still taking player %d out of the session"), RemoveClientRequest->Options.Player));
+		return;
+	}
+	if (AddClientRequest.IsSet())
+	{
+		Refuse(FString::Printf(TEXT("an AddClient is still waiting for player %d to join"), AddClientRequest->ExpectedPlayer));
+		return;
+	}
+	if (StartRequest.IsSet())
+	{
+		Refuse(TEXT("a StartSession is still starting its session; remove the client once it has completed"));
+		return;
+	}
+	if (StopRequest.IsSet())
+	{
+		Refuse(TEXT("a StopSession is still ending the session"));
+		return;
+	}
+	const TOptional<FPlayInEditorSessionInfo> SessionInfo = GEditor->GetPlayInEditorSessionInfo();
+	if (!SessionInfo.IsSet())
+	{
+		Refuse(GEditor->IsPlaySessionRequestQueued() ? TEXT("the play session is queued but has not started yet")
+			: TEXT("no Play In Editor session is running -- StartSession starts one"));
+		return;
+	}
+	if (SessionInfo->OriginalRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor)
+	{
+		Refuse(TEXT("the session is Simulate In Editor, which has no clients to remove"));
+		return;
+	}
+	const ULevelEditorPlaySettings* const SessionSettings = SessionInfo->OriginalRequestParams.EditorPlaySettings;
+	check(SessionSettings);
+	bool bRunUnderOneProcess = false;
+	SessionSettings->GetRunUnderOneProcess(bRunUnderOneProcess);
+	if (SessionInfo->OriginalRequestParams.SessionDestination != EPlaySessionDestinationType::InProcess || !bRunUnderOneProcess)
+	{
+		Refuse(TEXT("the session does not run every instance in the editor's own process (Run Under One Process is off, or it plays outside the editor), so PlayCheck can't reach the server or the client, and the editor ends the whole session when a separate process's client loses its connection -- StartSession starts a single-process session"));
+		return;
+	}
+	EPlayNetMode SessionNetMode = PIE_Standalone;
+	SessionSettings->GetPlayNetMode(SessionNetMode);
+	if (SessionNetMode == PIE_Standalone)
+	{
+		Refuse(TEXT("the session is Standalone: its instances are not connected to anything to leave -- RemoveClient needs a Play As Client or Listen Server session"));
+		return;
+	}
+	if (!FMath::IsFinite(Options.TimeoutSeconds) || Options.TimeoutSeconds <= 0.0f)
+	{
+		Refuse(FString::Printf(TEXT("TimeoutSeconds must be more than 0, got %g"), Options.TimeoutSeconds));
+		return;
+	}
+	FPlayCheckPlayer Player;
+	FString PlayerError;
+	if (!UE::PlayCheck::ResolvePlayer(Options.Player, Player, PlayerError))
+	{
+		Refuse(PlayerError);
+		return;
+	}
+	switch (Player.Role)
+	{
+	case EPlayCheckPlayerRole::DedicatedServer:
+		Refuse(FString::Printf(TEXT("player %d is the dedicated server, which has no player to take out; StopSession ends the session"), Options.Player));
+		return;
+	case EPlayCheckPlayerRole::ListenHost:
+		Refuse(FString::Printf(TEXT("player %d is the listen host: it is the server, and its leaving would disconnect every client -- StopSession ends the session"), Options.Player));
+		return;
+	case EPlayCheckPlayerRole::Standalone:
+		Refuse(FString::Printf(TEXT("player %d plays on its own (%s), not as a client of the session: it has already left, or its connection failed"), Options.Player, *UE::PlayCheck::DescribePlayer(Player)));
+		return;
+	case EPlayCheckPlayerRole::Client:
+		break;
+	}
+	const FWorldContext* const ClientContext = FindPIEContext(Options.Player);
+	check(ClientContext);
+	UWorld* const ClientWorld = Player.World.Get();
+	check(ClientWorld);
+	if (ClientContext->PendingNetGame != nullptr || !ClientContext->TravelURL.IsEmpty() || ClientContext->SeamlessTravelHandler.IsInTransition())
+	{
+		Refuse(FString::Printf(TEXT("player %d is travelling to another map; remove it once it has arrived"), Options.Player));
+		return;
+	}
+	const APlayerController* const ClientController = Player.Controller.Get();
+	const APlayerState* const ClientPlayerState = ClientController != nullptr ? ClientController->PlayerState.Get() : nullptr;
+	APlayerController* const ServerController = ClientPlayerState != nullptr ? FindServerController(*ClientPlayerState) : nullptr;
+	if (ServerController == nullptr)
+	{
+		Refuse(FString::Printf(TEXT("player %d is still joining: %s"), Options.Player, ClientPlayerState == nullptr
+			? TEXT("it has no player state from the server yet") : TEXT("the server has no controller for it yet")));
+		return;
+	}
+	UWorld* const ServerWorld = ServerController->GetWorld();
+	check(ServerWorld);
+	// A server travel replaces the server's controllers without logging anyone out.
+	if (!ServerWorld->NextURL.IsEmpty() || GEngine->GetWorldContextFromWorldChecked(ServerWorld).SeamlessTravelHandler.IsInTransition())
+	{
+		Refuse(FString::Printf(TEXT("the server is travelling to another map; remove player %d once every player has arrived"), Options.Player));
+		return;
+	}
+
+	RemoveClientRequest.Emplace();
+	RemoveClientRequest->Options = Options;
+	RemoveClientRequest->OnDone = MoveTemp(OnDone);
+	RemoveClientRequest->RequestSeconds = FPlatformTime::Seconds();
+	RemoveClientRequest->ServerController = ServerController;
+	RemoveClientRequest->SessionWorld = ClientWorld;
+	RemoveClientTickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FPlayCheckSessionControl::TickRemoveClient));
+	// Cancelled while their world still stands, so they read cancelled with their input released rather than play ended.
+	// Their completions run inline, after the request is set, so a listener calling RemoveClient again is refused.
+	const int32 CancelledDrives = FPlayCheckModule::GetDriveManager().Release(MakeArrayView(&Options.Player, 1));
+	UE_LOGF(LogPlayCheck, Log, "RemoveClient: taking player %d out of the %ls session (the server's controller %ls), timeout %.0f s, %d drive(s) cancelled first",
+		Options.Player, GetPlayNetModeName(SessionNetMode), *ServerController->GetName(), Options.TimeoutSeconds, CancelledDrives);
+	// Stores the travel to the default map; the client's own tick closes the connection and loads it. No network-failure
+	// path runs, so the process-wide disconnect delegate stays quiet and the server's match plays on, unless the default map
+	// fails to load: the engine then reports a travel failure, which broadcasts it.
+	GEngine->HandleDisconnect(ClientWorld, ClientWorld->GetNetDriver());
+#else
+	Refuse(TEXT("RemoveClient needs the editor"));
 #endif
 }
 
@@ -1185,6 +1361,79 @@ void FPlayCheckSessionControl::CompleteAddClient(const FPlayCheckSessionResult& 
 	OnDone(Result, Error);
 }
 
+bool FPlayCheckSessionControl::TickRemoveClient(const float /*DeltaSeconds*/)
+{
+	using namespace UE::PlayCheck::SessionControlPrivate;
+	check(RemoveClientRequest.IsSet());
+	check(GEditor);
+	FRemoveClientRequest& Request = RemoveClientRequest.GetValue();
+	const int32 Number = Request.Options.Player;
+	const double NowSeconds = FPlatformTime::Seconds();
+	const double ElapsedSeconds = NowSeconds - Request.RequestSeconds;
+	if (Request.bSessionShutDown || !GEditor->IsPlayingSessionInEditor())
+	{
+		CompleteRemoveClient(FPlayCheckSessionResult(), FString::Printf(TEXT("the play session ended before player %d had left"), Number));
+		return false;
+	}
+	// The server destroys its controller for the client as it logs the client out.
+	const bool bLoggedOut = !Request.ServerController.IsValid();
+	if (bLoggedOut && !Request.bLoggedOutSeen)
+	{
+		Request.bLoggedOutSeen = true;
+		UE_LOGF(LogPlayCheck, Log, "RemoveClient: the server logged player %d out after %.1f s", Number, ElapsedSeconds);
+	}
+	const FWorldContext* const ClientContext = FindPIEContext(Number);
+	check(ClientContext);
+	const UWorld* const ClientWorld = ClientContext->World();
+	const bool bArrived = ClientWorld != nullptr && ClientWorld != Request.SessionWorld.Get() && ClientWorld->GetNetMode() == NM_Standalone
+		&& ClientWorld->HasBegunPlay() && ClientContext->PendingNetGame == nullptr && ClientContext->TravelURL.IsEmpty();
+	if (bArrived && !Request.ArrivedSeconds.IsSet())
+	{
+		Request.ArrivedSeconds = NowSeconds;
+		UE_LOGF(LogPlayCheck, Log, "RemoveClient: player %d arrived in %ls after %.1f s", Number, *ClientWorld->GetOutermost()->GetName(), ElapsedSeconds);
+	}
+	if (!bLoggedOut || !bArrived)
+	{
+		// A client that left loads the default map inside one frame, before the server has read its close; the logout lands
+		// a frame or two later, however long that load took.
+		constexpr double LogoutGraceSeconds = 5.0;
+		const bool bInGrace = Request.ArrivedSeconds.IsSet() && NowSeconds - Request.ArrivedSeconds.GetValue() <= LogoutGraceSeconds;
+		if (ElapsedSeconds > Request.Options.TimeoutSeconds && !bInGrace)
+		{
+			CompleteRemoveClient(FPlayCheckSessionResult(), FString::Printf(
+				TEXT("timed out after %.0f s: the server %s player %d out, and the client %s"), ElapsedSeconds,
+				bLoggedOut ? TEXT("had logged") : TEXT("had not logged"), Number,
+				bArrived ? TEXT("plays on its own") : *FString::Printf(TEXT("had not arrived on its own in the default map (its world: %s)"),
+					ClientWorld != nullptr ? *ClientWorld->GetOutermost()->GetName() : TEXT("none"))));
+			return false;
+		}
+		return true;
+	}
+	FPlayCheckSessionResult Result;
+	for (const FPlayCheckPlayer& LivePlayer : UE::PlayCheck::ListLivePlayers())
+	{
+		Result.Players.Add(UE::PlayCheck::DescribePlayerInfo(LivePlayer));
+	}
+	Result.RemovedPlayer = Number;
+	UE_LOGF(LogPlayCheck, Log, "RemoveClient: player %d left the session after %.1f s and plays on its own in %ls; %d player(s) live",
+		Number, ElapsedSeconds, *ClientWorld->GetOutermost()->GetName(), Result.Players.Num());
+	CompleteRemoveClient(Result, FString());
+	return false;
+}
+
+void FPlayCheckSessionControl::CompleteRemoveClient(const FPlayCheckSessionResult& Result, const FString& Error)
+{
+	check(RemoveClientRequest.IsSet());
+	const TFunction<void(const FPlayCheckSessionResult&, const FString&)> OnDone = MoveTemp(RemoveClientRequest->OnDone);
+	RemoveClientRequest.Reset();
+	RemoveClientTickHandle.Reset();
+	if (!Error.IsEmpty())
+	{
+		UE_LOGF(LogPlayCheck, Warning, "RemoveClient: failed -- %ls", *Error);
+	}
+	OnDone(Result, Error);
+}
+
 bool FPlayCheckSessionControl::TickStop(const float /*DeltaSeconds*/)
 {
 	check(StopRequest.IsSet());
@@ -1358,6 +1607,10 @@ void FPlayCheckSessionControl::OnShutdown(const bool /*bIsSimulating*/)
 	{
 		AddClientRequest->bSessionShutDown = true;
 	}
+	if (RemoveClientRequest.IsSet())
+	{
+		RemoveClientRequest->bSessionShutDown = true;
+	}
 	RestoreWindowFields();
 	ViewportSlots.Reset();
 	FPlayCheckModule::GetRenderModes().ClearPendingSetups(TEXT("the play session shut down"));
@@ -1438,6 +1691,11 @@ namespace UE::PlayCheck
 	void AddClient(const FPlayCheckAddClientOptions& Options, TFunction<void(const FPlayCheckSessionResult& Result, const FString& Error)> OnDone)
 	{
 		FPlayCheckModule::GetSessionControl().AddClient(Options, MoveTemp(OnDone));
+	}
+
+	void RemoveClient(const FPlayCheckRemoveClientOptions& Options, TFunction<void(const FPlayCheckSessionResult& Result, const FString& Error)> OnDone)
+	{
+		FPlayCheckModule::GetSessionControl().RemoveClient(Options, MoveTemp(OnDone));
 	}
 
 	bool DescribeDesktop(FPlayCheckDesktop& OutDesktop, FString& OutError)

@@ -8,6 +8,7 @@
 #include "PlayCheckSessionTypes.h"
 #include "UObject/StrongObjectPtr.h"
 
+class APlayerController;
 class SWindow;
 class UGameViewportClient;
 struct FPlayCheckPlayer;
@@ -28,6 +29,12 @@ struct FWorldContext;
 // creates on its next tick as the next PIE instance, so its player number is known before the request. Its setup is
 // added to FPlayCheckRenderModes' pending setups; a watcher completes the request once that client is ready, its warmup
 // has passed and it plays as a client.
+//
+// RemoveClient takes a client out as a player leaving does: the client disconnects (UEngine::HandleDisconnect). The engine
+// has no way to close one PIE instance, so the client stays open with its number, window and viewport, travelling to the
+// game's default map as a Standalone instance; a watcher completes the request once the server's controller for it is gone
+// (logged out) and the client has arrived there. There is no dropped-connection variant: a client's network failure
+// broadcasts the process-wide disconnect delegate, and in one process AGameMode on the server aborts its match on it.
 //
 // Window positions (Pitfall 6): the engine saves every PIE window's last position and size into the play settings CDO and
 // its ini when play ends. The first time PlayCheck changes a window in a session (places, minimizes or restores it), the
@@ -50,6 +57,7 @@ public:
 	void StartSession(const FPlayCheckSessionOptions& Options, TFunction<void(const FPlayCheckSessionResult&, const FString&)> OnDone);
 	void StopSession(TFunction<void(const FString&)> OnDone);
 	void AddClient(const FPlayCheckAddClientOptions& Options, TFunction<void(const FPlayCheckSessionResult&, const FString&)> OnDone);
+	void RemoveClient(const FPlayCheckRemoveClientOptions& Options, TFunction<void(const FPlayCheckSessionResult&, const FString&)> OnDone);
 
 	// True from an AddClient request until it completes or fails, with the player number the late joiner is to get in
 	// OutExpectedPlayer (INDEX_NONE when false). The editor creates the client on a later tick, and its new window takes
@@ -161,11 +169,27 @@ private:
 		bool bSessionShutDown = false;
 	};
 
+	struct FRemoveClientRequest
+	{
+		FPlayCheckRemoveClientOptions Options;
+		TFunction<void(const FPlayCheckSessionResult&, const FString&)> OnDone;
+		double RequestSeconds = 0.0;
+		// The server's controller for the client, gone once the server has logged it out.
+		TWeakObjectPtr<APlayerController> ServerController;
+		// The client's world in the session, which the default map replaces.
+		TWeakObjectPtr<UWorld> SessionWorld;
+		TOptional<double> ArrivedSeconds;
+		bool bLoggedOutSeen = false;
+		bool bSessionShutDown = false;
+	};
+
 	bool TickStart(float DeltaSeconds);
 	bool TickStop(float DeltaSeconds);
 	bool TickAddClient(float DeltaSeconds);
+	bool TickRemoveClient(float DeltaSeconds);
 	void CompleteStart(const FPlayCheckSessionResult& Result, const FString& Error);
 	void CompleteAddClient(const FPlayCheckSessionResult& Result, const FString& Error);
+	void CompleteRemoveClient(const FPlayCheckSessionResult& Result, const FString& Error);
 
 	// For StopSession: cancels a play session request the editor has not started yet, which has no world for the end
 	// request, drops its pending client setups and fails the StartSession waiting on it. False, changing nothing, when no
@@ -207,6 +231,9 @@ private:
 
 	TOptional<FAddClientRequest> AddClientRequest;
 	FTSTicker::FDelegateHandle AddClientTickHandle;
+
+	TOptional<FRemoveClientRequest> RemoveClientRequest;
+	FTSTicker::FDelegateHandle RemoveClientTickHandle;
 
 	// StartSession's GameMode, from the request until the session shuts down or its start fails with no session left. The
 	// engine holds the class in its queued request and its session info, which the garbage collector does not see, and

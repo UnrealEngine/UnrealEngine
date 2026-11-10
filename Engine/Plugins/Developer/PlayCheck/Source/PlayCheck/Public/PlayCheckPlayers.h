@@ -215,7 +215,9 @@ namespace UE::PlayCheck
 
 	// The default player's world, the one every call without a selector acts on: the first PIE or Game
 	// context whose game instance has a local player controller -- Client 1 in Play As Client, the host's
-	// own player as a listen server -- else the first PIE or Game world at all. Null when none is live.
+	// own player as a listen server -- else the first PIE or Game world at all. A networked world comes before
+	// a Standalone one, so a client that has left the session (RemoveClient) is not the default while another
+	// plays on. Null when none is live.
 	UE_API UWorld* ResolveDefaultPlayWorld();
 
 	// The live player whose world this is. False for a world no PIE or Game context owns.
@@ -226,8 +228,9 @@ namespace UE::PlayCheck
 
 	// The world whose time dilation governs CaptureWorld. AWorldSettings::TimeDilation is replicated, so on
 	// a network client the value that governs the simulation is the in-process server's: a client
-	// redirects to the first non-client play world. A standalone or server world is its own authority, and
-	// a client with no server in this process is left as itself.
+	// redirects to the first dedicated-server or listen-host play world, never a client that has left and plays
+	// on its own. A standalone or server world is its own authority, and a client with no server in this process
+	// is left as itself.
 	UE_API UWorld* ResolveTimeDilationWorld(UWorld* CaptureWorld);
 
 	// Every distinct authority world in the session -- each dedicated server, listen host and standalone
