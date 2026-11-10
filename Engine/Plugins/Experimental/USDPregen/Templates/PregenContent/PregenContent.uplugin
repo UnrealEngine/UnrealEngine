@@ -13,15 +13,14 @@
 	"CanContainContent": true,
 	"Installed": false,
 	"SupportedTargetPlatforms": [
-		"Win64",
-		"Linux",
-		"Mac"
+		"Win64"
 	],
 	"Modules": [],
 	"Plugins": [
 		{
 			"Name": "USDPregen",
-			"Enabled": true
+			"Enabled": true,
+			"PlatformAllowList": ["Win64"]
 		}
 	]
 }
