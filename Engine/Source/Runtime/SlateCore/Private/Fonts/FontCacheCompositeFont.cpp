@@ -3,6 +3,8 @@
 #include "Fonts/FontCacheCompositeFont.h"
 #include "SlateGlobals.h"
 #include "Algo/BinarySearch.h"
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "Application/SlateApplicationBase.h"
 #include "Async/Async.h"
 #include "Fonts/FontBulkData.h"
@@ -417,7 +419,8 @@ TArray<FCachedCompositeFontData::FCachedFontRange> FCachedCompositeFontData::Nor
 			if (CurrentEvent.bStart)
 			{
 				FontRangeActiveStatus[CurrentEvent.FontRangeIndex] = true;
-				ActiveFontRangeIndexHeap.HeapPush(CurrentEvent.FontRangeIndex, FontRangeComparator);
+				ActiveFontRangeIndexHeap.Add(CurrentEvent.FontRangeIndex);
+				Algo::HeapPush(ActiveFontRangeIndexHeap, FontRangeComparator);
 			}
 			else
 			{
@@ -433,14 +436,15 @@ TArray<FCachedCompositeFontData::FCachedFontRange> FCachedCompositeFontData::Nor
 		int32 ActiveFontRangeIndex = INDEX_NONE;
 		while (!ActiveFontRangeIndexHeap.IsEmpty())
 		{
-			int32 TopIndex = ActiveFontRangeIndexHeap.HeapTop();
+			int32 TopIndex = ActiveFontRangeIndexHeap[0];
 			if (FontRangeActiveStatus[TopIndex])
 			{
 				ActiveFontRangeIndex = TopIndex;
 				break;
 			}
 			// The top index is associated with a range that is already inactive and thus should be removed 
-			ActiveFontRangeIndexHeap.HeapPopDiscard(FontRangeComparator, EAllowShrinking::No);
+			Algo::HeapPop(ActiveFontRangeIndexHeap, FontRangeComparator);
+			ActiveFontRangeIndexHeap.Pop(EAllowShrinking::No);
 		}
 
 		// There are no active font ranges/font faces at this event, we do not create a new font range 

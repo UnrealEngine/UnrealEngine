@@ -2,6 +2,10 @@
 
 #include "OnDemandHttpIoDispatcher.h"
 
+#include "Algo/Heapify.h"
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
+#include "Algo/HeapRemoveAt.h"
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
 #include "AtomicFlags.h"
@@ -35,6 +39,7 @@
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "ProfilingDebugging/HttpTrace.h"
 #include "Statistics.h"
+#include "Templates/Dereference.h"
 
 #include <atomic>
 
@@ -1452,7 +1457,8 @@ bool FHttpQueue::Cancel(FHttpRequest* Request)
 		ensure(Request->Next == nullptr);
 		if (int32 Index = Heap.Find(Request); Index != INDEX_NONE)
 		{
-			Heap.HeapRemoveAt(Index, HttpRequestSortPredicate);
+			Algo::HeapRemoveAtBy(Heap, Index, UE::Dereference, HttpRequestSortPredicate);
+			Heap.Pop();
 			const bool bWasCanceled = true;
 			FOnDemandIoBackendStats::Get()->OnHttpDequeued(Request->GetHttpRequestType(), Request->GetRangeSize(), bWasCanceled);
 			return true;
@@ -1471,13 +1477,15 @@ bool FHttpQueue::Cancel(FHttpRequest* Request)
 	// If the request was the first for this chunk we push any of the remaining requests to the heap
 	if (int32 Index = Heap.Find(Request); Index != INDEX_NONE)
 	{
-		Heap.HeapRemoveAt(Index, HttpRequestSortPredicate);
+		Algo::HeapRemoveAtBy(Heap, Index, UE::Dereference, HttpRequestSortPredicate);
+		Heap.Pop();
 
 		if (!List->IsEmpty())
 		{
 			FHttpRequest* Head = List->PeekHead();
 			ensure(Heap.Find(Head) == INDEX_NONE);
-			Heap.HeapPush(Head, HttpRequestSortPredicate);
+			Heap.Add(Head);
+			Algo::HeapPushBy(Heap, UE::Dereference, HttpRequestSortPredicate);
 		}
 	}
 
@@ -1519,7 +1527,8 @@ void FHttpQueue::EnqueueInternal(FHttpRequest* Request)
 	const bool bGenericHttpRequest = Request->ChunkHash.IsZero();
 	if (bGenericHttpRequest)
 	{
-		Heap.HeapPush(Request, HttpRequestSortPredicate);
+		Heap.Add(Request);
+		Algo::HeapPushBy(Heap, UE::Dereference, HttpRequestSortPredicate);
 		Request->Flags.Add(EHttpRequestFlags::HttpQueued);
 		return;
 	}
@@ -1542,7 +1551,8 @@ void FHttpQueue::EnqueueInternal(FHttpRequest* Request)
 	}
 	else
 	{
-		Heap.HeapPush(Request, HttpRequestSortPredicate);
+		Heap.Add(Request);
+		Algo::HeapPushBy(Heap, UE::Dereference, HttpRequestSortPredicate);
 		ByChunkKey.Add(Request->ChunkHash, FHttpRequestList(Request));
 	}
 
@@ -1562,7 +1572,7 @@ FHttpRequest* FHttpQueue::Dequeue()
 	if (bReprioritize)
 	{
 		bReprioritize = false;
-		Heap.Heapify(HttpRequestSortPredicate);
+		Algo::HeapifyBy(Heap, UE::Dereference, HttpRequestSortPredicate);
 	}
 
 	FHttpRequest* Next = nullptr;
@@ -1588,13 +1598,15 @@ FHttpRequest* FHttpQueue::Dequeue()
 		if (BestIndex != INDEX_NONE)
 		{
 			Next = Heap[BestIndex];
-			Heap.HeapRemoveAt(BestIndex, HttpRequestSortPredicate);
+			Algo::HeapRemoveAtBy(Heap, BestIndex, UE::Dereference, HttpRequestSortPredicate);
+			Heap.Pop();
 		}
 	}
 
 	if (Next == nullptr)
 	{
-		Heap.HeapPop(Next, HttpRequestSortPredicate, EAllowShrinking::No);
+		Algo::HeapPopBy(Heap, UE::Dereference, HttpRequestSortPredicate);
+		Next = Heap.Pop(EAllowShrinking::No);
 	}
 
 	if (Heap.IsEmpty())
@@ -1635,7 +1647,8 @@ FHttpRequest* FHttpQueue::Dequeue()
 				// Push the first request in the remaining list to the heap when there's more requests for the same chunk hash
 				FHttpRequest* Head = List->PeekHead();
 				ensure(Heap.Find(Head) == INDEX_NONE);
-				Heap.HeapPush(Head, HttpRequestSortPredicate);
+				Heap.Add(Head);
+				Algo::HeapPushBy(Heap, UE::Dereference, HttpRequestSortPredicate);
 			}
 
 			Next = Batch.PeekHead();
@@ -1710,7 +1723,8 @@ void FHttpQueue::OnTogglePause(bool bPause, EHttpRequestTypeFilter Filter)
 					FOnDemandIoBackendStats::Get()->OnHttpOnRemovedPending(HeadRequest->GetHttpRequestType());
 
 					FHttpRequest* NewHeadRequest = List->PeekHead();
-					NewHeap.HeapPush(NewHeadRequest, HttpRequestSortPredicate);
+					NewHeap.Add(NewHeadRequest);
+					Algo::HeapPushBy(NewHeap, UE::Dereference, HttpRequestSortPredicate);
 					FOnDemandIoBackendStats::Get()->OnHttpEnqueued(NewHeadRequest->GetHttpRequestType(), NewHeadRequest->GetRangeSize());
 				}
 			}
@@ -1724,7 +1738,8 @@ void FHttpQueue::OnTogglePause(bool bPause, EHttpRequestTypeFilter Filter)
 			}
 			else
 			{
-				NewHeap.HeapPush(HeadRequest, HttpRequestSortPredicate);
+				NewHeap.Add(HeadRequest);
+				Algo::HeapPushBy(NewHeap, UE::Dereference, HttpRequestSortPredicate);
 			}
 		}
 

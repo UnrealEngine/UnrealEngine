@@ -112,7 +112,7 @@ public:
 		TwinEntities.Remove(&Entity);
 		if (&Entity == ActiveEntity && TwinEntities.Num() > 0)
 		{
-			ActiveEntity = TwinEntities.HeapTop();
+			ActiveEntity = TwinEntities[0];
 		}
 
 		if (TwinEntities.Num() == 0)
@@ -182,7 +182,7 @@ public:
 			Swap(NewTwinsEntities, TwinEntities);
 			if (TwinEntities.Num())
 			{
-				ActiveEntity = TwinEntities.HeapTop();
+				ActiveEntity = TwinEntities[0];
 				return true;
 			}
 		}

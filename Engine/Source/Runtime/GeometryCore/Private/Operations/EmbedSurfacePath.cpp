@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Operations/EmbedSurfacePath.h"
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "MathUtil.h"
 #include "VectorUtil.h"
 #include "TriangleTypes.h"
@@ -248,8 +250,8 @@ static bool WalkMeshPlanar(const FDynamicMesh3* Mesh, int StartTri, int StartVID
 		// Grab the best potential path, if there is still a viable one.
 		if (UnexploredEnds.Num())
 		{
-			FIndexDistance TopEndWithDistance;
-			UnexploredEnds.HeapPop(TopEndWithDistance);
+			Algo::HeapPop(UnexploredEnds);
+			FIndexDistance TopEndWithDistance = UnexploredEnds.Pop();
 
 			CurrentEnd = TopEndWithDistance.Index;
 			CurrentPathLength = TopEndWithDistance.PathLength;
@@ -435,7 +437,8 @@ static bool WalkMeshPlanar(const FDynamicMesh3* Mesh, int StartTri, int StartVID
 			bool bIsForward = ForwardsDirection.Dot(CurrentPathPoint - StartPt) >= -BackwardsTolerance;
 			if (ensure(bAllowBackwardsSearch || bIsForward))
 			{
-				UnexploredEnds.HeapPush({ NewComputedPtIdx, PathLength, DistanceToEnd });
+				UnexploredEnds.Add({ NewComputedPtIdx, PathLength, DistanceToEnd });
+				Algo::HeapPush(UnexploredEnds);
 			}
 		}
 	}

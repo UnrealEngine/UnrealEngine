@@ -2,6 +2,8 @@
 
 #include "TimerManagerMigration.h"
 #include "TimerManager.h"
+#include "Algo/HeapPush.h"
+#include "Algo/HeapRemoveAt.h"
 #include "Engine/World.h"
 #include "UObject/RemoteExecutor.h"
 #include "UObject/UObjectMigrationContext.h"
@@ -822,7 +824,8 @@ void FTimerManagerMigration::RegisterReceivedTimer(const FTimerHandle LocalHandl
 		case ETimerStatus::ActivePendingRemoval:
 			// ActivePendingRemoval belongs on the heap like an active timer: it is a timer cleared before it
 			// migrated, and the push is what leaves the clear here for Tick to act on.
-			TimerManager->ActiveTimerHeap.HeapPush(LocalHandle, FTimerHeapOrder(TimerManager->Timers));
+			TimerManager->ActiveTimerHeap.Add(LocalHandle);
+			Algo::HeapPush(TimerManager->ActiveTimerHeap, FTimerHeapOrder(TimerManager->Timers));
 			break;
 
 		default:
@@ -846,7 +849,8 @@ void FTimerManagerMigration::UnregisterDepartingTimer(const FTimerHandle LocalHa
 			const int32 HeapIndex = TimerManager->ActiveTimerHeap.Find(LocalHandle);
 			if (HeapIndex != INDEX_NONE)
 			{
-				TimerManager->ActiveTimerHeap.HeapRemoveAt(HeapIndex, FTimerHeapOrder(TimerManager->Timers), EAllowShrinking::No);
+				Algo::HeapRemoveAt(TimerManager->ActiveTimerHeap, HeapIndex, FTimerHeapOrder(TimerManager->Timers));
+				TimerManager->ActiveTimerHeap.Pop(EAllowShrinking::No);
 			}
 			break;
 		}

@@ -5,6 +5,9 @@
 
 #pragma once
 
+#include "Algo/Heapify.h"
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/BitArray.h"
@@ -203,12 +206,12 @@ void MultiSourceDijkstra(CostStoreType& Store, TConstArrayView<TPair<int32, doub
 			Heap.Add(FDijkstraCostEntry{ Seed.Value, Seed.Key });
 		}
 	}
-	Heap.Heapify();
+	Algo::Heapify(Heap);
 
 	while (!Heap.IsEmpty())
 	{
-		FDijkstraCostEntry Top;
-		Heap.HeapPop(Top, EAllowShrinking::No);
+		Algo::HeapPop(Heap);
+		FDijkstraCostEntry Top = Heap.Pop(EAllowShrinking::No);
 		if (!Store.TryFinalize(Top.Index, Top.Cost))
 		{
 			continue; // stale heap entry
@@ -233,7 +236,8 @@ void MultiSourceDijkstra(CostStoreType& Store, TConstArrayView<TPair<int32, doub
 				if (NextCost <= MaxCost && Store.TryRelax(NeighborIndex, NextCost))
 				{
 					Store.OnRelaxed(Top.Index, NeighborIndex);
-					Heap.HeapPush(FDijkstraCostEntry{ NextCost, NeighborIndex });
+					Heap.Add(FDijkstraCostEntry{ NextCost, NeighborIndex });
+					Algo::HeapPush(Heap);
 				}
 			});
 	}

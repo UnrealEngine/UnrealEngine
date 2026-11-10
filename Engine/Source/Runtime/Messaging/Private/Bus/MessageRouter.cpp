@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Bus/MessageRouter.h"
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "IMessagingModule.h"
 #include "HAL/PlatformProcess.h"
 #include "Bus/MessageDispatchTask.h"
@@ -103,7 +105,7 @@ FTimespan FMessageRouter::CalculateWaitTime()
 
 	if (DelayedMessages.Num() > 0)
 	{
-		FTimespan DelayedTime = DelayedMessages.HeapTop().Context->GetTimeSent() - CurrentTime;
+		FTimespan DelayedTime = DelayedMessages[0].Context->GetTimeSent() - CurrentTime;
 
 		if (DelayedTime < WaitTime)
 		{
@@ -268,9 +270,10 @@ void FMessageRouter::ProcessDelayedMessages()
 {
 	FDelayedMessage DelayedMessage;
 
-	while ((DelayedMessages.Num() > 0) && (DelayedMessages.HeapTop().Context->GetTimeSent() <= CurrentTime))
+	while ((DelayedMessages.Num() > 0) && (DelayedMessages[0].Context->GetTimeSent() <= CurrentTime))
 	{
-		DelayedMessages.HeapPop(DelayedMessage);
+		Algo::HeapPop(DelayedMessages);
+		DelayedMessage = DelayedMessages.Pop();
 		DispatchMessage(DelayedMessage.Context.ToSharedRef());
 	}
 }
@@ -426,7 +429,8 @@ void FMessageRouter::HandleRouteMessage(TSharedRef<IMessageContext, ESPMode::Thr
 	{
 		UE_LOGF(LogMessaging, Verbose, "Queued message for dispatch");
 
-		DelayedMessages.HeapPush(FDelayedMessage(Context, ++DelayedMessagesSequence));
+		DelayedMessages.Add(FDelayedMessage(Context, ++DelayedMessagesSequence));
+		Algo::HeapPush(DelayedMessages);
 	}
 	else
 	{

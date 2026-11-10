@@ -27,7 +27,7 @@ protected:
 		this->Coordinates = InCoordinates;
 		this->Points = InPoints;
 		ensureCADKernel(this->Coordinates[0] < this->Coordinates.Last());
-		Boundary.Set(this->Coordinates.HeapTop(), this->Coordinates.Last());
+		Boundary.Set(this->Coordinates[0], this->Coordinates.Last());
 	}
 
 	TPolylineCurve(const TArray<PointType>& InPoints, int8 InDimension)

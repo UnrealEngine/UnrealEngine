@@ -6,6 +6,9 @@
 
 #include "TimerManager.h"
 #include "TimerManagerMigration.h"
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
+#include "Algo/HeapRemoveAt.h"
 #include "AutoRTFM.h"
 #include "UObject/RemoteExecutor.h"
 #include "Containers/StringConv.h"
@@ -716,7 +719,8 @@ void FTimerManager::InternalSetTimer(FTimerHandle& InOutHandle, FTimerUnifiedDel
 			NewTimerData.ExpireTime = InternalTime + FirstDelay;
 			NewTimerData.Status = ETimerStatus::Active;
 			NewTimerHandle = AddTimer(MoveTemp(NewTimerData));
-			ActiveTimerHeap.HeapPush(NewTimerHandle, FTimerHeapOrder(Timers));
+			ActiveTimerHeap.Add(NewTimerHandle);
+			Algo::HeapPush(ActiveTimerHeap, FTimerHeapOrder(Timers));
 		}
 		else
 		{
@@ -787,7 +791,8 @@ FTimerHandle FTimerManager::InternalSetTimerForNextTick(FTimerUnifiedDelegate&& 
 		NewTimerData.Status = ETimerStatus::Active;
 		NewTimerData.ExpireTime = InternalTime;
 		NewTimerHandle = AddTimer(MoveTemp(NewTimerData));
-		ActiveTimerHeap.HeapPush(NewTimerHandle, FTimerHeapOrder(Timers));
+		ActiveTimerHeap.Add(NewTimerHandle);
+		Algo::HeapPush(ActiveTimerHeap, FTimerHeapOrder(Timers));
 	}
 	else
 	{
@@ -1024,7 +1029,8 @@ void FTimerManager::PauseTimer(FTimerHandle InHandle)
 			{
 				int32 IndexIndex = ActiveTimerHeap.Find(InHandle);
 				check(IndexIndex != INDEX_NONE);
-				ActiveTimerHeap.HeapRemoveAt(IndexIndex, FTimerHeapOrder(Timers), EAllowShrinking::No);
+				Algo::HeapRemoveAt(ActiveTimerHeap, IndexIndex, FTimerHeapOrder(Timers));
+				ActiveTimerHeap.Pop(EAllowShrinking::No);
 			}
 			break;
 
@@ -1108,7 +1114,8 @@ void FTimerManager::UnPauseTimer(FTimerHandle InHandle)
 		// Convert from time remaining back to a valid ExpireTime
 		TimerToUnPause->ExpireTime += InternalTime;
 		TimerToUnPause->Status = ETimerStatus::Active;
-		ActiveTimerHeap.HeapPush(InHandle, FTimerHeapOrder(Timers));
+		ActiveTimerHeap.Add(InHandle);
+		Algo::HeapPush(ActiveTimerHeap, FTimerHeapOrder(Timers));
 	}
 	else
 	{
@@ -1227,7 +1234,7 @@ void FTimerManager::Tick(float DeltaTime)
 
 	while (ActiveTimerHeap.Num() > 0)
 	{
-		FTimerHandle TopHandle = ActiveTimerHeap.HeapTop();
+		FTimerHandle TopHandle = ActiveTimerHeap[0];
 
 		// Test for expired timers
 		int32 TopIndex = TopHandle.GetIndex();
@@ -1236,7 +1243,8 @@ void FTimerManager::Tick(float DeltaTime)
 		if (Top->Status == ETimerStatus::ActivePendingRemoval)
 		{
 			UE_TIMER_MANAGER_DEBUG_LOG("Removing top timer (%ls) with status ActivePendingRemoval", *TopHandle.ToString());
-			ActiveTimerHeap.HeapPop(TopHandle, FTimerHeapOrder(Timers), EAllowShrinking::No);
+			Algo::HeapPop(ActiveTimerHeap, FTimerHeapOrder(Timers));
+			TopHandle = ActiveTimerHeap.Pop(EAllowShrinking::No);
 			RemoveTimer(TopHandle);
 			continue;
 		}
@@ -1260,7 +1268,8 @@ void FTimerManager::Tick(float DeltaTime)
 			FScopedLevelCollectionContextSwitch LevelContext(LevelCollectionIndex, OwningWorld);
 
 			// Remove it from the heap and store it while we're executing
-			ActiveTimerHeap.HeapPop(CurrentlyExecutingTimer, FTimerHeapOrder(Timers), EAllowShrinking::No);
+			Algo::HeapPop(ActiveTimerHeap, FTimerHeapOrder(Timers));
+			CurrentlyExecutingTimer = ActiveTimerHeap.Pop(EAllowShrinking::No);
 			Top->Status = ETimerStatus::Executing;
 
 			// Determine how many times the timer may have elapsed (e.g. for large DeltaTime on a short looping timer)
@@ -1402,7 +1411,8 @@ void FTimerManager::Tick(float DeltaTime)
 					// Put this timer back on the heap
 					Top->ExpireTime += CallCount * Top->Rate;
 					Top->Status = ETimerStatus::Active;
-					ActiveTimerHeap.HeapPush(CurrentlyExecutingTimer, FTimerHeapOrder(Timers));
+					ActiveTimerHeap.Add(CurrentlyExecutingTimer);
+					Algo::HeapPush(ActiveTimerHeap, FTimerHeapOrder(Timers));
 				}
 				else
 				{
@@ -1438,7 +1448,8 @@ void FTimerManager::Tick(float DeltaTime)
 			// Convert from time remaining back to a valid ExpireTime
 			TimerToActivate.ExpireTime += InternalTime;
 			TimerToActivate.Status = ETimerStatus::Active;
-			ActiveTimerHeap.HeapPush( Handle, FTimerHeapOrder(Timers) );
+			ActiveTimerHeap.Add(Handle);
+			Algo::HeapPush(ActiveTimerHeap, FTimerHeapOrder(Timers));
 		}
 		PendingTimerSet.Reset();
 	}
@@ -1613,7 +1624,8 @@ void FTimerManager::RemoveExpiredTimers(TConstArrayView<FName> ModuleNames)
 		int32 IndexIndex = ActiveTimerHeap.Find(Handle);
 		if (IndexIndex != INDEX_NONE)
 		{
-			ActiveTimerHeap.HeapRemoveAt(IndexIndex, FTimerHeapOrder(Timers), EAllowShrinking::No);
+			Algo::HeapRemoveAt(ActiveTimerHeap, IndexIndex, FTimerHeapOrder(Timers));
+			ActiveTimerHeap.Pop(EAllowShrinking::No);
 		}
 
 		PendingTimerSet.Remove(Handle);
@@ -1672,7 +1684,8 @@ void FTimerManager::MaybeRegisterTransactionalCallbacks()
 				case FTransactionalTimer::Active:
 					TimerData.ExpireTime += InternalTime;
 					TimerData.Status = ETimerStatus::Active;
-					ActiveTimerHeap.HeapPush(TimerData.Handle, FTimerHeapOrder(Timers));
+					ActiveTimerHeap.Add(TimerData.Handle);
+					Algo::HeapPush(ActiveTimerHeap, FTimerHeapOrder(Timers));
 					break;
 
 				case FTransactionalTimer::Pending:
@@ -1714,7 +1727,8 @@ void FTimerManager::MaybeRegisterTransactionalCallbacks()
 							// Convert from time remaining back to a valid ExpireTime
 							TimerToUnPause->ExpireTime += InternalTime;
 							TimerToUnPause->Status = ETimerStatus::Active;
-							ActiveTimerHeap.HeapPush(Handle, FTimerHeapOrder(Timers));
+							ActiveTimerHeap.Add(Handle);
+							Algo::HeapPush(ActiveTimerHeap, FTimerHeapOrder(Timers));
 						}
 						else
 						{

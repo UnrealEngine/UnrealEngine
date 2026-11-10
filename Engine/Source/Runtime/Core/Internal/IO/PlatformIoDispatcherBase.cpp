@@ -3,6 +3,9 @@
 #include "PlatformIoDispatcherBase.h"
 
 #include "Algo/BinarySearch.h"
+#include "Algo/Heapify.h"
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "Algo/IsSorted.h"
 #include "Async/UniqueLock.h"
 #include "HAL/Event.h"
@@ -16,6 +19,7 @@
 #include "IO/PlatformIoDispatcher.h"
 #include "Math/NumericLimits.h"
 #include "Misc/AES.h"
+#include "Templates/Dereference.h"
 
 #include <atomic>
 
@@ -50,7 +54,8 @@ void FIoQueue::Enqueue(FIoFileBlockRequestList&& FileBlockRequests)
 		}
 		else
 		{
-			Heap.HeapPush(Request, SeqNoLess);
+			Heap.Add(Request);
+			Algo::HeapPushBy(Heap, UE::Dereference, SeqNoLess);
 		}
 
 		Stats.OnFileBlockRequestEnqueued(*Request);
@@ -69,7 +74,8 @@ FIoFileBlockRequest* FIoQueue::Dequeue()
 		}
 		else if (Heap.IsEmpty() == false)
 		{
-			Heap.HeapPop(Request, SeqNoLess, EAllowShrinking::No);
+			Algo::HeapPopBy(Heap, UE::Dereference, SeqNoLess);
+			Request = Heap.Pop(EAllowShrinking::No);
 		}
 	}
 
@@ -94,7 +100,7 @@ FIoFileBlockRequest* FIoQueue::Peek()
 		}
 		else if (Heap.IsEmpty() == false)
 		{
-			Request = Heap.HeapTop();
+			Request = Heap[0];
 		}
 	}
 
@@ -133,7 +139,7 @@ void FIoQueue::Reprioritize()
 	}
 	else if (Heap.IsEmpty() == false)
 	{
-		Heap.Heapify(SeqNoLess);
+		Algo::HeapifyBy(Heap, UE::Dereference, SeqNoLess);
 	}
 }
 
@@ -249,7 +255,8 @@ FIoFileBlockRequest* FIoQueue::GetCancelled(bool bDequeue)
 					FIoFileBlockRequest* Request = PrioQueue.ByOffset[RequestIdx];
 					if (Request->ErrorCode == EIoErrorCode::Cancelled)
 					{
-						CancelledHeap.HeapPush(Request, SeqNoLess);
+						CancelledHeap.Add(Request);
+						Algo::HeapPushBy(CancelledHeap, UE::Dereference, SeqNoLess);
 						PrioQueue.ByOffset.RemoveAt(RequestIdx, EAllowShrinking::No);
 						PrioQueue.BySequence.Remove(Request);
 					}
@@ -265,11 +272,12 @@ FIoFileBlockRequest* FIoQueue::GetCancelled(bool bDequeue)
 				FIoFileBlockRequest* Request = Heap[Idx];
 				if (Request->ErrorCode == EIoErrorCode::Cancelled)
 				{
-					CancelledHeap.HeapPush(Request, SeqNoLess);
+					CancelledHeap.Add(Request);
+					Algo::HeapPushBy(CancelledHeap, UE::Dereference, SeqNoLess);
 					Heap.RemoveAt(Idx, EAllowShrinking::No);
 				}
 			}
-			Heap.Heapify(SeqNoLess);
+			Algo::HeapifyBy(Heap, UE::Dereference, SeqNoLess);
 		}
 	}
 
@@ -278,11 +286,12 @@ FIoFileBlockRequest* FIoQueue::GetCancelled(bool bDequeue)
 	{
 		if (bDequeue)
 		{
-			CancelledHeap.HeapPop(Cancelled, SeqNoLess, EAllowShrinking::No);
+			Algo::HeapPopBy(CancelledHeap, UE::Dereference, SeqNoLess);
+			Cancelled = CancelledHeap.Pop(EAllowShrinking::No);
 		}
 		else
 		{
-			Cancelled = CancelledHeap.HeapTop();
+			Cancelled = CancelledHeap[0];
 		}
 	}
 

@@ -5,6 +5,8 @@
 #include "FastUpdate/SlateInvalidationRootList.h"
 #include "FastUpdate/SlateInvalidationWidgetHeap.h"
 #include "FastUpdate/SlateInvalidationWidgetList.h"
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Application/SlateApplicationBase.h"
 #include "Widgets/SWidget.h"
@@ -519,17 +521,19 @@ namespace UE::Slate::Private
 
 		void HeapPush(FSlateInvalidationWidgetHeapElement Element)
 		{
-			Heap.HeapPush(Element, FWidgetOrderGreater());
+			Heap.Add(Element);
+			Algo::HeapPush(Heap, FWidgetOrderGreater());
 		}
 
 		[[nodiscard]] FSlateInvalidationWidgetHeapElement HeapPeek()
 		{
-			return Heap.HeapTop();
+			return Heap[0];
 		}
 
 		void HeapPopDiscard()
 		{
-			Heap.HeapPopDiscard(FWidgetOrderGreater(), EAllowShrinking::No);
+			Algo::HeapPop(Heap, FWidgetOrderGreater());
+			Heap.Pop(EAllowShrinking::No);
 		}
 
 		[[nodiscard]] bool IsEmpty() const

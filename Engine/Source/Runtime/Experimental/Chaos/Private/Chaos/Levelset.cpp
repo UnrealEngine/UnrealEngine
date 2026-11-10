@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Chaos/Levelset.h"
+#include "Algo/Heapify.h"
+#include "Algo/HeapPop.h"
 #include "Containers/Queue.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -1126,11 +1128,11 @@ void FLevelSet::FillWithFastMarchingMethod(const FReal StoppingDistance, const T
 		Heap.Add(MakePair(&MPhi(CellIndex), CellIndex));
 		InHeap(CellIndex) = true;
 	}
-	Heap.Heapify(Compare);
+	Algo::Heapify(Heap, Compare);
 	while (Heap.Num())
 	{
-		Pair<FReal*, TVec3<int32>> Smallest;
-		Heap.HeapPop(Smallest, Compare);
+		Algo::HeapPop(Heap, Compare);
+		Pair<FReal*, TVec3<int32>> Smallest = Heap.Pop();
 		check(InHeap(Smallest.Second));
 		if (StoppingDistance != 0 && FGenericPlatformMath::Abs(*Smallest.First) > StoppingDistance)
 		{
@@ -1161,7 +1163,7 @@ void FLevelSet::FillWithFastMarchingMethod(const FReal StoppingDistance, const T
 				}
 			}
 		}
-		Heap.Heapify(Compare);
+		Algo::Heapify(Heap, Compare);
 	}
 }
 
@@ -1456,11 +1458,11 @@ void FLevelSet::ComputeNormals(const FParticles& InParticles, const FTriangleMes
 		}
 	}
 
-	Heap.Heapify(Compare);
+	Algo::Heapify(Heap, Compare);
 	while (Heap.Num())
 	{
-		Pair<FReal*, TVec3<int32>> Smallest;
-		Heap.HeapPop(Smallest, Compare);
+		Algo::HeapPop(Heap, Compare);
+		Pair<FReal*, TVec3<int32>> Smallest = Heap.Pop();
 		check(InHeap(Smallest.Second));
 		Done(Smallest.Second) = true;
 		InHeap(Smallest.Second) = false;
@@ -1495,7 +1497,7 @@ void FLevelSet::ComputeNormals(const FParticles& InParticles, const FTriangleMes
 				}
 			}
 		}
-		Heap.Heapify(Compare);
+		Algo::Heapify(Heap, Compare);
 	}
 }
 

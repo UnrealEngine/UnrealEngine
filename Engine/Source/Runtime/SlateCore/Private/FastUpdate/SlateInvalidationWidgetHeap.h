@@ -4,6 +4,11 @@
 
 #include "CoreMinimal.h"
 
+#include "Algo/Heapify.h"
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
+#include "Algo/HeapRemoveAt.h"
+#include "Algo/IsHeap.h"
 #include "FastUpdate/SlateInvalidationWidgetIndex.h"
 #include "FastUpdate/SlateInvalidationWidgetList.h"
 #include "FastUpdate/SlateInvalidationWidgetSortOrder.h"
@@ -53,7 +58,8 @@ public:
 		if (!InvalidationWidget.bContainedByWidgetPreHeap)
 		{
 			InvalidationWidget.bContainedByWidgetPreHeap = true;
-			Heap.HeapPush(FElement{ InvalidationWidget.Index, FSlateInvalidationWidgetSortOrder{OwnerList, InvalidationWidget.Index} }, SortPredicate());
+			Heap.Add(FElement{ InvalidationWidget.Index, FSlateInvalidationWidgetSortOrder{OwnerList, InvalidationWidget.Index} });
+			Algo::HeapPush(Heap, SortPredicate());
 		}
 	}
 
@@ -61,8 +67,9 @@ public:
 	[[nodiscard]] FSlateInvalidationWidgetIndex HeapPop()
 	{
 		check(Heap.Num() > 0);
-		FSlateInvalidationWidgetIndex Result = Heap.HeapTop().GetWidgetIndex();
-		Heap.HeapPopDiscard(SortPredicate(), EAllowShrinking::No);
+		FSlateInvalidationWidgetIndex Result = Heap[0].GetWidgetIndex();
+		Algo::HeapPop(Heap, SortPredicate());
+		Heap.Pop(EAllowShrinking::No);
 		OwnerList[Result].bContainedByWidgetPreHeap = false;
 		return Result;
 	}
@@ -71,8 +78,9 @@ public:
 	void HeapPopDiscard()
 	{
 		check(Heap.Num() > 0);
-		FSlateInvalidationWidgetIndex Result = Heap.HeapTop().GetWidgetIndex();
-		Heap.HeapPopDiscard(SortPredicate(), EAllowShrinking::No);
+		FSlateInvalidationWidgetIndex Result = Heap[0].GetWidgetIndex();
+		Algo::HeapPop(Heap, SortPredicate());
+		Heap.Pop(EAllowShrinking::No);
 		OwnerList[Result].bContainedByWidgetPreHeap = false;
 	}
 	
@@ -80,14 +88,14 @@ public:
 	[[nodiscard]] inline FSlateInvalidationWidgetIndex HeapPeek() const
 	{
 		check(Heap.Num() > 0);
-		return Heap.HeapTop().GetWidgetIndex();
+		return Heap[0].GetWidgetIndex();
 	}
 	
 	/** Returns the biggest WidgetIndex from the list. */
 	[[nodiscard]] inline const FElement& HeapPeekElement() const
 	{
 		check(Heap.Num() > 0);
-		return Heap.HeapTop();
+		return Heap[0];
 	}
 
 	/** Remove range */
@@ -100,7 +108,8 @@ public:
 			{
 				const FSlateInvalidationWidgetIndex WidgetIndex = Heap[Index].GetWidgetIndex();
 				OwnerList[WidgetIndex].bContainedByWidgetPreHeap = false;
-				Heap.HeapRemoveAt(Index, SortPredicate());
+				Algo::HeapRemoveAt(Heap, Index, SortPredicate());
+				Heap.Pop();
 				Index = INDEX_NONE; // start again
 			}
 		}
@@ -211,7 +220,8 @@ public:
 		if (!InvalidationWidget.bContainedByWidgetPostHeap)
 		{
 			InvalidationWidget.bContainedByWidgetPostHeap = true;
-			Heap.HeapPush(FElement{ InvalidationWidget.Index, FSlateInvalidationWidgetSortOrder{OwnerList, InvalidationWidget.Index} }, SortPredicate());
+			Heap.Add(FElement{ InvalidationWidget.Index, FSlateInvalidationWidgetSortOrder{OwnerList, InvalidationWidget.Index} });
+			Algo::HeapPush(Heap, SortPredicate());
 		}
 	}
 
@@ -246,8 +256,9 @@ public:
 	[[nodiscard]] FElement HeapPop()
 	{
 		check(bIsHeap == true);
-		FElement Result = Heap.HeapTop();
-		Heap.HeapPopDiscard(SortPredicate(), EAllowShrinking::No);
+		FElement Result = Heap[0];
+		Algo::HeapPop(Heap, SortPredicate());
+		Heap.Pop(EAllowShrinking::No);
 		OwnerList[Result.GetWidgetIndex()].bContainedByWidgetPostHeap = false;
 		return Result;
 	}
@@ -290,7 +301,7 @@ public:
 	void Heapify()
 	{
 		check(!bIsHeap);
-		Heap.Heapify(SortPredicate());
+		Algo::Heapify(Heap, SortPredicate());
 		bIsHeap = true;
 	}
 
@@ -416,7 +427,8 @@ public:
 		if (!InvalidationWidget.bContainedByWidgetPrepassList)
 		{
 			InvalidationWidget.bContainedByWidgetPrepassList = true;
-			Heap.HeapPush(FElement{ InvalidationWidget.Index, FSlateInvalidationWidgetSortOrder{OwnerList, InvalidationWidget.Index} }, SortPredicate());
+			Heap.Add(FElement{ InvalidationWidget.Index, FSlateInvalidationWidgetSortOrder{OwnerList, InvalidationWidget.Index} });
+			Algo::HeapPush(Heap, SortPredicate());
 		}
 	}
 
@@ -438,8 +450,9 @@ public:
 	[[nodiscard]] FElement HeapPop()
 	{
 		check(bIsHeap == true);
-		FElement Result = Heap.HeapTop();
-		Heap.HeapPopDiscard(SortPredicate(), EAllowShrinking::No);
+		FElement Result = Heap[0];
+		Algo::HeapPop(Heap, SortPredicate());
+		Heap.Pop(EAllowShrinking::No);
 		OwnerList[Result.GetWidgetIndex()].bContainedByWidgetPrepassList = false;
 		return Result;
 	}
@@ -482,7 +495,7 @@ public:
 	void Heapify()
 	{
 		check(!bIsHeap);
-		Heap.Heapify(SortPredicate());
+		Algo::Heapify(Heap, SortPredicate());
 		bIsHeap = true;
 	}
 

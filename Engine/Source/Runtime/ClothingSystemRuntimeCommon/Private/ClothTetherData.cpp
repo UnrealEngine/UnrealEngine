@@ -1,5 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "ClothTetherData.h"
+#include "Algo/Heapify.h"
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "Async/ParallelFor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ClothTetherData)
@@ -552,16 +555,17 @@ void FClothTetherDataPrivate::GenerateGeodesicTethers(const TConstArrayView<FVec
 
 		TArray<int32> Queue;
 		Queue.Reserve(MaxHeapSize);
-		Queue.Heapify(LessPredicate);  // Turn the array into a priority queue
+		Algo::Heapify(Queue, LessPredicate);  // Turn the array into a priority queue
 
 		// Initiate the graph progression
 		VisitedNodes[Seed] = true;
-		Queue.HeapPush(Seed, LessPredicate);
+		Queue.Add(Seed);
+		Algo::HeapPush(Queue, LessPredicate);
 
 		do
 		{
-			int32 ParentNode;
-			Queue.HeapPop(ParentNode, LessPredicate, EAllowShrinking::No);
+			Algo::HeapPop(Queue, LessPredicate);
+			int32 ParentNode = Queue.Pop(EAllowShrinking::No);
 
 			check(VisitedNodes[ParentNode]);
 
@@ -593,7 +597,8 @@ void FClothTetherDataPrivate::GenerateGeodesicTethers(const TConstArrayView<FVec
 					{
 						VisitedNodes[NeighborNode] = true;
 
-						Queue.HeapPush(NeighborNode, LessPredicate);
+						Queue.Add(NeighborNode);
+						Algo::HeapPush(Queue, LessPredicate);
 
 #if CLOTHTETHERDATA_PROFILE_HEAPSIZE
 						MaxHeapSize = FMath::Max(Queue.Num(), MaxHeapSize);

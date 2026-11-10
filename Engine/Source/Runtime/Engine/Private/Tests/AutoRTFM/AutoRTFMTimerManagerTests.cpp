@@ -988,7 +988,7 @@ bool FAutoRTFMTimerManagerTest::RunTest(const FString & Parameters)
 		});
 
 		// LateTimer has a much larger ExpireTime, but was inserted with a InRate less than EarlyTimer.ExpireTime.
-		// If ExpireTime was not increased by InternalTime before the call to ActiveTimerHeap.HeapPush()
+		// If ExpireTime was not increased by InternalTime before LateTimer was pushed onto ActiveTimerHeap
 		// then LateTimer will block EarlyTimer from running.
 		Tick(TimerManager);
 

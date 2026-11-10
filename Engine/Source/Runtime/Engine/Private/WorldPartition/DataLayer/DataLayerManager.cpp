@@ -12,6 +12,7 @@
 #include "WorldPartition/WorldPartitionLog.h"
 #include "WorldPartition/WorldPartitionRuntimeCell.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
+#include "Algo/HeapPop.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Debug/DebugDrawService.h"
@@ -135,8 +136,8 @@ FAutoConsoleCommand UDataLayerManager::SetDataLayerRuntimeStateCommand(
 		}
 
 		TArray<FString> Args(InArgs);
-		FString StatetStr;
-		Args.HeapPop(StatetStr);
+		Algo::HeapPop(Args);
+		FString StatetStr = Args.Pop();
 		EDataLayerRuntimeState State;
 		if (!GetDataLayerRuntimeStateFromName(StatetStr, State))
 		{

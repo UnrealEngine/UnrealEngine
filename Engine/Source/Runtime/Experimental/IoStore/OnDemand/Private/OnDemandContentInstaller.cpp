@@ -5,6 +5,9 @@
 #include "Algo/Accumulate.h"
 #include "Algo/AnyOf.h"
 #include "Algo/Find.h"
+#include "Algo/Heapify.h"
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "Async/SharedLock.h"
 #include "Async/SharedMutex.h"
 #include "Async/UniqueLock.h"
@@ -40,6 +43,7 @@
 #include "ProfilingDebugging/CountersTrace.h"
 #include "Serialization/PackageStoreInternal.h"
 #include "Statistics.h"
+#include "Templates/Dereference.h"
 #include <atomic>
 
 #ifndef UE_ONDEMAND_CONTENT_TRACKING_ENABLED
@@ -1511,7 +1515,8 @@ void FOnDemandContentInstaller::EnqueueRequest(const TCHAR* RequestType, Complet
 		TUniqueLock Lock(Mutex);
 		if (bEnqueued = !bShuttingDown.load(std::memory_order_relaxed); bEnqueued)
 		{
-			RequestQueue.HeapPush(new(AllocRequest()) FRequest(Forward<ArgTypes>(Args)..., MoveTemp(OnCompleted)), RequestSortPredicate);
+			RequestQueue.Add(new(AllocRequest()) FRequest(Forward<ArgTypes>(Args)..., MoveTemp(OnCompleted)));
+			Algo::HeapPushBy(RequestQueue, UE::Dereference, RequestSortPredicate);
 		}
 	}
 
@@ -1667,7 +1672,7 @@ void FOnDemandContentInstaller::CancelInstallRequest(FSharedInternalInstallReque
 					if (RequestQueue.Remove(Request) > 0)
 					{
 						ToComplete = Request;
-						RequestQueue.Heapify(RequestSortPredicate);
+						Algo::HeapifyBy(RequestQueue, UE::Dereference, RequestSortPredicate);
 					}
 				}
 			}
@@ -1745,7 +1750,7 @@ void FOnDemandContentInstaller::UpdateInstallRequestPriority(FSharedInternalInst
 				// The request may or may not still be in the RequestQueue
 				TUniqueLock Lock(Mutex);
 				Request.Priority = NewPriority;
-				RequestQueue.Heapify(RequestSortPredicate);
+				Algo::HeapifyBy(RequestQueue, UE::Dereference, RequestSortPredicate);
 			}
 		});
 }
@@ -1794,9 +1799,10 @@ void FOnDemandContentInstaller::TryExecuteNextRequest()
 			bRequestQueueIsEmpty = RequestQueue.IsEmpty();
 			if (bRequestQueueIsEmpty == false)
 			{
-				if (CanExecuteRequest(*RequestQueue.HeapTop()))
+				if (CanExecuteRequest(*RequestQueue[0]))
 				{
-					RequestQueue.HeapPop(NextRequest, RequestSortPredicate, EAllowShrinking::No);
+					Algo::HeapPopBy(RequestQueue, UE::Dereference, RequestSortPredicate);
+					NextRequest = RequestQueue.Pop(EAllowShrinking::No);
 					RunningRequests.Add(NextRequest);
 					// NextRequest may be freed once submitted
 					bIsInstall = NextRequest->IsInstall();
@@ -2239,7 +2245,8 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 		TUniqueLock Lock(Mutex);
 		if (bShouldComplete = bShuttingDown.load(std::memory_order_relaxed); !bShouldComplete)
 		{
-			RequestQueue.HeapPush(&Request, RequestSortPredicate);
+			RequestQueue.Add(&Request);
+			Algo::HeapPushBy(RequestQueue, UE::Dereference, RequestSortPredicate);
 		}
 	}
 
@@ -3658,7 +3665,8 @@ void FOnDemandContentInstaller::Shutdown()
 			TUniqueLock Lock(Mutex);
 			if (RequestQueue.IsEmpty() == false)
 			{
-				RequestQueue.HeapPop(NextRequest, RequestSortPredicate, EAllowShrinking::No);
+				Algo::HeapPopBy(RequestQueue, UE::Dereference, RequestSortPredicate);
+				NextRequest = RequestQueue.Pop(EAllowShrinking::No);
 				RunningRequests.Add(NextRequest);
 			}
 		}

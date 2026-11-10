@@ -7,9 +7,12 @@
 #include "Math/Vector2D.h"
 
 #include "Algo/BinarySearch.h"
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "Algo/ParallelSort.h"
 #include "Async/ParallelFor.h"
 #include "Templates/Function.h"
+#include "Templates/Greater.h"
 #include "Templates/Tuple.h"
 #include "IndexTypes.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -737,11 +740,8 @@ inline void TAdaptiveTessellator<MeshT, DisplacementPolicyT>::FindSplitBVH( uint
 				else
 				{
 					// bStopTraversal == false, push the node on the traversal heap (with the largest error at the root)
-					Candidates.HeapPush( ChildNode,
-						[&]( const FNode& Node0, const FNode& Node1 )
-						{
-							return Node0.ErrorMax > Node1.ErrorMax;
-						} );
+					Candidates.Add( ChildNode );
+					Algo::HeapPushBy( Candidates, &FNode::ErrorMax, TGreater<>{} );
 				}
 			}
 		}
@@ -749,11 +749,8 @@ inline void TAdaptiveTessellator<MeshT, DisplacementPolicyT>::FindSplitBVH( uint
 		if( Candidates.IsEmpty() )
 			break;
 
-		Candidates.HeapPop( Node,
-			[&]( const FNode& Node0, const FNode& Node1 )
-			{
-				return Node0.ErrorMax > Node1.ErrorMax;
-			}, EAllowShrinking::No );
+		Algo::HeapPopBy( Candidates, &FNode::ErrorMax, TGreater<>{} );
+		Node = Candidates.Pop( EAllowShrinking::No );
 	}
 
 	if( BestError > EffectiveTargetError )

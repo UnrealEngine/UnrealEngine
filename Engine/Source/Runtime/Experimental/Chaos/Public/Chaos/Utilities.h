@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "Algo/Heapify.h"
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "Chaos/Core.h"
 #include "Chaos/Matrix.h"
 #include "Chaos/Transform.h"
@@ -1047,15 +1050,17 @@ namespace Chaos
 
 		inline void DFS_iterative(const TArray<TArray<int32>>& L, int32 v, TArray<bool>& visited, TArray<int32>& component) {
 			TArray<int32> Stack({ v });
-			Stack.Heapify();
+			Algo::Heapify(Stack);
 			while (!Stack.IsEmpty()) {
-				Stack.HeapPop(v);
+				Algo::HeapPop(Stack);
+				v = Stack.Pop();
 				if (!visited[v]) {
 					visited[v] = true;
 					component.Emplace(v);
 					for (int32 i : L[v]) {
 						if (!visited[i]) {
-							Stack.HeapPush(i);
+							Stack.Add(i);
+							Algo::HeapPush(Stack);
 						}
 					}
 				}

@@ -22,8 +22,12 @@
 #include "Misc/ScopeLock.h"
 #include "Misc/Paths.h"
 #include "Algo/AllOf.h"
+#include "Algo/Heapify.h"
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "Algo/IsSorted.h"
 #include "Algo/MinElement.h"
+#include "Templates/Dereference.h"
 #include "Templates/Greater.h"
 #include "Containers/Ticker.h"
 #include "Modules/ModuleManager.h"
@@ -544,7 +548,8 @@ FFileIoStoreReadRequest* FFileIoStoreRequestQueue::Pop()
 		{
 			return nullptr;
 		}
-		Heap.HeapPop(Result, QueueSortFunc, EAllowShrinking::No);
+		Algo::HeapPopBy(Heap, UE::Dereference, QueueSortFunc);
+		Result = Heap.Pop(EAllowShrinking::No);
 	}
 	
 	check(Result->QueueStatus == FFileIoStoreReadRequest::QueueStatus_InQueue);
@@ -583,7 +588,7 @@ void FFileIoStoreRequestQueue::PopCancelled(TArray<FFileIoStoreReadRequest*>& Ou
 
 		if (!OutCancelled.IsEmpty())
 		{
-			Heap.Heapify(QueueSortFunc);
+			Algo::HeapifyBy(Heap, UE::Dereference, QueueSortFunc);
 		}
 	}
 
@@ -626,7 +631,8 @@ void FFileIoStoreRequestQueue::Push(FFileIoStoreReadRequest& Request)
 	}
 	else
 	{
-		Heap.HeapPush(&Request, QueueSortFunc);
+		Heap.Add(&Request);
+		Algo::HeapPushBy(Heap, UE::Dereference, QueueSortFunc);
 	}
 }
 
@@ -647,7 +653,8 @@ void FFileIoStoreRequestQueue::Push(FFileIoStoreReadRequestList& Requests)
 		}
 		else
 		{
-			Heap.HeapPush(*It, QueueSortFunc);
+			Heap.Add(*It);
+			Algo::HeapPushBy(Heap, UE::Dereference, QueueSortFunc);
 		}
 	}
 }
@@ -677,7 +684,7 @@ void FFileIoStoreRequestQueue::UpdateOrder()
 	}
 	else
 	{
-		Heap.Heapify(QueueSortFunc);
+		Algo::HeapifyBy(Heap, UE::Dereference, QueueSortFunc);
 	}
 }
 

@@ -5,6 +5,8 @@
 #include "GlobalShader.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
+#include "Algo/Heapify.h"
+#include "Algo/HeapPop.h"
 #include "Async/ParallelFor.h"
 #include "RenderUtils.h"
 #include "Rendering/NaniteResources.h"
@@ -3945,7 +3947,7 @@ void FStreamingManager::SelectHighestPriorityPagesAndUpdateLRU(uint32 MaxSelecte
 
 	{
 		SCOPE_CYCLE_COUNTER(STAT_NaniteStreaming_Heapify);
-		PrioritizedRequestsHeap.Heapify(StreamingRequestPriorityPredicate);
+		Algo::Heapify(PrioritizedRequestsHeap, StreamingRequestPriorityPredicate);
 	}
 
 	{
@@ -4008,8 +4010,8 @@ void FStreamingManager::SelectHighestPriorityPagesAndUpdateLRU(uint32 MaxSelecte
 		TRACE_CPUPROFILER_EVENT_SCOPE(SelectStreamingPages);
 		while ((uint32)SelectedPages.Num() < MaxSelectedPages && PrioritizedRequestsHeap.Num() > 0)
 		{
-			FStreamingRequest SelectedRequest;
-			PrioritizedRequestsHeap.HeapPop(SelectedRequest, StreamingRequestPriorityPredicate, EAllowShrinking::No);
+			Algo::HeapPop(PrioritizedRequestsHeap, StreamingRequestPriorityPredicate);
+			FStreamingRequest SelectedRequest = PrioritizedRequestsHeap.Pop(EAllowShrinking::No);
 
 			const FRootPageInfo* RootPageInfo = GetRootPage(SelectedRequest.Key.RuntimeResourceID);
 			if (RootPageInfo && !RootPageInfo->bInvalidResource)

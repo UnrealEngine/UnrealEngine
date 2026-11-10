@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LandscapeGrassMapsBuilder.h"
+#include "Algo/Heapify.h"
+#include "Algo/HeapPop.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Landscape.h"
 #include "LandscapeAsyncTextureReadback.h"
@@ -715,7 +717,7 @@ void FLandscapeGrassMapsBuilder::StartPrioritizedGrassMapGeneration(const TArray
 	// re-heapify to reflect updated priorities
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Heapify)
-		PendingComponentsHeap.Heapify();
+		Algo::Heapify(PendingComponentsHeap);
 	}
 
 	// now pull as many elements off of the heap as we need
@@ -736,7 +738,8 @@ void FLandscapeGrassMapsBuilder::StartPrioritizedGrassMapGeneration(const TArray
 			}
 		}
 
-		PendingComponentsHeap.HeapPopDiscard(EAllowShrinking::No);
+		Algo::HeapPop(PendingComponentsHeap);
+		PendingComponentsHeap.Pop(EAllowShrinking::No);
 		State->bInPendingHeap = false;
 
 		if (StartGrassMapGeneration(*State, false))

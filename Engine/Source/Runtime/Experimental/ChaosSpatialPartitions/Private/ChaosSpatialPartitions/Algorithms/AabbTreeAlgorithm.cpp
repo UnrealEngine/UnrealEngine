@@ -2,6 +2,9 @@
 
 #include "ChaosSpatialPartitions/Algorithms/AabbTreeAlgorithm.h"
 
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
+
 namespace Chaos::SpatialPartition::AabbTreeAlgorithm
 {
 	FAABB3 Union(const FAABB3& Aabb0, const FAABB3& Aabb1)
@@ -518,7 +521,8 @@ namespace Chaos::SpatialPartition::AabbTreeAlgorithm
 			}
 			else if (TraversalMode == ETraversalMode::PriorityQueue)
 			{
-				Array.HeapPush(FPair{ NodeIndex, Cost }, Compare);
+				Array.Add(FPair{ NodeIndex, Cost });
+				Algo::HeapPush(Array, Compare);
 			}
 			else
 			{
@@ -536,8 +540,8 @@ namespace Chaos::SpatialPartition::AabbTreeAlgorithm
 			}
 			else if (TraversalMode == ETraversalMode::PriorityQueue)
 			{
-				FPair Result;
-				Array.HeapPop(Result, Compare);
+				Algo::HeapPop(Array, Compare);
+				FPair Result = Array.Pop();
 				return Result;
 			}
 			else

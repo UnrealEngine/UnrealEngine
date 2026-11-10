@@ -154,7 +154,7 @@ void FVertexLink::DefineActiveEntity()
 	}
 
 	double MinDistanceSquare = HUGE_VALUE;
-	FTopologicalVertex* ClosedVertex = TwinEntities.HeapTop();
+	FTopologicalVertex* ClosedVertex = TwinEntities[0];
 	for (FTopologicalVertex* Vertex : TwinEntities)
 	{
 		ensureCADKernel(!Vertex->IsDeleted());

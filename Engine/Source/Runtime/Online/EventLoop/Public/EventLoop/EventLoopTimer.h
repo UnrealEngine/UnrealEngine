@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
+#include "Algo/HeapRemoveAt.h"
 #include "CoreTypes.h"
 #include "EventLoop/EventLoopManagedStorage.h"
 #include "Templates/Function.h"
@@ -169,7 +172,7 @@ public:
 	{
 		if (!ActiveTimerHeap.IsEmpty())
 		{
-			FInternalHandle TopHandle = ActiveTimerHeap.HeapTop();
+			FInternalHandle TopHandle = ActiveTimerHeap[0];
 			const FTimerData* TimerData = Storage.Find(TopHandle);
 			OutTimeout = TimerData->Expiration - InternalTime;
 			return true;
@@ -339,7 +342,8 @@ void TTimerManager<Traits>::Tick(FTimespan DeltaTime)
 				const FTimespan EffectiveInitialRate = TimerData->FirstDelay ? *TimerData->FirstDelay : TimerData->Rate;
 				TimerData->Expiration = InternalTime + EffectiveInitialRate;
 				TimerData->Status = ETimerStatus::Active;
-				ActiveTimerHeap.HeapPush(InternalHandle, FTimerHeapOrder(Storage));
+				ActiveTimerHeap.Add(InternalHandle);
+				Algo::HeapPush(ActiveTimerHeap, FTimerHeapOrder(Storage));
 			}
 		}
 	}
@@ -354,7 +358,8 @@ void TTimerManager<Traits>::Tick(FTimespan DeltaTime)
 			int32 InternalHandleIndex = ActiveTimerHeap.Find(InternalHandle);
 			if (InternalHandleIndex != INDEX_NONE)
 			{
-				ActiveTimerHeap.HeapRemoveAt(InternalHandleIndex, FTimerHeapOrder(Storage), EAllowShrinking::No);
+				Algo::HeapRemoveAt(ActiveTimerHeap, InternalHandleIndex, FTimerHeapOrder(Storage));
+				ActiveTimerHeap.Pop(EAllowShrinking::No);
 			}
 		}
 	}
@@ -370,7 +375,8 @@ void TTimerManager<Traits>::Tick(FTimespan DeltaTime)
 			{
 				TimerData->Expiration = InternalTime + TimerData->Rate;
 				TimerData->Status = ETimerStatus::Active;
-				ActiveTimerHeap.HeapPush(InternalHandle, FTimerHeapOrder(Storage));
+				ActiveTimerHeap.Add(InternalHandle);
+				Algo::HeapPush(ActiveTimerHeap, FTimerHeapOrder(Storage));
 			}
 		}
 		PendingRepeatTimers.Empty();
@@ -381,7 +387,7 @@ void TTimerManager<Traits>::Tick(FTimespan DeltaTime)
 
 		while (ActiveTimerHeap.Num() > 0)
 		{
-			FInternalHandle TopHandle = ActiveTimerHeap.HeapTop();
+			FInternalHandle TopHandle = ActiveTimerHeap[0];
 			FTimerData* TimerData = Storage.Find(TopHandle);
 
 			// TimerHeap is now resolved with Storage. All entries are valid.
@@ -391,15 +397,15 @@ void TTimerManager<Traits>::Tick(FTimespan DeltaTime)
 			// The timer data will be removed on the next call to Update.
 			if (TimerData->Status == ETimerStatus::PendingRemoval)
 			{
-				FInternalHandle TimerHandle;
-				ActiveTimerHeap.HeapPop(TimerHandle, FTimerHeapOrder(Storage), EAllowShrinking::No);
+				Algo::HeapPop(ActiveTimerHeap, FTimerHeapOrder(Storage));
+				ActiveTimerHeap.Pop(EAllowShrinking::No);
 				continue;
 			}
 
 			if (InternalTime >= TimerData->Expiration)
 			{
-				FInternalHandle TimerHandle;
-				ActiveTimerHeap.HeapPop(TimerHandle, FTimerHeapOrder(Storage), EAllowShrinking::No);
+				Algo::HeapPop(ActiveTimerHeap, FTimerHeapOrder(Storage));
+				FInternalHandle TimerHandle = ActiveTimerHeap.Pop(EAllowShrinking::No);
 
 				// Fire user timer callback.
 				TimerData->Status = ETimerStatus::Executing;

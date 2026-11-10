@@ -2,6 +2,8 @@
 
 #include "Tasks/TimedTaskEvent.h"
 
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "Async/EventCount.h"
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
@@ -62,7 +64,8 @@ public:
 			}
 			else
 			{
-				Heap.HeapPush({Deadline, Event});
+				Heap.Add({Deadline, Event});
+				Algo::HeapPush(Heap);
 
 				if (!bThreadRunning)
 				{
@@ -201,7 +204,7 @@ private:
 						continue;
 					}
 
-					WaitDeadline = CurrentWaitDeadline = Heap.HeapTop().Deadline;
+					WaitDeadline = CurrentWaitDeadline = Heap[0].Deadline;
 				}
 
 				// Prepare while holding the lock to avoid missing a change to the top of the heap.
@@ -227,10 +230,10 @@ private:
 	void PopDueEventsNoLock(TArray<TRefCountPtr<FTaskBase>>& OutEvents)
 	{
 		const FMonotonicTimePoint Now = FMonotonicTimePoint::Now();
-		while (!Heap.IsEmpty() && (bShutdown || Heap.HeapTop().Deadline <= Now || Heap.HeapTop().Event->IsCompleted()))
+		while (!Heap.IsEmpty() && (bShutdown || Heap[0].Deadline <= Now || Heap[0].Event->IsCompleted()))
 		{
-			FTimedEvent TimedEvent;
-			Heap.HeapPop(TimedEvent, EAllowShrinking::No);
+			Algo::HeapPop(Heap);
+			FTimedEvent TimedEvent = Heap.Pop(EAllowShrinking::No);
 			OutEvents.Emplace(MoveTemp(TimedEvent.Event));
 		}
 	}

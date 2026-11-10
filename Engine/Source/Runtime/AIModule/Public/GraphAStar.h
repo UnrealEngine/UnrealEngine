@@ -3,6 +3,8 @@
 #pragma once
 
 #include "AI/NavigationSystemBase.h" // Needed for LogAStar
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 
 #include <type_traits>
 
@@ -287,7 +289,8 @@ struct FGraphAStar
 
 		void Push(FSearchNode& SearchNode)
 		{
-			Super::HeapPush(SearchNode.SearchNodeIndex, NodeSorter);
+			Super::Add(SearchNode.SearchNodeIndex);
+			Algo::HeapPush(static_cast<Super&>(*this), NodeSorter);
 			SearchNode.MarkOpened();
 		}
 
@@ -306,10 +309,9 @@ struct FGraphAStar
 
 		int32 PopIndex()
 		{
-			int32 SearchNodeIndex = INDEX_NONE;
-
 			// During A* we grow the array as needed and it does not make sense to shrink in the process.
-			Super::HeapPop(SearchNodeIndex, NodeSorter, EAllowShrinking::No);
+			Algo::HeapPop(static_cast<Super&>(*this), NodeSorter);
+			int32 SearchNodeIndex = Super::Pop(EAllowShrinking::No);
 			NodePool[SearchNodeIndex].MarkNotOpened();
 			return SearchNodeIndex;
 		}

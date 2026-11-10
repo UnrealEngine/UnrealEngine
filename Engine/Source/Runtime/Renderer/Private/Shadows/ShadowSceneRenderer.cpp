@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ShadowSceneRenderer.h"
+#include "Algo/HeapPush.h"
+#include "Algo/Impl/BinaryHeap.h"
 #include "ShadowScene.h"
 #include "LogRenderer.h"
 #include "DeferredShadingRenderer.h"
@@ -15,6 +17,8 @@
 #include "Rendering/NaniteStreamingManager.h"
 #include "Nanite/NaniteCullRaster.h"
 #include "HairStrands/HairStrandsTransmittance.h"
+#include "Templates/IdentityFunctor.h"
+#include "Templates/Less.h"
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 #include "DynamicPrimitiveDrawing.h"
@@ -238,12 +242,13 @@ void FShadowSceneRenderer::PreInitViews(FRDGBuilder& GraphBuilder)
 				int32 Age = SceneFrameNumber - int32(PerLightCacheEntry->GetLastScheduledFrameNumber());
 				if (DistantLightUpdateQueue.Num() < MaxToUpdate)
 				{
-					DistantLightUpdateQueue.HeapPush(FHeapPair{ Age, PerLightCacheEntry});
+					DistantLightUpdateQueue.Add(FHeapPair{ Age, PerLightCacheEntry});
+					Algo::HeapPush(DistantLightUpdateQueue);
 				}
 				else
 				{
 					// Queue is full, but we found an older item
-					if (DistantLightUpdateQueue.HeapTop().Age < Age)
+					if (DistantLightUpdateQueue[0].Age < Age)
 					{
 						// Replace heap top and restore heap property.
 						DistantLightUpdateQueue[0] = FHeapPair{ Age, PerLightCacheEntry };

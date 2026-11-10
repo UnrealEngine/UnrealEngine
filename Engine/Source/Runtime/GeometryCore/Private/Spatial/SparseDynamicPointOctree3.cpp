@@ -3,6 +3,9 @@
 
 #include "Spatial/SparseDynamicPointOctree3.h"
 
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
+
 namespace UE::Geometry
 {
 
@@ -66,14 +69,16 @@ void FSparseDynamicPointOctree3::FindKClosestPoints(FVector3d QueryPt, double Di
 						{
 							if (FoundPoints.Num() < NumToFind)
 							{
-								FoundPoints.HeapPush(TPair<int32, double>(PointID, DSq), HeapPredicate);
+								FoundPoints.Add(TPair<int32, double>(PointID, DSq));
+								Algo::HeapPush(FoundPoints, HeapPredicate);
 							}
 							else
 							{
 								// take the farthest point off the heap, and put the new point on
-								TPair<int32, double> BiggestItem_Unused;
-								FoundPoints.HeapPop(BiggestItem_Unused, HeapPredicate, EAllowShrinking::No);
-								FoundPoints.HeapPush(TPair<int32, double>(PointID, DSq), HeapPredicate);
+								Algo::HeapPop(FoundPoints, HeapPredicate);
+								FoundPoints.Pop(EAllowShrinking::No);
+								FoundPoints.Add(TPair<int32, double>(PointID, DSq));
+								Algo::HeapPush(FoundPoints, HeapPredicate);
 							}
 
 							// once we've found our first K points, we can refine the search radius based on the farthest of them

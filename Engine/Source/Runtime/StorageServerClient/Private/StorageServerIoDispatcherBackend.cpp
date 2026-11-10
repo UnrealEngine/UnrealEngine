@@ -2,11 +2,15 @@
 
 #include "StorageServerIoDispatcherBackend.h"
 #include "StorageServerConnection.h"
+#include "Algo/Heapify.h"
+#include "Algo/HeapPop.h"
+#include "Algo/HeapPush.h"
 #include "Misc/QueuedThreadPool.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/CommandLine.h"
 #include "HAL/RunnableThread.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
+#include "Templates/Dereference.h"
 
 #if !UE_BUILD_SHIPPING
 
@@ -373,21 +377,22 @@ FIoRequestImpl* FStorageServerIoDispatcherBackend::FRequestQueue::Pop()
 	{
 		return nullptr;
 	}
-	FIoRequestImpl* Result;
-	Heap.HeapPop(Result, QueueSortFunc, EAllowShrinking::No);
+	Algo::HeapPopBy(Heap, UE::Dereference, QueueSortFunc);
+	FIoRequestImpl* Result = Heap.Pop(EAllowShrinking::No);
 	return Result;
 }
 
 void FStorageServerIoDispatcherBackend::FRequestQueue::Push(FIoRequestImpl& Request)
 {
 	FScopeLock _(&CriticalSection);
-	Heap.HeapPush(&Request, QueueSortFunc);
+	Heap.Add(&Request);
+	Algo::HeapPushBy(Heap, UE::Dereference, QueueSortFunc);
 }
 
 void FStorageServerIoDispatcherBackend::FRequestQueue::UpdateOrder()
 {
 	FScopeLock _(&CriticalSection);
-	Heap.Heapify(QueueSortFunc);
+	Algo::HeapifyBy(Heap, UE::Dereference, QueueSortFunc);
 }
 
 #endif
