@@ -596,7 +596,8 @@ void SStatusBar::Construct(const FArguments& InArgs, FName InStatusBarName, cons
 			[
 				SAssignNew(MainContentBox, SHorizontalBox)
 				+SHorizontalBox::Slot()
-				.FillWidth(1.0f)
+				// Grows into all spare space, and is the first to shrink when the bar is too narrow.
+				.FillContentWidth(1.0f, 1.0f)
 				.Padding(1.0f, 0.0f)
 				[
 					SNew(SBorder)
@@ -609,7 +610,10 @@ void SStatusBar::Construct(const FArguments& InArgs, FName InStatusBarName, cons
 				]
 				+SHorizontalBox::Slot()
 				.HAlign(HAlign_Right)
-				.AutoWidth()
+				// Never grows; shrinks only after the message is at zero (box-panel shrink is weighted by coefficient x
+				// desired size), so the toolbar's SClippingHorizontalBox moves entries into its overflow menu instead of
+				// pushing the panel-drawer summon button off the window.
+				.FillContentWidth(0.0f, 0.01f)
 				.Padding(1.0f, 0.0f)
 				[
 					SNew(SBorder)
