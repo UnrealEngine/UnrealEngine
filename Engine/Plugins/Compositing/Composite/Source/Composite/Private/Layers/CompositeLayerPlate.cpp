@@ -34,6 +34,10 @@
 
 const FLazyName UCompositeLayerPlate::CompositeTextureName = FLazyName(TEXT("CompositeTexture"));
 
+#if WITH_EDITOR
+UCompositeLayerPlate::FOnCompositeMeshesAdded UCompositeLayerPlate::OnCompositeMeshesAdded;
+#endif
+
 #define LOCTEXT_NAMESPACE "Composite"
 
 namespace UE
@@ -366,9 +370,30 @@ const TArray<TSoftObjectPtr<AActor>> UCompositeLayerPlate::GetCompositeMeshes() 
 
 void UCompositeLayerPlate::SetCompositeMeshes(TArray<TSoftObjectPtr<AActor>> InCompositeMeshes)
 {
+#if WITH_EDITOR
+	const TArray<TSoftObjectPtr<AActor>> PreviousMeshes = CompositeMeshes;
+#endif
+
 	SpawnableBindings.CachePreEditState(CompositeMeshes);
 	SetCompositeMeshesInternal(MoveTemp(InCompositeMeshes));
 	SpawnableBindings.SyncOnPropertyChange(CompositeMeshes, GetWorld());
+
+#if WITH_EDITOR
+	TArray<TSoftObjectPtr<AActor>> AddedMeshes;
+	for (const TSoftObjectPtr<AActor>& Mesh : CompositeMeshes)
+	{
+		// Actors rejected as already in use were nulled by RefreshCompositeMeshActors.
+		if (!Mesh.IsNull() && !PreviousMeshes.Contains(Mesh))
+		{
+			AddedMeshes.AddUnique(Mesh);
+		}
+	}
+
+	if (!AddedMeshes.IsEmpty())
+	{
+		OnCompositeMeshesAdded.Broadcast(this, AddedMeshes);
+	}
+#endif
 }
 
 void UCompositeLayerPlate::SetCompositeMeshesInternal(TArray<TSoftObjectPtr<AActor>> InCompositeMeshes)

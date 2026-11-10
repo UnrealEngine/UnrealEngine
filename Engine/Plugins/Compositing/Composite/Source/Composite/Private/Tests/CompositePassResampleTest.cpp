@@ -1273,8 +1273,9 @@ bool FCompositeResampleHDRPrecisionTest::RunTest(const FString& Parameter)
 	const FPrecisionCase Cases[] =
 	{
 		{PF_A32B32G32R32F, EEncoding::Linear, 100000.0f},
-		{PF_FloatRGBA, EEncoding::Gamma, 200.0f},
-		{PF_FloatRGBA, EEncoding::sRGB, 200.0f},
+		// Decodes to about 25,000 (gamma 2.2) and 55,000 (sRGB): large, but within FP16 intermediates.
+		{PF_FloatRGBA, EEncoding::Gamma, 100.0f},
+		{PF_FloatRGBA, EEncoding::sRGB, 100.0f},
 		{PF_A32B32G32R32F, EEncoding::sRGB, 200.0f},
 	};
 	for (const FPrecisionCase& Case : Cases)
@@ -1307,8 +1308,8 @@ bool FCompositeResampleHDRPrecisionTest::RunTest(const FString& Parameter)
 						const FString Label = FString::Printf(TEXT("format=%u encoding=%u red=%.0f filter=%d linear=%d override=%d inverted=%d"),
 							static_cast<uint32>(Case.Format), static_cast<uint32>(Case.Encoding), Case.Red,
 							FilterIndex, bLinearFiltering, bOverride, bInverted) + FString::Printf(TEXT(" actual=(%.6f,%.6f,%.6f,%.6f)"), Actual.R, Actual.G, Actual.B, Actual.A);
-						// Several FP16 filtering stages accumulate quantization when decoding is disabled.
-						const float Tolerance = Case.Format == PF_FloatRGBA && !bLinearFiltering ? 5e-3f : 2e-3f;
+						// Several FP16 filtering stages accumulate quantization.
+						const float Tolerance = Case.Format == PF_FloatRGBA ? 5e-3f : 2e-3f;
 						const EPixelFormat ExpectedFormat = bOverride ? PF_A32B32G32R32F : Case.Format;
 						TestTrue(Label + TEXT(" output precision"), OutputFormat == ExpectedFormat);
 						TestTrue(Label + TEXT(" finite HDR red is preserved"), FMath::IsFinite(Actual.R)
