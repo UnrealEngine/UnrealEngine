@@ -21,6 +21,7 @@
 #include "EditorAssetLibrary.h"
 #include "FileHelpers.h"
 #include "EditorModeManager.h"
+#include "EditorShowObject.h"
 #include "FolderTreeItem.h"
 #include "IContentBrowserSingleton.h"
 #include "ILevelEditor.h"
@@ -38,6 +39,7 @@
 #include "IAssetViewport.h"
 #include "LevelEditor.h"
 #include "LevelEditorViewport.h"
+#include "LevelUtils.h"
 #include "Settings/LevelEditorPlaySettings.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
@@ -907,6 +909,77 @@ void UEditorAppToolset::FocusOnActors(const TArray<AActor*>& Actors)
 	}
 
 	GEditor->MoveViewportCamerasToActor(Actors, true);
+}
+
+void UEditorAppToolset::ShowObject(UObject* Object)
+{
+	if (!Object)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Object is null."));
+		return;
+	}
+	if (!GEditor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Editor not found."));
+		return;
+	}
+	// A class, its default object, and what they own, such as a default subobject, a component template or a child actor
+	// template, hold a Blueprint's defaults. They aren't assets or in a level, so they are shown in the Blueprint's editor.
+	const UClass* OwningClass = nullptr;
+	for (const UObject* Outer = Object; Outer && !OwningClass; Outer = Outer->GetOuter())
+	{
+		if (Outer->HasAnyFlags(RF_ClassDefaultObject))
+		{
+			OwningClass = Outer->GetClass();
+		}
+		else if (const UClass* Class = Cast<UClass>(Outer))
+		{
+			OwningClass = Class;
+		}
+	}
+	if (OwningClass)
+	{
+		UBlueprint* Blueprint = UBlueprint::GetBlueprintFromClass(OwningClass);
+		if (!Blueprint)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s is part of a native class, which has no editor."), *Object->GetPathName()));
+			return;
+		}
+		if (!GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Blueprint))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to open editor for asset: %s"), *Blueprint->GetPathName()));
+		}
+		return;
+	}
+	// The shared helper, which assistant links also use, reveals the map for anything in it, so actors are framed here.
+	if (AActor* Actor = Cast<AActor>(Object))
+	{
+		// An actor in an asset editor's preview world or in PIE isn't in the level the viewport shows.
+		if (Actor->GetWorld() != GEditor->GetEditorWorldContext().World())
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s is not in the editor's level, so it can't be framed."), *Actor->GetPathName()));
+			return;
+		}
+		// Framing an actor in a hidden level shows a modal warning, which would block the tool call.
+		if (!FLevelUtils::IsLevelVisible(Actor->GetLevel()))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s is in a hidden level, so it can't be framed."), *Actor->GetPathName()));
+			return;
+		}
+		// FocusOnActors moves only the active level viewport, and does nothing without one.
+		if (!GCurrentLevelEditingViewportClient)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("No level viewport is open, so %s can't be framed."), *Actor->GetPathName()));
+			return;
+		}
+		FocusOnActors({ Actor });
+		return;
+	}
+	FString FailureReason;
+	if (!UE::Editor::ShowObject(FSoftObjectPath(Object), &FailureReason))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FailureReason);
+	}
 }
 
 FVector UEditorAppToolset::GetPivotLocation()
