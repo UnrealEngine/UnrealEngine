@@ -1271,7 +1271,23 @@ TArray<FName> ULandscapeEditorSubsystem::GetTargetLayerNames(ALandscape* Landsca
 		return PaintLayerNames;
 	}
 
-	Landscape->GetTargetLayers().GenerateKeyArray(PaintLayerNames);
+	const auto& TargetLayers = Landscape->GetTargetLayers();
+
+	PaintLayerNames.Reserve(TargetLayers.Num());
+
+	check(ALandscapeProxy::VisibilityLayer != nullptr);
+	const FName VisibilityLayerName = ALandscapeProxy::VisibilityLayer->GetLayerName();
+
+	for (const auto& [LayerName, LayerSettings] : TargetLayers)
+	{
+		if (LayerName == VisibilityLayerName)
+		{
+			continue;
+		}
+
+		PaintLayerNames.Add(LayerName);
+	}
+	
 	return PaintLayerNames;
 }
 
