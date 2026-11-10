@@ -250,6 +250,8 @@ void ACompiledSection::PostRegisterAllComponents()
 		// the correct world transform, so we end up stuck with a serialized RelativeTransform which is 0.
 		if (!IsRunningCookCommandlet())
 		{
+			// Compute the parent's world transform in case it hasn't registered yet. KeepWorldTransform measures the section's offset from it.
+			Parent->GetRootComponent()->ConditionalUpdateComponentToWorld();
 			AttachToActor(Parent.Get(), FAttachmentTransformRules::KeepWorldTransform);
 		}
 #if WITH_EDITORONLY_DATA
