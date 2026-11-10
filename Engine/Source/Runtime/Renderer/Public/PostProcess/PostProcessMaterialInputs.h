@@ -11,6 +11,7 @@ struct FSceneWithoutWaterTextures;
 class FSceneView;
 struct FPostProcessMaterialInputs;
 class UMaterialInterface;
+class FMaterialRenderProxy;
 
 const uint32 kPostProcessMaterialInputCountMax = 5;
 const uint32 kPathTracingPostProcessMaterialInputCountMax = 5;
@@ -182,7 +183,7 @@ struct FPostProcessMaterialInputs
 
 	/** Side output of the Outline Lerp node for the temporal upscaler. */
 	FRDGTextureRef OutlineLerpSideOutput = nullptr;
-	const UMaterialInterface* OutlineLerpMaterialInterface = nullptr;
+	const FMaterialRenderProxy* OutlineLerpMaterialProxy = nullptr;
 	bool bUserSceneTextureFirstRender = false;
 	uint32 UserSceneTextureSceneColorInput = INDEX_NONE;
 

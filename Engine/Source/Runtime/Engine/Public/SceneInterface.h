@@ -341,7 +341,7 @@ public:
 	*/
 	virtual void UpdateSceneCaptureContents(class USceneCaptureComponent2D* CaptureComponent, class ISceneRenderBuilder& SceneRenderBuilder) {}
 	virtual void UpdateSceneCaptureContents(class USceneCaptureComponentCube* CaptureComponent, class ISceneRenderBuilder& SceneRenderBuilder) {}
-	virtual void UpdatePlanarReflectionContents(class UPlanarReflectionComponent* CaptureComponent, class FSceneRenderer& MainSceneRenderer, class ISceneRenderBuilder& SceneRenderBuilder) {}
+	virtual void UpdatePlanarReflectionContents(class UPlanarReflectionComponent* CaptureComponent, const class FViewFamilyRenderInputs& MainRenderInputs, class ISceneRenderBuilder& SceneRenderBuilder) {}
 
 	virtual void AddPrecomputedLightVolume(const class FPrecomputedLightVolume* Volume) {}
 	virtual void RemovePrecomputedLightVolume(const class FPrecomputedLightVolume* Volume) {}

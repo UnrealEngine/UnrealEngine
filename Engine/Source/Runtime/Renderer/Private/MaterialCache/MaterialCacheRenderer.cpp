@@ -2134,7 +2134,7 @@ void MaterialCacheRenderPages(FRDGBuilder& GraphBuilder)
 		ViewInitOptions.SetViewRectangle(FIntRect(FIntPoint(0, 0), FIntPoint(1, 1)));
 
 		// Create dummy view
-		View = GraphBuilder.AllocObject<FViewInfo>(ViewInitOptions);
+		View = GraphBuilder.AllocObject<FViewInfo>(ViewInitOptions, *GraphBuilder.AllocObject<FPostProcessRenderInputs>());
 		View->bIsVirtualTexture = true;
 		View->ViewRect = View->UnconstrainedViewRect;
 		View->CachedViewUniformShaderParameters = MakeUnique<FViewUniformShaderParameters>();

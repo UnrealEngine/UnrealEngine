@@ -35,6 +35,7 @@
 #include "ScreenSpaceDenoise.h"
 #include "VT/VirtualTextureFeedbackResource.h"
 #include "VT/VirtualTextureSystem.h"
+#include "PostProcess/PostProcessRenderInputs.h"
 #include "PostProcess/TemporalAA.h"
 #include "CanvasRender.h"
 #include "RendererOnScreenNotification.h"
@@ -424,7 +425,8 @@ void FRendererModule::DrawTileMesh(FCanvasRenderContext& RenderContext, FMeshPas
 	{
 		// Create an FViewInfo so we can initialize its RHI resources
 		//@todo - reuse this view for multiple tiles, this is going to be slow for each tile
-		FViewInfo& View = *RenderContext.Alloc<FViewInfo>(&SceneView);
+		// Tile views are not built by a scene renderer, so nothing captured post process inputs for them.
+		FViewInfo& View = *RenderContext.Alloc<FViewInfo>(&SceneView, *RenderContext.Alloc<FPostProcessRenderInputs>());
 		View.ViewRect = View.UnscaledViewRect;
 		FViewFamilyInfo* ViewFamily = RenderContext.Alloc<FViewFamilyInfo>(*SceneView.Family);
 		ViewFamily->Views.Add(&View);

@@ -25,6 +25,7 @@
 #include "LightmapDenoising.h"
 #include "EngineModule.h"
 #include "PostProcess/PostProcessing.h"
+#include "PostProcess/PostProcessRenderInputs.h"
 #include "RayTracingGeometryManagerInterface.h"
 #include "RayTracingInstanceBufferUtil.h"
 #include "ScreenPass.h"
@@ -946,7 +947,9 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 	ViewInitOptions.BackgroundColor = FLinearColor::Black;
 	ViewInitOptions.OverlayColor = FLinearColor::White;
 
-	ReferenceView = MakeShared<FViewInfo>(ViewInitOptions);
+	// Pass lambdas hold their own reference to the view, so its inputs must not be owned by this render state. Nothing captures post process inputs for it.
+	static const FPostProcessRenderInputs EmptyPostProcessRenderInputs;
+	ReferenceView = MakeShared<FViewInfo>(ViewInitOptions, EmptyPostProcessRenderInputs);
 	FViewInfo& View = *ReferenceView;
 	ViewFamily.Views.Add(ReferenceView.Get());
 	View.ViewRect = View.UnscaledViewRect;

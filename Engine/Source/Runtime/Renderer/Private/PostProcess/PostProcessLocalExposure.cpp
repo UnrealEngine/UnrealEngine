@@ -420,14 +420,14 @@ FLocalExposureParameters GetLocalExposureParameters(const FViewInfo& View, const
 		// We need the Log2(0.18) to convert from average luminance to saturation luminance
 		const float LuminanceEV100 = LuminanceToEV100(LuminanceMax, AverageSceneLuminance) + FMath::Log2(1.0f / 0.18f);
 
-		if (Settings.LocalExposureHighlightContrastCurve)
+		if (View.GetPostProcessRenderInputs().LocalExposureHighlightContrastCurve.IsSet())
 		{
-			HighlightContrast *= Settings.LocalExposureHighlightContrastCurve->GetFloatValue(LuminanceEV100);
+			HighlightContrast *= View.GetPostProcessRenderInputs().LocalExposureHighlightContrastCurve->Eval(LuminanceEV100);
 		}
 
-		if (Settings.LocalExposureShadowContrastCurve)
+		if (View.GetPostProcessRenderInputs().LocalExposureShadowContrastCurve.IsSet())
 		{
-			ShadowContrast *= Settings.LocalExposureShadowContrastCurve->GetFloatValue(LuminanceEV100);
+			ShadowContrast *= View.GetPostProcessRenderInputs().LocalExposureShadowContrastCurve->Eval(LuminanceEV100);
 		}
 	}
 

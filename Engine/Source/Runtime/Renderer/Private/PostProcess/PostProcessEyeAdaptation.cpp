@@ -483,7 +483,7 @@ float GetAutoExposureCompensationFromCurve(const FViewInfo& View)
 
 	float AutoExposureBias = 0.0f;
 
-	if (Settings.AutoExposureBiasCurve)
+	if (View.GetPostProcessRenderInputs().AutoExposureBiasCurve.IsSet())
 	{
 		// Note that we are using View.GetLastAverageSceneLuminance() instead of the alternatives. GetLastAverageSceneLuminance()
 		// immediately converges because it is calculated from the current frame's average luminance (without any history).
@@ -498,7 +498,7 @@ float GetAutoExposureCompensationFromCurve(const FViewInfo& View)
 		{
 			// We need the Log2(0.18) to convert from average luminance to saturation luminance
 			const float LuminanceEV100 = LuminanceToEV100(LuminanceMax, AverageSceneLuminance) + FMath::Log2(1.0f / 0.18f);
-			AutoExposureBias += Settings.AutoExposureBiasCurve->GetFloatValue(LuminanceEV100);
+			AutoExposureBias += View.GetPostProcessRenderInputs().AutoExposureBiasCurve->Eval(LuminanceEV100);
 		}
 	}
 
@@ -561,7 +561,7 @@ static bool IsCurveLUTUsed(const FViewInfo& View)
 	const bool IsDebugViewMode = IsAutoExposureDebugMode(View);
 
 	const bool bUseCurveLUT =
-		View.FinalPostProcessSettings.AutoExposureBiasCurve != nullptr
+		View.GetPostProcessRenderInputs().AutoExposureBiasCurve.IsSet()
 		&& View.ViewState != nullptr
 		&& View.ViewState->GetExposureCompensationCurveLUT() != nullptr
 		&& CVarEyeAdaptationExposureCompensationCurveLUT.GetValueOnRenderThread()
@@ -780,11 +780,9 @@ FEyeAdaptationParameters GetEyeAdaptationParameters(FRDGBuilder& GraphBuilder, c
 	}
 
 	FRDGTextureRef MeterMask = GSystemTextures.GetWhiteDummy(GraphBuilder);
-	if (Settings.AutoExposureMeterMask &&
-		Settings.AutoExposureMeterMask->GetResource() &&
-		Settings.AutoExposureMeterMask->GetResource()->TextureRHI)
+	if (const FTexture* MeterMaskResource = View.GetPostProcessRenderInputs().AutoExposureMeterMask; MeterMaskResource && MeterMaskResource->TextureRHI)
 	{
-		MeterMask = RegisterExternalTexture(GraphBuilder, Settings.AutoExposureMeterMask->GetResource()->TextureRHI, TEXT("MeterMask"));
+		MeterMask = RegisterExternalTexture(GraphBuilder, MeterMaskResource->TextureRHI, TEXT("MeterMask"));
 	}
 
 	FEyeAdaptationParameters Parameters;

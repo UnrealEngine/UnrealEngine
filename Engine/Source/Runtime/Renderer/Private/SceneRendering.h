@@ -56,6 +56,7 @@
 #include "MultiGPU.h"
 #include "Nanite/NaniteShared.h"
 #include "PostProcess/LensDistortion.h"
+#include "PostProcess/PostProcessRenderInputs.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "PrimitiveSceneInfo.h"
 #include "RHICommandList.h"
@@ -127,6 +128,7 @@ namespace UE::Renderer::RDGEndpoints
 class FScene;
 class FSceneViewState;
 class FViewInfo;
+class FViewFamilyRenderInputs;
 class FOrthoVoxelGridUniformBufferParameters;
 class FFrustumVoxelGridUniformBufferParameters;
 class FAdaptiveVolumetricShadowMapUniformBufferParameters;
@@ -1486,7 +1488,7 @@ public:
 	// Max emissive luminance ouput by any material for this view.
 	float MaterialMaxEmissiveValue;
 
-	/** Custom visibility query for view */
+	/** Custom visibility query for view, owned by the scene renderer's ViewOwnedData. */
 	ICustomVisibilityQuery* CustomVisibilityQuery = nullptr;
 
 	const FTexture2DResource* FFTBloomKernelTexture = nullptr;
@@ -1617,14 +1619,16 @@ public:
 
 	/** 
 	 * Initialization constructor. Passes all parameters to FSceneView constructor
+	 * @param InPostProcessRenderInputs - must outlive the view
 	 */
-	RENDERER_API FViewInfo(const FSceneViewInitOptions& InitOptions);
+	RENDERER_API FViewInfo(const FSceneViewInitOptions& InitOptions, const FPostProcessRenderInputs& InPostProcessRenderInputs);
 
 	/** 
 	* Initialization constructor. 
 	* @param InView - copy to init with
+	* @param InPostProcessRenderInputs - must outlive the view
 	*/
-	explicit FViewInfo(const FSceneView* InView);
+	FViewInfo(const FSceneView* InView, const FPostProcessRenderInputs& InPostProcessRenderInputs);
 
 	/** 
 	* Destructor. 
@@ -1830,7 +1834,25 @@ public:
 	FGPUScenePrimitiveCollector DynamicPrimitiveCollector;
 	FGPUScenePrimitiveCollector RayTracingDynamicPrimitiveCollector;
 
+	/** Sets the texture group sampler settings, which view init can only resolve on the game thread. */
+	void SetTextureGroupSamplerFilters(ESamplerFilter InWorldFilter, ESamplerFilter InTerrainWeightmapFilter, int32 InWorldMaxAnisotropy)
+	{
+		WorldTextureGroupSamplerFilter = InWorldFilter;
+		TerrainWeightmapTextureGroupSamplerFilter = InTerrainWeightmapFilter;
+		WorldTextureGroupMaxAnisotropy = InWorldMaxAnisotropy;
+		bIsValidTextureGroupSamplerFilters = true;
+	}
+
+	/** Render resources behind the UObjects FinalPostProcessSettings references. Render code reads these, never the UObjects. */
+	const FPostProcessRenderInputs& GetPostProcessRenderInputs() const
+	{
+		return *PostProcessRenderInputs;
+	}
+
 private:
+	/** Never null; a pointer so view snapshots can copy it. */
+	const FPostProcessRenderInputs* PostProcessRenderInputs;
+
 	// Cache of TEXTUREGROUP_World to create view's samplers on render thread.
 	// may not have a valid value if FViewInfo is created on the render thread.
 	ESamplerFilter WorldTextureGroupSamplerFilter;
@@ -1988,7 +2010,7 @@ class FViewFamilyInfo : public FSceneViewFamily
 {
 public:
 	explicit FViewFamilyInfo(const FSceneViewFamily& InViewFamily);
-	explicit FViewFamilyInfo(const FSceneViewFamily::ConstructionValues& CVS, const FViewFamilyInfo& MainViewFamily);
+	explicit FViewFamilyInfo(const FSceneViewFamily& InViewFamily, const FViewFamilyInfo& MainViewFamily);
 	virtual ~FViewFamilyInfo();
 
 	FSceneTexturesConfig SceneTexturesConfig;
@@ -2047,6 +2069,12 @@ struct FComputeLightGridOutput
 struct FSceneRenderUpdateInputs;
 class FDeferredShadingSceneRenderer;
 
+/** Per-view data that can't live in FViewInfo, which is memcpy'd into snapshots. FViewInfo holds raw pointers into it. */
+struct FViewOwnedData
+{
+	TRefCountPtr<ICustomVisibilityQuery> CustomVisibilityQuery;
+};
+
 class FSceneRendererBase : public ISceneRenderer
 {
 public:
@@ -2103,6 +2131,9 @@ public:
 
 	/** The views being rendered. */
 	TArray<FViewInfo> Views;
+
+	/** Indexed like Views. */
+	TArray<FViewOwnedData> ViewOwnedData;
 
 	/** 
 	 * The view family being rendered. This references the Views array, if it exsists. 
@@ -2195,8 +2226,8 @@ public:
 	/** Information of a custom render pass that renders as part of the main renderer. */
 	struct FCustomRenderPassInfo
 	{
-		FCustomRenderPassInfo(const FSceneViewFamily::ConstructionValues& CVS);
-		FCustomRenderPassInfo(const FSceneViewFamily::ConstructionValues& CVS, const FViewFamilyInfo& MainViewFamily);
+		FCustomRenderPassInfo(const FSceneViewFamily& InViewFamily);
+		FCustomRenderPassInfo(const FSceneViewFamily& InViewFamily, const FViewFamilyInfo& MainViewFamily);
 
 		/** Custom render pass that render as part of the main renderer. */
 		FCustomRenderPassBase* CustomRenderPass;
@@ -2295,8 +2326,12 @@ public:
 
 public:
 
-	FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyConsumer* HitProxyConsumer);
+	/** Constructed on the render thread from inputs whose render resources are initialized. Leaves the inputs unchanged, so they can construct more renderers. */
+	FSceneRenderer(const FViewFamilyRenderInputs& Inputs);
 	virtual ~FSceneRenderer();
+
+	/** Constructs the scene renderer for the scene's shading path, initializing the inputs' render resources first. */
+	static FSceneRenderer* CreateSceneRenderer_RenderThread(FViewFamilyRenderInputs& Inputs);
 
 	// ISceneRenderer interface
 	virtual UE::Renderer::Private::IShadowInvalidatingInstances *GetShadowInvalidatingInstancesInterface(const FSceneView *SceneView) override;
@@ -2325,7 +2360,7 @@ public:
 #endif
 
 	/** Logic to update render targets across all GPUs */
-	static void PreallocateCrossGPUFences(TConstArrayView<FSceneRenderer*> SceneRenderers);
+	static void PreallocateCrossGPUFences(TConstArrayView<const FViewFamilyRenderInputs*> LinkedInputs);
 	void DoCrossGPUTransfers(FRDGBuilder& GraphBuilder, FRDGTextureRef ViewFamilyTexture, TArrayView<FViewInfo> InViews, bool bCrossGPUTransferFencesDefer, FRHIGPUMask RenderTargetGPUMask, class FCrossGPUTransfersDeferred* TransfersDeferred);
 	void FlushCrossGPUTransfers(FRDGBuilder& GraphBuilder);
 	void FlushCrossGPUFences(FRDGBuilder& GraphBuilder);
@@ -2371,6 +2406,9 @@ public:
 	{
 		return ScreenPercentageInterface->Fork_AnyThread(ForkedViewFamily);
 	}
+
+	/** Replaces the plugin interfaces a view family copy shares with its source by its own forks. */
+	static void ForkViewFamilyInterfaces(FSceneViewFamily& ViewFamily, const FSceneViewFamily& SourceViewFamily);
 
 	static int32 GetRefractionQuality(const FSceneViewFamily& ViewFamily);
 
@@ -2465,6 +2503,11 @@ public:
 	FSceneOnScreenMessagesDelegate OnGetOnScreenMessages;
 
 	inline TConstStridedView<FSceneView> GetSceneViews() const { return MakeStridedViewOfBase<const FSceneView>(MakeArrayView(Views)); }
+
+	FFXSystemInterface* GetFXSystem() const
+	{
+		return FXSystem;
+	}
 
 	static TGlobalResource<FGlobalDynamicReadBuffer> DynamicReadBufferForInitViews;
 	static TGlobalResource<FGlobalDynamicReadBuffer> DynamicReadBufferForRayTracing;
@@ -2926,7 +2969,7 @@ class FMobileSceneRenderer : public FSceneRenderer
 {
 public:
 
-	FMobileSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyConsumer* HitProxyConsumer);
+	FMobileSceneRenderer(const FViewFamilyRenderInputs& Inputs);
 
 	// FSceneRenderer interface
 

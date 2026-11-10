@@ -34,6 +34,13 @@ inline FViewElementPDI::FViewElementPDI(FViewInfo* InViewInfo,FHitProxyConsumer*
 	DynamicPrimitiveCollector(InDynamicPrimitiveCollector)
 {}
 
+inline FViewElementPDI::FViewElementPDI(const FSceneView* InView, FRecordedViewElements& InRecordedElements, FHitProxyConsumer* InHitProxyConsumer):
+	FPrimitiveDrawInterface(InView),
+	RecordedElements(&InRecordedElements),
+	HitProxyConsumer(InHitProxyConsumer),
+	DynamicPrimitiveCollector(nullptr)
+{}
+
 inline bool FViewElementPDI::IsHitTesting()
 {
 	return HitProxyConsumer != NULL;
@@ -52,19 +59,14 @@ inline void FViewElementPDI::SetHitProxy(HHitProxy* HitProxy)
 
 inline void FViewElementPDI::RegisterDynamicResource(FDynamicPrimitiveResource* DynamicResource)
 {
-	if (IsInGameThread())
+	if (RecordedElements)
 	{
-		// Render thread might be reading the array while we are adding in the game thread
-		FViewInfo* InViewInfo = ViewInfo;
-		ENQUEUE_RENDER_COMMAND(AddViewInfoDynamicResource)(
-			[InViewInfo, DynamicResource](FRHICommandListImmediate& RHICmdList)
-			{
-				InViewInfo->DynamicResources.Add(DynamicResource);
-				DynamicResource->InitPrimitiveResource(RHICmdList);
-			});
+		// Initialized when the scene renderer is constructed from the recorded elements.
+		RecordedElements->DynamicResources.Add(DynamicResource);
 	}
 	else
 	{
+		check(IsInRenderingThread());
 		ViewInfo->DynamicResources.Add(DynamicResource);
 		DynamicResource->InitPrimitiveResource(FRHICommandListImmediate::Get());
 	}
@@ -72,6 +74,10 @@ inline void FViewElementPDI::RegisterDynamicResource(FDynamicPrimitiveResource* 
 
 inline FBatchedElements& FViewElementPDI::GetElements(uint8 DepthPriorityGroup) const
 {
+	if (RecordedElements)
+	{
+		return DepthPriorityGroup ? RecordedElements->TopBatchedViewElements : RecordedElements->BatchedViewElements;
+	}
 	return DepthPriorityGroup ? ViewInfo->TopBatchedViewElements : ViewInfo->BatchedViewElements;
 }
 
@@ -167,7 +173,7 @@ inline void FViewElementPDI::DrawPoint(
 {
 	float ScaledPointSize = PointSize;
 
-	bool bIsPerspective = (ViewInfo->ViewMatrices.GetViewToClip().M[3][3] < 1.0f) ? true : false;
+	bool bIsPerspective = (View->ViewMatrices.GetViewToClip().M[3][3] < 1.0f) ? true : false;
 	if( !bIsPerspective )
 	{
 		const float ZoomFactor = FMath::Min<float>(View->ViewMatrices.GetViewToClip().M[0][0], View->ViewMatrices.GetViewToClip().M[1][1]);
@@ -196,74 +202,80 @@ inline bool MeshBatchHasPrimitives(const FMeshBatch& Mesh)
 	return bHasPrimitives;
 }
 
+inline void AddViewMeshElementPrimitiveData(FMeshBatch& Mesh, FGPUScenePrimitiveCollector& DynamicPrimitiveCollector, ERHIFeatureLevel::Type FeatureLevel)
+{
+	const bool bPrimitiveShaderDataComesFromSceneBuffer = Mesh.VertexFactory->SupportsGPUScene(FeatureLevel);
+
+	for (int32 ElementIndex = 0; ElementIndex < Mesh.Elements.Num(); ElementIndex++)
+	{
+		if (bPrimitiveShaderDataComesFromSceneBuffer)
+		{
+			checkf(!Mesh.Elements[ElementIndex].PrimitiveUniformBuffer,
+				TEXT("FMeshBatch was assigned a PrimitiveUniformBuffer even though Vertex Factory %s fetches primitive shader data through a Scene buffer.  The assigned PrimitiveUniformBuffer cannot be respected.  Use PrimitiveUniformBufferResource instead for dynamic primitive data, or leave both null to get FPrimitiveSceneProxy->UniformBuffer."), Mesh.VertexFactory->GetType()->GetName());
+		}
+
+		checkf(bPrimitiveShaderDataComesFromSceneBuffer || Mesh.Elements[ElementIndex].PrimitiveUniformBufferResource != NULL,
+			TEXT("FMeshBatch was not properly setup.  The primitive uniform buffer must be specified."));
+	}
+
+	// If we are maintaining primitive scene data on the GPU, copy the primitive uniform buffer data to a unified array so it can be uploaded later
+	if (bPrimitiveShaderDataComesFromSceneBuffer)
+	{
+		for (int32 Index = 0; Index < Mesh.Elements.Num(); ++Index)
+		{
+			FMeshBatchElement& Element = Mesh.Elements[Index];
+			const TUniformBuffer<FPrimitiveUniformShaderParameters>* PrimitiveUniformBufferResource = Element.PrimitiveUniformBufferResource;
+
+			if (PrimitiveUniformBufferResource)
+			{
+				Element.PrimitiveIdMode = PrimID_DynamicPrimitiveShaderData;
+				DynamicPrimitiveCollector.Add(
+					Element.DynamicPrimitiveData,
+					*reinterpret_cast<const FPrimitiveUniformShaderParameters*>(PrimitiveUniformBufferResource->GetContents()),
+					Element.NumInstances,
+					Element.DynamicPrimitiveIndex,
+					Element.DynamicPrimitiveInstanceSceneDataOffset);
+			}
+		}
+	}
+
+	Mesh.MaterialRenderProxy->UpdateUniformExpressionCacheIfNeeded(FeatureLevel);
+}
+
 inline int32 FViewElementPDI::DrawMesh(const FMeshBatch& Mesh)
 {
-	// Warning: can be called from Game Thread or Rendering Thread.  Be careful what you access.
-	check(DynamicPrimitiveCollector);
-
 	if (ensure(MeshBatchHasPrimitives(Mesh)))
 	{
-		// Keep track of view mesh elements whether that have translucency.
-		ViewInfo->bHasTranslucentViewMeshElements |= true;//Mesh.IsTranslucent() ? 1 : 0;
-
 		uint8 DPGIndex = Mesh.DepthPriorityGroup;
-		// Get the correct element list based on dpg index
-		// Translucent view mesh elements in the foreground dpg are not supported yet
-		TIndirectArray<FMeshBatch, SceneRenderingAllocator>& ViewMeshElementList = ( ( DPGIndex == SDPG_Foreground  ) ? ViewInfo->TopViewMeshElements : ViewInfo->ViewMeshElements );
-
 		FMeshBatch* NewMesh = new FMeshBatch(Mesh);
-		ViewMeshElementList.Add(NewMesh);
 		if( CurrentHitProxy != nullptr )
 		{
 			NewMesh->BatchHitProxyId = CurrentHitProxy->Id;
 		}
 
+		if (RecordedElements)
 		{
-			ERHIFeatureLevel::Type FeatureLevel = ViewInfo->GetFeatureLevel();
-			EShaderPlatform ShaderPlatform = ViewInfo->GetShaderPlatform();
-			ENQUEUE_RENDER_COMMAND(FCopyDynamicPrimitiveShaderData)(
-				[NewMesh, DynamicPrimitiveCollectorForRT = DynamicPrimitiveCollector, FeatureLevel, ShaderPlatform](FRHICommandListImmediate& RHICmdList)
-				{
-					const bool bPrimitiveShaderDataComesFromSceneBuffer = NewMesh->VertexFactory->SupportsGPUScene(FeatureLevel);
+			// The dynamic primitive data is collected when the scene renderer is constructed from the recorded elements.
+			RecordedElements->bHasTranslucentViewMeshElements = true;
+			(DPGIndex == SDPG_Foreground ? RecordedElements->TopViewMeshElements : RecordedElements->ViewMeshElements).Add(NewMesh);
+			return 1;
+		}
 
-					for (int32 ElementIndex = 0; ElementIndex < NewMesh->Elements.Num(); ElementIndex++)
-					{
-						FMeshBatchElement& MeshElement = NewMesh->Elements[ElementIndex];
+		check(DynamicPrimitiveCollector);
 
-						if (bPrimitiveShaderDataComesFromSceneBuffer)
-						{
-							checkf(!NewMesh->Elements[ElementIndex].PrimitiveUniformBuffer,
-								TEXT("FMeshBatch was assigned a PrimitiveUniformBuffer even though Vertex Factory %s fetches primitive shader data through a Scene buffer.  The assigned PrimitiveUniformBuffer cannot be respected.  Use PrimitiveUniformBufferResource instead for dynamic primitive data, or leave both null to get FPrimitiveSceneProxy->UniformBuffer."), NewMesh->VertexFactory->GetType()->GetName());
-						}
+		// Keep track of view mesh elements whether that have translucency.
+		ViewInfo->bHasTranslucentViewMeshElements |= true;//Mesh.IsTranslucent() ? 1 : 0;
 
-						checkf(bPrimitiveShaderDataComesFromSceneBuffer || NewMesh->Elements[ElementIndex].PrimitiveUniformBufferResource != NULL,
-							TEXT("FMeshBatch was not properly setup.  The primitive uniform buffer must be specified."));
-					}
+		// Get the correct element list based on dpg index
+		// Translucent view mesh elements in the foreground dpg are not supported yet
+		TIndirectArray<FMeshBatch, SceneRenderingAllocator>& ViewMeshElementList = ( ( DPGIndex == SDPG_Foreground  ) ? ViewInfo->TopViewMeshElements : ViewInfo->ViewMeshElements );
+		ViewMeshElementList.Add(NewMesh);
 
-					// If we are maintaining primitive scene data on the GPU, copy the primitive uniform buffer data to a unified array so it can be uploaded later
-					if (bPrimitiveShaderDataComesFromSceneBuffer)
-					{
-						for (int32 Index = 0; Index < NewMesh->Elements.Num(); ++Index)
-						{
-							FMeshBatchElement& Element = NewMesh->Elements[Index];
-							const TUniformBuffer<FPrimitiveUniformShaderParameters>* PrimitiveUniformBufferResource = Element.PrimitiveUniformBufferResource;
-
-							if (PrimitiveUniformBufferResource)
-							{
-								Element.PrimitiveIdMode = PrimID_DynamicPrimitiveShaderData;
-								DynamicPrimitiveCollectorForRT->Add(
-									Element.DynamicPrimitiveData,
-									*reinterpret_cast<const FPrimitiveUniformShaderParameters*>(PrimitiveUniformBufferResource->GetContents()),
-									Element.NumInstances,
-									Element.DynamicPrimitiveIndex,
-									Element.DynamicPrimitiveInstanceSceneDataOffset);
-							}
-						}
-					}
-
-					NewMesh->MaterialRenderProxy->UpdateUniformExpressionCacheIfNeeded(FeatureLevel);
-				});
-		}		
+		ENQUEUE_RENDER_COMMAND(FCopyDynamicPrimitiveShaderData)(
+			[NewMesh, DynamicPrimitiveCollectorForRT = DynamicPrimitiveCollector, FeatureLevel = ViewInfo->GetFeatureLevel()](FRHICommandListImmediate& RHICmdList)
+			{
+				AddViewMeshElementPrimitiveData(*NewMesh, *DynamicPrimitiveCollectorForRT, FeatureLevel);
+			});
 
 		return 1;
 	}

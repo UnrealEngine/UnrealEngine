@@ -2283,7 +2283,7 @@ namespace RuntimeVirtualTexture
 		ViewInitOptions.BackgroundColor = FLinearColor::Black;
 		ViewInitOptions.OverlayColor = FLinearColor::White;
 
-		FViewInfo* View = GraphBuilder.AllocObject<FViewInfo>(ViewInitOptions);
+		FViewInfo* View = GraphBuilder.AllocObject<FViewInfo>(ViewInitOptions, *GraphBuilder.AllocObject<FPostProcessRenderInputs>());
 		ViewFamily.Views.Add(View);
 
 		View->bIsVirtualTexture = true;

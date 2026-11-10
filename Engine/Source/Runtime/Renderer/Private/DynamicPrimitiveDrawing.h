@@ -9,6 +9,7 @@
 #include "CoreMinimal.h"
 #include "SceneManagement.h"
 #include "SceneRendering.h"
+#include "ViewFamilyRenderInputs.h"
 
 class FGPUScenePrimitiveCollector;
 
@@ -18,6 +19,9 @@ class FViewElementPDI : public FPrimitiveDrawInterface
 public:
 
 	FViewElementPDI(FViewInfo* InViewInfo,FHitProxyConsumer* InHitProxyConsumer, FGPUScenePrimitiveCollector *InDynamicPrimitiveCollector);
+
+	/** Records the drawn elements on the game thread, before the view's FViewInfo exists. */
+	FViewElementPDI(const FSceneView* InView, FRecordedViewElements& InRecordedElements, FHitProxyConsumer* InHitProxyConsumer);
 
 	// FPrimitiveDrawInterface interface.
 	virtual bool IsHitTesting() override;
@@ -66,7 +70,8 @@ public:
 	virtual int32 DrawMesh(const FMeshBatch& Mesh) override;
 
 private:
-	FViewInfo* ViewInfo;
+	FViewInfo* ViewInfo = nullptr;
+	FRecordedViewElements* RecordedElements = nullptr;
 	TRefCountPtr<HHitProxy> CurrentHitProxy;
 	FHitProxyConsumer* HitProxyConsumer;
 	FGPUScenePrimitiveCollector* DynamicPrimitiveCollector;

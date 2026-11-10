@@ -866,8 +866,8 @@ void AddPostProcessingPasses(
 			EngineShowFlags.VisualizeLocalExposure ||
 			!FMath::IsNearlyEqual(View.FinalPostProcessSettings.LocalExposureHighlightContrastScale, 1.0f) ||
 			!FMath::IsNearlyEqual(View.FinalPostProcessSettings.LocalExposureShadowContrastScale, 1.0f) ||
-			View.FinalPostProcessSettings.LocalExposureHighlightContrastCurve ||
-			View.FinalPostProcessSettings.LocalExposureShadowContrastCurve ||
+			View.GetPostProcessRenderInputs().LocalExposureHighlightContrastCurve.IsSet() ||
+			View.GetPostProcessRenderInputs().LocalExposureShadowContrastCurve.IsSet() ||
 			!FMath::IsNearlyEqual(View.FinalPostProcessSettings.LocalExposureDetailStrength, 1.0f);
 
 		// Whether separate translucency is composed in TSR.
@@ -1033,14 +1033,14 @@ void AddPostProcessingPasses(
 			if (TAAConfig == EMainTAAPassConfig::TSR && IsTSROutlineEnabled(View))
 			{
 				bool bStencilTest = false;
-				if (const UMaterialInterface* OutlineMaterial = FindOutlineMaterial(View, BeforeDOFInputs.bManualStencilTest, MaterialChainSceneColorBeforeDOF, MaterialChainSceneColorAfterDOF, OutlineInputs.Constants, bStencilTest))
+				if (const FPostProcessMaterialRenderInput* OutlineMaterial = FindOutlineMaterial(View, BeforeDOFInputs.bManualStencilTest, MaterialChainSceneColorBeforeDOF, MaterialChainSceneColorAfterDOF, OutlineInputs.Constants, bStencilTest))
 				{
 					OutlineInputs.SideOutput = FScreenPassTexture(CreateOutlineSideOutput(GraphBuilder, SceneColor.Texture->Desc.Extent, bStencilTest), SceneColor.ViewRect);
-					OutlineInputs.MaterialInterface = OutlineMaterial;
+					OutlineInputs.MaterialProxy = OutlineMaterial->MaterialProxy;
 				}
 			}
 			BeforeDOFInputs.OutlineLerpSideOutput = OutlineInputs.SideOutput.Texture;
-			BeforeDOFInputs.OutlineLerpMaterialInterface = OutlineInputs.MaterialInterface;
+			BeforeDOFInputs.OutlineLerpMaterialProxy = OutlineInputs.MaterialProxy;
 			SceneColor = ApplyPostProcessMaterials(BL_SceneColorBeforeDOF, BeforeDOFInputs, MaterialChainSceneColorBeforeDOF, SceneColor);
 		}
 
@@ -1099,7 +1099,7 @@ void AddPostProcessingPasses(
 		{
 			FPostProcessMaterialInputs AfterDOFInputs = GetPostProcessMaterialInputs(SceneColorSlice);
 			AfterDOFInputs.OutlineLerpSideOutput = OutlineInputs.SideOutput.Texture;
-			AfterDOFInputs.OutlineLerpMaterialInterface = OutlineInputs.MaterialInterface;
+			AfterDOFInputs.OutlineLerpMaterialProxy = OutlineInputs.MaterialProxy;
 			SceneColorSlice = ApplyPostProcessMaterialsToSlice(BL_SceneColorAfterDOF, AfterDOFInputs, MaterialChainSceneColorAfterDOF);
 		}
 
@@ -1719,9 +1719,9 @@ void AddPostProcessingPasses(
 			}
 			else if (ReplacingTonemapperMaterialChain.Num())
 			{
-				const UMaterialInterface* HighestPriorityMaterial = ReplacingTonemapperMaterialChain[0];
+				const FPostProcessMaterialRenderInput* HighestPriorityMaterial = ReplacingTonemapperMaterialChain[0];
 
-				SceneColor = AddPostProcessMaterialPass(GraphBuilder, View, GetReplaceTonemapperInputs(), HighestPriorityMaterial);
+				SceneColor = AddPostProcessMaterialPass(GraphBuilder, View, GetReplaceTonemapperInputs(), HighestPriorityMaterial->MaterialProxy);
 			}
 			else
 			{
@@ -2289,9 +2289,9 @@ void AddPostProcessingPasses(
 		PassSequence.AcceptOverrideIfLastPass(EPass::HighResolutionScreenshotMask, PassInputs.OverrideOutput);
 		PassInputs.SceneTextures = GetSceneTextureShaderParameters(Inputs.SceneTextures);
 		PassInputs.SceneColor = SceneColor;
-		PassInputs.Material = View.FinalPostProcessSettings.HighResScreenshotMaterial;
-		PassInputs.MaskMaterial = View.FinalPostProcessSettings.HighResScreenshotMaskMaterial;
-		PassInputs.CaptureRegionMaterial = View.FinalPostProcessSettings.HighResScreenshotCaptureRegionMaterial;
+		PassInputs.Material = View.GetPostProcessRenderInputs().HighResScreenshotMaterial;
+		PassInputs.MaskMaterial = View.GetPostProcessRenderInputs().HighResScreenshotMaskMaterial;
+		PassInputs.CaptureRegionMaterial = View.GetPostProcessRenderInputs().HighResScreenshotCaptureRegionMaterial;
 
 		SceneColor = AddHighResolutionScreenshotMaskPass(GraphBuilder, View, PassInputs);
 	}
@@ -2796,7 +2796,7 @@ void AddDebugViewPostProcessingPasses(
 #endif
 }
 
-void AddVisualizeCalibrationMaterialPostProcessingPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FPostProcessingInputs& Inputs, const UMaterialInterface* InMaterialInterface)
+void AddVisualizeCalibrationMaterialPostProcessingPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FPostProcessingInputs& Inputs, const FMaterialRenderProxy* InMaterialProxy)
 {
 	RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, RenderPostProcessing);
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_PostProcessing_Process);
@@ -2805,7 +2805,7 @@ void AddVisualizeCalibrationMaterialPostProcessingPasses(FRDGBuilder& GraphBuild
 #if DO_CHECK || USING_CODE_ANALYSIS
 	check(View.VerifyMembersChecks());
 #endif
-	check(InMaterialInterface);
+	check(InMaterialProxy);
 	Inputs.Validate();
 
 	const FIntRect PrimaryViewRect = View.ViewRect;
@@ -2825,7 +2825,7 @@ void AddVisualizeCalibrationMaterialPostProcessingPasses(FRDGBuilder& GraphBuild
 	PostProcessMaterialInputs.SetInput(GraphBuilder, EPostProcessMaterialInput::SceneColor, SceneColor);
 	PostProcessMaterialInputs.SceneTextures = GetSceneTextureShaderParameters(Inputs.SceneTextures);
 
-	SceneColor = AddPostProcessMaterialPass(GraphBuilder, View, PostProcessMaterialInputs, InMaterialInterface);
+	SceneColor = AddPostProcessMaterialPass(GraphBuilder, View, PostProcessMaterialInputs, InMaterialProxy);
 
 	// Replace tonemapper with device encoding only pass, which converts the scene color to device-specific color.
 	FDeviceEncodingOnlyInputs PassInputs;
@@ -3160,8 +3160,8 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 		const bool bLocalExposureEnabled =
 			(!FMath::IsNearlyEqual(View.FinalPostProcessSettings.LocalExposureHighlightContrastScale, 1.0f) ||
 			!FMath::IsNearlyEqual(View.FinalPostProcessSettings.LocalExposureShadowContrastScale, 1.0f) ||
-			View.FinalPostProcessSettings.LocalExposureHighlightContrastCurve ||
-			View.FinalPostProcessSettings.LocalExposureShadowContrastCurve ||
+			View.GetPostProcessRenderInputs().LocalExposureHighlightContrastCurve.IsSet() ||
+			View.GetPostProcessRenderInputs().LocalExposureShadowContrastCurve.IsSet() ||
 			!FMath::IsNearlyEqual(View.FinalPostProcessSettings.LocalExposureDetailStrength, 1.0f));
 
 		const FPostProcessMaterialChain PostProcessMaterialAfterTonemappingChain = GetPostProcessMaterialChain(View, BL_SceneColorAfterTonemapping);
@@ -3865,9 +3865,9 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 		FHighResolutionScreenshotMaskInputs HighResolutionScreenshotMaskInputs;
 		HighResolutionScreenshotMaskInputs.SceneColor = SceneColor;
 		HighResolutionScreenshotMaskInputs.SceneTextures = GetSceneTextureShaderParameters(Inputs.SceneTextures);
-		HighResolutionScreenshotMaskInputs.Material = View.FinalPostProcessSettings.HighResScreenshotMaterial;
-		HighResolutionScreenshotMaskInputs.MaskMaterial = View.FinalPostProcessSettings.HighResScreenshotMaskMaterial;
-		HighResolutionScreenshotMaskInputs.CaptureRegionMaterial = View.FinalPostProcessSettings.HighResScreenshotCaptureRegionMaterial;
+		HighResolutionScreenshotMaskInputs.Material = View.GetPostProcessRenderInputs().HighResScreenshotMaterial;
+		HighResolutionScreenshotMaskInputs.MaskMaterial = View.GetPostProcessRenderInputs().HighResScreenshotMaskMaterial;
+		HighResolutionScreenshotMaskInputs.CaptureRegionMaterial = View.GetPostProcessRenderInputs().HighResScreenshotCaptureRegionMaterial;
 		PassSequence.AcceptOverrideIfLastPass(EPass::HighResolutionScreenshotMask, HighResolutionScreenshotMaskInputs.OverrideOutput);
 
 		SceneColor = AddHighResolutionScreenshotMaskPass(GraphBuilder, View, HighResolutionScreenshotMaskInputs);
@@ -4456,7 +4456,7 @@ static void AddUserSceneTextureDebugPass(FRDGBuilder& GraphBuilder, const FViewI
 			{
 				if (EventData.ViewIndex == ViewIndex && EventData.Event == EUserSceneTextureEvent::Pass)
 				{
-					const FMaterialRenderProxy* RenderProxy = EventData.MaterialInterface->GetRenderProxy();
+					const FMaterialRenderProxy* RenderProxy = EventData.Material->MaterialProxy;
 					const FMaterial* Material = RenderProxy->GetMaterialNoFallback(View.FeatureLevel);
 
 					Text = FString::Printf(TEXT("%s [%d]"), GBlendableLocationShortNames[FMath::Min((uint32)RenderProxy->GetBlendableLocation(Material), (uint32)BL_MAX)], RenderProxy->GetBlendablePriority(Material));
@@ -4467,7 +4467,7 @@ static void AddUserSceneTextureDebugPass(FRDGBuilder& GraphBuilder, const FViewI
 				}
 				else if (EventData.ViewIndex == ViewIndex && EventData.Event == EUserSceneTextureEvent::CustomRenderPass)
 				{
-					const FCustomRenderPassBase* RenderPass = (const FCustomRenderPassBase*)EventData.MaterialInterface;
+					const FCustomRenderPassBase* RenderPass = EventData.CustomRenderPass;
 					const FSceneCaptureCustomRenderPassUserData& UserData = FSceneCaptureCustomRenderPassUserData::Get(RenderPass);
 
 					// EventData.AllocationOrder stores the ERenderOutput enum
@@ -4489,15 +4489,7 @@ static void AddUserSceneTextureDebugPass(FRDGBuilder& GraphBuilder, const FViewI
 			{
 				if (EventData.ViewIndex == ViewIndex && EventData.Event == EUserSceneTextureEvent::Pass)
 				{
-					const UMaterialInterface* MaterialInterface = EventData.MaterialInterface;
-
-					// Skip over runtime generated dynamic instance when producing name
-					while (MaterialInterface->IsA<UMaterialInstanceDynamic>())
-					{
-						MaterialInterface = ((const UMaterialInstanceDynamic*)MaterialInterface)->Parent;
-					}
-
-					Text = FString::Printf(TEXT("%s:"), *MaterialInterface->GetName());
+					Text = FString::Printf(TEXT("%s:"), *EventData.Material->DisplayName);
 
 					float NameWidth = CanvasDrawShadowedStringReturnWidth(Canvas, PrintX, PrintY, Text, Font, TextColor);
 					MaxNameWidth = FMath::Max(MaxNameWidth, NameWidth);
@@ -4543,8 +4535,8 @@ static void AddUserSceneTextureDebugPass(FRDGBuilder& GraphBuilder, const FViewI
 							PrintX += CanvasDrawShadowedStringReturnWidth(Canvas, PrintX, PrintY, *Text, Font, UserTexture->bUsed ? GrayTextColor : YellowTextColor);
 							bAnyUnused = bAnyUnused || !UserTexture->bUsed;
 
-							// MaterialInterface can be null if this output was generated by a CustomRenderPass
-							if (EventData.MaterialInterface && EventData.MaterialInterface->GetBlendMode() != BLEND_Opaque)
+							// Material is null if this output was generated by a CustomRenderPass
+							if (EventData.Material && EventData.Material->BlendMode != BLEND_Opaque)
 							{
 								PrintX += CanvasDrawShadowedStringReturnWidth(Canvas, PrintX, PrintY, TEXT("  Blend"), Font, GrayTextColor);
 							}

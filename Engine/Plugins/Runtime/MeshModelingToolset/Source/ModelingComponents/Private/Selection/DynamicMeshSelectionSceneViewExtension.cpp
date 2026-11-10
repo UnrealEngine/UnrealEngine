@@ -123,8 +123,7 @@ void FDynamicMeshSelectionSceneViewExtension::SetVisibilityBufferCache(
 	bDisplayDirty = true;
 }
 
-void FDynamicMeshSelectionSceneViewExtension::PostCreateSceneRenderer(
-	const FSceneViewFamily& InViewFamily, ISceneRenderer* InRenderer)
+void FDynamicMeshSelectionSceneViewExtension::PostCaptureViewFamily(FSceneViewFamily& InViewFamily)
 {
 	if (bDisplayDirty == false)
 	{
