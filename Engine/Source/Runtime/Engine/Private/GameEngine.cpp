@@ -313,17 +313,41 @@ void UGameEngine::ConditionallyOverrideSettings(int32& ResolutionX, int32& Resol
 {
 	if (bGameWindowSettingsOverrideEnabled)
 	{
-		if (FParse::Param(FCommandLine::Get(), TEXT("Windowed")) || FParse::Param(FCommandLine::Get(), TEXT("SimMobile")))
+		const auto GetFullScreenModeFromCVar = []()
+		{
+			static auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.FullScreenMode"));
+			check(CVar);
+			return CVar->GetValueOnGameThread() == 0 ? EWindowMode::Fullscreen : EWindowMode::WindowedFullscreen;
+		};
+
+		const TCHAR* CommandLine = FCommandLine::Get();
+		FString FullScreenModeName;
+		if (FParse::Param(CommandLine, TEXT("Windowed")) || FParse::Param(CommandLine, TEXT("SimMobile")))
 		{
 			// -Windowed or -SimMobile
 			WindowMode = EWindowMode::Windowed;
 		}
-		else if (FParse::Param(FCommandLine::Get(), TEXT("FullScreen")))
+		// FParse::Value is a plain substring match, so the dash keeps it from matching args like -ini:...:bAltEnterTogglesFullscreen=False
+		else if (FParse::Value(CommandLine, TEXT("-FullScreen="), FullScreenModeName))
 		{
-			// -FullScreen
-			static auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.FullScreenMode"));
-			check(CVar);
-			WindowMode = CVar->GetValueOnGameThread() == 0 ? EWindowMode::Fullscreen : EWindowMode::WindowedFullscreen;
+			// An explicit mode ignores r.FullScreenMode
+			if (FullScreenModeName == TEXT("Windowed"))
+			{
+				WindowMode = EWindowMode::WindowedFullscreen;
+			}
+			else if (FullScreenModeName == TEXT("Fullscreen"))
+			{
+				WindowMode = EWindowMode::Fullscreen;
+			}
+			else
+			{
+				UE_LOGF(LogEngine, Warning, "Unknown value -FullScreen=%ls, expected Windowed or Fullscreen. Falling back to r.FullScreenMode CVar.", *FullScreenModeName);
+				WindowMode = GetFullScreenModeFromCVar();
+			}
+		}
+		else if (FParse::Param(CommandLine, TEXT("FullScreen")))
+		{
+			WindowMode = GetFullScreenModeFromCVar();
 		}
 	}
 
