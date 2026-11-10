@@ -3312,7 +3312,42 @@ namespace UnrealBuildTool
 				return false;
 			}
 
-			foreach (string filePath in Directory.EnumerateFiles(maybeVerseDirectory.FullName, "*.v*", SearchOption.AllDirectories))
+			// The one-file-per-actor/object folders of a Content directory can hold very large trees that never contain Verse source,
+			// so skip them rather than searching them
+			if (String.Equals(maybeVerseDirectory.GetDirectoryName(), "Content", StringComparison.OrdinalIgnoreCase))
+			{
+				if (ContainsVerseFileInternal(maybeVerseDirectory.FullName, SearchOption.TopDirectoryOnly))
+				{
+					return true;
+				}
+
+				foreach (string subDirectoryPath in Directory.EnumerateDirectories(maybeVerseDirectory.FullName))
+				{
+					string subDirectoryName = Path.GetFileName(subDirectoryPath);
+					if (String.Equals(subDirectoryName, "__ExternalActors__", StringComparison.OrdinalIgnoreCase) ||
+						String.Equals(subDirectoryName, "__ExternalObjects__", StringComparison.OrdinalIgnoreCase))
+					{
+						continue;
+					}
+
+					if (ContainsVerseFileInternal(subDirectoryPath, SearchOption.AllDirectories))
+					{
+						return true;
+					}
+				}
+
+				return false;
+			}
+
+			return ContainsVerseFileInternal(maybeVerseDirectory.FullName, SearchOption.AllDirectories);
+		}
+
+		/// <summary>
+		/// Checks whether a directory contains any Verse source files
+		/// </summary>
+		private static bool ContainsVerseFileInternal(string directoryPath, SearchOption searchOption)
+		{
+			foreach (string filePath in Directory.EnumerateFiles(directoryPath, "*.v*", searchOption))
 			{
 				if (filePath.EndsWith(".verse", System.StringComparison.Ordinal) || filePath.EndsWith(".vmodule", System.StringComparison.Ordinal))
 				{
