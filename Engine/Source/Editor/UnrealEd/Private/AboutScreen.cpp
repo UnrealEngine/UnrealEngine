@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AboutScreen.h"
+#include "BuildSettings.h"
+#include "Fonts/FontMeasure.h"
 #include "Fonts/SlateFontInfo.h"
+#include "Rendering/SlateRenderer.h"
 #include "Misc/Paths.h"
 #include "Misc/EngineVersion.h"
 #include "Widgets/SBoxPanel.h"
@@ -17,6 +20,7 @@
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/SListView.h"
 #include "Styling/CoreStyle.h"
+#include "Styling/SlateTypes.h"
 #include "Styling/StyleColors.h"
 #include "Styling/AppStyle.h"
 #include "UnrealEdMisc.h"
@@ -24,6 +28,26 @@
 #include "SPrimaryButton.h"
 
 #define LOCTEXT_NAMESPACE "AboutScreen"
+
+namespace UE::AboutScreen::Private
+{
+	constexpr float BaseVersionLinePadding = 4.f;
+
+	/** "Base: <version>" when the build sets a BaseEngineVersion whose changelist or branch differs from its own, otherwise empty. */
+	FText GetBaseVersionText()
+	{
+		const FEngineVersion& Current = FEngineVersion::Current();
+		TCHAR BaseEngineVersion[256];
+		FEngineVersion Base;
+		if (BuildSettings::GetVariable(TEXT("BaseEngineVersion"), BaseEngineVersion, UE_ARRAY_COUNT(BaseEngineVersion))
+			&& FEngineVersion::Parse(BaseEngineVersion, Base)
+			&& (Base.GetChangelist() != Current.GetChangelist() || !Base.GetBranch().Equals(Current.GetBranch(), ESearchCase::IgnoreCase)))
+		{
+			return FText::Format(LOCTEXT("BaseVersionLabel", "Base: {0}"), FText::FromString(Base.ToString()));
+		}
+		return FText::GetEmpty();
+	}
+}
 
 void SAboutScreen::Construct(const FArguments& InArgs)
 {
@@ -38,6 +62,7 @@ void SAboutScreen::Construct(const FArguments& InArgs)
 #endif
 
 	FText Version = FText::Format( LOCTEXT("VersionLabel", "Version: {0}"), FText::FromString( FEngineVersion::Current().ToString( ) ) );
+	const FText BaseVersion = UE::AboutScreen::Private::GetBaseVersionText();
 	FText Title = FText::FromString(FApp::GetName());
 	
 	FString OSLabel, OSSubLabel;
@@ -86,6 +111,17 @@ void SAboutScreen::Construct(const FArguments& InArgs)
 						.ColorAndOpacity(FStyleColors::ForegroundHover)
 						.Font(FAppStyle::Get().GetFontStyle("AboutScreen.TitleFont"))
 						.Text( Title )
+					]
+
+					+SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(0.f, UE::AboutScreen::Private::BaseVersionLinePadding, 0.f, 0.f)
+					[
+						SNew(SEditableText)
+						.IsReadOnly(true)
+						.ColorAndOpacity(FStyleColors::ForegroundHover)
+						.Text( BaseVersion )
+						.Visibility( BaseVersion.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible )
 					]
 
 					+SVerticalBox::Slot()
@@ -169,6 +205,20 @@ void SAboutScreen::Construct(const FArguments& InArgs)
 			]
 		]
 	];
+}
+
+float SAboutScreen::GetBaseVersionLineHeight()
+{
+	const FText BaseVersion = UE::AboutScreen::Private::GetBaseVersionText();
+	if (BaseVersion.IsEmpty() || !FSlateApplication::IsInitialized())
+	{
+		return 0.f;
+	}
+
+	// Same font as the SEditableText that shows the line.
+	const FSlateFontInfo& Font = FCoreStyle::Get().GetWidgetStyle<FEditableTextStyle>("NormalEditableText").Font;
+	const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+	return FontMeasure->Measure(BaseVersion, Font).Y + UE::AboutScreen::Private::BaseVersionLinePadding;
 }
 
 TSharedRef<ITableRow> SAboutScreen::MakeAboutTextItemWidget(TSharedRef<FLineDefinition> Item, const TSharedRef<STableViewBase>& OwnerTable)

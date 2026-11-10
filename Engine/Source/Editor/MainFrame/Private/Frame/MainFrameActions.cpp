@@ -780,7 +780,7 @@ void FMainFrameActionCallbacks::AboutUnrealEd_Execute()
 	TSharedPtr<SWindow> AboutWindow = 
 		SNew(SWindow)
 		.Title( AboutWindowTitle )
-		.ClientSize(FVector2D(720.f, 538.f))
+		.ClientSize(FVector2D(720.f, 538.f + SAboutScreen::GetBaseVersionLineHeight()))
 		.SupportsMaximize(false) .SupportsMinimize(false)
 		.SizingRule( ESizingRule::FixedSize )
 		[

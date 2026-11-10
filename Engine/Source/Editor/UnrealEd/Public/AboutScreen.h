@@ -28,6 +28,12 @@ public:
 	 */
 	UNREALED_API void Construct(const FArguments& InArgs);
 
+	/**
+	 * Height the "Base:" line adds to the screen, to add to the window's client height.
+	 * 0 when the line is hidden (no BaseEngineVersion, or it matches this build's changelist and branch) or Slate is not initialized.
+	 */
+	UNREALED_API static float GetBaseVersionLineHeight();
+
 private:
 
 	struct FLineDefinition
