@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Encoder/TmvMediaCodecConfiguration.h"
 #include "Misc/FrameRate.h"
 #include "SampleConverter/TmvMediaFrameMipBufferFwd.h"
 #include "TmvMediaFrameInfo.h"
@@ -170,5 +171,18 @@ public:
 	 */
 	virtual void SetThreadBudget(int32 InNumThreads)
 	{
+	}
+
+	/**
+	 * Describes the stream from an access unit this encoder produced: what a decoder needs before the first access unit,
+	 * independent of the container. A muxer frames it for its container.
+	 *
+	 * @param InAccessUnit An encoded access unit of the stream, as written to the container.
+	 * @param OutConfiguration Filled with the codec configuration; codecs that have none leave it empty.
+	 * @return False if the access unit couldn't be parsed.
+	 */
+	virtual bool GetCodecConfiguration(TConstArrayView64<uint8> InAccessUnit, FTmvMediaCodecConfiguration& OutConfiguration) const
+	{
+		return true;
 	}
 };
