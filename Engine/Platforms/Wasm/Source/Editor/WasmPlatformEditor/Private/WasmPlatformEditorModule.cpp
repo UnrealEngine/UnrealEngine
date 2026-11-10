@@ -562,3 +562,75 @@ public:
 };
 
 IMPLEMENT_MODULE(FWasmPlatformEditorModule, WasmPlatformEditor);
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Misc/AutomationTest.h"
+#include "Interfaces/ITargetDevice.h"
+#include "Interfaces/ITargetPlatformControls.h"
+#include "ITargetDeviceService.h"
+#include "ITargetDeviceServiceManager.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWasmDefaultBrowserVariantTest, "System.Platforms.Wasm.DefaultBrowserVariant",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+/**
+ * The Wasm platform, not its cook flavor Wasm_ASTC, is the default variant of every browser device. Each browser is a device
+ * of both platforms under one name, so one device service holds the two as variants, and its default variant is the one
+ * whose platform controls report the higher variant priority (TargetDeviceService). A launch that names no variant, such as
+ * the Project Launcher's Basic Launch, cooks and runs that one. The priorities are read as the device service reads them,
+ * from each platform's browser device; then each device service that holds a browser of both platforms is checked, where the
+ * editor has made the device services
+ */
+bool FWasmDefaultBrowserVariantTest::RunTest(const FString& Parameters)
+{
+	static const FName NameWasm(TEXT("Wasm")), NameASTC(TEXT("Wasm_ASTC"));
+	ITargetPlatform* Wasm = GetTargetPlatformManagerRef().FindTargetPlatform(TEXT("Wasm"));
+	ITargetPlatform* ASTC = GetTargetPlatformManagerRef().FindTargetPlatform(TEXT("Wasm_ASTC"));
+	if (!Wasm || !ASTC)
+	{
+		// The target platform manager loads them only where the Wasm SDK is found; this module is loaded either way
+		AddInfo(TEXT("the Wasm target platforms are not loaded (no Wasm SDK found): not run"));
+		return true;
+	}
+	const ITargetDevicePtr WasmDevice = Wasm->GetDefaultDevice();
+	const ITargetDevicePtr ASTCDevice = ASTC->GetDefaultDevice();
+	if (!TestTrue(TEXT("both platforms have a default browser device"), WasmDevice.IsValid() && ASTCDevice.IsValid()))
+	{
+		return false;
+	}
+	const float WasmPriority = WasmDevice->GetPlatformControls().GetVariantPriority();
+	const float ASTCPriority = ASTCDevice->GetPlatformControls().GetVariantPriority();
+	TestTrue(*FString::Printf(TEXT("Wasm's variant priority (%.2f) is above Wasm_ASTC's (%.2f)"), WasmPriority, ASTCPriority),
+		WasmPriority > ASTCPriority);
+
+	// The editor makes the device service manager when it loads DeviceManager; the test reads it only then, so it never starts
+	// device services of its own
+	TArray<TSharedPtr<ITargetDeviceService, ESPMode::ThreadSafe>> Services;
+	if (FModuleManager::Get().IsModuleLoaded(TEXT("DeviceManager")))
+	{
+		if (ITargetDeviceServicesModule* ServicesModule = FModuleManager::GetModulePtr<ITargetDeviceServicesModule>(TEXT("TargetDeviceServices")))
+		{
+			ServicesModule->GetDeviceServiceManager()->GetServices(Services);
+		}
+	}
+	int32 Checked = 0;
+	for (const TSharedPtr<ITargetDeviceService, ESPMode::ThreadSafe>& Service : Services)
+	{
+		if (!Service.IsValid() || !Service->GetDevice(NameWasm).IsValid() || !Service->GetDevice(NameASTC).IsValid())
+		{
+			continue;
+		}
+		const ITargetDevicePtr Default = Service->GetDevice();
+		TestEqual(*FString::Printf(TEXT("the default variant of the device service %s"), *Service->GetDeviceName()),
+			Default.IsValid() ? Default->GetPlatformControls().PlatformName() : FString(), NameWasm.ToString());
+		++Checked;
+	}
+	if (Checked == 0)
+	{
+		AddInfo(TEXT("no device service holds a browser device of both Wasm platforms (the editor has made no device services, or has no message bus): only the variant priorities were checked"));
+	}
+	return true;
+}
+
+#endif

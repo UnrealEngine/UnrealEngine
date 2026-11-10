@@ -191,6 +191,14 @@ public:
 class FWasmASTCTargetPlatformControls : public FWasmTargetPlatformControls
 {
 public:
+	/**
+	 * Below the Wasm platform's 1.0, so the Wasm platform is the default variant of each browser device. A browser is a device of
+	 * both platforms under one name, so one device service holds the two, and its default variant (what a launch that names no
+	 * variant cooks and runs, such as the Project Launcher's Basic Launch) is the one with the higher priority. This flavor is
+	 * chosen by name: a Project Launcher custom profile with the Wasm_ASTC platform, or BuildCookRun -cookflavor=ASTC
+	 */
+	float GetVariantPriority() const override { return 0.5f; }
+
 	explicit FWasmASTCTargetPlatformControls(ITargetPlatformSettings* InSettings)
 		: FWasmTargetPlatformControls(InSettings, TEXT("ASTC"))
 	{
