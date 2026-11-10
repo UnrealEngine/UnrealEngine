@@ -160,6 +160,7 @@ TestPhysicsHook<epic_internal> := module:
         Test_FindSweepHits_UsesQueryScale
         Test_OverlapRigidBody_KeepsBodyTransformRelativeToOwner
         Test_FindOverlapHits_VolumeUsesQueryScale
+        Test_FindOverlapHits_BoxVolumeUsesExtentsAlongLeft
         Test_FindOverlapHits_CapsuleVolumeUsesQueryScale
         Test_FindOverlapHits_CapsuleVolumeRadiusScaleKeepsHalfHeight
         Test_FindOverlapHits_CapsuleVolumeLengthExcludesEndCaps
@@ -251,6 +252,7 @@ TestPhysicsHook<epic_internal> := module:
             physics_test.Test_FindSweepHits_UsesQueryScale => "Test_FindSweepHits_UsesQueryScale"
             physics_test.Test_OverlapRigidBody_KeepsBodyTransformRelativeToOwner => "Test_OverlapRigidBody_KeepsBodyTransformRelativeToOwner"
             physics_test.Test_FindOverlapHits_VolumeUsesQueryScale => "Test_FindOverlapHits_VolumeUsesQueryScale"
+            physics_test.Test_FindOverlapHits_BoxVolumeUsesExtentsAlongLeft => "Test_FindOverlapHits_BoxVolumeUsesExtentsAlongLeft"
             physics_test.Test_FindOverlapHits_CapsuleVolumeUsesQueryScale => "Test_FindOverlapHits_CapsuleVolumeUsesQueryScale"
             physics_test.Test_FindOverlapHits_CapsuleVolumeRadiusScaleKeepsHalfHeight => "Test_FindOverlapHits_CapsuleVolumeRadiusScaleKeepsHalfHeight"
             physics_test.Test_FindOverlapHits_CapsuleVolumeLengthExcludesEndCaps => "Test_FindOverlapHits_CapsuleVolumeLengthExcludesEndCaps"
@@ -800,6 +802,8 @@ TestPhysicsHook<epic_internal> := module:
                     set Result = Test_OverlapRigidBody_KeepsBodyTransformRelativeToOwner()
                 physics_test.Test_FindOverlapHits_VolumeUsesQueryScale =>
                     set Result = Test_FindOverlapHits_VolumeUsesQueryScale()
+                physics_test.Test_FindOverlapHits_BoxVolumeUsesExtentsAlongLeft =>
+                    set Result = Test_FindOverlapHits_BoxVolumeUsesExtentsAlongLeft()
                 physics_test.Test_FindOverlapHits_CapsuleVolumeUsesQueryScale =>
                     set Result = Test_FindOverlapHits_CapsuleVolumeUsesQueryScale()
                 physics_test.Test_FindOverlapHits_CapsuleVolumeRadiusScaleKeepsHalfHeight =>
@@ -2403,6 +2407,32 @@ TestPhysicsHook<epic_internal> := module:
                 ScaledTransform:transform = transform{Translation:=QueryPos, Scale:=vector3{Left:=10.0, Up:=10.0, Forward:=10.0}}
                 ScaledHits := for (Hit : Sim.FindOverlapHits(ScaledTransform, Volume), Hit.TargetComponent = TargetMesh) {Hit}
                 if (ScaledHits.Length = 0) then return Fail("FindOverlapHits ignored the scale of the query transform for a collision_volume")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # A collision_box with Extents of 300 along Left and 50 along Forward and Up. Extents is half the size of the
+        # box, so the box reaches 300 along Left from its center. A sphere with a 50 unit radius must overlap the box
+        # at 325 along Left from its center, and must not overlap it at 375. A negative extent gives the same box.
+        @experimental
+        Test_FindOverlapHits_BoxVolumeUsesExtentsAlongLeft<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                TargetPos:vector3 = vector3{Left:=0.0, Up:=150.0, Forward:=0.0} + LocationOffset
+                TargetMesh := Init_Sphere(Sim, TargetPos)
+                TargetMesh.Body.SetGravityEnabled(false)
+                Volume:collision_box = collision_box{Extents := vector3{Left:=300.0, Up:=50.0, Forward:=50.0}}
+                # Let the body register
+                Sleep(0.0)
+                NearTransform:transform = transform{Translation:=TargetPos + vector3{Left:=-325.0}}
+                NearHits := for (Hit : Sim.FindOverlapHits(NearTransform, Volume), Hit.TargetComponent = TargetMesh) {Hit}
+                if (NearHits.Length = 0) then return Fail("FindOverlapHits used a collision_box that is smaller than its Extents along Left")
+                FarTransform:transform = transform{Translation:=TargetPos + vector3{Left:=-375.0}}
+                FarHits := for (Hit : Sim.FindOverlapHits(FarTransform, Volume), Hit.TargetComponent = TargetMesh) {Hit}
+                if (FarHits.Length > 0) then return Fail("FindOverlapHits used a collision_box that is larger than its Extents along Left")
+                set Volume.Extents = vector3{Left:=-300.0, Up:=50.0, Forward:=50.0}
+                NegativeHits := for (Hit : Sim.FindOverlapHits(NearTransform, Volume), Hit.TargetComponent = TargetMesh) {Hit}
+                if (NegativeHits.Length = 0) then return Fail("FindOverlapHits used a collision_box that is smaller than Abs(Extents)")
                 return Succeed()
             return Fail("Failed to find simulation entity")
 

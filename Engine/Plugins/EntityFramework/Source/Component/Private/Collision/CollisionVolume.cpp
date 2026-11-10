@@ -141,7 +141,9 @@ namespace verse
 
 	FCollisionShape collision_box::GetFCollisionShape() const
 	{
-		return FCollisionShape::MakeBox(VerseSpatialMath::ToFVector(ExtentsInternal.Get()));
+		// Extents are sizes, so the conversion does not negate Left as it does for a position. A negative extent gives
+		// the same box as a positive extent.
+		return FCollisionShape::MakeBox(VerseSpatialMath::ToScalarFVector(ExtentsInternal.Get()).GetAbs());
 	}
 
 	void collision_box::OnExtentsModified()

@@ -1732,6 +1732,14 @@ namespace FEntityTest
 						TEST_PHYS_TASK(Task, 4.0f);
 					});
 
+				It("FindOverlapHits_BoxVolumeUsesExtentsAlongLeft", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_FindOverlapHits_BoxVolumeUsesExtentsAlongLeft, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 4.0f);
+					});
+
 				It("FindOverlapHits_CapsuleVolumeUsesQueryScale", [this]()
 					{
 						SERVER_SCOPE();
