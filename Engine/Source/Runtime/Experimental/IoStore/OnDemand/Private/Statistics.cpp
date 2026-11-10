@@ -1652,7 +1652,6 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines, const FIaxStatLi
 
 	// Overall IAX http stats
 	{
-		static uint32 RateKiBps = 0;
 		static uint32 DownKiB = 0;
 		static uint32 TtfbMs = 0;
 		static uint32 RttMs = 0;
@@ -1669,28 +1668,15 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines, const FIaxStatLi
 
 				static FOnDemandHttpStats Stats;
 				Store->GetHttpStats(Stats);
-				RateKiBps = Stats.GetRecvKiBps();
 				DownKiB = Stats.GetTotalRecvKiB();
 				TtfbMs = Stats.GetTimeToFirstByteMs();
 				RttMs = Stats.GetRoundTripTimeMs();
 			}
 		}
 
-		TStringBuilder<32> RateLimit;
-		const int32 RateLimitKiBPerSecond = GetHttpRateLimitKiBPerSecond();
-		if (RateLimitKiBPerSecond > 0)
-		{
-			RateLimit << RateLimitKiBPerSecond;
-		}
-		else
-		{
-			RateLimit << TEXT("\u221E");
-		}
-
 		TStringBuilder<256> Builder;
 		Builder << TEXT("IAX Http:");
 		Builder << TEXT(" Downloaded: ") << FText::AsMemory(uint64(DownKiB) << 10).ToString();
-		Builder << TEXT(" - Rate/limit: ") << RateKiBps << TEXT(" / ") << RateLimit << TEXT(" KiB/s");
 		Builder << TEXT(" - TTFB: ") << TtfbMs << TEXT("ms");
 		Builder << TEXT(" - RTT: ") << RttMs << TEXT("ms");
 
