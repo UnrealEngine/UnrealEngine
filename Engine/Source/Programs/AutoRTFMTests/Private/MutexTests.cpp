@@ -726,6 +726,38 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 
 	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
 
+	SECTION("Native TryLock Contends With Closed Owner")
+	{
+		AUTORTFM_SCOPED_DISABLE_RETRY();
+		MutexType Mutex;
+		AutoRTFM::Testing::Commit([&]
+		{
+			Mutex.Lock();
+			Mutex.Unlock(); // The underlying lock remains held until nest end.
+			AutoRTFM::Open([&]
+			{
+				bool bAcquired = true;
+				bool bAcquiredShared = false;
+				std::thread Contender([&] AUTORTFM_OPEN
+				{
+					bAcquired = Mutex.TryLock();
+					if (bAcquired) { Mutex.Unlock(); }
+					if constexpr (bIsShared)
+					{
+						UE::Core::Private::FSharedRecursiveMutexLink Link;
+						bAcquiredShared = TryLockShared(Mutex, Link);
+						if (bAcquiredShared) { UnlockShared(Mutex, Link); }
+					}
+				});
+				Contender.join();
+				REQUIRE(!bAcquired);
+				REQUIRE(!bAcquiredShared);
+			});
+		});
+		REQUIRE(Mutex.TryLock());
+		Mutex.Unlock();
+	}
+
 	if constexpr (bSupportsUnbalancedLockingInTransaction)
 	{
 		// The child's abort rolls back its handler registration, so the parent must register again.
