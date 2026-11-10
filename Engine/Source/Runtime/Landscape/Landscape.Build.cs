@@ -64,7 +64,8 @@ public class Landscape : ModuleRules
 					"GeometryCore",
 					"MeshUtilitiesCommon",
 					"MeshBuilderCommon",
-					"ActionableMessage"
+					"ActionableMessage",
+					"DerivedDataCache"
 				}
 			);
 

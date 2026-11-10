@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LandscapeNaniteComponent.h"
-#include "DerivedDataCacheInterface.h"
 #include "LandscapeEdit.h"
 #include "LandscapePrivate.h"
 #include "LandscapeRender.h"
@@ -15,6 +14,11 @@
 #include "UObject/Package.h"
 #include "RenderUtils.h"
 #include "Serialization/MemoryReader.h"
+
+#if WITH_EDITORONLY_DATA
+#include "DerivedDataCache.h"
+#include "DerivedDataRequestOwner.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapeNaniteComponent)
 
@@ -391,16 +395,32 @@ FGraphEventRef ULandscapeNaniteComponent::InitializeForLandscapeAsync(ALandscape
 			int64 DDCReadBytes = 0;
 			int64 DDCWriteBytes = 0;
 			
-			if (TArray64<uint8> MeshDescriptionData; 
-				bUseNaniteExportCache && GetDerivedDataCacheRef().GetSynchronous(*ExportDDCKey, MeshDescriptionData, *AsyncBuildData->LandscapeWeakRef->GetFullName()))
+			using namespace UE::DerivedData;
+			const UE::FSharedString DDCRequestName(AsyncBuildData->LandscapeWeakRef->GetFullName());
+			FSharedBuffer MeshDescriptionData;
+			if (bUseNaniteExportCache)
+			{
+				FRequestOwner BlockingOwner(EPriority::Blocking);
+				GetCache().GetValue({{DDCRequestName, ConvertLegacyCacheKey(ExportDDCKey)}}, BlockingOwner,
+					[&MeshDescriptionData](FCacheGetValueResponse&& Response)
+					{
+						if (Response.Status == EStatus::Ok && Response.Value.GetRawSize() > 0)
+						{
+							MeshDescriptionData = Response.Value.GetData().Decompress();
+						}
+					});
+				BlockingOwner.Wait();
+			}
+
+			if (MeshDescriptionData)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(ULandscapeNaniteComponent::ExportLandscapeAsync - ReadExportedMeshFromDDC);
 
-				FMemoryReaderView Reader(MakeMemoryView(MeshDescriptionData));
+				FMemoryReaderView Reader(MeshDescriptionData.GetView());
 				AsyncBuildData->NaniteMeshDescription->Serialize(Reader);
 
 				bSuccess = true;
-				DDCReadBytes += MeshDescriptionData.Num();
+				DDCReadBytes += int64(MeshDescriptionData.GetSize());
 			}
 			else
 			{
@@ -419,7 +439,9 @@ FGraphEventRef ULandscapeNaniteComponent::InitializeForLandscapeAsync(ALandscape
 					FMemoryWriter64 Writer(MeshDescriptionData64);
 					AsyncBuildData->NaniteMeshDescription->Serialize(Writer);
 
-					GetDerivedDataCacheRef().Put(*ExportDDCKey, MeshDescriptionData64, *AsyncBuildData->LandscapeWeakRef->GetFullName());
+					FRequestOwner AsyncOwner(EPriority::Normal);
+					GetCache().PutValue({{DDCRequestName, ConvertLegacyCacheKey(ExportDDCKey), FValue::Compress(FSharedBuffer::MakeView(MakeMemoryView(MeshDescriptionData64))), ECachePolicy::Default}}, AsyncOwner);
+					AsyncOwner.KeepAlive();
 					DDCWriteBytes += MeshDescriptionData64.Num();
 				}
 			}

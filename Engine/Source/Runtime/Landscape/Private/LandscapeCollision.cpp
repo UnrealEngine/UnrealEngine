@@ -37,7 +37,6 @@
 #include "LandscapePrivate.h"
 #include "PhysicsPublic.h"
 #include "LandscapeDataAccess.h"
-#include "DerivedDataCacheInterface.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "LandscapeHeightfieldCollisionComponent.h"
 #include "LandscapeMeshCollisionComponent.h"
@@ -61,6 +60,13 @@
 #include "PrimitiveSceneProxy.h"
 #include "DynamicMeshBuilder.h"
 #include "VisualLogger/VisualLogger.h"
+
+#if WITH_EDITORONLY_DATA
+#include "DerivedDataCache.h"
+#include "DerivedDataCacheInterface.h"
+#include "DerivedDataCacheKey.h"
+#include "DerivedDataRequestOwner.h"
+#endif
 
 #include "Chaos/ParticleHandle.h"
 #include "Chaos/Vector.h"
@@ -208,6 +214,7 @@ void ULandscapeMeshCollisionComponent_DEPRECATED::FTriMeshGeometryRef::GetResour
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+#if WITH_EDITOR
 // Generate a new guid to force a recache of landscape collison derived data
 #define LANDSCAPE_COLLISION_DERIVEDDATA_VER	TEXT("75E2F3A08BE44420813DD2F2AD34021D")
 
@@ -252,8 +259,9 @@ static FString GetHFDDCKeyString(const FName& Format, bool bDefMaterial, const F
 #endif
 
 	const FString KeyPrefix = FString::Printf(TEXT("%s_%s_%s"), *InterfacePrefix, *Format.ToString(), (bDefMaterial ? TEXT("VIS") : TEXT("FULL")));
-	return FDerivedDataCacheInterface::BuildCacheKey(*KeyPrefix, LANDSCAPE_COLLISION_DERIVEDDATA_VER, *CombinedStateId.ToString());
+	return UE::DerivedData::BuildLegacyCacheKeyString(KeyPrefix, LANDSCAPE_COLLISION_DERIVEDDATA_VER, CombinedStateId.ToString());
 }
+#endif // WITH_EDITOR
 
 void ULandscapeHeightfieldCollisionComponent::OnRegister()
 {
@@ -1459,7 +1467,28 @@ bool ULandscapeHeightfieldCollisionComponent::CookCollisionData(const FName& For
 				}
 			}
 
-			if (GetDerivedDataCacheRef().GetSynchronous(*DDCKey, OutCookedData, GetPathName()))
+			using namespace UE::DerivedData;
+			bool bHit = false;
+			{
+				FRequestOwner BlockingOwner(EPriority::Blocking);
+				GetCache().GetValue({{{GetPathName()}, ConvertLegacyCacheKey(DDCKey)}}, BlockingOwner,
+					[&OutCookedData, &bHit](FCacheGetValueResponse&& Response)
+					{
+						if (Response.Status == EStatus::Ok && Response.Value.GetRawSize() > 0)
+						{
+							const FCompressedBuffer& Data = Response.Value.GetData();
+							OutCookedData.SetNumUninitialized(IntCastChecked<int32>(Data.GetRawSize()));
+							bHit = Data.TryDecompressTo(MakeMemoryView(OutCookedData));
+							if (!bHit)
+							{
+								OutCookedData.Reset();
+							}
+						}
+					});
+				BlockingOwner.Wait();
+			}
+
+			if (bHit)
 			{
 				COOK_STAT(Timer.AddHit(OutCookedData.Num()));
 				bShouldSaveCookedDataToDDC[CookedDataIndex] = false;
@@ -1499,7 +1528,11 @@ bool ULandscapeHeightfieldCollisionComponent::CookCollisionData(const FName& For
 
 	if (!GLandscapeCollisionSkipDDC && bShouldSaveCookedDataToDDC[CookedDataIndex] && HeightfieldGuid.IsValid())
 	{
-		GetDerivedDataCacheRef().Put(*GetHFDDCKeyString(Format, bUseDefaultMaterialOnly, HeightfieldGuid, InOutMaterials), OutCookedData, GetPathName());
+		using namespace UE::DerivedData;
+		const FString DDCKey = GetHFDDCKeyString(Format, bUseDefaultMaterialOnly, HeightfieldGuid, InOutMaterials);
+		FRequestOwner AsyncOwner(EPriority::Normal);
+		GetCache().PutValue({{{GetPathName()}, ConvertLegacyCacheKey(DDCKey), FValue::Compress(FSharedBuffer::MakeView(MakeMemoryView(OutCookedData))), ECachePolicy::Default}}, AsyncOwner);
+		AsyncOwner.KeepAlive();
 		bShouldSaveCookedDataToDDC[CookedDataIndex] = false;
 	}
 
