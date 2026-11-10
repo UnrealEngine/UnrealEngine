@@ -1264,8 +1264,9 @@ namespace FPackedMeshCollisionTests
 				FPackedMeshBuildInput::FInstance& Bodiless = Input.Instances.AddDefaulted_GetRef();
 				Bodiless.Mesh = LoadCube();
 				Bodiless.DescriptorIndex = Input.AddDescriptor(NoCollisionDescriptor);
+				// A different mesh, so the bodiless cube batch sorts first: batches are ordered by mesh before anything else.
 				FPackedMeshBuildInput::FInstance& Blocking = Input.Instances.AddDefaulted_GetRef();
-				Blocking.Mesh = LoadCube();
+				Blocking.Mesh = LoadSphere();
 				Blocking.Transform = FTransform(FQuat::Identity, FVector(600.0, 0.0, 0.0));
 				Blocking.DescriptorIndex = Input.AddDescriptor(BlockingDescriptor);
 				Subject = MakePackedMeshEntity(*World, FPackedMeshBuilder::Build(Input, World));
