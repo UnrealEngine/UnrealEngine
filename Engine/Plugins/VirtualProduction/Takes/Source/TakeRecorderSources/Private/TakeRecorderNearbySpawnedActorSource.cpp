@@ -7,6 +7,7 @@
 #include "TakeRecorderActorSource.h"
 #include "TakeRecorderSourcesUtils.h"
 #include "TakesCoreLog.h"
+#include "Trace/TakeSourcesTracing.h"
 
 #include "LevelSequence.h"
 #include "Engine/Engine.h"
@@ -28,6 +29,7 @@ UTakeRecorderNearbySpawnedActorSource::UTakeRecorderNearbySpawnedActorSource(con
 
 TArray<UTakeRecorderSource*> UTakeRecorderNearbySpawnedActorSource::PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderNearbySpawnedActorSource::PreRecording);
 	// Get the sources, add callbacks for new spawned
 	UWorld* World = TakeRecorderSourcesUtils::GetSourceWorld(InSequence);
 
@@ -46,6 +48,7 @@ TArray<UTakeRecorderSource*> UTakeRecorderNearbySpawnedActorSource::PreRecording
 
 TArray<UTakeRecorderSource*> UTakeRecorderNearbySpawnedActorSource::PostRecording(class ULevelSequence* InSequence, class ULevelSequence* InRootSequence, const bool bCancelled)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderNearbySpawnedActorSource::PostRecording);
 	// Remove spawn delegates
 	for (auto It = ActorSpawningDelegateHandles.CreateConstIterator(); It; ++It)
 	{
@@ -181,6 +184,7 @@ bool UTakeRecorderNearbySpawnedActorSource::IsActorValid(AActor* Actor)
 
 void UTakeRecorderNearbySpawnedActorSource::HandleActorSpawned(AActor* Actor, class ULevelSequence* InSequence)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderNearbySpawnedActorSource::HandleActorSpawned);
 	if (!InSequence)
 	{
 		return;

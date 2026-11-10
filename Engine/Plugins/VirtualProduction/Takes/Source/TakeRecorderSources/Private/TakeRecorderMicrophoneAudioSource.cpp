@@ -8,6 +8,7 @@
 #include "TakeRecorderSettings.h"
 #include "TakeRecorderSources.h"
 #include "TakesUtils.h"
+#include "Trace/TakeSourcesTracing.h"
 
 #include "LevelSequence.h"
 #include "Modules/ModuleManager.h"
@@ -248,6 +249,7 @@ static FString MakeNewAssetName(const FString& BaseAssetPath, const FString& Bas
 
 TArray<UTakeRecorderSource*> UTakeRecorderMicrophoneAudioSource::PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderMicrophoneAudioSource::PreRecording);
 	if (AudioChannel.AudioInputDeviceChannel > 0)
 	{
 		FString TrackName = GetAudioTrackName(InSequence);
@@ -333,6 +335,7 @@ void UTakeRecorderMicrophoneAudioSource::AddContentsToFolder(UMovieSceneFolder* 
 
 void UTakeRecorderMicrophoneAudioSource::StartRecording(const FTimecode& InSectionStartTimecode, const FFrameNumber& InSectionFirstFrame, class ULevelSequence* InSequence)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderMicrophoneAudioSource::StartRecording);
 	Super::StartRecording(InSectionStartTimecode, InSectionFirstFrame, InSequence);
 
 	StartTimecode = InSectionStartTimecode;
@@ -366,6 +369,7 @@ void UTakeRecorderMicrophoneAudioSource::StartRecording(const FTimecode& InSecti
 
 void UTakeRecorderMicrophoneAudioSource::TickRecording(const FQualifiedFrameTime& CurrentTime)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderMicrophoneAudioSource::TickRecording);
 	if (CachedAudioTrack.IsValid())
 	{
 		FFrameRate   TickResolution = CachedAudioTrack->GetTypedOuter<UMovieScene>()->GetTickResolution();
@@ -385,6 +389,7 @@ void UTakeRecorderMicrophoneAudioSource::TickRecording(const FQualifiedFrameTime
 
 void UTakeRecorderMicrophoneAudioSource::StopRecording(class ULevelSequence* InSequence)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderMicrophoneAudioSource::StopRecording);
 	Super::StopRecording(InSequence);
 
 	UTakeRecorderMicrophoneAudioManager* AudioInputManager = GetAudioInputManager();
@@ -396,6 +401,7 @@ void UTakeRecorderMicrophoneAudioSource::StopRecording(class ULevelSequence* InS
 
 TArray<UTakeRecorderSource*> UTakeRecorderMicrophoneAudioSource::PostRecording(ULevelSequence* InSequence, class ULevelSequence* InRootSequence, const bool bCancelled)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderMicrophoneAudioSource::PostRecording);
 	FTakeRecorderProjectParameters ProjectParameters = GetDefault<UTakeRecorderProjectSettings>()->Settings;
 	if (ProjectParameters.bRecordTimecode)
 	{
@@ -474,6 +480,7 @@ TArray<UTakeRecorderSource*> UTakeRecorderMicrophoneAudioSource::PostRecording(U
 
 void UTakeRecorderMicrophoneAudioSource::FinalizeRecording()
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderMicrophoneAudioSource::FinalizeRecording);
 	UTakeRecorderMicrophoneAudioManager* AudioInputManager = GetAudioInputManager();
 	if (AudioInputManager != nullptr)
 	{

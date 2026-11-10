@@ -2,8 +2,9 @@
 
 #include "TakeRecorderMicrophoneAudioManager.h"
 
-#include "TakesCoreLog.h"
 #include "Modules/ModuleManager.h"
+#include "TakesCoreLog.h"
+#include "Trace/TakeSourcesTracing.h"
 
 #if WITH_EDITOR
 #include "IAudioCaptureEditor.h"
@@ -80,6 +81,7 @@ void UTakeRecorderMicrophoneAudioManager::EnumerateAudioDevices(bool InForceRefr
 
 void UTakeRecorderMicrophoneAudioManager::StartRecording(int32 InChannelCount)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderMicrophoneAudioManager::StartRecording);
 	if (InChannelCount <= 0)
 	{
 		UE_LOGF(LogTakesCore, Error, "Microphone Audio Source will not start. No active Mic Sources have been assigned audio device channels.");
@@ -118,6 +120,7 @@ void UTakeRecorderMicrophoneAudioManager::StartRecording(int32 InChannelCount)
 
 void UTakeRecorderMicrophoneAudioManager::StopRecording()
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderMicrophoneAudioManager::StopRecording);
 #if WITH_EDITOR
 	if (AudioRecorder.IsValid() && AudioRecorder->IsRecording())
 	{
@@ -140,6 +143,7 @@ TObjectPtr<USoundWave> UTakeRecorderMicrophoneAudioManager::GetRecordedSoundWave
 
 void UTakeRecorderMicrophoneAudioManager::FinalizeRecording()
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderMicrophoneAudioManager::FinalizeRecording);
 #if WITH_EDITOR
 	if (AudioRecorder.IsValid() && !AudioRecorder->IsReadyToRecord())
 	{

@@ -6,6 +6,7 @@
 #include "TakeRecorderSources.h"
 #include "TakeRecorderSourcesUtils.h"
 #include "TakeMetaData.h"
+#include "Trace/TakeSourcesTracing.h"
 
 #include "LevelSequence.h"
 #include "Engine/Engine.h"
@@ -65,6 +66,7 @@ UTakeRecorderLevelVisibilitySource::UTakeRecorderLevelVisibilitySource(const FOb
 
 TArray<UTakeRecorderSource*> UTakeRecorderLevelVisibilitySource::PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderLevelVisibilitySource::PreRecording);
 	UWorld* World = TakeRecorderSourcesUtils::GetSourceWorld(InSequence);
 
 	if (!World)
@@ -135,6 +137,7 @@ TArray<UTakeRecorderSource*> UTakeRecorderLevelVisibilitySource::PreRecording(UL
 
 void UTakeRecorderLevelVisibilitySource::TickRecording(const FQualifiedFrameTime& CurrentTime)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderLevelVisibilitySource::TickRecording);
 	if (CachedLevelVisibilityTrack.IsValid())
 	{
 		FFrameRate   TickResolution = CachedLevelVisibilityTrack->GetTypedOuter<UMovieScene>()->GetTickResolution();

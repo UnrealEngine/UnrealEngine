@@ -7,6 +7,7 @@
 #include "TakeRecorderActorSource.h"
 #include "TakeRecorderSourcesUtils.h"
 #include "TakesUtils.h"
+#include "Trace/TakeSourcesTracing.h"
 
 #include "LevelSequence.h"
 #include "Engine/Engine.h"
@@ -33,6 +34,7 @@ UTakeRecorderCameraCutSource::UTakeRecorderCameraCutSource(const FObjectInitiali
 
 TArray<UTakeRecorderSource*> UTakeRecorderCameraCutSource::PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderCameraCutSource::PreRecording);
 	World = TakeRecorderSourcesUtils::GetSourceWorld(InSequence);
 	RootLevelSequence = InRootSequence;
 
@@ -41,6 +43,7 @@ TArray<UTakeRecorderSource*> UTakeRecorderCameraCutSource::PreRecording(ULevelSe
 
 void UTakeRecorderCameraCutSource::TickRecording(const FQualifiedFrameTime& CurrentTime)
 {	
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderCameraCutSource::TickRecording);
 	AActor* Target = nullptr;
 	if (!World)
 	{
@@ -105,6 +108,7 @@ void UTakeRecorderCameraCutSource::TickRecording(const FQualifiedFrameTime& Curr
 
 TArray<UTakeRecorderSource*> UTakeRecorderCameraCutSource::PostRecording(class ULevelSequence* InSequence, class ULevelSequence* InRootSequence, const bool bCancelled)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderCameraCutSource::PostRecording);
 	// Build the camera cut track
 	if (!bCancelled && CameraCutData.Num())
 	{

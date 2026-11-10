@@ -5,6 +5,7 @@
 #include "TakeRecorderSources.h"
 #include "TakeRecorderActorSource.h"
 #include "TakeRecorderSourcesUtils.h"
+#include "Trace/TakeSourcesTracing.h"
 
 #include "LevelSequence.h"
 #include "GameFramework/WorldSettings.h"
@@ -49,6 +50,7 @@ UTakeRecorderWorldSource::UTakeRecorderWorldSource(const FObjectInitializer& Obj
 
 TArray<UTakeRecorderSource*> UTakeRecorderWorldSource::PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderWorldSource::PreRecording);
 	TArray<UTakeRecorderSource*> NewSources;
 
 	UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindOrAddSources(InSequence);
@@ -110,6 +112,7 @@ TArray<UTakeRecorderSource*> UTakeRecorderWorldSource::PreRecording(ULevelSequen
 
 TArray<UTakeRecorderSource*> UTakeRecorderWorldSource::PostRecording(class ULevelSequence* InSequence, class ULevelSequence* InRootSequence, const bool bCancelled)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderWorldSource::PostRecording);
 	TArray<UTakeRecorderSource*> SourcesToRemove;
 
 	if (WorldSource.IsValid())
@@ -152,6 +155,7 @@ bool UTakeRecorderWorldSource::CanAddSource(UTakeRecorderSources* InSources) con
 
 void UTakeRecorderWorldSource::AutotrackActors(class ULevelSequence* InSequence, UWorld* InWorld)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderWorldSource::AutotrackActors);
 	if (!InWorld)
 	{
 		return;

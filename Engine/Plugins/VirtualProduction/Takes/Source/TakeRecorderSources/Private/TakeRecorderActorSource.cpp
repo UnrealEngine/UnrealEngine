@@ -23,6 +23,7 @@
 #include "TakesCoreLog.h"
 #include "TakesUtils.h"
 #include "TakeMetaData.h"
+#include "Trace/TakeSourcesTracing.h"
 #include "MovieSceneFolder.h"
 #include "Serializers/MovieSceneManifestSerialization.h"
 #include "Bindings/MovieSceneSpawnableBinding.h"
@@ -632,6 +633,7 @@ UTakeRecorderActorSource::UTakeRecorderActorSource(const FObjectInitializer& Obj
 
 bool UTakeRecorderActorSource::TickRecovery(float /*DeltaTime*/)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderActorSource::TickRecovery);
 #if WITH_EDITOR
 	if (!Target.IsLoaded() && !CachedActorLabel.IsEmpty() && bTargetIsSequencerActor)
 	{
@@ -668,6 +670,7 @@ void UTakeRecorderActorSource::ForEachNewAllowedUnrecordedActor(const TSet<AActo
 
 void UTakeRecorderActorSource::GatherAllActorsBeingRecorded(TSet<AActor*>& OutActorsWithEnabledSources, TSet<AActor*>& OutActorsWithDisabledSources) const
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderActorSource::GatherAllActorsBeingRecorded);
 	UTakeRecorderSources* SourcesList = GetTypedOuter<UTakeRecorderSources>();
 	if (!SourcesList)
 	{
@@ -747,6 +750,7 @@ void UTakeRecorderActorSource::GatherAttachmentParentHierarchy(USceneComponent* 
 
 void UTakeRecorderActorSource::TickParentHierarchyReferences(const FQualifiedFrameTime& CurrentSequenceTime)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderActorSource::TickParentHierarchyReferences);
 	if (ResolveAttachRecordBehaviour() != ETakeRecorderAttachRecordBehaviour::Hierarchy)
 	{
 		return;
@@ -806,6 +810,7 @@ void UTakeRecorderActorSource::TickParentHierarchyReferences(const FQualifiedFra
 
 void UTakeRecorderActorSource::TryRecoverTarget(const ULevelSequence* InSequenceToSkip, const ULevelSequence* InRootSequenceToSkip)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderActorSource::TryRecoverTarget);
 #if WITH_EDITOR
 	if (CachedActorLabel.IsEmpty() || !GEditor)
 	{
@@ -842,6 +847,7 @@ bool UTakeRecorderActorSource::IsValid() const
 
 TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderActorSource::PreRecording);
 	// Don't bother doing anything if we don't have a valid actor to record.
 	if (!Target.IsLoaded())
 	{
@@ -1170,6 +1176,7 @@ void UTakeRecorderActorSource::EnsureParentHierarchyIsReferenced()
 
 void UTakeRecorderActorSource::EnsureParentHierarchyIsReferenced(ULevelSequence* InLevelSequence)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderActorSource::EnsureParentHierarchyIsReferenced);
 	if (ResolveAttachRecordBehaviour() != ETakeRecorderAttachRecordBehaviour::Hierarchy || InLevelSequence == nullptr)
 	{
 		return;
@@ -1183,6 +1190,7 @@ void UTakeRecorderActorSource::EnsureParentHierarchyIsReferenced(ULevelSequence*
 
 void UTakeRecorderActorSource::StartRecording(const FTimecode& InSectionStartTimecode, const FFrameNumber& InSectionFirstFrame, class ULevelSequence* InSequence)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderActorSource::StartRecording);
 	// Now that every source has had PreRecording called on it and we're about to start recording, iterate through each one and set
 	// their starts to the most up to date time sample.
 	for (UMovieSceneTrackRecorder* Recorder : TrackRecorders)
@@ -1201,6 +1209,7 @@ void UTakeRecorderActorSource::StartRecording(const FTimecode& InSectionStartTim
 
 void UTakeRecorderActorSource::CreateSectionRecordersRecursive(UObject* ObjectToRecord, UActorRecorderPropertyMap* PropertyMap, TArray<UObject*>& TraversedObjects)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderActorSource::CreateSectionRecordersRecursive);
 	if (TraversedObjects.Contains(ObjectToRecord))
 	{
 		return;
@@ -1423,6 +1432,7 @@ void UTakeRecorderActorSource::CreateSectionRecordersRecursive(UObject* ObjectTo
 
 void UTakeRecorderActorSource::TickRecording(const FQualifiedFrameTime& CurrentSequenceTime)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderActorSource::TickRecording);
 	// Resumed before the component comparison below, which relies on the components cached for a replaced target.
 	if (bResumePending)
 	{
@@ -1555,6 +1565,7 @@ void UTakeRecorderActorSource::TickRecording(const FQualifiedFrameTime& CurrentS
 
 void UTakeRecorderActorSource::StopRecording(ULevelSequence* InSequence)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderActorSource::StopRecording);
 	for (UMovieSceneTrackRecorder* TrackRecorder : TrackRecorders)
 	{
 		if (!TrackRecorder)
@@ -1613,6 +1624,7 @@ UMovieSceneTakeTrack* FindOrAddTakeTrack(UMovieScene* MovieScene, const FGuid& C
 }
 void UTakeRecorderActorSource::ProcessRecordedTimes(ULevelSequence* InSequence)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderActorSource::ProcessRecordedTimes);
 	UMovieScene* MovieScene = InSequence->GetMovieScene();
 
 	FMovieSceneBinding* Binding = MovieScene->FindBinding(CachedObjectBindingGuid);
@@ -1649,6 +1661,7 @@ UMovieSceneAnimationTrackRecorderEditorSettings* UTakeRecorderActorSource::GetBe
 
 void UTakeRecorderActorSource::DoCreatePendingTrackRecorders()
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderActorSource::DoCreatePendingTrackRecorders);
 	for (const FCreateTrackArgs& PendingTrack : PendingTrackRecorders)
 	{
 		check(PendingTrack.TrackRecorder.IsValid());
@@ -1664,6 +1677,7 @@ void UTakeRecorderActorSource::DoCreatePendingTrackRecorders()
 
 TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PostRecording(ULevelSequence* InSequence, class ULevelSequence* InRootSequence, const bool bCancelled)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderActorSource::PostRecording);
 	FTakeRecorderParameters Parameters;
 	Parameters.User = GetDefault<UTakeRecorderUserSettings>()->Settings;
 	Parameters.Project = GetDefault<UTakeRecorderProjectSettings>()->Settings;
@@ -1776,6 +1790,7 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PostRecording(ULevelSeque
 
 void UTakeRecorderActorSource::FinalizeRecording()
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderActorSource::FinalizeRecording);
 #if WITH_EDITOR
 
 	// For Sequencer-managed actors the recording instance is destroyed when the recording
@@ -1957,6 +1972,7 @@ FProcessRecordedTimeParams GetTimecodeRecordingParameters()
 }
 void UTakeRecorderActorSource::PostProcessTrackRecorders(ULevelSequence* InSequence)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderActorSource::PostProcessTrackRecorders);
 	FTakeRecorderParameters Parameters;
 	Parameters.User = GetDefault<UTakeRecorderUserSettings>()->Settings;
 	Parameters.Project = GetDefault<UTakeRecorderProjectSettings>()->Settings;
@@ -2447,7 +2463,8 @@ void UTakeRecorderActorSource::BeginDestroy()
 
 void UTakeRecorderActorSource::RebuildRecordedPropertyMap()
 {
-	// Reset our property map before checking the current actor, this allows null actors to 
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderActorSource::RebuildRecordedPropertyMap);
+	// Reset our property map before checking the current actor, this allows null actors to
 	// empty out the property map in the UI.
 	FName RootName = Target.IsLoaded() ? Target->GetFName() : NAME_None;
 	RecordedProperties = NewObject<UActorRecorderPropertyMap>(this, MakeUniqueObjectName(GetTransientPackage(), UActorRecorderPropertyMap::StaticClass(), RootName), RF_Transactional);
@@ -2471,6 +2488,7 @@ void UTakeRecorderActorSource::RebuildRecordedPropertyMap()
 
 void UTakeRecorderActorSource::RebuildRecordedPropertyMapRecursive(const FFieldVariant& InObject, UActorRecorderPropertyMap* PropertyMap, const FString& OuterStructPath)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderActorSource::RebuildRecordedPropertyMapRecursive);
 	ensure(InObject);
 	ensure(PropertyMap);
 
@@ -2664,6 +2682,7 @@ void UTakeRecorderActorSource::CleanupAttachedDelegates()
 #if WITH_EDITOR
 void UTakeRecorderActorSource::HandleActorAttached(AActor* InChild, const AActor* InParent)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderActorSource::HandleActorAttached);
 	if (InChild == nullptr || InParent == nullptr)
 	{
 		return;
@@ -2721,6 +2740,7 @@ void UTakeRecorderActorSource::HandleActorAttached(AActor* InChild, const AActor
 
 void UTakeRecorderActorSource::HandleActorDetached(AActor* InChild, const AActor* InParent)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderActorSource::HandleActorDetached);
 	if (InChild == nullptr || InParent == nullptr)
 	{
 		return;
@@ -2898,6 +2918,7 @@ bool UTakeRecorderActorSource::GetCachedTimecodeAndFrame(FTimecode& OutTimecode,
 
 bool UTakeRecorderActorSource::PauseRecordingImpl()
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderActorSource::PauseRecordingImpl);
 	// Sources this one added are deliberately not paused with it. ParentSource does not denote a hierarchy, only which source created them.
 
 	// The track recorders are still paused from the earlier pause, so cancelling the pending resume is all that is needed.
@@ -2948,6 +2969,7 @@ bool UTakeRecorderActorSource::PauseRecordingImpl()
 
 bool UTakeRecorderActorSource::ResumeRecordingImpl()
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderActorSource::ResumeRecordingImpl);
 	FTimecode Timecode;
 	FFrameNumber ResumeFrame;
 	if (!GetCachedTimecodeAndFrame(Timecode, ResumeFrame))
@@ -2964,6 +2986,7 @@ bool UTakeRecorderActorSource::ResumeRecordingImpl()
 
 void UTakeRecorderActorSource::ResumeTrackRecorders(const FQualifiedFrameTime& InTime)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderActorSource::ResumeTrackRecorders);
 	FTimecode Timecode;
 	FFrameNumber ResumeFrame;
 	if (!GetTimecodeAndFrame(InTime, Timecode, ResumeFrame))
@@ -3025,6 +3048,7 @@ void GetChildBindings(UMovieScene* InMovieScene, const FGuid& InGuid, TArray<FGu
 
 void UTakeRecorderActorSource::CleanExistingDataFromSequence(const FGuid& ForGuid, ULevelSequence& InSequence)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderActorSource::CleanExistingDataFromSequence);
 	if (ForGuid.IsValid())
 	{
 		// Check to see if there is a Possessable in this sequence with the specified Guid and remove their old data if needed.
@@ -3267,6 +3291,7 @@ void UTakeRecorderActorSource::GetAllComponents(TSet<TWeakObjectPtr<UActorCompon
 
 void UTakeRecorderActorSource::CollectAllComponents(TSet<TWeakObjectPtr<UActorComponent>>& OutArray, bool bUpdateReferencedActorList, bool bLogSkippedComponents)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderActorSource::CollectAllComponents);
 	if (Target.IsLoaded())
 	{
 		CollectActorComponents(Target.Get(), OutArray, bLogSkippedComponents);
@@ -3403,6 +3428,7 @@ void UTakeRecorderActorSource::CollectActorComponents(AActor* OnActor, TSet<TWea
 
 void UTakeRecorderActorSource::CreateNewActorSourceForReferencedActors()
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderActorSource::CreateNewActorSourceForReferencedActors);
 	UTakeRecorderSources* SourcesList = GetTypedOuter<UTakeRecorderSources>();
 	if (!::IsValid(SourcesList))
 	{

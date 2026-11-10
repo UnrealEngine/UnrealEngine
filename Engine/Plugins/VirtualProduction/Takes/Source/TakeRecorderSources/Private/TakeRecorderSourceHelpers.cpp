@@ -1,13 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TakeRecorderSourceHelpers.h"
-#include "TakeRecorderSource.h"
-#include "TakeRecorderActorSource.h"
-#include "LevelSequenceActor.h"
 #include "GameFramework/Actor.h"
-#include "TakeRecorderLevelSequenceSource.h"
-#include "TakeRecorderTimeProcessing.h"
 #include "LevelSequence.h"
+#include "LevelSequenceActor.h"
+#include "TakeRecorderActorSource.h"
+#include "TakeRecorderLevelSequenceSource.h"
+#include "TakeRecorderSource.h"
+#include "TakeRecorderTimeProcessing.h"
+#include "Trace/TakeSourcesTracing.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -155,6 +156,7 @@ void ProcessRecordedTimes(
 
 UTakeRecorderSource* FindMatchingSourceForActor(const UTakeRecorderSources* InSources, AActor* ForActor)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(TakeRecorderSourceHelpers::FindMatchingSourceForActor);
 	if (InSources == nullptr || ForActor == nullptr)
 	{
 		return nullptr;

@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TakeRecorderLevelSequenceSource.h"
-#include "TakesCoreLog.h"
-#include "TakesUtils.h"
 #include "GameFramework/Actor.h"
 #include "LevelSequenceActor.h"
 #include "LevelSequencePlayer.h"
+#include "TakesCoreLog.h"
+#include "TakesUtils.h"
+#include "Trace/TakeSourcesTracing.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderLevelSequenceSource)
 
@@ -17,6 +18,7 @@ UTakeRecorderLevelSequenceSource::UTakeRecorderLevelSequenceSource(const FObject
 
 TArray<UTakeRecorderSource*> UTakeRecorderLevelSequenceSource::PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderLevelSequenceSource::PreRecording);
 	UWorld* World = TakesUtils::GetFirstPIEWorld();
 	if (!World)
 	{
@@ -52,6 +54,7 @@ TArray<UTakeRecorderSource*> UTakeRecorderLevelSequenceSource::PreRecording(ULev
 
 void UTakeRecorderLevelSequenceSource::StartRecording(const FTimecode& InSectionStartTimecode, const FFrameNumber& InSectionFirstFrame, class ULevelSequence* InSequence)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderLevelSequenceSource::StartRecording);
 	// Play the level sequence actors	
 	for (auto ActorToTrigger : ActorsToTrigger)
 	{
@@ -71,6 +74,7 @@ void UTakeRecorderLevelSequenceSource::StartRecording(const FTimecode& InSection
 
 void UTakeRecorderLevelSequenceSource::StopRecording(class ULevelSequence* InSequence)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderLevelSequenceSource::StopRecording);
 	// Stop any level sequences that were triggered
 	for (auto Actor : ActorsToTrigger)
 	{

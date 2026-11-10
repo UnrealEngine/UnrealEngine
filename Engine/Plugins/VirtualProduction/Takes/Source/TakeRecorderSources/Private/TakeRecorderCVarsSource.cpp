@@ -13,6 +13,7 @@
 #include "MovieSceneFolder.h"
 #include "TakeRecorderSources.h"
 #include "Templates/UnrealTemplate.h"
+#include "Trace/TakeSourcesTracing.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderCVarsSource)
 
@@ -99,6 +100,7 @@ bool UTakeRecorderCVarsSource::RemoveCVar(FName InCVar)
 
 TArray<UTakeRecorderSource*> UTakeRecorderCVarsSource::PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderCVarsSource::PreRecording);
 	TargetLevelSequence = InSequence;
 	RootLevelSequence = InRootSequence;
 	UMovieScene* TargetMovieScene = TargetLevelSequence.IsValid() ? TargetLevelSequence->GetMovieScene() : nullptr;
@@ -125,6 +127,7 @@ TArray<UTakeRecorderSource*> UTakeRecorderCVarsSource::PreRecording(ULevelSequen
 
 void UTakeRecorderCVarsSource::StartRecording(const FTimecode& InSectionStartTimecode, const FFrameNumber& InSectionFirstFrame, ULevelSequence* InSequence)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderCVarsSource::StartRecording);
 	for (UMovieSceneTrackRecorder* TrackRecorder : TrackRecorders)
 	{
 		if (::IsValid(TrackRecorder))
@@ -138,6 +141,7 @@ void UTakeRecorderCVarsSource::StartRecording(const FTimecode& InSectionStartTim
 
 void UTakeRecorderCVarsSource::TickRecording(const FQualifiedFrameTime& CurrentTime)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderCVarsSource::TickRecording);
 	// Check if we have had any additions since last frame
 	UMovieScene* MovieScene = TargetLevelSequence.IsValid() ? TargetLevelSequence->GetMovieScene() : nullptr;
 	if (MovieScene)
@@ -168,6 +172,7 @@ void UTakeRecorderCVarsSource::TickRecording(const FQualifiedFrameTime& CurrentT
 
 void UTakeRecorderCVarsSource::StopRecording(ULevelSequence* InSequence)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderCVarsSource::StopRecording);
 	for (UMovieSceneTrackRecorder* TrackRecorder : TrackRecorders)
 	{
 		if (::IsValid(TrackRecorder))
@@ -179,6 +184,7 @@ void UTakeRecorderCVarsSource::StopRecording(ULevelSequence* InSequence)
 
 TArray<UTakeRecorderSource*> UTakeRecorderCVarsSource::PostRecording(ULevelSequence* InSequence, ULevelSequence* InRootSequence, const bool bCancelled)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderCVarsSource::PostRecording);
 	// Finalize each Section Recorder and allow it to write data into the Level Sequence.
 	for (UMovieSceneTrackRecorder* TrackRecorder : TrackRecorders)
 	{
@@ -277,6 +283,7 @@ UMovieSceneCVarTrackRecorder* UTakeRecorderCVarsSource::FindTrackRecorderForCVar
 
 void UTakeRecorderCVarsSource::ProcessAddedDuringRecording(const TSet<FName>& InAdded, UMovieScene& InMovieScene, const FTimecode& InTimecode, const FFrameNumber& InFrame)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderCVarsSource::ProcessAddedDuringRecording);
 	TSet<FName> RecordersResumedFor;
 
 	for (TObjectPtr<UMovieSceneCVarTrackRecorder>& TrackRecorder : TrackRecorders)
@@ -306,6 +313,7 @@ void UTakeRecorderCVarsSource::ProcessAddedDuringRecording(const TSet<FName>& In
 
 void UTakeRecorderCVarsSource::ProcessRemovedDuringRecording(const TSet<FName>& InRemoved, const FTimecode& InTimecode, const FFrameNumber& InFrame)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderCVarsSource::ProcessRemovedDuringRecording);
 	for (const TObjectPtr<UMovieSceneCVarTrackRecorder>& TrackRecorder : TrackRecorders)
 	{
 		if (::IsValid(TrackRecorder) && InRemoved.Contains(TrackRecorder->GetCVarName()))
@@ -330,6 +338,7 @@ bool UTakeRecorderCVarsSource::GetCachedTimecodeAndFrame(FTimecode& OutTimecode,
 
 bool UTakeRecorderCVarsSource::PauseRecordingImpl()
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderCVarsSource::PauseRecordingImpl);
 	// Fails until this source's PreRecording has started recording, so a source added part way through a take cannot be paused before it starts.
 	FTimecode Timecode;
 	FFrameNumber Frame;
@@ -351,6 +360,7 @@ bool UTakeRecorderCVarsSource::PauseRecordingImpl()
 
 bool UTakeRecorderCVarsSource::ResumeRecordingImpl()
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderCVarsSource::ResumeRecordingImpl);
 	FTimecode Timecode;
 	FFrameNumber Frame;
 	if (!GetCachedTimecodeAndFrame(Timecode, Frame))

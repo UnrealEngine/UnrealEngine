@@ -6,6 +6,7 @@
 
 #include "TakeRecorderSources.h"
 #include "TakeRecorderActorSource.h"
+#include "Trace/TakeSourcesTracing.h"
 
 #include "LevelSequence.h"
 #include "Engine/Engine.h"
@@ -23,6 +24,7 @@ UTakeRecorderPlayerSource::UTakeRecorderPlayerSource(const FObjectInitializer& O
 
 TArray<UTakeRecorderSource*> UTakeRecorderPlayerSource::PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderPlayerSource::PreRecording);
 	TArray<UTakeRecorderSource*> NewSources;
 
 		
@@ -69,6 +71,7 @@ TArray<UTakeRecorderSource*> UTakeRecorderPlayerSource::PreRecording(ULevelSeque
 
 TArray<UTakeRecorderSource*> UTakeRecorderPlayerSource::PostRecording(class ULevelSequence* InSequence, class ULevelSequence* InRootSequence, const bool bCancelled)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderPlayerSource::PostRecording);
 	TArray<UTakeRecorderSource*> SourcesToRemove;
 
 	if (PlayerActorSource.IsValid())
