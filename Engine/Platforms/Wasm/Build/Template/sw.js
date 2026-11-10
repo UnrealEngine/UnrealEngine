@@ -83,6 +83,13 @@ self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'bind') retryBroken();
   if (event.data && event.data.type === 'bind' && from) event.waitUntil(bind(from, event.data.files));
   if (event.data && event.data.type === 'prefetch') event.waitUntil(prefetch(from));
+  // a page's mismatch listener is up: every mismatch so far, whether or not this page was told (it may have had no listener)
+  if (event.data && event.data.type === 'mismatches' && from) {
+    event.waitUntil(self.clients.matchAll({ type: 'window' }).then((clients) => {
+      const client = clients.find((c) => c.id === from);
+      if (client) for (const [key, message] of mismatches) { told.add(from + ' ' + key); client.postMessage(message); }
+    }).catch(() => {}));
+  }
   // the ready release names the tier the page's game runs (wasm-loader.js postLate: the RHI's, else the pick)
   if (event.data && event.data.type === 'prefetch-late') event.waitUntil(prefetchLate(from, 'page', event.data.tier));
   if (event.data && event.data.type === 'prefetch-tier') event.waitUntil(prefetchTier(from, event.data.tier));
@@ -736,14 +743,20 @@ async function prune(map) {
 }
 
 // A file is stored as authoritative (its index entry) only when its bytes hash to the list's sha1; a stale CDN
-// body or a padded one is read this once and fetched again next time. Skipped without WebCrypto or over 1 GiB
+// body or a padded one is not stored, and what happens to it is the mismatch rule's (isCode, above: a code file is fetched once
+// more and not run while it differs; a data file is read from the network with a warning). Files over 1 GiB are never hashed
 // The stored file's SHA-1, one stored piece (CACHE_PART_BYTES, a disk-backed Blob) at a time: reading the whole file into one
 // ArrayBuffer for crypto.subtle.digest (which copies its input again) held two more copies of each file in this worker while
 // the download's own chunks were still alive (Lyra's 258 MB wasm and 192 MB pakchunk0). With memoryFile's release(), Lyra
 // Development cold visits (4 each, mobile tier): renderer Pss at READY 2541 -> 2065 MiB, peak 2541 -> 2342, READY unchanged.
 // WebCrypto has no incremental digest, so this is SHA-1 in JS (about 200 MB/s)
 async function sha1Matches(pieces, sha1) {
-  if (!sha1 || !/^[0-9a-f]{40}$/i.test(sha1)) return true;
+  const hex = await sha1Of(pieces, sha1);
+  return hex === null || hex === sha1.toLowerCase();
+}
+// the pieces' SHA-1 as hex, or null when the list gives no valid sha1 (nothing to check)
+async function sha1Of(pieces, sha1) {
+  if (!sha1 || !/^[0-9a-f]{40}$/i.test(sha1)) return null;
   const h = new Sha1();
   for (const piece of pieces) {
     const bytes = new Uint8Array(await piece.arrayBuffer());
@@ -752,7 +765,7 @@ async function sha1Matches(pieces, sha1) {
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
   }
-  return h.hex() === sha1.toLowerCase();
+  return h.hex();
 }
 class Sha1 {
   constructor() {
@@ -996,6 +1009,139 @@ function problem(key, text, network = false) {
   else broken.delete(key);   // (the latest failure decides: one that is not the network's is not tried again)
   errors.push(key + ': ' + text);
   post({ type: 'log', text: 'SW ERROR ' + key + ': ' + text });
+}
+// A body that differs from wasm-cache.json (UE-411539: the page booted on it with READY and only a worker line showed it).
+// The game's code (its script and module, isCode) is hashed as it arrives, so the outcome is known with its last byte; a body
+// that differs (size or sha1) is fetched once more with cache: 'reload' (a stale HTTP cache or CDN edge copy), and one that
+// still differs is never handed to a page: the module's read errors at its end (no WebAssembly.Module from those bytes), every
+// later read of the file is refused (HTTP 502, refuse) and every page is told ('mismatch'), which stops with its error card. A
+// data file that differs is read from the network as before (nothing is stored) and every page is told once, which warns the
+// player and keeps loading. Not a security boundary (whoever controls the host controls the list too); the sha1 is over the
+// decoded body, as UAT hashes the staged file, so a host's Content-Encoding (Brotli) is no mismatch
+const isCode = (url) => /\/Binaries\/Wasm\/[^/]+\.(?:js|wasm)$/.test(url);
+const mismatches = new Map();   // mismatchKey -> its 'mismatch' message {type, kind: 'code'|'data', url, size, sha1, got: {size, sha1}}
+// one record per listed size: two lists can name the same url and sha1 with different sizes, and each page counts only its own
+const mismatchKey = (key, size) => key + '#' + (size || 0);
+const told = new Set();         // '<window client id> <key>': each page is told of each mismatch once
+function mismatch(key, kind, url, entry, got) {
+  const mkey = mismatchKey(key, entry.size);
+  if (mismatches.has(mkey)) return;
+  mismatches.set(mkey, { type: 'mismatch', kind, url, size: entry.size, sha1: entry.sha1, got });
+  errors.push(key + ': ' + kind + ' mismatch, ' + got.size + ' bytes sha1 ' + got.sha1);
+  tellMismatch(mkey);
+}
+function tellMismatch(key) {
+  const message = mismatches.get(key);
+  if (!message) return;
+  self.clients.matchAll({ type: 'window' }).then((clients) => {
+    for (const client of clients) {
+      const id = (client.id || '') + ' ' + key;
+      if (told.has(id)) continue;
+      told.add(id);
+      client.postMessage(message);
+    }
+  }).catch(() => {});
+}
+// the answer to every read of a code file that still differed after its second fetch: the page names the file from the header
+function refuse(key, entry) {
+  const mkey = mismatchKey(key, entry && entry.size);
+  tellMismatch(mkey);
+  const m = mismatches.get(mkey);
+  return new Response('This file differs from wasm-cache.json: ' + JSON.stringify(m), { status: 502, statusText: 'Differs from wasm-cache.json',
+    headers: headers('text/plain', { 'X-UE-Mismatch': JSON.stringify(m) }) });
+}
+const codeMismatch = (key, entry) => {
+  const m = mismatches.get(mismatchKey(key, entry && entry.size));
+  return !!m && m.kind === 'code' && (!entry || !entry.size || !m.size || m.size === entry.size);
+};
+const differs = (got, entry) => (!!entry.size && got.size !== entry.size) || got.sha1 !== String(entry.sha1).toLowerCase();
+// The SHA-1 of a download's chunks as they arrive (progress.parts), HASH_SLICE_BYTES per task: hashed inside the read loop, Lyra's
+// 117 MB module held up this worker's other answers (the game script's came 0.7 s later, the module's own transfer took 0.5 s
+// instead of 0.3 s on a local host). null when the download fails
+const HASH_SLICE_BYTES = 2 * 1024 * 1024;
+async function hashAlong(progress, hasher) {
+  let next = 0;
+  let slice = 0;
+  for (;;) {
+    while (next >= progress.parts.length && !progress.done) await new Promise((wake) => progress.wake.push(wake));
+    if (progress.failed) return null;
+    if (next >= progress.parts.length) return hasher.hex();
+    const part = progress.parts[next++];
+    hasher.update(part);
+    slice += part.byteLength;
+    if (slice >= HASH_SLICE_BYTES) { slice = 0; await new Promise((resolve) => setTimeout(resolve, 0)); }
+  }
+}
+// A whole body of a file, hashed as it arrives: {parts, got: {size, sha1}}, got null when the fetch failed (logged)
+async function fetchHashed(key, url, entry, cacheMode) {
+  const name = url.split('/').pop();
+  const which = cacheMode === 'reload' ? 'the second fetch' : 'the fetch';
+  const tag = cacheMode === 'reload' ? 'SW MISMATCH' : 'SW UNCACHED_CODE';
+  const parts = [];
+  let got = null;
+  try {
+    const response = entry.parts ? await fetchWhole(key, entry, url) : await fetch(key, { cache: cacheMode });
+    if (response.ok && response.body) {
+      const hasher = new Sha1();
+      let size = 0;
+      const reader = response.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        parts.push(value);
+        hasher.update(value);
+        size += value.byteLength;
+      }
+      got = { size, sha1: hasher.hex() };
+    } else {
+      post({ type: 'log', text: `${tag} ${name}: ${which} answered HTTP ${response.status}` });
+    }
+  } catch (e) {
+    post({ type: 'log', text: `${tag} ${name}: ${which} failed: ${e}` });
+  }
+  return { parts, got };
+}
+// The second fetch of a code file that differed: its bytes answer this worker's reads when they match (held in memory; stored on
+// a later visit's load), else the file is refused from now on
+async function refetchCode(key, url, entry, first) {
+  const name = url.split('/').pop();
+  post({ type: 'log', text: `SW MISMATCH ${name}: ${first.size} bytes sha1 ${first.sha1}, the list says ${entry.size} bytes sha1 ${entry.sha1}; fetching it again (cache: reload)` });
+  const { parts, got } = await fetchHashed(key, url, entry, 'reload');
+  if (got && !differs(got, entry)) {
+    post({ type: 'log', text: `SW REFETCHED ${name}: the second fetch matches the list (read from memory on this visit, stored on a later one)` });
+    blobs.set(key, memoryFile(parts, got.size, null));
+    report(url, got.size, false);
+    return new Response(null);
+  }
+  parts.length = 0;
+  failed.delete(key);
+  const shown = got || first;
+  post({ type: 'log', text: `SW MISMATCH_CODE ${url}: ${shown.size} bytes sha1 ${shown.sha1}, the list says ${entry.size} bytes sha1 ${entry.sha1}; not run (its reads are refused)` });
+  mismatch(key, 'code', url, entry, shown);
+  return null;
+}
+
+// A code file this worker can't store (no room, a store that failed, over MAX_CACHED_FILE_BYTES) loads once into memory, hashed,
+// so no read is answered before its verdict: a match answers this visit's reads from memory (blobs), a mismatch goes the way
+// of a stored file's (refetchCode). false for a data file, one with no sha1 listed or over the limit: read from the network
+const uncachedLoads = new Map();
+function uncachedCode(key, url, entry) {
+  if (!isCode(url) || !/^[0-9a-f]{40}$/i.test(entry.sha1 || '') || entry.size > MAX_CACHED_FILE_BYTES) return Promise.resolve(false);
+  if (blobs.has(key)) return Promise.resolve(true);
+  if (!uncachedLoads.has(key)) {
+    uncachedLoads.set(key, (async () => {
+      const first = await fetchHashed(key, url, entry, 'default');
+      if (first.got && !differs(first.got, entry)) {
+        blobs.set(key, memoryFile(first.parts, first.got.size, null));
+        report(url, first.got.size, false);
+        return true;
+      }
+      if (!first.got) return false;   // the download failed: no verdict, the read goes to the network as before
+      await refetchCode(key, url, entry, first.got);
+      return blobs.has(key);
+    })().finally(() => uncachedLoads.delete(key)));
+  }
+  return uncachedLoads.get(key);
 }
 
 // a cached file is stored as pieces <key>&part=<i> and an index <key>&parts ({parts, size}); an entry stored whole by
@@ -1272,10 +1418,17 @@ function moduleStream(module, progress, client) {
         while (next < progress.parts.length) { const part = progress.parts[next++]; sent += part.byteLength; controller.enqueue(part); }
         return;
       }
-      // the download broke or ended short: the read errors rather than hand the compile a truncated module; the file is failed
-      // already, so the page's next load of the module goes to the network whole (see moduleReads)
-      if (module.size && sent !== module.size) {
-        post({ type: 'log', text: `SW MODULE_FAILED ${module.url.split('/').pop()}: its download stopped at ${sent} of ${module.size} bytes; the read errors and the page loads it again` });
+      // the bytes differ from the list (fill hashed them as they came, progress.differs): the read errors, so the compile makes no
+      // module of them; the page's load of it again waits for the second fetch (refetchCode)
+      if (progress.verdict) await progress.verdict;
+      if (!open) return;
+      if (progress.differs) {
+        post({ type: 'log', text: `SW MODULE_REFUSED ${module.url.split('/').pop()}: its bytes differ from wasm-cache.json; the read errors (no module from them)` });
+        controller.error(new Error('the module differs from wasm-cache.json'));
+      } else if (progress.failed || (module.size && sent !== module.size)) {
+        // the download broke or ended short: the read errors rather than hand the compile a truncated module; the file is failed
+        // already, so the page's next load of the module goes to the network whole (see moduleReads)
+        post({ type: 'log', text: `SW MODULE_FAILED ${module.url.split('/').pop()}: its download stopped at ${sent} of ${module.size} bytes${progress.failed ? ' (it failed)' : ''}; the read errors and the page loads it again` });
         controller.error(new Error(`the module read got ${sent} of ${module.size} bytes`));
       } else controller.close();
       end(true);
@@ -1484,6 +1637,16 @@ function fill(url, entry) {
     const progress = { parts, loaded, done: false, failed: false, wake: [], started: performance.now(), netBytes: 0 };
     // the page's whole read of the module while it downloads (the fetch handler)
     if (module) progress.stream = (client) => moduleStream(module, progress, client);
+    // the game's code is hashed beside its download (isCode, hashAlong): its outcome (progress.got, progress.differs) is known soon
+    // after its last byte, before the module's read ends; the file answers no read before it (blobs waits for it below)
+    const hasher = isCode(url) && /^[0-9a-f]{40}$/i.test(entry.sha1 || '') ? new Sha1() : null;
+    if (hasher) {
+      progress.verdict = hashAlong(progress, hasher).then((sha1) => {
+        if (sha1 === null) return;
+        progress.got = { size: progress.loaded, sha1 };
+        progress.differs = differs(progress.got, entry);
+      });
+    }
     const notify = () => { const wake = progress.wake; progress.wake = []; for (const f of wake) f(); };
     arriving.set(key, progress);
     started(progress);
@@ -1528,8 +1691,9 @@ function fill(url, entry) {
       throw error;
     } finally {
       // a broken or short download is failed before its readers wake (the module's read then errors, moduleStream), so the
-      // page's next load of it, and any read that comes after, goes to the network
-      if (progress.failed || (entry.size && loaded !== entry.size)) failed.add(key);
+      // page's next load of it, and any read that comes after, goes to the network. A whole code body that differs from the
+      // list (size or sha1) is not failed: its readers' reads error (moduleStream) or wait, and it is fetched once more below
+      if (progress.failed || (!hasher && entry.size && loaded !== entry.size)) failed.add(key);
       progress.done = true;
       arriving.delete(key);
       notify();
@@ -1540,24 +1704,44 @@ function fill(url, entry) {
     // no whole-file Blob of the download (it doubled the Blob bytes, and the 41 MB global shader
     // archive's came back unreadable on cold desktop visits: CACHE_PUT_FAILED, then READ_FAILED on the engine's first read);
     // reads use the chunks until the stored copy's disk-backed Blob replaces them
+    if (progress.verdict) await progress.verdict;   // the code's hash (its download's chunks stay whole until then)
     const blob = memoryFile(parts, loaded, module);
     pieceCount = pieceIndex;
     const writing = Promise.all(puts).then(async () => {
       // checked on the stored pieces (disk-backed Blobs, read asynchronously), not on a copy of the download made on this
       // worker's thread, which held up the engine's reads (about 0.6 GB copied during engine_preinit)
       const stored = [];
+      let storedSha1 = null;   // a data file's body, for a mismatch message (sha1 or size)
       for (let i = 0; i < count; i++) {
         const piece = await cache.match(key + '&part=' + i);
         if (!piece) throw new Error('piece ' + i + ' of ' + count + ' is not stored');
         stored.push(await piece.blob());
       }
-      if (!(await sha1Matches(stored, entry.sha1))) throw new Error('sha1 differs from the list (' + entry.sha1 + ')');
+      // a code file was hashed as it arrived: its stored pieces are only read back (a piece that came out unreadable fails here)
+      if (hasher) {
+        if (progress.differs) throw new Error('sha1 differs from the list (' + entry.sha1 + ')');
+        for (const piece of stored) await piece.arrayBuffer();
+      } else {
+        const got = storedSha1 = await sha1Of(stored, entry.sha1);
+        if (got !== null && got !== entry.sha1.toLowerCase()) throw Object.assign(new Error('sha1 differs from the list (' + entry.sha1 + ')'), { got });
+      }
       await cache.put(key + '&parts', new Response(JSON.stringify({ parts: count, size: loaded })));
+      return storedSha1;
     });
     // a read's fetch event holds these writes too (holdFor in the fetch handler)
     const settled = writing.catch(() => {}).finally(() => { if (writes.get(key) === settled) writes.delete(key); });
     writes.set(key, settled);
+    // a code body that differs is never read from (its pieces are deleted once written) and is fetched once more
+    if (progress.differs) {
+      writing.catch(() => {}).finally(() => deleteCached(cache, key)).catch(() => {});
+      if (module) moduleSettle(module);
+      blob.release();
+      return refetchCode(key, url, entry, progress.got);
+    }
     if (entry.size && blob.size !== entry.size) {
+      // a data file: its reads go to the network (problem), and every page is told once, with the body's sha1 once its stored
+      // pieces are hashed
+      writing.then((sha1) => sha1 || null, (e) => (e && e.got) || null).then((sha1) => mismatch(key, 'data', url, entry, { size: blob.size, sha1 }));
       writing.catch(() => {}).finally(() => deleteCached(cache, key)).catch(() => {});
       problem(key, `size ${blob.size}, the list says ${entry.size} (Content-Encoding ${response.headers.get('Content-Encoding')})`);
       return null;
@@ -1587,8 +1771,12 @@ function fill(url, entry) {
       errors.push(key + ': cache.put ' + e);
       post({ type: 'log', text: 'SW CACHE_PUT_FAILED ' + key + ' ' + blob.size + ': ' + e });
       if (module) moduleSettle(module);
-      // later reads go to the network; the rejected download is let go
-      if (/sha1 differs/.test(String(e))) { failed.add(key); blobs.delete(key); blob.release(); }
+      // later reads go to the network; the rejected download is let go, and every page is told once (a data file: a code file
+      // that differs never gets here)
+      if (/sha1 differs/.test(String(e))) {
+        failed.add(key); blobs.delete(key); blob.release();
+        if (e.got) mismatch(key, 'data', url, entry, { size: blob.size, sha1: e.got });
+      }
       else blobs.set(key, held || blob);   // the downloaded copy, or the module's stored pieces' Blobs (moduleEarly)
       // no room (quota, or Chrome's "Unexpected internal error" on a large store): files not cached yet go to the network
       const notReadable = /NotReadable/i.test(String(e)) && ++notReadableFailures >= 2;
@@ -1770,7 +1958,7 @@ self.addEventListener('fetch', (event) => {
       let storage = null;
       try { storage = await self.navigator.storage.estimate(); } catch (e) { storage = null; }
       return new Response(JSON.stringify({ version: SW_VERSION, cache: CACHE, killed, storageLow, lateReleased, storage, errors,
-        failed: [...failed], pieces: tails.size, files: m.size, keys: [...m.keys()].slice(0, 30) }), { headers: { 'Content-Type': 'application/json' } });
+        failed: [...failed], mismatches: [...mismatches.values()], pieces: tails.size, files: m.size, keys: [...m.keys()].slice(0, 30) }), { headers: { 'Content-Type': 'application/json' } });
     }));
     return;
   }
@@ -1798,6 +1986,10 @@ self.addEventListener('fetch', (event) => {
     const range = request.headers.get('Range');
     const cache = await openCache();
     const key = url + '?v=' + entry.sha1;
+    // a code file that still differed from the list after its second fetch is refused; a data file that differed is read from
+    // the network as before, and a page that has not heard of it yet is told (a reload in this worker's life)
+    if (codeMismatch(key, entry)) return refuse(key, entry);
+    if (mismatches.has(mismatchKey(key, entry.size))) tellMismatch(mismatchKey(key, entry.size));
     if (failed.has(key)) return toNetwork(key, range);
     if (blobs.has(key)) return slice(key, null, range, url, event.clientId);
     // a file this worker is loading, or one Cache Storage has nothing of, is not looked up there (see indexStore)
@@ -1821,7 +2013,12 @@ self.addEventListener('fetch', (event) => {
     // the reads
     // (a file whose load is under way, a tier prefetch's for one, joins that load: its bytes are being stored already and never
     // count against the room again)
-    if (!cacheable(url, entry) || (!pending.has(key) && !(await fits(entry.size)))) return toNetwork(key, range);
+    if (!cacheable(url, entry) || (!pending.has(key) && !(await fits(entry.size)))) {
+      // a code file this worker can't store is still checked before any read gets its bytes (uncachedCode)
+      if (await uncachedCode(key, url, entry)) return slice(key, null, range, url, event.clientId);
+      if (codeMismatch(key, entry)) return refuse(key, entry);
+      return toNetwork(key, range);
+    }
     // The event holds the worker until the whole-file load and its cache writes (pieces, sha1 check, index) are done
     const filling = fill(url, entry);
     holdFor(event, filling.then(() => writes.get(key)).catch(() => {}));
@@ -1848,6 +2045,6 @@ self.addEventListener('fetch', (event) => {
       if (answer) return answer;
     }
     const filled = await filling;
-    return filled ? slice(key, filled, range, url, event.clientId) : toNetwork(key, range);
+    return filled ? slice(key, filled, range, url, event.clientId) : codeMismatch(key, entry) ? refuse(key, entry) : toNetwork(key, range);
   })());
 });
