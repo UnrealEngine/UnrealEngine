@@ -31,6 +31,8 @@
 #include "Dialog/SCustomDialog.h"
 #include "Fonts/UnicodeBlockRange.h"
 #include "Internationalization/Regex.h"
+#include "Brushes/SlateColorBrush.h"
+#include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
 #include "RevisionControlStyle/RevisionControlStyle.h"
 #include "WebBrowserModule.h"
@@ -856,6 +858,13 @@ public:
 		Controller->OnSelectedInGraph().AddSP(this, &SLoreSourceControlBranchExplorerWidget::OnSelectedInGraph);
 
 		bIsDrawer = InArgs._bIsDrawer;
+
+		// One selection color, with or without keyboard focus
+		BranchRowStyle = FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.Row");
+		BranchRowStyle.SetActiveBrush(FSlateColorBrush(FStyleColors::SelectParent));
+		BranchRowStyle.SetActiveHoveredBrush(FSlateColorBrush(FStyleColors::SelectParent));
+		BranchRowStyle.SetInactiveBrush(FSlateColorBrush(FStyleColors::SelectParent));
+		BranchRowStyle.SetInactiveHoveredBrush(FSlateColorBrush(FStyleColors::SelectParent));
 
 		ChildSlot
 		[
@@ -1912,6 +1921,7 @@ private:
 	TSharedRef<ITableRow> GenerateBranchListRow(TSharedPtr<FLoreBranchExplorerBranchData> BranchData, const TSharedRef<STableViewBase>& OwningWidget)
 	{
 		return SNew(STableRow<TSharedPtr<FLoreBranchExplorerBranchData>>, OwningWidget)
+		.Style(&BranchRowStyle)
 		.IsEnabled(BranchData.IsValid() && (BranchData->WasCreatedBy(Controller->GetUserId()) || !BranchData->IsPersonal()))
 		.ToolTipText_Lambda([BranchData]()
 		{
@@ -1944,7 +1954,7 @@ private:
 					.Text(BranchData.IsValid() && BranchData->bDeletedRemote 
 						? FText::Format(LOCTEXT("ArchivedBranchLabel", "[Archived] {0}"), GetBranchDisplayName(BranchData))
 						: GetBranchDisplayName(BranchData))
-					.ColorAndOpacity(GetBranchNameColor(BranchData))
+					.ColorAndOpacity_Lambda([this, BranchData]() { return GetBranchNameColor(BranchData); })
 				]
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
@@ -2912,7 +2922,7 @@ private:
 			{
 				return SNew(SImage)
 					.Image(FRevisionControlStyleManager::Get().GetBrush("RevisionControl.BranchExplorer.Archive"))
-					.ColorAndOpacity(FStyleColors::Hover)
+					.ColorAndOpacity_Lambda([this, InBranchData]() { return GetArchivedBranchColor(InBranchData); })
 					.DesiredSizeOverride(CoreStyleConstants::Icon16x16)
 					.ToolTipText(LOCTEXT("BranchArchived", "This branch has been archived on the server."));
 			}
@@ -2953,7 +2963,7 @@ private:
 		{
 			if (InBranchData->bDeletedRemote)
 			{
-				return FStyleColors::Hover;
+				return GetArchivedBranchColor(InBranchData);
 			}
 			// Dim personal branches unless they are mine
 			const FString& CurrentUserId = Controller->GetUserId();
@@ -2963,6 +2973,12 @@ private:
 			}
 		}
 		return FSlateColor::UseSubduedForeground();
+	}
+
+	/** Archived branches are muted unless selected */
+	FSlateColor GetArchivedBranchColor(const TSharedPtr<FLoreBranchExplorerBranchData>& InBranchData) const
+	{
+		return (BranchTreeView.IsValid() && BranchTreeView->IsItemSelected(InBranchData)) ? FSlateColor::UseForeground() : FStyleColors::Hover;
 	}
 
 private:
@@ -2976,6 +2992,7 @@ private:
 
 	/** We hold the STreeView reference to update it when refresh is needed */
 	TSharedPtr<STreeView<TSharedPtr<FLoreBranchExplorerBranchData>>> BranchTreeView;
+	FTableRowStyle BranchRowStyle;
 	/** Scrolls the tree horizontally when a deep hierarchy grows wider than the panel */
 	TSharedPtr<SScrollBox> BranchTreeScrollBox;
 	/** Scrolls the tree vertically, which the tree no longer does on its own */

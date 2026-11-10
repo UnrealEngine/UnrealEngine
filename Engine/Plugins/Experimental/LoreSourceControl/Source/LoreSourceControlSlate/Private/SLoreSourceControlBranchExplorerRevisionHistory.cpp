@@ -73,6 +73,7 @@ public:
 		SLATE_ARGUMENT(FSlateColor, BranchColor)
 		SLATE_ARGUMENT(FText, Message)
 		SLATE_ARGUMENT(FText, MessageToolTip)
+		SLATE_STYLE_ARGUMENT(FTableRowStyle, Style)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView)
@@ -86,7 +87,7 @@ public:
 
 		SMultiColumnTableRow<TSharedPtr<FLoreBranchExplorerRevisionData>>::Construct(
 			FSuperRowType::FArguments()
-			.Style(FAppStyle::Get(), "TableView.AlternatingRow"),
+			.Style(InArgs._Style),
 			InOwnerTableView);
 	}
 
@@ -334,6 +335,13 @@ void SLoreSourceControlBranchExplorerRevisionHistory::Construct(const FArguments
 	HeaderRowStyle.SetBackgroundBrush(FSlateColorBrush(FStyleColors::Panel));
 	HeaderRowStyle.SetColumnStyle(HeaderColumnStyle);
 	HeaderRowStyle.SetLastColumnStyle(HeaderColumnStyle);
+
+	// One selection color, with or without keyboard focus
+	RowStyle = FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.AlternatingRow");
+	RowStyle.SetActiveBrush(FSlateColorBrush(FStyleColors::SelectParent));
+	RowStyle.SetActiveHoveredBrush(FSlateColorBrush(FStyleColors::SelectParent));
+	RowStyle.SetInactiveBrush(FSlateColorBrush(FStyleColors::SelectParent));
+	RowStyle.SetInactiveHoveredBrush(FSlateColorBrush(FStyleColors::SelectParent));
 
 	ChildSlot
 	[
@@ -616,7 +624,8 @@ TSharedRef<ITableRow> SLoreSourceControlBranchExplorerRevisionHistory::OnGenerat
 		.IsRewound(bIsRewound)
 		.BranchColor(BranchColor)
 		.Message(Message)
-		.MessageToolTip(MessageToolTip);
+		.MessageToolTip(MessageToolTip)
+		.Style(&RowStyle);
 }
 
 bool SLoreSourceControlBranchExplorerRevisionHistory::GetSyncedRevision(FString& OutRevisionId, uint64& OutRevisionNumber) const

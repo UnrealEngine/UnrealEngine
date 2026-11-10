@@ -75,6 +75,7 @@ private:
 
 	FTableColumnHeaderStyle HeaderColumnStyle;
 	FHeaderRowStyle HeaderRowStyle;
+	FTableRowStyle RowStyle;
 
 	/** Whether the repository has conflicts or changes pending check-in, as of the last tick */
 	bool bHasConflicts = false;
