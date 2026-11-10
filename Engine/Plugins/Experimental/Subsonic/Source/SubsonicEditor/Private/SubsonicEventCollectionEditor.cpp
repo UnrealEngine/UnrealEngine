@@ -2429,36 +2429,36 @@ namespace UE::Subsonic::Editor
 			GEditor->RegisterForUndo(this);
 		}
 
-		const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_SubsonicEventCollectionEditor_Layout_v15")
+		const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_SubsonicEventCollectionEditor_Layout_v18")
 			->AddArea
 			(
 				FTabManager::NewPrimaryArea()
 				->SetOrientation(Orient_Horizontal)
 				->Split
 				(
-					FTabManager::NewStack()
+					FTabManager::NewSplitter()
+					->SetOrientation(Orient_Vertical)
 					->SetSizeCoefficient(0.25f)
-					->AddTab(EventCollectionEditorPrivate::TabName_Variables, ETabState::OpenedTab)
-					->AddTab(EventCollectionEditorPrivate::TabName_References, ETabState::OpenedTab)
-					->SetForegroundTab(EventCollectionEditorPrivate::TabName_Variables)
+					->Split
+					(
+						FTabManager::NewStack()
+						->SetSizeCoefficient(0.4f)
+						->AddTab(EventCollectionEditorPrivate::TabName_Viewport, ETabState::OpenedTab)
+					)
+					->Split
+					(
+						FTabManager::NewStack()
+						->SetSizeCoefficient(0.6f)
+						->AddTab(EventCollectionEditorPrivate::TabName_Variables, ETabState::OpenedTab)
+						->AddTab(EventCollectionEditorPrivate::TabName_References, ETabState::OpenedTab)
+						->SetForegroundTab(EventCollectionEditorPrivate::TabName_Variables)
+					)
 				)
 				->Split
 				(
-					FTabManager::NewSplitter()
-					->SetOrientation(Orient_Vertical)
+					FTabManager::NewStack()
 					->SetSizeCoefficient(0.5f)
-					->Split
-					(
-						FTabManager::NewStack()
-						->SetSizeCoefficient(0.5f)
-						->AddTab(EventCollectionEditorPrivate::TabName_EventTree, ETabState::OpenedTab)
-					)
-					->Split
-					(
-						FTabManager::NewStack()
-						->SetSizeCoefficient(0.5f)
-						->AddTab(EventCollectionEditorPrivate::TabName_Viewport, ETabState::OpenedTab)
-					)
+					->AddTab(EventCollectionEditorPrivate::TabName_EventTree, ETabState::OpenedTab)
 				)
 				->Split
 				(
