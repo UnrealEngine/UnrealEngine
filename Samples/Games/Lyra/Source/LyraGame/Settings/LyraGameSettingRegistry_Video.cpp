@@ -217,7 +217,9 @@ UGameSettingCollection* ULyraGameSettingRegistry::InitializeVideoSettings(ULyraL
 	ULyraSettingValueDiscrete_Resolution* ResolutionSetting = nullptr;
 #if PLATFORM_USES_DYNAMIC_HDR_SETTING
 	UGameSettingValueDiscreteDynamic_Bool* AllowHDRSetting = nullptr;
+#if !PLATFORM_IOS
 	UGameSettingValueDiscreteDynamic_Bool* HDRUseCalibrationSetting = nullptr;
+#endif
 #endif
 	UGameSetting* MobileFPSType = nullptr;
 
@@ -431,7 +433,7 @@ UGameSettingCollection* ULyraGameSettingRegistry::InitializeVideoSettings(ULyraL
 		}
 #endif
 		//----------------------------------------------------------------------------------
-#if PLATFORM_USES_DYNAMIC_HDR_SETTING
+#if PLATFORM_USES_DYNAMIC_HDR_SETTING && !PLATFORM_IOS
 		{
 			UGameSettingValueDiscreteDynamic_Bool* Setting = NewObject<UGameSettingValueDiscreteDynamic_Bool>();
 			Setting->SetDevName(TEXT("HDRUseCalibration"));
@@ -454,7 +456,7 @@ UGameSettingCollection* ULyraGameSettingRegistry::InitializeVideoSettings(ULyraL
 		}
 #endif
 		//----------------------------------------------------------------------------------
-#if PLATFORM_USES_DYNAMIC_HDR_SETTING
+#if PLATFORM_USES_DYNAMIC_HDR_SETTING && !PLATFORM_IOS
 		{
 			ULyraSettingAction_HDRCalibrationEditor* Setting = NewObject<ULyraSettingAction_HDRCalibrationEditor>();
 			Setting->SetDevName(TEXT("HDRCalibrationEditor"));
