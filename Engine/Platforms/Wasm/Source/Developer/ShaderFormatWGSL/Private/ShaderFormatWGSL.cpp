@@ -76,12 +76,14 @@ static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A000000
 // Change to recompile every SF_WEBGPU_ES3_1 shader (and only those); ...01: the mobile tier's compute shaders over 8 or 10
 // storage buffers carry a gathered variant for devices with fewer than 16 per stage (Chrome on Apple GPUs has 10); ...03:
 // no dual-source blending slots in this tier again (...02 had them); ...05: stencil reads use the .x component
-// (STENCIL_COMPONENT_SWIZZLE)
-static const FGuid UE_SHADER_WGSL_ES31_VER = FGuid("D3A57B19-6E2C-4F80-9B14-7C0E5A000005");
+// (STENCIL_COMPONENT_SWIZZLE); ...06: the gather also takes arrays read through Tint's pointer lets (GPU Scene in the
+// instance culling shaders), so those reach the 8-buffer variant (Firefox on a Mac allows 9)
+static const FGuid UE_SHADER_WGSL_ES31_VER = FGuid("D3A57B19-6E2C-4F80-9B14-7C0E5A000006");
 // Change to recompile every SF_WEBGPU_SM5 shader (and only those); ...04: dual-source blending slots; ...05: as ES3_1's ...07;
 // ...06: as ES3_1's ...08; ...07: as ES3_1's ...09;
-// ...08: PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS follows CFLAG_WaveOperations (wave helpers on); ...09: as ES3_1's ...0C; ...0A: as ES3_1's ...0D
-static const FGuid UE_SHADER_WGSL_SM5_VER = FGuid("4C9A1E37-77B2-4E0D-8A3F-2B6D1C5E0A0A");
+// ...08: PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS follows CFLAG_WaveOperations (wave helpers on); ...09: as ES3_1's ...0C; ...0A: as ES3_1's ...0D;
+// ...0B: as UE_SHADER_WGSL_ES31_VER's ...06 (the 16-buffer gather, which this tier runs too, also takes pointer-let arrays)
+static const FGuid UE_SHADER_WGSL_SM5_VER = FGuid("4C9A1E37-77B2-4E0D-8A3F-2B6D1C5E0A0B");
 // Change to recompile every SF_WEBGPU_ES3_1_DEFERRED shader (and only those); added to SF_WEBGPU_ES3_1's version;
 // ...02: the CSM-receiving distance field shadow lightmap permutation of translucent surface-lit materials (LightMapRendering.cpp)
 static const FGuid UE_SHADER_WGSL_ES31_DEFERRED_VER = FGuid("6B2D9E44-1A7C-4E35-8C61-3F9B0D000002");
@@ -1200,8 +1202,9 @@ namespace WGSL
 	 * storage buffer, behind a header of (word offset, word count) pairs, one pair per gathered array, and the shader's loads
 	 * from those arrays become loads from that buffer (an index past the array's end reads zero, as WebGPU allows; an empty
 	 * array reads zero, never the next array's words). Candidates are read-only arrays of
-	 * 32-bit scalars or vectors that the shader only indexes or takes the length of; the least used go first, as they cost the
-	 * fewest extra loads. Returns the number of gathered arrays: 0 when the stage is within the limit, -1 when too few arrays
+	 * 32-bit scalars or vectors that the shader only indexes or takes the length of, or reads through Tint's pointer lets
+	 * (`let P = &(Name.Field[i]);` used only as `*(P)`, which the gather turns into a load at the let). Arrays without pointer
+	 * lets go first, then the least used, as they cost the fewest extra loads. Returns the number of gathered arrays: 0 when the stage is within the limit, -1 when too few arrays
 	 * qualify (OutWhy says why; the text is unchanged).
 	 */
 	namespace Gather
@@ -1297,6 +1300,8 @@ namespace WGSL
 			int32 Words = 1;
 			int32 Components = 1;
 			int32 Uses = 0;
+			/** Tint's pointer lets into the array (`let P = &(Name.Field[i]);`, read only as `*(P)`) */
+			TArray<FString> Pointers;
 		};
 	}
 
@@ -1346,11 +1351,59 @@ namespace WGSL
 					++LengthCount;
 				}
 			}
-			if (CountWord(Wgsl, Decl.Name) != 1 + Loads + LengthCount)
+			// Tint's pointer lets into the array, `let P = &(Name.Field[i]);` read only as `*(P)` (GPU Scene's loads in the instance
+			// culling shaders): the buffer is read-only, so the let can load the value instead. Each P must be used nowhere else
+			// (a short name reused in another function for anything other than this array's pointer leaves the array ungathered)
+			const FString PointerForm = TEXT(" = &(") + Access;
+			int32 PointerLets = 0;
+			bool bPointersReadOnly = true;
+			for (int32 At = Wgsl.Find(PointerForm, ESearchCase::CaseSensitive); At != INDEX_NONE && bPointersReadOnly; At = Wgsl.Find(PointerForm, ESearchCase::CaseSensitive, ESearchDir::FromStart, At + PointerForm.Len()))
+			{
+				int32 NameStart = At;
+				while (NameStart > 0 && IsIdentifierChar(Wgsl[NameStart - 1]))
+				{
+					--NameStart;
+				}
+				if (NameStart == At || NameStart < 4 || !Wgsl.Mid(NameStart - 4, 4).Equals(TEXT("let "), ESearchCase::CaseSensitive) || (NameStart > 4 && IsIdentifierChar(Wgsl[NameStart - 5])))
+				{
+					bPointersReadOnly = false;
+					break;
+				}
+				++PointerLets;
+				// WGSL names are case-sensitive (FString's AddUnique and == are not)
+				const FString Pointer = Wgsl.Mid(NameStart, At - NameStart);
+				if (!Candidate.Pointers.ContainsByPredicate([&Pointer](const FString& P) { return P.Equals(Pointer, ESearchCase::CaseSensitive); }))
+				{
+					Candidate.Pointers.Add(Pointer);
+				}
+			}
+			int32 PointerLetsByName = 0;   // every let the scan found must be one of a listed name's
+			for (const FString& Pointer : Candidate.Pointers)
+			{
+				if (!bPointersReadOnly)
+				{
+					break;
+				}
+				const FString Let = TEXT("let ") + Pointer + PointerForm;
+				const FString Deref = TEXT("*(") + Pointer + TEXT(")");
+				int32 Lets = 0, Derefs = 0;
+				for (int32 At = Wgsl.Find(Let, ESearchCase::CaseSensitive); At != INDEX_NONE; At = Wgsl.Find(Let, ESearchCase::CaseSensitive, ESearchDir::FromStart, At + Let.Len()))
+				{
+					Lets += At == 0 || !IsIdentifierChar(Wgsl[At - 1]) ? 1 : 0;
+				}
+				for (int32 At = Wgsl.Find(Deref, ESearchCase::CaseSensitive); At != INDEX_NONE; At = Wgsl.Find(Deref, ESearchCase::CaseSensitive, ESearchDir::FromStart, At + Deref.Len()))
+				{
+					++Derefs;
+				}
+				bPointersReadOnly = CountWord(Wgsl, Pointer) == Lets + Derefs;
+				PointerLetsByName += Lets;
+			}
+			bPointersReadOnly = bPointersReadOnly && PointerLetsByName == PointerLets;
+			if (!bPointersReadOnly || CountWord(Wgsl, Decl.Name) != 1 + Loads + LengthCount + PointerLets)
 			{
 				continue;   // also passed by pointer, or used whole
 			}
-			Candidate.Uses = Loads + LengthCount;
+			Candidate.Uses = Loads + LengthCount + PointerLets;
 			Candidates.Add(MoveTemp(Candidate));
 		}
 		if (Candidates.Num() < Needed || MaxBinding + 1 > 255)
@@ -1359,7 +1412,8 @@ namespace WGSL
 				NumStorage, MaxStorageBuffers, Candidates.Num(), Needed);
 			return -1;
 		}
-		Candidates.StableSort([](const FCandidate& A, const FCandidate& B) { return A.Uses < B.Uses; });
+		// arrays read through pointer lets only after the others, so a shader the gather already covered keeps its gathered set
+		Candidates.StableSort([](const FCandidate& A, const FCandidate& B) { return A.Pointers.IsEmpty() != B.Pointers.IsEmpty() ? A.Pointers.IsEmpty() : A.Uses < B.Uses; });
 		Candidates.SetNum(Needed);
 
 		const uint32 GatherBinding = MaxBinding + 1;
@@ -1378,6 +1432,12 @@ namespace WGSL
 			Wgsl.ReplaceInline(*(TEXT("arrayLength(&(") + C.Decl.Name + TEXT(".") + C.Field + TEXT("))")), *Length, ESearchCase::CaseSensitive);
 			Wgsl.ReplaceInline(*(TEXT("arrayLength(&") + C.Decl.Name + TEXT(".") + C.Field + TEXT(")")), *Length, ESearchCase::CaseSensitive);
 			const FString Access = C.Decl.Name + TEXT(".") + C.Field + TEXT("[");
+			// a pointer let becomes a let of the loaded value (its access is then an ordinary load, rewritten below)
+			for (const FString& Pointer : C.Pointers)
+			{
+				Wgsl.ReplaceInline(*(TEXT("let ") + Pointer + TEXT(" = &(") + Access), *(TEXT("let ") + Pointer + TEXT(" = (") + Access), ESearchCase::CaseSensitive);
+				Wgsl.ReplaceInline(*(TEXT("*(") + Pointer + TEXT(")")), *(TEXT("(") + Pointer + TEXT(")")), ESearchCase::CaseSensitive);
+			}
 			const FString Load = FString::Printf(TEXT("ue_gather_ld_%d(u32("), Slot);
 			for (int32 At = Wgsl.Find(Access, ESearchCase::CaseSensitive); At != INDEX_NONE; At = Wgsl.Find(Access, ESearchCase::CaseSensitive, ESearchDir::FromStart, At))
 			{
@@ -4391,7 +4451,9 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 	if (Frequency == SF_Compute && bLowLimitTier)
 	{
 		FString LowWhy;
-		int32 Covered = MaxStageStorageBuffers;   // the fewest storage buffers per stage a device may have and run this stage
+		// the fewest storage buffers per stage a device may have and run this stage: its own count, or a variant's budget below it
+		const int32 NumStorage = Table.FilterByPredicate([](const FWebGPUShaderBinding& B) { return B.Kind == EWebGPUBindingKind::StorageBuffer || B.Kind == EWebGPUBindingKind::StorageBufferRead; }).Num();
+		int32 Covered = FMath::Min(NumStorage, MaxStageStorageBuffers);
 		for (const int32 Budget : LowStageStorageBuffers)
 		{
 			FString Gathered = Wgsl;
@@ -4400,8 +4462,7 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 			const int32 NumGathered = WGSL::GatherReadOnlyStorageBuffers(Gathered, GatheredTable, Budget, Why);
 			if (NumGathered == 0)
 			{
-				Covered = Budget;   // within this budget, so within the larger ones
-				break;
+				break;   // within this budget (Covered is the stage's own count), so within the larger ones
 			}
 			FString Error;
 			if (NumGathered > 0)
