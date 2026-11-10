@@ -269,6 +269,9 @@ public:
 
 	CORE_API void AddEvent(const FAutomationEvent& Event, int StackOffset = 0, bool bCaptureStack = true);
 
+	/** Adds an entry exactly as given: no callstack is captured and no ambient context is applied. */
+	CORE_API void AddEntry(const FAutomationExecutionEntry& Entry);
+
 	CORE_API void AddWarning(const FString& WarningMessage);
 	CORE_API void AddError(const FString& ErrorMessage);
 

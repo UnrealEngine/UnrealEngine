@@ -2016,6 +2016,24 @@ void FAutomationTestExecutionInfo::AddEvent(const FAutomationEvent& Event, int S
 	}
 }
 
+void FAutomationTestExecutionInfo::AddEntry(const FAutomationExecutionEntry& Entry)
+{
+	LLM_SCOPE_BYNAME(TEXT("AutomationTest/Framework"));
+
+	switch (Entry.Event.Type)
+	{
+	case EAutomationEventType::Warning:
+		Warnings++;
+		break;
+	case EAutomationEventType::Error:
+		Errors++;
+		break;
+	}
+
+	// Copied first so a caller may pass one of this info's own entries, which the array would otherwise reject.
+	Entries.Add(FAutomationExecutionEntry(Entry));
+}
+
 void FAutomationTestExecutionInfo::AddWarning(const FString& WarningMessage)
 {
 	AddEvent(FAutomationEvent(EAutomationEventType::Warning, WarningMessage));
