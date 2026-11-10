@@ -1561,6 +1561,16 @@ TArray<FString> URigVMController::GetAddNodePythonCommands(
 
 		for (const URigVMPin* Pin : Node->GetPins())
 		{
+			// Write the size of a fixed-size output array, such as switch cases, so the new node has every linked element
+			const bool bIsFixedSizeOutputArray = Pin->GetDirection() == ERigVMPinDirection::Output && Pin->IsFixedSizeArray();
+			if (bIsFixedSizeOutputArray)
+			{
+				Commands.Add(FString::Printf(TEXT("%s.set_array_pin_size('%s', %d)"),
+					*InControllerExpression,
+					*GetSchema()->GetSanitizedPinPath(Pin->GetPinPath()),
+					Pin->GetSubPins().Num()));
+			}
+
 			if (Pin->GetDirection() == ERigVMPinDirection::Output || Pin->GetDirection() == ERigVMPinDirection::Hidden)
 			{
 				continue;
