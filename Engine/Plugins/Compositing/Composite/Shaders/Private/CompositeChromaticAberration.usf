@@ -27,6 +27,8 @@ uint bIdentity;
 uint bInvertedAlpha;
 uint SourceEncoding;
 float2 DisplayGamma;
+// DecodePS only: set when the decoded target is FP16.
+uint bClampToHalf;
 
 float4 ReadTexel(float2 UV)
 {
@@ -259,5 +261,9 @@ void DecodePS(float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
 	float4 C = Input_Texture.SampleLevel(Input_Sampler, clamp(InputUV, Input_UVViewportBilinearMin, Input_UVViewportBilinearMax), 0);
 	// RGB encoding is independent of alpha convention; leave stored alpha unchanged here.
 	C.rgb = CompositeDecode(C.rgb, SourceEncoding, DisplayGamma.x);
+	if (bClampToHalf != 0)
+	{
+		C.rgb = CompositeClampToHalf(C.rgb);
+	}
 	OutColor = C;
 }

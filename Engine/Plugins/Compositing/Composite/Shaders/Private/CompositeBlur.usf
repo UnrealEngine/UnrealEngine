@@ -18,6 +18,8 @@ float4 Samples[MAX_BLUR_RADIUS];
 // Decode before filtering and encode after; intermediates remain linear.
 uint WriteEncoding;
 float2 DisplayGamma;
+// Set when decoded input is written linear into an FP16 target.
+uint bClampToHalf;
 
 #if ALPHA_ONLY
 	#define BLUR_TYPE float
@@ -67,6 +69,11 @@ void MainPS(
 #else
 	OutColor = Blurred;
 #endif
+
+	if (bClampToHalf != 0)
+	{
+		OutColor.rgb = CompositeClampToHalf(OutColor.rgb);
+	}
 
 	OutColor.rgb = CompositeEncode(OutColor.rgb, WriteEncoding, DisplayGamma.y);
 }

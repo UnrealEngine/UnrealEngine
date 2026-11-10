@@ -51,6 +51,7 @@ class FCompositePassResampleShader : public FGlobalShader
 		SHADER_PARAMETER(uint32, bLastPass)
 		SHADER_PARAMETER(uint32, ReadEncoding)
 		SHADER_PARAMETER(uint32, WriteEncoding)
+		SHADER_PARAMETER(uint32, bClampToHalf)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -124,7 +125,8 @@ namespace UE::Composite::Private
 		bool bInvertedAlpha,
 		bool bLastPass,
 		EEncoding ReadEncoding,
-		EEncoding WriteEncoding)
+		EEncoding WriteEncoding,
+		bool bDecodedInput)
 	{
 		if (static_cast<uint8>(Filter) >= static_cast<uint8>(ECompositeResamplingFilter::Count))
 		{
@@ -158,6 +160,9 @@ namespace UE::Composite::Private
 		Parameters->bLastPass = bLastPass ? 1u : 0u;
 		Parameters->ReadEncoding = static_cast<uint32>(ReadEncoding);
 		Parameters->WriteEncoding = static_cast<uint32>(WriteEncoding);
+		// Decoded values, including filter overshoot, can exceed the FP16 range of a linear intermediate.
+		Parameters->bClampToHalf = bDecodedInput && WriteEncoding == EEncoding::Linear
+			&& Output.Texture->Desc.Format == PF_FloatRGBA;
 		Parameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
 		TShaderMapRef<FCompositePassResampleShader> PixelShader(GlobalShaderMap, PermutationVector);
@@ -360,10 +365,8 @@ namespace UE::Composite::Private
 		// Decode once at the first step and encode once at the last; intermediates stay linear.
 		const EEncoding BracketEncoding = bFilterInLinearSpace ? Metadata.Encoding : EEncoding::Linear;
 
-		// Decoding can expand finite FP16 input beyond the FP16 range; retain FP32 input precision too.
 		const bool bDecodeInput = BracketEncoding == EEncoding::Gamma || BracketEncoding == EEncoding::sRGB;
-		const EPixelFormat IntermediateFormat = bInputFullPrecision || bDecodeInput
-			? PF_A32B32G32R32F : PF_FloatRGBA;
+		const EPixelFormat IntermediateFormat = GetIntermediateFormat(InputFormat);
 		FScreenPassTexture Current = InputTexture;
 		for (int32 StepIndex = 0; StepIndex < Steps.Num(); ++StepIndex)
 		{
@@ -381,7 +384,7 @@ namespace UE::Composite::Private
 			const EEncoding ReadEncoding = (StepIndex == 0) ? BracketEncoding : EEncoding::Linear;
 			const EEncoding WriteEncoding = bIsLastStep ? BracketEncoding : EEncoding::Linear;
 
-			AddResampleAxisPass(GraphBuilder, InView, Current, StepOutput, Step.Filter, Step.bVertical, Metadata.bInvertedAlpha, bIsLastStep, ReadEncoding, WriteEncoding);
+			AddResampleAxisPass(GraphBuilder, InView, Current, StepOutput, Step.Filter, Step.bVertical, Metadata.bInvertedAlpha, bIsLastStep, ReadEncoding, WriteEncoding, bDecodeInput);
 			Current = StepOutput;
 		}
 

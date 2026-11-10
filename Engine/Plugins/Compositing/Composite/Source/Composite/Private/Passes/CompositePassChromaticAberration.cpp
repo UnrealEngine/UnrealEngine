@@ -54,6 +54,7 @@ class FCompositeChromaticDecodeShader : public FGlobalShader
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Output)
 		SHADER_PARAMETER(uint32, SourceEncoding)
 		SHADER_PARAMETER(FVector2f, DisplayGamma)
+		SHADER_PARAMETER(uint32, bClampToHalf)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -254,7 +255,7 @@ namespace UE::Composite::Private
 		if (bEncoded)
 		{
 			const FIntRect Rect(FIntPoint::ZeroValue, InputTexture.ViewRect.Size());
-			const auto Desc = FRDGTextureDesc::Create2D(Rect.Size(), PF_FloatRGBA, FClearValueBinding::Black,
+			const auto Desc = FRDGTextureDesc::Create2D(Rect.Size(), GetIntermediateFormat(InputTexture.Texture->Desc.Format), FClearValueBinding::Black,
 				TexCreate_ShaderResource | TexCreate_RenderTargetable);
 			const FScreenPassRenderTarget Decoded(GraphBuilder.CreateTexture(Desc, TEXT("CompositeChromatic.LinearInput")), Rect, ERenderTargetLoadAction::ENoAction);
 			auto* DecodeParameters = GraphBuilder.AllocParameters<FCompositeChromaticDecodeShader::FParameters>();
@@ -262,6 +263,7 @@ namespace UE::Composite::Private
 			DecodeParameters->Output = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Decoded));
 			DecodeParameters->SourceEncoding = static_cast<uint32>(Metadata.Encoding);
 			DecodeParameters->DisplayGamma = DisplayGamma;
+			DecodeParameters->bClampToHalf = Desc.Format == PF_FloatRGBA;
 			DecodeParameters->RenderTargets[0] = Decoded.GetRenderTargetBinding();
 			auto* ShaderMap = GetGlobalShaderMap(InView.GetShaderPlatform());
 			TShaderMapRef<FCompositeChromaticDecodeShader> DecodeShader(ShaderMap);
