@@ -222,7 +222,6 @@ namespace UnrealBuildTool
 
 			FileItem encodedBinarySymbolsFile = FileItem.GetItemByPath(Path.Combine(linkEnvironment.OutputDirectory!.FullName, outputFile.Location.GetFileNameWithoutExtension() + ".sym"));
 			FileItem symbolsFile = FileItem.GetItemByPath(Path.Combine(linkEnvironment.IntermediateDirectory!.FullName, outputFile.Location.GetFileName() + ".psym"));
-			FileItem strippedFile = FileItem.GetItemByPath(Path.Combine(linkEnvironment.IntermediateDirectory.FullName, outputFile.Location.GetFileName() + "_nodebug"));
 			FileItem debugFile = FileItem.GetItemByPath(Path.Combine(linkEnvironment.OutputDirectory.FullName, outputFile.Location.GetFileNameWithoutExtension() + ".debug"));
 
 			bool preservePsym = Options.HasFlag(ClangToolChainOptions.PreservePSYM);
@@ -274,16 +273,13 @@ namespace UnrealBuildTool
 					output.WriteLine($"if %size% LSS {MaxBinarySizeOverrideForObjcopy} (");
 				}
 
-				// objcopy stripped file
-				output.WriteLine($"\"{NormalizeFileRef(LinuxInfo.Objcopy)}\" --strip-all \"{NormalizeFile(outputFile)}\" \"{NormalizeFile(strippedFile)}\"");
+				string objcopyFailureCheck = useCmdExe ? " || exit 1" : "";
 
-				// objcopy debug file
-				output.WriteLine($"\"{NormalizeFileRef(LinuxInfo.Objcopy)}\" --only-keep-debug \"{NormalizeFile(outputFile)}\" \"{NormalizeFile(debugFile)}\"");
+				// Extract debug info before stripping the original file in place.
+				output.WriteLine($"\"{NormalizeFileRef(LinuxInfo.Objcopy)}\" --only-keep-debug \"{NormalizeFile(outputFile)}\" \"{NormalizeFile(debugFile)}\"{objcopyFailureCheck}");
 
-				// objcopy link debug file to final so
-				output.WriteLine($"\"{NormalizeFileRef(LinuxInfo.Objcopy)}\" --add-gnu-debuglink=\"{NormalizeFile(debugFile)}\" \"{NormalizeFile(strippedFile)}\" \"{NormalizeFile(outputFile)}\"");
-
-				output.WriteLine(DeleteCommand(strippedFile));
+				// Strip and link the debug file in a single pass.
+				output.WriteLine($"\"{NormalizeFileRef(LinuxInfo.Objcopy)}\" --strip-all --add-gnu-debuglink=\"{NormalizeFile(debugFile)}\" \"{NormalizeFile(outputFile)}\" \"{NormalizeFile(outputFile)}\"{objcopyFailureCheck}");
 
 				if (useCmdExe)
 				{
