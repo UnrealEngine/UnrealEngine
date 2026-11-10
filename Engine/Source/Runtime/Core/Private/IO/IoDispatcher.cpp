@@ -687,11 +687,15 @@ public:
 		{
 			Backend->Initialize(BackendContext);
 		}
+		int32 Index = INDEX_NONE;
 		{
 			FWriteScopeLock _(BackendsLock);
-			int32 Index = Algo::LowerBoundBy(Backends, Priority, &FBackendAndPriority::Key, TGreater<>());
+			Index = Algo::LowerBoundBy(Backends, Priority, &FBackendAndPriority::Key, TGreater<>());
 			Backends.Insert(MakeTuple(Priority, Backend), Index);
 		}
+		UE_LOGF(LogIoDispatcher, Log, "Mounted I/O dispatcher backend '%ls', Priority=%d, Index=%d",
+			Backend->GetName(), Priority, Index);
+
 		if (bIsInitialized && !Thread)
 		{
 			StartThread();
