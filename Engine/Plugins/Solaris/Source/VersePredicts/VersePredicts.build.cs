@@ -43,6 +43,8 @@ public class VersePredicts : ModuleRules
 				}
 			);
 
+			PrivateDependencyModuleNames.Add("Analytics");
+
 			SetupIrisSupport(Target);
 		}
 		else

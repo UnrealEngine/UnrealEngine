@@ -513,11 +513,11 @@ private:
 	int32 MaxTickOffsetChangeFrames = 0;
 
 	/**
-	 * Server: this world's "Cadence.ServerStats" data holder, owned by the game NetDriver's net analytics aggregator. Registered once the aggregator exists (one attempt per world);
+	 * Server: this world's "Cadence.ServerStats" data holder, owned by the game NetDriver's net analytics aggregator. Registered once per world, at the first login or sweep with players present, so only the NetDriver players connected to reports;
 	 * a later world of the same NetDriver finds the same holder, into which this world folded its snapshot at cleanup. The weak pointer's mode is the aggregator's.
 	 */
 	TWeakPtr<struct FCadenceServerAnalyticsData, ESPMode::ThreadSafe> ServerNetAnalyticsData;
-	bool bServerNetAnalyticsAttempted = false;
+	bool bServerNetAnalyticsRegistered = false;
 	void TryRegisterServerNetAnalytics();
 	void FoldServerNetAnalytics();
 

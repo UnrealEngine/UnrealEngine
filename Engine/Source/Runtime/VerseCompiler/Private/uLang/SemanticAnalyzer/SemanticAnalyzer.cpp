@@ -10042,6 +10042,11 @@ private:
         if (CAstPackage* Package = Function->GetPackage(); Package && Package->_VerseScope == EVerseScope::PublicUser && !Function->IsAuthoredByEpic())
         {
             _Diagnostics->AppendFunctionDefinition(1, Package->_Name);
+            // The effect attributes are analyzed in a later phase, so match the unresolved identifier like `bClosed` above.
+            if (ElementAnalysis.InvocationAst->HasAttributeClassHack(_Program->_predictsClass, *_Program))
+            {
+                _Diagnostics->AppendPredictsFunctionDefinition(1, Package->_Name);
+            }
         }
 
         return Move(FunctionDefinitionAst);
@@ -21346,6 +21351,14 @@ private:
 
             if (DataDefAst->_DataMember->GetPrototypeDefinition()->HasPredictsAttribute())
             {
+                const CScope& DataMemberScope = DataDefAst->_DataMember->_EnclosingScope;
+                // An <override> only gives the inherited field a new default; the field was counted where it was declared.
+                if (CAstPackage* Package = DataMemberScope.GetPackage(); Package && Package->_VerseScope == EVerseScope::PublicUser && !DataMemberScope.IsAuthoredByEpic()
+                    && !DataDefAst->_DataMember->HasAttributeClass(_Program->_overrideClass, *_Program))
+                {
+                    _Diagnostics->AppendPredictsVarDefinition(1, Package->_Name);
+                }
+
                 EnqueueDeferredTask(Deferred_OpenFunctionBodyExpressions, [this, DataDefAst]
                 {
                     const CTypeBase* DataType =

@@ -314,6 +314,47 @@ DECLARE_MULTICAST_DELEGATE_FourParams(FClientOnPredictsFieldsReceived, const UOb
 // Renders the Verse callstack starting at the given frame.
 DECLARE_DELEGATE_RetVal_OneParam(FString, FClientGetPredictsRuntimeErrorCallstack, const struct FFrame&);
 
+/** Server <predicts> runtime counters, plain increments on the registration and replication paths; reset each time the "VersePredicts.ServerStats" net analytics event is sent. */
+struct FVersePredictsServerStats
+{
+	/** Function cells created by `<predicts>` subscriptions, and objects first registered. */
+	uint64 NumFuncCellsRegistered = 0;
+	uint64 NumObjectsRegistered = 0;
+	/** Times a `<predicts>` field was marked dirty for replication; BPVM marks on reads through PredictsGetVar as well as on writes. */
+	uint64 NumFieldDirtyMarks = 0;
+	/** Per-client payloads that carried state, relevancy changes or dead objects, and the packet bytes handed to the client RPC (compressed payload and OOB chunks with their framing, what the client's BytesReceived counts). */
+	uint64 NumPayloads = 0;
+	uint64 BytesSent = 0;
+	uint64 NumClientErrorReports = 0;
+	int32 PeakClients = 0;
+};
+
+/** Client <predicts> runtime counters for one client node (IVersePredictsModule::ConsumeLocalClientStats). */
+struct FVersePredictsClientStats
+{
+	/** `<predicts>` functions run on this client, resim replays included. */
+	uint64 NumInvokes = 0;
+	/** `<predicts>` calls aborted by an InfiniteLoop or AbortExecution script exception (the ones the circuit breaker sees); a trip is the abort that stops further calls until the breaker is reset. */
+	uint64 NumAborts = 0;
+	uint64 NumCircuitBreakerTrips = 0;
+	uint64 BytesReceived = 0;
+
+	bool operator==(const FVersePredictsClientStats&) const = default;
+
+	bool HasAnyData() const
+	{
+		return *this != FVersePredictsClientStats{};
+	}
+
+	void Accumulate(const FVersePredictsClientStats& Other)
+	{
+		NumInvokes += Other.NumInvokes;
+		NumAborts += Other.NumAborts;
+		NumCircuitBreakerTrips += Other.NumCircuitBreakerTrips;
+		BytesReceived += Other.BytesReceived;
+	}
+};
+
 #if !WITH_ENGINE || (WITH_EDITOR && WITH_AUTOMATION_WORKER)
 class FScopedPredictsDebugFrame
 {

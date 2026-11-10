@@ -7,9 +7,14 @@
 
 class AVersePredictsClientConnection;
 class UWorld;
+struct FAnalyticsEventAttribute;
 
 struct PredictsHooks
 {
+#if WITH_ENGINE
+	/// Appends the server counters, plus the `<predicts>` function and var counts declared by the still-loaded UVerseClasses of every object the server registered since the module started, inherited ones included and a var <override> not counted again (so an unpublished VK Edit session reports its surface too), then resets the counters. Registration waits for a player join, so a game NetDriver restarted before players connect (a forked server) sends nothing and the final one reports everything counted since, level load included. The class counts are not reset: a process that runs several NetDrivers reports them again.
+	static void ServerAppendNetAnalytics(TArray<FAnalyticsEventAttribute>& OutAttributes);
+#endif
 	static void OnClientConnectionReady(FVersePredictsNode CallerNode, AVersePredictsClientConnection* Connection);
 	static void CallAfterNextTick(float Delay, FVersePredictsNode NodeID, TFunction<void()> Func);
 	static void RemoveStaleClients(VersePredictsNet::FNodeSet DeadNodes);

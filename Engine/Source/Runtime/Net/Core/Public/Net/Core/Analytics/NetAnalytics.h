@@ -386,6 +386,16 @@ public:
 		return NetDriverName;
 	}
 
+	/**
+	 * Whether the config enables the named analytics data holder. Unlike REGISTER_NET_ANALYTICS, a name missing from the config logs nothing,
+	 * so optional features can check this before registering.
+	 */
+	bool IsAnalyticsDataEnabled(FName InDataName) const
+	{
+		const bool* bEnabled = AnalyticsDataConfigMap.Find(InDataName);
+		return bEnabled != nullptr && *bEnabled;
+	}
+
 public:
 
 	using FAnalyticsAppender = TFunction<void(TArray<FAnalyticsEventAttribute>&)>;	

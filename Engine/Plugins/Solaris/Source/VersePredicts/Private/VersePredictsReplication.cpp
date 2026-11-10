@@ -4,10 +4,12 @@
 
 #if WITH_ENGINE
 #include "Engine/NetConnection.h"
+#include "Engine/NetDriver.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Net/UnrealNetwork.h"
 #include "Net/Core/PushModel/PushModel.h"
+#include "VersePredictsNetAnalytics.h"
 #include "WorldTickDriver.h"
 #endif
 
@@ -110,7 +112,34 @@ void FVersePredictsReplication::OnPlayerJoined(APlayerController* Player)
 	Info.Connection = Conn;
 
 	AllClients.Add(Info.Connection->NodeID(), Info);
+
+	/** A client that left stays in AllClients until the next replication pass prunes it. */
+	int32 NumValidClients = 0;
+	for (const auto& [_, Client] : AllClients)
+	{
+		NumValidClients += Client.IsValid() ? 1 : 0;
+	}
+	Stats.PeakClients = FMath::Max(Stats.PeakClients, NumValidClients);
+#if WITH_ENGINE
+	TryRegisterNetAnalytics(Player->GetWorld());
+#endif
 }
+
+#if WITH_ENGINE
+void FVersePredictsReplication::TryRegisterNetAnalytics(UWorld* World)
+{
+	const UNetDriver* NetDriver = World ? World->GetNetDriver() : nullptr;
+	if (NetDriver == nullptr || !NetDriver->AnalyticsAggregator.IsValid() || GameNetDriverAnalytics.HasSameObject(NetDriver->AnalyticsAggregator.Get()))
+	{
+		return;
+	}
+
+	if (NetDriver->AnalyticsAggregator->IsAnalyticsDataEnabled("VersePredicts.ServerStats") && REGISTER_NET_ANALYTICS(NetDriver->AnalyticsAggregator, FVersePredictsServerAnalyticsData, "VersePredicts.ServerStats").IsValid())
+	{
+		GameNetDriverAnalytics = NetDriver->AnalyticsAggregator;
+	}
+}
+#endif
 
 void FVersePredictsReplication::OnClientConnectionReady(AVersePredictsClientConnection* Connection)
 {
@@ -259,6 +288,7 @@ void FVersePredictsReplication::ServerMakeOutgoingPayload(FOutgoingPayload& Payl
 	// OOB payload: relevancy changes and dead Object cells.
 	// DeadBit encodes relevancy: set = irrelevant/dead, clear = relevant.
 	check(RepContext.NetRelevancyState);
+	bool bWroteOOB = false;
 	{
 		TArray<uint8> Uncompressed;
 		FMemoryWriter Writer{Uncompressed};
@@ -290,7 +320,13 @@ void FVersePredictsReplication::ServerMakeOutgoingPayload(FOutgoingPayload& Payl
 			PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), "outgoing OOB size: %d bytes",
 				Uncompressed.Num());
 			CompressIntoChunk(::MoveTemp(Uncompressed), Payload.OOBChunk);
+			bWroteOOB = true;
 		}
+	}
+
+	if (RepContext.bServerSerializedAnything || bWroteOOB)
+	{
+		++Stats.NumPayloads;
 	}
 
 	if (Payload.IsEmpty())
@@ -442,6 +478,7 @@ void FVersePredictsReplication::ServerReplicateToClients()
 
 		FClientInfo* Client = AllClients.Find(Payload.Node);
 		check(Client && Client->IsValid());
+		Stats.BytesSent += Packet.Num();
 
 #if WITH_ENGINE
 		Client->Connection->Client_ReceiveDataFromServer(Packet);
@@ -682,6 +719,11 @@ void AVersePredictsClientConnection::Client_ReceiveDataFromServer_Implementation
 	TGuardValue DebugNetModeGuard{TestEnv::NodeID, NodeID()};
 #endif
 	PREDICTS_LOG_SCOPE(VeryVerbose, NodeID(), "got packet from server (size = %d)", Packet.Num());
+
+	if (ClientStats != nullptr)
+	{
+		ClientStats->BytesReceived += Packet.Num();
+	}
 
 	FMemoryReader PacketReader{Packet};
 	const bool bHaveCompletePayload = ReadOnePayloadChunk(PacketReader, PendingPayload);

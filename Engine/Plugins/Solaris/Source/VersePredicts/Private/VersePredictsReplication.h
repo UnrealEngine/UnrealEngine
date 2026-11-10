@@ -15,9 +15,16 @@
 
 #include "VersePredictsReplication.generated.h"
 
+class FNetAnalyticsAggregator;
+
 class FVersePredictsReplication
 {
  public:
+	explicit FVersePredictsReplication(FVersePredictsServerStats& InStats)
+		: Stats(InStats)
+	{
+	}
+
 	// server: schedules replication to clients
 	VERSEPREDICTS_API void MarkDirty();
 
@@ -72,6 +79,9 @@ private:
 		bool IsEmpty() const { return Chunk.Data.IsEmpty() && OOBChunk.Data.IsEmpty(); }
 	};
 
+	/** The owning server state's counters; the server state outlives this object. */
+	FVersePredictsServerStats& Stats;
+
 	TArray<FOutgoingPayload> OutgoingPayloads;
 	bool bReplicating{false};
 	bool bAllClientsHadInitialSync{true};
@@ -83,6 +93,12 @@ private:
 		S.Remove(FVersePredictsNode::Server());
 		return S;
 	}();
+
+#if WITH_ENGINE
+	/** The game NetDriver's net analytics aggregator holding this runtime's "VersePredicts.ServerStats" data holder. A new aggregator, from a new NetDriver or from analytics re-enabled on the same one, registers again. Stays unset while the data name is disabled, so a later join retries after a config hotfix. */
+	TWeakPtr<FNetAnalyticsAggregator> GameNetDriverAnalytics;
+	void TryRegisterNetAnalytics(UWorld* World);
+#endif
 
 	FClientInfo* FindClientForPlayer(APlayerController*);
 	void ServerReplicateToClients();
@@ -120,6 +136,8 @@ public:
 	FVersePredictsNode NodeID() const { return FVersePredictsNode{RawNodeID}; }
 
 	TMap<FVersePredictsID, bool>* ClientObjectRelevancy{nullptr};
+	/** The owning client node's counters; set and cleared with ClientObjectRelevancy. */
+	FVersePredictsClientStats* ClientStats{nullptr};
 
 	UFUNCTION()
 	void OnRep_NodeID();
@@ -127,6 +145,7 @@ public:
 	void MarkStale()
 	{
 		ClientObjectRelevancy = nullptr;
+		ClientStats = nullptr;
 		State = EState::Stale;
 	}
 

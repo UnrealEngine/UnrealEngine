@@ -53,6 +53,12 @@ void FSolBuildResults::HandleBuildStatistic(const uLang::SBuildEventInfo& EventI
 	case uLang::EBuildEvent::TopLevelDefinition:
 		BuildStatistics.NumTopLevelDefinitions += EventInfo.Int32;
 		break;
+	case uLang::EBuildEvent::PredictsFunctionDefinition:
+		BuildStatistics.NumPredictsFunctions += EventInfo.Int32;
+		break;
+	case uLang::EBuildEvent::PredictsVarDefinition:
+		BuildStatistics.NumPredictsVars += EventInfo.Int32;
+		break;
 	case uLang::EBuildEvent::UseOfExperimentalDefinition:
 		++BuildStatistics.NumUsesOfExperimentalDefinitions;
 		BuildStatistics.UsedExperimentalDefinitions.Emplace(FULangConversionUtils::ULangStrToFUtf8StringView(EventInfo.String));

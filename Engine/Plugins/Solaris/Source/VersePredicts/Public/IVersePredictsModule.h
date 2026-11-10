@@ -68,6 +68,9 @@ public:
 
 	UE_API void ClientResetCircuitBreaker();
 
+	/// Returns the counters of every client node in this process summed (one on a game client) and zeroes them, so a caller reporting once per session sees that session only.
+	UE_API FVersePredictsClientStats ConsumeLocalClientStats();
+
 	/// UE hookups
 	UE_API void ServerOnPlayerJoined(APlayerController*);
 	UE_API void SetIsVkEditHook(TFunction<bool(UWorld*)>&&);

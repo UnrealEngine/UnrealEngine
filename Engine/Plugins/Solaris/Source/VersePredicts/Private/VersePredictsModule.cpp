@@ -43,6 +43,7 @@
 #include "VerseVM/VVMRuntimeError.h"
 
 #if WITH_ENGINE
+#include "AnalyticsEventAttribute.h"
 #include "Engine/NetConnection.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -450,6 +451,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 	FServerState& operator=(FServerState&&) = delete;
 
 	FNodeState Node;
+	FVersePredictsServerStats Stats;
 
 	TUniquePtr<FVersePredictsReplication> _CachedRep;
 
@@ -650,7 +652,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 	{
 		if (!_CachedRep)
 		{
-			_CachedRep = MakeUnique<FVersePredictsReplication>();
+			_CachedRep = MakeUnique<FVersePredictsReplication>(Stats);
 		}
 		return _CachedRep.Get();
 	}
@@ -690,6 +692,8 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 			PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), "%ls already registered", *DebugStr(Obj));
 			return *ExistingID;
 		}
+
+		++Stats.NumObjectsRegistered;
 
 		uint32 ObjHandlerContext = 0;
 		for (const auto& [Context, Handler] : Node.Module._ManagedObjectHandlers)
@@ -1201,6 +1205,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 		PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), "dirty %ls[%s]",
 			*DebugStr(*ObjectCellID), *FieldName);
 
+		++Stats.NumFieldDirtyMarks;
 		DirtyCells.MarkFieldDirty(*ObjectCellID, FieldName, FVersePredictsNode::Server());
 
 		ScheduleReplicationToClients();
@@ -1268,6 +1273,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 			MarkCellDirtyFor(FVersePredictsNode::Server(), InternedName.ID);
 		}
 		MarkCellDirtyFor(FVersePredictsNode::Server(), FuncID);
+		++Stats.NumFuncCellsRegistered;
 
 		PREDICTS_LOG_SCOPE(VeryVerbose, FVersePredictsNode::Server(), "ServerRegisterPredictsFunc %ls",
 			*DebugStr(FuncID));
@@ -1911,10 +1917,13 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 	TWeakObjectPtr<AVersePredictsClientConnection> Connection;
 
 	FClientCircuitBreaker CircuitBreaker;
+	FVersePredictsClientStats Stats;
 	FDelegateHandle _OnScriptExceptionHandle;
 
 	void ReportCircuitBreakerTrip(const FFrame* Frame)
 	{
+		++Stats.NumCircuitBreakerTrips;
+
 		if (_CachedVerseScope)
 		{
 			_CachedVerseScope->Terminate();
@@ -1958,6 +1967,7 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 #if !WITH_ENGINE
 		TestEnv::bClientAborted = true;
 #endif
+		++Stats.NumAborts;
 		const bool bJustTripped = ExceptionInfo.GetType() == EBlueprintExceptionType::InfiniteLoop
 			? CircuitBreaker.RecordAbort()
 			: CircuitBreaker.Trip();
@@ -2408,6 +2418,7 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 #endif
 		Connection = InConnection;
 		Connection->ClientObjectRelevancy = &ObjectRelevancy;
+		Connection->ClientStats = &Stats;
 	}
 
 	TOptional<FVersePredictsFunction> DebugFindPredictsFunc(FVersePredictsID FuncID)
@@ -2963,6 +2974,20 @@ void IVersePredictsModule::ClientResetCircuitBreaker()
 	}
 }
 
+FVersePredictsClientStats IVersePredictsModule::ConsumeLocalClientStats()
+{
+	FVersePredictsClientStats Result;
+	for (TPair<int32, FClientState*>& Pair : _Clients.Nodes)
+	{
+		if (FClientState* Client = Pair.Value)
+		{
+			Result.Accumulate(Client->Stats);
+			Client->Stats = FVersePredictsClientStats{};
+		}
+	}
+	return Result;
+}
+
 void IVersePredictsModule::ClientAbortCurrentPredictsContext()
 {
 	check(Verse::CVarPredictsEnabled.GetValueOnAnyThread());
@@ -3473,15 +3498,30 @@ void IVersePredictsModule::OnClientConnectionReady(FVersePredictsNode CallerNode
 		return;
 	}
 
+	/** A replacement connection in the same world keeps the node's counters; a later match reusing the node ID starts from zero, and nodes left by a finished match drop theirs. */
+	FVersePredictsClientStats CarriedStats;
 	if (FClientState** Slot = _Clients.Nodes.Find(CallerNodeID.Value);
 		Slot && *Slot)
 	{
 		FClientState* ClientState = *Slot;
+		if (ClientState->WorldContext.Get() == World)
+		{
+			CarriedStats = ClientState->Stats;
+		}
 		*Slot = nullptr;
 		delete ClientState;
 	}
+	for (TPair<int32, FClientState*>& Pair : _Clients.Nodes)
+	{
+		if (Pair.Value != nullptr && !Pair.Value->WorldContext.IsValid())
+		{
+			Pair.Value->Stats = FVersePredictsClientStats{};
+		}
+	}
 
-	GetOrCreateClient(CallerNodeID)->OnConnectionReady(World, Connection);
+	FClientState* ClientState = GetOrCreateClient(CallerNodeID);
+	ClientState->Stats = CarriedStats;
+	ClientState->OnConnectionReady(World, Connection);
 }
 
 FVersePredictsFunction::FVersePredictsFunction(FVersePredictsNode InNode, const FVerseFunction& InFunc)
@@ -3548,6 +3588,7 @@ void FVersePredictsFunction::Invoke(const FVerseValue& Argument)
 		}
 	}
 
+	++Client->Stats.NumInvokes;
 	_Verse_Private___::InvokeInternal(
 		verse::FExecutionContext::GetActiveContext(), Func.GetUObject(), Function, Buffer);
 #else
@@ -3565,9 +3606,64 @@ void PredictsHooks::ReportClientRuntimeError(
 	UWorld* World,
 	VersePredictsNet::FClientErrorReport&& Report)
 {
+	if (IVersePredictsModule::FServerState* Server = GVersePredictsModule ? GVersePredictsModule->_Server : nullptr)
+	{
+		++Server->Stats.NumClientErrorReports;
+	}
 	IVersePredictsModule::ServerOnPredictsClientRuntimeErrorReport.Broadcast(
 		FVersePredictsClientRuntimeError{ClientNode, World, Report.Diagnostic, ::MoveTemp(Report.Message), ::MoveTemp(Report.Callstack)});
 }
+
+#if WITH_ENGINE
+void PredictsHooks::ServerAppendNetAnalytics(TArray<FAnalyticsEventAttribute>& OutAttributes)
+{
+	IVersePredictsModule::FServerState* Server = GVersePredictsModule ? GVersePredictsModule->_Server : nullptr;
+	FVersePredictsServerStats Stats;
+	uint32 NumPredictsFunctionsLoaded = 0;
+	uint32 NumPredictsVarsLoaded = 0;
+	if (Server != nullptr)
+	{
+		Stats = Server->Stats;
+		Server->Stats = FVersePredictsServerStats{};
+		/** Each class holds only the declarations it owns, and only the concrete classes of registered objects are in the table, so walk the hierarchy and count a shared base once. */
+		TSet<const UVerseClass*> CountedClasses;
+		for (const VersePredictsNet::TCellTable<FPredictsCell>::FKindEntry Entry : Server->Node.Cells.OfKind(EPredictsKind::Class))
+		{
+			if (const UVerseClass* VerseClass = Cast<UVerseClass>(Entry.Value.Class.Ptr.Get()))
+			{
+				VerseClass->ForEachClassInHierarchy([&CountedClasses, &NumPredictsFunctionsLoaded, &NumPredictsVarsLoaded](const UVerseClass* Class)
+				{
+					bool bAlreadyCounted = false;
+					CountedClasses.Add(Class, &bAlreadyCounted);
+					if (!bAlreadyCounted)
+					{
+						NumPredictsFunctionsLoaded += Class->PredictsFunctionNames.Num();
+						/** An <override> is listed on the overriding class but resolves to the property its declaring superclass owns. */
+						for (const TPair<FAnsiString, FPredictsVarInfo>& Var : Class->PredictsVars)
+						{
+							const FProperty* Property = Class->FindPropertyByName(Var.Value.PropertyName);
+							NumPredictsVarsLoaded += (Property != nullptr && Property->GetOwnerStruct() == Class) ? 1 : 0;
+						}
+					}
+					return true;
+				});
+			}
+		}
+	}
+
+	AppendAnalyticsEventAttributeArray(OutAttributes,
+		TEXT("FuncCellsRegistered"), Stats.NumFuncCellsRegistered,
+		TEXT("ObjectsRegistered"), Stats.NumObjectsRegistered,
+		TEXT("FieldDirtyMarks"), Stats.NumFieldDirtyMarks,
+		TEXT("Payloads"), Stats.NumPayloads,
+		TEXT("BytesSent"), Stats.BytesSent,
+		TEXT("ClientErrorReports"), Stats.NumClientErrorReports,
+		TEXT("PeakClients"), Stats.PeakClients,
+		TEXT("PredictsFunctionsLoaded"), NumPredictsFunctionsLoaded,
+		TEXT("PredictsVarsLoaded"), NumPredictsVarsLoaded
+	);
+}
+#endif
 
 bool PredictsHooks::ClientHasFieldsReceivedListener()
 {

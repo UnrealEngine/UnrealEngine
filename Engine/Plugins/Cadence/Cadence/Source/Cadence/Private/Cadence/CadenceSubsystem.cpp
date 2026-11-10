@@ -4071,8 +4071,8 @@ void UCadenceSubsystem::SweepExistingPlayerControllers()
 		return;
 	}
 
-	/** Not backstop: covers 4 cases including seamless travel (only thing recreating managers) and runtime cadence.Enable. */
-	if (GCadenceEnable != 0)
+	/** Not backstop: covers 4 cases including seamless travel (only thing recreating managers) and runtime cadence.Enable. Registers only with players present: a NetDriver restarted before they connect, as a forked server's is, must not take the world's one registration. */
+	if (GCadenceEnable != 0 && World->GetPlayerControllerIterator())
 	{
 		TryRegisterServerNetAnalytics();
 	}
@@ -5276,21 +5276,21 @@ void FCadenceAnalyticsSnapshot::Accumulate(const FCadenceAnalyticsSnapshot& Othe
 
 void UCadenceSubsystem::TryRegisterServerNetAnalytics()
 {
-	if (bServerNetAnalyticsAttempted)
+	if (bServerNetAnalyticsRegistered)
 	{
 		return;
 	}
 
 	const UWorld* World = GetWorld();
 	const UNetDriver* NetDriver = World ? World->GetNetDriver() : nullptr;
-	if (NetDriver == nullptr || !NetDriver->AnalyticsAggregator.IsValid())
+	if (NetDriver == nullptr || !NetDriver->AnalyticsAggregator.IsValid() || !NetDriver->AnalyticsAggregator->IsAnalyticsDataEnabled("Cadence.ServerStats"))
 	{
 		return;
 	}
 
-	bServerNetAnalyticsAttempted = true;
 	if (TNetAnalyticsDataPtr<FCadenceServerAnalyticsData> AnalyticsData = REGISTER_NET_ANALYTICS(NetDriver->AnalyticsAggregator, FCadenceServerAnalyticsData, "Cadence.ServerStats"); AnalyticsData.IsValid())
 	{
+		bServerNetAnalyticsRegistered = true;
 		AnalyticsData->Subsystem = this;
 		ServerNetAnalyticsData = AnalyticsData;
 	}

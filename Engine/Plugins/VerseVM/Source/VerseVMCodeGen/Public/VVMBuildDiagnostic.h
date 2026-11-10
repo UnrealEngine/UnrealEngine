@@ -36,6 +36,8 @@ struct AUTORTFM_ENABLE FBuildStatistics
 	uint32 NumFunctions = 0;
 	uint32 NumClasses = 0;
 	uint32 NumTopLevelDefinitions = 0;
+	uint32 NumPredictsFunctions = 0;
+	uint32 NumPredictsVars = 0;
 	uint32 NumUsesOfExperimentalDefinitions = 0;
 	uint32 NumUsesOfDeprecatedDefinitions = 0;
 	uint32 NumUsesOfDiscontinuedDefinitions = 0;

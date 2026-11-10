@@ -30,6 +30,8 @@ enum class EBuildEvent
     FunctionDefinition,
     ClassDefinition,
     TopLevelDefinition,
+    PredictsFunctionDefinition,
+    PredictsVarDefinition,
     UseOfExperimentalDefinition,
     UseOfDeprecatedDefinition,
     UseOfDiscontinuedDefinition,
@@ -230,6 +232,10 @@ struct SBuildStatistics
     uint32_t NumFunctions = 0;
     uint32_t NumClasses = 0;
     uint32_t NumTopLevelDefinitions = 0;
+    /// User-authored functions with the `<predicts>` effect, a subset of NumFunctions; overriding functions count, like in NumFunctions.
+    uint32_t NumPredictsFunctions = 0;
+    /// User-authored data members with the `<predicts>` attribute, one per field: an `<override>` only changes an inherited field's default and is not counted.
+    uint32_t NumPredictsVars = 0;
     TArray<CUTF8String> UsesOfExperimentalDefinitions;
     TArray<CUTF8String> UsesOfDeprecatedDefinitions;
     TArray<CUTF8String> UsesOfDiscontinuedDefinitions;
@@ -328,6 +334,9 @@ public:
 
         _Statistics.NumTopLevelDefinitions += Other._Statistics.NumTopLevelDefinitions;
 
+        _Statistics.NumPredictsFunctions += Other._Statistics.NumPredictsFunctions;
+        _Statistics.NumPredictsVars += Other._Statistics.NumPredictsVars;
+
         for (CUTF8String UseOfExperimentalDefinition : Other._Statistics.UsesOfExperimentalDefinitions)
         {
             _OnBuildStatisticEvent.Broadcast({EBuildEvent::UseOfExperimentalDefinition, Move(UseOfExperimentalDefinition)});
@@ -377,6 +386,8 @@ public:
             Destination.NumFunctions += Source.NumFunctions;
             Destination.NumClasses += Source.NumClasses;
             Destination.NumTopLevelDefinitions += Source.NumTopLevelDefinitions;
+            Destination.NumPredictsFunctions += Source.NumPredictsFunctions;
+            Destination.NumPredictsVars += Source.NumPredictsVars;
             Destination.UsesOfExperimentalDefinitions.Append(Source.UsesOfExperimentalDefinitions);
             Destination.UsesOfDeprecatedDefinitions.Append(Source.UsesOfDeprecatedDefinitions);
             Destination.UsesOfDiscontinuedDefinitions.Append(Source.UsesOfDiscontinuedDefinitions);
@@ -440,6 +451,28 @@ public:
             PackageStatistics->NumTopLevelDefinitions += Count;
         }
         _OnBuildStatisticEvent.Broadcast({EBuildEvent::TopLevelDefinition, Count});
+    }
+
+    void AppendPredictsFunctionDefinition(const uint32_t Count, const CUTF8String& PackageName)
+    {
+        if (_bStatisticsSuppressed) { return; }
+        _Statistics.NumPredictsFunctions += Count;
+        if (SBuildStatistics* PackageStatistics = FindOrAddStatisticsForPackage(PackageName))
+        {
+            PackageStatistics->NumPredictsFunctions += Count;
+        }
+        _OnBuildStatisticEvent.Broadcast({EBuildEvent::PredictsFunctionDefinition, Count});
+    }
+
+    void AppendPredictsVarDefinition(const uint32_t Count, const CUTF8String& PackageName)
+    {
+        if (_bStatisticsSuppressed) { return; }
+        _Statistics.NumPredictsVars += Count;
+        if (SBuildStatistics* PackageStatistics = FindOrAddStatisticsForPackage(PackageName))
+        {
+            PackageStatistics->NumPredictsVars += Count;
+        }
+        _OnBuildStatisticEvent.Broadcast({EBuildEvent::PredictsVarDefinition, Count});
     }
 
     void AppendUseOfExperimentalDefinition(CUTF8String UseOfExperimentalDefinition, const CUTF8String& PackageName)

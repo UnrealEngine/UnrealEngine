@@ -728,6 +728,8 @@ AUTORTFM_DISABLE static void Emit(ISolarisIdeDiagnostics& Sink, const uLang::SBu
 	EmitCount(Sink, uLang::EBuildEvent::FunctionDefinition, Statistics.NumFunctions);
 	EmitCount(Sink, uLang::EBuildEvent::ClassDefinition, Statistics.NumClasses);
 	EmitCount(Sink, uLang::EBuildEvent::TopLevelDefinition, Statistics.NumTopLevelDefinitions);
+	EmitCount(Sink, uLang::EBuildEvent::PredictsFunctionDefinition, Statistics.NumPredictsFunctions);
+	EmitCount(Sink, uLang::EBuildEvent::PredictsVarDefinition, Statistics.NumPredictsVars);
 
 	for (const uLang::CUTF8String& Name : Statistics.UsesOfExperimentalDefinitions)
 	{
