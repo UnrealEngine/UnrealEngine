@@ -660,7 +660,7 @@ void FAIAssistantModule::HandleExternalAgentSettingChanged(UObject* Settings, FP
 	if (UE::AIAssistant::IsSameExternalAgent(Selected, SelectedExternalAgent))
 	{
 		// Other settings, such as the command of a Custom agent that is not selected, still change what the page
-		// lists. A scheduled switch tells the page once it applies, so the page never sees a selection run ahead.
+		// lists. A scheduled switch tells the page once it applies, or at once when the user accepted it from the page.
 		if (!ExternalAgentRefreshTickerHandle.IsValid() && AIAssistantWebBrowserWidget.IsValid())
 		{
 			AIAssistantWebBrowserWidget->UpdateAvailableAgents();
@@ -680,6 +680,12 @@ void FAIAssistantModule::HandleAgentSelectionConfirmed()
 {
 	// The user switched from the open panel, so a panel they close before the refresh stays closed.
 	ScheduleExternalAgentRefresh(/*bOpenPanel*/ false);
+	// The switch can wait for a running turn. Until it applies, the settings name the accepted agent while the panel
+	// still runs the previous one, which tells the page the user accepted, so it can stop the running answers.
+	if (AIAssistantWebBrowserWidget.IsValid())
+	{
+		AIAssistantWebBrowserWidget->UpdateAvailableAgents();
+	}
 }
 
 void FAIAssistantModule::HandleExternalAgentSelectionDeclined()
