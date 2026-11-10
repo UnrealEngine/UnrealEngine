@@ -72,6 +72,16 @@ enum class ENiagaraInputWidgetType : uint8
 	Bitmask
 };
 
+UENUM()
+enum class ENiagaraVectorAxisDisplay : uint8
+{
+	/** Follows the editor axis display, e.g. Left/Up/Forward in UEFN. For positions, directions and offsets. */
+	Spatial,
+
+	/** Ignores the editor axis display and shows the stored components as-is. For colors, scales and other non-spatial data. */
+	NonSpatial
+};
+
 USTRUCT()
 struct FWidgetNamedInputValue
 {
@@ -170,7 +180,11 @@ struct FNiagaraInputParameterCustomization
 	// If set to true then values will not be updated while typing, only when committing the input field. This is useful for values that cause big downstream changes and computational overhead, like grid size or spawned particles. 
 	UPROPERTY(EditAnywhere, Category="Customization")
 	bool bBroadcastValueChangesOnCommitOnly = false;
-	
+
+	/** Whether the input follows the editor axis display, such as Left/Up/Forward (vector types only) */
+	UPROPERTY(EditAnywhere, Category="Customization")
+	ENiagaraVectorAxisDisplay VectorAxisDisplay = ENiagaraVectorAxisDisplay::Spatial;
+
 	/** If true then the input is also displayed and editable as a 3d widget in the viewport (vector and transform types only). */
 	//UPROPERTY(EditAnywhere, Category="Customization")
 	//bool bCreateViewPortEditWidget = false;

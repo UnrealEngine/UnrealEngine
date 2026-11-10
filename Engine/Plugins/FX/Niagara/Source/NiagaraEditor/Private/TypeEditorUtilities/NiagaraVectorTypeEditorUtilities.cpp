@@ -27,6 +27,8 @@ public:
 			.MinimumDesiredWidth(DefaultInputSize * InArgs._ComponentCount)
 			.MaximumDesiredWidth(DefaultInputSize * InArgs._ComponentCount));
 
+		bSpatialAxisDisplay = WidgetCustomization.VectorAxisDisplay == ENiagaraVectorAxisDisplay::Spatial;
+
 		ChildSlot
 		[
 			ConstructVectorWidget(InArgs._ComponentCount, DisplayUnit, WidgetCustomization)
@@ -42,7 +44,7 @@ protected:
 		static_assert(std::is_same_v<TVectorType, FVector3f> || std::is_same_v<TVectorType, FVector4f>, "ConvertValue only supports FVector3f and FVector4f");
 
 		const bool bUsingLuf = AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward;
-		if(!bUsingLuf)
+		if (!bUsingLuf || !bSpatialAxisDisplay)
 		{
 			return InVector;
 		}
@@ -56,6 +58,8 @@ protected:
 	virtual void SetValue(int32 Index, float Value) = 0;
 
 private:
+	bool bSpatialAxisDisplay = true;
+
 	typedef SNumericVectorInputBox<float, UE::Math::TVector2<float>, 2> SNumericVectorInputBox2;
 	typedef SNumericVectorInputBox<float, UE::Math::TVector<float>, 3> SNumericVectorInputBox3;
 	typedef SNumericVectorInputBox<float, UE::Math::TVector4<float>, 4> SNumericVectorInputBox4;
@@ -110,6 +114,25 @@ private:
 			.OnWCommitted(this, &SNiagaraVectorParameterEditorBase::ValueCommitted, 3);
 	}
 
+	template<typename TArguments>
+	void SetAxisDisplayArgs(TArguments& Args)
+	{
+		if (bSpatialAxisDisplay)
+		{
+			Args.Swizzle(AxisDisplayInfo::GetTransformAxisSwizzle())
+				.XDisplayName(AxisDisplayInfo::GetAxisDisplayName(EAxisList::Forward))
+				.YDisplayName(AxisDisplayInfo::GetAxisDisplayName(EAxisList::Left))
+				.ZDisplayName(AxisDisplayInfo::GetAxisDisplayName(EAxisList::Up));
+		}
+		else
+		{
+			const UEditorStyleSettings* StyleSettings = GetDefault<UEditorStyleSettings>();
+			Args.XColor(StyleSettings->XAxisColor)
+				.YColor(StyleSettings->YAxisColor)
+				.ZColor(StyleSettings->ZAxisColor);
+		}
+	}
+
 	TSharedRef<SWidget> ConstructVectorWidget(int32 ChannelCount, EUnit DisplayUnit, const FNiagaraInputParameterCustomization& WidgetCustomization)
 	{
 		if (ChannelCount == 2)
@@ -124,11 +147,7 @@ private:
 		{
 			SNumericVectorInputBox3::FArguments Vector3Args = CreateBaseArgs<SNumericVectorInputBox3::FArguments, FVector3f>(DisplayUnit, WidgetCustomization);
 			SetZArgs(Vector3Args);
-			Vector3Args
-				.Swizzle(AxisDisplayInfo::GetTransformAxisSwizzle())
-				.XDisplayName(AxisDisplayInfo::GetAxisDisplayName(EAxisList::Forward))
-				.YDisplayName(AxisDisplayInfo::GetAxisDisplayName(EAxisList::Left))
-				.ZDisplayName(AxisDisplayInfo::GetAxisDisplayName(EAxisList::Up));
+			SetAxisDisplayArgs(Vector3Args);
 			return SArgumentNew(Vector3Args, SNumericVectorInputBox3);
 		}
 		if (ChannelCount == 4)
@@ -136,11 +155,7 @@ private:
 			SNumericVectorInputBox4::FArguments Vector4Args = CreateBaseArgs<SNumericVectorInputBox4::FArguments, FVector4f>(DisplayUnit, WidgetCustomization);
 			SetZArgs(Vector4Args);
 			SetWArgs(Vector4Args);
-			Vector4Args
-				.Swizzle(AxisDisplayInfo::GetTransformAxisSwizzle())
-				.XDisplayName(AxisDisplayInfo::GetAxisDisplayName(EAxisList::Forward))
-				.YDisplayName(AxisDisplayInfo::GetAxisDisplayName(EAxisList::Left))
-				.ZDisplayName(AxisDisplayInfo::GetAxisDisplayName(EAxisList::Up));
+			SetAxisDisplayArgs(Vector4Args);
 			return SArgumentNew(Vector4Args, SNumericVectorInputBox4);
 		}
 		return SNullWidget::NullWidget;
@@ -291,6 +306,7 @@ protected:
 
 	virtual void SetValue(int32 Index, float Value) override
 	{
+		VectorValue = ConvertValue(VectorValue);
 		VectorValue[Index] = Value;
 		VectorValue = ConvertValue(VectorValue);
 	}
@@ -374,6 +390,7 @@ protected:
 
 	virtual void SetValue(int32 Index, float Value) override
 	{
+		VectorValue = ConvertValue(VectorValue);
 		VectorValue[Index] = Value;
 		VectorValue = ConvertValue(VectorValue);
 	}
