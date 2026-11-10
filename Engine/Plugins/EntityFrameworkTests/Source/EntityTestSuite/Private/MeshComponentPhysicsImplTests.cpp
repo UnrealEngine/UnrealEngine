@@ -15,6 +15,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopedCVar.h"
 #include "RigidBodyComponent.h"
+#include "SceneGraphMassCVarNames.h"
 #include "TransformEntityComponent.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
@@ -96,6 +97,7 @@ namespace FMeshComponentPhysicsImplTests
 	BEGIN_DEFINE_SPEC(FMeshComponentPhysicsImplSpec, "SceneGraph.MeshComponent.PhysicsImpl", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 		TUniquePtr<FEntityTestHelpers::FEntityTestContext> TestContext;
 		TUniquePtr<FScopedCVar<int32>> WorldDetailModeCVar;
+		TUniquePtr<FScopedCVar<bool>> MassRenderingCVar;
 		UWorld* World = nullptr;
 		verse::entity* Entity = nullptr;
 		verse::mesh_component* MeshComponent = nullptr;
@@ -194,6 +196,8 @@ namespace FMeshComponentPhysicsImplTests
 	{
 		BeforeEach([this]()
 		{
+			// These specs check the static mesh implementation, which a mesh_component only gets with Mass rendering off.
+			MassRenderingCVar = MakeUnique<FScopedCVar<bool>>(UE::SceneGraphConfig::MassRenderingEnabledCVarName, false);
 			TestContext = MakeUnique<FEntityTestHelpers::FEntityTestContext>(EWorldType::Game);
 			World = TestContext->TestWorld;
 			UE::SceneGraphUtil::SetIsTestingRuntimeFlow(true);
@@ -221,6 +225,7 @@ namespace FMeshComponentPhysicsImplTests
 			UE::SceneGraphUtil::SetIsTestingRuntimeFlow(false);
 			World = nullptr;
 			TestContext.Reset();
+			MassRenderingCVar.Reset();
 		});
 
 		Describe("Selection", [this]()

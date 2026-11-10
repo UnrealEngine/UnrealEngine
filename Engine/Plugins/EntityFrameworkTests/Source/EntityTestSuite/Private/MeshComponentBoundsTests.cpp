@@ -14,6 +14,7 @@
 #include "MeshEntityComponentImpl.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopedCVar.h"
+#include "SceneGraphMassCVarNames.h"
 #include "StaticMeshCompiler.h"
 #include "TransformEntityComponent.h"
 #include "UObject/UObjectGlobals.h"
@@ -26,6 +27,7 @@ namespace FMeshComponentBoundsTests
 		TUniquePtr<FEntityTestHelpers::FEntityTestContext> TestContext;
 		TUniquePtr<FEntityTestHelpers::FScopedAsyncStaticMeshCompilation> AsyncCompilation;
 		TUniquePtr<FScopedCVar<int32>> WorldDetailModeCVar;
+		TUniquePtr<FScopedCVar<bool>> MassRenderingCVar;
 		UWorld* World = nullptr;
 		UStaticMesh* Mesh = nullptr;
 		verse::entity* Entity = nullptr;
@@ -121,6 +123,8 @@ namespace FMeshComponentBoundsTests
 	{
 		BeforeEach([this]()
 		{
+			// These specs check the static mesh implementation, which a mesh_component only gets with Mass rendering off.
+			MassRenderingCVar = MakeUnique<FScopedCVar<bool>>(UE::SceneGraphConfig::MassRenderingEnabledCVarName, false);
 			// The specs below catch a rebuild in flight, which only exists while static mesh compilation is async.
 			AsyncCompilation = MakeUnique<FEntityTestHelpers::FScopedAsyncStaticMeshCompilation>();
 			TestContext = MakeUnique<FEntityTestHelpers::FEntityTestContext>(EWorldType::Game);
@@ -148,6 +152,7 @@ namespace FMeshComponentBoundsTests
 			TestContext.Reset();
 			WorldDetailModeCVar.Reset();
 			AsyncCompilation.Reset();
+			MassRenderingCVar.Reset();
 		});
 
 		Describe("OutOfWorldFallback", [this]()

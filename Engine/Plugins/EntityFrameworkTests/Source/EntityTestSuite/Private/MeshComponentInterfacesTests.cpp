@@ -15,6 +15,8 @@
 #include "MeshEntityComponent.h"
 #include "MeshEntityComponentImpl.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopedCVar.h"
+#include "SceneGraphMassCVarNames.h"
 #include "TransformEntityComponent.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -24,6 +26,7 @@ namespace FMeshComponentInterfacesTests
 {
 	BEGIN_DEFINE_SPEC(FMeshComponentInterfacesSpec, "SceneGraph.MeshComponent.Interfaces", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 		TUniquePtr<FEntityTestHelpers::FEntityTestContext> TestContext;
+		TUniquePtr<FScopedCVar<bool>> MassRenderingCVar;
 		UWorld* World = nullptr;
 		UStaticMesh* StaticMesh = nullptr;
 		USkeletalMesh* SkeletalMesh = nullptr;
@@ -80,6 +83,8 @@ namespace FMeshComponentInterfacesTests
 	{
 		BeforeEach([this]()
 		{
+			// The static mesh specs check the static mesh implementation, which a mesh_component only gets with Mass rendering off.
+			MassRenderingCVar = MakeUnique<FScopedCVar<bool>>(UE::SceneGraphConfig::MassRenderingEnabledCVarName, false);
 			TestContext = MakeUnique<FEntityTestHelpers::FEntityTestContext>(EWorldType::Game);
 			World = TestContext->TestWorld;
 			UE::SceneGraphUtil::SetIsTestingRuntimeFlow(true);
@@ -101,6 +106,7 @@ namespace FMeshComponentInterfacesTests
 			UE::SceneGraphUtil::SetIsTestingRuntimeFlow(false);
 			World = nullptr;
 			TestContext.Reset();
+			MassRenderingCVar.Reset();
 		});
 
 		Describe("StaticMesh", [this]()
