@@ -39,6 +39,10 @@ public:
 
 	static constexpr uint32 DefaultPartIdentifier = 0;						// Default part ID, used for elements that are not associated with any gizmo part
 
+	// Part ID filter value matching every element regardless of its own part ID. Used by GetClosestPointToRay when a
+	// hit owner group claims all of its sub-elements as belonging to a single part. Never a valid element part ID.
+	static constexpr uint32 MatchAnyPartIdentifier = MAX_uint32;
+
 	// 
 	// Render traversal state structure used to maintain the current render state while rendering.
 	// As the gizmo element hierarchy is traversed, current state is maintained and updated. 
@@ -152,6 +156,27 @@ public:
 		bool bIsSurfaceHit = false;
 	};
 
+	/** Contains the result of a GetClosestPointToRay query. */
+	struct FClosestPointOutput
+	{
+		/** Constructs a result for the given world-space point, measuring its distance to the query ray. */
+		FClosestPointOutput(const FVector& InWorldPoint, const FRay& InRay, const uint32 InPartIdentifier)
+			: WorldPoint(InWorldPoint)
+			, DistanceToRay(FVector::Distance(InWorldPoint, InRay.ClosestPoint(InWorldPoint)))
+			, PartIdentifier(InPartIdentifier)
+		{
+		}
+
+		/** The point on the element's hit locus closest to the query ray, in world space. */
+		FVector WorldPoint;
+
+		/** World-space distance between WorldPoint and the query ray. Used to choose between candidate elements. */
+		double DistanceToRay;
+
+		/** The part identifier of the element that produced WorldPoint. */
+		uint32 PartIdentifier;
+	};
+
 public:
 
 	// Render enabled visible element.
@@ -166,6 +191,14 @@ public:
 	// Line trace enabled hittable element.
 	UE_DEPRECATED(5.7, "Use the version of LineTrace that outputs FLineTraceOutput instead.")
 	INTERACTIVETOOLSFRAMEWORK_API virtual FInputRayHit LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection);
+
+	// Find the point on this element's hit locus that is closest to the given ray.
+	// Can be filtered to parts that match InPartIdFilter.
+	// Unset if this element is not currently hittable, does not match the filter, or has no closest-point math.
+	INTERACTIVETOOLSFRAMEWORK_API virtual TOptional<FClosestPointOutput> GetClosestPointToRay(
+		const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState,
+		const FRay& Ray,
+		uint32 InPartIdFilter);
 
 	// Set/get the visible bit in element state.
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetVisibleState(bool bVisible);

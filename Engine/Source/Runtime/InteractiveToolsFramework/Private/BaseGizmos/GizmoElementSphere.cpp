@@ -55,6 +55,26 @@ FInputRayHit UGizmoElementSphere::LineTrace(const UGizmoViewContext* ViewContext
 	return FInputRayHit();
 }
 
+TOptional<UGizmoElementBase::FClosestPointOutput> UGizmoElementSphere::GetClosestPointToRay(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FRay& Ray, uint32 InPartIdFilter)
+{
+	if (InPartIdFilter != MatchAnyPartIdentifier && PartIdentifier != InPartIdFilter)
+	{
+		return {};
+	}
+
+	FLineTraceTraversalState CurrentLineTraceState(LineTraceState);
+	if (!UpdateLineTraceState(ViewContext, Center, CurrentLineTraceState))
+	{
+		return {};
+	}
+
+	// LineTrace only measures the ray's distance to the center, so the center is exactly the point that
+	// determines whether this sphere is hit.
+	const FVector WorldPoint = CurrentLineTraceState.LocalToWorldTransform.GetLocation();
+
+	return FClosestPointOutput(WorldPoint, Ray, PartIdentifier);
+}
+
 void UGizmoElementSphere::SetCenter(const FVector& InCenter)
 {
 	Center = InCenter;

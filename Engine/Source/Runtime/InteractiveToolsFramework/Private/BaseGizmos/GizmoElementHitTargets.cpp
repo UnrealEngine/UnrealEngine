@@ -135,6 +135,33 @@ FInputRayHit UGizmoElementHitMultiTarget::IsHit(const FInputDeviceRay& ClickPos)
 	return FInputRayHit();
 }
 
+TOptional<FVector> UGizmoElementHitMultiTarget::GetClosestPointOnPart(const FRay& InWorldRay, uint32 InPartIdentifier) const
+{
+	if (!GizmoElement || !GizmoViewContext || !GizmoTransformProxy)
+	{
+		return {};
+	}
+
+	// Derived exactly as in IsHit, so that the returned point is expressed in the same space the hit test uses.
+	FTransform Transform = GizmoTransformProxy->GetTransform();
+	if (TransformAdjuster.IsValid())
+	{
+		Transform = TransformAdjuster->GetAdjustedComponentToWorld(*GizmoViewContext, Transform);
+	}
+
+	UGizmoElementBase::FLineTraceTraversalState LineTraceState;
+	LineTraceState.Initialize(GizmoViewContext, Transform);
+
+	const TOptional<UGizmoElementBase::FClosestPointOutput> ClosestPoint = GizmoElement->GetClosestPointToRay(GizmoViewContext, LineTraceState, InWorldRay, InPartIdentifier);
+
+	if (!ClosestPoint.IsSet())
+	{
+		return {};
+	}
+
+	return ClosestPoint->WorldPoint;
+}
+
 void UGizmoElementHitMultiTarget::UpdateHoverState(bool bInHovering, uint32 PartIdentifier)
 {
 	using namespace UE::InteractiveToolsFramework::Private::GizmoElementHitTargetLocals;

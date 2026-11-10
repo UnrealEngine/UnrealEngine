@@ -5,6 +5,7 @@
 #include "GizmoPrivateUtil.h"
 #include "BaseGizmos/GizmoRenderingUtil.h"
 #include "BaseGizmos/GizmoMath.h"
+#include "Distance/DistRay3Segment3.h"
 #include "DynamicMeshBuilder.h"
 #include "InputState.h"
 #include "Materials/MaterialInterface.h"
@@ -164,6 +165,30 @@ FInputRayHit UGizmoElementCone::LineTrace(const UGizmoViewContext* ViewContext, 
 	}
 
 	return FInputRayHit();
+}
+
+TOptional<UGizmoElementBase::FClosestPointOutput> UGizmoElementCone::GetClosestPointToRay(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FRay& Ray, uint32 InPartIdFilter)
+{
+	if (InPartIdFilter != MatchAnyPartIdentifier && PartIdentifier != InPartIdFilter)
+	{
+		return {};
+	}
+
+	FLineTraceTraversalState CurrentLineTraceState(LineTraceState);
+	if (!UpdateLineTraceState(ViewContext, Origin, CurrentLineTraceState))
+	{
+		return {};
+	}
+
+	// The cone's axis runs from its apex at the local origin along Direction. Any point on the axis is inside the
+	// cone, so the closest point on the axis segment is a reliable grab point regardless of which way it faces.
+	const FVector WorldApex = CurrentLineTraceState.LocalToWorldTransform.GetLocation();
+	const FVector WorldAxisEnd = CurrentLineTraceState.LocalToWorldTransform.TransformPosition(Direction * Height);
+
+	UE::Geometry::TDistRay3Segment3<double> AxisDistance(Ray, UE::Geometry::FSegment3d(WorldApex, WorldAxisEnd));
+	AxisDistance.ComputeResult();
+
+	return FClosestPointOutput(AxisDistance.SegmentClosestPoint, Ray, PartIdentifier);
 }
 
 void UGizmoElementCone::SetOrigin(const FVector& InOrigin)
