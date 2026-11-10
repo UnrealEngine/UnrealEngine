@@ -1482,8 +1482,8 @@ public:
 		return FakeTotalSize;
 	}
 
-	virtual void Seek(int64 InPos) 
-	{ 
+	virtual void Seek(int64 InPos) override
+	{
 		CurrentPos = InPos;
 	}
 
