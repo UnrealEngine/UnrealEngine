@@ -34,6 +34,8 @@
 #include "Windows/WindowsPlatformMisc.h"
 #include "Windows/WindowsPlatformProcess.h"
 #include "Windows/WindowsPlatformStackWalk.h"
+#include "Windows/WindowsPlatformDbgHelpPrivate.h"
+#include "Async/UniqueLock.h"
 #include <signal.h>
 
 #include "Windows/AllowWindowsPlatformTypes.h"
@@ -41,6 +43,7 @@ THIRD_PARTY_INCLUDES_START
 #include <strsafe.h>
 #include <dbghelp.h>
 #include <Shlwapi.h>
+#include <processsnapshot.h>
 #include <psapi.h>
 #include <tlhelp32.h>
 #include <shellapi.h>
@@ -121,6 +124,60 @@ constexpr double DefaultCrashHandlingTimeoutSecs = 60.0;
 
 namespace {
 
+	BOOL CALLBACK SnapshotMinidumpCallback(PVOID, const PMINIDUMP_CALLBACK_INPUT Input, PMINIDUMP_CALLBACK_OUTPUT Output)
+	{
+		if (Input->CallbackType == IsProcessSnapshotCallback)
+		{
+			Output->Status = S_FALSE;
+		}
+		return TRUE;
+	}
+
+	/**
+	 * Writes a minidump of the current process. Dumping the live process suspends every other thread and then loads each module through
+	 * the loader, which deadlocks if a suspended thread was inside it, so the dump is written from a snapshot, which only pauses the live
+	 * threads while it is taken. Full memory dumps are written live, since reading full memory from a snapshot is far slower.
+	 * A snapshot is only dumped while holding the DbgHelp lock, since other threads keep running during it and DbgHelp is single threaded.
+	 * @param bWaitForDbgHelpLock Whether to wait for the lock; if false and another thread holds it, the dump is written live, which suspends that thread.
+	 */
+	AUTORTFM_OPEN BOOL WriteCurrentProcessMinidump(HANDLE FileHandle, MINIDUMP_TYPE Type, PMINIDUMP_EXCEPTION_INFORMATION ExceptionParam, PMINIDUMP_USER_STREAM_INFORMATION UserStreamParam, bool bWaitForDbgHelpLock)
+	{
+		UE::TDynamicUniqueLock DbgHelpLock(GDbgHelpLock, UE::DeferLock);
+		if (bWaitForDbgHelpLock)
+		{
+			DbgHelpLock.Lock();
+		}
+		else
+		{
+			DbgHelpLock.TryLock();
+		}
+
+		if (DbgHelpLock.OwnsLock() && (Type & MiniDumpWithFullMemory) == 0)
+		{
+			HPSS Snapshot = nullptr;
+			// No handle capture: only full memory dumps include handle data, and those don't come through here. Snapshot allocations use
+			// VirtualAlloc, since the process heap may be corrupt or locked by another thread when crashing.
+			const PSS_CAPTURE_FLAGS Flags = PSS_CAPTURE_VA_CLONE | PSS_CAPTURE_THREADS | PSS_CAPTURE_THREAD_CONTEXT | PSS_CAPTURE_THREAD_CONTEXT_EXTENDED
+				| PSS_CREATE_BREAKAWAY | PSS_CREATE_BREAKAWAY_OPTIONAL | PSS_CREATE_RELEASE_SECTION | PSS_CREATE_USE_VM_ALLOCATIONS;
+			if (PssCaptureSnapshot(GetCurrentProcess(), Flags, CONTEXT_ALL, &Snapshot) == ERROR_SUCCESS)
+			{
+				MINIDUMP_CALLBACK_INFORMATION Callback = { SnapshotMinidumpCallback, nullptr };
+				const BOOL Result = MiniDumpWriteDump((HANDLE)Snapshot, GetCurrentProcessId(), FileHandle, Type, ExceptionParam, UserStreamParam, &Callback);
+				PssFreeSnapshot(GetCurrentProcess(), Snapshot);
+				if (Result)
+				{
+					return TRUE;
+				}
+
+				// Start over on the live process with an empty file
+				LARGE_INTEGER Zero = {};
+				SetFilePointerEx(FileHandle, Zero, nullptr, FILE_BEGIN);
+				SetEndOfFile(FileHandle);
+			}
+		}
+		return MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), FileHandle, Type, ExceptionParam, UserStreamParam, nullptr);
+	}
+
 	/**
 	 * Write a Windows minidump to disk
 	 * @param The Crash context with its data already serialized into its buffer
@@ -188,7 +245,9 @@ namespace {
 			}
 		}
 
-		const BOOL Result = MiniDumpWriteDump(Process, GetProcessId(Process), FileHandle, MinidumpType, ExceptionInfo ? &DumpExceptionInfo : NULL, &CrashContextStreamInformation, NULL);
+		const BOOL Result = bIsClientPointers
+			? MiniDumpWriteDump(Process, GetProcessId(Process), FileHandle, MinidumpType, ExceptionInfo ? &DumpExceptionInfo : NULL, &CrashContextStreamInformation, NULL)
+			: WriteCurrentProcessMinidump(FileHandle, MinidumpType, ExceptionInfo ? &DumpExceptionInfo : NULL, &CrashContextStreamInformation, /*bWaitForDbgHelpLock*/ true);
 		CloseHandle(FileHandle);
 
 		// A failed write leaves an empty or truncated file no tool can load; don't let it pollute the report.
@@ -257,7 +316,8 @@ namespace {
 				DumpExceptionInfo.ClientPointers = FALSE;
 
 				const MINIDUMP_TYPE MinidumpType = (MINIDUMP_TYPE)(MiniDumpWithThreadInfo | MiniDumpWithIndirectlyReferencedMemory);
-				const BOOL Result = MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), FileHandle, MinidumpType, &DumpExceptionInfo, NULL, NULL);
+				// Last resort: never wait on another thread for the lock, it may be stuck holding it.
+				const BOOL Result = WriteCurrentProcessMinidump(FileHandle, MinidumpType, &DumpExceptionInfo, NULL, /*bWaitForDbgHelpLock*/ false);
 				CloseHandle(FileHandle);
 
 				// A failed write leaves an empty or truncated file no tool can load; don't let it pollute the report.

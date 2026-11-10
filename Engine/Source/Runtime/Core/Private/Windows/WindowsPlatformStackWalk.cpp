@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Windows/WindowsPlatformStackWalk.h"
-#include "Async/RecursiveWordMutex.h"
+#include "Windows/WindowsPlatformDbgHelpPrivate.h"
 #include "Async/UniqueLock.h"
 #include "HAL/PlatformMemory.h"
 #include "HAL/PlatformMisc.h"
@@ -39,7 +39,7 @@ THIRD_PARTY_INCLUDES_END
 -----------------------------------------------------------------------------*/
 
 //@note Global lock as a tentative fix to narrow down UE-192420
-static UE::FRecursiveWordMutex GStackWalkingLock;
+UE::FRecursiveWordMutex GDbgHelpLock;
 
 // Set while a stack walk is in progress on the current thread. Without this guard,
 // a failure inside the stack walker can recurse until the stack is exhausted.
@@ -157,7 +157,7 @@ void FWindowsPlatformStackWalk::StackWalkAndDump( ANSICHAR* HumanReadableString,
 	}
 	TGuardValue<bool> ReentryGuard(GStackWalkInProgress, true);
 
-	UE::TUniqueLock GlobalLock(GStackWalkingLock);
+	UE::TUniqueLock GlobalLock(GDbgHelpLock);
 
 	InitStackWalking();
 
@@ -184,7 +184,7 @@ void FWindowsPlatformStackWalk::StackWalkAndDump( ANSICHAR* HumanReadableString,
 	}
 	TGuardValue<bool> ReentryGuard(GStackWalkInProgress, true);
 
-	UE::TUniqueLock GlobalLock(GStackWalkingLock);
+	UE::TUniqueLock GlobalLock(GDbgHelpLock);
 
 	InitStackWalking();
 	FGenericPlatformStackWalk::StackWalkAndDump(HumanReadableString, HumanReadableStringSize, ProgramCounter, Context);
@@ -198,7 +198,7 @@ TArray<FProgramCounterSymbolInfo> FWindowsPlatformStackWalk::GetStack(int32 Igno
 	}
 	TGuardValue<bool> ReentryGuard(GStackWalkInProgress, true);
 
-	UE::TUniqueLock GlobalLock(GStackWalkingLock);
+	UE::TUniqueLock GlobalLock(GDbgHelpLock);
 
 	InitStackWalking();
 
@@ -218,7 +218,7 @@ void FWindowsPlatformStackWalk::ThreadStackWalkAndDump(ANSICHAR* HumanReadableSt
 	}
 	TGuardValue<bool> ReentryGuard(GStackWalkInProgress, true);
 
-	UE::TUniqueLock GlobalLock(GStackWalkingLock);
+	UE::TUniqueLock GlobalLock(GDbgHelpLock);
 
 	InitStackWalking();
 	HANDLE ThreadHandle = OpenThread(THREAD_GET_CONTEXT | THREAD_SET_CONTEXT | THREAD_TERMINATE | THREAD_SUSPEND_RESUME, false, ThreadId);
@@ -352,7 +352,7 @@ void FWindowsPlatformStackWalk::CaptureStackTraceByProcess(uint64* OutBacktrace,
 
 uint32 FWindowsPlatformStackWalk::CaptureThreadStackBackTrace(uint64 ThreadId, uint64* BackTrace, uint32 MaxDepth, void* Context)
 {
-	UE::TUniqueLock GlobalLock(GStackWalkingLock);
+	UE::TUniqueLock GlobalLock(GDbgHelpLock);
 
 	if (BackTrace == nullptr || MaxDepth == 0)
 	{
@@ -493,7 +493,7 @@ void FWindowsPlatformStackWalk::ProgramCounterToSymbolInfo( uint64 ProgramCounte
 
 void FWindowsPlatformStackWalk::EnumerateSymbolInfosForProgramCounter(uint64 ProgramCounter, bool bIncludeInlineFrames, TFunctionRef<void (FProgramCounterSymbolInfo& OutSymbolInfo)> Callback)
 {
-	UE::TUniqueLock GlobalLock(GStackWalkingLock);
+	UE::TUniqueLock GlobalLock(GDbgHelpLock);
 
 	// Initialize stack walking as it loads up symbol information which we require.
 	InitStackWalking();
@@ -764,7 +764,7 @@ void LoadSymbolsForModule(HMODULE ModuleHandle, const FString& RemoteStorage)
 		SearchPathList.Append(RemoteStorage);
 	}
 
-	UE::TUniqueLock GlobalLock(GStackWalkingLock);
+	UE::TUniqueLock GlobalLock(GDbgHelpLock);
 
 	SymSetSearchPathW(ProcessHandle, *SearchPathList);
 
@@ -813,7 +813,7 @@ void LoadSymbolsForProcessModules(const FString &RemoteStorage)
 
 void LoadSymbolsForModuleByAddress(uint64 Address, const FString& RemoteStorage, bool bShouldReloadModuleMissingDebugSymbols)
 {
-	UE::TUniqueLock GlobalLock(GStackWalkingLock);
+	UE::TUniqueLock GlobalLock(GDbgHelpLock);
 
 	HMODULE ModuleHandle = NULL;
 
@@ -861,7 +861,7 @@ int32 FWindowsPlatformStackWalk::GetProcessModuleCount()
 
 int32 FWindowsPlatformStackWalk::GetProcessModuleSignatures(FStackWalkModuleInfo *ModuleSignatures, const int32 ModuleSignaturesSize)
 {
-	UE::TUniqueLock GlobalLock(GStackWalkingLock);
+	UE::TUniqueLock GlobalLock(GDbgHelpLock);
 
 	FPlatformStackWalk::InitStackWalking();
 
@@ -1051,7 +1051,7 @@ FString GetSymbolSearchPath()
  */
 bool FWindowsPlatformStackWalk::InitStackWalkingInternal(void* Process, bool bForceReinitOnProcessMismatch)
 {
-	UE::TUniqueLock GlobalLock(GStackWalkingLock);
+	UE::TUniqueLock GlobalLock(GDbgHelpLock);
 
 	if (GStackWalkingInitialized)
 	{
@@ -1211,7 +1211,7 @@ void FWindowsPlatformStackWalk::RegisterOnModulesChanged()
 
 bool FWindowsPlatformStackWalk::GetFunctionDefinitionLocation(const FString& FunctionSymbolName, const FString& FunctionModuleName, FString& OutPathname, uint32& OutLineNumber, uint32& OutColumnNumber)
 {
-	UE::TUniqueLock GlobalLock(GStackWalkingLock);
+	UE::TUniqueLock GlobalLock(GDbgHelpLock);
 
 #if ON_DEMAND_SYMBOL_LOADING
 	bool bShouldReloadModuleMissingDebugSymbols = !FPlatformProperties::IsMonolithicBuild() && !FunctionModuleName.IsEmpty();
