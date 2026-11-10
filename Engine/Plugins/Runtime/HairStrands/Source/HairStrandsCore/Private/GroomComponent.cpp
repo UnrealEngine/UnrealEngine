@@ -3008,6 +3008,10 @@ void UGroomComponent::InitResources(bool bIsBindingReloading)
 
 		const FName OwnerName = GroomAsset->GetAssetPathName();
 
+		// No RBF samples (e.g. NumInterpolationPoints == 0): RBF has nothing to interpolate and its weight buffers are not allocated
+		const FHairStrandsRestRootResource* SimRootResources = LocalBindingAsset && LocalBindingAsset->GetHairGroupResources().IsValidIndex(GroupIt) ? LocalBindingAsset->GetHairGroupResources()[GroupIt].SimRootResources : nullptr;
+		const bool bHasRBFSamples = SimRootResources && SimRootResources->HasAnyRBFSamples();
+
 		// Initialize LOD screen size & visibility
 		bool bNeedStrandsData = false;
 		{
@@ -3037,7 +3041,7 @@ void UGroomComponent::InitResources(bool bIsBindingReloading)
 				// * Global deformation are allowed only with 'Skinning' binding type
 				const EHairGeometryType GeometryType = ToHairGeometryType(GetEffectiveGeometryType(GroomAsset->GetGeometryType(GroupIt, LODIt), bUseCards, ShaderPlatform));
 				const bool LODSimulation = IsSimulationEnable(GroupIt, LODIt);
-				const bool LODGlobalInterpolation = LocalBindingAsset && BindingType == EHairBindingType::Skinning && GroomAsset->IsGlobalInterpolationEnable(GroupIt, LODIt);
+				const bool LODGlobalInterpolation = LocalBindingAsset && BindingType == EHairBindingType::Skinning && GroomAsset->IsGlobalInterpolationEnable(GroupIt, LODIt) && bHasRBFSamples;
 				bNeedStrandsData = bNeedStrandsData || GeometryType == EHairGeometryType::Strands;
 
 				CPULODScreenSize.Add(LODSettings.ScreenSize);
@@ -3125,7 +3129,7 @@ void UGroomComponent::InitResources(bool bIsBindingReloading)
 			// Initialize the simulation and the global deformation to its default behavior by setting it with LODIndex = -1
 			const int32 LODIndex = -1;
 			HairGroupInstance->Guides.bIsSimulationEnable = IsSimulationEnable(GroupIt,LODIndex);
-			HairGroupInstance->Guides.bHasGlobalInterpolation = LocalBindingAsset && GroomAsset->IsGlobalInterpolationEnable(GroupIt,LODIndex);
+			HairGroupInstance->Guides.bHasGlobalInterpolation = LocalBindingAsset && GroomAsset->IsGlobalInterpolationEnable(GroupIt,LODIndex) && bHasRBFSamples;
 			HairGroupInstance->Guides.bIsDeformationEnable = IsDeformationEnable(GroupIt);
 			HairGroupInstance->Guides.bIsSimulationCacheEnable = HairGroupInstance->HairGroupPublicData->bIsSimulationCacheEnable;
 		}

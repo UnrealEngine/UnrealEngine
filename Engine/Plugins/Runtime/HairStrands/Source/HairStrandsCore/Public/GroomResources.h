@@ -505,8 +505,22 @@ struct FHairStrandsRestRootResource
 	const FHairStrandsLODRestRootResource* GetLOD(int32 InMeshLODIndex) const { check(LODs.IsValidIndex(InMeshLODIndex)); return LODs[InMeshLODIndex]; }
 
 	uint32 GetLODCount() const { return LODs.Num(); }
+
+	// Read from the bulk header, so valid before the LOD data is streamed in
+	bool HasAnyRBFSamples() const
+	{
+		for (const FHairStrandsLODRestRootResource* LOD : LODs)
+		{
+			if (LOD && LOD->GetBulkData().Header.SampleCount > 0)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	uint32 GetRootCount() const
-	{ 
+	{
 		// Find the first valid root count and return that
 		for (const FHairStrandsLODRestRootResource* LOD : LODs)
 		{

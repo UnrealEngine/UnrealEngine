@@ -537,7 +537,14 @@ void FNDIHairStrandsData::Update(
 
 		const bool bHasValidBindingAsset = (Interface->IsComponentValid() && Interface->SourceComponent->BindingAsset && GroomAsset);
 
-		GlobalInterpolation = bHasValidBindingAsset ? GroomAsset->IsGlobalInterpolationEnable(InData.GroupIndex, InData.LODIndex) : false;
+		GlobalInterpolation = false;
+		// GetHairGroupResources() blocks on an async binding build, so skip while compiling
+		const UGroomBindingAsset* Binding = bHasValidBindingAsset ? Interface->SourceComponent->BindingAsset.Get() : nullptr;
+		if (Binding && !Binding->IsCompiling() && GroomAsset->IsGlobalInterpolationEnable(InData.GroupIndex, InData.LODIndex))
+		{
+			const UGroomBindingAsset::FHairGroupResources& BindingResources = Binding->GetHairGroupResources();
+			GlobalInterpolation = BindingResources.IsValidIndex(InData.GroupIndex) && BindingResources[InData.GroupIndex].SimRootResources && BindingResources[InData.GroupIndex].SimRootResources->HasAnyRBFSamples();
+		}
 		bSkinningTransfer = bHasValidBindingAsset ?
 			(Interface->SourceComponent->BindingAsset->GetSourceSkeletalMesh() && Interface->SourceComponent->BindingAsset->GetTargetSkeletalMesh() &&
 			 Interface->SourceComponent->BindingAsset->GetSourceSkeletalMesh() != Interface->SourceComponent->BindingAsset->GetTargetSkeletalMesh()) : false;
@@ -3565,7 +3572,8 @@ void UNiagaraDataInterfaceHairStrands::SetShaderParameters(const FNiagaraDataInt
 
 		// Projection Buffers
 		const bool bHasSkinnedInterpolation = InstanceRDG.IsRootValid();
-		const EHairSimulationInterpolationMode InterpolationModeValue = bHasSkinnedInterpolation ? (ProxyData->GlobalInterpolation ?
+		const bool bHasGlobalInterpolation = ProxyData->GlobalInterpolation && InstanceRDG.SampleCount;
+		const EHairSimulationInterpolationMode InterpolationModeValue = bHasSkinnedInterpolation ? (bHasGlobalInterpolation ?
 			EHairSimulationInterpolationMode::RBF : EHairSimulationInterpolationMode::Skinned) : EHairSimulationInterpolationMode::Rigid;
 
 		// Simulation setup (we update the rest configuration based on the deformed positions 

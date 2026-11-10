@@ -1978,6 +1978,11 @@ enum class EHairCardsSimulationType
 
 uint32 GetHairCardsInterpolationType();
 
+static bool HasRBFSamples(const FHairStrandsRestRootResource* In, int32 MeshLODIndex)
+{
+	return In && In->IsValid(MeshLODIndex) && In->GetLOD(MeshLODIndex)->SampleCount > 0;
+}
+
 static void RunHairStrandsInterpolation_Cards(
 	FRDGBuilder& GraphBuilder,
 	FSceneInterface* Scene,
@@ -2070,7 +2075,8 @@ static void RunHairStrandsInterpolation_Cards(
 					{
 						case 0 : InstanceData.CardsSimulationType = EHairCardsSimulationType::None; break;
 						case 1 : InstanceData.CardsSimulationType = EHairCardsSimulationType::Guide; break;
-						case 2 : InstanceData.CardsSimulationType = EHairCardsSimulationType::RBF;  break;
+						// RBF samples are per skel. mesh LOD and can be 0 at the current one. Guide deformation needs the skinning resources.
+						case 2 : InstanceData.CardsSimulationType = HasRBFSamples(Instance->Guides.RestRootResource, InstanceData.MeshLODIndex) ? EHairCardsSimulationType::RBF : (InstanceData.bHasSkinning ? EHairCardsSimulationType::Guide : EHairCardsSimulationType::None); break;
 					}
 				}
 

@@ -503,6 +503,14 @@ void InternalAddHairRBFInterpolationPass(
 	AddCopyBufferPass(GraphBuilder, DeformedPositionBuffer_Prev.Buffer, DeformedPositionBuffer_Curr.Buffer);
 
 	FHairStrandsLODRestRootResource& RestLODData = *RestRootResources->GetLOD(MeshLODIndex);
+
+	// No RBF samples at this skel. mesh LOD: sample/weight buffers are not allocated, but the shader always reads the polynomial weights. Hold the last pose.
+	if (RestLODData.SampleCount == 0)
+	{
+		GraphBuilder.UseExternalAccessMode({ DeformedPositionBuffer_Curr.Buffer, DeformedPositionBuffer_Prev.Buffer }, ERHIAccess::SRVMask);
+		return;
+	}
+
 	FHairStrandsLODDeformedRootResource& DeformedLODData = *DeformedRootResources->GetLOD(MeshLODIndex);
 	FHairMeshesInterpolateCS::FParameters* Parameters = GraphBuilder.AllocParameters<FHairMeshesInterpolateCS::FParameters>();
 	
