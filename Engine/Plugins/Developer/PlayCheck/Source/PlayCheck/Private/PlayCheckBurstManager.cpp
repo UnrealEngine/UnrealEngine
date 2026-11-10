@@ -2302,6 +2302,50 @@ uint64 FPlayCheckBurstManager::Postprocess(const FString& CaptureDir, const FPla
 		// Return 0 rather than throw, for the same reason as the gate above: callers treat a 0 token
 		// as a failure and report OutError.
 		OutError = TEXT("its manifest.json is missing or malformed (see LogPlayCheck above)");
+		// A run killed mid-capture has no manifest, but its fragmented partial mp4s may still play: name them.
+		// Without a manifest the tag comes from the layout, <tag>/<run>[/client_<N>], since a tag may itself hold ".partial.".
+		FString RunDir = FPaths::ConvertRelativePathToFull(CaptureDir);
+		FPaths::NormalizeDirectoryName(RunDir);
+		if (FPaths::GetCleanFilename(RunDir).StartsWith(TEXT("client_")))
+		{
+			RunDir = FPaths::GetPath(RunDir);
+		}
+		const FString RunTag = ParsedTag.IsEmpty() ? FPaths::GetCleanFilename(FPaths::GetPath(RunDir)) : ParsedTag;
+		const FString CombinedTag = FPaths::GetBaseFilename(PlayCheckCombinedMp4Filename);
+		// Only the run folder and its client folders: a tag folder of many runs must not be walked here.
+		TArray<FString> ClientDirNames;
+		IFileManager::Get().FindFiles(ClientDirNames, *(CaptureDir / TEXT("client_*")), false, true);
+		TArray<FString> PartialMp4Paths;
+		auto AddPartials = [&PartialMp4Paths, &RunTag, &CombinedTag](const FString& Dir, const bool bAcceptCombined)
+		{
+			TArray<FString> Filenames;
+			IFileManager::Get().FindFiles(Filenames, *(Dir / TEXT("*.mp4")), true, false);
+			for (const FString& Filename : Filenames)
+			{
+				if (IsPlayCheckPartialMp4Filename(Filename, RunTag) || (bAcceptCombined && IsPlayCheckPartialMp4Filename(Filename, CombinedTag)))
+				{
+					PartialMp4Paths.Add(Dir / Filename);
+				}
+			}
+		};
+		// combined.mp4 exists only at the root of a run that filmed several players.
+		AddPartials(CaptureDir, !ClientDirNames.IsEmpty());
+		for (const FString& ClientDirName : ClientDirNames)
+		{
+			AddPartials(CaptureDir / ClientDirName, false);
+		}
+		if (!PartialMp4Paths.IsEmpty())
+		{
+			PartialMp4Paths.Sort();
+			TArray<FString> DescribedPaths;
+			for (const FString& PartialMp4Path : PartialMp4Paths)
+			{
+				DescribedPaths.Add(FString::Printf(TEXT("%s (%s)"), *PartialMp4Path, DescribePlayCheckMp4Contents(ReadPlayCheckMp4Contents(PartialMp4Path))));
+			}
+			OutError += FString::Printf(
+				TEXT("; it holds the mp4 of a recording or encode that was never published, e.g. one a crash cut short: %s"),
+				*FString::Join(DescribedPaths, TEXT(", ")));
+		}
 		UE_LOGF(LogPlayCheck, Error,
 			"FPlayCheckBurstManager::Postprocess: manifest.json missing or malformed in %ls",
 			*CaptureDir);
@@ -3226,6 +3270,30 @@ void FPlayCheckBurstManager::Tick(const float /*DeltaTime*/)
 			if (!bMp4OnDisk)
 			{
 				Mp4StatusDuringRun = TEXT("skipped:realtime_mp4_missing");
+				// Its partial files are not the run's mp4, but may be all that is left of the footage.
+				TArray<FString> PartialFilenames;
+				IFileManager::Get().FindFiles(PartialFilenames, *(PipelineClient().OutputDirectory / TEXT("*.mp4")), true, false);
+				PartialFilenames.Sort();
+				TArray<FString> DescribedPartials;
+				for (const FString& PartialFilename : PartialFilenames)
+				{
+					if (!IsPlayCheckPartialMp4Filename(PartialFilename, ActiveTag))
+					{
+						continue;
+					}
+					const FString PartialPath = PipelineClient().OutputDirectory / PartialFilename;
+					const EPlayCheckMp4Contents Contents = ReadPlayCheckMp4Contents(PartialPath);
+					if (Contents != EPlayCheckMp4Contents::NoFrame && Contents != EPlayCheckMp4Contents::Unreadable)
+					{
+						DescribedPartials.Add(FString::Printf(TEXT("%s (%s)"), *PartialPath, DescribePlayCheckMp4Contents(Contents)));
+					}
+				}
+				if (!DescribedPartials.IsEmpty())
+				{
+					UE_LOGF(LogPlayCheck, Warning,
+						"FPlayCheckBurstManager: backfill of a realtime run -- its mp4 %ls is missing, but recordings never published (cut short by a crash, or a Finalize or move that failed) hold footage: %ls (token %llu)",
+						*RealtimeMp4Path, *FString::Join(DescribedPartials, TEXT(", ")), ActiveRunToken);
+				}
 			}
 			else if (ReloadedFilmedMp4.Mp4Status.IsEmpty())
 			{
@@ -3291,6 +3359,7 @@ void FPlayCheckBurstManager::Tick(const float /*DeltaTime*/)
 		if (Outcome.bSuccess)
 		{
 			Mp4StatusDuringRun = TEXT("ok");
+			Mp4NoteDuringRun = Outcome.Note;
 			UE_LOGF(LogPlayCheck, Log,
 				"FPlayCheckBurstManager: mp4 written -- %d frames at %dx%d in %.2f s off the game thread (token %llu): %ls",
 				Outcome.FramesWritten, Outcome.EncodedWidth, Outcome.EncodedHeight, Outcome.Seconds, ActiveRunToken,
@@ -3299,7 +3368,7 @@ void FPlayCheckBurstManager::Tick(const float /*DeltaTime*/)
 		else
 		{
 			Mp4StatusDuringRun = TEXT("failed");
-			Mp4ErrorDuringRun = Outcome.Error;
+			Mp4ErrorDuringRun = Outcome.Note.IsEmpty() ? Outcome.Error : Outcome.Error + TEXT("; ") + Outcome.Note;
 			UE_LOGF(LogPlayCheck, Warning,
 				"FPlayCheckBurstManager: mp4 encode failed after %d of %d frames (%.2f s, token %llu) -- soft-fail; PNGs and contact sheets still landed: %ls",
 				Outcome.FramesWritten, Mp4Encode->FrameCount, Outcome.Seconds, ActiveRunToken, *Outcome.Error);
@@ -3565,7 +3634,8 @@ uint64 FPlayCheckBurstManager::AbortActiveRun(const TCHAR* const Reason, const F
 			// mp4_size describes.
 			PipelineClient().Mp4Size = Outcome.bSuccess ? FIntPoint(Outcome.EncodedWidth, Outcome.EncodedHeight) : FIntPoint::ZeroValue;
 			Mp4StatusDuringRun = Outcome.bSuccess ? TEXT("ok") : TEXT("failed");
-			Mp4ErrorDuringRun = Outcome.bSuccess ? FString() : Outcome.Error;
+			Mp4ErrorDuringRun = Outcome.bSuccess ? FString() : (Outcome.Note.IsEmpty() ? Outcome.Error : Outcome.Error + TEXT("; ") + Outcome.Note);
+			Mp4NoteDuringRun = Outcome.bSuccess ? Outcome.Note : FString();
 			if (FilmedClients.Num() > 1)
 			{
 				// This client's encode finished; the clients after it never ran their passes, so the run
@@ -6621,12 +6691,9 @@ bool FPlayCheckBurstManager::WriteManifestV2()
 	// all and the realtime path.
 	//
 	// The realtime path publishes the absence form rather than a number of its own on purpose. Its
-	// recorder forces a keyframe on the first encoded frame, after any skipped frame and every
-	// RecordFps ENCODED frames, and an encoded frame is not a source frame: the cadence drifts
-	// whenever the editor cannot reach the target rate, and a measured 159-frame realtime clip at a
-	// nominal thirty frames a second carried keyframes about every one and three-quarter seconds. A
-	// number in this key on that path would be a different unit wearing the same name. A Realtime
-	// run's mp4_frames.jsonl marks each keyframe instead.
+	// recorder forces a keyframe on the first encoded frame, after any skipped frame and about once a
+	// second of wall clock. A number in this key on that path would be a different unit wearing the
+	// same name. A Realtime run's mp4_frames.jsonl marks each keyframe instead.
 	const bool bKeyframeIntervalIsInSourceFrames =
 		Mp4CodecLabelOverride.IsEmpty()
 		&& bMp4EncodeAttempted
@@ -6641,9 +6708,8 @@ bool FPlayCheckBurstManager::WriteManifestV2()
 		JsonObj->SetField(TEXT("mp4_keyframe_interval_frames"), MakeShared<FJsonValueNull>());
 	}
 
-	// Realtime: the wall clock (FPlatformTime::Seconds) of the first frame this client's encoder was fed, its mp4's
-	// first sample, which places the mp4 beside another client's on one timeline. Null on the screenshot paths and
-	// when no frame was encoded; a backfill republishes the filmed value.
+	// Realtime: the wall clock of this client's mp4's first sample (FPlayCheckRealtimeRecorder::GetFirstEncodedFrameWallClock).
+	// Null on the screenshot paths and when no frame was encoded; a backfill republishes the filmed value.
 	const TSharedPtr<FJsonValue> ReloadedFirstFrameWallClock = bBackfillRun && ReloadedManifestRoot.IsValid()
 		? ReloadedManifestRoot->TryGetField(TEXT("realtime_first_frame_wall_clock"))
 		: nullptr;
@@ -7494,7 +7560,7 @@ struct FPlayCheckCrossClientInputClient
 	// Fixed and Dilation: every delivered frame, stamped by now, by engine_frame ascending.
 	TArray<TPair<int64, FString>> FramePathsByEngineFrame;
 	FIntPoint FrameSize = FIntPoint::ZeroValue;
-	// Realtime: the client's NVENC mp4 when it is "ok", and the wall clock of its first encoded frame.
+	// Realtime: the client's NVENC mp4 when it is "ok", and the wall clock of its first sample.
 	FString Mp4Path;
 	double FirstFrameWallClock = -1.0;
 };
@@ -7875,7 +7941,7 @@ struct FPlayCheckCombinedStream
 };
 
 // <run>/combined.mp4 from a Realtime run's per-client NVENC mp4s, decoded through Media Foundation on this worker
-// and re-tiled on the wall clock: each client's mp4 starts at its first encoded frame's wall clock, offset from the
+// and re-tiled on the wall clock: each client's mp4 starts at its first sample's wall clock, offset from the
 // earliest client's, and every output frame from the earliest first frame to the latest last frame shows each
 // client's latest frame at or before that moment (black before its first; a client with no mp4 stays black). The
 // decoders, like the encoder, live and die on this one thread.
@@ -8395,7 +8461,7 @@ void FPlayCheckBurstManager::StopRealtimeRecorder(FPlayCheckFilmedClient& Filmed
 	FilmedClient.FrameSize = Recorder.GetFrameSize();
 	FilmedClient.Mp4Size = FilmedClient.RealtimeMp4Status == TEXT("ok") ? Recorder.GetEncodeSize() : FIntPoint::ZeroValue;
 	UE_LOGF(LogPlayCheck, Log,
-		"FPlayCheckBurstManager: realtime recorder for player %d stopped -- %d stills at %dx%d (%ls), mp4_status=%ls at %dx%d, first encoded frame at %.6f, encoder %ls (token %llu)",
+		"FPlayCheckBurstManager: realtime recorder for player %d stopped -- %d stills at %dx%d (%ls), mp4_status=%ls at %dx%d, mp4's first sample at %.6f, encoder %ls (token %llu)",
 		FilmedClient.Player.Number, FilmedClient.DeliveredFrameCount, FilmedClient.FrameSize.X, FilmedClient.FrameSize.Y, *FilmedClient.FrameSource,
 		*FilmedClient.RealtimeMp4Status, FilmedClient.Mp4Size.X, FilmedClient.Mp4Size.Y, FilmedClient.RealtimeFirstFrameWallClock,
 		FilmedClient.bRealtimeEncoderFailedToOpen ? TEXT("refused to open") : TEXT("opened or never asked"), ActiveRunToken);

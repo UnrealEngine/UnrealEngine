@@ -30,7 +30,7 @@ public:
 	int32 GetWidth() const { return Width; }
 	int32 GetHeight() const { return Height; }
 
-	// The duration the container declares, in seconds; 0 when it declares none.
+	// Seconds; a fragmented mp4's runs to the end of its last complete fragment, else the container's (0 if none).
 	double GetDurationSeconds() const { return DurationSeconds; }
 
 	// The next frame, GetWidth() x GetHeight() top-down BGRA, and its presentation time in seconds. At the end of
@@ -43,6 +43,8 @@ public:
 private:
 	// Reads the reader's current output type: buffer size, default stride and display aperture.
 	bool ReadCurrentFormat(FString& OutError);
+	// So every frame keeps its own time; warns once when it cannot.
+	void DisableFrameRateConversion();
 	bool HoldsResources() const;
 
 	FString Path;
@@ -60,6 +62,7 @@ private:
 	bool bOpen = false;
 	bool bComInitialized = false;
 	bool bMediaFoundationStarted = false;
+	bool bWarnedFrameRateConversion = false;
 
 	struct FImpl;
 	TUniquePtr<FImpl> Impl;

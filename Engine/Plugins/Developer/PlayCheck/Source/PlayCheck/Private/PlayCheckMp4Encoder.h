@@ -12,16 +12,43 @@ struct FPlayCheckMp4EncodeOutcome
 	bool bSuccess = false;
 	bool bCancelled = false;
 	FString Error;
+	// ClaimPlayCheckPartialPath's note on an earlier run's partial file.
+	FString Note;
 	int32 FramesWritten = 0;
 	int32 EncodedWidth = 0;
 	int32 EncodedHeight = 0;
 	double Seconds = 0.0;
 };
 
-// Whether Media Foundation's DLLs load, checked once. They are delay-loaded so that the module still loads
+// Whether Media Foundation's DLLs load from System32, checked once. They are delay-loaded so that the module still loads
 // where they are absent (Windows N editions, Server without the Media Foundation feature); every Media
 // Foundation call must be behind this.
 bool IsPlayCheckMediaFoundationAvailable();
+
+// What the mp4 at Path holds, read from its top-level boxes.
+enum class EPlayCheckMp4Contents : uint8
+{
+	// Missing, or held open for writing.
+	Unreadable,
+	// No sample data: empty or header only.
+	NoFrame,
+	// Sample data in neither a fragment nor a moov-indexed file, as a regular mp4 cut short leaves it: footage players may not open.
+	Unindexed,
+	// Fragments but no mfra index, as a crash leaves it: plays up to about where it was cut, even within the first fragment.
+	Fragments,
+	// Finished: fragmented with its mfra index, or a regular mp4.
+	Complete,
+};
+EPlayCheckMp4Contents ReadPlayCheckMp4Contents(const FString& Path);
+const TCHAR* DescribePlayCheckMp4Contents(EPlayCheckMp4Contents Contents);
+
+// The new partial path for AbsoluteMp4Path, normally <name>.partial.mp4. An earlier run's file there is deleted if it
+// holds no frame, else moved aside to <name>.partial.<date-time>.mp4 without retrying; one that cannot be read, deleted
+// or moved stays, and the new file gets a timestamped name instead. OutNote says what was kept; logged as OwnerName.
+FString ClaimPlayCheckPartialPath(const FString& AbsoluteMp4Path, const TCHAR* OwnerName, FString& OutNote);
+// Whether Filename is one of Tag's partial files as ClaimPlayCheckPartialPath names them, and not a published mp4 whose tag
+// happens to contain ".partial.".
+bool IsPlayCheckPartialMp4Filename(const FString& Filename, const FString& Tag);
 
 #if PLATFORM_WINDOWS
 // The system's description of a COM or Media Foundation HRESULT, for the encoder's and decoder's errors.
@@ -32,7 +59,8 @@ FString GetPlayCheckComErrorMessage(const int32 Result);
 // IMFSinkWriter, using the Microsoft software H.264 encoder (no hardware transform, so no GPU-vendor
 // dependency). Frames are timestamped at a fixed rate. An odd source side is padded by one repeated
 // edge pixel, so every source pixel is encoded exactly; a source larger than the encoder's maximum is
-// scaled down uniformly to fit.
+// scaled down uniformly to fit. The container is a fragmented mp4, a fragment per keyframe interval, so a
+// process killed mid-encode leaves a partial file that plays up to its last complete fragment.
 //
 // COM and the sink writer are used from ONE thread: the thread that calls Initialize must make every
 // later call. WriteFrame, Finalize and the release behind Abandon assert it. Windows-only; elsewhere
@@ -52,7 +80,7 @@ public:
 	FPlayCheckMp4Encoder(const FPlayCheckMp4Encoder&) = delete;
 	FPlayCheckMp4Encoder& operator=(const FPlayCheckMp4Encoder&) = delete;
 
-	// Creates the writer on <name>.partial.mp4 beside AbsoluteMp4Path; a file already at AbsoluteMp4Path
+	// Creates the writer on a partial file beside AbsoluteMp4Path (ClaimPlayCheckPartialPath); a file already at AbsoluteMp4Path
 	// is not touched until Finalize replaces it. False, with LastError set, on any failure; the caller
 	// then calls Abandon.
 	bool Initialize(const FString& AbsoluteMp4Path, const int32 SourceWidth, const int32 SourceHeight, const int32 Fps,
@@ -69,9 +97,10 @@ public:
 	bool Finalize();
 
 	// Releases everything without finalizing and deletes the partial file, unless Finalize completed
-	// the container. A file at AbsoluteMp4Path is left as it was.
+	// the container. A file at AbsoluteMp4Path, or a partial file an earlier run left, is left as it was.
 	void Abandon();
 
+	const FString& GetPartialNote() const { return PartialNote; }
 	int32 GetEncodedWidth() const { return EncodedWidth; }
 	int32 GetEncodedHeight() const { return EncodedHeight; }
 	int32 GetFramesWritten() const { return FramesWritten; }
@@ -82,7 +111,9 @@ private:
 	bool HoldsResources() const;
 
 	FString OutputPath;
+	// Set only once this encoder created the file, so it never deletes one an earlier run left.
 	FString PartialPath;
+	FString PartialNote;
 	FString LastError;
 	FString RateControlModeName;
 	int32 SourceWidth = 0;

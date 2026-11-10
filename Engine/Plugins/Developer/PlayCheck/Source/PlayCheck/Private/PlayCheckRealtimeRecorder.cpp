@@ -290,6 +290,14 @@ void FPlayCheckRealtimeRecorder::HarvestReadyReadbacks_RenderThread()
 	}
 }
 
+bool FPlayCheckRealtimeRecorder::IsKeyframeDue(const int32 FramesEncodedBefore, const double NowSeconds, const double PreviousKeyframeSeconds,
+	const double FrameInterval)
+{
+	// By wall clock, so a slow editor's fragments (what a crash loses) stay about a second long. Half a frame early, so
+	// on-time frames keep a keyframe every RecordFps frames.
+	return FramesEncodedBefore == 0 || NowSeconds - PreviousKeyframeSeconds >= KeyframeIntervalSeconds - 0.5 * FrameInterval;
+}
+
 void FPlayCheckRealtimeRecorder::EncodeAndDrain_RenderThread(FRHITexture* BackBuffer, double NowSeconds)
 {
 	// Wall-clock throttle so we feed the encoder at ~RecordFps regardless of the present rate.
@@ -365,10 +373,9 @@ void FPlayCheckRealtimeRecorder::EncodeAndDrain_RenderThread(FRHITexture* BackBu
 	bool bBackBufferMoved = false;
 	if (bCanEncode && EncodeTexture.IsValid())
 	{
-		// Counted on ENCODED frames, and forced after any skip: the first frame back from a resize would
+		// Forced after any skip too: the first frame back from a resize would
 		// otherwise be predicted from a reference up to a second older than the last frame encoded.
-		const bool bForceKeyframe = EncodedFrameCount == 0 || bEncodeSkippedSinceLastFrame
-			|| (EncodedFrameCount % FMath::Max(1, Options.RecordFps) == 0);
+		const bool bForceKeyframe = IsKeyframeDue(EncodedFrameCount, NowSeconds, LastForcedKeyframeSeconds, FrameInterval) || bEncodeSkippedSinceLastFrame;
 		++EncodedFrameCount;
 		bEncodeSkippedSinceLastFrame = false;
 
@@ -385,6 +392,11 @@ void FPlayCheckRealtimeRecorder::EncodeAndDrain_RenderThread(FRHITexture* BackBu
 		const double EncodeTimestampSeconds = NowSeconds - StartSeconds;
 		if (Encoder->SendFrame(EncodeTexture, EncodeTimestampSeconds, bForceKeyframe))
 		{
+			// Only once taken: a refused forced keyframe is forced again on the next frame.
+			if (bForceKeyframe)
+			{
+				LastForcedKeyframeSeconds = NowSeconds;
+			}
 			EngineFrameByEncodeTimestampMs.Add(static_cast<uint32>(EncodeTimestampSeconds * 1000),
 				FSentFrame{ static_cast<int64>(GFrameCounterRenderThread), NowSeconds });
 		}
@@ -631,7 +643,7 @@ void FPlayCheckRealtimeRecorder::EncodeRenderTarget_RenderThread(FRHITexture* co
 
 	if (bEncoderOpen)
 	{
-		const bool bForceKeyframe = EncodedFrameCount == 0 || (EncodedFrameCount % FMath::Max(1, Options.RecordFps) == 0);
+		const bool bForceKeyframe = IsKeyframeDue(EncodedFrameCount, NowSeconds, LastForcedKeyframeSeconds, FrameInterval);
 		++EncodedFrameCount;
 		if (FirstEncodedFrameWallClock < 0.0)
 		{
@@ -640,6 +652,11 @@ void FPlayCheckRealtimeRecorder::EncodeRenderTarget_RenderThread(FRHITexture* co
 		const double EncodeTimestampSeconds = NowSeconds - StartSeconds;
 		if (Encoder->SendFrame(CompositeTexture, EncodeTimestampSeconds, bForceKeyframe))
 		{
+			// Only once taken: a refused forced keyframe is forced again on the next frame.
+			if (bForceKeyframe)
+			{
+				LastForcedKeyframeSeconds = NowSeconds;
+			}
 			EngineFrameByEncodeTimestampMs.Add(static_cast<uint32>(EncodeTimestampSeconds * 1000),
 				FSentFrame{ static_cast<int64>(GFrameCounterRenderThread), NowSeconds });
 		}
@@ -878,26 +895,37 @@ void FPlayCheckRealtimeRecorder::QueueEncodedPackets_RenderThread(const TArray<F
 	}
 }
 
-void FPlayCheckRealtimeRecorder::WriteHeldPacket(const int64 NextTimestampHns)
+void FPlayCheckRealtimeRecorder::WritePacket(const FEncodedPacket& Packet)
 {
 	check(IsInGameThread());
-	check(HeldPacket.IsSet() && Muxer.IsValid());
-	FEncodedPacket& Packet = HeldPacket.GetValue();
-	// A sample lasts until the next one starts. NVENC emits no B-frames, so the next timestamp is
-	// never earlier; the last packet, with no next one, lasts one frame at RecordFps.
-	const int64 DefaultDurationHns = static_cast<int64>(1.0e7 / FMath::Max(1, Options.RecordFps));
-	const int64 DurationHns = NextTimestampHns > Packet.TimestampHns ? NextTimestampHns - Packet.TimestampHns : DefaultDurationHns;
+	check(Muxer.IsValid());
+	// The muxer times each frame by the next one's timestamp, so this is only the last frame's duration.
+	const int64 DurationHns = static_cast<int64>(1.0e7 / FMath::Max(1, Options.RecordFps));
 	++MuxedPacketCount;
-	if (!Muxer->WriteFrame(Packet.Data.GetData(), Packet.Data.Num(), Packet.TimestampHns, DurationHns, Packet.bKeyframe))
+	int64 WrittenTimestampHns = Packet.TimestampHns;
+	switch (Muxer->WriteFrame(Packet.Data.GetData(), Packet.Data.Num(), Packet.TimestampHns, DurationHns, Packet.bKeyframe, &WrittenTimestampHns))
 	{
+	case EPlayCheckMp4MuxWrite::Written:
+	{
+		if (Mp4TimeOriginHns < 0)
+		{
+			Mp4TimeOriginHns = WrittenTimestampHns;
+		}
+		const int64 TimeHns = WrittenTimestampHns - Mp4TimeOriginHns;
+		if (!MuxedFrames.IsEmpty())
+		{
+			MuxedFrames.Last().DurationHns = TimeHns - MuxedFrames.Last().TimeHns;
+		}
+		MuxedFrames.Add(FPlayCheckMuxedFrame{ TimeHns, DurationHns, Packet.bKeyframe, Packet.EngineFrame, Packet.PresentWallClockSeconds });
+		break;
+	}
+	case EPlayCheckMp4MuxWrite::SkippedBeforeKeyframe:
+		++PreKeyframeMuxSkippedCount;
+		break;
+	case EPlayCheckMp4MuxWrite::Failed:
 		++FailedMuxedPacketCount;
+		break;
 	}
-	else
-	{
-		LastMp4EngineFrame = FMath::Max(LastMp4EngineFrame, Packet.EngineFrame);
-		MuxedFrames.Add(FPlayCheckMuxedFrame{ Packet.TimestampHns, DurationHns, Packet.bKeyframe, Packet.EngineFrame, Packet.PresentWallClockSeconds });
-	}
-	HeldPacket.Reset();
 }
 
 void FPlayCheckRealtimeRecorder::CopyToEncodeTexture_RenderThread(FRHITexture* Source, const FIntPoint& CaptureMin)
@@ -1146,11 +1174,7 @@ void FPlayCheckRealtimeRecorder::WritePendingPackets()
 
 		if (Muxer.IsValid())
 		{
-			if (HeldPacket.IsSet())
-			{
-				WriteHeldPacket(Packet.TimestampHns);
-			}
-			HeldPacket = MoveTemp(Packet);
+			WritePacket(Packet);
 		}
 	}
 }
@@ -1252,16 +1276,65 @@ void FPlayCheckRealtimeRecorder::Stop()
 	// Drain everything remaining to disk / mp4 on the game thread.
 	Pump();
 	HarvestPngWrites(/*bWait=*/true);
-	if (HeldPacket.IsSet())
-	{
-		WriteHeldPacket(/*NextTimestampHns=*/0);
-	}
+	FinishMp4(bEncoderWasOpen);
 
+	EncodeTexture.SafeRelease();
+	Encoder.Reset();
+
+	UE_LOGF(LogPlayCheck, Log,
+		"FPlayCheckRealtimeRecorder::Stop: tag=%ls source=%ls frame_size=%dx%d delivered_frames=%d failed_png_writes=%d dropped_stills=%d fed_frames=%d encoded_frames=%d size_skipped=%d before_input_display=%d muxed_packets=%d before_keyframe=%d failed=%d encoder_dropped=%d encoder_dropped_at_end=%d encoder_fence_timeouts=%d mp4_status=%ls%ls%ls",
+		*ActiveTag, Options.bFilmRenderTarget ? TEXT("render_target") : TEXT("backbuffer"), DeliveredFrameSize.X, DeliveredFrameSize.Y, DeliveredFrameFilenames.Num(), FailedPngWriteCount, DroppedStillCount, FedFrameCount, EncodedFrameCount, SizeSkippedFrameCount,
+		BeforeFirstFrameSkippedCount, MuxedPacketCount, PreKeyframeMuxSkippedCount, FailedMuxedPacketCount, EncoderDroppedFrameCount, EncoderTailDroppedFrameCount, EncoderFenceTimeoutCount, *Mp4Status,
+		Mp4Error.IsEmpty() ? TEXT("") : TEXT(" -- "), *Mp4Error);
+	if (EncoderDroppedFrameCount > 0)
+	{
+		UE_LOGF(LogPlayCheck, Warning,
+			"FPlayCheckRealtimeRecorder: the encoder refused or returned no packet for %d of the %d frames sent to it, %d of them after the last frame the mp4 holds (tag %ls) -- the mp4 lacks them all. In its mp4_frames.jsonl, when one is written, a drop between two frames shows as a gap in mp4_time_seconds and one before the first as a later first wall_clock_time; one after the last leaves no trace there, only a clip that ends sooner",
+			EncoderDroppedFrameCount, EncodedFrameCount, EncoderTailDroppedFrameCount, *ActiveTag);
+	}
+}
+
+void FPlayCheckRealtimeRecorder::FinishMp4(const bool bEncoderWasOpen)
+{
+	check(IsInGameThread());
 	if (Muxer.IsValid() && Muxer->IsInitialized())
 	{
-		if (!Muxer->Finalize())
+		const bool bFinalized = Muxer->Finalize();
+		// The file holds exactly the first GetFramesWritten() frames MuxedFrames lists; every other packet failed.
+		const int32 FramesInMp4 = FMath::Min(Muxer->GetFramesWritten(), MuxedFrames.Num());
+		MuxedFrames.SetNum(FramesInMp4);
+		FailedMuxedPacketCount = MuxedPacketCount - PreKeyframeMuxSkippedCount - FramesInMp4;
+		for (const FPlayCheckMuxedFrame& MuxedFrame : MuxedFrames)
 		{
-			Mp4Error = TEXT("the realtime mp4 muxer failed to finalize the container or move it into place; FPlayCheckMp4Muxer's error in LogPlayCheck says which, and where a finished one was kept");
+			LastMp4EngineFrame = FMath::Max(LastMp4EngineFrame, MuxedFrame.EngineFrame);
+		}
+		if (!bFinalized)
+		{
+			const FString PartialFilename = FPaths::GetCleanFilename(Muxer->GetPartialPath());
+			if (Muxer->IsContainerComplete())
+			{
+				Mp4Error = FString::Printf(TEXT("the realtime mp4 is complete but could not be moved over %s; the whole recording is kept at %s"),
+					*FPaths::GetCleanFilename(Mp4AbsolutePath), *PartialFilename);
+			}
+			else if (MuxedFrames.IsEmpty())
+			{
+				Mp4Error = FString::Printf(TEXT("no encoded packet reached the realtime mp4 (%d of %d came before the first keyframe and %d failed to write)"),
+					PreKeyframeMuxSkippedCount, MuxedPacketCount, FailedMuxedPacketCount);
+			}
+			else if (FailedMuxedPacketCount > 0)
+			{
+				Mp4Error = FString::Printf(TEXT("%d of %d encoded packets failed to write to the realtime mp4, so it was not published; %s is kept, and is %s"),
+					FailedMuxedPacketCount, MuxedPacketCount, *PartialFilename, DescribePlayCheckMp4Contents(ReadPlayCheckMp4Contents(Muxer->GetPartialPath())));
+			}
+			else
+			{
+				Mp4Error = FString::Printf(TEXT("the realtime mp4 muxer failed to finalize the container (FPlayCheckMp4Muxer's error is in LogPlayCheck); %s is kept, and is %s"),
+					*PartialFilename, DescribePlayCheckMp4Contents(ReadPlayCheckMp4Contents(Muxer->GetPartialPath())));
+			}
+			if (!Muxer->GetPartialNote().IsEmpty())
+			{
+				Mp4Error += TEXT("; ") + Muxer->GetPartialNote();
+			}
 		}
 		else
 		{
@@ -1270,20 +1343,41 @@ void FPlayCheckRealtimeRecorder::Stop()
 				Mp4Error = FString::Printf(TEXT("%d of %d encoded packets failed to write to the mp4, so it is missing frames"),
 					FailedMuxedPacketCount, MuxedPacketCount);
 			}
+			// Notes, not failures: none costs the frames around it.
+			TArray<FString> Notes;
 			if (SizeSkippedFrameCount > 0)
 			{
-				// The file plays, holding the last frame before the resize over the gap or ending there, so on its own it
-				// stays "ok": a resize must not cost the footage around it. An mp4 failed for another reason says it too.
-				const FString SkippedNote = FString::Printf(
+				// The file plays, holding the last frame before the resize over the gap or ending there.
+				Notes.Add(FString::Printf(
 					TEXT("%d of %d frames were not encoded because the capture region changed size from the %dx%d NVENC opened at, so the mp4 is missing that footage; the stills cover it"),
-					SizeSkippedFrameCount, EncodedFrameCount + SizeSkippedFrameCount, EncodeWidth, EncodeHeight);
+					SizeSkippedFrameCount, EncodedFrameCount + SizeSkippedFrameCount, EncodeWidth, EncodeHeight));
+			}
+			if (PreKeyframeMuxSkippedCount > 0)
+			{
+				Notes.Add(FString::Printf(
+					TEXT("the first %d encoded packets came before any keyframe, which they need to be decoded, so the mp4 starts at the first keyframe after them"),
+					PreKeyframeMuxSkippedCount));
+			}
+			if (Muxer->GetFramesRetimed() > 0)
+			{
+				Notes.Add(FString::Printf(
+					TEXT("%d frames came no later than the frame before them and were moved 1 ms after it, as mp4_frames.jsonl lists them"),
+					Muxer->GetFramesRetimed()));
+			}
+			if (!Muxer->GetPartialNote().IsEmpty())
+			{
+				Notes.Add(Muxer->GetPartialNote());
+			}
+			if (!Notes.IsEmpty())
+			{
+				const FString JoinedNotes = FString::Join(Notes, TEXT("; "));
 				if (Mp4Error.IsEmpty())
 				{
-					Mp4Note = SkippedNote;
+					Mp4Note = JoinedNotes;
 				}
 				else
 				{
-					Mp4Error += TEXT("; ") + SkippedNote;
+					Mp4Error += TEXT("; ") + JoinedNotes;
 				}
 			}
 		}
@@ -1311,21 +1405,39 @@ void FPlayCheckRealtimeRecorder::Stop()
 	}
 	Muxer.Reset();
 
-	EncodeTexture.SafeRelease();
-	Encoder.Reset();
-
-	UE_LOGF(LogPlayCheck, Log,
-		"FPlayCheckRealtimeRecorder::Stop: tag=%ls source=%ls frame_size=%dx%d delivered_frames=%d failed_png_writes=%d dropped_stills=%d fed_frames=%d encoded_frames=%d size_skipped=%d before_input_display=%d muxed_packets=%d failed=%d encoder_dropped=%d encoder_dropped_at_end=%d encoder_fence_timeouts=%d mp4_status=%ls%ls%ls",
-		*ActiveTag, Options.bFilmRenderTarget ? TEXT("render_target") : TEXT("backbuffer"), DeliveredFrameSize.X, DeliveredFrameSize.Y, DeliveredFrameFilenames.Num(), FailedPngWriteCount, DroppedStillCount, FedFrameCount, EncodedFrameCount, SizeSkippedFrameCount,
-		BeforeFirstFrameSkippedCount, MuxedPacketCount, FailedMuxedPacketCount, EncoderDroppedFrameCount, EncoderTailDroppedFrameCount, EncoderFenceTimeoutCount, *Mp4Status,
-		Mp4Error.IsEmpty() ? TEXT("") : TEXT(" -- "), *Mp4Error);
-	if (EncoderDroppedFrameCount > 0)
+	// StartSeconds was written on the render thread; Stop's flushes order this read after that write.
+	if (!MuxedFrames.IsEmpty())
 	{
-		UE_LOGF(LogPlayCheck, Warning,
-			"FPlayCheckRealtimeRecorder: the encoder refused or returned no packet for %d of the %d frames sent to it, %d of them after the last frame the mp4 holds (tag %ls) -- the mp4 lacks them all. In its mp4_frames.jsonl, when one is written, a drop between two frames shows as a gap in mp4_time_seconds and one before the first as a later first time; one after the last leaves no trace there, only a clip that ends sooner",
-			EncoderDroppedFrameCount, EncodedFrameCount, EncoderTailDroppedFrameCount, *ActiveTag);
+		Mp4FirstSampleWallClock = StartSeconds + static_cast<double>(Mp4TimeOriginHns) / 1.0e7;
 	}
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+void FPlayCheckRealtimeRecorder::MuxPacketsForTest(const FString& Mp4Path, const int32 Width, const int32 Height, const double InStartSeconds,
+	const TArray<FTestPacket>& Packets)
+{
+	check(IsInGameThread() && !bRecording && !Encoder.IsValid() && !Muxer.IsValid());
+	Mp4AbsolutePath = Mp4Path;
+	StartSeconds = InStartSeconds;
+	{
+		FScopeLock Lock(&QueueCS);
+		for (const FTestPacket& TestPacket : Packets)
+		{
+			FEncodedPacket& Packet = EncodedPacketQueue.AddDefaulted_GetRef();
+			Packet.Data = TestPacket.Data;
+			Packet.TimestampHns = TestPacket.TimestampHns;
+			Packet.EngineFrame = TestPacket.EngineFrame;
+			Packet.PresentWallClockSeconds = InStartSeconds + static_cast<double>(TestPacket.TimestampHns) / 1.0e7;
+			Packet.Width = Width;
+			Packet.Height = Height;
+			Packet.bKeyframe = TestPacket.bKeyframe;
+		}
+	}
+	EncodedFrameCount = Packets.Num();
+	WritePendingPackets();
+	FinishMp4(/*bEncoderWasOpen=*/true);
+}
+#endif
 
 FString FPlayCheckRealtimeRecorder::GetMp4Path() const
 {

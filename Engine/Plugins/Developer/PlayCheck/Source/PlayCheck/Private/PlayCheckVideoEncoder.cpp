@@ -469,6 +469,8 @@ bool FPlayCheckVideoEncoder::Open(const FPlayCheckVideoEncoderConfig& InConfig)
 	MinimalConfig.MaxBitrate = InConfig.MaxBitrate;
 	FVideoEncoderConfigH264 H264Config;
 	FAVExtension::TransformConfig<FVideoEncoderConfigH264, FVideoEncoderConfig>(H264Config, MinimalConfig);
+	// Every IDR carries its SPS and PPS, so the mp4 can start at any keyframe, not only the session's first.
+	H264Config.RepeatSPSPPS = true;
 
 	Impl->Child = FVideoEncoder::Create<FVideoResourceRHI>(FAVDevice::GetHardwareDevice(), H264Config);
 	if (!Impl->Child.IsValid() || !Impl->Child->IsOpen())

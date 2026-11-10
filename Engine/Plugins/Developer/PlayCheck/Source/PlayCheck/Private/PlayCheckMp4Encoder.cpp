@@ -9,7 +9,9 @@
 #include "HAL/PlatformTLS.h"
 #include "HAL/Event.h"
 #include "ImageCore.h"
+#include "Misc/DateTime.h"
 #include "Misc/Paths.h"
+#include "Serialization/Archive.h"
 #include "Tasks/Task.h"
 
 // Deletes Path, read-only or not, when it exists, logging why and whether it went. True when no file
@@ -30,27 +32,189 @@ static bool DeletePlayCheckEncoderFile(const FString& Path, const TCHAR* const W
 	return false;
 }
 
-bool IsPlayCheckMediaFoundationAvailable()
+EPlayCheckMp4Contents ReadPlayCheckMp4Contents(const FString& Path)
 {
-	static const bool bAvailable = []()
+	// Without FILEREAD_AllowWrite, a file still being written fails to open and reads as Unreadable.
+	const TUniquePtr<FArchive> File(IFileManager::Get().CreateFileReader(*Path, FILEREAD_Silent));
+	if (!File.IsValid())
 	{
-#if PLATFORM_WINDOWS
-		for (const TCHAR* const DllName : { TEXT("mfplat.dll"), TEXT("mfreadwrite.dll") })
+		return EPlayCheckMp4Contents::Unreadable;
+	}
+	const auto ReadBigEndian = [](const uint8* const Bytes, const int32 Count)
+	{
+		uint64 Value = 0;
+		for (int32 Index = 0; Index < Count; ++Index)
 		{
-			if (FPlatformProcess::GetDllHandle(DllName) == nullptr)
-			{
-				UE_LOGF(LogPlayCheck, Warning,
-					"PlayCheck: %ls did not load, so Media Foundation is not installed and no mp4 can be written (Windows N needs the Media Feature Pack; Windows Server the Media Foundation feature). PNG frames, sheets and manifests still work.",
-					DllName);
-				return false;
-			}
+			Value = (Value << 8) | Bytes[Index];
 		}
-		return true;
-#else
+		return Value;
+	};
+	const auto FourCC = [](const ANSICHAR (&Name)[5])
+	{
+		return (static_cast<uint32>(Name[0]) << 24) | (static_cast<uint32>(Name[1]) << 16) | (static_cast<uint32>(Name[2]) << 8) | static_cast<uint32>(Name[3]);
+	};
+	// Any moof is footage: Media Foundation decodes the whole samples of a cut mdat. So is any byte of a top-level mdat, even
+	// with no index to play it by. The file is finished when its last box is mfra.
+	const int64 FileSize = File->TotalSize();
+	bool bFragmentHeader = false;
+	int32 WholeFragments = 0;
+	bool bIndex = false;
+	bool bData = false;
+	bool bAfterFragmentHeader = false;
+	bool bLastBoxIsFragmentIndex = false;
+	int64 Offset = 0;
+	while (Offset + 8 <= FileSize)
+	{
+		uint8 Header[16];
+		const int32 HeaderBytes = static_cast<int32>(FMath::Min<int64>(UE_ARRAY_COUNT(Header), FileSize - Offset));
+		File->Seek(Offset);
+		File->Serialize(Header, HeaderBytes);
+		if (File->IsError())
+		{
+			return EPlayCheckMp4Contents::Unreadable;
+		}
+		const uint32 Type = static_cast<uint32>(ReadBigEndian(Header + 4, 4));
+		uint64 Size = ReadBigEndian(Header, 4);
+		uint64 HeaderSize = 8;
+		if (Size == 1)
+		{
+			if (HeaderBytes < 16)
+			{
+				break;
+			}
+			Size = ReadBigEndian(Header + 8, 8);
+			HeaderSize = 16;
+		}
+		else if (Size == 0)
+		{
+			Size = static_cast<uint64>(FileSize - Offset);
+		}
+		const bool bTopLevelData = Type == FourCC("mdat") && !bAfterFragmentHeader;
+		if (Size < HeaderSize || Size > static_cast<uint64>(FileSize - Offset))
+		{
+			bData |= bTopLevelData && FileSize - Offset > static_cast<int64>(HeaderSize);
+			break;
+		}
+		if (Type == FourCC("mdat"))
+		{
+			WholeFragments += bAfterFragmentHeader;
+			bData |= bTopLevelData && Size > HeaderSize;
+		}
+		bIndex |= Type == FourCC("moov");
+		bAfterFragmentHeader = Type == FourCC("moof");
+		bFragmentHeader |= bAfterFragmentHeader;
+		bLastBoxIsFragmentIndex = Type == FourCC("mfra");
+		Offset += static_cast<int64>(Size);
+	}
+	if (bFragmentHeader)
+	{
+		return WholeFragments > 0 && bLastBoxIsFragmentIndex && Offset == FileSize ? EPlayCheckMp4Contents::Complete : EPlayCheckMp4Contents::Fragments;
+	}
+	if (!bData)
+	{
+		return EPlayCheckMp4Contents::NoFrame;
+	}
+	return bIndex ? EPlayCheckMp4Contents::Complete : EPlayCheckMp4Contents::Unindexed;
+}
+
+const TCHAR* DescribePlayCheckMp4Contents(const EPlayCheckMp4Contents Contents)
+{
+	switch (Contents)
+	{
+	case EPlayCheckMp4Contents::Complete:
+		return TEXT("a finished container, which plays whole");
+	case EPlayCheckMp4Contents::Fragments:
+		return TEXT("unfinished, and plays up to about where it was cut short");
+	case EPlayCheckMp4Contents::NoFrame:
+		return TEXT("holds no frame, so it plays nothing");
+	case EPlayCheckMp4Contents::Unindexed:
+		return TEXT("holds frames but no index, so players may not open it");
+	case EPlayCheckMp4Contents::Unreadable:
+	default:
+		return TEXT("could not be read (it may still be open for writing)");
+	}
+}
+
+bool IsPlayCheckPartialMp4Filename(const FString& Filename, const FString& Tag)
+{
+	const FString Prefix = Tag + TEXT(".partial");
+	if (Tag.IsEmpty() || !Filename.StartsWith(Prefix) || !Filename.EndsWith(TEXT(".mp4")))
+	{
 		return false;
-#endif
-	}();
-	return bAvailable;
+	}
+	// ".mp4", or ".<YYYYMMDD-HHMMSS>[-n].mp4" as ClaimPlayCheckPartialPath names them.
+	const FString Rest = Filename.Mid(Prefix.Len(), Filename.Len() - Prefix.Len() - 4);
+	if (Rest.IsEmpty())
+	{
+		return true;
+	}
+	if (Rest.Len() < 16 || Rest[0] != TEXT('.') || Rest[9] != TEXT('-') || (Rest.Len() > 16 && (Rest.Len() < 18 || Rest[16] != TEXT('-'))))
+	{
+		return false;
+	}
+	for (int32 Index = 1; Index < Rest.Len(); ++Index)
+	{
+		if (Index != 9 && Index != 16 && !FChar::IsDigit(Rest[Index]))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+FString ClaimPlayCheckPartialPath(const FString& AbsoluteMp4Path, const TCHAR* const OwnerName, FString& OutNote)
+{
+	OutNote.Reset();
+	IFileManager& FileManager = IFileManager::Get();
+	const FString Stem = FPaths::GetPath(AbsoluteMp4Path) / FPaths::GetBaseFilename(AbsoluteMp4Path) + TEXT(".partial");
+	const FString PartialPath = Stem + TEXT(".mp4");
+	if (!FileManager.FileExists(*PartialPath))
+	{
+		return PartialPath;
+	}
+	// Local time, as the run folders are named.
+	const auto FreePathAt = [&FileManager, &Stem](const FDateTime When)
+	{
+		const FString TimedStem = Stem + TEXT(".") + When.ToString(TEXT("%Y%m%d-%H%M%S"));
+		FString Path = TimedStem + TEXT(".mp4");
+		for (int32 Suffix = 2; FileManager.FileExists(*Path); ++Suffix)
+		{
+			Path = FString::Printf(TEXT("%s-%d.mp4"), *TimedStem, Suffix);
+		}
+		return Path;
+	};
+
+	const EPlayCheckMp4Contents Contents = ReadPlayCheckMp4Contents(PartialPath);
+	const TCHAR* LeftBecause = TEXT("it could not be read: another recording or encode may still be writing it");
+	if (Contents == EPlayCheckMp4Contents::NoFrame)
+	{
+		const int64 StaleBytes = FileManager.FileSize(*PartialPath);
+		if (FileManager.Delete(*PartialPath, false, true, true))
+		{
+			UE_LOGF(LogPlayCheck, Log, "%ls: deleted %ls, left by an earlier run, which holds no frame (%lld bytes)", OwnerName, *PartialPath, StaleBytes);
+			return PartialPath;
+		}
+		LeftBecause = TEXT("it holds no frame but could not be deleted");
+	}
+	else if (Contents != EPlayCheckMp4Contents::Unreadable)
+	{
+		// GetTimeStamp is UTC.
+		const FString AsidePath = FreePathAt(FileManager.GetTimeStamp(*PartialPath) + (FDateTime::Now() - FDateTime::UtcNow()));
+		// No retry: a player holding the file would block the caller for the whole retry window.
+		if (FileManager.Move(*AsidePath, *PartialPath, false, true, false, true))
+		{
+			OutNote = FString::Printf(TEXT("an earlier run left %s, which is %s; it was moved aside to %s"),
+				*FPaths::GetCleanFilename(PartialPath), DescribePlayCheckMp4Contents(Contents), *FPaths::GetCleanFilename(AsidePath));
+			UE_LOGF(LogPlayCheck, Warning, "%ls: %ls", OwnerName, *OutNote);
+			return PartialPath;
+		}
+		LeftBecause = TEXT("it holds footage but could not be moved aside (it may be open in a player)");
+	}
+	const FString FreePath = FreePathAt(FDateTime::Now());
+	OutNote = FString::Printf(TEXT("an earlier run's %s was left as it was, because %s; this one was written as %s"),
+		*FPaths::GetCleanFilename(PartialPath), LeftBecause, *FPaths::GetCleanFilename(FreePath));
+	UE_LOGF(LogPlayCheck, Warning, "%ls: %ls", OwnerName, *OutNote);
+	return FreePath;
 }
 
 #if PLATFORM_WINDOWS
@@ -66,6 +230,26 @@ THIRD_PARTY_INCLUDES_START
 #include <mfreadwrite.h>
 #include <codecapi.h>
 THIRD_PARTY_INCLUDES_END
+
+bool IsPlayCheckMediaFoundationAvailable()
+{
+	static const bool bAvailable = []()
+	{
+		// System32 only, never the working or application directory; the delay-load stubs then bind to these.
+		for (const TCHAR* const DllName : { TEXT("mfplat.dll"), TEXT("mfreadwrite.dll"), TEXT("mf.dll") })
+		{
+			if (::LoadLibraryExW(DllName, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32) == nullptr)
+			{
+				UE_LOGF(LogPlayCheck, Warning,
+					"PlayCheck: %ls did not load from the system directory (error %u), so Media Foundation is not installed and no mp4 can be written (Windows N needs the Media Feature Pack; Windows Server the Media Foundation feature). PNG frames, sheets and manifests still work.",
+					DllName, static_cast<uint32>(::GetLastError()));
+				return false;
+			}
+		}
+		return true;
+	}();
+	return bAvailable;
+}
 
 FString GetPlayCheckComErrorMessage(const int32 Result)
 {
@@ -106,6 +290,8 @@ namespace
 
 struct FPlayCheckMp4Encoder::FImpl
 {
+	TRefCountPtr<IMFByteStream> ByteStream;
+	TRefCountPtr<IMFMediaSink> Sink;
 	TRefCountPtr<IMFSinkWriter> Writer;
 };
 
@@ -146,7 +332,7 @@ bool FPlayCheckMp4Encoder::Initialize(const FString& AbsoluteMp4Path, const int3
 
 	if (!IsPlayCheckMediaFoundationAvailable())
 	{
-		LastError = TEXT("Media Foundation is not installed on this machine (mfplat.dll or mfreadwrite.dll did not load)");
+		LastError = TEXT("Media Foundation is not installed on this machine (mfplat.dll, mfreadwrite.dll or mf.dll did not load)");
 		UE_LOGF(LogPlayCheck, Error, "FPlayCheckMp4Encoder: %ls", *LastError);
 		return false;
 	}
@@ -195,36 +381,11 @@ bool FPlayCheckMp4Encoder::Initialize(const FString& AbsoluteMp4Path, const int3
 	}
 
 	// Written beside the output and moved over it only once finalized, so a cancelled or failed encode
-	// never costs the mp4 already there. It keeps the .mp4 extension, which is what makes the sink
-	// writer choose the MPEG-4 container.
-	PartialPath = FPaths::GetPath(OutputPath) / FPaths::GetBaseFilename(OutputPath) + TEXT(".partial.mp4");
-	IFileManager& FileManager = IFileManager::Get();
-	// Said aloud: a partial left here may be a finished encode whose final move failed, kept as the only
-	// copy of its footage, and this encode is about to replace it.
-	if (FileManager.FileSize(*PartialPath) > 0)
-	{
-		UE_LOGF(LogPlayCheck, Warning,
-			"FPlayCheckMp4Encoder: replacing %ls, left by an earlier encode (a finished one whose move failed is kept there)",
-			*PartialPath);
-	}
-	if (!DeletePlayCheckEncoderFile(PartialPath, TEXT("a partial file left by an earlier encode")))
-	{
-		LastError = FString::Printf(TEXT("could not delete the stale partial file at %s"), *PartialPath);
-		UE_LOGF(LogPlayCheck, Error, "FPlayCheckMp4Encoder: %ls", *LastError);
-		return false;
-	}
-	FileManager.MakeDirectory(*FPaths::GetPath(OutputPath), true);
+	// never costs the mp4 already there.
+	const FString NewPartialPath = ClaimPlayCheckPartialPath(OutputPath, TEXT("FPlayCheckMp4Encoder"), PartialNote);
+	IFileManager::Get().MakeDirectory(*FPaths::GetPath(OutputPath), true);
 
 	Impl = MakeUnique<FImpl>();
-
-	TRefCountPtr<IMFAttributes> WriterAttributes;
-	// MF_MPEG4SINK_MOOV_BEFORE_MDAT is deliberately not set: on a URL-opened stream Finalize fails with
-	// E_ACCESSDENIED, and on a read/write stream it wrote chunk offsets that no longer matched the moved
-	// mdat, so every sample failed to decode. The moov stays at the end, which a local file does not mind.
-	MP4_ENC_CHECK_HR(MFCreateAttributes(WriterAttributes.GetInitReference(), 2));
-	MP4_ENC_CHECK_HR(WriterAttributes->SetUINT32(MF_SINK_WRITER_DISABLE_THROTTLING, TRUE));
-	MP4_ENC_CHECK_HR(WriterAttributes->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, FALSE));
-	MP4_ENC_CHECK_HR(MFCreateSinkWriterFromURL(*PartialPath, nullptr, WriterAttributes, Impl->Writer.GetInitReference()));
 
 	const int64 BitrateBitsPerSecond = FMath::Clamp(
 		static_cast<int64>(EncodedWidth) * EncodedHeight * Fps / 5, static_cast<int64>(2000000), static_cast<int64>(50000000));
@@ -244,9 +405,23 @@ bool FPlayCheckMp4Encoder::Initialize(const FString& AbsoluteMp4Path, const int3
 	MP4_ENC_CHECK_HR(OutputType->SetUINT32(MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709));
 	MP4_ENC_CHECK_HR(OutputType->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235));
 
-	DWORD AssignedStreamIndex = 0;
-	MP4_ENC_CHECK_HR(Impl->Writer->AddStream(OutputType, &AssignedStreamIndex));
-	StreamIndex = AssignedStreamIndex;
+	// FAIL_IF_EXIST: only a file this encoder created is its to delete.
+	MP4_ENC_CHECK_HR(MFCreateFile(MF_ACCESSMODE_WRITE, MF_OPENMODE_FAIL_IF_EXIST, MF_FILEFLAGS_NONE, *NewPartialPath,
+		Impl->ByteStream.GetInitReference()));
+	PartialPath = NewPartialPath;
+	MP4_ENC_CHECK_HR(MFCreateFMPEG4MediaSink(Impl->ByteStream, OutputType, nullptr, Impl->Sink.GetInitReference()));
+	// One GOP per fragment; only the sink's own attributes are read for this.
+	TRefCountPtr<IMFAttributes> SinkAttributes;
+	MP4_ENC_CHECK_HR(Impl->Sink->QueryInterface(IID_PPV_ARGS(SinkAttributes.GetInitReference())));
+	MP4_ENC_CHECK_HR(SinkAttributes->SetUINT32(MF_MPEG4SINK_MAX_CODED_SEQUENCES_PER_FRAGMENT, 1));
+
+	TRefCountPtr<IMFAttributes> WriterAttributes;
+	MP4_ENC_CHECK_HR(MFCreateAttributes(WriterAttributes.GetInitReference(), 2));
+	MP4_ENC_CHECK_HR(WriterAttributes->SetUINT32(MF_SINK_WRITER_DISABLE_THROTTLING, TRUE));
+	MP4_ENC_CHECK_HR(WriterAttributes->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, FALSE));
+	MP4_ENC_CHECK_HR(MFCreateSinkWriterFromMediaSink(Impl->Sink, WriterAttributes, Impl->Writer.GetInitReference()));
+	// The sink's only stream.
+	StreamIndex = 0;
 
 	// A positive stride and an explicit sample size make every encoder read the frame top-down.
 	const UINT32 InputStride = static_cast<UINT32>(EncodedWidth) * 4;
@@ -310,7 +485,7 @@ bool FPlayCheckMp4Encoder::Initialize(const FString& AbsoluteMp4Path, const int3
 
 	bInitialized = true;
 	UE_LOGF(LogPlayCheck, Log,
-		"FPlayCheckMp4Encoder: writing %ls (published as %ls when finalized) -- source %dx%d, encoded %dx%d @ %d fps, %lld bps, rate control %ls, GOP %d, thread %u",
+		"FPlayCheckMp4Encoder: writing %ls (published as %ls when finalized) -- source %dx%d, encoded %dx%d @ %d fps, %lld bps, rate control %ls, GOP %d (a fragment each), thread %u",
 		*PartialPath, *OutputPath, SourceWidth, SourceHeight, EncodedWidth, EncodedHeight, Fps, BitrateBitsPerSecond,
 		*RateControlModeName, KeyframeIntervalFrames, OwningThreadId);
 	return true;
@@ -412,7 +587,7 @@ void FPlayCheckMp4Encoder::Abandon()
 	ReleaseAll();
 	UE_LOGF(LogPlayCheck, Log, "FPlayCheckMp4Encoder: abandoned the encode of %ls after %d frames",
 		*OutputPath, FramesWritten);
-	// Empty when Initialize failed before naming it, in which case no partial file was created. A
+	// Empty unless this encoder created the partial file. A
 	// container Finalize completed but could not move is the only copy of the footage, and stays.
 	if (bContainerComplete)
 	{
@@ -433,6 +608,17 @@ void FPlayCheckMp4Encoder::ReleaseAll()
 	if (Impl.IsValid())
 	{
 		Impl->Writer.SafeRelease();
+		// The writer does not shut down a sink it was handed; the file stays open until the byte stream closes.
+		if (Impl->Sink.IsValid())
+		{
+			Impl->Sink->Shutdown();
+			Impl->Sink.SafeRelease();
+		}
+		if (Impl->ByteStream.IsValid())
+		{
+			Impl->ByteStream->Close();
+			Impl->ByteStream.SafeRelease();
+		}
 		Impl.Reset();
 	}
 	if (bMediaFoundationStarted)
@@ -453,6 +639,11 @@ void FPlayCheckMp4Encoder::ReleaseAll()
 #include "Windows/HideWindowsPlatformTypes.h"
 
 #else // !PLATFORM_WINDOWS
+
+bool IsPlayCheckMediaFoundationAvailable()
+{
+	return false;
+}
 
 struct FPlayCheckMp4Encoder::FImpl {};
 
@@ -607,6 +798,7 @@ namespace UE::PlayCheck
 				TEXT("the encode failed, and an older mp4 there must not read as its result"));
 		}
 
+		Outcome.Note = Encoder.GetPartialNote();
 		Outcome.FramesWritten = Encoder.GetFramesWritten();
 		Outcome.EncodedWidth = Encoder.GetEncodedWidth();
 		Outcome.EncodedHeight = Encoder.GetEncodedHeight();

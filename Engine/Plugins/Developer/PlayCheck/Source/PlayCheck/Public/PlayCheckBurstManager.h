@@ -669,7 +669,7 @@ struct FPlayCheckFilmedClient
 	// client's window is the main editor window, cropped to its viewport). Non-null from Begin until it stops.
 	TUniquePtr<FPlayCheckRealtimeRecorder> Recorder;
 	// What the recorder left once stopped: its mp4's status, error and note (what an "ok" mp4 is missing), the mp4's
-	// path when it is "ok", the wall clock of its first encoded frame (-1 when none), and whether NVENC refused to open for it.
+	// path when it is "ok", the wall clock of its first sample (-1 when none), and whether NVENC refused to open for it.
 	FString RealtimeMp4Status;
 	FString RealtimeMp4Error;
 	FString RealtimeMp4Note;
@@ -1464,7 +1464,7 @@ private:
 	bool bMp4EncodeAttempted = false;
 	// The encoder's or the frame reader's error when Mp4StatusDuringRun is "failed"; empty otherwise.
 	FString Mp4ErrorDuringRun;
-	// What an "ok" Realtime mp4 is missing (manifest mp4_note); empty when it is whole or not "ok".
+	// What an "ok" mp4 lacks, or what became of an earlier run's partial file (manifest mp4_note).
 	FString Mp4NoteDuringRun;
 	TArray<FString> ComposedSheetFilenames;  // populated during ComposingSheets
 	TArray<int32> ComposedSheetFrameFirsts;

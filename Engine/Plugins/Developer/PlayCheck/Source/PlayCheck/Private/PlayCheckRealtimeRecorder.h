@@ -40,7 +40,7 @@ struct FPlayCheckRealtimeRecordOptions
 	bool bFilmRenderTarget = false;
 };
 
-// One frame written into the mp4, in mp4 order, so its index is its sample's index: the sample's time and duration as
+// One frame written into the mp4, in mp4 order, so its index is its sample's index: the sample's time (from 0) and duration as
 // muxed (100 ns units), whether it is a keyframe, and the engine frame and present wall clock of the frame it shows (-1
 // when not known).
 struct FPlayCheckMuxedFrame
@@ -115,7 +115,7 @@ public:
 	const FString& GetMp4Status() const { return Mp4Status; }
 	// Why the mp4 failed; empty unless GetMp4Status() is "failed".
 	const FString& GetMp4Error() const { return Mp4Error; }
-	// What an "ok" mp4 is missing (frames skipped while the capture region was another size); empty when it is whole.
+	// What an "ok" mp4 lacks or retimed, and what became of an earlier run's partial file.
 	const FString& GetMp4Note() const { return Mp4Note; }
 	FString GetMp4Path() const;
 
@@ -127,9 +127,9 @@ public:
 	// the burst manager attach that frame's own clocks and camera to the still, however late the name was minted, and
 	// place a staged shot's end on the first still drawn without it.
 	const TMap<FString, uint64>& GetFrameEngineFrames() const { return FrameEngineFrameByFilename; }
-	// FPlatformTime::Seconds() when the first frame was fed to the encoder, -1 when none was. The mp4's first
-	// sample is that frame, so it places the mp4 on the wall clock beside another client's. Read after Stop.
-	double GetFirstEncodedFrameWallClock() const { return FirstEncodedFrameWallClock; }
+	// FPlatformTime::Seconds() of the mp4's first sample, placing the mp4 on the wall clock beside another client's. When
+	// no frame reached the mp4, when the first frame was fed to the encoder; -1 when none was. Read after Stop.
+	double GetFirstEncodedFrameWallClock() const { return Mp4FirstSampleWallClock >= 0.0 ? Mp4FirstSampleWallClock : FirstEncodedFrameWallClock; }
 	// The engine frame the last frame written into the mp4 was rendered from (GFrameCounterRenderThread), -1 when none
 	// was: the mp4 holds nothing drawn after it. Read after Stop.
 	int64 GetLastMp4EngineFrame() const { return LastMp4EngineFrame; }
@@ -137,6 +137,23 @@ public:
 	const TArray<FPlayCheckMuxedFrame>& GetMuxedFrames() const { return MuxedFrames; }
 	// Whether NVENC was asked to open and refused -- a busy or exhausted encoder. Read after Stop.
 	bool DidEncoderFailToOpen() const { return bEncoderOpenFailed; }
+
+	// Whether the frame at NowSeconds needs a forced keyframe: the first, or about KeyframeIntervalSeconds after the last.
+	static bool IsKeyframeDue(int32 FramesEncodedBefore, double NowSeconds, double PreviousKeyframeSeconds, double FrameInterval);
+	static constexpr double KeyframeIntervalSeconds = 1.0;
+
+#if WITH_DEV_AUTOMATION_TESTS
+	// A packet as FPlayCheckVideoEncoder returns it: Annex-B H.264, TimestampHns after StartSeconds.
+	struct FTestPacket
+	{
+		TArray<uint8> Data;
+		int64 TimestampHns = 0;
+		bool bKeyframe = false;
+		int64 EngineFrame = -1;
+	};
+	// Tests only, on a recorder never started: mux Packets (time 0 at InStartSeconds) and finish the mp4 as Stop does.
+	void MuxPacketsForTest(const FString& Mp4Path, int32 Width, int32 Height, double InStartSeconds, const TArray<FTestPacket>& Packets);
+#endif
 	// The size of the stills delivered (with bFilmRenderTarget always the composite's, which the mp4 is too; on the present
 	// path the first one's, and a still of another size, after a resize, is warned of); 0,0 when none was. Read after Stop.
 	FIntPoint GetFrameSize() const { return DeliveredFrameSize; }
@@ -189,8 +206,10 @@ private:
 	// Game thread helpers.
 	void WritePendingPngs();
 	void WritePendingPackets();
-	// Mux HeldPacket, lasting until NextTimestampHns (one frame at RecordFps when that is not later).
-	void WriteHeldPacket(int64 NextTimestampHns);
+	struct FEncodedPacket;
+	void WritePacket(const FEncodedPacket& Packet);
+	// Stop's mp4 half, once every packet is in: finalize the mp4 and record what the file holds.
+	void FinishMp4(bool bEncoderWasOpen);
 	// Moves finished PNG writes, in the order their frames were named, into DeliveredFrameFilenames;
 	// bWait waits for every one still running.
 	void HarvestPngWrites(bool bWait);
@@ -315,6 +334,8 @@ private:
 	// until its packet comes back: the encoder hands that timestamp back on the packet, and not the frame.
 	TMap<uint32, FSentFrame> EngineFrameByEncodeTimestampMs;
 	int32 EncodedFrameCount = 0;
+	// When the encoder last took a forced keyframe (IsKeyframeDue).
+	double LastForcedKeyframeSeconds = 0.0;
 	// Frames not encoded because the capture rect no longer matched the size NVENC opened at.
 	int32 SizeSkippedFrameCount = 0;
 	// Presents discarded as drawn before Options.FirstFrameCounter.
@@ -363,13 +384,17 @@ private:
 
 	// Game-thread-only outputs.
 	TUniquePtr<FPlayCheckMp4Muxer> Muxer;
-	// The newest packet, written once the next one gives it a duration (or at Stop).
-	TOptional<FEncodedPacket> HeldPacket;
 	bool bMuxerInitFailed = false;
 	int32 MuxedPacketCount = 0;
 	int64 LastMp4EngineFrame = -1;
 	TArray<FPlayCheckMuxedFrame> MuxedFrames;
 	int32 FailedMuxedPacketCount = 0;
+	// Packets left out before the first keyframe: a note, not a failure.
+	int32 PreKeyframeMuxSkippedCount = 0;
+	// The muxer's time for the first frame it took, 0 in the mp4 and MuxedFrames; -1 until then.
+	int64 Mp4TimeOriginHns = -1;
+	// Set by Stop from Mp4TimeOriginHns; -1 when no frame reached the mp4.
+	double Mp4FirstSampleWallClock = -1.0;
 	TArray<FPngWrite> PendingPngWrites;
 	static constexpr int32 MaxPendingPngWritesBeforeWarning = 16;
 	// The most writes queued at once, and the most surface bytes they may hold; a still sampled beyond

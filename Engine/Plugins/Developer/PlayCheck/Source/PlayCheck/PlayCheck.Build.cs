@@ -57,8 +57,8 @@ public class PlayCheck : ModuleRules
 		// gates every call. mfuuid is GUIDs only, with no DLL.
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
-			PublicSystemLibraries.AddRange(new string[] { "mfplat.lib", "mfreadwrite.lib", "mfuuid.lib" });
-			PublicDelayLoadDLLs.AddRange(new string[] { "mfplat.dll", "mfreadwrite.dll" });
+			PublicSystemLibraries.AddRange(new string[] { "mfplat.lib", "mfreadwrite.lib", "mfuuid.lib", "mf.lib" });
+			PublicDelayLoadDLLs.AddRange(new string[] { "mfplat.dll", "mfreadwrite.dll", "mf.dll" });
 		}
 
 		// UE6 lets a UFUNCTION return a UAsyncFunctionResult that Python awaits natively, and the capture

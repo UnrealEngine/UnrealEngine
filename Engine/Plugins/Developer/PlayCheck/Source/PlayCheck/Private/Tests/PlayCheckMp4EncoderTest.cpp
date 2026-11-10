@@ -156,7 +156,7 @@ namespace PlayCheckMp4EncoderTest
 }
 
 // An odd-sized source is padded, not cropped, to the even size H.264 4:2:0 needs, and every frame
-// lands in the file.
+// lands in a fragmented file; a stale partial file holding no frame is deleted, not set aside.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckMp4EncoderOddSizeTest,
 	"PlayCheck.Mp4Encoder.EncodesOddSizedFramesToEvenH264", PlayCheckMp4EncoderTest::Flags)
 
@@ -168,6 +168,11 @@ bool FPlayCheckMp4EncoderOddSizeTest::RunTest(const FString& Parameters)
 	}
 	const FString Mp4Path = PlayCheckMp4EncoderTest::TransientMp4Path(TEXT("odd.mp4"));
 	const PlayCheckMp4EncoderTest::FScopedTransientFiles Outputs({ Mp4Path, PlayCheckMp4EncoderTest::TransientMp4Path(TEXT("odd.partial.mp4")) });
+	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Mp4Path), true);
+	TestTrue(TEXT("a stale header-only partial file is planted"),
+		FFileHelper::SaveStringToFile(TEXT("no frames in here"), *PlayCheckMp4EncoderTest::TransientMp4Path(TEXT("odd.partial.mp4"))));
+	TestTrue(TEXT("which holds no footage"),
+		ReadPlayCheckMp4Contents(PlayCheckMp4EncoderTest::TransientMp4Path(TEXT("odd.partial.mp4"))) == EPlayCheckMp4Contents::NoFrame);
 	const FPlayCheckMp4EncodeOutcome Outcome = UE::PlayCheck::EncodeFrameSequenceOnWorker(Mp4Path, PlayCheckMp4EncoderTest::FrameCount,
 		PlayCheckMp4EncoderTest::Fps, PlayCheckMp4EncoderTest::KeyframeInterval, PlayCheckMp4EncoderTest::ProduceGradientFrame);
 
@@ -179,6 +184,33 @@ bool FPlayCheckMp4EncoderOddSizeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("mp4 written"), IFileManager::Get().FileSize(*Mp4Path) > 0);
 	TestFalse(TEXT("the partial file was moved into place, not left beside it"),
 		IFileManager::Get().FileExists(*PlayCheckMp4EncoderTest::TransientMp4Path(TEXT("odd.partial.mp4"))));
+	TestTrue(TEXT("the mp4 is a finished container"), ReadPlayCheckMp4Contents(Mp4Path) == EPlayCheckMp4Contents::Complete);
+	TArray<FString> SetAside;
+	IFileManager::Get().FindFiles(SetAside, *PlayCheckMp4EncoderTest::TransientMp4Path(TEXT("odd.partial.*.mp4")), true, false);
+	TestEqual(TEXT("the stale partial with no frame was deleted, not set aside"), SetAside.Num(), 0);
+	TestTrue(TEXT("and leaves no note"), Outcome.Note.IsEmpty());
+
+	TArray<uint8> Bytes;
+	TestTrue(TEXT("the mp4 reads"), FFileHelper::LoadFileToArray(Bytes, *Mp4Path));
+	TArray<FString> Boxes;
+	for (int64 Offset = 0; Offset + 8 <= Bytes.Num();)
+	{
+		const uint8* const Box = Bytes.GetData() + Offset;
+		const int64 Size = (static_cast<int64>(Box[0]) << 24) | (static_cast<int64>(Box[1]) << 16) | (static_cast<int64>(Box[2]) << 8) | Box[3];
+		if (Size < 8 || Offset + Size > Bytes.Num())
+		{
+			break;
+		}
+		Boxes.Add(FString::ConstructFromPtrSize(reinterpret_cast<const ANSICHAR*>(Box + 4), 4));
+		Offset += Size;
+	}
+	const int32 MoovIndex = Boxes.IndexOfByKey(TEXT("moov"));
+	const int32 FirstMoofIndex = Boxes.IndexOfByKey(TEXT("moof"));
+	TestTrue(FString::Printf(TEXT("the mp4 is fragmented, its header before the first fragment (boxes: %s)"), *FString::Join(Boxes, TEXT(" "))),
+		MoovIndex != INDEX_NONE && FirstMoofIndex != INDEX_NONE && MoovIndex < FirstMoofIndex);
+	TestEqual(TEXT("a fragment per keyframe interval"),
+		Boxes.FilterByPredicate([](const FString& Box) { return Box == TEXT("moof"); }).Num(),
+		FMath::DivideAndRoundUp(PlayCheckMp4EncoderTest::FrameCount, PlayCheckMp4EncoderTest::KeyframeInterval));
 	return true;
 }
 
@@ -419,6 +451,17 @@ namespace PlayCheckComposeTest
 	{
 		IFileManager::Get().DeleteDirectory(*RunDirectory, false, true);
 	}
+
+	// An mp4 cut short at Path: sample data with no index when bFootage, else a header alone.
+	bool PlantPartialMp4(const FString& Path, const bool bFootage)
+	{
+		TArray<uint8> Bytes = { 0, 0, 0, 16, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0, 0, 2, 0 };
+		if (bFootage)
+		{
+			Bytes.Append({ 0, 0, 0, 12, 'm', 'd', 'a', 't', 0, 0, 0, 1 });
+		}
+		return FFileHelper::SaveArrayToFile(Bytes, *Path);
+	}
 }
 
 // Reel and side-by-side from two run directories of different sizes and rates: the output takes the
@@ -601,6 +644,17 @@ bool FPlayCheckRealtimeBackfillTest::RunTest(const FString& Parameters)
 		if (Case.bMp4OnDisk)
 		{
 			TestTrue(FString::Printf(TEXT("%s: filmed mp4 planted"), Case.Name), FFileHelper::SaveStringToFile(TEXT("nvenc footage"), *Mp4Path));
+		}
+		else
+		{
+			// Each partial holding footage is named, in order, and one without is not.
+			const FString PartialStem = RunDirectory / (FString(Case.Name) + TEXT(".partial"));
+			TestTrue(FString::Printf(TEXT("%s: partials planted"), Case.Name), PlayCheckComposeTest::PlantPartialMp4(PartialStem + TEXT(".mp4"), true)
+				&& PlayCheckComposeTest::PlantPartialMp4(PartialStem + TEXT(".20261109-110000.mp4"), false)
+				&& PlayCheckComposeTest::PlantPartialMp4(PartialStem + TEXT(".20261109-120000.mp4"), true));
+			const FString Footage = FString(TEXT(" [(]")) + DescribePlayCheckMp4Contents(EPlayCheckMp4Contents::Unindexed) + TEXT("[)]");
+			AddExpectedMessage(FString::Printf(TEXT("hold footage: .*%s[.]partial[.]20261109-120000[.]mp4%s, .*%s[.]partial[.]mp4%s [(]token"),
+				Case.Name, *Footage, Case.Name, *Footage), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 		}
 		const FString Mp4FramesPath = RunDirectory / TEXT("mp4_frames.jsonl");
 		TArray<uint8> FilmedMp4FramesBytes;
@@ -939,6 +993,59 @@ bool FPlayCheckBackfillRefusesFramesOutsideRunTest::RunTest(const FString& Param
 	const uint64 Token = Manager.Postprocess(RunDirectory, FPlayCheckBurstOptions(), Error);
 	TestEqual(TEXT("refused"), Token, uint64(0));
 	TestTrue(TEXT("the manager stays idle"), Manager.IsIdle());
+	return true;
+}
+
+// A run killed before its manifest was written: Postprocess fails, naming every partial mp4 of its tag, its clients' and
+// combined.mp4's included, and no other mp4.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckMissingManifestNamesPartialsTest,
+	"PlayCheck.Postprocess.MissingManifestNamesPartials", PlayCheckMp4EncoderTest::Flags)
+
+bool FPlayCheckMissingManifestNamesPartialsTest::RunTest(const FString& Parameters)
+{
+	const FString TagDirectory = PlayCheckComposeTest::TransientRoot() / TEXT("crashed");
+	const FString RunDirectory = TagDirectory / TEXT("20261109-120000");
+	ON_SCOPE_EXIT { PlayCheckComposeTest::DeleteRunDirectory(TagDirectory); };
+	PlayCheckComposeTest::DeleteRunDirectory(TagDirectory);
+	const TArray<FString> Named = {
+		RunDirectory / TEXT("combined.partial.mp4"),
+		RunDirectory / TEXT("combined.partial.20261109-115959.mp4"),
+		RunDirectory / TEXT("client_1") / TEXT("crashed.partial.mp4"),
+	};
+	const TArray<FString> NotNamed = {
+		RunDirectory / TEXT("combined.partial.test.mp4"),
+		RunDirectory / TEXT("client_1") / TEXT("other.partial.mp4"),
+		RunDirectory / TEXT("nested") / TEXT("crashed.partial.20261109-100000.mp4"),
+	};
+	for (const FString& Path : Named)
+	{
+		TestTrue(FString::Printf(TEXT("%s planted"), *Path), PlayCheckComposeTest::PlantPartialMp4(Path, true));
+	}
+	for (const FString& Path : NotNamed)
+	{
+		TestTrue(FString::Printf(TEXT("%s planted"), *Path), PlayCheckComposeTest::PlantPartialMp4(Path, true));
+	}
+
+	FPlayCheckBurstManager& Manager = FPlayCheckModule::Get();
+	if (!Manager.IsIdle())
+	{
+		AddError(TEXT("a capture is in flight -- run this with no capture running"));
+		return false;
+	}
+	AddExpectedErrorPlain(TEXT("manifest.json"), EAutomationExpectedErrorFlags::Contains, 0);
+	FString Error;
+	const uint64 Token = Manager.Postprocess(RunDirectory, FPlayCheckBurstOptions(), Error);
+	TestEqual(TEXT("refused"), Token, uint64(0));
+	TestTrue(TEXT("the manager stays idle"), Manager.IsIdle());
+	for (const FString& Path : Named)
+	{
+		// Not the error itself: it holds "manifest.json", which the expected-error filter above would swallow.
+		TestTrue(FString::Printf(TEXT("the error names %s"), *FPaths::GetCleanFilename(Path)), Error.Contains(Path));
+	}
+	for (const FString& Path : NotNamed)
+	{
+		TestFalse(FString::Printf(TEXT("the error does not name %s"), *FPaths::GetCleanFilename(Path)), Error.Contains(FPaths::GetCleanFilename(Path)));
+	}
 	return true;
 }
 
