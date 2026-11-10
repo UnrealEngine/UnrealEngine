@@ -1,0 +1,16 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// See FRayTracingCompactedSizeCS. Only compiled for platforms that set bSupportsRayTracingCompactedSizeShader,
+// which must also provide the body.
+
+#include "../Common.ush"
+
+#ifdef OVERRIDE_RAYTRACINGCOMPACTEDSIZE_USH
+
+#include "/Platform/Private/RayTracingCompactedSize.ush"
+
+#else
+
+#error "bSupportsRayTracingCompactedSizeShader requires the platform to define OVERRIDE_RAYTRACINGCOMPACTEDSIZE_USH and provide /Platform/Private/RayTracingCompactedSize.ush."
+
+#endif // OVERRIDE_RAYTRACINGCOMPACTEDSIZE_USH

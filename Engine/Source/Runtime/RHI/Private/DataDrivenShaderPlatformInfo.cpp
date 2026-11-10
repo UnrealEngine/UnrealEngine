@@ -248,6 +248,7 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	GET_SECTION_BOOL_HELPER(bSupportsRayTracingTraversalStatistics);
 	GET_SECTION_BOOL_HELPER(bSupportsRayTracingIndirectInstanceData);
 	GET_SECTION_BOOL_HELPER(bSupportsRayTracingClusterOps);
+	GET_SECTION_BOOL_HELPER(bSupportsRayTracingCompactedSizeShader);
 	GET_SECTION_BOOL_HELPER(bSupportsPathTracing);
 	GET_SECTION_BOOL_HELPER(bSupportsShaderExecutionReordering);
 	GET_SECTION_BOOL_HELPER(bSupportsUnrestrictedHalfFloatBuffers)
@@ -625,6 +626,7 @@ void FGenericDataDrivenShaderPlatformInfo::UpdatePreviewPlatforms()
 				PREVIEW_FORCE_DISABLE(bSupportsShaderRootConstants);
 				PREVIEW_FORCE_DISABLE(bSupportsShaderBundleDispatch);
 				PREVIEW_FORCE_DISABLE(bSupportsRenderTargetWriteMask);
+				PREVIEW_FORCE_DISABLE(bSupportsRayTracingCompactedSizeShader);
 				PREVIEW_FORCE_DISABLE(bSupportsIntrinsicWaveOnce);
 				PREVIEW_FORCE_DISABLE(bSupportsDOFHybridScattering);
 				PREVIEW_FORCE_DISABLE(bSupports4ComponentUAVReadWrite);

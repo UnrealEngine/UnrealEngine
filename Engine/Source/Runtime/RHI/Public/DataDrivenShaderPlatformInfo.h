@@ -52,6 +52,7 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 bSupportsRayTracingTraversalStatistics : 1;
 	uint32 bSupportsRayTracingIndirectInstanceData : 1; // Whether instance transforms can be copied from the GPU to the TLAS instances buffer
 	uint32 bSupportsRayTracingClusterOps : 1; // Accelerated building and ray tracing of Nanite clusters
+	uint32 bSupportsRayTracingCompactedSizeShader : 1; // Whether the RHI writes FRayTracingGeometryBuildParams::CompactedSizeOutputBuffer with FRayTracingCompactedSizeCS, whose body comes from the platform shader directory
 	uint32 bSupportsPathTracing : 1; // Whether real-time path tracer is supported on this platform (avoids compiling unnecessary shaders)
 	uint32 bSupportsShaderExecutionReordering : 1; // Does the platform support Shader Execution Reordering extensions?
 
@@ -431,6 +432,12 @@ public:
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsRayTracing && Infos[Platform].bSupportsRayTracingClusterOps;
+	}
+
+	static inline const bool GetSupportsRayTracingCompactedSizeShader(const FStaticShaderPlatform Platform)
+	{
+		check(IsValid(Platform));
+		return Infos[Platform].bSupportsRayTracing && Infos[Platform].bSupportsRayTracingCompactedSizeShader;
 	}
 
 	static inline const bool GetSupportsPathTracing(const FStaticShaderPlatform Platform)
