@@ -411,6 +411,34 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// The web platform's devices are browsers (WasmPlatform.Automation.cs GetDevices). A browser has nothing for Turnkey to
+		/// install or update, and the page checks what the browser it runs in can do at run time (Build/Template/wasm-compat.js),
+		/// so the platform declares no device software range: a device is valid whatever version it reports, or none (a default
+		/// browser that cannot be identified), no version is converted, and VerifySdk -UpdateIfNeeded finds nothing to update.
+		/// Only a forced update (-ForceDeviceInstall, the editor's Force Update Device) looks for software to flash, and it fails
+		/// as it does for any device without a flash source. The emsdk's version range is Wasm_SDK.json, read by
+		/// TryConvertVersionToInt (three parts)
+		/// </summary>
+		/// <returns>An empty collection: no device software range</returns>
+		protected override SoftwareCollection GetValidSoftwareVersions()
+		{
+			return new SoftwareCollection(this);
+		}
+
+		/// <summary>
+		/// Any browser version is valid (GetValidSoftwareVersions): Turnkey's device listing and its flash matching ask this directly,
+		/// also with versions of two parts ("160.0"), which the emsdk version format (TryConvertVersionToInt: three parts) does not read
+		/// </summary>
+		/// <param name="version">The version a device reports, such as "160.0"</param>
+		/// <param name="deviceType">The device's type, such as "Browser"</param>
+		/// <param name="versionInfo">The range to check against (none: the platform declares none)</param>
+		/// <returns>True for every version</returns>
+		protected override bool IsSoftwareVersionValidInternal(string? version, string? deviceType, SDKDescriptor? versionInfo)
+		{
+			return true;
+		}
+
+		/// <summary>
 		/// True when the AutoSDK flow sets up the emsdk: the AutoSDK version folder has a setup hook and no emsdk is named by
 		/// WASM_EMSDK_ROOT or EMSDK. Decided once, before the AutoSDK flow changes the environment. Otherwise (a local emsdk, or
 		/// no hooked AutoSDK folder) the platform does not take part in the AutoSDK flow and writes nothing under UE_SDKS_ROOT.
