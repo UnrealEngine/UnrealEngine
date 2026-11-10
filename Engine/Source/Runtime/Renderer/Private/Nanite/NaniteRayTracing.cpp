@@ -1158,10 +1158,18 @@ namespace Nanite
 			uint32 LatestOverflowPeak = 0;
 			uint32 LatestCapacity = 0;
 			uint32 HighWaterMark = 0;
+			uint32 HighWaterMarkCapacity = 0;
 
 			// Returns true when this sample raises the overflow high water mark, ie. it is worth logging once.
 			bool Update(const uint32 AllocatedEntries, const uint32 MaxEntries)
 			{
+				// A budget change starts a new high water mark, so an overflow under a lower budget is logged even below an earlier peak.
+				if (MaxEntries != HighWaterMarkCapacity)
+				{
+					HighWaterMark = 0;
+					HighWaterMarkCapacity = MaxEntries;
+				}
+
 				bool bNewHighWaterMark = false;
 
 				if (AllocatedEntries > MaxEntries)
