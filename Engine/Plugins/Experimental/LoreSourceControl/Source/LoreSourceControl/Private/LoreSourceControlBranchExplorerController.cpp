@@ -1351,7 +1351,7 @@ public:
 				return;
 			}
 
-			// Not a highlight, which would focus the graph again on the branch head
+			// Not a highlight, which would focus the graph again on the branch
 			SetSelectedBranch(BranchId);
 			if (!RevisionId.IsEmpty())
 			{

@@ -2230,13 +2230,26 @@ private:
 
 	void OnFocusRequested()
 	{
+		const FString RepositoryRoot = Controller->GetRepositoryRoot();
+		FocusRevisionInGraph(Controller->GetBranchId(RepositoryRoot), Controller->GetRevisionId(RepositoryRoot));
+	}
+
+	/** Focuses the graph on the given revision, selected for Revision Details without opening them, or highlights the whole branch when empty */
+	void FocusRevisionInGraph(const FString& InBranchId, const FString& InRevisionId)
+	{
 		if (Hooks != nullptr)
 		{
+			// Whatever asked for the focus usually selected the revision already
+			if (Controller->IsConsolidatedView() && !InRevisionId.IsEmpty() && InRevisionId != Controller->GetSelectedRevisionId())
+			{
+				Controller->SelectRevision(InBranchId, InRevisionId);
+			}
+
 			FBranchExplorerFocusRevisionEventData EventData = {
-				Controller->GetBranchId(Controller->GetRepositoryRoot()),
-				Controller->GetRevisionId(Controller->GetRepositoryRoot())
+				InBranchId,
+				InRevisionId
 			};
-			Hooks->SendEvent("", TEXT("editor:event"), TEXT("focusRevision"), EventData);
+			Hooks->SendEvent(TEXT(""), TEXT("editor:event"), TEXT("focusRevision"), EventData);
 		}
 	}
 
@@ -2627,10 +2640,10 @@ private:
 
 	void OnSourceControlBranchHighlighted(const FString& InRepositoryRoot, const FString& InBranchId)
 	{
-		if (Hooks != nullptr)
+		// The consolidated view highlights the whole branch, the legacy one focuses its head
+		FString RevisionId;
+		if (!Controller->IsConsolidatedView())
 		{
-			// Focus head of highlighted branch.
-			FString RevisionId;
 			TSharedPtr<FLoreBranchExplorerBranchData> BranchData = Controller->GetBranchData(InBranchId);
 			if (BranchData.IsValid())
 			{
@@ -2638,13 +2651,9 @@ private:
 					? BranchData->HeadRemote
 					: BranchData->HeadLocal;
 			}
-
-			FBranchExplorerFocusRevisionEventData EventData = {
-				InBranchId,
-				RevisionId
-			};
-			Hooks->SendEvent(TEXT(""), TEXT("editor:event"), TEXT("focusRevision"), EventData);
 		}
+
+		FocusRevisionInGraph(InBranchId, RevisionId);
 	}
 
 	void OnSourceControlBranchSwitched(const FString& InRepositoryRoot, const FString& NewBranchId, const FString& InRevisionId)
@@ -2778,14 +2787,7 @@ private:
 			return;
 		}
 
-		if (Hooks != nullptr)
-		{
-			FBranchExplorerFocusRevisionEventData EventData = {
-				InBranchId,
-				InRevisionId
-			};
-			Hooks->SendEvent(TEXT(""), TEXT("editor:event"), TEXT("focusRevision"), EventData);
-		}
+		FocusRevisionInGraph(InBranchId, InRevisionId);
 	}
 
 	/** Leaves the graph where it is, and Revision Details open or closed as they are */
