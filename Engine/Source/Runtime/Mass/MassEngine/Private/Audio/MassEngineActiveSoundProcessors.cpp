@@ -215,6 +215,16 @@ void UMassActiveSoundUpdateProcessor::SignalEntities(FMassEntityManager& EntityM
 	FAudioDevice* AudioDevice = UE::MassEngine::ActiveSound::Private::GetActiveAudioDevice(EntityManager);
 	if (!AudioDevice)
 	{
+		// Without a device nothing drains the trigger queue, so the firings this signal carried are dropped.
+		// The values stay, as they do below for a stopped entity.
+		EntityQuery.ForEachEntityChunk(ExecutionContext,
+			[](FMassExecutionContext& Context)
+			{
+				for (FMassActiveSoundParametersFragment& ParametersFragment : Context.GetMutableFragmentView<FMassActiveSoundParametersFragment>())
+				{
+					ParametersFragment.PendingTriggers.Reset();
+				}
+			});
 		return;
 	}
 	UWorld* World = EntityManager.GetWorld();
@@ -262,14 +272,17 @@ void UMassActiveSoundUpdateProcessor::SignalEntities(FMassEntityManager& EntityM
 					StateFragment.Sound.ApplyPlaybackSettings(*AudioDevice, AudioFragment, AssetsFragment);
 				}
 
-				// A stopped entity keeps its parameter values in the fragment.
-				// They reach the next sound it starts.
-				if (ParametersFragment && StateFragment.AppliedPlayState != EMassActiveSoundPlayState::Stopped
-					&& SignalsForEntity.Contains(UE::Mass::Signals::ActiveSoundParametersChanged))
+				if (ParametersFragment && SignalsForEntity.Contains(UE::Mass::Signals::ActiveSoundParametersChanged))
 				{
-					USoundBase* Sound = AssetsFragment ? AssetsFragment->Sound.Get() : nullptr;
-					StateFragment.Sound.SetParameters(*AudioDevice, Sound, ParametersFragment->Parameters);
-					StateFragment.Sound.FireTriggers(*AudioDevice, Sound, ParametersFragment->PendingTriggers);
+					if (StateFragment.AppliedPlayState != EMassActiveSoundPlayState::Stopped)
+					{
+						USoundBase* Sound = AssetsFragment ? AssetsFragment->Sound.Get() : nullptr;
+						StateFragment.Sound.SetParameters(*AudioDevice, Sound, ParametersFragment->Parameters);
+						StateFragment.Sound.FireTriggers(*AudioDevice, Sound, ParametersFragment->PendingTriggers);
+					}
+
+					// A stopped entity keeps its parameter values in the fragment, which reach the next sound it starts.
+					// Its triggers are dropped, as ISoundParameterControllerInterface::SetTriggerParameter drops one on a sound that is not playing.
 					ParametersFragment->PendingTriggers.Reset();
 				}
 

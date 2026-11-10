@@ -171,11 +171,9 @@ namespace verse
 		void PublishAudioFragments();
 
 		/**
-		 * Hand over the MetaSound parameter values and the queued triggers, and raise ActiveSoundParametersChanged once the entity is in the scene.
-		 * Separate from PublishAudioFragments because the parameter setters write straight into the published fragment, so there is no earlier value left to compare against.
-		 * No-op before the initialization publish and after the scene removal.
+		 * Raise ActiveSoundParametersChanged once the entity is in the scene, after a write to the parameters fragment.
 		 */
-		void PublishAudioParameters();
+		void SignalAudioParametersChanged();
 
 		/**
 		 * Read one reflected Verse property as a MetaSound parameter.
@@ -245,9 +243,10 @@ namespace verse
 		EPresentation Presentation = EPresentation::None;
 
 		/**
-		 * The fragments as last published, allocated by the initialization publish and released at scene removal.
-		 * It is the accumulator the parameter writes build on: OnPropertyChangedFromVerse delivers one property at a time,
-		 * and the live entity's copy lags a deferred write, so it cannot be read back instead.
+		 * The playback fragment and the shared assets as last published, allocated by the initialization publish and released at scene removal.
+		 * Its presence marks that the Mass presentation published its fragments, which the setters and FireTrigger check before editing them.
+		 * The parameter values are mirrored here for GetParameters.
+		 * The trigger queue has no mirror: FireTrigger appends to the entity's copy.
 		 */
 		TUniquePtr<FPublishedAudioFragments> PublishedAudioFragments;
 

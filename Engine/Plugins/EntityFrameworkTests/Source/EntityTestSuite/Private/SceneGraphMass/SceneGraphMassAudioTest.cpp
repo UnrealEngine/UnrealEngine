@@ -31,7 +31,8 @@
  * Nothing here asserts on a live sound: an automation process has no audio device to start one on,
  * and the sound asset a default sound_component points at resolves to nothing, so both presentations reach the same silence by different routes.
  * The fragments and the absence of the component are what distinguishes the two paths without a device.
- * What the passes do reach without a device is the playback state they attach and the pending tag they consume, which is what the assertions below cover.
+ * What the passes do reach without a device is the playback state they attach, the pending tag they consume and the trigger queue they drop.
+ * That is what the assertions below cover.
  * The audio passes run in the Apply stage of the Mass end-of-frame pass, so the tests send the end-of-frame updates each frame the way a draw would.
  */
 
@@ -398,6 +399,181 @@ bool FSceneGraphMassAudioEditorWorldKeepsProxyActorTest::RunTest(const FString& 
 	TestEqual(TEXT("Leaving the scene destroys the proxy actor")
 		, SceneGraphMassAudioTests::CountActorsOfClass(World, ProxyActorClass), ProxiesBefore);
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassAudioTriggersQueueEveryFiringTest, UE_TEST_NAME_ROOT ".TriggersQueueEveryFiring"
+	, SceneGraphTestFixtures::WorldTestFlags)
+
+bool FSceneGraphMassAudioTriggersQueueEveryFiringTest::RunTest(const FString& Parameters)
+{
+	using namespace SceneGraphTestFixtures;
+
+	FScopedBoolCVar EnableMassAudio{UE::SceneGraphConfig::MassAudioEnabledCVarName, true};
+	FSceneGraphGameWorldFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+	UTEST_TRUE(TEXT("The test world begins play"), Fixture.WorldWrapper.BeginPlayInTestWorld());
+	SceneGraphMassAudioTests::ExpectSyncLoadWarnings(*this);
+
+	verse::entity* Child = nullptr;
+	verse::sound_component* Sound = nullptr;
+	{
+		// The Verse class is abstract.
+		// Its concrete subclasses are generated per MetaSound asset, and no test project carries one.
+		FScopedAllowAbstractClassAllocation AllowAbstract;
+		Sound = Fixture.CreateDetachedChildWith<verse::sound_component>(*this, Child);
+	}
+	if (!Sound)
+	{
+		return false;
+	}
+
+	UTEST_TRUE(TEXT("Adding the sound entity to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+
+	// Two frames land the playback state and consume the pending tag, so the firings below are not ones a start discards.
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+
+	// Two firings in one frame are two queue entries: the second write must not replace what the consumer has not drained yet.
+	// Read back before the next frame, which is where the update pass drains the queue.
+	const FName FirstTrigger(TEXT("First"));
+	const FName SecondTrigger(TEXT("Second"));
+	Sound->DebugExecuteTrigger(FirstTrigger);
+	Sound->DebugExecuteTrigger(SecondTrigger);
+	{
+		const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
+		UTEST_TRUE(TEXT("The entity is still live after firing"), View.IsValid());
+		const FMassActiveSoundParametersFragment* ParametersFragment = View.GetFragmentDataPtr<FMassActiveSoundParametersFragment>();
+		UTEST_NOT_NULL(TEXT("Audio parameters fragment after firing"), ParametersFragment);
+		UTEST_EQUAL(TEXT("Two firings queue two triggers"), ParametersFragment->PendingTriggers.Num(), 2);
+		TestEqual(TEXT("The first firing is still queued"), ParametersFragment->PendingTriggers[0], FirstTrigger);
+		TestEqual(TEXT("The second firing queues behind it"), ParametersFragment->PendingTriggers[1], SecondTrigger);
+	}
+
+	// A parameter value written after the firings goes to the same fragment, and must leave the queue alone.
+	const FName ParameterName(TEXT("Gain"));
+	constexpr float ParameterValue = 0.5f;
+	Sound->DebugSetFloatParameter(ParameterName, ParameterValue);
+	{
+		const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
+		UTEST_TRUE(TEXT("The entity is still live after the parameter write"), View.IsValid());
+		const FMassActiveSoundParametersFragment* ParametersFragment = View.GetFragmentDataPtr<FMassActiveSoundParametersFragment>();
+		UTEST_NOT_NULL(TEXT("Audio parameters fragment after the parameter write"), ParametersFragment);
+		TestEqual(TEXT("The parameter write keeps the queued triggers"), ParametersFragment->PendingTriggers.Num(), 2);
+		const FAudioParameter* Parameter = ParametersFragment->Parameters.FindByPredicate(
+			[ParameterName](const FAudioParameter& Candidate) { return Candidate.ParamName == ParameterName; });
+		UTEST_NOT_NULL(TEXT("The parameter value reaches the fragment"), Parameter);
+		TestEqual(TEXT("The parameter value is the one written"), Parameter->FloatParam, ParameterValue);
+	}
+
+	// The sound has no asset, so it never plays whether or not the run has an audio device.
+	// The update pass then drops the firings it cannot deliver, as a trigger on a sound that is not playing is dropped.
+	// The values stay for the next start.
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	{
+		const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
+		UTEST_TRUE(TEXT("The entity is still live after the update pass"), View.IsValid());
+		const FMassActiveSoundParametersFragment* ParametersFragment = View.GetFragmentDataPtr<FMassActiveSoundParametersFragment>();
+		UTEST_NOT_NULL(TEXT("Audio parameters fragment after the update pass"), ParametersFragment);
+		TestEqual(TEXT("The update pass drops the triggers it cannot fire"), ParametersFragment->PendingTriggers.Num(), 0);
+		const FAudioParameter* Parameter = ParametersFragment->Parameters.FindByPredicate(
+			[ParameterName](const FAudioParameter& Candidate) { return Candidate.ParamName == ParameterName; });
+		UTEST_NOT_NULL(TEXT("The update pass keeps the parameter values"), Parameter);
+		TestEqual(TEXT("The kept value is the one written"), Parameter->FloatParam, ParameterValue);
+	}
+
+	UTEST_TRUE(TEXT("Removing the entity from the scene succeeds"), Child->RemoveFromParentNative());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassAudioParameterReadsBackDuringProcessingTest, UE_TEST_NAME_ROOT ".ParameterReadsBackDuringProcessing"
+	, SceneGraphTestFixtures::WorldTestFlags)
+
+bool FSceneGraphMassAudioParameterReadsBackDuringProcessingTest::RunTest(const FString& Parameters)
+{
+	using namespace SceneGraphTestFixtures;
+
+	FScopedBoolCVar EnableMassAudio{UE::SceneGraphConfig::MassAudioEnabledCVarName, true};
+	FSceneGraphGameWorldFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+	UTEST_TRUE(TEXT("The test world begins play"), Fixture.WorldWrapper.BeginPlayInTestWorld());
+	SceneGraphMassAudioTests::ExpectSyncLoadWarnings(*this);
+
+	verse::entity* Child = nullptr;
+	verse::sound_component* Sound = nullptr;
+	{
+		// The Verse class is abstract.
+		// Its concrete subclasses are generated per MetaSound asset, and no test project carries one.
+		FScopedAllowAbstractClassAllocation AllowAbstract;
+		Sound = Fixture.CreateDetachedChildWith<verse::sound_component>(*this, Child);
+	}
+	if (!Sound)
+	{
+		return false;
+	}
+
+	UTEST_TRUE(TEXT("Adding the sound entity to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+
+	const FName ParameterName(TEXT("Gain"));
+	const auto FindParameter = [ParameterName](const TArray<FAudioParameter>& InParameters)
+	{
+		return InParameters.FindByPredicate([ParameterName](const FAudioParameter& Candidate) { return Candidate.ParamName == ParameterName; });
+	};
+
+	constexpr float FirstValue = 0.25f;
+	Sound->DebugSetFloatParameter(ParameterName, FirstValue);
+	{
+		const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
+		UTEST_TRUE(TEXT("The entity is live after the first write"), View.IsValid());
+		const FMassActiveSoundParametersFragment* ParametersFragment = View.GetFragmentDataPtr<FMassActiveSoundParametersFragment>();
+		UTEST_NOT_NULL(TEXT("Audio parameters fragment after the first write"), ParametersFragment);
+		const FAudioParameter* Parameter = FindParameter(ParametersFragment->Parameters);
+		UTEST_NOT_NULL(TEXT("A write outside processing lands in the fragment at once"), Parameter);
+		TestEqual(TEXT("The fragment holds the first value"), Parameter->FloatParam, FirstValue);
+	}
+
+	// A processing window defers the fragment write to the next command flush.
+	// GetParameters answers from the component, so a read in the same window already returns the value written.
+	constexpr float SecondValue = 0.75f;
+	{
+		const FMassEntityManager::FScopedProcessing ProcessingScope = Fixture.EntityManager->NewProcessingScope();
+		Sound->DebugSetFloatParameter(ParameterName, SecondValue);
+
+		TArray<FAudioParameter> ReadParameters;
+		Sound->GetParameters(ReadParameters);
+		const FAudioParameter* ReadParameter = FindParameter(ReadParameters);
+		UTEST_NOT_NULL(TEXT("GetParameters returns the parameter during processing"), ReadParameter);
+		TestEqual(TEXT("GetParameters returns the value just written"), ReadParameter->FloatParam, SecondValue);
+
+		const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
+		UTEST_TRUE(TEXT("The entity is live during processing"), View.IsValid());
+		const FMassActiveSoundParametersFragment* ParametersFragment = View.GetFragmentDataPtr<FMassActiveSoundParametersFragment>();
+		UTEST_NOT_NULL(TEXT("Audio parameters fragment during processing"), ParametersFragment);
+		const FAudioParameter* Parameter = FindParameter(ParametersFragment->Parameters);
+		UTEST_NOT_NULL(TEXT("The fragment still carries the parameter"), Parameter);
+		TestEqual(TEXT("The fragment write waits for the command flush"), Parameter->FloatParam, FirstValue);
+	}
+
+	// The next pass flushes the deferred write.
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	{
+		const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
+		UTEST_TRUE(TEXT("The entity is live after the flush"), View.IsValid());
+		const FMassActiveSoundParametersFragment* ParametersFragment = View.GetFragmentDataPtr<FMassActiveSoundParametersFragment>();
+		UTEST_NOT_NULL(TEXT("Audio parameters fragment after the flush"), ParametersFragment);
+		const FAudioParameter* Parameter = FindParameter(ParametersFragment->Parameters);
+		UTEST_NOT_NULL(TEXT("The flushed fragment carries the parameter"), Parameter);
+		TestEqual(TEXT("The flush lands the deferred write"), Parameter->FloatParam, SecondValue);
+	}
+
+	UTEST_TRUE(TEXT("Removing the entity from the scene succeeds"), Child->RemoveFromParentNative());
 	return true;
 }
 

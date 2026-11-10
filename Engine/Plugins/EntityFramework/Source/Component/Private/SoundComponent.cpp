@@ -52,13 +52,17 @@ namespace verse
 {
 	SOUND_COMPONENT_IMPL()
 
-	/** The fragments and the const shared assets as last handed to Mass, which is also what the next publish compares against. */
+	/**
+	 * The playback fragment and the const shared assets as last handed to Mass, which is also what the next publish compares against.
+	 * Parameters mirrors the values the setters wrote to the entity's parameters fragment, for GetParameters to read.
+	 * A write issued while Mass is processing reaches the fragment at the next command flush, so the fragment can lag behind this mirror.
+	 * The trigger queue has no mirror: the consumer drains the entity's copy.
+	 */
 	struct sound_component::FPublishedAudioFragments
 	{
 		FMassActiveSoundFragment Audio;
-		/** Written in place by the parameter setters, since a MetaSound value arrives one property at a time and every publish hands over the whole set. */
-		FMassActiveSoundParametersFragment Parameters;
 		FMassActiveSoundAssetsFragment Assets;
+		TArray<FAudioParameter> Parameters;
 	};
 
 	sound_component::sound_component() = default;
@@ -131,8 +135,14 @@ namespace verse
 		if (Presentation == EPresentation::Mass)
 		{
 			// Published before the entity exists so the fragments, reflected properties included, ride its creation instead of a later archetype move.
-			// A pre-scene publish raises no signal, so the whole parameter set costs one write instead of a write and a signal per property.
+			// The entity has no fragments yet, so there is nothing for a comparison to find unchanged.
 			PublishedAudioFragments = MakeUnique<FPublishedAudioFragments>();
+			FPublishedAudioFragments& Fragments = *PublishedAudioFragments;
+			FillAudioFragments(Fragments.Audio, Fragments.Assets);
+			UE::SceneGraphAPI::Mass::AddFragmentInstances(GetEntityChecked(), Fragments.Audio, FMassActiveSoundParametersFragment());
+			UE::SceneGraphAPI::Mass::AddConstFragmentToShare(GetEntityChecked(), FInstancedStruct::Make(Fragments.Assets));
+
+			// A pre-scene write raises no signal, so filling the staged parameters fragment one property at a time costs no signal.
 			for (TFieldIterator<FProperty> It(GetClass()); It; ++It)
 			{
 				if (const FProperty* Prop = *It)
@@ -141,14 +151,9 @@ namespace verse
 				}
 			}
 
-			// This one publish is unconditional, unlike the ones that follow it: the entity has no fragments yet, so there is nothing for a comparison to find unchanged.
-			FPublishedAudioFragments& Fragments = *PublishedAudioFragments;
-			FillAudioFragments(Fragments.Audio, Fragments.Assets);
-			UE::SceneGraphAPI::Mass::AddFragmentInstances(GetEntityChecked(), Fragments.Audio, Fragments.Parameters);
-			UE::SceneGraphAPI::Mass::AddConstFragmentToShare(GetEntityChecked(), FInstancedStruct::Make(Fragments.Assets));
-
-			// The queue is the consumer's to drain, so what has been handed over must not be handed over twice.
-			Fragments.Parameters.PendingTriggers.Reset();
+			// The trigger epochs that pass replays were fired before this component existed, so only their TriggerEvent broadcasts stand.
+			UE::SceneGraphAPI::Mass::ModifyFragment<FMassActiveSoundParametersFragment>(GetEntityChecked()
+				, [](FMassActiveSoundParametersFragment& Parameters) { Parameters.PendingTriggers.Reset(); });
 		}
 	}
 
@@ -319,9 +324,11 @@ namespace verse
 		// while the property can already hold the replicated one.
 		if (Presentation == EPresentation::Mass)
 		{
+			// The component's mirror, not the entity's fragment: a write deferred while Mass is processing has not reached the fragment yet.
+			// The properties below stand in while the component holds no mirror.
 			if (PublishedAudioFragments)
 			{
-				OutParameters = PublishedAudioFragments->Parameters.Parameters;
+				OutParameters = PublishedAudioFragments->Parameters;
 				return;
 			}
 		}
@@ -478,19 +485,9 @@ namespace verse
 		}
 	}
 
-	void sound_component::PublishAudioParameters()
+	void sound_component::SignalAudioParametersChanged()
 	{
-		if (!PublishedAudioFragments)
-		{
-			return;
-		}
-
-		UE::SceneGraphAPI::Mass::AddFragmentInstances(GetEntityChecked(), PublishedAudioFragments->Parameters);
-
-		// The queue is the consumer's to drain, so what has been handed over must not be handed over twice.
-		PublishedAudioFragments->Parameters.PendingTriggers.Reset();
-
-		// Before scene entry the entity has no Mass state to signal, and its creation consumes the fragments as just published.
+		// Before scene entry the entity has no Mass state to signal, and its creation consumes the fragments as just written.
 		if (IsInScene().IsSet())
 		{
 			UE::SceneGraphAPI::Mass::Signal(GetEntityChecked(), UE::Mass::Signals::ActiveSoundParametersChanged);
@@ -512,16 +509,20 @@ namespace verse
 				return; // failed
 			}
 
-			// One queue entry per firing: a trigger is an event, and collapsing repeats would lose firings.
-			for (uint64 i = 0; i < InNumTimesToTrigger; ++i)
-			{
-				PublishedAudioFragments->Parameters.PendingTriggers.Add(InTriggerName);
-			}
-
-			// A refresh that found the trigger epoch unmoved fires nothing, and an empty queue is not worth a signal.
+			// A refresh that found the trigger epoch unmoved fires nothing, and an empty write is not worth a signal.
 			if (InNumTimesToTrigger > 0)
 			{
-				PublishAudioParameters();
+				// The queue is the consumer's to drain, so a firing joins what it has not drained yet.
+				UE::SceneGraphAPI::Mass::ModifyFragment<FMassActiveSoundParametersFragment>(GetEntityChecked()
+					, [InTriggerName, InNumTimesToTrigger](FMassActiveSoundParametersFragment& Parameters)
+					{
+						// One queue entry per firing: a trigger is an event, and collapsing repeats would lose firings.
+						for (uint64 i = 0; i < InNumTimesToTrigger; ++i)
+						{
+							Parameters.PendingTriggers.Add(InTriggerName);
+						}
+					});
+				SignalAudioParametersChanged();
 			}
 		}
 		else
@@ -673,8 +674,16 @@ namespace verse
 			}
 
 			// Merged rather than appended: the fragment holds the latest value per parameter name, so a sound restarting after a stop starts with the current values.
-			FAudioParameter::Merge({ MoveTemp(InParameter) }, PublishedAudioFragments->Parameters.Parameters);
-			PublishAudioParameters();
+			// The mirror takes the value now, while the fragment write below can wait for a command flush.
+			FAudioParameter::Merge({ InParameter }, PublishedAudioFragments->Parameters);
+
+			// Edited in place so the write leaves the queued triggers next to it alone.
+			UE::SceneGraphAPI::Mass::ModifyFragment<FMassActiveSoundParametersFragment>(GetEntityChecked()
+				, [Parameter = MoveTemp(InParameter)](FMassActiveSoundParametersFragment& Parameters)
+				{
+					FAudioParameter::Merge({ Parameter }, Parameters.Parameters);
+				});
+			SignalAudioParametersChanged();
 		}
 		else if (UAudioComponent* PresentedAudioComponent = GetAudioComponent())
 		{

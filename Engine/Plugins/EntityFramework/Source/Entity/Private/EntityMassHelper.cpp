@@ -732,6 +732,62 @@ void AddFragmentInstance(TNotNull<verse::entity*> Entity, FConstStructView Fragm
 	AddFragmentInstances(Entity, MakeArrayView(&Fragment, 1));
 }
 
+void ModifyFragment(TNotNull<verse::entity*> Entity, TNotNull<const UScriptStruct*> FragmentType, TFunction<void(FStructView)> Mutation)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::ModifyFragment);
+
+	FEntityMassState* StatePtr = GetOrCreateState(Entity);
+	if (StatePtr == nullptr)
+	{
+		return;
+	}
+	FEntityMassState& State = *StatePtr;
+
+	// MassEntity already created
+	if (State.IsLive())
+	{
+		if (UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(Entity->GetWorld()))
+		{
+			UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "Modified fragment '%ls' on '%ls' [%ls]"
+				, *GetNameSafe(FragmentType)
+				, *GetPathNameSafe(Entity)
+				, *LexToString(State.EntityHandle));
+
+			ApplyLiveMutation(EntitySubsystem->GetMutableEntityManager(), State.EntityHandle
+				, [FragmentType, Mutation = MoveTemp(Mutation)](FMassEntityManager& Manager, const FMassEntityHandle EntityHandle)
+				{
+					if (const FStructView Fragment = Manager.GetFragmentDataStruct(EntityHandle, FragmentType); Fragment.IsValid())
+					{
+						Mutation(Fragment);
+					}
+					else
+					{
+						// The edit runs as the initializer, so the Add observers see the edited value rather than the default one.
+						Manager.AddFragmentToEntity(EntityHandle, FragmentType
+							, [&Mutation](void* FragmentMemory, const UScriptStruct& Type) { Mutation(FStructView(&Type, static_cast<uint8*>(FragmentMemory))); });
+					}
+				});
+		}
+	}
+	// Entity not created yet so we edit the staged value
+	else if (State.IsAccumulating())
+	{
+		FInstancedStruct* PendingValue = State.InitialFragmentValues.FindByPredicate(FStructTypeEqualOperator(FragmentType));
+		if (PendingValue == nullptr)
+		{
+			AddInitializationFragmentToState(State, Entity, FConstStructView(FInstancedStruct(FragmentType)));
+			PendingValue = State.InitialFragmentValues.FindByPredicate(FStructTypeEqualOperator(FragmentType));
+		}
+		Mutation(FStructView(FragmentType, PendingValue->GetMutableMemory()));
+	}
+	else
+	{
+		UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose
+			, "%hs: ignoring the call - the aggregator is consumed (see ECreationState::Consumed for the possible causes)"
+			, __FUNCTION__);
+	}
+}
+
 void RemoveElements(TNotNull<verse::entity*> Entity, TConstArrayView<const UScriptStruct*> ElementTypes)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::RemoveElements);

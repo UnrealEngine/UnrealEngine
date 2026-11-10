@@ -9,6 +9,7 @@
 #include "Mass/ArchetypeCompositionTypes.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/StructView.h"
+#include "Templates/Function.h"
 
 #define UE_API ENTITY_API
 
@@ -99,6 +100,17 @@ namespace UE::SceneGraphAPI::Mass
 	 * Prefer it to repeated AddFragmentInstance calls when a component publishes more than one fragment.
 	 */
 	UE_API void AddFragmentInstances(TNotNull<verse::entity*> Entity, TConstArrayView<FConstStructView> Fragments);
+
+	/**
+	 * Edits one fragment of the entity in place, where AddFragmentInstance writes a whole value over it.
+	 * Once the Mass entity exists the edit runs on the live fragment, deferred to the next command flush while Mass is processing.
+	 * Before then it runs on the value staged for the creation.
+	 * A fragment the entity does not carry yet is added default-constructed first, so the edit has a value to work on whenever it runs.
+	 * Like the other contributions, the edit is dropped when Mass is disabled, the aggregator is consumed, the world has no Mass entity subsystem,
+	 * or the entity is gone by the time a deferred edit reaches its flush.
+	 * The edit owns what it captures: the deferred path runs it past the caller's scope.
+	 */
+	UE_API void ModifyFragment(TNotNull<verse::entity*> Entity, TNotNull<const UScriptStruct*> FragmentType, TFunction<void(FStructView)> Mutation);
 
 	/**
 	 * Adds a const shared fragment directly to the Mass entity if already created, or queues the instance into the pending composition when the entity is not yet created.
@@ -224,6 +236,17 @@ namespace UE::SceneGraphAPI::Mass
 	void AddFragmentInstances(TNotNull<verse::entity*> Entity, const TFragments&... Fragments)
 	{
 		AddFragmentInstances(Entity, { FConstStructView::Make(Fragments)... });
+	}
+
+	/** Templated convenience for ModifyFragment handing the edit a typed reference. */
+	template <UE::Mass::CFragment TFragment, typename TMutation>
+	void ModifyFragment(TNotNull<verse::entity*> Entity, TMutation&& Mutation)
+	{
+		ModifyFragment(Entity, TBaseStructure<TFragment>::Get()
+			, [Mutation = Forward<TMutation>(Mutation)](const FStructView Fragment)
+			{
+				Mutation(Fragment.Get<TFragment>());
+			});
 	}
 
 	//~ Lifecycle hooks, invoked by verse::entity ------------------------------------------------
