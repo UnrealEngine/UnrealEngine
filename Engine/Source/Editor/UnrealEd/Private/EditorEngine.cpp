@@ -5534,6 +5534,12 @@ bool UEditorEngine::ShouldThrottleCPUUsage() const
 		return false;
 	}
 
+	// A progress dialog held across frames is usually waiting on async work that only advances on tick
+	if (GIsSlowTask)
+	{
+		return false;
+	}
+
 	bool bShouldThrottle = false;
 	
 	// Always check if in foreground, since VR apps will only have focus when running (PIE, etc).
