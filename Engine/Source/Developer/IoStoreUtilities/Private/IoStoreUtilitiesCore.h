@@ -384,6 +384,9 @@ using FPackageIdMap = TMap<FPackageId, FCookedPackage*>;
 /** The inline oplog fields the registered middlewares want. */
 TArray<FUtf8String> GatherMiddlewareOplogAttachmentKeys();
 
+/** The non-package oplog ops the registered middlewares want. */
+TArray<FUtf8String> GatherMiddlewareOplogOpKeys(FStringView DlcName);
+
 /** Gives every registered IIoStoreMiddleware a chance to change each container. */
 void PostprocessWithModularFeatures(
 	const FIoStoreArguments& Arguments,

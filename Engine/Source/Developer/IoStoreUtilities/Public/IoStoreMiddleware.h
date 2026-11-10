@@ -45,6 +45,13 @@ public:
 	 */
 	virtual const FCbObject& GetOplogAttachment(FPackageId PackageId, FUtf8StringView AttachmentKey) const = 0;
 
+	/**
+	 * The payload a cook artifact stored as the non-package op OpKey (ICookArtifact::StoreDataInOplog), or a null
+	 * object if the oplog has no such op.  Only a Zen cook has an oplog to store one in.  Only provides keys a
+	 * middleware declared in GetRequiredOplogOpKeys.
+	 */
+	virtual const FCbObject& GetOplogOp(FUtf8StringView OpKey) const = 0;
+
 	/** Cooked-artifact root (FIoStoreArguments::CookedDir). */
 	virtual const FString& GetCookedDirectory() const = 0;
 
@@ -103,6 +110,13 @@ public:
 	 * are asked in turn.
 	 */
 	virtual void GetRequiredOplogAttachmentKeys(TArray<FUtf8String>& OutKeys) const {}
+
+	/**
+	 * Declares the non-package oplog ops this middleware wants fetched for later lookup through
+	 * IIoStoreReferenceEditor::GetOplogOp.  DlcName is as IIoStoreReferenceEditor::GetDlcName will report it, for ops a
+	 * DLC cook keys by its name.  Adds to OutKeys rather than assigning; several middlewares are asked in turn.
+	 */
+	virtual void GetRequiredOplogOpKeys(FStringView DlcName, TArray<FUtf8String>& OutKeys) const {}
 
 	/**
 	 * Called once per container target, after target files are assigned and the disk layout is decided, and before the

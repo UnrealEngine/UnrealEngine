@@ -40,7 +40,8 @@ public:
 
 	IOSTOREUTILITIES_API FCookedPackageStore(
 		FStringView InCookedDir,
-		TConstArrayView<FUtf8String> InInlineAttachmentKeysToRetain = {});
+		TConstArrayView<FUtf8String> InInlineAttachmentKeysToRetain = {},
+		TConstArrayView<FUtf8String> InOpKeysToRetain = {});
 
 	FIoStatus LoadManifest(const TCHAR* ManifestFilename);
 	IOSTOREUTILITIES_API FIoStatus LoadProjectStore(const TCHAR* ProjectStoreFilename);
@@ -78,11 +79,18 @@ public:
 	 */
 	const TMap<FPackageId, FCbObject>* FindOplogAttachments(FUtf8StringView Key) const;
 
+	/**
+	 * The payload of the non-package op Key (ICookArtifact::StoreDataInOplog), fetched while the oplog was loaded.
+	 * Null if Key was not among the op keys passed to the constructor, the op doesn't exist, or couldn't be retrieved.
+	 */
+	IOSTOREUTILITIES_API const FCbObject* FindOplogOp(FUtf8StringView Key) const;
+
 private:
 	void ParseOplog(FCbObject& OplogObject);
 	FIoStatus LoadChunkHashes();
 	void TryLoadChunkAssignment(const FCbObject& OplogObject);
 	void TryLoadReferencesOfUncooked(const FCbObject& OplogObject);
+	void TryLoadRetainedOps(const FCbObject& OplogObject);
 	void TryLoadReferencesOfUncookedFromMetadataFile();
 	void LoadReferencesOfUncooked(FCbObjectView Op);
 
@@ -91,6 +99,8 @@ private:
 	FString MetadataFilesDir;
 	TMap<FPackageId, FPackageStoreEntryResource> PackageIdToEntry;
 	TMap<FUtf8String, TMap<FPackageId, FCbObject>> RetainedInlineAttachments;
+	/** Null until TryLoadRetainedOps finds the op. */
+	TMap<FUtf8String, FCbObject> RetainedOps;
 	TMap<FString, FIoChunkId> FilenameToChunkIdMap;
 	TMap<FIoChunkId, FChunkInfo> ChunkInfoMap;
 	TMap<FPackageId, TSet<FPackageId>> ReferencesOfUncooked;

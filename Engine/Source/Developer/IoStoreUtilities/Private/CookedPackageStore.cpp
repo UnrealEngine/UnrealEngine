@@ -24,12 +24,17 @@
 
 FCookedPackageStore::FCookedPackageStore(
 	FStringView InCookedDir,
-	TConstArrayView<FUtf8String> InInlineAttachmentKeysToRetain)
+	TConstArrayView<FUtf8String> InInlineAttachmentKeysToRetain,
+	TConstArrayView<FUtf8String> InOpKeysToRetain)
 	: CookedDir(InCookedDir)
 {
 	for (const FUtf8String& Key : InInlineAttachmentKeysToRetain)
 	{
 		RetainedInlineAttachments.FindOrAdd(Key);
+	}
+	for (const FUtf8String& Key : InOpKeysToRetain)
+	{
+		RetainedOps.FindOrAdd(Key);
 	}
 }
 
@@ -82,6 +87,7 @@ FIoStatus FCookedPackageStore::LoadManifest(const TCHAR* ManifestFilename)
 	ParseOplog(OplogObject);
 	TryLoadChunkAssignment(OplogObject);
 	TryLoadReferencesOfUncooked(OplogObject);
+	TryLoadRetainedOps(OplogObject);
 	LoadChunkHashes();
 
 	return FIoStatus::Ok;
@@ -116,6 +122,7 @@ FIoStatus FCookedPackageStore::LoadProjectStore(const TCHAR* ProjectStoreFilenam
 	ParseOplog(OplogObject);
 	TryLoadChunkAssignment(OplogObject);
 	TryLoadReferencesOfUncooked(OplogObject);
+	TryLoadRetainedOps(OplogObject);
 	LoadChunkHashes();
 
 	return FIoStatus::Ok;
@@ -386,6 +393,11 @@ const TMap<FPackageId, FCbObject>* FCookedPackageStore::FindOplogAttachments(FUt
 	return RetainedInlineAttachments.FindByHash(GetTypeHash(Key), Key);
 }
 
+const FCbObject* FCookedPackageStore::FindOplogOp(FUtf8StringView Key) const
+{
+	return RetainedOps.FindByHash(GetTypeHash(Key), Key);
+}
+
 bool FCookedPackageStore::HasZenStoreClient() const
 {
 	return ZenStoreClient.IsValid();
@@ -533,6 +545,53 @@ void FCookedPackageStore::TryLoadReferencesOfUncookedFromMetadataFile()
 
 	UE_LOGF(LogIoStore, Display, "Using ReferencesOfUncooked file %ls.", *Filename);
 	LoadReferencesOfUncooked(RootField.AsObjectView());
+}
+
+void FCookedPackageStore::TryLoadRetainedOps(const FCbObject& OplogObject)
+{
+	if (RetainedOps.IsEmpty() || !ZenStoreClient.IsValid())
+	{
+		return;
+	}
+
+	// Schema's write-side counterpart is FZenStoreWriter::AppendOp
+	for (FCbFieldView EntryField : OplogObject["entries"].AsArrayView())
+	{
+		FCbObjectView EntryObj = EntryField.AsObjectView();
+		const FUtf8StringView Key = EntryObj["key"].AsString();
+		FCbObject* Op = RetainedOps.FindByHash(GetTypeHash(Key), Key);
+		if (Op == nullptr)
+		{
+			continue;
+		}
+
+		FCbFieldView ValueField = EntryObj["value"];
+		if (!ValueField.IsBinaryAttachment() && !ValueField.IsHash())
+		{
+			UE_LOGF(LogIoStore, Error, "Op '%ls' has no attachment.", *WriteToString<64>(Key));
+			continue;
+		}
+
+		TIoStatusOr<FIoBuffer> Status = ZenStoreClient->ReadChunk(ValueField.AsHash());
+		if (!Status.IsOk())
+		{
+			UE_LOGF(LogIoStore, Error, "Failed to read attachment of op '%ls', reason: %ls",
+				*WriteToString<64>(Key), *Status.Status().ToString());
+			continue;
+		}
+
+		const FIoBuffer Buffer = Status.ConsumeValueOrDie();
+		const FMemoryView View = Buffer.GetView();
+		if (ValidateCompactBinary(View, ECbValidateMode::Default) != ECbValidateError::None
+			|| !FCbFieldView(View.GetData()).IsObject())
+		{
+			UE_LOGF(LogIoStore, Error, "Attachment of op '%ls' is not CB.", *WriteToString<64>(Key));
+			continue;
+		}
+
+		*Op = FCbObject(FSharedBuffer::Clone(View));
+		UE_LOGF(LogIoStore, Log, "Loaded op '%ls' (%llu bytes).", *WriteToString<64>(Key), View.GetSize());
+	}
 }
 
 void FCookedPackageStore::LoadReferencesOfUncooked(FCbObjectView Op)

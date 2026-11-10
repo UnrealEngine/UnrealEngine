@@ -89,6 +89,20 @@ public:
 		return NullCb;
 	}
 
+	virtual const FCbObject& GetOplogOp(FUtf8StringView OpKey) const override
+	{
+		if (Arguments.PackageStore != nullptr)
+		{
+			if (const FCbObject* Op = Arguments.PackageStore->FindOplogOp(OpKey))
+			{
+				return *Op;
+			}
+		}
+
+		static const FCbObject NullCb;
+		return NullCb;
+	}
+
 	virtual void AddReferenceOnlyPackage(FPackageId PackageId, TConstArrayView<FPackageId> SoftReferences) override
 	{
 		if (const FCookedPackage* Colliding = AllCookedPackages.FindRef(PackageId))
@@ -251,6 +265,16 @@ TArray<FUtf8String> GatherMiddlewareOplogAttachmentKeys()
 	for (const IIoStoreMiddleware* Middleware : GetIoStoreMiddlewares())
 	{
 		Middleware->GetRequiredOplogAttachmentKeys(Keys);
+	}
+	return Keys;
+}
+
+TArray<FUtf8String> GatherMiddlewareOplogOpKeys(FStringView DlcName)
+{
+	TArray<FUtf8String> Keys;
+	for (const IIoStoreMiddleware* Middleware : GetIoStoreMiddlewares())
+	{
+		Middleware->GetRequiredOplogOpKeys(DlcName, Keys);
 	}
 	return Keys;
 }

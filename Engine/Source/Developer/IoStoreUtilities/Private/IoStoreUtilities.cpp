@@ -10877,14 +10877,15 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 	}
 
 	// Gathered before either store is built, because retaining an inline oplog field happens during the single
-	// pass that parses the oplog - there is no second chance to ask for one.
+	// pass that parses the oplog - there is no second chance to ask for one. The same goes for non-package ops.
 	const TArray<FUtf8String> InlineAttachmentKeys = GatherMiddlewareOplogAttachmentKeys();
+	const TArray<FUtf8String> OpKeys = GatherMiddlewareOplogOpKeys(Arguments.DLCName);
 
 	FString PackageStoreManifestFilename;
 	if (FParse::Value(FCommandLine::Get(), TEXT("PackageStoreManifest="), PackageStoreManifestFilename))
 	{
 		TUniquePtr<FCookedPackageStore> PackageStore =
-			MakeUnique<FCookedPackageStore>(Arguments.CookedDir, InlineAttachmentKeys);
+			MakeUnique<FCookedPackageStore>(Arguments.CookedDir, InlineAttachmentKeys, OpKeys);
 		FIoStatus Status = PackageStore->LoadManifest(*PackageStoreManifestFilename);
 		if (Status.IsOk())
 		{
@@ -10901,7 +10902,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 		if (FParse::Value(FCommandLine::Get(), TEXT("ProjectStore="), ProjectStoreFilename))
 		{
 			TUniquePtr<FCookedPackageStore> PackageStore =
-				MakeUnique<FCookedPackageStore>(Arguments.CookedDir, InlineAttachmentKeys);
+				MakeUnique<FCookedPackageStore>(Arguments.CookedDir, InlineAttachmentKeys, OpKeys);
 			FIoStatus Status = PackageStore->LoadProjectStore(*ProjectStoreFilename);
 			if (Status.IsOk())
 			{
