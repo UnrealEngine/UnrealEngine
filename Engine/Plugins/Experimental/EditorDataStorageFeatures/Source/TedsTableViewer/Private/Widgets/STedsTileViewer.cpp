@@ -185,6 +185,11 @@ namespace UE::Editor::DataStorage
 	{
 		// Do nothing, a name identifier is not needed for the Tile Viewer at the moment
 	}
+
+	const UScriptStruct* STedsTileViewer::GetCellWidgetTag() const
+	{
+		return nullptr;
+	}
 	
 	void STedsTileViewer::SetQueryStack(TSharedPtr<QueryStack::IRowNode> InRowQueryStack)
 	{

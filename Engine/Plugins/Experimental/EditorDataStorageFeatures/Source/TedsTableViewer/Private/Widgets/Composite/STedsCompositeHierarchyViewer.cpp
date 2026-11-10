@@ -291,6 +291,11 @@ namespace UE::Editor::DataStorage
 		HierarchyViewer->SetTableViewerIdentifier(NewIdentifier);
     }
 
+	const UScriptStruct* STedsCompositeHierarchyViewer::GetCellWidgetTag() const
+	{
+		return HierarchyViewer->GetCellWidgetTag();
+	}
+
 	void STedsCompositeHierarchyViewer::AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InColumn)
 	{
 		HierarchyViewer->AddCustomRowWidget(InColumn);

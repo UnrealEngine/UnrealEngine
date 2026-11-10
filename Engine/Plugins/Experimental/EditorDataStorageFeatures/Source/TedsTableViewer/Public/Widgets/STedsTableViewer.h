@@ -148,6 +148,9 @@ namespace UE::Editor::DataStorage
 		// Sets the Table Identifier (Can be used in case data is dynamic and created post widget init)
 		TEDSTABLEVIEWER_API virtual void SetTableViewerIdentifier(const FName& NewIdentifier) override;
 
+		// Get the tag on this table viewer's cell widget rows. Returns the tag generated from this table viewer's identifier.
+		TEDSTABLEVIEWER_API virtual const UScriptStruct* GetCellWidgetTag() const override;
+
 		// Clear the current QueryStack being displayed, set it to the given node, and recreate the sorting nodes 
 		TEDSTABLEVIEWER_API virtual void SetQueryStack(TSharedPtr<QueryStack::IRowNode> InRowQueryStack) override;
 		
@@ -265,6 +268,9 @@ namespace UE::Editor::DataStorage
 
 		// Store the Instance count and the created name for use by the identifier
 		inline static int InstanceCounter = 0;
+
+		// Identifier used when none is given. Made once in Construct so it stays unique to this table viewer.
+		FName GeneratedTableViewerIdentifier;
 
 		// Delegate fired when the selection changes
 		FOnSelectionChanged OnSelectionChanged;

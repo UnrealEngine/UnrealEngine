@@ -141,6 +141,9 @@ namespace UE::Editor::DataStorage
 		// Sets the TableViewer/Hierarchy Identifier (Can be used in case data is dynamic and created post widget init)
 		TEDSTABLEVIEWER_API void SetTableViewerIdentifier(const FName& NewIdentifier) override;
 
+		// Get the tag on this table viewer's cell widget rows. Returns the inner hierarchy viewer's tag.
+		TEDSTABLEVIEWER_API virtual const UScriptStruct* GetCellWidgetTag() const override;
+
 		// Add a custom per-row widget to the table viewer (that doesn't necessarily map to a TEDS column)
 		// This means a new column for the table viewer
 		TEDSTABLEVIEWER_API virtual void AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InColumn) override;

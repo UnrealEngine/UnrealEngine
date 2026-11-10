@@ -146,6 +146,16 @@ namespace UE::Editor::DataStorage
 		{
 			TableViewerUtils::MarkAsHasRowTooltip(InStorage, InUIRowHandle);
 		}
+
+		// Tag the cell so queries can find this table viewer's cells
+		const FTedsTableViewerIdentifierColumn* IdentifierColumn = InStorage.GetColumn<FTedsTableViewerIdentifierColumn>(TableViewerWidgetRowHandle);
+		if (IdentifierColumn)
+		{
+			if (const UScriptStruct* CellWidgetTag = TableViewerUtils::GetTableViewerCellWidgetTag(InStorage, IdentifierColumn->Identifier))
+			{
+				InStorage.AddColumn(InUIRowHandle, CellWidgetTag);
+			}
+		}
 	}
 
 	FOptionalSize STedsTableViewerRow::GetCurrentItemHeight() const

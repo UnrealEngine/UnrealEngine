@@ -100,6 +100,7 @@ namespace UE::Editor::DataStorage
 		TopLevelRowsNode = MakeShared<QueryStack::FTopLevelRowsNode>(Model->GetDataStorageInterface(), HierarchyInterface, Model->GetRowNode());
 
 		ExecutorInstanceName = FName("TableViewerModel", InstanceCounter++);
+		GeneratedTableViewerIdentifier = FName("TEDSHierarchyViewerID", InstanceCounter);
 		QueryStackExecutor = QueryStack::FExplicitUpdateExecutor(ExecutorInstanceName, TopLevelRowsNode);
 
 		SetTableViewerIdentifier(InArgs._TableViewerIdentifier);
@@ -282,6 +283,7 @@ namespace UE::Editor::DataStorage
 					FWidgetDoubleClickedColumn, FTableViewerSelectionChangedColumn, FTableViewerRenameSelectionColumn>(WidgetRowHandle);
 				DataStorage->AddColumn(WidgetRowHandle, FTableViewerReferenceColumn{.TableViewerWeak = SharedThis(this)});
 				DataStorage->AddColumn(WidgetRowHandle, FHierarchyViewerDataColumn{.HierarchyData = HierarchyInterface});
+				DataStorage->AddColumn(WidgetRowHandle, FTedsTableViewerIdentifierColumn{ .Identifier = TableViewerIdentifier });
 			}
 		}
 	}
@@ -438,16 +440,33 @@ namespace UE::Editor::DataStorage
 			TableViewerUtils::RemoveAllTableViewerUIRows(Model->GetDataStorageInterface(), GetWidgetRowHandle());
 		}
  
-		TableViewerIdentifier = NewIdentifier.IsNone() ?
-			FName("TEDSHierarchyViewerID", InstanceCounter) :
-			NewIdentifier;
+		TableViewerIdentifier = NewIdentifier.IsNone() ? GeneratedTableViewerIdentifier : NewIdentifier;
 		
+		// During Construct the widget row doesn't exist yet, and AddWidgetColumns adds the column instead
+		ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (Storage && TedsWidget.IsValid())
+		{
+			if (FTedsTableViewerIdentifierColumn* IdentifierColumn = Storage->GetColumn<FTedsTableViewerIdentifierColumn>(GetWidgetRowHandle()))
+			{
+				IdentifierColumn->Identifier = TableViewerIdentifier;
+			}
+		}
+
 		// If the model hasn't been initialized yet, we can skip initializing the new rows as it will be done later
 		if (bModelInitialized)
 		{
 			// We want to reinitialize the current rows as table viewer row UI rows under the new mapping
 			InitializeAllTableViewerUIRows();
+
+			// Cells already built carry the old identifier's tag, so rebuild them
+			TreeView->RebuildList();
 		}
+	}
+
+	const UScriptStruct* SHierarchyViewer::GetCellWidgetTag() const
+	{
+		ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		return Storage ? TableViewerUtils::GetTableViewerCellWidgetTag(*Storage, TableViewerIdentifier) : nullptr;
 	}
 
 	void SHierarchyViewer::AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InColumn)

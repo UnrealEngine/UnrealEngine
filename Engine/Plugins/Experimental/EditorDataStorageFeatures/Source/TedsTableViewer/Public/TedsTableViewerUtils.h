@@ -35,6 +35,9 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 	TEDSTABLEVIEWER_API FName GetWidgetHierarchyName();
 
 	TEDSTABLEVIEWER_API FName GetRowWidgetTableName();
+
+	// Get the cell widget tag of the table viewer with the given identifier, the same tag ITableViewer::GetCellWidgetTag returns
+	TEDSTABLEVIEWER_API const UScriptStruct* GetTableViewerCellWidgetTag(ICoreProvider& DataStorage, const FName& TableViewerIdentifier);
 	
 	// Find the longest matching common column name given a list of columns
 	TEDSTABLEVIEWER_API FName FindLongestMatchingName(TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes, int32 DefaultNameIndex);

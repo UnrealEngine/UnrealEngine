@@ -40,6 +40,11 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 	{
 		return TableViewerRowWidgetTableName;
 	}
+
+	const UScriptStruct* GetTableViewerCellWidgetTag(ICoreProvider& DataStorage, const FName& TableViewerIdentifier)
+	{
+		return DataStorage.GenerateDynamicColumnType(*FTedsDynamicTableViewerCellWidgetTag::StaticStruct(), TableViewerIdentifier);
+	}
 	
 	// TEDS UI TODO: Maybe the widget can specify a user facing name derived from the matched columns instead of trying to find the longest matching name
 	FName FindLongestMatchingName(TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes, int32 DefaultNameIndex)

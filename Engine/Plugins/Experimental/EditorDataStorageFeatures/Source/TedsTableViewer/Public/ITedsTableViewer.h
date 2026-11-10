@@ -57,6 +57,9 @@ namespace UE::Editor::DataStorage
     	// Sets the Table Identifier (Can be used in case data is dynamic and created post widget init)
         virtual void SetTableViewerIdentifier(const FName& NewIdentifier) = 0;
    
+    	// Get the tag added to each of this table viewer's cell widget rows, for queries that target its cells. Null if its cells aren't tagged.
+    	virtual const UScriptStruct* GetCellWidgetTag() const = 0;
+
     	virtual ~ITableViewer() = default;
     };
 }

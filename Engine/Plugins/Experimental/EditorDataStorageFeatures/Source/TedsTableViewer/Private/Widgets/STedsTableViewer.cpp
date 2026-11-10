@@ -90,6 +90,7 @@ namespace UE::Editor::DataStorage
 		});
 
 		InstanceCounter++;
+		GeneratedTableViewerIdentifier = FName("TEDSTableViewerID", InstanceCounter);
 		SetTableViewerIdentifier(InArgs._TableViewerIdentifier);
 		
 		HeaderRowWidget = SNew( SHeaderRow )
@@ -238,6 +239,7 @@ namespace UE::Editor::DataStorage
 				DataStorage->AddColumns<FTableViewerTag, FWidgetContextMenuColumn, FWidgetRowScrolledIntoView,
 					FWidgetDoubleClickedColumn, FTableViewerSelectionChangedColumn, FTableViewerRenameSelectionColumn>(WidgetRowHandle);
 				DataStorage->AddColumn(WidgetRowHandle, FTableViewerReferenceColumn{.TableViewerWeak = SharedThis(this)});
+				DataStorage->AddColumn(WidgetRowHandle, FTedsTableViewerIdentifierColumn{ .Identifier = TableViewerIdentifier });
 			}
 		}
 	}
@@ -365,16 +367,33 @@ namespace UE::Editor::DataStorage
 			TableViewerUtils::RemoveAllTableViewerUIRows(Model->GetDataStorageInterface(), GetWidgetRowHandle());
 		}
  
-		TableViewerIdentifier = NewIdentifier.IsNone() ?
-			FName("TEDSTableViewerID", InstanceCounter) :
-			NewIdentifier;
+		TableViewerIdentifier = NewIdentifier.IsNone() ? GeneratedTableViewerIdentifier : NewIdentifier;
 		
+		// During Construct the widget row doesn't exist yet, and AddWidgetColumns adds the column instead
+		ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (Storage && TedsWidget.IsValid())
+		{
+			if (FTedsTableViewerIdentifierColumn* IdentifierColumn = Storage->GetColumn<FTedsTableViewerIdentifierColumn>(GetWidgetRowHandle()))
+			{
+				IdentifierColumn->Identifier = TableViewerIdentifier;
+			}
+		}
+
 		// If the model hasn't been initialized yet, we can skip initializing the new rows as it will be done later
 		if (bModelInitialized)
 		{
 			// We want to reinitialize the current rows as table viewer row UI rows under the new mapping
 			InitializeAllTableViewerUIRows();
+
+			// Cells already built carry the old identifier's tag, so rebuild them
+			ListView->RebuildList();
 		}
+	}
+
+	const UScriptStruct* STedsTableViewer::GetCellWidgetTag() const
+	{
+		ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		return Storage ? TableViewerUtils::GetTableViewerCellWidgetTag(*Storage, TableViewerIdentifier) : nullptr;
 	}
 
 	void STedsTableViewer::SetQueryStack(TSharedPtr<QueryStack::IRowNode> InRowQueryStack)

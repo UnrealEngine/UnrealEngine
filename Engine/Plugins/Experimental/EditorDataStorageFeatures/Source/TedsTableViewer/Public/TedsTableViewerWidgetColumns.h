@@ -54,6 +54,17 @@ struct FTedsTableViewerReferenceColumn : public FEditorDataStorageColumn
 };
 
 /**
+ * Column on table viewer row with the table viewer's identifier, which its cell widget tag is generated from
+ */
+USTRUCT(meta = (DisplayName = "Table Viewer identifier"))
+struct FTedsTableViewerIdentifierColumn : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	FName Identifier;
+};
+
+/**
  * Column on the table viewer row with the delegate that executes when selection is changed
  */
 USTRUCT(meta = (DisplayName = "On Table Viewer selection changed"))
@@ -119,6 +130,16 @@ struct FTedsHierarchyViewerRootColumn : public FEditorDataStorageColumn
  */
 USTRUCT(meta = (DisplayName = "Table Viewer Row Widget Tag"))
 struct FTedsTableViewerRowTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+/**
+ * Tag added to the widget row of each cell a table viewer shows. A separate tag type is generated for each table viewer identifier, so queries
+ * can target the cells of one table viewer. Get it with ITableViewer::GetCellWidgetTag or TableViewerUtils::GetTableViewerCellWidgetTag.
+ */
+USTRUCT(meta = (DisplayName = "Table Viewer Cell Widget Tag", EditorDataStorage_DynamicColumnTemplate))
+struct FTedsDynamicTableViewerCellWidgetTag : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 };
