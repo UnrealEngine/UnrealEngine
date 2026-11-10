@@ -578,6 +578,7 @@ public:
 		{
 			UE_LOGF(LogUnrealCanvasHolePunchView, Log, "punch: no frame drawn %.0f ms after content was ready, showing it anyway",
 				(FPlatformTime::Seconds() - PendingReadySinceSeconds) * 1000.0);
+			AdoptStandInCamera();
 			PublishContentReady();
 		}
 		FEditorViewportClient::Tick(DeltaSeconds);
@@ -594,6 +595,13 @@ public:
 	{
 		FollowLeaderCamera();
 		FollowLinkedCamera();
+		// The content's first frame is drawn from the page's latest stand-in camera, however late it came, and a
+		// wipe's other side draws from it too.
+		if (InViewport == Viewport && IsFirstDrawPending())
+		{
+			AdoptStandInCamera();
+			PublishLeaderCamera();
+		}
 		FEditorViewportClient::Draw(InViewport, Canvas);
 		// The render target now holds this content, so the punch may show it. Revealed any earlier, it shows the
 		// last frame drawn, which is the previous content (a card showing the mesh of the card selected before it).
@@ -838,6 +846,7 @@ public:
 			}
 			// The content moved and the camera stays: a refit (RefitOnResize) would aim at where it was.
 			Framing.Reset();
+			StandInPlacement.Reset();
 		}
 
 		// The web View picker's map view is presentation state too: applied in
@@ -853,6 +862,12 @@ public:
 		{
 			AppliedNav = Latest.Nav;
 			ApplyNav();
+		}
+
+		// Applied content shows once its first frame is drawn; until then the page's view still stands in for it.
+		if (IsFirstDrawPending() && Sig == CurrentSig)
+		{
+			AdoptStandInCamera();
 		}
 
 		// Convergence guard: the punch only ticks while painted, and 1-2 frame
@@ -1353,11 +1368,11 @@ public:
 	}
 
 	/** Navigates as the node's camera mode asks. Orbit locks the camera to orbiting
-	 *  its look-at point, the content's center once framed, or the point straight
-	 *  ahead after flying: left-drag orbits, middle-drag pans, right-drag and the
-	 *  wheel dolly. Fly ("" too) is the level viewport's navigation. EnableCameraLock
-	 *  would also move the camera to the editor's default orbit, so the lock is set
-	 *  here and the view kept. */
+	 *  its look-at point, the content's center once framed, or after flying the point
+	 *  straight ahead at the content's depth: left-drag orbits, middle-drag pans,
+	 *  right-drag and the wheel dolly. Fly ("" too) is the level viewport's navigation.
+	 *  EnableCameraLock would also move the camera to the editor's default orbit, so
+	 *  the lock is set here and the view kept. */
 	void ApplyNav()
 	{
 		const bool bWasLocked = bCameraLock;
@@ -1365,7 +1380,7 @@ public:
 		LeaveOrbitBetweenDrags();
 		if (!bWasLocked)
 		{
-			AimPivotAheadInOrbit();
+			AimPivotAtContentDepth();
 		}
 		// Orbit does not run the flight camera, so a glide left from Fly, or a trackpad pinch
 		// made in Orbit, would wait to move the camera when Fly returns.
@@ -1379,9 +1394,18 @@ public:
 	 *  editor's does once an Alt-orbit ends; the next orbit drag converts it again. */
 	void LeaveOrbitBetweenDrags()
 	{
-		if (bUsingOrbitCamera && !bIsTracking)
+		if (bIsTracking)
+		{
+			return;
+		}
+		if (bUsingOrbitCamera)
 		{
 			ToggleOrbitCamera(false);
+		}
+		if (bAimPivotAfterDrag)
+		{
+			bAimPivotAfterDrag = false;
+			AimPivotAtContentDepth();
 		}
 	}
 
@@ -1400,17 +1424,45 @@ public:
 
 	/** In Orbit the pivot is the point straight ahead, at the distance the look-at point was, as the web viewers
 	 *  carry their pivot while flying: fly navigation never moves the look-at point, so a camera left by Fly
-	 *  (switching to Orbit, a saved, linked or wipe camera taken here) would orbit wherever the view last framed. */
+	 *  (a saved, linked or wipe camera taken here) would orbit wherever the view last framed. */
 	void AimPivotAheadInOrbit()
 	{
 		if (!bCameraLock)
 		{
 			return;
 		}
-		constexpr double MinPivotDistance = 1.0;
 		const FVector Location = PlainViewLocation();
 		const double Distance = FMath::Max(FVector::Dist(Location, GetLookAtLocation()), MinPivotDistance);
 		SetLookAtLocation(Location + PlainViewRotation().Vector() * Distance);
+	}
+
+	/** Orbit taking over from Fly: the pivot is the point straight ahead at the depth of the content's center, as
+	 *  the web viewers put theirs, so the view turns around the content wherever the flight left the camera. At the
+	 *  look-at distance (AimPivotAheadInOrbit) when the content's center is not ahead. */
+	void AimPivotAtContentDepth()
+	{
+		if (!bCameraLock)
+		{
+			return;
+		}
+		// In a drag the view is in orbit form, where a new look-at point would move the camera: aimed when it ends.
+		if (bUsingOrbitCamera)
+		{
+			bAimPivotAfterDrag = true;
+			return;
+		}
+		FBoxSphereBounds Bounds;
+		float Multiplier = 0.0f;
+		GetContentFraming(Bounds, Multiplier);
+		const FVector Location = PlainViewLocation();
+		const FVector Forward = PlainViewRotation().Vector();
+		const double Depth = FVector::DotProduct(Bounds.Origin - Location, Forward);
+		if (Depth <= 0.0)
+		{
+			AimPivotAheadInOrbit();
+			return;
+		}
+		SetLookAtLocation(Location + Forward * FMath::Max(Depth, MinPivotDistance));
 	}
 
 	/** The editor's orbit-around-selection preference orbits around the
@@ -1617,13 +1669,30 @@ public:
 		SetLookAtLocation(Bounds.Origin);
 		SetViewLocationForOrbiting(Bounds.Origin, PunchFraming::OrbitDistance(Bounds, Multiplier, Fit));
 		Framing = FFraming{ Bounds, Multiplier, Fit, GetViewLocation(), GetViewRotation() };
+		StandInPlacement.Reset();
 	}
 
-	/** The punch's own framing still stands (the camera is where FrameBounds put
-	 *  it) and the view changed shape: frame the same content again. Any camera
-	 *  move (a drag, the wheel, F, a remembered or linked camera) ends it. */
+	/** The punch's own framing, or the page's stand-in camera, still stands (the
+	 *  camera is where FrameBounds or PlaceStandInCamera put it) and the view changed
+	 *  shape: place it again. Any camera move (a drag, the wheel, F, a remembered or
+	 *  linked camera) ends it. */
 	void RefitOnResize()
 	{
+		const FIntPoint Size = Viewport ? Viewport->GetSizeXY() : FIntPoint::ZeroValue;
+		const float Fit = PunchFraming::ViewFit(Size, AspectRatio);
+		if (StandInPlacement)
+		{
+			if (!PlainViewLocation().Equals(StandInPlacement->PlacedLocation, 0.01) || !PlainViewRotation().Equals(StandInPlacement->PlacedRotation, 0.01f)
+				|| !GetLookAtLocation().Equals(StandInPlacement->PlacedLookAt, 0.01))
+			{
+				StandInPlacement.Reset();
+			}
+			else if (!FMath::IsNearlyEqual(Fit, StandInPlacement->Fit, 0.01f))
+			{
+				const FStandInPlacement Was = *StandInPlacement;
+				PlaceStandInCamera(Was.Location, Was.LookAt);
+			}
+		}
 		if (!Framing)
 		{
 			return;
@@ -1633,11 +1702,26 @@ public:
 			Framing.Reset();
 			return;
 		}
-		const FIntPoint Size = Viewport ? Viewport->GetSizeXY() : FIntPoint::ZeroValue;
-		if (!FMath::IsNearlyEqual(PunchFraming::ViewFit(Size, AspectRatio), Framing->Fit, 0.01f))
+		if (!FMath::IsNearlyEqual(Fit, Framing->Fit, 0.01f))
 		{
 			const FFraming Was = *Framing;
 			FrameBounds(Was.Bounds, Was.Multiplier, /*bFromFront*/ false);
+		}
+	}
+
+	/** What the punch is showing, as FrameBounds frames it: its bounds and how many radii away. */
+	void GetContentFraming(FBoxSphereBounds& OutBounds, float& OutMultiplier) const
+	{
+		OutBounds = FBoxSphereBounds(FVector::ZeroVector, FVector(50.0), 50.0);
+		OutMultiplier = 2.3f;
+		if (const IUnrealCanvasPunchContentHandler* Showing = ShowingHandler())
+		{
+			OutBounds = Showing->GetVisibleBounds();
+			OutMultiplier = Showing->GetFramingDistanceMultiplier();
+		}
+		else if (MeshComponent && MeshComponent->IsVisible())
+		{
+			OutBounds = MeshComponent->Bounds;
 		}
 	}
 
@@ -1645,18 +1729,64 @@ public:
 	 *  Selected) — the escape hatch for flying off into the void. */
 	void FocusOnContent()
 	{
-		FBoxSphereBounds Bounds(FVector::ZeroVector, FVector(50.0), 50.0);
-		float Distance = 2.3f;
-		if (const IUnrealCanvasPunchContentHandler* Showing = ShowingHandler())
+		FBoxSphereBounds Bounds;
+		float Multiplier = 0.0f;
+		GetContentFraming(Bounds, Multiplier);
+		FrameBounds(Bounds, Multiplier, /*bFromFront*/ false);
+	}
+
+	/** The page's own view stood in for this content (a card's while it converted, the maximized view's until it was
+	 *  cached, either while the punch was elsewhere): the view goes on from where that one is, over the content's
+	 *  framing and a remembered camera, and keeps up with it until the content's first frame shows. Its camera is in
+	 *  units of the first framing's distance from the content's center
+	 *  (FUnrealCanvasHolePunchRect::StandInCameraLocation), which here is FrameBounds' from the front. */
+	void AdoptStandInCamera()
+	{
+		const UUnrealCanvasHolePunchBinding* B = OwnedBinding();
+		if (!B)
 		{
-			Bounds = Showing->GetVisibleBounds();
-			Distance = Showing->GetFramingDistanceMultiplier();
+			return;
 		}
-		else if (MeshComponent && MeshComponent->IsVisible())
+		const FUnrealCanvasHolePunchRect Latest = B->GetLatest();
+		if (!Latest.bHasStandInCamera || UUnrealCanvasHolePunchBinding::MakeSignature(Latest) != CurrentSig)
 		{
-			Bounds = MeshComponent->Bounds;
+			return;
 		}
-		FrameBounds(Bounds, Distance, /*bFromFront*/ false);
+		// In framing distances: a camera this far out sees no content.
+		constexpr double MaxStandInUnits = 1000.0;
+		if (Latest.StandInCameraLocation.GetAbsMax() > MaxStandInUnits || Latest.StandInCameraLookAt.GetAbsMax() > MaxStandInUnits)
+		{
+			return;
+		}
+		PlaceStandInCamera(Latest.StandInCameraLocation, Latest.StandInCameraLookAt);
+	}
+
+	/** Places a camera given in framing units (AdoptStandInCamera) for this view's fit, and keeps the placement for
+	 *  RefitOnResize. */
+	void PlaceStandInCamera(const FVector& InLocation, const FVector& InLookAt)
+	{
+		FBoxSphereBounds Bounds;
+		float Multiplier = 0.0f;
+		GetContentFraming(Bounds, Multiplier);
+		const FIntPoint Size = Viewport ? Viewport->GetSizeXY() : FIntPoint::ZeroValue;
+		const float Fit = PunchFraming::ViewFit(Size, AspectRatio);
+		const double Distance = PunchFraming::OrbitDistance(Bounds, Multiplier, Fit);
+		const FVector Location = Bounds.Origin + InLocation * Distance;
+		const FVector LookAt = Bounds.Origin + InLookAt * Distance;
+		// A camera on its own pivot faces nowhere. AimPivotAheadInOrbit keeps a near pivot at least MinPivotDistance away.
+		if (Location.Equals(LookAt))
+		{
+			return;
+		}
+		// A plain view, as a saved camera is applied.
+		ToggleOrbitCamera(false);
+		SetViewLocation(Location);
+		SetViewRotation((LookAt - Location).Rotation());
+		SetLookAtLocation(LookAt);
+		AimPivotAheadInOrbit();
+		StandInPlacement = FStandInPlacement{ InLocation, InLookAt, Fit, GetViewLocation(), GetViewRotation(), GetLookAtLocation() };
+		// The content's own framing no longer stands, even where this camera happens to sit at its place.
+		Framing.Reset();
 	}
 
 	/** F = refocus, ALWAYS. The flight camera binds F to "move down in local
@@ -1760,6 +1890,7 @@ private:
 			SetLookAtLocation(Cam->LookAt);
 			AimPivotAheadInOrbit();
 		}
+		AdoptStandInCamera();
 	}
 
 	/** The pending content's first frame is drawn, or it waited too long: mark the binding's content-ready
@@ -2070,6 +2201,8 @@ private:
 	static constexpr double FirstDrawWaitSeconds = 0.5;
 	/** A frame of the current content is in the render target, which CaptureFrame reads. */
 	bool bContentDrawn = false;
+	/** The nearest an Orbit pivot is put ahead of the camera, in world units. */
+	static constexpr double MinPivotDistance = 1.0;
 	UStaticMeshComponent* MeshComponent = nullptr; // PLACEHOLDER ball only (content components are handler-owned)
 	/** Display handlers, registry-built (Topic 2). Content components and
 	 *  keep-alive references live inside them. */
@@ -2096,6 +2229,20 @@ private:
 		FRotator Rotation = FRotator::ZeroRotator;
 	};
 	TOptional<FFraming> Framing;
+	/** The page's stand-in camera as PlaceStandInCamera placed it, while the camera stays there: placed again for a
+	 *  view that changes shape (RefitOnResize), as a viewport hidden meanwhile keeps the size it last showed. */
+	struct FStandInPlacement
+	{
+		FVector Location = FVector::ZeroVector; // in framing units (FUnrealCanvasHolePunchRect::StandInCameraLocation)
+		FVector LookAt = FVector::ZeroVector;
+		float Fit = 1.0f;
+		FVector PlacedLocation = FVector::ZeroVector;
+		FRotator PlacedRotation = FRotator::ZeroRotator;
+		FVector PlacedLookAt = FVector::ZeroVector;
+	};
+	TOptional<FStandInPlacement> StandInPlacement;
+	/** Orbit took over from Fly during a drag, which keeps the view in orbit form: AimPivotAtContentDepth once it ends. */
+	bool bAimPivotAfterDrag = false;
 	// Lighting-submenu state, seeded from the preview profile's key light.
 	float LightIntensity = 1.0f;
 	float LightYaw = 0.0f;

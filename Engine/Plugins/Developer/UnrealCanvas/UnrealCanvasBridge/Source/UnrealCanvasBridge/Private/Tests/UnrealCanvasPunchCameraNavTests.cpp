@@ -16,6 +16,13 @@ namespace UE::UnrealCanvasBridge::Tests::PunchCameraNav
 
 	const TCHAR* FlyRect = TEXT("{\"seq\":2,\"x\":0,\"y\":0,\"w\":100,\"h\":100,\"dpr\":1,\"vis\":true,"
 		"\"view\":\"mesh\",\"file\":\"C:/meshes/chair.glb\",\"hash\":\"a\",\"nav\":\"fly\"}");
+
+	const TCHAR* StandInRect = TEXT("{\"seq\":3,\"x\":0,\"y\":0,\"w\":100,\"h\":100,\"dpr\":1,\"vis\":true,"
+		"\"view\":\"mesh\",\"file\":\"C:/meshes/chair.glb\",\"hash\":\"a\",\"file2\":\"C:/meshes/table.glb\",\"hash2\":\"b\","
+		"\"standInCam\":{\"loc\":[0.5,1,0.1],\"look\":[0,0,0.05]}}");
+
+	const TCHAR* HalfStandInRect = TEXT("{\"seq\":4,\"x\":0,\"y\":0,\"w\":100,\"h\":100,\"dpr\":1,\"vis\":true,"
+		"\"view\":\"mesh\",\"file\":\"C:/meshes/chair.glb\",\"hash\":\"a\",\"standInCam\":{\"loc\":[0.5,1,0.1]}}");
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnrealCanvasPunchCameraNav,
@@ -45,6 +52,34 @@ bool FUnrealCanvasPunchCameraNav::RunTest(const FString& Parameters)
 	TestEqual(TEXT("A new mode replaces the old one"), Flying.Nav, FString(TEXT("fly")));
 	TestEqual(TEXT("The camera mode is not part of what the surface shows"),
 		UUnrealCanvasHolePunchBinding::MakeSignature(Flying), UUnrealCanvasHolePunchBinding::MakeSignature(Orbiting));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnrealCanvasPunchStandInCamera,
+	"UnrealCanvas.HolePunch.StandInCamera",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUnrealCanvasPunchStandInCamera::RunTest(const FString& Parameters)
+{
+	using namespace UE::UnrealCanvasBridge::Tests::PunchCameraNav;
+
+	TStrongObjectPtr<UUnrealCanvasHolePunchBinding> Binding(NewObject<UUnrealCanvasHolePunchBinding>());
+	Binding->SetRect(FlyRect);
+	const FUnrealCanvasHolePunchRect Plain = Binding->GetLatest();
+	TestFalse(TEXT("A surface with no page view standing in has no stand-in camera"), Plain.bHasStandInCamera);
+
+	Binding->SetRect(StandInRect);
+	const FUnrealCanvasHolePunchRect StandingIn = Binding->GetLatest();
+	TestTrue(TEXT("The page view's camera is taken"), StandingIn.bHasStandInCamera);
+	TestEqual(TEXT("Its camera, in framing units"), StandingIn.StandInCameraLocation, FVector(0.5, 1.0, 0.1));
+	TestEqual(TEXT("Its pivot, in framing units"), StandingIn.StandInCameraLookAt, FVector(0.0, 0.0, 0.05));
+	TestFalse(TEXT("A wipe's second side shows other content, which the page view did not stand in for"),
+		UUnrealCanvasHolePunchBinding::WipeSideB(StandingIn).bHasStandInCamera);
+	TestEqual(TEXT("The stand-in camera is not part of what the surface shows"),
+		UUnrealCanvasHolePunchBinding::MakeSignature(StandingIn), UUnrealCanvasHolePunchBinding::MakeSignature(Plain));
+
+	Binding->SetRect(HalfStandInRect);
+	TestFalse(TEXT("A stand-in camera without its pivot is none"), Binding->GetLatest().bHasStandInCamera);
 	return true;
 }
 

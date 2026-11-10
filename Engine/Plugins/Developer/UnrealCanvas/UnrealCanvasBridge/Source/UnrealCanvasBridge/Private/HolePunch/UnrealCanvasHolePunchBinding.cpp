@@ -219,6 +219,23 @@ static void ParseCamera(const FJsonObject& Obj, FUnrealCanvasHolePunchRect& Out)
 	Out.CameraLookAt = FVector(LookAt[0], LookAt[1], LookAt[2]);
 }
 
+/** The camera of the page's view standing in for this one (`standInCam`: {"loc","look"}), all or nothing. */
+static void ParseStandInCamera(const FJsonObject& Obj, FUnrealCanvasHolePunchRect& Out)
+{
+	const TSharedPtr<FJsonObject>* Camera = nullptr;
+	double Location[3];
+	double LookAt[3];
+	if (!Obj.TryGetObjectField(TEXT("standInCam"), Camera)
+		|| !TryGetTripleField(**Camera, TEXT("loc"), Location)
+		|| !TryGetTripleField(**Camera, TEXT("look"), LookAt))
+	{
+		return;
+	}
+	Out.bHasStandInCamera = true;
+	Out.StandInCameraLocation = FVector(Location[0], Location[1], Location[2]);
+	Out.StandInCameraLookAt = FVector(LookAt[0], LookAt[1], LookAt[2]);
+}
+
 static TArray<TSharedPtr<FJsonValue>> MakeTripleValue(double X, double Y, double Z)
 {
 	return { MakeShared<FJsonValueNumber>(X), MakeShared<FJsonValueNumber>(Y), MakeShared<FJsonValueNumber>(Z) };
@@ -264,6 +281,7 @@ void UUnrealCanvasHolePunchBinding::SetRect(const FString& RectJson)
 	Obj->TryGetStringField(TEXT("label"), R.Label);
 	ParseMediaSurfaceFields(*Obj, R);
 	ParseCamera(*Obj, R);
+	ParseStandInCamera(*Obj, R);
 
 	TArray<FUnrealCanvasHolePunchRect> NewSurfaces;
 	const TArray<TSharedPtr<FJsonValue>>* Extra = nullptr;
@@ -1045,6 +1063,7 @@ FUnrealCanvasHolePunchRect UUnrealCanvasHolePunchBinding::WipeSideB(const FUnrea
 	B.Hash = R.Hash2;
 	B.SrcFile.Reset();
 	B.bHasCamera = false;
+	B.bHasStandInCamera = false;
 	if (B.File.IsEmpty())
 	{
 		B.View.Reset();

@@ -148,6 +148,15 @@ struct FUnrealCanvasHolePunchRect
 	FVector CameraLocation = FVector::ZeroVector;
 	FRotator CameraRotation = FRotator::ZeroRotator;
 	FVector CameraLookAt = FVector::ZeroVector;
+	/** 3D content only: the camera of the page's own view of this content while
+	 *  it stands in for this one (probe `standInCam` field, from
+	 *  data-*-native-stand-in-camera). Relative to the framing, as neither side
+	 *  knows where the other puts the content or at what scale: from the center
+	 *  of the content's bounds, in units of the view's first framing distance,
+	 *  in Unreal's axes. The viewport goes on from it once the content is ready. */
+	bool bHasStandInCamera = false;
+	FVector StandInCameraLocation = FVector::ZeroVector;
+	FVector StandInCameraLookAt = FVector::ZeroVector;
 };
 
 /**
