@@ -479,7 +479,7 @@ FBoxSphereBounds UChaosClothComponent::CalcBounds(const FTransform& LocalToWorld
 	
 		if (bIncludeComponentLocationIntoBounds)
 		{
-			NewBounds = NewBounds + FBoxSphereBounds(GetComponentLocation(), FVector(1.0f), 1.0f);
+			NewBounds = NewBounds + FBoxSphereBounds(LocalToWorld.GetLocation(), FVector(1.0f), 1.0f);
 		}
 	}
 	else  // Calculate new bounds
@@ -506,7 +506,7 @@ FBoxSphereBounds UChaosClothComponent::CalcBounds(const FTransform& LocalToWorld
 
 		if (bIncludeComponentLocationIntoBounds)
 		{
-			const FVector ComponentLocation = GetComponentLocation();
+			const FVector ComponentLocation = LocalToWorld.GetLocation();
 			const FBoxSphereBounds ComponentLocationBounds(ComponentLocation, FVector(1.), 1.);
 			if (bCacheLocalSpaceBounds)
 			{
