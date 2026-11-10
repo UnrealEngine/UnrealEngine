@@ -19,7 +19,8 @@ public:
 
 	UBACOORDINATORHORDE_API void SetTargetCoreCount(uint32 Count);
 
-	using FAddClientCallback = bool(void* UserData, const uba::tchar* Ip, uint16 Port, const uba::tchar* Crypto16Characters);
+	// Crypto is null for an unencrypted connection, otherwise the 32 hex character key also passed to UbaAgent as -crypto=
+	using FAddClientCallback = bool(void* UserData, const uba::tchar* Ip, uint16 Port, const uba::tchar* Crypto);
 	UBACOORDINATORHORDE_API void SetAddClientCallback(FAddClientCallback* Callback, void* UserData);
 
 	using FUpdateStatusCallback = void(void* UserData, const TCHAR* Status);
