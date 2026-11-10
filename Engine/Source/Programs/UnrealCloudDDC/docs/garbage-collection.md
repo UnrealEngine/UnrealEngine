@@ -95,16 +95,22 @@ record successful blob publications, replacements and deletions in memory while
 the existing filesystem cleanup continues to enforce quotas using full scans.
 The mode and cache root are selected at process startup; restart to change them.
 
+Set the mode to `Tracked` to use complete, fresh estimates for local filesystem
+GC. An existing cache without a checkpoint works immediately through inventory
+fallback; a prior Observe deployment is not required.
+
 ```yaml
 Filesystem:
   UsageTracking:
     Mode: Observe
+    MaxReconciliationAge: "2.00:00:00"
+    MaxRestoredCheckpointAge: "00:30:00"
 ```
 
 For Helm, set `config.Filesystem.UsageTracking.Mode` for API pods and
 `worker.config.Filesystem.UsageTracking.Mode` for workers with filesystem storage.
 
-Observe mode publishes OpenTelemetry gauges on the service's existing meter:
+Observe and Tracked modes publish OpenTelemetry gauges on the service's existing meter:
 
 | Metric | Unit | Meaning |
 |---|---|---|
@@ -126,7 +132,7 @@ namespaces and measures one hash directory per namespace turn, including empty
 or removed hash directories. Deleted namespaces are reset to zero and removed
 from the scan and checkpoint schedule until they are recreated. Non-namespace
 directories such as `lost+found` are ignored during discovery.
-It runs in Observe mode whenever filesystem storage is
+It runs in Observe and Tracked modes whenever filesystem storage is
 configured. The existing blob-cleanup service starts this maintenance independently
 of eviction polling, GC enablement and leadership. Readiness does not
 wait for a blob inventory.
@@ -141,12 +147,49 @@ coverage incomplete until a later measurement; ordinary concurrent writes do
 not prevent completion. Coverage is the fraction of directories with a measured baseline; it is
 not a statistical confidence level or a guarantee of an exact current total.
 
-Two additional OpenTelemetry gauges describe recovery and scan uncertainty:
+Additional OpenTelemetry gauges describe recovery and scan uncertainty:
 
 | Metric | Unit | Meaning |
 |---|---|---|
 | `filesystem.usage.scan_churn_bytes` | `By` | Sum of absolute byte deltas during the most recent scan of each measured directory, labelled by `namespace`. Adds and deletes both contribute even when their net change is zero. |
 | `filesystem.usage.checkpoint_age` | `s` | Age of the last successfully saved checkpoint, labelled by `namespace`; absent before the first successful save or restore. |
+| `filesystem.usage.reconciliation_age` | `s` | Age of the last completed namespace sweep or known-empty baseline; absent before either occurs. This is not the age of the oldest individual leaf observation. |
+
+Tracked mode uses the existing filesystem GC polling, controlled by
+`GC.BlobCleanupPollFrequency`, `GC.BlobCleanupServiceEnabled` and
+`GC.RunFilesystemCleanup`. `CalculateDiskSpaceUsedAsync` selects an eligible
+estimate, otherwise it runs the existing recursive disk scan. Accounting and
+checkpoints continue when eviction is disabled.
+
+An estimate is eligible when all hash directories have measured baselines, its
+byte count is nonnegative, and its last reconciliation is within
+`MaxReconciliationAge` (48 hours by default). A newly created, known-empty namespace
+also has a valid baseline. Coverage measures directories rather than bytes, so a
+fractional value is not used to extrapolate total size. If any namespace is
+unknown or ineligible, global quota mode uses a whole-cache inventory. Per-namespace
+quota mode chooses independently for each namespace.
+
+Incomplete or stale accounting uses the existing scan on each GC size check,
+while background reconciliation continues building or repairing its baseline.
+The existing trigger/target percentages, namespace quota overrides, age windows,
+five-pass limit and deletion accounting apply. Within each pass, GC subtracts
+successful deletions from the size selected at the start of that pass. A full
+scan of a large cache can still take considerable time.
+
+At restore time, checkpoints older than `MaxRestoredCheckpointAge` (30 minutes by
+default), or with stale/future reconciliation timestamps, retain their
+provisional bytes but require new baseline measurements. Rewriting a checkpoint
+does not restore its lost coverage. A recent unfinished first sweep has no completion
+timestamp; its partial coverage and cursor are preserved so it can resume, while
+GC uses inventory fallback. A checkpoint-write failure during uptime does
+not invalidate otherwise fresh live accounting. Both age limits must be positive.
+
+The sizing trace records `filesystem.usage.source` as `estimate` or `scan`.
+Existing GC disk-usage logs contain the selected value, so in Tracked mode a
+dashboard based on those logs is no longer an independent measurement of actual
+usage. Diagnostic callers can request `CalculateDiskSpaceUsedAsync(forceScan: true)`
+to measure actual files. A cache containing only temporary files does not trigger
+committed-estimate GC; separate temporary-file cleanup is unchanged.
 
 Scan churn indicates possible error from overlapping mutations. It does not
 include external writers, changes since a crashed process's checkpoint, or every
@@ -167,8 +210,9 @@ is also excluded from size scans and eviction. Initialization and subsequent
 checkpoint saves remove metadata temporary files older than one hour, recovering
 space left by interrupted writes while allowing overlapping writes to finish.
 
-The first maintenance iteration restores bounded metadata asynchronously; store
-construction performs no checkpoint I/O and readiness does not wait for restoration.
+The first maintenance iteration or Tracked size calculation restores bounded metadata
+asynchronously; store construction performs no checkpoint I/O and readiness does
+not wait for restoration.
 Writes reported while restoration is pending are retained and merged into the
 saved baseline. A namespace already reset or measured is not overwritten.
 Missing, corrupt or mismatched checkpoints fall back to background inventory;
@@ -186,7 +230,7 @@ invalidates coverage, and subsequent scans repair the estimate. Accounting assum
 a single mutating process per cache root; brief rolling-deployment overlap and
 external changes can introduce drift which later scans repair.
 
-Tracked eviction is not enabled by this change. Observe mode continues to use
+Tracked eviction is opt-in. Observe mode continues to use
 legacy full scans for quota decisions, with the same namespace overrides,
 global/per-namespace selection and GC enable flags.
 

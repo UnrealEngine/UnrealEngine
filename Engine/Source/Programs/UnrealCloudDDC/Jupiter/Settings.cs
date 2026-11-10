@@ -230,13 +230,20 @@ namespace Jupiter
 	public enum FilesystemUsageTrackingMode
 	{
 		Legacy,
-		Observe
+		Observe,
+		Tracked
 	}
 
 	public class FilesystemUsageTrackingSettings
 	{
-		/// <summary>Observe measures committed usage in the background and restores checkpoints; cleanup still uses legacy scans.</summary>
+		/// <summary>Observe reports usage; Tracked also uses complete, fresh estimates for cleanup, with inventory fallback.</summary>
 		public FilesystemUsageTrackingMode Mode { get; set; } = FilesystemUsageTrackingMode.Legacy;
+
+		/// <summary>Maximum age of a completed reconciliation before GC falls back to inventory.</summary>
+		public TimeSpan MaxReconciliationAge { get; set; } = TimeSpan.FromHours(48);
+
+		/// <summary>Maximum checkpoint age at restore before its coverage must be rebuilt.</summary>
+		public TimeSpan MaxRestoredCheckpointAge { get; set; } = TimeSpan.FromMinutes(30);
 	}
 
 	public class FilesystemSettings

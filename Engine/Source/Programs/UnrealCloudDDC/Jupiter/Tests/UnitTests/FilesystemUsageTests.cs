@@ -977,9 +977,11 @@ namespace Jupiter.Tests.Unit
 
 		[TestMethod]
 		[Timeout(60000)]
-		public async Task BackgroundWorkerDiscoversUntouchedNamespacesAndSavesProgressAsync()
+		[DataRow(FilesystemUsageTrackingMode.Observe)]
+		[DataRow(FilesystemUsageTrackingMode.Tracked)]
+		public async Task BackgroundWorkerDiscoversUntouchedNamespacesAndSavesProgressAsync(FilesystemUsageTrackingMode mode)
 		{
-			await using Fixture fixture = await Fixture.CreateAsync();
+			await using Fixture fixture = await Fixture.CreateAsync(mode);
 			Directory.CreateDirectory(Path.Combine(fixture.Root, "lost+found"));
 			BlobId first = new BlobId("0000000000000000000000000000000000000001");
 			FileInfo file = FileSystemStore.GetFilesystemPath(fixture.Root, s_namespace, first);
@@ -1003,7 +1005,7 @@ namespace Jupiter.Tests.Unit
 				await worker.WaitAsync(s_testTimeout);
 			}
 			Assert.IsTrue(fixture.Backend.Usage.NextLeaf > 0);
-			await using Fixture restarted = await Fixture.CreateAsync(root: fixture.Root, cleanup: false);
+			await using Fixture restarted = await Fixture.CreateAsync(mode, root: fixture.Root, cleanup: false);
 			Assert.AreEqual(23L, restarted.Usage.EstimatedBytes);
 			Assert.AreEqual(fixture.Backend.Usage.NextLeaf, restarted.Backend.Usage.NextLeaf);
 		}
@@ -1285,20 +1287,22 @@ namespace Jupiter.Tests.Unit
 			}
 		}
 
-		private sealed class Fixture : IAsyncDisposable
+		internal sealed class Fixture : IAsyncDisposable
 		{
 			private readonly ServiceProvider _provider;
 			private readonly bool _cleanup;
 			internal string Root { get; } = Path.Combine(Path.GetTempPath(), "FilesystemUsageTests", Guid.NewGuid().ToString("N"), "blobs");
 			internal string Staging => Path.Combine(Path.GetDirectoryName(Root)!, "staging");
 			internal FilesystemSettings Settings { get; }
+			internal GCSettings GcSettings { get; } = new GCSettings { BlobCleanupServiceEnabled = true, RunFilesystemCleanup = true };
+			internal Mock<INamespacePolicyResolver> Policies { get; } = new Mock<INamespacePolicyResolver>();
 			internal FilesystemUsageTracker Tracker { get; }
 			internal FileSystemStore Store { get; }
 			internal FileStorageBackend Backend => Store.GetBackend(s_namespace);
 			internal Meter Meter { get; } = new Meter("FilesystemUsageTests", Guid.NewGuid().ToString("N"));
 			internal (long EstimatedBytes, bool HasCompleteBaseline) Usage => Tracker.GetUsage(s_namespace);
 
-			internal Fixture(FilesystemUsageTrackingMode mode = FilesystemUsageTrackingMode.Observe, ILogger<FileSystemStore>? logger = null, string? root = null, bool cleanup = true, bool trailingRootSeparator = false)
+			internal Fixture(FilesystemUsageTrackingMode mode = FilesystemUsageTrackingMode.Observe, ILogger<FileSystemStore>? logger = null, string? root = null, bool cleanup = true, bool trailingRootSeparator = false, TimeProvider? timeProvider = null)
 			{
 				Root = root ?? Root;
 				_cleanup = cleanup;
@@ -1312,9 +1316,8 @@ namespace Jupiter.Tests.Unit
 				services.AddSingleton<FilesystemUsageTracker>(provider => ActivatorUtilities.CreateInstance<FilesystemUsageTracker>(provider));
 				_provider = services.BuildServiceProvider();
 				Tracker = _provider.GetRequiredService<FilesystemUsageTracker>();
-				Mock<INamespacePolicyResolver> policies = new Mock<INamespacePolicyResolver>();
-				policies.Setup(x => x.GetPoliciesForNs(It.IsAny<NamespaceId>())).Returns(new NamespacePolicy());
-				Store = new FileSystemStore(options.Object, TracerProvider.Default.GetTracer("FilesystemUsageTests"), logger ?? NullLogger<FileSystemStore>.Instance, _provider, policies.Object, Tracker);
+				Policies.Setup(x => x.GetPoliciesForNs(It.IsAny<NamespaceId>())).Returns(new NamespacePolicy());
+				Store = new FileSystemStore(options.Object, TracerProvider.Default.GetTracer("FilesystemUsageTests"), logger ?? NullLogger<FileSystemStore>.Instance, _provider, Policies.Object, Tracker, timeProvider);
 				Directory.CreateDirectory(Staging);
 			}
 

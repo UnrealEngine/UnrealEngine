@@ -5,10 +5,12 @@ config:
 ##
   HostSwaggerDocumentation: false
 
-  ## Process-local blob usage estimates; Legacy or Observe. Cleanup still uses full scans.
+  ## Local blob usage: Legacy inventories, Observe reports, Tracked uses fresh estimates with inventory fallback.
   Filesystem:
     UsageTracking:
       Mode: Legacy
+      MaxReconciliationAge: "2.00:00:00"
+      MaxRestoredCheckpointAge: "00:30:00"
 
 ## Local storage for optional Block payload paging
 ## 

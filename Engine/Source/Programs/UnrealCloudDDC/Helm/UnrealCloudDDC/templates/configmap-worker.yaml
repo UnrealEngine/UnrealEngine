@@ -106,6 +106,8 @@ FileSystem:
 {{- if $filesystem.UsageTracking }}
   UsageTracking:
     Mode: {{ $filesystem.UsageTracking.Mode | default "Legacy" | quote }}
+    MaxReconciliationAge: {{ $filesystem.UsageTracking.MaxReconciliationAge | default "2.00:00:00" | quote }}
+    MaxRestoredCheckpointAge: {{ $filesystem.UsageTracking.MaxRestoredCheckpointAge | default "00:30:00" | quote }}
 {{- end }}
 {{- end }}
 

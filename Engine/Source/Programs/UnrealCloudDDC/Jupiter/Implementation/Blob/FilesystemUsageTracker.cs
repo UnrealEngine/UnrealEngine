@@ -28,13 +28,15 @@ namespace Jupiter.Implementation
 			{
 				throw new ArgumentOutOfRangeException(nameof(settings), mode, "Unsupported filesystem usage tracking mode");
 			}
-			_enabled = mode == FilesystemUsageTrackingMode.Observe;
+			Mode = mode;
+			_enabled = mode != FilesystemUsageTrackingMode.Legacy;
 			if (_enabled)
 			{
 				meter.CreateObservableGauge("filesystem.usage.estimated_bytes", ObserveBytes, "By", "Estimated committed blob bytes; consult coverage for incomplete baselines. Excludes staging and temporary files.");
 				meter.CreateObservableGauge("filesystem.usage.coverage", ObserveCoverage, "1", "Fraction of blob hash directories with a measured baseline.");
 				meter.CreateObservableGauge("filesystem.usage.scan_churn_bytes", ObserveScanChurn, "By", "Bytes added or removed during the most recent measurement of each leaf; indicates scan uncertainty, not all possible drift.");
 				meter.CreateObservableGauge("filesystem.usage.checkpoint_age", ObserveCheckpointAge, "s", "Time since the last saved accounting checkpoint.");
+				meter.CreateObservableGauge("filesystem.usage.reconciliation_age", ObserveReconciliationAge, "s", "Time since the last completed namespace sweep or known-empty baseline.");
 			}
 		}
 
@@ -55,6 +57,7 @@ namespace Jupiter.Implementation
 		}
 
 		internal bool Enabled => _enabled;
+		internal FilesystemUsageTrackingMode Mode { get; }
 
 		internal IEnumerable<(NamespaceId Namespace, NamespaceAccountingState Usage)> Namespaces
 		{
@@ -87,6 +90,22 @@ namespace Jupiter.Implementation
 			}
 		}
 
+		private IEnumerable<Measurement<double>> ObserveReconciliationAge()
+		{
+			foreach ((NamespaceId ns, NamespaceAccountingState usage) in Namespaces)
+			{
+				long ticks = usage.GetReport().LastReconciliationTicks;
+				if (ticks != 0)
+				{
+					yield return new Measurement<double>((DateTime.UtcNow.Ticks - ticks) / (double)TimeSpan.TicksPerSecond, new KeyValuePair<string, object?>("namespace", ns.ToString()));
+				}
+			}
+		}
+
+		internal UsageReport GetReport(NamespaceId ns) => _namespaces.TryGetValue(ns, out NamespaceAccountingState? usage) ? usage.GetReport() : default;
+
+		internal readonly record struct UsageReport(long EstimatedBytes, int MeasuredLeaves, long LastReconciliationTicks);
+
 		internal NamespaceAccountingState RegisterNamespace(NamespaceId ns, bool knownEmpty)
 		{
 			return _namespaces.GetOrAdd(ns, _ => new NamespaceAccountingState(_enabled, knownEmpty));
@@ -100,9 +119,8 @@ namespace Jupiter.Implementation
 
 		internal (long EstimatedBytes, bool HasCompleteBaseline) GetUsage(NamespaceId ns)
 		{
-			return _namespaces.TryGetValue(ns, out NamespaceAccountingState? usage)
-				? (usage.EstimatedBytes, usage.Coverage == 1)
-				: (0, false);
+			UsageReport report = GetReport(ns);
+			return (report.EstimatedBytes, report.MeasuredLeaves == LeafCount);
 		}
 
 		/// <summary>In-memory reports only. The store owns measurement, persistence and scheduling.</summary>
@@ -124,6 +142,14 @@ namespace Jupiter.Implementation
 			private long _lastReconciliationTicks;
 
 			private bool _canRestore;
+
+			internal UsageReport GetReport()
+			{
+				lock (_sync)
+				{
+					return new UsageReport(_bytes, _measuredLeaves, _lastReconciliationTicks);
+				}
+			}
 
 			internal long EstimatedBytes
 			{
@@ -201,7 +227,7 @@ namespace Jupiter.Implementation
 					_measuredLeaves = knownEmpty ? LeafCount : 0;
 					_scanningLeaf = -1;
 					_nextLeaf = 0;
-					_lastReconciliationTicks = 0;
+					_lastReconciliationTicks = knownEmpty ? DateTime.UtcNow.Ticks : 0;
 				}
 			}
 

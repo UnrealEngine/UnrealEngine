@@ -25,6 +25,8 @@ namespace Jupiter.Implementation
 		private readonly FilesystemUsageTracker _usageTracker;
 		private readonly INamespacePolicyResolver _namespacePolicyResolver;
 		private readonly IOptionsMonitor<FilesystemSettings> _settings;
+		private readonly TimeProvider _timeProvider;
+		private readonly SemaphoreSlim _usageInitializationGate = new SemaphoreSlim(1);
 		private readonly Tracer _tracer;
 		private readonly ILogger<FileSystemStore> _logger;
 		private readonly string _rootDir;
@@ -32,9 +34,11 @@ namespace Jupiter.Implementation
 		private readonly object[] _mutationGates = new object[256];
 		private readonly ConcurrentDictionary<NamespaceId, Lazy<FileStorageBackend>> _backends = new ConcurrentDictionary<NamespaceId, Lazy<FileStorageBackend>>();
 
-		public FileSystemStore(IOptionsMonitor<FilesystemSettings> settings, Tracer tracer, ILogger<FileSystemStore> logger, IServiceProvider provider, INamespacePolicyResolver namespacePolicyResolver, FilesystemUsageTracker usageTracker)
+		public FileSystemStore(IOptionsMonitor<FilesystemSettings> settings, Tracer tracer, ILogger<FileSystemStore> logger, IServiceProvider provider, INamespacePolicyResolver namespacePolicyResolver, FilesystemUsageTracker usageTracker, TimeProvider? timeProvider = null)
 		{
 			_settings = settings;
+			_timeProvider = timeProvider ?? TimeProvider.System;
+			ValidateUsageSettings(settings.CurrentValue.UsageTracking);
 			_rootDir = Path.GetFullPath(PathUtil.ResolvePath(settings.CurrentValue.RootDir));
 			_usageMetadataPrefix = Path.Combine(_rootDir, UsageDirectoryName) + Path.DirectorySeparatorChar;
 			for (int index = 0; index < _mutationGates.Length; index++)
@@ -46,6 +50,14 @@ namespace Jupiter.Implementation
 			_provider = provider;
 			_usageTracker = usageTracker;
 			_namespacePolicyResolver = namespacePolicyResolver;
+		}
+
+		private static void ValidateUsageSettings(FilesystemUsageTrackingSettings settings)
+		{
+			if (settings.MaxReconciliationAge <= TimeSpan.Zero || settings.MaxRestoredCheckpointAge <= TimeSpan.Zero)
+			{
+				throw new ArgumentOutOfRangeException(nameof(settings), "Filesystem usage age limits must be positive.");
+			}
 		}
 
 		internal FileStorageBackend GetBackend(NamespaceId ns)
@@ -63,6 +75,7 @@ namespace Jupiter.Implementation
 		{
 			if (disposing)
 			{
+				_usageInitializationGate.Dispose();
 				foreach (Lazy<FileStorageBackend> backend in _backends.Values)
 				{
 					if (backend.IsValueCreated)
@@ -251,6 +264,20 @@ namespace Jupiter.Implementation
 			return countOfBlobsRemoved;
 		}
 
+		private bool IsRecent(long ticks, TimeSpan maximumAge)
+		{
+			long now = _timeProvider.GetUtcNow().Ticks;
+			return ticks > 0 && ticks <= now && now - ticks <= maximumAge.Ticks;
+		}
+
+		internal bool IsUsageEligible(FilesystemUsageTracker.UsageReport report)
+		{
+			FilesystemUsageTrackingSettings settings = _settings.CurrentValue.UsageTracking;
+			ValidateUsageSettings(settings);
+			return report.MeasuredLeaves == FilesystemUsageTracker.LeafCount && report.EstimatedBytes >= 0
+				&& IsRecent(report.LastReconciliationTicks, settings.MaxReconciliationAge);
+		}
+
 		private async Task<ulong> RunGCAsync(NamespaceId? ns, CancellationToken cancellationToken = default)
 		{
 			ulong countOfBlobsRemoved = 0;
@@ -421,14 +448,27 @@ namespace Jupiter.Implementation
 		}
 
 		/// <summary>
-		/// Calculate the total file size under the cache root or given namespace
+		/// Get estimated usage when eligible in Tracked mode, otherwise scan the cache root or given namespace
 		/// </summary>
 		/// <param name="ns">Namespace, if set to null the total size of all namespaces will be returned</param>
-		/// <returns>Total file size in bytes, including upload temporary files inside the cache</returns>
-		public async Task<long> CalculateDiskSpaceUsedAsync(NamespaceId? ns = null)
+		/// <param name="forceScan">Bypass usage estimates for an independent disk measurement</param>
+		/// <returns>Committed blob bytes when estimated; all cache file bytes, including upload temporary files, when scanned</returns>
+		public async Task<long> CalculateDiskSpaceUsedAsync(NamespaceId? ns = null, bool forceScan = false)
 		{
 			using TelemetrySpan scope = _tracer.StartActiveSpan("gc.filesystem.calc_disc_usage")
 				.SetAttribute("operation.name", "gc.filesystem.calc_disc_usage");
+
+			if (!forceScan && _usageTracker.Mode == FilesystemUsageTrackingMode.Tracked)
+			{
+				await InitializeUsageTrackingAsync(CancellationToken.None);
+				long? estimate = await GetEligibleUsageEstimateAsync(ns);
+				if (estimate.HasValue)
+				{
+					scope.SetAttribute("filesystem.usage.source", "estimate");
+					return estimate.Value;
+				}
+			}
+			scope.SetAttribute("filesystem.usage.source", "scan");
 
 			string path = ns != null ? Path.Combine(GetRootDir(), ns.ToString()!) : GetRootDir();
 			DirectoryInfo di = new DirectoryInfo(path);
@@ -449,6 +489,36 @@ namespace Jupiter.Implementation
 					return 0;
 				}
 			}));
+		}
+
+		private async Task<long?> GetEligibleUsageEstimateAsync(NamespaceId? ns)
+		{
+			if (ns.HasValue)
+			{
+				FilesystemUsageTracker.UsageReport report = _usageTracker.GetReport(ns.Value);
+				return IsUsageEligible(report) ? report.EstimatedBytes : null;
+			}
+
+			// Discover directories too: a namespace without accounting must force a scan.
+			long total = 0;
+			try
+			{
+				await foreach (NamespaceId candidate in ListNamespaces())
+				{
+					FilesystemUsageTracker.UsageReport report = _usageTracker.GetReport(candidate);
+					if (!IsUsageEligible(report) || report.EstimatedBytes > long.MaxValue - total)
+					{
+						return null;
+					}
+					total += report.EstimatedBytes;
+				}
+			}
+			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+			{
+				_logger.LogWarning(ex, "Unable to discover namespaces for filesystem usage estimates; falling back to a disk scan.");
+				return null;
+			}
+			return total;
 		}
 
 		public IAsyncEnumerable<NamespaceId> ListNamespaces()
@@ -495,6 +565,19 @@ namespace Jupiter.Implementation
 
 		internal async Task InitializeUsageTrackingAsync(CancellationToken cancellationToken)
 		{
+			await _usageInitializationGate.WaitAsync(cancellationToken);
+			try
+			{
+				await RestoreUsageTrackingAsync(cancellationToken);
+			}
+			finally
+			{
+				_usageInitializationGate.Release();
+			}
+		}
+
+		private async Task RestoreUsageTrackingAsync(CancellationToken cancellationToken)
+		{
 			if (!_usageTracker.Enabled || _usageInitialized)
 			{
 				return;
@@ -509,6 +592,19 @@ namespace Jupiter.Implementation
 						(NamespaceId ns, FilesystemUsageSnapshot snapshot, long timestamp) = await FilesystemUsageCheckpoint.ReadAsync(file, _usageIdentity!.Value, cancellationToken);
 						using (snapshot)
 						{
+							FilesystemUsageTrackingSettings settings = _settings.CurrentValue.UsageTracking;
+							ValidateUsageSettings(settings);
+							// A recent unfinished first sweep has no completion timestamp yet.
+							// Preserve its cursor and partial coverage so restarts still make progress.
+							if (!IsRecent(timestamp, settings.MaxRestoredCheckpointAge)
+								|| (snapshot.LastReconciliationTicks != 0 && !IsRecent(snapshot.LastReconciliationTicks, settings.MaxReconciliationAge)))
+							{
+								// Keep useful bytes, but saving again must not refresh stale coverage.
+								Array.Clear(snapshot.MeasuredLeaves);
+								snapshot.NextLeaf = 0;
+								snapshot.LastReconciliationTicks = 0;
+								_logger.LogInformation("Restored filesystem usage for {Namespace} requires remeasurement because the checkpoint or reconciliation is stale", ns);
+							}
 							_usageTracker.RestoreNamespace(ns, snapshot, timestamp);
 						}
 					}

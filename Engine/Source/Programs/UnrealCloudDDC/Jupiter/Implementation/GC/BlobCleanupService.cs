@@ -49,9 +49,9 @@ namespace Jupiter.Implementation
 				RegisterCleanup(orphanBlobCleanupRefs);
 			}
 
-			bool observeFilesystem = provider.GetService<IOptionsMonitor<UnrealCloudDDCSettings>>()?.CurrentValue.GetStorageImplementations().Contains(UnrealCloudDDCSettings.StorageBackendImplementations.FileSystem) == true
-				&& provider.GetService<IOptionsMonitor<FilesystemSettings>>()?.CurrentValue.UsageTracking.Mode == FilesystemUsageTrackingMode.Observe;
-			if (settings.CurrentValue.RunFilesystemCleanup || observeFilesystem)
+			bool trackFilesystem = provider.GetService<IOptionsMonitor<UnrealCloudDDCSettings>>()?.CurrentValue.GetStorageImplementations().Contains(UnrealCloudDDCSettings.StorageBackendImplementations.FileSystem) == true
+				&& provider.GetService<IOptionsMonitor<FilesystemSettings>>()?.CurrentValue.UsageTracking.Mode is FilesystemUsageTrackingMode.Observe or FilesystemUsageTrackingMode.Tracked;
+			if (settings.CurrentValue.RunFilesystemCleanup || trackFilesystem)
 			{
 				FileSystemStore? fileSystemStore = provider.GetService<FileSystemStore>();
 				if (fileSystemStore != null)

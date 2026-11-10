@@ -5,6 +5,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Jupiter.Implementation;
+using Jupiter.Tests.Unit;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -16,6 +17,29 @@ namespace Jupiter.UnitTests
 	[TestClass]
 	public class BlobCleanupServiceTest
 	{
+		[TestMethod]
+		[DataRow(FilesystemUsageTrackingMode.Observe, 1)]
+		[DataRow(FilesystemUsageTrackingMode.Tracked, 1)]
+		public async Task FilesystemMaintenanceRunsWithExistingCleanupPollingAsync(FilesystemUsageTrackingMode mode, int pollingCleanups)
+		{
+			await using FilesystemUsageTests.Fixture fixture = new FilesystemUsageTests.Fixture(mode);
+			fixture.GcSettings.CleanOldBlobs = false;
+			fixture.GcSettings.BlobCleanupServiceEnabled = false;
+			Mock<IServiceProvider> provider = new Mock<IServiceProvider>();
+			IOptionsMonitor<FilesystemSettings> fsOptions = Mock.Of<IOptionsMonitor<FilesystemSettings>>(monitor => monitor.CurrentValue == fixture.Settings);
+			IOptionsMonitor<GCSettings> gcOptions = Mock.Of<IOptionsMonitor<GCSettings>>(monitor => monitor.CurrentValue == fixture.GcSettings);
+			UnrealCloudDDCSettings storage = new UnrealCloudDDCSettings { StorageImplementations = new[] { "FileSystem" } };
+			IOptionsMonitor<UnrealCloudDDCSettings> storageOptions = Mock.Of<IOptionsMonitor<UnrealCloudDDCSettings>>(monitor => monitor.CurrentValue == storage);
+			provider.Setup(p => p.GetService(typeof(IOptionsMonitor<FilesystemSettings>))).Returns(fsOptions);
+			provider.Setup(p => p.GetService(typeof(IOptionsMonitor<UnrealCloudDDCSettings>))).Returns(storageOptions);
+			provider.Setup(p => p.GetService(typeof(FileSystemStore))).Returns(fixture.Store);
+			await using BlobCleanupService service = new BlobCleanupService(provider.Object, gcOptions, NullLogger<BlobCleanupService>.Instance);
+			Assert.AreEqual(1, service.State.BlobMaintainers.Count);
+			Assert.AreEqual(pollingCleanups, service.State.BlobCleanups.Count);
+			await service.StartAsync(CancellationToken.None);
+			await service.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+		}
+
 		[TestMethod]
 		public async Task MemoryOnlyStartupDoesNotValidateFilesystemSettingsAsync()
 		{
