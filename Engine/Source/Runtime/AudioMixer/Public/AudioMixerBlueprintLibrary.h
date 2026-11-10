@@ -432,14 +432,16 @@ public:
 
 	/**
 	* Gets information about all audio output devices available in the system
-	* @param OnObtainDevicesEvent - the event to fire when the audio endpoint devices have been retrieved
+	* @param OnObtainDevicesEvent - the event to fire when the audio endpoint devices have been retrieved, or with an empty
+	*	list if the world context has no audio mixer device
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Audio", meta = (WorldContext = "WorldContextObject"))
 	static AUDIOMIXER_API void GetAvailableAudioOutputDevices(const UObject* WorldContextObject, const FOnAudioOutputDevicesObtained& OnObtainDevicesEvent);
 
 	/**
 	* Gets information about the currently used audio output device
-	* @param OnObtainCurrentDeviceEvent - the event to fire when the audio endpoint devices have been retrieved
+	* @param OnObtainCurrentDeviceEvent - the event to fire with the current device's name, or with an empty name if the
+	*	world context has no audio mixer device
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Audio", meta = (WorldContext = "WorldContextObject"))
 	static AUDIOMIXER_API void GetCurrentAudioOutputDeviceName(const UObject* WorldContextObject, const FOnMainAudioOutputDeviceObtained& OnObtainCurrentDeviceEvent);
@@ -447,9 +449,9 @@ public:
 	/**
 	* Hotswaps to the requested audio output device
 	* @param NewDeviceId - the device Id to swap to, or empty for the system default device
-	* @param OnCompletedDeviceSwap - the event to fire once the swap has finished, or with Failure if the device isn't an
-	*	active output device, the audio backend refused the swap, or the device hadn't changed after 10 seconds (the swap
-	*	may still finish later)
+	* @param OnCompletedDeviceSwap - the event to fire once the swap has finished, or with Failure if the world context has
+	*	no audio mixer device, the device isn't an active output device, the audio backend refused the swap, or the device
+	*	hadn't changed after 10 seconds (the swap may still finish later)
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Audio", meta = (WorldContext = "WorldContextObject"))
 	static AUDIOMIXER_API void SwapAudioOutputDevice(const UObject* WorldContextObject, const FString& NewDeviceId, const FOnCompletedDeviceSwap& OnCompletedDeviceSwap);

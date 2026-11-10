@@ -16,6 +16,7 @@ class UAudioOutputDeviceTestReceiver : public UObject
 public:
 	TFunction<void(const TArray<FAudioOutputDeviceInfo>&)> OnDevicesObtained;
 	TFunction<void(const FSwapAudioOutputResult&)> OnDeviceSwapCompleted;
+	TFunction<void(const FString&)> OnCurrentDeviceNameObtained;
 
 	UFUNCTION()
 	void HandleDevicesObtained(const TArray<FAudioOutputDeviceInfo>& Devices)
@@ -23,6 +24,15 @@ public:
 		if (OnDevicesObtained)
 		{
 			OnDevicesObtained(Devices);
+		}
+	}
+
+	UFUNCTION()
+	void HandleCurrentDeviceNameObtained(const FString& CurrentDevice)
+	{
+		if (OnCurrentDeviceNameObtained)
+		{
+			OnCurrentDeviceNameObtained(CurrentDevice);
 		}
 	}
 

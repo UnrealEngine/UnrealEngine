@@ -34,6 +34,7 @@ BEGIN_DEFINE_SPEC(
 	}
 
 	TStrongObjectPtr<UAudioOutputDeviceTestReceiver> Receiver;
+	TStrongObjectPtr<UWorld> WorldWithoutAudio;
 
 	static UWorld* FindWorldWithAudio()
 	{
@@ -124,7 +125,9 @@ void FAudioOutputDeviceSpec::Define()
 			// A latent test that timed out must not run its checks if the result arrives later.
 			Receiver->OnDevicesObtained = nullptr;
 			Receiver->OnDeviceSwapCompleted = nullptr;
+			Receiver->OnCurrentDeviceNameObtained = nullptr;
 			Receiver.Reset();
+			WorldWithoutAudio.Reset();
 		});
 
 		LatentIt(TEXT("GetAvailableAudioOutputDevices marks the device the mixer is using"), FTimespan::FromSeconds(10.0), [this](const FDoneDelegate& Done)
@@ -182,6 +185,83 @@ void FAudioOutputDeviceSpec::Define()
 			FOnCompletedDeviceSwap OnCompleted;
 			OnCompleted.BindUFunction(Receiver.Get(), GET_FUNCTION_NAME_CHECKED(UAudioOutputDeviceTestReceiver, HandleDeviceSwapCompleted));
 			UAudioMixerBlueprintLibrary::SwapAudioOutputDevice(World, RequestedDeviceId, OnCompleted);
+		});
+
+		LatentIt(TEXT("GetCurrentAudioOutputDeviceName reports the mixer's device"), FTimespan::FromSeconds(10.0), [this](const FDoneDelegate& Done)
+		{
+			UWorld* World = FindWorldWithAudio();
+			Audio::IAudioMixerPlatformInterface* MixerPlatform = GetMixerPlatform(World);
+			if (!TestNotNull(TEXT("Audio mixer platform"), MixerPlatform))
+			{
+				Done.Execute();
+				return;
+			}
+
+			const FString ExpectedName = MixerPlatform->GetCurrentDeviceName();
+			Receiver->OnCurrentDeviceNameObtained = [this, Done, ExpectedName](const FString& CurrentDevice)
+			{
+				TestEqual(TEXT("Current device name"), CurrentDevice, ExpectedName);
+				Done.Execute();
+			};
+
+			FOnMainAudioOutputDeviceObtained OnObtained;
+			OnObtained.BindUFunction(Receiver.Get(), GET_FUNCTION_NAME_CHECKED(UAudioOutputDeviceTestReceiver, HandleCurrentDeviceNameObtained));
+			UAudioMixerBlueprintLibrary::GetCurrentAudioOutputDeviceName(World, OnObtained);
+		});
+
+		Describe(TEXT("with no audio device"), [this]()
+		{
+			BeforeEach([this]()
+			{
+				WorldWithoutAudio.Reset(NewObject<UWorld>(GetTransientPackage()));
+				WorldWithoutAudio->bAllowAudioPlayback = false;
+			});
+
+			LatentIt(TEXT("GetAvailableAudioOutputDevices reports no devices"), FTimespan::FromSeconds(10.0), [this](const FDoneDelegate& Done)
+			{
+				AddExpectedMessagePlain(TEXT("GetAvailableAudioOutputDevices: no audio mixer device"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+
+				Receiver->OnDevicesObtained = [this, Done](const TArray<FAudioOutputDeviceInfo>& Devices)
+				{
+					TestEqual(TEXT("Number of devices"), Devices.Num(), 0);
+					Done.Execute();
+				};
+
+				FOnAudioOutputDevicesObtained OnObtained;
+				OnObtained.BindUFunction(Receiver.Get(), GET_FUNCTION_NAME_CHECKED(UAudioOutputDeviceTestReceiver, HandleDevicesObtained));
+				UAudioMixerBlueprintLibrary::GetAvailableAudioOutputDevices(WorldWithoutAudio.Get(), OnObtained);
+			});
+
+			LatentIt(TEXT("GetCurrentAudioOutputDeviceName reports an empty name"), FTimespan::FromSeconds(10.0), [this](const FDoneDelegate& Done)
+			{
+				AddExpectedMessagePlain(TEXT("GetCurrentAudioOutputDeviceName: no audio mixer device"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+
+				Receiver->OnCurrentDeviceNameObtained = [this, Done](const FString& CurrentDevice)
+				{
+					TestTrue(TEXT("Current device name is empty"), CurrentDevice.IsEmpty());
+					Done.Execute();
+				};
+
+				FOnMainAudioOutputDeviceObtained OnObtained;
+				OnObtained.BindUFunction(Receiver.Get(), GET_FUNCTION_NAME_CHECKED(UAudioOutputDeviceTestReceiver, HandleCurrentDeviceNameObtained));
+				UAudioMixerBlueprintLibrary::GetCurrentAudioOutputDeviceName(WorldWithoutAudio.Get(), OnObtained);
+			});
+
+			LatentIt(TEXT("SwapAudioOutputDevice reports Failure"), FTimespan::FromSeconds(10.0), [this](const FDoneDelegate& Done)
+			{
+				AddExpectedMessagePlain(TEXT("SwapAudioOutputDevice: no audio mixer device"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+
+				Receiver->OnDeviceSwapCompleted = [this, Done](const FSwapAudioOutputResult& SwapResult)
+				{
+					TestTrue(TEXT("Result is Failure"), SwapResult.Result == ESwapAudioOutputDeviceResultState::Failure);
+					TestTrue(TEXT("Current device is empty"), SwapResult.CurrentDeviceId.IsEmpty());
+					Done.Execute();
+				};
+
+				FOnCompletedDeviceSwap OnCompleted;
+				OnCompleted.BindUFunction(Receiver.Get(), GET_FUNCTION_NAME_CHECKED(UAudioOutputDeviceTestReceiver, HandleDeviceSwapCompleted));
+				UAudioMixerBlueprintLibrary::SwapAudioOutputDevice(WorldWithoutAudio.Get(), FString(), OnCompleted);
+			});
 		});
 	});
 }

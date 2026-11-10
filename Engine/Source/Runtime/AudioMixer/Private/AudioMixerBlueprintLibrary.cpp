@@ -1173,33 +1173,33 @@ void UAudioMixerBlueprintLibrary::GetAvailableAudioOutputDevices(const UObject* 
 
 	TArray<FAudioOutputDeviceInfo> OutputDeviceInfos; //The array of audio device info to return
 
-	//Verifies its safe to access the audio mixer device interface
 	Audio::FMixerDevice* AudioMixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject);
-	if (AudioMixerDevice)
+	if (Audio::IAudioMixerPlatformInterface* MixerPlatform = AudioMixerDevice ? AudioMixerDevice->GetAudioMixerPlatform() : nullptr)
 	{
-		if (Audio::IAudioMixerPlatformInterface* MixerPlatform = AudioMixerDevice->GetAudioMixerPlatform())
+		if (Audio::IAudioPlatformDeviceInfoCache* DeviceInfoCache = MixerPlatform->GetDeviceInfoCache())
 		{
-			if (Audio::IAudioPlatformDeviceInfoCache* DeviceInfoCache = MixerPlatform->GetDeviceInfoCache())
-			{
-				TArray<Audio::FAudioPlatformDeviceInfo> AllDevices = DeviceInfoCache->GetAllActiveOutputDevices();
-				Algo::Transform(AllDevices, OutputDeviceInfos, [](auto& i) -> FAudioOutputDeviceInfo { return { i }; });
-			}
-			else 
-			{
-				uint32 NumOutputDevices = 0;
-				MixerPlatform->GetNumOutputDevices(NumOutputDevices);
-				OutputDeviceInfos.Reserve(NumOutputDevices);
-
-				for (uint32 i = 0; i < NumOutputDevices; ++i)
-				{
-					Audio::FAudioPlatformDeviceInfo DeviceInfo;
-					MixerPlatform->GetOutputDeviceInfo(i, DeviceInfo);
-					OutputDeviceInfos.Emplace(DeviceInfo);
-				}
-			}
-
-			UE::Audio::OutputDevicePrivate::MarkCurrentOutputDevice(OutputDeviceInfos, MixerPlatform->GetPlatformDeviceInfo().DeviceId);
+			TArray<Audio::FAudioPlatformDeviceInfo> AllDevices = DeviceInfoCache->GetAllActiveOutputDevices();
+			Algo::Transform(AllDevices, OutputDeviceInfos, [](auto& i) -> FAudioOutputDeviceInfo { return { i }; });
 		}
+		else
+		{
+			uint32 NumOutputDevices = 0;
+			MixerPlatform->GetNumOutputDevices(NumOutputDevices);
+			OutputDeviceInfos.Reserve(NumOutputDevices);
+
+			for (uint32 i = 0; i < NumOutputDevices; ++i)
+			{
+				Audio::FAudioPlatformDeviceInfo DeviceInfo;
+				MixerPlatform->GetOutputDeviceInfo(i, DeviceInfo);
+				OutputDeviceInfos.Emplace(DeviceInfo);
+			}
+		}
+
+		UE::Audio::OutputDevicePrivate::MarkCurrentOutputDevice(OutputDeviceInfos, MixerPlatform->GetPlatformDeviceInfo().DeviceId);
+	}
+	else
+	{
+		UE_LOGF(LogAudioMixer, Warning, "GetAvailableAudioOutputDevices: no audio mixer device for the world context, reporting no devices.");
 	}
 
 	//Send data through delegate on game thread
@@ -1227,24 +1227,16 @@ void UAudioMixerBlueprintLibrary::GetCurrentAudioOutputDeviceName(const UObject*
 		return;
 	}
 
-	TArray<FAudioOutputDeviceInfo> toReturn; //The array of audio device info to return
-
-	//Verifies its safe to access the audio mixer device interface
 	Audio::FMixerDevice* AudioMixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject);
-	if (AudioMixerDevice)
-	{
-		Audio::IAudioMixerPlatformInterface* MixerPlatform = AudioMixerDevice->GetAudioMixerPlatform();
-		if (MixerPlatform)
-		{
-			//Send data through delegate on game thread
-			FString CurrentDeviceName = MixerPlatform->GetCurrentDeviceName();
-			FAudioThread::RunCommandOnGameThread([OnObtainCurrentDeviceEvent, CurrentDeviceName]()
-			{
-				OnObtainCurrentDeviceEvent.ExecuteIfBound(CurrentDeviceName);
-			});
-		}
-	}
+	Audio::IAudioMixerPlatformInterface* MixerPlatform = AudioMixerDevice ? AudioMixerDevice->GetAudioMixerPlatform() : nullptr;
+	UE_CLOGF(!MixerPlatform, LogAudioMixer, Warning, "GetCurrentAudioOutputDeviceName: no audio mixer device for the world context, reporting an empty name.");
 
+	// Callers wait on this event, so it fires even when there's no device to ask.
+	FString CurrentDeviceName = MixerPlatform ? MixerPlatform->GetCurrentDeviceName() : FString();
+	FAudioThread::RunCommandOnGameThread([OnObtainCurrentDeviceEvent, CurrentDeviceName = MoveTemp(CurrentDeviceName)]()
+	{
+		OnObtainCurrentDeviceEvent.ExecuteIfBound(CurrentDeviceName);
+	});
 }
 
 void UAudioMixerBlueprintLibrary::SwapAudioOutputDevice(const UObject* WorldContextObject, const FString& NewDeviceId, const FOnCompletedDeviceSwap& OnCompletedDeviceSwap)
