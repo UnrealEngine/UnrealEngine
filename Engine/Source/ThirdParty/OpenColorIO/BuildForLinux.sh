@@ -1,7 +1,18 @@
 #!/bin/bash
 
-OCIO_VERSION="2.5.1"
+# Stop on the first failing step.
+set -e
+
+OCIO_VERSION="2.6.0"
 OCIO_LIB_NAME="OpenColorIO-$OCIO_VERSION"
+
+# ARCH_NAME must be set before the dependency paths below, which include it.
+ARCH_NAME=$1
+if [ -z "$ARCH_NAME" ]
+then
+    echo "Arch: 'x86_64-unknown-linux-gnu' or 'aarch64-unknown-linux-gnueabi'"
+    exit 1
+fi
 
 UE_MODULE_LOCATION=`cd $(dirname "$BASH_SOURCE"); pwd`
 UE_ENGINE_DIR=`cd $UE_MODULE_LOCATION/../../..; pwd`
@@ -11,13 +22,6 @@ IMATH_INCLUDE_DIR="$UE_SOURCE_THIRD_PARTY_LOCATION/Imath/Deploy/Imath-3.2.2/incl
 IMATH_LIBRARY_PATH="$UE_SOURCE_THIRD_PARTY_LOCATION/Imath/Deploy/Imath-3.2.2/Unix/$ARCH_NAME/lib/libImath-3_2.a"
 ZLIB_INCLUDE_DIR="$UE_SOURCE_THIRD_PARTY_LOCATION/zlib/1.3/include"
 ZLIB_LIBRARY_PATH="$UE_SOURCE_THIRD_PARTY_LOCATION/zlib/1.3/lib/Unix/$ARCH_NAME/Release/libz.a"
-
-ARCH_NAME=$1
-if [ -z "$ARCH_NAME" ]
-then
-    echo "Arch: 'x86_64-unknown-linux-gnu' or 'aarch64-unknown-linux-gnueabi'"
-    exit 1
-fi
 
 # Specify all of the include/bin/lib directory variables so that CMake can
 # compute relative paths correctly for the imported targets.
@@ -88,7 +92,7 @@ CMAKE_ARGS=(
     -DCMAKE_TOOLCHAIN_FILE="/tmp/__cmake_toolchain.cmake" \
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
     -DBUILD_SHARED_LIBS=OFF \
-    -DCMAKE_CXX_STANDARD=11 \
+    -DCMAKE_CXX_STANDARD=17 \
     -DOCIO_BUILD_APPS=OFF \
     -DOCIO_BUILD_DOCS=OFF \
     -DOCIO_BUILD_GPU_TESTS=OFF \

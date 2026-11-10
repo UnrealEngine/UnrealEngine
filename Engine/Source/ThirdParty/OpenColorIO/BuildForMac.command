@@ -1,7 +1,13 @@
-#!/bin/sh
+#!/bin/bash
 
-OCIO_VERSION="2.5.1"
+# Stop on the first failing step.
+set -e
+
+OCIO_VERSION="2.6.0"
 OCIO_LIB_NAME="OpenColorIO-$OCIO_VERSION"
+
+# Match the engine's macOS DeploymentTarget (Engine/Config/Mac/Mac_SDK.json).
+MACOS_DEPLOYMENT_TARGET="14.0"
 
 UE_MODULE_LOCATION=`cd $(dirname "$BASH_SOURCE"); pwd`
 UE_ENGINE_DIR=`cd $UE_MODULE_LOCATION/../../..; pwd`
@@ -19,8 +25,8 @@ git clone --depth 1 --branch v$OCIO_VERSION https://github.com/AcademySoftwareFo
 
 pushd $OCIO_LIB_NAME
 
-UE_C_FLAGS="-mmacosx-version-min=10.9 -arch x86_64 -arch arm64"
-UE_CXX_FLAGS="-mmacosx-version-min=10.9 -arch x86_64 -arch arm64"
+UE_C_FLAGS="-mmacosx-version-min=${MACOS_DEPLOYMENT_TARGET} -arch x86_64 -arch arm64"
+UE_CXX_FLAGS="-mmacosx-version-min=${MACOS_DEPLOYMENT_TARGET} -arch x86_64 -arch arm64"
 
 IMATH_INCLUDE_DIR="$UE_THIRD_PARTY_DIR/Imath/Deploy/Imath-3.2.2/include"
 IMATH_LIBRARY_PATH="$UE_THIRD_PARTY_DIR/Imath/Deploy/Imath-3.2.2/Mac/lib/libImath-3_2.a"
@@ -36,12 +42,12 @@ INSTALL_LIB_DIR=lib/Mac
 echo "Configuring build..."
 cmake -S . -B build \
     -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" \
-    -DCMAKE_OSX_DEPLOYMENT_TARGET="14.0" \
+    -DCMAKE_OSX_DEPLOYMENT_TARGET="${MACOS_DEPLOYMENT_TARGET}" \
     -DCMAKE_BUILD_TYPE="Release" \
     -DCMAKE_MACOSX_RPATH=TRUE \
     -DCMAKE_FIND_USE_CMAKE_SYSTEM_PATH=FALSE \
     -DBUILD_SHARED_LIBS=OFF \
-    -DCMAKE_CXX_STANDARD=11 \
+    -DCMAKE_CXX_STANDARD=17 \
     -DCMAKE_C_FLAGS="${UE_C_FLAGS}" \
     -DCMAKE_CXX_FLAGS="${UE_CXX_FLAGS}" \
     -DOCIO_BUILD_APPS=OFF \
