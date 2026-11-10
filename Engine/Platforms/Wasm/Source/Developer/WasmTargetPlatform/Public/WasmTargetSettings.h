@@ -273,17 +273,28 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Threading and sound|iOS", meta = (DisplayName = "Threading"))
 	EWasmThreadingMode IOSThreadingMode = EWasmThreadingMode::SingleThreaded;
 
-	/** Sound on iPhone and iPad. SingleThreaded, the mixer runs on its own audio thread (bSingleThreadedAudioThread), or on the
-	 *  game thread without it, where sound can stutter on shader compiles and long frames. A link's ?sound=1 or ?sound=0 overrides it */
+	/** Sound on iPhone and iPad. SingleThreaded, the mixer runs on its own audio thread where the page runs it
+	 *  (bSingleThreadedAudioThread; on iOS 26 and earlier only with bUseAudioThreadOnIOS26AndBelow), else on the game thread,
+	 *  where sound can stutter on shader compiles and long frames. A link's ?sound=1 or ?sound=0 overrides it */
 	UPROPERTY(EditAnywhere, config, Category = "Threading and sound|iOS", meta = (DisplayName = "Enable Sound"))
 	bool bIOSEnableSound = true;
 
 	/** Single-threaded with sound: one pthread of its own renders the mixer and feeds the page's audio worklet, so sound plays on
 	 *  through long game-thread frames (hitches, level loads), for one more Worker (WebKit: one more copy of the module's data).
 	 *  UAT writes it to the page's ue-audio-thread meta (-WebAudioThread, one more pthread in the iOS pool); off, the mixer runs
-	 *  on the game thread. A link's ?audiothread=1 or ?audiothread=0 overrides it */
+	 *  on the game thread. On iOS 26 and earlier it is off unless bUseAudioThreadOnIOS26AndBelow is on. A link's ?audiothread=1
+	 *  or ?audiothread=0 overrides it */
 	UPROPERTY(EditAnywhere, config, Category = "Threading and sound|iOS", meta = (DisplayName = "Audio Thread (single-threaded)", EditCondition = "bIOSEnableSound"))
 	bool bSingleThreadedAudioThread = true;
+
+	/** The audio thread (bSingleThreadedAudioThread) on iPhones and iPads whose WebKit is 26 or earlier too (the page tells them
+	 *  apart by WebAssembly.Suspending, which WebKit 27 has). Off by default: on WebKit 26 the audio thread's Worker holds its own
+	 *  instance of the module, and with a template-size Development build that took the tab past the browser's memory cap during
+	 *  engine start; there the mixer runs on the game thread. Every build configuration follows it: Test and Shipping start without
+	 *  it on iOS 26 too, and on for them is on for Development as well. UAT writes it to the page's ue-audio-thread-ios26 meta. A
+	 *  link's ?audiothread=1 or ?audiothread=0 overrides it */
+	UPROPERTY(EditAnywhere, config, Category = "Threading and sound|iOS", meta = (DisplayName = "Audio Thread on iOS 26 and Earlier", EditCondition = "bIOSEnableSound && bSingleThreadedAudioThread"))
+	bool bUseAudioThreadOnIOS26AndBelow = false;
 
 	/** The pthread pool (Workers made before the engine starts) on iPhone and iPad. 0: automatic (1 single-threaded: the engine's
 	 *  thread; 3 threaded, more starting on demand). A device profile's pool=N (ue-profile-ios) wins over it */
