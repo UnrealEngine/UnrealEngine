@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -118,6 +119,14 @@ namespace UnrealGameSyncCmd
 					return 0;
 				}
 
+				// "ugs help" or "ugs help <command>"
+				bool helpCommand = commandName.Equals("help", StringComparison.OrdinalIgnoreCase);
+				if (helpCommand && !args.TryGetPositionalArgument(out commandName))
+				{
+					PrintHelp();
+					return 0;
+				}
+
 				CommandInfo? command = _commands.FirstOrDefault(x => x.Name.Equals(commandName, StringComparison.OrdinalIgnoreCase));
 				if (command == null)
 				{
@@ -125,6 +134,39 @@ namespace UnrealGameSyncCmd
 					Console.WriteLine();
 					PrintHelp();
 					return 1;
+				}
+
+				// Settle help requests and unexpected arguments before the command can do anything. A command only warns about arguments it
+				// doesn't read, and some act without any (sync goes to the latest change), so "ugs sync --help" used to start a sync.
+				List<string> commandArgs = SkipPositionalArguments(rawArgs, helpCommand ? 2 : 1);
+				if (helpCommand || CommandLineValidation.IsHelpRequest(commandArgs))
+				{
+					PrintCommandHelp(command);
+					return 0;
+				}
+
+				// After an argument error the usage follows the error, which goes to stderr when a script reads stdout (-Json, -Latest)
+				if (!command.ForwardsUnknownArguments)
+				{
+					TextWriter errorWriter = machineOutput ? Console.Error : Console.Out;
+					int errorExitCode = command.GetArgumentErrorExitCode?.Invoke(commandArgs) ?? 1;
+					List<string> unexpectedArgs;
+					try
+					{
+						unexpectedArgs = CommandLineValidation.GetUnexpectedArguments(commandArgs, command.OptionsType, command.MaxPositionalArguments, command.ExtraOptions);
+					}
+					catch (CommandLineArgumentException ex)
+					{
+						logger.LogError("{Message}", ex.Message);
+						PrintCommandHelp(command, errorWriter);
+						return errorExitCode;
+					}
+					if (unexpectedArgs.Count > 0)
+					{
+						logger.LogError("Unexpected {Arguments} for 'ugs {Command}': {List}", (unexpectedArgs.Count == 1) ? "argument" : "arguments", command.Name, String.Join(" ", unexpectedArgs));
+						PrintCommandHelp(command, errorWriter);
+						return errorExitCode;
+					}
 				}
 
 				// On Windows this is distributed with the GUI client, so we don't need to check for upgrades
@@ -282,10 +324,50 @@ namespace UnrealGameSyncCmd
 				if (command.Usage != null && command.Brief != null)
 				{
 					Console.WriteLine();
-					ConsoleUtils.WriteLineWithWordWrap(GetUsage(command), 2, 8);
-					ConsoleUtils.WriteLineWithWordWrap(command.Brief, 4, 4);
+					WriteWordWrapped(Console.Out, GetUsage(command), 2, 8);
+					WriteWordWrapped(Console.Out, command.Brief, 4, 4);
 				}
 			}
+		}
+
+		private static void PrintCommandHelp(CommandInfo command, TextWriter? writer = null)
+		{
+			writer ??= Console.Out;
+			writer.WriteLine("Usage:");
+			WriteWordWrapped(writer, command.Usage != null ? GetUsage(command) : $"ugs {command.Name}", 2, 8);
+			if (command.Brief != null)
+			{
+				WriteWordWrapped(writer, command.Brief, 4, 4);
+			}
+		}
+
+		private static void WriteWordWrapped(TextWriter writer, string text, int initialIndent, int hangingIndent)
+		{
+			// WordWrap never finishes if a line has no room after the indent, so keep some room in a very narrow console
+			int width = Math.Max(ConsoleUtils.WindowWidth, Math.Max(initialIndent, hangingIndent) + 20);
+			foreach (string line in StringUtils.WordWrap(text, initialIndent, hangingIndent, width))
+			{
+				writer.WriteLine(line);
+			}
+		}
+
+		/// <summary>
+		/// Returns the arguments without the first <paramref name="count"/> positional ones (the command name, and "help" before it). Like
+		/// <see cref="CommandLineArguments"/>, anything that doesn't start with '-' is positional.
+		/// </summary>
+		private static List<string> SkipPositionalArguments(string[] rawArgs, int count)
+		{
+			List<string> result = new List<string>(rawArgs.Length);
+			foreach (string arg in rawArgs)
+			{
+				if (count > 0 && !arg.StartsWith('-'))
+				{
+					count--;
+					continue;
+				}
+				result.Add(arg);
+			}
+			return result;
 		}
 
 		private static string GetUsage(CommandInfo commandInfo)
@@ -299,19 +381,31 @@ namespace UnrealGameSyncCmd
 					foreach (CommandLineAttribute attribute in propertyInfo.GetCustomAttributes<CommandLineAttribute>())
 					{
 						string name = (attribute.Prefix ?? propertyInfo.Name).ToLower(CultureInfo.InvariantCulture);
-						if (propertyInfo.PropertyType == typeof(bool) || propertyInfo.PropertyType == typeof(bool?))
+						if (propertyInfo.PropertyType == typeof(bool) || propertyInfo.PropertyType == typeof(bool?) || attribute.Value != null)
 						{
 							names.Add(name);
 						}
 						else
 						{
-							names.Add($"{name}..");
+							// The parser expects "-Name=value" unless the prefix already ends in '=' or ':'
+							string separator = (name.EndsWith('=') || name.EndsWith(':')) ? "" : "=";
+							names.Add($"{name}{separator}..");
 						}
 					}
 					if (names.Count > 0)
 					{
 						result.Append($" [{String.Join('|', names)}]");
 					}
+				}
+			}
+
+			// Options the command reads itself, unless its usage string already lists them (status [-update])
+			foreach (string option in commandInfo.ExtraOptions)
+			{
+				string name = option.TrimEnd('=').ToLower(CultureInfo.InvariantCulture);
+				if (commandInfo.Usage == null || !commandInfo.Usage.Contains(name, StringComparison.OrdinalIgnoreCase))
+				{
+					result.Append(option.EndsWith('=') ? $" [{name}=..]" : $" [{name}]");
 				}
 			}
 			return result.ToString();

@@ -106,6 +106,15 @@ namespace UnrealGameSyncCmd.Commands
 		/// </summary>
 		const int CouldNotEvaluateExitCode = 3;
 
+		/// <summary>
+		/// Exit code for a mistyped or unknown option, which Program.Main reports before the command runs: in -Check and -Latest modes a
+		/// script reads 1 as a real result, so misuse there is "could not evaluate"
+		/// </summary>
+		internal static int GetArgumentErrorExitCode(IReadOnlyList<string> arguments)
+		{
+			return arguments.Any(x => x.Equals("-Check", StringComparison.OrdinalIgnoreCase) || x.Equals("-Latest", StringComparison.OrdinalIgnoreCase)) ? CouldNotEvaluateExitCode : 1;
+		}
+
 		static readonly JsonSerializerOptions s_jsonOutputOptions = new JsonSerializerOptions
 		{
 			PropertyNamingPolicy = JsonNamingPolicy.CamelCase,

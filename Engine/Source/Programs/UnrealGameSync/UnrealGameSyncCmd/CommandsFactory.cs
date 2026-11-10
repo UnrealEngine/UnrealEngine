@@ -32,11 +32,13 @@ namespace UnrealGameSyncCmd
 			{
 				new CommandInfo("init", typeof(InitCommand), typeof(InitCommandOptions),
 				"ugs init [stream-path]",
-				"Create a client for the given stream, or initializes an existing client for use by UGS."
+				"Create a client for the given stream, or initializes an existing client for use by UGS.",
+				maxPositionalArguments: 1
 			),
 				new CommandInfo("switch", typeof(SwitchCommand), typeof(SwitchCommandOptions),
 				"ugs switch [project name|project path|stream]",
-				"Changes the active project to the one in the workspace with the given name, or switches to a new stream."
+				"Changes the active project to the one in the workspace with the given name, or switches to a new stream.",
+				maxPositionalArguments: 1
 			),
 				new CommandInfo("changes", typeof(ChangesCommand), typeof(ChangesCommandOptions),
 				"ugs changes",
@@ -44,7 +46,9 @@ namespace UnrealGameSyncCmd
 			),
 				new CommandInfo("badges", typeof(BadgesCommand), typeof(BadgesCommandOptions),
 				"ugs badges [change]",
-				"Shows CI badge status for recent changes, one change, or (with -Latest) the newest change whose badges pass. States come from the UGS metadata service; -Verify re-reads each badge from the Horde job it links to."
+				"Shows CI badge status for recent changes, one change, or (with -Latest) the newest change whose badges pass. States come from the UGS metadata service; -Verify re-reads each badge from the Horde job it links to.",
+				maxPositionalArguments: 1,
+				getArgumentErrorExitCode: BadgesCommand.GetArgumentErrorExitCode
 			),
 				new CommandInfo("config", typeof(ConfigCommand), typeof(ConfigCommandOptions),
 				"ugs config",
@@ -56,7 +60,8 @@ namespace UnrealGameSyncCmd
 			),
 				new CommandInfo("sync", typeof(SyncCommand), typeof(SyncCommandOptions),
 				"ugs sync [change|'latest']",
-				"Syncs the current workspace to the given changelist, optionally removing all local state."
+				"Syncs the current workspace to the given changelist, optionally removing all local state.",
+				maxPositionalArguments: 1
 			),
 				new CommandInfo("clients", typeof(ClientsCommand), typeof(ClientsCommandOptions),
 				"ugs clients",
@@ -64,19 +69,23 @@ namespace UnrealGameSyncCmd
 			),
 				new CommandInfo("run", typeof(RunCommand), typeof(RunCommandOptions),
 				"ugs run",
-				"Runs the editor for the current branch."
+				"Runs the editor for the current branch. Other arguments are passed on to the editor.",
+				forwardsUnknownArguments: true
 			),
 				new CommandInfo("build", typeof(BuildCommand), typeof(BuildCommandOptions),
 				"ugs build [id]",
-				"Runs the default build steps for the current project, or a particular step referenced by id."
+				"Runs the default build steps for the current project, or a particular step referenced by id.",
+				maxPositionalArguments: 1
 			),
 				new CommandInfo("status", typeof(StatusCommand), null,
 				"ugs status [-update]",
-				"Shows the status of the currently synced branch."
+				"Shows the status of the currently synced branch.",
+				extraOptions: ["-Update"]
 			),
 				new CommandInfo("login", typeof(LoginCommand), null,
 				"ugs login",
-				"Starts a interactive login flow against the configured Identity Provider"
+				"Starts a interactive login flow against the configured Identity Provider",
+				maxPositionalArguments: 1
 			),
 				new CommandInfo("version", typeof(VersionCommand), null,
 				"ugs version",
@@ -92,7 +101,8 @@ namespace UnrealGameSyncCmd
 			),
 				new CommandInfo("upgrade", typeof(UpgradeCommand), typeof(UpgradeCommandOptions),
 				"ugs upgrade",
-				"Upgrades the current installation with the latest build of UGS."
+				"Upgrades the current installation with the latest build of UGS.",
+				extraOptions: ["-TargetDir="]
 			),
 				new CommandInfo("settings", typeof(SettingsCommand), typeof(SettingsCommandOptions),
 				"ugs settings",
@@ -111,15 +121,18 @@ namespace UnrealGameSyncCmd
 			{
 				new CommandInfo("tools", typeof(ToolsCommand), typeof(ToolsCommandCommandOptions),
 				"ugs tools",
-				"Install a Custom Tool. Only available for windows."
+				"Install a Custom Tool. Only available for windows.",
+				maxPositionalArguments: 1
 				),
 				new CommandInfo("archive", typeof(ArchiveCommand), typeof(ArchiveCommandOptions),
 				"ugs archive",
-				"Execute a command related to archives."
+				"Execute a command related to archives.",
+				maxPositionalArguments: 1
 				),
 				new CommandInfo("archive-override", typeof(ArchiveOverrideCommand), typeof(ArchiveOverrideCommandOptions),
 					"ugs archive-override",
-					"Execute a command related to archives overrides per project."
+					"Execute a command related to archives overrides per project.",
+				maxPositionalArguments: 1
 				),
 			};
 		}
