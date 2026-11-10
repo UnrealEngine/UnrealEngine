@@ -2,34 +2,41 @@
 
 #pragma once
 
-#include "Kismet/BlueprintFunctionLibrary.h"
 #include "NiagaraSimulationStageBase.h"
 #include "Templates/SubclassOf.h"
+#include "UObject/Object.h"
 
 #include "NiagaraEditApiSimulationStages.generated.h"
 
 class UNiagaraSystem;
 
-/** Stage operations reflection can't reach (stages live in versioned emitter data); mutating calls return an error, empty on success. */
-UCLASS(meta = (PythonType))
-class UNiagaraEditApiSimulationStages : public UBlueprintFunctionLibrary
+/**
+ * Simulation stages of standard emitters: the edits a plain property write cannot make, since stages live in the emitter's versioned data.
+ *
+ * A stage's settings are properties, set with set_editor_property; its bindings, such as a data interface iteration source, go
+ * through parameter_bindings. An emitter is addressed by its handle id within the system.
+ *
+ * A failure raises and leaves the asset unchanged. A write is one undo step, titled as the stack titles the same edit.
+ */
+UCLASS()
+class UNiagaraEditApiSimulationStages : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	/** The emitter's stages in execution order. Lightweight emitters have none and report it as an error. */
+	/** In execution order. */
 	UFUNCTION(meta = (PythonCallable))
-	static TArray<UNiagaraSimulationStageBase*> GetSimulationStages(const UNiagaraSystem* System, FGuid EmitterHandleId, FString& OutError);
+	TArray<UNiagaraSimulationStageBase*> GetSimulationStages(const UNiagaraSystem* System, FGuid EmitterHandleId) const;
 
-	/** Adds a stage of StageClass at Index in the execution order; INDEX_NONE appends. Name and settings are then set on the returned stage. */
+	/** Adds a stage of StageClass at Index in the execution order, -1 appending. Refused for lightweight and CPU emitters, which run no stages. */
 	UFUNCTION(meta = (PythonCallable))
-	static UNiagaraSimulationStageBase* AddSimulationStage(UNiagaraSystem* System, FGuid EmitterHandleId, TSubclassOf<UNiagaraSimulationStageBase> StageClass, int32 Index, FString& OutError);
+	UNiagaraSimulationStageBase* AddSimulationStage(UNiagaraSystem* System, FGuid EmitterHandleId, TSubclassOf<UNiagaraSimulationStageBase> StageClass, int32 Index = -1, bool bShouldTransact = true);
 
 	/** Inherited stages can only be removed in the parent emitter. */
 	UFUNCTION(meta = (PythonCallable))
-	static FString RemoveSimulationStage(UNiagaraSimulationStageBase* SimulationStage);
+	void RemoveSimulationStage(UNiagaraSimulationStageBase* SimulationStage, bool bShouldTransact = true);
 
 	/** Moves the stage so it ends up at Index in the execution order. Inherited stages can only be moved in the parent emitter. */
 	UFUNCTION(meta = (PythonCallable))
-	static FString MoveSimulationStage(UNiagaraSimulationStageBase* SimulationStage, int32 Index);
+	void MoveSimulationStage(UNiagaraSimulationStageBase* SimulationStage, int32 Index, bool bShouldTransact = true);
 };

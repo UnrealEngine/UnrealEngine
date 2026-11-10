@@ -2,6 +2,7 @@
 
 #include "AssetOperations/NiagaraSimulationStageAssetOperations.h"
 
+#include "NiagaraEditorUtilities.h"
 #include "NiagaraGraph.h"
 #include "NiagaraNode.h"
 #include "NiagaraScript.h"
@@ -15,6 +16,14 @@
 
 namespace UE::Niagara::AssetOperations
 {
+namespace Private
+{
+	/** A stage added from script has no name until one is set, so the undo title falls back to its object name. */
+	FText GetStageDisplayName(const UNiagaraSimulationStageBase& SimulationStage)
+	{
+		return SimulationStage.SimulationStageName.IsNone() ? FText::FromString(SimulationStage.GetName()) : FText::FromName(SimulationStage.SimulationStageName);
+	}
+}
 
 FOnSimulationStageListChanged& OnSimulationStageListChanged()
 {
@@ -40,7 +49,7 @@ UNiagaraSimulationStageBase* AddSimulationStage(const FVersionedNiagaraEmitter& 
 		return nullptr;
 	}
 
-	const FScopedTransaction Transaction(LOCTEXT("AddNewSimulationStagesTransaction", "Add new simulation stage"), bShouldTransact);
+	const FScopedTransaction Transaction(FNiagaraEditorUtilities::MakeEmitterObjectTransactionText(LOCTEXT("AddNewSimulationStagesTransaction", "Add new simulation stage"), Emitter, FText()), bShouldTransact);
 
 	// Created before the emitter is recorded so undo restores the stage list before resetting the new objects.
 	UNiagaraSimulationStageBase* AddedSimulationStage = NewObject<UNiagaraSimulationStageBase>(Emitter, StageClass, NAME_None, RF_Transactional);
@@ -69,7 +78,7 @@ bool RemoveSimulationStage(UNiagaraSimulationStageBase& SimulationStage, bool bS
 		return false;
 	}
 
-	const FScopedTransaction Transaction(FText::Format(LOCTEXT("DeleteSimulationStage", "Delete {0}"), FText::FromName(SimulationStage.SimulationStageName)), bShouldTransact);
+	const FScopedTransaction Transaction(FNiagaraEditorUtilities::MakeEmitterObjectTransactionText(LOCTEXT("DeleteSimulationStage", "Delete simulation stage"), VersionedEmitter.Emitter, Private::GetStageDisplayName(SimulationStage)), bShouldTransact);
 
 	VersionedEmitter.Emitter->Modify();
 	Source->NodeGraph->Modify();
@@ -98,7 +107,7 @@ bool MoveSimulationStage(UNiagaraSimulationStageBase& SimulationStage, int32 Tar
 		return false;
 	}
 
-	const FScopedTransaction Transaction(FText::Format(LOCTEXT("MoveSimulationStage", "Move Shader Stage {0}"), FText::FromName(SimulationStage.SimulationStageName)), bShouldTransact);
+	const FScopedTransaction Transaction(FNiagaraEditorUtilities::MakeEmitterObjectTransactionText(LOCTEXT("MoveSimulationStage", "Move simulation stage"), VersionedEmitter.Emitter, Private::GetStageDisplayName(SimulationStage)), bShouldTransact);
 	VersionedEmitter.Emitter->Modify();
 	VersionedEmitter.Emitter->MoveSimulationStageToIndex(&SimulationStage, TargetIndex, VersionedEmitter.Version);
 	OnSimulationStageListChanged().Broadcast(VersionedEmitter);

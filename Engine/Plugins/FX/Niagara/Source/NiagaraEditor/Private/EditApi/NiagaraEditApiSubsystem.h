@@ -9,6 +9,7 @@
 
 class UNiagaraEditApiLightweight;
 class UNiagaraEditApiParameterBindings;
+class UNiagaraEditApiSimulationStages;
 
 /**
  * Entry point for scripting Niagara assets. Each area of the API is a property of its own, such as parameter_bindings.
@@ -28,4 +29,7 @@ public:
 
 	UPROPERTY(meta = (PythonReadOnly))
 	TObjectPtr<UNiagaraEditApiParameterBindings> ParameterBindings;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<UNiagaraEditApiSimulationStages> SimulationStages;
 };

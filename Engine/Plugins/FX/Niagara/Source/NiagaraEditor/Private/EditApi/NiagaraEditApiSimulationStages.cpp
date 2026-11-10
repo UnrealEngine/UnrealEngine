@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NiagaraEditApiSimulationStages.h"
+#include "EditApi/NiagaraEditApiSimulationStages.h"
 
 #include "AssetOperations/NiagaraSimulationStageAssetOperations.h"
+#include "EditApi/NiagaraEditApiUtilities.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraSystem.h"
@@ -11,130 +12,165 @@
 
 namespace NiagaraEditApiSimulationStagesPrivate
 {
-	/** The handle's emitter data, or null with OutError set. */
+	using UE::Niagara::EditApi::FormatId;
+	using UE::Niagara::EditApi::RaiseError;
+
+	/** A standard emitter's handle, or null with OutError set. */
 	const FNiagaraEmitterHandle* FindEmitterHandle(const UNiagaraSystem* System, const FGuid& EmitterHandleId, FString& OutError)
 	{
 		if (System == nullptr)
 		{
-			OutError = TEXT("No system was given.");
+			OutError = TEXT("System is null.");
 			return nullptr;
 		}
-
 		const FNiagaraEmitterHandle* Handle = System->GetEmitterHandles().FindByPredicate([&EmitterHandleId](const FNiagaraEmitterHandle& Candidate) { return Candidate.GetId() == EmitterHandleId; });
 		if (Handle == nullptr)
 		{
-			OutError = FString::Printf(TEXT("System '%s' has no emitter handle with id %s."), *System->GetName(), *EmitterHandleId.ToString());
+			OutError = FString::Printf(TEXT("'%s' has no emitter handle %s."), *System->GetPathName(), *FormatId(EmitterHandleId));
 			return nullptr;
 		}
-
-		if (Handle->GetEmitterData() == nullptr)
+		// A lightweight handle still carries an empty standard emitter, so its data alone would not tell.
+		if (Handle->GetEmitterMode() == ENiagaraEmitterMode::Stateless || Handle->GetEmitterData() == nullptr)
 		{
-			OutError = FString::Printf(TEXT("Emitter '%s' has no simulation stages; lightweight emitters do not support them."), *Handle->GetName().ToString());
+			OutError = FString::Printf(TEXT("Emitter '%s' is lightweight; lightweight emitters have no simulation stages."), *Handle->GetName().ToString());
 			return nullptr;
 		}
 		return Handle;
 	}
 
+	FString DescribeStageCount(int32 NumStages)
+	{
+		return FString::Printf(TEXT("%d %s"), NumStages, NumStages == 1 ? TEXT("stage") : TEXT("stages"));
+	}
+
+	/** A stage added from script has no name until one is set, so it is named by its object. */
 	FString DescribeStage(const UNiagaraSimulationStageBase& SimulationStage)
 	{
-		return FString::Printf(TEXT("'%s'"), *SimulationStage.SimulationStageName.ToString());
+		return FString::Printf(TEXT("'%s'"), SimulationStage.SimulationStageName.IsNone() ? *SimulationStage.GetName() : *SimulationStage.SimulationStageName.ToString());
+	}
+
+	/** The stage's position in its emitter's execution order, or INDEX_NONE with OutError set once it has been removed. */
+	int32 FindStageIndex(const UNiagaraSimulationStageBase& SimulationStage, int32& OutNumStages, FString& OutError)
+	{
+		const FVersionedNiagaraEmitterData* EmitterData = SimulationStage.GetOuterEmitter().GetEmitterData();
+		const int32 Index = EmitterData ? EmitterData->GetSimulationStages().IndexOfByKey(&SimulationStage) : INDEX_NONE;
+		OutNumStages = EmitterData ? EmitterData->GetSimulationStages().Num() : 0;
+		if (Index == INDEX_NONE)
+		{
+			OutError = FString::Printf(TEXT("Stage %s is no longer one of its emitter's stages."), *DescribeStage(SimulationStage));
+		}
+		return Index;
 	}
 }
 
-TArray<UNiagaraSimulationStageBase*> UNiagaraEditApiSimulationStages::GetSimulationStages(const UNiagaraSystem* System, FGuid EmitterHandleId, FString& OutError)
+TArray<UNiagaraSimulationStageBase*> UNiagaraEditApiSimulationStages::GetSimulationStages(const UNiagaraSystem* System, FGuid EmitterHandleId) const
 {
 	using namespace NiagaraEditApiSimulationStagesPrivate;
-
-	OutError.Reset();
-	const FNiagaraEmitterHandle* Handle = FindEmitterHandle(System, EmitterHandleId, OutError);
-	return Handle ? TArray<UNiagaraSimulationStageBase*>(Handle->GetEmitterData()->GetSimulationStages()) : TArray<UNiagaraSimulationStageBase*>();
+	FString Error;
+	const FNiagaraEmitterHandle* Handle = FindEmitterHandle(System, EmitterHandleId, Error);
+	if (!Handle)
+	{
+		RaiseError<void>(Error);
+		return TArray<UNiagaraSimulationStageBase*>();
+	}
+	return TArray<UNiagaraSimulationStageBase*>(Handle->GetEmitterData()->GetSimulationStages());
 }
 
-UNiagaraSimulationStageBase* UNiagaraEditApiSimulationStages::AddSimulationStage(UNiagaraSystem* System, FGuid EmitterHandleId, TSubclassOf<UNiagaraSimulationStageBase> StageClass, int32 Index, FString& OutError)
+UNiagaraSimulationStageBase* UNiagaraEditApiSimulationStages::AddSimulationStage(UNiagaraSystem* System, FGuid EmitterHandleId, TSubclassOf<UNiagaraSimulationStageBase> StageClass, int32 Index, bool bShouldTransact)
 {
 	using namespace NiagaraEditApiSimulationStagesPrivate;
-
-	OutError.Reset();
-	const FNiagaraEmitterHandle* Handle = FindEmitterHandle(System, EmitterHandleId, OutError);
-	if (Handle == nullptr)
+	FString Error;
+	const FNiagaraEmitterHandle* Handle = FindEmitterHandle(System, EmitterHandleId, Error);
+	if (!Handle)
 	{
+		RaiseError<void>(Error);
 		return nullptr;
 	}
-
 	if (StageClass == nullptr || StageClass->HasAnyClassFlags(CLASS_Abstract))
 	{
-		OutError = FString::Printf(TEXT("'%s' is not a concrete simulation stage class; use NiagaraSimulationStageGeneric."), *GetNameSafe(StageClass.Get()));
+		RaiseError<void>(FString::Printf(TEXT("'%s' is not a concrete simulation stage class; use NiagaraSimulationStageGeneric."), *GetNameSafe(StageClass.Get())));
 		return nullptr;
 	}
-
+	// The stack adds them and flags the issue for the user to fix; a script would get stages that silently never run.
+	if (Handle->GetEmitterData()->SimTarget != ENiagaraSimTarget::GPUComputeSim)
+	{
+		RaiseError<void>(FString::Printf(TEXT("Emitter '%s' simulates on the CPU, which does not run simulation stages; switch its Sim Target to GPU Compute Sim first."), *Handle->GetName().ToString()));
+		return nullptr;
+	}
 	const int32 NumStages = Handle->GetEmitterData()->GetSimulationStages().Num();
 	if (Index != INDEX_NONE && (Index < 0 || Index > NumStages))
 	{
-		OutError = FString::Printf(TEXT("Index %d is out of range; emitter '%s' has %d stages, so use 0 to %d, or -1 to append."), Index, *Handle->GetName().ToString(), NumStages, NumStages);
+		RaiseError<void>(FString::Printf(TEXT("Index %d is out of range; emitter '%s' has %s, so use 0 to %d, or -1 to append."), Index, *Handle->GetName().ToString(), *DescribeStageCount(NumStages), NumStages));
 		return nullptr;
 	}
-
-	UNiagaraSimulationStageBase* SimulationStage = UE::Niagara::AssetOperations::AddSimulationStage(Handle->GetInstance(), StageClass, Index);
-	if (SimulationStage == nullptr)
+	UNiagaraSimulationStageBase* SimulationStage = UE::Niagara::AssetOperations::AddSimulationStage(Handle->GetInstance(), StageClass, Index, bShouldTransact);
+	if (!SimulationStage)
 	{
-		OutError = FString::Printf(TEXT("Could not add a stage to emitter '%s'; it has no script graph."), *Handle->GetName().ToString());
+		RaiseError<void>(FString::Printf(TEXT("Could not add a stage to emitter '%s'; it has no script graph."), *Handle->GetName().ToString()));
 	}
 	return SimulationStage;
 }
 
-FString UNiagaraEditApiSimulationStages::RemoveSimulationStage(UNiagaraSimulationStageBase* SimulationStage)
+void UNiagaraEditApiSimulationStages::RemoveSimulationStage(UNiagaraSimulationStageBase* SimulationStage, bool bShouldTransact)
 {
 	using namespace NiagaraEditApiSimulationStagesPrivate;
-
-	if (SimulationStage == nullptr)
+	if (!SimulationStage)
 	{
-		return TEXT("No simulation stage was given.");
+		RaiseError<void>(TEXT("Simulation stage is null."));
+		return;
+	}
+	FString Error;
+	int32 NumStages = 0;
+	if (FindStageIndex(*SimulationStage, NumStages, Error) == INDEX_NONE)
+	{
+		RaiseError<void>(Error);
+		return;
 	}
 	if (UE::Niagara::AssetOperations::IsSimulationStageInherited(*SimulationStage))
 	{
-		return FString::Printf(TEXT("Stage %s is inherited from the parent emitter and can only be removed there."), *DescribeStage(*SimulationStage));
+		RaiseError<void>(FString::Printf(TEXT("Stage %s is inherited from the parent emitter and can only be removed there."), *DescribeStage(*SimulationStage)));
+		return;
 	}
-	if (!UE::Niagara::AssetOperations::RemoveSimulationStage(*SimulationStage))
+	if (!UE::Niagara::AssetOperations::RemoveSimulationStage(*SimulationStage, bShouldTransact))
 	{
-		return FString::Printf(TEXT("Could not remove stage %s; it is no longer one of its emitter's stages."), *DescribeStage(*SimulationStage));
+		RaiseError<void>(FString::Printf(TEXT("Could not remove stage %s; it has no script, or its emitter has no script graph."), *DescribeStage(*SimulationStage)));
 	}
-	return FString();
 }
 
-FString UNiagaraEditApiSimulationStages::MoveSimulationStage(UNiagaraSimulationStageBase* SimulationStage, int32 Index)
+void UNiagaraEditApiSimulationStages::MoveSimulationStage(UNiagaraSimulationStageBase* SimulationStage, int32 Index, bool bShouldTransact)
 {
 	using namespace NiagaraEditApiSimulationStagesPrivate;
-
-	if (SimulationStage == nullptr)
+	if (!SimulationStage)
 	{
-		return TEXT("No simulation stage was given.");
+		RaiseError<void>(TEXT("Simulation stage is null."));
+		return;
 	}
-	const FVersionedNiagaraEmitterData* EmitterData = SimulationStage->GetOuterEmitter().GetEmitterData();
-	const int32 CurrentIndex = EmitterData ? EmitterData->GetSimulationStages().IndexOfByKey(SimulationStage) : INDEX_NONE;
+	FString Error;
+	int32 NumStages = 0;
+	const int32 CurrentIndex = FindStageIndex(*SimulationStage, NumStages, Error);
 	if (CurrentIndex == INDEX_NONE)
 	{
-		return FString::Printf(TEXT("Stage %s is not part of an emitter."), *DescribeStage(*SimulationStage));
+		RaiseError<void>(Error);
+		return;
 	}
-
-	const int32 NumStages = EmitterData->GetSimulationStages().Num();
 	if (Index < 0 || Index >= NumStages)
 	{
-		return FString::Printf(TEXT("Index %d is out of range; the emitter has %d stages, so use 0 to %d."), Index, NumStages, NumStages - 1);
+		RaiseError<void>(FString::Printf(TEXT("Index %d is out of range; the emitter has %s, so use 0 to %d."), Index, *DescribeStageCount(NumStages), NumStages - 1));
+		return;
+	}
+	if (UE::Niagara::AssetOperations::IsSimulationStageInherited(*SimulationStage))
+	{
+		RaiseError<void>(FString::Printf(TEXT("Stage %s is inherited from the parent emitter and can only be moved there."), *DescribeStage(*SimulationStage)));
+		return;
 	}
 	if (Index == CurrentIndex)
 	{
-		return FString();
+		return;
 	}
-	if (UE::Niagara::AssetOperations::IsSimulationStageInherited(*SimulationStage))
-	{
-		return FString::Printf(TEXT("Stage %s is inherited from the parent emitter and can only be moved there."), *DescribeStage(*SimulationStage));
-	}
-
 	// The operation takes the insert position in the current order, which is one past the final index when moving later.
 	const int32 InsertIndex = Index > CurrentIndex ? Index + 1 : Index;
-	if (!UE::Niagara::AssetOperations::MoveSimulationStage(*SimulationStage, InsertIndex))
+	if (!UE::Niagara::AssetOperations::MoveSimulationStage(*SimulationStage, InsertIndex, bShouldTransact))
 	{
-		return FString::Printf(TEXT("Could not move stage %s."), *DescribeStage(*SimulationStage));
+		RaiseError<void>(FString::Printf(TEXT("Could not move stage %s."), *DescribeStage(*SimulationStage)));
 	}
-	return FString();
 }
