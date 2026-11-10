@@ -3,6 +3,7 @@
 #if WITH_EDITOR
 
 #include "Menus/LayoutsMenu.h"
+#include "AutoRTFM.h"
 // Runtime/Core
 #include "Containers/Array.h"
 #include "GenericPlatform/GenericPlatformFile.h"
@@ -737,6 +738,9 @@ bool FLayoutsMenuLoad::CanLoadChooseLayout(const int32 InLayoutIndex, const FLay
 
 void FLayoutsMenuLoad::ReloadCurrentLayout()
 {
+	// Reloading closes editors, writes layout files, and recreates the main frame; none of this can be rolled back.
+	AutoRTFM::UnreachableIfTransactional("Editor layout reload must run outside an AutoRTFM transaction");
+
 	// If PIE, SIE, or any Asset Editors are opened, ask the user whether they want to automatically close them and continue loading the layout
 	if (!FPrivateLayoutsMenu::CheckAskUserToClosePIESIE(LOCTEXT("AreYouSureToLoadHeader", "Are you sure you want to continue loading the selected layout profile?")))
 	{

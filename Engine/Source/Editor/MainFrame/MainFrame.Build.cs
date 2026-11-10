@@ -7,6 +7,8 @@ public class MainFrame : ModuleRules
 {
 	public MainFrame(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// Main frame callbacks can be invoked by transactional actor destruction and property notifications.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
 
 		PublicDependencyModuleNames.AddRange(
 			new string[]
