@@ -842,7 +842,7 @@ static FString UE::Private::HashNativeClass( const UClass* NativeClass)
 		const_cast<UClass*>(NativeClass)->GetOrCreateSparseClassData();
 	}
 
-	TArray<const UObject*, TInlineAllocator<2>> RootObjects;
+	TArray<const UObject*> RootObjects;
 	if(NativeClass->HasAnyClassFlags(CLASS_Transient))
 	{
 		RootObjects = {NativeClass};
@@ -851,6 +851,20 @@ static FString UE::Private::HashNativeClass( const UClass* NativeClass)
 	{
 		DefaultObject = NativeClass->GetDefaultObject(false);
 		RootObjects = {NativeClass, DefaultObject};
+
+		// Stringify writes only what the roots reference, and a default subobject a constructor creates without storing it
+		// in a property is referenced by nothing, yet every child class default object instances it and the cooked child
+		// exports it. The subobjects are roots of their own so adding or removing one changes the hash. Editor-only ones never
+		// reach a cooked child, and one a constructor destroyed is garbage until the next purge, so neither takes part. A
+		// subobject a property does reference is written a second time as a root; the hash is computed once per class.
+		if (DefaultObject)
+		{
+			TArray<UObject*> DefaultSubobjects;
+			GetObjectsWithOuter(DefaultObject, DefaultSubobjects, EGetObjectsFlags::IncludeNestedObjects, RF_Transient, EInternalObjectFlags::Garbage);
+			DefaultSubobjects.RemoveAll([](const UObject* Subobject) { return IsEditorOnlyObject(Subobject); });
+			DefaultSubobjects.Sort([](const UObject& A, const UObject& B) { return A.GetPathName() < B.GetPathName(); });
+			RootObjects.Append(DefaultSubobjects);
+		}
 	}
 
 	// A cook created this data at CookStarted; this covers hashing outside a cook and classes registered off the game thread.
