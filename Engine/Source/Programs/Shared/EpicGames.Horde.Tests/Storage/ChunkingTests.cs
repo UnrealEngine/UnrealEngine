@@ -339,6 +339,7 @@ namespace EpicGames.Horde.Tests.Storage
 		/// This helps validating chunking consistency between different implementations of the algorithm.
 		/// </summary>
 		[TestMethod]
+		[DoNotParallelize] // CPU-heavy; ran concurrently with delayed timer-sensitive tests in CI
 		public void DeterministicChunkSize()
 		{
 			int dataSize = 128 << 20; // 128MB test buffer

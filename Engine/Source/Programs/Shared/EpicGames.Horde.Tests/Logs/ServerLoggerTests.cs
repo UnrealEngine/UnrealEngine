@@ -512,6 +512,7 @@ namespace EpicGames.Horde.Tests
 
 		[TestMethod]
 		[Timeout(15000)]
+		[DoNotParallelize] // Timer-sensitive; showed correlated delays in CI under parallel load
 		public async Task TimeBasedFlushTriggersBeforeDisposeAsync()
 		{
 			await using FakeHordeClient hordeClient = new();
@@ -532,6 +533,7 @@ namespace EpicGames.Horde.Tests
 
 		[TestMethod]
 		[Timeout(15000)]
+		[DoNotParallelize] // Timer-sensitive; showed correlated delays in CI under parallel load
 		public async Task EmptyBufferDoesNotTriggerTimeFlushAsync()
 		{
 			await using FakeHordeClient hordeClient = new();
