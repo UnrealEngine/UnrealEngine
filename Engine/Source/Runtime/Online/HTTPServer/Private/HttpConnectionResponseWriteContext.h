@@ -6,6 +6,7 @@
 #include "HttpServerResponse.h"
 
 
+class FArchive;
 class FSocket;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogHttpConnectionResponseWriteContext, Log, All);
@@ -34,8 +35,24 @@ public:
 	 * Should be called before every write.
 	 *
 	 * @param Response The response to be written
+	 * @param bHeadersOnly True to write the headers of a BodyStream response, including its Content-Length, without its body (HEAD requests)
 	 */
-	void ResetContext(TUniquePtr<FHttpServerResponse>&&  Response);
+	void ResetContext(TUniquePtr<FHttpServerResponse>&&  Response, bool bHeadersOnly = false);
+
+	/**
+	 * Determines whether a BodyStream archive can be streamed: a loading archive with no error,
+	 * a known size, and a position within it
+	 */
+	static bool IsReadableBodyStream(FArchive& Archive);
+
+	/** Describes the state IsReadableBodyStream checks, for logs. Reads the position and size only of a loading archive. */
+	static FString DescribeBodyStream(FArchive& Archive);
+
+	/**
+	 * Determines whether a response sets BodyStream together with Body, response flags or StreamingBodyQueue,
+	 * which cannot be framed together
+	 */
+	static bool IsBodyStreamCombinedWithOtherBody(const FHttpServerResponse& InResponse);
 
 	/**
 	 * Determine if the connection should expect multiple writes as part of this response before the next 
@@ -162,6 +179,15 @@ private:
 	 */
 	void AppendStreamingBodyChunk(TArray<uint8>&& Chunk);
 
+	/**
+	 * Writes the headers and then the `BodyStream` body, reading the next chunk from the archive
+	 * only once the previous one has been sent, until the socket back-pressures, the per-call chunk
+	 * limit is reached or the body ends.
+	 *
+	 * @return The state of the write context
+	 */
+	EHttpConnectionContextState WriteBodyStream();
+
 private:
 
 	/** The underlying connection */
@@ -180,4 +206,12 @@ private:
 	EHttpResponseFraming Framing = EHttpResponseFraming::None;
 	/** True once the chunked terminator (`0\r\n\r\n`) has been appended to `Response->Body`. */
 	bool bChunkedTerminatorAppended = false;
+	/** The last chunk read from `BodyStream`; `BodyBytesWritten` counts its bytes sent. */
+	TArray<uint8> BodyStreamChunk;
+	/** The position in `BodyStream` the body starts at. */
+	int64 BodyStreamStart = 0;
+	/** The number of bytes to send from `BodyStream`, or INDEX_NONE if the archive cannot be streamed. */
+	int64 BodyStreamSize = 0;
+	/** The number of bytes read from `BodyStream` so far. */
+	int64 BodyStreamBytesRead = 0;
 };

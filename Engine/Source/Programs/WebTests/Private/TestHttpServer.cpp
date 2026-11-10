@@ -4,6 +4,8 @@
 
 #include "CoreGlobals.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
+#include "Math/NumericLimits.h"
 #include "HttpConstants.h"
 #include "HttpPath.h"
 #include "HttpRouteHandle.h"
@@ -11,6 +13,9 @@
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "HttpServerModule.h"
 #include "Misc/ScopeExit.h"
+#include "Serialization/Archive.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 #include "Serialization/JsonSerializerMacros.h"
 #include "TestHarness.h"
 #include "TestMacros/Assertions.h"
@@ -30,6 +35,7 @@
  */
 
 DECLARE_LOG_CATEGORY_EXTERN(LogHttpConnection, Log, All);
+DECLARE_LOG_CATEGORY_EXTERN(LogHttpConnectionResponseWriteContext, Log, All);
 
 extern TAutoConsoleVariable<bool> CVarHttpServerDefaultReuseAddressAndPortEnabled;
 
@@ -61,6 +67,23 @@ public:
 
 	FSocket* ConnectTestClient();
 
+	/** Ticks the server and the client until no request is in flight. Returns false if TimeoutSeconds passes first. */
+	bool TickUntilAllHttpRequestsComplete(double TimeoutSeconds = TNumericLimits<double>::Max())
+	{
+		const double StartSeconds = FPlatformTime::Seconds();
+		while (HasOngoingRequest())
+		{
+			if (FPlatformTime::Seconds() - StartSeconds > TimeoutSeconds)
+			{
+				return false;
+			}
+			HttpServerModule->Tick(TickFrequency);
+			HttpModule->GetHttpManager().Tick(TickFrequency);
+			FPlatformProcess::Sleep(TickFrequency);
+		}
+		return true;
+	}
+
 	~FLocalHttpServerFixture()
 	{
 		ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
@@ -69,12 +92,7 @@ public:
 			SocketSubsystem->DestroySocket(ClientSocket);
 		}
 
-		while (HasOngoingRequest())
-		{
-			HttpServerModule->Tick(TickFrequency);
-			HttpModule->GetHttpManager().Tick(TickFrequency);
-			FPlatformProcess::Sleep(TickFrequency);
-		}
+		TickUntilAllHttpRequestsComplete();
 
 		HttpRouter->UnbindRoute(HttpRouteHandle);
 		HttpRouter.Reset();
@@ -439,6 +457,485 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server can serve large fil
 		CHECK(HttpResponse->GetContentLength() == FileSize);
 	});
 	HttpRequest->ProcessRequest();
+}
+
+namespace BodyStreamTestHelpers
+{
+	// Mixes in bits above 64 KiB too, so every 64 KiB chunk of a body differs and a repeated or reordered chunk is caught.
+	static uint8 GetPatternByte(int64 Offset)
+	{
+		return static_cast<uint8>((Offset * 31) ^ (Offset >> 8) ^ (Offset >> 16) ^ (Offset >> 24));
+	}
+
+	// Generates its bytes as they are read, so the test streams a body that nothing holds in memory.
+	class FPatternArchive final : public FArchive
+	{
+	public:
+		explicit FPatternArchive(int64 InSize, int64 InFailAtOffset = INDEX_NONE)
+			: Size(InSize)
+			, FailAtOffset(InFailAtOffset)
+		{
+			SetIsLoading(true);
+		}
+
+		virtual void Serialize(void* Data, int64 Length) override
+		{
+			LargestRead = FMath::Max(LargestRead, Length);
+			if (Position == MoveAtOffset)
+			{
+				// As if another reader had read a byte from the shared archive.
+				++Position;
+			}
+			if (Position + Length > Size || (FailAtOffset != INDEX_NONE && Position + Length > FailAtOffset))
+			{
+				SetError();
+				return;
+			}
+
+			uint8* Bytes = static_cast<uint8*>(Data);
+			for (int64 Index = 0; Index < Length; ++Index)
+			{
+				Bytes[Index] = GetPatternByte(Position + Index);
+			}
+			Position += Length;
+		}
+
+		virtual void Seek(int64 InPosition) override
+		{
+			Position = InPosition;
+		}
+
+		virtual int64 Tell() override
+		{
+			return Position;
+		}
+
+		virtual int64 TotalSize() override
+		{
+			return Size;
+		}
+
+		int64 Size = 0;
+		int64 FailAtOffset = INDEX_NONE;
+		int64 MoveAtOffset = INDEX_NONE;
+		int64 Position = 0;
+		int64 LargestRead = 0;
+	};
+
+	// Appends the bytes the socket has received. Returns false once the server has closed the connection.
+	static bool ReadAvailableBytes(FSocket* Socket, TArray<uint8>& OutBytes)
+	{
+		uint8 ReadBuffer[16 * 1024];
+		int32 BytesRead = 0;
+		while (Socket->Recv(ReadBuffer, sizeof(ReadBuffer), BytesRead))
+		{
+			if (BytesRead <= 0)
+			{
+				return true;
+			}
+			OutBytes.Append(ReadBuffer, BytesRead);
+		}
+		return false;
+	}
+
+	// Returns the offset of the body in a received response, or INDEX_NONE if its headers are incomplete.
+	static int32 FindBodyStart(const TArray<uint8>& Bytes)
+	{
+		constexpr uint8 HeaderTerminator[] = { '\r', '\n', '\r', '\n' };
+		constexpr int32 HeaderTerminatorLength = static_cast<int32>(UE_ARRAY_COUNT(HeaderTerminator));
+		for (int32 Index = 0; Index + HeaderTerminatorLength <= Bytes.Num(); ++Index)
+		{
+			if (FMemory::Memcmp(Bytes.GetData() + Index, HeaderTerminator, HeaderTerminatorLength) == 0)
+			{
+				return Index + HeaderTerminatorLength;
+			}
+		}
+		return INDEX_NONE;
+	}
+
+	static FString GetHeaders(const TArray<uint8>& Bytes, int32 BodyStart)
+	{
+		FUTF8ToTCHAR Converter(reinterpret_cast<const ANSICHAR*>(Bytes.GetData()), BodyStart);
+		return FString::ConstructFromPtrSize(Converter.Get(), Converter.Length());
+	}
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server streams a response body from an archive", HTTP_TAG)
+{
+	using namespace BodyStreamTestHelpers;
+
+	// Larger than the socket buffers, so the body takes many writes.
+	static constexpr int64 ArchiveSize = 8 * 1024 * 1024 + 123;
+	static constexpr int64 StartOffset = 100;
+	static constexpr int64 ExpectedBodySize = ArchiveSize - StartOffset;
+
+	TSharedPtr<FPatternArchive, ESPMode::ThreadSafe> Archive;
+	StartServerWithHandler(FHttpPath(TEXT("/archive")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&Archive](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+		Archive = MakeShared<FPatternArchive, ESPMode::ThreadSafe>(ArchiveSize);
+		Archive->Seek(StartOffset);
+		OnComplete(FHttpServerResponse::Create(Archive.ToSharedRef(), TEXT("application/octet-stream")));
+		return true;
+	}));
+
+	bool bRequestCompleted = false;
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetURL(FString::Format(TEXT("http://localhost:{0}/archive"), { LocalHttpServerPort }));
+	HttpRequest->SetVerb(TEXT("GET"));
+	HttpRequest->OnProcessRequestComplete().BindLambda([&bRequestCompleted](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		bRequestCompleted = true;
+		CHECK(bSucceeded);
+		// CHECK and return rather than REQUIRE: an exception thrown here would skip the HTTP manager's
+		// completion broadcast, and the fixture would wait for the request forever.
+		CHECK(HttpResponse != nullptr);
+		if (!HttpResponse)
+		{
+			return;
+		}
+		CHECK(HttpResponse->GetResponseCode() == EHttpResponseCodes::Ok);
+		CHECK(HttpResponse->GetHeader(TEXT("Transfer-Encoding")).IsEmpty());
+		CHECK(HttpResponse->GetContentLength() == ExpectedBodySize);
+
+		const TArray<uint8>& Content = HttpResponse->GetContent();
+		CHECK(Content.Num() == ExpectedBodySize);
+		if (Content.Num() != ExpectedBodySize)
+		{
+			return;
+		}
+		int64 FirstMismatch = INDEX_NONE;
+		for (int64 Index = 0; Index < Content.Num(); ++Index)
+		{
+			if (Content[Index] != GetPatternByte(StartOffset + Index))
+			{
+				FirstMismatch = Index;
+				break;
+			}
+		}
+		CHECK(FirstMismatch == INDEX_NONE);
+	});
+	HttpRequest->ProcessRequest();
+	const bool bAllRequestsCompleted = TickUntilAllHttpRequestsComplete(60.0);
+	if (!bAllRequestsCompleted)
+	{
+		// The cancel completes during fixture teardown, after this test's locals are gone.
+		HttpRequest->OnProcessRequestComplete().Unbind();
+		HttpRequest->CancelRequest();
+	}
+	REQUIRE(bAllRequestsCompleted);
+
+	REQUIRE(bRequestCompleted);
+	REQUIRE(Archive.IsValid());
+	CHECK(Archive->Tell() == ArchiveSize);
+	CHECK(Archive->LargestRead <= 64 * 1024);
+	// The server releases the archive once the body is written, so a file it reads from is closed.
+	CHECK(Archive.GetSharedReferenceCount() == 1);
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server reads a response body archive only as fast as the client receives it", HTTP_TAG)
+{
+	using namespace BodyStreamTestHelpers;
+	using namespace SseTestHelpers;
+
+	// Far larger than the socket buffers between the server and a client that reads nothing. The bytes
+	// are generated as they are read, so this costs nothing unless the server reads too far ahead.
+	static constexpr int64 ArchiveSize = 1024LL * 1024 * 1024;
+	static constexpr int64 MaxBufferedBytes = 64 * 1024 * 1024;
+
+	TSharedPtr<FPatternArchive, ESPMode::ThreadSafe> Archive;
+	StartServerWithHandler(FHttpPath(TEXT("/archive")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&Archive](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+		Archive = MakeShared<FPatternArchive, ESPMode::ThreadSafe>(ArchiveSize);
+		OnComplete(FHttpServerResponse::Create(Archive.ToSharedRef(), TEXT("application/octet-stream")));
+		return true;
+	}));
+
+	FSocket* ClientSocket = ConnectTestClient();
+	SendRequest(ClientSocket, TEXT("GET /archive HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+
+	// Two seconds of ticks: enough for the server to fill the socket buffers and stall, and far more than
+	// MaxBufferedBytes if it kept reading regardless. Well within the server's write timeout.
+	TickUntil(HttpServerModule, TickFrequency, 120, []() { return false; });
+	REQUIRE(Archive.IsValid());
+	CHECK(Archive->Tell() > 0);
+	CHECK(Archive->Tell() <= MaxBufferedBytes);
+
+	// Closing the client fails the write, and the server must release the archive along with the connection.
+	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogHttpConnection, ELogVerbosity::Fatal);
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogHttpConnectionResponseWriteContext, ELogVerbosity::Fatal);
+		ClientSockets.Remove(ClientSocket);
+		ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->DestroySocket(ClientSocket);
+		// One second, well short of the write timeout, so only noticing the disconnect can release it in time.
+		TickUntil(HttpServerModule, TickFrequency, 60, [&Archive]() { return Archive.GetSharedReferenceCount() == 1; });
+	}
+	CHECK(Archive.GetSharedReferenceCount() == 1);
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server closes the connection when a response body archive fails to read", HTTP_TAG)
+{
+	using namespace BodyStreamTestHelpers;
+	using namespace SseTestHelpers;
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogHttpConnection, ELogVerbosity::Fatal);
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogHttpConnectionResponseWriteContext, ELogVerbosity::Fatal);
+
+	static constexpr int64 ArchiveSize = 1024 * 1024;
+	// A whole number of reads, so the server sends exactly this much of the body before the failed read.
+	static constexpr int64 FailAtOffset = 256 * 1024;
+
+	bool bMoveInsteadOfFail = false;
+	SECTION("The read sets the archive error")
+	{
+	}
+	SECTION("Another reader moves the archive")
+	{
+		bMoveInsteadOfFail = true;
+	}
+
+	TSharedPtr<FPatternArchive, ESPMode::ThreadSafe> Archive;
+	StartServerWithHandler(FHttpPath(TEXT("/failing_archive")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&Archive, bMoveInsteadOfFail](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+		Archive = MakeShared<FPatternArchive, ESPMode::ThreadSafe>(ArchiveSize);
+		if (bMoveInsteadOfFail)
+		{
+			Archive->MoveAtOffset = FailAtOffset;
+		}
+		else
+		{
+			Archive->FailAtOffset = FailAtOffset;
+		}
+		OnComplete(FHttpServerResponse::Create(Archive.ToSharedRef(), TEXT("application/octet-stream")));
+		return true;
+	}));
+
+	FSocket* ClientSocket = ConnectTestClient();
+	SendRequest(ClientSocket, TEXT("GET /failing_archive HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+
+	TArray<uint8> Received;
+	bool bServerClosed = false;
+	TickUntil(HttpServerModule, TickFrequency, 600, [ClientSocket, &Received, &bServerClosed]() {
+		bServerClosed = !ReadAvailableBytes(ClientSocket, Received);
+		return bServerClosed;
+	});
+	CHECK(bServerClosed);
+
+	const int32 BodyStart = FindBodyStart(Received);
+	REQUIRE(BodyStart != INDEX_NONE);
+	CHECK(GetHeaders(Received, BodyStart).Contains(FString::Printf(TEXT("content-length: %lld\r\n"), ArchiveSize)));
+	// The connection closes before the promised Content-Length, which is how the client learns the body is incomplete.
+	CHECK(Received.Num() - BodyStart == FailAtOffset);
+
+	TickUntil(HttpServerModule, TickFrequency, 60, [&Archive]() { return Archive.GetSharedReferenceCount() == 1; });
+	CHECK(Archive.GetSharedReferenceCount() == 1);
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server frames an archive response body with Content-Length across HTTP versions", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	const FString BodyText = TEXT("archive body");
+	const FTCHARToUTF8 BodyUtf8(*BodyText);
+	const TArray<uint8> BodyBytes(reinterpret_cast<const uint8*>(BodyUtf8.Get()), BodyUtf8.Length());
+	const TArray<uint8> EmptyBytes;
+	const FString ExpectedContentLength = FString::Printf(TEXT("content-length: %d\r\n"), BodyBytes.Num());
+
+	StartServerWithHandler(FHttpPath(TEXT("/archive")), EHttpServerRequestVerbs::VERB_GET | EHttpServerRequestVerbs::VERB_HEAD, FHttpRequestHandler::CreateLambda([&BodyBytes, &EmptyBytes](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+		const bool bEmptyBody = Request.Headers.Contains(TEXT("x-empty-body"));
+		OnComplete(FHttpServerResponse::Create(MakeShared<FMemoryReader, ESPMode::ThreadSafe>(bEmptyBody ? EmptyBytes : BodyBytes), TEXT("text/plain")));
+		return true;
+	}));
+
+	SECTION("HTTP/1.1 keeps the connection alive for the next request")
+	{
+		FSocket* ClientSocket = ConnectTestClient();
+
+		SendRequest(ClientSocket, TEXT("GET /archive HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+		FString Output;
+		TickUntil(HttpServerModule, TickFrequency, 180, [&Output, ClientSocket, &BodyText]() {
+			Output += ReadAvailable(ClientSocket, 0.01f);
+			return Output.EndsWith(BodyText);
+		});
+		CHECK(Output.StartsWith(TEXT("HTTP/1.1 200")));
+		CHECK(Output.Contains(ExpectedContentLength));
+		CHECK(!Output.Contains(TEXT("transfer-encoding")));
+		CHECK(Output.Contains(TEXT("keep-alive: timeout")));
+		CHECK(Output.EndsWith(TEXT("\r\n\r\n") + BodyText));
+
+		// HEAD sends the Content-Length that GET would, and no body.
+		SendRequest(ClientSocket, TEXT("HEAD /archive HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+		FString HeadOutput;
+		TickUntil(HttpServerModule, TickFrequency, 180, [&HeadOutput, ClientSocket]() {
+			HeadOutput += ReadAvailable(ClientSocket, 0.01f);
+			return HeadOutput.EndsWith(TEXT("\r\n\r\n"));
+		});
+		CHECK(HeadOutput.StartsWith(TEXT("HTTP/1.1 200")));
+		CHECK(HeadOutput.Contains(ExpectedContentLength));
+		CHECK(HeadOutput.EndsWith(TEXT("\r\n\r\n")));
+
+		SendRequest(ClientSocket, TEXT("GET /archive HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+		FString FollowupOutput;
+		TickUntil(HttpServerModule, TickFrequency, 180, [&FollowupOutput, ClientSocket, &BodyText]() {
+			FollowupOutput += ReadAvailable(ClientSocket, 0.01f);
+			return FollowupOutput.EndsWith(BodyText);
+		});
+		CHECK(FollowupOutput.StartsWith(TEXT("HTTP/1.1 200")));
+		CHECK(FollowupOutput.EndsWith(TEXT("\r\n\r\n") + BodyText));
+		CHECK(WaitForServerClose(ClientSocket, HttpServerModule, TickFrequency, 60));
+	}
+
+	SECTION("HTTP/1.0 sends Content-Length instead of close-delimited framing")
+	{
+		FSocket* ClientSocket = ConnectTestClient();
+
+		SendRequest(ClientSocket, TEXT("GET /archive HTTP/1.0\r\nHost: localhost\r\n\r\n"));
+		FString Output;
+		TickUntil(HttpServerModule, TickFrequency, 180, [&Output, ClientSocket, &BodyText]() {
+			Output += ReadAvailable(ClientSocket, 0.01f);
+			return Output.EndsWith(BodyText);
+		});
+		CHECK(Output.StartsWith(TEXT("HTTP/1.0 200")));
+		CHECK(Output.Contains(ExpectedContentLength));
+		CHECK(!Output.Contains(TEXT("transfer-encoding")));
+		CHECK(Output.EndsWith(TEXT("\r\n\r\n") + BodyText));
+		CHECK(WaitForServerClose(ClientSocket, HttpServerModule, TickFrequency, 60));
+	}
+
+	SECTION("An empty archive sends an empty body")
+	{
+		FSocket* ClientSocket = ConnectTestClient();
+
+		SendRequest(ClientSocket, TEXT("GET /archive HTTP/1.1\r\nHost: localhost\r\nX-Empty-Body: 1\r\n\r\n"));
+		FString Output;
+		TickUntil(HttpServerModule, TickFrequency, 180, [&Output, ClientSocket]() {
+			Output += ReadAvailable(ClientSocket, 0.01f);
+			return Output.EndsWith(TEXT("\r\n\r\n"));
+		});
+		CHECK(Output.StartsWith(TEXT("HTTP/1.1 200")));
+		CHECK(Output.Contains(TEXT("content-length: 0\r\n")));
+		CHECK(Output.EndsWith(TEXT("\r\n\r\n")));
+	}
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server rejects an archive response body it cannot send", HTTP_TAG)
+{
+	using namespace BodyStreamTestHelpers;
+	using namespace SseTestHelpers;
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogHttpConnection, ELogVerbosity::Fatal);
+
+	// Responses are built by hand, as Create already turns an unreadable archive into an error response.
+	StartServerWithHandler(FHttpPath(TEXT("/bad_archive")), EHttpServerRequestVerbs::VERB_GET | EHttpServerRequestVerbs::VERB_HEAD, FHttpRequestHandler::CreateLambda([](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+		const TArray<FString>* CaseValues = Request.Headers.Find(TEXT("x-case"));
+		const FString Case = CaseValues && !CaseValues->IsEmpty() ? (*CaseValues)[0] : FString();
+
+		TSharedRef<FPatternArchive, ESPMode::ThreadSafe> Archive = MakeShared<FPatternArchive, ESPMode::ThreadSafe>(16);
+		TUniquePtr<FHttpServerResponse> Response = MakeUnique<FHttpServerResponse>();
+		Response->Code = EHttpServerResponseCodes::Ok;
+		if (Case == TEXT("past-end"))
+		{
+			Archive->Seek(17);
+		}
+		else if (Case == TEXT("in-error"))
+		{
+			Archive->SetError();
+		}
+		else if (Case == TEXT("with-flags"))
+		{
+			Response->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+		}
+		else if (Case == TEXT("with-body"))
+		{
+			Response->Body = { 'b', 'o', 'd', 'y' };
+		}
+		Response->BodyStream = Archive;
+		OnComplete(MoveTemp(Response));
+		return true;
+	}));
+
+	SECTION("An archive positioned past its end gets a 500 before anything is sent")
+	{
+		const FString Output = SendRequestAndReadResponse(HttpServerModule, TickFrequency, LocalHttpServerPort, TEXT("GET /bad_archive HTTP/1.1\r\nHost: localhost\r\nX-Case: past-end\r\n\r\n"), TEXT("invalid_body_stream"));
+		CHECK(Output.StartsWith(TEXT("HTTP/1.1 500")));
+		CHECK(Output.Contains(TEXT("invalid_body_stream")));
+	}
+
+	SECTION("An archive already in error gets a 500 before anything is sent")
+	{
+		const FString Output = SendRequestAndReadResponse(HttpServerModule, TickFrequency, LocalHttpServerPort, TEXT("GET /bad_archive HTTP/1.1\r\nHost: localhost\r\nX-Case: in-error\r\n\r\n"), TEXT("invalid_body_stream"));
+		CHECK(Output.StartsWith(TEXT("HTTP/1.1 500")));
+		CHECK(Output.Contains(TEXT("invalid_body_stream")));
+	}
+
+	SECTION("An archive combined with streaming flags closes the connection without a response")
+	{
+		FSocket* ClientSocket = ConnectTestClient();
+		SendRequest(ClientSocket, TEXT("GET /bad_archive HTTP/1.1\r\nHost: localhost\r\nX-Case: with-flags\r\n\r\n"));
+
+		TArray<uint8> Received;
+		bool bServerClosed = false;
+		TickUntil(HttpServerModule, TickFrequency, 180, [ClientSocket, &Received, &bServerClosed]() {
+			bServerClosed = !ReadAvailableBytes(ClientSocket, Received);
+			return bServerClosed;
+		});
+		CHECK(bServerClosed);
+		CHECK(Received.IsEmpty());
+	}
+
+	SECTION("HEAD for an archive positioned past its end gets a 500 with no body")
+	{
+		FSocket* ClientSocket = ConnectTestClient();
+		SendRequest(ClientSocket, TEXT("HEAD /bad_archive HTTP/1.1\r\nHost: localhost\r\nX-Case: past-end\r\n\r\n"));
+
+		FString Output;
+		TickUntil(HttpServerModule, TickFrequency, 180, [&Output, ClientSocket]() {
+			Output += ReadAvailable(ClientSocket, 0.01f);
+			return Output.Contains(TEXT("\r\n\r\n"));
+		});
+		// Give any body the server wrongly sends after the headers time to arrive.
+		TickUntil(HttpServerModule, TickFrequency, 10, [&Output, ClientSocket]() {
+			Output += ReadAvailable(ClientSocket, 0.01f);
+			return false;
+		});
+		CHECK(Output.StartsWith(TEXT("HTTP/1.1 500")));
+		CHECK(Output.EndsWith(TEXT("\r\n\r\n")));
+	}
+
+	SECTION("HEAD for an archive combined with a body closes the connection without a response, as GET does")
+	{
+		for (const TCHAR* Verb : { TEXT("GET"), TEXT("HEAD") })
+		{
+			INFO(TCHAR_TO_UTF8(Verb));
+			FSocket* ClientSocket = ConnectTestClient();
+			SendRequest(ClientSocket, FString::Printf(TEXT("%s /bad_archive HTTP/1.1\r\nHost: localhost\r\nX-Case: with-body\r\n\r\n"), Verb));
+
+			TArray<uint8> Received;
+			bool bServerClosed = false;
+			TickUntil(HttpServerModule, TickFrequency, 180, [ClientSocket, &Received, &bServerClosed]() {
+				bServerClosed = !ReadAvailableBytes(ClientSocket, Received);
+				return bServerClosed;
+			});
+			CHECK(bServerClosed);
+			CHECK(Received.IsEmpty());
+		}
+	}
+}
+
+TEST_CASE("Http server response rejects an archive it cannot stream", HTTP_TAG)
+{
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogHttpConnectionResponseWriteContext, ELogVerbosity::Fatal);
+	TArray<uint8> Bytes;
+
+	TUniquePtr<FHttpServerResponse> SavingArchiveResponse = FHttpServerResponse::Create(MakeShared<FMemoryWriter, ESPMode::ThreadSafe>(Bytes), TEXT("application/octet-stream"));
+	REQUIRE(SavingArchiveResponse.IsValid());
+	CHECK(SavingArchiveResponse->Code == EHttpServerResponseCodes::ServerError);
+	CHECK(!SavingArchiveResponse->BodyStream.IsValid());
+
+	TSharedRef<FMemoryReader, ESPMode::ThreadSafe> ErrorArchive = MakeShared<FMemoryReader, ESPMode::ThreadSafe>(Bytes);
+	ErrorArchive->SetError();
+	TUniquePtr<FHttpServerResponse> ErrorArchiveResponse = FHttpServerResponse::Create(ErrorArchive, TEXT("application/octet-stream"));
+	REQUIRE(ErrorArchiveResponse.IsValid());
+	CHECK(ErrorArchiveResponse->Code == EHttpServerResponseCodes::ServerError);
+	CHECK(!ErrorArchiveResponse->BodyStream.IsValid());
+
+	TUniquePtr<FHttpServerResponse> ReaderResponse = FHttpServerResponse::Create(MakeShared<FMemoryReader, ESPMode::ThreadSafe>(Bytes), TEXT("application/octet-stream"));
+	REQUIRE(ReaderResponse.IsValid());
+	CHECK(ReaderResponse->Code == EHttpServerResponseCodes::Ok);
+	CHECK(ReaderResponse->BodyStream.IsValid());
 }
 
 TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server can handle post request", HTTP_TAG)

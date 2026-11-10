@@ -15,6 +15,9 @@
 #define UE_HTTP_SERVER_ERROR_STR_SOCKET_CLOSED_FAILURE TEXT("errors.com.epicgames.httpserver.socket_closed_failure")
 #define UE_HTTP_SERVER_ERROR_STR_SOCKET_RECV_FAILURE TEXT("errors.com.epicgames.httpserver.socket_recv_failure")
 #define UE_HTTP_SERVER_ERROR_STR_SOCKET_SEND_FAILURE TEXT("errors.com.epicgames.httpserver.socket_send_failure")
+#define UE_HTTP_SERVER_ERROR_STR_INVALID_BODY_STREAM TEXT("errors.com.epicgames.httpserver.invalid_body_stream")
+#define UE_HTTP_SERVER_ERROR_STR_BODY_STREAM_COMBINED_WITH_BODY TEXT("errors.com.epicgames.httpserver.body_stream_combined_with_body")
+#define UE_HTTP_SERVER_ERROR_STR_BODY_STREAM_READ_FAILURE TEXT("errors.com.epicgames.httpserver.body_stream_read_failure")
 
 // Routing
 #define UE_HTTP_SERVER_ERROR_STR_ROUTE_HANDLER_NOT_FOUND TEXT("errors.com.epicgames.httpserver.route_handler_not_found")

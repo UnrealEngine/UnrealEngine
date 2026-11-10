@@ -4,6 +4,9 @@
 #include "HttpServerResponse.h"
 #include "HttpServerHttpVersion.h"
 #include "HttpServerConstantsPrivate.h"
+#include "Containers/UnrealString.h"
+#include "Math/UnrealMathUtility.h"
+#include "Serialization/Archive.h"
 #include "Sockets.h"
 #include "SocketSubsystem.h"
 
@@ -14,7 +17,7 @@ FHttpConnectionResponseWriteContext::FHttpConnectionResponseWriteContext(FSocket
 {
 }
 
-void FHttpConnectionResponseWriteContext::ResetContext(TUniquePtr<FHttpServerResponse>&& Resp)
+void FHttpConnectionResponseWriteContext::ResetContext(TUniquePtr<FHttpServerResponse>&& Resp, bool bHeadersOnly)
 {
 	Response = MoveTemp(Resp);
 	ElapsedIdleTime = 0.0f;
@@ -24,9 +27,27 @@ void FHttpConnectionResponseWriteContext::ResetContext(TUniquePtr<FHttpServerRes
 	BodyBytesWritten = 0;
 	HeaderBytes.Empty();
 	bStreamingHeadersPending = false;
+	BodyStreamChunk.Empty();
+	BodyStreamStart = 0;
+	BodyStreamSize = 0;
+	BodyStreamBytesRead = 0;
 
 	if (Response)
 	{
+		if (Response->BodyStream.IsValid())
+		{
+			FArchive& Archive = *Response->BodyStream;
+			if (IsReadableBodyStream(Archive))
+			{
+				BodyStreamStart = Archive.Tell();
+				BodyStreamSize = Archive.TotalSize() - BodyStreamStart;
+			}
+			else
+			{
+				BodyStreamSize = INDEX_NONE;
+			}
+		}
+
 		const bool bSkipHeaders = EnumHasAnyFlags(Response->Flags, EHttpServerResponseFlags::SkipHeaderWrite);
 
 		if (bSkipHeaders)
@@ -84,9 +105,14 @@ void FHttpConnectionResponseWriteContext::ResetContext(TUniquePtr<FHttpServerRes
 			default:
 				{
 					// Non-streaming response: include `Content-Length` and serialize headers now.
-					TArray<FString> ContentLengthValue = { FString::FromInt(Response->Body.Num()) };
+					const int64 ContentLength = Response->BodyStream.IsValid() ? BodyStreamSize : Response->Body.Num();
+					TArray<FString> ContentLengthValue = { LexToString(ContentLength) };
 					Response->Headers.Add(UE_HTTP_SERVER_HEADER_KEYS_CONTENT_LENGTH, MoveTemp(ContentLengthValue));
 					HeaderBytes.Append(SerializeHeadersUtf8(Response->HttpVersion, Response->Code, Response->Headers));
+					if (bHeadersOnly && BodyStreamSize >= 0)
+					{
+						Response->BodyStream.Reset();
+					}
 				}
 				break;
 			}
@@ -99,6 +125,33 @@ void FHttpConnectionResponseWriteContext::ResetContext(TUniquePtr<FHttpServerRes
 	}
 }
 
+bool FHttpConnectionResponseWriteContext::IsReadableBodyStream(FArchive& Archive)
+{
+	// Some saving archives do not implement Tell, so it is only called on a loading archive.
+	if (!Archive.IsLoading() || Archive.IsError())
+	{
+		return false;
+	}
+	const int64 TotalSize = Archive.TotalSize();
+	const int64 Position = Archive.Tell();
+	return TotalSize >= 0 && Position >= 0 && Position <= TotalSize;
+}
+
+FString FHttpConnectionResponseWriteContext::DescribeBodyStream(FArchive& Archive)
+{
+	if (!Archive.IsLoading())
+	{
+		return TEXT("IsLoading=0");
+	}
+	return FString::Printf(TEXT("IsLoading=1 IsError=%d Tell=%lld TotalSize=%lld"), Archive.IsError() ? 1 : 0, Archive.Tell(), Archive.TotalSize());
+}
+
+bool FHttpConnectionResponseWriteContext::IsBodyStreamCombinedWithOtherBody(const FHttpServerResponse& InResponse)
+{
+	return InResponse.BodyStream.IsValid()
+		&& (!InResponse.Body.IsEmpty() || InResponse.Flags != EHttpServerResponseFlags::None || InResponse.StreamingBodyQueue.IsValid());
+}
+
 bool FHttpConnectionResponseWriteContext::ResponseForcesConnectionClose(const FHttpServerResponse& InResponse)
 {
 	return DetermineFraming(InResponse) == EHttpResponseFraming::CloseDelimited;
@@ -106,6 +159,12 @@ bool FHttpConnectionResponseWriteContext::ResponseForcesConnectionClose(const FH
 
 FHttpConnectionResponseWriteContext::EHttpResponseFraming FHttpConnectionResponseWriteContext::DetermineFraming(const FHttpServerResponse& InResponse)
 {
+	// The archive's size is known up front, so it can be framed by Content-Length on any HTTP version.
+	if (InResponse.BodyStream.IsValid())
+	{
+		return EHttpResponseFraming::ContentLength;
+	}
+
 	const bool bIsStreaming = EnumHasAnyFlags(InResponse.Flags, EHttpServerResponseFlags::MultipleWriteStream)
 		|| InResponse.StreamingBodyQueue.IsValid();
 	if (!bIsStreaming)
@@ -123,6 +182,11 @@ FHttpConnectionResponseWriteContext::EHttpResponseFraming FHttpConnectionRespons
 EHttpConnectionContextState FHttpConnectionResponseWriteContext::WriteStream(float DeltaTime)
 {
 	ElapsedIdleTime += DeltaTime;
+
+	if (Response->BodyStream.IsValid())
+	{
+		return WriteBodyStream();
+	}
 
 	// -----------------------------------------------------------------------
 	// Streaming body: defer headers until first chunk, then send deferred headers
@@ -233,6 +297,83 @@ EHttpConnectionContextState FHttpConnectionResponseWriteContext::WriteStream(flo
 	}
 
 	return EHttpConnectionContextState::Continue;
+}
+
+EHttpConnectionContextState FHttpConnectionResponseWriteContext::WriteBodyStream()
+{
+	if (BodyStreamSize < 0)
+	{
+		AddError(UE_HTTP_SERVER_ERROR_STR_INVALID_BODY_STREAM);
+		return EHttpConnectionContextState::Error;
+	}
+
+	if (!WriteRemainingBytes(HeaderBytes, HeaderBytesWritten))
+	{
+		AddError(UE_HTTP_SERVER_ERROR_STR_SOCKET_SEND_FAILURE);
+		return EHttpConnectionContextState::Error;
+	}
+	if (!IsWriteHeaderComplete())
+	{
+		return EHttpConnectionContextState::Continue;
+	}
+
+	// Large enough to amortize the per-read cost of file archives, small enough that a connection holds
+	// no more than this much of the body in memory.
+	constexpr int64 MaxChunkSize = 64 * 1024;
+	// The archive is read on the thread that ticks the server, so a fast client must not keep that
+	// thread reading for the whole body in one tick.
+	constexpr int32 MaxChunksPerWrite = 16;
+
+	FArchive& Archive = *Response->BodyStream;
+	for (int32 ChunksRead = 0; ; ++ChunksRead)
+	{
+		if (!WriteRemainingBytes(BodyStreamChunk, BodyBytesWritten))
+		{
+			AddError(UE_HTTP_SERVER_ERROR_STR_SOCKET_SEND_FAILURE);
+			return EHttpConnectionContextState::Error;
+		}
+		if (BodyBytesWritten < BodyStreamChunk.Num())
+		{
+			return EHttpConnectionContextState::Continue;
+		}
+
+		const int64 RemainingBytes = BodyStreamSize - BodyStreamBytesRead;
+		if (RemainingBytes <= 0)
+		{
+			break;
+		}
+		if (ChunksRead >= MaxChunksPerWrite)
+		{
+			return EHttpConnectionContextState::Continue;
+		}
+
+		// A cursor that is not where the last read left it means something else read or seeked the
+		// archive. Checked before the read too, because some archives assert on a read past their end.
+		const int64 ExpectedPosition = BodyStreamStart + BodyStreamBytesRead;
+		const int32 ChunkSize = static_cast<int32>(FMath::Min(RemainingBytes, MaxChunkSize));
+		bool bReadFailed = Archive.Tell() != ExpectedPosition;
+		if (!bReadFailed)
+		{
+			BodyStreamChunk.SetNumUninitialized(ChunkSize, EAllowShrinking::No);
+			Archive.Serialize(BodyStreamChunk.GetData(), ChunkSize);
+			bReadFailed = Archive.IsError() || Archive.Tell() != ExpectedPosition + ChunkSize;
+		}
+		if (bReadFailed)
+		{
+			// The Content-Length is already on the wire, so the only way to tell the client the body is
+			// incomplete is to close the connection before sending all of it.
+			UE_LOGF(LogHttpConnectionResponseWriteContext, Warning, "Body stream read failed or the archive was moved by another reader after %lld/%lld bytes", BodyStreamBytesRead, BodyStreamSize);
+			AddError(UE_HTTP_SERVER_ERROR_STR_BODY_STREAM_READ_FAILURE);
+			return EHttpConnectionContextState::Error;
+		}
+		BodyStreamBytesRead += ChunkSize;
+		BodyBytesWritten = 0;
+	}
+
+	// Release the archive now rather than at the next response, so a file it reads from is closed.
+	Response->BodyStream.Reset();
+	BodyStreamChunk.Empty();
+	return EHttpConnectionContextState::Done;
 }
 
 bool FHttpConnectionResponseWriteContext::WriteRemainingBytes(const TArray<uint8>& Buffer, int32& InOutBytesWritten)

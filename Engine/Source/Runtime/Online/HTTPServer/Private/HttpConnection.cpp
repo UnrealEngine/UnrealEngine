@@ -170,6 +170,7 @@ void FHttpConnection::CompleteRead(const TSharedPtr<FHttpServerRequest>& Request
 	const TArray<FString>* ConnectionHeaders = Request->Headers.Find(UE_HTTP_SERVER_HEADER_KEYS_CONNECTION);
 	const TArray<FString> EmptyConnectionHeaders;
 	bKeepAlive = ResolveKeepAlive(Request->HttpVersion, ConnectionHeaders ? *ConnectionHeaders : EmptyConnectionHeaders);
+	bIsHeadRequest = (Request->Verb == EHttpServerRequestVerbs::VERB_HEAD);
 
 	// Handlers must copy the token because ReadContext.ResetContext releases the request on the next read, while the connection can survive across requests.
 	// Set even once `Destroy` reset the token, so the request still reads as connection-backed rather than synthesised.
@@ -203,8 +204,9 @@ void FHttpConnection::CompleteRead(const TSharedPtr<FHttpServerRequest>& Request
 
 			// Normalise headers up-front so the response is ready to write whether we dispatch now or queue.
 			Response->HttpVersion = ResponseVersionCapture;
-			// HEAD responses must have the same headers as GET but no body
-			if (bIsHeadRequest)
+			// HEAD responses must have the same headers as GET but no body. A BodyStream response keeps its
+			// Body so BeginWrite rejects a Body combined with it the same way for HEAD as for GET.
+			if (bIsHeadRequest && !Response->BodyStream.IsValid())
 			{
 				Response->Body.Empty();
 			}
@@ -288,6 +290,31 @@ void FHttpConnection::BeginWrite(TUniquePtr<FHttpServerResponse>&& Response, uin
 
 	ChangeState(EHttpConnectionState::Writing);
 
+	if (FHttpConnectionResponseWriteContext::IsBodyStreamCombinedWithOtherBody(*Response))
+	{
+		// The response may open or continue a stream that later callbacks write to. Only closing the
+		// connection keeps them from writing into a message that cannot be framed.
+		UE_LOGF(LogHttpConnection, Warning,
+			"BodyStream combined with Body=%d bytes, Flags=0x%x, StreamingBodyQueue=%d; closing without a response	 [%d][%u]-%u",
+			Response->Body.Num(), static_cast<uint32>(Response->Flags), Response->StreamingBodyQueue.IsValid() ? 1 : 0,
+			OriginPort, ConnectionId, LastRequestNumber);
+		HandleWriteError(UE_HTTP_SERVER_ERROR_STR_BODY_STREAM_COMBINED_WITH_BODY);
+		return;
+	}
+	if (Response->BodyStream.IsValid() && !FHttpConnectionResponseWriteContext::IsReadableBodyStream(*Response->BodyStream))
+	{
+		UE_LOGF(LogHttpConnection, Error, "%ls (%ls); sending a 500	 [%d][%u]-%u",
+			UE_HTTP_SERVER_ERROR_STR_INVALID_BODY_STREAM, *FHttpConnectionResponseWriteContext::DescribeBodyStream(*Response->BodyStream),
+			OriginPort, ConnectionId, LastRequestNumber);
+		const HttpVersion::EHttpServerHttpVersion ResponseHttpVersion = Response->HttpVersion;
+		Response = FHttpServerResponse::Error(EHttpServerResponseCodes::ServerError, UE_HTTP_SERVER_ERROR_STR_INVALID_BODY_STREAM);
+		Response->HttpVersion = ResponseHttpVersion;
+		if (bIsHeadRequest)
+		{
+			Response->Body.Empty();
+		}
+	}
+
 	// Couple framing to connection lifecycle: a close-delimited response (streaming on a peer below
 	// HTTP/1.1, per RFC 9112 §7.1) requires the connection to close at end-of-stream so the client
 	// sees an EOF that delineates end-of-message. Override `bKeepAlive` here, before the `Keep-Alive`
@@ -306,8 +333,14 @@ void FHttpConnection::BeginWrite(TUniquePtr<FHttpServerResponse>&& Response, uin
 		Response->Headers.Add(UE_HTTP_SERVER_HEADER_KEYS_KEEP_ALIVE, MoveTemp(KeepAliveTimeoutValue));
 	}
 
-	WriteContext.ResetContext(MoveTemp(Response));
-	ContinueWrite(0.0f);
+	// The listener's writing pass writes a BodyStream response, so a request dispatched earlier in the
+	// same tick does not get a second budget of archive reads from this call.
+	const bool bWaitForWritingPass = Response->BodyStream.IsValid() && !bIsHeadRequest;
+	WriteContext.ResetContext(MoveTemp(Response), bIsHeadRequest);
+	if (!bWaitForWritingPass)
+	{
+		ContinueWrite(0.0f);
+	}
 }
 
 void FHttpConnection::ContinueWrite(float DeltaTime)
@@ -434,6 +467,7 @@ void FHttpConnection::HandleReadError(EHttpServerResponseCodes ErrorCode, const 
 
 	// Forcibly Reply
 	bKeepAlive = false;
+	bIsHeadRequest = false;
 	TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Error(ErrorCode, ErrorCodeStr);
 	TSharedPtr<FHttpServerRequest> Request = ReadContext.GetRequest();
 	if (Request.IsValid())
@@ -451,7 +485,7 @@ void FHttpConnection::HandleReadError(EHttpServerResponseCodes ErrorCode, const 
 
 void FHttpConnection::HandleWriteError(const TCHAR* ErrorCodeStr)
 {
-	UE_LOGF(LogHttpConnection, Error, "%ls", ErrorCodeStr);
+	UE_LOGF(LogHttpConnection, Error, "%ls	 [%d][%u]-%u", ErrorCodeStr, OriginPort, ConnectionId, LastRequestNumber);
 
 	if (PendingResponse)
 	{
