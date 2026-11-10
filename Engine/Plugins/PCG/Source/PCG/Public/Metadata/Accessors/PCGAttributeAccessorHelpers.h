@@ -190,7 +190,7 @@ namespace PCGAttributeAccessorHelpers
 	 * @return true if it succeeded.
 	 */
 	template <typename T, typename AllocatorType>
-	bool ExtractAllValues(const UPCGData* InData, const FPCGAttributePropertyInputSelector& InSelector, TArray<T, AllocatorType>& OutArray, FPCGContext* Context = nullptr, EPCGAttributeAccessorFlags GetFlags = EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible, bool bQuiet = false)
+	bool ExtractAllValues(const UPCGData* InData, const FPCGAttributePropertyInputSelector& InSelector, TArray<T, AllocatorType>& OutArray, const FPCGContext* Context = nullptr, EPCGAttributeAccessorFlags GetFlags = EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible, bool bQuiet = false)
 	{
 		// TODO: Provide a version that take advantage of compressed attributes (Keys + Values)
 		
@@ -224,7 +224,7 @@ namespace PCGAttributeAccessorHelpers
 	}
 
 	template <typename T>
-	bool ExtractParamValue(const UPCGData* InData, const FPCGAttributePropertyInputSelector& InSelector, T& OutValue, FPCGContext* Context = nullptr, EPCGAttributeAccessorFlags GetFlags = EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible, bool bQuiet = false)
+	bool ExtractParamValue(const UPCGData* InData, const FPCGAttributePropertyInputSelector& InSelector, T& OutValue, const FPCGContext* Context = nullptr, EPCGAttributeAccessorFlags GetFlags = EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible, bool bQuiet = false)
 	{
 		const FPCGAttributePropertyInputSelector Selector = InSelector.CopyAndFixLast(InData);
 
@@ -261,7 +261,7 @@ namespace PCGAttributeAccessorHelpers
 	 * @return true if it succeeded.
 	 */
 	template <typename T>
-	bool WriteAllValues(UPCGData* OutputData, const FPCGAttributePropertyOutputSelector& OutputSelector, TArrayView<const T> InValues, const FPCGAttributePropertyInputSelector* SourceSelector = nullptr, FPCGContext* Context = nullptr, EPCGAttributeAccessorFlags SetFlags = EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible)
+	bool WriteAllValues(UPCGData* OutputData, const FPCGAttributePropertyOutputSelector& OutputSelector, TArrayView<const T> InValues, const FPCGAttributePropertyInputSelector* SourceSelector = nullptr, const FPCGContext* Context = nullptr, EPCGAttributeAccessorFlags SetFlags = EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible)
 	{
 		// TODO: Provide a version that take advantage of compressed attributes (Keys + Values)
 		

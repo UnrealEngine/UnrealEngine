@@ -90,11 +90,16 @@ public:
 		}
 	}
 
+	/** Typed version of Copy. Same caveat: the copy is detached from InMetadata, prefer FPCGMetadataDomain::CopyAttribute. */
 	FPCGMetadataAttribute* TypedCopy(FName NewName, FPCGMetadataDomain* InMetadata, bool bKeepParent, bool bCopyEntries = true, bool bCopyValues = true)
 	{
 		return static_cast<FPCGMetadataAttribute*>(Copy(NewName, InMetadata, bKeepParent, bCopyEntries, bCopyValues));
 	}
 	
+	/**
+	 * Allocates a detached copy of this attribute. The copy references InMetadata but is not registered in it, and an existing attribute
+	 * cannot be attached to a domain afterward. Use FPCGMetadataDomain::CopyAttribute to copy an attribute into a domain.
+	 */
 	virtual FPCGMetadataAttributeBase* Copy(FName NewName, FPCGMetadataDomain* InMetadata, bool bKeepParent, bool bCopyEntries = true, bool bCopyValues = true) const override
 	{
 		return CopyInternal<T>(NewName, InMetadata, bKeepParent, bCopyEntries, bCopyValues);

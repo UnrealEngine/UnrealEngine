@@ -98,6 +98,10 @@ public:
 
 	int16 GetTypeId() const { return TypeId; }
 
+	/**
+	 * Allocates a detached copy of this attribute. The copy references InMetadata but is not registered in it, and an existing attribute
+	 * cannot be attached to a domain afterward. Use FPCGMetadataDomain::CopyAttribute to copy an attribute into a domain.
+	 */
 	UE_API virtual FPCGMetadataAttributeBase* Copy(FName NewName, FPCGMetadataDomain* InMetadata, bool bKeepParent, bool bCopyEntries = true, bool bCopyValues = true) const;
 	UE_API virtual FPCGMetadataAttributeBase* CopyToAnotherType(int16 Type) const;
 
