@@ -27,6 +27,7 @@
 #include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneSection.h"
 #include "SequencerAsyncEvaluation.h"
+#include "Templates/UnrealTemplate.h"
 #include "Tests/AnimMixerSequenceParityFixture.h"
 #include "ToolsetCore/ToolsetProvider.h"
 #include "UObject/Package.h"
@@ -301,7 +302,11 @@ void FMovieSceneAnimMixerRootMotionEditingSpec::Define()
 		{
 			USkeleton* OtherSkeleton = NewObject<USkeleton>(GetTransientPackage());
 			UAnimSequence* Mismatched = Fixture->MakeAnimSequenceAsset(TEXT("A_OtherSkeleton"), OtherSkeleton);
-			TestTrue(TEXT("Incompatible skeleton"), UMovieSceneAnimMixerBakeExtensions::BakeToAnimSequenceAsync(Fixture->Track.Get(), Mismatched, nullptr)->Error.Contains(TEXT("not compatible")));
+			{
+				// Skeletons stay incompatible even when the editor preference allows incompatible skeleton selection.
+				TGuardValue<FAreAllSkeletonsCompatible> AllSkeletonsCompatibleGuard(USkeleton::AreAllSkeletonsCompatibleDelegate, FAreAllSkeletonsCompatible());
+				TestTrue(TEXT("Incompatible skeleton"), UMovieSceneAnimMixerBakeExtensions::BakeToAnimSequenceAsync(Fixture->Track.Get(), Mismatched, nullptr)->Error.Contains(TEXT("not compatible")));
+			}
 			TestTrue(TEXT("Reversed range"), UMovieSceneAnimMixerBakeExtensions::BakeToAnimSequenceAsync(Fixture->Track.Get(), Target, nullptr, 1, 0)->Error.Contains(TEXT("FirstLayer <= LastLayer")));
 			TestTrue(TEXT("Range past the layers"), UMovieSceneAnimMixerBakeExtensions::BakeToAnimSequenceAsync(Fixture->Track.Get(), Target, nullptr, 0, 2)->Error.Contains(TEXT("existing layers")));
 

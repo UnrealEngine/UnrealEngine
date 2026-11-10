@@ -889,6 +889,8 @@ namespace UE::ControlRigEditor::Tests::SwitchCompensation
 			InTest.AddWarning(TEXT("No Mannequin mesh and Control Rig pair loads; skipping"));
 			return;
 		}
+		// Keys are set with linear interpolation, whatever the user's default key type is.
+		const FScopedKeyInterpolation LinearInterpolation(FScopedKeyInterpolation::GetLevelSequenceEditorSettings(), EMovieSceneKeyInterpolation::Linear);
 		for (const FSwitchKind& Kind : SwitchKinds)
 		{
 			if (InOperation == EOperation::Remove && !Kind.ConstraintType.IsSet())
@@ -998,6 +1000,8 @@ bool FControlRigEditorSequencerSwitchReopenedSequenceTest::RunTest(const FString
 	{
 		return false;
 	}
+	// Keys are set with linear interpolation, whatever the user's default key type is.
+	const FScopedKeyInterpolation LinearInterpolation(EMovieSceneKeyInterpolation::Linear);
 	FBoundSkeletalCube Child(Fixture, FTransform(FVector(100.0, 0.0, 0.0)));
 	FBoundSkeletalCube Parent(Fixture, FTransform(FVector(0.0, 100.0, 0.0)));
 	if (!TestTrue(TEXT("Two actors are bound"), Child.IsValid() && Parent.IsValid()))

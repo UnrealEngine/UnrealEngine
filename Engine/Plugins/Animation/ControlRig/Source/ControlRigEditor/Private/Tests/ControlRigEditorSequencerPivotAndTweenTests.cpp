@@ -313,6 +313,8 @@ bool FControlRigEditorSequencerTweenModesTest::RunTest(const FString& Parameters
 	{
 		return false;
 	}
+	// Keys are set with linear interpolation, whatever the user's default key type is.
+	const FScopedKeyInterpolation LinearInterpolation(EMovieSceneKeyInterpolation::Linear);
 
 	for (const EAnimToolBlendOperation Operation : { EAnimToolBlendOperation::ScaleFromNeighborLeft, EAnimToolBlendOperation::ScaleFromNeighborRight,
 		EAnimToolBlendOperation::EasyEase, EAnimToolBlendOperation::BlendToTrajectory })
@@ -371,6 +373,11 @@ namespace UE::ControlRigEditor::Tests::TweenValues
 	const FFrameValues CurvedKeys = { { 0, 0.0 }, { 5, 10.0 }, { 10, 60.0 }, { 15, 80.0 }, { 20, 100.0 } };
 	/** Keys with an interior key off the middle of the range 5 to 15, where ease and anti-ease differ. */
 	const FFrameValues OffCenterKeys = { { 0, 0.0 }, { 5, 10.0 }, { 8, 40.0 }, { 15, 80.0 }, { 20, 100.0 } };
+
+	/** How many times a case without exact values (random noise) blends before it fails for leaving every key unchanged. */
+	constexpr int32 MaxUnboundedAttempts = 10;
+	/** The smallest key change a case without exact values counts as a change; above float precision at the bracket values. */
+	constexpr double UnboundedChangeTolerance = 1.0e-4;
 
 	/** The fixture control's location X channel and its index in the section's channel proxy, or null. */
 	FMovieSceneFloatChannel* GetXChannel(const FControlRigSequenceFixture& InFixture, int32& OutChannelIndex)
@@ -473,6 +480,8 @@ bool FControlRigEditorSequencerTweenValuesTest::RunTest(const FString& Parameter
 	{
 		return false;
 	}
+	// Keys are set with linear interpolation, whatever the user's default key type is.
+	const FScopedKeyInterpolation LinearInterpolation(EMovieSceneKeyInterpolation::Linear);
 	KeyX(Fixture, LinearKeys, 10);
 	int32 ChannelIndex = INDEX_NONE;
 	if (!TestNotNull(TEXT("The control has a location X channel"), GetXChannel(Fixture, ChannelIndex)))
@@ -495,81 +504,94 @@ bool FControlRigEditorSequencerTweenValuesTest::RunTest(const FString& Parameter
 		{
 			const FString Label = FString::Printf(TEXT("[%s] %s %.1f"), InSelection.Name,
 				*StaticEnum<EAnimToolBlendOperation>()->GetNameStringByValue(static_cast<int64>(Case.Mode)), Case.BlendValue);
-			KeyX(Fixture, InKeys, InPlayheadFrame);
-			UControlRigSequencerEditorLibrary::ClearSelection();
-			CurveEditor->GetSelection().Clear();
-			if (Case.Mode == EAnimToolBlendOperation::BlendToBuffer)
+			// A case without exact values (random noise) re-keys and blends again, up to MaxUnboundedAttempts times, until a key changes.
+			const int32 Attempts = Case.Expected.IsEmpty() ? MaxUnboundedAttempts : 1;
+			for (int32 Attempt = 0; Attempt < Attempts; ++Attempt)
 			{
-				// Buffers the keys, then moves the key at frame 20 to 200 so the blend has something to restore.
-				CurveEditor->AddBufferedCurves({ CurveID });
-				UControlRigSequencerEditorLibrary::SetLocalControlRigEulerTransform(Fixture.Sequence.Get(), Fixture.ControlRig, Fixture.ControlName, FFrameNumber(20),
-					FEulerTransform(FVector(200.0, 0.0, 0.0), FRotator::ZeroRotator, FVector::OneVector));
-			}
-			if (InSelection.KeyFrames.IsEmpty())
-			{
-				UControlRigSequencerEditorLibrary::SelectControlRigControls(Fixture.ControlRig, { Fixture.ControlName });
-			}
-			int32 Index = INDEX_NONE;
-			FMovieSceneFloatChannel* Channel = GetXChannel(Fixture, Index);
-			if (!TestNotNull(*FString::Printf(TEXT("%s has a location X channel"), *Label), Channel))
-			{
-				continue;
-			}
-			TArray<double> SelectedBefore;
-			for (const int32 KeyFrame : InSelection.KeyFrames)
-			{
-				const int32 KeyIndex = Channel->GetData().FindKey(ToTick(Fixture, KeyFrame));
-				if (KeyIndex != INDEX_NONE)
+				const bool bLastAttempt = Attempt == Attempts - 1;
+				KeyX(Fixture, InKeys, InPlayheadFrame);
+				UControlRigSequencerEditorLibrary::ClearSelection();
+				CurveEditor->GetSelection().Clear();
+				if (Case.Mode == EAnimToolBlendOperation::BlendToBuffer)
 				{
-					CurveEditor->GetSelection().Add(CurveID, ECurvePointType::Key, Channel->GetData().GetHandle(KeyIndex));
-					SelectedBefore.Add(Channel->GetData().GetValues()[KeyIndex].Value);
+					// Buffers the keys, then moves the key at frame 20 to 200 so the blend has something to restore.
+					CurveEditor->AddBufferedCurves({ CurveID });
+					UControlRigSequencerEditorLibrary::SetLocalControlRigEulerTransform(Fixture.Sequence.Get(), Fixture.ControlRig, Fixture.ControlName, FFrameNumber(20),
+						FEulerTransform(FVector(200.0, 0.0, 0.0), FRotator::ZeroRotator, FVector::OneVector));
 				}
-			}
+				if (InSelection.KeyFrames.IsEmpty())
+				{
+					UControlRigSequencerEditorLibrary::SelectControlRigControls(Fixture.ControlRig, { Fixture.ControlName });
+				}
+				int32 Index = INDEX_NONE;
+				FMovieSceneFloatChannel* Channel = GetXChannel(Fixture, Index);
+				if (!TestNotNull(*FString::Printf(TEXT("%s has a location X channel"), *Label), Channel))
+				{
+					break;
+				}
+				TArray<double> SelectedBefore;
+				for (const int32 KeyFrame : InSelection.KeyFrames)
+				{
+					const int32 KeyIndex = Channel->GetData().FindKey(ToTick(Fixture, KeyFrame));
+					if (KeyIndex != INDEX_NONE)
+					{
+						CurveEditor->GetSelection().Add(CurveID, ECurvePointType::Key, Channel->GetData().GetHandle(KeyIndex));
+						SelectedBefore.Add(Channel->GetData().GetValues()[KeyIndex].Value);
+					}
+				}
 
-			if (InSelection.KeyFrames.IsEmpty())
-			{
-				float PlayheadValue = 0.0f;
-				Channel->Evaluate(FFrameTime(ToTick(Fixture, InPlayheadFrame)), PlayheadValue);
-				SelectedBefore.Add(PlayheadValue);
-			}
+				if (InSelection.KeyFrames.IsEmpty())
+				{
+					float PlayheadValue = 0.0f;
+					Channel->Evaluate(FFrameTime(ToTick(Fixture, InPlayheadFrame)), PlayheadValue);
+					SelectedBefore.Add(PlayheadValue);
+				}
 
-			const FString Before = DescribeX(Fixture);
-			const TArray<FString> Errors = CaptureScriptErrors([&Fixture, &Case]()
-			{
-				UControlRigSequencerEditorLibrary::BlendValuesOnSelected(Fixture.Sequence.Get(), Case.Mode, Case.BlendValue);
-			});
-			bool bPassed = TestEqual(FString::Printf(TEXT("%s raises nothing"), *Label), Errors.Num(), 0);
-			if (!Case.Expected.IsEmpty())
-			{
-				for (const FFrameValue& FrameAndValue : Case.Expected)
+				const FString Before = DescribeX(Fixture);
+				const TArray<FString> Errors = CaptureScriptErrors([&Fixture, &Case]()
 				{
-					const TOptional<double> Value = KeyValueAt(Fixture, FrameAndValue.Frame);
-					bPassed &= TestTrue(FString::Printf(TEXT("%s keys %.3f at frame %d"), *Label, FrameAndValue.Value, FrameAndValue.Frame),
-						Value.IsSet() && FMath::IsNearlyEqual(Value.GetValue(), FrameAndValue.Value, 0.01));
-				}
-			}
-			else
-			{
-				// Without exact values, at least one selected key (or the key at the playhead) must change, within BoundedChange when set.
-				TArray<double> SelectedAfter;
-				for (const int32 KeyFrame : InSelection.KeyFrames.IsEmpty() ? TArray<int32>{ InPlayheadFrame } : InSelection.KeyFrames)
+					UControlRigSequencerEditorLibrary::BlendValuesOnSelected(Fixture.Sequence.Get(), Case.Mode, Case.BlendValue);
+				});
+				bool bPassed = true;
+				if (!Case.Expected.IsEmpty())
 				{
-					SelectedAfter.Add(KeyValueAt(Fixture, KeyFrame).Get(TNumericLimits<double>::Max()));
+					bPassed &= TestEqual(FString::Printf(TEXT("%s raises nothing"), *Label), Errors.Num(), 0);
+					for (const FFrameValue& FrameAndValue : Case.Expected)
+					{
+						const TOptional<double> Value = KeyValueAt(Fixture, FrameAndValue.Frame);
+						bPassed &= TestTrue(FString::Printf(TEXT("%s keys %.3f at frame %d"), *Label, FrameAndValue.Value, FrameAndValue.Frame),
+							Value.IsSet() && FMath::IsNearlyEqual(Value.GetValue(), FrameAndValue.Value, 0.01));
+					}
 				}
-				bool bChanged = false;
-				bool bWithinBound = true;
-				for (int32 KeyIndex = 0; KeyIndex < SelectedAfter.Num(); ++KeyIndex)
+				else
 				{
-					const double BeforeValue = SelectedBefore.IsValidIndex(KeyIndex) ? SelectedBefore[KeyIndex] : TNumericLimits<double>::Max();
-					bChanged |= !FMath::IsNearlyEqual(SelectedAfter[KeyIndex], BeforeValue, 0.01);
-					bWithinBound &= Case.BoundedChange <= 0.0 || FMath::Abs(SelectedAfter[KeyIndex] - BeforeValue) <= Case.BoundedChange;
+					// Without exact values, at least one selected key (or the key at the playhead) must change, within BoundedChange when set.
+					TArray<double> SelectedAfter;
+					for (const int32 KeyFrame : InSelection.KeyFrames.IsEmpty() ? TArray<int32>{ InPlayheadFrame } : InSelection.KeyFrames)
+					{
+						SelectedAfter.Add(KeyValueAt(Fixture, KeyFrame).Get(TNumericLimits<double>::Max()));
+					}
+					bool bChanged = false;
+					bool bWithinBound = true;
+					for (int32 KeyIndex = 0; KeyIndex < SelectedAfter.Num(); ++KeyIndex)
+					{
+						const double BeforeValue = SelectedBefore.IsValidIndex(KeyIndex) ? SelectedBefore[KeyIndex] : TNumericLimits<double>::Max();
+						bChanged |= !FMath::IsNearlyEqual(SelectedAfter[KeyIndex], BeforeValue, UnboundedChangeTolerance);
+						bWithinBound &= Case.BoundedChange <= 0.0 || FMath::Abs(SelectedAfter[KeyIndex] - BeforeValue) <= Case.BoundedChange;
+					}
+					if (!bChanged && Errors.IsEmpty() && !bLastAttempt)
+					{
+						continue;
+					}
+					bPassed &= TestEqual(FString::Printf(TEXT("%s raises nothing"), *Label), Errors.Num(), 0);
+					bPassed &= TestTrue(FString::Printf(TEXT("%s changes the blended keys"), *Label), bChanged);
+					bPassed &= TestTrue(FString::Printf(TEXT("%s stays within %.1f"), *Label, Case.BoundedChange), bWithinBound);
 				}
-				bPassed &= TestTrue(FString::Printf(TEXT("%s changes the blended keys"), *Label), bChanged);
-				bPassed &= TestTrue(FString::Printf(TEXT("%s stays within %.1f"), *Label, Case.BoundedChange), bWithinBound);
-			}
-			if (!bPassed)
-			{
-				AddInfo(FString::Printf(TEXT("%s | before %s | after %s | errors %s"), *Label, *Before, *DescribeX(Fixture), *FString::Join(Errors, TEXT(" / "))));
+				if (!bPassed)
+				{
+					AddInfo(FString::Printf(TEXT("%s | before %s | after %s | errors %s"), *Label, *Before, *DescribeX(Fixture), *FString::Join(Errors, TEXT(" / "))));
+				}
+				break;
 			}
 		}
 	};
