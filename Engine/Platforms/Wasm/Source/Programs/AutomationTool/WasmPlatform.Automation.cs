@@ -709,6 +709,16 @@ public class WasmPlatform : Platform
 			// The receipt lists only the .js: em++ writes the .wasm (and the Shipping .symbols map) beside it
 			foreach (BuildProduct Product in Target.Receipt.BuildProducts.Where(x => x.Path.HasExtension(".js")))
 			{
+				// A game's .js only loads its .wasm: staged without it, the page stops at startup on Emscripten's abort (a 404 for the
+				// .wasm). The receipt cannot catch this (it lists only the .js), so a missing .wasm stops staging here. The .js.symbols
+				// map stays optional
+				FileReference GameWasm = Product.Path.ChangeExtension(".wasm");
+				if (Product.Type == BuildProductType.Executable && FileReference.Exists(Product.Path) && !FileReference.Exists(GameWasm))
+				{
+					throw new AutomationException(UnrealBuildBase.ExitCode.Error_MissingExecutable, "Wasm: {0} has no {1} beside it ({2}): the page could not start without it. Build the {3} target again ({4} {5}) and stage again",
+						Product.Path.GetFileName(), GameWasm.GetFileName(), GameWasm, Target.Receipt.TargetName, Target.Receipt.Platform, Target.Receipt.Configuration)
+						{ OutputFormat = AutomationExceptionOutputFormat.MinimalError };
+				}
 				if (bEngineGame)
 				{
 					SC.StageFile(StagedFileType.NonUFS, Product.Path, InProject(Product.Path));
