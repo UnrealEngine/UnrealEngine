@@ -64,6 +64,6 @@ struct FMassRenderStateBinding
 
 namespace UE::MassEngine::RenderState
 {
-	/** Every kind the passes drive: static mesh, light and, in editor builds, the editor sprite. */
+	/** Every kind the passes drive, in the order the passes visit them. */
 	TConstArrayView<FMassRenderStateBinding> GetBindings();
 }

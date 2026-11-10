@@ -41,6 +41,19 @@ FMassAddLightContext* FMassCreateRenderStateContext::GetLightContext()
 	return LightContext.GetPtrOrNull();
 }
 
+FMassDecalUpdateContext* FMassCreateRenderStateContext::GetDecalContext()
+{
+	if (!Scene)
+	{
+		return nullptr;
+	}
+	if (!DecalContext.IsSet())
+	{
+		DecalContext.Emplace(Scene);
+	}
+	return DecalContext.GetPtrOrNull();
+}
+
 void FMassCreateRenderStateContext::Process()
 {
 	if (PrimitiveContext.IsInitialized())
@@ -50,5 +63,9 @@ void FMassCreateRenderStateContext::Process()
 	if (LightContext.IsSet())
 	{
 		LightContext->Process();
+	}
+	if (DecalContext.IsSet())
+	{
+		DecalContext->Process();
 	}
 }

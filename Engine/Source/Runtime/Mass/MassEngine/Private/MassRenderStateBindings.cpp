@@ -2,6 +2,7 @@
 
 #include "MassRenderStateBindings.h"
 
+#include "Decal/MassDecalRenderStateBinding.h"
 #include "Light/MassLightRenderStateBinding.h"
 #include "Mesh/MassStaticMeshRenderStateBinding.h"
 #if WITH_EDITOR
@@ -16,6 +17,7 @@ namespace UE::MassEngine::RenderState
 		{
 			GetStaticMeshBinding(),
 			GetLightBinding(),
+			GetDecalBinding(),
 #if WITH_EDITOR
 			GetSpriteBinding(),
 #endif // WITH_EDITOR

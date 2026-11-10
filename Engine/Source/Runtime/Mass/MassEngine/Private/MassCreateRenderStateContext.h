@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
+#include "Decal/MassDecalUpdateContext.h"
 #include "Light/MassAddLightContext.h"
 #include "Misc/Optional.h"
 #include "Templates/UnrealTemplate.h"
@@ -13,13 +14,13 @@ struct FMassEntityManager;
 
 /**
  * Batches the scene additions of one create pass, whatever kind of render state they come from.
- * Primitives go through FRegisterComponentContext, lights through FMassAddLightContext.
+ * Primitives go through FRegisterComponentContext, decals through FMassDecalUpdateContext.
+ * Lights reach the renderer through the light state stream and add nothing here.
  * Each batch is created on first use.
  * The mirror of FMassDestroyRenderStateContext, which batches the removals of every kind the same way.
  * Bound to the entity manager's world and scene at construction.
  * A pass in a world without a scene still runs.
- * The renderer batches additions per proxy kind,
- * so a kind with a batch API of its own (decals, for one) adds its arm here rather than through the binding table.
+ * The renderer batches additions per proxy kind, so a kind with a batch API of its own adds its arm here rather than through the binding table.
  */
 struct FMassCreateRenderStateContext final
 {
@@ -27,9 +28,10 @@ public:
 	UE_NONCOPYABLE(FMassCreateRenderStateContext)
 
 	explicit FMassCreateRenderStateContext(const FMassEntityManager& EntityManager);
+
 	/**
 	 * Flushes what is still queued.
-	 * Both batches issue game-thread scene calls, so the scope must end there too.
+	 * Every batch issues game-thread scene calls, so the scope must end there too.
 	 */
 	~FMassCreateRenderStateContext();
 
@@ -44,6 +46,9 @@ public:
 
 	/** The light addition batch, or null in a world without a scene, where no light gets a proxy. */
 	FMassAddLightContext* GetLightContext();
+
+	/** The decal addition batch, or null in a world without a scene, where no decal gets a proxy. */
+	FMassDecalUpdateContext* GetDecalContext();
 
 	/** Whether any primitive went through GetPrimitiveContext, so the create pass knows the editor hit-proxy map needs a redraw. */
 	bool HasPrimitiveContext() const
@@ -62,4 +67,5 @@ private:
 	FSceneInterface* Scene = nullptr;
 	FRegisterComponentContext PrimitiveContext;
 	TOptional<FMassAddLightContext> LightContext;
+	TOptional<FMassDecalUpdateContext> DecalContext;
 };

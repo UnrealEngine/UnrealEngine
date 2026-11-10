@@ -32,6 +32,19 @@ void FMassUpdateRenderStateContext::AddLightColorUpdate(FLightSceneColorDesc&& I
 	LightColorUpdates.Add(MoveTemp(InUpdate));
 }
 
+FMassDecalUpdateContext* FMassUpdateRenderStateContext::GetDecalContext()
+{
+	if (!Scene)
+	{
+		return nullptr;
+	}
+	if (!DecalContext.IsSet())
+	{
+		DecalContext.Emplace(Scene);
+	}
+	return DecalContext.GetPtrOrNull();
+}
+
 void FMassUpdateRenderStateContext::Process()
 {
 	if (Scene)
@@ -46,6 +59,10 @@ void FMassUpdateRenderStateContext::Process()
 			Scene->BatchUpdateLightColors(LightColorUpdates);
 			LightColorUpdates.Reset();
 		}
+	}
+	if (DecalContext.IsSet())
+	{
+		DecalContext->Process();
 	}
 	if (DestroyContext.IsSet())
 	{

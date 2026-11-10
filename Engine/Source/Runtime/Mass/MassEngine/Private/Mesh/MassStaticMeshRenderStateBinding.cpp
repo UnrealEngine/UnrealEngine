@@ -3,6 +3,7 @@
 #include "Mesh/MassStaticMeshRenderStateBinding.h"
 
 #include "Engine/StaticMesh.h"
+#include "Mass/CommandBuffer.h"
 #include "Mass/EntityFragments.h"
 #include "Mass/EntityQuery.h"
 #include "Mass/ExecutionContext.h"

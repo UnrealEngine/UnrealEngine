@@ -51,6 +51,8 @@ enum class EMassRenderStateChange : uint16
 	LightDynamicProperty = 1 << 6,
 	LightRenderStateInvalidated = 1 << 7,
 	EditorSpriteVisualization = 1 << 8,
+	DecalVisualProperty = 1 << 9,
+	DecalRenderStateInvalidated = 1 << 10,
 };
 ENUM_CLASS_FLAGS(EMassRenderStateChange);
 
@@ -90,8 +92,8 @@ enum class EMassRenderStateApplyResult : uint8
  * and how the generic passes query one kind at a time.
  * Nothing queries this base type and no derived type adds a member, which each derived type asserts on its size.
  * The C++ inheritance only shares the helper pointer and its accessors, and lets a pass view any kind's column through this type.
- * The derived types are FMassPrimitiveRenderStateFragment below,
- * FMassLightRenderStateFragment and FMassEditorSpriteRenderStateFragment.
+ * Each kind derives its own and names it in its binding (FMassRenderStateBinding::RenderStateFragmentType).
+ * FMassPrimitiveRenderStateFragment below is the primitive kinds'.
  * A kind's setup adds its fragment holding a helper.
  * A bare one would fail the checks in every pass.
  */
@@ -248,8 +250,8 @@ public:
 	virtual EMassRenderStateChange GetHandledChanges() const = 0;
 
 	/**
-	 * The tag marking that this kind's create pass has run on the entity:
-	 * FMassSceneProxyCreatedTag for primitives, FMassLightSceneProxyCreatedTag, FMassEditorSpriteSceneProxyCreatedTag.
+	 * The tag marking that this kind's create pass has run on the entity.
+	 * It is the one the kind's binding names (FMassRenderStateBinding::SceneProxyCreatedTagType).
 	 * One per kind because kinds coexist on one entity:
 	 * a kind still Pending must not leave the create query because another kind finished,
 	 * and a rebuild of one kind must not re-run the others.

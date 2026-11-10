@@ -2,6 +2,7 @@
 
 #include "Mesh/MassRenderStateHelper.h"
 
+#include "Decal/MassEngineDecalFragments.h"
 #include "Engine/World.h"
 #include "Mass/CommandBuffer.h"
 #include "Mass/EntityManager.h"
@@ -97,6 +98,8 @@ namespace UE::MassEngine::RenderState
 				{ UE::Mass::Signals::RenderStateDirty, EMassRenderStateChange::RenderStateDirty },
 				{ UE::Mass::Signals::LightDynamicPropertyChanged, EMassRenderStateChange::LightDynamicProperty },
 				{ UE::Mass::Signals::LightRenderStateInvalidated, EMassRenderStateChange::LightRenderStateInvalidated },
+				{ UE::Mass::Signals::DecalVisualPropertyChanged, EMassRenderStateChange::DecalVisualProperty },
+				{ UE::Mass::Signals::DecalRenderStateInvalidated, EMassRenderStateChange::DecalRenderStateInvalidated },
 			};
 			return Table;
 		}
