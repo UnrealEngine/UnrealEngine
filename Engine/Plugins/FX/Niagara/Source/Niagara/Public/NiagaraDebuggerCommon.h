@@ -156,6 +156,9 @@ struct FNiagaraOutlinerSystemData
 	UPROPERTY(VisibleAnywhere, Category = "System")
 	FSoftObjectPath AssetPath;
 
+	UPROPERTY(VisibleAnywhere, Category = "System")
+	FSoftObjectPath EffectTypePath;
+
 	/** Map of System Instance data indexed by the UNiagaraSystem name. */
 	UPROPERTY(VisibleAnywhere, Category = "System")
 	TArray<FNiagaraOutlinerSystemInstanceData> SystemInstances;
@@ -516,7 +519,17 @@ struct FNiagaraDebugHUDSettingsData
 	*/
 	UPROPERTY(EditAnywhere, Category = "Debug Filter", meta = (DisplayName = "System Name Filter", EditCondition = "bSystemFilterEnabled"))
 	FString SystemFilter;
-	
+
+	UPROPERTY(EditAnywhere, Category = "Debug Filter", meta = (InlineEditConditionToggle))
+	bool bEffectTypeFilterEnabled = false;
+
+	/**
+	Wildcard filter matched against the name of each system's Effect Type, combined with the System Name Filter.
+	For example, "ET_Weapon*" would match all systems using an Effect Type starting with ET_Weapon.
+	*/
+	UPROPERTY(EditAnywhere, Category = "Debug Filter", meta = (DisplayName = "Effect Type Name Filter", EditCondition = "bEffectTypeFilterEnabled"))
+	FString EffectTypeFilter;
+
 
 	UPROPERTY(EditAnywhere, Category = "Debug Filter", meta = (InlineEditConditionToggle))
 	bool bEmitterFilterEnabled = false;
@@ -866,6 +879,10 @@ struct FNiagaraSimpleClientInfo
 	/** List of all Niagara emitters. */
 	UPROPERTY(EditAnywhere, Category = "Info")
 	TArray<FString> Emitters;
+
+	/** List of all Effect Types used by systems in the scene. */
+	UPROPERTY(EditAnywhere, Category = "Info")
+	TArray<FString> EffectTypes;
 };
 
 /** Message sent from the debugger to a client to request a sim cache capture for a particular component. */

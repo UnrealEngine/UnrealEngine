@@ -21,6 +21,7 @@
 #include "NiagaraEditorModule.h"
 #include "Config/NiagaraEditorConfig.h"
 #include "NiagaraComponent.h"
+#include "NiagaraEffectType.h"
 #include "NiagaraEditorStyle.h"
 
 #if WITH_NIAGARA_DEBUGGER
@@ -122,6 +123,10 @@ public:
 		else if (ObjectClass == UNiagaraComponent::StaticClass())
 		{
 			Options = SimpleClientInfo.Components;
+		}
+		else if (ObjectClass == UNiagaraEffectType::StaticClass())
+		{
+			Options = SimpleClientInfo.EffectTypes;
 		}
 		Options.Sort();
 
@@ -272,6 +277,7 @@ void FNiagaraDebugHUDSettingsDetailsCustomization::CustomizeDetails(IDetailLayou
 		
 		FilterCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(FNiagaraDebugHUDSettingsData, bFiltersEnabled), FNiagaraDebugHUDSettingsData::StaticStruct()));
 		MakeCustomAssetSearch(DetailBuilder, FilterCategory, DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(FNiagaraDebugHUDSettingsData, SystemFilter), FNiagaraDebugHUDSettingsData::StaticStruct()), UNiagaraSystem::StaticClass(), [&]() -> bool& { return WeakSettings.Get()->Data.bSystemFilterEnabled; }, [&]() -> bool { return WeakSettings.Get()->Data.bFiltersEnabled; });
+		MakeCustomAssetSearch(DetailBuilder, FilterCategory, DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(FNiagaraDebugHUDSettingsData, EffectTypeFilter), FNiagaraDebugHUDSettingsData::StaticStruct()), UNiagaraEffectType::StaticClass(), [&]() -> bool& { return WeakSettings.Get()->Data.bEffectTypeFilterEnabled; }, [&]() -> bool { return WeakSettings.Get()->Data.bFiltersEnabled; });
 		MakeCustomAssetSearch(DetailBuilder, FilterCategory, DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(FNiagaraDebugHUDSettingsData, EmitterFilter), FNiagaraDebugHUDSettingsData::StaticStruct()), UNiagaraEmitter::StaticClass(), [&]() -> bool& { return WeakSettings.Get()->Data.bEmitterFilterEnabled; }, [&]() -> bool { return WeakSettings.Get()->Data.bFiltersEnabled; });
 		MakeCustomAssetSearch(DetailBuilder, FilterCategory, DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(FNiagaraDebugHUDSettingsData, ActorFilter), FNiagaraDebugHUDSettingsData::StaticStruct()), AActor::StaticClass(), [&]() -> bool& { return WeakSettings.Get()->Data.bActorFilterEnabled; }, [&]() -> bool { return WeakSettings.Get()->Data.bFiltersEnabled; });
 		MakeCustomAssetSearch(DetailBuilder, FilterCategory, DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(FNiagaraDebugHUDSettingsData, ComponentFilter), FNiagaraDebugHUDSettingsData::StaticStruct()), UNiagaraComponent::StaticClass(), [&]() -> bool& { return WeakSettings.Get()->Data.bComponentFilterEnabled; }, [&]() -> bool { return WeakSettings.Get()->Data.bFiltersEnabled; });

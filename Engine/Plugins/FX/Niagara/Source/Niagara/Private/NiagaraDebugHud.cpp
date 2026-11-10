@@ -10,6 +10,7 @@
 #include "NiagaraCullProxyComponent.h"
 #include "NiagaraDataSetDebugAccessor.h"
 #include "NiagaraDataSetReadback.h"
+#include "NiagaraEffectType.h"
 #include "NiagaraEmitterInstance.h"
 #include "NiagaraEmitterInstanceImpl.h"
 #include "NiagaraFunctionLibrary.h"
@@ -87,6 +88,17 @@ namespace NiagaraDebugLocal
 
 	FNiagaraDebugHUDSettingsData Settings;
 
+	static bool PassesEffectTypeFilter(const UFXSystemAsset* Asset)
+	{
+		if (!Settings.bEffectTypeFilterEnabled || Settings.EffectTypeFilter.IsEmpty())
+		{
+			return true;
+		}
+		const UNiagaraSystem* NiagaraSystem = Cast<UNiagaraSystem>(Asset);
+		const UNiagaraEffectType* EffectType = NiagaraSystem ? NiagaraSystem->GetEffectType() : nullptr;
+		return EffectType && EffectType->GetName().MatchesWildcard(Settings.EffectTypeFilter);
+	}
+
 	static FDelegateHandle	GDebugDrawHandle;
 	static int32			GDebugDrawHandleUsers = 0;
 
@@ -142,6 +154,7 @@ namespace NiagaraDebugLocal
 		MakeTuple(TEXT("OverviewLocation="), TEXT("Set the overview location"), [](FString Arg) { Settings.OverviewLocation = FVector2D(StringToVector2f(Arg, FVector2f(Settings.OverviewLocation))); }),
 		MakeTuple(TEXT("FiltersEnabled="), TEXT("Enable or disable the filters."), [](FString Arg) {Settings.bFiltersEnabled = FCString::Atoi(*Arg) != 0; }),
 		MakeTuple(TEXT("SystemFilter="), TEXT("Set the system filter"), [](FString Arg) {Settings.SystemFilter = Arg; Settings.bSystemFilterEnabled = !Arg.IsEmpty(); }),
+		MakeTuple(TEXT("EffectTypeFilter="), TEXT("Set the effect type filter"), [](FString Arg) {Settings.EffectTypeFilter = Arg; Settings.bEffectTypeFilterEnabled = !Arg.IsEmpty(); }),
 		MakeTuple(TEXT("EmitterFilter="), TEXT("Set the emitter filter"), [](FString Arg) {Settings.EmitterFilter = Arg; Settings.bEmitterFilterEnabled = !Arg.IsEmpty(); GCachedSystemVariables.Empty(); }),
 		MakeTuple(TEXT("ActorFilter="), TEXT("Set the actor filter"), [](FString Arg) {Settings.ActorFilter = Arg; Settings.bActorFilterEnabled = !Arg.IsEmpty(); }),
 		MakeTuple(TEXT("ComponentFilter="), TEXT("Set the component filter"), [](FString Arg) {Settings.ComponentFilter = Arg; Settings.bComponentFilterEnabled = !Arg.IsEmpty(); }),
@@ -1207,7 +1220,7 @@ void FNiagaraDebugHud::GatherSystemInfo()
 	// If the overview is not enabled and we don't have any filters we can skip everything below as nothing will be displayed
 	if (!Settings.bOverviewEnabled)
 	{
-		if ( !Settings.bActorFilterEnabled && !Settings.bComponentFilterEnabled && !Settings.bSystemFilterEnabled )
+		if ( !Settings.bActorFilterEnabled && !Settings.bComponentFilterEnabled && !Settings.bSystemFilterEnabled && !Settings.bEffectTypeFilterEnabled )
 		{
 			return;
 		}
@@ -1300,7 +1313,9 @@ FNiagaraDebugHud::FSystemDebugInfo& FNiagaraDebugHud::FindOrAddSystemDebugInfo(U
 		}
 	}
 
-	SystemDebugInfo.bPassesSystemFilter = !(Settings.bFiltersEnabled && Settings.bSystemFilterEnabled) || Settings.SystemFilter.IsEmpty() || SystemDebugInfo.SystemName.MatchesWildcard(Settings.SystemFilter);
+	SystemDebugInfo.bPassesSystemFilter =
+		(!(Settings.bFiltersEnabled && Settings.bSystemFilterEnabled) || Settings.SystemFilter.IsEmpty() || SystemDebugInfo.SystemName.MatchesWildcard(Settings.SystemFilter)) &&
+		(!Settings.bFiltersEnabled || PassesEffectTypeFilter(Asset));
 	SystemDebugInfo.bShowInWorld = (Settings.SystemDebugVerbosity != ENiagaraDebugHudVerbosity::None) && SystemDebugInfo.bPassesSystemFilter;
 
 	// Generate a unique-ish random color for use in graphs and the world to help visually ID this system.
@@ -2503,11 +2518,16 @@ void FNiagaraDebugHud::DrawOverview(class FNiagaraWorldManager* WorldManager, FC
 			}	
 
 			// Display any filters we may have
-			if (Settings.bSystemFilterEnabled || Settings.bEmitterFilterEnabled || Settings.bActorFilterEnabled || Settings.bComponentFilterEnabled)
+			if (Settings.bSystemFilterEnabled || Settings.bEffectTypeFilterEnabled || Settings.bEmitterFilterEnabled || Settings.bActorFilterEnabled || Settings.bComponentFilterEnabled)
 			{
 				if (Settings.bSystemFilterEnabled)
 				{
 					OverviewString.Appendf(TEXT("SystemFilter: %s"), *Settings.SystemFilter);
+					OverviewString.Append(Separator);
+				}
+				if (Settings.bEffectTypeFilterEnabled)
+				{
+					OverviewString.Appendf(TEXT("EffectTypeFilter: %s"), *Settings.EffectTypeFilter);
 					OverviewString.Append(Separator);
 				}
 				if (Settings.bEmitterFilterEnabled)
@@ -2599,7 +2619,7 @@ void FNiagaraDebugHud::DrawOverview(class FNiagaraWorldManager* WorldManager, FC
 		{
 			const FSystemDebugInfo& SystemInfo = Pair.Value;
 			if ((SystemInfo.FramesSinceVisible >= Settings.PerfHistoryFrames) ||
-				(Settings.bSystemFilterEnabled && Settings.bOverviewShowFilteredSystemOnly && !SystemInfo.bPassesSystemFilter))
+				((Settings.bSystemFilterEnabled || Settings.bEffectTypeFilterEnabled) && Settings.bOverviewShowFilteredSystemOnly && !SystemInfo.bPassesSystemFilter))
 			{
 				continue;
 			}
@@ -2870,7 +2890,7 @@ void FNiagaraDebugHud::DrawGpuComputeOverriew(class FNiagaraWorldManager* WorldM
 			}
 		}
 
-		const bool bShowDetailed = !Settings.bSystemFilterEnabled || Settings.SystemFilter.IsEmpty() || OwnerSystem->GetName().MatchesWildcard(Settings.SystemFilter);
+		const bool bShowDetailed = (!Settings.bSystemFilterEnabled || Settings.SystemFilter.IsEmpty() || OwnerSystem->GetName().MatchesWildcard(Settings.SystemFilter)) && PassesEffectTypeFilter(OwnerSystem);
 		SystemIt.Value().bShowDetailed = bShowDetailed;
 		bHasDetailedView |= bShowDetailed;
 		bHasSimpleView |= !bShowDetailed;

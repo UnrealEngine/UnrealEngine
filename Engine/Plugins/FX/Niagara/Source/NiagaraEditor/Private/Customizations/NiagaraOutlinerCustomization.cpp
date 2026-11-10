@@ -449,6 +449,8 @@ void SNiagaraOutlinerTree::RefreshTree_Helper(const TSharedPtr<FNiagaraOutlinerT
 			}
 			else if (Type == ENiagaraOutlinerTreeItemType::System)
 			{				
+				bool bEffectTypeMismatch = false;
+
 				//Add any child instances of this system to the tree
 				if (FNiagaraOutlinerSystemData* SystemData = (FNiagaraOutlinerSystemData*)InTreeEntry->GetData())
 				{
@@ -458,10 +460,12 @@ void SNiagaraOutlinerTree::RefreshTree_Helper(const TSharedPtr<FNiagaraOutlinerT
 						AddChildItemToEntry<FNiagaraOutlinerTreeComponentItem>(ExistingItems, InTreeEntry, ComponentName, true, ENiagaraOutlinerSystemExpansionState::Collapsed);
 					}
 					InTreeEntry->SortChildren();
+
+					bEffectTypeMismatch = Outliner->ViewSettings.FilterSettings.bFilterByEffectType && Outliner->ViewSettings.FilterSettings.EffectType.ToSoftObjectPath() != SystemData->EffectTypePath;
 				}
 
 				//Systems are filtered if they have no visible contents.
-				bFiltered = InTreeEntry->bAnyChildrenVisible == false;
+				bFiltered = bEffectTypeMismatch || InTreeEntry->bAnyChildrenVisible == false;
 			}
 			else if(Type == ENiagaraOutlinerTreeItemType::Component)
 			{

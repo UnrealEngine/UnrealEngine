@@ -11,6 +11,7 @@
 #include "NiagaraEmitterInstance.h"
 #include "NiagaraWorldManager.h"
 #include "NiagaraComponent.h"
+#include "NiagaraEffectType.h"
 #include "NiagaraModule.h"
 #include "NiagaraSystemInstanceController.h"
 #include "NiagaraDebugHud.h"
@@ -172,12 +173,17 @@ void FNiagaraDebuggerClient::GetSimpleClientInfo(FNiagaraSimpleClientInfo& OutIn
 {
 	OutInfo.Systems.Reset();
 	OutInfo.Emitters.Reset();
+	OutInfo.EffectTypes.Reset();
 	for (TObjectIterator<UNiagaraSystem> It; It; ++It)
 	{
 		UNiagaraSystem* System = *It;
 		if (System)
 		{
 			OutInfo.Systems.Add(System->GetName());
+			if (const UNiagaraEffectType* EffectType = System->GetEffectType())
+			{
+				OutInfo.EffectTypes.AddUnique(EffectType->GetName());
+			}
 			for (const FNiagaraEmitterHandle& Handle : System->GetEmitterHandles())
 			{
 				if (Handle.GetInstance().Emitter)
@@ -551,6 +557,7 @@ FNiagaraOutlinerSystemData& FNiagaraDebuggerClient::FindOrAddOutlinerSystemData(
 	if (System)
 	{
 		Instances.AssetPath = FSoftObjectPath(System);
+		Instances.EffectTypePath = FSoftObjectPath(System->GetEffectType());
 
 		//Add System specific data.
 #if WITH_PARTICLE_PERF_STATS

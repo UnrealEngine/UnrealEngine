@@ -23,6 +23,7 @@ FNiagaraDebugHUDSettingsData::FNiagaraDebugHUDSettingsData()
 	ActorFilter = TEXT("*");
 	ComponentFilter = TEXT("*");
 	SystemFilter = TEXT("*");
+	EffectTypeFilter = TEXT("*");
 	EmitterFilter = TEXT("*");
 }
 

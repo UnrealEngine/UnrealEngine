@@ -5,7 +5,10 @@
 #include "NiagaraDebuggerCommon.h"
 #include "Misc/NotifyHook.h"
 #include "NiagaraSimCache.h"
+#include "UObject/SoftObjectPtr.h"
 #include "NiagaraOutliner.generated.h"
+
+class UNiagaraEffectType;
 
 UENUM()
 enum class ENiagaraOutlinerViewModes: uint8
@@ -50,11 +53,12 @@ struct FNiagaraOutlinerFilterSettings
 		, bFilterByEmitterExecutionState(0)
 		, bFilterByEmitterSimTarget(0)
 		, bFilterBySystemCullState(0)
+		, bFilterByEffectType(0)
 	{}
 
 	FORCEINLINE bool AnyActive()const 
 	{
-		return bFilterBySystemExecutionState || bFilterByEmitterExecutionState || bFilterByEmitterSimTarget || bFilterBySystemCullState;
+		return bFilterBySystemExecutionState || bFilterByEmitterExecutionState || bFilterByEmitterSimTarget || bFilterBySystemCullState || bFilterByEffectType;
 	}
 	
 	UPROPERTY(EditAnywhere, Category = "Filters", meta = (InlineEditConditionToggle))
@@ -68,6 +72,9 @@ struct FNiagaraOutlinerFilterSettings
 
 	UPROPERTY(EditAnywhere, Category = "Filters", meta = (InlineEditConditionToggle))
 	uint32 bFilterBySystemCullState : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Filters", meta = (InlineEditConditionToggle))
+	uint32 bFilterByEffectType : 1;
 
 	/** Only show systems with the following execution state. */
 	UPROPERTY(EditAnywhere, Config, Category="Filters", meta = (EditCondition = "bFilterBySystemExecutionState"))
@@ -84,6 +91,10 @@ struct FNiagaraOutlinerFilterSettings
 	/** Only show system instances with this cull state. */
  	UPROPERTY(EditAnywhere, Config, Category = "Filters", meta = (EditCondition = "bFilterBySystemCullState"))
 	bool bSystemCullState = true;
+
+	/** Only show systems using this Effect Type. Leave empty to show systems with no Effect Type. */
+	UPROPERTY(EditAnywhere, Config, Category = "Filters", meta = (EditCondition = "bFilterByEffectType"))
+	TSoftObjectPtr<UNiagaraEffectType> EffectType;
 };
 
 /** View settings used in the Niagara Outliner. */
