@@ -144,7 +144,7 @@ namespace AutomationTool.Tasks
 				// Only copy the output file if it doesn't already exist. We can stage multiple targets to the same output directory.
 				if (_parameters.Overwrite || !FileReference.Exists(targetFile))
 				{
-					DirectoryReference.CreateDirectory(targetFile.Directory);
+					// CopyFile creates the target directory itself, retrying on failure; several nodes can stage into the same ToDir on a network share concurrently.
 					CommandUtils.CopyFile(sourceFile.FullName, targetFile.FullName);
 					// Force all destination files to not readonly.
 					CommandUtils.SetFileAttributes(targetFile.FullName, ReadOnly: false);
