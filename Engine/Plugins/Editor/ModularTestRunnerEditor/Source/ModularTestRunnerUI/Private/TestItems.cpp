@@ -374,17 +374,37 @@ FTestCaseItem::FTestCaseItem(const FString& InPluginName, const UModularTestSuit
 		bRunByDefault = InSuite->ShouldRunByDefault() && InTest->ShouldRunByDefault();
 		bChecked = bRunByDefault;
 	}
+
+	RegisteredPath = FString::Printf(TEXT("ModularTest.%ls.%ls.%ls"), *Details.PluginName, *Details.SuiteName, *Details.TestName);
 }
 
 FTestCaseItem::FTestCaseItem(const FString& InPluginName, const UModularTestSuite* InSuite, const UModularTest* InTest, const FString& InInnerSpecPath)
 	: FTestCaseItem(InPluginName, InSuite, InTest)
 {
-	if (InTest)
+	if (InTest == nullptr)
 	{
-		// The registered path uses the display name; the row must match what dispatch and results print.
-		DisplayName = InTest->GetDisplayName().ToString() + TEXT(".") + InInnerSpecPath;
-		Details.TestName = DisplayName;
+		return;
 	}
+
+	if (InTest->UsesOwnTestPaths())
+	{
+		DisplayName = InInnerSpecPath;
+		Details.TestName = DisplayName;
+		Details.Tags = FAutomationTestFramework::Get().GetTagsForAutomationTest(InInnerSpecPath);
+		TagTokens = ModularTestRunnerUICore::ParseBracketTags(Details.Tags);
+		RegisteredPath = InInnerSpecPath;
+		return;
+	}
+
+	// The registered path uses the display name; the row must match what dispatch and results print.
+	DisplayName = InTest->GetDisplayName().ToString() + TEXT(".") + InInnerSpecPath;
+	Details.TestName = DisplayName;
+	RegisteredPath = FString::Printf(TEXT("ModularTest.%ls.%ls.%ls"), *Details.PluginName, *Details.SuiteName, *Details.TestName);
+}
+
+const FString& FTestCaseItem::GetRegisteredPath() const
+{
+	return RegisteredPath;
 }
 
 bool FTestCaseItem::IsValid() const

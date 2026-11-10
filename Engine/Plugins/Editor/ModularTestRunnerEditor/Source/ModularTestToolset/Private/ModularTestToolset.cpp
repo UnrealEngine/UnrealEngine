@@ -37,19 +37,24 @@ namespace
 
 	int32 CountRegisteredEntries()
 	{
-		TArray<FAutomationTestInfo> TestInfos;
-		FAutomationTestFramework::Get().GetValidTestNames(TestInfos);
+		FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
 
-		int32 Count = 0;
+		TArray<FAutomationTestInfo> TestInfos;
+		Framework.GetValidTestNames(TestInfos);
+
+		// A ported engine test runs under its own path, not ModularTest.*, and the engine lists it beside the executor's row.
+		TSet<FString> RoutedPaths;
 		for (const FAutomationTestInfo& TestInfo : TestInfos)
 		{
-			if (TestInfo.GetFullTestPath().StartsWith(TEXT("ModularTest.")))
+			const FString Path = TestInfo.GetFullTestPath();
+
+			if (Framework.FindExecutorFor(Path).IsValid())
 			{
-				++Count;
+				RoutedPaths.Add(Path);
 			}
 		}
 
-		return Count;
+		return RoutedPaths.Num();
 	}
 
 	FModularTestFrameworkClassApi BuildClassApi(UClass* Class)

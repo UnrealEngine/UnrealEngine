@@ -32,6 +32,9 @@
 #include "Modules/ModuleManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/AutomationTest.h"
+#include "ModularNativeTestHost.h"
+#include "MTFNativeTestIndex.h"
+#include "UObject/UObjectIterator.h"
 #include "Misc/Optional.h"
 #include "Misc/TextFilterExpressionEvaluator.h"
 #include "HAL/IConsoleManager.h"
@@ -387,6 +390,7 @@ void FModularTestRunner::MirrorOwnerRegistrationsToClaimants(const FModularTestC
 
 		// Snapshot before registering: AddDiscoveredTest can rehash the registration map and invalidate the owner's row.
 		TArray<TSubclassOf<UModularTest>> DiscoveredClasses;
+		TArray<FRegisteredNativeTest> DiscoveredNativeTests;
 
 		if (const FModularTestRegistration* OwnerRegistration = Registry.FindRegistration(Ownership.Value.OwnerName))
 		{
@@ -397,9 +401,17 @@ void FModularTestRunner::MirrorOwnerRegistrationsToClaimants(const FModularTestC
 					DiscoveredClasses.Add(TSubclassOf<UModularTest>(Registered.TestClass.Get()));
 				}
 			}
+
+			for (const FRegisteredNativeTest& Registered : OwnerRegistration->NativeTests)
+			{
+				if (Registered.TestCompanion == ResolvedCompanion && Registered.Test != nullptr)
+				{
+					DiscoveredNativeTests.Add(Registered);
+				}
+			}
 		}
 
-		if (DiscoveredClasses.IsEmpty())
+		if (DiscoveredClasses.IsEmpty() && DiscoveredNativeTests.IsEmpty())
 		{
 			continue;
 		}
@@ -414,6 +426,11 @@ void FModularTestRunner::MirrorOwnerRegistrationsToClaimants(const FModularTestC
 			for (const TSubclassOf<UModularTest>& TestClass : DiscoveredClasses)
 			{
 				Registry.AddDiscoveredTest(Claimant, ResolvedCompanion, TestClass);
+			}
+
+			for (const FRegisteredNativeTest& NativeTest : DiscoveredNativeTests)
+			{
+				Registry.AddDiscoveredNativeTest(Claimant, ResolvedCompanion, *NativeTest.Test, NativeTest.OwningModule);
 			}
 		}
 	}
@@ -1155,6 +1172,8 @@ static FBucketRegistration CollectRegisterableBucketTests(const FModularTestBuck
 
 	Result.SuiteDisplayName = Bucket.Suite.Get() ? Bucket.Suite->GetDisplayName().ToString() : TEXT("Default");
 
+	TMap<FString, const UModularTest*> OwnPathClaimants;
+
 	for (const TStrongObjectPtr<UModularTest>& TestPtr : Bucket.Tests)
 	{
 		UModularTest* Test = TestPtr.Get();
@@ -1163,22 +1182,22 @@ static FBucketRegistration CollectRegisterableBucketTests(const FModularTestBuck
 			continue;
 		}
 
-		if (UModularSpec* Spec = Cast<UModularSpec>(Test))
+		TArray<FString> RowPaths;
+		if (Test->EnumerateRowPaths(RowPaths))
 		{
-			TArray<FString> SpecInnerPaths;
-			Spec->EnumerateTestPaths(SpecInnerPaths);
-			if (SpecInnerPaths.IsEmpty())
+			if (RowPaths.IsEmpty())
 			{
-				UE_LOGF(LogModularTest, Warning, "Spec '%ls' enumerated zero test paths -- empty Define()? Skipping.", *Spec->GetClass()->GetName());
+				UE_LOGF(LogModularTest, Warning, "Test '%ls' (%ls) enumerated zero rows (a spec with no It, or a native test with no rows); skipping.", *Test->GetDisplayName().ToString(), *Test->GetClass()->GetName());
 				continue;
 			}
 
-			const FString SpecDisplayName = Spec->GetDisplayName().ToString();
+			const bool bOwnPaths = Test->UsesOwnTestPaths();
+			const FString TestDisplayName = Test->GetDisplayName().ToString();
 			int32 AcceptedInThisSpec = 0;
-			for (const FString& InnerPath : SpecInnerPaths)
+			for (const FString& InnerPath : RowPaths)
 			{
-				const FString PathTail = FString::Printf(TEXT("%ls.%ls.%ls"), *Result.SuiteDisplayName, *SpecDisplayName, *InnerPath);
-				FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls"), *Bucket.PluginName, *PathTail);
+				const FString PathTail = bOwnPaths ? InnerPath : FString::Printf(TEXT("%ls.%ls.%ls"), *Result.SuiteDisplayName, *TestDisplayName, *InnerPath);
+				FString FullPath = bOwnPaths ? InnerPath : FString::Printf(TEXT("ModularTest.%ls.%ls"), *Bucket.PluginName, *PathTail);
 				const bool bTagFilterMatched = bPositiveTagFilter && IsTagFilterMatch(FullPath);
 
 				if (Params.TestFilter && !Params.TestFilter->PassesFilter({ Test, FullPath, bTagFilterMatched }))
@@ -1193,12 +1212,21 @@ static FBucketRegistration CollectRegisterableBucketTests(const FModularTestBuck
 
 				const FString ClaimKey = MakeCompanionClaimKey(Bucket.TestCompanion, PathTail);
 
-				if (InOutClaimedTests.Contains(ClaimKey))
+				// A second test of this bucket on the same own path is a duplicate the path check must see, not a claim already taken.
+				const UModularTest* const* OwnPathClaimant = bOwnPaths ? OwnPathClaimants.Find(ClaimKey) : nullptr;
+				const bool bOtherTestOnOwnPath = OwnPathClaimant != nullptr && *OwnPathClaimant != Test;
+
+				if (InOutClaimedTests.Contains(ClaimKey) && !bOtherTestOnOwnPath)
 				{
 					continue;
 				}
 
 				InOutClaimedTests.Add(ClaimKey);
+
+				if (bOwnPaths && OwnPathClaimant == nullptr)
+				{
+					OwnPathClaimants.Add(ClaimKey, Test);
+				}
 
 				Result.TestPaths.Add(MoveTemp(FullPath));
 				Result.TestObjects.Add(Test);
@@ -1208,7 +1236,7 @@ static FBucketRegistration CollectRegisterableBucketTests(const FModularTestBuck
 
 			if (AcceptedInThisSpec == 0 && Params.TestFilter)
 			{
-				UE_LOGF(LogModularTest, Verbose, "[Executor] Spec '%ls' has %d Its but all were excluded by filter.", *Spec->GetClass()->GetName(), SpecInnerPaths.Num());
+				UE_LOGF(LogModularTest, Verbose, "[Executor] Test '%ls' has %d rows but all were excluded by filter.", *Test->GetDisplayName().ToString(), RowPaths.Num());
 			}
 		}
 		else
@@ -1264,17 +1292,32 @@ static void RegisterBucketTestTags(TConstArrayView<FModularTestBucket> Buckets)
 				continue;
 			}
 
+			// A test the engine judges keeps the tags its own registration gave it, so this only claims the paths the engine
+			// left untagged: a tag filter answers from this map, and a path absent from it can never satisfy an exclusion.
+			if (Test->IsJudgedByEngine())
+			{
+				TArray<FString> EngineRowPaths;
+				Test->EnumerateRowPaths(EngineRowPaths);
+
+				for (const FString& EngineRowPath : EngineRowPaths)
+				{
+					Framework.RegisterAutomationTestTags(EngineRowPath, FString(), /*bImmutable=*/true);
+				}
+
+				continue;
+			}
+
 			const FString TagString = Test->GetTags();
 
-			if (UModularSpec* Spec = Cast<UModularSpec>(Test))
+			TArray<FString> RowPaths;
+			if (Test->EnumerateRowPaths(RowPaths))
 			{
-				TArray<FString> SpecInnerPaths;
-				Spec->EnumerateTestPaths(SpecInnerPaths);
+				const bool bOwnPaths = Test->UsesOwnTestPaths();
 
-				const FString SpecDisplayName = Spec->GetDisplayName().ToString();
-				for (const FString& InnerPath : SpecInnerPaths)
+				const FString TestDisplayName = Test->GetDisplayName().ToString();
+				for (const FString& RowPath : RowPaths)
 				{
-					const FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls.%ls.%ls"), *Bucket.PluginName, *SuiteDisplayName, *SpecDisplayName, *InnerPath);
+					const FString FullPath = bOwnPaths ? RowPath : FString::Printf(TEXT("ModularTest.%ls.%ls.%ls.%ls"), *Bucket.PluginName, *SuiteDisplayName, *TestDisplayName, *RowPath);
 					Framework.UnregisterAutomationTestTags(FullPath);
 					Framework.RegisterAutomationTestTags(FullPath, TagString, /*bImmutable=*/true);
 				}
@@ -1326,6 +1369,50 @@ static TArray<FBucketRegistration> CollectPartitionedBucketRegistrations(TConstA
 	}
 
 	return Registrations;
+}
+
+// Two different tests on one own path cannot both run as one row, so neither does and discovery fails naming the path.
+static void DropDuplicateRowPaths(TConstArrayView<FModularTestBucket> Buckets, TArray<FBucketRegistration>& Registrations)
+{
+	TArray<TPair<FString, const UObject*>> Rows;
+	for (const FBucketRegistration& Registration : Registrations)
+	{
+		for (int32 Index = 0; Index < Registration.TestPaths.Num(); ++Index)
+		{
+			const UModularTest* Test = Registration.TestObjects[Index];
+			if (Test != nullptr && Test->UsesOwnTestPaths())
+			{
+				Rows.Emplace(Registration.TestPaths[Index], Test);
+			}
+		}
+	}
+
+	const TArray<FString> Duplicates = FModularTestRunner::FindDuplicateRowPaths(Rows);
+	if (Duplicates.IsEmpty())
+	{
+		return;
+	}
+
+	for (int32 BucketIndex = 0; BucketIndex < Registrations.Num(); ++BucketIndex)
+	{
+		FBucketRegistration& Registration = Registrations[BucketIndex];
+
+		for (int32 Index = Registration.TestPaths.Num() - 1; Index >= 0; --Index)
+		{
+			const FString Path = Registration.TestPaths[Index];
+			if (!Duplicates.Contains(Path))
+			{
+				continue;
+			}
+
+			UE_LOGF(LogModularTest, Error, "[ModularTestRunner] Two tests register the path '%ls'; neither runs.", *Path);
+			FModularTestRegistry::Get().RecordDiscoveryError(Buckets[BucketIndex].TestCompanion, Path, FString::Printf(TEXT("Two tests register the path '%ls'; neither runs."), *Path));
+
+			Registration.TestPaths.RemoveAt(Index);
+			Registration.TestObjects.RemoveAt(Index);
+			Registration.InnerSpecPaths.RemoveAt(Index);
+		}
+	}
 }
 
 // Suites inheriting the project environment run first, on the session the pool prewarmed for that map; suites declaring their own map travel the pool away, so they run after.
@@ -1395,48 +1482,63 @@ static void LogTestOrder(TConstArrayView<FModularTestBucketPlan> BucketPlans)
 	}
 }
 
+// Adds companions with discovery errors not yet in InOutCompanions and recomputes the blamed parents; false when none are new.
+static bool CollectDiscoveryFailures(const TSharedRef<FDiscoveryState>& State, TSet<FString>& InOutCompanions, TSet<FString>& OutPlugins)
+{
+	TMap<FString, FString> ReasonsByCompanion;
+	for (const TPair<FString, TMap<FString, FString>>& CompanionErrors : FModularTestRegistry::Get().GetDiscoveryErrors())
+	{
+		if (InOutCompanions.Contains(CompanionErrors.Key))
+		{
+			continue;
+		}
+
+		TArray<FString> Reasons;
+		for (const TPair<FString, FString>& Error : CompanionErrors.Value)
+		{
+			UE_LOGF(LogModularTest, Error, "[Executor] Test discovery failed for '%ls' in companion '%ls': %ls", *Error.Key, *CompanionErrors.Key, *Error.Value);
+			Reasons.Add(FString::Printf(TEXT("%s: %s"), *Error.Key, *Error.Value));
+		}
+
+		InOutCompanions.Add(CompanionErrors.Key);
+		ReasonsByCompanion.Add(CompanionErrors.Key, FString::Join(Reasons, TEXT("\n")));
+	}
+
+	if (ReasonsByCompanion.IsEmpty())
+	{
+		return false;
+	}
+
+	for (const TPair<FString, FModularTestConfig>& Config : State->Configs)
+	{
+		for (const FModularTestConfigEntry& Entry : Config.Value.Entries)
+		{
+			const FString Companion = State->ResolvedNameCache.ResolvePluginName(Entry.TestPlugin);
+			if (const FString* Reason = ReasonsByCompanion.Find(Companion))
+			{
+				UE::MTF::RecordCompanionFailureReason(Entry.TestPlugin.ToString(), *Reason);
+			}
+		}
+	}
+
+	OutPlugins = FModularTestRunner::CollectParentsBlamedForFailedCompanions(State->Configs, InOutCompanions, State->OwnerByCompanion,
+		[&State](const FModularTestUnresolvedPluginRef& CompanionRef)
+		{
+			return State->ResolvedNameCache.ResolvePluginName(CompanionRef);
+		});
+
+	return true;
+}
+
 // Synchronous scheduling phase, extracted from RegisterWithAutomation.
 // Runs after all async discovery work completes.
 static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString> PluginNames)
 {
-	const TMap<FString, TMap<FString, FString>>& DiscoveryErrors = FModularTestRegistry::Get().GetDiscoveryErrors();
 	TSet<FString> DiscoveryFailedCompanions;
 	TSet<FString> DiscoveryFailedPlugins;
 
-	if (!DiscoveryErrors.IsEmpty())
+	if (CollectDiscoveryFailures(State, DiscoveryFailedCompanions, DiscoveryFailedPlugins))
 	{
-		TMap<FString, FString> ReasonsByCompanion;
-		for (const TPair<FString, TMap<FString, FString>>& CompanionErrors : DiscoveryErrors)
-		{
-			TArray<FString> Reasons;
-			for (const TPair<FString, FString>& Error : CompanionErrors.Value)
-			{
-				UE_LOGF(LogModularTest, Error, "[Executor] Test discovery failed for '%ls' in companion '%ls': %ls", *Error.Key, *CompanionErrors.Key, *Error.Value);
-				Reasons.Add(FString::Printf(TEXT("%s: %s"), *Error.Key, *Error.Value));
-			}
-
-			DiscoveryFailedCompanions.Add(CompanionErrors.Key);
-			ReasonsByCompanion.Add(CompanionErrors.Key, FString::Join(Reasons, TEXT("\n")));
-		}
-
-		for (const TPair<FString, FModularTestConfig>& Config : State->Configs)
-		{
-			for (const FModularTestConfigEntry& Entry : Config.Value.Entries)
-			{
-				const FString Companion = State->ResolvedNameCache.ResolvePluginName(Entry.TestPlugin);
-				if (const FString* Reason = ReasonsByCompanion.Find(Companion))
-				{
-					UE::MTF::RecordCompanionFailureReason(Entry.TestPlugin.ToString(), *Reason);
-				}
-			}
-		}
-
-		DiscoveryFailedPlugins = FModularTestRunner::CollectParentsBlamedForFailedCompanions(State->Configs, DiscoveryFailedCompanions, State->OwnerByCompanion,
-			[&State](const FModularTestUnresolvedPluginRef& CompanionRef)
-			{
-				return State->ResolvedNameCache.ResolvePluginName(CompanionRef);
-			});
-
 		PluginNames.RemoveAll([&DiscoveryFailedPlugins](const FString& PluginName)
 		{
 			return DiscoveryFailedPlugins.Contains(PluginName) && !FModularTestRegistry::Get().FindRegistration(PluginName);
@@ -1457,6 +1559,10 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 	}
 
 	TArray<FModularTestBucketPlan> BucketPlans = FModularTestRunner::BuildBucketRegistrationPlans(PluginNames, State->Configs, State->ResolvedNameCache, State->Params, State->OwnerByCompanion);
+
+	// Building the plans fails a companion too, when two of its tests claim one row path.
+	CollectDiscoveryFailures(State, DiscoveryFailedCompanions, DiscoveryFailedPlugins);
+
 	if (BucketPlans.IsEmpty())
 	{
 		UE::MTF::Private::GActiveDiscovery.Reset();
@@ -1619,6 +1725,67 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 
 } // namespace UE::MTF::Private
 
+TArray<FString> FModularTestRunner::FindDuplicateRowPaths(TConstArrayView<TPair<FString, const UObject*>> Rows)
+{
+	TMap<FString, const UObject*> FirstClaimantByPath;
+	TArray<FString> Duplicates;
+
+	for (const TPair<FString, const UObject*>& Row : Rows)
+	{
+		const UObject* const* FirstClaimant = FirstClaimantByPath.Find(Row.Key);
+		if (FirstClaimant == nullptr)
+		{
+			FirstClaimantByPath.Add(Row.Key, Row.Value);
+			continue;
+		}
+
+		if (*FirstClaimant != Row.Value)
+		{
+			Duplicates.AddUnique(Row.Key);
+		}
+	}
+
+	return Duplicates;
+}
+
+void FModularTestRunner::SyncWithNativeTestIndex()
+{
+	// Modules that unload during engine exit do so after UObjects are torn down; there is nothing left to sync then.
+	if (IsEngineExitRequested() || !IsInGameThread())
+	{
+		return;
+	}
+
+	UE::MTF::FNativeTestIndex& Index = UE::MTF::FNativeTestIndex::Get();
+	FModularTestRegistry& Registry = FModularTestRegistry::Get();
+
+	TArray<const FAutomationTestBase*> DepartedTests;
+	for (const TPair<FString, FModularTestRegistration>& Pair : Registry.GetAllRegistrations())
+	{
+		for (const FRegisteredNativeTest& Entry : Pair.Value.NativeTests)
+		{
+			if (Entry.Test != nullptr && !Index.Contains(*Entry.Test))
+			{
+				DepartedTests.AddUnique(Entry.Test);
+			}
+		}
+	}
+
+	for (const FAutomationTestBase* DepartedTest : DepartedTests)
+	{
+		Registry.RemoveNativeTest(*DepartedTest);
+	}
+
+	for (TObjectIterator<UModularNativeTestHost> HostIt; HostIt; ++HostIt)
+	{
+		const FAutomationTestBase* HostedTest = HostIt->GetNativeTest();
+		if (HostedTest != nullptr && !Index.Contains(*HostedTest))
+		{
+			HostIt->Unbind();
+		}
+	}
+}
+
 int32 FModularTestRunner::ComputeBucketBandBase(int32 CompanionPriority, int32 EnvRank)
 {
 	return (CompanionPriority * UE::MTF::Private::NumEnvRanks + EnvRank) * UE::MTF::Private::PhaseStride;
@@ -1638,6 +1805,7 @@ TArray<FModularTestBucketPlan> FModularTestRunner::BuildBucketRegistrationPlans(
 
 	TMap<FString, TSet<FString>> TagPatternCache;
 	TArray<UE::MTF::Private::FBucketRegistration> Registrations = UE::MTF::Private::CollectPartitionedBucketRegistrations(AllBuckets, Configs, ResolvedNameCache, Params, Owners, ReadGlobalTagFilter(), TagPatternCache, /*bApplyTagFilters=*/true);
+	UE::MTF::Private::DropDuplicateRowPaths(AllBuckets, Registrations);
 
 	TArray<FModularTestBucketPlan> Plans;
 	Plans.Reserve(AllBuckets.Num());
@@ -1966,6 +2134,12 @@ void FModularTestRunner::RunTests(FModularTestRunParams Params)
 				}
 				AutoFilter += FString::Printf(TEXT("ModularTest.%ls"), *Name);
 			}
+		}
+
+		// Safe as substrings: an MTF run requests no flag class, so the controller lists only this executor's rows.
+		for (const FString& Token : UE::MTF::Private::GRegisteredExecutor->GetOwnPathFilterTokens())
+		{
+			AutoFilter += TEXT("+") + Token;
 		}
 
 		// A standalone "Now" zeroes the exec's 5s worker-discovery delay; the "RunTests Now" form parses as a no-op and queues nothing.

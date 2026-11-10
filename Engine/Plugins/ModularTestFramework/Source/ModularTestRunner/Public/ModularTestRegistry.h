@@ -8,6 +8,7 @@
 
 #if WITH_MODULAR_TEST_RUNNER
 
+class FAutomationTestBase;
 class UModularTest;
 
 struct FRegisteredTestClass
@@ -16,10 +17,19 @@ struct FRegisteredTestClass
 	TStrongObjectPtr<UClass> TestClass;
 };
 
+/** An MTF_ engine test in a companion module; dropped, and its hosts unbound, when the test leaves the native test index. */
+struct FRegisteredNativeTest
+{
+	FString TestCompanion;
+	FAutomationTestBase* Test = nullptr;
+	FName OwningModule;
+};
+
 struct FModularTestRegistration
 {
 	FString PluginName;
 	TArray<FRegisteredTestClass> TestClasses;
+	TArray<FRegisteredNativeTest> NativeTests;
 };
 
 // Some tools (p4 sync, git checkout, archive extract) overwrite a file but preserve mtime,
@@ -47,6 +57,12 @@ public:
 	MODULARTESTRUNNER_API static FModularTestRegistry& Get();
 
 	MODULARTESTRUNNER_API void AddDiscoveredTest(const FString& PluginName, const FString& TestCompanion, TSubclassOf<UModularTest> TestClass);
+
+	MODULARTESTRUNNER_API void AddDiscoveredNativeTest(const FString& PluginName, const FString& TestCompanion, FAutomationTestBase& Test, FName OwningModule);
+
+	/** Forgets a native test under every parent; a parent left with no tests at all goes too. */
+	MODULARTESTRUNNER_API void RemoveNativeTest(const FAutomationTestBase& Test);
+
 	MODULARTESTRUNNER_API const TMap<FString, FModularTestRegistration>& GetAllRegistrations() const;
 	MODULARTESTRUNNER_API const FModularTestRegistration* FindRegistration(const FString& PluginName) const;
 	MODULARTESTRUNNER_API void Clear();

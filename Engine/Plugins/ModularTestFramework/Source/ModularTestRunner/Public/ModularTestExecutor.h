@@ -114,6 +114,12 @@ public:
 	virtual void ExecuteTest(const FString& FullTestPath, FOnExecutorTestComplete OnComplete) override;
 	virtual void Cleanup() override;
 
+	/** First path segment, dot included, of each own-path row for the run's dispatch filter; substring tokens are safe only because an MTF run lists no engine tests of its own. */
+	MODULARTESTRUNNER_API TSet<FString> GetOwnPathFilterTokens() const;
+
+	/** Hands own-path rows back to the engine when the run ends, however it ends: this executor stops listing and routing them. One-way, idempotent. */
+	MODULARTESTRUNNER_API void ReleaseOwnPathRows();
+
 private:
 	bool HasRunFailures() const;
 	void QueueSuiteTeardown(FControlFlow& Flow, const FString& OldBucketKey);
@@ -163,6 +169,10 @@ private:
 
 	/** Engine latent commands a test left queued (timeout, fatal failure, cancelled flow) must not run under the next test. */
 	void DropLeftoverLatentCommands(const UModularTest* Test);
+
+	/** Ends the row for listeners: the engine broadcasts its own pair for a row it began, and a row it never began (skipped,
+	 *  refused) would otherwise reach them neither way. */
+	void BroadcastShimEndIfEngineDidNot(UModularTest& Test);
 
 	/** Builds and runs the dedicated FControlFlow for a SuiteSetup/SuiteTeardown dispatch. */
 	void ExecuteSuiteLifecycle(const FString& FullTestPath, class UModularSuiteLifecycleTest* LifecycleTest);
@@ -262,6 +272,8 @@ private:
 
 	// Set when a run completes, so the next dispatch rebuilds the cached objects as a re-dispatch within a run would.
 	bool bPassBoundaryPending = false;
+
+	bool bOwnPathRowsReleased = false;
 
 	int32 NumPassed = 0;
 	int32 NumWarn = 0;

@@ -1,0 +1,1255 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MTFNativeTestSelfTests.h"
+
+#include "Misc/App.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/FeedbackContext.h"
+#include "Misc/ScopeExit.h"
+#include "ModularNativeTestHost.h"
+#include "ModularTestExecutor.h"
+#include "ModularTestRegistry.h"
+#include "ModularTestRunner.h"
+#include "ModularTestScheduler.h"
+#include "MTFAutomationTest.h"
+#include "MTFNativeTestIndex.h"
+#include "MTFScopedSuspendErrorCapture.h"
+#include "UObject/Package.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MTFNativeTestSelfTests)
+
+// Without the automation worker the engine macros declare no test instances, and nothing could host a row anyway.
+#if WITH_DEV_AUTOMATION_TESTS && WITH_AUTOMATION_WORKER
+
+// Dogfood: tests declared with the MTF_ macros, which a run of this plugin dispatches as hosted rows under their own paths.
+
+MTF_IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMTFNativeDogfoodSimpleTest, "MTFDogfood.Native.Simple", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FMTFNativeDogfoodSimpleTest::RunTest(const FString& Parameters)
+{
+	return TestTrue(TEXT("Ran"), true);
+}
+
+MTF_BEGIN_DEFINE_SPEC(FMTFNativeDogfoodSpec, "MTFDogfood.Native.Spec", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+MTF_END_DEFINE_SPEC(FMTFNativeDogfoodSpec)
+
+void FMTFNativeDogfoodSpec::Define()
+{
+	Describe(TEXT("Group"), [this]()
+	{
+		It(TEXT("Passes"), [this]()
+		{
+			TestTrue(TEXT("Ran"), true);
+		});
+	});
+}
+
+namespace UE::MTF::Tests::NativeDogfood
+{
+	int32 HooksBeforeAllCount = 0;
+	int32 HooksAfterAllCount = 0;
+}
+
+MTF_BEGIN_DEFINE_SPEC(FMTFNativeDogfoodHooksSpec, "MTFDogfood.Native.Hooks", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+MTF_END_DEFINE_SPEC(FMTFNativeDogfoodHooksSpec)
+
+void FMTFNativeDogfoodHooksSpec::Define()
+{
+	Describe(TEXT("Group"), [this]()
+	{
+		BeforeAll([this]()
+		{
+			// The counters outlive the run, so this pass starts them rather than adding to whatever a previous pass left.
+			UE::MTF::Tests::NativeDogfood::HooksBeforeAllCount = 0;
+			UE::MTF::Tests::NativeDogfood::HooksAfterAllCount = 0;
+
+			++UE::MTF::Tests::NativeDogfood::HooksBeforeAllCount;
+		});
+
+		It(TEXT("First"), [this]()
+		{
+			TestEqual(TEXT("BeforeAll ran once before the first It"), UE::MTF::Tests::NativeDogfood::HooksBeforeAllCount, 1);
+		});
+
+		It(TEXT("Second"), [this]()
+		{
+			TestEqual(TEXT("BeforeAll did not run again for the second It"), UE::MTF::Tests::NativeDogfood::HooksBeforeAllCount, 1);
+		});
+
+		AfterAll([this]()
+		{
+			++UE::MTF::Tests::NativeDogfood::HooksAfterAllCount;
+		});
+	});
+}
+
+// Dispatch is path-sorted ("Hooks." before "HooksO"), and the worker fires the leaving-section events before it dispatches this.
+MTF_IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMTFNativeDogfoodHooksObserverTest, "MTFDogfood.Native.HooksObserverByPathOrder", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FMTFNativeDogfoodHooksObserverTest::RunTest(const FString& Parameters)
+{
+	// A plain engine run can select this test without the hooks spec; then there is nothing to observe.
+	if (UE::MTF::Tests::NativeDogfood::HooksBeforeAllCount == 0 && UE::MTF::Tests::NativeDogfood::HooksAfterAllCount == 0)
+	{
+		AddInfo(TEXT("MTFDogfood.Native.Hooks did not run before this test."));
+		return true;
+	}
+
+	TestEqual(TEXT("BeforeAll ran once for the hosted spec"), UE::MTF::Tests::NativeDogfood::HooksBeforeAllCount, 1);
+	TestEqual(TEXT("AfterAll ran once for the hosted spec"), UE::MTF::Tests::NativeDogfood::HooksAfterAllCount, 1);
+
+	// A second pass (RunCount) must start from zero.
+	UE::MTF::Tests::NativeDogfood::HooksBeforeAllCount = 0;
+	UE::MTF::Tests::NativeDogfood::HooksAfterAllCount = 0;
+
+	return true;
+}
+
+namespace UE::MTF::Tests::NativeDogfood
+{
+	const TCHAR* const RefusedRowPath = TEXT("MTFDogfood.Native.RefusedRow.2Refused");
+
+	bool bRefuseRow = false;
+	bool bRowWasRefused = false;
+	int32 RefusedRowStartCount = 0;
+	int32 RefusedRowEndCount = 0;
+	FDelegateHandle RefusedRowStartHandle;
+	FDelegateHandle RefusedRowEndHandle;
+
+	void StopObservingRefusedRow()
+	{
+		FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+		Framework.OnTestStartEvent.Remove(RefusedRowStartHandle);
+		Framework.OnTestEndEvent.Remove(RefusedRowEndHandle);
+		RefusedRowStartHandle.Reset();
+		RefusedRowEndHandle.Reset();
+
+		bRefuseRow = false;
+		bRowWasRefused = false;
+	}
+
+	/** Refuses its environment while armed, so a run reaches its row without the engine ever beginning it. */
+	class FRefusingTestBase : public FAutomationTestBase
+	{
+	public:
+		FRefusingTestBase(const FString& InName, const bool bInComplexTask)
+			: FAutomationTestBase(InName, bInComplexTask)
+		{
+		}
+
+		virtual bool CanRunInEnvironment(const FString& TestParams, FString* OutReason, bool* OutWarn) const override
+		{
+			if (!bRefuseRow)
+			{
+				return true;
+			}
+
+			bRowWasRefused = true;
+
+			if (OutReason != nullptr)
+			{
+				*OutReason = TEXT("Refused on purpose by MTFDogfood.Native.RefusedRow.1Arm");
+			}
+
+			return false;
+		}
+	};
+}
+
+// Dispatch is path-sorted, so the arm, the refused row and the observer run in that order.
+MTF_IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMTFNativeDogfoodRefusedRowArmTest, "MTFDogfood.Native.RefusedRow.1Arm", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FMTFNativeDogfoodRefusedRowArmTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MTF::Tests::NativeDogfood;
+
+	StopObservingRefusedRow();
+	RefusedRowStartCount = 0;
+	RefusedRowEndCount = 0;
+
+	FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+	RefusedRowStartHandle = Framework.OnTestStartEvent.AddLambda([](FAutomationTestBase* StartedTest)
+	{
+		if (StartedTest != nullptr && StartedTest->GetTestFullName() == RefusedRowPath)
+		{
+			++RefusedRowStartCount;
+		}
+	});
+	RefusedRowEndHandle = Framework.OnTestEndEvent.AddLambda([](FAutomationTestBase* EndedTest)
+	{
+		if (EndedTest != nullptr && EndedTest->GetTestFullName() == RefusedRowPath)
+		{
+			++RefusedRowEndCount;
+		}
+	});
+
+	bRefuseRow = true;
+
+	return true;
+}
+
+MTF_IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FMTFNativeDogfoodRefusedRowTest, UE::MTF::Tests::NativeDogfood::FRefusingTestBase, "MTFDogfood.Native.RefusedRow.2Refused", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FMTFNativeDogfoodRefusedRowTest::RunTest(const FString& Parameters)
+{
+	return true;
+}
+
+MTF_IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMTFNativeDogfoodRefusedRowObserverTest, "MTFDogfood.Native.RefusedRow.3Observer", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FMTFNativeDogfoodRefusedRowObserverTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MTF::Tests::NativeDogfood;
+
+	const bool bArmed = RefusedRowStartHandle.IsValid();
+	const bool bRefused = bRowWasRefused;
+	const bool bRunOwnsRow = FAutomationTestFramework::Get().FindExecutorFor(RefusedRowPath).IsValid();
+	const int32 StartCount = RefusedRowStartCount;
+	const int32 EndCount = RefusedRowEndCount;
+
+	StopObservingRefusedRow();
+
+	// A plain engine run refuses the row itself, and a run selecting part of the trio never armed it or never registered the row.
+	if (!bArmed || !bRunOwnsRow)
+	{
+		AddInfo(TEXT("MTFDogfood.Native.RefusedRow.2Refused was not dispatched as a hosted row before this test."));
+		return true;
+	}
+
+	// A run filters its rows at registration, so a row it owns was dispatched and its environment check had to refuse it.
+	TestTrue(TEXT("The hosted row was refused by its environment check"), bRefused);
+
+	// The engine never began the row, so its listeners can learn of it only from the executor's own pair.
+	TestEqual(TEXT("Listeners saw the refused row start once"), StartCount, 1);
+	TestEqual(TEXT("Listeners saw the refused row end once"), EndCount, 1);
+
+	return true;
+}
+
+MTF_IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMTFNativeDogfoodTaggedTest, "MTFDogfood.Native.Tagged", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter, "[MTFNativeTagProbe]")
+
+bool FMTFNativeDogfoodTaggedTest::RunTest(const FString& Parameters)
+{
+	return true;
+}
+
+// The engine judges a hosted test, so its expected-error rule absorbs this line through the whole executor path.
+MTF_IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMTFNativeDogfoodExpectedLogErrorTest, "MTFDogfood.Native.ExpectedLogError", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FMTFNativeDogfoodExpectedLogErrorTest::RunTest(const FString& Parameters)
+{
+	AddExpectedError(TEXT("MTFDogfoodExpectedLogError"), EAutomationExpectedErrorFlags::Contains, 1);
+	UE_LOGF(LogTemp, Error, "MTFDogfoodExpectedLogError: logged on purpose");
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMTFNativeDogfoodLegacyTest, "MTFDogfood.Native.Legacy", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FMTFNativeDogfoodLegacyTest::RunTest(const FString& Parameters)
+{
+	return TestTrue(TEXT("Ran"), true);
+}
+
+// Plain engine tests the host spec drives directly; never discovered, and inert unless armed.
+namespace UE::MTF::Tests::NativeHostFixtures
+{
+	bool bArmed = false;
+	bool bCommandRan = false;
+	bool bSawItselfCurrent = false;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMTFNativeHostFixtureReturnsFalseTest, "MTFFixture.NativeHost.ReturnsFalse", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FMTFNativeHostFixtureReturnsFalseTest::RunTest(const FString& Parameters)
+{
+	return !UE::MTF::Tests::NativeHostFixtures::bArmed;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMTFNativeHostFixtureExpectedErrorTwiceTest, "MTFFixture.NativeHost.ExpectedErrorTwice", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FMTFNativeHostFixtureExpectedErrorTwiceTest::RunTest(const FString& Parameters)
+{
+	if (!UE::MTF::Tests::NativeHostFixtures::bArmed)
+	{
+		return true;
+	}
+
+	AddExpectedError(TEXT("MTFFixtureExpected"), EAutomationExpectedErrorFlags::Contains, 1);
+	AddError(TEXT("MTFFixtureExpected first"));
+	AddError(TEXT("MTFFixtureExpected second"));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMTFNativeHostFixtureQueuesLatentCommandTest, "MTFFixture.NativeHost.QueuesLatentCommand", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FMTFNativeHostFixtureQueuesLatentCommandTest::RunTest(const FString& Parameters)
+{
+	if (!UE::MTF::Tests::NativeHostFixtures::bArmed)
+	{
+		return true;
+	}
+
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([]()
+	{
+		UE::MTF::Tests::NativeHostFixtures::bCommandRan = true;
+		return true;
+	}));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMTFNativeHostFixtureRecordsCurrentTest, "MTFFixture.NativeHost.RecordsCurrentTest", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FMTFNativeHostFixtureRecordsCurrentTest::RunTest(const FString& Parameters)
+{
+	if (UE::MTF::Tests::NativeHostFixtures::bArmed)
+	{
+		UE::MTF::Tests::NativeHostFixtures::bSawItselfCurrent = FAutomationTestFramework::Get().GetCurrentTest() == this;
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMTFNativeHostFixtureNeverFinishesTest, "MTFFixture.NativeHost.NeverFinishes", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FMTFNativeHostFixtureNeverFinishesTest::RunTest(const FString& Parameters)
+{
+	if (!UE::MTF::Tests::NativeHostFixtures::bArmed)
+	{
+		return true;
+	}
+
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([]()
+	{
+		return false;
+	}));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMTFNativeHostFixtureExpectsErrorsNeverFinishesTest, "MTFFixture.NativeHost.ExpectsErrorsNeverFinishes", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FMTFNativeHostFixtureExpectsErrorsNeverFinishesTest::RunTest(const FString& Parameters)
+{
+	if (!UE::MTF::Tests::NativeHostFixtures::bArmed)
+	{
+		return true;
+	}
+
+	AddExpectedError(TEXT("never ran"), EAutomationExpectedErrorFlags::Contains, 0);
+
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([]()
+	{
+		return false;
+	}));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMTFNativeHostFixtureRecordsTelemetryTest, "MTFFixture.NativeHost.RecordsTelemetry", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FMTFNativeHostFixtureRecordsTelemetryTest::RunTest(const FString& Parameters)
+{
+	if (UE::MTF::Tests::NativeHostFixtures::bArmed)
+	{
+		AddTelemetryData(TEXT("MTFFixtureTelemetry"), 42.0, TEXT("MTFFixtureContext"));
+		AddAnalyticsItem(TEXT("MTFFixtureAnalytics"));
+	}
+
+	return true;
+}
+
+BEGIN_DEFINE_SPEC(FMTFNativeHostFixtureSpec, "MTFFixture.NativeHost.Spec", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+END_DEFINE_SPEC(FMTFNativeHostFixtureSpec)
+
+void FMTFNativeHostFixtureSpec::Define()
+{
+	Describe(TEXT("Group"), [this]()
+	{
+		It(TEXT("First"), [this]()
+		{
+			TestTrue(TEXT("Ran"), true);
+		});
+
+		It(TEXT("Second"), [this]()
+		{
+			TestTrue(TEXT("Ran"), true);
+		});
+	});
+}
+
+namespace UE::MTF::Tests::NativeHostFixtures
+{
+	const FName RunnerModule("ModularTestRunner");
+
+	/** A throwaway engine test for Its that need one of their own; it is in the engine's list only while it lives. */
+	class FProbeTest : public FAutomationTestBase
+	{
+	public:
+		explicit FProbeTest(const TCHAR* InName, uint32 InRequiredDeviceNum = 1, EAutomationTestFlags InFlags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+			: FAutomationTestBase(InName, false)
+			, RequiredDeviceNum(InRequiredDeviceNum)
+			, Flags(InFlags)
+		{
+		}
+
+		virtual ~FProbeTest() override
+		{
+			FAutomationTestFramework::Get().UnregisterAutomationTest(TestName);
+		}
+
+		virtual EAutomationTestFlags GetTestFlags() const override
+		{
+			return Flags;
+		}
+
+		virtual FString GetBeautifiedTestName() const override
+		{
+			return FString::Printf(TEXT("MTFProbe.%ls"), *TestName);
+		}
+
+		virtual uint32 GetRequiredDeviceNum() const override
+		{
+			return RequiredDeviceNum;
+		}
+
+	protected:
+		virtual void GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const override
+		{
+			OutBeautifiedNames.Add(GetBeautifiedTestName());
+			OutTestCommands.Add(FString());
+		}
+
+		virtual bool RunTest(const FString& Parameters) override
+		{
+			return true;
+		}
+
+	private:
+		uint32 RequiredDeviceNum = 1;
+		EAutomationTestFlags Flags = EAutomationTestFlags::None;
+	};
+
+	/** A two-row complex test whose environment check refuses one row by its parameter. */
+	class FEnvironmentProbeTest : public FAutomationTestBase
+	{
+	public:
+		explicit FEnvironmentProbeTest(const TCHAR* InName)
+			: FAutomationTestBase(InName, true)
+		{
+		}
+
+		virtual ~FEnvironmentProbeTest() override
+		{
+			FAutomationTestFramework::Get().UnregisterAutomationTest(TestName);
+		}
+
+		virtual EAutomationTestFlags GetTestFlags() const override
+		{
+			return EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter;
+		}
+
+		virtual FString GetBeautifiedTestName() const override
+		{
+			return TEXT("MTFProbe.Environment");
+		}
+
+		virtual uint32 GetRequiredDeviceNum() const override
+		{
+			return 1;
+		}
+
+		virtual bool CanRunInEnvironment(const FString& TestParams, FString* OutReason, bool* OutWarn) const override
+		{
+			if (TestParams != TEXT("Refused"))
+			{
+				return true;
+			}
+
+			if (OutReason != nullptr)
+			{
+				*OutReason = TEXT("MTFProbeRefused");
+			}
+
+			return false;
+		}
+
+	protected:
+		virtual void GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const override
+		{
+			OutBeautifiedNames.Add(TEXT("Allowed"));
+			OutTestCommands.Add(TEXT("Allowed"));
+
+			OutBeautifiedNames.Add(TEXT("Refused"));
+			OutTestCommands.Add(TEXT("Refused"));
+		}
+
+		virtual bool RunTest(const FString& Parameters) override
+		{
+			return true;
+		}
+	};
+
+	UModularNativeTestHost* MakeHost(FAutomationTestBase& Test)
+	{
+		UModularNativeTestHost* Host = NewObject<UModularNativeTestHost>(GetTransientPackage());
+		Host->Bind(Test, RunnerModule);
+
+		return Host;
+	}
+
+	FString GetOnlyRowPath(UModularNativeTestHost& Host)
+	{
+		TArray<FString> RowPaths;
+		Host.EnumerateRowPaths(RowPaths);
+
+		return RowPaths.IsEmpty() ? FString() : RowPaths[0];
+	}
+
+	// MTF's own capture is suspended so the engine alone judges the row, as for a dispatched one.
+	void RunOnlyRow(UModularNativeTestHost& Host)
+	{
+		constexpr int32 MaxPumps = 16;
+		[[maybe_unused]] FMTFScopedSuspendErrorCapture Suspend;
+		bArmed = true;
+
+		Host.RunRow(GetOnlyRowPath(Host), nullptr);
+		for (int32 Pump = 0; Pump < MaxPumps && !Host.IsTestComplete(); ++Pump)
+		{
+		}
+
+		// A row that did not finish must not stay begun into the next It, where it would only show up as a refusal.
+		Host.AbandonRow();
+		bArmed = false;
+	}
+
+	bool HasErrorContaining(const UModularTest& Test, const TCHAR* Text)
+	{
+		return Test.GetExecutionInfo().GetEntries().ContainsByPredicate([Text](const FAutomationExecutionEntry& Entry)
+		{
+			return Entry.Event.Type == EAutomationEventType::Error && Entry.Event.Message.Contains(Text);
+		});
+	}
+
+	bool HasIndexEntryNamed(const TArray<UE::MTF::FNativeTestEntry>& Entries, const FString& BeautifiedName)
+	{
+		return Entries.ContainsByPredicate([&BeautifiedName](const UE::MTF::FNativeTestEntry& Entry)
+		{
+			return Entry.Test != nullptr && Entry.Test->GetBeautifiedTestName() == BeautifiedName && Entry.OwningModule == RunnerModule;
+		});
+	}
+
+	bool HasNativeTestNamed(const FModularTestRegistration& Registration, const FString& BeautifiedName)
+	{
+		return Registration.NativeTests.ContainsByPredicate([&BeautifiedName](const FRegisteredNativeTest& Entry)
+		{
+			return Entry.Test != nullptr && Entry.Test->GetBeautifiedTestName() == BeautifiedName;
+		});
+	}
+
+	bool HasNativeTestStartingWith(const FModularTestRegistration& Registration, const FString& Prefix)
+	{
+		return Registration.NativeTests.ContainsByPredicate([&Prefix](const FRegisteredNativeTest& Entry)
+		{
+			return Entry.Test != nullptr && Entry.Test->GetBeautifiedTestName().StartsWith(Prefix);
+		});
+	}
+
+	const FAutomationTestInfo* FindListedRow(const TArray<FAutomationTestInfo>& Rows, const FString& Path)
+	{
+		return Rows.FindByPredicate([&Path](const FAutomationTestInfo& Row)
+		{
+			return Row.GetFullTestPath() == Path;
+		});
+	}
+
+	FAutomationTestBase& GetReturnsFalse()
+	{
+		return FMTFNativeHostFixtureReturnsFalseTestAutomationTestInstance;
+	}
+
+	FAutomationTestBase& GetExpectedErrorTwice()
+	{
+		return FMTFNativeHostFixtureExpectedErrorTwiceTestAutomationTestInstance;
+	}
+
+	FAutomationTestBase& GetQueuesLatentCommand()
+	{
+		return FMTFNativeHostFixtureQueuesLatentCommandTestAutomationTestInstance;
+	}
+
+	FAutomationTestBase& GetRecordsCurrentTest()
+	{
+		return FMTFNativeHostFixtureRecordsCurrentTestAutomationTestInstance;
+	}
+
+	FAutomationTestBase& GetNeverFinishes()
+	{
+		return FMTFNativeHostFixtureNeverFinishesTestAutomationTestInstance;
+	}
+
+	FAutomationTestBase& GetSpec()
+	{
+		return FMTFNativeHostFixtureSpecAutomationSpecInstance;
+	}
+
+	FAutomationTestBase& GetRecordsTelemetry()
+	{
+		return FMTFNativeHostFixtureRecordsTelemetryTestAutomationTestInstance;
+	}
+
+	FAutomationTestBase& GetExpectsErrorsNeverFinishes()
+	{
+		return FMTFNativeHostFixtureExpectsErrorsNeverFinishesTestAutomationTestInstance;
+	}
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS && WITH_AUTOMATION_WORKER
+
+#if WITH_TESTS
+
+void UMTFNativeTestIndex_Spec::Define()
+{
+#if WITH_DEV_AUTOMATION_TESTS && WITH_AUTOMATION_WORKER
+	using namespace UE::MTF;
+	using namespace UE::MTF::Tests::NativeHostFixtures;
+
+	Describe(TEXT("FNativeTestIndex"), [this]()
+	{
+		It(TEXT("indexes MTF_ simple and spec tests under the declaring module"), [this]()
+		{
+			const TArray<FNativeTestEntry> Entries = FNativeTestIndex::Get().GetEntriesForModules({ RunnerModule });
+
+			TEST_ASSERT_TRUE(TEXT("The MTF_ simple test is indexed under ModularTestRunner"), HasIndexEntryNamed(Entries, TEXT("MTFDogfood.Native.Simple")));
+			TEST_ASSERT_TRUE(TEXT("The MTF_ spec is indexed under ModularTestRunner"), HasIndexEntryNamed(Entries, TEXT("MTFDogfood.Native.Spec")));
+		});
+
+		It(TEXT("does not index a legacy-registered test"), [this]()
+		{
+			const TArray<FNativeTestEntry> Entries = FNativeTestIndex::Get().GetEntriesForModules({ RunnerModule });
+
+			TEST_ASSERT_FALSE(TEXT("The IMPLEMENT_SIMPLE test is not indexed"), HasIndexEntryNamed(Entries, TEXT("MTFDogfood.Native.Legacy")));
+		});
+
+		It(TEXT("removes an entry when its registration ends"), [this]()
+		{
+			FNativeTestIndex& Index = FNativeTestIndex::Get();
+			FProbeTest Probe(TEXT("FMTFNativeTestIndexProbeTest"));
+
+			int32 RemovedCount = 0;
+			const FDelegateHandle RemovedHandle = Index.OnTestRemoved().AddLambda([&RemovedCount]()
+			{
+				++RemovedCount;
+			});
+
+			{
+				const FNativeTestRegistration Registration(Probe, TEXT("ModularTestRunner"));
+				TEST_ASSERT_TRUE(TEXT("Indexed while registered"), Index.Contains(Probe));
+				TEST_ASSERT_EQUAL_INT(TEXT("Adding notifies nobody"), RemovedCount, 0);
+			}
+
+			TEST_ASSERT_FALSE(TEXT("Gone once the registration ends"), Index.Contains(Probe));
+			TEST_ASSERT_EQUAL_INT(TEXT("One notification for the removal"), RemovedCount, 1);
+
+			Index.OnTestRemoved().Remove(RemovedHandle);
+		});
+
+		It(TEXT("ported tests stay in the engine list"), [this]()
+		{
+			TEST_ASSERT_TRUE(TEXT("The MTF_ simple test is still a registered engine test"), FAutomationTestFramework::Get().ContainsTest(TEXT("FMTFNativeDogfoodSimpleTest")));
+		});
+	});
+#endif
+}
+
+void UMTFNativeTestHost_Spec::Define()
+{
+#if WITH_DEV_AUTOMATION_TESTS && WITH_AUTOMATION_WORKER
+	using namespace UE::MTF::Tests::NativeHostFixtures;
+
+	Describe(TEXT("UModularNativeTestHost"), [this]()
+	{
+		It(TEXT("a false return with no error fails the row"), [this]()
+		{
+			UModularNativeTestHost* Host = MakeHost(GetReturnsFalse());
+			RunOnlyRow(*Host);
+
+			TEST_ASSERT_TRUE(TEXT("The row failed"), Host->HasErrors());
+			TEST_ASSERT_TRUE(TEXT("The failure says the test returned false"), HasErrorContaining(*Host, TEXT("returned false")));
+		});
+
+		It(TEXT("an exact-count expected error seen twice fails the row"), [this]()
+		{
+			UModularNativeTestHost* Host = MakeHost(GetExpectedErrorTwice());
+			RunOnlyRow(*Host);
+
+			TEST_ASSERT_TRUE(TEXT("Two matches for an exactly-once expectation fail the row"), Host->HasErrors());
+			TEST_ASSERT_TRUE(TEXT("The failure is the expectation's count"), HasErrorContaining(*Host, TEXT("found 2 time(s)")));
+			TEST_ASSERT_FALSE(TEXT("The failure is the engine's verdict, not a refused start"), HasErrorContaining(*Host, TEXT("refused")));
+			TEST_ASSERT_FALSE(TEXT("The row ended"), FAutomationTestFramework::Get().IsHostedTestActive());
+		});
+
+		It(TEXT("a queued latent command runs before the row ends"), [this]()
+		{
+			bCommandRan = false;
+			UModularNativeTestHost* Host = MakeHost(GetQueuesLatentCommand());
+			RunOnlyRow(*Host);
+
+			TEST_ASSERT_TRUE(TEXT("The command ran"), bCommandRan);
+			TEST_ASSERT_FALSE(TEXT("The row passed"), Host->HasErrors());
+		});
+
+		It(TEXT("the dispatched test is the framework's current test"), [this]()
+		{
+			bSawItselfCurrent = false;
+			UModularNativeTestHost* Host = MakeHost(GetRecordsCurrentTest());
+			RunOnlyRow(*Host);
+
+			TEST_ASSERT_TRUE(TEXT("The fixture saw itself as the current test"), bSawItselfCurrent);
+			TEST_ASSERT_TRUE(TEXT("No current test once the row ended"), FAutomationTestFramework::Get().GetCurrentTest() == nullptr);
+			TEST_ASSERT_FALSE(TEXT("No hosted test once the row ended"), FAutomationTestFramework::Get().IsHostedTestActive());
+		});
+
+		It(TEXT("abandoning a running row ends it and restores GWarn"), [this]()
+		{
+			constexpr int32 MaxPumps = 16;
+			FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+			FFeedbackContext* const WarnBefore = GWarn;
+			UModularNativeTestHost* Host = MakeHost(GetNeverFinishes());
+
+			{
+				[[maybe_unused]] FMTFScopedSuspendErrorCapture Suspend;
+				bArmed = true;
+
+				// A failed assertion returns early; the row must still end and the fixture disarm.
+				ON_SCOPE_EXIT
+				{
+					Host->AbandonRow();
+					bArmed = false;
+				};
+
+				Host->RunRow(GetOnlyRowPath(*Host), nullptr);
+				for (int32 Pump = 0; Pump < MaxPumps; ++Pump)
+				{
+					Host->IsTestComplete();
+				}
+
+				TEST_ASSERT_TRUE(TEXT("Still running before the abandon"), Framework.IsHostedTestActive());
+			}
+
+			TEST_ASSERT_FALSE(TEXT("The abandon ended the hosted test"), Framework.IsHostedTestActive());
+			TEST_ASSERT_TRUE(TEXT("GWarn is restored"), GWarn == WarnBefore);
+
+			Host->AbandonRow();
+
+			TEST_ASSERT_FALSE(TEXT("A second abandon changes nothing"), Framework.IsHostedTestActive());
+			TEST_ASSERT_TRUE(TEXT("GWarn is still restored"), GWarn == WarnBefore);
+		});
+
+		It(TEXT("a row abandoned with latent commands still queued fails"), [this]()
+		{
+			constexpr int32 MaxPumps = 4;
+			UModularNativeTestHost* Host = MakeHost(GetNeverFinishes());
+
+			{
+				[[maybe_unused]] FMTFScopedSuspendErrorCapture Suspend;
+				bArmed = true;
+
+				ON_SCOPE_EXIT
+				{
+					bArmed = false;
+				};
+
+				Host->RunRow(GetOnlyRowPath(*Host), nullptr);
+				for (int32 Pump = 0; Pump < MaxPumps; ++Pump)
+				{
+					Host->IsTestComplete();
+				}
+
+				Host->AbandonRow();
+			}
+
+			TEST_ASSERT_TRUE(TEXT("The abandoned row failed"), Host->HasErrors());
+			TEST_ASSERT_TRUE(TEXT("The failure says queued commands never ran"), HasErrorContaining(*Host, TEXT("latent command")));
+		});
+
+		It(TEXT("an expected-error pattern cannot absorb the failure for commands that never ran"), [this]()
+		{
+			constexpr int32 MaxPumps = 4;
+			UModularNativeTestHost* Host = MakeHost(GetExpectsErrorsNeverFinishes());
+
+			{
+				[[maybe_unused]] FMTFScopedSuspendErrorCapture Suspend;
+				bArmed = true;
+
+				ON_SCOPE_EXIT
+				{
+					bArmed = false;
+				};
+
+				Host->RunRow(GetOnlyRowPath(*Host), nullptr);
+				for (int32 Pump = 0; Pump < MaxPumps; ++Pump)
+				{
+					Host->IsTestComplete();
+				}
+
+				Host->AbandonRow();
+			}
+
+			TEST_ASSERT_TRUE(TEXT("The abandoned row still failed"), Host->HasErrors());
+			TEST_ASSERT_TRUE(TEXT("The pattern took the message, so the failure is the engine's verdict"), HasErrorContaining(*Host, TEXT("returned false")));
+			TEST_ASSERT_FALSE(TEXT("The failure is not a refused start"), HasErrorContaining(*Host, TEXT("refused")));
+		});
+
+		It(TEXT("a row the engine began reports it once, and a skipped row never does"), [this]()
+		{
+			UModularNativeTestHost* Host = MakeHost(GetRecordsTelemetry());
+			RunOnlyRow(*Host);
+
+			TEST_ASSERT_TRUE(TEXT("The engine began the row that ran"), Host->ConsumeEngineBeganRow());
+			TEST_ASSERT_FALSE(TEXT("Reading it clears it, so one row reports once"), Host->ConsumeEngineBeganRow());
+
+			FEnvironmentProbeTest Probe(TEXT("FMTFNativeHostBeganRowProbeTest"));
+			UModularNativeTestHost* SkippedHost = MakeHost(Probe);
+
+			[[maybe_unused]] FMTFScopedSuspendErrorCapture Suspend;
+			ON_SCOPE_EXIT
+			{
+				SkippedHost->AbandonRow();
+			};
+
+			SkippedHost->RunRow(TEXT("MTFProbe.Environment.Refused"), nullptr);
+
+			TEST_ASSERT_TRUE(TEXT("The skipped row asked to be skipped"), SkippedHost->IsSkipRequested());
+			TEST_ASSERT_FALSE(TEXT("The engine never began it, so its listeners need the executor's own events"), SkippedHost->ConsumeEngineBeganRow());
+		});
+
+		It(TEXT("the row keeps the test's telemetry and analytics"), [this]()
+		{
+			UModularNativeTestHost* Host = MakeHost(GetRecordsTelemetry());
+			RunOnlyRow(*Host);
+
+			const FAutomationTestExecutionInfo& Info = Host->GetExecutionInfo();
+			const bool bHasTelemetry = Info.TelemetryItems.ContainsByPredicate([](const FAutomationTelemetryData& Item)
+			{
+				return Item.DataPoint == TEXT("MTFFixtureTelemetry") && Item.Measurement == 42.0 && Item.Context == TEXT("MTFFixtureContext");
+			});
+
+			TEST_ASSERT_TRUE(TEXT("The telemetry point reached the row"), bHasTelemetry);
+			TEST_ASSERT_TRUE(TEXT("The analytics item reached the row"), Info.AnalyticsItems.Contains(TEXT("MTFFixtureAnalytics")));
+		});
+
+		It(TEXT("a row its test refuses in this environment is skipped without starting"), [this]()
+		{
+			FEnvironmentProbeTest Probe(TEXT("FMTFNativeHostEnvironmentProbeTest"));
+			UModularNativeTestHost* Host = MakeHost(Probe);
+
+			TArray<FString> RowPaths;
+			Host->EnumerateRowPaths(RowPaths);
+			TEST_REQUIRE_TRUE(TEXT("The probe lists its refused row"), RowPaths.Contains(TEXT("MTFProbe.Environment.Refused")));
+
+			FString ClassReason;
+			TEST_ASSERT_FALSE(TEXT("The test as a whole may run here"), Host->ShouldSkip(ClassReason));
+
+			[[maybe_unused]] FMTFScopedSuspendErrorCapture Suspend;
+			ON_SCOPE_EXIT
+			{
+				Host->AbandonRow();
+			};
+
+			Host->RunRow(TEXT("MTFProbe.Environment.Refused"), nullptr);
+
+			TEST_ASSERT_FALSE(TEXT("The engine never began the refused row"), FAutomationTestFramework::Get().IsHostedTestActive());
+			TEST_ASSERT_TRUE(TEXT("The row asked to be skipped"), Host->IsSkipRequested());
+			TEST_ASSERT_TRUE(TEXT("The skip carries the test's own reason"), Host->GetSkipReason().Contains(TEXT("MTFProbeRefused")));
+		});
+
+		It(TEXT("spec rows carry their legacy paths"), [this]()
+		{
+			FAutomationTestBase& Fixture = GetSpec();
+			UModularNativeTestHost* Host = MakeHost(Fixture);
+
+			TArray<FString> RowPaths;
+			Host->EnumerateRowPaths(RowPaths);
+
+			TArray<FAutomationTestInfo> EngineInfos;
+			Fixture.GenerateTestNames(EngineInfos);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("One row per It"), RowPaths.Num(), 2);
+			TEST_ASSERT_EQUAL_INT(TEXT("As many rows as the engine lists"), RowPaths.Num(), EngineInfos.Num());
+
+			for (int32 Index = 0; Index < FMath::Min(RowPaths.Num(), EngineInfos.Num()); ++Index)
+			{
+				TEST_ASSERT_EQUAL_STRING(TEXT("Row path is the engine's full path"), RowPaths[Index], EngineInfos[Index].GetFullTestPath());
+			}
+		});
+
+		It(TEXT("a multi-device test is skipped with a reason"), [this]()
+		{
+			FProbeTest Probe(TEXT("FMTFNativeHostMultiDeviceProbeTest"), 2);
+			UModularNativeTestHost* Host = MakeHost(Probe);
+
+			FString Reason;
+			const bool bSkipped = Host->ShouldSkip(Reason);
+
+			TEST_ASSERT_TRUE(TEXT("A hosted row cannot provide the devices"), bSkipped);
+			TEST_ASSERT_TRUE(TEXT("The reason names the device count"), Reason.Contains(TEXT("2 devices")));
+		});
+
+		It(TEXT("a test naming only features the process lacks cannot run"), [this]()
+		{
+			const FString Reason = UModularNativeTestHost::GetUnavailableFeatureReason(EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI, EAutomationTestFlags::RequiresUser);
+
+			TEST_ASSERT_TRUE(TEXT("The reason names the missing feature"), Reason.Contains(TEXT("NonNullRHI")));
+			TEST_ASSERT_FALSE(TEXT("The reason leaves out a feature the test never named"), Reason.Contains(TEXT("RequiresUser")));
+		});
+
+		It(TEXT("a test naming two features runs when either is available, as the engine lists it"), [this]()
+		{
+			const FString Reason = UModularNativeTestHost::GetUnavailableFeatureReason(EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::RequiresUser, EAutomationTestFlags::NonNullRHI);
+
+			TEST_ASSERT_TRUE(TEXT("One available feature is enough"), Reason.IsEmpty());
+		});
+
+		It(TEXT("a test naming no feature runs where none is available"), [this]()
+		{
+			const FString Reason = UModularNativeTestHost::GetUnavailableFeatureReason(EAutomationTestFlags::EngineFilter, EAutomationTestFlags::None);
+
+			TEST_ASSERT_TRUE(TEXT("Nothing is missing"), Reason.IsEmpty());
+		});
+
+		It(TEXT("a test that requires a user is skipped exactly when nobody is attending"), [this]()
+		{
+			FProbeTest Probe(TEXT("FMTFNativeHostRequiresUserProbeTest"), 1, EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::RequiresUser);
+			UModularNativeTestHost* Host = MakeHost(Probe);
+
+			FString Reason;
+			const bool bSkipped = Host->ShouldSkip(Reason);
+
+			TEST_ASSERT_TRUE(TEXT("Skipped only in an unattended process"), bSkipped == FApp::IsUnattended());
+			TEST_ASSERT_TRUE(TEXT("A skip names the feature"), !bSkipped || Reason.Contains(TEXT("RequiresUser")));
+		});
+
+		It(TEXT("a test that runs only in a program is skipped rather than run anywhere"), [this]()
+		{
+			FProbeTest Probe(TEXT("FMTFNativeHostProgramOnlyProbeTest"), 1, EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter);
+			UModularNativeTestHost* Host = MakeHost(Probe);
+
+			FString Reason;
+			const bool bSkipped = Host->ShouldSkip(Reason);
+
+			TEST_ASSERT_TRUE(TEXT("No modular test host is a program"), bSkipped);
+			TEST_ASSERT_TRUE(TEXT("The reason names the program restriction"), Reason.Contains(TEXT("program")));
+		});
+
+		It(TEXT("a test whose name another test holds fails its row rather than report the other test's result"), [this]()
+		{
+			FProbeTest NameHolder(TEXT("FMTFNativeHostSharedNameProbeTest"));
+
+			AddExpectedError(TEXT("Failed to register test"), EAutomationExpectedErrorFlags::Contains, 1, false);
+			FProbeTest Rejected(TEXT("FMTFNativeHostSharedNameProbeTest"));
+
+			UModularNativeTestHost* Host = MakeHost(Rejected);
+			RunOnlyRow(*Host);
+
+			TEST_ASSERT_TRUE(TEXT("The row failed"), Host->HasErrors());
+			TEST_ASSERT_TRUE(TEXT("The failure names the shared registration"), HasErrorContaining(*Host, TEXT("Another test is registered")));
+			TEST_ASSERT_FALSE(TEXT("The other test's run was ended"), FAutomationTestFramework::Get().IsHostedTestActive());
+		});
+
+		It(TEXT("the framework refuses to begin a test that is not registered"), [this]()
+		{
+			FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+			AddExpectedError(TEXT("is not registered"), EAutomationExpectedErrorFlags::Contains, 1, false);
+
+			const bool bBegan = Framework.BeginHostedTest(TEXT("FMTFNoSuchHostedTest"), TEXT("MTFProbe.NoSuchHostedTest"));
+
+			TEST_ASSERT_FALSE(TEXT("BeginHostedTest refuses"), bBegan);
+			TEST_ASSERT_FALSE(TEXT("Nothing was begun"), Framework.IsHostedTestActive());
+			TEST_ASSERT_TRUE(TEXT("No test was made current"), Framework.GetCurrentTest() == nullptr);
+		});
+	});
+#endif
+}
+
+void UMTFNativeDiscovery_Spec::Define()
+{
+#if WITH_DEV_AUTOMATION_TESTS && WITH_AUTOMATION_WORKER
+	using namespace UE::MTF;
+	using namespace UE::MTF::Tests::NativeHostFixtures;
+
+	Describe(TEXT("FindDuplicateRowPaths"), [this]()
+	{
+		It(TEXT("reports a path two different tests claim"), [this]()
+		{
+			const UObject* First = NewObject<UModularNativeTestHost>(GetTransientPackage());
+			const UObject* Second = NewObject<UModularNativeTestHost>(GetTransientPackage());
+			const TArray<TPair<FString, const UObject*>> Rows = { { TEXT("A.Shared"), First }, { TEXT("A.Only"), First }, { TEXT("A.Shared"), Second } };
+
+			const TArray<FString> Duplicates = FModularTestRunner::FindDuplicateRowPaths(Rows);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("One duplicate"), Duplicates.Num(), 1);
+			TEST_ASSERT_TRUE(TEXT("The shared path is reported"), Duplicates.Contains(TEXT("A.Shared")));
+		});
+
+		It(TEXT("ignores a path one test lists twice"), [this]()
+		{
+			const UObject* Only = NewObject<UModularNativeTestHost>(GetTransientPackage());
+			const TArray<TPair<FString, const UObject*>> Rows = { { TEXT("A.Same"), Only }, { TEXT("A.Same"), Only }, { TEXT("A.Other"), Only } };
+
+			TEST_ASSERT_EQUAL_INT(TEXT("No duplicate"), FModularTestRunner::FindDuplicateRowPaths(Rows).Num(), 0);
+		});
+	});
+
+	Describe(TEXT("Discovery"), [this]()
+	{
+		It(TEXT("registers the companion's MTF_ tests as native tests and nothing else"), [this]()
+		{
+			const FModularTestRegistration* Registration = FModularTestRegistry::Get().FindRegistration(TEXT("ModularTestFramework"));
+			TEST_REQUIRE_TRUE(TEXT("The framework's own registration exists"), Registration != nullptr);
+
+			TEST_ASSERT_TRUE(TEXT("The MTF_ simple test is registered"), HasNativeTestNamed(*Registration, TEXT("MTFDogfood.Native.Simple")));
+			TEST_ASSERT_TRUE(TEXT("The MTF_ spec is registered"), HasNativeTestNamed(*Registration, TEXT("MTFDogfood.Native.Spec")));
+			TEST_ASSERT_FALSE(TEXT("The legacy test is not registered"), HasNativeTestNamed(*Registration, TEXT("MTFDogfood.Native.Legacy")));
+			TEST_ASSERT_FALSE(TEXT("No host fixture is registered"), HasNativeTestStartingWith(*Registration, TEXT("MTFFixture.")));
+
+			const bool bHostClassRegistered = Registration->TestClasses.ContainsByPredicate([](const FRegisteredTestClass& Entry)
+			{
+				return Entry.TestClass.IsValid() && Entry.TestClass->IsChildOf(UModularNativeTestHost::StaticClass());
+			});
+			TEST_ASSERT_TRUE(TEXT("Class discovery ran for the companion"), !Registration->TestClasses.IsEmpty());
+			TEST_ASSERT_FALSE(TEXT("The host class is not discovered as a test"), bHostClassRegistered);
+		});
+
+		It(TEXT("a test leaving the index leaves the registry and unbinds its hosts"), [this]()
+		{
+			const TCHAR* const ProbeParent = TEXT("MTFNativeDiscoveryProbeParent");
+			const TCHAR* const ProbeCompanion = TEXT("MTFNativeDiscoveryProbeCompanion");
+			FModularTestRegistry& Registry = FModularTestRegistry::Get();
+			FProbeTest Probe(TEXT("FMTFNativeDiscoveryProbeTest"));
+			UModularNativeTestHost* Host = NewObject<UModularNativeTestHost>(GetTransientPackage());
+
+			// A failed assertion returns early; the probe companion must still leave the live registry.
+			ON_SCOPE_EXIT
+			{
+				Registry.RemoveCompanion(ProbeCompanion);
+			};
+
+			{
+				const FNativeTestRegistration Registration(Probe, TEXT("ModularTestRunner"));
+				Registry.AddDiscoveredNativeTest(ProbeParent, ProbeCompanion, Probe, RunnerModule);
+				Host->Bind(Probe, RunnerModule);
+
+				TEST_ASSERT_TRUE(TEXT("Registered while indexed"), Registry.FindRegistration(ProbeParent) != nullptr);
+				TEST_ASSERT_TRUE(TEXT("The host is bound while indexed"), Host->GetNativeTest() == &Probe);
+			}
+
+			TEST_ASSERT_TRUE(TEXT("The registry dropped the test"), Registry.FindRegistration(ProbeParent) == nullptr);
+			TEST_ASSERT_TRUE(TEXT("The host no longer points at the test"), Host->GetNativeTest() == nullptr);
+		});
+
+		It(TEXT("a parent sharing a companion gets the native tests only the owner discovered"), [this]()
+		{
+			const TCHAR* const OwnerParent = TEXT("MTFNativeMirrorOwnerParent");
+			const TCHAR* const ClaimantParent = TEXT("MTFNativeMirrorClaimantParent");
+			const TCHAR* const SharedCompanion = TEXT("MTFNativeMirrorCompanion");
+			FModularTestRegistry& Registry = FModularTestRegistry::Get();
+			FProbeTest Probe(TEXT("FMTFNativeMirrorProbeTest"));
+
+			ON_SCOPE_EXIT
+			{
+				Registry.RemoveCompanion(SharedCompanion);
+			};
+
+			Registry.AddDiscoveredNativeTest(OwnerParent, SharedCompanion, Probe, RunnerModule);
+
+			FModularTestCompanionOwners Owners;
+			FModularTestCompanionOwner& Ownership = Owners.Add(SharedCompanion);
+			Ownership.OwnerName = OwnerParent;
+			Ownership.ClaimantsInClaimOrder = { OwnerParent, ClaimantParent };
+
+			TEST_REQUIRE_TRUE(TEXT("Only the owner discovered the companion"), Registry.FindRegistration(ClaimantParent) == nullptr);
+
+			FModularTestRunner::MirrorOwnerRegistrationsToClaimants(Owners);
+
+			const FModularTestRegistration* MirroredRegistration = Registry.FindRegistration(ClaimantParent);
+
+			TEST_REQUIRE_TRUE(TEXT("The claimant now has a registration"), MirroredRegistration != nullptr);
+			TEST_REQUIRE_TRUE(TEXT("It carries the owner's native test"), MirroredRegistration->NativeTests.Num() == 1);
+			TEST_ASSERT_TRUE(TEXT("It is the same engine test"), MirroredRegistration->NativeTests[0].Test == &Probe);
+		});
+	});
+#endif
+}
+
+void UMTFNativeRun_Spec::Define()
+{
+#if WITH_DEV_AUTOMATION_TESTS && WITH_AUTOMATION_WORKER
+	using namespace UE::MTF::Tests::NativeHostFixtures;
+
+	Describe(TEXT("Hosted rows in a run"), [this]()
+	{
+		It(TEXT("keep their own test paths"), [this]()
+		{
+			FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+			const bool bOwnsLegacyPath = Framework.FindExecutorFor(TEXT("MTFDogfood.Native.Simple")).IsValid();
+			const bool bOwnsPrefixedPath = Framework.FindExecutorFor(TEXT("ModularTest.ModularTestFramework.DefaultModularTestSuite.ModularNativeTestHost.MTFDogfood.Native.Simple")).IsValid();
+
+			// A run filtered down to this spec never registered the dogfood row under either path.
+			if (!bOwnsLegacyPath && !bOwnsPrefixedPath)
+			{
+				AddInfo(TEXT("MTFDogfood.Native.Simple is not part of this run."));
+				return;
+			}
+
+			TEST_ASSERT_TRUE(TEXT("The executor owns the legacy path"), bOwnsLegacyPath);
+			TEST_ASSERT_FALSE(TEXT("No ModularTest-prefixed path exists for it"), bOwnsPrefixedPath);
+		});
+
+		It(TEXT("report the test's own flags"), [this]()
+		{
+			TSharedPtr<IAutomationTestExecutor> Executor = FAutomationTestFramework::Get().FindExecutorFor(TEXT("MTFDogfood.Native.Simple"));
+
+			// The row's presence is the previous It's assertion; a run filtered down to this spec has no row to list.
+			if (!Executor.IsValid())
+			{
+				AddInfo(TEXT("MTFDogfood.Native.Simple is not part of this run."));
+				return;
+			}
+
+			TArray<FAutomationTestInfo> Rows;
+			Executor->GetTests(Rows);
+			const FAutomationTestInfo* Row = FindListedRow(Rows, TEXT("MTFDogfood.Native.Simple"));
+			TEST_REQUIRE_TRUE(TEXT("The hosted row is listed"), Row != nullptr);
+
+			TEST_ASSERT_TRUE(TEXT("EngineFilter carries through"), EnumHasAnyFlags(Row->GetTestFlags(), EAutomationTestFlags::EngineFilter));
+			TEST_ASSERT_FALSE(TEXT("MTF's uniform priority is not stamped on it"), EnumHasAnyFlags(Row->GetTestFlags(), EAutomationTestFlags::MediumPriority));
+		});
+
+		It(TEXT("leave the engine's tags for the test alone"), [this]()
+		{
+			const FString Tags = FAutomationTestFramework::Get().GetTagsForAutomationTest(TEXT("MTFDogfood.Native.Tagged"));
+
+			TEST_ASSERT_TRUE(TEXT("The test's own tag survives registration"), Tags.Contains(TEXT("[MTFNativeTagProbe]")));
+		});
+
+		It(TEXT("go back to the engine when the run releases them"), [this]()
+		{
+			FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+			FProbeTest Probe(TEXT("FMTFRunReleaseProbeTest"));
+
+			UModularNativeTestHost* Host = MakeHost(Probe);
+			TArray<FString> RowPaths;
+			Host->EnumerateRowPaths(RowPaths);
+			TEST_REQUIRE_TRUE(TEXT("The probe has one row"), RowPaths.Num() == 1);
+
+			TSharedRef<FModularTestBucket> Bucket = MakeShared<FModularTestBucket>();
+			Bucket->PluginName = TEXT("MTFReleaseProbe");
+			Bucket->TestCompanion = TEXT("MTFReleaseProbe");
+
+			TSharedRef<FModularTestExecutor> Executor = MakeShared<FModularTestExecutor>();
+			Executor->RegisterBucket(Bucket->MakeKey(), Bucket, RowPaths, { Host }, RowPaths, 0);
+			Framework.RegisterExecutor(Executor);
+
+			TArray<FAutomationTestInfo> ListedBefore;
+			Executor->GetTests(ListedBefore);
+			TEST_ASSERT_TRUE(TEXT("Owned while the run holds it"), Framework.FindExecutorFor(RowPaths[0]).IsValid());
+			TEST_ASSERT_TRUE(TEXT("Listed while the run holds it"), FindListedRow(ListedBefore, RowPaths[0]) != nullptr);
+
+			Executor->ReleaseOwnPathRows();
+
+			TArray<FAutomationTestInfo> Listed;
+			Executor->GetTests(Listed);
+			TEST_ASSERT_FALSE(TEXT("The engine routes the path elsewhere once released"), Framework.FindExecutorFor(RowPaths[0]).IsValid());
+			TEST_ASSERT_TRUE(TEXT("The executor stops listing the row"), FindListedRow(Listed, RowPaths[0]) == nullptr);
+		});
+
+		It(TEXT("stay runnable by name once the run releases them"), [this]()
+		{
+			FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+			FProbeTest Probe(TEXT("FMTFRunNameProbeTest"));
+
+			UModularNativeTestHost* Host = MakeHost(Probe);
+			const FString RowPath = GetOnlyRowPath(*Host);
+			TEST_REQUIRE_TRUE(TEXT("The probe has a row"), !RowPath.IsEmpty());
+
+			TSharedRef<FModularTestBucket> Bucket = MakeShared<FModularTestBucket>();
+			Bucket->PluginName = TEXT("MTFNameProbe");
+			Bucket->TestCompanion = TEXT("MTFNameProbe");
+
+			TSharedRef<FModularTestExecutor> Executor = MakeShared<FModularTestExecutor>();
+			Executor->RegisterBucket(Bucket->MakeKey(), Bucket, { RowPath }, { Host }, { RowPath }, 0);
+
+			TArray<FAutomationTestInfo> Listed;
+			Executor->GetTests(Listed);
+			const FAutomationTestInfo* Row = FindListedRow(Listed, RowPath);
+			TEST_REQUIRE_TRUE(TEXT("The row is listed"), Row != nullptr);
+
+			// A controller list outlives the run that built it, so the name it carries has to be the one the engine answers to.
+			Executor->ReleaseOwnPathRows();
+
+			FString Reason;
+			TEST_ASSERT_TRUE(TEXT("The listed name is the engine's own test name"), Framework.CanRunTestInEnvironment(Row->GetTestName(), &Reason, nullptr));
+		});
+
+		It(TEXT("go back to the engine when the run is cancelled"), [this]()
+		{
+			FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+			FProbeTest Probe(TEXT("FMTFRunCancelProbeTest"));
+
+			UModularNativeTestHost* Host = MakeHost(Probe);
+			const FString RowPath = GetOnlyRowPath(*Host);
+			TEST_REQUIRE_TRUE(TEXT("The probe has a row"), !RowPath.IsEmpty());
+
+			TSharedRef<FModularTestBucket> Bucket = MakeShared<FModularTestBucket>();
+			Bucket->PluginName = TEXT("MTFCancelProbe");
+			Bucket->TestCompanion = TEXT("MTFCancelProbe");
+
+			TSharedRef<FModularTestExecutor> Executor = MakeShared<FModularTestExecutor>();
+			Executor->RegisterBucket(Bucket->MakeKey(), Bucket, { RowPath }, { Host }, { RowPath }, 0);
+			Framework.RegisterExecutor(Executor);
+
+			TArray<FAutomationTestInfo> ListedBefore;
+			Executor->GetTests(ListedBefore);
+			TEST_ASSERT_TRUE(TEXT("Owned while the run holds it"), Framework.FindExecutorFor(RowPath).IsValid());
+			TEST_ASSERT_TRUE(TEXT("Listed while the run holds it"), FindListedRow(ListedBefore, RowPath) != nullptr);
+
+			Executor->CancelCurrentRun();
+
+			TArray<FAutomationTestInfo> Listed;
+			Executor->GetTests(Listed);
+			TEST_ASSERT_FALSE(TEXT("The engine routes the path elsewhere once cancelled"), Framework.FindExecutorFor(RowPath).IsValid());
+			TEST_ASSERT_TRUE(TEXT("The executor stops listing the row"), FindListedRow(Listed, RowPath) == nullptr);
+		});
+
+		It(TEXT("an exclusionary tag filter still selects an untagged hosted row"), [this]()
+		{
+			TArray<FString> Matched;
+			FAutomationTestFramework::Get().GetTestFullNamesMatchingTagPattern(Matched, TEXT("NOT [MTFNativeTagProbe]"));
+
+			TEST_ASSERT_TRUE(TEXT("An untagged hosted row is a candidate the filter can keep"), Matched.Contains(TEXT("MTFDogfood.Native.Simple")));
+			TEST_ASSERT_FALSE(TEXT("A hosted row carrying the excluded tag is still excluded"), Matched.Contains(TEXT("MTFDogfood.Native.Tagged")));
+		});
+
+		It(TEXT("leave the engine's tags alone when the run cleans up"), [this]()
+		{
+			const FString TaggedPath = TEXT("MTFDogfood.Native.Tagged");
+			UModularNativeTestHost* Host = MakeHost(FMTFNativeDogfoodTaggedTestAutomationTestInstance);
+
+			TSharedRef<FModularTestBucket> Bucket = MakeShared<FModularTestBucket>();
+			Bucket->PluginName = TEXT("MTFCleanupProbe");
+			Bucket->TestCompanion = TEXT("MTFCleanupProbe");
+
+			TSharedRef<FModularTestExecutor> Executor = MakeShared<FModularTestExecutor>();
+			Executor->RegisterBucket(Bucket->MakeKey(), Bucket, { TaggedPath }, { Host }, { TaggedPath }, 0);
+			Executor->Cleanup();
+
+			TEST_ASSERT_TRUE(TEXT("The test's own tag survives a cleanup that owns its row"), FAutomationTestFramework::Get().GetTagsForAutomationTest(TaggedPath).Contains(TEXT("[MTFNativeTagProbe]")));
+		});
+	});
+#endif
+}
+
+#endif // WITH_TESTS

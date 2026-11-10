@@ -18,6 +18,7 @@
 
 #include "Containers/VersePath.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ScopedSlowTask.h"
@@ -304,6 +305,7 @@ void FModularTestViewModel::Initialize()
 void FModularTestViewModel::OnBeforeAllTests()
 {
 	IsBeforeAllTestsCalled = true;
+	StartSecondsByBroadcastKey.Reset();
 }
 
 void FModularTestViewModel::OnAfterAllTests()
@@ -366,8 +368,9 @@ void FModularTestViewModel::OnTestStart(FAutomationTestBase* StartedTest) const
 {
 	// Broadcast for every automation start, not just tree rows: run-tab consumers filter by their own manifest.
 	ModularTestRunnerUICore::FRunTestState RunState;
-	RunState.BroadcastKey = StartedTest->GetTestFullName();
+	RunState.BroadcastKey = ModularTestRunnerUICore::MakeBroadcastKey(StartedTest->GetTestFullName());
 	RunState.Status = EAutomationState::InProcess;
+	StartSecondsByBroadcastKey.Add(RunState.BroadcastKey, FPlatformTime::Seconds());
 	OnRunTestStateChanged.Broadcast(RunState);
 
 	if (const TSharedPtr<FTestItemBase> Test = GetTestByFullName(StartedTest->GetTestFullName()))
@@ -390,9 +393,13 @@ void FModularTestViewModel::OnTestEnd(FAutomationTestBase* CompletedTest) const
 
 	// Broadcast for every automation end, not just tree rows: run-tab consumers filter by their own manifest.
 	ModularTestRunnerUICore::FRunTestState RunState;
-	RunState.BroadcastKey = CompletedTest->GetTestFullName();
+	RunState.BroadcastKey = ModularTestRunnerUICore::MakeBroadcastKey(CompletedTest->GetTestFullName());
 	RunState.Status = NewStatus;
-	RunState.DurationSeconds = OutInfo.Duration;
+
+	double StartSeconds = 0.0;
+	const bool bSawStart = StartSecondsByBroadcastKey.RemoveAndCopyValue(RunState.BroadcastKey, StartSeconds);
+	RunState.DurationSeconds = (OutInfo.Duration > 0.0 || !bSawStart) ? OutInfo.Duration : FPlatformTime::Seconds() - StartSeconds;
+
 	// A skip's own marker is a warning entry, so a skipped test would otherwise badge as a warned pass.
 	RunState.bHasWarnings = OutInfo.bSuccessful && NewStatus != EAutomationState::Skipped && ModularTestRunnerUICore::HasWarningEntry(OutInfo);
 	RunState.Entries = ModularTestRunnerUICore::TranslateExecutionEntries(OutInfo);
@@ -1118,15 +1125,22 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 				continue;
 			}
 
-			if (UModularSpec* Spec = Cast<UModularSpec>(Test.Get()))
+			TArray<FString> RowPaths;
+			if (Test->EnumerateRowPaths(RowPaths))
 			{
-				TArray<FString> SpecInnerPaths;
-				Spec->EnumerateTestPaths(SpecInnerPaths);
+				const bool bOwnPaths = Test->UsesOwnTestPaths();
 
-				const FString SpecDisplayName = Spec->GetDisplayName().ToString();
-				for (const FString& InnerPath : SpecInnerPaths)
+				const FString TestDisplayName = Test->GetDisplayName().ToString();
+				for (const FString& InnerPath : RowPaths)
 				{
-					FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls.%ls.%ls"), *PluginName, *SuiteDisplayName, *SpecDisplayName, *InnerPath);
+					FString FullPath = bOwnPaths ? InnerPath : FString::Printf(TEXT("ModularTest.%ls.%ls.%ls.%ls"), *PluginName, *SuiteDisplayName, *TestDisplayName, *InnerPath);
+
+					// One engine test is one row however many parents share its companion; the first parent to list it keeps it.
+					if (bOwnPaths && TestItems.Contains(ModularTestRunnerUICore::MakeBroadcastKey(FullPath)))
+					{
+						continue;
+					}
+
 					if (!TagAllowedPaths || TagAllowedPaths->Contains(FullPath))
 					{
 						PassingTests.Emplace(MakeShared<FTestCaseItem>(PluginName, Suite.Get(), Test.Get(), InnerPath), MoveTemp(FullPath));
@@ -1311,7 +1325,8 @@ void FModularTestViewModel::SetVisibilityFilter(TFunction<bool(const TSharedPtr<
 
 TSharedPtr<FTestItemBase> FModularTestViewModel::GetTestByFullName(const FString& TestFullName) const
 {
-	return ModularTestRunnerUICore::LookupByBroadcastKey(TestItems, TestFullName);
+	// A hosted engine test broadcasts its raw path, spaces included; rows are keyed on the normalized form.
+	return ModularTestRunnerUICore::LookupByBroadcastKey(TestItems, ModularTestRunnerUICore::MakeBroadcastKey(TestFullName));
 }
 
 bool FModularTestViewModel::IsRunning() const

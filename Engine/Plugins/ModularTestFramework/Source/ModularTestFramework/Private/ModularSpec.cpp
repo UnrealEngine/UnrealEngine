@@ -247,6 +247,20 @@ void UModularSpec::RunPath(const FString& Path)
 	TestIdToExecute.Reset();
 }
 
+bool UModularSpec::EnumerateRowPaths(TArray<FString>& OutRowPaths)
+{
+	EnumerateTestPaths(OutRowPaths);
+
+	return true;
+}
+
+void UModularSpec::RunRow(const FString& RowPath, UModularTestSuite* Suite)
+{
+	ensureMsgf(!RowPath.IsEmpty(), TEXT("Spec dispatch missing its It path for '%ls'"), *GetClass()->GetName());
+
+	RunPath(RowPath);
+}
+
 void UModularSpec::RunAfterAllForFinishedScopes(const TArray<FString>& RemainingEnabledPaths)
 {
 	for (const FScopeHooks& Scope : ScopesWithAfterAll)

@@ -2868,6 +2868,77 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_ASSERT_TRUE(TEXT("The end state carries the execution entries"), bCarriesWarningEntry);
 		});
 
+		It(TEXT("Bus_HostedRowWithSpacesForwardsItsBroadcastKey"), [this]()
+		{
+			// A hosted engine test reports its raw row path, spaces included, where the shim reports an underscored one.
+			class FSpacedRowProbe : public FAutomationTestBase
+			{
+			public:
+				FSpacedRowProbe()
+					: FAutomationTestBase(TEXT("FModularTestUISpacedRowProbe"), false)
+				{
+				}
+
+				virtual ~FSpacedRowProbe() override
+				{
+					FAutomationTestFramework::Get().UnregisterAutomationTest(TestName);
+				}
+
+				virtual EAutomationTestFlags GetTestFlags() const override
+				{
+					return EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter;
+				}
+
+				virtual uint32 GetRequiredDeviceNum() const override
+				{
+					return 1;
+				}
+
+			protected:
+				virtual FString GetBeautifiedTestName() const override
+				{
+					return TEXT("MTFUIProbe.Spaced Row");
+				}
+
+				virtual void GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const override
+				{
+					OutBeautifiedNames.Add(GetBeautifiedTestName());
+					OutTestCommands.Add(FString());
+				}
+
+				virtual bool RunTest(const FString& Parameters) override
+				{
+					return true;
+				}
+			};
+
+			const FString RowPath = TEXT("MTFUIProbe.Spaced Row");
+			FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+			FSpacedRowProbe Probe;
+
+			TEST_REQUIRE_TRUE(TEXT("The probe begins as a hosted row"), Framework.BeginHostedTest(TEXT("FModularTestUISpacedRowProbe"), RowPath));
+
+			ON_SCOPE_EXIT
+			{
+				FAutomationTestExecutionInfo UnusedInfo;
+				Framework.EndHostedTest(UnusedInfo);
+			};
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+
+			TArray<ModularTestRunnerUICore::FRunTestState> Received;
+			ViewModel->OnRunTestStateChanged.AddLambda([&Received](const ModularTestRunnerUICore::FRunTestState& State)
+			{
+				Received.Add(State);
+			});
+
+			FModularTestRunnerWindowTestAccessor::DriveViewModelTestStart(*ViewModel, &Probe);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("The start hook forwards one state"), Received.Num(), 1);
+			TEST_ASSERT_TRUE(TEXT("The probe really reports the spaced path"), Probe.GetTestFullName().Contains(TEXT(" ")));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The state keys on the same normalized key the tree and run tabs store"), Received[0].BroadcastKey, ModularTestRunnerUICore::MakeBroadcastKey(RowPath));
+		});
+
 		It(TEXT("Bus_CascadedSkipReadsAsSkippedNotAsAWarnedPass"), [this]()
 		{
 			FMTFAutomationShim Shim(TEXT("ModularTest.BusProbePlugin.BusProbeSuite.CascadedTest"), EAutomationTestFlags::None);

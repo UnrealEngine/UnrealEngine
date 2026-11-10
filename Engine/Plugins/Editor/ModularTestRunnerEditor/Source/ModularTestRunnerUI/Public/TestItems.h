@@ -194,11 +194,15 @@ public:
 	UClass* GetClass() const { return Class.Get(); }
 	EMTFTestContext GetSuiteContext() const { return SuiteContext; }
 
+	/** The path the runner registers this row under, so live status and results match it. */
+	MODULARTESTRUNNERUI_API const FString& GetRegisteredPath() const;
+
 protected:
 	MODULARTESTRUNNERUI_API virtual void CountCheckedRecursive(int32& OutChecked, int32& OutUnchecked) const override;
 
 private:
 	FTestCaseDetails Details;
+	FString RegisteredPath;
 	TArray<FString> TagTokens;
 	FString SuiteName;
 	EAutomationState Status = EAutomationState::NotRun;

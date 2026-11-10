@@ -322,6 +322,31 @@ public:
 	 *  commands that reach for GetCurrentTest, IAutomationLatentCommandWithRetriesAndDelays among them, cannot be used. */
 	MODULARTESTFRAMEWORK_API void AddCommand(IAutomationLatentCommand* Command);
 
+	/** True, with OutRowPaths filled, when this test contributes its own rows (a spec's Its); false means one row named by GetDisplayName. */
+	MODULARTESTFRAMEWORK_API virtual bool EnumerateRowPaths(TArray<FString>& OutRowPaths);
+
+	/** True when EnumerateRowPaths returns complete test paths, not paths under ModularTest.<Plugin>.<Suite>.<Class>. */
+	MODULARTESTFRAMEWORK_API virtual bool UsesOwnTestPaths() const;
+
+	/** Runs one row. RowPath is empty for a single-row test. Default: RunTest(Suite). */
+	MODULARTESTFRAMEWORK_API virtual void RunRow(const FString& RowPath, UModularTestSuite* Suite);
+
+	/** True when the engine captures and judges this test, so the executor's log capture, start/end events and tag mirroring stand down. */
+	MODULARTESTFRAMEWORK_API virtual bool IsJudgedByEngine() const;
+
+	/** True once if the engine began the row this test last ran, which then has the engine's own start/end events; clears on read. */
+	MODULARTESTFRAMEWORK_API virtual bool ConsumeEngineBeganRow();
+
+	/** The test name the automation controller lists a row under. A row the engine also knows needs the engine's name, so a
+	 *  later run from the same list can still reach it once this executor has released it. */
+	MODULARTESTFRAMEWORK_API virtual FString GetControllerTestName(const FString& RowPath) const;
+
+	/** Flags reported for a row in the automation controller's test list. */
+	MODULARTESTFRAMEWORK_API virtual EAutomationTestFlags GetRowFlags(const FString& RowPath) const;
+
+	/** The executor calls this when a row ends early or the run is torn down mid-row; safe to call more than once. */
+	MODULARTESTFRAMEWORK_API virtual void AbandonRow();
+
 #if WITH_MODULAR_TEST_RUNNER
 	/** Lets helpers written against FAutomationTestBase& take a modular test; they report into the same shim. Register
 	 *  expectations through this test's own AddExpectedError / AddExpectedMessage: only those reach the capture's mirror. */

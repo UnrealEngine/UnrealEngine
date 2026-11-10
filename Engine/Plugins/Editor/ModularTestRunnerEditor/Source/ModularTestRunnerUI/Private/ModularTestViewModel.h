@@ -220,6 +220,10 @@ private:
 	mutable ModularTestRunnerUICore::FRunTally RunTally;
 	TArray<TSharedPtr<FTestItemBase>> RootItems;
 	TMap<FString, TSharedPtr<FTestItemBase>> TestItems;
+
+	// The engine broadcasts a test's end before it times the test, so a test the engine ran is timed from its start event.
+	mutable TMap<FString, double> StartSecondsByBroadcastKey;
+
 	TSharedRef<FItemDetailsVisitor> ItemDetailsVisitor;
 
 	TArray<FModularTestUnresolvedPluginRef> MountedRefs;

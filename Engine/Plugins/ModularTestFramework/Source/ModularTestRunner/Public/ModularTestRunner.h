@@ -251,6 +251,12 @@ struct FModularTestRunner
 	// request order and not the config map's iteration order; parents it omits are appended behind the ones it names.
 	MODULARTESTRUNNER_API static void DiscoverTests(TMap<FString, FModularTestConfig>& InOutTestConfigs, FModularTestResolvedNameCache& InOutResolvedNameCache, bool bFindDependencies, FModularTestCompanionOwners& OutOwnerByCompanion, TConstArrayView<FString> ParentsInCallerOrder, TFunction<void(TArray<FString>)> OnComplete, TFunction<bool()> IsCancelled = {});
 
+	/** Every path that two different tests claim among Rows; one test listing a path twice is not a duplicate. */
+	MODULARTESTRUNNER_API static TArray<FString> FindDuplicateRowPaths(TConstArrayView<TPair<FString, const UObject*>> Rows);
+
+	/** Drops the registry entries and host bindings of native tests that have left the native test index. */
+	MODULARTESTRUNNER_API static void SyncWithNativeTestIndex();
+
 	/**
 	 * Joins every registered IModularTestDiscoveryProvider's OnTestCompanionsMounted before calling
 	 * OnAllProvidersComplete. Exported for the framework self-tests.

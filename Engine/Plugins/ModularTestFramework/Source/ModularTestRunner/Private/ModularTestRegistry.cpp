@@ -54,6 +54,46 @@ void FModularTestRegistry::AddDiscoveredTest(const FString& PluginName, const FS
 	Registration.TestClasses.Add(MoveTemp(NewEntry));
 }
 
+void FModularTestRegistry::AddDiscoveredNativeTest(const FString& PluginName, const FString& TestCompanion, FAutomationTestBase& Test, FName OwningModule)
+{
+	if (TestCompanion.IsEmpty() || DiscoveryErrors.Contains(TestCompanion))
+	{
+		return;
+	}
+
+	FModularTestRegistration& Registration = Registrations.FindOrAdd(PluginName);
+	Registration.PluginName = PluginName;
+
+	const bool bAlreadyRegistered = Registration.NativeTests.ContainsByPredicate([&Test, &TestCompanion](const FRegisteredNativeTest& Existing)
+	{
+		return Existing.Test == &Test && Existing.TestCompanion == TestCompanion;
+	});
+
+	if (bAlreadyRegistered)
+	{
+		return;
+	}
+
+	Registration.NativeTests.Add({ TestCompanion, &Test, OwningModule });
+}
+
+void FModularTestRegistry::RemoveNativeTest(const FAutomationTestBase& Test)
+{
+	for (TMap<FString, FModularTestRegistration>::TIterator ParentIt(Registrations); ParentIt; ++ParentIt)
+	{
+		FModularTestRegistration& Registration = ParentIt.Value();
+		Registration.NativeTests.RemoveAll([&Test](const FRegisteredNativeTest& Entry)
+		{
+			return Entry.Test == &Test;
+		});
+
+		if (Registration.TestClasses.IsEmpty() && Registration.NativeTests.IsEmpty())
+		{
+			ParentIt.RemoveCurrent();
+		}
+	}
+}
+
 const FModularTestRegistration* FModularTestRegistry::FindRegistration(const FString& PluginName) const
 {
 	return Registrations.Find(PluginName);
@@ -88,8 +128,13 @@ void FModularTestRegistry::RemoveCompanionRegistrations(const FString& TestCompa
 			return Entry.TestCompanion == TestCompanionName;
 		});
 
+		Registration.NativeTests.RemoveAll([&TestCompanionName](const FRegisteredNativeTest& Entry)
+		{
+			return Entry.TestCompanion == TestCompanionName;
+		});
+
 		// An empty registration would still be walked when buckets are built, so drop the parent too.
-		if (Registration.TestClasses.IsEmpty())
+		if (Registration.TestClasses.IsEmpty() && Registration.NativeTests.IsEmpty())
 		{
 			ParentIt.RemoveCurrent();
 		}

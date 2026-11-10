@@ -15,6 +15,7 @@
 #include "MTFAutomationShim.h"
 #include "Containers/VersePath.h"
 #include "Framework/Docking/TabManager.h"
+#include "HAL/PlatformProcess.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
@@ -22,6 +23,7 @@
 #include "Misc/FilterCollection.h"
 #include "Misc/Guid.h"
 #include "Misc/Parse.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/TextFilter.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -2687,6 +2689,28 @@ namespace
 
 		return nullptr;
 	}
+
+	int32 CountTestRowsRegisteredAs(const TArray<TSharedPtr<FTestItemBase>>& Items, const FString& RegisteredPath)
+	{
+		int32 RowCount = 0;
+
+		for (const TSharedPtr<FTestItemBase>& Item : Items)
+		{
+			if (!Item.IsValid())
+			{
+				continue;
+			}
+
+			if (Item->GetType() == FTestItemBase::Test && static_cast<const FTestCaseItem&>(*Item).GetRegisteredPath() == RegisteredPath)
+			{
+				++RowCount;
+			}
+
+			RowCount += CountTestRowsRegisteredAs(Item->GetChildren(), RegisteredPath);
+		}
+
+		return RowCount;
+	}
 }
 
 #endif // WITH_MODULAR_TEST_RUNNER
@@ -2711,6 +2735,11 @@ public:
 	static void HandlePhaseEvent(FModularTestViewModel& ViewModel, const FModularTestPhaseEvent& Event)
 	{
 		ViewModel.HandlePhaseEvent(Event);
+	}
+
+	static void OnTestStart(const FModularTestViewModel& ViewModel, FAutomationTestBase* StartedTest)
+	{
+		ViewModel.OnTestStart(StartedTest);
 	}
 
 	static void OnTestEnd(const FModularTestViewModel& ViewModel, FAutomationTestBase* CompletedTest)
@@ -2785,6 +2814,71 @@ void UModularTestRunnerUILiveSpec::Define()
 			const FPluginItem* CompanionParentRoot = FindPluginRoot(RootItems, TEXT("ModularTestRunnerEditor"));
 			TEST_REQUIRE_TRUE(TEXT("The companion's own parent lists as a registry-parent root"), CompanionParentRoot != nullptr);
 			TEST_ASSERT_TRUE(TEXT("The empty-MountedRefs fast path never mounts the companion parent"), CompanionParentRoot->GetMountState() == EPluginMountState::Unmounted);
+		});
+
+		It(TEXT("RebuildTree_ListsANativeTestOnceWhenTwoParentsShareItsCompanion"), [this]()
+		{
+			const TCHAR* const FirstParent = TEXT("MTFRunnerUISharedNativeFirstParent");
+			const TCHAR* const SecondParent = TEXT("MTFRunnerUISharedNativeSecondParent");
+			const TCHAR* const SharedCompanion = TEXT("MTFRunnerUISharedNativeCompanion");
+			FModularTestRegistry& Registry = FModularTestRegistry::Get();
+
+			// Borrowed from the run rather than built here: a registered engine test outlives the hosts the rebuild binds to it.
+			FAutomationTestBase* NativeTest = nullptr;
+			FName OwningModule;
+			FString RowPath;
+			for (const TPair<FString, FModularTestRegistration>& Pair : Registry.GetAllRegistrations())
+			{
+				for (const FRegisteredNativeTest& Candidate : Pair.Value.NativeTests)
+				{
+					TArray<FAutomationTestInfo> CandidateRows;
+					if (Candidate.Test != nullptr)
+					{
+						Candidate.Test->GenerateTestNames(CandidateRows);
+					}
+
+					if (!CandidateRows.IsEmpty())
+					{
+						NativeTest = Candidate.Test;
+						OwningModule = Candidate.OwningModule;
+						RowPath = CandidateRows[0].GetFullTestPath();
+						break;
+					}
+				}
+
+				if (NativeTest != nullptr)
+				{
+					break;
+				}
+			}
+
+			if (NativeTest == nullptr)
+			{
+				AddInfo(TEXT("This run registered no native test to share between two parents."));
+				return;
+			}
+
+			ON_SCOPE_EXIT
+			{
+				Registry.RemoveCompanion(SharedCompanion);
+			};
+
+			Registry.AddDiscoveredNativeTest(FirstParent, SharedCompanion, *NativeTest, OwningModule);
+			Registry.AddDiscoveredNativeTest(SecondParent, SharedCompanion, *NativeTest, OwningModule);
+
+			FModularTestViewModel ViewModel;
+			FModularTestViewModelTestAccessor::RebuildTree(ViewModel, { FirstParent });
+
+			// A global tag filter that excludes the borrowed test leaves no row to share.
+			if (CountTestRowsRegisteredAs(ViewModel.GetRootItems(), RowPath) == 0)
+			{
+				AddInfo(TEXT("The borrowed native test is filtered out of the tree in this run."));
+				return;
+			}
+
+			FModularTestViewModelTestAccessor::RebuildTree(ViewModel, { FirstParent, SecondParent });
+
+			TEST_ASSERT_EQUAL_INT(TEXT("One row for the one engine test"), CountTestRowsRegisteredAs(ViewModel.GetRootItems(), RowPath), 1);
 		});
 
 		// Initialize seeds MountedRefs straight from the registration snapshot; asserting that directly keeps
@@ -3350,6 +3444,159 @@ void UModularTestRunnerUILiveStatusSpec::Define()
 			TEST_ASSERT_TRUE(TEXT("The plugin root gains no per-test result line"), Root->GetMessageLogs().IsEmpty());
 
 			ViewModel->OnDataChanged.Remove(RefreshHandle);
+		});
+
+		It(TEXT("LiveStatus_TestEndRoutesARawSpacedNameToItsRow"), [this]()
+		{
+			// A ported engine test reports its path verbatim, spaces and all, where a modular test reports an underscored one.
+			class FSpacedNameProbe : public FAutomationTestBase
+			{
+			public:
+				FSpacedNameProbe()
+					: FAutomationTestBase(TEXT("FModularTestUISpacedNameProbe"), false)
+				{
+				}
+
+				virtual ~FSpacedNameProbe() override
+				{
+					FAutomationTestFramework::Get().UnregisterAutomationTest(TestName);
+				}
+
+				virtual EAutomationTestFlags GetTestFlags() const override
+				{
+					return EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter;
+				}
+
+				virtual uint32 GetRequiredDeviceNum() const override
+				{
+					return 1;
+				}
+
+			protected:
+				virtual FString GetBeautifiedTestName() const override
+				{
+					return TEXT("MTFUIProbe.Spaced Name Row");
+				}
+
+				virtual void GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const override
+				{
+					OutBeautifiedNames.Add(GetBeautifiedTestName());
+					OutTestCommands.Add(FString());
+				}
+
+				virtual bool RunTest(const FString& Parameters) override
+				{
+					return true;
+				}
+			};
+
+			FSpacedNameProbe Probe;
+			TEST_REQUIRE_TRUE(TEXT("The probe reports a spaced name"), Probe.GetTestFullName().Contains(TEXT(" ")));
+
+			const TSharedPtr<FTestItemBase> Root = MakeShared<FPluginItem>(RoutedPluginName, EPluginMountState::Mounted, FModularTestUnresolvedPluginRef(RoutedPluginName), true);
+			const TSharedPtr<FSuiteItem> SuiteRow = MakeShared<FSuiteItem>(RoutedPluginName, GetDefault<UModularTestRunnerUISuite>());
+			const TSharedPtr<FTestCaseItem> TestRow = MakeShared<FTestCaseItem>(RoutedPluginName, GetDefault<UModularTestRunnerUISuite>(), GetDefault<UModularTestRunnerUISmokeTest>());
+			Root->AddChild(SuiteRow);
+			SuiteRow->AddChild(TestRow);
+
+			TMap<FString, TSharedPtr<FTestItemBase>> ItemsByBroadcastKey;
+			ItemsByBroadcastKey.Add(ModularTestRunnerUICore::MakeBroadcastKey(Probe.GetTestFullName()), TestRow);
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			FModularTestViewModelTestAccessor::SeedTree(*ViewModel, { Root }, MoveTemp(ItemsByBroadcastKey));
+
+			int32 RefreshCount = 0;
+			const FDelegateHandle RefreshHandle = ViewModel->OnDataChanged.AddLambda([&RefreshCount]()
+			{
+				++RefreshCount;
+			});
+
+			ModularTestRunnerUICore::FRunTestState Received;
+			const FDelegateHandle StateHandle = ViewModel->OnRunTestStateChanged.AddLambda([&Received](const ModularTestRunnerUICore::FRunTestState& State)
+			{
+				Received = State;
+			});
+
+			FModularTestViewModelTestAccessor::OnTestEnd(*ViewModel, &Probe);
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("The run tab keys on the same normalized key the tree stores"), Received.BroadcastKey, ModularTestRunnerUICore::MakeBroadcastKey(Probe.GetTestFullName()));
+			TEST_ASSERT_EQUAL_INT(TEXT("The tree row the spaced name belongs to repaints"), RefreshCount, 1);
+			TEST_ASSERT_TRUE(TEXT("The spaced row leaves NotRun"), TestRow->GetStatus() != EAutomationState::NotRun);
+
+			ViewModel->OnRunTestStateChanged.Remove(StateHandle);
+			ViewModel->OnDataChanged.Remove(RefreshHandle);
+		});
+
+		It(TEXT("LiveStatus_EngineTestEndTakesItsDurationFromItsStart"), [this]()
+		{
+			// The engine broadcasts a test's end before it times the test, so the test's own info never carries a duration.
+			class FUnstampedDurationProbe : public FAutomationTestBase
+			{
+			public:
+				FUnstampedDurationProbe()
+					: FAutomationTestBase(TEXT("FModularTestUIUnstampedDurationProbe"), false)
+				{
+				}
+
+				virtual ~FUnstampedDurationProbe() override
+				{
+					FAutomationTestFramework::Get().UnregisterAutomationTest(TestName);
+				}
+
+				virtual EAutomationTestFlags GetTestFlags() const override
+				{
+					return EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter;
+				}
+
+				virtual uint32 GetRequiredDeviceNum() const override
+				{
+					return 1;
+				}
+
+			protected:
+				virtual FString GetBeautifiedTestName() const override
+				{
+					return TEXT("MTFUIProbe.UnstampedDuration");
+				}
+
+				virtual void GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const override
+				{
+					OutBeautifiedNames.Add(GetBeautifiedTestName());
+					OutTestCommands.Add(FString());
+				}
+
+				virtual bool RunTest(const FString& Parameters) override
+				{
+					return true;
+				}
+			};
+
+			constexpr float MinimumRunSeconds = 0.05f;
+			FUnstampedDurationProbe Probe;
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+
+			ModularTestRunnerUICore::FRunTestState Received;
+			const FDelegateHandle StateHandle = ViewModel->OnRunTestStateChanged.AddLambda([&Received](const ModularTestRunnerUICore::FRunTestState& State)
+			{
+				Received = State;
+			});
+
+			FModularTestViewModelTestAccessor::OnTestStart(*ViewModel, &Probe);
+			FPlatformProcess::Sleep(MinimumRunSeconds);
+			FModularTestViewModelTestAccessor::OnTestEnd(*ViewModel, &Probe);
+
+			TEST_ASSERT_TRUE(TEXT("The run tab gets the time since the test's start"), Received.DurationSeconds >= MinimumRunSeconds * 0.5);
+
+			FMTFAutomationShim Shim(TEXT("ModularTest.MTFUIProbe.Suite.StampedDuration"), EAutomationTestFlags::None);
+			Shim.FinalizeForReporting(/*bInSuccessful*/ true, /*InDuration*/ 0.1);
+
+			FModularTestViewModelTestAccessor::OnTestStart(*ViewModel, &Shim);
+			FPlatformProcess::Sleep(MinimumRunSeconds);
+			FModularTestViewModelTestAccessor::OnTestEnd(*ViewModel, &Shim);
+
+			TEST_ASSERT_TRUE(TEXT("A test that reports its own duration keeps it"), FMath::IsNearlyEqual(Received.DurationSeconds, 0.1));
+
+			ViewModel->OnRunTestStateChanged.Remove(StateHandle);
 		});
 	});
 #endif // WITH_MODULAR_TEST_RUNNER

@@ -1642,9 +1642,7 @@ namespace ModularTestRunnerUICore
 			return FString();
 		}
 
-		const FTestCaseDetails Details = static_cast<const FTestCaseItem&>(*Item).GetDetails();
-
-		return FString::Printf(TEXT("ModularTest.%ls.%ls.%ls"), *Details.PluginName, *Details.SuiteName, *Details.TestName);
+		return static_cast<const FTestCaseItem&>(*Item).GetRegisteredPath();
 	}
 
 	bool IsLiveTestRow(const FModularTestLiveStatus& Status, const FString& ItemRegisteredPath)

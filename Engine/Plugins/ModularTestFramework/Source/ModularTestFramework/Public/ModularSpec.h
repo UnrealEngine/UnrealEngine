@@ -51,6 +51,10 @@ public:
 	// it after each dispatched It, so a scope closes right after its last It instead of at the end of the run.
 	MODULARTESTFRAMEWORK_API void RunAfterAllForFinishedScopes(const TArray<FString>& RemainingEnabledPaths);
 
+	MODULARTESTFRAMEWORK_API virtual bool EnumerateRowPaths(TArray<FString>& OutRowPaths) override;
+
+	MODULARTESTFRAMEWORK_API virtual void RunRow(const FString& RowPath, UModularTestSuite* Suite) override;
+
 protected:
 	// Open a nested context node; nest other Describes / Its inside InnerFn.
 	MODULARTESTFRAMEWORK_API void Describe(const FString& Desc, TFunction<void()> InnerFn);

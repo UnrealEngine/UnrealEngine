@@ -258,19 +258,27 @@ namespace UE::MTF
 	}
 }
 
+// A phase with no timeout (an engine-judged row runs unbounded) passes an effectively infinite budget; the live readout shows none for it.
+static double ToLiveBudget(double BudgetSeconds)
+{
+	constexpr double NoBudgetAboveSeconds = 1.0e9;
+
+	return (UE::MTF::AreTimeoutsSuppressed() || BudgetSeconds >= NoBudgetAboveSeconds) ? 0.0 : BudgetSeconds;
+}
+
 void FModularTestExecutor::RecordLivePhase(const FString& DisplayName, UModularTestSuite* Suite, double BudgetSeconds)
 {
 	LivePhaseDisplayName = DisplayName;
 	LivePhaseSuite = Suite;
 	LivePhaseStartSeconds = FPlatformTime::Seconds();
-	LivePhaseBudgetSeconds = UE::MTF::AreTimeoutsSuppressed() ? 0.0 : BudgetSeconds;
+	LivePhaseBudgetSeconds = ToLiveBudget(BudgetSeconds);
 
 	bLiveStatusCacheValid = false;
 }
 
 void FModularTestExecutor::SetLivePhaseBudget(double BudgetSeconds)
 {
-	LivePhaseBudgetSeconds = UE::MTF::AreTimeoutsSuppressed() ? 0.0 : BudgetSeconds;
+	LivePhaseBudgetSeconds = ToLiveBudget(BudgetSeconds);
 
 	bLiveStatusCacheValid = false;
 }
@@ -775,6 +783,11 @@ int32 FModularTestExecutor::CountApplicableTests() const
 		const TSharedRef<FModularTestBucket>* BucketPtr = BucketKeyPtr ? Buckets.Find(*BucketKeyPtr) : nullptr;
 		UModularTestSuite* Suite = BucketPtr ? (*BucketPtr)->Suite.Get() : nullptr;
 
+		if (bOwnPathRowsReleased && Test->UsesOwnTestPaths())
+		{
+			continue;
+		}
+
 		// Mirror GetTests: a known suite that cannot run here excludes the entry; an absent suite falls through to dispatch.
 		if (Suite && !UE::MTF::IsTestApplicable(Test->GetRequiredContext(), Suite->GetSupportedContexts(), ProcessContexts))
 		{
@@ -785,6 +798,63 @@ int32 FModularTestExecutor::CountApplicableTests() const
 	}
 
 	return ApplicableCount;
+}
+
+TSet<FString> FModularTestExecutor::GetOwnPathFilterTokens() const
+{
+	TSet<FString> Tokens;
+
+	if (bOwnPathRowsReleased)
+	{
+		return Tokens;
+	}
+
+	for (const TPair<FString, TWeakObjectPtr<UModularTest>>& Pair : TestPathToTest)
+	{
+		const UModularTest* Test = Pair.Value.Get();
+		if (Test == nullptr || !Test->UsesOwnTestPaths())
+		{
+			continue;
+		}
+
+		int32 DotIndex = INDEX_NONE;
+		Tokens.Add(Pair.Key.FindChar(TEXT('.'), DotIndex) ? Pair.Key.Left(DotIndex + 1) : Pair.Key);
+	}
+
+	return Tokens;
+}
+
+void FModularTestExecutor::ReleaseOwnPathRows()
+{
+	if (bOwnPathRowsReleased)
+	{
+		return;
+	}
+
+	bOwnPathRowsReleased = true;
+
+	// Called from the destructor too, where no shared reference is left to name the owner by; the engine's mapping to this executor has expired by then anyway.
+	if (!DoesSharedInstanceExist())
+	{
+		return;
+	}
+
+	TArray<FString> OwnPaths;
+	for (const TPair<FString, TWeakObjectPtr<UModularTest>>& Pair : TestPathToTest)
+	{
+		const UModularTest* Test = Pair.Value.Get();
+		if (Test != nullptr && Test->UsesOwnTestPaths())
+		{
+			OwnPaths.Add(Pair.Key);
+		}
+	}
+
+	FAutomationTestFramework::Get().ForgetExecutorTestPaths(AsShared(), OwnPaths);
+
+	if (!OwnPaths.IsEmpty())
+	{
+		UE_LOGF(LogModularTest, Display, "[Executor] Released %d own-path row(s) to the automation framework.", OwnPaths.Num());
+	}
 }
 
 TArray<FString> FModularTestExecutor::CollectUndispatchedInnerSpecPaths(const UModularTest* Spec) const
@@ -815,6 +885,26 @@ void FModularTestExecutor::DropLeftoverLatentCommands(const UModularTest* Test)
 	Framework.DequeueAllCommands();
 }
 
+void FModularTestExecutor::BroadcastShimEndIfEngineDidNot(UModularTest& Test)
+{
+	FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+
+	if (!Test.IsJudgedByEngine())
+	{
+		Framework.OnTestEndEvent.Broadcast(Test.Shim.Get());
+		return;
+	}
+
+	if (Test.ConsumeEngineBeganRow())
+	{
+		return;
+	}
+
+	// No engine pair for this row, and the start broadcast stood down when the row was dispatched.
+	Framework.OnTestStartEvent.Broadcast(Test.Shim.Get());
+	Framework.OnTestEndEvent.Broadcast(Test.Shim.Get());
+}
+
 void FModularTestExecutor::GetTests(TArray<FAutomationTestInfo>& OutTests) const
 {
 	const EMTFTestContext ProcessContexts = UE::MTF::GetCurrentProcessContexts();
@@ -831,6 +921,11 @@ void FModularTestExecutor::GetTests(TArray<FAutomationTestInfo>& OutTests) const
 			// its Tests array was mutated.
 			ensureMsgf(false, TEXT("[Executor] Test '%s' GC'd while registered."), *Pair.Key);
 			UE_LOGF(LogModularTest, Error, "[Executor] Test '%ls' was garbage-collected; dropping from GetTests.", *Pair.Key);
+			continue;
+		}
+
+		if (bOwnPathRowsReleased && Test->UsesOwnTestPaths())
+		{
 			continue;
 		}
 
@@ -851,9 +946,9 @@ void FModularTestExecutor::GetTests(TArray<FAutomationTestInfo>& OutTests) const
 			}
 		}
 
-		const EAutomationTestFlags SFFlags = UE::MTF::MakeFullFlags(Required);
+		const EAutomationTestFlags SFFlags = Test->GetRowFlags(Pair.Key);
 
-		FAutomationTestInfo Info(Pair.Key, Pair.Key, Pair.Key, SFFlags, 1);
+		FAutomationTestInfo Info(Pair.Key, Pair.Key, Test->GetControllerTestName(Pair.Key), SFFlags, 1);
 		Info.SetSortPriority(TestPathToSortPriority.FindRef(Pair.Key));
 		OutTests.Add(MoveTemp(Info));
 	}
@@ -894,6 +989,13 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 	if (CurrentFlow.IsValid())
 	{
 		UE_LOGF(LogModularTest, Warning, "[Executor] Prior flow still active when ExecuteTest called; cancelling.");
+
+		// A hosted row left open would make the engine refuse every later one; ended first, its entries reach the shim before the cancel finalizes it.
+		if (UModularTest* PriorTest = CurrentTest.Get())
+		{
+			PriorTest->AbandonRow();
+		}
+
 		EmitCancelledEnd();
 		CurrentFlow->CancelFlow();
 		DropLeftoverLatentCommands(CurrentTest.Get());
@@ -1064,11 +1166,16 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 	CurrentTest.Reset(Test);
 	CurrentTestScope = MakeUnique<UE::MTF::Private::FMTFCurrentTestScope>(Test);
 	Test->ClearDiagnostics();
-	const EAutomationTestFlags ShimFlags = UE::MTF::MakeFullFlags(Test->GetRequiredContext());
+	const EAutomationTestFlags ShimFlags = Test->GetRowFlags(FullTestPath);
 	Test->Shim = MakeUnique<FMTFAutomationShim>(FullTestPath, ShimFlags);
 
 	UE_LOGF(LogAutomationTestStateTrace, Log, "Test is about to start. Name={%ls}", *FullTestPath);
-	FAutomationTestFramework::Get().OnTestStartEvent.Broadcast(Test->Shim.Get());
+
+	// The engine broadcasts start and end for a test it judges, with the test itself; a second pair from here would double-count it.
+	if (!Test->IsJudgedByEngine())
+	{
+		FAutomationTestFramework::Get().OnTestStartEvent.Broadcast(Test->Shim.Get());
+	}
 	bStartBroadcast = true;
 
 	if (TWeakObjectPtr<UModularSuiteLifecycleTest>* LifecycleEntry = TestPathToLifecycle.Find(FullTestPath))
@@ -1221,7 +1328,8 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 			UModularTest* Test = StrongTest.Get();
 
 			// Attached for every dispatch: a skipped It still runs AfterAll, and an error logged there belongs to this row.
-			ErrorCapture->SetCurrentTest(Test);
+			// A test the engine judges is captured by the engine's own output device instead, under the engine's rules.
+			ErrorCapture->SetCurrentTest(Test->IsJudgedByEngine() ? nullptr : Test);
 
 			if (bSkipped)
 			{
@@ -1311,16 +1419,8 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 				}
 			}
 
-			if (UModularSpec* Spec = Cast<UModularSpec>(Test))
-			{
-				const FString* InnerPath = FullPathToInnerSpecPath.Find(PendingTestPath);
-				ensureMsgf(InnerPath != nullptr, TEXT("Spec dispatch missing InnerPath for '%ls'"), *PendingTestPath);
-				Spec->RunPath(InnerPath != nullptr ? *InnerPath : FString());
-			}
-			else
-			{
-				Test->RunTest(Suite);
-			}
+			const FString* RowPath = FullPathToInnerSpecPath.Find(PendingTestPath);
+			Test->RunRow(RowPath != nullptr ? *RowPath : FString(), Suite);
 		},
 		[](UModularTest* Test) { return Test->IsTestComplete(); });
 
@@ -1329,6 +1429,12 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 	Flow->QueueFunction(TEXT("CloseIt"))
 		.BindLambda([this, StrongTest]()
 		{
+			// Ends a row that a timeout or a fatal failure left open; a row that already finished ignores it.
+			if (UModularTest* Test = StrongTest.Get())
+			{
+				Test->AbandonRow();
+			}
+
 			UModularSpec* Spec = Cast<UModularSpec>(StrongTest.Get());
 			if (bSkipped || Spec == nullptr || !Spec->bAfterEachDeferred)
 			{
@@ -1396,17 +1502,34 @@ void FModularTestExecutor::Cleanup()
 
 	if (CurrentFlow.IsValid())
 	{
+		// Ended before the cancel finalizes the shim, so a hosted row's entries are part of what it reports.
+		if (UModularTest* Test = CurrentTest.Get())
+		{
+			Test->AbandonRow();
+		}
+
 		EmitCancelledEnd();
 		CurrentFlow->CancelFlow();
 		CurrentFlow.Reset();
+
 		DropLeftoverLatentCommands(CurrentTest.Get());
 	}
 
 	FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
 	for (const TPair<FString, TWeakObjectPtr<UModularTest>>& Pair : TestPathToTest)
 	{
+		// The tags of a test the engine judges are the engine's own registration; this executor never wrote them.
+		const UModularTest* Test = Pair.Value.Get();
+		if (Test != nullptr && Test->IsJudgedByEngine())
+		{
+			continue;
+		}
+
 		Framework.UnregisterAutomationTestTags(Pair.Key);
 	}
+
+	// Every ending hands them back, not only a natural one: a cancelled run's paths must not keep routing to this executor.
+	ReleaseOwnPathRows();
 
 	TeardownCurrentHotBucket();
 
@@ -1876,7 +1999,8 @@ void FModularTestExecutor::EmitEndAndReport(FAutomationTestExecutionInfo&& Info)
 		// Detach capture so late log errors stop targeting a finished test; the shim's reporting lock serializes any already in flight.
 		ErrorCapture->SetCurrentTest(nullptr);
 		Test->Shim->FinalizeForReporting(Info);
-		FAutomationTestFramework::Get().OnTestEndEvent.Broadcast(Test->Shim.Get());
+
+		BroadcastShimEndIfEngineDidNot(*Test);
 		UE_LOGF(LogAutomationTestStateTrace, Log, "Test has stopped execution. Name={%ls}", *Test->Shim->GetTestName());
 		bStartBroadcast = false;
 	}
@@ -1896,7 +2020,8 @@ void FModularTestExecutor::EmitCancelledEnd()
 		Test->Shim->DrainPendingCapturedRecords();
 		const double Duration = FPlatformTime::Seconds() - TestStartTime;
 		Test->Shim->FinalizeForReporting(false, Duration);
-		FAutomationTestFramework::Get().OnTestEndEvent.Broadcast(Test->Shim.Get());
+
+		BroadcastShimEndIfEngineDidNot(*Test);
 		UE_LOGF(LogAutomationTestStateTrace, Log, "Test has stopped execution. Name={%ls}", *Test->Shim->GetTestName());
 	}
 	bStartBroadcast = false;
@@ -2514,6 +2639,9 @@ void FModularTestExecutor::EmitFinalReportAndExit()
 	// The deferred suite teardown above ran under the run's knobs, and the executor outlives the run for re-dispatch.
 	ReleaseOwnedRunOverrides();
 
+	// Ported engine tests stay in the engine's own list; once the run is over a later run of them must dispatch them there, not here.
+	ReleaseOwnPathRows();
+
 	FTSTicker::RemoveTicker(LiveTickerHandle);
 	LiveTickerHandle.Reset();
 
@@ -2633,6 +2761,9 @@ void FModularTestExecutor::AbandonRun()
 
 	// The replacing registration releases a replaced run's leftovers itself, so the hold is no longer this executor's to release.
 	bOwnsRunOverrides = false;
+
+	// The worker may keep this executor alive well past the replacement; its paths must not route here in the meantime.
+	ReleaseOwnPathRows();
 
 	FTSTicker::RemoveTicker(LiveTickerHandle);
 	LiveTickerHandle.Reset();

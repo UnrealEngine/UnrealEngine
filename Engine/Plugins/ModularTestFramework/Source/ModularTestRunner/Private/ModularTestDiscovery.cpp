@@ -11,7 +11,9 @@
 #include "ModularTestRegistry.h"
 #include "ModularTestRunner.h"
 #include "ModularTest.h"
+#include "ModularNativeTestHost.h"
 #include "ModularTestLog.h"
+#include "MTFNativeTestIndex.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
@@ -37,6 +39,12 @@ bool IsValidTestClass(UClass* Class)
 	if (!Class
 		|| !Class->IsChildOf(UModularTest::StaticClass())
 		|| Class->HasAnyClassFlags(CLASS_Abstract | CLASS_NewerVersionExists))
+	{
+		return false;
+	}
+
+	// The runner creates one host per indexed native test; the class itself is not a test.
+	if (Class->IsChildOf(UModularNativeTestHost::StaticClass()))
 	{
 		return false;
 	}
@@ -323,6 +331,24 @@ void FModularTestDiscovery::DiscoverCppTests(const FString& TestCompanionPluginN
 			FModularTestRegistry::Get().AddDiscoveredTest(PluginUnderTestName, TestCompanionPluginName, TSubclassOf<UModularTest>(TestClass));
 			UE_LOGF(LogModularTest, Display, "Discovered C++ test: %ls in %ls", *TestClass->GetName(), *TestCompanionPluginName);
 		}
+	}
+
+	TSet<FName> CompanionModules;
+	for (const FString& ModuleName : CompanionModuleNames)
+	{
+		CompanionModules.Add(FName(*ModuleName));
+	}
+
+	const TArray<UE::MTF::FNativeTestEntry> NativeEntries = UE::MTF::FNativeTestIndex::Get().GetEntriesForModules(CompanionModules);
+	for (const UE::MTF::FNativeTestEntry& Entry : NativeEntries)
+	{
+		FModularTestRegistry::Get().AddDiscoveredNativeTest(PluginUnderTestName, TestCompanionPluginName, *Entry.Test, Entry.OwningModule);
+		UE_LOGF(LogModularTest, Verbose, "Discovered native test: %ls in %ls", *Entry.Test->GetBeautifiedTestName(), *TestCompanionPluginName);
+	}
+
+	if (!NativeEntries.IsEmpty())
+	{
+		UE_LOGF(LogModularTest, Display, "Discovered %d native test(s) in %ls", NativeEntries.Num(), *TestCompanionPluginName);
 	}
 }
 

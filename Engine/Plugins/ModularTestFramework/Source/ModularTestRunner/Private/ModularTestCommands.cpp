@@ -55,6 +55,7 @@
 #include "ModularTestDiscovery.h"
 #include "ModularTestLog.h"
 #include "ModularTestRegistry.h"
+#include "MTFNativeTestIndex.h"
 #include "Containers/Ticker.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
@@ -401,10 +402,14 @@ public:
 		LogRunRequestedAtStartup();
 
 		BootstrapHandle = FCoreDelegates::GetOnPostEngineInit().AddStatic(&OnPostEngineInitBootstrap);
+
+		NativeTestIndexHandle = UE::MTF::FNativeTestIndex::Get().OnTestRemoved().AddStatic(&FModularTestRunner::SyncWithNativeTestIndex);
 	}
 
 	void ShutdownModule() override
 	{
+		UE::MTF::FNativeTestIndex::Get().OnTestRemoved().Remove(NativeTestIndexHandle);
+
 		FModularTestRunner::CancelTests();
 
 		IModularFeatures::Get().UnregisterModularFeature(IModularTestResolver::FeatureName, LocalResolver.Get());
@@ -451,6 +456,7 @@ private:
 	}
 
 	FDelegateHandle BootstrapHandle;
+	FDelegateHandle NativeTestIndexHandle;
 	TSharedPtr<FLocalModularTestResolver> LocalResolver;
 };
 

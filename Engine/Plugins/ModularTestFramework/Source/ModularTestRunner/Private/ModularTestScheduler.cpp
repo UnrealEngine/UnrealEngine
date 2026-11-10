@@ -5,6 +5,7 @@
 #if WITH_MODULAR_TEST_RUNNER
 
 #include "ModularTest.h"
+#include "ModularNativeTestHost.h"
 #include "ModularTestConfigRegistry.h"
 #include "ModularTestLog.h"
 #include "ModularTestSuite.h"
@@ -81,6 +82,19 @@ TArray<FModularTestBucket> FModularTestScheduler::BuildBuckets(const TArray<FStr
 					AllTests.Emplace(RegisteredEntry.TestCompanion, TStrongObjectPtr<UModularTest>(Instance));
 				}
 			}
+		}
+
+		for (const FRegisteredNativeTest& NativeEntry : Reg.NativeTests)
+		{
+			if (NativeEntry.Test == nullptr)
+			{
+				continue;
+			}
+
+			UModularNativeTestHost* Host = NewObject<UModularNativeTestHost>(Outer);
+			Host->Bind(*NativeEntry.Test, NativeEntry.OwningModule);
+			Host->SetPluginName(Reg.PluginName);
+			AllTests.Emplace(NativeEntry.TestCompanion, TStrongObjectPtr<UModularTest>(Host));
 		}
 
 		for (TPair<FString, TStrongObjectPtr<UModularTest>>& TestEntry : AllTests)
@@ -179,6 +193,15 @@ void FModularTestScheduler::RebuildBucket(FModularTestBucket& Bucket)
 		UModularTest* FreshTest = NewObject<UModularTest>(Outer, TestClass);
 		FreshTest->SetPluginName(PluginName);
 		FreshTest->SetParameterName(ParameterName);
+
+		// A host is only a test once bound; the fresh one hosts the same engine test.
+		if (const UModularNativeTestHost* OldHost = Cast<UModularNativeTestHost>(OldTest))
+		{
+			if (FAutomationTestBase* NativeTest = OldHost->GetNativeTest())
+			{
+				CastChecked<UModularNativeTestHost>(FreshTest)->Bind(*NativeTest, OldHost->GetOwningModule());
+			}
+		}
 
 		TestSlot = TStrongObjectPtr<UModularTest>(FreshTest);
 	}

@@ -629,6 +629,45 @@ void UModularTest::AddCommand(IAutomationLatentCommand* Command)
 #endif
 }
 
+bool UModularTest::EnumerateRowPaths(TArray<FString>& OutRowPaths)
+{
+	return false;
+}
+
+bool UModularTest::UsesOwnTestPaths() const
+{
+	return false;
+}
+
+void UModularTest::RunRow(const FString& RowPath, UModularTestSuite* Suite)
+{
+	RunTest(Suite);
+}
+
+bool UModularTest::IsJudgedByEngine() const
+{
+	return false;
+}
+
+bool UModularTest::ConsumeEngineBeganRow()
+{
+	return false;
+}
+
+FString UModularTest::GetControllerTestName(const FString& RowPath) const
+{
+	return RowPath;
+}
+
+EAutomationTestFlags UModularTest::GetRowFlags(const FString& RowPath) const
+{
+	return UE::MTF::MakeFullFlags(GetRequiredContext());
+}
+
+void UModularTest::AbandonRow()
+{
+}
+
 bool UModularTest::HasQueuedLatentCommands() const
 {
 #if WITH_MODULAR_TEST_RUNNER

@@ -18,6 +18,8 @@ public class ModularTestRunner : ModuleRules
 			"ModularTestFramework",
 		});
 
+		PrivateDependencyModuleNames.Add("ModularTestCore");
+
 		if (bEnableModularTestRunner)
 		{
 			PublicDependencyModuleNames.Add("ModularTestResolver");
