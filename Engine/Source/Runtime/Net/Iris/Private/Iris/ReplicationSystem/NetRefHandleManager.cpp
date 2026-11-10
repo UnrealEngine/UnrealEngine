@@ -147,7 +147,11 @@ void FNetRefHandleManager::Init(const FInitParams& InitParams)
 		InitNetBitArray(&ObjectsWithPreUpdate);
 		InitNetBitArray(&DormantObjectsPendingFlushNet);
 		InitNetBitArray(&ObjectsPolledOnlyWhenDirty);
+		InitNetBitArray(&ObjectsWithAlwaysPolledSubObjects);
 	}
+
+	DependentObjectLists.Init(CurrentMaxInternalNetRefIndex);
+	SubObjectLists.Init(CurrentMaxInternalNetRefIndex);
 
 	// Mark the invalid index as used
 	AssignedInternalIndices.SetBit(0);
@@ -210,6 +214,9 @@ void FNetRefHandleManager::MaxInternalNetRefIndexIncreased(FInternalNetRefIndex 
 	{
 		NetBitArray->SetNumBits(NewMaxInternalNetRefIndex);
 	}
+
+	DependentObjectLists.OnMaxInternalNetRefIndexIncreased(NewMaxInternalNetRefIndex);
+	SubObjectLists.OnMaxInternalNetRefIndexIncreased(NewMaxInternalNetRefIndex);
 
 	// Tell other systems to increase their lists too
 	OnMaxInternalNetRefIndexIncreased.Broadcast(NewMaxInternalNetRefIndex);
@@ -336,6 +343,7 @@ FInternalNetRefIndex FNetRefHandleManager::InternalCreateNetObject(const FNetRef
 
 	ObjectsWithPreUpdate.ClearBit(InternalIndex);
 	ObjectsPolledOnlyWhenDirty.ClearBit(InternalIndex);
+	ObjectsWithAlwaysPolledSubObjects.ClearBit(InternalIndex);
 	
 	ReplicatedObjectStateBuffers[InternalIndex] = nullptr;
 
@@ -380,6 +388,11 @@ void FNetRefHandleManager::AttachInstanceProtocol(FInternalNetRefIndex InternalI
 
 		ObjectsWithPreUpdate.SetBitValue(InternalIndex, EnumHasAnyFlags(InstanceProtocol->InstanceTraits, EReplicationInstanceProtocolTraits::NeedsPreSendUpdate));
 		ObjectsPolledOnlyWhenDirty.SetBitValue(InternalIndex, EnumHasAnyFlags(InstanceProtocol->InstanceTraits, EReplicationInstanceProtocolTraits::HasFullPushBasedDirtiness) || !EnumHasAnyFlags(InstanceProtocol->InstanceTraits, EReplicationInstanceProtocolTraits::NeedsPoll));
+
+		if (Data.IsSubObject())
+		{
+			RefreshHasAlwaysPolledSubObjects(Data.SubObjectRootIndex);
+		}
 	}
 }
 
@@ -532,14 +545,11 @@ void FNetRefHandleManager::InternalDestroyNetObject(FInternalNetRefIndex Interna
 	}
 	
 	// If this is a RootObject, remove all subobjects from the list
-	if (FNetDependencyData::FInternalNetIndexArray* SubObjectArray = SubObjects.GetInternalIndexArray<FNetDependencyData::EArrayType::SubObjects>(InternalIndex))
+	for (FInternalNetRefIndex SubObjectInternalIndex : SubObjectLists.GetOwnedList(InternalIndex))
 	{
-		for (FInternalNetRefIndex SubObjectInternalIndex : *SubObjectArray)
-		{
-			InternalRemoveSubObject(InternalIndex, SubObjectInternalIndex, false);
-		}
-		SubObjectArray->Reset(0U);
+		InternalRemoveSubObject(InternalIndex, SubObjectInternalIndex, false);
 	}
+	SubObjectLists.RemoveOwnedList(InternalIndex);
 	// Clear ChildSubObjectArray
 	if (FNetDependencyData::FInternalNetIndexArray* ChildSubObjectArray = SubObjects.GetInternalIndexArray<FNetDependencyData::EArrayType::ChildSubObjects>(InternalIndex))
 	{
@@ -603,10 +613,13 @@ void FNetRefHandleManager::ClearStateForFreedInternalIndex(FInternalNetRefIndex 
 	GlobalScopableInternalIndices.ClearBit(FreedInternalIndex);
 	ObjectsWithPreUpdate.ClearBit(FreedInternalIndex);
 	SubObjectInternalIndices.ClearBit(FreedInternalIndex);
+	DependentObjectLists.RemoveOwnedList(FreedInternalIndex);
+	SubObjectLists.RemoveOwnedList(FreedInternalIndex);
 	ObjectsWithDependentObjectsInternalIndices.ClearBit(FreedInternalIndex);
 	WantToBeDormantInternalIndices.ClearBit(FreedInternalIndex);
 	DormantObjectsPendingFlushNet.ClearBit(FreedInternalIndex);
 	ObjectsPolledOnlyWhenDirty.ClearBit(FreedInternalIndex);
+	ObjectsWithAlwaysPolledSubObjects.ClearBit(FreedInternalIndex);
 }
 
 FNetRefHandle FNetRefHandleManager::CreateHandleForDestructionInfo(FNetRefHandle Handle, const FCreateNetObjectParams& Params)
@@ -788,20 +801,24 @@ bool FNetRefHandleManager::InternalAddSubObject(FInternalNetRefIndex RootObjectI
 	}
 
 	// Add the subobject to the RootObject, this array contains all subobjects associated with the root in the order they are added
-	FNetDependencyData::FInternalNetIndexArray& SubObjectArray = SubObjects.GetOrCreateInternalIndexArray<FNetDependencyData::SubObjects>(RootObjectInternalIndex);
-	SubObjectArray.Add(SubObjectInternalIndex);
+	SubObjectLists.Add(RootObjectInternalIndex, SubObjectInternalIndex);
 	
 	SubObjectData.SubObjectRootIndex = RootObjectInternalIndex;
 
 	// Mark the object as a subobject
 	SetIsSubObject(SubObjectInternalIndex, true);
 
+	if (IsAlwaysPolledWithRootObject(SubObjectInternalIndex))
+	{
+		ObjectsWithAlwaysPolledSubObjects.SetBit(RootObjectInternalIndex);
+	}
+
 	FInternalNetRefIndex ParentOfSubObjectIndex = RootObjectInternalIndex;
 	
 	if (OptionalParentSubObjectInternalIndex != InvalidInternalNetRefIndex && OptionalParentSubObjectInternalIndex != RootObjectInternalIndex)
 	{
 		// Make sure the non-rootobject Parent is a subobject of the same RootObject
-		const bool bIsValidOuter = SubObjectArray.Contains(OptionalParentSubObjectInternalIndex);
+		const bool bIsValidOuter = SubObjectLists.GetOwnedList(RootObjectInternalIndex).Contains(OptionalParentSubObjectInternalIndex);
 		if (ensureMsgf(bIsValidOuter, TEXT("ParentSubObjectInternalIndex %s must be a Subobject of %s"), *PrintObjectFromIndex(OptionalParentSubObjectInternalIndex), *PrintObjectFromIndex(RootObjectInternalIndex)))
 		{
 			ParentOfSubObjectIndex = OptionalParentSubObjectInternalIndex;
@@ -869,9 +886,12 @@ void FNetRefHandleManager::InternalRemoveSubObject(FInternalNetRefIndex RootObje
 	if (bRemoveFromSubObjectArray)
 	{
 		// Remove subobject from the root object's list
-		if (FNetDependencyData::FInternalNetIndexArray* SubObjectArray = SubObjects.GetInternalIndexArray<FNetDependencyData::EArrayType::SubObjects>(RootObjectInternalIndex))
+		SubObjectLists.Remove(RootObjectInternalIndex, SubObjectInternalIndex);
+
+		// Removing a subobject can only clear the bit.
+		if (ObjectsWithAlwaysPolledSubObjects.GetBit(RootObjectInternalIndex))
 		{
-			SubObjectArray->Remove(SubObjectInternalIndex);
+			RefreshHasAlwaysPolledSubObjects(RootObjectInternalIndex);
 		}
 
 		// Remove subobject from the parent's list
@@ -921,6 +941,21 @@ void FNetRefHandleManager::RemoveSubObject(FNetRefHandle Handle)
 			InternalRemoveSubObject(RootObjectInternalIndex, SubObjectInternalIndex);
 		}
 	}
+}
+
+void FNetRefHandleManager::RefreshHasAlwaysPolledSubObjects(FInternalNetRefIndex RootObjectInternalIndex)
+{
+	bool bHasAlwaysPolledSubObjects = false;
+	for (const FInternalNetRefIndex SubObjectInternalIndex : GetSubObjects(RootObjectInternalIndex))
+	{
+		if (IsAlwaysPolledWithRootObject(SubObjectInternalIndex))
+		{
+			bHasAlwaysPolledSubObjects = true;
+			break;
+		}
+	}
+
+	ObjectsWithAlwaysPolledSubObjects.SetBitValue(RootObjectInternalIndex, bHasAlwaysPolledSubObjects);
 }
 
 bool FNetRefHandleManager::SetSubObjectNetCondition(FInternalNetRefIndex SubObjectInternalIndex, FLifeTimeConditionStorage SubObjectCondition, bool& bOutWasModified)
@@ -1047,12 +1082,11 @@ EAddDependentObjectResult FNetRefHandleManager::AddDependentObject(FNetRefHandle
 		return EAddDependentObjectResult::Failed;
 	}
 
-	FNetDependencyData::FDependentObjectInfoArray& ParentDependentObjectsArray = SubObjects.GetOrCreateDependentObjectInfoArray(ParentInternalIndex);
 	FNetDependencyData::FInternalNetIndexArray& DependentParentObjectArray = SubObjects.GetOrCreateInternalIndexArray<FNetDependencyData::DependentParentObjects>(DependentObjectInternalIndex);
 	
 	// Make sure parent didn't set the child as a dependent already
 	{
-		const FDependentObjectInfo* DependentInfo = ParentDependentObjectsArray.FindByPredicate([DependentObjectInternalIndex](const FDependentObjectInfo& Entry) { return Entry.NetRefIndex == DependentObjectInternalIndex;});
+		const FDependentObjectInfo* DependentInfo = DependentObjectLists.GetOwnedList(ParentInternalIndex).FindByPredicate([DependentObjectInternalIndex](const FDependentObjectInfo& Entry) { return Entry.NetRefIndex == DependentObjectInternalIndex;});
 		if (DependentInfo)
 		{
 			// Make sure the children is also dependent to the Parent
@@ -1086,10 +1120,7 @@ EAddDependentObjectResult FNetRefHandleManager::AddDependentObject(FNetRefHandle
 	}
 
 	// Add dependent to parent's dependent object list
-	FDependentObjectInfo DependentObjectInfo;
-	DependentObjectInfo.NetRefIndex = DependentObjectInternalIndex;
-	DependentObjectInfo.SchedulingHint = SchedulingHint;
-	ParentDependentObjectsArray.Add(DependentObjectInfo);
+	DependentObjectLists.Add(ParentInternalIndex, FDependentObjectInfo{ .NetRefIndex = DependentObjectInternalIndex, .SchedulingHint = SchedulingHint });
 
 	// Add parent to dependent's list
 	DependentParentObjectArray.Add(ParentInternalIndex);
@@ -1270,16 +1301,10 @@ void FNetRefHandleManager::InternalRemoveDependentObject(FInternalNetRefIndex Pa
 	if (EnumHasAnyFlags(Flags, ERemoveDependentObjectFlags::RemoveFromParentDependentObjects))
 	{
 		FReplicatedObjectData& ParentObjectData = GetReplicatedObjectDataNoCheck(ParentInternalIndex);
-		FNetDependencyData::FDependentObjectInfoArray* ParentDependentObjectsArray = ParentObjectData.bHasDependentObjects ? SubObjects.GetDependentObjectInfoArray(ParentInternalIndex) : nullptr;
-		if (ParentDependentObjectsArray)
+		if (ParentObjectData.bHasDependentObjects)
 		{
-			const int32 ArrayIndex =  ParentDependentObjectsArray->FindLastByPredicate([DependentInternalIndex](const FDependentObjectInfo& Entry) { return Entry.NetRefIndex == DependentInternalIndex;});
-			if (ArrayIndex != INDEX_NONE)
-			{
-				ParentDependentObjectsArray->RemoveAt(ArrayIndex);
-			}
-
-			if (ParentDependentObjectsArray->Num() == 0)
+			DependentObjectLists.Remove(ParentInternalIndex, DependentInternalIndex);
+			if (!DependentObjectLists.HasOwnedList(ParentInternalIndex))
 			{
 				ParentObjectData.bHasDependentObjects = false;
 				ObjectsWithDependentObjectsInternalIndices.ClearBit(ParentInternalIndex);
@@ -1302,15 +1327,12 @@ void FNetRefHandleManager::InternalRemoveAllDependencies(FInternalNetRefIndex De
 	}
 
 	// Remove from our dependents
-	if (FNetDependencyData::FDependentObjectInfoArray* DependentObjectArray = SubObjects.GetDependentObjectInfoArray(DependentInternalIndex))
+	for (const FDependentObjectInfo& ChildDependentObjectInfo : DependentObjectLists.GetOwnedList(DependentInternalIndex))
 	{
-		for (const FDependentObjectInfo& ChildDependentObjectInfo : *DependentObjectArray)
-		{
-			// Flag is set to only update data on the childDependentObject to avoid modifying the array we iterate over
-			InternalRemoveDependentObject(DependentInternalIndex, ChildDependentObjectInfo.NetRefIndex, ERemoveDependentObjectFlags::RemoveFromDependentParentObjects);
-		}
-		DependentObjectArray->Reset();		
+		// Flag is set to only update data on the childDependentObject to avoid modifying the array we iterate over
+		InternalRemoveDependentObject(DependentInternalIndex, ChildDependentObjectInfo.NetRefIndex, ERemoveDependentObjectFlags::RemoveFromDependentParentObjects);
 	}
+	DependentObjectLists.RemoveOwnedList(DependentInternalIndex);
 
 	if (FNetDependencyData::FCreationDependentInfoArray* CreationDependentsArray = SubObjects.GetCreationDependentInfoArray(DependentInternalIndex))
 	{

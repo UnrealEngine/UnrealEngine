@@ -105,6 +105,13 @@ static FAutoConsoleVariableRef CVarEnableForceNetUpdate(
 	TEXT("When true the system only allows ForceNetUpdate to skip the poll frequency of objects. When false any MarkDirty object will be immediately polled.")
 	);
 
+static bool bSkipPushBasedSubObjectPropagation = true;
+static FAutoConsoleVariableRef CVarSkipPushBasedSubObjectPropagation(
+	TEXT("net.Iris.Poll.SkipPushBasedSubObjectPropagation"),
+	bSkipPushBasedSubObjectPropagation,
+	TEXT("When true a polled root object only propagates polling to the subobjects that are polled regardless of dirtiness. Its other subobjects are polled when dirty or affected by GC. Inactive when the poller does not filter out clean push based objects or net.Iris.EnableForceNetUpdate is true.")
+	);
+
 static FString IgnoreProtocolMismatchForClasses;
 static FAutoConsoleVariableRef CVarIgnoreProtocolMismatchClasses(
 	TEXT("net.Iris.Protocols.IgnoreMismatchForClasses"),
@@ -228,6 +235,55 @@ namespace UE::Net::Private
 	{
 		return Bridge->OnSubObjectDetached;
 	}
+
+	/** Sets the bits of the dependent objects of the objects set in InOutObjects, including dependents of dependents. */
+	static void IncludeAllDependentObjects(const FNetRefHandleManager& NetRefHandleManager, FNetBitArrayView InOutObjects)
+	{
+		using StorageWordType = FNetBitArrayBase::StorageWordType;
+		constexpr uint32 WordBitCount = FNetBitArrayBase::WordBitCount;
+
+		// The sizes are checked here, so the words are accessed directly.
+		const FNetBitArrayView Parents = NetRefHandleManager.GetObjectsWithDependentObjectsInternalIndices();
+		const uint32 NumWords = InOutObjects.GetNumWords();
+		StorageWordType* ObjectsData = InOutObjects.GetDataChecked(NumWords);
+		const StorageWordType* ParentsData = Parents.GetDataChecked(NumWords);
+
+		TArray<FInternalNetRefIndex, TInlineAllocator<32>> NestedParents;
+		auto IncludeDependentObjects = [ObjectsData, ParentsData, &NestedParents](TConstArrayView<FDependentObjectInfo> DependentObjectInfos)
+		{
+			for (const FDependentObjectInfo& DependentObjectInfo : DependentObjectInfos)
+			{
+				const FInternalNetRefIndex DependentObjectIndex = DependentObjectInfo.NetRefIndex;
+				const uint32 WordIndex = DependentObjectIndex / WordBitCount;
+				const StorageWordType BitMask = StorageWordType(1) << (DependentObjectIndex % WordBitCount);
+				// An object that is already set has had its dependent objects included, or the scan will include them.
+				if ((ObjectsData[WordIndex] & BitMask) == 0U)
+				{
+					ObjectsData[WordIndex] |= BitMask;
+					if ((ParentsData[WordIndex] & BitMask) != 0U)
+					{
+						NestedParents.Emplace(DependentObjectIndex);
+					}
+				}
+			}
+		};
+
+		// A newly set parent is walked right away, so the result does not depend on whether the scan also visits it.
+		NetRefHandleManager.ForAllDependentObjectInfos(InOutObjects, [&NetRefHandleManager, &NestedParents, &IncludeDependentObjects](FInternalNetRefIndex /*ParentIndex*/, TConstArrayView<FDependentObjectInfo> DependentObjectInfos)
+		{
+			// A single call site lets the compiler inline the lambda.
+			TConstArrayView<FDependentObjectInfo> DependentObjectInfosToInclude = DependentObjectInfos;
+			for (;;)
+			{
+				IncludeDependentObjects(DependentObjectInfosToInclude);
+				if (NestedParents.IsEmpty())
+				{
+					break;
+				}
+				DependentObjectInfosToInclude = NetRefHandleManager.GetDependentObjectInfos(NestedParents.Pop(EAllowShrinking::No));
+			}
+		});
+	}
 }
 
 UObjectReplicationBridge::UObjectReplicationBridge()
@@ -259,6 +315,7 @@ void UObjectReplicationBridge::Initialize(UReplicationSystem* InReplicationSyste
 	PollFrequencyLimiter->Init(CurrentMaxInternalIndex, NetRefHandleManager);
 	ObjectsWithObjectReferences.Init(CurrentMaxInternalIndex);
 	GarbageCollectionAffectedObjects.Init(CurrentMaxInternalIndex);
+	RootObjectsWithGarbageCollectionAffectedSubObjects.Init(CurrentMaxInternalIndex);
 
 	NetRefHandleManager->GetOnMaxInternalNetRefIndexIncreasedDelegate().AddUObject(this, &UObjectReplicationBridge::OnMaxInternalNetRefIndexIncreased);
 
@@ -438,6 +495,7 @@ void UObjectReplicationBridge::OnMaxInternalNetRefIndexIncreased(UE::Net::FInter
 	PollFrequencyLimiter->OnMaxInternalNetRefIndexIncreased(NewMaxInternalIndex);
 	ObjectsWithObjectReferences.SetNumBits(NewMaxInternalIndex);
 	GarbageCollectionAffectedObjects.SetNumBits(NewMaxInternalIndex);
+	RootObjectsWithGarbageCollectionAffectedSubObjects.SetNumBits(NewMaxInternalIndex);
 }
 
 UObject* UObjectReplicationBridge::GetObjectFromReferenceHandle(FNetRefHandle RefHandle) const
@@ -2074,12 +2132,15 @@ void UObjectReplicationBridge::PreSendUpdate()
 
 	FNetRefHandleManager& LocalNetRefHandleManager = GetReplicationSystem()->GetReplicationSystemInternal()->GetNetRefHandleManager();
 
+	// Clean push based subobjects can only be left out of the poll list if the poller would skip them. With EnableForceNetUpdate BuildPollList does not add dirty subobjects to the poll list.
+	const bool bSkipPushBasedSubObjects = bSkipPushBasedSubObjectPropagation && FObjectPoller::ShouldFilterOutNonDirtyPushBasedObjects() && !bEnableForceNetUpdate;
+
 	{
 		const uint32 InitialNumBits = LocalNetRefHandleManager.GetPolledObjectsInternalIndices().GetNumBits();
 		
 		FNetBitArray InitialPollList(InitialNumBits);
 		FNetBitArrayView InitialPollListView(MakeNetBitArrayView(InitialPollList));
-		BuildPollList(InitialPollListView);
+		BuildPollList(InitialPollListView, bSkipPushBasedSubObjects);
 
 		// PreUpdate runs game-side PreReplication (e.g. GatherCurrentMovement), which dereferences the actor's attach-parent
 		// and owner - possibly remote - so run it transactionally when replicating transactionally, so a remote resolve
@@ -2100,6 +2161,11 @@ void UObjectReplicationBridge::PreSendUpdate()
 		FNetBitArrayView ObjectsConsideredForPolling = LocalNetRefHandleManager.GetPolledObjectsInternalIndices();
 		
 		ReconcileNewSubObjects(ObjectsConsideredForPolling);
+
+		if (bSkipPushBasedSubObjects)
+		{
+			AddDirtySubObjectsOfPolledRootObjects(ObjectsConsideredForPolling);
+		}
 
 		PollAndCopy(ObjectsConsideredForPolling);
 	}
@@ -2172,6 +2238,20 @@ void UObjectReplicationBridge::PruneStaleObjects()
 		StopReplicatingNetRefHandle(Handle, EEndReplicationFlags::Destroy);
 	}
 
+	// Push based subobjects are not polled with their root object unless dirty, so BuildPollList needs to know which root objects to propagate polling from.
+	{
+		FNetBitArrayView RootObjectsView = MakeNetBitArrayView(RootObjectsWithGarbageCollectionAffectedSubObjects);
+		RootObjectsView.ClearAllBits();
+
+		auto AddRootObject = [&LocalNetRefHandleManager, &RootObjectsView](uint32 SubObjectIndex)
+		{
+			RootObjectsView.SetBit(LocalNetRefHandleManager.GetReplicatedObjectDataNoCheck(SubObjectIndex).SubObjectRootIndex);
+		};
+
+		FNetBitArrayView::ForAllSetBits(MakeNetBitArrayView(GarbageCollectionAffectedObjects), LocalNetRefHandleManager.GetSubObjectInternalIndicesView(), FNetBitArrayView::AndOp, AddRootObject);
+		bHasRootObjectsWithGarbageCollectionAffectedSubObjects = RootObjectsView.IsAnyBitSet();
+	}
+
 	// Mark poll override info as dirty
 	bHasDirtyClassesInPollPeriodOverrides = ClassHierarchyPollPeriodOverrides.Num() > 0;
 }
@@ -2223,7 +2303,7 @@ void UObjectReplicationBridge::ForcePollObject(FNetRefHandle Handle)
 	Poller.PollAndCopySingleObject(ObjectIndex);
 }
 
-void UObjectReplicationBridge::BuildPollList(UE::Net::FNetBitArrayView ObjectsConsideredForPolling)
+void UObjectReplicationBridge::BuildPollList(UE::Net::FNetBitArrayView ObjectsConsideredForPolling, bool bSkipPushBasedSubObjects)
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
@@ -2310,6 +2390,17 @@ void UObjectReplicationBridge::BuildPollList(UE::Net::FNetBitArrayView ObjectsCo
 			}
 		};
 
+		auto PropagateOwnerDirtinessToAlwaysPolledSubObjects = [&LocalNetRefHandleManager, &ObjectsConsideredForPolling](uint32 InternalObjectIndex)
+		{
+			for (const FInternalNetRefIndex SubObjectInternalIndex : LocalNetRefHandleManager.GetSubObjects(InternalObjectIndex))
+			{
+				if (LocalNetRefHandleManager.IsAlwaysPolledWithRootObject(SubObjectInternalIndex))
+				{
+					ObjectsConsideredForPolling.SetBit(SubObjectInternalIndex);
+				}
+			}
+		};
+
 		IRIS_PROFILER_SCOPE(BuildPollList_PropagatePolling);
 
 		// Update subobjects' owner first and owners' subobjects second. It's the only way to properly mark all groups of objects in two passes.
@@ -2345,22 +2436,28 @@ void UObjectReplicationBridge::BuildPollList(UE::Net::FNetBitArrayView ObjectsCo
 		// If an object with dependents is about to be polled, force it's dependents to poll at the same time.
 		{
 			IRIS_PROFILER_SCOPE(BuildPollList_PatchDependentObjects);
-
-			FNetBitArray TempObjectsConsideredForPolling;
-			TempObjectsConsideredForPolling.InitAndCopy(ObjectsConsideredForPolling);
-			FNetBitArrayView::ForAllSetBits(MakeNetBitArrayView(TempObjectsConsideredForPolling), NetRefHandleManager->GetObjectsWithDependentObjectsInternalIndices(), FNetBitArray::AndOp,
-				[&LocalNetRefHandleManager, &ObjectsConsideredForPolling](FInternalNetRefIndex ObjectIndex) 
-				{
-					LocalNetRefHandleManager.ForAllDependentObjectsRecursive(ObjectIndex, [&ObjectsConsideredForPolling, ObjectIndex](FInternalNetRefIndex DependentObjectIndex)
-					{ 
-						ObjectsConsideredForPolling.SetBit(DependentObjectIndex); 
-					});
-				}
-			);
+			IncludeAllDependentObjects(LocalNetRefHandleManager, ObjectsConsideredForPolling);
 		}
 
-		// Currently we must enforce polling SubObjects with owner
-		FNetBitArrayView::ForAllSetBits(ObjectsConsideredForPolling, SubObjects, FNetBitArray::AndNotOp, PropagateOwnerDirtinessToSubObjects);
+		if (bSkipPushBasedSubObjects)
+		{
+			// GC affected subobjects need to be polled once with their root object to update their object references.
+			if (bHasRootObjectsWithGarbageCollectionAffectedSubObjects)
+			{
+				FNetBitArrayView RootObjectsView = MakeNetBitArrayView(RootObjectsWithGarbageCollectionAffectedSubObjects);
+				FNetBitArrayView::ForAllSetBits(ObjectsConsideredForPolling, RootObjectsView, FNetBitArray::AndOp, PropagateOwnerDirtinessToSubObjects);
+				RootObjectsView.Combine(ObjectsConsideredForPolling, FNetBitArray::AndNotOp);
+				bHasRootObjectsWithGarbageCollectionAffectedSubObjects = RootObjectsView.IsAnyBitSet();
+			}
+
+			// Relevant dirty subobjects are added with their root object, here or after PreUpdate, and the poller would skip the other push based subobjects.
+			FNetBitArrayView::ForAllSetBits(ObjectsConsideredForPolling, LocalNetRefHandleManager.GetObjectsWithAlwaysPolledSubObjects(), FNetBitArray::AndOp, PropagateOwnerDirtinessToAlwaysPolledSubObjects);
+		}
+		else
+		{
+			// Currently we must enforce polling SubObjects with owner
+			FNetBitArrayView::ForAllSetBits(ObjectsConsideredForPolling, SubObjects, FNetBitArray::AndNotOp, PropagateOwnerDirtinessToSubObjects);
+		}
 	}
 }
 	
@@ -2514,6 +2611,41 @@ void UObjectReplicationBridge::ReconcileNewSubObjects(UE::Net::FNetBitArrayView 
 	const FNetBitArrayView GlobalScopeList = LocalNetRefHandleManager.GetGlobalScopableInternalIndices();
 	const FNetBitArrayView CurrentFrameScopeList = LocalNetRefHandleManager.GetCurrentFrameScopableInternalIndices();
 	FNetBitArrayView::ForAllSetBits(GlobalScopeList, CurrentFrameScopeList, FNetBitArrayView::AndNotOp, HandleNewSubObject);
+}
+
+void UObjectReplicationBridge::AddDirtySubObjectsOfPolledRootObjects(UE::Net::FNetBitArrayView ObjectsConsideredForPolling)
+{
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+	using StorageWordType = FNetBitArrayBase::StorageWordType;
+
+	IRIS_PROFILER_SCOPE(UObjectReplicationBridge_AddDirtySubObjectsOfPolledRootObjects);
+
+	FReplicationSystemInternal* ReplicationSystemInternal = GetReplicationSystem()->GetReplicationSystemInternal();
+	const FNetRefHandleManager& LocalNetRefHandleManager = ReplicationSystemInternal->GetNetRefHandleManager();
+
+	const FNetBitArrayView AccumulatedDirtyObjects = ReplicationSystemInternal->GetDirtyNetObjectTracker().GetAccumulatedDirtyNetObjects();
+	const FNetBitArrayView SubObjects = LocalNetRefHandleManager.GetSubObjectInternalIndicesView();
+	const FNetBitArrayView RelevantObjects = LocalNetRefHandleManager.GetRelevantObjectsInternalIndices();
+
+	const uint32 NumWords = ObjectsConsideredForPolling.GetNumWords();
+	const StorageWordType* ObjectsConsideredForPollingData = ObjectsConsideredForPolling.GetDataChecked(NumWords);
+	const StorageWordType* AccumulatedDirtyObjectsData = AccumulatedDirtyObjects.GetDataChecked(NumWords);
+	const StorageWordType* SubObjectsData = SubObjects.GetDataChecked(NumWords);
+	const StorageWordType* RelevantObjectsData = RelevantObjects.GetDataChecked(NumWords);
+
+	// BuildPollList added the relevant subobjects that were dirty at the time, so this only finds the ones dirtied later, such as during PreUpdate.
+	for (uint32 WordIt = 0U; WordIt < NumWords; ++WordIt)
+	{
+		for (StorageWordType SubObjectsToCheck = AccumulatedDirtyObjectsData[WordIt] & SubObjectsData[WordIt] & RelevantObjectsData[WordIt] & ~ObjectsConsideredForPollingData[WordIt]; SubObjectsToCheck != 0U; SubObjectsToCheck &= SubObjectsToCheck - 1U)
+		{
+			const FInternalNetRefIndex SubObjectIndex = WordIt * FNetBitArrayBase::WordBitCount + FPlatformMath::CountTrailingZeros(SubObjectsToCheck);
+			if (ObjectsConsideredForPolling.GetBit(LocalNetRefHandleManager.GetReplicatedObjectDataNoCheck(SubObjectIndex).SubObjectRootIndex))
+			{
+				ObjectsConsideredForPolling.SetBit(SubObjectIndex);
+			}
+		}
+	}
 }
 
 void UObjectReplicationBridge::ForceUpdateWorldLocation(FNetRefHandle NetRefHandle, UE::Net::FInternalNetRefIndex InternalObjectIndex)

@@ -528,8 +528,11 @@ private:
 	/** Forcibly poll a single replicated object */
 	void ForcePollObject(FNetRefHandle RefHandle);
 
-	/** Build the list of relevant objects who hit their polling period or were flagged ForceNetUpdate. */
-	void BuildPollList(UE::Net::FNetBitArrayView ObjectsConsideredForPolling);
+	/**
+	 * Build the list of relevant objects who hit their polling period or were flagged ForceNetUpdate.
+	 * If bSkipPushBasedSubObjects is true, polled root objects only propagate polling to subobjects that are polled regardless of dirtiness, or to all subobjects once after GC affected them.
+	 */
+	void BuildPollList(UE::Net::FNetBitArrayView ObjectsConsideredForPolling, bool bSkipPushBasedSubObjects);
 
 	/** Call the user function PreUpdate (aka PreReplication) on objects about to be polled. */
 	void PreUpdate(const UE::Net::FNetBitArrayView ObjectsConsideredForPolling);
@@ -539,6 +542,9 @@ private:
 
 	/** Find any new subobjects created inside PreUpdate and ensure they will be replicated this frame */
 	void ReconcileNewSubObjects(UE::Net::FNetBitArrayView ObjectsConsideredForPolling);
+
+	/** Adds the dirty relevant subobjects of polled root objects, such as the ones dirtied during PreUpdate. Required after BuildPollList skipped push based subobjects. */
+	void AddDirtySubObjectsOfPolledRootObjects(UE::Net::FNetBitArrayView ObjectsConsideredForPolling);
 
 	/** Poll all objects in the list and copy the dirty source data into the ReplicationState buffers*/
 	void PollAndCopy(const UE::Net::FNetBitArrayView ObjectsConsideredForPolling);
@@ -758,6 +764,9 @@ private:
 	UE::Net::FNetBitArray ObjectsWithObjectReferences;
 	// Objects that needs to update their object references due to garbage collection.
 	UE::Net::FNetBitArray GarbageCollectionAffectedObjects;
+	// Root objects that must propagate polling to all subobjects the next time they are polled, so that GC affected push based subobjects update their object references.
+	UE::Net::FNetBitArray RootObjectsWithGarbageCollectionAffectedSubObjects;
+	bool bHasRootObjectsWithGarbageCollectionAffectedSubObjects = false;
 
 	FName DefaultSpatialFilterName;
 	UE::Net::FNetObjectFilterHandle DefaultSpatialFilterHandle;

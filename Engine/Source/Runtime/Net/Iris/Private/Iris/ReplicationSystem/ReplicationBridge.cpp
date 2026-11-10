@@ -609,8 +609,9 @@ void UReplicationBridge::StopReplicatingNetRefHandle(FNetRefHandle Handle, EEndR
 			ObjectData.bPendingEndReplication = 1U;
 		}
 		
-		// Detach all subobject instances along with their root.
-		for (const FInternalNetRefIndex SubObjectInternalIndex : NetRefHandleManager->GetSubObjects(InternalReplicationIndex))
+		// Detach all subobject instances along with their root. Detaching calls out, which may invalidate the subobject view.
+		const TArray<FInternalNetRefIndex, TInlineAllocator<32>> SubObjectInternalIndices(NetRefHandleManager->GetSubObjects(InternalReplicationIndex));
+		for (const FInternalNetRefIndex SubObjectInternalIndex : SubObjectInternalIndices)
 		{
 			// Propagate from owner.
 			if (ObjectData.bPendingEndReplication)

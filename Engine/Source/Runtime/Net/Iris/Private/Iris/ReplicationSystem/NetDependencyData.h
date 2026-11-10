@@ -6,6 +6,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/SparseArray.h"
+#include "Iris/ReplicationSystem/FlatInternalIndexLists.h"
 #include "Iris/ReplicationSystem/ReplicationSystemTypes.h"
 
 namespace UE::Net
@@ -35,6 +36,8 @@ struct FDependentObjectInfo
 	EDependentObjectSchedulingHint SchedulingHint = EDependentObjectSchedulingHint::Default;
 };
 
+using FFlatDependentObjectLists = TFlatInternalIndexLists<FDependentObjectInfo>;
+
 class FNetDependencyData
 {
 public:
@@ -42,14 +45,12 @@ public:
 
 	typedef TArray<FInternalNetRefIndex, TInlineAllocator<8>> FInternalNetIndexArray;
 	typedef TArray<FLifeTimeConditionStorage, TInlineAllocator<8>> FSubObjectConditionalsArray;
-	typedef TArray<FDependentObjectInfo, TInlineAllocator<8>> FDependentObjectInfoArray;
 	typedef TArray<FInternalNetRefIndex, TInlineAllocator<8>> FCreationDependentInfoArray;
 	typedef TArray<FInternalNetRefIndex, TInlineAllocator<2>> FCreationDependencyInfoArray;
 
 	enum EArrayType
 	{
-		SubObjects = 0U,
-		ChildSubObjects,
+		ChildSubObjects = 0U,
 		DependentParentObjects,
 		CreationDependencies,
 		Count
@@ -61,29 +62,6 @@ public:
 		static_assert(TypeIndex != EArrayType::Count, "Invalid array type index");
 		return GetOrCreateInternalIndexArray(InternalIndex, TypeIndex);
 	};
-
-	FDependentObjectInfoArray& GetOrCreateDependentObjectInfoArray(FInternalNetRefIndex InternalIndex);
-	FDependentObjectInfoArray* GetDependentObjectInfoArray(FInternalNetRefIndex InternalIndex)
-	{
-		const FDependencyInfo* Entry = DependencyInfos.Find(InternalIndex);
-		const uint32 ArrayIndex = Entry ? Entry->DependentObjectsInfoArrayIndex : FDependencyInfo::InvalidCacheIndex;
-		if (ArrayIndex != FDependencyInfo::InvalidCacheIndex)
-		{
-			return &DependentObjectInfosStorage[ArrayIndex];
-		}
-		return nullptr;
-	}
-
-	TArrayView<const FDependentObjectInfo> GetDependentObjectInfoArray(FInternalNetRefIndex InternalIndex) const
-	{
-		const FDependencyInfo* Entry = DependencyInfos.Find(InternalIndex);
-		const uint32 ArrayIndex = Entry ? Entry->DependentObjectsInfoArrayIndex : FDependencyInfo::InvalidCacheIndex;
-		if (ArrayIndex != FDependencyInfo::InvalidCacheIndex)
-		{
-			return MakeArrayView(DependentObjectInfosStorage[ArrayIndex]);
-		}
-		return MakeArrayView<const FDependentObjectInfo>(nullptr, 0);
-	}
 
 	FSubObjectConditionalsArray& GetOrCreateSubObjectConditionalsArray(FInternalNetRefIndex InternalIndex);
 
@@ -195,9 +173,8 @@ private:
 	struct FDependencyInfo
 	{
 		constexpr static uint32 InvalidCacheIndex = ~(0U);
-		uint32 ArrayIndices[EArrayType::Count] = { InvalidCacheIndex, InvalidCacheIndex, InvalidCacheIndex, InvalidCacheIndex };
+		uint32 ArrayIndices[EArrayType::Count] = { InvalidCacheIndex, InvalidCacheIndex, InvalidCacheIndex };
 		uint32 SubObjectConditionalArrayIndex = InvalidCacheIndex;
-		uint32 DependentObjectsInfoArrayIndex = InvalidCacheIndex;
 		uint32 CreationDependentArrayIndex = InvalidCacheIndex;
 		uint32 CreationDependencyArrayIndex = InvalidCacheIndex;
 	};
@@ -209,14 +186,11 @@ private:
 	// Map to track the replicated objects with subObjects or dependencies
 	TMap<FInternalNetRefIndex, FDependencyInfo> DependencyInfos;
 
-	// Storage for DependentObjects and SubObjects
+	// Storage for child subobjects and dependent parent objects
 	TSparseArray<FInternalNetIndexArray> DependentObjectsStorage;
 
 	// Storage for SubObject conditionals
 	TSparseArray<FSubObjectConditionalsArray> SubObjectConditionalsStorage;
-
-	// Storage for DependentObjects traits and info (bound on the Parent)
-	TSparseArray<FDependentObjectInfoArray> DependentObjectInfosStorage;
 
 	// Storage for creation dependent infos (bound on the Parent)
 	TSparseArray<FCreationDependentInfoArray> CreationDependentInfosStorage;

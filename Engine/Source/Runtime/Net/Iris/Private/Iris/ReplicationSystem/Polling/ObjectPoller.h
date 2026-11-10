@@ -73,6 +73,9 @@ public:
 	/** Poll a single replicated object */
 	void PollAndCopySingleObject(FInternalNetRefIndex ObjectIndex);
 
+	/** Returns true if PollAndCopyObjects skips clean objects that are only polled when dirty. Push model validation needs to visit all objects. */
+	static bool ShouldFilterOutNonDirtyPushBasedObjects();
+
 private:
 
 	/** Polls an object in every circumstance */

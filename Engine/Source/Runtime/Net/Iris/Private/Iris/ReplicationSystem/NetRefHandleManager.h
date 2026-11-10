@@ -16,6 +16,7 @@
 
 #include "Iris/ReplicationState/ReplicationStateDescriptor.h"
 
+#include "Iris/ReplicationSystem/FlatInternalIndexLists.h"
 #include "Iris/ReplicationSystem/InternalNetRefIndexManager.h"
 #include "Iris/ReplicationSystem/NetDependencyData.h"
 #include "Iris/ReplicationSystem/NetObjectFactory.h"
@@ -394,13 +395,21 @@ public:
 	void ReleaseNetObjectRef(FInternalNetRefIndex InternalIndex) { check(ReplicatedObjectRefCount[InternalIndex] > 0); --ReplicatedObjectRefCount[InternalIndex]; }
 	uint16 GetNetObjectRefCount(FInternalNetRefIndex ObjectInternalIndex) const { return ReplicatedObjectRefCount[ObjectInternalIndex]; }
 
-	// Get dependent objects for the given ParentIndex
-	TArrayView<const FDependentObjectInfo> GetDependentObjectInfos(FInternalNetRefIndex ParentIndex) const { return SubObjects.GetDependentObjectInfoArray(ParentIndex); }
+	// Get dependent objects for the given ParentIndex. Invalidated when a dependent object is added to any parent.
+	TArrayView<const FDependentObjectInfo> GetDependentObjectInfos(FInternalNetRefIndex ParentIndex) const { return DependentObjectLists.GetOwnedList(ParentIndex); }
+
+	// Calls Functor(ParentIndex, DependentObjectInfos) for the parents set in Objects
+	// Functor must not add/remove dependent objects.
+	template<typename FunctorType>
+	void ForAllDependentObjectInfos(FNetBitArrayView Objects, FunctorType&& Functor) const
+	{
+		DependentObjectLists.ForAllOwnedLists(Objects, Forward<FunctorType>(Functor));
+	}
 
 	// Get all parents of the given DependentIndex
 	inline TArrayView<const FInternalNetRefIndex> GetDependentObjectParents(FInternalNetRefIndex DependentIndex) const;
 
-	// Get all subobjects for the given OwnerIndex, Note: only valid for the root
+	// Get all subobjects for the given OwnerIndex, Note: only valid for the root. Invalidated when a subobject is added to any root.
 	inline TArrayView<const FInternalNetRefIndex> GetSubObjects(FInternalNetRefIndex OwnerIndex) const;
 
 	// Get child subobjects for a object, used when we do hierarchical operations such as conditional serialization
@@ -445,6 +454,15 @@ public:
 	/** Get Objects that only need to be polled when dirty */
 	FNetBitArrayView GetObjectsPolledOnlyWhenDirty() const { return MakeNetBitArrayView(ObjectsPolledOnlyWhenDirty); }
 
+	/** Get root objects with at least one subobject that must be polled whenever the root object is polled. May include root objects that no longer have such subobjects. */
+	FNetBitArrayView GetObjectsWithAlwaysPolledSubObjects() const { return MakeNetBitArrayView(ObjectsWithAlwaysPolledSubObjects); }
+
+	/** Returns true if the subobject must be polled whenever its root object is polled, regardless of dirtiness. */
+	bool IsAlwaysPolledWithRootObject(FInternalNetRefIndex SubObjectInternalIndex) const
+	{
+		return !ObjectsPolledOnlyWhenDirty.GetBit(SubObjectInternalIndex);
+	}
+
 public:
 
 	/** Return a string to identify the object linked to an index in logs */
@@ -486,23 +504,6 @@ public:
 	/** Get internal indices if more than one internal indices are replicating the same NetRefHandle during flush. */
 	TConstArrayView<FInternalNetRefIndex> GetInternalIndicesReplicatingNetRefHandle(FNetRefHandle NetRefHandle) const;
 
-public:
-
-	// Iterate over all dependent objects and their dependent objects
-	template <typename T>
-	void ForAllDependentObjectsRecursive(FInternalNetRefIndex ObjectIndex, T&& Functor) const
-	{
-		if (ObjectsWithDependentObjectsInternalIndices.GetBit(ObjectIndex))
-		{
-			for (const FDependentObjectInfo& DependentObjectInfo : GetDependentObjectInfos(ObjectIndex))
-			{
-				Functor(DependentObjectInfo.NetRefIndex);
-				ForAllDependentObjectsRecursive(DependentObjectInfo.NetRefIndex, Functor);
-			}
-			return;
-		}
-	};
-
 private:
 	enum class EStateBufferType : unsigned
 	{
@@ -528,6 +529,9 @@ private:
 
 	inline void SetIsSubObject(FInternalNetRefIndex InternalIndex, bool IsSubObject) { SubObjectInternalIndices.SetBitValue(InternalIndex, IsSubObject); }
 	void InternalRemoveSubObject(FInternalNetRefIndex RootObjectInternalIndex, FInternalNetRefIndex SubObjectInternalIndex, bool bRemoveFromSubObjectArray = true);
+
+	/** Updates ObjectsWithAlwaysPolledSubObjects for the root object from its current subobjects. */
+	void RefreshHasAlwaysPolledSubObjects(FInternalNetRefIndex RootObjectInternalIndex);
 
 	void InternalRemoveDependentObject(FInternalNetRefIndex ParentInternalIndex, FInternalNetRefIndex DependentInternalIndex, ERemoveDependentObjectFlags Flags = ERemoveDependentObjectFlags::All);
 	void InternalRemoveAllDependencies(FInternalNetRefIndex DependentInternalIndex);
@@ -623,6 +627,12 @@ private:
 	// Scratch visited set for IsReachableThroughDependencies. All bits are cleared between calls.
 	mutable FNetBitArray VisitedDependencyObjects;
 
+	// Dependent objects of each parent in the order they were added
+	FFlatDependentObjectLists DependentObjectLists;
+
+	// All subobjects of each root object in the order they were added
+	FFlatInternalIndexLists SubObjectLists;
+
 	// Bitset marking internal indices of static objects that are permanently destroyed
 	// We use this for special scoping
 	FNetBitArray DestroyedStartupObjectInternalIndices;
@@ -638,6 +648,9 @@ private:
 
 	// Bitset marking internal indices that are fully push based or have no state to poll
 	FNetBitArray ObjectsPolledOnlyWhenDirty;
+
+	// Bitset marking root objects with at least one subobject that must be polled whenever the root object is polled
+	FNetBitArray ObjectsWithAlwaysPolledSubObjects;
 
 	// Both are marked in DestroyedStartupObjectsInternalIndicies
 	// When one is destroyed both mapping will be cleared
@@ -798,7 +811,7 @@ inline bool FNetRefHandleManager::AddSubObject(FNetRefHandle RootObjectHandle, F
 
 TArrayView<const FInternalNetRefIndex> FNetRefHandleManager::GetSubObjects(FInternalNetRefIndex OwnerIndex) const
 {
-	return SubObjects.GetInternalIndexArray<FNetDependencyData::EArrayType::SubObjects>(OwnerIndex);
+	return SubObjectLists.GetOwnedList(OwnerIndex);
 }
 
 bool FNetRefHandleManager::GetChildSubObjects(FInternalNetRefIndex OwnerIndex, FChildSubObjectsInfo& OutInfo) const

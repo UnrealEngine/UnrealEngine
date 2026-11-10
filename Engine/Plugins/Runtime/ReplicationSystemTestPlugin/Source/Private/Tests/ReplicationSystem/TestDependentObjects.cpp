@@ -357,6 +357,71 @@ UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestDependentObjectPoll
 	UE_NET_ASSERT_EQ(ClientDependentObject->IntA, ServerDependentObject->IntA);
 }
 
+UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestNestedDependentObjectsArePolledWithParent)
+{
+	FReplicationSystemTestClient* Client = CreateClient();
+	const FNetRefHandleManager& NetRefHandleManager = Server->ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager();
+	auto GetInternalIndex = [&NetRefHandleManager](const UTestReplicatedIrisObject* Object) { return NetRefHandleManager.GetInternalIndex(Object->NetRefHandle); };
+
+	UObjectReplicationBridge::FRootObjectReplicationParams RarelyPolledParams;
+	RarelyPolledParams.PollFrequency = Server->ConvertPollPeriodIntoFrequency(255U);
+
+	// Internal indices follow the creation order. This nested parent follows its parent in the same word.
+	UTestReplicatedIrisObject* ServerParent = Server->CreateObject();
+	UTestReplicatedIrisObject* ServerDependentOfNestedParent = Server->CreateObject(RarelyPolledParams);
+	UTestReplicatedIrisObject* ServerNestedParent = Server->CreateObject(RarelyPolledParams);
+
+	// This nested parent is in a word before the one of its parent.
+	UTestReplicatedIrisObject* ServerDependentOfEarlierNestedParent = Server->CreateObject(RarelyPolledParams);
+	UTestReplicatedIrisObject* ServerEarlierNestedParent = Server->CreateObject(RarelyPolledParams);
+	for (uint32 FillerIt = 0U; FillerIt < FNetBitArrayBase::WordBitCount; ++FillerIt)
+	{
+		Server->CreateObject();
+	}
+	UTestReplicatedIrisObject* ServerLaterParent = Server->CreateObject();
+
+	// This nested parent is in a word after the one of its parent.
+	UTestReplicatedIrisObject* ServerLaterNestedParent = Server->CreateObject(RarelyPolledParams);
+	UTestReplicatedIrisObject* ServerDependentOfLaterNestedParent = Server->CreateObject(RarelyPolledParams);
+
+	// Shows that the dependent objects are polled because of their parents.
+	UTestReplicatedIrisObject* ServerUnrelatedObject = Server->CreateObject(RarelyPolledParams);
+
+	Server->ReplicationBridge->AddDependentObject(ServerParent->NetRefHandle, ServerNestedParent->NetRefHandle);
+	Server->ReplicationBridge->AddDependentObject(ServerNestedParent->NetRefHandle, ServerDependentOfNestedParent->NetRefHandle);
+	Server->ReplicationBridge->AddDependentObject(ServerLaterParent->NetRefHandle, ServerEarlierNestedParent->NetRefHandle);
+	Server->ReplicationBridge->AddDependentObject(ServerEarlierNestedParent->NetRefHandle, ServerDependentOfEarlierNestedParent->NetRefHandle);
+	Server->ReplicationBridge->AddDependentObject(ServerParent->NetRefHandle, ServerLaterNestedParent->NetRefHandle);
+	Server->ReplicationBridge->AddDependentObject(ServerLaterNestedParent->NetRefHandle, ServerDependentOfLaterNestedParent->NetRefHandle);
+
+	UE_NET_ASSERT_LT(GetInternalIndex(ServerParent), GetInternalIndex(ServerNestedParent));
+	UE_NET_ASSERT_EQ(GetInternalIndex(ServerParent) / FNetBitArrayBase::WordBitCount, GetInternalIndex(ServerNestedParent) / FNetBitArrayBase::WordBitCount);
+	UE_NET_ASSERT_LT(GetInternalIndex(ServerEarlierNestedParent) / FNetBitArrayBase::WordBitCount, GetInternalIndex(ServerLaterParent) / FNetBitArrayBase::WordBitCount);
+	UE_NET_ASSERT_LT(GetInternalIndex(ServerParent) / FNetBitArrayBase::WordBitCount, GetInternalIndex(ServerLaterNestedParent) / FNetBitArrayBase::WordBitCount);
+
+	Server->UpdateAndSend({ Client });
+
+	const UTestReplicatedIrisObject* RarelyPolledDependentObjects[] = { ServerNestedParent, ServerDependentOfNestedParent, ServerEarlierNestedParent, ServerDependentOfEarlierNestedParent, ServerLaterNestedParent, ServerDependentOfLaterNestedParent };
+	constexpr uint32 FrameCount = 8U;
+	uint32 UnrelatedObjectPollCount = 0U;
+	for (uint32 FrameIt = 0U; FrameIt < FrameCount; ++FrameIt)
+	{
+		Server->NetUpdate();
+
+		const FNetBitArrayView PolledObjects = NetRefHandleManager.GetPolledObjectsInternalIndices();
+		for (const UTestReplicatedIrisObject* DependentObject : RarelyPolledDependentObjects)
+		{
+			UE_NET_ASSERT_TRUE(PolledObjects.GetBit(GetInternalIndex(DependentObject)));
+		}
+		UnrelatedObjectPollCount += PolledObjects.GetBit(GetInternalIndex(ServerUnrelatedObject)) ? 1U : 0U;
+
+		Server->SendAndDeliverTo(Client, true);
+		Server->PostSendUpdate();
+	}
+
+	UE_NET_ASSERT_LT(UnrelatedObjectPollCount, FrameCount);
+}
+
 UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestDependentObjectPollWithDirtyParent)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;

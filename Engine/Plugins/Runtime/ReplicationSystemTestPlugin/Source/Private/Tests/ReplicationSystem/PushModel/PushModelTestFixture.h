@@ -78,6 +78,9 @@ public:
 	/** Polls the objects with a new poller and returns its stats. Only valid between NetUpdate and PostSendUpdate. */
 	FObjectPoller::FPreUpdateAndPollStats PollObjects(const FNetBitArrayView& ObjectsConsideredForPolling);
 
+	/** Polls a single object the way the replication bridge does when flushing state data, which can happen during PreUpdate. */
+	void ForcePollObject(const UObject* ServerObject);
+
 	/** Sets a console variable for the remainder of the test. */
 	void SetConsoleVariable(const TCHAR* Name, const TCHAR* Value);
 
@@ -124,6 +127,13 @@ protected:
 };
 
 class FTestPushModelParallelNoPreFilterFixture : public FTestPushModelParallelFixture
+{
+protected:
+	virtual void ConfigureBeforeServerCreation() override;
+};
+
+/** Propagates polling of root objects to all of their subobjects, including clean push based ones. */
+class FTestPushModelFullSubObjectPropagationFixture : public FTestPushModelFixture
 {
 protected:
 	virtual void ConfigureBeforeServerCreation() override;

@@ -172,6 +172,11 @@ FObjectPoller::FPreUpdateAndPollStats FTestPushModelFixture::PollObjects(const F
 	return Poller.GetPollStats();
 }
 
+void FTestPushModelFixture::ForcePollObject(const UObject* ServerObject)
+{
+	Server->GetReplicationBridge()->PreSendUpdateSingleHandle(GetHandle(ServerObject));
+}
+
 void FTestPushModelFixture::SetConsoleVariable(const TCHAR* Name, const TCHAR* Value)
 {
 	IConsoleVariable* ConsoleVariable = IConsoleManager::Get().FindConsoleVariable(Name);
@@ -216,6 +221,11 @@ void FTestPushModelParallelNoPreFilterFixture::ConfigureBeforeServerCreation()
 {
 	FTestPushModelParallelFixture::ConfigureBeforeServerCreation();
 	SetConsoleVariable(TEXT("net.Iris.Poll.FilterOutNonDirtyPushBasedObjects"), TEXT("0"));
+}
+
+void FTestPushModelFullSubObjectPropagationFixture::ConfigureBeforeServerCreation()
+{
+	SetConsoleVariable(TEXT("net.Iris.Poll.SkipPushBasedSubObjectPropagation"), TEXT("0"));
 }
 
 FGarbageEliminationScope::FGarbageEliminationScope()

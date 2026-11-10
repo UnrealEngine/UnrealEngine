@@ -752,6 +752,7 @@ public:
 
 	// For testing we expose some things that normally are not accessible
 	const UE::Net::FReplicationInstanceProtocol* GetReplicationInstanceProtocol(FNetRefHandle Handle) const;
+	using Super::PreSendUpdateSingleHandle;
 
 	UReplicatedTestObjectFactory* GetTestObjectFactory() const { return TestObjectFactory; }
 

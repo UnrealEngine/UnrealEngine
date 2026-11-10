@@ -2876,7 +2876,9 @@ void FReplicationReader::DispatchEndReplication(FNetSerializationContext& Contex
 
 			if (Info.bCallEndReplicationOnSubObjects)
 			{
-				for (FInternalNetRefIndex SubObjectIndex : NetRefHandleManager->GetSubObjects(Info.InternalIndex))
+				// Ending replication calls out, which may invalidate the subobject view.
+				const TArray<FInternalNetRefIndex, TInlineAllocator<32>> SubObjectIndices(NetRefHandleManager->GetSubObjects(Info.InternalIndex));
+				for (const FInternalNetRefIndex SubObjectIndex : SubObjectIndices)
 				{
 					// End replication for all subobjects and destroy dynamic ones
 					EndReplication(SubObjectIndex, Info.InternalDetachReason);
@@ -3138,7 +3140,9 @@ void FReplicationReader::ProcessQueuedBatches()
 				{
 					EndReplication(InternalIndex, DetachReason);
 
-					for (const FInternalNetRefIndex SubObjectIndex : NetRefHandleManager->GetSubObjects(InternalIndex))
+					// Ending replication calls out, which may invalidate the subobject view.
+					const TArray<FInternalNetRefIndex, TInlineAllocator<32>> SubObjectIndices(NetRefHandleManager->GetSubObjects(InternalIndex));
+					for (const FInternalNetRefIndex SubObjectIndex : SubObjectIndices)
 					{
 						// End replication for all subobjects and destroy dynamic ones
 						EndReplication(SubObjectIndex, DetachReason);

@@ -179,6 +179,18 @@ FObjectPoller::FObjectPoller(const FInitParams& InitParams)
 	bUsePerPropertyDirtyTracking = FGlobalDirtyNetObjectTracker::IsUsingPerPropertyDirtyTracking();
 }
 
+bool FObjectPoller::ShouldFilterOutNonDirtyPushBasedObjects()
+{
+#if UE_NET_IRIS_VALIDATE_PUSH_MODEL
+	if (CVars::bValidatePushModel)
+	{
+		return false;
+	}
+#endif
+
+	return CVars::bFilterOutNonDirtyPushBasedObjects && IsIrisPushModelEnabled();
+}
+
 void FObjectPoller::PollAndCopyObjects(const FNetBitArrayView& InObjectsConsideredForPolling)
 {
 	FDirtyObjectsAccessor DirtyObjectsAccessor(ReplicationSystemInternal->GetDirtyNetObjectTracker());
@@ -194,7 +206,7 @@ void FObjectPoller::PollAndCopyObjects(const FNetBitArrayView& InObjectsConsider
 	FNetBitArray TempObjectsToPoll;
 	
 	// Prepare bitarray with objects to poll, filtering out clean objects that are only polled when dirty. Push model validation needs to visit all objects.
-	const bool bUseFilteredObjectsConsideredForPolling = CVars::bFilterOutNonDirtyPushBasedObjects && bIsIrisPushModelEnabled && !bValidatePushModel;
+	const bool bUseFilteredObjectsConsideredForPolling = ShouldFilterOutNonDirtyPushBasedObjects();
 	if (bUseFilteredObjectsConsideredForPolling)
 	{
 		IRIS_PROFILER_SCOPE(FilterObjectsConsideredForPolling);
