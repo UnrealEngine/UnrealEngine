@@ -5,7 +5,7 @@ import { DescribeResult } from '../common/perforce'
 import { ShelfSubmitResult } from './branch-interfaces'
 import { IPC } from './ipc'
 import { canSubmitShelfAs, checkShelfDescription, checkShelfOwnerName, checkShelfSubmitBlockage, checkUnshelvedShelf, perforceRefusal, refusedFiles, SHELF_SUBMIT_AS_TAG,
-	shelfAsMergeDescription, shelfAsUserDescription, shelfSubmitUnavailable } from './shelf-submit'
+	shelfAsMergeDescription, shelfAsUserDescription, shelfSubmitUnavailable, checkResolvedBy, resolvedByName } from './shelf-submit'
 import { nodesHolding, nodesParsing } from './shelf-submit-as-user'
 import { parseDescription } from './targets'
 import { publicQueuedChange } from './status-types'
@@ -62,6 +62,13 @@ export async function runTests(parentLogger: ContextualLogger) {
 	const shown = publicQueuedChange(queuedRequest)
 	assert(JSON.stringify(shown) === JSON.stringify({ cl: 7, who: 'ai-robomerge-art-p', timestamp: 1, targetBranchName: 'Target', additionalFlags: ['submitshelf'], shelfCl: 70, resolvedBy: 'ART' }),
 		`only what identifies the request (got ${JSON.stringify(shown)})`)
+
+	testName = 'resolvedBy as a name or a Slack mention'
+	assert(checkResolvedBy('ART') === null, 'a plain name')
+	assert(checkResolvedBy('<@U0CCRP80DGR|Robomerge ART>') === null, 'a Slack user mention')
+	assert(checkResolvedBy('<!subteam^S1|group>') !== null && checkResolvedBy('ART <b>') !== null && checkResolvedBy('') !== null, 'anything else is refused')
+	assert(resolvedByName('<@U0CCRP80DGR|Robomerge ART>') === 'Robomerge ART', 'the description gets the mention\'s name')
+	assert(resolvedByName('<@U0CCRP80DGR>') === 'U0CCRP80DGR' && resolvedByName('ART') === 'ART', 'or its id, or the plain name as given')
 
 	// ---- R1: every edge takes a shelf unless it has disallowShelfSubmit ----
 	testName = 'which edges take a shelf'

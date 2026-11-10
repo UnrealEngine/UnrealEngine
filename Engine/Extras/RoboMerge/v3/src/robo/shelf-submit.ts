@@ -168,6 +168,27 @@ export function perforceRefusal(shelfCl: number, output: string, workspace?: str
 // submit_shelf_as: RoboMerge submits any shelf to the stream its files are in, owned by a named user (for an
 // agent fixing a build, with no blockage behind it). Callers need this tag, which a bot-group
 // gives, or admin.
+/** A single Slack user mention: <@U012345> or <@U012345|Name>. The label goes unescaped into UGS's JSON and
+ * log lines, so no quotes, backslashes or control characters. */
+export function isSlackUserMention(s: string): boolean {
+	return /^<@[UW][A-Z0-9]{2,20}(\|[^<>|@"\\\x00-\x1f]{1,80})?>$/.test(s)
+}
+
+/**
+ * submit_shelf's resolvedBy: an automated resolver's plain name, or its Slack user mention so Slack posts
+ * credit it with a link (the same one an edge's resolver uses). Null when it's fine, else why not.
+ */
+export function checkResolvedBy(resolvedBy: string): string | null {
+	return /^(?=.*\w)[\w .()-]{1,64}$/.test(resolvedBy) || isSlackUserMention(resolvedBy) ? null
+		: 'resolvedBy must be 1-64 letters, digits, spaces or . _ - ( ), or a Slack user mention like <@U012345|Name>'
+}
+
+/** resolvedBy as plain text, for the merge's description: a mention's name, or its user id when it has none. */
+export function resolvedByName(resolvedBy: string): string {
+	const m = /^<@([UW][A-Z0-9]+)(?:\|([^>]*))?>$/.exec(resolvedBy)
+	return m ? (m[2] || m[1]) : resolvedBy
+}
+
 export const SHELF_SUBMIT_AS_TAG = 'shelfsubmit'
 
 export function canSubmitShelfAs(tags: Set<string>) {

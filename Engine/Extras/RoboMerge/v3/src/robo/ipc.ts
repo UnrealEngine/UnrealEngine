@@ -29,7 +29,7 @@ import { STATUS_VIEWS, StatusView } from './status-views';
 import { LogEntry } from '../common/log-store';
 import { createPathGate, perforceProtectionSource } from './log-protects';
 import { postMessageToChannel } from './notifications';
-import { canSubmitShelfAs } from './shelf-submit';
+import { canSubmitShelfAs, isSlackUserMention } from './shelf-submit';
 import { submitShelfAsUser } from './shelf-submit-as-user';
 
 // Reminder that RoboMerge variable is null in this file! ${RoboMerge}
@@ -1343,8 +1343,5 @@ export class IPC {
 	}
 }
 
-/** A single Slack user mention, as an acknowledger may be recorded (acknowledgeAs): <@U012345> or <@U012345|Name>.
- * The label goes unescaped into UGS's JSON and log lines, so no quotes, backslashes or control characters. */
-export function isSlackUserMention(s: string): boolean {
-	return /^<@[UW][A-Z0-9]{2,20}(\|[^<>|@"\\\x00-\x1f]{1,80})?>$/.test(s)
-}
+// a Slack user mention, as acknowledgeAs records an acknowledger (shelf-submit.ts)
+export { isSlackUserMention }

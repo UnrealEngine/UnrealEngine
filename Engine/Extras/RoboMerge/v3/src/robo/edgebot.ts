@@ -25,7 +25,7 @@ import { SlackMessageStyles } from "./slack";
 import { PauseState } from "./state-interfaces";
 import { BlockagePauseInfo, BlockagePauseInfoMinimal, EdgeStatusFields } from "./status-types";
 import { getIntegrationOwner, changelistFilters, ChangelistFilterResult } from "./targets";
-import { checkShelfDescription, checkUnshelvedShelf, listPaths, perforceRefusal, refusedFiles } from "./shelf-submit";
+import { checkShelfDescription, checkUnshelvedShelf, listPaths, perforceRefusal, refusedFiles, resolvedByName } from "./shelf-submit";
 import { rememberOwnWorkspace } from "./own-workspaces";
 
 const FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS = 5 * 60
@@ -494,7 +494,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			description += `#ROBOMERGE-CONFLICT from-shelf\n`
 		}
 		else if (info.resolverShelf) {
-			description += `#ROBOMERGE-CONFLICT resolved by ${info.resolverShelf.resolvedBy}\n`
+			// a Slack mention credits the resolver in Slack; the description gets its plain name
+			description += `#ROBOMERGE-CONFLICT resolved by ${resolvedByName(info.resolverShelf.resolvedBy)}\n`
 		}
 
 		if (target.flags.has('disregardexcludedauthors')) {

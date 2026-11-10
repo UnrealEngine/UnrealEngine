@@ -26,7 +26,7 @@ import { SlackMessage, SlackMessageField, SlackMessageStyles } from './slack';
 import { PauseState } from './state-interfaces';
 import { newTickJournal, TickJournal } from './tick-journal';
 import { changelistFilters, combineMacros, computeTargets, descriptionParsers, filterMembership, FilterContext, ignoreUnknownTargetsFor, Membership, parseDescription, processOtherBotTargets, getIntegrationOwner, getNodeBotFullName, getNodeBotFullNameForLogging } from './targets';
-import { checkShelfDescription, checkShelfSubmitBlockage, shelfAsMergeDescription, shelfSubmitUnavailable } from './shelf-submit';
+import { checkResolvedBy, checkShelfDescription, checkShelfSubmitBlockage, shelfAsMergeDescription, shelfSubmitUnavailable } from './shelf-submit';
 import { Status } from './status';
 import { GraphAPI } from './graph';
 
@@ -1734,8 +1734,9 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			return { success: false, message: 'Missing parameters for submit_shelf node operation' }
 		}
 		// goes into the CL description, so keep it to a plain name
-		if (resolvedBy !== undefined && !/^(?=.*\w)[\w .()-]{1,64}$/.test(resolvedBy)) {
-			return { success: false, message: 'resolvedBy must be 1-64 letters, digits, spaces or . _ - ( )' }
+		const resolvedByError = resolvedBy !== undefined ? checkResolvedBy(resolvedBy) : null
+		if (resolvedByError) {
+			return { success: false, message: resolvedByError }
 		}
 
 		const targetBranch = this._getBranch(targetBranchName)

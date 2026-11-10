@@ -365,7 +365,7 @@ GOVERNANCE: set_last_cl is particularly dangerous as it can cause changelists to
 				edge: {type: 'string', description: 'Target edge name (the branch being merged to), as named in the conflict.'},
 				cl: {...clArg, description: 'The blocked changelist, as named in the conflict.'},
 				shelfCl: {...clArg, description: 'The pending changelist holding the resolved shelf.'},
-				resolvedBy: {type: 'string', maxLength: 64, description: 'For an automated resolver: its name, recorded as "#ROBOMERGE-CONFLICT resolved by <name>". When given, the caller does not become the owner of the merge and needs no Perforce user. Letters, digits, spaces and . _ - ( ) only.'},
+				resolvedBy: {type: 'string', maxLength: 120, description: 'For an automated resolver: its name (letters, digits, spaces and . _ - ( ) only), or its Slack user mention (<@U012345|Name>, the same link as an edge\'s resolver) so RoboMerge\'s Slack posts credit it with a link. Recorded as "#ROBOMERGE-CONFLICT resolved by <name>" (a mention\'s name). When given, the caller does not become the owner of the merge and needs no Perforce user.'},
 				acceptPartial: {type: 'boolean', description: 'The shelf is the whole resolution even though it leaves files of the changelist out: this request does not merge those files, and the blockage clears once the shelf is submitted (a later reconsider of the changelist, or a RoboMerge restart before the edge moves past it, merges them). Without it, a shelf that leaves any file out is refused.'}
 			},
 			required: ['bot', 'node', 'edge', 'cl', 'shelfCl'],
