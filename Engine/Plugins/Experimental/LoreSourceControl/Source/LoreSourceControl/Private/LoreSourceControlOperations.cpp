@@ -3761,6 +3761,21 @@ bool FLoreSyncWorker::ExecuteRepository(const FRepositoryInputContext& InContext
 		}
 		else
 		{
+			// Merging can't rewind: a parent revision older than the sync point would silently merge nothing.
+			const uint64 RequestedRevisionNumber = LoreSourceControlCached::GetRevisionNumber(Revision);
+			const uint64 SyncPointRevisionNumber = LoreSourceControlCached::GetRevisionNumber(LoreSourceControlCached::GetBranchSyncPoint(InContext.RepositoryRoot));
+			if (RequestedRevisionNumber > 0 && SyncPointRevisionNumber > 0 && RequestedRevisionNumber < SyncPointRevisionNumber)
+			{
+				const FText Error = FText::Format(
+					LOCTEXT("SyncOlderRevisionWithLocalChanges", "Cannot sync to revision {0} because your local changes already include revision {1}. Revert or check in your local changes, then sync again."),
+					FText::AsNumber(RequestedRevisionNumber),
+					FText::AsNumber(SyncPointRevisionNumber)
+				);
+				OutContext.ErrorMessages.Add(Error.ToString());
+				OutContext.bCommandSuccessful = false;
+				return OutContext.bCommandSuccessful;
+			}
+
 			const FString BranchToMergeId = LoreSourceControlCached::GetBranchParentId(InContext.RepositoryRoot, BranchId);
 			const FString BranchToMergeName = LoreSourceControlCached::GetBranchName(InContext.RepositoryRoot, BranchToMergeId);
 			const FText Message = LoreSourceControlTexts::GetAutoSaveMergeMessage(BranchToMergeName); // This automatically commits the merge state if no conflicts are encountered.
