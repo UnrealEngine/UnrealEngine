@@ -117,6 +117,13 @@ bool FChooserTableEditorLibraryTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Nested choosers after delete"), FLib::GetNestedChoosers(Chooser).Num(), 1);
 	}
 
+	const int32 RowsBeforeInvalidName = FLib::GetNumRows(Chooser);
+	const int32 NestedBeforeInvalidName = FLib::GetNestedChoosers(Chooser).Num();
+	AddExpectedMessagePlain(TEXT("is not a valid name"), ELogVerbosity::Warning);
+	TestNull(TEXT("CreateNestedChooser with an invalid name fails"), FLib::CreateNestedChooser(Chooser, INDEX_NONE, FName("Bad Name.1")));
+	TestEqual(TEXT("No row added for an invalid name"), FLib::GetNumRows(Chooser), RowsBeforeInvalidName);
+	TestEqual(TEXT("No nested chooser added for an invalid name"), FLib::GetNestedChoosers(Chooser).Num(), NestedBeforeInvalidName);
+
 	return true;
 }
 
