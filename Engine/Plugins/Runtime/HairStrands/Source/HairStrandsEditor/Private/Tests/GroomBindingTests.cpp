@@ -8,6 +8,7 @@
 #include "GroomAsset.h"
 #include "GroomBindingAsset.h"
 #include "GroomBindingCompiler.h"
+#include "GroomResources.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
@@ -58,6 +59,21 @@ namespace UE::Groom::Test
 			BindingAsset->SetTargetSkeletalMesh(Mesh.Get());
 			ASSERT_THAT(IsTrue(BuildBinding(BindingAsset) == EBuildOutcome::Succeeded));
 			ASSERT_THAT(IsTrue(BindingAsset->IsValid()));
+		}
+
+		// RBF must be off without samples: the GPU RBF reads 4 polynomial weights whose buffer is not allocated at SampleCount 0
+		TEST_METHOD(ZeroInterpolationPointsHasNoRBFSamples)
+		{
+			UGroomBindingAsset* BindingAsset = CreateBinding(Groom.Get(), Mesh.Get());
+			ASSERT_THAT(IsTrue(BuildBinding(BindingAsset) == EBuildOutcome::Succeeded));
+			const FHairStrandsRestRootResource* SimRoot = BindingAsset->GetHairGroupResources()[0].SimRootResources;
+			ASSERT_THAT(IsTrue(SimRoot && SimRoot->HasAnyRBFSamples(), TEXT("Default interpolation points produce samples")));
+
+			BindingAsset->SetNumInterpolationPoints(0);
+			ASSERT_THAT(IsTrue(BuildBinding(BindingAsset) == EBuildOutcome::Succeeded));
+			SimRoot = BindingAsset->GetHairGroupResources()[0].SimRootResources;
+			ASSERT_THAT(IsNotNull(SimRoot));
+			ASSERT_THAT(IsFalse(SimRoot->HasAnyRBFSamples()));
 		}
 	};
 
