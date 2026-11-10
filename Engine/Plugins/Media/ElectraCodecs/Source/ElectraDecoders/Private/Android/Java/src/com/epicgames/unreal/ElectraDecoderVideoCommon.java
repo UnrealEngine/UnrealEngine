@@ -13,11 +13,14 @@ import android.util.SparseArray;
 import android.view.Surface;
 import android.media.AudioFormat;
 import android.media.MediaCodec;
+import android.media.MediaCodecList;
+import android.media.Image;
 import android.media.MediaCodecInfo;
 import android.media.MediaCodecInfo.CodecCapabilities;
 import android.media.MediaCodecInfo.CodecProfileLevel;
 import android.media.MediaFormat;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 
 import com.epicgames.unreal.ElectraAndroidCodecQuirks;
 
@@ -85,6 +88,9 @@ public class ElectraDecoderVideoCommon
 		public int Stride = 0;
 		public int SliceHeight = 0;
 		public int ColorFormat = 0;
+		public int ColorStandard = 0;
+		public int ColorRange = 0;
+		public int ColorTransfer = 0;
 	}
 
 	public class FOutputBufferInfo
@@ -98,6 +104,7 @@ public class ElectraDecoderVideoCommon
 
 	private int ActiveCodec;
 	private ElectraDecoderVideoCapabilities.FCodecInformation PlatformCodecInfo;
+	private ArrayList<ElectraDecoderVideoCapabilities.FCodecInformation> CpuYuvCodecCandidates = new ArrayList<>();
 	private ElectraAndroidCodecQuirks.FDecoderQuirks PlatformCodecQuirks;
 
 	private FCreateParameters CreationParameters;
@@ -108,6 +115,8 @@ public class ElectraDecoderVideoCommon
 	private SparseArray<MediaCodec.BufferInfo> OutputBufferInfos;
 	private FOutputFormatInfo CurrentOutputFormatInfo;
 	private boolean bDecoderHasSurface;
+	private boolean bCpuYuvOutput = false;
+	private int CpuYuvFailureTest = 0;
 
 
 	public ElectraDecoderVideoCommon()
@@ -138,8 +147,96 @@ public class ElectraDecoderVideoCommon
 		}
 	}
 
-	public int CreateDecoder(int InCodec)
+	// Returns every eligible hardware decoder in MediaCodecList order. The stream format is not known
+	// yet, so ConfigureDecoder picks a later candidate if the first one rejects it.
+	// Codec classification requires API 29.
+	// An empty result is not expected on a supported device: every video decoder has had to support
+	// COLOR_FormatYUV420Flexible since API 22, so it only means there is no hardware decoder for the
+	// mime type at all. There is no fallback; the caller fails decoder creation and the video ends.
+	// Enumeration is slow and CPU YUV decoders are recreated on every CSD change, so cache per mime type.
+	private static final java.util.HashMap<String, ArrayList<ElectraDecoderVideoCapabilities.FCodecInformation>> CpuYuvCodecCache = new java.util.HashMap<>();
+
+	@TargetApi(29)
+	private static ArrayList<ElectraDecoderVideoCapabilities.FCodecInformation> FindCpuYuvCodecs(String MimeType)
 	{
+		ArrayList<ElectraDecoderVideoCapabilities.FCodecInformation> Candidates = new ArrayList<>();
+		if (Build.VERSION.SDK_INT < 29 || MimeType == null)
+		{
+			return Candidates;
+		}
+		synchronized (CpuYuvCodecCache)
+		{
+			ArrayList<ElectraDecoderVideoCapabilities.FCodecInformation> Cached = CpuYuvCodecCache.get(MimeType);
+			if (Cached != null)
+			{
+				return Cached;
+			}
+		}
+		boolean bComplete = true;
+		for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos())
+		{
+			if (info.isEncoder() || info.isAlias() || info.isSoftwareOnly() || !info.isHardwareAccelerated())
+			{
+				continue;
+			}
+			// getCapabilitiesForType throws for types the codec does not handle; filter first.
+			boolean bHandlesType = false;
+			for (String type : info.getSupportedTypes())
+			{
+				if (type.equalsIgnoreCase(MimeType))
+				{
+					bHandlesType = true;
+					break;
+				}
+			}
+			if (!bHandlesType)
+			{
+				continue;
+			}
+			try
+			{
+				CodecCapabilities caps = info.getCapabilitiesForType(MimeType);
+				if (caps == null || caps.colorFormats == null ||
+					caps.isFeatureRequired(CodecCapabilities.FEATURE_SecurePlayback) ||
+					caps.isFeatureRequired(CodecCapabilities.FEATURE_TunneledPlayback))
+				{
+					continue;
+				}
+				for (int color : caps.colorFormats)
+				{
+					if (color == CodecCapabilities.COLOR_FormatYUV420Flexible)
+					{
+						ElectraDecoderVideoCapabilities.FCodecInformation result = new ElectraDecoderVideoCapabilities.FCodecInformation();
+						result.Info = info;
+						result.Caps = caps;
+						Candidates.add(result);
+						break;
+					}
+				}
+			}
+			catch (Exception e)
+			{
+				// Vendor capability queries have been seen to throw; skip that decoder only.
+				Log.w(TAG, "CPU YUV: ignoring decoder " + info.getName() + ": " + e);
+				bComplete = false;
+			}
+		}
+		// A list missing a decoder that threw is not cached so the next open retries it.
+		if (bComplete)
+		{
+			synchronized (CpuYuvCodecCache)
+			{
+				CpuYuvCodecCache.put(MimeType, Candidates);
+			}
+		}
+		return Candidates;
+	}
+
+	// InFailureTest is non-zero only in non-shipping builds; see Electra.AndroidCpuYuvFailureTest.
+	public int CreateDecoder(int InCodec, boolean useCpuYuvOutput, int InFailureTest)
+	{
+		bCpuYuvOutput = useCpuYuvOutput;
+		CpuYuvFailureTest = InFailureTest;
 		DecoderHandle = null;
 		DecoderInformation = null;
 		bIsInitialized = false;
@@ -149,11 +246,48 @@ public class ElectraDecoderVideoCommon
 		ActiveCodec = InCodec;
 		// Which decoder to use was already worked out when the codec list was enumerated, which
 		// happens once for all codecs and all instances.
-		PlatformCodecInfo = ElectraDecoderVideoCapabilities.GetCodecInformation(InCodec);
+		PlatformCodecInfo = bCpuYuvOutput ? null : ElectraDecoderVideoCapabilities.GetCodecInformation(InCodec);
 
 		try
 		{
-			if (PlatformCodecInfo != null)
+			if (bCpuYuvOutput)
+			{
+				String MimeType = ElectraDecoderVideoCapabilities.GetMimeTypeForCodec(InCodec);
+				CpuYuvCodecCandidates = FindCpuYuvCodecs(MimeType);
+				if (CpuYuvFailureTest == 1)
+				{
+					Log.w(TAG, "CPU YUV failure test: reporting no hardware decoder");
+					CpuYuvCodecCandidates = new ArrayList<>();
+				}
+				if (CpuYuvCodecCandidates.isEmpty())
+				{
+					Log.e(TAG, "CPU YUV output requires API 29+ and a hardware decoder supporting flexible YUV420 for " + MimeType);
+					return 1;
+				}
+				// Creation can fail for one decoder only, for example at a concurrent instance limit.
+				for (ElectraDecoderVideoCapabilities.FCodecInformation Candidate : CpuYuvCodecCandidates)
+				{
+					try
+					{
+						DecoderHandle = MediaCodec.createByCodecName(Candidate.Info.getName());
+						PlatformCodecInfo = Candidate;
+						break;
+					}
+					catch (Exception e)
+					{
+						Log.w(TAG, "CPU YUV: decoder " + Candidate.Info.getName() + " failed to create: " + e);
+					}
+				}
+				if (DecoderHandle == null)
+				{
+					Log.e(TAG, "CPU YUV: no hardware decoder could be created for " + MimeType);
+					return 1;
+				}
+				DecoderInformation = new FDecoderInformation();
+				DecoderInformation.bIsAdaptive = false;
+				SetupDecoderQuirks();
+			}
+			else if (PlatformCodecInfo != null)
 			{
 				String DecoderName = PlatformCodecInfo.Info.getName();
 
@@ -217,6 +351,12 @@ public class ElectraDecoderVideoCommon
 		try
 		{
 			CreationParameters = InCreateParams;
+			if (bCpuYuvOutput && (Build.VERSION.SDK_INT < 29 || InCreateParams.VideoCodecSurface != null ||
+				InCreateParams.bNeedSecure || InCreateParams.bNeedTunneling))
+			{
+				Log.e(TAG, "CPU YUV output requires API 29+, no Surface and unprotected, non-tunneled decoding");
+				return 1;
+			}
 
 			// Create decoder configuration object
 			int MaxWidth  =  InCreateParams.MaxWidth > 0 ? InCreateParams.MaxWidth  : 1920;
@@ -251,11 +391,85 @@ public class ElectraDecoderVideoCommon
 			// Ask for low-latency.
 //			Format.setInteger("low-latency", 1);
 
-			// Configure the decoder
-			android.view.Surface OutputSurface = null;
-			OutputSurface = InCreateParams.VideoCodecSurface;
-			bDecoderHasSurface = (OutputSurface != null);
-			DecoderHandle.configure(Format, OutputSurface, null, 0);
+			if (bCpuYuvOutput)
+			{
+				Format.setInteger(MediaFormat.KEY_COLOR_FORMAT, CodecCapabilities.COLOR_FormatYUV420Flexible);
+				// The current decoder first, then candidates whose capabilities accept the format, then the rest.
+				// isFormatSupported() is stricter than configure() about alignment, so it only orders; every
+				// candidate is tried.
+				ArrayList<ElectraDecoderVideoCapabilities.FCodecInformation> Order = new ArrayList<>();
+				Order.add(PlatformCodecInfo);
+				for (int Pass = 0; Pass < 2; ++Pass)
+				{
+					for (ElectraDecoderVideoCapabilities.FCodecInformation Candidate : CpuYuvCodecCandidates)
+					{
+						if (Candidate == PlatformCodecInfo)
+						{
+							continue;
+						}
+						boolean bSupported = false;
+						try
+						{
+							bSupported = Candidate.Caps.isFormatSupported(Format);
+						}
+						catch (Exception e)
+						{
+							// Treated as unsupported; the candidate is still tried in the second pass.
+						}
+						if (bSupported == (Pass == 0))
+						{
+							Order.add(Candidate);
+						}
+					}
+				}
+				boolean bConfigured = false;
+				for (ElectraDecoderVideoCapabilities.FCodecInformation Candidate : Order)
+				{
+					try
+					{
+						if (Candidate != PlatformCodecInfo || DecoderHandle == null)
+						{
+							// Release first: some devices limit concurrent hardware decoder instances.
+							if (DecoderHandle != null)
+							{
+								DecoderHandle.release();
+								DecoderHandle = null;
+							}
+							DecoderHandle = MediaCodec.createByCodecName(Candidate.Info.getName());
+							PlatformCodecInfo = Candidate;
+						}
+						if (CpuYuvFailureTest == 2)
+						{
+							throw new IllegalStateException("CPU YUV failure test: configure rejected");
+						}
+						DecoderHandle.configure(Format, null, null, 0);
+						bConfigured = true;
+						break;
+					}
+					catch (Exception e)
+					{
+						Log.w(TAG, "CPU YUV: decoder " + Candidate.Info.getName() + " failed: " + e);
+						if (DecoderHandle != null)
+						{
+							DecoderHandle.release();
+							DecoderHandle = null;
+						}
+					}
+				}
+				if (!bConfigured)
+				{
+					throw new IllegalArgumentException("CPU YUV: no hardware decoder accepted the requested dimensions and flexible YUV420 format");
+				}
+				bDecoderHasSurface = false;
+				Log.i(TAG, "CPU YUV hardware decoder: " + PlatformCodecInfo.Info.getName());
+			}
+			else
+			{
+				// Configure the decoder
+				android.view.Surface OutputSurface = InCreateParams.VideoCodecSurface;
+				bDecoderHasSurface = (OutputSurface != null);
+				DecoderHandle.configure(Format, OutputSurface, null, 0);
+			}
 			bIsInitialized = true;
 
 			// We are not storing any outside surface reference (we only hand it through to the decoder)
@@ -263,8 +477,11 @@ public class ElectraDecoderVideoCommon
 		}
 		catch(Exception e)
 		{
-			DecoderHandle.release();
-			DecoderHandle = null;
+			if (DecoderHandle != null)
+			{
+				DecoderHandle.release();
+				DecoderHandle = null;
+			}
 			Log.w(TAG, "ElectraDecoderVideoCommon: Failed to configure the decoder");
 			e.printStackTrace();
 			return 1;
@@ -583,6 +800,21 @@ public class ElectraDecoderVideoCommon
 		{
 			NewFormatInfo.ColorFormat = Format.getInteger(MediaFormat.KEY_COLOR_FORMAT);
 		}
+		if (Build.VERSION.SDK_INT >= 24)
+		{
+			if (Format.containsKey(MediaFormat.KEY_COLOR_STANDARD))
+			{
+				NewFormatInfo.ColorStandard = Format.getInteger(MediaFormat.KEY_COLOR_STANDARD);
+			}
+			if (Format.containsKey(MediaFormat.KEY_COLOR_RANGE))
+			{
+				NewFormatInfo.ColorRange = Format.getInteger(MediaFormat.KEY_COLOR_RANGE);
+			}
+			if (Format.containsKey(MediaFormat.KEY_COLOR_TRANSFER))
+			{
+				NewFormatInfo.ColorTransfer = Format.getInteger(MediaFormat.KEY_COLOR_TRANSFER);
+			}
+		}
 		// See: https://developer.android.com/reference/android/media/MediaCodec#accessing-raw-video-bytebuffers-on-older-devices
 		if (Format.containsKey("crop-left") && Format.containsKey("crop-right") && Format.containsKey("crop-top") && Format.containsKey("crop-bottom"))
 		{
@@ -660,6 +892,24 @@ public class ElectraDecoderVideoCommon
 		return null;
 	}
 
+
+	// Native code holds the codec ownership lock through Image.close and output release.
+	public Image GetOutputImage(int index)
+	{
+		if (!bCpuYuvOutput || !bIsInitialized || OutputBufferInfos.get(index) == null)
+		{
+			return null;
+		}
+		try
+		{
+			return DecoderHandle.getOutputImage(index);
+		}
+		catch (Exception e)
+		{
+			Log.e(TAG, "Failed to obtain public CPU YUV image", e);
+			return null;
+		}
+	}
 
 	public byte[] GetOutputBuffer(int InOutputBufferIndex)
 	{

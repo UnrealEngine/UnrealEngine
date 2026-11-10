@@ -282,6 +282,8 @@ public:
 	static CORE_API FString GetVulkanVersion();
 	static CORE_API FString GetVKQualityRecommendation();
 	static CORE_API FString GetVulkanDeviceNameString();
+	static CORE_API FString GetVulkanDriverNameString();
+	static CORE_API FString GetVulkanDriverIdString();
 
 	static CORE_API bool IsExternalMemoryAndroidHardwareBufferExtensionLoaded();
 	typedef TFunction<void(void* NewNativeHandle)> ReInitWindowCallbackType;

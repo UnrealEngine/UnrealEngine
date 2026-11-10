@@ -441,6 +441,9 @@ FString FPIEPreviewDevice::GetProfile() const
 				DeviceParameters.Add(TEXT("SRC_GLVersion"), AndroidProperties.GLVersion);
 				DeviceParameters.Add(TEXT("SRC_VulkanAvailable"), AndroidProperties.VulkanAvailable ? "true" : "false");
 				DeviceParameters.Add(TEXT("SRC_VulkanVersion"), AndroidProperties.VulkanVersion);
+				DeviceParameters.Add(TEXT("SRC_VulkanDeviceName"), TEXT(""));
+				DeviceParameters.Add(TEXT("SRC_VulkanDriverName"), TEXT(""));
+				DeviceParameters.Add(TEXT("SRC_VulkanDriverID"), TEXT(""));
 				DeviceParameters.Add(TEXT("SRC_AndroidVersion"), AndroidProperties.AndroidVersion);
 				DeviceParameters.Add(TEXT("SRC_DeviceMake"), AndroidProperties.DeviceMake);
 				DeviceParameters.Add(TEXT("SRC_DeviceModel"), AndroidProperties.DeviceModel);

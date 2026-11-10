@@ -137,6 +137,9 @@ int32 UCheckAndroidDeviceProfileCommandlet::Main(const FString& RawCommandLine)
 				DeviceParameters.Add(TEXT("SRC_GLVersion"), Params.FindRef(TEXT("GLVersion")));
 				DeviceParameters.Add(TEXT("SRC_VulkanAvailable"), Params.FindRef(TEXT("VulkanAvailable")));
 				DeviceParameters.Add(TEXT("SRC_VulkanVersion"), Params.FindRef(TEXT("VulkanVersion")));
+				DeviceParameters.Add(TEXT("SRC_VulkanDeviceName"), Params.FindRef(TEXT("VulkanDeviceName")));
+				DeviceParameters.Add(TEXT("SRC_VulkanDriverName"), Params.FindRef(TEXT("VulkanDriverName")));
+				DeviceParameters.Add(TEXT("SRC_VulkanDriverID"), Params.FindRef(TEXT("VulkanDriverID")));
 				DeviceParameters.Add(TEXT("SRC_AndroidVersion"), Params.FindRef(TEXT("AndroidVersion")));
 				DeviceParameters.Add(TEXT("SRC_DeviceMake"),
 					Tokens.Num() == 2 ? Tokens[0] :

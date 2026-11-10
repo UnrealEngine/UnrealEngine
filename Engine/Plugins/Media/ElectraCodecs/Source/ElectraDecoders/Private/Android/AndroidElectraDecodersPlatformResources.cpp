@@ -9,6 +9,8 @@
 #include "MediaDecoderOutput.h"
 #include "MediaVideoDecoderOutput.h"
 #include "ElectraTextureSample.h"
+#include "Android/AndroidPlatformMisc.h"
+#include "RHI.h"
 
 #include <atomic>
 
@@ -16,6 +18,17 @@
 
 namespace ElectraCodecResourcesAndroid
 {
+	// Android MediaFormat constants are not MPEG code points. Merge only reported values.
+	class FCpuYuvColorimetry final : public IVideoDecoderColorimetry
+	{
+	public:
+		FMPEGDefinition Definition;
+		const FMPEGDefinition* GetMPEGDefinition() const override
+		{
+			return &Definition;
+		}
+	};
+
 	static FCriticalSection Lock;
 	static TMap<int64, TWeakPtr<FElectraTextureSamplePool, ESPMode::ThreadSafe>> HandlerMap;
 	std::atomic<int64> NextPoolID { 0 };
@@ -45,6 +58,16 @@ namespace ElectraCodecResourcesAndroid
 				TSharedPtr<FElectraTextureSamplePool, ESPMode::ThreadSafe> Pool = TexturePool.Pin();
 				if (Pool)
 				{
+					if (Pool->UsesCpuYuvOutput())
+					{
+						const bool bSupported = FAndroidMisc::GetAndroidBuildVersion() >= 29 && IsVulkanPlatform(GMaxRHIShaderPlatform);
+						if (!bSupported)
+						{
+							UE_LOGF(LogElectraDecoders, Error, "Electra.AndroidUseCpuYuvOutputPath requires Android API 29+ and Vulkan");
+						}
+						ReqCB->OnNewSurface(bSupported ? ISurfaceRequestCallback::ESurfaceType::NoSurface : ISurfaceRequestCallback::ESurfaceType::Error, nullptr);
+						return;
+					}
 					jobject Surface = (jobject) Pool->GetCodecSurface();
 					ReqCB->OnNewSurface(Surface ? ISurfaceRequestCallback::ESurfaceType::Surface : ISurfaceRequestCallback::ESurfaceType::Error, Surface);
 				}
@@ -139,6 +162,71 @@ bool FElectraDecodersPlatformResourcesAndroid::SetupOutputTextureSample(FString&
 	InOutBufferPropertes->Set(IDecoderOutputOptionNames::BitsPerComponent, Electra::FVariantValue((int64)NumBits));
 
 
+	if (void* Handle = InDecoderOutput->GetPlatformOutputHandle(EElectraDecoderPlatformOutputHandleType::CpuYuvOutput))
+	{
+		TSharedPtr<IElectraCpuYuvOutput, ESPMode::ThreadSafe> Output = *static_cast<TSharedPtr<IElectraCpuYuvOutput, ESPMode::ThreadSafe>*>(Handle);
+		TSharedRef<ElectraCodecResourcesAndroid::FCpuYuvColorimetry, ESPMode::ThreadSafe> Color = MakeShared<ElectraCodecResourcesAndroid::FCpuYuvColorimetry, ESPMode::ThreadSafe>();
+		if (InOutBufferPropertes->HaveKey(IDecoderOutputOptionNames::Colorimetry))
+		{
+			TSharedPtr<const IVideoDecoderColorimetry, ESPMode::ThreadSafe> Existing = InOutBufferPropertes->GetValue(IDecoderOutputOptionNames::Colorimetry).GetSharedPointer<const IVideoDecoderColorimetry>();
+			const IVideoDecoderColorimetry::FMPEGDefinition* Definition = Existing.IsValid() ? Existing->GetMPEGDefinition() : nullptr;
+			if (Definition)
+			{
+				Color->Definition = *Definition;
+			}
+		}
+		TSharedPtr<const IVideoDecoderHDRInformation> HDRInfo;
+		if (InOutBufferPropertes->HaveKey(IDecoderOutputOptionNames::HDRInfo))
+		{
+			HDRInfo = InOutBufferPropertes->GetValue(IDecoderOutputOptionNames::HDRInfo).GetSharedPointer<const IVideoDecoderHDRInformation>();
+		}
+		// The player publishes an HDR object for any MDCV, CLLI or alt-transfer SEI; only the type says it is HDR.
+		const bool bHasHDRInfo = HDRInfo.IsValid() && HDRInfo->GetHDRType() != IVideoDecoderHDRInformation::EType::Unknown;
+		const int32 Standard = ElectraDecodersUtil::GetVariantValueSafeI64(ExtraValues, TEXT("android_color_standard"), 0);
+		const int32 Range = ElectraDecodersUtil::GetVariantValueSafeI64(ExtraValues, TEXT("android_color_range"), 0);
+		const int32 Transfer = ElectraDecodersUtil::GetVariantValueSafeI64(ExtraValues, TEXT("android_color_transfer"), 0);
+		if (Color->Definition.TransferCharacteristics == 16 || Color->Definition.TransferCharacteristics == 18 ||
+			Transfer == 6 || Transfer == 7 || bHasHDRInfo)
+		{
+			OutErrorMessage = TEXT("CPU YUV output supports SDR only; HDR is unsupported");
+			Output->Fail(*OutErrorMessage);
+			return false;
+		}
+		switch (Standard)
+		{
+			case 1:
+				Color->Definition.ColourPrimaries = 1;
+				Color->Definition.MatrixCoefficients = 1;
+				break;
+			case 2:
+				Color->Definition.ColourPrimaries = 5;
+				Color->Definition.MatrixCoefficients = 5;
+				break;
+			case 4:
+				Color->Definition.ColourPrimaries = 6;
+				Color->Definition.MatrixCoefficients = 6;
+				break;
+			case 6:
+				Color->Definition.ColourPrimaries = 9;
+				Color->Definition.MatrixCoefficients = 9;
+				break;
+		}
+		if (Range == 1 || Range == 2)
+		{
+			Color->Definition.VideoFullRangeFlag = Range == 1 ? 1 : 0;
+		}
+		if (Transfer == 1)
+		{
+			Color->Definition.TransferCharacteristics = 8;
+		}
+		else if (Transfer == 3)
+		{
+			Color->Definition.TransferCharacteristics = 1;
+		}
+		TSharedPtr<const IVideoDecoderColorimetry, ESPMode::ThreadSafe> MergedColor = Color;
+		InOutBufferPropertes->Set(IDecoderOutputOptionNames::Colorimetry, Electra::FVariantValue(MergedColor));
+		InOutTextureSampleToSetup->SetCpuYuvOutput(MoveTemp(Output));
+	}
 	InOutTextureSampleToSetup->InitializeCommon(*InOutBufferPropertes);
 	if (!InOutTextureSampleToSetup->Initialize())
 	{

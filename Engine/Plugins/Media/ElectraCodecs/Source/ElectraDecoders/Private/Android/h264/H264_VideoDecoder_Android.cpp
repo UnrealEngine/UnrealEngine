@@ -4,6 +4,7 @@
 #include "h264/VideoDecoderH264_Android.h"
 
 #include "ElectraDecodersUtils.h"
+#include "AndroidPlatformElectraDecoders.h"
 
 
 class FH264VideoDecoderFactoryAndroid : public IElectraCodecFactory, public IElectraCodecFactory::IProviderInformation
@@ -20,6 +21,10 @@ public:
 	int32 SupportsDecoding(TMap<FString, FVariant>& OutFormatInfo, const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions) const override
 	{
 		if (InCodecFormat.Type != Electra::FCodecTypeFormat::EType::Video || !InCodecFormat.Properties.IsType<Electra::FCodecTypeFormat::FVideo>())
+		{
+			return 0;
+		}
+		if (!FPlatformElectraDecodersAndroid::IsOutputFormatSupported(InCodecFormat, /* bSupportsCpuYuvOutput */ true))
 		{
 			return 0;
 		}

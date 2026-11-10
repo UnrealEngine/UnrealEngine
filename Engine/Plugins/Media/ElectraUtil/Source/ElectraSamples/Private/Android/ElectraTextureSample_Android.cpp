@@ -12,6 +12,8 @@
 #include "Android/AndroidApplication.h"
 
 #include "Containers/AnsiString.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "MediaVideoDecoderOutput.h"
 
 #include "RenderingThread.h"
 #include "RHIStaticStates.h"
@@ -43,6 +45,15 @@ static TAutoConsoleVariable<int32> CVarElectraAndroidUseGpuOutputPath(
 
 /*********************************************************************************************************************/
 
+static TAutoConsoleVariable<int32> CVarElectraAndroidUseCpuYuvOutputPath(
+	TEXT("Electra.AndroidUseCpuYuvOutputPath"),
+	0,
+	TEXT("Hardware MediaCodec decoding with CPU YUV copy to Vulkan textures (Android API 29+).\n")
+	TEXT("0: existing output selection (default); 1: require CPU YUV, overriding AndroidUseGpuOutputPath.\n")
+	TEXT("Legacy decoding supports H.264; HEVC/VP9 require ElectraDecoders.AndroidUseCommonImpl=1.\n")
+	TEXT("Applied when playback resources are created; reopen playback after changing."),
+	ECVF_Default);
+
 #define ELECTRA_INIT_ON_RENDERTHREAD	1	// set to 1 if context & surface init should be on render thread (seems safer for compatibility - TODO: research why)
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -67,6 +78,13 @@ static TAutoConsoleVariable<int32> CVarElectraAndroidUseGpuOutputPath(
 
 namespace
 {
+
+enum class EVideoOutputMode
+{
+	LegacyGles,
+	HardwareBuffer,
+	CpuYuv
+};
 
 static void CleanupImageResourcesJNI(jobject Resources, jmethodID ReleaseFN)
 {
@@ -130,13 +148,13 @@ public:
 	jobject ImageResources_GetHardwareBuffer(jobject ImageResources);
 	void ImageResources_GetScaleOffset(jobject ImageResources, FVector2f& OutScale, FVector2f& OutOffset);
 
-	bool UseGpuOutputPath() const
+	EVideoOutputMode GetOutputMode() const
 	{
-		return bUseGpuOutputPath;
+		return OutputMode;
 	}
 
 private:
-	bool bUseGpuOutputPath;
+	EVideoOutputMode OutputMode;
 
 	// Java methods
 	FJavaClassMethod	InitializeFN;
@@ -144,34 +162,34 @@ private:
 	FJavaClassMethod	GetCodecSurfaceFN;
 	FJavaClassMethod	GetVideoFrameUpdateInfoFN;
 
-	// FFrameUpdateInfo member field IDs
-	jclass				FFrameUpdateInfoClass;
-	jfieldID			FFrameUpdateInfo_Buffer;
-	jfieldID			FFrameUpdateInfo_Timestamp;
-	jfieldID			FFrameUpdateInfo_Duration;
-	jfieldID			FFrameUpdateInfo_bFrameReady;
-	jfieldID			FFrameUpdateInfo_bRegionChanged;
-	jfieldID			FFrameUpdateInfo_UScale;
-	jfieldID			FFrameUpdateInfo_UOffset;
-	jfieldID			FFrameUpdateInfo_VScale;
-	jfieldID			FFrameUpdateInfo_VOffset;
-	jfieldID			FFrameUpdateInfo_NumPending;
-	jfieldID			FFrameUpdateInfo_ImageResources;
+	// FFrameUpdateInfo member field IDs. Null in CpuYuv mode, which returns from the constructor before the lookups.
+	jclass				FFrameUpdateInfoClass = nullptr;
+	jfieldID			FFrameUpdateInfo_Buffer = nullptr;
+	jfieldID			FFrameUpdateInfo_Timestamp = nullptr;
+	jfieldID			FFrameUpdateInfo_Duration = nullptr;
+	jfieldID			FFrameUpdateInfo_bFrameReady = nullptr;
+	jfieldID			FFrameUpdateInfo_bRegionChanged = nullptr;
+	jfieldID			FFrameUpdateInfo_UScale = nullptr;
+	jfieldID			FFrameUpdateInfo_UOffset = nullptr;
+	jfieldID			FFrameUpdateInfo_VScale = nullptr;
+	jfieldID			FFrameUpdateInfo_VOffset = nullptr;
+	jfieldID			FFrameUpdateInfo_NumPending = nullptr;
+	jfieldID			FFrameUpdateInfo_ImageResources = nullptr;
 
 	// FImageResources members / methods
-	jclass				FImageResourcesClass;
-	jfieldID			FImageResources_HardwareBufferHandle;
-	jfieldID			FImageResources_UScale;
-	jfieldID			FImageResources_VScale;
-	jfieldID			FImageResources_UOffset;
-	jfieldID			FImageResources_VOffset;
-	jmethodID			FImageResources_ReleaseFN;
+	jclass				FImageResourcesClass = nullptr;
+	jfieldID			FImageResources_HardwareBufferHandle = nullptr;
+	jfieldID			FImageResources_UScale = nullptr;
+	jfieldID			FImageResources_VScale = nullptr;
+	jfieldID			FImageResources_UOffset = nullptr;
+	jfieldID			FImageResources_VOffset = nullptr;
+	jmethodID			FImageResources_ReleaseFN = nullptr;
 
-	jobject				CodecSurface;
-	FEvent*				SurfaceInitEvent;
+	jobject				CodecSurface = nullptr;
+	FEvent*				SurfaceInitEvent = nullptr;
 	FCriticalSection	CodecSurfaceLock;
-	jobject				CodecSurfaceToDelete;
-	FEvent*				CodecSurfaceReadEvent;
+	jobject				CodecSurfaceToDelete = nullptr;
+	FEvent*				CodecSurfaceReadEvent = nullptr;
 
 	static FName GetClassName()
 	{
@@ -206,7 +224,7 @@ private:
 // ---------------------------------------------------------------------------------------------------------------------
 
 FElectraTextureSampleSupport::FElectraTextureSampleSupport()
-	: bUseGpuOutputPath(false)
+	: OutputMode(EVideoOutputMode::LegacyGles)
 	, InitializeFN(GetClassMethod("Initialize", "(ZZJ)V"))
 	, ReleaseFN(GetClassMethod("Release", "()V"))
 	, GetCodecSurfaceFN(GetClassMethod("GetCodecSurface", "()Landroid/view/Surface;"))
@@ -216,6 +234,18 @@ FElectraTextureSampleSupport::FElectraTextureSampleSupport()
 	, CodecSurfaceToDelete(nullptr)
 	, CodecSurfaceReadEvent(nullptr)
 {
+	if (CVarElectraAndroidUseCpuYuvOutputPath.GetValueOnAnyThread() != 0)
+	{
+		if (IsVulkanPlatform(GMaxRHIShaderPlatform) && FAndroidMisc::GetAndroidBuildVersion() >= 29)
+		{
+			// No fallback from here: any API 29 hardware video decoder outputs flexible YUV, so a failure
+			// means no usable hardware decoder. The decoder then posts an error and the video ends.
+			OutputMode = EVideoOutputMode::CpuYuv;
+			UE_LOGF(LogElectraSamples, Log, "Electra.AndroidUseCpuYuvOutputPath=1: hardware decode with CPU YUV upload");
+			return;
+		}
+		UE_LOGF(LogElectraSamples, Warning, "Electra.AndroidUseCpuYuvOutputPath=1 ignored: requires Vulkan and Android API 29+");
+	}
 	if (FAndroidMisc::ShouldUseVulkan()) // GpuOutputPath is only available for Vulkan right now (and experimental)
 	{
 		if (CVarElectraAndroidUseGpuOutputPath.GetValueOnAnyThread() == 0)
@@ -236,7 +266,7 @@ FElectraTextureSampleSupport::FElectraTextureSampleSupport()
 			}
 			else
 			{
-				bUseGpuOutputPath = true;
+				OutputMode = EVideoOutputMode::HardwareBuffer;
 				UE_LOGF(LogElectraSamples, Log, "Selecting GPU path because it is enabled via Electra.AndroidUseGpuOutputPath = 1");
 			}
 		}
@@ -323,7 +353,7 @@ FElectraTextureSampleSupport::FElectraTextureSampleSupport()
 				{
 					JNIEnv* JEnv = FAndroidApplication::GetJavaEnv();
 					// Setup Java side of things
-					JEnv->CallVoidMethod(Object, InitializeFN.Method, UseGpuOutputPath(), FAndroidMisc::ShouldUseVulkan(), (jlong)this);
+					JEnv->CallVoidMethod(Object, InitializeFN.Method, OutputMode == EVideoOutputMode::HardwareBuffer, FAndroidMisc::ShouldUseVulkan(), (jlong)this);
 					// Query surface to be used for decoder
 					jobject Surface = JEnv->CallObjectMethod(Object, GetCodecSurfaceFN.Method);
 					CodecSurface = JEnv->NewGlobalRef(Surface);
@@ -334,7 +364,7 @@ FElectraTextureSampleSupport::FElectraTextureSampleSupport()
 	FlushRenderingCommands();
 #else
 	// Setup Java side of things
-	JEnv->CallVoidMethod(Object, InitializeFN.Method, UseGpuOutputPath(), FAndroidMisc::ShouldUseVulkan(), (jlong)this);
+	JEnv->CallVoidMethod(Object, InitializeFN.Method, OutputMode == EVideoOutputMode::HardwareBuffer, FAndroidMisc::ShouldUseVulkan(), (jlong)this);
 
 	// Query surface to be used for decoder
 	jobject Surface = JEnv->CallObjectMethod(Object, GetCodecSurfaceFN.Method);
@@ -346,6 +376,10 @@ FElectraTextureSampleSupport::FElectraTextureSampleSupport()
 
 FElectraTextureSampleSupport::~FElectraTextureSampleSupport()
 {
+	if (OutputMode == EVideoOutputMode::CpuYuv)
+	{
+		return;
+	}
 	// When initialization of the surface was triggered on the rendering thread we need to wait for its completion.
 	if (SurfaceInitEvent)
 	{
@@ -436,7 +470,7 @@ int32 FElectraTextureSampleSupport::GetFrameData(FElectraTextureSample* InTarget
 	{
 		if (InTargetSample)
 		{
-			if (UseGpuOutputPath())
+			if (OutputMode == EVideoOutputMode::HardwareBuffer)
 			{
 				jobject ImageResources = JEnv->GetObjectField(OutputInfo, FFrameUpdateInfo_ImageResources);
 				if (ImageResources)
@@ -467,6 +501,10 @@ int32 FElectraTextureSampleSupport::GetFrameData(FElectraTextureSample* InTarget
 
 jobject FElectraTextureSampleSupport::GetCodecSurface()
 {
+	if (OutputMode == EVideoOutputMode::CpuYuv)
+	{
+		return nullptr;
+	}
 	if (SurfaceInitEvent)
 	{
 		// Wait for the surface initialization event to have been signaled.
@@ -536,6 +574,11 @@ FElectraTextureSamplePool::FElectraTextureSamplePool()
 {}
 
 
+bool FElectraTextureSamplePool::UsesCpuYuvOutput() const
+{
+	return Support->GetOutputMode() == EVideoOutputMode::CpuYuv;
+}
+
 void* FElectraTextureSamplePool::GetCodecSurface()
 {
 	return (void*)Support->GetCodecSurface();
@@ -564,7 +607,35 @@ bool FElectraTextureSample::FinishInitialization()
 
 bool FElectraTextureSample::Initialize()
 {
-	if (Support->UseGpuOutputPath())
+	if (Support->GetOutputMode() == EVideoOutputMode::CpuYuv)
+	{
+		if (!CpuYuvOutput || !IsVulkanPlatform(GMaxRHIShaderPlatform) || FAndroidMisc::GetAndroidBuildVersion() < 29)
+		{
+			return false;
+		}
+		// The shared converter currently uses a 709 matrix for 601 metadata. Correct it locally for this path.
+		if (Colorimetry && Colorimetry->GetMPEGDefinition())
+		{
+			const uint8 Matrix = Colorimetry->GetMPEGDefinition()->MatrixCoefficients;
+			if (Matrix == 5 || Matrix == 6)
+			{
+				YuvToRgbMtx = bIsFullRange ? &MediaShaders::YuvToRgbRec601Unscaled : &MediaShaders::YuvToRgbRec601Scaled;
+				const FVector Offset = bIsFullRange ? MediaShaders::YUVOffsetNoScale8bits : MediaShaders::YUVOffset8bits;
+				FMatrix PreMtx = FMatrix::Identity;
+				PreMtx.M[0][3] = -Offset.X;
+				PreMtx.M[1][3] = -Offset.Y;
+				PreMtx.M[2][3] = -Offset.Z;
+				SampleToRgbMtx = FMatrix44f(*YuvToRgbMtx * PreMtx);
+			}
+		}
+		CpuYuvUpload = ECpuYuvUpload::Queued;
+		ENQUEUE_RENDER_COMMAND(UploadElectraCpuYuv)([This = AsShared()](FRHICommandListImmediate& RHICmdList)
+		{
+			This->UploadCpuYuv(RHICmdList);
+		});
+		return true;
+	}
+	if (Support->GetOutputMode() == EVideoOutputMode::HardwareBuffer)
 	{
 		bQueuedForConversion = false;
 		Support->GetFrameData(this);
@@ -597,6 +668,106 @@ bool FElectraTextureSample::Initialize()
 		});
 	}
 	return true;
+}
+
+void FElectraTextureSample::SetCpuYuvOutput(TSharedPtr<IElectraCpuYuvOutput, ESPMode::ThreadSafe> InOutput)
+{
+	// The pool only assigns another output after all recorded GPU work has completed.
+	if (UploadFence)
+	{
+		UploadFence->Clear();
+	}
+	ConversionFences.Reset();
+	CpuYuvOutput = MoveTemp(InOutput);
+	CpuYuvUpload = ECpuYuvUpload::None;
+	FElectraTextureSampleYUVAPlaneDesc Desc;
+	const FIntPoint Dim = CpuYuvOutput->GetDim();
+	for (int32 Plane = 0; Plane < 3; ++Plane)
+	{
+		Desc.Planes[Plane].Dimension = Plane == 0 ? Dim : FIntPoint(Dim.X / 2 + Dim.X % 2, Dim.Y / 2 + Dim.Y % 2);
+		Desc.Planes[Plane].BytesPerPixel = 1;
+		Desc.Planes[Plane].BitDepth = 8;
+	}
+	if (!YUVASourcePlaneTextures)
+	{
+		YUVASourcePlaneTextures = MakeShared<FYUVASourcePlaneTextures, ESPMode::ThreadSafe>();
+	}
+	// The base converter accepts uploaded textures when descriptors have no CPU addresses.
+	SetYUVAPlaneDesc(YUVASourcePlaneTextures, Desc);
+}
+
+void FElectraTextureSample::UploadCpuYuv(FRHICommandListImmediate& RHICmdList)
+{
+	check(IsInRenderingThread());
+	TRACE_CPUPROFILER_EVENT_SCOPE(ElectraAndroid_CpuYuvUpload);
+	// Conversion may have run the upload ahead of the queued command.
+	if (CpuYuvUpload != ECpuYuvUpload::Queued)
+	{
+		return;
+	}
+	// Every early return below records no GPU work.
+	CpuYuvUpload = ECpuYuvUpload::Skipped;
+	if (!CpuYuvOutput || !CpuYuvOutput->IsValid() || GDynamicRHI->RHIIsRenderingSuspended())
+	{
+		if (CpuYuvOutput)
+		{
+			CpuYuvOutput->Discard();
+		}
+		return;
+	}
+	const FIntPoint VisibleDim = CpuYuvOutput->GetDim();
+	if (VisibleDim.X <= 0 || VisibleDim.Y <= 0 || uint32(VisibleDim.X) > GMaxTextureDimensions || uint32(VisibleDim.Y) > GMaxTextureDimensions)
+	{
+		CpuYuvOutput->Fail(TEXT("CPU YUV: visible image exceeds RHI texture limits"));
+		return;
+	}
+	if (!UploadFence)
+	{
+		UploadFence = RHICreateGPUFence(TEXT("ElectraCpuYuvUpload"));
+		if (!UploadFence)
+		{
+			CpuYuvOutput->Fail(TEXT("CPU YUV: failed to allocate upload fence"));
+			return;
+		}
+	}
+	IElectraCpuYuvOutput::FPlaneDestination Destinations[3];
+	for (int32 Plane = 0; Plane < 3; ++Plane)
+	{
+		FYUVASourcePlaneTexture& Source = YUVASourcePlaneTextures->PlaneTextures[Plane];
+		const FIntPoint Dim = YUVAPlaneDesc->Planes[Plane].Dimension;
+		if (!Source.Texture || Source.Dimension != Dim)
+		{
+			Source.Texture = RHICmdList.CreateTexture(FRHITextureCreateDesc::Create2D(TEXT("ElectraCpuYuv"), Dim.X, Dim.Y, PF_G8)
+				.SetFlags(ETextureCreateFlags::ShaderResource).SetInitialState(ERHIAccess::SRVMask));
+			Source.Dimension = Dim;
+			Source.BytesPerPixel = 1;
+		}
+		if (!Source.Texture)
+		{
+			CpuYuvOutput->Fail(TEXT("CPU YUV: failed to allocate plane texture"));
+			return;
+		}
+	}
+	// Allocate all textures before locking so allocation failure leaves no outstanding locks.
+	for (int32 Plane = 0; Plane < 3; ++Plane)
+	{
+		FYUVASourcePlaneTexture& Source = YUVASourcePlaneTextures->PlaneTextures[Plane];
+		const FRHILockTextureResult Mapping = RHICmdList.LockTexture(FRHILockTextureArgs::Lock2D(Source.Texture, 0, RLM_WriteOnly, false));
+		Destinations[Plane] = {static_cast<uint8*>(Mapping.Data), Mapping.ByteCount, Mapping.Stride};
+	}
+	// No RHI operation is performed while the decoder's ownership lock is held.
+	const IElectraCpuYuvOutput::ECopyResult Result = CpuYuvOutput->CopyTo(Destinations);
+	for (int32 Plane = 0; Plane < 3; ++Plane)
+	{
+		RHICmdList.UnlockTexture(FRHILockTextureArgs::Lock2D(YUVASourcePlaneTextures->PlaneTextures[Plane].Texture, 0, RLM_WriteOnly, false));
+	}
+	// Uploads still need a completion check when cancellation skips conversion.
+	RHICmdList.WriteGPUFence(UploadFence);
+	CpuYuvUpload = Result == IElectraCpuYuvOutput::ECopyResult::Succeeded ? ECpuYuvUpload::Uploaded : ECpuYuvUpload::Written;
+	if (Result == IElectraCpuYuvOutput::ECopyResult::Failed)
+	{
+		UE_LOGF(LogElectraSamples, Error, "Failed to copy hardware decoder YUV output; see LogElectraDecoders");
+	}
 }
 
 FTextureRHIRef FElectraTextureSample::InitializeTextureOES(AHardwareBuffer* HardwareBuffer)
@@ -740,7 +911,28 @@ void FElectraTextureSample::SetImageResources(jobject InImageResources)
 
 bool FElectraTextureSample::IsReadyForReuse()
 {
-	if (Support->UseGpuOutputPath())
+	if (Support->GetOutputMode() == EVideoOutputMode::CpuYuv)
+	{
+		const ECpuYuvUpload Upload = CpuYuvUpload;
+		if (Upload == ECpuYuvUpload::Queued)
+		{
+			return false;
+		}
+		const bool bUploadFenceWritten = Upload == ECpuYuvUpload::Written || Upload == ECpuYuvUpload::Uploaded;
+		if (bUploadFenceWritten && (UploadFence->NumPendingWriteCommands.GetValue() != 0 || !UploadFence->Poll()))
+		{
+			return false;
+		}
+		for (const FGPUFenceRHIRef& ConversionFence : ConversionFences)
+		{
+			if (ConversionFence->NumPendingWriteCommands.GetValue() != 0 || !ConversionFence->Poll())
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+	if (Support->GetOutputMode() == EVideoOutputMode::HardwareBuffer)
 	{
 		if (bQueuedForConversion)
 		{
@@ -767,7 +959,7 @@ void FElectraTextureSample::ShutdownPoolable()
 //  >> set it to NULL and we'll recreate it... less ambigous maybe...
 //	Texture = nullptr;
 
-	if (Support->UseGpuOutputPath())
+	if (Support->GetOutputMode() == EVideoOutputMode::HardwareBuffer)
 	{
 		Texture = nullptr;
 	}
@@ -777,6 +969,8 @@ void FElectraTextureSample::ShutdownPoolable()
 		Fence->Clear();
 	}
 
+	CpuYuvOutput.Reset();
+	CpuYuvUpload = ECpuYuvUpload::None;
 	CleanupImageResources();
 
 	IElectraTextureSampleBase::ShutdownPoolable();
@@ -807,7 +1001,7 @@ void FElectraTextureSample::CleanupImageResources()
 		jmethodID ReleaseFN = Support->GetImageResources_ReleaseFN();
 		jobject Resources = ImageResources;
 
-		if (Support->UseGpuOutputPath() || IsInRHIThread())
+		if (Support->GetOutputMode() == EVideoOutputMode::HardwareBuffer || IsInRHIThread())
 		{
 			CleanupImageResourcesJNI(Resources, ReleaseFN);
 		}
@@ -1013,18 +1207,61 @@ void  FElectraTextureSample::CopyFromExternalTextureVulkan(FRHICommandListImmedi
 
 uint32 FElectraTextureSample::GetConverterInfoFlags() const
 {
-	return ConverterInfoFlags_Default;
+	return Support->GetOutputMode() == EVideoOutputMode::CpuYuv ? ConverterInfoFlags_WillCreateOutputTexture : ConverterInfoFlags_Default;
 }
 
 bool FElectraTextureSample::Convert(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InDstTexture, const FConversionHints& Hints)
 {
-	if (Support->UseGpuOutputPath())
+	switch (Support->GetOutputMode())
 	{
-		bQueuedForConversion = ConvertGpuOutputPath(RHICmdList, InDstTexture, Hints);
-		return bQueuedForConversion;
+		case EVideoOutputMode::CpuYuv:
+			return ConvertCpuYuvOutputPath(RHICmdList, InDstTexture, Hints);
+		case EVideoOutputMode::HardwareBuffer:
+			bQueuedForConversion = ConvertGpuOutputPath(RHICmdList, InDstTexture, Hints);
+			return bQueuedForConversion;
+		case EVideoOutputMode::LegacyGles:
+			return ConvertCpuOutputPath(RHICmdList, InDstTexture, Hints);
 	}
-	else
-		return ConvertCpuOutputPath(RHICmdList, InDstTexture, Hints);
+	checkNoEntry();
+	return false;
+}
+
+bool FElectraTextureSample::ConvertCpuYuvOutputPath(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InDstTexture, const FConversionHints& Hints)
+{
+	// A render update queued before this sample was published can dequeue it ahead of its upload command.
+	if (CpuYuvUpload == ECpuYuvUpload::Queued)
+	{
+		UploadCpuYuv(RHICmdList);
+	}
+	// IsValid() drops output from a stopped or cancelled decode.
+	if (CpuYuvUpload != ECpuYuvUpload::Uploaded || !CpuYuvOutput || !CpuYuvOutput->IsValid())
+	{
+		return false;
+	}
+	// All textures must match so the base converter cannot recreate an uninitialized source.
+	for (int32 Plane = 0; Plane < 3; ++Plane)
+	{
+		const FYUVASourcePlaneTexture& Source = YUVASourcePlaneTextures->PlaneTextures[Plane];
+		if (!Source.Texture || Source.Dimension != YUVAPlaneDesc->Planes[Plane].Dimension || Source.BytesPerPixel != 1)
+		{
+			return false;
+		}
+	}
+	// A sample may be converted again while earlier GPU reads are still pending.
+	ConversionFences.RemoveAllSwap([](const FGPUFenceRHIRef& InFence)
+	{
+		return InFence->NumPendingWriteCommands.GetValue() == 0 && InFence->Poll();
+	}, EAllowShrinking::No);
+	FGPUFenceRHIRef ConversionFence = RHICreateGPUFence(TEXT("ElectraCpuYuvConversion"));
+	if (!ConversionFence)
+	{
+		CpuYuvOutput->Fail(TEXT("CPU YUV: failed to allocate conversion fence"));
+		return false;
+	}
+	const bool bConverted = IElectraTextureSampleBase::Convert(RHICmdList, InDstTexture, Hints);
+	RHICmdList.WriteGPUFence(ConversionFence);
+	ConversionFences.Add(MoveTemp(ConversionFence));
+	return bConverted;
 }
 
 bool FElectraTextureSample::ConvertGpuOutputPath(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InDstTexture, const FConversionHints& Hints)

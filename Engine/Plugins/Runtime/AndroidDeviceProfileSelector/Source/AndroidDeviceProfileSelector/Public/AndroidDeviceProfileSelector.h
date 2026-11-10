@@ -13,6 +13,9 @@ namespace FAndroidProfileSelectorSourceProperties
 	static FStringView SRC_GLVersion(TEXT("SRC_GLVersion"));
 	static FStringView SRC_VulkanAvailable(TEXT("SRC_VulkanAvailable"));
 	static FStringView SRC_VulkanVersion(TEXT("SRC_VulkanVersion"));
+	static FStringView SRC_VulkanDeviceName(TEXT("SRC_VulkanDeviceName"));
+	static FStringView SRC_VulkanDriverName(TEXT("SRC_VulkanDriverName"));
+	static FStringView SRC_VulkanDriverID(TEXT("SRC_VulkanDriverID"));
 	static FStringView SRC_AndroidVersion(TEXT("SRC_AndroidVersion"));
 	static FStringView SRC_DeviceMake(TEXT("SRC_DeviceMake"));
 	static FStringView SRC_DeviceModel(TEXT("SRC_DeviceModel"));

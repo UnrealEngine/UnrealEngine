@@ -6,9 +6,20 @@
 
 class IElectraCodecRegistry;
 
+namespace Electra
+{
+	struct FCodecTypeFormat;
+}
+
 class FPlatformElectraDecodersAndroid
 {
 public:
+	/**
+	 * Applies CPU-YUV output restrictions to factory selection; returns true when that mode is disabled.
+	 * bSupportsCpuYuvOutput describes the calling decoder implementation. Unknown format details are checked at creation.
+	 */
+	static bool IsOutputFormatSupported(const Electra::FCodecTypeFormat& InCodecFormat, bool bSupportsCpuYuvOutput);
+
 	static void Startup();
 	static void Shutdown();
 	static void RegisterWithCodecFactory(IElectraCodecRegistry* InCodecFactoryToRegisterWith);

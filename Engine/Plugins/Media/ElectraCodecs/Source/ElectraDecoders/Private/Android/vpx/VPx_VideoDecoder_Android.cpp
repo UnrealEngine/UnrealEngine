@@ -4,6 +4,7 @@
 #include "vpx/VideoDecoderVPx_Android.h"
 
 #include "ElectraDecodersUtils.h"
+#include "AndroidPlatformElectraDecoders.h"
 
 
 class FVPxVideoDecoderFactoryAndroid : public IElectraCodecFactory, public IElectraCodecFactory::IProviderInformation
@@ -20,6 +21,10 @@ public:
 	int32 SupportsDecoding(TMap<FString, FVariant>& OutFormatInfo, const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions) const override
 	{
 		if (InCodecFormat.Type != Electra::FCodecTypeFormat::EType::Video || !InCodecFormat.Properties.IsType<Electra::FCodecTypeFormat::FVideo>())
+		{
+			return 0;
+		}
+		if (!FPlatformElectraDecodersAndroid::IsOutputFormatSupported(InCodecFormat, /* bSupportsCpuYuvOutput */ false))
 		{
 			return 0;
 		}

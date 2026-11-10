@@ -5,12 +5,15 @@
 #include "HAL/Platform.h"
 
 #include "CoreTypes.h"
+#include "Containers/Array.h"
 #include "CoreGlobals.h"
 #include "Templates/SharedPointer.h"
 #include "IElectraTextureSample.h"
+#include "ElectraCpuYuvOutput.h"
 #include "Math/IntPoint.h"
 #include "Math/Range.h"
 #include "Misc/Timespan.h"
+#include <atomic>
 #include "MediaObjectPool.h"
 #include "MediaSamples.h"
 
@@ -32,6 +35,7 @@ public:
 	UE_API virtual ~FElectraTextureSample();
 
 	UE_API bool Initialize();
+	UE_API void SetCpuYuvOutput(TSharedPtr<IElectraCpuYuvOutput, ESPMode::ThreadSafe> InOutput);
 
 	UE_API bool FinishInitialization() override;
 
@@ -62,6 +66,8 @@ private:
 	UE_API void CopyFromExternalTextureOES(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InDstTexture, FTextureRHIRef& InSrcTexture, const FVector2f& Scale, const FVector2f& Offset);
 	UE_API void CopyFromExternalTextureVulkan(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InDstTexture, FTextureRHIRef& InSrcTexture, const FVector2f& InScale, const FVector2f& InOffset);
 
+	UE_API void UploadCpuYuv(FRHICommandListImmediate& RHICmdList);
+	UE_API bool ConvertCpuYuvOutputPath(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InDstTexture, const FConversionHints& Hints);
 	UE_API bool ConvertCpuOutputPath(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InDstTexture, const FConversionHints& Hints);
 	UE_API bool ConvertGpuOutputPath(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InDstTexture, const FConversionHints& Hints);
 
@@ -77,7 +83,19 @@ private:
 	jobject ImageResources = nullptr;
 	bool bQueuedForConversion = false;
 
-	bool UseGpuOutputPath = false;
+	TSharedPtr<IElectraCpuYuvOutput, ESPMode::ThreadSafe> CpuYuvOutput;
+	FGPUFenceRHIRef UploadFence;
+	TArray<FGPUFenceRHIRef, TInlineAllocator<1>> ConversionFences;
+	// One upload's lifecycle. Queued blocks pool reuse; Written and Uploaded hold a fence that reuse must wait on.
+	enum class ECpuYuvUpload : uint8
+	{
+		None,
+		Queued,
+		Skipped,
+		Written,
+		Uploaded
+	};
+	std::atomic<ECpuYuvUpload> CpuYuvUpload = ECpuYuvUpload::None;
 };
 
 
@@ -97,6 +115,7 @@ public:
 	}
 
 	UE_API void* GetCodecSurface();
+	UE_API bool UsesCpuYuvOutput() const;
 
 private:
 	TSharedPtr<FElectraTextureSampleSupport, ESPMode::ThreadSafe> Support;

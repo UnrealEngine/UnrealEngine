@@ -173,6 +173,9 @@ void FAndroidDeviceProfileSelectorModule::GetDeviceParametersFromJson(FString& J
 		OutDeviceParameters.Add(TEXT("SRC_GLVersion"), AndroidProperties.GLVersion);
 		OutDeviceParameters.Add(TEXT("SRC_VulkanAvailable"), AndroidProperties.VulkanAvailable ? "true" : "false");
 		OutDeviceParameters.Add(TEXT("SRC_VulkanVersion"), AndroidProperties.VulkanVersion);
+		OutDeviceParameters.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_VulkanDeviceName), TEXT(""));
+		OutDeviceParameters.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_VulkanDriverName), TEXT(""));
+		OutDeviceParameters.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_VulkanDriverID), TEXT(""));
 		OutDeviceParameters.Add(TEXT("SRC_AndroidVersion"), AndroidProperties.AndroidVersion);
 		OutDeviceParameters.Add(TEXT("SRC_DeviceMake"), AndroidProperties.DeviceMake);
 		OutDeviceParameters.Add(TEXT("SRC_DeviceModel"), AndroidProperties.DeviceModel);

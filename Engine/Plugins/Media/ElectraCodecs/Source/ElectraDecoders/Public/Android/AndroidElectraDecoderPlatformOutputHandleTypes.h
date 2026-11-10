@@ -6,4 +6,5 @@
 
 enum class EElectraDecoderPlatformOutputHandleType
 {
+	CpuYuvOutput, // TSharedPtr<IElectraCpuYuvOutput, ESPMode::ThreadSafe>* owned by the decoder output.
 };

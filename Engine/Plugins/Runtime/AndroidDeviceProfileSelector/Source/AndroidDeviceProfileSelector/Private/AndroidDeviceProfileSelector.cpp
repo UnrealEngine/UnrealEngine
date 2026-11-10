@@ -51,6 +51,9 @@ void FAndroidDeviceProfileSelector::VerifySelectorParams()
 	check(GetSelectorPropertiesValue(FAndroidProfileSelectorSourceProperties::SRC_DeviceModel));
 	check(GetSelectorPropertiesValue(FAndroidProfileSelectorSourceProperties::SRC_DeviceBuildNumber));
 	check(GetSelectorPropertiesValue(FAndroidProfileSelectorSourceProperties::SRC_VulkanVersion));
+	check(GetSelectorPropertiesValue(FAndroidProfileSelectorSourceProperties::SRC_VulkanDeviceName));
+	check(GetSelectorPropertiesValue(FAndroidProfileSelectorSourceProperties::SRC_VulkanDriverName));
+	check(GetSelectorPropertiesValue(FAndroidProfileSelectorSourceProperties::SRC_VulkanDriverID));
 	check(GetSelectorPropertiesValue(FAndroidProfileSelectorSourceProperties::SRC_UsingHoudini));
 	check(GetSelectorPropertiesValue(FAndroidProfileSelectorSourceProperties::SRC_VulkanAvailable));
 	check(GetSelectorPropertiesValue(FAndroidProfileSelectorSourceProperties::SRC_Hardware));
@@ -77,6 +80,9 @@ FString FAndroidDeviceProfileSelector::FindMatchingProfile(const FString& Fallba
 	FString DeviceModel = GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_DeviceModel);
 	FString DeviceBuildNumber = GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_DeviceBuildNumber);
 	FString VulkanVersion = GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_VulkanVersion);
+	FString VulkanDeviceName = GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_VulkanDeviceName);
+	FString VulkanDriverName = GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_VulkanDriverName);
+	FString VulkanDriverID = GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_VulkanDriverID);
 	FString UsingHoudini = GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_UsingHoudini);
 	FString VulkanAvailable = GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_VulkanAvailable);
 	FString Hardware = GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_Hardware);
@@ -144,6 +150,15 @@ FString FAndroidDeviceProfileSelector::FindMatchingProfile(const FString& Fallba
 				break;
 			case ESourceType::SRC_VKQuality:
 				SourceString = &VKQuality;
+				break;
+			case ESourceType::SRC_VulkanDeviceName:
+				SourceString = &VulkanDeviceName;
+				break;
+			case ESourceType::SRC_VulkanDriverName:
+				SourceString = &VulkanDriverName;
+				break;
+			case ESourceType::SRC_VulkanDriverID:
+				SourceString = &VulkanDriverID;
 				break;
 			case ESourceType::SRC_ConfigRuleVar:
 				{

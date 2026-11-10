@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "common_video/VideoDecoderCommon_JavaWrapper_Android.h"
+#include "AndroidCpuYuvCopy.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "HAL/IConsoleManager.h"
+#include <atomic>
 
 #if PLATFORM_ANDROID
 #include "HAL/Platform.h"
@@ -34,7 +38,7 @@ public:
 	FElectraVideoDecoderCommonAndroidJava();
 	virtual ~FElectraVideoDecoderCommonAndroidJava();
 
-	virtual int32 CreateDecoder(EElectraAndroidVideoCodec InCodec) override;
+	virtual int32 CreateDecoder(EElectraAndroidVideoCodec InCodec, bool bCpuYuvOutput) override;
 	virtual int32 InitializeDecoder(const FCreateParameters& InCreateParams) override;
 	virtual int32 SetOutputSurface(jobject InNewOutputSurface) override;
 	virtual int32 ReleaseDecoder() override;
@@ -51,6 +55,11 @@ public:
 	virtual int32 DequeueOutputBuffer(FOutputBufferInfo& OutBufferInfo, int32 InTimeoutUsec) override;
 	virtual int32 GetOutputBuffer(void*& OutBufferDataPtr, int32 OutBufferDataSize, const FOutputBufferInfo& InOutBufferInfo) override;
 	virtual int32 ReleaseOutputBuffer(int32 BufferIndex, int32 ValidCount, bool bRender, int64 releaseAt) override;
+	virtual EOutputImageResult RetainOutputImage(const FOutputBufferInfo& InBufferInfo, FOutputFormatInfo& OutFormatInfo) override;
+	virtual EOutputImageResult CopyOutputImage(FOutputBufferInfo& InOutBufferInfo, const FOutputFormatInfo& InFormatInfo, const FOutputPlaneDestination (&InDestinations)[3]) override;
+	virtual int32 ReleaseRetainedOutputBuffer(FOutputBufferInfo& InOutBufferInfo, const TCHAR* InError) override;
+	virtual bool HasPendingOutputBuffers() override;
+	virtual FString GetOutputError() override;
 
 private:
 	//-----------------------------------------------------------------------------
@@ -189,7 +198,7 @@ private:
 	int32 release();
 
 public:
-	// Java methods
+	// ElectraDecoderVideoCommon methods
 	FJavaClassMethod	CreateDecoderFN;
 	FJavaClassMethod	ReleaseDecoderFN;
 	FJavaClassMethod	ConfigureDecoderFN;
@@ -207,9 +216,10 @@ public:
 	FJavaClassMethod	GetOutputFormatInfoFN;
 	FJavaClassMethod	DequeueOutputBufferFN;
 	FJavaClassMethod	GetOutputBufferFN;
+	FJavaClassMethod	GetOutputImageFN;
 	FJavaClassMethod	ReleaseOutputBufferFN;
 
-	// FCreateParameters member field IDs
+	// FCreateParameters JNI bindings
 	jclass				FCreateParametersClass;
 	jmethodID			FCreateParametersCTOR;
 	jfieldID			FCreateParameters_MaxWidth;
@@ -225,13 +235,13 @@ public:
 	jfieldID			FCreateParameters_VideoCodecSurface;
 	jfieldID			FCreateParameters_bSurfaceIsView;
 
-	// FDecoderInformation member field IDs
+	// FDecoderInformation JNI bindings
 	jclass				FDecoderInformationClass;
 	jfieldID			FDecoderInformation_bIsAdaptive;
 	jfieldID			FDecoderInformation_ApiLevel;
 	jfieldID			FDecoderInformation_bCanUse_SetOutputSurface;
 
-	// FOutputFormatInfo member field IDs
+	// FOutputFormatInfo JNI bindings
 	jclass				FOutputFormatInfoClass;
 	jfieldID			FOutputFormatInfo_Width;
 	jfieldID			FOutputFormatInfo_Height;
@@ -242,8 +252,11 @@ public:
 	jfieldID			FOutputFormatInfo_Stride;
 	jfieldID			FOutputFormatInfo_SliceHeight;
 	jfieldID			FOutputFormatInfo_ColorFormat;
+	jfieldID			FOutputFormatInfo_ColorTransfer;
+	jfieldID			FOutputFormatInfo_ColorRange;
+	jfieldID			FOutputFormatInfo_ColorStandard;
 
-	// FOutputBufferInfo member field IDs
+	// FOutputBufferInfo JNI bindings
 	jclass				FOutputBufferInfoClass;
 	jfieldID			FOutputBufferInfo_BufferIndex;
 	jfieldID			FOutputBufferInfo_PresentationTimestamp;
@@ -251,14 +264,278 @@ public:
 	jfieldID			FOutputBufferInfo_bIsEOS;
 	jfieldID			FOutputBufferInfo_bIsConfig;
 
-	// Internal state
+	// android.media.Image methods
+	jmethodID			ImageFormatFN;
+	jmethodID			ImageWidthFN;
+	jmethodID			ImageHeightFN;
+	jmethodID			ImageTimestampFN;
+	jmethodID			ImageCropFN;
+	jmethodID			ImagePlanesFN;
+	jmethodID			ImageCloseFN;
+
+	// android.media.Image.Plane methods
+	jmethodID			PlaneBufferFN;
+	jmethodID			PlaneRowStrideFN;
+	jmethodID			PlanePixelStrideFN;
+
+	// java.nio.Buffer methods
+	jmethodID			BufferPositionFN;
+	jmethodID			BufferRemainingFN;
+
+	// android.graphics.Rect fields
+	jfieldID			CropLeftID;
+	jfieldID			CropTopID;
+	jfieldID			CropRightID;
+	jfieldID			CropBottomID;
+
+	// Decoder state
 	FCriticalSection				Lock;
 	TUniquePtr<FDecoderInformation>	CurrentDecoderInformation;
-	int32							CurrentValidCount = 0;
+	// Read without the lock by the retained-lease early-outs.
+	std::atomic<int32>				CurrentValidCount = 0;
 	bool							bHaveDecoder = false;
 	bool							bIsStarted = false;
+
+	// Retained output state
+	bool							bUseCpuYuvOutput = false;
+	int32							CpuYuvFailureTest = 0;
+	int32							PendingOutputBuffers = 0;
+	FString							OutputError;
 };
 
+#if !UE_BUILD_SHIPPING
+static TAutoConsoleVariable<int32> CVarElectraAndroidCpuYuvFailureTest(
+	TEXT("Electra.AndroidCpuYuvFailureTest"),
+	0,
+	TEXT("Injects a CPU YUV decoder failure for testing. 1: no hardware decoder found; 2: every decoder rejects\n")
+	TEXT("configuration; 3: every output copy fails. Applied at decoder creation."),
+	ECVF_Default);
+#endif
+
+
+IElectraVideoDecoderCommonAndroidJava::EOutputImageResult FElectraVideoDecoderCommonAndroidJava::RetainOutputImage(const FOutputBufferInfo& InBufferInfo, FOutputFormatInfo& OutFormatInfo)
+{
+	FScopeLock Guard(&Lock);
+	if (!bUseCpuYuvOutput || !bHaveDecoder || !bIsStarted || InBufferInfo.BufferIndex < 0 || InBufferInfo.ValidCount != CurrentValidCount)
+	{
+		return EOutputImageResult::Cancelled;
+	}
+	if (GetOutputFormatInfo(OutFormatInfo, InBufferInfo.BufferIndex) != 0 || OutFormatInfo.Width <= 0 || OutFormatInfo.Height <= 0 ||
+		OutFormatInfo.CropLeft < 0 || OutFormatInfo.CropTop < 0 || OutFormatInfo.CropRight < OutFormatInfo.CropLeft || OutFormatInfo.CropBottom < OutFormatInfo.CropTop ||
+		OutFormatInfo.CropRight >= OutFormatInfo.Width || OutFormatInfo.CropBottom >= OutFormatInfo.Height ||
+		((OutFormatInfo.CropLeft | OutFormatInfo.CropTop) & 1) != 0 || OutFormatInfo.ColorTransfer == 6 || OutFormatInfo.ColorTransfer == 7)
+	{
+		OutputError = TEXT("CPU YUV: invalid output geometry, odd crop origin or unsupported HDR transfer");
+		return EOutputImageResult::Failed;
+	}
+	++PendingOutputBuffers;
+	return EOutputImageResult::Succeeded;
+}
+
+bool FElectraVideoDecoderCommonAndroidJava::HasPendingOutputBuffers()
+{
+	FScopeLock Guard(&Lock);
+	return bUseCpuYuvOutput && PendingOutputBuffers != 0;
+}
+
+FString FElectraVideoDecoderCommonAndroidJava::GetOutputError()
+{
+	FScopeLock Guard(&Lock);
+	return bUseCpuYuvOutput ? OutputError : FString();
+}
+
+int32 FElectraVideoDecoderCommonAndroidJava::ReleaseRetainedOutputBuffer(FOutputBufferInfo& InOutBufferInfo, const TCHAR* InError)
+{
+	// Teardown bumps the count before its JNI call, so a dead lease needs neither the lock nor its error recorded.
+	if (InOutBufferInfo.BufferIndex >= 0 && InOutBufferInfo.ValidCount != CurrentValidCount.load())
+	{
+		InOutBufferInfo.BufferIndex = -1;
+		return 0;
+	}
+	FScopeLock Guard(&Lock);
+	if (!bUseCpuYuvOutput)
+	{
+		return 1;
+	}
+	if (InError)
+	{
+		OutputError = InError;
+	}
+	if (InOutBufferInfo.BufferIndex < 0)
+	{
+		return 0;
+	}
+	const int32 BufferIndex = InOutBufferInfo.BufferIndex;
+	InOutBufferInfo.BufferIndex = -1;
+	if (InOutBufferInfo.ValidCount == CurrentValidCount)
+	{
+		--PendingOutputBuffers;
+		const int32 Result = ReleaseOutputBuffer(BufferIndex, InOutBufferInfo.ValidCount, false, -1);
+		if (Result != 0 && !InError)
+		{
+			OutputError = TEXT("Failed to release retained decoder output");
+		}
+		return Result;
+	}
+	return 0;
+}
+
+IElectraVideoDecoderCommonAndroidJava::EOutputImageResult FElectraVideoDecoderCommonAndroidJava::CopyOutputImage(FOutputBufferInfo& InOutBufferInfo, const FOutputFormatInfo& InFormatInfo, const FOutputPlaneDestination (&InDestinations)[3])
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ElectraAndroid_CpuYuvAcquireCopyRelease);
+	using EResult = EOutputImageResult;
+	if (InOutBufferInfo.BufferIndex >= 0 && InOutBufferInfo.ValidCount != CurrentValidCount.load())
+	{
+		InOutBufferInfo.BufferIndex = -1;
+		return EResult::Cancelled;
+	}
+	FScopeLock Guard(&Lock);
+	if (!bUseCpuYuvOutput || InOutBufferInfo.BufferIndex < 0)
+	{
+		return EResult::Cancelled;
+	}
+	if (!bHaveDecoder || !bIsStarted || InOutBufferInfo.ValidCount != CurrentValidCount)
+	{
+		ReleaseRetainedOutputBuffer(InOutBufferInfo, nullptr);
+		return EResult::Cancelled;
+	}
+	if (CpuYuvFailureTest == 3)
+	{
+		ReleaseRetainedOutputBuffer(InOutBufferInfo, TEXT("CPU YUV: failure test: output copy failed"));
+		return EResult::Failed;
+	}
+	JNIEnv* JEnv = AndroidJavaEnv::GetJavaEnv();
+	if (JEnv->PushLocalFrame(32) < 0)
+	{
+		JEnv->ExceptionClear();
+		OutputError = TEXT("CPU YUV: could not allocate JNI local frame");
+		ReleaseRetainedOutputBuffer(InOutBufferInfo, nullptr);
+		return EResult::Failed;
+	}
+	jobject Image = JEnv->CallObjectMethod(Object, GetOutputImageFN.Method, InOutBufferInfo.BufferIndex);
+	bool bSuccess = false;
+	if (!JEnv->ExceptionCheck() && Image)
+	{
+		bSuccess = [&]()
+		{
+			const int32 ImageFormat = JEnv->CallIntMethod(Image, ImageFormatFN);
+			if (JEnv->ExceptionCheck())
+			{
+				return false;
+			}
+			const int32 Width = JEnv->CallIntMethod(Image, ImageWidthFN);
+			if (JEnv->ExceptionCheck())
+			{
+				return false;
+			}
+			const int32 Height = JEnv->CallIntMethod(Image, ImageHeightFN);
+			if (JEnv->ExceptionCheck())
+			{
+				return false;
+			}
+			const int64 Timestamp = JEnv->CallLongMethod(Image, ImageTimestampFN);
+			if (JEnv->ExceptionCheck())
+			{
+				return false;
+			}
+			jobject Crop = JEnv->CallObjectMethod(Image, ImageCropFN);
+			if (JEnv->ExceptionCheck())
+			{
+				return false;
+			}
+			jobjectArray Planes = static_cast<jobjectArray>(JEnv->CallObjectMethod(Image, ImagePlanesFN));
+			if (JEnv->ExceptionCheck() || !Crop || !Planes || JEnv->GetArrayLength(Planes) != 3 || ImageFormat != 35 ||
+				Width != InFormatInfo.Width || Height != InFormatInfo.Height || Timestamp / 1000 != InOutBufferInfo.PresentationTimestamp)
+			{
+				return false;
+			}
+			const int32 Left = JEnv->GetIntField(Crop, CropLeftID);
+			const int32 Top = JEnv->GetIntField(Crop, CropTopID);
+			const int32 Right = JEnv->GetIntField(Crop, CropRightID);
+			const int32 Bottom = JEnv->GetIntField(Crop, CropBottomID);
+			if (JEnv->ExceptionCheck() || Left != InFormatInfo.CropLeft || Top != InFormatInfo.CropTop ||
+				int64(Right) != int64(InFormatInfo.CropRight) + 1 || int64(Bottom) != int64(InFormatInfo.CropBottom) + 1)
+			{
+				return false;
+			}
+			ElectraCpuYuvCopy::FSource Sources[3];
+			ElectraCpuYuvCopy::FDestination Targets[3];
+			const FIntPoint Dim(InFormatInfo.CropRight - InFormatInfo.CropLeft + 1, InFormatInfo.CropBottom - InFormatInfo.CropTop + 1);
+			for (int32 PlaneIndex = 0; PlaneIndex < 3; ++PlaneIndex)
+			{
+				jobject Plane = JEnv->GetObjectArrayElement(Planes, PlaneIndex);
+				if (!Plane || JEnv->ExceptionCheck())
+				{
+					return false;
+				}
+				jobject Buffer = JEnv->CallObjectMethod(Plane, PlaneBufferFN);
+				if (JEnv->ExceptionCheck() || !Buffer)
+				{
+					return false;
+				}
+				const int32 RowStride = JEnv->CallIntMethod(Plane, PlaneRowStrideFN);
+				if (JEnv->ExceptionCheck())
+				{
+					return false;
+				}
+				const int32 PixelStride = JEnv->CallIntMethod(Plane, PlanePixelStrideFN);
+				if (JEnv->ExceptionCheck())
+				{
+					return false;
+				}
+				if (!Buffer || JEnv->ExceptionCheck())
+				{
+					return false;
+				}
+				const int32 Position = JEnv->CallIntMethod(Buffer, BufferPositionFN);
+				if (JEnv->ExceptionCheck())
+				{
+					return false;
+				}
+				const int32 Remaining = JEnv->CallIntMethod(Buffer, BufferRemainingFN);
+				if (JEnv->ExceptionCheck())
+				{
+					return false;
+				}
+				const uint8* Base = static_cast<const uint8*>(JEnv->GetDirectBufferAddress(Buffer));
+				const int64 Capacity = JEnv->GetDirectBufferCapacity(Buffer);
+				const int32 Scale = PlaneIndex == 0 ? 1 : 2;
+				if (JEnv->ExceptionCheck() || !ElectraCpuYuvCopy::MakeSource(Sources[PlaneIndex], Base, Capacity, Position, Remaining,
+					RowStride, PixelStride, Left / Scale, Top / Scale, Dim.X / Scale + Dim.X % Scale, Dim.Y / Scale + Dim.Y % Scale))
+				{
+					return false;
+				}
+				Targets[PlaneIndex] = {InDestinations[PlaneIndex].Data, InDestinations[PlaneIndex].ByteCount, InDestinations[PlaneIndex].Stride};
+			}
+			TRACE_CPUPROFILER_EVENT_SCOPE(ElectraAndroid_CpuYuvPixelCopy);
+			return ElectraCpuYuvCopy::Copy(Sources, Targets);
+		}();
+	}
+	if (JEnv->ExceptionCheck())
+	{
+		JEnv->ExceptionClear();
+		bSuccess = false;
+	}
+	if (Image)
+	{
+		JEnv->CallVoidMethod(Image, ImageCloseFN);
+		if (JEnv->ExceptionCheck())
+		{
+			JEnv->ExceptionClear();
+			bSuccess = false;
+		}
+	}
+	if (ReleaseRetainedOutputBuffer(InOutBufferInfo, nullptr) != 0)
+	{
+		bSuccess = false;
+	}
+	JEnv->PopLocalFrame(nullptr);
+	if (!bSuccess)
+	{
+		OutputError = TEXT("CPU YUV: unsupported Image format, geometry, plane bounds, timestamp, or output release failure");
+	}
+	return bSuccess ? EResult::Succeeded : EResult::Failed;
+}
 
 //-----------------------------------------------------------------------------
 /**
@@ -278,7 +555,7 @@ TSharedPtr<IElectraVideoDecoderCommonAndroidJava, ESPMode::ThreadSafe> IElectraV
  */
 FElectraVideoDecoderCommonAndroidJava::FElectraVideoDecoderCommonAndroidJava()
 	: FJavaClassObject(GetClassName(), "()V")
-	, CreateDecoderFN(GetClassMethod("CreateDecoder", "(I)I"))
+	, CreateDecoderFN(GetClassMethod("CreateDecoder", "(IZI)I"))
 	, ReleaseDecoderFN(GetClassMethod("ReleaseDecoder", "()I"))
 	, ConfigureDecoderFN(GetClassMethod("ConfigureDecoder", "(Lcom/epicgames/unreal/ElectraDecoderVideoCommon$FCreateParameters;)I"))
 	, SetOutputSurfaceFN(GetClassMethod("SetOutputSurface", "(Landroid/view/Surface;)I"))
@@ -295,6 +572,7 @@ FElectraVideoDecoderCommonAndroidJava::FElectraVideoDecoderCommonAndroidJava()
 	, GetOutputFormatInfoFN(GetClassMethod("GetOutputFormatInfo", "(I)Lcom/epicgames/unreal/ElectraDecoderVideoCommon$FOutputFormatInfo;"))
 	, DequeueOutputBufferFN(GetClassMethod("DequeueOutputBuffer", "(I)Lcom/epicgames/unreal/ElectraDecoderVideoCommon$FOutputBufferInfo;"))
 	, GetOutputBufferFN(GetClassMethod("GetOutputBuffer", "(I)[B"))
+	, GetOutputImageFN(GetClassMethod("GetOutputImage", "(I)Landroid/media/Image;"))
 	, ReleaseOutputBufferFN(GetClassMethod("ReleaseOutputBuffer", "(IZJ)I"))
 {
 	JNIEnv* JEnv = AndroidJavaEnv::GetJavaEnv();
@@ -338,6 +616,9 @@ FElectraVideoDecoderCommonAndroidJava::FElectraVideoDecoderCommonAndroidJava()
 	FOutputFormatInfo_Stride = FindField(JEnv, FOutputFormatInfoClass, "Stride", "I", false);
 	FOutputFormatInfo_SliceHeight = FindField(JEnv, FOutputFormatInfoClass, "SliceHeight", "I", false);
 	FOutputFormatInfo_ColorFormat = FindField(JEnv, FOutputFormatInfoClass, "ColorFormat", "I", false);
+	FOutputFormatInfo_ColorTransfer = FindField(JEnv, FOutputFormatInfoClass, "ColorTransfer", "I", false);
+	FOutputFormatInfo_ColorRange = FindField(JEnv, FOutputFormatInfoClass, "ColorRange", "I", false);
+	FOutputFormatInfo_ColorStandard = FindField(JEnv, FOutputFormatInfoClass, "ColorStandard", "I", false);
 
 	// Get field IDs for FOutputBufferInfo class members
 	jclass localOutputBufferInfoClass = AndroidJavaEnv::FindJavaClass("com/epicgames/unreal/ElectraDecoderVideoCommon$FOutputBufferInfo");
@@ -348,6 +629,36 @@ FElectraVideoDecoderCommonAndroidJava::FElectraVideoDecoderCommonAndroidJava()
 	FOutputBufferInfo_Size = FindField(JEnv, FOutputBufferInfoClass, "Size", "I", false);
 	FOutputBufferInfo_bIsEOS = FindField(JEnv, FOutputBufferInfoClass, "bIsEOS", "Z", false);
 	FOutputBufferInfo_bIsConfig = FindField(JEnv, FOutputBufferInfoClass, "bIsConfig", "Z", false);
+
+	// Android framework classes are boot-loaded; their method/field IDs remain valid.
+	auto Method = [JEnv](const char* ClassName, const char* Name, const char* Signature)
+	{
+		jclass Class = JEnv->FindClass(ClassName);
+		jmethodID ID = JEnv->GetMethodID(Class, Name, Signature);
+		JEnv->DeleteLocalRef(Class);
+		return ID;
+	};
+	ImageFormatFN = Method("android/media/Image", "getFormat", "()I");
+	ImageWidthFN = Method("android/media/Image", "getWidth", "()I");
+	ImageHeightFN = Method("android/media/Image", "getHeight", "()I");
+	ImageTimestampFN = Method("android/media/Image", "getTimestamp", "()J");
+	ImageCropFN = Method("android/media/Image", "getCropRect", "()Landroid/graphics/Rect;");
+	ImagePlanesFN = Method("android/media/Image", "getPlanes", "()[Landroid/media/Image$Plane;");
+	ImageCloseFN = Method("android/media/Image", "close", "()V");
+
+	PlaneBufferFN = Method("android/media/Image$Plane", "getBuffer", "()Ljava/nio/ByteBuffer;");
+	PlaneRowStrideFN = Method("android/media/Image$Plane", "getRowStride", "()I");
+	PlanePixelStrideFN = Method("android/media/Image$Plane", "getPixelStride", "()I");
+
+	BufferPositionFN = Method("java/nio/Buffer", "position", "()I");
+	BufferRemainingFN = Method("java/nio/Buffer", "remaining", "()I");
+
+	jclass RectClass = JEnv->FindClass("android/graphics/Rect");
+	CropLeftID = JEnv->GetFieldID(RectClass, "left", "I");
+	CropTopID = JEnv->GetFieldID(RectClass, "top", "I");
+	CropRightID = JEnv->GetFieldID(RectClass, "right", "I");
+	CropBottomID = JEnv->GetFieldID(RectClass, "bottom", "I");
+	JEnv->DeleteLocalRef(RectClass);
 
 	// Set up the initial decoder information.
 	SetupDecoderInformation();
@@ -404,7 +715,7 @@ void FElectraVideoDecoderCommonAndroidJava::SetupDecoderInformation()
  *
  * @return 0 if successful, 1 on error.
  */
-int32 FElectraVideoDecoderCommonAndroidJava::CreateDecoder(EElectraAndroidVideoCodec InCodec)
+int32 FElectraVideoDecoderCommonAndroidJava::CreateDecoder(EElectraAndroidVideoCodec InCodec, bool bCpuYuvOutput)
 {
 	FScopeLock lock(&Lock);
 	int32 result = -1;
@@ -413,8 +724,12 @@ int32 FElectraVideoDecoderCommonAndroidJava::CreateDecoder(EElectraAndroidVideoC
 
 	CurrentDecoderInformation.Reset();
 
+#if !UE_BUILD_SHIPPING
+	CpuYuvFailureTest = bCpuYuvOutput ? CVarElectraAndroidCpuYuvFailureTest.GetValueOnAnyThread() : 0;
+#endif
+
 	// Create and initialize a decoder instance.
-	result = CallMethodNoVerify<int>(CreateDecoderFN, (jint)InCodec);
+	result = CallMethodNoVerify<int>(CreateDecoderFN, (jint)InCodec, bCpuYuvOutput, (jint)CpuYuvFailureTest);
 	GClearException();
 	if (result != 0)
 	{
@@ -424,6 +739,12 @@ int32 FElectraVideoDecoderCommonAndroidJava::CreateDecoder(EElectraAndroidVideoC
 	// Get decoder information
 	SetupDecoderInformation();
 
+	bUseCpuYuvOutput = bCpuYuvOutput;
+	if (bUseCpuYuvOutput)
+	{
+		PendingOutputBuffers = 0;
+		OutputError.Reset();
+	}
 	bHaveDecoder = true;
 	return 0;
 }
@@ -543,6 +864,11 @@ int32 FElectraVideoDecoderCommonAndroidJava::ReleaseDecoder()
 	FScopeLock lock(&Lock);
 	if (bHaveDecoder)
 	{
+		if (bUseCpuYuvOutput)
+		{
+			++CurrentValidCount;
+			PendingOutputBuffers = 0;
+		}
 		int32 result = CallMethodNoVerify<int>(ReleaseDecoderFN);
 		GClearException();
 		bHaveDecoder = false;
@@ -615,6 +941,11 @@ int32 FElectraVideoDecoderCommonAndroidJava::Stop()
 	FScopeLock lock(&Lock);
 	if (bHaveDecoder && bIsStarted)
 	{
+		if (bUseCpuYuvOutput)
+		{
+			++CurrentValidCount;
+			PendingOutputBuffers = 0;
+		}
 		int32 result = CallMethodNoVerify<int>(StopFN);
 		GClearException();
 		if (result)
@@ -640,7 +971,12 @@ int32 FElectraVideoDecoderCommonAndroidJava::Flush()
 
 	// Need to increment the valid count to ensure we will not try to release or render output buffers
 	// that have become invalid.
-	FPlatformAtomics::InterlockedIncrement(&CurrentValidCount);
+	++CurrentValidCount;
+	if (bUseCpuYuvOutput)
+	{
+		PendingOutputBuffers = 0;
+		OutputError.Reset();
+	}
 
 	// Synchronously operating decoders must be in the started state to be flushed.
 	if (bHaveDecoder && bIsStarted)
@@ -665,6 +1001,11 @@ int32 FElectraVideoDecoderCommonAndroidJava::Reset()
 	// Synchronously operating decoders should (must?) be in the stopped state to be reset.
 	if (bHaveDecoder && !bIsStarted)
 	{
+		if (bUseCpuYuvOutput)
+		{
+			++CurrentValidCount;
+			PendingOutputBuffers = 0;
+		}
 		int32 result = CallMethodNoVerify<int>(ResetFN);
 		GClearException();
 		return result ? 1 : 0;
@@ -815,6 +1156,9 @@ int32 FElectraVideoDecoderCommonAndroidJava::GetOutputFormatInfo(FOutputFormatIn
 			OutFormatInfo.Stride = JEnv->GetIntField(OutputInfo, FOutputFormatInfo_Stride);
 			OutFormatInfo.SliceHeight = JEnv->GetIntField(OutputInfo, FOutputFormatInfo_SliceHeight);
 			OutFormatInfo.ColorFormat = JEnv->GetIntField(OutputInfo, FOutputFormatInfo_ColorFormat);
+			OutFormatInfo.ColorTransfer = JEnv->GetIntField(OutputInfo, FOutputFormatInfo_ColorTransfer);
+			OutFormatInfo.ColorRange = JEnv->GetIntField(OutputInfo, FOutputFormatInfo_ColorRange);
+			OutFormatInfo.ColorStandard = JEnv->GetIntField(OutputInfo, FOutputFormatInfo_ColorStandard);
 			JEnv->DeleteLocalRef(OutputInfo);
 			return 0;
 		}

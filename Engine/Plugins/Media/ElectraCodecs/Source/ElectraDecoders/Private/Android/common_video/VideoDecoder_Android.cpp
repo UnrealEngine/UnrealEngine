@@ -5,6 +5,7 @@
 #include "common_video/VideoDecoderCapabilities_Android.h"
 
 #include "ElectraDecodersUtils.h"
+#include "AndroidPlatformElectraDecoders.h"
 
 
 #include "HAL/IConsoleManager.h"
@@ -37,6 +38,10 @@ public:
 		}
 
 		if (InCodecFormat.Type != Electra::FCodecTypeFormat::EType::Video || !InCodecFormat.Properties.IsType<Electra::FCodecTypeFormat::FVideo>())
+		{
+			return 0;
+		}
+		if (!FPlatformElectraDecodersAndroid::IsOutputFormatSupported(InCodecFormat, /* bSupportsCpuYuvOutput */ true))
 		{
 			return 0;
 		}

@@ -66,6 +66,9 @@ public:
 			Stride = 0;
 			SliceHeight = 0;
 			ColorFormat = 0;
+			ColorStandard = 0;
+			ColorRange = 0;
+			ColorTransfer = 0;
 		}
 
 		bool IsValid() const
@@ -82,6 +85,9 @@ public:
 		int32 Stride;
 		int32 SliceHeight;
 		int32 ColorFormat;
+		int32 ColorStandard;
+		int32 ColorRange;
+		int32 ColorTransfer;
 	};
 
 	struct FOutputBufferInfo
@@ -118,18 +124,40 @@ public:
 
 
 	/**
+	 * Writable memory for one decoded output-image plane.
+	 */
+	struct FOutputPlaneDestination
+	{
+		uint8* Data = nullptr;
+		uint64 ByteCount = 0; // Writable capacity in bytes.
+		uint32 Stride = 0; // Bytes between destination rows.
+	};
+
+	/**
+	 * Result of retaining or copying a decoded output image.
+	 */
+	enum class EOutputImageResult
+	{
+		Succeeded,
+		Cancelled,
+		Failed
+	};
+
+	/**
 	 * Creates a Java instance of a video decoder for the given codec.
 	 *
 	 * @param InCodec The video codec to create a decoder for.
+	 * @param bCpuYuvOutput True to select hardware decoding to flexible YUV420 image buffers; false for Surface output.
 	 *
 	 * @return 0 if successful, 1 on error.
 	 */
-	virtual int32 CreateDecoder(EElectraAndroidVideoCodec InCodec) = 0;
+	virtual int32 CreateDecoder(EElectraAndroidVideoCodec InCodec, bool bCpuYuvOutput = false) = 0;
 
 	/**
 	 * Initializes the video decoder instance.
 	 *
-	 * @param InCreateParams
+	 * @param InCreateParams Decoder dimensions, codec-specific data and output Surface. VideoCodecSurface must be null for CPU-YUV output.
+	 * The wrapper takes ownership of a non-null VideoCodecSurface global reference.
 	 *
 	 * @return 0 if successful, 1 on error.
 	 */
@@ -234,8 +262,8 @@ public:
 	/**
 	 * Returns format information of the decoded samples.
 	 *
-	 * @param OutFormatInfo
-	 * @param InOutputBufferIndex RESERVED FOR NOW - Pass any negative value to get the output format after DequeueOutputBuffer() returns a BufferIndex of MediaCodec_INFO_OUTPUT_FORMAT_CHANGED.
+	 * @param OutFormatInfo Receives dimensions, crop, strides and Android colour metadata.
+	 * @param InOutputBufferIndex Dequeued output buffer to inspect, or a negative value for the current output format.
 	 *
 	 * @return 0 if successful, 1 on error.
 	 */
@@ -244,6 +272,7 @@ public:
 	/**
 	 * Dequeues an output buffer.
 	 *
+	 * @param OutBufferInfo Receives the index, timestamp, flags and decoder-validity snapshot.
 	 * @param InTimeoutUsec Timeout in microseconds to wait for an available buffer.
 	 *
 	 * @return 0 on success, 1 on failure. The OutBufferInfo.BufferIndex indicates the buffer index.
@@ -267,6 +296,56 @@ public:
 	 * @return 0 on success, 1 on failure.
 	 */
 	virtual int32 ReleaseOutputBuffer(int32 BufferIndex, int32 ValidCount, bool bRender, int64 releaseAt) = 0;
+
+	/**
+	 * Retains a validated CPU-YUV image output for deferred copy or release.
+	 * Call once per dequeued output. A successful retain must be consumed through CopyOutputImage or ReleaseRetainedOutputBuffer.
+	 *
+	 * @param InBufferInfo Output descriptor returned by DequeueOutputBuffer.
+	 * @param OutFormatInfo Receives the retained output's dimensions, crop and colour metadata.
+	 *
+	 * @return Succeeded if retained, Cancelled if CPU-YUV is disabled or the decoder/output is invalid, or Failed on a format error.
+	 * Unsuccessful calls leave buffer ownership with the caller. GetOutputError returns the recorded failure.
+	 */
+	virtual EOutputImageResult RetainOutputImage(const FOutputBufferInfo& InBufferInfo, FOutputFormatInfo& OutFormatInfo) = 0;
+
+	/**
+	 * Copies a retained CPU-YUV image synchronously into caller-owned planes and releases the codec buffer.
+	 * Access is serialized with decoder invalidation. Consume one owned descriptor; do not consume independent copies of it.
+	 *
+	 * @param InOutBufferInfo Retained output descriptor. Its buffer index is cleared when consumed, including on copy failure.
+	 * @param InFormatInfo Format returned when retaining this output.
+	 * @param InDestinations Writable Y, U and V plane destinations, valid for the duration of this call.
+	 *
+	 * @return Succeeded after copy and release, Cancelled for disabled/consumed/invalidated output, or Failed on a copy/release error.
+	 * GetOutputError returns the recorded failure. No decoder-owned plane address survives this call.
+	 */
+	virtual EOutputImageResult CopyOutputImage(FOutputBufferInfo& InOutBufferInfo, const FOutputFormatInfo& InFormatInfo, const FOutputPlaneDestination (&InDestinations)[3]) = 0;
+
+	/**
+	 * Releases a retained output buffer without rendering it. Consumed or invalidated buffers are ignored.
+	 *
+	 * @param InOutBufferInfo Retained output descriptor. Its buffer index is cleared under the decoder lock when consumed.
+	 * @param InError Optional failure recorded for the decoder thread, including if the buffer was already consumed.
+	 *
+	 * @return 0 if released, already consumed or invalidated; 1 if CPU-YUV is disabled or the release fails.
+	 */
+	virtual int32 ReleaseRetainedOutputBuffer(FOutputBufferInfo& InOutBufferInfo, const TCHAR* InError = nullptr) = 0;
+
+	/**
+	 * Checks for CPU-YUV outputs retained for deferred copy or release.
+	 *
+	 * @return True if the current codec generation has retained outputs; false if none remain or CPU-YUV is disabled.
+	 */
+	virtual bool HasPendingOutputBuffers() = 0;
+
+	/**
+	 * Returns the failure recorded by retained-output operations without clearing it.
+	 * A CPU-YUV decoder creation or flush clears the recorded failure.
+	 *
+	 * @return Error text, or an empty string if no failure is recorded or CPU-YUV is disabled.
+	 */
+	virtual FString GetOutputError() = 0;
 };
 
 #endif

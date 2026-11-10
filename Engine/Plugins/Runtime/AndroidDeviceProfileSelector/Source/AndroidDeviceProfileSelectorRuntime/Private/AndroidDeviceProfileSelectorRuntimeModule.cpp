@@ -68,6 +68,9 @@ static const TMap<FString,FString>& GetDeviceSelectorParams()
 		AndroidParams.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_GLVersion), FAndroidMisc::GetGLVersion());
 		AndroidParams.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_VulkanAvailable), FAndroidMisc::IsVulkanAvailable() ? TEXT("true") : TEXT("false"));
 		AndroidParams.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_VulkanVersion), FAndroidMisc::GetVulkanVersion());
+		AndroidParams.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_VulkanDeviceName), FAndroidMisc::GetVulkanDeviceNameString());
+		AndroidParams.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_VulkanDriverName), FAndroidMisc::GetVulkanDriverNameString());
+		AndroidParams.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_VulkanDriverID), FAndroidMisc::GetVulkanDriverIdString());
 		AndroidParams.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_AndroidVersion), FAndroidMisc::GetAndroidVersion());
 		AndroidParams.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_DeviceMake), FAndroidMisc::GetDeviceMake());
 		AndroidParams.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_DeviceModel), FAndroidMisc::GetDeviceModel());

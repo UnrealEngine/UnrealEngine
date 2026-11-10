@@ -701,7 +701,13 @@ static void DumpExtensionsAndLayers(FVulkanDynamicRHI const& RHI, VkPhysicalDevi
 	for (const VkExtensionProperties& Prop : DeviceExts)
 	{
 		const uint32 ExtensionNameHash = UE::HashStringFNV1a32(FAnsiStringView(Prop.extensionName));
-		OutDeviceExtensions.Add(ExtensionNameHash); // always report it even if it doesn't match list of VK_DEVICE_ANALYTICS_KEYS_EXT_DEVICE
+		bool bAlreadyReported = false;
+		OutDeviceExtensions.Add(ExtensionNameHash, &bAlreadyReported); // always report it even if it doesn't match list of VK_DEVICE_ANALYTICS_KEYS_EXT_DEVICE
+		if (!ensure(!bAlreadyReported))
+		{
+			UE_LOGF(LogVulkanRHI, Warning, "Device extension '%hs' (version %u) repeats an earlier name or name hash, ignoring it", Prop.extensionName, Prop.specVersion);
+			continue;
+		}
 
 		EKey Key;
 		if (MapKnownDeviceExtension(ExtensionNameHash, Key))

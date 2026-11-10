@@ -1112,8 +1112,68 @@ static bool GetFragmentCVars(const FString& FragmentName, const FString& CVarArr
 	return true;
 }
 
+static void AppendConfigRuleFragmentCVars(const FString& FragmentName, TArray<FString>& FragmentCVarsINOUT)
+{
+	static const TCHAR FragmentModePrefix[] = TEXT("DPFragment");
+	static const TCHAR AppendMode[] = TEXT("DPFragmentAppendCvars");
+
+	for (const TPair<FString, FString>& Pair : FPlatformMisc::GetConfigRuleVars())
+	{
+		FString Mode;
+		FString Operand;
+		if (!Pair.Key.StartsWith(FragmentModePrefix) || !Pair.Key.Split(TEXT(":"), &Mode, &Operand) || Operand != FragmentName)
+		{
+			continue;
+		}
+
+		if (Mode != AppendMode)
+		{
+			UE_LOGF(LogDeviceProfileManager, Warning, "ConfigRules fragment variable '%ls' has an unknown mode, ignored.", *Pair.Key);
+			continue;
+		}
+
+		TArray<FString> AllowedFragments;
+		GConfig->GetArray(TEXT("ConfigRulesDPFragmentAllowList"), TEXT("Allow"), AllowedFragments, GEngineIni);
+		if (!AllowedFragments.Contains(FragmentName))
+		{
+			UE_LOGF(LogDeviceProfileManager, Warning, "ConfigRules fragment '%ls' is not in [ConfigRulesDPFragmentAllowList], ignored.", *FragmentName);
+			continue;
+		}
+
+		// Shares the platform's compat cvar allow list, e.g. [AndroidCompatCVars].
+		const FString CompatSection = FString(FPlatformProperties::IniPlatformName()) + TEXT("CompatCVars");
+		TArray<FString> AllowedCVars;
+		GConfig->GetArray(*CompatSection, TEXT("CVars"), AllowedCVars, GEngineIni);
+
+		// Pairs are delimited with ';' so values may contain commas.
+		TArray<FString> Entries;
+		Pair.Value.ParseIntoArray(Entries, TEXT(";"), true);
+		for (FString& Entry : Entries)
+		{
+			FString CVarKey;
+			FString CVarValue;
+			if (!Entry.Split(TEXT("="), &CVarKey, &CVarValue))
+			{
+				UE_LOGF(LogDeviceProfileManager, Warning, "ConfigRules fragment '%ls' entry '%ls' is not CVar=Value, ignored.", *FragmentName, *Entry);
+				continue;
+			}
+
+			CVarKey.TrimStartAndEndInline();
+			CVarValue.TrimStartAndEndInline();
+			if (!AllowedCVars.Contains(CVarKey))
+			{
+				UE_LOGF(LogDeviceProfileManager, Warning, "ConfigRules fragment '%ls' cvar '%ls' is not in [%ls], ignored.", *FragmentName, *CVarKey, *CompatSection);
+				continue;
+			}
+
+			UE_LOGF(LogDeviceProfileManager, Log, "Appending ConfigRules cvar to fragment %ls: [[%ls:%ls]]", *FragmentName, *CVarKey, *CVarValue);
+			FragmentCVarsINOUT.Add(FString::Printf(TEXT("%s=%s"), *CVarKey, *CVarValue));
+		}
+	}
+}
+
 // Read the requested fragment from within the +FragmentIncludes= array of a DP. When bForAppending is set to true, we'll use OverrideFragmentIncludes instead.
-static void GetCVarsFromDPFragmentIncludes(const FString& CurrentSectionName, const FString& CVarArrayName, TArray<FString>& FragmentCVarsINOUT, FConfigCacheIni* ConfigSystem, bool bForAppending)
+static void GetCVarsFromDPFragmentIncludes(const FString& CurrentSectionName, const FString& CVarArrayName, TArray<FString>& FragmentCVarsINOUT, FConfigCacheIni* ConfigSystem, bool bForAppending, bool bAppendConfigRules)
 {
 	const FString FragmentIncludes = bForAppending ? TEXT("OverrideFragmentIncludes") : TEXT("FragmentIncludes");
 	TArray<FString> FragmentIncludeArray;
@@ -1121,10 +1181,13 @@ static void GetCVarsFromDPFragmentIncludes(const FString& CurrentSectionName, co
 
 	for(const FString& FragmentInclude : FragmentIncludeArray)
 	{
-		GetFragmentCVars(FragmentInclude, CVarArrayName, FragmentCVarsINOUT, ConfigSystem);
+		// Config rules may only extend a fragment that exists; appended entries win duplicate removal.
+		if (GetFragmentCVars(FragmentInclude, CVarArrayName, FragmentCVarsINOUT, ConfigSystem) && bAppendConfigRules)
+		{
+			AppendConfigRuleFragmentCVars(FragmentInclude, FragmentCVarsINOUT);
+		}
 	}
 }
-
 
 static void ExpandScalabilityCVar(FConfigCacheIni* ConfigSystem, const FString& CVarKey, const FString CVarValue, TMap<FString, FString>& ExpandedCVars, bool bOverwriteExistingValue)
 {
@@ -1181,6 +1244,8 @@ TMap<FName, FString> UDeviceProfileManager::GatherDeviceProfileCVars(const FGath
 	TArray<FString> SelectedFragmentCVars;
 	bool bSingleSectionMode = Context.Mode == EDeviceProfileMode::DPM_SetCVarsForSingleDP || Context.Mode == EDeviceProfileMode::DPM_SetCVarsForSingleFragment;
 	const TCHAR* SectionSuffix = Context.Mode == EDeviceProfileMode::DPM_SetCVarsForSingleFragment ? TEXT(" DeviceProfileFragment") : TEXT(" DeviceProfile");
+	// Config rules apply only to the running platform.
+	const bool bApplyConfigRules = Context.Mode != EDeviceProfileMode::DPM_CacheValues && Context.Mode != EDeviceProfileMode::DPM_CacheValuesIgnoreMatchingRules;
 
 	if (Context.ConfigSystem != nullptr)
 	{
@@ -1244,7 +1309,11 @@ TMap<FName, FString> UDeviceProfileManager::GatherDeviceProfileCVars(const FGath
 			if (SelectedFragment.bEnabled)
 			{
 				TArray<FString> FragmentCVars;
-				GetFragmentCVars(*SelectedFragment.Fragment, TEXT("CVars"), FragmentCVars, ConfigSystem);
+				// Config rules may only extend a fragment that exists; reverse evaluation gives appended entries precedence.
+				if (GetFragmentCVars(*SelectedFragment.Fragment, TEXT("CVars"), FragmentCVars, ConfigSystem) && bApplyConfigRules)
+				{
+					AppendConfigRuleFragmentCVars(SelectedFragment.Fragment, FragmentCVars);
+				}
 				for (int j = FragmentCVars.Num() - 1; j >= 0; j--)
 				{
 					const FString& FragCVar = FragmentCVars[j];
@@ -1297,10 +1366,18 @@ TMap<FName, FString> UDeviceProfileManager::GatherDeviceProfileCVars(const FGath
 				TArray< FString > CurrentProfilesCVars, FragmentCVars, OverrideFragmentCVars;
 				if (!bSingleSectionMode)
 				{
-					GetCVarsFromDPFragmentIncludes(*CurrentSectionName, *ArrayName, FragmentCVars, ConfigSystem, false);
-					GetCVarsFromDPFragmentIncludes(*CurrentSectionName, *ArrayName, OverrideFragmentCVars, ConfigSystem, true);
+					const bool bAppendConfigRules = bApplyConfigRules && Pass == 1;
+					GetCVarsFromDPFragmentIncludes(*CurrentSectionName, *ArrayName, FragmentCVars, ConfigSystem, false, bAppendConfigRules);
+					GetCVarsFromDPFragmentIncludes(*CurrentSectionName, *ArrayName, OverrideFragmentCVars, ConfigSystem, true, bAppendConfigRules);
 				}
 				ConfigSystem->GetArray(*CurrentSectionName, *ArrayName, CurrentProfilesCVars, GDeviceProfilesIni);
+
+				if (bApplyConfigRules && Pass == 1 && Context.Mode == EDeviceProfileMode::DPM_SetCVarsForSingleFragment)
+				{
+					// Appended entries win duplicate removal. They take no part in the memory bucket arrays: a
+					// CVars_<Bucket> entry for the same key, applied in Pass 0, keeps its value.
+					AppendConfigRuleFragmentCVars(BaseDeviceProfileName, CurrentProfilesCVars);
+				}
 
 				if (FragmentCVars.Num())
 				{
@@ -1468,6 +1545,9 @@ void UDeviceProfileManager::SetDeviceProfileCVars(const FString& DeviceProfileNa
 			}
 		}
 
+		// Apply order; the last entry to set a cvar holds the value in effect.
+		UE_LOGF(LogDeviceProfileManager, Log, "Device Profile chain: %ls", *FString::JoinBy(DPChain, TEXT(", "), [](const TTuple<FName, FString>& Entry) { return Entry.Get<0>().ToString(); }));
+
 		// now that we have the ordered chain, walk it and set cvars
 		const bool bLogChanges = UE_LOG_ACTIVE(LogDeviceProfileManager, Log);
 		for (int32 ChainIndex = 0; ChainIndex < DPChain.Num(); ChainIndex++)
@@ -1477,6 +1557,8 @@ void UDeviceProfileManager::SetDeviceProfileCVars(const FString& DeviceProfileNa
 			{
 				const FString CVarKey = Pair.Key.ToString();
 				const FString& CVarValue = Pair.Value;
+
+				UE_LOGF(LogDeviceProfileManager, Log, "Setting Device Profile CVar: [[%ls:%ls]] from %ls", *CVarKey, *CVarValue, *DPName.ToString());
 
 				// Cache any scalability related cvars so we can conveniently reapply them later as a way to reset the device defaults
 				bool bIsScalabilityBucket = CVarKey.StartsWith(TEXT("sg."));

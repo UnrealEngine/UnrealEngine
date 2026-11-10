@@ -2,6 +2,8 @@
 
 #include "Android/AndroidPlatformMisc.h"
 #include "Android/AndroidJniGameActivity.h"
+#include "Android/AndroidVulkan.h"
+#include "AndroidVulkanPrivate.h"
 #include "HAL/PlatformStackWalk.h"
 #include "Misc/FileHelper.h"
 #include "Misc/App.h"
@@ -424,7 +426,10 @@ static void OnAndroidEnvironmentVariablesChanged(IConsoleVariable* Var)
 			UE_LOGF(LogAndroid, Warning, "Android.EnvironmentVariables: ignoring '%.*ls', expected NAME=value", Entry.Len(), Entry.GetData());
 			continue;
 		}
-		if (!Allowed.ContainsByPredicate([Entry](const FString& AllowedEntry) { return Entry.Equals(AllowedEntry, ESearchCase::CaseSensitive); }))
+		if (!Allowed.ContainsByPredicate([Entry](const FString& AllowedEntry)
+		{
+			return Entry.Equals(AllowedEntry, ESearchCase::CaseSensitive);
+		}))
 		{
 			UE_LOGF(LogAndroid, Warning, "Android.EnvironmentVariables: '%.*ls' was NOT set (not in [AndroidEnvironmentVariables] Allowed)", Entry.Len(), Entry.GetData());
 			continue;
@@ -474,6 +479,7 @@ void FAndroidMisc::PlatformPreInit()
 #if !UE_BUILD_SHIPPING
 	ApplyCommandLineEnvironmentVariables();
 #endif
+	UE::AndroidVulkan::GetPreInitDelegate().Broadcast();
 	EstablishVulkanDeviceSupport();
 	FAndroidAppEntry::PlatformInit();
 #if USE_ANDROID_JNI
@@ -1401,7 +1407,7 @@ static constexpr int32 NumForwardingThreadIdleBlockedSignals = UE_ARRAY_COUNT(Fo
 // excluded because Android sends it process-wide for ANR diagnostics; receiving
 // it does not mean that the forwarded handler itself failed.
 static constexpr int32 NestedHandlerSignals[] =
-	{
+{
 	SIGILL,
 	SIGFPE,
 	SIGBUS,
@@ -1614,12 +1620,12 @@ protected:
 	}
 
 	[[noreturn]] static void WaitForExitOrForceExit(float WaitSeconds = 40.0f)
-		{
+	{
 		// Give the primary/OS signal handler time to terminate the process, but
 		// force an exit after a finite wait if signal delivery or handling fails.
 		FPlatformProcess::SleepNoStats(WaitSeconds);
-			_exit(1);
-		}
+		_exit(1);
+	}
 
 	static void OnTargetSignal(int Signal, siginfo* Info, void* Context)
 	{
@@ -1713,8 +1719,8 @@ protected:
 			}
 			// Preserve the original behavior after completed handling or a send failure.
 			RestorePreviousTargetSignalHandlersOnce();
-		raise(Signal);
-	}
+			raise(Signal);
+		}
 	}
 
 
@@ -1829,15 +1835,15 @@ protected:
 			ESignalHandoffState::Restoring,
 			std::memory_order_acq_rel,
 			std::memory_order_acquire))
-	{
-		if (PreviousSignalHandlersValid)
 		{
-			for (int32 i = 0; i < NumTargetSignals; ++i)
+			if (PreviousSignalHandlersValid)
 			{
-				if (!ShouldHookSignal(TargetSignals[i]))
+				for (int32 i = 0; i < NumTargetSignals; ++i)
 				{
-					continue;
-				}
+					if (!ShouldHookSignal(TargetSignals[i]))
+					{
+						continue;
+					}
 					if (sigaction(TargetSignals[i], &PrevActions[i], NULL) != 0)
 					{
 						WriteDiagnostic("[SignalHandlerRestoreFailed]");
@@ -1845,9 +1851,9 @@ protected:
 						// rather than risk routing the signal back into this handler.
 						_exit(1);
 					}
+				}
+				PreviousSignalHandlersValid = false;
 			}
-			PreviousSignalHandlersValid = false;
-		}
 			SignalHandoffState.store(ESignalHandoffState::Restored, std::memory_order_release);
 		}
 		else if (ExpectedState == ESignalHandoffState::Restoring)
@@ -2424,6 +2430,9 @@ enum class EDeviceVulkanSupportStatus
 
 static FString VulkanVersionString;
 static FString VulkanDeviceNameString;
+static FString VulkanDriverNameString;
+static FString VulkanDriverIdString;
+static FString VulkanDriverInfoString;
 static EDeviceVulkanSupportStatus VulkanSupport = EDeviceVulkanSupportStatus::Uninitialized;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -2457,8 +2466,30 @@ namespace AndroidPlatformMisc
 // Only valid if EDeviceVulkanSupportStatus is EDeviceVulkanSupportStatus::Supported
 VkPhysicalDeviceProperties VulkanPhysicalDeviceProperties;
 
-static EDeviceVulkanSupportStatus AttemptVulkanInit(void* VulkanLib)
+struct FVulkanProbeResult
 {
+	VkPhysicalDeviceProperties PhysicalDeviceProperties = {};
+	FString VersionString;
+	FString DeviceNameString;
+	FString DriverNameString;
+	FString DriverIdString;
+	FString DriverInfoString;
+};
+
+static void CommitVulkanProbeResult(FVulkanProbeResult&& Result)
+{
+	VulkanPhysicalDeviceProperties = Result.PhysicalDeviceProperties;
+	VulkanVersionString = MoveTemp(Result.VersionString);
+	VulkanDeviceNameString = MoveTemp(Result.DeviceNameString);
+	VulkanDriverNameString = MoveTemp(Result.DriverNameString);
+	VulkanDriverIdString = MoveTemp(Result.DriverIdString);
+	VulkanDriverInfoString = MoveTemp(Result.DriverInfoString);
+	VulkanSupport = EDeviceVulkanSupportStatus::Supported;
+}
+
+static EDeviceVulkanSupportStatus AttemptVulkanInit(void* VulkanLib, FVulkanProbeResult& OutResult)
+{
+	OutResult = FVulkanProbeResult();
 	if (VulkanLib == nullptr)
 	{
 		return EDeviceVulkanSupportStatus::NotSupported;
@@ -2470,6 +2501,7 @@ static EDeviceVulkanSupportStatus AttemptVulkanInit(void* VulkanLib)
 	PFN_vkEnumeratePhysicalDevices vkEnumeratePhysicalDevices = (PFN_vkEnumeratePhysicalDevices)dlsym(VulkanLib, "vkEnumeratePhysicalDevices");
 	PFN_vkGetPhysicalDeviceProperties vkGetPhysicalDeviceProperties = (PFN_vkGetPhysicalDeviceProperties)dlsym(VulkanLib, "vkGetPhysicalDeviceProperties");
 	PFN_vkEnumerateDeviceExtensionProperties vkEnumerateDeviceExtensionProperties = (PFN_vkEnumerateDeviceExtensionProperties)dlsym(VulkanLib, "vkEnumerateDeviceExtensionProperties");
+	PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr = (PFN_vkGetInstanceProcAddr)dlsym(VulkanLib, "vkGetInstanceProcAddr");
 
 	if (!vkCreateInstance || !vkDestroyInstance || !vkEnumeratePhysicalDevices || !vkGetPhysicalDeviceProperties || !vkEnumerateDeviceExtensionProperties)
 	{
@@ -2529,7 +2561,60 @@ static EDeviceVulkanSupportStatus AttemptVulkanInit(void* VulkanLib)
 	}
 
 	// Don't care which device - This code is making the assumption that all devices will have same api version.
-	vkGetPhysicalDeviceProperties(PhysicalDevices[0], &VulkanPhysicalDeviceProperties);
+	vkGetPhysicalDeviceProperties(PhysicalDevices[0], &OutResult.PhysicalDeviceProperties);
+
+	// Vulkan 1.1 requires the extension before chaining driver properties.
+	bool bSupportsDriverProperties = OutResult.PhysicalDeviceProperties.apiVersion >= VK_API_VERSION_1_2;
+	if (!bSupportsDriverProperties)
+	{
+		uint32 ExtensionCount = 0;
+		Result = vkEnumerateDeviceExtensionProperties(PhysicalDevices[0], nullptr, &ExtensionCount, nullptr);
+		if ((Result == VK_SUCCESS || Result == VK_INCOMPLETE) && ExtensionCount > 0)
+		{
+			TArray<VkExtensionProperties> ExtensionProperties;
+			ExtensionProperties.AddUninitialized(ExtensionCount);
+			Result = vkEnumerateDeviceExtensionProperties(PhysicalDevices[0], nullptr, &ExtensionCount, ExtensionProperties.GetData());
+			if (Result == VK_SUCCESS || Result == VK_INCOMPLETE)
+			{
+				for (uint32 ExtensionIndex = 0; ExtensionIndex < ExtensionCount; ++ExtensionIndex)
+				{
+					const VkExtensionProperties& Extension = ExtensionProperties[ExtensionIndex];
+					if (FCStringAnsi::Strcmp(Extension.extensionName, VK_KHR_DRIVER_PROPERTIES_EXTENSION_NAME) == 0)
+					{
+						bSupportsDriverProperties = true;
+						break;
+					}
+				}
+			}
+		}
+	}
+
+	if (bSupportsDriverProperties && vkGetInstanceProcAddr != nullptr)
+	{
+		PFN_vkGetPhysicalDeviceProperties2 vkGetPhysicalDeviceProperties2 =
+			(PFN_vkGetPhysicalDeviceProperties2)vkGetInstanceProcAddr(Instance, "vkGetPhysicalDeviceProperties2");
+		if (vkGetPhysicalDeviceProperties2 == nullptr)
+		{
+			vkGetPhysicalDeviceProperties2 =
+				(PFN_vkGetPhysicalDeviceProperties2)vkGetInstanceProcAddr(Instance, "vkGetPhysicalDeviceProperties2KHR");
+		}
+		if (vkGetPhysicalDeviceProperties2 != nullptr)
+		{
+			VkPhysicalDeviceDriverProperties DriverProperties;
+			FMemory::Memzero(DriverProperties);
+			DriverProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES;
+
+			VkPhysicalDeviceProperties2 PhysicalDeviceProperties;
+			FMemory::Memzero(PhysicalDeviceProperties);
+			PhysicalDeviceProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+			PhysicalDeviceProperties.pNext = &DriverProperties;
+			vkGetPhysicalDeviceProperties2(PhysicalDevices[0], &PhysicalDeviceProperties);
+
+			OutResult.DriverNameString = UTF8_TO_TCHAR(DriverProperties.driverName);
+			OutResult.DriverIdString = FString::Printf(TEXT("%u"), static_cast<uint32>(DriverProperties.driverID));
+			OutResult.DriverInfoString = UTF8_TO_TCHAR(DriverProperties.driverInfo);
+		}
+	}
 
 	//for now we are allowing devices without the timing extension to run with a basic CPU frame pacer.
 #if 0
@@ -2575,9 +2660,15 @@ static EDeviceVulkanSupportStatus AttemptVulkanInit(void* VulkanLib)
 	}
 #endif
 
-	VulkanVersionString = FString::Printf(TEXT("%d.%d.%d"), VK_VERSION_MAJOR(VulkanPhysicalDeviceProperties.apiVersion), VK_VERSION_MINOR(VulkanPhysicalDeviceProperties.apiVersion), VK_VERSION_PATCH(VulkanPhysicalDeviceProperties.apiVersion));
+	OutResult.VersionString = FString::Printf(TEXT("%d.%d.%d"), VK_VERSION_MAJOR(OutResult.PhysicalDeviceProperties.apiVersion), VK_VERSION_MINOR(OutResult.PhysicalDeviceProperties.apiVersion), VK_VERSION_PATCH(OutResult.PhysicalDeviceProperties.apiVersion));
 	vkDestroyInstance(Instance, nullptr);
-	VulkanDeviceNameString = VulkanPhysicalDeviceProperties.deviceName;
+	OutResult.DeviceNameString = OutResult.PhysicalDeviceProperties.deviceName;
+
+	UE_LOGF(LogAndroid, Display, "Vulkan support probe: found driver='%ls', driverID=%ls, driverInfo='%ls', device='%ls', API=%ls",
+		OutResult.DriverNameString.IsEmpty() ? TEXT("unavailable") : *OutResult.DriverNameString,
+		OutResult.DriverIdString.IsEmpty() ? TEXT("unavailable") : *OutResult.DriverIdString,
+		OutResult.DriverInfoString.IsEmpty() ? TEXT("unavailable") : *OutResult.DriverInfoString,
+		*OutResult.DeviceNameString, *OutResult.VersionString);
 
 	return EDeviceVulkanSupportStatus::Supported;
 }
@@ -2588,6 +2679,7 @@ static EDeviceVulkanSupportStatus AttemptVulkanInit(void* VulkanLib)
 bool FAndroidMisc::HasVulkanDriverSupport()
 {
 #if !USE_ANDROID_JNI
+	UE::AndroidVulkan::RejectLoaderLibraryCandidate();
 	VulkanSupport = EDeviceVulkanSupportStatus::NotSupported;
 	VulkanVersionString = TEXT("0.0.0");
 #else
@@ -2598,47 +2690,75 @@ bool FAndroidMisc::HasVulkanDriverSupport()
 		VulkanSupport = EDeviceVulkanSupportStatus::NotSupported;
 		VulkanVersionString = TEXT("0.0.0");
 
-		// check for libvulkan.so
-		void* VulkanLib = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
-		if (VulkanLib != nullptr)
+		AndroidPlatformMisc::FVulkanProbeResult ProbeResult;
+		void* CandidateHandle = UE::AndroidVulkan::GetLoaderLibraryCandidateHandle();
+		if (CandidateHandle != nullptr)
 		{
-			UE_LOGF(LogAndroid, Log, "Vulkan library detected, checking for available driver");
-
-			// if Nougat, we can check the Vulkan version
-			if (FAndroidMisc::GetAndroidBuildVersion() >= 24)
+			const ANSICHAR* CandidatePath = UE::AndroidVulkan::GetLoaderLibraryCandidate();
+			UE_LOGF(LogAndroid, Log, "Vulkan loader candidate '%hs' detected, checking for available driver", CandidatePath);
+			// The system feature level below describes the system driver, so the candidate's device must meet the minimum itself.
+			if (AndroidPlatformMisc::AttemptVulkanInit(CandidateHandle, ProbeResult) == EDeviceVulkanSupportStatus::Supported
+				&& ProbeResult.PhysicalDeviceProperties.apiVersion >= UE_VK_API_VERSION)
 			{
-				extern int32 AndroidThunkCpp_GetMetaDataInt(const FString& Key);
-				int32 VulkanVersion = AndroidThunkCpp_GetMetaDataInt(TEXT("android.hardware.vulkan.version"));
-				if (VulkanVersion >= UE_VK_API_VERSION)
+				UE::AndroidVulkan::CommitLoaderLibraryCandidate();
+				AndroidPlatformMisc::CommitVulkanProbeResult(MoveTemp(ProbeResult));
+			}
+			else
+			{
+				UE_LOGF(LogAndroid, Warning, "Vulkan loader candidate '%hs' has no available driver, using the system loader", CandidatePath);
+				UE::AndroidVulkan::RejectLoaderLibraryCandidate();
+			}
+		}
+
+		if (VulkanSupport != EDeviceVulkanSupportStatus::Supported)
+		{
+			void* VulkanLib = dlopen(UE::AndroidVulkan::GetLoaderLibrary(), RTLD_NOW | RTLD_LOCAL);
+			if (VulkanLib != nullptr)
+			{
+				UE_LOGF(LogAndroid, Log, "Vulkan library '%hs' detected, checking for available driver", UE::AndroidVulkan::GetLoaderLibrary());
+
+				EDeviceVulkanSupportStatus ProbeStatus = EDeviceVulkanSupportStatus::NotSupported;
+				// if Nougat, we can check the Vulkan version
+				if (FAndroidMisc::GetAndroidBuildVersion() >= 24)
 				{
-					// final check, try initializing the instance
-					VulkanSupport = AndroidPlatformMisc::AttemptVulkanInit(VulkanLib);
+					extern int32 AndroidThunkCpp_GetMetaDataInt(const FString& Key);
+					int32 VulkanVersion = AndroidThunkCpp_GetMetaDataInt(TEXT("android.hardware.vulkan.version"));
+					if (VulkanVersion >= UE_VK_API_VERSION)
+					{
+						// final check, try initializing the instance
+						ProbeStatus = AndroidPlatformMisc::AttemptVulkanInit(VulkanLib, ProbeResult);
+					}
+				}
+				else
+				{
+					// otherwise, we need to try initializing the instance
+					ProbeStatus = AndroidPlatformMisc::AttemptVulkanInit(VulkanLib, ProbeResult);
+				}
+
+				dlclose(VulkanLib);
+
+				if (ProbeStatus == EDeviceVulkanSupportStatus::Supported)
+				{
+					AndroidPlatformMisc::CommitVulkanProbeResult(MoveTemp(ProbeResult));
+				}
+				else
+				{
+					UE_LOGF(LogAndroid, Log, "Vulkan driver NOT available.");
 				}
 			}
 			else
 			{
-				// otherwise, we need to try initializing the instance
-				VulkanSupport = AndroidPlatformMisc::AttemptVulkanInit(VulkanLib);
-			}
-
-			dlclose(VulkanLib);
-
-			if (VulkanSupport == EDeviceVulkanSupportStatus::Supported)
-			{
-				UE_LOGF(LogAndroid, Log, "VulkanRHI is available, Vulkan capable device detected.");
-				return true;
-			}
-			else
-			{
-				UE_LOGF(LogAndroid, Log, "Vulkan driver NOT available.");
+				UE_LOGF(LogAndroid, Log, "Vulkan library NOT detected.");
 			}
 		}
-		else
+
+		if (VulkanSupport == EDeviceVulkanSupportStatus::Supported)
 		{
-			UE_LOGF(LogAndroid, Log, "Vulkan library NOT detected.");
+			UE_LOGF(LogAndroid, Log, "VulkanRHI is available, Vulkan capable device detected.");
 		}
 	}
 #endif
+	UE::AndroidVulkan::LockLoaderLibrary();
 	return VulkanSupport == EDeviceVulkanSupportStatus::Supported;
 }
 
@@ -2859,6 +2979,18 @@ FString FAndroidMisc::GetVulkanDeviceNameString()
 {
 	check(VulkanSupport != EDeviceVulkanSupportStatus::Uninitialized);
 	return VulkanDeviceNameString;
+}
+
+FString FAndroidMisc::GetVulkanDriverNameString()
+{
+	check(VulkanSupport != EDeviceVulkanSupportStatus::Uninitialized);
+	return VulkanDriverNameString;
+}
+
+FString FAndroidMisc::GetVulkanDriverIdString()
+{
+	check(VulkanSupport != EDeviceVulkanSupportStatus::Uninitialized);
+	return VulkanDriverIdString;
 }
 
 FString FAndroidMisc::GetVKQualityRecommendation()

@@ -11,6 +11,7 @@
 #include "RHIUtilities.h"
 #include "Android/AndroidApplication.h"
 #include "Android/AndroidPlatformMisc.h"
+#include "Android/AndroidVulkan.h"
 #include "Android/AndroidJavaEnv.h"
 #include "Android/AndroidJNI.h"
 #include "Misc/ConfigCacheIni.h"
@@ -459,8 +460,7 @@ bool FVulkanAndroidPlatform::LoadVulkanLibrary()
 	}
 	bAttemptedLoad = true;
 
-	// try to load libvulkan.so
-	VulkanLib = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
+	VulkanLib = dlopen(UE::AndroidVulkan::GetLoaderLibrary(), RTLD_NOW | RTLD_LOCAL);
 
 	if (VulkanLib == nullptr)
 	{
@@ -490,6 +490,30 @@ bool FVulkanAndroidPlatform::LoadVulkanLibrary()
 	// Init frame pacer
 	FramePacer = MakeUnique<FAndroidVulkanFramePacer>();
 	FPlatformRHIFramePacer::Init(FramePacer.Get());
+
+#if USE_ANDROID_VULKAN_SWAPPY
+	// Resolve through the selected loader to keep handles in one dispatch domain.
+	if (bSwappyEnabledAtRHIInit)
+	{
+		static const SwappyVkFunctionProvider Provider =
+		{
+			[]()
+			{
+				return true;
+			},
+			[](const char* Name) -> void*
+			{
+				void* Proc = GVulkanRHI != nullptr ? GVulkanRHI->RHIGetVkInstanceProcAddr(Name) : nullptr;
+				return Proc != nullptr ? Proc : dlsym(VulkanLib, Name);
+			},
+			[]()
+			{
+			}
+		};
+		SwappyVk_setFunctionProvider(&Provider);
+		UE_LOGF(LogVulkanRHI, Display, "Swappy resolves Vulkan through '%hs'", UE::AndroidVulkan::GetLoaderLibrary());
+	}
+#endif
 
 	return true;
 }
@@ -1398,6 +1422,20 @@ struct FVKRemoteProgramCompileJNI
 	}
 }VKRemoteProgramCompileJNI;
 
+static bool IsVulkanCompatibleWithExternalProcesses()
+{
+	static const bool bCompatible = []()
+	{
+		if (UE::AndroidVulkan::CanBeUsedWithExternalProcesses())
+		{
+			return true;
+		}
+		UE_LOGF(LogRHI, Error, "The current Vulkan instance is not compatible with external processes; remote PSO compile services are disabled. Set Android.Vulkan.NumRemoteProgramCompileServices=0.");
+		return false;
+	}();
+	return bCompatible;
+}
+
 static bool AreAndroidVulkanRemoteCompileServicesAvailable()
 {
 	static int RemoteCompileService = -1;
@@ -1408,7 +1446,8 @@ static bool AreAndroidVulkanRemoteCompileServicesAvailable()
 		static const auto CVarProgramLRU = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Vulkan.EnablePipelineLRUCache"));
 		static const auto CVarNumRemoteProgramCompileServices = IConsoleManager::Get().FindConsoleVariable(TEXT("Android.Vulkan.NumRemoteProgramCompileServices"));
 
-		RemoteCompileService = !bConfigRulesDisableProgramCompileServices && VKRemoteProgramCompileJNI.bAllFound && (CVarProgramLRU->GetInt() != 0) && (CVarNumRemoteProgramCompileServices->GetInt() > 0);
+		RemoteCompileService = !bConfigRulesDisableProgramCompileServices && VKRemoteProgramCompileJNI.bAllFound && (CVarProgramLRU->GetInt() != 0) && (CVarNumRemoteProgramCompileServices->GetInt() > 0)
+			&& IsVulkanCompatibleWithExternalProcesses();
 		FGenericCrashContext::SetEngineData(TEXT("Android.PSOService"), RemoteCompileService == 0 ? TEXT("disabled") : TEXT("enabled"));
 
 		UE_LOGF(LogRHI, Log, "External PSO compilers = %ls", RemoteCompileService == 0 ? TEXT("disabled") : TEXT("enabled"));
@@ -1993,7 +2032,8 @@ void FVulkanAndroidPlatform::PostInitGPU(const FVulkanDevice& InDevice)
 	static const auto CVarNumRemoteProgramCompileServices = IConsoleManager::Get().FindConsoleVariable(TEXT("Android.Vulkan.NumRemoteProgramCompileServices"));
 	static const auto CVarPSOPrecaching = IConsoleManager::Get().FindConsoleVariable(TEXT("r.PSOPrecaching"));
 	static const auto CVarVulkanPSOPrecaching = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Vulkan.AllowPSOPrecaching"));	
-	if (CVarNumRemoteProgramCompileServices->GetInt() && CVarChunkedPSOCache->GetInt() && CVarPSOPrecaching->GetInt() && CVarVulkanPSOPrecaching->GetInt())
+	if (CVarNumRemoteProgramCompileServices->GetInt() && CVarChunkedPSOCache->GetInt() && CVarPSOPrecaching->GetInt() && CVarVulkanPSOPrecaching->GetInt()
+		&& IsVulkanCompatibleWithExternalProcesses())
 	{
 		FVulkanAndroidPlatform::StartRemoteCompileServices(CVarNumRemoteProgramCompileServices->GetInt());
 	}
@@ -2005,6 +2045,15 @@ void FVulkanAndroidPlatform::PostInitGPU(const FVulkanDevice& InDevice)
 // For now AFBC and similar optimizations can be disabled by using VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT or VK_IMAGE_USAGE_STORAGE_BIT flags on a texture
 // On Adreno GPUs ASTC textures with optimial tiling may require 8x more memory
 //
+static float GVulkanASTCLinearWorkaroundThreshold = 1.5f;
+static FAutoConsoleVariableRef CVarVulkanASTCLinearWorkaroundThreshold(
+	TEXT("r.Vulkan.ASTCLinearWorkaroundThreshold"),
+	GVulkanASTCLinearWorkaroundThreshold,
+	TEXT("Use linear tiling for ASTC_6x6 to ASTC_8x8 textures with mips up to 128x128 when a 128x128, 8 mip ASTC_8x8 test texture\n")
+	TEXT("needs at least this many times more memory with optimal tiling than with linear tiling. 0 disables the workaround.\n"),
+	ECVF_ReadOnly
+);
+
 void FVulkanAndroidPlatform::SetupImageMemoryRequirementWorkaround(const FVulkanDevice& InDevice)
 {
 	AFBCWorkaroundOption = 0;
@@ -2101,18 +2150,18 @@ void FVulkanAndroidPlatform::SetupImageMemoryRequirementWorkaround(const FVulkan
 		VulkanRHI::vkDestroyImage(InDevice.GetHandle(), ImageLinear_ASTC, VULKAN_CPU_ALLOCATOR);
 
 
-		const float MEM_SIZE_THRESHOLD = 2.0f;
 		const float ImageOptimal_SIZE = (float)ImageOptimalMem_ASTC.size;
-
-		if (ImageLinearMem_ASTC.size * MEM_SIZE_THRESHOLD <= ImageOptimal_SIZE)
+		if (GVulkanASTCLinearWorkaroundThreshold > 0.0f && ImageLinearMem_ASTC.size * GVulkanASTCLinearWorkaroundThreshold <= ImageOptimal_SIZE)
 		{
 			ASTCWorkaroundOption = 1;
-
-			UE_LOGF(LogRHI, Display, "Enabling workaround to reduce memory requirement for ASTC textures (VK_IMAGE_TILING_LINEAR). 128x128 - 8 Mips ASTC_8x8 texture: %llu KiB -> %llu KiB",
-				ImageOptimalMem_ASTC.size / 1024,
-				ImageLinearMem_ASTC.size / 1024
-			);
 		}
+
+		UE_LOGF(LogRHI, Display, "ASTC memory requirement check, 128x128 - 8 Mips ASTC_8x8 texture: optimal %llu bytes, linear %llu bytes, threshold %.2f, VK_IMAGE_TILING_LINEAR workaround %ls",
+			ImageOptimalMem_ASTC.size,
+			ImageLinearMem_ASTC.size,
+			GVulkanASTCLinearWorkaroundThreshold,
+			ASTCWorkaroundOption != 0 ? TEXT("enabled") : TEXT("disabled")
+		);
 	}
 }
 

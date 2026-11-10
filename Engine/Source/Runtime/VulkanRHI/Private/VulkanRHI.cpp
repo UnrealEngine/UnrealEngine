@@ -1559,7 +1559,7 @@ VkCommandBuffer FVulkanDynamicRHI::RHIGetVkCommandBuffer(FRHICommandListBase& Ex
 uint64 FVulkanDynamicRHI::RHIGetGraphicsAdapterLUID(VkPhysicalDevice InPhysicalDevice) const
 {
 	uint64 AdapterLUID = 0;
-#if VULKAN_SUPPORTS_DRIVER_PROPERTIES
+#if VULKAN_SUPPORTS_GRAPHICS_ADAPTER_LUID
 
 	VkPhysicalDeviceProperties2KHR GpuProps2;
 	ZeroVulkanStruct(GpuProps2, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2);
