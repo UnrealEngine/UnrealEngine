@@ -41,7 +41,7 @@ public:
 	UE_API virtual bool IsLatestVersion() const override;
 	// End IEditorUtilityInterface
 
-private:
+protected:
 	/**
 	 * For simple Asset Action's you should fill out the supported class here.
 	 */

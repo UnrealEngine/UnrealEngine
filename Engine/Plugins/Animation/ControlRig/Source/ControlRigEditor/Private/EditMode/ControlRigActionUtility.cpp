@@ -5,12 +5,19 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Algo/Transform.h"
+#include "ControlRig.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/TopLevelAssetPath.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigActionUtility)
 
 const FName UControlRigActionUtility::SupportedRigsTagName(TEXT("ControlRigSupportedRigs"));
+
+UControlRigActionUtility::UControlRigActionUtility()
+{
+	// UControlRig covers every rig, including modular and FK rigs
+	SupportedClasses = { UControlRig::StaticClass() };
+}
 
 void UControlRigActionUtility::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
