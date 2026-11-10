@@ -14,6 +14,8 @@
 #include "Logging/MessageLog.h"
 #include "Logging/TokenizedMessage.h"
 #include "Misc/MessageDialog.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "SourceControlSettings.h"
@@ -35,6 +37,12 @@ static FAutoConsoleCommand CCmdRunChoosePackagesToCheckIn = FAutoConsoleCommand(
 		{
 			FSourceControlWindows::ChoosePackagesToCheckIn();
 		}));
+
+static bool GEnableAllFiles = false;
+static TAutoConsoleVariable<bool> CVarEnableAllFiles(
+	TEXT("RevisionControl.ChoosePackagesToCheckIn.EnableAllFiles"),
+	GEnableAllFiles,
+	TEXT("Enables submit dialog display of all files in project directories."));
 
 static bool GEnableFilesValidation = true;
 static TAutoConsoleVariable<bool> CVarEnableFilesValidation(
@@ -347,12 +355,13 @@ bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, 
 	if (InPendingDeletePaths.Num() > 0)
 	{
 		// Get any files pending delete
+		const TSet<FSourceControlStateRef> StatesSet(States);
 		TArray<FSourceControlStateRef> PendingDeleteItems = SourceControlProvider.GetCachedStateByPredicate(
-			[&States](const FSourceControlStateRef& State) 
+			[&StatesSet](const FSourceControlStateRef& State)
 			{ 
 				return State->IsDeleted() 
 					// if the states already contains the pending delete do not bother appending it
-					&& !States.Contains(State); 
+					&& !StatesSet.Contains(State);
 			}
 		);
 
@@ -798,44 +807,85 @@ void FSourceControlWindows::ChoosePackagesToCheckInCallback(const FSourceControl
 		return;
 	}
 
-	// Get a list of all the checked out packages
 	TArray<FString> PackageNames;
-	TArray<UPackage*> LoadedPackages;
-	TMap<FString, FSourceControlStatePtr> PackageStates;
-	FEditorFileUtils::FindAllSubmittablePackageFiles(PackageStates, true);
+	TArray<FString> NonPackageFiles;
 
-	TArray<FString> ConfigFilesToSubmit;
-
-	for (TMap<FString, FSourceControlStatePtr>::TConstIterator PackageIter(PackageStates); PackageIter; ++PackageIter)
+	const bool bAllFilesEnabled = CVarEnableAllFiles.GetValueOnGameThread();
+	if (bAllFilesEnabled)
 	{
-		const FString PackageName = *PackageIter.Key();
+		TMap<FString, FSourceControlStatePtr> FileStates;
+		FEditorFileUtils::FindAllSubmittableFiles(FileStates);
+		PackageNames.Reserve(FileStates.Num());
+		NonPackageFiles.Reserve(FileStates.Num());
+		for (TMap<FString, FSourceControlStatePtr>::TConstIterator It(FileStates); It; ++It)
+		{
+			const FString& Filename = It.Key();
+			const FString Extension = FPaths::GetExtension(Filename);
 
-		UPackage* Package = FindPackage(nullptr, *PackageName);
-		if (Package != nullptr)
+			const bool bIsDeleted = It.Value()->IsDeleted();
+			const bool bIsPackage = FPackageName::IsPackageExtension(*Extension) || FPackageName::IsTextPackageExtension(*Extension);
+			if (!bIsDeleted && bIsPackage)
+			{
+				FString PackageName;
+				if (FPackageName::TryConvertFilenameToLongPackageName(Filename, PackageName))
+				{
+					PackageNames.Add(MoveTemp(PackageName));
+				}
+				else
+				{
+					// Package files that are not under a mounted content root are still reported as plain files.
+					NonPackageFiles.Add(Filename);
+				}
+			}
+			else
+			{
+				// Non-package files are tracked as plain files.
+				// Package files that are deleted are tracked here too to avoid a faulty conversion from umap package name to uasset file name later.
+				NonPackageFiles.Add(Filename);
+			}
+		}
+	}
+	else
+	{
+		// Get a list of all the checked out packages
+		TMap<FString, FSourceControlStatePtr> PackageStates;
+		FEditorFileUtils::FindAllSubmittablePackageFiles(PackageStates, true);
+		PackageNames.Reserve(PackageNames.Num() + PackageStates.Num());
+		for (TMap<FString, FSourceControlStatePtr>::TConstIterator It(PackageStates); It; ++It)
+		{
+			PackageNames.Add(It.Key());
+		}
+
+		// Get a list of all the checked out project files
+		TMap<FString, FSourceControlStatePtr> ProjectFileStates;
+		FEditorFileUtils::FindAllSubmittableProjectFiles(ProjectFileStates);
+		NonPackageFiles.Reserve(NonPackageFiles.Num() + ProjectFileStates.Num());
+		for (TMap<FString, FSourceControlStatePtr>::TConstIterator It(ProjectFileStates); It; ++It)
+		{
+			NonPackageFiles.Add(It.Key());
+		}
+
+		// Get a list of all the checked out config files
+		TMap<FString, FSourceControlStatePtr> ConfigFileStates;
+		FEditorFileUtils::FindAllSubmittableConfigFiles(ConfigFileStates);
+		NonPackageFiles.Reserve(NonPackageFiles.Num() + ConfigFileStates.Num());
+		for (TMap<FString, FSourceControlStatePtr>::TConstIterator It(ConfigFileStates); It; ++It)
+		{
+			NonPackageFiles.Add(It.Key());
+		}
+	}
+
+	TArray<UPackage*> LoadedPackages;
+	for (TArray<FString>::TConstIterator PackageIter(PackageNames); PackageIter; ++PackageIter)
+	{
+		const FString& PackageName = *PackageIter;
+		if (UPackage* Package = FindPackage(nullptr, *PackageName))
 		{
 			LoadedPackages.Add(Package);
 		}
-
-		PackageNames.Add(PackageName);
 	}
 
-	// Get a list of all the checked out project files
-	TMap<FString, FSourceControlStatePtr> ProjectFileStates;
-	FEditorFileUtils::FindAllSubmittableProjectFiles(ProjectFileStates);
-	for (TMap<FString, FSourceControlStatePtr>::TConstIterator It(ProjectFileStates); It; ++It)
-	{
-		ConfigFilesToSubmit.Add(It.Key());
-	}
-
-	// Get a list of all the checked out config files
-	TMap<FString, FSourceControlStatePtr> ConfigFileStates;
-	FEditorFileUtils::FindAllSubmittableConfigFiles(ConfigFileStates);
-	for (TMap<FString, FSourceControlStatePtr>::TConstIterator It(ConfigFileStates); It; ++It)
-	{
-		ConfigFilesToSubmit.Add(It.Key());
-	}
-
-	ChoosePackagesToCheckInCompleted(LoadedPackages, PackageNames, ConfigFilesToSubmit, ResultInfo);
+	ChoosePackagesToCheckInCompleted(LoadedPackages, PackageNames, NonPackageFiles, ResultInfo);
 	OnCompleteDelegate.ExecuteIfBound(ResultInfo);
 }
 

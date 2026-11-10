@@ -696,6 +696,13 @@ public:
 	UNREALED_API static void FindAllSubmittableConfigFiles(TMap<FString, FSourceControlStatePtr>& OutConfigFiles);
 
 	/**
+	 * Looks for source control submittable files of any kind in the source control locations, using the cached source control states.
+	 *
+	 * @param	OutFiles	All found filenames and their source control state.
+	 */
+	UNREALED_API static void FindAllSubmittableFiles(TMap<FString, FSourceControlStatePtr>& OutFiles);
+
+	/**
 	 * Helper function used to decide whether a package name is a map package or not. Map packages aren't added to the additional package list.
 	 *
 	 * @param	ObjectPath		The path to the package to test

@@ -6,12 +6,14 @@
 #include "HAL/PlatformFileManager.h"
 #include "Misc/MessageDialog.h"
 #include "HAL/FileManager.h"
+#include "Algo/AnyOf.h"
 #include "Algo/Copy.h"
 #include "Algo/Unique.h"
 #include "Algo/Transform.h"
 #include "Containers/VersePath.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
+#include "Misc/PathViews.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FeedbackContext.h"
 #include "Misc/ScopedSlowTask.h"
@@ -5361,35 +5363,34 @@ void FEditorFileUtils::LoadDefaultMapAtStartup()
 void FEditorFileUtils::FindAllPackageFiles(TArray<FString>& OutPackages)
 {
 	// Check for custom projects
+	TArray<FSourceControlProjectInfo> CustomProjects = ISourceControlModule::Get().GetCustomProjects();
+	if (!CustomProjects.IsEmpty())
 	{
-		TArray<FSourceControlProjectInfo> CustomProjects = ISourceControlModule::Get().GetCustomProjects();
-		if (!CustomProjects.IsEmpty())
+		for (const FSourceControlProjectInfo& ProjectInfo : CustomProjects)
 		{
-			for (const FSourceControlProjectInfo& ProjectInfo : CustomProjects)
-			{
-				FPackageName::FindPackagesInDirectory(OutPackages, ProjectInfo.ProjectDirectory);
-			}
-			return;
+			FPackageName::FindPackagesInDirectory(OutPackages, ProjectInfo.ProjectDirectory);
 		}
 	}
-	
+	else
+	{
 #if UE_BUILD_SHIPPING
-	FString Key = TEXT("Paths");
+		FString Key = TEXT("Paths");
 #else
-	// decide which paths to use by commandline parameter
-	// Used only for testing wrangled content -- not for ship!
-	FString PathSet(TEXT("Normal"));
-	FParse::Value(FCommandLine::Get(), TEXT("PATHS="), PathSet);
+		// decide which paths to use by commandline parameter
+		// Used only for testing wrangled content -- not for ship!
+		FString PathSet(TEXT("Normal"));
+		FParse::Value(FCommandLine::Get(), TEXT("PATHS="), PathSet);
 
-	FString Key = (PathSet == TEXT("Cutdown")) ? TEXT("CutdownPaths") : TEXT("Paths");
+		FString Key = (PathSet == TEXT("Cutdown")) ? TEXT("CutdownPaths") : TEXT("Paths");
 #endif
 
-	TArray<FString> Paths;
-	GConfig->GetArray( TEXT("Core.System"), *Key, Paths, GEngineIni );
+		TArray<FString> Paths;
+		GConfig->GetArray( TEXT("Core.System"), *Key, Paths, GEngineIni );
 
-	for (int32 PathIndex = 0; PathIndex < Paths.Num(); PathIndex++)
-	{
-		FPackageName::FindPackagesInDirectory(OutPackages, Paths[PathIndex]);
+		for (int32 PathIndex = 0; PathIndex < Paths.Num(); PathIndex++)
+		{
+			FPackageName::FindPackagesInDirectory(OutPackages, Paths[PathIndex]);
+		}
 	}
 }
 
@@ -5424,8 +5425,6 @@ void FEditorFileUtils::FindAllSubmittablePackageFiles(TMap<FString, FSourceContr
 		{
 			OutPackages.Add(MoveTemp(PackageName), MoveTemp(SourceControlState));
 		}
-
-		
 	}
 }
 
@@ -5433,45 +5432,13 @@ void FEditorFileUtils::FindAllSubmittableProjectFiles(TMap<FString, FSourceContr
 {
 	ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
 
-	TArray<FSourceControlProjectInfo> CustomProjects = ISourceControlModule::Get().GetCustomProjects();
-	if (CustomProjects.IsEmpty())
+	// Handle just the project file
+	FSourceControlStatePtr SourceControlState = SourceControlProvider.GetState(FPaths::ConvertRelativePathToFull(FPaths::GetProjectFilePath()), EStateCacheUsage::Use);
+
+	if (SourceControlState.IsValid() &&
+		(SourceControlState->CanCheckIn() || (!SourceControlState->IsSourceControlled() && SourceControlState->CanAdd() && SourceControlState->IsCurrent())))
 	{
-		// Handle just the project file
-		FSourceControlStatePtr SourceControlState = SourceControlProvider.GetState(FPaths::ConvertRelativePathToFull(FPaths::GetProjectFilePath()), EStateCacheUsage::Use);
-
-		if (SourceControlState.IsValid() &&
-			(SourceControlState->CanCheckIn() || (!SourceControlState->IsSourceControlled() && SourceControlState->CanAdd() && SourceControlState->IsCurrent())))
-		{
-			OutProjectFiles.Add(FPaths::GetProjectFilePath(), MoveTemp(SourceControlState));
-		}
-	}
-	else
-	{
-		TArray<FSourceControlStateRef> SourceControlStates;
-		for (const FSourceControlProjectInfo& ProjectInfo : CustomProjects)
-		{
-			// Handle non-package files in the project directory
-			SourceControlStates.Append(SourceControlProvider.GetCachedStateByPredicate(
-				[&ProjectInfo](const FSourceControlStateRef& SourceControlState)
-				{
-					return FPaths::IsUnderDirectory(SourceControlState->GetFilename(), ProjectInfo.ProjectDirectory);
-				}));
-		}
-
-		OutProjectFiles.Reserve(SourceControlStates.Num());
-		for (FSourceControlStateRef& SourceControlState : SourceControlStates)
-		{
-			const FString& Filename = SourceControlState->GetFilename();
-
-			if (SourceControlState->CanCheckIn() || (!SourceControlState->IsSourceControlled() && SourceControlState->CanAdd()))
-			{
-				FString Ext = FPaths::GetExtension(Filename);
-				if (!FPackageName::IsPackageExtension(*Ext) && !FPackageName::IsTextPackageExtension(*Ext))
-				{
-					OutProjectFiles.Add(Filename, MoveTemp(SourceControlState));
-				}
-			}
-		}
+		OutProjectFiles.Add(FPaths::GetProjectFilePath(), MoveTemp(SourceControlState));
 	}
 }
 
@@ -5497,7 +5464,7 @@ void FEditorFileUtils::FindAllConfigFiles(TArray<FString>& OutConfigFiles)
 	FindAllConfigFilesRecursive(OutConfigFiles, FString());
 }
 
-void FEditorFileUtils::FindAllSubmittableConfigFiles(TMap<FString, TSharedPtr<class ISourceControlState, ESPMode::ThreadSafe> >& OutConfigFiles)
+void FEditorFileUtils::FindAllSubmittableConfigFiles(TMap<FString, TSharedPtr<ISourceControlState, ESPMode::ThreadSafe> >& OutConfigFiles)
 {
 	ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
 
@@ -5519,6 +5486,27 @@ void FEditorFileUtils::FindAllSubmittableConfigFiles(TMap<FString, TSharedPtr<cl
 			}
 		}
 	}
+}
+
+void FEditorFileUtils::FindAllSubmittableFiles(TMap<FString, FSourceControlStatePtr>& OutFiles)
+{
+	const TArray<FString> SourceControlLocations = USourceControlHelpers::GetSourceControlLocations();
+
+	ISourceControlModule::Get().GetProvider().GetCachedStateByPredicate(
+		[&OutFiles, &SourceControlLocations](const FSourceControlStateRef& SourceControlState)
+		{
+			if (SourceControlState->CanCheckIn() || (!SourceControlState->IsSourceControlled() && SourceControlState->CanAdd() && SourceControlState->IsCurrent()))
+			{
+				const FString& Filename = SourceControlState->GetFilename();
+				if (Algo::AnyOf(SourceControlLocations, [&Filename](const FString& Location) { return FPathViews::IsParentPathOf(Location, Filename); }))
+				{
+					OutFiles.Add(Filename, SourceControlState);
+				}
+			}
+
+			return false;
+		}
+	);
 }
 
 bool FEditorFileUtils::IsMapPackageAsset(const FString& ObjectPath)
