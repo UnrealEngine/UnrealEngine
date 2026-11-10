@@ -8,6 +8,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "InputCoreTypes.h"
+#include "Misc/App.h"
 #include "Misc/ScopeExit.h"
 #include "SSlateInspectorToolsetInputRecorder.h"
 #include "SlateInspectorToolsetObserverManager.h"
