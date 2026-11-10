@@ -544,7 +544,7 @@ namespace UE::Entity::Private
 		Error
 	};
 
-	static int32 ComponentReparentingBehavior = 2;
+	static int32 ComponentReparentingBehavior = 1;
 	static FAutoConsoleVariableRef CVarComponentReparentingBehavior(
 		TEXT("Entity.ComponentReparentingBehavior"), ComponentReparentingBehavior,
 		TEXT("Controls what happens when a component is added to an entity while it still points at a different one.\n")
