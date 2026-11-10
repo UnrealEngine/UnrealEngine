@@ -371,6 +371,7 @@ private:
 	// dynamically-registered client before redirecting, or launch the browser directly (user-configured
 	// client ID). Shared tail of OnOAuthDiscoveryComplete and FallBackToBrowserAuth.
 	void BeginBrowserAuthFlow();
+	void ResetOAuthClientForPortChange();
 	// Probe the authorize endpoint to confirm a dynamically-registered client_id is still accepted
 	// before we send the user's browser there. A gateway that forgot/expired the registration answers
 	// with "unknown client_id" in the browser and fires no callback, so validating first is the only
@@ -473,6 +474,7 @@ private:
 	FString                    OAuthAuthEndpoint;
 	FString                    OAuthTokenEndpoint;
 	FString                    OAuthRegistrationEndpoint;
+	int32                      OAuthRegisteredPort     = 0;
 	int32                      OAuthLocalPort          = 0;
 	TSharedPtr<IHttpRouter>    OAuthRouter;
 	FHttpRouteHandle           OAuthRouteHandle;

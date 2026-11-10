@@ -904,6 +904,57 @@ void FMCPClientToolsetSpec::Define()
 		});
 	});
 
+	Describe(TEXT("OAuthRegisteredCallbackPort"), [this]()
+	{
+		for (int32 Scenario = 0; Scenario < 4; ++Scenario)
+		{
+			const TCHAR* const Names[] = { TEXT("replaces a cached dynamic client after port fallback"), TEXT("keeps a cached dynamic client on its registered port"), TEXT("replaces a legacy cached client without a registered port"), TEXT("keeps a configured client when loading a dynamic cache") };
+			It(Names[Scenario], [this, Scenario]()
+			{
+				const FString OriginalEditorConfig = GEditorPerProjectIni;
+				GEditorPerProjectIni = FPaths::Combine(FPaths::RootDir(), TEXT(".sandbox"), TEXT("OAuthRedirect-")) + FGuid::NewGuid().ToString() + TEXT(".ini");
+				GConfig->Add(GEditorPerProjectIni, FConfigFile());
+				FMCP::FConfig Config;
+				Config.Name = TEXT("OAuthRedirectTest");
+				const TSharedRef<FMCP> Registered = MakeShared<FMCP>(FMCP::FPrivateToken{}, Config);
+				Registered->Config.OAuthClientId = TEXT("registered-client");
+				Registered->bClientIdFromDynamicRegistration = true;
+				Registered->OAuthRegisteredPort = 49152;
+				Registered->SaveTokensToConfig();
+				TestTrue(TEXT("registration cache is written to disk"), IFileManager::Get().FileExists(*GEditorPerProjectIni));
+				GConfig->UnloadFile(GEditorPerProjectIni);
+				GConfig->LoadFile(GEditorPerProjectIni);
+				if (Scenario == 2)
+				{
+					GConfig->RemoveKey(*FMCP::GetOAuthConfigSection(Config.Name), TEXT("RegisteredCallbackPort"), GEditorPerProjectIni);
+				}
+				if (Scenario == 3)
+				{
+					Config.OAuthClientId = TEXT("configured-client");
+				}
+				const TSharedRef<FMCP> Restored = MakeShared<FMCP>(FMCP::FPrivateToken{}, Config);
+				Restored->LoadTokensFromConfig();
+				TestEqual(TEXT("registered callback port reloads with the dynamic client"), Restored->OAuthRegisteredPort, Scenario >= 2 ? 0 : 49152);
+				Restored->OAuthLocalPort = Scenario == 1 ? 49152 : 49153;
+				Restored->ResetOAuthClientForPortChange();
+				const bool ShouldReplace = Scenario == 0 || Scenario == 2;
+				TestEqual(TEXT("client identity follows registration port"), Restored->Config.OAuthClientId, FString(ShouldReplace ? TEXT("") : Scenario == 3 ? TEXT("configured-client") : TEXT("registered-client")));
+				TestEqual(TEXT("dynamic ownership follows retained client"), Restored->bClientIdFromDynamicRegistration, Scenario == 1);
+				if (ShouldReplace)
+				{
+					GConfig->UnloadFile(GEditorPerProjectIni);
+					GConfig->LoadFile(GEditorPerProjectIni);
+					const TSharedRef<FMCP> Reloaded = MakeShared<FMCP>(FMCP::FPrivateToken{}, Config);
+					Reloaded->LoadTokensFromConfig();
+					TestTrue(TEXT("obsolete client is removed from the persistent cache"), Reloaded->Config.OAuthClientId.IsEmpty());
+				}
+				GConfig->UnloadFile(GEditorPerProjectIni);
+				IFileManager::Get().Delete(*GEditorPerProjectIni);
+				GEditorPerProjectIni = OriginalEditorConfig;
+			});
+		}
+	});
+
 	Describe(TEXT("UseFixedOAuthPort"), [this]()
 	{
 		It(TEXT("treats a non-zero port as fixed"), [this]()

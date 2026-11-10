@@ -2973,6 +2973,7 @@ void FMCPClientToolset::OnOAuthClientRegistered(
 	}
 
 	Config.OAuthClientId = NewClientId;
+	OAuthRegisteredPort = OAuthLocalPort;
 	bClientIdFromDynamicRegistration = true; // we own this client, so it may be re-registered if rejected
 	UE_LOGF(LogMCPClientToolset, Log,
 		"MCPClientToolset '%ls': dynamic client registration succeeded (client_id=%ls)",
@@ -3258,6 +3259,7 @@ void FMCPClientToolset::SaveTokensToConfig()
 
 	// Always write every field so stale values from a previous session are overwritten.
 	GConfig->SetString(*Section, TEXT("ClientId"),     *Config.OAuthClientId,      GEditorPerProjectIni);
+	GConfig->SetInt(*Section, TEXT("RegisteredCallbackPort"), bClientIdFromDynamicRegistration ? OAuthRegisteredPort : 0, GEditorPerProjectIni);
 	GConfig->SetString(*Section, TEXT("AccessToken"),  *EncryptTokenForStorage(AccessToken,  Key), GEditorPerProjectIni);
 	GConfig->SetString(*Section, TEXT("RefreshToken"), *EncryptTokenForStorage(RefreshToken, Key), GEditorPerProjectIni);
 	GConfig->SetString(*Section, TEXT("ExpiresAt"),    *TokenExpiresAt.ToString(), GEditorPerProjectIni);
@@ -3282,6 +3284,8 @@ void FMCPClientToolset::LoadTokensFromConfig()
 		GConfig->GetString(*Section, TEXT("ClientId"), CachedClientId, GEditorPerProjectIni);
 		Config.OAuthClientId = CachedClientId;
 		bClientIdFromDynamicRegistration = !CachedClientId.IsEmpty();
+		OAuthRegisteredPort = 0;
+		GConfig->GetInt(*Section, TEXT("RegisteredCallbackPort"), OAuthRegisteredPort, GEditorPerProjectIni);
 	}
 
 	// A stored blob that fails to decrypt may be plaintext residue from a pre-encryption
@@ -3357,6 +3361,17 @@ void FMCPClientToolset::FallBackToBrowserAuth()
 	BeginBrowserAuthFlow();
 }
 
+void FMCPClientToolset::ResetOAuthClientForPortChange()
+{
+	if (bClientIdFromDynamicRegistration && OAuthRegisteredPort != OAuthLocalPort)
+	{
+		Config.OAuthClientId.Reset();
+		bClientIdFromDynamicRegistration = false;
+		OAuthRegisteredPort = 0;
+		SaveTokensToConfig();
+	}
+}
+
 void FMCPClientToolset::BeginBrowserAuthFlow()
 {
 	AllocateOAuthPort();
@@ -3365,6 +3380,8 @@ void FMCPClientToolset::BeginBrowserAuthFlow()
 		FailOAuth(TEXT("No available local port for OAuth callback listener"));
 		return;
 	}
+
+	ResetOAuthClientForPortChange();
 
 	// If no client ID was configured, attempt dynamic registration (RFC 7591). A missing registration
 	// endpoint with no client ID is unrecoverable.
