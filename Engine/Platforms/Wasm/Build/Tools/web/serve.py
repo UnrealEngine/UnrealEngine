@@ -838,6 +838,10 @@ def _hold(bind: str, port: int) -> bool:
 
 
 def main(argv=None) -> int:
+    # a console or redirect that cannot encode a path (a Japanese folder on cp1252) gets "?" instead of an exception
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", required=True)
     parser.add_argument("--port", type=int, default=8800, help="0 picks a free port (printed, and used by --open)")
