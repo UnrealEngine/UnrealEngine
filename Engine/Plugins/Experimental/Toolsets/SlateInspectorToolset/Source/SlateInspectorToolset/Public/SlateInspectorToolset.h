@@ -179,7 +179,8 @@ public:
 	 * Pass a window ref from Windows("list") to capture a specific window; with no ref
 	 * it captures the active window, falling back to the main editor window when nothing
 	 * is active. A widget partly outside its window is cropped to the part inside it. Fails with an error naming the
-	 * reason when there is nothing to capture: an unknown ref, a widget in no visible window, or one entirely outside it.
+	 * reason when there is nothing to capture: rendering is disabled (-nullrhi), an unknown ref, a widget in no visible
+	 * window, or one entirely outside it.
 	 * @param Ref  Slate widget or window ref. Empty = active window, else main window. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SlateInspectorToolset")
 	static SLATEINSPECTORTOOLSET_API FToolsetImage Screenshot(const FString& Ref);
