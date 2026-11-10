@@ -1766,7 +1766,10 @@ public:
 		return ObjectPtrDecay(SoundMixModifiers);
 	}
 
-	/** Overrides from SetSoundMixClassOverride, by Sound Mix and then Sound Class. Kept until cleared, whether or not the mix is applied. */
+	/**
+	 * Overrides from SetSoundMixClassOverride, by Sound Mix and then Sound Class.
+	 * Kept until cleared or the mix or class is destroyed, whether or not the mix is applied.
+	 */
 	const TMap<USoundMix*, FSoundMixClassOverrideMap>& GetSoundMixClassEffectOverrides() const
 	{
 		return SoundMixClassEffectOverrides;

@@ -282,7 +282,6 @@ FAudioSoundMixClassOverride UAudioRuntimeStateSubsystem::GetSoundMixClassOverrid
 		return ClassOverride;
 	}
 
-	// Only Find with the caller's pointers: the map's own keys may belong to objects garbage collected since.
 	const FSoundMixClassOverrideMap* OverrideMap = AudioDevice->GetSoundMixClassEffectOverrides().Find(SoundMix);
 	const FSoundMixClassOverride* Override = OverrideMap ? OverrideMap->Find(SoundClass) : nullptr;
 
