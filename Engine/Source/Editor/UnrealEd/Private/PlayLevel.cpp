@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PlayLevel.h"
+#include "PlaySessionUrlOptions.h"
 #include "CoreMinimal.h"
 #include "AssetCompilingManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -1002,6 +1003,17 @@ void UEditorEngine::PlayMap(const FVector* StartLocation, const FRotator* StartR
 
 void UEditorEngine::RequestPlaySession(const FRequestPlaySessionParams& InParams)
 {
+	if (InParams.SessionDestination != EPlaySessionDestinationType::Launcher)
+	{
+		TArray<FString> SessionUrlOptions;
+		FText UrlOptionsError;
+		if (!UE::PlaySession::ParseUrlOptions(InParams.AdditionalUrlOptions, SessionUrlOptions, UrlOptionsError))
+		{
+			UE_LOGF(LogPlayLevel, Warning, "Cannot queue play session: %ls", *UrlOptionsError.ToString());
+			return;
+		}
+	}
+
 	// Store our Request to be operated on next Tick.
 	PlaySessionRequest = InParams;
 
@@ -3245,7 +3257,9 @@ UGameInstance* UEditorEngine::CreateInnerProcessPIEGameInstance(FRequestPlaySess
 	FGameInstancePIEResult StartResult = FGameInstancePIEResult::Success();
 	{
 		FTemporaryPlayInEditorIDOverride OverrideIDHelper(InPIEInstanceIndex);
-		StartResult = GameInstance->StartPlayInEditorGameInstance(NewLocalPlayer, InPIEParameters);
+		FGameInstancePIEParameters StartupParameters = InPIEParameters;
+		StartupParameters.AdditionalUrlOptions = InParams.AdditionalUrlOptions;
+		StartResult = GameInstance->StartPlayInEditorGameInstance(NewLocalPlayer, StartupParameters);
 	}
 
 	if (!StartResult.IsSuccess())

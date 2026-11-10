@@ -3095,8 +3095,9 @@ public:
 	 * @param InInstanceNum 		Which instance index is this? Used to do load settings per-instance if needed.
 	 * @param NetMode				What net mode should this process launch under?
 	 * @param bIsDedicatedServer 	Is this instance a dedicated server? Overrides NetMode.
+	 * @return True if the process was created. Game initialization may still fail afterwards.
 	 */
-	UNREALED_API virtual void LaunchNewProcess(const FRequestPlaySessionParams& InParams, const int32 InInstanceNum, EPlayNetMode NetMode, bool bIsDedicatedServer);
+	UNREALED_API virtual bool LaunchNewProcess(const FRequestPlaySessionParams& InParams, const int32 InInstanceNum, EPlayNetMode NetMode, bool bIsDedicatedServer);
 
 	// This chunk is used for Play In New Process
 protected:

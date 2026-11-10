@@ -459,6 +459,7 @@ FGameInstancePIEResult UGameInstance::StartPlayInEditorGameInstance(ULocalPlayer
 
 		FString ExtraURLOptions;
 		ExtraURLOptions += ConfigProvider->GetLevelEditorPlaySettingsNetworkEmulationURLOptions(Params.EditorPlaySettings, /*bTargetIsServer*/Params.NetMode == PIE_ListenServer);
+		ExtraURLOptions += Params.AdditionalUrlOptions;
 
 		// make a URL
 		FURL URL;

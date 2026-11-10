@@ -2,6 +2,7 @@
 
 #include "Editor/EditorEngine.h"
 #include "PlayLevel.h"
+#include "PlaySessionUrlOptions.h"
 #include "HeadMountedDisplayTypes.h"
 #include "Editor.h"
 #include "GameFramework/GameModeBase.h"
@@ -63,12 +64,20 @@ void UEditorEngine::StartPlayInNewProcessSession(FRequestPlaySessionParams& InRe
 	CancelRequestPlaySession();
 }
 
-void UEditorEngine::LaunchNewProcess(const FRequestPlaySessionParams& InParams, const int32 InInstanceNum, EPlayNetMode NetMode, bool bIsDedicatedServer)
+bool UEditorEngine::LaunchNewProcess(const FRequestPlaySessionParams& InParams, const int32 InInstanceNum, EPlayNetMode NetMode, bool bIsDedicatedServer)
 {
 	// All dedicated servers should be considered hosts as well.
 	if (bIsDedicatedServer)
 	{
 		NetMode = EPlayNetMode::PIE_ListenServer;
+	}
+
+	TArray<FString> SessionUrlOptions;
+	FText UrlOptionsError;
+	if (NetMode != EPlayNetMode::PIE_Client && !UE::PlaySession::ParseUrlOptions(InParams.AdditionalUrlOptions, SessionUrlOptions, UrlOptionsError))
+	{
+		UE_LOGF(LogPlayLevel, Warning, "Cannot launch play session: %ls", *UrlOptionsError.ToString());
+		return false;
 	}
 
 	// Apply various launch arguments based on their settings.
@@ -401,6 +410,7 @@ void UEditorEngine::LaunchNewProcess(const FRequestPlaySessionParams& InParams, 
 			}
 		}
 
+		UnrealURLParams += InParams.AdditionalUrlOptions;
 		NamedArguments.Add(TEXT("PlayWorldURL"), BuildPlayWorldURL(*MapName, false, UnrealURLParams));
 	}
 	else
@@ -440,23 +450,24 @@ void UEditorEngine::LaunchNewProcess(const FRequestPlaySessionParams& InParams, 
 	UE_LOGF(LogPlayLevel, Log, "Launching %ls process: %ls", bIsDedicatedServer ? TEXT("dedicated server") : TEXT("game"), *PlayWorldTarget);
 
 	// Create a handle that we can keep track of for later killing.
-	FPlayOnPCInfo& NewSession = PlayOnLocalPCSessions.Add_GetRef(FPlayOnPCInfo());
 	const TCHAR* ExecutablePath = FPlatformProcess::ExecutablePath();
 	uint32 ProcessID = 0;
 	const bool bLaunchDetatched = true;
 	const bool bLaunchMinimized = false;
 	const bool bLaunchWindowHidden = false;
 	const uint32 PriorityModifier = 0;
-	NewSession.ProcessHandle = FPlatformProcess::CreateProc(
-		FPlatformProcess::ExecutablePath(), *FinalCommandLine, bLaunchDetatched,
-		bLaunchMinimized, bLaunchWindowHidden, &ProcessID,
-		PriorityModifier, nullptr, nullptr, nullptr);
+	FProcHandle ProcessHandle = FPlatformProcess::CreateProc(ExecutablePath, *FinalCommandLine, bLaunchDetatched, bLaunchMinimized, bLaunchWindowHidden, &ProcessID, PriorityModifier, nullptr, nullptr, nullptr);
 
-	if (!NewSession.ProcessHandle.IsValid())
+	if (!ProcessHandle.IsValid())
 	{
 		UE_LOGF(LogPlayLevel, Error, "Failed to run a copy of the game on this PC.");
+		return false;
 	}
+
+	FPlayOnPCInfo& NewSession = PlayOnLocalPCSessions.Add_GetRef(FPlayOnPCInfo());
+	NewSession.ProcessHandle = MoveTemp(ProcessHandle);
 
 	// Notify anyone listening that we started a new Standalone Process.
 	FEditorDelegates::BeginStandaloneLocalPlay.Broadcast(ProcessID);
+	return true;
 }
