@@ -9,6 +9,7 @@ using Jupiter.Common;
 using Jupiter.Implementation.Blob;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using OpenTelemetry.Trace;
 
 namespace Jupiter.Implementation
 {
@@ -25,6 +26,7 @@ namespace Jupiter.Implementation
 		private readonly IReferencesStore _referencesStore;
 		private readonly IPeerStatusService _peerStatusService;
 		private readonly IBlobIndex _blobIndex;
+		private readonly Tracer _tracer;
 		private readonly ILogger _logger;
 
 		protected override bool ShouldStartPolling()
@@ -32,7 +34,7 @@ namespace Jupiter.Implementation
 			return _settings.CurrentValue.EnableRefStoreChecks;
 		}
 
-		public RefStoreConsistencyCheckService(IOptionsMonitor<ConsistencyCheckSettings> settings, ILeaderElection leaderElection, IRefService refService, IBlobIndex blobIndex, ILogger<RefStoreConsistencyCheckService> logger, IReferencesStore referencesStore, IPeerStatusService peerStatusService) : base(serviceName: nameof(RefStoreConsistencyCheckService), TimeSpan.FromSeconds(settings.CurrentValue.ConsistencyCheckPollFrequencySeconds), new ConsistencyState(), logger)
+		public RefStoreConsistencyCheckService(IOptionsMonitor<ConsistencyCheckSettings> settings, ILeaderElection leaderElection, IRefService refService, IBlobIndex blobIndex, Tracer tracer, ILogger<RefStoreConsistencyCheckService> logger, IReferencesStore referencesStore, IPeerStatusService peerStatusService) : base(serviceName: nameof(RefStoreConsistencyCheckService), TimeSpan.FromSeconds(settings.CurrentValue.ConsistencyCheckPollFrequencySeconds), new ConsistencyState(), logger)
 		{
 			_settings = settings;
 			_leaderElection = leaderElection;
@@ -40,6 +42,7 @@ namespace Jupiter.Implementation
 			_referencesStore = referencesStore;
 			_peerStatusService = peerStatusService;
 			_blobIndex = blobIndex;
+			_tracer = tracer;
 			_logger = logger;
 		}
 
@@ -78,6 +81,9 @@ namespace Jupiter.Implementation
 				async (record, token) =>
 				{
 					(NamespaceId ns, BucketId bucket, RefId refId) = record;
+					using TelemetrySpan scope = _tracer.StartActiveSpan("consistency_check.ref_store")
+					.SetAttribute("operation.name", "consistency_check.ref_store")
+					.SetAttribute("resource.name", $"{ns}.{bucket}.{refId}");
 
 					if (_settings.CurrentValue.CheckRefStoreLastAccessTimeConsistency)
 					{

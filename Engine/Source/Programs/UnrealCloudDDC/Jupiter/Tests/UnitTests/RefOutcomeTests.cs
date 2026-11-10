@@ -466,7 +466,7 @@ public class RefOutcomeTests
 		Mock<ILogger<RefStoreConsistencyCheckService>> logger = new Mock<ILogger<RefStoreConsistencyCheckService>>();
 		await using RefStoreConsistencyCheckService check = new RefStoreConsistencyCheckService(
 			Options(new ConsistencyCheckSettings { CheckRefStoreRegionalConsistency = true, RegionalConsistencyCheckNamespaces = new[] { s_ns.ToString() } }),
-			Mock.Of<ILeaderElection>(l => l.IsThisInstanceLeader() == true), service.Object, Mock.Of<IBlobIndex>(),
+			Mock.Of<ILeaderElection>(l => l.IsThisInstanceLeader() == true), service.Object, Mock.Of<IBlobIndex>(), s_tracer,
 			logger.Object, store.Object, Mock.Of<IPeerStatusService>(p => p.GetRegions() == Array.Empty<string>()));
 		using FirstChanceCounter counter = new FirstChanceCounter();
 		await check.RunConsistencyCheckAsync();

@@ -124,10 +124,13 @@ namespace Jupiter.Implementation
 		private async Task<bool> GCBlobAsync(string storagePool, List<NamespaceId> namespacesThatSharePool, BlobId blob, DateTime lastModifiedTime, CancellationToken cancellationToken)
 		{
 			string storagePoolName = string.IsNullOrEmpty(storagePool) ? "default" : storagePool;
+			using TelemetrySpan removeBlobScope = _tracer.StartActiveSpan("gc.blob")
+				.SetAttribute("operation.name", "gc.blob")
+				.SetAttribute("resource.name", $"{storagePoolName}.{blob}")
+				.SetAttribute("wasBlock", false.ToString());
 
 			bool found = false;
 			bool noReferences = true;
-			bool hadBlobReference = false;
 
 			// check all namespaces that share the same storage pool for presence of the blob
 			foreach (NamespaceId blobNamespace in namespacesThatSharePool)
@@ -189,7 +192,7 @@ namespace Jupiter.Implementation
 							else if (baseBlobReference is BlobToBlobReference blobReference)
 							{
 								noReferences = false;
-								hadBlobReference = true;
+								removeBlobScope.SetAttribute("hadBlobReference", bool.TrueString);
 
 								BlobId referringBlob = blobReference.Blob;
 								bool blobFound = await _blobService.ExistsAsync(blobNamespace, referringBlob, cancellationToken: cancellationToken);
@@ -246,23 +249,14 @@ namespace Jupiter.Implementation
 				return false;
 			}
 
+			removeBlobScope.SetAttribute("removed", (!found).ToString());
+
 			_consideredBlobCounter.Add(1);
 
 			// something is still referencing this blob, we should not delete it
 			if (found)
 			{
 				return false;
-			}
-
-			using TelemetrySpan removeBlobScope = _tracer.StartActiveSpan("gc.blob")
-				.SetAttribute("operation.name", "gc.blob")
-				.SetAttribute("resource.name", $"{storagePoolName}.{blob}")
-				.SetAttribute("removed", bool.TrueString)
-				.SetAttribute("wasBlock", false.ToString());
-
-			if (hadBlobReference)
-			{
-				removeBlobScope.SetAttribute("hadBlobReference", bool.TrueString);
 			}
 
 			_deletedBlobCounter.Add(1);
