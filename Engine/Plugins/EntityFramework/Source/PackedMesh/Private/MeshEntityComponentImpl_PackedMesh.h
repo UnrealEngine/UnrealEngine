@@ -65,7 +65,7 @@ struct FMeshEntityComponentImpl_PackedMesh : public FMeshEntityComponentBaseImpl
 	virtual UBodySetup* GetBodySetup() const override { return nullptr; }
 	virtual void SetParameterFromProperty(const FProperty* InProperty) override;
 	virtual void OnVisualPropertyChanged() override;
-	virtual bool IsAddedToWorld() override { return bAddedToWorld; }
+	virtual bool IsAddedToWorld() const override { return bAddedToWorld; }
 	virtual const FBoxSphereBounds& GetBounds() const override { return CachedBounds; }
 	virtual FBoxSphereBounds GetLocalBounds() const override;
 	virtual void PrecachePSOs() override;
