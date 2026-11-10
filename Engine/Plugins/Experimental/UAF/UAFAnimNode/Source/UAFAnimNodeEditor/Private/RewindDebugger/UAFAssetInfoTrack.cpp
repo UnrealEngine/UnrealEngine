@@ -749,19 +749,23 @@ struct FTracedAssetProperty
 // rows can reference. Returns null for values that aren't structs, or whose type isn't loaded here.
 static TSharedPtr<FStructOnScope> ReadTracedStructValue(const FAnimNodeValueData& ValueEvent, const IGameplayProvider& GameplayProvider)
 {
-	if (static_cast<EPropertyBagPropertyType>(ValueEvent.Type) != EPropertyBagPropertyType::Struct || ValueEvent.StructType == nullptr)
+	if (static_cast<EPropertyBagPropertyType>(ValueEvent.Type) == EPropertyBagPropertyType::Struct && ValueEvent.StructTypeId != 0)
 	{
-		return nullptr;
+		const FClassInfo& StructInfo = GameplayProvider.GetClassInfo(ValueEvent.StructTypeId);
+		if (UStruct* StructType = FindObject<UScriptStruct>(nullptr, StructInfo.PathName))
+		{
+			TSharedRef<FStructOnScope> Scope = MakeShared<FStructOnScope>(StructType);
+
+			TArray<uint8> ValueArray(ValueEvent.Value.GetData(), ValueEvent.Value.Num());
+			FMemoryReader ValueReader(ValueArray);
+			FObjectAsTraceIdProxyArchiveReader StructReader(ValueReader, &GameplayProvider);
+			StructType->SerializeBin(StructReader, Scope->GetStructMemory());
+			
+			return Scope;
+		}
 	}
-
-	TSharedRef<FStructOnScope> Scope = MakeShared<FStructOnScope>(ValueEvent.StructType);
-
-	TArray<uint8> ValueArray(ValueEvent.Value.GetData(), ValueEvent.Value.Num());
-	FMemoryReader ValueReader(ValueArray);
-	FObjectAsTraceIdProxyArchiveReader StructReader(ValueReader, &GameplayProvider);
-	ValueEvent.StructType->SerializeBin(StructReader, Scope->GetStructMemory());
-
-	return Scope;
+	
+	return nullptr;
 }
 
 void FUAFAssetInfoDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
