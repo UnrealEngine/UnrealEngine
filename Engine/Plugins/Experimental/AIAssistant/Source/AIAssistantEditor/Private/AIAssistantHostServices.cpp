@@ -21,7 +21,6 @@
 #include "Misc/Paths.h"
 #include "ModelContextProtocol.h"
 #include "ModelContextProtocolServer.h"
-#include "ModelContextProtocolSettings.h"
 #include "ObjectTools.h"
 #include "PlatformHttp.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
@@ -265,14 +264,13 @@ namespace UE::AIAssistant
 		{
 			return {};
 		}
-		// A running server can listen on a port other than the configured one. When it is
-		// stopped, use the configured endpoint, as the plugin's Generate Client Config does.
+		// While this editor's server is not running, another editor can listen on the configured
+		// port, and an agent given that port would read and change the other editor's project.
 		const FModelContextProtocolServer* const Server = Module->GetServer();
-		FString Url = Server != nullptr ? Server->GetUrl() : FString();
+		const FString Url = Server != nullptr ? Server->GetUrl() : FString();
 		if (Url.IsEmpty())
 		{
-			Url = UE::ModelContextProtocol::FormatServerUrl(
-				UE::ModelContextProtocol::GetServerPortNumber(), UE::ModelContextProtocol::GetServerUrlPath());
+			return {};
 		}
 
 		FString RawJson;

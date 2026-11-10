@@ -53,7 +53,7 @@ namespace AIAssistantHostServicesTest
 		return *Server;
 	}
 
-	// Let a test stop or start the MCP server and change its settings, then put both back.
+	// Stop the MCP server for a test and let the test change its settings, then put both back.
 	class FScopedMcpServerState
 	{
 	public:
@@ -68,6 +68,7 @@ namespace AIAssistantHostServicesTest
 				RunningPort = Server->GetPort();
 				RunningUrlPath = Server->GetUrlPath();
 			}
+			Module.StopServer();
 		}
 
 		~FScopedMcpServerState()
@@ -243,7 +244,7 @@ void FAIAssistantHostServicesTest::Define()
 	{
 		using namespace AIAssistantHostServicesTest;
 
-		It(TEXT("describes the configured endpoint while the MCP server is stopped"), [this]
+		It(TEXT("gives no server while the MCP server is stopped"), [this]
 		{
 			IModelContextProtocolModule* Module = IModelContextProtocolModule::Get();
 			if (!TestNotNull(TEXT("McpModule"), Module))
@@ -251,31 +252,35 @@ void FAIAssistantHostServicesTest::Define()
 				return;
 			}
 			FScopedMcpServerState State(*Module);
-			State.Settings.ServerPortNumber = 30011;
-			State.Settings.ServerUrlPath = TEXT("/configured-mcp");
-			Module->StopServer();
 
 			const FWebHostServices HostServices = CreateEditorWebApplicationHostServices();
-			if (!TestTrue(TEXT("HasFinder"), static_cast<bool>(HostServices.FindEditorMcpServers)))
+			if (TestTrue(TEXT("HasFinder"), static_cast<bool>(HostServices.FindEditorMcpServers)))
+			{
+				TestFalse(TEXT("HasServers"), HostServices.FindEditorMcpServers().IsSet());
+			}
+		});
+
+		It(TEXT("gives no server when the MCP server's listener could not start"), [this]
+		{
+			IModelContextProtocolModule* Module = IModelContextProtocolModule::Get();
+			if (!TestNotNull(TEXT("McpModule"), Module))
 			{
 				return;
 			}
-			const TSharedPtr<FJsonObject> Server = ParseOnlyMcpServer(HostServices.FindEditorMcpServers());
-			if (!TestTrue(TEXT("OneServer"), Server.IsValid()))
+			FScopedMcpServerState State(*Module);
+			// An in-process bind conflict shares the listener, so a port out of range stands in for a
+			// port another editor holds. Either port leaves a server object that is not running.
+			AddExpectedError(TEXT("HttpListener detected invalid port"), EAutomationExpectedErrorFlags::Contains, -1);
+			AddExpectedError(TEXT("failed to start listening on port"), EAutomationExpectedErrorFlags::Contains, -1);
+			AddExpectedError(TEXT("MCP server listener could not start on port"), EAutomationExpectedErrorFlags::Contains, 1);
+			Module->StartServer(TNumericLimits<uint16>::Max() + 1, TEXT("/mcp"));
+			const FModelContextProtocolServer* FailedServer = Module->GetServer();
+			if (!TestTrue(TEXT("ServerNotRunning"), FailedServer != nullptr && !FailedServer->IsRunning()))
 			{
 				return;
 			}
-			TestEqual(TEXT("Name"), Server->GetStringField(TEXT("name")), FString(TEXT("unreal-mcp")));
-			TestEqual(TEXT("Type"), Server->GetStringField(TEXT("type")), FString(TEXT("http")));
-			// The command line can override the configured port, so expect the plugin's own resolution.
-			const FString ExpectedUrl = FString::Printf(
-				TEXT("http://127.0.0.1:%u/configured-mcp"), UE::ModelContextProtocol::GetServerPortNumber());
-			TestEqual(TEXT("Url"), Server->GetStringField(TEXT("url")), ExpectedUrl);
-			const TArray<TSharedPtr<FJsonValue>>* Headers = nullptr;
-			if (TestTrue(TEXT("HasHeaders"), Server->TryGetArrayField(TEXT("headers"), Headers)))
-			{
-				TestEqual(TEXT("NumHeaders"), Headers->Num(), 0);
-			}
+
+			TestFalse(TEXT("HasServers"), FindEditorMcpServersRawJson().IsSet());
 		});
 
 		It(TEXT("describes where the running MCP server listens, over the configured endpoint"), [this]
@@ -288,7 +293,6 @@ void FAIAssistantHostServicesTest::Define()
 			FScopedMcpServerState State(*Module);
 			State.Settings.ServerPortNumber = 30011;
 			State.Settings.ServerUrlPath = TEXT("/configured-mcp");
-			Module->StopServer();
 			Module->StartServer(30012, TEXT("/running-mcp"));
 			const FModelContextProtocolServer* RunningServer = Module->GetServer();
 			if (!TestTrue(TEXT("ServerRunning"), RunningServer != nullptr && RunningServer->IsRunning()))
@@ -297,9 +301,17 @@ void FAIAssistantHostServicesTest::Define()
 			}
 
 			const TSharedPtr<FJsonObject> Server = ParseOnlyMcpServer(FindEditorMcpServersRawJson());
-			if (TestTrue(TEXT("OneServer"), Server.IsValid()))
+			if (!TestTrue(TEXT("OneServer"), Server.IsValid()))
 			{
-				TestEqual(TEXT("Url"), Server->GetStringField(TEXT("url")), FString(TEXT("http://127.0.0.1:30012/running-mcp")));
+				return;
+			}
+			TestEqual(TEXT("Name"), Server->GetStringField(TEXT("name")), FString(TEXT("unreal-mcp")));
+			TestEqual(TEXT("Type"), Server->GetStringField(TEXT("type")), FString(TEXT("http")));
+			TestEqual(TEXT("Url"), Server->GetStringField(TEXT("url")), FString(TEXT("http://127.0.0.1:30012/running-mcp")));
+			const TArray<TSharedPtr<FJsonValue>>* Headers = nullptr;
+			if (TestTrue(TEXT("HasHeaders"), Server->TryGetArrayField(TEXT("headers"), Headers)))
+			{
+				TestEqual(TEXT("NumHeaders"), Headers->Num(), 0);
 			}
 		});
 	});
