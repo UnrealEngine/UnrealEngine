@@ -16,7 +16,7 @@ FDisplayEncodingParameters GetDisplayEncodingParameters(const FViewInfo& View, E
 	Parameters.bDisplayGammaAdjusted = DoesTonemapperApplyDisplayGammaAdjustment(View.FinalPostProcessSettings);
 	Parameters.DisplayColorEncoding = static_cast<uint32>(Encoding);
 	// 1.0 white on HDR output devices, matching Slate UI.
-	Parameters.UILuminance = HDRGetUILuminance(View.Family->RenderTarget->GetHDRPaperWhiteInNits(), Parameters.OutputDevice.OutputMaxLuminance);
+	Parameters.UILuminance = HDRGetUILuminance(View.Family->RenderTargetHDRPaperWhiteInNits, Parameters.OutputDevice.OutputMaxLuminance);
 	return Parameters;
 }
 
