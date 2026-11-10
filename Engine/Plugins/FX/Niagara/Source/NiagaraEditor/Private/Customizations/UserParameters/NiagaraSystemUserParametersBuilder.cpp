@@ -539,9 +539,10 @@ void FNiagaraSystemUserParameterBuilder::OnParameterEditorValueChanged(FNiagaraV
 		return;
 	}
 
-	FInstancedStruct ParameterEditorData(UserParameter.GetType().GetScriptStruct());
+	const UScriptStruct* DisplayStruct = CastChecked<UScriptStruct>(DisplayData[UserParameter]->GetStruct());
+	FInstancedStruct ParameterEditorData(DisplayStruct);
 	NiagaraParameterEditors[UserParameter]->UpdateStructFromInternalValue(FStructView(ParameterEditorData));
-	if(FMemory::Memcmp(ParameterEditorData.GetMemory(), DisplayData[UserParameter]->GetStructMemory(), UserParameter.GetType().GetSize()) == 0)
+	if(FMemory::Memcmp(ParameterEditorData.GetMemory(), DisplayData[UserParameter]->GetStructMemory(), DisplayStruct->GetStructureSize()) == 0)
 	{
 		return;
 	}

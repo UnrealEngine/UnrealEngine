@@ -121,7 +121,8 @@ public:
 			return;
 		}
 
-		FInstancedStruct ParameterEditorData(ParameterKey.GetType().GetScriptStruct());
+		const UScriptStruct* DisplayStruct = CastChecked<UScriptStruct>(DisplayData->GetStruct());
+		FInstancedStruct ParameterEditorData(DisplayStruct);
 		ParameterEditor->UpdateStructFromInternalValue(FStructView(ParameterEditorData));
 		
 		if (GIsTransacting)
@@ -134,13 +135,13 @@ public:
 		
 		bool bCancelTransaction = true;
 		// with 'BroadcastValueChangesPerKey' enabled, this function can get called even when just clicking in or out of the value without modifying it. We don't want that to create a transaction.
-		if(FMemory::Memcmp(DisplayData->GetStructMemory(), ParameterEditorData.GetMemory(), ParameterKey.GetType().GetSize()) != 0)
+		if(FMemory::Memcmp(DisplayData->GetStructMemory(), ParameterEditorData.GetMemory(), DisplayStruct->GetStructureSize()) != 0)
 		{
 			bCancelTransaction = false;
 		    Component->Modify();
 		}
-		
-		ParameterValue.SetBytes(ParameterEditorData.GetMemory(), ParameterKey.GetType().GetSize());
+
+		ParameterValue.SetBytes(ParameterEditorData.GetMemory(), DisplayStruct->GetStructureSize());
 
 		DisplayDataPropertyHandle->NotifyPreChange();
 		ParameterEditor->UpdateStructFromInternalValue(FStructView(CastChecked<UScriptStruct>(DisplayData->GetStruct()), DisplayData->GetStructMemory()));

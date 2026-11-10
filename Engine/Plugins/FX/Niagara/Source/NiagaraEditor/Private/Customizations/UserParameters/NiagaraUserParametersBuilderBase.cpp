@@ -22,6 +22,7 @@
 #include "NiagaraEditorDataBase.h"
 #include "NiagaraEditorUtilities.h"
 #include "PropertyEditorClipboard.h"
+#include "TypeEditorUtilities/NiagaraVectorTypeEditorUtilities.h"
 #include "Customizations/NiagaraComponentDetails.h"
 #include "Widgets/Layout/SWrapBox.h"
 
@@ -77,10 +78,6 @@ IDetailPropertyRow* FNiagaraUserParameterNodeBuilder::AddValueParameterAsRow(IDe
 	FNiagaraTypeDefinition ParameterType = ChoppedUserParameter.GetType();
 	UStruct* Struct = ParameterType.GetStruct();
 
-	// we don't want to create niagara editors for certain types.
-	// - Position types would use the Vector3f widget right now which wouldn't give us double precision
-	bool bShouldCreateNiagaraEditor = ParameterType != FNiagaraTypeDefinition::GetPositionDef();
-
 	// for position types, we want to display an FVector instead of the FVector3f that the position actually is. So we replace the struct here
     if(ParameterType == FNiagaraTypeDefinition::GetPositionDef())
     {
@@ -95,32 +92,32 @@ IDetailPropertyRow* FNiagaraUserParameterNodeBuilder::AddValueParameterAsRow(IDe
 	DisplayData.Add(ChoppedUserParameter, CurrentParameterValueData);
 
 	bool bUsesAxisDisplay = false;
-	if(bShouldCreateNiagaraEditor)
+	UNiagaraScriptVariable* UserParameterScriptVariable = FNiagaraEditorUtilities::UserParameters::GetScriptVariableForUserParameter(ChoppedUserParameter, *GetSystem());
+	FNiagaraEditorModule& NiagaraEditorModule = FNiagaraEditorModule::Get();
+	if(TSharedPtr<INiagaraEditorTypeUtilities> TypeUtilities = NiagaraEditorModule.GetTypeUtilities(ParameterType))
 	{
-		UNiagaraScriptVariable* UserParameterScriptVariable = FNiagaraEditorUtilities::UserParameters::GetScriptVariableForUserParameter(ChoppedUserParameter, *GetSystem());
-		FNiagaraEditorModule& NiagaraEditorModule = FNiagaraEditorModule::Get();
-		if(TSharedPtr<INiagaraEditorTypeUtilities> TypeUtilities = NiagaraEditorModule.GetTypeUtilities(ParameterType))
+		if (ensure(UserParameterScriptVariable != nullptr) && TypeUtilities->CanCreateParameterEditor())
 		{
-			if (ensure(UserParameterScriptVariable != nullptr) && TypeUtilities->CanCreateParameterEditor())
+			FNiagaraInputParameterCustomization WidgetCustomization = UserParameterScriptVariable->Metadata.WidgetCustomization;
+			bUsesAxisDisplay = FNiagaraEditorUtilities::IsVectorInputUsingAxisDisplay(ParameterType, WidgetCustomization);
+			if (bUsesAxisDisplay && ParametersShownAsStored.Contains(ChoppedUserParameter))
 			{
-				FNiagaraInputParameterCustomization WidgetCustomization = UserParameterScriptVariable->Metadata.WidgetCustomization;
-				bUsesAxisDisplay = FNiagaraEditorUtilities::IsVectorInputUsingAxisDisplay(ParameterType, WidgetCustomization);
-				if (bUsesAxisDisplay && ParametersShownAsStored.Contains(ChoppedUserParameter))
-				{
-					WidgetCustomization.VectorAxisDisplay = ENiagaraVectorAxisDisplay::NonSpatial;
-				}
-
-				TSharedPtr<SNiagaraParameterEditor> ParameterEditor = TypeUtilities->CreateParameterEditor(ParameterType, UserParameterScriptVariable->Metadata.DisplayUnit, WidgetCustomization).ToSharedRef();
-				// since the color editor is in a wrap box using the allotted size, we have to make sure to give it plenty of space so it doesn't start wrapping immediately
-				if(ParameterType == FNiagaraTypeDefinition::GetColorDef())
-				{
-					ParameterEditor->SetMinimumDesiredWidth(350.f);
-				}
-				ParameterEditor->UpdateInternalValueFromStruct(FConstStructView(CastChecked<UScriptStruct>(CurrentParameterValueData->GetStruct()), CurrentParameterValueData->GetStructMemory()));
-				ParameterEditor->SetOnEndValueChange(SNiagaraParameterEditor::FOnValueChange::CreateSP(this, &FNiagaraUserParameterNodeBuilder::OnParameterEditorValueChanged, ChoppedUserParameter));			
-				
-				NiagaraParameterEditors.Add(ChoppedUserParameter, ParameterEditor.ToSharedRef());
+				WidgetCustomization.VectorAxisDisplay = ENiagaraVectorAxisDisplay::NonSpatial;
 			}
+
+			const EUnit DisplayUnit = UserParameterScriptVariable->Metadata.DisplayUnit;
+			TSharedRef<SNiagaraParameterEditor> ParameterEditor = ParameterType == FNiagaraTypeDefinition::GetPositionDef()
+				? FNiagaraEditorVector3TypeUtilities::CreateDoublePositionParameterEditor(DisplayUnit, WidgetCustomization)
+				: TypeUtilities->CreateParameterEditor(ParameterType, DisplayUnit, WidgetCustomization).ToSharedRef();
+			// since the color editor is in a wrap box using the allotted size, we have to make sure to give it plenty of space so it doesn't start wrapping immediately
+			if(ParameterType == FNiagaraTypeDefinition::GetColorDef())
+			{
+				ParameterEditor->SetMinimumDesiredWidth(350.f);
+			}
+			ParameterEditor->UpdateInternalValueFromStruct(FConstStructView(CastChecked<UScriptStruct>(CurrentParameterValueData->GetStruct()), CurrentParameterValueData->GetStructMemory()));
+			ParameterEditor->SetOnEndValueChange(SNiagaraParameterEditor::FOnValueChange::CreateSP(this, &FNiagaraUserParameterNodeBuilder::OnParameterEditorValueChanged, ChoppedUserParameter));
+
+			NiagaraParameterEditors.Add(ChoppedUserParameter, ParameterEditor);
 		}
 	}
 	

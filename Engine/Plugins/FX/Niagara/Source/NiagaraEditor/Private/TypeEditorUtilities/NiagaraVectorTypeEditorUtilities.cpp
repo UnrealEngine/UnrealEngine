@@ -14,10 +14,13 @@
 #include "Settings/EditorStyleSettings.h"
 #include "Widgets/Input/SVectorInputBox.h"
 
-class SNiagaraVectorParameterEditorBase : public SNiagaraParameterEditor
+template<typename NumericType>
+class TNiagaraVectorParameterEditorBase : public SNiagaraParameterEditor
 {
+	using ThisClass = TNiagaraVectorParameterEditorBase<NumericType>;
+
 public:
-	SLATE_BEGIN_ARGS(SNiagaraVectorParameterEditorBase) { }
+	SLATE_BEGIN_ARGS(TNiagaraVectorParameterEditorBase) { }
 		SLATE_ARGUMENT(int32, ComponentCount)
 	SLATE_END_ARGS();
 
@@ -41,7 +44,7 @@ protected:
 	template<typename TVectorType>
 	TVectorType ConvertValue(const TVectorType& InVector) const
 	{
-		static_assert(std::is_same_v<TVectorType, FVector3f> || std::is_same_v<TVectorType, FVector4f>, "ConvertValue only supports FVector3f and FVector4f");
+		static_assert(std::is_same_v<TVectorType, FVector3f> || std::is_same_v<TVectorType, FVector4f> || std::is_same_v<TVectorType, FVector3d>, "ConvertValue only supports FVector3f, FVector4f and FVector3d");
 
 		const bool bUsingLuf = AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward;
 		if (!bUsingLuf || !bSpatialAxisDisplay)
@@ -50,19 +53,19 @@ protected:
 		}
 
 		TVectorType ConvertedVector = InVector;
-		ConvertedVector.Y = FMath::IsNearlyEqual(ConvertedVector.Y, 0.f) ? 0.f : -ConvertedVector.Y;
+		ConvertedVector.Y = FMath::IsNearlyZero(ConvertedVector.Y) ? 0 : -ConvertedVector.Y;
 		return ConvertedVector;
 	}
 
-	virtual float GetValue(int32 Index) const = 0;
-	virtual void SetValue(int32 Index, float Value) = 0;
+	virtual NumericType GetValue(int32 Index) const = 0;
+	virtual void SetValue(int32 Index, NumericType Value) = 0;
 
 private:
 	bool bSpatialAxisDisplay = true;
 
-	typedef SNumericVectorInputBox<float, UE::Math::TVector2<float>, 2> SNumericVectorInputBox2;
-	typedef SNumericVectorInputBox<float, UE::Math::TVector<float>, 3> SNumericVectorInputBox3;
-	typedef SNumericVectorInputBox<float, UE::Math::TVector4<float>, 4> SNumericVectorInputBox4;
+	typedef SNumericVectorInputBox<NumericType, UE::Math::TVector2<NumericType>, 2> SNumericVectorInputBox2;
+	typedef SNumericVectorInputBox<NumericType, UE::Math::TVector<NumericType>, 3> SNumericVectorInputBox3;
+	typedef SNumericVectorInputBox<NumericType, UE::Math::TVector4<NumericType>, 4> SNumericVectorInputBox4;
 
 	template<typename TArgs, typename TVector>
 	TArgs CreateBaseArgs(EUnit DisplayUnit, const FNiagaraInputParameterCustomization& WidgetCustomization)
@@ -82,36 +85,36 @@ private:
 			.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.NormalFont"))
 			.AllowSpin(true)
 			.bColorAxisLabels(true)
-			.SpinDelta(WidgetCustomization.bHasStepWidth ? WidgetCustomization.StepWidth : 0)
-			.OnBeginSliderMovement(this, &SNiagaraVectorParameterEditorBase::BeginSliderMovement)
-			.OnEndSliderMovement(this, &SNiagaraVectorParameterEditorBase::EndSliderMovement)
-			.TypeInterface(MakeShareable(new TNumericUnitTypeInterface<float>(DisplayUnit)))
+			.SpinDelta(NumericType(WidgetCustomization.bHasStepWidth ? WidgetCustomization.StepWidth : 0))
+			.OnBeginSliderMovement(this, &ThisClass::BeginSliderMovement)
+			.OnEndSliderMovement(this, &ThisClass::EndSliderMovement)
+			.TypeInterface(MakeShareable(new TNumericUnitTypeInterface<NumericType>(DisplayUnit)))
 			.MinVector(MinValue)
 			.MaxVector(MaxValue)
 			.MinSliderVector(MinValue)
 			.MaxSliderVector(MaxValue)
-			.X(this, &SNiagaraVectorParameterEditorBase::GetValueInternal, 0)
-			.OnXChanged(this, &SNiagaraVectorParameterEditorBase::ValueChanged, 0)
-			.OnXCommitted(this, &SNiagaraVectorParameterEditorBase::ValueCommitted, 0)
-			.Y(this, &SNiagaraVectorParameterEditorBase::GetValueInternal, 1)
-			.OnYChanged(this, &SNiagaraVectorParameterEditorBase::ValueChanged, 1)
-			.OnYCommitted(this, &SNiagaraVectorParameterEditorBase::ValueCommitted, 1);
+			.X(this, &ThisClass::GetValueInternal, 0)
+			.OnXChanged(this, &ThisClass::ValueChanged, 0)
+			.OnXCommitted(this, &ThisClass::ValueCommitted, 0)
+			.Y(this, &ThisClass::GetValueInternal, 1)
+			.OnYChanged(this, &ThisClass::ValueChanged, 1)
+			.OnYCommitted(this, &ThisClass::ValueCommitted, 1);
 	}
 
 	template<typename TArguments>
 	void SetZArgs(TArguments& Args)
 	{
-		Args.Z(this, &SNiagaraVectorParameterEditorBase::GetValueInternal, 2)
-			.OnZChanged(this, &SNiagaraVectorParameterEditorBase::ValueChanged, 2)
-			.OnZCommitted(this, &SNiagaraVectorParameterEditorBase::ValueCommitted, 2);
+		Args.Z(this, &ThisClass::GetValueInternal, 2)
+			.OnZChanged(this, &ThisClass::ValueChanged, 2)
+			.OnZCommitted(this, &ThisClass::ValueCommitted, 2);
 	}
 
 	template<typename TArguments>
 	void SetWArgs(TArguments& Args)
 	{
-		Args.W(this, &SNiagaraVectorParameterEditorBase::GetValueInternal, 3)
-			.OnWChanged(this, &SNiagaraVectorParameterEditorBase::ValueChanged, 3)
-			.OnWCommitted(this, &SNiagaraVectorParameterEditorBase::ValueCommitted, 3);
+		Args.W(this, &ThisClass::GetValueInternal, 3)
+			.OnWChanged(this, &ThisClass::ValueChanged, 3)
+			.OnWCommitted(this, &ThisClass::ValueCommitted, 3);
 	}
 
 	template<typename TArguments>
@@ -137,7 +140,7 @@ private:
 	{
 		if (ChannelCount == 2)
 		{
-			SNumericVectorInputBox2::FArguments Vector2Args = CreateBaseArgs<SNumericVectorInputBox2::FArguments, FVector2f>(DisplayUnit, WidgetCustomization);
+			typename SNumericVectorInputBox2::FArguments Vector2Args = CreateBaseArgs<typename SNumericVectorInputBox2::FArguments, UE::Math::TVector2<NumericType>>(DisplayUnit, WidgetCustomization);
 			Vector2Args
 				.XColor(GetDefault<UEditorStyleSettings>()->XAxisColor)
 				.YColor(GetDefault<UEditorStyleSettings>()->YAxisColor);
@@ -145,14 +148,14 @@ private:
 		}
 		if (ChannelCount == 3)
 		{
-			SNumericVectorInputBox3::FArguments Vector3Args = CreateBaseArgs<SNumericVectorInputBox3::FArguments, FVector3f>(DisplayUnit, WidgetCustomization);
+			typename SNumericVectorInputBox3::FArguments Vector3Args = CreateBaseArgs<typename SNumericVectorInputBox3::FArguments, UE::Math::TVector<NumericType>>(DisplayUnit, WidgetCustomization);
 			SetZArgs(Vector3Args);
 			SetAxisDisplayArgs(Vector3Args);
 			return SArgumentNew(Vector3Args, SNumericVectorInputBox3);
 		}
 		if (ChannelCount == 4)
 		{
-			SNumericVectorInputBox4::FArguments Vector4Args = CreateBaseArgs<SNumericVectorInputBox4::FArguments, FVector4f>(DisplayUnit, WidgetCustomization);
+			typename SNumericVectorInputBox4::FArguments Vector4Args = CreateBaseArgs<typename SNumericVectorInputBox4::FArguments, UE::Math::TVector4<NumericType>>(DisplayUnit, WidgetCustomization);
 			SetZArgs(Vector4Args);
 			SetWArgs(Vector4Args);
 			SetAxisDisplayArgs(Vector4Args);
@@ -166,23 +169,23 @@ private:
 		ExecuteOnBeginValueChange();
 	}
 
-	void EndSliderMovement(float Value)
+	void EndSliderMovement(NumericType Value)
 	{
 		ExecuteOnEndValueChange();
 	}
 
-	TOptional<float> GetValueInternal(int32 Index) const
+	TOptional<NumericType> GetValueInternal(int32 Index) const
 	{
-		return TOptional<float>(GetValue(Index));
+		return TOptional<NumericType>(GetValue(Index));
 	}
 
-	void ValueChanged(float Value, int32 Index)
+	void ValueChanged(NumericType Value, int32 Index)
 	{
 		SetValue(Index, Value);
 		ExecuteOnValueChanged();
 	}
 
-	void ValueCommitted(float Value, ETextCommit::Type CommitInfo, int32 Index)
+	void ValueCommitted(NumericType Value, ETextCommit::Type CommitInfo, int32 Index)
 	{
 		if (CommitInfo == ETextCommit::OnEnter || CommitInfo == ETextCommit::OnUserMovedFocus)
 		{
@@ -191,6 +194,7 @@ private:
 	}
 };
 
+using SNiagaraVectorParameterEditorBase = TNiagaraVectorParameterEditorBase<float>;
 
 class SNiagaraVector2ParameterEditor : public SNiagaraVectorParameterEditorBase
 {
@@ -318,6 +322,67 @@ private:
 TSharedPtr<SNiagaraParameterEditor> FNiagaraEditorVector3TypeUtilities::CreateParameterEditor(const FNiagaraTypeDefinition& ParameterType, EUnit DisplayUnit, const FNiagaraInputParameterCustomization& WidgetCustomization) const
 {
 	return SNew(SNiagaraVector3ParameterEditor, DisplayUnit, WidgetCustomization);
+}
+
+class SNiagaraDoublePositionParameterEditor : public TNiagaraVectorParameterEditorBase<double>
+{
+	using Super = TNiagaraVectorParameterEditorBase<double>;
+
+public:
+	SLATE_BEGIN_ARGS(SNiagaraDoublePositionParameterEditor) { }
+	SLATE_END_ARGS();
+
+	void Construct(const FArguments& InArgs, EUnit DisplayUnit, const FNiagaraInputParameterCustomization& WidgetCustomization)
+	{
+		Super::Construct(Super::FArguments().ComponentCount(3), DisplayUnit, WidgetCustomization);
+	}
+
+	virtual void UpdateInternalValueFromStruct(FConstStructView Struct) override
+	{
+		if (Struct.GetScriptStruct() == TBaseStructure<FVector>::Get())
+		{
+			VectorValue = *reinterpret_cast<const FVector*>(Struct.GetMemory());
+		}
+		else
+		{
+			checkf(Struct.GetScriptStruct() == FNiagaraTypeDefinition::GetPositionStruct(), TEXT("Struct type not supported."));
+			VectorValue = FVector(*reinterpret_cast<const FVector3f*>(Struct.GetMemory()));
+		}
+	}
+
+	virtual void UpdateStructFromInternalValue(FStructView Struct) override
+	{
+		if (Struct.GetScriptStruct() == TBaseStructure<FVector>::Get())
+		{
+			*reinterpret_cast<FVector*>(Struct.GetMemory()) = VectorValue;
+		}
+		else
+		{
+			checkf(Struct.GetScriptStruct() == FNiagaraTypeDefinition::GetPositionStruct(), TEXT("Struct type not supported."));
+			*reinterpret_cast<FVector3f*>(Struct.GetMemory()) = FVector3f(VectorValue);
+		}
+	}
+
+protected:
+	virtual double GetValue(int32 Index) const override
+	{
+		return ConvertValue(VectorValue)[Index];
+	}
+
+	virtual void SetValue(int32 Index, double Value) override
+	{
+		VectorValue = ConvertValue(VectorValue);
+		VectorValue[Index] = Value;
+		VectorValue = ConvertValue(VectorValue);
+	}
+
+private:
+	FVector VectorValue = FVector::ZeroVector;
+};
+
+TSharedRef<SNiagaraParameterEditor> FNiagaraEditorVector3TypeUtilities::CreateDoublePositionParameterEditor(EUnit DisplayUnit, const FNiagaraInputParameterCustomization& WidgetCustomization)
+{
+	return SNew(SNiagaraDoublePositionParameterEditor, DisplayUnit, WidgetCustomization);
 }
 
 bool FNiagaraEditorVector3TypeUtilities::CanHandlePinDefaults() const

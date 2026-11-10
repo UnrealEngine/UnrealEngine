@@ -33,6 +33,9 @@ public:
 	virtual bool SetValueFromPinDefaultString(const FString& StringValue, FNiagaraVariable& Variable) const override;
 	virtual FText GetSearchTextFromValue(const FNiagaraVariable& AllocatedVariable) const override;
 	virtual FText GetStackDisplayText(const FNiagaraVariable& Variable) const override;
+
+	/** Edits a Position stored as a double FVector, e.g. a user parameter. Also accepts the float Position struct. */
+	static TSharedRef<SNiagaraParameterEditor> CreateDoublePositionParameterEditor(EUnit DisplayUnit, const FNiagaraInputParameterCustomization& WidgetCustomization);
 };
 
 /** Niagara editor utilities for the FVector4 type. */
