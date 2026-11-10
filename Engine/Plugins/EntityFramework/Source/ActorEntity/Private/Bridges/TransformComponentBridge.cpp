@@ -8,6 +8,8 @@
 #include "ExecutionEngine.h"
 #include "ExecutionManager.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Controller.h"
+#include "GameFramework/Pawn.h"
 #include "TransformEntityComponent.h"
 
 #include "SceneGraph.transform_bridge_offset_interface.gen.h"
@@ -129,6 +131,14 @@ void FTransformComponentBridge::OnEntityComponentTransformChanged()
 			{
 				SceneComponent->SetWorldTransform(NewTransform, false, nullptr, ETeleportType::TeleportPhysics);
 				Actor->TeleportSucceeded(false);
+
+				// Turn a teleported pawn's view to its new rotation. ClientSetRotation must only be sent from the authority.
+				const APawn* Pawn = Cast<APawn>(Actor);
+				AController* Controller = Pawn ? Pawn->GetController() : nullptr;
+				if (Controller && Controller->GetLocalRole() == ROLE_Authority && Actor->GetRootComponent() == SceneComponent)
+				{
+					Controller->ClientSetRotation(NewTransform.Rotator());
+				}
 			}
 			else
 			{
