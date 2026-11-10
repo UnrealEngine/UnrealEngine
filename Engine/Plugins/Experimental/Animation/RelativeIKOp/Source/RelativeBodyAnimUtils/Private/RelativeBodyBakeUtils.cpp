@@ -774,8 +774,7 @@ int32 AppendPropToBakeData(
 
 	if (FindNodeIdxForBone(OutBakeData, AttachBone) != INDEX_NONE)
 	{
-		FMessageLog(RelativeBodyBakeLogName).Warning(FText::Format(LOCTEXT("BakeUtils.DuplicateAttachBone", "Duplicate attach bone '{0}', skipped"), FText::FromName(AttachBone)));
-		return INDEX_NONE;
+		FMessageLog(RelativeBodyBakeLogName).Warning(FText::Format(LOCTEXT("BakeUtils.DuplicateAttachBone", "Multiple props attached to bone '{0}'"), FText::FromName(AttachBone)));
 	}
 
 	// Animated = (PropSkeletalMeshAsset && PropAnimSequence). Otherwise treated as static
@@ -889,6 +888,52 @@ void FRelativeBodyBakeUtils::BuildBakeData(
 			bBakePropFloor));
 	}
 
+	// Props sharing an attach bone move rigidly together, so their ForceFixed/ForceUndamped/ForceGlobal
+	// flags must agree: if any one prop in the group opts in, propagate that flag to the rest of the group.
+	{
+		TMap<FName, TArray<int32>> PropNodesByAttachBone;
+		for (int32 GraphNodeIdx : PropGraphNodeIdx)
+		{
+			if (GraphNodeIdx == INDEX_NONE)
+			{
+				continue;
+			}
+			PropNodesByAttachBone.FindOrAdd(OutBakeData.AttributeGraph.Nodes[GraphNodeIdx].BoneName).Add(GraphNodeIdx);
+		}
+
+		for (const TPair<FName, TArray<int32>>& Group : PropNodesByAttachBone)
+		{
+			if (Group.Value.Num() < 2)
+			{
+				continue;
+			}
+
+			bool bAnyForceFixed = false;
+			bool bAnyForceUndamped = false;
+			bool bAnyForceGlobal = false;
+			for (int32 GraphNodeIdx : Group.Value)
+			{
+				const FRelativeBodyNodeData& Node = OutBakeData.AttributeGraph.Nodes[GraphNodeIdx];
+				bAnyForceFixed |= Node.bForceFixed;
+				bAnyForceUndamped |= Node.bForceUndamped;
+				bAnyForceGlobal |= Node.bForceGlobal;
+			}
+
+			if (!bAnyForceFixed && !bAnyForceUndamped && !bAnyForceGlobal)
+			{
+				continue;
+			}
+
+			for (int32 GraphNodeIdx : Group.Value)
+			{
+				FRelativeBodyNodeData& Node = OutBakeData.AttributeGraph.Nodes[GraphNodeIdx];
+				Node.bForceFixed |= bAnyForceFixed;
+				Node.bForceUndamped |= bAnyForceUndamped;
+				Node.bForceGlobal |= bAnyForceGlobal;
+			}
+		}
+	}
+
 	if (OutNodeGlueToPropWhenContact)
 	{
 		OutNodeGlueToPropWhenContact->Init(false, OutBakeData.AttributeGraph.Nodes.Num());
@@ -916,6 +961,12 @@ void FRelativeBodyBakeUtils::BuildBakeData(
 		if (GraphNodeA == INDEX_NONE || GraphNodeB == INDEX_NONE)
 		{
 			FMessageLog(RelativeBodyBakeLogName).Warning(LOCTEXT("BakeUtils.PropPropMissingNode", "PropPropEdges: referenced prop was skipped during bake, skipping edge."));
+			continue;
+		}
+
+		// Props sharing an attach bone move rigidly together; a prop-prop edge between them is meaningless.
+		if (OutBakeData.AttributeGraph.Nodes[GraphNodeA].BoneName == OutBakeData.AttributeGraph.Nodes[GraphNodeB].BoneName)
+		{
 			continue;
 		}
 
