@@ -62,8 +62,8 @@ namespace MaterialReflection
 
 	/**
 	 * If Property holds a reflected material parameter, returns its displayed (unqualified) name, otherwise NAME_None.
-	 * Covers both reflection modes (see Valkyrie.Materials.EnableGetterSetterPropertyReflection):  the non-editable
-	 * accessor backing store, and the plain @editable var, which is what parameters reflect as with getters and setters
+	 * Covers both reflection modes (see Valkyrie.Materials.EnableGetterSetterPropertyReflection):  the accessor backing
+	 * store, editable or not, and the plain @editable var, which is what parameters reflect as with getters and setters
 	 * disabled.  Either way, only properties declared on a reflected verse::material subclass qualify.  Interface
 	 * parameters always use accessors.
 	 */

@@ -90,6 +90,16 @@ bool FVerseMaterialAccessorStorageNameTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Qualified name of a plain param"),
 		MaterialParamName(ReflectedMaterialClass, PlainParam, CPF_Edit, true), FString(TEXT("Base_Roughness")));
 
+	// A backing store emitted as @editable keeps its accessor names.
+	TestEqual(TEXT("Editable accessor param on a reflected material class"),
+		MaterialParamName(ReflectedMaterialClass, AccessorParam, CPF_Edit, false), FString(TEXT("Base_Roughness")));
+	TestEqual(TEXT("Public name of an editable interface accessor param"),
+		MaterialParamName(ReflectedMaterialClass, InterfaceAccessorParam, CPF_Edit, false), FString(TEXT("MyField")));
+	TestEqual(TEXT("Qualified name of an editable interface accessor param"),
+		MaterialParamName(ReflectedMaterialClass, InterfaceAccessorParam, CPF_Edit, true), InterfaceField);
+	TestEqual(TEXT("Non-editable plain property on a reflected material class"),
+		MaterialParamName(ReflectedMaterialClass, PlainParam, CPF_None, false), FString(TEXT("None")));
+
 	// The same properties declared anywhere else aren't params.
 	TestEqual(TEXT("Accessor param on verse::material itself"),
 		MaterialParamName(verse::material::StaticClass(), AccessorParam, CPF_None, false), FString(TEXT("None")));

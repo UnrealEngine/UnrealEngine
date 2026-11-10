@@ -698,7 +698,8 @@ namespace IPropertyReflection
 					if (!(AvailableSetConversion && bUsesParent))
 					{
 						// Skip when the reflector emitted @editable on the storage var above - it'd be inert on this external{} var (no FProperty).
-						if (Entry.bIsEditable && !VerseProperties.bEmitEditableOnInternalStorage)
+						const bool bEditableEmittedOnStorage = VerseProperties.bEmitEditableOnInternalStorage && AvailableSetConversion != nullptr;
+						if (Entry.bIsEditable && !bEditableEmittedOnStorage)
 						{
 							ClassStringBuilder.AppendFormat("%s@editable\n", *Input.Indent[1]);
 							ClassStringBuilder.AppendFormat("%s@category(\"%s\")\n",

@@ -136,7 +136,8 @@ namespace MaterialReflection
 	// 2: colors of content uploaded at 44.00 or later keep the material's alpha.
 	// 3: a child also omits unsupported texture parameters that the Verse base class at the top of its chain omits.
 	// 4: VCE material instances now follow the same logic as auto-reflection, only emitting parameters marked override, and inheriting the rest.
-	static uint32 kMaterialReflectionVersion = 4;
+	// 5: accessor-backed parameters emit @editable on their storage var.
+	static uint32 kMaterialReflectionVersion = 5;
 	 
 	static UObject* GetTextureValueIfUnsupported(const FMaterialParameterValue& ParameterValue)
 	{
@@ -404,6 +405,9 @@ namespace MaterialReflection
 		{
 			Output.bUseGetterSetterReflection = true;
 		}
+
+		// Surface accessor-backed parameters as editable rows when their asset is expanded in the details panel.
+		Output.bEmitEditableOnInternalStorage = true;
 
 		/**
 		* Content uploaded at 44.00 or later keeps the material's alpha when a Verse color is written, so identical instances write
@@ -1245,14 +1249,20 @@ namespace MaterialReflection
 			return NAME_None;
 		}
 
-		// Getter/setter reflection:  the accessor's backing store, which is not editable.
-		if (!Property->HasAnyPropertyFlags(CPF_Edit))
+		// Getter/setter reflection:  the accessor's backing store, editable or not.
+		const FName AccessorName = GetAccessorStoragePublicName(Property);
+		if (!AccessorName.IsNone())
 		{
-			return GetAccessorStoragePublicName(Property);
+			return AccessorName;
 		}
 
 		// Plain var reflection:  an @editable var.
-		return Verse::Names::UEPropToVerseFName(Property->GetFName());
+		if (Property->HasAnyPropertyFlags(CPF_Edit))
+		{
+			return Verse::Names::UEPropToVerseFName(Property->GetFName());
+		}
+
+		return NAME_None;
 	}
 
 	FName GetMaterialParamQualifiedName(const FProperty* Property)
@@ -1264,7 +1274,7 @@ namespace MaterialReflection
 		}
 
 		// Only interface parameters carry a qualifier, and those always use accessors.
-		const FName QualifiedName = !Property->HasAnyPropertyFlags(CPF_Edit) ? GetAccessorStorageQualifiedName(Property) : NAME_None;
+		const FName QualifiedName = GetAccessorStorageQualifiedName(Property);
 		return QualifiedName.IsNone() ? PublicName : QualifiedName;
 	}
 
