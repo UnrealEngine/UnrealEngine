@@ -1126,34 +1126,9 @@ namespace HordeServer
 					return LogEventLevel.Verbose;
 				}
 
-				if (requestPath.Equals("/Horde.HordeRpc/WriteOutput", StringComparison.OrdinalIgnoreCase))
-				{
-					return LogEventLevel.Information;
-				}
-
-				if (requestPath.StartsWith("/Horde.HordeRpc", StringComparison.OrdinalIgnoreCase))
-				{
-					return LogEventLevel.Debug;
-				}
-
 				if (requestPath.Equals("/Horde.Relay.RelayRpc/GetPortMappings", StringComparison.OrdinalIgnoreCase))
 				{
 					return LogEventLevel.Verbose;
-				}
-
-				if (requestPath.StartsWith("/health", StringComparison.OrdinalIgnoreCase))
-				{
-					return LogEventLevel.Debug;
-				}
-
-				if (requestPath.StartsWith("/grpc.health", StringComparison.OrdinalIgnoreCase))
-				{
-					return LogEventLevel.Debug;
-				}
-
-				if (requestPath.StartsWith("/api/v1", StringComparison.OrdinalIgnoreCase))
-				{
-					return LogEventLevel.Debug;
 				}
 
 				if (requestPath.StartsWith("/ugs/api", StringComparison.OrdinalIgnoreCase))
@@ -1166,7 +1141,9 @@ namespace HordeServer
 					return LogEventLevel.Verbose;
 				}
 			}
-			return LogEventLevel.Information;
+
+			// With tracing on, every request is also an HTTP server span, so request logs are only needed for debugging
+			return LogEventLevel.Debug;
 		}
 
 		class HostApplicationLifetime : IHostApplicationLifetime
