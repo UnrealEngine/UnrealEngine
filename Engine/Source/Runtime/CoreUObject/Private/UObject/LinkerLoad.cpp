@@ -1184,6 +1184,13 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::Tick( float InTimeLimit, bool bInUseTime
 		// Now that we have the lock, double check that someone didn't finish init for us after checking above
 		if (!bHasFinishedInitialization.load(std::memory_order_relaxed))
 		{
+			if (bHasFailedToLoad)
+			{
+				// Code still holding on to this linker (e.g. an import's SourceLinker) ticked it again. Its package forgot it, so it must
+				// not reopen the file: that would leave the file open again or assert in SetLoader, the structured archive is still set.
+				return LINKER_Failed;
+			}
+
 			// Store variables used by functions below.
 			TickStartTime = FPlatformTime::Seconds();
 			bTimeLimitExceeded = false;
@@ -1213,6 +1220,19 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::Tick( float InTimeLimit, bool bInUseTime
 			while (Status == LINKER_TimedOut &&
 				(!bUseTimeLimit || (bUseFullTimeLimit && !IsTimeLimitExceeded(TEXT("Checking Full Timer"))))
 				);
+
+			if (Status == LINKER_Failed)
+			{
+				// Close the package file. A failed linker is never registered with FLinkerManager and its package forgets it below,
+				// so nothing would destroy the loader before exit and the file would stay locked for the rest of the session.
+				// Only when no export was read yet: the async loader still creates and preloads the exports of a failed package,
+				// and importers use the export map without the mutex, all of which need the loader.
+				if (ExportMap.IsEmpty())
+				{
+					DestroyLoader();
+				}
+				bHasFailedToLoad = true;
+			}
 		}
 	}
 
@@ -1288,6 +1308,7 @@ FLinkerLoad::FLinkerLoad(UPackage* InParent, const FPackagePath& InPackagePath, 
 , bLoaderNeedsEngineVersionChecks(true)
 , bHasSerializedImportTypeHierarchies(false)
 , bHasAddedDynamicImports(false)
+, bHasFailedToLoad(false)
 #if WITH_EDITOR
 , bExportsDuplicatesFixed(false)
 , bIsPackageRelocated(false)

@@ -476,6 +476,8 @@ private:
 	bool					bHasSerializedImportTypeHierarchies : 1;
 	/** Whether we already added dynamic imports.																			*/
 	bool					bHasAddedDynamicImports : 1;
+	/** Whether Tick failed. Ticking again fails right away instead of reopening the file. */
+	bool					bHasFailedToLoad : 1;
 
 #if WITH_EDITOR
 	/** Check to avoid multiple export duplicate fixups in case we don't save asset. */
