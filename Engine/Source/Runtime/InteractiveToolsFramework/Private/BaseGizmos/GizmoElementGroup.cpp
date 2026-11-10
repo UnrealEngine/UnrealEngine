@@ -234,6 +234,48 @@ FInputRayHit UGizmoElementGroupBase::LineTrace(const UGizmoViewContext* ViewCont
 	return Hit;
 }
 
+TOptional<UGizmoElementBase::FClosestPointOutput> UGizmoElementGroupBase::GetClosestPointToRay(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FRay& Ray, uint32 InPartIdFilter)
+{
+	FLineTraceTraversalState CurrentLineTraceState(LineTraceState);
+	if (!UpdateLineTraceState(ViewContext, FVector::ZeroVector, CurrentLineTraceState))
+	{
+		return {};
+	}
+
+	ApplyUniformConstantScaleToTransform(CurrentLineTraceState.PixelToWorldScale, CurrentLineTraceState.LocalToWorldTransform);
+
+	// A hit owner group reports its own part identifier for hits on any of its sub-elements, whatever those
+	// sub-elements' own identifiers are. So when this group is the requested part, all of its sub-elements belong
+	// to that part - matching which points LineTrace would attribute to it.
+	const uint32 SubElementPartIdFilter = (bHitOwner && PartIdentifier == InPartIdFilter)
+		? MatchAnyPartIdentifier
+		: InPartIdFilter;
+
+	// Unlike LineTrace there is no notion of hit priority or surface hits here - every sub-element matching the
+	// filter is a valid candidate, so simply keep whichever is nearest to the ray.
+	TOptional<FClosestPointOutput> ClosestPoint;
+
+	ForEachSubElement([ViewContext, &CurrentLineTraceState, &Ray, SubElementPartIdFilter, &ClosestPoint](UGizmoElementBase* Element)
+	{
+		const TOptional<FClosestPointOutput> SubElementClosestPoint =
+			Element->GetClosestPointToRay(ViewContext, CurrentLineTraceState, Ray, SubElementPartIdFilter);
+
+		if (SubElementClosestPoint.IsSet() &&
+			(!ClosestPoint.IsSet() || SubElementClosestPoint->DistanceToRay < ClosestPoint->DistanceToRay))
+		{
+			ClosestPoint = SubElementClosestPoint;
+		}
+	});
+
+	if (ClosestPoint.IsSet() && bHitOwner)
+	{
+		// Match LineTrace's behaviour - when this group owns the hit, the reported part is the group's.
+		ClosestPoint->PartIdentifier = PartIdentifier;
+	}
+
+	return ClosestPoint;
+}
+
 void UGizmoElementGroupBase::SetPartIdentifier(uint32 InPartId, const bool bInOverrideUnsetChildren, const bool bInOverrideSet)
 {
 	if (!bInOverrideUnsetChildren)

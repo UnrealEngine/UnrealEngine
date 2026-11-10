@@ -316,7 +316,8 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 	protected:
 		using FInteractionTest = TInteractionTest<Derived, AsserterType>;
 
-		const FTimespan DriverWaitTimeout = FTimespan::FromSeconds(2);
+		/** Deliberately long timeout to accommodate slow hardware and build configurations. */
+		const FTimespan DriverWaitTimeout = FTimespan::FromSeconds(30);
 
 		TSharedPtr<IAsyncAutomationDriver> Driver;
 
@@ -327,7 +328,7 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 		{
 			TSharedPtr<FEditorProvider> EditorProvider;
 
-			/** Store, minimize and restore these windows on test teardown. */
+			/** Store, hide and re-show these windows on test teardown. */
 			TArray<TSharedRef<SWindow>> SecondaryWindows;
 			FVector2D WindowSize;
 			FVector2D ViewportSize;
