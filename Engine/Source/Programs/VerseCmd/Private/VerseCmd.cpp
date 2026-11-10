@@ -12,12 +12,14 @@
 #include "Misc/CString.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 #include "RequiredProgramMainCPPInclude.h"
 #include "Script.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 #include "VerseString.h"
+#include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMSocketDebugger.h"
 #include <stdio.h>  // for fprintf
 #include <string.h> // for strchr
@@ -206,7 +208,20 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
     Verse::SocketDebugger::FDebuggerScope DebuggerScope;
     if (CommandLine.bWaitForDebugger)
     {
-        DebuggerScope = Verse::SocketDebugger::WaitForAttach();
+        DebuggerScope = Verse::SocketDebugger::Listen();
+        if (DebuggerScope)
+        {
+            // No cells are on the stack yet, so it can be declared empty while waiting without heap access.
+            Verse::FRunningContext RunningContext = Verse::FRunningContextPromise{};
+            Verse::FIOContext IOContext = RunningContext.RelinquishAccessForManualStackScanning();
+            IOContext.SetIsInManuallyEmptyStack(true);
+            ON_SCOPE_EXIT
+            {
+                IOContext.SetIsInManuallyEmptyStack(false);
+                IOContext.AcquireAccessForManualStackScanning();
+            };
+            DebuggerScope.WaitForAttach(IOContext);
+        }
     }
     else if (CommandLine.bEnableDebugger)
     {

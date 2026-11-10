@@ -11,6 +11,13 @@
 
 #define UE_API VERSEVMSOCKETDEBUGGER_API
 
+#if WITH_VERSE_VM
+namespace Verse
+{
+struct FIOContext;
+}
+#endif
+
 namespace Verse::SocketDebugger
 {
 // The socket debugger must be destroyed inside `main`.  `FAttachState`
@@ -46,6 +53,14 @@ struct FDebuggerScope
 		return bConstructed;
 	}
 
+#if WITH_VERSE_VM
+	// Waits until a debug adapter has attached and configured its first breakpoints.  Without heap access, so that
+	// garbage collector handshakes don't wait on this thread, along with anything waiting on them, e.g. attaching, which
+	// this waits on.  A thread that scans its stack manually, e.g. the main thread, should also declare its stack empty
+	// meanwhile, if so, so that collections can finish.
+	UE_API void WaitForAttach(FIOContext) const;
+#endif
+
 private:
 	bool bConstructed = false;
 
@@ -58,8 +73,7 @@ private:
 	friend VERSEVMSOCKETDEBUGGER_API FDebuggerScope ListenTls(ISocketSubsystem&, const FInternetAddr&, int32& OutPort, TArray<uint8>& OutPreSharedKey);
 	friend VERSEVMSOCKETDEBUGGER_API FDebuggerScope Listen(const FString& Host, int32 Port);
 	friend VERSEVMSOCKETDEBUGGER_API FDebuggerScope Listen(int32 Port);
-	friend VERSEVMSOCKETDEBUGGER_API FDebuggerScope WaitForAttach(int32 Port);
-	friend VERSEVMSOCKETDEBUGGER_API FDebuggerScope WaitForAttachTls(int32 Port, TConstArrayView<uint8> PreSharedKey);
+	friend VERSEVMSOCKETDEBUGGER_API FDebuggerScope ListenTls(int32 Port, TConstArrayView<uint8> PreSharedKey);
 };
 
 VERSEVMSOCKETDEBUGGER_API FDebuggerScope Listen(ISocketSubsystem&, const FInternetAddr&);
@@ -76,15 +90,11 @@ VERSEVMSOCKETDEBUGGER_API FDebuggerScope Listen(int32 Port);
 
 VERSEVMSOCKETDEBUGGER_API FDebuggerScope Listen();
 
-VERSEVMSOCKETDEBUGGER_API FDebuggerScope WaitForAttach(int32 Port);
+// Like `Listen(int32 Port)`, but debug adapters must connect with TLS 1.2, authenticating with `PreSharedKey`, as with
+// `ListenTls` above.  Fails if TLS is unavailable.  For testing the remote debugging path locally.
+VERSEVMSOCKETDEBUGGER_API FDebuggerScope ListenTls(int32 Port, TConstArrayView<uint8> PreSharedKey);
 
-VERSEVMSOCKETDEBUGGER_API FDebuggerScope WaitForAttach();
-
-// Like `WaitForAttach`, but the debug adapter must connect with TLS 1.2, authenticating with `PreSharedKey`, as with
-// `ListenTls`.  Fails if TLS is unavailable.  For testing the remote debugging path locally.
-VERSEVMSOCKETDEBUGGER_API FDebuggerScope WaitForAttachTls(int32 Port, TConstArrayView<uint8> PreSharedKey);
-
-VERSEVMSOCKETDEBUGGER_API FDebuggerScope WaitForAttachTls(TConstArrayView<uint8> PreSharedKey);
+VERSEVMSOCKETDEBUGGER_API FDebuggerScope ListenTls(TConstArrayView<uint8> PreSharedKey);
 } // namespace Verse::SocketDebugger
 
 #undef UE_API

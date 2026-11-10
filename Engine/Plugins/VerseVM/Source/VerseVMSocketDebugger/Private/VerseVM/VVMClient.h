@@ -67,7 +67,8 @@ struct FClient final
 	// Called by the interpreter at each op while attached.  Stops it until resumed, if it should stop there.
 	void Notify(FRunningContext, const FOp&, VFrame&, VTask&);
 
-	// Waits until a debug adapter has attached and configured its first breakpoints.
+	// Waits until a debug adapter has attached and configured its first breakpoints.  Called without heap access, as
+	// `FDebuggerScope::WaitForAttach` requires.
 	void WaitForAttach();
 
 	// Records each line of `Procedure`'s code, and verifies breakpoints there.  May be called from any thread, so
@@ -217,6 +218,10 @@ private:
 	UE::FConditionVariable StopConditionVariable;
 
 	UE::FConditionVariable AttachConditionVariable;
+
+	// Set once a debug adapter has first attached and contexts have been marked, and never reset, so that
+	// `WaitForAttach` returns even if the debug adapter has since detached.
+	bool bHasAttached{false};
 
 	EState State{EState::Disconnect};
 

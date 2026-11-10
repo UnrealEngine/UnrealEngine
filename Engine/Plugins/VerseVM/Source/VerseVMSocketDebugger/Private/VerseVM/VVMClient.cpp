@@ -52,7 +52,7 @@ bool IsSourceOf(FUtf8StringView SourcePath, FUtf8StringView FilePath)
 		return false;
 	}
 	const int32 Prefix = SourcePath.Len() - FilePath.Len();
-	for (int32 I = 0, J = FilePath.Len(); I != J; ++I)
+	for (int32 I = 0, Last = FilePath.Len(); I != Last; ++I)
 	{
 		if (ToSourcePathComparable(SourcePath[Prefix + I]) != ToSourcePathComparable(FilePath[I]))
 		{
@@ -212,8 +212,6 @@ void FClient::Detach()
 		UE::TUniqueLock Lock{Mutex};
 		State = EState::Disconnect;
 		StopConditionVariable.NotifyAll();
-		// Forgotten, so that a debug adapter attaching later isn't sent events about this one's breakpoints, whose ids it
-		// reuses, nor steps from where this one last stopped.
 		Breakpoints.Reset();
 		ClearVariablesReferences();
 		PrevFrame = nullptr;
@@ -229,8 +227,6 @@ void FClient::Detach()
 		}
 		ClientSocket = nullptr;
 	}
-	// After `IsAttached` becomes false, so that a context claimed meanwhile ends up unmarked either way, and after
-	// resuming the interpreter, since unmarking waits for any garbage collector handshake, which waits for it.
 	FContext::DetachedDebugger();
 	Debugger::BroadcastDetached();
 }
@@ -244,7 +240,7 @@ bool FClient::IsAttached()
 void FClient::WaitForAttach()
 {
 	UE::TUniqueLock Lock{Mutex};
-	while (State == EState::Disconnect)
+	if (!bHasAttached)
 	{
 		Wait(AttachConditionVariable, Mutex);
 	}
@@ -577,7 +573,10 @@ TUniquePtr<ISocket> FClient::MakeSocket(FUniqueSocket Socket)
 	if (TlsContext)
 	{
 		// Bounded, so that a stalled peer doesn't hold up the next.
-		return FTlsSocket::Accept(TlsContext.ToSharedRef(), ::MoveTemp(Socket), FTimespan::FromSeconds(TlsHandshakeTimeoutSeconds));
+		return FTlsSocket::Accept(
+			TlsContext.ToSharedRef(),
+			::MoveTemp(Socket),
+			FTimespan::FromSeconds(TlsHandshakeTimeoutSeconds));
 	}
 	return ::MakeUnique<FSocket>(::MoveTemp(Socket));
 }
@@ -669,6 +668,7 @@ bool FClient::Configure(FIOContext Context, ISocket& Socket)
 	FContext::AttachedDebugger();
 	{
 		UE::TUniqueLock Lock{Mutex};
+		bHasAttached = true;
 		AttachConditionVariable.NotifyAll();
 	}
 	Debugger::BroadcastAttached();

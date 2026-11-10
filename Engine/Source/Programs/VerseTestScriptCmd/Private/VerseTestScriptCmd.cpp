@@ -79,6 +79,7 @@
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #include "TestSamplingProfiler.h"
 #include "VerseVM/VVMBytecodePrinting.h"
+#include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMDebugger.h"
 #include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMGlobalHeapPtr.h"
@@ -8997,7 +8998,7 @@ AUTORTFM_DISABLE INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
                 TOptional<TArray<uint8>> PreSharedKey = HexToBytes(**DebuggerPskOption + (sizeof(DebuggerPskText) - 1));
                 if (PreSharedKey && !PreSharedKey->IsEmpty())
                 {
-                    DebuggerScope = Verse::SocketDebugger::WaitForAttachTls(*PreSharedKey);
+                    DebuggerScope = Verse::SocketDebugger::ListenTls(*PreSharedKey);
                 }
                 else
                 {
@@ -9006,9 +9007,22 @@ AUTORTFM_DISABLE INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
             }
             else
             {
-                DebuggerScope = Verse::SocketDebugger::WaitForAttach();
+                DebuggerScope = Verse::SocketDebugger::Listen();
             }
-            if (!DebuggerScope)
+            if (DebuggerScope)
+            {
+                // No cells are on the stack yet, so it can be declared empty while waiting without heap access.
+                Verse::FRunningContext RunningContext = Verse::FRunningContextPromise{};
+                Verse::FIOContext IOContext = RunningContext.RelinquishAccessForManualStackScanning();
+                IOContext.SetIsInManuallyEmptyStack(true);
+                ON_SCOPE_EXIT
+                {
+                    IOContext.SetIsInManuallyEmptyStack(false);
+                    IOContext.AcquireAccessForManualStackScanning();
+                };
+                DebuggerScope.WaitForAttach(IOContext);
+            }
+            else
             {
                 ULANG_LOGF(Error, "--wait-for-debugger: no debugger connection could be accepted\n");
                 ++GState.NumErrors;
