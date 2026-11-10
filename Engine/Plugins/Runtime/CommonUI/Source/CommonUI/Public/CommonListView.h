@@ -13,6 +13,7 @@
 
 #define UE_API COMMONUI_API
 
+class FHittestGrid;
 class STableViewBase;
 
 namespace UE::CommonUI
@@ -22,6 +23,12 @@ namespace UE::CommonUI
 
 	/** Pixels a row or tile may extend past its list's edge and still count as fully visible; absorbs layout rounding. */
 	COMMONUI_API float GetListVisibilityTestTolerance();
+
+	/**
+	 * Finds the next focusable widget from SourceWidget in Direction among the descendants of EntryRowWidget.
+	 * Widgets that overlap the entry but are not its descendants (e.g. widgets drawn behind the list) are skipped.
+	 */
+	COMMONUI_API TSharedPtr<SWidget> FindNextFocusableWidgetInEntry(FHittestGrid& HittestGrid, const TSharedRef<SWidget>& SourceWidget, const TSharedRef<SWidget>& EntryRowWidget, EUINavigation Direction, int32 UserIndex);
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -245,14 +252,11 @@ public:
 				{
 					if (const TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(SourceWidget.ToSharedRef()))
 					{
-						const FArrangedWidget SourceArranged(SourceWidget.ToSharedRef(), SourceWidget->GetCachedGeometry());
-						const FArrangedWidget BoundaryArranged(RowWidget, RowWidget->GetCachedGeometry());
-
-						if (const TSharedPtr<SWidget> IntraEntryTarget = Window->GetHittestGrid().FindNextFocusableWidget(
-							SourceArranged,
+						if (const TSharedPtr<SWidget> IntraEntryTarget = UE::CommonUI::FindNextFocusableWidgetInEntry(
+							Window->GetHittestGrid(),
+							SourceWidget.ToSharedRef(),
+							RowWidget,
 							InNavigationEvent.GetNavigationType(),
-							FNavigationReply::Stop(),
-							BoundaryArranged,
 							InNavigationEvent.GetUserIndex()))
 						{
 							const FSlateRect ListRect = this->GetCachedGeometry().GetRenderBoundingRect();
@@ -308,14 +312,11 @@ public:
 				{
 					if (const TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(SourceWidget.ToSharedRef()))
 					{
-						const FArrangedWidget SourceArranged(SourceWidget.ToSharedRef(), SourceWidget->GetCachedGeometry());
-						const FArrangedWidget BoundaryArranged(RowWidget, RowWidget->GetCachedGeometry());
-
-						if (const TSharedPtr<SWidget> ProximateChild = Window->GetHittestGrid().FindNextFocusableWidget(
-							SourceArranged,
+						if (const TSharedPtr<SWidget> ProximateChild = UE::CommonUI::FindNextFocusableWidgetInEntry(
+							Window->GetHittestGrid(),
+							SourceWidget.ToSharedRef(),
+							RowWidget,
 							InNavigationEvent.GetNavigationType(),
-							FNavigationReply::Stop(),
-							BoundaryArranged,
 							InNavigationEvent.GetUserIndex()))
 						{
 							const FSlateRect ListRect = this->GetCachedGeometry().GetRenderBoundingRect();

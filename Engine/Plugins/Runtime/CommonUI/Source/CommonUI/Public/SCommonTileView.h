@@ -223,14 +223,11 @@ public:
 				{
 					if (const TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(SourceWidget.ToSharedRef()))
 					{
-						const FArrangedWidget SourceArranged(SourceWidget.ToSharedRef(), SourceWidget->GetCachedGeometry());
-						const FArrangedWidget BoundaryArranged(RowWidget, RowWidget->GetCachedGeometry());
-
-						if (const TSharedPtr<SWidget> IntraEntryTarget = Window->GetHittestGrid().FindNextFocusableWidget(
-							SourceArranged,
+						if (const TSharedPtr<SWidget> IntraEntryTarget = UE::CommonUI::FindNextFocusableWidgetInEntry(
+							Window->GetHittestGrid(),
+							SourceWidget.ToSharedRef(),
+							RowWidget,
 							InNavigationEvent.GetNavigationType(),
-							FNavigationReply::Stop(),
-							BoundaryArranged,
 							InNavigationEvent.GetUserIndex()))
 						{
 							const FSlateRect ListRect = this->GetCachedGeometry().GetRenderBoundingRect();
@@ -331,14 +328,11 @@ public:
 				{
 					if (const TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(SourceWidget.ToSharedRef()))
 					{
-						const FArrangedWidget SourceArranged(SourceWidget.ToSharedRef(), SourceWidget->GetCachedGeometry());
-						const FArrangedWidget BoundaryArranged(RowWidget, RowWidget->GetCachedGeometry());
-
-						if (const TSharedPtr<SWidget> ProximateChild = Window->GetHittestGrid().FindNextFocusableWidget(
-							SourceArranged,
+						if (const TSharedPtr<SWidget> ProximateChild = UE::CommonUI::FindNextFocusableWidgetInEntry(
+							Window->GetHittestGrid(),
+							SourceWidget.ToSharedRef(),
+							RowWidget,
 							InNavigationEvent.GetNavigationType(),
-							FNavigationReply::Stop(),
-							BoundaryArranged,
 							InNavigationEvent.GetUserIndex()))
 						{
 							const FSlateRect ListRect = this->GetCachedGeometry().GetRenderBoundingRect();

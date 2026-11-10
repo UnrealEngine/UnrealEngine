@@ -111,6 +111,16 @@ public:
 	}
 
 	/**
+	 * A focus search should use a FNavigationReply::StopWithin() to let the system know to stop at the bounds of InBoundaryWidget and only accept its descendants.
+	 */
+	static FNavigationReply StopWithin(const TSharedRef<SWidget>& InBoundaryWidget)
+	{
+		FNavigationReply NewReply = Stop();
+		NewReply.SetHandler(InBoundaryWidget);
+		return NewReply;
+	}
+
+	/**
 	 * An event should return a FNavigationReply::Escape() to let the system know that a navigation can escape the bounds of this widget.
 	 */
 	static FNavigationReply Escape()

@@ -3,6 +3,8 @@
 #include "CommonListView.h"
 #include "CommonWidgetPaletteCategories.h"
 #include "HAL/IConsoleManager.h"
+#include "Input/HittestGrid.h"
+#include "Layout/ArrangedWidget.h"
 #include "SCommonButtonTableRow.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CommonListView)
@@ -27,6 +29,22 @@ static FAutoConsoleVariableRef CVarCommonListVisibilityTestTolerance(
 float UE::CommonUI::GetListVisibilityTestTolerance()
 {
 	return GCommonListVisibilityTestTolerance;
+}
+
+static bool GCommonListKeepEntryNavigationInEntry = true;
+static FAutoConsoleVariableRef CVarCommonListKeepEntryNavigationInEntry(
+	TEXT("CommonUI.List.KeepEntryNavigationInEntry"),
+	GCommonListKeepEntryNavigationInEntry,
+	TEXT("Intra-entry and cross-entry navigation only accept a widget inside the entry. Off also accepts any focusable widget in the area of the entry, also a widget drawn behind the list."));
+
+TSharedPtr<SWidget> UE::CommonUI::FindNextFocusableWidgetInEntry(FHittestGrid& HittestGrid, const TSharedRef<SWidget>& SourceWidget, const TSharedRef<SWidget>& EntryRowWidget, EUINavigation Direction, int32 UserIndex)
+{
+	const FArrangedWidget SourceArranged(SourceWidget, SourceWidget->GetCachedGeometry());
+	const FArrangedWidget BoundaryArranged(EntryRowWidget, EntryRowWidget->GetCachedGeometry());
+
+	const FNavigationReply NavigationReply = GCommonListKeepEntryNavigationInEntry ? FNavigationReply::StopWithin(EntryRowWidget) : FNavigationReply::Stop();
+
+	return HittestGrid.FindNextFocusableWidget(SourceArranged, Direction, NavigationReply, BoundaryArranged, UserIndex);
 }
 
 //////////////////////////////////////////////////////////////////////////
