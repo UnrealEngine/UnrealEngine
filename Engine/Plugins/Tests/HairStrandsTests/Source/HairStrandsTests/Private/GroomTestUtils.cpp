@@ -2,7 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "Tests/GroomTestUtils.h"
+#include "GroomTestUtils.h"
 
 #include "Animation/Skeleton.h"
 #include "BoneWeights.h"

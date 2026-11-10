@@ -9,12 +9,12 @@
 #include "GroomBindingAsset.h"
 #include "GroomBindingCompiler.h"
 #include "GroomResources.h"
+#include "GroomTestUtils.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/CoreMisc.h"
 #include "Templates/Function.h"
-#include "Tests/GroomTestUtils.h"
 #include "UObject/StrongObjectPtr.h"
 
 namespace UE::Groom::Test

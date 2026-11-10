@@ -11,10 +11,10 @@
 #include "GroomAssetMeshes.h"
 #include "GroomBindingAsset.h"
 #include "GroomResources.h"
+#include "GroomTestUtils.h"
 #include "HairStrandsInterface.h"
 #include "RHIGlobals.h"
 #include "Tests/GroomGPUTestHooks.h"
-#include "Tests/GroomTestUtils.h"
 #include "UObject/StrongObjectPtr.h"
 
 namespace UE::Groom::Test

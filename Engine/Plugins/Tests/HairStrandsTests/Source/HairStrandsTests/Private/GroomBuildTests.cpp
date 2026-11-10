@@ -5,8 +5,8 @@
 #include "CQTest.h"
 #include "GroomAsset.h"
 #include "GroomBuilder.h"
+#include "GroomTestUtils.h"
 #include "RenderUtils.h"
-#include "Tests/GroomTestUtils.h"
 
 namespace UE::Groom::Test
 {
