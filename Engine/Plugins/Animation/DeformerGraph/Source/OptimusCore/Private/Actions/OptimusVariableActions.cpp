@@ -6,18 +6,21 @@
 #include "OptimusHelpers.h"
 #include "OptimusVariableDescription.h"
 #include "OptimusValueContainer.h"
+#include "OptimusValueContainerStruct.h"
 
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OptimusVariableActions)
 
 
 FOptimusVariableAction_AddVariable::FOptimusVariableAction_AddVariable(
-	FOptimusDataTypeRef InDataType, 
-	FName InName
+	FOptimusDataTypeRef InDataType,
+	FName InName,
+	const FString& InDefaultValue
 	)
 {
 	VariableName = InName;
 	DataType = InDataType;
+	DefaultValue = InDefaultValue;
 
 	SetTitlef(TEXT("Add variable '%s'"), *VariableName.ToString());
 }
@@ -47,6 +50,12 @@ bool FOptimusVariableAction_AddVariable::Do(IOptimusPathResolver* InRoot)
 
 	Variable->VariableName = Variable->GetFName();
 	Variable->SetDataType(DataType);
+
+	// the default value is applied here so that we restore it when the action is replayed on redo
+	if (!DefaultValue.IsEmpty())
+	{
+		Variable->DefaultValueStruct.Value.SetValueSerializedString(FOptimusValueContainerStruct::ValuePropertyName, DefaultValue);
+	}
 
 	if (!Deformer->AddVariableDirect(Variable, INDEX_NONE))
 	{

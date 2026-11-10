@@ -2977,24 +2977,28 @@ FString UDeformerGraphScriptingSubsystem::AddVariable(UOptimusDeformer* Deformer
 		return FString();
 	}
 
+	// the action applies the default value every time it is replayed, so validate it up front where we can still report a bad value
+	FString ValidatedDefaultValue = DefaultValue;
+	if (!ValidatedDefaultValue.IsEmpty())
+	{
+		FOptimusValueContainerStruct ValueContainer;
+		ValueContainer.SetType(FOptimusDataTypeRef(VariableDataType));
+		if (ValueContainer.Value.SetValueSerializedString(FOptimusValueContainerStruct::ValuePropertyName, ValidatedDefaultValue) != EPropertyBagResult::Success)
+		{
+			RaiseError(ErrorCode::InvalidArgument, TEXT("DefaultValue"), FString::Printf(TEXT("'%s' is not a valid value of type '%s'. The variable was added with the type default."),
+				*DefaultValue, *VariableDataType->TypeName.ToString()));
+			ValidatedDefaultValue.Reset();
+		}
+	}
+
 	FScopedTransaction Transaction(LOCTEXT("AddVariable", "Add Deformer Graph Variable"));
 	EnsureUndoable(Deformer);
 
-	UOptimusVariableDescription* Variable = Deformer->AddVariable(FOptimusDataTypeRef(VariableDataType), FName(*VariableName));
+	const UOptimusVariableDescription* Variable = Deformer->AddVariable(FOptimusDataTypeRef(VariableDataType), FName(*VariableName), ValidatedDefaultValue);
 	if (!Variable)
 	{
 		RaiseError(ErrorCode::OperationFailed, TEXT("VariableName"), FString::Printf(TEXT("Failed to add variable '%s'."), *VariableName));
 		return FString();
-	}
-
-	if (!DefaultValue.IsEmpty())
-	{
-		Variable->Modify();
-		if (Variable->DefaultValueStruct.Value.SetValueSerializedString(FOptimusValueContainerStruct::ValuePropertyName, DefaultValue) != EPropertyBagResult::Success)
-		{
-			RaiseError(ErrorCode::InvalidArgument, TEXT("DefaultValue"), FString::Printf(TEXT("'%s' is not a valid value of type '%s'. The variable was added with the type default."),
-				*DefaultValue, *VariableDataType->TypeName.ToString()));
-		}
 	}
 	return Variable->VariableName.ToString();
 }

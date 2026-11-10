@@ -193,7 +193,8 @@ public:
 	// Variables
 	UE_API UOptimusVariableDescription* AddVariable(
 		FOptimusDataTypeRef InDataTypeRef,
-	    FName InName = NAME_None
+	    FName InName = NAME_None,
+	    const FString& InDefaultValue = FString()
 		);
 
 	UE_API bool RemoveVariable(
