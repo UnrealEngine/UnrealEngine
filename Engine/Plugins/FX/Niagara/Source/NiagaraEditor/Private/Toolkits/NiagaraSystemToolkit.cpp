@@ -46,6 +46,7 @@
 #include "ScopedTransaction.h"
 
 #include "BusyCursor.h"
+#include "CoreGlobals.h"
 #include "Dialogs/Dialogs.h"
 #include "Editor.h"
 #include "Engine/Selection.h"
@@ -54,6 +55,7 @@
 #include "LevelEditor.h"
 #include "LevelEditorActions.h"
 #include "LevelEditorViewport.h"
+#include "Misc/App.h"
 #include "Misc/FeedbackContext.h"
 #include "Misc/FileHelper.h"
 #include "Misc/MessageDialog.h"
@@ -1686,9 +1688,11 @@ bool FNiagaraSystemToolkit::OnRequestClose(EAssetEditorCloseReason InCloseReason
 
 	if (InCloseReason != EAssetEditorCloseReason::AssetForceDeleted && bScratchPadChangesDiscarded == false && bHasUnappliedScratchPadChanges)
 	{
-		// find out the user wants to do with their dirty scratch pad scripts.
-		EAppReturnType::Type YesNoCancelReply = FMessageDialog::Open(EAppMsgType::YesNoCancel,
-			NSLOCTEXT("NiagaraEditor", "UnsavedScratchPadScriptsPrompt", "Would you like to apply changes to scratch pad scripts? (No will discard unapplied changes)"));
+		EAppReturnType::Type YesNoCancelReply = EAppReturnType::No;
+		if (!FApp::IsUnattended() && !GIsRunningUnattendedScript)
+		{
+			YesNoCancelReply = FMessageDialog::Open(EAppMsgType::YesNoCancel, NSLOCTEXT("NiagaraEditor", "UnsavedScratchPadScriptsPrompt", "Would you like to apply changes to scratch pad scripts? (No will discard unapplied changes)"));
+		}
 
 		switch (YesNoCancelReply)
 		{

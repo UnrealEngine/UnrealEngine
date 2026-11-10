@@ -692,6 +692,7 @@ bool FNiagaraActiveScriptParameterReferencesTest::RunTest(const FString& Paramet
 	{
 		System->KillAllActiveCompilations();
 		Editors->CloseAllEditorsForAsset(System.Get());
+		TestNull(TEXT("System asset editor closes"), Editors->FindEditorForAsset(System.Get(), false));
 	};
 	if (!TestTrue(TEXT("System asset editor opens"), Editors->OpenEditorForAsset(System.Get(), EToolkitMode::Standalone, nullptr, false)))
 	{
@@ -737,6 +738,7 @@ bool FNiagaraActiveScriptParameterReferencesTest::RunTest(const FString& Paramet
 	const FNiagaraGraphParameterReference Expected(ReadPin->PersistentGuid, ReadPin->GetOwningNode());
 	TestTrue(TEXT("All scope includes active scratchpad edits"), Model->GetGraphParameterReferences(Parameter, ENiagaraGetGraphParameterReferencesMode::AllGraphs).Contains(Expected));
 	TestTrue(TEXT("Selected scope includes active scratchpad edits"), Model->GetGraphParameterReferences(Parameter, ENiagaraGetGraphParameterReferencesMode::SelectedGraphs).Contains(Expected));
+	TestTrue(TEXT("Scratchpad edits remain unapplied before closing"), Scratch->HasUnappliedChanges());
 	return !HasAnyErrors();
 }
 
