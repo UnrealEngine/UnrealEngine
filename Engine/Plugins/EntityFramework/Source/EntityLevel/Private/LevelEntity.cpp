@@ -1919,13 +1919,18 @@ TNotNull<ALevelEntity*> ALevelEntity::GetOrCreateLevelEntityActor(TNotNull<ULeve
 	SpawnParameters.Name = UE::LevelEntityStatics::LevelEntityName; // Use a fixed name so that dynamically created ALevelEntity's have a consistent name between the editor/server/client
 	SpawnParameters.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Required_ErrorAndReturnNull;
 	SpawnParameters.OverrideLevel = TargetLevel;
-	// Transient while it spawns, so the content the spawn itself adds (a streamed level's transform component) doesn't dirty the level,
-	// and keep the creation outside of the transaction
+	// Transient while it spawns, so the content the spawn itself adds (a streamed level's transform component) doesn't dirty the level
 	SpawnParameters.ObjectFlags = RF_Transient;
 #if WITH_EDITOR
 	SpawnParameters.bHideFromSceneOutliner = true;
 #endif
-	ALevelEntity* LevelEntity = InWorld->SpawnActor<ALevelEntity>(StaticClass(), SpawnParameters);
+	ALevelEntity* LevelEntity = nullptr;
+	{
+		// Keep the spawn out of the caller's transaction. The actor spawn adds the level_entity, which is already transactional, to the scene.
+		// Undo would restore its uninitialised state and leave it out of the scene.
+		TGuardValue<ITransaction*> NoUndo(GUndo, nullptr);
+		LevelEntity = InWorld->SpawnActor<ALevelEntity>(StaticClass(), SpawnParameters);
+	}
 	checkf(LevelEntity, TEXT("Failed to create a LevelEntity for '%s'"), *TargetLevel->GetPathName());
 
 	// Subsequent changes need to be part of the transactions, so enable it

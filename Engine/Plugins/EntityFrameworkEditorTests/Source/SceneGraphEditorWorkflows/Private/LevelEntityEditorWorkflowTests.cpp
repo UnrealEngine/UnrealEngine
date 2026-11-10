@@ -332,6 +332,17 @@ namespace FLevelEntityEditorWorkflowTests
 			TestTrue(FString::Printf(TEXT("%s, the child is in the scene"), When), Child->IsInScene());
 		}
 
+		static TArray<FString> GetComponentClassNames(TNotNull<const verse::entity*> Entity)
+		{
+			TArray<FString> Names;
+			for (const TNonNullPtr<verse::component>& Component : Entity->GetComponents())
+			{
+				Names.Add(Component->GetClass()->GetName());
+			}
+			Names.Sort();
+			return Names;
+		}
+
 		// The class from the latest build; the classes it replaced are flagged as having a newer version.
 		static UClass* FindLiveVerseClass(const FString& ClassName)
 		{
@@ -910,6 +921,56 @@ namespace FLevelEntityEditorWorkflowTests
 				TestEqual(TEXT("After redo, the child's Initialized calls"), verse::lifecycle_counting_test_component::InitializedCount, 1);
 				TestTrue(TEXT("After redo, the new entity is in the scene"), NewEntity->IsInScene());
 				TestLevelEntityAndChildInScene(TEXT("After redo"));
+			});
+
+			// The editor's Create Entity opens its transaction before the level's level entity actor exists, so the actor is spawned inside it.
+			It("With the level entity shown in the outliner, undoing the entity creation that spawned a level's level entity leaves the level entity in the scene", [this]()
+			{
+				TGuardValue<bool> ShowLevelEntity(UE::LevelEntityStatics::bShowLevelEntityInOutliner, true);
+				FEntityTestHelpers::FEntityTestContext TestContext(EWorldType::Editor, /*bSetAsGWorld*/false, /*bBeginPlay*/false);
+				// Runs before the test world is destroyed, so the buffer does not keep its objects alive.
+				ON_SCOPE_EXIT { GEditor->ResetTransaction(LOCTEXT("ResetAfterNewLevelTest", "Level entity test cleanup")); };
+				UWorld* NewWorld = TestContext.TestWorld;
+				const int32 NumUndoableBefore = GetNumUndoableTransactions();
+
+				verse::entity* FirstEntity = nullptr;
+				{
+					const FScopedTransaction Transaction(LOCTEXT("CreateEntity", "Create Entity"));
+					FirstEntity = UE::SceneGraphUtil::CreateEntity(UE::SceneGraphUtil::FCreateEntityParams(NewWorld));
+				}
+				if (!TestNotNull(TEXT("First entity"), FirstEntity)
+					|| !TestTrue(TEXT("The first entity starts out in the scene"), FirstEntity->IsInScene())
+					|| !TestEqual(TEXT("The creation was recorded as a transaction"), GetNumUndoableTransactions(), NumUndoableBefore + 1))
+				{
+					return;
+				}
+				const verse::entity* NewLevelEntity = ALevelEntity::GetOrCreateLevelEntityActor(NewWorld->PersistentLevel)->GetLevelEntity();
+				const TArray<FString> ComponentsBefore = GetComponentClassNames(NewLevelEntity);
+
+				if (!TestTrue(TEXT("Undo"), GEditor->UndoTransaction()))
+				{
+					return;
+				}
+				TestTrue(TEXT("After undo, the level entity is initialised"), NewLevelEntity->IsInitialized());
+				TestTrue(TEXT("After undo, the level entity is in the scene"), NewLevelEntity->IsInScene());
+				TestEqual(TEXT("After undo, the level entity keeps its components"), GetComponentClassNames(NewLevelEntity), ComponentsBefore);
+				TestEqual(TEXT("After undo, the level entity has no children"), GetNumChildEntities(NewLevelEntity), 0);
+				TestFalse(TEXT("After undo, the first entity is out of the scene"), FirstEntity->IsInScene());
+
+				if (!TestTrue(TEXT("Redo"), GEditor->RedoTransaction()))
+				{
+					return;
+				}
+				TestTrue(TEXT("After redo, the level entity is in the scene"), NewLevelEntity->IsInScene());
+				TestEqual(TEXT("After redo, the level entity keeps its components"), GetComponentClassNames(NewLevelEntity), ComponentsBefore);
+				TestTrue(TEXT("After redo, the first entity is a child of the level entity"), FirstEntity->GetParentNative() == NewLevelEntity);
+				TestTrue(TEXT("After redo, the first entity is in the scene"), FirstEntity->IsInScene());
+
+				// Undo again, so the level is back to having only the level entity, then check a new entity comes up.
+				TestTrue(TEXT("Undo again"), GEditor->UndoTransaction());
+				TestTrue(TEXT("After the second undo, the level entity is in the scene"), NewLevelEntity->IsInScene());
+				const verse::entity* SecondEntity = UE::SceneGraphUtil::CreateEntity(UE::SceneGraphUtil::FCreateEntityParams(NewWorld));
+				TestTrue(TEXT("An entity created after the undo is in the scene"), SecondEntity && SecondEntity->IsInScene());
 			});
 		});
 
