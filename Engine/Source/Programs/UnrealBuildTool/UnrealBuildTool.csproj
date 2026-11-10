@@ -10,6 +10,7 @@
     <Nullable>enable</Nullable>
     <GenerateDocumentationFile>True</GenerateDocumentationFile>
     <ImplicitUsings>true</ImplicitUsings>
+    <EnablePlatformExtensions>true</EnablePlatformExtensions>
   </PropertyGroup>
 
   <ItemGroup>
@@ -29,20 +30,8 @@
     </PackageReference>
   </ItemGroup>
 
-  <!-- For regular builds, include only the source files without Link attribute. -->
-  <ItemGroup Condition="'$(DesignTimeBuild)' != 'true'">
-    <Compile Include="../../../Platforms/*/Source/Programs/UnrealBuildTool/**/*.cs" />
-    <Compile Include="../../../Restricted/*/Platforms/*/Source/Programs/UnrealBuildTool/**/*.cs" />
-    <Compile Include="../../../Restricted/*/Source/Programs/UnrealBuildTool/**/*.cs" />
-  </ItemGroup>
-
   <!-- For design-time builds (IDE), use Link attribute to organize files in Solution Explorer. -->
   <ItemGroup Condition="'$(DesignTimeBuild)' == 'true'">
-    <!-- Platform extension and Restricted source files -->
-    <Compile Include="../../../Platforms/*/Source/Programs/UnrealBuildTool/**/*.cs" Link="Platform/$([System.String]::Copy('%(RecursiveDir)').Replace('\', '/').Replace('Source/Programs/UnrealBuildTool/', ''))%(Filename)%(Extension)" />
-    <Compile Include="../../../Restricted/*/Platforms/*/Source/Programs/UnrealBuildTool/**/*.cs" Link="Platform/$([System.String]::Copy('%(RecursiveDir)').Replace('\', '/').Replace('Source/Programs/UnrealBuildTool/', ''))%(Filename)%(Extension)" />
-    <Compile Include="../../../Restricted/*/Source/Programs/UnrealBuildTool/**/*.cs" Link="Restricted/$([System.String]::Copy('%(RecursiveDir)').Replace('\', '/').Replace('Source/Programs/UnrealBuildTool/', ''))%(Filename)%(Extension)" />
-
     <!-- SDK config files -->
     <None Include="../../../Platforms/*/Config/*_SDK.json" Link="Platform/%(RecursiveDir)%(Filename)%(Extension)" />
     <None Include="../../../Config/*/*_SDK.json" Link="Platform/%(RecursiveDir)%(Filename)%(Extension)" />

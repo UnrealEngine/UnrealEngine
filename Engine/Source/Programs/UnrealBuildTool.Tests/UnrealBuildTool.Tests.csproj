@@ -11,6 +11,7 @@
     <IsTestProject>true</IsTestProject>
     <!-- We don't require public documentation for test projects -->
     <NoWarn>$(NoWarn);1591</NoWarn>
+    <EnablePlatformExtensions>true</EnablePlatformExtensions>
   </PropertyGroup>
 
   <ItemGroup>

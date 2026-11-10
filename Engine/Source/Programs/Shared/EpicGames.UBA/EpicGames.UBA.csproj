@@ -2,15 +2,8 @@
   <PropertyGroup>
     <GenerateDocumentationFile>True</GenerateDocumentationFile>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <EnablePlatformExtensions>true</EnablePlatformExtensions>
   </PropertyGroup>
-
-  <ItemGroup Condition="'$(DesignTimeBuild)' == 'true'">
-    <Compile Include="../../../../Restricted/*/Source/Programs/Shared/EpicGames.UBA/**/*.cs" Link="Restricted/$([System.String]::Copy('%(RecursiveDir)').Replace('\', '/').Replace('Source/Programs/Shared/EpicGames.UBA/', ''))%(Filename)%(Extension)" />
-  </ItemGroup>
-
-  <ItemGroup Condition="'$(DesignTimeBuild)' != 'true'">
-    <Compile Include="../../../../Restricted/*/Source/Programs/Shared/EpicGames.UBA/**/*.cs" />
-  </ItemGroup>
 
   <ItemGroup>
     <None Include="docs\README.md" Pack="true" PackagePath="\" />
