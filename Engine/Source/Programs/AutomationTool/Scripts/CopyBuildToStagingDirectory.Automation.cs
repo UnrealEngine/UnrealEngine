@@ -7395,8 +7395,28 @@ namespace AutomationScripts
 		/// </summary>
 		private static void RunPreStagingCommandlets(ProjectParams Params, DeploymentContext DeployContext)
 		{
-			// Only run if we are intending on running the pak step.
-			if (Params.ShouldRunChunkAssigner(DeployContext))
+			if (Params.ShouldRunChunkAssigner(DeployContext) && !Params.SkipPak && !ShouldCreatePak(Params, DeployContext))
+			{
+				// No chunk assignment without paks, but the runtime still needs the verse paths lookup.
+				FileReference VersePathsBin = OplogChunkAssigner.GetGameFeatureVersePathsBinFile(Params.RawProjectPath, DeployContext.PlatformCookDir.FullName);
+				if (!Params.HasDLCName)
+				{
+					if (FileReference.Exists(VersePathsBin))
+					{
+						FileReference.Delete(VersePathsBin);
+					}
+					OplogChunkAssigner.WriteGameFeatureVersePathsFromStagingContext(Params, DeployContext, VersePathsBin);
+					if (FileReference.Exists(VersePathsBin))
+					{
+						// UFS files are not copied when served by a file server (zen), and the generated file is not in its oplog.
+						StagedFileType VersePathsBinType = Params.ShouldTreatAsFileServer(DeployContext) ? StagedFileType.NonUFS : StagedFileType.UFS;
+						StagedFileReference StagedVersePathsBin = new StagedFileReference(VersePathsBin.MakeRelativeTo(DeployContext.PlatformCookDir));
+						Logger.LogInformation("Staging {VersePathsBin} as {VersePathsBinType} {StagedVersePathsBin}", VersePathsBin, VersePathsBinType, StagedVersePathsBin);
+						DeployContext.StageFile(VersePathsBinType, VersePathsBin, StagedVersePathsBin);
+					}
+				}
+			}
+			else if (Params.ShouldRunChunkAssigner(DeployContext))
 			{
 				LoadPackageStoreData(Params, DeployContext);
 				if (DeployContext.PackageStoreData != null && DeployContext.PackageStoreData.ZenServerStore != null)

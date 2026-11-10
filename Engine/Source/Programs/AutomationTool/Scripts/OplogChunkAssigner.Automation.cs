@@ -117,6 +117,91 @@ namespace AutomationScripts.Oplog
 			return new FileReference($"{cookDir}/{ProjectFile.GetFileNameWithoutAnyExtensions()}/GameFeatureVersePaths.bin");
 		}
 
+		/// <summary>
+		/// Writes GameFeatureVersePaths.bin for a stage that does not run chunk assignment (no paks, e.g. zen loose file
+		/// streaming), using the assigner's standalone packaging map. Does not read the oplog.
+		/// </summary>
+		public static void WriteGameFeatureVersePathsFromStagingContext(ProjectParams Params, DeploymentContext SC, FileReference BinPath)
+		{
+			TargetReceipt? Receipt = SC.StageTargets.Count > 0 ? SC.StageTargets[0].Receipt : null;
+			if (Receipt == null)
+			{
+				Logger.LogInformation("Skipping GameFeatureVersePaths.bin: no stage target receipt");
+				return;
+			}
+
+			UnrealTargetPlatform TargetPlatform = SC.StageTargetPlatform.PlatformType;
+			(ChunkAssigner assigner, _, _) = CreateAssigner(
+				Params.RawProjectPath, TargetPlatform, Receipt, Params.ChunkAssigner, Params.ConfigOverrideParams);
+			assigner.WriteGameFeatureVersePaths(Receipt, TargetPlatform, jsonPath: null, binPath: BinPath);
+		}
+
+		private static (ChunkAssigner Assigner, ConfigHierarchy EngineIni, ConfigHierarchy GameIni) CreateAssigner(
+			FileReference ProjectFile,
+			UnrealTargetPlatform TargetPlatform,
+			TargetReceipt? Receipt,
+			string? chunkAssignerName,
+			IReadOnlyList<string>? configOverrides)
+		{
+			// ---- Initialize class registries ----
+			{
+				Dictionary<string, Type> classRegistry = BuildRegistry([typeof(OplogEntry), typeof(ChunkAssigner)]);
+				OplogEntry.s_registry = classRegistry;
+				ChunkAssigner.s_registry = classRegistry;
+			}
+
+			// ---- Select chunk assigner ----
+			// Apply any -ini: config overrides the caller forwarded (e.g. ContentWorker forwards its per-plugin
+			// EnableIAS switch) so the assigner's Configure() can read them from the config hierarchy.
+			string[]? CustomConfigArgs = (configOverrides != null && configOverrides.Count > 0) ? configOverrides.ToArray() : null;
+			ConfigHierarchy ReadConfig(ConfigHierarchyType Type) => ConfigCache.ReadHierarchy(
+				Type,
+				ProjectFile.Directory,
+				TargetPlatform,
+				customArgs: CustomConfigArgs,
+				includePluginsForTargetType: Receipt?.TargetType);
+			ConfigHierarchy engineIni = ReadConfig(ConfigHierarchyType.Engine);
+			ConfigHierarchy gameIni = ReadConfig(ConfigHierarchyType.Game);
+
+			// ---- Create the chunk assigner ----
+			// The assigner is selected from the config as read so far (no assigner writes the ChunkAssigner key). Before it is
+			// configured, the config files it generates are deleted (ClearGeneratedIniFiles) and the config is read again, so
+			// it never reads an earlier run's output back as input.
+			(ConfigHierarchy EngineIni, ConfigHierarchy GameIni) ReadAssignerConfig(ChunkAssigner newAssigner)
+			{
+				if (newAssigner.ClearGeneratedIniFiles)
+				{
+					IReadOnlyList<FileReference> clearedFiles = newAssigner.DeleteGeneratedIniFiles(ProjectFile, TargetPlatform, Receipt);
+					foreach (FileReference clearedFile in clearedFiles)
+					{
+						Logger.LogInformation("OplogChunkAssigner: cleared generated config {File} before reading config", clearedFile);
+					}
+					if (clearedFiles.Count > 0)
+					{
+						ConfigCache.InvalidateCaches();
+						engineIni = ReadConfig(ConfigHierarchyType.Engine);
+						gameIni = ReadConfig(ConfigHierarchyType.Game);
+					}
+				}
+				return (engineIni, gameIni);
+			}
+
+			ChunkAssigner assigner;
+			if (!string.IsNullOrEmpty(chunkAssignerName))
+			{
+				assigner = ChunkAssigner.Create(chunkAssignerName);
+				(engineIni, gameIni) = ReadAssignerConfig(assigner);
+				assigner.Configure(ProjectFile, engineIni, gameIni);
+			}
+			else
+			{
+				assigner = ChunkAssigner.CreateFromConfig(ProjectFile, gameIni, ReadAssignerConfig);
+			}
+
+			ArgumentNullException.ThrowIfNull(assigner, "Invalid chunk assigner");
+			return (assigner, engineIni, gameIni);
+		}
+
 		private static void Run(
 			FileReference ProjectFile,
 			string SocketHostNameAndPort,
@@ -176,62 +261,8 @@ namespace AutomationScripts.Oplog
 				Logger.LogInformation("  Receipt:  (none - no stage targets)");
 			}
 
-			// ---- Initialize class registries ----
-			{
-				Dictionary<string, Type> classRegistry = BuildRegistry([typeof(OplogEntry), typeof(ChunkAssigner)]);
-				OplogEntry.s_registry = classRegistry;
-				ChunkAssigner.s_registry = classRegistry;
-			}
-
-			// ---- Select chunk assigner ----
-			// Apply any -ini: config overrides the caller forwarded (e.g. ContentWorker forwards its per-plugin
-			// EnableIAS switch) so the assigner's Configure() can read them from the config hierarchy.
-			string[]? CustomConfigArgs = (configOverrides != null && configOverrides.Count > 0) ? configOverrides.ToArray() : null;
-			ConfigHierarchy ReadConfig(ConfigHierarchyType Type) => ConfigCache.ReadHierarchy(
-				Type,
-				ProjectFile.Directory,
-				TargetPlatform,
-				customArgs: CustomConfigArgs,
-				includePluginsForTargetType: Receipt?.TargetType);
-			ConfigHierarchy engineIni = ReadConfig(ConfigHierarchyType.Engine);
-			ConfigHierarchy gameIni = ReadConfig(ConfigHierarchyType.Game);
-
-			// ---- Create the chunk assigner ----
-			// The assigner is selected from the config as read so far (no assigner writes the ChunkAssigner key). Before it is
-			// configured, the config files it generates are deleted (ClearGeneratedIniFiles) and the config is read again, so
-			// it never reads an earlier run's output back as input.
-			(ConfigHierarchy EngineIni, ConfigHierarchy GameIni) ReadAssignerConfig(ChunkAssigner newAssigner)
-			{
-				if (newAssigner.ClearGeneratedIniFiles)
-				{
-					IReadOnlyList<FileReference> clearedFiles = newAssigner.DeleteGeneratedIniFiles(ProjectFile, TargetPlatform, Receipt);
-					foreach (FileReference clearedFile in clearedFiles)
-					{
-						Logger.LogInformation("OplogChunkAssigner: cleared generated config {File} before reading config", clearedFile);
-					}
-					if (clearedFiles.Count > 0)
-					{
-						ConfigCache.InvalidateCaches();
-						engineIni = ReadConfig(ConfigHierarchyType.Engine);
-						gameIni = ReadConfig(ConfigHierarchyType.Game);
-					}
-				}
-				return (engineIni, gameIni);
-			}
-
-			ChunkAssigner assigner;
-			if (!string.IsNullOrEmpty(chunkAssignerName))
-			{
-				assigner = ChunkAssigner.Create(chunkAssignerName);
-				(engineIni, gameIni) = ReadAssignerConfig(assigner);
-				assigner.Configure(ProjectFile, engineIni, gameIni);
-			}
-			else
-			{
-				assigner = ChunkAssigner.CreateFromConfig(ProjectFile, gameIni, ReadAssignerConfig);
-			}
-
-			ArgumentNullException.ThrowIfNull(assigner, "Invalid chunk assigner");
+			(ChunkAssigner assigner, ConfigHierarchy engineIni, ConfigHierarchy gameIni) = CreateAssigner(
+				ProjectFile, TargetPlatform, Receipt, chunkAssignerName, configOverrides);
 
 			// ---- Read oplog entries from Zen server ----
 			var reader = new OplogReader(SocketHostNameAndPort, HttpHostNameAndPort, projectId, oplogId, gameIni);
