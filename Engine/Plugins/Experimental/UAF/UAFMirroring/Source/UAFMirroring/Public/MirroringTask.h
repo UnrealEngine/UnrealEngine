@@ -73,16 +73,16 @@ namespace UE::UAF
 	 */
 	struct FMirroringTraitCache
 	{
-		// Cached mirror indices map (invalidated on skeletal mesh or mirror data table change)
+		// Cached mirror indices map (invalidated on skeletal mesh, mirror data table or reference pose serial number change).
 		TArray<FBoneIndexType> MeshBoneIndexToMirroredMeshBoneIndexMap;
-		
-		// Cached bind pose rotations (invalidated on skeletal mesh change)
+
+		// Cached bind pose rotations (invalidated on skeletal mesh change, or with the mirror indices map).
 		TArray<FQuat> MeshSpaceReferencePoseRotations;
 
-		// Cached bind pose rotation corrections (invalidated on skeletal mesh change)
+		// Cached bind pose rotation corrections (invalidated on skeletal mesh change, or with the mirror indices map).
 		TArray<FQuat> MeshSpaceReferenceRotationCorrections;
-		
-		// Cached mirror indices map but using FCompactPoseIndex (invalidated on skeletal mesh or mirror data table change)
+
+		// Cached mirror indices map but using FCompactPoseIndex (invalidated on skeletal mesh, mirror data table or reference pose serial number change).
 		TCustomBoneIndexArray<FCompactPoseBoneIndex, FCompactPoseBoneIndex> CompactPoseBoneIndexToMirroredCompactPoseBoneIndexMap;
 
 		// Skeletal mesh used to build this cache
@@ -91,21 +91,19 @@ namespace UE::UAF
 		// Mirror data table used to build this cache
 		TWeakObjectPtr<const UMirrorDataTable> MirrorTable = nullptr;
 
+		// Serial number of the reference pose used to build the mirror maps.
+		// It changes when the skeleton bone indices of the pose are updated.
+		uint32 ReferencePoseSerialNumber = 0;
+
 		/**
 		 * True if the cached mirror maps were generated using exactly these assets.
-		 * Any mismatch (different mesh/mirror table, size mismatch) means you must rebuild the mirror maps.
+		 * Any mismatch (different mesh, mirror table or reference pose serial number, size mismatch) means you must rebuild the mirror maps.
 		 */
 		bool AreMirrorMapsValid(const UE::UAF::FReferencePose& InReferencePose, const TWeakObjectPtr<const UMirrorDataTable>& InMirrorTable, bool bInShouldMirrorBones, bool bInShouldMirrorAttributes) const;
 
 		/**
-		 * True if the cached bind/reference-pose data matches this mesh.
-		 * Any mismatch (different mesh table, size mismatch)  means you must rebuild the reference-pose arrays.
-		 */
-		bool IsReferencePoseDataValid(const UE::UAF::FReferencePose& InReferencePose, bool bInShouldMirrorBones) const;
-
-		/**
 		 * True if the cache was generated using exactly these assets.
-		 * Any mismatch (different mesh/mirror table, size mismatch) means you must rebuild the cache.
+		 * Any mismatch (different mesh, mirror table or reference pose serial number, size mismatch) means you must rebuild the cache.
 		 */
 		bool IsValid(const UE::UAF::FReferencePose& InReferencePose, const TWeakObjectPtr<const UMirrorDataTable>& InMirrorTable, bool bInShouldMirrorBones, bool bInShouldMirrorAttributes) const;
 

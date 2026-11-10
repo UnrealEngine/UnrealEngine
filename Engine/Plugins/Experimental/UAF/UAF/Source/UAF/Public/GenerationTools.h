@@ -37,6 +37,16 @@ public:
 		, USkeletalMesh* SkeletalMesh
 		, UE::UAF::FReferencePose& OutAnimationReferencePose);
 
+	/**
+	 * Rebuilds in place the skeleton bone indices of a reference pose, after a skeleton hierarchy change.
+	 * Call it only when no other thread reads the pose.
+	 * Mesh bones that the skeleton does not have map to INVALID_BONE_INDEX, and the skeleton does not change.
+	 * Sets a new serial number, so the caches of the skeleton bone indices rebuild.
+	 * Returns false and leaves the pose unchanged if the pose has no skeleton or skeletal mesh, is not a fast path pose, has no LOD bone maps, or no longer matches its skeletal mesh.
+	 * The pose no longer matches its skeletal mesh when the mesh uses another skeleton, or when the mesh bones changed.
+	 */
+	static UE_API bool UpdateSkeletonBoneIndices(UE::UAF::FReferencePose& InOutReferencePose);
+
 	// Generates the full list of bones required by a LOD, based on the SkeletalRetrieve RequiredBones
 	// Compute ExcludedBones versus LOD0 and PreviousLOD
 	// Remove ExcludedBonesFromPrevLOD from BonesInAllLODS

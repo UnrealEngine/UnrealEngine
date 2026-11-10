@@ -42,12 +42,19 @@ namespace UE::UAF
 	            continue;
 	        }
 
-	        const int32 SourceSkeletonBoneIndex = SourcePoseToSkeletonBoneIndexMap[SourcePoseBoneIndex];
-	        const int32 TargetSkeletonBoneIndex = TargetPoseToSkeletonBoneIndexMap[TargetPoseBoneIndex];
-	        if (SourceSkeletonBoneIndex == INDEX_NONE || TargetSkeletonBoneIndex == INDEX_NONE)
+	        // The maps hold FBoneIndexType values, so a bone that a skeleton does not have reads as INVALID_BONE_INDEX, not INDEX_NONE.
+	        // A pair holds a source skeleton bone index, so skip a bone that the source skeleton does not have.
+	        const FBoneIndexType SourcePoseSkeletonBoneIndex = SourcePoseToSkeletonBoneIndexMap[SourcePoseBoneIndex];
+	        if (SourcePoseSkeletonBoneIndex == INVALID_BONE_INDEX)
 	        {
 		        continue;
 	        }
+
+	        // A pair does not need the target skeleton bone, so keep a bone that the target skeleton does not have.
+	        // The source skeleton can still give the bone a retarget mode.
+	        const FBoneIndexType TargetPoseSkeletonBoneIndex = TargetPoseToSkeletonBoneIndexMap[TargetPoseBoneIndex];
+	        const int32 SourceSkeletonBoneIndex = SourcePoseSkeletonBoneIndex;
+	        const int32 TargetSkeletonBoneIndex = (TargetPoseSkeletonBoneIndex != INVALID_BONE_INDEX) ? TargetPoseSkeletonBoneIndex : INDEX_NONE;
 
 	    	const EBoneTranslationRetargetingMode::Type Mode = FAnimationRuntime::GetBoneTranslationRetargetingMode(
 				bUseSourceRetargetModes,
@@ -130,7 +137,8 @@ namespace UE::UAF
 			for (int32 LODBoneIndex = bIsFirstRootTransform ? 1 : 0; LODBoneIndex < NumLODBones; ++LODBoneIndex)
 			{
 				const int32 TargetSkeletonBoneIndex = PoseToSkeletonBoneIndexMap[LODBoneIndex];
-				if (TargetSkeletonBoneIndex == INDEX_NONE)
+				// The map holds FBoneIndexType values, so a bone that the skeleton does not have reads as INVALID_BONE_INDEX, not INDEX_NONE.
+				if (TargetSkeletonBoneIndex == INVALID_BONE_INDEX)
 				{
 					continue;
 				}
@@ -162,7 +170,8 @@ namespace UE::UAF
 			for (int32 LODBoneIndex = bIsFirstRootTransform ? 1 : 0; LODBoneIndex < NumLODBones; ++LODBoneIndex)
 			{
 				const int32 TargetSkeletonBoneIndex = PoseToSkeletonBoneIndexMap[LODBoneIndex];
-				if (TargetSkeletonBoneIndex == INDEX_NONE)
+				// The map holds FBoneIndexType values, so a bone that the skeleton does not have reads as INVALID_BONE_INDEX, not INDEX_NONE.
+				if (TargetSkeletonBoneIndex == INVALID_BONE_INDEX)
 				{
 					continue;
 				}

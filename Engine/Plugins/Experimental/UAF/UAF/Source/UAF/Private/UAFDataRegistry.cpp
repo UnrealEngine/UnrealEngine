@@ -13,6 +13,13 @@
 #include "BoneContainer.h"
 #include "AssetRegistry/AssetData.h"
 
+#if WITH_EDITOR
+#include "Animation/Skeleton.h"
+#include "Async/SharedLock.h"
+#include "Async/UniqueLock.h"
+#include "EngineLogs.h"
+#endif
+
 namespace // Private
 {
 
@@ -22,6 +29,23 @@ FDelegateHandle PostGarbageCollectHandle;
 FDelegateHandle DataRegistryPreExitHandle;
 
 static TAutoConsoleVariable<float> CVar_GCCleanupTimeBudget(TEXT("a.AnimNext.GCCleanupTimeBudget"), 100.0f / (1000.0f * 1000.0f), TEXT("Amount of time in seconds that we can use when reclaiming memory post-GC"));
+
+#if WITH_EDITOR
+// Combines the GUIDs that a skeleton regenerates at each hierarchy change.
+// A virtual bone edit regenerates only the virtual bone GUID.
+// RegisterReferencePose calls this on a worker thread too, and a hierarchy change on the game thread writes the GUIDs with no synchronization.
+// The generation reads the skeleton with no synchronization too, so this read adds no new requirement.
+// A torn GUID matches neither the old GUID nor the new GUID, so the result is one extra update of the pose.
+FGuid GetSkeletonHierarchyGuid(const USkeleton* Skeleton)
+{
+	return Skeleton != nullptr ? FGuid::Combine(Skeleton->GetGuid(), Skeleton->GetVirtualBoneGuid()) : FGuid();
+}
+
+FGuid GetSkeletonHierarchyGuid(const USkeletalMesh* SkeletalMesh)
+{
+	return SkeletalMesh != nullptr ? GetSkeletonHierarchyGuid(SkeletalMesh->GetSkeleton()) : FGuid();
+}
+#endif
 
 } // end namespace
 
@@ -95,6 +119,38 @@ FDataRegistry* FDataRegistry::Get()
 
 	// Clean up stale entries in the remap pose data pool (game thread instance)
 	FRemapPoseDataPool::Get().GarbageCollect();
+
+#if WITH_EDITOR
+	// Remove the collected skeletons, so the skeleton containers do not grow over an editor session.
+	if (GAnimationDataRegistry)
+	{
+		UE::TUniqueLock Lock(GAnimationDataRegistry->TrackedReferencePosesLock);
+
+		for (auto It = GAnimationDataRegistry->SubscribedSkeletons.CreateIterator(); It; ++It)
+		{
+			if (It.Key().ResolveObjectPtr() == nullptr)
+			{
+				It.RemoveCurrent();
+			}
+		}
+
+		for (auto It = GAnimationDataRegistry->SkeletonsPendingUpdate.CreateIterator(); It; ++It)
+		{
+			if (It->ResolveObjectPtr() == nullptr)
+			{
+				It.RemoveCurrent();
+			}
+		}
+
+		for (auto It = GAnimationDataRegistry->SkeletonsPendingSubscription.CreateIterator(); It; ++It)
+		{
+			if (It->ResolveObjectPtr() == nullptr)
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+#endif
 
 	// Compact the registry on GC
 	if (GAnimationDataRegistry)
@@ -223,7 +279,13 @@ FDataHandle FDataRegistry::RegisterReferencePose(USkeletalMeshComponent* Skeleta
 
 	FAnimNextReferencePose& AnimationReferencePose = Handle.GetRef<FAnimNextReferencePose>();
 
-	FGenerationTools::GenerateReferencePose(SkeletalMeshComponent, SkeletalMeshComponent->GetSkeletalMeshAsset(), AnimationReferencePose);
+	USkeletalMesh* SkeletalMesh = SkeletalMeshComponent->GetSkeletalMeshAsset();
+
+#if WITH_EDITOR
+	const FGuid SkeletonHierarchyGuid = GetSkeletonHierarchyGuid(SkeletalMesh);
+#endif
+
+	FGenerationTools::GenerateReferencePose(SkeletalMeshComponent, SkeletalMesh, AnimationReferencePose);
 
 	// register even if it fails to generate (register an empty ref pose)
 
@@ -246,6 +308,10 @@ FDataHandle FDataRegistry::RegisterReferencePose(USkeletalMeshComponent* Skeleta
 		SkeletalMeshComponentReferencePoses.AddByHash(KeyHash, Key, FReferencePoseData(Handle, DelegateHandle));
 	}
 
+#if WITH_EDITOR
+	TrackReferencePose(AnimationReferencePose, SkeletonHierarchyGuid);
+#endif
+
 	return Handle;
 }
 
@@ -254,6 +320,10 @@ FDataHandle FDataRegistry::RegisterReferencePose(USkeletalMesh* SkeletalMesh)
 	FDataHandle Handle = AllocateData<FAnimNextReferencePose>(1);
 
 	FAnimNextReferencePose& AnimationReferencePose = Handle.GetRef<FAnimNextReferencePose>();
+
+#if WITH_EDITOR
+	const FGuid SkeletonHierarchyGuid = GetSkeletonHierarchyGuid(SkeletalMesh);
+#endif
 
 	FGenerationTools::GenerateReferencePose(nullptr, SkeletalMesh, AnimationReferencePose);
 
@@ -274,6 +344,10 @@ FDataHandle FDataRegistry::RegisterReferencePose(USkeletalMesh* SkeletalMesh)
 		
 		SkeletalMeshReferencePoses.AddByHash(KeyHash, Key, FReferencePoseData(Handle, FDelegateHandle()));
 	}
+
+#if WITH_EDITOR
+	TrackReferencePose(AnimationReferencePose, SkeletonHierarchyGuid);
+#endif
 
 	return Handle;
 }
@@ -380,6 +454,14 @@ FDataHandle FDataRegistry::GetRegisteredData(const FName& Id) const
 
 void FDataRegistry::FreeAllocatedBlock(Private::FAllocatedBlock* AllocatedBlock)
 {
+#if WITH_EDITOR
+	// Stop tracking before the registry destroys the pose, so that an update in progress finishes before the memory goes away.
+	if (AllocatedBlock != nullptr && AllocatedBlock->Memory != nullptr && AllocatedBlock->Type == FAnimNextParamType::GetType<FAnimNextReferencePose>())
+	{
+		UntrackReferencePose(static_cast<FAnimNextReferencePose*>(AllocatedBlock->Memory));
+	}
+#endif
+
 	FRWScopeLock ScopedAllocatedBlocksLock(AllocatedBlocksLock, SLT_Write);
 
 	if (ensure(AllocatedBlock != nullptr && AllocatedBlocks.Find(AllocatedBlock)))
@@ -409,7 +491,7 @@ void FDataRegistry::FreeAllocatedBlock(Private::FAllocatedBlock* AllocatedBlock)
 	}
 }
 
-// Remove any ReferencePoses and unregister all the SkeletalMeshComponent delegates (if any still alive)
+// Removes all reference poses, and unregisters the live SkeletalMeshComponent and USkeleton delegates.
 void FDataRegistry::ReleaseReferencePoseData()
 {
 	{
@@ -432,6 +514,238 @@ void FDataRegistry::ReleaseReferencePoseData()
 		FRWScopeLock Lock(SkeletalMeshReferencePosesLock, SLT_Write);
 		SkeletalMeshReferencePoses.Empty();
 	}
+
+#if WITH_EDITOR
+	UnregisterSkeletonDelegates();
+#endif
 }
+
+#if WITH_EDITOR
+void FDataRegistry::TrackReferencePose(FAnimNextReferencePose& ReferencePose, const FGuid& SkeletonHierarchyGuid)
+{
+	// The skeleton is null when the generation failed.
+	const USkeleton* Skeleton = ReferencePose.Skeleton.Get();
+	if (Skeleton == nullptr)
+	{
+		return;
+	}
+
+	const TObjectKey<USkeleton> SkeletonKey(Skeleton);
+
+	UE::TUniqueLock Lock(TrackedReferencePosesLock);
+	TrackedReferencePoses.Add(&ReferencePose);
+
+	if (const FGuid* SubscribedSkeletonHierarchyGuid = SubscribedSkeletons.Find(SkeletonKey))
+	{
+		// The stored GUID is the last GUID that the handler or the update saw.
+		// A different GUID shows a hierarchy change after the generation read the skeleton.
+		// The update for that change can run before this pose is tracked, so mark the skeleton again.
+		if (*SubscribedSkeletonHierarchyGuid != SkeletonHierarchyGuid)
+		{
+			SkeletonsPendingUpdate.Add(SkeletonKey);
+		}
+	}
+	else
+	{
+		// A worker thread that registers the delegate waits for a broadcast in progress on the game thread.
+		// So only UpdateReferencePosesOfChangedSkeletons registers the delegate, on the game thread.
+		// The stored GUID is the GUID before the generation, so the update finds a hierarchy change that occurs before the delegate exists.
+		SubscribedSkeletons.Add(SkeletonKey, SkeletonHierarchyGuid);
+		SkeletonsPendingSubscription.Add(SkeletonKey);
+	}
+}
+
+void FDataRegistry::RemoveReferencePosesFromCaches(TConstArrayView<const FAnimNextReferencePose*> ReferencePoses)
+{
+	if (ReferencePoses.IsEmpty())
+	{
+		return;
+	}
+
+	// Another thread can free a pose before this call, and a new pose can take its address.
+	// The new pose then leaves the cache too, and the next request generates it again.
+	{
+		FRWScopeLock Lock(SkeletalMeshComponentReferencePosesLock, SLT_Write);
+
+		for (auto It = SkeletalMeshComponentReferencePoses.CreateIterator(); It; ++It)
+		{
+			if (ReferencePoses.Contains(It.Value().AnimationDataHandle.GetPtr<FAnimNextReferencePose>()))
+			{
+				if (USkeletalMeshComponent* SkeletalMeshComponent = It.Key().ResolveObjectPtr())
+				{
+					SkeletalMeshComponent->UnregisterOnLODRequiredBonesUpdate_Member(It.Value().DelegateHandle);
+				}
+				It.RemoveCurrent();
+			}
+		}
+	}
+
+	{
+		FRWScopeLock Lock(SkeletalMeshReferencePosesLock, SLT_Write);
+
+		for (auto It = SkeletalMeshReferencePoses.CreateIterator(); It; ++It)
+		{
+			if (ReferencePoses.Contains(It.Value().AnimationDataHandle.GetPtr<FAnimNextReferencePose>()))
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+}
+
+void FDataRegistry::RegisterSkeletonDelegate(USkeleton& Skeleton)
+{
+	check(IsInGameThread());
+
+	// Unregister first, so that the delegates of this registry do not accumulate on the skeleton.
+	Skeleton.UnregisterOnSkeletonHierarchyChanged(this);
+	Skeleton.RegisterOnSkeletonHierarchyChanged(USkeleton::FOnSkeletonHierarchyChanged::CreateRaw(this, &FDataRegistry::OnSkeletonHierarchyChanged, TObjectKey<USkeleton>(&Skeleton)));
+}
+
+void FDataRegistry::UntrackReferencePose(FAnimNextReferencePose* ReferencePose)
+{
+	UE::TUniqueLock Lock(TrackedReferencePosesLock);
+	TrackedReferencePoses.Remove(ReferencePose);
+}
+
+void FDataRegistry::OnSkeletonHierarchyChanged(TObjectKey<USkeleton> SkeletonKey)
+{
+	// The skeleton regenerates its GUIDs before it broadcasts.
+	// Store the new GUID, so that UpdateReferencePosesOfChangedSkeletons does not register the delegate again for this change.
+	const FGuid SkeletonHierarchyGuid = GetSkeletonHierarchyGuid(SkeletonKey.ResolveObjectPtr());
+
+	// Systems can read the reference poses now, on any thread.
+	// Defer the update to a point where nothing reads them.
+	UE::TUniqueLock Lock(TrackedReferencePosesLock);
+	SkeletonsPendingUpdate.Add(SkeletonKey);
+
+	if (FGuid* SubscribedSkeletonHierarchyGuid = SubscribedSkeletons.Find(SkeletonKey))
+	{
+		*SubscribedSkeletonHierarchyGuid = SkeletonHierarchyGuid;
+	}
+}
+
+void FDataRegistry::UpdateReferencePosesOfChangedSkeletons()
+{
+	check(IsInGameThread());
+
+	TArray<const FAnimNextReferencePose*> MismatchedReferencePoses;
+	TArray<USkeleton*> SkeletonsToRegister;
+
+	{
+		UE::TUniqueLock Lock(TrackedReferencePosesLock);
+
+		// An import can reconstruct a skeleton in place.
+		// The new skeleton keeps the object key, but it does not have the delegate, so its hierarchy changes reach no handler.
+		// The skeleton regenerates its GUIDs at each hierarchy change, so a GUID that differs from the stored GUID shows a change that the handler did not see.
+		for (TPair<TObjectKey<USkeleton>, FGuid>& SubscribedSkeleton : SubscribedSkeletons)
+		{
+			USkeleton* Skeleton = SubscribedSkeleton.Key.ResolveObjectPtr();
+			if (Skeleton == nullptr)
+			{
+				continue;
+			}
+
+			// A skeleton that a worker thread tracked first still needs the delegate.
+			bool bRegisterDelegate = SkeletonsPendingSubscription.Contains(SubscribedSkeleton.Key);
+
+			const FGuid SkeletonHierarchyGuid = GetSkeletonHierarchyGuid(Skeleton);
+			if (SkeletonHierarchyGuid != SubscribedSkeleton.Value)
+			{
+				SubscribedSkeleton.Value = SkeletonHierarchyGuid;
+				SkeletonsPendingUpdate.Add(SubscribedSkeleton.Key);
+				bRegisterDelegate = true;
+			}
+
+			if (bRegisterDelegate)
+			{
+				SkeletonsToRegister.Add(Skeleton);
+			}
+		}
+
+		SkeletonsPendingSubscription.Reset();
+
+		if (!SkeletonsPendingUpdate.IsEmpty())
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FDataRegistry::UpdateReferencePosesOfChangedSkeletons);
+
+			// Hold the lock during the update, so that no pose is freed during the write.
+			for (FAnimNextReferencePose* ReferencePose : TrackedReferencePoses)
+			{
+				const USkeleton* Skeleton = ReferencePose->Skeleton.Get();
+				if (Skeleton == nullptr || !SkeletonsPendingUpdate.Contains(TObjectKey<USkeleton>(Skeleton)))
+				{
+					continue;
+				}
+
+				const USkeletalMesh* SkeletalMesh = ReferencePose->SkeletalMesh.Get();
+				if (SkeletalMesh == nullptr)
+				{
+					// The mesh is gone, so no new request uses this pose.
+					continue;
+				}
+
+				// A tracked pose has a skeleton, a mesh and LOD bone maps, so a failed update means that the pose no longer matches the mesh bones.
+				if (!FGenerationTools::UpdateSkeletonBoneIndices(*ReferencePose))
+				{
+					UE_LOGF(LogAnimation, Warning, "The UAF reference pose no longer matches the bones of SkeletalMesh %ls, so it keeps its old skeleton bone indices. The next request for the pose generates a new pose.", *SkeletalMesh->GetPathName());
+					MismatchedReferencePoses.Add(ReferencePose);
+				}
+			}
+
+			SkeletonsPendingUpdate.Reset();
+		}
+	}
+
+	// The skeleton pointers stay valid, because the garbage collector runs on the game thread.
+	// No broadcast can occur between the reset of SkeletonsPendingSubscription and the registration, because the skeletons broadcast on the game thread.
+	for (USkeleton* Skeleton : SkeletonsToRegister)
+	{
+		RegisterSkeletonDelegate(*Skeleton);
+	}
+
+	// Remove the poses outside of TrackedReferencePosesLock, because a removal can free a pose, and FreeAllocatedBlock takes that lock.
+	RemoveReferencePosesFromCaches(MismatchedReferencePoses);
+}
+
+int32 FDataRegistry::GetNumTrackedReferencePoses() const
+{
+	UE::TSharedLock Lock(TrackedReferencePosesLock);
+	return TrackedReferencePoses.Num();
+}
+
+int32 FDataRegistry::GetNumSubscribedSkeletons() const
+{
+	UE::TSharedLock Lock(TrackedReferencePosesLock);
+	return SubscribedSkeletons.Num();
+}
+
+void FDataRegistry::UnregisterSkeletonDelegates()
+{
+	TArray<TObjectKey<USkeleton>> Skeletons;
+
+	{
+		UE::TUniqueLock Lock(TrackedReferencePosesLock);
+		SubscribedSkeletons.GenerateKeyArray(Skeletons);
+		SubscribedSkeletons.Reset();
+		SkeletonsPendingSubscription.Reset();
+		SkeletonsPendingUpdate.Reset();
+		TrackedReferencePoses.Reset();
+	}
+
+	if (!UObjectInitialized())
+	{
+		return;
+	}
+
+	for (const TObjectKey<USkeleton>& SkeletonKey : Skeletons)
+	{
+		if (USkeleton* Skeleton = SkeletonKey.ResolveObjectPtr())
+		{
+			Skeleton->UnregisterOnSkeletonHierarchyChanged(this);
+		}
+	}
+}
+#endif // WITH_EDITOR
 
 } // end namespace UE::UAF

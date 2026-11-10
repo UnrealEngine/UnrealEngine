@@ -180,9 +180,10 @@ namespace UE::UAF
 
 	bool FPoseValueBundleRetargetData::IsBuiltFor(const FReferencePose& InSourceRefPose, const FNamedSetSchema& InTargetNamedSet) const
 	{
-		// The mesh weak pointer guards against a reference pose being re-initialized in place at the same address
+		// The mesh weak pointer and the serial number guard against a reference pose that is re-initialized or updated in place at the same address.
 		return SourceId == &InSourceRefPose
 			&& SourceMesh == InSourceRefPose.SkeletalMesh
+			&& SourceRefPoseSerialNumber == InSourceRefPose.GetSerialNumber()
 			&& TargetNamedSet == &InTargetNamedSet;
 	}
 
@@ -201,6 +202,7 @@ namespace UE::UAF
 		OrientAndScaleEntries.Reset();
 		SourceId = nullptr;
 		SourceMesh = nullptr;
+		SourceRefPoseSerialNumber = 0;
 		TargetNamedSet = nullptr;
 	}
 
@@ -212,6 +214,7 @@ namespace UE::UAF
 		OutData.Reset();
 		OutData.SourceId = &SourceRefPose;
 		OutData.SourceMesh = SourceRefPose.SkeletalMesh;
+		OutData.SourceRefPoseSerialNumber = SourceRefPose.GetSerialNumber();
 		OutData.TargetNamedSet = &TargetNamedSet;
 
 		const FTypedSetSchema* BoneSet = TargetNamedSet.FindTypedSet<FBoneTransformAnimationAttribute>();
