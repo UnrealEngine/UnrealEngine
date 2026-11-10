@@ -3204,6 +3204,8 @@ void USmartObjectSubsystem::InitializeRuntime()
 		RenderingActor->MarkComponentsRenderStateDirty();
 	}
 #endif // UE_ENABLE_DEBUG_DRAWING
+
+	OnRuntimeInitialized.Broadcast();
 }
 
 void USmartObjectSubsystem::CleanupRuntime()

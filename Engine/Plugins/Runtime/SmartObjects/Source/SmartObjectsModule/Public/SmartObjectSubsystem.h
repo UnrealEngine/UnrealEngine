@@ -973,6 +973,12 @@ public:
 	 */
 	SMARTOBJECTSMODULE_API void UnregisterSlotInvalidationCallback(const FSmartObjectClaimHandle& ClaimHandle);
 
+	/** Returns true if all runtime functionality is ready to use, e.g. CreateSmartObject(). */
+	bool IsRuntimeInitialized() const
+	{
+		return bRuntimeInitialized;
+	}
+
 #if UE_ENABLE_DEBUG_DRAWING
 	SMARTOBJECTSMODULE_API void DebugDraw(FDebugRenderSceneProxy* DebugProxy) const;
 	void DebugDrawCanvas(UCanvas* Canvas, APlayerController* PlayerController) const
@@ -998,6 +1004,8 @@ public:
 		return RegisteredCollections;
 	}
 #endif // WITH_EDITORONLY_DATA
+
+	FSimpleMulticastDelegate OnRuntimeInitialized;
 
 #if WITH_EDITOR
 	mutable FOnMainCollectionEvent OnMainCollectionChanged;
