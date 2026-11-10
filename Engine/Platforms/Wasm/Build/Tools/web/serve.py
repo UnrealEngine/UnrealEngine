@@ -36,7 +36,8 @@ Without the option the path is a 404 and the page stops posting.
 What it serves, and to whom (a phone on the LAN reaches it too):
 - Only files under --root after following links; never a dotfile, a dot-folder or a raw .br file, as named or through a link
   (a .br goes out only as a file's Content-Encoding: br), and never the --log-json file. In a stage (wasm-manifest.json
-  or wasm-cache.json at the root) only the root's files and the files the root's .json lists name are served;
+  or wasm-cache.json at the root) only the page's own root files (its scripts, page, icons, lists, _headers, NOTICES.txt,
+  UECommandLine.txt) and the files the root's .json lists name are served;
   --serve-any-file serves every other file under the root too (development).
 - Only requests whose Host is an IP address, localhost, this computer's name or an --allow-host name: a page on another site
   whose name a DNS rebinding points at this server is refused. __ue/session and __ue/hold also refuse an Origin other than
@@ -85,6 +86,10 @@ MIME = {
     ".txt": "text/plain; charset=utf-8",
 }
 NO_CACHE_NAMES = {"index.html", "wasm-manifest.json"}
+# A stage root's own files that no .json lists: the page (Build/Template), its lists and the staged text files. Any other
+# root file (a log, notes, a backup, an archive) is not served in a stage; --serve-any-file serves it
+PAGE_ROOT_SUFFIXES = (".html", ".js", ".mjs", ".json", ".css", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico", ".webmanifest", ".wasm", ".woff2")
+PAGE_ROOT_NAMES = {"_headers", "NOTICES.txt", "UECommandLine.txt"}
 _RANGE = re.compile(r"^bytes=(\d*)-(\d*)$")
 # The named profiles: (Mbit/s, round trip ms). 50mbit is the plan's reference profile (B1); 10mbit a slow connection.
 # 300mbit: the timing target (about the US average connection), 20 ms round trip
@@ -280,7 +285,7 @@ def _stage_listed(root: str, skip: str | None = None) -> set[str] | None:
         try:
             with open(os.path.join(root, name), encoding="utf-8") as handle:
                 walk(json.load(handle))
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):   # a list nested past the parser's depth lists nothing
             continue
     return listed
 
@@ -411,7 +416,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _servable(self, local: Path) -> bool:
         """_body_allowed; no dot segment in the request, and not a raw .br (any case, as named or after links); in a stage,
-        a root file or one its .json lists name (unless --serve-any-file)"""
+        one of the page's root files or a file its .json lists name (unless --serve-any-file)"""
         if not self._body_allowed(local):
             return False
         # the path as requested (a link inside the root keeps its own name); containment was checked above
@@ -421,10 +426,13 @@ class Handler(SimpleHTTPRequestHandler):
             return False
         if local.name.lower().endswith(".br") or os.path.realpath(local).lower().endswith(".br"):
             return False
-        if Handler.serve_any_file or "/" not in relative:
+        if Handler.serve_any_file:
             return True
         listed = self._listed()
-        return listed is None or relative in listed
+        if listed is None or relative in listed:
+            return True
+        # a stage's root: the page's own files (a stray notes.log, a backup or an archive there is not the stage's)
+        return "/" not in relative and (relative in PAGE_ROOT_NAMES or relative.lower().endswith(PAGE_ROOT_SUFFIXES))
 
     def _resolve(self) -> Path | None:
         local = Path(self.translate_path(self.path))
@@ -460,6 +468,16 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_response(HTTPStatus.NO_CONTENT if held else HTTPStatus.SERVICE_UNAVAILABLE)
             self.send_header("Content-Length", "0")
             self.end_headers()
+            return
+        if self.path.split("?")[0] == "/__ue/strict":
+            # a second launch reuses only a server in its own mode (_serves_same_stage): 204 refuses unlisted root files,
+            # 200 "any" is --serve-any-file. A server from before this endpoint answers 404, and is reused by neither
+            body = b"any" if Handler.serve_any_file else b""
+            self.send_response(HTTPStatus.OK if Handler.serve_any_file else HTTPStatus.NO_CONTENT)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            if body:
+                self.wfile.write(body)
             return
         if self.path.split("?")[0] == "/__ue/inflight":
             self._in_flight()
@@ -774,15 +792,33 @@ def _serves_same_stage(bind: str, port: int, root: str, skip: str | None = None)
     import urllib.parse
     deadline = time.monotonic() + 10.0
     host = "127.0.0.1" if bind in ("0.0.0.0", "") else bind
+    listed = _stage_listed(root, skip) or set()   # a root file a root .json lists is answered too (any file with --serve-any-file)
     try:
-        # the files a server of this stage answers: not .br files (Content-Encoding only) and not dotfiles (never served)
-        names = sorted(entry.name for entry in os.scandir(root)
-                       if entry.is_file() and not entry.name.lower().endswith(".br") and not entry.name.startswith(".")
-                       and not (skip and os.path.realpath(entry.path) == skip))
+        # the stage's root files, not .br files (Content-Encoding only), not dotfiles; of those, the ones a server of this
+        # stage answers (the page's root files and the listed ones) and the ones it refuses
+        candidates = [entry.name for entry in os.scandir(root)
+                      if entry.is_file() and not entry.name.lower().endswith(".br") and not entry.name.startswith(".")
+                      and not (skip and os.path.realpath(entry.path) == skip)]
     except OSError:
         return False
+    served = lambda name: (Handler.serve_any_file or name in PAGE_ROOT_NAMES or name.lower().endswith(PAGE_ROOT_SUFFIXES)
+                           or name in listed)
+    names = sorted(name for name in candidates if served(name))
+    refused = sorted(name for name in candidates if not served(name))
     if "wasm-cache.json" not in names:
         return False
+    # reuse only a server in this launch's mode: a --serve-any-file server answers files a strict launch refuses, and a strict
+    # one refuses files a --serve-any-file launch serves. 204: strict; 200 "any": --serve-any-file; anything else (404 from a
+    # server before the endpoint, no answer): no reuse
+    answer = http_get(f"http://{host}:{port}/__ue/strict", deadline - time.monotonic(), 1 << 16)
+    if answer != ((HTTPStatus.OK, b"any") if Handler.serve_any_file else (HTTPStatus.NO_CONTENT, b"")):
+        return False
+    # a strict server lists root files from its own root's .json files: the root files this stage refuses must be refused there
+    # too, or the server would hand this page files its own stage keeps back
+    for name in refused:
+        answer = http_get(f"http://{host}:{port}/{urllib.parse.quote(name)}", deadline - time.monotonic(), 1 << 16)
+        if answer is None or answer[0] != HTTPStatus.NOT_FOUND:
+            return False
     for name in names:
         try:
             with open(os.path.join(root, name), "rb") as handle:
