@@ -1381,7 +1381,7 @@ FScreenPassTexture AddSDRSceneToHDRPass(FRDGBuilder& GraphBuilder, const FViewIn
 	PassParameters->SvPositionToInputTextureUV = (
 		FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
 		FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Inputs.SceneColor), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV));
-	PassParameters->PaperWhiteNits = FMath::Min(View.Family->RenderTarget->GetHDRPaperWhiteInNits(), GetOutputMaxLuminance(*View.Family, true));
+	PassParameters->PaperWhiteNits = FMath::Min(View.Family->RenderTargetHDRPaperWhiteInNits, GetOutputMaxLuminance(*View.Family, true));
 	PassParameters->OutputGamut = static_cast<uint32>(View.Family->RenderTarget->GetDisplayColorGamut());
 	PassParameters->bOutputScRGB = View.Family->RenderTarget->GetDisplayOutputFormat() == EDisplayOutputFormat::HDR_scRGB ? 1 : 0;
 	PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();

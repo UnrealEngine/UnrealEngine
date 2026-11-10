@@ -2391,8 +2391,9 @@ public:
 	/** Indicates the purpose of the rendering of this viewfamily, e.g. "HitProxy". Default is none. */
 	FName RenderContext;
 
-	/** Snapshot to avoid render-thread reads of mutable viewport state. */
+	/** Snapshots to avoid render-thread reads of mutable viewport state. */
 	float RenderTargetMaximumLuminanceInNits;
+	float RenderTargetHDRPaperWhiteInNits;
 
 	/** The scene being viewed. */
 	FSceneInterface* Scene;

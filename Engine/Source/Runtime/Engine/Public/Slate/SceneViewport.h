@@ -23,6 +23,7 @@ class FSlateWindowElementList;
 class FViewportClient;
 class SDebugCanvas;
 class SWindow;
+struct FHDRMetaData;
 
 /** Called in FSceneViewport::ResizeFrame after ResizeViewport*/
 DECLARE_DELEGATE_OneParam( FOnSceneViewportResize, FVector2D );
@@ -390,8 +391,9 @@ private:
 	/** @return Returns true if the viewport needs permanent capture. */
 	ENGINE_API bool IsInPermanentCapture();
 
-	/** Keeps HDR luminance current when Slate invalidation skips Paint(). */
+	/** Keeps HDR luminance and paper white current when Slate invalidation skips Paint(). */
 	void RefreshHDRLuminance();
+	void UpdateHDRLuminance(const FHDRMetaData& HDRMetaData);
 
 private:
 	/** An intermediate reply state that is reset whenever an input event is generated */
@@ -459,6 +461,8 @@ private:
 	bool bCursorHiddenDueToCapture;
 	/** Whether or not the viewport is in HDR */
 	bool bHDRViewport;
+	/** Whether an HDR luminance or paper white change still needs a redraw request */
+	bool bHDRRedrawPending = false;
 	/** Position the cursor was at when we hid it due to capture, so we can put it back afterwards */
 	FIntPoint MousePosBeforeHiddenDueToCapture;
 	/** Dimensions of RenderTarget texture. */

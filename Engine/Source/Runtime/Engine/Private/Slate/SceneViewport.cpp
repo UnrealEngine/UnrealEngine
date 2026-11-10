@@ -586,15 +586,12 @@ TUniquePtr<UE::Slate::FPaintScope> FSceneViewport::Paint(const FGeometry& Allott
 			// if we manage to get data for the window, we can ignore the global toggle IsHDREnabled since HDRGetMetaData will take both the global flag and the monitor properties
 			bHDRStale = DisplayOutputFormat != OutHDRMetaData.DisplayOutputFormat;
 			bHDRStale |= DisplayColorGamut != OutHDRMetaData.DisplayColorGamut;
-			bHDRStale |= HDRPaperWhiteInNits != OutHDRMetaData.HDRPaperWhiteInNits;
 			bHDRStale |= LimitingColorSpace != OutHDRMetaData.LimitingColorSpace;
 			bHDRStale |= bHDRViewport != OutHDRMetaData.bHDRSupported;
 			bHDRStale |= bHDRCompositeSeparateRenderTarget != ShouldUseSeparateRenderTargetForHDRComposite(OutHDRMetaData.bHDRSupported);
 
-			// Luminance changes don't require a viewport rebuild.
-			MinimumLuminanceInNits = OutHDRMetaData.MinimumLuminanceInNits;
-			MaximumLuminanceInNits = OutHDRMetaData.MaximumLuminanceInNits;
-			MaximumFullFrameLuminanceInNits = OutHDRMetaData.MaximumFullFrameLuminanceInNits;
+			// Luminance and paper white changes don't require a viewport rebuild.
+			UpdateHDRLuminance(OutHDRMetaData);
 		}
 
 		if (GetSizeXY() != DrawSize || bHDRStale)
@@ -2334,12 +2331,28 @@ void FSceneViewport::RefreshHDRLuminance()
 		Window->GetNativeWindow()->GetOSWindowHandle(),
 		IsStereoRenderingAllowed());
 
-	// Keep HDR luminance until Paint() rebuilds the viewport for SDR.
+	// Keep HDR luminance and paper white until Paint() rebuilds the viewport for SDR.
 	if (HDRMetaData.bHDRSupported)
+	{
+		UpdateHDRLuminance(HDRMetaData);
+	}
+}
+
+void FSceneViewport::UpdateHDRLuminance(const FHDRMetaData& HDRMetaData)
+{
+	const bool bLuminanceChanged = MinimumLuminanceInNits != HDRMetaData.MinimumLuminanceInNits
+		|| MaximumLuminanceInNits != HDRMetaData.MaximumLuminanceInNits
+		|| MaximumFullFrameLuminanceInNits != HDRMetaData.MaximumFullFrameLuminanceInNits
+		|| HDRPaperWhiteInNits != HDRMetaData.HDRPaperWhiteInNits;
+	if (bLuminanceChanged)
 	{
 		MinimumLuminanceInNits = HDRMetaData.MinimumLuminanceInNits;
 		MaximumLuminanceInNits = HDRMetaData.MaximumLuminanceInNits;
 		MaximumFullFrameLuminanceInNits = HDRMetaData.MaximumFullFrameLuminanceInNits;
+		HDRPaperWhiteInNits = HDRMetaData.HDRPaperWhiteInNits;
+		// Non-realtime viewports draw only on request, and a hit-proxy render can consume the change without drawing.
+		// Tick() requests the redraw because some viewport clients draw synchronously when asked.
+		bHDRRedrawPending = true;
 	}
 }
 
@@ -2450,6 +2463,12 @@ void FSceneViewport::Tick( const FGeometry& AllottedGeometry, double InCurrentTi
 {
 	UpdateCachedGeometry(AllottedGeometry);
 	ProcessInput( DeltaTime );
+
+	if (bHDRRedrawPending)
+	{
+		bHDRRedrawPending = false;
+		InvalidateDisplay();
+	}
 }
 
 void FSceneViewport::OnPlayWorldViewportSwapped( const FSceneViewport& OtherViewport )

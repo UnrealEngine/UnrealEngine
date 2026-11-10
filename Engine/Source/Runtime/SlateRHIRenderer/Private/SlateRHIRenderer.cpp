@@ -251,6 +251,9 @@ struct FSlateViewportInfo final : public FRenderResource, public ISlateViewportP
 
 	bool IsDisplayFormatHDR() const;
 	void ResizeViewport(FIntPoint ExtentToResizeTo, bool bInFullscreen);
+	/** Updates HDR luminance and paper white without resizing, for windows that don't drive their viewport size. */
+	void RefreshHDRLuminance();
+	void UpdateHDRLuminance(const FHDRMetaData& NewHDRMetaData);
 	void ReleaseRHI() override;
 
 	bool IsViewportRHI() const
@@ -540,13 +543,7 @@ void FSlateViewportInfo::ResizeViewport(FIntPoint ExtentToResizeTo, bool bInFull
 	bool bHDRStale = false;
 	bHDRStale |= NewHDRMetaData.DisplayOutputFormat != HDRMetaData.DisplayOutputFormat;
 	bHDRStale |= NewHDRMetaData.DisplayColorGamut   != HDRMetaData.DisplayColorGamut;
-	bHDRStale |= NewHDRMetaData.HDRPaperWhiteInNits != HDRMetaData.HDRPaperWhiteInNits;
 	bHDRStale |= NewHDRMetaData.bHDRSupported       != HDRMetaData.bHDRSupported;
-
-	bool bLuminanceStale = false;
-	bLuminanceStale |= NewHDRMetaData.MinimumLuminanceInNits          != HDRMetaData.MinimumLuminanceInNits;
-	bLuminanceStale |= NewHDRMetaData.MaximumLuminanceInNits          != HDRMetaData.MaximumLuminanceInNits;
-	bLuminanceStale |= NewHDRMetaData.MaximumFullFrameLuminanceInNits != HDRMetaData.MaximumFullFrameLuminanceInNits;
 
 	if (bHDRStale || Extent != ExtentToResizeTo || bFullscreen != bInFullscreen)
 	{
@@ -602,15 +599,50 @@ void FSlateViewportInfo::ResizeViewport(FIntPoint ExtentToResizeTo, bool bInFull
 			Renderer.OnWindowHDRChanged().Broadcast(*Window, HDRMetaData.bHDRSupported);
 		}
 	}
-	else if (bLuminanceStale)
+	else
 	{
-		// Pause preload drawing while updating its HDR metadata.
-		const bool bPreviousPreLoadRenderingEnabled = FPreLoadScreenManager::SuspendRenderingForViewportResize();
-		ON_SCOPE_EXIT{ FPreLoadScreenManager::ResumeRenderingAfterViewportResize(bPreviousPreLoadRenderingEnabled); };
+		UpdateHDRLuminance(NewHDRMetaData);
+	}
+}
+
+void FSlateViewportInfo::RefreshHDRLuminance()
+{
+	check(IsThreadSafeForSlateRendering());
+	if (!IsInGameThread() || IsInSlateThread())
+	{
+		return;
+	}
+
+	FHDRMetaData NewHDRMetaData;
+	HDRGetMetaDataForWindow(NewHDRMetaData, Window->GetPositionInScreen(), Window->GetPositionInScreen() + Window->GetSizeInScreen(), Window->GetNativeWindow()->GetOSWindowHandle());
+	UpdateHDRLuminance(NewHDRMetaData);
+}
+
+void FSlateViewportInfo::UpdateHDRLuminance(const FHDRMetaData& NewHDRMetaData)
+{
+	// Keep the cached luminance until a resize applies an output format, gamut or HDR support change.
+	const bool bOutputUnchanged = NewHDRMetaData.DisplayOutputFormat == HDRMetaData.DisplayOutputFormat
+		&& NewHDRMetaData.DisplayColorGamut == HDRMetaData.DisplayColorGamut
+		&& NewHDRMetaData.bHDRSupported == HDRMetaData.bHDRSupported;
+	const bool bLuminanceStale = NewHDRMetaData.MinimumLuminanceInNits != HDRMetaData.MinimumLuminanceInNits
+		|| NewHDRMetaData.MaximumLuminanceInNits != HDRMetaData.MaximumLuminanceInNits
+		|| NewHDRMetaData.MaximumFullFrameLuminanceInNits != HDRMetaData.MaximumFullFrameLuminanceInNits
+		|| NewHDRMetaData.HDRPaperWhiteInNits != HDRMetaData.HDRPaperWhiteInNits;
+	if (bOutputUnchanged && bLuminanceStale)
+	{
+		// The preload thread reads this metadata only while drawing under the resource lock, which the caller may already hold.
+		FScopeLock ResourceLock(Renderer.GetResourceCriticalSection());
 
 		HDRMetaData.MinimumLuminanceInNits = NewHDRMetaData.MinimumLuminanceInNits;
 		HDRMetaData.MaximumLuminanceInNits = NewHDRMetaData.MaximumLuminanceInNits;
 		HDRMetaData.MaximumFullFrameLuminanceInNits = NewHDRMetaData.MaximumFullFrameLuminanceInNits;
+		HDRMetaData.HDRPaperWhiteInNits = NewHDRMetaData.HDRPaperWhiteInNits;
+
+		if (GIsEditor)
+		{
+			// Repaint so non-realtime viewports detect the change and request a redraw.
+			Window->Invalidate(EInvalidateWidgetReason::Paint);
+		}
 	}
 }
 
@@ -1749,6 +1781,10 @@ FSlateDrawResult FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& Window
 				if (Window->IsViewportSizeDrivenByWindow())
 				{
 					ViewportInfo->ResizeViewport(ViewportInfo->Extent, IsViewportFullscreen(*Window));
+				}
+				else
+				{
+					ViewportInfo->RefreshHDRLuminance();
 				}
 
 				Window->SetIsHDR(ViewportInfo->HDRMetaData.bHDRSupported);

@@ -3097,6 +3097,7 @@ FSceneViewFamily::FSceneViewFamily(const ConstructionValues& CVS)
 	RenderTarget(CVS.RenderTarget),
 	RenderTargetDepth(CVS.RenderTargetDepth),
 	RenderTargetMaximumLuminanceInNits(CVS.RenderTarget ? CVS.RenderTarget->GetMaximumLuminanceInNits() : UE_BT1886_WHITE_NITS),
+	RenderTargetHDRPaperWhiteInNits(CVS.RenderTarget ? CVS.RenderTarget->GetHDRPaperWhiteInNits() : UE_HDR_REFERENCE_WHITE_NITS),
 	Scene(CVS.Scene),
 	EngineShowFlags(CVS.EngineShowFlags),
 	Time(CVS.Time),

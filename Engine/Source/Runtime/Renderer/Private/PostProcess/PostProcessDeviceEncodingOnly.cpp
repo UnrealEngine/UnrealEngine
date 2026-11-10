@@ -255,7 +255,7 @@ FScreenPassTexture AddDeviceEncodingOnlyPass(FRDGBuilder& GraphBuilder, const FV
 	CommonParameters.ColorSampler = BilinearClampSampler;
 	CommonParameters.EditorNITLevel = EditorNITLevel;
 
-	const float HDRPaperWhiteRatio = ViewFamily.RenderTarget->GetHDRPaperWhiteInNits() / UE_HDR_REFERENCE_WHITE_NITS;
+	const float HDRPaperWhiteRatio = ViewFamily.RenderTargetHDRPaperWhiteInNits / UE_HDR_REFERENCE_WHITE_NITS;
 	CommonParameters.TotalSceneColorMultiplier = HDRPaperWhiteRatio * CommonParameters.ACESTonemapParameters.ACESSceneColorMultiplier;
 
 	// Generate permutation vector for the desktop tonemapper.

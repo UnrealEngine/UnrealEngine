@@ -726,7 +726,7 @@ struct FCachedInnerLUTSettings
 		}
 
 		// AddSDRSceneToHDRPass applies paper white to the SDR image.
-		const float HDRPaperWhiteRatio = bSDRSceneInHDROutput ? 1.f : ViewFamily.RenderTarget->GetHDRPaperWhiteInNits() / UE_HDR_REFERENCE_WHITE_NITS;
+		const float HDRPaperWhiteRatio = bSDRSceneInHDROutput ? 1.f : ViewFamily.RenderTargetHDRPaperWhiteInNits / UE_HDR_REFERENCE_WHITE_NITS;
 		UPDATE_CACHE_SETTINGS(Parameters.TotalSceneColorMultiplier, HDRPaperWhiteRatio * TonemapperParams.ACESSceneColorMultiplier, bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.FilmicHDRPaperWhiteRatio, HDRPaperWhiteRatio, bHasChanged);
 
