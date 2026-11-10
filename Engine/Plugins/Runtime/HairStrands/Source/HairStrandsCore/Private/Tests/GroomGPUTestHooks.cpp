@@ -8,6 +8,7 @@
 #include "GroomAsset.h"
 #include "GroomBindingAsset.h"
 #include "GroomResources.h"
+#include "HairCardsDatas.h"
 #include "HairStrandsMeshProjection.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
@@ -18,6 +19,16 @@ namespace UE::Groom::Test
 {
 	static constexpr int32 GroupIndex = 0;
 	static constexpr int32 HairLODIndex = 0;
+
+	// Deformed buffers lack BUF_SourceCopy, which staging copies require
+	static void EnqueueReadback(FRDGBuilder& GraphBuilder, FRHIGPUBufferReadback* Readback, FRDGBufferRef Buffer, uint32 NumBytes)
+	{
+		FRDGBufferDesc Desc = Buffer->Desc;
+		Desc.Usage |= BUF_SourceCopy;
+		FRDGBufferRef Copy = GraphBuilder.CreateBuffer(Desc, TEXT("GroomGPUTest.Readback"));
+		AddCopyBufferPass(GraphBuilder, Copy, Buffer);
+		AddEnqueueCopyPass(GraphBuilder, Readback, Copy, NumBytes);
+	}
 
 	static void ReadBack(FRHIGPUBufferReadback& Readback, uint32 NumBytes, TArray<uint8>& Out)
 	{
@@ -37,7 +48,7 @@ namespace UE::Groom::Test
 	static bool RunRBFPass(TRestResource* RestResource, const TBulkData& BulkData, FHairStrandsRestRootResource* RestRootResource, int32 MeshLODIndex, TAddPass AddPass, TArray<uint8>& OutPrevious, TArray<uint8>& OutCurrent)
 	{
 		// An invalid mesh LOD makes the pass a silent no-op, which would read back as a held pose
-		if (!RestResource || !RestRootResource || !RestRootResource->LODs.IsValidIndex(MeshLODIndex))
+		if (!RestResource || !RestRootResource || !RestRootResource->IsDataValid(MeshLODIndex))
 		{
 			return false;
 		}
@@ -54,20 +65,25 @@ namespace UE::Groom::Test
 			DeformedRootResource->Allocate(GraphBuilder, EHairResourceLoadingType::Sync, Status, MeshLODIndex);
 			DeformedResource->Allocate(GraphBuilder, EHairResourceLoadingType::Sync, Status);
 
-			AddPass(GraphBuilder, GetGlobalShaderMap(GMaxRHIShaderPlatform), MeshLODIndex, RestResource, DeformedResource, RestRootResource, DeformedRootResource);
-
-			const FRDGExternalBuffer& Previous = DeformedResource->GetBuffer(TDeformedResource::Previous);
 			const FRDGExternalBuffer& Current = DeformedResource->GetBuffer(TDeformedResource::Current);
 			const uint32 NumBytes = GetBufferTotalNumBytes(Current);
-			FRDGBufferRef PreviousBuffer = GraphBuilder.RegisterExternalBuffer(Previous.Buffer);
+			FRDGBufferRef PreviousBuffer = GraphBuilder.RegisterExternalBuffer(DeformedResource->GetBuffer(TDeformedResource::Previous).Buffer);
 			FRDGBufferRef CurrentBuffer = GraphBuilder.RegisterExternalBuffer(Current.Buffer);
+
+			// Both buffers start at rest, so without a non-rest seed a pass that resets to rest would still read back as held
+			GraphBuilder.UseInternalAccessMode(CurrentBuffer);
+			AddClearUAVFloatPass(GraphBuilder, GraphBuilder.CreateUAV(CurrentBuffer, FHairCardsPositionFormat::Format), RBFTestSeedValue);
+			GraphBuilder.UseExternalAccessMode(CurrentBuffer, ERHIAccess::SRVMask, ERHIPipeline::All);
+
+			AddPass(GraphBuilder, GetGlobalShaderMap(GMaxRHIShaderPlatform), MeshLODIndex, RestResource, DeformedResource, RestRootResource, DeformedRootResource);
+
 			// The pass leaves both in external SRV access
 			GraphBuilder.UseInternalAccessMode({ PreviousBuffer, CurrentBuffer });
 
 			FRHIGPUBufferReadback PreviousReadback(TEXT("GroomGPUTest.Previous"));
 			FRHIGPUBufferReadback CurrentReadback(TEXT("GroomGPUTest.Current"));
-			AddEnqueueCopyPass(GraphBuilder, &PreviousReadback, PreviousBuffer, NumBytes);
-			AddEnqueueCopyPass(GraphBuilder, &CurrentReadback, CurrentBuffer, NumBytes);
+			EnqueueReadback(GraphBuilder, &PreviousReadback, PreviousBuffer, NumBytes);
+			EnqueueReadback(GraphBuilder, &CurrentReadback, CurrentBuffer, NumBytes);
 			GraphBuilder.Execute();
 
 			RHICmdList.SubmitAndBlockUntilGPUIdle();

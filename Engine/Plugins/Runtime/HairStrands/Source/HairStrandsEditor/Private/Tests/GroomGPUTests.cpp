@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Algo/AllOf.h"
 #include "CQTest.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
@@ -10,6 +11,7 @@
 #include "GroomAssetMeshes.h"
 #include "GroomBindingAsset.h"
 #include "GroomResources.h"
+#include "HairStrandsInterface.h"
 #include "RHIGlobals.h"
 #include "Tests/GroomGPUTestHooks.h"
 #include "Tests/GroomTestUtils.h"
@@ -43,13 +45,26 @@ namespace UE::Groom::Test
 		}
 
 		// Skip rather than fail, so -nullrhi Stress runs stay green
-		bool SkipWithoutGPU()
+		bool SkipWithoutGPU(EHairStrandsShaderType Type)
 		{
 			if (GUsingNullRHI)
 			{
 				TestRunner->AddWarning(TEXT("Skipped: needs a GPU RHI"));
+				return true;
 			}
-			return GUsingNullRHI;
+			// Disabled geometry types never create their GPU resources
+			if (!IsHairStrandsEnabled(Type))
+			{
+				TestRunner->AddWarning(TEXT("Skipped: geometry type disabled by r.HairStrands.Meshes/Cards"));
+				return true;
+			}
+			return false;
+		}
+
+		static bool IsFilledWith(const TArray<uint8>& Bytes, float Value)
+		{
+			const TConstArrayView<float> Floats(reinterpret_cast<const float*>(Bytes.GetData()), Bytes.Num() / sizeof(float));
+			return Floats.Num() > 0 && Algo::AllOf(Floats, [Value](float X) { return X == Value; });
 		}
 
 		UGroomBindingAsset* BuildZeroSampleBinding()
@@ -65,7 +80,7 @@ namespace UE::Groom::Test
 
 		TEST_METHOD(MeshesRBFHoldsPoseWithoutSamples)
 		{
-			if (SkipWithoutGPU())
+			if (SkipWithoutGPU(EHairStrandsShaderType::Meshes))
 			{
 				return;
 			}
@@ -82,12 +97,13 @@ namespace UE::Groom::Test
 			TArray<uint8> Previous;
 			TArray<uint8> Current;
 			ASSERT_THAT(IsTrue(RunMeshesRBFPass(Groom.Get(), BindingAsset, 0, Previous, Current), TEXT("Meshes LOD built")));
-			ASSERT_THAT(IsTrue(Previous == Current, TEXT("Pose held")));
+			ASSERT_THAT(IsTrue(IsFilledWith(Current, RBFTestSeedValue), TEXT("Pose held")));
+			ASSERT_THAT(IsTrue(Previous == Current, TEXT("Previous pose updated")));
 		}
 
 		TEST_METHOD(CardsRBFHoldsPoseWithoutSamples)
 		{
-			if (SkipWithoutGPU())
+			if (SkipWithoutGPU(EHairStrandsShaderType::Cards))
 			{
 				return;
 			}
@@ -104,7 +120,8 @@ namespace UE::Groom::Test
 			TArray<uint8> Previous;
 			TArray<uint8> Current;
 			ASSERT_THAT(IsTrue(RunCardsRBFPass(Groom.Get(), BindingAsset, 0, Previous, Current), TEXT("Cards LOD built")));
-			ASSERT_THAT(IsTrue(Previous == Current, TEXT("Pose held")));
+			ASSERT_THAT(IsTrue(IsFilledWith(Current, RBFTestSeedValue), TEXT("Pose held")));
+			ASSERT_THAT(IsTrue(Previous == Current, TEXT("Previous pose updated")));
 		}
 	};
 }
