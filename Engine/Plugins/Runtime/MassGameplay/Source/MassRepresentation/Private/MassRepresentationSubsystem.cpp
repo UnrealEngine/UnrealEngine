@@ -638,6 +638,22 @@ void UMassRepresentationSubsystem::RemoveSkinnedMeshVisualizationDesc(const FSki
 	}
 }
 
+void UMassRepresentationSubsystem::PinSkinnedMeshVisualizationDesc(const FSkinnedMeshInstanceVisualizationDescHandle VisualizationHandle)
+{
+	if (UMassVisualizationComponent* VisComp = GetVisualizationComponent(); LIKELY(VisComp != nullptr))
+	{
+		VisComp->PinSkinnedMeshInstanceVisualDesc(VisualizationHandle);
+	}
+}
+
+void UMassRepresentationSubsystem::UnpinSkinnedMeshVisualizationDesc(const FSkinnedMeshInstanceVisualizationDescHandle VisualizationHandle)
+{
+	if (UMassVisualizationComponent* VisComp = GetVisualizationComponent(); LIKELY(VisComp != nullptr))
+	{
+		VisComp->UnpinSkinnedMeshInstanceVisualDesc(VisualizationHandle);
+	}
+}
+
 FSkinnedMeshInstanceVisualizationDescHandle UMassRepresentationSubsystem::FindOrAddSkinnedMeshVisualizationDesc(const FSkinnedMeshInstanceVisualizationDesc& Desc)
 {
 	if (UMassVisualizationComponent* VisComp = GetVisualizationComponent(); LIKELY(VisComp != nullptr))

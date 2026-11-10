@@ -973,6 +973,16 @@ public:
 		return Desc.Meshes.Num() && InstancedSkinnedMeshComponents.Num() && LODSignificanceRanges.Num();
 	}
 
+	int32 GetPinCount() const
+	{
+		return PinCount;
+	}
+
+	bool IsRemovalPending() const
+	{
+		return bRemovalPending;
+	}
+
 protected:
 
 	/** Destroy the visual instance */
@@ -988,6 +998,12 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, Category = "Mass/Debug")
 	TArray<FMassLODInstancedSkinnedMeshSignificanceRange> LODSignificanceRanges;
+
+	/** Pins from UMassVisualizationComponent::PinSkinnedMeshInstanceVisualDesc. A pinned desc outlives removal until its last unpin. */
+	int32 PinCount = 0;
+
+	/** Removed while pinned, so the last unpin frees it. */
+	bool bRemovalPending = false;
 
 	friend class UMassVisualizationComponent;
 };

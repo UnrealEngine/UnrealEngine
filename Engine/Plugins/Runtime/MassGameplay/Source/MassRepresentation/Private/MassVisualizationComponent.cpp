@@ -689,6 +689,7 @@ void UMassVisualizationComponent::ClearAllVisualInstances()
 	InstancedSkinnedMeshInfos.Reset();
 	InstancedSkinnedMeshInfosFreeIndices.Reset();
 	ResolvedAnimStates.Empty();
+	++ClearAllCount;
 }
 
 void UMassVisualizationComponent::DirtyVisuals()
@@ -1402,6 +1403,12 @@ FSkinnedMeshInstanceVisualizationDescHandle UMassVisualizationComponent::FindOrA
 		ConstructSkinnedMeshComponentsForDesc(VisualDescHandle, TransientInstancedSkinnedMeshComponents);
 	}
 
+	if (VisualDescHandle.IsValid())
+	{
+		// A new registration keeps a pinned desc that was waiting for its last unpin.
+		InstancedSkinnedMeshInfos[VisualDescHandle.ToIndex()].bRemovalPending = false;
+	}
+
 	return VisualDescHandle;
 }
 
@@ -1498,8 +1505,57 @@ void UMassVisualizationComponent::RemoveSkinnedMeshInstanceVisualDesc(const FSki
 		return;
 	}
 
-	FMassInstancedSkinnedMeshInfo& Info = InstancedSkinnedMeshInfos[VisualizationHandle.ToIndex()];
+	if (!ensureMsgf(!InstancedSkinnedMeshInfosFreeIndices.Contains(VisualizationHandle)
+		, TEXT("Trying to remove visualization data that has already been cleaned")))
+	{
+		return;
+	}
 
+	FMassInstancedSkinnedMeshInfo& Info = InstancedSkinnedMeshInfos[VisualizationHandle.ToIndex()];
+	if (Info.PinCount > 0)
+	{
+		Info.bRemovalPending = true;
+		return;
+	}
+
+	FreeSkinnedMeshInstanceVisualDesc(VisualizationHandle);
+}
+
+void UMassVisualizationComponent::PinSkinnedMeshInstanceVisualDesc(const FSkinnedMeshInstanceVisualizationDescHandle VisualizationHandle)
+{
+	UE_MT_SCOPED_WRITE_ACCESS(InstancedSkinnedMeshInfosDetector);
+
+	if (ensure(InstancedSkinnedMeshInfos.IsValidIndex(VisualizationHandle.ToIndex())))
+	{
+		++InstancedSkinnedMeshInfos[VisualizationHandle.ToIndex()].PinCount;
+	}
+}
+
+void UMassVisualizationComponent::UnpinSkinnedMeshInstanceVisualDesc(const FSkinnedMeshInstanceVisualizationDescHandle VisualizationHandle)
+{
+	UE_MT_SCOPED_WRITE_ACCESS(InstancedSkinnedMeshInfosDetector);
+
+	if (!ensure(InstancedSkinnedMeshInfos.IsValidIndex(VisualizationHandle.ToIndex())))
+	{
+		return;
+	}
+
+	FMassInstancedSkinnedMeshInfo& Info = InstancedSkinnedMeshInfos[VisualizationHandle.ToIndex()];
+	if (!ensureMsgf(Info.PinCount > 0, TEXT("Unpinning a skinned mesh desc that is not pinned")))
+	{
+		return;
+	}
+
+	--Info.PinCount;
+	if (Info.PinCount == 0 && Info.bRemovalPending)
+	{
+		FreeSkinnedMeshInstanceVisualDesc(VisualizationHandle);
+	}
+}
+
+void UMassVisualizationComponent::FreeSkinnedMeshInstanceVisualDesc(const FSkinnedMeshInstanceVisualizationDescHandle VisualizationHandle)
+{
+	FMassInstancedSkinnedMeshInfo& Info = InstancedSkinnedMeshInfos[VisualizationHandle.ToIndex()];
 	if (Info.IsValid())
 	{
 		for (TWeakObjectPtr<UInstancedSkinnedMeshComponent> InstancedSkinnedMeshComponent : InstancedSkinnedMeshInfos[VisualizationHandle.ToIndex()].InstancedSkinnedMeshComponents)

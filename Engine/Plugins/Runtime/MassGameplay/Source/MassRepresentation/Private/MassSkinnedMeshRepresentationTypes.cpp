@@ -142,6 +142,8 @@ void FMassInstancedSkinnedMeshInfo::Reset()
 	Desc.Reset();
 	InstancedSkinnedMeshComponents.Reset();
 	LODSignificanceRanges.Reset();
+	PinCount = 0;
+	bRemovalPending = false;
 }
 
 void FMassInstancedSkinnedMeshInfo::AddInstancedSkinnedMeshComponent(FMassInstancedSkinnedMeshComponentSharedData& SharedData)

@@ -201,9 +201,15 @@ public:
 
 	/**
 	 * Removes all data associated with a given skinned mesh VisualizationHandle. Note that this is safe to do only if there are no
-	 * entities relying on this handle. No entity data patching will take place.
+	 * entities relying on this handle. No entity data patching will take place. A pinned desc is removed by its last unpin.
 	 */
 	MASSREPRESENTATION_API void RemoveSkinnedMeshVisualizationDesc(const FSkinnedMeshInstanceVisualizationDescHandle VisualizationHandle);
+
+	/** Keeps VisualizationHandle's desc alive through RemoveSkinnedMeshVisualizationDesc, for code that caches the handle. */
+	MASSREPRESENTATION_API void PinSkinnedMeshVisualizationDesc(const FSkinnedMeshInstanceVisualizationDescHandle VisualizationHandle);
+
+	/** Releases one pin. The last unpin of a desc removed while pinned removes it. */
+	MASSREPRESENTATION_API void UnpinSkinnedMeshVisualizationDesc(const FSkinnedMeshInstanceVisualizationDescHandle VisualizationHandle);
 
 protected:
 

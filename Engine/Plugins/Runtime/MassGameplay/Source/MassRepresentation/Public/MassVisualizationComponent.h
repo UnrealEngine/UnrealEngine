@@ -67,6 +67,12 @@ public:
 	/** Destroy all visual instances */
  	MASSREPRESENTATION_API void ClearAllVisualInstances();
 
+	/** Increments on every ClearAllVisualInstances, so code holding desc handles can tell they were freed. */
+	uint32 GetClearAllCount() const
+	{
+		return ClearAllCount;
+	}
+
 	/** Dirty render state on all static mesh components */
  	MASSREPRESENTATION_API void DirtyVisuals();
 
@@ -157,9 +163,15 @@ public:
 
 	/**
 	 * Removes all data associated with a given VisualizationIndex. Note that this is safe to do only if there are no
-	 * entities relying on this index. No entity data patching will take place.
+	 * entities relying on this index. No entity data patching will take place. A pinned desc is removed by its last unpin.
 	 */
 	MASSREPRESENTATION_API void RemoveSkinnedMeshInstanceVisualDesc(const FSkinnedMeshInstanceVisualizationDescHandle VisualizationHandle);
+
+	/** Keeps VisualizationHandle's desc alive through RemoveSkinnedMeshInstanceVisualDesc, for code that caches the handle. */
+	MASSREPRESENTATION_API void PinSkinnedMeshInstanceVisualDesc(const FSkinnedMeshInstanceVisualizationDescHandle VisualizationHandle);
+
+	/** Releases one pin. The last unpin of a desc removed while pinned removes it. */
+	MASSREPRESENTATION_API void UnpinSkinnedMeshInstanceVisualDesc(const FSkinnedMeshInstanceVisualizationDescHandle VisualizationHandle);
 
 	/**
 	 * Releases the tracks kept through the release delay that use SequenceIndex on TransformProvider.
@@ -197,6 +209,9 @@ protected:
 
 	UE_DEPRECATED(5.9, "External ID tracking is no longer supported.")
 	MASSREPRESENTATION_API void HandleChangesWithExternalIDTrackingForComponent(UInstancedSkinnedMeshComponent& InstancedSkinnedMeshComponent, FMassInstancedSkinnedMeshComponentSharedData& SharedData);
+
+	/** Removes all data associated with VisualizationHandle. The caller holds write access on InstancedSkinnedMeshInfosDetector. */
+	MASSREPRESENTATION_API void FreeSkinnedMeshInstanceVisualDesc(const FSkinnedMeshInstanceVisualizationDescHandle VisualizationHandle);
 
 	/** Resolve bone attachments for all ISKM descs that specify AttachParentMeshIndex. */
 	MASSREPRESENTATION_API void ResolveBoneAttachments();
@@ -259,4 +274,5 @@ protected:
 	 * Read by processors that need to push animation state to UAF during representation handoff. */
 	Experimental::TRobinHoodHashMap<FMassEntityHandle, FMassSkinnedMeshResolvedAnimState> ResolvedAnimStates;
 
+	uint32 ClearAllCount = 0;
 };
