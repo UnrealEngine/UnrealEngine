@@ -499,8 +499,9 @@ window.ueCompat = (() => {
   // The GPU timing check: a fixed fragment load (a full-screen pass, 48 iterations of noise and fused multiply-adds per
   // pixel) drawn into a 1920x1080 target, timed with timestamp queries when the adapter offers them (Chrome rounds them to
   // 0.1 ms without its unsafe flag: the measured span is several ms) and else by the wall time to onSubmittedWorkDone. It runs
-  // on a device of its own while the game downloads, and is destroyed before the game asks for its device. ms is the median
-  // per draw; mpix_per_ms the throughput. The resolution pick maps ms to a screen percentage (pickScreenPercentage)
+  // on a device of its own while the game downloads, and is destroyed before the game asks for its device. ms is the fastest
+  // sample per draw (benchMs); median_ms the median, for the logs; mpix_per_ms the throughput. The resolution pick maps ms to a
+  // screen percentage (pickScreenPercentage)
   const benchShader = `
     @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
       let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
@@ -514,6 +515,15 @@ window.ueCompat = (() => {
       }
       return vec4f(v, 1.0);
     }`;
+  // The check's reading from its samples: the fastest. Other work on the GPU only adds time to a timed pass, never takes it
+  // away, so a busy GPU spreads the samples upwards and the median moved with the load (UE-411930: an RTX 3080 sharing its
+  // GPU read medians of 0.466-0.634 ms, forward, while its fastest samples read 0.359-0.364, its idle 0.359), and a slow GPU
+  // reads slow in every sample, so its fastest stays above the steps. Timestamps rounded to 0.1 ms (Chrome without its unsafe
+  // flag) move one sample by at most 0.1 ms / 6 draws, about 0.017 ms. The first check and the recheck of a stored reading
+  // both read it from here
+  // A wall-time round shorter than the timer's precision reads 0 ms: not a sample. When most rounds read 0 the timer is too coarse
+  // for this GPU and the one round that crossed a tick is no timing either: no reading (0)
+  const benchMs = (samples) => { const real = samples.filter((x) => x > 0); return real.length && real.length * 2 >= samples.length ? Math.min(...real) : 0; };
   let benched = null;
   function gpuBench() {
     if (benched) return benched;
@@ -559,9 +569,10 @@ window.ueCompat = (() => {
         }
         device.destroy();
         samples.sort((x, y) => x - y);
-        const ms = samples[Math.floor(samples.length / 2)];
-        return { ms: +ms.toFixed(3), total_ms: Math.round(performance.now() - warmStart), mpix_per_ms: +(width * height / 1e6 / ms).toFixed(2), timer: timed ? 'timestamp' : 'wall',
-          samples: samples.map(x => +x.toFixed(3)) };
+        const ms = benchMs(samples);
+        const median = samples[Math.floor(samples.length / 2)];
+        return { ms: +ms.toFixed(3), median_ms: +median.toFixed(3), total_ms: Math.round(performance.now() - warmStart), mpix_per_ms: +(width * height / 1e6 / ms).toFixed(2),
+          timer: timed ? 'timestamp' : 'wall', samples: samples.map(x => +x.toFixed(3)) };
       } catch (e) {
         return { error: String(e) };
       }
@@ -611,7 +622,8 @@ window.ueCompat = (() => {
   // types (ShaderFormatWGSL.cpp bEnable16bitTypes = false) and the RHI never requests it; Linux Chrome on an L4 or L40S offers no
   // shader-f16 and ran the SM5 tier with 0 WebGPU errors
   const desktopFeatures = ['subgroups', 'clip-distances', 'texture-formats-tier2'];
-  // the check's ms per draw: L40S 0.109 (cloud, 3 runs), L4 0.327-0.329 (cloud) and 0.354-0.403 (Windows Chrome). Desktop
+  // the check's ms per draw (medians, before the check read its fastest sample: on an idle GPU the two are close, e.g. the
+  // RTX 3080's 0.359-0.36 in UE-411930): L40S 0.109 (cloud, 3 runs), L4 0.327-0.329 (cloud) and 0.354-0.403 (Windows Chrome). Desktop
   // Medium at 0.42 or less, just above the L4's slowest reading; slower GPUs stay forward. No High bucket: only Medium is validated
   // <meta name="ue-desktop-tiers" content="0.22=High,0.42=Medium"> (strictest first) replaces the steps for a project that has
   // validated more presets on the desktop tier. The loosest step is also the deferred tier's GPU class
@@ -917,18 +929,22 @@ window.ueCompat = (() => {
         let tier = pickTier(gpu.adapter, ms, stage);
         // One slow reading (the first check overlaps the downloads, and a busy GPU reads slower) must not keep a GPU off the
         // desktop tier on every later visit: when only the stored timing keeps it off, check again and keep the faster reading
+        // (the recheck reads its fastest sample too, benchMs; a reading stored before that rule was a median)
         let recheck = null;
+        let keptSp = stored.screen_percentage;
         if (tier.byTiming && !gpu.message) {
           recheck = await gpuBench();
           if (recheck && recheck.ms > 0 && recheck.ms < ms) {
             ms = recheck.ms;
             tier = pickTier(gpu.adapter, ms, stage);
-            try { localStorage.setItem(storageKey('gpucheck'), JSON.stringify({ ...stored, ms, at: Date.now() })); } catch (e) { /* private window */ }
+            // the resolution follows the faster reading too (the stored one was picked from the slower timing)
+            keptSp = pickScreenPercentage(recheck) || keptSp;
+            try { localStorage.setItem(storageKey('gpucheck'), JSON.stringify({ ...stored, ms, screen_percentage: keptSp, at: Date.now() })); } catch (e) { /* private window */ }
           }
         }
         // with a resolution floor the start is picked again from the kept ms, so a start kept under the floor moves up
         const timed = !!gpu.adapter && gpu.adapter.features.includes('timestamp-query');
-        const kept = timedFloor > 0 ? pickScreenPercentage({ ms }, timed) || stored.screen_percentage : stored.screen_percentage;
+        const kept = timedFloor > 0 ? pickScreenPercentage({ ms }, timed) || keptSp : keptSp;
         picked = { source: forced ? 'forced' : 'stored', ms, stored_ms: stored.ms, recheck, screen_percentage: forced || (resolution ? kept : null), ...tier };
         console.log('WEB_TIER ' + JSON.stringify(picked));
         return spArgs(kept).concat(tierArgs(tier, stage));
@@ -1071,7 +1087,7 @@ window.ueCompat = (() => {
         pool: override > 0 ? 'setting' : pool === null ? 'build' : threads === 'single' ? 'single-threaded' : 'threaded' } };
   }
 
-  return { check, failed: () => failedId, fromDisk, probe, noAdapter: () => noAdapterSeen, report, warnings, browser, gpuBench, pickScreenPercentage, startArgs, pick, pickTier, stageHas, runningTier, advice, policy, minAppleVersion, textureSet, hasTextureSets, deviceClass, threading };
+  return { check, failed: () => failedId, fromDisk, probe, noAdapter: () => noAdapterSeen, report, warnings, browser, gpuBench, benchMs, pickScreenPercentage, startArgs, pick, pickTier, stageHas, runningTier, advice, policy, minAppleVersion, textureSet, hasTextureSets, deviceClass, threading };
 })();
 
 // ?bench=<kind>: a project that stages its own wasm-bench.js (the engine template has none) gets it loaded; the script sets

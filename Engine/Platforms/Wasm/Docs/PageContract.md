@@ -210,6 +210,14 @@ FrameRateLimit is 0 (no limit set). A project's `DefaultGameUserSettings.ini`, a
 (`-dpcvars=t.MaxFPS=0` for an uncapped measurement, an `-ini:` override) gets N as the default instead, in every configuration. A device profile's `fps=N`
 (`wasm-profile.js`) is still passed as `-WebFrameRateLimit=N`, a ceiling the page bridge keeps.
 
+The GPU check (wasm-compat.js `gpuBench`) times a warm-up round and 5 timed rounds of 6 full-screen draws at 1920x1080 and
+reads the **fastest** of the 5 per-draw samples (`benchMs`): other work on the GPU only adds time to a timed pass, so the
+fastest sample is the GPU's own speed, and a slow GPU reads slow in every sample. `WEB_GPU_CHECK` logs `bench.ms` (the
+fastest), `bench.median_ms` and the sorted `bench.samples`. The tier and resolution picks, the stored reading
+(`localStorage ue.<project>.gpucheck`) and the recheck of a stored reading that keeps the GPU below the deferred class
+(`WEB_TIER` `recheck`; the faster of the two is kept and stored) all use that reading. Until UE-411930 the reading was the
+median, which a busy GPU pushed over the 0.42 ms step (an RTX 3080: samples from 0.359 ms, medians 0.466-0.634, forward).
+
 ## Renderer tiers
 
 `wasm-tiers.json` at the stage root (UAT WriteTiers): `{"version": 1, "sm5": bool, "deferred": bool, "shaderPlatforms": [...]}`
