@@ -149,21 +149,15 @@ USceneComponent* GetBoundComponent(const UControlRig* ControlRig, const UWorld* 
 	return nullptr;
 }
 
-// A Blueprint Independent rig is named by the asset that generated it, a Blueprint rig by its generated class.
 bool IsRigListed(const UControlRig* InRig, const TArray<FSoftObjectPath>& InRigPaths)
 {
 	if (InRigPaths.IsEmpty())
 	{
 		return false;
 	}
-	if (const UObject* GeneratedBy = InRig->GetGeneratedByAsset().GetObject())
-	{
-		if (InRigPaths.Contains(FSoftObjectPath(GeneratedBy)))
-		{
-			return true;
-		}
-	}
-	return InRigPaths.Contains(FSoftObjectPath(InRig->GetClass()));
+	// Native rigs other than FK have no asset reference, so they are listed by their class
+	const FControlRigAssetStrongReference AssetReference = InRig->GetAssetReference();
+	return InRigPaths.Contains(AssetReference.IsValid() ? AssetReference.ToSoftObjectPath() : FSoftObjectPath(InRig->GetClass()));
 }
 
 FControlRigUtilityActions FControlRigUtilityActions::GetControlRigUtilityActions(
@@ -222,9 +216,14 @@ FControlRigUtilityActions FControlRigUtilityActions::GetControlRigUtilityActions
 			return SupportedClassPtr && SupportedClassPtr->IsChildOf(UControlRig::StaticClass());
 		});
 
-		// A mixed selection only gets the generic actions, so actions for specific rigs are left out of it
-		const TArray<FSoftObjectPath> SupportedRigPaths = bOnlyGeneric ? TArray<FSoftObjectPath>()
-			: UControlRigActionUtility::GetSupportedRigPaths(ActionUtilityPrototype->GetUtilityBlueprintAsset());
+		const TArray<FSoftObjectPath> SupportedRigPaths = UControlRigActionUtility::GetSupportedRigPaths(ActionUtilityPrototype->GetUtilityBlueprintAsset());
+
+		// A mixed selection only gets the generic actions. Listing rigs makes an action specific to them, even though
+		// its SupportedClasses keeps the UControlRig default.
+		if (bOnlyGeneric && !SupportedRigPaths.IsEmpty())
+		{
+			return;
+		}
 
 		if (SupportedClasses.IsEmpty() && SupportedRigPaths.IsEmpty())
 		{
@@ -233,11 +232,14 @@ FControlRigUtilityActions FControlRigUtilityActions::GetControlRigUtilityActions
 
 		auto IsRigSupported = [&SupportedClasses, &SupportedRigPaths, bOnlyGeneric](const UControlRig* InRig) -> bool
 		{
-			const bool bIsClassSupported = Algo::AnyOf(SupportedClasses, [InRig, bOnlyGeneric](const TSoftClassPtr<UObject>& SupportedClass)
+			if (!SupportedRigPaths.IsEmpty())
+			{
+				return IsRigListed(InRig, SupportedRigPaths);
+			}
+			return Algo::AnyOf(SupportedClasses, [InRig, bOnlyGeneric](const TSoftClassPtr<UObject>& SupportedClass)
 			{
 				return bOnlyGeneric ? SupportedClass == UControlRig::StaticClass() : InRig->IsA(SupportedClass.Get());
 			});
-			return bIsClassSupported || IsRigListed(InRig, SupportedRigPaths);
 		};
 
 		for (UControlRig* SelectedRig : SelectedRigs)

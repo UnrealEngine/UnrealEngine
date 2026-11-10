@@ -36,8 +36,8 @@ public:
     // Begin UObject
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	// End UObject
-	
-private:
+
+protected:
 	/**
 	 * For simple Asset Action's you should fill out the supported class here.
 	 */
