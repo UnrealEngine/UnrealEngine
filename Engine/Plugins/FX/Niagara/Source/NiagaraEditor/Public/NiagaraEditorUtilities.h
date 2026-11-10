@@ -24,6 +24,7 @@ class UNiagaraNodeFunctionCall;
 class UNiagaraNodeParameterMapGet;
 struct FNiagaraVariable;
 struct FNiagaraTypeDefinition;
+struct FNiagaraInputParameterCustomization;
 class UNiagaraGraph;
 class UNiagaraSystem;
 class FNiagaraSystemViewModel;
@@ -474,6 +475,9 @@ namespace FNiagaraEditorUtilities
 
 	/** Orders channel lists like the vector input widgets. Identity wherever VectorComponentToAxis returns None. */
 	NIAGARAEDITOR_API int32 DisplayPositionToVectorComponent(int32 NumComponents, int32 DisplayPosition);
+
+	/** True when the vector parameter editor shows this input through the editor axis display rather than as stored. */
+	NIAGARAEDITOR_API bool IsVectorInputUsingAxisDisplay(const FNiagaraTypeDefinition& InputType, const FNiagaraInputParameterCustomization& WidgetCustomization);
 
 	namespace UserParameters
 	{

@@ -13,6 +13,9 @@
 #include "NiagaraSettings.h"
 #include "NiagaraUserRedirectionParameterStore.h"
 #include "ViewModels/HierarchyEditor/NiagaraUserParametersHierarchyViewModel.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/SNiagaraAxisDisplayToggle.h"
 #include "Widgets/SNiagaraDebugger.h"
 #include "Widgets/SNiagaraSystemUserParameters.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -90,7 +93,8 @@ IDetailPropertyRow* FNiagaraUserParameterNodeBuilder::AddValueParameterAsRow(IDe
 	FMemory::Memcpy(CurrentParameterValueData->GetStructMemory(), CurrentParameterValue.GetBytes(), Struct->GetStructureSize());
 
 	DisplayData.Add(ChoppedUserParameter, CurrentParameterValueData);
-	
+
+	bool bUsesAxisDisplay = false;
 	if(bShouldCreateNiagaraEditor)
 	{
 		UNiagaraScriptVariable* UserParameterScriptVariable = FNiagaraEditorUtilities::UserParameters::GetScriptVariableForUserParameter(ChoppedUserParameter, *GetSystem());
@@ -99,7 +103,14 @@ IDetailPropertyRow* FNiagaraUserParameterNodeBuilder::AddValueParameterAsRow(IDe
 		{
 			if (ensure(UserParameterScriptVariable != nullptr) && TypeUtilities->CanCreateParameterEditor())
 			{
-				TSharedPtr<SNiagaraParameterEditor> ParameterEditor = TypeUtilities->CreateParameterEditor(ParameterType, UserParameterScriptVariable->Metadata.DisplayUnit, UserParameterScriptVariable->Metadata.WidgetCustomization).ToSharedRef();
+				FNiagaraInputParameterCustomization WidgetCustomization = UserParameterScriptVariable->Metadata.WidgetCustomization;
+				bUsesAxisDisplay = FNiagaraEditorUtilities::IsVectorInputUsingAxisDisplay(ParameterType, WidgetCustomization);
+				if (bUsesAxisDisplay && ParametersShownAsStored.Contains(ChoppedUserParameter))
+				{
+					WidgetCustomization.VectorAxisDisplay = ENiagaraVectorAxisDisplay::NonSpatial;
+				}
+
+				TSharedPtr<SNiagaraParameterEditor> ParameterEditor = TypeUtilities->CreateParameterEditor(ParameterType, UserParameterScriptVariable->Metadata.DisplayUnit, WidgetCustomization).ToSharedRef();
 				// since the color editor is in a wrap box using the allotted size, we have to make sure to give it plenty of space so it doesn't start wrapping immediately
 				if(ParameterType == FNiagaraTypeDefinition::GetColorDef())
 				{
@@ -130,21 +141,44 @@ IDetailPropertyRow* FNiagaraUserParameterNodeBuilder::AddValueParameterAsRow(IDe
 	DetailPropertyRow->GetDefaultWidgets(DefaultNameWidget, DefaultValueWidget);
 
 	bool bHasCustomEditor = NiagaraParameterEditors.Contains(ChoppedUserParameter);
+	TSharedRef<SWidget> NameWidget = CreateUserParameterNameWidget(ChoppedUserParameter);
+	TSharedRef<SWidget> ValueWidget = DefaultValueWidget.ToSharedRef();
+	if (bHasCustomEditor)
+	{
+		ValueWidget = NiagaraParameterEditors[ChoppedUserParameter];
+		if (bUsesAxisDisplay)
+		{
+			NameWidget = SNew(SBorder)
+				.BorderImage(FAppStyle::GetNoBrush())
+				.Padding(0)
+				.Visibility(EVisibility::Visible)
+				[
+					NameWidget
+				];
+			ValueWidget = CreateAxisDisplayToggleValueWidget(ChoppedUserParameter, ValueWidget, NameWidget);
+		}
+	}
+
 	FDetailWidgetRow& DetailWidgetRow = DetailPropertyRow->CustomWidget(!bHasCustomEditor);
 	DetailWidgetRow
 	.FilterString(FText::FromName(ChoppedUserParameter.GetName()))
 	.NameContent()
 	[
-		CreateUserParameterNameWidget(ChoppedUserParameter)
+		NameWidget
 	]
 	.ValueContent()
 	[
-		bHasCustomEditor ? NiagaraParameterEditors[ChoppedUserParameter] : DefaultValueWidget.ToSharedRef()
+		ValueWidget
 	]
 	.IsValueEnabled(IsReadOnly() == false);
 
+	if (bHasCustomEditor && bUsesAxisDisplay)
+	{
+		DetailWidgetRow.ValueContent().HAlign(HAlign_Fill);
+	}
+
 	AddCustomMenuActionsForParameter(DetailWidgetRow, ChoppedUserParameter);
-	
+
 	return DetailPropertyRow;
 }
 
@@ -449,6 +483,54 @@ TSharedRef<SWidget> FNiagaraUserParameterNodeBuilder::CreateUserParameterNameWid
 		.TextStyle(FNiagaraEditorStyle::Get(), "NiagaraEditor.ParameterText")
 		.Text(FText::FromName(UserParameter.GetName()))
 	];
+}
+
+TSharedRef<SWidget> FNiagaraUserParameterNodeBuilder::CreateAxisDisplayToggleValueWidget(FNiagaraVariable UserParameter, TSharedRef<SWidget> ValueWidget, TSharedRef<SWidget> NameHoverArea)
+{
+	const bool bShowAsStored = ParametersShownAsStored.Contains(UserParameter);
+	TSharedRef<SHorizontalBox> ValueBox = SNew(SHorizontalBox);
+	TSharedRef<SBorder> ValueHoverArea = SNew(SBorder)
+		.BorderImage(FAppStyle::GetNoBrush())
+		.Padding(0)
+		.Visibility(EVisibility::Visible)
+		[
+			ValueBox
+		];
+	TWeakPtr<SWidget> WeakNameHoverArea = NameHoverArea;
+	TWeakPtr<SWidget> WeakValueHoverArea = ValueHoverArea;
+	ValueBox->AddSlot()
+		.FillWidth(1.0f)
+		.HAlign(HAlign_Left)
+		[
+			ValueWidget
+		];
+	ValueBox->AddSlot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(3, 0, 0, 0)
+		[
+			SNew(SNiagaraAxisDisplayToggle)
+			.ShowAsStored(bShowAsStored)
+			.Visibility_Lambda([WeakNameHoverArea, WeakValueHoverArea, bShowAsStored]()
+			{
+				TSharedPtr<SWidget> PinnedNameHoverArea = WeakNameHoverArea.Pin();
+				TSharedPtr<SWidget> PinnedValueHoverArea = WeakValueHoverArea.Pin();
+				const bool bRowHovered = (PinnedNameHoverArea.IsValid() && PinnedNameHoverArea->IsHovered()) || (PinnedValueHoverArea.IsValid() && PinnedValueHoverArea->IsHovered());
+				return (bShowAsStored || bRowHovered) ? EVisibility::Visible : EVisibility::Hidden;
+			})
+			.OnClicked(FOnClicked::CreateSP(this, &FNiagaraUserParameterNodeBuilder::ToggleShowParameterAsStored, UserParameter))
+		];
+	return ValueHoverArea;
+}
+
+FReply FNiagaraUserParameterNodeBuilder::ToggleShowParameterAsStored(FNiagaraVariable UserParameter)
+{
+	if (ParametersShownAsStored.Remove(UserParameter) == 0)
+	{
+		ParametersShownAsStored.Add(UserParameter);
+	}
+	Rebuild();
+	return FReply::Handled();
 }
 
 void FNiagaraUserParameterNodeBuilder::OnScriptVariablePropertyChanged(UNiagaraScriptVariable* ScriptVariable, const FPropertyChangedEvent& PropertyChangedEvent) const

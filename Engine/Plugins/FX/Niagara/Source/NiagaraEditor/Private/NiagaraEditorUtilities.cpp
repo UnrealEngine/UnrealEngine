@@ -77,6 +77,7 @@
 #include "Logging/StructuredLog.h"
 #include "NiagaraSystem.h"
 #include "NiagaraSystemEditorData.h"
+#include "NiagaraVariableMetaData.h"
 #include "NiagaraVersionUpgradeBase.h"
 
 #include "Toolkits/NiagaraSystemToolkit.h"
@@ -5252,6 +5253,18 @@ int32 FNiagaraEditorUtilities::DisplayPositionToVectorComponent(int32 NumCompone
 		return AxisDisplayInfo::GetTransformAxisSwizzle()[DisplayPosition];
 	}
 	return DisplayPosition;
+}
+
+bool FNiagaraEditorUtilities::IsVectorInputUsingAxisDisplay(const FNiagaraTypeDefinition& InputType, const FNiagaraInputParameterCustomization& WidgetCustomization)
+{
+	if (WidgetCustomization.VectorAxisDisplay != ENiagaraVectorAxisDisplay::Spatial || AxisDisplayInfo::GetAxisDisplayCoordinateSystem() != EAxisList::LeftUpForward)
+	{
+		return false;
+	}
+	return InputType == FNiagaraTypeDefinition::GetVec3Def()
+		|| InputType == FNiagaraTypeDefinition::GetPositionDef()
+		|| InputType == FNiagaraTypeDefinition::GetVec4Def()
+		|| InputType == FNiagaraTypeDefinition::GetQuatDef();
 }
 
 TOptional<FSoftObjectPath> FNiagaraEditorUtilities::Preview::GetPreviewMovieObjectPath(const FAssetData& AssetData)

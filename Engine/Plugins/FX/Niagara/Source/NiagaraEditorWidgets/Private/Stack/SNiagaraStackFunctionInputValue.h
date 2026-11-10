@@ -182,6 +182,9 @@ private:
 
 	EVisibility GetVisibilityForHoverOnlyWidgets() const;
 
+	EVisibility GetAxisDisplayToggleVisibility() const;
+	FReply AxisDisplayToggleClicked();
+
 private:
 	UNiagaraStackFunctionInput* FunctionInput;
 
@@ -193,6 +196,9 @@ private:
 	TSharedPtr<FInstancedStruct> DisplayedLocalValueStruct;
 	TSharedPtr<SNiagaraParameterEditor> LocalValueStructParameterEditor;
 	TSharedPtr<IStructureDetailsView> LocalValueStructDetailsView;
+
+	bool bLocalValueUsesAxisDisplay = false;
+	bool bShowLocalValueAsStored = false;
 
 	TSharedPtr<SNiagaraMenuActionSelector> ActionSelector;
 	TSharedPtr<SNiagaraFilterBox> FilterBox;

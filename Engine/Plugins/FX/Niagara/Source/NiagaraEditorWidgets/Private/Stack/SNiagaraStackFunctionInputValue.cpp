@@ -30,6 +30,7 @@
 #include "NiagaraSettings.h"
 #include "NiagaraSystem.h"
 #include "NiagaraTrace.h"
+#include "NiagaraVariableMetaData.h"
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyEditorModule.h"
 #include "SDropTarget.h"
@@ -61,6 +62,7 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/NiagaraHLSLSyntaxHighlighter.h"
+#include "Widgets/SNiagaraAxisDisplayToggle.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SNiagaraParameterName.h"
 #include "Widgets/SNullWidget.h"
@@ -263,6 +265,7 @@ void SNiagaraStackFunctionInputValue::Construct(const FArguments& InArgs, UNiaga
 	bool bAddEditDropDown = LayoutMode == ELayoutMode::FullRow || LayoutMode == ELayoutMode::LinkedInline;
 	bool bAddCompactEditDropdown = LayoutMode == ELayoutMode::CompactInline || LayoutMode == ELayoutMode::EditDropDownOnly;
 	bool bAddResetButtons = LayoutMode == ELayoutMode::FullRow;
+	bool bAddAxisDisplayToggle = LayoutMode == ELayoutMode::FullRow;
 
 	// Indent
 	if (bAddIndent)
@@ -301,6 +304,20 @@ void SNiagaraStackFunctionInputValue::Construct(const FArguments& InArgs, UNiaga
 						InArgs._ValueDecorator.Widget
 					];
 			}
+	}
+
+	if (bAddAxisDisplayToggle)
+	{
+		ChildrenBox->AddSlot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(3, 0, 0, 0)
+			[
+				SNew(SNiagaraAxisDisplayToggle)
+				.Visibility(this, &SNiagaraStackFunctionInputValue::GetAxisDisplayToggleVisibility)
+				.ShowAsStored_Lambda([this]() { return bShowLocalValueAsStored; })
+				.OnClicked(this, &SNiagaraStackFunctionInputValue::AxisDisplayToggleClicked)
+			];
 	}
 
 	// Edit drop down
@@ -404,6 +421,7 @@ TSharedRef<SWidget> SNiagaraStackFunctionInputValue::ConstructValueWidgets()
 	DisplayedLocalValueStruct.Reset();
 	LocalValueStructParameterEditor.Reset();
 	LocalValueStructDetailsView.Reset();
+	bLocalValueUsesAxisDisplay = false;
 
 	TSharedRef<SHorizontalBox> ValueBox = SNew(SHorizontalBox);
 
@@ -629,7 +647,14 @@ void SNiagaraStackFunctionInputValue::ConstructLocalValueStructWidgets(TSharedRe
 		TSharedPtr<INiagaraEditorTypeUtilities, ESPMode::ThreadSafe> TypeEditorUtilities = NiagaraEditorModule.GetTypeUtilities(FunctionInput->GetInputType());
 		if (TypeEditorUtilities.IsValid() && TypeEditorUtilities->CanCreateParameterEditor())
 		{
-			TSharedPtr<SNiagaraParameterEditor> ParameterEditor = TypeEditorUtilities->CreateParameterEditor(FunctionInput->GetInputType(), FunctionInput->GetInputDisplayUnit(), FunctionInput->GetInputWidgetCustomization());
+			FNiagaraInputParameterCustomization WidgetCustomization = FunctionInput->GetInputWidgetCustomization();
+			bLocalValueUsesAxisDisplay = FNiagaraEditorUtilities::IsVectorInputUsingAxisDisplay(FunctionInput->GetInputType(), WidgetCustomization);
+			if (bLocalValueUsesAxisDisplay && bShowLocalValueAsStored)
+			{
+				WidgetCustomization.VectorAxisDisplay = ENiagaraVectorAxisDisplay::NonSpatial;
+			}
+
+			TSharedPtr<SNiagaraParameterEditor> ParameterEditor = TypeEditorUtilities->CreateParameterEditor(FunctionInput->GetInputType(), FunctionInput->GetInputDisplayUnit(), WidgetCustomization);
 			if (LayoutMode == ELayoutMode::CompactInline && ParameterEditor->GetMinimumDesiredWidth().IsSet())
 			{
 				ParameterEditor->SetMinimumDesiredWidth(ParameterEditor->GetMinimumDesiredWidth().GetValue() / 2.0f);
@@ -1386,6 +1411,22 @@ FReply SNiagaraStackFunctionInputValue::ScratchButtonPressed() const
 EVisibility SNiagaraStackFunctionInputValue::GetVisibilityForHoverOnlyWidgets() const
 {
 	return IsHovered() ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+EVisibility SNiagaraStackFunctionInputValue::GetAxisDisplayToggleVisibility() const
+{
+	if (bLocalValueUsesAxisDisplay == false)
+	{
+		return EVisibility::Collapsed;
+	}
+	return (bShowLocalValueAsStored || IsHovered()) ? EVisibility::Visible : EVisibility::Hidden;
+}
+
+FReply SNiagaraStackFunctionInputValue::AxisDisplayToggleClicked()
+{
+	bShowLocalValueAsStored = !bShowLocalValueAsStored;
+	ValueContainer->SetContent(ConstructValueWidgets());
+	return FReply::Handled();
 }
 
 void SNiagaraStackFunctionInputValue::OnActionRowHoverEvent(const TSharedPtr<FNiagaraMenuAction_Generic>& ActionNode, bool bIsHovered)

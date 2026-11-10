@@ -78,7 +78,10 @@ protected:
 	class IDetailPropertyRow* AddObjectAssetParameterAsRow(IDetailChildrenBuilder& ChildrenBuilder, FNiagaraVariable ChoppedUserParameter);
 	
 	virtual TSharedRef<SWidget> CreateUserParameterNameWidget(FNiagaraVariable UserParameter);
-	
+
+	TSharedRef<SWidget> CreateAxisDisplayToggleValueWidget(FNiagaraVariable UserParameter, TSharedRef<SWidget> ValueWidget, TSharedRef<SWidget> NameHoverArea);
+	FReply ToggleShowParameterAsStored(FNiagaraVariable UserParameter);
+
 	virtual void PostUndo(bool bSuccess) override { Rebuild(); }
 	virtual void PostRedo(bool bSuccess) override { Rebuild(); }
 
@@ -93,6 +96,7 @@ protected:
 	const UHierarchySection* ActiveSection = nullptr;
 	TArray<UHierarchySection*> AvailableSections;
 	TMap<FNiagaraVariable, TSharedRef<SNiagaraParameterEditor>> NiagaraParameterEditors;
+	TSet<FNiagaraVariable> ParametersShownAsStored;
 	/** The struct on scopes contained here are owned by the builder. When parameter editor value changes, they get copied into the display data, and from there into the parameter store.
 	 * This is done because the types the parameter editors operate on are not the same as the struct on scopes we are editing (bool vs. FNiagaraBool etc.) */
 	TMap<FNiagaraVariable, TSharedRef<FStructOnScope>> DisplayData;
