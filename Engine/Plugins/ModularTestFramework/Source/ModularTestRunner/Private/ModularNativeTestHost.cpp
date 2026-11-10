@@ -296,23 +296,12 @@ void UModularNativeTestHost::FinishRow()
 	FAutomationTestExecutionInfo EngineInfo;
 	const bool bPassed = FAutomationTestFramework::Get().EndHostedTest(EngineInfo);
 
-	// The engine already judged this row, expected messages included, so its entries are copied as they are.
+	// The engine already judged this row, expected messages included, so its entries are reported as recorded.
 	bool bHasEngineError = false;
 	for (const FAutomationExecutionEntry& Entry : EngineInfo.GetEntries())
 	{
-		switch (Entry.Event.Type)
-		{
-			case EAutomationEventType::Error:
-				bHasEngineError = true;
-				AddError(Entry.Event.Message);
-				break;
-			case EAutomationEventType::Warning:
-				AddWarning(Entry.Event.Message);
-				break;
-			case EAutomationEventType::Info:
-				AddInfo(Entry.Event.Message);
-				break;
-		}
+		bHasEngineError |= Entry.Event.Type == EAutomationEventType::Error;
+		AddEntry(Entry);
 	}
 
 	for (const FAutomationTelemetryData& Item : EngineInfo.TelemetryItems)

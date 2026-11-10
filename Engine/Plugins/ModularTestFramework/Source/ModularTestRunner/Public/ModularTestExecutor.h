@@ -65,6 +65,9 @@ public:
 	/** True when a test's MarkSkipped request should report Skipped. Errors outrank the request so a skip cannot mask a failure. */
 	static MODULARTESTRUNNER_API bool ShouldReportMidRunSkip(bool bSkipRequested, bool bHasUnexpectedErrors, bool bMetExpectedErrors);
 
+	/** Appends the test's entries to OutInfo; with bDowngradeErrors, each error becomes an XFAIL info line. */
+	static MODULARTESTRUNNER_API void AppendReportEntries(UModularTest& Test, bool bDowngradeErrors, FAutomationTestExecutionInfo& OutInfo);
+
 	/** Cancels any active test flow and tears down the current hot bucket. */
 	void CancelCurrentRun();
 

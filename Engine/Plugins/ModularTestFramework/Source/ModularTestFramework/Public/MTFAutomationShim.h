@@ -60,6 +60,7 @@ public:
 		FString SavedTelemetryStorage = MoveTemp(ExecutionInfo.TelemetryStorage);
 
 		ExecutionInfo.Clear();
+		RecordedLocationEntryIndices.Reset();
 
 		// Executor-synthesized entries (skip reasons, XFAIL/setup-failure rewrites) never passed through
 		// ReportError/ReportWarning/ReportInfo, so they need their own flatten here; records stay single-line.
@@ -94,6 +95,21 @@ public:
 	{
 		UE::TScopeLock Lock(ReportingLock);
 		AddInfo(FlattenToSingleLine(Message));
+	}
+
+	// Bypasses the expected-message matcher; the recorder already judged this entry.
+	void ReportEntry(const FAutomationExecutionEntry& Entry)
+	{
+		// Assertions append on the game thread without the reporting lock, so the index recorded below is only right there.
+		check(IsInGameThread());
+
+		UE::TScopeLock Lock(ReportingLock);
+
+		FAutomationExecutionEntry FlattenedEntry = Entry;
+		FlattenedEntry.Event.Message = FlattenToSingleLine(FlattenedEntry.Event.Message);
+
+		RecordedLocationEntryIndices.Add(ExecutionInfo.GetEntries().Num());
+		ExecutionInfo.AddEntry(FlattenedEntry);
 	}
 
 	// Internal capture sink; bypasses AddWarning's matcher, which mutates the tallies HasMetExpectedErrors verifies.
@@ -187,6 +203,16 @@ public:
 	{
 		UE::TScopeLock Lock(ReportingLock);
 		OutEntries = ExecutionInfo.GetEntries();
+
+		// Any other entry's location is a callstack frame inside the framework, which would send a reader to the wrong file.
+		for (int32 EntryIndex = 0; EntryIndex < OutEntries.Num(); ++EntryIndex)
+		{
+			if (!RecordedLocationEntryIndices.Contains(EntryIndex))
+			{
+				OutEntries[EntryIndex].Filename.Reset();
+				OutEntries[EntryIndex].LineNumber = -1;
+			}
+		}
 	}
 
 	// ClearExecutionInfo takes no lock of its own; a reset under the reporting lock cannot tear a concurrent append.
@@ -194,6 +220,7 @@ public:
 	{
 		UE::TScopeLock Lock(ReportingLock);
 		ClearExecutionInfo();
+		RecordedLocationEntryIndices.Reset();
 		PendingCapturedRecords.Reset();
 	}
 
@@ -237,6 +264,7 @@ private:
 	EAutomationTestFlags Flags;
 	FTransactionallySafeCriticalSection ReportingLock;
 	TArray<FPendingCapturedRecord> PendingCapturedRecords;
+	TSet<int32> RecordedLocationEntryIndices;
 	FTransactionallySafeCriticalSection ExpectedMirrorLock;
 	TArray<FAutomationExpectedMessage> MirroredExpected;
 	std::atomic<int32> MirroredExpectedNum{0};

@@ -2097,6 +2097,27 @@ void FModularTestExecutor::FinishAndReport()
 	ReportTestOutcome(Test, MoveTemp(Info));
 }
 
+void FModularTestExecutor::AppendReportEntries(UModularTest& Test, bool bDowngradeErrors, FAutomationTestExecutionInfo& OutInfo)
+{
+	TArray<FAutomationExecutionEntry> TestEntries;
+	Test.Shim->CopyEntriesForReport(TestEntries);
+
+	for (const FAutomationExecutionEntry& Entry : TestEntries)
+	{
+		if (bDowngradeErrors && Entry.Event.Type == EAutomationEventType::Error)
+		{
+			FAutomationExecutionEntry DowngradedEntry = Entry;
+			DowngradedEntry.Event.Type = EAutomationEventType::Info;
+			DowngradedEntry.Event.Message = FString::Printf(TEXT("XFAIL: %ls"), *Entry.Event.Message);
+			OutInfo.AddEntry(DowngradedEntry);
+		}
+		else
+		{
+			OutInfo.AddEntry(Entry);
+		}
+	}
+}
+
 void FModularTestExecutor::ReportTestOutcome(UModularTest* Test, FAutomationTestExecutionInfo&& Info)
 {
 	Test->Shim->DrainPendingCapturedRecords();
@@ -2107,26 +2128,10 @@ void FModularTestExecutor::ReportTestOutcome(UModularTest* Test, FAutomationTest
 	const bool bMetExpected = Test->HasMetExpectedErrors();
 	const bool bIsXFail = Test->IsExpectedFailure();
 
-	TArray<FAutomationExecutionEntry> TestEntries;
-	Test->Shim->CopyEntriesForReport(TestEntries);
-
 	// For tests that pass despite having error entries (XFAIL or matched expected errors),
 	// downgrade errors to info so FAutomation's ReportsHaveErrors() doesn't trigger non-zero exit code.
 	const bool bSuccessWithErrors = (bIsXFail && bHadErrors) || (!bIsXFail && bHadErrors && !bHasUnexpected && bMetExpected);
-	for (const FAutomationExecutionEntry& Entry : TestEntries)
-	{
-		if (bSuccessWithErrors && Entry.Event.Type == EAutomationEventType::Error)
-		{
-			FAutomationEvent DowngradedEvent = Entry.Event;
-			DowngradedEvent.Type = EAutomationEventType::Info;
-			DowngradedEvent.Message = FString::Printf(TEXT("XFAIL: %ls"), *Entry.Event.Message);
-			Info.AddEvent(DowngradedEvent, 0, false);
-		}
-		else
-		{
-			Info.AddEvent(Entry.Event, 0, false);
-		}
-	}
+	AppendReportEntries(*Test, bSuccessWithErrors, Info);
 
 	if (ShouldReportMidRunSkip(Test->IsSkipRequested(), bHasUnexpected, bMetExpected))
 	{

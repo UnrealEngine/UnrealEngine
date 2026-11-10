@@ -349,6 +349,13 @@ void UModularTest::AddInfo(const FString& Message)
 	AddMessage(Message);
 }
 
+void UModularTest::AddEntry(const FAutomationExecutionEntry& Entry)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	Shim->ReportEntry(Entry);
+#endif
+}
+
 void UModularTest::AddCapturedRecord(const FString& MatchText, const FString& RecordText, bool bAsError)
 {
 #if WITH_MODULAR_TEST_RUNNER

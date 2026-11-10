@@ -137,6 +137,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Modular Test|Assertions")
 	MODULARTESTFRAMEWORK_API void AddInfo(const FString& Message);
 
+	/** Adds an entry another test recorded, keeping its location and timestamp. Game thread only; not matched against expected messages. */
+	MODULARTESTFRAMEWORK_API void AddEntry(const FAutomationExecutionEntry& Entry);
+
 	/** Mark this test as expected to fail. If it fails, reports as [XFAIL] (not a suite failure). */
 	UFUNCTION(BlueprintCallable, Category = "Modular Test")
 	MODULARTESTFRAMEWORK_API void MarkExpectedFailure(const FString& Reason);
