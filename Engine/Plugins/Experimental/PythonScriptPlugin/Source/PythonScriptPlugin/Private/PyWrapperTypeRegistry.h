@@ -471,7 +471,7 @@ public:
 	/** Called when an asset that is registered with the type registry has been renamed */
 	void UpdateGenerateWrappedTypeForRename(const FSoftObjectPath& InOldTypeRegistryName, const UObject* InObj);
 
-	/** Called when an asset that is registered with the type registry is deleted */
+	/** Called when an asset that is registered with the type registry is deleted. Retires its type as an empty stub and frees its name for reuse */
 	void RemoveGenerateWrappedTypeForDelete(const FSoftObjectPath& InTypeRegistryName);
 
 	/** Generate a wrapped type for the given object (if it's a valid type to be wrapped) */
