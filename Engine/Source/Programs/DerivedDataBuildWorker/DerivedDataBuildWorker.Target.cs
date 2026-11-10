@@ -48,6 +48,7 @@ public class DerivedDataBuildWorkerTarget : TargetRules
 
 		WindowsPlatform.bUseBundledDbgHelp = false;
 		WindowsPlatform.bPixProfilingEnabled = false;
+		WindowsPlatform.bStageAgilitySDKRuntime = false;
 		WindowsPlatform.bMergeIdenticalCOMDATs = true;
 		WindowsPlatform.bStripUnreferencedSymbols = true;
 

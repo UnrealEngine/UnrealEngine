@@ -32,7 +32,7 @@ public class VulkanShaderFormat : ModuleRules
 
 		if (Target.Platform == UnrealTargetPlatform.Mac || Target.Platform == UnrealTargetPlatform.Win64 || Target.Platform == UnrealTargetPlatform.Linux)
 		{
-			AddEngineThirdPartyPrivateStaticDependencies(Target, "SPIRVReflect");
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "ShaderConductorBinaries", "SPIRVReflect");
 		}
 
 		if (Target.Platform != UnrealTargetPlatform.Win64 &&

@@ -44,7 +44,7 @@ public class ShaderFormatOpenGL : ModuleRules
         }
 		if (Target.Platform == UnrealTargetPlatform.Mac || Target.Platform == UnrealTargetPlatform.Win64 || Target.Platform == UnrealTargetPlatform.Linux)
 		{
-			AddEngineThirdPartyPrivateStaticDependencies(Target, "SPIRVReflect");
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "ShaderConductorBinaries", "SPIRVReflect");
 		}
 	}
 }

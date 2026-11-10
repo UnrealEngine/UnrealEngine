@@ -512,6 +512,14 @@ namespace UnrealBuildTool
 		public bool bPixProfilingEnabled { get; set; } = true;
 
 		/// <summary>
+		/// Stage the D3D12 Agility SDK runtime (D3D12Core.dll and d3d12SDKLayers.dll) beside the executable.
+		/// The D3D12 loader only uses it from an executable that exports D3D12SDKVersion and D3D12SDKPath,
+		/// which the Launch module does. A program with its own entry point that never creates a D3D12 device
+		/// can turn this off. Compilation against the Agility SDK headers is not affected.
+		/// </summary>
+		public bool bStageAgilitySDKRuntime { get; set; } = true;
+
+		/// <summary>
 		/// Enable building with the Win10 SDK instead of the older Win8.1 SDK 
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "bUseWindowsSDK10")]

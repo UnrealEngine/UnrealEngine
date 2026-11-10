@@ -19,19 +19,14 @@ public class ShaderConductor : ModuleRules
 			string SCBinariesDir = Path.Combine(Target.UEThirdPartyBinariesDirectory, "ShaderConductor", "Mac");
 			AddDependency(SCBinariesDir, "libdxcompiler.dylib");
 			AddDependency(SCBinariesDir, "libShaderConductor.dylib");
-			AddVersionDependency(SCBinariesDir, "libdxcompiler.dylib");
+			AddVersionDependency(this, SCBinariesDir, "libdxcompiler.dylib");
 		}
         else if (Target.Platform == UnrealTargetPlatform.Win64)
         {
-			string SCArchDir = Target.Architecture == UnrealArch.Arm64 ? "WinArm64" : "Win64";
-			string SCBinariesDir = Path.Combine(Target.UEThirdPartyBinariesDirectory, "ShaderConductor", SCArchDir);
-			AddDependency(SCBinariesDir, "dxcompiler.dll");
-			AddDependency(SCBinariesDir, "ShaderConductor.dll", bAddPDB: true);
-			// Not linked, but FDxcModuleWrapper loads it beside dxcompiler.dll for validation and signing.
-			RuntimeDependencies.Add(Path.Combine(SCBinariesDir, "dxil.dll"), StagedFileType.NonUFS);
-			AddVersionDependency(SCBinariesDir, "dxcompiler.dll");
+			PublicDelayLoadDLLs.Add("dxcompiler.dll");
+			PublicDelayLoadDLLs.Add("ShaderConductor.dll");
 
-			string SCLibPath = Path.Combine(Target.UEThirdPartySourceDirectory, "ShaderConductor", "ShaderConductor", "lib", SCArchDir, "ShaderConductor.lib");
+			string SCLibPath = Path.Combine(Target.UEThirdPartySourceDirectory, "ShaderConductor", "ShaderConductor", "lib", GetWindowsArchDir(Target), "ShaderConductor.lib");
 			PublicAdditionalLibraries.Add(SCLibPath);
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Linux)
@@ -39,7 +34,7 @@ public class ShaderConductor : ModuleRules
 			string SCBinariesDir = Path.Combine(Target.UEThirdPartyBinariesDirectory, "ShaderConductor", "Linux", "x86_64-unknown-linux-gnu");
 			AddDependency(SCBinariesDir, "libdxcompiler.so");
 			AddDependency(SCBinariesDir, "libShaderConductor.so");
-			AddVersionDependency(SCBinariesDir, "libdxcompiler.so");
+			AddVersionDependency(this, SCBinariesDir, "libdxcompiler.so");
 		}
 		else
 		{
@@ -48,36 +43,37 @@ public class ShaderConductor : ModuleRules
 			throw new BuildException(Err);
 		}
 	}
-	
-	private void AddVersionDependency(string BinariesDir, string DxcompilerFilename)
+
+	public static string GetWindowsBinariesDir(ReadOnlyTargetRules Target)
+	{
+		return Path.Combine(Target.UEThirdPartyBinariesDirectory, "ShaderConductor", GetWindowsArchDir(Target));
+	}
+
+	private static string GetWindowsArchDir(ReadOnlyTargetRules Target)
+	{
+		return Target.Architecture == UnrealArch.Arm64 ? "WinArm64" : "Win64";
+	}
+
+	public static void AddVersionDependency(ModuleRules Rules, string BinariesDir, string DxcompilerFilename)
 	{
 		// Read by ShaderCompilerCommon (DXCWrapper.cpp) as the version of the binaries. Absent for binaries built before it existed.
 		string VersionPath = Path.Combine(BinariesDir, "ShaderConductorVersion.txt");
 		if (File.Exists(VersionPath))
 		{
-			RuntimeDependencies.Add(VersionPath, StagedFileType.NonUFS);
+			Rules.RuntimeDependencies.Add(VersionPath, StagedFileType.NonUFS);
 		}
 		else
 		{
 			// The version is written with new binaries, which must invalidate a makefile that was created without it.
 			// A missing file is always treated as a change. The version itself cannot be an external dependency.
-			ExternalDependencies.Add(Path.GetFullPath(Path.Combine(BinariesDir, DxcompilerFilename)));
+			Rules.ExternalDependencies.Add(Path.GetFullPath(Path.Combine(BinariesDir, DxcompilerFilename)));
 		}
 	}
 
-	private void AddDependency(string BinariesDir, string Filename, bool bAddPDB = false)
+	private void AddDependency(string BinariesDir, string Filename)
 	{
 		string FullPath = Path.Combine(BinariesDir, Filename);
-		if (Target.Platform == UnrealTargetPlatform.Win64)
-		{
-			PublicDelayLoadDLLs.Add(Filename);
-			RuntimeDependencies.Add(FullPath, StagedFileType.NonUFS);
-			if (bAddPDB)
-			{
-				RuntimeDependencies.Add(Path.ChangeExtension(FullPath, ".pdb"), StagedFileType.DebugNonUFS);
-			}
-		}
-		else if (Target.Platform == UnrealTargetPlatform.Mac)
+		if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
 			PublicDelayLoadDLLs.Add(FullPath);
 			RuntimeDependencies.Add(FullPath);

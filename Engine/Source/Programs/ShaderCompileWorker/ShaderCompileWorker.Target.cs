@@ -48,6 +48,9 @@ public class ShaderCompileWorkerTarget : TargetRules
 		bBuildWithEditorOnlyData = true;
 		bCompileCEF3 = false;
 
+		// SCW has its own entry point and never creates a D3D12 device
+		WindowsPlatform.bStageAgilitySDKRuntime = false;
+
 		// Force all shader formats to be built and included.
 		bForceBuildShaderFormats = true;
 
