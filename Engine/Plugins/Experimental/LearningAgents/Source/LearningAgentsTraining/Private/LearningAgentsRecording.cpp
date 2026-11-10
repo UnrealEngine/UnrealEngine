@@ -26,6 +26,25 @@ namespace UE::Learning::Agents::Recording::Private
 {
 	static constexpr int32 MagicNumber = 0x06b5fb26;
 	static constexpr int32 VersionNumber = 1;
+
+	// Returns true if the subset indices copy the recorded vector unchanged
+	static bool IsIdentityProjection(const TArray<int32>& Indices, const int32 RecordedDimNum)
+	{
+		if (Indices.Num() != RecordedDimNum)
+		{
+			return false;
+		}
+
+		for (int32 Idx = 0; Idx < Indices.Num(); Idx++)
+		{
+			if (Indices[Idx] != Idx)
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
 }
 
 int32 UE::Learning::Agents::Recording::GetMagicNumber() 
@@ -465,28 +484,35 @@ TUniquePtr<UE::Learning::FReplayBuffer> ULearningAgentsRecording::BuildReplayBuf
 		const bool bObservationSchemaSubsetCompatible = (!bCheckObservationSchemaCompatibility) || Trainer::IsObservationSchemaSubsetCompatible(Schemas[Record.SchemaName].ObservationSchemaJson, Interactor->GetObservationSchema()->ObservationSchema, Interactor->GetObservationSchemaElement().SchemaElement);
 		const bool bActionSchemaSubsetCompatible = (!bCheckActionSchemaCompatibility) || Trainer::IsActionSchemaSubsetCompatible(Schemas[Record.SchemaName].ActionSchemaJson, Interactor->GetActionSchema()->ActionSchema, Interactor->GetActionSchemaElement().SchemaElement);
 
-		if (Record.ObservationDimNum == ObservationNum && Record.ActionDimNum == ActionNum)
+		// Must match the records counted above
+		if (!bObservationSchemaSubsetCompatible || !bActionSchemaSubsetCompatible)
 		{
-			TLearningArrayView<2, const float> ObservationsView(Record.Blob->ObservationData.GetData(), { Record.StepNum, Record.ObservationDimNum });
-			TLearningArrayView<2, const float> ActionsView(Record.Blob->ActionData.GetData(), { Record.StepNum, Record.ActionDimNum });
-
-			RecordedEpisodeStarts[EpisodeIdx] = StepIdx;
-			RecordedEpisodeLengths[EpisodeIdx] = Record.StepNum;
-			Array::Copy(RecordedObservations.Slice(StepIdx, Record.StepNum), ObservationsView);
-			Array::Copy(RecordedActions.Slice(StepIdx, Record.StepNum), ActionsView);
+			continue;
 		}
-		else if (bObservationSchemaSubsetCompatible && bActionSchemaSubsetCompatible)
+
+		TLearningArrayView<2, const float> ObservationsView(Record.Blob->ObservationData.GetData(), { Record.StepNum, Record.ObservationDimNum });
+		TLearningArrayView<2, const float> ActionsView(Record.Blob->ActionData.GetData(), { Record.StepNum, Record.ActionDimNum });
+
+		RecordedEpisodeStarts[EpisodeIdx] = StepIdx;
+		RecordedEpisodeLengths[EpisodeIdx] = Record.StepNum;
+
+		// Project through the recorded schema whenever it was checked, since a schema with reordered elements has the
+		// same size. Without the check only records of a different size are projected, as there is nothing to compare.
+
+		TArray<int32> ObservationIndices;
+		if (bCheckObservationSchemaCompatibility || Record.ObservationDimNum != ObservationNum)
 		{
-			TLearningArrayView<2, const float> ObservationsView(Record.Blob->ObservationData.GetData(), { Record.StepNum, Record.ObservationDimNum });
-			TLearningArrayView<2, const float> ActionsView(Record.Blob->ActionData.GetData(), { Record.StepNum, Record.ActionDimNum });
-
-			RecordedEpisodeStarts[EpisodeIdx] = StepIdx;
-			RecordedEpisodeLengths[EpisodeIdx] = Record.StepNum;
-
-			TArray<int32> ObservationIndices = Trainer::ComputeObservationSchemaSubsetIndices(
+			ObservationIndices = Trainer::ComputeObservationSchemaSubsetIndices(
 				Schemas[Record.SchemaName].ObservationSchemaJson, Interactor->GetObservationSchema()->ObservationSchema, Interactor->GetObservationSchemaElement().SchemaElement);
 			check(ObservationIndices.Num() == ObservationNum);
+		}
 
+		if (ObservationIndices.IsEmpty() || UE::Learning::Agents::Recording::Private::IsIdentityProjection(ObservationIndices, Record.ObservationDimNum))
+		{
+			Array::Copy(RecordedObservations.Slice(StepIdx, Record.StepNum), ObservationsView);
+		}
+		else
+		{
 			for (int32 Step = 0; Step < Record.StepNum; Step++)
 			{
 				for (int32 i = 0; i < ObservationIndices.Num(); i++)
@@ -494,11 +520,22 @@ TUniquePtr<UE::Learning::FReplayBuffer> ULearningAgentsRecording::BuildReplayBuf
 					RecordedObservations[StepIdx + Step][i] = ObservationsView[Step][ObservationIndices[i]];
 				}
 			}
+		}
 
-			TArray<int32> ActionIndices = Trainer::ComputeActionSchemaSubsetIndices(
+		TArray<int32> ActionIndices;
+		if (bCheckActionSchemaCompatibility || Record.ActionDimNum != ActionNum)
+		{
+			ActionIndices = Trainer::ComputeActionSchemaSubsetIndices(
 				Schemas[Record.SchemaName].ActionSchemaJson, Interactor->GetActionSchema()->ActionSchema, Interactor->GetActionSchemaElement().SchemaElement);
 			check(ActionIndices.Num() == ActionNum);
+		}
 
+		if (ActionIndices.IsEmpty() || UE::Learning::Agents::Recording::Private::IsIdentityProjection(ActionIndices, Record.ActionDimNum))
+		{
+			Array::Copy(RecordedActions.Slice(StepIdx, Record.StepNum), ActionsView);
+		}
+		else
+		{
 			for (int32 Step = 0; Step < Record.StepNum; Step++)
 			{
 				for (int32 i = 0; i < ActionIndices.Num(); i++)
@@ -507,7 +544,6 @@ TUniquePtr<UE::Learning::FReplayBuffer> ULearningAgentsRecording::BuildReplayBuf
 				}
 			}
 		}
-		else { continue; }
 
 		EpisodeIdx++;
 		StepIdx += Record.StepNum;

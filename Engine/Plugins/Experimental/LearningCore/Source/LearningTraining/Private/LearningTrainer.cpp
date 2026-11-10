@@ -550,6 +550,115 @@ namespace UE::Learning::Trainer
 		return Object;
 	}
 
+	namespace Private
+	{
+		// A named sub-element of a recorded And, Or, or cross-attention JSON object along with its offset in the recorded vector
+		struct FSourceSubElement
+		{
+			FJsonObject::FStringType Name;
+			TSharedPtr<FJsonObject> Object;
+			int32 Offset = 0;
+		};
+
+		// Gets the recorded sub-elements ordered by their position in the recorded vector and returns their total vector size
+		static int32 GetSourceSubElements(TArray<FSourceSubElement>& OutSubElements, const TSharedRef<FJsonObject> Object)
+		{
+			const TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
+
+			OutSubElements.Reset(SubObject->Values.Num());
+			for (const auto& SubElementPair : SubObject->Values)
+			{
+				OutSubElements.Add({ SubElementPair.Key, SubElementPair.Value->AsObject(), 0 });
+			}
+
+			OutSubElements.Sort([](const FSourceSubElement& Lhs, const FSourceSubElement& Rhs)
+			{
+				return Lhs.Object->GetNumberField(TEXT("Index")) < Rhs.Object->GetNumberField(TEXT("Index"));
+			});
+
+			int32 Offset = 0;
+			for (FSourceSubElement& SubElement : OutSubElements)
+			{
+				SubElement.Offset = Offset;
+				Offset += (int32)SubElement.Object->GetNumberField(TEXT("VectorSize"));
+			}
+
+			return Offset;
+		}
+
+		static int32 FindSourceSubElement(const TArray<FSourceSubElement>& SubElements, const FName ElementName)
+		{
+			return SubElements.IndexOfByPredicate([ElementName](const FSourceSubElement& SubElement) { return SubElement.Name == ElementName; });
+		}
+
+		static int32 FindSourceElementName(const TArray<TSharedPtr<FJsonValue>>& ElementNames, const FName ElementName)
+		{
+			return ElementNames.IndexOfByPredicate([ElementName](const TSharedPtr<FJsonValue>& Value)
+			{
+				return Value->Type == EJson::String && Value->AsString() == ElementName.ToString();
+			});
+		}
+
+		// Adds the source index of each destination element name, for elements laid out as one entry per name (named discrete, named sparse, masks)
+		static void AddNamedElementIndices(TArray<int32>& Indices, const int32 StartIndex, const TArray<TSharedPtr<FJsonValue>>& SourceElementNames, const TArrayView<const FName> ElementNames)
+		{
+			for (const FName ElementName : ElementNames)
+			{
+				const int32 SourceIdx = FindSourceElementName(SourceElementNames, ElementName);
+				check(SourceIdx != INDEX_NONE);
+				Indices.Add(StartIndex + SourceIdx);
+			}
+		}
+
+		// Adds the source mask index of each destination sub-element
+		static void AddMaskIndices(TArray<int32>& Indices, const int32 MaskStartIndex, const TArray<FSourceSubElement>& SourceSubElements, const TArrayView<const FName> ElementNames)
+		{
+			for (const FName ElementName : ElementNames)
+			{
+				const int32 SourceIdx = FindSourceSubElement(SourceSubElements, ElementName);
+				check(SourceIdx != INDEX_NONE);
+				Indices.Add(MaskStartIndex + SourceIdx);
+			}
+		}
+
+		// Projects each destination sub-element, in destination order, from where it sits in the recorded vector
+		template<typename ComputeFunctionType>
+		static void ComputeSubElementIndices(
+			const int32 StartIndex,
+			const TArray<FSourceSubElement>& SourceSubElements,
+			const TArrayView<const FName> ElementNames,
+			ComputeFunctionType ComputeFunction)
+		{
+			for (int32 ElementIdx = 0; ElementIdx < ElementNames.Num(); ElementIdx++)
+			{
+				const int32 SourceIdx = FindSourceSubElement(SourceSubElements, ElementNames[ElementIdx]);
+				check(SourceIdx != INDEX_NONE);
+
+				int32 SubElementIndex = StartIndex + SourceSubElements[SourceIdx].Offset;
+				ComputeFunction(SubElementIndex, SourceSubElements[SourceIdx].Object.ToSharedRef(), ElementIdx);
+			}
+		}
+
+		// Returns true if the projection copies the recorded vector unchanged
+		static bool IsIdentityProjection(const TArray<int32>& Indices, const int32 VectorSize)
+		{
+			if (Indices.Num() != VectorSize)
+			{
+				return false;
+			}
+
+			for (int32 Idx = 0; Idx < Indices.Num(); Idx++)
+			{
+				if (Indices[Idx] != Idx)
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+	}
+
 	bool IsObservationSchemaSubsetCompatible(const FString& SourceJsonString, const Observation::FSchema& ObservationSchema, const Observation::FSchemaElement& ObservationSchemaElement)
 	{
 		TSharedPtr<FJsonObject> JsonObject;
@@ -705,7 +814,14 @@ namespace UE::Learning::Trainer
 				return false;
 			}
 
+			// Sub-elements share one region of the vector, so a single index projection can only reorder them. Dropping a
+			// sub-element or changing one would need a different projection for each sub-element.
 			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
+			if (SubObject->Values.Num() != Parameters.Elements.Num())
+			{
+				return false;
+			}
+
 			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.Elements.Num(); SubElementIdx++)
 			{
 				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(Parameters.ElementNames[SubElementIdx].ToString());
@@ -713,6 +829,14 @@ namespace UE::Learning::Trainer
 				{
 					bool bResult = IsObservationSchemaSubsetCompatible(SubElement.ToSharedRef(), ObservationSchema, Parameters.Elements[SubElementIdx]);
 					if (!bResult)
+					{
+						return false;
+					}
+
+					int32 SubElementNextIndex = 0;
+					TArray<int32> SubElementIndices;
+					ComputeObservationSchemaSubsetIndices(SubElementNextIndex, SubElementIndices, SubElement.ToSharedRef(), ObservationSchema, Parameters.Elements[SubElementIdx]);
+					if (!Private::IsIdentityProjection(SubElementIndices, SubElement->GetNumberField(TEXT("VectorSize"))))
 					{
 						return false;
 					}
@@ -1005,26 +1129,9 @@ namespace UE::Learning::Trainer
 		{
 			const Observation::FSchemaNamedDiscreteExclusiveParameters Parameters = ObservationSchema.GetNamedDiscreteExclusive(ObservationSchemaElement);
 
-			TArray<TSharedPtr<FJsonValue>> ElementNames = Object->GetArrayField(TEXT("ElementNames"));
-			for (const TSharedPtr<FJsonValue>& ElementName : ElementNames)
-			{
-				bool bFound = false;
-				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
-				{
-					if (ElementName->Type == EJson::String && ElementName->AsString() == Parameters.ElementNames[ElementIdx].ToString())
-					{
-						bFound = true;
-						break;
-					}
-				}
-
-				if (bFound)
-				{
-					Indices.Add(NextIndex);
-				}
-
-				NextIndex++;
-			}
+			const TArray<TSharedPtr<FJsonValue>> ElementNames = Object->GetArrayField(TEXT("ElementNames"));
+			Private::AddNamedElementIndices(Indices, NextIndex, ElementNames, Parameters.ElementNames);
+			NextIndex += ElementNames.Num();
 
 			return;
 		}
@@ -1032,26 +1139,9 @@ namespace UE::Learning::Trainer
 		{
 			const Observation::FSchemaNamedDiscreteInclusiveParameters Parameters = ObservationSchema.GetNamedDiscreteInclusive(ObservationSchemaElement);
 
-			TArray<TSharedPtr<FJsonValue>> ElementNames = Object->GetArrayField(TEXT("ElementNames"));
-			for (const TSharedPtr<FJsonValue>& ElementName : ElementNames)
-			{
-				bool bFound = false;
-				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
-				{
-					if (ElementName->Type == EJson::String && ElementName->AsString() == Parameters.ElementNames[ElementIdx].ToString())
-					{
-						bFound = true;
-						break;
-					}
-				}
-
-				if (bFound)
-				{
-					Indices.Add(NextIndex);
-				}
-
-				NextIndex++;
-			}
+			const TArray<TSharedPtr<FJsonValue>> ElementNames = Object->GetArrayField(TEXT("ElementNames"));
+			Private::AddNamedElementIndices(Indices, NextIndex, ElementNames, Parameters.ElementNames);
+			NextIndex += ElementNames.Num();
 
 			return;
 		}
@@ -1059,96 +1149,62 @@ namespace UE::Learning::Trainer
 		{
 			const Observation::FSchemaAndParameters Parameters = ObservationSchema.GetAnd(ObservationSchemaElement);
 
-			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
-			TArray<FJsonObject::FStringType> ElementNames;
-			SubObject->Values.GetKeys(ElementNames);
+			const int32 StartIndex = NextIndex;
+			TArray<Private::FSourceSubElement> SourceSubElements;
+			Private::GetSourceSubElements(SourceSubElements, Object);
 
-			for (const FJsonObject::FStringType& ElementName : ElementNames)
-			{
-				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementName);
-
-				bool bFound = false;
-				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
+			Private::ComputeSubElementIndices(StartIndex, SourceSubElements, Parameters.ElementNames,
+				[&](int32& SubElementIndex, const TSharedRef<FJsonObject> SubElement, const int32 ElementIdx)
 				{
-					if (ElementName == Parameters.ElementNames[ElementIdx])
-					{
-						bFound = true;
-						ComputeObservationSchemaSubsetIndices(NextIndex, Indices, SubElement.ToSharedRef(), ObservationSchema, Parameters.Elements[ElementIdx]);
-						break;
-					}
-				}
+					ComputeObservationSchemaSubsetIndices(SubElementIndex, Indices, SubElement, ObservationSchema, Parameters.Elements[ElementIdx]);
+				});
 
-				if (!bFound)
-				{
-					int32 VectorSize = SubElement->GetNumberField(TEXT("VectorSize"));
-					NextIndex += VectorSize;
-				}
-			}
-
+			NextIndex = StartIndex + (int32)Object->GetNumberField(TEXT("VectorSize"));
 			return;
 		}
 		else if (Object->GetStringField(TEXT("Type")) == TEXT("OrExclusive"))
 		{
 			const Observation::FSchemaOrExclusiveParameters Parameters = ObservationSchema.GetOrExclusive(ObservationSchemaElement);
 
-			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
-			TArray<FJsonObject::FStringType> ElementNames;
-			SubObject->Values.GetKeys(ElementNames);
+			// Sub-elements overlap in a region sized to the largest sub-element, followed by one mask entry per sub-element.
+			// Subset compatibility requires the same unchanged sub-elements, so the region maps across directly.
+			const int32 StartIndex = NextIndex;
+			TArray<Private::FSourceSubElement> SourceSubElements;
+			Private::GetSourceSubElements(SourceSubElements, Object);
 
-			for (const FJsonObject::FStringType& ElementName : ElementNames)
+			const int32 SourceVectorSize = Object->GetNumberField(TEXT("VectorSize"));
+			const int32 SourceRegionSize = SourceVectorSize - SourceSubElements.Num();
+			const int32 RegionSize = ObservationSchema.GetObservationVectorSize(ObservationSchemaElement) - Parameters.Elements.Num();
+			check(RegionSize <= SourceRegionSize);
+
+			for (int32 Idx = 0; Idx < RegionSize; Idx++)
 			{
-				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementName);
-
-				bool bFound = false;
-				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
-				{
-					if (ElementName == Parameters.ElementNames[ElementIdx])
-					{
-						bFound = true;
-						ComputeObservationSchemaSubsetIndices(NextIndex, Indices, SubElement.ToSharedRef(), ObservationSchema, Parameters.Elements[ElementIdx]);
-						break;
-					}
-				}
-
-				if (!bFound)
-				{
-					int32 VectorSize = SubElement->GetNumberField(TEXT("VectorSize"));
-					NextIndex += VectorSize;
-				}
+				Indices.Add(StartIndex + Idx);
 			}
 
+			Private::AddMaskIndices(Indices, StartIndex + SourceRegionSize, SourceSubElements, Parameters.ElementNames);
+
+			NextIndex = StartIndex + SourceVectorSize;
 			return;
 		}
 		else if (Object->GetStringField(TEXT("Type")) == TEXT("OrInclusive"))
 		{
 			const Observation::FSchemaOrInclusiveParameters Parameters = ObservationSchema.GetOrInclusive(ObservationSchemaElement);
 
-			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
-			TArray<FJsonObject::FStringType> ElementNames;
-			SubObject->Values.GetKeys(ElementNames);
+			// Sub-elements are followed by one mask entry per sub-element
+			const int32 StartIndex = NextIndex;
+			TArray<Private::FSourceSubElement> SourceSubElements;
+			const int32 SourceSubElementsSize = Private::GetSourceSubElements(SourceSubElements, Object);
 
-			for (const FJsonObject::FStringType& ElementName : ElementNames)
-			{
-				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementName);
-
-				bool bFound = false;
-				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
+			Private::ComputeSubElementIndices(StartIndex, SourceSubElements, Parameters.ElementNames,
+				[&](int32& SubElementIndex, const TSharedRef<FJsonObject> SubElement, const int32 ElementIdx)
 				{
-					if (ElementName == Parameters.ElementNames[ElementIdx])
-					{
-						bFound = true;
-						ComputeObservationSchemaSubsetIndices(NextIndex, Indices, SubElement.ToSharedRef(), ObservationSchema, Parameters.Elements[ElementIdx]);
-						break;
-					}
-				}
+					ComputeObservationSchemaSubsetIndices(SubElementIndex, Indices, SubElement, ObservationSchema, Parameters.Elements[ElementIdx]);
+				});
 
-				if (!bFound)
-				{
-					int32 VectorSize = SubElement->GetNumberField(TEXT("VectorSize"));
-					NextIndex += VectorSize;
-				}
-			}
+			Private::AddMaskIndices(Indices, StartIndex + SourceSubElementsSize, SourceSubElements, Parameters.ElementNames);
 
+			NextIndex = StartIndex + (int32)Object->GetNumberField(TEXT("VectorSize"));
 			return;
 		}
 		else if (Object->GetStringField(TEXT("Type")) == TEXT("Array"))
@@ -1198,46 +1254,20 @@ namespace UE::Learning::Trainer
 		{
 			const Observation::FSchemaOrInclusiveCrossAttentionParameters Parameters = ObservationSchema.GetOrInclusiveCrossAttention(ObservationSchemaElement);
 
-			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
-			TArray<FJsonObject::FStringType> ElementNames;
-			SubObject->Values.GetKeys(ElementNames);
+			// Sub-elements are followed by one mask entry per sub-element and then the query element
+			const int32 StartIndex = NextIndex;
+			TArray<Private::FSourceSubElement> SourceSubElements;
+			const int32 SourceSubElementsSize = Private::GetSourceSubElements(SourceSubElements, Object);
 
-			TArray<bool> SourceElementMatched;
-			SourceElementMatched.SetNumZeroed(ElementNames.Num());
-
-			for (int32 SourceIdx = 0; SourceIdx < ElementNames.Num(); SourceIdx++)
-			{
-				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementNames[SourceIdx]);
-
-				bool bFound = false;
-				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
+			Private::ComputeSubElementIndices(StartIndex, SourceSubElements, Parameters.ElementNames,
+				[&](int32& SubElementIndex, const TSharedRef<FJsonObject> SubElement, const int32 ElementIdx)
 				{
-					if (ElementNames[SourceIdx] == Parameters.ElementNames[ElementIdx])
-					{
-						bFound = true;
-						ComputeObservationSchemaSubsetIndices(NextIndex, Indices, SubElement.ToSharedRef(), ObservationSchema, Parameters.Elements[ElementIdx]);
-						break;
-					}
-				}
+					ComputeObservationSchemaSubsetIndices(SubElementIndex, Indices, SubElement, ObservationSchema, Parameters.Elements[ElementIdx]);
+				});
 
-				SourceElementMatched[SourceIdx] = bFound;
+			Private::AddMaskIndices(Indices, StartIndex + SourceSubElementsSize, SourceSubElements, Parameters.ElementNames);
 
-				if (!bFound)
-				{
-					int32 VectorSize = SubElement->GetNumberField(TEXT("VectorSize"));
-					NextIndex += VectorSize;
-				}
-			}
-
-			for (int32 SourceIdx = 0; SourceIdx < ElementNames.Num(); SourceIdx++)
-			{
-				if (SourceElementMatched[SourceIdx])
-				{
-					Indices.Add(NextIndex);
-				}
-				NextIndex++;
-			}
-
+			NextIndex = StartIndex + SourceSubElementsSize + SourceSubElements.Num();
 			ComputeObservationSchemaSubsetIndices(NextIndex, Indices, Object->GetObjectField(TEXT("QueryElement")).ToSharedRef(), ObservationSchema, Parameters.QueryElement);
 
 			return;
@@ -1301,29 +1331,12 @@ namespace UE::Learning::Trainer
 		{
 			const Observation::FSchemaNamedSparseParameters Parameters = ObservationSchema.GetNamedSparse(ObservationSchemaElement);
 
-			TArray<TSharedPtr<FJsonValue>> ElementNames = Object->GetArrayField(TEXT("ElementNames"));
-			for (const TSharedPtr<FJsonValue>& ElementName : ElementNames)
-			{
-				bool bFound = false;
-				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
-				{
-					if (ElementName->Type == EJson::String && ElementName->AsString() == Parameters.ElementNames[ElementIdx].ToString())
-					{
-						bFound = true;
-						break;
-					}
-				}
-
-				if (bFound)
-				{
-					Indices.Add(NextIndex);
-				}
-
-				NextIndex++;
-			}
+			const TArray<TSharedPtr<FJsonValue>> ElementNames = Object->GetArrayField(TEXT("ElementNames"));
+			Private::AddNamedElementIndices(Indices, NextIndex, ElementNames, Parameters.ElementNames);
+			NextIndex += ElementNames.Num();
 
 			return;
-			}
+		}
 		// We didn't return earlier so we received an invalid Type
 		checkNoEntry();
 	}
@@ -1484,7 +1497,14 @@ namespace UE::Learning::Trainer
 				return false;
 			}
 
+			// Sub-elements share one region of the vector, so a single index projection can only reorder them. Dropping a
+			// sub-element or changing one would need a different projection for each sub-element.
 			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
+			if (SubObject->Values.Num() != Parameters.Elements.Num())
+			{
+				return false;
+			}
+
 			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.Elements.Num(); SubElementIdx++)
 			{
 				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(Parameters.ElementNames[SubElementIdx].ToString());
@@ -1492,6 +1512,14 @@ namespace UE::Learning::Trainer
 				{
 					bool bResult = IsActionSchemaSubsetCompatible(SubElement.ToSharedRef(), ActionSchema, Parameters.Elements[SubElementIdx]);
 					if (!bResult)
+					{
+						return false;
+					}
+
+					int32 SubElementNextIndex = 0;
+					TArray<int32> SubElementIndices;
+					ComputeActionSchemaSubsetIndices(SubElementNextIndex, SubElementIndices, SubElement.ToSharedRef(), ActionSchema, Parameters.Elements[SubElementIdx]);
+					if (!Private::IsIdentityProjection(SubElementIndices, SubElement->GetNumberField(TEXT("VectorSize"))))
 					{
 						return false;
 					}
@@ -1641,26 +1669,9 @@ namespace UE::Learning::Trainer
 		{
 			const Action::FSchemaNamedDiscreteExclusiveParameters Parameters = ActionSchema.GetNamedDiscreteExclusive(ActionSchemaElement);
 
-			TArray<TSharedPtr<FJsonValue>> ElementNames = Object->GetArrayField(TEXT("ElementNames"));
-			for (const TSharedPtr<FJsonValue>& ElementName : ElementNames)
-			{
-				bool bFound = false;
-				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
-				{
-					if (ElementName->Type == EJson::String && ElementName->AsString() == Parameters.ElementNames[ElementIdx].ToString())
-					{
-						bFound = true;
-						break;
-					}
-				}
-
-				if (bFound)
-				{
-					Indices.Add(NextIndex);
-				}
-
-				NextIndex++;
-			}
+			const TArray<TSharedPtr<FJsonValue>> ElementNames = Object->GetArrayField(TEXT("ElementNames"));
+			Private::AddNamedElementIndices(Indices, NextIndex, ElementNames, Parameters.ElementNames);
+			NextIndex += ElementNames.Num();
 
 			return;
 		}
@@ -1668,26 +1679,9 @@ namespace UE::Learning::Trainer
 		{
 			const Action::FSchemaNamedDiscreteInclusiveParameters Parameters = ActionSchema.GetNamedDiscreteInclusive(ActionSchemaElement);
 
-			TArray<TSharedPtr<FJsonValue>> ElementNames = Object->GetArrayField(TEXT("ElementNames"));
-			for (const TSharedPtr<FJsonValue>& ElementName : ElementNames)
-			{
-				bool bFound = false;
-				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
-				{
-					if (ElementName->Type == EJson::String && ElementName->AsString() == Parameters.ElementNames[ElementIdx].ToString())
-					{
-						bFound = true;
-						break;
-					}
-				}
-
-				if (bFound)
-				{
-					Indices.Add(NextIndex);
-				}
-
-				NextIndex++;
-			}
+			const TArray<TSharedPtr<FJsonValue>> ElementNames = Object->GetArrayField(TEXT("ElementNames"));
+			Private::AddNamedElementIndices(Indices, NextIndex, ElementNames, Parameters.ElementNames);
+			NextIndex += ElementNames.Num();
 
 			return;
 		}
@@ -1695,96 +1689,62 @@ namespace UE::Learning::Trainer
 		{
 			const Action::FSchemaAndParameters Parameters = ActionSchema.GetAnd(ActionSchemaElement);
 
-			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
-			TArray<FJsonObject::FStringType> ElementNames;
-			SubObject->Values.GetKeys(ElementNames);
+			const int32 StartIndex = NextIndex;
+			TArray<Private::FSourceSubElement> SourceSubElements;
+			Private::GetSourceSubElements(SourceSubElements, Object);
 
-			for (const FJsonObject::FStringType& ElementName : ElementNames)
-			{
-				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementName);
-
-				bool bFound = false;
-				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
+			Private::ComputeSubElementIndices(StartIndex, SourceSubElements, Parameters.ElementNames,
+				[&](int32& SubElementIndex, const TSharedRef<FJsonObject> SubElement, const int32 ElementIdx)
 				{
-					if (ElementName == Parameters.ElementNames[ElementIdx])
-					{
-						bFound = true;
-						ComputeActionSchemaSubsetIndices(NextIndex, Indices, SubElement.ToSharedRef(), ActionSchema, Parameters.Elements[ElementIdx]);
-						break;
-					}
-				}
+					ComputeActionSchemaSubsetIndices(SubElementIndex, Indices, SubElement, ActionSchema, Parameters.Elements[ElementIdx]);
+				});
 
-				if (!bFound)
-				{
-					int32 VectorSize = SubElement->GetNumberField(TEXT("VectorSize"));
-					NextIndex += VectorSize;
-				}
-			}
-
+			NextIndex = StartIndex + (int32)Object->GetNumberField(TEXT("VectorSize"));
 			return;
 		}
 		else if (Object->GetStringField(TEXT("Type")) == TEXT("OrExclusive"))
 		{
 			const Action::FSchemaOrExclusiveParameters Parameters = ActionSchema.GetOrExclusive(ActionSchemaElement);
 
-			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
-			TArray<FJsonObject::FStringType> ElementNames;
-			SubObject->Values.GetKeys(ElementNames);
+			// Sub-elements overlap in a region sized to the largest sub-element, followed by one mask entry per sub-element.
+			// Subset compatibility requires the same unchanged sub-elements, so the region maps across directly.
+			const int32 StartIndex = NextIndex;
+			TArray<Private::FSourceSubElement> SourceSubElements;
+			Private::GetSourceSubElements(SourceSubElements, Object);
 
-			for (const FJsonObject::FStringType& ElementName : ElementNames)
+			const int32 SourceVectorSize = Object->GetNumberField(TEXT("VectorSize"));
+			const int32 SourceRegionSize = SourceVectorSize - SourceSubElements.Num();
+			const int32 RegionSize = ActionSchema.GetActionVectorSize(ActionSchemaElement) - Parameters.Elements.Num();
+			check(RegionSize <= SourceRegionSize);
+
+			for (int32 Idx = 0; Idx < RegionSize; Idx++)
 			{
-				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementName);
-
-				bool bFound = false;
-				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
-				{
-					if (ElementName == Parameters.ElementNames[ElementIdx])
-					{
-						bFound = true;
-						ComputeActionSchemaSubsetIndices(NextIndex, Indices, SubElement.ToSharedRef(), ActionSchema, Parameters.Elements[ElementIdx]);
-						break;
-					}
-				}
-
-				if (!bFound)
-				{
-					int32 VectorSize = SubElement->GetNumberField(TEXT("VectorSize"));
-					NextIndex += VectorSize;
-				}
+				Indices.Add(StartIndex + Idx);
 			}
 
+			Private::AddMaskIndices(Indices, StartIndex + SourceRegionSize, SourceSubElements, Parameters.ElementNames);
+
+			NextIndex = StartIndex + SourceVectorSize;
 			return;
 		}
 		else if (Object->GetStringField(TEXT("Type")) == TEXT("OrInclusive"))
 		{
 			const Action::FSchemaOrInclusiveParameters Parameters = ActionSchema.GetOrInclusive(ActionSchemaElement);
 
-			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
-			TArray<FJsonObject::FStringType> ElementNames;
-			SubObject->Values.GetKeys(ElementNames);
+			// Sub-elements are followed by one mask entry per sub-element
+			const int32 StartIndex = NextIndex;
+			TArray<Private::FSourceSubElement> SourceSubElements;
+			const int32 SourceSubElementsSize = Private::GetSourceSubElements(SourceSubElements, Object);
 
-			for (const FJsonObject::FStringType& ElementName : ElementNames)
-			{
-				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementName);
-
-				bool bFound = false;
-				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
+			Private::ComputeSubElementIndices(StartIndex, SourceSubElements, Parameters.ElementNames,
+				[&](int32& SubElementIndex, const TSharedRef<FJsonObject> SubElement, const int32 ElementIdx)
 				{
-					if (ElementName == Parameters.ElementNames[ElementIdx])
-					{
-						bFound = true;
-						ComputeActionSchemaSubsetIndices(NextIndex, Indices, SubElement.ToSharedRef(), ActionSchema, Parameters.Elements[ElementIdx]);
-						break;
-					}
-				}
+					ComputeActionSchemaSubsetIndices(SubElementIndex, Indices, SubElement, ActionSchema, Parameters.Elements[ElementIdx]);
+				});
 
-				if (!bFound)
-				{
-					int32 VectorSize = SubElement->GetNumberField(TEXT("VectorSize"));
-					NextIndex += VectorSize;
-				}
-			}
+			Private::AddMaskIndices(Indices, StartIndex + SourceSubElementsSize, SourceSubElements, Parameters.ElementNames);
 
+			NextIndex = StartIndex + (int32)Object->GetNumberField(TEXT("VectorSize"));
 			return;
 		}
 		else if (Object->GetStringField(TEXT("Type")) == TEXT("Array"))
