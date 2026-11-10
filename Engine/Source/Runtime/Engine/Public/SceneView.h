@@ -978,6 +978,7 @@ enum ETranslucencyVolumeCascade
 	VIEW_UNIFORM_BUFFER_MEMBER(float, IndirectCapsuleSelfShadowingIntensity) \
 	VIEW_UNIFORM_BUFFER_MEMBER(FVector3f, ReflectionEnvironmentRoughnessMixingScaleBiasAndLargestWeight) \
 	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(int32, StereoPassIndex) \
+	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(int32, WaterViewDataIndex) \
 	VIEW_UNIFORM_BUFFER_MEMBER_ARRAY(FVector4f, GlobalVolumeTranslatedCenterAndExtent, GlobalDistanceField::MaxClipmaps) \
 	VIEW_UNIFORM_BUFFER_MEMBER_ARRAY(FVector4f, GlobalVolumeTranslatedWorldToUVAddAndMul, GlobalDistanceField::MaxClipmaps) \
 	VIEW_UNIFORM_BUFFER_MEMBER_ARRAY(FVector4f, GlobalDistanceFieldMipTranslatedWorldToUVScale, GlobalDistanceField::MaxClipmaps) \
@@ -1815,6 +1816,8 @@ public:
 	FShaderResourceViewRHIRef WaterDataBuffer;
 	/** Index of the water info texture slice corresponding to this view. */
 	int32 WaterInfoTextureViewIndex = INDEX_NONE;
+	/** Index of this view's block in the water plugin's per-view GPU data. */
+	int32 WaterViewDataIndex = INDEX_NONE;
 
 	struct FWaterInfoTextureRenderingParams
 	{

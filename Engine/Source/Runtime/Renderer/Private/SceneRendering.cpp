@@ -2266,6 +2266,7 @@ void FViewInfo::SetupUniformBufferParameters(
 		ViewUniformShaderParameters.WaterData = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
 	}
 	ViewUniformShaderParameters.WaterInfoTextureViewIndex = WaterInfoTextureViewIndex;
+	ViewUniformShaderParameters.WaterViewDataIndex = WaterViewDataIndex;
 
 	if (LandscapePerComponentDataBuffer.IsValid() && LandscapeIndirectionBuffer.IsValid())
 	{
