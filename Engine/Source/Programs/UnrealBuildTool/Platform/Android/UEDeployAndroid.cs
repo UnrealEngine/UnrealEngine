@@ -1854,11 +1854,24 @@ LD_HWASAN=1 exec $cmd";
 				@"^>\s+Task\s+(\S+)\s+FAILED\s*$",
 				RegexOptions.Compiled);
 
+			// Network errors worth retrying. Other 4xx codes are excluded: a bad distributionUrl or 404 will not fix itself.
+			private static readonly Regex s_transientNetworkErrorPattern = new(
+				@"Server returned HTTP response code: (?:5\d\d|429)\b|java\.net\.SocketTimeoutException|java\.net\.SocketException: Connection reset|java\.net\.ConnectException|java\.net\.UnknownHostException",
+				RegexOptions.Compiled);
+
 			// Maximum number of recent lines kept as a fallback when no specific matcher fired.
 			private const int RollingBackstopCapacity = 200;
 
 			private Mode _currentMode = Mode.Normal;
 			private readonly List<string> _currentErrorBlock = [];
+			private bool _sawWrapperDownloadFrame;
+
+			/// <summary>
+			/// True when the Gradle wrapper failed to download the Gradle distribution because of a transient
+			/// network/server error, so rerunning the same command is likely to succeed.
+			/// </summary>
+			public bool IsTransientWrapperDownloadFailure => _sawWrapperDownloadFrame && TransientWrapperDownloadCause != null;
+			public string? TransientWrapperDownloadCause { get; private set; }
 
 			public string? FailingTaskName { get; private set; }
 			public List<string> WhatWentWrong { get; } = [];
@@ -1876,7 +1889,26 @@ LD_HWASAN=1 exec $cmd";
 				}
 				RollingBackstop.Enqueue(line);
 
+				DetectTransientWrapperDownloadFailure(line);
 				Advance(line);
+			}
+
+			private void DetectTransientWrapperDownloadFailure(string line)
+			{
+				if (s_transientNetworkErrorPattern.IsMatch(line))
+				{
+					TransientWrapperDownloadCause = line.Trim();
+					return;
+				}
+
+				// Require a wrapper download frame: network errors during dependency resolution inside the build are a
+				// different failure and rerunning the whole build for them is not intended here. Order-independent
+				// because a "Caused by:" cause line elides shared frames ("... N more") and so follows the wrapper frame.
+				if (line.Contains("at org.gradle.wrapper.Download", StringComparison.Ordinal)
+					|| line.Contains("at org.gradle.wrapper.Install", StringComparison.Ordinal))
+				{
+					_sawWrapperDownloadFrame = true;
+				}
 			}
 
 			private void Advance(string line)
@@ -2210,6 +2242,10 @@ LD_HWASAN=1 exec $cmd";
 			}
 		}
 
+		// The Gradle wrapper does not retry its distribution download, so a brief GitHub outage (e.g. HTTP 504) fails
+		// the whole package. Total attempts = delays + 1; worst case adds ~3.5 minutes before giving up.
+		private static readonly int[] s_gradleWrapperDownloadRetryDelaysSeconds = [30, 60, 120];
+
 		private static void RunCommandLineProgramWithExceptionAndFiltering(string workingDirectory, string command, string arguments, ILogger logger, string? overrideDesc = null, bool useShellExecute = false)
 		{
 			// Process Arguments follow windows conventions in .NET Core
@@ -2243,27 +2279,48 @@ LD_HWASAN=1 exec $cmd";
 			startInfo.RedirectStandardOutput = true;
 			startInfo.RedirectStandardError = true;
 
-			GradleFailureCapture capture = new();
-
-			using Process proc = new();
-			proc.StartInfo = startInfo;
-			proc.OutputDataReceived += (_, e) => FilterStdOutErr(e, logger, capture);
-			proc.ErrorDataReceived += (_, e) => FilterStdOutErr(e, logger, capture);
-
-			proc.Start();
-			proc.BeginOutputReadLine();
-			proc.BeginErrorReadLine();
-
-			StreamWriter streamIn = proc.StandardInput;
-			streamIn.WriteLine("yes");
-			streamIn.Close();
-
-			proc.WaitForExit();
-
-			// android bat failure
-			if (proc.ExitCode != 0)
+			for (int attempt = 1; ; attempt++)
 			{
-				throw new BuildException(capture.BuildPrettyMessage(workingDirectory, command, arguments, overrideDesc, proc.ExitCode));
+				GradleFailureCapture capture = new();
+
+				using Process proc = new();
+				proc.StartInfo = startInfo;
+				proc.OutputDataReceived += (_, e) => FilterStdOutErr(e, logger, capture);
+				proc.ErrorDataReceived += (_, e) => FilterStdOutErr(e, logger, capture);
+
+				proc.Start();
+				proc.BeginOutputReadLine();
+				proc.BeginErrorReadLine();
+
+				StreamWriter streamIn = proc.StandardInput;
+				streamIn.WriteLine("yes");
+				streamIn.Close();
+
+				proc.WaitForExit();
+
+				if (proc.ExitCode == 0)
+				{
+					return;
+				}
+
+				string failureMessage = capture.BuildPrettyMessage(workingDirectory, command, arguments, overrideDesc, proc.ExitCode);
+				if (!capture.IsTransientWrapperDownloadFailure)
+				{
+					throw new BuildException(failureMessage);
+				}
+
+				if (attempt < s_gradleWrapperDownloadRetryDelaysSeconds.Length + 1)
+				{
+					int delaySeconds = s_gradleWrapperDownloadRetryDelaysSeconds[attempt - 1];
+					logger.LogWarning("Gradle wrapper failed to download the Gradle distribution due to a transient network error ({Cause}); retrying in {DelaySeconds}s (attempt {Attempt}/{MaxAttempts})",
+						capture.TransientWrapperDownloadCause, delaySeconds, attempt, s_gradleWrapperDownloadRetryDelaysSeconds.Length + 1);
+					Thread.Sleep(TimeSpan.FromSeconds(delaySeconds));
+					continue;
+				}
+
+				// No separate LogError: BuildException.LogException already logs the message as an error.
+				string giveUpMessage = $"Gradle wrapper could not download the Gradle distribution after {attempt} attempts due to a transient network error from the distribution server (last error: {capture.TransientWrapperDownloadCause}). This is usually a temporary GitHub/services.gradle.org outage; retry the build later.";
+				throw new BuildException(Environment.NewLine + giveUpMessage + Environment.NewLine + failureMessage);
 			}
 		}
 
@@ -3800,7 +3857,18 @@ LD_HWASAN=1 exec $cmd";
 				}
 			}
 
-			// generate new rungradle.bat with an unused drive letter for subst
+			// The letter that was free now may be taken by another build before (or between, e.g. across Gradle retries)
+			// runs of this script. subst fails on a taken letter, so the script claims one at run time, preferring the one
+			// found above; otherwise it could pushd into another build's mapping and later subst /d it out from under them.
+			string candidateDriveLetters = unusedDriveLetter.Substring(0, 1);
+			for (char driveLetter = 'Z'; driveLetter >= 'A'; driveLetter--)
+			{
+				if (driveLetter != unusedDriveLetter[0])
+				{
+					candidateDriveLetters += " " + driveLetter;
+				}
+			}
+
 			string runGradleBatText =
 					"@echo off\n" +
 					"setlocal\n" +
@@ -3812,13 +3880,19 @@ LD_HWASAN=1 exec $cmd";
 					"shift\n" +
 					"goto setupArgs\n\n" +
 					":doneStart\n" +
-					"subst " + unusedDriveLetter + " \"%CD%\"\n" +
-					"pushd " + unusedDriveLetter + "\n" +
+					"set GRADLEDRIVE=\n" +
+					"for %%D in (" + candidateDriveLetters + ") do if not defined GRADLEDRIVE (subst %%D: \"%CD%\" >nul 2>&1 && set \"GRADLEDRIVE=%%D:\")\n" +
+					"if not defined GRADLEDRIVE goto noSubst\n" +
+					"pushd %GRADLEDRIVE%\n" +
 					"call \"%GRADLEPATH%\\gradlew.bat\" %GRADLE_CMD_LINE_ARGS%\n" +
 					"set GRADLEERROR=%ERRORLEVEL%\n" +
 					"popd\n" +
-					"subst " + unusedDriveLetter + " /d\n" +
-					"exit /b %GRADLEERROR%\n";
+					"subst %GRADLEDRIVE% /d\n" +
+					"exit /b %GRADLEERROR%\n\n" +
+					":noSubst\n" +
+					"echo No free drive letter for subst, running gradlew.bat directly\n" +
+					"call \"%GRADLEPATH%\\gradlew.bat\" %GRADLE_CMD_LINE_ARGS%\n" +
+					"exit /b %ERRORLEVEL%\n";
 
 			File.WriteAllText(runGradleBatFilename, runGradleBatText);
 
@@ -4200,6 +4274,10 @@ LD_HWASAN=1 exec $cmd";
 			gradleProperties.AppendLine("org.gradle.jvmargs=-XX:MaxHeapSize=4096m -Xmx9216m");
 			gradleProperties.AppendLine("systemProp.org.gradle.internal.http.connectionTimeout=15000");
 			gradleProperties.AppendLine("systemProp.org.gradle.internal.http.socketTimeout=30000");
+			// Gradle's default per-request dependency download retry gives up after ~3s (3 attempts, 1s doubling backoff);
+			// widen it to 5 attempts at 10/20/40/80s to ride out a minutes-long repository outage (e.g. HTTP 503 on an AAR).
+			gradleProperties.AppendLine("systemProp.org.gradle.internal.network.retry.max.attempts=5");
+			gradleProperties.AppendLine("systemProp.org.gradle.internal.network.retry.initial.backOff=10000");
 			gradleProperties.AppendLine("android.injected.testOnly=false");
 			gradleProperties.AppendLine("android.useAndroidX=true");
 			gradleProperties.AppendLine("android.enableJetifier=true");
