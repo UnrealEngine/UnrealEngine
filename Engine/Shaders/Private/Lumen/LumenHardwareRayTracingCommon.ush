@@ -178,7 +178,6 @@ struct FRayTracedLightingContext
 	float HitLightingShadowMaxTraceDistance;
 	uint HitLightingShadowMode;
 	uint HitLightingShadowTranslucencyMode;
-	bool bHitLightingDirectLighting;
 	bool bHitLightingSkylight;
 	bool bUseReflectionCaptures;
 
@@ -220,7 +219,6 @@ FRayTracedLightingContext CreateRayTracedLightingContext(
 	
 	Context.HitLightingShadowMode = 1;
 	Context.HitLightingShadowTranslucencyMode = 1;
-	Context.bHitLightingDirectLighting = true;
 	Context.bHitLightingSkylight = false;
 	Context.bUseReflectionCaptures = false;
 	Context.HitLightingShadowMaxTraceDistance = 0.0f;
@@ -728,7 +726,7 @@ float3 CalculateDirectLighting(
 		Context.HitLightingShadowMaxTraceDistance,
 		Context.HitLightingShadowMode,
 		Context.HitLightingShadowTranslucencyMode,
-		Context.bHitLightingDirectLighting,
+		/*ShouldDoDirectLighting*/ true,
 		/*bShouldDoEmissiveAndIndirectLighting*/ false,
 		/*bTopLayerRayTraceSkyLightContribution*/ false,
 		/*bEnableSkyLightContribution*/ false,
@@ -860,14 +858,9 @@ float3 CalculateLightingAtHit(
 	float NextReflectionRayAlpha,
 	inout FPackedMaterialClosestHitPayload Payload)
 {
-	float3 Radiance = 0;
 	float3 RayHitTranslatedWorldPosition = Ray.Origin + Ray.Direction * Payload.HitT;
+	float3 Radiance = CalculateDirectLighting(TLAS, FarFieldTLAS, Ray, Context, Payload, RandSequence, RayHitTranslatedWorldPosition, Payload.GetWorldNormal());
 
-	if (Context.bHitLightingDirectLighting)
-	{
-		Radiance += CalculateDirectLighting(TLAS, FarFieldTLAS, Ray, Context, Payload, RandSequence, RayHitTranslatedWorldPosition, Payload.GetWorldNormal());
-	}
-	
 	if (Context.bHitLightingSkylight)
 	{
 		const float3 HitIndirectIrradiance = GetHitIndirectIrradiance(Payload);
@@ -907,6 +900,9 @@ float3 CalculateLightingAtHit(
 	}
 	else
 	{
+	#if LUMEN_WORLD_CACHE
+		// #lumen_todo: Store separately indirect lighting in WorldCache so that it can be mixed with hit-lighting
+	#else
 		FSurfaceCacheSample SurfaceCacheSample = CalculateSurfaceCacheLighting(
 			Ray,
 			Context,
@@ -915,25 +911,11 @@ float3 CalculateLightingAtHit(
 			Payload.HitT,
 			Payload.GetSceneInstanceIndex());
 
-	#if LUMEN_WORLD_CACHE
-		// #lumen_todo: Store separately indirect lighting in WorldCache so that it can be mixed with hit-lighting
-		if (!Context.bHitLightingDirectLighting && !Context.bHitLightingSkylight)
-		{
-			Radiance += SurfaceCacheSample.Radiance;
-		}
-	#else
-		if (!Context.bHitLightingDirectLighting && !Context.bHitLightingSkylight)
-		{
-			Radiance += Diffuse_Lambert(LumenMaterial.ApproxFullyRoughDiffuseColor) * (SurfaceCacheSample.DirectLighting + SurfaceCacheSample.IndirectLighting);
-		}
-		else
-		{
-			// Add diffuse part
-			Radiance += Diffuse_Lambert(LumenMaterial.DiffuseColor) * SurfaceCacheSample.IndirectLighting;
+		// Add diffuse part
+		Radiance += Diffuse_Lambert(LumenMaterial.DiffuseColor) * SurfaceCacheSample.IndirectLighting;
 
-			// Add rough specular part
-			Radiance += Diffuse_Lambert(LumenMaterial.ApproxFullyRoughSpecularColor) * (1.0f - NextReflectionRayAlpha) * SurfaceCacheSample.IndirectLighting;
-		}
+		// Add rough specular part
+		Radiance += Diffuse_Lambert(LumenMaterial.ApproxFullyRoughSpecularColor) * (1.0f - NextReflectionRayAlpha) * SurfaceCacheSample.IndirectLighting;
 	#endif
 	}
 
@@ -1063,7 +1045,7 @@ FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 
 			#if RECURSIVE_REFLECTION_TRACES
 				// Blend between rough reflections approximation and a single reflection ray
-				if ((Context.bHitLightingDirectLighting || Context.bHitLightingSkylight) && ReflectionBounceIndex + 1 < Context.MaxReflectionBounces)
+				if (ReflectionBounceIndex + 1 < Context.MaxReflectionBounces)
 				{
 					NextReflectionRayAlpha = LumenCombineReflectionsAlpha(ReflectionPathRoughness, /*bHasBackfaceDiffuse*/ false);
 				}

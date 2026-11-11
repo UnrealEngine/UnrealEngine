@@ -47,7 +47,6 @@ namespace LumenHardwareRayTracing
 	uint32 GetHitLightingShadowMode();
 	uint32 GetHitLightingShadowTranslucencyMode();
 	bool UseHitLightingForceOpaque();
-	bool UseHitLightingDirectLighting();
 	bool UseHitLightingSkylight(EDiffuseIndirectMethod DiffuseIndirectMethod);
 	bool UseReflectionCapturesForHitLighting();
 

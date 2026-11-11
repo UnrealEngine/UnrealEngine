@@ -48,7 +48,6 @@ RaytracingAccelerationStructure FarFieldTLAS;
 uint TranslucencyForceOpaque;
 uint HitLightingShadowMode;
 uint HitLightingShadowTranslucencyMode;
-uint HitLightingDirectLighting;
 uint HitLightingSkylight;
 uint UseReflectionCaptures;
 
@@ -270,7 +269,7 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 				ReflectionPathRoughness = 1.0f - (1.0f - ReflectionPathRoughness) * (1.0f - LumenMaterial.TopLayerRoughness);
 
 				// Blend between rough reflections approximation and a single reflection ray
-				if ((Context.bHitLightingDirectLighting || Context.bHitLightingSkylight) && SecondaryPathIndex < MaxSecondaryHitEvents)
+				if (SecondaryPathIndex < MaxSecondaryHitEvents)
 				{
 					NextReflectionRayAlpha = LumenCombineReflectionsAlpha(ReflectionPathRoughness, /*bHasBackfaceDiffuse*/ false);
 				}
@@ -670,7 +669,6 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(RayTracedTranslucencyHardwareRayTracing)
 
 		Context.InstanceMask = RAY_TRACING_MASK_TRANSLUCENT;
 		Context.bHiResSurface = UseHighResSurface != 0;
-		Context.bHitLightingDirectLighting = HitLightingDirectLighting != 0;
 		Context.bHitLightingSkylight = HitLightingSkylight != 0;
 		Context.bUseReflectionCaptures = UseReflectionCaptures != 0;
 		Context.bForceOpaque = TranslucencyForceOpaque;

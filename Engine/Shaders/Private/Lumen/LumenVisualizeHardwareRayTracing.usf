@@ -462,7 +462,6 @@ uint GroupCount;
 uint HitLightingForceOpaque;
 uint HitLightingShadowMode;
 uint HitLightingShadowTranslucencyMode;
-uint HitLightingDirectLighting;
 uint HitLightingSkylight;
 uint UseReflectionCaptures;
 
@@ -555,7 +554,6 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenVisualizeHardwareRayTracing)
 				Ray.TMax = FarFieldMaxTraceDistance;
 			}
 			
-			Context.bHitLightingDirectLighting = HitLightingDirectLighting != 0;
 			Context.bHitLightingSkylight = HitLightingSkylight != 0;
 			Context.bUseReflectionCaptures = UseReflectionCaptures != 0;
 			Context.bForceOpaque = HitLightingForceOpaque;
