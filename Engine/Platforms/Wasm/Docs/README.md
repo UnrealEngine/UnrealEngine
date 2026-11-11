@@ -159,6 +159,14 @@ takes a few minutes and a large amount of memory. The two lists are written by t
 `-run` and `-stage -deploy` also run): a stage command without it leaves the folder without them until it is packaged,
 and the page (it stops with "The game files are missing"), `-archive`, `-deploy` and the web tools need them. A kept
 stage that an earlier engine build restaged keeps its old lists until its next package: package it once after updating.
+One UAT command or web tool works on a stage at a time: the stage, package, `-archive` and `-deploy` steps, the run step
+while it packages the stage it serves, `prewarm_pack.py install` (and `make`, for its whole run) and
+`update_stage_binaries.py` hold `<stage>.lock` beside the folder (a command with `-archive` also the lock of the folder it
+copies the stage into, from its first step), and a second one waits a few seconds for it, then is refused. A tool lets the lock go when it ends; UAT keeps
+its locks until its process ends (the run step lets them go before it serves), so an interactive Turnkey menu that built
+the stage keeps them until it is closed. A UAT command meets a held lock at the first of its steps that works on that
+folder, after its build and cook. An `-archive` folder that is the stage itself, inside it or around it, counting the
+`-Debug` folders beside them, is refused: the stage is the site.
 
 ## 4. Run locally
 

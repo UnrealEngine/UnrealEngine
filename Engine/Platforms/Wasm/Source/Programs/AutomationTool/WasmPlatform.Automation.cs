@@ -479,14 +479,243 @@ public class WasmPlatform : Platform
 		}
 	}
 
-	/// <summary>-archive copies the stage as it is, into a folder UAT does not empty: a stage without its file lists is
-	/// refused (its archive would carry no lists, or an earlier archive's beside its new files), and a writer's leftover
-	/// *.tmp is not archived (the lists and the deploy tool leave it out too)</summary>
+	/// <summary>The byte of a lock file that its holder locks on Windows, far past the end of any file at that path, so that the
+	/// lock (Windows enforces it on reads) never keeps a program from reading what such a file holds
+	/// (Build/Tools/web/stage_lock.py OFFSET: keep the two in step; selftest/update_stage_selftest.py compares them)</summary>
+	const long StageLockByte = 1L << 30;
+
+	/// <summary>The errors that mean another process holds a lock: Windows ERROR_LOCK_VIOLATION (an IOException's HResult, low
+	/// word), and EWOULDBLOCK, the errno .NET puts in the HResult on Linux and macOS</summary>
+	const int ErrorLockViolation = 33, EWouldBlockLinux = 11, EWouldBlockMac = 35;
+
+	/// <summary>How long a step waits for a lock that another process holds before it is refused, and how often it tries in that
+	/// time: Windows may let a process that just ended keep its locks a moment longer (LockFileEx), so only a holder that is still
+	/// there refuses (Build/Tools/web/stage_lock.py WAIT_S and WAIT_STEP_S: keep them in step)</summary>
+	const int StageLockWaitMs = 3000, StageLockWaitStepMs = 100;
+
+	/// <summary>How the lock bookkeeping compares the paths of folders and lock files: as file systems do by default, with case
+	/// on Linux and without it on Windows and macOS. A stated limit: one folder named two other ways in one process (a subst
+	/// drive, a linked parent folder) holds a second handle and refuses itself, and two folders that differ only in case on a
+	/// case-sensitive Windows or macOS volume share one lock here</summary>
+	static readonly StringComparison PathComparison = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+
+	/// <summary>The stage locks this process holds, by lock file path (HoldFolderLock, PathComparison): each is taken once and held
+	/// until ReleaseStageLock or the end of the process, across commands too (an interactive Turnkey menu runs several)</summary>
+	static readonly Dictionary<string, FileStream> FolderLocks = new(StringComparer.FromComparison(PathComparison));
+
+	/// <summary>The lock file of a stage folder, (folder).lock beside it, by the folder's path as given (DirectoryReference, which
+	/// expands Windows 8.3 short names, as stage_lock.py does). A stated limit: a link to a stage folder and the folder it leads
+	/// to have locks of their own</summary>
+	/// <param name="Folder">The stage folder</param>
+	/// <returns>The lock file</returns>
+	static FileReference LockFileOf(DirectoryReference Folder) => new FileReference($"{Folder.FullName.TrimEnd(PathSeparators)}.lock");
+
+	/// <summary>This platform's path separators, as os.path.abspath in stage_lock.py sees them: on Linux and macOS a backslash is
+	/// part of a name</summary>
+	static readonly char[] PathSeparators = [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar];
+
+	/// <summary>Holds the stage's lock (HoldFolderLock) for a step that works on a staged page: every step but a stage command's
+	/// stage step. A folder that is not a staged page (no index.html) and has no lock file is refused (RequireStagedPage) before a
+	/// lock file is made beside it; one with a lock file may be a stage that another command is restaging, so its lock is tried
+	/// first, and the folder is checked again under the lock</summary>
+	/// <param name="SC">The stage's deployment context</param>
+	/// <param name="Step">The step, for the messages</param>
+	static void HoldStageLock(DeploymentContext SC, string Step)
+	{
+		RequireStageFolder(SC, Step);
+		if (!FileReference.Exists(LockFileOf(SC.StageDirectory)))
+		{
+			RequireStagedPage(SC, Step);
+		}
+		HoldFolderLock(SC.StageDirectory, Step);
+		RequireStagedPage(SC, Step);
+	}
+
+	/// <summary>Holds the lock of the command's stage folder, (folder).lock beside it, until ReleaseStageLock or the end of the
+	/// process, as the web tools that change a stage hold it (Build/Tools/web/stage_lock.py): one UAT step or web tool works on
+	/// a stage at a time. Windows: a lock on StageLockByte (FileStream.Lock) through the file opened to read, so any program can
+	/// read or copy it while it is held; Linux and macOS: FileShare.None, which .NET takes as flock(LOCK_EX), through the file
+	/// opened to write, or to read where this process cannot write it. The lock file is only opened (made if missing, never
+	/// truncated), locked and closed, never read or written. The model, an acknowledged trade-off: the lock keeps cooperating UAT
+	/// steps and web tools apart; a process that puts a link, a device or another file at the lock path is out of its scope.
+	/// Only a holder refuses, one that still holds the lock after StageLockWaitMs: where no lock can be had (a folder at the root
+	/// of its drive or share, a lock file that cannot be made or opened, a file system that cannot lock), the step logs it and goes
+	/// on without it. A stated limit on Linux and
+	/// macOS: .NET reports only a holder (EWOULDBLOCK) of the flock it takes, so where it takes none
+	/// (DOTNET_SYSTEM_IO_DISABLEFILELOCKING) or the flock fails otherwise (a lock file open only to read on NFS), this call cannot
+	/// tell and goes on as if it held the lock</summary>
+	/// <param name="Folder">The stage folder</param>
+	/// <param name="Step">The step, for the messages</param>
+	static void HoldFolderLock(DirectoryReference Folder, string Step)
+	{
+		FileReference LockFile = LockFileOf(Folder);
+		if (FolderLocks.ContainsKey(LockFile.FullName))
+		{
+			return;
+		}
+		if (String.Equals(Path.GetPathRoot(Folder.FullName)?.TrimEnd(PathSeparators), Folder.FullName.TrimEnd(PathSeparators), StringComparison.OrdinalIgnoreCase))
+		{
+			Logger.LogInformation("Wasm: {Step}: {Folder} is the root of its drive or share, with no folder beside it for a lock file: working on it without the lock", Step, Folder);
+			return;
+		}
+		if (DirectoryReference.Exists(new DirectoryReference(LockFile.FullName)))
+		{
+			// no lock can be held through a folder (UAT's deployment context makes one there for an -archive folder at that
+			// path), and a web tool on Linux or macOS would lock it: every step and tool refuses until it is removed
+			throw new AutomationException("Wasm: {0}: {1}, the lock file of {2}, is a folder (an -archivedirectory named it?): remove it, then run this again",
+				Step, LockFile, Folder);
+		}
+		FileAccess Access = OperatingSystem.IsWindows() ? FileAccess.Read : FileAccess.ReadWrite;
+		FileShare Share = OperatingSystem.IsWindows() ? FileShare.ReadWrite : FileShare.None;
+		long WaitEnd = Environment.TickCount64 + StageLockWaitMs;
+		FileStream Stream = null;
+		for (;;)
+		{
+			try
+			{
+				try
+				{
+					DirectoryReference.CreateDirectory(LockFile.Directory);
+					Stream = new FileStream(LockFile.FullName, FileMode.OpenOrCreate, Access, Share);
+				}
+				catch (Exception Ex) when ((Ex is UnauthorizedAccessException || (Ex is IOException Io && !IsLockConflict(Io))) && FileReference.Exists(LockFile))
+				{
+					Stream = new FileStream(LockFile.FullName, FileMode.Open, FileAccess.Read, Share);   // a lock file this process cannot write
+				}
+				if (OperatingSystem.IsWindows())
+				{
+					Stream.Lock(StageLockByte, 1);
+				}
+				break;
+			}
+			catch (IOException Ex) when (IsLockConflict(Ex) && Environment.TickCount64 < WaitEnd)
+			{
+				Stream?.Dispose();
+				Stream = null;
+				Thread.Sleep(StageLockWaitStepMs);
+			}
+			catch (IOException Ex) when (IsLockConflict(Ex))
+			{
+				Stream?.Dispose();
+				throw new AutomationException(Ex, "Wasm: {0}: another UAT command or web tool is working on {1}: {2} is held; wait for it to end, then run this again",
+					Step, Folder, LockFile);
+			}
+			catch (Exception Ex) when (Ex is IOException || Ex is UnauthorizedAccessException)
+			{
+				Stream?.Dispose();
+				Logger.LogInformation("Wasm: {Step}: {LockFile}, the lock of {Folder}, cannot be made, opened or locked ({Reason}): working on it without the lock",
+					Step, LockFile, Folder, Ex.Message);
+				return;
+			}
+			catch
+			{
+				Stream?.Dispose();
+				throw;
+			}
+		}
+		FolderLocks[LockFile.FullName] = Stream;
+	}
+
+	/// <summary>Whether opening or locking a lock file failed because another process holds the lock: Windows
+	/// ERROR_LOCK_VIOLATION from FileStream.Lock, Linux and macOS EWOULDBLOCK from the flock of FileShare.None</summary>
+	/// <param name="Ex">The exception</param>
+	/// <returns>True for a lock that another process holds</returns>
+	static bool IsLockConflict(IOException Ex) =>
+		OperatingSystem.IsWindows() ? (Ex.HResult & 0xFFFF) == ErrorLockViolation : Ex.HResult == (OperatingSystem.IsMacOS() ? EWouldBlockMac : EWouldBlockLinux);
+
+	/// <summary>Lets a folder's lock go (the run step, before it serves the stage: the stage's, and the one -archive took)</summary>
+	/// <param name="StageDirectory">The staged Wasm folder, or the folder -archive copied it into</param>
+	static void ReleaseStageLock(DirectoryReference StageDirectory)
+	{
+		if (FolderLocks.Remove(LockFileOf(StageDirectory).FullName, out FileStream Stream))
+		{
+			try
+			{
+				if (OperatingSystem.IsWindows())
+				{
+					Stream.Unlock(StageLockByte, 1);
+				}
+			}
+			catch (IOException)
+			{
+				// closing the file lets the lock go too
+			}
+			finally
+			{
+				Stream.Dispose();
+			}
+		}
+	}
+
+	/// <summary>Holds the lock of the folder -archive copies the stage into, by the name the web tools give it (the output folder
+	/// of the docs, a stage they work on too), from a command's first step on its stage (the stage step, Package, which puts the
+	/// debug files and the launchers beside it, or -archive), and keeps it as the stage's. An -archive folder whose outputs
+	/// overlap the stage's is refused first (RefuseArchiveOverlap)</summary>
+	/// <param name="SC">The stage's deployment context</param>
+	/// <param name="Step">The step, for the messages</param>
+	static void HoldArchiveLock(DeploymentContext SC, string Step)
+	{
+		if (SC.ArchiveDirectory == null)
+		{
+			return;
+		}
+		RefuseArchiveOverlap(SC, Step);
+		HoldFolderLock(SC.ArchiveDirectory, Step);
+	}
+
+	/// <summary>Refuses an -archive folder whose outputs overlap the stage's, one rule for all of them: the -archive folder or its
+	/// -Debug folder at, inside or around the stage or the stage's -Debug folder (the stage is the site, which -archive's own
+	/// files must not join; it would be copied onto or into itself; Package's refill of the -archive -Debug folder would delete
+	/// the stage's files), or the -archive folder at or inside the stage's lock file (UAT's deployment context makes the -archive
+	/// folder before this step, so a folder then stands where the lock file goes, and the message says to remove it). A stated
+	/// limit: the folders are told apart by their paths (PathComparison), so two spellings of one folder (a link, a subst or
+	/// mapped drive) are taken for two</summary>
+	/// <param name="SC">The stage's deployment context</param>
+	/// <param name="Step">The step, for the messages</param>
+	static void RefuseArchiveOverlap(DeploymentContext SC, string Step)
+	{
+		DirectoryReference[] ArchiveOutputs = [SC.ArchiveDirectory, DebugFolderOf(SC.ArchiveDirectory)];
+		DirectoryReference[] StageOutputs = [SC.StageDirectory, DebugFolderOf(SC.StageDirectory)];
+		if (ArchiveOutputs.Any(Archive => StageOutputs.Any(Stage => IsAtOrInside(Archive, Stage) || IsAtOrInside(Stage, Archive))))
+		{
+			throw new AutomationException("Wasm: {0}: the -archive folder {1} is the stage {2} or one of the two is inside the other (or their -Debug folders overlap): the stage is the site, and -archive would copy it onto or into itself: name an -archivedirectory apart from the stage",
+				Step, SC.ArchiveDirectory, SC.StageDirectory);
+		}
+		DirectoryReference StageLockPath = new DirectoryReference(LockFileOf(SC.StageDirectory).FullName);
+		if (IsAtOrInside(SC.ArchiveDirectory, StageLockPath))
+		{
+			throw new AutomationException("Wasm: {0}: the -archive folder {1} is at or inside {2}, the stage's lock file: name an -archivedirectory apart from the stage, and remove the folder UAT made at {2}",
+				Step, SC.ArchiveDirectory, StageLockPath);
+		}
+	}
+
+	/// <summary>The folder beside a page folder that holds its debug files, (folder)-Debug (SplitDebugFiles, Package), by this
+	/// platform's separators</summary>
+	/// <param name="Folder">The page folder (the stage, or the folder -archive copies it into)</param>
+	/// <returns>Its -Debug folder</returns>
+	static DirectoryReference DebugFolderOf(DirectoryReference Folder) => new DirectoryReference($"{Folder.FullName.TrimEnd(PathSeparators)}-Debug");
+
+	/// <summary>Whether a folder is another one or inside it (PathComparison, this platform's separator)</summary>
+	/// <param name="Folder">The folder</param>
+	/// <param name="Other">The other folder</param>
+	/// <returns>True when Folder is Other or below it</returns>
+	static bool IsAtOrInside(DirectoryReference Folder, DirectoryReference Other)
+	{
+		string Inner = Folder.FullName.TrimEnd(PathSeparators), Outer = Other.FullName.TrimEnd(PathSeparators);
+		return String.Equals(Inner, Outer, PathComparison) || Inner.StartsWith(Outer + Path.DirectorySeparatorChar, PathComparison);
+	}
+
+	/// <summary>-archive copies the stage as it is, into a folder UAT does not empty, under the stage's lock and the lock of the
+	/// folder it copies into: a stage without its file lists is refused (its archive would carry no lists, or an earlier
+	/// archive's beside its new files), and a writer's leftover *.tmp is not archived (the lists and the deploy tool leave it
+	/// out too)</summary>
 	/// <param name="Params">The command's parameters</param>
 	/// <param name="SC">The stage's deployment context</param>
 	public override void GetFilesToArchive(ProjectParams Params, DeploymentContext SC)
 	{
+		HoldStageLock(SC, "-archive");
 		RequirePageLists(Params, SC, "-archive");
+		HoldArchiveLock(SC, "-archive");   // held through the copy (ApplyArchiveManifest, after this call)
 		SC.ArchiveFiles(SC.StageDirectory.FullName);
 		// ArchiveFiles' own walk keeps or skips links on Linux and macOS (DefaultSymlinkMode); an exclude list would search the
 		// stage again with FindFiles, through them. *.tmp by the lists' rule (ordinal)
@@ -500,14 +729,27 @@ public class WasmPlatform : Platform
 	/// one ProjectParams through a command's stage, package and deploy steps</summary>
 	ProjectParams StagedParams;
 
-	/// <summary>Deletes the page's file lists before a stage command writes into the stage, a kept one too (-NoCleanStage, where
-	/// staging keeps each file's source time), so the next Package, or the run step when it finds them missing, writes them
-	/// for what was staged</summary>
+	/// <summary>Takes the stage's lock (HoldFolderLock) and deletes the page's file lists before a stage command writes
+	/// into the stage, a kept one too (-NoCleanStage, where staging keeps each file's source time), so the next Package, or the
+	/// run step when it finds them missing, writes them for what was staged</summary>
 	/// <param name="Params">The command's parameters</param>
 	/// <param name="SC">The stage's deployment context</param>
 	public override void PreStage(ProjectParams Params, DeploymentContext SC)
 	{
 		base.PreStage(Params, SC);
+		// -skipstage reuses the stage (its paks are made again): it must be a staged page, as for the other steps
+		if (Params.SkipStage)
+		{
+			HoldStageLock(SC, "-stage");
+		}
+		else
+		{
+			HoldFolderLock(SC.StageDirectory, "-stage");
+		}
+		if (Params.Archive)
+		{
+			HoldArchiveLock(SC, "-stage");   // before the stage changes, so a refusal leaves the stage and that folder as they were
+		}
 		if (Params.SkipPak)
 		{
 			RefuseReusedPaksThatDoNotFit(Params, SC);
@@ -1751,8 +1993,14 @@ public class WasmPlatform : Platform
 
 	public override void Package(ProjectParams Params, DeploymentContext SC, int WorkingCL)
 	{
-		// The lists describe the stage the last Package finished; this one changes it, and writes them again from the folder
-		// (leaving out the temporary files, *.tmp, of a writer that stopped)
+		// The lists describe the stage the last Package finished; this one changes it, under the stage's lock, and writes them
+		// again from the folder (leaving out the temporary files, *.tmp, of a writer that stopped). With -archive it also writes
+		// beside the folder -archive copies into (below): that folder's lock first, so a refusal leaves both as they were
+		HoldStageLock(SC, "-package");
+		if (Params.Archive)
+		{
+			HoldArchiveLock(SC, "-package");
+		}
 		RequireStagedPage(SC, "-package");
 		DeletePageLists(SC.StageDirectory);
 		RemoveUnloadedFiles(SC.StageDirectory, Params.ShortProjectName);
@@ -1763,29 +2011,22 @@ public class WasmPlatform : Platform
 		// <that folder>-Debug, and the launchers next to it serve it by its name
 		if (Params.Archive && !String.IsNullOrEmpty(Params.ArchiveDirectoryParam) && SC.ArchiveDirectory != null)
 		{
-			DirectoryReference DebugDirectory = new DirectoryReference(SC.StageDirectory.FullName.TrimEnd('\\', '/') + "-Debug");
-			DirectoryReference ArchiveDebug = new DirectoryReference(SC.ArchiveDirectory.FullName.TrimEnd('\\', '/') + "-Debug");
-			// Archiving into the stage folder itself: the debug folder is already where it would be copied
-			if (ArchiveDebug == DebugDirectory)
+			// HoldArchiveLock, above, refused an -archive folder whose outputs overlap the stage's (RefuseArchiveOverlap)
+			DirectoryReference DebugDirectory = DebugFolderOf(SC.StageDirectory);
+			DirectoryReference ArchiveDebug = DebugFolderOf(SC.ArchiveDirectory);
+			if (DirectoryReference.Exists(ArchiveDebug))
 			{
-				Logger.LogInformation("Wasm: debug files already beside the archive in {ArchiveDebug}", ArchiveDebug);
+				DirectoryReference.Delete(ArchiveDebug, true);
 			}
-			else
+			if (DirectoryReference.Exists(DebugDirectory))
 			{
-				if (DirectoryReference.Exists(ArchiveDebug))
+				foreach (FileReference File in DirectoryReference.EnumerateFiles(DebugDirectory, "*", SearchOption.AllDirectories))
 				{
-					DirectoryReference.Delete(ArchiveDebug, true);
+					FileReference Target = FileReference.Combine(ArchiveDebug, File.MakeRelativeTo(DebugDirectory));
+					DirectoryReference.CreateDirectory(Target.Directory);
+					FileReference.Copy(File, Target, true);
 				}
-				if (DirectoryReference.Exists(DebugDirectory))
-				{
-					foreach (FileReference File in DirectoryReference.EnumerateFiles(DebugDirectory, "*", SearchOption.AllDirectories))
-					{
-						FileReference Target = FileReference.Combine(ArchiveDebug, File.MakeRelativeTo(DebugDirectory));
-						DirectoryReference.CreateDirectory(Target.Directory);
-						FileReference.Copy(File, Target, true);
-					}
-					Logger.LogInformation("Wasm: debug files archived to {ArchiveDebug}", ArchiveDebug);
-				}
+				Logger.LogInformation("Wasm: debug files archived to {ArchiveDebug}", ArchiveDebug);
 			}
 			WriteLaunchers(Params, SC);
 		}
@@ -2021,11 +2262,24 @@ public class WasmPlatform : Platform
 		string Browser = ParseParamValue(Args, "WasmBrowser") ?? Params.DeviceNames.FirstOrDefault() ?? "LocalBrowser";
 		// A run whose command has no Package step (-stage -run, -skipstage, -prestaged; the editor's Launch On adds -deploy, so
 		// that step packages it), or a stage that a stopped package or web tool left without its lists: the run step finishes
-		// the page the way Package does
+		// the page the way Package does, under the stage's lock, checked again under it (a stage step, package or prewarm_pack.py
+		// install deletes the lists before it changes the stage, so the run step is refused while one changes it). A stage with
+		// its lists is served without the lock, and the locks go before the stage is served (the stage's, and the one -archive
+		// took of the folder it copied into): a web tool may change a served stage (update_stage_binaries.py after a code-only
+		// rebuild)
 		if (!HasPageLists(SC.StageDirectory))
 		{
-			Logger.LogInformation("Wasm: the stage changed after its last package, or was never packaged: writing the page's file lists before serving it");
-			Package(Params, SC, 0);
+			HoldStageLock(SC, "-run");
+			if (!HasPageLists(SC.StageDirectory))
+			{
+				Logger.LogInformation("Wasm: the stage changed after its last package, or was never packaged: writing the page's file lists before serving it");
+				Package(Params, SC, 0);
+			}
+		}
+		ReleaseStageLock(SC.StageDirectory);
+		if (SC.ArchiveDirectory != null)
+		{
+			ReleaseStageLock(SC.ArchiveDirectory);
 		}
 		IProcessResult Server = Run(PythonExe, ServeArgs, null, ClientRunFlags | ERunOptions.NoWaitForExit);
 
@@ -2403,7 +2657,8 @@ public class WasmPlatform : Platform
 		{
 			throw new AutomationException("Wasm: -deploy: the deploy tool is missing: {0}", Tool);
 		}
-		// The plan reads the stage's file lists
+		// The plan reads the stage's file lists, under its lock
+		HoldStageLock(SC, "-deploy");
 		RequirePageLists(Params, SC, "-deploy");
 		bool bAllowNonShipping = Args.Any(x => x.Equals("-WasmDeployAllowNonShipping", StringComparison.OrdinalIgnoreCase));
 		string ToolArgs = String.Format("-I -B \"{0}\" --stage \"{1}\" --host {2} --prefix {3} --out \"{4}\"{5}{6}", Tool.FullName,
@@ -2577,7 +2832,7 @@ public class WasmPlatform : Platform
 
 	static void SplitDebugFiles(DirectoryReference StageDirectory)
 	{
-		DirectoryReference DebugDirectory = new DirectoryReference(StageDirectory.FullName.TrimEnd('\\', '/') + "-Debug");
+		DirectoryReference DebugDirectory = DebugFolderOf(StageDirectory);
 		if (DirectoryReference.Exists(DebugDirectory))
 		{
 			DirectoryReference.Delete(DebugDirectory, true);

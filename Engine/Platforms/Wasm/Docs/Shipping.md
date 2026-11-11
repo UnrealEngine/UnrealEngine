@@ -35,6 +35,10 @@ Files that never go public move to `<stage>-Debug` beside the stage (same relati
 manifests, and loose third-party software records (`.tps`) that a folder staged as NonUFS carries. Keep that folder with
 the build: it symbolizes crash stacks (`Build/Tools/deploy/symbolize.py`) and keeps the records.
 
+`<stage>.lock` beside the stage folder, and beside the folder `-archive` copies it into, is the lock that one UAT command
+or web tool at a time holds while it works on that folder. It holds no lock once they end and is no part of the site: do
+not upload it.
+
 Loose folders the web never loads (the debug font, the GPU dump viewer, the project's splash images) are removed before the
 lists are written. `check_stage.py <stage>\Wasm` checks the result.
 
