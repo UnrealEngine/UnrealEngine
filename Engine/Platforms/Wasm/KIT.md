@@ -149,6 +149,8 @@ The binaries the Wasm platform needs that are not built by UBT, checked in so ev
   and exits 1 if a row, or a sha1 or size in the table, does not match. On Mac and Linux, whose workspaces hold text files
   with LF, `shasum -a 1 -c kit-manifest.sha1` (Mac) or `sha1sum -c kit-manifest.sha1` (Linux) gives the same result for
   an LF manifest; on Windows they fail every text row. After rebuilding a kit file, `python Build/CheckKit.py --write`
-  refreshes its sha1 in the manifest and its sha1 and Bytes here (it adds no rows).
+  refreshes its sha1 in the manifest and its sha1 and Bytes here (`BuildDawn.ps1`'s Stage and StageLinux steps name the
+  files they changed and print this command); `--add <path>` with `--text` or `--binary` adds a row for a new file. Two
+  spaces for p4 text files (`<sha1>  <path>`), `*` for binary (`<sha1> *<path>`).
 - An archive change is checked with `llvm-nm --undefined-only` against the link's needs.
 - Licences: the `.tps` records and `Docs/THIRD-PARTY.md`; the column above is the summary.

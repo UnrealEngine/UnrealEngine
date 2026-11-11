@@ -22,10 +22,11 @@
                    toolchain from AutoSDK (-LinuxRoot): fetches the dependencies, applies the dependency patches, writes the
                    CMake toolchain file into the build folder, configures without the fetch
     BuildLinux     UE 5.9: build out/linux-rel/src/tint/libue_tint.a (dawn-tint-0025: one prelinked object)
-    StageLinux     UE 5.9: copy libue_tint.a to Source/ThirdParty/Tint/chromium-8059/lib/Linux/x86_64/Release and print its sha1
-    Stage          copy the outputs into Engine/Platforms/Wasm (lib/Win64, Build/ThirdParty/emdawnwebgpu) and print their sha1s
-                   for KIT.md and kit-manifest.sha1 (rebuilt binaries will not be byte-identical to the tracked ones: check
-                   behaviour with the WGSL sweep)
+    StageLinux     UE 5.9: copy libue_tint.a to Source/ThirdParty/Tint/chromium-8059/lib/Linux/x86_64/Release
+    Stage          copy the outputs into Engine/Platforms/Wasm (lib/Win64, Build/ThirdParty/emdawnwebgpu) (rebuilt binaries
+                   will not be byte-identical to the tracked ones: check behaviour with the WGSL sweep)
+                   Both print no sha1s: they name the kit files that changed and the Build/CheckKit.py --write command that
+                   refreshes kit-manifest.sha1 and KIT.md under KIT.md's line-ending rule (and how to add a new file's row)
   The compiler is MSVC from -MsvcRoot (AutoSDK 14.50.35739 by default; 14.51 is banned for this branch) with the Windows SDK
   from -WinSdkRoot; no vcvars is needed. CMake and Ninja come from -CMake and -Ninja (not installed on the build machine as of
   2026-10-31).
@@ -197,6 +198,30 @@ function Invoke-Checked([string]$Exe, [string[]]$ArgList) {
     if ($LASTEXITCODE -ne 0) { throw "failed ($LASTEXITCODE): $Exe $($ArgList -join ' ')" }
 }
 
+# UE 5.9: the sha1 of every file under the staged folders, so Write-KitRefresh can name the ones staging changed
+function Get-StagedHashes([string[]]$Paths) {
+    $h = @{}
+    foreach ($p in $Paths) {
+        if (Test-Path $p) { Get-ChildItem $p -File -Recurse | Where-Object { $_.Name -ne '.gitignore' } | ForEach-Object { $h[$_.FullName] = (Get-FileHash $_.FullName -Algorithm SHA1).Hash } }
+    }
+    return $h
+}
+
+# UE 5.9: kit-manifest.sha1 and KIT.md are written by Build/CheckKit.py, which applies their line-ending rule (text rows hash
+# the LF form), not by this script (Get-FileHash hashes raw bytes, so a CRLF text file got a wrong '*' row)
+function Write-KitRefresh([hashtable]$Before, [string[]]$Paths) {
+    $after = Get-StagedHashes $Paths
+    $changed = @($after.Keys | Where-Object { $Before[$_] -ne $after[$_] } | ForEach-Object { $_.Substring($Wasm.Length + 1).Replace('\', '/') } | Sort-Object)
+    if (-not $changed) { Write-Host 'kit files unchanged: kit-manifest.sha1 and KIT.md need no refresh'; return }
+    $listed = @(Get-Content (Join-Path $Wasm 'kit-manifest.sha1') | ForEach-Object { if ($_ -match '^[0-9a-fA-F]{40} [ *](.+)$') { $Matches[1] } })
+    $new = @($changed | Where-Object { $_ -notin $listed })
+    $py = Join-Path (Split-Path -Parent (Split-Path -Parent $Wasm)) 'Binaries\ThirdParty\Python3\Win64\python.exe'
+    $check = Join-Path $Wasm 'Build\CheckKit.py'
+    $line = "kit files changed: $($changed -join ', '); refresh kit-manifest.sha1 and KIT.md: $py $check --write (Mac/Linux: python3 Engine/Platforms/Wasm/Build/CheckKit.py --write)"
+    if ($new) { $line += "; not in the manifest: $($new -join ', ') (to track one, add --add <path> --text for a p4 text file, --binary otherwise, to that command)" }
+    Write-Host $line
+}
+
 # UE 5.9: the SPIRV-Tools patches, and a check that the fetched checkout carries them ($SpirvToolsBase plus exactly those commits)
 function Get-SpirvToolsPatches {
     return @(Get-ChildItem (Join-Path $PSScriptRoot 'ThirdPartySource') -Filter 'dawn-spirv-tools-*.patch' | Sort-Object Name)
@@ -346,9 +371,10 @@ switch ($Stage) {
     }
     'StageLinux' {
         $dst = Join-Path $Wasm 'Source\ThirdParty\Tint\chromium-8059\lib\Linux\x86_64\Release\libue_tint.a'
+        $before = Get-StagedHashes @($dst)
         New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
         Copy-Item (Join-Path $LinuxOut 'src\tint\libue_tint.a') $dst -Force
-        '{0} *{1}' -f (Get-FileHash $dst -Algorithm SHA1).Hash.ToLower(), $dst.Substring($Wasm.Length + 1).Replace('\', '/')
+        Write-KitRefresh $before @($dst)
     }
     'ConfigureWasm' {
         Set-EmsdkEnv
@@ -371,15 +397,17 @@ switch ($Stage) {
             $files = @(
                 @((Join-Path $Native 'src\tint\static\ue_tint.lib'), (Join-Path $kit 'lib\Win64\x64\Release\ue_tint.lib')),
                 @((Join-Path $DawnRoot 'src\tint\ue\ue_tint.h'), (Join-Path $kit 'include\ue_tint.h')))
+            $before = Get-StagedHashes @($files | ForEach-Object { $_[1] })
             foreach ($f in $files) {
                 New-Item -ItemType Directory -Force (Split-Path $f[1]) | Out-Null
                 Copy-Item $f[0] $f[1] -Force
-                '{0} *{1}' -f (Get-FileHash $f[1] -Algorithm SHA1).Hash.ToLower(), $f[1].Substring($Wasm.Length + 1).Replace('\', '/')
             }
+            Write-KitRefresh $before @($files | ForEach-Object { $_[1] })
             break
         }
         $lib = Join-Path $Wasm 'Source\ThirdParty\WebGPU\lib\Win64'
         $dst = Join-Path $Wasm 'Build\ThirdParty\emdawnwebgpu'
+        $before = Get-StagedHashes @($lib, $dst)
         foreach ($f in @('webgpu_dawn.dll', 'webgpu_dawn.lib')) {
             Copy-Item (Join-Path $Native $f) (Join-Path $lib $f) -Force
         }
@@ -395,8 +423,6 @@ switch ($Stage) {
                 Write-Host "kept the kit's emdawnwebgpu.port.py; merge the package's by hand if it changed, then run BuildThirdParty.py emdawnwebgpu"
             }
         }
-        if (-not (Test-Path $dst)) { $dst = $lib }
-        Get-ChildItem $lib, $dst -File -Recurse | Where-Object { $_.Name -ne '.gitignore' } |
-            ForEach-Object { '{0} *{1}' -f (Get-FileHash $_.FullName -Algorithm SHA1).Hash.ToLower(), $_.FullName.Substring($Wasm.Length + 1).Replace('\', '/') }
+        Write-KitRefresh $before @($lib, $dst)
     }
 }
