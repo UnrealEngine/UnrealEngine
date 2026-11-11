@@ -355,7 +355,10 @@ void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugResetAllDataAndC
 
 int64 VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugRegisterFunc(int64 Context, TVerseFunction<void()> F)
 {
-	return VersePredicts().ServerRegisterPredictsFunc(GetVerseExecutionWorld(), FVersePredictsID{Context}, F).Value;
+	const FVersePredictsID ContextID{Context};
+	UObject* ContextObject = ContextID.IsValid() ? VersePredicts().DebugFindObjectWithID(ContextID) : nullptr;
+
+	return VersePredicts().ServerRegisterPredictsFunc(GetVerseExecutionWorld(), ContextObject, F).Value;
 }
 
 void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugUnregisterFunc(int64 FuncIDValue)

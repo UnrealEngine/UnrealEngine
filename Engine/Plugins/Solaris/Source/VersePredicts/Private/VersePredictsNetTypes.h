@@ -5,6 +5,7 @@
 #include "Containers/Utf8String.h"
 #include "Containers/BitArray.h"
 #include "Net/Core/NetBitArray.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "VersePredictsTypes.h"
 
 namespace VersePredictsNet
@@ -17,6 +18,17 @@ namespace VersePredictsNet
 
 		inline constexpr int32 MaxClients = 128;
 	}
+
+	template <typename KeyType, typename ValueType>
+	using TWeakObjMap = TMap<TWeakObjectPtr<KeyType>,
+							 ValueType,
+							 FDefaultSetAllocator,
+							 TWeakObjectPtrMapKeyFuncs<TWeakObjectPtr<KeyType>, ValueType>>;
+
+	template <typename KeyType>
+	using TWeakObjSet = TSet<TWeakObjectPtr<KeyType>,
+							 TWeakObjectPtrSetKeyFuncs<TWeakObjectPtr<KeyType>, /* allow duplicate keys = */ false>,
+							 FDefaultSetAllocator>;
 
 	struct FChunk
 	{
@@ -451,7 +463,9 @@ namespace VersePredictsNet
 		UE::Net::FNetBitArray ObjectRelevancy[Config::MaxClients];
 		UE::Net::FNetBitArray InitializedRelevancy[Config::MaxClients];
 		TMap<FVersePredictsID, FNodeSet> Changes;
-		TMap<FVersePredictsID, TMap<FVersePredictsID, TSet<FAnsiString>>> Dependents;
+		// Referenced UObject -> referencing UObject -> the referencing UObject's fields that hold the reference.
+		// Keyed by UObject because the object cell ID of either one changes when its Iris handle does.
+		TWeakObjMap<UObject, TWeakObjMap<UObject, TSet<FAnsiString>>> Dependents;
 
 		bool IsInitialized(int32 ClientIndex, uint32 Slot) const
 		{
@@ -527,6 +541,32 @@ namespace VersePredictsNet
 			return Result;
 		}
 
+		void RemoveDependentsOfCollectedObjects()
+		{
+			using FReferencers = TWeakObjMap<UObject, TSet<FAnsiString>>;
+			using FReferenced = TWeakObjMap<UObject, FReferencers>;
+
+			for (FReferenced::TIterator ReferencedIt{Dependents.CreateIterator()}; ReferencedIt; ++ReferencedIt)
+			{
+				if (!ReferencedIt.Key().IsValid())
+				{
+					ReferencedIt.RemoveCurrent();
+					continue;
+				}
+
+				for (FReferencers::TIterator ReferencerIt{ReferencedIt.Value().CreateIterator()}; ReferencerIt; ++ReferencerIt)
+				{
+					if (!ReferencerIt.Key().IsValid())
+					{
+						ReferencerIt.RemoveCurrent();
+					}
+				}
+				if (ReferencedIt.Value().IsEmpty())
+				{
+					ReferencedIt.RemoveCurrent();
+				}
+			}
+		}
 	};
 
 	struct FReplicationContext
@@ -559,7 +599,7 @@ namespace VersePredictsNet
 		TFunction<FPredictsCell::FObjectHeader&(FVersePredictsID, UObject*)> ServerGetObjectNetID;
 
 		// server-only scratch
-		TSet<FVersePredictsID> ServerCurrentFieldDependencies;
+		TSet<UObject*> ServerCurrentFieldDependencies;
 		bool bServerSerializedAnything = {};
 
 		// client-only data

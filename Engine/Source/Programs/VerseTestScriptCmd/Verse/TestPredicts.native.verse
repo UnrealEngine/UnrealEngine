@@ -22,6 +22,11 @@ TestPredictsManagedObjects<public> := module:
         SetIrisScopeForClient<public><native>(:logic, :int)<transacts>:void
         NotifyIrisScopeChangedForClient<public><native>(:int)<transacts>:void
         SetIrisRelevancyPending<public><native>(:logic)<transacts>:void
+        SetAlwaysRelevant<public><native>(:logic)<transacts>:void
+        SetNeverRelevant<public><native>(:logic)<transacts>:void
+        AssignIrisHandle<public><native>()<transacts>:void
+        RetireIrisHandle<public><native>()<transacts>:void
+        AsyncStopIrisReplication<public><native>()<transacts>:void
         RegisterWithPredicts<public><native>()<transacts>:void
         IsPredictsRegistered<public><native>()<transacts>:logic
         RelevancyFollowerCount<public><native>()<transacts>:int
@@ -43,6 +48,11 @@ TestPredictsManagedObjects<public> := module:
     ServerMakeFuncListenerTestObject<public><native>()<transacts>:func_listener_test_class
     ServerMakeRelevancyFollower<public><native>(Source:managed_with_net_relevancy)<transacts>:managed_with_net_relevancy
     RelevancySourceCount<public><native>()<transacts>:int
+    FuncCellID<public><native>(SubscriptionID:int)<transacts>:int
+    DeferIrisRetireNotifications<public><native>(Defer:logic)<transacts>:void
+    DeliverIrisRetireNotifications<public><native>()<transacts>:void
+    DeferClientIrisReplicaChanges<public><native>(Defer:logic)<transacts>:void
+    ApplyDeferredClientIrisReplicaChanges<public><native>()<transacts>:void
 
     ClientPretendManagedObjectsHaventReplicatedYet<public><native>(Pretend:logic)<transacts>:void
     ClientPretendManagedClassIsLoading<public><native>(Loading:logic)<transacts>:void

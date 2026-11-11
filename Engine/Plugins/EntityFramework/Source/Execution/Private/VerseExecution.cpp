@@ -298,7 +298,7 @@ namespace verse {
 		const UWorld* World = GetOwningWorld();
 
 		Predicts.ServerRegisterObject(World, this);
-		Subscription.PredictsFuncID = Predicts.ServerRegisterPredictsFunc(World, Predicts.ObjectIdOf(this), Subscription.VerseCallback);
+		Subscription.PredictsFuncID = Predicts.ServerRegisterPredictsFunc(World, this, Subscription.VerseCallback);
 	}
 
 	void execution_listenable::ForEachPredictsHandler(TFunctionRef<void(UObject*, FVersePredictsFunction*)> Visitor) const

@@ -7,6 +7,7 @@
 #include "Templates/Function.h"
 #include "Net/Core/NetBitArray.h"
 #include "Net/Core/Connection/ConnectionHandle.h"
+#include "Iris/ReplicationSystem/NetRefHandle.h"
 
 namespace UE::Net::Private
 {
@@ -24,7 +25,13 @@ class FReplicationSystemDelegates
 public:
 	using FConnectionAddedDelegate = TMulticastDelegate<void(FConnectionHandle ConnectionHandle)>;
 	using FConnectionRemovedDelegate = TMulticastDelegate<void(FConnectionHandle ConnectionHandle)>;
-	using FResolveObjectFromIndex = TFunctionRef<UObject*(FInternalNetRefIndex)>;
+	struct FResolvedObject
+	{
+		FNetRefHandle Handle;
+		UObject* Object = nullptr;
+	};
+
+	using FResolveObjectFromIndex = TFunctionRef<FResolvedObject(FInternalNetRefIndex)>;
 	using FConnectionObjectScopeChangedDelegate = TMulticastDelegate<void(
 		FConnectionHandle /*ConnectionHandle*/,
 		const FNetBitArrayView& /*NewlyInScope*/,

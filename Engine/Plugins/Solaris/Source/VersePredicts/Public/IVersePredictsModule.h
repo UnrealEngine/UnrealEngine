@@ -23,8 +23,11 @@ public:
 	UE_API FVersePredictsTimer ClientStartConfirmationTimer(TWeakObjectPtr<UObject> Scope, TFunction<void()> Func);
 	UE_API void ClientCancelTimer(FVersePredictsTimer& Timer);
 
+	/// `Context` is the event object the function is subscribed through, or null. The returned ID names the
+	/// subscription until `ServerUnregisterPredictsFunc`. The function cell clients receive for the
+	/// subscription gets another ID each time the server re-creates it.
 	template <typename... ArgTypes>
-	FVersePredictsID ServerRegisterPredictsFunc(const UWorld* World, FVersePredictsID Context, TVerseFunction<void(ArgTypes...)> Func)
+	FVersePredictsID ServerRegisterPredictsFunc(const UWorld* World, UObject* Context, TVerseFunction<void(ArgTypes...)> Func)
 	{
 		return ServerRegisterPredictsFuncInternal(World, Context, ::MoveTemp(Func));
 	}
@@ -82,11 +85,20 @@ public:
 
 	/// test interface
 #if !WITH_ENGINE
+	// The two questions the server asks Iris: is Source in the client's scope, and which handle does Source
+	// replicate under now (0 for none).
 	TFunction<bool(UObject*, FVersePredictsNode)> DebugIsObjectRelevantForClient;
+	TFunction<uint64(UObject*)> DebugGetIrisHandle;
 	int32 DebugNumRelevancyFollowers(UObject* Source);
 	int32 DebugNumRelevancySources();
 	bool DebugClientIsObjectRelevant(const UObject* Object);
-	void DebugNotifyIrisScopeChanged(UObject* Source, FVersePredictsNode ClientNode, bool bRelevant);
+	// An Iris scope change for one client whose object still resolves, replicating under IrisHandle.
+	void DebugNotifyIrisScopeChanged(UObject* Source, uint64 IrisHandle, FVersePredictsNode ClientNode, bool bInScope);
+	// An Iris scope-out whose object no longer resolves; it carries the handle alone.
+	void DebugNotifyIrisScopeOutUnresolved(uint64 IrisHandle);
+	// The function cell that currently stands for the subscription ServerRegisterPredictsFunc returned
+	// SubscriptionID for; invalid while it has none.
+	FVersePredictsID DebugServerFuncCellID(FVersePredictsID SubscriptionID);
 #endif
 	void DebugSetObjectRelevancy(UObject* Obj, FVersePredictsNode ClientNode, bool bRelevant);
 	void DebugNetModeOverrideServer();
@@ -139,7 +151,7 @@ public:
 
 	bool IsRunnable(const UObject* WorldContext) const;
 
-	UE_API FVersePredictsID ServerRegisterPredictsFuncInternal(const UWorld* World, FVersePredictsID Context, FVerseFunction F);
+	UE_API FVersePredictsID ServerRegisterPredictsFuncInternal(const UWorld* World, UObject* Context, FVerseFunction F);
 
 	void OnClientConnectionReady(FVersePredictsNode Node, class AVersePredictsClientConnection*);
 

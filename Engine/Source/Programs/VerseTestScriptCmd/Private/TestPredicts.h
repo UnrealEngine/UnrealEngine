@@ -68,6 +68,14 @@ public:
     void SetIrisScopeForClient(bool bRelevant, int64 ClientID);
     void NotifyIrisScopeChangedForClient(int64 ClientID);
     void SetIrisRelevancyPending(bool bPending) { bIrisRelevancyPending = bPending; }
+    void SetAlwaysRelevant(bool bValue) { bAlwaysRelevant = bValue; }
+    void SetNeverRelevant(bool bValue) { bNeverRelevant = bValue; }
+    void AssignIrisHandle();
+    void RetireIrisHandle();
+    void AsyncStopIrisReplication();
+    void CreateClientReplica(FVersePredictsNode Node, int64 Handle);
+    void DestroyClientReplica(FVersePredictsNode Node, int64 Handle);
+    static void DestroyClientReplicaNow(FVersePredictsNode Node, int64 Handle);
     void RegisterWithPredicts() { VersePredicts().ServerRegisterObject(nullptr, this); }
     bool IsPredictsRegistered() const { return VersePredicts().IsObjectRegistered(this); }
     int64 RelevancyFollowerCount() { return VersePredicts().DebugNumRelevancyFollowers(this); }
@@ -76,10 +84,20 @@ public:
 
     void SetYTo3() { Y.Set(3, this); }
 
+    // Server: the clients whose Iris scope holds this object.
     TSet<FVersePredictsNode> RelevantForNode;
     TWeakObjectPtr<managed_with_net_relevancy> RelevancySource;
     int32 FollowerIndex{INDEX_NONE};
+    // What the handler answers for this object instead of Tracked; Pending wins over the other two.
     bool bIrisRelevancyPending{false};
+    bool bAlwaysRelevant{false};
+    bool bNeverRelevant{false};
+    // Server: the handle this object replicates under, 0 for none. Client replica: the handle it was
+    // created under.
+    int64 IrisHandle{0};
+    // Server: the identity an AlwaysRelevant object is sent with; it does not depend on IrisHandle.
+    // Client: set on the object such an identity resolves to, which outlives every handle.
+    int32 StableIndex{INDEX_NONE};
     verse::TPtr<int64> Y;
 };
 

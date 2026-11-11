@@ -2246,9 +2246,16 @@ void FReplicationFiltering::UpdateDynamicFiltering()
 					FConnectionHandle(ConnId),
 					MakeNetBitArrayView(ScopeDeltaNewlyInObjects),
 					MakeNetBitArrayView(ScopeDeltaNewlyOutObjects),
-					[this](FInternalNetRefIndex Index) -> UObject*
+					[this](FInternalNetRefIndex Index) -> FReplicationSystemDelegates::FResolvedObject
 					{
-						return NetRefHandleManager->GetReplicatedObjectInstance(Index);
+						FReplicationSystemDelegates::FResolvedObject ResolvedObject;
+						if (NetRefHandleManager->GetAssignedInternalIndices().GetBit(Index))
+						{
+							ResolvedObject.Handle = NetRefHandleManager->GetReplicatedObjectData(Index).RefHandle;
+						}
+
+						ResolvedObject.Object = NetRefHandleManager->GetReplicatedObjectInstance(Index);
+						return ResolvedObject;
 					});
 			}
 		}

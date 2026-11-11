@@ -196,9 +196,9 @@ void PredictsSerializeTopLevelSave(FRepContext& RepContext)
 						check(Ref.IsValid());
 						PredictsSerializeValue(Ref, RepContext);
 
-						for (FVersePredictsID WatchID : RepContext.ServerCurrentFieldDependencies)
+						for (UObject* Referenced : RepContext.ServerCurrentFieldDependencies)
 						{
-							RepContext.NetRelevancyState->Dependents.FindOrAdd(WatchID).FindOrAdd(CellID).Add(VarKey);
+							RepContext.NetRelevancyState->Dependents.FindOrAdd(Referenced).FindOrAdd(Obj).Add(VarKey);
 						}
 						RepContext.ServerCurrentFieldDependencies.Empty();
 					}
@@ -290,6 +290,10 @@ void PredictsSerializeTopLevelLoad(FRepContext& RepContext)
 			FPredictsCell* HeaderCell = RepContext.Cells->Find(CellID);
 			if (!HeaderCell)
 			{
+				// TODO: The server can give this header cell the slot of a header cell whose tombstone is in this same
+				//       payload: TCellTable allocates the first free slot. The tombstone is applied only at commit, so
+				//       this Add replaces the old header cell. Its ManagedID is never deleted, and until commit the
+				//       object bound to the old object cell has no header cell.
 				FPredictsCell NewCell{FPredictsCell::FObjectHeader{}};
 				HeaderCell = &RepContext.Cells->Add(CellID, NewCell);
 			}
@@ -679,6 +683,14 @@ static void PredictsSerializeObjectRefSave(UObject* Obj, FRepContext& RepContext
 	FVersePredictsID ObjectCellID = RepContext.ServerFindObjectID(Obj);
 	PredictsSerialize(ObjectCellID, RepContext);
 
+	// Obj has no object cell while the Iris handle its identity is built from is retired. The client reads the
+	// invalid ID as null, and the field is sent again once Obj has a cell that is relevant to the client.
+	if (!ObjectCellID.IsValid())
+	{
+		RepContext.ServerCurrentFieldDependencies.Add(Obj);
+		return;
+	}
+
 	if (ObjectCellID.Kind() == EPredictsKind::Class)
 	{
 		return;
@@ -688,7 +700,7 @@ static void PredictsSerializeObjectRefSave(UObject* Obj, FRepContext& RepContext
 	check(HeaderCell);
 	if (HeaderCell->ObjectHeader.ManagedContext != 0)
 	{
-		RepContext.ServerCurrentFieldDependencies.Add(ObjectCellID);
+		RepContext.ServerCurrentFieldDependencies.Add(Obj);
 	}
 }
 
@@ -704,6 +716,12 @@ static void PredictsSerializeObjectRefLoad(FValueRef& Value, FRepContext& RepCon
 
 	FVersePredictsID ObjectCellID;
 	PredictsSerialize(ObjectCellID, RepContext);
+
+	if (!ObjectCellID.IsValid())
+	{
+		*reinterpret_cast<TObjectPtr<UObject>*>(Value.Data) = nullptr;
+		return;
+	}
 
 	UObject* Obj = RepContext.FindObjectWithID(ObjectCellID);
 	if (!Obj && ObjectCellID.Kind() == EPredictsKind::VObjectStub)

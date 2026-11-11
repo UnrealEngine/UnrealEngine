@@ -199,9 +199,8 @@ struct FIrisRelevancyInfo
 	};
 	EStatus Status;
 
-	// Optional Iris relevancy source for the managed object. Once associated with a source, subsequent
-	// queries must return Tracked with the same source.
-	// TODO(SOL-10198): Support followers whose live source loses and regains its Iris network identifier.
+	// Optional Iris relevancy source for the managed object. Once associated with a source,
+	// subsequent queries must return the same source.
 	UObject* RelevancySource{nullptr};
 };
 

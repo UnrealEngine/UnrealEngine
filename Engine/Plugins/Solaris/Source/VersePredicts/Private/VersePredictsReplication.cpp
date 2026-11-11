@@ -978,6 +978,10 @@ void AVersePredictsClientConnection::ApplyPendingClientUpdateTo(FRepContext& Rep
 
 	for (const auto& [FuncID, FuncVal] : PendingClientUpdate.PendingFuncCells)
 	{
+		// TODO: The server can give this function cell the slot of a function cell whose tombstone is in this same
+		//       payload: TCellTable allocates the first free slot. The tombstones are applied after this loop, so
+		//       this Add replaces the old function cell and its tombstone finds nothing to remove. The old ID then
+		//       stays in ClientFuncIDsByContext, where ClientNumPredictsFuncsInContext counts it.
 		FPredictsCell Cell{FuncVal};
 		RepContext.Cells->Add(FuncID, Cell);
 

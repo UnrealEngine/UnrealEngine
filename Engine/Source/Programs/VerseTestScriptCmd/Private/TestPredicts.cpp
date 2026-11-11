@@ -29,10 +29,47 @@
 
 namespace verse {
 
-static TMap<FVersePredictsNode, TWeakObjectPtr<managed_with_net_relevancy>> SomeManagedObjectWithNetRelevancy_Client;
+// Stands in for each client's Iris replica set: the objects a client currently has, by the handle it
+// knows them under, owned here as Iris would own them. An identity built from a handle resolves on a
+// client only through a replica in here.
+using FClientReplica = TStrongObjectPtr<managed_with_net_relevancy>;
+static TMap<FVersePredictsNode, TMap<int64, FClientReplica>> IrisReplicas_Client;
+// The client objects of AlwaysRelevant server objects, by StableIndex. Their identity does not depend on
+// a handle, so they stay through every scope change and handle change.
+static TMap<FVersePredictsNode, TMap<int32, FClientReplica>> StableObjects_Client;
+// A follower's client object belongs to its source's replica: it is found by the source's handle and the
+// follower index, and is destroyed with that replica.
+static TMap<FVersePredictsNode, TMap<TPair<int64, int32>, TWeakObjectPtr<managed_with_net_relevancy>>> RelevancyFollowers_Client;
 static managed_with_net_relevancy* SomeManagedObjectWithNetRelevancy_Server;
 static int32 NextRelevancyFollowerIndex{0};
-static TMap<FVersePredictsNode, TMap<int32, TWeakObjectPtr<managed_with_net_relevancy>>> RelevancyFollowers_Client;
+static int32 NextStableIndex{0};
+static int64 NextIrisHandle{0};
+// Iris delivers a retired handle's scope-outs per connection, in its own order relative to other
+// connections' scope-ins; tests hold them back to choose that order.
+static bool bDeferIrisRetireNotifications{false};
+static TArray<int64> DeferredIrisRetireNotifications;
+// The client's Iris replica changes (creation, destruction) land in their own order relative to the
+// predicts payload; tests hold them back to land the payload first.
+static bool bDeferClientIrisReplicaChanges{false};
+static TArray<TFunction<void()>> DeferredClientIrisReplicaChanges;
+
+static managed_with_net_relevancy* NewClientObject(FVersePredictsNode Node)
+{
+    TGuardValue<int32> NodeIDGuard{Verse::Predicts::Testing::NodeID, Node.Value};
+    return NewObject<managed_with_net_relevancy>();
+}
+
+static managed_with_net_relevancy* FindOrAddStableClientObject(FVersePredictsNode Node, int32 StableIndex)
+{
+    FClientReplica& Entry = StableObjects_Client.FindOrAdd(Node).FindOrAdd(StableIndex);
+    if (!Entry.IsValid())
+    {
+        managed_with_net_relevancy* Added = NewClientObject(Node);
+        Added->StableIndex = StableIndex;
+        Entry.Reset(Added);
+    }
+    return Entry.Get();
+}
 
 void managed_with_net_relevancy::Crash()
 {
@@ -58,39 +95,128 @@ void managed_with_net_relevancy::SetIrisScopeForClient(bool bRelevant, int64 Cli
         RelevantForNode.Remove(Node);
     }
 
-    if (FollowerIndex != INDEX_NONE)
-    {
-        return;
-    }
-
+    check(IrisHandle != 0);
     if (bRelevant)
     {
-        TWeakObjectPtr<managed_with_net_relevancy>& Entry = SomeManagedObjectWithNetRelevancy_Client.FindOrAdd(Node);
-        if (!Entry.IsValid())
-        {
-            TGuardValue<int32> NodeIDGuard{Verse::Predicts::Testing::NodeID, Node.Value};
-            managed_with_net_relevancy* Added = NewObject<managed_with_net_relevancy>();
-            Added->RelevantForNode.Add(Node);
-            Entry = Added;
-        }
+        CreateClientReplica(Node, IrisHandle);
     }
     else
     {
         // when a managed object becomes irrelevant to some client, the client will deallocate
         // the object altogether; this can happen in any order and isn't necessarily in sync
         // with `<predicts>`.
-        TWeakObjectPtr<managed_with_net_relevancy> Removed;
-        if (SomeManagedObjectWithNetRelevancy_Client.RemoveAndCopyValue(Node, Removed) && Removed.IsValid())
+        DestroyClientReplica(Node, IrisHandle);
+    }
+}
+
+void managed_with_net_relevancy::CreateClientReplica(FVersePredictsNode Node, int64 Handle)
+{
+    if (bDeferClientIrisReplicaChanges)
+    {
+        DeferredClientIrisReplicaChanges.Add([this, Node, Handle] { CreateClientReplica(Node, Handle); });
+        return;
+    }
+
+    FClientReplica& Entry = IrisReplicas_Client.FindOrAdd(Node).FindOrAdd(Handle);
+    if (Entry.IsValid())
+    {
+        return;
+    }
+
+    if (bAlwaysRelevant)
+    {
+        // The client's instance of a stable-named object is the same object under every handle.
+        Entry.Reset(FindOrAddStableClientObject(Node, StableIndex));
+        return;
+    }
+
+    managed_with_net_relevancy* Added = NewClientObject(Node);
+    Added->RelevantForNode.Add(Node);
+    Added->IrisHandle = Handle;
+    Entry.Reset(Added);
+}
+
+void managed_with_net_relevancy::DestroyClientReplica(FVersePredictsNode Node, int64 Handle)
+{
+    if (bDeferClientIrisReplicaChanges)
+    {
+        DeferredClientIrisReplicaChanges.Add([Node, Handle] { DestroyClientReplicaNow(Node, Handle); });
+        return;
+    }
+    DestroyClientReplicaNow(Node, Handle);
+}
+
+void managed_with_net_relevancy::DestroyClientReplicaNow(FVersePredictsNode Node, int64 Handle)
+{
+    FClientReplica Removed;
+    if (IrisReplicas_Client.FindOrAdd(Node).RemoveAndCopyValue(Handle, Removed) && Removed.IsValid() && Removed->StableIndex == INDEX_NONE)
+    {
+        Removed->MarkAsGarbage();
+    }
+
+    using FFollowerMap = TMap<TPair<int64, int32>, TWeakObjectPtr<managed_with_net_relevancy>>;
+    for (FFollowerMap::TIterator It{RelevancyFollowers_Client.FindOrAdd(Node).CreateIterator()}; It; ++It)
+    {
+        if (It.Key().Key != Handle)
         {
-            Removed->MarkAsGarbage();
+            continue;
         }
+
+        if (managed_with_net_relevancy* Follower = It.Value().Get())
+        {
+            Follower->MarkAsGarbage();
+        }
+        It.RemoveCurrent();
     }
 }
 
 void managed_with_net_relevancy::NotifyIrisScopeChangedForClient(int64 ClientID)
 {
     FVersePredictsNode Node{int32(ClientID)};
-    VersePredicts().DebugNotifyIrisScopeChanged(this, Node, RelevantForNode.Contains(Node));
+    VersePredicts().DebugNotifyIrisScopeChanged(this, uint64(IrisHandle), Node, RelevantForNode.Contains(Node));
+}
+
+void managed_with_net_relevancy::AssignIrisHandle()
+{
+    IrisHandle = ++NextIrisHandle;
+}
+
+void managed_with_net_relevancy::AsyncStopIrisReplication()
+{
+    // Iris's asynchronous end of replication: the object leaves every connection's scope while it still
+    // resolves (an ordinary scope-out per client, replica destroyed), and the handle is freed later with
+    // no further notification.
+    TSet<FVersePredictsNode> WasInScopeFor = RelevantForNode;
+    for (FVersePredictsNode Node : WasInScopeFor)
+    {
+        SetIrisScopeForClient(false, Node.Value);
+        NotifyIrisScopeChangedForClient(Node.Value);
+    }
+    IrisHandle = 0;
+}
+
+void managed_with_net_relevancy::RetireIrisHandle()
+{
+    // Iris's immediate end of replication: the handle is gone at once. Each connection that had the
+    // object in scope destroys its replica and reports a scope-out whose object no longer resolves;
+    // with no such connection, nothing is reported.
+    const int64 RetiredHandle = IrisHandle;
+    const TSet<FVersePredictsNode> WasInScopeFor = MoveTemp(RelevantForNode);
+    RelevantForNode.Reset();
+    IrisHandle = 0;
+
+    for (FVersePredictsNode Node : WasInScopeFor)
+    {
+        DestroyClientReplica(Node, RetiredHandle);
+        if (bDeferIrisRetireNotifications)
+        {
+            DeferredIrisRetireNotifications.Add(RetiredHandle);
+        }
+        else
+        {
+            VersePredicts().DebugNotifyIrisScopeOutUnresolved(uint64(RetiredHandle));
+        }
+    }
 }
 
 TOptional<FVerseValue> func_listener_test_class::FireSelfAt(int64 Index) const
@@ -309,9 +435,16 @@ void Setup()
 {
     bClientPretendManagedObjectsHaventReplicatedYet = false;
     SomeManagedObject = nullptr;
-    SomeManagedObjectWithNetRelevancy_Client = {};
+    IrisReplicas_Client = {};
+    StableObjects_Client = {};
     SomeManagedObjectWithNetRelevancy_Server = nullptr;
     NextRelevancyFollowerIndex = 0;
+    NextStableIndex = 0;
+    NextIrisHandle = 0;
+    bDeferIrisRetireNotifications = false;
+    DeferredIrisRetireNotifications.Reset();
+    bDeferClientIrisReplicaChanges = false;
+    DeferredClientIrisReplicaChanges.Reset();
     RelevancyFollowers_Client.Reset();
     FuncListenerTestObjects_Server = {};
     FuncListenerTestObjects_Client = {};
@@ -320,6 +453,10 @@ void Setup()
     Predicts.DebugIsObjectRelevantForClient = [](UObject* Source, FVersePredictsNode ClientNode) {
         const managed_with_net_relevancy* Managed = Cast<managed_with_net_relevancy>(Source);
         return Managed && Managed->RelevantForNode.Contains(ClientNode);
+    };
+    Predicts.DebugGetIrisHandle = [](UObject* Source) -> uint64 {
+        const managed_with_net_relevancy* Managed = Cast<managed_with_net_relevancy>(Source);
+        return Managed ? uint64(Managed->IrisHandle) : 0;
     };
 
     static const TCHAR* SomeManagedObjectID_1 = TEXT("some_managed_obj_1");
@@ -390,26 +527,53 @@ void Setup()
         TEXT("TestPredictsManagedObjects_3"), [&](FVersePredictsManagedObjectHandler& Handler) {
             Handler.ServerClaimObject = [](UObject* Obj) -> bool { return !!Cast<managed_with_net_relevancy>(Obj); };
 
+            // The identity of a tracked object carries the handle it is built from (the object's own, or
+            // its relevancy source's), as the engine handlers' does. An AlwaysRelevant object is named by
+            // its StableIndex instead, as a stable-named object is by its path.
             Handler.ServerGetObjectID = [](UObject* Obj, FVersePredictsManagedObjectServer& Info) {
                 FString ObjectID{SomeManagedObjectID_3};
-                int32 FollowerIndex{CastChecked<managed_with_net_relevancy>(Obj)->FollowerIndex};
-                Info.ManagedID << ObjectID << FollowerIndex;
+                const managed_with_net_relevancy* Managed{CastChecked<managed_with_net_relevancy>(Obj)};
+                int32 FollowerIndex{INDEX_NONE};
+                int64 Handle{0};
+                int32 StableIndex{INDEX_NONE};
+                if (Managed->bAlwaysRelevant)
+                {
+                    StableIndex = Managed->StableIndex;
+                }
+                else
+                {
+                    const managed_with_net_relevancy* Source{Managed->RelevancySource.Get()};
+                    FollowerIndex = Managed->FollowerIndex;
+                    Handle = (Source ? Source : Managed)->IrisHandle;
+                    // A header is first sent to a client the object is relevant for, and a tracked object is
+                    // relevant only while its source replicates.
+                    check(Handle != 0);
+                }
+                Info.ManagedID << ObjectID << FollowerIndex << Handle << StableIndex;
             };
 
             Handler.ServerGetIrisRelevancyInfo = [](UObject* Obj) -> FIrisRelevancyInfo {
                 const managed_with_net_relevancy* Managed{CastChecked<managed_with_net_relevancy>(Obj)};
+                if (Managed->bIrisRelevancyPending)
+                {
+                    return {FIrisRelevancyInfo::EStatus::Pending};
+                }
+                if (Managed->bAlwaysRelevant)
+                {
+                    return {FIrisRelevancyInfo::EStatus::AlwaysRelevant};
+                }
+                if (Managed->bNeverRelevant)
+                {
+                    return {FIrisRelevancyInfo::EStatus::NeverRelevant};
+                }
+
                 managed_with_net_relevancy* Source{Managed->RelevancySource.Get()};
                 const managed_with_net_relevancy* RelevancyObject{Source ? Source : Managed};
-                if (RelevancyObject->bIrisRelevancyPending)
+                if (RelevancyObject->bIrisRelevancyPending || RelevancyObject->IrisHandle == 0)
                 {
                     return {FIrisRelevancyInfo::EStatus::Pending, Source};
                 }
-
-                if (Managed->FollowerIndex != INDEX_NONE)
-                {
-                    return {FIrisRelevancyInfo::EStatus::Tracked, Source};
-                }
-                return {FIrisRelevancyInfo::EStatus::Tracked};
+                return {FIrisRelevancyInfo::EStatus::Tracked, Source};
             };
 
             Handler.ClientFindObjectWithID = [&](FVersePredictsManagedObjectClient& Info) -> UObject* {
@@ -423,23 +587,37 @@ void Setup()
                 if (ManagedID == SomeManagedObjectID_3)
                 {
                     int32 FollowerIndex{INDEX_NONE};
-                    Info.ManagedID << FollowerIndex;
+                    int64 Handle{0};
+                    int32 StableIndex{INDEX_NONE};
+                    Info.ManagedID << FollowerIndex << Handle << StableIndex;
+
+                    if (StableIndex != INDEX_NONE)
+                    {
+                        return FindOrAddStableClientObject(Info.Node, StableIndex);
+                    }
+
+                    // The identity names its source by handle; a handle this client has no replica for
+                    // can't be resolved, as with Iris.
+                    const FClientReplica* SourceReplica =
+                        IrisReplicas_Client.FindOrAdd(Info.Node).Find(Handle);
+                    if (!SourceReplica || !SourceReplica->IsValid())
+                    {
+                        return nullptr;
+                    }
+
                     if (FollowerIndex != INDEX_NONE)
                     {
                         TWeakObjectPtr<managed_with_net_relevancy>& Entry =
-                            RelevancyFollowers_Client.FindOrAdd(Info.Node).FindOrAdd(FollowerIndex);
+                            RelevancyFollowers_Client.FindOrAdd(Info.Node).FindOrAdd(TPair<int64, int32>{Handle, FollowerIndex});
                         if (!Entry.IsValid())
                         {
-                            TGuardValue<int32> NodeIDGuard{Verse::Predicts::Testing::NodeID, Info.Node.Value};
-                            managed_with_net_relevancy* Follower = NewObject<managed_with_net_relevancy>();
+                            managed_with_net_relevancy* Follower = NewClientObject(Info.Node);
                             Follower->FollowerIndex = FollowerIndex;
                             Entry = Follower;
                         }
                         return Entry.Get();
                     }
-                    const TWeakObjectPtr<managed_with_net_relevancy>* Result =
-                        SomeManagedObjectWithNetRelevancy_Client.Find(Info.Node);
-                    return Result ? Result->Get() : nullptr;
+                    return SourceReplica->Get();
                 }
 
                 return nullptr;
@@ -451,7 +629,9 @@ void Setup()
                 {
                     return VersePredicts().DebugClientIsObjectRelevant(Obj);
                 }
-                return Managed->RelevantForNode.Contains(Info.Node);
+                // A replica is valid for as long as it exists, as the engine handlers judge it; the caller
+                // has already checked IsValid(Obj).
+                return true;
             };
         });
 
@@ -490,6 +670,8 @@ TNonNullPtr<managed_with_net_relevancy> ServerMakeManagedObjectWithNetRelevancy(
 {
     ULANG_ASSERT(!SomeManagedObjectWithNetRelevancy_Server);
     SomeManagedObjectWithNetRelevancy_Server = NewObject<managed_with_net_relevancy>();
+    SomeManagedObjectWithNetRelevancy_Server->StableIndex = NextStableIndex++;
+    SomeManagedObjectWithNetRelevancy_Server->AssignIrisHandle();
     return SomeManagedObjectWithNetRelevancy_Server;
 }
 
@@ -498,10 +680,42 @@ TNonNullPtr<managed_with_net_relevancy> ServerMakeRelevancyFollower(TNonNullPtr<
     managed_with_net_relevancy* Follower = NewObject<managed_with_net_relevancy>();
     Follower->RelevancySource = Source.Get();
     Follower->FollowerIndex = NextRelevancyFollowerIndex++;
+    Follower->StableIndex = NextStableIndex++;
+    // A follower may itself be Iris-replicated and be another follower's source.
+    Follower->AssignIrisHandle();
     return Follower;
 }
 
 int64 RelevancySourceCount() { return VersePredicts().DebugNumRelevancySources(); }
+
+int64 FuncCellID(int64 SubscriptionID)
+{
+    return int64(VersePredicts().DebugServerFuncCellID(FVersePredictsID{SubscriptionID}).Value);
+}
+
+void DeferIrisRetireNotifications(bool bDefer) { bDeferIrisRetireNotifications = bDefer; }
+
+void DeferClientIrisReplicaChanges(bool bDefer) { bDeferClientIrisReplicaChanges = bDefer; }
+
+void ApplyDeferredClientIrisReplicaChanges()
+{
+    // A held-back change is applied now even while further changes are still being held back.
+    TGuardValue<bool> DeferGuard{bDeferClientIrisReplicaChanges, false};
+    TArray<TFunction<void()>> Pending = MoveTemp(DeferredClientIrisReplicaChanges);
+    for (TFunction<void()>& Change : Pending)
+    {
+        Change();
+    }
+}
+
+void DeliverIrisRetireNotifications()
+{
+    TArray<int64> Pending = MoveTemp(DeferredIrisRetireNotifications);
+    for (int64 Handle : Pending)
+    {
+        VersePredicts().DebugNotifyIrisScopeOutUnresolved(uint64(Handle));
+    }
+}
 
 TNonNullPtr<some_managed_class> ServerMakeManagedObject()
 {

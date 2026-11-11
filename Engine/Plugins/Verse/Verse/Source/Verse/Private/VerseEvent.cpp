@@ -154,7 +154,7 @@ void event::SubscribeInternal(TNonNullPtr<event_subscription> Subscription, TVer
 #endif
 			Predicts.ServerRegisterObject(World, this);
 			Subscription->PredictsFuncID =
-				Predicts.ServerRegisterPredictsFunc(World, GetPredictsContextID(), Callback);
+				Predicts.ServerRegisterPredictsFunc(World, this, Callback);
 		}
 	}
 
