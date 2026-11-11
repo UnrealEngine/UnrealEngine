@@ -3143,9 +3143,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		}
 
 		// compute targets if list is not empty
-		const defaultTargets = commandOverride ? [] :
-								parsedLines.useDefaultFlow ? this.branch.defaultFlow :
-								this.branch.forceFlowTo
+		const defaultTargets = commandOverride ? [] : this.branch.forceFlowTo
 
 		const args = parsedLines.arguments
 		if (optTargetBranch || (args.length + defaultTargets.length) > 0) {

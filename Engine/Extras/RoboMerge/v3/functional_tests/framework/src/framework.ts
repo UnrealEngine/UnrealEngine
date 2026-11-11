@@ -165,7 +165,6 @@ type RobomergeBranchOptions = {
 
 	flowsTo: string[]
 	forceFlowTo: string[]
-	defaultFlow: string[]
 	resolver: string | null
 	aliases: string[]
 	badgeProject: string | null

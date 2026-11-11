@@ -255,7 +255,6 @@ export type BranchDefForStatus = {
 	blockAssetTargets: string[]
 	bot: string
 	config: any //NodeOptions
-	defaultFlow: string[]
 	graphFilteredTargets: string[]
 	flowsTo: string[]
 	forceFlowTo: string[]

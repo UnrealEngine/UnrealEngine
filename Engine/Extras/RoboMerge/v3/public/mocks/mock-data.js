@@ -28,7 +28,7 @@
 			if (gateMap[target]) props.lastGoodCLPath = gateMap[target];
 			return [target, props];
 		});
-		// forceFlowTo / defaultFlow / blockAssetTargets all reference targets
+		// forceFlowTo / blockAssetTargets both reference targets
 		// that get compared against flowsTo's uppercase entries downstream
 		// (flow.graph.js builds Sets keyed by `name + '->' + targetId`, where
 		// targetId comes from the uppercase alias). Normalize here so the
@@ -44,7 +44,6 @@
 			blockAssetTargets: (opts.blockAssetTargets || []).map(([k, v]) => [upper(k), v]),
 			bot,
 			config: opts.config || {},
-			defaultFlow: (opts.defaultFlow || []).map(upper),
 			graphFilteredTargets: [],
 			flowsTo,
 			forceFlowTo: (opts.forceFlowTo || []).map(upper),
@@ -87,15 +86,13 @@
 	// ------------------------------------------------------------------
 	const testBranches = [
 		// 1. Plain running branch with two healthy edges. Dev-Staging is
-		//    force-flowed (auto-merge / solid arrow), Dev-Beta is only listed
-		//    in defaultFlow (blue solid "Default flow" arrow).
+		//    force-flowed (auto-merge / solid arrow), Dev-Beta is on request.
 		{
 			bot: 'TEST',
 			branch_spec_cl: 51_700_000,
 			def: makeDef('TEST', 'Main', {
 				flowsTo: ['Dev-Staging', 'Dev-Beta'],
-				forceFlowTo: ['Dev-Staging'],
-				defaultFlow: ['Dev-Beta']
+				forceFlowTo: ['Dev-Staging']
 			}),
 			display_name: 'Main',
 			last_cl: 51_360_138,

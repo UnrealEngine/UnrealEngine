@@ -63,7 +63,6 @@ const branchBasePrototype = {
 
 	flowsTo: [''],
 	forceFlowTo: [''],
-	defaultFlow: [''],
 	macros: {} as { [name: string]: string[] } | undefined,
 	changelistParser: null as string | null,
 	resolver: '' as string | null,
@@ -537,7 +536,12 @@ export class BranchDefs {
 
 			// check all properties are known (could make things case insensitive here)
 			for (const keyName of Object.keys(def)) {
-				if (!isCommentKey(keyName) && !nodeOptionFieldNames.has(keyName)) {
+				if (keyName === 'defaultFlow') {
+					validationErrors.push(`'${def.name}' sets defaultFlow, which is no longer supported. Remove it. ` +
+						`It listed ${JSON.stringify((def as any).defaultFlow)}: add a target to forceFlowTo (and flowsTo) if every change should merge to it, ` +
+						`including changes merged in from other branches, or list it only in flowsTo if it should merge on request.`)
+				}
+				else if (!isCommentKey(keyName) && !nodeOptionFieldNames.has(keyName)) {
 					validationErrors.push(`Unknown property '${keyName}' specified for node ${def.name}`)
 				}
 			}
@@ -783,8 +787,6 @@ export class BranchDefs {
 			for (const missingFlow of missingFilteredEdges) {
 				validationErrors.push(`'${def.name}' filters edges from the graph but does not flow to '${missingFlow}'`)
 			}
-
-			validateBranchArray(def.defaultFlow, def.name, 'defaultFlow')
 
 			if (def.changelistParser) {
 				try {

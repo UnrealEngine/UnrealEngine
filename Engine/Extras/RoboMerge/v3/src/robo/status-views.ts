@@ -42,7 +42,7 @@ const EDGE_KEYS = ['name', 'display_name', 'target', 'targetStream', 'rootPath',
 
 // visibility stays: the web process filters on it again
 const DEF_KEYS = ['name', 'upperName', 'displayName', 'rootPath', 'visibility', 'aliases', 'isMonitored',
-	'uniqueBranch', 'flowsTo', 'defaultFlow', 'forceFlowTo', 'blockAssetTargets', 'graphFilteredTargets']
+	'uniqueBranch', 'flowsTo', 'forceFlowTo', 'blockAssetTargets', 'graphFilteredTargets']
 
 const BLOCKAGE_KEYS = ['type', 'change', 'sourceCl', 'owner', 'author', 'acknowledger', 'acknowledgedAt',
 	'startedAt', 'endsAt', 'targetBranchName', 'targetStream', 'ops', 'retryDisabledReason', 'commitError']

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { setDefault, setDifference, setIntersection, setUnion } from '../common/helper';
+import { setDefault, setDifference, setIntersection } from '../common/helper';
 import { BranchSpec } from '../common/perforce';
 import { BlockAssetType, Branch, BranchGraphInterface, EditableBranch } from './branch-interfaces';
 import { BotConfig, BranchDefs, BranchGraphDefinition, EdgeOptions, EdgeProperties } from './branchdefs';
@@ -238,7 +238,6 @@ if (botname === '__TEST__') {
 			emailOnBlockage: !!BranchGraph._getConfig(options.emailOnBlockage, this.config.emailOnBlockage),
 			flowsTo: options.flowsTo || [],
 			forceFlowTo: [], // will compute
-			defaultFlow: options.defaultFlow || [],
 			macros: options.macros,
 			blockAssetTargets: new Map<string, BlockAssetType>(),
 			graphFilteredTargets: new Set<string>(),
@@ -331,8 +330,6 @@ if (botname === '__TEST__') {
 			checkMissingFlowsTo(branch.graphFilteredTargets, "Graph filtered edge")
 		}
 
-		const DefaultFlowBranches = processBranchArray(branch.defaultFlow, 'defaultFlow')
-
 		// apply forced merge targets
 		{
 			const forceFlow = (options.forceAll ? options.flowsTo : options.forceFlowTo) || []
@@ -344,7 +341,6 @@ if (botname === '__TEST__') {
 				throw new Error(`Cannot force ${branch.name} to flow to [${[...MissingFlowsTo].join(', ')}] because they are not in the flowsTo list`)
 			}
 			branch.forceFlowTo = [...ForceFlowBranches]
-			branch.defaultFlow = [...setUnion(ForceFlowBranches, DefaultFlowBranches)]
 		}
 
 		// add to branches
@@ -443,7 +439,6 @@ if (botname === '__TEST__') {
 
 	private _checkFlow() {
 		for (const branch of this.branches) {
-			branch.defaultFlow = this._fixFlow(branch.defaultFlow, branch.name)
 			branch.flowsTo = this._fixFlow(branch.flowsTo, branch.name)
 			branch.forceFlowTo = this._fixFlow(branch.forceFlowTo, branch.name)
 		}

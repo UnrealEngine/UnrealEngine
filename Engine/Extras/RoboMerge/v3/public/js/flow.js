@@ -66,7 +66,6 @@ const _LEGEND_CLASS_BY_EDGE_STYLE = {
     gated:       'gated-auto-merge-arrow',
     onRequest:   'on-request-arrow',
     blockAssets: 'block-assets-arrow',
-    defaultFlow: 'default-flow-arrow',
     roboshelf:   'roboshelf-arrow'
 };
 

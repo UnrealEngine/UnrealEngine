@@ -399,9 +399,6 @@ export function findCrossBotMacroCycles(bots: BotMacros[]): string[] {
 	return [...cycles]
 }
 
-// don't think this supports bare robomerge command with no args to disable
-//   default flow
-
 // result is whether we found and ignored a bare robomerge command
 function tokenizeLine(line: string): Token_Command[] | Token_Other | null {
 
@@ -492,7 +489,6 @@ export class DescriptionParser {
 	descFinal: string[] = []
 
 	propagatingNullMerge = false
-	useDefaultFlow = true
 
 	// arguments: string[] = []
 
@@ -522,7 +518,6 @@ export class DescriptionParser {
 	/** override anything parsed from robomerge tags */
 	override(other: DescriptionParser) {
 
-		this.useDefaultFlow = other.useDefaultFlow
 		this.arguments = other.arguments
 		this.expandedMacros = other.expandedMacros
 		this.otherBotArguments = other.otherBotArguments
@@ -532,7 +527,6 @@ export class DescriptionParser {
 	}
 
 	append(other: DescriptionParser) {
-		// ignore default flow here
 		this.arguments = [...this.arguments, ...other.arguments]
 		this.expandedMacros = [...this.expandedMacros, ...other.expandedMacros]
 		this.otherBotArguments = [...this.otherBotArguments, ...other.otherBotArguments]
@@ -553,12 +547,6 @@ export class DescriptionParser {
 				}
 				else if (token.tag === 'ROBOMERGE-SOURCE') {
 					this.source = `${token.rest} via CL ${this.cl}`
-				}
-				else if (token.tag === 'ROBOMERGE-BOT') {
-					// if matches description written in _mergeCl
-					if (token.rest.startsWith(this.graphBotName + ' (')) {
-						this.useDefaultFlow = false
-					}
 				}
 			}
 			else {
@@ -632,15 +620,10 @@ export class DescriptionParser {
 					continue
 				}
 
-				// ignore bare ROBOMERGE tags if we're not the default bot (should not affect default flow)
-				if (!command.bot && !isFlag(command.param)) {
-					if (this.isDefaultBot) {
-						this.useDefaultFlow = false
-					}
-					else {
-						this.hasDefaultBotDirective = true
-						continue
-					}
+				// ignore bare ROBOMERGE tags if we're not the default bot
+				if (!command.bot && !isFlag(command.param) && !this.isDefaultBot) {
+					this.hasDefaultBotDirective = true
+					continue
 				}
 				this.arguments.push(command.param)
 			}

@@ -8,16 +8,14 @@ class Info {
         this.sources = sources;
         this.filteredEdges = new Set();
         this.forcedEdges = new Set();
-        this.defaultDests = new Set();
         this.blockAssetDests = new Set();
         this.importance = 0;
     }
     update(branch, getId) {
         const edgeId = (alias) => branch.def.name + '->' + getId(alias);
-        // should really do the same for default and block assets
+        // should really do the same for block assets
         this.filteredEdges = new Set([...this.filteredEdges, ...branch.def.graphFilteredTargets.map(edgeId)]);
         this.forcedEdges = new Set([...this.forcedEdges, ...branch.def.forceFlowTo.map(edgeId)]);
-        this.defaultDests = new Set([...this.defaultDests, ...branch.def.defaultFlow.map(edgeId)]);
         this.blockAssetDests = new Set([...this.blockAssetDests, 
             ...branch.def.blockAssetTargets.filter(([key,value]) => value == 'all').map(([key]) => edgeId(key))]);
     }
@@ -34,7 +32,6 @@ const EDGE_STYLES = {
     roboshelf: [['color', 'purple'], ['arrowhead', 'diamond']],
     forced: [],
     gated: [['color', 'darkorange']],
-    defaultFlow: [['color', 'blue']],
     onRequest: [['color', 'darkgray'], ['style', 'dashed']],
     blockAssets: [['color', 'darkgray'], ['style', 'dashed'], ['arrowhead', 'odiamond']]
 };
@@ -215,18 +212,12 @@ class Graph {
         this.connectedNodes.add(srcInfo.id);
         this.connectedNodes.add(dstInfo.id);
         const edgeStyle = isForced ? (isGated ? 'gated' : 'forced') :
-                hasEdge(srcInfo.defaultDests, dstInfo) ? 'defaultFlow' :
-                    hasEdge(srcInfo.blockAssetDests, dstInfo) ? 'blockAssets' : 'onRequest';
+                hasEdge(srcInfo.blockAssetDests, dstInfo) ? 'blockAssets' : 'onRequest';
         this.usedEdgeStyles.add(edgeStyle);
         const styles = [...EDGE_STYLES[edgeStyle]];
 
         // prepare the tool tip of the edge to be as informative as possible
-        let suffix = '';
-        if(edgeStyle !== 'defaultFlow'){
-            suffix = `(${edgeStyle})`;
-        }
-
-        let tooltipcontent = `${srcInfo.name} -> ${dstInfo.name} ${suffix}\n`;
+        let tooltipcontent = `${srcInfo.name} -> ${dstInfo.name} (${edgeStyle})\n`;
         tooltipcontent += `\n${srcInfo.name}:\n${srcInfo.tooltip}\n`;
         tooltipcontent += `\n${dstInfo.name}:\n${dstInfo.tooltip}\n`;
         if (isGated)

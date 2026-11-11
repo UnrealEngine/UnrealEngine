@@ -428,16 +428,8 @@ input[type="radio"] {
 	        mask-image: var(--arrow-shape-dashed);
 }
 
-/* defaultFlow edges are emitted solid by flow.graph.js's EDGE_STYLES table
-   (just a color, no style: dashed), so the legend swatch matches that. */
-.default-flow-arrow {
-	color: #0000ff;
-	-webkit-mask-image: var(--arrow-shape-solid);
-	        mask-image: var(--arrow-shape-solid);
-}
-
 /* trackchange populate edges are drawn blue dashed (getMergeMethodStyle),
-   so the legend swatch is dashed too. Distinct from default-flow (solid). */
+   so the legend swatch is dashed too. */
 .populate-arrow {
 	color: #0000ff;
 	-webkit-mask-image: var(--arrow-shape-dashed);
