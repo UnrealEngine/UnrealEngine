@@ -6,6 +6,8 @@
 #include "BlueprintDslToolset.h"
 
 #include "Editor.h"
+#include "Engine/Level.h"
+#include "Engine/World.h"
 #include "K2Node_CustomEvent.h"
 #include "K2Node_IfThenElse.h"
 #include "K2Node_Self.h"
@@ -287,6 +289,86 @@ void FBlueprintDslToolsetSpec::Define()
 			const FString Revision = Read(Blueprint).Revision;
 			UBlueprintDslToolset::Schema(Blueprint->GetPathName(), TEXT("KismetSystemLibrary.PrintString"));
 			TestTrue(TEXT("edited"), Edit(Blueprint, TEXT("\"a\""), TEXT("\"b\""), Revision).Dsl.Contains(TEXT("\"b\"")));
+		});
+	});
+
+	// A write compiles inside its transaction, and undoing a compile must not take the class's placed actors with it.
+	Describe(TEXT("Placed actors"), [this]()
+	{
+		const auto PlacedCount = [](const UBlueprint* Blueprint)
+		{
+			const UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+			int32 Count = 0;
+			for (const AActor* Actor : World && World->PersistentLevel ? World->PersistentLevel->Actors : TArray<TObjectPtr<AActor>>())
+			{
+				Count += IsValid(Actor) && Actor->IsA(Blueprint->GeneratedClass) ? 1 : 0;
+			}
+			return Count;
+		};
+		const auto Place = [](const UBlueprint* Blueprint, int32 Count)
+		{
+			UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+			for (int32 Index = 0; World && Index < Count; ++Index)
+			{
+				World->SpawnActor<AActor>(Blueprint->GeneratedClass);
+			}
+		};
+		const auto RemovePlaced = [](const UBlueprint* Blueprint)
+		{
+			UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+			for (AActor* Actor : World && World->PersistentLevel ? TArray<TObjectPtr<AActor>>(World->PersistentLevel->Actors) : TArray<TObjectPtr<AActor>>())
+			{
+				if (IsValid(Actor) && Actor->IsA(Blueprint->GeneratedClass))
+				{
+					World->DestroyActor(Actor);
+				}
+			}
+		};
+
+		It(TEXT("a refused write keeps the Blueprint's placed actors"), [this, PlacedCount, Place, RemovePlaced]()
+		{
+			UBlueprint* Blueprint = Make(TEXT("PlacedRefused"));
+			Write(Blueprint, TEXT("(event PlacedRefused\n\t(KismetSystemLibrary.PrintString \"a\"))\n"));
+			Place(Blueprint, 3);
+			if (!TestEqual(TEXT("three placed"), PlacedCount(Blueprint), 3))
+			{
+				return;
+			}
+			Refuses(TEXT("Bad arguments:"), TEXT("_a"), [&]()
+			{
+				Write(Blueprint, TEXT("(event PlacedRefused\n\t(bind _a 1.0)\n\t(bind _a 2.0))\n"));
+			});
+			TestEqual(TEXT("still three placed"), PlacedCount(Blueprint), 3);
+			RemovePlaced(Blueprint);
+		});
+
+		It(TEXT("a write that fails to apply keeps the Blueprint's placed actors"), [this, PlacedCount, Place, RemovePlaced]()
+		{
+			UBlueprint* Blueprint = Make(TEXT("PlacedApply"));
+			Write(Blueprint, TEXT("(event PlacedApply\n\t(KismetSystemLibrary.PrintString \"a\"))\n"));
+			Place(Blueprint, 3);
+			Refuses(TEXT("Apply failed:"), TEXT("is not a reference"), [&]()
+			{
+				Write(Blueprint, TEXT("(event PlacedApply\n\t(NoSuch|NodeType))\n"));
+			});
+			TestEqual(TEXT("still three placed"), PlacedCount(Blueprint), 3);
+			RemovePlaced(Blueprint);
+		});
+
+		It(TEXT("undoing a write keeps the Blueprint's placed actors"), [this, PlacedCount, Place, RemovePlaced]()
+		{
+			UBlueprint* Blueprint = Make(TEXT("PlacedUndo"));
+			Write(Blueprint, TEXT("(event PlacedUndo\n\t(KismetSystemLibrary.PrintString \"a\"))\n"));
+			Place(Blueprint, 3);
+			Write(Blueprint, TEXT("(event PlacedUndo\n\t(KismetSystemLibrary.PrintString \"b\"))\n"));
+			if (!TestEqual(TEXT("three placed after the write"), PlacedCount(Blueprint), 3) || !TestNotNull(TEXT("the editor"), GEditor))
+			{
+				return;
+			}
+			check(GEditor);
+			GEditor->UndoTransaction();
+			TestEqual(TEXT("still three placed after undo"), PlacedCount(Blueprint), 3);
+			RemovePlaced(Blueprint);
 		});
 	});
 

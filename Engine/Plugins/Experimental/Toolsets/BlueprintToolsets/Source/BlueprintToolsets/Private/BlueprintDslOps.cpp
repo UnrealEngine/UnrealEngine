@@ -47,6 +47,7 @@
 #include "Kismet2/StructureEditorUtils.h"
 #include "Logging/TokenizedMessage.h"
 #include "Misc/DefaultValueHelper.h"
+#include "Misc/ITransaction.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/StringOutputDevice.h"
 #include "UObject/UObjectGlobals.h"
@@ -817,7 +818,12 @@ namespace UE::GraphDsl::BlueprintDsl
 			Result.Error = TEXT("Asset is not a Blueprint.");
 			return Result;
 		}
-		UBlueprintEditorLibrary::CompileBlueprint(Blueprint);
+		{
+			/** Writes compile inside their transaction. Reinstancing records the replacement actors, and
+			 *  undoing it would remove them from their level while the originals are already gone. */
+			TGuardValue<ITransaction*> NoTransaction(GUndo, nullptr);
+			UBlueprintEditorLibrary::CompileBlueprint(Blueprint);
+		}
 		for (UEdGraph* Graph : UBlueprintEditorLibrary::ListGraphs(Blueprint))
 		{
 			for (const UEdGraphNode* Node : Graph->Nodes)
