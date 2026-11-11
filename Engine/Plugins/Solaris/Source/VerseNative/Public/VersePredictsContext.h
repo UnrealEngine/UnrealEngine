@@ -41,6 +41,31 @@ class FContentScopeGuard;
 
 VERSENATIVE_API FVersePredictsNode& GetTLSPredictsClientContextNodeID();
 
+/** Whether this thread is inside the server's run of a <predicts> handler (FScopedServerPredictsContext). */
+VERSENATIVE_API bool IsInServerPredictsContext();
+
+/**
+ * Brackets the server's invocation of a <predicts> handler,
+ * so native code the handler reaches can tell a predicted write from any other server write:
+ * a transform written inside one travels with the frame's <predicts> payload (transform_component).
+ * Brackets nest.
+ * bEnter false brackets nothing.
+ */
+class FScopedServerPredictsContext
+{
+public:
+	VERSENATIVE_API explicit FScopedServerPredictsContext(bool bEnter);
+	VERSENATIVE_API ~FScopedServerPredictsContext();
+
+	FScopedServerPredictsContext(const FScopedServerPredictsContext&) = delete;
+	FScopedServerPredictsContext(FScopedServerPredictsContext&&) = delete;
+	FScopedServerPredictsContext& operator=(const FScopedServerPredictsContext&) = delete;
+	FScopedServerPredictsContext& operator=(FScopedServerPredictsContext&&) = delete;
+
+private:
+	bool bEntered = false;
+};
+
 class FScopedClientPredictsContext
 {
 public:

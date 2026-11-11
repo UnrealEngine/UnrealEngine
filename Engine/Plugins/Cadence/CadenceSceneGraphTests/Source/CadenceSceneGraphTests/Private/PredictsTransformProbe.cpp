@@ -29,6 +29,7 @@ namespace UE::CadenceSceneGraphTests::Private
 		case EPredictedTransformTarget::OriginWrite: return TEXT("OriginWrite");
 		case EPredictedTransformTarget::OriginNativeRead: return TEXT("OriginNativeRead");
 		case EPredictedTransformTarget::ScaleWrite: return TEXT("ScaleWrite");
+		case EPredictedTransformTarget::Collect: return TEXT("Collect");
 		default: return TEXT("SelfWrite");
 		}
 	}
@@ -68,14 +69,13 @@ FString predicts_transform_probe::Dump(int32 LastAccesses) const
 	return Out;
 }
 
-entity* predicts_transform_probe::FindChildAtY(double Y) const
+entity* predicts_transform_probe::FindChildAtY(const entity* Parent, double Y)
 {
-	const entity* Owner = GetEntity();
-	if (Owner == nullptr)
+	if (Parent == nullptr)
 	{
 		return nullptr;
 	}
-	for (TNonNullPtr<entity> Child : Owner->GetEntities())
+	for (TNonNullPtr<entity> Child : Parent->GetEntities())
 	{
 		// The direct read: finding a target must not heal or signal anything the specs observe.
 		const transform_component* Transform = Child->GetComponentByType<transform_component>();
@@ -94,22 +94,22 @@ TOptional<TNonNullPtr<entity>> predicts_transform_probe::AsTarget(entity* Entity
 
 TOptional<TNonNullPtr<entity>> predicts_transform_probe::ReadTarget()
 {
-	return AsTarget(FindChildAtY(UE::CadenceSceneGraphTests::PredictedTransformTargets::ReadY));
+	return AsTarget(FindChildAtY(GetEntity(), UE::CadenceSceneGraphTests::PredictedTransformTargets::ReadY));
 }
 
 TOptional<TNonNullPtr<entity>> predicts_transform_probe::WriteTarget()
 {
-	return AsTarget(FindChildAtY(UE::CadenceSceneGraphTests::PredictedTransformTargets::WriteY));
+	return AsTarget(FindChildAtY(GetEntity(), UE::CadenceSceneGraphTests::PredictedTransformTargets::WriteY));
 }
 
 TOptional<TNonNullPtr<entity>> predicts_transform_probe::UnreplicatedWriteTarget()
 {
-	return AsTarget(FindChildAtY(UE::CadenceSceneGraphTests::PredictedTransformTargets::UnreplicatedWriteY));
+	return AsTarget(FindChildAtY(GetEntity(), UE::CadenceSceneGraphTests::PredictedTransformTargets::UnreplicatedWriteY));
 }
 
 TOptional<TNonNullPtr<entity>> predicts_transform_probe::DescendantReadTarget()
 {
-	const entity* Parent = FindChildAtY(UE::CadenceSceneGraphTests::PredictedTransformTargets::DescendantParentY);
+	const entity* Parent = FindChildAtY(GetEntity(), UE::CadenceSceneGraphTests::PredictedTransformTargets::DescendantParentY);
 	const TArray<TNonNullPtr<entity>> Children = Parent != nullptr ? Parent->GetEntities() : TArray<TNonNullPtr<entity>>();
 	return AsTarget(Children.IsEmpty() ? nullptr : Children[0].Get());
 }
@@ -120,17 +120,17 @@ TOptional<TNonNullPtr<entity>> predicts_transform_probe::LateReadTarget()
 	bool bResimulating = false;
 	FrameAndResimulating(Frame, bResimulating);
 	const bool bExposed = bResimulating ? bLateReadTargetInReplays : bLateReadTargetInForwardRuns;
-	return bExposed ? AsTarget(FindChildAtY(UE::CadenceSceneGraphTests::PredictedTransformTargets::LateReadY)) : TOptional<TNonNullPtr<entity>>();
+	return bExposed ? AsTarget(FindChildAtY(GetEntity(), UE::CadenceSceneGraphTests::PredictedTransformTargets::LateReadY)) : TOptional<TNonNullPtr<entity>>();
 }
 
 TOptional<TNonNullPtr<entity>> predicts_transform_probe::OriginReadTarget()
 {
-	return bOriginReadTargetExposed ? AsTarget(FindChildAtY(UE::CadenceSceneGraphTests::PredictedTransformTargets::OriginReadY)) : TOptional<TNonNullPtr<entity>>();
+	return bOriginReadTargetExposed ? AsTarget(FindChildAtY(GetEntity(), UE::CadenceSceneGraphTests::PredictedTransformTargets::OriginReadY)) : TOptional<TNonNullPtr<entity>>();
 }
 
 TOptional<TNonNullPtr<entity>> predicts_transform_probe::OneShotWriteTarget()
 {
-	return AsTarget(FindChildAtY(UE::CadenceSceneGraphTests::PredictedTransformTargets::OneShotWriteY));
+	return AsTarget(FindChildAtY(GetEntity(), UE::CadenceSceneGraphTests::PredictedTransformTargets::OneShotWriteY));
 }
 
 TOptional<TNonNullPtr<entity>> predicts_transform_probe::NoTransformTarget()
@@ -158,12 +158,19 @@ TOptional<TNonNullPtr<entity>> predicts_transform_probe::OriginWriteTarget()
 
 TOptional<TNonNullPtr<entity>> predicts_transform_probe::OriginNativeReadTarget()
 {
-	return bOriginNativeReadExposed ? AsTarget(FindChildAtY(UE::CadenceSceneGraphTests::PredictedTransformTargets::OriginReadY)) : TOptional<TNonNullPtr<entity>>();
+	return bOriginNativeReadExposed ? AsTarget(FindChildAtY(GetEntity(), UE::CadenceSceneGraphTests::PredictedTransformTargets::OriginReadY)) : TOptional<TNonNullPtr<entity>>();
+}
+
+TOptional<TNonNullPtr<entity>> predicts_transform_probe::UnitTarget()
+{
+	// A sibling, not a child: the pickup and its unit stand side by side under the test's container, as independent entities do.
+	const entity* Owner = GetEntity();
+	return AsTarget(FindChildAtY(Owner != nullptr ? Owner->GetParentNative() : nullptr, UE::CadenceSceneGraphTests::PredictedTransformTargets::UnitY));
 }
 
 TOptional<TNonNullPtr<entity>> predicts_transform_probe::ScaleWriteTarget()
 {
-	return AsTarget(FindChildAtY(UE::CadenceSceneGraphTests::PredictedTransformTargets::ScaleWriteY));
+	return AsTarget(FindChildAtY(GetEntity(), UE::CadenceSceneGraphTests::PredictedTransformTargets::ScaleWriteY));
 }
 
 void predicts_transform_probe::FrameAndResimulating(uint64& OutFrame, bool& bOutResimulating) const
@@ -211,7 +218,7 @@ double predicts_transform_probe::ReadGlobalX(TNonNullPtr<entity> Target)
 
 void predicts_transform_probe::RecordAccess(int64 Target, double X, double DeltaTime)
 {
-	if (Target < 0 || Target > static_cast<int64>(EPredictedTransformTarget::ScaleWrite))
+	if (Target < 0 || Target > static_cast<int64>(EPredictedTransformTarget::Collect))
 	{
 		return;
 	}

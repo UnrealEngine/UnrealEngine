@@ -25,6 +25,7 @@
 #include "VerseEvent.h"
 #include "VersePredicts.h"
 #include "VersePredictsTesting.h"
+#include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMRuntimeError.h"
 
 namespace verse {
@@ -716,6 +717,83 @@ void DeliverIrisRetireNotifications()
         VersePredicts().DebugNotifyIrisScopeOutUnresolved(uint64(Handle));
     }
 }
+
+// The property of `Class`, or of one of its super classes, that Verse calls `VerseName`.
+static FProperty* FindPropertyByVerseName(const UClass* Class, const FString& VerseName)
+{
+    for (TFieldIterator<FProperty> It{Class}; It; ++It)
+    {
+        if (Verse::Names::UEPropToVerseName(It->GetFName()).Equals(VerseName, ESearchCase::CaseSensitive))
+        {
+            return *It;
+        }
+    }
+    return nullptr;
+}
+
+bool RegisterNativeField(const FVerseValue& Obj, const verse::string& FieldName)
+{
+    UClass* Class = Obj.AsUObjectChecked()->GetClass();
+    const FString VerseName{UTF8_TO_TCHAR(*FieldName)};
+    const FAnsiString Name{StringCast<ANSICHAR>(*FieldName).Get()};
+    const FProperty* Property = FindPropertyByVerseName(Class, VerseName);
+    // on the class that declares the field, so an object of a derived class finds it through its super class.
+    // the module takes any name: a field the class does not have goes in under its Verse name, which no property carries
+    VersePredicts().RegisterNativeReplicatedField(
+        Property ? Property->GetOwnerClass() : Class, Name, Property ? Property->GetFName() : FName{*VerseName});
+    return VersePredicts().FindNativeReplicatedField(Class, Name) != nullptr;
+}
+
+bool IsNativeFieldRoot(const FVerseValue& Obj) { return VersePredicts().DebugIsNativeFieldRoot(Obj.AsUObjectChecked()); }
+
+static FDelegateHandle NativeFieldClaimHandle;
+static FString NativeFieldClaimedName;
+static FString NativeFieldMirrorName;
+static int64 NumNativeFieldClaims;
+
+// The claiming listener: a received `NativeFieldClaimedName` goes into the object's `NativeFieldMirrorName` field instead.
+// A function of its own, since a lambda written inside UE_AUTORTFM_OPEN has no closed variant for a transaction to call.
+static void ClaimNativeField(const UObject*, UObject& Object, TArrayView<FPredictsReceivedField> Fields, uint64)
+{
+    for (FPredictsReceivedField& Field : Fields)
+    {
+        if (!Field.Property || !Field.Value
+            || !Verse::Names::UEPropToVerseName(Field.Property->GetFName()).Equals(NativeFieldClaimedName, ESearchCase::CaseSensitive))
+        {
+            continue;
+        }
+        const FProperty* Mirror = FindPropertyByVerseName(Object.GetClass(), NativeFieldMirrorName);
+        if (Mirror && Mirror->SameType(Field.Property))
+        {
+            Mirror->CopyCompleteValue(Mirror->ContainerPtrToValuePtr<void>(&Object), Field.Value);
+            Field.bClaimed = true;
+            ++NumNativeFieldClaims;
+        }
+    }
+}
+
+void ClientStopClaiming()
+{
+    UE_AUTORTFM_OPEN
+    {
+        IVersePredictsModule::ClientOnFieldsReceived.Remove(NativeFieldClaimHandle);
+        NativeFieldClaimHandle.Reset();
+    };
+}
+
+void ClientClaimFieldInto(const verse::string& FieldName, const verse::string& MirrorName)
+{
+    ClientStopClaiming();
+    NativeFieldClaimedName = UTF8_TO_TCHAR(*FieldName);
+    NativeFieldMirrorName = UTF8_TO_TCHAR(*MirrorName);
+    NumNativeFieldClaims = 0;
+    UE_AUTORTFM_OPEN
+    {
+        NativeFieldClaimHandle = IVersePredictsModule::ClientOnFieldsReceived.AddStatic(&ClaimNativeField);
+    };
+}
+
+int64 ClientClaimedCount() { return NumNativeFieldClaims; }
 
 TNonNullPtr<some_managed_class> ServerMakeManagedObject()
 {

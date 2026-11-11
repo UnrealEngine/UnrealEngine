@@ -7,6 +7,7 @@
 #include "VerseVM/VVMNativeFunction.h"
 
 #include "VersePredictsTypes.h"
+#include "UObject/ObjectKey.h"
 
 #define UE_API VERSEPREDICTS_API
 
@@ -26,6 +27,9 @@ public:
 	/// `Context` is the event object the function is subscribed through, or null. The returned ID names the
 	/// subscription until `ServerUnregisterPredictsFunc`. The function cell clients receive for the
 	/// subscription gets another ID each time the server re-creates it.
+	/// The registering site brackets the server's own dispatch of the function in verse::FScopedServerPredictsContext
+	/// (execution_listenable::Subscribe, FVerseEventCallbackList::Signal),
+	/// so a transform written inside travels with the frame's payload (transform_component).
 	template <typename... ArgTypes>
 	FVersePredictsID ServerRegisterPredictsFunc(const UWorld* World, UObject* Context, TVerseFunction<void(ArgTypes...)> Func)
 	{
@@ -63,6 +67,11 @@ public:
 
 	UE_API bool IsRunningInNonVkEditClientPredictsContext();
 	UE_API bool IsRunningInClientPredictsContext();
+	/**
+	 * Server: inside the run of a <predicts> handler (verse::FScopedServerPredictsContext),
+	 * where a write to replicated state is the server's side of a prediction.
+	 */
+	UE_API bool IsRunningInServerPredictsContext();
 
 	// returns `true` whenever `Obj` can't be used in a <predicts> context (eg. if the object
 	// !IsValid, or if it's a managed object and its owning handler deems it unusable).
@@ -117,6 +126,8 @@ public:
 	void DebugRemoveClientWithID(int32 NodeID);
 	/** IsRunnable, for specs outside this module. */
 	UE_API bool DebugIsRunnable(const UObject* WorldContext = nullptr) const;
+	/** Server: whether Obj is a native field root of the reachability walk, for tests outside this module. */
+	UE_API bool DebugIsNativeFieldRoot(const UObject* Obj) const;
 
 	/// reset (unlink from UE, etc.)
 	UE_API void ResetAllDataAndCallbacks();
@@ -131,6 +142,23 @@ public:
 	UE_API bool IsBlockedForWorld(const UWorld* World) const;
 
 	UE_API void ServerMarkObjectFieldDirty(const UWorld* World, UObject* Obj, const verse::string& FieldName);
+	UE_API void ServerMarkObjectFieldDirty(const UWorld* World, UObject* Obj, const FAnsiString& FieldName);
+	/** Forgets a field ServerMarkObjectFieldDirty marked before the pass sent it, for every client. */
+	UE_API void ServerClearObjectFieldDirty(const UWorld* World, UObject* Obj, const FAnsiString& FieldName);
+
+	/**
+	 * A UPROPERTY of a native Verse class that native code may send with the <predicts> payload under FieldName,
+	 * although it is no <predicts> var:
+	 * registered on the server and on every client at module startup,
+	 * marked on the server with ServerMarkObjectFieldDirty,
+	 * and delivered to ClientOnFieldsReceived like a var, for a listener to claim.
+	 * An object marked this way is a root of the reachability walk for the clients it is relevant to,
+	 * for as long as a client is still owed the field.
+	 */
+	UE_API void RegisterNativeReplicatedField(UClass* Class, const FAnsiString& FieldName, FName PropertyName);
+
+	/** The property RegisterNativeReplicatedField registered under FieldName for Class or one of its super classes, or null. */
+	UE_API FProperty* FindNativeReplicatedField(const UClass* Class, const FAnsiString& FieldName) const;
 
 	struct FServerState;
 	struct FClientState;
@@ -175,6 +203,8 @@ public:
 	FServerState* _Server{nullptr};
 	TOnePerNode<FClientState*> _Clients;
 	TMap<uint32, FVersePredictsManagedObjectHandler> _ManagedObjectHandlers;
+	/** Class -> field name -> property name, see RegisterNativeReplicatedField. */
+	TMap<TObjectKey<UClass>, TMap<FAnsiString, FName>> _NativeReplicatedFields;
 	TMap<TWeakObjectPtr<UObject>,
 		 FVersePredictsNode,
 		 FDefaultSetAllocator,

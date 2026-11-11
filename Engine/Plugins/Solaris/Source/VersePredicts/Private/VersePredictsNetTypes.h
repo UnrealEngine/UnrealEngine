@@ -403,6 +403,37 @@ namespace VersePredictsNet
 			}
 		}
 
+		/**
+		 * Forgets FieldName of CellID for every node.
+		 * A node's cell bit goes with its last field,
+		 * since the pass sends a dirty object with the fields marked for that node.
+		 */
+		void ClearFieldDirty(FVersePredictsID CellID, const FAnsiString& FieldName)
+		{
+			TMap<FAnsiString, FNodeSet>* Fields = DirtyFields.Find(CellID);
+			FNodeSet Uncovered;
+			if (Fields == nullptr || !Fields->RemoveAndCopyValue(FieldName, Uncovered))
+			{
+				return;
+			}
+			for (const auto& [OtherField, Nodes] : *Fields)
+			{
+				Uncovered.Remove(Nodes);
+			}
+			if (Fields->IsEmpty())
+			{
+				DirtyFields.Remove(CellID);
+			}
+			Uncovered.ForEach([this, CellID](FVersePredictsNode Node)
+			{
+				UE::Net::FNetBitArray& Bits = DirtyBits[Node.Value][int32(CellID.Kind())];
+				if (CellID.Seq() < Bits.GetNumBits())
+				{
+					Bits.ClearBit(CellID.Seq());
+				}
+			});
+		}
+
 		void ClearForAllClients(FVersePredictsID CellID)
 		{
 			uint32 Slot = CellID.Seq();

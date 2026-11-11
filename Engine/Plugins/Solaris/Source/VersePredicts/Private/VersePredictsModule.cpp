@@ -514,6 +514,13 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 	// been re-created.
 	TMap<FVersePredictsID, FPredictsFuncSubscription> PredictsFuncSubscriptions;
 
+	/**
+	 * Objects native code marked a registered field on (IVersePredictsModule::RegisterNativeReplicatedField):
+	 * roots of the reachability walk, which otherwise reaches objects through <predicts> vars alone.
+	 * Kept while a client is still owed one of the object's fields.
+	 * By cell ID, since what is owed is that cell's dirty marks and ends with the cell.
+	 */
+	TSet<FVersePredictsID> NativeFieldRoots;
 	FPredictsReachabilityCollector ReachabilityCollector{*this};
 	UE::Net::FNetBitArray SendableHeaders[VersePredictsNet::Config::MaxClients];
 	UE::Net::FNetBitArray SendableObjects[VersePredictsNet::Config::MaxClients];
@@ -1057,6 +1064,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 		DirtyCells.ClearForAllClients(HeaderCellID);
 		NetRelevancy.ClearSlot(ObjectCellID.Seq());
 		NetRelevancy.Changes.Remove(ObjectCellID);
+		NativeFieldRoots.Remove(ObjectCellID);
 
 		DeadCells.Add(ObjectCellID);
 		DeadCells.Add(HeaderCellID);
@@ -1538,6 +1546,15 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 	}
 #endif
 
+	/** Forgets FieldName marked dirty on Obj before the pass sent it. */
+	void ClearObjectFieldDirty(UObject* Obj, const FAnsiString& FieldName)
+	{
+		if (const FVersePredictsID* ObjectCellID = Node.IDFromObject.Find(Obj))
+		{
+			DirtyCells.ClearFieldDirty(*ObjectCellID, FieldName);
+		}
+	}
+
 	void MarkObjectFieldDirty(UObject* Obj, const FAnsiString& FieldName)
 	{
 		UVerseClass* VerseClass = Cast<UVerseClass>(Obj->GetClass());
@@ -1557,10 +1574,23 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 			return;
 		}
 
-		if (const FPredictsVarInfo* VarInfo = VerseClass->FindPredictsVar(FieldName);
-			VarInfo && VarInfo->bExtern)
+		const FPredictsVarInfo* VarInfo = VerseClass->FindPredictsVar(FieldName);
+		if (VarInfo && VarInfo->bExtern)
 		{
 			return;
+		}
+		if (VarInfo == nullptr)
+		{
+			/**
+			 * Not a <predicts> var: a field native code registered to travel with the payload,
+			 * whose object no var leads the reachability walk to.
+			 */
+			if (Node.Module.FindNativeReplicatedField(VerseClass, FieldName) == nullptr)
+			{
+				PREDICTS_LOG(Warning, FVersePredictsNode::Server(), "field `%s` of %ls is neither a <predicts> var nor a registered native field; not replicated", *FieldName, *DebugStr(Obj));
+				return;
+			}
+			NativeFieldRoots.Add(*ObjectCellID);
 		}
 
 		PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), "dirty %ls[%s]",
@@ -1851,6 +1881,15 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 			}
 		}
 
+		/** A root leaves the walk once no client is still owed one of its fields, until its next mark. */
+		for (auto It = NativeFieldRoots.CreateIterator(); It; ++It)
+		{
+			if (!DirtyCells.DirtyFields.Contains(*It))
+			{
+				It.RemoveCurrent();
+			}
+		}
+
 		NetRelevancy.Changes.Reset();
 	}
 };
@@ -2104,6 +2143,22 @@ void IVersePredictsModule::FServerState::ComputeReachability(const FNodeSet& All
 						ReachabilityCollector.AddRoot(Root, AllClients);
 					}
 				}
+			}
+		}
+		/**
+		 * Objects native code marked a registered field on: roots too, since no <predicts> var leads the walk to them.
+		 * Relevancy still gates them in Visit.
+		 * A cell gone since is dropped.
+		 */
+		for (auto It = NativeFieldRoots.CreateIterator(); It; ++It)
+		{
+			if (UObject* Obj = Node.FindObjectWithID(*It))
+			{
+				ReachabilityCollector.AddRoot(Obj, AllClients);
+			}
+			else
+			{
+				It.RemoveCurrent();
 			}
 		}
 	}
@@ -3162,7 +3217,13 @@ static FProperty* VerseClassFPropertyFromFieldName(FVersePredictsNode Node, UVer
 {
 	check(Class);
 	const FPredictsVarInfo* VarInfo = Class->FindPredictsVar(FieldName);
-	checkf(VarInfo, TEXT("%s can't find FProperty for field `%hs` of class %s"), *DebugStr(Node), *FieldName, *DebugStr(Class));
+	if (VarInfo == nullptr)
+	{
+		/** A field native code registered to travel with the payload (IVersePredictsModule::RegisterNativeReplicatedField). */
+		FProperty* NativeProp = GVersePredictsModule ? GVersePredictsModule->FindNativeReplicatedField(Class, FieldName) : nullptr;
+		checkf(NativeProp, TEXT("%s can't find FProperty for field `%hs` of class %s"), *DebugStr(Node), *FieldName, *DebugStr(Class));
+		return NativeProp;
+	}
 	FProperty* Prop = Class->FindPropertyByName(VarInfo->PropertyName);
 	check(Prop);
 	return Prop;
@@ -3199,6 +3260,16 @@ bool IVersePredictsModule::IsRunnable(const UObject* WorldContext) const
 bool IVersePredictsModule::DebugIsRunnable(const UObject* WorldContext) const
 {
 	return IsRunnable(WorldContext);
+}
+
+bool IVersePredictsModule::DebugIsNativeFieldRoot(const UObject* Obj) const
+{
+	if (_Server == nullptr)
+	{
+		return false;
+	}
+	const FVersePredictsID* ObjectCellID = _Server->Node.IDFromObject.Find(const_cast<UObject*>(Obj));
+	return ObjectCellID != nullptr && _Server->NativeFieldRoots.Contains(*ObjectCellID);
 }
 
 void IVersePredictsModule::SetBlockedForWorld(const UWorld* World, bool bBlocked)
@@ -3820,11 +3891,44 @@ void IVersePredictsModule::ServerAddEventTriggers(const UWorld* World, UObject* 
 
 void IVersePredictsModule::ServerMarkObjectFieldDirty(const UWorld* World, UObject* Obj, const verse::string& FieldName)
 {
+	const FAnsiString FieldNameAnsi{StringCast<ANSICHAR>(*FieldName).Get()};
+	ServerMarkObjectFieldDirty(World, Obj, FieldNameAnsi);
+}
+
+void IVersePredictsModule::ServerMarkObjectFieldDirty(const UWorld* World, UObject* Obj, const FAnsiString& FieldName)
+{
 	RETURN_UNLESS(IsRunnable(World));
 	RETURN_UNLESS(IsServerWorld(World));
+	Server()->MarkObjectFieldDirty(Obj, FieldName);
+}
 
-	const FAnsiString FieldNameAnsi{StringCast<ANSICHAR>(*FieldName).Get()};
-	Server()->MarkObjectFieldDirty(Obj, FieldNameAnsi);
+void IVersePredictsModule::ServerClearObjectFieldDirty(const UWorld* World, UObject* Obj, const FAnsiString& FieldName)
+{
+	RETURN_UNLESS(IsRunnable(World));
+	RETURN_UNLESS(IsServerWorld(World));
+	Server()->ClearObjectFieldDirty(Obj, FieldName);
+}
+
+void IVersePredictsModule::RegisterNativeReplicatedField(UClass* Class, const FAnsiString& FieldName, FName PropertyName)
+{
+	check(Class);
+	_NativeReplicatedFields.FindOrAdd(Class).Add(FieldName, PropertyName);
+	UE_LOGF(LogVersePredicts, Log, "native field `%hs` of %ls travels with the payload as %ls", *FieldName, *Class->GetName(), *PropertyName.ToString());
+}
+
+FProperty* IVersePredictsModule::FindNativeReplicatedField(const UClass* Class, const FAnsiString& FieldName) const
+{
+	for (const UClass* Current = Class; Current != nullptr; Current = Current->GetSuperClass())
+	{
+		if (const TMap<FAnsiString, FName>* Fields = _NativeReplicatedFields.Find(Current))
+		{
+			if (const FName* PropertyName = Fields->Find(FieldName))
+			{
+				return Class->FindPropertyByName(*PropertyName);
+			}
+		}
+	}
+	return nullptr;
 }
 
 #if !WITH_ENGINE
@@ -4008,6 +4112,11 @@ bool IVersePredictsModule::IsRunningInClientPredictsContext()
 
 	FClientState* ClientState = FindClient(Node);
 	return ClientState && IsRunnable(ClientState->WorldContext.Get());
+}
+
+bool IVersePredictsModule::IsRunningInServerPredictsContext()
+{
+	return verse::IsInServerPredictsContext();
 }
 
 void IVersePredictsModule::OnClientConnectionReady(FVersePredictsNode CallerNodeID, AVersePredictsClientConnection* Connection)

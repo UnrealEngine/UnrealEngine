@@ -33,6 +33,8 @@ namespace UnrealBuildTool.Rules
 					"VerseNative",
 					/** IVersePredictsModule: the predicts per-client state is reset between specs. */
 					"VersePredicts",
+					/** VerseSpatialMath::CreateFromFTransform: the payload copy the pickup tests hand a client's transform. */
+					"VerseSpatialMath",
 				}
 			);
 		}

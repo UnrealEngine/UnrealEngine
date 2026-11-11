@@ -7,6 +7,7 @@
 #include "Cancelable.h"
 #include "Engine/World.h"
 #include "IVersePredictsModule.h"
+#include "VersePredictsContext.h"
 #include "VerseValue.h"
 #include "AutoRTFM.h"
 #include "SceneGraph.execution_subscription.gen.ipp"
@@ -259,14 +260,6 @@ namespace verse {
 				}
 			});
 
-		Subscription->Setup(this, [SubscriberContentScope, InCallback](float DT)
-		{
-			//@todo-ec : validate if we need further validation that the context is valid (see DeviceEvents)
-			FContentScopeGuard ContentScopeGuard(SubscriberContentScope);
-			InCallback(FExecutionContext::GetActiveContext(), FVerseValue((double)DT));
-		}, FUpdateDependencies(), Phase, InCallback);
-		Subscription->RegisterFunction();
-
 		// A <predicts> callback can run on clients: the server registers it with Predicts,
 		// which delivers it to each client's listenable, for whoever runs the client's phases (ForEachPredictsHandler).
 		// Subscribe itself is not <predicts>, so a client world that subscribes one keeps a plain node, registered nowhere.
@@ -274,11 +267,25 @@ namespace verse {
 		// EndFrame is never predicted: it pushes data to rendering, so its handler stays a plain node
 		const TOptional<ETickingGroup> Group = GetTickEventsGroup();
 		const bool bEndFrame = Group.IsSet() && Group.GetValue() == TG_EndFrame;
-		if (InCallback.CanBeCalledFromPredicts() && !bEndFrame)
+		const bool bPredictsCallback = InCallback.CanBeCalledFromPredicts() && !bEndFrame;
+		const UWorld* World = GetOwningWorld();
+		const bool bServerWorld = World == nullptr || World->GetNetMode() != NM_Client;
+
+		// The server's run of a <predicts> handler is bracketed,
+		// so a transform written inside it travels with the frame's <predicts> payload (transform_component).
+		Subscription->Setup(this, [SubscriberContentScope, InCallback, bServerPredictsRun = bPredictsCallback && bServerWorld](float DT)
+		{
+			//@todo-ec : validate if we need further validation that the context is valid (see DeviceEvents)
+			FContentScopeGuard ContentScopeGuard(SubscriberContentScope);
+			FScopedServerPredictsContext ServerPredictsContext(bServerPredictsRun);
+			InCallback(FExecutionContext::GetActiveContext(), FVerseValue((double)DT));
+		}, FUpdateDependencies(), Phase, InCallback);
+		Subscription->RegisterFunction();
+
+		if (bPredictsCallback)
 		{
 			Subscription->bPredictsCallback = true;
-			const UWorld* World = GetOwningWorld();
-			if (World == nullptr || World->GetNetMode() != NM_Client)
+			if (bServerWorld)
 			{
 				RegisterWithPredicts(*Subscription);
 			}

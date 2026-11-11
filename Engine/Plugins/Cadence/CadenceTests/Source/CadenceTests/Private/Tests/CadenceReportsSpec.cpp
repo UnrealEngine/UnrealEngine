@@ -476,6 +476,238 @@ void FCadenceReportsSpec::Define()
 			Fixture.Tick(3);
 		});
 
+		It("a declined owner push leaves no received frame", [this]()
+		{
+			/**
+			 * Untracked, so the cache declines every state:
+			 * the stock path applies what TryConsumeAuthoritativeState declines, the owner-state push drops it.
+			 */
+			const FVector Location(100.0, -100.0, 50.0);
+			AActor* Actor = SpawnTrackableActor(*Fixture.ClientContext.World, Location);
+			if (Actor == nullptr)
+			{
+				AddError(TEXT("Couldn't spawn an actor on the client"));
+				return;
+			}
+			Fixture.Tick(10);
+			uint64 LocalFrame = 0;
+			int32 ServerFrame = 0;
+			if (!FindStampedFrame(2, LocalFrame, ServerFrame))
+			{
+				AddError(TEXT("No recent client frame with a server stamp"));
+				return;
+			}
+			StateCache->ReceiveOwnerState(Actor, Location + FVector(200.0, 0.0, 0.0), FQuat::Identity, FVector::OneVector, ServerFrame);
+			TestFalse(TEXT("A payload copy with an older stamp than a dropped owner push reaches the stock path"),
+				StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame - 1, Location + FVector(100.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr,
+					IReplicatedMovementHandler::EChannel::Payload));
+			TestEqual(TEXT("Nothing dropped"), Corrections.Num(), 0);
+
+			TestFalse(TEXT("A stock state at the frame reaches the stock path"), StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame, Location + FVector(200.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr));
+			TestTrue(TEXT("A payload copy with an older stamp than an applied state is claimed"),
+				StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame - 1, Location + FVector(100.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr,
+					IReplicatedMovementHandler::EChannel::Payload));
+			if (Corrections.Num() != 1)
+			{
+				AddError(FString::Printf(TEXT("Expected one correction report, got %d"), Corrections.Num()));
+				return;
+			}
+			TestTrue(TEXT("Dropped as older than the frame the object holds"), Corrections[0].Dropped == ECadenceDroppedArrival::Older);
+			TestEqual(TEXT("The dropped frame"), Corrections[0].ServerFrame, ServerFrame - 1);
+			TestTrue(TEXT("The actor"), Corrections[0].Object == Actor);
+
+			/**
+			 * Tracked, registered this frame: the ring has no slot for the stamped frame,
+			 * so the push is declined at the no-cached-prediction return,
+			 * which its caller drops, and leaves no mark either.
+			 */
+			AActor* Tracked = SpawnTrackableActor(*Fixture.ClientContext.World, Location + FVector(0.0, 300.0, 0.0));
+			if (Tracked == nullptr || StateCache->RegisterActorSource(Tracked) == INDEX_NONE)
+			{
+				AddError(TEXT("Couldn't track a second actor on the client"));
+				return;
+			}
+			FCadenceSourceState Cached;
+			if (!TestFalse(TEXT("No slot for the stamped frame yet"), StateCache->ReadCapturedState(Tracked, LocalFrame, Cached)))
+			{
+				return;
+			}
+			Corrections.Reset();
+			TestFalse(TEXT("The owner push with no slot to land in is not claimed"), StateCache->ReceiveOwnerState(Tracked, Location + FVector(200.0, 300.0, 0.0), FQuat::Identity, FVector::OneVector, ServerFrame));
+			TestFalse(TEXT("A payload copy with an older stamp than a dropped owner push reaches the stock path, tracked"),
+				StateCache->TryConsumeAuthoritativeState(Tracked, ServerFrame - 1, Location + FVector(100.0, 300.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr,
+					IReplicatedMovementHandler::EChannel::Payload));
+			TestEqual(TEXT("Nothing dropped, tracked"), Corrections.Num(), 0);
+		});
+
+		It("a correction dropped with its source keeps its frame", [this]()
+		{
+			/**
+			 * A divergent landing counts its frame and queues the resim that would apply it,
+			 * and unregistering the source drops that resim.
+			 * The object keeps its local state until the server writes it again,
+			 * and the frame goes on ordering later payload copies.
+			 */
+			const FVector Location(100.0, -100.0, 50.0);
+			AActor* Actor = SpawnTrackableActor(*Fixture.ClientContext.World, Location);
+			const int32 SourceId = Actor != nullptr ? StateCache->RegisterActorSource(Actor) : INDEX_NONE;
+			if (SourceId == INDEX_NONE)
+			{
+				AddError(TEXT("Couldn't track an actor on the client"));
+				return;
+			}
+			Fixture.Tick(10);
+			uint64 LocalFrame = 0;
+			int32 ServerFrame = 0;
+			if (!FindStampedFrame(2, LocalFrame, ServerFrame))
+			{
+				AddError(TEXT("No recent client frame with a server stamp"));
+				return;
+			}
+			if (!TestTrue(TEXT("The divergent state lands"),
+				StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame, Location + FVector(200.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr)))
+			{
+				return;
+			}
+			StateCache->UnregisterSource(SourceId);
+			TestFalse(TEXT("The source is gone"), StateCache->IsTracked(Actor));
+			Corrections.Reset();
+			TestTrue(TEXT("A payload copy older than the landed frame is still refused"),
+				StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame - 1, Location + FVector(100.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr,
+					IReplicatedMovementHandler::EChannel::Payload));
+			TestTrue(TEXT("The refusal is reported as older, under the copy's frame"),
+				Corrections.Num() == 1 && Corrections[0].Dropped == ECadenceDroppedArrival::Older && Corrections[0].ServerFrame == ServerFrame - 1);
+			TestFalse(TEXT("A copy newer than the landed frame reaches the stock path"),
+				StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame + 1, Location + FVector(300.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr));
+		});
+
+		It("replication behind a payload's frame", [this]()
+		{
+			/**
+			 * Untracked, so the record alone judges each arrival, and the stock path applies what the cache declines.
+			 * Replication sends the newest state and its packets apply in order,
+			 * so its copy of a write whose payload landed first is no older write.
+			 */
+			const FVector Location(100.0, -100.0, 50.0);
+			AActor* Actor = SpawnTrackableActor(*Fixture.ClientContext.World, Location);
+			if (Actor == nullptr)
+			{
+				AddError(TEXT("Couldn't spawn an actor on the client"));
+				return;
+			}
+			Fixture.Tick(10);
+			uint64 LocalFrame = 0;
+			int32 ServerFrame = 0;
+			if (!FindStampedFrame(2, LocalFrame, ServerFrame))
+			{
+				AddError(TEXT("No recent client frame with a server stamp"));
+				return;
+			}
+			TestFalse(TEXT("The payload's copy of a write reaches the stock path"),
+				StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame, Location + FVector(200.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr,
+					IReplicatedMovementHandler::EChannel::Payload));
+			Corrections.Reset();
+			TestFalse(TEXT("Replication's copy of that write, stamped a frame earlier, reaches the stock path too"),
+				StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame - 1, Location + FVector(200.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr));
+			TestEqual(TEXT("Nothing dropped while replication arrives behind the payload"), Corrections.Num(), 0);
+			TestTrue(TEXT("A payload copy stamped that earlier frame is still claimed"),
+				StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame - 1, Location + FVector(100.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr,
+					IReplicatedMovementHandler::EChannel::Payload));
+			TestTrue(TEXT("It is dropped as older, under its frame"),
+				Corrections.Num() == 1 && Corrections[0].Dropped == ECadenceDroppedArrival::Older && Corrections[0].ServerFrame == ServerFrame - 1);
+		});
+
+		It("a payload copy behind replication at one frame", [this]()
+		{
+			/** Untracked, so the record alone judges each arrival, and the stock path applies what the cache declines. */
+			const FVector Location(100.0, -100.0, 50.0);
+			AActor* Actor = SpawnTrackableActor(*Fixture.ClientContext.World, Location);
+			if (Actor == nullptr)
+			{
+				AddError(TEXT("Couldn't spawn an actor on the client"));
+				return;
+			}
+			Fixture.Tick(10);
+			uint64 LocalFrame = 0;
+			int32 ServerFrame = 0;
+			if (!FindStampedFrame(2, LocalFrame, ServerFrame))
+			{
+				AddError(TEXT("No recent client frame with a server stamp"));
+				return;
+			}
+			TestFalse(TEXT("Replication's copy of the frame reaches the stock path"),
+				StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame, Location + FVector(200.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr));
+			Corrections.Reset();
+			TestTrue(TEXT("The payload's copy of that frame, with another state, is claimed"),
+				StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame, Location + FVector(100.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr,
+					IReplicatedMovementHandler::EChannel::Payload));
+			TestTrue(TEXT("The drop is reported as older, under the copy's frame"),
+				Corrections.Num() == 1 && Corrections[0].Dropped == ECadenceDroppedArrival::Older && Corrections[0].ServerFrame == ServerFrame);
+
+			/**
+			 * The other order: the payload's copy of a frame applies,
+			 * and replication's copy of that frame then takes it over.
+			 */
+			Corrections.Reset();
+			TestFalse(TEXT("The payload's copy of a newer frame reaches the stock path"),
+				StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame + 1, Location + FVector(300.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr,
+					IReplicatedMovementHandler::EChannel::Payload));
+			TestFalse(TEXT("Replication's copy of that frame reaches the stock path behind it"),
+				StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame + 1, Location + FVector(400.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr));
+			TestEqual(TEXT("Nothing dropped while replication arrives second"), Corrections.Num(), 0);
+			TestTrue(TEXT("A second payload copy of the frame replication took over is claimed"),
+				StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame + 1, Location + FVector(300.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr,
+					IReplicatedMovementHandler::EChannel::Payload));
+		});
+
+		It("a payload copy behind replication the stock path applied", [this]()
+		{
+			/**
+			 * Tracked, with the game-thread resim off:
+			 * the cache declines replication's copy of a frame and the stock path applies it.
+			 */
+			const FVector Location(100.0, -100.0, 50.0);
+			AActor* Actor = SpawnTrackableActor(*Fixture.ClientContext.World, Location);
+			if (Actor == nullptr || StateCache->RegisterActorSource(Actor) == INDEX_NONE)
+			{
+				AddError(TEXT("Couldn't track an actor on the client"));
+				return;
+			}
+			Fixture.Tick(10);
+			uint64 LocalFrame = 0;
+			int32 ServerFrame = 0;
+			if (!FindStampedFrame(2, LocalFrame, ServerFrame))
+			{
+				AddError(TEXT("No recent client frame with a server stamp"));
+				return;
+			}
+			FCadenceSourceState Cached;
+			if (!TestTrue(TEXT("The ring holds a prediction for the stamped frame"), StateCache->ReadCapturedState(Actor, LocalFrame, Cached)))
+			{
+				return;
+			}
+			Fixture.CVars.SetInt(TEXT("cadence.GTResim.Enable"), 0);
+			TestFalse(TEXT("The game-thread resim reads off"), UCadenceSubsystem::IsGameThreadResimEnabled());
+			TestFalse(TEXT("Replication's copy of the frame reaches the stock path while the resim is off"),
+				StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame, Location + FVector(200.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr));
+			Fixture.CVars.SetInt(TEXT("cadence.GTResim.Enable"), 1);
+			TestTrue(TEXT("The game-thread resim reads on again"), UCadenceSubsystem::IsGameThreadResimEnabled());
+
+			/**
+			 * The resim back on, the payload's copy of that frame finds a slot holding the prediction alone:
+			 * the record still puts it behind.
+			 */
+			Corrections.Reset();
+			const int32 ResimsBefore = Resims.Num();
+			TestTrue(TEXT("The payload's copy of that frame is claimed"),
+				StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame, Location + FVector(100.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr,
+					IReplicatedMovementHandler::EChannel::Payload));
+			TestTrue(TEXT("It is dropped as older, under its frame"),
+				Corrections.Num() == 1 && Corrections[0].Dropped == ECadenceDroppedArrival::Older && Corrections[0].ServerFrame == ServerFrame);
+			Fixture.Tick(3);
+			TestEqual(TEXT("No resim ran for the dropped copy"), Resims.Num(), ResimsBefore);
+		});
+
 		It("reports nothing while the reports cvar is off", [this]()
 		{
 			Fixture.CVars.SetInt(TEXT("cadence.Debug.Reports"), 0);

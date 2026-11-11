@@ -19,6 +19,34 @@ FVersePredictsNode& GetTLSPredictsClientContextNodeID()
 	return TLSPredictsClientContextNodeID;
 }
 
+static int32& GetTLSServerPredictsContextDepth()
+{
+	thread_local int32 TLSServerPredictsContextDepth = 0;
+	return TLSServerPredictsContextDepth;
+}
+
+bool IsInServerPredictsContext()
+{
+	return GetTLSServerPredictsContextDepth() > 0;
+}
+
+FScopedServerPredictsContext::FScopedServerPredictsContext(bool bEnter)
+	: bEntered(bEnter)
+{
+	if (bEntered)
+	{
+		++GetTLSServerPredictsContextDepth();
+	}
+}
+
+FScopedServerPredictsContext::~FScopedServerPredictsContext()
+{
+	if (bEntered)
+	{
+		--GetTLSServerPredictsContextDepth();
+	}
+}
+
 TDelegate<bool(const UObject*)> FPredictsContextDelegates::IsRunnable;
 TDelegate<double(FVersePredictsNode)> FPredictsContextDelegates::GetClientExecutionTimeRemaining;
 TDelegate<void(FVersePredictsNode, double)> FPredictsContextDelegates::EndClientExecution;

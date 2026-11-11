@@ -59,12 +59,23 @@ ETransformElements GetChangedTransformElements(const FTransform& Transform1, con
 	return TransformDeltaComponents;
 }
 
+static int32 GReplicateTransformAlongPredictsPayload = 1;
+static FAutoConsoleVariableRef CVarReplicateTransformAlongPredictsPayload(TEXT("SceneGraph.Predicts.ReplicateTransformAlongPayload"), GReplicateTransformAlongPredictsPayload,
+	TEXT("Server: a transform written inside a <predicts> handler travels with that frame's <predicts> payload, so a client lands it in the same instant as the vars written beside it instead of waiting for Iris, which can trail under load (SOL-10427). 0 leaves the transform to Iris alone."),
+	ECVF_Default);
+
 namespace UE::TransformUtils
 {
 	static bool bIsRemovingTransform = false;
 
 	static const FName LocalTransformPropertyName = TEXT("__verse_0x272F15E7_LocalTransformInternal");
 	static uint16 LocalTransformRepIndex = UINT16_MAX;
+	/**
+	 * The local transform's name as a <predicts> payload field,
+	 * the key IVersePredictsModule::RegisterNativeReplicatedField maps to LocalTransformPropertyName.
+	 */
+	static const FAnsiString LocalTransformFieldName("LocalTransformInternal");
+	static FDelegateHandle PredictsFieldsReceivedHandle;
 
 	// Null when unset or garbage; callers then follow the parent
 	static UObject* GetValidOriginObject(const TOptional<TInterfaceInstance<verse::origin>>& Origin)
@@ -88,6 +99,42 @@ namespace UE::TransformUtils
 		{
 			MARK_PROPERTY_DIRTY_UNSAFE(Component, LocalTransformRepIndex);
 		}
+	}
+
+	// Client: the <predicts> payload's fields for a transform component,
+	// the local transform a server write inside a <predicts> handler put there.
+	// Claimed, so the stock write never touches the property:
+	// the component hands it to the movement handler under the payload's frame,
+	// the stamp Iris gives a write made in the last step before the replication pass, the default.
+	// An earlier catch-up step or a delayed pass lands in its own slot.
+	static void OnPredictsFieldsReceived(const UObject* WorldContext, UObject& Object, TArrayView<FPredictsReceivedField> Fields, uint64 ServerFrame)
+	{
+		verse::transform_component* Component = Cast<verse::transform_component>(&Object);
+		if (Component == nullptr)
+		{
+			return;
+		}
+		for (FPredictsReceivedField& Field : Fields)
+		{
+			if (Field.Property == nullptr || Field.Value == nullptr || Field.Property->GetFName() != LocalTransformPropertyName)
+			{
+				continue;
+			}
+			Field.bClaimed = true;
+			Component->ReceiveReplicatedLocalTransform(static_cast<int32>(ServerFrame), *static_cast<const FVTransform*>(Field.Value));
+		}
+	}
+
+	// Client: lets Handler claim Received,
+	// the local transform the server sent Component stamped ServerFrame, for its history.
+	// Channel is how it arrived, Iris or the <predicts> payload,
+	// which the handler needs to order the two at an equal frame.
+	// True when it did.
+	static bool TryConsumeReplicatedTransform(IReplicatedMovementHandler& Handler, IReplicatedMovementHandler::EChannel Channel,
+		TNotNull<verse::transform_component*> Component, int32 ServerFrame, const FTransform& Received)
+	{
+		const FVector ReceivedScale = Received.GetScale3D();
+		return Handler.TryConsumeReplicatedMovement(Channel, Component, ServerFrame, Received.GetLocation(), Received.GetRotation(), &ReceivedScale, nullptr, nullptr, nullptr, nullptr);
 	}
 
 	// Only authoring data realigns authored Euler on rotation changes, since that search would otherwise run on every simulated move in PIE
@@ -731,6 +778,7 @@ void transform_component::SetGlobalFTransform(const FTransform& NewGlobalTransfo
 		LocalTransformInternal.Set(UE::TransformUtils::CreateLocalTransformInternal(this, NewGlobalTransform.GetRelativeTransform(LastDependentTransform), LocalTransformInternal.Get()), this);
 		UE::TransformUtils::MarkLocalTransformDirty(this);
 		StampReplicatedServerFrame();
+		ReplicateAlongPredictsPayload();
 
 		OnTransformUpdated();
 	}
@@ -781,6 +829,7 @@ void transform_component::SetLocalFTransform(const FTransform& NewLocalTransform
 		LocalTransformInternal.Set(UE::TransformUtils::CreateLocalTransformInternal(this, NewLocalTransform, LocalTransformInternal.Get()), this);
 		UE::TransformUtils::MarkLocalTransformDirty(this);
 		StampReplicatedServerFrame();
+		ReplicateAlongPredictsPayload();
 
 		GlobalTransformInternal.Set(VerseSpatialMath::CreateFromFTransform(NewLocalTransform * LastDependentTransform), this);
 
@@ -814,36 +863,62 @@ void transform_component::StampReplicatedServerFrame()
 	bHasReplicatedServerFrameStamp = UE::Net::EntityReplicationUtil::SetReplicatedServerFrameStamp(OwningEntity, ServerFrame);
 }
 
-bool transform_component::TryConsumeReplicatedTransform()
+void transform_component::ReplicateAlongPredictsPayload()
 {
-	if (!UE::Net::EntityReplicationUtil::IsReplicatedServerFrameStampEnabled())
+	if (GReplicateTransformAlongPredictsPayload == 0)
 	{
-		return false;
+		return;
 	}
+	/**
+	 * Unstamped, no client could order the copy against Iris.
+	 * Replication off, no client gets the transform either way.
+	 */
+	if (!bHasReplicatedServerFrameStamp || bDisableTransformReplication)
+	{
+		return;
+	}
+	/** Read before the calls below: most writes are made outside a handler. */
+	IVersePredictsModule& Predicts = VersePredicts();
+	if (!Predicts.IsRunningInServerPredictsContext())
+	{
+		return;
+	}
+	UWorld* World = GetWorld();
+	if (!IsSupportedForNetworking() || World == nullptr ||
+		!UE::Net::EntityReplicationUtil::IsInReplicatedWorld(World) || UE::Net::EntityReplicationUtil::IsClientWorld(World))
+	{
+		return;
+	}
+	/**
+	 * Registered before the mark: a mark on an unregistered object is dropped,
+	 * and a new object's first replication carries its <predicts> vars only.
+	 */
+	Predicts.ServerRegisterObject(World, this);
+	Predicts.ServerMarkObjectFieldDirty(World, this, UE::TransformUtils::LocalTransformFieldName);
+}
 
-	const int32 ServerFrame = UE::Net::FNetContext::GetReceivedServerFrameStamp();
+IReplicatedMovementHandler* transform_component::ReplicatedMovementHandlerFor(int32 ServerFrame) const
+{
+	if (!UE::Net::EntityReplicationUtil::IsReplicatedServerFrameStampEnabled() || ServerFrame <= 0 || !IsInitialized())
+	{
+		return nullptr;
+	}
 	UWorld* World = GetWorld();
 	/** Replay playback carries another session's frames, so it never reaches the handler. */
-	IReplicatedMovementHandler* Handler = (World && !World->IsPlayingReplay()) ? World->GetReplicatedMovementHandler() : nullptr;
-	if (Handler == nullptr || ServerFrame <= 0 || !IsInitialized())
-	{
-		return false;
-	}
-
-	const FTransform Received = VerseSpatialMath::GetFTransform(LocalTransformInternal.Get());
-	const FVector ReceivedScale = Received.GetScale3D();
-	if (!Handler->TryConsumeReplicatedMovement(this, ServerFrame, Received.GetLocation(), Received.GetRotation(), &ReceivedScale, nullptr, nullptr, nullptr, nullptr))
-	{
-		return false;
-	}
-
-	return true;
+	return (World != nullptr && !World->IsPlayingReplay()) ? World->GetReplicatedMovementHandler() : nullptr;
 }
 
 void transform_component::OnRep_LocalTransformInternal(const FVTransform& PreviousLocalTransform)
 {
-	/** A tracked entity keeps its prediction; its owner compares the received state against the matching frame and corrects through a resim. */
-	if (TryConsumeReplicatedTransform())
+	/**
+	 * Iris wrote the value into LocalTransformInternal before this notify.
+	 * The frame it belongs to comes with the batch when the entity stamps them, unstamped at or below 0.
+	 */
+	const int32 ServerFrame = UE::Net::EntityReplicationUtil::IsReplicatedServerFrameStampEnabled() ? UE::Net::FNetContext::GetReceivedServerFrameStamp() : INDEX_NONE;
+	/** A tracked entity keeps its prediction: its handler compares the received state against the matching frame and corrects through a resim. */
+	IReplicatedMovementHandler* Handler = ReplicatedMovementHandlerFor(ServerFrame);
+	if (Handler != nullptr && UE::TransformUtils::TryConsumeReplicatedTransform(*Handler, IReplicatedMovementHandler::EChannel::Replication, this, ServerFrame,
+		VerseSpatialMath::GetFTransform(LocalTransformInternal.Get())))
 	{
 		/**
 		 * Iris wrote the received value over LocalTransformInternal.
@@ -853,7 +928,37 @@ void transform_component::OnRep_LocalTransformInternal(const FVTransform& Previo
 		LocalTransformInternal.Set(PreviousLocalTransform, this);
 		return;
 	}
+	ApplyReplicatedLocalTransform();
+}
 
+void transform_component::ReceiveReplicatedLocalTransform(int32 ServerFrame, const FVTransform& NewLocalTransform)
+{
+	/**
+	 * No handler to judge the copy, unstamped or without Cadence:
+	 * refused, since nothing could order it against the Iris update of a later write.
+	 */
+	IReplicatedMovementHandler* Handler = ReplicatedMovementHandlerFor(ServerFrame);
+	if (Handler == nullptr)
+	{
+		return;
+	}
+	/**
+	 * Claimed: landed in its slot, or dropped as a copy of a frame Iris already delivered
+	 * or as older than a frame the object holds, the handler's records deciding.
+	 * Nothing wrote LocalTransformInternal on this path, so a claim leaves it as it is.
+	 * Declined: the newest the object received, so it applies as an Iris value does.
+	 */
+	if (UE::TransformUtils::TryConsumeReplicatedTransform(*Handler, IReplicatedMovementHandler::EChannel::Payload, this, ServerFrame,
+		VerseSpatialMath::GetFTransform(NewLocalTransform)))
+	{
+		return;
+	}
+	LocalTransformInternal.Set(NewLocalTransform, this);
+	ApplyReplicatedLocalTransform();
+}
+
+void transform_component::ApplyReplicatedLocalTransform()
+{
 	EOriginChangedTransformBehavior ChangedTransformBehavior = EOriginChangedTransformBehavior::Default;
 	if (OriginProxyInternal.Get().IsSet())
 	{
@@ -905,6 +1010,18 @@ void transform_component::GetReplicatedCustomConditionState(FCustomPropertyCondi
 	}
 }
 
+void transform_component::RegisterPredictsTransformReplication()
+{
+	VersePredicts().RegisterNativeReplicatedField(StaticClass(), UE::TransformUtils::LocalTransformFieldName, UE::TransformUtils::LocalTransformPropertyName);
+	UE::TransformUtils::PredictsFieldsReceivedHandle = IVersePredictsModule::ClientOnFieldsReceived.AddStatic(&UE::TransformUtils::OnPredictsFieldsReceived);
+}
+
+void transform_component::UnregisterPredictsTransformReplication()
+{
+	IVersePredictsModule::ClientOnFieldsReceived.Remove(UE::TransformUtils::PredictsFieldsReceivedHandle);
+	UE::TransformUtils::PredictsFieldsReceivedHandle.Reset();
+}
+
 void transform_component::DisableTransformReplication()
 {
 	if (!bDisableTransformReplication)
@@ -912,6 +1029,11 @@ void transform_component::DisableTransformReplication()
 		bDisableTransformReplication = true;
 
 		SetLocalTransformRepCondition(false);
+		/** A copy marked for the frame's <predicts> payload goes nowhere either. */
+		if (UWorld* World = GetWorld())
+		{
+			VersePredicts().ServerClearObjectFieldDirty(World, this, UE::TransformUtils::LocalTransformFieldName);
+		}
 	}
 }
 
@@ -1146,6 +1268,8 @@ void transform_component::ReevaluateOriginAndUpdateTransformInternal(ETransformC
 			LocalTransformInternal.Set(UE::TransformUtils::CreateLocalTransformInternal(this, NewLocalTransform, LocalTransformInternal.Get()), this);
 			UE::TransformUtils::MarkLocalTransformDirty(this);
 			StampReplicatedServerFrame();
+			// Not marked for the <predicts> payload: this local is the same global under a new origin,
+			// which a client only learns through Iris.
 			OnTransformUpdated(TransformChangedSignal);
 			bChangedNotified = true;
 		}

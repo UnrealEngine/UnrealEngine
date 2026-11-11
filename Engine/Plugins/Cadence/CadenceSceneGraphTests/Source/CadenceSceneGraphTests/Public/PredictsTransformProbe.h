@@ -19,8 +19,9 @@
 // the write target again when the probe's C++ native moved it through the Scene Graph API,
 // the origin write target, another entity following the origin entity, written once a spec exposes it,
 // the origin read target read through a C++ native rather than the Verse getter, once a spec exposes that,
-// or the scale write target, grown by the specs that create it.
-enum class EPredictedTransformTarget : uint8 { Read, Write, UnreplicatedWrite, DescendantRead, SelfWrite, LateRead, OriginRead, OneShotWrite, NoTransformWrite, NativeWrite, OriginWrite, OriginNativeRead, ScaleWrite };
+// the scale write target, grown by the specs that create it,
+// or the probe's own entity hidden by the collect of a pickup probe, in the run that set its Collected var.
+enum class EPredictedTransformTarget : uint8 { Read, Write, UnreplicatedWrite, DescendantRead, SelfWrite, LateRead, OriginRead, OneShotWrite, NoTransformWrite, NativeWrite, OriginWrite, OriginNativeRead, ScaleWrite, Collect };
 
 namespace UE::CadenceSceneGraphTests::PredictedTransformTargets
 {
@@ -37,6 +38,9 @@ namespace UE::CadenceSceneGraphTests::PredictedTransformTargets
 	constexpr double OneShotWriteY = 800.0;
 	constexpr double OriginWriteY = 900.0;
 	constexpr double ScaleWriteY = 1000.0;
+	// The Y of the unit, a sibling of a pickup probe's entity under the test's container
+	// rather than one of its children.
+	constexpr double UnitY = 1100.0;
 
 	// How fast a predicted write moves its target along X, in units per second.
 	// One run moves this times the delta time it ran with.
@@ -55,10 +59,18 @@ namespace UE::CadenceSceneGraphTests::PredictedTransformTargets
 	// The heartbeat count of the handler run that makes the one-shot write
 	// (OneShotWriteHeartbeat in PredictsTransformProbe.native.verse).
 	constexpr int32 OneShotWriteHeartbeat = 90;
+	// The unit's forward position at which a pickup probe collects its entity
+	// (UnitCollectX in PredictsTransformProbe.native.verse).
+	constexpr double UnitCollectX = 500.0;
+	// The Up a collected pickup is hidden at (HiddenUp in PredictsTransformProbe.native.verse).
+	constexpr double HiddenUp = -10000.0;
+	// The yaw a collected pickup is turned to as it is hidden (HiddenYaw in PredictsTransformProbe.native.verse).
+	constexpr double HiddenYaw = 90.0;
 }
 
 // One access of the probe's <predicts> handler: the target, whether its frame was a resimulation,
-// that world's Cadence frame, the global X it read or wrote, the scale's X for a scale write,
+// that world's Cadence frame, the global X it read or wrote,
+// the scale's X for a scale write and the Up the pickup was hidden at for the collect,
 // and the delta time the handler ran with, a fraction of a frame when the variable frame's partial step ran it.
 struct FPredictedTransformAccess
 {
@@ -106,6 +118,10 @@ public:
 	// The origin read target is handed to the native read only once a spec switches this on.
 	bool bOriginNativeReadExposed = false;
 
+	// The event whose <predicts> handler collects the pickup,
+	// signaled by a test on the server from outside any tick handler.
+	TVal<TInterfaceInstance<verse::listenable>> CollectEvent{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+
 	int32 CountAccesses(EPredictedTransformTarget Target, bool bResimulating) const;
 
 	// The last LastAccesses accesses, one line each: "frame target forward|resim X".
@@ -123,6 +139,7 @@ public:
 	TOptional<TNonNullPtr<entity>> OriginWriteTarget();
 	TOptional<TNonNullPtr<entity>> OriginNativeReadTarget();
 	TOptional<TNonNullPtr<entity>> ScaleWriteTarget();
+	TOptional<TNonNullPtr<entity>> UnitTarget();
 	void BeginRun(double DeltaTime);
 	void EndRun(double DeltaTime);
 	void RecordAccess(int64 Target, double X, double DeltaTime);
@@ -134,7 +151,8 @@ public:
 	double ReadGlobalX(TNonNullPtr<entity> Target);
 
 private:
-	entity* FindChildAtY(double Y) const;
+	// Parent's child at local Y, or null: the probe's own children for the targets, its entity's siblings for the unit.
+	static entity* FindChildAtY(const entity* Parent, double Y);
 	static TOptional<TNonNullPtr<entity>> AsTarget(entity* Entity);
 	// The frame is Cadence's own counter while it runs, the one a replay rewinds
 	// and re-advances (see predicts_tick_events_probe::Record).

@@ -12,6 +12,8 @@
 
 #include "SceneGraph.transform_component.gen.h"
 
+class IReplicatedMovementHandler;
+
 namespace UE
 {
 	struct FTransformPredictUtils;
@@ -179,6 +181,25 @@ public:
 	/** Server: set the owning entity's Iris server frame stamp to the movement handler frame of the current LocalTransform. Called on every LocalTransform write and when the entity starts replicating. */
 	void StampReplicatedServerFrame();
 
+	/**
+	 * Client: a replicated local transform with the server frame it belongs to,
+	 * carried by the <predicts> payload a server write inside a <predicts> handler travels with
+	 * (SceneGraph.Predicts.ReplicateTransformAlongPayload).
+	 * Iris values arrive through OnRep_LocalTransformInternal.
+	 * The world's movement handler judges it by its records: landed for its history,
+	 * dropped as a copy of a frame Iris already delivered or as older than a frame the object already holds,
+	 * or declined as the newest, which then applies as a replicated value does.
+	 * Unstamped, or with no handler to judge it, it is refused.
+	 */
+	ENTITY_API void ReceiveReplicatedLocalTransform(int32 ServerFrame, const FVTransform& NewLocalTransform);
+
+	/**
+	 * Module startup and shutdown: the local transform as a native field of the <predicts> payload,
+	 * and the client listener that lands it.
+	 */
+	static void RegisterPredictsTransformReplication();
+	static void UnregisterPredictsTransformReplication();
+
 private:
 	/** Global transform of this entity (i.e., absolute) */
 	TPtr<FVTransform> GlobalTransformInternal;
@@ -251,8 +272,22 @@ private:
 	ENTITY_API void OnRep_LocalTransformInternal(const FVTransform& PreviousLocalTransform);
 	ENTITY_API void OnRep_OriginProxyInternal();
 
-	/** Client: let the world's movement handler (if present) claim the received LocalTransform. Hands over the component's local space, which the handler's source for this object also reads. Returns true when the handler consumed it. */
-	bool TryConsumeReplicatedTransform();
+	/**
+	 * Server, inside a <predicts> handler: the stamped local transform just written joins the frame's <predicts> payload
+	 * (SceneGraph.Predicts.ReplicateTransformAlongPayload), so a client lands it with the vars written beside it.
+	 */
+	void ReplicateAlongPredictsPayload();
+	/**
+	 * Client: the world's movement handler when it can judge a transform stamped ServerFrame:
+	 * stamps on, a handler, no replay, the component initialized, a frame above 0.
+	 * Null otherwise.
+	 */
+	IReplicatedMovementHandler* ReplicatedMovementHandlerFor(int32 ServerFrame) const;
+	/**
+	 * Client: LocalTransformInternal holds a received value no handler claimed:
+	 * applied as a replicated value is, the stock path.
+	 */
+	void ApplyReplicatedLocalTransform();
 
 	mutable FUpdateConnector TransformChangedConnector;
 	FUpdateConnector UpdateTransformsConnector;

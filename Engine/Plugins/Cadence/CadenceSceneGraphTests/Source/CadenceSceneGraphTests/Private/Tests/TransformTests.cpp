@@ -21,12 +21,16 @@
 #include "Misc/CString.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/Optional.h"
+#include "Net/Core/PropertyConditions/PropertyConditions.h"
+#include "Net/ReplicatedMovementHandler.h"
 #include "ReplicationEntityComponent.h"
 #include "SimulationEntity.h"
+#include "SpatialMath/Transform.h"
 #include "Tests/EnsureScope.h"
 #include "Tests/NetTestHelpers.h"
 #include "TransformEntityComponent.h"
 #include "Utils/ContentScopeRepository.h"
+#include "VerseEvent.h"
 #include "VerseExecution.h"
 
 #if WITH_EDITOR
@@ -2399,6 +2403,1001 @@ void FPredictedTransformAccessTests::Define()
 				FMath::IsNearlyEqual(WriteTargetScaleErr, ServerScale - 1.0, ScaleTolerance));
 			TestTrue(FString::Printf(TEXT("the server's target kept the scale %.1f while its handler moved it: %s"), ServerScale, *ServerScaleNow.ToString()), ServerScaleNow.Equals(FVector(ServerScale), ScaleTolerance));
 			TestTrue(FString::Printf(TEXT("the client's target took the server's scale %.1f within %.1f s: client %s, server %s\n%s"), ServerScale, ObservationSeconds, *ClientScaleNow.ToString(), *ServerScaleNow.ToString(), *ClientProbe->Dump()), bReached);
+		});
+	});
+}
+
+// A pickup's <predicts> handler sets Collected and hides the pickup in one run, on the false-to-true transition alone.
+// The var reaches the client in the Predicts payload and the transform through Iris,
+// and under load the transform trails the var.
+// The client's state cache then restores Collected = true at the var's frame
+// together with the transform that frame held, still visible,
+// and the replayed handler, finding Collected already true, never hides the pickup again.
+// The unit that collects is server-driven, so the client reads its landed position and collects later than the server,
+// and the pickup's transform replication is held off around the collect,
+// so the var lands first whatever the network does.
+BEGIN_DEFINE_CADENCE_SPEC(FCollectedPickupTests, FTransformSpecBase, "Cadence.SceneGraph.Transform", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	FSetupEntityNetTests SetupNetTests;
+
+	// The server entities: a replicated container without a transform, and under it the pickup carrying the probe,
+	// the unit, and a bystander placed where no probe target is, so nothing predicts it and no client tracks it.
+	verse::entity* ServerContainer = nullptr;
+	verse::entity* ServerPickup = nullptr;
+	verse::entity* ServerUnit = nullptr;
+	verse::entity* ServerBystander = nullptr;
+	verse::predicts_transform_probe* ServerProbe = nullptr;
+	verse::predicts_transform_probe* ClientProbe = nullptr;
+	verse::transform_component* ClientPickupTransform = nullptr;
+	verse::transform_component* ClientUnitTransform = nullptr;
+	verse::transform_component* ClientBystanderTransform = nullptr;
+
+	// The server clock when the unit set off, unset while it stands.
+	TOptional<double> UnitStartSeconds;
+	// Forward runs of the client probe's handler.
+	int32 ClientForwardRuns = 0;
+	// The <predicts> var states the client's state cache judged for the pickup probe since the worlds were set up,
+	// the transforms it judged or dropped for the pickup, from Iris or from the <predicts> payload, and those for the bystander.
+	TArray<FCadenceCorrectionReport> PickupVarCorrections;
+	TArray<FCadenceCorrectionReport> PickupTransformCorrections;
+	TArray<FCadenceCorrectionReport> BystanderTransformCorrections;
+	FDelegateHandle CorrectionHandle;
+	// The one-shot hook that signals the collect event from inside the server's next frame.
+	FDelegateHandle CollectSignalHandle;
+	// Whether the pickup's transform was a native field root in the frame of the hide, read before that frame's pass.
+	TOptional<bool> RootInHideFrame;
+	// The rep index of transform_component's local transform, the property the tests hold back in Iris,
+	// resolved by the name the component registers it under.
+	uint16 LocalTransformRepIndex = UINT16_MAX;
+
+	static constexpr double MaxSetupSeconds = 5.0;
+	// Past the first rewinds after engaging, which reach back to the entities' first frames.
+	static constexpr double SettleSeconds = 1.0;
+	// How fast the server moves the unit forward, in units per second of the server clock:
+	// it passes UnitCollectX within a second.
+	static constexpr double UnitSpeedX = 600.0;
+	static constexpr double MaxCollectSeconds = 3.0;
+	static constexpr double MaxVarSeconds = 2.0;
+	// How long the pickup's transform update is held back once the client knows of the collect,
+	// a second covering the windows seen under load.
+	static constexpr double HoldSeconds = 0.5;
+	static constexpr double MaxResumeSeconds = 2.0;
+	// A pickup above this Up is showing.
+	static constexpr double VisibleAboveUp = -5000.0;
+	// The bystander's Y: beyond every Y the probe finds a target by.
+	static constexpr double BystanderY = 1200.0;
+	// Where the server moves an entity to along X, and where a second write of the same frame moves it.
+	static constexpr double MoveX = 300.0;
+	static constexpr double SecondMoveX = 600.0;
+	static constexpr double MaxLandingSeconds = 2.0;
+	// Ticks after a landing, for the resim it queues to replay and the head to settle.
+	static constexpr double SettleAfterLandingSeconds = 0.3;
+	// Where a late copy of an older write puts the pickup along X: a value neither its start nor the move has.
+	static constexpr double HistoryX = 150.0;
+	// Where the server moves the pickup out of the client's range along X, four times the default net cull distance.
+	static constexpr double OutOfRangeX = 60000.0;
+	// The cull has hysteresis, and the way back creates the client's copy again.
+	static constexpr double MaxRelevancySeconds = 5.0;
+	// How long the client stays owed the hide, a pass running every tick meanwhile.
+	static constexpr double OwedSeconds = 0.5;
+
+	// How a child of the container replicates, decided once when its replication starts.
+	enum class EChildRelevancy : uint8
+	{
+		// The replication component first, the transform after:
+		// registered without a location, so relevant to every client wherever it stands.
+		Always,
+		// The transform in place when replication starts: filtered by distance, so a client far from it drops its copy.
+		Spatial,
+	};
+
+	// Server and one client under Cadence.
+	// The server has a replicated container without a transform, so nothing here is tracked by accident,
+	// and under it the pickup, carrying a transform and the probe told to collect its own entity, and the unit the tests move.
+	// A Spatial pickup has the client's view parked at the origin, where it stands.
+	bool SetUpWorlds(EChildRelevancy PickupRelevancy = EChildRelevancy::Always)
+	{
+		ServerContainer = nullptr;
+		ServerPickup = nullptr;
+		ServerUnit = nullptr;
+		ServerBystander = nullptr;
+		ServerProbe = nullptr;
+		ClientProbe = nullptr;
+		ClientPickupTransform = nullptr;
+		ClientUnitTransform = nullptr;
+		ClientBystanderTransform = nullptr;
+		UnitStartSeconds.Reset();
+		RootInHideFrame.Reset();
+		ClientForwardRuns = 0;
+		PickupVarCorrections.Reset();
+		PickupTransformCorrections.Reset();
+		BystanderTransformCorrections.Reset();
+
+		if (!SetUpFixture(SetupNetTests))
+		{
+			return false;
+		}
+		Fixture.CVars.SetInt(TEXT("cadence.Debug.Reports"), 1);
+		// Fixed Tick keyframes every tracked entity's transform to every client through Cadence's own channel.
+		// Here the hide must reach the client through the transform's own channels,
+		// the <predicts> payload and the Iris update the tests hold back.
+		Fixture.CVars.SetInt(TEXT("cadence.StateCache.EntityKeyframeFrames"), 0);
+		// The payload carries the transform of a handler's write,
+		// on by default and pinned since every test here relies on it.
+		Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.ReplicateTransformAlongPayload"), 1);
+		if (PickupRelevancy == EChildRelevancy::Spatial)
+		{
+			Fixture.TestWorld->MovePlayerToLocation(Fixture.ClientId, FVector::ZeroVector);
+		}
+
+		{
+			using namespace UE::CadenceSceneGraphTests::PredictedTransformTargets;
+
+			// Predicts reads GWorld to tell server from client, and the probe is a server object.
+			UE::Cadence::Tests::FScopedGWorld ServerGWorld(Fixture.ServerContext.World);
+
+			verse::simulation_entity* ServerSim = ASimulationEntity::GetSimulationEntity(Fixture.ServerContext.World, Fixture.ServerContext.World->PersistentLevel);
+			if (!TestNotNull(TEXT("Fixture setup: server simulation entity"), ServerSim))
+			{
+				return false;
+			}
+			ServerContainer = FEntityAutomationAccess::CreateEntity(ServerSim);
+			if (!TestNotNull(TEXT("Fixture setup: container entity"), ServerContainer))
+			{
+				return false;
+			}
+			UE::SceneGraphAPI::GetOrCreateTransientComponentByType<verse::replication_component>(ServerContainer);
+			// The pickup at the container's origin, the unit at the Y the probe finds it by, the bystander beyond,
+			// all replicated with a transform.
+			ServerPickup = CreateChild(ServerContainer, 0.0, PickupRelevancy);
+			ServerUnit = CreateChild(ServerContainer, UnitY, EChildRelevancy::Always);
+			ServerBystander = CreateChild(ServerContainer, BystanderY, EChildRelevancy::Always);
+			if (!TestTrue(TEXT("Fixture setup: the pickup, the unit and the bystander"), ServerPickup != nullptr && ServerUnit != nullptr && ServerBystander != nullptr))
+			{
+				return false;
+			}
+			// The probe on the pickup: the client owns the object its replicated <predicts> handler's Self resolves to,
+			// and with it the pickup's transform the client's state cache tracks and rewinds.
+			ServerProbe = ServerPickup->CreateComponentNative<verse::predicts_transform_probe>();
+			if (!TestNotNull(TEXT("Fixture setup: predicts_transform_probe"), ServerProbe))
+			{
+				return false;
+			}
+		}
+		// Before Predicts first carries the probe's vars to the client,
+		// so the client's copy is a pickup from its first run.
+		CallOn(Fixture.ServerContext.World, [this]() { ServerProbe->SetCollectsSelf(verse::FExecutionContext::GetActiveContext(), true); });
+
+		const bool bEngaged = TickUntilWithin([this]()
+		{
+			return UCadenceSubsystem::GetActiveFor(Fixture.ServerContext.World) != nullptr && UCadenceSubsystem::GetActiveFor(Fixture.ClientContext.World) != nullptr;
+		}, MaxSetupSeconds);
+		if (!TestTrue(FString::Printf(TEXT("Fixture setup: Cadence engaged on the server and the client within %.0f s"), MaxSetupSeconds), bEngaged))
+		{
+			return false;
+		}
+
+		CorrectionHandle = UE::Cadence::Reports::OnCorrection().AddLambda([this](const FCadenceCorrectionReport& Report)
+		{
+			if (Report.Object == nullptr || Report.World != Fixture.ClientContext.World)
+			{
+				return;
+			}
+			if (Report.bOpaque && Report.Object == ClientProbe)
+			{
+				PickupVarCorrections.Add(Report);
+			}
+			else if (!Report.bOpaque && Report.Object == ClientPickupTransform)
+			{
+				PickupTransformCorrections.Add(Report);
+			}
+			else if (!Report.bOpaque && Report.Object == ClientBystanderTransform)
+			{
+				BystanderTransformCorrections.Add(Report);
+			}
+		});
+
+		// Every entity must replicate, Predicts must deliver the handler (batched every 0.1 s),
+		// the client must have run it,
+		// and the state cache must track the pickup's transform through the handler's owner.
+		const bool bClientReady = TickUntilWithin([this]()
+		{
+			FindClientObjects();
+			const UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(Fixture.ClientContext.World);
+			return ClientProbe != nullptr && ClientPickupTransform != nullptr && ClientUnitTransform != nullptr && ClientBystanderTransform != nullptr && ClientForwardRuns > 0
+				&& StateCache != nullptr && StateCache->IsTracked(ClientPickupTransform);
+		}, MaxSetupSeconds);
+		if (!TestTrue(FString::Printf(TEXT("Fixture setup: the client has the pickup, its probe, the unit and the bystander, ran the <predicts> handler and tracks the pickup's transform within %.0f s (%d forward runs)\n%s"),
+			MaxSetupSeconds, ClientForwardRuns, ClientProbe ? *ClientProbe->Dump() : TEXT("<no client probe>")), bClientReady))
+		{
+			return false;
+		}
+		// The property Iris holds back for the pickup, its rep index assigned now that the class has replicated:
+		// the component registers its local transform under this name.
+		const FProperty* LocalTransformProperty = verse::transform_component::StaticClass()->FindPropertyByName(TEXT("__verse_0x272F15E7_LocalTransformInternal"));
+		if (!TestNotNull(TEXT("Fixture setup: transform_component's replicated local transform property"), LocalTransformProperty))
+		{
+			return false;
+		}
+		LocalTransformRepIndex = LocalTransformProperty->RepIndex;
+		if (!TestFalse(TEXT("Fixture setup: nothing collected the pickup while the unit stands"), ReadClientCollected() || ServerProbe->CountAccesses(EPredictedTransformTarget::Collect, /*bResimulating*/ false) > 0))
+		{
+			return false;
+		}
+		TickForSeconds(SettleSeconds);
+		return true;
+	}
+
+	// A replicated child of Parent with a transform at (0, Y, 0).
+	static verse::entity* CreateChild(verse::entity* Parent, double Y, EChildRelevancy Relevancy)
+	{
+		if (Relevancy == EChildRelevancy::Spatial)
+		{
+			// Whole before it joins the scene, so its replication starts with the transform in place.
+			verse::entity* SpatialChild = FEntityAutomationAccess::ConstructEntity<verse::entity>(Parent);
+			if (SpatialChild == nullptr)
+			{
+				return nullptr;
+			}
+			verse::transform_component* Transform = SpatialChild->CreateComponentNative<verse::transform_component>();
+			SpatialChild->GetOrCreateComponentByType<verse::replication_component>();
+			if (!FEntityAutomationAccess::AddEntity(Parent, SpatialChild))
+			{
+				return nullptr;
+			}
+			Transform->SetLocalFTransform(FTransform(FVector(0.0, Y, 0.0)));
+			return SpatialChild;
+		}
+		verse::entity* Child = FEntityAutomationAccess::CreateEntity(Parent);
+		if (Child == nullptr)
+		{
+			return nullptr;
+		}
+		UE::SceneGraphAPI::GetOrCreateTransientComponentByType<verse::replication_component>(Child);
+		Child->CreateComponentNative<verse::transform_component>()->SetLocalFTransform(FTransform(FVector(0.0, Y, 0.0)));
+		return Child;
+	}
+
+	void FindClientObjects()
+	{
+		if (!Fixture.TestWorld.IsValid())
+		{
+			return;
+		}
+		if ((ClientProbe == nullptr || ClientPickupTransform == nullptr) && ServerPickup != nullptr)
+		{
+			if (verse::entity* ClientPickup = Fixture.TestWorld->FindReplicatedObjectOnClient(ServerPickup, Fixture.ClientId))
+			{
+				const bool bProbeFound = ClientProbe != nullptr;
+				ClientProbe = ClientPickup->GetComponentByType<verse::predicts_transform_probe>();
+				ClientPickupTransform = ClientPickup->GetComponentByType<verse::transform_component>();
+				if (ClientProbe != nullptr && !bProbeFound)
+				{
+					ClientProbe->OnRunEnd = [this](uint64 Frame, bool bResimulating)
+					{
+						if (!bResimulating)
+						{
+							++ClientForwardRuns;
+						}
+					};
+				}
+			}
+		}
+		if (ClientUnitTransform == nullptr && ServerUnit != nullptr)
+		{
+			if (verse::entity* ClientUnit = Fixture.TestWorld->FindReplicatedObjectOnClient(ServerUnit, Fixture.ClientId))
+			{
+				ClientUnitTransform = ClientUnit->GetComponentByType<verse::transform_component>();
+			}
+		}
+		if (ClientBystanderTransform == nullptr && ServerBystander != nullptr)
+		{
+			if (verse::entity* ClientBystander = Fixture.TestWorld->FindReplicatedObjectOnClient(ServerBystander, Fixture.ClientId))
+			{
+				ClientBystanderTransform = ClientBystander->GetComponentByType<verse::transform_component>();
+			}
+		}
+	}
+
+	// Whether the client's copy of the probe says the pickup was collected.
+	bool ReadClientCollected()
+	{
+		bool bCollected = false;
+		CallOn(Fixture.ClientContext.World, [this, &bCollected]() { bCollected = ClientProbe->ReadCollected(verse::FExecutionContext::GetActiveContext()).Get(false); });
+		return bCollected;
+	}
+
+	// The client pickup's global Up.
+	double ClientPickupUp() const
+	{
+		return ClientPickupTransform->GetGlobalFTransform().GetLocation().Z;
+	}
+
+	// The client pickup's and bystander's global X.
+	double ClientPickupX() const
+	{
+		return ClientPickupTransform->GetGlobalFTransform().GetLocation().X;
+	}
+	double ClientBystanderX() const
+	{
+		return ClientBystanderTransform->GetGlobalFTransform().GetLocation().X;
+	}
+
+	// The stamp Steps server steps before Stamp:
+	// a plain frame under Fixed Tick, a step and fraction under Variable Tick.
+	int32 StampStepsBack(int32 Stamp, int32 Steps) const
+	{
+		if (CadenceMode == UE::Cadence::Tests::ECadenceMode::FixedTick)
+		{
+			return Stamp - Steps;
+		}
+		int64 Step = 0;
+		double Fraction = 0.0;
+		UCadenceSubsystem::DecodeStamp(Stamp, Step, Fraction);
+		return static_cast<int32>(UCadenceSubsystem::EncodeStamp(Step - Steps, Fraction));
+	}
+
+	// Signals the probe's collect event on the server from inside its next frame, once its actors ticked,
+	// the way a device or input event reaches a <predicts> handler: outside any tick handler,
+	// yet in the frame whose payload the pass at the frame's end sends, as every server write is.
+	void SignalCollect()
+	{
+		SignalCollectThen([]() {});
+	}
+
+	// SignalCollect, with Then run in the same frame once the handler ran, before the pass at the frame's end.
+	void SignalCollectThen(TFunction<void()> Then)
+	{
+		CollectSignalHandle = FWorldDelegates::OnWorldPostActorTick.AddLambda([this, Then](UWorld* World, ELevelTick, float)
+		{
+			if (World != Fixture.ServerContext.World)
+			{
+				return;
+			}
+			CallOn(World, [this]()
+			{
+				verse::subscribable_event_intrnl* CollectEvent = CastChecked<verse::subscribable_event_intrnl>(ServerProbe->CollectEvent.Get().GetObject().Get());
+				CollectEvent->Signal(FVerseValue(verse::tuple<>{}));
+			});
+			Then();
+			// Last, through a copy: removing the delegate destroys this closure, so nothing of it is read afterwards.
+			const FDelegateHandle Handle = CollectSignalHandle;
+			CollectSignalHandle.Reset();
+			FWorldDelegates::OnWorldPostActorTick.Remove(Handle);
+		});
+	}
+
+	// One report as "[lf N sf S repeat]", "[lf N sf S older]" or "[lf N sf S X cm]".
+	static FString DescribeReport(const FCadenceCorrectionReport& Report)
+	{
+		switch (Report.Dropped)
+		{
+		case ECadenceDroppedArrival::Repeat:
+			return FString::Printf(TEXT(" [lf %llu sf %d repeat]"), (unsigned long long)Report.LocalFrame, Report.ServerFrame);
+		case ECadenceDroppedArrival::Older:
+			return FString::Printf(TEXT(" [lf %llu sf %d older]"), (unsigned long long)Report.LocalFrame, Report.ServerFrame);
+		default:
+			return FString::Printf(TEXT(" [lf %llu sf %d %.0f cm]"), (unsigned long long)Report.LocalFrame, Report.ServerFrame, Report.PosErrCm);
+		}
+	}
+
+	// From now on the server moves the unit forward at UnitSpeedX by its clock, placed after every observed tick.
+	void StartUnit()
+	{
+		UnitStartSeconds = ServerSeconds();
+	}
+
+	// After each observed tick: the unit where the server clock puts it,
+	// so its position is a function of time, never of ticks.
+	void OnObservedTick()
+	{
+		if (!UnitStartSeconds.IsSet())
+		{
+			return;
+		}
+		verse::transform_component* UnitTransform = ServerUnit->GetComponentByType<verse::transform_component>();
+		FTransform Moved = UnitTransform->GetLocalFTransform();
+		FVector Location = Moved.GetLocation();
+		Location.X = UnitSpeedX * (ServerSeconds() - UnitStartSeconds.GetValue());
+		Moved.SetLocation(Location);
+		UnitTransform->SetLocalFTransform(Moved);
+	}
+
+	// Seconds of the unit's motion, OnTick after each tick.
+	void ObserveForSeconds(double Seconds, TFunctionRef<void()> OnTick)
+	{
+		TickForSeconds(Seconds, [this, &OnTick]()
+		{
+			OnObservedTick();
+			OnTick();
+		});
+	}
+
+	// Ticks until Predicate holds or MaxSeconds passed, the unit moving meanwhile.
+	bool ObserveUntilWithin(TFunctionRef<bool()> Predicate, double MaxSeconds)
+	{
+		return TickUntilWithin(Predicate, MaxSeconds, [this]() { OnObservedTick(); });
+	}
+
+	void TearDownWorlds()
+	{
+		if (CorrectionHandle.IsValid())
+		{
+			UE::Cadence::Reports::OnCorrection().Remove(CorrectionHandle);
+			CorrectionHandle.Reset();
+		}
+		if (CollectSignalHandle.IsValid())
+		{
+			FWorldDelegates::OnWorldPostActorTick.Remove(CollectSignalHandle);
+			CollectSignalHandle.Reset();
+		}
+		if (ClientProbe != nullptr)
+		{
+			ClientProbe->OnRunEnd = nullptr;
+		}
+		ServerContainer = nullptr;
+		ServerPickup = nullptr;
+		ServerUnit = nullptr;
+		ServerBystander = nullptr;
+		ServerProbe = nullptr;
+		ClientProbe = nullptr;
+		ClientPickupTransform = nullptr;
+		ClientUnitTransform = nullptr;
+		ClientBystanderTransform = nullptr;
+		TearDownFixture(SetupNetTests);
+	}
+
+	// The pairing the tests forbid: Collected = true on the client with the pickup where it stood before the hide.
+	// Holds the hide's transform update back in Iris while Trigger collects the pickup on the server,
+	// so the pairing has time to show.
+	// Then asserts the payload landed the hide with the var, the pairing never showed, and Iris's copy was the repeat.
+	void CollectWithTransformHeldBack(TFunctionRef<void()> Trigger)
+	{
+		verse::transform_component* ServerPickupTransform = ServerPickup->GetComponentByType<verse::transform_component>();
+
+		// Held in Iris from here, as a transform update queued behind two hundred movers is:
+		// the property's condition goes inactive, the half of DisableTransformReplication Iris reads,
+		// while the component's own switch stays on and the <predicts> payload carries the hide.
+		UE::Net::Private::FNetPropertyConditionManager::Get().SetPropertyActive(ServerPickupTransform, LocalTransformRepIndex, false);
+		const double StartSeconds = ServerSeconds();
+		Trigger();
+
+		const bool bServerCollected = ObserveUntilWithin([this]() { return ServerProbe->CountAccesses(EPredictedTransformTarget::Collect, /*bResimulating*/ false) >= 1; }, MaxCollectSeconds);
+		if (!TestTrue(FString::Printf(TEXT("the server collected the pickup within %.0f s of the unit setting off\n%s"), MaxCollectSeconds, *ServerProbe->Dump()), bServerCollected))
+		{
+			return;
+		}
+		const double CollectSeconds = ServerSeconds();
+		const int32 VarReportsAtCollect = PickupVarCorrections.Num();
+		const double ServerUp = ServerPickupTransform->GetGlobalFTransform().GetLocation().Z;
+		TestTrue(FString::Printf(TEXT("the server hid the pickup in the run that collected it: Up %.0f"), ServerUp), ServerUp <= VisibleAboveUp);
+
+		// The var payload goes out the tick after the write.
+		// The client's Collected follows it, its own hide or not.
+		// The frame the server's collect landed in:
+		// the slot of the first var state judged a mispredict in the tick the client's Collected flipped.
+		// A Heartbeat the client mispredicted by a frame can land in an earlier tick,
+		// so the first mispredict since the collect is not it,
+		// and a second payload landing in the same tick judges Collected again before the replay catches up,
+		// so the last of the tick's is not it either.
+		uint64 VarLandingFrame = 0;
+		int32 VarReportsSeen = PickupVarCorrections.Num();
+		const bool bClientCollected = ObserveUntilWithin([this, &VarLandingFrame, &VarReportsSeen]()
+		{
+			const int32 FirstOfTick = VarReportsSeen;
+			VarReportsSeen = PickupVarCorrections.Num();
+			if (!ReadClientCollected())
+			{
+				return false;
+			}
+			for (int32 Index = FirstOfTick; Index < VarReportsSeen && VarLandingFrame == 0; ++Index)
+			{
+				if (!PickupVarCorrections[Index].bOpaqueMatched)
+				{
+					VarLandingFrame = PickupVarCorrections[Index].LocalFrame;
+				}
+			}
+			return true;
+		}, MaxVarSeconds);
+		const int32 ClientHidesAtLanding = ClientProbe->CountAccesses(EPredictedTransformTarget::Collect, /*bResimulating*/ false);
+		const int32 ClientReplayedHidesAtLanding = ClientProbe->CountAccesses(EPredictedTransformTarget::Collect, /*bResimulating*/ true);
+		const double UpAtLanding = ClientPickupUp();
+		if (!TestTrue(FString::Printf(TEXT("the client's Collected followed within %.0f s of the server's collect\n%s"), MaxVarSeconds, *ClientProbe->Dump()), bClientCollected))
+		{
+			return;
+		}
+		TestTrue(FString::Printf(TEXT("the pickup is hidden at the landing observation: Up %.0f"), UpAtLanding), UpAtLanding <= VisibleAboveUp);
+		const double LandingSeconds = ServerSeconds();
+
+		// The window under test: the client knows the pickup is collected and its transform update has not arrived.
+		int32 HeldTicks = 0;
+		int32 VisibleTicks = 0;
+		FString VisibleSummary;
+		ObserveForSeconds(HoldSeconds, [this, &HeldTicks, &VisibleTicks, &VisibleSummary, CollectSeconds]()
+		{
+			++HeldTicks;
+			const double Up = ClientPickupUp();
+			if (ReadClientCollected() && Up > VisibleAboveUp)
+			{
+				++VisibleTicks;
+				if (VisibleTicks <= 4)
+				{
+					VisibleSummary += FString::Printf(TEXT(" [%.2f s after the collect: Up %.0f]"), ServerSeconds() - CollectSeconds, Up);
+				}
+			}
+		});
+
+		// The hide turned the pickup too: what the payload landed for its rotation, read before Iris resumes.
+		const double ClientYawAfterHold = ClientPickupTransform->GetGlobalFTransform().GetRotation().Rotator().Yaw;
+		const double ServerYaw = ServerPickupTransform->GetGlobalFTransform().GetRotation().Rotator().Yaw;
+
+		// A client that collected on its own before the server's state arrived flipped nothing when it landed:
+		// then the first var state judged a mispredict since the collect, Collected false here against true there.
+		for (int32 Index = VarReportsAtCollect; Index < PickupVarCorrections.Num() && VarLandingFrame == 0; ++Index)
+		{
+			if (!PickupVarCorrections[Index].bOpaqueMatched)
+			{
+				VarLandingFrame = PickupVarCorrections[Index].LocalFrame;
+			}
+		}
+		// The slot of that frame holds the hide: the payload landed the transform there,
+		// whether the cache judged it against a prediction or, for a pickup the client never wrote,
+		// kept it as the server's state for a replay to play back.
+		FCadenceSourceState LandedState;
+		const UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(Fixture.ClientContext.World);
+		const bool bTransformLandedWithVar = VarLandingFrame != 0 && StateCache != nullptr && StateCache->ReadCapturedState(ClientPickupTransform, VarLandingFrame, LandedState) && LandedState.Summary.X.Z <= VisibleAboveUp;
+
+		// Iris sends the held property now: the hide under the stamp of the write, the one the payload already carried.
+		UE::Net::Private::FNetPropertyConditionManager::Get().SetPropertyActive(ServerPickupTransform, LocalTransformRepIndex, true);
+		const double ResumeSeconds = ServerSeconds();
+		const int32 TransformCorrectionsAtResume = PickupTransformCorrections.Num();
+		// Iris's delivery of the held transform:
+		// the state cache reports it, as the repeat it drops or as the correction it judges.
+		const bool bIrisDelivered = ObserveUntilWithin([this, TransformCorrectionsAtResume]() { return PickupTransformCorrections.Num() > TransformCorrectionsAtResume; }, MaxResumeSeconds);
+		const double DeliverySeconds = ServerSeconds();
+		const bool bHiddenAfterResume = ClientPickupUp() <= VisibleAboveUp;
+
+		FString Corrections;
+		for (const FCadenceCorrectionReport& Report : PickupVarCorrections)
+		{
+			if (Corrections.Len() < 400)
+			{
+				Corrections += FString::Printf(TEXT(" [lf %llu sf %d %s]"), (unsigned long long)Report.LocalFrame, Report.ServerFrame, Report.bOpaqueMatched ? TEXT("matched") : TEXT("mispredicted"));
+			}
+		}
+		FString TransformCorrections;
+		for (const FCadenceCorrectionReport& Report : PickupTransformCorrections)
+		{
+			if (TransformCorrections.Len() < 300)
+			{
+				TransformCorrections += DescribeReport(Report);
+			}
+		}
+		AddInfo(FString::Printf(TEXT("the server collected %.2f s after the trigger, its pickup at Up %.0f; the client's Collected followed %.2f s later with its pickup at Up %.0f, having hidden it itself in %d forward and %d replayed runs by then; the var landed at lf %llu and the transform %s with it; %d of %d held-back ticks showed the pickup%s; Iris delivered the held transform %.2f s after its replication resumed: %s, the pickup hidden then: %s, %d transform reports after the resume; the pickup's var states the client judged:%s; its transforms:%s"),
+			CollectSeconds - StartSeconds, ServerUp, LandingSeconds - CollectSeconds, UpAtLanding, ClientHidesAtLanding, ClientReplayedHidesAtLanding, (unsigned long long)VarLandingFrame, bTransformLandedWithVar ? TEXT("landed") : TEXT("did not land"), VisibleTicks, HeldTicks, *VisibleSummary,
+			DeliverySeconds - ResumeSeconds, bIrisDelivered ? TEXT("yes") : TEXT("no"), bHiddenAfterResume ? TEXT("yes") : TEXT("no"), PickupTransformCorrections.Num() - TransformCorrectionsAtResume, *Corrections, *TransformCorrections));
+		// The payload carries the hide with the var (SceneGraph.Predicts.ReplicateTransformAlongPayload),
+		// so the two land in one slot and the restore is the server's state.
+		TestTrue(FString::Printf(TEXT("the pickup's transform landed in the var's slot, local frame %llu%s:%s"), (unsigned long long)VarLandingFrame, VarLandingFrame == 0 ? TEXT(" (no var mispredict since the collect)") : TEXT(""), *TransformCorrections), bTransformLandedWithVar);
+		// The rotation rode along whole: the payload carries it as the native struct it is.
+		TestTrue(FString::Printf(TEXT("the pickup's rotation landed with the var: client yaw %.1f, server yaw %.1f"), ClientYawAfterHold, ServerYaw), FMath::Abs(FMath::FindDeltaAngleDegrees(ClientYawAfterHold, ServerYaw)) < 0.5);
+		TestEqual(FString::Printf(TEXT("no client tick pairs Collected = true with the pickup above Up %.0f while its transform update is held back: %d of %d did%s\n%s"),
+			VisibleAboveUp, VisibleTicks, HeldTicks, *VisibleSummary, *ClientProbe->Dump()), VisibleTicks, 0);
+		// Iris then delivers the same hide under the same stamp,
+		// the write made in the last step before the replication pass, the default here:
+		// the state cache drops a landing its slot already holds under the same stamp
+		// with a state the compare cannot tell apart, before judging it, and reports the repeat.
+		if (TestTrue(FString::Printf(TEXT("Iris delivers the held transform within %.0f s of its replication resuming"), MaxResumeSeconds), bIrisDelivered))
+		{
+			const FCadenceCorrectionReport& Delivery = PickupTransformCorrections[TransformCorrectionsAtResume];
+			TestTrue(FString::Printf(TEXT("the delivery is the repeat of the hide the payload landed at local frame %llu:%s"), (unsigned long long)VarLandingFrame, *TransformCorrections), Delivery.Dropped == ECadenceDroppedArrival::Repeat && Delivery.LocalFrame == VarLandingFrame);
+		}
+		int32 CorrectionsAfterResume = 0;
+		for (int32 Index = TransformCorrectionsAtResume; Index < PickupTransformCorrections.Num(); ++Index)
+		{
+			CorrectionsAfterResume += PickupTransformCorrections[Index].Dropped == ECadenceDroppedArrival::None ? 1 : 0;
+		}
+		TestEqual(FString::Printf(TEXT("no transform correction follows the resumed replication, the Iris copy of the hide being no newer than the payload's:%s"), *TransformCorrections), CorrectionsAfterResume, 0);
+		TestTrue(FString::Printf(TEXT("the pickup is hidden once its transform replication resumed: Up %.0f"), ClientPickupUp()), bHiddenAfterResume);
+		// Every client the pickup is relevant to was sent the hide, so its transform left the roots of the reachability walk.
+		TestFalse(TEXT("the pickup's transform is no native field root once the client was sent the hide"), VersePredicts().DebugIsNativeFieldRoot(ServerPickupTransform));
+	}
+
+END_DEFINE_CADENCE_SPEC(FCollectedPickupTests)
+
+void FCollectedPickupTests::Define()
+{
+	AfterEach([this]()
+	{
+		TearDownWorlds();
+	});
+
+	DefineForEachCadenceMode([this]()
+	{
+		// The collect of the island: the server-driven unit comes forward
+		// and the pickup's own <predicts> tick handler collects it.
+		It("collected pickup stays hidden when its var lands first", [this]()
+		{
+			if (!SetUpWorlds())
+			{
+				return;
+			}
+			CollectWithTransformHeldBack([this]() { StartUnit(); });
+		});
+
+		// The same collect through a <predicts> handler subscribed to a Verse event,
+		// signaled on the server from outside any tick handler, as a device or input event is:
+		// the event dispatch brackets the server's run of the handler like the tick listenable does,
+		// so the hide rides the payload too.
+		It("collected through an event handler stays hidden when its var lands first", [this]()
+		{
+			if (!SetUpWorlds())
+			{
+				return;
+			}
+			CollectWithTransformHeldBack([this]() { SignalCollect(); });
+		});
+
+		// The hide makes the pickup's transform a root of the <predicts> reachability walk,
+		// and it stays one for as long as a client is owed that hide.
+		// Here the pickup is out of the client's range when the handler hides it,
+		// so the root lasts through the passes until the pickup is back and the client was sent the hide.
+		It("a root lasts while owed", [this]()
+		{
+			if (!SetUpWorlds(EChildRelevancy::Spatial))
+			{
+				return;
+			}
+			verse::transform_component* ServerPickupTransform = ServerPickup->GetComponentByType<verse::transform_component>();
+			TestFalse(TEXT("no handler wrote the pickup's transform yet, so it is no root"), VersePredicts().DebugIsNativeFieldRoot(ServerPickupTransform));
+
+			// Out of range: an ordinary server write, and the client drops its copy of the pickup, probe and transform with it.
+			ClientProbe->OnRunEnd = nullptr;
+			ClientProbe = nullptr;
+			ClientPickupTransform = nullptr;
+			ServerPickupTransform->SetLocalFTransform(FTransform(FVector(OutOfRangeX, 0.0, 0.0)));
+			const bool bClientDropped = TickUntilWithin([this]() { return !Fixture.TestWorld->DoesReplicatedObjectExistOnClient(ServerPickup, Fixture.ClientId); }, MaxRelevancySeconds);
+			if (!TestTrue(FString::Printf(TEXT("the client dropped the pickup within %.0f s of the server moving it to X %.0f"), MaxRelevancySeconds, OutOfRangeX), bClientDropped))
+			{
+				return;
+			}
+			TestFalse(TEXT("a write outside any handler makes no root"), VersePredicts().DebugIsNativeFieldRoot(ServerPickupTransform));
+
+			// The hide, written by the event's handler while the client cannot be sent it.
+			SignalCollectThen([this, ServerPickupTransform]() { RootInHideFrame = VersePredicts().DebugIsNativeFieldRoot(ServerPickupTransform); });
+			const bool bServerCollected = TickUntilWithin([this]() { return ServerProbe->CountAccesses(EPredictedTransformTarget::Collect, /*bResimulating*/ false) >= 1; }, MaxCollectSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the server collected the pickup within %.0f s of the event\n%s"), MaxCollectSeconds, *ServerProbe->Dump()), bServerCollected))
+			{
+				return;
+			}
+			TestTrue(TEXT("the hide made the pickup's transform a root, read in the frame of the write before its pass"), RootInHideFrame.Get(false));
+
+			// Passes run meanwhile, the probe's Heartbeat marking one every tick, and none can send the hide.
+			TickForSeconds(OwedSeconds);
+			TestTrue(TEXT("the root lasts while the client, out of range, is owed the hide"), VersePredicts().DebugIsNativeFieldRoot(ServerPickupTransform));
+			TestFalse(TEXT("the client still has no pickup"), Fixture.TestWorld->DoesReplicatedObjectExistOnClient(ServerPickup, Fixture.ClientId));
+
+			// Back in range, hidden as the handler left it: the client gets a pickup again and is sent the hide it was owed.
+			FTransform Back = ServerPickupTransform->GetLocalFTransform();
+			FVector BackLocation = Back.GetLocation();
+			BackLocation.X = 0.0;
+			Back.SetLocation(BackLocation);
+			ServerPickupTransform->SetLocalFTransform(Back);
+			const bool bClientBack = TickUntilWithin([this]()
+			{
+				FindClientObjects();
+				return ClientProbe != nullptr && ClientPickupTransform != nullptr;
+			}, MaxRelevancySeconds);
+			if (!TestTrue(FString::Printf(TEXT("the client has the pickup again within %.0f s of the server moving it back"), MaxRelevancySeconds), bClientBack))
+			{
+				return;
+			}
+			const bool bRootGone = TickUntilWithin([ServerPickupTransform]() { return !VersePredicts().DebugIsNativeFieldRoot(ServerPickupTransform); }, MaxLandingSeconds);
+			TestTrue(FString::Printf(TEXT("the root is gone within %.0f s of the client having the pickup again, the hide it was owed sent"), MaxLandingSeconds), bRootGone);
+			const bool bClientCollected = TickUntilWithin([this]() { return ReadClientCollected(); }, MaxVarSeconds);
+			TestTrue(FString::Printf(TEXT("the client's new probe says the pickup was collected within %.0f s"), MaxVarSeconds), bClientCollected);
+			TestTrue(FString::Printf(TEXT("the client's new pickup is hidden: Up %.0f"), ClientPickupUp()), ClientPickupUp() <= VisibleAboveUp);
+		});
+
+		// A payload copy applied behind an Iris update of a later write:
+		// a payload stalls on an object the client has not received yet
+		// while the server writes the transform again outside any <predicts> handler.
+		// The bystander is tracked by nothing, so no slot judges it:
+		// the state cache's record of the newest server frame the object holds does,
+		// and the late copy changes nothing.
+		It("a late payload copy older than Iris's newest changes nothing", [this]()
+		{
+			if (!SetUpWorlds())
+			{
+				return;
+			}
+			const UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(Fixture.ClientContext.World);
+			TestFalse(TEXT("nothing tracks the bystander on the client"), StateCache != nullptr && StateCache->IsTracked(ClientBystanderTransform));
+
+			// The server moves the bystander:
+			// an ordinary write, Iris its only channel, under the stamp of the server's frame.
+			verse::transform_component* ServerBystanderTransform = ServerBystander->GetComponentByType<verse::transform_component>();
+			ServerBystanderTransform->SetLocalFTransform(FTransform(FVector(MoveX, BystanderY, 0.0)));
+			const IReplicatedMovementHandler* ServerHandler = Fixture.ServerContext.World->GetReplicatedMovementHandler();
+			const int32 MoveStamp = ServerHandler != nullptr ? ServerHandler->GetCurrentReplicatedServerFrame() : INDEX_NONE;
+			const bool bClientMoved = TickUntilWithin([this]() { return FMath::IsNearlyEqual(ClientBystanderX(), MoveX, 1.0); }, MaxLandingSeconds);
+			if (!TestTrue(FString::Printf(TEXT("Iris moved the client's bystander to X %.0f within %.0f s (X %.1f)"), MoveX, MaxLandingSeconds, ClientBystanderX()), bClientMoved)
+				|| !TestTrue(FString::Printf(TEXT("the move carried a server frame stamp (%d)"), MoveStamp), MoveStamp > 1))
+			{
+				return;
+			}
+
+			// The payload copy of an older write, the bystander where it stood before the move,
+			// delivered after Iris's newer one.
+			const int32 ReportsBeforeCopy = BystanderTransformCorrections.Num();
+			ClientBystanderTransform->ReceiveReplicatedLocalTransform(MoveStamp - 1, VerseSpatialMath::CreateFromFTransform(FTransform(FVector(0.0, BystanderY, 0.0))));
+			TickForSeconds(SettleAfterLandingSeconds);
+
+			FString Reports;
+			bool bDroppedAsOlder = false;
+			for (int32 Index = ReportsBeforeCopy; Index < BystanderTransformCorrections.Num(); ++Index)
+			{
+				const FCadenceCorrectionReport& Report = BystanderTransformCorrections[Index];
+				Reports += DescribeReport(Report);
+				bDroppedAsOlder |= Report.Dropped == ECadenceDroppedArrival::Older && Report.ServerFrame == MoveStamp - 1;
+			}
+			TestTrue(FString::Printf(TEXT("the bystander keeps Iris's newer position: X %.1f against the move's %.0f"), ClientBystanderX(), MoveX), FMath::IsNearlyEqual(ClientBystanderX(), MoveX, 1.0));
+			TestTrue(FString::Printf(TEXT("the late copy, stamped %d behind the move's %d, was dropped as older than the newest frame the bystander received:%s"), MoveStamp - 1, MoveStamp, *Reports), bDroppedAsOlder);
+		});
+
+		// A payload copy of a frame Iris already delivered is behind it, whatever state it carries:
+		// Iris reads the frame's last state and sends again when that changes,
+		// so its copy is the one the pickup ends on.
+		// Two Iris updates under one stamp are another matter,
+		// the second a newer state the slot takes: SharedSlot pins that.
+		It("a payload copy behind Iris under one stamp", [this]()
+		{
+			if (!SetUpWorlds())
+			{
+				return;
+			}
+			// The server moves the pickup: Iris carries it under the stamp of the write's frame,
+			// and the client's cache lands it in that frame's slot,
+			// the server's state for a pickup the client never wrote, which the stock path then shows.
+			verse::transform_component* ServerPickupTransform = ServerPickup->GetComponentByType<verse::transform_component>();
+			ServerPickupTransform->SetLocalFTransform(FTransform(FVector(MoveX, 0.0, 0.0)));
+			const IReplicatedMovementHandler* ServerHandler = Fixture.ServerContext.World->GetReplicatedMovementHandler();
+			const int32 MoveStamp = ServerHandler != nullptr ? ServerHandler->GetCurrentReplicatedServerFrame() : INDEX_NONE;
+			const bool bClientMoved = TickUntilWithin([this]() { return FMath::IsNearlyEqual(ClientPickupX(), MoveX, 1.0); }, MaxLandingSeconds);
+			if (!TestTrue(FString::Printf(TEXT("Iris moved the client's pickup to X %.0f within %.0f s (X %.1f)"), MoveX, MaxLandingSeconds, ClientPickupX()), bClientMoved)
+				|| !TestTrue(FString::Printf(TEXT("the move carried a server frame stamp (%d)"), MoveStamp), MoveStamp > 1))
+			{
+				return;
+			}
+
+			// The payload's copy of that frame arrives after Iris's, with another position.
+			const int32 ReportsBeforeCopy = PickupTransformCorrections.Num();
+			ClientPickupTransform->ReceiveReplicatedLocalTransform(MoveStamp, VerseSpatialMath::CreateFromFTransform(FTransform(FVector(SecondMoveX, 0.0, 0.0))));
+			TickForSeconds(SettleAfterLandingSeconds);
+
+			FString Reports;
+			bool bDroppedAsOlder = false;
+			for (int32 Index = ReportsBeforeCopy; Index < PickupTransformCorrections.Num(); ++Index)
+			{
+				const FCadenceCorrectionReport& Report = PickupTransformCorrections[Index];
+				Reports += DescribeReport(Report);
+				bDroppedAsOlder |= Report.Dropped == ECadenceDroppedArrival::Older && Report.ServerFrame == MoveStamp;
+			}
+			TestTrue(FString::Printf(TEXT("the payload copy under stamp %d was dropped behind Iris's:%s"), MoveStamp, *Reports), bDroppedAsOlder);
+			TestTrue(FString::Printf(TEXT("the pickup keeps Iris's state: X %.1f against %.0f"), ClientPickupX(), MoveX), FMath::IsNearlyEqual(ClientPickupX(), MoveX, 1.0));
+			UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(Fixture.ClientContext.World);
+			uint64 MoveFrame = 0;
+			FCadenceSourceState Slot;
+			const bool bSlotRead = StateCache != nullptr && StateCache->MapServerFrameToLocal(MoveStamp, MoveFrame) && StateCache->ReadCapturedState(ClientPickupTransform, MoveFrame, Slot);
+			TestTrue(FString::Printf(TEXT("the move's slot keeps Iris's state: X %.1f against %.0f"), bSlotRead ? Slot.Summary.X.X : -1.0, MoveX), bSlotRead && FMath::IsNearlyEqual(Slot.Summary.X.X, MoveX, 1.0));
+		});
+
+		// A copy of a write before the move, arriving after it on a source nothing predicts:
+		// it maps to an earlier slot the ring still holds, where it is history alone, so the head keeps the move.
+		It("a late payload copy older than the move on the pickup is history alone", [this]()
+		{
+			if (!SetUpWorlds())
+			{
+				return;
+			}
+			verse::transform_component* ServerPickupTransform = ServerPickup->GetComponentByType<verse::transform_component>();
+			ServerPickupTransform->SetLocalFTransform(FTransform(FVector(MoveX, 0.0, 0.0)));
+			const IReplicatedMovementHandler* ServerHandler = Fixture.ServerContext.World->GetReplicatedMovementHandler();
+			const int32 MoveStamp = ServerHandler != nullptr ? ServerHandler->GetCurrentReplicatedServerFrame() : INDEX_NONE;
+			const bool bClientMoved = TickUntilWithin([this]() { return FMath::IsNearlyEqual(ClientPickupX(), MoveX, 1.0); }, MaxLandingSeconds);
+			if (!TestTrue(FString::Printf(TEXT("Iris moved the client's pickup to X %.0f within %.0f s (X %.1f)"), MoveX, MaxLandingSeconds, ClientPickupX()), bClientMoved)
+				|| !TestTrue(FString::Printf(TEXT("the move carried a server frame stamp (%d)"), MoveStamp), MoveStamp > 1))
+			{
+				return;
+			}
+			TickForSeconds(SettleAfterLandingSeconds);
+
+			const int32 OlderStamp = StampStepsBack(MoveStamp, 1);
+			UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(Fixture.ClientContext.World);
+			ENTITY_TEST_NOT_NULL(TEXT("the client has a Cadence state cache"), StateCache);
+			uint64 OlderFrame = 0;
+			uint64 MoveFrame = 0;
+			// History only in a slot of its own: in the move's slot the copy would be another write of that instant.
+			if (!TestTrue(FString::Printf(TEXT("the older stamp %d maps to a client frame before the one the move's stamp %d maps to"), OlderStamp, MoveStamp),
+				StateCache->MapServerFrameToLocal(OlderStamp, OlderFrame) && StateCache->MapServerFrameToLocal(MoveStamp, MoveFrame) && OlderFrame < MoveFrame))
+			{
+				return;
+			}
+			ClientPickupTransform->ReceiveReplicatedLocalTransform(OlderStamp, VerseSpatialMath::CreateFromFTransform(FTransform(FVector(HistoryX, 0.0, 0.0))));
+			TickForSeconds(SettleAfterLandingSeconds);
+			TestTrue(FString::Printf(TEXT("the pickup keeps the move: X %.1f against %.0f"), ClientPickupX(), MoveX), FMath::IsNearlyEqual(ClientPickupX(), MoveX, 1.0));
+			FCadenceSourceState Older;
+			const bool bOlderRead = StateCache->ReadCapturedState(ClientPickupTransform, OlderFrame, Older);
+			TestTrue(FString::Printf(TEXT("the older copy landed in its own slot as history: X %.1f against %.0f"), bOlderRead ? Older.Summary.X.X : -1.0, HistoryX),
+				bOlderRead && FMath::IsNearlyEqual(Older.Summary.X.X, HistoryX, 1.0));
+		});
+
+		// A keyframe of a write lands it in the slot and applies nothing at the head.
+		// Iris's copy of the same write, under the same stamp, must still apply.
+		It("an Iris update behind a keyframe of the same write applies", [this]()
+		{
+			if (!SetUpWorlds())
+			{
+				return;
+			}
+			verse::transform_component* ServerPickupTransform = ServerPickup->GetComponentByType<verse::transform_component>();
+			UE::Net::Private::FNetPropertyConditionManager::Get().SetPropertyActive(ServerPickupTransform, LocalTransformRepIndex, false);
+			ServerPickupTransform->SetLocalFTransform(FTransform(FVector(MoveX, 0.0, 0.0)));
+			const IReplicatedMovementHandler* ServerHandler = Fixture.ServerContext.World->GetReplicatedMovementHandler();
+			const int32 MoveStamp = ServerHandler != nullptr ? ServerHandler->GetCurrentReplicatedServerFrame() : INDEX_NONE;
+			TickForSeconds(SettleAfterLandingSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the held move did not reach the client: X %.1f"), ClientPickupX()), FMath::IsNearlyEqual(ClientPickupX(), 0.0, 1.0))
+				|| !TestTrue(FString::Printf(TEXT("the move carried a server frame stamp (%d)"), MoveStamp), MoveStamp > 1))
+			{
+				return;
+			}
+
+			UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(Fixture.ClientContext.World);
+			ENTITY_TEST_NOT_NULL(TEXT("the client has a Cadence state cache"), StateCache);
+			uint64 MoveFrame = 0;
+			if (!TestTrue(FString::Printf(TEXT("the move's stamp %d maps to a client frame"), MoveStamp), StateCache->MapServerFrameToLocal(MoveStamp, MoveFrame)))
+			{
+				return;
+			}
+			StateCache->ReceiveOwnerState(ClientPickupTransform, FVector(MoveX, 0.0, 0.0), FQuat::Identity, FVector::OneVector, MoveStamp);
+			FCadenceSourceState Keyframed;
+			const bool bKeyframeRead = StateCache->ReadCapturedState(ClientPickupTransform, MoveFrame, Keyframed);
+			if (!TestTrue(FString::Printf(TEXT("the keyframe landed in the move's slot: X %.1f"), bKeyframeRead ? Keyframed.Summary.X.X : -1.0), bKeyframeRead && FMath::IsNearlyEqual(Keyframed.Summary.X.X, MoveX, 1.0)))
+			{
+				return;
+			}
+			TestTrue(FString::Printf(TEXT("the keyframe applied nothing at the head: X %.1f"), ClientPickupX()), FMath::IsNearlyEqual(ClientPickupX(), 0.0, 1.0));
+
+			const int32 ReportsBeforeIris = PickupTransformCorrections.Num();
+			UE::Net::Private::FNetPropertyConditionManager::Get().SetPropertyActive(ServerPickupTransform, LocalTransformRepIndex, true);
+			const bool bApplied = TickUntilWithin([this]() { return FMath::IsNearlyEqual(ClientPickupX(), MoveX, 1.0); }, MaxLandingSeconds);
+			TestTrue(FString::Printf(TEXT("Iris's copy behind the keyframe moved the pickup: X %.1f against %.0f"), ClientPickupX(), MoveX), bApplied);
+			bool bRepeat = false;
+			for (int32 Index = ReportsBeforeIris; Index < PickupTransformCorrections.Num(); ++Index)
+			{
+				bRepeat |= PickupTransformCorrections[Index].Dropped == ECadenceDroppedArrival::Repeat;
+			}
+			TestTrue(TEXT("Iris's copy was reported as the repeat of the keyframe's landing"), bRepeat);
+		});
+
+		// A keyframe is a snapshot under the current frame, not a write:
+		// on a source nothing predicts it lands and applies nothing,
+		// so Iris's delayed update of the last write, under an older stamp, must still move the head.
+		It("an Iris update older than a keyframe that applied nothing still applies", [this]()
+		{
+			if (!SetUpWorlds())
+			{
+				return;
+			}
+			verse::transform_component* ServerPickupTransform = ServerPickup->GetComponentByType<verse::transform_component>();
+			UE::Net::Private::FNetPropertyConditionManager::Get().SetPropertyActive(ServerPickupTransform, LocalTransformRepIndex, false);
+			ServerPickupTransform->SetLocalFTransform(FTransform(FVector(MoveX, 0.0, 0.0)));
+			const IReplicatedMovementHandler* ServerHandler = Fixture.ServerContext.World->GetReplicatedMovementHandler();
+			const int32 MoveStamp = ServerHandler != nullptr ? ServerHandler->GetCurrentReplicatedServerFrame() : INDEX_NONE;
+			TickForSeconds(SettleAfterLandingSeconds);
+			const int32 KeyframeStamp = ServerHandler != nullptr ? ServerHandler->GetCurrentReplicatedServerFrame() : INDEX_NONE;
+			TickForSeconds(SettleAfterLandingSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the held move did not reach the client: X %.1f"), ClientPickupX()), FMath::IsNearlyEqual(ClientPickupX(), 0.0, 1.0))
+				|| !TestTrue(FString::Printf(TEXT("the keyframe's stamp %d is newer than the move's %d"), KeyframeStamp, MoveStamp), MoveStamp > 1 && KeyframeStamp > MoveStamp))
+			{
+				return;
+			}
+
+			UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(Fixture.ClientContext.World);
+			ENTITY_TEST_NOT_NULL(TEXT("the client has a Cadence state cache"), StateCache);
+			uint64 KeyframeFrame = 0;
+			if (!TestTrue(FString::Printf(TEXT("the keyframe's stamp %d maps to a client frame"), KeyframeStamp), StateCache->MapServerFrameToLocal(KeyframeStamp, KeyframeFrame)))
+			{
+				return;
+			}
+			StateCache->ReceiveOwnerState(ClientPickupTransform, FVector(MoveX, 0.0, 0.0), FQuat::Identity, FVector::OneVector, KeyframeStamp);
+			FCadenceSourceState Keyframed;
+			const bool bKeyframeRead = StateCache->ReadCapturedState(ClientPickupTransform, KeyframeFrame, Keyframed);
+			if (!TestTrue(FString::Printf(TEXT("the keyframe landed in its slot: X %.1f"), bKeyframeRead ? Keyframed.Summary.X.X : -1.0), bKeyframeRead && FMath::IsNearlyEqual(Keyframed.Summary.X.X, MoveX, 1.0)))
+			{
+				return;
+			}
+			TestTrue(FString::Printf(TEXT("the keyframe applied nothing at the head: X %.1f"), ClientPickupX()), FMath::IsNearlyEqual(ClientPickupX(), 0.0, 1.0));
+
+			UE::Net::Private::FNetPropertyConditionManager::Get().SetPropertyActive(ServerPickupTransform, LocalTransformRepIndex, true);
+			const bool bApplied = TickUntilWithin([this]() { return FMath::IsNearlyEqual(ClientPickupX(), MoveX, 1.0); }, MaxLandingSeconds);
+			TestTrue(FString::Printf(TEXT("Iris's update under the older stamp %d moved the pickup: X %.1f against %.0f"), MoveStamp, ClientPickupX(), MoveX), bApplied);
+		});
+
+		// A keyframe landing in the write's own slot, a snapshot a few frames after the write:
+		// Iris's update of the write, older by frame, must still apply.
+		// Fixed Tick has one slot per frame, and a keyframe in the write's frame shares its stamp,
+		// the repeat case above, so this runs under Variable Tick alone.
+		It("an Iris update behind a keyframe in the same slot applies", [this]()
+		{
+			if (CadenceMode == UE::Cadence::Tests::ECadenceMode::FixedTick)
+			{
+				return;
+			}
+			if (!SetUpWorlds())
+			{
+				return;
+			}
+			verse::transform_component* ServerPickupTransform = ServerPickup->GetComponentByType<verse::transform_component>();
+			UE::Net::Private::FNetPropertyConditionManager::Get().SetPropertyActive(ServerPickupTransform, LocalTransformRepIndex, false);
+			ServerPickupTransform->SetLocalFTransform(FTransform(FVector(MoveX, 0.0, 0.0)));
+			const IReplicatedMovementHandler* ServerHandler = Fixture.ServerContext.World->GetReplicatedMovementHandler();
+			const int32 MoveStamp = ServerHandler != nullptr ? ServerHandler->GetCurrentReplicatedServerFrame() : INDEX_NONE;
+			TickForSeconds(SettleAfterLandingSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the held move did not reach the client: X %.1f"), ClientPickupX()), FMath::IsNearlyEqual(ClientPickupX(), 0.0, 1.0))
+				|| !TestTrue(FString::Printf(TEXT("the move carried a server frame stamp (%d)"), MoveStamp), MoveStamp > 1))
+			{
+				return;
+			}
+
+			UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(Fixture.ClientContext.World);
+			ENTITY_TEST_NOT_NULL(TEXT("the client has a Cadence state cache"), StateCache);
+			const int32 KeyframeStamp = MoveStamp + 1;
+			uint64 MoveFrame = 0;
+			uint64 KeyframeFrame = 0;
+			if (!TestTrue(FString::Printf(TEXT("the move's stamp %d and the keyframe's %d map to one client frame"), MoveStamp, KeyframeStamp),
+				StateCache->MapServerFrameToLocal(MoveStamp, MoveFrame) && StateCache->MapServerFrameToLocal(KeyframeStamp, KeyframeFrame) && KeyframeFrame == MoveFrame))
+			{
+				return;
+			}
+			StateCache->ReceiveOwnerState(ClientPickupTransform, FVector(MoveX, 0.0, 0.0), FQuat::Identity, FVector::OneVector, KeyframeStamp);
+			FCadenceSourceState Keyframed;
+			const bool bKeyframeRead = StateCache->ReadCapturedState(ClientPickupTransform, MoveFrame, Keyframed);
+			if (!TestTrue(FString::Printf(TEXT("the keyframe landed in the slot: X %.1f"), bKeyframeRead ? Keyframed.Summary.X.X : -1.0), bKeyframeRead && FMath::IsNearlyEqual(Keyframed.Summary.X.X, MoveX, 1.0)))
+			{
+				return;
+			}
+			TestTrue(FString::Printf(TEXT("the keyframe applied nothing at the head: X %.1f"), ClientPickupX()), FMath::IsNearlyEqual(ClientPickupX(), 0.0, 1.0));
+
+			UE::Net::Private::FNetPropertyConditionManager::Get().SetPropertyActive(ServerPickupTransform, LocalTransformRepIndex, true);
+			const bool bApplied = TickUntilWithin([this]() { return FMath::IsNearlyEqual(ClientPickupX(), MoveX, 1.0); }, MaxLandingSeconds);
+			TestTrue(FString::Printf(TEXT("Iris's update under stamp %d, behind the keyframe in its slot, moved the pickup: X %.1f against %.0f"), MoveStamp, ClientPickupX(), MoveX), bApplied);
+		});
+
+		// The event's handler hides the pickup and marks the transform for the frame's payload.
+		// A disable in the same frame, after the run, cancels the mark,
+		// so with Iris's property off as well the hide reaches no client:
+		// the client's Collected flips, its pickup stays.
+		It("a hide whose replication is disabled in the same frame reaches no client", [this]()
+		{
+			if (!SetUpWorlds())
+			{
+				return;
+			}
+			verse::transform_component* ServerPickupTransform = ServerPickup->GetComponentByType<verse::transform_component>();
+			SignalCollectThen([ServerPickupTransform]() { ServerPickupTransform->DisableTransformReplication(); });
+			const bool bServerCollected = ObserveUntilWithin([this]() { return ServerProbe->CountAccesses(EPredictedTransformTarget::Collect, /*bResimulating*/ false) >= 1; }, MaxCollectSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the server collected the pickup within %.0f s"), MaxCollectSeconds), bServerCollected))
+			{
+				return;
+			}
+			const bool bClientCollected = ObserveUntilWithin([this]() { return ReadClientCollected(); }, MaxVarSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the client's Collected followed within %.0f s"), MaxVarSeconds), bClientCollected))
+			{
+				return;
+			}
+			ObserveForSeconds(HoldSeconds, []() {});
+			TestTrue(FString::Printf(TEXT("the pickup stays where it was on the client, Up %.0f: no channel carried the hide"), ClientPickupUp()), ClientPickupUp() > VisibleAboveUp);
 		});
 	});
 }

@@ -23,6 +23,15 @@ public:
 		Write
 	};
 
+	/** How received movement reached the client. */
+	enum class EChannel : uint8
+	{
+		/** The object's own replication, which reads a frame's last state and so outranks a payload copy of that frame. */
+		Replication,
+		/** A copy another system delivered beside replication, as the Verse <predicts> payload does. */
+		Payload
+	};
+
 	/** Simulation frame to stamp on Replicated's outgoing movement, or INDEX_NONE for no stamp. The wire sends no stamp as 0, so a frame of 0 also arrives unstamped. */
 	virtual int32 GetReplicatedServerFrame(const UObject* Replicated) const
 	{
@@ -36,7 +45,7 @@ public:
 	}
 
 	/** Claim replicated object's received movement, return true to keep the local state (handler takes reconciliation responsibility); ServerFrame <= 0 means unstamped; pointers are null when the channel does not carry that field, as the scale is for FRepMovement, which has none; angular velocity is radians/s, so convert FRepMovement::AngularVelocity (degrees/s). */
-	virtual bool TryConsumeReplicatedMovement(UObject* Replicated, int32 ServerFrame, const FVector& Location, const FQuat& Rotation,
+	virtual bool TryConsumeReplicatedMovement(EChannel Channel, UObject* Replicated, int32 ServerFrame, const FVector& Location, const FQuat& Rotation,
 		const FVector* Scale, const FVector* LinearVelocity, const FVector* AngularVelocity, const bool* bSleeping, const bool* bSimulatingPhysics)
 	{
 		return false;

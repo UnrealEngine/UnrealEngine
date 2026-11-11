@@ -264,8 +264,8 @@ void AActor::OnRep_ReplicatedMovement()
 							/** Non-physics path: no scale, angular velocity or sleep state is replicated, and the body does not simulate. */
 							const FVector Location = FRepMovement::RebaseOntoLocalOrigin(LocalRepMovement.Location, this);
 							const bool bSimulatingPhysics = false;
-							if (MovementHandler->TryConsumeReplicatedMovement(this, LocalRepMovement.ServerFrame, Location, LocalRepMovement.Rotation.Quaternion(),
-								nullptr, &LocalRepMovement.LinearVelocity, nullptr, nullptr, &bSimulatingPhysics))
+							if (MovementHandler->TryConsumeReplicatedMovement(IReplicatedMovementHandler::EChannel::Replication, this, LocalRepMovement.ServerFrame,
+								Location, LocalRepMovement.Rotation.Quaternion(), nullptr, &LocalRepMovement.LinearVelocity, nullptr, nullptr, &bSimulatingPhysics))
 							{
 								return;
 							}

@@ -4,6 +4,7 @@
 #include "EntityTestUtils.h"
 #include "ReplicationEntityComponent.h"
 #include "SimulationEntity.h"
+#include "SpatialMath/Transform.h"
 #include "TransformEntityComponent.h"
 
 #include "Algo/Count.h"
@@ -26,31 +27,39 @@ namespace FEntityTest
 class FServerFrameStampTestHandler final : public IReplicatedMovementHandler
 {
 public:
+	/** One transform a client handed over, with the channel it arrived on. */
+	struct FReceivedMovement
+	{
+		const UObject* Replicated = nullptr;
+		int32 ServerFrame = INDEX_NONE;
+		EChannel Channel = EChannel::Replication;
+	};
+
 	virtual int32 GetCurrentReplicatedServerFrame() const override
 	{
 		return CurrentFrame;
 	}
 
-	virtual bool TryConsumeReplicatedMovement(UObject* Replicated, int32 ServerFrame, const FVector& Location, const FQuat& Rotation,
+	virtual bool TryConsumeReplicatedMovement(EChannel Channel, UObject* Replicated, int32 ServerFrame, const FVector& Location, const FQuat& Rotation,
 		const FVector* Scale, const FVector* LinearVelocity, const FVector* AngularVelocity, const bool* bSleeping, const bool* bSimulatingPhysics) override
 	{
-		Received.Add({ Replicated, ServerFrame });
+		Received.Add({ Replicated, ServerFrame, Channel });
 		return bClaims;
 	}
 
 	int32 CountReceived(const UObject* Replicated, int32 ServerFrame) const
 	{
-		return Algo::CountIf(Received, [Replicated, ServerFrame](const TPair<const UObject*, int32>& Entry) { return Entry.Key == Replicated && Entry.Value == ServerFrame; });
+		return Algo::CountIf(Received, [Replicated, ServerFrame](const FReceivedMovement& Entry) { return Entry.Replicated == Replicated && Entry.ServerFrame == ServerFrame; });
 	}
 
 	int32 CountReceived(const UObject* Replicated) const
 	{
-		return Algo::CountIf(Received, [Replicated](const TPair<const UObject*, int32>& Entry) { return Entry.Key == Replicated; });
+		return Algo::CountIf(Received, [Replicated](const FReceivedMovement& Entry) { return Entry.Replicated == Replicated; });
 	}
 
 	int32 CurrentFrame = INDEX_NONE;
 	bool bClaims = false;
-	TArray<TPair<const UObject*, int32>> Received;
+	TArray<FReceivedMovement> Received;
 };
 
 /** Sets a bool cvar above the priority CadenceSceneGraph mirrors cadence.Enable at, and unsets it on destruction. */
@@ -468,6 +477,45 @@ void FEntityReplication_ServerFrameStamp::Define()
 
 		const FTransform ClaimedLocal = ClientChild.TransformComponent->GetLocalFTransform();
 		TestTrue(FString::Printf(TEXT("Client: the claimed update leaves the child at the local transform it had, scale included (expected %s, actual %s)"), *ChildLocal.ToString(), *ClaimedLocal.ToString()), ClaimedLocal.Equals(ChildLocal));
+	});
+
+	It("Keeps the local transform when the handler claims a payload copy under a moved parent", [this]()
+	{
+		ServerHandler.CurrentFrame = TestFrame;
+		StampCVar->Set(true);
+
+		FTestEntity ServerParent = CreateServerEntity();
+		FTestEntity ServerChild = CreateServerChild(ServerParent, FTransform(FVector(100.0, 0.0, 0.0)));
+		TestWorld->TickAll();
+
+		FTestEntity ClientParent = FindClientEntity(ServerParent);
+		FTestEntity ClientChild = FindClientEntity(ServerChild);
+		ENTITY_TEST_NOT_NULL(TEXT("Client parent transform component exists"), ClientParent.TransformComponent);
+		ENTITY_TEST_NOT_NULL(TEXT("Client child transform component exists"), ClientChild.TransformComponent);
+
+		// Read ahead of the parent's move:
+		// a getter re-evaluates a pending parent change, which the payload's listener never does.
+		const FTransform ChildLocal = ClientChild.TransformComponent->GetLocalFTransform();
+		ENTITY_TEST_TRUE(TEXT("Client: the child starts at its replicated local transform"), ChildLocal.Equals(FTransform(FVector(100.0, 0.0, 0.0))));
+		// Another value than the child holds, so a copy applied despite the claim would show.
+		const FVTransform PayloadCopy = VerseSpatialMath::CreateFromFTransform(FTransform(FVector(300.0, 0.0, 0.0)));
+
+		// The parent moves, and the child's global transform waits for the next transform pass.
+		const FTransform ParentMove(FVector(0.0, 500.0, 0.0));
+		ClientParent.TransformComponent->SetLocalFTransform(ParentMove);
+
+		// The payload hands its copy over by value, so a claim leaves nothing to restore.
+		// Its frame is one no Iris delivery carried, so the handler's count under it is this copy alone.
+		ENTITY_TEST_EQUAL(TEXT("Client: nothing reached the handler under the copy's frame before it"),
+			ClientHandler.CountReceived(ClientChild.TransformComponent, OtherTestFrame), 0);
+		ClientHandler.bClaims = true;
+		ClientChild.TransformComponent->ReceiveReplicatedLocalTransform(OtherTestFrame, PayloadCopy);
+		ClientHandler.bClaims = false;
+		ENTITY_TEST_EQUAL(TEXT("Client: the handler received the payload copy"), ClientHandler.CountReceived(ClientChild.TransformComponent, OtherTestFrame), 1);
+		ENTITY_TEST_TRUE(TEXT("Client: the claimed copy leaves the child's local transform alone"), IsAt(ClientChild, ChildLocal));
+
+		TestWorld->TickAll();
+		ENTITY_TEST_TRUE(TEXT("Client: the child follows its parent"), ClientChild.TransformComponent->GetGlobalFTransform().Equals(ChildLocal * ParentMove));
 	});
 }
 

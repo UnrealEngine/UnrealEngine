@@ -21,7 +21,12 @@ class FVerseEventCallbackList : public TSparseArray<TTuple<TWeakPtr<FContentScop
 {
 public:
 	int64 AddCallback(TVerseFunction<void(FVerseValue const&)> Callback);
-	void Signal(FVerseValue const& Arguments);
+	/**
+	 * Runs every callback.
+	 * Node is the Predicts node the event belongs to, the server's once the server registered it:
+	 * a <predicts> callback's run there is bracketed (verse::FScopedServerPredictsContext).
+	 */
+	void Signal(FVerseValue const& Arguments, FVersePredictsNode Node);
 
 private:
 	int32 GetNextID();

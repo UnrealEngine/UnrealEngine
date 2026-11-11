@@ -34,6 +34,11 @@ TestPredictsManagedObjects<public> := module:
         SetYTo3<public><native>()<predicts>:void
         var Y<public><predicts><native>:int = 45
 
+        # fields that are no <predicts> vars: native code can still send one with the payload once it
+        # registered it (see RegisterNativeField)
+        var Plain<public><native>:int = 0
+        var Mirror<public><native>:int = 0
+
     func_listener_test_class<public><native> := class:
         Event<public><predicts><native>:subscribable_event_intrnl(int) = subscribable_event_intrnl(int){}
         FireCount<public><native>()<transacts>:int
@@ -53,6 +58,17 @@ TestPredictsManagedObjects<public> := module:
     DeliverIrisRetireNotifications<public><native>()<transacts>:void
     DeferClientIrisReplicaChanges<public><native>(Defer:logic)<transacts>:void
     ApplyDeferredClientIrisReplicaChanges<public><native>()<transacts>:void
+
+    # registers `FieldName` of `Obj`'s class with IVersePredictsModule::RegisterNativeReplicatedField,
+    # and answers whether the module then finds a field under that name
+    RegisterNativeField<public><native>(Obj:any, FieldName:string)<transacts>:logic
+    # whether `Obj` is a root of the server's reachability walk through a native field
+    IsNativeFieldRoot<public><native>(Obj:any)<transacts>:logic
+    # from now on a client claims every received `FieldName` and copies its value into the receiving
+    # object's `MirrorName` field, so the stock write leaves `FieldName` alone
+    ClientClaimFieldInto<public><native>(FieldName:string, MirrorName:string)<transacts>:void
+    ClientStopClaiming<public><native>()<transacts>:void
+    ClientClaimedCount<public><native>()<transacts>:int
 
     ClientPretendManagedObjectsHaventReplicatedYet<public><native>(Pretend:logic)<transacts>:void
     ClientPretendManagedClassIsLoading<public><native>(Loading:logic)<transacts>:void
@@ -93,6 +109,8 @@ TestPredictsNativeStruct<public> := module:
 
     native_predicts_struct_holder<public><native> := class:
         var S<public><predicts><native>:native_predicts_struct = native_predicts_struct{}
+        # a field that is no <predicts> var, which the native field tests register and mark by hand
+        var PlainS<public><native>:native_predicts_struct = native_predicts_struct{}
 
 TestPredictsClientErrorReport<public> := module:
     ResetClientErrorReport<public><native>()<transacts>:void

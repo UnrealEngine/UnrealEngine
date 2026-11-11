@@ -10,6 +10,7 @@
 #include "EntityStats.h"
 #include "ExecutionEngine.h"
 #include "TickEvents.h"
+#include "TransformEntityComponent.h"
 #include "VerseExecution.h"
 
 #include "Iris/ReplicationSystem/Filtering/NetObjectFilterDefinitions.h"
@@ -61,6 +62,7 @@ void FEntityModule::StartupModule()
 	UE::Net::FNetObjectFactoryRegistry::RegisterFactory(UNetComponentFactory::StaticClass(), UNetComponentFactory::GetFactoryName());
 	UE::Net::FNetObjectFactoryRegistry::RegisterFactory(UNetEntityFactory::StaticClass(), UNetEntityFactory::GetFactoryName());
 	RegisterPredictsTypes();
+	verse::transform_component::RegisterPredictsTransformReplication();
 
 	RepSysCreatedHandle   = UE::Net::FReplicationSystemFactory::GetReplicationSystemCreatedDelegate().AddRaw(this, &FEntityModule::OnReplicationSystemCreated);
 	RepSysDestroyedHandle = UE::Net::FReplicationSystemFactory::GetReplicationSystemDestroyedDelegate().AddRaw(this, &FEntityModule::OnReplicationSystemDestroyed);
@@ -88,6 +90,7 @@ void FEntityModule::StartupModule()
 
 void FEntityModule::ShutdownModule()
 {
+	verse::transform_component::UnregisterPredictsTransformReplication();
 	UE::Net::FReplicationSystemFactory::GetReplicationSystemCreatedDelegate().Remove(RepSysCreatedHandle);
 	UE::Net::FReplicationSystemFactory::GetReplicationSystemDestroyedDelegate().Remove(RepSysDestroyedHandle);
 	RepSysCreatedHandle.Reset();

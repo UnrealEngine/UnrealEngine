@@ -287,13 +287,17 @@ void ACadenceTestPawn::MulticastReceiveProxyState_Implementation(FVector Locatio
 void ACadenceTestPawn::ConsumeServerState(const FVector& Location, const FQuat& Rotation, int32 ServerFrame, const TArray<uint8>& Opaque)
 {
 	UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(GetWorld());
-	if (StateCache == nullptr || !StateCache->TryConsumeAuthoritativeState(this, ServerFrame, Location, Rotation, nullptr, nullptr, nullptr, nullptr))
+	/** A declined state is dropped here, as the owner-state push drops one, so it is received through that path. */
+	if (StateCache == nullptr || !StateCache->ReceiveOwnerState(this, Location, Rotation, GetActorScale3D(), ServerFrame))
 	{
 		return;
 	}
 	/** The same slot as the summary, so a rewind restores position, rotation, stick and velocity from one instant. */
+	/** Claimed covers an older state dropped as well, so the bytes follow only the summary that landed in the slot. */
 	uint64 LocalFrame = 0;
-	if (!Opaque.IsEmpty() && StateCache->MapServerFrameToLocal(ServerFrame, LocalFrame))
+	FCadenceAuthoritativeSlot Slot;
+	if (!Opaque.IsEmpty() && StateCache->MapServerFrameToLocal(ServerFrame, LocalFrame) && StateCache->ReadAuthoritativeSlot(this, LocalFrame, Slot)
+		&& Slot.bSummaryAuthoritative && Slot.AuthoritativeStamp == ServerFrame)
 	{
 		StateCache->TryConsumeAuthoritativeOpaqueState(this, LocalFrame, Opaque);
 	}

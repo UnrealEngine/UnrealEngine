@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VerseEvent.h"
+#include "VersePredictsContext.h"
 #include "VerseStm.h"
 #include "VerseTask.h"
 #include "VerseVM/VVMContentScope.h"
@@ -68,7 +69,7 @@ void FVerseEventCallbackList::GetShuffledKeys(TArray<int32>& Keys) const
 	}
 }
 
-void FVerseEventCallbackList::Signal(FVerseValue const& Arguments)
+void FVerseEventCallbackList::Signal(FVerseValue const& Arguments, FVersePredictsNode Node)
 {
 	const FExecutionContext& ExecContext = FExecutionContext::GetActiveContext();
 
@@ -83,6 +84,10 @@ void FVerseEventCallbackList::Signal(FVerseValue const& Arguments)
 			{
 				TVerseFunction<void(FVerseValue const&)> Callback = (*this)[Key].template Get<1>();
 				FContentScopeGuard ContentScopeGuard({ Scope.ToSharedRef() });
+				// The server's run of a <predicts> handler is bracketed,
+				// as execution_listenable brackets a tick handler's,
+				// so a transform written inside it travels with the frame's <predicts> payload (transform_component).
+				FScopedServerPredictsContext ServerPredictsContext(Node.IsServer() && Callback.CanBeCalledFromPredicts());
 				FDecidesContext::Transact([this, &Callback, &ExecContext, &Arguments](FDecidesContext) -> TOptional<int>
 					{
 						Callback(ExecContext, Arguments);
@@ -237,9 +242,9 @@ void event::UnsubscribeInternal(TNonNullPtr<event_subscription> Subscription)
 
 void event::Signal(FVerseValue const& Arguments)
 {
+	FVersePredictsNode Node;
 	{
 		IVersePredictsModule& Predicts{VersePredicts()};
-		FVersePredictsNode Node;
 		const FVersePredictsID Context{Predicts.ObjectIdOf(this, &Node)};
 
 		if (Node.IsClient() && Context.IsValid())
@@ -283,7 +288,10 @@ void event::Signal(FVerseValue const& Arguments)
 
 	if (SubscribedCallbacks.Num() > 0)
 	{
-		SubscribedCallbacks.Signal(Arguments);
+		// Resolved again: an awaiter resumed above may have made the first <predicts> subscription,
+		// which registers this event with Predicts.
+		VersePredicts().ObjectIdOf(this, &Node);
+		SubscribedCallbacks.Signal(Arguments, Node);
 	}
 }
 

@@ -2,6 +2,7 @@
 
 #include "CadenceTestWorlds.h"
 
+#include "Cadence/CadenceReports.h"
 #include "Cadence/CadenceStateCacheSubsystem.h"
 #include "Cadence/CadenceSubsystem.h"
 #include "Components/SceneComponent.h"
@@ -66,6 +67,7 @@ BEGIN_DEFINE_SPEC(FCadenceSharedSlotSpec, "Cadence.Tests.VariableFrame.SharedSlo
 	TWeakObjectPtr<AActor> ActorB;
 	TMap<uint64, FVector> SlotsA;
 	TMap<uint64, FVector> SlotsB;
+	TArray<FCadenceCorrectionReport> Reports;
 	const FVector Velocity = FVector(600.0, 0.0, 0.0);
 
 	/** Independent frame times, Cadence engaged, two client-only tracked actors moving along X, 30 recorded slots. */
@@ -78,6 +80,18 @@ BEGIN_DEFINE_SPEC(FCadenceSharedSlotSpec, "Cadence.Tests.VariableFrame.SharedSlo
 
 	/** One on-path server state per object at Slot, consumed and replayed, so each source has a previous state and a velocity. */
 	bool Prime(uint64 Slot);
+
+	/**
+	 * Reports on and both movers primed, then an on-path server state for A at a recent slot.
+	 * False (with an error) when any of that fails.
+	 */
+	bool SetUpWithStateForA(uint64& OutSlot, UE::Cadence::Tests::Private::SharedSlotSpec::FServerState& OutStateA);
+
+	/**
+	 * The position X the slot holds for A.
+	 * False (with an error) when it holds nothing.
+	 */
+	bool ReadSlotPositionXForA(uint64 Slot, double& OutX);
 
 	/** How far each actor is from where its own path puts it after one more frame; logged with Label. */
 	void MeasureOffPath(const TCHAR* Label, const FVector& BeforeA, const FVector& BeforeB, double& OutOffA, double& OutOffB);
@@ -204,6 +218,32 @@ bool FCadenceSharedSlotSpec::Prime(uint64 Slot)
 	return true;
 }
 
+bool FCadenceSharedSlotSpec::SetUpWithStateForA(uint64& OutSlot, UE::Cadence::Tests::Private::SharedSlotSpec::FServerState& OutStateA)
+{
+	const TPair<const TCHAR*, int32> CVars[] =
+	{
+		{ TEXT("cadence.VariableFrame.AlignEveryAuthoritativeSlot"), 1 }, { TEXT("cadence.VariableFrame.SkipResimWithinCm"), 0 }, { TEXT("cadence.Debug.Reports"), 1 }
+	};
+	if (!SetUpMoving(CVars) || !Prime(UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World) - 5))
+	{
+		return false;
+	}
+	OutSlot = UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World) - 2;
+	return MakeServerState(SlotsA, OutSlot, 0.5, OutStateA);
+}
+
+bool FCadenceSharedSlotSpec::ReadSlotPositionXForA(uint64 Slot, double& OutX)
+{
+	FCadenceSourceState Landed;
+	if (!StateCache->ReadCapturedState(ActorA.Get(), Slot, Landed))
+	{
+		AddError(TEXT("No captured state at the slot"));
+		return false;
+	}
+	OutX = Landed.Summary.X.X;
+	return true;
+}
+
 void FCadenceSharedSlotSpec::MeasureOffPath(const TCHAR* Label, const FVector& BeforeA, const FVector& BeforeB, double& OutOffA, double& OutOffB)
 {
 	const double Dt = Fixture.ClientContext.World->GetDeltaSeconds();
@@ -234,6 +274,7 @@ void FCadenceSharedSlotSpec::ReleaseActors()
 	StateCache = nullptr;
 	SlotsA.Reset();
 	SlotsB.Reset();
+	Reports.Reset();
 }
 
 void FCadenceSharedSlotSpec::Define()
@@ -271,6 +312,150 @@ void FCadenceSharedSlotSpec::Define()
 		double OffB = 0.0;
 		MeasureOffPath(TEXT("case=OneSlot"), BeforeA, BeforeB, OffA, OffB);
 		/** The tick-function step moves both over the last consumed gap, so the older state stays short: measured, not asserted. */
+	});
+
+	It(TEXT("an older write behind a newer one in the same slot"), [this]()
+	{
+		const TPair<const TCHAR*, int32> CVars[] = { { TEXT("cadence.VariableFrame.AlignEveryAuthoritativeSlot"), 1 }, { TEXT("cadence.VariableFrame.SkipResimWithinCm"), 0 }, { TEXT("cadence.Debug.Reports"), 1 } };
+		if (!SetUpMoving(CVars) || !Prime(UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World) - 5))
+		{
+			return;
+		}
+		const uint64 Slot = UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World) - 2;
+		FServerState Newer;
+		FServerState Older;
+		/** Both from the frame before the slot, the newer just before it and the older early in it, so both map onto the slot. */
+		if (!MakeServerState(SlotsA, Slot, 0.1, Newer) || !MakeServerState(SlotsA, Slot, 0.9, Older))
+		{
+			return;
+		}
+		if (!TestTrue(TEXT("The newer write carries the newer stamp"), Newer.ServerFrame > Older.ServerFrame))
+		{
+			return;
+		}
+		const FDelegateHandle Handle = UE::Cadence::Reports::OnCorrection().AddLambda([this](const FCadenceCorrectionReport& Report) { Reports.Add(Report); });
+		StateCache->TryConsumeAuthoritativeState(ActorA.Get(), Newer.ServerFrame, Newer.Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+		/** The older write arrives second, 500 cm off its own path: a state the compare cannot take for a repeat. */
+		StateCache->TryConsumeAuthoritativeState(ActorA.Get(), Older.ServerFrame, Older.Location + FVector(500.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+		UE::Cadence::Reports::OnCorrection().Remove(Handle);
+		if (Reports.Num() != 2)
+		{
+			AddError(FString::Printf(TEXT("Expected two correction reports, got %d"), Reports.Num()));
+			return;
+		}
+		TestTrue(TEXT("The newer write landed"), Reports[0].Dropped == ECadenceDroppedArrival::None && Reports[0].ServerFrame == Newer.ServerFrame);
+		TestTrue(TEXT("The older write is dropped as older"), Reports[1].Dropped == ECadenceDroppedArrival::Older);
+		TestEqual(TEXT("The dropped frame"), Reports[1].ServerFrame, Older.ServerFrame);
+		FCadenceSourceState Landed;
+		if (!StateCache->ReadCapturedState(ActorA.Get(), Slot, Landed))
+		{
+			AddError(TEXT("No captured state at the slot"));
+			return;
+		}
+		TestEqual(TEXT("The slot keeps the newer write's position X (cm)"), Landed.Summary.X.X, Newer.Location.X, 0.01);
+		TArray<UObject*> Authoritative;
+		TArray<int64> Stamps;
+		StateCache->GetAuthoritativeObjectsAtFrame(Slot, Authoritative, &Stamps);
+		const int32 Index = Authoritative.IndexOfByKey(ActorA.Get());
+		TestTrue(TEXT("The slot keeps the newer write's stamp"), Index != INDEX_NONE && Stamps.IsValidIndex(Index) && Stamps[Index] == Newer.ServerFrame);
+		Fixture.Tick(1);
+	});
+
+	It(TEXT("a payload copy behind replication in one slot"), [this]()
+	{
+		uint64 Slot = 0;
+		FServerState State;
+		if (!SetUpWithStateForA(Slot, State))
+		{
+			return;
+		}
+		const FDelegateHandle Handle = UE::Cadence::Reports::OnCorrection().AddLambda([this](const FCadenceCorrectionReport& Report) { Reports.Add(Report); });
+		StateCache->TryConsumeAuthoritativeState(ActorA.Get(), State.ServerFrame, State.Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+		/** The payload's copy of the same frame arrives second, 500 cm off: a state the compare cannot take for a repeat. */
+		StateCache->TryConsumeAuthoritativeState(ActorA.Get(), State.ServerFrame, State.Location + FVector(500.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr,
+			IReplicatedMovementHandler::EChannel::Payload);
+		UE::Cadence::Reports::OnCorrection().Remove(Handle);
+		if (Reports.Num() != 2)
+		{
+			AddError(FString::Printf(TEXT("Expected two correction reports, got %d"), Reports.Num()));
+			return;
+		}
+		TestTrue(TEXT("Replication's copy landed"), Reports[0].Dropped == ECadenceDroppedArrival::None && Reports[0].ServerFrame == State.ServerFrame);
+		TestTrue(TEXT("The payload's copy of the frame is dropped as older"),
+			Reports[1].Dropped == ECadenceDroppedArrival::Older && Reports[1].ServerFrame == State.ServerFrame);
+		double SlotX = 0.0;
+		if (!ReadSlotPositionXForA(Slot, SlotX))
+		{
+			return;
+		}
+		TestEqual(TEXT("The slot keeps replication's position X (cm)"), SlotX, State.Location.X, 0.01);
+		Fixture.Tick(1);
+	});
+
+	It(TEXT("a second replication state under one stamp"), [this]()
+	{
+		uint64 Slot = 0;
+		FServerState State;
+		if (!SetUpWithStateForA(Slot, State))
+		{
+			return;
+		}
+		const FDelegateHandle Handle = UE::Cadence::Reports::OnCorrection().AddLambda([this](const FCadenceCorrectionReport& Report) { Reports.Add(Report); });
+		StateCache->TryConsumeAuthoritativeState(ActorA.Get(), State.ServerFrame, State.Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+		/**
+		 * Two writes of one Cadence frame reach a client as two replication updates under one stamp
+		 * when the server runs more engine frames than Cadence frames.
+		 */
+		StateCache->TryConsumeAuthoritativeState(ActorA.Get(), State.ServerFrame, State.Location + FVector(500.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+		UE::Cadence::Reports::OnCorrection().Remove(Handle);
+		if (Reports.Num() != 2)
+		{
+			AddError(FString::Printf(TEXT("Expected two correction reports, got %d"), Reports.Num()));
+			return;
+		}
+		TestTrue(TEXT("The first state landed"), Reports[0].Dropped == ECadenceDroppedArrival::None && Reports[0].ServerFrame == State.ServerFrame);
+		TestTrue(TEXT("The second state of the frame lands as well"), Reports[1].Dropped == ECadenceDroppedArrival::None && Reports[1].ServerFrame == State.ServerFrame);
+		double SlotX = 0.0;
+		if (!ReadSlotPositionXForA(Slot, SlotX))
+		{
+			return;
+		}
+		TestEqual(TEXT("The slot holds the second state's position X (cm)"), SlotX, State.Location.X + 500.0, 0.01);
+		Fixture.Tick(1);
+	});
+
+	It(TEXT("a payload copy behind a replication repeat"), [this]()
+	{
+		uint64 Slot = 0;
+		FServerState State;
+		if (!SetUpWithStateForA(Slot, State))
+		{
+			return;
+		}
+		const FDelegateHandle Handle = UE::Cadence::Reports::OnCorrection().AddLambda([this](const FCadenceCorrectionReport& Report) { Reports.Add(Report); });
+		StateCache->TryConsumeAuthoritativeState(ActorA.Get(), State.ServerFrame, State.Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr,
+			IReplicatedMovementHandler::EChannel::Payload);
+		/** Replication repeats what the payload landed, which makes the frame replication's. */
+		StateCache->TryConsumeAuthoritativeState(ActorA.Get(), State.ServerFrame, State.Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+		StateCache->TryConsumeAuthoritativeState(ActorA.Get(), State.ServerFrame, State.Location + FVector(500.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr,
+			IReplicatedMovementHandler::EChannel::Payload);
+		UE::Cadence::Reports::OnCorrection().Remove(Handle);
+		if (Reports.Num() != 3)
+		{
+			AddError(FString::Printf(TEXT("Expected three correction reports, got %d"), Reports.Num()));
+			return;
+		}
+		TestTrue(TEXT("The payload's copy landed"), Reports[0].Dropped == ECadenceDroppedArrival::None && Reports[0].ServerFrame == State.ServerFrame);
+		TestTrue(TEXT("Replication's copy of the same state is a repeat"), Reports[1].Dropped == ECadenceDroppedArrival::Repeat);
+		TestTrue(TEXT("A later payload copy of the frame is dropped as older"),
+			Reports[2].Dropped == ECadenceDroppedArrival::Older && Reports[2].ServerFrame == State.ServerFrame);
+		double SlotX = 0.0;
+		if (!ReadSlotPositionXForA(Slot, SlotX))
+		{
+			return;
+		}
+		TestEqual(TEXT("The slot keeps the state both channels carried, position X (cm)"), SlotX, State.Location.X, 0.01);
+		Fixture.Tick(1);
 	});
 
 	for (const int32 EverySlot : { 0, 1 })

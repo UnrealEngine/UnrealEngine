@@ -99,6 +99,8 @@ public:
     // Client: set on the object such an identity resolves to, which outlives every handle.
     int32 StableIndex{INDEX_NONE};
     verse::TPtr<int64> Y;
+    verse::TPtr<int64> Plain;
+    verse::TPtr<int64> Mirror;
 };
 
 class predicted_bool_test_class : public UObject
@@ -167,6 +169,7 @@ class native_predicts_struct_holder : public UObject
 
 public:
     TPtr<native_predicts_struct> S;
+    TPtr<native_predicts_struct> PlainS;
 };
 
 }

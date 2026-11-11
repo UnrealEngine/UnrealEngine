@@ -7,6 +7,16 @@
 class UObject;
 class UWorld;
 
+/**
+ * Why the state cache dropped an authoritative state before judging it (FCadenceCorrectionReport::Dropped).
+ * Repeat: the slot already held this write under the same stamp,
+ * Iris after the <predicts> payload carried it or the reverse.
+ * Older: the object already holds a newer server frame,
+ * so a copy that arrived late, through a stalled payload say, changes nothing.
+ * A payload copy of the frame replication already delivered is late the same way, whatever state it carries.
+ */
+enum class ECadenceDroppedArrival : uint8 { None, Repeat, Older };
+
 /** One authoritative state a client compared with its prediction (cadence.Debug.Reports). */
 struct FCadenceCorrectionReport
 {
@@ -27,6 +37,8 @@ struct FCadenceCorrectionReport
 	bool bAboveThreshold = false;
 	/** The authoritative state was the source's last real state assumed to have held, applied at the head once its change went unconfirmed; nothing arrived. */
 	bool bAssumed = false;
+	/** Dropped before the compare, for the reason named: the errors are 0 and nothing was judged. */
+	ECadenceDroppedArrival Dropped = ECadenceDroppedArrival::None;
 };
 
 /** How far one game-thread resim moved a tracked object's head pose, from before the rewind to after the replay. */

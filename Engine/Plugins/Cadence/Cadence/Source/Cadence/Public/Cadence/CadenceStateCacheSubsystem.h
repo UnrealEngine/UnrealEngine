@@ -74,6 +74,40 @@ struct FCadenceSourceState
 	TArray<uint8> Opaque;
 };
 
+/** Where a state the cache holds for an object came from. */
+enum class ECadenceProvenance : uint8
+{
+	/** The client's own prediction. */
+	Predicted,
+	/**
+	 * The source's last real state, assumed to have held once its change went unconfirmed,
+	 * until a real state for an older slot clears it.
+	 */
+	Assumed,
+	/**
+	 * Received through the object's own replication:
+	 * applied by its caller when the cache declines it, and the last word on a frame.
+	 */
+	Replication,
+	/**
+	 * Received beside replication, through the <predicts> payload:
+	 * applied by its caller too, and behind replication's copy of a frame.
+	 */
+	Payload,
+	/**
+	 * Received through Cadence's own push, the owner's per-frame state or an entity keyframe:
+	 * dropped by its caller when the cache declines it.
+	 */
+	StatePush
+};
+
+/** The newest server frame an object holds, with the provenance of its state. */
+struct FCadenceReceivedFrame
+{
+	int32 ServerFrame = INDEX_NONE;
+	ECadenceProvenance Provenance = ECadenceProvenance::Predicted;
+};
+
 /** Drained GAME-THREAD resim request: the earliest frame at which a tracked object (actor or entity) diverged; the state to rewind to lives in its ring slot (authoritative once the server's state landed there); held weakly (drain happens later than queue, object can be destroyed in between). */
 struct FCadenceGTResimTarget
 {
@@ -414,13 +448,17 @@ public:
 	 * Only a divergence above threshold also queues a GT resim.
 	 * Returns TRUE so the caller keeps local state.
 	 * FALSE when disabled, not tracked, unstamped or nothing cached, so the stock apply runs.
+	 * TRUE all the same for a payload copy older than a frame the object already holds, dropped.
 	 * FALSE also for a source nothing in the replay writes (ICadenceStateSource::HasPredictedWriteSince_GameThread
 	 * false over the ring): the server's state is recorded for replays and the stock apply moves the object at head.
 	 * Location/Rotation/Scale in the source's own space,
 	 * null pointers for fields the channel does not carry, AngularVelocity in radians/s; GT.
+	 * Channel is how the state arrived:
+	 * a payload copy of a frame replication already delivered is dropped as an older arrival is.
 	 */
 	CADENCE_API bool TryConsumeAuthoritativeState(const UObject* Object, int32 ServerFrame, const FVector& Location, const FQuat& Rotation,
-		const FVector* Scale, const FVector* LinearVelocity, const FVector* AngularVelocity, const bool* bSleeping);
+		const FVector* Scale, const FVector* LinearVelocity, const FVector* AngularVelocity, const bool* bSleeping,
+		IReplicatedMovementHandler::EChannel Channel = IReplicatedMovementHandler::EChannel::Replication);
 
 	/** Client receive of a tracked source's authoritative opaque state at LocalFrame (state a source caches beyond the summary, such as Verse <predicts> vars): compared with the cached prediction through the source, written into the slot and marked authoritative, and a divergence queues a GT resim. Returns FALSE when state replication or the game-thread resim is off, the object is not tracked or nothing is cached at that frame, so the caller applies the state itself. GT. */
 	CADENCE_API bool TryConsumeAuthoritativeOpaqueState(const UObject* Object, uint64 LocalFrame, TConstArrayView<uint8> Bytes);
@@ -485,8 +523,13 @@ public:
 	/** Puts Objects back on their prediction at Frame: what a server summary replaced, else the slot's state. GT. */
 	CADENCE_API void RestorePredictedAtFrame(uint64 Frame, TConstArrayView<UObject*> Objects);
 
-	/** Client receive for the Cadence state push (an autonomous actor's owner, or a tracked entity's keyframe), in the source's own space; same path as TryConsumeAuthoritativeState, and a state it declines is dropped. */
-	CADENCE_API void ReceiveOwnerState(UObject* Object, const FVector& X, const FQuat& R, const FVector& S, int32 ServerFrame);
+	/**
+	 * Client receive for the Cadence state push (an autonomous actor's owner,
+	 * or a tracked entity's keyframe), in the source's own space.
+	 * Same path as TryConsumeAuthoritativeState, and a state it declines is dropped.
+	 * Whether the state was claimed.
+	 */
+	CADENCE_API bool ReceiveOwnerState(UObject* Object, const FVector& X, const FQuat& R, const FVector& S, int32 ServerFrame);
 
 	/** Server: read every valid, unattached tracked object's current state, in each source's own space, for the per-frame state push (ServerPushOwnerStates); sampled at the same frame point as the client capture, so directly comparable. */
 	CADENCE_API void ReadTrackedStates(TArray<FCadenceTrackedState>& OutStates) const;
@@ -571,10 +614,15 @@ private:
 	{
 		uint64 Frame = TNumericLimits<uint64>::Max();
 		FCadenceSourceState State;
-		bool bAuthoritative = false;
 
-		/** The opaque blob is the server's (TryConsumeAuthoritativeOpaqueState), so a replay restores it instead of recapturing it. */
-		bool bOpaqueAuthoritative = false;
+		/** Where the summary came from: the client's prediction until a server state stomps it, received or assumed. */
+		ECadenceProvenance SummaryProvenance = ECadenceProvenance::Predicted;
+
+		/**
+		 * The same for the opaque blob.
+		 * Once it is the server's (TryConsumeAuthoritativeOpaqueState), a replay restores it instead of recapturing it.
+		 */
+		ECadenceProvenance OpaqueProvenance = ECadenceProvenance::Predicted;
 
 		/** The prediction an authoritative summary replaced, for the compare after alignment; unset without one. */
 		TOptional<FCadenceBodyState> PredictedSummary;
@@ -588,12 +636,12 @@ private:
 		/** The stamp of the server state this slot holds for the source, the last consumed; INDEX_NONE while it holds prediction only. */
 		int64 AuthoritativeStamp = INDEX_NONE;
 
-		/** The authoritative state is the source's last real state assumed to have held, not a received one; a real state for an older slot clears it. */
-		bool bAssumed = false;
-
-		/** The channels the assumption stands in for; a real state of one channel clears that channel alone. */
-		bool bAssumedSummary = false;
-		bool bAssumedOpaque = false;
+		/**
+		 * The server frame the received summary arrived under, as the wire carried it: the write's order.
+		 * AuthoritativeStamp is its place on the local timeline and follows an offset move (ShiftFrameStamps).
+		 * This does not.
+		 */
+		int32 SummaryServerFrame = INDEX_NONE;
 	};
 
 	/** Per source: one slot per capture point, indexed by the point's ordinal; a slot is that point's when its Frame is the point's capture frame. */
@@ -682,7 +730,10 @@ private:
 	const FStateFrameEntry* FindPlaybackSlot(FSourceRing& Ring, uint64 Frame) const;
 
 	/** A slot a server state landed in: received, not the last real state an assumption copied in (StompAssumed). */
-	static bool IsLandedSlot(const FStateFrameEntry& Slot) { return Slot.bAuthoritative && !Slot.bAssumedSummary; }
+	static bool IsLandedSlot(const FStateFrameEntry& Slot)
+	{
+		return Slot.SummaryProvenance != ECadenceProvenance::Predicted && Slot.SummaryProvenance != ECadenceProvenance::Assumed;
+	}
 
 	/**
 	 * Whether a replay plays Reg's source back from its landed history instead of recomputing it:
@@ -690,10 +741,20 @@ private:
 	 */
 	bool IsPlayedBack(const FRegisteredSource& Reg) const;
 
-	/** Stomp Frame's slot with an authoritative summary and mark it authoritative, PRESERVING the opaque blob: corrections carry only the transform, and erasing the blob would rewind to the corrected transform with DEFAULT internal state. */
-	void WriteSlotSummaryOnly(FSourceRing& Ring, uint64 Frame, const FCadenceBodyState& Summary);
+	/** Stomp Frame's slot with an authoritative summary and record its Provenance, PRESERVING the opaque blob: corrections carry only the transform, and erasing the blob would rewind to the corrected transform with DEFAULT internal state. */
+	void WriteSlotSummaryOnly(FSourceRing& Ring, uint64 Frame, const FCadenceBodyState& Summary, ECadenceProvenance Provenance);
 	/** WriteSlotSummaryOnly with Frame's ordinal already resolved; the slot written, or null when the ordinal is gone. */
-	FStateFrameEntry* WriteSlotSummaryOnlyAtOrdinal(FSourceRing& Ring, int64 Ordinal, uint64 Frame, const FCadenceBodyState& Summary);
+	FStateFrameEntry* WriteSlotSummaryOnlyAtOrdinal(FSourceRing& Ring, int64 Ordinal, uint64 Frame, const FCadenceBodyState& Summary, ECadenceProvenance Provenance);
+
+	/**
+	 * TryConsumeAuthoritativeState's body.
+	 * Provenance says how the state reached the cache: replication, the payload or Cadence's own push.
+	 * A declined one still reaches the object unless Cadence pushed it,
+	 * which decides whether its frame counts as received.
+	 * Replication's copy of a frame stands over the payload's.
+	 */
+	bool ConsumeAuthoritativeState(const UObject* Object, int32 ServerFrame, const FVector& Location, const FQuat& Rotation,
+		const FVector* Scale, const FVector* LinearVelocity, const FVector* AngularVelocity, const bool* bSleeping, ECadenceProvenance Provenance);
 
 	void AddSource(int32 SourceId, const TSharedRef<ICadenceStateSource>& Source, UObject* Object);
 	void RemoveSource(int32 SourceId);
@@ -715,6 +776,17 @@ private:
 	TMap<TObjectKey<const UObject>, int32> ObjectToSourceId;
 	/** SourceId -> tracked object. */
 	TMap<int32, TWeakObjectPtr<UObject>> TrackedObjectsById;
+	/**
+	 * The newest server frame each object holds,
+	 * received through any channel, Iris or the <predicts> payload, tracked or not.
+	 * For a source nothing predicts, the frame its head holds, since only the stock path moves it.
+	 * An arrival no slot can judge is judged against it,
+	 * so a copy that arrived late never moves an object past a newer value.
+	 * It remembers how that frame arrived, replication's copy standing over the payload's.
+	 * A payload copy of a frame replication delivered is late as well.
+	 * Swept of dead objects with the frame capture, emptied when Cadence disengages.
+	 */
+	TMap<TObjectKey<const UObject>, FCadenceReceivedFrame> NewestReceivedServerFrame;
 
 	TArray<FCadenceGTResimTarget> PendingGTResims;
 	int32 NextSourceId = 1;

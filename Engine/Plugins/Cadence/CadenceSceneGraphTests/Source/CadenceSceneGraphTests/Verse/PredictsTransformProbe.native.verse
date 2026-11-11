@@ -17,6 +17,11 @@ using { /Verse.org/SpatialMath }
 # or, when told to, moves the write target through a C++ native and the Scene Graph API instead,
 # and reads the origin read target through a C++ native once a spec exposes that.
 # The exposed origin accesses come last: a client refuses them, and a refusal can end the run.
+# Told its entity is a pickup, it collects that entity
+# once the server-driven unit sibling has come forward of UnitCollectX,
+# setting Collected and hiding the entity in the same run, on the false-to-true transition alone,
+# as the island's pickups are collected,
+# and collects it the same way when its collect event is signaled, as a device or input event collects the island's.
 # The natives pick each target among the children of the probe's entity by the position it was created at,
 # so predicted code never enumerates entities,
 # and log every access with its frame and whether that frame was a resimulation.
@@ -46,6 +51,17 @@ OriginWriteX<epic_internal>:float = 250.0
 # A var set from outside the handler does not reach the client.
 OneShotWriteHeartbeat<epic_internal>:int = 90
 
+# The unit's forward position at which a pickup probe collects its entity (UnitCollectX in PredictsTransformProbe.h).
+UnitCollectX<epic_internal>:float = 500.0
+
+# The Up a collected pickup is hidden at (HiddenUp in PredictsTransformProbe.h):
+# far below anything a test reads, as the island parks its collected pickups.
+HiddenUp<epic_internal>:float = -10000.0
+
+# The yaw a collected pickup is turned to as it is hidden (HiddenYaw in PredictsTransformProbe.h):
+# a rotation the payload has to carry whole along with the translation.
+HiddenYaw<epic_internal>:float = 90.0
+
 @experimental
 @hide_in_editor
 predicts_transform_probe<native><epic_internal> := class<final_super>(component):
@@ -61,16 +77,35 @@ predicts_transform_probe<native><epic_internal> := class<final_super>(component)
     # Set on the server, Predicts carries it to the client.
     var WritesNatively<predicts>:logic = false
 
+    # Whether this probe's entity is a pickup the handler collects:
+    # once, when the unit sibling has come forward of UnitCollectX,
+    # setting Collected and hiding the entity at HiddenUp in the same run.
+    # Set on the server, Predicts carries it to the client.
+    var CollectsSelf<predicts>:logic = false
+
+    # Whether the pickup was collected:
+    # set with the hide, on the false-to-true transition, by whichever side runs the collect first.
+    var Collected<predicts>:logic = false
+
     var Cancelable<private>:?cancelable = false
+    var CollectCancelable<private>:?cancelable = false
+
+    # The event a test signals on the server from outside any tick handler to collect the pickup,
+    # as a device or input event collects the island's:
+    # its <predicts> handler sets Collected and hides the entity in one run, as the tick collect does.
+    CollectEvent<epic_internal><native>:listenable() = subscribable_event_intrnl(){}
 
     OnBeginSimulation<override>():void =
         (super:)OnBeginSimulation()
         set Cancelable = option{ TickEvents.PrePhysics.Subscribe(OnTick) }
+        set CollectCancelable = option{ CollectEvent.Subscribe(OnCollectEvent) }
 
     OnEndSimulation<override>():void =
         (super:)OnEndSimulation()
         option{ Cancelable?.Cancel() }
         set Cancelable = false
+        option{ CollectCancelable?.Cancel() }
+        set CollectCancelable = false
 
     # The specs call this on the server, right after creating the probe.
     SetMovesSelf<native_callable>(Moves:logic):void =
@@ -79,6 +114,14 @@ predicts_transform_probe<native><epic_internal> := class<final_super>(component)
     # The specs call this on the server, right after creating the probe.
     SetWritesNatively<native_callable>(Natively:logic):void =
         set WritesNatively = Natively
+
+    # The tests call this on the server, right after creating the probe.
+    SetCollectsSelf<native_callable>(Collects:logic):void =
+        set CollectsSelf = Collects
+
+    # The tests read whether the pickup was collected, on either side.
+    ReadCollected<native_callable>():logic =
+        Collected
 
     # The specs call this on the server: Target's global transform follows Origin's instead of its parent's.
     SetOriginEntity<native_callable>(Target:entity, Origin:entity):void =
@@ -89,6 +132,9 @@ predicts_transform_probe<native><epic_internal> := class<final_super>(component)
         BeginRun(DeltaTime)
         if (MovesSelf?):
             RecordAccess(4, Move(Entity, DeltaTime), DeltaTime)
+        if (CollectsSelf?, not Collected?, Unit := UnitTarget[], Unit.GetGlobalTransform().Translation.Forward >= UnitCollectX):
+            set Collected = true
+            RecordAccess(13, Hide(Entity, HiddenUp), DeltaTime)
         if (Target := ReadTarget[]):
             RecordAccess(0, Target.GetGlobalTransform().Translation.Forward, DeltaTime)
         if (Target := WriteTarget[]):
@@ -115,6 +161,13 @@ predicts_transform_probe<native><epic_internal> := class<final_super>(component)
         if (Target := OriginNativeReadTarget[]):
             RecordAccess(11, ReadGlobalX(Target), DeltaTime)
         EndRun(DeltaTime)
+
+    # The collect through the event: Collected and the hide in one run, on the false-to-true transition alone,
+    # as OnTick collects on the unit's approach.
+    OnCollectEvent()<predicts>:void =
+        if (CollectsSelf?, not Collected?):
+            set Collected = true
+            RecordAccess(13, Hide(Entity, HiddenUp), 0.0)
 
     # Moves the target forward by the delta time's share of Speed through the <predicts> setter,
     # read then written, as a mover would.
@@ -152,6 +205,16 @@ predicts_transform_probe<native><epic_internal> := class<final_super>(component)
         Target.SetGlobalTransform(transform{Translation := vector3{Forward := X, Left := 0.0, Up := 0.0}})
         X
 
+    # Hides the target at Up through the <predicts> setter, read then written,
+    # keeping its forward and left and turning it to HiddenYaw:
+    # the island's way of hiding a collected pickup, in the same run as the var write.
+    # Returns the Up asked for.
+    Hide(Target:entity, Up:float)<predicts><transacts>:float =
+        Current := Target.GetGlobalTransform()
+        Moved := transform{Translation := vector3{Forward := Current.Translation.Forward, Left := Current.Translation.Left, Up := Up}, Rotation := MakeRotationFromYawPitchRollDegrees(HiddenYaw, 0.0, 0.0), Scale := Current.Scale}
+        Target.SetGlobalTransform(Moved)
+        Up
+
     # Implemented in C++: moves the target forward by the delta time's share of the write speed through the Scene Graph API,
     # read and write both native, as a native called on behalf of <predicts> code moves it.
     # Returns the forward position asked for.
@@ -183,6 +246,9 @@ predicts_transform_probe<native><epic_internal> := class<final_super>(component)
     OriginNativeReadTarget<private><native>()<predicts><transacts><decides>:entity
     # The target the scale write grows, created by the specs that want that write.
     ScaleWriteTarget<private><native>()<predicts><transacts><decides>:entity
+    # The unit, a sibling of this probe's entity rather than a child:
+    # the server-driven mover whose approach collects the pickup.
+    UnitTarget<private><native>()<predicts><transacts><decides>:entity
 
     # Called first and last in every run, around every access:
     # a spec's way to read the world at the instant a replayed frame first runs,
@@ -193,6 +259,7 @@ predicts_transform_probe<native><epic_internal> := class<final_super>(component)
     # Target is the EPredictedTransformTarget value: 0 read, 1 write, 2 unreplicated write,
     # 3 descendant read, 4 the probe's own entity, 5 late read, 6 origin read, 7 one-shot write,
     # 8 the write to the target without a transform component, 9 the write target moved by the C++ native,
-    # 10 origin write, 11 the origin read target read by the C++ native, 12 the scale write, X then being the forward scale.
+    # 10 origin write, 11 the origin read target read by the C++ native, 12 the scale write, X then being the forward scale,
+    # 13 the probe's own entity hidden by the collect, X being the Up it was hidden at.
     # DeltaTime tells a run of the variable frame's partial step, a fraction of a frame, from a whole frame's run.
     RecordAccess<private><native>(Target:int, X:float, DeltaTime:float)<predicts><transacts>:void
