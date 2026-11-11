@@ -19,7 +19,7 @@ struct FRigUnit_UAFGetScaledDeltaTime : public FRigUnit_AnimNextBase
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	UE_API void Execute();
+	UE_API virtual void Execute() override;
 
 	// Delta time of the updating node with play rate scaling applied, or 0 when no update is running
 	UPROPERTY(EditAnywhere, DisplayName = "Scaled Delta Time", Category = "Time", meta = (Output))
