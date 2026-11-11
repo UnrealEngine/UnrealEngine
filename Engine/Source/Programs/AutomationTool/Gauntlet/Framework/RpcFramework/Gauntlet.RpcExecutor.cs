@@ -883,7 +883,7 @@ namespace Gauntlet
 			{
 				if (CurrentRelayHost != null && CurrentRelayHost.IsRunning)
 				{
-					Gauntlet.Log.Warning(KnownLogEvents.Gauntlet,
+					Gauntlet.Log.Info(
 						"RPC Executor tried to start a new listening host but one is already running on {Endpoint}",
 						BoundEndpoint != null ? BoundEndpoint.ToString() : GetListenAddressAndPort());
 					return;
