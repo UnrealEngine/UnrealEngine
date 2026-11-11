@@ -166,6 +166,11 @@ namespace EpicGames.Horde.Storage
 		public bool VerifyOutput { get; set; }
 
 		/// <summary>
+		/// If true, flushes each file's mapped writes to disk once it is complete, before reporting it (Windows only)
+		/// </summary>
+		public bool FlushOutput { get; set; }
+
+		/// <summary>
 		/// If true, outputs verbose information to the log
 		/// </summary>
 		public bool VerboseOutput { get; set; }
@@ -283,29 +288,42 @@ namespace EpicGames.Horde.Storage
 				}
 				else
 				{
-					// Process as many chunks as we can for this file
-					using MemoryMappedFile memoryMappedFile = MemoryMappedFile.CreateFromFile(stream, null, outputFile.FileEntry.Length, MemoryMappedFileAccess.ReadWrite, HandleInheritability.None, false);
-					using MemoryMappedView memoryMappedView = CreateMemoryMappedView(memoryMappedFile, outputFile);
+					// Process as many chunks as we can for this file. The view is unmapped at the end of this block, which hands
+					// its dirty pages over to the memory manager; only after that is the chunk counted as written.
+					using (MemoryMappedFile memoryMappedFile = MemoryMappedFile.CreateFromFile(stream, null, outputFile.FileEntry.Length, MemoryMappedFileAccess.ReadWrite, HandleInheritability.None, false))
+					using (MemoryMappedView memoryMappedView = CreateMemoryMappedView(memoryMappedFile, outputFile))
+					{
+						for (int chunkIdx = 0; chunkIdx < chunks.Count; chunkIdx++)
+						{
+							OutputChunk chunk = chunks[chunkIdx];
+							cancellationToken.ThrowIfCancellationRequested();
+
+							if (VerboseOutput)
+							{
+								_logger.LogInformation("Writing {File},{Offset} ({Source})", outputFile.Path, chunk.Offset, chunk.Source);
+							}
+
+							// Write this chunk
+							ReadOnlyMemory<byte> memory = chunk.Data;
+							memory.CopyTo(memoryMappedView!.GetMemory(chunk.Offset, memory.Length));
+
+							// Update the stats
+							Interlocked.Add(ref _writtenBytes, memory.Length);
+						}
+					}
 
 					for (int chunkIdx = 0; chunkIdx < chunks.Count; chunkIdx++)
 					{
-						OutputChunk chunk = chunks[chunkIdx];
-						cancellationToken.ThrowIfCancellationRequested();
-
-						if (VerboseOutput)
-						{
-							_logger.LogInformation("Writing {File},{Offset} ({Source})", outputFile.Path, chunk.Offset, chunk.Source);
-						}
-
-						// Write this chunk
-						ReadOnlyMemory<byte> memory = chunk.Data;
-						memory.CopyTo(memoryMappedView!.GetMemory(chunk.Offset, memory.Length));
-
-						// Update the stats
 						remainingChunks = outputFile.DecrementRemaining();
-						Interlocked.Add(ref _writtenBytes, memory.Length);
 					}
 				}
+			}
+
+			// Every writer unmaps its view before decrementing, so once the count reaches zero no other view of this file is
+			// mapped and all of its dirty pages are owned by the section. Flush them before the file is reported complete.
+			if (remainingChunks == 0 && outputFile.FileEntry.Length > 0 && EnableOutput && FlushOutput && OperatingSystem.IsWindows())
+			{
+				FlushOutputFile(outputFile);
 			}
 
 			// Set correct permissions on the output file
@@ -336,6 +354,29 @@ namespace EpicGames.Horde.Storage
 				Interlocked.Increment(ref _writtenFiles);
 
 				await outputFile.CompleteAsync(cancellationToken);
+			}
+		}
+
+		/// <summary>
+		/// Writes back the pending mapped writes for a fully written file. Without this, the data stays as modified pages for
+		/// the memory manager's mapped page writer, and a process that loads an extracted DLL/EXE soon after creates its image
+		/// section over a file with pending mapped writes. On Windows Server 2022 that hits a known NTFS/Memory Manager
+		/// lock-ordering deadlock which hangs the volume. Nothing is written through the view used here.
+		/// </summary>
+		void FlushOutputFile(OutputFile outputFile)
+		{
+			try
+			{
+				using FileStream stream = outputFile.OpenStream();
+				using MemoryMappedFile memoryMappedFile = MemoryMappedFile.CreateFromFile(stream, null, outputFile.FileEntry.Length, MemoryMappedFileAccess.ReadWrite, HandleInheritability.None, false);
+				using MemoryMappedView memoryMappedView = CreateMemoryMappedView(memoryMappedFile, outputFile);
+				memoryMappedView.Flush();
+			}
+			catch (Exception ex) when (ex is not OperationCanceledException)
+			{
+				// The file contents are still correct; they are just left for the memory manager to write back lazily. Logged at
+				// Information so that one failed flush doesn't turn a successful job step into Warnings.
+				_logger.LogInformation(ex, "Unable to flush {File} after extract: {Message}", outputFile.Path, ex.Message);
 			}
 		}
 

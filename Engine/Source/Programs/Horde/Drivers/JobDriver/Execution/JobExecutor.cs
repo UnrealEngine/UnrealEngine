@@ -1620,9 +1620,10 @@ namespace JobDriver.Execution
 				
 				Stopwatch timer = Stopwatch.StartNew();
 				span.SetAttribute(Prefix + "blocks", inputStorageBlocks.Count);
+				bool flushExtractedFiles = ShouldFlushExtractedFiles(step);
 				foreach (TempStorageBlockRef inputStorageBlock in inputStorageBlocks)
 				{
-					(TempStorageBlockManifest manifest, bool fetchedFromTempStorage) = await TempStorage.RetrieveBlockAsync(HordeClient, JobId, step.StepId, inputStorageBlock.NodeName, inputStorageBlock.OutputName, unrealRootDir, manifestDir, logger, cancellationToken);
+					(TempStorageBlockManifest manifest, bool fetchedFromTempStorage) = await TempStorage.RetrieveBlockAsync(HordeClient, JobId, step.StepId, inputStorageBlock.NodeName, inputStorageBlock.OutputName, unrealRootDir, manifestDir, flushExtractedFiles, logger, cancellationToken);
 					inputManifests[inputStorageBlock] = manifest;
 
 					// Track downloaded inputs for cleanup in FinalizeAsync, if enabled for this executor (not LocalExecutor).
@@ -2037,6 +2038,26 @@ namespace JobDriver.Execution
 				return FileReference.Combine(workspaceDir, "CleanupLease.sh");
 			}
 		}
+
+		/// <summary>
+		/// Whether files extracted from temp storage should be flushed to disk as they complete.
+		/// </summary>
+		bool ShouldFlushExtractedFiles(JobStepInfo step)
+			=> ShouldFlushExtractedFiles(step.EnvVars, EnvVars, HordeEnvVars.DisableExtractFlush);
+
+		/// <summary>
+		/// Setting UE_HORDE_DISABLE_EXTRACT_FLUSH=1 turns off the flush. It is looked up with the same precedence as the
+		/// environment passed to the step's child processes (step env vars, then agent type env vars, then the agent machine's
+		/// environment), and the name is matched case-insensitively, as Windows does for the child process.
+		/// </summary>
+		internal static bool ShouldFlushExtractedFiles(IReadOnlyDictionary<string, string> stepEnvVars, IReadOnlyDictionary<string, string> agentTypeEnvVars, string? machineValue)
+		{
+			string? value = FindEnvVar(stepEnvVars, HordeEnvKeys.DisableExtractFlush) ?? FindEnvVar(agentTypeEnvVars, HordeEnvKeys.DisableExtractFlush) ?? machineValue;
+			return !String.Equals(value, "1", StringComparison.Ordinal);
+		}
+
+		static string? FindEnvVar(IReadOnlyDictionary<string, string> envVars, string name)
+			=> envVars.FirstOrDefault(x => String.Equals(x.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
 
 		internal IReadOnlyDictionary<string, string> GetEnvVars()
 		{

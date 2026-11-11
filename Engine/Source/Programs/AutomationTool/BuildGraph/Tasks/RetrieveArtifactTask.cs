@@ -113,6 +113,14 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public bool RequireContentBlock { get; set; }
+
+		/// <summary>
+		/// Whether to flush each extracted file's mapped writes to disk as it completes (Windows only), so a later step can load
+		/// extracted DLLs/EXEs safely. If unspecified, files are flushed unless the UE_HORDE_DISABLE_EXTRACT_FLUSH environment
+		/// variable is set to 1.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public bool? FlushOutput { get; set; } = null;
 	}
 
 	/// <summary>
@@ -366,7 +374,7 @@ namespace AutomationTool.Tasks
 
 			// Extract the files
 			Stopwatch timer = Stopwatch.StartNew();
-			ExtractOptions options = new ExtractOptions { Progress = new ExtractStatsLogger(Logger) };
+			ExtractOptions options = new ExtractOptions { Progress = new ExtractStatsLogger(Logger), FlushOutput = _parameters.FlushOutput ?? !String.Equals(HordeEnvVars.DisableExtractFlush, "1", StringComparison.Ordinal) };
 
 			if (_parameters.PreserveSourceLayout)
 			{

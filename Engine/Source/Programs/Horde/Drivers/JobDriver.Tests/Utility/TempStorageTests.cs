@@ -11,7 +11,9 @@ using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Storage;
 using EpicGames.Horde.Storage.Bundles;
 using EpicGames.Horde.Storage.Nodes;
+using EpicGames.Horde.Utilities;
 using Horde.Common.Rpc;
+using JobDriver.Execution;
 using JobDriver.Tests.Execution;
 using JobDriver.Utility;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -100,7 +102,7 @@ public sealed class TempStorageTests : IDisposable
 
 		// RetrieveBlockAsync throws if the manifest is extracted somewhere other than where it looks it
 		// up, so a successful return is itself the core assertion; the restored file confirms the rest.
-		(TempStorageBlockManifest manifest, bool fetchedFromTempStorage) = await TempStorage.RetrieveBlockAsync(hordeClient, JobId.Parse("65bd0655591b5d5d7d047b58"), JobStepId.Parse("1234"), NodeName, BlockName, dstUnrealRoot, dstManifestDir, NullLogger.Instance, cancellationToken);
+		(TempStorageBlockManifest manifest, bool fetchedFromTempStorage) = await TempStorage.RetrieveBlockAsync(hordeClient, JobId.Parse("65bd0655591b5d5d7d047b58"), JobStepId.Parse("1234"), NodeName, BlockName, dstUnrealRoot, dstManifestDir, true, NullLogger.Instance, cancellationToken);
 
 		Assert.IsTrue(fetchedFromTempStorage);
 		Assert.AreEqual(FilePath, manifest.Files.Single().RelativePath);
@@ -111,5 +113,28 @@ public sealed class TempStorageTests : IDisposable
 		{
 			Assert.IsFalse(FileReference.Exists(FileReference.Combine(dstWorkspace, "Engine", "Binaries", "Win64", "Sample.txt")));
 		}
+	}
+
+	[TestMethod]
+	public void ShouldFlushExtractedFilesHonoursDisableEnvVar()
+	{
+		Dictionary<string, string> none = [];
+		const string Key = HordeEnvKeys.DisableExtractFlush;
+
+		// Flush by default
+		Assert.IsTrue(JobExecutor.ShouldFlushExtractedFiles(none, none, null));
+
+		// Each level can turn it off
+		Assert.IsFalse(JobExecutor.ShouldFlushExtractedFiles(none, none, "1"));
+		Assert.IsFalse(JobExecutor.ShouldFlushExtractedFiles(none, new Dictionary<string, string> { [Key] = "1" }, null));
+		Assert.IsFalse(JobExecutor.ShouldFlushExtractedFiles(new Dictionary<string, string> { [Key] = "1" }, none, null));
+
+		// Step env vars override agent type env vars, which override the machine environment
+		Assert.IsTrue(JobExecutor.ShouldFlushExtractedFiles(new Dictionary<string, string> { [Key] = "0" }, new Dictionary<string, string> { [Key] = "1" }, "1"));
+		Assert.IsTrue(JobExecutor.ShouldFlushExtractedFiles(none, new Dictionary<string, string> { [Key] = "0" }, "1"));
+
+		// Names are matched case-insensitively, as Windows does for the step's child processes
+		Assert.IsFalse(JobExecutor.ShouldFlushExtractedFiles(new Dictionary<string, string> { [Key.ToLowerInvariant()] = "1" }, none, null));
+		Assert.IsFalse(JobExecutor.ShouldFlushExtractedFiles(none, new Dictionary<string, string> { [Key.ToLowerInvariant()] = "1" }, null));
 	}
 }

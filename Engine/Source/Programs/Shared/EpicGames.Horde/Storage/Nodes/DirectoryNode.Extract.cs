@@ -153,6 +153,11 @@ namespace EpicGames.Horde.Storage.Nodes
 		public bool VerifyOutput { get; set; }
 
 		/// <summary>
+		/// Whether to flush each file's mapped writes to disk once it is complete, before reporting it (Windows only)
+		/// </summary>
+		public bool FlushOutput { get; set; }
+
+		/// <summary>
 		/// Output verbose logging about operations being performed
 		/// </summary>
 		public bool VerboseOutput { get; set; }
@@ -259,6 +264,7 @@ namespace EpicGames.Horde.Storage.Nodes
 
 			using BatchOutputWriter outputWriter = new(logger);
 			outputWriter.VerifyOutput = options.VerifyOutput;
+			outputWriter.FlushOutput = options.FlushOutput;
 			outputWriter.VerboseOutput = options.VerboseOutput;
 
 			using BatchChunkReader chunkReader = new(outputWriter.RequestWriter) { MaxBatchSize = maxBatchSize };

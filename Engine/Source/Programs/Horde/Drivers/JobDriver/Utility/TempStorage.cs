@@ -731,11 +731,12 @@ namespace JobDriver.Utility
 		/// <param name="blockName">Name of the block to retrieve.</param>
 		/// <param name="rootDir">Local directory for extracting data to</param>
 		/// <param name="manifestDir">Local directory containing manifests</param>
+		/// <param name="flushOutput">Whether to flush each extracted file's mapped writes to disk as it completes</param>
 		/// <param name="logger">Logger for output</param>
 		/// <param name="cancellationToken"></param>
 		/// <returns>Manifest of the files retrieved, and whether the block was fetched from temp storage
 		/// rather than already being present locally (produced by a step earlier in this batch)</returns>
-		public static async Task<(TempStorageBlockManifest manifest, bool fetchedFromTempStorage)> RetrieveBlockAsync(IHordeClient hordeClient, JobId jobId, JobStepId stepId, string nodeName, string blockName, DirectoryReference rootDir, DirectoryReference manifestDir, ILogger logger, CancellationToken cancellationToken)
+		public static async Task<(TempStorageBlockManifest manifest, bool fetchedFromTempStorage)> RetrieveBlockAsync(IHordeClient hordeClient, JobId jobId, JobStepId stepId, string nodeName, string blockName, DirectoryReference rootDir, DirectoryReference manifestDir, bool flushOutput, ILogger logger, CancellationToken cancellationToken)
 		{
 			// Get the path to the local manifest
 			FileReference localManifestFile = GetBlockManifestLocation(manifestDir, nodeName, blockName);
@@ -791,6 +792,7 @@ namespace JobDriver.Utility
 					options.Progress = new ExtractStatsLogger(logger);
 					options.VerifyOutput = (attempt > 0);
 					options.MaxBatchSize = maxBatchSize;
+					options.FlushOutput = flushOutput;
 
 					await rootDirEntry.Handle.ExtractAsync(rootDir.ToDirectoryInfo(), options, logger, cancellationToken);
 

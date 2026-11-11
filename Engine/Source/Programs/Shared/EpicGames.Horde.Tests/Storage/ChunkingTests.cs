@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.MemoryMappedFiles;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
@@ -14,6 +16,7 @@ using EpicGames.Horde.Storage.Clients;
 using EpicGames.Horde.Storage.Nodes;
 using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -206,6 +209,102 @@ namespace EpicGames.Horde.Tests.Storage
 			{
 				tempDir.Delete(true);
 			}
+		}
+
+		[TestMethod]
+		public async Task ExtractMultiChunkFilesAsync()
+		{
+			ChunkingOptions chunkingOptions = new();
+			chunkingOptions.LeafOptions = new LeafChunkedDataNodeOptions(64, 64, 64);
+
+			KeyValueStorageNamespace store = KeyValueStorageNamespace.CreateInMemory();
+
+			// Several multi-chunk files, so chunks of one file are split across batches and parallel write tasks
+			Random random = new(1234);
+			Dictionary<string, byte[]> files = [];
+			for (int idx = 0; idx < 8; idx++)
+			{
+				byte[] fileData = new byte[4096 + (idx * 517)];
+				random.NextBytes(fileData);
+				files.Add($"file{idx}.dll", fileData);
+			}
+			files.Add("empty.dll", []);
+
+			IHashedBlobRef<DirectoryNode> handle;
+			await using (IBlobWriter writer = store.CreateBlobWriter())
+			{
+				DirectoryNode directoryNode = new();
+				foreach ((string fileName, byte[] fileData) in files)
+				{
+					using ChunkedDataWriter chunkedWriter = new(writer, chunkingOptions);
+					await chunkedWriter.AppendAsync(fileData, CancellationToken.None);
+					ChunkedData chunkedData = await chunkedWriter.FlushAsync(CancellationToken.None);
+					directoryNode.AddFile(fileName, FileEntryFlags.None, chunkedData);
+				}
+				handle = await writer.WriteBlobAsync(directoryNode);
+			}
+
+			DirectoryInfo tempDir = new(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()));
+			try
+			{
+				ExtractOptions options = new() { VerifyOutput = true, FlushOutput = true, MaxBatchSize = 3, NumWriteTasks = 4 };
+				CapturingLogger logger = new();
+				await handle.ExtractAsync(tempDir, options, logger, CancellationToken.None);
+
+				// A failed flush is only logged (with its exception), so check the log to make sure every file was flushed
+				List<(LogLevel Level, string Message, Exception? Exception)> failures = [.. logger.Entries.Where(x => x.Exception != null || x.Level >= LogLevel.Warning)];
+				Assert.IsEmpty(failures, String.Join("\n", failures.Select(x => x.Message)));
+
+				foreach ((string fileName, byte[] fileData) in files)
+				{
+					byte[] outputData = await File.ReadAllBytesAsync(Path.Combine(tempDir.FullName, fileName));
+					Assert.IsTrue(outputData.SequenceEqual(fileData), $"Mismatch in {fileName}");
+				}
+			}
+			finally
+			{
+				tempDir.Delete(true);
+			}
+		}
+
+		[TestMethod]
+		public void MemoryMappedViewFlush()
+		{
+			string path = Path.GetTempFileName();
+			try
+			{
+				byte[] data = new byte[64 * 1024];
+				new Random(5678).NextBytes(data);
+
+				using (FileStream stream = new(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+				{
+					stream.SetLength(data.Length);
+					using MemoryMappedFile memoryMappedFile = MemoryMappedFile.CreateFromFile(stream, null, data.Length, MemoryMappedFileAccess.ReadWrite, HandleInheritability.None, false);
+					using MemoryMappedView memoryMappedView = new(memoryMappedFile, 0, data.Length);
+					data.CopyTo(memoryMappedView.GetMemory(0, data.Length));
+					memoryMappedView.Flush();
+				}
+
+				Assert.IsTrue(File.ReadAllBytes(path).SequenceEqual(data));
+			}
+			finally
+			{
+				File.Delete(path);
+			}
+		}
+
+		sealed class CapturingLogger : ILogger
+		{
+			readonly ConcurrentQueue<(LogLevel Level, string Message, Exception? Exception)> _entries = new();
+
+			public IEnumerable<(LogLevel Level, string Message, Exception? Exception)> Entries => _entries;
+
+			public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+			public bool IsEnabled(LogLevel logLevel) => true;
+
+			public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+				=> _entries.Enqueue((logLevel, formatter(state, exception), exception));
 		}
 
 		[TestMethod]

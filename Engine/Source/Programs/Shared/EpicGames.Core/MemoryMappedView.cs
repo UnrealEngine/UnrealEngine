@@ -6,6 +6,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO.MemoryMappedFiles;
 using System.Runtime.InteropServices;
+using System.Threading;
 using Microsoft.Win32.SafeHandles;
 
 namespace EpicGames.Core
@@ -44,13 +45,20 @@ namespace EpicGames.Core
 		const uint FILE_MAP_READ = 0x0004;
 		const uint FILE_MAP_EXECUTE = 0x0020;
 
+		const int ERROR_LOCK_VIOLATION = 33;
+
 		[DllImport("kernel32.dll", SetLastError = true)]
 		static extern void* MapViewOfFile(SafeMemoryMappedFileHandle handle, uint desiredAccess, uint fileOffsetHigh, uint fileOffsetLow, long numberOfBytes);
 
 		[DllImport("kernel32.dll", SetLastError = true)]
 		static extern bool UnmapViewOfFile(void* ptr);
 
+		[DllImport("kernel32.dll", SetLastError = true)]
+		static extern bool FlushViewOfFile(void* baseAddress, nuint numberOfBytesToFlush);
+
 		byte* _data;
+		readonly long _length;
+		readonly Action? _flushMethod;
 		Action? _disposeMethod;
 
 		/// <summary>
@@ -62,6 +70,7 @@ namespace EpicGames.Core
 		/// <param name="access">How to open the file as read only</param>
 		public MemoryMappedView(MemoryMappedFile memoryMappedFile, long offset, long length, MemoryMappedFileAccess access = MemoryMappedFileAccess.ReadWrite)
 		{
+			_length = length;
 			if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
 			{
 				uint accessFlags = access switch
@@ -92,6 +101,7 @@ namespace EpicGames.Core
 				MemoryMappedViewAccessor memoryMappedViewAccessor = memoryMappedFile.CreateViewAccessor(offset, length, access);
 				memoryMappedViewAccessor.SafeMemoryMappedViewHandle.AcquirePointer(ref _data);
 				Trace.Assert(_data != null);
+				_flushMethod = memoryMappedViewAccessor.Flush;
 
 				_disposeMethod = () =>
 				{
@@ -108,7 +118,44 @@ namespace EpicGames.Core
 		public MemoryMappedView(MemoryMappedViewAccessor memoryMappedViewAccessor)
 		{
 			memoryMappedViewAccessor.SafeMemoryMappedViewHandle.AcquirePointer(ref _data);
+			_length = memoryMappedViewAccessor.Capacity;
+			_flushMethod = memoryMappedViewAccessor.Flush;
 			_disposeMethod = () => memoryMappedViewAccessor.SafeMemoryMappedViewHandle.ReleasePointer();
+		}
+
+		/// <summary>
+		/// Writes any modified pages of the file within this view back to disk (FlushViewOfFile on Windows, msync elsewhere),
+		/// waiting for the writes to complete. Pages dirtied through another view that is still mapped are not guaranteed to be
+		/// included. Does not flush file metadata or the disk's hardware cache; follow with FileStream.Flush(true) for that.
+		/// </summary>
+		public void Flush()
+		{
+			ObjectDisposedException.ThrowIf(_data == null, this);
+
+			if (_flushMethod != null)
+			{
+				_flushMethod();
+				return;
+			}
+
+			// FlushViewOfFile can fail with ERROR_LOCK_VIOLATION while the memory manager is already writing the same pages
+			// (e.g. the mapped page writer). That is transient, so retry with doubling pauses like .NET's own
+			// MemoryMappedView.Flush. Pauses of 1, 2, 4 ... 2048 ms add up to about 4.1 s before giving up.
+			const int MaxFlushWaits = 12;
+			for (int wait = 0; ; wait++)
+			{
+				if (FlushViewOfFile(_data, (nuint)_length))
+				{
+					return;
+				}
+
+				int status = Marshal.GetLastWin32Error();
+				if (status != ERROR_LOCK_VIOLATION || wait >= MaxFlushWaits)
+				{
+					throw new Win32Exception(status, $"Unable to flush memory mapped view (GetLastError() == {status}, attempts: {wait + 1})");
+				}
+				Thread.Sleep(1 << wait);
+			}
 		}
 
 		/// <summary>

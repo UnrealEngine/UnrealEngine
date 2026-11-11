@@ -48,6 +48,7 @@ public static class HordeEnvKeys
 	public const string ComputeIpc = "UE_HORDE_COMPUTE_IPC";
 	public const string CpuCount = "UE_HORDE_CPU_COUNT";
 	public const string CpuMultiplier = "UE_HORDE_CPU_MULTIPLIER";
+	public const string DisableExtractFlush = "UE_HORDE_DISABLE_EXTRACT_FLUSH";
 	public const string GraphUpdatePath = "UE_HORDE_GRAPH_UPDATE";
 	public const string HordeToken = "UE_HORDE_TOKEN";
 	public const string HordeUrl = "UE_HORDE_URL";
@@ -96,6 +97,7 @@ public static class HordeEnvVars
 	public static string? ComputeIpc => Environment.GetEnvironmentVariable(HordeEnvKeys.ComputeIpc);
 	public static string? CpuCount => Environment.GetEnvironmentVariable(HordeEnvKeys.CpuCount);
 	public static string? CpuMultiplier => Environment.GetEnvironmentVariable(HordeEnvKeys.CpuMultiplier);
+	public static string? DisableExtractFlush => Environment.GetEnvironmentVariable(HordeEnvKeys.DisableExtractFlush);
 	public static string? GraphUpdatePath => Environment.GetEnvironmentVariable(HordeEnvKeys.GraphUpdatePath);
 	public static string? HordeToken => Environment.GetEnvironmentVariable(HordeEnvKeys.HordeToken);
 	public static Uri? HordeUrl

@@ -1583,7 +1583,7 @@ namespace EpicGames.Horde.Storage
 			int numDecodeTasks = options.NumDecodeTasks ?? ExtractOptions.DefaultNumDecodeTasks;
 			int numWriteTasks = 16;
 
-			using BatchOutputWriter outputWriter = new(_logger);
+			using BatchOutputWriter outputWriter = new(_logger) { FlushOutput = options.FlushOutput };
 			using BatchChunkReader batchReader = new(outputWriter.RequestWriter) { VerifyHashes = options.VerifyOutput };
 
 			await using (AsyncPipeline pipeline = new(cancellationToken))
