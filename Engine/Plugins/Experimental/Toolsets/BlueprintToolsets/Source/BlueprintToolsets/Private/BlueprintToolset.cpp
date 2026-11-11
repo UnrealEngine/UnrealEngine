@@ -7,7 +7,9 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "BlueprintEditorLibrary/BlueprintGraphEditor.h"
 #include "BlueprintEditorLibrary/BlueprintGraphPin.h"
+#include "BlueprintEditorLibrary/BlueprintReferences.h"
 #include "BlueprintProbeScope.h"
+#include "BlueprintReferences/BlueprintReferenceGrammar.h"
 #include "Components/ActorComponent.h"
 #include "Dom/JsonObject.h"
 #include "EdGraph/EdGraph.h"
@@ -45,11 +47,10 @@ namespace
 {
 	// Type-id strings for fixed-role nodes. Must match blueprint_node.py's constants exactly:
 	// blueprint_dsl.py (invoked through blueprint.py) parses and emits type_ids in this exact
-	// format when calling into CreateNode/GetNodeInfos via their PythonCallable bindings.
+	// format when calling into CreateNodeByPaletteId/GetNodeTypeId via their PythonCallable bindings.
 	const FString EventPrefix = TEXT("AddEvent|");
 	const FString CustomEventPrefix = EventPrefix + TEXT("Custom|");
 	const FString ParentCallNode = TEXT("|CallParentFunction");
-	const FString ReturnNodeTypeId = TEXT("|AddReturnNode...");
 	const FString VariablePrefix = TEXT("Variables|");
 	const FString DispatcherPrefix = TEXT("Default|EventDispatcher");
 	const FString EngineMacrosPath = TEXT("/Engine/EditorBlueprintResources/StandardMacros");
@@ -156,6 +157,38 @@ namespace
 	{
 		static TMap<FString, FNodeTypeCacheEntry> Cache;
 		return Cache;
+	}
+
+	// The library's messages name its own functions; agents reach those through the toolset's tools. No tool declares
+	// timelines or add-component nodes, so their refusals name the script functions that do.
+	FString ToolsetSpelling(const FString& LibraryMessage)
+	{
+		FString Message = LibraryMessage;
+		Message.ReplaceInline(*(GET_FUNCTION_NAME_CHECKED(UBlueprintEditorLibrary, CreateEntryPoint).ToString() + TEXT("(")),
+			*(GET_FUNCTION_NAME_CHECKED(UBlueprintToolset, AddEvent).ToString() + TEXT("(")), ESearchCase::CaseSensitive);
+		Message.ReplaceInline(*GET_FUNCTION_NAME_CHECKED(UBlueprintEditorLibrary, CreateNodeFromReference).ToString(),
+			*GET_FUNCTION_NAME_CHECKED(UBlueprintToolset, CreateNode).ToString(), ESearchCase::CaseSensitive);
+		struct FDeclaration
+		{
+			FName LibraryFunction;
+			const TCHAR* PythonFunction;
+			const TCHAR* What;
+		};
+		const FDeclaration Declarations[] = {
+			{ GET_FUNCTION_NAME_CHECKED(UBlueprintEditorLibrary, AddTimeline), TEXT("add_timeline"), TEXT("a timeline") },
+			{ GET_FUNCTION_NAME_CHECKED(UBlueprintEditorLibrary, AddComponentNode), TEXT("add_component_node"), TEXT("an add-component node") },
+		};
+		for (const FDeclaration& Declaration : Declarations)
+		{
+			const FString LibraryTail = FString::Printf(TEXT("is a declaration; create it with %s."), *Declaration.LibraryFunction.ToString());
+			if (Message.EndsWith(LibraryTail, ESearchCase::CaseSensitive))
+			{
+				Message.LeftChopInline(LibraryTail.Len());
+				Message += FString::Printf(TEXT("is a declaration, which CreateNode cannot create; from Python, unreal.BlueprintEditorLibrary.%s creates %s."),
+					Declaration.PythonFunction, Declaration.What);
+			}
+		}
+		return Message;
 	}
 }
 
@@ -456,7 +489,8 @@ FBlueprintNodeInfo UBlueprintToolset::GetNodeInfo(UEdGraphNode* Node)
 	{
 		return Info;
 	}
-	Info.TypeId = GetNodeTypeId(Node);
+	Info.Reference = UBlueprintEditorLibrary::GetNodeReference(Node);
+	Info.AnchorName = UBlueprintEditorLibrary::GetNodeAnchorName(Node);
 	Info.Node = Node;
 	Info.Position = UBlueprintEditorLibrary::GetNodePos(Node);
 	for (int32 DirIdx = 0; DirIdx < 2; ++DirIdx)
@@ -909,48 +943,90 @@ UEdGraphNode* UBlueprintToolset::AddEvent(UBlueprint* Blueprint, const FString& 
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Blueprint must not be null."));
 		return nullptr;
 	}
-	const FIntPoint Pos = Position.Get(FIntPoint::ZeroValue);
-	for (const FBlueprintFunctionInfo& F : ListFunctions(Blueprint))
-	{
-		if (F.Name.ToString() == EventName && !F.bIsImplemented)
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("\"%s\" is an inherited function-shape override on %s; it must be placed as a function graph rather than an event node."),
-				*EventName, *Blueprint->GetName()));
-			return nullptr;
-		}
-	}
-	const FBlueprintFunctionInfo* Matching = nullptr;
-	TArray<FBlueprintFunctionInfo> Events = ListEvents(Blueprint);
-	for (const FBlueprintFunctionInfo& E : Events)
-	{
-		if (E.Name.ToString() == EventName) { Matching = &E; break; }
-	}
 	UEdGraph* EventGraph = UBlueprintEditorLibrary::FindEventGraph(Blueprint);
 	if (!EventGraph)
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Blueprint %s has no event graph."), *Blueprint->GetName()));
 		return nullptr;
 	}
-	if (Matching && Matching->bIsImplemented)
+	const FIntPoint Pos = Position.Get(FIntPoint::ZeroValue);
+
+	FString Identity = EventName.TrimStartAndEnd();
+	Identity.RemoveFromStart(FString(UE::BlueprintReferences::VerbWord(UE::BlueprintReferences::EReferenceVerb::Entry)) + TEXT(" "), ESearchCase::CaseSensitive);
+	const bool bBareName = !Identity.Contains(UE::BlueprintReferences::MemberSeparator) && !Identity.Contains(UE::BlueprintReferences::PartSeparator)
+		&& !Identity.Contains(UE::BlueprintReferences::AssetPathMark);
+	const FString Spelled = UE::BlueprintReferences::MakeReference(UE::BlueprintReferences::EReferenceVerb::Entry, Identity);
+	const FString MemberSuffix = FString(UE::BlueprintReferences::MemberSeparator) + Identity;
+	const FString PartSuffix = FString(UE::BlueprintReferences::PartSeparator) + Identity;
+
+	const TArray<FBlueprintFunctionReference> Functions = UE::BlueprintReferences::ListFunctionReferences(*Blueprint);
+	const FBlueprintFunctionReference* Known = Functions.FindByPredicate([bBareName, &Spelled, &MemberSuffix, &PartSuffix](const FBlueprintFunctionReference& Function)
 	{
-		if (UBlueprintGraphEditor* Editor = UBlueprintGraphEditor::GetGraphEditor(EventGraph))
+		if (Function.EntryReference.IsEmpty())
 		{
-			if (UK2Node_Event* Existing = Editor->FindEventNode(FName(*EventName)))
+			return false;
+		}
+		return bBareName
+			? Function.EntryReference.EndsWith(MemberSuffix, ESearchCase::CaseSensitive) || Function.EntryReference.EndsWith(PartSuffix, ESearchCase::CaseSensitive)
+			: Function.EntryReference.Equals(Spelled, ESearchCase::CaseSensitive);
+	});
+	if (bBareName && !Known)
+	{
+		TArray<FString> Events;
+		for (const FBlueprintFunctionReference& Function : Functions)
+		{
+			if (Function.ImplementedAs == EBlueprintImplementationForm::EventNode && !Function.EntryReference.IsEmpty())
+			{
+				int32 SeparatorIndex = INDEX_NONE;
+				const bool bHasMember = Function.EntryReference.FindLastChar(UE::BlueprintReferences::MemberSeparatorChar, SeparatorIndex)
+					|| Function.EntryReference.FindLastChar(UE::BlueprintReferences::PartSeparatorChar, SeparatorIndex);
+				Events.AddUnique(bHasMember ? Function.EntryReference.Mid(SeparatorIndex + 1) : Function.EntryReference);
+			}
+		}
+		Events.Sort();
+		SortStringsClosestTo(Events, Identity);
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("\"%s\" is not an inherited or interface event of %s; add a custom event with \"%s%s\". Events here: %s"),
+			*Identity, *Blueprint->GetName(), UE::BlueprintReferences::CustomEventPrefix, *Identity,
+			*SummarizeOptions(Events, TEXT("call ListEvents to list them"))));
+		return nullptr;
+	}
+	if (Known && Known->ImplementedAs == EBlueprintImplementationForm::FunctionGraph)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("\"%s\" is an inherited function-shape override on %s; it must be placed as a function graph rather than an event node. Add it with %s."),
+			*Identity, *Blueprint->GetName(), *GET_FUNCTION_NAME_CHECKED(UBlueprintToolset, AddFunctionGraph).ToString()));
+		return nullptr;
+	}
+
+	const FString EntryReference = Known ? Known->EntryReference : Spelled;
+	for (UEdGraph* Graph : Blueprint->UbergraphPages)
+	{
+		if (!Graph)
+		{
+			continue;
+		}
+		for (UEdGraphNode* Existing : Graph->Nodes)
+		{
+			if (Existing && UBlueprintEditorLibrary::GetNodeReference(Existing).Equals(EntryReference, ESearchCase::CaseSensitive))
 			{
 				return Existing;
 			}
 		}
 	}
-	if (Matching)
+
+	FString Error;
+	UEdGraphNode* Node = UE::BlueprintReferences::CreateEntryPoint(*EventGraph, EntryReference, FVector2D(Pos.X, Pos.Y), Error);
+	if (!Node)
 	{
-		if (UK2Node_Event* Node = UBlueprintEditorLibrary::AddEventOverride(Blueprint, FName(*EventName), Pos))
-		{
-			InvalidateNodeTypeCache(Blueprint);
-			return Node;
-		}
+		UKismetSystemLibrary::RaiseScriptError(ToolsetSpelling(Error));
+		return nullptr;
 	}
-	UEdGraphNode* Node = CreateNode(EventGraph, CustomEventPrefix + EventName, Pos, nullptr);
+	// Some spawners snap Location to the editor grid; the tool places nodes exactly where asked.
+	if (Node->GetGraph() == EventGraph)
+	{
+		UBlueprintEditorLibrary::SetNodePos(Node, Pos);
+	}
 	InvalidateNodeTypeCache(Blueprint);
 	return Node;
 }
@@ -1077,22 +1153,14 @@ FString UBlueprintToolset::PinTypeDescription(const FEdGraphPinType& PinType)
 
 TArray<FBlueprintPinInfo> UBlueprintToolset::ParamPinInfos(UEdGraph* FunctionGraph, bool bInputParam)
 {
-	TArray<UEdGraphNode*> Nodes = FindNodes(FunctionGraph);
-	TArray<FBlueprintNodeInfo> NodeInfos = GetNodeInfos(Nodes);
 	TArray<FBlueprintPinInfo> Pins;
-	if (bInputParam)
+	for (UEdGraphNode* Node : FindNodes(FunctionGraph))
 	{
-		const FString TypeId = TEXT("|") + FunctionGraph->GetName();
-		for (const FBlueprintNodeInfo& N : NodeInfos)
+		if (bInputParam ? Node->IsA<UK2Node_FunctionEntry>() : Node->IsA<UK2Node_FunctionResult>())
 		{
-			if (N.TypeId == TypeId) { Pins = N.OutputPins; break; }
-		}
-	}
-	else
-	{
-		for (const FBlueprintNodeInfo& N : NodeInfos)
-		{
-			if (N.TypeId == ReturnNodeTypeId) { Pins = N.InputPins; break; }
+			FBlueprintNodeInfo Info = GetNodeInfo(Node);
+			Pins = bInputParam ? MoveTemp(Info.OutputPins) : MoveTemp(Info.InputPins);
+			break;
 		}
 	}
 	Pins.RemoveAll([](const FBlueprintPinInfo& P) { return P.TypeId == TEXT("Exec"); });
@@ -1899,25 +1967,86 @@ TArray<FString> UBlueprintToolset::FindNodeTypes(UEdGraph* Graph, const FString&
 	return Result;
 }
 
-FBlueprintNodeInfo UBlueprintToolset::GetNodeTypePins(UEdGraph* Graph, const FString& TypeId)
+FBlueprintNodeInfo UBlueprintToolset::ProbeNodePins(UEdGraph* Graph, TFunctionRef<UEdGraphNode*()> Create)
 {
-	if (!Graph)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Graph must not be null."));
-		return {};
-	}
 	UBlueprint* Blueprint = Graph->GetTypedOuter<UBlueprint>();
 	TOptional<UE::BlueprintToolsets::FBlueprintProbeScope> ProbeScope;
 	if (Blueprint)
 	{
 		ProbeScope.Emplace(*Blueprint);
 	}
-	UEdGraphNode* Node = CreateNode(Graph, TypeId, FIntPoint::ZeroValue, nullptr);
+	UEdGraphNode* Node = Create();
 	if (!Node)
 	{
 		return {};
 	}
 	return GetNodeInfo(Node);
+}
+
+TArray<FBlueprintNodeReferenceMatch> UBlueprintToolset::FindNodeReferences(UEdGraph* Graph, const FString& Query, TOptional<TArray<FBlueprintPinID>> ContextPins)
+{
+	if (!Graph)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Graph must not be null."));
+		return {};
+	}
+	if (Query.TrimStartAndEnd().IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Query must not be empty; pass part of a node's name, e.g. \"print string\"."));
+		return {};
+	}
+	if (!ContextPins.IsSet() || ContextPins->IsEmpty())
+	{
+		return UE::BlueprintReferences::FindNodeReferences(*Graph, Query);
+	}
+	TArray<UEdGraphPin*> Pins;
+	for (const FBlueprintPinID& PinId : *ContextPins)
+	{
+		UEdGraphPin* Pin = UBlueprintGraphPinLibrary::GetNativePinSafe(ResolvePin(PinId));
+		if (!Pin)
+		{
+			return {};
+		}
+		const UEdGraphNode* OwningNode = Pin->GetOwningNode();
+		if (!OwningNode || OwningNode->GetGraph() != Graph)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Context pin \"%s\" belongs to node %s, which is not in graph %s; pass pins from nodes in the graph being searched."),
+				*Pin->GetName(), OwningNode ? *OwningNode->GetName() : TEXT("<none>"), *Graph->GetName()));
+			return {};
+		}
+		Pins.Add(Pin);
+	}
+	return UE::BlueprintReferences::FindNodeReferences(*Graph, Query, Pins);
+}
+
+TArray<FBlueprintNodeReferenceMatch> UBlueprintToolset::FindReferencesForPaletteEntry(UEdGraph* Graph, const FString& MenuText)
+{
+	if (!Graph)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Graph must not be null."));
+		return {};
+	}
+	return UE::BlueprintReferences::FindReferencesForPaletteEntry(*Graph, MenuText);
+}
+
+FBlueprintNodeInfo UBlueprintToolset::GetNodeTypePins(UEdGraph* Graph, const FString& Reference)
+{
+	if (!Graph)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Graph must not be null."));
+		return {};
+	}
+	return ProbeNodePins(Graph, [Graph, &Reference]() { return CreateNode(Graph, Reference, FIntPoint::ZeroValue); });
+}
+
+FBlueprintNodeInfo UBlueprintToolset::GetNodeTypePinsByPaletteId(UEdGraph* Graph, const FString& TypeId)
+{
+	if (!Graph)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Graph must not be null."));
+		return {};
+	}
+	return ProbeNodePins(Graph, [Graph, &TypeId]() { return CreateNodeByPaletteId(Graph, TypeId, FIntPoint::ZeroValue, nullptr); });
 }
 
 TArray<FString> UBlueprintToolset::FindNodeCategories(UEdGraph* Graph, TOptional<FString> CategoryFilter, TOptional<TArray<FBlueprintPinID>> ContextPins)
@@ -2001,14 +2130,9 @@ UEdGraphNode* UBlueprintToolset::AddComponentBoundEvent(UActorComponent* Compone
 
 FString UBlueprintToolset::GenericNodeCreationMessage(const FString& TypeId)
 {
-	FString Message = FString::Printf(TEXT(
-		"Could not create a node of type \"%s\"; it may not be a valid type in this graph. Use FindNodeTypes or FindNodeCategories to discover valid type ids for this graph."),
+	return FString::Printf(TEXT(
+		"Could not create a node of type \"%s\"; it may not be a valid type in this graph. Use FindNodeReferences to find the nodes this graph can create; a node's type id is its Category and PaletteName joined by '|', with spaces removed."),
 		*TypeId);
-	if (!TypeId.Contains(TEXT("|")) && TypeId.Contains(TEXT(".")))
-	{
-		Message += TEXT(" This looks like a Graph DSL reference; BlueprintToolset node tools take palette type ids (Category|Name) from FindNodeTypes.");
-	}
-	return Message;
 }
 
 FString UBlueprintToolset::VariableTypeIdClassPath(const FString& TypeId)
@@ -2216,7 +2340,7 @@ FString UBlueprintToolset::UnresolvedVariableMessage(const FString& TypeId, UBlu
 	TArray<FString> Sorted = Candidates.Array();
 	Sorted.Sort();
 	SortStringsClosestTo(Sorted, Decoded);
-	const FString HowToList = TEXT("call FindNodeTypes(graph, '<partial name>') to search for it");
+	const FString HowToList = TEXT("call FindNodeReferences(graph, '<partial name>') to search for it");
 	return FString::Printf(TEXT("Could not create a node of type \"%s\": \"%s\" is not a member variable, component, or local variable of \"%s\". Available: %s"),
 		*TypeId, *Decoded, *Blueprint->GetName(), *SummarizeOptions(Sorted, HowToList));
 }
@@ -2287,7 +2411,99 @@ UEdGraphNode* UBlueprintToolset::CreateVariableNode(UBlueprintGraphEditor* Graph
 	return AddMember(Match->Name, FString());
 }
 
-UEdGraphNode* UBlueprintToolset::CreateNode(UEdGraph* Graph, const FString& TypeId, const FIntPoint& Pos, UClass* DeclaringClass)
+FString UBlueprintToolset::CreateNodeRefusal(UEdGraph* Graph, const FString& Reference, const FString& LibraryError)
+{
+	const FString Trimmed = Reference.TrimStartAndEnd();
+	if (LibraryError.Contains(GET_FUNCTION_NAME_CHECKED(UBlueprintEditorLibrary, CreateEntryPoint).ToString() + TEXT("("), ESearchCase::CaseSensitive))
+	{
+		return ToolsetSpelling(LibraryError);
+	}
+	const FString AddEventName = GET_FUNCTION_NAME_CHECKED(UBlueprintToolset, AddEvent).ToString();
+	const FString FindNodeReferencesName = GET_FUNCTION_NAME_CHECKED(UBlueprintToolset, FindNodeReferences).ToString();
+	if (Trimmed.StartsWith(CustomEventPrefix, ESearchCase::CaseSensitive))
+	{
+		return FString::Printf(TEXT("Palette type ids are not accepted; \"%s\" is a custom event, so add it with %s, passing \"%s\"."),
+			*Trimmed, *AddEventName, *Trimmed.Mid(EventPrefix.Len()));
+	}
+	if (Trimmed.StartsWith(EventPrefix, ESearchCase::CaseSensitive))
+	{
+		return FString::Printf(TEXT("Palette type ids are not accepted; \"%s\" is an event, so add it with %s, passing the event's name (for example \"ReceiveBeginPlay\") or the entry reference that %s returns."),
+			*Trimmed, *AddEventName, *FindNodeReferencesName);
+	}
+	if (Trimmed.StartsWith(DispatcherPrefix, ESearchCase::CaseSensitive))
+	{
+		return FString::Printf(TEXT("Palette type ids are not accepted; \"%s\" is a dispatcher event, so add it with %s, passing the entry reference that %s returns for the dispatcher's event."),
+			*Trimmed, *AddEventName, *FindNodeReferencesName);
+	}
+	if (Trimmed.StartsWith(TEXT("Timeline|"), ESearchCase::CaseSensitive))
+	{
+		return ToolsetSpelling(FString::Printf(TEXT("\"%s\" is a declaration; create it with %s."), *Trimmed, *GET_FUNCTION_NAME_CHECKED(UBlueprintEditorLibrary, AddTimeline).ToString()));
+	}
+	if (Trimmed.StartsWith(TEXT("AddComponent|"), ESearchCase::CaseSensitive))
+	{
+		return ToolsetSpelling(FString::Printf(TEXT("\"%s\" is a declaration; create it with %s."), *Trimmed, *GET_FUNCTION_NAME_CHECKED(UBlueprintEditorLibrary, AddComponentNode).ToString()));
+	}
+	if (Trimmed.StartsWith(VariablePrefix, ESearchCase::CaseSensitive))
+	{
+		FString Segment = Trimmed;
+		int32 LastPipe;
+		if (Trimmed.FindLastChar(TEXT('|'), LastPipe)) { Segment = Trimmed.Mid(LastPipe + 1); }
+		const bool bIsSet = Segment.StartsWith(TEXT("Set"));
+		const FString Name = (bIsSet || Segment.StartsWith(TEXT("Get"))) ? Segment.Mid(3) : TEXT("<Variable>");
+		const FString Suggested = UE::BlueprintReferences::MakeReference(bIsSet ? UE::BlueprintReferences::EReferenceVerb::Set : UE::BlueprintReferences::EReferenceVerb::None,
+			FString(UE::BlueprintReferences::SelfOwner) + UE::BlueprintReferences::MemberSeparator + Name);
+		return FString::Printf(TEXT("Palette type ids are not accepted; spell a variable as a reference such as \"%s\"."), *Suggested);
+	}
+	if (Trimmed == ParentCallNode)
+	{
+		return FString::Printf(TEXT("Palette type ids are not accepted; call the parent function with \"%s%s%s\"."),
+			UE::BlueprintReferences::ParentOwner, UE::BlueprintReferences::MemberSeparator, *Graph->GetName());
+	}
+	int32 PipeIndex = INDEX_NONE;
+	if (Trimmed.FindChar(TEXT('|'), PipeIndex))
+	{
+		TArray<FString> Matches;
+		for (const FBlueprintNodeReferenceMatch& Match : UE::BlueprintReferences::FindReferencesForPaletteEntry(*Graph, Trimmed))
+		{
+			Matches.AddUnique(Match.Reference);
+		}
+		if (!Matches.IsEmpty())
+		{
+			return FString::Printf(TEXT("Palette type ids are not accepted; matching references: %s"),
+				*SummarizeOptions(Matches, FString::Printf(TEXT("call %s to search them"), *FindNodeReferencesName)));
+		}
+		// A palette id leads with a category; a member reference's owner holds a '.' or an asset path's '/' before any '|'.
+		const FString Leading = Trimmed.Left(PipeIndex);
+		if (PipeIndex > 0 && !Leading.Contains(UE::BlueprintReferences::MemberSeparator) && !Leading.Contains(UE::BlueprintReferences::AssetPathMark))
+		{
+			return FString::Printf(TEXT("No reference matches the palette id \"%s\"; use %s to find the node's reference. Read as a reference: %s"),
+				*Trimmed, *FindNodeReferencesName, *ToolsetSpelling(LibraryError));
+		}
+	}
+	return ToolsetSpelling(LibraryError);
+}
+
+UEdGraphNode* UBlueprintToolset::CreateNode(UEdGraph* Graph, const FString& Reference, const FIntPoint& Pos)
+{
+	if (!Graph)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Graph must not be null."));
+		return nullptr;
+	}
+	// The library goes first: a family reference such as "InstancedStruct|<Function>" is shaped like a palette id.
+	FString Error;
+	UEdGraphNode* Node = UE::BlueprintReferences::CreateNodeFromReference(*Graph, Reference, FVector2D(Pos.X, Pos.Y), Error);
+	if (!Node)
+	{
+		UKismetSystemLibrary::RaiseScriptError(CreateNodeRefusal(Graph, Reference, Error));
+		return nullptr;
+	}
+	// Some spawners snap Location to the editor grid; the tool places nodes exactly where asked.
+	UBlueprintEditorLibrary::SetNodePos(Node, Pos);
+	return Node;
+}
+
+UEdGraphNode* UBlueprintToolset::CreateNodeByPaletteId(UEdGraph* Graph, const FString& TypeId, const FIntPoint& Pos, UClass* DeclaringClass)
 {
 	if (!Graph)
 	{

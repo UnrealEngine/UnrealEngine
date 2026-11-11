@@ -6,7 +6,9 @@
 
 #include "BlueprintEditorLibrary.h"
 #include "BlueprintEditorLibrary/BlueprintGraphPin.h"
+#include "BlueprintEditorLibrary/BlueprintReferences.h"
 #include "Engine/Blueprint.h"
+#include "Templates/Function.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 
 #include "BlueprintToolset.generated.h"
@@ -84,18 +86,22 @@ struct FBlueprintPinInfo
 	FString Value;
 };
 
-/**
- * Summarizes information about a node in a Blueprint graph.
- * When referring to a node in messages to the user, use the part of TypeId after the last '|'.
- */
+/** Summarizes information about a node in a Blueprint graph. */
 USTRUCT(BlueprintType)
 struct FBlueprintNodeInfo
 {
 	GENERATED_BODY()
 
-	/** In the format Category|Title. */
+	/**
+	 * The reference that creates the node, e.g. "KismetSystemLibrary.PrintString", "set self.Health" or, for an entry point,
+	 * "entry self.ReceiveBeginPlay". Empty when the node has no reference.
+	 */
 	UPROPERTY(BlueprintReadWrite, Category = "BlueprintToolset")
-	FString TypeId;
+	FString Reference;
+
+	/** The instance name of a timeline or add-component node; empty for every other node. */
+	UPROPERTY(BlueprintReadWrite, Category = "BlueprintToolset")
+	FString AnchorName;
 
 	UPROPERTY(BlueprintReadWrite, Category = "BlueprintToolset")
 	TObjectPtr<UEdGraphNode> Node = nullptr;
@@ -397,15 +403,14 @@ public:
 	static UEdGraph* AddFunctionGraph(UBlueprint* Blueprint, const FString& GraphName, TOptional<FBlueprintFunctionFlags> Flags);
 
 	/**
-	 * Adds an event node to the Blueprint's event graph.
-	 *
-	 * If EventName matches an inherited overridable event, the new node is an override of that
-	 * event. Otherwise a new custom event with the given name is created. Idempotent - if an
-	 * event node with that name already exists, that node is returned.
+	 * Adds an event node to the Blueprint's event graph. Idempotent - if the event already has a
+	 * node, that node is returned.
 	 *
 	 * @param Blueprint The Blueprint asset to add the event to.
-	 * @param EventName The name of an inherited event to override (e.g. "ReceiveAnyDamage") or a
-	 *        name for a new custom event.
+	 * @param EventName The event: the name of an inherited or interface event to implement (e.g.
+	 *        "ReceiveAnyDamage"), "Custom|<Name>" for a custom event, or an entry reference as
+	 *        GetNodeInfos returns it (e.g. "entry self.ReceiveAnyDamage" or "entry Key|F5"). Use
+	 *        AddFunctionGraph for an inherited function that must be implemented as a graph.
 	 * @param Position Position of the new node in the event graph.
 	 * @return The event node.
 	 */
@@ -604,38 +609,36 @@ public:
 	static TArray<FBlueprintNodeInfo> GetConnectedSubgraph(UEdGraphNode* Node);
 
 	/**
-	 * Finds node types that can be created in a particular graph matching the search criteria. To
-	 * list all nodes within a category, use a trailing pipe (e.g. "Utilities|FlowControl|").
-	 * The results are palette type ids (Category|Name), not Graph DSL references.
-	 * @param Graph The graph to make the search for.
-	 * @param TypeIdFilter Substring to match against the node type_id (case-insensitive).
-	 * @param ContextPins If set, only returns nodes whose pin types match those specified here.
-	 * @return Node type_ids matching the input criteria.
+	 * Finds the nodes a graph can create whose palette text or reference matches a query.
+	 * @param Graph The graph the nodes would be created in.
+	 * @param Query Text matched against each node's menu name, category path, keywords and
+	 *        reference, ignoring case and spaces. Must not be empty.
+	 * @param ContextPins If set, restricts the results to nodes that can connect to these pins. Macros are not restricted.
+	 * @return Each match's reference, which CreateNode and GetNodeTypePins take, with its menu
+	 *         name, category and owner as the editor displays them.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", PythonCallable), Category = "BlueprintToolset")
-	static TArray<FString> FindNodeTypes(UEdGraph* Graph, const FString& TypeIdFilter, TOptional<TArray<FBlueprintPinID>> ContextPins);
+	static TArray<FBlueprintNodeReferenceMatch> FindNodeReferences(UEdGraph* Graph, const FString& Query, TOptional<TArray<FBlueprintPinID>> ContextPins);
 
 	/**
-	 * Returns the pin names and types for a node type.
-	 * @param Graph The graph context used to resolve the node type.
-	 * @param TypeId A palette type id (Category|Name) as returned by FindNodeTypes, not a Graph DSL reference.
+	 * Finds the references for a node as it appears in the editor's palette.
+	 * @param Graph The graph the nodes would be created in.
+	 * @param MenuText A menu name, optionally preceded by its category path and '|', e.g.
+	 *        "Print String" or "Development|Print String". Case and spaces are ignored.
+	 * @return Every node whose palette entry matches, which can be more than one.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", PythonCallable), Category = "BlueprintToolset")
+	static TArray<FBlueprintNodeReferenceMatch> FindReferencesForPaletteEntry(UEdGraph* Graph, const FString& MenuText);
+
+	/**
+	 * Returns the pin names and types of the node a reference names, without adding it to the graph.
+	 * @param Graph The graph context used to resolve the reference.
+	 * @param Reference A node reference as returned by FindNodeReferences, e.g.
+	 *        "KismetSystemLibrary.PrintString" or "set self.Health".
 	 * @return NodeInfo with input and output pins listing each pin's name and type.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", PythonCallable), Category = "BlueprintToolset")
-	static FBlueprintNodeInfo GetNodeTypePins(UEdGraph* Graph, const FString& TypeId);
-
-	/**
-	 * Retrieves the available node categories in a Blueprint graph, optionally filtered by
-	 * compatible pin types. Categories are everything before the last '|' in a node type_id.
-	 * @param Graph The graph to make the search for.
-	 * @param CategoryFilter Substring to match against the node categories (case-insensitive).
-	 *        Unset matches all categories.
-	 * @param ContextPins If set, only returns categories with nodes whose pin types match those
-	 *        specified here.
-	 * @return Node categories matching the input criteria.
-	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "BlueprintToolset")
-	static TArray<FString> FindNodeCategories(UEdGraph* Graph, TOptional<FString> CategoryFilter, TOptional<TArray<FBlueprintPinID>> ContextPins);
+	static FBlueprintNodeInfo GetNodeTypePins(UEdGraph* Graph, const FString& Reference);
 
 	/**
 	 * Lists the bindable delegate events available on a component.
@@ -660,21 +663,18 @@ public:
 	// -------------------------------------------------------------------------
 
 	/**
-	 * Adds a new node to the graph.
+	 * Adds the node a reference names to the graph. Entry points such as events are added with
+	 * AddEvent; timelines and add-component nodes cannot be created here.
 	 * @param Graph The graph to add a node to.
-	 * @param TypeId A palette type id (Category|Name, from FindNodeTypes), not a Graph DSL reference,
-	 *        e.g. "Development|PrintString",
-	 *        "Utilities|Operators|Add", a macro like "Utilities|FlowControl|ForLoop", a dispatcher
-	 *        event handler like "Default|EventDispatcherOnDamaged", an event like
-	 *        "AddEvent|EventBeginPlay", a named custom event with "AddEvent|Custom|MyEventName",
-	 *        or "|CallParentFunction" to call the parent of the function this graph overrides.
+	 * @param Reference The node reference as returned by FindNodeReferences, e.g.
+	 *        "KismetSystemLibrary.PrintString", "set self.Health", "cast Pawn",
+	 *        "parent.MyFunction", or a macro like
+	 *        "/Engine/EditorBlueprintResources/StandardMacros.ForLoop".
 	 * @param Pos The x, y position of the created node.
-	 * @param DeclaringClass The class that should own the created node. Only set this to
-	 *        disambiguate nodes that share the same type_id.
 	 * @return The new node.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write", PythonCallable), Category = "BlueprintToolset")
-	static UEdGraphNode* CreateNode(UEdGraph* Graph, const FString& TypeId, const FIntPoint& Pos, UClass* DeclaringClass = nullptr);
+	static UEdGraphNode* CreateNode(UEdGraph* Graph, const FString& Reference, const FIntPoint& Pos);
 
 	/**
 	 * Deletes the node from its graph.
@@ -1107,6 +1107,67 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "BlueprintToolset")
 	static TArray<UEdGraph*> ListEventDispatchers(UBlueprint* Blueprint);
 
+	// -------------------------------------------------------------------------
+	// Palette type ids, for the Python graph DSL
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Palette type id form, used by the Python graph DSL; not for agents.
+	 * Finds node type ids that can be created in a graph. A trailing pipe lists a whole category
+	 * (e.g. "Utilities|FlowControl|").
+	 * @param Graph The graph to make the search for.
+	 * @param TypeIdFilter Substring to match against the node type id (case-insensitive).
+	 * @param ContextPins If set, only returns nodes whose pin types match those specified here.
+	 * @return Node type ids matching the input criteria.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "BlueprintToolset")
+	static TArray<FString> FindNodeTypes(UEdGraph* Graph, const FString& TypeIdFilter, TOptional<TArray<FBlueprintPinID>> ContextPins);
+
+	/**
+	 * Palette type id form, used by the Python graph DSL; not for agents.
+	 * Returns the node categories of a graph: everything before the last '|' of a node type id.
+	 * @param Graph The graph to make the search for.
+	 * @param CategoryFilter Substring to match against the node categories (case-insensitive).
+	 *        Unset matches all categories.
+	 * @param ContextPins If set, only returns categories with nodes whose pin types match those
+	 *        specified here.
+	 * @return Node categories matching the input criteria.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "BlueprintToolset")
+	static TArray<FString> FindNodeCategories(UEdGraph* Graph, TOptional<FString> CategoryFilter, TOptional<TArray<FBlueprintPinID>> ContextPins);
+
+	/**
+	 * Palette type id form, used by the Python graph DSL; not for agents.
+	 * Adds the node a palette type id names, e.g. "Development|PrintString", a dispatcher event
+	 * "Default|EventDispatcherOnDamaged", "AddEvent|Custom|MyEventName" or "|CallParentFunction".
+	 * @param Graph The graph to add a node to.
+	 * @param TypeId The palette type id of the node to add.
+	 * @param Pos The x, y position of the created node.
+	 * @param DeclaringClass The class that should own the created node. Only set this to
+	 *        disambiguate nodes that share the same type id.
+	 * @return The new node.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "BlueprintToolset")
+	static UEdGraphNode* CreateNodeByPaletteId(UEdGraph* Graph, const FString& TypeId, const FIntPoint& Pos, UClass* DeclaringClass = nullptr);
+
+	/**
+	 * Palette type id form, used by the Python graph DSL; not for agents.
+	 * Returns the pin names and types for a palette type id, without adding the node.
+	 * @param Graph The graph context used to resolve the node type.
+	 * @param TypeId A palette type id as returned by FindNodeTypes.
+	 * @return NodeInfo with input and output pins listing each pin's name and type.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "BlueprintToolset")
+	static FBlueprintNodeInfo GetNodeTypePinsByPaletteId(UEdGraph* Graph, const FString& TypeId);
+
+	/**
+	 * Palette type id form, used by the Python graph DSL; not for agents.
+	 * @param Node The node to read.
+	 * @return The node's palette type id, in the form CreateNodeByPaletteId takes.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "BlueprintToolset")
+	static FString GetNodeTypeId(UEdGraphNode* Node);
+
 	//~ Begin UToolsetDefinition interface
 	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
 	//~ End UToolsetDefinition interface
@@ -1143,11 +1204,18 @@ private:
 	/** Lists connections on Node, oriented producer -> consumer, or "(none)". */
 	static FString DescribeNodeConnections(UEdGraphNode* Node, const FBlueprintPinID* Target = nullptr);
 
-	/** Returns type_id, position, and pin info for a single node. */
+	/** Returns the reference, position, and pin info for a single node. */
 	static FBlueprintNodeInfo GetNodeInfo(UEdGraphNode* Node);
 
-	/** Returns a node's type_id, matching the encoding CreateNode decodes. */
-	static FString GetNodeTypeId(UEdGraphNode* Node);
+	/**
+	 * Returns CreateNode's error for a Reference the library refused with LibraryError. A palette
+	 * type id gets its matching references, and a toolset-only palette prefix the tool or reference
+	 * to use instead.
+	 */
+	static FString CreateNodeRefusal(UEdGraph* Graph, const FString& Reference, const FString& LibraryError);
+
+	/** Creates a node with Create, reads its NodeInfo and removes it, leaving the package's dirty flag as it was. Empty if Create returns null. */
+	static FBlueprintNodeInfo ProbeNodePins(UEdGraph* Graph, TFunctionRef<UEdGraphNode*()> Create);
 
 	/** Refuses a comment box passed to one of the node-note verbs. Raises if Node is a comment box. */
 	static bool RejectCommentBox(UEdGraphNode* Node, const FString& Verb, const FString& Instead = FString());
@@ -1219,7 +1287,7 @@ private:
 	static FBlueprintPinID AddFunctionParamWithType(UEdGraph* Graph, const FString& ParamName, FEdGraphPinType PinType,
 		bool bInputParam, const FBlueprintFunctionParamOptions& Options);
 
-	/** Returns the names a self-scoped variable type_id can refer to, by scope, for CreateNode's Variables| handling. */
+	/** Returns the names a self-scoped variable type_id can refer to, by scope, for CreateNodeByPaletteId's Variables| handling. */
 	static void SelfVariableNames(UBlueprint* Blueprint, UEdGraph* Graph, TArray<TPair<EBlueprintVariableScope, TArray<FString>>>& OutByScope);
 
 	/** True if a Blueprint graph may read Name in the given scope, or write it when bForWrite. */
@@ -1257,13 +1325,13 @@ private:
 	/** Returns the owning-class object path of a "Variables|...|Get/Set<Name>" type_id, or empty. */
 	static FString VariableTypeIdClassPath(const FString& TypeId);
 
-	/** Returns the CreateNode error for a Variables| type_id that names no variable. */
+	/** Returns the CreateNodeByPaletteId error for a Variables| type_id that names no variable. */
 	static FString UnresolvedVariableMessage(const FString& TypeId, UBlueprint* Blueprint, UEdGraph* Graph);
 
-	/** Returns the CreateNode error for a variable a Blueprint graph may not access. */
+	/** Returns the CreateNodeByPaletteId error for a variable a Blueprint graph may not access. */
 	static FString InaccessibleVariableMessage(const FString& TypeId, const FString& Owner, const FString& Name, bool bIsSet);
 
-	/** Returns CreateNode's default node-creation failure message for TypeId. */
+	/** Returns CreateNodeByPaletteId's default node-creation failure message for TypeId. */
 	static FString GenericNodeCreationMessage(const FString& TypeId);
 
 	/**

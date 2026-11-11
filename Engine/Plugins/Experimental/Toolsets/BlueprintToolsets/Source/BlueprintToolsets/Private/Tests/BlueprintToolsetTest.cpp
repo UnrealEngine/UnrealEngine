@@ -104,17 +104,11 @@ BEGIN_DEFINE_SPEC(FBlueprintToolsetSpec, "AIAssistant.Toolsets.BlueprintToolsets
 		return UBlueprintToolset::GetGraph(Blueprint, TEXT("EventGraph"));
 	}
 
-	// Returns a find_node_types(graph, search) result ending with Suffix, failing loudly if none.
-	FString FindTypeEndingWith(UEdGraph* Graph, const FString& Search, const FString& Suffix)
+	// Returns the first reference whose palette entry is MenuText, or empty if none.
+	FString ReferenceForPaletteEntry(UEdGraph* Graph, const FString& MenuText)
 	{
-		for (const FString& TypeId : UBlueprintToolset::FindNodeTypes(Graph, Search, {}))
-		{
-			if (TypeId.EndsWith(Suffix))
-			{
-				return TypeId;
-			}
-		}
-		return FString();
+		const TArray<FBlueprintNodeReferenceMatch> Matches = UBlueprintEditorLibrary::FindReferencesForPaletteEntry(Graph, MenuText);
+		return Matches.IsEmpty() ? FString() : Matches[0].Reference;
 	}
 
 	// Returns a named pin from NodeInfo's input or output pins, or an empty PinInfo if absent.
@@ -141,10 +135,10 @@ BEGIN_DEFINE_SPEC(FBlueprintToolsetSpec, "AIAssistant.Toolsets.BlueprintToolsets
 	UK2Node_CreateDelegate* CreateEventBoundToCall(
 		UEdGraph* Graph, const FString& CallSearch, const FString& DelegatePinName)
 	{
-		const FString CallType = FindTypeEndingWith(Graph, CallSearch, TEXT("|") + CallSearch);
+		const FString CallReference = ReferenceForPaletteEntry(Graph, CallSearch);
 		UEdGraphNode* CreateEventNode = UBlueprintToolset::CreateNode(
-			Graph, TEXT("EventDispatchers|CreateEvent"), FIntPoint::ZeroValue);
-		UEdGraphNode* CallNode = UBlueprintToolset::CreateNode(Graph, CallType, FIntPoint(400, 0));
+			Graph, TEXT("|CreateDelegate"), FIntPoint::ZeroValue);
+		UEdGraphNode* CallNode = UBlueprintToolset::CreateNode(Graph, CallReference, FIntPoint(400, 0));
 		const FBlueprintPinInfo OutputDelegatePin = FindPin(NodeInfo(CreateEventNode), TEXT("OutputDelegate"), false);
 		const FBlueprintPinInfo DelegateInputPin = FindPin(NodeInfo(CallNode), DelegatePinName, true);
 		UBlueprintToolset::ConnectPins(OutputDelegatePin.PinId, DelegateInputPin.PinId);
@@ -183,11 +177,11 @@ BEGIN_DEFINE_SPEC(FBlueprintToolsetSpec, "AIAssistant.Toolsets.BlueprintToolsets
 		TestFalse(TEXT("Settled package clean"), Blueprint->GetOutermost()->IsDirty());
 	}
 
-	// Probes TypeId and checks the Blueprint is exactly as it was and the probe found pins.
+	// Probes palette id TypeId and checks the Blueprint is exactly as it was and the probe found pins.
 	void ExpectProbeLeavesNothing(UBlueprint* Blueprint, UEdGraph* Graph, const FString& TypeId)
 	{
 		const FProbeSnapshot Before = SnapshotBlueprint(Blueprint);
-		const FBlueprintNodeInfo Info = UBlueprintToolset::GetNodeTypePins(Graph, TypeId);
+		const FBlueprintNodeInfo Info = UBlueprintToolset::GetNodeTypePinsByPaletteId(Graph, TypeId);
 		const FProbeSnapshot After = SnapshotBlueprint(Blueprint);
 		TestTrue(FString::Printf(TEXT("%s: probe reports pins"), *TypeId), Info.InputPins.Num() + Info.OutputPins.Num() > 0);
 		TestEqual(FString::Printf(TEXT("%s: node count"), *TypeId), After.NodeCount, Before.NodeCount);
@@ -261,7 +255,7 @@ void FBlueprintToolsetSpec::Define()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UEdGraphNode* PrintNode = UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint(200, 200));
+			UEdGraphNode* PrintNode = UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint(200, 200));
 			UEdGraphNode* TickEvent = UBlueprintToolset::FindNodes(Graph)[2];
 			UBlueprintToolset::ConnectPins(
 				FindPin(NodeInfo(TickEvent), TEXT("then"), false).PinId,
@@ -275,8 +269,7 @@ void FBlueprintToolsetSpec::Define()
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
 			// A graph with an unconnected required pin (Cast node with no target) reliably fails.
-			UEdGraphNode* Cast = UBlueprintToolset::CreateNode(
-				Graph, FindTypeEndingWith(Graph, TEXT("CastToActor"), TEXT("|CastToActor")), FIntPoint::ZeroValue);
+			UEdGraphNode* Cast = UBlueprintToolset::CreateNode(Graph, TEXT("cast Actor"), FIntPoint::ZeroValue);
 			UEdGraphNode* TickEvent = UBlueprintToolset::FindNodes(Graph)[2];
 			UBlueprintToolset::ConnectPins(
 				FindPin(NodeInfo(TickEvent), TEXT("then"), false).PinId,
@@ -340,7 +333,7 @@ void FBlueprintToolsetSpec::Define()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint(200, 200));
+			UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint(200, 200));
 			const FBlueprintGraphDiff Diff = UBlueprintToolset::DiffGraphs(Graph, Graph);
 			TestEqual(TEXT("No differences"), Diff.Differences.Num(), 0);
 			TestEqual(TEXT("Every node is matched"), Diff.NodeMatches.Num(), Graph->Nodes.Num());
@@ -350,7 +343,7 @@ void FBlueprintToolsetSpec::Define()
 		{
 			UEdGraph* OldGraph = UBlueprintToolset::AddFunctionGraph(CreateActorBlueprint(TEXT("Old")), TEXT("MyFunction"), {});
 			UEdGraph* NewGraph = UBlueprintToolset::AddFunctionGraph(CreateActorBlueprint(TEXT("New")), TEXT("MyFunction"), {});
-			UEdGraphNode* PrintNode = UBlueprintToolset::CreateNode(NewGraph, TEXT("Development|PrintString"), FIntPoint(200, 0));
+			UEdGraphNode* PrintNode = UBlueprintToolset::CreateNode(NewGraph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint(200, 0));
 
 			const FBlueprintGraphDiff Diff = UBlueprintToolset::DiffGraphs(OldGraph, NewGraph);
 			const FBlueprintGraphDifference* Added = Diff.Differences.FindByPredicate([](const FBlueprintGraphDifference& Difference)
@@ -369,7 +362,7 @@ void FBlueprintToolsetSpec::Define()
 		{
 			UEdGraph* OldGraph = UBlueprintToolset::AddFunctionGraph(CreateActorBlueprint(TEXT("Old")), TEXT("MyFunction"), {});
 			UEdGraph* NewGraph = UBlueprintToolset::AddFunctionGraph(CreateActorBlueprint(TEXT("New")), TEXT("MyFunction"), {});
-			UEdGraphNode* PrintNode = UBlueprintToolset::CreateNode(OldGraph, TEXT("Development|PrintString"), FIntPoint(200, 0));
+			UEdGraphNode* PrintNode = UBlueprintToolset::CreateNode(OldGraph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint(200, 0));
 
 			const FBlueprintGraphDiff Diff = UBlueprintToolset::DiffGraphs(OldGraph, NewGraph);
 			const FBlueprintGraphDifference* Removed = Diff.Differences.FindByPredicate([](const FBlueprintGraphDifference& Difference)
@@ -447,12 +440,44 @@ void FBlueprintToolsetSpec::Define()
 			TestEqual(TEXT("Idempotent"), First, Second);
 		});
 
-		It(TEXT("AddEvent creates a custom event for a non-inherited name, preserving reserved characters"), [this]()
+		It(TEXT("AddEvent creates a custom event from Custom|Name, preserving reserved characters, idempotently"), [this]()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
-			UEdGraphNode* Node = UBlueprintToolset::AddEvent(Blueprint, TEXT("Done%20Event"), {});
+			UEdGraphNode* Node = UBlueprintToolset::AddEvent(Blueprint, TEXT("Custom|Done%20Event"), {});
+			if (!TestNotNull(TEXT("Created"), Node))
+			{
+				return;
+			}
 			TestTrue(TEXT("Is custom event"), Node->IsA<UK2Node_CustomEvent>());
 			TestTrue(TEXT("Title contains exact name"), Node->GetNodeTitle(ENodeTitleType::FullTitle).ToString().Contains(TEXT("Done%20Event")));
+			TestEqual(TEXT("Idempotent"), UBlueprintToolset::AddEvent(Blueprint, TEXT("Custom|Done%20Event"), {}), Node);
+			TestEqual(TEXT("The bare name finds it too"), UBlueprintToolset::AddEvent(Blueprint, TEXT("Done%20Event"), {}), Node);
+		});
+
+		It(TEXT("AddEvent refuses a name that is neither an inherited nor an interface event"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UEdGraph* Graph = EventGraph(Blueprint);
+			const int32 NodesBefore = Graph->Nodes.Num();
+			const FString Error = CaptureError([&]() { UBlueprintToolset::AddEvent(Blueprint, TEXT("NotAnInheritedEvent"), {}); });
+			TestTrue(TEXT("Names the event"), Error.Contains(TEXT("NotAnInheritedEvent")));
+			TestTrue(TEXT("Points at the custom-event spelling"), Error.Contains(TEXT("Custom|NotAnInheritedEvent")));
+			TestTrue(TEXT("Lists an inherited event"), Error.Contains(TEXT("ReceiveAnyDamage")));
+			TestEqual(TEXT("Creates nothing"), Graph->Nodes.Num(), NodesBefore);
+		});
+
+		It(TEXT("AddEvent takes an entry reference as read back from a node"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UEdGraphNode* Node = UBlueprintToolset::AddEvent(Blueprint, TEXT("entry self.ReceiveAnyDamage"), FIntPoint(100, 200));
+			if (!TestNotNull(TEXT("Created"), Node))
+			{
+				return;
+			}
+			TestTrue(TEXT("An override event"), Node->IsA<UK2Node_Event>() && !Node->IsA<UK2Node_CustomEvent>());
+			TestEqual(TEXT("Reads back as the entry reference"), NodeInfo(Node).Reference, FString(TEXT("entry self.ReceiveAnyDamage")));
+			TestEqual(TEXT("Placed where asked"), NodeInfo(Node).Position, FIntPoint(100, 200));
+			TestEqual(TEXT("The bare name finds it"), UBlueprintToolset::AddEvent(Blueprint, TEXT("ReceiveAnyDamage"), {}), Node);
 		});
 
 		It(TEXT("AddEvent rejects an inherited function-shape name"), [this]()
@@ -729,9 +754,9 @@ void FBlueprintToolsetSpec::Define()
 			UEdGraph* SigGraph = UBlueprintToolset::AddEventDispatcher(Blueprint, TEXT("OnDamaged"));
 			UBlueprintToolset::AddFunctionParam(SigGraph, TEXT("Amount"), TEXT("int"), true, {});
 			UEdGraph* EvtGraph = EventGraph(Blueprint);
-			UEdGraphNode* Node = UBlueprintToolset::CreateNode(EvtGraph, TEXT("Default|EventDispatcherOnDamaged"), FIntPoint::ZeroValue);
+			UEdGraphNode* Node = UBlueprintToolset::CreateNodeByPaletteId(EvtGraph, TEXT("Default|EventDispatcherOnDamaged"), FIntPoint::ZeroValue);
 			TestNotNull(TEXT("Created"), Node);
-			const FString Error = CaptureError([&]() { UBlueprintToolset::CreateNode(EvtGraph, TEXT("Default|EventDispatcherNoSuch"), FIntPoint::ZeroValue); });
+			const FString Error = CaptureError([&]() { UBlueprintToolset::CreateNodeByPaletteId(EvtGraph, TEXT("Default|EventDispatcherNoSuch"), FIntPoint::ZeroValue); });
 			TestFalse(TEXT("Unknown dispatcher raises"), Error.IsEmpty());
 			TestTrue(TEXT("Appears in find_node_types"),
 				UBlueprintToolset::FindNodeTypes(EvtGraph, TEXT("EventDispatcher"), {}).Contains(TEXT("Default|EventDispatcherOnDamaged")));
@@ -890,8 +915,7 @@ void FBlueprintToolsetSpec::Define()
 			UBlueprintToolset::SetFunctionFlags(Graph, Flags);
 			UBlueprintToolset::CompileBlueprint(Blueprint, false);
 			UEdGraph* EvtGraph = EventGraph(Blueprint);
-			const FString CallType = FindTypeEndingWith(EvtGraph, TEXT("MyPureFunc"), TEXT("|MyPureFunc"));
-			UEdGraphNode* CallNode = UBlueprintToolset::CreateNode(EvtGraph, CallType, FIntPoint::ZeroValue);
+			UEdGraphNode* CallNode = UBlueprintToolset::CreateNode(EvtGraph, TEXT("self.MyPureFunc"), FIntPoint::ZeroValue);
 			FBlueprintNodeInfo Info = NodeInfo(CallNode);
 			TestTrue(TEXT("No execute pin"), FindPin(Info, TEXT("execute"), true).Name.IsEmpty());
 			TestTrue(TEXT("No then pin"), FindPin(Info, TEXT("then"), false).Name.IsEmpty());
@@ -925,41 +949,279 @@ void FBlueprintToolsetSpec::Define()
 	});
 
 	// -------------------------------------------------------------------------
+	// Node references
+	// -------------------------------------------------------------------------
+
+	Describe(TEXT("CreateNode and GetNodeTypePins take references"), [this]()
+	{
+		It(TEXT("CreateNode creates the node a reference names, and GetNodeInfos reads the reference back"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UEdGraph* Graph = EventGraph(Blueprint);
+			UEdGraphNode* Node = UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint(1, 2));
+			if (!TestNotNull(TEXT("Created"), Node))
+			{
+				return;
+			}
+			TestTrue(TEXT("A function call"), Node->IsA<UK2Node_CallFunction>());
+			const FBlueprintNodeInfo Info = NodeInfo(Node);
+			TestEqual(TEXT("Reference"), Info.Reference, FString(TEXT("KismetSystemLibrary.PrintString")));
+			TestEqual(TEXT("No anchor name"), Info.AnchorName, FString());
+			TestEqual(TEXT("Position"), Info.Position, FIntPoint(1, 2));
+		});
+
+		It(TEXT("CreateNode refuses a palette id, listing the matching references, and creates nothing"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UEdGraph* Graph = EventGraph(Blueprint);
+			const int32 NodesBefore = Graph->Nodes.Num();
+			const FString Error = CaptureError([&]() { UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint::ZeroValue); });
+			TestTrue(TEXT("Refuses palette ids"), Error.Contains(TEXT("Palette type ids are not accepted")));
+			TestTrue(TEXT("Lists the matching reference"), Error.Contains(TEXT("KismetSystemLibrary.PrintString")));
+			TestEqual(TEXT("Creates nothing"), Graph->Nodes.Num(), NodesBefore);
+			const FString Padded = CaptureError([&]() { UBlueprintToolset::CreateNode(Graph, TEXT("  Development|PrintString  "), FIntPoint::ZeroValue); });
+			TestTrue(TEXT("Surrounding spaces still get the matching references"), Padded.Contains(TEXT("KismetSystemLibrary.PrintString")));
+		});
+
+		It(TEXT("CreateNode refuses a palette id that matches nothing, pointing at FindNodeReferences"), [this]()
+		{
+			UEdGraph* Graph = EventGraph(CreateActorBlueprint());
+			const FString Error = CaptureError([&]() { UBlueprintToolset::CreateNode(Graph, TEXT("NoSuchCategory|NoSuchNode"), FIntPoint::ZeroValue); });
+			TestTrue(TEXT("Says nothing matches"), Error.Contains(TEXT("No reference matches the palette id")));
+			TestTrue(TEXT("Points at FindNodeReferences"), Error.Contains(TEXT("FindNodeReferences")));
+		});
+
+		It(TEXT("CreateNode refuses the toolset-only palette prefixes, naming what to use instead"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UEdGraph* Graph = EventGraph(Blueprint);
+			FString Error = CaptureError([&]() { UBlueprintToolset::CreateNode(Graph, TEXT("AddEvent|Custom|Foo"), FIntPoint::ZeroValue); });
+			TestTrue(TEXT("AddEvent| names AddEvent"), Error.Contains(TEXT("AddEvent")) && Error.Contains(TEXT("not accepted")));
+			TestTrue(TEXT("AddEvent|Custom| says what to pass to AddEvent"), Error.Contains(TEXT("\"Custom|Foo\"")));
+			Error = CaptureError([&]() { UBlueprintToolset::CreateNode(Graph, TEXT("AddEvent|ReceiveBeginPlay"), FIntPoint::ZeroValue); });
+			TestTrue(TEXT("AddEvent|<Name> says to pass the event's name or its entry reference"), Error.Contains(TEXT("FindNodeReferences")) && Error.Contains(TEXT("ReceiveBeginPlay")));
+
+			Error = CaptureError([&]() { UBlueprintToolset::CreateNode(Graph, TEXT("Variables|Default|GetHealth"), FIntPoint::ZeroValue); });
+			TestTrue(TEXT("Variables| getter names its reference"), Error.Contains(TEXT("\"self.Health\"")));
+			Error = CaptureError([&]() { UBlueprintToolset::CreateNode(Graph, TEXT("Variables|SetHealth"), FIntPoint::ZeroValue); });
+			TestTrue(TEXT("Variables| setter names its reference"), Error.Contains(TEXT("\"set self.Health\"")));
+
+			Error = CaptureError([&]() { UBlueprintToolset::CreateNode(Graph, TEXT("Default|EventDispatcherOnDamaged"), FIntPoint::ZeroValue); });
+			TestTrue(TEXT("A dispatcher event names AddEvent"), Error.Contains(TEXT("AddEvent")) && Error.Contains(TEXT("not accepted")));
+			TestTrue(TEXT("A dispatcher event points at the entry reference FindNodeReferences returns"), Error.Contains(TEXT("FindNodeReferences")));
+
+			UEdGraph* FuncGraph = UBlueprintToolset::AddFunctionGraph(Blueprint, TEXT("MyFunc"), {});
+			Error = CaptureError([&]() { UBlueprintToolset::CreateNode(FuncGraph, TEXT("|CallParentFunction"), FIntPoint::ZeroValue); });
+			TestTrue(TEXT("|CallParentFunction names the parent reference"), Error.Contains(TEXT("\"parent.MyFunc\"")));
+		});
+
+		It(TEXT("CreateNode sends entry points to AddEvent and says it cannot create timelines or add-component nodes"), [this]()
+		{
+			UEdGraph* Graph = EventGraph(CreateActorBlueprint());
+			for (const TCHAR* EntryReference : { TEXT("entry self.ReceiveBeginPlay"), TEXT("entry Custom|Foo"), TEXT("Custom|Foo"), TEXT("Key|F5") })
+			{
+				const FString Error = CaptureError([&]() { UBlueprintToolset::CreateNode(Graph, EntryReference, FIntPoint::ZeroValue); });
+				TestTrue(FString::Printf(TEXT("%s names AddEvent"), EntryReference), Error.Contains(TEXT("AddEvent")));
+				TestFalse(FString::Printf(TEXT("%s does not name the library function"), EntryReference), Error.Contains(TEXT("CreateEntryPoint")));
+				TestFalse(FString::Printf(TEXT("%s is not described as a palette id"), EntryReference), Error.Contains(TEXT("palette id")));
+			}
+			for (const TCHAR* TimelineReference : { TEXT("|Timeline"), TEXT("Timeline|Fade") })
+			{
+				const FString Error = CaptureError([&]() { UBlueprintToolset::CreateNode(Graph, TimelineReference, FIntPoint::ZeroValue); });
+				TestTrue(FString::Printf(TEXT("%s cannot be created"), TimelineReference), Error.Contains(TEXT("CreateNode cannot create")));
+				TestTrue(FString::Printf(TEXT("%s names the script function"), TimelineReference), Error.Contains(TEXT("unreal.BlueprintEditorLibrary.add_timeline")));
+				TestFalse(FString::Printf(TEXT("%s is not described as a palette id"), TimelineReference), Error.Contains(TEXT("palette id")));
+				TestFalse(FString::Printf(TEXT("%s names no missing tool"), TimelineReference), Error.Contains(TEXT("with AddTimeline")));
+			}
+			for (const TCHAR* ComponentReference : { TEXT("|AddComponent"), TEXT("AddComponent|Mesh") })
+			{
+				const FString Error = CaptureError([&]() { UBlueprintToolset::CreateNode(Graph, ComponentReference, FIntPoint::ZeroValue); });
+				TestTrue(FString::Printf(TEXT("%s cannot be created"), ComponentReference), Error.Contains(TEXT("CreateNode cannot create")));
+				TestTrue(FString::Printf(TEXT("%s names the script function"), ComponentReference), Error.Contains(TEXT("unreal.BlueprintEditorLibrary.add_component_node")));
+				TestFalse(FString::Printf(TEXT("%s is not described as a palette id"), ComponentReference), Error.Contains(TEXT("palette id")));
+			}
+		});
+
+		It(TEXT("CreateNode creates a family reference shaped like a palette id"), [this]()
+		{
+			UEdGraph* Graph = EventGraph(CreateActorBlueprint());
+			UEdGraphNode* Node = UBlueprintToolset::CreateNode(Graph, TEXT("InstancedStruct|MakeInstancedStruct"), FIntPoint::ZeroValue);
+			if (TestNotNull(TEXT("Created"), Node))
+			{
+				TestEqual(TEXT("Reads back"), NodeInfo(Node).Reference, FString(TEXT("InstancedStruct|MakeInstancedStruct")));
+			}
+		});
+
+		It(TEXT("GetNodeInfos reads a timeline's reference and anchor name"), [this]()
+		{
+			UEdGraph* Graph = EventGraph(CreateActorBlueprint());
+			UEdGraphNode* Timeline = UBlueprintEditorLibrary::AddTimeline(Graph, TEXT("FadeTimeline"), FVector2D::ZeroVector);
+			if (TestNotNull(TEXT("Timeline added"), Timeline))
+			{
+				const FBlueprintNodeInfo Info = NodeInfo(Timeline);
+				TestEqual(TEXT("Reference"), Info.Reference, FString(TEXT("|Timeline")));
+				TestEqual(TEXT("Anchor name"), Info.AnchorName, FString(TEXT("FadeTimeline")));
+			}
+		});
+
+		It(TEXT("CreateNode surfaces the library's error for an unresolved reference"), [this]()
+		{
+			UEdGraph* Graph = EventGraph(CreateActorBlueprint());
+			const FString Error = CaptureError([&]() { UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.NoSuchFunction"), FIntPoint::ZeroValue); });
+			TestTrue(TEXT("Names the reference"), Error.Contains(TEXT("NoSuchFunction")));
+			TestFalse(TEXT("Not a palette refusal"), Error.Contains(TEXT("Palette type ids")));
+		});
+
+		It(TEXT("a reference found from palette text creates through CreateNode"), [this]()
+		{
+			UEdGraph* Graph = EventGraph(CreateActorBlueprint());
+			const TArray<FBlueprintNodeReferenceMatch> Matches = UBlueprintEditorLibrary::FindReferencesForPaletteEntry(Graph, TEXT("Development|PrintString"));
+			if (!TestTrue(TEXT("Has a match"), Matches.Num() >= 1))
+			{
+				return;
+			}
+			UEdGraphNode* Node = UBlueprintToolset::CreateNode(Graph, Matches[0].Reference, FIntPoint::ZeroValue);
+			if (TestNotNull(TEXT("Created"), Node))
+			{
+				TestEqual(TEXT("Reads back as the match"), NodeInfo(Node).Reference, Matches[0].Reference);
+			}
+		});
+
+		It(TEXT("GetNodeTypePins returns a reference's pins without changing the Blueprint, and refuses palette ids"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UEdGraph* Graph = EventGraph(Blueprint);
+			const int32 NodesBefore = Graph->Nodes.Num();
+			Blueprint->GetOutermost()->SetDirtyFlag(false);
+			const FBlueprintNodeInfo Info = UBlueprintToolset::GetNodeTypePins(Graph, TEXT("KismetSystemLibrary.PrintString"));
+			TestFalse(TEXT("Has InString"), FindPin(Info, TEXT("InString"), true).Name.IsEmpty());
+			TestFalse(TEXT("Has then"), FindPin(Info, TEXT("then"), false).Name.IsEmpty());
+			TestEqual(TEXT("Reference"), Info.Reference, FString(TEXT("KismetSystemLibrary.PrintString")));
+			TestEqual(TEXT("No node left behind"), Graph->Nodes.Num(), NodesBefore);
+			TestFalse(TEXT("Does not dirty the package"), Blueprint->GetOutermost()->IsDirty());
+
+			FString Error = CaptureError([&]() { UBlueprintToolset::GetNodeTypePins(Graph, TEXT("Development|PrintString")); });
+			TestTrue(TEXT("Refuses a palette id with its references"), Error.Contains(TEXT("KismetSystemLibrary.PrintString")));
+			Error = CaptureError([&]() { UBlueprintToolset::GetNodeTypePins(Graph, TEXT("entry self.ReceiveBeginPlay")); });
+			TestTrue(TEXT("Sends an entry point to AddEvent"), Error.Contains(TEXT("AddEvent")));
+			Error = CaptureError([&]() { UBlueprintToolset::GetNodeTypePins(Graph, TEXT("KismetSystemLibrary.NoSuchFunction")); });
+			TestFalse(TEXT("Raises for an unresolved reference"), Error.IsEmpty());
+			TestEqual(TEXT("Still no node left behind"), Graph->Nodes.Num(), NodesBefore);
+			TestFalse(TEXT("Still not dirty"), Blueprint->GetOutermost()->IsDirty());
+		});
+
+		It(TEXT("FindNodeReferences finds references by palette text, narrowed by context pins"), [this]()
+		{
+			UEdGraph* Graph = EventGraph(CreateActorBlueprint());
+			auto HasPrintString = [](const TArray<FBlueprintNodeReferenceMatch>& Matches)
+			{
+				return Matches.ContainsByPredicate([](const FBlueprintNodeReferenceMatch& Match) { return Match.Reference == TEXT("KismetSystemLibrary.PrintString"); });
+			};
+			const TArray<FBlueprintNodeReferenceMatch> ByText = UBlueprintToolset::FindNodeReferences(Graph, TEXT("print string"), {});
+			TestTrue(TEXT("Finds PrintString by its menu text"), HasPrintString(ByText));
+
+			UEdGraphNode* ToLower = UBlueprintToolset::CreateNode(Graph, TEXT("KismetStringLibrary.ToLower"), FIntPoint::ZeroValue);
+			const TArray<FBlueprintPinID> ContextPins { NodeInfo(ToLower).OutputPins[0].PinId };
+			const TArray<FBlueprintNodeReferenceMatch> Unfiltered = UBlueprintToolset::FindNodeReferences(Graph, TEXT("string"), {});
+			const TArray<FBlueprintNodeReferenceMatch> FromPins = UBlueprintToolset::FindNodeReferences(Graph, TEXT("string"), ContextPins);
+			TestTrue(TEXT("A string output still finds PrintString"), HasPrintString(FromPins));
+			TestTrue(TEXT("Context pins narrow the matches"), FromPins.Num() > 0 && FromPins.Num() < Unfiltered.Num());
+
+			FBlueprintPinID BadPin = ContextPins[0];
+			BadPin.IndexId = 99;
+			const FString Error = CaptureError([&]() { UBlueprintToolset::FindNodeReferences(Graph, TEXT("string"), TArray<FBlueprintPinID>{ BadPin }); });
+			TestTrue(TEXT("A bad context pin raises"), Error.Contains(TEXT("index 99")));
+
+			UEdGraph* OtherGraph = EventGraph(CreateActorBlueprint());
+			const FString ForeignError = CaptureError([&]() { UBlueprintToolset::FindNodeReferences(OtherGraph, TEXT("string"), ContextPins); });
+			TestTrue(TEXT("A context pin on a node outside the graph names both graphs"),
+				ForeignError.Contains(Graph->GetName()) && ForeignError.Contains(TEXT("not in graph")) && ForeignError.Contains(ToLower->GetName()));
+		});
+
+		It(TEXT("FindNodeReferences refuses a query with nothing to match"), [this]()
+		{
+			UEdGraph* Graph = EventGraph(CreateActorBlueprint());
+			for (const TCHAR* Query : { TEXT(""), TEXT("   ") })
+			{
+				const FString Error = CaptureError([&]() { UBlueprintToolset::FindNodeReferences(Graph, Query, {}); });
+				TestTrue(FString::Printf(TEXT("\"%s\" raises an error naming the query"), Query), Error.Contains(TEXT("Query")));
+			}
+		});
+
+		It(TEXT("FindReferencesForPaletteEntry maps palette text and old palette ids to references"), [this]()
+		{
+			UEdGraph* Graph = EventGraph(CreateActorBlueprint());
+			for (const TCHAR* MenuText : { TEXT("Development|PrintString"), TEXT("Print String") })
+			{
+				const TArray<FBlueprintNodeReferenceMatch> Matches = UBlueprintToolset::FindReferencesForPaletteEntry(Graph, MenuText);
+				TestTrue(FString::Printf(TEXT("'%s' finds PrintString"), MenuText), Matches.ContainsByPredicate(
+					[](const FBlueprintNodeReferenceMatch& Match) { return Match.Reference == TEXT("KismetSystemLibrary.PrintString"); }));
+			}
+			TestFalse(TEXT("A null graph raises"), CaptureError([]() { UBlueprintToolset::FindReferencesForPaletteEntry(nullptr, TEXT("Print String")); }).IsEmpty());
+		});
+
+		It(TEXT("the palette-id functions are script-only and keep the palette id form"), [this]()
+		{
+			for (const TCHAR* AgentTool : { TEXT("CreateNode"), TEXT("GetNodeTypePins"), TEXT("GetNodeInfos"), TEXT("FindNodeReferences"), TEXT("FindReferencesForPaletteEntry") })
+			{
+				const UFunction* Function = UBlueprintToolset::StaticClass()->FindFunctionByName(AgentTool);
+				TestTrue(FString::Printf(TEXT("%s is AICallable"), AgentTool), Function && Function->HasMetaData(TEXT("AICallable")));
+			}
+			for (const TCHAR* ScriptOnly : { TEXT("CreateNodeByPaletteId"), TEXT("GetNodeTypePinsByPaletteId"), TEXT("GetNodeTypeId"), TEXT("FindNodeTypes"), TEXT("FindNodeCategories") })
+			{
+				const UFunction* Function = UBlueprintToolset::StaticClass()->FindFunctionByName(ScriptOnly);
+				TestTrue(FString::Printf(TEXT("%s exists"), ScriptOnly), Function != nullptr);
+				TestFalse(FString::Printf(TEXT("%s is not AICallable"), ScriptOnly), Function && Function->HasMetaData(TEXT("AICallable")));
+			}
+
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UEdGraph* Graph = EventGraph(Blueprint);
+			UEdGraphNode* Node = UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("Development|PrintString"), FIntPoint::ZeroValue);
+			if (TestNotNull(TEXT("Creates by palette id"), Node))
+			{
+				TestEqual(TEXT("Palette id reads back"), UBlueprintToolset::GetNodeTypeId(Node), FString(TEXT("Development|PrintString")));
+			}
+			const FBlueprintNodeInfo Info = UBlueprintToolset::GetNodeTypePinsByPaletteId(Graph, TEXT("Development|PrintString"));
+			TestFalse(TEXT("Pins by palette id"), FindPin(Info, TEXT("InString"), true).Name.IsEmpty());
+		});
+	});
+
+	// -------------------------------------------------------------------------
 	// Node queries
 	// -------------------------------------------------------------------------
 
 	Describe(TEXT("Node creation, queries, pins"), [this]()
 	{
-		It(TEXT("adds and finds a node by type_id, reading back its NodeInfo"), [this]()
+		It(TEXT("adds and finds a node by reference, reading back its NodeInfo"), [this]()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UEdGraphNode* Added = UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint(1, 2));
+			UEdGraphNode* Added = UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint(1, 2));
 			TestNotNull(TEXT("Created"), Added);
 			TestTrue(TEXT("Findable"), UBlueprintToolset::FindNodes(Graph).Contains(Added));
 			FBlueprintNodeInfo Info = NodeInfo(Added);
 			TestEqual(TEXT("Node matches"), Info.Node.Get(), Added);
 			TestEqual(TEXT("Position"), Info.Position, FIntPoint(1, 2));
-			TestEqual(TEXT("Type id"), Info.TypeId, FString(TEXT("Development|PrintString")));
+			TestEqual(TEXT("Reference"), Info.Reference, FString(TEXT("KismetSystemLibrary.PrintString")));
 		});
 
 		It(TEXT("deletes a node"), [this]()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UEdGraphNode* Added = UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint(1, 2));
+			UEdGraphNode* Added = UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint(1, 2));
 			UBlueprintToolset::DeleteNode(Added);
 			TestFalse(TEXT("Gone"), UBlueprintToolset::FindNodes(Graph).Contains(Added));
 		});
 
-		It(TEXT("creates a macro node by Category|Title and reads it back"), [this]()
+		It(TEXT("creates a macro node by reference and reads it back"), [this]()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UEdGraphNode* Node = UBlueprintToolset::CreateNode(Graph, TEXT("Utilities|FlowControl|ForLoop"), FIntPoint(100, 100));
+			UEdGraphNode* Node = UBlueprintToolset::CreateNode(Graph, TEXT("/Engine/EditorBlueprintResources/StandardMacros.ForLoop"), FIntPoint(100, 100));
 			TestNotNull(TEXT("Created"), Node);
 			TestTrue(TEXT("Findable"), UBlueprintToolset::FindNodes(Graph).Contains(Node));
-			TestEqual(TEXT("Type id"), NodeInfo(Node).TypeId, FString(TEXT("Utilities|FlowControl|ForLoop")));
+			TestEqual(TEXT("Reference"), NodeInfo(Node).Reference, FString(TEXT("/Engine/EditorBlueprintResources/StandardMacros.ForLoop")));
 		});
 
 		It(TEXT("FindNodeTypes finds by name, is cached, includes macros, supports context pins"), [this]()
@@ -973,7 +1235,7 @@ void FBlueprintToolsetSpec::Define()
 			Types = UBlueprintToolset::FindNodeTypes(Graph, TEXT("Utilities|FlowControl|ForLoop"), {});
 			TestTrue(TEXT("Includes macro"), Types.Contains(TEXT("Utilities|FlowControl|ForLoop")));
 
-			UEdGraphNode* ToLower = UBlueprintToolset::CreateNode(Graph, TEXT("Utilities|String|ToLower"), FIntPoint(1, 2));
+			UEdGraphNode* ToLower = UBlueprintToolset::CreateNode(Graph, TEXT("KismetStringLibrary.ToLower"), FIntPoint(1, 2));
 			FBlueprintNodeInfo Info = NodeInfo(ToLower);
 			TArray<FBlueprintPinID> ContextPins { Info.OutputPins[0].PinId };
 			Types = UBlueprintToolset::FindNodeTypes(Graph, FString(), ContextPins);
@@ -987,7 +1249,7 @@ void FBlueprintToolsetSpec::Define()
 			// ListAvailableNodes), which is exactly the path FPreservePackageDirty needs to cover.
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UEdGraphNode* ToLower = UBlueprintToolset::CreateNode(Graph, TEXT("Utilities|String|ToLower"), FIntPoint(1, 2));
+			UEdGraphNode* ToLower = UBlueprintToolset::CreateNode(Graph, TEXT("KismetStringLibrary.ToLower"), FIntPoint(1, 2));
 			TArray<FBlueprintPinID> ContextPins { NodeInfo(ToLower).OutputPins[0].PinId };
 			UBlueprintToolset::CompileBlueprint(Blueprint, false);
 
@@ -1009,7 +1271,7 @@ void FBlueprintToolsetSpec::Define()
 			Categories = UBlueprintToolset::FindNodeCategories(Graph, FString(TEXT("Utilities")), {});
 			TestTrue(TEXT("Has Utilities|Operators"), Categories.Contains(TEXT("Utilities|Operators")));
 
-			UEdGraphNode* ToLower = UBlueprintToolset::CreateNode(Graph, TEXT("Utilities|String|ToLower"), FIntPoint(1, 2));
+			UEdGraphNode* ToLower = UBlueprintToolset::CreateNode(Graph, TEXT("KismetStringLibrary.ToLower"), FIntPoint(1, 2));
 			FBlueprintNodeInfo Info = NodeInfo(ToLower);
 			TArray<FBlueprintPinID> ContextPins { Info.OutputPins[0].PinId };
 			Categories = UBlueprintToolset::FindNodeCategories(Graph, FString(), ContextPins);
@@ -1035,7 +1297,7 @@ void FBlueprintToolsetSpec::Define()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint::ZeroValue);
+			UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint::ZeroValue);
 			TArray<UEdGraphNode*> ByTitle = UBlueprintToolset::FindNodes(Graph, FString(TEXT("print")), nullptr, false);
 			TestTrue(TEXT("Found by title"), ByTitle.Num() > 0);
 
@@ -1064,7 +1326,7 @@ void FBlueprintToolsetSpec::Define()
 			if (!TestTrue(TEXT("At least 2 events"), Events.Num() >= 2)) { return; }
 			UEdGraphNode* FirstEvent = Events[0];
 			UEdGraphNode* SecondEvent = Events[1];
-			UEdGraphNode* PrintNode = UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint(300, 0));
+			UEdGraphNode* PrintNode = UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint(300, 0));
 			UBlueprintToolset::ConnectPins(
 				FindPin(NodeInfo(FirstEvent), TEXT("then"), false).PinId,
 				FindPin(NodeInfo(PrintNode), TEXT("execute"), true).PinId);
@@ -1078,7 +1340,7 @@ void FBlueprintToolsetSpec::Define()
 			for (const FBlueprintNodeInfo& I : SecondSub) { bSecondHasPrint |= (I.Node == PrintNode); }
 			TestFalse(TEXT("Second subgraph does not have print"), bSecondHasPrint);
 
-			UEdGraphNode* Isolated = UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint::ZeroValue);
+			UEdGraphNode* Isolated = UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint::ZeroValue);
 			TArray<FBlueprintNodeInfo> IsolatedSub = UBlueprintToolset::GetConnectedSubgraph(Isolated);
 			TestEqual(TEXT("Just itself"), IsolatedSub.Num(), 1);
 		});
@@ -1088,10 +1350,10 @@ void FBlueprintToolsetSpec::Define()
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
 			Blueprint->GetOutermost()->SetDirtyFlag(false);
-			FBlueprintNodeInfo Info = UBlueprintToolset::GetNodeTypePins(Graph, TEXT("Development|PrintString"));
+			FBlueprintNodeInfo Info = UBlueprintToolset::GetNodeTypePins(Graph, TEXT("KismetSystemLibrary.PrintString"));
 			TestFalse(TEXT("Has InString"), FindPin(Info, TEXT("InString"), true).Name.IsEmpty());
 			TestFalse(TEXT("Has then"), FindPin(Info, TEXT("then"), false).Name.IsEmpty());
-			const FString Error = CaptureError([&]() { UBlueprintToolset::GetNodeTypePins(Graph, TEXT("NoSuchNode|Invalid")); });
+			const FString Error = CaptureError([&]() { UBlueprintToolset::GetNodeTypePins(Graph, TEXT("KismetSystemLibrary.NoSuchNode")); });
 			TestFalse(TEXT("Raises"), Error.IsEmpty());
 			TestFalse(TEXT("Does not dirty the package"), Blueprint->GetOutermost()->IsDirty());
 		});
@@ -1110,7 +1372,7 @@ void FBlueprintToolsetSpec::Define()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UEdGraphNode* Node = UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint(1, 2));
+			UEdGraphNode* Node = UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint(1, 2));
 			UBlueprintToolset::SetNodePosition(Node, FIntPoint(100, 200));
 			TestEqual(TEXT("Moved"), NodeInfo(Node).Position, FIntPoint(100, 200));
 		});
@@ -1119,7 +1381,7 @@ void FBlueprintToolsetSpec::Define()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UEdGraphNode* Node = UBlueprintToolset::CreateNode(Graph, TEXT("Utilities|FlowControl|Sequence"), FIntPoint::ZeroValue);
+			UEdGraphNode* Node = UBlueprintToolset::CreateNode(Graph, TEXT("|ExecutionSequence"), FIntPoint::ZeroValue);
 			const int32 BeforeCount = NodeInfo(Node).OutputPins.Num();
 			FBlueprintPinID NewPin = UBlueprintToolset::AddNodePin(Node);
 			const TArray<FBlueprintPinInfo>& AfterPins = NodeInfo(Node).OutputPins;
@@ -1132,26 +1394,24 @@ void FBlueprintToolsetSpec::Define()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			const FString CastType = FindTypeEndingWith(Graph, TEXT("CastToActor"), TEXT("|CastToActor"));
-			UEdGraphNode* CastNode = UBlueprintToolset::CreateNode(Graph, CastType, FIntPoint::ZeroValue);
+			UEdGraphNode* CastNode = UBlueprintToolset::CreateNode(Graph, TEXT("cast Actor"), FIntPoint::ZeroValue);
 			UBlueprintToolset::RetargetNodeClass(CastNode, AActor::StaticClass(), APawn::StaticClass());
-			TestTrue(TEXT("Type id mentions Pawn"), NodeInfo(CastNode).TypeId.Contains(TEXT("Pawn")));
+			TestEqual(TEXT("Reference names Pawn"), NodeInfo(CastNode).Reference, FString(TEXT("cast Pawn")));
 		});
 
 		It(TEXT("retarget_node_class raises for unsupported node types or a mismatched old_class"), [this]()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UEdGraphNode* MacroNode = UBlueprintToolset::CreateNode(Graph, TEXT("Utilities|FlowControl|ForLoop"), FIntPoint::ZeroValue);
+			UEdGraphNode* MacroNode = UBlueprintToolset::CreateNode(Graph, TEXT("/Engine/EditorBlueprintResources/StandardMacros.ForLoop"), FIntPoint::ZeroValue);
 			FString Error = CaptureError([&]() { UBlueprintToolset::RetargetNodeClass(MacroNode, AActor::StaticClass(), APawn::StaticClass()); });
 			TestFalse(TEXT("Unsupported raises"), Error.IsEmpty());
-			const FString CastType = FindTypeEndingWith(Graph, TEXT("CastToActor"), TEXT("|CastToActor"));
-			UEdGraphNode* CastNode = UBlueprintToolset::CreateNode(Graph, CastType, FIntPoint::ZeroValue);
+			UEdGraphNode* CastNode = UBlueprintToolset::CreateNode(Graph, TEXT("cast Actor"), FIntPoint::ZeroValue);
 			Error = CaptureError([&]() { UBlueprintToolset::RetargetNodeClass(CastNode, APawn::StaticClass(), ACharacter::StaticClass()); });
 			TestFalse(TEXT("Wrong old_class raises"), Error.IsEmpty());
 		});
 
-		It(TEXT("create_node with |CallParentFunction adds a call node to an override graph, raising with no parent"), [this]()
+		It(TEXT("create_node with a parent reference adds a call node to an override graph, raising with no parent"), [this]()
 		{
 			UBlueprint* Parent = CreateActorBlueprint(TEXT("Parent"));
 			UEdGraph* ParentFunc = UBlueprintToolset::AddFunctionGraph(Parent, TEXT("MyFunc"), {});
@@ -1161,13 +1421,13 @@ void FBlueprintToolsetSpec::Define()
 			UBlueprintToolset::SetParent(Child, Parent->GeneratedClass);
 			UBlueprintToolset::CompileBlueprint(Child, false);
 			UEdGraph* Override = UBlueprintToolset::AddFunctionGraph(Child, TEXT("MyFunc"), {});
-			UEdGraphNode* Node = UBlueprintToolset::CreateNode(Override, TEXT("|CallParentFunction"), FIntPoint(300, 0));
-			TestTrue(TEXT("Is CallParentFunction"), Node->IsA<UK2Node_CallParentFunction>());
-			TestEqual(TEXT("Type id round-trips"), NodeInfo(Node).TypeId, FString(TEXT("|CallParentFunction")));
+			UEdGraphNode* Node = UBlueprintToolset::CreateNode(Override, TEXT("parent.MyFunc"), FIntPoint(300, 0));
+			TestTrue(TEXT("Is CallParentFunction"), Node && Node->IsA<UK2Node_CallParentFunction>());
+			TestEqual(TEXT("Reference round-trips"), NodeInfo(Node).Reference, FString(TEXT("parent.MyFunc")));
 			UBlueprintToolset::CompileBlueprint(Child, false);
 
 			UEdGraph* NoParentGraph = UBlueprintToolset::AddFunctionGraph(Child, TEXT("BrandNewFunc"), {});
-			const FString Error = CaptureError([&]() { UBlueprintToolset::CreateNode(NoParentGraph, TEXT("|CallParentFunction"), FIntPoint(300, 0)); });
+			const FString Error = CaptureError([&]() { UBlueprintToolset::CreateNode(NoParentGraph, TEXT("parent.BrandNewFunc"), FIntPoint(300, 0)); });
 			TestFalse(TEXT("Raises with no parent"), Error.IsEmpty());
 		});
 
@@ -1186,7 +1446,7 @@ void FBlueprintToolsetSpec::Define()
 			for (const FString& TypeId : Matching)
 			{
 				UEdGraphNode* Node = nullptr;
-				CaptureError([&]() { Node = UBlueprintToolset::CreateNode(EvtGraph, TypeId, FIntPoint::ZeroValue, Blueprint->GeneratedClass); });
+				CaptureError([&]() { Node = UBlueprintToolset::CreateNodeByPaletteId(EvtGraph, TypeId, FIntPoint::ZeroValue, Blueprint->GeneratedClass); });
 				if (Node) { bResolved = true; break; }
 			}
 			TestTrue(TEXT("Resolved under declaring_class"), bResolved);
@@ -1204,7 +1464,7 @@ void FBlueprintToolsetSpec::Define()
 			if (TestTrue(TEXT("BOnlyFunc visible"), BOnlyMatching.Num() > 0))
 			{
 				const FString Error = CaptureError([&]() {
-					UBlueprintToolset::CreateNode(EvtGraphB, BOnlyMatching[0], FIntPoint::ZeroValue, BlueprintB->GeneratedClass); });
+					UBlueprintToolset::CreateNodeByPaletteId(EvtGraphB, BOnlyMatching[0], FIntPoint::ZeroValue, BlueprintB->GeneratedClass); });
 				TestFalse(TEXT("Wrong declaring_class raises"), Error.IsEmpty());
 			}
 
@@ -1212,7 +1472,7 @@ void FBlueprintToolsetSpec::Define()
 			UBlueprintToolset::CompileBlueprint(Blueprint, false);
 			UBlueprintToolset::AddEventDispatcher(Sibling, TEXT("SharedDelegate"));
 			UBlueprintToolset::CompileBlueprint(Sibling, false);
-			UEdGraphNode* DelegateNode = UBlueprintToolset::CreateNode(
+			UEdGraphNode* DelegateNode = UBlueprintToolset::CreateNodeByPaletteId(
 				EvtGraph, TEXT("Default|CallSharedDelegate"), FIntPoint::ZeroValue, Blueprint->GeneratedClass);
 			TestNotNull(TEXT("Delegate call resolved"), DelegateNode);
 		});
@@ -1221,18 +1481,18 @@ void FBlueprintToolsetSpec::Define()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UEdGraphNode* Named = UBlueprintToolset::CreateNode(Graph, TEXT("AddEvent|Custom|OnMyCustomEvent"), FIntPoint(100, 100));
+			UEdGraphNode* Named = UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("AddEvent|Custom|OnMyCustomEvent"), FIntPoint(100, 100));
 			TestTrue(TEXT("Is custom event"), Named->IsA<UK2Node_CustomEvent>());
-			TestEqual(TEXT("Type id round trips"), NodeInfo(Named).TypeId, FString(TEXT("AddEvent|Custom|OnMyCustomEvent")));
+			TestEqual(TEXT("Type id round trips"), UBlueprintToolset::GetNodeTypeId(Named), FString(TEXT("AddEvent|Custom|OnMyCustomEvent")));
 
-			UEdGraphNode* Overridden = UBlueprintToolset::CreateNode(Graph, TEXT("AddEvent|EventBeginPlay"), FIntPoint(100, 100));
+			UEdGraphNode* Overridden = UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("AddEvent|EventBeginPlay"), FIntPoint(100, 100));
 			TestTrue(TEXT("Is event"), Overridden->IsA<UK2Node_Event>());
 			TestFalse(TEXT("Not custom"), Overridden->IsA<UK2Node_CustomEvent>());
-			TestEqual(TEXT("Type id round trips"), NodeInfo(Overridden).TypeId, FString(TEXT("AddEvent|EventBeginPlay")));
+			TestEqual(TEXT("Type id round trips"), UBlueprintToolset::GetNodeTypeId(Overridden), FString(TEXT("AddEvent|EventBeginPlay")));
 
 			// The action database's own "Add Custom Event..." spawner (falls through to the
 			// generic name-based create path, not the AddEvent|Custom| special case above).
-			UEdGraphNode* Default = UBlueprintToolset::CreateNode(Graph, TEXT("AddEvent|AddCustomEvent..."), FIntPoint(100, 100));
+			UEdGraphNode* Default = UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("AddEvent|AddCustomEvent..."), FIntPoint(100, 100));
 			TestTrue(TEXT("Default-named custom event created"), Default->IsA<UK2Node_CustomEvent>());
 		});
 	});
@@ -1247,7 +1507,7 @@ void FBlueprintToolsetSpec::Define()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UEdGraphNode* Node = UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint(1, 2));
+			UEdGraphNode* Node = UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint(1, 2));
 			const FBlueprintPinID Pin = NodeInfo(Node).InputPins[1].PinId;
 			UBlueprintToolset::SetPinValue(Pin, TEXT("Hi there!"));
 			TestEqual(TEXT("Value round-trips"), UBlueprintToolset::GetPinValue(Pin), FString(TEXT("Hi there!")));
@@ -1257,7 +1517,7 @@ void FBlueprintToolsetSpec::Define()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UEdGraphNode* Node = UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint(1, 2));
+			UEdGraphNode* Node = UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint(1, 2));
 			const FBlueprintPinID ExecPin = NodeInfo(Node).InputPins[0].PinId;
 			const FString Error = CaptureError([&]() { UBlueprintToolset::SetPinValue(ExecPin, TEXT("invalid")); });
 			TestFalse(TEXT("Raises"), Error.IsEmpty());
@@ -1267,8 +1527,8 @@ void FBlueprintToolsetSpec::Define()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UEdGraphNode* PrintNode = UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint(200, 200));
-			UEdGraphNode* ToLowerNode = UBlueprintToolset::CreateNode(Graph, TEXT("Utilities|String|ToLower"), FIntPoint(100, 200));
+			UEdGraphNode* PrintNode = UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint(200, 200));
+			UEdGraphNode* ToLowerNode = UBlueprintToolset::CreateNode(Graph, TEXT("KismetStringLibrary.ToLower"), FIntPoint(100, 200));
 			const FBlueprintPinID PrintPin = NodeInfo(PrintNode).InputPins[1].PinId;
 			const FBlueprintPinID ToLowerPin = NodeInfo(ToLowerNode).OutputPins[0].PinId;
 			UBlueprintToolset::ConnectPins(ToLowerPin, PrintPin);
@@ -1281,8 +1541,8 @@ void FBlueprintToolsetSpec::Define()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UEdGraphNode* PrintNode = UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint(200, 200));
-			UEdGraphNode* ToLowerNode = UBlueprintToolset::CreateNode(Graph, TEXT("Utilities|String|ToLower"), FIntPoint(100, 200));
+			UEdGraphNode* PrintNode = UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint(200, 200));
+			UEdGraphNode* ToLowerNode = UBlueprintToolset::CreateNode(Graph, TEXT("KismetStringLibrary.ToLower"), FIntPoint(100, 200));
 			const FBlueprintPinID ExecOut = NodeInfo(PrintNode).OutputPins[0].PinId;
 			const FBlueprintPinID StringIn = NodeInfo(ToLowerNode).InputPins[0].PinId;
 			const FString Message = CaptureError([&]() { UBlueprintToolset::ConnectPins(ExecOut, StringIn); });
@@ -1297,8 +1557,8 @@ void FBlueprintToolsetSpec::Define()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UEdGraphNode* PrintNode = UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint(200, 200));
-			UEdGraphNode* ToLowerNode = UBlueprintToolset::CreateNode(Graph, TEXT("Utilities|String|ToLower"), FIntPoint(100, 200));
+			UEdGraphNode* PrintNode = UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint(200, 200));
+			UEdGraphNode* ToLowerNode = UBlueprintToolset::CreateNode(Graph, TEXT("KismetStringLibrary.ToLower"), FIntPoint(100, 200));
 			const FBlueprintPinID PrintPin = NodeInfo(PrintNode).InputPins[1].PinId;
 			const FBlueprintPinID ToLowerPin = NodeInfo(ToLowerNode).OutputPins[0].PinId;
 			FString Message = CaptureError([&]() { UBlueprintToolset::DisconnectPins(ToLowerPin, PrintPin); });
@@ -1321,7 +1581,7 @@ void FBlueprintToolsetSpec::Define()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UEdGraphNode* ToLowerNode = UBlueprintToolset::CreateNode(Graph, TEXT("Utilities|String|ToLower"), FIntPoint(100, 200));
+			UEdGraphNode* ToLowerNode = UBlueprintToolset::CreateNode(Graph, TEXT("KismetStringLibrary.ToLower"), FIntPoint(100, 200));
 			FBlueprintPinID BadPin = NodeInfo(ToLowerNode).InputPins[0].PinId;
 			BadPin.IndexId = 99;
 			const FString Message = CaptureError([&]() { UBlueprintToolset::GetPinValue(BadPin); });
@@ -1383,8 +1643,8 @@ void FBlueprintToolsetSpec::Define()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UEdGraphNode* NodeA = UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint(100, 100));
-			UEdGraphNode* NodeB = UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint(500, 100));
+			UEdGraphNode* NodeA = UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint(100, 100));
+			UEdGraphNode* NodeB = UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint(500, 100));
 			TArray<UEdGraphNode*> Members { NodeA, NodeB };
 			UEdGraphNode_Comment* Comment = UBlueprintToolset::AddCommentBox(Graph, TEXT("Group"), Members, {}, 50);
 			TestTrue(TEXT("Listed"), UBlueprintToolset::ListCommentBoxes(Graph).Contains(Comment));
@@ -1404,9 +1664,9 @@ void FBlueprintToolsetSpec::Define()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UEdGraphNode* NodeA = UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint::ZeroValue);
-			UEdGraphNode* NodeB = UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint::ZeroValue);
-			UEdGraphNode* NodeC = UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint::ZeroValue);
+			UEdGraphNode* NodeA = UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint::ZeroValue);
+			UEdGraphNode* NodeB = UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint::ZeroValue);
+			UEdGraphNode* NodeC = UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint::ZeroValue);
 			UBlueprintToolset::ConnectPins(NodeInfo(NodeA).OutputPins[0].PinId, NodeInfo(NodeB).InputPins[0].PinId);
 			UBlueprintToolset::ConnectPins(NodeInfo(NodeB).OutputPins[0].PinId, NodeInfo(NodeC).InputPins[0].PinId);
 
@@ -1439,10 +1699,10 @@ void FBlueprintToolsetSpec::Define()
 
 			// Stands in for unrelated content elsewhere in the graph that a relocated,
 			// disconnected selection could otherwise land on top of.
-			UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint::ZeroValue);
+			UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint::ZeroValue);
 
-			UEdGraphNode* NodeA = UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint(3000, 3000));
-			UEdGraphNode* NodeB = UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint(3000, 3000));
+			UEdGraphNode* NodeA = UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint(3000, 3000));
+			UEdGraphNode* NodeB = UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint(3000, 3000));
 			UBlueprintToolset::ConnectPins(NodeInfo(NodeA).OutputPins[0].PinId, NodeInfo(NodeB).InputPins[0].PinId);
 			const FIntPoint OriginalPos = NodeInfo(NodeA).Position;
 
@@ -1461,8 +1721,8 @@ void FBlueprintToolsetSpec::Define()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UEdGraphNode* NodeA = UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint::ZeroValue);
-			UEdGraphNode* NodeB = UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint::ZeroValue);
+			UEdGraphNode* NodeA = UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint::ZeroValue);
+			UEdGraphNode* NodeB = UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint::ZeroValue);
 			UBlueprintToolset::ConnectPins(NodeInfo(NodeA).OutputPins[0].PinId, NodeInfo(NodeB).InputPins[0].PinId);
 
 			TArray<UEdGraphNode*> Members { NodeA, NodeB };
@@ -1495,7 +1755,7 @@ void FBlueprintToolsetSpec::Define()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UEdGraphNode* Node = UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint::ZeroValue);
+			UEdGraphNode* Node = UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint::ZeroValue);
 			TestEqual(TEXT("Empty initially"), UBlueprintToolset::GetNodeNote(Node), FString());
 			UBlueprintToolset::SetNodeNote(Node, TEXT("My annotation"));
 			TestEqual(TEXT("Round trips"), UBlueprintToolset::GetNodeNote(Node), FString(TEXT("My annotation")));
@@ -1507,7 +1767,7 @@ void FBlueprintToolsetSpec::Define()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UEdGraphNode* Node = UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint::ZeroValue);
+			UEdGraphNode* Node = UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint::ZeroValue);
 			UBlueprintToolset::SetNodeNote(Node, TEXT("Pinned note"));
 			TestFalse(TEXT("Not pinned initially"), UBlueprintToolset::IsNodeNotePinned(Node));
 			UBlueprintToolset::SetNodeNotePinned(Node, true);
@@ -1540,7 +1800,7 @@ void FBlueprintToolsetSpec::Define()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UEdGraphNode* Node = UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint::ZeroValue);
+			UEdGraphNode* Node = UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint::ZeroValue);
 			UBlueprintToolset::SetNodeNote(Node, TEXT("Still fine"));
 			TestEqual(TEXT("Round trips"), UBlueprintToolset::GetNodeNote(Node), FString(TEXT("Still fine")));
 			UBlueprintToolset::SetNodeNotePinned(Node, true);
@@ -2129,7 +2389,7 @@ void FBlueprintToolsetSpec::Define()
 	// Variable get/set node creation & resolution
 	// -------------------------------------------------------------------------
 
-	Describe(TEXT("CreateNode: Variables| resolution"), [this]()
+	Describe(TEXT("CreateNodeByPaletteId: Variables| resolution"), [this]()
 	{
 		It(TEXT("creates component getter/setter nodes via Variables|Default|"), [this]()
 		{
@@ -2140,9 +2400,9 @@ void FBlueprintToolsetSpec::Define()
 			// against a real self-scoped member of the same name instead.
 			UBlueprintToolset::AddObjectVariable(Blueprint, TEXT("Turret"), UStaticMeshComponent::StaticClass(), {});
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UEdGraphNode* Getter = UBlueprintToolset::CreateNode(Graph, TEXT("Variables|GetTurret"), FIntPoint(0, 0));
+			UEdGraphNode* Getter = UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("Variables|GetTurret"), FIntPoint(0, 0));
 			TestTrue(TEXT("Getter created"), Getter->IsA<UK2Node_VariableGet>());
-			UEdGraphNode* Setter = UBlueprintToolset::CreateNode(Graph, TEXT("Variables|SetTurret"), FIntPoint(400, 0));
+			UEdGraphNode* Setter = UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("Variables|SetTurret"), FIntPoint(400, 0));
 			TestTrue(TEXT("Setter created"), Setter->IsA<UK2Node_VariableSet>());
 		});
 
@@ -2152,14 +2412,14 @@ void FBlueprintToolsetSpec::Define()
 			UEdGraph* Graph = UBlueprintToolset::AddFunctionGraph(Blueprint, TEXT("MyFunction"), {});
 			FBlueprintAddVariableOptions LocalOpt; LocalOpt.Graph = TObjectPtr<UEdGraph>(Graph);
 			UBlueprintToolset::AddVariable(Blueprint, TEXT("MyLocal"), TEXT("int"), LocalOpt);
-			UEdGraphNode* Getter = UBlueprintToolset::CreateNode(Graph, TEXT("Variables|GetMyLocal"), FIntPoint(0, 200));
+			UEdGraphNode* Getter = UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("Variables|GetMyLocal"), FIntPoint(0, 200));
 			TestTrue(TEXT("Getter created"), Getter->IsA<UK2Node_VariableGet>());
-			UEdGraphNode* Setter = UBlueprintToolset::CreateNode(Graph, TEXT("Variables|SetMyLocal"), FIntPoint(400, 200));
+			UEdGraphNode* Setter = UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("Variables|SetMyLocal"), FIntPoint(400, 200));
 			TestTrue(TEXT("Setter created"), Setter->IsA<UK2Node_VariableSet>());
 
 			FBlueprintAddVariableOptions CategorizedOpt; CategorizedOpt.Graph = TObjectPtr<UEdGraph>(Graph); CategorizedOpt.Category = FString(TEXT("Counters"));
 			UBlueprintToolset::AddVariable(Blueprint, TEXT("LocalAnnotated"), TEXT("int"), CategorizedOpt);
-			UEdGraphNode* CategorizedGetter = UBlueprintToolset::CreateNode(Graph, TEXT("Variables|GetLocalAnnotated"), FIntPoint(0, 400));
+			UEdGraphNode* CategorizedGetter = UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("Variables|GetLocalAnnotated"), FIntPoint(0, 400));
 			TestNotNull(TEXT("Resolves via category-less type_id"), CategorizedGetter);
 		});
 
@@ -2167,7 +2427,7 @@ void FBlueprintToolsetSpec::Define()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UEdGraphNode* Node = UBlueprintToolset::CreateNode(Graph, TEXT("Variables|Getareferencetoself"), FIntPoint(0, 600));
+			UEdGraphNode* Node = UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("Variables|Getareferencetoself"), FIntPoint(0, 600));
 			TestNotNull(TEXT("Created"), Node);
 		});
 
@@ -2179,7 +2439,7 @@ void FBlueprintToolsetSpec::Define()
 			// Add the local first (avoids the engine auto-renaming it to dodge the member).
 			UBlueprintToolset::AddVariable(Blueprint, TEXT("Shared"), TEXT("int"), LocalOpt);
 			UBlueprintToolset::AddVariable(Blueprint, TEXT("Shared"), TEXT("int"), {});
-			const FString Message = CaptureError([&]() { UBlueprintToolset::CreateNode(Graph, TEXT("Variables|GetShared"), FIntPoint(0, 800)); });
+			const FString Message = CaptureError([&]() { UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("Variables|GetShared"), FIntPoint(0, 800)); });
 			TestTrue(TEXT("Ambiguous"), Message.Contains(TEXT("ambiguous")));
 			TestTrue(TEXT("Names member"), Message.Contains(TEXT("member")));
 			TestTrue(TEXT("Names local"), Message.Contains(TEXT("local")));
@@ -2190,7 +2450,7 @@ void FBlueprintToolsetSpec::Define()
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UBlueprintToolset::AddVariable(Blueprint, TEXT("Health"), TEXT("int"), {});
 			UEdGraph* Graph = EventGraph(Blueprint);
-			const FString Message = CaptureError([&]() { UBlueprintToolset::CreateNode(Graph, TEXT("Variables|GetHelth"), FIntPoint(0, 0)); });
+			const FString Message = CaptureError([&]() { UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("Variables|GetHelth"), FIntPoint(0, 0)); });
 			TestTrue(TEXT("Names typo"), Message.Contains(TEXT("Helth")));
 			TestTrue(TEXT("Names scopes searched"), Message.Contains(TEXT("member variable, component, or local variable")));
 			TestTrue(TEXT("Suggests Health"), Message.Contains(TEXT("Health")));
@@ -2201,7 +2461,7 @@ void FBlueprintToolsetSpec::Define()
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UBlueprintToolset::AddVariable(Blueprint, TEXT("Health"), TEXT("float"), {});
 			UEdGraph* Graph = EventGraph(Blueprint);
-			const FString Message = CaptureError([&]() { UBlueprintToolset::CreateNode(Graph, TEXT("Variables|GetNotAVariable"), FIntPoint(0, 0)); });
+			const FString Message = CaptureError([&]() { UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("Variables|GetNotAVariable"), FIntPoint(0, 0)); });
 			TestTrue(TEXT("Names own var"), Message.Contains(TEXT("Health")));
 			TestFalse(TEXT("No script paths"), Message.Contains(TEXT("/Script/")));
 			TestFalse(TEXT("No InitialLifeSpan"), Message.Contains(TEXT("InitialLifeSpan")));
@@ -2213,10 +2473,10 @@ void FBlueprintToolsetSpec::Define()
 			UBlueprint* CharacterBp = CreateTestBlueprint(TEXT("CharHint"), ACharacter::StaticClass());
 			UBlueprintToolset::AddVariable(CharacterBp, TEXT("Health"), TEXT("float"), {});
 			UEdGraph* Graph = EventGraph(CharacterBp);
-			const FString GetterMessage = CaptureError([&]() { UBlueprintToolset::CreateNode(Graph, TEXT("Variables|GetTypo"), FIntPoint(0, 0)); });
+			const FString GetterMessage = CaptureError([&]() { UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("Variables|GetTypo"), FIntPoint(0, 0)); });
 			TestTrue(TEXT("Getter hint has Health"), GetterMessage.Contains(TEXT("Health")));
 			TestTrue(TEXT("Getter hint has CapsuleComponent"), GetterMessage.Contains(TEXT("CapsuleComponent")));
-			const FString SetterMessage = CaptureError([&]() { UBlueprintToolset::CreateNode(Graph, TEXT("Variables|SetTypo"), FIntPoint(0, 0)); });
+			const FString SetterMessage = CaptureError([&]() { UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("Variables|SetTypo"), FIntPoint(0, 0)); });
 			TestTrue(TEXT("Setter hint has Health"), SetterMessage.Contains(TEXT("Health")));
 			TestFalse(TEXT("Setter hint omits read-only CapsuleComponent"), SetterMessage.Contains(TEXT("CapsuleComponent")));
 		});
@@ -2225,7 +2485,7 @@ void FBlueprintToolsetSpec::Define()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			const FString Message = CaptureError([&]() { UBlueprintToolset::CreateNode(Graph, TEXT("Variables|MyFlag"), FIntPoint(0, 0)); });
+			const FString Message = CaptureError([&]() { UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("Variables|MyFlag"), FIntPoint(0, 0)); });
 			TestFalse(TEXT("No fabricated name"), Message.Contains(TEXT("\"lag\"")));
 			TestTrue(TEXT("Generic message"), Message.Contains(TEXT("may not be a valid type in this graph")));
 		});
@@ -2234,7 +2494,7 @@ void FBlueprintToolsetSpec::Define()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			const FString Message = CaptureError([&]() { UBlueprintToolset::CreateNode(Graph, TEXT("Variables|GetbNetTemporary"), FIntPoint(0, 0)); });
+			const FString Message = CaptureError([&]() { UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("Variables|GetbNetTemporary"), FIntPoint(0, 0)); });
 			TestTrue(TEXT("Names it"), Message.Contains(TEXT("bNetTemporary")));
 			TestTrue(TEXT("Not readable"), Message.Contains(TEXT("is not readable from a Blueprint graph")));
 			TestFalse(TEXT("Not called unknown"), Message.Contains(TEXT("is not a member variable")));
@@ -2244,9 +2504,9 @@ void FBlueprintToolsetSpec::Define()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UEdGraphNode* Getter = UBlueprintToolset::CreateNode(Graph, TEXT("Variables|Actor|GetInitialLifeSpan"), FIntPoint(0, 0));
+			UEdGraphNode* Getter = UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("Variables|Actor|GetInitialLifeSpan"), FIntPoint(0, 0));
 			TestTrue(TEXT("Getter created"), Getter->IsA<UK2Node_VariableGet>());
-			const FString Message = CaptureError([&]() { UBlueprintToolset::CreateNode(Graph, TEXT("Variables|Actor|SetInitialLifeSpan"), FIntPoint(400, 0)); });
+			const FString Message = CaptureError([&]() { UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("Variables|Actor|SetInitialLifeSpan"), FIntPoint(400, 0)); });
 			TestTrue(TEXT("Not writable"), Message.Contains(TEXT("is not writable from a Blueprint graph")));
 		});
 
@@ -2254,14 +2514,14 @@ void FBlueprintToolsetSpec::Define()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			FString Message = CaptureError([&]() { UBlueprintToolset::CreateNode(Graph, TEXT("Variables|/Script/Engine.Actor|GetbNetTemporary"), FIntPoint(0, 0)); });
+			FString Message = CaptureError([&]() { UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("Variables|/Script/Engine.Actor|GetbNetTemporary"), FIntPoint(0, 0)); });
 			TestTrue(TEXT("Names it"), Message.Contains(TEXT("bNetTemporary")));
 			TestTrue(TEXT("Not readable"), Message.Contains(TEXT("is not readable from a Blueprint graph")));
 			TestFalse(TEXT("Not generic"), Message.Contains(TEXT("may not be a valid type in this graph")));
 
-			UEdGraphNode* Getter = UBlueprintToolset::CreateNode(Graph, TEXT("Variables|/Script/Engine.Actor|GetInitialLifeSpan"), FIntPoint(0, 0));
+			UEdGraphNode* Getter = UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("Variables|/Script/Engine.Actor|GetInitialLifeSpan"), FIntPoint(0, 0));
 			TestTrue(TEXT("Getter created"), Getter->IsA<UK2Node_VariableGet>());
-			Message = CaptureError([&]() { UBlueprintToolset::CreateNode(Graph, TEXT("Variables|/Script/Engine.Actor|SetInitialLifeSpan"), FIntPoint(400, 0)); });
+			Message = CaptureError([&]() { UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("Variables|/Script/Engine.Actor|SetInitialLifeSpan"), FIntPoint(400, 0)); });
 			TestTrue(TEXT("Names InitialLifeSpan"), Message.Contains(TEXT("InitialLifeSpan")));
 			TestTrue(TEXT("Not writable"), Message.Contains(TEXT("is not writable from a Blueprint graph")));
 			TestFalse(TEXT("Not generic"), Message.Contains(TEXT("may not be a valid type in this graph")));
@@ -2271,9 +2531,9 @@ void FBlueprintToolsetSpec::Define()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UEdGraphNode* Getter = UBlueprintToolset::CreateNode(Graph, TEXT("Variables|Actor|GetCustomTimeDilation"), FIntPoint(0, 1000));
+			UEdGraphNode* Getter = UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("Variables|Actor|GetCustomTimeDilation"), FIntPoint(0, 1000));
 			TestTrue(TEXT("Getter created"), Getter->IsA<UK2Node_VariableGet>());
-			UEdGraphNode* Setter = UBlueprintToolset::CreateNode(Graph, TEXT("Variables|Actor|SetCustomTimeDilation"), FIntPoint(400, 1000));
+			UEdGraphNode* Setter = UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("Variables|Actor|SetCustomTimeDilation"), FIntPoint(400, 1000));
 			TestTrue(TEXT("Setter created"), Setter->IsA<UK2Node_VariableSet>());
 		});
 
@@ -2295,10 +2555,10 @@ void FBlueprintToolsetSpec::Define()
 			if (!TestNotNull(TEXT("Found qualified name"), Found) || !Found) { return; }
 			TestTrue(TEXT("Writable"), Found->bWritable);
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UEdGraphNode* Getter = UBlueprintToolset::CreateNode(Graph, TEXT("Variables|Get") + Found->Name, FIntPoint(0, 0));
+			UEdGraphNode* Getter = UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("Variables|Get") + Found->Name, FIntPoint(0, 0));
 			TestTrue(TEXT("Getter created"), Getter->IsA<UK2Node_VariableGet>());
 			TestEqual(TEXT("Correct title"), Getter->GetNodeTitle(ENodeTitleType::ListView).ToString(), FString(TEXT("Get CustomTimeDilation")));
-			UEdGraphNode* Setter = UBlueprintToolset::CreateNode(Graph, TEXT("Variables|Set") + Found->Name, FIntPoint(400, 0));
+			UEdGraphNode* Setter = UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("Variables|Set") + Found->Name, FIntPoint(400, 0));
 			TestTrue(TEXT("Setter created"), Setter->IsA<UK2Node_VariableSet>());
 		});
 
@@ -2309,7 +2569,7 @@ void FBlueprintToolsetSpec::Define()
 			// variable rather than racing as an ambiguity.
 			UBlueprint* CharacterBp = CreateTestBlueprint(TEXT("NativeComp"), ACharacter::StaticClass());
 			UEdGraph* Graph = EventGraph(CharacterBp);
-			UEdGraphNode* Node = UBlueprintToolset::CreateNode(Graph, TEXT("Variables|GetCapsuleComponent"), FIntPoint(0, 0));
+			UEdGraphNode* Node = UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("Variables|GetCapsuleComponent"), FIntPoint(0, 0));
 			TestTrue(TEXT("Getter created"), Node->IsA<UK2Node_VariableGet>());
 			TestEqual(TEXT("Correct title"), Node->GetNodeTitle(ENodeTitleType::ListView).ToString(), FString(TEXT("Get CapsuleComponent")));
 		});
@@ -2323,7 +2583,7 @@ void FBlueprintToolsetSpec::Define()
 			UEdGraph* Graph = EventGraph(Blueprint);
 			AddExpectedErrorPlain(TEXT("Failed to find member named NoSuchThing"), EAutomationExpectedErrorFlags::Contains, -1);
 			const FString Message = CaptureError([&]() {
-				UBlueprintToolset::CreateNode(Graph, TEXT("Variables|/Script/Engine.Actor|GetNoSuchThing"), FIntPoint(0, 0)); });
+				UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("Variables|/Script/Engine.Actor|GetNoSuchThing"), FIntPoint(0, 0)); });
 			TestTrue(TEXT("Generic message"), Message.Contains(TEXT("may not be a valid type in this graph")));
 			TestFalse(TEXT("Not an accessibility refusal"), Message.Contains(TEXT("is not readable from a Blueprint graph")));
 		});
@@ -2386,7 +2646,7 @@ void FBlueprintToolsetSpec::Define()
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UBlueprintToolset::CompileBlueprint(Blueprint, false);
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UEdGraphNode* CreateEventNode = UBlueprintToolset::CreateNode(Graph, TEXT("EventDispatchers|CreateEvent"), FIntPoint::ZeroValue);
+			UEdGraphNode* CreateEventNode = UBlueprintToolset::CreateNode(Graph, TEXT("|CreateDelegate"), FIntPoint::ZeroValue);
 			const FString Error = CaptureError([&]() { UBlueprintToolset::ListCompatibleEventFunctions(Cast<UK2Node_CreateDelegate>(CreateEventNode)); });
 			TestFalse(TEXT("Raises"), Error.IsEmpty());
 		});
@@ -2506,7 +2766,7 @@ void FBlueprintToolsetSpec::Define()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UEdGraphNode* CreateEventNode = UBlueprintToolset::CreateNode(Graph, TEXT("EventDispatchers|CreateEvent"), FIntPoint::ZeroValue);
+			UEdGraphNode* CreateEventNode = UBlueprintToolset::CreateNode(Graph, TEXT("|CreateDelegate"), FIntPoint::ZeroValue);
 			const FString Message = CaptureError([&]() { UBlueprintToolset::AddMatchingDelegateFunction(Cast<UK2Node_CreateDelegate>(CreateEventNode), FString()); });
 			TestTrue(TEXT("Mentions OutputDelegate"), Message.Contains(TEXT("OutputDelegate")));
 		});
@@ -2545,7 +2805,7 @@ void FBlueprintToolsetSpec::Define()
 			UBlueprintToolset::CompileBlueprint(Blueprint, false);
 			UEdGraph* Graph = EventGraph(Blueprint);
 			UK2Node_CreateDelegate* CreateEventNode = CreateEventBoundToCall(Graph, TEXT("SwapAudioOutputDevice"), TEXT("OnCompletedDeviceSwap"));
-			UEdGraphNode* Existing = UBlueprintToolset::AddEvent(Blueprint, TEXT("Occupied"), FIntPoint(0, -600));
+			UEdGraphNode* Existing = UBlueprintToolset::AddEvent(Blueprint, TEXT("Custom|Occupied"), FIntPoint(0, -600));
 			const FString Error = CaptureError([&]() { UBlueprintToolset::AddMatchingDelegateEvent(CreateEventNode, TEXT("Occupied")); });
 			TestFalse(TEXT("Raises"), Error.IsEmpty());
 			TestNull(TEXT("Library refuses too"), UBlueprintEditorLibrary::CreateMatchingEventForDelegate(CreateEventNode, FName(TEXT("Occupied"))));
@@ -2559,7 +2819,7 @@ void FBlueprintToolsetSpec::Define()
 			UK2Node_CreateDelegate* CreateEventNode = CreateEventBoundToCall(Graph, TEXT("SwapAudioOutputDevice"), TEXT("OnCompletedDeviceSwap"));
 			UBlueprintToolset::AddObjectVariable(Blueprint, TEXT("OtherActor"), AActor::StaticClass(), {});
 			UBlueprintToolset::CompileBlueprint(Blueprint, false);
-			UEdGraphNode* Getter = UBlueprintToolset::CreateNode(Graph, TEXT("Variables|Default|GetOtherActor"), FIntPoint(-400, 0));
+			UEdGraphNode* Getter = UBlueprintToolset::CreateNode(Graph, TEXT("self.OtherActor"), FIntPoint(-400, 0));
 			const FBlueprintPinInfo ActorPin = FindPin(NodeInfo(Getter), TEXT("OtherActor"), false);
 			const FBlueprintPinInfo SelfPin = FindPin(NodeInfo(CreateEventNode), TEXT("self"), true);
 			UBlueprintToolset::ConnectPins(ActorPin.PinId, SelfPin.PinId);
@@ -2568,7 +2828,7 @@ void FBlueprintToolsetSpec::Define()
 		});
 	});
 
-	Describe(TEXT("GetNodeTypePins leaves the Blueprint as it was"), [this]()
+	Describe(TEXT("GetNodeTypePinsByPaletteId leaves the Blueprint as it was"), [this]()
 	{
 		It(TEXT("variable get and set ids on the event graph"), [this]()
 		{
@@ -2620,9 +2880,9 @@ void FBlueprintToolsetSpec::Define()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
-			UEdGraphNode* EventNode = UBlueprintToolset::CreateNode(Graph, TEXT("AddEvent|EventBeginPlay"), FIntPoint::ZeroValue);
+			UEdGraphNode* EventNode = UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("AddEvent|EventBeginPlay"), FIntPoint::ZeroValue);
 			TWeakObjectPtr<UEdGraphNode> Event(EventNode);
-			UEdGraphNode* Print = UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint(400, 0));
+			UEdGraphNode* Print = UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("Development|PrintString"), FIntPoint(400, 0));
 			UBlueprintToolset::ConnectPins(FindPin(NodeInfo(EventNode), TEXT("then"), false).PinId, FindPin(NodeInfo(Print), TEXT("execute"), true).PinId);
 			SettleBlueprint(Blueprint);
 			ExpectProbeLeavesNothing(Blueprint, Graph, TEXT("AddEvent|EventBeginPlay"));

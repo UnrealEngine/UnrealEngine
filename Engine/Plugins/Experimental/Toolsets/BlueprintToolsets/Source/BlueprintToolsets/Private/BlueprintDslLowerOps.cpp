@@ -76,7 +76,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		FString Hint = Setup.Ops->SimilarReferencesHint(Setup.Graph, RefusedHead);
 		if (bRefusedHeadWasWritten && LooksLikePaletteTypeId(RefusedHead))
 		{
-			Hint += TEXT(" This looks like a palette type id from BlueprintToolset; Graph DSL call heads are references such as `KismetSystemLibrary.PrintString`. Use FindNodeReferences to look one up.");
+			Hint += TEXT(" This looks like a palette type id; Graph DSL call heads are references such as `KismetSystemLibrary.PrintString`. Use FindNodeReferences to look one up.");
 		}
 		else if (Hint.IsEmpty() && bRefusedHeadWasWritten)
 		{

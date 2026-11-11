@@ -342,22 +342,6 @@ void FBlueprintDslDiffSpec::Define()
 			Errors = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
 		});
 
-		It(TEXT("tells a Graph DSL reference given to CreateNode where to find a type id"), [this]()
-		{
-			UBlueprint* Blueprint = Make(TEXT("ReferenceType"));
-			UEdGraph* Graph = FBlueprintEditorUtils::FindEventGraph(Blueprint);
-			AddExpectedErrorPlain(TEXT("Could not create a node"), EAutomationExpectedErrorFlags::Contains, -1);
-			Errors->CaptureErrorsIn([Graph]()
-			{
-				UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint::ZeroValue, nullptr);
-			});
-			const FString Message = Errors->GetException();
-			TestTrue(FString::Printf(TEXT("names Graph DSL references (got: %s)"), *Message), Message.Contains(TEXT("Graph DSL reference")));
-			TestTrue(TEXT("points to FindNodeTypes"), Message.Contains(TEXT("FindNodeTypes")));
-			TestFalse(TEXT("names no Python verb"), Message.Contains(TEXT("find_node_types")));
-			Errors = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
-		});
-
 		It(TEXT("finds a node's reference by its palette name"), [this]()
 		{
 			UBlueprint* Blueprint = Make(TEXT("FindReferences"));

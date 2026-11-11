@@ -17,9 +17,9 @@ NODE NAMES
 
 Function and variable call heads are references (`Owner.Member`, or `self.Member` for this
 Blueprint's class chain). A few built-in forms use `|` (`|MakeArray`, `Timeline|Name`,
-`AddComponent|Name`, and entry families such as `Key|F5`). BlueprintToolset's palette type ids
-(`Category|Name`, for example `Development|PrintString`) are not DSL call heads. Use
-FindNodeReferences to look a reference up, and Schema to see its pins.
+`AddComponent|Name`, and entry families such as `Key|F5`). BlueprintToolset's node tools take the
+same references. Palette ids (`Category|Name`, for example `Development|PrintString`) are not
+call heads. Use FindNodeReferences to look a reference up, and Schema to see its pins.
 
 ENTRIES
 
