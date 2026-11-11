@@ -2938,7 +2938,7 @@ dtStatus dtDecompressTileCacheLayer(dtTileCacheAlloc* alloc, dtTileCacheCompress
 									   grids, gridsSize, &size);
 	if (dtStatusFailed(status))
 	{
-		dtFree(buffer, DT_ALLOC_TEMP);
+		alloc->free(buffer); //@UE the buffer comes from alloc->alloc()
 		return status;
 	}
 	

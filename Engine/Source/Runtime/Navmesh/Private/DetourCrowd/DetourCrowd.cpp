@@ -521,7 +521,7 @@ const dtCrowdAgent* dtCrowd::getAgent(const int idx)
 
 void dtCrowd::updateAgentParameters(const int idx, const dtCrowdAgentParams& params)
 {
-	if (idx < 0 || idx > m_maxAgents)
+	if (idx < 0 || idx >= m_maxAgents) //@UE
 		return;
 	
 	// this line used to be a memcopy call, but it was breaking logic of TSharedPtr that dtCrowdAgentParams has
@@ -531,7 +531,7 @@ void dtCrowd::updateAgentParameters(const int idx, const dtCrowdAgentParams& par
 // [UE] multiple filter support
 bool dtCrowd::updateAgentFilter(const int idx, const dtQueryFilter* filter)
 {
-	if (idx < 0 || idx > m_maxAgents)
+	if (idx < 0 || idx >= m_maxAgents) //@UE
 	{
 		return false;
 	}
@@ -599,6 +599,7 @@ int dtCrowd::addAgent(const dtReal* pos, const dtCrowdAgentParams& params, const
 
 	// Find nearest position on navmesh and place the agent there.
 	dtReal nearest[3];
+	dtVcopy(nearest, pos); //@UE findNearestPoly() does not write nearest when it finds no polygon
 	dtPolyRef ref;
 	m_navquery->updateLinkFilter(params.linkFilter.Get());
 	m_navquery->findNearestPoly(pos, m_ext, &m_filters[ag->params.filter], &ref, nearest);
@@ -627,6 +628,11 @@ int dtCrowd::addAgent(const dtReal* pos, const dtCrowdAgentParams& params, const
 	
 	ag->targetState = DT_CROWDAGENT_TARGET_NONE;
 	
+	//@UE BEGIN
+	// The slot can still hold the off-mesh animation of an agent that was removed while it crossed a link.
+	m_agentAnims[idx].active = 0;
+	//@UE END
+
 	ag->active = 1;
 
 	return idx;
@@ -684,7 +690,7 @@ void dtCrowd::removeAgent(const int idx)
 
 bool dtCrowd::requestMoveTargetReplan(const int idx, dtPolyRef ref, const dtReal* pos)
 {
-	if (idx < 0 || idx > m_maxAgents)
+	if (idx < 0 || idx >= m_maxAgents) //@UE
 		return false;
 	
 	dtCrowdAgent* ag = &m_agents[idx];
@@ -711,7 +717,7 @@ bool dtCrowd::requestMoveTargetReplan(const int idx, dtPolyRef ref, const dtReal
 /// The request will be processed during the next #update().
 bool dtCrowd::requestMoveTarget(const int idx, dtPolyRef ref, const dtReal* pos)
 {
-	if (idx < 0 || idx > m_maxAgents)
+	if (idx < 0 || idx >= m_maxAgents) //@UE
 		return false;
 	if (!ref)
 		return false;
@@ -733,7 +739,7 @@ bool dtCrowd::requestMoveTarget(const int idx, dtPolyRef ref, const dtReal* pos)
 
 bool dtCrowd::requestMoveVelocity(const int idx, const dtReal* vel)
 {
-	if (idx < 0 || idx > m_maxAgents)
+	if (idx < 0 || idx >= m_maxAgents) //@UE
 		return false;
 	
 	dtCrowdAgent* ag = &m_agents[idx];
@@ -750,7 +756,7 @@ bool dtCrowd::requestMoveVelocity(const int idx, const dtReal* vel)
 
 bool dtCrowd::resetMoveTarget(const int idx)
 {
-	if (idx < 0 || idx > m_maxAgents)
+	if (idx < 0 || idx >= m_maxAgents) //@UE
 		return false;
 	
 	dtCrowdAgent* ag = &m_agents[idx];
@@ -767,7 +773,7 @@ bool dtCrowd::resetMoveTarget(const int idx)
 
 bool dtCrowd::setAgentWaiting(const int idx)
 {
-	if (idx < 0 || idx > m_maxAgents)
+	if (idx < 0 || idx >= m_maxAgents) //@UE
 		return false;
 
 	dtCrowdAgent* ag = &m_agents[idx];
@@ -778,7 +784,7 @@ bool dtCrowd::setAgentWaiting(const int idx)
 
 bool dtCrowd::setAgentBackOnLink(const int idx)
 {
-	if (idx < 0 || idx > m_maxAgents)
+	if (idx < 0 || idx >= m_maxAgents) //@UE
 		return false;
 
 	dtCrowdAgent* ag = &m_agents[idx];
@@ -795,7 +801,7 @@ bool dtCrowd::setAgentBackOnLink(const int idx)
 
 bool dtCrowd::resetAgentVelocity(const int idx)
 {
-	if (idx < 0 || idx > m_maxAgents)
+	if (idx < 0 || idx >= m_maxAgents) //@UE
 		return false;
 
 	dtCrowdAgent* ag = &m_agents[idx];
@@ -1142,6 +1148,7 @@ void dtCrowd::checkPathValidity(dtCrowdAgent** agents, const int nagents, const 
 			// Current location is not valid, try to reposition.
 			// TODO: this can snap agents, how to handle that?
 			dtReal nearest[3];
+			dtVcopy(nearest, agentPos); //@UE
 			agentRef = 0;
 			m_navquery->findNearestPoly(ag->npos, m_ext, &m_filters[ag->params.filter], &agentRef, nearest);
 			dtVcopy(agentPos, nearest);
@@ -1175,6 +1182,7 @@ void dtCrowd::checkPathValidity(dtCrowdAgent** agents, const int nagents, const 
 			{
 				// Current target is not valid, try to reposition.
 				dtReal nearest[3];
+				dtVcopy(nearest, ag->targetPos); //@UE
 				m_navquery->findNearestPoly(ag->targetPos, m_ext, &m_filters[ag->params.filter], &ag->targetRef, nearest);
 				dtVcopy(ag->targetPos, nearest);
 				replan = true;
@@ -1820,7 +1828,7 @@ void dtCrowd::setEarlyReachTestOptimization(bool bEnable)
 
 bool dtCrowd::isOutsideCorridor(const int idx) const
 {
-	if (idx < 0 || idx > m_maxAgents)
+	if (idx < 0 || idx >= m_maxAgents) //@UE
 		return false;
 
 	dtCrowdAgent* ag = &m_agents[idx];
@@ -1846,7 +1854,7 @@ bool dtCrowd::isOutsideCorridor(const int idx) const
 
 bool dtCrowd::setAgentCorridor(const int idx, const dtPolyRef* path, const int npath)
 {
-	if (idx < 0 || idx > m_maxAgents || npath <= 0)
+	if (idx < 0 || idx >= m_maxAgents || npath <= 0) //@UE
 		return false;
 
 	dtCrowdAgent* ag = &m_agents[idx];

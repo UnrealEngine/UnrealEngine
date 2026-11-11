@@ -132,7 +132,8 @@ dtNode* dtNodePool::getNode(dtPolyRef id)
 	}
 
 	//@UE BEGIN
-	if (m_nodeCount >= getMaxRuntimeNodes())
+	// DT_NULL_IDX (65535) ends a bucket list, so the pool hands out at most 65535 nodes, with indices 0 to 65534.
+	if (m_nodeCount >= dtMin(getMaxRuntimeNodes(), (int)DT_NULL_IDX))
 	//@UE END
 		return 0;
 	

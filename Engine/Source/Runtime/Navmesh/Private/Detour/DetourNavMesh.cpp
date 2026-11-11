@@ -1561,6 +1561,8 @@ void dtNavMesh::connectClusterLink(dtMeshTile* tile0, unsigned int clusterIdx0, 
 		dtClusterLink& testLink = getClusterLink(tile0, linkIdx);
 
 		testLink.ref = cluster1Ref;
+		// A slot taken from the free list still holds the flags of the link that was freed.
+		testLink.flags = 0;
 		testLink.next = cluster0.firstLink;
 		cluster0.firstLink = linkIdx;
 

@@ -259,7 +259,8 @@ dtStatus dtNavMeshQuery::init(const dtNavMesh* nav, const int maxNodes, dtQueryS
 				dtFree(m_nodePool, DT_ALLOC_PERM_NAVQUERY);
 				m_nodePool = 0;
 			}
-			m_nodePool = new (dtAlloc(sizeof(dtNodePool), DT_ALLOC_PERM_NAVQUERY)) dtNodePool(maxNodes, dtNextPow2(maxNodes / 4));
+			// dtNextPow2(0) is 0, and the pool needs at least one hash bucket.
+			m_nodePool = new (dtAlloc(sizeof(dtNodePool), DT_ALLOC_PERM_NAVQUERY)) dtNodePool(maxNodes, dtNextPow2(dtMax(1, maxNodes / 4))); //@UE
 			if (!m_nodePool
 //@UE BEGIN
 				&& maxNodes > 0
@@ -2771,7 +2772,7 @@ dtStatus dtNavMeshQuery::findStraightPath(const dtReal* startPos, const dtReal* 
 	constexpr int CROSSING_OPTIONS = DT_STRAIGHTPATH_AREA_CROSSINGS | DT_STRAIGHTPATH_ALL_CROSSINGS | DT_STRAIGHTPATH_HEIGHT_CROSSINGS;
 	//@UE END
 	
-	if (!path[0])
+	if (!path || pathSize <= 0 || !path[0]) //@UE an empty corridor has no first or last polygon to read
 		return DT_FAILURE | DT_INVALID_PARAM;
 	
 	dtStatus stat = 0;
@@ -3518,7 +3519,7 @@ dtStatus dtNavMeshQuery::getEdgeMidPoint(dtPolyRef from, const dtPoly* fromPoly,
 /// This method is meant to be used for quick, short distance checks.
 ///
 /// If the path array is too small to hold the result, it will be filled as 
-/// far as possible from the start postion toward the end position.
+/// far as possible from the start position toward the end position.
 ///
 /// <b>Using the Hit Parameter (t)</b>
 /// 
