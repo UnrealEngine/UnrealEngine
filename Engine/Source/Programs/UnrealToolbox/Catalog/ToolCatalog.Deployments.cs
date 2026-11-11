@@ -294,12 +294,28 @@ namespace UnrealToolbox
 				ToolDeploymentInfo deploymentInfo = new ToolDeploymentInfo(deployment.Id, deployment.Version);
 				item._deploymentTask = new DeploymentTask(deploymentInfo,
 					CreateManagedActivity(item, deploymentInfo, null, isAutomaticUpdate ? ToolActivityOrigin.Automatic : ToolActivityOrigin.User,
-						token => UpdateMarketplaceDeploymentAsync(item, deployment, deploymentInfo, managedToolsRoot, usesCustomManagedRoot, null, requestedByMcp, isAutomaticUpdate, token), operationId), lastDeploymentTask, usesCustomManagedRoot, isAutomaticUpdate);
+						token =>
+						{
+							ThrowIfAutomaticUpdatePaused(item, deploymentInfo, isAutomaticUpdate);
+							return UpdateMarketplaceDeploymentAsync(item, deployment, deploymentInfo, managedToolsRoot, usesCustomManagedRoot, null, requestedByMcp, isAutomaticUpdate, token);
+						}, operationId), lastDeploymentTask, usesCustomManagedRoot, isAutomaticUpdate);
 				UpdateStateAndNotify(item, state => state with
 				{
 					Pending = new PendingToolDeploymentInfo(false, $"Preparing {deployment.Version}", deploymentInfo),
 					LifecycleError = null,
 				});
+			}
+		}
+
+		// A Toolbox update can be staged while a queued automatic update waits for the previous task to stop.
+		// The next refresh after the restart offers the update again.
+		void ThrowIfAutomaticUpdatePaused(Item item, ToolDeploymentInfo deploymentInfo, bool isAutomaticUpdate)
+		{
+			if (isAutomaticUpdate && _isToolboxUpdatePending())
+			{
+				// A newer deployment queued behind this one already shows its own progress.
+				UpdateStateAndNotify(item, state => state.Pending is { Failed: false } && state.Pending.Deployment != deploymentInfo ? state : state with { Pending = null });
+				throw new OperationCanceledException();
 			}
 		}
 
@@ -585,7 +601,11 @@ namespace UnrealToolbox
 				ToolDeploymentInfo deploymentInfo = new ToolDeploymentInfo(deployment.Id, deployment.Version);
 				item._deploymentTask = new DeploymentTask(deploymentInfo,
 					CreateManagedActivity(item, deploymentInfo, null, isAutomaticUpdate ? ToolActivityOrigin.Automatic : ToolActivityOrigin.User,
-						token => UpdateUnrealGameSyncDeploymentAsync(item, deployment, deploymentInfo, usesCustomManagedRoot, requestedByMcp, token), operationId), lastDeploymentTask, usesCustomManagedRoot, isAutomaticUpdate);
+						token =>
+						{
+							ThrowIfAutomaticUpdatePaused(item, deploymentInfo, isAutomaticUpdate);
+							return UpdateUnrealGameSyncDeploymentAsync(item, deployment, deploymentInfo, usesCustomManagedRoot, requestedByMcp, token);
+						}, operationId), lastDeploymentTask, usesCustomManagedRoot, isAutomaticUpdate);
 				UpdateStateAndNotify(item, state => state with
 				{
 					Pending = new PendingToolDeploymentInfo(false, $"Preparing {deployment.Version}", deploymentInfo),

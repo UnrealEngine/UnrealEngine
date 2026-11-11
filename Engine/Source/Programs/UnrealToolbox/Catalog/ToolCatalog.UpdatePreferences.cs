@@ -11,6 +11,7 @@ namespace UnrealToolbox
 		readonly Dictionary<ToolId, int> _preferenceSaveTargets = new Dictionary<ToolId, int>();
 		readonly HashSet<Task> _preferenceSaves = new HashSet<Task>();
 		readonly ToolUpdatesDeploySettings _toolUpdates;
+		readonly Func<bool> _isToolboxUpdatePending;
 
 		bool SupportsUpdatePreference(ToolId id, ItemState state)
 			=> !id.ToString().StartsWith("local-", StringComparison.OrdinalIgnoreCase)
@@ -30,7 +31,12 @@ namespace UnrealToolbox
 			}
 			bool approved = _toolUpdates.AutoUpdateAllowed != null
 				&& (_toolUpdates.AutoUpdateAllowed.TryGetValue(id.ToString(), out bool allowed) ? allowed : state.ToolOwnedIntegration == null);
-			return approved ? null : "This tool's update source is not approved for automatic updates.";
+			if (!approved)
+			{
+				return "This tool's update source is not approved for automatic updates.";
+			}
+			// Only automatic updates wait for the restart. The user can still update a tool by hand.
+			return _isToolboxUpdatePending() ? "Automatic updates are paused until Unreal Toolbox restarts to install its own update." : null;
 		}
 
 		partial void BlockAutomaticUpdate(ToolId id, ref bool blocked);

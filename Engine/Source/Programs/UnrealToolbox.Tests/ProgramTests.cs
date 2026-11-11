@@ -1059,6 +1059,45 @@ namespace UnrealToolbox.Tests
 			Assert.True(Program.ShouldCreateSelfUpdateState(Array.Empty<string>(), isSupported: true));
 		}
 
+		// Automatic tool updates wait while this reports a staged update. A gap during the replacement would let a tool update start.
+		[Fact]
+		public void StagedUpdateStaysPendingWhileANewerUpdateReplacesIt()
+		{
+			using StagingFixture fixture = new StagingFixture();
+			SelfUpdateState resident = fixture.CreateState();
+			using FileStream lease = resident.CreateStagingLease(out DirectoryReference stagingDir);
+			StagingFixture.WritePayload(stagingDir, "C");
+			int moves = 0;
+			Assert.True(resident.TryPublishUpdate(stagingDir, "C", "3.0.0", (source, target) =>
+			{
+				moves++;
+				Assert.True(resident.IsUpdatePending());
+				DirectoryReference.Move(source, target);
+			}, CancellationToken.None));
+			Assert.Equal(2, moves);
+			Assert.True(resident.IsUpdatePending());
+			Assert.Equal("C", resident.UpdateVersion);
+		}
+
+		// A copy with no self-update state, such as one started with -NoUpdate, must still see the user's staged Toolbox update.
+		[Fact]
+		public void NoUpdateStartStillSeesAStagedUpdate()
+		{
+			Assert.True(Program.ShouldReadStagedUpdate(new[] { "-NoUpdate" }, isSupported: true));
+			Assert.True(Program.ShouldReadStagedUpdate(Array.Empty<string>(), isSupported: true));
+			Assert.False(Program.ShouldReadStagedUpdate(new[] { "-Close" }, isSupported: true));
+			Assert.False(Program.ShouldReadStagedUpdate(new[] { "-NoUpdate", "-DataDir=fixture" }, isSupported: true));
+			Assert.False(Program.ShouldReadStagedUpdate(new[] { "-NoUpdate" }, isSupported: false));
+
+			using StagingFixture fixture = new StagingFixture();
+			DirectoryReference baseDir = new DirectoryReference(fixture.Root.FullName);
+			Assert.True(SelfUpdateState.IsUpdateStaged(baseDir));
+			File.WriteAllText(fixture.ConfigPath, """{"latestVersion":"B","launchApp":"old-launcher"}""");
+			Assert.False(SelfUpdateState.IsUpdateStaged(baseDir));
+			File.Delete(fixture.ConfigPath);
+			Assert.False(SelfUpdateState.IsUpdateStaged(baseDir));
+		}
+
 		// A browser link must not be able to act as a command line option, even when it escapes its quotes.
 		[Theory]
 		[InlineData(new[] { "-quiet", "--", "unreal-toolbox://tools/example-tool?source=Horde" }, "unreal-toolbox://tools/example-tool?source=Horde")]

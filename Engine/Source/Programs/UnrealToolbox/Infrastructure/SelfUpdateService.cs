@@ -51,6 +51,7 @@ namespace UnrealToolbox
 		readonly DirectoryReference _baseDir;
 		JsonConfig<JsonState> _config;
 		string? _promotedUpdateVersion;
+		volatile bool _replacingStagedUpdate;
 		readonly string[] _args;
 		readonly bool _isLaunchApp;
 		readonly string _updateMutexName;
@@ -109,8 +110,31 @@ namespace UnrealToolbox
 			_isLaunchApp = !currentAssembly.IsUnderDirectory(_baseDir);
 		}
 
+		// Another thread can replace a staged update between these reads. The second version read covers a replacement
+		// that finished after the first read and before the flag read.
 		public bool IsUpdatePending()
-			=> !String.IsNullOrEmpty(UpdateVersion);
+			=> !String.IsNullOrEmpty(UpdateVersion) || _replacingStagedUpdate || !String.IsNullOrEmpty(UpdateVersion);
+
+		public static bool IsUpdateStaged(string appName)
+		{
+			DirectoryReference? baseDir = GetBaseDir(appName);
+			return baseDir != null && IsUpdateStaged(baseDir);
+		}
+
+		// For a process that runs without self-update state. Reads committed metadata without the mutex or writes.
+		internal static bool IsUpdateStaged(DirectoryReference baseDir)
+		{
+			try
+			{
+				using FileStream stream = FileReference.Open(FileReference.Combine(baseDir, "Update.json"), FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+				JsonState? state = JsonSerializer.Deserialize<JsonState>(stream, new JsonSerializerOptions { PropertyNameCaseInsensitive = true, AllowTrailingCommas = true });
+				return !String.IsNullOrEmpty(state?.UpdateVersion);
+			}
+			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+			{
+				return false;
+			}
+		}
 
 		void ReloadState()
 		{
@@ -176,6 +200,8 @@ namespace UnrealToolbox
 				JsonState previousState = _config.Current;
 				bool retired = false;
 				bool installed = false;
+				// The staged version is cleared while the payload is replaced. IsUpdatePending must keep reporting the staged update.
+				_replacingStagedUpdate = !String.IsNullOrEmpty(previousState.UpdateVersion);
 				try
 				{
 					// Publish only complete payloads. Retain the previous payload until metadata commits.
@@ -210,6 +236,10 @@ namespace UnrealToolbox
 						s_logger.LogWarning(recoveryException, "Unable to restore the previous pending self-update. Retained payload: {RetiredDir}", retiredDir);
 					}
 					throw;
+				}
+				finally
+				{
+					_replacingStagedUpdate = false;
 				}
 			}
 			finally

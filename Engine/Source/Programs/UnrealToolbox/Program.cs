@@ -33,6 +33,7 @@ namespace UnrealToolbox
 		static DirectoryReference? s_dataDir;
 		static DirectoryReference? s_dataDirOverride;
 		static int s_updateRestartRequested;
+		static bool s_updateStagedAtStart;
 
 		public static DirectoryReference DataDir => s_dataDir ??= s_dataDirOverride ?? GetDataDir();
 
@@ -127,9 +128,14 @@ namespace UnrealToolbox
 				return RunWithUpdateTimeoutFallback(() =>
 				{
 					phase = "self-update initialization";
-					if (ShouldCreateSelfUpdateState(options, deployConfig.Current.SelfUpdate.IsSupported(OperatingSystem.IsWindows(), OperatingSystem.IsLinux())))
+					bool isSelfUpdateSupported = deployConfig.Current.SelfUpdate.IsSupported(OperatingSystem.IsWindows(), OperatingSystem.IsLinux());
+					if (ShouldCreateSelfUpdateState(options, isSelfUpdateSupported))
 					{
 						Update = SelfUpdateState.TryCreate("Unreal Toolbox", args);
+					}
+					if (Update == null && ShouldReadStagedUpdate(options, isSelfUpdateSupported))
+					{
+						s_updateStagedAtStart = SelfUpdateState.IsUpdateStaged("Unreal Toolbox");
 					}
 
 					return RunWithSelfUpdate(
@@ -228,6 +234,16 @@ namespace UnrealToolbox
 			return isSupported && !args.Any(x => x.Equals("-NoUpdate", StringComparison.OrdinalIgnoreCase) || x.Equals("-Close", StringComparison.OrdinalIgnoreCase)
 				|| x.StartsWith(DataDirArgument, StringComparison.OrdinalIgnoreCase));
 		}
+
+		// A copy started with -NoUpdate, also after an update mutex timeout, or a build with no version has no self-update state.
+		// A Toolbox update can still be staged for this user, and automatic tool updates must wait for it.
+		internal static bool ShouldReadStagedUpdate(string[] args, bool isSupported)
+		{
+			return ShouldCreateSelfUpdateState(args.Where(x => !x.Equals("-NoUpdate", StringComparison.OrdinalIgnoreCase)).ToArray(), isSupported);
+		}
+
+		internal static bool IsUpdatePending()
+			=> Update?.IsUpdatePending() ?? s_updateStagedAtStart;
 
 		internal static bool ShouldRestartForUpdate(bool updatePending, bool restartRequested)
 		{
