@@ -56,6 +56,8 @@ namespace AutomationScripts.Oplog
 	[Help("OutputDir=<path>", "Directory to write pakchunkN.txt / pakchunklist.txt")]
 	[Help("GameIni=<path>", "Optional path to a Game.ini for custom assigner selection")]
 	[Help("SkipLocalization", "If localization data should not be generated")]
+	[Help("ForceCompressed", "Compress files even when the project packaging settings disable compression")]
+	[Help("ForceUncompressed", "Do not compress files even when the project packaging settings enable compression")]
 	public class OplogChunkAssigner : BuildCommand
 	{
 #nullable enable
@@ -77,10 +79,13 @@ namespace AutomationScripts.Oplog
 			string outputDir = ParseParamValue("OutputDir") ?? throw new AutomationException("-OutputDir is required");
 			string chunkAssignerName = ParseParamValue("ChunkAssigner") ?? string.Empty;
 			bool skipLocalization = ParseParam("SkipLocalization");
+			bool forceCompressed = ParseParam("ForceCompressed");
+			bool forceUncompressed = ParseParam("ForceUncompressed");
 
 			ZenRunContext.GetRobustHostNameAndPortStrings(zenHost, zenPort,
 				out string SocketHostNameAndPort, out string HttpHostNameAndPort);
-			Run(ProjectFile, SocketHostNameAndPort, HttpHostNameAndPort, projectId, oplogId, targetName, configName, platform, cookPlatform, cookDir, outputDir, skipLocalization, this, chunkAssignerName);
+			Run(ProjectFile, SocketHostNameAndPort, HttpHostNameAndPort, projectId, oplogId, targetName, configName, platform, cookPlatform, cookDir, outputDir, skipLocalization, this, chunkAssignerName,
+				forceCompressed: forceCompressed, forceUncompressed: forceUncompressed);
 		}
 
 		/// <summary>
@@ -106,7 +111,8 @@ namespace AutomationScripts.Oplog
 
 			ZenRunContext.GetRobustHostNameAndPortStrings(SC.PackageStoreData.ZenServerStore.HostName, SC.PackageStoreData.ZenServerStore.HostPort,
 				out string SocketHostNameAndPort, out string HttpHostNameAndPort);
-			Run(ProjectFile, SocketHostNameAndPort, HttpHostNameAndPort, projectId, oplogId, targetName, configName, platform, cookPlatform, cookDir, outputDir, skipLocalization, context: null, Params.ChunkAssigner, Params.ConfigOverrideParams, stagingContext: SC);
+			Run(ProjectFile, SocketHostNameAndPort, HttpHostNameAndPort, projectId, oplogId, targetName, configName, platform, cookPlatform, cookDir, outputDir, skipLocalization, context: null, Params.ChunkAssigner, Params.ConfigOverrideParams, stagingContext: SC,
+				forceCompressed: Params.ForceCompressed, forceUncompressed: Params.ForceUncompressed);
 		}
 
 		/// <summary>
@@ -115,6 +121,23 @@ namespace AutomationScripts.Oplog
 		public static FileReference GetGameFeatureVersePathsBinFile(FileReference ProjectFile, string cookDir)
 		{
 			return new FileReference($"{cookDir}/{ProjectFile.GetFileNameWithoutAnyExtensions()}/GameFeatureVersePaths.bin");
+		}
+
+		/// <summary>
+		/// Resolves whether files are compressed, in the same order staging resolves Params.Compressed: -ForceCompressed
+		/// wins, then -ForceUncompressed, then the project's bCompressed packaging setting.
+		/// </summary>
+		internal static bool ResolveCompressed(bool iniCompressed, bool forceCompressed, bool forceUncompressed)
+		{
+			if (forceCompressed)
+			{
+				return true;
+			}
+			if (forceUncompressed)
+			{
+				return false;
+			}
+			return iniCompressed;
 		}
 
 		/// <summary>
@@ -218,7 +241,9 @@ namespace AutomationScripts.Oplog
 			BuildCommand? context,
 			string? chunkAssignerName = null,
 			IReadOnlyList<string>? configOverrides = null,
-			DeploymentContext? stagingContext = null)
+			DeploymentContext? stagingContext = null,
+			bool forceCompressed = false,
+			bool forceUncompressed = false)
 		{
 			Logger.LogInformation("OplogChunkAssigner starting.");
 			Logger.LogInformation("  Zen:      {HttpHostNameAndPort}, project={ProjectId}, oplog={OplogId}", HttpHostNameAndPort, projectId, oplogId);
@@ -299,7 +324,13 @@ namespace AutomationScripts.Oplog
 				EncryptionAndSigning.CryptoSettings cryptoSettings =
 					EncryptionAndSigning.ParseCryptoSettings(ProjectFile.Directory, TargetPlatform, Log.Logger);
 
-				gameIni.GetBool("/Script/UnrealEd.ProjectPackagingSettings", "bCompressed", out bool bCompressed);
+				gameIni.GetBool("/Script/UnrealEd.ProjectPackagingSettings", "bCompressed", out bool bIniCompressed);
+				bool bCompressed = ResolveCompressed(bIniCompressed, forceCompressed, forceUncompressed);
+				if (bCompressed != bIniCompressed)
+				{
+					Logger.LogInformation("OplogChunkAssigner: compression {State} by {Flag} (project bCompressed={IniCompressed}).",
+						bCompressed ? "enabled" : "disabled", forceCompressed ? "-ForceCompressed" : "-ForceUncompressed", bIniCompressed);
+				}
 				gameIni.GetBool("/Script/UnrealEd.ProjectPackagingSettings", "bRehydrateAssets", out bool bRehydrateAssets);
 
 				gameIni.GetArray("/Script/UnrealEd.ProjectPackagingSettings", "FileExtensionsToSkipCompressionInPak", out List<string>? skipCompressionList);
