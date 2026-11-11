@@ -2545,6 +2545,13 @@ namespace AutomationScripts
 			SC.FilesToStage.NonUFSDebugFiles = SC.FilesToStage.NonUFSDebugFiles.ToDictionary(x => DeploymentContext.ApplyDirectoryRemap(SC, x.Key), x => x.Value);
 			SC.FilesToStage.NonUFSSystemFiles = SC.FilesToStage.NonUFSSystemFiles.ToDictionary(x => DeploymentContext.ApplyDirectoryRemap(SC, x.Key), x => x.Value);
 
+			if (!Params.HasDLCName)
+			{
+				// -NoCleanStage keeps a manifest an earlier file-server stage put in the stage directory. Unless this stage writes a new
+				// one, the client reads its stale descriptors instead of the staged .uplugin files or the pak manifest.
+				DeleteStaleFileServerPluginManifest(SC, Params.ShortProjectName);
+			}
+
 			// Create plugin manifests after the directory mappings
 			if (bCreatePluginManifest && Params.UsePak(SC.StageTargetPlatform))
 			{
@@ -2556,6 +2563,21 @@ namespace AutomationScripts
 				else
 				{
 					CreatePluginManifest(SC, SC.FilesToStage.UFSFiles, StagedFileType.UFS, Params.ShortProjectName);
+				}
+			}
+			else if (bCreatePluginManifest && !Params.HasDLCName && !Params.IterateSharedBuildUsePrecompiledExe && !Params.FileServer && Params.ShouldTreatAsFileServer(SC))
+			{
+				// A zen streaming stage copies no UFS files, so the manifest goes NonUFS to the device, where the storage server file layer
+				// merges it with the server listing. Without it the client scans the source .uplugin files served from the oplog and misses
+				// every descriptor change the custom stage copy handler applied. A precompiled shared-build stage skipped the receipts, so
+				// its UFS list cannot describe the plugin set, and the legacy network file server never lists a local file; both keep scanning.
+				if (OplogListsAdditionalPluginDescriptors(Params, SC))
+				{
+					Logger.LogWarning("The oplog's {OpKey} op lists plugin descriptors that exist only in Zen. Not writing a plugin manifest, so the client scans the served .uplugin files and the custom stage copy handler's descriptor changes do not apply.", AdditionalFilesToStageOp.OpKey);
+				}
+				else
+				{
+					CreatePluginManifest(SC, SC.FilesToStage.UFSFiles, StagedFileType.NonUFS, Params.ShortProjectName);
 				}
 			}
 
@@ -3035,7 +3057,8 @@ namespace AutomationScripts
 			{
 				string PluginManifestName = String.Format("{0}.upluginmanifest", ManifestName);
 
-			FileReference PluginManifestFile = FileReference.Combine(SC.ProjectRoot, "Intermediate", "Staging", SC.StageTargetPlatform.PlatformType.ToString() , PluginManifestName);
+			// Per cook flavor: every context's manifest is created before any is copied, and flavors of one platform type can differ.
+			FileReference PluginManifestFile = FileReference.Combine(SC.ProjectRoot, "Intermediate", "Staging", SC.FinalCookPlatform, PluginManifestName);
 				DirectoryReference.CreateDirectory(PluginManifestFile.Directory);
 
 				using (JsonWriter Writer = new JsonWriter(PluginManifestFile.FullName))
@@ -3056,6 +3079,79 @@ namespace AutomationScripts
 				}
 
 				SC.StageFile(FileType, PluginManifestFile, StagedFileReference.Combine(SC.RelativeProjectRootForStage, "Plugins", PluginManifestName));
+			}
+		}
+
+		/// <summary>
+		/// True when the oplog's AdditionalFilesToStage op lists plugin descriptors. Those exist only in Zen (cloud-cooked UEFN modules), so
+		/// a manifest built from the UFS files would omit them, and a client that has a manifest never scans for them. The op is posted on
+		/// every module merge, empty included, so its presence alone means nothing. False, with a warning, when Zen cannot be asked: a
+		/// stage without a manifest fails to boot in Test, while the descriptors this would protect exist only in merged oplogs.
+		/// </summary>
+		static bool OplogListsAdditionalPluginDescriptors(ProjectParams Params, DeploymentContext SC)
+		{
+			FileReference ProjectStoreFile = FileReference.Combine(SC.PlatformCookDir, "ue.projectstore");
+			if (!EpicGames.Core.JsonObject.TryRead(ProjectStoreFile, out EpicGames.Core.JsonObject ProjectStore)
+				|| !ProjectStore.TryGetObjectField("zenserver", out EpicGames.Core.JsonObject ZenServer)
+				|| !ZenServer.TryGetStringField("hostname", out string HostName) || !ZenServer.TryGetIntegerField("hostport", out int HostPort)
+				|| !ZenServer.TryGetStringField("projectid", out string ProjectId) || !ZenServer.TryGetStringField("oplogid", out string OplogId))
+			{
+				return false;
+			}
+
+			ZenRunContext.GetRobustHostNameAndPortStrings(HostName, HostPort, out string SocketHostNameAndPort, out string HttpHostNameAndPort);
+			string Url = String.Format("http://{0}/prj/{1}/oplog/{2}/entries?opkey={3}", HttpHostNameAndPort, ProjectId, OplogId, AdditionalFilesToStageOp.OpKey);
+			try
+			{
+				if (!WaitForZenServerRunning(SocketHostNameAndPort, ZenStageReadyTimeout, ZenStageReadyPollInterval)
+					&& !EnsureZenServerForStage(Params, SocketHostNameAndPort, "ProjectStore", ProjectStoreFile.FullName, ZenStageLaunchMaxAttempts, ZenStageReadyTimeout, ZenStageReadyPollInterval))
+				{
+					Logger.LogWarning("ZenServer at {Host} is not running; writing the plugin manifest without checking the oplog for {OpKey}.", SocketHostNameAndPort, AdditionalFilesToStageOp.OpKey);
+					return false;
+				}
+				using HttpClient Client = ZenUtils.CreateHttpClient(SocketHostNameAndPort);
+				using HttpRequestMessage Request = new HttpRequestMessage(HttpMethod.Get, Url);
+				Request.Headers.Add("Accept", "application/x-ue-cb");
+				using HttpResponseMessage Response = Client.Send(Request);
+				if (Response.IsSuccessStatusCode)
+				{
+					AdditionalFilesToStageOp Op = new AdditionalFilesToStageOp();
+					Op.ParseData(new CbField(Response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()).AsObject()["entry"], Url);
+					return Op.UFSFiles.Concat(Op.NonUFSFiles).Any(Record => Record.ClientPath.EndsWith(".uplugin", StringComparison.OrdinalIgnoreCase));
+				}
+				// 404 is how Zen reports an op that does not exist.
+				if (Response.StatusCode != HttpStatusCode.NotFound)
+				{
+					Logger.LogWarning("Zen answered HTTP {Status} for {Url}; writing the plugin manifest without checking for oplog-only descriptors.", Response.StatusCode, Url);
+				}
+			}
+			catch (Exception Ex) when (Ex is HttpRequestException || Ex is OperationCanceledException)
+			{
+				Logger.LogWarning("Could not reach Zen for {Url} ({Message}); writing the plugin manifest without checking for oplog-only descriptors.", Url, Ex.Message);
+			}
+			return false;
+		}
+
+		// Applies the same lowercase and remap passes as the NonUFS file list, which is where the earlier stage put the manifest.
+		static void DeleteStaleFileServerPluginManifest(DeploymentContext SC, string ManifestName)
+		{
+			StagedFileReference StagedManifest = StagedFileReference.Combine(SC.RelativeProjectRootForStage, "Plugins", String.Format("{0}.upluginmanifest", ManifestName));
+			// A shared iterative build queues its earlier staged tree, which can carry the manifest, for copying back in.
+			SC.FilesToStage.NonUFSFiles.Remove(StagedManifest);
+			if (SC.StageTargetPlatform.DeployLowerCaseFilenames(StagedFileType.NonUFS))
+			{
+				StagedManifest = StagedManifest.ToLowerInvariant();
+			}
+			if (SC.StageTargetPlatform.RemapFileType(StagedFileType.NonUFS))
+			{
+				StagedManifest = SC.StageTargetPlatform.Remap(StagedManifest);
+			}
+
+			FileReference StaleManifest = FileReference.Combine(SC.StageDirectory, StagedManifest.Name);
+			if (FileReference.Exists(StaleManifest))
+			{
+				Logger.LogInformation("Deleting plugin manifest {StaleManifest} left by an earlier file-server stage", StaleManifest);
+				FileReference.Delete(StaleManifest);
 			}
 		}
 
