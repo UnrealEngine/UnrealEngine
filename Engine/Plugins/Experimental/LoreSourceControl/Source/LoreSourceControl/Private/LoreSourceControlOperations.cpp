@@ -2030,10 +2030,10 @@ bool FLoreConnectWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 		const FString BranchName = LoreSourceControlCached::GetLocalBranchName(InContext.RepositoryRoot);
 		const FString Repository = FPaths::GetCleanFilename(InContext.RepositoryRoot);
 		const FString RepositoryId = LoreSourceControlCached::GetLocalRepositoryId(InContext.RepositoryRoot);
-		const FText Message = LoreSourceControlHelpers::IsCompatibleEosRemote(RepositoryRemote)
-			? FText::Format(LOCTEXT("MessageConnected", "Connected to '{0}' ({1}) on '{2}'."), FText::FromString(Repository), FText::FromString(RepositoryId), FText::FromString(BranchName))
-			: FText::Format(LOCTEXT("MessageConnectedCustom", "Connected to '{0}' ({1}) ({2}) on '{3}'."), FText::FromString(Repository), FText::FromString(RepositoryId), FText::FromString(RepositoryRemote), FText::FromString(BranchName));
-		OutContext.InfoMessages.Emplace(Message.ToString());
+		const FString Message = LoreSourceControlHelpers::IsCompatibleEosRemote(RepositoryRemote)
+			? FText::Format(LOCTEXT("MessageConnected", "Connected to '{0}' ({1}) on '{2}'."), FText::FromString(Repository), FText::FromString(RepositoryId), FText::FromString(BranchName)).ToString()
+			: FText::Format(LOCTEXT("MessageConnectedCustom", "Connected to '{0}' ({1}) ({2}) on '{3}'."), FText::FromString(Repository), FText::FromString(RepositoryId), FText::FromString(RepositoryRemote), FText::FromString(BranchName)).ToString();
+		OutContext.InfoMessages.Emplace(Message);
 	}
 	
 	if (!bIsAvailable)
@@ -2044,11 +2044,11 @@ bool FLoreConnectWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 		if (!bHasIgnoreFile)
 		{
 			const FString Repository = FPaths::GetCleanFilename(InContext.RepositoryRoot);
-			const FText Warning = FText::Format(
+			const FString Warning = FText::Format(
 				LOCTEXT("LoreProjectNoIgnoreFile", "The Lore repository '{0}' has no .loreignore file, so every file in it is tracked, including build output and caches."), FText::FromString(Repository)
-			);
+			).ToString();
 		
-			OutContext.WarningMessages.Add(Warning.ToString());
+			OutContext.WarningMessages.Add(Warning);
 		}	
 	}
 
@@ -2553,10 +2553,10 @@ bool FLoreCheckOutWorker::ExecuteRepository(const FRepositoryInputContext& InCon
 			}
 		}
 
-		const FText Message = FText::Format(
+		const FString Message = FText::Format(
 			LOCTEXT("MessageCheckOut", "Checked out {0} {0}|plural(one=file,other=files) on '{1}'."), FText::AsNumber(OutContext.AffectedFiles.Num()), FText::FromString(LocalBranchName)
-		);
-		OutContext.InfoMessages.Emplace(Message.ToString());
+		).ToString();
+		OutContext.InfoMessages.Emplace(Message);
 
 		OutContext.bCommandSuccessful = true;
 		return OutContext.bCommandSuccessful;
@@ -3020,27 +3020,27 @@ bool FLoreCheckInWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 	{
 		const uint64 CreatedRevisionNumber = LoreSourceControlCached::GetRevisionNumber(CreatedRevisionId);
 
-		const FText Message = FText::Format(
+		const FString Message = FText::Format(
 			LOCTEXT("MessageCheckInRemote", "Revision {0} created for '{1}' on '{2}' - {3} {3}|plural(one=file,other=files) submitted."),
 				FText::AsNumber(CreatedRevisionNumber),
 				FText::FromString(Repository),
 				FText::FromString(Branch),
 				FText::AsNumber(OutContext.AffectedFiles.Num())
-		);
-		OutContext.InfoMessages.Emplace(Message.ToString());
+		).ToString();
+		OutContext.InfoMessages.Emplace(Message);
 	}
 	if (bCommitSuccessful && !bPushSuccessful)
 	{
 		const uint64 CreatedRevisionNumber = LoreSourceControlCached::GetRevisionNumber(CreatedRevisionId);
 
-		const FText Message = FText::Format(
+		const FString Message = FText::Format(
 			LOCTEXT("MessageCheckInLocal", "Revision {0} created locally for '{1}' on '{2}' - {3} {3}|plural(one=file,other=files) submitted."),
 				FText::AsNumber(CreatedRevisionNumber),
 				FText::FromString(Repository),
 				FText::FromString(Branch),
 				FText::AsNumber(OutContext.AffectedFiles.Num())
-		);
-		OutContext.InfoMessages.Emplace(Message.ToString());
+		).ToString();
+		OutContext.InfoMessages.Emplace(Message);
 	}
 
 	OutContext.bCommandSuccessful = bCommitSuccessful;
@@ -3196,10 +3196,10 @@ bool FLoreDeleteWorker::ExecuteRepository(const FRepositoryInputContext& InConte
 		}
 	}
 
-	const FText Message = FText::Format(
+	const FString Message = FText::Format(
 		LOCTEXT("MessageDelete", "Deleted {0} {0}|plural(one=file,other=files)."), FText::AsNumber(OutContext.AffectedFiles.Num())
-	);
-	OutContext.InfoMessages.Emplace(Message.ToString());
+	).ToString();
+	OutContext.InfoMessages.Emplace(Message);
 
 	OutContext.bCommandSuccessful = true;
 	return OutContext.bCommandSuccessful;
@@ -3370,10 +3370,10 @@ bool FLoreRevertWorker::ExecuteRepository(const FRepositoryInputContext& InConte
 
 	FLoreSourceControlModule::Get().GetCheckoutStatusCache().Invalidate(InContext.RepositoryRoot, OutContext.States);
 
-	const FText Message = FText::Format(
+	const FString Message = FText::Format(
 		LOCTEXT("MessageRevert", "Reverted {0} {0}|plural(one=file,other=files)."), FText::AsNumber(OutContext.AffectedFiles.Num())
-	);
-	OutContext.InfoMessages.Emplace(Message.ToString());
+	).ToString();
+	OutContext.InfoMessages.Emplace(Message);
 
 	OutContext.bCommandSuccessful = true;
 	return OutContext.bCommandSuccessful;
@@ -3866,13 +3866,13 @@ bool FLoreSyncWorker::ExecuteRepository(const FRepositoryInputContext& InContext
 
 	const uint64 RevisionNumber = LoreSourceControlCached::GetRevisionNumber(Revision);
 	const FString BranchName = LoreSourceControlCached::GetLocalBranchName(InContext.RepositoryRoot);
-	const FText Message = FText::Format(
+	const FString Message = FText::Format(
 		FormatText,
 		FText::AsNumber(RevisionNumber),
 		FText::FromString(BranchName),
 		FText::AsNumber(OutContext.AffectedFiles.Num())
-	);
-	OutContext.InfoMessages.Emplace(Message.ToString());
+	).ToString();
+	OutContext.InfoMessages.Emplace(Message);
 
 	OutContext.bCommandSuccessful = true;
 	return OutContext.bCommandSuccessful;
@@ -4535,10 +4535,10 @@ bool FLoreCloneWorker::ExecuteRepository(const FRepositoryInputContext& InContex
 	if (!bIsTemporaryClone)
 	{
 		const FString RepositoryId = LoreSourceControlCached::GetLocalRepositoryId(RepositoryRoot);
-		const FText Message = FText::Format(
+		const FString Message = FText::Format(
 			LOCTEXT("MessageClone", "Repository '{0}' cloned."), FText::FromString(RepositoryId)
-		);
-		OutContext.InfoMessages.Emplace(Message.ToString());
+		).ToString();
+		OutContext.InfoMessages.Emplace(Message);
 	}
 
 	OutContext.bCommandSuccessful = true;
@@ -4778,7 +4778,7 @@ bool FLorePrepareWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 		? TArray<FString>{ TEXT("--force"), TEXT("--reset") }
 		: TArray<FString>{ TEXT("--force") };
 
-	FText Message;
+	FString Message;
 	if (TargetBranchDescription->Category == ID_BranchCategory_Personal)
 	{
 		if (TargetBranchDescription->CreatedById != LoreSourceControlCached::GetUserId() || TargetBranchDescription->bDeletedRemote)
@@ -4794,7 +4794,7 @@ bool FLorePrepareWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 				LOCTEXT("MessagePrepareMirrorPersonal", "Prepared '{0}' - mirrored personal branch at revision '{1}'."),
 				FText::FromString(RepositoryId),
 				FText::FromString(TargetRevisionId)
-			);
+			).ToString();
 		}
 		else
 		{
@@ -4810,7 +4810,7 @@ bool FLorePrepareWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 				FText::FromString(RepositoryId),
 				FText::FromString(TargetBranchDescription->Name),
 				FText::FromString(TargetRevisionId)
-			);
+			).ToString();
 		}
 	}
 	else if (BranchId != TargetBranchId)
@@ -4827,7 +4827,7 @@ bool FLorePrepareWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 			FText::FromString(RepositoryId),
 			FText::FromString(TargetBranchDescription->Name),
 			FText::FromString(TargetRevisionId)
-		);
+		).ToString();
 	}
 	else if (RevisionId != TargetRevisionId)
 	{
@@ -4844,7 +4844,7 @@ bool FLorePrepareWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 			FText::FromString(RepositoryId),
 			FText::FromString(TargetBranchDescription->Name),
 			FText::FromString(TargetRevisionId)
-		);
+		).ToString();
 	}
 	else if (bIsReset)
 	{
@@ -4860,7 +4860,7 @@ bool FLorePrepareWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 			FText::FromString(RepositoryId),
 			FText::FromString(TargetBranchDescription->Name),
 			FText::FromString(TargetRevisionId)
-		);
+		).ToString();
 	}
 	else
 	{
@@ -4869,12 +4869,12 @@ bool FLorePrepareWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 			FText::FromString(RepositoryId),
 			FText::FromString(TargetBranchDescription->Name),
 			FText::FromString(TargetRevisionId)
-		);
+		).ToString();
 	}
 
 	LoreSourceControlCached::SetLocalRewound(InContext.RepositoryRoot, false);
 
-	OutContext.InfoMessages.Emplace(Message.ToString());
+	OutContext.InfoMessages.Emplace(Message);
 	OutContext.bCommandSuccessful = true;
 	return OutContext.bCommandSuccessful;
 }
@@ -5345,10 +5345,10 @@ bool FLoreResolveCompleteWorker::ExecuteRepository(const FRepositoryInputContext
 	FLoreSourceControlModule::Get().GetCheckoutStatusCache().Invalidate(InContext.RepositoryRoot, OutContext.States);
 
 	const FString BranchName = LoreSourceControlCached::GetLocalBranchName(InContext.RepositoryRoot);
-	const FText Message = FText::Format(
+	const FString Message = FText::Format(
 		LOCTEXT("MessageConclude", "Conflict resolved on '{0}'."), FText::FromString(BranchName)
-	);
-	OutContext.InfoMessages.Emplace(Message.ToString());
+	).ToString();
+	OutContext.InfoMessages.Emplace(Message);
 
 	OutContext.bCommandSuccessful = true;
 	return OutContext.bCommandSuccessful;
@@ -5543,13 +5543,13 @@ bool FLoreRestoreWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 	FLoreSourceControlModule::Get().GetCheckoutStatusCache().Invalidate(InContext.RepositoryRoot, OutContext.States);
 
 	const FString BranchName = LoreSourceControlCached::GetLocalBranchName(InContext.RepositoryRoot);
-	const FText Message = FText::Format(
+	const FString Message = FText::Format(
 		LOCTEXT("MessagePromote", "Revision {0} created on '{1}' - by restoring revision {2}."),
 				FText::AsNumber(CreatedRevisionNumber),
 				FText::FromString(BranchName),
 				FText::AsNumber(CurrentRevisionNumber)
-	);
-	OutContext.InfoMessages.Emplace(Message.ToString());
+	).ToString();
+	OutContext.InfoMessages.Emplace(Message);
 
 	OutContext.bCommandSuccessful = true;
 	return OutContext.bCommandSuccessful;
@@ -5825,10 +5825,10 @@ bool FLoreUnlockWorker::ExecuteRepository(const FRepositoryInputContext& InConte
 		}
 	}
 
-	const FText Message = FText::Format(
+	const FString Message = FText::Format(
 		LOCTEXT("MessageUnlock", "Unlocked {0} {0}|plural(one=file,other=files)."), FText::AsNumber(OutContext.AffectedFiles.Num())
-	);
-	OutContext.InfoMessages.Emplace(Message.ToString());
+	).ToString();
+	OutContext.InfoMessages.Emplace(Message);
 
 	OutContext.bCommandSuccessful = true;
 	return OutContext.bCommandSuccessful;
@@ -5909,10 +5909,10 @@ bool FLoreSaveWorker::ExecuteRepository(const FRepositoryInputContext& InContext
 			if (OutContext.AffectedFiles.Num())
 			{
 				const FString Repository = FPaths::GetCleanFilename(InContext.RepositoryRoot);
-				const FText Message = FText::Format(
+				const FString Message = FText::Format(
 					LOCTEXT("MessageSave", "Backed up {0} {0}|plural(one=file,other=files) for '{1}'."), FText::AsNumber(OutContext.AffectedFiles.Num()), FText::FromString(Repository)
-				);
-				OutContext.InfoMessages.Emplace(Message.ToString());
+				).ToString();
+				OutContext.InfoMessages.Emplace(Message);
 			}
 		}
 	}
@@ -6017,10 +6017,10 @@ bool FLoreBranchDeleteWorker::ExecuteRepository(const FRepositoryInputContext& I
 		return OutContext.bCommandSuccessful;
 	}
 
-	const FText Message = FText::Format(
+	const FString Message = FText::Format(
 		LOCTEXT("MessageBranchArchive", "Archived '{0}'."), FText::FromString(Branch)
-	);
-	OutContext.InfoMessages.Emplace(Message.ToString());
+	).ToString();
+	OutContext.InfoMessages.Emplace(Message);
 
 	OutContext.bCommandSuccessful = true;
 	return OutContext.bCommandSuccessful;
@@ -6112,10 +6112,10 @@ bool FLoreBranchRestoreWorker::ExecuteRepository(const FRepositoryInputContext& 
 		return OutContext.bCommandSuccessful;
 	}
 
-	const FText Message = FText::Format(
+	const FString Message = FText::Format(
 		LOCTEXT("MessageBranchUnarchive", "Unarchived '{0}'."), FText::FromString(Description->Name)
-	);
-	OutContext.InfoMessages.Emplace(Message.ToString());
+	).ToString();
+	OutContext.InfoMessages.Emplace(Message);
 
 	OutContext.bCommandSuccessful = true;
 	return OutContext.bCommandSuccessful;
@@ -6514,10 +6514,10 @@ bool FLoreBranchSwitchWorker::ExecuteRepository(const FRepositoryInputContext& I
 	FLoreSourceControlModule::Get().GetCheckoutStatusCache().Invalidate(InContext.RepositoryRoot, OutContext.States);
 
 	const FString BranchName = LoreSourceControlCached::GetLocalBranchName(InContext.RepositoryRoot);
-	const FText Message = FText::Format(
+	const FString Message = FText::Format(
 		LOCTEXT("MessageSwitch", "Switched to '{0}'."), FText::FromString(BranchName)
-	);
-	OutContext.InfoMessages.Emplace(Message.ToString());
+	).ToString();
+	OutContext.InfoMessages.Emplace(Message);
 
 	OutContext.bCommandSuccessful = true;
 	return OutContext.bCommandSuccessful;
@@ -6786,13 +6786,13 @@ bool FLoreBranchMergeWorker::ExecuteRepository(const FRepositoryInputContext& In
 		FormatText = LOCTEXT("MessageMerge", "Merged '{0}' to '{1}' - {2} {2}|plural(one=file,other=files) updated.");
 	}
 
-	const FText Message = FText::Format(
+	const FString Message = FText::Format(
 		FormatText,
 		FText::FromString(Operation->GetBranch()),
 		FText::FromString(BranchName),
 		FText::AsNumber(OutContext.AffectedFiles.Num())
-	);
-	OutContext.InfoMessages.Emplace(Message.ToString());
+	).ToString();
+	OutContext.InfoMessages.Emplace(Message);
 
 	OutContext.bCommandSuccessful = true;
 	return OutContext.bCommandSuccessful;
