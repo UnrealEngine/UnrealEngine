@@ -9,29 +9,29 @@
 	#define THREADGROUP_SIZE 1
 #endif
 
-uint MaxFramesUnused;
-float LumenWorldCacheMaxFramesAccumulated;
-float3 LumenWorldCacheSnappedCameraRelativeHistoryCacheOrigin;
+uint NumFramesToKeepUnusedEntries;
+float MaxFramesAccumulated;
+float3 SnappedCameraRelativeHistoryCacheOrigin;
 
 // Clipmap index is relative to camera position and after camera movement history lookup may need to check a different clipmap level
-uint FindPrevFrameEntry(uint HashKey)
+uint FindHistoryClipmapEntry(uint HashKey)
 {
 	const FWorldCacheHashKey Key = UnpackWorldCacheHashKey(HashKey);
 	const uint3 CellCoord = GetWorldCacheCellCoordFromKey(Key);
 
 	const float3 CellCenterSnappedCameraRelativePosition = GetWorldCacheCellSnappedCameraRelativePosition(CellCoord, Key.ClipmapIndex) + 0.5f * GetWorldCacheCellSize(Key.ClipmapIndex);
 
-	const uint PrevHashKey = GetWorldCacheEntryHashKey(CellCenterSnappedCameraRelativePosition - LumenWorldCacheSnappedCameraRelativeHistoryCacheOrigin, CellCenterSnappedCameraRelativePosition, Key.FaceIndex);
+	const uint HistoryClipmapHashKey = GetWorldCacheHashKeyFromRelativePosition(CellCenterSnappedCameraRelativePosition - SnappedCameraRelativeHistoryCacheOrigin, CellCenterSnappedCameraRelativePosition, Key.FaceIndex);
 
-	uint PrevEntryIndex = LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX;
+	uint HistoryClipmapEntryIndex = LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX;
 
-	if (PrevHashKey != HashKey)
+	if (HistoryClipmapHashKey != HashKey)
 	{
 		bool bCollision;
-		PrevEntryIndex = FindWorldCacheEntry(PrevHashKey, bCollision);
+		HistoryClipmapEntryIndex = FindWorldCacheEntry(HistoryClipmapHashKey, bCollision);
 	}
 
-	return PrevEntryIndex;
+	return HistoryClipmapEntryIndex;
 }
 
 #if DEBUG_MODE
@@ -62,8 +62,8 @@ void LumenWorldCacheUpdateCS(
 
 	if (HashKey != LUMEN_WORLD_CACHE_INVALID_HASH_KEY)
 	{
-		FWorldCacheHeader Header = LoadWorldCacheHeader(EntryIndex);
-		const bool bNewEntry = Header.NumFramesAccumulated == 0;
+		FWorldCacheEntryState EntryState = LoadWorldCacheEntryState(EntryIndex);
+		const bool bNewEntry = EntryState.NumFramesAccumulated == 0;
 
 		float3 Lighting;
 		const bool bUsedThisFrame = GetWorldCacheAccumulatedLighting(EntryIndex, Lighting);
@@ -71,22 +71,22 @@ void LumenWorldCacheUpdateCS(
 		if (bUsedThisFrame)
 		{
 			uint HistoryEntryIndex = EntryIndex;
-			uint HistoryNumFramesAccumulated = Header.NumFramesAccumulated;
+			uint HistoryNumFramesAccumulated = EntryState.NumFramesAccumulated;
 
-			const uint PrevEntryIndex = FindPrevFrameEntry(HashKey);
+			const uint HistoryClipmapEntryIndex = FindHistoryClipmapEntry(HashKey);
 
-			if (PrevEntryIndex != LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX)
+			if (HistoryClipmapEntryIndex != LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX)
 			{
-				const FWorldCacheHeader PrevHeader = LoadWorldCacheHeader(PrevEntryIndex);
+				const FWorldCacheEntryState HistoryClipmapEntryState = LoadWorldCacheEntryState(HistoryClipmapEntryIndex);
 
-				if (PrevHeader.NumFramesAccumulated > 0)
+				if (HistoryClipmapEntryState.NumFramesAccumulated > 0)
 				{
-					HistoryEntryIndex = PrevEntryIndex;
-					HistoryNumFramesAccumulated = PrevHeader.NumFramesAccumulated;
+					HistoryEntryIndex = HistoryClipmapEntryIndex;
+					HistoryNumFramesAccumulated = HistoryClipmapEntryState.NumFramesAccumulated;
 				}
 			}
 
-			const float NumFramesAccumulated = min(HistoryNumFramesAccumulated + 1.0, LumenWorldCacheMaxFramesAccumulated);
+			const float NumFramesAccumulated = min(HistoryNumFramesAccumulated + 1.0, MaxFramesAccumulated);
 
 			if (NumFramesAccumulated > 1.0)
 			{
@@ -94,24 +94,24 @@ void LumenWorldCacheUpdateCS(
 				Lighting = lerp(Lighting, LoadWorldCacheLighting(HistoryEntryIndex), HistoryWeight);
 			}
 
-			Header.NumFramesAccumulated = NumFramesAccumulated;
+			EntryState.NumFramesAccumulated = NumFramesAccumulated;
 
 			const float RandomScalar = Rand16ToFloat(Rand2DPCG16(uint2(EntryIndex, LumenWorldCacheFrameIndex)).x);
 			RWLumenWorldCacheLighting[EntryIndex] = PackWorldCacheLighting(Lighting, RandomScalar);
 		}
 
-		Header.FramesSinceUsed = bUsedThisFrame ? 0 : min(Header.FramesSinceUsed + 1, LUMEN_WORLD_CACHE_MAX_FRAMES_SINCE_USED);
+		EntryState.NumFramesUnused = bUsedThisFrame ? 0 : min(EntryState.NumFramesUnused + 1, LUMEN_WORLD_CACHE_MAX_FRAMES_UNUSED);
 
-		const bool bEvict = Header.FramesSinceUsed >= MaxFramesUnused;
+		const bool bEvict = EntryState.NumFramesUnused >= NumFramesToKeepUnusedEntries;
 		if (bEvict)
 		{
 			RWLumenWorldCacheHashKeys[EntryIndex] = LUMEN_WORLD_CACHE_INVALID_HASH_KEY;
-			RWLumenWorldCacheHeader[EntryIndex] = 0;
+			RWLumenWorldCacheEntryState[EntryIndex] = 0;
 			RWLumenWorldCacheLighting[EntryIndex] = 0.0f;
 		}
 		else
 		{
-			RWLumenWorldCacheHeader[EntryIndex] = PackWorldCacheHeader(Header);
+			RWLumenWorldCacheEntryState[EntryIndex] = PackWorldCacheEntryState(EntryState);
 		}
 
 		#if DEBUG_MODE

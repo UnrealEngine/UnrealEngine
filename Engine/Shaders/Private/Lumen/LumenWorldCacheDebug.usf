@@ -7,7 +7,7 @@
 StructuredBuffer<uint> DebugStats;
 
 uint NumPaths;
-uint LumenWorldCacheMaxBounces;
+uint MaxBounces;
 
 void BeginSection(inout FShaderPrintContext Context, FShaderPrintText Title)
 {
@@ -85,7 +85,7 @@ void LumenWorldCacheDebugStatsCS()
 	// Paths traced this frame
 	BeginSection(Context, TEXT("World Cache Paths"));
 	PrintCount(Context, TEXT("Paths"), NumPaths);
-	PrintCount(Context, TEXT("MaxBounces"), LumenWorldCacheMaxBounces);
+	PrintCount(Context, TEXT("MaxBounces"), MaxBounces);
 	PrintCount(Context, TEXT("Samples"), NumSamples);
 	PrintAverage(Context, TEXT("SamplesPerEntry"), NumUsed > 0 ? float(NumSamples) / NumUsed : 0.0f);
 	EndSection(Context);

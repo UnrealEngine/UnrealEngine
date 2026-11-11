@@ -342,7 +342,7 @@ uint64 FLumenWorldCacheState::GetGPUSizeBytes(bool bLogSizes) const
 {
 	return
 		GetBufferGPUSizeBytes(HashKeys, bLogSizes) +
-		GetBufferGPUSizeBytes(Header, bLogSizes) +
+		GetBufferGPUSizeBytes(EntryState, bLogSizes) +
 		GetBufferGPUSizeBytes(Lighting, bLogSizes) +
 		GetBufferGPUSizeBytes(Accumulation, bLogSizes);
 }

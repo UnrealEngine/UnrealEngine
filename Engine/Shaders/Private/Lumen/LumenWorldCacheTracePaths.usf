@@ -43,8 +43,8 @@ uint MeshSectionVisibilityTest;
 uint PathDownsampleFactor;
 uint2 NumPathTiles;
 uint BounceIndex;
-float LumenWorldCacheMaxTraceDistance;
-uint LumenWorldCacheMaxBounces;
+float MaxTraceDistance;
+uint MaxBounces;
 uint RussianRoulette;
 uint TraceReflectionRays;
 float2 GBufferRayBias;
@@ -124,7 +124,7 @@ FRayDesc GetPathStateRay(FWorldCachePathState PathState)
 	Ray.Origin = PathState.RayOrigin;
 	Ray.Direction = PathState.RayDirection;
 	Ray.TMin = max(0.0f, RayHitRayBias.x);
-	Ray.TMax = LumenWorldCacheMaxTraceDistance;
+	Ray.TMax = MaxTraceDistance;
 	return Ray;
 }
 
@@ -224,7 +224,7 @@ FRayDesc CreatePathRay(inout FRandomSequence RandSequence, float3 TranslatedWorl
 	Ray.Origin = TranslatedWorldPosition;
 	Ray.Direction = mul(HemisphereSample.xyz, GetTangentBasis(WorldNormal));
 	Ray.TMin = 0.0;
-	Ray.TMax = LumenWorldCacheMaxTraceDistance;
+	Ray.TMax = MaxTraceDistance;
 
 	ApplyRayBias(Ray, WorldNormal, RayBias);
 	return Ray;
@@ -274,7 +274,7 @@ FRayDesc CreateGBufferRay(inout FRandomSequence RandSequence, FLumenMaterialData
 
 		Ray.Origin = TranslatedWorldPosition;
 		Ray.TMin = 0.0;
-		Ray.TMax = LumenWorldCacheMaxTraceDistance;
+		Ray.TMax = MaxTraceDistance;
 
 		const float3x3 TangentBasis = GetTangentBasis(Material);
 		const float3 TangentV = mul(TangentBasis, -CameraVector);
@@ -536,7 +536,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheTracePaths)
 			// First accumulate direct lighting and emissive, next bounce will accumulate indirect for this vertex
 			AccumulateWorldCacheLighting(EntryIndex, Lighting, /*Weight*/ 1);
 
-			if (BounceIndex + 1 < LumenWorldCacheMaxBounces)
+			if (BounceIndex + 1 < MaxBounces)
 			{
 				// Stochastically stop material bounces based on path throughput (Russian roulette)
 				// Stopped paths still trace their continuation ray using simplified last bounce shader
