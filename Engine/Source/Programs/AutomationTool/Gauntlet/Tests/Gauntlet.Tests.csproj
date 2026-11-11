@@ -7,6 +7,7 @@
 
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <EnablePlatformExtensions>true</EnablePlatformExtensions>
   </PropertyGroup>
 
   <ItemGroup>
@@ -24,15 +25,6 @@
     <ProjectReference Include="..\..\AutomationUtils\AutomationUtils.Automation.csproj" />
     <!-- The references above mark EpicGames.Core PrivateAssets="All", so it does not reach this project. -->
     <ProjectReference Include="..\..\..\Shared\EpicGames.Core\EpicGames.Core.csproj" />
-  </ItemGroup>
-
-  <!-- Mirrors Gauntlet.Automation.csproj's Restricted glob (see that file) so internal-only Gauntlet
-       tests under Engine/Restricted/*/Source/Programs/AutomationTool/Gauntlet/Tests/ are still
-       compiled and run here. -->
-  <ItemGroup>
-    <Compile Include="../../../../../Restricted/*/Source/Programs/AutomationTool/Gauntlet/Tests/**/*.cs">
-      <Link>$([System.Text.RegularExpressions.Regex]::Replace(%(FullPath), '^.+?[\\/]AutomationTool[\\/]Gauntlet[\\/]Tests[\\/]', ''))</Link>
-    </Compile>
   </ItemGroup>
 
 </Project>

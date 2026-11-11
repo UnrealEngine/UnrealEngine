@@ -9,6 +9,7 @@
     <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
     <OutputPath Condition="'$(ArtifactsPath)' == ''">..\..\..\..\Binaries\DotNET\AutomationTool\AutomationScripts\LowLevelTests</OutputPath>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnablePlatformExtensions>true</EnablePlatformExtensions>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\Shared\EpicGames.Core\EpicGames.Core.csproj" />
@@ -16,11 +17,6 @@
     <ProjectReference Include="..\..\AutomationTool\AutomationUtils\AutomationUtils.Automation.csproj" />
     <ProjectReference Include="..\..\AutomationTool\Scripts\AutomationScripts.Automation.csproj" />
     <ProjectReference Include="..\..\AutomationTool\Gauntlet\Gauntlet.Automation.csproj" />
-  </ItemGroup>
-  <ItemGroup>
-    <Compile Include="../../../../Platforms/*/Source/Programs/AutomationTool/LowLevelTests/**/*.cs">
-      <Link>Platform/$([System.Text.RegularExpressions.Regex]::Replace(%(Compile.RecursiveDir), [\\/].+$, ``))/%(Compile.FileName).cs</Link>
-    </Compile>
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="MySql.Data" />

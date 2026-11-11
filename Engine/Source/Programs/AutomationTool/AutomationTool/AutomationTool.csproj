@@ -30,6 +30,7 @@
     <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages> <!-- remove non english resource languages -->
     <DefineConstants>$(DefineConstants);TRACE</DefineConstants>
+    <EnablePlatformExtensions>true</EnablePlatformExtensions>
   </PropertyGroup>
 
   <!-- Host-side FrameworkReference for Microsoft.AspNetCore.App. AutomationTool is the exe that
@@ -45,7 +46,6 @@
     <Compile Include="..\..\Shared\MetaData.cs">
       <Link>Properties\MetaData.cs</Link>
     </Compile>
-    <Compile Include="..\..\..\..\Restricted\*\Source\Programs\AutomationTool\AutomationUtils/Program.cs" />
     <None Include="..\..\..\..\Intermediate\ProjectFiles\AutomationTool.csproj.References" />
   </ItemGroup>
 

@@ -10,6 +10,7 @@
     <WarningsNotAsErrors>612,618</WarningsNotAsErrors>
     <OutputPath Condition="'$(ArtifactsPath)' == ''">..\..\..\..\Binaries\DotNET\AutomationTool\AutomationScripts\Gauntlet</OutputPath>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnablePlatformExtensions>true</EnablePlatformExtensions>
   </PropertyGroup>
 
   <!-- Needed for the Kestrel-based Gauntlet RPC relay in Framework/RpcFramework/Gauntlet.RpcExecutor.cs.
@@ -30,23 +31,8 @@
        this project disables MSBuild-driven attribute generation, so an <InternalsVisibleTo>
        MSBuild item here would be a no-op. -->
 
-    <!-- The following will glob all platform extensions' Gauntlet source
-  files and include them in the build. They will also appear in VisualStudio -->
+  <!-- Gauntlet.Tests.csproj compiles Tests/ under Restricted. Exclude it here, as with the local Tests/ above, because this project has no MSTest package reference. -->
   <ItemGroup>
-    <Compile Include="../../../../Platforms/*/Source/Programs/AutomationTool/Gauntlet/**/*.cs">
-      <!-- RecursiveDir metadata expands to [PlatformName]/Source/Programs/[etc]. The Replace() will
-      replace everything from the first slash to the end leaving just the platform name. Should the
-      Replace() fail then RecursiveDir is still an agreeable value -->
-      <Link>Platform/$([System.Text.RegularExpressions.Regex]::Replace(%(Compile.RecursiveDir), [\\/].+$, ``))/%(Compile.FileName).cs</Link>
-    </Compile>
-    <Compile Include="../../../../Restricted/*/Source/Programs/AutomationTool/Gauntlet/**/*.cs">
-      <!-- Restricted may or may not be in a Platforms dir, so just use the subdir directly, even tho it makes for a
-       messier directory structure for these few files -->
-      <Link>$([System.Text.RegularExpressions.Regex]::Replace(%(FullPath), '^.+?[\\/]AutomationTool[\\/]Gauntlet[\\/]', ''))</Link>
-    </Compile>
-    <!-- Tests/ under Restricted is its own MSTest project territory (see Gauntlet.Tests.csproj's
-     matching Restricted glob) - exclude it here same as the local Tests/ exclusion above, otherwise
-     these get double-compiled into this non-test project, which has no MSTest package reference. -->
     <Compile Remove="../../../../Restricted/*/Source/Programs/AutomationTool/Gauntlet/Tests/**/*.cs" />
   </ItemGroup>
 
