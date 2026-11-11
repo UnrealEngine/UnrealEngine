@@ -587,7 +587,8 @@ namespace
 #if ENABLE_VISUAL_LOG
 	void NavigationDataDump(const UObject* Object, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FBox& Box, const UWorld& World, FVisualLogEntry& CurrentEntry)
 	{
-		const ANavigationData* MainNavData = FNavigationSystem::GetCurrent<UNavigationSystemV1>(&World)->GetDefaultNavDataInstance();
+		const UNavigationSystemV1* NavigationSystem = FNavigationSystem::GetCurrent<UNavigationSystemV1>(&World);
+		const ANavigationData* MainNavData = NavigationSystem ? NavigationSystem->GetDefaultNavDataInstance() : nullptr;
 		const FNavDataGenerator* Generator = MainNavData ? MainNavData->GetGenerator() : nullptr;
 		if (Generator)
 		{
@@ -4078,7 +4079,8 @@ void UNavigationSystemV1::UpdateActorAndComponentsInNavOctree(AActor& Actor, con
 					}
 				}
 
-				if (NavSys)
+				// GetComponents() can hold null entries, and a null one fails the test above and reaches this line.
+				if (NavSys && Component != nullptr)
 				{
 					NavSys->UnregisterNavRelevantObjectInternal(*Component);
 				}
@@ -4421,7 +4423,7 @@ void UNavigationSystemV1::CheckToLimitNavigationBoundsToLoadedRegions(FNavigatio
 	}
 
 	// Don't limit nav bounds at runtime
-	const UWorld* World = MainNavData->GetWorld();
+	const UWorld* World = GetWorld();
 	if (!World || World->WorldType != EWorldType::Editor)
 	{
 		return;
@@ -6618,6 +6620,11 @@ FText UNavigationSystemV1::GetDirtyNavigationMessage() const
 INavigationDataInterface* UNavigationSystemV1::GetNavDataForActor(const AActor& Actor)
 {
 	UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(Actor.GetWorld());
+	if (NavSys == nullptr)
+	{
+		return nullptr;
+	}
+
 	ANavigationData* NavData = nullptr;
 	const INavAgentInterface* AsNavAgent = CastChecked<INavAgentInterface>(&Actor);
 	if (AsNavAgent)
@@ -6984,8 +6991,8 @@ void UNavigationSystemModuleConfig::PostEditChangeProperty(FPropertyChangedEvent
 				NavigationSystemClass.TryLoad();
 				TSubclassOf<UNavigationSystemBase> NavSysClass = NavigationSystemClass.ResolveClass();
 				const UNavigationSystemV1* NavSysCDO = *NavSysClass
-					? NavSysClass->GetDefaultObject<UNavigationSystemV1>()
-					: (UNavigationSystemV1*)nullptr;
+					? Cast<UNavigationSystemV1>(NavSysClass->GetDefaultObject())
+					: nullptr;
 				if (NavSysCDO)
 				{
 					UpdateWithNavSysCDO(*NavSysCDO);

@@ -1052,7 +1052,7 @@ void FNavMeshSceneProxyData::Serialize(FArchive& Ar)
 	if (Ar.IsLoading())
 	{
 		FDebugPoint TmpPoint(FVector::ZeroVector, FColor::Black, 0.0f);
-		AuxPoints.Reserve(NumPoints);
+		AuxPoints.Reset(NumPoints);
 		for (int32 Idx = 0; Idx < NumPoints; Idx++)
 		{
 			Ar << TmpPoint.Position;
@@ -1077,7 +1077,7 @@ void FNavMeshSceneProxyData::Serialize(FArchive& Ar)
 	if (Ar.IsLoading())
 	{
 		FDebugRenderSceneProxy::FDebugBox TmpBox = FDebugRenderSceneProxy::FDebugBox(FBox(), FColor());
-		AuxBoxes.Reserve(NumBoxes);
+		AuxBoxes.Reset(NumBoxes);
 		for (int32 Idx = 0; Idx < NumBoxes; Idx++)
 		{	
 			Ar << TmpBox.Box;
