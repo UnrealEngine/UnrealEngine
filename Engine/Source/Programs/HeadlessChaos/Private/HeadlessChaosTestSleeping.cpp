@@ -6,6 +6,7 @@
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "PhysicsProxy/JointConstraintProxy.h"
 #include "Chaos/PBDJointConstraintData.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "HAL/ConsoleManager.h"
 #include "PhysicsInterfaceDeclaresCore.h"
 
@@ -1600,6 +1601,51 @@ namespace ChaosTest
 			EXPECT_TRUE(Test.ParticleHandles[4]->ObjectState() == EObjectStateType::Dynamic);
 			EXPECT_TRUE(Test.ParticleHandles[5]->ObjectState() == EObjectStateType::Dynamic);
 		}
+	}
+
+	// A fast kinematic pushes into a sleeping cube. The cube must wake on the tick the contact is
+	// first created so that it is pushed ahead of the kinematic. If it only wakes on the next tick,
+	// the kinematic has already moved past the cube's center and passes through it.
+	TEST_P(SleepingTests, FastKinematicPushesSleepingCube)
+	{
+		const FReal CubeSize = 200;
+		const FReal KinematicStep = 150;	// Per tick: more than half the cube's width
+		const FReal KinematicStartX = -560;	// Out of contact range until the tick it first overlaps the cube by 90
+		const int32 NumMoveTicks = 8;
+
+		FSleepingTest Test(GetParam());
+		Test.MakeFloor();
+		FRigidBodyHandle_External* Cube = Test.MakeCube(FVec3(0, 0, CubeSize / 2), CubeSize);
+		FRigidBodyHandle_External* Kinematic = Test.MakeBox(FVec3(KinematicStartX, 0, CubeSize / 2 + 10), FVec3(CubeSize, 2 * CubeSize, CubeSize));
+		Kinematic->SetObjectState(EObjectStateType::Kinematic);
+
+		Test.AdvanceUntilSleeping();
+		ASSERT_TRUE(Cube->ObjectState() == EObjectStateType::Sleeping);
+		const FVec3 CubeStartPos = Cube->GetX();
+
+		int32 ContactTick = INDEX_NONE;
+		FVec3 KinematicTargetPos = FVec3(KinematicStartX, 0, CubeSize / 2 + 10);
+		for (int32 MoveTick = 1; MoveTick <= NumMoveTicks; ++MoveTick)
+		{
+			KinematicTargetPos = FVec3(KinematicStartX + MoveTick * KinematicStep, 0, CubeSize / 2 + 10);
+			Kinematic->SetKinematicTarget(FRigidTransform3(KinematicTargetPos, FRotation3::Identity));
+
+			Test.Advance();
+
+			// The first tick the kinematic overlaps the cube
+			const bool bOverlaps = (KinematicTargetPos.X + CubeSize / 2) > (CubeStartPos.X - CubeSize / 2);
+			if (bOverlaps && (ContactTick == INDEX_NONE))
+			{
+				ContactTick = MoveTick;
+				EXPECT_TRUE(Cube->ObjectState() == EObjectStateType::Dynamic);
+			}
+		}
+
+		EXPECT_NE(ContactTick, INDEX_NONE);
+
+		// The cube was pushed ahead of the kinematic rather than through it. The game thread does not
+		// receive kinematic positions back from the physics thread, so compare against the last target.
+		EXPECT_GT(Cube->GetX().X, KinematicTargetPos.X);
 	}
 
 	INSTANTIATE_TEST_SUITE_P(, SleepingTests, testing::Bool());

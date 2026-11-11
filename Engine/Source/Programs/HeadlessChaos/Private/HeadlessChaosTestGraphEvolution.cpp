@@ -1019,6 +1019,86 @@ namespace ChaosTest
 		EXPECT_TRUE(Test.ConstraintHandles[0]->IsSleeping());
 	}
 
+	// Add a constraint between a sleeping and a moving kinematic body, one tick after the bodies were added.
+	//
+	// Same as TestConstraintGraph_SleepingKinematicConstraint2 except that the kinematic is moving.
+	// A moving kinematic does not allow its islands to sleep, so the island must wake on the tick
+	// the constraint is added, in time for that tick's solve. If it only woke on the next tick, a
+	// fast kinematic could pass through the sleeping particle before it responds.
+	//
+	//		(d=dynamic, s=sleeping, k=kinematic)
+	//		Ak  Bs    =>    Ak - Bd
+	//
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_SleepingMovingKinematicConstraint)
+	{
+		FGraphEvolutionTest Test(2, GetParam());
+
+		// Make A a moving kinematic, B sleeping
+		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[0], EObjectStateType::Kinematic);
+		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[1], EObjectStateType::Sleeping);
+		FKinematicGeometryParticleHandle* KinematicParticle = Test.ParticleHandles[0]->CastToKinematicParticle();
+		ASSERT_NE(KinematicParticle, nullptr);
+		KinematicParticle->KinematicTarget().SetVelocityMode();
+		KinematicParticle->SetV(FVec3(10.0f, 0.0f, 0.0f));
+
+		Test.Advance();
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+
+		// Add a constraint A-B
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[0], Test.ParticleHandles[1] }));
+
+		Test.Advance();
+
+		// B woke on the tick the constraint was added
+		EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
+		EXPECT_FALSE(Test.IslandManager->GetIsland(0)->IsSleeping());
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+		EXPECT_FALSE(Test.ConstraintHandles[0]->IsSleeping());
+	}
+
+	// Add a constraint between a moving kinematic and a particle in an existing sleeping island.
+	// The whole island must wake on the tick the constraint is added.
+	//
+	//		(d=dynamic, s=sleeping, k=kinematic)
+	//		Ak  Bs - Cs    =>    Ak - Bd - Cd
+	//
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_SleepingMovingKinematicConstraint_ExistingIsland)
+	{
+		FGraphEvolutionTest Test(3, GetParam());
+
+		// Make A kinematic and put B-C to sleep
+		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[0], EObjectStateType::Kinematic);
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[1], Test.ParticleHandles[2] }));
+		Test.AdvanceUntilSleeping();
+		EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[0]->IsSleeping());
+
+		// Start moving A
+		FKinematicGeometryParticleHandle* KinematicParticle = Test.ParticleHandles[0]->CastToKinematicParticle();
+		ASSERT_NE(KinematicParticle, nullptr);
+		KinematicParticle->KinematicTarget().SetVelocityMode();
+		KinematicParticle->SetV(FVec3(10.0f, 0.0f, 0.0f));
+
+		Test.Advance();
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+
+		// Add a constraint A-B
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[0], Test.ParticleHandles[1] }));
+
+		Test.Advance();
+
+		// B and C woke on the tick the constraint was added
+		EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
+		EXPECT_FALSE(Test.IslandManager->GetIsland(0)->IsSleeping());
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+		EXPECT_FALSE(Test.ConstraintHandles[0]->IsSleeping());
+		EXPECT_FALSE(Test.ConstraintHandles[1]->IsSleeping());
+	}
+
 	// Add a constraint between two sleeping particles.
 	// Nothing should wake and the constraint should be flagged as sleeping.
 	// This behaviour is required for streaming to work since scene creation may

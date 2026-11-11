@@ -1064,6 +1064,18 @@ namespace Chaos::Private
 				// particles is awake. It both particles are asleep we do not want to wake them
 				// here - it would break support for bStartAwake==false for connected bodies.
 				AssignEdgeIsland(Edge);
+
+				// A moving kinematic keeps its islands awake (see UpdateGraphNode), but UpdateGraphNode only visits
+				// edges added on earlier ticks: wake the island for this tick's solve
+				const FPBDIslandParticle* Node0 = Edge->Nodes[0];
+				const FPBDIslandParticle* Node1 = Edge->Nodes[1];
+				const bool bIsMovingKinematic0 = (Node0 != nullptr) && !Node0->Flags.bIsDynamic && Node0->Flags.bIsMoving;
+				const bool bIsMovingKinematic1 = (Node1 != nullptr) && !Node1->Flags.bIsDynamic && Node1->Flags.bIsMoving;
+				if (bIsMovingKinematic0 || bIsMovingKinematic1)
+				{
+					const bool bIsSleepAllowed = false;
+					EnqueueIslandCheckSleep(Edge->Island, bIsSleepAllowed);
+				}
 			}
 		}
 	}
