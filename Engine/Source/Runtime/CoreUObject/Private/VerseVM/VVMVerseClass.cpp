@@ -12,6 +12,7 @@
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/UObjectAnnotation.h"
+#include "UObject/UObjectHash.h"
 #include "UObject/UObjectThreadContext.h"
 #include "UObject/UnrealType.h"
 #include "Verse/VersePathRegistry.h"
@@ -1680,16 +1681,17 @@ void UVerseClass::RenameDefaultSubobjects(UObject* InObject)
 	});
 }
 
-void UVerseClass::PrePopulateVerseFields(UObject* CDO)
+static bool PrePopulateVerseFields_Inner(const UVerseClass* VerseClass, UObject* InObject)
 {
+	bool bHasFieldAttribute = false;
 	TSet<FProperty*> SetupDestinationProperty;
-	for (FProperty* Property = RefLink; Property; Property = Property->NextRef)
+	for (FProperty* Property = VerseClass->RefLink; Property; Property = Property->NextRef)
 	{
 		FProperty* FieldProperty = nullptr;
-		UVerseClass* VerseClass = Property->GetOwner<UVerseClass>();
-		if (VerseClass)
+		UVerseClass* OwnerClass = Property->GetOwner<UVerseClass>();
+		if (OwnerClass)
 		{
-			if (TFieldPath<FProperty>* Value = VerseClass->VerseFields.Find(Property))
+			if (TFieldPath<FProperty>* Value = OwnerClass->VerseFields.Find(Property))
 			{
 				FieldProperty = Value->Get();
 			}
@@ -1699,8 +1701,7 @@ void UVerseClass::PrePopulateVerseFields(UObject* CDO)
 			continue;
 		}
 
-		// Record any uses of @field in the class hierarchy.
-		SolClassFlags |= VCLASS_HasFieldAttribute;
+		bHasFieldAttribute = true;
 
 		const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property);
 		const FOptionalProperty* OptionalProperty = nullptr;
@@ -1712,7 +1713,7 @@ void UVerseClass::PrePopulateVerseFields(UObject* CDO)
 
 		if (!ObjectProperty)
 		{
-			UE_LOGF(LogSolGeneratedClass, Error, "The verse field source property(%ls) of class(%ls) only works on object property types.", *Property->GetName(), *GetName());
+			UE_LOGF(LogSolGeneratedClass, Error, "The verse field source property(%ls) of class(%ls) only works on object property types.", *Property->GetName(), *VerseClass->GetName());
 			continue;
 		}
 
@@ -1725,7 +1726,7 @@ void UVerseClass::PrePopulateVerseFields(UObject* CDO)
 
 			if (ObjectProperty)
 			{
-				const void* PropertyValue = Property->ContainerPtrToValuePtr<void>(CDO, StaticIndex);
+				const void* PropertyValue = Property->ContainerPtrToValuePtr<void>(InObject, StaticIndex);
 				if (OptionalProperty)
 				{
 					PropertyValue = OptionalProperty->GetValuePointerForReadIfSet(PropertyValue);
@@ -1738,7 +1739,7 @@ void UVerseClass::PrePopulateVerseFields(UObject* CDO)
 			{
 				if (FArrayProperty* FieldArrayProperty = CastField<FArrayProperty>(FieldProperty))
 				{
-					FScriptArrayHelper ArrayHelper(FieldArrayProperty, FieldArrayProperty->ContainerPtrToValuePtr<void>(CDO));
+					FScriptArrayHelper ArrayHelper(FieldArrayProperty, FieldArrayProperty->ContainerPtrToValuePtr<void>(InObject));
 					if (const FObjectPropertyBase* InnerObjectProperty = CastField<FObjectPropertyBase>(FieldArrayProperty->Inner))
 					{
 						// Check for class compatibility
@@ -1755,7 +1756,7 @@ void UVerseClass::PrePopulateVerseFields(UObject* CDO)
 
 								if (!FieldArrayProperty->HasAnyPropertyFlags(CPF_ForcePostConstructLink))
 								{
-									UE_LOGF(LogSolGeneratedClass, Error, "The verse field destination property(%ls) of class(%ls) need to be setup with CPF_ForcePostConstructLink for it to work", *FieldProperty->GetName(), *GetName());
+									UE_LOGF(LogSolGeneratedClass, Error, "The verse field destination property(%ls) of class(%ls) need to be setup with CPF_ForcePostConstructLink for it to work", *FieldProperty->GetName(), *VerseClass->GetName());
 								}
 
 								SetupDestinationProperty.Add(FieldArrayProperty);
@@ -1765,7 +1766,7 @@ void UVerseClass::PrePopulateVerseFields(UObject* CDO)
 							ArrayHelper.InsertValues(0);
 							InnerObjectProperty->SetObjectPropertyValue(ArrayHelper.GetRawPtr(0), Object);
 
-							if (const FVersePropertyMetadata* Meta = VerseClass->PropertyMetadata.Find(Property))
+							if (const FVersePropertyMetadata* Meta = OwnerClass->PropertyMetadata.Find(Property))
 							{
 								if (UBaseVerseSubobject* SubObj = Cast<UBaseVerseSubobject>(Object))
 								{
@@ -1775,21 +1776,40 @@ void UVerseClass::PrePopulateVerseFields(UObject* CDO)
 						}
 						else
 						{
-							UE_LOGF(LogSolGeneratedClass, Error, "The verse field source(%ls) and destination property(%ls) of class(%ls) class type are not compatible", *Property->GetName(), *FieldProperty->GetName(), *GetName());
+							UE_LOGF(LogSolGeneratedClass, Error, "The verse field source(%ls) and destination property(%ls) of class(%ls) class type are not compatible", *Property->GetName(), *FieldProperty->GetName(), *VerseClass->GetName());
 						}
 					}
 					else
 					{
-						UE_LOGF(LogSolGeneratedClass, Error, "The verse field destination property(%ls) of class(%ls) only works on an array of objects", *FieldProperty->GetName(), *GetName());
+						UE_LOGF(LogSolGeneratedClass, Error, "The verse field destination property(%ls) of class(%ls) only works on an array of objects", *FieldProperty->GetName(), *VerseClass->GetName());
 					}
 				}
 				else
 				{
-					UE_LOGF(LogSolGeneratedClass, Error, "The verse field destination property(%ls) of class(%ls) only works on an array of objects", *FieldProperty->GetName(), *GetName());
+					UE_LOGF(LogSolGeneratedClass, Error, "The verse field destination property(%ls) of class(%ls) only works on an array of objects", *FieldProperty->GetName(), *VerseClass->GetName());
 				}
 			}
 		}
 	}
+
+	return bHasFieldAttribute;
+}
+
+void UVerseClass::PrePopulateVerseFields(UObject* CDO)
+{
+	// Record any uses of @field in the class hierarchy.
+	if (PrePopulateVerseFields_Inner(this, CDO))
+	{
+		SolClassFlags |= VCLASS_HasFieldAttribute;
+	}
+
+	ForEachObjectWithOuter(CDO, [](UObject* Subobject) {
+		UVerseClass* SubobjectClass = Cast<UVerseClass>(Subobject->GetClass());
+		if (SubobjectClass && (SubobjectClass->SolClassFlags & VCLASS_HasFieldAttribute))
+		{
+			PrePopulateVerseFields_Inner(SubobjectClass, Subobject);
+		}
+	});
 }
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
