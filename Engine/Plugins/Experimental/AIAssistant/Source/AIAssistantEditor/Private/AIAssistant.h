@@ -149,6 +149,8 @@ private:
 	// The agent the current browser runs, so a change that resolves the same agent leaves the page alone. An in-place
 	// switch updates it.
 	TOptional<UE::AIAssistant::FExternalAgentLaunch> WebBrowserExternalAgent;
+	// Valid while the module exists, for the configuration's settings callback, which the open browser can keep longer.
+	TSharedRef<bool> ModuleAlive = MakeShared<bool>(true);
 	FTSTicker::FDelegateHandle ExternalAgentRefreshTickerHandle;
 	bool bOpenPanelOnExternalAgentRefresh = false;
 	// Only events from the current browser update this state.

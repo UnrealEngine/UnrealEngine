@@ -425,6 +425,27 @@ namespace UE::AIAssistant
 		// request is showing.
 		FExternalAgentApprovalRequests PendingRequests;
 
+		TOptional<FExternalAgentLaunch> UseResolvedOrRunningAgent(
+			const FResolvedAgent& Resolved,
+			const FExternalAgentEnvironment& Environment,
+			const TOptional<FExternalAgentLaunch>& RunningAgent)
+		{
+			if (RunningAgent.IsSet()
+				&& (Resolved.State == EResolvedAgentState::NotFound || Resolved.State == EResolvedAgentState::Refused))
+			{
+				// The running agent goes on running only while it is the approved program it was.
+				const FResolvedAgent Running = ResolveAgent(RunningAgent, Environment);
+				if (Running.State == EResolvedAgentState::Approved && IsSameExternalAgent(Running.Agent, RunningAgent))
+				{
+					UE_LOGF(
+						LogAIAssistant, Display, "Kept the running agent, because the selected agent cannot start: %ls",
+						*Resolved.Problem.BuildSourceString());
+					return Running.Agent;
+				}
+			}
+			return UseResolvedAgent(Resolved, Environment);
+		}
+
 		FSimpleMulticastDelegate ExternalAgentApproved;
 
 		FAgentSelectionConfirmations AgentSelectionConfirmations;
@@ -598,6 +619,14 @@ namespace UE::AIAssistant
 		return UseResolvedAgent(ResolveSelectedAgent(Settings, Environment), Environment);
 	}
 
+	TOptional<FExternalAgentLaunch> FindApprovedExternalAgent(
+		const UAIAssistantContextUser& Settings,
+		const FExternalAgentEnvironment& Environment,
+		const TOptional<FExternalAgentLaunch>& RunningAgent)
+	{
+		return UseResolvedOrRunningAgent(ResolveSelectedAgent(Settings, Environment), Environment, RunningAgent);
+	}
+
 	FString DescribeExternalAgentStatus(
 		const UAIAssistantContextUser& Settings,
 		const FExternalAgentEnvironment& Environment,
@@ -612,7 +641,7 @@ namespace UE::AIAssistant
 		return DescribeResolvedAgent(Settings, ResolveSelectedAgent(Settings, Environment));
 	}
 
-	TOptional<FExternalAgentLaunch> FindApprovedExternalAgent()
+	TOptional<FExternalAgentLaunch> FindApprovedExternalAgent(const TOptional<FExternalAgentLaunch>& RunningAgent)
 	{
 		UAIAssistantContextUser* Settings = GetMutableDefault<UAIAssistantContextUser>();
 		const FExternalAgentEnvironment Environment = MakeEditorExternalAgentEnvironment();
@@ -620,7 +649,7 @@ namespace UE::AIAssistant
 		// The configuration names no agent when the panel asks the settings. The program and the
 		// stored approvals can change without a settings change, so the status follows each load.
 		Settings->ExternalAgentStatus = DescribeResolvedAgent(*Settings, Resolved);
-		return UseResolvedAgent(Resolved, Environment);
+		return UseResolvedOrRunningAgent(Resolved, Environment, RunningAgent);
 	}
 
 	bool IsSameExternalAgent(const TOptional<FExternalAgentLaunch>& A, const TOptional<FExternalAgentLaunch>& B)

@@ -51,6 +51,14 @@ namespace UE::AIAssistant
 	TOptional<FExternalAgentLaunch> FindApprovedExternalAgent(
 		const UAIAssistantContextUser& Settings, const FExternalAgentEnvironment& Environment);
 
+	// Returns the agent FindApprovedExternalAgent would, except that while the selected agent cannot start, such as a
+	// Custom full path to a missing program, RunningAgent goes on running, as long as it is still the approved program
+	// it was.
+	TOptional<FExternalAgentLaunch> FindApprovedExternalAgent(
+		const UAIAssistantContextUser& Settings,
+		const FExternalAgentEnvironment& Environment,
+		const TOptional<FExternalAgentLaunch>& RunningAgent);
+
 	// Describes what the assistant panel runs with these settings, or why it runs no agent. A
 	// non-empty AgentConfigFile names the configuration file whose agent makes the panel ignore
 	// the settings.
@@ -59,8 +67,8 @@ namespace UE::AIAssistant
 		const FExternalAgentEnvironment& Environment,
 		const FString& AgentConfigFile);
 
-	// Uses the current settings and the editor's environment.
-	TOptional<FExternalAgentLaunch> FindApprovedExternalAgent();
+	// Uses the current settings and the editor's environment. RunningAgent is the agent the panel runs, if any.
+	TOptional<FExternalAgentLaunch> FindApprovedExternalAgent(const TOptional<FExternalAgentLaunch>& RunningAgent);
 
 	// Compares the program and arguments case-sensitively, matching the approval key.
 	bool IsSameExternalAgent(const TOptional<FExternalAgentLaunch>& A, const TOptional<FExternalAgentLaunch>& B);

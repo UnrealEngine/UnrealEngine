@@ -201,9 +201,17 @@ namespace
 {
 	UE::AIAssistant::FCurrentConfig::FConstructorArgs CurrentConfigArgs;
 	CurrentConfigArgs.ConfigIniFilename = GEditorIni;
-	CurrentConfigArgs.FindApprovedExternalAgent = []() -> TOptional<UE::AIAssistant::FExternalAgentLaunch>
+	CurrentConfigArgs.FindApprovedExternalAgent = [this, WeakModuleAlive = ModuleAlive.ToWeakPtr()]() -> TOptional<UE::AIAssistant::FExternalAgentLaunch>
 	{
-		return UE::AIAssistant::FindApprovedExternalAgent();
+		// The open browser keeps the configuration, and with it this callback, after the module unloads.
+		if (!WeakModuleAlive.IsValid())
+		{
+			return UE::AIAssistant::FindApprovedExternalAgent({});
+		}
+		// A selected agent that cannot start keeps the agent the open panel runs, rather than switch the panel to the
+		// assistant service, and the agent report names the selected agent with the reason in its status, so the page
+		// can say why the switch failed.
+		return UE::AIAssistant::FindApprovedExternalAgent(WebBrowserExternalAgent);
 	};
 	CurrentConfig = MakeShared<UE::AIAssistant::FCurrentConfig>(CurrentConfigArgs);
 	if (!CurrentConfig->IsEnabled()) return;
@@ -609,6 +617,8 @@ TSharedRef<SDockTab> FAIAssistantModule::OnSpawnPluginTab(const FSpawnTabArgs& S
 				AIAssistantWebBrowserWidget.Reset();
 				AIAssistantWebBrowserBox.Reset();
 				ExternalAgentSwitchWait.Reset();
+				// A closed panel runs no agent, so a selected agent that cannot start keeps none.
+				WebBrowserExternalAgent.Reset();
 			});
 
 	AIAssistantWebBrowserWidget = CreateWebBrowserWidget();
