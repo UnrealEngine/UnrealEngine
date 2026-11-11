@@ -340,7 +340,7 @@ namespace
 		TEXT("cadence.VariableFrame.SkipResimWithinCm"),
 		GSkipResimWithinCm,
 		TEXT("Variable frame, client. > 0: a resim whose every target holds server state at the rewind slot first rewinds and aligns it to\n")
-		TEXT("the slot's instant; if every aligned state lies within this many cm (and .SkipResimWithinDeg) of the prediction it replaced, and\n")
+		TEXT("the slot's instant; if every aligned state lies within this many cm (and .SkipResimWithinDeg, .SkipResimWithinScale) of the prediction it replaced, and\n")
 		TEXT("every authoritative opaque state matched, the client goes back to its head prediction and replays nothing. Default 5, the\n")
 		TEXT("stock cadence.StateCache.PosThresholdCm, so the aligned state is held to the same divergence as the raw compare. 0: never."),
 		ECVF_Default);
@@ -350,6 +350,13 @@ namespace
 		TEXT("cadence.VariableFrame.SkipResimWithinDeg"),
 		GSkipResimWithinDeg,
 		TEXT("Variable frame, client: the rotation tolerance, in degrees, that goes with cadence.VariableFrame.SkipResimWithinCm; default 3, the stock cadence.StateCache.RotThresholdDeg."),
+		ECVF_Default);
+
+	float GSkipResimWithinScale = 0.01f;
+	FAutoConsoleVariableRef CVarSkipResimWithinScale(
+		TEXT("cadence.VariableFrame.SkipResimWithinScale"),
+		GSkipResimWithinScale,
+		TEXT("Variable frame, client: the scale tolerance, the largest difference on one axis, that goes with cadence.VariableFrame.SkipResimWithinCm; default 0.01, the stock cadence.StateCache.ScaleThreshold. An absolute difference, not a ratio: content far from unit scale needs its own value."),
 		ECVF_Default);
 
 	int32 GAlignEveryAuthoritativeSlot = 1;
@@ -2785,7 +2792,7 @@ void UCadenceSubsystem::ServerPushOwnerStates(UWorld* World, UCadenceStateCacheS
 		{
 			if (ACadenceClientManager* Manager = FindManagerForConnection(Connection))
 			{
-				Manager->ClientReceiveCadenceState(Object, Tracked.State.X, Tracked.State.R, StateFrame);
+				Manager->ClientReceiveCadenceState(Object, Tracked.State.X, Tracked.State.R, Tracked.State.S, StateFrame);
 			}
 			continue;
 		}
@@ -2798,7 +2805,7 @@ void UCadenceSubsystem::ServerPushOwnerStates(UWorld* World, UCadenceStateCacheS
 			{
 				if (ACadenceClientManager* Manager = Pair.Value)
 				{
-					Manager->ClientReceiveCadenceState(Object, Tracked.State.X, Tracked.State.R, StateFrame);
+					Manager->ClientReceiveCadenceState(Object, Tracked.State.X, Tracked.State.R, Tracked.State.S, StateFrame);
 				}
 			}
 		}
@@ -3802,6 +3809,7 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 	{
 		double MaxPosErr = 0.0;
 		double MaxRotErrDeg = 0.0;
+		double MaxScaleErr = 0.0;
 		const UObject* WorstObject = nullptr;
 		bool bMeasured = false;
 		bool bJudgeable = true;
@@ -3849,6 +3857,10 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 			}
 			MaxPosErr = FMath::Max(MaxPosErr, PosErr);
 			MaxRotErrDeg = FMath::Max(MaxRotErrDeg, RotErrDeg);
+			if (EnumHasAnyFlags(Slot.ComparedFields, ECadenceStateFields::Scale))
+			{
+				MaxScaleErr = FMath::Max(MaxScaleErr, (Aligned.S - Slot.PredictedSummary->S).GetAbsMax());
+			}
 		}
 		if (bMeasured)
 		{
@@ -3860,10 +3872,11 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 			return false;
 		}
 		const double WithinDeg = GSkipResimWithinDeg;
-		if (MaxPosErr > WithinCm || MaxRotErrDeg > WithinDeg)
+		const double WithinScale = GSkipResimWithinScale;
+		if (MaxPosErr > WithinCm || MaxRotErrDeg > WithinDeg || MaxScaleErr > WithinScale)
 		{
-			UE_CLOGF(bLog, LogCadence, Log, "[gtresim] lf=%llu %ls aligned server state is %.3f cm / %.3f deg from the prediction: replaying",
-				(unsigned long long)RewindFrame, *GetNameSafe(WorstObject), MaxPosErr, MaxRotErrDeg);
+			UE_CLOGF(bLog, LogCadence, Log, "[gtresim] lf=%llu %ls aligned server state is %.3f cm / %.3f deg / %.3f scale from the prediction: replaying",
+				(unsigned long long)RewindFrame, *GetNameSafe(WorstObject), MaxPosErr, MaxRotErrDeg, MaxScaleErr);
 			return false;
 		}
 		return true;

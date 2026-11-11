@@ -287,7 +287,7 @@ void ACadenceTestPawn::MulticastReceiveProxyState_Implementation(FVector Locatio
 void ACadenceTestPawn::ConsumeServerState(const FVector& Location, const FQuat& Rotation, int32 ServerFrame, const TArray<uint8>& Opaque)
 {
 	UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(GetWorld());
-	if (StateCache == nullptr || !StateCache->TryConsumeAuthoritativeState(this, ServerFrame, Location, Rotation, nullptr, nullptr, nullptr))
+	if (StateCache == nullptr || !StateCache->TryConsumeAuthoritativeState(this, ServerFrame, Location, Rotation, nullptr, nullptr, nullptr, nullptr))
 	{
 		return;
 	}

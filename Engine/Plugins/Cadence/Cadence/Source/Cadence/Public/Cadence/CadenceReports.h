@@ -18,6 +18,8 @@ struct FCadenceCorrectionReport
 	double PosErrCm = 0.0;
 	/** Angle between the predicted and the server's rotation at that frame; 0 for opaque state. */
 	double RotErrDeg = 0.0;
+	/** Largest difference on one axis between the predicted and the server's scale at that frame; 0 for opaque state. */
+	double ScaleErr = 0.0;
 	/** Opaque state (Verse <predicts> vars): only whether it matched is known. */
 	bool bOpaque = false;
 	bool bOpaqueMatched = false;
@@ -48,7 +50,7 @@ struct FCadenceResimReport
 	int32 NumTargets = 0;
 	/** Wall-clock time the rewind, partial step and replay took. */
 	double CpuSeconds = 0.0;
-	/** True when the aligned server state lay within SkipResimWithinCm of the prediction and the client went back to its head. */
+	/** True when the aligned server state lay within SkipResimWithinCm, SkipResimWithinDeg and SkipResimWithinScale of the prediction and the client went back to its head. */
 	bool bSkipped = false;
 	/** Per tracked object, what the resim moved its head pose by: the correction seen without render smoothing. */
 	TArray<FCadenceHeadCorrection> HeadCorrections;

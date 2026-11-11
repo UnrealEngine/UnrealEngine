@@ -49,7 +49,7 @@ public:
 	}
 
 	virtual bool TryConsumeReplicatedMovement(UObject* Replicated, int32 ServerFrame, const FVector& Location, const FQuat& Rotation,
-		const FVector* LinearVelocity, const FVector* AngularVelocity, const bool* bSleeping, const bool* bSimulatingPhysics) override
+		const FVector* Scale, const FVector* LinearVelocity, const FVector* AngularVelocity, const bool* bSleeping, const bool* bSimulatingPhysics) override
 	{
 		UWorld* ResolvedWorld = World.Get();
 		if (ResolvedWorld == nullptr)
@@ -65,7 +65,7 @@ public:
 
 		/** Returns false (built-in apply unchanged) when Cadence state replication is off or the object is not tracked. */
 		UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(ResolvedWorld);
-		return StateCache != nullptr && StateCache->TryConsumeAuthoritativeState(Replicated, ServerFrame, Location, Rotation, LinearVelocity, AngularVelocity, bSleeping);
+		return StateCache != nullptr && StateCache->TryConsumeAuthoritativeState(Replicated, ServerFrame, Location, Rotation, Scale, LinearVelocity, AngularVelocity, bSleeping);
 	}
 
 	virtual void TrackPredictedState(UObject* Replicated, EPredictedAccess Access) override

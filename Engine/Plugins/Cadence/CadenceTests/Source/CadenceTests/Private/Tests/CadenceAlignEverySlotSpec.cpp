@@ -169,7 +169,7 @@ void FCadenceAlignEverySlotSpec::Define()
 		const FVector Before = Actor->GetActorLocation();
 		for (const FServerState& State : ServerStates)
 		{
-			StateCache->TryConsumeAuthoritativeState(Actor, State.ServerFrame, State.Location, FQuat::Identity, nullptr, nullptr, nullptr);
+			StateCache->TryConsumeAuthoritativeState(Actor, State.ServerFrame, State.Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
 		}
 		Fixture.Tick(1);
 

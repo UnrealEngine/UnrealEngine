@@ -745,7 +745,7 @@ void ACadenceClientManager::ClientReceiveCadenceInputHeartbeat_Implementation(co
 	}
 }
 
-void ACadenceClientManager::ClientReceiveCadenceState_Implementation(UObject* Object, FVector Location, FQuat Rotation, int32 ServerFrame)
+void ACadenceClientManager::ClientReceiveCadenceState_Implementation(UObject* Object, FVector Location, FQuat Rotation, FVector Scale, int32 ServerFrame)
 {
 	UWorld* World = GetWorld();
 	if (Object == nullptr || World == nullptr)
@@ -768,6 +768,6 @@ void ACadenceClientManager::ClientReceiveCadenceState_Implementation(UObject* Ob
 	if (UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(World))
 	{
 		/** Normalize: the quaternion crossed the wire. */
-		StateCache->ReceiveOwnerState(Object, Location, Rotation.GetNormalized(), ServerFrame);
+		StateCache->ReceiveOwnerState(Object, Location, Rotation.GetNormalized(), Scale, ServerFrame);
 	}
 }

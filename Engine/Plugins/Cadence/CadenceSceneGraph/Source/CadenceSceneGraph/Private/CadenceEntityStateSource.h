@@ -137,16 +137,22 @@ public:
 		const FTransform Local = TransformComponent->GetLocalFTransform();
 		OutState.X = Local.GetLocation();
 		OutState.R = Local.GetRotation();
+		OutState.S = Local.GetScale3D();
 		OutState.V = FVector::ZeroVector;
 		OutState.W = FVector::ZeroVector;
 		OutState.bSleeping = false;
 		return true;
 	}
 
-	/** Keeps the current scale: only translation and rotation are cached and compared. */
 	virtual bool RestoreState_GameThread(const FCadenceBodyState& State) override
 	{
-		return SetLocalPose(State.X, State.R);
+		verse::transform_component* TransformComponent = Transform.Get();
+		if (TransformComponent == nullptr)
+		{
+			return false;
+		}
+		TransformComponent->SetLocalFTransform(FTransform(State.R, State.X, State.S));
+		return true;
 	}
 
 	virtual bool IsValid_GameThread() const override
@@ -156,7 +162,7 @@ public:
 
 	virtual ECadenceStateFields GetComparedFields() const override
 	{
-		return ECadenceStateFields::TransformOnly;
+		return ECadenceStateFields::TransformOnly | ECadenceStateFields::Scale;
 	}
 
 	/**
@@ -320,6 +326,7 @@ public:
 	}
 
 private:
+	/** The scale stays: a phase pose and a partial step's interpolation record location and rotation only. */
 	bool SetLocalPose(const FVector& Location, const FQuat& Rotation) const
 	{
 		verse::transform_component* TransformComponent = Transform.Get();

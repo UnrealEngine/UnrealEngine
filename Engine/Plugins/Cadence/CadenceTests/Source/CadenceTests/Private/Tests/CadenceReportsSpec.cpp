@@ -57,6 +57,53 @@ namespace UE::Cadence::Tests::Private::ReportsSpec
 		TWeakObjectPtr<AActor> Actor;
 	};
 
+	/** A tracked source that holds a scale besides its actor's pose and is judged on it, as an entity transform is. */
+	class FScaleSource : public ICadenceStateSource
+	{
+	public:
+		explicit FScaleSource(AActor* InActor)
+			: Actor(InActor)
+		{
+		}
+
+		FVector Scale = FVector::OneVector;
+		/** What the source declares; a spec narrows it to make the scale a field nobody may judge. */
+		ECadenceStateFields ComparedFields = ECadenceStateFields::TransformOnly | ECadenceStateFields::Scale;
+		/** False for a scale the source writes into its state and never takes back. */
+		bool bRestoresScale = true;
+
+		virtual bool ReadState_GameThread(FCadenceBodyState& OutState) const override
+		{
+			if (!Actor.IsValid())
+			{
+				return false;
+			}
+			OutState.X = Actor->GetActorLocation();
+			OutState.R = Actor->GetActorQuat();
+			OutState.S = Scale;
+			return true;
+		}
+		virtual bool RestoreState_GameThread(const FCadenceBodyState& State) override
+		{
+			if (bRestoresScale)
+			{
+				Scale = State.S;
+			}
+			return Actor.IsValid() && Actor->SetActorLocationAndRotation(State.X, State.R);
+		}
+		virtual bool IsValid_GameThread() const override
+		{
+			return Actor.IsValid();
+		}
+		virtual ECadenceStateFields GetComparedFields() const override
+		{
+			return ComparedFields;
+		}
+
+	private:
+		TWeakObjectPtr<AActor> Actor;
+	};
+
 	static AActor* SpawnTrackableActor(UWorld& World, const FVector& Location)
 	{
 		AActor* Actor = World.SpawnActor<AActor>();
@@ -185,7 +232,7 @@ void FCadenceReportsSpec::Define()
 				return;
 			}
 			const FQuat ServerRotation(FVector::UpVector, UE_DOUBLE_HALF_PI);
-			StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame, Location + FVector(200.0, 0.0, 0.0), ServerRotation, nullptr, nullptr, nullptr);
+			StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame, Location + FVector(200.0, 0.0, 0.0), ServerRotation, nullptr, nullptr, nullptr, nullptr);
 
 			if (Corrections.Num() != 1)
 			{
@@ -234,7 +281,7 @@ void FCadenceReportsSpec::Define()
 				AddError(TEXT("No recent client frame with a server stamp"));
 				return;
 			}
-			StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame, Location + FVector(0.001, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr);
+			StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame, Location + FVector(0.001, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
 			if (Corrections.Num() != 1)
 			{
 				AddError(FString::Printf(TEXT("Expected one correction report, got %d"), Corrections.Num()));
@@ -242,6 +289,89 @@ void FCadenceReportsSpec::Define()
 			}
 			TestEqual(TEXT("A thousandth of a centimetre"), Corrections[0].PosErrCm, 0.001, 0.0001);
 			TestFalse(TEXT("Not above the thresholds"), Corrections[0].bAboveThreshold);
+		});
+
+		It("scale divergence is replayed", [this]()
+		{
+			UWorld* ClientWorld = Fixture.ClientContext.World;
+			const FVector Location(200.0, 0.0, 50.0);
+			AActor* Actor = SpawnTrackableActor(*ClientWorld, Location);
+			const TSharedRef<FScaleSource> Source = MakeShared<FScaleSource>(Actor);
+			if (Actor == nullptr || StateCache->RegisterSource(Source, Actor) == INDEX_NONE)
+			{
+				AddError(TEXT("Couldn't track a scaled source on the client"));
+				return;
+			}
+			Fixture.Tick(10);
+			uint64 LocalFrame = 0;
+			int32 ServerFrame = 0;
+			if (!FindStampedFrame(2, LocalFrame, ServerFrame))
+			{
+				AddError(TEXT("No recent client frame with a server stamp"));
+				return;
+			}
+			// The pose the client predicted and another scale: the variable frame may not skip the resim on the pose alone.
+			const FVector ServerScale(2.0, 2.0, 2.0);
+			StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame, Location, FQuat::Identity, &ServerScale, nullptr, nullptr, nullptr);
+			if (Corrections.Num() != 1)
+			{
+				AddError(FString::Printf(TEXT("Expected one correction report, got %d"), Corrections.Num()));
+				return;
+			}
+			TestEqual(TEXT("No position error"), Corrections[0].PosErrCm, 0.0, 0.01);
+			TestEqual(TEXT("A scale error of one, the server's 2 against the predicted 1"), Corrections[0].ScaleErr, 1.0, 0.001);
+			TestTrue(TEXT("Above the thresholds, by the scale alone"), Corrections[0].bAboveThreshold);
+
+			Fixture.Tick(3);
+			const FCadenceResimReport* Resim = Resims.FindByPredicate([ClientWorld](const FCadenceResimReport& Report) { return Report.World == ClientWorld; });
+			if (Resim == nullptr)
+			{
+				AddError(TEXT("No resim report from the client"));
+				return;
+			}
+			TestFalse(TEXT("The resim replayed, not skipped on the matching pose"), Resim->bSkipped);
+			TestTrue(FString::Printf(TEXT("The source took the server's scale %s, got %s"), *ServerScale.ToString(), *Source->Scale.ToString()), Source->Scale.Equals(ServerScale, 0.001));
+		});
+
+		It("state push carries the scale", [this]()
+		{
+			UWorld* ClientWorld = Fixture.ClientContext.World;
+			const FVector Location(300.0, 0.0, 50.0);
+			AActor* Actor = SpawnTrackableActor(*ClientWorld, Location);
+			const TSharedRef<FScaleSource> Source = MakeShared<FScaleSource>(Actor);
+			if (Actor == nullptr || StateCache->RegisterSource(Source, Actor) == INDEX_NONE)
+			{
+				AddError(TEXT("Couldn't track a scaled source on the client"));
+				return;
+			}
+			Fixture.Tick(10);
+			uint64 LocalFrame = 0;
+			int32 ServerFrame = 0;
+			if (!FindStampedFrame(2, LocalFrame, ServerFrame))
+			{
+				AddError(TEXT("No recent client frame with a server stamp"));
+				return;
+			}
+			// What ClientReceiveCadenceState hands over: the pose the client predicted and another scale.
+			const FVector ServerScale(3.0, 3.0, 3.0);
+			StateCache->ReceiveOwnerState(Actor, Location, FQuat::Identity, ServerScale, ServerFrame);
+			if (Corrections.Num() != 1)
+			{
+				AddError(FString::Printf(TEXT("Expected one correction report, got %d"), Corrections.Num()));
+				return;
+			}
+			TestEqual(TEXT("A scale error of two, the pushed 3 against the predicted 1"), Corrections[0].ScaleErr, 2.0, 0.001);
+			TestTrue(TEXT("Above the thresholds, by the pushed scale"), Corrections[0].bAboveThreshold);
+
+			Fixture.Tick(3);
+			const FCadenceResimReport* Resim = Resims.FindByPredicate([ClientWorld](const FCadenceResimReport& Report) { return Report.World == ClientWorld; });
+			if (Resim == nullptr)
+			{
+				AddError(TEXT("No resim report from the client"));
+				return;
+			}
+			TestFalse(TEXT("The resim replayed, not skipped on the matching pose"), Resim->bSkipped);
+			TestTrue(FString::Printf(TEXT("The source took the pushed scale %s, got %s"), *ServerScale.ToString(), *Source->Scale.ToString()), Source->Scale.Equals(ServerScale, 0.001));
 		});
 
 		It("reports whether opaque state matched", [this]()
@@ -307,7 +437,7 @@ void FCadenceReportsSpec::Define()
 				bStoredWhenReported = Authoritative.Contains(Report.Object);
 				StateCache->UnregisterSource(SourceId);
 			});
-			StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame, Location + FVector(200.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr);
+			StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame, Location + FVector(200.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
 			UE::Cadence::Reports::OnCorrection().Remove(Handle);
 			TestTrue(TEXT("The server's state was in the slot when the correction was reported"), bStoredWhenReported);
 			TestFalse(TEXT("The listener untracked the source"), StateCache->IsTracked(Actor));
@@ -364,10 +494,50 @@ void FCadenceReportsSpec::Define()
 				AddError(TEXT("No recent client frame with a server stamp"));
 				return;
 			}
-			StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame, Location + FVector(200.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr);
+			StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame, Location + FVector(200.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
 			Fixture.Tick(3);
 			TestEqual(TEXT("No correction reports"), Corrections.Num(), 0);
 			TestEqual(TEXT("No resim reports"), Resims.Num(), 0);
+		});
+	});
+
+	// Only the variable frame has a skip test.
+	DefineForCadenceMode(UE::Cadence::Tests::ECadenceMode::VariableTick, [this]()
+	{
+		It("undeclared scale is not judged", [this]()
+		{
+			UWorld* ClientWorld = Fixture.ClientContext.World;
+			const FVector Location(400.0, 0.0, 50.0);
+			AActor* Actor = SpawnTrackableActor(*ClientWorld, Location);
+			const TSharedRef<FScaleSource> Source = MakeShared<FScaleSource>(Actor);
+			Source->ComparedFields = ECadenceStateFields::TransformOnly;
+			Source->bRestoresScale = false;
+			if (Actor == nullptr || StateCache->RegisterSource(Source, Actor) == INDEX_NONE)
+			{
+				AddError(TEXT("Couldn't track a source on the client"));
+				return;
+			}
+			Fixture.Tick(10);
+			uint64 LocalFrame = 0;
+			int32 ServerFrame = 0;
+			if (!FindStampedFrame(2, LocalFrame, ServerFrame))
+			{
+				AddError(TEXT("No recent client frame with a server stamp"));
+				return;
+			}
+			// A scale the captures did not hold and the rewind does not take back: the aligned state differs from the slot's prediction on a field the source does not declare.
+			Source->Scale = FVector(5.0, 5.0, 5.0);
+			Resims.Reset();
+			StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame, Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+
+			Fixture.Tick(3);
+			const FCadenceResimReport* Resim = Resims.FindByPredicate([ClientWorld](const FCadenceResimReport& Report) { return Report.World == ClientWorld; });
+			if (Resim == nullptr)
+			{
+				AddError(TEXT("No resim report from the client"));
+				return;
+			}
+			TestTrue(TEXT("The resim was skipped on the matching pose: the source does not declare its scale"), Resim->bSkipped);
 		});
 	});
 }

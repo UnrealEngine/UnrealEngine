@@ -28,6 +28,7 @@ namespace UE::CadenceSceneGraphTests::Private
 		case EPredictedTransformTarget::NativeWrite: return TEXT("NativeWrite");
 		case EPredictedTransformTarget::OriginWrite: return TEXT("OriginWrite");
 		case EPredictedTransformTarget::OriginNativeRead: return TEXT("OriginNativeRead");
+		case EPredictedTransformTarget::ScaleWrite: return TEXT("ScaleWrite");
 		default: return TEXT("SelfWrite");
 		}
 	}
@@ -60,7 +61,7 @@ FString predicts_transform_probe::Dump(int32 LastAccesses) const
 	for (int32 Index = First; Index < Accesses.Num(); ++Index)
 	{
 		const FPredictedTransformAccess& Access = Accesses[Index];
-		Out += FString::Printf(TEXT("%llu %s %s %.1f dt=%.4f\n"), (unsigned long long)Access.Frame,
+		Out += FString::Printf(TEXT("%llu %s %s %.4f dt=%.4f\n"), (unsigned long long)Access.Frame,
 			UE::CadenceSceneGraphTests::Private::TargetName(Access.Target),
 			Access.bResimulating ? TEXT("resim") : TEXT("forward"), Access.X, Access.DeltaTime);
 	}
@@ -160,6 +161,11 @@ TOptional<TNonNullPtr<entity>> predicts_transform_probe::OriginNativeReadTarget(
 	return bOriginNativeReadExposed ? AsTarget(FindChildAtY(UE::CadenceSceneGraphTests::PredictedTransformTargets::OriginReadY)) : TOptional<TNonNullPtr<entity>>();
 }
 
+TOptional<TNonNullPtr<entity>> predicts_transform_probe::ScaleWriteTarget()
+{
+	return AsTarget(FindChildAtY(UE::CadenceSceneGraphTests::PredictedTransformTargets::ScaleWriteY));
+}
+
 void predicts_transform_probe::FrameAndResimulating(uint64& OutFrame, bool& bOutResimulating) const
 {
 	const UWorld* World = GetWorld();
@@ -205,7 +211,7 @@ double predicts_transform_probe::ReadGlobalX(TNonNullPtr<entity> Target)
 
 void predicts_transform_probe::RecordAccess(int64 Target, double X, double DeltaTime)
 {
-	if (Target < 0 || Target > static_cast<int64>(EPredictedTransformTarget::OriginNativeRead))
+	if (Target < 0 || Target > static_cast<int64>(EPredictedTransformTarget::ScaleWrite))
 	{
 		return;
 	}

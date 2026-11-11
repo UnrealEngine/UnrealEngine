@@ -831,7 +831,8 @@ bool transform_component::TryConsumeReplicatedTransform()
 	}
 
 	const FTransform Received = VerseSpatialMath::GetFTransform(LocalTransformInternal.Get());
-	if (!Handler->TryConsumeReplicatedMovement(this, ServerFrame, Received.GetLocation(), Received.GetRotation(), nullptr, nullptr, nullptr, nullptr))
+	const FVector ReceivedScale = Received.GetScale3D();
+	if (!Handler->TryConsumeReplicatedMovement(this, ServerFrame, Received.GetLocation(), Received.GetRotation(), &ReceivedScale, nullptr, nullptr, nullptr, nullptr))
 	{
 		return false;
 	}

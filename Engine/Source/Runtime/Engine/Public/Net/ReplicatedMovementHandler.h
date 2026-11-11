@@ -35,9 +35,9 @@ public:
 		return INDEX_NONE;
 	}
 
-	/** Claim replicated object's received movement, return true to keep the local state (handler takes reconciliation responsibility); ServerFrame <= 0 means unstamped; pointers are null when the channel does not carry that field; angular velocity is radians/s, so convert FRepMovement::AngularVelocity (degrees/s). */
+	/** Claim replicated object's received movement, return true to keep the local state (handler takes reconciliation responsibility); ServerFrame <= 0 means unstamped; pointers are null when the channel does not carry that field, as the scale is for FRepMovement, which has none; angular velocity is radians/s, so convert FRepMovement::AngularVelocity (degrees/s). */
 	virtual bool TryConsumeReplicatedMovement(UObject* Replicated, int32 ServerFrame, const FVector& Location, const FQuat& Rotation,
-		const FVector* LinearVelocity, const FVector* AngularVelocity, const bool* bSleeping, const bool* bSimulatingPhysics)
+		const FVector* Scale, const FVector* LinearVelocity, const FVector* AngularVelocity, const bool* bSleeping, const bool* bSimulatingPhysics)
 	{
 		return false;
 	}

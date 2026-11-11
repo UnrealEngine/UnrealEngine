@@ -43,9 +43,9 @@ namespace UE::Cadence::Reports
 		if (GCadenceReports >= 3)
 		{
 			const TCHAR* Opaque = Report.bOpaque ? (Report.bOpaqueMatched ? TEXT(" opaque matched") : TEXT(" opaque MISMATCH")) : TEXT("");
-			UE_LOGF(LogCadence, Log, "[reports] %ls compare %ls lf=%llu sf=%d pos=%.2f cm rot=%.2f deg%ls%ls",
+			UE_LOGF(LogCadence, Log, "[reports] %ls compare %ls lf=%llu sf=%d pos=%.2f cm rot=%.2f deg scale=%.3f%ls%ls",
 				*CadenceWorldTag(Report.World), *GetNameSafe(Report.Object), (unsigned long long)Report.LocalFrame, Report.ServerFrame,
-				Report.PosErrCm, Report.RotErrDeg, Opaque, Report.bAboveThreshold ? TEXT(" above threshold") : TEXT(""));
+				Report.PosErrCm, Report.RotErrDeg, Report.ScaleErr, Opaque, Report.bAboveThreshold ? TEXT(" above threshold") : TEXT(""));
 		}
 		OnCorrection().Broadcast(Report);
 	}

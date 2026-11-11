@@ -18,8 +18,9 @@
 // the child created without a transform component, written once a spec exposes it,
 // the write target again when the probe's C++ native moved it through the Scene Graph API,
 // the origin write target, another entity following the origin entity, written once a spec exposes it,
-// or the origin read target read through a C++ native rather than the Verse getter, once a spec exposes that.
-enum class EPredictedTransformTarget : uint8 { Read, Write, UnreplicatedWrite, DescendantRead, SelfWrite, LateRead, OriginRead, OneShotWrite, NoTransformWrite, NativeWrite, OriginWrite, OriginNativeRead };
+// the origin read target read through a C++ native rather than the Verse getter, once a spec exposes that,
+// or the scale write target, grown by the specs that create it.
+enum class EPredictedTransformTarget : uint8 { Read, Write, UnreplicatedWrite, DescendantRead, SelfWrite, LateRead, OriginRead, OneShotWrite, NoTransformWrite, NativeWrite, OriginWrite, OriginNativeRead, ScaleWrite };
 
 namespace UE::CadenceSceneGraphTests::PredictedTransformTargets
 {
@@ -35,10 +36,15 @@ namespace UE::CadenceSceneGraphTests::PredictedTransformTargets
 	constexpr double OriginReadY = 700.0;
 	constexpr double OneShotWriteY = 800.0;
 	constexpr double OriginWriteY = 900.0;
+	constexpr double ScaleWriteY = 1000.0;
 
 	// How fast a predicted write moves its target along X, in units per second.
 	// One run moves this times the delta time it ran with.
 	constexpr double WriteSpeedX = 600.0;
+	// How fast a predicted scale write grows its target on every axis, per second
+	// (PredictedScaleSpeed in PredictsTransformProbe.native.verse).
+	// One run grows this times the delta time it ran with.
+	constexpr double ScaleSpeed = 0.5;
 	// The X the one-shot write puts its target at.
 	constexpr double OneShotWriteX = 300.0;
 	// The X the write to the target without a transform component asks for
@@ -52,8 +58,8 @@ namespace UE::CadenceSceneGraphTests::PredictedTransformTargets
 }
 
 // One access of the probe's <predicts> handler: the target, whether its frame was a resimulation,
-// that world's Cadence frame, the global X it read or wrote, and the delta time the handler ran with,
-// a fraction of a frame when the variable frame's partial step ran it.
+// that world's Cadence frame, the global X it read or wrote, the scale's X for a scale write,
+// and the delta time the handler ran with, a fraction of a frame when the variable frame's partial step ran it.
 struct FPredictedTransformAccess
 {
 	EPredictedTransformTarget Target = EPredictedTransformTarget::Read;
@@ -116,6 +122,7 @@ public:
 	TOptional<TNonNullPtr<entity>> NoTransformTarget();
 	TOptional<TNonNullPtr<entity>> OriginWriteTarget();
 	TOptional<TNonNullPtr<entity>> OriginNativeReadTarget();
+	TOptional<TNonNullPtr<entity>> ScaleWriteTarget();
 	void BeginRun(double DeltaTime);
 	void EndRun(double DeltaTime);
 	void RecordAccess(int64 Target, double X, double DeltaTime);

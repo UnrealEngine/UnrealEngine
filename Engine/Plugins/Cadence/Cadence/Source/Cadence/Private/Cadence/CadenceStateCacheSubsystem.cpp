@@ -93,6 +93,9 @@ namespace
 	float GCadenceStateRotThreshold = 3.0f;
 	FAutoConsoleVariableRef CVarCadenceStateRotThreshold(
 		TEXT("cadence.StateCache.RotThresholdDeg"), GCadenceStateRotThreshold, TEXT("Rotation divergence (degrees) that triggers a resim."), ECVF_Default);
+	float GCadenceStateScaleThreshold = 0.01f;
+	FAutoConsoleVariableRef CVarCadenceStateScaleThreshold(
+		TEXT("cadence.StateCache.ScaleThreshold"), GCadenceStateScaleThreshold, TEXT("Scale divergence (the largest difference on one axis) that triggers a resim. An absolute difference, not a ratio: content far from unit scale needs its own value."), ECVF_Default);
 	float GCadenceStateLinVelThreshold = 15.0f;
 	FAutoConsoleVariableRef CVarCadenceStateLinVelThreshold(
 		TEXT("cadence.StateCache.LinVelThresholdCmS"), GCadenceStateLinVelThreshold, TEXT("Linear-velocity divergence (cm/s) that triggers a resim."), ECVF_Default);
@@ -981,7 +984,7 @@ void UCadenceStateCacheSubsystem::CaptureFrame(uint64 CadenceFrame, double SlotI
 }
 
 bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeState(const UObject* Object, int32 ServerFrame, const FVector& Location, const FQuat& Rotation,
-	const FVector* LinearVelocity, const FVector* AngularVelocity, const bool* bSleeping)
+	const FVector* Scale, const FVector* LinearVelocity, const FVector* AngularVelocity, const bool* bSleeping)
 {
 	check(IsInGameThread());
 	UE::Cadence::FCadencePerfScope ReceiveScope(PerfCounters, UE::Cadence::EPerfPhase::Receive);
@@ -1042,6 +1045,7 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeState(const UObject* Ob
 		FCadenceBodyState Real = Reg->LastRealSummary.IsSet() ? Reg->LastRealSummary.GetValue() : ((HeadSlot != nullptr) ? HeadSlot->State.Summary : FCadenceBodyState());
 		Real.X = Location;
 		Real.R = Rotation;
+		Real.S = Scale ? *Scale : Real.S;
 		Real.V = LinearVelocity ? *LinearVelocity : Real.V;
 		Real.W = AngularVelocity ? *AngularVelocity : Real.W;
 		Real.bSleeping = bSleeping ? *bSleeping : Real.bSleeping;
@@ -1061,6 +1065,7 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeState(const UObject* Ob
 			FCadenceBodyState Baseline = Reg->LastRealSummary.Get(FCadenceBodyState());
 			Baseline.X = Location;
 			Baseline.R = Rotation;
+			Baseline.S = Scale ? *Scale : Baseline.S;
 			Baseline.V = LinearVelocity ? *LinearVelocity : Baseline.V;
 			Baseline.W = AngularVelocity ? *AngularVelocity : Baseline.W;
 			Baseline.bSleeping = bSleeping ? *bSleeping : Baseline.bSleeping;
@@ -1089,6 +1094,7 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeState(const UObject* Ob
 	FCadenceBodyState Target;
 	Target.X = Location;
 	Target.R = Rotation;
+	Target.S = Scale ? *Scale : Predicted.S;
 	Target.V = LinearVelocity ? *LinearVelocity : Predicted.V;
 	Target.W = AngularVelocity ? *AngularVelocity : Predicted.W;
 	Target.bSleeping = bSleeping ? *bSleeping : Predicted.bSleeping;
@@ -1102,6 +1108,7 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeState(const UObject* Ob
 
 	const double PosErr = FVector::Dist(Predicted.X, Target.X);
 	const double RotErrDeg = FMath::RadiansToDegrees(Predicted.R.AngularDistance(Target.R));
+	const double ScaleErr = (Predicted.S - Target.S).GetAbsMax();
 	const double LinVelErr = FVector::Dist(Predicted.V, Target.V);
 	const double AngVelErrDeg = FVector::Dist(Predicted.W, Target.W) * RadToDeg;
 
@@ -1110,6 +1117,7 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeState(const UObject* Ob
 	bool bDiverged =
 		(EnumHasAnyFlags(ComparedFields, ECadenceStateFields::Position) && PosErr > GCadenceStatePosThreshold)
 		|| (EnumHasAnyFlags(ComparedFields, ECadenceStateFields::Rotation) && RotErrDeg > GCadenceStateRotThreshold)
+		|| (Scale != nullptr && EnumHasAnyFlags(ComparedFields, ECadenceStateFields::Scale) && ScaleErr > GCadenceStateScaleThreshold)
 		|| (LinearVelocity != nullptr && EnumHasAnyFlags(ComparedFields, ECadenceStateFields::LinearVelocity) && LinVelErr > GCadenceStateLinVelThreshold)
 		|| (AngularVelocity != nullptr && EnumHasAnyFlags(ComparedFields, ECadenceStateFields::AngularVelocity) && AngVelErrDeg > GCadenceStateAngVelThreshold);
 
@@ -1145,6 +1153,7 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeState(const UObject* Ob
 		Report->ServerFrame = ServerFrame;
 		Report->PosErrCm = PosErr;
 		Report->RotErrDeg = RotErrDeg;
+		Report->ScaleErr = ScaleErr;
 		Report->bAboveThreshold = bDiverged;
 	}
 	ON_SCOPE_EXIT
@@ -1196,17 +1205,17 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeState(const UObject* Ob
 		QueueGTResim(Tracked, LocalFrame);
 		if (bLog)
 		{
-			UE_CADENCE_LOG(Log, "[statecache] MISPREDICT %ls sf=%d lf=%llu pos=%.2f rotDeg=%.2f linV=%.2f angVdeg=%.2f -> GT resim queued",
-				*Reg->Source->GetDebugName(), ServerFrame, LocalFrame, PosErr, RotErrDeg, LinVelErr, AngVelErrDeg);
+			UE_CADENCE_LOG(Log, "[statecache] MISPREDICT %ls sf=%d lf=%llu pos=%.2f rotDeg=%.2f scale=%.3f linV=%.2f angVdeg=%.2f -> GT resim queued",
+				*Reg->Source->GetDebugName(), ServerFrame, LocalFrame, PosErr, RotErrDeg, ScaleErr, LinVelErr, AngVelErrDeg);
 		}
 	}
 	return true;
 }
 
-void UCadenceStateCacheSubsystem::ReceiveOwnerState(UObject* Object, const FVector& X, const FQuat& R, int32 ServerFrame)
+void UCadenceStateCacheSubsystem::ReceiveOwnerState(UObject* Object, const FVector& X, const FQuat& R, const FVector& S, int32 ServerFrame)
 {
 	/** A declined state is dropped, not snapped to: it is a round trip behind the predicted head, and for an owner stock behaviour is no correction at all. */
-	TryConsumeAuthoritativeState(Object, ServerFrame, X, R, nullptr, nullptr, nullptr);
+	TryConsumeAuthoritativeState(Object, ServerFrame, X, R, &S, nullptr, nullptr, nullptr);
 }
 
 void UCadenceStateCacheSubsystem::ReadTrackedStates(TArray<FCadenceTrackedState>& OutStates) const
@@ -1431,9 +1440,10 @@ bool UCadenceStateCacheSubsystem::SummaryLeftBaseline(const ICadenceStateSource&
 	const ECadenceStateFields ComparedFields = Source.GetComparedFields();
 	const bool bPosition = EnumHasAnyFlags(ComparedFields, ECadenceStateFields::Position) && FVector::Dist(Summary.X, Baseline.X) > GCadenceStatePosThreshold;
 	const bool bRotation = EnumHasAnyFlags(ComparedFields, ECadenceStateFields::Rotation) && FMath::RadiansToDegrees(Summary.R.AngularDistance(Baseline.R)) > GCadenceStateRotThreshold;
+	const bool bScale = EnumHasAnyFlags(ComparedFields, ECadenceStateFields::Scale) && (Summary.S - Baseline.S).GetAbsMax() > GCadenceStateScaleThreshold;
 	const bool bLinVel = EnumHasAnyFlags(ComparedFields, ECadenceStateFields::LinearVelocity) && FVector::Dist(Summary.V, Baseline.V) > GCadenceStateLinVelThreshold;
 	const bool bAngVel = EnumHasAnyFlags(ComparedFields, ECadenceStateFields::AngularVelocity) && FMath::RadiansToDegrees(FVector::Dist(Summary.W, Baseline.W)) > GCadenceStateAngVelThreshold;
-	return bPosition || bRotation || bLinVel || bAngVel;
+	return bPosition || bRotation || bScale || bLinVel || bAngVel;
 }
 
 bool UCadenceStateCacheSubsystem::StompAssumed(int32 SourceId, uint64 LiveFrame, bool bSummary, bool bOpaque, const TCHAR* Why)
@@ -1454,6 +1464,7 @@ bool UCadenceStateCacheSubsystem::StompAssumed(int32 SourceId, uint64 LiveFrame,
 	}
 	const double PosErr = bSummary ? FVector::Dist(Live->State.Summary.X, Reg->LastRealSummary->X) : 0.0;
 	const double RotErrDeg = bSummary ? FMath::RadiansToDegrees(Live->State.Summary.R.AngularDistance(Reg->LastRealSummary->R)) : 0.0;
+	const double ScaleErr = bSummary ? (Live->State.Summary.S - Reg->LastRealSummary->S).GetAbsMax() : 0.0;
 
 	/** The live slot takes the baseline as its authoritative state over the prediction, and the drive's head path restores it with nothing to replay; no stamp is noted, so nothing aligns it. */
 	if (bSummary)
@@ -1492,8 +1503,8 @@ bool UCadenceStateCacheSubsystem::StompAssumed(int32 SourceId, uint64 LiveFrame,
 	const int32 AssumedStomps = Reg->AssumedStomps;
 	if (GCadenceStateCacheDebugLog != 0)
 	{
-		UE_CADENCE_LOG(Log, "[statecache] ASSUMED %ls at lf=%llu (%ls): the last real state (%ls lf=%llu) stands in for the prediction, pos=%.2f rotDeg=%.2f, %d assumed since the last arrival",
-			*Reg->Source->GetDebugName(), (unsigned long long)LiveFrame, Why, bSummary ? TEXT("summary") : TEXT("opaque"), (unsigned long long)BaselineFrame, PosErr, RotErrDeg, AssumedStomps);
+		UE_CADENCE_LOG(Log, "[statecache] ASSUMED %ls at lf=%llu (%ls): the last real state (%ls lf=%llu) stands in for the prediction, pos=%.2f rotDeg=%.2f scale=%.3f, %d assumed since the last arrival",
+			*Reg->Source->GetDebugName(), (unsigned long long)LiveFrame, Why, bSummary ? TEXT("summary") : TEXT("opaque"), (unsigned long long)BaselineFrame, PosErr, RotErrDeg, ScaleErr, AssumedStomps);
 	}
 	if (UE::Cadence::Reports::IsEnabled())
 	{
@@ -1504,6 +1515,7 @@ bool UCadenceStateCacheSubsystem::StompAssumed(int32 SourceId, uint64 LiveFrame,
 		Report.ServerFrame = static_cast<int32>(BaselineFrame);
 		Report.PosErrCm = PosErr;
 		Report.RotErrDeg = RotErrDeg;
+		Report.ScaleErr = ScaleErr;
 		Report.bOpaque = bOpaque && !bSummary;
 		Report.bOpaqueMatched = false;
 		Report.bAboveThreshold = true;
@@ -2202,6 +2214,7 @@ bool UCadenceStateCacheSubsystem::ReadAuthoritativeSlot(const UObject* Object, u
 	OutSlot.PredictedSummary = Slot.PredictedSummary;
 	OutSlot.AuthoritativeStamp = Slot.AuthoritativeStamp;
 	OutSlot.bAssumed = Slot.bAssumed;
+	OutSlot.ComparedFields = Reg->Source.IsValid() ? Reg->Source->GetComparedFields() : ECadenceStateFields::None;
 	return true;
 }
 

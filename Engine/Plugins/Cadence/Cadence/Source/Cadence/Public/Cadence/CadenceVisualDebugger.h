@@ -184,7 +184,7 @@ struct FCadenceVDFrameInfo : public FChaosVDWrapperDataBase
 	UPROPERTY(VisibleAnywhere, Category = "Cadence Frame")
 	float HandlerDeltaSeconds = 0.0f;
 
-	/** Partial step: the resim ended here because the aligned server state was within cadence.VariableFrame.SkipResimWithinCm / Deg of the prediction; no replay frames follow. */
+	/** Partial step: the resim ended here because the aligned server state was within cadence.VariableFrame.SkipResimWithinCm / Deg / Scale of the prediction; no replay frames follow. */
 	UPROPERTY(VisibleAnywhere, Category = "Cadence Resim")
 	bool bResimSkipped = false;
 

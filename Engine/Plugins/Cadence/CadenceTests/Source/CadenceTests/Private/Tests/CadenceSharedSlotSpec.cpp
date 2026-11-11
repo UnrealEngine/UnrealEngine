@@ -197,8 +197,8 @@ bool FCadenceSharedSlotSpec::Prime(uint64 Slot)
 	{
 		return false;
 	}
-	StateCache->TryConsumeAuthoritativeState(ActorA.Get(), StateA.ServerFrame, StateA.Location, FQuat::Identity, nullptr, nullptr, nullptr);
-	StateCache->TryConsumeAuthoritativeState(ActorB.Get(), StateB.ServerFrame, StateB.Location, FQuat::Identity, nullptr, nullptr, nullptr);
+	StateCache->TryConsumeAuthoritativeState(ActorA.Get(), StateA.ServerFrame, StateA.Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+	StateCache->TryConsumeAuthoritativeState(ActorB.Get(), StateB.ServerFrame, StateB.Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
 	Fixture.Tick(1);
 	RecordSlots();
 	return true;
@@ -264,8 +264,8 @@ void FCadenceSharedSlotSpec::Define()
 		}
 		const FVector BeforeA = ActorA->GetActorLocation();
 		const FVector BeforeB = ActorB->GetActorLocation();
-		StateCache->TryConsumeAuthoritativeState(ActorA.Get(), StateA.ServerFrame, StateA.Location, FQuat::Identity, nullptr, nullptr, nullptr);
-		StateCache->TryConsumeAuthoritativeState(ActorB.Get(), StateB.ServerFrame, StateB.Location, FQuat::Identity, nullptr, nullptr, nullptr);
+		StateCache->TryConsumeAuthoritativeState(ActorA.Get(), StateA.ServerFrame, StateA.Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+		StateCache->TryConsumeAuthoritativeState(ActorB.Get(), StateB.ServerFrame, StateB.Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
 		Fixture.Tick(1);
 		double OffA = 0.0;
 		double OffB = 0.0;
@@ -296,7 +296,7 @@ void FCadenceSharedSlotSpec::Define()
 			/** Frame 1: only A's older state. */
 			FVector BeforeA = ActorA->GetActorLocation();
 			FVector BeforeB = ActorB->GetActorLocation();
-			StateCache->TryConsumeAuthoritativeState(ActorA.Get(), A1.ServerFrame, A1.Location, FQuat::Identity, nullptr, nullptr, nullptr);
+			StateCache->TryConsumeAuthoritativeState(ActorA.Get(), A1.ServerFrame, A1.Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
 			Fixture.Tick(1);
 			double OffA = 0.0;
 			double OffB = 0.0;
@@ -308,8 +308,8 @@ void FCadenceSharedSlotSpec::Define()
 			/** Frame 2: B's state for the older slot and A's for the newer one. */
 			BeforeA = ActorA->GetActorLocation();
 			BeforeB = ActorB->GetActorLocation();
-			StateCache->TryConsumeAuthoritativeState(ActorB.Get(), B1.ServerFrame, B1.Location, FQuat::Identity, nullptr, nullptr, nullptr);
-			StateCache->TryConsumeAuthoritativeState(ActorA.Get(), A2.ServerFrame, A2.Location, FQuat::Identity, nullptr, nullptr, nullptr);
+			StateCache->TryConsumeAuthoritativeState(ActorB.Get(), B1.ServerFrame, B1.Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			StateCache->TryConsumeAuthoritativeState(ActorA.Get(), A2.ServerFrame, A2.Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
 			Fixture.Tick(1);
 			MeasureOffPath(*FString::Printf(TEXT("case=OutOfOrder2|every=%d"), EverySlot), BeforeA, BeforeB, OffA, OffB);
 			/** Without alignment of every authoritative slot the newer state is restored at the server's instant and left there. */

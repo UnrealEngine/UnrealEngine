@@ -9,6 +9,7 @@ using { /Verse.org/SpatialMath }
 # When it begins simulating it subscribes one <predicts> handler to TickEvents.PrePhysics.
 # Each run moves its own entity forward when told to, a predicted mover, reads the read target,
 # reads the descendant read target through its global transform, moves the two write targets forward,
+# grows the scale write target,
 # at one heartbeat count jumps the one-shot write target forward a single time,
 # places the target without a transform component once a spec exposes it,
 # and once a spec exposes them reads the origin read target and places the origin write target,
@@ -25,6 +26,9 @@ using { /Verse.org/SpatialMath }
 # How fast a write target moves forward, in units per second (WriteSpeedX in PredictsTransformProbe.h).
 # At module scope: a <predicts> function may not read a class member that is not itself predicted.
 PredictedWriteSpeed<epic_internal>:float = 600.0
+
+# How fast a scale write grows its target on every axis, per second (ScaleSpeed in PredictsTransformProbe.h).
+PredictedScaleSpeed<epic_internal>:float = 0.5
 
 # How far forward of the origin the one-shot write puts its target,
 # in units (OneShotWriteX in PredictsTransformProbe.h).
@@ -94,6 +98,8 @@ predicts_transform_probe<native><epic_internal> := class<final_super>(component)
                 RecordAccess(1, Move(Target, DeltaTime), DeltaTime)
         if (Target := UnreplicatedWriteTarget[]):
             RecordAccess(2, Move(Target, DeltaTime), DeltaTime)
+        if (Target := ScaleWriteTarget[]):
+            RecordAccess(12, Grow(Target, DeltaTime), DeltaTime)
         if (Target := DescendantReadTarget[]):
             RecordAccess(3, Target.GetGlobalTransform().Translation.Forward, DeltaTime)
         if (Target := LateReadTarget[]):
@@ -119,6 +125,16 @@ predicts_transform_probe<native><epic_internal> := class<final_super>(component)
         Moved := transform{Translation := Current.Translation + vector3{Forward := PredictedWriteSpeed * DeltaTime, Left := 0.0, Up := 0.0}, Rotation := Current.Rotation, Scale := Current.Scale}
         Target.SetGlobalTransform(Moved)
         Moved.Translation.Forward
+
+    # Grows the target on every axis by the delta time's share of PredictedScaleSpeed through the <predicts> setter,
+    # read then written, as a predicted scale change would.
+    # Returns the forward scale asked for.
+    Grow(Target:entity, DeltaTime:float)<predicts><transacts>:float =
+        Current := Target.GetGlobalTransform()
+        Step := PredictedScaleSpeed * DeltaTime
+        Grown := transform{Translation := Current.Translation, Rotation := Current.Rotation, Scale := Current.Scale + vector3{Forward := Step, Left := Step, Up := Step}}
+        Target.SetGlobalTransform(Grown)
+        Grown.Scale.Forward
 
     # Puts the target Step forward of the origin through the <predicts> setter, read then written, as a teleport would.
     # Returns the forward position asked for.
@@ -165,6 +181,8 @@ predicts_transform_probe<native><epic_internal> := class<final_super>(component)
     OriginWriteTarget<private><native>()<predicts><transacts><decides>:entity
     # The origin read target again, handed out once a spec exposes it for the native read.
     OriginNativeReadTarget<private><native>()<predicts><transacts><decides>:entity
+    # The target the scale write grows, created by the specs that want that write.
+    ScaleWriteTarget<private><native>()<predicts><transacts><decides>:entity
 
     # Called first and last in every run, around every access:
     # a spec's way to read the world at the instant a replayed frame first runs,
@@ -175,6 +193,6 @@ predicts_transform_probe<native><epic_internal> := class<final_super>(component)
     # Target is the EPredictedTransformTarget value: 0 read, 1 write, 2 unreplicated write,
     # 3 descendant read, 4 the probe's own entity, 5 late read, 6 origin read, 7 one-shot write,
     # 8 the write to the target without a transform component, 9 the write target moved by the C++ native,
-    # 10 origin write, 11 the origin read target read by the C++ native.
+    # 10 origin write, 11 the origin read target read by the C++ native, 12 the scale write, X then being the forward scale.
     # DeltaTime tells a run of the variable frame's partial step, a fraction of a frame, from a whole frame's run.
     RecordAccess<private><native>(Target:int, X:float, DeltaTime:float)<predicts><transacts>:void

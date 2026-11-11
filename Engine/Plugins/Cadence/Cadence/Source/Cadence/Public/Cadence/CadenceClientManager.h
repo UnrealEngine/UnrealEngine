@@ -115,7 +115,7 @@ public:
 
 	/** Unreliable S->C authoritative state of a tracked object at ServerFrame, in the source's own space: per frame to an autonomous actor's owner (no FRepMovement), as a periodic keyframe of tracked entities to every connection. */
 	UFUNCTION(Client, Unreliable)
-	CADENCE_API void ClientReceiveCadenceState(UObject* Object, FVector Location, FQuat Rotation, int32 ServerFrame);
+	CADENCE_API void ClientReceiveCadenceState(UObject* Object, FVector Location, FQuat Rotation, FVector Scale, int32 ServerFrame);
 
 private:
 	void CadenceUpdateServerTickOffset();

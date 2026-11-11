@@ -272,7 +272,7 @@ void UCadenceModularTest_Reports::RunTest_E2E_Implementation(UMTFEnv* Env, UMTFS
 			return false;
 		}
 		GCorrectedFrame = LocalFrame;
-		StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame, Actor->GetActorLocation() + FVector(200.0, 0.0, 0.0), Actor->GetActorQuat(), nullptr, nullptr, nullptr);
+		StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame, Actor->GetActorLocation() + FVector(200.0, 0.0, 0.0), Actor->GetActorQuat(), nullptr, nullptr, nullptr, nullptr);
 		return true;
 	});
 	TEST_REQUIRE_TRUE(TEXT("Fed the client a server state 200 cm off"), bFed);

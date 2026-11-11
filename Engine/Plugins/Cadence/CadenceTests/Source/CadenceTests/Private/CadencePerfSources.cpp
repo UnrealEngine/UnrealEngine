@@ -184,7 +184,7 @@ namespace UE::Cadence::Tests
 			{
 				continue;
 			}
-			if (Cache->TryConsumeAuthoritativeState(Object.Get(), static_cast<int32>(ServerStamp), State.X + Offset, State.R, nullptr, nullptr, nullptr))
+			if (Cache->TryConsumeAuthoritativeState(Object.Get(), static_cast<int32>(ServerStamp), State.X + Offset, State.R, nullptr, nullptr, nullptr, nullptr))
 			{
 				++NumConsumed;
 			}

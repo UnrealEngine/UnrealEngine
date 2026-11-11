@@ -37,6 +37,8 @@ struct FCadenceBodyState
 	FVector X = FVector::ZeroVector;
 	/** World rotation. */
 	FQuat R = FQuat::Identity;
+	/** Scale, for a source that declares ECadenceStateFields::Scale; one otherwise. */
+	FVector S = FVector::OneVector;
 	/** Linear velocity, cm/s. */
 	FVector V = FVector::ZeroVector;
 	/** Angular velocity, radians/s. */
@@ -44,7 +46,7 @@ struct FCadenceBodyState
 	bool bSleeping = false;
 };
 
-/** Which FCadenceBodyState summary fields a source's mispredict compare thresholds on: declared PER SOURCE so a source is never judged on fields it has no meaningful value for (the built-in providers compare position and rotation only). */
+/** Which FCadenceBodyState summary fields a source's mispredict compare thresholds on: declared PER SOURCE so a source is never judged on fields it has no meaningful value for (the built-in actor provider compares position and rotation, the entity provider scale as well). */
 enum class ECadenceStateFields : uint8
 {
 	None            = 0,
@@ -52,11 +54,12 @@ enum class ECadenceStateFields : uint8
 	Rotation        = 1 << 1,
 	LinearVelocity  = 1 << 2,
 	AngularVelocity = 1 << 3,
+	Scale           = 1 << 4,
 
 	/** Everything FRepMovement carries. */
 	All             = Position | Rotation | LinearVelocity | AngularVelocity,
 
-	/** What the built-in actor and entity providers compare. */
+	/** What the built-in actor provider compares, and the entity provider along with the scale. */
 	TransformOnly   = Position | Rotation,
 };
 ENUM_CLASS_FLAGS(ECadenceStateFields)
@@ -103,6 +106,8 @@ struct FCadenceAuthoritativeSlot
 	int64 AuthoritativeStamp = INDEX_NONE;
 	/** The authoritative state was synthesized from the source's last real state once its change went unconfirmed (AssumeUnchangedStates), not received. */
 	bool bAssumed = false;
+	/** What the slot's source declares (ICadenceStateSource::GetComparedFields): a judge compares no other field. */
+	ECadenceStateFields ComparedFields = ECadenceStateFields::None;
 };
 
 /** Variable frame: the clock of one slot, written once per frame for the slot that frame started from; what maps a server frame onto a slot and replays the frame with its own dt. */
@@ -135,7 +140,7 @@ public:
 	/** Read the source's current state on the game thread. Returns false if the object is not currently readable. */
 	virtual bool ReadState_GameThread(FCadenceBodyState& OutState) const = 0;
 
-	/** Write State back onto the source on the GT (rewind half of the resim); false if the source cannot restore; must restore everything the owner's simulation reads forward (built-in providers restore position+rotation, not velocity) without sweeping or generating overlaps. */
+	/** Write State back onto the source on the GT (rewind half of the resim); false if the source cannot restore; must restore everything the owner's simulation reads forward (built-in providers restore position+rotation, the entity provider scale as well, not velocity) without sweeping or generating overlaps. */
 	virtual bool RestoreState_GameThread(const FCadenceBodyState& State) = 0;
 
 	/** True while the underlying source is alive/usable this frame. */
@@ -411,11 +416,11 @@ public:
 	 * FALSE when disabled, not tracked, unstamped or nothing cached, so the stock apply runs.
 	 * FALSE also for a source nothing in the replay writes (ICadenceStateSource::HasPredictedWriteSince_GameThread
 	 * false over the ring): the server's state is recorded for replays and the stock apply moves the object at head.
-	 * Location/Rotation in the source's own space,
+	 * Location/Rotation/Scale in the source's own space,
 	 * null pointers for fields the channel does not carry, AngularVelocity in radians/s; GT.
 	 */
 	CADENCE_API bool TryConsumeAuthoritativeState(const UObject* Object, int32 ServerFrame, const FVector& Location, const FQuat& Rotation,
-		const FVector* LinearVelocity, const FVector* AngularVelocity, const bool* bSleeping);
+		const FVector* Scale, const FVector* LinearVelocity, const FVector* AngularVelocity, const bool* bSleeping);
 
 	/** Client receive of a tracked source's authoritative opaque state at LocalFrame (state a source caches beyond the summary, such as Verse <predicts> vars): compared with the cached prediction through the source, written into the slot and marked authoritative, and a divergence queues a GT resim. Returns FALSE when state replication or the game-thread resim is off, the object is not tracked or nothing is cached at that frame, so the caller applies the state itself. GT. */
 	CADENCE_API bool TryConsumeAuthoritativeOpaqueState(const UObject* Object, uint64 LocalFrame, TConstArrayView<uint8> Bytes);
@@ -481,7 +486,7 @@ public:
 	CADENCE_API void RestorePredictedAtFrame(uint64 Frame, TConstArrayView<UObject*> Objects);
 
 	/** Client receive for the Cadence state push (an autonomous actor's owner, or a tracked entity's keyframe), in the source's own space; same path as TryConsumeAuthoritativeState, and a state it declines is dropped. */
-	CADENCE_API void ReceiveOwnerState(UObject* Object, const FVector& X, const FQuat& R, int32 ServerFrame);
+	CADENCE_API void ReceiveOwnerState(UObject* Object, const FVector& X, const FQuat& R, const FVector& S, int32 ServerFrame);
 
 	/** Server: read every valid, unattached tracked object's current state, in each source's own space, for the per-frame state push (ServerPushOwnerStates); sampled at the same frame point as the client capture, so directly comparable. */
 	CADENCE_API void ReadTrackedStates(TArray<FCadenceTrackedState>& OutStates) const;

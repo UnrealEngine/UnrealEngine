@@ -808,7 +808,7 @@ void FCadenceDesyncSpec::Define()
 					const double SpeedCmPerSecond = (Model == ECadenceTestPawnModel::Vehicle) ? FMath::Abs(ClientPawn->Velocity) : Params.MaxSpeed;
 					const double RoundingCm = SpeedCmPerSecond * StepSeconds / static_cast<double>(int64(1) << UCadenceSubsystem::GetStampFractionBits());
 					const FVector Before = ClientPawn->GetActorLocation();
-					StateCache->TryConsumeAuthoritativeState(ClientPawn.Get(), static_cast<int32>(ServerFrame), Stored->Key, Stored->Value, nullptr, nullptr, nullptr);
+					StateCache->TryConsumeAuthoritativeState(ClientPawn.Get(), static_cast<int32>(ServerFrame), Stored->Key, Stored->Value, nullptr, nullptr, nullptr, nullptr);
 					Run(1);
 					const double Head = Report(1);
 					TestEqual(TEXT("One resim ran"), Probe.Resims.Num(), 1);

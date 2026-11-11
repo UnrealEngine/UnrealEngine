@@ -657,6 +657,8 @@ enum class EProbeWorlds : uint8
 	// The replicated child without a transform component under the descendant parent instead of the probe's entity,
 	// for the specs whose write adds it a component under an origin-based parent.
 	NoTransformUnderOrigin = 1 << 6,
+	// The target the handler grows through the predicted setter, its transform replication off once the client has it.
+	ScaleWriteTarget = 1 << 7,
 };
 ENUM_CLASS_FLAGS(EProbeWorlds);
 
@@ -670,6 +672,7 @@ ENUM_CLASS_FLAGS(EProbeWorlds);
 // An eighth is written a single time once a spec arms the probe.
 // A ninth, created without a transform component, is written once a spec exposes it.
 // A tenth follows the origin entity too and is written, never read, once a spec exposes it, a write a client refuses.
+// An eleventh is grown, its scale written each run, by the specs that create it, with its transform replication off.
 // The write target also serves the write-policy specs, its predicts-writes bit cleared, moved from Verse or from a C++ native.
 // The descendant read target's parent serves the origin refusal specs,
 // given an origin at its own place so that nothing moves.
@@ -702,6 +705,8 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 	// An entity at the probe's own place, and its client copy: the origin the refusal specs give the descendant parent.
 	verse::entity* ServerIdentityOrigin = nullptr;
 	verse::entity* ClientIdentityOrigin = nullptr;
+	// The scale write target, which the handler grows each run, for the spec that judges its growth.
+	verse::entity* ServerScaleWrite = nullptr;
 
 	// The client transform components of the same entities, the origin write target among them.
 	verse::transform_component* ClientRead = nullptr;
@@ -714,6 +719,7 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 	verse::transform_component* ClientOrigin = nullptr;
 	verse::transform_component* ClientOneShotWrite = nullptr;
 	verse::transform_component* ClientOriginWrite = nullptr;
+	verse::transform_component* ClientScaleWrite = nullptr;
 
 	static constexpr double MaxSetupSeconds = 5.0;
 	// How fast a server-driven target moves along X, in units per second of the server clock.
@@ -733,6 +739,12 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 	// Time within which both sides make the one-shot write,
 	// which the probe makes at one heartbeat count a few seconds into a run.
 	static constexpr double OneShotWriteSeconds = 6.0;
+	// The scale the server gives a predicted target on its own, and how close the client's copy must then come to it.
+	static constexpr double ServerScale = 2.0;
+	static constexpr double ScaleTolerance = 0.01;
+	// How close a forward run's growth must be to the growth of its own delta time:
+	// below the smallest step a replay could add, above what a restore leaves alone as equal.
+	static constexpr double ScaleStepTolerance = 0.001;
 
 	// A server-driven target the spec moves: placed by the server clock after every tick,
 	// so its position is a function of time, never of ticks.
@@ -770,6 +782,11 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 	FDelegateHandle ResimReportHandle;
 	double OneShotHeadCorrectionCm = 0.0;
 
+	// The largest scale error a correction past the thresholds reported for the write target,
+	// and the report subscription that collects it: a played-back target reports no correction.
+	FDelegateHandle CorrectionReportHandle;
+	double WriteTargetScaleErr = 0.0;
+
 	// What the run-end handler counts while a driven-write policy is under test:
 	// the client handler's forward writes to the driven target, and how many of them landed on the client's copy.
 	int32 DrivenForwardWrites = 0;
@@ -800,6 +817,8 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 	// With IdentityOrigin an entity sits at the probe's own place,
 	// an origin the refusal specs give the descendant parent without moving it.
 	// With NoTransformUnderOrigin the child without a transform component sits under the descendant parent instead.
+	// With ScaleWriteTarget a target the handler grows exists, its transform replication off from the end of the setup,
+	// so nothing corrects its scale.
 	bool SetUpWorlds(EProbeWorlds Worlds)
 	{
 		const bool bWithWriteTargets = EnumHasAnyFlags(Worlds, EProbeWorlds::WriteTargets);
@@ -809,6 +828,7 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 		const bool bWithNoTransformTarget = EnumHasAnyFlags(Worlds, EProbeWorlds::NoTransformTarget) || bWithNoTransformUnderOrigin;
 		const bool bWithOriginWriteTarget = EnumHasAnyFlags(Worlds, EProbeWorlds::OriginWriteTarget);
 		const bool bWithIdentityOrigin = EnumHasAnyFlags(Worlds, EProbeWorlds::IdentityOrigin);
+		const bool bWithScaleWriteTarget = EnumHasAnyFlags(Worlds, EProbeWorlds::ScaleWriteTarget);
 		ServerProbeEntity = nullptr;
 		ClientProbe = nullptr;
 		ServerRead = nullptr;
@@ -836,7 +856,10 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 		ClientOriginWrite = nullptr;
 		ServerIdentityOrigin = nullptr;
 		ClientIdentityOrigin = nullptr;
+		ServerScaleWrite = nullptr;
+		ClientScaleWrite = nullptr;
 		OneShotHeadCorrectionCm = 0.0;
+		WriteTargetScaleErr = 0.0;
 		Mover = FServerMover();
 		LocalMover = FLocalMover();
 		LastLeadSeconds.Reset();
@@ -899,7 +922,11 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 			{
 				ServerIdentityOrigin = CreateTarget(ServerProbeEntity, 0.0);
 			}
-			if (!TestTrue(TEXT("Fixture setup: the target entities"), ServerRead && ServerDescendantParent && ServerDescendant && ServerLateRead && ServerOrigin && ServerOriginRead && (!bWithWriteTargets || (ServerWrite && ServerUnreplicatedWrite)) && (!bWithOneShotWriteTarget || ServerOneShotWrite) && (!bWithNoTransformTarget || ServerNoTransform) && (!bWithOriginWriteTarget || ServerOriginWrite) && (!bWithIdentityOrigin || ServerIdentityOrigin)))
+			if (bWithScaleWriteTarget)
+			{
+				ServerScaleWrite = CreateTarget(ServerProbeEntity, ScaleWriteY);
+			}
+			if (!TestTrue(TEXT("Fixture setup: the target entities"), ServerRead && ServerDescendantParent && ServerDescendant && ServerLateRead && ServerOrigin && ServerOriginRead && (!bWithWriteTargets || (ServerWrite && ServerUnreplicatedWrite)) && (!bWithOneShotWriteTarget || ServerOneShotWrite) && (!bWithNoTransformTarget || ServerNoTransform) && (!bWithOriginWriteTarget || ServerOriginWrite) && (!bWithIdentityOrigin || ServerIdentityOrigin) && (!bWithScaleWriteTarget || ServerScaleWrite)))
 			{
 				return false;
 			}
@@ -940,7 +967,7 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 		// Every entity must replicate, Predicts must deliver the handler (batched every 0.1 s)
 		// and the client must have run it against every target the handler touches before a spec exposes anything.
 		const EPredictedTransformTarget WriteAccess = bWritesNatively ? EPredictedTransformTarget::NativeWrite : EPredictedTransformTarget::Write;
-		const bool bClientReady = TickUntilWithin([this, bWithWriteTargets, bWithOneShotWriteTarget, bWithNoTransformTarget, bWithOriginWriteTarget, bWithIdentityOrigin, WriteAccess]()
+		const bool bClientReady = TickUntilWithin([this, bWithWriteTargets, bWithOneShotWriteTarget, bWithNoTransformTarget, bWithOriginWriteTarget, bWithIdentityOrigin, bWithScaleWriteTarget, WriteAccess]()
 		{
 			FindClientObjects();
 			if (ClientProbe == nullptr)
@@ -950,11 +977,13 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 			const bool bWriteTargetsReady = !bWithWriteTargets || (ClientWrite && ClientUnreplicatedWrite
 				&& ClientProbe->CountAccesses(WriteAccess, /*bResimulating*/ false) > 0
 				&& ClientProbe->CountAccesses(EPredictedTransformTarget::UnreplicatedWrite, /*bResimulating*/ false) > 0);
+			const bool bScaleWriteTargetReady = !bWithScaleWriteTarget || (ClientScaleWrite
+				&& ClientProbe->CountAccesses(EPredictedTransformTarget::ScaleWrite, /*bResimulating*/ false) > 0);
 			return ClientRead && ClientDescendantParent && ClientDescendant && ClientLateRead && ClientOrigin && ClientOriginRead && (!bWithOneShotWriteTarget || ClientOneShotWrite) && (!bWithNoTransformTarget || ClientNoTransform)
 				&& (!bWithOriginWriteTarget || ClientOriginWrite) && (!bWithIdentityOrigin || ClientIdentityOrigin)
 				&& ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) > 0
 				&& ClientProbe->CountAccesses(EPredictedTransformTarget::DescendantRead, /*bResimulating*/ false) > 0
-				&& bWriteTargetsReady;
+				&& bWriteTargetsReady && bScaleWriteTargetReady;
 		}, MaxSetupSeconds);
 		if (!TestTrue(FString::Printf(TEXT("Fixture setup: the client has the probe and the targets and ran the <predicts> handler against every one within %.0f s.\n%s"),
 			MaxSetupSeconds, ClientProbe ? *ClientProbe->Dump() : TEXT("<no client probe>")), bClientReady))
@@ -972,6 +1001,10 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 		if (bWithWriteTargets)
 		{
 			ServerUnreplicatedWrite->GetComponentByType<verse::transform_component>()->DisableTransformReplication();
+		}
+		if (bWithScaleWriteTarget)
+		{
+			ServerScaleWrite->GetComponentByType<verse::transform_component>()->DisableTransformReplication();
 		}
 		NextCorrectionSeconds = ServerSeconds();
 		return true;
@@ -1055,6 +1088,10 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 		if (ClientIdentityOrigin == nullptr && ServerIdentityOrigin != nullptr)
 		{
 			ClientIdentityOrigin = Fixture.TestWorld->FindReplicatedObjectOnClient(ServerIdentityOrigin, Fixture.ClientId);
+		}
+		if (ClientScaleWrite == nullptr)
+		{
+			ClientScaleWrite = ClientTransformOf(ServerScaleWrite);
 		}
 	}
 
@@ -1463,10 +1500,17 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 		ClientOriginWrite = nullptr;
 		ServerIdentityOrigin = nullptr;
 		ClientIdentityOrigin = nullptr;
+		ServerScaleWrite = nullptr;
+		ClientScaleWrite = nullptr;
 		if (ResimReportHandle.IsValid())
 		{
 			UE::Cadence::Reports::OnResim().Remove(ResimReportHandle);
 			ResimReportHandle.Reset();
+		}
+		if (CorrectionReportHandle.IsValid())
+		{
+			UE::Cadence::Reports::OnCorrection().Remove(CorrectionReportHandle);
+			CorrectionReportHandle.Reset();
 		}
 		Mover = FServerMover();
 		LocalMover = FLocalMover();
@@ -2241,6 +2285,56 @@ void FPredictedTransformAccessTests::Define()
 			TestEqual(FString::Printf(TEXT("every forward run advanced the unreplicated target by the motion of its own delta time, nothing more: %d of %d did not%s\n%s"), Wrong, Steps, *WrongSummary, *ClientProbe->Dump(120)), Wrong, 0);
 		});
 
+		// Nothing corrects the scale write target, so the only thing
+		// that could change its scale between two forward runs is a replay re-applying its writes onto head state,
+		// which a restored rewind slot prevents.
+		// Each forward run therefore grows the target by exactly the growth of the delta time it was handed.
+		It("replay adds no scale step", [this]()
+		{
+			using namespace UE::CadenceSceneGraphTests::PredictedTransformTargets;
+			if (!SetUpWorlds(EProbeWorlds::ScaleWriteTarget))
+			{
+				return;
+			}
+			TickForSeconds(RegistrationSeconds);
+			const int32 From = ClientProbe->Accesses.Num();
+			const int32 ReplayedBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::ScaleWrite, /*bResimulating*/ true);
+			ObserveForSeconds(ObservationSeconds);
+
+			int32 Steps = 0;
+			int32 Wrong = 0;
+			FString WrongSummary;
+			TOptional<double> Previous;
+			for (int32 Index = From; Index < ClientProbe->Accesses.Num(); ++Index)
+			{
+				const FPredictedTransformAccess& Access = ClientProbe->Accesses[Index];
+				if (Access.Target != EPredictedTransformTarget::ScaleWrite || Access.bResimulating)
+				{
+					continue;
+				}
+				if (Previous.IsSet())
+				{
+					++Steps;
+					const double Growth = Access.X - Previous.GetValue();
+					const double Expected = ScaleSpeed * Access.DeltaTime;
+					if (!FMath::IsNearlyEqual(Growth, Expected, ScaleStepTolerance))
+					{
+						++Wrong;
+						if (Wrong <= 6)
+						{
+							WrongSummary += FString::Printf(TEXT(" [frame %llu: grew %.4f, expected %.4f for %.4f s]"), static_cast<unsigned long long>(Access.Frame), Growth, Expected, Access.DeltaTime);
+						}
+					}
+				}
+				Previous = Access.X;
+			}
+			AddInfo(FString::Printf(TEXT("%d forward runs over %.1f s, %d off%s, the client's scale now %s"), Steps, ObservationSeconds, Wrong, *WrongSummary, *ClientScaleWrite->GetLocalFTransform().GetScale3D().ToString()));
+			TestTrue(FString::Printf(TEXT("the client tracks the scale write target\n%s"), *ClientProbe->Dump()), IsTrackedOnClient(ClientScaleWrite));
+			TestTrue(FString::Printf(TEXT("the client replayed the scale write during the window\n%s"), *ClientProbe->Dump()), ClientProbe->CountAccesses(EPredictedTransformTarget::ScaleWrite, /*bResimulating*/ true) > ReplayedBefore);
+			TestTrue(FString::Printf(TEXT("forward runs of scale writes were recorded over %.1f s, got %d"), ObservationSeconds, Steps), Steps >= 1);
+			TestEqual(FString::Printf(TEXT("every forward run grew the target by the growth of its own delta time, nothing more: %d of %d did not%s\n%s"), Wrong, Steps, *WrongSummary, *ClientProbe->Dump(120)), Wrong, 0);
+		});
+
 		// A replay that restarts the predicted write from a restored slot writes at or below the head value.
 		// One that re-applies it onto head state writes past it.
 		// The replication snap at the start of each client frame erases
@@ -2264,6 +2358,47 @@ void FPredictedTransformAccessTests::Define()
 			const int32 PastHead = CountPassesNotBehindHead(Passes, /*bStrictly*/ false, Summary);
 			TestTrue(FString::Printf(TEXT("at least one resimulation replayed the write within %.1f s, got %d\n%s"), ObservationSeconds, Passes.Num(), *ClientProbe->Dump()), Passes.Num() >= 1);
 			TestEqual(FString::Printf(TEXT("every resimulation starts its replayed writes at or below the value the last forward run wrote: %d of %d started past it; %s\n%s"), PastHead, Passes.Num(), *Summary, *ClientProbe->Dump()), PastHead, 0);
+		});
+
+		// Both sides move the write target with predicted writes, so the client's copy is the replay's to recompute:
+		// a received transform is claimed, never applied at the head, and only a resimulation can carry what it holds.
+		// The handler writes back the scale it read, so nothing predicted knows of the server's change.
+		It("server scale reaches a predicted entity", [this]()
+		{
+			if (!SetUpWorlds(EProbeWorlds::WriteTargets))
+			{
+				return;
+			}
+			Fixture.CVars.SetInt(TEXT("cadence.Debug.Reports"), 1);
+			// A ring behind the target first, so the scale change lands in a recorded slot instead of going to the stock path.
+			TickForSeconds(RegistrationSeconds);
+			const bool bClaimed = TickUntilWithin([this]() { return IsTrackedOnClient(ClientWrite) && HasLandedSlot(ClientWrite); }, RegistrationSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the client tracks the write target and holds a server state for it within %.1f s of settling\n%s"), RegistrationSeconds, *ClientProbe->Dump()), bClaimed))
+			{
+				return;
+			}
+			verse::transform_component* ServerTargetTransform = ServerWrite->GetComponentByType<verse::transform_component>();
+			ENTITY_TEST_NOT_NULL(TEXT("the server write target's transform component"), ServerTargetTransform);
+			FTransform Scaled = ServerTargetTransform->GetLocalFTransform();
+			Scaled.SetScale3D(FVector(ServerScale));
+			ServerTargetTransform->SetLocalFTransform(Scaled);
+			CorrectionReportHandle = UE::Cadence::Reports::OnCorrection().AddLambda([this](const FCadenceCorrectionReport& Report)
+			{
+				if (Report.Object == ClientWrite && Report.bAboveThreshold)
+				{
+					WriteTargetScaleErr = FMath::Max(WriteTargetScaleErr, Report.ScaleErr);
+				}
+			});
+
+			const bool bReached = TickUntilWithin([this]() { return ClientWrite->GetLocalFTransform().GetScale3D().Equals(FVector(ServerScale), ScaleTolerance); }, ObservationSeconds);
+			UE::Cadence::Reports::OnCorrection().Remove(CorrectionReportHandle);
+			CorrectionReportHandle.Reset();
+			const FVector ServerScaleNow = ServerTargetTransform->GetLocalFTransform().GetScale3D();
+			const FVector ClientScaleNow = ClientWrite->GetLocalFTransform().GetScale3D();
+			TestTrue(FString::Printf(TEXT("the client judged the server's scale against its prediction: the largest scale error a correction reported for the target is %.3f, within %.2f of %.1f\n%s"), WriteTargetScaleErr, ScaleTolerance, ServerScale - 1.0, *ClientProbe->Dump()),
+				FMath::IsNearlyEqual(WriteTargetScaleErr, ServerScale - 1.0, ScaleTolerance));
+			TestTrue(FString::Printf(TEXT("the server's target kept the scale %.1f while its handler moved it: %s"), ServerScale, *ServerScaleNow.ToString()), ServerScaleNow.Equals(FVector(ServerScale), ScaleTolerance));
+			TestTrue(FString::Printf(TEXT("the client's target took the server's scale %.1f within %.1f s: client %s, server %s\n%s"), ServerScale, ObservationSeconds, *ClientScaleNow.ToString(), *ServerScaleNow.ToString(), *ClientProbe->Dump()), bReached);
 		});
 	});
 }
