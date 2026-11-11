@@ -2652,6 +2652,7 @@ void UReplicationGraph::SetActorDiscoveryBudget(int32 ActorDiscoveryBudgetInKByt
 	if (ActorDiscoveryBudgetInKBytesPerSec <= 0)
 	{
 		ActorDiscoveryMaxBitsPerFrame = 0;
+		ActorDiscoveryBudgetKBytesPerSec = 0;
 		UE_LOGF(LogReplicationGraph, Display, "SetActorDiscoveryBudget disabled the ActorDiscovery budget.");
 		return;
 	}
@@ -2659,13 +2660,34 @@ void UReplicationGraph::SetActorDiscoveryBudget(int32 ActorDiscoveryBudgetInKByt
 	if (NetDriver == nullptr)
 	{
 		UE_LOGF(LogReplicationGraph, Warning, "SetActorDiscoveryBudget ignored since NetDriver was not initialized.");
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetActorDiscoveryBudget needs the replication graph's net driver, which is not set yet."));
 		return;
 	}
 
-	int32 MaxNetworkFPS = NetDriver->GetNetServerMaxTickRate();
+	const int32 MaxNetworkFPS = NetDriver->GetNetServerMaxTickRate();
+	if (MaxNetworkFPS <= 0)
+	{
+		UE_LOGF(LogReplicationGraph, Warning, "SetActorDiscoveryBudget ignored since the net driver max tick rate is %d.", MaxNetworkFPS);
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetActorDiscoveryBudget needs a net driver max tick rate above 0."));
+		return;
+	}
 
-	ActorDiscoveryMaxBitsPerFrame = (ActorDiscoveryBudgetInKBytesPerSec * 1000 * 8) / MaxNetworkFPS;
+	const int64 MaxBitsPerFrame = (int64(ActorDiscoveryBudgetInKBytesPerSec) * 1000 * 8) / MaxNetworkFPS;
+	if (MaxBitsPerFrame < 1 || MaxBitsPerFrame > MAX_int32)
+	{
+		UE_LOGF(LogReplicationGraph, Warning, "SetActorDiscoveryBudget ignored since %d kBps gives %lld bits per network tick at %d Hz.", ActorDiscoveryBudgetInKBytesPerSec, MaxBitsPerFrame, MaxNetworkFPS);
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetActorDiscoveryBudget budget is out of range for the net driver max tick rate."));
+		return;
+	}
+
+	ActorDiscoveryMaxBitsPerFrame = static_cast<int32>(MaxBitsPerFrame);
+	ActorDiscoveryBudgetKBytesPerSec = ActorDiscoveryBudgetInKBytesPerSec;
 	UE_LOGF(LogReplicationGraph, Display, "SetActorDiscoveryBudget set to %d kBps (%d bits per network tick).", ActorDiscoveryBudgetInKBytesPerSec, ActorDiscoveryMaxBitsPerFrame);
+}
+
+int32 UReplicationGraph::GetActorDiscoveryBudget() const
+{
+	return ActorDiscoveryBudgetKBytesPerSec;
 }
 
 void UReplicationGraph::SetAllCullDistanceSettingsForActor(const FActorRepListType& Actor, float CullDistanceSquared)
@@ -5545,9 +5567,6 @@ void UReplicationGraphNode_GridCell::GetAllActorsInNode_Debugging(TArray<FActorR
 	Super::GetAllActorsInNode_Debugging(OutArray);
 }
 
-int32 CVar_RepGraph_DebugNextNewActor = 0;
-static FAutoConsoleVariableRef CVarRepGraphDebugNextActor(TEXT("Net.RepGraph.Spatial.DebugNextNewActor"), CVar_RepGraph_DebugNextNewActor, TEXT(""), ECVF_Default );
-
 // -------------------------------------------------------
 
 UReplicationGraphNode_GridSpatialization2D::UReplicationGraphNode_GridSpatialization2D()
@@ -7004,17 +7023,37 @@ FAutoConsoleCommandWithWorldAndArgs NetRepGraphPrintChannelCounters(TEXT("Net.Re
 
 // ------------------------------------------------------------------------------
 
-FAutoConsoleCommandWithWorldAndArgs ChangeActorDiscoveryBudget(TEXT("Net.RepGraph.ActorDiscoveryBudget"), TEXT("Set a separate network traffic budget for data sent when opening a new actor channel. Value in kilobytes per second"), FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray< FString >& Args, UWorld* World)
+FAutoConsoleCommand ChangeActorDiscoveryBudget(TEXT("Net.RepGraph.ActorDiscoveryBudget"), TEXT("Set a separate network traffic budget for data sent when opening a new actor channel, on every replication graph. Value in kilobytes per second; 0 turns it off. Prints each graph's resulting budget; with no value, only prints."), FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda([](const TArray< FString >& Args, UWorld* World, FOutputDevice& Ar)
 {
 	int32 BudgetInKBPS = 0;
 	if (Args.Num() > 0)
 	{
-		LexTryParseString<int32>(BudgetInKBPS, *Args[0]);
+		TCHAR* ParseEnd = nullptr;
+		const int64 ParsedBudget = FCString::Strtoi64(*Args[0], &ParseEnd, 10);
+		if (ParseEnd == *Args[0] || *ParseEnd != TEXT('\0') || ParsedBudget < MIN_int32 || ParsedBudget > MAX_int32)
+		{
+			Ar.Logf(ELogVerbosity::Display, TEXT("Could not parse %s as an integer."), *Args[0]);
+			return;
+		}
+		BudgetInKBPS = static_cast<int32>(ParsedBudget);
 	}
 
 	for (TObjectIterator<UReplicationGraph> It; It; ++It)
 	{
-		It->SetActorDiscoveryBudget(BudgetInKBPS);
+		// A torn-down graph is marked as garbage but keeps its net driver until it is collected.
+		if (!IsValid(*It) || It->HasAnyFlags(RF_ClassDefaultObject) || It->NetDriver == nullptr)
+		{
+			continue;
+		}
+
+		// The setter logs why it rejects a value; printing the resulting budget shows the caller whether it applied.
+		if (Args.Num() > 0)
+		{
+			It->SetActorDiscoveryBudget(BudgetInKBPS);
+		}
+
+		Ar.Logf(ELogVerbosity::Display, TEXT("%s (%s): actor discovery budget %d kBps%s."), *It->GetName(), *It->NetDriver->NetDriverName.ToString(),
+			It->GetActorDiscoveryBudget(), It->GetActorDiscoveryBudget() == 0 ? TEXT(" (off)") : TEXT(""));
 	}
 }));
 

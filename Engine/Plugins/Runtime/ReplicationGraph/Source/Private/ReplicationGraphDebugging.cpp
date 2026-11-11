@@ -494,7 +494,9 @@ void AReplicationGraphDebugActor::ClientCellInfo_Implementation(FVector CellLoca
 	UE_LOGF(LogReplicationGraph, Display, "NullActors: %d", NullActors);
 }
 
-FAutoConsoleCommandWithWorldAndArgs NetRepGraphCellInfo(TEXT("Net.RepGraph.Spatial.CellInfo"),TEXT(""),
+FAutoConsoleCommandWithWorldAndArgs NetRepGraphCellInfo(TEXT("Net.RepGraph.Spatial.CellInfo"),
+	TEXT("Draws the spatialization grid cell around each of the client's viewers, with a line to each actor in the cell. ")
+	TEXT("The drawing stays until FlushPersistentDebugLines. Run it on the server to draw for every client."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
 		if (!RepGraphDebugging::CheckWorldForRepGraphCommand(World, TEXT("Net.RepGraph.Spatial.CellInfo")))
@@ -743,7 +745,8 @@ FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& 
 #endif
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-FAutoConsoleCommandWithWorldAndArgs NetRepGraphForceRebuild(TEXT("Net.RepGraph.Spatial.ForceRebuild"),TEXT(""),
+FAutoConsoleCommandWithWorldAndArgs NetRepGraphForceRebuild(TEXT("Net.RepGraph.Spatial.ForceRebuild"),
+	TEXT("Rebuilds every spatialization grid on its next replication frame."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
 		for (TObjectIterator<UReplicationGraphNode_GridSpatialization2D> It; It; ++It)
