@@ -109,6 +109,28 @@ MEM_JS = """() => {
 # command late.
 EXEC_JS = "a => Date.now() <= a.until && typeof window.ueExec === 'function' && (window.ueExec(a.command), true)"
 EXEC_TIMEOUT_S = 5.0
+PROBE_SETTLE_S = 3.0  # how long a checked probe waits for the canvas to follow a resize before it fails the run
+# probe=<label>: the canvas's drawing buffer against its CSS box and the scale the page sized it with (wasm-loader.js
+# Module.canvasScale; for a page that does not publish it, the template's rule min(devicePixelRatio, ue-max-dpr meta, default 1)),
+# after a viewport=<W>x<H> step (a phone turned to landscape, a browser window resized). probe=<label>! also checks it, once the
+# page reported READY (the engine handles a turn at its first message pump, before READY): a buffer that is not the size the
+# page and the engine give it (Math.max(1, Math.round(CSS size x scale)), the engine's test for a usable Module.canvasScale) ends
+# the run as an abort (exit 3)
+PROBE_JS = """() => { const c = document.getElementById('canvas'); const page = window.Module ? Module.canvasScale : undefined;
+  const usable = typeof page === 'number' && isFinite(page) && page > 0;
+  const meta = document.querySelector('meta[name="ue-max-dpr"]');
+  const s = usable ? page : Math.min(window.devicePixelRatio || 1, Number(meta && meta.content) || 1);
+  return { inner: [innerWidth, innerHeight], dpr: devicePixelRatio, scale: s, scale_from: usable ? 'page' : 'rule',
+    canvas: c ? [c.width, c.height] : null, css: c ? [c.clientWidth, c.clientHeight] : null,
+    want: c ? [Math.max(1, Math.round(c.clientWidth * s)), Math.max(1, Math.round(c.clientHeight * s))] : null }; }"""
+
+
+def probe_mismatch(probe: dict) -> str:
+    """Why a probe's drawing buffer is not its CSS box at the page's scale, or "" when it is."""
+    canvas, css, want = probe.get("canvas"), probe.get("css"), probe.get("want")
+    if not canvas or not want:
+        return "no canvas"
+    return "" if canvas == want else f"drawing buffer {canvas[0]}x{canvas[1]}, want {want[0]}x{want[1]} (CSS {css[0]}x{css[1]} x {probe.get('scale')})"
 
 # bounded_evaluate: page.evaluate has no timeout, so a page whose main thread is busy (a streaming hold, a GC, a long
 # pipeline compile) hung the harness until its watchdog. This runs FN(arg) (sync or async) in the page and polls for its
@@ -453,7 +475,10 @@ def main(argv=None) -> int:
                         "line when it runs, but not the command's own output, such as a console variable's value; the start-up "
                         "values are in the UE_RUN CONFIG line (cvars_changed)), "
                         "pad=b<n>:<value>, pad=a<n>:<value>, pad=cycle:<seconds> or pad=off with --pad-id, "
-                        "touch=<id>:start:<x>,<y>, touch=<id>:move:<x>,<y> or touch=<id>:end with --touch")
+                        "touch=<id>:start:<x>,<y>, touch=<id>:move:<x>,<y> or touch=<id>:end with --touch, "
+                        "viewport=<W>x<H> (resizes the page's viewport, as a phone turned or a browser window resized), "
+                        "probe=<label> (logs the canvas's drawing buffer, CSS size and the page's canvas scale; probe=<label>! "
+                        "also ends the run as an abort when the buffer is not the CSS size at that scale)")
     parser.add_argument("--disable-cache", action="store_true", help="disable the browser's cache through CDP before the "
                         "navigation (Network.enable + Network.setCacheDisabled, as Playwright's HAR recording and cold-load "
                         "tests do); the service worker and its Cache Storage stay on")
@@ -728,6 +753,8 @@ def main(argv=None) -> int:
                 origin = anchor["t"] if args.input_anchor else loaded
                 try:
                     while steps and origin is not None and time.monotonic() - origin >= steps[0][0]:
+                        if steps[0][1].startswith("probe=") and steps[0][1].endswith("!") and not state.get("ready_at"):
+                            break  # a checked probe waits for READY (the steps after it too); the run's deadline bounds the wait
                         kind, _, value = steps.pop(0)[1].partition("=")
                         if kind == "key":
                             page.keyboard.press(value)
@@ -784,6 +811,33 @@ def main(argv=None) -> int:
                                 value = f"{value} (queued)"
                             except Exception as error:
                                 value = f"{value} (not sent within {budget:.1f} s: {str(error).splitlines()[0][:160]})"
+                        elif kind == "viewport":
+                            w, h = (int(x) for x in value.lower().split("x"))
+                            page.set_viewport_size({"width": w, "height": h})
+                        elif kind == "probe":
+                            label, check = value.rstrip("!"), value.endswith("!")
+                            try:
+                                probe = bounded_evaluate(page, PROBE_JS, None, max(0.5, min(EXEC_TIMEOUT_S, deadline - time.monotonic())))
+                                why = probe_mismatch(probe) if check else ""
+                                # a checked probe gives a resize in flight (the engine sizes the buffer on its next message pump)
+                                # up to PROBE_SETTLE_S to land, read again every 0.1 s, before it fails the run
+                                settle_until = min(time.monotonic() + PROBE_SETTLE_S, deadline)
+                                while why and time.monotonic() < settle_until:
+                                    time.sleep(0.1)
+                                    read_at = time.monotonic()
+                                    if read_at >= settle_until:
+                                        break  # a read that would start after the allowance does not count
+                                    probe = bounded_evaluate(page, PROBE_JS, None, max(0.5, min(EXEC_TIMEOUT_S, deadline - time.monotonic())))
+                                    why = probe_mismatch(probe)
+                                value = f"{label} {json.dumps(probe)}" + (f" MISMATCH {why}" if why else "")
+                                if why and state["abort"] is None:
+                                    state["abort"] = f"probe {label}: {why}"
+                                    console_lines.append(f"[{time.monotonic() - started:9.3f}] [harness] HARNESS ABORT {state['abort']}")
+                            except Exception as error:  # a busy or gone page: a checked probe that cannot read fails the run
+                                value = f"{label} (not read: {str(error).splitlines()[0][:160]})"
+                                if check and state["abort"] is None:
+                                    state["abort"] = f"probe {label}: not read"
+                                    console_lines.append(f"[{time.monotonic() - started:9.3f}] [harness] HARNESS ABORT {state['abort']}")
                         elif kind == "shot":
                             pending_shots.append(value)
                         elif kind == "stop":

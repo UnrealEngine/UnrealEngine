@@ -14,5 +14,8 @@ public class WasmPage : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[] { "CoreUObject", "Engine" });
 		// The pipeline prewarm (WasmPipelinePrewarm.cpp): the shader library, RHI states and the web RHI's record and prewarm
 		PrivateDependencyModuleNames.AddRange(new string[] { "Json", "RenderCore", "RHI", "WebGPURHI" });
+		// The canvas's size becomes the game's resolution (WasmPageBridge.cpp OnCanvasResized): the platform application's
+		// display-metrics event and the game window
+		PrivateDependencyModuleNames.AddRange(new string[] { "ApplicationCore", "Slate", "SlateCore" });
 	}
 }
