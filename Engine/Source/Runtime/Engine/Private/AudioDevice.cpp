@@ -89,6 +89,14 @@ FAutoConsoleVariableRef CVarNonRealtimeIgnoreAppVolume(
 	TEXT("0: Non-realtime devices apply the app volume (legacy behavior), 1: Non-realtime devices ignore it (default)"),
 	ECVF_Default);
 
+static TAutoConsoleVariable<int32> CVarDeterministicDeltaFromRenderedTime(
+	TEXT("au.Deterministic.DeltaFromRenderedTime"),
+	1,
+	TEXT("When set to 1, a Deterministic audio device (-DeterministicAudio, or one requested with that render mode) advances its sounds by the audio it rendered since its previous update: ")
+	TEXT("playback time (and with it Sound Cue delays), fades, interpolation, concurrency ducking and Doppler. That keeps them in step with the render at any frame rate, however much audio each update renders.\n")
+	TEXT("0: Deterministic devices advance sounds by the engine's delta time, like other devices (legacy behavior), 1: by the rendered audio (default). Read on every audio device update."),
+	ECVF_Default);
+
 static int32 DisableAutomaticPrecacheCvar = 0;
 FAutoConsoleVariableRef CVarDisableAutomaticPrecache(
 	TEXT("au.DisableAutomaticPrecache"),
@@ -328,6 +336,12 @@ namespace AudioDeviceUtils
 	TMap<int32, int32> NativeChannelCount;
 	TMap<int32, int32> NativeSampleRateCount;
 #endif // !UE_BUILD_SHIPPING
+
+	// Whether Update may read a device's audio clock to advance its sounds by rendered time rather than app delta time.
+	static bool CanAdvanceByRenderedTime(Audio::EDeviceRenderMode InRenderMode)
+	{
+		return InRenderMode == Audio::EDeviceRenderMode::Deterministic && !FAudioThread::IsUsingThreadedAudio();
+	}
 } // namespace <>
 
 FAttenuationListenerData FAttenuationListenerData::Create(const FAudioDevice& AudioDevice, int32 ListenerIndex, const FTransform& InSoundTransform, const FSoundAttenuationSettings& InAttenuationSettings)
@@ -2865,7 +2879,7 @@ void FAudioDevice::UpdateConcurrency(TArray<FWaveInstance*>& WaveInstances, TArr
 	{
 		if (FActiveSound* ActiveSound = ActiveSoundsCopy[i])
 		{
-			ActiveSound->UpdateConcurrencyVolumeScalars(GetGameDeltaTime());
+			ActiveSound->UpdateConcurrencyVolumeScalars(GetSoundUpdateDeltaTime());
 		}
 	}
 }
@@ -4415,14 +4429,18 @@ int32 FAudioDevice::GetSortedActiveWaveInstances(TArray<FWaveInstance*>& WaveIns
 				if (!bStopped)
 				{
 					// If not in game, do not advance sounds unless they are UI sounds.
-					float UsedDeltaTime = GetGameDeltaTime();
+					float UsedDeltaTime = GetSoundUpdateDeltaTime();
+
+					// Velocity is how fast the sound moved in the game, so it's measured over the frame time on every device.
+					float VelocityDeltaTime = GetGameDeltaTime();
 					if (GetType == ESortedActiveWaveGetType::QueryOnly || (GetType == ESortedActiveWaveGetType::PausedUpdate && !ActiveSound->bIsUISound))
 					{
 						UsedDeltaTime = 0.0f;
+						VelocityDeltaTime = 0.0f;
 					}
 
 					ActiveSound->CacheClosestListener();
-					ActiveSound->UpdateWaveInstances(WaveInstances, UsedDeltaTime);
+					ActiveSound->UpdateWaveInstances(WaveInstances, UsedDeltaTime, VelocityDeltaTime);
 					ActiveSound->UpdateInterfaceParameters(Listeners);
 				}
 			}
@@ -5134,6 +5152,7 @@ void FAudioDevice::Update(bool bGameTicking)
 
 		// Updates the audio device delta time
 		UpdateDeviceDeltaTime();
+		UpdateRenderedTimeDeltaTime();
 	}
 
 	{
@@ -7781,8 +7800,38 @@ FVector FAudioDevice::GetListenerTransformedDirection(const FVector& Position, f
 
 float FAudioDevice::GetDeviceDeltaTime() const
 {
+	// Rendered audio is never a hitch: the clamp would drop audio the device did play.
+	if (bDeviceDeltaIsRenderedTime)
+	{
+		return DeviceDeltaTime;
+	}
+
 	// Clamp the delta time to a reasonable max delta time.
 	return FMath::Min(DeviceDeltaTime, 0.5f);
+}
+
+void FAudioDevice::UpdateRenderedTimeDeltaTime()
+{
+	if (!AudioDeviceUtils::CanAdvanceByRenderedTime(RenderMode))
+	{
+		bDeviceDeltaIsRenderedTime = false;
+		return;
+	}
+
+	bDeviceDeltaIsRenderedTime = CVarDeterministicDeltaFromRenderedTime.GetValueOnAnyThread() != 0;
+
+	// Tracked even when off, so turning it on doesn't count audio rendered before that.
+	const double CurrentAudioClock = GetAudioClock();
+	if (bDeviceDeltaIsRenderedTime)
+	{
+		DeviceDeltaTime = static_cast<float>(FMath::Max(CurrentAudioClock - AudioClockAtLastUpdate, 0.0));
+	}
+	AudioClockAtLastUpdate = CurrentAudioClock;
+}
+
+float FAudioDevice::GetSoundUpdateDeltaTime() const
+{
+	return bDeviceDeltaIsRenderedTime ? GetDeviceDeltaTime() : GetGameDeltaTime();
 }
 
 float FAudioDevice::GetGameDeltaTime() const
@@ -7830,6 +7879,21 @@ void FAudioDevice::UpdateVirtualLoops(bool bForceUpdate)
 
 	check(IsInAudioThread());
 
+	// Listener changes also force this between device updates. On a device that advances by rendered time, virtual loops
+	// move by the audio rendered since they were last updated, so a forced update neither repeats nor skips any of it.
+	float DeltaTime = GetDeviceDeltaTime();
+	if (CanAdvanceByRenderedTime(RenderMode))
+	{
+		// Also reads the killswitch: bDeviceDeltaIsRenderedTime is unset before the first device update, and holds its last
+		// value when the killswitch changes between updates, where the fallback delta could be a stale rendered interval.
+		const double CurrentAudioClock = GetAudioClock();
+		if (bDeviceDeltaIsRenderedTime || CVarDeterministicDeltaFromRenderedTime.GetValueOnAnyThread() != 0)
+		{
+			DeltaTime = static_cast<float>(FMath::Max(CurrentAudioClock - AudioClockAtLastVirtualLoopUpdate, 0.0));
+		}
+		AudioClockAtLastVirtualLoopUpdate = CurrentAudioClock;
+	}
+
 	if (FAudioVirtualLoop::IsEnabled())
 	{
 		TArray<FAudioVirtualLoop> VirtualLoopsToRetrigger;
@@ -7854,7 +7918,7 @@ void FAudioDevice::UpdateVirtualLoops(bool bForceUpdate)
 
 			// If the loop is ready to realize, add to array to be re-triggered
 			// outside of the loop to avoid map manipulation while iterating.
-			if (VirtualLoop.Update(GetDeviceDeltaTime(), bForceUpdate))
+			if (VirtualLoop.Update(DeltaTime, bForceUpdate))
 			{
 				VirtualLoopsToRetrigger.Add(VirtualLoop);
 			}
@@ -8152,7 +8216,7 @@ void FAudioDevice::UpdateSoundDuration(FWaveInstance* WaveInstance, bool bGameTi
 			float ActiveDuration = ActiveSound->ComponentVolumeFader.GetActiveDuration();
 			if (ActiveDuration > 0.0f)
 			{
-				float DeltaTime = GetGameDeltaTime();
+				float DeltaTime = GetSoundUpdateDeltaTime();
 				// Push the duration out by the previous frame's delta amount as the fader's elapsed time
 				// has already been updated at this point with the same value.
 				ActiveSound->ComponentVolumeFader.SetActiveDuration(ActiveDuration + DeltaTime);

@@ -130,6 +130,7 @@ namespace AudioDeviceManagerUtils
 	// - editor-world sounds start outside PIE (au.Deterministic.EditorRealtimeAudio)
 	// - PIE focus changes (active and solo device changes) don't mute Deterministic devices
 	//   (au.Deterministic.ExemptFromDeviceSwitchMuting)
+	// - sounds advance by the audio rendered since the previous update, not the frame time (au.Deterministic.DeltaFromRenderedTime)
 	// It doesn't change gameplay: pass -Deterministic (-UseFixedTimeStep -FixedSeed) for that, which Sound Cue random
 	// nodes also need.
 	//
