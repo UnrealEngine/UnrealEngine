@@ -34,6 +34,7 @@ public:
 		FTmvMediaMessageContext* OutMessageContext) override;
 
 	virtual void SetThreadBudget(int32 InNumThreads) override;
+	virtual bool GetCodecConfiguration(TConstArrayView64<uint8> InAccessUnit, FTmvMediaCodecConfiguration& OutConfiguration) const override;
 	//~ End ITmvMediaEncoder
 
 private:

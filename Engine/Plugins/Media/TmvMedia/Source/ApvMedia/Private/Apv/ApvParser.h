@@ -585,7 +585,10 @@ namespace UE::ApvMedia
 
 		// Keep track of the frame pbu size.
 		int32 PbuSize = 0;
-		
+
+		// Frame pbu type (primary or non-primary frame).
+		int8 PbuType = 0;
+
 		// Frame pbu group Id.
 		int16 GroupId = 0;
 		

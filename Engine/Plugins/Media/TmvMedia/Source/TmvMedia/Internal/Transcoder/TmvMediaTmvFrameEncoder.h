@@ -2,7 +2,9 @@
 
 #pragma once
 
+#include "Encoder/ITmvMediaMuxer.h"
 #include "HAL/CriticalSection.h"
+#include "Misc/Optional.h"
 #include "Transcoder/TmvMediaFrameEncoder.h"
 #include "TmvMediaTmvFrameEncoder.generated.h"
 
@@ -48,8 +50,14 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTmvMediaContainerTranscodeMuxer> ContainerMuxer;
 
+	/** Track config built from the first frame's size, sent to the container muxer with the first access unit. */
+	TOptional<FTmvMediaMuxerTrackConfig> ContainerTrackConfig;
+
 	/** Whether the track config has been set on the container muxer. */
 	bool bContainerTrackConfigSet = false;
+
+	/** Whether the codec failed to build the track's codec configuration; the stream then sends no access unit. */
+	bool bContainerTrackConfigFailed = false;
 
 	/** Frames come in on several threads; the first ones must not each set the track config. */
 	FCriticalSection ContainerTrackConfigLock;
