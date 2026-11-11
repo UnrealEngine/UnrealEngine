@@ -343,6 +343,7 @@ void UUnrealCanvasHolePunchBinding::SetRect(const FString& RectJson)
 	}
 
 	bool bContentChanged = false;
+	bool bLightChanged = false;
 	{
 		FScopeLock ScopeLock(&Lock);
 
@@ -350,6 +351,7 @@ void UUnrealCanvasHolePunchBinding::SetRect(const FString& RectJson)
 		{
 			VisibleSinceAt = R.ReceivedAt;
 		}
+		bLightChanged = !(R.Light == Latest.Light);
 
 		// Low-frequency diagnostic: content identity transitions are the
 		// events every punch bug reduces to — log them all.
@@ -409,6 +411,10 @@ void UUnrealCanvasHolePunchBinding::SetRect(const FString& RectJson)
 	if (bContentChanged)
 	{
 		OnContentChanged.Broadcast();
+	}
+	if (bLightChanged)
+	{
+		OnLightChanged.Broadcast();
 	}
 }
 

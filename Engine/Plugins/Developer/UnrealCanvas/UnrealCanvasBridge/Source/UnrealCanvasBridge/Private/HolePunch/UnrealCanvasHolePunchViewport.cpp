@@ -53,7 +53,6 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/SBoxPanel.h"
-#include "Widgets/Text/STextBlock.h"
 #include "UObject/StrongObjectPtr.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
@@ -525,6 +524,7 @@ public:
 		if (UUnrealCanvasHolePunchBinding* B = Binding.Get())
 		{
 			ContentChangedHandle = B->OnContentChanged.AddRaw(this, &FUnrealCanvasHolePunchViewportClient::HandleContentChanged);
+			LightChangedHandle = B->OnLightChanged.AddRaw(this, &FUnrealCanvasHolePunchViewportClient::ApplyPageLight);
 			FocusRequestedHandle = B->OnFocusRequested.AddRaw(this, &FUnrealCanvasHolePunchViewportClient::FocusOnContent);
 		}
 	}
@@ -540,6 +540,10 @@ public:
 			if (ContentChangedHandle.IsValid())
 			{
 				B->OnContentChanged.Remove(ContentChangedHandle);
+			}
+			if (LightChangedHandle.IsValid())
+			{
+				B->OnLightChanged.Remove(LightChangedHandle);
 			}
 			if (FocusRequestedHandle.IsValid())
 			{
@@ -1503,20 +1507,21 @@ public:
 	}
 
 private:
-	/** Lights the view with the page's light, else the submenu's, else the profile's, and floors it to match. */
+	/** Lights the view with the page's light, else the profile's, and floors it to match. */
 	void ApplyLight()
 	{
 		if (AdvScene)
 		{
-			AdvScene->SetKeyLight(PageLight.IsSet() ? TOptional<FUnrealCanvasPunchKeyLight>(PageLight->Key) : MenuLight);
+			AdvScene->SetKeyLight(PageLight.IsSet() ? TOptional<FUnrealCanvasPunchKeyLight>(PageLight->Key) : TOptional<FUnrealCanvasPunchKeyLight>());
 			Invalidate();
 		}
 		ApplyFloorVisibility();
 	}
 
 	/** Lights the view as the page's light says, the primary rect's for every slot (FUnrealCanvasHolePunchRect::
-	 *  Light), when it changes, and with the profile's light again once the page sends none. A light set in the
-	 *  Lighting submenu while the page sends none is left as it is. */
+	 *  Light), when it changes, and with the profile's light again once the page sends none. Also called as the light
+	 *  arrives (the binding's OnLightChanged): ApplyLight invalidates the view, which a throttled editor needs before
+	 *  it draws it. */
 	void ApplyPageLight()
 	{
 		const UUnrealCanvasHolePunchBinding* B = Binding.Get();
@@ -1530,7 +1535,6 @@ private:
 			return;
 		}
 		PageLight = Light;
-		MenuLight.Reset();
 		ApplyLight();
 	}
 
@@ -1837,72 +1841,6 @@ public:
 
 	bool IsShowingMeshEdges() const { return bMeshEdges; }
 
-	/** The page's Lighting controls set the light (ApplyPageLight). */
-	bool IsLitByPage() const { return PageLight.IsSet(); }
-
-	/** The key light the view shows: the page's while it sends one, else the submenu's, else the scene's own. */
-	FUnrealCanvasPunchKeyLight GetShownLight() const
-	{
-		if (PageLight.IsSet())
-		{
-			return PageLight->Key;
-		}
-		if (MenuLight.IsSet())
-		{
-			return *MenuLight;
-		}
-		return AdvScene ? AdvScene->GetShownKeyLight() : FUnrealCanvasPunchKeyLight();
-	}
-	/** The profile's key light, the submenu's reset values. */
-	FUnrealCanvasPunchKeyLight GetProfileLight() const
-	{
-		return AdvScene ? AdvScene->GetProfileKeyLight() : FUnrealCanvasPunchKeyLight();
-	}
-
-	float GetLightIntensity() const { return GetShownLight().Intensity; }
-	float GetLightYaw() const { return GetShownLight().Yaw; }
-	float GetLightPitch() const { return GetShownLight().Pitch; }
-	float GetDefaultLightIntensity() const { return GetProfileLight().Intensity; }
-	float GetDefaultLightYaw() const { return GetProfileLight().Yaw; }
-	float GetDefaultLightPitch() const { return GetProfileLight().Pitch; }
-	void SetLightIntensity(float InIntensity)
-	{
-		FUnrealCanvasPunchKeyLight Light = GetShownLight();
-		Light.Intensity = InIntensity;
-		SetMenuLight(Light);
-	}
-	void SetLightYaw(float InYaw)
-	{
-		FUnrealCanvasPunchKeyLight Light = GetShownLight();
-		Light.Yaw = InYaw;
-		SetMenuLight(Light);
-	}
-	void SetLightPitch(float InPitch)
-	{
-		FUnrealCanvasPunchKeyLight Light = GetShownLight();
-		Light.Pitch = InPitch;
-		SetMenuLight(Light);
-	}
-	/** A light the submenu shows as the profile's (every value reset) is the profile's, and follows the profile again. */
-	void SetMenuLight(const FUnrealCanvasPunchKeyLight& Light)
-	{
-		const FUnrealCanvasPunchKeyLight Profile = GetProfileLight();
-		const bool bProfiles = FMath::IsNearlyEqual(Light.Intensity, Profile.Intensity, LightMenuTolerance)
-			&& FMath::Abs(FRotator::NormalizeAxis(double(Light.Yaw) - Profile.Yaw)) <= LightMenuTolerance
-			&& FMath::IsNearlyEqual(Light.Pitch, Profile.Pitch, LightMenuTolerance);
-		if (bProfiles)
-		{
-			MenuLight.Reset();
-		}
-		else
-		{
-			MenuLight = Light;
-		}
-		ApplyLight();
-	}
-
-	/** How near a Lighting submenu value counts as its reset value. */
-	static constexpr float LightMenuTolerance = 0.01f;
 
 private:
 	/** Failure for the CURRENT signature, until a new attempt at it
@@ -2304,10 +2242,8 @@ private:
 	TOptional<FStandInPlacement> StandInPlacement;
 	/** Orbit took over from Fly during a drag, which keeps the view in orbit form: AimPivotAtContentDepth once it ends. */
 	bool bAimPivotAfterDrag = false;
-	/** A light set in the Lighting submenu while the page sends none, until the page's light changes. */
-	TOptional<FUnrealCanvasPunchKeyLight> MenuLight;
 	/** The page's light as last applied (ApplyPageLight): while it sends one, its Lighting controls set the light and
-	 *  the floor (a splat's view hides it anyway, SetSplatEnvironment), and the Lighting submenu steps aside. */
+	 *  the floor (a splat's view hides it anyway, SetSplatEnvironment). */
 	TOptional<FUnrealCanvasPunchLight> PageLight;
 	float GhostOpacity = 1.0f; // skeletal surface opacity (1 = original materials)
 	TStrongObjectPtr<UMaterialInstanceDynamic> GhostMID; // shared across slots
@@ -2335,6 +2271,7 @@ private:
 	FString PendingSig; // punch signature that conversion was requested for
 	FDelegateHandle EntryReadyHandle;
 	FDelegateHandle ContentChangedHandle;
+	FDelegateHandle LightChangedHandle;
 	FDelegateHandle FocusRequestedHandle;
 };
 
@@ -2627,112 +2564,6 @@ TSharedPtr<SWidget> SUnrealCanvasHolePunchViewport::BuildViewportToolbar()
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.WireframeMode"),
 			FToolUIActionChoice(TrianglesAction),
 			EUserInterfaceActionType::ToggleButton));
-		Section.AddEntry(FToolMenuEntry::InitSubMenu(
-			"Lighting",
-			NSLOCTEXT("UnrealCanvasHolePunch", "LightingSubMenu", "Lighting"),
-			NSLOCTEXT("UnrealCanvasHolePunch", "LightingSubMenuTooltip", "Key light intensity and direction"),
-			FNewToolMenuDelegate::CreateLambda(
-				[](UToolMenu* InMenu)
-				{
-					UUnrealEdViewportToolbarContext* const Context = InMenu->FindContext<UUnrealEdViewportToolbarContext>();
-					const TSharedPtr<SEditorViewport> ViewportWidget = Context ? Context->Viewport.Pin() : nullptr;
-					if (!ViewportWidget.IsValid())
-					{
-						return;
-					}
-					const TWeakPtr<FUnrealCanvasHolePunchViewportClient> WeakClient =
-						static_cast<SUnrealCanvasHolePunchViewport*>(ViewportWidget.Get())->GetPunchClient();
-					// Two controls would pull the light against each other: the page's set it while it sends one.
-					if (const TSharedPtr<FUnrealCanvasHolePunchViewportClient> Lit = WeakClient.Pin(); Lit.IsValid() && Lit->IsLitByPage())
-					{
-						FToolMenuSection& PageSection = InMenu->AddSection(
-							"Lighting", NSLOCTEXT("UnrealCanvasHolePunch", "LightingLabel", "Key Light"));
-						PageSection.AddEntry(FToolMenuEntry::InitWidget(
-							"LightSetByPage",
-							SNew(SBox).Padding(FMargin(8.0f, 2.0f))
-							[
-								SNew(STextBlock).Text(NSLOCTEXT("UnrealCanvasHolePunch", "LightSetByPage", "Set with Lighting in the view's header"))
-							],
-							FText::GetEmpty()));
-						return;
-					}
-
-					const auto MakeSpinRow = [&WeakClient](float MinValue, float MaxValue,
-						TFunction<float(FUnrealCanvasHolePunchViewportClient&)> Getter,
-						TFunction<void(FUnrealCanvasHolePunchViewportClient&, float)> Setter,
-						TFunction<float(FUnrealCanvasHolePunchViewportClient&)> DefaultGetter) -> TSharedRef<SWidget>
-					{
-						return SNew(SBox).Padding(FMargin(8.0f, 2.0f)).MinDesiredWidth(180.0f)
-						[
-							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot().FillWidth(1.0f)
-							[
-								SNew(SSpinBox<float>)
-								.MinValue(MinValue).MaxValue(MaxValue)
-								.MinSliderValue(MinValue).MaxSliderValue(MaxValue)
-								.Delta(0.0f)
-								.Value_Lambda([WeakClient, Getter]
-								{
-									const TSharedPtr<FUnrealCanvasHolePunchViewportClient> C = WeakClient.Pin();
-									return C.IsValid() ? Getter(*C) : 0.0f;
-								})
-								.OnValueChanged_Lambda([WeakClient, Setter](float V)
-								{
-									if (const TSharedPtr<FUnrealCanvasHolePunchViewportClient> C = WeakClient.Pin()) { Setter(*C, V); }
-								})
-							]
-							+ SHorizontalBox::Slot().AutoWidth().Padding(4.0f, 0.0f, 0.0f, 0.0f).VAlign(VAlign_Center)
-							[
-								// Property-editor reset affordance: present only while the
-								// value differs from its (profile-seeded) default.
-								SNew(SButton)
-								.ButtonStyle(FAppStyle::Get(), "NoBorder")
-								.ContentPadding(0.0f)
-								.ToolTipText(NSLOCTEXT("UnrealCanvasHolePunch", "ResetLightValue", "Reset to default"))
-								.Visibility_Lambda([WeakClient, Getter, DefaultGetter]
-								{
-									const TSharedPtr<FUnrealCanvasHolePunchViewportClient> C = WeakClient.Pin();
-									return C.IsValid() && !FMath::IsNearlyEqual(Getter(*C), DefaultGetter(*C), FUnrealCanvasHolePunchViewportClient::LightMenuTolerance)
-										? EVisibility::Visible : EVisibility::Hidden;
-								})
-								.OnClicked_Lambda([WeakClient, Setter, DefaultGetter]
-								{
-									if (const TSharedPtr<FUnrealCanvasHolePunchViewportClient> C = WeakClient.Pin()) { Setter(*C, DefaultGetter(*C)); }
-									return FReply::Handled();
-								})
-								[
-									SNew(SImage).Image(FAppStyle::GetBrush("PropertyWindow.DiffersFromDefault"))
-								]
-							]
-						];
-					};
-
-					FToolMenuSection& Section = InMenu->AddSection(
-						"Lighting", NSLOCTEXT("UnrealCanvasHolePunch", "LightingLabel", "Key Light"));
-					Section.AddEntry(FToolMenuEntry::InitWidget(
-						"LightIntensity",
-						MakeSpinRow(0.0f, 20.0f,
-							[](FUnrealCanvasHolePunchViewportClient& C) { return C.GetLightIntensity(); },
-							[](FUnrealCanvasHolePunchViewportClient& C, float V) { C.SetLightIntensity(V); },
-							[](FUnrealCanvasHolePunchViewportClient& C) { return C.GetDefaultLightIntensity(); }),
-						NSLOCTEXT("UnrealCanvasHolePunch", "LightIntensity", "Intensity")));
-					Section.AddEntry(FToolMenuEntry::InitWidget(
-						"LightYaw",
-						MakeSpinRow(-180.0f, 180.0f,
-							[](FUnrealCanvasHolePunchViewportClient& C) { return C.GetLightYaw(); },
-							[](FUnrealCanvasHolePunchViewportClient& C, float V) { C.SetLightYaw(V); },
-							[](FUnrealCanvasHolePunchViewportClient& C) { return C.GetDefaultLightYaw(); }),
-						NSLOCTEXT("UnrealCanvasHolePunch", "LightYaw", "Direction")));
-					Section.AddEntry(FToolMenuEntry::InitWidget(
-						"LightPitch",
-						MakeSpinRow(-90.0f, 90.0f,
-							[](FUnrealCanvasHolePunchViewportClient& C) { return C.GetLightPitch(); },
-							[](FUnrealCanvasHolePunchViewportClient& C, float V) { C.SetLightPitch(V); },
-							[](FUnrealCanvasHolePunchViewportClient& C) { return C.GetDefaultLightPitch(); }),
-						NSLOCTEXT("UnrealCanvasHolePunch", "LightPitch", "Elevation")));
-				}),
-			false,
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.DirectionalLight")));
 	}
 
 	FToolMenuContext ViewportToolbarContext;

@@ -52,37 +52,6 @@ void FUnrealCanvasPunchPreviewScene::SetFloor(const TOptional<FUnrealCanvasPunch
 	ApplyFloor();
 }
 
-FUnrealCanvasPunchKeyLight FUnrealCanvasPunchPreviewScene::GetProfileKeyLight() const
-{
-	FUnrealCanvasPunchKeyLight Light;
-	if (const FPreviewSceneProfile* Profile = GetCurrentProfile())
-	{
-		// The way it shines, so the pitch is within the Lighting menu's +/-90 however the profile stores it.
-		const FRotator Direction = Profile->DirectionalLightRotation.Vector().Rotation();
-		Light.Intensity = Profile->DirectionalLightIntensity;
-		Light.Yaw = static_cast<float>(FRotator::NormalizeAxis(Direction.Yaw));
-		Light.Pitch = static_cast<float>(FRotator::NormalizeAxis(Direction.Pitch));
-	}
-	return Light;
-}
-
-FUnrealCanvasPunchKeyLight FUnrealCanvasPunchPreviewScene::GetShownKeyLight() const
-{
-	if (KeyLight.IsSet())
-	{
-		return *KeyLight;
-	}
-	FUnrealCanvasPunchKeyLight Light;
-	if (DirectionalLight)
-	{
-		const FRotator Direction = DirectionalLight->GetForwardVector().Rotation();
-		Light.Intensity = DirectionalLight->Intensity;
-		Light.Yaw = static_cast<float>(FRotator::NormalizeAxis(Direction.Yaw));
-		Light.Pitch = static_cast<float>(FRotator::NormalizeAxis(Direction.Pitch));
-	}
-	return Light;
-}
-
 void FUnrealCanvasPunchPreviewScene::Tick(float DeltaTime)
 {
 	// Turning the rig writes the light's direction and the rig's rotation into the profile. While a key light covers

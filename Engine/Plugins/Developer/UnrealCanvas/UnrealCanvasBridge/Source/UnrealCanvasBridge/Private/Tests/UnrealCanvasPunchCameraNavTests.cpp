@@ -104,15 +104,18 @@ bool FUnrealCanvasPunchPageLight::RunTest(const FString& Parameters)
 	using namespace UE::UnrealCanvasBridge::Tests::PunchCameraNav;
 
 	TStrongObjectPtr<UUnrealCanvasHolePunchBinding> Binding(NewObject<UUnrealCanvasHolePunchBinding>());
+	int32 LightChanges = 0;
+	const FDelegateHandle LightChangedHandle = Binding->OnLightChanged.AddLambda([&LightChanges]() { ++LightChanges; });
 	Binding->SetRect(FlyRect);
 	const FUnrealCanvasHolePunchRect Unlit = Binding->GetLatest();
 	TestFalse(TEXT("A rect with no light leaves the profile's"), Unlit.Light.IsSet());
+	TestEqual(TEXT("No light where there was none is no change"), LightChanges, 0);
 
 	Binding->SetRect(LitRect);
 	const FUnrealCanvasHolePunchRect Lit = Binding->GetLatest();
 	if (TestTrue(TEXT("The page's light is taken"), Lit.Light.IsSet()))
 	{
-		TestEqual(TEXT("Its intensity, clamped to the Lighting menu's"), Lit.Light->Key.Intensity, 20.0f);
+		TestEqual(TEXT("Its intensity, clamped to the Lighting controls' range"), Lit.Light->Key.Intensity, 20.0f);
 		TestEqual(TEXT("Its yaw"), Lit.Light->Key.Yaw, 10.0f);
 		TestEqual(TEXT("Its pitch, clamped"), Lit.Light->Key.Pitch, -90.0f);
 		TestFalse(TEXT("Its floor"), Lit.Light->bFloor);
@@ -120,8 +123,14 @@ bool FUnrealCanvasPunchPageLight::RunTest(const FString& Parameters)
 	TestEqual(TEXT("The light is not part of what the surface shows"),
 		UUnrealCanvasHolePunchBinding::MakeSignature(Lit), UUnrealCanvasHolePunchBinding::MakeSignature(Unlit));
 
+	TestEqual(TEXT("The page's light is announced as it arrives, for a viewport the editor throttles"), LightChanges, 1);
+	Binding->SetRect(LitRect);
+	TestEqual(TEXT("The same light again is no change"), LightChanges, 1);
+
 	Binding->SetRect(HalfLitRect);
 	TestFalse(TEXT("A light without its pitch is none"), Binding->GetLatest().Light.IsSet());
+	TestEqual(TEXT("And its going is announced"), LightChanges, 2);
+	Binding->OnLightChanged.Remove(LightChangedHandle);
 	return true;
 }
 
@@ -184,7 +193,6 @@ bool FUnrealCanvasPunchPageLightScene::RunTest(const FString& Parameters)
 	Scene.SetKeyLight({});
 	TestTrue(TEXT("With no key light, the profile's light as it is now, set in another asset editor"), SameDirection(Scene.GetLightDirection(), EditedDirection));
 	TestEqual(TEXT("At its intensity"), Scene.DirectionalLight->Intensity, Profile->DirectionalLightIntensity);
-	TestEqual(TEXT("Which the Lighting menu resets to"), Scene.GetProfileKeyLight().Intensity, Profile->DirectionalLightIntensity);
 	Profile->DirectionalLightRotation = SavedDirection;
 	Settings->OnAssetViewerSettingsChanged().Broadcast(DirectionProperty);
 	Scene.SetKeyLight(Key);

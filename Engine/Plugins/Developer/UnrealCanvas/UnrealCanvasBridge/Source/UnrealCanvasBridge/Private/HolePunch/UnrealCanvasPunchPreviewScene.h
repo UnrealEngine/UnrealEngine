@@ -26,12 +26,6 @@ public:
 	 *  as the page's light says whatever the profile says, else as the profile says. */
 	void SetFloor(const TOptional<FUnrealCanvasPunchLight>& PageLight, bool bSplat);
 
-	/** The profile's key light, which the scene shows with no other set. */
-	FUnrealCanvasPunchKeyLight GetProfileKeyLight() const;
-
-	/** The key light the scene shows: a set one, else its own, where the profile or the editor's light rotation put it. */
-	FUnrealCanvasPunchKeyLight GetShownKeyLight() const;
-
 	virtual void Tick(float DeltaTime) override;
 
 private:

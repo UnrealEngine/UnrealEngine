@@ -15,8 +15,8 @@
 class FJsonObject;
 class SWidget;
 
-/** A key light in place of the asset viewer profile's, as the Lighting menu sets it: its intensity, and its yaw and
- *  pitch in degrees, a rotator's, the way the light shines. */
+/** A key light in place of the asset viewer profile's, as the page's Lighting controls set it: its intensity, and its
+ *  yaw and pitch in degrees, a rotator's, the way the light shines. */
 struct FUnrealCanvasPunchKeyLight
 {
 	float Intensity = 0.0f;
@@ -40,7 +40,7 @@ struct FUnrealCanvasPunchLight
 		return Key == Other.Key && bFloor == Other.bFloor;
 	}
 
-	/** Obj's `light` ({"intensity","yaw","pitch","floor"?}), its numbers clamped to the Lighting menu's ranges: all
+	/** Obj's `light` ({"intensity","yaw","pitch","floor"?}), its numbers clamped to the Lighting controls' ranges: all
 	 *  three numbers or none. */
 	static TOptional<FUnrealCanvasPunchLight> Parse(const FJsonObject& Obj);
 };
@@ -441,6 +441,11 @@ public:
 	 *  ticks, and revealing requires content-ready — without this push path,
 	 *  hidden + not-ready deadlocks until something forces the widget shown. */
 	FSimpleMulticastDelegate OnContentChanged;
+
+	/** Fires (game thread, from SetRect) when the primary rect's light changes. The editor ticks a viewport while it
+	 *  throttles, as while a mouse button is held on the page's Lighting slider, only once it is invalidated, so the
+	 *  viewport client applies the light here. */
+	FSimpleMulticastDelegate OnLightChanged;
 
 	/** Fires (game thread, from Focus) when the web asks to reframe. */
 	FSimpleMulticastDelegate OnFocusRequested;
