@@ -72,15 +72,25 @@ const TSubclassOf<UVerseTagBase>& FVerseTagTypeInfo::GetInternalType() const
 	return InternalTag;
 }
 
+namespace
+{
+	// A reinstanced or deprecated tag class can have no CDO, which TSubclassOf::GetDefaultObject asserts on.
+	const UVerseTagBase* GetTagDefaultObjectSafe(const TSubclassOf<UVerseTagBase>& TagClass)
+	{
+		const UClass* Class = TagClass.Get();
+		return Class ? Cast<UVerseTagBase>(Class->GetDefaultObject(/*bCreateIfNeeded*/ false)) : nullptr;
+	}
+}
+
 FName FVerseTagTypeInfo::GetSanitizedFullName() const
 {
-	const UVerseTagBase* CDO = InternalTag.GetDefaultObject();
+	const UVerseTagBase* CDO = GetTagDefaultObjectSafe(InternalTag);
 	return CDO ? CDO->GetSanitizedFullName() : NAME_None;
 }
 
 FName FVerseTagTypeInfo::GetSanitizedLeafNodeName() const
 {
-	const UVerseTagBase* CDO = InternalTag.GetDefaultObject();
+	const UVerseTagBase* CDO = GetTagDefaultObjectSafe(InternalTag);
 	return CDO ? CDO->GetSanitizedLeafNodeName() : NAME_None;
 }
 
