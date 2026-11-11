@@ -75,7 +75,8 @@ bool FPCGCreateVerseEntityElement::ExecuteInternal(FPCGContext* Context) const
 	}
 
 	// @todo_pcg: get default root actor if needed
-	verse::entity* LevelEntity = ALevelEntity::GetOrCreateLevelEntityActor(Level)->GetLevelEntity();
+	TNotNull<ALevelEntity*> LevelEntityActor = ALevelEntity::GetOrCreateLevelEntityActor(Level);
+	verse::entity* LevelEntity = LevelEntityActor->GetLevelEntity();
 	verse::entity* ExecutionTargetEntity = Context->GetTypedExecutionTarget<verse::entity>();
 	verse::entity* RootEntity = Cast<verse::entity>(Settings->RootEntity.Get());
 	verse::entity* TargetEntity = RootEntity ? RootEntity : ExecutionTargetEntity ? ExecutionTargetEntity : LevelEntity;
@@ -126,7 +127,16 @@ bool FPCGCreateVerseEntityElement::ExecuteInternal(FPCGContext* Context) const
 		}
 		check(TransformComponent);
 
-		UE::SceneGraphAPI::AddEntity(TargetEntity, Entity);
+		// The level entity actor is spawned transient and only becomes save-able through this path.
+		if (TargetEntity == LevelEntity)
+		{
+			LevelEntityActor->AddEntity(Entity);
+		}
+		else
+		{
+			UE::SceneGraphAPI::AddEntity(TargetEntity, Entity);
+		}
+
 		UE::SceneGraphAPI::SetGlobalTransformOnComponent(TransformComponent, Transform);
 	}
 

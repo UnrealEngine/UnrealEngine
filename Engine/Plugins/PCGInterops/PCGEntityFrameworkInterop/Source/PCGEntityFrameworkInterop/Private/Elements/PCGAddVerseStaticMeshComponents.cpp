@@ -15,7 +15,6 @@
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
-#include "LevelEntity.h"
 #include "TransformEntityComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -89,26 +88,28 @@ bool FPCGAddVerseStaticMeshComponentElement::ExecuteInternal(FPCGContext* Contex
 		return true;
 	}
 
-	// Shim to get level
 	UWorld* World = Context->ExecutionSource->GetExecutionState().GetWorld();
-	ULevel* Level = World ? World->GetCurrentLevel() : nullptr;
 	UObject* ExecutionSourceObject = Context->ExecutionSource.GetWeakObjectPtr().Get();
 	
 	FPCGEntityChangeOriginScope ChangeOrigin(ExecutionSourceObject);
 
-	if (!Level || !ExecutionSourceObject)
+	if (!World || !ExecutionSourceObject)
 	{
 		return true;
 	}
 
-	UE::SceneGraphAPI::FBatchOperationScope BatchOperationScope(World);
-
-	// @todo_pcg: get default root actor if needed
-	verse::entity* LevelEntity = ALevelEntity::GetOrCreateLevelEntityActor(Level)->GetLevelEntity();
 	verse::entity* ExecutionTargetEntity = Context->GetTypedExecutionTarget<verse::entity>();
 	verse::entity* RootEntity = Cast<verse::entity>(Settings->RootEntity.Get());
-	verse::entity* TargetEntity = RootEntity ? RootEntity : ExecutionTargetEntity ? ExecutionTargetEntity : LevelEntity;
-	check(TargetEntity);
+	verse::entity* TargetEntity = RootEntity ? RootEntity : ExecutionTargetEntity;
+
+	// Never parent directly to the level entity: with One File Per Entity, each direct child becomes its own package.
+	if (!TargetEntity || TargetEntity->IsRootEntity())
+	{
+		PCGLog::LogErrorOnGraph(NSLOCTEXT("PCGAddVerseStaticMeshComponent", "MissingTargetEntity", "A target entity is required: override Root Entity with an entity reference (e.g. from a Create Target Entity node). Entities cannot be added directly to the level entity."), Context);
+		return true;
+	}
+
+	UE::SceneGraphAPI::FBatchOperationScope BatchOperationScope(World);
 
 	TArray<FSoftObjectPath> StaticMeshPaths;
 	TMap<FSoftObjectPath, TSubclassOf<verse::mesh_component>> StaticMeshes;
