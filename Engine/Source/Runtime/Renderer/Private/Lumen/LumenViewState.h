@@ -334,7 +334,7 @@ class FLumenWorldCacheState
 {
 public:
 	TRefCountPtr<FRDGPooledBuffer> HashKeys;
-	TRefCountPtr<FRDGPooledBuffer> Header;
+	TRefCountPtr<FRDGPooledBuffer> EntryState;
 	TRefCountPtr<FRDGPooledBuffer> Lighting;
 	TRefCountPtr<FRDGPooledBuffer> Accumulation;
 

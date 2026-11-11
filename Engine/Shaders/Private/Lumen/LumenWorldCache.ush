@@ -7,7 +7,7 @@
 #include "../Quantization.ush"
 #include "../RandomPCG.ush"
 
-#define LUMEN_WORLD_CACHE_MAX_FRAMES_SINCE_USED		0xFFu
+#define LUMEN_WORLD_CACHE_MAX_FRAMES_UNUSED			0xFFu
 #define LUMEN_WORLD_CACHE_ACCUMULATION_SCALE		1000.0
 
 // Debug stats written by LumenWorldCacheUpdateCS and printed by LumenWorldCacheDebugStatsCS
@@ -18,7 +18,7 @@
 #define LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_SAMPLES	4
 
 #if LUMEN_WORLD_CACHE_RW
-RWBuffer<uint> RWLumenWorldCacheHeader;
+RWBuffer<uint> RWLumenWorldCacheEntryState;
 RWStructuredBuffer<uint4> RWLumenWorldCacheAccumulation;
 #endif
 
@@ -61,26 +61,26 @@ float3 GetWorldCacheCellMinTranslatedWorldPosition(FWorldCacheHashKey Key)
 	return GetWorldCacheCellSnappedCameraRelativePosition(CellCoord, Key.ClipmapIndex) + LumenWorldCacheSnappedCameraTranslatedWorldPosition - LUMEN_WORLD_CACHE_POSITION_BIAS;
 }
 
-struct FWorldCacheHeader
+struct FWorldCacheEntryState
 {
-	uint FramesSinceUsed;
+	uint NumFramesUnused;
 	uint NumFramesAccumulated;
 };
 
-FWorldCacheHeader UnpackWorldCacheHeader(uint PackedHeader)
+FWorldCacheEntryState UnpackWorldCacheEntryState(uint PackedEntryState)
 {
-	FWorldCacheHeader Header;
-	Header.FramesSinceUsed = BitFieldExtractU32(PackedHeader, 8, 0);
-	Header.NumFramesAccumulated = BitFieldExtractU32(PackedHeader, 8, 8);
-	return Header;
+	FWorldCacheEntryState EntryState;
+	EntryState.NumFramesUnused = BitFieldExtractU32(PackedEntryState, 8, 0);
+	EntryState.NumFramesAccumulated = BitFieldExtractU32(PackedEntryState, 8, 8);
+	return EntryState;
 }
 
-uint PackWorldCacheHeader(FWorldCacheHeader Header)
+uint PackWorldCacheEntryState(FWorldCacheEntryState EntryState)
 {
-	uint PackedHeader = 0;
-	BitFieldSetU32(PackedHeader, Header.FramesSinceUsed, 8, 0);
-	BitFieldSetU32(PackedHeader, Header.NumFramesAccumulated, 8, 8);
-	return PackedHeader;
+	uint PackedEntryState = 0;
+	BitFieldSetU32(PackedEntryState, EntryState.NumFramesUnused, 8, 0);
+	BitFieldSetU32(PackedEntryState, EntryState.NumFramesAccumulated, 8, 8);
+	return PackedEntryState;
 }
 
 float3 PackWorldCacheLighting(float3 Lighting, float RandomScalar)
@@ -90,9 +90,9 @@ float3 PackWorldCacheLighting(float3 Lighting, float RandomScalar)
 
 #if LUMEN_WORLD_CACHE_RW
 
-FWorldCacheHeader LoadWorldCacheHeader(uint EntryIndex)
+FWorldCacheEntryState LoadWorldCacheEntryState(uint EntryIndex)
 {
-	return UnpackWorldCacheHeader(RWLumenWorldCacheHeader[EntryIndex]);
+	return UnpackWorldCacheEntryState(RWLumenWorldCacheEntryState[EntryIndex]);
 }
 
 void AccumulateWorldCacheLighting(uint EntryIndex, float3 Lighting, uint Weight)
@@ -153,34 +153,34 @@ uint FindOrInsertWorldCacheEntry(float3 TranslatedWorldPosition, float3 WorldNor
 	const uint HashKey = GetWorldCacheHashKey(TranslatedWorldPosition, WorldNormal);
 
 	bool bCollision;
-	uint HashTableIndex = FindWorldCacheEntry(HashKey, bCollision);
+	uint EntryIndex = FindWorldCacheEntry(HashKey, bCollision);
 
-	if (HashTableIndex == LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX)
+	if (EntryIndex == LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX)
 	{
-		HashTableIndex = GetWorldCacheEntryHashTableIndex(HashKey);
+		EntryIndex = GetWorldCacheEntryIndexFromHashKey(HashKey);
 
 		bool bKeyFound = false;
 		for (uint LinearProbingStep = 0; LinearProbingStep < LUMEN_WORLD_CACHE_MAX_LINEAR_PROBING_STEPS; ++LinearProbingStep)
 		{
-			uint PrevHashKey = LUMEN_WORLD_CACHE_INVALID_HASH_KEY;
-			InterlockedCompareExchange(RWLumenWorldCacheHashKeys[HashTableIndex], LUMEN_WORLD_CACHE_INVALID_HASH_KEY, HashKey, PrevHashKey);
+			uint OriginalHashKey = LUMEN_WORLD_CACHE_INVALID_HASH_KEY;
+			InterlockedCompareExchange(RWLumenWorldCacheHashKeys[EntryIndex], LUMEN_WORLD_CACHE_INVALID_HASH_KEY, HashKey, OriginalHashKey);
 
-			if (PrevHashKey == LUMEN_WORLD_CACHE_INVALID_HASH_KEY || PrevHashKey == HashKey)
+			if (OriginalHashKey == LUMEN_WORLD_CACHE_INVALID_HASH_KEY || OriginalHashKey == HashKey)
 			{
 				bKeyFound = true;
 				break;
 			}
 
-			HashTableIndex = WrapWorldCacheEntryHashTableIndex(HashTableIndex + 1);
+			EntryIndex = WrapWorldCacheEntryIndex(EntryIndex + 1);
 		}
 
 		if (!bKeyFound)
 		{
-			HashTableIndex = LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX;
+			EntryIndex = LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX;
 		}
 	}
 
-	return HashTableIndex;
+	return EntryIndex;
 }
 
 #endif // LUMEN_WORLD_CACHE_RW

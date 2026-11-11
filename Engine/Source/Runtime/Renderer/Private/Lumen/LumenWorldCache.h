@@ -40,7 +40,7 @@ public:
 	const FViewInfo* View = nullptr;
 
 	FRDGBufferRef HashKeys = nullptr;
-	FRDGBufferRef Header = nullptr;
+	FRDGBufferRef EntryState = nullptr;
 	FRDGBufferRef Lighting = nullptr;
 	FRDGBufferRef Accumulation = nullptr;
 

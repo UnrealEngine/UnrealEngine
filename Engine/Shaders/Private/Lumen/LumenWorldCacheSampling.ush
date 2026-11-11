@@ -60,24 +60,24 @@ uint3 GetWorldCacheCellCoord(float3 SnappedCameraRelativePosition, uint ClipmapI
 	return MinClipmapCellCoord >> (ClipmapIndex - LUMEN_WORLD_CACHE_KEY_MIN_CLIPMAP);
 }
 
-uint WorldCacheDirToCubeFaceIndex(float3 Dir)
+uint GetWorldCacheFaceIndex(float3 WorldNormal)
 {
-	const float3 AbsDir = abs(Dir);
-	const float MaxDir = max3(AbsDir.x, AbsDir.y, AbsDir.z);
+	const float3 AbsWorldNormal = abs(WorldNormal);
+	const float MaxAbsComponent = max3(AbsWorldNormal.x, AbsWorldNormal.y, AbsWorldNormal.z);
 
 	uint FaceIndex = 0;
 
-	if (AbsDir.x == MaxDir)
+	if (AbsWorldNormal.x == MaxAbsComponent)
 	{
-		FaceIndex = Dir.x > 0 ? 0 : 1;
+		FaceIndex = WorldNormal.x > 0 ? 0 : 1;
 	}
-	else if (AbsDir.y == MaxDir)
+	else if (AbsWorldNormal.y == MaxAbsComponent)
 	{
-		FaceIndex = Dir.y > 0 ? 2 : 3;
+		FaceIndex = WorldNormal.y > 0 ? 2 : 3;
 	}
 	else
 	{
-		FaceIndex = Dir.z > 0 ? 4 : 5;
+		FaceIndex = WorldNormal.z > 0 ? 4 : 5;
 	}
 
 	return FaceIndex;
@@ -101,7 +101,7 @@ uint PackWorldCacheHashKey(FWorldCacheHashKey Key)
 	return HashKey;
 }
 
-uint GetWorldCacheEntryHashKey(float3 CacheRelativePosition, float3 SnappedCameraRelativePosition, uint FaceIndex)
+uint GetWorldCacheHashKeyFromRelativePosition(float3 CacheRelativePosition, float3 SnappedCameraRelativePosition, uint FaceIndex)
 {
 	FWorldCacheHashKey Key;
 	Key.ClipmapIndex = GetWorldCacheClipmapIndex(CacheRelativePosition);
@@ -117,17 +117,17 @@ uint GetWorldCacheHashKey(float3 TranslatedWorldPosition, float3 WorldNormal)
 	const float3 CacheRelativePosition = TranslatedWorldPosition + LumenWorldCacheTranslatedWorldToCacheOffset;
 	const float3 SnappedCameraRelativePosition = TranslatedWorldPosition - LumenWorldCacheSnappedCameraTranslatedWorldPosition;
 
-	return GetWorldCacheEntryHashKey(CacheRelativePosition, SnappedCameraRelativePosition, WorldCacheDirToCubeFaceIndex(WorldNormal));
+	return GetWorldCacheHashKeyFromRelativePosition(CacheRelativePosition, SnappedCameraRelativePosition, GetWorldCacheFaceIndex(WorldNormal));
 }
 
-uint GetWorldCacheEntryHashTableIndex(uint HashKey)
+uint GetWorldCacheEntryIndexFromHashKey(uint HashKey)
 {
 	return XXHash32(HashKey) >> LumenWorldCacheHashToIndexShift;
 }
 
-uint WrapWorldCacheEntryHashTableIndex(uint HashTableIndex)
+uint WrapWorldCacheEntryIndex(uint EntryIndex)
 {
-	return HashTableIndex < LumenWorldCacheMaxEntries ? HashTableIndex : 0;
+	return EntryIndex < LumenWorldCacheMaxEntries ? EntryIndex : 0;
 }
 
 uint LoadWorldCacheEntryHashKey(uint EntryIndex)
@@ -155,14 +155,14 @@ float3 LoadWorldCacheLighting(uint EntryIndex)
 
 uint FindWorldCacheEntry(uint HashKey, out bool bOutCollision)
 {
-	uint HashTableIndex = GetWorldCacheEntryHashTableIndex(HashKey);
+	uint EntryIndex = GetWorldCacheEntryIndexFromHashKey(HashKey);
 
 	bool bKeyFound = false;
 
 	bOutCollision = true;
 	for (uint LinearProbingStep = 0; LinearProbingStep < LUMEN_WORLD_CACHE_MAX_LINEAR_PROBING_STEPS; ++LinearProbingStep)
 	{
-		const uint KeyLookup = LoadWorldCacheEntryHashKey(HashTableIndex);
+		const uint KeyLookup = LoadWorldCacheEntryHashKey(EntryIndex);
 
 		if (KeyLookup == HashKey)
 		{
@@ -176,10 +176,10 @@ uint FindWorldCacheEntry(uint HashKey, out bool bOutCollision)
 			bOutCollision = false;
 		}
 
-		HashTableIndex = WrapWorldCacheEntryHashTableIndex(HashTableIndex + 1);
+		EntryIndex = WrapWorldCacheEntryIndex(EntryIndex + 1);
 	}
 
-	return bKeyFound ? HashTableIndex : LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX;
+	return bKeyFound ? EntryIndex : LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX;
 }
 
 struct FWorldCacheSample
@@ -200,7 +200,7 @@ FWorldCacheSample InitWorldCacheSample()
 	return Sample;
 }
 
-FWorldCacheSample SampleWorldCacheCell(float3 TranslatedWorldPosition, float3 WorldNormal)
+FWorldCacheSample SampleWorldCacheEntry(float3 TranslatedWorldPosition, float3 WorldNormal)
 {
 	FWorldCacheSample Sample = InitWorldCacheSample();
 
@@ -235,7 +235,7 @@ FWorldCacheSample SampleWorldCache(float3 TranslatedWorldPosition, float3 WorldN
 		const float3x3 TangentBasis = GetTangentBasis(WorldNormal);
 		const float3 JitteredTranslatedWorldPosition = TranslatedWorldPosition + (TangentBasis[0] * (Random.x - 0.5f) + TangentBasis[1] * (Random.y - 0.5f)) * CellSize;
 
-		const FWorldCacheSample JitteredSample = SampleWorldCacheCell(JitteredTranslatedWorldPosition, WorldNormal);
+		const FWorldCacheSample JitteredSample = SampleWorldCacheEntry(JitteredTranslatedWorldPosition, WorldNormal);
 		if (JitteredSample.bValid)
 		{
 			return JitteredSample;
@@ -243,5 +243,5 @@ FWorldCacheSample SampleWorldCache(float3 TranslatedWorldPosition, float3 WorldN
 	}
 #endif
 
-	return SampleWorldCacheCell(TranslatedWorldPosition, WorldNormal);
+	return SampleWorldCacheEntry(TranslatedWorldPosition, WorldNormal);
 }

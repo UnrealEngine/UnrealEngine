@@ -124,10 +124,10 @@ static TAutoConsoleVariable<float> CVarLumenWorldCacheMaxFramesAccumulated(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarLumenWorldCacheMaxFramesUnused(
-	TEXT("r.Lumen.WorldCache.MaxFramesUnused"),
+static TAutoConsoleVariable<int32> CVarLumenWorldCacheNumFramesToKeepUnusedEntries(
+	TEXT("r.Lumen.WorldCache.NumFramesToKeepUnusedEntries"),
 	64,
-	TEXT("Number of frames an entry can stay unmarked before it gets evicted."),
+	TEXT("Number of frames an entry can stay unused (without receiving any path samples) before it gets evicted."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -215,7 +215,7 @@ namespace LumenWorldCache
 			&& CVarLumenWorldCacheAsyncCompute.GetValueOnRenderThread();
 	}
 
-	static EPixelFormat GetHeaderFormat()
+	static EPixelFormat GetEntryStateFormat()
 	{
 		return PF_R16_UINT;
 	}
@@ -250,19 +250,19 @@ namespace LumenWorldCache
 
 		SetCommonParameters(ViewContext, OutParameters.CommonParameters);
 
-		const EPixelFormat LightingDataFormat = Lumen::GetLightingDataFormat();
+		const EPixelFormat LightingFormat = Lumen::GetLightingDataFormat();
 
 		if (ViewContext)
 		{
 			OutParameters.LumenWorldCacheHashKeys = GraphBuilder.CreateSRV(ViewContext->HashKeys);
-			OutParameters.LumenWorldCacheLighting = GraphBuilder.CreateSRV(ViewContext->Lighting, LightingDataFormat);
+			OutParameters.LumenWorldCacheLighting = GraphBuilder.CreateSRV(ViewContext->Lighting, LightingFormat);
 		}
 		else
 		{
-			FRDGBufferRef DummyLighting = GSystemTextures.GetDefaultBuffer(GraphBuilder, GPixelFormats[LightingDataFormat].BlockBytes);
+			FRDGBufferRef DummyLighting = GSystemTextures.GetDefaultBuffer(GraphBuilder, GPixelFormats[LightingFormat].BlockBytes);
 
 			OutParameters.LumenWorldCacheHashKeys = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32)));
-			OutParameters.LumenWorldCacheLighting = GraphBuilder.CreateSRV(DummyLighting, LightingDataFormat);
+			OutParameters.LumenWorldCacheLighting = GraphBuilder.CreateSRV(DummyLighting, LightingFormat);
 		}
 	}
 }
@@ -270,7 +270,7 @@ namespace LumenWorldCache
 void FLumenWorldCacheState::SafeRelease()
 {
 	HashKeys.SafeRelease();
-	Header.SafeRelease();
+	EntryState.SafeRelease();
 	Lighting.SafeRelease();
 	Accumulation.SafeRelease();
 
@@ -281,7 +281,7 @@ void FLumenWorldCacheState::SafeRelease()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FLumenWorldCacheUpdateParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWLumenWorldCacheHashKeys)
-	SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWLumenWorldCacheHeader)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWLumenWorldCacheEntryState)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<float3>, RWLumenWorldCacheLighting)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint4>, RWLumenWorldCacheAccumulation)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint4>, RWPathStateRay)
@@ -291,7 +291,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenWorldCacheUpdateParameters, )
 	SHADER_PARAMETER(float, LumenWorldCacheMaxRayIntensity)
 	SHADER_PARAMETER(uint32, PathDownsampleFactor)
 	SHADER_PARAMETER(FIntPoint, NumPathTiles)
-	SHADER_PARAMETER(float, LumenWorldCacheMaxTraceDistance)
+	SHADER_PARAMETER(float, MaxTraceDistance)
 	SHADER_PARAMETER(FVector2f, GBufferRayBias)
 	SHADER_PARAMETER(FVector2f, RayHitRayBias)
 	SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintUniformBuffer)
@@ -306,9 +306,9 @@ class FLumenWorldCacheUpdateCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWorldCacheUpdateParameters, UpdateParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWorldCacheCommonParameters, CommonParameters)
-		SHADER_PARAMETER(uint32, MaxFramesUnused)
-		SHADER_PARAMETER(float, LumenWorldCacheMaxFramesAccumulated)
-		SHADER_PARAMETER(FVector3f, LumenWorldCacheSnappedCameraRelativeHistoryCacheOrigin)
+		SHADER_PARAMETER(uint32, NumFramesToKeepUnusedEntries)
+		SHADER_PARAMETER(float, MaxFramesAccumulated)
+		SHADER_PARAMETER(FVector3f, SnappedCameraRelativeHistoryCacheOrigin)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWDebugStats)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -353,7 +353,7 @@ class FLumenWorldCacheDebugStatsCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWorldCacheCommonParameters, CommonParameters)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, DebugStats)
 		SHADER_PARAMETER(uint32, NumPaths)
-		SHADER_PARAMETER(uint32, LumenWorldCacheMaxBounces)
+		SHADER_PARAMETER(uint32, MaxBounces)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -402,7 +402,7 @@ class FLumenWorldCacheTracePaths : public FLumenHardwareRayTracingShaderBase
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenReflections::FCompositeParameters, ReflectionsCompositeParameters)
 		SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
 		SHADER_PARAMETER(uint32, BounceIndex)
-		SHADER_PARAMETER(uint32, LumenWorldCacheMaxBounces)
+		SHADER_PARAMETER(uint32, MaxBounces)
 		SHADER_PARAMETER(uint32, RussianRoulette)
 		SHADER_PARAMETER(uint32, TraceReflectionRays)
 		SHADER_PARAMETER(uint32, MaxLocalLightCandidateSamples)
@@ -528,8 +528,8 @@ static void InitLumenWorldCacheViewContext(FRDGBuilder& GraphBuilder, FViewInfo&
 	// Has to be pow2 as shader replaces modulo with a shift
 	const uint32 MaxEntriesLog2 = FMath::Clamp(CVarLumenWorldCacheMaxEntriesLog2.GetValueOnRenderThread(), 1, 28);
 	const uint32 MaxEntries = 1u << MaxEntriesLog2;
-	const EPixelFormat HeaderFormat = LumenWorldCache::GetHeaderFormat();
-	const EPixelFormat LightingDataFormat = Lumen::GetLightingDataFormat();
+	const EPixelFormat EntryStateFormat = LumenWorldCache::GetEntryStateFormat();
+	const EPixelFormat LightingFormat = Lumen::GetLightingDataFormat();
 
 	ViewContext.View = &View;
 	ViewContext.MaxEntries = MaxEntries;
@@ -563,15 +563,15 @@ static void InitLumenWorldCacheViewContext(FRDGBuilder& GraphBuilder, FViewInfo&
 		const FLumenWorldCacheState& WorldCacheState = View.ViewState->Lumen.WorldCache;
 
 		if (WorldCacheState.MaxEntries == MaxEntries
-			&& WorldCacheState.LightingFormat == LightingDataFormat
+			&& WorldCacheState.LightingFormat == LightingFormat
 			&& WorldCacheState.CellSize == ViewContext.CellSize
 			&& WorldCacheState.HashKeys
-			&& WorldCacheState.Header
+			&& WorldCacheState.EntryState
 			&& WorldCacheState.Lighting
 			&& WorldCacheState.Accumulation)
 		{
 			ViewContext.HashKeys = GraphBuilder.RegisterExternalBuffer(WorldCacheState.HashKeys);
-			ViewContext.Header = GraphBuilder.RegisterExternalBuffer(WorldCacheState.Header);
+			ViewContext.EntryState = GraphBuilder.RegisterExternalBuffer(WorldCacheState.EntryState);
 			ViewContext.Lighting = GraphBuilder.RegisterExternalBuffer(WorldCacheState.Lighting);
 			ViewContext.Accumulation = GraphBuilder.RegisterExternalBuffer(WorldCacheState.Accumulation);
 			ViewContext.HistoryCacheOrigin = WorldCacheState.CacheOrigin;
@@ -593,8 +593,8 @@ static void InitLumenWorldCacheViewContext(FRDGBuilder& GraphBuilder, FViewInfo&
 	if (!ViewContext.HashKeys)
 	{
 		ViewContext.HashKeys = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), MaxEntries), TEXT("Lumen.WorldCache.HashKeys"));
-		ViewContext.Header = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(GPixelFormats[HeaderFormat].BlockBytes, MaxEntries), TEXT("Lumen.WorldCache.Header"));
-		ViewContext.Lighting = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(GPixelFormats[LightingDataFormat].BlockBytes, MaxEntries), TEXT("Lumen.WorldCache.Lighting"));
+		ViewContext.EntryState = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(GPixelFormats[EntryStateFormat].BlockBytes, MaxEntries), TEXT("Lumen.WorldCache.EntryState"));
+		ViewContext.Lighting = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(GPixelFormats[LightingFormat].BlockBytes, MaxEntries), TEXT("Lumen.WorldCache.Lighting"));
 		ViewContext.Accumulation = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FUintVector4), MaxEntries), TEXT("Lumen.WorldCache.Accumulation"));
 		bClear = true;
 	}
@@ -602,8 +602,8 @@ static void InitLumenWorldCacheViewContext(FRDGBuilder& GraphBuilder, FViewInfo&
 	if (bClear)
 	{
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ViewContext.HashKeys), 0, ComputePassFlags);
-		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ViewContext.Header, HeaderFormat), 0, ComputePassFlags);
-		AddClearUAVFloatPass(GraphBuilder, GraphBuilder.CreateUAV(ViewContext.Lighting, LightingDataFormat), 0.0f, ComputePassFlags);
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ViewContext.EntryState, EntryStateFormat), 0, ComputePassFlags);
+		AddClearUAVFloatPass(GraphBuilder, GraphBuilder.CreateUAV(ViewContext.Lighting, LightingFormat), 0.0f, ComputePassFlags);
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ViewContext.Accumulation), 0, ComputePassFlags);
 
 		// Empty cache gets refilled for one frame before freezing again
@@ -621,12 +621,12 @@ static void InitLumenWorldCacheViewContext(FRDGBuilder& GraphBuilder, FViewInfo&
 		FLumenWorldCacheState& WorldCacheState = View.ViewState->Lumen.WorldCache;
 
 		GraphBuilder.QueueBufferExtraction(ViewContext.HashKeys, &WorldCacheState.HashKeys);
-		GraphBuilder.QueueBufferExtraction(ViewContext.Header, &WorldCacheState.Header);
+		GraphBuilder.QueueBufferExtraction(ViewContext.EntryState, &WorldCacheState.EntryState);
 		GraphBuilder.QueueBufferExtraction(ViewContext.Lighting, &WorldCacheState.Lighting);
 		GraphBuilder.QueueBufferExtraction(ViewContext.Accumulation, &WorldCacheState.Accumulation);
 
 		WorldCacheState.MaxEntries = MaxEntries;
-		WorldCacheState.LightingFormat = LightingDataFormat;
+		WorldCacheState.LightingFormat = LightingFormat;
 		WorldCacheState.CellSize = ViewContext.CellSize;
 		WorldCacheState.CacheOrigin = ViewContext.CacheOrigin;
 	}
@@ -695,7 +695,7 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 
 		FLumenWorldCacheUpdateParameters UpdateParameters;
 		UpdateParameters.RWLumenWorldCacheHashKeys = GraphBuilder.CreateUAV(ViewContext.HashKeys);
-		UpdateParameters.RWLumenWorldCacheHeader = GraphBuilder.CreateUAV(ViewContext.Header, LumenWorldCache::GetHeaderFormat());
+		UpdateParameters.RWLumenWorldCacheEntryState = GraphBuilder.CreateUAV(ViewContext.EntryState, LumenWorldCache::GetEntryStateFormat());
 		UpdateParameters.RWLumenWorldCacheLighting = GraphBuilder.CreateUAV(ViewContext.Lighting, Lumen::GetLightingDataFormat());
 		UpdateParameters.RWLumenWorldCacheAccumulation = GraphBuilder.CreateUAV(ViewContext.Accumulation);
 		UpdateParameters.RWPathStateRay = GraphBuilder.CreateUAV(PathStateRay);
@@ -705,7 +705,7 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 		UpdateParameters.LumenWorldCacheMaxRayIntensity = FMath::Max(CVarLumenWorldCacheMaxRayIntensity.GetValueOnRenderThread(), 0.0f);
 		UpdateParameters.PathDownsampleFactor = PathDownsampleFactor;
 		UpdateParameters.NumPathTiles = NumPathTiles;
-		UpdateParameters.LumenWorldCacheMaxTraceDistance = Lumen::GetMaxTraceDistance(View);
+		UpdateParameters.MaxTraceDistance = Lumen::GetMaxTraceDistance(View);
 		UpdateParameters.GBufferRayBias.X = CVarLumenWorldCacheGBufferRayBias.GetValueOnRenderThread();
 		UpdateParameters.GBufferRayBias.Y = CVarLumenWorldCacheGBufferRayNormalBias.GetValueOnRenderThread();
 		UpdateParameters.RayHitRayBias.X = CVarLumenWorldCacheRayHitRayBias.GetValueOnRenderThread();
@@ -732,7 +732,7 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 			PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 			PassParameters->UpdateParameters = UpdateParameters;
 			PassParameters->BounceIndex = BounceIndex;
-			PassParameters->LumenWorldCacheMaxBounces = MaxBounces;
+			PassParameters->MaxBounces = MaxBounces;
 			PassParameters->ReflectionsCompositeParameters = ReflectionsCompositeParameters;
 			PassParameters->BlueNoise = BlueNoiseUniformBuffer;
 			PassParameters->RussianRoulette = CVarLumenWorldCacheRussianRoulette.GetValueOnRenderThread() ? 1 : 0;
@@ -786,9 +786,9 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 			PassParameters->View = View.ViewUniformBuffer;
 			PassParameters->UpdateParameters = UpdateParameters;
 			LumenWorldCache::SetCommonParameters(&ViewContext, PassParameters->CommonParameters);
-			PassParameters->MaxFramesUnused = FMath::Clamp(CVarLumenWorldCacheMaxFramesUnused.GetValueOnRenderThread(), 1, 255);
-			PassParameters->LumenWorldCacheMaxFramesAccumulated = FMath::Clamp(CVarLumenWorldCacheMaxFramesAccumulated.GetValueOnRenderThread(), 1.0f, 255.0f);
-			PassParameters->LumenWorldCacheSnappedCameraRelativeHistoryCacheOrigin = FVector3f(ViewContext.HistoryCacheOrigin - ViewContext.SnappedCameraPosition);
+			PassParameters->NumFramesToKeepUnusedEntries = FMath::Clamp(CVarLumenWorldCacheNumFramesToKeepUnusedEntries.GetValueOnRenderThread(), 1, 255);
+			PassParameters->MaxFramesAccumulated = FMath::Clamp(CVarLumenWorldCacheMaxFramesAccumulated.GetValueOnRenderThread(), 1.0f, 255.0f);
+			PassParameters->SnappedCameraRelativeHistoryCacheOrigin = FVector3f(ViewContext.HistoryCacheOrigin - ViewContext.SnappedCameraPosition);
 			PassParameters->RWDebugStats = DebugStats ? GraphBuilder.CreateUAV(DebugStats) : nullptr;
 
 			FLumenWorldCacheUpdateCS::FPermutationDomain PermutationVector;
@@ -811,7 +811,7 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 			LumenWorldCache::SetCommonParameters(&ViewContext, PassParameters->CommonParameters);
 			PassParameters->DebugStats = GraphBuilder.CreateSRV(DebugStats);
 			PassParameters->NumPaths = NumPathTiles.X * NumPathTiles.Y;
-			PassParameters->LumenWorldCacheMaxBounces = MaxBounces;
+			PassParameters->MaxBounces = MaxBounces;
 
 			TShaderMapRef<FLumenWorldCacheDebugStatsCS> ComputeShader(View.ShaderMap);
 
