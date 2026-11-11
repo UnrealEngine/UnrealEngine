@@ -430,7 +430,7 @@ namespace UnrealBuildTool
 		/// <returns>The extension (without dot)</returns>
 		public virtual string GetExtraLinkFileExtension()
 		{
-			throw new NotSupportedException("This platform does not support merged modules.");
+			throw new NotSupportedException($"This platform does not support merged modules. ({GetType().Name})");
 		}
 
 		public virtual IEnumerable<string> GetExtraLinkFileAdditionalSymbols(UEBuildBinaryType binaryType)
