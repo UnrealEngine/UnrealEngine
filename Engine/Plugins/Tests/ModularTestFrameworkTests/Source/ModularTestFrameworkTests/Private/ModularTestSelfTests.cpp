@@ -6507,6 +6507,40 @@ void UMTFInitReadiness_ClientConnectRetryDecisionTable::RunTest_Implementation(U
 	TEST_ASSERT_EQUAL_INT(TEXT("suppressed timeouts keep redispatching past exhaustion"), static_cast<int32>(DecideClientConnectRetry(ExhaustedSuppressed)), static_cast<int32>(EMTFClientConnectRetry::Redispatch));
 }
 
+void UMTFInitReadiness_InitConnectDecisionTable::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	using namespace UE::MTF::E2E;
+
+	TEST_ASSERT_FALSE(TEXT("default unknown inputs wait"), CanCompleteInitConnect(FMTFInitConnectInputs()));
+
+	FMTFInitConnectInputs FrameworkWithAddress;
+	FrameworkWithAddress.bFrameworkDrivesConnect = true;
+	FrameworkWithAddress.bHasServerListenAddress = true;
+	TEST_ASSERT_TRUE(TEXT("framework connect with a listen address proceeds"), CanCompleteInitConnect(FrameworkWithAddress));
+
+	FMTFInitConnectInputs FrameworkExternalNoAddress;
+	FrameworkExternalNoAddress.bFrameworkDrivesConnect = true;
+	FrameworkExternalNoAddress.bServerSessionExternal = true;
+	FrameworkExternalNoAddress.bHasServerListenAddress = false;
+	TEST_ASSERT_FALSE(TEXT("framework connect waits for the address even on an external server"), CanCompleteInitConnect(FrameworkExternalNoAddress));
+
+	FMTFInitConnectInputs SuiteExternalNoAddress;
+	SuiteExternalNoAddress.bFrameworkDrivesConnect = false;
+	SuiteExternalNoAddress.bServerSessionExternal = true;
+	SuiteExternalNoAddress.bHasServerListenAddress = false;
+	TEST_ASSERT_TRUE(TEXT("suite-driven connect into an external server does not wait for the address"), CanCompleteInitConnect(SuiteExternalNoAddress));
+
+	FMTFInitConnectInputs SuiteLocalNoAddress;
+	SuiteLocalNoAddress.bFrameworkDrivesConnect = false;
+	SuiteLocalNoAddress.bServerSessionExternal = false;
+	SuiteLocalNoAddress.bHasServerListenAddress = false;
+	TEST_ASSERT_FALSE(TEXT("suite-driven connect into a framework-owned server still waits for the address"), CanCompleteInitConnect(SuiteLocalNoAddress));
+
+	FMTFInitConnectInputs SuiteLocalWithAddress = SuiteLocalNoAddress;
+	SuiteLocalWithAddress.bHasServerListenAddress = true;
+	TEST_ASSERT_TRUE(TEXT("suite-driven connect into a framework-owned server proceeds once the address is known"), CanCompleteInitConnect(SuiteLocalWithAddress));
+}
+
 void UMTFInitReadiness_ClaimedSlotRecycleScope::RunTest_Implementation(UModularTestSuite* Suite)
 {
 #if !UE_BUILD_SHIPPING

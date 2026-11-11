@@ -46,6 +46,11 @@ namespace UE::MTF::E2E
 		return Inputs.bWireReportsConfigured && !Inputs.bClaimedSlotRecycling;
 	}
 
+	bool CanCompleteInitConnect(const FMTFInitConnectInputs& Inputs)
+	{
+		return Inputs.bHasServerListenAddress || (!Inputs.bFrameworkDrivesConnect && Inputs.bServerSessionExternal);
+	}
+
 	EMTFClientConnectRetry DecideClientConnectRetry(const FMTFClientConnectRetryInputs& Inputs)
 	{
 		if (!Inputs.bFrameworkDrivesConnect || !Inputs.bConnectDispatched || Inputs.bClientEverConnected)
@@ -892,8 +897,15 @@ void FMTFMultiProcessBackend::AdvanceInit()
 		// Defer ConnectToServer until handshake settles - client doing TryFindTypeSlow on the bus thread mid-Browse races UClass lookups.
 		if (bHandshakeAttempted && !bConnectToServerSent)
 		{
+			const UE2EModularTestSuite* E2ESuite = OwningEnv.IsValid() ? Cast<UE2EModularTestSuite>(OwningEnv->GetOuter()) : nullptr;
+			const bool bFrameworkConnects = E2ESuite == nullptr || E2ESuite->ShouldFrameworkConnectClient();
+
 			FString ServerListenAddress;
-			if (ActiveSession->TryGetWorkerListenAddress(UE::MTF::E2E::NAME_Server, ServerListenAddress))
+			UE::MTF::E2E::FMTFInitConnectInputs ConnectInputs;
+			ConnectInputs.bFrameworkDrivesConnect = bFrameworkConnects;
+			ConnectInputs.bServerSessionExternal = IsServerSessionExternal();
+			ConnectInputs.bHasServerListenAddress = ActiveSession->TryGetWorkerListenAddress(UE::MTF::E2E::NAME_Server, ServerListenAddress);
+			if (UE::MTF::E2E::CanCompleteInitConnect(ConnectInputs))
 			{
 				FString ClientURL = ServerListenAddress;
 				// ?TimeoutScale= was a dead engine option (nothing parsed it) and is gone; a merely scaled run keeps its real net-connection timeout, only true suppression disables it.
@@ -901,9 +913,6 @@ void FMTFMultiProcessBackend::AdvanceInit()
 				{
 					ClientURL += TEXT("?NoTimeouts");
 				}
-
-				const UE2EModularTestSuite* E2ESuite = OwningEnv.IsValid() ? Cast<UE2EModularTestSuite>(OwningEnv->GetOuter()) : nullptr;
-				const bool bFrameworkConnects = E2ESuite == nullptr || E2ESuite->ShouldFrameworkConnectClient();
 
 				if (!bFrameworkConnects)
 				{

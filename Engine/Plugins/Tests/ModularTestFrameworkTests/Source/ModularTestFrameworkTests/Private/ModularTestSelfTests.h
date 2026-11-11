@@ -1028,6 +1028,15 @@ public:
 };
 
 UCLASS()
+class UMTFInitReadiness_InitConnectDecisionTable : public UModularTest
+{
+	GENERATED_BODY()
+
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
 class UMTFInitReadiness_ClaimedSlotRecycleScope : public UModularTest
 {
 	GENERATED_BODY()

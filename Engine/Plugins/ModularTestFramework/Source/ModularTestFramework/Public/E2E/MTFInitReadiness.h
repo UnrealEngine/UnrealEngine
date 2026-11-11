@@ -44,4 +44,15 @@ namespace UE::MTF::E2E
 
 	// Decides whether a client that has not reported its first connection gets another ConnectToServer. Fail means exhaustion against a settled, addressable server, which is a dead client rather than a slow one.
 	MODULARTESTFRAMEWORK_API EMTFClientConnectRetry DecideClientConnectRetry(const FMTFClientConnectRetryInputs& Inputs);
+
+	// Value-shaped snapshot of what init's initial connect step waits on. Defaults read as framework-driven with no address yet, which waits.
+	struct FMTFInitConnectInputs
+	{
+		bool bFrameworkDrivesConnect = true;
+		bool bServerSessionExternal = false;
+		bool bHasServerListenAddress = false;
+	};
+
+	// True when init may treat the initial connect as handled. The framework's own connect needs the server's listen address. A suite that drives its own connect into an external server session skips the wait, because that server may only advertise an address once the suite's own join assigns it a match.
+	MODULARTESTFRAMEWORK_API bool CanCompleteInitConnect(const FMTFInitConnectInputs& Inputs);
 }
