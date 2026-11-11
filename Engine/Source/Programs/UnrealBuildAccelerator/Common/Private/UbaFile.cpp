@@ -1549,18 +1549,19 @@ namespace uba
 		if (lastError != ERROR_PATH_NOT_FOUND)
 			return logger.Error(TC("Failed to create directory %s (%s)"), dir, LastErrorToText(lastError).data);
 
-		tchar temp[512];
 		const tchar* lastSep = nullptr;
 		for (const tchar* p = dir; *p; ++p)
 			if (*p == PathSeparator || *p == NonPathSeparator)
 				lastSep = p;
 		UBA_ASSERT(lastSep);
 		u64 pos = u64(lastSep - dir);
-		memcpy(temp, dir, pos * sizeof(tchar));
-		temp[pos] = 0;
-		if (pos == 2 && temp[1] == ':')
+		if (pos == 2 && dir[1] == ':')
 			return false;
-		if (!CreateDirectory(logger, temp))
+		tchar separator = key[pos];
+		key[pos] = 0;
+		bool parentCreated = CreateDirectory(logger, dir);
+		key[pos] = separator;
+		if (!parentCreated)
 			return false;
 		if (uba::CreateDirectoryW(dir))
 		{

@@ -518,6 +518,56 @@ namespace uba
 	}
 	#endif
 
+	UBA_TEST(Basic, DirectoryCache)
+	{
+		if (IsWindows && testRootDir.StartsWith(TCV("\\\\")))
+		{
+			logger.Info(TC("Skipping long directory paths on a UNC test root"));
+			return true;
+		}
+		for (u32 parentLength : {128u, 511u, 512u, 513u, 768u})
+		{
+			StringBuffer<MaxPath> path(testRootDir);
+			path.Append(TCV("parents")).AppendValue(parentLength);
+			if (path.count >= parentLength)
+				continue;
+			while (path.count < parentLength)
+			{
+				if (path.count + 1 < parentLength)
+					path.Append(PathSeparator);
+				for (u32 i = 0; i < 32 && path.count < parentLength; ++i)
+					path.Append('a');
+			}
+			CHECK_TRUE(path.count == parentLength && path.data[path.count - 1] != PathSeparator);
+			path.EnsureEndsWithSlash().Append(TCV("leaf"));
+			bool removed = true;
+			auto cleanup = MakeGuard([&]()
+				{
+					while (path.count > testRootDir.count)
+					{
+						removed &= RemoveDirectoryW(path.data);
+						path.Resize(TStrrchr(path.data, PathSeparator) - path.data);
+					}
+				});
+			DirectoryCache cache;
+			bool alreadyExists = true;
+			CHECK_TRUE(cache.CreateDirectory(logger, path.data, &alreadyExists));
+			u32 attributes = GetFileAttributesW(path.data);
+			CHECK_TRUE(!alreadyExists && attributes != INVALID_FILE_ATTRIBUTES && IsDirectory(attributes));
+			CHECK_TRUE(cache.CreateDirectory(logger, path.data, &alreadyExists));
+			CHECK_TRUE(alreadyExists);
+			path.EnsureEndsWithSlash();
+			CHECK_TRUE(DirectoryCache().CreateDirectory(logger, path.data, &alreadyExists));
+			CHECK_TRUE(alreadyExists);
+			CHECK_TRUE(cache.CreateDirectory(logger, path.Append(TCV("child")).Append(PathSeparator).Append(TCV("grandchild")).data));
+			attributes = GetFileAttributesW(path.data);
+			CHECK_TRUE(attributes != INVALID_FILE_ATTRIBUTES && IsDirectory(attributes));
+			cleanup.Execute();
+			CHECK_TRUE(removed);
+		}
+		return true;
+	}
+
 	UBA_TEST(Basic, Files)
 	{
 		StringBuffer<> testFileName(testRootDir);
