@@ -154,10 +154,25 @@ IStorageServerHttpClient::FResult FBuiltInHttpClient::RequestSync(
 		for (;;)
 		{
 			uint64 BytesRead = 0;
-			Socket->Recv(ReadResponseLineBuffer, 1024, BytesRead, ESocketReceiveFlags::Peek);
+			// A stream socket reports a closed connection as a failed receive of zero bytes, which a peek keeps
+			// returning, so without this check a peer that accepts and then closes leaves the caller spinning here.
+			if (!Socket->Recv(ReadResponseLineBuffer, sizeof(ReadResponseLineBuffer), BytesRead, ESocketReceiveFlags::Peek))
+			{
+				bRecvOk = false;
+				return FAnsiStringView();
+			}
 			FAnsiStringView ResponseView(reinterpret_cast<const ANSICHAR*>(ReadResponseLineBuffer), BytesRead);
 			int32 LineEndIndex = 0;
-			if (ResponseView.FindChar('\r', LineEndIndex) && BytesRead >= LineEndIndex + 2)
+			if (!ResponseView.FindChar('\r', LineEndIndex) || BytesRead < LineEndIndex + 2)
+			{
+				// A line that does not fit the peek buffer would never complete either.
+				if (BytesRead >= sizeof(ReadResponseLineBuffer))
+				{
+					bRecvOk = false;
+					return FAnsiStringView();
+				}
+			}
+			else
 			{
 				check(ResponseView[LineEndIndex + 1] == '\n');
 				if (!Socket->Recv(ReadResponseLineBuffer, LineEndIndex + 2, BytesRead, ESocketReceiveFlags::None))
@@ -198,6 +213,19 @@ IStorageServerHttpClient::FResult FBuiltInHttpClient::RequestSync(
 		{
 			ConnectionClose = true;
 		}
+	}
+
+	if (!bRecvOk)
+	{
+		SocketPool->ReleaseSocket(Socket, false);
+
+		UE_LOGF(LogStorageServerConnection, Display, "Receive from storage server failed (connection closed before a complete response): %.*hs %.*hs", Verb.Len(), Verb.GetData(), Url.Len(), Url.GetData());
+
+		return IStorageServerHttpClient::FResult{
+			.IoStatus       = TIoStatusOr<FIoBuffer>(FIoStatus(EIoErrorCode::ReadError)),
+			.ContentType    = EStorageServerContentType::Unknown,
+			.HttpStatusCode = 0
+		};
 	}
 
 	const bool bIsOk = StatusCode < 300; // we don't handle redirects here, so everything >=300 is considered an error
