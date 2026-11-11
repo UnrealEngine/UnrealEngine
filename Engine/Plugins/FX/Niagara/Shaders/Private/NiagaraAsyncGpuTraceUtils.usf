@@ -15,9 +15,9 @@ uint TraceCount;
 uint ResultsOffset;
 
 [numthreads(THREADGROUP_SIZE_X, 1, 1)]
-void NiagaraClearAsyncGpuTraceCS(uint GroupIndex : SV_GroupIndex)
+void NiagaraClearAsyncGpuTraceCS(uint DispatchThreadId : SV_DispatchThreadID)
 {
-	if (GroupIndex >= TraceCount)
+	if (DispatchThreadId >= TraceCount)
 	{
 		return;
 	}
@@ -25,5 +25,5 @@ void NiagaraClearAsyncGpuTraceCS(uint GroupIndex : SV_GroupIndex)
 	FNiagaraAsyncGpuTraceResult Result = (FNiagaraAsyncGpuTraceResult) 0;
 	Result.HitT = -1.0f;
 
-	Results[ResultsOffset + GroupIndex] = Result;
+	Results[ResultsOffset + DispatchThreadId] = Result;
 }

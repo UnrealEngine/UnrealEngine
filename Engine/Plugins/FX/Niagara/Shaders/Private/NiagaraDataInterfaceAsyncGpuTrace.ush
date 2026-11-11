@@ -61,7 +61,8 @@ void NDIAsyncGpuTrace_ReserveRayTraceIndex(uint MaxRayTraceCount, RWBuffer<uint>
 		}
 		else
 		{
-			InterlockedMax(RWRayTraceCounts[RayTraceCountsOffset + 0], MaxRayTraceCount);
+			// Our InterlockedAdd pushed the count past capacity; clamp it back so consumers never see more than MaxRayTraceCount.
+			InterlockedMin(RWRayTraceCounts[RayTraceCountsOffset + 0], MaxRayTraceCount);
 		}
 	}
 }

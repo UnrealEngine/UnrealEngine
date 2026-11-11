@@ -69,6 +69,7 @@ class FNiagaraRayMarchGlobalSdfCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, TracesOffset)
 		SHADER_PARAMETER(uint32, TraceCountsOffset)
 		SHADER_PARAMETER(uint32, ResultsOffset)
+		SHADER_PARAMETER(uint32, MaxTraceCount)
 		SHADER_PARAMETER(float, DistanceThreshold)
 		END_SHADER_PARAMETER_STRUCT()
 };
@@ -143,6 +144,7 @@ void FNiagaraAsyncGpuTraceProviderGsdf::IssueTraces(FRHICommandList& RHICmdList,
 	Params.TracesOffset = Request.TracesOffset;
 	Params.TraceCountsOffset = Request.TraceCountsOffset;
 	Params.ResultsOffset = Request.ResultsOffset;
+	Params.MaxTraceCount = Request.MaxTraceCount;
 	Params.DistanceThreshold = 1.0f;
 
 	SetComputePipelineState(RHICmdList, TraceShader.GetComputeShader());

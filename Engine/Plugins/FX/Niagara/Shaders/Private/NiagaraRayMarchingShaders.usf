@@ -19,31 +19,34 @@ RWStructuredBuffer<FNiagaraAsyncGpuTraceResult> Results;
 uint TracesOffset;
 uint TraceCountsOffset;
 uint ResultsOffset;
+uint MaxTraceCount;
 float DistanceThreshold;
 
 [numthreads(THREADGROUP_SIZE_X, 1, 1)]
-void NiagaraRayMarchGlobalSdfCS(uint GroupIndex : SV_GroupIndex)
+void NiagaraRayMarchGlobalSdfCS(uint TraceIndex : SV_DispatchThreadID)
 {
-	if (GroupIndex >= TraceCounts[TraceCountsOffset + 0])
+	// The GPU written count is not guaranteed to respect the allocation size, so clamp to it
+	if (TraceIndex >= min(TraceCounts[TraceCountsOffset + 0], MaxTraceCount))
 	{
 		return;
 	}
 
 	// read the offset request
-	FNiagaraAsyncGpuTrace Trace = Traces[TracesOffset + GroupIndex];
+	FNiagaraAsyncGpuTrace Trace = Traces[TracesOffset + TraceIndex];
 
 	FNiagaraAsyncGpuTraceResult Result = (FNiagaraAsyncGpuTraceResult) 0;
 	Result.WorldPosition = Trace.Origin;
 	Result.HitT = 0.0f;
 
-	float3 TranslatedWorldPosition = Result.WorldPosition + DFHackToFloat(PrimaryView.PreViewTranslation); // LWC_TODO
+	const float3 TranslatedOrigin = DFFastToTranslatedWorld(Trace.Origin, PrimaryView.PreViewTranslation);
+	float3 TranslatedWorldPosition = TranslatedOrigin;
 
 	int MarchCount = 0;
 	for (MarchCount = 0; MarchCount < MAX_MARCH_COUNT; ++MarchCount)
 	{
 		const float CurrentDistance = GetDistanceToNearestSurfaceGlobal(TranslatedWorldPosition);
 		Result.HitT += CurrentDistance;
-		TranslatedWorldPosition = Trace.Origin + Trace.Direction * min(Result.HitT, Trace.TFar);
+		TranslatedWorldPosition = TranslatedOrigin + Trace.Direction * min(Result.HitT, Trace.TFar);
 
 		if (CurrentDistance < DistanceThreshold)
 		{
@@ -69,8 +72,8 @@ void NiagaraRayMarchGlobalSdfCS(uint GroupIndex : SV_GroupIndex)
 		Result.WorldNormal = normalize(GetDistanceFieldGradientGlobal(TranslatedWorldPosition));
 	}
 
-	Result.WorldPosition = TranslatedWorldPosition - DFHackToFloat(PrimaryView.PreViewTranslation); // LWC_TODO
+	Result.WorldPosition = DFFastSubtractDemote(TranslatedWorldPosition, PrimaryView.PreViewTranslation);
 
 	// write the offset result
-	Results[ResultsOffset + GroupIndex] = Result;
+	Results[ResultsOffset + TraceIndex] = Result;
 }
