@@ -221,13 +221,14 @@ namespace uba
 		bool cancelled = m_traceView.finished && !errors && IsBuildCancelled();
 		if (total)
 			value.Appendf(TC("%u / %u"), done, total);
-		else
-			value.Append(TCV("? / ?"));
-		int countWidth = Min(int(context.GetTextSize(value).cx) + 20, Max(0, controlsLeft - 10));
+		// Without processes the box is empty but keeps the size of a short count so the fields to its right stay put
+		int countTextWidth = int(context.GetTextSize(total ? StringView(value.data, value.count) : TCV("0 / 0")).cx);
+		int countWidth = Min(countTextWidth + 20, Max(0, controlsLeft - 10));
 		RECT countRect{10, 4, 10 + countWidth, lineHeight - 5};
-		context.FillRect(countRect, errors ? m_summaryErrorBrush : cancelled ? m_summaryNeutralBrush : (total ? m_summaryHealthyBrush : m_traceButtonBrush));
+		context.FillRect(countRect, errors ? m_summaryErrorBrush : cancelled ? m_summaryNeutralBrush : m_summaryHealthyBrush);
 		context.SetTextColor(m_textColor);
-		context.TextInBar(20, countRect, value, &countRect);
+		if (total)
+			context.TextInBar(20, countRect, value, &countRect);
 		int fieldX = narrow ? 10 : countRect.right + 16;
 		int fieldTop = narrow ? lineHeight + 4 : 4;
 		int fieldBottom = narrow ? primaryHeight - 3 : lineHeight - 5;
