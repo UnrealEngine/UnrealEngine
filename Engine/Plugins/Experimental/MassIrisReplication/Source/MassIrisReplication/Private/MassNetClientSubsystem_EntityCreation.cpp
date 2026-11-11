@@ -10,7 +10,6 @@
 #include "Mass/EntityManager.h"
 #include "Mass/EntityUtils.h"
 #include "Mass/EntityView.h"
-#include "MassEntitySubsystem.h"
 #include "MassEntityTemplate.h"
 #include "MassNetProxy.h"
 #include "MassNetSimulationTagRegistry.h"
@@ -84,21 +83,14 @@ bool UMassNetClientSubsystem::TryBeginCreationPass(FClientEntityCreationPass& Ou
 		return false;
 	}
 
-	UMassEntitySubsystem* EntitySubsystem = World->GetSubsystem<UMassEntitySubsystem>();
-	if (EntitySubsystem == nullptr)
-	{
-		return false;
-	}
-
 	// Direct structural mutation is licensed only on the game thread with no processing in flight.
-	FMassEntityManager& EntityManager = EntitySubsystem->GetMutableEntityManager();
-	if (EntityManager.RequiresDeferredCommands())
+	if (!EntityManager || EntityManager->RequiresDeferredCommands())
 	{
 		return false;
 	}
 
 	OutPass.World = World;
-	OutPass.EntityManager = &EntityManager;
+	OutPass.EntityManager = EntityManager.Get();
 	OutPass.SpawnerSubsystem = World->GetSubsystem<UMassSpawnerSubsystem>();
 	return true;
 }
@@ -106,7 +98,7 @@ bool UMassNetClientSubsystem::TryBeginCreationPass(FClientEntityCreationPass& Ou
 void UMassNetClientSubsystem::CreateClientEntities(
 	TConstArrayView<TWeakObjectPtr<UMassNetGenericProxy>> Proxies, const FClientEntityCreationPass& Pass)
 {
-	FMassEntityManager& EntityManager = *Pass.EntityManager;
+	FMassEntityManager& EntityManagerRef = *Pass.EntityManager;
 
 	// Proxies sharing a template spawn in one batch, so each spawn call's per-fragment-type setup is
 	// paid once per template.
@@ -192,7 +184,7 @@ void UMassNetClientSubsystem::CreateClientEntities(
 		// One creation context spans every spawn, the tag strip and the initial-blob apply, so add
 		// observers run once for the pass and see the final composition carrying its wire values.
 		TSharedRef<FMassEntityManager::FEntityCreationContext> CreationContext =
-			EntityManager.GetOrMakeCreationContext();
+			EntityManagerRef.GetOrMakeCreationContext();
 
 		TArray<FMassEntityHandle, TInlineAllocator<32>> SpawnedEntities;
 		for (FTemplateBatch& Batch : TemplateBatches)
@@ -228,9 +220,9 @@ void UMassNetClientSubsystem::CreateClientEntities(
 		if (!SpawnedEntities.IsEmpty() && !SimulationTags.IsEmpty())
 		{
 			TArray<FMassArchetypeEntityCollection> EntityCollections;
-			UE::Mass::Utils::CreateEntityCollections(EntityManager, SpawnedEntities
+			UE::Mass::Utils::CreateEntityCollections(EntityManagerRef, SpawnedEntities
 				, FMassArchetypeEntityCollection::NoDuplicates, EntityCollections);
-			EntityManager.BatchChangeCompositionForEntities(EntityCollections, FMassElementBitSet()
+			EntityManagerRef.BatchChangeCompositionForEntities(EntityCollections, FMassElementBitSet()
 				, SimulationTags.GetElementsBitSet());
 		}
 
@@ -266,10 +258,10 @@ void UMassNetClientSubsystem::CreateClientEntities(
 				continue;
 			}
 
-			if (Proxy->Profile->InitialOnlySize > 0 && EntityManager.IsEntityValid(Proxy->ClientEntityHandle))
+			if (Proxy->Profile->InitialOnlySize > 0 && EntityManagerRef.IsEntityValid(Proxy->ClientEntityHandle))
 			{
 				UE::MassNetClientEntity::ApplyInitialFieldBlob(*Proxy
-					, FMassEntityView(EntityManager, Proxy->ClientEntityHandle));
+					, FMassEntityView(EntityManagerRef, Proxy->ClientEntityHandle));
 			}
 		}
 	}

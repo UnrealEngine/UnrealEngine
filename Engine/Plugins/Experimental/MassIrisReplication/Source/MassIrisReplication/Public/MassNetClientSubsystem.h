@@ -241,6 +241,8 @@ private:
 	TMap<FMassNetworkID, FMassEntityHandle> NetIDToEntity;
 
 	int32 NextBindingGenerationCounter = 0;
+
+	TSharedPtr<FMassEntityManager> EntityManager;
 };
 
 #undef UE_API

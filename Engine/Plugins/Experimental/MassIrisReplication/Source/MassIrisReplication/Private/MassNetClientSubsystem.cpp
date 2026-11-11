@@ -36,6 +36,15 @@ void UMassNetClientSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		this, &UMassNetClientSubsystem::OnReloadComplete);
 #endif
 
+	// Cache the EntityManager.
+	// Note: UMassEntitySubsystem inherits from UMassSubsystemBase but this subsystem does not, so it can be created
+	// without a UMassEntitySubsystem
+	UMassEntitySubsystem* EntitySubsystem = Collection.InitializeDependency<UMassEntitySubsystem>();
+	if (EntitySubsystem)
+	{
+		EntityManager = EntitySubsystem->GetMutableEntityManager().AsShared();
+	}
+
 	// Register as NetID -> Entity provider so the UMassAgentSubsystem actor binding path can
 	// resolve MassIrisReplication-spawned client entities through the neutral coordinator (UMassNetworkSubsystem).
 	if (UMassNetworkSubsystem* NetworkSub = Collection.InitializeDependency<UMassNetworkSubsystem>())
@@ -112,6 +121,8 @@ void UMassNetClientSubsystem::Deinitialize()
 	ReportedRefusalCauses.Empty();
 	ReportedObjectRefMismatches.Empty();
 	ReportedObjectRefClassMismatches.Empty();
+
+	EntityManager.Reset();
 
 	Super::Deinitialize();
 }
@@ -400,15 +411,12 @@ TSharedPtr<const FMassNetReplicationProfile> UMassNetClientSubsystem::BuildClien
 FMassEntityHandle UMassNetClientSubsystem::SpawnClientEntity(const FMassNetReplicationProfile& Profile)
 {
 	UWorld* World = GetWorld();
-	UMassEntitySubsystem* MassSub = World ? World->GetSubsystem<UMassEntitySubsystem>() : nullptr;
-	if (!MassSub)
+
+	if (!EntityManager)
 	{
-		UE_LOGF(LogMassIrisReplication, Error
-			, "[ClientSubsystem] SpawnClientEntity: UMassEntitySubsystem not available");
+		UE_LOGF(LogMassIrisReplication, Error, "[ClientSubsystem] SpawnClientEntity: MassEntityManager not available");
 		return FMassEntityHandle();
 	}
-
-	FMassEntityManager& EM = MassSub->GetMutableEntityManager();
 
 	TArray<const UScriptStruct*> FragmentTypes;
 	FragmentTypes.Reserve(Profile.Fragments.Num());
@@ -437,7 +445,7 @@ FMassEntityHandle UMassNetClientSubsystem::SpawnClientEntity(const FMassNetRepli
 	// interpolation) will NOT run on these entities - ApplyProxyStateToEntity still applies fragment
 	// state, but the tag-driven client behavior is absent. Full client behavior requires the
 	// template-based spawn path to succeed (which carries the tags).
-	FMassArchetypeHandle Archetype = EM.CreateArchetype(FragmentTypes);
+	FMassArchetypeHandle Archetype = EntityManager->CreateArchetype(FragmentTypes);
 	if (!Archetype.IsValid())
 	{
 		UE_LOGF(LogMassIrisReplication, Error
@@ -446,7 +454,7 @@ FMassEntityHandle UMassNetClientSubsystem::SpawnClientEntity(const FMassNetRepli
 		return FMassEntityHandle();
 	}
 
-	FMassEntityHandle Entity = EM.CreateEntity(Archetype);
+	FMassEntityHandle Entity = EntityManager->CreateEntity(Archetype);
 
 	UE_LOGF(LogMassIrisReplication, Verbose
 		, "[ClientSubsystem] SpawnClientEntity: Entity Index=%d Serial=%d SchemaId=0x%08X"
@@ -462,22 +470,19 @@ void UMassNetClientSubsystem::DestroyClientEntity(FMassEntityHandle Entity)
 		return;
 	}
 
-	UMassEntitySubsystem* MassSub = GetWorld() ? GetWorld()->GetSubsystem<UMassEntitySubsystem>() : nullptr;
-	if (!MassSub)
+	if (!EntityManager)
 	{
-		UE_LOGF(LogMassIrisReplication, Warning
-			, "[ClientSubsystem] DestroyClientEntity: UMassEntitySubsystem not available");
+		// MassEntitySubsystem may deinitialize before us, only log if this happens outside of our deinitialization
+		UE_CLOGF(!bDeinitialized, LogMassIrisReplication, Warning, "[ClientSubsystem] DestroyClientEntity: MassEntityManager not available");
 		return;
 	}
 
-	FMassEntityManager& EM = MassSub->GetMutableEntityManager();
-
-	if (EM.IsEntityValid(Entity))
+	if (EntityManager->IsEntityValid(Entity))
 	{
 		UE_LOGF(LogMassIrisReplication, Log
 			, "[ClientSubsystem] DestroyClientEntity: Destroying entity Index=%d Serial=%d"
 			, Entity.Index, Entity.SerialNumber);
-		EM.DestroyEntity(Entity);
+		EntityManager->DestroyEntity(Entity);
 	}
 	else
 	{
@@ -495,20 +500,13 @@ bool UMassNetClientSubsystem::ApplyProxyStateToEntity(
 		return false;
 	}
 
-	UMassEntitySubsystem* MassSub = GetWorld() ? GetWorld()->GetSubsystem<UMassEntitySubsystem>() : nullptr;
-	if (!MassSub)
-	{
-		return false;
-	}
-
-	FMassEntityManager& EM = MassSub->GetMutableEntityManager();
-	if (!EM.IsEntityValid(Entity))
+	if (!EntityManager || !EntityManager->IsEntityValid(Entity))
 	{
 		return false;
 	}
 
 	const FMassNetReplicationProfile& Profile = *Proxy.Profile;
-	const FMassEntityView EntityView(EM, Entity);
+	const FMassEntityView EntityView(*EntityManager, Entity);
 
 	// On clients, Iris populates ReplicatedStateBuffer via push-based replication.
 	// Read from it instead of the server-only StateBuffer.
@@ -608,19 +606,12 @@ bool UMassNetClientSubsystem::ApplyProxyObjectRefsToEntity(
 		return false;
 	}
 
-	UMassEntitySubsystem* MassEntitySubsystem = GetWorld() ? GetWorld()->GetSubsystem<UMassEntitySubsystem>() : nullptr;
-	if (!MassEntitySubsystem)
+	if (!EntityManager || !EntityManager->IsEntityValid(Entity))
 	{
 		return false;
 	}
 
-	FMassEntityManager& EntityManager = MassEntitySubsystem->GetMutableEntityManager();
-	if (!EntityManager.IsEntityValid(Entity))
-	{
-		return false;
-	}
-
-	const FMassEntityView EntityView(EntityManager, Entity);
+	const FMassEntityView EntityView(*EntityManager, Entity);
 	int32 ObjectRefSlot = 0;
 	for (const FMassNetFragmentFieldDesc& FragDesc : Profile.Fragments)
 	{
