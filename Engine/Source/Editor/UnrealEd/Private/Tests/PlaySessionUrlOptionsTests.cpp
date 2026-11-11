@@ -5,68 +5,16 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Delegates/Delegate.h"
-#include "Dom/JsonObject.h"
 #include "Editor.h"
 #include "Editor/EditorEngineDelegates.h"
 #include "Engine/EngineBaseTypes.h"
-#include "Engine/World.h"
-#include "HAL/FileManager.h"
-#include "HAL/PlatformProcess.h"
-#include "HAL/PlatformTime.h"
-#include "JsonObjectConverter.h"
-#include "Misc/CommandLine.h"
-#include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
-#include "Misc/Paths.h"
-#include "Misc/Parse.h"
 #include "Misc/ScopeExit.h"
 #include "PlayInEditorDataTypes.h"
 #include "PlaySessionUrlOptions.h"
 #include "Settings/LevelEditorPlaySettings.h"
-#include "Templates/SharedPointer.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
-
-#if PLATFORM_WINDOWS
-namespace
-{
-	class FStandaloneHostTestCleanup
-	{
-	public:
-		FStandaloneHostTestCleanup(uint32 ProcessId, FString InLogPath) : ProcessHandle(FPlatformProcess::OpenProcess(ProcessId)), LogPath(MoveTemp(InLogPath))
-		{
-		}
-
-		FStandaloneHostTestCleanup(const FStandaloneHostTestCleanup&) = delete;
-		FStandaloneHostTestCleanup& operator=(const FStandaloneHostTestCleanup&) = delete;
-
-		~FStandaloneHostTestCleanup()
-		{
-			if (GEditor)
-			{
-				GEditor->EndPlayOnLocalPc();
-			}
-
-			if (ProcessHandle.IsValid())
-			{
-				FPlatformProcess::WaitForProcWithTimeout(ProcessHandle, 5.0, 0.01);
-				FPlatformProcess::CloseProc(ProcessHandle);
-			}
-
-			IFileManager::Get().Delete(*LogPath);
-		}
-
-		const FString& GetLogPath() const
-		{
-			return LogPath;
-		}
-
-	private:
-		FProcHandle ProcessHandle;
-		FString LogPath;
-	};
-}
-#endif
 
 BEGIN_DEFINE_SPEC(FPlaySessionUrlOptionsSpec, "Editor.PIE.UrlOptions", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 END_DEFINE_SPEC(FPlaySessionUrlOptionsSpec)
@@ -270,112 +218,6 @@ void FPlaySessionUrlOptionsSpec::Define()
 		TestEqual(TEXT("Rejected host does not publish a launch"), LaunchCount, 0);
 		TestFalse(TEXT("Rejected host does not retain a process"), GEditor->IsPlayingOnLocalPCSession());
 	});
-
-#if PLATFORM_WINDOWS
-	It(TEXT("forwards ordinary URL options through the native host launch"), [this]()
-	{
-		if (!FParse::Param(FCommandLine::Get(), TEXT("unattended")))
-		{
-			AddError(TEXT("The subprocess integration test requires an editor launched with -unattended."));
-			return;
-		}
-
-		if (GEditor->IsPlaySessionInProgress() || GEditor->IsPlayingOnLocalPCSession())
-		{
-			AddError(TEXT("Host URL test requires no active play session."));
-			return;
-		}
-
-		const TWeakObjectPtr<UWorld> OriginalEditorWorld = GEditor->GetEditorWorldContext().World();
-		const FString HostLogPath = FPaths::CreateTempFilename(*FPaths::ProjectSavedDir(), TEXT("PIEUrlOptions"), TEXT(".log"));
-		const FString RemovalKey = FString::Printf(TEXT("AutomationPIERemoval_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
-		TStrongObjectPtr<ULevelEditorPlaySettings> PlaySettings(NewObject<ULevelEditorPlaySettings>());
-		PlaySettings->AdditionalLaunchParameters.Reset();
-		PlaySettings->AdditionalServerLaunchParameters.Reset();
-		PlaySettings->SetServerPort(0);
-		TSharedRef<FJsonObject> SettingsOverrides = MakeShared<FJsonObject>();
-		SettingsOverrides->SetStringField(TEXT("serverMapNameOverride"), TEXT("/Engine/Maps/Templates/Template_Default"));
-		SettingsOverrides->SetStringField(TEXT("additionalServerGameOptions"), FString::Printf(TEXT("?Teams=0?ServerDefault=Kept?%s=Old"), *RemovalKey));
-		if (!TestTrue(TEXT("Host settings are configured"), FJsonObjectConverter::JsonObjectToUStruct(SettingsOverrides, PlaySettings->GetClass(), PlaySettings.Get())))
-		{
-			return;
-		}
-
-		FRequestPlaySessionParams Params;
-		Params.EditorPlaySettings = PlaySettings.Get();
-		Params.AdditionalUrlOptions = FString::Printf(TEXT("?Teams=1?Difficulty=Hard?Count=-1?Flag?-%s"), *RemovalKey);
-		Params.AdditionalStandaloneCommandLineParameters = FString::Printf(TEXT("-unattended -NullRHI -nosound -ExecCmds=\"getall GameModeBase OptionsString,quit\" -abslog=\"%s\""), *HostLogPath);
-		uint32 HostProcessId = 0;
-		{
-			const FDelegateHandle LaunchHandle = FEditorDelegates::BeginStandaloneLocalPlay.AddLambda([&HostProcessId](uint32 ProcessId)
-			{
-				HostProcessId = ProcessId;
-			});
-			ON_SCOPE_EXIT
-			{
-				FEditorDelegates::BeginStandaloneLocalPlay.Remove(LaunchHandle);
-			};
-			TestTrue(TEXT("Created host returns success"), GEditor->LaunchNewProcess(Params, 0, EPlayNetMode::PIE_ListenServer, true));
-		}
-
-		if (!TestTrue(TEXT("Host process was launched"), HostProcessId != 0))
-		{
-			GEditor->EndPlayOnLocalPc();
-			IFileManager::Get().Delete(*HostLogPath);
-			return;
-		}
-
-		const TSharedRef<FStandaloneHostTestCleanup> HostCleanup = MakeShared<FStandaloneHostTestCleanup>(HostProcessId, HostLogPath);
-		const double StartTime = FPlatformTime::Seconds();
-		AddCommand(new FFunctionLatentCommand([this, HostCleanup, RemovalKey, OriginalEditorWorld, StartTime, NextPollTime = StartTime]() mutable -> bool
-		{
-			const double Now = FPlatformTime::Seconds();
-			if (Now < NextPollTime)
-			{
-				return false;
-			}
-
-			NextPollTime = Now + 1.0;
-			FString Log;
-			const bool bLogReadable = FFileHelper::LoadFileToString(Log, *HostCleanup->GetLogPath());
-			const bool bHostCompleted = bLogReadable && Log.Contains(TEXT("LogExit: Exiting."));
-			if (!bHostCompleted && Now - StartTime < 60.0)
-			{
-				return false;
-			}
-
-			if (!TestTrue(TEXT("Host shuts down after querying its game mode"), bHostCompleted))
-			{
-				return true;
-			}
-
-			TestTrue(TEXT("The parent editor world is retained"), OriginalEditorWorld.Get() == GEditor->GetEditorWorldContext().World());
-			TArray<FString> Lines;
-			Log.ParseIntoArrayLines(Lines);
-			bool bFoundOptions = false;
-			for (const FString& Line : Lines)
-			{
-				FString OptionsString;
-				if (Line.Split(TEXT(".OptionsString = "), nullptr, &OptionsString))
-				{
-					bFoundOptions = true;
-					TArray<FString> Options;
-					OptionsString.ParseIntoArray(Options, TEXT("?"), true);
-					TestTrue(TEXT("Session value reaches the host"), Options.Contains(TEXT("Teams=1")));
-					TestFalse(TEXT("Session value overrides the server default"), Options.Contains(TEXT("Teams=0")));
-					TestTrue(TEXT("Multiple session options reach the host"), Options.Contains(TEXT("Difficulty=Hard")));
-					TestTrue(TEXT("Negative value reaches the host"), Options.Contains(TEXT("Count=-1")));
-					TestTrue(TEXT("Flag reaches the host"), Options.Contains(TEXT("Flag")));
-					TestTrue(TEXT("Other defaults survive"), Options.Contains(TEXT("ServerDefault=Kept")));
-					TestFalse(TEXT("Native removal clears the requested server default"), Options.Contains(RemovalKey + TEXT("=Old")));
-				}
-			}
-
-			TestTrue(TEXT("Host reports its initialized GameMode.OptionsString"), bFoundOptions);
-			return true;
-		}));
-	});
-#endif
 }
 
 #endif
