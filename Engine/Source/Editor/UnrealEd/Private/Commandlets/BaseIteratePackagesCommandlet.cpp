@@ -50,6 +50,7 @@
 #include "AssetCompilingManager.h"
 #include "PackageHelperFunctions.h"
 #include "PackageTools.h"
+#include "ProfilingDebugging/CountersTrace.h"
 #include "StaticMeshCompiler.h"
 #include "String/ParseTokens.h"
 #include "UObject/PackageTrailer.h"
@@ -88,6 +89,10 @@ DEFINE_LOG_CATEGORY(LogIteratePackagesCommandlet);
 
 #define CURRENT_PACKAGE_VERSION 0
 #define IGNORE_PACKAGE_VERSION INDEX_NONE
+
+TRACE_DECLARE_INT_COUNTER(IteratePackages_PrefetchRequestsInFlight, TEXT("IteratePackages/PrefetchRequestsInFlight"));
+TRACE_DECLARE_INT_COUNTER(IteratePackages_PrefetchedPackages, TEXT("IteratePackages/PrefetchedPackages"));
+TRACE_DECLARE_INT_COUNTER(IteratePackages_PrefetchedObjects, TEXT("IteratePackages/PrefetchedObjects"));
 
 UBaseIteratePackagesCommandlet::UBaseIteratePackagesCommandlet(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -711,10 +716,12 @@ void UBaseIteratePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filena
 			// Assert if package couldn't be opened so we have no chance of messing up saving later packages.
 			UPackage* Package = nullptr;
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(UBaseIteratePackagesCommandlet::LoadAndSaveOnePackage::LoadPackage);
-				Package = LoadWorldPackageForEditor(PackagePath.GetPackageName());
-
-				// Package = LoadPackage(NULL, *Filename, 0);
+				Package = FindPrefetchPackage(PackagePath.GetPackageFName(), true);
+				if (!Package)
+				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(UBaseIteratePackagesCommandlet::LoadAndSaveOnePackage::LoadPackage);
+					Package = LoadWorldPackageForEditor(PackagePath.GetPackageName());
+				}
 			}
 
 			if (Package == NULL)
@@ -1323,10 +1330,31 @@ int32 UBaseIteratePackagesCommandlet::Main( const FString& Params )
 	PackagesDeleted = 0;
 	TotalPackagesForResave = PackageNames.Num();
 
+	if (PrefetchSettings.MaxRequests > 0)
+	{
+		if (!IsAsyncLoadingMultithreaded())
+		{
+			UE_LOGF(LogIteratePackagesCommandlet, Display, "Prefetching disabled due to async loading thread not being active");
+			PrefetchSettings.MaxRequests = 0;
+		}
+		else if (bResaveOnDemand || FParse::Param(FCommandLine::Get(), TEXT("SavePackagesThatHaveFailedLoads")))
+		{
+			UE_LOGF(LogIteratePackagesCommandlet, Display, "Prefetching disabled due to -ResaveOnDemand or -SavePackagesThatHaveFailedLoads");
+			PrefetchSettings.MaxRequests = 0;
+		}
+		else
+		{
+			UE_LOGF(LogIteratePackagesCommandlet, Display, "Prefetching enabled (MaxRequests=%d, MaxRequestsInFlight=%d, MaxRequestsToIssue=%d)",
+				PrefetchSettings.MaxRequests, PrefetchSettings.MaxRequestsInFlight, PrefetchSettings.MaxRequestsToIssue);
+		}
+	}
+
 	// Iterate over all packages.
 	for( int32 PackageIndex = 0; PackageIndex < PackageNames.Num(); PackageIndex++ )
 	{
 		const FString& Filename = PackageNames[PackageIndex];
+
+		UpdatePrefetchRequests(PackageIndex, PackageNames);
 
 		// Load and save this package
 		LoadAndSaveOnePackage(Filename);
@@ -1350,6 +1378,8 @@ int32 UBaseIteratePackagesCommandlet::Main( const FString& Params )
 			break;
 		}
 	}
+
+	ClearPrefetchRequests();
 
 	if (SourceControlQueue != nullptr)
 	{
@@ -1743,4 +1773,256 @@ void UBaseIteratePackagesCommandlet::CleanTempFiles()
 FString UBaseIteratePackagesCommandlet::GetTempFilesDirectory()
 {
 	return FPaths::ProjectSavedDir() / TEXT("Temp/ResavePackages");
+}
+
+void UBaseIteratePackagesCommandlet::GetPrefetchLimits(int32 PackageIndex, TConstArrayView<FString> PackageNames, FPrefetchLimits& InOutLimits)
+{
+	if (PrefetchSettings.MaxRemainingAssets > 0)
+	{
+		if (FAssetCompilingManager::Get().GetNumRemainingAssets() > PrefetchSettings.MaxRemainingAssets)
+		{
+			InOutLimits.MaxRequestsToIssue = 0;
+		}
+	}
+
+	if (PrefetchSettings.MaxMemoryHeadroomMiB > PrefetchSettings.MinMemoryHeadroomMiB)
+	{
+		const double AvailableMemoryMiB = static_cast<double>(FPlatformMemory::GetStats().AvailableVirtual / (1024ull * 1024ull));
+
+		const double Divisor = PrefetchSettings.MaxMemoryHeadroomMiB - PrefetchSettings.MinMemoryHeadroomMiB;
+		const double Alpha = FMath::Clamp((AvailableMemoryMiB - PrefetchSettings.MinMemoryHeadroomMiB) / Divisor, 0.0, 1.0);
+
+		InOutLimits.MaxRequests = FMath::FloorToInt32(InOutLimits.MaxRequests * Alpha);
+		InOutLimits.MaxRequestsInFlight = FMath::Min(InOutLimits.MaxRequestsInFlight, InOutLimits.MaxRequests);
+	}
+	else if (PrefetchSettings.MinMemoryHeadroomMiB > 0)
+	{
+		const uint64 AvailableMemoryMiB = FPlatformMemory::GetStats().AvailableVirtual / (1024ull * 1024ull);
+		if (AvailableMemoryMiB < static_cast<uint64>(PrefetchSettings.MinMemoryHeadroomMiB))
+		{
+			InOutLimits.MaxRequestsToIssue = 0;
+		}
+	}
+}
+
+bool UBaseIteratePackagesCommandlet::ShouldPrefetchPackage(const FPackagePath& PackagePath, bool& bDrainRequests)
+{
+	if (PackagePath.GetHeaderExtension() == EPackageExtension::Map)
+	{
+		// Allow more headroom for processing maps
+		bDrainRequests = true;
+
+		return false;
+	}
+
+	if (ShouldSkipPackage(PackagePath.GetLocalFullPath()))
+	{
+		return false;
+	}
+
+	return true;
+}
+
+void UBaseIteratePackagesCommandlet::UpdatePrefetchRequests(int32 PackageIndex, TConstArrayView<FString> PackageNames)
+{
+	int32 NumPrefetchedPackagesReleased = 0;
+	int32 NumPrefetchedObjectsReleased = 0;
+
+	while (!PrefetchRequests.IsEmpty() && PrefetchRequests.First().PackageIndex < PackageIndex)
+	{
+		const FPrefetchRequest& Request = PrefetchRequests.First();
+		if (!Request.Objects.IsEmpty())
+		{
+			NumPrefetchedPackagesReleased += 1;
+			NumPrefetchedObjectsReleased += Request.Objects.Num();
+		}
+
+		PrefetchRequests.PopFirst();
+	}
+
+	if (NumPrefetchedPackagesReleased > 0)
+	{
+		TRACE_COUNTER_SUBTRACT(IteratePackages_PrefetchedPackages, NumPrefetchedPackagesReleased);
+		TRACE_COUNTER_SUBTRACT(IteratePackages_PrefetchedObjects, NumPrefetchedObjectsReleased);
+	}
+
+	if (PrefetchSettings.MaxRequests > 0 && (!bPrefetchDrainToNextPackageIndex || PackageIndex > PrefetchNextPackageIndex))
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UBaseIteratePackagesCommandlet::UpdatePrefetchRequests);
+
+		PrefetchNextPackageIndex = FMath::Max(PrefetchNextPackageIndex, PackageIndex);
+		bPrefetchDrainToNextPackageIndex = false;
+
+		if (PrefetchNextPackageIndex < PackageNames.Num())
+		{
+			FPrefetchLimits PrefetchLimits;
+			PrefetchLimits.MaxRequests = PrefetchSettings.MaxRequests;
+			PrefetchLimits.MaxRequestsInFlight = PrefetchSettings.MaxRequestsInFlight > 0 ? PrefetchSettings.MaxRequestsInFlight : MAX_int32;
+			PrefetchLimits.MaxRequestsToIssue = PrefetchSettings.MaxRequestsToIssue > 0 ? PrefetchSettings.MaxRequestsToIssue : MAX_int32;
+
+			GetPrefetchLimits(PackageIndex, PackageNames, PrefetchLimits);
+
+			PrefetchLimits.MaxRequests = FMath::Max(PrefetchLimits.MaxRequests, 0);
+			PrefetchLimits.MaxRequestsInFlight = FMath::Max(PrefetchLimits.MaxRequestsInFlight, 0);
+			PrefetchLimits.MaxRequestsToIssue = FMath::Max(PrefetchLimits.MaxRequestsToIssue, 0);
+
+			int32 PrefetchRequestsIssued = 0;
+			for (; PrefetchNextPackageIndex < PackageNames.Num(); ++PrefetchNextPackageIndex)
+			{
+				if (PrefetchRequests.Num() >= PrefetchLimits.MaxRequests)
+				{
+					break;
+				}
+
+				if (PrefetchRequestsInFlight >= PrefetchLimits.MaxRequestsInFlight)
+				{
+					break;
+				}
+
+				if (PrefetchRequestsIssued >= PrefetchLimits.MaxRequestsToIssue)
+				{
+					break;
+				}
+
+				FPackagePath PackagePath;
+				if (!FPackagePath::TryFromMountedName(PackageNames[PrefetchNextPackageIndex], PackagePath))
+				{
+					continue;
+				}
+
+				if (ShouldPrefetchPackage(PackagePath, bPrefetchDrainToNextPackageIndex))
+				{
+					FPrefetchRequest& Request = PrefetchRequests.EmplaceLast();
+					Request.Serial = PrefetchNextRequestSerial++;
+					Request.PackageIndex = PrefetchNextPackageIndex;
+					Request.PackageName = PackagePath.GetPackageFName();
+
+					++PrefetchRequestsInFlight;
+					++PrefetchRequestsIssued;
+
+					Request.RequestId = LoadPackageAsync(PackagePath, FLoadPackageAsyncOptionalParams{
+						.CompletionDelegate = MakeUnique<FLoadPackageAsyncDelegate>(FLoadPackageAsyncDelegate::CreateUObject(this, &ThisClass::OnPrefetchRequestCompleted, Request.Serial)),
+						.PackagePriority = -1 - Request.PackageIndex // overall lower priority but rank earlier packages higher
+					});
+				}
+
+				if (bPrefetchDrainToNextPackageIndex)
+				{
+					UE_LOGF(LogIteratePackagesCommandlet, Display, "Prefetch draining until %ls is processed", *PackagePath.GetPackageName());
+					break;
+				}
+			}
+		}
+
+		TRACE_COUNTER_SET(IteratePackages_PrefetchRequestsInFlight, PrefetchRequestsInFlight);
+	}
+}
+
+void UBaseIteratePackagesCommandlet::ClearPrefetchRequests()
+{
+	if (!PrefetchRequests.IsEmpty())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UBaseIteratePackagesCommandlet::ClearPrefetchRequests);
+
+		if (PrefetchRequestsInFlight > 0)
+		{
+			TArray<int32> RequestIds;
+			for (const FPrefetchRequest& Request : PrefetchRequests)
+			{
+				if (Request.RequestId != INDEX_NONE)
+				{
+					RequestIds.Add(Request.RequestId);
+				}
+			}
+
+			if (!RequestIds.IsEmpty())
+			{
+				FlushAsyncLoading(RequestIds);
+			}
+		}
+
+		PrefetchRequests.Empty();
+
+		TRACE_COUNTER_SET(IteratePackages_PrefetchedPackages, 0);
+		TRACE_COUNTER_SET(IteratePackages_PrefetchedObjects, 0);
+	}
+
+	PrefetchNextPackageIndex = 0;
+	bPrefetchDrainToNextPackageIndex = false;
+}
+
+void UBaseIteratePackagesCommandlet::OnPrefetchRequestCompleted(const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result, int32 RequestSerial)
+{
+	--PrefetchRequestsInFlight;
+	TRACE_COUNTER_SET(IteratePackages_PrefetchRequestsInFlight, PrefetchRequestsInFlight);
+
+	if (PrefetchRequests.IsEmpty())
+	{
+		return;
+	}
+
+	const int32 RequestIdx = RequestSerial - PrefetchRequests.First().Serial;
+	if (RequestIdx >= 0 && RequestIdx < PrefetchRequests.Num())
+	{
+		FPrefetchRequest& Request = PrefetchRequests[RequestIdx];
+		check(Request.RequestId != INDEX_NONE);
+
+		Request.RequestId = INDEX_NONE;
+
+		if (Package && Result == EAsyncLoadingResult::Succeeded)
+		{
+			Request.Objects.Add(Package);
+			ForEachObjectWithPackage(Package, [&Request](UObject* Object)
+				{
+					Request.Objects.Add(Object);
+					return true;
+				}, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
+
+			TRACE_COUNTER_ADD(IteratePackages_PrefetchedPackages, 1);
+			TRACE_COUNTER_ADD(IteratePackages_PrefetchedObjects, Request.Objects.Num());
+		}
+	}
+}
+
+UPackage* UBaseIteratePackagesCommandlet::FindPrefetchPackage(FName PackageName, bool bReleaseForGC)
+{
+	FPrefetchRequest* Request = Algo::FindBy(PrefetchRequests, PackageName, &FPrefetchRequest::PackageName);
+	if (!Request)
+	{
+		return nullptr;
+	}
+
+	if (Request->RequestId != INDEX_NONE)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UBaseIteratePackagesCommandlet::FlushPrefetchRequest);
+		FlushAsyncLoading(Request->RequestId);
+	}
+
+	if (Request->Objects.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	UPackage* Package = Cast<UPackage>(Request->Objects[0]);
+	if (bReleaseForGC)
+	{
+		TRACE_COUNTER_SUBTRACT(IteratePackages_PrefetchedPackages, 1);
+		TRACE_COUNTER_SUBTRACT(IteratePackages_PrefetchedObjects, Request->Objects.Num());
+
+		Request->Objects.Empty();
+	}
+
+	return Package;
+}
+
+void UBaseIteratePackagesCommandlet::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(InThis, Collector);
+
+	UBaseIteratePackagesCommandlet* This = CastChecked<UBaseIteratePackagesCommandlet>(InThis);
+
+	for (FPrefetchRequest& Request : This->PrefetchRequests)
+	{
+		Collector.AddReferencedObjects(Request.Objects);
+	}
 }

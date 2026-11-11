@@ -6,6 +6,7 @@
 #include "Templates/PimplPtr.h"
 #include "UObject/ObjectMacros.h"
 #include "Commandlets/Commandlet.h"
+#include "Containers/Deque.h"
 #include "Engine/EngineTypes.h"
 // world partition builder includes
 #include "WorldPartition/WorldPartitionBuilder.h"
@@ -190,6 +191,62 @@ protected:
 	TSet<FName> ResaveOnDemandSystems;
 	FCriticalSection ResaveOnDemandPackagesLock;
 
+	struct FPrefetchRequest
+	{
+		int32 Serial = INDEX_NONE;
+		int32 PackageIndex = INDEX_NONE;
+		FName PackageName = NAME_None;
+		int32 RequestId = INDEX_NONE;
+		TArray<TObjectPtr<UObject>> Objects;
+	};
+
+	struct FPrefetchLimits
+	{
+		/** Max prefetch requests to hold ahead of processing */
+		int32 MaxRequests = 0;
+
+		/** Max prefetch requests with loads in progress */
+		int32 MaxRequestsInFlight = MAX_int32;
+
+		/** Max prefetch requests to issue this update */
+		int32 MaxRequestsToIssue = MAX_int32;
+	};
+
+	struct FPrefetchSettings
+	{
+		/** Max prefetch requests to hold ahead of processing; prefetch is disabled if <= 0 */
+		int32 MaxRequests = 0;
+
+		/** Max prefetch requests with loads in progress (if > 0) */
+		int32 MaxRequestsInFlight = 0;
+
+		/** Max prefetch requests to issue per update (if > 0) */
+		int32 MaxRequestsToIssue = 0;
+
+		/** Limits prefetch requests when more assets than this are compiling (if > 0) */
+		int32 MaxRemainingAssets = 0;
+
+		/** Limits prefetch requests when memory headroom is below this (if > 0) */
+		int32 MinMemoryHeadroomMiB = 0;
+
+		/** Scales down prefetch requests when memory headroom is below this (if > MinMemoryHeadroomMiB) */
+		int32 MaxMemoryHeadroomMiB = 0;
+	};
+
+	/** Prefetch settings for commandlet; disabled by default (see FPrefetchSettings::MaxRequests) */
+	FPrefetchSettings PrefetchSettings;
+
+	/** Prefetch requests in processing order */
+	TDeque<FPrefetchRequest> PrefetchRequests;
+	int32 PrefetchNextRequestSerial = 0;
+	int32 PrefetchNextPackageIndex = 0;
+
+	/** Whether to pause issuing prefetch requests until PrefetchNextPackageIndex is processed */
+	bool bPrefetchDrainToNextPackageIndex = false;
+
+	/** Number of prefetch requests with loads in progress */
+	int32 PrefetchRequestsInFlight = 0;
+
 	/**
 	 * Evaluates the command-line to determine which maps to check.  By default all maps are checked
 	 * Provides child classes with a chance to initialize any variables, parse the command line, etc.
@@ -216,7 +273,10 @@ protected:
 	/** Checks if an actor should be loading during WorldPartition loading */
 	virtual bool FilterActorDesc(const FWorldPartitionActorDesc*) const { return true; };
 
-	/** Checks to see if a package should be skipped */
+	/**
+	 * Checks to see if a package should be skipped.
+	 * With prefetch enabled, this may be called more than once per package and ahead of processing, so it should be free of side effects.
+	 */
 	UNREALED_API virtual bool ShouldSkipPackage(const FString& Filename);
 
 	/** Deletes a single package */
@@ -319,6 +379,45 @@ protected:
 	/** Parse commandline to decide whether resaveondemand is activated for the given system. */
 	UNREALED_API TSet<FName> ParseResaveOnDemandSystems();
 
+	/**
+	 * Controls prefetch throttling under system pressure or other conditions, called once per package while prefetch is enabled.
+	 * Previously requested loads cannot be cancelled so this decides how many new requests should be issued (CPU/IO overhead) and
+	 * how many total requests should be held (memory overhead).
+	 *
+	 * @param PackageIndex Index of the package about to be processed
+	 * @param PackageNames List of package filenames for processing
+	 * @param InOutLimits Current prefetch limits that can be raised or lowered
+	 */
+	UNREALED_API virtual void GetPrefetchLimits(int32 PackageIndex, TConstArrayView<FString> PackageNames, FPrefetchLimits& InOutLimits);
+
+	/**
+	 * Decides whether a package should be prefetched ahead of processing.
+	 *
+	 * @param PackagePath Path to the candidate package
+	 * @param bDrainRequests Whether to stop issuing further prefetch requests until the package is processed
+	 *
+	 * @return Whether to issue a prefetch request for the package
+	 */
+	UNREALED_API virtual bool ShouldPrefetchPackage(const FPackagePath& PackagePath, bool& bDrainRequests);
+
+	/** Releases prefetched packages that have been processed and issues prefetch requests */
+	UNREALED_API void UpdatePrefetchRequests(int32 PackageIndex, TConstArrayView<FString> PackageNames);
+
+	/** Flushes in-flight prefetch requests and releases all prefetched packages */
+	UNREALED_API void ClearPrefetchRequests();
+
+	UNREALED_API void OnPrefetchRequestCompleted(const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result, int32 RequestSerial);
+
+	/**
+	 * Returns a prefetched package, flushing its load request if not yet completed.
+	 *
+	 * @param PackageName Name of the package to look up
+	 * @param bReleaseForGC Whether to release the prefetched package for garbage collection
+	 *
+	 * @return The loaded package, or nullptr if it was not prefetched
+	 */
+	UNREALED_API UPackage* FindPrefetchPackage(FName PackageName, bool bReleaseForGC);
+
 private:
 
 	UNREALED_API void SavePackages(const TArray<UPackage*>& PackagesToSave);
@@ -327,4 +426,8 @@ public:
 	//~ Begin UCommandlet Interface
 	UNREALED_API virtual int32 Main(const FString& Params) override;
 	//~ End UCommandlet Interface
+
+	//~ Begin UObject Interface
+	static UNREALED_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	//~ End UObject Interface
 };
