@@ -617,19 +617,37 @@ namespace UnrealBuildTool
 			// cost more in continuations than the I/O itself.
 			using System.IO.StreamWriter streamWriter = new(outputFile, false, new System.Text.UTF8Encoding(false), 1024 * 1024);
 			using System.CodeDom.Compiler.IndentedTextWriter writer = new(streamWriter, "  ");
+
+			// Every path below is written virtual, the scheduler maps them back to local with this table
+			List<(string vfs, string local)> vfsRoots = GetVfsRoots(actions);
+			if (vfsRoots.Count != 0)
+			{
+				writer.WriteLine("vfs:");
+				writer.Indent++;
+				foreach ((string vfs, string local) in vfsRoots)
+				{
+					writer.WriteLine($"- virtual: {vfs}");
+					writer.WriteLine($"  local: {local}");
+					writer.WriteLineNoTabs(null);
+				}
+				writer.Indent--;
+			}
+
 			writer.Write("environment: ");
-			writer.WriteLine(Environment.GetEnvironmentVariable("PATH"));
+			writer.WriteLine(VirtualizePaths(Environment.GetEnvironmentVariable("PATH") ?? String.Empty, vfsRoots));
 			writer.WriteLine("processes:");
 			writer.Indent++;
 			for (int index = 0; index < actions.Length; index++)
 			{
 				LinkedAction action = actions[index];
 				action.SortIndex = index;
+				bool actionUsesVfs = action.RootPaths.UseVfs && action.RootPaths.Any();
 				writer.WriteLine($"- id: {action.SortIndex}");
 				writer.Indent++;
-				writer.WriteLine($"app: {action.CommandPath}");
-				writer.WriteLine($"arg: {action.CommandArguments}");
-				writer.WriteLine($"dir: {action.WorkingDirectory}");
+				writer.WriteLine($"app: {VirtualizePaths(action.CommandPath.FullName, vfsRoots)}");
+				// Args of vfs actions are already virtual
+				writer.WriteLine($"arg: {(actionUsesVfs ? action.CommandArguments : VirtualizePaths(action.CommandArguments, vfsRoots))}");
+				writer.WriteLine($"dir: {VirtualizePaths(action.WorkingDirectory.FullName, vfsRoots)}");
 				writer.WriteLine($"desc: {action.StatusDescription}");
 				// TODO: Add cache roots
 				if (action.Weight != 1.0f)
@@ -660,27 +678,75 @@ namespace UnrealBuildTool
 					writer.Write(String.Join(", ", action.PrerequisiteActions.Select(x => x.SortIndex)));
 					writer.WriteLine("]");
 				}
-				if (action.RootPaths.UseVfs && action.RootPaths.Any())
+				if (actionUsesVfs)
 				{
 					writer.Write("vfs: [");
-					bool isFirst = true;
-					foreach ((uint id, DirectoryReference vfs, DirectoryReference local) in action.RootPaths)
-					{
-						if (!isFirst)
-						{
-							writer.Write(", ");
-						}
-
-						isFirst = false;
-						writer.Write(vfs.FullName);
-						writer.Write(';');
-						writer.Write(local.FullName);
-					}
+					writer.Write(String.Join(", ", action.RootPaths.Select(x => x.vfs.FullName)));
 					writer.WriteLine("]");
 				}
 				writer.Indent--;
 				writer.WriteLineNoTabs(null);
 			}
+		}
+
+		private static List<(string vfs, string local)> GetVfsRoots(LinkedAction[] actions)
+		{
+			List<(string vfs, string local)> roots = [];
+			Dictionary<string, string> seen = new(FileSystemReference.Comparer);
+			foreach (CppRootPaths rootPaths in actions.Select(x => x.RootPaths).Where(x => x.UseVfs))
+			{
+				foreach ((uint _, DirectoryReference vfs, DirectoryReference local) in rootPaths)
+				{
+					if (seen.TryAdd(vfs.FullName, local.FullName))
+					{
+						roots.Add((vfs.FullName, local.FullName));
+					}
+					else if (!FileSystemReference.Comparer.Equals(seen[vfs.FullName], local.FullName))
+					{
+						throw new BuildException($"Vfs root {vfs.FullName} maps to both {seen[vfs.FullName]} and {local.FullName}, actions yaml can not represent that");
+					}
+				}
+			}
+			return roots;
+		}
+
+		// Longest local root first so a project inside the UE root maps to its own root
+		private static string VirtualizePaths(string text, List<(string vfs, string local)> roots)
+		{
+			foreach ((string vfs, string local) in roots.OrderByDescending(x => x.local.Length))
+			{
+				text = ReplacePathPrefix(text, local, vfs);
+				if (OperatingSystem.IsWindows())
+				{
+					text = ReplacePathPrefix(text, local.Replace('\\', '/'), vfs.Replace('\\', '/'));
+				}
+			}
+			return text;
+		}
+
+		// Only replaces whole path components, so D:\Foo does not match D:\FooBar
+		private static string ReplacePathPrefix(string text, string from, string to)
+		{
+			int index = text.IndexOf(from, FileSystemReference.Comparison);
+			if (index == -1)
+			{
+				return text;
+			}
+
+			System.Text.StringBuilder builder = new(text.Length + 64);
+			int copyStart = 0;
+			while (index != -1)
+			{
+				int end = index + from.Length;
+				if (end == text.Length || text[end] is '\\' or '/' or '"' or '\'' or ';' or ',' or ' ' or '\t')
+				{
+					builder.Append(text, copyStart, index - copyStart).Append(to);
+					copyStart = end;
+				}
+				index = text.IndexOf(from, end, FileSystemReference.Comparison);
+			}
+			builder.Append(text, copyStart, text.Length - copyStart);
+			return builder.ToString();
 		}
 
 		public static string CreateCrypto()

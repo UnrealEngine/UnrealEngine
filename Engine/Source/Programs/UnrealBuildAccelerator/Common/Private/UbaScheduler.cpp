@@ -2872,10 +2872,41 @@ namespace uba
 		m_memoryWatchdog.SetProcessAction(GetMemoryProcessId(process), GetMemoryAction(info));
 	}
 
+	using YamlVfsTable = Vector<std::pair<TString, TString>>;
+
+	// Only replaces whole path components, so Z:\UEVFS\Root does not match Z:\UEVFS\RootX
+	static void ReplacePathPrefix(TString& str, const TString& from, const TString& to)
+	{
+		for (u64 index = str.find(from); index != TString::npos; index = str.find(from, index))
+		{
+			u64 end = index + from.size();
+			if (end != str.size() && !TStrchr(TC("\\/\"';, \t"), str[end]))
+			{
+				index = end;
+				continue;
+			}
+			str.replace(index, from.size(), to);
+			index += to.size();
+		}
+	}
+
+	static void DevirtualizeYamlPaths(TString& str, const YamlVfsTable& vfsTable)
+	{
+		for (auto& [vfs, local] : vfsTable)
+		{
+			ReplacePathPrefix(str, vfs, local);
+			#if PLATFORM_WINDOWS
+			auto forwardSlashes = [](TString s) { for (tchar& c : s) if (c == '\\') c = '/'; return s; };
+			ReplacePathPrefix(str, forwardSlashes(vfs), forwardSlashes(local));
+			#endif
+		}
+	}
+
 	bool Scheduler::EnqueueFromFile(const tchar* yamlFilename, const Function<void(EnqueueProcessInfo&)>& enqueued)
 	{
 		auto& logger = m_session.GetLogger();
 
+		YamlVfsTable vfsTable;
 		TString app;
 		TString arg;
 		TString dir;
@@ -2931,6 +2962,11 @@ namespace uba
 					cachedKnownInputsFile = knownInputsFile;
 				}
 
+				DevirtualizeYamlPaths(app, vfsTable);
+				DevirtualizeYamlPaths(dir, vfsTable);
+				if (!rootsHandle) // Args of vfs actions stay virtual, the detours map them
+					DevirtualizeYamlPaths(arg, vfsTable);
+
 				si.application = app.c_str();
 				si.arguments = arg.c_str();
 				si.workingDir = dir.c_str();
@@ -2984,6 +3020,7 @@ namespace uba
 		{
 			InsideArray_None,
 			InsideArray_CacheRoots,
+			InsideArray_Vfs,
 			InsideArray_Processes,
 		};
 
@@ -2999,15 +3036,27 @@ namespace uba
 				u32 indentation = u32(keyStart - line.c_str());
 
 				if (insideArray != InsideArray_None && !indentation)
+				{
+					if (insideArray == InsideArray_Vfs)
+						for (auto& [vfs, local] : vfsTable)
+							if (vfs.empty() || local.empty())
+								return logger.Error(TC("Vfs table of %s has an entry without both virtual and local"), yamlFilename);
 					insideArray = InsideArray_None;
+				}
 
 				StringBuffer<32> key;
 				const tchar* valueStart = nullptr;
 
-				if (*keyStart == '-')
+				bool isNewEntry = *keyStart == '-';
+				if (isNewEntry)
 				{
 					UBA_ASSERT(insideArray != InsideArray_None);
-					valueStart = keyStart + 2;
+					keyStart += 2;
+				}
+
+				if (isNewEntry && insideArray == InsideArray_CacheRoots) // The other arrays hold mappings
+				{
+					valueStart = keyStart;
 				}
 				else
 				{
@@ -3027,8 +3076,15 @@ namespace uba
 					if (key.Equals(TCV("environment")))
 					{
 						#if PLATFORM_WINDOWS
-						SetEnvironmentVariable(TC("PATH"), valueStart);
+						TString path = valueStart;
+						DevirtualizeYamlPaths(path, vfsTable);
+						SetEnvironmentVariable(TC("PATH"), path.c_str());
 						#endif
+						return true;
+					}
+					if (key.Equals(TCV("vfs")))
+					{
+						insideArray = InsideArray_Vfs;
 						return true;
 					}
 					if (key.Equals(TCV("knowninputsfile")))
@@ -3065,11 +3121,19 @@ namespace uba
 						rootPaths.RegisterRoot(logger, valueStart);
 					return true;
 				}
+				case InsideArray_Vfs:
+				{
+					if (isNewEntry)
+						vfsTable.emplace_back();
+					if (vfsTable.empty() || (!key.Equals(TCV("virtual")) && !key.Equals(TCV("local"))))
+						return logger.Error(TC("Unexpected '%s' in vfs table of %s"), keyStart, yamlFilename);
+					(key.Equals(TCV("virtual")) ? vfsTable.back().first : vfsTable.back().second) = valueStart;
+					return true;
+				}
 				case InsideArray_Processes:
 				{
-					if (*keyStart == '-')
+					if (isNewEntry)
 					{
-						keyStart += 2;
 						if (!app.empty())
 							if (!enqueueProcess())
 								return false;
@@ -3123,29 +3187,29 @@ namespace uba
 					}
 					else if (key.Equals(TCV("vfs")))
 					{
-						const tchar* depStart = TStrchr(valueStart, '[');
-						if (!depStart)
+						// Virtual paths, their local paths come from the vfs table
+						const tchar* it = TStrchr(valueStart, '[');
+						if (!it)
 							return false;
-						const tchar* it = depStart + 1;
 						StackBinaryWriter<8*1024> buffer;
-						while (true)
+						do
 						{
-							const tchar* vfsStart = it;
-							while (*it != ';')
+							const tchar* entryStart = ++it;
+							while (*entryStart == ' ')
+								++entryStart;
+							for (it = entryStart; *it && *it != ',' && *it != ']';)
 								++it;
+							TString vfs(entryStart, it);
+							auto entry = std::find_if(vfsTable.begin(), vfsTable.end(), [&](auto& e) { return e.first == vfs; });
+							if (entry == vfsTable.end())
+								return logger.Error(TC("Vfs root %s used by %s is not in the vfs table of %s"), vfs.c_str(), desc.c_str(), yamlFilename);
 							buffer.WriteByte(0);
-							buffer.WriteString(vfsStart, it - vfsStart);
-							++it;
-							const tchar* localStart = it;
-							while (*it != ',' && *it != ']')
-								++it;
-							buffer.WriteString(localStart, it - localStart);
-							if (*it == ']')
-								break;
-							++it;
-							if (*it == ' ')
-								++it;
+							buffer.WriteString(entry->first.c_str(), entry->first.size());
+							buffer.WriteString(entry->second.c_str(), entry->second.size());
 						}
+						while (*it == ',');
+						if (*it != ']')
+							return false;
 						rootsHandle = m_session.RegisterRoots(buffer.GetData(), buffer.GetPosition());
 					}
 					return true;
