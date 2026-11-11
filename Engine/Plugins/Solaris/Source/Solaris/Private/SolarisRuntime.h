@@ -94,8 +94,7 @@ public:
 	virtual bool GetPackagePreloadDependencies(const FName VersePackageName, TSet<FPrimaryAssetId>& OutPreloadDependencies) override;
 	virtual bool GetVerseClassAssetDependencies(const UClass* VerseClass, TSet<FName>& OutAssetPackages) override;
 	virtual bool GetVerseClassesReferencingAsset(const FName AssetPackageName, TArray<TPair<FName, uLang::CUTF8String>>& OutVerseClasses) override;
-	AUTORTFM_DISABLE virtual bool IsUsageNodePackagePrivate(const FName VersePackageName, const uLang::CUTF8String& VersePath, bool& bOutIsPackagePrivate) override;
-	AUTORTFM_DISABLE virtual bool GetPackageAssetUsageNodes(const FName VersePackageName, TArray<UE::VersePackage::FAssetUsageNodeRecord>& OutNodes) override;
+	AUTORTFM_DISABLE virtual TSharedPtr<const UE::VersePackage::IAssetUsageGraph> GetPackageAssetUsage(const FName VersePackageName) override;
 	virtual void GetAllCompiledPackageNames(TArray<FName>& OutPackageNames) override;
 	virtual bool GetPackagePluginDependencies(const FName VersePackageName, TArray<FName>& OutPluginDependencies) override;
 	virtual bool SetPackagePluginDependencies(const FName VersePackageName, const TArray<FName>& PluginDependencies) override;

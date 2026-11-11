@@ -7,6 +7,7 @@
 #include "Containers/BitArray.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
+#include "IVerseAssetUsageGraph.h"
 #include "Misc/TVariant.h"
 #include "Templates/Function.h"
 #include "UObject/NameTypes.h"
@@ -45,21 +46,21 @@ public:
 		return Paths.IsEmpty();
 	}
 
-	const FSoftObjectPath& GetPath(int32 Index) const
+	const FSoftObjectPath& GetPath(FSoftObjectPathIndex Index) const
 	{
-		return Paths[Index];
+		return Paths[Index.AsInteger()];
 	}
 
-	/** Index of the path, or INDEX_NONE.  Binary search. */
-	int32 IndexOf(const FSoftObjectPath& Path) const;
+	/** Index of the path, or an invalid one.  Binary search. */
+	FSoftObjectPathIndex IndexOf(const FSoftObjectPath& Path) const;
 
 	/** Visits the path at each of Indices, in the order given. */
 	template <UE::CInvocable<const FSoftObjectPath&> VisitorType>
-	void ForEach(TConstArrayView<int32> Indices, VisitorType&& Visitor) const
+	void ForEach(TConstArrayView<FSoftObjectPathIndex> Indices, VisitorType&& Visitor) const
 	{
-		for (const int32 Index : Indices)
+		for (const FSoftObjectPathIndex Index : Indices)
 		{
-			Visitor(Paths[Index]);
+			Visitor(GetPath(Index));
 		}
 	}
 
@@ -202,44 +203,6 @@ private:
 	bool bFiltered;
 };
 
-/** 
- * Identifies a definition across packages: the package's Verse name plus the definition's verse path within it.
- */
-class FAssetUsageNodeKey
-{
-public:
-	FAssetUsageNodeKey() = default;
-	FAssetUsageNodeKey(FName InPackage, uLang::CUTF8String InPath)
-		: Package(InPackage)
-		, Path(MoveTemp(InPath))
-	{
-	}
-
-	FName GetPackage() const
-	{
-		return Package;
-	}
-
-	const uLang::CUTF8String& GetPath() const
-	{
-		return Path;
-	}
-
-	bool operator==(const FAssetUsageNodeKey& Other) const
-	{
-		return Package == Other.Package && Path == Other.Path;
-	}
-
-	friend uint32 GetTypeHash(const FAssetUsageNodeKey& Key)
-	{
-		return HashCombine(GetTypeHash(Key.Package), GetTypeHash(Key.Path));
-	}
-
-private:
-	FName Package;
-	uLang::CUTF8String Path;
-};
-
 /**
  * One pathable definition's direct asset usage, and relationships through which assets can be used or owned
  * transitively.
@@ -259,15 +222,17 @@ public:
 	 *   asked for, and then upgrades the node in place (UpgradePreloads).
 	 * - Resolved: primary asset ids, either upgraded as above or rebuilt from a cooked digest.
 	 */
-	using FPreloads = TVariant<TArray<int32>, TArray<FPrimaryAssetId>>;
+	using FPreloads = TVariant<TArray<FSoftObjectPathIndex>, TArray<FPrimaryAssetId>>;
 
 	/** Construct a node recorded by compiling the package's source. */
-	FAssetUsageNode(TArray<int32>&& InAssets, TArray<uLang::CUTF8String>&& InCalls, TArray<FAssetUsageNodeKey>&& InImports, uLang::CUTF8String&& InParentClass, TArray<int32>&& InPreloadAssets)
+	FAssetUsageNode(TArray<FSoftObjectPathIndex>&& InAssets, TArray<FAssetUsageNodeIndex>&& InCalls,
+		TArray<FAssetUsageImportIndex>&& InImports, uLang::CUTF8String&& InParentClass,
+		TArray<FSoftObjectPathIndex>&& InPreloadAssets)
 		: Assets(MoveTemp(InAssets))
 		, Calls(MoveTemp(InCalls))
 		, Imports(MoveTemp(InImports))
 		, ParentClass(MoveTemp(InParentClass))
-		, Preloads(TInPlaceType<TArray<int32>>(), MoveTemp(InPreloadAssets))
+		, Preloads(TInPlaceType<TArray<FSoftObjectPathIndex>>(), MoveTemp(InPreloadAssets))
 	{
 	}
 
@@ -277,24 +242,20 @@ public:
 	{
 	}
 
-	/** Assets named immediately within this node.  Indices into the owning package's FSoftObjectPaths. */
-	TConstArrayView<int32> GetAssets() const
+	/** Assets named immediately within this node.  Ascending indices into the owning package's FSoftObjectPaths. */
+	TConstArrayView<FSoftObjectPathIndex> GetAssets() const
 	{
 		return Assets;
 	}
 
-	/**
-	 * Definitions this one references within the same package, by verse path.  Includes pathable children (e.g. data
-	 * members of a class), except a class's member functions that override nothing, which are only reached by being
-	 * called.  Overrides are included because they can be called through a base type without being named.
-	 */
-	TConstArrayView<uLang::CUTF8String> GetCalls() const
+	/** Definitions this one references within the same package (see IAssetUsageGraph::GetCalls). */
+	TConstArrayView<FAssetUsageNodeIndex> GetCalls() const
 	{
 		return Calls;
 	}
 
-	/** Definitions this one references in other packages. */
-	TConstArrayView<FAssetUsageNodeKey> GetImports() const
+	/** Definitions this one references in other packages: ascending indices into the owning graph's imports. */
+	TConstArrayView<FAssetUsageImportIndex> GetImports() const
 	{
 		return Imports;
 	}
@@ -316,34 +277,46 @@ public:
 	/** Replaces the preloads' indices with the primary asset ids every one of them resolved to. */
 	void UpgradePreloads(TArray<FPrimaryAssetId>&& ResolvedPreloads) const
 	{
-		check(Preloads.IsType<TArray<int32>>());
+		check(Preloads.IsType<TArray<FSoftObjectPathIndex>>());
 		Preloads.Emplace<TArray<FPrimaryAssetId>>(MoveTemp(ResolvedPreloads));
 	}
 
 private:
-	TArray<int32> Assets;
-	TArray<uLang::CUTF8String> Calls;
-	TArray<FAssetUsageNodeKey> Imports;
+	TArray<FSoftObjectPathIndex> Assets;
+	TArray<FAssetUsageNodeIndex> Calls;
+	TArray<FAssetUsageImportIndex> Imports;
 	uLang::CUTF8String ParentClass;
 
 	/** Mutable: the upgrade changes how the preloads are held, not which assets the compile recorded. */
 	mutable FPreloads Preloads;
 };
 
-/** All of one package's usage nodes, keyed by the definition's verse path. */
+/**
+ * All of one package's usage nodes, keyed by the definition's verse path.  Built by adding unique keys to an empty
+ * map, so its slots have no holes: a node's slot (FSetElementId) is its node index.
+ */
 using FAssetUsageNodeMap = TMap<uLang::CUTF8String, FAssetUsageNode>;
 
-/** Everything one compile of a package records about its asset usage. */
-class FAssetUsageGraph
+/**
+ * Everything one compile of a package records about its asset usage.  Final, so that the registry's own calls through
+ * IAssetUsageGraph's accessors are not virtual.
+ */
+class FAssetUsageGraph final : public IAssetUsageGraph
 {
 public:
 	FAssetUsageGraph() = default;
-	FAssetUsageGraph(FSoftObjectPaths&& InSoftObjectPaths, FAssetUsageNodeMap&& InNodes, TBitArray<>&& InPackagePrivateNodes)
+
+	/** InImports are distinct, and InPackagePrivateNodes has a bit per node. */
+	FAssetUsageGraph(FSoftObjectPaths&& InSoftObjectPaths, TIndexedArray<FAssetUsageImportIndex,
+		FAssetUsageNodeKey>&& InImports, FAssetUsageNodeMap&& InNodes,
+		TIndexedBitArray<FAssetUsageNodeIndex>&& InPackagePrivateNodes)
 		: SoftObjectPaths(MoveTemp(InSoftObjectPaths))
+		, Imports(MoveTemp(InImports))
 		, Nodes(MoveTemp(InNodes))
 		, PackagePrivateNodes(MoveTemp(InPackagePrivateNodes))
 	{
-		check(PackagePrivateNodes.Num() == Nodes.GetMaxIndex());
+		checkf(Nodes.Num() == Nodes.GetMaxIndex(), TEXT("Node indices are map slots, so the map must have no holes."));
+		check(PackagePrivateNodes.Num() == Nodes.Num());
 	}
 
 	const FSoftObjectPaths& GetSoftObjectPaths() const
@@ -351,24 +324,91 @@ public:
 		return SoftObjectPaths;
 	}
 
+	/** Iterates in node index order. */
 	const FAssetUsageNodeMap& GetNodes() const
 	{
 		return Nodes;
 	}
 
-	/**
-	 * A bit per node, indexed by its GetNodes() slot (FindId): whether no other package can link to it, because its
-	 * definition is `<private>` or nested in a `<private>` scope.
-	 */
-	const TBitArray<>& GetPackagePrivateNodes() const
+	const FAssetUsageNode& GetNode(FAssetUsageNodeIndex Node) const
 	{
-		return PackagePrivateNodes;
+		return GetPair(Node).Value;
 	}
 
+	//~ Begin IAssetUsageGraph interface
+	virtual int32 NumSoftObjectPaths() const override
+	{
+		return SoftObjectPaths.Num();
+	}
+
+	virtual const FSoftObjectPath& GetSoftObjectPath(FSoftObjectPathIndex Path) const override
+	{
+		return SoftObjectPaths.GetPath(Path);
+	}
+
+	virtual int32 NumImports() const override
+	{
+		return Imports.Num();
+	}
+
+	virtual const FAssetUsageNodeKey& GetImport(FAssetUsageImportIndex Import) const override
+	{
+		return Imports[Import];
+	}
+
+	virtual int32 NumNodes() const override
+	{
+		return Nodes.Num();
+	}
+
+	virtual FAssetUsageNodeIndex FindNode(const uLang::CUTF8String& VersePath) const override
+	{
+		// An invalid slot is INDEX_NONE, which is also the invalid node index.
+		return FAssetUsageNodeIndex(Nodes.FindId(VersePath).AsInteger());
+	}
+
+	virtual const uLang::CUTF8String& GetVersePath(FAssetUsageNodeIndex Node) const override
+	{
+		return GetPair(Node).Key;
+	}
+
+	virtual const uLang::CUTF8String& GetParentClass(FAssetUsageNodeIndex Node) const override
+	{
+		return GetNode(Node).GetParentClass();
+	}
+
+	virtual TConstArrayView<FSoftObjectPathIndex> GetAssets(FAssetUsageNodeIndex Node) const override
+	{
+		return GetNode(Node).GetAssets();
+	}
+
+	virtual TConstArrayView<FAssetUsageNodeIndex> GetCalls(FAssetUsageNodeIndex Node) const override
+	{
+		return GetNode(Node).GetCalls();
+	}
+
+	virtual TConstArrayView<FAssetUsageImportIndex> GetImports(FAssetUsageNodeIndex Node) const override
+	{
+		return GetNode(Node).GetImports();
+	}
+
+	virtual bool IsPackagePrivate(FAssetUsageNodeIndex Node) const override
+	{
+		return PackagePrivateNodes[Node];
+	}
+	//~ End IAssetUsageGraph interface
+
 private:
+	/** The one place a node index becomes a map slot. */
+	const FAssetUsageNodeMap::ElementType& GetPair(FAssetUsageNodeIndex Node) const
+	{
+		return Nodes.Get(FSetElementId::FromInteger(Node.AsInteger()));
+	}
+
 	FSoftObjectPaths SoftObjectPaths;
+	TIndexedArray<FAssetUsageImportIndex, FAssetUsageNodeKey> Imports;
 	FAssetUsageNodeMap Nodes;
-	TBitArray<> PackagePrivateNodes;
+	TIndexedBitArray<FAssetUsageNodeIndex> PackagePrivateNodes;
 };
 
 } // namespace UE::VersePackage

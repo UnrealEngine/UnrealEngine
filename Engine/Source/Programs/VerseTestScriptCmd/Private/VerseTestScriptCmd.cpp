@@ -7,6 +7,7 @@
 #include "ISolarisIde.h"
 #include "ISolarisModule.h"
 #include "ISolarisRuntime.h"
+#include "IVerseAssetUsageGraph.h"
 #include "IVerseModule.h"
 #include "Injections.h"
 #include "Internationalization/LocKeyFuncs.h"
@@ -4011,9 +4012,11 @@ AUTORTFM_DISABLE void CheckPackagePrivate(const FIncrementalScope& Scope,
                                           const FString& PackageName,
                                           const FString& VersePath,
                                           bool bExpectPackagePrivate,
-                                          const uLang::SBuildContext& BuildContext,
+                                          const SBuildContext& BuildContext,
                                           const Verse::Vst::Node& ErrorLocus)
 {
+    using namespace UE::VersePackage;
+
     auto Report = [&BuildContext, &ErrorLocus](CUTF8String&& Message) {
         ++GState.NumErrors;
         BuildContext._Diagnostics->AppendGlitch(SGlitchResult(EDiagnostic::ErrToolchain_Injection, MoveTemp(Message)),
@@ -4033,9 +4036,11 @@ AUTORTFM_DISABLE void CheckPackagePrivate(const FIncrementalScope& Scope,
         return;
     }
 
-    bool bIsPackagePrivate = false;
-    if (!ISolarisModule::Get().GetRuntime()->IsUsageNodePackagePrivate(
-            FName(*PackageName), VersePathUtf8, bIsPackagePrivate))
+    const TSharedPtr<const IAssetUsageGraph> AssetUsage =
+        ISolarisModule::Get().GetRuntime()->GetPackageAssetUsage(FName(*PackageName));
+    const FAssetUsageNodeIndex Node =
+        AssetUsage ? AssetUsage->FindNode(VersePathUtf8) : FAssetUsageNodeIndex();
+    if (!Node.IsValid())
     {
         Report(CUTF8String("`assert_package_private`: package `%s` has no usage node for `%s` after build %d.",
                            PackageNameUtf8.AsCString(),
@@ -4043,6 +4048,7 @@ AUTORTFM_DISABLE void CheckPackagePrivate(const FIncrementalScope& Scope,
                            Scope.BuildCount));
         return;
     }
+    const bool bIsPackagePrivate = AssetUsage->IsPackagePrivate(Node);
     if (bIsPackagePrivate != bExpectPackagePrivate)
     {
         Report(CUTF8String("`assert_package_private`: `%s` is %spackage-private after build %d, expected otherwise.",

@@ -14,7 +14,7 @@ public class SolarisLoadCompiler : ModuleRules
 				"CoreUObject",
 				"SolarisBridge",
 				"Solaris",
-				// SolarisLoadCompilerModule.h exposes UE::VersePackage::FAssetUsageNodeRecord.
+				// SolarisLoadCompilerModule.h exposes ISolarisRuntime and UE::VersePackage::IAssetUsageGraph.
 				"VerseNative",
 			}
 		);

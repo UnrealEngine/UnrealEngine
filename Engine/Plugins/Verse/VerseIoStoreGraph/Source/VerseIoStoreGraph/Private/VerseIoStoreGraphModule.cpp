@@ -67,9 +67,9 @@ class FModule final : public IModuleInterface
 				UE_LOGF(LogVerseIoStoreGraph, Display, "    -> 0x%016llX  %ls",
 					FPackageId::FromName(AssetPackage).Value(), *AssetPackage.ToString());
 			}
-			for (const FPackageId DefinitionId : Node.DefinitionIds)
+			for (const FPackageId Dependency : Node.Dependencies)
 			{
-				UE_LOGF(LogVerseIoStoreGraph, Display, "    -> 0x%016llX  %s", DefinitionId.Value(), NameForDump(DefinitionId));
+				UE_LOGF(LogVerseIoStoreGraph, Display, "    -> 0x%016llX  %s", Dependency.Value(), NameForDump(Dependency));
 			}
 		}
 	}

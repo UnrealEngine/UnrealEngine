@@ -333,7 +333,7 @@ FAssetUsageGraph FAssetUsageVisitor::Run()
 
 	// Sort the paths, then translate each node's visit-order indices into sorted-set indices.
 	FSoftObjectPaths SortedPaths{ CopyTemp(Paths) };
-	::TArray<int32> VisitToSorted;
+	::TArray<FSoftObjectPathIndex> VisitToSorted;
 	VisitToSorted.Reserve(Paths.Num());
 	for (const FSoftObjectPath& Path : Paths)
 	{
@@ -344,7 +344,7 @@ FAssetUsageGraph FAssetUsageVisitor::Run()
 	Result.Reserve(Nodes.Num());
 	auto ShuffleFromVisitToSortedOrder = [&VisitToSorted](TConstArrayView<int32> VisitIndices)
 	{
-		::TArray<int32> Result;
+		::TArray<FSoftObjectPathIndex> Result;
 		Result.Reserve(VisitIndices.Num());
 		for (const int32 VisitIndex : VisitIndices)
 		{
@@ -354,17 +354,59 @@ FAssetUsageGraph FAssetUsageVisitor::Run()
 		return Result;
 	};
 
-	// Result starts empty and paths are unique, so each node's slot is its insertion index: the index of its bit.
-	::TBitArray<> PackagePrivateNodes;
-	PackagePrivateNodes.Reserve(Nodes.Num());
-	for (FNodeBuilder& Node : Nodes)
+	// Calls will be collected as TSet<string> before being converted to array of node indices in a batch 
+	auto CallsToNodeIndices = [this](const CUTF8String& CallerPath, const ::TSet<CUTF8String>& Calls)
 	{
+		::TArray<FAssetUsageNodeIndex> Indices;
+		Indices.Reserve(Calls.Num());
+		for (const CUTF8String& Call : Calls)
+		{
+			if (const int32* Index = NodeIndices.Find(Call))
+			{
+				Indices.Add(FAssetUsageNodeIndex(*Index));
+			}
+			else
+			{
+				// Every same-package definition an edge can name should have been visited by now, so this is a gap in
+				// the visitor. The edge has nothing to reach, so it is dropped.
+				UE_LOGF(LogVerseAssetUsage, Warning, "'%s' in package %s calls '%s', which has no usage node; dropping the edge.",
+					CallerPath.AsCString(), Package._Name.AsCString(), Call.AsCString());
+			}
+		}
+		Indices.Sort();
+		return Indices;
+	};
+
+	// Many nodes import the same few definitions, so import addressees are tokenized.
+	TIndexedArray<FAssetUsageImportIndex, FAssetUsageNodeKey> Imports;
+	::TMap<FAssetUsageNodeKey, FAssetUsageImportIndex> ImportIndices;
+	auto ImportsToIndices = [&Imports, &ImportIndices](const ::TSet<FAssetUsageNodeKey>& NodeImports)
+	{
+		::TArray<FAssetUsageImportIndex> Indices;
+		Indices.Reserve(NodeImports.Num());
+		for (const FAssetUsageNodeKey& Import : NodeImports)
+		{
+			const FAssetUsageImportIndex* Existing = ImportIndices.Find(Import);
+			Indices.Add(Existing ? *Existing : ImportIndices.Add(Import, Imports.Add(Import)));
+		}
+		Indices.Sort();
+		return Indices;
+	};
+
+	// Result starts empty and paths are unique.  Each node's insertion index becomes its key for SoA data.
+	TIndexedBitArray<FAssetUsageNodeIndex> PackagePrivateNodes(false, Nodes.Num());
+	for (int32 Index = 0; Index < Nodes.Num(); ++Index)
+	{
+		FNodeBuilder& Node = Nodes[Index];
+		PackagePrivateNodes[FAssetUsageNodeIndex(Index)] = Node.bIsPackagePrivate;
+
+		::TArray<FAssetUsageNodeIndex> Calls = CallsToNodeIndices(Node.Path, Node.Calls);
+		::TArray<FAssetUsageImportIndex> NodeImports = ImportsToIndices(Node.Imports);
 		Result.Add(MoveTemp(Node.Path),
-			FAssetUsageNode(ShuffleFromVisitToSortedOrder(Node.Assets), Node.Calls.Array(),
-				Node.Imports.Array(), MoveTemp(Node.ParentClass), ShuffleFromVisitToSortedOrder(Node.PreloadAssets)));
-		PackagePrivateNodes.Add(Node.bIsPackagePrivate);
+			FAssetUsageNode(ShuffleFromVisitToSortedOrder(Node.Assets), MoveTemp(Calls),
+				MoveTemp(NodeImports), MoveTemp(Node.ParentClass), ShuffleFromVisitToSortedOrder(Node.PreloadAssets)));
 	}
-	return FAssetUsageGraph(MoveTemp(SortedPaths), MoveTemp(Result), MoveTemp(PackagePrivateNodes));
+	return FAssetUsageGraph(MoveTemp(SortedPaths), MoveTemp(Imports), MoveTemp(Result), MoveTemp(PackagePrivateNodes));
 }
 
 void FAssetUsageVisitor::VisitElement(CAstNode& AstNode)

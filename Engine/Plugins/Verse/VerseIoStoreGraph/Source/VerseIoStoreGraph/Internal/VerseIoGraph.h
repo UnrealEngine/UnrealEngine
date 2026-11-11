@@ -34,7 +34,7 @@ struct FGraphNode
 	TArray<FName> AssetPackages;
 
 	/** Token IDs of the definitions this node references (its asset-usage node's calls, imports and class members). */
-	TArray<FPackageId> DefinitionIds;
+	TArray<FPackageId> Dependencies;
 };
 
 /**

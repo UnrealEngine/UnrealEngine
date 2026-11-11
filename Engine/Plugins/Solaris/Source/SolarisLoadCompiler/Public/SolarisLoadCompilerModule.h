@@ -114,11 +114,10 @@ public:
 	virtual TSet<FPrimaryAssetId> GetPreloadAssetDependencies(const FName PluginName) const = 0;
 
 	/**
-	 * For a given Verse package, every node of its asset-usage graph: what each definition names directly and which
-	 * definitions it references.  Available only after a build that compiled the package from source during the current
-	 * runtime.  Returns `false` if the package is unknown.
+	 * The package's asset-usage graph.  Shared: the next Verse build or the V-package's release replaces the
+	 * registry's, while the caller's stays valid.  Null if the package is unknown.
 	 */
-	virtual bool GetAssetUsageNodes(const FName VersePackageName, TArray<UE::VersePackage::FAssetUsageNodeRecord>& OutNodes) const = 0;
+	virtual TSharedPtr<const UE::VersePackage::IAssetUsageGraph> GetAssetUsage(const FName VersePackageName) const = 0;
 
 	/**
 	   Disables any building of Verse code for this module until `AllowBuilds()` is called again.

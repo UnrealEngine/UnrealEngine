@@ -5,6 +5,7 @@
 #include "Containers/VersePath.h"
 #include "Misc/Optional.h"
 #include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/SoftObjectPath.h"
 #include "uLang/CompilerPasses/CompilerTypes.h"
@@ -25,34 +26,7 @@ struct FSoftObjectPath;
 namespace UE::VersePackage
 {
 	class FPackageSet;
-
-	/**
-	 * A copy of one node of a package's asset-usage graph (FAssetUsageNode), for consumers outside the Solaris module
-	 * that need to know which definition reaches what rather than what a package reaches in total.
-	 */
-	struct FAssetUsageNodeRecord
-	{
-		/** The definition's verse path ("domain.module.name"), which keys its node. */
-		uLang::CUTF8String Path;
-
-		/** Verse path of the nearest enclosing class (a class's own path), or empty for other module-level definitions. */
-		uLang::CUTF8String ParentClass;
-
-		/**
-		 * Soft object paths named immediately within this definition, distinct and in lexical order (so paths from the
-		 * same UPackage are consecutive; see AddAssetPackageOfSortedPath).
-		 */
-		TArray<FSoftObjectPath> SoftObjectPaths;
-
-		/**
-		 * Definitions this one references within its own package, by verse path. A class lists only those member
-		 * functions that override something.
-		 */
-		TArray<uLang::CUTF8String> Calls;
-
-		/** Definitions this one references in other packages, as (Verse package name, verse path). */
-		TArray<TPair<FName, uLang::CUTF8String>> Imports;
-	};
+	class IAssetUsageGraph; // IVerseAssetUsageGraph.h
 
 	/**
 	 * Appends Path's UPackage to InOutPackages unless it is the one most recently appended.  Fed every path of a
@@ -190,18 +164,10 @@ public:
 	virtual bool GetVerseClassesReferencingAsset(const FName AssetPackageName, TArray<TPair<FName, uLang::CUTF8String>>& OutVerseClasses) = 0;
 
 	/**
-	 * Whether no other package can link to the definition at the given verse path ("domain.scope.path", as
-	 * GetVerseClassesReferencingAsset reports them), because it is `<private>` or nested in a `<private>` scope.
-	 * Overloads share a path, which is package-private only if all of them are.  Returns `false` if the package's last
-	 * compile recorded no usage node for that path.
+	 * The package's asset-usage graph.  Shared: the next Verse build or the V-package's release replaces the
+	 * registry's, while the caller's stays valid.  Null if the package is unknown.
 	 */
-	AUTORTFM_OVERRIDE_MAY_DISABLE virtual bool IsUsageNodePackagePrivate(const FName VersePackageName, const uLang::CUTF8String& VersePath, bool& bOutIsPackagePrivate) = 0;
-
-	/**
-	 * Copies every node of the package's asset-usage graph, as its last successful compile from source recorded it.
-	 * A package loaded cooked has only edge-less `@preload` nodes.  Returns `false` if the package is unknown.
-	 */
-	AUTORTFM_OVERRIDE_MAY_DISABLE virtual bool GetPackageAssetUsageNodes(const FName VersePackageName, TArray<UE::VersePackage::FAssetUsageNodeRecord>& OutNodes) = 0;
+	AUTORTFM_OVERRIDE_MAY_DISABLE virtual TSharedPtr<const UE::VersePackage::IAssetUsageGraph> GetPackageAssetUsage(const FName VersePackageName) = 0;
 
 	virtual void GetAllCompiledPackageNames(TArray<FName>& OutPackageNames) = 0;
 	virtual bool GetPackagePluginDependencies(const FName VersePackageName, TArray<FName>& OutPluginDependencies) = 0;

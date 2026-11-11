@@ -146,7 +146,7 @@ private:
 	virtual TArray<FName> GetUsedAssetDependencies(const FName PluginName) const override;
 	virtual bool IsAssetPackageReachableFrom(const FName PluginName, const FName AssetPackageName) const override;
 	virtual TSet<FPrimaryAssetId> GetPreloadAssetDependencies(const FName PluginName) const override;
-	virtual bool GetAssetUsageNodes(const FName VersePackageName, TArray<UE::VersePackage::FAssetUsageNodeRecord>& OutNodes) const override;
+	virtual TSharedPtr<const UE::VersePackage::IAssetUsageGraph> GetAssetUsage(const FName VersePackageName) const override;
 	virtual void DenyBuilds() override;
 	virtual void AllowBuilds() override;
 	virtual bool IsBuildingAllowed() const override;
@@ -518,9 +518,9 @@ TSet<FPrimaryAssetId> FSolarisLoadCompilerModule::GetPreloadAssetDependencies(co
 	return PreloadDependencies;
 }
 
-bool FSolarisLoadCompilerModule::GetAssetUsageNodes(const FName VersePackageName, TArray<UE::VersePackage::FAssetUsageNodeRecord>& OutNodes) const
+TSharedPtr<const UE::VersePackage::IAssetUsageGraph> FSolarisLoadCompilerModule::GetAssetUsage(const FName VersePackageName) const
 {
-	return GetWorkingRuntime()->GetPackageAssetUsageNodes(VersePackageName, OutNodes);
+	return GetWorkingRuntime()->GetPackageAssetUsage(VersePackageName);
 }
 
 void FSolarisLoadCompilerModule::DenyBuilds()
@@ -1893,9 +1893,9 @@ private:
 	{
 		return {};
 	}
-	virtual bool GetAssetUsageNodes(const FName VersePackageName, TArray<UE::VersePackage::FAssetUsageNodeRecord>& OutNodes) const override
+	virtual TSharedPtr<const UE::VersePackage::IAssetUsageGraph> GetAssetUsage(const FName VersePackageName) const override
 	{
-		return false;
+		return nullptr;
 	}
 	virtual void DenyBuilds() override
 	{

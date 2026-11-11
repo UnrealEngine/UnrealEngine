@@ -40,10 +40,10 @@ FSoftObjectPaths::FSoftObjectPaths(TArray<FSoftObjectPath>&& UniquePaths)
 	Algo::Sort(Paths, FSoftObjectPathLexicalLess());
 }
 
-int32 FSoftObjectPaths::IndexOf(const FSoftObjectPath& Path) const
+FSoftObjectPathIndex FSoftObjectPaths::IndexOf(const FSoftObjectPath& Path) const
 {
 	const int32 Index = Algo::LowerBound(Paths, Path, FSoftObjectPathLexicalLess());
-	return (Index < Paths.Num() && Paths[Index] == Path) ? Index : INDEX_NONE;
+	return (Index < Paths.Num() && Paths[Index] == Path) ? FSoftObjectPathIndex(Index) : FSoftObjectPathIndex();
 }
 
 void FSoftObjectPaths::ForEachSoftObjectPath(TFunctionRef<void(const FSoftObjectPath&)> Visitor, const TBitArray<>* Mask) const

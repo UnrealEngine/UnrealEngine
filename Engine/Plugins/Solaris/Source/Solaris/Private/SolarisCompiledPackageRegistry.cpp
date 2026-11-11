@@ -97,8 +97,9 @@ void FCompiledPackageRegistry::Register(FName VersePackageName, FCompiledPackage
 					Nodes.Add(FULangConversionUtils::FStringToULangStr(PreloadSet.VersePath), FAssetUsageNode(PreloadSet.PreloadAssets.Array()));
 				}
 				// `@preload` classes are defined at module scope, where nothing can be private.
-				TBitArray<> PackagePrivateNodes(false, Nodes.GetMaxIndex());
-				CompiledPackage.AssetUsage = FAssetUsageGraph(FSoftObjectPaths{}, MoveTemp(Nodes), MoveTemp(PackagePrivateNodes));
+				TIndexedBitArray<FAssetUsageNodeIndex> PackagePrivateNodes(false, Nodes.Num());
+				CompiledPackage.AssetUsage = MakeShared<FAssetUsageGraph>(FSoftObjectPaths{},
+					TIndexedArray<FAssetUsageImportIndex, FAssetUsageNodeKey>{}, MoveTemp(Nodes), MoveTemp(PackagePrivateNodes));
 				OnPackageAssetUsageChanged(VersePackageName);
 			}
 			else
@@ -204,7 +205,7 @@ namespace
 			OutPreloads.Append(*ResolvedPreloads);
 			return;
 		}
-		const TArray<int32>& PreloadIndices = Preloads.Get<TArray<int32>>();
+		const TArray<FSoftObjectPathIndex>& PreloadIndices = Preloads.Get<TArray<FSoftObjectPathIndex>>();
 		if (PreloadIndices.IsEmpty())
 		{
 			return;
@@ -663,7 +664,7 @@ bool FCompiledPackageRegistry::SetPackageAssetUsage(FName VersePackageName, UE::
 		CompiledPackage = &Packages.Add(VersePackageName);
 		bDidPackageExist = false;
 	}
-	CompiledPackage->AssetUsage = MoveTemp(AssetUsage);
+	CompiledPackage->AssetUsage = MakeShared<UE::VersePackage::FAssetUsageGraph>(MoveTemp(AssetUsage));
 	OnPackageAssetUsageChanged(VersePackageName);
 	return bDidPackageExist;
 }
@@ -684,10 +685,10 @@ void FCompiledPackageRegistry::OnPackageAssetUsageChanged(FName VersePackageName
 	ReferencersCache.Reset();
 }
 
-const UE::VersePackage::FAssetUsageGraph* FCompiledPackageRegistry::GetPackageAssetUsage(FName VersePackageName) const
+TSharedPtr<const UE::VersePackage::FAssetUsageGraph> FCompiledPackageRegistry::GetPackageAssetUsage(FName VersePackageName) const
 {
 	const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
-	return CompiledPackage ? &CompiledPackage->AssetUsage : nullptr;
+	return CompiledPackage ? CompiledPackage->AssetUsage : nullptr;
 }
 
 TSet<FName> FCompiledPackageRegistry::ForEachNodeReachableFrom(TArray<UE::VersePackage::FAssetUsageNodeKey>&& Roots, FReachableNodeVisitor Visitor) const
@@ -712,7 +713,8 @@ TSet<FName> FCompiledPackageRegistry::ForEachNodeReachableFrom(TArray<UE::VerseP
 			continue;
 		}
 
-		const FAssetUsageNode* Node = CompiledPackage->AssetUsage.GetNodes().Find(Key.GetPath());
+		const FAssetUsageGraph& Graph = *CompiledPackage->AssetUsage;
+		const FAssetUsageNode* Node = Graph.GetNodes().Find(Key.GetPath());
 		if (!Node)
 		{
 			continue;
@@ -729,13 +731,13 @@ TSet<FName> FCompiledPackageRegistry::ForEachNodeReachableFrom(TArray<UE::VerseP
 				Frontier.Add(MoveTemp(Next));
 			}
 		};
-		for (const uLang::CUTF8String& Call : Node->GetCalls())
+		for (const FAssetUsageNodeIndex Call : Node->GetCalls())
 		{
-			Push(FAssetUsageNodeKey(Key.GetPackage(), Call));
+			Push(FAssetUsageNodeKey(Key.GetPackage(), Graph.GetVersePath(Call)));
 		}
-		for (const FAssetUsageNodeKey& Import : Node->GetImports())
+		for (const FAssetUsageImportIndex Import : Node->GetImports())
 		{
-			Push(FAssetUsageNodeKey(Import));
+			Push(FAssetUsageNodeKey(Graph.GetImport(Import)));
 		}
 	}
 	return TraversedPackages;
@@ -761,7 +763,7 @@ void FCompiledPackageRegistry::CollectPackageNodes(FName VersePackageName, TArra
 
 	if (const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName))
 	{
-		const FAssetUsageNodeMap& Nodes = CompiledPackage->AssetUsage.GetNodes();
+		const FAssetUsageNodeMap& Nodes = CompiledPackage->AssetUsage->GetNodes();
 		OutNodes.Reserve(OutNodes.Num() + Nodes.Num());
 		for (const TPair<uLang::CUTF8String, FAssetUsageNode>& Node : Nodes)
 		{
@@ -797,11 +799,12 @@ const UE::VersePackage::FReachabilityCache& FCompiledPackageRegistry::ResolveUse
 			TBitArray<>* Used = Masks.Find(Key.GetPackage());
 			if (!Used)
 			{
-				Used = &Masks.Add(Key.GetPackage(), TBitArray<>(false, NodePackage.AssetUsage.GetSoftObjectPaths().Num()));
+				Used = &Masks.Add(Key.GetPackage(), TBitArray<>(false, NodePackage.AssetUsage->GetSoftObjectPaths().Num()));
 			}
-			for (const int32 AssetIndex : Node.GetAssets())
+			// The cached masks are FSoftObjectPaths' own representation (a raw bit per path index), handed back to it.
+			for (const FSoftObjectPathIndex Asset : Node.GetAssets())
 			{
-				(*Used)[AssetIndex] = true;
+				(*Used)[Asset.AsInteger()] = true;
 			}
 		});
 
@@ -817,7 +820,7 @@ TOptional<UE::VersePackage::FSoftObjectPathsView> FCompiledPackageRegistry::GetS
 	{
 		return {};
 	}
-	const FSoftObjectPaths& Paths = CompiledPackage->AssetUsage.GetSoftObjectPaths();
+	const FSoftObjectPaths& Paths = CompiledPackage->AssetUsage->GetSoftObjectPaths();
 	if (Roots.IsAll())
 	{
 		return FSoftObjectPathsView(Paths);
@@ -833,7 +836,7 @@ bool FCompiledPackageRegistry::IsAssetPackageReachableFrom(const UE::VersePackag
 	{
 		for (const TPair<FName, FCompiledPackage>& Pair : Packages)
 		{
-			if (Pair.Value.AssetUsage.GetSoftObjectPaths().ContainsPackage(AssetPackageName))
+			if (Pair.Value.AssetUsage->GetSoftObjectPaths().ContainsPackage(AssetPackageName))
 			{
 				return true;
 			}
@@ -843,7 +846,7 @@ bool FCompiledPackageRegistry::IsAssetPackageReachableFrom(const UE::VersePackag
 
 	for (const TPair<FName, FBitArrayWithNum>& Pair : ResolveUsed(Roots).GetUsesPerPackage())
 	{
-		const FSoftObjectPaths& Paths = Packages.FindChecked(Pair.Key).AssetUsage.GetSoftObjectPaths();
+		const FSoftObjectPaths& Paths = Packages.FindChecked(Pair.Key).AssetUsage->GetSoftObjectPaths();
 		if (Paths.ContainsPackage(AssetPackageName, &Pair.Value.GetMask()))
 		{
 			return true;
@@ -874,7 +877,7 @@ void FCompiledPackageRegistry::ForEachSoftObjectPathReachableFrom(const UE::Vers
 			}
 		}
 		bool IsDone() const { return Index >= Paths->Num(); }
-		const FSoftObjectPath& Get() const { return Paths->GetPath(Index); }
+		const FSoftObjectPath& Get() const { return Paths->GetPath(FSoftObjectPathIndex(Index)); }
 	};
 
 	TArray<FCursor, TInlineAllocator<8>> Cursors;
@@ -882,7 +885,7 @@ void FCompiledPackageRegistry::ForEachSoftObjectPathReachableFrom(const UE::Vers
 	{
 		for (const TPair<FName, FCompiledPackage>& Pair : Packages)
 		{
-			const FSoftObjectPaths& Paths = Pair.Value.AssetUsage.GetSoftObjectPaths();
+			const FSoftObjectPaths& Paths = Pair.Value.AssetUsage->GetSoftObjectPaths();
 			if (!Paths.IsEmpty())
 			{
 				Cursors.Add({ &Paths, nullptr, 0 });
@@ -893,7 +896,7 @@ void FCompiledPackageRegistry::ForEachSoftObjectPathReachableFrom(const UE::Vers
 	{
 		for (const TPair<FName, FBitArrayWithNum>& Pair : ResolveUsed(Roots).GetUsesPerPackage())
 		{
-			Cursors.Add({ &Packages.FindChecked(Pair.Key).AssetUsage.GetSoftObjectPaths(), &Pair.Value.GetMask(), 0 });
+			Cursors.Add({ &Packages.FindChecked(Pair.Key).AssetUsage->GetSoftObjectPaths(), &Pair.Value.GetMask(), 0 });
 		}
 	}
 	for (FCursor& Cursor : Cursors)
@@ -943,7 +946,7 @@ bool FCompiledPackageRegistry::GetPackagePreloadDependencies(FName VersePackageN
 	ForEachNodeReachableFrom(FPackageSet(VersePackageName),
 		[VersePackageName, &PreloadDependencies](const FAssetUsageNodeKey& Key, const FCompiledPackage& NodePackage, const FAssetUsageNode& Node)
 		{
-			ResolvePreloads(NodePackage.AssetUsage.GetSoftObjectPaths(), Key.GetPath(), Node, VersePackageName, PreloadDependencies);
+			ResolvePreloads(NodePackage.AssetUsage->GetSoftObjectPaths(), Key.GetPath(), Node, VersePackageName, PreloadDependencies);
 		});
 
 	OutPreloadDependencies = MoveTemp(PreloadDependencies);
@@ -960,7 +963,7 @@ bool FCompiledPackageRegistry::GetPackagePreloadableAssets(FName VersePackageNam
 		return false;
 	}
 
-	const FAssetUsageGraph& AssetUsage = CompiledPackage->AssetUsage;
+	const FAssetUsageGraph& AssetUsage = *CompiledPackage->AssetUsage;
 	OutPreloadableAssets.Reset();
 	for (const TPair<uLang::CUTF8String, FAssetUsageNode>& Node : AssetUsage.GetNodes())
 	{
@@ -1004,7 +1007,7 @@ const UE::VersePackage::FAssetUsageNode* FCompiledPackageRegistry::FindClassNode
 	ClassScopePath.RemoveFromStart(TEXT("/"));
 	ClassScopePath.ReplaceInline(TEXT("/"), TEXT("."));
 
-	for (const TPair<uLang::CUTF8String, FAssetUsageNode>& Node : CompiledPackage->AssetUsage.GetNodes())
+	for (const TPair<uLang::CUTF8String, FAssetUsageNode>& Node : CompiledPackage->AssetUsage->GetNodes())
 	{
 		if (ClassScopePath.Equals(FULangConversionUtils::ULangStrToFString(Node.Key), ESearchCase::IgnoreCase))
 		{
@@ -1030,7 +1033,7 @@ bool FCompiledPackageRegistry::GetVerseClassAssetDependencies(const UClass* Vers
 	// share its path as their ParentClass; classes are only defined at module scope, so a member's nearest enclosing
 	// class is the only one.
 	TArray<FAssetUsageNodeKey> Roots;
-	for (const TPair<uLang::CUTF8String, FAssetUsageNode>& Node : Packages.FindChecked(ClassKey.GetPackage()).AssetUsage.GetNodes())
+	for (const TPair<uLang::CUTF8String, FAssetUsageNode>& Node : Packages.FindChecked(ClassKey.GetPackage()).AssetUsage->GetNodes())
 	{
 		if (Node.Value.GetParentClass() == ClassKey.GetPath())
 		{
@@ -1041,7 +1044,7 @@ bool FCompiledPackageRegistry::GetVerseClassAssetDependencies(const UClass* Vers
 	ForEachNodeReachableFrom(MoveTemp(Roots),
 		[&OutAssetPackages](const FAssetUsageNodeKey&, const FCompiledPackage& NodePackage, const FAssetUsageNode& Node)
 		{
-			NodePackage.AssetUsage.GetSoftObjectPaths().ForEach(Node.GetAssets(), [&OutAssetPackages](const FSoftObjectPath& Path)
+			NodePackage.AssetUsage->GetSoftObjectPaths().ForEach(Node.GetAssets(), [&OutAssetPackages](const FSoftObjectPath& Path)
 			{
 				OutAssetPackages.Add(Path.GetLongPackageFName());
 			});
@@ -1060,16 +1063,17 @@ const TMap<UE::VersePackage::FAssetUsageNodeKey, TArray<UE::VersePackage::FAsset
 		TMap<FAssetUsageNodeKey, TArray<FAssetUsageNodeKey>>& Referencers = ReferencersCache.Emplace();
 		for (const TPair<FName, FCompiledPackage>& Pair : Packages)
 		{
-			for (const TPair<uLang::CUTF8String, FAssetUsageNode>& Node : Pair.Value.AssetUsage.GetNodes())
+			const FAssetUsageGraph& Graph = *Pair.Value.AssetUsage;
+			for (const TPair<uLang::CUTF8String, FAssetUsageNode>& Node : Graph.GetNodes())
 			{
 				const FAssetUsageNodeKey Source(Pair.Key, Node.Key);
-				for (const uLang::CUTF8String& Call : Node.Value.GetCalls())
+				for (const FAssetUsageNodeIndex Call : Node.Value.GetCalls())
 				{
-					Referencers.FindOrAdd(FAssetUsageNodeKey(Pair.Key, Call)).Add(Source);
+					Referencers.FindOrAdd(FAssetUsageNodeKey(Pair.Key, Graph.GetVersePath(Call))).Add(Source);
 				}
-				for (const FAssetUsageNodeKey& Import : Node.Value.GetImports())
+				for (const FAssetUsageImportIndex Import : Node.Value.GetImports())
 				{
-					Referencers.FindOrAdd(Import).Add(Source);
+					Referencers.FindOrAdd(Graph.GetImport(Import)).Add(Source);
 				}
 			}
 		}
@@ -1089,16 +1093,16 @@ bool FCompiledPackageRegistry::GetVerseClassesReferencingAsset(FName AssetPackag
 	TArray<FAssetUsageNodeKey> Frontier;
 	for (const TPair<FName, FCompiledPackage>& Pair : Packages)
 	{
-		const FSoftObjectPaths& Paths = Pair.Value.AssetUsage.GetSoftObjectPaths();
+		const FSoftObjectPaths& Paths = Pair.Value.AssetUsage->GetSoftObjectPaths();
 		if (!Paths.ContainsPackage(AssetPackageName))
 		{
 			continue;
 		}
-		for (const TPair<uLang::CUTF8String, FAssetUsageNode>& Node : Pair.Value.AssetUsage.GetNodes())
+		for (const TPair<uLang::CUTF8String, FAssetUsageNode>& Node : Pair.Value.AssetUsage->GetNodes())
 		{
-			for (const int32 AssetIndex : Node.Value.GetAssets())
+			for (const FSoftObjectPathIndex Asset : Node.Value.GetAssets())
 			{
-				if (Paths.GetPath(AssetIndex).GetLongPackageFName() == AssetPackageName)
+				if (Paths.GetPath(Asset).GetLongPackageFName() == AssetPackageName)
 				{
 					Frontier.Emplace(Pair.Key, Node.Key);
 					break;
@@ -1115,7 +1119,7 @@ bool FCompiledPackageRegistry::GetVerseClassesReferencingAsset(FName AssetPackag
 		const FAssetUsageNodeKey Key = Frontier.Pop(EAllowShrinking::No);
 
 		// Module-level functions and data are in no class; their referencers still are walked.
-		const FAssetUsageNode& Node = Packages.FindChecked(Key.GetPackage()).AssetUsage.GetNodes().FindChecked(Key.GetPath());
+		const FAssetUsageNode& Node = Packages.FindChecked(Key.GetPackage()).AssetUsage->GetNodes().FindChecked(Key.GetPath());
 		if (!Node.GetParentClass().IsEmpty())
 		{
 			bool bAlreadyFound = false;
@@ -1140,26 +1144,6 @@ bool FCompiledPackageRegistry::GetVerseClassesReferencingAsset(FName AssetPackag
 		}
 	}
 	return !OutVerseClasses.IsEmpty();
-}
-
-bool FCompiledPackageRegistry::IsDefinitionPackagePrivate(FName VersePackageName, const uLang::CUTF8String& VersePath, bool& bOutIsPackagePrivate) const
-{
-	using namespace UE::VersePackage;
-
-	const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
-	if (!CompiledPackage)
-	{
-		return false;
-	}
-
-	const FAssetUsageGraph& AssetUsage = CompiledPackage->AssetUsage;
-	const FSetElementId NodeId = AssetUsage.GetNodes().FindId(VersePath);
-	if (!NodeId.IsValidId())
-	{
-		return false;
-	}
-	bOutIsPackagePrivate = AssetUsage.GetPackagePrivateNodes()[NodeId.AsInteger()];
-	return true;
 }
 
 void FCompiledPackageRegistry::GetAllCompiledPackageNames(TArray<FName>& OutPackageNames) const

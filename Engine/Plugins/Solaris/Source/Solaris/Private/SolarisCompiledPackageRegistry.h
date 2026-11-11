@@ -5,6 +5,7 @@
 #include "Misc/Optional.h"
 #include "SolBuildDiagnostic.h"
 #include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/GCObject.h"
@@ -45,8 +46,8 @@ struct FCompiledPackageRegistry : FGCObject
 	AUTORTFM_DISABLE void Empty();
 
 	//~ ASSET USAGE
-	/** Null if the package is unknown. */
-	const UE::VersePackage::FAssetUsageGraph* GetPackageAssetUsage(FName VersePackageName) const;
+	/** Null if the package is unknown.  The caller's share outlives the registry replacing or releasing the graph. */
+	TSharedPtr<const UE::VersePackage::FAssetUsageGraph> GetPackageAssetUsage(FName VersePackageName) const;
 
 	/** Stage usages from static analysis without overwriting current results, in case the compile turns out to fail. */
 	AUTORTFM_DISABLE void StagePackageAssetUsage(FName VersePackageName, UE::VersePackage::FAssetUsageGraph&& AssetUsage);
@@ -97,9 +98,6 @@ struct FCompiledPackageRegistry : FGCObject
 	 * reverse of GetVerseClassAssetDependencies.  Returns `true` if any were found.
 	 */
 	AUTORTFM_DISABLE bool GetVerseClassesReferencingAsset(FName AssetPackageName, TArray<TPair<FName, uLang::CUTF8String>>& OutVerseClasses) const;
-
-	/** See ISolarisRuntime::IsUsageNodePackagePrivate. */
-	bool IsDefinitionPackagePrivate(FName VersePackageName, const uLang::CUTF8String& VersePath, bool& bOutIsPackagePrivate) const;
 
 	// All compiled package names currently in the registry (diagnostics / enumeration).
 	void GetAllCompiledPackageNames(TArray<FName>& OutPackageNames) const;
@@ -229,8 +227,11 @@ private:
 		/**
 		 * What the package's last compile recorded about its asset usage. For a package loaded cooked this holds only
 		 * the edge-less `@preload` nodes staged from its digest's payload (StageDigestPreloads).
+		 *
+		 * Shared so that a graph handed out stays where it is as Packages changes, and outlives its replacement.
+		 * Never null: it starts empty, and a compile replaces it rather than changing it.
 		 */
-		UE::VersePackage::FAssetUsageGraph AssetUsage;
+		TSharedPtr<const UE::VersePackage::FAssetUsageGraph> AssetUsage = MakeShared<UE::VersePackage::FAssetUsageGraph>();
 
 		TArray<FCoreRedirect> Redirects;
 

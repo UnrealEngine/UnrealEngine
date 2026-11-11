@@ -182,7 +182,7 @@ void FGraph::Save(FCbWriter& Writer) const
 		{
 			SortedAssetPackages = Node->AssetPackages;
 			SortedAssetPackages.Sort(FNameLexicalLess());
-			SortedDefinitionIds = Node->DefinitionIds;
+			SortedDefinitionIds = Node->Dependencies;
 			SortedDefinitionIds.Sort();
 
 			Writer.BeginObject();
@@ -287,7 +287,7 @@ bool FGraph::Load(const FCbObjectView& Object, FGraph& OutGraph, FString& OutErr
 					IdValue, *FieldError);
 				return false;
 			}
-			if (!ReadPackageIdArray(NodeObject[FieldDefs], Node.DefinitionIds, FieldError))
+			if (!ReadPackageIdArray(NodeObject[FieldDefs], Node.Dependencies, FieldError))
 			{
 				OutError = FString::Printf(TEXT("Manifest node 0x%016llX has a malformed 'defs' field: %s"),
 					IdValue, *FieldError);

@@ -7,6 +7,7 @@
 #include "Cooker/CookArtifact.h"
 #include "CoreGlobals.h"
 #include "ISolarisRuntime.h"
+#include "IVerseAssetUsageGraph.h"
 #include "SolarisLoadCompilerModule.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreMisc.h"
@@ -17,7 +18,9 @@
 #include "Modules/ModuleManager.h"
 #include "UObject/ICookInfo.h"
 #include "UObject/NameTypes.h"
+#include "UObject/SoftObjectPath.h"
 #include "ULangUEUtils.h"
+#include "VerseAssetUsageIndex.h"
 #include "VerseDefinitionPackageId.h"
 #include "VerseIoGraph.h"
 #include "VerseVM/VVMNames.h"
@@ -55,6 +58,68 @@ FPackageId RegisterDefinition(
 	return Id;
 }
 
+/** Adds an IO node for each of one Verse package's asset-usage nodes. */
+void AddPackageNodes(FGraph& IoGraph, FName VersePackageName, const UE::VersePackage::IAssetUsageGraph& UsageGraph)
+{
+	using namespace UE::VersePackage;
+
+	// Nodes/calls and imports both become addressed by ref-only package IDs tokenized from the same pool.
+	TIndexedArray<FAssetUsageNodeIndex, FPackageId> NodeIds(UsageGraph.NumNodes());
+	TIndexedArray<FAssetUsageImportIndex, FPackageId> ImportIds(UsageGraph.NumImports());
+	auto GetNodeRefonlyPackageId = [&IoGraph, VersePackageName, &UsageGraph, &NodeIds](FAssetUsageNodeIndex Node)
+	{
+		FPackageId& Id = NodeIds[Node];
+		if (!Id.IsValid())
+		{
+			Id = RegisterDefinition(IoGraph, VersePackageName, UsageGraph.GetVersePath(Node));
+		}
+		return Id;
+	};
+	auto GetImportRefonlyPackageId = [&IoGraph, &UsageGraph, &ImportIds](FAssetUsageImportIndex Import)
+	{
+		FPackageId& Id = ImportIds[Import];
+		if (!Id.IsValid())
+		{
+			const FAssetUsageNodeKey& Key = UsageGraph.GetImport(Import);
+			Id = RegisterDefinition(IoGraph, Key.GetPackage(), Key.GetPath());
+		}
+		return Id;
+	};
+
+	IoGraph.Nodes.Reserve(IoGraph.Nodes.Num() + UsageGraph.NumNodes());
+	for (const FAssetUsageNodeIndex Node : UsageGraph.GetNodeIndices())
+	{
+		const TConstArrayView<FAssetUsageNodeIndex> Calls = UsageGraph.GetCalls(Node);
+		const TConstArrayView<FAssetUsageImportIndex> Imports = UsageGraph.GetImports(Node);
+
+		FGraphNode& Definition = IoGraph.Nodes.AddDefaulted_GetRef();
+		Definition.Id = GetNodeRefonlyPackageId(Node);
+
+		// Ascending path indices name lexically ordered paths, so each asset package's paths are consecutive.
+		for (const FSoftObjectPathIndex Asset : UsageGraph.GetAssets(Node))
+		{
+			AddAssetPackageOfSortedPath(Definition.AssetPackages, UsageGraph.GetSoftObjectPath(Asset));
+		}
+
+		// Both lists are distinct, and distinct (package, path) pairs are distinct IDs (AddDefinition fails on a
+		// collision), so neither needs AddUnique.
+		Definition.Dependencies.Reserve(Calls.Num() + Imports.Num());
+		for (const FAssetUsageNodeIndex Callee : Calls)
+		{
+			Definition.Dependencies.Add(GetNodeRefonlyPackageId(Callee));
+		}
+		for (const FAssetUsageImportIndex Import : Imports)
+		{
+			Definition.Dependencies.Add(GetImportRefonlyPackageId(Import));
+		}
+
+		UE_LOGF(LogVerseIoGraph, Verbose,
+			"  %ls '%s': class=%s assets=%d edges=%d (imports=%d)",
+			*VersePackageName.ToString(), UsageGraph.GetVersePath(Node).AsCString(), UsageGraph.GetParentClass(Node).AsCString(),
+			Definition.AssetPackages.Num(), Definition.Dependencies.Num(), Imports.Num());
+	}
+}
+
 /**
  * Builds the graph for the plugin being cooked.
  *
@@ -84,15 +149,16 @@ bool BuildGraphForPlugin(const FString& DLCPluginName, FGraph& OutManifest, int3
 
 	for (const FName VersePackageName : PluginPackages)
 	{
-		TArray<FAssetUsageNodeRecord> AssetUsageNodes;
-		if (!CompilerModule.GetAssetUsageNodes(VersePackageName, AssetUsageNodes))
+		// Shared, not copied: this compile's graph stays valid for as long as this holds it.
+		const TSharedPtr<const IAssetUsageGraph> AssetUsage = CompilerModule.GetAssetUsage(VersePackageName);
+		if (!AssetUsage)
 		{
 			// Not compiled or loaded: a plugin with no Verse source has no Content package, and one without asset
 			// reflection no Assets package.
 			RecordOutcome(VersePackageName, TEXT("not registered"));
 			continue;
 		}
-		if (AssetUsageNodes.IsEmpty())
+		if (AssetUsage->NumNodes() == 0)
 		{
 			// The caller has established that the asset-usage pass ran, so this is a package with no pathable
 			// definitions (only using-declarations, say), not missing data.
@@ -106,63 +172,16 @@ bool BuildGraphForPlugin(const FString& DLCPluginName, FGraph& OutManifest, int3
 
 		RecordOutcome(VersePackageName, TEXT("has asset-graph definitions"));
 		UE_LOGF(LogVerseIoGraph, Verbose, "Verse package '%ls': asset graph has %d definition(s)",
-			*VersePackageName.ToString(), AssetUsageNodes.Num());
+			*VersePackageName.ToString(), AssetUsage->NumNodes());
 
-		TSet<FName> AssetPackageNames;
-		for (const FAssetUsageNodeRecord& Node : AssetUsageNodes)
-		{
-			const uLang::CUTF8String& DecoratedName = Node.Path;
-
-			AssetPackageNames.Reset();
-			for (const FSoftObjectPath& SoftObjectPath : Node.SoftObjectPaths)
-			{
-				const FName AssetPackageName = SoftObjectPath.GetLongPackageFName();
-				if (!AssetPackageName.IsNone())
-				{
-					AssetPackageNames.Add(AssetPackageName);
-				}
-			}
-
-			const FPackageId NodeId = RegisterDefinition(Manifest, VersePackageName, DecoratedName);
-
-			FGraphNode& Definition = Manifest.Nodes.AddDefaulted_GetRef();
-			Definition.Id = NodeId;
-			Definition.AssetPackages = AssetPackageNames.Array();
-			Definition.DefinitionIds.Reserve(Node.Calls.Num() + Node.Imports.Num());
-			for (const uLang::CUTF8String& Call : Node.Calls)
-			{
-				Definition.DefinitionIds.AddUnique(RegisterDefinition(Manifest, VersePackageName, Call));
-			}
-
-			// Imports are edges too, and they are the only edges that ever cross a plugin boundary.
-			//
-			// The asset-usage graph splits a definition's outgoing references by package: Calls stay inside it,
-			// Imports name a definition in another one. The token graph needs both, and needs them
-			// indistinguishable: a node's DefinitionIds are token FPackageIds minted by RegisterDefinition from a
-			// (Verse package, scope path) pair, and that is exactly the shape of an Import. Minting a cross-plugin
-			// edge this way is what makes the two cooks meet - Depends' edge token byte-equals the node token
-			// Depended minted for the same definition, which is the join the container build and the runtime walk.
-			// Feeding only Calls here leaves every manifest internally consistent and mutually disconnected, so
-			// on-demand install fetches a plugin's own assets and silently never fetches what its Verse reaches
-			// next door.
-			for (const TPair<FName, uLang::CUTF8String>& Import : Node.Imports)
-			{
-				Definition.DefinitionIds.AddUnique(RegisterDefinition(Manifest, Import.Key, Import.Value));
-			}
-
-			UE_LOGF(LogVerseIoGraph, Verbose,
-				"  %ls '%s': class=%s assets=%d edges=%d (imports=%d)",
-				*VersePackageName.ToString(), DecoratedName.AsCString(), Node.ParentClass.AsCString(),
-				Definition.AssetPackages.Num(), Definition.DefinitionIds.Num(),
-				Node.Imports.Num());
-		}
+		AddPackageNodes(Manifest, VersePackageName, *AssetUsage);
 	}
 
 	// No sorting here: FGraph::Save writes in a canonical order whatever order the compiler handed things over in.
 	OutNumEdges = 0;
 	for (const FGraphNode& Node : Manifest.Nodes)
 	{
-		OutNumEdges += Node.AssetPackages.Num() + Node.DefinitionIds.Num();
+		OutNumEdges += Node.AssetPackages.Num() + Node.Dependencies.Num();
 	}
 
 	if (Manifest.IsEmpty())

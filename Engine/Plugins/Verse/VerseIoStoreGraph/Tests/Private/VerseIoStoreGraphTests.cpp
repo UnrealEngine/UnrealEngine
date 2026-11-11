@@ -216,7 +216,7 @@ TEST_CASE_NAMED(
 		FGraphNode& Foo = Manifest.Nodes.AddDefaulted_GetRef();
 		Foo.Id = FooId;
 		Foo.AssetPackages.Add(FName(TEXT("/Game/SomeAsset")));
-		Foo.DefinitionIds.Add(BarId);
+		Foo.Dependencies.Add(BarId);
 
 		FGraphNode& Bar = Manifest.Nodes.AddDefaulted_GetRef();
 		Bar.Id = BarId;
@@ -258,9 +258,9 @@ TEST_CASE_NAMED(
 		REQUIRE(Foo != nullptr);
 		REQUIRE(Bar != nullptr);
 		CHECK(Foo->AssetPackages == Written.Nodes[0].AssetPackages);
-		CHECK(Foo->DefinitionIds == Written.Nodes[0].DefinitionIds);
+		CHECK(Foo->Dependencies == Written.Nodes[0].Dependencies);
 		CHECK(Bar->AssetPackages.IsEmpty());
-		CHECK(Bar->DefinitionIds.IsEmpty());
+		CHECK(Bar->Dependencies.IsEmpty());
 
 		REQUIRE(Read.DebugPaths.Num() == 2);
 		CHECK(EqualsExactly(Read.DebugPaths.FindRef(FooId), UTF8TEXTVIEW("mylibrary:MyModule.Foo")));
@@ -296,7 +296,7 @@ TEST_CASE_NAMED(
 		REQUIRE(Read.Nodes.Num() == 2);
 		const FGraphNode* Foo = FindNode(Read, FooId);
 		REQUIRE(Foo != nullptr);
-		CHECK(Foo->DefinitionIds == Written.Nodes[0].DefinitionIds);
+		CHECK(Foo->Dependencies == Written.Nodes[0].Dependencies);
 		CHECK(Read.DebugPaths.IsEmpty());
 		CHECK(Read.DescribeId(FooId).IsEmpty());
 	}
@@ -313,7 +313,7 @@ TEST_CASE_NAMED(
 			FGraphNode& Foo = Forward.Nodes.AddDefaulted_GetRef();
 			Foo.Id = FooId;
 			Foo.AssetPackages = { AssetA, AssetB };
-			Foo.DefinitionIds = { BarId, FooId };
+			Foo.Dependencies = { BarId, FooId };
 			Forward.Nodes.AddDefaulted_GetRef().Id = BarId;
 		}
 
@@ -323,7 +323,7 @@ TEST_CASE_NAMED(
 			FGraphNode& Foo = Reversed.Nodes.AddDefaulted_GetRef();
 			Foo.Id = FooId;
 			Foo.AssetPackages = { AssetB, AssetA };
-			Foo.DefinitionIds = { FooId, BarId };
+			Foo.Dependencies = { FooId, BarId };
 		}
 
 		CHECK(SaveToField(Forward).GetHash() == SaveToField(Reversed).GetHash());

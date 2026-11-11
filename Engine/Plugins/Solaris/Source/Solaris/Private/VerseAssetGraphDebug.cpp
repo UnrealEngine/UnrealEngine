@@ -52,7 +52,7 @@ namespace
 		UE_LOGF(LogVerseAssetGraphDebug, Display, "%s", *Out);
 	}
 
-	void AppendPaths(FUtf8StringBuilderBase& Out, const UE::VersePackage::FSoftObjectPaths& Paths, TConstArrayView<int32> Indices)
+	void AppendPaths(FUtf8StringBuilderBase& Out, const UE::VersePackage::FSoftObjectPaths& Paths, TConstArrayView<UE::VersePackage::FSoftObjectPathIndex> Indices)
 	{
 		const char* Separator = "";
 		Paths.ForEach(Indices, [&Out, &Separator](const FSoftObjectPath& Path)
@@ -78,14 +78,16 @@ namespace
 	// Solaris.DumpVerseAssetGraph <VersePackageName>: the raw record, nodes in verse path order so dumps diff cleanly.
 	void DumpPackage(FUtf8StringBuilderBase& Out, const FCompiledPackageRegistry& Registry, const FName VersePackageName)
 	{
-		const UE::VersePackage::FAssetUsageGraph* Usage = Registry.GetPackageAssetUsage(VersePackageName);
+		using namespace UE::VersePackage;
+
+		const TSharedPtr<const FAssetUsageGraph> Usage = Registry.GetPackageAssetUsage(VersePackageName);
 		if (!Usage)
 		{
 			Out << "[DumpVerseAssetGraph] " << VersePackageName << ": not a compiled package.\n";
 			return;
 		}
 
-		const UE::VersePackage::FSoftObjectPaths& Paths = Usage->GetSoftObjectPaths();
+		const FSoftObjectPaths& Paths = Usage->GetSoftObjectPaths();
 		Out << "[DumpVerseAssetGraph] " << VersePackageName << ": " << Paths.Num() << " soft object path(s), "
 			<< Usage->GetNodes().Num() << " definition(s):\n";
 		Paths.ForEachSoftObjectPath([&Out](const FSoftObjectPath& Path)
@@ -98,7 +100,7 @@ namespace
 		Keys.Sort([](const uLang::CUTF8String& Lhs, const uLang::CUTF8String& Rhs) { return Lhs < Rhs; });
 		for (const uLang::CUTF8String& Key : Keys)
 		{
-			const UE::VersePackage::FAssetUsageNode& Node = Usage->GetNodes()[Key];
+			const FAssetUsageNode& Node = Usage->GetNodes()[Key];
 			const FUtf8StringView KeyString = Key.IsEmpty() ? UTF8TEXTVIEW("<package root>") : FULangConversionUtils::ULangStrToFUtf8StringView(Key);
 			const FUtf8StringView ParentClass = FULangConversionUtils::ULangStrToFUtf8StringView(Node.GetParentClass());
 			Out << "    " << KeyString;
@@ -125,18 +127,22 @@ namespace
 			{
 				Out << "        calls    [";
 				AppendSorted(Out, Node.GetCalls(),
-					[](const uLang::CUTF8String& Call) { return FULangConversionUtils::ULangStrToFUtf8String(Call); });
+					[&Usage](FAssetUsageNodeIndex Call) { return FULangConversionUtils::ULangStrToFUtf8String(Usage->GetVersePath(Call)); });
 				Out << "]\n";
 			}
 			if (!Node.GetImports().IsEmpty())
 			{
 				Out << "        imports  [";
 				AppendSorted(Out, Node.GetImports(),
-					[](const UE::VersePackage::FAssetUsageNodeKey& Import) { return FUtf8String(WriteToUtf8String<256>(Import.GetPackage(), ":", FULangConversionUtils::ULangStrToFUtf8StringView(Import.GetPath()))); });
+					[&Usage](FAssetUsageImportIndex ImportIndex)
+					{
+						const FAssetUsageNodeKey& Import = Usage->GetImport(ImportIndex);
+						return FUtf8String(WriteToUtf8String<256>(Import.GetPackage(), ":", FULangConversionUtils::ULangStrToFUtf8StringView(Import.GetPath())));
+					});
 				Out << "]\n";
 			}
-			const UE::VersePackage::FAssetUsageNode::FPreloads& Preloads = Node.GetPreloads();
-			if (const TArray<int32>* PreloadPaths = Preloads.TryGet<TArray<int32>>(); PreloadPaths && !PreloadPaths->IsEmpty())
+			const FAssetUsageNode::FPreloads& Preloads = Node.GetPreloads();
+			if (const TArray<FSoftObjectPathIndex>* PreloadPaths = Preloads.TryGet<TArray<FSoftObjectPathIndex>>(); PreloadPaths && !PreloadPaths->IsEmpty())
 			{
 				Out << "        preloads {";
 				AppendPaths(Out, Paths, *PreloadPaths);

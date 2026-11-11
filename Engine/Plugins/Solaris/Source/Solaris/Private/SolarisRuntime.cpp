@@ -480,44 +480,10 @@ bool FSolarisRuntime::GetVerseClassesReferencingAsset(const FName AssetPackageNa
 	return CompiledPackageRegistry->GetVerseClassesReferencingAsset(AssetPackageName, OutVerseClasses);
 }
 
-bool FSolarisRuntime::IsUsageNodePackagePrivate(const FName VersePackageName, const uLang::CUTF8String& VersePath, bool& bOutIsPackagePrivate)
+TSharedPtr<const UE::VersePackage::IAssetUsageGraph> FSolarisRuntime::GetPackageAssetUsage(const FName VersePackageName)
 {
 	EnsureCompiledPackageRegistryExists();
-	return CompiledPackageRegistry->IsDefinitionPackagePrivate(VersePackageName, VersePath, bOutIsPackagePrivate);
-}
-
-bool FSolarisRuntime::GetPackageAssetUsageNodes(const FName VersePackageName, TArray<UE::VersePackage::FAssetUsageNodeRecord>& OutNodes)
-{
-	using namespace UE::VersePackage;
-
-	EnsureCompiledPackageRegistryExists();
-	OutNodes.Reset();
-	const FAssetUsageGraph* AssetUsage = CompiledPackageRegistry->GetPackageAssetUsage(VersePackageName);
-	if (!AssetUsage)
-	{
-		return false;
-	}
-
-	OutNodes.Reserve(AssetUsage->GetNodes().Num());
-	for (const TPair<uLang::CUTF8String, FAssetUsageNode>& Pair : AssetUsage->GetNodes())
-	{
-		const FAssetUsageNode& Node = Pair.Value;
-		FAssetUsageNodeRecord& Record = OutNodes.AddDefaulted_GetRef();
-		Record.Path = Pair.Key;
-		Record.ParentClass = Node.GetParentClass();
-		Record.SoftObjectPaths.Reserve(Node.GetAssets().Num());
-		AssetUsage->GetSoftObjectPaths().ForEach(Node.GetAssets(), [&Record](const FSoftObjectPath& Path)
-		{
-			Record.SoftObjectPaths.Add(Path);
-		});
-		Record.Calls = TArray<uLang::CUTF8String>(Node.GetCalls());
-		Record.Imports.Reserve(Node.GetImports().Num());
-		for (const FAssetUsageNodeKey& Import : Node.GetImports())
-		{
-			Record.Imports.Emplace(Import.GetPackage(), Import.GetPath());
-		}
-	}
-	return true;
+	return CompiledPackageRegistry->GetPackageAssetUsage(VersePackageName);
 }
 
 void FSolarisRuntime::GetAllCompiledPackageNames(TArray<FName>& OutPackageNames)
