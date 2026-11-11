@@ -2,8 +2,11 @@
 
 #include "NaniteVisualizationData.h"
 #include "NaniteDefinitions.h"
+#include "DebugViewModeHelpers.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
+#include "MaterialShader.h"
+#include "MaterialShared.h"
 #include "SceneManagement.h"
 #include "ShaderCompiler.h"
 #include "ShaderCore.h"
@@ -143,9 +146,17 @@ void FNaniteVisualizationData::SetActiveMode(int32 ModeID, const FName& ModeName
 	bActiveVisualizationModeComposited = bDefaultComposited;
 }
 
-bool FNaniteVisualizationData::ShouldCompileRasterVisualizeShaders(const FShaderPermutationParameters& Parameters)
+bool FNaniteVisualizationData::ShouldCompileRasterVisualizeShaders(const FMaterialShaderPermutationParameters& Parameters)
 {
-	return AllowDebugViewmodes(Parameters.Platform) || EnumHasAnyFlags(Parameters.Flags, EShaderPermutationFlags::IsODSCOnly);
+	if (EnumHasAnyFlags(Parameters.Flags, EShaderPermutationFlags::IsODSCOnly))
+	{
+		return true;
+	}
+	if (!AllowDebugViewmodes(Parameters.Platform))
+	{
+		return false;
+	}
+	return ForceEnableDebugViewSupport(Parameters.Platform) || ShouldCompileEditorOnDemandPermutation(Parameters.Platform, Parameters.Flags, Parameters.MaterialParameters);
 }
 
 bool FNaniteVisualizationData::AreRasterVisualizeShadersAvailable()

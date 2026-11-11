@@ -20,6 +20,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialInstance.h"
+#include "Materials/MaterialOnDemandShaders.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "Materials/MaterialShaderMapLayout.h"
 #include "ComponentReregisterContext.h"
@@ -61,6 +62,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "MaterialCachedData.h"
 #include "VT/RuntimeVirtualTexture.h"
+#include "Serialization/MemoryImageWriter.h"
 #include "Serialization/PropertyMetadata.h"
 #if WITH_EDITOR
 #include "MaterialKeyGeneratorContext.h"
@@ -1598,6 +1600,119 @@ bool FMaterial::ReleaseGameThreadCompilingShaderMap()
 		bReleased = true;
 	}
 	return bReleased;
+}
+
+/**
+ * Whether the runtime part of two maps' compilation outputs is the same.
+ */
+static bool HaveSameRuntimeCompilationOutput(const FMaterialShaderMap& ShaderMapA, const FMaterialShaderMap& ShaderMapB)
+{
+	FShaderMapPointerTable PointerTable;
+	const auto Freeze = [&PointerTable](const FMaterialShaderMap& ShaderMap, FMemoryImageResult& OutResult)
+	{
+		FMemoryImage MemoryImage;
+		MemoryImage.PointerTable = &PointerTable;
+		MemoryImage.PrevPointerTable = &ShaderMap.GetPointerTable();
+		MemoryImage.TargetLayoutParameters.InitializeForCurrent();
+		MemoryImage.TargetLayoutParameters.Flags &= ~FPlatformTypeLayoutParameters::Flag_WithEditorOnly;
+		FMemoryImageWriter Writer(MemoryImage);
+		Writer.WriteRootObject(&ShaderMap.GetCompilationOutput(), StaticGetTypeLayoutDesc<FMaterialCompilationOutput>());
+		MemoryImage.Flatten(OutResult, true);
+	};
+	FMemoryImageResult ResultA;
+	FMemoryImageResult ResultB;
+	Freeze(ShaderMapA, ResultA);
+	Freeze(ShaderMapB, ResultB);
+	return ResultA.Bytes == ResultB.Bytes && ResultA.ScriptNames == ResultB.ScriptNames && ResultA.MemoryImageNames == ResultB.MemoryImageNames;
+}
+
+bool FMaterial::TryMakeCookedShaderMapCompilable(FString& OutFailureReason)
+{
+	check(IsInGameThread());
+	if (!ensureMsgf(bLoadedCookedShaderMapId, TEXT("TryMakeCookedShaderMapCompilable called on %s, whose shader map isn't cooked."), *GetFriendlyName()))
+	{
+		OutFailureReason = TEXT("the shader map isn't cooked");
+		return false;
+	}
+
+	const TRefCountPtr<FMaterialShaderMap> CookedShaderMap = GameThreadShaderMap;
+	if (!CookedShaderMap)
+	{
+		OutFailureReason = TEXT("no cooked shader map");
+		return false;
+	}
+	const bool bCookedContainsInlineShaders = bContainsInlineShaders;
+
+	// Treat the material as uncooked, so CacheShaders translates it and creates an empty compiling map for the cooked shaders to be imported into.
+	bContainsInlineShaders = false;
+	bLoadedCookedShaderMapId = false;
+	// Unless another material with the same id already has a map, which CacheShaders then uses.
+	FMaterialShaderMapId ShaderMapId;
+	BuildShaderMapId(ShaderMapId, nullptr);
+	const bool bShaderMapExists = FMaterialShaderMap::FindId(ShaderMapId, GetShaderPlatform()).IsValid();
+	FMaterialShaderMap* CompilingShaderMap = nullptr;
+	if (CacheShaders(EMaterialShaderPrecompileMode::None) && GameThreadShaderMap && GameThreadCompilingShaderMapId != 0u)
+	{
+		CompilingShaderMap = FMaterialShaderMap::FindCompilingShaderMap(GameThreadCompilingShaderMapId);
+	}
+
+	if (!CompilingShaderMap)
+	{
+		if (GameThreadShaderMap)
+		{
+			// CacheShaders found a finished map with the same id. A complete one already has every
+			// shader, so it's used as it is, with nothing to import or compile.
+			if (!GameThreadShaderMap->GetShaderMapId().IsCookedId() && GameThreadShaderMap->IsComplete(this, true))
+			{
+				TMap<TRefCountPtr<FMaterial>, TRefCountPtr<FMaterialShaderMap>> MaterialsToUpdate;
+				MaterialsToUpdate.Add(this, GameThreadShaderMap);
+				SetShaderMapsOnMaterialResources(MaterialsToUpdate);
+				return true;
+			}
+			// An incomplete one can't compile what it lacks without a compiling id.
+			OutFailureReason = TEXT("an equivalent shader map is loaded, incomplete and no longer compiling");
+		}
+		else
+		{
+			OutFailureReason = TEXT("translation failed");
+			if (!CompileErrors.IsEmpty())
+			{
+				OutFailureReason += TEXT(": ") + CompileErrors[0];
+			}
+		}
+	}
+	else if (bShaderMapExists)
+	{
+		// Another uncooked material with the same id is compiling this map. Use it as it is.
+		TMap<TRefCountPtr<FMaterial>, TRefCountPtr<FMaterialShaderMap>> MaterialsToUpdate;
+		MaterialsToUpdate.Add(this, CompilingShaderMap->AcquireFinalizedClone());
+		SetShaderMapsOnMaterialResources(MaterialsToUpdate);
+		return true;
+	}
+	else if (!HaveSameRuntimeCompilationOutput(*CookedShaderMap, *CompilingShaderMap))
+	{
+		// The translation here must give what the cook did. A difference is a bug.
+		OutFailureReason = TEXT("the translation differs from the cooked one");
+		ensureMsgf(false, TEXT("Cooked editor: %s translates differently than when it was cooked, so its cooked shaders can't be imported."), *GetFriendlyName());
+	}
+	else
+	{
+		CompilingShaderMap->ImportShaders(*CookedShaderMap);
+
+		// Set the new map as compile results are set, which also refreshes the uniform expressions of the proxies rendering with this material.
+		TMap<TRefCountPtr<FMaterial>, TRefCountPtr<FMaterialShaderMap>> MaterialsToUpdate;
+		MaterialsToUpdate.Add(this, CompilingShaderMap->AcquireFinalizedClone());
+		SetShaderMapsOnMaterialResources(MaterialsToUpdate);
+		return true;
+	}
+
+	// CacheShaders replaced the cooked map on both threads: put it back.
+	ReleaseGameThreadCompilingShaderMap();
+	ReleaseRenderThreadCompilingShaderMap();
+	bContainsInlineShaders = bCookedContainsInlineShaders;
+	bLoadedCookedShaderMapId = true;
+	SetGameThreadShaderMap(CookedShaderMap);
+	return false;
 }
 #endif // WITH_EDITOR
 
@@ -4362,12 +4477,13 @@ bool FMaterial::TryGetShaders(const FMaterialShaderTypes& InTypes, const FVertex
 		return false;
 	}
 
-#if WITH_ODSC
-	const bool bIsODSCActive = FODSCManager::IsODSCActive();
-	bool bShouldForceRecompile = bIsODSCActive && FODSCManager::ShouldForceRecompile(ShaderMap, this);
-	const bool bUseDefaultMaterialOnRecompile = FODSCManager::UseDefaultMaterialOnRecompile();
+#if WITH_ODSC || WITH_EDITOR
+	// Shaders that a cooked map lacks come from the on-demand provider.
+	IMaterialOnDemandShaderProvider* OnDemandProvider = ShaderMap->GetShaderMapId().IsCookedId() ? UE::MaterialOnDemandShaders::GetProvider() : nullptr;
+	const bool bShouldForceRecompile = OnDemandProvider && OnDemandProvider->ShouldForceRecompile(*ShaderMap, *this);
+	const bool bUseDefaultMaterialOnRecompile = OnDemandProvider && OnDemandProvider->FallBackWhileRequestPending();
 #else
-	constexpr bool bIsODSCActive = false;
+	constexpr IMaterialOnDemandShaderProvider* OnDemandProvider = nullptr;
 	constexpr bool bShouldForceRecompile = false;
 	constexpr bool bUseDefaultMaterialOnRecompile = false;
 #endif
@@ -4383,27 +4499,9 @@ bool FMaterial::TryGetShaders(const FMaterialShaderTypes& InTypes, const FVertex
 	TArray<FShaderCommonCompileJobPtr> CompileJobs;
 	bool bMissingShader = false;
 
-	auto ShouldCacheShaderType = [this, &PermutationFlags, &CompilationOutput](const FShaderType* ShaderType, const FVertexFactoryType* VertexFactoryType, const int32 PermutationId) -> bool {
-		// Check to see if the FMaterial should cache these types.
-		if (!ShouldCache(ShaderType, VertexFactoryType))
-		{
-			return false;
-		}
-		// if we are just a MaterialShaderType (not associated with a mesh)
-		if (const FMaterialShaderType* MaterialShader = ShaderType->GetMaterialShaderType())
-		{
-			return MaterialShader->ShouldCompilePermutation(GetShaderPlatform(), FCompilationShaderParameters(this, CompilationOutput), PermutationId, PermutationFlags);
-		}
-
-		// if we are a MeshMaterialShader
-		if (const FMeshMaterialShaderType* MeshMaterialShader = ShaderType->GetMeshMaterialShaderType())
-		{
-			const bool bVFShouldCache = FMeshMaterialShaderType::ShouldCompileVertexFactoryPermutation(GetShaderPlatform(), FCompilationShaderParameters(this, CompilationOutput), VertexFactoryType, ShaderType, PermutationFlags);
-			const bool bShaderShouldCache = MeshMaterialShader->ShouldCompilePermutation(GetShaderPlatform(), FCompilationShaderParameters(this, CompilationOutput), VertexFactoryType, PermutationId, PermutationFlags);
-			return bVFShouldCache && bShaderShouldCache;
-		}
-		
-		return false;
+	auto MakeOnDemandRequest = [this, ShaderMap, InVertexFactoryType](const FShaderPipelineType* PipelineType, TConstArrayView<const FShaderType*> ShaderTypes, int32 PermutationId)
+	{
+		return FMaterialOnDemandShaderRequest{ *this, *ShaderMap, InVertexFactoryType, PipelineType, ShaderTypes, PermutationId };
 	};
 
 	if (InTypes.PipelineType && RHISupportsShaderPipelines(GetShaderPlatform()) && UseShaderPipelines(GetShaderPlatform()))
@@ -4429,27 +4527,12 @@ bool FMaterial::TryGetShaders(const FMaterialShaderTypes& InTypes, const FVertex
 		}
 
 		bool bRequestNewCompilation = (Pipeline == nullptr) || bShouldForceRecompile;
-#if WITH_ODSC
-		TArray<FShaderId> RequestShaderIds;
-		TArray<FString> ShaderStageNamesToCompile;
-        bool bODSCRequestAlreadySent = false;
-		if (bIsODSCActive && (Pipeline == nullptr || bShouldForceRecompile))
-		{
-			for (auto* ShaderType : InTypes.PipelineType->GetStages())
-			{
-				ShaderStageNamesToCompile.Add(ShaderType->GetName());
-				RequestShaderIds.Add(FShaderId(ShaderType, ShaderMap->GetShaderMapId().RuntimeShaderMapIdHash, InTypes.PipelineType->GetHashedName(), InVertexFactoryType, kUniqueShaderPermutationId, GetShaderPlatform()));
-			}
-
-			bODSCRequestAlreadySent = GODSCManager->CheckIfRequestAlreadySent(RequestShaderIds, this);
-		}
-
-		if (bODSCRequestAlreadySent)
+		if (OnDemandProvider && bRequestNewCompilation
+			&& OnDemandProvider->IsRequestPending(MakeOnDemandRequest(InTypes.PipelineType, InTypes.PipelineType->GetStages(), kUniqueShaderPermutationId)))
 		{
 			bRequestNewCompilation = false;
-		    bMissingShader |= ((Pipeline == nullptr) || bUseDefaultMaterialOnRecompile);
+			bMissingShader |= ((Pipeline == nullptr) || bUseDefaultMaterialOnRecompile);
 		}
-#endif
 
         // we don't do 'else' here because when bShouldForceRecompile is true, we still want to use the current 
         // pipeline until we have a new one ready. The ODSC server might fail to find the right shader, and this might
@@ -4465,26 +4548,18 @@ bool FMaterial::TryGetShaders(const FMaterialShaderTypes& InTypes, const FVertex
 				{
 					const int32 PermutationId = InTypes.PermutationId[ShaderType->GetFrequency()];
 
-					if (!ShouldCacheShaderType(ShaderType, InVertexFactoryType, PermutationId))
+					if (!ShouldCacheShaderType(ShaderType, InVertexFactoryType, PermutationId, PermutationFlags, CompilationOutput))
 					{
 						return false;
 					}
 				}
 #endif // WITH_EDITOR || WITH_ODSC
 
-#if WITH_ODSC
-				if (FPlatformProperties::RequiresCookedData() && !bODSCRequestAlreadySent)
+				if (OnDemandProvider)
 				{
-					if (bIsODSCActive)
-					{
-						const FString VFTypeName(InVertexFactoryType ? InVertexFactoryType->GetName() : TEXT(""));
-						const FString PipelineName(InTypes.PipelineType->GetName());
-						GODSCManager->AddThreadedShaderPipelineRequest(GetShaderPlatform(), GetFeatureLevel(), GetQualityLevel(), this, VFTypeName, PipelineName,
-						                                               ShaderStageNamesToCompile, kUniqueShaderPermutationId, RequestShaderIds);
-					}
+					OnDemandProvider->RequestShaders(MakeOnDemandRequest(InTypes.PipelineType, InTypes.PipelineType->GetStages(), kUniqueShaderPermutationId));
 				}
 				else
-#endif
 				{
 #if WITH_EDITOR
 					const uint32 CompilingShaderMapId = bIsInGameThread ? GameThreadCompilingShaderMapId : RenderingThreadCompilingShaderMapId;
@@ -4563,49 +4638,28 @@ bool FMaterial::TryGetShaders(const FMaterialShaderTypes& InTypes, const FVertex
 		        // skew results when doing some A/B comparisons		
 
 				bool bRequestNewCompilation = (Shader == nullptr) || bShouldForceRecompile;
-#if WITH_ODSC
-				TArray<FShaderId> RequestShaderIds;
-                bool bODSCRequestAlreadySent = false;
-				if (bIsODSCActive && (Shader == nullptr || bShouldForceRecompile))
-				{
-					RequestShaderIds.Add(FShaderId(ShaderType, ShaderMap->GetShaderMapId().RuntimeShaderMapIdHash, FHashedName(), InVertexFactoryType, PermutationId, GetShaderPlatform()));
-
-					bODSCRequestAlreadySent = GODSCManager->CheckIfRequestAlreadySent(RequestShaderIds, this);
-				}
-
-				if (bODSCRequestAlreadySent)
+				if (OnDemandProvider && bRequestNewCompilation
+					&& OnDemandProvider->IsRequestPending(MakeOnDemandRequest(nullptr, MakeArrayView(&ShaderType, 1), PermutationId)))
 				{
     				bMissingShader |= ((Shader == nullptr) || bUseDefaultMaterialOnRecompile);
 					bRequestNewCompilation = false;
 				}
-#endif
-				
+
 				if (bRequestNewCompilation)
 				{
     				bMissingShader |= ((Shader == nullptr) || bUseDefaultMaterialOnRecompile);
 #if WITH_EDITOR || WITH_ODSC
-					if (!ShouldCacheShaderType(ShaderType, InVertexFactoryType, PermutationId))
+					if (!ShouldCacheShaderType(ShaderType, InVertexFactoryType, PermutationId, PermutationFlags, CompilationOutput))
 					{
 						continue;
 					}
 #endif // WITH_EDITOR || WITH_ODSC
 
-#if WITH_ODSC
-					if (FPlatformProperties::RequiresCookedData() && !bODSCRequestAlreadySent)
+					if (OnDemandProvider)
 					{
-						if (bIsODSCActive)
-						{
-							const FString VFTypeName(InVertexFactoryType ? InVertexFactoryType->GetName() : TEXT(""));
-							const FString PipelineName;
-							TArray<FString> ShaderStageNamesToCompile;
-							ShaderStageNamesToCompile.Add(ShaderType->GetName());
-
-							GODSCManager->AddThreadedShaderPipelineRequest(GetShaderPlatform(), GetFeatureLevel(), GetQualityLevel(), this, VFTypeName, PipelineName,
-							                                               ShaderStageNamesToCompile, PermutationId, RequestShaderIds);
-						}
+						OnDemandProvider->RequestShaders(MakeOnDemandRequest(nullptr, MakeArrayView(&ShaderType, 1), PermutationId));
 					}
 					else
-#endif
 					{
 #if WITH_EDITOR
 						const uint32 CompilingShaderMapId = bIsInGameThread ? GameThreadCompilingShaderMapId : RenderingThreadCompilingShaderMapId;
@@ -4686,6 +4740,48 @@ bool FMaterial::HasShaders(const FMaterialShaderTypes& InTypes, const FVertexFac
 {
 	FMaterialShaders UnusedShaders;
 	return TryGetShaders(InTypes, InVertexFactoryType, UnusedShaders);
+}
+
+bool FMaterial::ShouldCacheShaderType(const FShaderType* ShaderType, const FVertexFactoryType* VertexFactoryType, int32 PermutationId, EShaderPermutationFlags PermutationFlags, const FMaterialCompilationOutput& CompilationOutput) const
+{
+	// Check to see if the FMaterial should cache these types.
+	if (!ShouldCache(ShaderType, VertexFactoryType))
+	{
+		return false;
+	}
+	// if we are just a MaterialShaderType (not associated with a mesh)
+	if (const FMaterialShaderType* MaterialShader = ShaderType->GetMaterialShaderType())
+	{
+		return MaterialShader->ShouldCompilePermutation(GetShaderPlatform(), FCompilationShaderParameters(this, CompilationOutput), PermutationId, PermutationFlags);
+	}
+
+	// if we are a MeshMaterialShader
+	if (const FMeshMaterialShaderType* MeshMaterialShader = ShaderType->GetMeshMaterialShaderType())
+	{
+		const bool bVFShouldCache = FMeshMaterialShaderType::ShouldCompileVertexFactoryPermutation(GetShaderPlatform(), FCompilationShaderParameters(this, CompilationOutput), VertexFactoryType, ShaderType, PermutationFlags);
+		const bool bShaderShouldCache = MeshMaterialShader->ShouldCompilePermutation(GetShaderPlatform(), FCompilationShaderParameters(this, CompilationOutput), VertexFactoryType, PermutationId, PermutationFlags);
+		return bVFShouldCache && bShaderShouldCache;
+	}
+
+	return false;
+}
+
+bool ShouldCompileEditorOnDemandPermutation(EShaderPlatform Platform, EShaderPermutationFlags Flags, const FMaterialShaderParameters& MaterialParameters)
+{
+	if (EnumHasAnyFlags(Flags, EShaderPermutationFlags::HasEditorOnlyData | EShaderPermutationFlags::IsODSCOnly))
+	{
+		return true;
+	}
+	switch (GetCookedEditorShaderPermutations(Platform))
+	{
+	case ECookedEditorShaderPermutations::AllMaterials:
+		return true;
+	case ECookedEditorShaderPermutations::FallbackMaterialsOnly:
+		// Materials missing them fall back to the special engine materials (hit proxies, Nanite's fixed function raster), so those keep them.
+		return MaterialParameters.bIsSpecialEngineMaterial;
+	default:
+		return false;
+	}
 }
 
 // Deprecated 5.7

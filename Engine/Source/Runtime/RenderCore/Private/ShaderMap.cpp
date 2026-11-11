@@ -658,6 +658,66 @@ FShaderPipeline* FShaderMapContent::FindOrAddShaderPipeline(FShaderPipeline* Pip
 	return Pipeline;
 }
 
+#if WITH_EDITOR
+void FShaderMapContent::ImportShaders(const FShaderMapContent& Source, const FShaderMapBase& SourceShaderMap, FShaderMapResourceCode& Code)
+{
+	check(SourceShaderMap.GetFrozenContentSize() > 0u);
+	const FPointerTableBase* SourcePointerTable = &SourceShaderMap.GetPointerTable();
+	FShaderMapResource& SourceResource = *SourceShaderMap.GetResourceChecked();
+
+	// Get the Output Hash from the shader resource
+	const auto ImportShader = [&SourceResource, &Code](FShader& Shader, const FShader& SourceShader)
+	{
+		const int32 SourceShaderIndex = SourceShader.GetResourceIndex();
+		Shader.OutputHash = SourceResource.GetShaderHash(SourceShaderIndex);
+		Code.AddImportedShader(Shader.OutputHash, SourceResource, SourceShaderIndex);
+	};
+
+	for (int32 Index = 0; Index < Source.Shaders.Num(); ++Index)
+	{
+		if (HasShader(Source.ShaderTypes[Index], Source.ShaderPermutations[Index]))
+		{
+			continue;
+		}
+		const FShader* SourceShader = Source.Shaders[Index].GetChecked();
+		FShader* Shader = static_cast<FShader*>(UnfreezeMemoryImageObject(SourceShader, GetTypeLayoutDesc(SourcePointerTable, *SourceShader), SourcePointerTable));
+		ImportShader(*Shader, *SourceShader);
+		AddShader(Source.ShaderTypes[Index], Source.ShaderPermutations[Index], Shader);
+	}
+
+	for (const FShaderPipeline* SourcePipeline : Source.ShaderPipelines)
+	{
+		if (HasShaderPipeline(SourcePipeline->TypeName))
+		{
+			continue;
+		}
+		FShaderPipeline* Pipeline = static_cast<FShaderPipeline*>(UnfreezeMemoryImageObject(SourcePipeline, StaticGetTypeLayoutDesc<FShaderPipeline>(), SourcePointerTable));
+		for (int32 Frequency = 0; Frequency < SF_NumGraphicsFrequencies; ++Frequency)
+		{
+			FShader* Shader = Pipeline->Shaders[Frequency].Get();
+			if (!Shader)
+			{
+				continue;
+			}
+			const FShader& SourceShader = *SourcePipeline->Shaders[Frequency].GetChecked();
+			// Unfreezing a pipeline creates its stage shaders. A shared pipeline's stages are identical to the standalone shaders, so it duplicates the ones imported above.
+			// Point the stage at the existing standalone shader and delete the copy.
+			FShader* StandaloneShader = GetShader(SourceShader.GetType(SourcePointerTable)->GetHashedName(), Pipeline->PermutationIds[Frequency]);
+			if (StandaloneShader && StandaloneShader->GetOutputHash() == SourceResource.GetShaderHash(SourceShader.GetResourceIndex()))
+			{
+				DeleteObjectFromLayout(Shader);
+				Pipeline->Shaders[Frequency] = StandaloneShader;
+			}
+			else
+			{
+				ImportShader(*Shader, SourceShader);
+			}
+		}
+		AddShaderPipeline(Pipeline);
+	}
+}
+#endif // WITH_EDITOR
+
 TSet<FShaderHash> FShaderMapContent::RemoveShaderTypePermutation(const FHashedName& TypeName, int32 PermutationId)
 {
 	TSet<FShaderHash> RemovedShaders;

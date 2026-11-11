@@ -193,10 +193,17 @@ void FMaterialShader::VerifyExpressionAndShaderMaps(const FMaterialRenderProxy* 
 		return;
 	}
 
+	// A shader imported from a cooked map (FMaterial::TryMakeCookedShaderMapCompilable) has no debug uniform expression set, so for it
+	// only whether the uniform expression cache was built for this shader map is verified.
+	const FShaderMapResource* ShaderMapResource = ShaderMap->GetResource();
+	const bool bImportedShader = ShaderMapResource && ShaderMapResource->IsImportedShader(GetResourceIndex());
 	const FUniformExpressionSet& MaterialUniformExpressionSet = ShaderMap->GetUniformExpressionSet();
-	bool bUniformExpressionSetMismatch = !DebugUniformExpressionSet.Matches(MaterialUniformExpressionSet)
-		|| UniformExpressionCache->CachedUniformExpressionShaderMap != ShaderMap;
-	if (!bUniformExpressionSetMismatch)
+
+	const bool bCachedUniformExpressionSetMismatch = UniformExpressionCache->CachedUniformExpressionShaderMap != ShaderMap;
+	const bool bDebugUniformExpressionSetMismatch = !bImportedShader && !DebugUniformExpressionSet.Matches(MaterialUniformExpressionSet);
+	bool bUniformExpressionSetMismatch = bCachedUniformExpressionSetMismatch || bDebugUniformExpressionSetMismatch;
+
+	if (!bUniformExpressionSetMismatch && !bImportedShader)
 	{
 		if (DebugUniformExpressionUBLayout.GetHash() != UniformExpressionCache->UniformBuffer->GetLayout().GetHash())
 		{

@@ -90,9 +90,7 @@
 
 static bool RequiresEditorPermutations(const FMeshMaterialShaderPermutationParameters& Parameters)
 {
-	const bool bSupportEditor = EnumHasAllFlags(Parameters.Flags, EShaderPermutationFlags::HasEditorOnlyData);
-	const bool bSupportCookedEditor = IsPCPlatform(Parameters.Platform) && !IsMobilePlatform(Parameters.Platform);
-	return bSupportEditor || bSupportCookedEditor;
+	return ShouldCompileEditorOnDemandPermutation(Parameters.Platform, Parameters.Flags, Parameters.MaterialParameters);
 }
 
 class FHitProxyShaderElementData : public FMeshMaterialShaderElementData

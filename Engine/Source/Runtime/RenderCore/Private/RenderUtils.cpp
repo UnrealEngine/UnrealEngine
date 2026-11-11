@@ -1453,6 +1453,29 @@ RENDERCORE_API bool ShouldCompileShaderPipelines(EShaderPlatform ShaderPlatform)
 	return RHISupportsShaderPipelines(ShaderPlatform) && UseShaderPipelines(ShaderPlatform);
 }
 
+static TAutoConsoleVariable<int32> CVarCookedEditorShaderPermutations(
+	TEXT("r.Shaders.CookEditorPermutations"),
+	0,
+	TEXT("Which materials keep, in this platform's cooks, the shader permutations that only editors render (hit proxies, Nanite visualize...).\n")
+	TEXT("  0: no material\n")
+	TEXT("  1: only the special engine materials, which the others fall back to\n")
+	TEXT("  2: every material"),
+	ECVF_ReadOnly);
+
+RENDERCORE_API ECookedEditorShaderPermutations GetCookedEditorShaderPermutations(EShaderPlatform ShaderPlatform)
+{
+	static FShaderPlatformCachedIniValue<int32> PerPlatformCVar(CVarCookedEditorShaderPermutations.AsVariable());
+	switch (PerPlatformCVar.Get(ShaderPlatform))
+	{
+	case 1:
+		return ECookedEditorShaderPermutations::FallbackMaterialsOnly;
+	case 2:
+		return ECookedEditorShaderPermutations::AllMaterials;
+	default:
+		return ECookedEditorShaderPermutations::None;
+	}
+}
+
 RENDERCORE_API bool UseRemoveUnsedInterpolators(EShaderPlatform ShaderPlatform)
 {
 	static FShaderPlatformCachedIniValue<int32> PerPlatformCVar(TEXT("r.Shaders.RemoveUnusedInterpolators"));

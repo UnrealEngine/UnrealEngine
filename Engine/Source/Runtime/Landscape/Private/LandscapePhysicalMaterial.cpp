@@ -51,7 +51,7 @@ public:
 		return (Parameters.MaterialParameters.bIsUsedWithLandscape || Parameters.MaterialParameters.bIsSpecialEngineMaterial) &&
 			IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5) &&
 			Parameters.VertexFactoryType == FindVertexFactoryType(FName(TEXT("FLandscapeFixedGridVertexFactory"), FNAME_Find)) &&
-			!IsConsolePlatform(Parameters.Platform);
+			ShouldCompileEditorOnDemandPermutation(Parameters.Platform, Parameters.Flags, Parameters.MaterialParameters);
 	}
 };
 

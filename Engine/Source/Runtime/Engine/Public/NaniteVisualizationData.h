@@ -6,7 +6,7 @@
 #include "VisualizationData/VisualizationDataShared.h"
 
 class UWorld;
-struct FShaderPermutationParameters;
+struct FMaterialShaderPermutationParameters;
 enum EShaderPlatform : uint16;
 
 class FNaniteVisualizationData
@@ -57,10 +57,10 @@ public:
 	ENGINE_API bool IsRequested() const;
 
 	/**
-	 * Whether to compile the Nanite raster VISUALIZE permutations. Only where debug view modes are allowed
-	 * (AllowDebugViewmodes: PC platforms or r.ForceDebugViewModes) and for ODSC shader maps.
+	 * Whether to compile the Nanite raster VISUALIZE permutations. Always for ODSC shader maps; otherwise only where debug view modes are
+ 	* allowed: for every material with r.ForceDebugViewModes=1 or for those ShouldCompileEditorOnDemandPermutation picks.
 	 */
-	static ENGINE_API bool ShouldCompileRasterVisualizeShaders(const FShaderPermutationParameters& Parameters);
+	static ENGINE_API bool ShouldCompileRasterVisualizeShaders(const FMaterialShaderPermutationParameters& Parameters);
 
 	/** Whether the Nanite raster VISUALIZE shaders are available in this build. */
 	static ENGINE_API bool AreRasterVisualizeShadersAvailable();

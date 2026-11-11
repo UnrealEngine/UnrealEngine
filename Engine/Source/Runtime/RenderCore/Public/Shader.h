@@ -475,6 +475,13 @@ public:
 		return INDEX_NONE;
 	}
 
+	#if WITH_EDITOR
+	virtual bool IsImportedShader(int32 ShaderIndex) const
+	{ 
+		return false;
+	}
+	#endif
+
 	/** Returns whether all shader chunks for this shader map are resolved and available. Used to guard against PSO precaching on shaders whose IoStore chunks are not yet installed. */
 	virtual bool IsResolved() const
 	{
@@ -699,6 +706,31 @@ public:
 	/** Removes all shaders and clears all associated arrays. */
 	RENDERCORE_API void Empty();
 
+#if WITH_EDITOR
+	/** A shader whose code is held by another resource. */
+	struct FImportedShader
+	{
+		TRefCountPtr<FShaderMapResource> Resource;
+		int32 ShaderIndex = INDEX_NONE;
+	};
+
+	/**
+	 * Adds a shader whose code is held by another shader map's resource.
+	 * Its RHI shader comes from that resource, and its code resource here stays empty. Does nothing for a
+	 * hash already here. Such code can't be saved.
+	 */
+	RENDERCORE_API void AddImportedShader(const FShaderHash& InHash, FShaderMapResource& InResource, int32 InShaderIndex);
+
+	/** Whether the shader at this index has its code in another resource. */
+	bool IsImportedShader(int32 Index) const { return ImportedShaders.IsValidIndex(Index) && ImportedShaders[Index].Resource.IsValid(); }
+
+	/**
+	* Empty if there are no imported shaders. Otherwise one entry per shader, at the same index as in ShaderHashes.
+	* For an imported shader, the entry contains the resource that holds its code; for standard shaders, an empty entry.
+	*/
+	TArray<FImportedShader> ImportedShaders;
+#endif
+
 	/** A hash describing the total contents of *this. Constructed from the contents of ShaderHashes during Finalize. */
 	FShaderHash ResourceHash;
 
@@ -750,6 +782,9 @@ public:
 	virtual uint32 GetSizeBytes() const override;
 
 	virtual uint32 GetShaderSizeBytes(int32 ShaderIndex) const override;
+	#if WITH_EDITOR
+	virtual bool IsImportedShader(int32 ShaderIndex) const override;
+	#endif
 
 	TRefCountPtr<FShaderMapResourceCode> Code;
 };
@@ -1017,6 +1052,7 @@ DECLARE_EXPORTED_TEMPLATE_INTRINSIC_TYPE_LAYOUT(template<>, TIndexedPtr<FVertexF
 class FShader
 {
 	friend class FShaderType;
+	friend class FShaderMapContent;
 	DECLARE_EXPORTED_TYPE_LAYOUT(FShader, RENDERCORE_API, NonVirtual);
 public:
 	using FPermutationDomain = FShaderPermutationNone;
@@ -2676,6 +2712,16 @@ public:
 	}
 
 	RENDERCORE_API void RemoveShaderPipelineType(const FShaderPipelineType* ShaderPipelineType);
+
+#if WITH_EDITOR
+	/**
+	 * Imports into this the existing shaders of a frozen ShaderMap.
+	 * @param Source The frozen content of SourceShaderMap.
+	 * @param SourceShaderMap The map Source belongs to. Its resource contains and keeps ownership of the code of the copied shaders.
+	 * @param Code The code of the ShaderMap to which this Content belongs to.
+	 */
+	RENDERCORE_API void ImportShaders(const FShaderMapContent& Source, const FShaderMapBase& SourceShaderMap, FShaderMapResourceCode& Code);
+#endif
 
 #if !UE_BUILD_SHIPPING
 	RENDERCORE_API void DumpShaderList(const FShaderMapBase& InShaderMap, FShaderListReport& Out) const;

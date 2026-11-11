@@ -1942,6 +1942,18 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 	}
 
 	{
+        const TCHAR* CookedEditorPermutationsTag = nullptr;
+        switch (GetCookedEditorShaderPermutations(Platform))
+        {
+			case ECookedEditorShaderPermutations::None:                  CookedEditorPermutationsTag = TEXT("CEPNone"); break;
+			case ECookedEditorShaderPermutations::FallbackMaterialsOnly: CookedEditorPermutationsTag = TEXT("CEPFallback"); break;
+			case ECookedEditorShaderPermutations::AllMaterials:          CookedEditorPermutationsTag = TEXT("CEPAll"); break;
+        }
+        KeyGen.AppendSeparator();
+        KeyGen.Append(CookedEditorPermutationsTag);
+	}
+
+	{
 		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.AllowGlobalClipPlane"));
 		if (CVar && CVar->GetInt() != 0)
 		{

@@ -1419,6 +1419,13 @@ struct FCompilationShaderParameters : public FMaterialShaderParameters
 	ENGINE_API explicit FCompilationShaderParameters(const FMaterial* InMaterial, const FMaterialCompilationOutput& InCompilationOutput);
 };
 
+/**
+ * Gate for debug shaders that don't normally ship with the game runtime.
+ * The editor and on-demand compiles always include them; cooks follow the target platform's r.Shaders.CookEditorPermutations.
+ * Material shader maps only: global shader maps never compile on demand in a cooked editor.
+ */
+ENGINE_API bool ShouldCompileEditorOnDemandPermutation(EShaderPlatform Platform, EShaderPermutationFlags Flags, const FMaterialShaderParameters& MaterialParameters);
+
 // For DDC Key/Iterative cooking. Built based on asset data.
 struct FConservativeShaderParameters : public FMaterialShaderParameters
 {
@@ -1862,6 +1869,12 @@ public:
 
 	/** Sorts the incoming compiled jobs into the appropriate mesh shader maps */
 	void ProcessCompilationResults(const TArray<TRefCountPtr<FShaderCommonCompileJob>>& ICompilationResults, int32& InOutJobIndex, float& TimeBudget);
+
+	/**
+	 * Imports into this compiling map the shaders and pipelines that it lacks from Source, a frozen map of the same material, e.g. cooked, so that it
+	 * doesn't compile them: Source's resource keeps their code.
+	 */
+	void ImportShaders(const FMaterialShaderMap& Source);
 #endif
 
 	/**
@@ -3045,6 +3058,21 @@ public:
 
 	ENGINE_API bool HasShaders(const FMaterialShaderTypes& InTypes, const FVertexFactoryType* InVertexFactoryType) const;
 
+	/** Whether a shader map compiled with these permutation flags and compilation output holds this shader. */
+	ENGINE_API bool ShouldCacheShaderType(const FShaderType* ShaderType, const FVertexFactoryType* VertexFactoryType, int32 PermutationId, EShaderPermutationFlags PermutationFlags, const FMaterialCompilationOutput& CompilationOutput) const;
+
+#if WITH_EDITOR
+	/** Whether the cooked editor's on-demand shader provider took a request for this resource, which it processes once (see MaterialOnDemandShaders.h). */
+	std::atomic<bool>& GetOnDemandShadersRequested() const { return bOnDemandShadersRequested; }
+
+	/**
+	 * Cooked editor: If the shadermap of this resource comes from a cooked package, this 
+	 * makes it compilable, like an uncooked material's. Imports the cooked map's shaders.
+	 * If translation fails or its output differs from the cooked one, returns false, keeping the cooked map.
+	 */
+	ENGINE_API bool TryMakeCookedShaderMapCompilable(FString& OutFailureReason);
+#endif
+
 	UE_DEPRECATED(5.7, "Call ShouldCacheShaders without EShaderPlatform as its now cached inside the FMaterial")
 	ENGINE_API bool ShouldCacheShaders(const EShaderPlatform ShaderPlatform, const FMaterialShaderTypes& InTypes, const FVertexFactoryType* InVertexFactoryType) const;
 	ENGINE_API bool ShouldCacheShaders(const FMaterialShaderTypes& InTypes, const FVertexFactoryType* InVertexFactoryType) const;
@@ -3385,6 +3413,11 @@ private:
 	std::atomic<bool> bRenderingThreadShaderMapIsComplete{ false };
 	/** Set by every assignment to RenderingThreadShaderMap, a null one included. A uniform expression cache request may retire once this is set and the map is null, so any later shader map assignment must re-request the cache. */
 	std::atomic<bool> bRenderingThreadShaderMapAssigned{ false };
+
+#if WITH_EDITOR
+	/** Touched from any rendering thread by the cooked editor's on-demand shader provider. */
+	mutable std::atomic<bool> bOnDemandShadersRequested{ false };
+#endif
 
 	/** MaterialPSO request IDs currently active for this material */
 	TArray<FMaterialPSOPrecacheRequestID> PrecachedPSORequestIDs;

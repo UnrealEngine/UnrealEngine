@@ -2448,6 +2448,14 @@ void FMaterialShaderMap::SaveToDerivedDataCache(const FConservativeShaderParamet
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialShaderMap::SaveToDerivedDataCache);
 	COOK_STAT(auto Timer = MaterialShaderCookStats::UsageStats.TimeSyncWork());
 
+#if WITH_EDITOR
+	// A map with shaders imported from a cooked one doesn't hold their code, so it can't be saved.
+	if (!GetResourceCode()->ImportedShaders.IsEmpty())
+	{
+		return;
+	}
+#endif
+
 	FShaderCacheSaveContext Ctx(LegacyShaderPlatformToShaderFormat(GetShaderPlatform()));
 	Serialize(Ctx);
 
@@ -4238,6 +4246,23 @@ FMaterialShaderMap* FMaterialShaderMap::AcquireFinalizedClone()
 FMaterialShaderMap* FMaterialShaderMap::GetFinalizedClone() const
 {
 	return FinalizedClone;
+}
+
+void FMaterialShaderMap::ImportShaders(const FMaterialShaderMap& Source)
+{
+	check(IsInGameThread());
+	check(CompilingId != 0u);
+	
+	FMaterialShaderMapContent* LocalContent = GetMutableContent();
+	FShaderMapResourceCode* LocalCode = GetResourceCode();
+	LocalContent->ImportShaders(*Source.GetContent(), Source, *LocalCode);
+	for (const FMeshMaterialShaderMap* SourceMeshShaderMap : Source.GetContent()->OrderedMeshShaderMaps)
+	{
+		if (SourceMeshShaderMap)
+		{
+			LocalContent->AcquireMeshShaderMap(SourceMeshShaderMap->GetVertexFactoryTypeName())->ImportShaders(*SourceMeshShaderMap, Source, *LocalCode);
+		}
+	}
 }
 #endif // WITH_EDITOR
 

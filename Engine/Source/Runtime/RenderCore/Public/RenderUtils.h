@@ -598,6 +598,20 @@ RENDERCORE_API bool UseShaderPipelines(EShaderPlatform ShaderPlatform);
  */
 RENDERCORE_API bool ShouldCompileShaderPipelines(EShaderPlatform ShaderPlatform);
 
+/** Which materials keep, in a shader platform's cooks, the shader permutations that only editors render (hit proxies, Nanite visualize...). */
+enum class ECookedEditorShaderPermutations : uint8
+{
+	/** No material. */
+	None,
+	/** Only the special engine materials, which the others fall back to. */
+	FallbackMaterialsOnly,
+	/** Every material that uses them. */
+	AllMaterials,
+};
+
+/** Depends on r.Shaders.CookEditorPermutations for the given shader platform. */
+RENDERCORE_API ECookedEditorShaderPermutations GetCookedEditorShaderPermutations(EShaderPlatform ShaderPlatform);
+
 /**
  *  Checks if we can strip unused interpolators for a specific platform.
  */

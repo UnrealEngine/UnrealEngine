@@ -183,7 +183,11 @@ static void ApplyResourceStats(FShaderMapResourceCode& Resource)
 	INC_DWORD_STAT_BY(STAT_Shaders_ShaderResourceMemory, Resource.GetSizeBytes());
 	for (const FShaderCodeResource& Shader : Resource.ShaderCodeResources)
 	{
-		INC_DWORD_STAT_BY_FName(GetMemoryStatType(Shader.GetFrequency()).GetName(), Shader.GetCodeBuffer().GetSize());
+		// Imported shaders have no code here.
+		if (!Shader.GetCodeBuffer().IsNull())
+		{
+			INC_DWORD_STAT_BY_FName(GetMemoryStatType(Shader.GetFrequency()).GetName(), Shader.GetCodeBuffer().GetSize());
+		}
 	}
 #endif // STATS
 }
@@ -194,7 +198,10 @@ static void RemoveResourceStats(FShaderMapResourceCode& Resource)
 	DEC_DWORD_STAT_BY(STAT_Shaders_ShaderResourceMemory, Resource.GetSizeBytes());
 	for (const FShaderCodeResource& Shader : Resource.ShaderCodeResources)
 	{
-		DEC_DWORD_STAT_BY_FName(GetMemoryStatType(Shader.GetFrequency()).GetName(), Shader.GetCodeBuffer().GetSize());
+		if (!Shader.GetCodeBuffer().IsNull())
+		{
+			DEC_DWORD_STAT_BY_FName(GetMemoryStatType(Shader.GetFrequency()).GetName(), Shader.GetCodeBuffer().GetSize());
+		}
 	}
 #endif // STATS
 }
@@ -207,6 +214,7 @@ FShaderMapResourceCode::FShaderMapResourceCode(const FShaderMapResourceCode& Oth
 
 #if WITH_EDITOR
 	SortedShaderHashes = Other.SortedShaderHashes;
+	ImportedShaders = Other.ImportedShaders;
 #endif
 
 #if WITH_EDITORONLY_DATA
@@ -335,6 +343,12 @@ void FShaderMapResourceCode::AddShaderCompilerOutput(const FShaderCompilerOutput
 		}
 #endif
 		ShaderCodeResources.Add(CodeResource);
+#if WITH_EDITOR
+		if (!ImportedShaders.IsEmpty())
+		{
+			ImportedShaders.AddDefaulted();
+		}
+#endif
 	}
 #if WITH_EDITORONLY_DATA
 	else
@@ -345,6 +359,28 @@ void FShaderMapResourceCode::AddShaderCompilerOutput(const FShaderCompilerOutput
 	}
 #endif
 }
+
+#if WITH_EDITOR
+void FShaderMapResourceCode::AddImportedShader(const FShaderHash& InHash, FShaderMapResource& InResource, int32 InShaderIndex)
+{
+	if (ShaderHashes.Contains(InHash))
+	{
+		return;
+	}
+
+	ShaderHashes.Add(InHash);
+	ShaderCodeResources.AddDefaulted();
+#if WITH_EDITORONLY_DATA
+	ShaderEditorOnlyDataEntries.AddDefaulted();
+	if (!ShaderDebugInfos.IsEmpty())
+	{
+		ShaderDebugInfos.SetNum(ShaderHashes.Num());
+	}
+#endif
+	ImportedShaders.SetNum(ShaderHashes.Num());
+	ImportedShaders.Last() = FImportedShader{ &InResource, InShaderIndex };
+}
+#endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
 void FShaderMapResourceCode::AddEditorOnlyData(const FString& DebugName, uint64 ShaderTypeHash, TConstArrayView<FShaderSymbolFile> InSymbolFiles, TArray<FGenericShaderStat>&& ShaderStatistics)
@@ -427,6 +463,10 @@ void FShaderMapResourceCode::RemoveShader(const FShaderHash& InHash)
 
 #if WITH_EDITOR
 	SortedShaderHashes.Remove(InHash);
+	if (ImportedShaders.IsValidIndex(Idx))
+	{
+		ImportedShaders.RemoveAt(Idx);
+	}
 #endif
 }
 
@@ -441,6 +481,7 @@ void FShaderMapResourceCode::Empty()
 
 #if WITH_EDITOR
 	SortedShaderHashes.Empty();
+	ImportedShaders.Empty();
 #endif
 
 }
@@ -465,6 +506,9 @@ void FShaderMapResourceCode::SortShaderData()
 	TArray<FString> SortedShaderDebugInfos;
 	SortedShaderDebugInfos.Reserve(ShaderDebugInfos.Num());
 #endif
+	const bool bHasImportedShaders = !ImportedShaders.IsEmpty();
+	TArray<FImportedShader> SortedImportedShaders;
+	SortedImportedShaders.Reserve(ImportedShaders.Num());
 
 	// Build index lookup
 	TMap<FShaderHash, int32, TInlineSetAllocator<64>> HashToIndex;
@@ -487,10 +531,15 @@ void FShaderMapResourceCode::SortShaderData()
 			SortedShaderDebugInfos.Add(MoveTemp(ShaderDebugInfos[*Idx]));
 		}
 #endif
+		if (bHasImportedShaders)
+		{
+			SortedImportedShaders.Add(MoveTemp(ImportedShaders[*Idx]));
+		}
 	}
 
 	ShaderHashes = MoveTemp(SortedShaderHashes);
 	ShaderCodeResources = MoveTemp(SortedCodeResources);
+	ImportedShaders = MoveTemp(SortedImportedShaders);
 #if WITH_EDITORONLY_DATA
 	ShaderEditorOnlyDataEntries = MoveTemp(SortedShaderEditorOnlyDataEntries);
 	ShaderDebugInfos = MoveTemp(SortedShaderDebugInfos);
@@ -514,6 +563,13 @@ void FShaderMapResourceCode::ToString(FStringBuilderBase& OutString) const
 	OutString.Appendf(TEXT("Shaders: Num=%d\n"), ShaderHashes.Num());
 	for (int32 i = 0; i < ShaderHashes.Num(); ++i)
 	{
+#if WITH_EDITOR
+		if (IsImportedShader(i))
+		{
+			OutString.Appendf(TEXT("    [%d]: { Hash: %s, Imported: %d }\n"), i, *ShaderHashes[i].ToString(), ImportedShaders[i].ShaderIndex);
+			continue;
+		}
+#endif
 		const FShaderCodeResource& Res = ShaderCodeResources[i];
 		OutString.Appendf(TEXT("    [%d]: { Hash: %s, Freq: %s, Size: %llu, UncompressedSize: %d }\n"),
 			i, *ShaderHashes[i].ToString(), GetShaderFrequencyString(Res.GetFrequency()), Res.GetCodeBuffer().GetSize(), Res.GetUncompressedSize());
@@ -523,6 +579,9 @@ void FShaderMapResourceCode::ToString(FStringBuilderBase& OutString) const
 void FShaderMapResourceCode::Serialize(FShaderSerializeContext& Ctx)
 {
 	FArchive& Ar = Ctx.GetMainArchive();
+#if WITH_EDITOR
+	checkf(!Ar.IsSaving() || ImportedShaders.IsEmpty(), TEXT("Can't save shader code with shaders imported from another shader map."));
+#endif
 	Ar << ResourceHash;
 	Ar << ShaderHashes;
 	if (!Ctx.EnableCustomCodeSerialize())
@@ -678,8 +737,13 @@ void FShaderMapResource::ReleaseShaders()
 			if (FRHIShader* Shader = ExchangeShader(Idx, nullptr))
 			{
 				Shader->Release();
-				NumReleaseShaders++;
-				DEC_DWORD_STAT(STAT_Shaders_NumShadersCreated);
+				#if WITH_EDITOR
+				if (!IsImportedShader(Idx))
+				#endif
+				{
+					NumReleaseShaders++;
+					DEC_DWORD_STAT(STAT_Shaders_NumShadersCreated);
+				}
 			}
 		}
 
@@ -876,6 +940,20 @@ FRHIShader* FShaderMapResource_InlineCode::CreateRHIShaderOrCrash(int32 ShaderIn
 		return nullptr;
 	}
 
+#if WITH_EDITOR
+	if (Code->IsImportedShader(ShaderIndex))
+	{
+		// The resource holding its code creates it and keeps it; this one takes its own reference, as the contract requires.
+		const FShaderMapResourceCode::FImportedShader& ImportedShader = Code->ImportedShaders[ShaderIndex];
+		FRHIShader* ImportedRHIShader = ImportedShader.Resource->GetShader(ImportedShader.ShaderIndex, bRequired);
+		if (ImportedRHIShader)
+		{
+			ImportedRHIShader->AddRef();
+		}
+		return ImportedRHIShader;
+	}
+#endif
+
 	FMemStackBase& MemStack = FMemStack::Get();
 	const FShaderCodeResource& ShaderCodeResource = Code->ShaderCodeResources[ShaderIndex];
 	FSharedBuffer ShaderCode = ShaderCodeResource.GetCodeBuffer();
@@ -960,9 +1038,28 @@ uint32 FShaderMapResource_InlineCode::GetShaderSizeBytes(int32 ShaderIndex) cons
 {
 	if (Code)
 	{
+#if WITH_EDITOR
+		if (Code->IsImportedShader(ShaderIndex))
+		{
+			const FShaderMapResourceCode::FImportedShader& ImportedShader = Code->ImportedShaders[ShaderIndex];
+			return ImportedShader.Resource->GetShaderSizeBytes(ImportedShader.ShaderIndex);
+		}
+#endif
 		return Code->ShaderCodeResources[ShaderIndex].GetUncompressedSize();
 	}
 	return 0u;
 }
+
+#if WITH_EDITOR
+bool FShaderMapResource_InlineCode::IsImportedShader(int32 ShaderIndex) const
+{
+	if (Code)
+	{
+		return Code->IsImportedShader(ShaderIndex);
+	}
+
+	return false;
+}
+#endif
 
 
