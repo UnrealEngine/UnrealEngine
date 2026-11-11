@@ -18,9 +18,15 @@ namespace UE::WasmIoWorker
 	 */
 	CORE_API bool FetchRanges(const void* Ranges, int32 NumRanges, const void* Dests, int32* Results, int32* State, const int32* Generation, int32 Expected);
 
-	/** Reads [Offset, Offset + Length) of the file at Url into Dest through the worker's chunk cache, blocking; bytes read or -errno */
+	/**
+	 * Reads [Offset, Offset + Length) of the file at Url into Dest through the worker's chunk cache, blocking; bytes read or -errno.
+	 * A read the network keeps failing (the connection is gone, not an HTTP error) does not return: the page shows its
+	 * lost-connection card instead (UE-413185), raised from this waiting thread. A fetch that got no response while the page's
+	 * own URL still answers a HEAD (another origin's CORS refusal) fails as a file error
+	 */
 	CORE_API int64 ReadFile(const char* Url, uint32 ChunkSize, uint64 Offset, uint64 Length, uint8* Dest);
 
-	/** The size of the file at Url (its first access fetches its first chunks), blocking; 0 when it cannot be fetched */
+	/** The size of the file at Url (its first access fetches its first chunks), blocking; 0 when it cannot be fetched (does not
+	 * return when the connection is gone, as ReadFile) */
 	CORE_API int64 FileSize(const char* Url, uint32 ChunkSize);
 }
