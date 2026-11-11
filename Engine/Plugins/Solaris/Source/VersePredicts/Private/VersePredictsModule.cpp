@@ -1868,6 +1868,85 @@ private:
 	bool bAbortedThisFrame{false};
 };
 
+#if WITH_VERSE_BPVM
+struct FCachedPredictsFunctions
+{
+	struct FEntry
+	{
+		FVersePredictsID FuncID;
+		FName FuncName;
+		TWeakObjectPtr<UClass> SelfClass;
+		UFunction* Function{nullptr};
+	};
+
+	UFunction* FindFunction(VersePredictsNet::TCellTable<FPredictsCell>& Cells, FVersePredictsID FuncID, UClass* SelfClass)
+	{
+		uint32 CurrentGeneration = 0;
+		UE_AUTORTFM_OPEN {
+			CurrentGeneration = UClass::FunctionMapGeneration.load(std::memory_order_relaxed);
+		};
+
+		const int32 Slot = static_cast<int32>(FuncID.Seq());
+		if (LIKELY(ResolvedGeneration == CurrentGeneration && Entries.IsValidIndex(Slot) && Entries[Slot].FuncID == FuncID && Entries[Slot].SelfClass.Get() == SelfClass))
+		{
+			return Entries[Slot].Function;
+		}
+
+		return FindFunctionSlow(Cells, FuncID, SelfClass, CurrentGeneration);
+	}
+
+private:
+	FORCENOINLINE UFunction* FindFunctionSlow(VersePredictsNet::TCellTable<FPredictsCell>& Cells, FVersePredictsID FuncID, UClass* SelfClass, uint32 CurrentGeneration)
+	{
+		check(FuncID.Kind() == EPredictsKind::Function);
+
+		if (ResolvedGeneration != CurrentGeneration)
+		{
+			for (FEntry& Entry : Entries)
+			{
+				Entry.SelfClass.Reset();
+			}
+			ResolvedGeneration = CurrentGeneration;
+		}
+
+		const int32 Slot = static_cast<int32>(FuncID.Seq());
+		if (!Entries.IsValidIndex(Slot))
+		{
+			Entries.SetNum(Slot + 1);
+		}
+
+		FEntry& Entry = Entries[Slot];
+		if (Entry.FuncID != FuncID)
+		{
+			Entry = FEntry{FuncID};
+		}
+
+		if (Entry.FuncName.IsNone())
+		{
+			const FVersePredictsID FuncNameStringID = Cells.FindChecked(FuncID).Func.FuncNameStringID;
+			Entry.FuncName = FName{StringCast<TCHAR>(*StringCellValue(Cells, FuncNameStringID)).Get()};
+		}
+
+		Entry.SelfClass = SelfClass;
+		Entry.Function = FVerseFunctionRef::FindFunction(SelfClass, Entry.FuncName);
+
+#if !(UE_BUILD_TEST || UE_BUILD_SHIPPING)
+		if (!CastChecked<UVerseClass>(SelfClass)->CanMemberFunctionBeCalledFromPredicts(Entry.FuncName))
+		{
+			Entry.Function = nullptr;
+		}
+#endif
+
+		return Entry.Function;
+	}
+
+	/** Indexed by the slot of the function cell. */
+	TArray<FEntry> Entries;
+	/** The value of UClass::FunctionMapGeneration that Entries were resolved under. */
+	uint32 ResolvedGeneration{0};
+};
+#endif
+
 struct IVersePredictsModule::FClientState final : public FGCObject
 {
 	explicit FClientState(FVersePredictsNode NodeID, IVersePredictsModule& Module)
@@ -1912,6 +1991,9 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 	TMap<FVersePredictsID, bool> ObjectRelevancy;
 	TSet<TObjectPtr<UObject>> KeepAliveObjects;
 	TSharedRef<FClassLoadState> ClassLoadState{MakeShared<FClassLoadState>()};
+#if WITH_VERSE_BPVM
+	FCachedPredictsFunctions CachedFunctions;
+#endif
 
 	TWeakObjectPtr<UObject> WorldContext;
 	TWeakObjectPtr<AVersePredictsClientConnection> Connection;
@@ -2359,21 +2441,24 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 
 	virtual FString GetReferencerName() const override { return TEXT("VersePredictsModule::Client"); }
 
-	TOptional<FVersePredictsFunction> PredictsFuncFromFuncValue(const FPredictsCell::FFunc& FuncVal)
+	TOptional<FVersePredictsFunction> PredictsFuncFromFuncID(FVersePredictsID FuncID)
 	{
 #if WITH_VERSE_BPVM
-		UObject* Obj = Node.FindObjectWithID(FuncVal.SelfID);
+		const FPredictsCell* Cell = Node.Cells.Find(FuncID);
+		if (!Cell)
+		{
+			return NullOpt;
+		}
+
+		UObject* Obj = Node.FindObjectWithID(Cell->Func.SelfID);
 		if (!IsValidObject(Obj))
 		{
 			return NullOpt;
 		}
 
-		UVerseClass* VerseClass = CastChecked<UVerseClass>(Obj->GetClass());
-		FName FuncName{StringCast<TCHAR>(*StringCellValue(Node.Cells, FuncVal.FuncNameStringID)).Get()};
-
-		if (VerseClass->CanMemberFunctionBeCalledFromPredicts(FuncName))
+		if (UFunction* Function = CachedFunctions.FindFunction(Node.Cells, FuncID, Obj->GetClass()))
 		{
-			return {FVersePredictsFunction{Node.NodeID, FVerseFunction{Obj, FuncName}}};
+			return {FVersePredictsFunction{Node.NodeID, Obj, Function}};
 		}
 
 #else
@@ -2393,11 +2478,7 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		}
 		for (FVersePredictsID FuncID : *FuncIDs)
 		{
-			TOptional<FVersePredictsFunction> Func;
-			if (FPredictsCell* Cell = Node.Cells.Find(FuncID))
-			{
-				Func = PredictsFuncFromFuncValue(Cell->Func);
-			}
+			TOptional<FVersePredictsFunction> Func = PredictsFuncFromFuncID(FuncID);
 			if (!Func)
 			{
 				PREDICTS_LOG(VeryVerbose, Node.NodeID, "skip invocation of %ls; wrong context or invalid Self",
@@ -2423,12 +2504,11 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 
 	TOptional<FVersePredictsFunction> DebugFindPredictsFunc(FVersePredictsID FuncID)
 	{
-		FPredictsCell* Cell = Node.Cells.Find(FuncID);
-		if (!Cell || FuncID.Kind() != EPredictsKind::Function)
+		if (FuncID.Kind() != EPredictsKind::Function)
 		{
 			return NullOpt;
 		}
-		return PredictsFuncFromFuncValue(Cell->Func);
+		return PredictsFuncFromFuncID(FuncID);
 	}
 
 	int32 NumPredictsFuncsInContext(FVersePredictsID Context)
@@ -3019,17 +3099,6 @@ void IVersePredictsModule::ServerUnregisterPredictsFunc(FVersePredictsID FuncID)
 	_Server->UnregisterPredictsFunc(FuncID);
 }
 
-TOptional<FVersePredictsFunction> IVersePredictsModule::ClientPredictsFuncFromNetID(
-	FVersePredictsNode Node, const FPredictsCell::FFunc& FuncVal)
-{
-	if (FClientState* ClientState = FindClient(Node))
-	{
-		RETURN_UNLESS(IsRunnable(ClientState->WorldContext.Get()), NullOpt);
-		return ClientState->PredictsFuncFromFuncValue(FuncVal);
-	}
-	return NullOpt;
-}
-
 void IVersePredictsModule::ClientForEachPredictsFuncInContext(
 	FVersePredictsNode Node, FVersePredictsID Context, const TFunction<void(FVersePredictsFunction& Func)>& LoopBody)
 {
@@ -3524,15 +3593,15 @@ void IVersePredictsModule::OnClientConnectionReady(FVersePredictsNode CallerNode
 	ClientState->OnConnectionReady(World, Connection);
 }
 
-FVersePredictsFunction::FVersePredictsFunction(FVersePredictsNode InNode, const FVerseFunction& InFunc)
-	: Node{InNode}, Func{InFunc}
+FVersePredictsFunction::FVersePredictsFunction(FVersePredictsNode InNode, UObject* InSelfObject, UFunction* InFunction)
+	: Node{InNode}, SelfObject{InSelfObject}, Function{InFunction}
 {
 }
 
 void FVersePredictsFunction::Invoke(const FVerseValue& Argument)
 {
 #if WITH_VERSE_BPVM
-	if (!(ensure(Node.IsClient()) && ensure(Func.IsValid())))
+	if (!(ensure(Node.IsClient()) && ensure(Function)))
 	{
 		return;
 	}
@@ -3551,15 +3620,6 @@ void FVersePredictsFunction::Invoke(const FVerseValue& Argument)
 	verse::FScopedClientPredictsContext PredictsContext{Node, ContentScopeGuard};
 	if (!PredictsContext.CanExecute())
 	{
-		return;
-	}
-
-	UFunction* Function = Func.FindFunction();
-	if (!Function)
-	{
-		RAISE_VERSE_RUNTIME_ERROR_FORMAT(
-			Verse::ERuntimeDiagnostic::ErrRuntime_Internal,
-			VERSE_FUNCTION_AMBIGUOUS_ERROR_TEXT);
 		return;
 	}
 
@@ -3590,7 +3650,7 @@ void FVersePredictsFunction::Invoke(const FVerseValue& Argument)
 
 	++Client->Stats.NumInvokes;
 	_Verse_Private___::InvokeInternal(
-		verse::FExecutionContext::GetActiveContext(), Func.GetUObject(), Function, Buffer);
+		verse::FExecutionContext::GetActiveContext(), SelfObject, Function, Buffer);
 #else
 	PREDICTS_DIE("FVersePredictsFunction is not implemented on VerseVM clients.");
 #endif

@@ -143,7 +143,6 @@ public:
 
 	void OnClientConnectionReady(FVersePredictsNode Node, class AVersePredictsClientConnection*);
 
-	TOptional<FVersePredictsFunction> ClientPredictsFuncFromNetID(FVersePredictsNode Node, const FPredictsCell::FFunc&);
 	FVersePredictsTimer ClientSetTimer(FVersePredictsNode Node, float SecondsBeforeFire, TFunction<void()> Func);
 
 	template <typename T>

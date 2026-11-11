@@ -267,16 +267,17 @@ class FVersePredictsFunction
 {
 public:
 	FVersePredictsFunction() = default;
-	explicit FVersePredictsFunction(FVersePredictsNode Node, const FVerseFunction& Func);
+	explicit FVersePredictsFunction(FVersePredictsNode Node, UObject* SelfObject, UFunction* Function);
 
 	VERSEPREDICTS_API void Invoke(const FVerseValue& Argument);
 
 	/// The Verse object the function is bound to.
-	UObject* GetSelfObject() const { return Func.GetUObject(); }
+	UObject* GetSelfObject() const { return SelfObject; }
 
 private:
 	FVersePredictsNode Node;
-	FVerseFunction Func{EDefaultConstructVerseFunction::UnsafeDoNotUse};
+	UObject* SelfObject{nullptr};
+	UFunction* Function{nullptr};
 };
 
 /// Delivered to consumers of `ClientAddPredictsFuncRegistrationListener` when a new
