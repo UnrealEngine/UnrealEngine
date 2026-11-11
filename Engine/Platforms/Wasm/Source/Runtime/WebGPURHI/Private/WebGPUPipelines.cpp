@@ -812,15 +812,56 @@ namespace
 		MarkFailed(Key, EPipelineKind::Compute, Held.What, WGPUStringView{ Text.Get(), size_t(Text.Length()) }, Held.bDeviceLimit, true);
 	}
 
+	/** A synchronous creation at a draw or a dispatch, for its timing line: the pipeline as the -WebGPUPipelineTimes lines name it
+	 *  (compute <entry>, render <VS>/<PS>), why it could not be made asynchronously, when the create call started and how long the
+	 *  call itself took */
+	struct FSyncCreation
+	{
+		bool bTimed = false;   // a creation at a draw or a dispatch (not a prewarm): it has a timing line
+		FString Name;
+		FString Why;
+		double StartS = 0.0;
+		double CallMs = 0.0;
+		int32 OthersWaiting = 0;   // other first-use creations whose scope had not answered when this one was issued
+	};
+
+	/** A synchronous creation slower than this logs its timing line (without -WebGPUPipelineTimes, where every one does). 50 ms
+	 *  is three frames at 60 Hz, a stall a player sees, while a creation the browser answers from its caches takes a few ms; the
+	 *  line is for the creations that can hold a frame or a loading screen (a pipeline the prewarm list lacks) */
+	constexpr double SlowSyncCreationMs = 50.0;
+
+	/** Executor: first-use creations whose validation scope has not answered yet */
+	int32 GSyncCreationsUnanswered = 0;
+
+	/** Executor, right before the create call of a first-use creation: counts it as unanswered and, with -WebGPUPipelineTimes, says
+	 *  what is about to be created (a call that never returns, or a scope that never answers, then still has its line) */
+	void BeginSyncCreation(FSyncCreation& Sync, uint32 Key)
+	{
+		Sync.bTimed = true;
+		Sync.OthersWaiting = GSyncCreationsUnanswered++;
+		if (PipelineTimes())
+		{
+			UE_LOGF(LogWebGPU, Display, "WebGPU pipeline creating at first use: %ls key %08x (%ls); %d others waiting", *Sync.Name, Key, *Sync.Why,
+				Sync.OthersWaiting);
+		}
+		Sync.StartS = FPlatformTime::Seconds();
+	}
+
 	struct FCreationScope
 	{
 		uint32 Key;
 		EPipelineKind Kind;
 		FString What;
+		FSyncCreation Sync;   // Sync.bTimed is false when no timing line is wanted
 	};
 
-	/** Pops the validation error scope a synchronous creation ran in: an error marks the cache entry of Key */
-	void PopCreationScope(uint32 Key, EPipelineKind Kind, const FString& What)
+	/** Pops the validation error scope a synchronous creation ran in: an error marks the cache entry of Key. With Sync, the answer
+	 *  also ends the creation's timing line: a browser can return from the create call at once and compile later, so the line
+	 *  gives the call's own time and when the validation scope answered. That answer comes after the GPU work queued ahead of it
+	 *  (and, on the web, after the executor returns to the browser), so it is an upper bound for this pipeline: with no other
+	 *  first-use creation waiting it is this pipeline's own, with others waiting the times overlap. Native Dawn compiles inside
+	 *  the call, so there the line is decided by the call's time alone */
+	void PopCreationScope(uint32 Key, EPipelineKind Kind, const FString& What, FSyncCreation&& Sync = FSyncCreation())
 	{
 		GWebGPUExecutor.BeginAsync();   // native Dawn: the executor polls ProcessEvents while the pop is outstanding
 		WGPUPopErrorScopeCallbackInfo Info = WGPU_POP_ERROR_SCOPE_CALLBACK_INFO_INIT;
@@ -829,11 +870,35 @@ namespace
 #else
 		Info.mode = WGPUCallbackMode_AllowProcessEvents;
 #endif
-		Info.userdata1 = new FCreationScope{ Key, Kind, What };
+		Info.userdata1 = new FCreationScope{ Key, Kind, What, MoveTemp(Sync) };
 		Info.callback = [](WGPUPopErrorScopeStatus Status, WGPUErrorType Type, WGPUStringView Message, void* User1, void*)
 		{
 			const TUniquePtr<FCreationScope> Scope(static_cast<FCreationScope*>(User1));
 			GWebGPUExecutor.EndAsync();
+			if (Scope->Sync.bTimed)
+			{
+				--GSyncCreationsUnanswered;
+				const double AnsweredMs = (FPlatformTime::Seconds() - Scope->Sync.StartS) * 1000.0;
+#if PLATFORM_WASM
+				const bool bSlow = Scope->Sync.CallMs >= SlowSyncCreationMs || AnsweredMs >= SlowSyncCreationMs;
+#else
+				const bool bSlow = Scope->Sync.CallMs >= SlowSyncCreationMs;   // native Dawn compiles inside the call
+#endif
+				if ((PipelineTimes() || bSlow) && Status == WGPUPopErrorScopeStatus_Success)
+				{
+					UE_LOGF(LogWebGPU, Display, "WebGPU pipeline made at first use: %ls key %08x (%ls) at %.3f s: call %.1f ms, validation scope answered after %.1f ms (includes queued GPU work; %d others waiting)%hs",
+						*Scope->Sync.Name, Scope->Key, *Scope->Sync.Why, Scope->Sync.StartS - GStartTime, Scope->Sync.CallMs, AnsweredMs,
+						Scope->Sync.OthersWaiting, Type != WGPUErrorType_NoError ? " (failed)" : "");
+				}
+				else if (PipelineTimes() || bSlow)
+				{
+					// No answer: the pop was cancelled (a lost device, the instance shut down) or could not run. The time is until then,
+					// not a compile time
+					UE_LOGF(LogWebGPU, Display, "WebGPU pipeline made at first use: %ls key %08x (%ls) at %.3f s: call %.1f ms, validation scope never answered (%hs after %.1f ms; %d others waiting)",
+						*Scope->Sync.Name, Scope->Key, *Scope->Sync.Why, Scope->Sync.StartS - GStartTime, Scope->Sync.CallMs,
+						Status == WGPUPopErrorScopeStatus_CallbackCancelled ? "cancelled" : "the pop failed", AnsweredMs, Scope->Sync.OthersWaiting);
+				}
+			}
 			if (Status == WGPUPopErrorScopeStatus_Success && Type != WGPUErrorType_NoError)
 			{
 				MarkFailed(Scope->Key, Scope->Kind, Scope->What, Message);
@@ -842,13 +907,19 @@ namespace
 		wgpuDevicePopErrorScope(GWebGPU.Device, Info);
 	}
 
-	/** A synchronous compute pipeline creation, in a validation error scope */
-	WGPUComputePipeline CreateComputeChecked(uint32 Key, const FWebGPUShaderData* CS, WGPUComputePipelineDescriptor Desc)
+	/** A synchronous compute pipeline creation at a dispatch, in a validation error scope; Why: why it is synchronous (its timing
+	 *  line) */
+	WGPUComputePipeline CreateComputeChecked(uint32 Key, const FWebGPUShaderData* CS, WGPUComputePipelineDescriptor Desc, const TCHAR* Why)
 	{
 		TestFail(CS, Desc);
 		wgpuDevicePushErrorScope(GWebGPU.Device, WGPUErrorFilter_Validation);
+		FSyncCreation Sync;
+		Sync.Name = FString(TEXT("compute ")) + (CS ? FString(ANSI_TO_TCHAR(*CS->EntryPoint)) : FString(TEXT("-")));
+		Sync.Why = Why;
+		BeginSyncCreation(Sync, Key);
 		WGPUComputePipeline Pipeline = wgpuDeviceCreateComputePipeline(GWebGPU.Device, &Desc);
-		PopCreationScope(Key, EPipelineKind::Compute, CS ? FString(ANSI_TO_TCHAR(*CS->EntryPoint)) : FString());
+		Sync.CallMs = (FPlatformTime::Seconds() - Sync.StartS) * 1000.0;
+		PopCreationScope(Key, EPipelineKind::Compute, CS ? FString(ANSI_TO_TCHAR(*CS->EntryPoint)) : FString(), MoveTemp(Sync));
 		return Pipeline;
 	}
 
@@ -1027,6 +1098,7 @@ namespace UE::WebGPU
 		const bool bDepthWriterNotReady = !GInRenderPrewarm && (!Cached || Cached->bPending) && WritesDepthOrStencil(Init, S.DepthFormat);
 		const bool bSyncDepth = bDepthWriterNotReady && CVarSyncDepthWrites.GetValueOnAnyThread() != 0;
 		const bool bSyncDepthReplaces = bSyncDepth && Cached;
+		bool bReplacesPending = bSyncDepthReplaces;   // the synchronous creation below replaces an asynchronous one still compiling
 		if (bSyncDepthReplaces)
 		{
 			if (Cached->bWanted)
@@ -1065,6 +1137,7 @@ namespace UE::WebGPU
 			}
 			Pipelines().Remove(Key);
 			Cached = nullptr;
+			bReplacesPending = true;
 		}
 		if (!Cached)
 		{
@@ -1396,11 +1469,29 @@ namespace UE::WebGPU
 				};
 				const FString Context = FString::Printf(TEXT("render pipeline: VS %s, PS %s]"), *ShaderName(VS), *ShaderName(PS));
 				GWebGPUErrorContext = *Context;
+				// Its timing lines (at a draw only, not for a prewarm made synchronously): every condition that made it synchronous
+				FSyncCreation Sync;
+				if (!GInRenderPrewarm)
+				{
+					Sync.Name = FString(TEXT("render ")) + ANSI_TO_TCHAR(*VS->EntryPoint) + (PS ? FString(TEXT("/")) + ANSI_TO_TCHAR(*PS->EntryPoint) : FString());
+					auto AddWhy = [&Sync](const TCHAR* Text) { Sync.Why += Sync.Why.IsEmpty() ? Text : *(FString(TEXT(", ")) + Text); };
+					if (bSyncPipelines || CVarAsyncPipelines.GetValueOnAnyThread() == 0) { AddWhy(TEXT("asynchronous pipelines are off")); }
+					if ((GPassMustDraw && GPassKeptFrame) || GKeptWorkDepth > 0) { AddWhy(TEXT("a kept frame needs it")); }
+					if (GPassMustDraw && !GPassKeptFrame) { AddWhy(TEXT("a timed pass needs it")); }
+					if (GIsAutomationTesting) { AddWhy(TEXT("automation")); }
+					if (bSyncDepth) { AddWhy(TEXT("it writes depth or stencil")); }
+					if (bReplacesPending) { AddWhy(TEXT("replacing an asynchronous creation still compiling")); }
+					BeginSyncCreation(Sync, Key);
+				}
 				const double SyncStartS = FPlatformTime::Seconds();
 				// In a validation error scope: a pipeline that fails is marked and its draws are skipped (MarkFailed)
 				wgpuDevicePushErrorScope(GWebGPU.Device, WGPUErrorFilter_Validation);
 				NewPipeline.Render = wgpuDeviceCreateRenderPipeline(GWebGPU.Device, &Desc);
-				PopCreationScope(Key, EPipelineKind::Render, FString::Printf(TEXT("VS %s, PS %s"), *ShaderName(VS), *ShaderName(PS)));
+				if (Sync.bTimed)
+				{
+					Sync.CallMs = (FPlatformTime::Seconds() - Sync.StartS) * 1000.0;
+				}
+				PopCreationScope(Key, EPipelineKind::Render, FString::Printf(TEXT("VS %s, PS %s"), *ShaderName(VS), *ShaderName(PS)), MoveTemp(Sync));
 				GWebGPUErrorContext = nullptr;
 				if (bSyncDepth && !bMustDraw && !bSyncPipelines && CVarAsyncPipelines.GetValueOnAnyThread() != 0)
 				{
@@ -1503,7 +1594,7 @@ namespace UE::WebGPU
 			// A prewarm still compiling: a dispatch cannot be skipped, so the pipeline is made now (the async result is dropped)
 			WGPUPipelineLayout PipelineLayout = nullptr;
 			const WGPUComputePipelineDescriptor Desc = ComputeDesc(CS, Group, Cached->Layouts, PipelineLayout);
-			Cached->Compute = CreateComputeChecked(Key, CS, Desc);
+			Cached->Compute = CreateComputeChecked(Key, CS, Desc, TEXT("its prewarm was still compiling"));
 			wgpuPipelineLayoutRelease(PipelineLayout);
 			++GComputeLate;
 			static int32 Logged = 0;
@@ -1518,7 +1609,7 @@ namespace UE::WebGPU
 			NewPipeline.Layouts[0] = Group.Layout ? Group.Layout : EmptyLayout();
 			WGPUPipelineLayout PipelineLayout = nullptr;
 			const WGPUComputePipelineDescriptor Desc = ComputeDesc(CS, Group, NewPipeline.Layouts, PipelineLayout);
-			NewPipeline.Compute = CreateComputeChecked(Key, CS, Desc);
+			NewPipeline.Compute = CreateComputeChecked(Key, CS, Desc, TEXT("no finished prewarm: not listed, or its prewarm hasn't run yet"));
 			wgpuPipelineLayoutRelease(PipelineLayout);
 			Cached = &Pipelines().Add(Key, NewPipeline);
 			if (Recording())
