@@ -26,7 +26,9 @@
 #include "Misc/DefaultValueHelper.h"
 #include "GameFramework/InputSettings.h"
 #include "Stats/StatsData.h"
-#include "Misc/TextFilter.h"
+#include "Misc/Char.h"
+#include "Misc/TextFilterExpressionEvaluator.h"
+#include "Misc/TextFilterUtils.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "TextureResource.h"
 
@@ -494,11 +496,39 @@ void UConsole::AugmentRuntimeAutoCompleteList(TArray<FAutoCompleteCommand>& List
 	// Implement in subclasses as necessary
 }
 
-typedef TTextFilter< const FAutoCompleteCommand& > FCheatTextFilter;
-
-void CommandToStringArray(const FAutoCompleteCommand& Command, OUT TArray< FString >& StringArray)
+namespace UE::Console::Private
 {
-	StringArray.Add(Command.Command);
+	/** Tests autocomplete command names against a text filter, reusing one uppercase buffer so a test doesn't allocate */
+	class FAutoCompleteFilterContext : public ITextFilterExpressionContext
+	{
+	public:
+		void SetCommand(const FString& InCommand)
+		{
+			CommandUpper.Reset();
+			for (TCHAR Char : InCommand)
+			{
+				CommandUpper.AppendChar(FChar::ToUpper(Char));
+			}
+		}
+
+		virtual bool TestBasicStringExpression(const FTextFilterString& InValue, const ETextFilterTextComparisonMode InTextComparisonMode) const override
+		{
+			// The comparison uses C string functions, so the buffer must stay null-terminated (FString is)
+			return InValue.CompareFString(CommandUpper, InTextComparisonMode);
+		}
+
+		virtual bool TestComplexExpression(
+			const FName& InKey,
+			const FTextFilterString& InValue,
+			const ETextFilterComparisonOperation InComparisonOperation,
+			const ETextFilterTextComparisonMode InTextComparisonMode) const override
+		{
+			return false;
+		}
+
+	private:
+		FString CommandUpper;
+	};
 }
 
 void UConsole::UpdateCompleteIndices(bool bIsSearchNarrowing /*= false*/)
@@ -587,12 +617,19 @@ void UConsole::UpdateCompleteIndices(bool bIsSearchNarrowing /*= false*/)
 	else if (!TypedStr.IsEmpty())
 	{
 		// search for any substring, not just the prefix
-		static FCheatTextFilter Filter(FCheatTextFilter::FItemToStringArray::CreateStatic(&CommandToStringArray));
-		Filter.SetRawFilterText(FText::FromString(TypedStr));
+		static FTextFilterExpressionEvaluator FilterEvaluator(ETextFilterExpressionEvaluatorMode::BasicString);
+		FilterEvaluator.SetFilterText(FText::FromString(TypedStr));
+		// Whitespace-only text compiles to an empty filter, which accepts every command without testing it
+		const bool bIsFilterEmpty = FilterEvaluator.GetFilterType() == ETextFilterExpressionType::Empty;
 
+		UE::Console::Private::FAutoCompleteFilterContext FilterContext;
 		for (const FAutoCompleteCommand& Command : AutoCompleteList)
 		{
-			if (Filter.PassesFilter(Command))
+			if (!bIsFilterEmpty)
+			{
+				FilterContext.SetCommand(Command.Command);
+			}
+			if (FilterEvaluator.TestTextFilter(FilterContext))
 			{
 				AutoComplete.Add(Command);
 			}
