@@ -6,9 +6,15 @@
 #include "UAFTestsUtilities.h"
 #include "UAFTestBlueprintLibrary.h"
 
+#include "AnimNextFunctionReference.h"
+#include "BindableValue/UAFFunctionCall.h"
+#include "RigVMFunctions/Animation/RigVMFunction_GetDeltaTime.h"
 #include "RigVMModel/RigVMFunctionLibrary.h"
+#include "RigVMModel/Nodes/RigVMFunctionReturnNode.h"
+#include "RigVMModel/Nodes/RigVMUnitNode.h"
 #include "RigVMModel/Nodes/RigVMVariableNode.h"
 #include "RigVMModel/Nodes/RigVMFunctionReferenceNode.h"
+#include "UncookedOnlyUtils.h"
 
 DEFINE_LOG_CATEGORY(LogUAFCoverage);
 
@@ -124,6 +130,48 @@ namespace UAFTestsUtilities
 				
 		TSharedPtr<FAnimNextSchemaAction_Variable> VariableAction = MakeShared<FAnimNextSchemaAction_Variable>(FName(InVariableName), InSourceObject, InVariableType, InVariableAccessorChoice);
 		return VariableAction->PerformAction(InParentGraph, InFromPins, InVariableLocation);
+	}
+
+	bool AddUnitOutputFunction(UUAFRigVMAsset* InAnimNextAsset, const FString& InFunctionName, UScriptStruct* InUnitStruct,
+		const FString& InOutputPinName)
+	{
+		URigVMLibraryNode* FuncNode = AddFunctionNode(InAnimNextAsset, InFunctionName);
+		if (FuncNode == nullptr
+			|| AddPin(InAnimNextAsset, FuncNode, ERigVMPinDirection::Output, TEXT("ReturnValue"), TEXT("float"), NAME_None, TEXT("-1.0")) == nullptr)
+		{
+			return false;
+		}
+
+		URigVMController* Controller = UUAFRigVMAssetLibrary::GetController(InAnimNextAsset, FuncNode->GetContainedGraph());
+		URigVMFunctionReturnNode* ReturnNode = FuncNode->GetReturnNode();
+		if (Controller == nullptr || ReturnNode == nullptr)
+		{
+			return false;
+		}
+
+		URigVMUnitNode* UnitNode = Controller->AddUnitNode(InUnitStruct, TEXT("Execute"), FVector2D::ZeroVector, FString(), false);
+		if (UnitNode == nullptr || !Controller->AddLink(UnitNode->FindPin(InOutputPinName), ReturnNode->FindPin(TEXT("ReturnValue")), false))
+		{
+			return false;
+		}
+
+		UUAFTestBlueprintLibrary::MarkFunctionAsPublic(InAnimNextAsset, FName(InFunctionName));
+		return true;
+	}
+
+	bool AddDeltaTimeFunction(UUAFRigVMAsset* InAnimNextAsset, const FString& InFunctionName)
+	{
+		return AddUnitOutputFunction(InAnimNextAsset, InFunctionName, FRigVMFunction_GetDeltaTime::StaticStruct(),
+			GET_MEMBER_NAME_STRING_CHECKED(FRigVMFunction_GetDeltaTime, Result));
+	}
+
+	FUAFPropertyBinding MakeSystemFunctionBinding(const UUAFSystem* InSystem, const FString& InFunctionName)
+	{
+		FUAFPropertyBinding Binding;
+		Binding.SourceType = EUAFBindingSourceType::Function;
+		Binding.FunctionCall = FUAFFunctionCall(FAnimNextFunctionReference::FromEventName(
+			UE::UAF::UncookedOnly::FUtils::MakeFunctionWrapperEventFName(FName(InFunctionName)), InSystem), {});
+		return Binding;
 	}
 
 	URigVMPin* AddPin(UUAFRigVMAsset* InAnimNextAsset, URigVMLibraryNode* InLibraryNode, ERigVMPinDirection InDirection, const FString& InCPPName, const FString& InCPPType, const FName& InCPPTypeObjectPath, const FString& InDefaultValue)

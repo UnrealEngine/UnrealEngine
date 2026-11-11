@@ -15,6 +15,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "HAL/IConsoleManager.h"
 #include "Graph/RigUnit_AnimNextWriteSkeletalMeshComponentPose.h"
 #include "Graph/UAFSystemOutputComponent.h"
 #include "Module/UAFAbstractSkeletonBindingComponent.h"
@@ -35,6 +36,14 @@
 #include "UAF/ValueRuntime/VirtualValueBundle_SystemOutput.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextComponent)
+
+namespace UE::UAF::Private
+{
+	static TAutoConsoleVariable<int32> CVarApplyActorTimeDilation(
+		TEXT("a.UAF.ApplyActorTimeDilation"),
+		1,
+		TEXT("1 = a System's delta time includes the CustomTimeDilation of the actor that owns its UAF component, as component ticks do. 0 = it ignores it."));
+}
 
 void UUAFComponent::OnRegister()
 {
@@ -72,6 +81,7 @@ void UUAFComponent::AllocateSystem()
 		}
 
 		SystemReference = FSystemReference(AssetData, this, InitMethod, InputVariableContext);
+		SystemReference.BindClockToProvider(*this);
 	}
 }
 
@@ -152,6 +162,20 @@ void UUAFComponent::Serialize(FArchive& Ar)
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 #endif
+}
+
+float UUAFComponent::GetClockDeltaTime(float InTickDeltaTime) const
+{
+	// The engine applies an owner's CustomTimeDilation only to component tick functions, and System events are plain tick functions
+	const AActor* Owner = GetOwner();
+	if (Owner == nullptr || UE::UAF::Private::CVarApplyActorTimeDilation.GetValueOnAnyThread() == 0)
+	{
+		return InTickDeltaTime;
+	}
+
+	// Benign race with game thread writes, the same unsynchronized read FActorComponentTickFunction::ExecuteTickHelper makes
+	// for bRunOnAnyThread component ticks
+	return InTickDeltaTime * Owner->CustomTimeDilation;
 }
 
 UE::UAF::ISystemOutputAdapter::FInputData UUAFComponent::GetInputData() const
@@ -1166,6 +1190,7 @@ void UUAFComponent::RegisterSystem()
 		}
 
 		SystemReference = FSystemReference(AssetData, this, InitMethod, InputVariableContext);
+		SystemReference.BindClockToProvider(*this);
 		BindTransforms();
 	}
 }

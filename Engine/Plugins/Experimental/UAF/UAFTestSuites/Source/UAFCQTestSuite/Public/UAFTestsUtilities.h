@@ -9,6 +9,7 @@
 #include "Factories/Factory.h"
 #include "Common/GraphEditorSchemaActions.h"
 #include "AnimNextRigVMAssetEditorData.h"
+#include "BindableValue/UAFPropertyBinding.h"
 #include "Param/ParamType.h"
 
 // Shared log category for the UAF coverage tests and their helpers.
@@ -19,6 +20,8 @@ class URigVMGraph;
 class URigVMVariableNode;
 class URigVMFunctionReferenceNode;
 class UUAFRigVMAssetEntry;
+class UScriptStruct;
+class UUAFSystem;
 
 namespace UAFTestsUtilities
 {
@@ -100,6 +103,24 @@ namespace UAFTestsUtilities
 	 * @return A pointer to the pin instance for the specified library node, or nullptr otherwise.
 	 */
 	URigVMPin* AddPin(UUAFRigVMAsset* InAnimNextAsset, URigVMLibraryNode* InLibraryNode, ERigVMPinDirection InDirection, const FString& InCPPName = TEXT("Argument"), const FString& InCPPType = TEXT("bool"), const FName& InCPPTypeObjectPath = TEXT("None"), const FString& InDefaultValue = TEXT("False"));
+
+	/**
+	 * Adds a public function that returns a float output of a single unit node. Does not recompile the asset.
+	 *
+	 * @param InAnimNextAsset  A pointer to the AnimNext asset instance.
+	 * @param InFunctionName  Name of the function.
+	 * @param InUnitStruct  The unit to add inside the function.
+	 * @param InOutputPinName  The unit's float output that the function returns.
+	 * @return True if the function was built and marked public, False otherwise.
+	 */
+	bool AddUnitOutputFunction(UUAFRigVMAsset* InAnimNextAsset, const FString& InFunctionName, UScriptStruct* InUnitStruct,
+		const FString& InOutputPinName);
+
+	// Adds a public function that returns the Delta Time of the context it runs in. Does not recompile the asset.
+	bool AddDeltaTimeFunction(UUAFRigVMAsset* InAnimNextAsset, const FString& InFunctionName = TEXT("GetFrameDelta"));
+
+	// A binding to the public System function InFunctionName, found by its wrapper event name
+	FUAFPropertyBinding MakeSystemFunctionBinding(const UUAFSystem* InSystem, const FString& InFunctionName);
 
 	/**
 	 * Adds a new link between two pins.

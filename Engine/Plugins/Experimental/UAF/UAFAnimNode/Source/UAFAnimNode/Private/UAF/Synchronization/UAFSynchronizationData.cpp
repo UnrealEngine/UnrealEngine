@@ -64,6 +64,12 @@ float FUAFPhaseTrack::FitInTimeline(float Time) const
 // And from that, computes a Phase Velocity in Phase/Second	
 float FUAFPhaseTrack::GetPhaseVelocity(float CurrentTime, float DeltaTime, FUAFPhaseTrackCache& Cache) const
 {
+	// A frozen timeline (play rate or time dilation of 0) holds its phase. Dividing by its zero delta would give NaN, which stays in the phase.
+	if (FMath::Abs(DeltaTime) <= UE_SMALL_NUMBER)
+	{
+		return 0.0f;
+	}
+
 	int32 Index = FindIndexForTime(CurrentTime, Cache.LastMarkerIndex);
 	
 	if (Index != INDEX_NONE)

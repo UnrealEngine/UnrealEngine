@@ -4,6 +4,7 @@
 
 #include "Module/AnimNextModuleInstance.h"
 #include "RigVMCore/RigVMWorldTransformDataSource.h"
+#include "UObject/GarbageCollection.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFMeshTransformComponent)
 
@@ -23,7 +24,11 @@ URigVMWorldTransformDataSource* FUAFMeshTransformComponent::GetWorldTransformDat
 	{
 		UObject* HostObject = GetModuleInstance().GetObject();
 		UObject* Outer = HostObject ? HostObject : (UObject*)GetTransientPackage();
+		// Rigs ask for this from a System event on a worker, and an object made there must not keep the Async flag, which would
+		// keep it, and the host and world it references, from ever being collected
+		FGCScopeGuard GCGuard;
 		WorldTransformDataSource = NewObject<URigVMWorldTransformDataSource>(Outer);
+		WorldTransformDataSource->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
 		WorldTransformDataSource->SetWorldTransform(MeshTransform);
 	}
 	return WorldTransformDataSource;
