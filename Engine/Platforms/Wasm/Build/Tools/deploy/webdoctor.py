@@ -16,8 +16,8 @@
     count. {"sw": "off"} (the host's kill switch) or no list: the page runs without the data cache, and the probes take
     the engine's files from wasm-manifest.json, which the page needs either way
   - the game script, named as the page names it: the listed <ue-project>/Binaries/Wasm/<ue-game, else ue-project>.js or
-    <Game>-Wasm-<Config>.js, else that <Game>.js (with the kill switch, or a list that names none; a Shipping or Test stage
-    has no such file, UE-412638), and loaded as the page loads it: from its fetch() Blob when the script reads
+    <Game>-Wasm-<Config>.js; with the kill switch, or a list that names none, the first of <Game>.js, <Game>-Wasm-Shipping.js,
+    -Test.js and -DebugGame.js the host answers a HEAD for (else <Game>.js, UE-412638); and loaded as the page loads it: from its fetch() Blob when the script reads
     Module.mainScriptUrlOrBlob (CORS for the page when it is on another origin), else by URL, which needs a JavaScript type
     and the page's origin (the engine's pthread Workers start from that URL, and a Worker loads only its own origin's);
     a listed script hashes to its listed sha1
@@ -131,6 +131,8 @@ class Redirects(urllib.request.HTTPRedirectHandler):
         new = super().redirect_request(req, fp, 307 if code == 308 else code, msg, headers, newurl)
         if new is not None:
             new.page = page
+            if req.get_method() == 'HEAD':
+                new.method = 'HEAD'   # a browser's HEAD stays a HEAD across a redirect (urllib's would become a GET)
         return new
 
 
@@ -148,7 +150,7 @@ def fields(message):
     return out
 
 
-def request(url, method='GET', headers=None, read=True, final_url=False, page=None):
+def request(url, method='GET', headers=None, read=True, final_url=False, page=None, timeout=30):
     """(status, headers as fields() gives them, body), and with final_url a fourth item: the URL that answered, after
     redirects. page: the page a subresource request is made for (mixed content is refused, on the first URL and every
     redirect, as that page's browser refuses it). read: True for the whole body, False for none, a byte count to read at most
@@ -161,7 +163,7 @@ def request(url, method='GET', headers=None, read=True, final_url=False, page=No
         req.page = page   # a subresource request made for this page: mixed content is refused on every hop
         if page and mixed(page, url):
             raise urllib.error.URLError(f'{page} cannot fetch {url} (mixed content)')
-        with OPENER.open(req, timeout=30) as r:
+        with OPENER.open(req, timeout=timeout) as r:
             h = fields(r.headers)
             body = b''
             count = read(r.status) if callable(read) else read
@@ -601,8 +603,31 @@ def doctor(base, hash_containers=False):
     listed_script = next((f for f in files if f['url'].startswith(project + '/Binaries/Wasm/') and
                           re.fullmatch(re.escape(game) + r'(?:-Wasm-[A-Za-z]+)?\.js', f['url'].split('/')[-1])), None) if project else None
     script = listed_script['url'] if listed_script else f'{project}/Binaries/Wasm/{game}.js'
-    fallback = '' if listed_script else (' (the page\'s name when its list names no script; a stage whose script is '
-                                         '<Game>-Wasm-<Config>.js, Shipping or Test, has none: UE-412638)')
+    # without a listed script the page asks the host for each name (HEAD: <Game>.js, then -Wasm-Shipping, -Test, -DebugGame)
+    # and keeps the first that answers 2xx; any answer but a 404 ends the search on <Game>.js (UE-412638)
+    # (the page's fetch() is a CORS request: an answer from another origin without Access-Control-Allow-Origin for the page is a
+    # failed fetch to it, which ends the search too)
+    found, ended = bool(listed_script), ''
+    if not listed_script and project and '%' not in project:
+        for config in ('', 'Shipping', 'Test', 'DebugGame'):
+            name = f'{project}/Binaries/Wasm/{game}' + (f'-Wasm-{config}' if config else '') + '.js'
+            if not re.fullmatch(PART_PATH, name):
+                break
+            # (as the page asks: cache: 'no-cache', and an answer after 5 s ends its search)
+            head_s, head_h, _, head_final = request(base + name, method='HEAD', page=page_url, read=False, final_url=True,
+                                                    headers={'Origin': page_origin, 'Cache-Control': 'no-cache', 'Pragma': 'no-cache'},
+                                                    timeout=5)
+            if head_s and cors_refused(head_final, head_h, page_origin):
+                head_s = 0
+            if 200 <= head_s < 300:
+                script, found = name, True
+                break
+            if head_s != 404:
+                ended = f'{name}: {head_s or "no answer the page can read"}'
+                break
+    fallback = '' if found else (f' (the page\'s name when its list names no script: its HEAD search ended at {ended}, UE-412638)' if ended
+                                 else ' (the page\'s name when its list names no script and the host has none of '
+                                 '<Game>.js, <Game>-Wasm-Shipping.js, -Test.js or -DebugGame.js: UE-412638)')
     if not project or '%' in project:
         add(False, what, 'the page names no project (<meta name="ue-project">), so it stops before the game script', r)
     elif listed_script and split(listed_script):   # a script listed with parts is checked through them (through_parts)
@@ -2103,11 +2128,12 @@ def listing_test():
                'a part listed larger than the whole .wasm, and longer than it, is read only to the .wasm\'s listed size and one byte'))
     cases += (({'sw': 'off'}, off_list, {}, {}, {}, (KJS, 'G/Binaries/Wasm/G.js: 200 text/javascript'),
                'under the kill switch a Development stage passes: the page names G/Binaries/Wasm/G.js, which is there'),
-              ({'sw': 'off'}, off_list, shipping, {}, {KJS: 'G/Binaries/Wasm/G.js: 404'}, None,
-               'under the kill switch a Shipping stage fails: the page asks for <Game>.js, not <Game>-Wasm-Shipping.js'),
-              ({'sw': 'off'}, off_list, shipping, {}, {KJS: 'UE-412638'}, None, 'that failure names UE-412638'),
-              ([wasm_entry(), pak_entry], None, shipping, {}, {KJS: 'UE-412638'}, (KWP, '2 parts'),
-               'a list that names no script makes the page use the same <Game>.js name: a Shipping stage fails there too'),
+              ({'sw': 'off'}, off_list, shipping, {}, {}, (KJS, 'G/Binaries/Wasm/G-Wasm-Shipping.js: 200'),
+               'under the kill switch a Shipping stage passes: the page asks the host and finds <Game>-Wasm-Shipping.js'),
+              ({'sw': 'off'}, off_list, {'G/Binaries/Wasm/G.js': None}, {}, {KJS: 'UE-412638'}, None,
+               'under the kill switch a stage with no game script fails on <Game>.js, naming UE-412638'),
+              ([wasm_entry(), pak_entry], None, shipping, {}, {}, (KJS, 'G/Binaries/Wasm/G-Wasm-Shipping.js: 200'),
+               'a list that names no script makes the page ask the host: a Shipping stage passes there too'),
               ([wasm_entry(), shipping_listed, pak_entry], None, shipping, {}, {}, (KJS, 'G/Binaries/Wasm/G-Wasm-Shipping.js: 200'),
                'a list that names the Shipping script makes the page load that one, which passes'),
               ([wasm_entry(), shipping_listed, pak_entry], None, shipping, {}, {}, ('the listed game script hashes', f'listed {sha(ship)}'),
@@ -2309,7 +2335,9 @@ def page_rules_test():
              ('wasm-loader.js', "const game = gameMeta && !gameMeta.startsWith('%') ? gameMeta : project;", 'doctor(): the game script'),
              ('wasm-loader.js', """  const listed = files.find(f => f.url.startsWith(project + '/Binaries/Wasm/') && scriptName.test(f.url.split('/').pop()));""",
               'doctor(): the listed game script'),
-             ('wasm-loader.js', "const scriptUrl = listed ? listed.url : project + '/Binaries/Wasm/' + game + '.js';",
+             ('wasm-loader.js', "for (const config of listed ? [] : ['', 'Shipping', 'Test', 'DebugGame']) {",
+              'doctor(): the kill-switch script (UE-412638)'),
+             ('wasm-loader.js', "const status = await Promise.race([fetch(url, { method: 'HEAD', cache: 'no-cache' }).then((r) => (r.ok ? 200 : r.status), () => 0), probeWait()]);",
               'doctor(): the kill-switch script (UE-412638)'),
              ('wasm-loader.js', '  script.src = scriptUrl;', 'doctor(): the script by URL (no CORS)'),
              ('wasm-loader.js', '      let response = await fetch(scriptUrl);', 'doctor(): the script fetched (CORS)'),
