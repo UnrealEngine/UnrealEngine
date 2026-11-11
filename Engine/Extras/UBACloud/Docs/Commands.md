@@ -1,5 +1,7 @@
 # UBACloud commands
 
+This feature is Experimental. You can use it, but it may change or be removed in a future release.
+
 `Engine\Extras\UBACloud\UBACloud.bat` sets up, uses and removes UBACloud helpers in your cloud. Run it from the folder that contains `Engine\`:
 
 ```cmd

@@ -13,17 +13,19 @@ $CommonDir = $PSScriptRoot
 
 # Shared tools. A creator's own install on PATH is used when its version probe shows at least MinVersion; otherwise
 # Windows downloads the pinned copy: version, vendor zip, its download size and the vendor's SHA-256 (HashiCorp
-# SHA256SUMS). Each cloud script pins its own cloud CLI the same way.
+# SHA256SUMS). License is named when the download is offered. Each cloud script pins its own cloud CLI the same way.
 # Terraform's minimum is the modules' required_version. Packer's template names none and its plugins publish none,
 # so the pinned minor is the minimum.
 $TerraformTool = @{
 	Name = 'terraform'; Title = 'Terraform'; Version = '1.17.1'; Exe = 'terraform.exe'; SizeMb = 37
+	License = 'IBM, Business Source License 1.1'
 	MinVersion = '1.7'; Probe = @('version', '-json'); VersionPattern = '"terraform_version":\s*"(\d+\.\d+\.\d+)'
 	Url = 'https://releases.hashicorp.com/terraform/1.17.1/terraform_1.17.1_windows_amd64.zip'
 	Sha256 = 'a3b71365cff94c0f978cf75d86addb075ea1bb6409055ea0ab359bf057d7898a'
 }
 $PackerTool = @{
 	Name = 'packer'; Title = 'Packer'; Version = '1.16.2'; Exe = 'packer.exe'; SizeMb = 33
+	License = 'IBM, Business Source License 1.1'
 	MinVersion = '1.16'; Probe = @('version'); VersionPattern = 'Packer v(\d+\.\d+\.\d+)'
 	Url = 'https://releases.hashicorp.com/packer/1.16.2/packer_1.16.2_windows_amd64.zip'
 	Sha256 = '1b3984ae7f5954cc3ae416b527ae5c5a747ea7bb7977366038609199be4a2710'
@@ -396,16 +398,22 @@ function Get-MissingTools([hashtable[]]$Tools, [string]$EngineDir) {
 	return @($Tools | Where-Object { -not (Test-Path (Join-Path (Get-ToolDir $_ $EngineDir) $_.Exe)) -and -not (Find-PathTool $_) })
 }
 
-# Asks once before downloading anything; -Yes downloads without asking. Nothing is asked when all are there.
+# Asks once before downloading anything, naming each tool's license; -Yes downloads without asking and says so.
+# Nothing is asked when all are there.
 function Confirm-ToolDownload([hashtable[]]$Tools, [string]$EngineDir, [switch]$Yes) {
 	$missing = @(Get-MissingTools $Tools $EngineDir)
-	if ($missing.Count -eq 0 -or $Yes) { return }
-	$titles = @($missing | ForEach-Object { $_.Title })
+	if ($missing.Count -eq 0) { return }
+	$titles = @($missing | ForEach-Object { if ($_.License) { "$($_.Title) ($($_.License))" } else { $_.Title } })
 	$names = $titles[0]
 	if ($titles.Count -gt 1) { $names = ($titles[0..($titles.Count - 2)] -join ', ') + ' and ' + $titles[-1] }
 	$size = 0
 	foreach ($tool in $missing) { $size += $tool.SizeMb }
-	$answer = Read-Host "UBACloud needs $names (about $size MB, only into Engine\Saved\UBACloud\tools, nothing installed system-wide). Download now? [Y/n]"
+	$what = "$names (about $size MB, only into Engine\Saved\UBACloud\tools, nothing installed system-wide)"
+	if ($Yes) {
+		Write-Host "Downloading $what."
+		return
+	}
+	$answer = Read-Host "UBACloud needs $what. Download now? [Y/n]"
 	if ($answer -match '^\s*n') { throw 'Stopped at your request; nothing was downloaded.' }
 }
 
