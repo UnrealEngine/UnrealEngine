@@ -36,7 +36,6 @@ public class DatasmithSDKTarget : TargetRules
 		bCompileICU = false;
 		bUsesSlate = false;
 		DebugInfo = DebugInfoMode.Full;
-		bUsePDBFiles = true;
 		bHasExports = true;
 		bIsBuildingConsoleApplication = true;
 
