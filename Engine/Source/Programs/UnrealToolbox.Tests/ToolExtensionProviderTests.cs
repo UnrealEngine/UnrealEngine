@@ -1561,10 +1561,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public async Task ProcessRunnerKillsStartedProcessOnCancellation()
 		{
-			if (!OperatingSystem.IsWindows())
-			{
-				return;
-			}
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "powershell.exe requires Windows.");
 
 			FileReference pidFile = FileReference.Combine(_tempDir, "tool-extension-process.pid");
 			ToolExtensionProcessRunner runner = new ToolExtensionProcessRunner(NullLogger<ToolExtensionProcessRunner>.Instance);
