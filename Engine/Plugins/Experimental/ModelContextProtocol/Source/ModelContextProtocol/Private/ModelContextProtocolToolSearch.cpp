@@ -230,7 +230,7 @@ TSharedPtr<FJsonObject> FCallTool::GetInputJsonSchema() const
 
 	TSharedPtr<FJsonObject> ToolNameProp = MakeShared<FJsonObject>();
 	ToolNameProp->SetStringField(TEXT("type"), TEXT("string"));
-	ToolNameProp->SetStringField(TEXT("description"), TEXT("For a toolset tool named Toolset.Tool, pass toolset_name=Toolset and tool_name=Tool. For a top-level tool, use its complete name and omit toolset_name. Use describe_toolsets for tool names and describe_tools for input schemas."));
+	ToolNameProp->SetStringField(TEXT("description"), TEXT("For a toolset tool named Toolset.Tool, pass toolset_name=Toolset and tool_name=Tool or tool_name=Toolset.Tool. For a top-level tool, use its complete name and omit toolset_name. Use describe_toolsets for tool names and describe_tools for input schemas."));
 	Properties->SetObjectField(TEXT("tool_name"), ToolNameProp);
 
 	TSharedPtr<FJsonObject> ArgumentsProp = MakeShared<FJsonObject>();
@@ -280,6 +280,15 @@ void FCallTool::DispatchToolAsync(const FModelContextProtocolToolRequestId& Requ
 
 	FString ToolsetName;
 	Params->TryGetStringField(TEXT("toolset_name"), ToolsetName);
+	if (!ToolsetName.IsEmpty())
+	{
+		ToolName.RemoveFromStart(ToolsetName + TEXT("."), ESearchCase::IgnoreCase);
+		if (ToolName.IsEmpty() || ToolName.Contains(TEXT(".")))
+		{
+			OnComplete(UE::ModelContextProtocol::MakeErrorResult(TEXT("Expected non-empty unqualified tool name after toolset prefix removal")));
+			return;
+		}
+	}
 
 	if (Params->HasField(TEXT("arguments")) && !Params->HasTypedField<EJson::Object>(TEXT("arguments")))
 	{

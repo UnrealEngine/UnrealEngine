@@ -87,6 +87,7 @@ namespace UE::ModelContextProtocol::Private
 		// Tool-search-mode meta-tools never appear in eager-mode GetTools() but must be in the mapping so analytics records from tool-search sessions can be decoded.
 		OutNames.Add(UE::ModelContextProtocol::ListToolsetsName);
 		OutNames.Add(UE::ModelContextProtocol::DescribeToolsetsName);
+		OutNames.Add(UE::ModelContextProtocol::DescribeToolsName);
 		OutNames.Add(UE::ModelContextProtocol::CallToolName);
 	}
 
