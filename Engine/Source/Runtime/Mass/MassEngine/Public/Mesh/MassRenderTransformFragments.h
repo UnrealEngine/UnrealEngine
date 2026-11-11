@@ -8,8 +8,18 @@
 #include "Math/Quat.h"
 #include "Math/Transform.h"
 #include "Math/Vector.h"
+#include "UObject/NameTypes.h"
 
 #include "MassRenderTransformFragments.generated.h"
+
+namespace UE::Mass::Signals
+{
+	/**
+	 * The render-only pose (FMassRenderTransformOverrideFragment) changed while the simulated transform did not.
+	 * Only render states consume it, so navigation and audio never re-read an unchanged simulated pose.
+	 */
+	inline const FName RenderTransformChanged = FName(TEXT("RenderTransformChanged"));
+} // UE::Mass::Signals
 
 /**
  * Render-only pose a render state draws in place of FTransformFragment, for client-side smoothing or presentation.

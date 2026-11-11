@@ -5,7 +5,6 @@
 #include "ExecutionManager.h"
 #include "EntityMassHelper.h"
 #include "MeshEntityComponent.h"
-#include "MassEngineTypes.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "ObjectCacheEventSink.h"
 #include "SceneInterface.h"

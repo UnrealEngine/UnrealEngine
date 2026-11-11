@@ -10,6 +10,7 @@
 #include "Mass/CommandBuffer.h"
 #include "Mass/EntityFragments.h"
 #include "Mass/ExecutionContext.h"
+#include "MassEndOfFrameSubsystem.h"
 #include "MassEngineTypes.h"
 #include "MassSignalSubsystem.h"
 #include "Mesh/MassEngineMeshUtils.h"

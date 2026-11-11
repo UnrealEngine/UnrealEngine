@@ -26,6 +26,12 @@ struct FMassEntityManager;
 struct FMassRenderStateHelper;
 struct FMassUpdateRenderStateContext;
 
+namespace UE::Mass::Signals
+{
+	/** The entity-wide primitive rebuild sweep, raised by FMassPrimitiveRenderStateHelper::InvalidateRenderState. */
+	inline const FName RenderStateDirty = FName(TEXT("RenderStateDirty"));
+} // UE::Mass::Signals
+
 enum class EMassSceneProxyCreationError
 {
 	None,

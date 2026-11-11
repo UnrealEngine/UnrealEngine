@@ -10,7 +10,6 @@
 #include "Mass/EntityManager.h"
 #include "Mass/EntityView.h"
 #include "Mass/TestableEnsures.h"
-#include "MassEngineTypes.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "MeshEntityComponent.h"
 #include "SceneGraphMassCVarNames.h"

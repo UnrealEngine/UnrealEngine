@@ -5,12 +5,18 @@
 #include "Engine/EngineTypes.h"
 #include "Mass/EntityElementTypes.h"
 #include "Mass/ExternalSubsystemTraits.h"
+#include "UObject/NameTypes.h"
 #include "UObject/WeakInterfacePtr.h"
 #include "MassEnginePhysicsFragments.generated.h"
 
 class FChaosUserDefinedEntity;
 class IPhysicsBodyInstanceOwner;
 struct FBodyInstance;
+
+namespace UE::Mass::Signals
+{
+	inline const FName CollisionSettingsChanged = FName(TEXT("CollisionSettingsChanged"));
+} // UE::Mass::Signals
 
 #define UE_API MASSENGINE_API
 

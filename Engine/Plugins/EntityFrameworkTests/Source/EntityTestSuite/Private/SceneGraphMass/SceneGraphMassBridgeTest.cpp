@@ -10,7 +10,6 @@
 #include "Mass/EntityView.h"
 #include "Mass/TestableEnsures.h"
 #include "MassCommonFragments.h"
-#include "MassEngineTypes.h"
 #include "MassSignalSubsystem.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "MeshEntityComponent.h"

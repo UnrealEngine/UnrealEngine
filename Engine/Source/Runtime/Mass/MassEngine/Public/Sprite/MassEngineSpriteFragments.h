@@ -20,6 +20,17 @@ namespace UE::MassEngine::Sprite
 	constexpr float DefaultScreenSize = 0.0025f;
 }
 
+#if WITH_EDITOR
+namespace UE::Mass::Signals
+{
+	/**
+	 * The editor sprite's visualization state changed in a way that only applies when the render state is created (hidden in editor).
+	 * Only the sprite kind handles it, so a sprite rebuild never reaches a mesh on the same entity the way RenderStateDirty does.
+	 */
+	inline const FName EditorSpriteVisualizationChanged = FName(TEXT("EditorSpriteVisualizationChanged"));
+} // UE::Mass::Signals
+#endif // WITH_EDITOR
+
 /**
  * The editor icon an entity draws so it can be picked in a viewport, for entities that render no primitive of their own.
  *

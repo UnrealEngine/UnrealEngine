@@ -8,6 +8,7 @@
 #include "MassEngineTypes.h"
 #include "Mass/ExecutionContext.h"
 #include "MassDestroyRenderStateContext.h"
+#include "MassEndOfFrameSubsystem.h"
 #include "MassEngineSceneUtils.h"
 #include "MassSignalSubsystem.h"
 #include "Materials/Material.h"

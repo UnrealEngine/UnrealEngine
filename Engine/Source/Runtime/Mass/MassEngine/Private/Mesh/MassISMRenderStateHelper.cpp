@@ -5,7 +5,6 @@
 #include "InstancedStaticMeshComponentHelper.h"
 #include "Mass/EntityFragments.h"
 #include "Mass/EntityManager.h"
-#include "MassEngineTypes.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "Mesh/MassEngineMeshUtils.h"
 #include "NaniteSceneProxy.h"

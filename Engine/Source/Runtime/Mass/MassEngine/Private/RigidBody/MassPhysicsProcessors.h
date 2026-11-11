@@ -6,10 +6,18 @@
 #include "Mass/ObserverProcessor.h"
 #include "Mass/Processor.h"
 #include "MassSignalProcessorBase.h"
+#include "UObject/NameTypes.h"
 #include "MassPhysicsProcessors.generated.h"
 
 struct FMassEntityManager;
 struct FMassExecutionContext;
+
+namespace UE::Mass::ProcessorGroupNames
+{
+	inline const FName SetupBatchedInitializations = FName(TEXT("SetupBatchedInitializations"));
+
+	inline const FName ProcessBatchedInitializations = FName(TEXT("ProcessBatchedInitializations"));
+} // UE::Mass::ProcessorGroupNames
 
 /**
  * Processor responsible for batching individual BodyInstance owner into a single initialization request.

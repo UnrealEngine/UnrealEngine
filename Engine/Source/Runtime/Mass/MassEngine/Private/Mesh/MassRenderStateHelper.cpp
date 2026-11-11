@@ -4,10 +4,13 @@
 
 #include "Decal/MassEngineDecalFragments.h"
 #include "Engine/World.h"
+#include "Light/MassEngineLightFragments.h"
 #include "Mass/CommandBuffer.h"
 #include "Mass/EntityManager.h"
 #include "MassEngineTypes.h"
 #include "Mesh/MassEngineMeshFragments.h"
+#include "Mesh/MassRenderTransformFragments.h"
+#include "Sprite/MassEngineSpriteFragments.h"
 
 // ----------------------------------------------------------------------//
 // FMassRenderStateFragmentBase

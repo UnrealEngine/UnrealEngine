@@ -10,6 +10,7 @@
 #include "Mass/EntityLinkFragments.h"
 #include "Mass/ExternalSubsystemTraits.h"
 #include "SceneTypes.h"
+#include "UObject/NameTypes.h"
 #include "VT/RuntimeVirtualTextureEnum.h"
 
 #include "MassEngineMeshFragments.generated.h"
@@ -19,6 +20,19 @@ struct FInstancedStaticMeshSceneProxyDesc;
 struct FMassRenderStateHelper;
 struct FStaticMeshSceneProxyDesc;
 struct FTransformFragment;
+
+namespace UE::Mass::Signals
+{
+	inline const FName MeshChanged = FName(TEXT("MeshChanged"));
+
+	inline const FName MeshVisualPropertyChanged = FName(TEXT("MeshVisualPropertyChanged"));
+
+#if WITH_EDITOR
+	inline const FName SelectionChanged = FName(TEXT("SelectionChanged"));
+
+	inline const FName LevelEditingStateChanged = FName(TEXT("LevelEditingStateChanged"));
+#endif // WITH_EDITOR
+} // UE::Mass::Signals
 
 #define UE_API MASSENGINE_API
 

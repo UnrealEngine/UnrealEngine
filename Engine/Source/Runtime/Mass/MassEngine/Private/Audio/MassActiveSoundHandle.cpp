@@ -10,7 +10,6 @@
 #include "Engine/World.h"
 #include "IAudioParameterTransmitter.h"
 #include "Mass/EntityManager.h"
-#include "MassEngineTypes.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"

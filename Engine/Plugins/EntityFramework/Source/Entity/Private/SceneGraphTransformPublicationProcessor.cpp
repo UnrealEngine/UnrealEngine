@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "EntityMassHelper.h"
 #include "Mass/ExecutionContext.h"
+#include "MassEndOfFrameSubsystem.h"
 #include "MassEngineTypes.h"
 #include "SceneGraphMassSubsystem.h"
 

@@ -8,6 +8,7 @@
 #include "Mass/ObserverProcessor.h"
 #include "MassCreateRenderStateContext.h"
 #include "MassDestroyRenderStateContext.h"
+#include "MassEndOfFrameSubsystem.h"
 #include "MassEngineSceneUtils.h"
 #include "MassEngineTypes.h"
 #include "MassRenderStateBindings.h"

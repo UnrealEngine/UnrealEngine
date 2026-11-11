@@ -6,6 +6,7 @@
 #include "Engine/EngineTypes.h"
 #include "Math/Color.h"
 #include "Mass/EntityElementTypes.h"
+#include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"
 
 #include "MassEngineLightFragments.generated.h"
@@ -13,6 +14,22 @@
 class UMaterialInterface;
 class UTexture;
 class UTextureLightProfile;
+
+namespace UE::Mass::Signals
+{
+	/**
+	 * A light property changed that only applies when the render state is created, so it is destroyed and rebuilt.
+	 * The light equivalent of ULightComponent::MarkRenderStateDirty.
+	 */
+	inline const FName LightRenderStateInvalidated = FName(TEXT("LightRenderStateInvalidated"));
+
+	/**
+	 * A light property changed that updates the render state in place: color, intensity, temperature, indirect lighting scale, volumetric scattering.
+	 * The light equivalent of the dynamic data changes ULightComponent applies through UpdateColorAndBrightness.
+	 * The consumer still rebuilds when the change flips whether the light renders at all or touches the specular or diffuse scale.
+	 */
+	inline const FName LightDynamicPropertyChanged = FName(TEXT("LightDynamicPropertyChanged"));
+} // UE::Mass::Signals
 
 /**
  * The local light types Mass can drive; ELightComponentType also covers directional and sky lights, which are single-instance scene features.

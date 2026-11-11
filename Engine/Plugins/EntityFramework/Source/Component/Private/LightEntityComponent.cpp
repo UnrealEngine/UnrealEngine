@@ -22,7 +22,6 @@
 #include "Light/MassEngineLightFragments.h"
 #include "LightProxyActor.h"
 #include "Logging/MessageLog.h"
-#include "MassEngineTypes.h"
 #include "Materials/MaterialInterface.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "Misc/NotNull.h"

@@ -10,7 +10,6 @@
 #include "Mass/EntityManager.h"
 #include "MassCreateRenderStateContext.h"
 #include "MassDestroyRenderStateContext.h"
-#include "MassEngineTypes.h"
 #include "MassSignalSubsystem.h"
 #include "MassUpdateRenderStateContext.h"
 #include "Materials/MaterialRenderProxyDependencies.h"

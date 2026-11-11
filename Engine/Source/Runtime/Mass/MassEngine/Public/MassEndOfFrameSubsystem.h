@@ -7,11 +7,29 @@
 #include "Mass/ProcessingQueue.h"
 #include "Mass/ProcessingTypes.h"
 #include "MassSubsystemBase.h"
+#include "UObject/NameTypes.h"
 
 #include "MassEndOfFrameSubsystem.generated.h"
 
 struct FMassEntityManager;
 struct FPropertyChangedEvent;
+
+/**
+ * The two stages of the Mass end-of-frame pass, declared by the render-state processors through UMassProcessor::ProcessingPhaseName.
+ * UMassEndOfFrameSubsystem runs them from the world's end-of-frame point, so presentation is current for every drawn frame.
+ * Two stages because the Setup stage defers the derived render-state fragments through the command buffer, which is flushed at the end of each stage.
+ * The create and update passes consume them in the Apply stage.
+ * The names are stages, not processing phases.
+ * A stage is skipped unless one of its processors has work (UMassProcessor::HasPendingWork), and runs whole when one has.
+ */
+namespace UE::MassEngine::EndOfFrameStageNames
+{
+	/** Render-state setup and ISM instantiation: the passes that add the derived render-state fragments. */
+	inline const FName Setup = FName(TEXT("MassEndOfFrameSetup"));
+
+	/** Render-state creation, signal-driven updates, transform application and ISM instance updates: the passes that reach the scene. */
+	inline const FName Apply = FName(TEXT("MassEndOfFrameApply"));
+} // UE::MassEngine::EndOfFrameStageNames
 
 /**
  * Runs the world's Mass end-of-frame pass.
