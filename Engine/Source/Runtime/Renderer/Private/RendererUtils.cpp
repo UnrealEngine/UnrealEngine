@@ -7,7 +7,7 @@
 #include "RHIDefinitions.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Rendering/NaniteStreamingManager.h"
-#include "VisualizeTexture.h"
+#include "Visualization/VisualizeTexture.h"
 #include "SystemTextures.h"
 #include "UnifiedBuffer.h"
 #include "ComponentRecreateRenderStateContext.h"

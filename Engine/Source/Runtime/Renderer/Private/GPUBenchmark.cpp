@@ -22,7 +22,7 @@
 #include "GPUProfiler.h"
 #include "PipelineStateCache.h"
 #include "LongGPUTask.h"
-#include "VisualizeTexture.h"
+#include "Visualization/VisualizeTexture.h"
 #include "CommonRenderResources.h"
 #include "SceneView.h"
 #include "RHIResourceUtils.h"

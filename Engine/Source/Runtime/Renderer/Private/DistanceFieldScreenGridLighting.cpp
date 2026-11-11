@@ -28,7 +28,7 @@
 #include "GlobalDistanceField.h"
 #include "PipelineStateCache.h"
 #include "ClearQuad.h"
-#include "VisualizeTexture.h"
+#include "Visualization/VisualizeTexture.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "SceneViewState.h"
 

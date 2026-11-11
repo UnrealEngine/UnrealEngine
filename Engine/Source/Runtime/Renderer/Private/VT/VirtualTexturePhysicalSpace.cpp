@@ -7,7 +7,7 @@
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "RenderTargetPool.h"
-#include "VisualizeTexture.h"
+#include "Visualization/VisualizeTexture.h"
 #include "VT/VirtualTexturePoolConfig.h"
 #include "VT/VirtualTextureScalability.h"
 #include "VT/VirtualTextureSystem.h"

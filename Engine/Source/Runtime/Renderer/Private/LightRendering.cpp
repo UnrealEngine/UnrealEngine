@@ -14,7 +14,7 @@
 #include "ClearQuad.h"
 #include "Engine/SubsurfaceProfile.h"
 #include "ShowFlags.h"
-#include "VisualizeTexture.h"
+#include "Visualization/VisualizeTexture.h"
 #include "RayTracing/RaytracingOptions.h"
 #include "SceneTextureParameters.h"
 #include "HairStrands/HairStrandsRendering.h"

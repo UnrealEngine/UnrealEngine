@@ -6,7 +6,7 @@
 #include "SpriteIndexBuffer.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "RenderTargetPool.h"
-#include "VisualizeTexture.h"
+#include "Visualization/VisualizeTexture.h"
 #include "CommonRenderResources.h"
 #include "GlobalShader.h"
 #include "GlobalRenderResources.h"

@@ -29,5 +29,5 @@ struct FVirtualShadowMapArray::FVisualizationEndpoint
  */
 namespace UE::Renderer::VirtualShadowMap::ViewModes
 {
-	TUniquePtr<UE::Renderer::ViewModes::IRenderTargetViewModeCompositor> CreateRenderTargetViewModeCompositor();
+	TUniquePtr<UE::Renderer::ViewModes::IRenderTargetViewModeCompositor> CreateRenderTargetCompositor();
 }

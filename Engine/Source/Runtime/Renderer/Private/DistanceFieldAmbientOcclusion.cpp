@@ -13,7 +13,7 @@
 #include "FXSystem.h"
 #include "LogRenderer.h"
 #include "PipelineStateCache.h"
-#include "VisualizeTexture.h"
+#include "Visualization/VisualizeTexture.h"
 #include "RayTracing/RaytracingOptions.h"
 #include "Lumen/Lumen.h"
 #include "ScenePrivate.h"

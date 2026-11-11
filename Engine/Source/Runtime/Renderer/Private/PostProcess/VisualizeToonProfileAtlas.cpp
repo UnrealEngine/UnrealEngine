@@ -4,7 +4,7 @@
 #include "ScreenPass.h"
 #include "PixelShaderUtils.h"
 #include "UnrealEngine.h"
-#include "VisualizeTexture.h"
+#include "Visualization/VisualizeTexture.h"
 #include "SceneRendering.h"
 #include "Engine/ToonProfile.h"
 

@@ -17,7 +17,7 @@
 #include "PlanarReflectionSceneProxy.h"
 #include "PipelineStateCache.h"
 #include "ShaderParameterStruct.h"
-#include "VisualizeTexture.h"
+#include "Visualization/VisualizeTexture.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RenderCore.h"
 #include "Misc/Compression.h"

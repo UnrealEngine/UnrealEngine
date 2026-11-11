@@ -69,7 +69,7 @@ namespace UE::Renderer::VisualizeTexture
 	/** Handles the VisualizeTexture / Vis console command. Game thread. */
 	void ParseCommands(const TCHAR* Cmd, FOutputDevice& Ar);
 
-	TUniquePtr<ViewModes::IRenderTargetViewModeCompositor> CreateRenderTargetViewModeCompositor();
+	TUniquePtr<ViewModes::IRenderTargetViewModeCompositor> CreateRenderTargetCompositor();
 
 	/** Whether the view family's textures are being visualized. Rendering thread. */
 	bool IsVisualizedViewFamily(const FSceneViewFamily& ViewFamily);

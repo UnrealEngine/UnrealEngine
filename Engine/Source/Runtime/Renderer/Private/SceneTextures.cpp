@@ -21,7 +21,7 @@
 #include "PostProcess/PostProcessAmbientOcclusionMobile.h"
 #include "IHeadMountedDisplayModule.h"
 #include "Substrate/Substrate.h"
-#include "VisualizeTexture.h"
+#include "Visualization/VisualizeTexture.h"
 #include "PostProcess/PostProcessSubsurface.h"
 #include "DBufferTextures.h"
 

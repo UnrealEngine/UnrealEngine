@@ -586,7 +586,7 @@ private:
 	void OfferVisualizations(TConstArrayView<FViewInfo> Views);
 
 	// Draws the requested visualizations and responds with them.
-	void RespondToVisualizationRequests(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views);
+	void RespondToEndpointRequests(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views);
 
 	void AppendPhysicalPageList(FRDGBuilder& GraphBuilder, bool bEmptyToAvailable);
 

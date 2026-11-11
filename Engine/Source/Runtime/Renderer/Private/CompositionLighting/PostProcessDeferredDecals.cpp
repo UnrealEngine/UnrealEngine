@@ -14,7 +14,7 @@
 #include "SceneProxies/DeferredDecalProxy.h"
 #include "SystemTextures.h"
 #include "VelocityRendering.h"
-#include "VisualizeTexture.h"
+#include "Visualization/VisualizeTexture.h"
 #include "RenderCore.h"
 #include "VariableRateShadingImageManager.h"
 #include "PSOPrecacheValidation.h"

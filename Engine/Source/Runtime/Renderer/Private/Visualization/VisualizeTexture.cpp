@@ -794,7 +794,7 @@ namespace UE::Renderer::VisualizeTexture
 				return true;
 			}
 
-			virtual void Compose(FRDGBuilder& GraphBuilder, const FSceneRenderer& Renderer, int32 ViewIndex, const FScreenPassRenderTarget& Output) const override
+			virtual void Compose(FRDGBuilder& GraphBuilder, const FSceneRenderer& Renderer, int32 ViewIndex, const FScreenPassRenderTarget& Output, EDisplayColorEncoding OutputEncoding) const override
 			{
 				if (!ViewRequests.IsValidIndex(ViewIndex))
 				{
@@ -1067,7 +1067,7 @@ namespace UE::Renderer::VisualizeTexture
 #endif
 	}
 
-	TUniquePtr<IRenderTargetViewModeCompositor> CreateRenderTargetViewModeCompositor()
+	TUniquePtr<IRenderTargetViewModeCompositor> CreateRenderTargetCompositor()
 	{
 #if SUPPORTS_VISUALIZE_TEXTURE
 		return MakeUnique<FVisualizeTextureViewModeCompositor>();

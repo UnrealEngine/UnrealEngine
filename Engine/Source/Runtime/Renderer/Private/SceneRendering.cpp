@@ -6,7 +6,7 @@
 
 #include "SceneRendering.h"
 #include "RenderBroker.h"
-#include "RenderTargetViewModeCompositor.h"
+#include "Visualization/RenderTargetViewModeCompositor.h"
 #include "RDGEndpointProvider.h"
 #include "CoreMinimal.h"
 #include "AmbientLightingVolumeRendering.h"

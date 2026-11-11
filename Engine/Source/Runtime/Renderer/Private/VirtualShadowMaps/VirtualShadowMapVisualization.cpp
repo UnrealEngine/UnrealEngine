@@ -14,7 +14,7 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RenderingVisualizationUtils.h"
-#include "RenderTargetViewModeCompositor.h"
+#include "Visualization/RenderTargetViewModeCompositor.h"
 #include "SceneRendering.h"
 #include "ShaderPrintParameters.h"
 #include "SystemTextures.h"
@@ -42,19 +42,6 @@ static TAutoConsoleVariable<int32> CVarVisualizeLayout(
 	TEXT("  2: Split screen"),
 	ECVF_RenderThreadSafe
 );
-
-class FDesaturatePS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FDesaturatePS);
-	SHADER_USE_PARAMETER_STRUCT(FDesaturatePS, FGlobalShader);
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
-		RENDER_TARGET_BINDING_SLOTS()
-	END_SHADER_PARAMETER_STRUCT()
-};
-IMPLEMENT_GLOBAL_SHADER(FDesaturatePS, "/Engine/Private/VirtualShadowMaps/Desaturate.usf", "DesaturatePS", SF_Pixel);
 
 /** Draws the Shadow.Virtual.Stats buffer with ShaderPrint. */
 class FVirtualSmPrintStatsCS : public FVirtualShadowMapPageManagementShader
@@ -87,7 +74,7 @@ IMPLEMENT_GLOBAL_SHADER(FVirtualSmPrintStatsCS, "/Engine/Private/VirtualShadowMa
 
 namespace UE::Renderer::VirtualShadowMap::ViewModes
 {
-	using UE::Renderer::ViewModes::IRenderTargetViewModeCompositor;
+	using namespace UE::Renderer::ViewModes;
 
 	namespace
 	{
@@ -123,66 +110,6 @@ namespace UE::Renderer::VirtualShadowMap::ViewModes
 		{
 			const FVirtualShadowMapVisualizationData& VisualizationData = GetVirtualShadowMapVisualizationData();
 			return VisualizationData.GetModeDisplayName(VisualizationData.GetModeName(ModeID)).ToString();
-		}
-
-		void AddDesaturatePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& Input, const FScreenPassRenderTarget& Output)
-		{
-			TShaderMapRef<FScreenPassVS> VertexShader(View.ShaderMap);
-			TShaderMapRef<FDesaturatePS> PixelShader(View.ShaderMap);
-
-			FDesaturatePS::FParameters* Parameters = GraphBuilder.AllocParameters<FDesaturatePS::FParameters>();
-			Parameters->InputTexture = Input.Texture;
-			Parameters->InputSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-			Parameters->RenderTargets[0] = Output.GetRenderTargetBinding();
-			AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("Desaturate"), View, FScreenPassTextureViewport(Output), FScreenPassTextureViewport(Input), VertexShader, PixelShader, Parameters);
-		}
-
-		/**
-		 * Adds a request for a view to the renderer's broker, without a response pool: only answered in the render's graph.
-		 * Scale applies to the primary output.
-		 */
-		TSharedRef<const Requests::FRequest> AddViewRequest(FSceneRenderer& Renderer, int32 ViewIndex, FName Endpoint, float Scale = 1.0f)
-		{
-			TSharedRef<Requests::FRequest> Request = MakeShared<Requests::FRequest>();
-			Request->Endpoint = Endpoint;
-			Request->Context = Renderer.ViewFamily.RenderContext;
-			Request->ViewIndex = ViewIndex;
-			Request->AcceptedAccess = ERenderEndpointAccess::Internal;
-			if (Scale != 1.0f)
-			{
-				Request->OutputTransforms.Add(NAME_None, Requests::FOutputTransform{ .MaxScale = Scale });
-			}
-			Request->CreateDefaultResponsePool(0);
-			Renderer.RenderBroker->AddRequest(Request);
-			return Request;
-		}
-
-		/**
-		 * The pending response to a request, or null if there's no request, or it wasn't answered or failed.
-		 * Limited counts as failed: its outputs follow another request's output transform, which may crop or scale them.
-		 */
-		const Requests::FPendingResponse* GetResponse(const FSceneRenderer& Renderer, const TSharedPtr<const Requests::FRequest>& Request)
-		{
-			if (!Request)
-			{
-				return nullptr;
-			}
-
-			const Requests::FPendingResponse* Response = Renderer.RenderBroker->GetPendingResponse(*Request);
-			const bool bIsServed = Response && !Requests::IsError(Response->ResultCode) && Response->ResultCode != Requests::EResultCode::Limited;
-			return bIsServed ? Response : nullptr;
-		}
-
-		/** The texture of a response with a single texture output, or an invalid texture. */
-		FScreenPassTexture GetTexture(const Requests::FPendingResponse* Response)
-		{
-			if (!Response || Response->Textures.IsEmpty())
-			{
-				return FScreenPassTexture();
-			}
-
-			const Requests::FPendingResponseTexture& Texture = Response->Textures[0];
-			return FScreenPassTexture(Texture.Texture, Texture.Transform.Viewport);
 		}
 
 		struct FVisualizationTexture
@@ -487,10 +414,10 @@ namespace UE::Renderer::VirtualShadowMap::ViewModes
 						Requested.Visualizations.Add({ Requested.ModeID, AddViewRequest(Renderer, ViewIndex, Endpoint->Offer.EndpointName) });
 					}
 
-					// The scene color tells the encoding of the image to composite onto, and with the authoring overlay, layers the single visualizations.
-					Requested.SceneColor = AddViewRequest(Renderer, ViewIndex, PostProcess::Endpoints::SceneColor);
+					// The single visualizations are layered between the desaturated scene color and the authoring overlay.
 					if (Requested.ModeID != VIRTUAL_SHADOW_MAP_VISUALIZE_OVERVIEW)
 					{
+						Requested.SceneColor = AddViewRequest(Renderer, ViewIndex, PostProcess::Endpoints::SceneColor);
 						Requested.AuthoringOverlay = AddViewRequest(Renderer, ViewIndex, PostProcess::Endpoints::AuthoringOverlay);
 					}
 					bHasRequests = true;
@@ -501,7 +428,7 @@ namespace UE::Renderer::VirtualShadowMap::ViewModes
 #endif
 			}
 
-			virtual void Compose(FRDGBuilder& GraphBuilder, const FSceneRenderer& Renderer, int32 ViewIndex, const FScreenPassRenderTarget& Output) const override
+			virtual void Compose(FRDGBuilder& GraphBuilder, const FSceneRenderer& Renderer, int32 ViewIndex, const FScreenPassRenderTarget& Output, EDisplayColorEncoding OutputEncoding) const override
 			{
 #if VSM_ENABLE_VISUALIZATION
 				const FViewInfo& View = Renderer.Views[ViewIndex];
@@ -509,11 +436,6 @@ namespace UE::Renderer::VirtualShadowMap::ViewModes
 
 				if (Requested.ModeID != INDEX_NONE)
 				{
-					// Scene color is encoded like the image it ends up in.
-					const Requests::FPendingResponse* SceneColorResponse = GetResponse(Renderer, Requested.SceneColor);
-					const FSceneColorResponseData* SceneColorData = SceneColorResponse ? SceneColorResponse->Data.GetPtr<FSceneColorResponseData>() : nullptr;
-					const EDisplayColorEncoding OutputEncoding = SceneColorData ? SceneColorData->Encoding : EDisplayColorEncoding::OutputDevice;
-
 					if (Requested.ModeID == VIRTUAL_SHADOW_MAP_VISUALIZE_OVERVIEW)
 					{
 						TArray<FVisualizationTexture, TInlineAllocator<8>> Tiles;
@@ -536,7 +458,7 @@ namespace UE::Renderer::VirtualShadowMap::ViewModes
 							OutputEncoding,
 							Requested.ModeID,
 							GetResponse(Renderer, Requested.Visualizations[0].Request),
-							GetTexture(SceneColorResponse),
+							GetTexture(GetResponse(Renderer, Requested.SceneColor)),
 							GetTexture(GetResponse(Renderer, Requested.AuthoringOverlay)));
 					}
 				}
@@ -572,7 +494,7 @@ namespace UE::Renderer::VirtualShadowMap::ViewModes
 		};
 	}
 
-	TUniquePtr<IRenderTargetViewModeCompositor> CreateRenderTargetViewModeCompositor()
+	TUniquePtr<IRenderTargetViewModeCompositor> CreateRenderTargetCompositor()
 	{
 		return MakeUnique<FVirtualShadowMapViewModeCompositor>();
 	}

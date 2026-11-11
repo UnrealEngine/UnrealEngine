@@ -24,7 +24,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #endif
-#include "VisualizeTexture.h"
+#include "Visualization/VisualizeTexture.h"
 #include "MeshPassProcessor.inl"
 #include "DebugProbeRendering.h"
 #include "LogRenderer.h"

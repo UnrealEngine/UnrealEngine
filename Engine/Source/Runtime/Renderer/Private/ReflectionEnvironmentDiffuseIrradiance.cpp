@@ -16,7 +16,7 @@
 #include "PostProcess/SceneFilterRendering.h"
 #include "ScreenRendering.h"
 #include "PipelineStateCache.h"
-#include "VisualizeTexture.h"
+#include "Visualization/VisualizeTexture.h"
 #include "CommonRenderResources.h"
 #include "PixelShaderUtils.h"
 #include "GenerateMips.h"

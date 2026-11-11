@@ -47,7 +47,7 @@
 #include "VolumeRendering.h"
 #include "VolumeLighting.h"
 #include "PipelineStateCache.h"
-#include "VisualizeTexture.h"
+#include "Visualization/VisualizeTexture.h"
 #include "MeshPassProcessor.inl"
 #include "SkyAtmosphereRendering.h"
 #include "VolumetricCloudRendering.h"

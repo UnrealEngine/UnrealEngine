@@ -16,7 +16,7 @@
 #include "SceneView.h"
 #include "RenderTargetPool.h"
 #include "PostProcess/SceneRenderTargets.h"
-#include "VisualizeTexture.h"
+#include "Visualization/VisualizeTexture.h"
 #include "SceneCore.h"
 #include "SceneHitProxyRendering.h"
 #include "SceneRendering.h"

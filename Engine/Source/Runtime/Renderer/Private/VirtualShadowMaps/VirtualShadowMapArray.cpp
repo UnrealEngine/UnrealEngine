@@ -4019,7 +4019,7 @@ void FVirtualShadowMapArray::OfferVisualizations(TConstArrayView<FViewInfo> View
 #endif // VSM_ENABLE_VISUALIZATION
 }
 
-void FVirtualShadowMapArray::RespondToVisualizationRequests(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views)
+void FVirtualShadowMapArray::RespondToEndpointRequests(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views)
 {
 #if VSM_ENABLE_VISUALIZATION
 	using namespace UE::Renderer::Requests;
@@ -4152,7 +4152,7 @@ void FVirtualShadowMapArray::RenderDebugInfo(FRDGBuilder& GraphBuilder, TArrayVi
 		}
 	}
 
-	RespondToVisualizationRequests(GraphBuilder, Views);
+	RespondToEndpointRequests(GraphBuilder, Views);
 #endif // VSM_ENABLE_VISUALIZATION
 }
 
@@ -4215,7 +4215,7 @@ void FVirtualShadowMapArray::LogStats(FRDGBuilder& GraphBuilder, const FViewInfo
 	
 	if (bGenerateStats)
 	{
-		// For the Shadow.Virtual.Stats endpoint, see RespondToVisualizationRequests, and for the accumulated stats.
+		// For the Shadow.Virtual.Stats endpoint, see RespondToEndpointRequests, and for the accumulated stats.
 		PassParameters->bPackStats = bStatsRequested || CacheManager->IsAccumulatingStats();
 
 #if !UE_BUILD_SHIPPING

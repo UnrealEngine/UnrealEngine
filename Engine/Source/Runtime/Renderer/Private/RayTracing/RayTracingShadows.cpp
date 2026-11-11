@@ -16,7 +16,7 @@
 #include "RenderTargetPool.h"
 #include "RHIResources.h"
 #include "UniformBuffer.h"
-#include "VisualizeTexture.h"
+#include "Visualization/VisualizeTexture.h"
 #include "RayGenShaderUtils.h"
 #include "RaytracingOptions.h"
 #include "BuiltInRayTracingShaders.h"

@@ -93,7 +93,7 @@
 #include "TextureResource.h"
 #include "UObject/UObjectHash.h"
 #include "UnrealClient.h"
-#include "VisualizeTexture.h"
+#include "Visualization/VisualizeTexture.h"
 
 /** Near plane to use when capturing the scene. */
 float GReflectionCaptureNearPlane = 5;

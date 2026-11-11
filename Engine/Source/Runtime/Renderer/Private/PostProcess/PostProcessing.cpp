@@ -142,7 +142,8 @@
 #include "UnrealClient.h"
 #include "UnrealEngine.h"
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
-#include "VisualizeTexture.h"
+#include "Visualization/RenderTargetViewModeCompositor.h"
+#include "Visualization/VisualizeTexture.h"
 #include "VT/VirtualTextureFeedbackResource.h"
 #include "VT/VirtualTextureVisualizationData.h"
 #include "SceneViewState.h"
@@ -2115,6 +2116,7 @@ void AddPostProcessingPasses(
 	const EDisplayColorEncoding SceneColorEncoding = PassSequence.IsEnabled(EPass::Tonemap) && bPostProcessingEnabled && !DoShowFlagsForceTonemapperGammaOnly(*View.Family)
 		? EDisplayColorEncoding::OutputDevice
 		: EDisplayColorEncoding::DisplayGamma;
+	UE::Renderer::ViewModes::SetOutputEncoding(View, SceneColorEncoding);
 	RespondToSceneColorRequest(GraphBuilder, View, SceneColor, SceneColorEncoding);
 
 #if UE_ENABLE_DEBUG_DRAWING
@@ -2703,6 +2705,7 @@ void AddDebugViewPostProcessingPasses(
 	}
 
 	// Debug view modes only use the gamma-only tonemapper, if any.
+	UE::Renderer::ViewModes::SetOutputEncoding(View, EDisplayColorEncoding::DisplayGamma);
 	RespondToSceneColorRequest(GraphBuilder, View, SceneColor, EDisplayColorEncoding::DisplayGamma);
 
 #if UE_ENABLE_DEBUG_DRAWING
@@ -3913,6 +3916,22 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 	}
 #endif
 
+	EDisplayColorEncoding SceneColorEncoding;
+	if (PassSequence.IsEnabled(EPass::Tonemap))
+	{
+		SceneColorEncoding = !IsMobileHDR() || DoShowFlagsForceTonemapperGammaOnly(*View.Family)
+			? EDisplayColorEncoding::DisplayGamma
+			: EDisplayColorEncoding::OutputDevice;
+	}
+	else
+	{
+		// The tonemapper is skipped when the scene color and view family textures are sRGB (IsMobileColorsRGB()).
+		SceneColorEncoding = EnumHasAnyFlags(SceneColor.Texture->Desc.Flags, TexCreate_SRGB)
+			? EDisplayColorEncoding::Linear
+			: EDisplayColorEncoding::DisplayGamma;
+	}
+	UE::Renderer::ViewModes::SetOutputEncoding(View, SceneColorEncoding);
+
 #if UE_ENABLE_DEBUG_DRAWING
 	if (PassSequence.IsEnabled(EPass::AuthoringOverlay))
 	{
@@ -3924,19 +3943,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 		PassInputs.Layers = AuthoringOverlayLayers;
 		PassInputs.SceneColor = SceneColor;
 		PassInputs.SceneDepth = SceneDepth;
-		if (PassSequence.IsEnabled(EPass::Tonemap))
-		{
-			PassInputs.SceneColorEncoding = !IsMobileHDR() || DoShowFlagsForceTonemapperGammaOnly(*View.Family)
-				? EDisplayColorEncoding::DisplayGamma
-				: EDisplayColorEncoding::OutputDevice;
-		}
-		else
-		{
-			// The tonemapper is skipped when the scene color and view family textures are sRGB (IsMobileColorsRGB()).
-			PassInputs.SceneColorEncoding = EnumHasAnyFlags(SceneColor.Texture->Desc.Flags, TexCreate_SRGB)
-				? EDisplayColorEncoding::Linear
-				: EDisplayColorEncoding::DisplayGamma;
-		}
+		PassInputs.SceneColorEncoding = SceneColorEncoding;
 		PassInputs.SceneTextures = GetSceneTextureShaderParameters(Inputs.SceneTextures);
 		// TODO: Nanite - pipe through results for selection outlines
 		PassInputs.ShadingPath = EShadingPath::Mobile;

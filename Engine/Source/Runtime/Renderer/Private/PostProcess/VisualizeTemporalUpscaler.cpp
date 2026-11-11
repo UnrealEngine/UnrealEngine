@@ -8,7 +8,7 @@
 #include "PostProcess/PostProcessMotionBlur.h"
 #include "PostProcess/PostProcessVisualizeBuffer.h"
 #include "PostProcess/VisualizeMotionVectors.h"
-#include "VisualizeTexture.h"
+#include "Visualization/VisualizeTexture.h"
 
 
 FScreenPassTexture AddVisualizeTemporalUpscalerPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FVisualizeTemporalUpscalerInputs& Inputs)
