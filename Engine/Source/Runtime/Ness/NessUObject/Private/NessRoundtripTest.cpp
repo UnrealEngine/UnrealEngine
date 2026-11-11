@@ -1102,8 +1102,8 @@ public:
 private:
 	friend  FScopedLoadHooks;
 
-	static constexpr uint32 BaseNumber = 8848;
-	static constexpr uint32 NessNumber = 8849;
+	static constexpr uint32 BaseNumber = 8848'00;
+	static constexpr uint32 NessNumber = 8849'00;
 
 	TArray<UPackage*> LoadPackages(const TCHAR* Kind);
 	void ClearLoadedNessPackages();
