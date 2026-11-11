@@ -147,6 +147,29 @@ function onMismatch(m) {
   notice(text);
   toast(text);
 }
+// A stop card that means the game cannot run here (fail() with a stop: the browser, GPU, device or site; its 'ue-error' carries
+// the stop) ends this page's downloads (UE-411931: after the unsupported-GPU card the data cache went on loading and storing
+// the whole game). The page's own early module request is aborted (with or without the data cache), the page posts no
+// prefetch, tier or late release and starts no early module compile from then on, and the data cache is told ('stop': a load
+// it already runs for the page goes on, as before); a page whose
+// GPU check fails shows the card at once (it waited for the display rate, the command line and the shell while the prefetch
+// ran: Lyra cold, 0.8 s, now 0.16-0.4 s)
+let loadsStopped = false;
+const pageLoads = typeof AbortController === 'function' ? new AbortController() : null;
+function stopLoads(why) {
+  if (loadsStopped) return;
+  loadsStopped = true;
+  if (pageLoads) pageLoads.abort();
+  const controller = navigator.serviceWorker && navigator.serviceWorker.controller;
+  console.log('PAGE LOADS_STOPPED ' + why);
+  if (controller) controller.postMessage({ type: 'stop', why });
+  // a page the data cache does not control yet (a first visit before its claim) counts as running there: it is told too, once
+  // the worker is active
+  else if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+    navigator.serviceWorker.ready.then((r) => { if (r && r.active) r.active.postMessage({ type: 'stop', why }); }).catch(() => {});
+  }
+}
+window.addEventListener('ue-error', (event) => { const d = event.detail || {}; if (d.kind === 'page' && d.stop) stopLoads(d.stop); });
 // The host's kill switch for the data cache: wasm-cache.json is {"sw": "off"}
 async function swKilled() {
   try { const list = await (await fetch('wasm-cache.json', { cache: 'no-cache' })).json(); return !!(list && !Array.isArray(list) && list.sw === 'off'); } catch (e) { return false; }
@@ -211,6 +234,8 @@ async function swKilled() {
     const a = gpu.adapter;
     const name = a ? [a.vendor, a.architecture, a.device || a.description].filter(Boolean).join(' ') : '';
     ueSteps.set('gpu', gpu.message ? 'warn' : 'done', gpu.message ? 'none usable' : (name || 'the browser does not name it') + (a && a.integrated ? ', integrated' : ''));
+    // the card now, not after the command line (stopLoads); a bench page's own message is no GPU stop and waits as before
+    if (gpu.message && !window.ueBench) fail(gpu.message, gpu.kind || 'gpu');
   });
   // The start arguments the compat check picks (the renderer tier when the stage has two, and with the GPU check on, the
   // starting resolution); the check runs while the files download
@@ -240,7 +265,7 @@ async function swKilled() {
   // none): the RHI's ('ue-webgpu-tier', below) once it has decided, else the page's pick
   let tierByRhi = null, tierByPick = null;
   const postLate = () => {
-    if (latePosted || !navigator.serviceWorker || !cached) return;   // an uncached load reads the late chunks directly
+    if (latePosted || loadsStopped || !navigator.serviceWorker || !cached) return;   // an uncached load reads the late chunks directly
     // a page the worker does not control yet posts once it does
     if (!navigator.serviceWorker.controller) {
       console.log('LOADTIME late_waiting ' + Math.round(performance.now()));
@@ -388,7 +413,7 @@ async function swKilled() {
     const set = await window.ueCompat.textureSet();
     if (!set) {
       const gpu = await gpuProbe;
-      fail(gpu.message || 'This GPU has no texture format this game was cooked for.');
+      fail(gpu.message || 'This GPU has no texture format this game was cooked for.', window.ueBench ? undefined : (gpu.kind || 'gpu'));
       return;
     }
     const inSet = (e) => !e.set || e.set === set.name;
@@ -409,6 +434,7 @@ async function swKilled() {
     fail('This site splits a file the game loads after it starts into parts, which this page cannot read. The site needs to send it whole: ' + splitLate.url);
     return;
   }
+  if (loadsStopped) return;   // the GPU check failed while the lists loaded: no data cache, prefetch or module load
   // The data cache (sw.js): Brotli whole-file loads and a second visit from Cache Storage. On by default; ?sw=0 runs without it
   // and removes a registered one
   let cached = false;
@@ -454,6 +480,8 @@ async function swKilled() {
           });
           if (active && navigator.serviceWorker.controller) console.log('PAGE SW_CLAIMED: the active worker took over this load (a hard reload)');
         }
+        // the check failed while the worker registered: the card is up, nothing is prefetched
+        if (loadsStopped) return;
         if (navigator.serviceWorker.controller) {
           cached = true;
           mark('sw');
@@ -501,6 +529,7 @@ async function swKilled() {
             const running = window.ueCompat && typeof window.ueCompat.runningTier === 'function' ? window.ueCompat.runningTier(all)
               : all.includes('-WebGPUSM5') ? 'desktop' : all.includes('-WebGPUNoMobileDeferred') ? 'forward' : all.includes('-WebGPUMobileDeferred') ? 'deferred' : 'forward';
             const tier = running === 'forward' ? 'mobile' : running;
+            if (loadsStopped) return;
             if (tier !== 'mobile') console.log('LOADTIME tier_posted ' + Math.round(performance.now()));
             controller.postMessage({ type: 'prefetch-tier', tier });
             tierByPick = running;
@@ -523,6 +552,7 @@ async function swKilled() {
     }
   }
   try { sessionStorage.removeItem('ue.sw.unregistered'); } catch (e) { /* private window */ }
+  if (loadsStopped) return;
   // The game's module starts loading and compiling now, through the data cache, instead of when the game script runs:
   // before it the page measures the display's rate (up to 1 s of frames), reads the command line and the script, and
   // the module's 254 MB read and compile (or the load of its compiled code, which Chrome keeps for a cached response) waited
@@ -548,12 +578,14 @@ async function swKilled() {
     ? caches.match(new URL('__ue/http-copy', swScope).href).then((r) => (r ? r.json() : null))
       .then((record) => !!(record && record.held && record.held[earlyListed.sha1]), () => false)
     : Promise.resolve(false));
+  // (a stop aborts it, also one that comes while the HTTP cache record is read: stopLoads)
+  const signal = pageLoads ? pageLoads.signal : undefined;
   const earlyResponse = () => {
-    if (!cached || !earlyListed.sha1) return fetch(earlyListed.url, { credentials: 'same-origin' });
-    return earlyHeld().then((held) => (!held ? fetch(earlyListed.url, { credentials: 'same-origin' })
-      : fetch(earlyListed.url + '?v=' + earlyListed.sha1, { cache: 'only-if-cached', mode: 'same-origin' })
+    if (!cached || !earlyListed.sha1) return fetch(earlyListed.url, { credentials: 'same-origin', signal });
+    return earlyHeld().then((held) => (!held ? fetch(earlyListed.url, { credentials: 'same-origin', signal })
+      : fetch(earlyListed.url + '?v=' + earlyListed.sha1, { cache: 'only-if-cached', mode: 'same-origin', signal })
         .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); earlyFrom = "browser's HTTP cache"; return r; })
-        .catch(() => fetch(earlyListed.url, { credentials: 'same-origin' }))));
+        .catch(() => fetch(earlyListed.url, { credentials: 'same-origin', signal }))));
   };
   // the game's module as the stop card names it (wasm-play.js stopLead: a compile error of a module cut short)
   window.ueModuleFile = earlyListed ? earlyListed.url : '';
@@ -570,9 +602,12 @@ async function swKilled() {
   };
   const earlyModule = earlyListed && query.get('wasmearly') !== '0' && WebAssembly.compileStreaming && (cached || !splitFiles.length)
     ? WebAssembly.compileStreaming(earlyResponse()).catch((e) => {
+      // a stop aborted the module's load (stopLoads): it is not loaded again
+      if (loadsStopped) { console.log('PAGE WASM_EARLY stopped: ' + e); throw e; }
       console.log('PAGE WASM_EARLY compile failed, compiling from bytes: ' + e);
       // a module that differs from the list (the data cache's read of it errored, then it refuses it): the page stops
-      return fetch(earlyListed.url, { credentials: 'same-origin' }).then((r) => {
+      // (the page's stop aborts this fetch too: stopLoads)
+      return fetch(earlyListed.url, { credentials: 'same-origin', ...(pageLoads ? { signal: pageLoads.signal } : {}) }).then((r) => {
         const m = mismatchOf(r);
         if (m) { onMismatch(m); throw Object.assign(new Error('the game module differs from wasm-cache.json'), { mismatch: true }); }
         return moduleBytes(r);
