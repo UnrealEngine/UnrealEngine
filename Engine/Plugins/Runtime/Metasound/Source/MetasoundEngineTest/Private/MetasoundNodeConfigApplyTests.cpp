@@ -406,7 +406,8 @@ TEST_CLASS(MetasoundNodeConfigApplyTests, "Audio.Metasound.NodeConfig.Apply")
 		ASSERT_THAT(IsTrue(SetDataTypeThroughConfiguration(Builder, NodeID, InputName, EVertexDirection::Input, GetInt32DataTypeName())));
 		ASSERT_THAT(IsNull(Builder.FindNodeInputDefault(NodeID, InputID), TEXT("A retype to int32 drops the float literal")));
 		InputVertex = Builder.FindNodeInput(NodeID, GetInputName());
-		ASSERT_THAT(IsTrue(InputVertex && (InputVertex->VertexID == InputID), TEXT("The retyped input keeps its ID")));
+		ASSERT_THAT(IsNotNull(InputVertex, TEXT("The retyped input remains")));
+		ASSERT_THAT(IsTrue(InputVertex->VertexID == InputID, TEXT("The retyped input keeps its ID")));
 		ASSERT_THAT(AreEqual(GetInt32DataTypeName(), InputVertex->TypeName));
 	}
 

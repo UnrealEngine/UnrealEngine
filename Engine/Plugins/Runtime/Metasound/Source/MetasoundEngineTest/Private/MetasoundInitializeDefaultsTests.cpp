@@ -502,7 +502,8 @@ TEST_CLASS(MetasoundNodeConfigInitializeDefaultsTests, "Audio.Metasound.DynamicI
 		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 		UMetaSoundPatchBuilder* PatchBuilder =
 			UMetaSoundBuilderSubsystem::GetChecked().CreatePatchBuilder("InitializeDefaultsDocumentBuilder", Result);
-		ASSERT_THAT(IsTrue(PatchBuilder != nullptr && Result == EMetaSoundBuilderResult::Succeeded, TEXT("CreatePatchBuilder succeeded")));
+		ASSERT_THAT(IsNotNull(PatchBuilder, TEXT("CreatePatchBuilder succeeded: returns a builder")));
+		ASSERT_THAT(IsTrue(Result == EMetaSoundBuilderResult::Succeeded, TEXT("CreatePatchBuilder succeeded")));
 
 		const FMetasoundFrontendNode* Node = PatchBuilder->GetBuilder().AddNodeByClassName(GetTestNodeClassName(), 1);
 		ASSERT_THAT(IsNotNull(Node, TEXT("The document builder adds the test node")));
@@ -525,7 +526,8 @@ TEST_CLASS(MetasoundNodeConfigInitializeDefaultsTests, "Audio.Metasound.DynamicI
 		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 		UMetaSoundSourceBuilder* SourceBuilder = UMetaSoundBuilderSubsystem::GetChecked().CreateSourceBuilder("InitializeDefaultsSourceBuilder",
 			OnPlay, OnFinished, AudioOuts, Result, EMetaSoundOutputAudioFormat::Mono, true);
-		ASSERT_THAT(IsTrue(SourceBuilder != nullptr && Result == EMetaSoundBuilderResult::Succeeded, TEXT("CreateSourceBuilder succeeded")));
+		ASSERT_THAT(IsNotNull(SourceBuilder, TEXT("CreateSourceBuilder returns a builder")));
+		ASSERT_THAT(IsTrue(Result == EMetaSoundBuilderResult::Succeeded, TEXT("CreateSourceBuilder succeeded")));
 
 		const FMetaSoundNodeHandle NodeHandle = SourceBuilder->AddNodeByClassName(GetTestNodeClassName(), Result);
 		ASSERT_THAT(IsTrue(Result == EMetaSoundBuilderResult::Succeeded, TEXT("The source builder adds the test node")));
@@ -556,7 +558,8 @@ TEST_CLASS(MetasoundNodeConfigInitializeDefaultsTests, "Audio.Metasound.DynamicI
 
 		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 		UMetaSoundPatchBuilder* PatchBuilder = UMetaSoundBuilderSubsystem::GetChecked().CreatePatchBuilder("InitializeDefaultsLiteralDrop", Result);
-		ASSERT_THAT(IsTrue(PatchBuilder != nullptr && Result == EMetaSoundBuilderResult::Succeeded, TEXT("CreatePatchBuilder succeeded")));
+		ASSERT_THAT(IsNotNull(PatchBuilder, TEXT("CreatePatchBuilder succeeded: returns a builder")));
+		ASSERT_THAT(IsTrue(Result == EMetaSoundBuilderResult::Succeeded, TEXT("CreatePatchBuilder succeeded")));
 		FMetaSoundFrontendDocumentBuilder& Builder = PatchBuilder->GetBuilder();
 
 		const FMetasoundFrontendNode* Node = Builder.AddNodeByClassName(GetTestNodeClassName(), 1);
@@ -649,7 +652,8 @@ TEST_CLASS(MetasoundNodeConfigInitializeDefaultsUnsetTests, "Audio.Metasound.Nod
 		ASSERT_THAT(IsTrue(bTestNodeRegistered, TEXT("Test node registered in BEFORE_EACH")));
 		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 		UMetaSoundPatchBuilder* PatchBuilder = UMetaSoundBuilderSubsystem::GetChecked().CreatePatchBuilder("InitializeDefaultsInference", Result);
-		ASSERT_THAT(IsTrue(PatchBuilder != nullptr && Result == EMetaSoundBuilderResult::Succeeded, TEXT("CreatePatchBuilder succeeded")));
+		ASSERT_THAT(IsNotNull(PatchBuilder, TEXT("CreatePatchBuilder succeeded: returns a builder")));
+		ASSERT_THAT(IsTrue(Result == EMetaSoundBuilderResult::Succeeded, TEXT("CreatePatchBuilder succeeded")));
 		FMetaSoundFrontendDocumentBuilder& Builder = PatchBuilder->GetBuilder();
 
 		// The producer's Above Max Out is a fixed float output, so it is typed although the producer's variants are unset.

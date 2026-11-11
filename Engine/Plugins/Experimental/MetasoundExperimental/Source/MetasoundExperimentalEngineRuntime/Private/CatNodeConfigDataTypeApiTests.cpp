@@ -1257,7 +1257,8 @@ namespace Metasound::Test::CatDataTypeApi
 
 		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 		UMetaSoundPatchBuilder* PatchBuilder = UMetaSoundBuilderSubsystem::GetChecked().CreatePatchBuilder("CatDataTypeApiMakeFromAbstractDataType", Result);
-		if (!TestTrue(TEXT("A patch builder is created"), PatchBuilder && (Result == EMetaSoundBuilderResult::Succeeded)))
+		if (!TestNotNull(TEXT("A patch builder is created"), PatchBuilder)
+			|| !TestTrue(TEXT("The patch builder reports success"), Result == EMetaSoundBuilderResult::Succeeded))
 		{
 			return false;
 		}
@@ -1283,7 +1284,7 @@ namespace Metasound::Test::CatDataTypeApi
 		const FMetasoundFrontendNodeInterface NodeBefore = AddedNode->Interface;
 		TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration = AddedNode->Configuration;
 		const FMetasoundFrontendClass* FoundClass = Builder.FindDependency(AddedNode->ClassID);
-		if (!TestTrue(TEXT("The node has a class and a configuration"), (FoundClass != nullptr) && Configuration.IsValid()))
+		if (!TestNotNull(TEXT("The node has a class"), FoundClass) || !TestTrue(TEXT("The node has a configuration"), Configuration.IsValid()))
 		{
 			return false;
 		}
@@ -1292,7 +1293,8 @@ namespace Metasound::Test::CatDataTypeApi
 		const FMetasoundFrontendNode BeforeNode = MakeNodePresenting(Class, Before);
 
 		const FMetasoundFrontendVertex* OutputBefore = FindNodeVertex(NodeBefore, MakeCase.SettableVertex);
-		if (!TestTrue(TEXT("The node starts with an output in a format other than stereo"), OutputBefore && (OutputBefore->TypeName != StereoFormat)))
+		if (!TestNotNull(TEXT("The node has the settable output"), OutputBefore)
+			|| !TestTrue(TEXT("The node starts with an output in a format other than stereo"), OutputBefore->TypeName != StereoFormat))
 		{
 			return false;
 		}

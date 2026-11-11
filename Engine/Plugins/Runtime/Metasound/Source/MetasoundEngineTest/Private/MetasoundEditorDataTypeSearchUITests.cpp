@@ -368,7 +368,8 @@ namespace Metasound::Test::EditorDataTypeSearchUI
 	}
 } // namespace Metasound::Test::EditorDataTypeSearchUI
 
-TEST_CLASS(MetasoundEditorDataTypeSearchUITests, "Audio.Metasound.Editor.DataTypeSearch")
+TEST_CLASS_WITH_FLAGS(MetasoundEditorDataTypeSearchUITests, "Audio.Metasound.Editor.DataTypeSearch",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 {
 	Metasound::Test::EditorDataTypeSearchUI::FTestContext Context;
 	TUniquePtr<Metasound::Test::NodeConfigDataTypeApiFixtures::FScopedTestNodes> DataTypeApiNodes;
@@ -530,7 +531,8 @@ TEST_CLASS(MetasoundEditorDataTypeSearchUITests, "Audio.Metasound.Editor.DataTyp
 
 				UEdGraphPin* EnumIn = FindPin(Context, TargetID, DataTypeApiFixtures::GetInputName(), EGPD_Input);
 				UEdGraphPin* FloatIn = FindPin(Context, SourceID, DataTypeApiFixtures::GetInputName(), EGPD_Input);
-				ASSERT_THAT(IsTrue(EnumIn && FloatIn, TEXT("The editor shows both inputs")));
+				ASSERT_THAT(IsNotNull(EnumIn, TEXT("The editor shows the enum input")));
+				ASSERT_THAT(IsNotNull(FloatIn, TEXT("The editor shows the float input")));
 
 				const TArray<TSharedPtr<FEdGraphSchemaAction>> EnumActions = GetContextActions(*GetEditorGraph(Context), *EnumIn);
 				ASSERT_THAT(IsTrue(HasNodeClassAction(EnumActions, EnumFromInt, Metasound::Editor::EPrimaryContextGroup::Conversions),
@@ -612,7 +614,8 @@ TEST_CLASS(MetasoundEditorDataTypeSearchUITests, "Audio.Metasound.Editor.DataTyp
 			{
 				UEdGraphPin* UnsetIn = FindPin(Context, TargetID, DataTypeApiFixtures::GetInputName(), EGPD_Input);
 				UEdGraphPin* UnsetOut = FindPin(Context, TargetID, DataTypeApiFixtures::GetOutputName(), EGPD_Output);
-				ASSERT_THAT(IsTrue(UnsetIn && UnsetOut, TEXT("The editor shows both unset pins")));
+				ASSERT_THAT(IsNotNull(UnsetIn, TEXT("The editor shows both unset pins")));
+				ASSERT_THAT(IsNotNull(UnsetOut, TEXT("The editor shows both unset pins")));
 				const TArray<TSharedPtr<FEdGraphSchemaAction>> InputActions = GetContextActions(*GetEditorGraph(Context), *UnsetIn);
 				const TArray<TSharedPtr<FEdGraphSchemaAction>> OutputActions = GetContextActions(*GetEditorGraph(Context), *UnsetOut);
 				ASSERT_THAT(AreEqual(CountNodeClassActions(InputActions), 0, TEXT("The menu for the unset input lists no node class")));

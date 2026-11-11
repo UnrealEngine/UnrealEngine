@@ -600,7 +600,8 @@ TEST_CLASS(MetasoundNodeConfigInferenceTests, "Audio.Metasound.NodeConfig.Infere
 		{
 			const FMetasoundFrontendVertex* Input = Builder.FindNodeInput(NodeID, GetInputName());
 			const FMetasoundFrontendVertex* Output = Builder.FindNodeOutput(NodeID, GetOutputName());
-			ASSERT_THAT(IsTrue(Input && Output, TEXT("Each node keeps its variant vertices")));
+			ASSERT_THAT(IsNotNull(Input, TEXT("Each node keeps its variant input")));
+			ASSERT_THAT(IsNotNull(Output, TEXT("Each node keeps its variant output")));
 			ASSERT_THAT(AreEqual(GetFloatDataTypeName(), Input->TypeName, TEXT("The input takes float")));
 			ASSERT_THAT(AreEqual(GetFloatDataTypeName(), Output->TypeName, TEXT("The output takes float")));
 		}
@@ -712,7 +713,8 @@ TEST_CLASS(MetasoundNodeConfigInferenceTests, "Audio.Metasound.NodeConfig.Infere
 		const FGuid NodeID = AddFixtureNode(Builder, ETestNode::UnsetVariant, NAME_None);
 		ASSERT_THAT(IsTrue(NodeID.IsValid(), TEXT("The unset variant node is added")));
 		const FMetasoundFrontendVertex* Input = Builder.FindNodeInput(NodeID, GetInputName());
-		ASSERT_THAT(IsTrue(Input && Input->TypeName.IsNone(), TEXT("The variant input starts unset")));
+		ASSERT_THAT(IsNotNull(Input, TEXT("The node has the variant input")));
+		ASSERT_THAT(IsTrue(Input->TypeName.IsNone(), TEXT("The variant input starts unset")));
 		const FGuid InputID = Input->VertexID;
 
 		FMetasoundFrontendLiteral FloatLiteral;

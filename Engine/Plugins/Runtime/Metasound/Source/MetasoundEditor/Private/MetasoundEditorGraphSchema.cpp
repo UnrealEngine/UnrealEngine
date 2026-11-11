@@ -2130,8 +2130,8 @@ UEdGraphNode* FMetasoundGraphSchemaAction_NewReroute::PerformAction(UEdGraph* Pa
 	UMetasoundEditorGraph* MetaSoundGraph = CastChecked<UMetasoundEditorGraph>(ParentGraph);
 	UObject& ParentMetasound = MetaSoundGraph->GetMetasoundChecked();
 
-	// The reroute's interface comes from the pin's data type, and an unset pin has none.
-	if (FromPin && FGraphBuilder::IsPinVertexUnset(*FromPin))
+	// The reroute's interface comes from the pin's data type, so it needs a pin with a data type.
+	if (!FromPin || FGraphBuilder::IsPinVertexUnset(*FromPin))
 	{
 		return nullptr;
 	}
