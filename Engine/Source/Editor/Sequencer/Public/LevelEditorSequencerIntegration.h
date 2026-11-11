@@ -182,6 +182,18 @@ private:
 	/** Called after PIE session ends and maps have been cleaned up */
 	UE_API void OnEndPlayMap();
 
+	/** How the sequencers re-evaluate after a play session ends */
+	enum class EEndPlayEvaluation : uint8
+	{
+		/** Evaluate now, while the play worlds are still alive */
+		Immediate,
+		/** The play worlds have been torn down: evaluate now only if the refreshed playback context is a live world */
+		AfterTeardown,
+	};
+
+	/** Rebinds the sequencers to the editor after a play session ends */
+	UE_API void EndPlaySession(EEndPlayEvaluation Evaluation);
+
 	/** Handles the actor selection changing externally .*/
 	UE_API void OnActorSelectionChanged( UObject* );
 

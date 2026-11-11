@@ -161,6 +161,22 @@ static void FindPlaybackClientActors(const UWorld* InWorld, const ULevelSequence
 	}
 }
 
+/**
+ * Whether any PIE world context still holds a world that is tearing down.
+ */
+static bool IsAnyPIEWorldTearingDown()
+{
+	for (const FWorldContext& Context : GEngine->GetWorldContexts())
+	{
+		const UWorld* World = Context.World();
+		if (Context.WorldType == EWorldType::PIE && World && World->bIsTearingDown)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 }
 }
 
@@ -269,6 +285,7 @@ void FLevelSequencePlaybackContext::OverrideWith(UWorld* InNewContext, IMovieSce
 	// InNewContext may be null to force an auto update
 	WeakCurrentContext = InNewContext;
 	WeakCurrentClient = InNewClient;
+	bCachedContextIsProvisional = false;
 }
 
 TArray<FLevelSequencePlaybackContext::FContextAndClient> FLevelSequencePlaybackContext::GetAvailableContextsAndClients(const ULevelSequence* InLevelSequence)
@@ -342,7 +359,8 @@ FLevelSequencePlaybackContext::FContextAndClient FLevelSequencePlaybackContext::
 		{
 			UWorld* ThisWorld = Context.World();
 			const bool bIsServerWorld = (ThisWorld && ThisWorld->GetNetDriver() && ThisWorld->GetNetDriver()->IsServer());
-			if (bIsPIEValid && bAllowPlaybackContextBinding && RecordingWorld != ThisWorld && !bIsServerWorld)
+			const bool bIsTearingDown = (ThisWorld && ThisWorld->bIsTearingDown);
+			if (ThisWorld && bIsPIEValid && bAllowPlaybackContextBinding && RecordingWorld != ThisWorld && !bIsServerWorld && !bIsTearingDown)
 			{
 				TArray<IMovieScenePlaybackClient*> PlaybackClients;
 				UE::MovieScene::FindPlaybackClientActors(ThisWorld, InLevelSequence, PlaybackClients);
@@ -377,7 +395,8 @@ FLevelSequencePlaybackContext::FContextAndClient FLevelSequencePlaybackContext::
 
 void FLevelSequencePlaybackContext::UpdateCachedContextAndClient() const
 {
-	if (WeakCurrentContext.Get() != nullptr)
+	const UWorld* CachedWorld = WeakCurrentContext.Get();
+	if (CachedWorld && !CachedWorld->bIsTearingDown && !bCachedContextIsProvisional)
 	{
 		return;
 	}
@@ -386,6 +405,10 @@ void FLevelSequencePlaybackContext::UpdateCachedContextAndClient() const
 	check(ContextAndClient.Key);
 	WeakCurrentContext = ContextAndClient.Key;
 	WeakCurrentClient = ContextAndClient.Value;
+
+	// A world context holding a world that is tearing down is about to be removed (PIE end) or given a new world
+	// (seamless travel), neither of which broadcasts an event handled here. Don't keep a fallback chosen in between.
+	bCachedContextIsProvisional = UE::MovieScene::IsAnyPIEWorldTearingDown();
 }
 
 FLevelSequencePlaybackContext::FContextAndClient FLevelSequencePlaybackContext::GetPlaybackContextAndClient() const

@@ -116,6 +116,9 @@ private:
 
 	/** Mutable cached client pointer */
 	mutable TWeakInterfacePtr<IMovieScenePlaybackClient> WeakCurrentClient;
+
+	/** Whether the cached context was computed while a PIE world was tearing down, so must be computed again */
+	mutable bool bCachedContextIsProvisional = false;
 };
 
 #undef UE_API

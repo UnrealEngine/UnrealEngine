@@ -21,6 +21,7 @@
 #include "ISequencerTrackEditor.h"
 #include "KeyPropertyParams.h"
 #include "Engine/Selection.h"
+#include "Engine/World.h"
 #include "Sequencer.h"
 #include "Compilation/MovieSceneCompiledDataManager.h"
 #include "EditorModeManager.h"
@@ -791,6 +792,12 @@ void FLevelEditorSequencerIntegration::OnPreBeginPIE(bool bIsSimulating)
 
 void FLevelEditorSequencerIntegration::OnEndPlayMap()
 {
+	// EndPlayMap broadcasts this after the play worlds are torn down but before its world leak check
+	EndPlaySession(EEndPlayEvaluation::AfterTeardown);
+}
+
+void FLevelEditorSequencerIntegration::EndPlaySession(EEndPlayEvaluation Evaluation)
+{
 	bool bAddRestoreCallback = false;
 	const FText SystemDisplayName = LOCTEXT("RealtimeOverrideMessage_Sequencer", "Sequencer");
 	for (FLevelEditorViewportClient* LevelVC : GEditor->GetLevelViewportClients())
@@ -813,13 +820,32 @@ void FLevelEditorSequencerIntegration::OnEndPlayMap()
 	}
 
 	IterateAllSequencers(
-		[](FSequencer& In, const FLevelEditorSequencerIntegrationOptions& Options)
+		[Evaluation](FSequencer& In, const FLevelEditorSequencerIntegrationOptions& Options)
 		{
 			if (Options.bRequiresLevelEvents)
 			{
-				// Update and clear any stale bindings 
+				// Update and clear any stale bindings. After teardown this also releases the playback state from the
+				// earlier PIE end pass, including director instances it created in the play world.
 				In.OnPlaybackContextChanged();
 				In.GetEvaluationState()->ClearObjectCaches(In);
+
+				if (Evaluation == EEndPlayEvaluation::AfterTeardown)
+				{
+					// The cached playback context is still the play world from the earlier pass. Re-read it now, so the
+					// editor selection restored later in EndPlayMap resolves bindings against a live world.
+					In.RefreshPlaybackContext();
+
+					// If a provider still returns a torn-down world, evaluating would fire event tracks whose director
+					// instances are created in that world and kept alive by the director cache. Wait for the next tick.
+					const UObject* PlaybackContext = In.GetPlaybackContext();
+					const UWorld* PlaybackWorld = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
+					if (PlaybackWorld && PlaybackWorld->bIsTearingDown)
+					{
+						In.RequestEvaluate();
+						return;
+					}
+				}
+
 				In.ForceEvaluate();
 			}
 		}
@@ -828,7 +854,7 @@ void FLevelEditorSequencerIntegration::OnEndPlayMap()
 
 void FLevelEditorSequencerIntegration::OnEndPIE(bool bIsSimulating)
 {
-	OnEndPlayMap();
+	EndPlaySession(EEndPlayEvaluation::Immediate);
 }
 
 void FindActorInSequencesRecursive(AActor* InActor, FSequencer& Sequencer, FMovieSceneSequenceIDRef SequenceID, TArray<TPair<FMovieSceneSequenceID, FSequencer*> >& FoundInSequences)

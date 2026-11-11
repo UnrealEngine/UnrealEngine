@@ -175,6 +175,12 @@ public:
 	 */
 	void OnPlaybackContextChanged();
 
+	/**
+	 * Re-reads the playback context and client from their providers now, rather than on the next evaluation,
+	 * reinitializing sequencer if either changed.
+	 */
+	void RefreshPlaybackContext();
+
 protected:
 
 	void InitRootSequenceInstance();

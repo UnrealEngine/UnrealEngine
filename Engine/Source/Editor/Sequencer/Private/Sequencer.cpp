@@ -878,6 +878,11 @@ void FSequencer::OnPlaybackContextChanged()
 	InitRootSequenceInstance();
 }
 
+void FSequencer::RefreshPlaybackContext()
+{
+	UpdateCachedPlaybackContextAndClient();
+}
+
 void FSequencer::OnEvaluateSubSequencesInIsolationChanged()
 {
 	RestorePreAnimatedState();
