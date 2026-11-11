@@ -28,6 +28,7 @@
 #include "PreviewScene.h"
 #include "SoundControlBusMix.h"
 #include "SoundModulationParameter.h"
+#include "UObject/GarbageCollection.h"
 #include "UObject/ObjectKey.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
@@ -998,8 +999,11 @@ namespace UE::MovieScene::Tests
 		Sequence->AddToRoot();
 		Player->AddToRoot();
 
+		// KeepFlags matches the engine's own editor GC passes: DoomedMix is RF_Transient so it's still
+		// collected, but RF_NoFlags would also sweep up any unrelated RF_Standalone object elsewhere in
+		// the process (e.g. a world orphaned by an unrelated level-streaming bug) without its own Deinitialize.
 		DoomedMix = nullptr;
-		CollectGarbage(RF_NoFlags);
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 
 		// The weak pointer must observe the destruction rather than keep pointing at freed memory.
 		UTEST_FALSE("ControlBusMix must report invalid once the doomed mix is destroyed", DoomedData->ControlBusMix.IsValid());
