@@ -6,8 +6,16 @@
 #include "Evaluation/PreAnimatedState/MovieScenePreAnimatedCaptureSource.h"
 #include "Evaluation/PreAnimatedState/MovieScenePreAnimatedCaptureSources.inl"
 #include "Algo/Sort.h"
+#include "HAL/IConsoleManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneTrackInstance)
+
+static bool bTrackInstanceMatchInputsByInstance = false;
+static FAutoConsoleVariableRef CVarTrackInstanceMatchInputsByInstance(
+	TEXT("Sequencer.TrackInstanceMatchInputsByInstance"),
+	bTrackInstanceMatchInputsByInstance,
+	TEXT("When true, track instances match old and new inputs by section and sequence instance, so two playing copies of the same sequence (for example one per split screen player) do not remove each other's inputs.\n")
+);
 
 void UMovieSceneTrackInstance::Initialize(UObject* InAnimatedObject, UMovieSceneEntitySystemLinker* InLinker)
 {
@@ -113,7 +121,10 @@ void UMovieSceneTrackInstance::UpdateInputs(TArray<FMovieSceneTrackInstanceInput
 		}
 		else if (OldIndex < OldNum && NewIndex < NewNum)
 		{
-			if (Inputs[OldIndex].Section < InNewInputs[NewIndex].Section)
+			// Opt-in behavior, gated on Sequencer.TrackInstanceMatchInputsByInstance: also compare the sequence instance, the order both lists are sorted by.
+			const bool bOldInputSortsFirst = bTrackInstanceMatchInputsByInstance ? (Inputs[OldIndex] < InNewInputs[NewIndex]) : (Inputs[OldIndex].Section < InNewInputs[NewIndex].Section);
+
+			if (bOldInputSortsFirst)
 			{
 				// Out with the old
 				OnInputRemoved(Inputs[OldIndex]);
