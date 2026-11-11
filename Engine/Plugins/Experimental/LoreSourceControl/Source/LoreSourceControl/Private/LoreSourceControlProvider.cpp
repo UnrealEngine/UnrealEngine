@@ -73,12 +73,6 @@ TAutoConsoleVariable<bool> CVarLoreRevisionControlOptimizeAsynchronousSave(
 	gOptimizeAsynchronousSave,
 	TEXT("Enables optimization for asynchronous save operations."));
 
-static bool gOptimizePrefetchUnchanged = true;
-TAutoConsoleVariable<bool> CVarLoreRevisionControlOptimizePrefetchUnchanged(
-	TEXT("Lore.Optimize.PrefetchUnchanged"),
-	gOptimizePrefetchUnchanged,
-	TEXT("Enables optimization for prefetching unchanged files into the cache."));
-
 static bool gOptimizeSoftRevertOnDelete = true;
 TAutoConsoleVariable<bool> CVarLoreRevisionControlOptimizeSoftRevertOnDelete(
 	TEXT("Lore.Optimize.SoftRevertOnDelete"),
@@ -252,31 +246,6 @@ static FString GetCommandError(const FLoreSourceControlCommand& InCommand)
 	return FString();
 }
 
-static void PrefetchCrawlDirectory(const FString& InDirectory, TArray<FString>& InOutFiles)
-{
-	IFileManager::Get().IterateDirectory(*InDirectory,
-		[&InOutFiles](const TCHAR* InFileNameOrDirectory, bool bInIsDirectory) -> bool
-		{
-			if (bInIsDirectory)
-			{
-				// Skip Lore source-control data dirs - not relevant for the StateCache.
-				const FString DirName = FPaths::GetCleanFilename(InFileNameOrDirectory);
-				if (DirName == TEXT(".urc") || DirName == TEXT(".lore"))
-				{
-					return true;
-				}
-				PrefetchCrawlDirectory(InFileNameOrDirectory, InOutFiles);
-			}
-			else
-			{
-				InOutFiles.Emplace(InFileNameOrDirectory);
-			}
-
-			return true;
-		}
-	);
-}
-
 void FLoreSourceControlProvider::Init(bool bForceConnection)
 {
 	LoreSourceControlCached::Reset();
@@ -288,7 +257,6 @@ void FLoreSourceControlProvider::Init(bool bForceConnection)
 	bLoreProjectFound = CheckLoreProject();
 	bLoreServerMaintenance = false;
 	bLoreLoggedIn = false;
-	bLorePrefetched = false;
 	bContentChanged = true;
 
 	PushScheduled.Empty();
@@ -313,9 +281,6 @@ void FLoreSourceControlProvider::Close()
 	// Wait until all changes on personal branch are backed up.
 	WaitUntilBackedUp();
 
-	// Make sure the prefetch future is done.
-	WaitUntilAsynchronousPrefetchCompleted();
-
 	FLoreSourceControlModule::Get().GetCheckoutStatusCache().Destroy(/*LoreRepositoryRoot=*/FString());
 	FLoreSourceControlModule::Get().GetClientInfo().Reset();
 
@@ -326,7 +291,6 @@ void FLoreSourceControlProvider::Close()
 
 	bContentChanged = false;
 
-	bLorePrefetched = false;
 	bLoreLoggedIn = false;
 	bLoreServerMaintenance = false;
 	bLoreProjectFound = false;
@@ -850,7 +814,6 @@ void FLoreSourceControlProvider::Tick()
 
 	TickTasks();
 	TickInternal();
-	TickPrefetch();
 
 	if (!bLoreProjectFound)
 	{
@@ -1076,13 +1039,6 @@ void FLoreSourceControlProvider::TickInternal()
 						}
 					}
 				}
-
-				// Update unmodified states on connect by doing a prefetch of default states.
-				const bool bPrefetchUnchangedEnabled = CVarLoreRevisionControlOptimizePrefetchUnchanged.GetValueOnGameThread();
-				if (!bWasConnected && bNowConnected && bPrefetchUnchangedEnabled && !bLorePrefetched)
-				{
-					SchedulePrefetch();
-				}
 			}
 			// Update operation statuses.
 			if (Command.Operation->GetName() == TEXT("Save"))
@@ -1204,31 +1160,6 @@ void FLoreSourceControlProvider::TickInternal()
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FLoreSourceControlProvider::Tick::BroadcastStateUpdate);
 		OnSourceControlStateChanged.Broadcast();
-	}
-}
-
-void FLoreSourceControlProvider::TickPrefetch()
-{
-	if (PrefetchFuture.IsValid() && PrefetchFuture.IsReady())
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FLoreSourceControlProvider::FinishPrefetch);
-
-		TArray<FString> Files = PrefetchFuture.Get();
-		for (const FString& FileName : Files)
-		{
-			if (!StateCache.Contains(FileName))
-			{
-				FLoreSourceControlStateRef State = MakeShared<FLoreSourceControlState>(FileName);
-				State->TimeStamp = 0;
-				State->State = ELoreState::Unchanged;
-				State->bMergeable = LoreSourceControlHelpers::IsFileMergeable(FileName);
-				State->bExclusive = !State->bMergeable;
-
-				StateCache.Emplace(FileName, State);
-			}
-		}
-
-		PrefetchFuture.Reset();
 	}
 }
 
@@ -1513,21 +1444,6 @@ ECommandResult::Type FLoreSourceControlProvider::IssueCommand(FLoreSourceControl
 		InCommand.Operation->AddErrorMessge(Message);
 
 		return InCommand.ReturnResults();
-	}
-}
-
-void FLoreSourceControlProvider::WaitUntilAsynchronousPrefetchCompleted()
-{
-	check(IsInGameThread());
-
-	if (PrefetchFuture.IsValid())
-	{
-		FScopedSlowTask WaitTask(1.f, LOCTEXT("WaitingPrefetch", "Finishing Revision Control prefetch..."));
-		WaitTask.MakeDialogDelayed(2.f);
-		WaitTask.EnterProgressFrame(1.f);
-
-		PrefetchFuture.Wait();
-		PrefetchFuture.Reset();
 	}
 }
 
@@ -1902,37 +1818,6 @@ void FLoreSourceControlProvider::SchedulePush(const FString& InRepositoryRoot, c
 		PushScheduled.Add(Entry);
 
 		UE_LOGF(LogSourceControl, Verbose, "Async push scheduled for '%ls' on '%ls'.", *InBranch, *FPaths::GetCleanFilename(InRepositoryRoot));
-	}
-}
-
-void FLoreSourceControlProvider::SchedulePrefetch()
-{
-	if (ensure(!PrefetchFuture.IsValid()))
-	{
-		// Resolve locations on the game thread - the source-control module isn't safe to query off-thread.
-		TArray<FString> Locations = LoreSourceControlUtils::GetSourceControlLocations();
-
-		PrefetchFuture = Async(EAsyncExecution::ThreadPool,
-			[Locations = MoveTemp(Locations)]() -> TArray<FString>
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(FLoreSourceControlProvider::DoPrefetch);
-
-				const FDateTime Start = FDateTime::UtcNow();
-
-				TArray<FString> Files;
-				for (const FString& Location : Locations)
-				{
-					PrefetchCrawlDirectory(Location, Files);
-				}
-
-				const FTimespan Taken = FDateTime::UtcNow() - Start;
-				UE_LOGF(LogSourceControl, Log, "Prefetch crawl completed - took %ls.", *Taken.ToString(TEXT("%m.%s:%f")));
-
-				return Files;
-			}
-		);
-
-		bLorePrefetched = true;
 	}
 }
 

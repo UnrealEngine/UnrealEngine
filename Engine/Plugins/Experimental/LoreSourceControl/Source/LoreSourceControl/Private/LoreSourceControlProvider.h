@@ -126,9 +126,6 @@ private:
 	/** Issue a command asynchronously if possible */
 	ECommandResult::Type IssueCommand(FLoreSourceControlCommand& InCommand);
 
-	/** Wait until prefetch completed */
-	void WaitUntilAsynchronousPrefetchCompleted();
-
 	/** Wait until all commands have finished executing if an asynchronous I/O operation is busy */
 	void WaitUntilAsynchronousSaveCompleted();
 
@@ -150,17 +147,11 @@ private:
 	/** Schedule a push operation to be executed in the background */
 	void SchedulePush(const FString& InRepositoryRoot, const FString& InBranch);
 
-	/** Schedule a prefetch operation to be executed in the background */
-	void SchedulePrefetch();
-
 	/** Ticks tasks progress */
 	void TickTasks();
 
 	/** Ticks internal progress */
 	void TickInternal();
-
-	/** Ticks prefetch operation */
-	void TickPrefetch();
 
 	/** Update SourceControlCvars necessary for Lore */
 	void UpdateCVars(const bool bInIsLore);
@@ -192,9 +183,6 @@ private:
 
 	/** Is Lore logged in */
 	bool bLoreLoggedIn = false;
-
-	/** Is Lore prefetch done */
-	bool bLorePrefetched = false;
 
 	/** Is content changed */
 	std::atomic<bool> bContentChanged = false;
@@ -245,9 +233,6 @@ private:
 
 	/** Time when the last command was processed */
 	FDateTime TimeLastCommandProcessed;
-
-	/** Task for async prefetch operation */
-	TFuture<TArray<FString>> PrefetchFuture;
 };
 
 /** Internal-only source control operation for retrieving the assets delta list for a snapshot. */
