@@ -547,7 +547,11 @@ int32 FToolsetRegistryToolAdapterManager::RegisterToolsFromSchema(const FString&
 
 		// Cache under the canonical qualified name regardless of whether the manifest's `name` is bare or already qualified.
 		const FString QualifiedName = ToolName.Contains(TEXT(".")) ? ToolName : (ToolsetName + TEXT(".") + ToolName);
-		CachedOutputSchemas.Add(QualifiedName, OutputSchema);
+		const TValueOrError<UE::ToolsetRegistry::FToolDescriptor, FString> Descriptor = UE::ToolsetRegistry::FToolDescriptor::FromString(QualifiedName, false);
+		if (!Descriptor.HasError() && Descriptor.GetValue().ToolsetName.Equals(ToolsetName, ESearchCase::IgnoreCase))
+		{
+			CachedOutputSchemas.Add(UE::ModelContextProtocol::Analytics::MakeQualifiedToolName(ToolsetName, Descriptor.GetValue().ToolName), OutputSchema);
+		}
 
 		if (!bRegisterAsAdapter)
 		{
@@ -765,6 +769,7 @@ void FToolsetRegistryToolAdapterManager::NotifyClientsToolsListChanged()
 
 TSharedPtr<IModelContextProtocolTool> FToolsetRegistryToolAdapterManager::ResolveToolsetTool(const FString& ToolsetName, const FString& ToolName) const
 {
+	FString QualifiedName = UE::ModelContextProtocol::Analytics::MakeQualifiedToolName(ToolsetName, ToolName);
 	// Resolved as absent when it is not ours to offer, which is also how it reads in the
 	// catalog: a name reached by guessing rather than by listing gets the same answer.
 	if (UE::ToolsetRegistry::FToolsetRegistry* ToolsetRegistry = UE::ModelContextProtocol::Private::GetToolsetRegistry())
@@ -774,11 +779,25 @@ TSharedPtr<IModelContextProtocolTool> FToolsetRegistryToolAdapterManager::Resolv
 		{
 			return nullptr;
 		}
+		if (Toolset.IsValid()) { QualifiedName = UE::ModelContextProtocol::Analytics::MakeQualifiedToolName(Toolset->GetToolsetName(), ToolName); }
 	}
 
-	const FString QualifiedName = UE::ModelContextProtocol::Analytics::MakeQualifiedToolName(ToolsetName, ToolName);
 	// Tool-search mode does not register toolset tools with the MCP module, so the dispatched tool's `outputSchema` is not reachable via `Module->FindTool`. Use the cache populated at `RegisterTools` time.
-	const TSharedPtr<FJsonObject> DispatchedOutputSchema = CachedOutputSchemas.FindRef(QualifiedName);
+	TSharedPtr<FJsonObject> DispatchedOutputSchema;
+	const TPair<FString, TSharedPtr<FJsonObject>>* CachedTool = nullptr;
+	int32 MatchCount = 0;
+	for (TMultiMap<FString, TSharedPtr<FJsonObject>>::TConstKeyIterator Candidate = CachedOutputSchemas.CreateConstKeyIterator(QualifiedName); Candidate; ++Candidate)
+	{
+		++MatchCount;
+		CachedTool = &*Candidate;
+		if (Candidate.Key().Equals(QualifiedName, ESearchCase::CaseSensitive)) { MatchCount = 1; break; }
+	}
+	if (MatchCount > 1) { return nullptr; }
+	if (CachedTool)
+	{
+		QualifiedName = CachedTool->Key;
+		DispatchedOutputSchema = CachedTool->Value;
+	}
 	return MakeShared<FToolsetRegistryToolAdapter>(QualifiedName, FString(), nullptr, DispatchedOutputSchema, nullptr, false);
 }
 

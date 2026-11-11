@@ -73,7 +73,7 @@ struct FToolsetRegistryToolAdapterManager
 	bool IsToolsetRegistrySubscriptionBound() const { return OnToolsetRegisteredHandle.IsValid(); }
 
 private:
-	/** Parses a toolset schema, caches each tool's `outputSchema` keyed by qualified name, and (when `bRegisterAsAdapter`) creates + registers an `FToolsetRegistryToolAdapter` per tool. Returns the number of adapters registered. */
+	/** Parses a toolset schema, caches `outputSchema` by qualified name for tools that resolve to the supplying toolset, and (when `bRegisterAsAdapter`) creates + registers an `FToolsetRegistryToolAdapter` per tool. Returns the number of adapters registered. */
 	int32 RegisterToolsFromSchema(const FString& ToolsetName, const UE::ToolsetRegistry::FToolsetJsonSchema& Schema, bool bRegisterAsAdapter);
 
 	/** Returns a compact text listing of all toolsets (name + description). */
@@ -91,7 +91,7 @@ private:
 	TArray<TSharedRef<IModelContextProtocolTool>> MetaTools;
 
 	/** Tool-search adapters need cached output schemas because their tools have no native MCP registration. */
-	TMap<FString, TSharedPtr<FJsonObject>> CachedOutputSchemas;
+	TMultiMap<FString, TSharedPtr<FJsonObject>> CachedOutputSchemas;
 
 	FDelegateHandle OnRefreshToolsHandle;
 	FDelegateHandle OnGatherInstructionsHandle;
