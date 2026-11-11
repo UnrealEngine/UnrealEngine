@@ -98,6 +98,16 @@ namespace HordeServer.Jobs
 					throw new StructuredRpcException(StatusCode.OutOfRange, "Agent {AgentId} does not exist", request.AgentId);
 				}
 
+				// Only the agent's own session may update its workspaces. The response carries the cluster's Perforce
+				// credentials, and the agent id is supplied by the caller. Checked on every iteration, since the agent
+				// is re-read after a failed update and its session may have changed. The reason names the agent's
+				// current session id, so it is logged rather than returned to a caller that only supplied an agent id.
+				if (!_agentService.AuthorizeSession(agent, context.GetHttpContext().User, out string authReason))
+				{
+					_logger.LogInformation("Rejected workspace update for {AgentId}: {Reason}", request.AgentId, authReason);
+					throw new StructuredRpcException(StatusCode.PermissionDenied, "Not authenticated for {AgentId}", request.AgentId);
+				}
+
 				// Get the new workspaces
 				List<AgentWorkspaceInfo> currentWorkspaces = request.Workspaces.Select(x => new AgentWorkspaceInfo(x)).ToList();
 
