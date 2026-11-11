@@ -154,6 +154,21 @@ void MarkAndRenameMaterialForGarbage(UMaterialInstanceConstant* MIC)
 	}
 }
 
+#if WITH_EDITORONLY_DATA
+void ReinitializeOwnerInstances(const UNiagaraRendererProperties& Renderer)
+{
+	FNiagaraSystemUpdateContext UpdateContext;
+	if (const UNiagaraSystem* OwnerSystem = Renderer.GetTypedOuter<UNiagaraSystem>())
+	{
+		UpdateContext.Add(OwnerSystem, true);
+	}
+	else
+	{
+		UpdateContext.Add(Renderer.GetOuterEmitter(), true);
+	}
+}
+#endif
+
 } // NiagaraRendererPropertiesPrivate
 
 FNiagaraRendererVariableInfo::FNiagaraRendererVariableInfo(const FNiagaraDataSetCompiledData* CompiledData, const FNiagaraVariableBase& Variable)
@@ -1396,6 +1411,29 @@ void UNiagaraRendererProperties::PostEditChangeProperty(struct FPropertyChangedE
 		EmitterData->RebuildRendererBindings(*GetOuterEmitter().Emitter);
 	}
 
+	// PostEditChange() with no property (set_editor_properties) skips the chain hook; it only reinitializes, so per-property work such as recompiles needs set_editor_property.
+	if (PropertyChangedEvent.Property == nullptr && !GIsTransacting)
+	{
+		NiagaraRendererPropertiesPrivate::ReinitializeOwnerInstances(*this);
+	}
+}
+
+void UNiagaraRendererProperties::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
+{
+	// Subclasses finish their PostEditChangeProperty inside Super, so running instances reinit against the final state.
+	Super::PostEditChangeChainProperty(PropertyChangedEvent);
+
+	if (PropertyChangedEvent.Property != nullptr && !(PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive))
+	{
+		NiagaraRendererPropertiesPrivate::ReinitializeOwnerInstances(*this);
+	}
+}
+
+void UNiagaraRendererProperties::PostEditUndo()
+{
+	// Undo restores properties through PostEditChangeProperty, which skips the chain hook above.
+	Super::PostEditUndo();
+	NiagaraRendererPropertiesPrivate::ReinitializeOwnerInstances(*this);
 }
 
 #endif

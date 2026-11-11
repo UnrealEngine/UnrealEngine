@@ -513,8 +513,9 @@ void UNiagaraSpriteRendererProperties::PostEditChangeProperty(struct FPropertyCh
 		SyncCutoutCustomVerticesToBoundingMode(bBoundingModeChanged);
 	}
 
-	// Update the cutout data (if needed)
-	if ((PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSpriteRendererProperties, CutoutMode)) ||
+	// Update the cutout data (if needed); no property means undo or a batch write, and the derived data isn't transacted.
+	if ((PropertyChangedEvent.Property == nullptr) ||
+		(PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSpriteRendererProperties, CutoutMode)) ||
 		(PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSpriteRendererProperties, bCutoutIgnoreSubUV)) ||
 		(PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSpriteRendererProperties, CutoutTexture)) ||
 		(PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSpriteRendererProperties, BoundingMode)) ||

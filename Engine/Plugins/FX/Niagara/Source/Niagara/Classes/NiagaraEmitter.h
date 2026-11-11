@@ -664,6 +664,8 @@ public:
 	virtual void PostRename(UObject* OldOuter, const FName OldName) override;
 	virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PreEditUndo() override;
+	virtual void PostEditUndo() override;
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS // Suppress compiler warning on override of deprecated function
 	UE_DEPRECATED(5.0, "Use version that takes FObjectPreSaveContext instead.")
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -1038,6 +1040,9 @@ private:
 
 	/** A multicast delegate which is called whenever all the scripts for this emitter have been compiled (successfully or not). */
 	FOnEmitterCompiled OnGPUScriptCompiledDelegate;
+
+	/** What the emitter was bound to when an undo began; PostEditUndo unbinds these, so notifications sent during the undo still arrive. */
+	TArray<TWeakObjectPtr<UObject>> NotificationSourcesBeforeUndo;
 
 	void RaiseOnEmitterGPUCompiled(UNiagaraScript* InScript, const FGuid& ScriptVersion);
 

@@ -293,7 +293,7 @@ struct FNiagaraRendererMaterialParameters
 * of those specific properties is stored on UNiagaraEmitter (on the System) for serialization
 * and handed back to the System renderer on load.
 */
-UCLASS(ABSTRACT, MinimalAPI)
+UCLASS(ABSTRACT, MinimalAPI, meta = (PythonType))
 class UNiagaraRendererProperties : public UNiagaraMergeable
 {
 	GENERATED_BODY()
@@ -317,6 +317,8 @@ public:
 #endif //WITH_EDITOR
 #if WITH_EDITORONLY_DATA
 	NIAGARA_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	NIAGARA_API virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	NIAGARA_API virtual void PostEditUndo() override;
 #endif
 
 	//UObject Interface End
