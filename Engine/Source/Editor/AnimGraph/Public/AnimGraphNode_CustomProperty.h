@@ -73,6 +73,7 @@ protected:
 	friend struct FCustomPropertyOptionalPinManager;
 	friend class SAnimationGraphNode;
 	friend class UAnimationGraphSchema;
+	friend class FAnimGraphEditorUtils;
 	
 	/** List of property names we know to exist on the target class, so we can detect when
 	 *  Properties are added or removed on reconstruction

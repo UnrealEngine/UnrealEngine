@@ -13,6 +13,7 @@ class UAnimGraphNodeBinding_Base : public UAnimGraphNodeBinding
 private:
 	friend class UAnimGraphNode_Base;
 	friend class UAnimBlueprintExtension_Base;
+	friend class FAnimGraphEditorUtils;
 
 	// UAnimGraphNodeBinding interface
 	virtual UScriptStruct* GetAnimNodeHandlerStruct() const override;

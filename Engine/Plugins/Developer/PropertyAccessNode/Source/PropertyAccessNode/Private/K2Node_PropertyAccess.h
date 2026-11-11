@@ -58,6 +58,8 @@ public:
 	const FText& GetCompiledContextDesc() const { return CompiledContextDesc; }
 
 private:
+	friend class FAnimGraphEditorUtils;
+
 	/** Path that this access exposes */
 	UPROPERTY()
 	TArray<FString> Path;
