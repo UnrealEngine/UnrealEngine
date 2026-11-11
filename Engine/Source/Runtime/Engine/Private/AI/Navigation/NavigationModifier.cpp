@@ -481,6 +481,7 @@ void FAreaNavModifier::Init(const TSubclassOf<UNavAreaBase> InAreaClass)
 {
 	bExpandTopByCellHeight = false;
 	bIncludeAgentHeight = false;
+	bIsLowAreaModifier = false;
 	ApplyMode = ENavigationAreaMode::Apply;
 	Cost = 0.0f;
 	FixedCost = 0.0f;
@@ -733,7 +734,7 @@ void FSimpleLinkNavModifier::SetSegmentLinks(const TArray<FNavigationSegmentLink
 
 void FSimpleLinkNavModifier::AppendLinks(const TArray<FNavigationLink>& InLinks)
 {
-	const int32 LinkBase = SegmentLinks.Num();
+	const int32 LinkBase = Links.Num();
 	Links.Append(InLinks);
 
 	for (int32 Idx = 0; Idx < InLinks.Num(); Idx++)
@@ -797,6 +798,12 @@ void FSimpleLinkNavModifier::UpdateFlags()
 	{
 		bHasMetaAreasPoint |= Links[Idx].HasMetaArea();
 		bHasFallDownLinks |= Links[Idx].MaxFallDownLength > 0.f;
+	}
+
+	for (int32 Idx = 0; Idx < SegmentLinks.Num(); Idx++)
+	{
+		bHasMetaAreasSegment |= SegmentLinks[Idx].HasMetaArea();
+		bHasFallDownLinks |= SegmentLinks[Idx].MaxFallDownLength > 0.f;
 	}
 	
 	bHasMetaAreas = bHasMetaAreasSegment || bHasMetaAreasPoint;

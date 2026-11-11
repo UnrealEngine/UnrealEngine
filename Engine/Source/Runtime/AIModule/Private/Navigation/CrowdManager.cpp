@@ -1150,8 +1150,13 @@ void UCrowdManager::DrawDebugSharedBoundary() const
 	FColor Colors[] = { FColorList::Red, FColorList::Orange };
 
 	const dtSharedBoundary* sharedBounds = DetourCrowd->getSharedBoundary();
-	for (int32 Idx = 0; Idx < sharedBounds->Data.Num(); Idx++)
+	for (int32 Idx = 0; Idx < sharedBounds->Data.GetMaxIndex(); Idx++)
 	{
+		if (!sharedBounds->Data.IsAllocated(Idx))
+		{
+			continue;
+		}
+
 		FColor Color = Colors[Idx % UE_ARRAY_COUNT(Colors)];
 		const FVector Center = Recast2UnrealPoint(sharedBounds->Data[Idx].Center);
 		DrawDebugCylinder(DebugDrawingWorld, Center - FCrowdDebug::Offset, Center, UE_REAL_TO_FLOAT_CLAMPED_MAX(sharedBounds->Data[Idx].Radius), 32, Color);

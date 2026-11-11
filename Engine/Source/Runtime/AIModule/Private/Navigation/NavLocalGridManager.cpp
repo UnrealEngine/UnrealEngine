@@ -386,7 +386,8 @@ int32 UNavLocalGridManager::AddLocalNavigationGridForCapsule(UObject* WorldConte
 	int32 GridId = 0;
 
 	UNavLocalGridManager* GridManager = UNavLocalGridManager::GetCurrent(WorldContextObject);
-	UE_CVLOG_UELOGF(Radius2D <= 0, WorldContextObject, LogNavigation, Warning, "%hs must be called with a positive non-zero Radius2 Dbut received %d.", __FUNCTION__, Radius2D);
+	UE_CVLOG_UELOGF(Radius2D <= 0, WorldContextObject, LogNavigation, Warning, "%hs must be called with a positive non-zero Radius2D but received %d."
+		, __FUNCTION__, Radius2D);
 	if (GridManager && Radius2D > 0)
 	{
 		FNavLocalGridData GridData(Location, FVector2D(CapsuleRadius + UNavLocalGridManager::GridCellSize * Radius2D, CapsuleRadius + UNavLocalGridManager::GridCellSize * Radius2D));

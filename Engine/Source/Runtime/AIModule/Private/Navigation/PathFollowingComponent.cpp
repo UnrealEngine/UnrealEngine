@@ -1800,7 +1800,7 @@ void UPathFollowingComponent::DisplayDebug(UCanvas* Canvas, const FDebugDisplayI
 		FString TargetDesc = FString::Printf(TEXT("  Move target [%d/%d]: %s (%s)"),
 			MoveSegmentEndIndex, NumMoveSegments, *GetCurrentTargetLocation().ToString(), *GetNameSafe(DestinationActor.Get()));
 		
-		DisplayDebugManager.DrawString(FString::Printf(TEXT("  Move status: %s"), *GetStatusDesc()));
+		DisplayDebugManager.DrawString(TargetDesc);
 	}
 }
 
@@ -1875,7 +1875,7 @@ void UPathFollowingComponent::GetDebugStringTokens(TArray<FString>& Tokens, TArr
 	// add debug params
 	float CurrentDot = 0.0f, CurrentDistance = 0.0f, CurrentHeight = 0.0f;
 	uint8 bFailedDot = 0, bFailedDistance = 0, bFailedHeight = 0;
-	DebugReachTest(CurrentDot, CurrentDistance, CurrentHeight, bFailedHeight, bFailedDistance, bFailedHeight);
+	DebugReachTest(CurrentDot, CurrentDistance, CurrentHeight, bFailedDot, bFailedDistance, bFailedHeight);
 
 	Tokens.Add(TEXT("dot"));
 	Flags.Add(EPathFollowingDebugTokens::ParamName);
@@ -1932,13 +1932,14 @@ void UPathFollowingComponent::OnStartedFalling()
 
 void UPathFollowingComponent::LockResource(EAIRequestPriority::Type LockSource)
 {
-	const static UEnum* SourceEnum = StaticEnum<EAILockSource::Type>();
+	const static UEnum* SourceEnum = StaticEnum<EAIRequestPriority::Type>();
 	const bool bWasLocked = ResourceLock.IsLocked();
 
 	ResourceLock.SetLock(LockSource);
 	if (bWasLocked == false)
 	{
-		UE_VLOG(GetOwner(), LogPathFollowing, Log, TEXT("Locking Move by source %s"), SourceEnum ? *SourceEnum->GetNameStringByValue(Status) : TEXT("invalid"));
+		UE_VLOG(GetOwner(), LogPathFollowing, Log, TEXT("Locking Move by source %s")
+			, SourceEnum ? *SourceEnum->GetNameStringByValue(LockSource) : TEXT("invalid"));
 		PauseMove(CurrentRequestId, EPathFollowingVelocityMode::Reset);
 	}
 }

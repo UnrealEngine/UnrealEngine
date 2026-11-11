@@ -840,7 +840,9 @@ void UCrowdFollowingComponent::SetMoveSegment(int32 SegmentStartIndex)
 		}
 		else if (CrowdManager->GetNavData() != RecastNavData)
 		{
-			UE_VLOG(GetOwner(), LogCrowdFollowing, Error, TEXT("Invalid navigation data in UCrowdFollowingComponent::SetMoveSegment, expected 0x%X, got: 0x%X"), CrowdManager->GetNavData(), RecastNavData);
+			UE_VLOG(GetOwner(), LogCrowdFollowing, Error
+				, TEXT("Invalid navigation data in UCrowdFollowingComponent::SetMoveSegment, expected %s, got: %s")
+				, *GetNameSafe(CrowdManager->GetNavData()), *GetNameSafe(RecastNavData));
 			OnPathFinished(FPathFollowingResult(EPathFollowingResult::Aborted, FPathFollowingResultFlags::InvalidPath));
 			return;
 		}
@@ -1210,7 +1212,7 @@ void UCrowdFollowingComponent::GetDebugStringTokens(TArray<FString>& Tokens, TAr
 	{
 		float CurrentDot = 0.0f, CurrentDistance = 0.0f, CurrentHeight = 0.0f;
 		uint8 bFailedDot = 0, bFailedDistance = 0, bFailedHeight = 0;
-		DebugReachTest(CurrentDot, CurrentDistance, CurrentHeight, bFailedHeight, bFailedDistance, bFailedHeight);
+		DebugReachTest(CurrentDot, CurrentDistance, CurrentHeight, bFailedDot, bFailedDistance, bFailedHeight);
 
 		Tokens.Add(TEXT("dist2D"));
 		Flags.Add(EPathFollowingDebugTokens::ParamName);
