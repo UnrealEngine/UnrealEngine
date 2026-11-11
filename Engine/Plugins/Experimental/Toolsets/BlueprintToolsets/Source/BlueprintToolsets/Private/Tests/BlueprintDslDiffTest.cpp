@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "BlueprintDslDomain.h"
 #include "BlueprintDslTestFixture.h"
 #include "BlueprintDslToolset.h"
 #include "BlueprintToolset.h"
@@ -294,13 +295,14 @@ void FBlueprintDslDiffSpec::Define()
 		Write(New, GoodbyeDsl);
 		const FString Scope = UEdGraphSchema_K2::GN_EventGraph.ToString();
 		UE::GraphDsl::FGraphDslSessionManager& Sessions = UE::GraphDsl::FGraphDslService::Get().GetSessionManager();
-		Sessions.Remove(Old->GetPathName(), Scope);
-		Sessions.Remove(New->GetPathName(), Scope);
+		const FName DomainName = UE::GraphDsl::BlueprintDsl::FBlueprintDslDomain::Get().GetInfo().DomainName;
+		Sessions.Remove(Old->GetPathName(), Scope, DomainName);
+		Sessions.Remove(New->GetPathName(), Scope, DomainName);
 
 		Diff(Old, New);
 
-		TestNull(TEXT("old side session"), Sessions.Find(Old->GetPathName(), Scope));
-		TestNull(TEXT("new side session"), Sessions.Find(New->GetPathName(), Scope));
+		TestNull(TEXT("old side session"), Sessions.Find(Old->GetPathName(), Scope, DomainName));
+		TestNull(TEXT("new side session"), Sessions.Find(New->GetPathName(), Scope, DomainName));
 	});
 
 	Describe(TEXT("node id styles"), [this]()

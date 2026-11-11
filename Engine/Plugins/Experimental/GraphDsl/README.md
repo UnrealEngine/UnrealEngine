@@ -9,7 +9,8 @@ This document is for **writing a dialect** — a `IGraphDslDomain` implementatio
 that teaches the core about one kind of graph. The core has no tools of its own;
 each dialect's toolset exposes them, and its `Docs` tool returns the grammar. For
 a worked example, read the Blueprint dialect in
-`BlueprintToolsets/Private/BlueprintDsl*`.
+`BlueprintToolsets/Private/BlueprintDsl*`. A variant of an existing graph kind
+derives from it; see "Building on another dialect".
 
 ## What the core does, and what it leaves to you
 
@@ -25,11 +26,12 @@ The core owns the *text* and the *edit machinery*. You own the *graph*.
 | Layered graph layout | Supply clusters, sizes and pinned positions |
 | A stable error-code vocabulary for shared failures | Pick the right code, and the right severity |
 
-**Dialects are independent.** Nothing your dialect declares — heads, metadata
-keywords, error codes — can affect another dialect, and nothing another dialect does
-can affect yours. Your names are yours; you do not need to check what other dialects
-use. If you find yourself needing to coordinate with another dialect, that is a core
-bug.
+**Dialects are independent, or derived.** An independent dialect declares its own
+heads, metadata keywords and error codes, and nothing it declares can affect another
+dialect. Your names are yours; you do not need to check what other dialects use. A
+derived dialect is independent in the same way, and also builds on another dialect
+through the public API that dialect publishes (see "Building on another dialect"). If
+two independent dialects need to coordinate, that is a core bug.
 
 The single most important thing to internalize: **`NotImplemented` is not an
 error.** It means "I cannot do this incrementally — rebuild instead," and the core
@@ -44,6 +46,28 @@ Edit, sessions, revisions, transactions and rollback. Every `Edit` will take the
 slow path, because every granular op defaults to `NotImplemented` and the core
 escalates in place, adding a warning that says so. That is a shippable dialect; make
 it work before you make it fast.
+
+## Building on another dialect
+
+A variant of an existing graph kind is a derived dialect, not a copy of the base. The
+Animation Blueprint is a Blueprint with extra graphs, so it derives from the Blueprint
+dialect. Follow this pattern:
+
+- Give the variant its own `IGraphDslDomain`, `GetInfo`, vocabulary, error codes,
+  `Docs` and toolset, and validate the vocabulary as in step 1. It shares no state with
+  the base dialect.
+- Reuse the base dialect's expressions and node naming through its public API. Do not
+  copy its tables. The Blueprint dialect publishes `RaiseExpressionInputs` and
+  `LowerExpressionInputs` for pins fed by expressions, and
+  `IBlueprintNodeReferenceProvider` for naming and creating node kinds the Blueprint
+  library cannot.
+- Split graphs by asset and graph schema so each graph has exactly one dialect. The
+  Blueprint dialect writes the event and function graphs of an Animation Blueprint, and
+  the animation dialect writes the animation graphs.
+- If you need something the base does not publish, ask its owner for an extension
+  point. Do not include its private files.
+- A base dialect adds only what every derived dialect can use, and knows nothing about
+  any of them.
 
 ## The authoring path
 

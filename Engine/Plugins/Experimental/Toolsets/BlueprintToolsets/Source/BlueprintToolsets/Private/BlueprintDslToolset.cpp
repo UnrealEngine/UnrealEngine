@@ -147,7 +147,8 @@ namespace
 		FGraphDslSessionManager& Sessions = Service.GetSessionManager();
 		const FString Scope = Names::CanonicalScope(Names::EncodeScopeSegment(GraphName));
 		const FString SessionPath = Blueprint->GetPathName();
-		const FGraphDslSession* Existing = Sessions.Find(SessionPath, Scope);
+		const FName DomainName = BlueprintDomain().GetInfo().DomainName;
+		const FGraphDslSession* Existing = Sessions.Find(SessionPath, Scope, DomainName);
 		const TOptional<FGraphDslSession> Saved = Existing ? TOptional<FGraphDslSession>(*Existing) : TOptional<FGraphDslSession>();
 
 		TValueOrError<FGraphDslResult, FGraphDslError> Result =
@@ -158,7 +159,7 @@ namespace
 		}
 		else
 		{
-			Sessions.Remove(SessionPath, Scope);
+			Sessions.Remove(SessionPath, Scope, DomainName);
 		}
 		if (Result.HasError())
 		{

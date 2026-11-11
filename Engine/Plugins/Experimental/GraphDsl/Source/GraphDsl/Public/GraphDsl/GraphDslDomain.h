@@ -120,7 +120,8 @@ namespace UE::GraphDsl
 	};
 
 	/** Interface implemented by each graph domain. Raise and Lower are required; unsupported
-	 * incremental operations request a rebuild. All methods run on the game thread. */
+	 * incremental operations request a rebuild. All methods run on the game thread. A dialect derived
+	 * from another keeps its own domain and reuses the base dialect's public API. */
 	class IGraphDslDomain
 	{
 	public:

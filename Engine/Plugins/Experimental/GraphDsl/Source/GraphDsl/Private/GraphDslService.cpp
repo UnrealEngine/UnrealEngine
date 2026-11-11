@@ -135,6 +135,7 @@ namespace UE::GraphDsl
 			FGraphDslSession Session;
 			Session.AssetPath = AssetPath;
 			Session.Scope = Scope;
+			Session.DomainName = Domain.GetInfo().DomainName;
 			Session.AnnotatedForms = MoveTemp(Doc.AnnotatedForms);
 			Session.bPositionsInText = Doc.bPositionsInText;
 			Session.BaselineText = MoveTemp(Doc.Dsl);
@@ -381,7 +382,7 @@ namespace UE::GraphDsl
 
 		// Diff against the caller's current session so entries whose text is unchanged keep their nodes and layout.
 		const FString SessionPath = Asset->GetPathName();
-		const FGraphDslSession* Session = Tombstones.IsEmpty() ? Sessions.Find(SessionPath, Scope) : nullptr;
+		const FGraphDslSession* Session = Tombstones.IsEmpty() ? Sessions.Find(SessionPath, Scope, Domain.GetInfo().DomainName) : nullptr;
 		bool bAssetChanged = true;
 		FGraphDslError DiscardedError;
 		const bool bSessionCurrent = Session != nullptr
@@ -414,7 +415,7 @@ namespace UE::GraphDsl
 		}
 		const FString SessionPath = Asset->GetPathName();
 
-		const FGraphDslSession* Session = Sessions.Find(SessionPath, Scope);
+		const FGraphDslSession* Session = Sessions.Find(SessionPath, Scope, Domain.GetInfo().DomainName);
 		if (Session == nullptr)
 		{
 			return MakeError(FGraphDslError::Make(ErrorCodes::NoReadSession, EGraphDslErrorKind::StaleRevision,
