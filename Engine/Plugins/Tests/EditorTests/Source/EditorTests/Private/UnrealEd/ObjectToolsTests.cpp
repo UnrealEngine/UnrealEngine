@@ -2,12 +2,18 @@
 
 #include "ObjectToolsTests.h"
 
+#include "HAL/FileManager.h"
+#include "Misc/Guid.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "Editor.h"
 #include "Editor/Transactor.h"
 #include "ObjectTools.h"
+#include "PackageTools.h"
+#include "UObject/Package.h"
+#include "UObject/SavePackage.h"
 #include "ScopedTransaction.h"
 #include "Tests/AutomationTestSettings.h"
 #include "Tests/AutomationEditorCommon.h"
@@ -284,6 +290,18 @@ bool FObjectToolsTests_GatherObjectReferencersForDeletion::RunTest(const FString
 		TestGatherObjectReferencersForDeletion(TempPackage, TEXT("GatherObjectReferencersForDeletion shouldn't detect any reference on any objects inside TempPackage"), false, false);
 	}
 
+	// Test object inside the package still pinned by the loader once its load is complete
+	{
+		UObjectToolsTestObject* PinnedObject = NewObject<UObjectToolsTestObject>(TempPackage, NAME_None, RF_Transactional);
+		PinnedObject->SetInternalFlags(EInternalObjectFlags::LoaderImport);
+		ON_SCOPE_EXIT
+		{
+			PinnedObject->AtomicallyClearInternalFlags(EInternalObjectFlags::LoaderImport);
+		};
+
+		TestGatherObjectReferencersForDeletion(TempPackage, TEXT("GatherObjectReferencersForDeletion shouldn't detect a LoaderImport pin as an internal reference inside TempPackage"), false, false);
+	}
+
 	return true;
 }
 
@@ -316,6 +334,84 @@ bool FObjectToolsTests_ForceDeleteObjects::RunTest(const FString&)
 		ObjectTools::ForceDeleteObjects({ ObjectInPackageA, ObjectInPackageB }),
 		2
 	);
+
+	return true;
+}
+
+/**
+* Automation test for validating that ForceDeleteObjects deletes the package file of an asset loaded since the last GC.
+* The loader keeps such packages pinned until it lazily releases them, which must not prevent the deletion.
+*/
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FObjectToolsTests_ForceDeleteRecentlyLoadedAsset,
+	"Editor.ObjectTools.ForceDeleteRecentlyLoadedAsset",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FObjectToolsTests_ForceDeleteRecentlyLoadedAsset::RunTest(const FString&)
+{
+	// The legacy referencers gathering never counted the loader pin as a reference
+	static IConsoleVariable* CVarUseLegacyGetReferencersForDeletion = IConsoleManager::Get().FindConsoleVariable(TEXT("Editor.UseLegacyGetReferencersForDeletion"));
+	check(CVarUseLegacyGetReferencersForDeletion);
+	if (CVarUseLegacyGetReferencersForDeletion->GetBool())
+	{
+		AddInfo(TEXT("Editor.UseLegacyGetReferencersForDeletion is enabled, the referencers gathering being tested is not used"));
+		return true;
+	}
+
+	// Save the asset under a mount point unique to the test, then unload it so that it has to come back through the loader
+	const FString RootPath = FString::Printf(TEXT("/ObjectToolsTests%s/"), *FGuid::NewGuid().ToString());
+	const FString ContentPath = FPaths::ConvertRelativePathToFull(FPaths::AutomationTransientDir() / RootPath.Mid(1));
+	FPackageName::RegisterMountPoint(RootPath, ContentPath);
+	ON_SCOPE_EXIT
+	{
+		FPackageName::UnRegisterMountPoint(RootPath, ContentPath);
+		IFileManager::Get().DeleteDirectory(*ContentPath, /*RequireExists*/ false, /*Tree*/ true);
+	};
+
+	const TCHAR* AssetName = TEXT("RecentlyLoadedAsset");
+	const FString PackageName = RootPath + AssetName;
+	const FString PackageFilename = FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension());
+
+	const auto UnloadPackage = [](UPackage* Package)
+	{
+		UPackageTools::FUnloadPackageParams UnloadParams({ Package });
+		UnloadParams.bUnloadDirtyPackages = true;
+		UnloadParams.bResetTransBuffer = false;
+		UPackageTools::UnloadPackages(UnloadParams);
+	};
+
+	{
+		UPackage* Package = CreatePackage(*PackageName);
+		UObjectToolsTestObject* Asset = NewObject<UObjectToolsTestObject>(Package, AssetName, RF_Public | RF_Standalone);
+
+		FSavePackageArgs SaveArgs;
+		SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
+		const bool bIsSaved = UPackage::SavePackage(Package, Asset, *PackageFilename, SaveArgs);
+		UnloadPackage(Package);
+		if (!TestTrue(TEXT("The test asset should be saved"), bIsSaved) ||
+			!TestNull(TEXT("The test package should be unloaded"), FindPackage(nullptr, *PackageName)))
+		{
+			return false;
+		}
+	}
+
+	UPackage* LoadedPackage = LoadPackage(nullptr, *PackageName, LOAD_None);
+	UObjectToolsTestObject* LoadedAsset = LoadedPackage ? FindObject<UObjectToolsTestObject>(LoadedPackage, AssetName) : nullptr;
+	if (!TestNotNull(TEXT("The test asset should be loaded"), LoadedAsset))
+	{
+		return false;
+	}
+
+	// The loader may already have released the package, e.g. from the async loading thread
+	if (!LoadedAsset->HasAnyInternalFlags(EInternalObjectFlags::LoaderImport))
+	{
+		AddInfo(TEXT("The loader released the test package before the deletion, a pinned package is not being exercised"));
+		UnloadPackage(LoadedPackage);
+		return true;
+	}
+
+	TestEqual(TEXT("ForceDeleteObjects should delete the test asset"), ObjectTools::ForceDeleteObjects({ LoadedAsset }, /*ShowConfirmation*/ false), 1);
+	TestFalse(TEXT("ForceDeleteObjects should delete the package file of an asset loaded since the last GC"), IFileManager::Get().FileExists(*PackageFilename));
 
 	return true;
 }

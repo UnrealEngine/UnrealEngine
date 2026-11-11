@@ -343,12 +343,17 @@ namespace ObjectTools
 
 			bool bIsReferencedInternally = false;
 
+			// Once loading is done, LoaderImport only remains because the loader releases its package references
+			// lazily (at the next GC at the latest). It does not keep the objects alive past that point, so it must
+			// not count as a reference, otherwise any package loaded since the last GC is reported as referenced.
+			constexpr EInternalObjectFlags InternalKeepFlags = EInternalObjectFlags_GarbageCollectionKeepFlags & ~EInternalObjectFlags::LoaderImport;
+
 			TSet<UObject*> InternalReferences;
 			// The old behavior of GatherObjectReferencersForDeletion will find anything that prevents 
 			// InObject from being garbage collected, including internal sub objects.
 			for (UObject* ObjectToDelete : ObjectsToDelete)
 			{
-				if ((ObjectToDelete->HasAnyFlags(GARBAGE_COLLECTION_KEEPFLAGS) || ObjectToDelete->HasAnyInternalFlags(EInternalObjectFlags_GarbageCollectionKeepFlags)))
+				if ((ObjectToDelete->HasAnyFlags(GARBAGE_COLLECTION_KEEPFLAGS) || ObjectToDelete->HasAnyInternalFlags(InternalKeepFlags)))
 				{
 					InternalReferences.Add(ObjectToDelete);
 					bOutIsReferenced = true;
