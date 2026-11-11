@@ -9,6 +9,7 @@
 #include "Hash/Blake3.h"
 #include "Hash/BuzHash.h"
 #include "Hash/CityHash.h"
+#include "Hash/SipHash.h"
 #include "Hash/xxhash.h"
 #include "HAL/UnrealMemory.h"
 #include "Logging/LogMacros.h"
@@ -70,6 +71,10 @@ static uint64 Hash_City32(const void* Data, uint64 Size) { return CityHash32(Dat
 static uint64 Hash_City64(const void* Data, uint64 Size) { return CityHash64(Data, Size); }
 static uint64 Hash_Xxh64 (const void* Data, uint64 Size) { return FXxHash64::HashBuffer(Data, Size).Hash; }
 static uint64 Hash_Xxh128(const void* Data, uint64 Size) { return FXxHash128::HashBuffer(Data, Size).HashLow; }
+
+static constexpr UE::FSipHashKey GSipHashKey{ 0xb7cd8b10664a7743ull, 0xdfd8c0a3cd18fc18ull };
+static uint64 Hash_SipHash13(const void* Data, uint64 Size) { return UE::SipHash13(GSipHashKey, Data, Size); }
+static uint64 Hash_SipHash24(const void* Data, uint64 Size) { return UE::SipHash24(GSipHashKey, Data, Size); }
 
 static uint64 Hash_Buz(const void* Data, uint64 Size)
 {
@@ -176,6 +181,8 @@ static const FHasher GHashers[] =
 	{ TEXT("PointerHash"),    false, 32, &Hash_PointerHash    },
 	{ TEXT("HashCombine"),    false, 32, &Hash_HashCombine    },
 	{ TEXT("HashCombineFast"),false, 32, &Hash_HashCombineFast},
+	{ TEXT("SipHash-1-3"),    true,  64, &Hash_SipHash13      },
+	{ TEXT("SipHash-2-4"),    true,  64, &Hash_SipHash24      },
 	{ TEXT("Blake3"),         true,  64, &Hash_Blake3         },
 	{ TEXT("SHA1"),           true,  64, &Hash_Sha1           },
 	{ TEXT("MD5"),            true,  64, &Hash_Md5            },
