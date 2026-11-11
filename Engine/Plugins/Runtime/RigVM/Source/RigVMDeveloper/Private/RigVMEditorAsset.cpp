@@ -1049,8 +1049,11 @@ bool IRigVMEditorAssetInterface::ResetEarlyExitInstruction(bool bResetCallstack)
 	{
 		for (URigVMNode* Node : Graph->GetNodes())
 		{
-			Node->SetHasEarlyExitMarker(false);
-			Node->SetIsExcludedByEarlyExit(false);
+			if (IsValid(Node))
+			{
+				Node->SetHasEarlyExitMarker(false);
+				Node->SetIsExcludedByEarlyExit(false);
+			}
 		}
 	}
 
@@ -3211,6 +3214,36 @@ void IRigVMEditorAssetInterface::PostTransacted(const FTransactionObjectEvent& T
 
 	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo)
 	{
+		// Remove the stale entries from every model with an existing controller before the action stack
+		// replays its actions, so no notification or compilation reads a null node.
+		// GetOrCreateController removes them when it creates a controller.
+		// Skip a null slot in GetModels(), so a root graph rename that FRigVMClient::PostTransacted
+		// repairs later does not crash here.
+		FRigVMClient* RigVMClient = GetRigVMClient();
+		TArray<URigVMGraph*> ModelsToClean;
+		for (URigVMGraph* RootModel : RigVMClient->GetModels())
+		{
+			if (RootModel)
+			{
+				ModelsToClean.Add(RootModel);
+				ModelsToClean.Append(RootModel->GetContainedGraphs(true));
+			}
+		}
+
+		if (URigVMFunctionLibrary* FunctionLibrary = RigVMClient->GetFunctionLibrary())
+		{
+			ModelsToClean.Add(FunctionLibrary);
+			ModelsToClean.Append(FunctionLibrary->GetContainedGraphs(true));
+		}
+
+		for (URigVMGraph* Model : ModelsToClean)
+		{
+			if (URigVMController* Controller = GetController(Model))
+			{
+				Controller->RemoveStaleNodes();
+			}
+		}
+
 		// The action stack undo/redo transaction should always execute first
 		// It already knows whether or not it has already executed or not
 		GetRigVMClient()->GetOrCreateActionStack()->PostTransacted(TransactionEvent);
