@@ -43,7 +43,7 @@ void FRayTracingValidateGeometryBuildParamsCS::Dispatch(FRHICommandList& RHICmdL
 			continue;
 		}
 
-		const uint32 IndexBufferOffsetInBytes = Segment.FirstPrimitive * IndexStride * 3;
+		const uint32 IndexBufferOffsetInBytes = Initializer.IndexBufferOffset + Segment.FirstPrimitive * IndexStride * 3;
 
 		FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
 
