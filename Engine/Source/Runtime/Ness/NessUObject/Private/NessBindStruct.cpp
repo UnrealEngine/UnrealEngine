@@ -8,12 +8,16 @@
 #include "NessCastUE.h"
 #include "NessLog.h"
 #include "NessPropertyBindingFactories.h" // GUE.Factories
+#include "NessRoundtripTest.h"
 #include "NessUObjectBindingsInternal.h"
+#include "NessUObjectDynamicIdsInternal.h"
+#include "NessUObjectRuntime.h"
 #include "NessVisitMember.h"
 #include "Logging/StructuredLog.h"
 #include "UObject/Class.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/Object.h"
+#include "UObject/Package.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/UnrealType.h"
 #if WITH_VERSE_VM
@@ -25,6 +29,184 @@ namespace Ness::UE
 {
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
+// Selection and policy helpers
+
+static EPropertyFlags GDontBind;
+
+static const UStruct* FindNearestStructToBind(const UStruct* Struct);
+
+bool ShouldBind(const FProperty* Property)
+{
+	if (Property->PropertyFlags & GDontBind)
+	{
+		return false;
+	}
+
+	// Direct members of structs with no serializable state can safely be excluded from the schema
+	// as an optimization. For TPS compliance such an exclusion is not applicable for container properties.
+	if (HasAny<CASTCLASS_FStructProperty>(Property->GetCastFlags()))
+	{
+		return !!FindNearestStructToBind(static_cast<const FStructProperty*>(Property)->Struct);
+	}
+
+	return true;
+}
+
+// Helper to enable serializing empty UObject and UScriptStructs as their super class.
+//
+// E.g. FVector_NetQuantize10 is a pure runtime abstraction serialized as FVector.
+//		FAttenuationSubmixSendSettings is just a FSoundSubmixSendInfoBase but has a different
+//		default constructor that matters in sparse delta serialization.
+//		UObjects are never instantiated during serialization so can be safely simplified.
+//
+// This heuristic might need more tuning
+static bool ShouldBindAsSelf(const UStruct* Struct)
+{
+	for (const FField* Field = Struct->ChildProperties; Field; Field = Field->Next)
+	{
+		checkSlow(Field->IsA<FProperty>());
+		if (ShouldBind(static_cast<const FProperty*>(Field)))
+		{
+			return true;
+		}
+	}
+
+	if (const UScriptStruct* ScriptStruct = Cast<const UScriptStruct>(Struct))
+	{
+		if (ScriptStruct->StructFlags & STRUCT_SerializeNative)
+		{
+			return true;
+		}
+		if (!(ScriptStruct->StructFlags & STRUCT_ZeroConstructor))
+		{
+			return true;
+		}
+	}
+
+	// Todo: Optimize this and replace with a UHT-generated CLASS_HasSerializer (similar to STRUCT_SerializeNative)
+	// or with some ness specific mechanism. Needs to catch classes where the custom binding may not exist yet.
+	return GUE.Customs.FindStruct(GIds.Indexer.IndexBindId(IndexType(Struct))) != nullptr;
+}
+
+static const UStruct* FindNearestStructToBind(const UStruct* Struct)
+{
+	for (const UStruct* It = Struct; It; It = It->GetInheritanceSuper())
+	{
+		if (ShouldBindAsSelf(It))
+		{
+			return It;
+		}
+	}
+	return nullptr;
+}
+
+// Nearest struct in InStruct's super chain (self included) with bindable content, or InStruct itself when the whole chain is empty
+static const UScriptStruct* GetEffectiveStruct(const UScriptStruct* InStruct)
+{
+	const UStruct* Found = FindNearestStructToBind(InStruct);
+	return static_cast<const UScriptStruct*>(Found ? Found : InStruct);
+}
+
+const UClass* FindEffectiveClass(const UClass* InClass)
+{
+	// Duplicate the ShouldBindStructSchema class filter that is currently not part of the inner ShouldBindAsSelf heuristic
+	if (InClass && !InClass->HasAnyClassFlags(CLASS_NewerVersionExists))
+	{
+		return static_cast<const UClass*>(FindNearestStructToBind(InClass));
+	}
+	return nullptr;
+}
+
+static const UStruct* GetSuperToBind(const UStruct* Struct)
+{
+	return FindNearestStructToBind(Struct->GetInheritanceSuper());
+}
+
+// Should this UStruct have a struct schema?
+// This heuristic might need more tuning
+static bool ShouldBindStructSchema(const UStruct* Struct)
+{
+	if (Struct->HasAnyCastFlags(CASTCLASS_UFunction))
+	{
+		// Never bind UFunctions, they just happen to derive from UStruct and have no persisted object instances (exports).
+		// Note: Data defined functions are saved and loaded as objects (exports) of the native UFunction class.
+		return false;
+	}
+	if (Struct->HasAnyCastFlags(CASTCLASS_UClass))
+	{
+		const UClass* Class = static_cast<const UClass*>(Struct);
+		// Never bind REINST_/TRASHCLASS_ classes retired by blueprint recompilation
+		if (Class->HasAnyClassFlags(CLASS_NewerVersionExists))
+		{
+			return false;
+		}
+		// Never bind empty native classes
+		if (Class->HasAnyClassFlags(CLASS_Native))
+		{
+			return ShouldBindAsSelf(Struct);
+		}
+		// Always bind all data defined classes
+		return true;
+	}
+	// Always bind all UScriptStructs, including empty ones.
+	// Unlike classes, they may be referenced, saved and used in numerous ways like in
+	// typed containers or in custom bound dynamic struct members, see e.g. FInstancedStructBinding
+	check(Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct));
+
+	// todo: find out if we need to support > 16 alignment (currently struct defaults are aligned to 16)
+	// see /Script/TedsQueryStack.ScratchArrayTestOverAligned
+	const UScriptStruct::ICppStructOps* Ops = static_cast<const UScriptStruct*>(Struct)->GetCppStructOps();
+	if (Ops && Ops->GetAlignment() > 16)
+	{
+		UE_LOGFMT(LogNessUObject, Warning, " {Struct} not bound (alignment {Align} > {MaxAlign})", Struct->GetPathName(), Ops->GetAlignment(), 16);
+		return false;
+	}
+
+	return true;
+}
+
+static bool IsUnsupported(const UStruct* Struct)
+{
+	if (!Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))
+	{
+		// todo: eventually we need something for UClass with custom serializer
+		return false;
+	}
+
+	const UScriptStruct* ScriptStruct = static_cast<const UScriptStruct*>(Struct);
+	const UScriptStruct::ICppStructOps* CppStructOps = ScriptStruct->GetCppStructOps();
+
+	return CppStructOps && !CppStructOps->IsNessCompatible();
+}
+
+static EMemberPresence GetOccupancy(const UStruct* Struct)
+{
+	if (Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))
+	{
+		EStructFlags Flags = static_cast<const UScriptStruct*>(Struct)->StructFlags;
+		return (Flags & (STRUCT_Immutable | STRUCT_Atomic)) ? EMemberPresence::RequireAll : EMemberPresence::AllowSparse;
+	}
+	return EMemberPresence::AllowSparse;
+}
+
+static EPropertyFlags GetPropertiesToSkip(EBindMode Mode)
+{
+	EPropertyFlags Common = CPF_SkipSerialization | CPF_Deprecated;
+	switch (Mode)
+	{
+	case EBindMode::Source:		return Common | CPF_Transient;
+	case EBindMode::Runtime:	return Common | CPF_Transient | CPF_EditorOnly;
+	default:					return Common;
+	}
+}
+
+void SetPropertyBindMode(EBindMode Mode)
+{
+	GDontBind = GetPropertiesToSkip(Mode);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+// Property binder
 
 static FBindId FlagsToCommonBindId(uint64 MaskedCastFlags)
 {
@@ -375,7 +557,7 @@ inline void BindMembers(FPropertyBinder& Out, const UStruct* Struct)
 	}
 }
 
-void BindMembers(FBindId Id, EMemberPresence Occupancy, FOptionalDeclId SuperId, TConstArrayView<const UStruct*> StructsToWalk)
+static void BindMembers(FBindId Id, EMemberPresence Occupancy, FOptionalDeclId SuperId, TConstArrayView<const UStruct*> StructsToWalk)
 {
 	FPropertyBinder Binder(Id, Occupancy);
 	if (SuperId)
@@ -392,6 +574,106 @@ void BindMembers(FBindId Id, EMemberPresence Occupancy, FOptionalDeclId SuperId,
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
+// Schema binding and entry points
+
+static bool BindStructSchema(FBindId Id, const UStruct* Struct)
+{
+#if DO_CHECK
+	checkf(Struct->DebugIsPropertyChainReady() || Struct->GetPackage() == GetTransientPackage(),
+		TEXT("Non-transient struct '%s' has not been linked"), *Struct->GetFullName());
+#endif
+
+	if (GUE.Schemas.FindStruct(Id))
+	{
+		return false;
+	}
+
+	if (!ShouldBindStructSchema(Struct))
+	{
+		return false;
+	}
+
+	EMemberPresence Occupancy = GetOccupancy(Struct);
+	const bool bDense = (Occupancy == EMemberPresence::RequireAll);
+
+	TArray<const UStruct*, TInlineAllocator<8>> StructsToWalk;
+	FOptionalDeclId SuperId;
+	if (const UStruct* Super = GetSuperToBind(Struct))
+	{
+		if (bDense)
+		{
+			// Flatten inheritance chain for dense structs
+			for (; Super; Super = GetSuperToBind(Super))
+			{
+				StructsToWalk.Add(Super);
+			}
+		}
+		else
+		{
+			SuperId = GIds.Indexer.IndexDeclId(IndexType(Super));
+		}
+	}
+	StructsToWalk.Add(Struct);
+
+	BindMembers(Id, Occupancy, SuperId, StructsToWalk);
+
+	AddDynamicStruct(Struct, Id);
+
+	if (IsUnsupported(Struct))
+	{
+		GUE.UnsupportedStructs.Add(Id);
+	}
+
+	return true;
+}
+
+void BindNewStructs(TConstArrayView<const UStruct*> NewStructs, TArray<const UStruct*>& OutBoundStructs)
+{
+	for (const UStruct* Struct : NewStructs)
+	{
+		FType Type = IndexType(Struct);
+		FBindId BindId = GIds.Indexer.IndexBindId(Type);
+
+		// The id can still be held by another live struct with this name, e.g. a class retired by Blueprint compilation.
+		// todo: The native condition could be replaced with a check but the current OnNewCompiledInTypes implementation implies the same package can be processed more than once)
+		if (!Struct->IsNative())
+		{
+			if (const UStruct* Owner = FindDynamicStructOwner(BindId))
+			{
+				DropStruct(Owner);
+			}
+		}
+
+		if (BindStructSchema(BindId, Struct))
+		{
+			OutBoundStructs.Add(Struct);
+		}
+
+		GUE.Factories->BindScratch.Reset();
+	}
+
+	GUE.Factories->BindScratch.Empty();
+}
+
+void BindStructDefaults(FBindId Id, const UStruct* Struct)
+{
+	// Don't bind CDO defaults, object defaults are passed in from top and objects aren't owned by containers
+	if (Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))
+	{
+		GUE.Defaults.Bind(Id, static_cast<const UScriptStruct*>(Struct));
+	}
+}
+
+void BindStruct(FBindId Id, const UStruct* Struct)
+{
+	if (BindStructSchema(Id, Struct))
+	{
+		BindStructDefaults(Id, Struct);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+// Unbinding and removal
 
 void UnbindArray(FStructMemberBinding MemberStruct, FArrayProperty* Prop)
 {
@@ -600,7 +882,7 @@ void UnbindMember(FMemberVisitor& It, FMemberId Name, const UStruct* Struct)
 	}
 }
 
-void UnbindMembers(const FSchemaBinding& Schema, const FStructDeclaration& Decl, const UStruct* Struct)
+static void UnbindMembers(const FSchemaBinding& Schema, const FStructDeclaration& Decl, const UStruct* Struct)
 {
 	FMemberVisitor It(Schema);
 
@@ -613,6 +895,34 @@ void UnbindMembers(const FSchemaBinding& Schema, const FStructDeclaration& Decl,
 	{
 		check(It.HasMore());
 		UnbindMember(It, Name, Struct);
+	}
+}
+
+void DropStruct(const UStruct* Struct)
+{
+	FOptionalBindId OptionalId = DropDynamicStruct(Struct);
+	if (!OptionalId)
+	{
+		return;
+	}
+
+	// Todo: Drop Defaults, Drop non native inner ids
+	FBindId Id = OptionalId.Get();
+	if (const FSchemaBinding* Schema = GUE.Schemas.FindStruct(Id))
+	{
+		UE_LOGFMT(LogNessUObject, Verbose, " Dropping loaded dynamic class {BindId}", GIds.Debug.Print(Id));
+		UnbindMembers(*Schema, GUE.Schemas.GetDeclaration(Id), Struct);
+
+		GUE.Schemas.DropStruct(Id);
+		GUE.Metadata.DropMetadata(Id);
+
+		if (Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))
+		{
+			if (!!GUE.Defaults.Find(Id))
+			{
+				GUE.Defaults.Drop(Id);
+			}
+		}
 	}
 }
 
