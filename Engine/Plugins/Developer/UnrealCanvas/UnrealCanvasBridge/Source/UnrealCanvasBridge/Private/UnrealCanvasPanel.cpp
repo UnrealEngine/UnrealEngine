@@ -1220,7 +1220,7 @@ TSharedRef<SWidget> SUnrealCanvasPanel::BuildInstallWidget(const FText& Headline
 				SNew(SButton)
 				.Text(LOCTEXT("UnrealCanvasInstall", "Install Unreal Canvas"))
 				.ToolTipText(LOCTEXT("UnrealCanvasInstallTooltip",
-					"Extract the Unreal Canvas server delivered through Perforce into your user folder"))
+					"Extract the Unreal Canvas server included with the plugin into your user folder"))
 				.OnClicked(this, &SUnrealCanvasPanel::OnInstallClicked)
 			]
 		];
@@ -1356,7 +1356,7 @@ TSharedRef<SWidget> SUnrealCanvasPanel::BuildUpdateBanner()
 				.Text_Lambda([this]()
 				{
 					return FText::Format(LOCTEXT("UnrealCanvasUpdateAvailable",
-						"Unreal Canvas {0} is in your Perforce workspace. Updating restarts Unreal Canvas on it."),
+						"Unreal Canvas {0} is available. Updating restarts Unreal Canvas on it."),
 						FText::FromString(OfferedUpdateVersion));
 				})
 				.Font(FAppStyle::GetFontStyle("NormalFont"))
@@ -1371,7 +1371,7 @@ TSharedRef<SWidget> SUnrealCanvasPanel::BuildUpdateBanner()
 				SNew(SButton)
 				.Text(LOCTEXT("UnrealCanvasUpdate", "Update"))
 				.ToolTipText(LOCTEXT("UnrealCanvasUpdateTooltip",
-					"Extract the newer Unreal Canvas server delivered through Perforce into your user folder, then restart Unreal Canvas on it"))
+					"Extract the newer Unreal Canvas server included with the plugin into your user folder, then restart Unreal Canvas on it"))
 				.OnClicked(this, &SUnrealCanvasPanel::OnInstallClicked)
 			]
 
@@ -1936,7 +1936,7 @@ void SUnrealCanvasPanel::ShowErrorState(const FText& Reason)
 		if (Module->EvaluateInstallAction(InstallReason) == UE::UnrealCanvasBridge::EUnrealCanvasInstallAction::InstallRequired)
 		{
 			BrowserHost->SetContent(BuildInstallWidget(LOCTEXT("UnrealCanvasInstallPrompt",
-				"A Unreal Canvas server build is available in your Perforce workspace. "
+				"An Unreal Canvas server build is included with the plugin. "
 				"Install it to start using Unreal Canvas.")));
 			return;
 		}

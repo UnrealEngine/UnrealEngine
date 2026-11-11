@@ -1212,7 +1212,7 @@ void FUnrealCanvasBridgeModule::LaunchServer()
 		{
 			// Failed is the state the panel turns into the installing card once it sees the installer busy.
 			SetServerState(EUnrealCanvasServerState::Failed, NSLOCTEXT("UnrealCanvasBridge", "InstallingPerforceBuild",
-				"Installing Unreal Canvas from your Perforce workspace."));
+				"Installing the Unreal Canvas server included with the plugin."));
 			return;
 		}
 
@@ -1274,7 +1274,7 @@ void FUnrealCanvasBridgeModule::LaunchServer()
 				NSLOCTEXT("UnrealCanvasBridge", "VersionMismatchBody",
 					"This Unreal Canvas plugin supports server v{0}, but the selected build at\n"
 					"  {1}\nships server v{2}.\n\n"
-					"Run `p4 sync` (and rebuild the plugin if you're on a dev workspace), "
+					"Update the plugin (and rebuild it if you build from source), "
 					"then restart Unreal Editor."),
 				FText::FromString(Want),
 				FText::FromString(Resolved->FolderPath),

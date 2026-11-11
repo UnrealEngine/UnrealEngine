@@ -77,8 +77,8 @@ namespace UE::UnrealCanvasBridge
 		{
 			OutReason = FText::Format(
 				LOCTEXT("ServerVersionOutOfStep",
-					"The Unreal Canvas plugin supports server v{0}, but the build delivered through "
-					"Perforce is v{1}.\n\nRun p4 sync on the plugin, then restart Unreal Editor."),
+					"The Unreal Canvas plugin supports server v{0}, but the server build included with "
+					"it is v{1}.\n\nUpdate the plugin, then restart Unreal Editor."),
 				FText::FromString(UE::UnrealCanvasBridge::Private::SupportedServerRangeString()),
 				FText::FromString(Manifest->ServerVersion));
 			return EUnrealCanvasInstallAction::None;

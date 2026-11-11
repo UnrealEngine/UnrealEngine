@@ -247,7 +247,7 @@ void SUnrealCanvasComponentsDialog::Construct(const FArguments& InArgs)
 			[
 				SNew(STextBlock)
 				.Text(LOCTEXT("NetworkNote",
-					"Unlike the Unreal Canvas server itself, these are fetched over the network from the hosts listed, and each is checked against a checksum pinned in your Perforce workspace."))
+					"Unlike the Unreal Canvas server itself, these are fetched over the network from the hosts listed, and each is checked against a checksum included with Unreal Canvas."))
 				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 				.AutoWrapText(true)
 			]
