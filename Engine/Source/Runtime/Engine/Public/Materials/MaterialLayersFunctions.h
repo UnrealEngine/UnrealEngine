@@ -120,13 +120,6 @@ struct FMaterialLayersFunctionsEditorOnlyData
 #endif // WITH_EDITOR
 };
 
-struct FMaterialLayerStackFunctionsCache
-{
-	//Helper struct for managing available layers and blends across parent/instance materials utilising the LayerStack node.
-	TArray<FSoftObjectPath> AvailableLayerPaths;
-	TArray<FSoftObjectPath> AvailableBlendPaths;
-};
-
 USTRUCT()
 struct FMaterialLayersFunctionsRuntimeData
 {
@@ -138,15 +131,10 @@ struct FMaterialLayersFunctionsRuntimeData
 	UPROPERTY(EditAnywhere, Category = MaterialLayers)
 	TArray<TObjectPtr<class UMaterialFunctionInterface>> Blends;
 
-	// In multiple locations there are const references to this runtime data/it's children, 
-	// so this mutable entry is required to ensure we can keep available layers/blend up to date across all instances.
-	mutable TSharedPtr<FMaterialLayerStackFunctionsCache> LayerStackCache;
-
 	FMaterialLayersFunctionsRuntimeData() = default;
 	FMaterialLayersFunctionsRuntimeData(const FMaterialLayersFunctionsRuntimeData& Rhs)
 		: Layers(Rhs.Layers)
 		, Blends(Rhs.Blends)
-		, LayerStackCache(Rhs.LayerStackCache)
 	{}
 
 	FMaterialLayersFunctionsRuntimeData(const FMaterialLayersFunctions& Rhs) = delete;
@@ -155,7 +143,6 @@ struct FMaterialLayersFunctionsRuntimeData
 	{
 		Layers = Rhs.Layers;
 		Blends = Rhs.Blends;
-		LayerStackCache = Rhs.LayerStackCache;
 		return *this;
 	}
 
@@ -167,26 +154,11 @@ struct FMaterialLayersFunctionsRuntimeData
 	{
 		Layers.Empty();
 		Blends.Empty();
-		LayerStackCache.Reset();
 	}
 
 	inline bool operator==(const FMaterialLayersFunctionsRuntimeData& Other) const
 	{
-		if (Layers != Other.Layers || Blends != Other.Blends)
-		{
-			return false;
-		}
-
-		if (LayerStackCache || Other.LayerStackCache)
-		{
-			if (!LayerStackCache || !Other.LayerStackCache 
-				|| LayerStackCache->AvailableLayerPaths != Other.LayerStackCache->AvailableLayerPaths
-				|| LayerStackCache->AvailableBlendPaths != Other.LayerStackCache->AvailableBlendPaths)
-			{
-				return false;
-			}
-		}
-		return true;
+		return Layers == Other.Layers && Blends == Other.Blends;
 	}
 
 	inline bool operator!=(const FMaterialLayersFunctionsRuntimeData& Other) const

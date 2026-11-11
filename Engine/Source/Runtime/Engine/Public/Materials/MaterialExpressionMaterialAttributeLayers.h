@@ -14,6 +14,7 @@ class UMaterialFunctionInterface;
 class UMaterialExpressionMaterialFunctionCall;
 struct FFunctionExpressionInput;
 struct FMaterialParameterInfo;
+enum EFunctionInputType : int;
 
 /**
 * These defines are for tracking the required number of inputs / outputs for blends rather than the values being
@@ -99,15 +100,14 @@ class UMaterialExpressionMaterialAttributeLayers : public UMaterialExpression
 #if WITH_EDITOR
 	ENGINE_API void OverrideLayerGraph(const FMaterialLayersFunctions* OverrideLayers);
 
-	virtual void RebuildLayerGraph(bool bReportErrors);
-	virtual void WireExtraInputsToCaller(UMaterialExpressionMaterialFunctionCall* Caller) const {}
+	void RebuildLayerGraph(bool bReportErrors);
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR
 	static void LogError(FMaterialCompiler* Compiler, const TCHAR* Format, ...);
-	virtual bool ValidateLayerConfiguration(FMaterialCompiler* Compiler, bool bReportErrors);
+	bool ValidateLayerConfiguration(FMaterialCompiler* Compiler, bool bReportErrors);
 	// Structural validation against an explicit layers stack, without consulting the cached ParamLayers/DefaultLayers.
-	virtual bool ValidateLayerConfiguration(const FMaterialLayersFunctions& InLayers, FMaterialCompiler* Compiler, bool bReportErrors) const;
+	bool ValidateLayerConfiguration(const FMaterialLayersFunctions& InLayers, FMaterialCompiler* Compiler, bool bReportErrors) const;
 
 	struct FBlendCallerMAInputs
 	{
@@ -143,4 +143,60 @@ class UMaterialExpressionMaterialAttributeLayers : public UMaterialExpression
 protected:
 	/** Internal pointer to parameter-driven layer graph */
 	const FMaterialLayersFunctions* ParamLayers = nullptr;
+};
+
+/** An extra input pin of the removed Layer Stack expression. Kept so saved graphs still load with their connections. */
+USTRUCT(Experimental)
+struct FMaterialLayerInput : public FExpressionInput
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TEnumAsByte<EFunctionInputType> InputType;
+
+	FMaterialLayerInput();
+
+#if WITH_EDITOR
+	FString GetInputName() const;
+#endif
+};
+
+/**
+ * The experimental Layer Stack expression has been removed. This shell only exists so materials that still contain it
+ * load with their layers, filter sets and connections intact, and fail translation with an error asking for a
+ * Material Attribute Layers node instead.
+ */
+UCLASS(hidecategories = Object, MinimalAPI, Experimental, meta = (Private))
+class UMaterialExpressionLayerStack : public UMaterialExpressionMaterialAttributeLayers
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	TArray<FMaterialLayerInput> LayerInputs;
+
+	UPROPERTY(VisibleAnywhere, Category = AvailableFunctions)
+	TSet<TObjectPtr<UMaterialFunctionInterface>> AvailableLayers;
+
+	UPROPERTY(VisibleAnywhere, Category = AvailableFunctions)
+	TSet<TObjectPtr<UMaterialFunctionInterface>> AvailableBlends;
+
+#if WITH_EDITOR
+	/** Reported by both translators and shown as the node tooltip. */
+	static constexpr TCHAR const* RemovedError = TEXT("Layer Stack has been removed. Replace it with a Material Attribute Layers node.");
+#endif
+
+	//~ Begin UMaterialExpression Interface
+#if WITH_EDITOR
+	virtual int32 Compile(FMaterialCompiler* Compiler, int32 OutputIndex) override;
+	virtual void Build(MIR::FEmitter& Em) override;
+	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
+	virtual void GetExpressionToolTip(TArray<FString>& OutToolTip) override;
+	virtual FName GetInputName(int32 InputIndex) const override;
+	virtual FExpressionInput* GetInput(int32 InputIndex) override;
+	UE_DEPRECATED_OVERRIDE(5.5, "Use FExpressionInputIterator instead or GetInput() directly.")
+	virtual TArrayView<FExpressionInput*> GetInputsView() override;
+	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
+#endif
+	//~ End UMaterialExpression Interface
 };

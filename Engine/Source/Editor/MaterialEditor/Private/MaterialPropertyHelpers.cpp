@@ -45,6 +45,7 @@
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialFunctionInstance.h"
 #include "Materials/MaterialFunction.h"
+#include "Misc/PackageName.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Modules/ModuleManager.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -155,6 +156,64 @@ void FMaterialPropertyHelpers::OnMaterialLayerAssetChanged(const struct FAssetDa
 	InHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
 }
 
+namespace UE::MaterialPropertyHelpers::Private
+{
+	// Bounds the walks below if a Parent chain is ever cyclic.
+	static constexpr int32 MaxParentDepth = 64;
+
+	/** Relatives share a root, the end of their Parent chain. A parentless instance is its own root. */
+	static FSoftObjectPath GetRootFunctionPath(UMaterialFunctionInterface* InFunction)
+	{
+		UMaterialFunctionInterface* Current = InFunction;
+		for (int32 Depth = 0; Depth < MaxParentDepth; ++Depth)
+		{
+			UMaterialFunctionInstance const* Instance = Cast<UMaterialFunctionInstance>(Current);
+			if (!Instance || !Instance->Parent)
+			{
+				break;
+			}
+			Current = Instance->Parent;
+		}
+		return FSoftObjectPath(Current);
+	}
+
+	/**
+	 * GetRootFunctionPath for a picker candidate, from asset registry data so nothing is loaded. Each step reads that
+	 * asset's own Parent tag, which stays current when an ancestor is reparented (the Base tag does not), and follows
+	 * redirectors left by moved assets.
+	 */
+	static FSoftObjectPath GetCandidateRootFunctionPath(FAssetData const& InAssetData)
+	{
+		static const FName ParentTag(TEXT("Parent"));
+		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+
+		FAssetData Current = InAssetData;
+		for (int32 Depth = 0; Depth < MaxParentDepth; ++Depth)
+		{
+			FString ParentText;
+			if (!Current.GetTagValue(ParentTag, ParentText))
+			{
+				break;
+			}
+
+			const FSoftObjectPath ParentPath(FPackageName::ExportTextPathToObjectPath(ParentText));
+			if (ParentPath.IsNull())
+			{
+				break;
+			}
+
+			const FSoftObjectPath RedirectedParentPath = AssetRegistry.GetRedirectedObjectPath(ParentPath);
+			FAssetData ParentData = AssetRegistry.GetAssetByObjectPath(RedirectedParentPath);
+			if (!ParentData.IsValid())
+			{
+				return RedirectedParentPath;
+			}
+			Current = MoveTemp(ParentData);
+		}
+		return Current.ToSoftObjectPath();
+	}
+}
+
 bool FMaterialPropertyHelpers::FilterLayerAssets(const struct FAssetData& InAssetData, FMaterialLayersFunctions* LayerFunction, EMaterialParameterAssociation MaterialType, int32 Index)
 {
 	bool bShouldAssetBeFilteredOut = true;
@@ -169,12 +228,7 @@ bool FMaterialPropertyHelpers::FilterLayerAssets(const struct FAssetData& InAsse
 			return bShouldAssetBeFilteredOut;
 		}
 
-		const FName BaseTag = FName(TEXT("Base"));
-		FAssetDataTagMapSharedView::FFindTagResult Base = InAssetData.TagsAndValues.FindTag(BaseTag);
-		FSoftObjectPath AssetPath = LayerFunction->LayerStackCache != nullptr && Base.IsSet() ? FSoftObjectPath(Base.GetValue()) : InAssetData.ToSoftObjectPath();
-
-		FString RightPath;
-		bool bLegacyShouldRestrict = false;
+		FSoftObjectPath RootPath;
 		switch (MaterialType)
 		{
 		case EMaterialParameterAssociation::LayerParameter:
@@ -182,23 +236,10 @@ bool FMaterialPropertyHelpers::FilterLayerAssets(const struct FAssetData& InAsse
 			if (MaterialFunctionUsage.GetValue() == FunctionUsageEnum->GetNameStringByValue((int64)EMaterialFunctionUsage::Default) 
 				|| MaterialFunctionUsage.GetValue() == FunctionUsageEnum->GetNameStringByValue((int64)EMaterialFunctionUsage::MaterialLayer))
 			{
-				//If we are using the new layer stack node, we only need to ensure whether the asset is usable.
-				if (LayerFunction->LayerStackCache)
+				bShouldAssetBeFilteredOut = false;
+				if (LayerFunction->EditorOnly.RestrictToLayerRelatives[Index] && LayerFunction->Layers[Index] != nullptr)
 				{
-					bShouldAssetBeFilteredOut = !LayerFunction->LayerStackCache->AvailableLayerPaths.Contains(AssetPath);
-				}
-				else
-				{
-					bShouldAssetBeFilteredOut = false;
-					bLegacyShouldRestrict = LayerFunction->EditorOnly.RestrictToLayerRelatives[Index];
-					if (bLegacyShouldRestrict && LayerFunction->Layers[Index] != nullptr)
-					{
-						RightPath = LayerFunction->Layers[Index]->GetBaseFunction()->GetFName().ToString();
-						if (RightPath.IsEmpty())
-						{
-							RightPath = LayerFunction->Layers[Index]->GetFName().ToString();
-						}
-					}
+					RootPath = UE::MaterialPropertyHelpers::Private::GetRootFunctionPath(LayerFunction->Layers[Index]);
 				}
 			}
 			break;
@@ -207,22 +248,10 @@ bool FMaterialPropertyHelpers::FilterLayerAssets(const struct FAssetData& InAsse
 		{
 			if (MaterialFunctionUsage.GetValue() == FunctionUsageEnum->GetNameStringByValue((int64)EMaterialFunctionUsage::MaterialLayerBlend))
 			{
-				if (LayerFunction->LayerStackCache)
+				bShouldAssetBeFilteredOut = false;
+				if (LayerFunction->EditorOnly.RestrictToBlendRelatives[Index] && LayerFunction->Blends[Index] != nullptr)
 				{
-					bShouldAssetBeFilteredOut = !LayerFunction->LayerStackCache->AvailableBlendPaths.Contains(AssetPath);
-				}
-				else
-				{
-					bShouldAssetBeFilteredOut = false;
-					bLegacyShouldRestrict = LayerFunction->EditorOnly.RestrictToBlendRelatives[Index];
-					if (bLegacyShouldRestrict && LayerFunction->Blends[Index] != nullptr)
-					{
-						RightPath = LayerFunction->Blends[Index]->GetBaseFunction()->GetFName().ToString();
-						if (RightPath.IsEmpty())
-						{
-							RightPath = LayerFunction->Blends[Index]->GetFName().ToString();
-						}
-					}
+					RootPath = UE::MaterialPropertyHelpers::Private::GetRootFunctionPath(LayerFunction->Blends[Index]);
 				}
 			}
 			break;
@@ -231,23 +260,9 @@ bool FMaterialPropertyHelpers::FilterLayerAssets(const struct FAssetData& InAsse
 			break;
 		}
 
-		if (bLegacyShouldRestrict)
+		if (!RootPath.IsNull())
 		{
-			FString BaseString;
-			FString DiscardString;
-			FString CleanString;
-			if (Base.IsSet())
-			{
-				BaseString = Base.GetValue();
-				BaseString.Split(".", &DiscardString, &CleanString);
-				CleanString.Split("'", &CleanString, &DiscardString);
-			}
-			else
-			{
-				CleanString = InAssetData.AssetName.ToString();
-			}
-
-			bShouldAssetBeFilteredOut = CleanString != RightPath;
+			bShouldAssetBeFilteredOut = UE::MaterialPropertyHelpers::Private::GetCandidateRootFunctionPath(InAssetData) != RootPath;
 		}
 	}
 	return bShouldAssetBeFilteredOut;

@@ -514,8 +514,6 @@ static void BuildMaterialAttributeLayers(UMaterialExpressionMaterialAttributeLay
 		}
 		Caller->UpdateFromFunctionResource();
 
-		Self.WireExtraInputsToCaller(Caller);
-
 		State->LayerCallers.Emplace(Caller);
 		++NumLocalActiveLayerCallers;
 	}
@@ -542,8 +540,6 @@ static void BuildMaterialAttributeLayers(UMaterialExpressionMaterialAttributeLay
 				Caller->Outputs.Add(FunctionOutput.Output);
 			}
 			Caller->UpdateFromFunctionResource();
-
-			Self.WireExtraInputsToCaller(Caller);
 		}
 
 		State->BlendCallers.Emplace(Caller);
@@ -626,6 +622,11 @@ void UMaterialExpressionMaterialAttributeLayers::Build(MIR::FEmitter& Em)
 			TStatId(), nullptr, ENamedThreads::GameThread);
 		FTaskGraphInterface::Get().WaitUntilTaskCompletes(Task);
 	}
+}
+
+void UMaterialExpressionLayerStack::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, Em.Error(RemovedError));
 }
 
 void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Em)

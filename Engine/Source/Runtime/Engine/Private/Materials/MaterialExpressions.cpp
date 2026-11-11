@@ -33,7 +33,6 @@
 #include "Materials/HLSLMaterialTranslator.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
-#include "Materials/MaterialExpressionLayerStack.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialFunctionMaterialLayer.h"
@@ -8032,6 +8031,72 @@ EMaterialValueType UMaterialExpressionMaterialAttributeLayers::GetInputValueType
 }
 #endif // WITH_EDITOR
 
+//
+//	UMaterialExpressionLayerStack
+//
+FMaterialLayerInput::FMaterialLayerInput()
+	: InputType(FunctionInput_MAX)
+{
+}
+
+#if WITH_EDITOR
+FString FMaterialLayerInput::GetInputName() const
+{
+	if (InputType == FunctionInput_StaticBool || InputType == FunctionInput_MAX)
+	{
+		return FString();
+	}
+
+	const FString TypeString = UMaterialExpressionFunctionInput::GetInputTypeDisplayName(InputType);
+	if (TypeString.IsEmpty())
+	{
+		return FString();
+	}
+	return FString::Printf(TEXT("%s (%s)"), *InputName.ToString(), *TypeString);
+}
+
+int32 UMaterialExpressionLayerStack::Compile(FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	return Compiler->Errorf(TEXT("%s"), RemovedError);
+}
+
+void UMaterialExpressionLayerStack::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(TEXT("Layer Stack (Removed)"));
+}
+
+void UMaterialExpressionLayerStack::GetExpressionToolTip(TArray<FString>& OutToolTip)
+{
+	ConvertToMultilineToolTip(RemovedError, 40, OutToolTip);
+}
+
+FName UMaterialExpressionLayerStack::GetInputName(int32 InputIndex) const
+{
+	return LayerInputs.IsValidIndex(InputIndex) ? FName(LayerInputs[InputIndex].GetInputName()) : NAME_None;
+}
+
+FExpressionInput* UMaterialExpressionLayerStack::GetInput(int32 InputIndex)
+{
+	return LayerInputs.IsValidIndex(InputIndex) ? &LayerInputs[InputIndex] : nullptr;
+}
+
+TArrayView<FExpressionInput*> UMaterialExpressionLayerStack::GetInputsView()
+{
+	CachedInputs.Empty();
+	CachedInputs.Reserve(LayerInputs.Num());
+	for (FMaterialLayerInput& LayerInput : LayerInputs)
+	{
+		CachedInputs.Push(&LayerInput);
+	}
+	return CachedInputs;
+}
+
+EMaterialValueType UMaterialExpressionLayerStack::GetInputValueType(int32 InputIndex)
+{
+	return LayerInputs.IsValidIndex(InputIndex) ? UMaterialExpressionFunctionInput::GetMaterialTypeFromInputType(LayerInputs[InputIndex].InputType) : MCT_Unknown;
+}
+#endif // WITH_EDITOR
+
 #if WITH_EDITOR
 int32 UMaterialExpressionFloatToUInt::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
@@ -15021,13 +15086,45 @@ bool UMaterialFunction::ValidateFunctionUsage(FMaterialCompiler* Compiler, const
 	int32 NumOutputs = 0;
 
 #if WITH_EDITOR
-	if (GetMaterialFunctionUsage() == EMaterialFunctionUsage::MaterialLayer)
+	const EMaterialFunctionUsage Usage = GetMaterialFunctionUsage();
+	if (Usage != EMaterialFunctionUsage::MaterialLayer && Usage != EMaterialFunctionUsage::MaterialLayerBlend)
 	{
-		bHasValidOutput = UMaterialExpressionLayerStack::ValidateFunctionForLayerUsage(Compiler, this);
+		return bHasValidOutput;
 	}
-	else if (GetMaterialFunctionUsage() == EMaterialFunctionUsage::MaterialLayerBlend)
+
+	for (UMaterialExpression* Expression : GetExpressions())
 	{
-		bHasValidOutput = UMaterialExpressionLayerStack::ValidateFunctionForBlendUsage(Compiler, this);
+		if (UMaterialExpressionFunctionInput* InputExpression = Cast<UMaterialExpressionFunctionInput>(Expression))
+		{
+			if (InputExpression->GetInputValueType(0) == MCT_MaterialAttributes)
+			{
+				++NumInputs;
+			}
+		}
+		else if (UMaterialExpressionFunctionOutput* OutputExpression = Cast<UMaterialExpressionFunctionOutput>(Expression))
+		{
+			if (OutputExpression->GetOutputValueType(0) == MCT_MaterialAttributes)
+			{
+				++NumOutputs;
+			}
+		}
+	}
+
+	if (NumOutputs != AcceptableNumLayerBlendMAOutputs)
+	{
+		UMaterialExpressionMaterialAttributeLayers::LogError(Compiler, TEXT("Function %s: must have exactly %d Material Attributes type output node. It has %d"), *GetName(), AcceptableNumLayerBlendMAOutputs, NumOutputs);
+		bHasValidOutput = false;
+	}
+
+	if (Usage == EMaterialFunctionUsage::MaterialLayer && NumInputs > AcceptableNumLayerMAInputs)
+	{
+		UMaterialExpressionMaterialAttributeLayers::LogError(Compiler, TEXT("Layer %s: can only have up to %d Material Attributes type input node. It has %d"), *GetName(), AcceptableNumLayerMAInputs, NumInputs);
+		bHasValidOutput = false;
+	}
+	else if (Usage == EMaterialFunctionUsage::MaterialLayerBlend && NumInputs != AcceptableNumBlendMAInputs)
+	{
+		UMaterialExpressionMaterialAttributeLayers::LogError(Compiler, TEXT("Blend %s: must have exactly %d Material Attributes type input node. It has %d"), *GetName(), AcceptableNumBlendMAInputs, NumInputs);
+		bHasValidOutput = false;
 	}
 #endif
 
@@ -16273,9 +16370,6 @@ bool FMaterialLayersFunctions::ResolveParent(const FMaterialLayersFunctionsRunti
 	TArray<int32> ParentLayerIndices;
 
 	ResolvedLayers.Empty();
-	
-	//Ensure we retain the layer stack cache before we do anything else (only applies for LayerStack node usage, otherwise null and inconsequential).
-	ResolvedLayers.LayerStackCache = ParentRuntime.LayerStackCache;
 
 	bool bHasUninitializedLinks = false;
 	for (int32 LayerIndex = 0; LayerIndex < Runtime.Layers.Num(); ++LayerIndex)
