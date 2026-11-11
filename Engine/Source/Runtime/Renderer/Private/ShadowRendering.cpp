@@ -1431,13 +1431,15 @@ void FProjectedShadowInfo::RenderProjection(
 
 	const FInstanceCullingDrawParams& InstanceCullingDrawParams = PassParameters->InstanceCullingDrawParams;
 
+	const uint32 ShadowQuality = GetShadowQuality();
+
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("ShadowProjection %s", *EventName),
 		PassParameters,
 		ERDGPassFlags::Raster | PassFlags,
-		[this, SceneRender, View, ViewIndex, LightSceneProxy, bProjectingForForwardShading, &InstanceCullingDrawParams, bSubPixelShadow, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		[this, SceneRender, View, ViewIndex, LightSceneProxy, bProjectingForForwardShading, ShadowQuality, &InstanceCullingDrawParams, bSubPixelShadow, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
 	{
-		RenderProjectionInternal(RHICmdList, ViewIndex, View, LightSceneProxy, SceneRender, bProjectingForForwardShading, false, InstanceCullingDrawParams, bSubPixelShadow && PassParameters->HairStrands ? PassParameters->HairStrands.GetUniformBuffer()->GetRHI() : nullptr);
+		RenderProjectionInternal(RHICmdList, ViewIndex, View, LightSceneProxy, SceneRender, bProjectingForForwardShading, false, ShadowQuality, InstanceCullingDrawParams, bSubPixelShadow && PassParameters->HairStrands ? PassParameters->HairStrands.GetUniformBuffer()->GetRHI() : nullptr);
 	});
 }
 
@@ -1449,7 +1451,8 @@ void FProjectedShadowInfo::RenderProjectionInternal(
 	const FSceneRenderer* SceneRender,
 	bool bProjectingForForwardShading,
 	bool bMobileModulatedProjections,
-	const FInstanceCullingDrawParams& InstanceCullingDrawParams, 
+	uint32 ShadowQuality,
+	const FInstanceCullingDrawParams& InstanceCullingDrawParams,
 	FRHIUniformBuffer* HairStrandsUniformBuffer) const
 {
 	RHICmdList.SetViewport(View->ViewRect.Min.X, View->ViewRect.Min.Y, 0.0f, View->ViewRect.Max.X, View->ViewRect.Max.Y, 1.0f);
@@ -1555,7 +1558,7 @@ void FProjectedShadowInfo::RenderProjectionInternal(
 	GraphicsPSOInit.PrimitiveType = IsWholeSceneDirectionalShadow() ? PT_TriangleStrip : PT_TriangleList;
 
 	{
-		uint32 LocalQuality = GetShadowQuality();
+		uint32 LocalQuality = ShadowQuality;
 
 		if (LocalQuality > 1)
 		{
@@ -1645,7 +1648,7 @@ void FProjectedShadowInfo::RenderMobileModulatedShadowProjection(
 
 	// GPUCULL_TODO, mobile modulated shadow is inside the mobile render pass, probably couldn't work with the GPUCull.
 	FInstanceCullingDrawParams InstanceCullingDrawParams;
-	RenderProjectionInternal(RHICmdList, ViewIndex, View, LightSceneProxy, SceneRender, bProjectingForForwardShading, bMobileModulatedProjections, InstanceCullingDrawParams, nullptr);
+	RenderProjectionInternal(RHICmdList, ViewIndex, View, LightSceneProxy, SceneRender, bProjectingForForwardShading, bMobileModulatedProjections, GetShadowQuality(), InstanceCullingDrawParams, nullptr);
 }
 
 template <uint32 Quality, bool bUseTransmission, bool bUseSubPixel>
@@ -1701,11 +1704,13 @@ void FProjectedShadowInfo::RenderOnePassPointLightProjection(
 		PassParameters->ShadowTexture1 = GraphBuilder.RegisterExternalTexture(RenderTargets.ColorTargets[1]);
 	}
 
+	const uint32 ShadowQuality = GetShadowQuality();
+
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("OnePassPointLightProjection"),
 		PassParameters,
 		ERDGPassFlags::Raster | PassFlags,
-		[this, &View, LightBounds, bProjectingForForwardShading, bCameraInsideLightGeometry, bUseTransmission, ViewIndex, LightSceneProxy, bSubPixelShadow, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		[this, &View, LightBounds, bProjectingForForwardShading, bCameraInsideLightGeometry, bUseTransmission, ViewIndex, LightSceneProxy, bSubPixelShadow, ShadowQuality, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
 	{
 		RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
 		LightSceneProxy->SetScissorRect(RHICmdList, View, View.ViewRect);
@@ -1728,7 +1733,7 @@ void FProjectedShadowInfo::RenderOnePassPointLightProjection(
 			GraphicsPSOInit.RasterizerState = View.bReverseCulling ? TStaticRasterizerState<FM_Solid, CM_CCW>::GetRHI() : TStaticRasterizerState<FM_Solid, CM_CW>::GetRHI();
 		}
 
-		const uint32 LocalQuality = GetShadowQuality();
+		const uint32 LocalQuality = ShadowQuality;
 
 		if (LocalQuality > 1)
 		{
