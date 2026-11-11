@@ -5015,6 +5015,8 @@ namespace uba
 		if (key == CasKey())
 			return false;
 
+		// Cached executables embed the static stub.
+		key = ToCasKey(CasKeyHasher().Update(&key, sizeof(key)).Update(&ProcessMessageVersion, sizeof(ProcessMessageVersion)), false);
 		temp.Append(CasKeyString(key));
 
 		SCOPED_FUTEX(m_handledPatchedCasKeysLock, lock2);
