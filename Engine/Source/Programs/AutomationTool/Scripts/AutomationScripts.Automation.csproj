@@ -28,6 +28,5 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.VisualStudio.OLE.Interop" />
-    <PackageReference Include="AWSSDK.S3" />
   </ItemGroup>
 </Project>

@@ -8,7 +8,6 @@ using System.IO;
 using Microsoft.Extensions.Logging;
 using EpicGames.Core;
 using UnrealBuildBase;
-using Amazon.S3.Model;
 
 
 namespace BuildScripts.Automation

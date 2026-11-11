@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
-using Amazon;
 using AutomationTool;
 using EpicGames.Core;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
