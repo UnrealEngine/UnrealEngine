@@ -120,6 +120,11 @@ namespace EpicGames.UHT.Specifiers
 					scriptStructObj.ScriptStructExportFlags |= UhtScriptStructExportFlags.VersePersonaConstructible;
 					return true;
 				}
+				else if (key.Equals("predicts_native_value", StringComparison.OrdinalIgnoreCase))
+				{
+					scriptStructObj.ScriptStructExportFlags |= UhtScriptStructExportFlags.VersePredictsNativeValue;
+					return true;
+				}
 				return false;
 			});
 		}

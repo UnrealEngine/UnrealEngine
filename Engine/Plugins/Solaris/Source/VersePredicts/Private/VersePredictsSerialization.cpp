@@ -2,6 +2,7 @@
 
 #include "VersePredictsSerialization.h"
 #include "Misc/ScopeExit.h"
+#include "Serialization/StructuredArchiveAdapters.h"
 #include "UObject/VerseStringProperty.h"
 #include "VerseVM/VVMVerseStruct.h"
 
@@ -24,6 +25,7 @@ static void PredictsSerializeOption(FValueRef&, FRepContext&);
 static void PredictsSerializeArray(FValueRef&, FRepContext&);
 static void PredictsSerializeEnum(FValueRef& Value, FRepContext& RepContext);
 static void PredictsSerializeStruct(FValueRef&, FRepContext&);
+static void PredictsSerializeNativeValue(FValueRef&, FRepContext&);
 static void PredictsSerializeMap(FValueRef&, FRepContext&);
 
 static void PredictsSerializeObjectRefSave(UObject*, FRepContext&);
@@ -524,6 +526,15 @@ static void PredictsSerializeStruct(FValueRef& Value, FRepContext& RepContext)
 	check(StructProp);
 	UVerseStruct* VerseStruct = CastChecked<UVerseStruct>(StructProp->Struct);
 
+	if (VerseStruct->PredictsAsNativeValue())
+	{
+		PredictsSerializeNativeValue(Value, RepContext);
+		return;
+	}
+	ensureMsgf(!VerseStruct->IsUHTNative() || !VerseStruct->PredictsVars.IsEmpty(),
+		TEXT("%s has no <predicts> members and replicates nothing; if its UPROPERTYs are its value, give it the predicts_native_value Verse specifier"),
+		*VerseStruct->GetName());
+
 	FArchive& Ar = *RepContext.Ar;
 	if (Ar.IsSaving())
 	{
@@ -559,6 +570,64 @@ static void PredictsSerializeStruct(FValueRef& Value, FRepContext& RepContext)
 			check(FieldProp);
 			FValueRef FieldValue{FieldProp, FieldProp->ContainerPtrToValuePtr<void>(Value.Data)};
 			PredictsSerializeValue(FieldValue, RepContext);
+		}
+	}
+}
+
+static bool IsPredictsNativeValueProperty(const FProperty* Prop)
+{
+	// A UPROPERTY whose FProperty::SerializeItem writes the same bytes on both ends of a memory archive: a scalar, a string, or a
+	// non-Verse struct of such. An object reference has no wire form, and a Verse struct replicates by its own <predicts> walk.
+
+	if (CastField<FNumericProperty>(Prop) || CastField<FBoolProperty>(Prop) || CastField<FEnumProperty>(Prop)
+		|| CastField<FNameProperty>(Prop) || CastField<FStrProperty>(Prop) || CastField<FVerseStringProperty>(Prop))
+	{
+		return true;
+	}
+	if (const FStructProperty* StructProp = CastField<FStructProperty>(Prop))
+	{
+		// Conservative is what a native Serialize reports until its struct declares which object references it writes.
+		const EPropertyObjectReferenceType AnyReferenceKind = EPropertyObjectReferenceType::Strong
+			| EPropertyObjectReferenceType::Weak
+			| EPropertyObjectReferenceType::Soft
+			| EPropertyObjectReferenceType::Conservative;
+		TArray<const FStructProperty*> EncounteredStructProps;
+		if (Cast<UVerseStruct>(StructProp->Struct) != nullptr || StructProp->ContainsObjectReference(EncounteredStructProps, AnyReferenceKind))
+		{
+			return false;
+		}
+
+		// The nested struct is written by its own SerializeItem, whose per-property filter (FProperty::ShouldSerializeValue) ignores
+		// CPF_RepSkip, keeps CPF_Transient on a non-persistent archive, and skips CPF_Deprecated when saving but not when loading.
+		for (TFieldIterator<FProperty> It(StructProp->Struct); It; ++It)
+		{
+			if (It->HasAnyPropertyFlags(CPF_EditorOnly | CPF_RepSkip | CPF_Transient | CPF_Deprecated) || !IsPredictsNativeValueProperty(*It))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+	return false;
+}
+
+static void PredictsSerializeNativeValue(FValueRef& Value, FRepContext& RepContext)
+{
+	FStructProperty* StructProp = CastField<FStructProperty>(Value.Prop);
+	check(StructProp);
+	FArchive& Ar = *RepContext.Ar;
+	for (TFieldIterator<FProperty> It(StructProp->Struct); It; ++It)
+	{
+		FProperty* FieldProp = *It;
+		if (FieldProp->HasAnyPropertyFlags(CPF_EditorOnly | CPF_RepSkip | CPF_Transient))
+		{
+			continue;
+		}
+		checkf(IsPredictsNativeValueProperty(FieldProp), TEXT("%s::%s: Predicts cannot carry a %s as part of a native value"),
+			*StructProp->Struct->GetName(), *FieldProp->GetName(), *FieldProp->GetClass()->GetName());
+		for (int32 Index = 0; Index < FieldProp->ArrayDim; ++Index)
+		{
+			FieldProp->SerializeItem(FStructuredArchiveFromArchive(Ar).GetSlot(), FieldProp->ContainerPtrToValuePtr<void>(Value.Data, Index), nullptr);
 		}
 	}
 }

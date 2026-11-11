@@ -11,7 +11,7 @@
 
 #include "Rotation.generated.h"
 
-USTRUCT(BlueprintType, Verse = (Name = "rotation", Module = "SpatialMath", NoAlias, persona_constructible))
+USTRUCT(BlueprintType, Verse = (Name = "rotation", Module = "SpatialMath", NoAlias, persona_constructible, predicts_native_value))
 struct FVRotation
 {
 	GENERATED_BODY()

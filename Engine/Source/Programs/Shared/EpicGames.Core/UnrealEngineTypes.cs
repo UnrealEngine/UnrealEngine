@@ -1450,6 +1450,7 @@ namespace EpicGames.Core
 		OverridesSceneEventOnReceive = 0x00200000u, // This class or a superclass overrides component.OnReceive
 		SceneEventOnReceiveClientRunnable = 0x00400000u, // Effective component.OnReceive is native, Epic-scope, <predicts>, or the default no-op
 		EmptyBlock = 0x00800000u,             // This class has no block clause: its $Block function runs nothing
+		PredictsNativeValue = 0x01000000u,    // Predicts replicates this UHT struct's UPROPERTYs as its value; set by the `predicts_native_value` USTRUCT Verse specifier
 
 		// @TODO: this should be a per-function flag; a class flag is not granular enough
 		ErrInoperable = 0x40000000, // One or more of the class's functions contain mis-linked (malformed) bytecode

@@ -753,6 +753,11 @@ namespace EpicGames.UHT.Types
 		/// The structure should be marked as a tuple in the UE declaration
 		/// </summary>
 		VerseTuple = 1 << 7,
+
+		/// <summary>
+		/// "predicts_native_value" specifier present: Predicts replicates the structure's UPROPERTYs as its value
+		/// </summary>
+		VersePredictsNativeValue = 1 << 8,
 	}
 
 	/// <summary>

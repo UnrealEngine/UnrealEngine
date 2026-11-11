@@ -546,6 +546,10 @@ static class UhtCodeGeneratorScriptStruct
 				{
 					verseClassFlags |= (uint)EVerseClassFlags.Tuple;
 				}
+				if (scriptStruct.ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.VersePredictsNativeValue))
+				{
+					verseClassFlags |= (uint)EVerseClassFlags.PredictsNativeValue;
+				}
 
 				builder.AppendConstInitBlock(session, () =>
 				{
