@@ -160,6 +160,7 @@ namespace UE::UnrealCanvasBridge
 				Choice->Id = Group ? Group->Id : Item->Id;
 				Choice->Label = Group ? Group->Label : Item->Label;
 				Choice->Summary = Group ? Group->Summary : Item->Summary;
+				Choice->InfoUrl = Group ? Group->InfoUrl : FString();
 			}
 
 			Choice->ItemIds.Add(Id);

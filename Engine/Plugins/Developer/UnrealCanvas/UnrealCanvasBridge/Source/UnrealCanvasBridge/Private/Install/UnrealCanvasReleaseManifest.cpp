@@ -113,7 +113,7 @@ namespace UE::UnrealCanvasBridge
 		 * Windows the default browser receives it as "%1" on a command line it re-splits,
 		 * so a quote or a space would add arguments to the browser's own launch.
 		 */
-		bool IsSafeLicenseUrl(const FString& Url)
+		bool IsSafeLinkUrl(const FString& Url)
 		{
 			if (!Url.StartsWith(TEXT("https://"), ESearchCase::IgnoreCase) || Url.Len() <= 8)
 			{
@@ -145,6 +145,13 @@ namespace UE::UnrealCanvasBridge
 				return false;
 			}
 			Object->TryGetStringField(TEXT("summary"), OutGroup.Summary);
+
+			// Display-only like an item's license page: a bad value costs the dialog its link.
+			FString InfoUrl;
+			if (Object->TryGetStringField(TEXT("info_url"), InfoUrl) && IsSafeLinkUrl(InfoUrl))
+			{
+				OutGroup.InfoUrl = MoveTemp(InfoUrl);
+			}
 			return true;
 		}
 
@@ -171,7 +178,7 @@ namespace UE::UnrealCanvasBridge
 			// Display-only like Label, so a bad value costs the dialog its link rather
 			// than costing the user the whole install.
 			FString LicenseUrl;
-			if (Object->TryGetStringField(TEXT("license_url"), LicenseUrl) && IsSafeLicenseUrl(LicenseUrl))
+			if (Object->TryGetStringField(TEXT("license_url"), LicenseUrl) && IsSafeLinkUrl(LicenseUrl))
 			{
 				OutItem.LicenseUrl = MoveTemp(LicenseUrl);
 			}

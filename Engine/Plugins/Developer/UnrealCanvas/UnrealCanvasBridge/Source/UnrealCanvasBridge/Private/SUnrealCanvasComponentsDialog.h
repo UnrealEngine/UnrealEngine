@@ -37,7 +37,7 @@ struct FUnrealCanvasComponentsAnswer
 /**
  * The consent dialog for the optional components a release offers: one row per
  * choice with a checkbox, each opening onto its files with their size, license
- * and download host.
+ * and download host, and linking a page about it when the release names one.
  */
 class SUnrealCanvasComponentsDialog : public SCompoundWidget
 {
@@ -80,6 +80,7 @@ private:
 	TSharedRef<SWidget> MakeComponentCell(const FUnrealCanvasComponentsDialogRow& Row, const TSharedRef<ITableRow>& TableRow);
 	TSharedRef<SWidget> MakeLicenseCell(const FUnrealCanvasComponentsDialogRow& Row) const;
 	TSharedRef<SWidget> MakeSourceCell(const FUnrealCanvasComponentsDialogRow& Row) const;
+	TSharedRef<SWidget> MakeInfoCell(const FUnrealCanvasComponentsDialogRow& Row) const;
 
 	/** The items a row stands for: its own item, or every item of its choice. */
 	TArray<const UE::UnrealCanvasBridge::FUnrealCanvasAssetItem*> GetRowItems(const FUnrealCanvasComponentsDialogRow& Row) const;

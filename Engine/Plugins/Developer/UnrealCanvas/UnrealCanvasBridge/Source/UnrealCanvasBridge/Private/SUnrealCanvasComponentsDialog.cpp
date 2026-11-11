@@ -40,6 +40,7 @@ namespace
 	const FName SizeColumn(TEXT("Size"));
 	const FName LicenseColumn(TEXT("License"));
 	const FName SourceColumn(TEXT("Source"));
+	const FName InfoColumn(TEXT("Info"));
 
 	using FRowPtr = TSharedPtr<FUnrealCanvasComponentsDialogRow>;
 	using FMakeCell = TFunction<TSharedRef<SWidget>(const FName&, const TSharedRef<ITableRow>&)>;
@@ -81,7 +82,7 @@ namespace
 		return FString::Join(Distinct, TEXT(", "));
 	}
 
-	void OpenLicensePage(FString Url)
+	void OpenLinkedPage(FString Url)
 	{
 		FPlatformProcess::LaunchURL(*Url, nullptr, nullptr);
 	}
@@ -169,6 +170,8 @@ void SUnrealCanvasComponentsDialog::Construct(const FArguments& InArgs)
 		RootRows.Add(ChoiceRow);
 	}
 
+	TSharedPtr<SHeaderRow> HeaderRow;
+
 	ChildSlot
 	[
 		SNew(SBorder)
@@ -201,7 +204,7 @@ void SUnrealCanvasComponentsDialog::Construct(const FArguments& InArgs)
 					.OnGetChildren(this, &SUnrealCanvasComponentsDialog::OnGetChildren)
 					.HeaderRow
 					(
-						SNew(SHeaderRow)
+						SAssignNew(HeaderRow, SHeaderRow)
 
 						+ SHeaderRow::Column(ComponentColumn)
 						.DefaultLabel(LOCTEXT("ComponentColumn", "Component"))
@@ -280,6 +283,15 @@ void SUnrealCanvasComponentsDialog::Construct(const FArguments& InArgs)
 			]
 		]
 	];
+
+	// Only when a row has a page to link, so a release that names none keeps the columns it had.
+	if (Algo::AnyOf(Choices, [](const FUnrealCanvasAssetChoice& Choice) { return !Choice.InfoUrl.IsEmpty(); }))
+	{
+		HeaderRow->AddColumn(
+			SHeaderRow::Column(InfoColumn)
+			.DefaultLabel(LOCTEXT("InfoColumn", "About"))
+			.FixedWidth(90.0f));
+	}
 }
 
 TArray<FString> SUnrealCanvasComponentsDialog::GetSelectedIds() const
@@ -327,6 +339,10 @@ TSharedRef<SWidget> SUnrealCanvasComponentsDialog::MakeCell(
 	if (ColumnName == SourceColumn)
 	{
 		return MakeSourceCell(Row);
+	}
+	if (ColumnName == InfoColumn)
+	{
+		return MakeInfoCell(Row);
 	}
 
 	int64 Size = 0;
@@ -415,7 +431,7 @@ TSharedRef<SWidget> SUnrealCanvasComponentsDialog::MakeLicenseCell(const FUnreal
 			SNew(SHyperlink)
 			.Text(LicenseText.IsEmpty() ? LOCTEXT("LicenseLink", "License") : FText::FromString(LicenseText))
 			.ToolTipText(FText::FromString(Url))
-			.OnNavigate_Static(&OpenLicensePage, Url));
+			.OnNavigate_Static(&OpenLinkedPage, Url));
 	}
 	else
 	{
@@ -448,6 +464,23 @@ TSharedRef<SWidget> SUnrealCanvasComponentsDialog::MakeSourceCell(const FUnrealC
 			.ToolTipText(FText::FromString(FString::Join(Urls, TEXT("\n"))))
 			.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 		];
+}
+
+TSharedRef<SWidget> SUnrealCanvasComponentsDialog::MakeInfoCell(const FUnrealCanvasComponentsDialogRow& Row) const
+{
+	const TSharedRef<SBox> Cell = SNew(SBox).HAlign(HAlign_Left).VAlign(VAlign_Center).Padding(4.0f, 0.0f);
+
+	// The page is about the feature, so its files' rows do not repeat the link.
+	if (Row.Item == nullptr && !Choices[Row.ChoiceIndex].InfoUrl.IsEmpty())
+	{
+		const FString Url = Choices[Row.ChoiceIndex].InfoUrl;
+		Cell->SetContent(
+			SNew(SHyperlink)
+			.Text(LOCTEXT("LearnMore", "Learn more"))
+			.ToolTipText(FText::FromString(Url))
+			.OnNavigate_Static(&OpenLinkedPage, Url));
+	}
+	return Cell;
 }
 
 TArray<const UE::UnrealCanvasBridge::FUnrealCanvasAssetItem*> SUnrealCanvasComponentsDialog::GetRowItems(

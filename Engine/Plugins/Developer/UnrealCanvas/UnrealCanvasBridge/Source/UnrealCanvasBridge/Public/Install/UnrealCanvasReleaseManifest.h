@@ -87,6 +87,10 @@ namespace UE::UnrealCanvasBridge
 		FString Id;
 		FString Label;
 		FString Summary;
+
+		/** Page about the feature, which the consent dialog links. Empty when the manifest
+		 *  names none. Always https, as an item's LicenseUrl is. */
+		FString InfoUrl;
 	};
 
 	/** Parsed release manifest. Only schema 1 is accepted. */

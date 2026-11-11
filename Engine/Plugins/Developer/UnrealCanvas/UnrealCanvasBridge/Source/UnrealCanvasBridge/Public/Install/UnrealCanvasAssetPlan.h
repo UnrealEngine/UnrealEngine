@@ -94,6 +94,10 @@ namespace UE::UnrealCanvasBridge
 		FString Label;
 		FString Summary;
 
+		/** The group's page about the feature. Empty for a group that names none, and
+		 *  for an item no known group holds. */
+		FString InfoUrl;
+
 		/** In manifest order. */
 		TArray<FString> ItemIds;
 

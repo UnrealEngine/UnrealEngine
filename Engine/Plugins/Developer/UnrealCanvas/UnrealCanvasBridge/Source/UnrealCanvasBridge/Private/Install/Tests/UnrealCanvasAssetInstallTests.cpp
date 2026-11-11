@@ -1138,6 +1138,25 @@ namespace
 	const TCHAR* GSam2LicenseUrl = TEXT("https://example.invalid/sam2/blob/0123456789abcdef0123456789abcdef01234567/LICENSE");
 	const TCHAR* GDepthCardUrl = TEXT("https://example.invalid/depth/blob/89abcdef0123456789abcdef0123456789abcdef/README.md");
 	const TCHAR* GDepthCodeLicenseUrl = TEXT("https://example.invalid/depth-code/blob/fedcba9876543210fedcba9876543210fedcba98/LICENSE");
+	const TCHAR* GSam2InfoUrl = TEXT("https://example.invalid/sam2/blob/0123456789abcdef0123456789abcdef01234567/README.md");
+
+	/**
+	 * Values a link field must not keep. The dialog hands a link to the OS to open, and
+	 * the browser gets it on a command line, so anything but a plain https URL is dropped.
+	 * Written as they sit inside a JSON string.
+	 */
+	TArray<FString> UnsafeLinkUrls()
+	{
+		return {
+			TEXT("http://example.invalid/LICENSE"),
+			TEXT("file:///C:/Windows/System32/calc.exe"),
+			TEXT("javascript:alert(1)"),
+			TEXT("https://"),
+			TEXT("https://example.invalid/a b"),
+			TEXT("https://example.invalid/a\\\" --new-window \\\"x"),
+			TEXT("https://example.invalid/a'b"),
+		};
+	}
 
 	/** A file item in the seed manifest's shape, with the fields a test varies. */
 	FString GroupedItem(const TCHAR* Id, const TCHAR* Group, int32 Size, const TCHAR* LicenseUrl, const TCHAR* PlatformKey = TEXT("all"))
@@ -1165,7 +1184,8 @@ namespace
 	}
 
 	const TCHAR* GSeedGroups = TEXT(R"JSON(
-		{"id": "sam2-large", "label": "SAM 2.1 large segmentation", "summary": "The Segmentation node's default size."},
+		{"id": "sam2-large", "label": "SAM 2.1 large segmentation", "summary": "The Segmentation node's default size.",
+		 "info_url": "https://example.invalid/sam2/blob/0123456789abcdef0123456789abcdef01234567/README.md"},
 		{"id": "da3-base", "label": "Depth Anything 3 Base"}
 	)JSON");
 
@@ -1222,6 +1242,8 @@ bool FUnrealCanvasAssetsParsesGroupsAndLicenses::RunTest(const FString& Paramete
 	TestEqual(TEXT("group label"), Info->AssetGroups[0].Label, TEXT("SAM 2.1 large segmentation"));
 	TestEqual(TEXT("group summary"), Info->AssetGroups[0].Summary, TEXT("The Segmentation node's default size."));
 	TestEqual(TEXT("summary is optional"), Info->AssetGroups[1].Summary, FString());
+	TestEqual(TEXT("group page"), Info->AssetGroups[0].InfoUrl, FString(GSam2InfoUrl));
+	TestEqual(TEXT("the page is optional"), Info->AssetGroups[1].InfoUrl, FString());
 	TestTrue(TEXT("found by id"), Info->FindAssetGroup(TEXT("da3-base")) == &Info->AssetGroups[1]);
 	TestTrue(TEXT("an unknown id finds nothing"), Info->FindAssetGroup(TEXT("no-such-group")) == nullptr);
 
@@ -1254,19 +1276,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnrealCanvasAssetsLicenseUrlIsHttpsOnly,
 
 bool FUnrealCanvasAssetsLicenseUrlIsHttpsOnly::RunTest(const FString& Parameters)
 {
-	// The dialog hands the value to the OS to open, and the browser gets it on a
-	// command line, so anything but a plain https URL is dropped. The manifest still
-	// parses: a missing link must not cost the user the install.
-	const TArray<FString> Refused = {
-		TEXT("http://example.invalid/LICENSE"),
-		TEXT("file:///C:/Windows/System32/calc.exe"),
-		TEXT("javascript:alert(1)"),
-		TEXT("https://"),
-		TEXT("https://example.invalid/a b"),
-		TEXT("https://example.invalid/a\\\" --new-window \\\"x"),
-		TEXT("https://example.invalid/a'b"),
-	};
-	for (const FString& Url : Refused)
+	// The manifest still parses: a missing link must not cost the user the install.
+	for (const FString& Url : UnsafeLinkUrls())
 	{
 		const TOptional<FUnrealCanvasReleaseInfo> Info = ParseReleaseManifest(ManifestWithItems(
 			GroupedItem(TEXT("item"), TEXT(""), 1, *Url)));
@@ -1285,6 +1296,41 @@ bool FUnrealCanvasAssetsLicenseUrlIsHttpsOnly::RunTest(const FString& Parameters
 	if (Info.IsSet() && Info->Assets.Num() == 1)
 	{
 		TestEqual(TEXT("a plain https page is kept"), Info->Assets[0].LicenseUrl, Kept);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnrealCanvasAssetsInfoUrlIsHttpsOnly,
+	"UnrealCanvas.Install.Assets.Manifest.InfoUrlIsHttpsOnly",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUnrealCanvasAssetsInfoUrlIsHttpsOnly::RunTest(const FString& Parameters)
+{
+	const FString Item = GroupedItem(TEXT("item"), TEXT("g"), 1, GSam2LicenseUrl);
+	auto WithInfoUrl = [&Item](const FString& Url)
+	{
+		return ParseReleaseManifest(ManifestWithAssets(FString::Printf(
+			TEXT(R"({"groups": [{"id": "g", "label": "G", "info_url": "%s"}], "items": [%s]})"), *Url, *Item)));
+	};
+
+	// As for a license page, the group and its items survive a link the dialog cannot open.
+	for (const FString& Url : UnsafeLinkUrls())
+	{
+		const TOptional<FUnrealCanvasReleaseInfo> Info = WithInfoUrl(Url);
+		if (!Info.IsSet() || Info->AssetGroups.Num() != 1)
+		{
+			AddError(FString::Printf(TEXT("manifest with info_url %s did not parse"), *Url));
+			continue;
+		}
+		TestEqual(FString::Printf(TEXT("%s is dropped"), *Url), Info->AssetGroups[0].InfoUrl, FString());
+	}
+
+	const FString Kept = TEXT("https://example.invalid/blob/0123/README.md?plain=1#usage");
+	const TOptional<FUnrealCanvasReleaseInfo> Info = WithInfoUrl(Kept);
+	TestTrue(TEXT("parsed"), Info.IsSet() && Info->AssetGroups.Num() == 1);
+	if (Info.IsSet() && Info->AssetGroups.Num() == 1)
+	{
+		TestEqual(TEXT("a plain https page is kept"), Info->AssetGroups[0].InfoUrl, Kept);
 	}
 	return true;
 }
@@ -1344,10 +1390,13 @@ bool FUnrealCanvasAssetPlanMakesChoices::RunTest(const FString& Parameters)
 	TestEqual(TEXT("second row"), Choices[1].Id, TEXT("da3-base"));
 	TestEqual(TEXT("an item with no descriptor for the platform is left out"), Choices[1].ItemIds, DepthIds);
 	TestEqual(TEXT("a group with no summary has none"), Choices[1].Summary, FString());
+	TestEqual(TEXT("a row links its group's page"), Choices[0].InfoUrl, FString(GSam2InfoUrl));
+	TestEqual(TEXT("a group with no page has none"), Choices[1].InfoUrl, FString());
 
 	TestEqual(TEXT("an item with no group is a row of its own"), Choices[2].Id, TEXT("dexined"));
 	TestEqual(TEXT("labelled by the item"), Choices[2].Label, TEXT("dexined label"));
 	TestEqual(TEXT("with the item's summary"), Choices[2].Summary, TEXT("dexined summary"));
+	TestEqual(TEXT("and no page, which only a group names"), Choices[2].InfoUrl, FString());
 	TestEqual(TEXT("an unknown group is a row of its own too"), Choices[3].Id, TEXT("stray"));
 
 	// Only what is missing is offered, so a row can hold part of its group.
