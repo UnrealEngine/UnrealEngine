@@ -472,16 +472,6 @@ namespace AutomationTool
 			// do nothing in the default case
 		}
 
-		/// <summary>
-		/// Get the platform-specific name for the executable (with out the file extension)
-		/// </summary>
-		/// <param name="InExecutableName"></param>
-		/// <returns></returns>
-		public virtual string GetPlatformExecutableName(string InExecutableName)
-		{
-			return InExecutableName;
-		}
-
 		public virtual List<FileReference> GetExecutableNames(DeploymentContext SC)
 		{
 			List<FileReference> ExecutableNames = new List<FileReference>();

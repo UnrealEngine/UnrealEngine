@@ -2791,19 +2791,6 @@ namespace AutomationTool
 			return DetectedTargets.FindAll(Target => Target.Rules.Type == DesiredType).ConvertAll(Target => Target.TargetName);
 		}
 
-		private String ChooseTarget(List<String> Targets, TargetType Type)
-		{
-			switch (Targets.Count)
-			{
-				case 1:
-					return Targets.First();
-				case 0:
-					throw new AutomationException("{0} target not found!", Type);
-				default:
-					throw new AutomationException("More than one {0} target found. Specify which one to use with the -Target= option.", Type);
-			}
-		}
-
 		private void SelectDefaultTarget(List<string> AvailableTargets, TargetType Type, ref string Target)
 		{
 			string DefaultTarget;

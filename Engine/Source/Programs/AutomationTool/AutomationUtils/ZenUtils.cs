@@ -72,16 +72,6 @@ namespace AutomationUtils
 			InitializeHostNameInternal(LocalSocketHostName, LocalHostPort);
 		}
 
-		public void InitializeFromHostNameAndPort(string InSocketHostName, int InHostPort)
-		{
-			InitializeHostNameInternal(InSocketHostName, InHostPort);
-		}
-
-		public void InitializeFromHostName(string InSocketHostName)
-		{
-			InitializeHostNameInternal(InSocketHostName, DefaultPort);
-		}
-
 		public static ZenRunContext ReadFromContextFile(FileReference ContextFile)
 		{
 			if (!FileReference.Exists(ContextFile))
@@ -609,18 +599,6 @@ namespace AutomationUtils
 
 	public static class ZenUtils
 	{
-		private static string GetServerExecutableName()
-		{
-			string ExecutableName = "zenserver";
-
-			if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-			{
-				ExecutableName += ".exe";
-			}
-
-			return ExecutableName;
-		}
-
 		// Matches the engine's GetLocalZenRootPath: FPlatformProcess::UserSettingsDir()/UnrealEngine/Common, where the engine installs zenserver and writes zenserver.runcontext.
 		public static string GetZenInstallPath()
 		{
@@ -660,34 +638,10 @@ namespace AutomationUtils
 			}
 		}
 
-		public static bool IsLocalZenServerRunning()
-		{
-			FileReference ContextFileRef = new(GetZenRunContextFile());
-			if (!FileReference.Exists(ContextFileRef))
-			{
-				return false;
-			}
-
-			ZenRunContext Context = ZenRunContext.ReadFromContextFile(ContextFileRef);
-			if (Context == null)
-			{
-				return false;
-			}
-
-			return Context.IsServiceRunning();
-		}
-
 		public static bool IsZenServerRunning(string SocketHostNameAndPort)
 		{
 			ZenRunContext ZenServerContext = new ZenRunContext();
 			ZenServerContext.InitializeFromHostNameAndPort(SocketHostNameAndPort);
-			return ZenServerContext.IsServiceRunning();
-		}
-
-		public static bool IsZenServerRunning(string SocketHostName, int HostPort)
-		{
-			ZenRunContext ZenServerContext = new ZenRunContext();
-			ZenServerContext.InitializeFromHostNameAndPort(SocketHostName, HostPort);
 			return ZenServerContext.IsServiceRunning();
 		}
 

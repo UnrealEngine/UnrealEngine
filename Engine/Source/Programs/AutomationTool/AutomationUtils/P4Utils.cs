@@ -252,17 +252,6 @@ namespace AutomationTool
 		}
 
 		/// <summary>
-		/// Gets the current value of a field with the given name 
-		/// </summary>
-		/// <param name="Name">Name of the field to search for</param>
-		/// <returns>The value of the field, or null if it does not exist</returns>
-		public string GetField(string Name)
-		{
-			int Idx = Sections.FindIndex(x => x.Key == Name);
-			return (Idx == -1)? null : Sections[Idx].Value;
-		}
-
-		/// <summary>
 		/// Sets the value of an existing field, or adds a new one with the given name
 		/// </summary>
 		/// <param name="Name">Name of the field to set</param>
@@ -2235,32 +2224,6 @@ namespace AutomationTool
 		}
 
 		/// <summary>
-		/// Invokes p4 edit command, no exceptions
-		/// </summary>
-		/// <param name="CL">Changelist where the checked out files should be added.</param>
-		/// <param name="CommandLine">Commandline for the command.</param>
-		public bool Edit_NoExceptions(int CL, string CommandLine)
-		{
-			try
-			{
-				string Output;
-				if (!LogP4Output(out Output, "", "edit " + String.Format("-c {0} ", CL) + CommandLine, null, true))
-				{
-					return false;
-				}
-				if (Output.IndexOf("- opened for edit") < 0)
-				{
-					return false;
-				}
-				return true;
-			}
-			catch (Exception)
-			{
-				return false;
-			}
-		}
-
-		/// <summary>
 		/// Invokes p4 add command.
 		/// </summary>
 		/// <param name="CL">Changelist where the files should be added to.</param>
@@ -2332,17 +2295,6 @@ namespace AutomationTool
 		public void ReconcileNoDeletes(int CL, string CommandLine, bool AllowSpew = true)
 		{
 			LogP4("", "reconcile " + String.Format("-c {0} -ea ", CL) + CommandLine, AllowSpew: AllowSpew);
-		}
-
-		/// <summary>
-		/// Invokes p4 resolve command.
-		/// Resolves all files by accepting yours and ignoring theirs.
-		/// </summary>
-		/// <param name="CL">Changelist to resolve.</param>
-		/// <param name="CommandLine">Commandline for the command.</param>
-		public void Resolve(int CL, string CommandLine)
-		{
-			LogP4("", "resolve -ay " + String.Format("-c {0} ", CL) + CommandLine);
 		}
 
 		/// <summary>
@@ -2616,19 +2568,6 @@ namespace AutomationTool
 			return CL;
 		}
 
-
-		/// <summary>
-		/// Updates a changelist with the given fields
-		/// </summary>
-		/// <param name="CL"></param>
-		/// <param name="NewClient"></param>
-		/// <param name="NewDescription"></param>
-		/// <param name="SpewIsVerbose"></param>
-		public void UpdateChange(int CL, string NewClient, string NewDescription, bool SpewIsVerbose = false)
-		{
-			UpdateChange(CL, null, NewClient, NewDescription, SpewIsVerbose);
-		}
-
 		/// <summary>
 		/// Updates a changelist with the given fields
 		/// </summary>
@@ -2870,193 +2809,6 @@ namespace AutomationTool
 			}
 		}
 
-		/// <summary>
-		/// Creates a new label.
-		/// </summary>
-		/// <param name="Name">Name of the label.</param>
-		/// <param name="Options">Options for the label. Valid options are "locked", "unlocked", "autoreload" and "noautoreload".</param>
-		/// <param name="View">View mapping for the label.</param>
-		/// <param name="Owner">Owner of the label.</param>
-		/// <param name="Description">Description of the label.</param>
-		/// <param name="Date">Date of the label creation.</param>
-		/// <param name="Time">Time of the label creation</param>
-		public void CreateLabel(string Name, string Options, string View, string Owner = null, string Description = null, string Date = null, string Time = null)
-		{
-			var LabelSpec = "Label: " + Name + "\n";
-			LabelSpec += "Owner: " + ((Owner != null) ? Owner : "") + "\n";
-			LabelSpec += "Description: " + ((Description != null) ? Description : "") + "\n";
-			if (Date != null)
-			{
-				LabelSpec += " Date: " + Date + "\n";
-			}
-			if (Time != null)
-			{
-				LabelSpec += " Time: " + Time + "\n";
-			}
-			LabelSpec += "Options: " + Options + "\n";
-			LabelSpec += "View: \n";
-			LabelSpec += " " + View;
-
-			Logger.LogInformation("Creating Label\n {LabelSpec}\n", LabelSpec);
-			LogP4("", "label -i", Input: LabelSpec);
-		}
-
-		/// <summary>
-		/// Invokes p4 tag command.
-		/// Associates a named label with a file revision.
-		/// </summary>
-		/// <param name="LabelName">Name of the label.</param>
-		/// <param name="FilePath">Path to the file.</param>
-		/// <param name="AllowSpew">Whether the command is allowed to spew.</param>
-		public void Tag(string LabelName, string FilePath, bool AllowSpew = true)
-		{
-			LogP4("", "tag -l " + LabelName + " " + FilePath, null, AllowSpew);
-		}
-
-		/// <summary>
-		/// Syncs a label to the current content of the client.
-		/// </summary>
-		/// <param name="LabelName">Name of the label.</param>
-		/// <param name="AllowSpew">Whether the command is allowed to spew.</param>
-		/// <param name="FileToLabel"></param>
-		public void LabelSync(string LabelName, bool AllowSpew = true, string FileToLabel = "")
-		{
-			string Quiet = "";
-			if (!AllowSpew)
-			{
-				Quiet = "-q ";
-			}
-			if (FileToLabel == "")
-			{
-				LogP4("", "labelsync " + Quiet + "-l " + LabelName);
-			}
-			else
-			{
-				LogP4("", "labelsync " + Quiet + "-l" + LabelName + " " + FileToLabel);
-			}
-		}
-
-		/// <summary>
-		/// Syncs a label from another label.
-		/// </summary>
-		/// <param name="FromLabelName">Source label name.</param>
-		/// <param name="ToLabelName">Target label name.</param>
-		/// <param name="AllowSpew">Whether the command is allowed to spew.</param>
-		public void LabelToLabelSync(string FromLabelName, string ToLabelName, bool AllowSpew = true)
-		{
-			string Quiet = "";
-			if (!AllowSpew)
-			{
-				Quiet = "-q ";
-			}
-			LogP4("", "labelsync -a " + Quiet + "-l " + ToLabelName + " //...@" + FromLabelName);
-		}
-
-		/// <summary>
-		/// Checks whether the specified label exists and has any files.
-		/// </summary>
-		/// <param name="Name">Name of the label.</param>
-		/// <returns>Whether there is an label with files.</returns>
-		public bool LabelExistsAndHasFiles(string Name)
-		{
-			string Output;
-			return LogP4Output(out Output, "", "files -m 1 //...@" + Name);
-		}
-
-		/// <summary>
-		/// Returns the label description.
-		/// </summary>
-		/// <param name="Name">Name of the label.</param>
-		/// <param name="Description">Description of the label.</param>
-		/// <param name="AllowSpew">Whether to allow log spew</param>
-		/// <returns>Returns whether the label description could be retrieved.</returns>
-		public bool LabelDescription(string Name, out string Description, bool AllowSpew = true)
-		{
-			string Output;
-			Description = "";
-			if (LogP4Output(out Output, "", "label -o " + Name, AllowSpew: AllowSpew))
-			{
-				string Desc = "Description:";
-				int Start = Output.LastIndexOf(Desc);
-				if (Start > 0)
-				{
-					Start += Desc.Length;
-				}
-				int End = Output.LastIndexOf("Options:");
-				if (Start > 0 && End > 0 && End > Start)
-				{
-					Description = Output.Substring(Start, End - Start).Replace("\n\t", "\n");
-					Description = Description.Trim();
-					return true;
-				}
-			}
-			return false;
-		}
-
-		/// <summary>
-		/// Reads a label spec
-		/// </summary>
-		/// <param name="Name">Label name</param>
-		/// <param name="AllowSpew">Whether to allow log spew</param>
-		public P4Spec ReadLabelSpec(string Name, bool AllowSpew = true)
-		{
-			string LabelSpec;
-			if(!LogP4Output(out LabelSpec, "", "label -o " + Name, AllowSpew: AllowSpew))
-			{
-				throw new P4Exception("Couldn't describe existing label '{0}', output was:\n", Name, LabelSpec);
-			}
-			return P4Spec.FromString(LabelSpec);
-		}
-
-		/// <summary>
-		/// Updates a label with a new spec
-		/// </summary>
-		/// <param name="Spec">Label specification</param>
-		/// <param name="AllowSpew">Whether to allow log spew</param>
-		public void UpdateLabelSpec(P4Spec Spec, bool AllowSpew = true)
-		{
-			LogP4("", "label -i", Input: Spec.ToString(), AllowSpew: AllowSpew);
-		}
-
-		/// <summary>
-		/// Updates a label description.
-		/// </summary>
-		/// <param name="Name">Name of the label</param>
-		/// <param name="NewDescription">Description of the label.</param>
-		/// <param name="AllowSpew">Whether to allow log spew</param>
-		public void UpdateLabelDescription(string Name, string NewDescription, bool AllowSpew = true)
-		{
-			string LabelSpec;
-			if(!LogP4Output(out LabelSpec, "", "label -o " + Name, AllowSpew: AllowSpew))
-			{
-				throw new P4Exception("Couldn't describe existing label '{0}', output was:\n", Name, LabelSpec);
-			}
-			List<string> Lines = new List<string>(LabelSpec.Split('\n').Select(x => x.TrimEnd()));
-
-			// Find the description text, and remove it
-			int Idx = 0;
-			for(; Idx < Lines.Count; Idx++)
-			{
-				if(Lines[Idx].StartsWith("Description:"))
-				{
-					int EndIdx = Idx + 1;
-					while(EndIdx < Lines.Count && (Lines[EndIdx].Length == 0 || Char.IsWhiteSpace(Lines[EndIdx][0]) || Lines[EndIdx].IndexOf(':') == -1))
-					{
-						EndIdx++;
-					}
-					Lines.RemoveRange(Idx, EndIdx - Idx);
-					break;
-				}
-			}
-
-			// Insert the new description text
-			Lines.Insert(Idx, "Description:  " + NewDescription.Replace("\n", "\n\t"));
-			LabelSpec = String.Join("\n", Lines);
-
-			// Update the label
-			LogP4("", "label -i", Input: LabelSpec, AllowSpew: AllowSpew);
-		}
-
 		/* Pattern to parse P4 changes command output. */
 		private static readonly Regex ChangesListOutputPattern = new Regex(@"^Change\s+(?<number>\d+)\s+.+$", RegexOptions.Compiled | RegexOptions.Multiline);
 
@@ -3080,58 +2832,6 @@ namespace AutomationTool
 			}
 
 			return Int32.Parse(Match.Groups["number"].Value);
-		}
-
-		/* Pattern to parse P4 labels command output. */
-		static readonly Regex LabelsListOutputPattern = new Regex(@"^Label\s+(?<name>[\w\/\.-]+)\s+(?<date>\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2})\s+'(?<description>.+)'\s*$", RegexOptions.Compiled | RegexOptions.Multiline);
-
-		/// <summary>
-		/// Gets all labels satisfying given filter.
-		/// </summary>
-		/// <param name="Filter">Filter for label names.</param>
-		/// <param name="bCaseSensitive">Treat filter as case-sensitive.</param>
-		/// <returns></returns>
-		public P4Label[] GetLabels(string Filter, bool bCaseSensitive = true)
-		{
-			List<P4Label> LabelList = new List<P4Label>();
-
-			string Output;
-			if (P4Output(out Output, "", "labels -t " + (bCaseSensitive ? "-e" : "-E") + Filter, null, false))
-			{
-				foreach (Match LabelMatch in LabelsListOutputPattern.Matches(Output))
-				{
-					LabelList.Add(new P4Label(LabelMatch.Groups["name"].Value,
-						DateTime.ParseExact(
-							LabelMatch.Groups["date"].Value, "yyyy/MM/dd HH:mm:ss",
-							System.Globalization.CultureInfo.InvariantCulture)
-					));
-				}
-			}
-
-			return LabelList.ToArray();
-		}
-
-		/// <summary>
-		/// Validate label for some content.
-		/// </summary>
-		/// <returns>True if label exists and has at least one file tagged. False otherwise.</returns>
-		public bool ValidateLabelContent(string LabelName)
-		{
-			string Output;
-			if (P4Output(out Output, "", "files -m 1 @" + LabelName, null, false))
-			{
-				if (Output.StartsWith("//depot"))
-				{
-					// If it starts with depot path then label has at least one file tagged in it.
-					return true;
-				}
-			}
-			else
-			{
-				throw new InvalidOperationException("For some reason P4 files failed.");
-			}
-
-			return false;
 		}
 
 		/// <summary>
@@ -3474,25 +3174,6 @@ namespace AutomationTool
 				}
 			}
 			return Tags;
-		}
-
-		/// <summary>
-		/// Formats a tagged record as a string
-		/// </summary>
-		/// <param name="Record">The record to format</param>
-		/// <returns>Single string containing the record</returns>
-		public static string FormatTaggedOutput(Dictionary<string, string> Record)
-		{
-			StringBuilder Result = new StringBuilder();
-			foreach (KeyValuePair<string, string> Pair in Record)
-			{
-				if (Result.Length > 0)
-				{
-					Result.Append('\n');
-				}
-				Result.AppendFormat("{0}: {1}", Pair.Key, Pair.Value);
-			}
-			return Result.ToString();
 		}
 
 		/// <summary>
@@ -3880,40 +3561,6 @@ namespace AutomationTool
 			{
 				throw new AutomationException("p4 print {0} failed{1}{2}", DepotPath, Environment.NewLine, Output);
 			}
-		}
-
-		/// <summary>
-		/// Runs the 'interchanges' command on a stream, to determine a list of changelists that have not been integrated to its parent (or vice-versa, if bReverse is set).
-		/// </summary>
-		/// <param name="StreamName">The name of the stream, eg. //UE4/Dev-Animation</param>
-		/// <param name="bReverse">If true, returns changes that have not been merged from the parent stream into this one.</param>
-		/// <returns>List of changelist numbers that are pending integration</returns>
-		public List<int> StreamInterchanges(string StreamName, bool bReverse)
-		{
-			string Output;
-			if(!P4Output(out Output, "", String.Format("interchanges {0}-S {1} -F", bReverse? "-r " : "", StreamName), Input:null, AllowSpew:false))
-			{
-				throw new AutomationException("Couldn't get unintegrated stream changes from {0}", StreamName);
-			}
-
-			List<int> Changelists = new List<int>();
-			if(!Output.StartsWith("All revision(s) already integrated"))
-			{
-				foreach(string Line in Output.Split('\n'))
-				{
-					string[] Tokens = Line.Split(new char[]{ ' ' }, StringSplitOptions.RemoveEmptyEntries);
-					if(Tokens.Length > 0)
-					{
-						int Changelist;
-						if(Tokens[0] != "Change" || !int.TryParse(Tokens[1], out Changelist))
-						{
-							throw new AutomationException("Unexpected output from p4 interchanges: {0}", Line);
-						}
-						Changelists.Add(Changelist);
-					}
-				}
-			}
-			return Changelists;
 		}
 
 		/// <summary>
@@ -4320,45 +3967,6 @@ namespace AutomationTool
 			return Action;
 		}
 
-		static DateTime ParseDateTime(string DateTimeText)
-		{
-			return DateTime.ParseExact(DateTimeText, "yyyy/MM/dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
-		}
-
-		/// <summary>
-		/// For a given file (and revision, potentially), returns where it was integrated from. Useful in conjunction with files in a P4DescribeRecord, with action = "integrate".
-		/// </summary>
-		/// <param name="DepotPath">The file to check. May have a revision specifier at the end (eg. //depot/UE4/foo.cpp#2) </param>
-		/// <returns>The file that it was integrated from, without a revision specifier</returns>
-		public string GetIntegrationSource(string DepotPath)
-		{
-			string Output;
-			if(P4Output(out Output, "", "filelog -m 1 \"" + DepotPath + "\"", Input:null, AllowSpew:false))
-			{
-				foreach(string Line in Output.Split('\n').Select(x => x.Trim()))
-				{
-					const string MergePrefix = "... ... merge from ";
-					if(Line.StartsWith(MergePrefix))
-					{
-						return Line.Substring(MergePrefix.Length, Line.LastIndexOf('#') - MergePrefix.Length);
-					}
-
-					const string CopyPrefix = "... ... copy from ";
-					if(Line.StartsWith(CopyPrefix))
-					{
-						return Line.Substring(CopyPrefix.Length, Line.LastIndexOf('#') - CopyPrefix.Length);
-					}
-
-					const string EditPrefix = "... ... edit from ";
-					if (Line.StartsWith(EditPrefix))
-					{
-						return Line.Substring(EditPrefix.Length, Line.LastIndexOf('#') - EditPrefix.Length);
-					}
-				}
-			}
-			return null;
-		}
-
 		private static object[] OldStyleBinaryFlags = new object[]
 		{
 			P4FileAttributes.Uncompressed,
@@ -4483,28 +4091,6 @@ namespace AutomationTool
 				Text = "+" + Text;
 			}
 			return Text;
-		}
-
-		public bool CheckClientHasPendingChanges(string P4Client = null)
-		{
-			if (P4Client == null)
-			{
-				P4Client = P4Env.Client;
-			}
-
-			if (String.IsNullOrEmpty(P4Client))
-			{
-				Logger.LogWarning("No Perforce client found.");
-				return false;
-			}
-
-			List<ChangeRecord> PendingChanges;
-			string P4GetPendingChangesArgs = $"-s pending -c {P4Client}";
-
-			Logger.LogInformation("Checking for pending changes...");
-			Changes(out PendingChanges, P4GetPendingChangesArgs);
-
-			return PendingChanges.Count > 0;
 		}
 	}
 }

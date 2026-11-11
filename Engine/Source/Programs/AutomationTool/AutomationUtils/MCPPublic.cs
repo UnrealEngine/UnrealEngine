@@ -21,52 +21,6 @@ namespace EpicGames.MCP.Automation
 	using System.Globalization;
 	using System.Threading.Tasks;
 
-    /// <summary>
-    /// Utility class to provide commit/rollback functionality via an RAII-like functionality.
-    /// Usage is to provide a rollback action that will be called on Dispose if the Commit() method is not called.
-    /// This is expected to be used from within a using() ... clause.
-    /// </summary>
-    public class CommitRollbackTransaction : IDisposable
-    {
-        /// <summary>
-        /// Track whether the transaction will be committed.
-        /// </summary>
-        private bool IsCommitted = false;
-
-        /// <summary>
-        /// 
-        /// </summary>
-        private System.Action RollbackAction;
-
-        /// <summary>
-        /// Call when you want to commit your transaction. Ensures the Rollback action is not called on Dispose().
-        /// </summary>
-        public void Commit()
-        {
-            IsCommitted = true;
-        }
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="InRollbackAction">Action to be executed to rollback the transaction.</param>
-		public CommitRollbackTransaction(System.Action InRollbackAction)
-        {
-            RollbackAction = InRollbackAction;
-        }
-
-        /// <summary>
-        /// Rollback the transaction if its not committed on Dispose.
-        /// </summary>
-        public void Dispose()
-        {
-            if (!IsCommitted)
-            {
-                RollbackAction();
-            }
-        }
-    }
-
 	/// <summary>
 	/// Enum that defines the MCP backend-compatible platform
 	/// </summary>
@@ -321,22 +275,6 @@ namespace EpicGames.MCP.Automation
 			return base.ConvertTo(context, culture, value, destinationType);
 		}
 	}
-
-	/// <summary>
-	/// Enum that defines CDN types
-	/// </summary>
-	public enum CDNType
-    {
-        /// <summary>
-        /// Internal HTTP CDN server
-        /// </summary>
-        Internal,
-
-        /// <summary>
-        /// Production HTTP CDN server
-        /// </summary>
-        Production,
-    }
 
     /// <summary>
     /// Class that holds common state used to control the BuildPatchTool build commands that chunk and create patching manifests and publish build info to the BuildInfoService.
@@ -2140,19 +2078,6 @@ namespace EpicGames.MCP.Automation
 		/// <param name="McpConfig">A descriptor for the environment we want a token for</param>
 		/// <param name="ClientId">The client id used to obtain the token</param>
 		/// <param name="ClientSecret">The client secret used to obtain the token</param>
-		/// <returns>An OAuth client token for the specified environment.</returns>
-		public string GetClientToken(McpConfigData McpConfig, string ClientId, string ClientSecret)
-		{
-			DateTime ThrowAway;
-			return GetClientToken(McpConfig, ClientId, ClientSecret, out ThrowAway);
-		}
-
-		/// <summary>
-		/// Gets an OAuth client token for an environment using the specified client id and client secret
-		/// </summary>
-		/// <param name="McpConfig">A descriptor for the environment we want a token for</param>
-		/// <param name="ClientId">The client id used to obtain the token</param>
-		/// <param name="ClientSecret">The client secret used to obtain the token</param>
 		/// <param name="Expiry">Output parameter which receives the expiry date of the generated token</param>
 		/// <returns>An OAuth client token for the specified environment.</returns>
 		public abstract string GetClientToken(McpConfigData McpConfig, string ClientId, string ClientSecret, out DateTime Expiry);
@@ -2384,23 +2309,6 @@ namespace EpicGames.MCP.Automation
 		/// </summary>
 		/// <param name="Container">The name of the container from which to list folders.</param>
 		/// <param name="Prefix">A string to specify the identifer that you want to list from. Typically used to specify a relative folder within the container to list all of its folders. Specify null to return folders in the root of the container.</param>
-		/// <param name="Options">An action which acts upon an options object to configure the operation. See ListOptions for more details.</param>
-		/// <returns>An array of paths to the folders in the specified container and matching the prefix constraint.</returns>
-		public string[] ListFolders(string Container, string Prefix, Action<ListOptions> Options)
-		{
-			ListOptions Opts = new ListOptions();
-			if (Options != null)
-			{
-				Options(Opts);
-			}
-			return ListFolders(Container, Prefix, Opts);
-		}
-
-		/// <summary>
-		/// Retrieves a list of folders from the cloud storage provider
-		/// </summary>
-		/// <param name="Container">The name of the container from which to list folders.</param>
-		/// <param name="Prefix">A string to specify the identifer that you want to list from. Typically used to specify a relative folder within the container to list all of its folders. Specify null to return folders in the root of the container.</param>
 		/// <param name="Options">An options object to configure the operation. See ListOptions for more details.</param>
 		/// <returns>An array of paths to the folders in the specified container and matching the prefix constraint.</returns>
 		abstract public string[] ListFolders(string Container, string Prefix, ListOptions Options);
@@ -2447,23 +2355,6 @@ namespace EpicGames.MCP.Automation
 		/// <param name="Options">An options object to configure the operation. See ListOptions for more details.</param>
 		/// <returns>An array of paths to the files in the specified location and matching the prefix constraint.</returns>
 		abstract public string[] ListFiles(string Container, string Prefix, ListOptions Options);
-
-		/// <summary>
-		/// Retrieves a list of files together with basic metadata from the cloud storage provider
-		/// </summary>
-		/// <param name="Container">The name of the container from which to list folders.</param>
-		/// <param name="Prefix">A string to specify the identifer that you want to list from. Typically used to specify a relative folder within the container to list all of its folders. Specify null to return folders in the root of the container.</param>
-		/// <param name="Options">An action which acts upon an options object to configure the operation. See ListOptions for more details.</param>
-		/// <returns>An array of metadata objects (including filenames) to the files in the specified location and matching the prefix constraint.</returns>
-		public ObjectMetadata[] ListFilesWithMetadata(string Container, string Prefix, Action<ListOptions> Options)
-		{
-			ListOptions Opts = new ListOptions();
-			if (Options != null)
-			{
-				Options(Opts);
-			}
-			return ListFilesWithMetadata(Container, Prefix, Opts);
-		}
 
 		/// <summary>
 		/// Retrieves a list of files together with basic metadata from the cloud storage provider.
@@ -2749,20 +2640,6 @@ namespace EpicGames.MCP.Config
 		public virtual void Initialize(string ConfigName)
 		{
 		}
-
-        public void SpewValues()
-        {
-            Logger.LogDebug("Name : {Name}", Name);
-            Logger.LogDebug("AccountBaseUrl : {AccountBaseUrl}", AccountBaseUrl);
-            Logger.LogDebug("FortniteBaseUrl : {FortniteBaseUrl}", FortniteBaseUrl);
-            Logger.LogDebug("LauncherBaseUrl : {LauncherBaseUrl}", LauncherBaseUrl);
-			Logger.LogDebug("BuildInfoV2BaseUrl : {BuildInfoV2BaseUrl}", BuildInfoV2BaseUrl);
-			Logger.LogDebug("LauncherV2BaseUrl : {LauncherV2BaseUrl}", LauncherV2BaseUrl);
-			Logger.LogDebug("CatalogBaseUrl : {CatalogBaseUrl}", CatalogBaseUrl);
-			Logger.LogDebug("ArtifactBaseUrl : {ArtifactBaseUrl}", ArtifactBaseUrl);
-            Logger.LogDebug("ClientId : {ClientId}", ClientId);
-            // we don't really want this in logs CommandUtils.LogVerbose("ClientSecret : {0}", ClientSecret);
-        }
     }
 
     public class McpConfigMapper

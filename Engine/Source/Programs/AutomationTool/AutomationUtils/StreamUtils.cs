@@ -59,17 +59,5 @@ namespace AutomationTool
 			data.ReadFrom(input);
 			return data;
 		}
-
-		/// <summary>
-		/// Writes the entire contents of a byte array to the stream.
-		/// </summary>
-		/// <param name="stream"></param>
-		/// <param name="arr"></param>
-		/// <returns></returns>
-		public static Stream Write(this Stream stream, byte[] arr)
-		{
-			stream.Write(arr, 0, arr.Length);
-			return stream;
-		}
 	}
 }

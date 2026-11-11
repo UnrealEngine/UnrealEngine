@@ -974,22 +974,6 @@ namespace AutomationTool
 	{
 		private static Dictionary<string, int> ExeToTimeInMs = new Dictionary<string, int>();
 
-		public static void AddRunTime(string Exe, int TimeInMs)
-		{
-			lock(ExeToTimeInMs)
-			{
-				string Base = Path.GetFileName(Exe);
-				if (!ExeToTimeInMs.ContainsKey(Base))
-				{
-					ExeToTimeInMs.Add(Base, TimeInMs);
-				}
-				else
-				{
-					ExeToTimeInMs[Base] += TimeInMs;
-				}
-			}
-		}
-
 		public static void PrintRunTime()
 		{
 			lock(ExeToTimeInMs)

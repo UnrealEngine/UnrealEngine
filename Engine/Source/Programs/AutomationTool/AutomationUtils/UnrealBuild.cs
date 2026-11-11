@@ -123,19 +123,6 @@ namespace AutomationTool
 			}
         }
 
-		List<FileReference> GetManifestFiles(List<BuildTarget> Targets)
-		{
-			List<FileReference> ManifestFiles = new List<FileReference>();
-			for (int Idx = 0; Idx < Targets.Count; Idx++)
-			{
-				BuildTarget Target = Targets[Idx];
-				DirectoryReference ManifestDir = GetManifestDir(Target.UprojectPath);
-				ManifestFiles.Add(FileReference.Combine(ManifestDir, $"Manifest-{Idx + 1}-{Target.TargetName}-{Target.Platform}-{Target.Config}.xml"));
-			}
-
-			return ManifestFiles;
-		}
-
 		FileReference GetManifestFile(BuildTarget Target, int Index)
 		{
 			DirectoryReference ManifestDir = GetManifestDir(Target.UprojectPath);
@@ -266,18 +253,6 @@ namespace AutomationTool
 		void AddBuildProductsForCSharpProj(string CsProj)
 		{
 			string BaseOutput = CommandUtils.CmdEnv.LocalRoot + @"/Engine/Binaries/DotNET/" + Path.GetFileNameWithoutExtension(CsProj);
-			foreach (var Ext in DotNetProductExtenstions())
-			{
-				if (CommandUtils.FileExists(BaseOutput + Ext))
-				{
-					AddBuildProduct(BaseOutput + Ext);
-				}
-			}
-		}
-
-		void AddIOSBuildProductsForCSharpProj(string CsProj)
-		{
-			string BaseOutput = CommandUtils.CmdEnv.LocalRoot + @"/Engine/Binaries/DotNET/IOS/" + Path.GetFileNameWithoutExtension(CsProj);
 			foreach (var Ext in DotNetProductExtenstions())
 			{
 				if (CommandUtils.FileExists(BaseOutput + Ext))
@@ -530,11 +505,6 @@ namespace AutomationTool
 			return OwnerCommand != null && OwnerCommand.ParseParam(Name);
 		}
 
-		private string ParseParamValue(string Name)
-		{
-			return (OwnerCommand != null)? OwnerCommand.ParseParamValue(Name) : null;
-		}
-
 		private int ParseParamInt(string Name, int Default = 0)
 		{
 			return (OwnerCommand != null)? OwnerCommand.ParseParamInt(Name, Default) : Default;
@@ -750,11 +720,6 @@ namespace AutomationTool
 				return DirectoryReference.Combine(Unreal.EngineDirectory, "Intermediate", "Build");
 			}
 			}
-
-		FileReference GetManifestFile(FileReference ProjectFile)
-		{
-			return FileReference.Combine(GetManifestDir(ProjectFile), "Manifest.xml");
-		}
 
 		[Obsolete("Deprecated in UE5.1; use UnrealBuildToolDll")]
 		public static string GetUBTExecutable()

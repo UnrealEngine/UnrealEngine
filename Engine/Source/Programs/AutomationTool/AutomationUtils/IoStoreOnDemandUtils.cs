@@ -99,8 +99,6 @@ namespace AutomationTool
 			public Dictionary<string, List<string>> Assets { get; set; } = new();
 		}
 
-		protected IADSpecificSettings IADSettings { get; }
-
 		protected IASSpecificSettings IASSettings;
 	}
 

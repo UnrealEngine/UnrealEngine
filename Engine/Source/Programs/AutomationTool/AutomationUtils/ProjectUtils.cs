@@ -188,18 +188,6 @@ namespace AutomationTool
 		/// Checks if the project is a UProject file with source code.
 		/// </summary>
 		/// <param name="RawProjectPath">Full project path.</param>
-		/// <param name="ClientTargetPlatforms"></param>
-		/// <param name="ClientTargetConfigurations"></param>
-		/// <returns>True if the project is a UProject file with source code.</returns>
-		public static bool IsCodeBasedUProjectFile(FileReference RawProjectPath, List<UnrealTargetPlatform> ClientTargetPlatforms = null, List < UnrealTargetConfiguration> ClientTargetConfigurations = null)
-		{
-			return GetProjectProperties(RawProjectPath, ClientTargetPlatforms, ClientTargetConfigurations).bIsCodeBasedProject;
-		}
-
-		/// <summary>
-		/// Checks if the project is a UProject file with source code.
-		/// </summary>
-		/// <param name="RawProjectPath">Full project path.</param>
 		/// <param name="ClientTargetPlatform"></param>
 		/// <param name="ClientTargetConfigurations"></param>
 		/// <returns>True if the project is a UProject file with source code.</returns>
@@ -528,19 +516,6 @@ namespace AutomationTool
 		}
 
 		/// <summary>
-		/// Performs initial cleanup of target rules folder
-		/// </summary>
-		public static void CleanupFolders()
-		{
-			Logger.LogDebug("Cleaning up project rules folder");
-			string RulesFolder = GetRulesAssemblyFolder();
-			if (CommandUtils.DirectoryExists(RulesFolder))
-			{
-				CommandUtils.DeleteDirectoryContents(RulesFolder);
-			}
-		}
-
-		/// <summary>
 		/// Takes a game name (e.g "ShooterGame") and tries to find the path to the project file
 		/// </summary>
 		/// <param name="GameName"></param>
@@ -794,15 +769,5 @@ namespace AutomationTool
             }
             return null;
         }
-
-		public BranchUProject FindGameChecked(string GameName)
-		{
-			BranchUProject Project = FindGame(GameName);
-			if(Project == null)
-			{
-				throw new AutomationException("Cannot find project '{0}' in branch", GameName);
-			}
-			return Project;
-		}
     }
 }

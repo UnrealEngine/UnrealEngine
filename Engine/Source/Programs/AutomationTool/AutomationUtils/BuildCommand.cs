@@ -430,20 +430,5 @@ namespace AutomationTool
 		{
 			return Task.FromResult(Execute());
 		}
-
-		/// <summary>
-		/// Executes a new command as a child of another command.
-		/// </summary>
-		/// <typeparam name="T"></typeparam>
-		/// <param name="ParentCommand"></param>
-		public static ExitCode Execute<T>(BuildCommand ParentCommand) where T : BuildCommand, new()
-		{
-			T Command = new T();
-			if (ParentCommand != null)
-			{
-				Command.Params = ParentCommand.Params;
-			}
-			return Command.Execute();
-		}
 	}
 }

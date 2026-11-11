@@ -79,15 +79,5 @@ namespace AutomationTool
 			}
 			return Args.ToArray();
 		}
-
-		/// <summary>
-		/// Implements the same functionality as ParseCommandLine(), but removes the executable as the first argument.
-		/// </summary>
-		/// <param name="CmdLine">The command line to parse</param>
-		/// <returns>Array of command line arguments.</returns>
-		public static string[] ParseCommandLineAndRemoveExe(string CmdLine)
-		{
-			return ParseCommandLine(CmdLine).Skip(1).ToArray();
-		}
 	}
 }

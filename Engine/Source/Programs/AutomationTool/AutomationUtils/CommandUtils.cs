@@ -299,16 +299,6 @@ namespace AutomationTool
 			EpicGames.Core.Log.WriteLine(Verbosity, Message);
 		}
 
-		/// <summary>
-		/// Dumps exception to log.
-		/// </summary>
-		/// <param name="Verbosity">Verbosity</param>
-		/// <param name="Ex">Exception</param>
-		public static void LogWithVerbosity(EpicGames.Core.LogEventType Verbosity, Exception Ex)
-		{
-			EpicGames.Core.Log.WriteLine(Verbosity, LogUtils.FormatException(Ex));
-		}
-
 		public static void LogPushProgress(bool bShowProgress, int Numerator, int Denominator)
 		{
 			if (bShowProgress)
@@ -508,22 +498,6 @@ namespace AutomationTool
 		public static void DeleteFile(FileReference FileName)
 		{
 			DeleteFile(FileName.FullName);
-		}
-
-		/// <summary>
-		/// Deletes a file(s). 
-		/// If the file does not exist, silently succeeds.
-		/// If the deletion of the file fails, this function throws an Exception.
-		/// </summary>
-		/// <param name="bQuiet">When true, logging is suppressed.</param>
-		/// <param name="FileName">Filename</param>
-		public static void DeleteFile(bool bQuiet, string FileName)
-		{
-			var NormalizedFilename = ConvertSeparators(PathSeparator.Default, FileName);
-			if (!InternalUtils.SafeDeleteFile(NormalizedFilename, bQuiet))
-			{
-				throw new AutomationException(String.Format("Failed to delete file '{0}'", NormalizedFilename));
-			}
 		}
 
 		/// <summary>
@@ -865,28 +839,6 @@ namespace AutomationTool
 		}
 
 		/// <summary>
-		/// Pushes the current working directory onto a stack and sets CWD to a new value.
-		/// </summary>
-		/// <param name="WorkingDirectory">New working direcotry.</param>
-		public static bool PushDir_NoExceptions(string WorkingDirectory)
-		{
-			bool Result = true;
-			string OrigCurrentDirectory = Environment.CurrentDirectory;
-			WorkingDirectory = ConvertSeparators(PathSeparator.Default, WorkingDirectory);
-			try
-			{
-				Environment.CurrentDirectory = WorkingDirectory;
-				WorkingDirectoryStack.Push(OrigCurrentDirectory);
-			}
-			catch
-			{
-				Logger.LogWarning("Unable to change current directory to {WorkingDirectory}", WorkingDirectory);
-				Result = false;
-			}
-			return Result;
-		}
-
-		/// <summary>
 		/// Pops the last working directory from a stack and sets it as the current working directory.
 		/// </summary>
 		public static void PopDir()
@@ -902,24 +854,6 @@ namespace AutomationTool
 		}
 
 		/// <summary>
-		/// Pops the last working directory from a stack and sets it as the current working directory.
-		/// </summary>
-		public static bool PopDir_NoExceptions()
-		{
-			bool Result = true;
-			if (WorkingDirectoryStack.Count > 0)
-			{
-				Environment.CurrentDirectory = WorkingDirectoryStack.Pop();
-			}
-			else
-			{
-				Logger.LogWarning("Unable to PopDir. WorkingDirectoryStack is empty.");
-				Result = false;
-			}
-			return Result;
-		}
-
-		/// <summary>
 		/// Clears the directory stack
 		/// </summary>
 		public static void ClearDirStack()
@@ -927,23 +861,6 @@ namespace AutomationTool
 			while (WorkingDirectoryStack.Count > 0)
 			{
 				PopDir();
-			}
-		}
-
-		/// <summary>
-		/// Changes the current working directory.
-		/// </summary>
-		/// <param name="WorkingDirectory">New working directory.</param>
-		public static void ChDir(string WorkingDirectory)
-		{
-			WorkingDirectory = ConvertSeparators(PathSeparator.Default, WorkingDirectory);
-			try
-			{
-				Environment.CurrentDirectory = WorkingDirectory;
-			}
-			catch (Exception Ex)
-			{
-				throw new ArgumentException(String.Format("Unable to change current directory to {0}", WorkingDirectory), Ex);
 			}
 		}
 
@@ -1186,32 +1103,6 @@ namespace AutomationTool
 		{
 			Filename = ConvertSeparators(PathSeparator.Default, Filename);
 			return InternalUtils.SafeWriteAllText(Filename, Text);
-		}
-
-
-		/// <summary>
-		/// Writes byte array to a file.
-		/// </summary>
-		/// <param name="Filename">Filename</param>
-		/// <param name="Bytes">Byte array</param>
-		public static void WriteAllBytes(string Filename, byte[] Bytes)
-		{
-			Filename = ConvertSeparators(PathSeparator.Default, Filename);
-			if (!InternalUtils.SafeWriteAllBytes(Filename, Bytes))
-			{
-				throw new AutomationException("Unable to write to file: {0}", Filename);
-			}
-		}
-
-		/// <summary>
-		/// Writes byte array to a file.
-		/// </summary>
-		/// <param name="Filename">Filename</param>
-		/// <param name="Bytes">Byte array</param>
-		public static bool WriteAllBytes_NoExceptions(string Filename, byte[] Bytes)
-		{
-			Filename = ConvertSeparators(PathSeparator.Default, Filename);
-			return InternalUtils.SafeWriteAllBytes(Filename, Bytes);
 		}
 
 		/// <summary>
@@ -1753,18 +1644,6 @@ namespace AutomationTool
 		}
 
 		/// <summary>
-		/// Clones a directory, skipping any files which already exist in the destination.
-		/// This is recursive, copying subfolders too.
-		/// </summary>
-		/// <param name="SourcePath">Source directory.</param>
-		/// <param name="TargetPath">Target directory.</param>
-		/// <param name="ClonedFiles">List of cloned files.</param>
-		public static void CloneDirectoryIncremental(string SourcePath, string TargetPath, List<string> ClonedFiles = null)
-		{
-			CloneDirectoryRecursiveWorker(SourcePath, TargetPath, ClonedFiles, bIncremental: true);
-		}
-
-		/// <summary>
 		/// Copies files using multiple threads
 		/// </summary>
 		/// <param name="SourceDirectory"></param>
@@ -2222,21 +2101,6 @@ namespace AutomationTool
 		}
 
 		/// <summary>
-		/// Return the main project directory and any platform extension project directories
-		/// </summary>
-		public static DirectoryReference[] GetAllProjectDirectories(FileReference ProjectFile)
-		{
-			List<DirectoryReference> ProjectDirectories = new List<DirectoryReference>() { ProjectFile.Directory };
-			DirectoryReference ProjectPlatformsDirectory = DirectoryReference.Combine(ProjectFile.Directory, "Platforms");
-			if (DirectoryReference.Exists(ProjectPlatformsDirectory))
-			{
-				ProjectDirectories.AddRange(DirectoryReference.EnumerateDirectories(ProjectPlatformsDirectory).ToList());
-			}
-
-			return ProjectDirectories.ToArray();
-		}
-
-		/// <summary>
 		/// Telemetry data for the current run. Add -WriteTelemetry=[Path] to the command line to export to disk.
 		/// </summary>
 		public static TelemetryData Telemetry = new TelemetryData();
@@ -2277,37 +2141,6 @@ namespace AutomationTool
 				}
 			}
 			return CachedRootBuildStorageDirectory;
-		}
-
-		public static bool DirectoryExistsAndIsWritable_NoExceptions(string Dir)
-		{
-			if (!DirectoryExists_NoExceptions(Dir))
-			{
-				Logger.LogDebug("Directory {Dir} does not exist", Dir);
-				return false;
-			}
-
-			try
-			{
-				string Filename = CombinePaths(Dir, Guid.NewGuid().ToString() + ".Temp.txt");
-				string NativeFilename = ConvertSeparators(PathSeparator.Default, Filename);
-				using (StreamWriter Writer = new StreamWriter(NativeFilename))
-				{
-					Writer.Write("Test");
-				}
-				if (File.Exists(NativeFilename))
-				{
-					DeleteFile_NoExceptions(Filename, true);
-					Logger.LogDebug("Directory {Dir} is writable", Dir);
-					return true;
-				}
-			}
-			catch (Exception)
-			{
-			}
-
-			Logger.LogDebug("Directory {Dir} is not writable", Dir);
-			return false;
 		}
 
 		public static void CleanFormalBuilds(string ParentDir, string SearchPattern, double MaximumDaysToKeepTempStorage = 4, int maxParallelDeletes = 4)
@@ -3015,64 +2848,6 @@ namespace AutomationTool
 	}
 
 	/// <summary>
-	/// Timer class used for telemetry reporting.
-	/// </summary>
-	public class TelemetryStopwatch : IDisposable
-	{
-		string Name;
-		DateTime StartTime;
-		bool bFinished;
-
-		[StringFormatMethod("Format")]
-		public TelemetryStopwatch(string Format, params object[] Args)
-		{
-			Name = String.Format(Format, Args);
-			StartTime = DateTime.Now;
-		}
-
-		public void Cancel()
-		{
-			bFinished = true;
-		}
-
-		/// <summary>
-		/// Flushes the time to <see cref="CommandEnvironment.CSVFile"/> if we are the build machine and that environment variable is specified.
-		/// Call Finish manually with an alternate name to use that one instead. Useful for dynamically generated names that you can't specify at construction.
-		/// </summary>
-		/// <param name="AlternateName">Used in place of the Name specified during construction.</param>
-		public void Finish(string AlternateName = null)
-		{
-			if (!bFinished)
-			{
-				if (!String.IsNullOrEmpty(AlternateName))
-				{
-					Name = AlternateName;
-				}
-
-				var OutputStr = $"UAT,{Name},{StartTime},{DateTime.Now}" + Environment.NewLine;
-				Logger.LogDebug("{CSVHeader}", OutputStr);
-				if (CommandUtils.IsBuildMachine && !String.IsNullOrEmpty(CommandUtils.CmdEnv.CSVFile) && CommandUtils.CmdEnv.CSVFile != "nul")
-				{
-					try
-					{
-						File.AppendAllText(CommandUtils.CmdEnv.CSVFile, OutputStr);
-					}
-					catch (Exception Ex)
-					{
-						Logger.LogWarning("Could not append to csv file ({File}) : {Exception}", CommandUtils.CmdEnv.CSVFile, Ex.ToString());
-					}
-				}
-			}
-			bFinished = true;
-		}
-
-		public void Dispose()
-		{
-			Finish();
-		}
-	}
-
-	/// <summary>
 	/// Stopwatch that uses DateTime.UtcNow for timing. Not hi-res, but also not subject to short time limitations of System.Diagnostics.Stopwatch.
 	/// </summary>
 	public class DateTimeStopwatch
@@ -3090,52 +2865,6 @@ namespace AutomationTool
 		readonly DateTime StartTime = DateTime.UtcNow;
 
 		public TimeSpan ElapsedTime { get { return DateTime.UtcNow - StartTime; } }
-	}
-
-	/// <summary>
-	/// Use with "using" syntax to push and pop directories in a convenient, exception-safe way
-	/// </summary>
-	public class PushedDirectory : IDisposable
-	{
-		public PushedDirectory(string DirectoryName)
-		{
-			CommandUtils.PushDir(DirectoryName);
-		}
-
-		public void Dispose()
-		{
-			CommandUtils.PopDir();
-			GC.SuppressFinalize(this);
-		}
-	}
-
-	/// <summary>
-	/// Use with "using" syntax to temporarily set and environment variable  in a convenient, exception-safe way
-	/// </summary>
-	public class ScopedEnvVar : IDisposable
-	{
-		private string StoredEnvVar = null;
-
-		public ScopedEnvVar(string EnvVar, string Value)
-		{
-			StoredEnvVar = EnvVar;
-			CommandUtils.SetEnvVar(StoredEnvVar, Value);
-		}
-
-		public void Dispose()
-		{
-			CommandUtils.SetEnvVar(StoredEnvVar, "");
-			GC.SuppressFinalize(this);
-		}
-	}
-
-	/// <summary>
-	/// Helper class to associate a file and its contents
-	/// </summary>
-	public class EMSFileInfo
-	{
-		public string FileName { get; set; }
-		public byte[] Bytes { get; set; }
 	}
 
 	/// <summary>
