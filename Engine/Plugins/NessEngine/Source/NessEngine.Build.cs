@@ -9,6 +9,7 @@ public class NessEngine : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"CommonUI",
 				"Core",
 				"CoreUObject",
 				"CorePreciseFP",

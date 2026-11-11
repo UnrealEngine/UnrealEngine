@@ -303,36 +303,8 @@ void UCommonTextBlock::Serialize(FArchive& Ar)
 	// are being initialized with the parent's values.
 	if (Style && Ar.IsSaving())
 	{
-		FSlateFontInfo TempFont;
-		FSlateBrush TempStrikeBrush;
-		FMargin TempMargin;
-		float TempLineHeightPercentage = 1.f;
-		bool TempApplyLineHeightToBottomLine = true;
-		FSlateColor TempColorAndOpacity;
-		FVector2D TempShadowOffset = FVector2D::ZeroVector;
-		FLinearColor TempShadowColorAndOpacity = FLinearColor::Transparent;
-
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		Swap(Font, TempFont);
-		Swap(StrikeBrush, TempStrikeBrush);
-		Swap(Margin, TempMargin);
-		Swap(LineHeightPercentage, TempLineHeightPercentage);
-		Swap(ApplyLineHeightToBottomLine, TempApplyLineHeightToBottomLine);
-		Swap(ColorAndOpacity, TempColorAndOpacity);
-		Swap(ShadowOffset, TempShadowOffset);
-		Swap(ShadowColorAndOpacity, TempShadowColorAndOpacity);
-
+		UE::CommonUI::Private::FScopedResetStyleDerivedProperties ResetStyleDerivedProperties(*this);
 		Super::Serialize(Ar);
-
-		Swap(TempFont, Font);
-		Swap(TempStrikeBrush, StrikeBrush);
-		Swap(TempMargin, Margin);
-		Swap(TempLineHeightPercentage, LineHeightPercentage);
-		Swap(TempApplyLineHeightToBottomLine, ApplyLineHeightToBottomLine);
-		Swap(TempColorAndOpacity, ColorAndOpacity);
-		Swap(TempShadowOffset, ShadowOffset);
-		Swap(TempShadowColorAndOpacity, ShadowColorAndOpacity);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	else
 #endif //if WITH_EDITORONLY_DATA
@@ -346,6 +318,44 @@ void UCommonTextBlock::Serialize(FArchive& Ar)
 		}
 	}
 }
+
+#if WITH_EDITORONLY_DATA
+namespace UE::CommonUI::Private
+{
+
+FScopedResetStyleDerivedProperties::FScopedResetStyleDerivedProperties(UCommonTextBlock& InTextBlock)
+{
+	if (InTextBlock.Style)
+	{
+		TextBlock = &InTextBlock;
+		SwapProperties();
+	}
+}
+
+FScopedResetStyleDerivedProperties::~FScopedResetStyleDerivedProperties()
+{
+	if (TextBlock)
+	{
+		SwapProperties();
+	}
+}
+
+void FScopedResetStyleDerivedProperties::SwapProperties()
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Swap(TextBlock->Font, Font);
+	Swap(TextBlock->StrikeBrush, StrikeBrush);
+	Swap(TextBlock->Margin, Margin);
+	Swap(TextBlock->LineHeightPercentage, LineHeightPercentage);
+	Swap(TextBlock->ApplyLineHeightToBottomLine, ApplyLineHeightToBottomLine);
+	Swap(TextBlock->ColorAndOpacity, ColorAndOpacity);
+	Swap(TextBlock->ShadowOffset, ShadowOffset);
+	Swap(TextBlock->ShadowColorAndOpacity, ShadowColorAndOpacity);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+} // namespace UE::CommonUI::Private
+#endif //if WITH_EDITORONLY_DATA
 
 void UCommonTextBlock::SetWrapTextWidth(int32 InWrapTextAt)
 {

@@ -565,13 +565,25 @@ public:
 		SetPortFlags(RoundtripPortFlags);
 	}
 
-	FORCENOINLINE void WriteProperties(UObject* Object, UObject* Defaults)
+	FORCENOINLINE void WriteProperties(UObject* Object, UObject* Defaults, bool bCallSerialize)
 	{
-		UClass* Class = Object->GetClass();
-		// See DiffClass in UObject::SerializeScriptProperties
-		UClass* DefaultsClass = Object->HasAnyFlags(RF_ClassDefaultObject) ? Class->GetSuperClass() : Class;
-		Class->SerializeTaggedProperties(*this, reinterpret_cast<uint8*>(Object), DefaultsClass, reinterpret_cast<uint8*>(Defaults));
+		if (bCallSerialize)
+		{
+			TGuardValue<UObject*> GuardObject(SerializedObject, Object);
+			TGuardValue<UObject*> GuardArchetype(SerializedArchetype, Defaults);
+			Object->Serialize(*this);
+		}
+		else
+		{
+			UClass* Class = Object->GetClass();
+			// See DiffClass in UObject::SerializeScriptProperties
+			UClass* DefaultsClass = Object->HasAnyFlags(RF_ClassDefaultObject) ? Class->GetSuperClass() : Class;
+			Class->SerializeTaggedProperties(*this, reinterpret_cast<uint8*>(Object), DefaultsClass, reinterpret_cast<uint8*>(Defaults));
+		}
 	}
+
+	// UObject::Serialize/SerializeScriptProperties delta-serializes against GetArchetypeFromLoader() so provide the Defaults passed to WriteProperties
+	virtual UObject* GetArchetypeFromLoader(const UObject* Obj) override	{ return Obj == SerializedObject ? SerializedArchetype : nullptr; }
 
 	virtual FArchive& operator<<(FName& Value) override				{ return WriteValue(FSensitiveName(Value).ToUnstableInt());}
 	virtual FArchive& operator<<(UObject*& Value) override			{ return WriteValue(reinterpret_cast<uint64&>(Value)); }
@@ -587,6 +599,10 @@ public:
 	{
 		return *this << Value;
 	}
+
+private:
+	UObject* SerializedObject = nullptr;
+	UObject* SerializedArchetype = nullptr;
 };
 
 class FPropertyReader final : public FMemoryReader
@@ -598,13 +614,25 @@ public:
 		SetPortFlags(RoundtripPortFlags);
 	}
 
-	FORCENOINLINE void ReadProperties(UObject* Object, UObject* Defaults)
+	FORCENOINLINE void ReadProperties(UObject* Object, UObject* Defaults, bool bCallSerialize)
 	{
-		UClass* Class = Object->GetClass();
-		// See DiffClass in UObject::SerializeScriptProperties
-		UClass* DefaultsClass = Object->HasAnyFlags(RF_ClassDefaultObject) ? Class->GetSuperClass() : Class;
-		Class->SerializeTaggedProperties(*this, reinterpret_cast<uint8*>(Object), DefaultsClass, reinterpret_cast<uint8*>(Defaults));
+		if (bCallSerialize)
+		{
+			TGuardValue<UObject*> GuardObject(SerializedObject, Object);
+			TGuardValue<UObject*> GuardArchetype(SerializedArchetype, Defaults);
+			Object->Serialize(*this);
+		}
+		else
+		{
+			UClass* Class = Object->GetClass();
+			// See DiffClass in UObject::SerializeScriptProperties
+			UClass* DefaultsClass = Object->HasAnyFlags(RF_ClassDefaultObject) ? Class->GetSuperClass() : Class;
+			Class->SerializeTaggedProperties(*this, reinterpret_cast<uint8*>(Object), DefaultsClass, reinterpret_cast<uint8*>(Defaults));
+		}
 	}
+
+	// UObject::Serialize/SerializeScriptProperties delta-serializes against GetArchetypeFromLoader() so provide the Defaults passed to ReadProperties
+	virtual UObject* GetArchetypeFromLoader(const UObject* Obj) override	{ return Obj == SerializedObject ? SerializedArchetype : nullptr; }
 
 	virtual FArchive& operator<<(FName& Value) override
 	{
@@ -627,6 +655,10 @@ public:
 		*this << Out;
 		return Out;
 	}
+
+private:
+	UObject* SerializedObject = nullptr;
+	UObject* SerializedArchetype = nullptr;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -641,6 +673,7 @@ struct FInstance
 	UObject* TPS;
 	UObject* UPS;
 	FBindId Id;
+	bool bCallSerialize = false;
 
 	void Init()
 	{
@@ -664,6 +697,10 @@ struct FInstance
 		const UClass* EffectiveClass = FindEffectiveClass(Class);
 		checkf(EffectiveClass, TEXT("Memory roundtrip objects are expected to have passed the IncludeObject check"));
 		Id = GIds.Indexer.IndexBindId(IndexType(EffectiveClass));
+
+		// Call UObject::Serialize instead of SerializeTaggedProperties for UClasses with a Ness custom binding.
+		// The UField clones aren't linked and can't be loaded via Serialize, e.g. UClass asserts.
+		bCallSerialize = !Orig->IsA<UField>() && GUE.Customs.FindStruct(Id);
 	}
 };
 
@@ -752,7 +789,7 @@ FORCENOINLINE void SaveArchive(FPropertyWriter& Archive, TConstArrayView<FInstan
 	Archive.SetUseUnversionedPropertySerialization(bUps);
 	for (const FInstance& Instance : Instances)
 	{
-		Archive.WriteProperties(Instance.Orig, Instance.Arch);
+		Archive.WriteProperties(Instance.Orig, Instance.Arch, Instance.bCallSerialize);
 	}
 }
 
@@ -762,7 +799,7 @@ FORCENOINLINE void LoadArchive(FPropertyReader& Archive, TConstArrayView<FInstan
 	Archive.SetUseUnversionedPropertySerialization(bUps);
 	for (const FInstance& Instance : Instances)
 	{
-		Archive.ReadProperties(bUps ? Instance.UPS : Instance.TPS, Instance.Arch);
+		Archive.ReadProperties(bUps ? Instance.UPS : Instance.TPS, Instance.Arch, Instance.bCallSerialize);
 	}
 }
 

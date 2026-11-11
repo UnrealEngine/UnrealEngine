@@ -15,5 +15,6 @@ namespace Ness::UE
 	void CustomBindBlueprintTypes(EBindMode Mode);
 	void CustomBindStateTreeTypes(EBindMode Mode);
 	void CustomBindRigVMTypes(EBindMode Mode);
+	void CustomBindCommonUITypes(EBindMode Mode);
 
 } // namespace Ness::UE

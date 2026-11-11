@@ -14,6 +14,11 @@ struct FTextScrollerOptions;
 
 class STextScroller;
 
+namespace UE::CommonUI::Private
+{
+class FScopedResetStyleDerivedProperties;
+}
+
 /* 
  * ---- All properties must be EditDefaultsOnly, BlueprintReadOnly !!! -----
  * We return the CDO to blueprints, so we cannot allow any changes (blueprint doesn't support const variables)
@@ -190,6 +195,8 @@ protected:
 #endif // WITH_EDITOR
 
 private:
+	friend UE::CommonUI::Private::FScopedResetStyleDerivedProperties;
+
 	/** If scrolling is enabled/disabled initially, this can be updated in blueprint */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = CommonText, meta = (ExposeOnSpawn = true, AllowPrivateAccess = true))
 	bool bIsScrollingEnabled = true;
@@ -228,5 +235,39 @@ private:
 
 	void ApplyFontSizeMultiplier() const;
 };
+
+#if WITH_EDITORONLY_DATA
+namespace UE::CommonUI::Private
+{
+
+/**
+ * Temporarily replaces style derived properties during saving.
+ * Does nothing if no text style is set. The original values are restored on destruction.
+ */
+class UE_INTERNAL FScopedResetStyleDerivedProperties
+{
+public:
+	UE_API explicit FScopedResetStyleDerivedProperties(UCommonTextBlock& InTextBlock);
+	UE_API ~FScopedResetStyleDerivedProperties();
+
+	FScopedResetStyleDerivedProperties(const FScopedResetStyleDerivedProperties&) = delete;
+	FScopedResetStyleDerivedProperties& operator=(const FScopedResetStyleDerivedProperties&) = delete;
+
+private:
+	void SwapProperties();
+
+	UCommonTextBlock* TextBlock = nullptr;
+	FSlateFontInfo Font;
+	FSlateBrush StrikeBrush;
+	FMargin Margin;
+	float LineHeightPercentage = 1.f;
+	bool ApplyLineHeightToBottomLine = true;
+	FSlateColor ColorAndOpacity;
+	FVector2D ShadowOffset = FVector2D::ZeroVector;
+	FLinearColor ShadowColorAndOpacity = FLinearColor::Transparent;
+};
+
+} // namespace UE::CommonUI::Private
+#endif // WITH_EDITORONLY_DATA
 
 #undef UE_API
