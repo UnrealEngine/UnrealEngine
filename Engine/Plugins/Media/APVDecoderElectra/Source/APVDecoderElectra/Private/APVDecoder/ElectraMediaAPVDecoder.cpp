@@ -33,6 +33,44 @@ PRAGMA_DEFAULT_VISIBILITY_END
 #define ERRCODE_INTERNAL_ALREADY_CLOSED						1
 #define ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT				2
 
+namespace ElectraAPVDecoderPrivate
+{
+	void* OpenApvMalloc(void* /*InUserData*/, unsigned int InSize)
+	{
+		return FMemory::Malloc(InSize);
+	}
+
+	void* OpenApvCalloc(void* /*InUserData*/, unsigned int InCount, unsigned int InSize)
+	{
+		return FMemory::MallocZeroed(static_cast<SIZE_T>(InCount) * static_cast<SIZE_T>(InSize));
+	}
+
+	void* OpenApvRealloc(void* /*InUserData*/, void* InBlock, unsigned int InSize)
+	{
+		return FMemory::Realloc(InBlock, InSize);
+	}
+
+	void OpenApvFree(void* /*InUserData*/, void* InBlock)
+	{
+		FMemory::Free(InBlock);
+	}
+
+	/** Routes OpenAPV's allocations through FMemory, so they are tracked like the rest of the engine's. */
+	const oapv_ops_mem_t* GetOpenApvMemoryOps()
+	{
+		static const oapv_ops_mem_t MemoryOps =
+		{
+			OAPV_OPS_MAGIC_CODE_MEM,
+			OpenApvMalloc,
+			OpenApvCalloc,
+			OpenApvRealloc,
+			OpenApvFree,
+			nullptr
+		};
+		return &MemoryOps;
+	}
+}
+
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
@@ -666,7 +704,9 @@ TSharedPtr<IElectraDecoderOutput, ESPMode::ThreadSafe> FVideoDecoderAPVElectra::
 int32 FVideoDecoderAPVElectra::CreateDecoder()
 {
 	oapvd_cdesc_t DecoderDescriptor;
+	FMemory::Memzero(&DecoderDescriptor, sizeof(oapvd_cdesc_t));
 	DecoderDescriptor.threads = 16;
+	DecoderDescriptor.ops_mem = ElectraAPVDecoderPrivate::GetOpenApvMemoryOps();
 	int Result = 0;
 	DecoderInstance = oapvd_create(&DecoderDescriptor, &Result);
 	if (!DecoderInstance)
@@ -674,7 +714,10 @@ int32 FVideoDecoderAPVElectra::CreateDecoder()
 		return Result;
 	}
 	Result = 0;
-	DecoderMetaInstance = oapvm_create(&Result);
+	oapvm_cdesc_t MetadataDescriptor;
+	FMemory::Memzero(&MetadataDescriptor, sizeof(oapvm_cdesc_t));
+	MetadataDescriptor.ops_mem = ElectraAPVDecoderPrivate::GetOpenApvMemoryOps();
+	DecoderMetaInstance = oapvm_create(&MetadataDescriptor, &Result);
 	return Result;
 }
 
