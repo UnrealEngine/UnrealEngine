@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.IO;
 using UnrealBuildTool;
 
 public class TerminalTests : ModuleRules
@@ -7,6 +8,11 @@ public class TerminalTests : ModuleRules
 	public TerminalTests(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
+
+		// The IME context under test is a private header of the Terminal module.
+		string TerminalModuleDirectory = GetModuleDirectory("Terminal");
+		string TerminalPrivateDirectory = Path.Combine(TerminalModuleDirectory, "Private");
+		PrivateIncludePaths.Add(TerminalPrivateDirectory);
 
 		PublicDependencyModuleNames.AddRange(
 			new string[]
