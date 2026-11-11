@@ -1645,6 +1645,16 @@ TArray<FUMGWidgetInfo> UWidgetBlueprintEditorSubsystem::WrapWidgets(UWidgetBluep
 		return Result;
 	}
 
+	for (const UWidget* Widget : Widgets)
+	{
+		if (!Widget || BP->WidgetTree->FindWidget(Widget->GetFName()) != Widget)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("WrapWidgets: Widget '%s' does not belong to WidgetBlueprint '%s'."), *GetNameSafe(Widget), *BP->GetName()));
+			return Result;
+		}
+	}
+
 	TArray<UWidget*> NewWrappers;
 
 	const FScopedTransaction Transaction(LOCTEXT("WrapWidgets", "Wrap Widgets"));
